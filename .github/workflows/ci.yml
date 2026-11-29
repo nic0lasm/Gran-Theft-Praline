@@ -15,6 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # On a PR, check the PR's own commits, not the merge commit GitHub generates for the run.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           lfs: false
       - name: Check commit identities and tracked files
