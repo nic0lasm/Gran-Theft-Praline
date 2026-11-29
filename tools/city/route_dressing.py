@@ -16,7 +16,8 @@ quarter_build.py and surfaces_build.py:
               tools/city/surfaces.json, imported to /Game/Environment/Surfaces/<id>/ (2K)
   materials   apply_city_materials.py: the scanned surfaces in the ground, kit and shell materials,
               and the procedural Lyon facade (M_City_Backdrop) on the backdrop volumes, laid over
-              the scanned stone. Map not saved (GTP_CITY_EV100=off).
+              the scanned stone. Map not saved (GTP_CITY_EV100=off). Before it, ground_mask.py
+              --far makes the far mask and the rivers the ground reads past the focus mask
   place       place_props.py with GTP_PROPS_SET=route: folder City/Route, the street's own
               City/Props untouched; saves the map
   street      (only when named in --only) place_props.py on the street's own set, City/Props,
@@ -29,11 +30,15 @@ quarter_build.py and surfaces_build.py:
               of the lanes file the game reads is taken out (street sets only; the facade kit
               and the signs are only reported); saves the map
   pits        cover_pits.py: the closed pits of the LiDAR terrain (car park ramps, underpass
-              mouths: gate 76, the player fell into one) get a flat lid at street height, except
-              where a lane runs down into one; saves the map
+              mouths: gate 76, the player fell into one) get a flat lid at street height; the
+              heights are read from terrain.glb or the tile meshes, never traced; fails when
+              none is read; saves the map
   collision   backdrop_collision.py: complex-as-simple collision and BlockAll on the backdrop
               volumes (gate 65: the player walked into one, the camera stayed inside, black);
               saves the map. GTP_BACKDROP_COLLISION=0 leaves them as they are
+  horizon     place_horizon.py: the far view of tools/city/horizon.py in the folder City/Horizon
+              (a ground to the horizon, far blocks, the Part-Dieu towers, two hills, Fourviere), with the
+              materials of the materials step; saves the map. GTP_HORIZON=0 takes it out again
   lights      build_night_lights.py: the route lamps light at night too
 
 Usage (repository root, no editor open):
@@ -62,7 +67,7 @@ FOCUS = "rue-de-la-republique"
 MAP_DIR = os.path.join(qb.PROJECT_DIR, "Content", "Maps")
 MAP_FILES = [os.path.join(MAP_DIR, "L_City_RueDeLaRepublique" + ext) for ext in (".umap", "_BuiltData.uasset")]
 BACKUP = os.path.join(qb.SAVED, "route_map_backup")
-STEPS = ("props", "backup", "surfaces", "materials", "place", "street", "facades", "lanes", "pits", "collision", "lights")
+STEPS = ("props", "backup", "surfaces", "materials", "place", "street", "facades", "lanes", "pits", "collision", "horizon", "lights")
 OPT_IN = ("street",)
 
 
@@ -134,8 +139,25 @@ def main():  # noqa: C901
             ok, _, note = qb.run_editor("route_surfaces", "import_surfaces", "surfaces.json", 1800,
                                         {"GTP_SURFACES_DIR": os.path.abspath(args.loose)}, args)
         elif step == "materials":
+            # the far mask and the rivers the ground material reads past the focus mask: made
+            # here from the data of this machine; without it the ground is as it was
+            far = "far mask: dry run"
+            if not args.dry_run:
+                try:
+                    rc = subprocess.call([sys.executable, os.path.join(HERE, "ground_mask.py"), "--far",
+                                          "--focus", FOCUS], stdout=subprocess.DEVNULL, timeout=600)
+                    far = "far mask: ground_mask.py --far exit %d" % rc
+                    circuit = os.path.join(qb.PROJECT_DIR, "Content", "Test", "Circuits",
+                                           "L_City_RueDeLaRepublique.circuit.csv")
+                    if os.path.exists(circuit):
+                        rc = subprocess.call([sys.executable, os.path.join(HERE, "ground_mask.py"), "--route",
+                                              circuit, "--focus", FOCUS], stdout=subprocess.DEVNULL, timeout=600)
+                        far += ", route mask: ground_mask.py --route exit %d" % rc
+                except Exception as e:  # noqa: BLE001  never stops the step
+                    far = "far mask: %r" % (e,)
             ok, _, note = qb.run_editor("route_materials", "apply_city_materials", "materials_report.json", 900,
                                         {"GTP_CITY_EV100": "off"}, args)
+            note = (note + " " + far).strip()
         elif step == "place":
             ok, _, note = qb.run_editor("route_place", "place_props", "route_report.json", 900,
                                         {"GTP_PROPS_SET": "route"}, args)
@@ -156,18 +178,21 @@ def main():  # noqa: C901
             if os.path.exists(rep):
                 with open(rep, encoding="utf-8") as f:
                     r = json.load(f)
-                note += " removed %s %s, reported only %s" % (r.get("removed_total"), r.get("removed"),
-                                                              r.get("reported_only_total"))
+                note += " removed %s %s, of which %s within %s cm of the %s driven lines, reported only %s" % (
+                    r.get("removed_total"), r.get("removed"), r.get("circuit_removed"), r.get("circuit_clear_cm"),
+                    r.get("circuit_lines"), r.get("reported_only_total"))
         elif step == "pits":
             ok, _, note = qb.run_editor("route_pits", "cover_pits", "pit_cover_report.json", 2400, {}, args)
             rep = os.path.join(qb.SAVED, "pit_cover_report.json")
             if os.path.exists(rep):
                 with open(rep, encoding="utf-8") as f:
                     r = json.load(f)
-                note += " covered %s, left open %s, lids %s" % (r.get("covered"), r.get("left_open"), r.get("lids"))
+                note += " heights read %s, covered %s, lids %s" % (r.get("cells_read"), r.get("covered"), r.get("lids"))
         elif step == "collision":
             ok, _, note = qb.run_editor("route_collision", "backdrop_collision", "backdrop_collision_report.json", 900,
                                         {}, args)
+        elif step == "horizon":
+            ok, _, note = qb.run_editor("route_horizon", "place_horizon", "horizon_report.json", 900, {}, args)
         elif step == "lights":
             # every generated focus with facade modules, as setup-environment-win.ps1 does
             root = os.path.dirname(gen)

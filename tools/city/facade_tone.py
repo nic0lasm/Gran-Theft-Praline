@@ -20,7 +20,7 @@ art bible's ranges. GTP_FACADE_TONE=0 on apply_city_materials leaves the generat
 
 LUMA = (0.2126, 0.7152, 0.0722)      # linear Rec. 709
 STONE = (1.10, 1.00, 0.80)           # hue of the cream limestone, before normalisation
-KEEP = 0.5                           # share of the generator's own hue
+KEEP = 0.3                           # share of the generator's own hue (0.5 until gate 77: the quay's yellows still read as paint)
 KNEE = 0.38                          # linear luminance left untouched below this
 SLOPE = 0.5                          # what is kept of the luminance above the knee
 
@@ -64,6 +64,34 @@ def render_share(rgb):
     """0 for dressed stone, 1 for a coloured render."""
     lo, hi = RENDER_SATURATION
     return min(1.0, max(0.0, (saturation(rgb) - lo) / (hi - lo)))
+
+
+# Walls painted in a roof colour. The LiDAR-fitted roofs of the backdrop volumes have vertical
+# faces (the sides of a roof block, down to a low eave), painted like the roof: whole fronts of
+# the quay stood brick red (tiles) or blue-grey (zinc) in gate 76's video. The backdrop material
+# knows a roof colour by its value (meshkit.ROOF_COLOURS, as bytes or decoded): on a vertical
+# face it becomes stone, on a slope it stays a roof and takes no windows.
+ROOF_ON_WALLS = ((0.62, 0.33, 0.24), (0.43, 0.46, 0.49))    # tile, zinc
+ROOF_RADIUS = 0.05             # distance in RGB under which a colour is that roof colour
+ROOF_AS_WALL = (0.72, 0.66, 0.55)                            # the stone it becomes, before the tone
+
+
+def roof_colour_readings():
+    """Each roof colour as the material may receive it: the bytes as they are, or decoded."""
+    out = []
+    for colour in ROOF_ON_WALLS:
+        out.append(tuple(round(c * 255.0) / 255.0 for c in colour))
+        out.append(tuple(srgb_to_linear(round(c * 255.0) / 255.0) for c in colour))
+    return out
+
+
+def roof_share(rgb):
+    """1 when rgb is one of the roof colours, 0 beyond ROOF_RADIUS of all of them."""
+    best = 0.0
+    for colour in roof_colour_readings():
+        d2 = sum((a - b) ** 2 for a, b in zip(rgb, colour))
+        best = max(best, 1.0 - d2 / ROOF_RADIUS ** 2)
+    return max(0.0, best)
 
 
 def srgb_to_linear(c):

@@ -260,7 +260,7 @@ salmon pinks and brick oranges at full saturation, some lighter than any wall is
 on a quay they read as a row of painted toys (gate 69 video), and the reference photographs of
 the slice show cream limestone on the rue de la République and the quays, pale renders on the
 side streets. `tools/city/facade_tone.py` tones the colour in the materials, so the generated
-tables and the map stay as they are: the hue is pulled halfway to the cream of the limestone
+tables and the map stay as they are: the hue is pulled most of the way to the cream of the limestone (0.3 of the generator's hue is kept; 0.5 until gate 77, whose video still showed painted yellows on the quay)
 (the buildings still differ, as the renders of one town do), and the luminance above 0.38 is
 halved, so no wall is lighter than light limestone (art bible 4.2: 150 to 210 in sRGB 8 bits,
 110 to 200 for renders) and the lightest stay the lightest. `apply_city_materials.py` builds
@@ -307,6 +307,166 @@ Haussmann, monument and modern colours of the palette stay stone, the strong col
 streets turn to render). On the kit the rendered facade slot takes it as before. Without the
 plaster in the project nothing changes. `materials_report.json` lists `kit.render` and
 `shell.render` under `surfaces.used` when it is in.
+
+### The far view: horizon, far bank and distant facades (added 2026-11-24)
+
+Gate 76's video, at 60 s on the quay: across the river the ground was a bare white plain, the
+far volumes smooth beige blocks, and the view ended on a dark blue band under the sky, like a
+sea. Four causes, four changes.
+
+1. **Nothing beyond the map.** Past the BD TOPO volumes (600 m from the street axis) the world
+   was empty, so the sky showed under the horizon. `tools/city/horizon.py` lays out a far view
+   without any geo data: a ground to the real horizon (it takes the haze like any ground), four
+   rows of plain blocks 720 m to 1.5 km from the axis (five to eight storeys, a street gap
+   between them), the towers of the Part-Dieu east, and two flattened domes for Fourvière
+   (west, wooded) and the Croix-Rousse (north, built), with the blocks that fall on them
+   standing on their slopes. `tools/city/unreal/place_horizon.py` places it in the folder
+   City/Horizon with engine basic shapes only (about 240 actors of 12 triangles, batched by
+   material; no collision, no shadow, not in the ray tracing scene), 1 m under the lowest
+   terrain. It is the `horizon` step of `route_dressing.py`, after `materials`; it saves the
+   map; `GTP_HORIZON=0` takes it out. Report: `horizon_report.json`.
+2. **Far facades went blank.** The backdrop shader faded its whole pattern to an average as soon
+   as the thin lines (frames, bars) neared a pixel: from 350 m in front, from 60 m along a
+   street. The thin lines still go first, but the openings stay as plain dark rectangles until
+   they are about a pixel themselves. The far blocks use the same facade
+   (`M_City_Horizon_<n>`, one per wall colour, toned like the rest).
+3. **White ground beyond the ground mask.** The mask texture is clamped, so past its edge the
+   last texels were drawn out and the ground was pale sidewalk slabs to the end of the terrain.
+   `far_ground` fades the ground, over 30 m outside the mask, to the one dark tone of the far
+   view. `GTP_FAR_GROUND=0` turns it off. `materials_report.json` gives `far_ground` and
+   `horizon_materials`.
+4. **Rubble on the walls.** The scan behind `limestone_ashlar` is a rough Roman wall: on a
+   sunlit wall of the flight it read as a fortress (43 s). A new catalogue entry
+   `dressed_stone` (Poly Haven `sandstone_blocks_08`, CC0: smooth blocks, fine joints) comes
+   first for the wall detail; without it in the project the old scan stays.
+
+5. **Fronts in roof colours.** The LiDAR-fitted roofs of the backdrop volumes have vertical
+   faces, painted like the roof: whole fronts of the quay stood brick red (tiles) or blue-grey
+   (zinc) at 9 s, and the steep slopes (mansards) took the facade's windows in the roof colour.
+   `M_City_Backdrop` now knows a roof colour by its value (`facade_tone.ROOF_ON_WALLS`): on a
+   vertical face it becomes stone, on a slope it stays a roof and leaves the wall mask.
+   `GTP_ROOF_WALLS=0` turns it off; `materials_report.json` gives `roof_walls`.
+
+Positions of the hills and towers are approximate on purpose (a far view, never a place to go).
+Not seen in game yet.
+
+### Place Bellecour: the red ground and Fourvière on the skyline (added 2026-11-24)
+
+Bellecour is the shop window of the town, and nothing in the map said so: its ground was the
+pale slabs of any sidewalk (past the edge of the ground mask, the dark tone of the far view),
+and the hill behind it carried no monument.
+
+1. **The red ground.** `landmarks.py` already records the square as data (`place-bellecour`,
+   surface `red_gravel`, outline from OpenStreetMap). `tools/city/squares.py` reads it, cuts
+   the outline down to at most 12 corners (each one is paid for on every pixel of the ground)
+   and writes the text of a signed distance for a Custom node of `M_City_Ground`
+   (`square_ground` in `apply_city_materials.py`): red stabilised sand, matt, mottled over 3 to
+   20 m, no slab joints, behind a 60 cm pale stone border. It is laid in world space, after the
+   far ground, so the extent of the mask does not matter; a carriageway the mask knows inside
+   the outline stays a carriageway. The shader text is compiled as C++ in the tests and
+   compared with the Python reference. `GTP_SQUARES=0` turns it off, `GTP_SQUARE_INSET_M=<m>`
+   takes the outline in (if the OpenStreetMap outline turns out to run to the fronts);
+   `materials_report.json` gives `squares` (area, corners, bounds, `laid`). A failure in this
+   part is reported there (`error`) and leaves the ground as it was.
+2. **Fourvière.** `horizon.py` now places the basilica (nave, apse, four towers of 48 m, the
+   tower of the old chapel) and the metal tower beside it, from their true coordinates, as eight
+   engine shapes in two flat materials (`M_City_HorizonStone`, `M_City_HorizonIron`). The dome
+   of the hill is raised to 150 m so that the terrace of the basilica, on its east edge, stands
+   at its true 115 m over the town: from the east side of the square it clears a 25 m roof
+   250 m away. `horizon_report.json` gives `monuments` (8 expected) and `monuments_skipped`.
+
+3. **The square past the end of the map.** The ground of the map is a rectangle that stops
+   150 m short of the south side of the square: from the street along its north side (where the
+   flight circuit runs) one saw 30 to 65 m of ground, then the edge of the world. Where a square
+   of `landmarks.json` runs past the ground, `horizon.square_setting` lays out, and the
+   `horizon` step places in City/Horizon: the ground carried on at the level of the square
+   (median of traces on the part the map holds; cubes 1 m thick with `M_City_Ground`, which
+   draws the red in world space, 2 m under the edge of the map's ground, 140 m round the
+   square); the fronts round the square, a street back from its outline, as plain blocks of 21
+   to 24.5 m with the procedural Lyon facade, only where they stand wholly past the ground and
+   clear of every real volume (folders City/Backdrop, City/Buildings, City/Landmarks); two rows
+   of the route's leafy tree along the far long side, none within 5 m of the line the flight
+   drives (read from the circuit file). Ground, fronts and trees block the player; the fronts
+   cast shadows. These are stand-ins until the zone itself is extended south.
+   `GTP_SQUARE_SETTING=0` leaves them out; `horizon_report.json` gives `square_settings`
+   (`level_cm`, `level_from`, `aprons`, `fronts`, `trees`) and `ground_box_m`. The level of the
+   square is the median height of the street furniture standing in or within 60 m of its
+   outline (`level_from` then starts with `furniture`): in the headless editor a trace goes
+   through the terrain tiles and would stop on the far ground, several metres too low.
+
+Not seen in game yet. The red is a flat colour for now: a scanned surface can follow once the
+outline is proven on a picture.
+
+### The quays: ground past the focus mask, the rivers, and the pits (added 2026-11-24)
+
+Gate 81, long take. The flight starts on quai Jules Courmont, 60 m east of the ground mask (it
+stops 60 m past the generated buildings): no carriageway, no kerb, a striped grey plain to the
+far bank, the Rhône paved like a sidewalk. At 50 s the stolen car rolled into a car park ramp.
+
+1. **Far mask** (`tools/city/ground_mask.py --far`): the same channels over the whole terrain,
+   4096 texels a side (34 cm), drawn twice as fine and averaged, written with its json in
+   `assets/geo/processed/presqu-ile/ground_far/` (not committed, like the focus mask:
+   `route_dressing.py` makes it from the data of the machine before its `materials` step, and
+   without it the ground stays as it was). `M_City_Ground` reads the
+   focus mask inside its extent and the far mask past it; the dark tone of the far view then
+   starts 150 m out instead of at the edge. `GTP_FAR_MASK=0` goes back to the focus mask alone.
+2. **Rivers**: the LiDAR terrain is flat on the water, 5.8 m under the quays. `ground_far.json`
+   carries a coarse outline of the Rhône and of the Saône (10 and 22 corners) and their level;
+   the material paints water (colour and gloss of `M_City_Water`, flat) within 15 m of an
+   outline wherever the terrain lies below that level plus 40 cm: the bank is where the terrain
+   drops. `GTP_RIVERS=0` leaves the ground as it was.
+3. **Pits** (`cover_pits.py`, step `pits`): from gate 78 to gate 81 the step traced the terrain,
+   got no answer in the headless editor and reported "no pit". It now reads the corners of the
+   terrain tiles (`tools/city/terrain_file.py`: from `terrain/terrain.glb`, kept only if its
+   tiles have the boxes of the map's, else from the tile meshes), covers every closed pit with
+   lids that reach the dry corners round it, and fails when no height is read. On the cached
+   terrain: 68 pits, 258 lids, under a second. At gate 83 the tiles of the map carried corners
+   off the 4 m lattice (256 heights more than it holds): the smallest gap gave a 2 m grid three quarters empty, where every cell
+   drains, and the step read 123 104 heights and found no pit. The step is now that of the
+   lattice 95 % of the corners sit on (`terrain_file.grid`), the others are counted (`off_grid`),
+   and a grid more than a fifth empty is an error.
+
+4. **The driven line** (`clear_lane_instances.py`, step `lanes`): the step cleared 1.5 m around
+   the lane centres, but the flight drives the line of the circuit file (`line_ue_cm`, approach
+   and lap), up to 3.9 m off them: at gate 83 the car hit a tree of the quay at 96 km/h. The
+   same sets are now also cleared 2.5 m either side of every line of that file
+   (`GTP_CIRCUIT_CLEAR_M`); the report gives `circuit_lines`, `circuit_clear_cm`,
+   `circuit_removed`, and such an instance has `"lane": "circuit"`.
+
+5. **The route mask** (`ground_mask.py --route <Map>.circuit.csv`, made by the `materials`
+   step after the far mask): at 34 cm a texel the far mask cannot hold a kerb or a lane line,
+   and in the long take of gate 83 the quay is a plain of asphalt. The route mask is as fine as
+   the focus mask (4096 texels on its long side: 11 to 16 cm) over the box of the driven line
+   the focus mask does not hold, 40 m wider (today 161 m by 460 m of quai Jules Courmont and quai
+   Jean Moulin); the ground material reads it there, the far mask past it (`GTP_ROUTE_MASK=0`
+   turns it off). One-way roads of two lanes or more get a dashed line between their lanes
+   (three on the four lanes of the quay). Not versioned, like the far mask;
+   `materials_report.json` gives `route_mask` (`texture`, `read_on_the_route`).
+
+`materials_report.json` gives `far_mask` (`texture`, `read_past_the_mask`, `rivers`, `laid`);
+`pit_cover_report.json` gives `heights_from`, `cells_read`, `covered`. Not seen in game yet.
+
+### Street trees: Norway maple for the alder (added 2026-11-24)
+
+The route was planted with the black alder's "Field" form, which branches from the ground: in
+the long take of gate 81 (85-100 s) its branches filled the camera. The Norway maple pack of
+Fab (Megaplants, 15 SimpleWind meshes, all Nanite, 0.3 to 25 m; in the game's Content on the
+PC, outside Git) has "Forest" forms with the clear trunk of a street tree, the nearest free
+stand-in for Lyon's plane trees. The base map is frozen and keeps its alders: at each
+candidate the `horizon` step (`place_horizon.py`, `route_maples`) gives the tree components of
+folder City/Route the maple of their kind (`tools/city/route_trees.py`: mature `Forest_04`,
+15.9 m; young `Forest_07`, 6 m), same places and turns, the mean height kept inside 13-17 m
+and 5-7 m. The rows across place Bellecour take the open-grown `Field_02`, brought to 16.5 m,
+8 m clear of the driven line. A machine without the pack keeps the alders; `GTP_ROUTE_MAPLES=0`
+too. `horizon_report.json` gives `route_maples` (`swapped`, `missing`, `trees`) and, under
+`square_settings`, `tree_mesh`. The lanes step knows a maple for a tree (its trunk counts, not
+its crown). The street trees swapped at run time (`GTPStreetTrees`) are still alders.
+
+Seen in the packaged game at gate 83 (long take, 10-30 s): the swap ran (1 870 trees) and the
+leaves are drawn, but "Forest" means forest-grown, a thin pole with a few leaves at its top, and
+a quay lined with poles reads as bare stems. The swap is therefore **off by default**
+(`GTP_ROUTE_MAPLES=1` turns it on) and the route keeps the alders of the base map, Bellecour's
+rows too, until a maple has been looked at in a picture before being planted.
 
 ### Carriageways fitted to the kerbs and one-command regeneration
 

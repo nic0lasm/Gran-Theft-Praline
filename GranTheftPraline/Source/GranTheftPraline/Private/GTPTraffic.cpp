@@ -1,6 +1,7 @@
 #include "GTPTraffic.h"
 
 #include "GTPDeterminism.h"
+#include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPRoadWidth.h"
 #include "GTPLog.h"
@@ -131,15 +132,40 @@ float FGTPTrafficLane::LengthCm() const
 bool FGTPLaneFollower::StartNear(AGTPTrafficNetwork* InNetwork, const FVector& Location, float YawDegrees, float MaxDistanceCm)
 {
 	int32 Lane = INDEX_NONE, Point = 0;
-	if (!InNetwork || !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point))
+	if (!InNetwork)
+	{
+		return false;
+	}
+	// A flight on the circuit of the map: a lane of the circuit when one is near, before the nearest lane of all. The
+	// theft of -GTARun is on the right-hand lane of the quay, 3 m from the lane the approach starts on.
+	const bool bOnCircuitLane = bFollowCircuit && InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point, true);
+	if (!bOnCircuitLane && !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point))
 	{
 		return false;
 	}
 	Network = InNetwork;
 	Route.Reset();
 	Route.Add(Lane);
+	LaneBehind.clear();
 	Closest = Point;
 	Plan();
+	if ((bFollowCircuit || bDriveCircuitLines) && InNetwork->GetFlightCircuit().LineOf(Lane))
+	{
+		// The lane is driven on its line (Plan): the closest point is one of the line's, not of the lane's.
+		const float AtX = static_cast<float>(Location.X) * CmToM;
+		const float AtY = static_cast<float>(Location.Y) * CmToM;
+		float NearestSquared = TNumericLimits<float>::Max();
+		Closest = 0;
+		for (int32 Index = 0; Index < CurrentLaneLength && Index < static_cast<int32>(Path.size()); ++Index)
+		{
+			const float GapSquared = FMath::Square(Path[Index].X - AtX) + FMath::Square(Path[Index].Y - AtY);
+			if (GapSquared < NearestSquared)
+			{
+				NearestSquared = GapSquared;
+				Closest = Index;
+			}
+		}
+	}
 	return true;
 }
 
@@ -161,6 +187,30 @@ float FGTPLaneFollower::OffPathMetres(const FVector& Location) const
 		Best = FMath::Min(Best, static_cast<float>(FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, A, B))));
 	}
 	return Best;
+}
+
+bool FGTPLaneFollower::IsOnCircuit() const
+{
+	const AGTPTrafficNetwork* Net = Network.Get();
+	return Net && Route.Num() > 0 && Net->GetFlightCircuit().IsKnown(Route[0]);
+}
+
+float FGTPLaneFollower::GetCircuitKmh() const
+{
+	const AGTPTrafficNetwork* Net = Network.Get();
+	return Net && Route.Num() > 0 ? Net->GetFlightCircuit().KmhOf(Route[0]) : 0.f;
+}
+
+bool FGTPLaneFollower::HasCircuitEndPlace() const
+{
+	const AGTPTrafficNetwork* Net = Network.Get();
+	return Net && Net->GetFlightCircuit().HasEndPlace();
+}
+
+bool FGTPLaneFollower::IsOnCircuitEndPlace() const
+{
+	const AGTPTrafficNetwork* Net = Network.Get();
+	return Net && Route.Num() > 0 && Net->GetFlightCircuit().IsEndPlace(Route[0]);
 }
 
 float FGTPLaneFollower::GetCarriagewayM() const
@@ -282,11 +332,22 @@ void FGTPLaneFollower::Plan()
 		{
 			Next = PickOpenToward(Lanes, Route.Last());
 		}
+		// A flight on the circuit of the map: the next lane of the lap, or off the lap the exit that leads to it.
+		bool bByCircuit = false;
+		if (Next == INDEX_NONE && bFollowCircuit && !bHasGoal)
+		{
+			const int32 CircuitNext = Net->GetFlightCircuit().Next(Route.Last());
+			if (Lanes.IsValidIndex(CircuitNext) && Lanes[Route.Last()].Next.Contains(CircuitNext))
+			{
+				Next = CircuitNext;
+				bByCircuit = true;
+			}
+		}
 		if (Next == INDEX_NONE)
 		{
 			Next = bHasGoal ? Net->PickNextToward(Route.Last(), Goal) : Net->PickNext(Route.Last(), GTPDeterminism::IsOn() ? &OwnRandom : nullptr);
 		}
-		if (Next != INDEX_NONE && bPreferStraight && !bHasGoal)
+		if (Next != INDEX_NONE && bPreferStraight && !bHasGoal && !bByCircuit)
 		{
 			// Never an exit a fixed obstacle blocks; an exit that never ends first (a dead end stops the flight and the
 			// script puts the car elsewhere); then the best way on within 500 m, its metres weighted by width and halved on
@@ -335,15 +396,33 @@ void FGTPLaneFollower::Plan()
 		Route.Add(Next);
 		AheadM += Lanes[Next].LengthCm() * CmToM;
 	}
-	Path.clear();
-	for (const int32 Lane : Route)
+	// The end of the lane left last stays at the head of the path (GTPDrive::KeptBehind).
+	Path = LaneBehind;
+	CurrentLaneLength = 0;
+	for (int32 RouteIndex = 0; RouteIndex < Route.Num(); ++RouteIndex)
 	{
-		for (const FVector& Point : Lanes[Lane].Points)
+		const int32 Lane = Route[RouteIndex];
+		// A lane of the flight circuit is driven on its line (GTPFlightCircuit.h), the others on their own points.
+		const std::vector<GTPFlightCircuit::FLinePoint>* DrivenLine = bFollowCircuit || bDriveCircuitLines ? Net->GetFlightCircuit().LineOf(Lane) : nullptr;
+		if (DrivenLine)
 		{
-			Path.push_back({static_cast<float>(Point.X) * CmToM, static_cast<float>(Point.Y) * CmToM});
+			for (const GTPFlightCircuit::FLinePoint& LinePoint : *DrivenLine)
+			{
+				Path.push_back({LinePoint.X, LinePoint.Y});
+			}
+		}
+		else
+		{
+			for (const FVector& Point : Lanes[Lane].Points)
+			{
+				Path.push_back({static_cast<float>(Point.X) * CmToM, static_cast<float>(Point.Y) * CmToM});
+			}
+		}
+		if (RouteIndex == 0)
+		{
+			CurrentLaneLength = static_cast<int32>(Path.size());
 		}
 	}
-	CurrentLaneLength = Lanes[Route[0]].Points.Num();
 }
 
 bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float SpeedKmh, float MaxSpeedKmh, float ObstacleMetres, FGTPDriveCommand& Out)
@@ -400,7 +479,18 @@ bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float Spe
 		FMath::DegreesToRadians(YawDegrees), Speed, LaneSpeed, ObstacleMetres, Settings, Closest);
 	if (Closest >= CurrentLaneLength && Route.Num() > 1)
 	{
-		Closest -= CurrentLaneLength;
+		// The lane goes, its last metres stay: where lanes meet in a corner the car is in the middle of it, and the
+		// bend is measured with the path before it (gate 83: 24 to 57 km/h wanted in the corner of the rue Childebert).
+		// -LaneKeptBehind=0: the lane goes whole, as until gate 83.
+		static const bool bKeepLaneEnd = []
+		{
+			int32 KeepSwitch = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("LaneKeptBehind="), KeepSwitch);
+			return KeepSwitch != 0;
+		}();
+		std::vector<FGTPDrivePoint> Kept = bKeepLaneEnd ? GTPDrive::KeptBehind(Path, CurrentLaneLength) : std::vector<FGTPDrivePoint>();
+		Closest += static_cast<int>(Kept.size()) - CurrentLaneLength;
+		LaneBehind = MoveTemp(Kept);
 		// The lanes left lately count for half in a flight's way on (Plan): it does not circle one block.
 		RecentLanes.Add(Route[0]);
 		if (RecentLanes.Num() > RecentCount)
@@ -1054,6 +1144,130 @@ FString AGTPTrafficNetwork::LanesFileFor(const FString& MapName)
 	return FPaths::ProjectContentDir() / TEXT("City/Traffic") / (MapName + TEXT(".lanes.csv"));
 }
 
+FString AGTPTrafficNetwork::CircuitFileFor(const FString& MapName)
+{
+	return FPaths::ProjectContentDir() / TEXT("Test/Circuits") / (MapName + TEXT(".circuit.csv"));
+}
+
+void AGTPTrafficNetwork::LoadFlightCircuit()
+{
+	FlightCircuit = GTPFlightCircuit::FCircuit();
+	int32 CircuitSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("FlightCircuit="), CircuitSwitch);
+	if (CircuitSwitch == 0)
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit off (-FlightCircuit=0): the flights are free on the lanes"));
+		return;
+	}
+	const FString CircuitFile = CircuitFileFor(UGameplayStatics::GetCurrentLevelName(this, true));
+	FString CircuitText;
+	if (!FFileHelper::LoadFileToString(CircuitText, *CircuitFile))
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no flight circuit for this map (%s): the flights are free on the lanes"), *CircuitFile);
+		return;
+	}
+	const std::vector<GTPFlightCircuit::FRow> CircuitRows = GTPFlightCircuit::ParseRows(std::string(TCHAR_TO_UTF8(*CircuitText)));
+	// A row names a lane by its two ends (m): the numbers of the lanes file move when it is made again.
+	std::vector<GTPFlightCircuit::FEnds> LaneEnds;
+	LaneEnds.reserve(static_cast<size_t>(Lanes.Num()));
+	for (const FGTPTrafficLane& Lane : Lanes)
+	{
+		GTPFlightCircuit::FEnds& Ends = LaneEnds.emplace_back();
+		const bool bHasPoints = Lane.Points.Num() > 0;
+		Ends.StartX = bHasPoints ? static_cast<float>(Lane.Points[0].X) * CmToM : 1.e9f;
+		Ends.StartY = bHasPoints ? static_cast<float>(Lane.Points[0].Y) * CmToM : 1.e9f;
+		Ends.EndX = bHasPoints ? static_cast<float>(Lane.Points.Last().X) * CmToM : 1.e9f;
+		Ends.EndY = bHasPoints ? static_cast<float>(Lane.Points.Last().Y) * CmToM : 1.e9f;
+	}
+	// The rows of the approach (the lanes driven to the lap from where the flight starts) and those of the lap.
+	std::vector<GTPFlightCircuit::FRow> LapRows;
+	std::vector<GTPFlightCircuit::FRow> ApproachRows;
+	for (const GTPFlightCircuit::FRow& CircuitRow : CircuitRows)
+	{
+		(CircuitRow.bApproach ? ApproachRows : LapRows).push_back(CircuitRow);
+	}
+	std::vector<int> Lap;
+	std::vector<int> ApproachLanes;
+	int Renumbered = 0;
+	int ApproachRenumbered = 0;
+	std::string Why;
+	const TArray<FGTPTrafficLane>& AllLanes = Lanes;
+	const auto ExitsOf = [&AllLanes](int Index) -> const TArray<int32>& { return AllLanes[Index].Next; };
+	const bool bFits = GTPFlightCircuit::Resolve(LapRows, LaneEnds, Lap, Renumbered, Why)
+		&& GTPFlightCircuit::Build(AllLanes.Num(), Lap, ExitsOf,
+			[&AllLanes](int Index) { return AllLanes[Index].LengthCm() * CmToM; }, FlightCircuit, Why);
+	if (!bFits)
+	{
+		FlightCircuit = GTPFlightCircuit::FCircuit();
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit NOT USED: the %d row(s) of %s do not fit the %d lanes read: %s. The flights are free on the lanes"),
+			static_cast<int32>(CircuitRows.size()), *CircuitFile, Lanes.Num(), UTF8_TO_TCHAR(Why.c_str()));
+		return;
+	}
+	float OnMainM = 0.f;
+	float OnNarrowM = 0.f;
+	FString LapText;
+	for (const int LapLane : FlightCircuit.Lanes)
+	{
+		const GTPRoadWidth::EClass WidthClass = GTPRoadWidth::Classify(Lanes[LapLane].CarriagewayM);
+		const float Metres = Lanes[LapLane].LengthCm() * CmToM;
+		OnMainM += WidthClass == GTPRoadWidth::EClass::Main ? Metres : 0.f;
+		OnNarrowM += WidthClass == GTPRoadWidth::EClass::Narrow ? Metres : 0.f;
+		LapText += FString::Printf(TEXT(" %d"), LapLane);
+	}
+	const float LapMetres = FMath::Max(FlightCircuit.LapMetres, 1.f);
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit of %d lanes, %.0f m a lap, %.0f %% on main axes, %.0f %% in narrow streets, reached from %d of %d lanes, %d row(s) found under another number; lap:%s"),
+		static_cast<int32>(FlightCircuit.Lanes.size()), FlightCircuit.LapMetres, OnMainM * 100.f / LapMetres, OnNarrowM * 100.f / LapMetres,
+		FlightCircuit.Reaching(), Lanes.Num(), Renumbered, *LapText);
+	// The line driven on the lap. Without it the lanes' own points are driven: the lap holds, slower.
+	if (GTPFlightCircuit::SetLines(FlightCircuit, LapRows, LaneEnds, Why))
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit driven on its line of %d points"), FlightCircuit.LinePoints());
+	}
+	else
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit WITHOUT its driving line, the lanes' own points are driven: %s"), UTF8_TO_TCHAR(Why.c_str()));
+	}
+	// The speeds the rows ask, lane by lane (the approach's are added below when it holds), and the lanes the filmed
+	// flight is to end on.
+	GTPFlightCircuit::SetSpeeds(FlightCircuit, LapRows, {});
+	GTPFlightCircuit::SetEndPlaces(FlightCircuit, LapRows);
+	int32 EndPlaceRows = 0;
+	for (const GTPFlightCircuit::FRow& EndRow : LapRows)
+	{
+		EndPlaceRows += EndRow.bEndPlace ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit: the filmed flight ends on %d lane(s) of the lap%s"), EndPlaceRows,
+		FlightCircuit.HasEndPlace() ? TEXT("") : TEXT(" (none named: where its time ends)"));
+	int32 SpeedRows = 0;
+	for (const GTPFlightCircuit::FRow& SpeedRow : CircuitRows)
+	{
+		SpeedRows += SpeedRow.Kmh > 0.f ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit speeds asked by %d of %d row(s), the others by the width of their road"),
+		SpeedRows, static_cast<int32>(CircuitRows.size()));
+	// The approach. Without it a flight that starts off the lap takes the shortest way to it.
+	if (ApproachRows.empty())
+	{
+		return;
+	}
+	if (!GTPFlightCircuit::Resolve(ApproachRows, LaneEnds, ApproachLanes, ApproachRenumbered, Why) || !GTPFlightCircuit::SetApproach(FlightCircuit, ApproachLanes, ExitsOf, Why))
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit WITHOUT its approach of %d row(s), the shortest way to the lap is taken: %s"),
+			static_cast<int32>(ApproachRows.size()), UTF8_TO_TCHAR(Why.c_str()));
+		return;
+	}
+	FString ApproachText;
+	for (const int ApproachLane : FlightCircuit.Approach)
+	{
+		ApproachText += FString::Printf(TEXT(" %d"), ApproachLane);
+	}
+	GTPFlightCircuit::SetSpeeds(FlightCircuit, LapRows, ApproachRows);
+	const bool bApproachLines = GTPFlightCircuit::SetApproachLines(FlightCircuit, ApproachRows, LaneEnds, Why);
+	const FString ApproachLineText = bApproachLines ? FString(TEXT("driven on its line")) : FString(TEXT("WITHOUT its driving line: ")) + UTF8_TO_TCHAR(Why.c_str());
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: flight circuit approach of %d lanes:%s, %d row(s) found under another number, %s"),
+		static_cast<int32>(FlightCircuit.Approach.size()), *ApproachText, ApproachRenumbered, *ApproachLineText);
+}
+
 int32 AGTPTrafficNetwork::LoadLanesFromCsv(const FString& Path)
 {
 	TArray<FGTPTrafficLane> Read;
@@ -1223,13 +1437,17 @@ void AGTPTrafficNetwork::LanesInRing(const FVector& Center, float MinCm, float M
 	}
 }
 
-bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint) const
+bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly) const
 {
 	const FVector Heading = FRotator(0.f, YawDegrees, 0.f).Vector();
 	double Best = static_cast<double>(MaxDistanceCm) * MaxDistanceCm;
 	OutLane = INDEX_NONE;
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
+		if (bFlightCircuitOnly && !FlightCircuit.IsKnown(LaneIndex))
+		{
+			continue;
+		}
 		const TArray<FVector>& Points = Lanes[LaneIndex].Points;
 		for (int32 PointIndex = 0; PointIndex + 1 < Points.Num(); ++PointIndex)
 		{
@@ -1513,6 +1731,7 @@ void AGTPTrafficNetwork::BeginPlay()
 			ByClass[static_cast<int32>(GTPRoadWidth::EClass::Middle)], ByClass[static_cast<int32>(GTPRoadWidth::EClass::Narrow)], GTPRoadWidth::NarrowMetres,
 			ByClass[static_cast<int32>(GTPRoadWidth::EClass::Unknown)]);
 	}
+	LoadFlightCircuit();
 	int32 ParkedSwitch = bParkedCars ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("ParkedCars="), ParkedSwitch);
 	bParkedCars = ParkedSwitch != 0;
@@ -2293,13 +2512,36 @@ const AActor* AGTPTrafficNetwork::FindCarAt(const AGTPVehicle* Car, const FTrans
 	return nullptr;
 }
 
-void AGTPTrafficNetwork::Recycle(AGTPVehicle* Car)
+bool AGTPTrafficNetwork::Recycle(AGTPVehicle* Car)
 {
+	if (!IsValid(Car))
+	{
+		return false;
+	}
+	// One owner for a car. A far traffic puppet is the far traffic's: drawn and moved by it at every tick, without
+	// collision. The chase script hands in every car with an AI driver near the player's, puppets too: put in the pool,
+	// a puppet came back as a driven car while the far traffic still moved it, and at its next handover it was
+	// listed a second time in Cars. Taking it away then removed two entries in one pass of Tick's loop, which ran
+	// past the end of the list. Read in the code after gate 81's crash at 152 s, not seen in its log.
+	if (FarTraffic && FarTraffic->IsPuppet(Car))
+	{
+		Cars.Remove(Car);
+		if (++PuppetsLeft <= 3)
+		{
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s is a far traffic puppet, not taken away (%d so far)"), *Car->GetName(), PuppetsLeft);
+		}
+		return false;
+	}
+	// Put away already (the chase script looks at every car, hidden ones too): nothing to do, nothing to count.
+	if (Pool.Contains(Car))
+	{
+		return false;
+	}
 	++RecycledAll;
 	Cars.Remove(Car);
 	if (bTrafficPool && PutAway(Car))
 	{
-		return;
+		return true;
 	}
 	if (UGTPAIDriverComponent* AIDriver = Car->FindComponentByClass<UGTPAIDriverComponent>())
 	{
@@ -2314,6 +2556,7 @@ void AGTPTrafficNetwork::Recycle(AGTPVehicle* Car)
 		Driver->Destroy();
 	}
 	Car->Destroy();
+	return true;
 }
 
 void AGTPTrafficNetwork::Tick(float DeltaSeconds)
@@ -2356,6 +2599,19 @@ void AGTPTrafficNetwork::Tick(float DeltaSeconds)
 	// Forget stolen cars (the player's now); take away stuck or far cars out of sight.
 	for (int32 Index = Cars.Num() - 1; Index >= 0; --Index)
 	{
+		// Gate 81 crashed here at t=152 s (index out of range): one pass of the loop took more than one car out of
+		// Cars. Recycle removes every entry of a car, and a far traffic puppet the chase script puts in the pool can be
+		// listed twice (see Recycle and AGTPFarTraffic::Wake, which no longer let it happen). Kept as a net: the
+		// index walks down until it is in the array again.
+		if (!Cars.IsValidIndex(Index))
+		{
+			if (!bLoggedCarsShrank)
+			{
+				bLoggedCarsShrank = true;
+				GTP_TRACE(LogGTPTraffic, TEXT("traffic: the list of driven cars shrank by more than one in a tick (index %d, %d left), went on"), Index, Cars.Num());
+			}
+			continue;
+		}
 		AGTPVehicle* Car = Cars[Index];
 		if (!IsValid(Car) || !Car->HasAIDriver())
 		{
@@ -2933,8 +3189,12 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 				Lamp->SetWorldLocation(Head.Location + Head.LensOffset[LensOf(Head.Shown)]);
 			}
 		}
-		// Hidden until grounded: no lamp floating or buried while its cell streams in.
-		const bool bDrawn = bVisible && Head.bGrounded;
+		// Hidden until grounded: no lamp floating or buried while its cell streams in. And hidden while the view stands
+		// at the head itself: its parts have no collision, so a camera's own sweeps do not find them (gate 78: the chase
+		// camera stood in a signal head at a junction 40 s into the film, the car held up beside it).
+		const double CameraGapSquared = FMath::Min(FVector::DistSquared2D(View, Head.Location), FVector::DistSquared2D(View, Lamp->GetComponentLocation()));
+		const bool bAtCamera = CameraGapSquared < FMath::Square(static_cast<double>(SignalCameraClearance)) && View.Z < Head.Location.Z + 700.0;
+		const bool bDrawn = bVisible && Head.bGrounded && !bAtCamera;
 		if (bDrawn && !Head.bLookedForStreetLight)
 		{
 			// Once, now that the cells around it are loaded: the details layer's light there, if any, carries its lenses.

@@ -6,6 +6,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/SoftObjectPath.h"
 #include "GTPDriveLogic.h"
+#include "GTPFlightCircuit.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficLights.h"
 #include "GTPTraffic.generated.h"
@@ -99,6 +100,29 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	 *  not circle one block); then the one that turns the least (GTPRoadWidth::ExitScore). */
 	bool bPreferStraight = false;
 
+	/** Chases and demos: the flight keeps to the circuit of the map when it has one (AGTPTrafficNetwork::GetFlightCircuit,
+	 *  GTPFlightCircuit.h): on the lap the next lane of the lap, on the approach its next lane, elsewhere the exit that
+	 *  leads to the lap by the shortest way; the lanes of the circuit are driven on their lines, not on their own
+	 *  points, and StartNear takes a lane of the circuit when one is near. From a lane no way leads from to the lap,
+	 *  bPreferStraight chooses as before. Set before StartNear. */
+	bool bFollowCircuit = false;
+
+	/** Pursuers of a flight: the lanes of the map's flight circuit are driven on their lines (looked at beforehand,
+	 *  without the jogs of the lanes) whatever chooses the way; the other lanes on their own points. Where the way
+	 *  leaves the circuit the line ends up to 4.5 m beside the next lane, a jog as the lanes have many. Set before
+	 *  StartNear. */
+	bool bDriveCircuitLines = false;
+
+	/** The lane being followed is of the map's flight circuit, lap or approach. */
+	bool IsOnCircuit() const;
+
+	/** The speed the flight circuit asks on the lane being followed (km/h); 0 when it asks none or the lane is not of it. */
+	float GetCircuitKmh() const;
+
+	/** The map's flight circuit names lanes for the flight to end on, and the lane being followed is one of them. */
+	bool HasCircuitEndPlace() const;
+	bool IsOnCircuitEndPlace() const;
+
 	/** Metres of road open after entering Lane (GTPDrive::OpenRoad over the network's lanes, 6 junctions deep, capped at OpenRoadWanted). */
 	static float OpenRoadMetres(const TArray<FGTPTrafficLane>& Lanes, int32 Lane);
 	static constexpr float OpenRoadWanted = 250.f;
@@ -164,6 +188,9 @@ private:
 	TArray<int32> Route;
 	TArray<int32> RecentLanes;
 	std::vector<FGTPDrivePoint> Path;
+	/** The end of the lane left last, kept at the head of Path (GTPDrive::KeptBehind): a corner the lane change falls in stays one. */
+	std::vector<FGTPDrivePoint> LaneBehind;
+	/** Points of Path up to the end of the first lane of the route, LaneBehind included. */
 	int32 CurrentLaneLength = 0;
 	int Closest = 0;
 	FGTPDriveSettings Settings;
@@ -539,6 +566,16 @@ public:
 	/** Path of the lanes file for a map name, under the project content folder. */
 	static FString LanesFileFor(const FString& MapName);
 
+	/** Path of the flight circuit of a map (Content/Test/Circuits/<Map>.circuit.csv: in Git, staged with the game). */
+	static FString CircuitFileFor(const FString& MapName);
+
+	/**
+	 * The circuit the flights of the chase script keep to (GTPFlightCircuit.h, tools/city/flight_circuit.py). Not valid
+	 * when the map has none, when its file does not fit the lanes read, or with -FlightCircuit=0: the flights are then
+	 * free on the lanes, as until gate 78.
+	 */
+	const GTPFlightCircuit::FCircuit& GetFlightCircuit() const { return FlightCircuit; }
+
 	/** Picks a random lane among Lane's next lanes, INDEX_NONE at a dead end. Draws from Stream when given (deterministic runs), else from the network's own stream. */
 	int32 PickNext(int32 Lane, FRandomStream* Stream = nullptr);
 
@@ -567,8 +604,9 @@ public:
 	 */
 	float GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres) const;
 
-	/** Lane and point closest to Location whose direction is within 60 degrees of YawDegrees. */
-	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint) const;
+	/** Lane and point closest to Location whose direction is within 60 degrees of YawDegrees; bFlightCircuitOnly: among
+	 *  the lanes of the flight circuit (lap and approach) only. */
+	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false) const;
 
 	/**
 	 * A point to drive to in order to join the nearest lane, whatever its
@@ -747,6 +785,11 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
 	float SignalDrawDistance = 6000.f;
 
+	/** A signal head is not drawn while the view is this near it on the ground plan (cm): it has no collision, a camera
+	 *  can stand in it. */
+	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
+	float SignalCameraClearance = 250.f;
+
 	/**
 	 * Least distance from a signal head's foot to the centre line of any lane (cm). Right of its own lane, a head can
 	 * stand on another one: a lane of another light group, a bus lane, the next road where two meet at an angle (gate
@@ -772,7 +815,12 @@ private:
 	AGTPVehicle* CreateCar(const FTransform& Transform, ESpawnActorCollisionHandlingMethod Collision);
 	bool FindSpawnPoint(int32& OutLane, int32& OutPoint, FTransform& OutTransform) const;
 	bool IsSeenByPlayer(const FVector& Location) const;
-	void Recycle(AGTPVehicle* Car);
+	/**
+	 * Takes Car off the road: to the pool, or destroyed. Any car with an AI driver can be handed in (the chase script
+	 * hands in whatever stands in the player's way, the police its own cars). False, and nothing done, for a car
+	 * that is not the network's to take: a far traffic puppet, or a car that is in the pool already.
+	 */
+	bool Recycle(AGTPVehicle* Car);
 	void MakeCheap(AGTPVehicle* Car, ACharacter* Driver) const;
 	void UpdateDetail(AGTPVehicle* Car, float DistanceToView) const;
 	void UpdateStreetParked(const APawn* Player);
@@ -821,6 +869,10 @@ private:
 
 	/** 2D bounds of each lane (cm), filled when the lanes load, for LanesInRing. */
 	TArray<FBox2D> LaneBounds;
+
+	/** The flight circuit of the map, read after the lanes (BeginPlay). */
+	GTPFlightCircuit::FCircuit FlightCircuit;
+	void LoadFlightCircuit();
 
 	/** Puts Car away into Pool; false if it cannot be reused (wrecked, no driver). */
 	bool PutAway(AGTPVehicle* Car);
@@ -911,10 +963,14 @@ private:
 	double NextCarsLogTime = 10.0;
 	int32 RecycledStuck = 0;
 	int32 RecycledFar = 0;
+	/** The cars loop of Tick met an index past the end once (gate 81's crash): logged the first time only. */
+	bool bLoggedCarsShrank = false;
 	/** Overturned (past 45 degrees) out of the player's sight: taken away at once. */
 	int32 RecycledOverturned = 0;
 	/** Every car taken off the road (stuck, far, and by the others: the chase script, the police), and cars put back from the pool. */
 	int32 RecycledAll = 0;
+	/** Far traffic puppets handed to Recycle and left where they were (the chase script meets them on the road). */
+	int32 PuppetsLeft = 0;
 	int32 ReusedFromPool = 0;
 	/** The player's pawn last seen by the tick, and where: a line when it is gone (gate 62's -GTARun pass, no car near
 	 *  the player from 236 s: no pawn, so no distance to spawn or take cars away by). */

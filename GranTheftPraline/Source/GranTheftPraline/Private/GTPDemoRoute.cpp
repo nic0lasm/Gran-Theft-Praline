@@ -8,6 +8,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "GTPDeterminism.h"
+#include "GTPFlightCircuit.h"
+#include "GTPFlightPedals.h"
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPRiverRecovery.h"
@@ -293,24 +295,41 @@ bool UGTPDemoRoute::RelocateChase(AGTPVehicle* Driven, APlayerController* PC, co
 	// goes on. Until gate 75 the first pass took any lane with 250 m of open road: at 29 s of its film, a narrow street
 	// where the car was wedged between two walls 10 s later. Never a lane a fixed obstacle blocks, and but for the last
 	// pass never one driven lately (gate 75's film: put back twice on the way to the white block of the rue de la Bourse).
+	// With a flight circuit (GTPFlightCircuit.h) the car is only ever put on a lane of the lap, 60 to 250 m away, and one
+	// held up lately (bBlocked) only at the last pass. It is still a relocation: counted, and the film is not a valid one.
+	const std::vector<int>& LapLanes = Network->GetFlightCircuit().Lanes;
+	const bool bOnLap = !LapLanes.empty();
+	// Places passed over because something stood there (said in the line of the relocation).
+	int32 SpotsTaken = 0;
 	for (int32 Pass = 0; Pass < GTPRoadWidth::RelocationPasses; ++Pass)
 	{
 		for (int32 Try = 0; Try < 300 && Lanes.Num() > 0; ++Try)
 		{
-			const int32 LaneIndex = Dice.RandRange(0, Lanes.Num() - 1);
+			const int32 LaneIndex = bOnLap ? LapLanes[static_cast<size_t>(Dice.RandRange(0, static_cast<int32>(LapLanes.size()) - 1))] : Dice.RandRange(0, Lanes.Num() - 1);
+			if (!Lanes.IsValidIndex(LaneIndex))
+			{
+				continue;
+			}
 			const FGTPTrafficLane& Lane = Lanes[LaneIndex];
-			if (Lane.Points.Num() < 10 || Lane.Next.Num() == 0)
+			if (Lane.Points.Num() < (bOnLap ? 6 : 10) || Lane.Next.Num() == 0)
 			{
 				continue;
 			}
 			const int32 Index = Lane.Points.Num() / 3;
 			const FVector Point = Lane.Points[Index];
 			const double Distance = FVector::Dist2D(Point, Driven->GetActorLocation());
-			if (Distance < 8000.0 || Distance > 15000.0)
+			if (Distance < (bOnLap ? 6000.0 : 8000.0) || Distance > (bOnLap ? 25000.0 : 15000.0))
 			{
 				continue;
 			}
-			if (!GTPRoadWidth::RelocationFits(Pass, Lane.bBlocked, Lane.bNeverEnds, Pass >= 3 ? FGTPLaneFollower::OpenRoadMetres(Lanes, LaneIndex) : 0.f,
+			if (bOnLap)
+			{
+				if (Lane.bBlocked && Pass + 1 < GTPRoadWidth::RelocationPasses)
+				{
+					continue;
+				}
+			}
+			else if (!GTPRoadWidth::RelocationFits(Pass, Lane.bBlocked, Lane.bNeverEnds, Pass >= 3 ? FGTPLaneFollower::OpenRoadMetres(Lanes, LaneIndex) : 0.f,
 					FGTPLaneFollower::OpenRoadWanted, Lane.CarriagewayM)
 				|| (Pass + 1 < GTPRoadWidth::RelocationPasses && Follower.IsRecent(LaneIndex)))
 			{
@@ -339,6 +358,21 @@ bool UGTPDemoRoute::RelocateChase(AGTPVehicle* Driven, APlayerController* PC, co
 			{
 				continue;
 			}
+			// Nor onto anything else that stops a car (a bike rack, a tree, a bench, a shelter): only cars were looked
+			// for, and the lanes are cleared 1.5 m around their middle, not where their points are. Gate 83's long
+			// take: put on a lane of the rue Jean de Tournes, the car lay on its roof 2 s later (the probable cause,
+			// read in the code, not seen in the log). The car's box from 40 cm above the ground, so the ground and
+			// the kerbs do not count.
+			{
+				const FVector HalfBox(235.f, 120.f, 60.f);
+				const FVector BoxCentre(Point.X, Point.Y, Ground.ImpactPoint.Z + 40.f + HalfBox.Z);
+				FCollisionQueryParams BoxParams(SCENE_QUERY_STAT(GTPChaseRelocateBox), false, Driven);
+				if (World->OverlapBlockingTestByChannel(BoxCentre, RelocatedTo.GetRotation(), ECC_Vehicle, FCollisionShape::MakeBox(HalfBox), BoxParams))
+				{
+					++SpotsTaken;
+					continue;
+				}
+			}
 			// Physics off while the car is moved, and for half a second after: the solver undoes the teleport of a
 			// simulated car (seen in GTPTestDrive on the M1, and here on 16/11: put 119 m away, the car was back
 			// where it stood 2 s later, seven times in a row). RunStep turns the physics back on.
@@ -357,6 +391,7 @@ bool UGTPDemoRoute::RelocateChase(AGTPVehicle* Driven, APlayerController* PC, co
 			Follower = FGTPLaneFollower();
 			Follower.SetRecentLanes(Recent);
 			Follower.bPreferStraight = true;
+			Follower.bFollowCircuit = true;
 			Follower.AheadMeters = 160.f;
 			bOnLaneOnce = false;
 			Follower.StartNear(*Network, Driven->GetActorLocation(), static_cast<float>(Driven->GetActorRotation().Yaw), 900.f);
@@ -368,9 +403,9 @@ bool UGTPDemoRoute::RelocateChase(AGTPVehicle* Driven, APlayerController* PC, co
 			}
 			++ChaseRelocations;
 			LastRelocationAt = FPlatformTime::Seconds();
-			GTP_TRACE(LogGTPDemo, TEXT("Demo chase: %s at %s, the car is put on lane %d %.0f m away at %s (open road %.0f m, never ends=%d, carriageway %.1f m, %s, pass %d, police told)"),
+			GTP_TRACE(LogGTPDemo, TEXT("Demo chase: %s at %s, the car is put on lane %d %.0f m away at %s (open road %.0f m, never ends=%d, carriageway %.1f m, %s, pass %d, police told, %d place(s) passed over with something standing there)"),
 				Why, *From.ToCompactString(), LaneIndex, Distance / 100.0, *Driven->GetActorLocation().ToCompactString(), FGTPLaneFollower::OpenRoadMetres(Lanes, LaneIndex),
-				Lane.bNeverEnds ? 1 : 0, Lane.CarriagewayM, ANSI_TO_TCHAR(GTPRoadWidth::ClassName(GTPRoadWidth::Classify(Lane.CarriagewayM))), Pass);
+				Lane.bNeverEnds ? 1 : 0, Lane.CarriagewayM, ANSI_TO_TCHAR(GTPRoadWidth::ClassName(GTPRoadWidth::Classify(Lane.CarriagewayM))), Pass, SpotsTaken);
 			return true;
 		}
 	}
@@ -390,6 +425,16 @@ void UGTPDemoRoute::FreeChaseLevel()
 		bLevelFree = true;
 		GTP_TRACE(LogGTPDemo, TEXT("Demo chase: the level is no longer scripted (no forced stars, arrest possible)"));
 	}
+}
+
+bool UGTPDemoRoute::HasFlightEndPlace() const
+{
+	return bChase && Follower.HasCircuitEndPlace();
+}
+
+bool UGTPDemoRoute::IsOnFlightEndPlace() const
+{
+	return bChase && Follower.IsOnCircuitEndPlace();
 }
 
 void UGTPDemoRoute::GiveUpChase()
@@ -790,7 +835,14 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 			// From 12 s a credible flight for a city by the width of the street (GTPRoadWidth::FlightKmh): 70 km/h on a main
 			// axis, 60 in a middle street, 45 in a narrow one. Until gate 75: 90 everywhere, 72 km/h reached in a street
 			// 6 m wide between the facades and the car against a wall at its bend.
-			Cruise = T >= 12.0 ? GTPRoadWidth::FlightKmh(Follower.GetCarriagewayM()) : 40.f;
+			// On the flight circuit of the map (lap and approach, GTPFlightCircuit.h) the lanes were looked at beforehand
+			// and are driven on a line without the jogs of the lanes: from 4 s, the speed its row asks, street by street
+			// (the kerbs were measured: a one-way street of one lane is 8 to 11 m wide where the lanes file says 3), or
+			// without one 100 km/h on a quay and 75 on another main axis.
+			const bool bOnCircuit = Follower.IsOnCircuit();
+			const float AskedKmh = Follower.GetCircuitKmh();
+			const float CircuitKmh = AskedKmh > 0.f ? AskedKmh : GTPFlightCircuit::CruiseKmh(Follower.GetCarriagewayM());
+			Cruise = T >= (bOnCircuit ? 4.0 : 12.0) ? (bOnCircuit ? CircuitKmh : GTPRoadWidth::FlightKmh(Follower.GetCarriagewayM())) : 40.f;
 			// The way ahead is kept clear of the city's traffic (a demo cannot queue behind a taxi): twice a second, a
 			// traffic car in the player's own way is taken off the road, ahead within 35 m and within 2.5 m of the line his
 			// car drives on. The cars coming the other way, beside him or crossing further on stay in the street: until
@@ -853,6 +905,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 				// Before the first plan: the exits are chosen when the lanes are planned, and StartNear plans. Set afterwards,
 				// the first 50 m were drawn at random (door 41: into a lane whose way ends on the quay).
 				Follower.bPreferStraight = true;
+				Follower.bFollowCircuit = true;
 				Follower.AheadMeters = 160.f;
 				bOnLaneOnce = false;
 			}
@@ -911,6 +964,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 			{
 				Follower.SetHardDriving();
 				Follower.bPreferStraight = true;
+				Follower.bFollowCircuit = true;
 				Follower.AheadMeters = 160.f;
 			}
 			// Held up for more than 2.5 s (a car in a narrow street, a corner cut too short): first push through for
@@ -959,8 +1013,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 								if (Other != Driven && Other->HasAIDriver() && !Other->ActorHasTag(TEXT("GTPPolice"))
 									&& FVector::Dist(Other->GetActorLocation(), Driven->GetActorLocation()) < 2500.f)
 								{
-									Network->Recycle(Other);
-									++Cleared;
+									Cleared += Network->Recycle(Other) ? 1 : 0;
 								}
 							}
 							if (Cleared > 0)
@@ -1068,12 +1121,16 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 						}
 					}
 				}
-				if (bChase && Command.Throttle > 0.f && Command.Brake < 0.05f && Driven->GetSpeedKmh() < Cruise - 4.f)
+				if (bChase)
 				{
-					// The lane follower's throttle is soft (half of the time under 0.3 below the set speed): firmer for the chase.
-					// Only when it asks for throttle at all: under a bend's speed it asks for none, and 0.7 there pushed the
-					// car past the speed wanted and onto the brake, again and again.
-					Command.Throttle = FMath::Max(Command.Throttle, 0.7f);
+					// The flight's pedals (GTPFlightPedals.h): a firm throttle on the straights, and with the wheels turned
+					// past a third of lock no throttle while the car is faster than that lock holds. Gate 83: the whole
+					// throttle at full lock as a lane was left in a corner, the car 27 m from its lane a second later.
+					// -DemoPedalsAlone: the firm throttle only, as until then.
+					static const bool bPedalsAlone = FParse::Param(FCommandLine::Get(), TEXT("DemoPedalsAlone"));
+					FGTPDriveSettings FlightDriving;
+					GTPDrive::SetChaseDriving(FlightDriving);
+					GTPFlightPedals::Apply(Command.Throttle, Command.Brake, Command.Steering, Driven->GetSpeedKmh() / 3.6f, Cruise / 3.6f, FlightDriving, !bPedalsAlone);
 				}
 				DriveInputs(Driven, Command.Throttle, Command.Brake, Command.Steering, false);
 				PeakKmh = FMath::Max(PeakKmh, Driven->GetSpeedKmh());

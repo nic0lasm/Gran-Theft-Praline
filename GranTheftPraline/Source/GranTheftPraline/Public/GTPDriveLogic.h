@@ -89,6 +89,32 @@ namespace GTPDrive
 
 	inline float Clamp(float V, float Lo, float Hi) { return V < Lo ? Lo : (V > Hi ? Hi : V); }
 
+	/** What a driver keeps of the lane it leaves, in metres of path (KeptBehind). */
+	constexpr float KeepBehindMetres = 12.f;
+
+	/**
+	 * The last points of the first Count points of Path that cover Metres of it, the last of them included: what a
+	 * driver keeps, at the head of its path, of the lane it leaves.
+	 *
+	 * A driver's path is the lanes ahead of it, and it dropped a lane whole the moment its closest point was on the
+	 * next one. Where lanes meet in a corner, that is in the middle of the corner: the bend is measured with the path
+	 * before a vertex (BendSpeedAt), there was none any more, and the corner was no longer one. Gate of candidate 83:
+	 * the speed wanted went from 24 to 57 km/h in the corner from the quay to the rue Childebert, and the flight's
+	 * car got the whole throttle at full lock.
+	 */
+	inline std::vector<FGTPDrivePoint> KeptBehind(const std::vector<FGTPDrivePoint>& Path, int Count, float Metres = KeepBehindMetres)
+	{
+		const int N = Count < static_cast<int>(Path.size()) ? Count : static_cast<int>(Path.size());
+		int First = N - 1;
+		float Covered = 0.f;
+		while (First > 0 && Covered < Metres)
+		{
+			Covered += std::hypot(Path[First].X - Path[First - 1].X, Path[First].Y - Path[First - 1].Y);
+			--First;
+		}
+		return N > 0 ? std::vector<FGTPDrivePoint>(Path.begin() + First, Path.begin() + N) : std::vector<FGTPDrivePoint>();
+	}
+
 	/** The point Distance metres along Path ahead of a car at (X, Y); also returns the index of the path point closest to it. */
 	inline FGTPDrivePoint PointAhead(const std::vector<FGTPDrivePoint>& Path, float X, float Y, float Distance, int& InOutClosest)
 	{
@@ -400,9 +426,28 @@ namespace GTPDrive
 				Out.Limit = LimitObstacle;
 			}
 		}
-		// End of the known path: stop there.
+		// End of the known path: stop there. Counted along the path when that is longer than as the crow flies: where
+		// the path comes back beside itself (a quay driven up one side and down the other, a lap), its end lies a few
+		// metres from a car that still has 200 m to drive, and the straight distance held that car to 45 km/h.
 		const FGTPDrivePoint& Last = Path.back();
-		const float ToEnd = std::hypot(Last.X - X, Last.Y - Y);
+		float ToEnd = std::hypot(Last.X - X, Last.Y - Y);
+		{
+			const int Count = static_cast<int>(Path.size());
+			const int From = InOutClosest < 0 ? 0 : (InOutClosest >= Count ? Count - 1 : InOutClosest);
+			float AlongPath = 0.f;
+			for (int Index = From; Index + 1 < Count; ++Index)
+			{
+				AlongPath += std::hypot(Path[Index + 1].X - Path[Index].X, Path[Index + 1].Y - Path[Index].Y);
+			}
+			if (From + 1 < Count)
+			{
+				// Less what the car has driven past its closest point (more when that point is still ahead).
+				const float Dx = Path[From + 1].X - Path[From].X, Dy = Path[From + 1].Y - Path[From].Y;
+				const float Length = std::hypot(Dx, Dy);
+				AlongPath -= Length > 1e-4f ? ((X - Path[From].X) * Dx + (Y - Path[From].Y) * Dy) / Length : 0.f;
+			}
+			ToEnd = AlongPath > ToEnd ? AlongPath : ToEnd;
+		}
 		const float VEnd = std::sqrt(2.f * S.ComfortDecel * (ToEnd > 1.f ? ToEnd - 1.f : 0.f));
 		if (VEnd < Want)
 		{

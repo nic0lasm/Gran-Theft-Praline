@@ -271,7 +271,7 @@ Côte à côte sur un quai, ils font une rangée de jouets peints (vidéo de la 
 les photos de référence de la tranche montrent du calcaire crème rue de la République et sur les
 quais, des enduits pâles dans les rues voisines. `tools/city/facade_tone.py` corrige la couleur
 dans les matériaux, donc les tables générées et la map restent telles quelles : la teinte est
-tirée à moitié vers le crème du calcaire (les bâtiments diffèrent encore, comme les enduits
+tirée presque entièrement vers le crème du calcaire (0,3 de la teinte du générateur est gardé ; 0,5 jusqu'à la porte 77, dont la vidéo montrait encore des jaunes peints sur le quai) (les bâtiments diffèrent encore, comme les enduits
 d'une même ville) et la luminance au-dessus de 0,38 est divisée par deux, si bien qu'aucun mur
 n'est plus clair qu'un calcaire clair (bible artistique 4.2 : 150 à 210 en sRGB 8 bits, 110 à
 200 pour les enduits) et que les plus clairs restent les plus clairs.
@@ -321,6 +321,181 @@ restent en pierre, les couleurs franches des rues anciennes passent en enduit). 
 façade enduite le prend comme avant. Sans l'enduit dans le projet, rien ne change.
 `materials_report.json` liste `kit.render` et `shell.render` dans `surfaces.used` quand il y
 est.
+
+### Le lointain : horizon, rive d'en face et façades éloignées (ajouté le 24/11/2026)
+
+Vidéo de la porte 76, à 60 s sur le quai : de l'autre côté du fleuve, le sol était une plaine
+blanche et nue, les volumes lointains des blocs beiges lisses, et la vue finissait sur une bande
+bleu sombre sous le ciel, comme une mer. Quatre causes, quatre changements.
+
+1. **Rien au-delà de la carte.** Passé les volumes BD TOPO (600 m de l'axe de la rue), le monde
+   était vide, donc le ciel se voyait sous l'horizon. `tools/city/horizon.py` compose un
+   lointain sans aucune donnée géographique : un sol jusqu'à l'horizon réel (il prend la brume
+   comme tout sol), quatre rangs de blocs simples de 720 m à 1,5 km de l'axe (cinq à huit
+   étages, une rue entre deux blocs), les tours de la Part-Dieu à l'est, et deux dômes aplatis
+   pour Fourvière (ouest, boisée) et la Croix-Rousse (nord, bâtie), les blocs qui tombent
+   dessus étant posés sur leurs pentes. `tools/city/unreal/place_horizon.py` le place dans le
+   dossier City/Horizon avec les seules formes de base du moteur (environ 240 acteurs de
+   12 triangles, regroupés par matériau ; ni collision, ni ombre, hors de la scène de lancer de
+   rayons), 1 m sous le terrain le plus bas. C'est l'étape `horizon` de `route_dressing.py`,
+   après `materials` ; elle sauvegarde la carte ; `GTP_HORIZON=0` l'enlève. Rapport :
+   `horizon_report.json`.
+2. **Les façades lointaines devenaient lisses.** Le shader de fond effaçait tout son motif vers
+   une moyenne dès que les traits fins (cadres, barreaux) approchaient du pixel : à partir de
+   350 m de face, de 60 m le long d'une rue. Les traits fins partent toujours en premier, mais
+   les ouvertures restent des rectangles sombres jusqu'à faire elles-mêmes environ un pixel.
+   Les blocs lointains prennent la même façade (`M_City_Horizon_<n>`, un par couleur de mur,
+   teintée comme le reste).
+3. **Sol blanc au-delà du masque de sol.** La texture du masque est bornée, donc passé son bord
+   ses derniers texels étaient étirés et le sol était en dalles claires de trottoir jusqu'au
+   bout du terrain. `far_ground` fond le sol, sur 30 m hors du masque, vers le ton sombre
+   unique du lointain. `GTP_FAR_GROUND=0` le coupe. `materials_report.json` donne `far_ground`
+   et `horizon_materials`.
+4. **Du moellon sur les murs.** Le scan derrière `limestone_ashlar` est un mur romain brut : sur
+   un mur au soleil de la fuite, il se lisait comme une forteresse (43 s). Une nouvelle entrée
+   `dressed_stone` du catalogue (Poly Haven `sandstone_blocks_08`, CC0 : blocs lisses, joints
+   fins) passe en premier pour le détail des murs ; sans elle dans le projet, l'ancien scan
+   reste.
+
+5. **Des façades en couleur de toit.** Les toits ajustés au LiDAR des volumes de fond ont des
+   faces verticales, peintes comme le toit : des façades entières du quai étaient rouge brique
+   (tuiles) ou bleu-gris (zinc) à 9 s, et les pentes raides (mansardes) prenaient les fenêtres
+   de la façade dans la couleur du toit. `M_City_Backdrop` reconnaît maintenant une couleur de
+   toit à sa valeur (`facade_tone.ROOF_ON_WALLS`) : sur une face verticale elle devient pierre,
+   sur une pente elle reste un toit et sort du masque de mur. `GTP_ROOF_WALLS=0` le coupe ;
+   `materials_report.json` donne `roof_walls`.
+
+Les positions des collines et des tours sont approximatives exprès (un lointain, jamais un lieu
+où aller). Pas encore vu en jeu.
+
+### Place Bellecour : le sol rouge et Fourvière sur la ligne d'horizon (ajouté le 24/11/2026)
+
+Bellecour est la vitrine de la ville, et rien dans la carte ne le disait : son sol était le
+dallage clair de n'importe quel trottoir (passé le bord du masque de sol, le ton sombre du
+lointain), et la colline derrière ne portait aucun monument.
+
+1. **Le sol rouge.** `landmarks.py` enregistre déjà la place comme donnée (`place-bellecour`,
+   revêtement `red_gravel`, contour OpenStreetMap). `tools/city/squares.py` le lit, ramène le
+   contour à 12 sommets au plus (chacun se paie sur chaque pixel du sol) et écrit le texte
+   d'une distance signée pour un nœud Custom de `M_City_Ground` (`square_ground` dans
+   `apply_city_materials.py`) : sable stabilisé rouge, mat, nuancé sur 3 à 20 m, sans joints de
+   dalles, derrière une bordure de pierre claire de 60 cm. Il est posé en coordonnées du
+   monde, après le sol lointain, donc l'étendue du masque ne compte pas ; une chaussée que le
+   masque connaît à l'intérieur du contour reste une chaussée. Le texte du shader est compilé
+   en C++ dans les tests et comparé à la référence Python. `GTP_SQUARES=0` le coupe,
+   `GTP_SQUARE_INSET_M=<m>` rentre le contour (si le contour OpenStreetMap va jusqu'aux
+   façades) ; `materials_report.json` donne `squares` (surface, sommets, emprise, `laid`). Un
+   échec de cette partie y est noté (`error`) et laisse le sol comme il était.
+2. **Fourvière.** `horizon.py` place maintenant la basilique (nef, abside, quatre tours de
+   48 m, clocher de l'ancienne chapelle) et la tour métallique à côté, à leurs coordonnées
+   réelles, en huit formes du moteur et deux matériaux unis (`M_City_HorizonStone`,
+   `M_City_HorizonIron`). Le dôme de la colline monte à 150 m pour que la terrasse de la
+   basilique, sur son bord est, soit à ses 115 m réels au-dessus de la ville : depuis le côté
+   est de la place elle passe au-dessus d'un toit de 25 m situé à 250 m. `horizon_report.json`
+   donne `monuments` (8 attendus) et `monuments_skipped`.
+
+3. **La place au-delà du bout de la carte.** Le sol de la carte est un rectangle qui s'arrête
+   150 m avant le côté sud de la place : depuis la rue qui longe son côté nord (où passe le
+   circuit de fuite) on voyait 30 à 65 m de sol, puis le bord du monde. Là où une place de
+   `landmarks.json` dépasse le sol, `horizon.square_setting` compose, et l'étape `horizon`
+   place dans City/Horizon : le sol prolongé au niveau de la place (médiane de traces sur la
+   partie que la carte porte ; cubes d'1 m d'épaisseur avec `M_City_Ground`, qui dessine le
+   rouge en coordonnées du monde, 2 m sous le bord du sol de la carte, 140 m autour de la
+   place) ; les façades du tour de la place, à une rue du contour, en blocs simples de 21 à
+   24,5 m avec la façade lyonnaise procédurale, seulement là où ils tiennent entièrement hors
+   du sol et à l'écart de tout volume réel (dossiers City/Backdrop, City/Buildings,
+   City/Landmarks) ; deux rangs de l'arbre feuillu du trajet le long du grand côté éloigné,
+   aucun à moins de 5 m de la ligne que la fuite conduit (lue dans le fichier du circuit). Sol,
+   façades et arbres arrêtent le joueur ; les façades portent ombre. Ce sont des doublures en
+   attendant que la zone elle-même soit étendue au sud. `GTP_SQUARE_SETTING=0` les retire ;
+   `horizon_report.json` donne `square_settings` (`level_cm`, `level_from`, `aprons`,
+   `fronts`, `trees`) et `ground_box_m`. Le niveau de la place est la hauteur médiane du
+   mobilier urbain posé dans son contour ou à moins de 60 m (`level_from` commence alors par
+   `furniture`) : dans l'éditeur sans écran un tir de rayon traverse les tuiles du terrain et
+   s'arrêterait sur le sol lointain, plusieurs mètres trop bas.
+
+Pas encore vu en jeu. Le rouge est une couleur unie pour l'instant : une surface scannée pourra
+suivre une fois le contour prouvé sur une image.
+
+### Les quais : le sol hors du masque, les fleuves et les fosses (ajouté le 24/11/2026)
+
+Porte 81, prise longue. La fuite part du quai Jules Courmont, 60 m à l'est du masque du sol
+(il s'arrête 60 m après les immeubles générés) : ni chaussée ni bordure, une plaine grise striée
+jusqu'à la rive d'en face, le Rhône dallé comme un trottoir. À 50 s la voiture volée a basculé
+dans une rampe de parking.
+
+1. **Masque lointain** (`tools/city/ground_mask.py --far`) : les mêmes canaux sur tout le
+   terrain, 4096 texels de côté (34 cm), dessiné deux fois plus fin puis moyenné, écrit avec
+   son json dans `assets/geo/processed/presqu-ile/ground_far/` (non versionné, comme le masque
+   de la rue : `route_dressing.py` le fabrique avec les données de la machine avant son étape
+   `materials`, et sans lui le sol reste comme avant). `M_City_Ground` lit le masque de la rue dans son étendue et le masque lointain au-delà ; le
+   ton sombre du lointain commence alors à 150 m au lieu du bord. `GTP_FAR_MASK=0` revient au
+   seul masque de la rue.
+2. **Fleuves** : le terrain LiDAR est plat sur l'eau, 5,8 m sous les quais. `ground_far.json`
+   porte un contour grossier du Rhône et de la Saône (10 et 22 coins) et leur niveau ; le
+   matériau peint de l'eau (couleur et brillant de `M_City_Water`, à plat) à moins de 15 m d'un
+   contour partout où le terrain est sous ce niveau plus 40 cm : la berge est là où le terrain
+   tombe. `GTP_RIVERS=0` laisse le sol comme avant.
+3. **Fosses** (`cover_pits.py`, étape `pits`) : de la porte 78 à la porte 81 l'étape tirait des
+   rayons sur le terrain, n'obtenait aucune réponse dans l'éditeur sans écran et rendait
+   « aucune fosse ». Elle lit maintenant les coins des tuiles du terrain
+   (`tools/city/terrain_file.py` : dans `terrain/terrain.glb`, gardé seulement si ses tuiles
+   ont les boîtes de celles de la carte, sinon dans les maillages des tuiles), couvre chaque
+   fosse fermée avec des couvercles qui vont jusqu'aux coins secs autour, et échoue si aucune
+   hauteur n'est lue. Sur le terrain du cache : 68 fosses, 258 couvercles, moins d'une seconde.
+   À la porte 83 les tuiles de la carte portaient des coins hors du treillis de 4 m (256 hauteurs de plus qu'il n'en tient) : le plus
+   petit écart donnait une grille de 2 m vide aux trois quarts, où chaque cellule s'écoule, et
+   l'étape a lu 123 104 hauteurs sans trouver de fosse. Le pas est maintenant celui du treillis
+   qui porte 95 % des coins (`terrain_file.grid`), les autres sont comptés (`off_grid`), et une
+   grille vide à plus d'un cinquième est une erreur.
+
+4. **La ligne conduite** (`clear_lane_instances.py`, étape `lanes`) : l'étape dégageait 1,5 m
+   autour de l'axe des voies, mais la fuite roule sur la ligne du fichier de circuit
+   (`line_ue_cm`, approche et tour), jusqu'à 3,9 m de cet axe : à la porte 83 la voiture a
+   touché un arbre du quai à 96 km/h. Les mêmes jeux d'objets sont maintenant aussi dégagés à
+   2,5 m de part et d'autre de chaque ligne de ce fichier (`GTP_CIRCUIT_CLEAR_M`) ; le rapport
+   donne `circuit_lines`, `circuit_clear_cm`, `circuit_removed`, et une telle instance porte
+   `"lane": "circuit"`.
+
+5. **Le masque du trajet** (`ground_mask.py --route <Carte>.circuit.csv`, fait par l'étape
+   `materials` après le masque lointain) : à 34 cm le texel, le masque lointain ne peut pas
+   porter une bordure ni une ligne de voie, et dans la prise longue de la porte 83 le quai est
+   une plaine d'asphalte. Le masque du trajet est aussi fin que le masque de la zone (4096
+   texels sur son grand côté : 11 à 16 cm) sur la boîte de la ligne conduite que le masque de
+   la zone ne tient pas, élargie de 40 m (aujourd'hui 161 m sur 460 m des quais Jules Courmont
+   et Jean Moulin) ; le matériau du sol le lit là, le masque lointain au-delà
+   (`GTP_ROUTE_MASK=0` le coupe). Les rues à sens unique de deux voies ou plus reçoivent une
+   ligne discontinue entre leurs voies (trois sur les quatre voies du quai). Non versionné,
+   comme le masque lointain ; `materials_report.json` donne `route_mask` (`texture`,
+   `read_on_the_route`).
+
+`materials_report.json` donne `far_mask` (`texture`, `read_past_the_mask`, `rivers`, `laid`) ;
+`pit_cover_report.json` donne `heights_from`, `cells_read`, `covered`. Pas encore vu en jeu.
+
+### Arbres des rues : l'érable plane à la place de l'aulne (ajouté le 24/11/2026)
+
+Le trajet était planté avec la forme « Field » de l'aulne glutineux, branchue dès le sol : dans
+la prise longue de la porte 81 (85 à 100 s) ses branches bouchaient la caméra. Le pack érable
+plane de Fab (Megaplants, 15 maillages SimpleWind, tous Nanite, de 0,3 à 25 m ; dans le Content
+du jeu sur le PC, hors Git) a des formes « Forest » au tronc dégagé d'un arbre d'alignement, la
+doublure gratuite la plus proche des platanes de Lyon. La carte de base est figée et garde ses
+aulnes : à chaque candidat l'étape `horizon` (`place_horizon.py`, `route_maples`) donne aux
+composants d'arbres du dossier City/Route l'érable de leur sorte (`tools/city/route_trees.py` :
+adulte `Forest_04`, 15,9 m ; jeune `Forest_07`, 6 m), mêmes places et mêmes orientations, la
+hauteur moyenne gardée entre 13 et 17 m et entre 5 et 7 m. Les rangs du fond de la place
+Bellecour prennent le `Field_02` de plein vent, ramené à 16,5 m, à 8 m au moins de la ligne
+conduite. Une machine sans le pack garde les aulnes ; `GTP_ROUTE_MAPLES=0` aussi.
+`horizon_report.json` donne `route_maples` (`swapped`, `missing`, `trees`) et, sous
+`square_settings`, `tree_mesh`. L'étape des voies reconnaît un érable comme un arbre (son tronc
+compte, pas son houppier). Les arbres des rues remplacés au lancement (`GTPStreetTrees`)
+restent des aulnes.
+
+Vu dans le jeu empaqueté à la porte 83 (prise longue, 10 à 30 s) : l'échange a tourné (1 870
+arbres) et les feuilles sont dessinées, mais « Forest » veut dire poussé en forêt, une perche
+mince avec quelques feuilles en haut, et un quai bordé de perches se lit comme des tiges nues.
+L'échange est donc **coupé par défaut** (`GTP_ROUTE_MAPLES=1` l'active) et le trajet garde les
+aulnes de la carte de base, les rangs de Bellecour aussi, tant qu'un érable n'a pas été regardé
+sur une image avant d'être planté.
 
 ### Chaussées recalées sur les bordures et régénération en une commande
 

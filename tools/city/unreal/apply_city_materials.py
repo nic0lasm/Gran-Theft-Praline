@@ -217,6 +217,8 @@ def weather(mat, roles):
 
 
 FACADE_TONE = os.environ.get("GTP_FACADE_TONE", "1") != "0"
+FAR_GROUND = os.environ.get("GTP_FAR_GROUND", "1") != "0"
+ROOF_WALLS = os.environ.get("GTP_ROOF_WALLS", "1") != "0"
 
 
 def facade_tone():
@@ -293,7 +295,8 @@ def import_mask():
     return tex
 
 
-def ground_material(tex, extent):
+def ground_material(tex, extent, far=None, route=None):
+    """far: (texture, ground_far.json) of the far mask, or None; route: the same of the route mask."""
     x0, y0, x1, y1 = extent
     mat = new_material("M_City_Ground")
     g = Graph(mat)
@@ -303,6 +306,13 @@ def ground_material(tex, extent):
     s = g.node(unreal.MaterialExpressionTextureSample, texture=tex,
                sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
     g.link(uv, "", s, "UVs")
+    if far is not None:
+        try:
+            s = far_mask(g, xy, uv, (x1 - x0, y1 - y0), s, far[0], far[1]["extent_ue_cm"], route)
+            FAR_REPORT["read_past_the_mask"] = True
+        except Exception as e:  # noqa: BLE001  the ground stays as it was: the focus mask alone
+            FAR_REPORT["error"] = repr(e)
+            far = None
 
     # Slow tone variation (stains, wear) without a texture: product of two long sines.
     vx = g.unary(unreal.MaterialExpressionSine, g.mul(g.mask(wp, r=True), g.const(1.0 / 900.0)))
@@ -312,7 +322,7 @@ def ground_material(tex, extent):
     slab = g.lerp(g.const(1.0), g.const(0.62), g.joints(xy, 60.0, 0.035))     # 60 cm limestone slabs
     sett = g.lerp(g.const(1.0), g.const(0.6), g.joints(xy, 22.0, 0.08))       # granite setts
     col = g.mul(g.const(SIDEWALK), slab)
-    col = g.lerp(col, g.mul(g.const(PAVING), sett), s, "G")
+    col = g.lerp(col, g.mul(g.const(PAVING), sett), g.mask(s, g=True))
     # B is a road marking on the carriageway (R) and a kerb stone off it.
     on_road = g.mask(s, r=True)
     b_ch = g.mask(s, b=True)
@@ -323,16 +333,291 @@ def ground_material(tex, extent):
     px_ = g.unary(unreal.MaterialExpressionSine, g.mul(g.mask(wp, r=True), g.const(1.0 / 230.0)))
     py_ = g.unary(unreal.MaterialExpressionSine, g.add(g.mul(g.mask(wp, g=True), g.const(1.0 / 310.0)), g.const(0.7)))
     patch = g.add(g.const(1.0), g.mul(g.mul(px_, py_), g.const(0.22)))
-    col = g.lerp(col, g.mul(g.const(ASPHALT), patch), s, "R")
+    col = g.lerp(col, g.mul(g.const(ASPHALT), patch), on_road)
     col = g.lerp(col, g.const(MARKING), mark)
     col = g.mul(col, tone)
-    rough = g.lerp(g.lerp(g.const(0.78), g.const(0.92), s, "R"), g.const(0.6), mark)
+    rough = g.lerp(g.lerp(g.const(0.78), g.const(0.92), on_road), g.const(0.6), mark)
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     surfaces().ground(mat, s)
+    far_ground(mat, g, uv, (x1 - x0, y1 - y0), far is not None)
+    try:
+        SQUARE_REPORT.update(square_ground(mat, g, wp, xy, s, uv, (x1 - x0, y1 - y0)))
+    except Exception as e:  # noqa: BLE001  the ground stays as it was: a square never stops the step
+        SQUARE_REPORT["error"] = repr(e)
+    if far is not None:
+        try:
+            FAR_REPORT.update(river_ground(mat, g, wp, xy, far[1].get("rivers") or []))
+        except Exception as e:  # noqa: BLE001  no water, the ground stays
+            FAR_REPORT["river_error"] = repr(e)
     weather(mat, ("wet", "puddles"))
     g.done()
     return mat
+
+
+FAR_GROUND_FADE_CM = 3000.0
+
+
+# The far mask (tools/city/ground_mask.py --far, committed with the code): the same channels as
+# the focus mask over the whole terrain, 34 cm a texel, and the outlines of the rivers.
+FAR_MASK = os.environ.get("GTP_FAR_MASK", "1") != "0"
+FAR_DIR = os.path.join(REPO, "assets", "geo", "processed", ZONE, "ground_far")
+FAR_BLEND_CM = 100.0            # the focus mask hands over to the far mask this far inside its edge
+FAR_GROUND_START_CM = 15000.0
+FAR_GROUND_WIDE_FADE_CM = 6000.0
+RIVERS = os.environ.get("GTP_RIVERS", "1") != "0"
+RIVER_REACH_CM = 1500.0         # water is looked for this far outside the coarse outline of a river
+RIVER_ABOVE_CM = 40.0           # and painted below the level of the river plus this
+RIVER_EDGE_CM = 20.0
+RIVER_WATER = (0.012, 0.022, 0.026)     # M_City_Water's
+RIVER_ROUGHNESS = 0.06
+FAR_REPORT = {"on": FAR_MASK}
+ROUTE_MASK = os.environ.get("GTP_ROUTE_MASK", "1") != "0"
+ROUTE_REPORT = {"on": ROUTE_MASK}
+
+
+def import_far_mask(name="T_GroundMaskFar", meta_name="ground_far.json", report=None):
+    """(texture, meta) of the far mask (or, named, of the route mask), None without its two files."""
+    rep = FAR_REPORT if report is None else report
+    path, meta_path = os.path.join(FAR_DIR, name + ".png"), os.path.join(FAR_DIR, meta_name)
+    if not (os.path.exists(path) and os.path.exists(meta_path)):
+        rep["skipped"] = "no %s.png in assets/geo/processed/%s/ground_far" % (name, ZONE)
+        return None
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", path)
+    task.set_editor_property("destination_path", MAT_DIR)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("save", False)
+    asset_tools.import_asset_tasks([task])
+    tex = eal.load_asset(MAT_DIR + "/" + name)
+    if tex is None:
+        rep["skipped"] = name + " did not import"
+        return None
+    tex.set_editor_property("srgb", False)
+    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+    tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+    tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    eal.save_loaded_asset(tex)
+    rep["texture"] = {"path": tex.get_path_name(), "size": [tex.blueprint_get_size_x(), tex.blueprint_get_size_y()],
+                             "extent_ue_cm": meta["extent_ue_cm"], "cm_per_px": meta.get("cm_per_px"),
+                             "counts": meta.get("counts")}
+    return tex, meta
+
+
+def far_mask(g, xy, uv, size_cm, s, tex, extent, route=None):
+    """The mask the ground reads: the focus mask inside its extent, the far mask past it.
+
+    Gate 81, long take, 0 to 30 s: the flight starts on quai Jules Courmont, 60 m east of the
+    focus mask. Its last texels were drawn out across the quay and the Rhone: no carriageway, no
+    kerb, a striped plain to the far bank."""
+    fx0, fy0, fx1, fy1 = extent
+    fuv = g.div(g.sub(xy, g.const((fx0, fy0))), g.const((fx1 - fx0, fy1 - fy0)))
+    fs = g.node(unreal.MaterialExpressionTextureSample, texture=tex,
+                sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    g.link(fuv, "", fs, "UVs")
+    inside = g.unary(unreal.MaterialExpressionSaturate, g.div(mask_margin(g, uv, size_cm), g.const(FAR_BLEND_CM)))
+    past = g.mask(fs, r=True, g=True, b=True)
+    if route is not None:
+        # Gate 83, long take: on the quay the far mask (34 cm a texel) tells carriageway from
+        # pavement, but a kerb or a lane line is thinner than one texel: a plain of asphalt. The
+        # route mask is as fine as the focus mask, around the part of the driven line past it.
+        try:
+            rx0, ry0, rx1, ry1 = route[1]["extent_ue_cm"]
+            ruv = g.div(g.sub(xy, g.const((rx0, ry0))), g.const((rx1 - rx0, ry1 - ry0)))
+            rs = g.node(unreal.MaterialExpressionTextureSample, texture=route[0],
+                        sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+            g.link(ruv, "", rs, "UVs")
+            on_route = g.unary(unreal.MaterialExpressionSaturate,
+                               g.div(mask_margin(g, ruv, (rx1 - rx0, ry1 - ry0)), g.const(FAR_BLEND_CM)))
+            past = g.lerp(past, g.mask(rs, r=True, g=True, b=True), on_route)
+            ROUTE_REPORT["read_on_the_route"] = True
+        except Exception as e:  # noqa: BLE001  the far mask alone
+            ROUTE_REPORT["error"] = repr(e)
+    return g.lerp(past, g.mask(s, r=True, g=True, b=True), inside)
+
+
+def river_ground(mat, g, wp, xy, rivers):
+    """The LiDAR terrain is flat on the rivers, 5.8 m under the quays, and the ground material
+    paved it: the Rhone was a plain of slabs. Water is painted near the coarse outline of each
+    river (ground_far.json) wherever the terrain lies at the level of the river: the bank is
+    where the terrain drops, whatever the outline. Colour and gloss of M_City_Water, flat."""
+    info = {"rivers_on": RIVERS, "rivers": []}
+    rings, levels = [], []
+    for r in rivers if RIVERS else []:
+        if r.get("level_cm") is None or len(r.get("ring") or []) < 3:
+            continue
+        rings.append([(float(x), float(y)) for x, y in r["ring"]])
+        levels.append(float(r["level_cm"]))
+        info["rivers"].append({"name": r.get("name"), "corners": len(r["ring"]), "level_cm": r["level_cm"]})
+    col, col_out = pin(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+    if not rings or col is None:
+        return info
+    sq = squares_module()
+    custom = g.node(unreal.MaterialExpressionCustom, code=sq.hlsl(rings, RIVER_REACH_CM + 1000.0),
+                    output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="RiverDistance",
+                    inputs=[custom_input("XY")])
+    g.link(xy, "", custom, "XY")
+    near = g.unary(unreal.MaterialExpressionSaturate,
+                   g.div(g.sub(g.const(RIVER_REACH_CM), custom), g.const(100.0)))
+    top = max(levels) + RIVER_ABOVE_CM
+    low = g.unary(unreal.MaterialExpressionSaturate,
+                  g.div(g.sub(g.const(top), g.mask(wp, b=True)), g.const(RIVER_EDGE_CM)))
+    water = g.mul(near, low)
+
+    def over(base, base_out, layer):
+        e = g.node(unreal.MaterialExpressionLinearInterpolate)
+        g.link(base, base_out, e, "A")
+        g.link(layer, "", e, "B")
+        g.link(water, "", e, "Alpha")
+        return e
+
+    mel.connect_material_property(over(col, col_out, g.const(RIVER_WATER)), "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough, rough_out = pin(mat, unreal.MaterialProperty.MP_ROUGHNESS)
+    if rough is not None:
+        mel.connect_material_property(over(rough, rough_out, g.const(RIVER_ROUGHNESS)), "",
+                                      unreal.MaterialProperty.MP_ROUGHNESS)
+    nrm, nrm_out = pin(mat, unreal.MaterialProperty.MP_NORMAL)
+    if nrm is not None:
+        mel.connect_material_property(over(nrm, nrm_out, g.const((0.0, 0.0, 1.0))), "",
+                                      unreal.MaterialProperty.MP_NORMAL)
+    info["water_below_cm"] = top
+    info["laid"] = len(rings)
+    return info
+
+
+def mask_margin(g, uv, size_cm):
+    """How far inside the ground mask a pixel is, in cm along the nearer axis (negative outside)."""
+    off = g.unary(unreal.MaterialExpressionAbs, g.sub(uv, g.const((0.5, 0.5))))
+    inside = g.mul(g.sub(g.const((0.5, 0.5)), off), g.const((float(size_cm[0]), float(size_cm[1]))))
+    return g.op(unreal.MaterialExpressionMin, g.mask(inside, r=True), g.mask(inside, g=True))
+
+
+def pin(mat, prop):
+    """(node, output name) wired to a material pin, (None, "") when nothing is."""
+    return mel.get_material_property_input_node(mat, prop), \
+        mel.get_material_property_input_node_output_name(mat, prop) or ""
+
+
+# Squares drawn from their outline (tools/city/squares.py). Linear albedo.
+SQUARES = os.environ.get("GTP_SQUARES", "1") != "0"
+SQUARE_INSET_CM = 100.0 * float(os.environ.get("GTP_SQUARE_INSET_M", "0"))   # outline taken this far in
+SQUARE_EDGE_CM = 25.0           # the surface comes in over this width
+SQUARE_BORDER_CM = 60.0         # stone border inside the outline
+RED_GRAVEL = (0.33, 0.155, 0.10)   # place Bellecour: red stabilised sand, dry, in the sun
+SQUARE_STONE = (0.24, 0.225, 0.20)  # its pale stone border
+SQUARE_REPORT = {"on": SQUARES, "squares": []}
+
+
+def squares_module():
+    here = os.path.join(REPO, "tools", "city")
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import squares as sq
+    return sq
+
+
+def square_ground(mat, g, wp, xy, s, uv, size_cm):
+    """Place Bellecour had the pale slabs of any sidewalk and, past the edge of the ground mask,
+    the dark tone of the far view: nothing of its red ground. Each square of landmarks.json with a
+    drawn surface is laid from its outline, in world space, so the extent of the mask does not
+    matter: red stabilised sand, matt, mottled over 3 to 20 m, behind a stone border. A
+    carriageway the mask knows inside the outline stays a carriageway."""
+    info = {"on": SQUARES, "squares": [], "inset_cm": SQUARE_INSET_CM}
+    if not SQUARES:
+        return info
+    sq = squares_module()
+    path = os.path.join(REPO, "assets", "geo", "processed", ZONE, "landmarks.json")
+    rings = []
+    for q in sq.load(path):
+        ring = sq.simplify(q["ring"])
+        rings.append(ring)
+        info["squares"].append({"key": q["key"], "surface": q["surface"], "area_m2": q["area_m2"],
+                                "corners": len(ring), "bounds_cm": [round(v) for v in sq.bounds([ring])]})
+    if not rings:
+        info["skipped"] = "no square with a drawn surface in landmarks.json" if os.path.exists(path) \
+            else "no landmarks.json for the zone"
+        return info
+    col, col_out = pin(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+    if col is None:
+        info["skipped"] = "no base colour to lay the square over"
+        return info
+    custom = g.node(unreal.MaterialExpressionCustom, code=sq.hlsl(rings),
+                    output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="SquareDistance",
+                    inputs=[custom_input("XY")])
+    g.link(xy, "", custom, "XY")
+    d = g.add(custom, g.const(SQUARE_INSET_CM))               # negative inside the (inset) outline
+    inside = g.unary(unreal.MaterialExpressionSaturate, g.div(d, g.const(-SQUARE_EDGE_CM)))
+    half = 0.5 * SQUARE_BORDER_CM
+    border = g.unary(unreal.MaterialExpressionSaturate, g.sub(
+        g.const(1.0), g.div(g.unary(unreal.MaterialExpressionAbs, g.add(d, g.const(half))), g.const(half))))
+    # the mask is only to be believed inside its extent: past it, its last texels are drawn out
+    known = g.unary(unreal.MaterialExpressionSaturate, g.div(mask_margin(g, uv, size_cm), g.const(100.0)))
+    off_road = g.sub(g.const(1.0), g.mul(g.mask(s, r=True), known))
+    inside, border = g.mul(inside, off_road), g.mul(border, off_road)
+
+    x, y = g.mask(wp, r=True), g.mask(wp, g=True)
+    wide = g.mul(g.unary(unreal.MaterialExpressionSine, g.div(x, g.const(260.0))),
+                 g.unary(unreal.MaterialExpressionSine, g.add(g.div(y, g.const(340.0)), g.const(1.3))))
+    fine = g.mul(g.unary(unreal.MaterialExpressionSine, g.add(g.div(x, g.const(41.0)), g.div(y, g.const(67.0)))),
+                 g.unary(unreal.MaterialExpressionSine, g.sub(g.div(y, g.const(53.0)), g.div(x, g.const(89.0)))))
+    mottle = g.add(g.const(1.0), g.add(g.mul(wide, g.const(0.10)), g.mul(fine, g.const(0.06))))
+    gravel = g.mul(g.const(RED_GRAVEL), mottle)
+
+    def over(base, base_out, layer, alpha):
+        e = g.node(unreal.MaterialExpressionLinearInterpolate)
+        g.link(base, base_out, e, "A")
+        g.link(layer, "", e, "B")
+        g.link(alpha, "", e, "Alpha")
+        return e
+
+    out = over(over(col, col_out, gravel, inside), "", g.const(SQUARE_STONE), border)
+    mel.connect_material_property(out, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough, rough_out = pin(mat, unreal.MaterialProperty.MP_ROUGHNESS)
+    if rough is not None:
+        mel.connect_material_property(over(rough, rough_out, g.const(0.95), inside), "",
+                                      unreal.MaterialProperty.MP_ROUGHNESS)
+    nrm, nrm_out = pin(mat, unreal.MaterialProperty.MP_NORMAL)
+    if nrm is not None:     # no slab joints under the sand
+        mel.connect_material_property(over(nrm, nrm_out, g.const((0.0, 0.0, 1.0)), inside), "",
+                                      unreal.MaterialProperty.MP_NORMAL)
+    info["laid"] = len(rings)
+    return info
+
+
+def far_ground(mat, g, uv, size_cm, far_mask_read=False):
+    """Past the edge of the ground mask the texture is clamped: its last texels are drawn out to
+    the end of the terrain, and wherever the mask says nothing the ground is pale sidewalk slabs.
+    Across the river that made a bare white plain (gate 76 video, 60 s). Outside the mask the
+    ground now fades, over 30 m, to the one dark tone of the far view (HORIZON_GROUND), matt.
+    With the far mask the streets go on past the focus mask: the fade then starts 150 m out and
+    takes 60 m, so the quays and the squares next to the detailed streets keep their ground and
+    the far bank keeps its one tone."""
+    if not FAR_GROUND:
+        return False
+    col, col_out = pin(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+    if col is None:
+        return False
+    nearest = mask_margin(g, uv, size_cm)
+    start, fade = (FAR_GROUND_START_CM, FAR_GROUND_WIDE_FADE_CM) if far_mask_read else (0.0, FAR_GROUND_FADE_CM)
+    keep = g.unary(unreal.MaterialExpressionSaturate,
+                   g.add(g.div(g.add(nearest, g.const(start)), g.const(fade)), g.const(1.0)))
+    out = g.node(unreal.MaterialExpressionLinearInterpolate)
+    g.link(g.const(HORIZON_GROUND), "", out, "A")
+    g.link(col, col_out, out, "B")
+    g.link(keep, "", out, "Alpha")
+    mel.connect_material_property(out, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough, rough_out = pin(mat, unreal.MaterialProperty.MP_ROUGHNESS)
+    if rough is not None:
+        r2 = g.node(unreal.MaterialExpressionLinearInterpolate)
+        g.link(g.const(0.92), "", r2, "A")
+        g.link(rough, rough_out, r2, "B")
+        g.link(keep, "", r2, "Alpha")
+        mel.connect_material_property(r2, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    return True
 
 
 def shell_material():
@@ -404,6 +689,8 @@ float3 wall = WallC;
 float3 col = wall;
 float glass = 0.0;
 float3 dark = float3(0.035, 0.04, 0.045);
+float hole = 0.0;                                   // the opening itself, for the far view
+float3 holec = dark;
 if (z < GF) {
     float h = frac(sin(bay * 91.7 + bid * 311.0) * 4375.85);
     float fz = z / GF;
@@ -432,6 +719,8 @@ if (z < GF) {
         col = lerp(col, float3(0.08, 0.08, 0.08), win * max(max(frame, mull), 1.0 - pane));
         col = lerp(col, signc, fasc);
         glass = win * pane * (1.0 - max(frame, mull));
+        hole = win;
+        holec = float3(0.09, 0.09, 0.10);
     } else if (h < 0.82) {                         // carriage door, painted wood, 25 cm in
         float door = step(0.18, fx) * step(fx, 0.82) * step(fz, 0.82);
         float dx = fx + slide.x * 25.0 / W;
@@ -441,6 +730,8 @@ if (z < GF) {
         float3 wood = frac(h * 31.0) < 0.5 ? float3(0.10, 0.06, 0.035) : float3(0.07, 0.11, 0.09);
         float3 jamb = wall * (dz > 0.82 ? 0.45 : 0.62);
         col = lerp(col, lerp(jamb, wood * (1.0 - 0.4 * saturate(panel)), leaf), door);
+        hole = door;
+        holec = wood;
         col = lerp(col, wall * 1.12, (1.0 - door) * step(0.12, fx) * step(fx, 0.88) * step(fz, 0.88));
     } else {                                       // blank rusticated bay with a small barred window
         float w2 = step(0.32, fx) * step(fx, 0.68) * step(0.45, fz) * step(fz, 0.78);
@@ -449,6 +740,7 @@ if (z < GF) {
         float pane = step(0.32, bx2) * step(bx2, 0.68) * step(0.45, bz2) * step(bz2, 0.78);
         col = lerp(col, lerp(wall * (bz2 > 0.78 ? 0.50 : 0.70), dark, pane), w2);
         glass = w2 * pane;
+        hole = w2;
     }
     col = lerp(col, col * 0.85, step(abs(frac(z / 55.0) - 0.5), 0.03) * (1.0 - glass));   // rusticated joints
 } else {
@@ -482,6 +774,8 @@ if (z < GF) {
     inside = inside * (1.0 - 0.35 * step(0.82, sz));               // shade of the lintel on the joinery
     col = lerp(col, lerp(reveal, inside, pane), open);
     glass = open * pane * (1.0 - shut) * (1.0 - saturate(frame + mull));
+    hole = open;
+    holec = shut > 0.5 ? shc : dark;
     // a balcony on the first upper storey of some buildings: railing over the window's lower part
     float balc = (storey == 0.0 && bid > 0.45) ? 1.0 : 0.0;
     float rail = balc * step(0.22, fx) * step(fx, 0.78) * step(0.20, fz) * step(fz, 0.50);
@@ -490,29 +784,63 @@ if (z < GF) {
     col = lerp(col, lerp(col, iron, bars * detail + 0.45 * (1.0 - detail)), rail);
     col = lerp(col, wall * 0.65, balc * step(0.20, fx) * step(fx, 0.80) * step(0.185, fz) * step(fz, 0.20));
 }
-// far away: the average of the pattern, no moire
+// Far away the thin lines go first (frames, bars, joints) and the openings stay as plain dark
+// rectangles; only when an opening is about a pixel does the wall fall to the average of the
+// pattern. Gate 76, 60 s: with one fade for both, the volumes across the river were smooth
+// beige blocks from 350 m.
+float coarse = saturate(1.0 - (max(fwx, fwz) - 0.22) / 0.30);
 float3 avg = lerp(wall, dark, z < GF ? 0.35 : 0.22);
-col = lerp(avg, col, detail);
+col = lerp(lerp(wall, holec, hole), col, detail);
+col = lerp(avg, col, coarse);
 glass *= detail;
 return float4(col, glass);
 """
 
 
-def backdrop_material():
-    mat = new_material("M_City_Backdrop")
-    mat.set_editor_property("two_sided", True)
+def roof_coloured_faces(g, col, wall, nz):
+    """Faces painted in a roof colour (facade_tone.ROOF_ON_WALLS): the vertical ones are the
+    sides of a LiDAR roof block and become stone walls; the sloped ones are roofs, mansards
+    among them, and leave the wall mask so that no window is drawn on them. Returns the
+    colour and the wall mask to use. GTP_ROOF_WALLS=0: both as they came."""
+    if not ROOF_WALLS:
+        return col, wall
+    ft = facade_tone()
+    share = None
+    for c in ft.roof_colour_readings():
+        diff = g.sub(col, g.const(c))
+        near = g.sub(g.const(1.0), g.div(g.op(unreal.MaterialExpressionDotProduct, diff, diff),
+                                         g.const(ft.ROOF_RADIUS ** 2)))
+        share = near if share is None else g.op(unreal.MaterialExpressionMax, share, near)
+    share = g.unary(unreal.MaterialExpressionSaturate, share)
+    sloped = g.unary(unreal.MaterialExpressionSaturate, g.mul(g.sub(nz, g.const(0.2)), g.const(10.0)))
+    upright = g.mul(share, g.sub(g.const(1.0), sloped))
+    col = g.lerp(col, g.const(ft.ROOF_AS_WALL), upright)
+    wall = g.mul(wall, g.sub(g.const(1.0), g.mul(share, sloped)))
+    return col, wall
+
+
+def backdrop_material(name="M_City_Backdrop", colour=None):
+    """colour (linear RGB, already toned): a far block of the horizon (place_horizon.py), which is
+    an engine cube without vertex colours: that wall colour, a zinc roof, no scanned detail."""
+    mat = new_material(name)
+    mat.set_editor_property("two_sided", colour is None)
     g = Graph(mat)
     vc = g.node(unreal.MaterialExpressionVertexColor)
     n = g.node(unreal.MaterialExpressionVertexNormalWS)
     nz = g.unary(unreal.MaterialExpressionAbs, g.mask(n, b=True))
     wall = g.unary(unreal.MaterialExpressionSaturate, g.mul(g.sub(g.const(0.8), nz), g.const(2.0)))
+    raw = g.mask(vc, r=True, g=True, b=True)
+    if colour is None:
+        raw, wall = roof_coloured_faces(g, raw, wall, nz)
     wp = g.world_position()
     f = g.unary(unreal.MaterialExpressionFrac, g.div(g.mask(wp, b=True), g.const(42.0)))   # stone courses
     d = g.unary(unreal.MaterialExpressionAbs, g.sub(f, g.const(0.5)))
     course = g.unary(unreal.MaterialExpressionSaturate, g.mul(g.sub(d, g.const(0.46)), g.const(25.0)))
     shade = g.lerp(g.const(1.0), g.const(0.88), g.mul(course, wall))
-    base = g.mask(vc, r=True, g=True, b=True)
-    base = g.lerp(base, lyon_tone(g, base), wall)
+    if colour is None:
+        base = g.lerp(raw, lyon_tone(g, raw), wall)
+    else:
+        base = g.lerp(g.const(HORIZON_ROOF), g.const(tuple(colour)), wall)
     col = g.mul(base, shade)
     custom = g.node(unreal.MaterialExpressionCustom, code=BACKDROP_HLSL,
                     output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description="LyonFacade",
@@ -528,10 +856,57 @@ def backdrop_material():
     rough = g.lerp(g.lerp(g.const(0.55), g.const(0.88), wall), g.const(0.08), g.mul(glass, wall))
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    surfaces().shell(mat)
+    if colour is None:
+        surfaces().shell(mat)
     weather(mat, ("wet", "wet_matte"))
     g.done()
     return mat
+
+
+# Far view (tools/city/horizon.py, placed by place_horizon.py). Linear albedo.
+HORIZON_ROOF = (0.16, 0.17, 0.18)          # zinc and slate, seen from the street as a dark edge
+HORIZON_GROUND = (0.085, 0.085, 0.08)      # roofs, streets and trees a kilometre away, as one tone
+HORIZON_WOOD = (0.055, 0.06, 0.035)        # Fourviere under its trees
+HORIZON_TOWN = (0.21, 0.19, 0.16)          # the Croix-Rousse: walls and tiles, as one tone
+HORIZON_STONE = (0.56, 0.54, 0.49)         # the basilica of Fourviere: white stone
+HORIZON_IRON = (0.05, 0.05, 0.048)         # the metal tower beside it
+HORIZON_PALETTE = ("#D8CDB6", "#D8C3A0", "#E0B48A", "#BDBDB8")   # procgen.PALETTE: stone, renders, modern
+
+
+def flat_material(name, colour, roughness=0.92, mottle=0.0):
+    """One tone, for what is only ever seen far away; mottle: slow variation over 150 to 400 m."""
+    mat = new_material(name)
+    g = Graph(mat)
+    col = g.const(tuple(colour))
+    if mottle > 0.0:
+        wp = g.world_position()
+        a = g.unary(unreal.MaterialExpressionSine, g.div(g.mask(wp, r=True), g.const(15000.0)))
+        b = g.unary(unreal.MaterialExpressionSine, g.add(g.div(g.mask(wp, g=True), g.const(23000.0)), g.const(1.7)))
+        c = g.unary(unreal.MaterialExpressionSine, g.div(g.add(g.mask(wp, r=True), g.mask(wp, g=True)), g.const(41000.0)))
+        col = g.mul(col, g.add(g.const(1.0), g.mul(g.mul(g.add(a, c), b), g.const(0.5 * mottle))))
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(g.const(roughness), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    g.done()
+    return mat
+
+
+def horizon_colours():
+    """The far blocks' wall colours: palette colours through the Lyon stone tone."""
+    ft = facade_tone()
+    return [ft.tone(ft.hex_linear(c)) if FACADE_TONE else ft.hex_linear(c) for c in HORIZON_PALETTE]
+
+
+def horizon_materials():
+    """Materials of the far view, whether or not the map has it yet: place_horizon.py needs them."""
+    names = []
+    for i, colour in enumerate(horizon_colours()):
+        names.append(backdrop_material("M_City_Horizon_%d" % i, colour).get_name())
+    names.append(flat_material("M_City_HorizonGround", HORIZON_GROUND, mottle=0.25).get_name())
+    names.append(flat_material("M_City_HorizonWood", HORIZON_WOOD, mottle=0.5).get_name())
+    names.append(flat_material("M_City_HorizonTown", HORIZON_TOWN, mottle=0.35).get_name())
+    names.append(flat_material("M_City_HorizonStone", HORIZON_STONE, roughness=0.85).get_name())
+    names.append(flat_material("M_City_HorizonIron", HORIZON_IRON, roughness=0.7).get_name())
+    return names
 
 
 def street_level(g):
@@ -854,6 +1229,9 @@ def window_interior_master():
     fres = g.node(unreal.MaterialExpressionFresnel)
     emis = g.mul(custom, g.sub(g.const(1.0), g.mul(fres, g.const(0.85))))
     emis = lit_by_hour(g, emis, WINDOW_DAY_GLOW, WINDOW_NIGHT_SCREEN)
+    # As on the shop glass: the pane reflects less at night so the lit room shows (it was never defined here,
+    # gate 78's materials step stopped on a NameError and left the windows opaque).
+    spec = g.lerp(g.const(1.0), g.const(SHOP_NIGHT_SPECULAR), night)
     mel.connect_material_property(g.const((0.015, 0.017, 0.02)), "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(g.const(0.03), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(g.const(0.0), "", unreal.MaterialProperty.MP_METALLIC)
@@ -1105,7 +1483,19 @@ def main():
             raise RuntimeError("T_GroundMask did not import into " + MAT_DIR)
         report["mask_texture"] = {"path": tex.get_path_name(), "size": [tex.blueprint_get_size_x(), tex.blueprint_get_size_y()],
                                   "srgb": tex.get_editor_property("srgb")}
-        ground = ground_material(tex, meta["extent_ue_cm"])
+        far = None
+        if FAR_MASK:
+            try:
+                far = import_far_mask()
+            except Exception as e:  # noqa: BLE001  the focus mask alone, as before
+                FAR_REPORT["error"] = repr(e)
+        route = None
+        if far is not None and ROUTE_MASK:
+            try:
+                route = import_far_mask("T_GroundMaskRoute", "ground_route.json", ROUTE_REPORT)
+            except Exception as e:  # noqa: BLE001  the far mask alone
+                ROUTE_REPORT["error"] = repr(e)
+        ground = ground_material(tex, meta["extent_ue_cm"], far, route)
         shell = shell_material()
         report["terrain_meshes"] = assign(ROOT + "/Terrain", ground)
         report["shell_meshes"] = assign(ROOT + "/Buildings/" + CAMEL, shell)
@@ -1116,6 +1506,12 @@ def main():
         report["facade_tone"] = dict(on=FACADE_TONE, keep=facade_tone().KEEP, knee=facade_tone().KNEE,
                                      slope=facade_tone().SLOPE) if FACADE_TONE else {"on": False}
         report["backdrop_recess"] = "slide" in BACKDROP_HLSL     # openings set back by parallax
+        report["far_ground"] = FAR_GROUND
+        report["roof_walls"] = ROOF_WALLS
+        report["squares"] = SQUARE_REPORT
+        report["far_mask"] = FAR_REPORT
+        report["route_mask"] = ROUTE_REPORT
+        report["horizon_materials"] = horizon_materials()
         if eal.does_directory_exist(ROOT + "/Landmarks/" + CAMEL):
             report["landmark_meshes"] = assign(ROOT + "/Landmarks/" + CAMEL, shell)
         river_dir = ROOT + "/Riverside/" + CAMEL

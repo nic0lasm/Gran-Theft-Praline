@@ -1,8 +1,8 @@
 {
   "_doc": "What the Windows gate queue checks for this candidate. Edited by the pilot for each candidate; read by the PC queue script. No machine paths here. From candidate 60 the gate judges what the player sees: the default traffic, which is the legacy one (MassTraffic runs only with -Traffic=mass). The 'blocking' criteria are read on the blocking passes; everything under 'informative_mass' is measured and reported on the MassTraffic passes but never fails the gate, and never stops it. Those criteria become blocking again only for switching the default traffic to mass, once a whole gate passes them (ADR-0015).",
-  "candidate": 78,
+  "candidate": 87,
   "map_md5": null,
-  "game_p50_max_ms": 13.88,
+  "game_p50_max_ms": 13.95,
   "game_p95_max_ms": 50,
   "gtarun_min_ok": 6,
   "blocking_passes": [
@@ -17,25 +17,18 @@
     "crowd-parts5",
     "crowd-cs0"
   ],
-  "informative_passes": [
-    "mass -MassTrafficPicture",
-    "gtarun -Traffic=mass",
-    "gtarun -DPCVars=r.Streaming.PoolSize=2560"
-  ],
+  "informative_passes": [],
   "passes": [
-    "mass -MassTrafficPicture",
-    "crowd-base",
-    "crowd-parts3",
-    "crowd-parts5",
-    "crowd-cs0",
     "default",
     "noparked",
     "notraffic",
     "gtarun",
     "gtarun -DemoFreeCar=Car02",
-    "gtarun -Traffic=mass",
-    "gtarun -DPCVars=r.Streaming.PoolSize=2560",
-    "launch"
+    "launch",
+    "crowd-base",
+    "crowd-parts3",
+    "crowd-parts5",
+    "crowd-cs0"
   ],
   "blocking": {
     "fatal_max": 0,
@@ -53,45 +46,6 @@
     "stolen_and_police_cars_drawn": true
   },
   "_legacy_note": "Legacy counts come from the line 'traffic cars t=...s:' every 10 s (default and gtarun passes). legacy_lying_max is read on its 'lying=' field. legacy_moving_upright_percent_120_300_min is judged on its share 'upright: P %' (the legacy traffic wants fewer cars than MassTraffic's 120, so a share, not a count), mean of 120 to 300 s; left empty on purpose: the pilot sets it from the measure of gate 59, not before. gtarun_crash_ok: step 12 (crash) of the gtarun pass must end ok on a 'legacy traffic car', so the player does not drive through the traffic. A missing count line or crash line on a blocking pass fails the gate. From candidate 64 (thresholds set by the pilot from the measure of 616cff8, 22/11): within 150 m of the player, the mean of 'within 150 m=N (moving M' must be at least 8 in the gtarun pass from 30 s to 'GTARun done' (the theft and the flight; measured 9.4) and at least 3 in the default pass after 30 s (measured 4.2). Target 15 in the flight, not blocking.",
-  "informative_mass": {
-    "moving_upright_120_300_min": 75.6,
-    "lying_within_100m_max_percent": 5,
-    "no_valid_current_errors_max": 0,
-    "error_lines_max": 0,
-    "gtarun_crash_ok": true,
-    "lines_expected": [
-      "MassTraffic physics radius: no car under MassTraffic's simple physics",
-      "MassTraffic settings: City Sample's speed PID set:",
-      "MassTraffic near cars with a body: on",
-      "MassTraffic player obstacle: on, 4 points of radius 0"
-    ],
-    "lines_expected_in_pass": {
-      "gtarun -Traffic=mass": [
-        "kinematic (asleep=1, simulating=0), collision on"
-      ]
-    },
-    "lines_not_expected": [
-      "VOLUME NOT SET"
-    ],
-    "line_must_not_contain": [
-      {
-        "line": "MassTraffic physics radius:",
-        "must_not_contain": "not found"
-      },
-      {
-        "line": "MassTraffic settings:",
-        "must_not_contain": "missing"
-      },
-      {
-        "line": "MassTraffic settings:",
-        "must_not_contain": "not found"
-      }
-    ],
-    "template_lines": {
-      "text": "given the real wheels and City Sample's centre of mass",
-      "count": 7
-    }
-  },
   "report_lines": [
     "GTARun step 12: crash",
     "GTARun informative:",
@@ -197,7 +151,24 @@
     "[PitCover]",
     "on-foot camera (10 s)",
     "chase camera (10 s)",
-    "[FacadeFlip]"
+    "[FacadeFlip]",
+    "[Horizon]",
+    "traffic: flight circuit",
+    "driven on its line",
+    "approach of",
+    "NOT USED",
+    "WITHOUT",
+    "Demo chase:",
+    "DemoLimit slow seconds",
+    "flight circuit lanes driven on the circuit's line",
+    "the filmed flight ends on",
+    "on the place the circuit ends on",
+    "is a far traffic puppet",
+    "was a driven car already",
+    "the list of driven cars shrank",
+    "passed over with something standing there",
+    "DemoDrive",
+    "DemoLimit"
   ],
   "video": {
     "pass": "-GTARun -GTARunEncore",
@@ -220,13 +191,23 @@
     "game_p95_ms_per_pass": [
       "gtarun",
       "gtarun -DemoFreeCar=Car02",
-      "gtarun -Traffic=mass",
       "launch"
     ],
     "_note": "Reported, not judged: since gate 61 some GTARun passes drop to about 7 fps 12 to 17 s after 'GTARun done', with no player pawn (cause not proven)."
   },
   "fallback_head_if_compile_fails": null,
   "pre_gate": [
+    {
+      "script": "tools/city/traffic.py",
+      "args": [
+        "--map",
+        "L_City_RueDeLaRepublique"
+      ],
+      "editor_closed": false,
+      "saves_map": false,
+      "timeout_min": 10,
+      "_expect": "stdout JSON: lanes 255, through_roads 40, through_lanes 84 (reference /mnt/project-files/circuit/voies-attendues-255.lanes.csv)"
+    },
     {
       "script": "tools/city/route_dressing.py",
       "args": [
@@ -241,19 +222,56 @@
       "script": "tools/city/route_dressing.py",
       "args": [
         "--only",
-        "backup,facades,lanes,pits"
+        "backup,facades,lanes,pits,horizon"
       ],
       "editor_closed": true,
       "saves_map": true,
-      "timeout_min": 90,
-      "check": "Saved/CityImport/facade_flip_report.json: flipped >= 1",
-      "before": "restore the map backup taken by prep 77 before its lanes step (md5 fb26cac9...), check the md5, then run this step",
-      "_check_by_eye": "module at (26250, -14825) among the flips; lane_clear_report.json: no removed instance in City/Facades or City/Signs; pit_cover_report.json: covered >= 1"
+      "timeout_min": 105,
+      "check": "Saved/CityImport/horizon_report.json: blocks >= 200",
+      "_check_by_eye": "horizon_report errors empty, towers 5, hills 2, skirt 1, terrain_measured true; materials_report errors empty, far_ground true, horizon_materials 7 names; facade_flip_report (0 flips expected after 78); lane_clear_report: nothing removed in City/Facades or City/Signs; pit_cover_report: cells_read ~120000, covered >= 10"
+    },
+    {
+      "script": "tools/city/flight_circuit.py",
+      "args": [
+        "check",
+        "GranTheftPraline/Content/Test/Circuits/L_City_RueDeLaRepublique.circuit.csv",
+        "GranTheftPraline/Content/City/Traffic/L_City_RueDeLaRepublique.lanes.csv",
+        "--carriageway",
+        "{city-data}/presqu-ile/carriageway.geojson",
+        "--report",
+        "GranTheftPraline/Saved/CityImport/lane_clear_report.json"
+      ],
+      "editor_closed": false,
+      "saves_map": false,
+      "timeout_min": 5,
+      "blocking": true,
+      "check_exit_code": 0,
+      "_expect": "last line 'flight circuit: ok'"
     }
   ],
   "_pre_gate_doc": "pre_gate: jobs the PC runs itself at this head, after its compile and before the gate, editor closed, lock held, map backed up first when saves_map; only scripts on the PC's allow-list; the map md5 after them is reported. Empty or absent: none.",
   "_stolen_and_police_cars_drawn": "Blocking from 72 (gate 69: the stolen Car05 was invisible the whole flight and no criterion saw it). In every gtarun pass (gtarun, gtarun -DemoFreeCar=Car02, the video pass): the class of each car in 'carjack ok in <Class>_C_<n>' has a line 'vehicle look: <Class>_C drawn, N look part(s)' in the same log (no 'NOT DRAWN' for it), and no line 'police: car class ... NOT DRAWN'; when a police car comes, its class has a 'vehicle look: ... drawn' line too. A pass without those lines fails it.",
-  "_p50_rule": "game_p50_max_ms = 1.3 x the p50 of the last gate passed (76: 10.68 ms -> 13.88).",
+  "_p50_rule": "game_p50_max_ms = 1.3 x the p50 of the last gate passed (78: 10.73 ms -> 13.95).",
   "_pre_gate_77": "Quay pavement darker (0.20, kerb 0.22) in the ground materials before the gate; map unchanged. With 76's bounded run-over bodies. Demo flight kept on wide through lanes (Trafic 4de947f then aef168f, C++): 70/60/45 km/h by width, no dead ends, backs off a fixed obstacle. Police units go round the scenery, close in on a stopped player and stop 5 m short (Police e077e90, C++); criteria changed: hiding needs 80 m from any unit (25), roadblocks only before a player at 20 km/h or more. -PoliceAvoid=0 turns the avoidance off. Scenery a car can hit within 1.5 m of a lane's middle line removed (Réalisme ec9c00c, 'lanes' step; saves the map, new md5 reported).",
-  "_pre_gate_78": "77 plus Combat 6f428da (C++ only: both cameras pulled in by walls, ground, buildings and cars only, people and small props hidden instead; a squeezed camera rises; the whole player hidden when the camera is in the head; lines 'on-foot camera (10 s)' and 'chase camera (10 s)'). Texture pool 3072 -> 2816 MB on Windows (gate 76: video memory 58 MB over budget). Informative pass 'gtarun -DPCVars=r.Streaming.PoolSize=2560' to see whether a smaller pool lowers the GPU p95 further. Same steps before the gate as 77 (materials, then backup and lanes; both idempotent). Then Réalisme a0859b9: new 'pits' step (one map save with lanes): closed pits of the LiDAR terrain over 1 m deep and 6 to 3000 m2 covered at street height (City/PitCovers, BlockAll); gate 76's player fell into one at 92-115 s. Check pit_cover_report.json covered >= 1 is informative; [PitCover] lines in the report. Lanes step taken OUT (Réalisme 09:16Z: the named actors are facade-kit actors spread over the whole city, so the step cut every module within 1.5 m of a lane, facade holes in narrow streets). The map goes back to its state before prep 77's lanes step. Réalisme 4e8330c: 'facades' step turns back the facade modules facing opposite to 2 or more neighbours of their row (gate 75's white block: ShopClosed_B at (26250, -14825) at yaw -90 among neighbours at 90); 'lanes' names no actor by default and never removes anything in City/Facades or City/Signs. One step: backup,facades,lanes,pits on the map restored to fb26cac9."
+  "_pre_gate_78": "77 plus Combat 6f428da (C++ only: both cameras pulled in by walls, ground, buildings and cars only, people and small props hidden instead; a squeezed camera rises; the whole player hidden when the camera is in the head; lines 'on-foot camera (10 s)' and 'chase camera (10 s)'). Texture pool 3072 -> 2816 MB on Windows (gate 76: video memory 58 MB over budget). Informative pass 'gtarun -DPCVars=r.Streaming.PoolSize=2560' to see whether a smaller pool lowers the GPU p95 further. Same steps before the gate as 77 (materials, then backup and lanes; both idempotent). Then Réalisme a0859b9: new 'pits' step (one map save with lanes): closed pits of the LiDAR terrain over 1 m deep and 6 to 3000 m2 covered at street height (City/PitCovers, BlockAll); gate 76's player fell into one at 92-115 s. Check pit_cover_report.json covered >= 1 is informative; [PitCover] lines in the report. Lanes step taken OUT (Réalisme 09:16Z: the named actors are facade-kit actors spread over the whole city, so the step cut every module within 1.5 m of a lane, facade holes in narrow streets). The map goes back to its state before prep 77's lanes step. Réalisme 4e8330c: 'facades' step turns back the facade modules facing opposite to 2 or more neighbours of their row (gate 75's white block: ShopClosed_B at (26250, -14825) at yaw -90 among neighbours at 90); 'lanes' names no actor by default and never removes anything in City/Facades or City/Signs. One step: backup,facades,lanes,pits on the map restored to fb26cac9.",
+  "_pre_gate_79": "78 plus Image 386130f (lot 3, far view): 'horizon' step puts a ground to the horizon, 229 far blocks, 5 Part-Dieu towers and 2 hills beyond the map (engine basic shapes, no collision, no shadow, out of ray tracing); the backdrop keeps its windows far away; dark ground past the ground mask. Gate 76 at 60 s: the quay looked out on a blue band like a sea. Steps: materials, then backup,facades,lanes,pits,horizon (all idempotent, one map save). Undo: GTP_HORIZON=0 on horizon, GTP_FAR_GROUND=0 on materials, or the map backup.",
+  "_pre_gate_80": "Same as 79 (abandoned: built on 78 85a3e96, which failed to compile, C4459 PersonRadius in the unity build), now on 78 f2e65fe. Réalisme 0998ff1: a facade module is turned back only with 3 votes or more (prep 78 turned 8 small Blank faces on 2 votes); facade_flip_report gains a 'watch' list around (26250, -14825). Map restored to fb26cac9 before the steps. Window glass NameError fixed (dda197f).",
+  "_pre_gate_81": "80 plus the roadmap V6 (dde936e); Jeu d31450a, 9498b01, d366ab9: the filmed flight keeps to a circuit THROUGH PLACE BELLECOUR (Nico 24/11 13:05Z): loop of 1793 m, 37 lanes (quai Jules Courmont, Childebert, République, Bellecordière, rue de la Barre, Bellecour corner, Herriot, Jean de Tournes, Stella, Grolée, Carnot), approach 488 m with a U-turn at the pont Lafayette crossing; Décor 729075a: Bellecour's red ground, Fourvière on the skyline. Video should show: a faster flight, no relocation, Bellecour around 70 s. Grid points aimed at: 2, 3, 8. Steps: traffic.py regenerates the lanes (26 new lanes, through roads of the circuit), materials, base map fb26cac9 restored then backup,facades,lanes,pits,horizon, then flight_circuit.py check (blocking). Lines: 'flight circuit of 37 lanes, 1793 m a lap', 'driven on its line of 604 points', 'speeds asked by 47 of 47', 'approach of 10 lanes', NOT USED / WITHOUT with their reason, 'relocations='. Switch: -FlightCircuit=0. Plus Jeu 4f1f152 (police units drive the circuit's smoothed line on its lanes; -PoliceCircuitLines=0) and 1e797c6 (the filmed flight ends on the north side of Bellecour: pursuit step limit 50 -> 70 s, chase window 40 to 60 s by the arrival on the place). Plus Décor 93b8911, 1ad66b9 (lot 5, horizon step only): the ground of Bellecour carried on past y = 617 m, the square's facades beyond the map and two rows of trees, basilica moved 70 m; horizon_report keys square_settings, level_from, ground_box_m; undo GTP_SQUARE_SETTING=0.",
+  "gate_kind": "full",
+  "next_full_gate_extra_passes": [
+    "gtarun -GTPNoSkinRT -DPCVars=r.RayTracing.Geometry.SkeletalMeshes=0",
+    "gtarun -GTPSoftLumen -DPCVars=r.Lumen.HardwareRayTracing=0"
+  ],
+  "base_map": {
+    "md5_prefix": "fb26cac9",
+    "restore_before_steps": true,
+    "_doc": "Roadmap V6 3.4: a candidate's map is the frozen base map plus the steps of pre_gate replayed in order, never the map left by the previous gate. The runner restores the base (md5 checked before and after) before the first step that saves the map. The base is refrozen only after a passed gate with its video watched."
+  },
+  "_gate_kind_doc": "Roadmap V6 3.3. Short gate (each candidate, moves next): build, package, the default pass, the GTARun pass, the filmed run; judged on the 10-point grid read on the video, the blocking numbers and errors. Full gate (once a day on the last head that passed a short gate, moves main): today's passes without the MassTraffic ones, plus next_full_gate_extra_passes. A number missed by less than 10 % does not fail a gate on its own: the grid decides.",
+  "_pre_gate_82": "81 plus Décor a7e05ee: Bellecour's south background laid at the right level (prep 81 put it 6.7 m low: level_from must start with 'furniture', level_cm between -150 and +50 in horizon_report). Launcher and Fab closed during the whole gate (gate 80's measure was spoiled by it). Pilot: the cars loop of AGTPTrafficNetwork::Tick skips an index past the end (gate 81 crashed at t=152 s on Cars[Index], GTPTraffic.cpp:2565, police backing up); line 'traffic: the list of driven cars shrank by more than one' once. informative_mass removed: queue v8 read run-mass/game.log, absent in a short gate, and ended gate 81 in 'error'. Jeu 7689b5c: the cause of gate 81's crash: the flight script handed a far-traffic puppet to Recycle; it came back driven while the far traffic still held it, then Wake added it a second time to Cars. Recycle now refuses a puppet and a pooled car; Wake never adds twice. Expected in gtarun: 'is a far traffic puppet, not taken away' present; 'was a driven car already' and 'the list of driven cars shrank' absent. Décor 64342c1, 440cbfd: the pits step read no height since gate 78 (traces silent in the headless editor) and reported 0 pits as a success; the stolen car overturned in a car park ramp at place de la République (81's long take). It now reads the terrain tiles, covers every pit and FAILS when no height is read. pit_cover_report: heights_from, cells_read about 120000, covered a few dozen incl. (18333, 32090). Décor 9ea9492 (lot 7, materials step only): a far ground mask over the whole terrain (ground_mask.py --far) so the quai Jules Courmont, 60 m past the street mask, gets road and pavement; both rivers painted as water at their level. Line 'far mask: ground_mask.py --far exit 0', materials_report key far_mask. Undo GTP_FAR_MASK=0.",
+  "_pre_gate_83": "82 plus Décor 15e3d8b (lot 8, horizon step only): the alders of City/Route replaced by clear-trunk Norway maples (Forest_04 mature, Forest_07 young, mean height kept), Bellecour's rows Field_02 at 16.5 m; horizon_report key route_maples; undo GTP_ROUTE_MAPLES=0. Video should show: no low branches in the chase camera (grid point 7), maples along the flight. Cost not measured: watch GPU and the video memory text (point 10).",
+  "_pre_gate_84": "83 plus Décor 047fa95 (lot 9): pits grid on the 4 m lattice (pit_cover_report: step_cm 400, cells_empty near 0, pits and lids above 0; an empty grid over 20 % is an error); the maple swap off by default, the alders of 82 come back. Video should show: no overturn in a ramp (grid point 3), full trees (8). Pilot: the two video-memory passes (-GTPNoSkinRT, -GTPSoftLumen) run in this short gate, informative, because the red text comes back at every gate from 130-175 s (grid point 10). Plus Jeu 74287a1: a relocation never puts the car where something stands (line 'N place(s) passed over with something standing there'). Plus Décor 2899504: the lanes step also clears 2.5 m each side of the line actually driven (circuit file, approach and lap); lane_clear_report: circuit_lines 47, circuit_removed above 0 (gate 83: a tree hit at 96 km/h on the quay at 19 s). Plus Décor c3b49d7 (lot 10, materials step): a fine route mask (1024 x 4096) over the quays the flight drives outside the zone mask, three lane lines and sharp kerbs; materials_report route_mask.read_on_the_route true.",
+  "_pre_gate_85": "Same code as 84 b24ed33, prepared on its own commit this time (gate 84's prep ran on 898db37, the queue v8 took the later head). Video-memory passes dropped: at gate 84 neither -GTPNoSkinRT (p95 frame 17.78 vs 17.69) nor -GTPSoftLumen (worse, p99 106 ms) helped, so the skinned meshes in ray tracing and hardware Lumen are not the cause.",
+  "_pre_gate_86": "85 plus Jeu e1d524c: in the flight script, past a third of the steering asked, no throttle and up to 0.8 brake while the car is faster than that steering holds at 6 m/s2 (gate 83: throttle 1 with full lock after a lane change in a corner, 27 m off the lane, then the pit). Expected: DemoDrive lines with steer >= 0.35 show throttle=0.00. Switch -DemoPedalsAlone. Plus Jeu (2 commits up to 83e10db): FGTPLaneFollower (flight and police units) keeps the last 12 m of the lane it left at the head of its path, so the corner where the lane change falls stays measured; 'want' no longer jumps mid-corner (24 -> 57 on rue Childebert at 83). Switch -LaneKeptBehind=0.",
+  "_pre_gate_87": "Full gate of 25/11 on the code of 86 (87bdb2b, last head through a short gate): today's passes without the MassTraffic ones. Moves main if it holds and its video is watched. Same steps before the gate as 86."
 }

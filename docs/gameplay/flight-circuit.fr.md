@@ -1,0 +1,80 @@
+# Le circuit de la fuite filmée
+
+[English](flight-circuit.md)
+
+Le parcours automatique (`-GTARun`, `-PoliceChaseDemo`) vole une voiture quai Jean Moulin et s'enfuit. Jusqu'à la porte 78 la fuite était libre sur les voies de la carte : à chaque carrefour, la sortie qui offrait la meilleure suite. N'importe quel mur, poteau ou trou de tout le centre pouvait l'arrêter, et le script remettait la voiture sur une voie 4 à 8 fois en quatre minutes filmées. Désormais la fuite suit un circuit, choisi hors du jeu et gardé dans Git. La police poursuit librement : elle choisit son chemin, et sur une voie du circuit une unité suit la ligne du circuit, comme la fuite (à la porte 78 les unités faisaient 14 à 21 km/h de moyenne sur les points des voies ; `-PoliceCircuitLines=0` pour comparer).
+
+## Le fichier
+
+`GranTheftPraline/Content/Test/Circuits/<Carte>.circuit.csv`, une ligne par voie : où la voie commence et finit (cm Unreal), son nom, et la ligne de conduite suivie sur elle. Le numéro de la voie dans le fichier des voies n'est qu'un indice : le jeu retrouve la voie de chaque ligne par ses deux extrémités, à 3 m près, et le circuit survit donc à un fichier des voies refait avec d'autres numéros. Les lignes placées sous `approach` sont parcourues une fois, du vol à la boucle ; celles placées sous `lap` sont parcourues tour après tour.
+
+Le jeu vérifie le fichier au démarrage de la carte (`GTPFlightCircuit.h`) : chaque voie mène à la suivante, la dernière de la boucle à la première, la dernière de l'approche à une voie de la boucle. Un fichier qui ne correspond pas aux voies lues n'est pas utilisé, la fuite est libre comme avant, et le journal dit pourquoi (`traffic: flight circuit NOT USED: ...`).
+
+## La boucle de L_City_RueDeLaRepublique
+
+La boucle passe par la place Bellecour, la vitrine de la ville : 1793 m, 37 voies. Le quai Jules Courmont vers le sud (346 m), la rue Childebert, la place de la République et son bassin, la rue Marcel-Gabriel Rivière, la place de l'Hôpital, la rue Bellecordière, la rue de la Barre, l'angle nord-est de la place Bellecour, la rue du Président Édouard Herriot vers le nord en passant la place des Jacobins, la rue Jean de Tournes, la rue Stella, la rue Grolée, la rue du Président Carnot, puis à droite de nouveau sur le quai.
+
+Le vol a lieu quai Jean Moulin, côté qui monte vers le nord, 400 m au nord de la boucle. L'approche (488 m) fait demi-tour par le carrefour du pont Lafayette et descend le quai jusqu'à la rue Childebert.
+
+Jusqu'à la porte 80 le fichier des voies ne pouvait pas porter cette boucle, pour deux raisons, toutes deux dans `tools/city/traffic.py` :
+
+- un tronçon de 2,7 m de la rue Herriot, place des Jacobins, était écarté comme trop court, ce qui coupait la rue. Un tronçon de route entier est maintenant gardé à partir de 0,6 m ;
+- les voies n'étaient créées qu'à moins de 60 m d'un immeuble généré, ce qui retirait 610 m à cette boucle (201 m du quai au nord de la rue Childebert, 118 m de la rue Grolée, 96 m de la rue Herriot au nord des Jacobins, 82 m de la rue Childebert, 81 m de la rue Stella, 32 m de la rue Jean de Tournes). Les routes du circuit sont maintenant listées dans `tools/city/through_roads/<focus>.txt` et gardées entières dans l'étendue de la carte. Le fichier des voies passe de 229 à 255 voies.
+
+La boucle choisie d'abord faisait 817 m autour de la place des Cordeliers : le plus long circuit fermé du fichier des voies tel qu'il était. Elle ne montrait pas Bellecour.
+
+Ce que cette boucle n'est pas :
+
+- un passage par la rue de la République elle-même : cette rue est piétonne et n'a pas de voie. La boucle la coupe place de la République et la longe ;
+- un tour de la place Bellecour : le sol de la carte s'arrête 65 m après l'entrée de la place, seul son angle nord-est existe ;
+- 70 % de grands axes selon le fichier des voies, qui dit 41 % : il compte une rue à sens unique par sa seule voie de 3 m. Entre les bordures mesurées sur le terrain (`carriageway.geojson`), 77 % de la boucle fait 7 m de large ou plus. `check --carriageway` compte ainsi.
+
+## La ligne de conduite
+
+Les voies sont des axes de rue décalés sur le côté. Leurs points s'écartent d'un mètre, et une voie commence un mètre ou deux à côté de la fin de la précédente. Les conducteurs lisent chacun de ces écarts comme un virage : un écart de 15 degrés vaut 42 km/h. Sur les points des voies, trois tours conduits avec les décisions du jeu font 40 km/h de moyenne et ne dépassent jamais 74, quelle que soit la vitesse demandée.
+
+Chaque ligne du fichier porte donc la ligne de conduite de sa voie : une seule courbe fermée sur la boucle, un point tous les 3 m, les lignes droites redressées, les virages laissés à leur place et arrondis (0,9 m coupé à l'intérieur d'un virage à droite, dont l'intérieur est le trottoir ; 2,5 m à l'intérieur d'un virage à gauche). La ligne reste à moins de 4,5 m de sa voie, et commence et finit à moins de 12 m des extrémités de la voie.
+
+Chaque ligne porte aussi la vitesse que la fuite y demande (colonne `kmh`), à partir de 4 s après le vol : 100 km/h sur les quais, 75 rue de la Barre, rue Herriot et rue Carnot, 60 sur Bellecour et dans les rues Childebert, Jean de Tournes, Stella et Grolée, 50 rue Rivière et rue Bellecordière, 45 place de la République, 40 place de l'Hôpital. Une ligne sans vitesse suit la largeur que donne le fichier des voies : 100 km/h sur une chaussée de 12 m et plus, 75 sur un autre grand axe, 60 dans une rue moyenne.
+
+Ce que dit la simulation (`flight_circuit_test.cpp` : les décisions du jeu, un modèle de voiture à deux roues, pas la physique du jeu) : sur la ligne un tour prend environ deux minutes, la première minute fait 52 à 53 km/h de moyenne, la pointe est à 100 km/h. Comme le film commence, à l'arrêt le long du trottoir puis par le demi-tour : 50 à 52 km/h sur la première minute, la place de la République vers 38 s, Bellecour vers 70 s, la place des Jacobins vers 85 s. Seule une porte sur le PC dit ce que fait la voiture du jeu.
+
+## Les pédales dans les virages
+
+Porte 83 : la voiture volée a quitté sa voie dans trois virages (quai vers rue Childebert, rue Childebert vers place de la République, rue Herriot vers rue Jean de Tournes) et a été remise sur une voie 6 fois dans une passe, 3 dans l'autre. Ses lignes, une par seconde, disent pourquoi. Le suiveur de voie abandonne les points d'une voie dès que le point le plus proche de la voiture est sur la suivante, et un virage placé tout au début d'un chemin n'est pas compté comme un virage : la vitesse voulue passe de 24 à 57 km/h au milieu du virage, et la voiture reçoit tout l'accélérateur roues braquées à fond (`lane=45 kmh=36 throttle=1.00 steer=1.00`, puis `kmh=52`, puis 27 m hors de sa voie).
+
+Depuis, les pédales du script suivent sa direction (`GTPFlightPedals.h`) : au-delà d'un tiers du braquage demandé, pas d'accélérateur et un peu de frein tant que la voiture va plus vite que ce que ce braquage tient à 6 m/s² (15 km/h braquée à fond, 28 à un tiers). Sous un tiers du braquage rien ne change : sur le quai la voiture demande 0,14 du braquage à 98 km/h, et dans les lignes de la porte 83 elle n'en demande jamais un tiers au-dessus de 45 km/h. La direction reste telle que demandée. Les lignes `DemoDrive` montrent les pédales que la voiture reçoit.
+
+La cause elle-même a disparu aussi, pour la fuite et pour les unités de police, qui conduisent avec le même suiveur de voie : une voie quittée garde ses 12 derniers mètres en tête du chemin du conducteur (`GTPDrive::KeptBehind`), et le virage reste mesuré avec le chemin qui le précède. `lane_change_corner_test.cpp` conduit les trois virages de trois façons : voie abandonnée entière, la vitesse voulue saute ; fin de voie gardée, le conducteur décide image par image comme celui dont le chemin n'est jamais coupé. Les voitures du trafic ont leur propre copie de ce code et abandonnent encore la voie entière.
+
+Pas prouvé sur la voiture du jeu au moment d'écrire. Les deux tests conduisent les virages sur les lignes mêmes du circuit avec les décisions du jeu, mais la voiture de leur modèle tient les virages dans tous les cas : ils montrent les décisions, pas les 13 à 27 m dont la voiture du jeu a quitté sa voie.
+
+## Où finit le film
+
+Dans `-GTARun` le joueur se rend après l'étape de poursuite : la voiture s'arrête et la police vient à elle. À l'horloge seule, cela tombait 100 à 200 m avant la place Bellecour. Le fichier du circuit marque les voies où la fuite doit finir (colonne `mark`, valeur `end`) : les 65 derniers mètres de la rue de la Barre et les 30 m de la place Bellecour, le long du côté nord de la place. Une fois ses 40 s écoulées, l'étape de poursuite continue jusqu'à ce que la voiture soit sur l'une d'elles, 20 s de plus au maximum ; une voiture qui les a franchies avant la fin des 40 s s'arrête là où elle est. L'étape le dit : `ended after N s on the place the circuit ends on`, `past` ou `short of`.
+
+## Quand la voiture est arrêtée
+
+Le script remet encore la voiture sur une voie quand elle est bloquée ou durablement hors de sa voie, mais seulement sur une voie de la boucle, et chaque remise compte dans `DemoChase ... relocations=N`. Un film avec une remise sur voie n'est pas valable. Il ne la pose jamais dans une autre voiture ni, depuis la porte 83, sur quoi que ce soit d'autre qui arrête une voiture (un arceau à vélos, un muret, un arbre) : l'endroit est écarté, et la ligne de la remise dit combien l'ont été (`N place(s) passed over with something standing there`).
+
+## Choisir et vérifier un circuit
+
+`tools/city/flight_circuit.py`, Python sans dépendance :
+
+- `find <lanes.csv>` : tous les circuits fermés sans voie prise deux fois, le plus long d'abord, avec leur part de grands axes ;
+- `write <lanes.csv> --lanes 381,367,... --approach 397,161,... --speeds "QU JULES COURMONT=100,..." --out <Carte>.circuit.csv --roads-out tools/city/through_roads/<focus>.txt` : le fichier du circuit avec ses lignes de conduite et ses vitesses, et la liste de ses routes pour `traffic.py` ;
+- `check <circuit.csv> <lanes.csv> --carriageway carriageway.geojson --report lane_clear_report.json --png boucle.png` : le circuit face au fichier des voies que lit le jeu, et face au rapport de l'étape de préparation `lanes` : rien de ce que cette étape a seulement signalé (modules de façade, enseignes) ne doit se trouver sur une voie du circuit. Code de sortie 1 quand le circuit ne tient pas. À lancer avant chaque porte, sur le fichier des voies de cette porte.
+
+Quand les routes du circuit changent : `write` sur un fichier des voies qui les contient (fait par `traffic.py` avec un fichier de routes traversantes qui les liste), puis de nouveau `traffic.py`, l'étape de préparation `lanes`, et `check`.
+
+## Interrupteur
+
+`-FlightCircuit=0` : la fuite est libre sur les voies, comme jusqu'à la porte 78.
+
+`-DemoPedalsAlone` : les pédales ne suivent plus la direction, comme jusqu'à la porte 83.
+
+`-LaneKeptBehind=0` : une voie quittée est abandonnée entière, comme jusqu'à la porte 83.
+
+## Changé aussi pour tous les conducteurs
+
+La limite de vitesse à la fin du chemin connu comptait la distance à vol d'oiseau jusqu'à cette fin. Là où un chemin revient à côté de lui-même (une boucle, un quai monté d'un côté et descendu de l'autre), la fin se trouve à quelques mètres d'une voiture qui a encore 200 m à parcourir. La distance est maintenant comptée le long du chemin quand elle est plus longue (`GTPDriveLogic.h`).
