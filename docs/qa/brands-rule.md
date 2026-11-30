@@ -34,3 +34,12 @@ Consequences:
 Nico chooses between: (1) lettering only in every shared build (recommended,
 matches the rule above); (2) fictional names instead of real ones; (3) logos
 for named testers. Until answered, option 1 applies.
+
+## Exception: the web version (30 November 2026)
+
+Nico decided that the three.js version (`web/`) shows the real signs of the
+six shops around Place Bellecour (McDonald's, Starbucks, Fnac, H&M,
+Monoprix, Lyon Tourisme), with simplified logos drawn by code in
+`web/src/world/brands.js`. He chose it knowing that this repository and the
+site's image are public: the password on the game's page protects the page,
+not the code. The Unreal project keeps the rule above.

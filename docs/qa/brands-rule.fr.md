@@ -37,3 +37,12 @@ Nico choisit entre : (1) lettrage seul dans toute build partagée
 (recommandé, c'est la règle ci-dessus) ; (2) noms fictifs à la place des vrais ;
 (3) logos pour des testeurs nommés. Tant qu'il n'a pas répondu, l'option 1
 s'applique.
+
+## Exception : la version web (30 novembre 2026)
+
+Nico a décidé que la version three.js (`web/`) montre les vraies enseignes
+des six commerces de la place Bellecour (McDonald's, Starbucks, Fnac, H&M,
+Monoprix, Lyon Tourisme), avec des logos simplifiés dessinés par le code dans
+`web/src/world/brands.js`. Il l'a choisi en sachant que ce dépôt et l'image
+du site sont publics : le mot de passe de la page du jeu protège la page, pas
+le code. Le projet Unreal garde la règle ci-dessus.

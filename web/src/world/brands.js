@@ -1,8 +1,7 @@
-// Real shop names around Place Bellecour, drawn on canvases: fascia signs,
-// shopfronts seen from the street, and interior decor (menu boards, posters,
-// floors). As ADR-0012 asks, Git only holds the names as lettering: logos
-// live in an optional, git-ignored brands.local.js next to this file, which
-// exports { <brand id>: { sign(ctx, w, h) } } and overrides these signs.
+// Real shop signs around Place Bellecour, drawn on canvases: fascia signs
+// with simplified logos, shopfronts seen from the street, and interior decor
+// (menu boards, posters, floors). Logos in the web version: Nico's decision
+// of 2026-11-30, see docs/qa/brands-rule.md.
 
 import * as THREE from 'three';
 import { makeRng } from '../util.js';
@@ -26,15 +25,33 @@ function fitText(ctx, text, maxW, font, size) {
   return s;
 }
 
+function fit(ctx, text, maxW, size) {
+  let s = size;
+  ctx.font = `bold ${s}px Helvetica, Arial, sans-serif`;
+  while (ctx.measureText(text).width > maxW && s > 10) { s -= 2; ctx.font = `bold ${s}px Helvetica, Arial, sans-serif`; }
+}
+
+function arches(ctx, x, y, w, h, color = '#ffc72c') {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = w * 0.13; ctx.lineCap = 'butt';
+  ctx.beginPath();
+  const bx = x + w * 0.07, mid = x + w / 2, ex = x + w * 0.93;
+  ctx.moveTo(bx, y + h);
+  ctx.bezierCurveTo(bx, y - h * 0.05, mid - w * 0.02, y - h * 0.05, mid, y + h * 0.55);
+  ctx.bezierCurveTo(mid + w * 0.02, y - h * 0.05, ex, y - h * 0.05, ex, y + h);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export const BRANDS = {
   mcdo: {
     name: "McDonald's", short: 'McDo', color: '#da291c', icon: 'M', iconColor: '#ffc72c',
     sign(ctx, w, h) {
       ctx.fillStyle = '#da291c'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#fff';
-      fitText(ctx, "McDonald's", w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.5);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText("McDonald's", w / 2, h / 2 + 2);
+      arches(ctx, 20, h * 0.18, h * 0.95, h * 0.66);
+      ctx.fillStyle = '#fff'; fit(ctx, "McDonald's", w - h - 50, h * 0.5);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText("McDonald's", h + 40, h / 2 + 2);
     },
     window: { frame: '#27251f', glow: '#ffe7b0', accent: '#da291c' },
   },
@@ -42,10 +59,18 @@ export const BRANDS = {
     name: 'Starbucks Coffee', short: 'Starbucks', color: '#00704a', icon: '★', iconColor: '#fff',
     sign(ctx, w, h) {
       ctx.fillStyle = '#1e3932'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#fff';
-      fitText(ctx, 'STARBUCKS COFFEE', w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.4);
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('STARBUCKS COFFEE', w / 2, h / 2 + 2);
+      const r = h * 0.4, cx = h * 0.55, cy = h / 2;
+      ctx.fillStyle = '#00704a'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = r * 0.12; ctx.beginPath(); ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 5, rr = k % 2 ? r * 0.2 : r * 0.45;
+        ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      }
+      ctx.fill();
+      fit(ctx, 'STARBUCKS COFFEE', w - h - 40, h * 0.36);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('STARBUCKS COFFEE', h + 20, h / 2 + 2);
     },
     window: { frame: '#1e3932', glow: '#ffdca0', accent: '#00704a' },
   },
@@ -53,10 +78,13 @@ export const BRANDS = {
     name: 'Fnac Bellecour', short: 'Fnac', color: '#e1a925', icon: 'f', iconColor: '#000',
     sign(ctx, w, h) {
       ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#fff';
-      fitText(ctx, 'FNAC BELLECOUR', w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.42);
+      ctx.fillStyle = '#e1a925'; ctx.fillRect(16, 10, h - 20, h - 20);
+      ctx.fillStyle = '#1a1a1a'; ctx.font = `bold ${h * 0.42}px Helvetica, Arial, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('FNAC BELLECOUR', w / 2, h / 2 + 2);
+      ctx.fillText('fnac', 6 + h / 2, h / 2 + 3);
+      ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
+      fit(ctx, 'BELLECOUR', w - h - 40, h * 0.36);
+      ctx.fillText('BELLECOUR', h + 24, h / 2 + 2);
     },
     window: { frame: '#1a1a1a', glow: '#f4f6ff', accent: '#e1a925' },
   },
@@ -65,7 +93,7 @@ export const BRANDS = {
     sign(ctx, w, h) {
       ctx.fillStyle = '#f7f7f7'; ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#e50010';
-      ctx.font = `bold ${h * 0.6}px Helvetica, Arial, sans-serif`;
+      ctx.font = `italic bold ${h * 0.72}px "Brush Script MT", "Segoe Script", Georgia, serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('H&M', w / 2, h / 2 + 4);
     },
@@ -75,10 +103,10 @@ export const BRANDS = {
     name: 'Monoprix', short: 'Monop', color: '#111111', icon: 'm', iconColor: '#e2001a',
     sign(ctx, w, h) {
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#111';
-      fitText(ctx, 'monoprix', w - 60, 'bold $px Helvetica, Arial, sans-serif', h * 0.6);
+      ctx.fillStyle = '#111'; fit(ctx, 'monoprix', w - 60, h * 0.6);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('monoprix', w / 2, h / 2 - 4);
+      ctx.fillStyle = '#e2001a'; ctx.fillRect(w * 0.2, h - 18, w * 0.6, 6);
     },
     window: { frame: '#333', glow: '#fff4e0', accent: '#e2001a' },
   },
@@ -94,13 +122,6 @@ export const BRANDS = {
     window: { frame: '#d6001c', glow: '#fff', accent: '#d6001c' },
   },
 };
-
-// Optional local logo layer (never committed: see the header).
-const LOCAL = import.meta.glob('./brands.local.js', { eager: true });
-for (const mod of Object.values(LOCAL)) {
-  const over = mod.default || {};
-  for (const id of Object.keys(over)) if (BRANDS[id]) Object.assign(BRANDS[id], over[id]);
-}
 
 export function signTexture(id, w = 1024, h = 192) {
   const c = canvas(w, h);

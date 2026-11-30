@@ -1,4 +1,2 @@
 node_modules/
 dist/
-# Real brand logos stay local (ADR-0012)
-src/world/brands.local.js

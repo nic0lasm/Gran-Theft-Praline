@@ -8,9 +8,9 @@ République du jeu Unreal (bâtiments et voies IGN BD TOPO, fichier
 `assets/geo/processed/rue-republique/rue-republique.glb`) et l'étend jusqu'aux
 quais du Rhône et de la Saône, avec la place Bellecour au sud. Tout le reste
 (façades, voitures, personnages, sons) est généré par le code : aucun asset
-externe. Les commerces de Bellecour portent leur vrai nom, en simple
-lettrage ; comme le veut l'ADR-0012, les logos restent hors de Git (voir
-« Logos en local » plus bas).
+externe. Les commerces de Bellecour portent leur vraie enseigne, logo
+simplifié compris, par décision de Nico du 30 novembre 2026 (voir
+[la règle des marques](../docs/qa/brands-rule.fr.md)).
 
 ## Lancer le jeu
 
@@ -87,13 +87,6 @@ npm run build      # version statique dans web/dist/
 | M | Carte |
 | P / Échap | Pause |
 
-## Logos en local
-
-`src/world/brands.js` dessine les enseignes en lettrage. Si un fichier
-`src/world/brands.local.js` (ignoré par Git) existe, ses fonctions `sign`
-remplacent ces enseignes : c'est là que vivent les vrais logos, sur votre
-machine seulement.
-
 ## Organisation du code
 
 | Dossier | Contenu |
@@ -119,6 +112,7 @@ local saves. Place Bellecour is the starting point, with the Louis XIV
 statue, the tourist office, a rideable big wheel, metro stations and
 Fourvière on the skyline; six real shops around it (McDonald's, Starbucks,
 Fnac, H&M, Monoprix, the tourist office) can be entered, with hold-ups,
-cooking, toilets, shoplifting, a fitting room and more. Shop names are plain
-lettering; logos stay in a git-ignored `src/world/brands.local.js`. Run `npm install && npm run dev` in `web/` after pulling the
+cooking, toilets, shoplifting, a fitting room and more. Shops show their
+real signs, with simplified logos (owner's decision, see
+docs/qa/brands-rule.md). Run `npm install && npm run dev` in `web/` after pulling the
 LFS file above.

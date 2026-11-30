@@ -240,7 +240,7 @@ de taille :
 | Game Animation Sample et City Sample d'Epic | Gratuits sur Fab, puis [`tools/character/install_gasp_content.sh`](tools/character/README.md) |
 | Le niveau rue de la République | Généré à partir des données publiques par [`tools/city`](docs/city/plan.fr.md) et [`tools/level`](tools/level/README.md) |
 | Données de la ville (tables OpenStreetMap) | Régénérées par [`tools/city`](docs/city/plan.fr.md) (ODbL, sans clé) |
-| Vrais logos et textures de marques | Gardés hors de Git |
+| Vrais logos et textures de marques (Unreal) | Gardés hors de Git |
 
 ```zsh
 git lfs install
@@ -306,8 +306,10 @@ la discussion, surtout avant un gros chantier.
 - **Epic Games** : Unreal Engine, le Game Animation Sample, City Sample et
   Lyra sont utilisés selon le CLUF d'Unreal Engine ; ils ne sont pas dans
   ce dépôt et ne sont pas couverts par sa licence.
-- Les enseignes et marques appartiennent à leurs propriétaires et ne sont
-  pas distribuées ici. Aucune personne réelle n'est représentée dans le
+- Les enseignes et marques appartiennent à leurs propriétaires. Le projet
+  Unreal ne distribue aucun logo ; la version web (`web/`) dessine des
+  enseignes réelles simplifiées par décision du propriétaire, voir
+  [docs/qa/brands-rule.fr.md](docs/qa/brands-rule.fr.md). Aucune personne réelle n'est représentée dans le
   jeu, et aucun asset ne vient d'un autre jeu. Détails :
   [THIRD_PARTY_NOTICES.fr.md](THIRD_PARTY_NOTICES.fr.md),
   [assets/SOURCES.md](assets/SOURCES.md).

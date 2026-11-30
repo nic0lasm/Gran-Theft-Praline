@@ -69,8 +69,11 @@ The full list is kept in `assets/SOURCES.md`.
 - Shop signs show the real shop names as lettering. Trademark artwork
   (logos) is **not** distributed in this repository and is only present in a
   privately shared build if the owner of the project decided so; see
-  [docs/qa/brands-rule.md](docs/qa/brands-rule.md). All brands belong to their
-  owners; this project is not affiliated with or endorsed by any of them.
+  [docs/qa/brands-rule.md](docs/qa/brands-rule.md). Exception: the web
+  version (`web/src/world/brands.js`) draws simplified logos of six shops
+  around Place Bellecour, by decision of the owner on 30 November 2026. All
+  brands belong to their owners; this project is not affiliated with or
+  endorsed by any of them.
 - No real person is depicted. No asset is taken from another game, and no
   game files are used.
 

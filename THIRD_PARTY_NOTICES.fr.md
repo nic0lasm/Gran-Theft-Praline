@@ -70,8 +70,10 @@ La liste complète est dans `assets/SOURCES.md`.
   logos (œuvres de marque) ne sont **pas** distribués dans ce dépôt et ne
   figurent dans une build partagée en privé que si le propriétaire du projet
   l'a décidé ; voir [docs/qa/brands-rule.fr.md](docs/qa/brands-rule.fr.md).
-  Toutes les marques appartiennent à leurs propriétaires ; le projet n'est ni
-  affilié ni approuvé par aucune d'elles.
+  Exception : la version web (`web/src/world/brands.js`) dessine des logos
+  simplifiés de six commerces de la place Bellecour, par décision du
+  propriétaire du 30 novembre 2026. Toutes les marques appartiennent à leurs
+  propriétaires ; le projet n'est ni affilié ni approuvé par aucune d'elles.
 - Aucune personne réelle n'est représentée. Aucun asset ne vient d'un autre
   jeu, aucun fichier de jeu n'est utilisé.
 
