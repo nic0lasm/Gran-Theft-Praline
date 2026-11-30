@@ -132,6 +132,20 @@ export class Humanoid {
     else if (state === 'punch') { ar = -Math.PI / 2 * Math.sin(Math.min(1, punchT) * Math.PI); }
     else if (state === 'phone') { ar = -2.4; arz = -0.5; }
     else if (state === 'dead') { al = -2.8; ar = -2.6; this.legL.rotation.x = 0.1; this.legR.rotation.x = -0.15; }
+    if (state === 'sit') {
+      this.hips.position.y = 0.5; this.hips.rotation.x = 0;
+      this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
+      al = ar = -0.5; alz = 0.1; arz = -0.1;
+    } else if (state === 'work') {
+      // Hands busy on a counter or a grill.
+      const w = Math.sin(this.phase * 0.7 + performance.now() * 0.006) * 0.25;
+      al = -1.1 + w; ar = -1.1 - w; alz = 0.2; arz = -0.2;
+    } else if (state === 'crouch') {
+      this.hips.position.y = 0.62;
+      this.legL.rotation.x = this.legR.rotation.x = -1.0;
+      this.hips.rotation.x = 0.35;
+      al = ar = Math.PI * 0.9; alz = 0.3; arz = -0.3;
+    }
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;
   }

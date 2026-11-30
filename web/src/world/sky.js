@@ -22,7 +22,7 @@ export class Sky {
     scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x8a7a66, 1.1);
     scene.add(this.hemi);
-    this.fog = new THREE.Fog(0xc8d6e6, 120, 900);
+    this.fog = new THREE.Fog(0xc8d6e6, 200, 2200);
     scene.fog = this.fog;
 
     this.uniforms = {
@@ -31,6 +31,9 @@ export class Sky {
       sunDir: { value: new THREE.Vector3() },
       sunColor: { value: new THREE.Color() },
       night: { value: 0 },
+      time: { value: 0 },
+      ground: { value: new THREE.Color(0x4a4640) },
+      cloudCol: { value: new THREE.Color(1, 1, 1) },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -38,18 +41,32 @@ export class Sky {
       depthWrite: false,
       fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; uniform float time; uniform vec3 ground; uniform vec3 cloudCol; varying vec3 vDir;
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n2(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
         void main(){
           vec3 d = normalize(vDir);
           float h = clamp(d.y, -0.2, 1.0);
           vec3 col = mix(horizon, top, pow(max(h,0.0), 0.55));
           float s = max(dot(d, sunDir), 0.0);
-          col += sunColor * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.25);
+          col += sunColor * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.25 + pow(s, 3.0) * 0.08);
+          // Clouds: a drifting fbm layer projected on a dome.
+          if (d.y > 0.0) {
+            vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
+            float c = fbm(uv);
+            float cover = smoothstep(0.52, 0.78, c) * smoothstep(0.0, 0.18, d.y);
+            float shade = 0.75 + 0.35 * fbm(uv * 1.7 + 3.0);
+            vec3 cc = cloudCol * shade + sunColor * pow(s, 6.0) * 0.6;
+            col = mix(col, cc, cover * 0.85);
+          }
           if (night > 0.5) {
             float st = hash(floor(d*400.0));
             col += vec3(step(0.9975, st)) * (night-0.5) * 1.6 * smoothstep(0.05,0.3,d.y);
           }
+          col = mix(col, ground, smoothstep(0.0, 0.12, -d.y));
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -101,14 +118,18 @@ export class Sky {
     this.uniforms.sunDir.value.copy(dir);
     this.uniforms.sunColor.value.copy(sunCol).multiplyScalar(day);
     this.uniforms.night.value = this.night;
+    this.uniforms.time.value += dt * 60;
+    this.uniforms.ground.value.copy(new THREE.Color(0x0c0c10).lerp(new THREE.Color(0x5a554c), day));
+    this.uniforms.cloudCol.value.copy(new THREE.Color(0x1a1c26).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5);
     this.dome.position.set(fx, 0, fz);
 
     this.hemi.intensity = lerp(0.35, 1.15, day);
     this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day));
     this.hemi.groundColor.copy(new THREE.Color(0x2a2420).lerp(new THREE.Color(0x8a7a66), day));
     this.fog.color.copy(hor);
-    this.fog.near = lerp(60, 140, day);
-    this.fog.far = lerp(420, 950, day);
+    this.fog.near = lerp(90, 260, day);
+    this.fog.far = lerp(1100, 2600, day);
+    this.day = day;
     return { day, night: this.night, golden };
   }
 }

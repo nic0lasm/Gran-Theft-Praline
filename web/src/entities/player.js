@@ -249,9 +249,30 @@ export class Player {
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
   }
 
+  // Change clothes (fitting room, staff uniform): rebuild the body.
+  setOutfit(outfit) {
+    const old = this.h;
+    this.h = new Humanoid(outfit);
+    this.outfit = outfit;
+    this.h.root.position.copy(old.root.position);
+    this.h.root.rotation.copy(old.root.rotation);
+    this.game.scene.remove(old.root);
+    this.game.scene.add(this.h.root);
+  }
+
   updateOnFoot(dt) {
     const g = this.game, input = g.input;
     g.audio.engine(false, 0, 0);
+    if (this.busy) {
+      // Busy with an action (cooking, toilets, fitting room…): stand still.
+      this.vx = this.vz = 0; this.speed = 0;
+      if (this.busyHeading !== undefined) this.heading = dampAngle(this.heading, this.busyHeading, 10, dt);
+      this.h.gun.visible = false;
+      this.h.animate(dt, 0, this.busyAnim || 'work');
+      this.h.root.position.set(this.x, this.busyY || 0, this.z);
+      this.h.root.rotation.y = this.heading;
+      return;
+    }
     const ax = input.axis();
     const aiming = input.aiming() && this.weapon !== 'fists';
     const camYaw = g.cam.yaw;
@@ -302,8 +323,8 @@ export class Player {
       this.aimTarget = hit;
     } else this.aimTarget = null;
     // Interactions.
-    const v = this.nearestVehicle();
-    const tr = this.nearTraboule();
+    const v = g.interior ? null : this.nearestVehicle();
+    const tr = g.interior ? null : this.nearTraboule();
     if (input.hit('KeyF') || input.hit('Enter')) {
       if (v) this.enterVehicle(v);
     } else if (input.hit('KeyE') && tr) {
@@ -385,6 +406,7 @@ export class CameraRig {
       cam.position.x += (Math.random() - 0.5) * this.shake;
       cam.position.y += (Math.random() - 0.5) * this.shake;
     }
+    if (g.interior) cam.position.y = Math.min(cam.position.y, g.interior.B.H - 0.35);
     cam.lookAt(ox, target.y + (pl.vehicle ? 0.4 : 0.1), oz);
     if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     void wrapAngle;

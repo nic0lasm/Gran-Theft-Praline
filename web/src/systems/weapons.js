@@ -30,7 +30,7 @@ export class WeaponSystem {
       if (y <= 0) return { dist: s, point: new THREE.Vector3(x, 0, z), kind: 'ground' };
       const t = g.type(x, z);
       if (t === T.BUILD) return { dist: s, point: new THREE.Vector3(x - d.x * step, y, z - d.z * step), kind: 'wall' };
-      if (t === T.OBST && y < 3) return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
+      if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
     }
     return null;
   }

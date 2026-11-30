@@ -110,4 +110,14 @@ export class Audio {
   pass() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 0.09, 'triangle', i * 0.13)); }
   fail() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.4, 0.09, 'sawtooth', i * 0.18)); }
   click() { this.tone(1000, 0.03, 0.04, 'square'); }
+  // Shops and interiors.
+  flush() { this.noiseBurst(1.6, 900, 0.35, 0.6); this.noiseBurst(0.9, 250, 0.3); }
+  sizzle(d = 1.2) { this.noiseBurst(d, 5000, 0.12, 0.4, 'highpass'); }
+  dryer() { this.noiseBurst(2.2, 1400, 0.22, 0.3); }
+  beep() { this.tone(1850, 0.09, 0.06, 'square'); }
+  alarm() { for (let i = 0; i < 6; i++) { this.tone(i % 2 ? 1300 : 950, 0.22, 0.09, 'square', i * 0.24); } }
+  chime() { this.tone(988, 0.25, 0.07, 'sine'); this.tone(784, 0.4, 0.07, 'sine', 0.22); }
+  gulp() { this.tone(220, 0.12, 0.08, 'sine', 0, -80); this.tone(200, 0.12, 0.08, 'sine', 0.2, -80); }
+  melody() { [523, 659, 784, 659, 880, 784, 659, 587, 523].forEach((f, i) => this.tone(f, 0.22, 0.07, 'triangle', i * 0.2)); }
+  fart() { this.tone(90, 0.5, 0.12, 'sawtooth', 0, -40); }
 }

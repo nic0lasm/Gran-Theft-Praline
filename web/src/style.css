@@ -85,3 +85,10 @@
   #map-legend i.c-arme { background: #37474f; } #map-legend i.c-boul { background: #8d6e63; }
   #map-legend i.c-peint { background: #1565c0; } #map-legend i.c-garage { background: #ef6c00; }
   #map-legend i.c-trab { background: #8fd3ff; border-radius: 0; } #map-legend i.c-obj { background: #ff4fa3; }
+  #meter { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); width: 320px; display: none; text-align: center; font-size: 15px; font-weight: 700; }
+  #meter .track { position: relative; height: 18px; background: rgba(0,0,0,.65); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  #meter .zone { position: absolute; top: 0; bottom: 0; background: #43a047; }
+  #meter .cursor { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
+  #meter .hint { font-size: 12px; opacity: .8; margin-top: 4px; }
+  #map-legend i.c-shop { background: #ffc72c; }
+  #map-legend i.c-metro { background: #d6001c; border-radius: 0; }

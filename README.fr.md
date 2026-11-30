@@ -214,7 +214,9 @@ contenus Fab gratuits, fait maison). Détails :
 Une version complète jouable dans le navigateur vit dans [`web/`](web/README.md) :
 la même tranche IGN de la rue de la République, étendue jusqu'aux quais et à
 Bellecour, avec circulation, piétons, police à 5 étoiles, traboules, boutiques
-et 5 missions. `cd web && npm install && npm run dev` (après
+et 5 missions. On démarre place Bellecour, avec six vrais commerces où entrer
+(braquage, cuisine, cabine d'essayage, vol à l'étalage), la grande roue et le
+métro. `cd web && npm install && npm run dev` (après
 `git lfs pull`).
 
 **La dernière version publique est la [0.3.0 pour macOS](https://github.com/nic0lasm/Gran-Theft-Praline/releases/tag/v0.3.0)**

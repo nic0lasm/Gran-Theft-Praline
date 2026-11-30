@@ -1,0 +1,419 @@
+// Place Bellecour, the spawn point, built to its real proportions: the
+// 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
+// the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
+// office pavilion, the winter big wheel, the metro entrances, lime groves,
+// candelabra lamps and benches.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { T } from './grid.js';
+import { makeSignTexture } from './textures.js';
+import { makeRng } from '../util.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function placed(geo, x, y, z, rx = 0, ry = 0, rz = 0, s = null) {
+  const g = geo.clone();
+  const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), s || V(1, 1, 1));
+  g.applyMatrix4(m);
+  return g;
+}
+
+function meshOf(geos, mat, cast = true) {
+  const m = new THREE.Mesh(mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g))), mat);
+  m.castShadow = cast;
+  m.receiveShadow = true;
+  return m;
+}
+
+export const MAT = {
+  bronze: () => new THREE.MeshStandardMaterial({ color: 0x4a4636, metalness: 0.85, roughness: 0.38 }),
+  marble: () => new THREE.MeshStandardMaterial({ color: 0xebe6da, roughness: 0.55 }),
+  stone: () => new THREE.MeshStandardMaterial({ color: 0xd9cdb4, roughness: 0.8 }),
+  iron: () => new THREE.MeshStandardMaterial({ color: 0x1d2420, metalness: 0.6, roughness: 0.45 }),
+  gold: () => new THREE.MeshStandardMaterial({ color: 0xd8b04a, metalness: 1, roughness: 0.25 }),
+  glass: () => new THREE.MeshStandardMaterial({ color: 0x9fc4d4, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.35, depthWrite: false }),
+};
+
+// ---- Louis XIV on horseback (bronze, after Lemot) --------------------------
+function equestrian(bronze) {
+  const geos = [];
+  const cap = (r, len, x, y, z, rx, ry, rz) => geos.push(placed(new THREE.CapsuleGeometry(r, len, 6, 12), x, y, z, rx, ry, rz));
+  const cyl = (r0, r1, h, x, y, z, rx = 0, ry = 0, rz = 0) => geos.push(placed(new THREE.CylinderGeometry(r0, r1, h, 10), x, y, z, rx, ry, rz));
+  const sph = (r, x, y, z, sx = 1, sy = 1, sz = 1) => geos.push(placed(new THREE.SphereGeometry(r, 14, 10), x, y, z, 0, 0, 0, V(sx, sy, sz)));
+  // Horse: barrel, chest, croup (the horse walks towards +Z).
+  cap(0.78, 1.7, 0, 2.55, 0, Math.PI / 2, 0, 0);
+  sph(0.9, 0, 2.65, 1.05, 1, 1.05, 1);
+  sph(0.92, 0, 2.7, -1.1, 1.05, 1, 1.1);
+  // Neck and head, proudly raised.
+  cap(0.42, 1.0, 0, 3.55, 1.75, -0.65, 0, 0);
+  cap(0.26, 0.75, 0, 3.95, 2.55, -1.75, 0, 0);
+  sph(0.18, 0.12, 4.2, 2.25); sph(0.18, -0.12, 4.2, 2.25);
+  // Mane.
+  geos.push(placed(new THREE.BoxGeometry(0.12, 0.35, 1.2), 0, 3.95, 1.45, -0.65, 0, 0));
+  // Legs: front left raised (passage), the others planted.
+  const leg = (x, z, raised) => {
+    if (raised) {
+      cap(0.15, 0.75, x, 2.15, z + 0.35, -1.1, 0, 0);
+      cap(0.12, 0.6, x, 1.75, z + 0.75, 0.3, 0, 0);
+      cyl(0.16, 0.18, 0.18, x, 1.5, z + 0.7);
+    } else {
+      cap(0.17, 0.9, x, 1.5, z, 0, 0, 0);
+      cap(0.12, 0.7, x, 0.55, z, 0, 0, 0);
+      cyl(0.16, 0.19, 0.18, x, 0.1, z);
+    }
+  };
+  leg(0.38, 1.1, true); leg(-0.38, 1.15, false); leg(0.38, -1.25, false); leg(-0.38, -1.25, false);
+  // Tail.
+  cap(0.16, 0.9, 0, 2.35, -1.95, 0.5, 0, 0);
+  cap(0.14, 0.7, 0, 1.75, -2.2, 0.15, 0, 0);
+  // The king: legs astride, torso, mantle, wig, laurel, baton pointed forward.
+  cap(0.2, 0.7, 0.62, 2.85, 0.25, 0.25, 0, 0.25);
+  cap(0.2, 0.7, -0.62, 2.85, 0.25, 0.25, 0, -0.25);
+  cap(0.36, 0.55, 0, 3.75, 0.05, 0.05, 0, 0);
+  geos.push(placed(new THREE.ConeGeometry(0.85, 1.4, 12, 1, true), 0, 3.55, -0.25, 0.35, 0, 0));
+  sph(0.27, 0, 4.48, 0.1);
+  sph(0.33, 0, 4.4, -0.05, 1.1, 1.25, 0.95); // the long curled wig
+  cap(0.1, 0.55, 0.45, 4.05, 0.45, -1.15, 0, -0.35); // right arm and baton
+  cyl(0.04, 0.05, 0.75, 0.62, 4.32, 0.98, -1.35, 0, 0);
+  cap(0.1, 0.5, -0.42, 3.85, 0.3, -0.6, 0, 0.3); // left arm on the reins
+  const m = meshOf(geos, bronze);
+  return m;
+}
+
+// A seated river god (the Rhône) or goddess (the Saône), bronze.
+function riverFigure(bronze, female) {
+  const geos = [];
+  geos.push(placed(new THREE.CapsuleGeometry(0.4, 0.6, 6, 10), 0, 1.0, 0, -0.25, 0, 0));
+  geos.push(placed(new THREE.SphereGeometry(0.24, 12, 10), 0, 1.75, 0.08));
+  if (female) geos.push(placed(new THREE.SphereGeometry(0.27, 12, 10), 0, 1.72, -0.06, 0, 0, 0, V(1, 1.2, 1)));
+  else geos.push(placed(new THREE.SphereGeometry(0.22, 10, 8), 0, 1.5, 0.22, 0, 0, 0, V(1, 1.3, 0.8))); // beard
+  geos.push(placed(new THREE.CapsuleGeometry(0.18, 0.8, 6, 10), 0.25, 0.45, 0.55, Math.PI / 2.3, 0, 0));
+  geos.push(placed(new THREE.CapsuleGeometry(0.18, 0.8, 6, 10), -0.25, 0.4, 0.45, Math.PI / 2.1, 0.2, 0));
+  geos.push(placed(new THREE.CapsuleGeometry(0.12, 0.6, 6, 10), 0.45, 1.15, 0.2, -0.6, 0, -0.3));
+  // The urn pouring the river, and a rudder / horn of plenty.
+  geos.push(placed(new THREE.SphereGeometry(0.32, 12, 10), -0.55, 0.55, 0.3, 0, 0, 0.6, V(1, 1.2, 1)));
+  geos.push(placed(new THREE.ConeGeometry(0.22, 0.9, 10), 0.7, 0.7, 0.6, 1.2, 0, -0.4));
+  return meshOf(geos, bronze);
+}
+
+function statueLouisXIV(world, cx, cz) {
+  const g = world.grid, scene = world.scene;
+  const bronze = MAT.bronze(), marble = MAT.marble(), iron = MAT.iron(), gold = MAT.gold();
+  const grp = new THREE.Group();
+  const geos = [];
+  geos.push(placed(new THREE.BoxGeometry(12, 0.35, 8), 0, 0.175, 0));
+  geos.push(placed(new THREE.BoxGeometry(11, 0.35, 7), 0, 0.525, 0));
+  geos.push(placed(new THREE.BoxGeometry(8.2, 0.7, 4.6), 0, 1.05, 0));
+  geos.push(placed(new THREE.BoxGeometry(7.4, 4.6, 3.8), 0, 3.7, 0));
+  geos.push(placed(new THREE.BoxGeometry(8.2, 0.5, 4.6), 0, 6.15, 0));
+  geos.push(placed(new THREE.BoxGeometry(7.8, 0.3, 4.2), 0, 6.55, 0));
+  // Panels on the long sides.
+  for (const s of [-1, 1]) geos.push(placed(new THREE.BoxGeometry(6.4, 3.6, 0.15), 0, 3.7, s * 1.95));
+  grp.add(meshOf(geos, marble));
+  // Bronze plaques with the dedication.
+  const plaqueTex = makeSignTexture('LOUIS XIV', '#3b3a2a', '#e7d9a0', 512, 160, 'bold 72px Georgia, serif');
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.7, roughness: 0.4 }));
+    p.position.set(0, 4.1, s * 1.92);
+    p.rotation.y = s > 0 ? 0 : Math.PI;
+    grp.add(p);
+  }
+  const horse = equestrian(bronze);
+  horse.position.y = 6.7;
+  horse.rotation.y = Math.PI / 2; // facing the Rhône, as the king does
+  horse.scale.setScalar(1.15);
+  grp.add(horse);
+  const rhone = riverFigure(bronze, false);
+  rhone.position.set(5.2, 0.7, 0); rhone.rotation.y = Math.PI / 2;
+  const saone = riverFigure(bronze, true);
+  saone.position.set(-5.2, 0.7, 0); saone.rotation.y = -Math.PI / 2;
+  grp.add(rhone, saone);
+  // Railing with gilded spear tips around the monument.
+  const rw = 10, rd = 7;
+  const posts = [];
+  const tips = [];
+  for (let x = -rw; x <= rw; x += 0.5) { posts.push([x, -rd], [x, rd]); }
+  for (let z = -rd + 0.5; z < rd; z += 0.5) { posts.push([-rw, z], [rw, z]); }
+  const postGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.3, 5); postGeo.translate(0, 0.65, 0);
+  const tipGeo = new THREE.ConeGeometry(0.06, 0.18, 6); tipGeo.translate(0, 1.38, 0);
+  const pi = new THREE.InstancedMesh(postGeo, iron, posts.length);
+  const ti = new THREE.InstancedMesh(tipGeo, gold, posts.length);
+  const mm = new THREE.Matrix4();
+  posts.forEach(([x, z], i) => { mm.makeTranslation(x, 0, z); pi.setMatrixAt(i, mm); ti.setMatrixAt(i, mm); tips.push(i); });
+  grp.add(pi, ti);
+  const rails = [];
+  for (const y of [0.15, 1.15]) {
+    rails.push(placed(new THREE.BoxGeometry(rw * 2, 0.06, 0.06), 0, y, -rd), placed(new THREE.BoxGeometry(rw * 2, 0.06, 0.06), 0, y, rd));
+    rails.push(placed(new THREE.BoxGeometry(0.06, 0.06, rd * 2), -rw, y, 0), placed(new THREE.BoxGeometry(0.06, 0.06, rd * 2), rw, y, 0));
+  }
+  grp.add(meshOf(rails, iron));
+  grp.position.set(cx, 0, cz);
+  scene.add(grp);
+  // Collision: the pedestal and the railing.
+  g.fillRect(cx - 6, cz - 4, cx + 6, cz + 4, T.OBST);
+  g.fillRect(cx - rw, cz - rd - 0.5, cx + rw, cz - rd + 0.5, T.OBST);
+  g.fillRect(cx - rw, cz + rd - 0.5, cx + rw, cz + rd + 0.5, T.OBST);
+  g.fillRect(cx - rw - 0.5, cz - rd, cx - rw + 0.5, cz + rd, T.OBST);
+  g.fillRect(cx + rw - 0.5, cz - rd, cx + rw + 0.5, cz + rd, T.OBST);
+  // Floodlights at the corners, for the night.
+  return grp;
+}
+
+// Saint-Exupéry seated on his column, the Little Prince behind him.
+function petitPrince(world, x, z) {
+  const stone = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.5 });
+  const geos = [];
+  geos.push(placed(new THREE.CylinderGeometry(1.4, 1.6, 0.6, 24), 0, 0.3, 0));
+  geos.push(placed(new THREE.CylinderGeometry(0.75, 0.85, 5.6, 24), 0, 3.4, 0));
+  geos.push(placed(new THREE.CylinderGeometry(1.0, 0.8, 0.35, 24), 0, 6.35, 0));
+  // The aviator, sitting, looking at the city.
+  geos.push(placed(new THREE.CapsuleGeometry(0.22, 0.45, 6, 10), 0, 6.95, -0.1, -0.15, 0, 0));
+  geos.push(placed(new THREE.SphereGeometry(0.15, 12, 10), 0, 7.45, -0.05));
+  geos.push(placed(new THREE.CapsuleGeometry(0.1, 0.45, 6, 8), 0.12, 6.65, 0.25, Math.PI / 2.2, 0, 0));
+  geos.push(placed(new THREE.CapsuleGeometry(0.1, 0.45, 6, 8), -0.12, 6.65, 0.25, Math.PI / 2.2, 0, 0));
+  // The Little Prince, standing, his scarf in the wind.
+  geos.push(placed(new THREE.CapsuleGeometry(0.11, 0.35, 6, 8), 0.1, 6.9, -0.6));
+  geos.push(placed(new THREE.SphereGeometry(0.1, 10, 8), 0.1, 7.25, -0.6));
+  geos.push(placed(new THREE.BoxGeometry(0.5, 0.05, 0.08), 0.35, 7.12, -0.6, 0, 0, 0.2));
+  const m = meshOf(geos, stone);
+  m.position.set(x, 0, z);
+  world.scene.add(m);
+  world.grid.fillCircle(x, z, 1.7, T.OBST);
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.4), new THREE.MeshStandardMaterial({ map: makeSignTexture('ANTOINE DE SAINT-EXUPÉRY', '#2e2b25', '#e7d9a0', 512, 128, 'bold 40px Georgia, serif') }));
+  plaque.position.set(x, 1.3, z + 0.86);
+  world.scene.add(plaque);
+}
+
+// The tourist office pavilion (glass between stone piers, flat roof).
+function pavilion(world, x, z, w, d) {
+  const stone = MAT.stone(), glass = MAT.glass();
+  const geos = [];
+  geos.push(placed(new THREE.BoxGeometry(w + 0.6, 0.3, d + 0.6), 0, 0.15, 0));
+  geos.push(placed(new THREE.BoxGeometry(w + 2.4, 0.5, d + 2.4), 0, 4.65, 0));
+  for (let k = 0; k <= 6; k++) {
+    const px = -w / 2 + (k * w) / 6;
+    geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, -d / 2), placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, d / 2));
+  }
+  for (const s of [-1, 1]) for (let k = 1; k < 3; k++) geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), s * w / 2, 2.4, -d / 2 + (k * d) / 3));
+  const grp = new THREE.Group();
+  grp.add(meshOf(geos, stone));
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, 4.1, d - 0.1), glass);
+  box.position.y = 2.35;
+  grp.add(box);
+  // Inside, seen through the glass: a warm-lit counter.
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 1, 1.1, 1), new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.6 }));
+  inner.position.set(0, 0.55, 0);
+  grp.add(inner);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.9), new THREE.MeshStandardMaterial({
+    map: makeSignTexture('LYON TOURISME', '#d6001c', '#ffffff', 768, 128, 'bold 80px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.3,
+  }));
+  sign.material.emissiveMap = sign.material.map;
+  sign.position.set(0, 4.65, d / 2 + 1.22);
+  grp.add(sign);
+  grp.position.set(x, 0, z);
+  world.scene.add(grp);
+  world.grid.fillRect(x - w / 2 - 0.3, z - d / 2 - 0.3, x + w / 2 + 0.3, z + d / 2 + 0.3, T.BUILD);
+  return { x, z: z + d / 2 + 0.6, nx: 0, nz: 1 };
+}
+
+// The winter big wheel: rotates, its gondolas stay level, bulbs at night.
+function bigWheel(world, x, z) {
+  const R = 25, H = R + 4;
+  const steel = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, metalness: 0.5, roughness: 0.35 });
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  // A-frame legs (the wheel turns in the YZ plane, facing the square).
+  const legs = [];
+  for (const sx of [-1.6, 1.6]) {
+    for (const sz of [-1, 1]) {
+      const len = Math.hypot(H, 6.5);
+      legs.push(placed(new THREE.CylinderGeometry(0.35, 0.45, len, 8), sx, H / 2, sz * 3.25, Math.atan2(-sz * 6.5, H), 0, 0));
+    }
+  }
+  legs.push(placed(new THREE.BoxGeometry(4.6, 1, 16), 0, 0.5, 0));
+  grp.add(meshOf(legs, steel));
+  const wheel = new THREE.Group();
+  wheel.position.y = H;
+  const parts = [];
+  for (const sx of [-1.4, 1.4]) {
+    parts.push(placed(new THREE.TorusGeometry(R, 0.22, 6, 96), sx, 0, 0, 0, Math.PI / 2, 0));
+    parts.push(placed(new THREE.TorusGeometry(R * 0.55, 0.12, 6, 64), sx, 0, 0, 0, Math.PI / 2, 0));
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      parts.push(placed(new THREE.CylinderGeometry(0.07, 0.07, R, 4), sx, Math.cos(a) * R / 2, Math.sin(a) * R / 2, a, 0, 0));
+    }
+  }
+  parts.push(placed(new THREE.CylinderGeometry(1, 1, 3.6, 16), 0, 0, 0, 0, 0, Math.PI / 2));
+  wheel.add(meshOf(parts, steel));
+  // Bulbs on the rim.
+  const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0 });
+  const N = 144;
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 4), bulbMat, N * 2);
+  const m = new THREE.Matrix4();
+  const col = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    for (const [j, sx] of [[0, -1.55], [1, 1.55]]) {
+      m.makeTranslation(sx, Math.sin(a) * R, Math.cos(a) * R);
+      bulbs.setMatrixAt(i * 2 + j, m);
+      bulbs.setColorAt(i * 2 + j, col.setHSL((i / N) * 3 % 1, 0.9, 0.6));
+    }
+  }
+  wheel.add(bulbs);
+  grp.add(wheel);
+  // Gondolas.
+  const gondolas = [];
+  const gMat = [0xd32f2f, 0x1976d2, 0xfbc02d, 0x388e3c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+  const glassMat = MAT.glass();
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2;
+    const gg = new THREE.Group();
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.8), gMat[k % 4]);
+    cab.position.y = -1.6;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.2, 1.9), gMat[k % 4]);
+    roof.position.y = -0.3;
+    const win = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.0, 1.7), glassMat);
+    win.position.y = -0.85;
+    const hang = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 4), steel);
+    hang.position.y = -0.1;
+    gg.add(cab, roof, win, hang);
+    gg.userData.a = a;
+    gg.position.set(0, Math.sin(a) * R, Math.cos(a) * R);
+    wheel.add(gg);
+    gondolas.push(gg);
+  }
+  grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  world.scene.add(grp);
+  world.grid.fillRect(x - 2.6, z - 8.5, x + 2.6, z + 8.5, T.OBST);
+  // Ticket booth.
+  const booth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 2.2), new THREE.MeshStandardMaterial({ color: 0x8e1b3a, roughness: 0.6 }));
+  booth.position.set(x - 6, 1.3, z + 10);
+  booth.castShadow = true;
+  const bsign = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.5), new THREE.MeshStandardMaterial({ map: makeSignTexture('GRANDE ROUE', '#8e1b3a', '#ffe082', 512, 128, 'bold 64px Georgia, serif'), emissive: 0xffffff, emissiveIntensity: 0.3 }));
+  bsign.material.emissiveMap = bsign.material.map;
+  bsign.position.set(x - 6, 2.4, z + 11.12);
+  world.scene.add(booth, bsign);
+  world.grid.fillRect(x - 7.1, z + 8.9, x - 4.9, z + 11.1, T.OBST);
+  const state = { R, H, wheel, gondolas, bulbs, bulbMat, angle: 0, x, z, booth: { x: x - 6, z: z + 12 } };
+  state.gondolaWorld = (k, out) => {
+    const a = gondolas[k].userData.a + state.angle;
+    return out.set(x, H + Math.sin(a) * R - 1.0, z + Math.cos(a) * R);
+  };
+  state.update = (dt, time, night) => {
+    state.angle += dt * 0.045;
+    wheel.rotation.x = -state.angle;
+    for (const gg of gondolas) gg.rotation.x = state.angle;
+    bulbMat.emissiveIntensity = night * 2.2;
+    if (night > 0.2) bulbMat.emissive.setHSL((time * 0.05) % 1, 0.8, 0.55);
+  };
+  return state;
+}
+
+// Metro entrance: stair well, glass canopy, red "M" totem (lines A and D).
+export function metroEntrance(world, x, z, rotY, name) {
+  const grp = new THREE.Group();
+  const iron = MAT.iron();
+  const geos = [];
+  geos.push(placed(new THREE.BoxGeometry(3.4, 1.0, 0.15), 0, 0.5, -2.6), placed(new THREE.BoxGeometry(0.15, 1.0, 5.2), -1.7, 0.5, 0), placed(new THREE.BoxGeometry(0.15, 1.0, 5.2), 1.7, 0.5, 0));
+  for (const sx of [-1.6, 1.6]) for (const sz of [-2.5, 0, 2.5]) geos.push(placed(new THREE.BoxGeometry(0.1, 2.6, 0.1), sx, 1.3, sz));
+  grp.add(meshOf(geos, iron));
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 1 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = 0.02;
+  grp.add(hole);
+  for (let k = 0; k < 6; k++) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.06, 0.3), new THREE.MeshStandardMaterial({ color: 0x55585c }));
+    st.position.set(0, 0.03, -2 + k * 0.75);
+    grp.add(st);
+  }
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 5.4), MAT.glass());
+  canopy.position.y = 2.65;
+  grp.add(canopy);
+  const totem = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.12), new THREE.MeshStandardMaterial({
+    map: makeSignTexture('M', '#d6001c', '#ffffff', 128, 128, 'bold 96px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.4,
+  }));
+  totem.material.emissiveMap = totem.material.map;
+  totem.position.set(1.9, 3.1, 2.7);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.7, 6), iron);
+  pole.position.set(1.9, 1.35, 2.7);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshStandardMaterial({ map: makeSignTexture(name.toUpperCase() + '  A · D', '#1b1b1b', '#ffffff', 512, 96, 'bold 52px system-ui, sans-serif') }));
+  label.position.set(0, 2.85, 2.72);
+  grp.add(totem, pole, label);
+  grp.position.set(x, 0, z);
+  grp.rotation.y = rotY;
+  grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  world.scene.add(grp);
+  // Collision: the well (approximate, rotation is a multiple of 90°).
+  const sw = Math.abs(Math.sin(rotY)) > 0.5;
+  const hx = sw ? 2.7 : 1.8, hz = sw ? 1.8 : 2.7;
+  world.grid.fillRect(x - hx, z - hz, x + hx, z + hz, T.OBST);
+  // The entrance point: in front of the stairs.
+  return { x: x + Math.sin(rotY) * 3.6, z: z + Math.cos(rotY) * 3.6, ry: rotY, name };
+}
+
+// Lyon candelabra: dark green cast iron, lantern on top.
+export function lampGeometries() {
+  const post = mergeGeometries([
+    placed(new THREE.CylinderGeometry(0.28, 0.34, 0.6, 8), 0, 0.3, 0),
+    placed(new THREE.CylinderGeometry(0.11, 0.17, 3.8, 8), 0, 2.5, 0),
+    placed(new THREE.TorusGeometry(0.16, 0.035, 4, 10), 0, 1.4, 0, Math.PI / 2),
+    placed(new THREE.CylinderGeometry(0.07, 0.1, 0.9, 8), 0, 4.8, 0),
+    placed(new THREE.CylinderGeometry(0.34, 0.2, 0.18, 6), 0, 5.3, 0),
+    placed(new THREE.ConeGeometry(0.42, 0.45, 6), 0, 6.35, 0),
+    placed(new THREE.SphereGeometry(0.08, 6, 4), 0, 6.65, 0),
+  ].map((g) => g.toNonIndexed()));
+  const glass = new THREE.CylinderGeometry(0.36, 0.27, 0.8, 6);
+  glass.translate(0, 5.8, 0);
+  return { post, glass };
+}
+
+export function buildBellecour(world) {
+  const g = world.grid, p = world.plaza, rng = makeRng(1658);
+  const cx = Math.round((p.x0 + p.x1) / 2), cz = Math.round((p.z0 + p.z1) / 2);
+  world.bellecourCenter = { x: cx, z: cz };
+  const out = { animated: [] };
+  // Lime groves in the south-west and south-east, on lawns edged by hedges.
+  const trees = [];
+  const grove = (x0, z0, x1, z1, step = 8) => {
+    g.fillRect(x0 - 2, z0 - 2, x1 + 2, z1 + 2, T.GRASS);
+    for (let x = x0; x <= x1; x += step) for (let z = z0; z <= z1; z += step) trees.push({ x: x + rng.range(-0.6, 0.6), z: z + rng.range(-0.6, 0.6), lime: true });
+  };
+  grove(p.x0 + 14, cz + 30, cx - 44, p.z1 - 12);
+  grove(cx + 44, cz + 34, p.x1 - 56, p.z1 - 12);
+  // Paths through the south-west grove (gravel again).
+  g.fillRect(p.x0 + 10, cz + 58, cx - 40, cz + 62, T.PLAZA);
+  g.fillRect((p.x0 + cx) / 2 - 2, cz + 26, (p.x0 + cx) / 2 + 2, p.z1 - 8, T.PLAZA);
+  // Double rows of plane trees along the west and east edges.
+  for (let z = p.z0 + 10; z < cz + 22; z += 9) {
+    trees.push({ x: p.x0 + 7, z }, { x: p.x0 + 15, z });
+    if (z > p.z0 + 80) trees.push({ x: p.x1 - 7, z });
+  }
+  world.addTrees(trees);
+  // Monuments.
+  statueLouisXIV(world, cx, cz);
+  petitPrince(world, p.x0 + 34, cz - 30);
+  out.pavilion = pavilion(world, p.x1 - 34, p.z1 - 22, 16, 9);
+  out.wheel = bigWheel(world, p.x1 - 26, p.z0 + 46);
+  out.animated.push(out.wheel);
+  out.metro = [
+    metroEntrance(world, p.x1 - 26, p.z0 + 10, Math.PI / 2, 'Bellecour'),
+    metroEntrance(world, cx + 22, p.z1 - 10, Math.PI, 'Bellecour'),
+  ];
+  // Candelabra around the square and four around the statue.
+  const lamps = [];
+  for (let x = p.x0 + 4; x <= p.x1 - 4; x += 22) lamps.push({ x, z: p.z0 + 2.5 }, { x, z: p.z1 - 2.5 });
+  for (let z = p.z0 + 24; z <= p.z1 - 24; z += 22) lamps.push({ x: p.x0 + 2.5, z }, { x: p.x1 - 2.5, z });
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) lamps.push({ x: cx + sx * 13, z: cz + sz * 10 });
+  world.addLamps(lamps);
+  // Benches facing the statue and along the groves.
+  const benchSpots = [];
+  for (let k = 0; k < 10; k++) {
+    const a = (k / 10) * Math.PI * 2 + 0.3;
+    benchSpots.push({ x: cx + Math.cos(a) * 19, z: cz + Math.sin(a) * 14, ry: Math.atan2(-Math.cos(a), -Math.sin(a)) });
+  }
+  for (let x = p.x0 + 20; x < cx - 50; x += 14) benchSpots.push({ x, z: cz + 26, ry: Math.PI });
+  for (let x = cx + 50; x < p.x1 - 60; x += 14) benchSpots.push({ x, z: cz + 30, ry: Math.PI });
+  world.addBenches(benchSpots);
+  return out;
+}

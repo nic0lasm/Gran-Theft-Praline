@@ -90,6 +90,7 @@ export class PickupSystem {
     this.items = [];
     this.markers = [];
     this.pralines = [];
+    this.hints = []; // pralines revealed on the minimap
   }
 
   init(collected = []) {
@@ -142,6 +143,7 @@ export class PickupSystem {
 
   remove(it) {
     this.game.scene.remove(it.mesh);
+    this.hints = this.hints.filter((h) => h !== it);
     it.active = false;
     const i = this.items.indexOf(it);
     if (i >= 0) this.items.splice(i, 1);
@@ -157,6 +159,7 @@ export class PickupSystem {
     switch (it.kind) {
       case 'praline': {
         g.save.pralines.push(it.data.index);
+        this.hints = this.hints.filter((h) => h !== it);
         g.addMoney(100);
         const n = g.save.pralines.length;
         g.hud.toast(`Praline cachée trouvée : ${n} / ${PRALINE_COUNT}  (+100 €)`);

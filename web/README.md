@@ -8,7 +8,9 @@ République du jeu Unreal (bâtiments et voies IGN BD TOPO, fichier
 `assets/geo/processed/rue-republique/rue-republique.glb`) et l'étend jusqu'aux
 quais du Rhône et de la Saône, avec la place Bellecour au sud. Tout le reste
 (façades, voitures, personnages, sons) est généré par le code : aucun asset
-externe, aucune marque réelle.
+externe. Les commerces de Bellecour portent leur vrai nom, en simple
+lettrage ; comme le veut l'ADR-0012, les logos restent hors de Git (voir
+« Logos en local » plus bas).
 
 ## Lancer le jeu
 
@@ -38,6 +40,34 @@ npm run build      # version statique dans web/dist/
   (vol, braquage, livraison chronométrée, poursuite, casse du fourgon).
 - **Boutiques** : armurerie, boulangerie (soins), planque (sauvegarde),
   Peinture Express (efface la recherche), garage (revente de voitures).
+- **Place Bellecour** (point de départ) : statue équestre de Louis XIV et
+  son piédestal, pavillon de l'Office du Tourisme, colonne du Petit Prince,
+  grande roue (tour payant, vue à la souris), tilleuls, platanes,
+  candélabres, bancs, rues Victor-Hugo, de la Barre, de la Charité et
+  Émile-Zola, et en fond la colline de Fourvière avec la basilique, la tour
+  métallique, la cathédrale Saint-Jean, le Vieux Lyon et les ponts.
+- **Métro** : stations Bellecour, Cordeliers et Hôtel de Ville – Louis
+  Pradel (ticket 2 €, fait perdre la police).
+- **Intérieurs** (E devant la porte) :
+  - *McDonald's* : bornes de commande, comptoir, boisson, manger en salle,
+    braquage des caisses (viser la caissière), cuisine en uniforme
+    (cuisson du steak et sauce en mini-jeu de timing, frites, service payé),
+    toilettes à code, lavabos et sèche-mains.
+  - *Starbucks* : commande avec prénom mal écrit, pourboire, Wi-Fi, fauteuil,
+    toilettes à code.
+  - *Fnac* : livres, consoles de démo, écoute de disques, achat ou vol
+    (portiques et vigile), guide de Lyon qui révèle des pralines.
+  - *H&M* : portants, cabine d'essayage qui change votre tenue (et fait
+    perdre une étoile), miroir, vol à l'étalage.
+  - *Monoprix* : panier, caisse automatique (on peut « oublier » de scanner),
+    caisse, vigile.
+  - *Office du Tourisme* : plan gratuit, Lyon City Card (grande roue et
+    métro gratuits), renseignements.
+  - Partout : clients et employés qui réagissent, alarme, vigiles, police qui
+    entre quand on est recherché.
+- **Graphismes** : ombres douces, éclairage par le ciel (IBL), bloom et
+  étalonnage, nuages, eau animée, façades avec relief ; réglage
+  « Qualité graphique » dans le menu pause (haute / basse).
 - **Extras** : 20 pralines cachées, cycle jour/nuit à la latitude de Lyon,
   minicarte avec GPS, carte complète (M), manette, sauvegarde locale.
 
@@ -57,13 +87,21 @@ npm run build      # version statique dans web/dist/
 | M | Carte |
 | P / Échap | Pause |
 
+## Logos en local
+
+`src/world/brands.js` dessine les enseignes en lettrage. Si un fichier
+`src/world/brands.local.js` (ignoré par Git) existe, ses fonctions `sign`
+remplacent ces enseignes : c'est là que vivent les vrais logos, sur votre
+machine seulement.
+
 ## Organisation du code
 
 | Dossier | Contenu |
 | ---- | ---- |
-| `src/world/` | Chargement du .glb IGN, grille de collision 1 m, extension procédurale, façades et sol peints au canvas, ciel et soleil |
+| `src/world/` | Chargement du .glb IGN, grille de collision 1 m, extension procédurale, façades et sol peints au canvas, ciel et soleil, place Bellecour (`bellecour.js`), Fourvière et horizon (`backdrop.js`), enseignes (`brands.js`) |
 | `src/entities/` | Personnages, véhicules (modèles et conduite), joueur et caméra |
-| `src/systems/` | Piétons, circulation, police, armes, missions, objets et boutiques, effets |
+| `src/systems/` | Piétons, circulation, police, armes, missions, objets et boutiques, intérieurs (`interiors.js`, `interiorDefs.js`), grande roue et métro (`attractions.js`), effets |
+| `src/render/` | Rendu : environnement, bloom, étalonnage, qualité |
 | `src/ui/` | HUD, minicarte, carte, boutiques |
 
 ---
@@ -77,5 +115,10 @@ Features: on-foot combat, car theft and arcade driving, AI traffic and
 pedestrians, a 1–5 star wanted system with pathfinding police and a
 helicopter, traboules to lose the police, five story missions, shops,
 20 hidden pralines, day/night cycle, minimap with GPS, gamepad support and
-local saves. Run `npm install && npm run dev` in `web/` after pulling the
+local saves. Place Bellecour is the starting point, with the Louis XIV
+statue, the tourist office, a rideable big wheel, metro stations and
+Fourvière on the skyline; six real shops around it (McDonald's, Starbucks,
+Fnac, H&M, Monoprix, the tourist office) can be entered, with hold-ups,
+cooking, toilets, shoplifting, a fitting room and more. Shop names are plain
+lettering; logos stay in a git-ignored `src/world/brands.local.js`. Run `npm install && npm run dev` in `web/` after pulling the
 LFS file above.

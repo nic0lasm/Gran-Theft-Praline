@@ -27,6 +27,9 @@ game.init((msg) => { loading.textContent = msg; }).then(() => {
   vol.oninput = () => game.audio.setVolume(vol.value / 100);
   const sens = document.getElementById('sens');
   sens.oninput = () => { game.input.sensitivity = sens.value / 50; };
+  const quality = document.getElementById('quality');
+  quality.value = game.gfx.quality;
+  quality.onchange = () => game.gfx.setQuality(quality.value);
   window.__ready = true;
 }).catch((e) => {
   loading.textContent = 'Erreur de chargement : ' + e.message;

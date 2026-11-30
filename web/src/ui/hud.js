@@ -5,6 +5,7 @@ import { WEAPONS } from '../systems/weapons.js';
 import { SHOP_ICONS, PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
 import { formatMoney, dist } from '../util.js';
+import { BRANDS } from '../world/brands.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +56,25 @@ export class Hud {
     this.el.progress.style.display = 'block';
     this.el.progressLabel.textContent = label;
     this.el.progressBar.style.width = `${Math.max(0, Math.min(1, k)) * 100}%`;
+  }
+  // Timing mini-game: a cursor sweeping a bar with a green zone.
+  meter(label, k, zone) {
+    if (!this.meterEl) {
+      const el = document.createElement('div');
+      el.id = 'meter';
+      el.innerHTML = '<div class="label"></div><div class="track"><div class="zone"></div><div class="cursor"></div></div><div class="hint">E au bon moment</div>';
+      this.el.root.appendChild(el);
+      this.meterEl = el;
+      this.meterLabel = el.querySelector('.label');
+      this.meterZone = el.querySelector('.zone');
+      this.meterCursor = el.querySelector('.cursor');
+    }
+    if (label === null) { this.meterEl.style.display = 'none'; return; }
+    this.meterEl.style.display = 'block';
+    this.meterLabel.textContent = label;
+    this.meterZone.style.left = `${zone[0] * 100}%`;
+    this.meterZone.style.width = `${(zone[1] - zone[0]) * 100}%`;
+    this.meterCursor.style.left = `${Math.min(1, k) * 100}%`;
   }
   timer(sec) {
     if (sec === null) { this.el.timer.style.display = 'none'; return; }
@@ -118,7 +138,7 @@ export class Hud {
   }
 
   drawFullMap() {
-    const g = this.game, w = g.world, grid = g.grid;
+    const g = this.game, w = g.world, grid = g.interior ? g.interiors.cityGrid : g.grid;
     const c = this.el.mapCanvas;
     const scale = Math.min((innerHeight * 0.82) / grid.h, (innerWidth * 0.62) / grid.w);
     c.width = grid.w * scale; c.height = grid.h * scale;
@@ -153,6 +173,23 @@ export class Hud {
         ctx.fillRect(px - 3, py - 3, 6, 6);
       }
     }
+    for (const d of w.shopDoors || []) {
+      const b = BRANDS[d.brand];
+      const [px, py] = P(d.x, d.z);
+      ctx.fillStyle = b.color;
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      label(d.x, d.z + 12, b.short, '#ffe9a8');
+    }
+    for (const st of w.metroStations || []) for (const e of st.entrances) {
+      const [px, py] = P(e.x, e.z);
+      ctx.fillStyle = '#d6001c'; ctx.fillRect(px - 6, py - 6, 12, 12);
+      ctx.fillStyle = '#fff'; ctx.fillText('M', px, py + 4);
+    }
+    for (const h of g.pickups.hints) {
+      const [px, py] = P(h.x, h.z);
+      ctx.fillStyle = '#e0559a'; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+    }
     if (g.missions.blip) {
       const [px, py] = P(g.missions.blip.x, g.missions.blip.z);
       ctx.fillStyle = '#ff4fa3';
@@ -168,7 +205,7 @@ export class Hud {
     ctx.restore();
     $('map-legend').innerHTML = `
       <h3>Carte de la Presqu'île</h3>
-      <p>Données : IGN BD TOPO (rue de la République), le reste est procédural.</p>
+      <p>Données : IGN BD TOPO (rue de la République). Place Bellecour à ses vraies dimensions (312 × 200 m).</p>
       <ul>
         <li><i class="c-tatie"></i>Tatie Rose (missions)</li>
         <li><i class="c-planque"></i>Planque (sauvegarde)</li>
@@ -177,6 +214,8 @@ export class Hud {
         <li><i class="c-peint"></i>Peinture Express (efface la recherche)</li>
         <li><i class="c-garage"></i>Garage (revente de voitures)</li>
         <li><i class="c-trab"></i>Traboules</li>
+        <li><i class="c-shop"></i>Boutiques à visiter (McDo, Starbucks, Fnac, H&amp;M, Monoprix, office du tourisme)</li>
+        <li><i class="c-metro"></i>Métro A · D</li>
         <li><i class="c-obj"></i>Objectif</li>
       </ul>
       <p>Missions : ${Math.min(g.missions.index, MISSIONS.length)} / ${MISSIONS.length}<br>
@@ -188,6 +227,19 @@ export class Hud {
   drawMinimap(dt) {
     const g = this.game, pl = g.player, grid = g.grid;
     const ctx = this.mctx, W = this.mini.width, H = this.mini.height;
+    if (g.interior) {
+      const b = BRANDS[g.interior.def.brand];
+      ctx.save();
+      ctx.clearRect(0, 0, W, H);
+      ctx.beginPath(); ctx.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#1b1d24'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = b.color; ctx.fillRect(0, H / 2 - 30, W, 60);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.short, W / 2, H / 2 - 6);
+      ctx.font = '12px system-ui'; ctx.fillText('intérieur · E pour sortir', W / 2, H / 2 + 16);
+      ctx.restore();
+      return;
+    }
     const zoom = pl.vehicle ? 1.1 + Math.min(pl.vehicle.speed, 40) * 0.012 : 1.0; // metres per pixel
     const yaw = g.cam.yaw;
     ctx.save();
@@ -237,6 +289,24 @@ export class Hud {
         ctx.fillRect(px - 2.5 * zoom, py - 2.5 * zoom, 5 * zoom, 5 * zoom);
       }
     }
+    // Shops with interiors, metro stations, revealed pralines.
+    for (const d of g.world.shopDoors || []) {
+      const b = BRANDS[d.brand];
+      dot(d.x, d.z, 6, b.color);
+      const [px, py] = P(d.x, d.z);
+      ctx.save(); ctx.translate(px, py); ctx.rotate(-yaw); ctx.scale(zoom, zoom);
+      ctx.fillStyle = b.iconColor; ctx.font = 'bold 8px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.icon, 0, 0.5);
+      ctx.restore();
+    }
+    for (const st of g.world.metroStations || []) {
+      for (const e of st.entrances) {
+        const [px, py] = P(e.x, e.z);
+        ctx.fillStyle = '#d6001c';
+        ctx.fillRect(px - 4 * zoom, py - 4 * zoom, 8 * zoom, 8 * zoom);
+      }
+    }
+    for (const h of g.pickups.hints) dot(h.x, h.z, 4, '#e0559a', '#ffd34d');
     const flash = Math.floor(g.time * 4) % 2;
     for (const v of g.police.units) if (!v.dead) dot(v.x, v.z, 4, flash ? '#ff3030' : '#3060ff', null);
     for (const c of g.police.cops) if (!c.dead) dot(c.x, c.z, 2.5, flash ? '#3060ff' : '#ff3030', null);
@@ -287,7 +357,7 @@ export class Hud {
     el.health.style.width = `${Math.max(0, pl.health)}%`;
     el.armor.style.width = `${Math.max(0, pl.armor)}%`;
     el.armor.parentElement.style.display = pl.armor > 0 ? 'block' : 'none';
-    el.zone.textContent = g.world.zoneName(pl.x, pl.z);
+    el.zone.textContent = g.interior ? BRANDS[g.interior.def.brand].name : g.world.zoneName(pl.x, pl.z);
     el.clock.textContent = g.sky.label();
     // Help text (set by systems each frame).
     el.help.style.display = this.helpSet && this.helpText ? 'block' : 'none';

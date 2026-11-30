@@ -1,0 +1,719 @@
+// Shop interiors around Place Bellecour. Each shop has a door on the street;
+// E opens it, the screen fades and the player is inside a fitted-out room
+// built far from the city (with its own collision grid). Inside: staff,
+// customers and a guard, things to do (E), tills to rob, shelves to lift
+// from, and the police waiting outside if it goes wrong.
+
+import * as THREE from 'three';
+import { Grid, T } from '../world/grid.js';
+import { Ped } from './peds.js';
+import { randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
+import { BRANDS, signTexture, shopfrontTexture, streetViewTexture } from '../world/brands.js';
+import { INTERIORS } from './interiorDefs.js';
+import { rand, dist, dampAngle, formatMoney, clamp } from '../util.js';
+
+const BASE_X = 4000, STEP_X = 90;
+
+// ---- Room builder (local coordinates: x across, z from the door inwards) ----
+class RoomBuilder {
+  constructor(sys, def, index) {
+    this.sys = sys;
+    this.def = def;
+    this.W = def.size[0];
+    this.D = def.size[1];
+    this.H = def.height || 4;
+    this.ox = BASE_X + index * STEP_X;
+    this.oz = 0;
+    this.group = new THREE.Group();
+    this.group.position.set(this.ox, 0, this.oz);
+    this.group.visible = false;
+    this.grid = new Grid(this.ox - this.W / 2 - 2, this.oz - 3, this.W + 4, this.D + 5);
+    this.grid.cells.fill(T.BUILD);
+    this.grid.fillRect(this.ox - this.W / 2, this.oz, this.ox + this.W / 2, this.oz + this.D, T.OPEN);
+    this.lights = [];
+    this.acts = [];
+    this.npcs = [];
+    this.tills = [];
+    this.seats = [];
+    this.spots = [];
+    this.mats = {};
+  }
+
+  mat(color, opts = {}) {
+    const k = color + JSON.stringify(opts);
+    if (!this.mats[k]) this.mats[k] = new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...opts });
+    return this.mats[k];
+  }
+
+  // Axis-aligned box from (x0,z0) to (x1,z1), y0..y1. solid: 'obst' | 'wall' | null.
+  box(x0, z0, x1, z1, y0, y1, mat, solid = null, cast = true) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), y1 - y0, Math.abs(z1 - z0)), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.castShadow = cast; m.receiveShadow = true;
+    this.group.add(m);
+    if (solid) this.solid(x0, z0, x1, z1, solid);
+    return m;
+  }
+
+  solid(x0, z0, x1, z1, kind = 'obst') {
+    this.grid.fillRect(this.ox + Math.min(x0, x1), this.oz + Math.min(z0, z1), this.ox + Math.max(x0, x1), this.oz + Math.max(z0, z1), kind === 'wall' ? T.BUILD : T.OBST);
+  }
+
+  // Partition walls fill whole grid cells: wallX occupies [x0,x1) x [z,z+1),
+  // wallZ occupies [x,x+1) x [z0,z1); the visible wall is a thin slab in the
+  // middle of the cells. gaps: [[a, b], ...] openings (doors), h: height.
+  wallX(z, x0, x1, mat, gaps = [], h = this.H) {
+    let a = x0;
+    for (const [g0, g1] of [...gaps].sort((p, q) => p[0] - q[0])) {
+      if (g0 > a) { this.box(a, z + 0.4, g0, z + 0.6, 0, h, mat); this.solid(a, z, g0, z + 1, 'wall'); }
+      if (h >= this.H - 0.01) this.box(g0, z + 0.4, g1, z + 0.6, 2.5, h, mat);
+      a = g1;
+    }
+    if (x1 > a) { this.box(a, z + 0.4, x1, z + 0.6, 0, h, mat); this.solid(a, z, x1, z + 1, 'wall'); }
+  }
+
+  wallZ(x, z0, z1, mat, gaps = [], h = this.H) {
+    let a = z0;
+    for (const [g0, g1] of [...gaps].sort((p, q) => p[0] - q[0])) {
+      if (g0 > a) { this.box(x + 0.4, a, x + 0.6, g0, 0, h, mat); this.solid(x, a, x + 1, g0, 'wall'); }
+      if (h >= this.H - 0.01) this.box(x + 0.4, g0, x + 0.6, g1, 2.5, h, mat);
+      a = g1;
+    }
+    if (z1 > a) { this.box(x + 0.4, a, x + 0.6, z1, 0, h, mat); this.solid(x, a, x + 1, z1, 'wall'); }
+  }
+
+  open(x0, z0, x1, z1) {
+    this.grid.fillRect(this.ox + x0, this.oz + z0, this.ox + x1, this.oz + z1, T.OPEN);
+  }
+
+  plane(x, y, z, w, h, rotY, mat) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(x, y, z);
+    m.rotation.y = rotY;
+    this.group.add(m);
+    return m;
+  }
+
+  cyl(x, z, r, y0, y1, mat, solid = null, seg = 16) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, y1 - y0, seg), mat);
+    m.position.set(x, (y0 + y1) / 2, z);
+    m.castShadow = true; m.receiveShadow = true;
+    this.group.add(m);
+    if (solid) this.solid(x - r, z - r, x + r, z + r, solid);
+    return m;
+  }
+
+  light(x, z, color = 0xfff2dd, intensity = 30) { this.lights.push({ x, z, color, intensity }); }
+  act(a) { this.acts.push(a); return a; }
+  npc(role, x, z, heading = 0, opts = {}) { this.npcs.push({ role, x, z, heading, ...opts }); }
+  till(t) { this.tills.push(t); return t; }
+  seat(x, z, heading) { this.seats.push({ x, z, heading }); }
+  spot(x, z) { this.spots.push({ x, z }); }
+
+  // Shell: floor, walls, ceiling with light panels, shop window and door.
+  shell(o) {
+    const { W, D, H } = this;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: o.floor, roughness: o.floorRough ?? 0.35 }));
+    if (o.floor) o.floor.repeat.set(W / (o.floorTile || 4), D / (o.floorTile || 4));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0.002, D / 2);
+    floor.receiveShadow = true;
+    this.group.add(floor);
+    const wall = o.wallMat || this.mat(o.wall || 0xf2eee6, { roughness: 0.85 });
+    this.box(-W / 2 - 0.3, 0, -W / 2, D, 0, H, o.sideWallMat || wall);
+    this.box(W / 2, 0, W / 2 + 0.3, D, 0, H, o.sideWallMat || wall);
+    this.box(-W / 2 - 0.3, D, W / 2 + 0.3, D + 0.3, 0, H, o.backWallMat || wall);
+    // Ceiling (also keeps the sun out).
+    this.box(-W / 2 - 0.3, -0.4, W / 2 + 0.3, D + 0.3, H, H + 0.3, this.mat(o.ceiling || 0xf4f4f2, { roughness: 0.9 }), null, true);
+    const panel = this.mat(0xffffff, { emissive: 0xfff8ee, emissiveIntensity: 0.9 });
+    for (let x = -W / 2 + 3; x < W / 2 - 1; x += 5) {
+      for (let z = 3; z < D - 1; z += 5) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), panel);
+        p.rotation.x = Math.PI / 2;
+        p.position.set(x, H - 0.01, z);
+        this.group.add(p);
+      }
+    }
+    // Front: plinth, glass, transom; the door in the middle.
+    const frame = this.mat(o.frame || 0x2b2b2b, { metalness: 0.5, roughness: 0.4 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xbfd8e6, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.18, depthWrite: false });
+    this.box(-W / 2 - 0.3, -0.3, W / 2 + 0.3, 0, 0, 0.5, frame);
+    this.box(-W / 2 - 0.3, -0.3, W / 2 + 0.3, 0, 3.1, H, frame);
+    for (let x = -W / 2; x <= W / 2; x += W / 6) this.box(x - 0.06, -0.3, x + 0.06, 0, 0.5, 3.1, frame);
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(W, 2.6), glass);
+    gl.position.set(0, 1.8, -0.12);
+    this.group.add(gl);
+    // The street outside (painted).
+    const street = new THREE.Mesh(new THREE.PlaneGeometry(W + 30, 9), new THREE.MeshBasicMaterial({ map: this.sys.streetTex, fog: false }));
+    street.position.set(0, 2.6, -6);
+    this.group.add(street);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 30, 6), new THREE.MeshBasicMaterial({ color: 0x9a948a }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, -0.02, -3.2);
+    this.group.add(ground);
+    // Door mat and exit.
+    this.box(-1, 0, 1, 1.2, 0, 0.02, this.mat(0x333333, { roughness: 1 }), null, false);
+    this.act({ x: 0, z: 0.7, r: 1.4, label: () => 'Sortir', act: (sys) => sys.leave() });
+    // Brand sign inside, above the door.
+    if (o.signInside !== false) this.plane(0, 3.55, 0.02, 3.6, 0.68, 0, new THREE.MeshStandardMaterial({ map: signTexture(this.def.brand), emissive: 0xffffff, emissiveMap: signTexture(this.def.brand), emissiveIntensity: 0.4 }));
+  }
+}
+
+// ---- The system -----------------------------------------------------------
+export class InteriorSystem {
+  constructor(game) {
+    this.game = game;
+    this.shops = [];
+    this.current = null;
+    this.streetTex = streetViewTexture();
+    this.lightPool = [];
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 30, 1.2);
+      l.visible = false;
+      game.scene.add(l);
+      this.lightPool.push(l);
+    }
+    this.action = null; // timed action in progress
+    this.meter = null; // timing mini-game in progress
+    this.flags = { receipt: false, uniform: false, washed: true, cityCard: false };
+    this.stolen = [];
+    this.orders = [];
+    const world = game.world;
+    INTERIORS.forEach((def, i) => {
+      const B = new RoomBuilder(this, def, i);
+      def.build(B, this);
+      game.scene.add(B.group);
+      const door = this.placeDoor(def);
+      if (!door) return;
+      this.shops.push({ def, B, door, index: i });
+    });
+    world.shopDoors = this.shops.map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
+  }
+
+  // Find the street door of a shop and dress the facade with its brand.
+  placeDoor(def) {
+    const g = this.game.grid, world = this.game.world;
+    let p, nx, nz;
+    if (def.street.at === 'pavilion') {
+      const pv = world.bellecour.pavilion;
+      p = { x: pv.x, z: pv.z }; nx = pv.nx; nz = pv.nz;
+    } else {
+      p = g.findNearest(def.street.x, def.street.z, (t, ix, iz) => {
+        const db = g.distBuild[iz * g.w + ix];
+        return t === T.OPEN && db >= 1 && db <= 1.5 && g.typeI(ix + 1, iz) !== T.ROAD && g.typeI(ix - 1, iz) !== T.ROAD;
+      }, 40);
+      if (!p) return null;
+      const gx = g.distB(p.x + 1, p.z) - g.distB(p.x - 1, p.z);
+      const gz = g.distB(p.x, p.z + 1) - g.distB(p.x, p.z - 1);
+      const l = Math.hypot(gx, gz) || 1;
+      nx = gx / l; nz = gz / l;
+      // Snap the normal to the nearest axis: facades here are near-orthogonal.
+      if (Math.abs(nx) > Math.abs(nz)) { nx = Math.sign(nx); nz = 0; } else { nz = Math.sign(nz); nx = 0; }
+      const wallD = Math.max(0.3, g.rayDistance(p.x, p.z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
+      const sf = shopfrontTexture(def.brand, def.id.length * 7);
+      const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
+      mat.userData.nightK = 1.2;
+      this.game.world.nightMaterials.push(mat);
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(def.street.width || 9, 4.2), mat);
+      front.position.set(p.x - nx * (wallD - 0.04), 2.1, p.z - nz * (wallD - 0.04));
+      front.lookAt(front.position.x + nx, 2.1, front.position.z + nz);
+      this.game.scene.add(front);
+      // A projecting blade sign, lit.
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: BRANDS[def.brand].color, emissive: BRANDS[def.brand].color, emissiveIntensity: 0.35 }));
+      const side = (def.street.width || 9) / 2 + 0.3;
+      blade.position.set(p.x - nx * (wallD - 0.5) + nz * side, 4.9, p.z - nz * (wallD - 0.5) - nx * side);
+      blade.lookAt(blade.position.x + nz, 4.9, blade.position.z - nx);
+      blade.rotation.y += Math.PI / 2;
+      this.game.scene.add(blade);
+      p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
+    }
+    // Door mat ring in the brand colour.
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: BRANDS[def.brand].color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, 0.04, p.z);
+    this.game.scene.add(ring);
+    return { x: p.x, z: p.z, nx, nz, ring };
+  }
+
+  get inside() { return !!this.current; }
+
+  nearDoor() {
+    const pl = this.game.player;
+    for (const s of this.shops) if (dist(pl.x, pl.z, s.door.x, s.door.z) < 1.9) return s;
+    return null;
+  }
+
+  // ---- Enter / leave -------------------------------------------------
+  enter(shop) {
+    const g = this.game, pl = g.player;
+    if (this.current || this.fading) return;
+    this.fading = true;
+    g.audio.door();
+    g.hud.fade(0.9, () => {
+      this.fading = false;
+      const B = shop.B;
+      this.current = shop;
+      this.cityGrid = g.grid;
+      g.grid = B.grid;
+      g.interior = shop;
+      B.group.visible = true;
+      pl.x = B.ox; pl.z = B.oz + 1.6; pl.y = 0; pl.vx = pl.vz = 0;
+      pl.heading = 0;
+      g.cam.yaw = Math.PI;
+      g.cam.pitch = 0.2;
+      this.alarmed = false;
+      this.alarmLevel = 0;
+      this.witnessT = -1;
+      this.copsT = 0;
+      this.copWaves = 0;
+      this.robT = 0;
+      this.time = 0;
+      this.pendingOutfit = null;
+      B.lights.slice(0, this.lightPool.length).forEach((L, i) => {
+        const l = this.lightPool[i];
+        l.visible = true;
+        l.position.set(B.ox + L.x, B.H - 0.5, B.oz + L.z);
+        l.color.set(L.color);
+        l.intensity = L.intensity * 0.3;
+      });
+      for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
+      this.spawnNpcs(shop);
+      if (shop.def.onEnter) shop.def.onEnter(this);
+      g.hud.toast(shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
+    });
+  }
+
+  leave(force = false) {
+    const g = this.game, pl = g.player, shop = this.current;
+    if (!shop || (this.fading && !force)) return;
+    if (this.basket && this.basket.length) { this.stolen.push(...this.basket); this.basket = []; }
+    // Anti-theft gates.
+    if (!force && shop.def.gates && this.stolen.length && !this.gatesRang) {
+      this.gatesRang = true;
+      g.audio.alarm();
+      g.hud.toast('BIIIP BIIIP ! Les portiques antivol sonnent !');
+      this.alarm(1, 'antivol');
+      for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
+      g.police.setWanted(Math.max(g.police.wanted, 1), shop.door.x, shop.door.z);
+    }
+    const finish = () => {
+      this.cancelAction();
+      this.removeNpcs();
+      shop.B.group.visible = false;
+      for (const l of this.lightPool) { l.visible = false; l.intensity = 0; }
+      g.grid = this.cityGrid;
+      g.interior = null;
+      this.current = null;
+      pl.x = shop.door.x + shop.door.nx * 1.4;
+      pl.z = shop.door.z + shop.door.nz * 1.4;
+      pl.y = 0; pl.vx = pl.vz = 0;
+      pl.heading = Math.atan2(shop.door.nx, shop.door.nz);
+      g.cam.yaw = pl.heading + Math.PI;
+      if (g.police.wanted > 0) g.police.lastSeen = { x: pl.x, z: pl.z };
+      // Fence what was lifted.
+      if (this.stolen.length) {
+        const total = Math.round(this.stolen.reduce((s, it) => s + it.value, 0) * 0.4);
+        g.addMoney(total);
+        g.hud.toast(`Recel : ${this.stolen.map((s) => s.name).join(', ')} revendu(s) ${formatMoney(total)}`);
+        this.stolen = [];
+      }
+      if (!this.flags.washed) { g.hud.toast('Vous êtes sorti sans vous laver les mains…'); this.flags.washed = true; }
+      this.gatesRang = false;
+    };
+    if (force) { finish(); return; }
+    this.fading = true;
+    g.audio.door();
+    g.hud.fade(0.9, () => { this.fading = false; finish(); });
+  }
+
+  // ---- People inside --------------------------------------------------
+  spawnNpcs(shop) {
+    const g = this.game, B = shop.B;
+    this.npcs = [];
+    const night = g.sky.night;
+    for (const d of B.npcs) {
+      if (d.role === 'customer' && rand() < night * 0.5) continue;
+      const outfit = d.outfit ? { ...randomOutfit(), ...d.outfit } : randomOutfit();
+      let px = B.ox + d.x, pz = B.oz + d.z;
+      if (B.grid.blocked(px, pz) && B.spots.length) { const sp = rand.pick(B.spots); px = B.ox + sp.x; pz = B.oz + sp.z; }
+      const p = new Ped(g, px, pz, { outfit, persistent: true });
+      p.managed = true;
+      p.heading = d.heading;
+      p.state = d.role === 'customer' ? (d.sit ? 'sit' : 'browse') : 'post';
+      p.health = d.role === 'guard' ? 110 : 60;
+      g.peds.list.push(p);
+      const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim };
+      p.h.gun.visible = false;
+      this.npcs.push(n);
+      if (d.till) d.till.cashier = n;
+    }
+  }
+
+  removeNpcs() {
+    for (const n of this.npcs) n.ped.remove();
+    this.npcs = [];
+  }
+
+  spawnCops(k) {
+    const g = this.game, B = this.current.B;
+    for (let i = 0; i < k; i++) {
+      const p = new Ped(g, B.ox - 0.8 + i * 1.6, B.oz + 0.6, { cop: true, outfit: COP_OUTFIT, persistent: true });
+      p.managed = true;
+      p.heading = 0;
+      g.peds.list.push(p);
+      this.npcs.push({ ped: p, role: 'cop', state: 'hostile', timer: 0, shootCd: rand.range(0.6, 1.4), home: { x: p.x, z: p.z, heading: 0 } });
+    }
+    g.audio.siren(0.6, g.time);
+    g.hud.toast('La police entre dans la boutique !');
+  }
+
+  // Something bad happened inside: customers flee, staff take cover,
+  // the guard steps in, and someone calls the police.
+  alarm(level, reason = '') {
+    const g = this.game;
+    if (level > this.alarmLevel) this.alarmLevel = level;
+    if (!this.alarmed) {
+      this.alarmed = true;
+      this.witnessT = 3.5;
+      for (const n of this.npcs) {
+        if (n.ped.dead) continue;
+        if (n.role === 'customer') { n.state = 'flee'; n.ped.state = 'flee'; }
+        else if (n.role === 'guard') n.state = 'hostile';
+        else if (n.state !== 'hands') { n.state = 'cower'; }
+      }
+    }
+    void reason; void g;
+  }
+
+  // Can a member of staff (or the guard) see the player right now?
+  watched() {
+    const pl = this.game.player, g = this.game.grid;
+    for (const n of this.npcs) {
+      if (n.ped.dead || n.role === 'customer' || n.role === 'cop') continue;
+      const d = dist(n.ped.x, n.ped.z, pl.x, pl.z);
+      if (d > 9) continue;
+      const a = Math.atan2(pl.x - n.ped.x, pl.z - n.ped.z);
+      const facing = Math.cos(a - n.ped.heading) > 0.2;
+      if (facing && g.lineOfSight(n.ped.x, n.ped.z, pl.x, pl.z)) return n;
+    }
+    return null;
+  }
+
+  moveNpc(n, tx, tz, speed, dt) {
+    const p = n.ped, g = this.game.grid;
+    const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.15) { p.speed = 0; return true; }
+    const want = Math.atan2(dx, dz);
+    for (const off of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]) {
+      const a = want + off;
+      const step = Math.min(d, speed * dt);
+      const nx = p.x + Math.sin(a) * step, nz = p.z + Math.cos(a) * step;
+      const lx = p.x + Math.sin(a) * 0.45, lz = p.z + Math.cos(a) * 0.45;
+      if (!g.blocked(nx, nz) && !g.blocked(lx, lz)) {
+        p.x = nx; p.z = nz;
+        p.heading = dampAngle(p.heading, a, 10, dt);
+        p.speed = speed;
+        return d < 0.4;
+      }
+    }
+    p.speed = 0;
+    return false;
+  }
+
+  updateNpcs(dt) {
+    const g = this.game, pl = g.player, B = this.current.B;
+    const exit = { x: B.ox, z: B.oz + 0.6 };
+    for (let i = this.npcs.length - 1; i >= 0; i--) {
+      const n = this.npcs[i], p = n.ped;
+      if (p.removed) { this.npcs.splice(i, 1); continue; }
+      if (p.dead) {
+        p.deadTime += dt;
+        p.h.animate(dt, 0, 'dead');
+        p.sync();
+        if (!this.alarmed) this.alarm(2, 'meurtre');
+        continue;
+      }
+      // Hands up when aimed at (set by the player's aim), or shot at.
+      if (p.state === 'hands' && n.role !== 'guard' && n.role !== 'cop') {
+        p.timer -= dt;
+        if (!this.alarmed) this.alarm(1, 'menace');
+        p.speed = 0;
+        p.h.animate(dt, 0, 'hands');
+        p.sync();
+        if (p.timer <= 0) { p.state = n.role === 'customer' ? 'flee' : 'cower'; n.state = p.state; }
+        continue;
+      }
+      if ((p.state === 'flee' || p.state === 'phone') && n.state !== 'flee' && n.role !== 'guard' && n.role !== 'cop') {
+        if (!this.alarmed) this.alarm(1, 'panique');
+        n.state = n.role === 'customer' ? 'flee' : 'cower';
+      }
+      let anim = 'idle';
+      n.timer -= dt;
+      const dp = dist(p.x, p.z, pl.x, pl.z);
+      switch (n.state) {
+        case 'post': {
+          this.moveNpc(n, n.home.x, n.home.z, 1.4, dt);
+          if (p.speed === 0) p.heading = dampAngle(p.heading, n.home.heading, 6, dt);
+          anim = p.speed > 0 ? 'walk' : n.anim || 'idle';
+          // Staff look at the player when close.
+          if (dp < 4 && p.speed === 0 && n.role !== 'cook') p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt);
+          break;
+        }
+        case 'browse': {
+          if (!n.target || n.timer <= 0) {
+            const s = B.spots.length ? rand.pick(B.spots) : { x: rand.range(-B.W / 2 + 1, B.W / 2 - 1), z: rand.range(2, B.D - 2) };
+            n.target = { x: B.ox + s.x + rand.range(-0.5, 0.5), z: B.oz + s.z + rand.range(-0.5, 0.5) };
+            n.timer = rand.range(6, 14);
+          }
+          const arrived = this.moveNpc(n, n.target.x, n.target.z, 1.2, dt);
+          anim = p.speed > 0 ? 'walk' : 'idle';
+          if (arrived && rand() < dt * 0.2) n.timer = 0;
+          break;
+        }
+        case 'sit': {
+          p.x = n.home.x; p.z = n.home.z; p.heading = n.home.heading; p.speed = 0;
+          anim = 'sit';
+          break;
+        }
+        case 'flee': {
+          anim = 'run';
+          if (this.moveNpc(n, exit.x, exit.z, 4.5, dt) || dist(p.x, p.z, exit.x, exit.z) < 0.8) {
+            // Out of the shop (and on the phone to the police).
+            p.remove();
+            this.npcs.splice(i, 1);
+            continue;
+          }
+          break;
+        }
+        case 'cower': {
+          p.speed = 0; anim = 'crouch';
+          break;
+        }
+        case 'hostile': {
+          if (n.role === 'cop') {
+            const see = g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
+            if (dp > 4 || !see) { this.moveNpc(n, pl.x, pl.z, 3.6, dt); anim = 'run'; }
+            else { p.speed = 0; anim = 'aim'; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 10, dt); }
+            p.h.gun.visible = true;
+            n.shootCd -= dt;
+            if (see && dp < 16 && n.shootCd <= 0 && !pl.dead) {
+              n.shootCd = rand.range(0.8, 1.5);
+              g.weapons.npcShoot({ x: p.x, z: p.z, y: 1.45 }, pl, 0.32);
+            }
+            if (dp < 1.8 && !g.input.aiming()) { this.arrestT = (this.arrestT || 0) + dt; if (this.arrestT > 1.8 && !pl.dead) { this.arrestT = 0; g.busted(); } }
+            if (dp < 1.8 && p.speed === 0) anim = 'aim';
+          } else {
+            // The guard: runs at the player and punches.
+            if (dp > 1.1) { this.moveNpc(n, pl.x, pl.z, 4.6, dt); anim = 'run'; }
+            else {
+              p.speed = 0;
+              p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 12, dt);
+              n.punchCd = (n.punchCd || 0) - dt;
+              if (n.punchCd <= 0 && !pl.dead) { n.punchCd = 0.9; p.punchT = 0.3; pl.hurt(9); g.audio.punch(); g.cam.shake = 0.15; }
+              anim = 'punch';
+            }
+          }
+          break;
+        }
+        default: anim = 'idle';
+      }
+      if (p.punchT > 0) { p.punchT = Math.max(0, p.punchT - dt); anim = 'punch'; }
+      p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : 0);
+      p.sync();
+    }
+    // Keep people apart.
+    for (let i = 0; i < this.npcs.length; i++) {
+      const a = this.npcs[i].ped;
+      if (a.dead || this.npcs[i].state === 'sit') continue;
+      const dx = a.x - pl.x, dz = a.z - pl.z, d = Math.hypot(dx, dz);
+      if (d < 0.6 && d > 1e-4) { const k = (0.6 - d) / d; if (!g.grid.blocked(a.x + dx * k, a.z + dz * k)) { a.x += dx * k; a.z += dz * k; } }
+    }
+  }
+
+  // ---- Timed actions and the timing mini-game ---------------------------
+  // A timed action: the player is busy, a bar fills, then `done` runs.
+  doAction(label, dur, done, opts = {}) {
+    const pl = this.game.player;
+    this.action = { label, dur, t: 0, done, ...opts };
+    pl.busy = true;
+    pl.busyAnim = opts.anim || 'work';
+    pl.busyHeading = opts.heading;
+    pl.busyY = opts.y || 0;
+    if (opts.sound) opts.sound();
+  }
+
+  // A cursor runs along a bar; press E inside the green zone.
+  doMeter(label, speed, zone, done) {
+    const pl = this.game.player;
+    this.meter = { label, k: 0, speed, zone, done };
+    pl.busy = true;
+    pl.busyAnim = 'work';
+  }
+
+  cancelAction() {
+    const pl = this.game.player;
+    this.action = null;
+    this.meter = null;
+    pl.busy = false;
+    pl.busyHeading = undefined;
+    pl.busyY = 0;
+    this.game.hud.progress(null);
+    this.game.hud.meter(null);
+  }
+
+  updateAction(dt) {
+    const g = this.game;
+    if (this.action) {
+      const a = this.action;
+      a.t += dt;
+      g.hud.progress(a.label, a.t / a.dur);
+      if (a.tick) a.tick(dt, a.t / a.dur);
+      if (a.t >= a.dur) { const done = a.done; this.cancelAction(); done(this); }
+      return true;
+    }
+    if (this.meter) {
+      const m = this.meter;
+      m.k += dt * m.speed;
+      g.hud.meter(m.label, m.k, m.zone);
+      if (g.input.hit('KeyE') || m.k >= 1.08) {
+        const k = m.k, done = m.done;
+        const res = k >= m.zone[0] && k <= m.zone[1] ? 'parfait' : k < m.zone[0] ? 'tôt' : 'tard';
+        this.cancelAction();
+        done(res, this);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ---- Helpers used by the shop definitions -----------------------------
+  buy(price, fn) {
+    const g = this.game;
+    return () => {
+      if (g.money < price) { g.hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
+      g.addMoney(-price);
+      g.audio.cash();
+      this.flags.receipt = true;
+      fn();
+      return true;
+    };
+  }
+
+  heal(n, msg) {
+    const pl = this.game.player;
+    pl.health = Math.min(100, pl.health + n);
+    if (msg) this.game.hud.toast(msg);
+  }
+
+  steal(item) {
+    const g = this.game;
+    const w = this.watched();
+    g.audio.click();
+    if (w) {
+      g.hud.toast(w.role === 'guard' ? 'Le vigile vous a vu ! Il arrive…' : `${w.name || 'Un vendeur'} vous a vu voler !`);
+      for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
+      this.alarm(1, 'vol');
+      g.police.setWanted(Math.max(g.police.wanted, 1), this.current.door.x, this.current.door.z);
+    } else g.hud.toast(`${item.name} : dans la poche, personne n’a rien vu.`);
+    this.stolen.push(item);
+  }
+
+  updateTills(dt) {
+    const g = this.game, pl = g.player, B = this.current.B;
+    let robbing = null;
+    const armed = g.input.aiming() && pl.weapon !== 'fists' && !pl.busy;
+    if (armed) {
+      // Aiming a gun roughly at a cashier (within ~14°, 7 m) is a hold-up.
+      const fwd = new THREE.Vector3();
+      g.camera.getWorldDirection(fwd);
+      const fl = Math.hypot(fwd.x, fwd.z) || 1;
+      for (const t of B.tills) {
+        const c = t.cashier;
+        if (t.robbed || !c || c.ped.dead || c.ped.removed) continue;
+        const dx = c.ped.x - pl.x, dz = c.ped.z - pl.z, d = Math.hypot(dx, dz);
+        if (d > 7) continue;
+        const cos = (dx * fwd.x + dz * fwd.z) / (d * fl);
+        if (cos > 0.97 || (pl.aimTarget && pl.aimTarget.target === c.ped)) { robbing = t; break; }
+      }
+    }
+    if (robbing) {
+      const t = robbing;
+      this.robT += dt;
+      t.cashier.ped.state = 'hands';
+      t.cashier.ped.timer = 3;
+      g.hud.progress(`Braquage : ${t.cashier.name || 'le caissier'} vide la caisse…`, this.robT / 4);
+      if (this.robT > 0.2 && !this.alarmed) this.alarm(2, 'braquage');
+      if (this.robT >= 4) {
+        t.robbed = true;
+        t.robbedAt = g.time;
+        this.robT = 0;
+        g.hud.progress(null);
+        const amount = Math.round(rand.range(t.cash[0], t.cash[1]));
+        const cx = B.ox + t.x, cz = B.oz + t.z;
+        for (let k = 0; k < 4; k++) g.pickups.spawn('cash', cx + rand.range(-0.6, 0.6), cz + rand.range(-0.3, 0.3), { amount: Math.round(amount / 4), ttl: 60 });
+        g.police.setWanted(Math.max(g.police.wanted, 2), this.current.door.x, this.current.door.z);
+        g.stats.robberies = (g.stats.robberies || 0) + 1;
+        g.hud.toast(`Caisse vidée : ${formatMoney(amount)} sur le comptoir. L’alarme silencieuse est partie !`);
+        g.audio.cash();
+      }
+    } else if (this.robT > 0) {
+      this.robT = Math.max(0, this.robT - dt * 0.5);
+      if (this.robT === 0) g.hud.progress(null);
+      else g.hud.progress('Braquage interrompu…', this.robT / 4);
+    }
+  }
+
+  // ---- Frame ----------------------------------------------------------
+  update(dt) {
+    const g = this.game, pl = g.player, input = g.input;
+    if (!this.current) {
+      if (pl.vehicle || pl.dead) return;
+      const s = this.nearDoor();
+      if (s) {
+        g.hud.help(`E : entrer — ${BRANDS[s.def.brand].name}`);
+        if (input.hit('KeyE')) this.enter(s);
+      }
+      for (const sh of this.shops) sh.door.ring.material.opacity = 0.35 + Math.sin(g.time * 3) * 0.15;
+      return;
+    }
+    const shop = this.current, B = shop.B;
+    this.time += dt;
+    this.updateNpcs(dt);
+    if (pl.dead) { this.cancelAction(); return; }
+    const busy = this.updateAction(dt);
+    this.updateTills(dt);
+    if (shop.def.update) shop.def.update(this, dt);
+    // A witness calls the police a few seconds after trouble.
+    if (this.witnessT > 0) {
+      this.witnessT -= dt;
+      if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop') && g.police.wanted < this.alarmLevel) {
+        g.police.setWanted(this.alarmLevel, shop.door.x, shop.door.z);
+        g.hud.toast('Quelqu’un a appelé la police.');
+      }
+    }
+    // Shots fired inside.
+    if (this.lastShots !== undefined && g.stats.shots > this.lastShots) this.alarm(2, 'coups de feu');
+    this.lastShots = g.stats.shots;
+    // Police: they come in if you stay too long while wanted.
+    if (g.police.wanted > 0) {
+      this.copsT += dt;
+      if (this.copsT > 18 && this.copWaves < 3) { this.copsT = 0; this.copWaves++; this.spawnCops(Math.min(3, g.police.wanted)); }
+    }
+    if (busy) return;
+    // Interactions.
+    let best = null, bd = Infinity;
+    for (const a of B.acts) {
+      if (a.cond && !a.cond(this)) continue;
+      const d = dist(pl.x, pl.z, B.ox + a.x, B.oz + a.z);
+      if (d < (a.r || 1.3) && d < bd) { bd = d; best = a; }
+    }
+    if (best) {
+      const label = typeof best.label === 'function' ? best.label(this) : best.label;
+      g.hud.help(`E : ${label}`);
+      if (input.hit('KeyE')) best.act(this, best);
+    } else if (pl.aimTarget && pl.aimTarget.kind === 'ped' && B.tills.some((t) => t.cashier && t.cashier.ped === pl.aimTarget.target && !t.robbed)) {
+      g.hud.help('Gardez la cible pour braquer la caisse');
+    }
+    void clamp;
+  }
+}

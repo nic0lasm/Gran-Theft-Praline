@@ -1,0 +1,113 @@
+// Outdoor attractions on Place Bellecour: a ride on the big wheel (the whole
+// city from 55 m up) and the metro (lines A and D) between Bellecour,
+// Cordeliers and Hôtel de Ville.
+
+import * as THREE from 'three';
+import { dist, clamp } from '../util.js';
+
+export class Attractions {
+  constructor(game) {
+    this.game = game;
+    this.riding = null;
+    this.wheel = game.world.bellecour.wheel;
+    this.stations = game.world.metroStations || [];
+  }
+
+  get cityCard() { return this.game.interiors.flags.cityCard; }
+
+  pay(price, label) {
+    const g = this.game;
+    if (this.cityCard) { g.hud.toast(`${label} : Lyon City Card, c’est gratuit.`); return true; }
+    if (g.money < price) { g.hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
+    g.addMoney(-price);
+    g.audio.cash();
+    return true;
+  }
+
+  // ---- Big wheel -------------------------------------------------------
+  startRide() {
+    const g = this.game, w = this.wheel;
+    if (!this.pay(9, 'Grande roue')) return;
+    // Board the gondola that is at the bottom right now.
+    let best = 0, low = Infinity;
+    w.gondolas.forEach((gg, k) => { const y = Math.sin(gg.userData.a + w.angle); if (y < low) { low = y; best = k; } });
+    g.hud.fade(0.8, () => {
+      this.riding = { k: best, t: 0, dur: 50, yaw: Math.PI / 2, pitch: -0.1 };
+      g.player.h.root.visible = false;
+      g.hud.toast('Grande roue : regardez autour de vous (souris). E pour descendre.');
+    });
+  }
+
+  stop() {
+    if (!this.riding) return;
+    const g = this.game, pl = g.player, b = this.wheel.booth;
+    this.riding = null;
+    pl.h.root.visible = true;
+    pl.x = b.x; pl.z = b.z + 1;
+    g.cam.yaw = 0;
+  }
+
+  updateRide(dt) {
+    const g = this.game, r = this.riding, w = this.wheel, cam = g.camera;
+    r.t += dt;
+    w.angle += dt * 0.08; // a little faster while you ride
+    const look = g.input.look();
+    r.yaw -= look.dx;
+    r.pitch = clamp(r.pitch - look.dy, -1.2, 0.9);
+    const p = w.gondolaWorld(r.k, new THREE.Vector3());
+    cam.position.set(p.x, p.y - 0.6, p.z);
+    const d = new THREE.Vector3(Math.sin(r.yaw) * Math.cos(r.pitch), Math.sin(r.pitch), Math.cos(r.yaw) * Math.cos(r.pitch));
+    cam.lookAt(cam.position.clone().add(d));
+    if (Math.abs(cam.fov - 70) > 0.1) { cam.fov = 70; cam.updateProjectionMatrix(); }
+    g.player.x = p.x; g.player.z = p.z; // keeps the sun's shadows here
+    g.hud.help(`Grande roue — ${Math.max(0, Math.ceil(r.dur - r.t))} s · E : descendre`);
+    if (r.t > r.dur || (g.input.hit('KeyE') && r.t > 1)) g.hud.fade(0.8, () => this.stop());
+  }
+
+  // ---- Metro ---------------------------------------------------------------
+  nearStation() {
+    const pl = this.game.player;
+    for (const s of this.stations) for (const e of s.entrances) if (dist(pl.x, pl.z, e.x, e.z) < 2.2) return s;
+    return null;
+  }
+
+  openMetro(from) {
+    const g = this.game;
+    const items = this.stations.filter((s) => s !== from).map((s) => ({
+      label: `Métro ${s.lines.includes('D') ? 'A' : s.lines} → ${s.name}`, price: this.cityCard ? 0 : 2,
+      action: () => {
+        if (!this.pay(2, 'Ticket TCL')) return false;
+        g.hud.closeShop();
+        g.hud.fade(1.4, () => {
+          const e = s.entrances[0];
+          // Step out of the stairs; the camera looks back at the entrance.
+          const ry = e.ry || 0;
+          g.player.x = e.x + Math.sin(ry) * 2; g.player.z = e.z + Math.cos(ry) * 2;
+          g.player.heading = ry;
+          g.cam.yaw = ry;
+          g.hud.toast(`Station ${s.name}. « Attention à la fermeture des portes. »`);
+          if (g.police.wanted > 0) { g.police.lastSeen = null; g.police.evade = g.police.evadeNeeded * 0.6; }
+        });
+        return true;
+      },
+    }));
+    g.hud.shop(`Métro — ${from.name}`, 'Ticket 2 € (gratuit avec la Lyon City Card). Le métro vous fait aussi semer la police.', items);
+  }
+
+  update(dt) {
+    const g = this.game, pl = g.player;
+    if (this.riding) { this.updateRide(dt); return; }
+    if (g.interior || pl.vehicle || pl.dead) return;
+    const b = this.wheel.booth;
+    if (dist(pl.x, pl.z, b.x, b.z) < 2) {
+      g.hud.help(`E : faire un tour de grande roue (${this.cityCard ? 'City Card' : '9 €'})`);
+      if (g.input.hit('KeyE')) this.startRide();
+      return;
+    }
+    const st = this.nearStation();
+    if (st) {
+      g.hud.help(`E : prendre le métro (${st.name})`);
+      if (g.input.hit('KeyE')) this.openMetro(st);
+    }
+  }
+}

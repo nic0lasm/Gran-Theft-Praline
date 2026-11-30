@@ -19,6 +19,36 @@ function toTexture(c, repeat = true, srgb = true) {
   return t;
 }
 
+// Normal map from the luminance of a painted canvas: dark details (glass,
+// joints, shadows) read as recessed, light ones (stone, frames) as raised.
+export function deriveNormalMap(src, strength = 2.2, invert = false) {
+  const w = src.width, h = src.height;
+  const sd = src.getContext('2d').getImageData(0, 0, w, h).data;
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) lum[i] = (sd[i * 4] * 0.3 + sd[i * 4 + 1] * 0.59 + sd[i * 4 + 2] * 0.11) / 255;
+  if (invert) for (let i = 0; i < w * h; i++) lum[i] = 1 - lum[i];
+  const c = canvas(w, h);
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  const L = (x, y) => lum[((y + h) % h) * w + ((x + w) % w)];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (L(x + 1, y - 1) + 2 * L(x + 1, y) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x - 1, y) - L(x - 1, y + 1)) * strength;
+      const dy = (L(x - 1, y + 1) + 2 * L(x, y + 1) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x, y - 1) - L(x + 1, y - 1)) * strength;
+      const nx = -dx, ny = dy, nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      const o = (y * w + x) * 4;
+      d[o] = (nx / l * 0.5 + 0.5) * 255;
+      d[o + 1] = (ny / l * 0.5 + 0.5) * 255;
+      d[o + 2] = (nz / l * 0.5 + 0.5) * 255;
+      d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return toTexture(c, true, false);
+}
+
 function noise(ctx, w, h, rng, amount, alpha = 0.06) {
   for (let i = 0; i < amount; i++) {
     const v = rng() < 0.5 ? 0 : 255;
@@ -37,7 +67,10 @@ export const SHOP_BAYS = 12;
 
 // style 0: dressed stone with wrought-iron balconies (rue de la République)
 // style 1: rendered wall with louvred shutters (side streets)
+// style 2: the uniform Louis XVI fronts of Place Bellecour (pilasters, tall
+//          French windows, a continuous balcony on the first floor)
 export function makeFacade(style, seed) {
+  if (style === 2) return makeBellecourFacade(seed);
   const rng = makeRng(seed);
   const PX = 128; // pixels per bay
   const W = PX * BAYS, H = PX * FLOORS;
@@ -136,7 +169,90 @@ export function makeFacade(style, seed) {
       }
     }
   }
-  return { map: toTexture(c), emissive: toTexture(e) };
+  return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(c, 2.4) };
+}
+
+function makeBellecourFacade(seed) {
+  const rng = makeRng(seed);
+  const PX = 160;
+  const W = PX * BAYS, H = PX * FLOORS;
+  const c = canvas(W, H), e = canvas(W, H);
+  const ctx = c.getContext('2d'), ex = e.getContext('2d');
+  ctx.fillStyle = '#f5ead8';
+  ctx.fillRect(0, 0, W, H);
+  noise(ctx, W, H, rng, 12000, 0.06);
+  ex.fillStyle = '#000';
+  ex.fillRect(0, 0, W, H);
+  const fh = PX;
+  // Rusticated stone joints.
+  ctx.strokeStyle = 'rgba(130,110,85,0.16)';
+  for (let y = 0; y < H; y += fh / 6) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  for (let b = 0; b <= BAYS; b++) {
+    // Pilasters between bays, lit on one side.
+    const x = b * PX;
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(x - 10, 0, 6, H);
+    ctx.fillStyle = 'rgba(120,100,80,0.22)';
+    ctx.fillRect(x + 4, 0, 6, H);
+  }
+  for (let f = 0; f < FLOORS; f++) {
+    const y0 = H - (f + 1) * fh;
+    // Cornice band with a shadow under it.
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillRect(0, y0 + fh - 10, W, 3);
+    ctx.fillStyle = 'rgba(90,72,55,0.3)';
+    ctx.fillRect(0, y0 + fh - 7, W, 7);
+    const attic = f === FLOORS - 1;
+    for (let b = 0; b < BAYS; b++) {
+      const x0 = b * PX;
+      const ww = PX * 0.38, wh = fh * (attic ? 0.5 : 0.7);
+      const wx = x0 + (PX - ww) / 2, wy = y0 + fh * (attic ? 0.3 : 0.12);
+      // Moulded frame and keystone.
+      ctx.fillStyle = 'rgba(255,252,245,0.9)';
+      ctx.fillRect(wx - 8, wy - 10, ww + 16, wh + 14);
+      ctx.fillStyle = 'rgba(110,92,70,0.35)';
+      ctx.fillRect(wx - 8, wy + wh + 2, ww + 16, 4);
+      ctx.fillStyle = 'rgba(230,220,200,1)';
+      ctx.beginPath(); ctx.moveTo(wx + ww / 2 - 8, wy - 10); ctx.lineTo(wx + ww / 2 + 8, wy - 10); ctx.lineTo(wx + ww / 2 + 5, wy + 2); ctx.lineTo(wx + ww / 2 - 5, wy + 2); ctx.fill();
+      const gr = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+      gr.addColorStop(0, '#26303b'); gr.addColorStop(0.45, '#5a6b7c'); gr.addColorStop(1, '#1c232b');
+      ctx.fillStyle = gr;
+      ctx.fillRect(wx, wy, ww, wh);
+      // Small panes (petits bois).
+      ctx.fillStyle = '#efe9df';
+      ctx.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
+      for (let k = 1; k < 4; k++) ctx.fillRect(wx, wy + (k * wh) / 4, ww, 2);
+      if (rng() < 0.35) {
+        ctx.fillStyle = 'rgba(235,228,212,0.6)';
+        ctx.fillRect(wx + 2, wy + 2, ww * 0.2, wh - 4);
+        ctx.fillRect(wx + ww * 0.78, wy + 2, ww * 0.2, wh - 4);
+      }
+      // Wrought-iron balconies: continuous on the noble floor, single elsewhere.
+      if (f === 0 || (!attic && rng() < 0.3)) {
+        const by = wy + wh - fh * 0.22;
+        ctx.fillStyle = 'rgba(70,60,50,0.45)';
+        ctx.fillRect(f === 0 ? x0 : wx - 10, wy + wh + 2, f === 0 ? PX : ww + 20, 6);
+        ctx.strokeStyle = '#1e1e1e';
+        ctx.lineWidth = 2.5;
+        const bx0 = f === 0 ? x0 : wx - 10, bw = f === 0 ? PX : ww + 20;
+        ctx.strokeRect(bx0, by, bw, fh * 0.22);
+        ctx.lineWidth = 1.4;
+        for (let k = bx0 + 4; k < bx0 + bw - 2; k += 7) { ctx.beginPath(); ctx.moveTo(k, by); ctx.lineTo(k, by + fh * 0.22); ctx.stroke(); }
+        ctx.beginPath();
+        for (let k = bx0; k < bx0 + bw; k += 14) { ctx.moveTo(k, by + fh * 0.11); ctx.arc(k + 7, by + fh * 0.11, 7, Math.PI, 0); }
+        ctx.stroke();
+      }
+      if (rng() < 0.4) {
+        ex.fillStyle = ['#ffcf7a', '#ffd99a', '#ffe7c0'][Math.floor(rng() * 3)];
+        ex.globalAlpha = 0.55 + rng() * 0.45;
+        ex.fillRect(wx, wy, ww, wh);
+        ex.globalAlpha = 1;
+        ex.fillStyle = '#000';
+        ex.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
+      }
+    }
+  }
+  return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(c, 2.6) };
 }
 
 const SHOP_COLORS = ['#7a1f2b', '#1f3d5a', '#2f5a3a', '#3a3a3a', '#8a5a1f', '#5a2f6a', '#c2185b', '#00695c'];
@@ -230,9 +346,9 @@ export function makeShopfront(seed) {
     }
     b += span;
   }
-  const map = toTexture(c), emissive = toTexture(e);
-  map.wrapT = emissive.wrapT = THREE.ClampToEdgeWrapping;
-  return { map, emissive };
+  const map = toTexture(c), emissive = toTexture(e), normal = deriveNormalMap(c, 2.0);
+  map.wrapT = emissive.wrapT = normal.wrapT = THREE.ClampToEdgeWrapping;
+  return { map, emissive, normal };
 }
 
 export function makeRoof(seed) {
@@ -249,7 +365,7 @@ export function makeRoof(seed) {
     ctx.fillStyle = '#a5594a';
     ctx.fillRect(rng() * 220, rng() * 220, 18, 30);
   }
-  return toTexture(c);
+  return { map: toTexture(c), normal: deriveNormalMap(c, 3) };
 }
 
 // A city-wide ground texture painted from the occupancy grid.

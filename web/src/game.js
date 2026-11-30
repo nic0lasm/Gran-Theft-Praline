@@ -15,6 +15,9 @@ import { PickupSystem } from './systems/pickups.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
+import { Graphics } from './render/graphics.js';
+import { InteriorSystem } from './systems/interiors.js';
+import { Attractions } from './systems/attractions.js';
 import { dist, rand, formatMoney } from './util.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
@@ -45,6 +48,7 @@ export class Game {
     this.events = new Events();
     this.sky = new Sky(this.scene);
     this.world = new World(this.scene);
+    this.gfx = new Graphics(this.renderer, this.scene, this.camera, this.sky);
     this.vehicles = [];
     this.time = 0;
     this.money = 0;
@@ -57,7 +61,7 @@ export class Game {
     addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(innerWidth, innerHeight);
+      this.gfx.resize();
     });
   }
 
@@ -67,16 +71,21 @@ export class Game {
     progress('Calcul des itinéraires…');
     this.grid.buildNav();
     this.effects = new Effects(this.scene);
-    const start = this.world.pois.planque;
-    this.player = new Player(this, start.x + start.nx * 2, start.z + start.nz * 2);
+    // Spawn point: Place Bellecour, facing Louis XIV.
+    const bc = this.world.bellecourCenter;
+    this.spawnPoint = { x: bc.x + 16, z: bc.z + 20 };
+    this.player = new Player(this, this.spawnPoint.x, this.spawnPoint.z);
     this.cam = new CameraRig(this, this.camera);
-    this.cam.yaw = Math.atan2(start.nx, start.nz) + Math.PI / 2;
+    this.cam.yaw = Math.atan2(this.spawnPoint.x - bc.x, this.spawnPoint.z - bc.z);
     this.peds = new PedSystem(this);
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
+    this.interior = null;
+    this.interiors = new InteriorSystem(this);
+    this.attractions = new Attractions(this);
     this.hud = new Hud(this);
     this.state = 'title';
     document.addEventListener('pointerlockchange', () => {
@@ -110,6 +119,7 @@ export class Game {
       this.save.pralines = [];
       this.sky.time = 9.5;
     }
+    pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
     this.pickups.init(this.save.pralines);
     this.missions.init(data ? data.mission || 0 : 0);
     this.state = 'play';
@@ -174,6 +184,8 @@ export class Game {
     this.audio.fail();
     setTimeout(() => {
       this.hud.fade(1.2, () => {
+        if (this.interior) this.interiors.leave(true);
+        this.attractions.stop();
         const poi = this.world.pois[where];
         const cost = Math.max(100, Math.round(this.money * fine));
         this.money = Math.max(0, this.money - cost);
@@ -276,6 +288,8 @@ export class Game {
       this.camera.lookAt(10, 8, 0);
       const st = this.sky.update(dt * 0.2, { x: 10, z: 0 });
       this.world.setNight(st.night);
+      this.world.update(dt, this.time, st.night);
+      this.world.backdrop.update(st.night);
     } else if (this.state === 'play') {
       if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
       else if (input.hit('KeyM') && !this.hud.shopOpen) this.hud.toggleMap();
@@ -283,7 +297,7 @@ export class Game {
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
       if (!this.paused) this.update(dt);
     }
-    if (this.state !== 'loading') this.renderer.render(this.scene, this.camera);
+    if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, !!this.interior);
     input.endFrame();
   }
 
@@ -291,20 +305,25 @@ export class Game {
     this.time += dt;
     if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
     // Wanted blip on bodies: subsystems.
-    this.player.update(dt);
-    this.traffic.update(dt);
-    this.police.update(dt);
+    if (!this.attractions.riding) this.player.update(dt);
+    if (!this.interior) {
+      this.traffic.update(dt);
+      this.police.update(dt);
+    }
     this.peds.update(dt);
-    this.updateVehicles(dt);
+    if (!this.interior) this.updateVehicles(dt);
     this.pickups.update(dt);
-    this.missions.update(dt);
-    this.cam.update(dt);
+    if (!this.interior) this.missions.update(dt);
+    this.interiors.update(dt);
+    this.attractions.update(dt);
+    if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
     const st = this.sky.update(dt, this.player);
+    if (this.interior) { this.sky.hemi.intensity *= 0.3; this.sky.sun.intensity *= 0.2; }
     this.world.setNight(st.night);
+    this.world.update(dt, this.time, st.night);
+    this.world.backdrop.update(st.night);
     this.hud.update(dt);
-    // Water shimmer.
-    this.world.waterMaterial.color.setHSL(0.47, 0.2, 0.28 + Math.sin(this.time * 0.7) * 0.01);
     void MISSIONS;
   }
 }

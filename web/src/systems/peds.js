@@ -279,7 +279,7 @@ export class PedSystem {
     const target = Math.round(this.target * (1 - night * 0.55));
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
-    if (this.spawnCd <= 0 && alive < target) {
+    if (this.spawnCd <= 0 && alive < target && !g.interior) {
       this.spawnCd = 0.15;
       const s = this.findSpawn(px, pz, 35, 110);
       if (s) this.spawnCiv(s.x, s.z);
@@ -287,6 +287,7 @@ export class PedSystem {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }
+      if (p.managed) continue; // driven by the shop interiors
       const d = dist(p.x, p.z, px, pz);
       const tooFar = d > 150 && !p.persistent && !p.inVehicle;
       const oldBody = p.dead && p.deadTime > 40 && d > 30;

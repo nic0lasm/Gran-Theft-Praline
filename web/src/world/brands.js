@@ -1,0 +1,239 @@
+// Real shop names around Place Bellecour, drawn on canvases: fascia signs,
+// shopfronts seen from the street, and interior decor (menu boards, posters,
+// floors). As ADR-0012 asks, Git only holds the names as lettering: logos
+// live in an optional, git-ignored brands.local.js next to this file, which
+// exports { <brand id>: { sign(ctx, w, h) } } and overrides these signs.
+
+import * as THREE from 'three';
+import { makeRng } from '../util.js';
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+export function tex(c, srgb = true) {
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function fitText(ctx, text, maxW, font, size) {
+  let s = size;
+  ctx.font = font.replace('$', s);
+  while (ctx.measureText(text).width > maxW && s > 10) { s -= 2; ctx.font = font.replace('$', s); }
+  return s;
+}
+
+export const BRANDS = {
+  mcdo: {
+    name: "McDonald's", short: 'McDo', color: '#da291c', icon: 'M', iconColor: '#ffc72c',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#da291c'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff';
+      fitText(ctx, "McDonald's", w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText("McDonald's", w / 2, h / 2 + 2);
+    },
+    window: { frame: '#27251f', glow: '#ffe7b0', accent: '#da291c' },
+  },
+  starbucks: {
+    name: 'Starbucks Coffee', short: 'Starbucks', color: '#00704a', icon: '★', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1e3932'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff';
+      fitText(ctx, 'STARBUCKS COFFEE', w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.4);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('STARBUCKS COFFEE', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#1e3932', glow: '#ffdca0', accent: '#00704a' },
+  },
+  fnac: {
+    name: 'Fnac Bellecour', short: 'Fnac', color: '#e1a925', icon: 'f', iconColor: '#000',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff';
+      fitText(ctx, 'FNAC BELLECOUR', w - 80, 'bold $px Helvetica, Arial, sans-serif', h * 0.42);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('FNAC BELLECOUR', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#1a1a1a', glow: '#f4f6ff', accent: '#e1a925' },
+  },
+  hm: {
+    name: 'H&M', short: 'H&M', color: '#e50010', icon: 'H', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#f7f7f7'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#e50010';
+      ctx.font = `bold ${h * 0.6}px Helvetica, Arial, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('H&M', w / 2, h / 2 + 4);
+    },
+    window: { frame: '#d8d8d8', glow: '#ffffff', accent: '#e50010' },
+  },
+  monoprix: {
+    name: 'Monoprix', short: 'Monop', color: '#111111', icon: 'm', iconColor: '#e2001a',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#111';
+      fitText(ctx, 'monoprix', w - 60, 'bold $px Helvetica, Arial, sans-serif', h * 0.6);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('monoprix', w / 2, h / 2 - 4);
+    },
+    window: { frame: '#333', glow: '#fff4e0', accent: '#e2001a' },
+  },
+  tourisme: {
+    name: 'Office du Tourisme', short: 'Tourisme', color: '#d6001c', icon: 'i', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#d6001c'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff';
+      fitText(ctx, 'LYON TOURISME', w - 40, 'bold $px Helvetica, Arial, sans-serif', h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('LYON TOURISME', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#d6001c', glow: '#fff', accent: '#d6001c' },
+  },
+};
+
+// Optional local logo layer (never committed: see the header).
+const LOCAL = import.meta.glob('./brands.local.js', { eager: true });
+for (const mod of Object.values(LOCAL)) {
+  const over = mod.default || {};
+  for (const id of Object.keys(over)) if (BRANDS[id]) Object.assign(BRANDS[id], over[id]);
+}
+
+export function signTexture(id, w = 1024, h = 192) {
+  const c = canvas(w, h);
+  BRANDS[id].sign(c.getContext('2d'), w, h);
+  return tex(c);
+}
+
+// The ground floor of a brand shop seen from the street: two big windows
+// with the shop lit inside, a glass door in the middle, the fascia on top.
+export function shopfrontTexture(id, seed = 1) {
+  const b = BRANDS[id], wc = b.window, rng = makeRng(seed);
+  const W = 1024, H = 480;
+  const c = canvas(W, H), e = canvas(W, H);
+  const ctx = c.getContext('2d'), ex = e.getContext('2d');
+  ctx.fillStyle = wc.frame; ctx.fillRect(0, 0, W, H);
+  ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H);
+  // Fascia.
+  const sc = canvas(W, 110);
+  b.sign(sc.getContext('2d'), W, 110);
+  ctx.drawImage(sc, 0, 0);
+  ex.globalAlpha = 0.8; ex.drawImage(sc, 0, 0); ex.globalAlpha = 1;
+  // Windows: a warm interior glimpse.
+  const win = (x0, x1, door) => {
+    const gr = ctx.createLinearGradient(0, 120, 0, H - 10);
+    gr.addColorStop(0, wc.glow); gr.addColorStop(1, '#6d6a66');
+    ctx.fillStyle = gr;
+    ctx.fillRect(x0, 124, x1 - x0, H - 140);
+    // Things inside: people, shelves, counters.
+    for (let k = 0; k < 14; k++) {
+      ctx.fillStyle = `hsla(${Math.floor(rng() * 360)},35%,${30 + rng() * 40}%,0.85)`;
+      const x = x0 + rng() * (x1 - x0 - 20), hh = 30 + rng() * 120;
+      ctx.fillRect(x, H - 16 - hh, 10 + rng() * 26, hh);
+    }
+    ctx.fillStyle = wc.accent; ctx.globalAlpha = 0.55;
+    ctx.fillRect(x0, H - 70, x1 - x0, 54);
+    ctx.globalAlpha = 1;
+    // Reflections on the glass.
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath(); ctx.moveTo(x0 + 20, 124); ctx.lineTo(x0 + 70, 124); ctx.lineTo(x0 + 10, H - 16); ctx.lineTo(x0, H - 16); ctx.fill();
+    ctx.strokeStyle = wc.frame; ctx.lineWidth = 8; ctx.strokeRect(x0, 124, x1 - x0, H - 140);
+    if (door) { ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo((x0 + x1) / 2, 124); ctx.lineTo((x0 + x1) / 2, H - 16); ctx.stroke(); }
+    ex.fillStyle = wc.glow; ex.globalAlpha = 0.75;
+    ex.fillRect(x0, 124, x1 - x0, H - 140);
+    ex.globalAlpha = 1;
+  };
+  win(24, 400, false);
+  win(424, 600, true);
+  win(624, W - 24, false);
+  // Opening hours sticker on the door.
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(530, 330, 40, 26);
+  return { map: tex(c), emissive: tex(e) };
+}
+
+// ---- Interior decor ---------------------------------------------------
+export function tileTexture(a = '#e8e4dc', b = '#d4cfc4', n = 8, joint = 'rgba(0,0,0,0.12)') {
+  const c = canvas(512, 512), ctx = c.getContext('2d');
+  const s = 512 / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { ctx.fillStyle = (i + j) % 2 ? a : b; ctx.fillRect(i * s, j * s, s, s); }
+  ctx.strokeStyle = joint; ctx.lineWidth = 2;
+  for (let i = 0; i <= n; i++) { ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, 512); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(512, i * s); ctx.stroke(); }
+  const t = tex(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+export function woodTexture(base = '#8a5a34') {
+  const c = canvas(256, 256), ctx = c.getContext('2d'), rng = makeRng(3);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    ctx.fillStyle = `rgba(0,0,0,${0.05 + rng() * 0.1})`; ctx.fillRect(0, y, 256, 32);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, y, 256, 2);
+    for (let k = 0; k < 12; k++) { ctx.fillStyle = 'rgba(60,30,10,0.15)'; ctx.fillRect(rng() * 256, y + rng() * 30, 40 + rng() * 80, 1); }
+  }
+  const t = tex(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// A lit menu board above a fast-food counter.
+export function menuBoardTexture(items, bg = '#1b1b1b', fg = '#fff', accent = '#ffc72c') {
+  const c = canvas(1024, 320), ctx = c.getContext('2d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1024, 320);
+  const n = items.length, w = 1024 / n;
+  items.forEach(([name, price, color], i) => {
+    const x = i * w;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 6, 6, w - 12, 308);
+    // A drawn product: a bun, a cup or a box.
+    ctx.fillStyle = color || '#c8802e';
+    ctx.beginPath(); ctx.ellipse(x + w / 2, 120, w * 0.3, 55, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#5a3218'; ctx.fillRect(x + w * 0.2, 120, w * 0.6, 16);
+    ctx.fillStyle = '#7fbf3f'; ctx.fillRect(x + w * 0.18, 136, w * 0.64, 8);
+    ctx.fillStyle = color || '#c8802e'; ctx.fillRect(x + w * 0.2, 144, w * 0.6, 24);
+    ctx.fillStyle = fg; ctx.textAlign = 'center';
+    fitText(ctx, name, w - 24, 'bold $px Helvetica, Arial, sans-serif', 34);
+    ctx.fillText(name, x + w / 2, 230);
+    ctx.fillStyle = accent; ctx.font = 'bold 44px Helvetica, Arial, sans-serif';
+    ctx.fillText(price, x + w / 2, 290);
+  });
+  return tex(c);
+}
+
+export function posterTexture(title, sub, bg, fg = '#fff') {
+  const c = canvas(384, 512), ctx = c.getContext('2d');
+  const gr = ctx.createLinearGradient(0, 0, 384, 512);
+  gr.addColorStop(0, bg); gr.addColorStop(1, '#111');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, 384, 512);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath(); ctx.arc(192, 210, 120, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = fg; ctx.textAlign = 'center';
+  fitText(ctx, title, 340, 'bold $px Helvetica, Arial, sans-serif', 56);
+  ctx.fillText(title, 192, 400);
+  ctx.font = '26px Helvetica, Arial, sans-serif';
+  ctx.fillText(sub, 192, 450);
+  return tex(c);
+}
+
+// What you see through the shop window from inside: the street, sunlit.
+export function streetViewTexture(seed = 4) {
+  const c = canvas(1024, 384), ctx = c.getContext('2d'), rng = makeRng(seed);
+  const sky = ctx.createLinearGradient(0, 0, 0, 120);
+  sky.addColorStop(0, '#9cc0e4'); sky.addColorStop(1, '#dfe9f2');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, 1024, 384);
+  let x = 0;
+  while (x < 1024) {
+    const w = 80 + rng() * 120;
+    ctx.fillStyle = `hsl(${30 + rng() * 15},${30 + rng() * 20}%,${78 + rng() * 10}%)`;
+    ctx.fillRect(x, 40 + rng() * 40, w, 260);
+    for (let wy = 90; wy < 260; wy += 45) for (let wx = x + 12; wx < x + w - 20; wx += 32) { ctx.fillStyle = '#3d4a58'; ctx.fillRect(wx, wy, 14, 26); }
+    x += w;
+  }
+  ctx.fillStyle = '#b8b2a6'; ctx.fillRect(0, 290, 1024, 30);
+  ctx.fillStyle = '#4a4c50'; ctx.fillRect(0, 320, 1024, 64);
+  ctx.fillStyle = '#e8e8e0';
+  for (let k = 0; k < 1024; k += 80) ctx.fillRect(k, 350, 40, 5);
+  return tex(c);
+}
