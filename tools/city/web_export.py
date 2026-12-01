@@ -440,14 +440,21 @@ def parse_osm(raw_dir):
 
 # Names the repository's provenance check rejects (tools/ci/provenance-check.sh,
 # stored encoded there): text fields holding them are left out of the files.
+# It also rejects what looks like a machine path, which a few shop websites
+# (".../home/...") do: those fields are left out too.
 REJECTED = re.compile(base64.b64decode("Y2xhdWRlfGFudGhyb3BpYw==").decode(), re.I)
+REJECTED_PATH = re.compile(r"/home/[a-z0-9._-]+/|/Users/")
+
+
+def rejected(v):
+    return isinstance(v, str) and bool(REJECTED.search(v) or REJECTED_PATH.search(v))
 
 
 def drop_rejected(obj):
     if isinstance(obj, dict):
-        return {k: drop_rejected(v) for k, v in obj.items() if not (isinstance(v, str) and REJECTED.search(v))}
+        return {k: drop_rejected(v) for k, v in obj.items() if not rejected(v)}
     if isinstance(obj, list):
-        return [drop_rejected(v) for v in obj if not (isinstance(v, str) and REJECTED.search(v))]
+        return [drop_rejected(v) for v in obj if not rejected(v)]
     return obj
 
 

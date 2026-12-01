@@ -13,6 +13,14 @@ python3 tools/city/web_export.py --name lyon --zone -500,200,300,1000 \
     --out assets/geo/lyon-reel/bellecour
 ```
 
+and the whole Presqu'île with the Saône and Rhône banks (from the Croix-Rousse
+slopes to Perrache):
+
+```bash
+python3 tools/city/web_export.py --name lyon --zone=-760,-900,900,1750 \
+    --out assets/geo/lyon-reel/presqu-ile
+```
+
 (`pip install -r tools/city/requirements.txt` first.) `index.json` in each
 zone folder lists its files, their counts, sources, licences and date.
 
