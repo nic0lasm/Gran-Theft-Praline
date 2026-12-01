@@ -26,6 +26,7 @@ import { SpeechSystem } from './systems/speech.js';
 import { PigeonSystem } from './systems/pigeons.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
+import { T } from './world/grid.js';
 import { updateHeadlightFX } from './entities/carModels.js';
 import { dist, rand, formatMoney } from './util.js';
 
@@ -90,9 +91,11 @@ export class Game {
     this.headSpot = new THREE.SpotLight(0xfff2dc, 0, 55, 0.5, 0.55, 1.3);
     this.scene.add(this.headSpot, this.headSpot.target);
     this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
-    // Spawn point: Place Bellecour, facing Louis XIV.
+    // Spawn point: first on the square (facing Louis XIV), then moved
+    // between the Fnac and the McDo once the shop doors are placed.
     const bc = this.world.bellecourCenter;
-    this.spawnPoint = { x: bc.x + 16, z: bc.z + 20 };
+    this.bellecourSpot = { x: bc.x + 16, z: bc.z + 20 };
+    this.spawnPoint = { ...this.bellecourSpot };
     this.player = new Player(this, this.spawnPoint.x, this.spawnPoint.z);
     this.cam = new CameraRig(this, this.camera);
     this.cam.yaw = Math.atan2(this.spawnPoint.x - bc.x, this.spawnPoint.z - bc.z);
@@ -107,6 +110,7 @@ export class Game {
     this.interior = null;
     this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
+    this.placeSpawn();
     this.attractions = new Attractions(this);
     this.pigeons = new PigeonSystem(this);
     this.radio = new Radio(this);
@@ -120,6 +124,31 @@ export class Game {
     });
     this.lastT = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  // A new game starts on the pavement between the Fnac and the McDo, both
+  // shop doors in view.
+  placeSpawn() {
+    const door = (id) => { const s = this.interiors.shops.find((k) => k.def.id === id); return s && s.door; };
+    const f = door('fnac'), m = door('mcdo');
+    if (!f || !m) return;
+    // On the forecourt in front of both shopfronts (they both face the
+    // square), far enough back to see the two of them at once.
+    const want = { x: f.x + (m.x - f.x) * 0.52, z: Math.max(f.z, m.z) + 10 };
+    const ok = (t) => t === T.OPEN || t === T.PLAZA;
+    const p = this.grid.findNearest(want.x, want.z, ok, 6) || want;
+    this.spawnPoint = { x: p.x, z: p.z };
+    // Look half-way between the two doors, as seen from the camera (which
+    // sits 4 m behind the player).
+    let b = 0;
+    for (let i = 0; i < 8; i++) {
+      const cx = p.x - 4.2 * Math.sin(b), cz = p.z + 4.2 * Math.cos(b);
+      b = (Math.atan2(f.x - cx, cz - f.z) + Math.atan2(m.x - cx, cz - m.z)) / 2;
+    }
+    this.spawnYaw = -b;
+    this.player.x = p.x; this.player.z = p.z;
+    this.player.heading = this.spawnYaw + Math.PI;
+    this.cam.yaw = this.spawnYaw;
   }
 
   hasSave() {
@@ -153,6 +182,7 @@ export class Game {
       this.sky.time = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
+    if (this.spawnYaw !== undefined) { this.cam.yaw = this.spawnYaw; this.cam.pitch = 0.12; pl.heading = this.spawnYaw + Math.PI; }
     this.pickups.init(this.save.pralines);
     this.missions.init(data ? data.mission || 0 : 0);
     this.state = 'play';

@@ -522,7 +522,7 @@ export const MISSIONS = [
           const pl = g.player;
           if (!pl.hasWeapon('sniper')) pl.giveWeapon('sniper', 15); else pl.ammo.sniper.reserve += 10;
           g.hud.toast('Marcel vous prête son fusil « Crayon » : clic droit pour la lunette, Maj pour retenir son souffle.');
-          const c = g.spawnPoint;
+          const c = g.bellecourSpot || g.spawnPoint;
           const meet = g.grid.findNearest(c.x + 22, c.z - 12, (t) => t === T.PLAZA, 40) || c;
           m.d.meet = meet;
           const acc = spawnPed(g, m, meet.x, meet.z, ACCOUNTANT, 80);

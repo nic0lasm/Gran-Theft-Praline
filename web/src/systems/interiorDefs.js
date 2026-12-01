@@ -216,7 +216,7 @@ function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {
         m.setPosition(px, y + hh / 2, pz);
         im.setMatrixAt(k, m);
         im.setColorAt(k, c.set(palette[Math.floor(rng() * palette.length)]).offsetHSL(0, 0, (rng() - 0.5) * 0.15));
-        B.products.push({ im, i: k++, x: px, y: y + hh / 2, z: pz, w: ww, h: hh, d: 0.22, color: c.getHex(), name: PRODUCT_NAMES[B.def.id] || 'un article', fragile: !!B.def.fragileProducts });
+        B.products.push({ im, i: k++, x: px, y: y + hh / 2, z: pz, w: ww, h: hh, d: 0.22, color: c.getHex(), name: B.def.productName || PRODUCT_NAMES[B.def.id] || 'un article', fragile: !!B.def.fragileProducts });
       }
     }
   }
@@ -603,71 +603,6 @@ export const INTERIORS = [
     update(s) { orderSystem(s); },
   },
 
-  // ---- Fnac Bellecour (rue de la République) -------------------------------
-  {
-    id: 'fnac', brand: 'fnac', size: [24, 22], height: 4.5, gates: true,
-    street: { x: 2, z: 110, width: 10 },
-    welcome: 'Fnac Bellecour. Attention : portiques antivol à la sortie.',
-    build(B) {
-      B.shell({ floor: tileTexture('#3a3a3a', '#343434', 6, 'rgba(0,0,0,0.3)'), floorTile: 6, floorRough: 0.5, wall: 0xf5f5f5, frame: 0x1a1a1a });
-      const yellow = B.mat(0xe1a925, { roughness: 0.5 }), black = B.mat(0x1a1a1a, { roughness: 0.6 });
-      // Anti-theft gates.
-      for (const x of [-1.6, 1.6]) { B.box(x - 0.1, 1.6, x + 0.1, 2.2, 0, 1.6, B.mat(0xdddddd, { metalness: 0.6 })); B.box(x - 0.06, 1.62, x + 0.06, 2.18, 1.6, 1.7, B.mat(0xff4040, { emissive: 0xff2020, emissiveIntensity: 0.8 })); }
-      // Books and comics (west).
-      for (const x of [-10, -7, -4]) shelf(B, x, 5, x + 1, 16, 1.9, ['#c62828', '#283593', '#2e7d32', '#f9a825', '#6a1b9a', '#eeeeee', '#37474f'], x * 13, 0xe1a925);
-      B.plane(-7, 3.3, 4.6, 5.5, 0.6, Math.PI, new THREE.MeshStandardMaterial({ map: signTex('LIVRES · BD · MANGAS', '#1a1a1a', '#e1a925'), emissive: 0x111111 }));
-      // Gaming (centre): two demo stations.
-      for (const z of [7, 12]) {
-        table(B, -1, z, 0x1a1a1a, 0x1a1a1a, 2, 1);
-        B.box(-0.7, z + 0.6, 0.7, z + 0.7, 0.8, 1.6, black);
-        screen(B, 0, 1.2, z + 0.58, 1.3, 0.75, Math.PI, (ctx, w, h) => {
-          const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#3a7bd5'); gr.addColorStop(1, '#00d2ff');
-          ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = '#444'; ctx.beginPath(); ctx.moveTo(w * 0.3, h); ctx.lineTo(w * 0.47, h * 0.45); ctx.lineTo(w * 0.53, h * 0.45); ctx.lineTo(w * 0.7, h); ctx.fill();
-          ctx.fillStyle = '#e0559a'; ctx.fillRect(w * 0.45, h * 0.75, w * 0.1, h * 0.12);
-          ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('PRALINE RACING', 8, 18);
-        });
-        B.act({ x: 0, z: z - 0.6, r: 1.2, label: 'Essayer la console (démo)', act: (s) => s.doAction('Vous jouez à « Praline Racing »…', 5, () => {
-          const r = rand();
-          s.game.hud.toast(r < 0.3 ? 'Nouveau record de la borne ! Un vendeur applaudit.' : r < 0.7 ? 'Deuxième place. Le gamin d’à côté vous a battu.' : 'Vous avez fini dans le Rhône. Comme dans la vraie vie.');
-        }, { heading: 0 }) });
-      }
-      // High-tech (east): headphones, phones, consoles.
-      const items = [
-        { x: 6, z: 7, name: 'Casque audio sans fil', price: 349 },
-        { x: 9, z: 7, name: 'Smartphone dernier cri', price: 999 },
-        { x: 6, z: 11, name: 'Console de jeux', price: 549 },
-        { x: 9, z: 11, name: 'Appareil photo hybride', price: 799 },
-      ];
-      for (const it of items) {
-        table(B, it.x, it.z, 0xffffff, 0x1a1a1a);
-        for (let k = 0; k < 3; k++) B.box(it.x + 0.15 + k * 0.25, it.z + 0.35, it.x + 0.32 + k * 0.25, it.z + 0.65, 0.78, 0.85, B.mat([0x1a1a1a, 0xe0e0e0, 0x455a64][k]));
-        B.act({ x: it.x + 0.5, z: it.z - 0.55, r: 1.0, label: `${it.name} (${formatMoney(it.price)})`, act: (s) => productMenu(s, it) });
-      }
-      B.plane(7.5, 3.3, 4.6, 5.5, 0.6, Math.PI, new THREE.MeshStandardMaterial({ map: signTex('SON · TÉLÉPHONIE · GAMING', '#1a1a1a', '#e1a925'), emissive: 0x111111 }));
-      // Listening station.
-      B.box(10.4, 14, 11, 16, 0, 1.2, black, 'obst');
-      B.act({ x: 9.6, z: 15, r: 1.1, label: 'Écouter un casque (borne d’écoute)', act: (s) => s.doAction('♪ Vous écoutez les nouveautés…', 4, () => s.game.hud.toast('Pas mal, ce groupe lyonnais.'), { heading: Math.PI / 2, sound: () => s.game.audio.melody() }) });
-      // Guide book: reveals pralines.
-      B.act({ x: -2.5, z: 9, r: 1.1, label: 'Livre « Les pralines cachées de Lyon » (12 €)', act: (s) => productMenu(s, { name: 'Les pralines cachées de Lyon', price: 12, desc: 'Le guide qui révèle les cachettes.' }, () => revealPralines(s, 3, 'Le guide')) });
-      // Checkouts at the back.
-      B.box(-6, 18, 2, 19, 0, 1.05, yellow, 'obst');
-      B.box(-6.05, 17.95, 2.05, 19.05, 1.05, 1.1, black);
-      B.plane(-2, 3.3, 19.6, 4, 0.6, Math.PI, new THREE.MeshStandardMaterial({ map: signTex('CAISSES', '#e1a925', '#1a1a1a'), emissive: 0x332200 }));
-      for (const x of [-4, 0]) B.box(x - 0.25, 18.3, x + 0.25, 18.5, 1.1, 1.45, B.mat(0x222222));
-      const t1 = B.till({ x: -4, z: 17.3, cash: [400, 900] });
-      const t2 = B.till({ x: 0, z: 17.3, cash: [400, 900] });
-      B.npc('cashier', -4, 19.6, Math.PI, { outfit: STAFF.fnac, till: t1, name: 'La caissière' });
-      B.npc('cashier', 0, 19.6, Math.PI, { outfit: STAFF.fnac, till: t2, name: 'Le caissier' });
-      B.npc('seller', 7.5, 9.5, -Math.PI / 2, { outfit: STAFF.fnac, name: 'Le vendeur' });
-      B.npc('guard', 2.8, 2.6, Math.PI, { outfit: STAFF.guard, name: 'Le vigile' });
-      for (let k = 0; k < 4; k++) B.npc('customer', rand.range(-8, 8), rand.range(4, 15), rand() * 6);
-      for (const [x, z] of [[-8.5, 8], [-5.5, 12], [0, 10], [5, 9], [8, 13], [-2, 16], [3, 15]]) B.spot(x, z);
-      for (let k = 0; k < 3; k++) B.plane(-11 + 0.02, 2.6, 6 + k * 4, 2.4, 3.2, Math.PI / 2, new THREE.MeshStandardMaterial({ map: posterTexture(['TOP 20', 'NOUVEAUTÉS', 'PRIX LITTÉRAIRE'][k], 'Rayon livres', ['#c62828', '#283593', '#2e7d32'][k]) }));
-      B.light(-6, 9, 0xffffff, 40); B.light(6, 9, 0xffffff, 40); B.light(-2, 17, 0xfff0dc, 30);
-    },
-  },
-
   // ---- H&M (rue de la République) ------------------------------------------
   {
     id: 'hm', brand: 'hm', size: [20, 18], height: 4.5, gates: true,
@@ -929,4 +864,4 @@ function selfCheckout(s) {
   ]);
 }
 
-export { revealPralines, signTexture, table, chair, dining, shelf, screen, toilets, propGroup, coffeeCup, laptop, signLabel, hangGarment, mannequin };
+export { revealPralines, signTexture, table, chair, dining, shelf, screen, toilets, propGroup, coffeeCup, laptop, signLabel, hangGarment, mannequin, productMenu, STAFF };

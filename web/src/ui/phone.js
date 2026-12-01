@@ -62,7 +62,7 @@ const PLACES = [
 const NEAREST = [
   ['boulange', 'Boulangerie la plus proche'], ['pharmacie', 'Pharmacie la plus proche'], ['tabac', 'Bar-tabac le plus proche'],
   ['fitness', 'Salle de sport la plus proche'], ['bouchon', 'Bouchon lyonnais le plus proche'], ['mcdo', 'McDonald’s'],
-  ['starbucks', 'Starbucks'], ['monoprix', 'Monoprix'], ['fnac', 'Fnac Bellecour'], ['hm', 'H&M'], ['tourisme', 'Office du tourisme'],
+  ['starbucks', 'Starbucks'], ['monoprix', 'Monoprix'], ['fnac', 'Fnac Bellecour'], ['sephora', 'Sephora'], ['orange', 'Boutique Orange'], ['courir', 'Courir'], ['hm', 'H&M'], ['tourisme', 'Office du tourisme'],
 ];
 
 const el = (tag, cls, text) => {

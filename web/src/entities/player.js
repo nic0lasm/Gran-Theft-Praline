@@ -305,6 +305,8 @@ export class Player {
     // Fitness (gym sessions, 0-100) makes sprints last longer and a little faster.
     const fit = (g.stats.fitness || 0) / 100;
     if (sprint && ml > 0.1) target += fit * 0.8;
+    // Running shoes bought at Courir: a little faster everywhere.
+    if (g.stats.sneakers && ml > 0.1 && !aiming && !photo) target += sprint ? 0.6 : 0.25;
     this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) : dt * 0.2), 0, 1);
     const accel = this.y > 0.01 ? 3 : 14;
     this.vx = lerp(this.vx, mx * target, Math.min(1, accel * dt));

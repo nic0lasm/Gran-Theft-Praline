@@ -17,6 +17,8 @@ import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
 import { APPARTS } from './appartDefs.js';
 import { LIEUX } from './lieuxDefs.js';
 import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
+import { FNAC } from './fnacDefs.js';
+import { VOISINS } from './voisinsDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -49,7 +51,24 @@ class RoomBuilder {
     this.props = [];
     this.products = [];
     this.cameras = [];
+    this.zones = [];
   }
+
+  // A big store on several floors: each floor is a strip of the room (z0..z1)
+  // behind full-height walls, with its own three lights, the spot where people
+  // arrive (entry) and the way down (exit). Only the floor the player is on
+  // is drawn. Everything built inside `build` belongs to that floor.
+  zone(name, z0, z1, opts, build) {
+    const z = { name, z0, z1, entry: opts.entry || null, exit: opts.exit || null, lights: [], group: new THREE.Group() };
+    const group = this.group, lights = this.lights;
+    group.add(z.group);
+    this.group = z.group; this.lights = z.lights;
+    try { build(this, z); } finally { this.group = group; this.lights = lights; }
+    this.zones.push(z);
+    return z;
+  }
+
+  zoneAt(lz) { return this.zones.find((z) => lz >= z.z0 && lz < z.z1) || null; }
 
   mat(color, opts = {}) {
     const k = color + JSON.stringify(opts);
@@ -290,7 +309,7 @@ RoomBuilder.prototype.dress = function dress() {
   this.box(W / 2 - 0.025, 0.3, W / 2, D, 0, 0.1, skirt, null, false);
   this.box(-W / 2, D - 0.025, W / 2, D, 0, 0.1, skirt, null, false);
   // Brand posters, high on the side walls.
-  const posters = POSTERS[id] || [];
+  const posters = this.def.posters || POSTERS[id] || [];
   const color = (BRANDS[id] && BRANDS[id].color) || '#444';
   let pi = 0;
   for (const side of [-1, 1]) {
@@ -522,7 +541,7 @@ export class InteriorSystem {
     const world = game.world;
     // Brand shops, then the places of the story (one door each).
     this.lieux = new Set(); // POIs whose shop is now inside
-    const own = [...INTERIORS, ...LIEUX, ...LIEUX_VILLE];
+    const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE];
     own.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
@@ -806,6 +825,15 @@ export class InteriorSystem {
         p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
         return this.doorRing(def, p, nx, nz, label);
       }
+      if (!def.street.poi) {
+        // The ground floor of the building may stand out from the wall (its
+        // own shopfronts): put this one in front of it, in a frame.
+        const f2 = this.facadeDistance(p.x, p.z, nx, nz, fw / 2 - 0.15);
+        if (f2 && f2.min < frontD - 0.05) {
+          frontD = f2.min - 0.04;
+          this.devanture(p, nx, nz, frontD, Math.max(0.12, Math.min(0.8, wallD - frontD)), fw, 4.3, BRANDS[def.brand].window.frame);
+        }
+      }
       const sf = shopfrontTexture(def.brand, def.id.length * 7);
       const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
       mat.userData.nightK = 1.2;
@@ -821,6 +849,18 @@ export class InteriorSystem {
       blade.lookAt(blade.position.x + nz, 4.9, blade.position.z - nx);
       blade.rotation.y += Math.PI / 2;
       this.game.scene.add(blade);
+      // A big square logo on the first floor (the Fnac).
+      if (def.street.logo && BRANDS[def.brand].logo) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 256;
+        BRANDS[def.brand].logo(c.getContext('2d'), 256);
+        const lt = tex(c);
+        const L = def.street.logo, off = fw / 2 - L / 2 - 0.4;
+        const lg = new THREE.Mesh(new THREE.BoxGeometry(L, L, 0.12), [0, 0, 0, 0, 0, 0].map((_, i) => (i === 4 ? new THREE.MeshStandardMaterial({ map: lt, emissive: 0xffffff, emissiveMap: lt, emissiveIntensity: 0.35 }) : new THREE.MeshStandardMaterial({ color: 0xe1a925 }))));
+        lg.position.set(p.x - nx * (frontD - 0.1) + nz * off, 4.6 + L / 2, p.z - nz * (frontD - 0.1) - nx * off);
+        lg.lookAt(lg.position.x + nx, lg.position.y, lg.position.z + nz);
+        this.game.scene.add(lg);
+      }
       p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
     }
     return this.doorRing(def, p, nx, nz, label);
@@ -975,13 +1015,9 @@ export class InteriorSystem {
       this.robT = 0;
       this.time = 0;
       this.pendingOutfit = null;
-      B.lights.slice(0, this.lightPool.length).forEach((L, i) => {
-        const l = this.lightPool[i];
-        l.visible = true;
-        l.position.set(B.ox + L.x, B.H - 0.5, B.oz + L.z);
-        l.color.set(L.color);
-        l.intensity = L.intensity * 0.3 * (B.lightsOff ? 0.04 : 1);
-      });
+      this.zoneNow = null;
+      if (B.zones.length) this.showZone(B, pl.z - B.oz);
+      else this.placeLights(B, B.lights);
       for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
       this.spawnNpcs(shop);
       if (shop.def.onEnter) shop.def.onEnter(this);
@@ -989,12 +1025,34 @@ export class InteriorSystem {
     });
   }
 
+  // The three lights of the room (or of the floor the player is on).
+  placeLights(B, list) {
+    this.lit = list;
+    this.lightPool.forEach((l, i) => {
+      const L = list[i];
+      if (!L) { l.intensity = 0; return; }
+      l.visible = true;
+      l.position.set(B.ox + L.x, B.H - 0.5, B.oz + L.z);
+      l.color.set(L.color);
+      l.intensity = L.intensity * 0.3 * (B.lightsOff ? 0.04 : 1);
+    });
+  }
+
+  // Several floors: draw and light only the one the player is on.
+  showZone(B, lz) {
+    const z = B.zoneAt(lz);
+    if (!z || z === this.zoneNow) return;
+    this.zoneNow = z;
+    for (const k of B.zones) k.group.visible = k === z;
+    this.placeLights(B, z.lights.length ? z.lights : B.lights);
+  }
+
   setLights(on) {
     const B = this.current && this.current.B;
     if (!B) return;
     B.lightsOff = !on;
     B.panelMat.emissiveIntensity = on ? 0.9 : 0;
-    B.lights.slice(0, this.lightPool.length).forEach((L, i) => { this.lightPool[i].intensity = L.intensity * 0.3 * (on ? 1 : 0.04); });
+    (this.lit || B.lights).slice(0, this.lightPool.length).forEach((L, i) => { this.lightPool[i].intensity = L.intensity * 0.3 * (on ? 1 : 0.04); });
     this.game.audio.click();
     this.game.hud.toast(on ? 'Lumière !' : 'Noir complet. Le personnel ne voit plus grand-chose…');
   }
@@ -1091,7 +1149,7 @@ export class InteriorSystem {
       p.state = d.role === 'customer' ? (d.sit ? 'sit' : 'browse') : 'post';
       p.health = d.role === 'guard' ? 110 : 60;
       g.peds.list.push(p);
-      const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim, y: d.y || 0, fixed: !!d.y || ['bench', 'sit', 'lift', 'box', 'work', 'pullup'].includes(d.anim) };
+      const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim, y: d.y || 0, fixed: !!d.y || ['bench', 'sit', 'lift', 'box', 'work', 'pullup'].includes(d.anim), zone: B.zones.length ? B.zoneAt(pz - B.oz) : null, data: d.data };
       p.h.gun.visible = false;
       this.npcs.push(n);
       if (d.till) d.till.cashier = n;
@@ -1105,12 +1163,17 @@ export class InteriorSystem {
 
   spawnCops(k) {
     const g = this.game, B = this.current.B;
+    // In a store on several floors they come up to the player's floor.
+    const fl = B.zones.length ? B.zoneAt(g.player.z - B.oz) : null;
+    const at = fl && fl.entry && fl !== B.zones[0] ? fl.entry : { x: 0, z: 0.6 };
     for (let i = 0; i < k; i++) {
-      const p = new Ped(g, B.ox - 0.8 + i * 1.6, B.oz + 0.6, { cop: true, outfit: COP_OUTFIT, persistent: true });
+      let cx = B.ox + at.x - 0.8 + i * 1.6, cz = B.oz + at.z;
+      if (B.grid.blocked(cx, cz)) cx = B.ox + at.x;
+      const p = new Ped(g, cx, cz, { cop: true, outfit: COP_OUTFIT, persistent: true });
       p.managed = true;
       p.heading = 0;
       g.peds.list.push(p);
-      this.npcs.push({ ped: p, role: 'cop', state: 'hostile', timer: 0, shootCd: rand.range(0.6, 1.4), home: { x: p.x, z: p.z, heading: 0 } });
+      this.npcs.push({ ped: p, role: 'cop', state: 'hostile', timer: 0, shootCd: rand.range(0.6, 1.4), home: { x: p.x, z: p.z, heading: 0 }, zone: fl });
     }
     g.audio.siren(0.6, g.time);
     g.hud.toast('La police entre dans la boutique !');
@@ -1138,7 +1201,8 @@ export class InteriorSystem {
   watched() {
     const pl = this.game.player, g = this.game.grid;
     for (const n of this.npcs) {
-      if (n.ped.dead || n.role === 'customer' || n.role === 'cop') continue;
+      if (n.ped.dead || n.role === 'customer' || n.role === 'cop' || n.role === 'rider') continue;
+      if (n.zone && this.current.B.zoneAt(pl.z - this.current.B.oz) !== n.zone) continue;
       const d = dist(n.ped.x, n.ped.z, pl.x, pl.z);
       if (d > (this.current && this.current.B.lightsOff ? 3.5 : 9)) continue;
       const a = Math.atan2(pl.x - n.ped.x, pl.z - n.ped.z);
@@ -1210,7 +1274,8 @@ export class InteriorSystem {
         }
         case 'browse': {
           if (!n.target || n.timer <= 0) {
-            const s = B.spots.length ? rand.pick(B.spots) : { x: rand.range(-B.W / 2 + 1, B.W / 2 - 1), z: rand.range(2, B.D - 2) };
+            const pool = n.zone ? B.spots.filter((q) => q.z >= n.zone.z0 && q.z < n.zone.z1) : B.spots;
+            const s = pool.length ? rand.pick(pool) : { x: rand.range(-B.W / 2 + 1, B.W / 2 - 1), z: n.zone ? rand.range(n.zone.z0 + 2, n.zone.z1 - 2) : rand.range(2, B.D - 2) };
             n.target = { x: B.ox + s.x + rand.range(-0.5, 0.5), z: B.oz + s.z + rand.range(-0.5, 0.5) };
             n.timer = rand.range(6, 14);
           }
@@ -1226,7 +1291,8 @@ export class InteriorSystem {
         }
         case 'flee': {
           anim = 'run';
-          if (this.moveNpc(n, exit.x, exit.z, 4.5, dt) || dist(p.x, p.z, exit.x, exit.z) < 0.8) {
+          const ex = n.zone && n.zone.exit ? { x: B.ox + n.zone.exit.x, z: B.oz + n.zone.exit.z } : exit;
+          if (this.moveNpc(n, ex.x, ex.z, 4.5, dt) || dist(p.x, p.z, ex.x, ex.z) < 0.8) {
             // Out of the shop (and on the phone to the police).
             p.remove();
             this.npcs.splice(i, 1);
@@ -1239,6 +1305,18 @@ export class InteriorSystem {
           break;
         }
         case 'hostile': {
+          // The player went to another floor: they take the escalator too.
+          const pz = B.zones.length ? B.zoneAt(pl.z - B.oz) : null;
+          if (pz && n.zone && pz !== n.zone) {
+            n.chaseT = (n.chaseT || 0) + dt;
+            if (n.chaseT > 2.5) {
+              n.chaseT = 0;
+              n.zone = pz;
+              const e = pz.entry || { x: 0, z: 0.6 };
+              p.x = B.ox + e.x; p.z = B.oz + e.z;
+              if (n.role === 'guard') g.hud.toast('Le vigile monte quatre à quatre les marches de l’escalator…');
+            }
+          }
           if (n.role === 'cop') {
             const see = g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
             if (dp > 4 || !see) { this.moveNpc(n, pl.x, pl.z, 3.6, dt); anim = 'run'; }
@@ -1272,6 +1350,8 @@ export class InteriorSystem {
       // Regulars posed on equipment (a bench, a stool) sit higher than the floor.
       if (n.y && (n.state === 'post' || n.state === 'sit') && p.speed === 0) p.h.root.position.y = n.y;
     }
+    // Several floors: people on the other floors are not drawn.
+    if (B.zones.length) for (const n of this.npcs) if (n.zone && !n.ped.dead) n.ped.h.root.visible = n.zone === this.zoneNow;
     // Keep people apart.
     for (let i = 0; i < this.npcs.length; i++) {
       const a = this.npcs[i].ped;
@@ -1443,6 +1523,7 @@ export class InteriorSystem {
     const busy = this.updateAction(dt);
     if (!this.current) return; // an action took us outside (a getaway)
     this.updateTills(dt);
+    if (B.zones.length) this.showZone(B, pl.z - B.oz);
     if (shop.def.update) shop.def.update(this, dt);
     // A witness calls the police a few seconds after trouble.
     if (this.witnessT > 0) {

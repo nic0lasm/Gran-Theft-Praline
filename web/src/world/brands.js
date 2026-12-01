@@ -86,6 +86,13 @@ export const BRANDS = {
       fit(ctx, 'BELLECOUR', w - h - 40, h * 0.36);
       ctx.fillText('BELLECOUR', h + 24, h / 2 + 2);
     },
+    // The big square logo on the facade.
+    logo(ctx, s) {
+      ctx.fillStyle = '#e1a925'; ctx.fillRect(0, 0, s, s);
+      ctx.fillStyle = '#1a1a1a'; ctx.font = `bold ${s * 0.42}px Helvetica, Arial, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('fnac', s / 2, s * 0.56);
+    },
     window: { frame: '#1a1a1a', glow: '#f4f6ff', accent: '#e1a925' },
   },
   hm: {
@@ -120,6 +127,49 @@ export const BRANDS = {
       ctx.fillText('LYON TOURISME', w / 2, h / 2 + 2);
     },
     window: { frame: '#d6001c', glow: '#fff', accent: '#d6001c' },
+  },
+  sephora: {
+    name: 'Sephora', short: 'Sephora', color: '#111111', icon: 'S', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#0b0b0b'; ctx.fillRect(0, 0, w, h);
+      // The black and white stripes of the shops, on the edges.
+      for (let x = 0; x < h * 0.9; x += h * 0.18) { ctx.fillStyle = '#fff'; ctx.fillRect(x, 0, h * 0.09, h); ctx.fillRect(w - x - h * 0.09, 0, h * 0.09, h); }
+      ctx.fillStyle = '#fff'; ctx.font = `${h * 0.5}px Georgia, "Times New Roman", serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const t = 'S E P H O R A';
+      fitText(ctx, t, w - h * 2.2, '$px Georgia, "Times New Roman", serif', h * 0.5);
+      ctx.fillText(t, w / 2, h / 2 + 3);
+      // The little flame.
+      ctx.beginPath(); ctx.moveTo(w / 2 - h * 1.95, h * 0.78); ctx.quadraticCurveTo(w / 2 - h * 2.15, h * 0.45, w / 2 - h * 1.9, h * 0.2); ctx.quadraticCurveTo(w / 2 - h * 1.98, h * 0.5, w / 2 - h * 1.95, h * 0.78); ctx.fill();
+    },
+    window: { frame: '#0b0b0b', glow: '#fff6f2', accent: '#c4002a' },
+  },
+  orange: {
+    name: 'Boutique Orange', short: 'Orange', color: '#ff7900', icon: 'o', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+      const s = h * 0.78, x0 = 18, y0 = (h - s) / 2;
+      ctx.fillStyle = '#ff7900'; ctx.fillRect(x0, y0, s, s);
+      ctx.fillStyle = '#fff'; ctx.fillRect(x0 + s * 0.14, y0 + s * 0.72, s * 0.72, s * 0.12);
+      ctx.fillStyle = '#fff'; fit(ctx, 'boutique orange', w - s - 70, h * 0.42);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('boutique orange', x0 + s + 30, h / 2 + 2);
+    },
+    window: { frame: '#1a1a1a', glow: '#ffffff', accent: '#ff7900' },
+  },
+  courir: {
+    name: 'Courir', short: 'Courir', color: '#1d1d1b', icon: 'C', iconColor: '#e30613',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#f2f2f2'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#1d1d1b';
+      fitText(ctx, 'COURIR', w - 120, 'italic 900 $px "Arial Black", Helvetica, Arial, sans-serif', h * 0.66);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('COURIR', w / 2, h / 2 + 4);
+      // Speed lines.
+      ctx.fillStyle = '#e30613';
+      for (let k = 0; k < 3; k++) ctx.fillRect(w / 2 - ctx.measureText('COURIR').width / 2 - 70 + k * 8, h * (0.3 + k * 0.18), 46 - k * 10, h * 0.07);
+    },
+    window: { frame: '#1d1d1b', glow: '#ffffff', accent: '#e30613' },
   },
   immeuble: {
     name: 'Immeuble', short: 'Immeuble', color: '#6d5a48', icon: '⌂', iconColor: '#fff',
