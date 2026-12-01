@@ -4,6 +4,9 @@
 
 import * as THREE from 'three/webgpu';
 import { TilesRenderer } from '3d-tiles-renderer';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { QUALITY } from './render.js';
 
 import mntUrl from '../../assets/geo/lyon-reel/bellecour/mnt.f32?url';
@@ -35,6 +38,15 @@ export function createTiles(gfx, url) {
   tiles.group.updateMatrixWorld(true);
   tiles.downloadQueue.maxJobs = 12;
   tiles.parseQueue.maxJobs = 2;
+  // Compressed tiles (tools/photomesh/compress.mjs): KTX2 textures stay
+  // compressed on the GPU (about 4 times less memory than a JPEG once
+  // decoded) and meshopt geometry. The Basis transcoder is served from the
+  // build (public/basis/), never from a CDN. Plain JPEG tiles load as before.
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(gfx.renderer);
+  // A glTF loader of our own rather than GLTFExtensionsPlugin: the plugins
+  // bundle imports WebGLRenderer, which the WebGPU build of three lacks.
+  const gltf = new GLTFLoader(tiles.manager).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  tiles.manager.addHandler(/\.(gltf|glb)$/g, gltf);
   tiles.setCamera(gfx.camera);
   tiles.setResolutionFromRenderer(gfx.camera, gfx.renderer);
   const maxAniso = gfx.renderer.getMaxAnisotropy?.() ?? 8;
