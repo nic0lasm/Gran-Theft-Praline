@@ -496,7 +496,7 @@ export class PedSystem {
     let jog = false;
     if (!opts && rand() < 0.08 && g.sky.night < 0.5 && WEATHER.rain < 0.2) {
       // Joggers along the Saône and across Bellecour.
-      opts = { outfit: { ...randomOutfit(), legs: 'shorts', sleeves: 'short', jacket: null, bag: null, hat: null, shoes: 0xf0f0f0 } };
+      opts = { outfit: { ...randomOutfit(), role: 'sport', legs: 'shorts', sleeves: 'short', jacket: null, bag: null, hat: null, shoes: 0xf0f0f0 } };
       jog = true;
     }
     const p = new Ped(this.game, x, z, opts);

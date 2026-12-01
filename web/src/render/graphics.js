@@ -14,6 +14,7 @@ import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
 import { Batcher } from './batcher.js';
+import { avatarFrame } from '../entities/avatar.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
 const LEVELS = ['ultra', 'haute', 'basse'];
@@ -314,6 +315,7 @@ export class Graphics {
 
   render(dt, night = 0, interior = false) {
     this.renderer.info.reset();
+    avatarFrame(this.camera, this.quality);
     this.scene.updateMatrixWorld();
     this.batcher.sync();
     this.updateEnvironment(dt);

@@ -300,6 +300,7 @@ export class Player {
   setOutfit(outfit) {
     const old = this.h;
     this.h = new Humanoid(outfit);
+    this.h.hero = true; // always in full detail
     this.outfit = outfit;
     this.h.root.position.copy(old.root.position);
     this.h.root.rotation.copy(old.root.rotation);
