@@ -352,24 +352,37 @@ export function makeShopfront(seed) {
 }
 
 export function makeRoof(seed) {
+  // 256 px = 4 m: Roman tiles in 16 channels running down the slope (v),
+  // staggered courses every 0.5 m. Neutral grey: the vertex tint colours it.
   const rng = makeRng(seed);
   const c = canvas(256, 256);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#8a9096';
+  ctx.fillStyle = '#b9b4ae';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(40,45,50,0.35)';
-  for (let x = 0; x < 256; x += 16) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
-  noise(ctx, 256, 256, rng, 4000, 0.12);
-  // Chimney stacks seen from above.
-  for (let k = 0; k < 3; k++) {
-    ctx.fillStyle = '#a5594a';
-    ctx.fillRect(rng() * 220, rng() * 220, 18, 30);
+  for (let col = 0; col < 16; col++) {
+    const x = col * 16;
+    const gr = ctx.createLinearGradient(x, 0, x + 16, 0);
+    gr.addColorStop(0, 'rgba(40,30,25,0.45)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.18)');
+    gr.addColorStop(0.6, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(40,30,25,0.5)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(x, 0, 16, 256);
+    for (let row = 0; row < 8; row++) {
+      const y = row * 32 + (col % 2) * 16;
+      ctx.fillStyle = 'rgba(30,22,18,0.4)';
+      ctx.fillRect(x + 1, y, 14, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x + 1, y + 3, 14, 2);
+      const k = (rng() - 0.5) * 0.18;
+      ctx.fillStyle = k > 0 ? `rgba(255,240,220,${k})` : `rgba(20,15,10,${-k})`;
+      ctx.fillRect(x, y + 5, 16, 27);
+    }
   }
+  noise(ctx, 256, 256, rng, 5000, 0.1);
   return { map: toTexture(c), normal: deriveNormalMap(c, 3) };
 }
 
 // A city-wide ground texture painted from the occupancy grid.
-export function makeGroundTexture(grid, T, pxPerM = 3) {
+export function makeGroundTexture(grid, T, pxPerM = 3, noDash = null) {
   const W = grid.w * pxPerM, H = grid.h * pxPerM;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
@@ -402,7 +415,7 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
         if (de <= 1.01) { r = g = b = 58; }
         else if (de <= 2.01 && fx > 0.2 && fx < 0.5) { /* nothing */ }
         // Centre dashes on wide carriageways: where the edge distance peaks.
-        if (de >= 3) {
+        if (de >= 3 && !(noDash && noDash[iz * gw + ix])) {
           const l = grid.distEdge[iz * gw + ix - 1] || 0, rr = grid.distEdge[iz * gw + ix + 1] || 0;
           const u = grid.distEdge[(iz - 1) * gw + ix] || 0, dn = grid.distEdge[(iz + 1) * gw + ix] || 0;
           const ridgeX = de >= l && de >= rr && (l < de || rr < de);

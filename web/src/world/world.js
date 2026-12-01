@@ -16,6 +16,7 @@ import {
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
+import { addRoofs, buildFacadeDetail, buildRoadMarkings, roadMask } from './cityDetail.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -24,7 +25,7 @@ const TINTS = [
   [0.98, 0.94, 0.86], [0.95, 0.88, 0.74], [0.9, 0.88, 0.84], [0.96, 0.84, 0.74],
   [0.97, 0.9, 0.7], [0.93, 0.91, 0.87], [0.92, 0.8, 0.68], [0.98, 0.96, 0.92],
 ];
-const ROOF_TINTS = [[0.62, 0.66, 0.72], [0.55, 0.58, 0.62], [0.7, 0.5, 0.42], [0.6, 0.62, 0.64]];
+const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
 
 // Accumulates building triangles into 4 material groups.
 class BuildingBatch {
@@ -35,7 +36,7 @@ class BuildingBatch {
   // p: array of 3 THREE.Vector3; n: outward normal; info: {style, tint, roof, uOff}
   addTriangle(p, n, info) {
     if (n.y > 0.35) {
-      this.emit(3, p, n, info, (v) => [v.x / 12, v.z / 12], info.roof);
+      this.emit(3, p, n, info, (v) => [v.x / 4, v.z / 4], info.roof);
       return;
     }
     if (n.y < -0.5) return; // floors under buildings are never seen
@@ -52,6 +53,13 @@ class BuildingBatch {
     if (above.length >= 3) {
       this.emitPoly(info.style === 2 ? 4 : 1 + info.style, above, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], info.tint);
     }
+  }
+
+  // Sloped roof triangle: tiles run down the slope.
+  addRoofTri(p, n, info) {
+    const l = Math.hypot(n.x, n.z) || 1;
+    const dx = n.x / l, dz = n.z / l;
+    this.emit(3, p, n, info, (v) => [(v.z * dx - v.x * dz) / 4, (v.x * dx + v.z * dz) / 4], info.roof);
   }
 
   emitPoly(g, poly, n, info, uvFn, col) {
@@ -156,6 +164,7 @@ export class World {
     const grid = this.grid;
     const batch = new BuildingBatch();
     this.layout(batch);
+    addRoofs(batch, this.blocks);
     this.rasterRoads(roads);
     this.addGlbBuildings(buildings, batch);
     this.finishGrid();
@@ -165,8 +174,11 @@ export class World {
     this.buildingMesh = batch.build(this.materials);
     this.scene.add(this.buildingMesh);
 
+    this.facadeDetail = buildFacadeDetail(this);
+
     onProgress('Sol, quais et fleuves…');
     this.buildGround();
+    this.roadMarkings = buildRoadMarkings(this);
     this.buildWater();
     this.buildBackdrop();
 
@@ -200,7 +212,8 @@ export class World {
     this.district = { SOUTH_ST, WEST_ST, EAST_ST, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
     // Everything starts as sidewalk.
     g.cells.fill(T.OPEN);
-    const road = (x0, z0, x1, z1) => g.fillRect(x0, z0, x1, z1, T.ROAD);
+    this.roadRects = [];
+    const road = (x0, z0, x1, z1) => { g.fillRect(x0, z0, x1, z1, T.ROAD); this.roadRects.push({ x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1) }); };
     // Ring boulevard around the IGN slice, extended to the quais.
     road(-QUAI_IN, this.ring.z0, QUAI_IN, c.z0);
     road(-QUAI_IN, c.z1, QUAI_IN, this.ring.z1);
@@ -260,9 +273,10 @@ export class World {
           const rd1 = rows === 2 ? rd0 + depth / 2 - 4 : (alongX ? z1 : x1);
           const bx0 = alongX ? a : rd0, bx1 = alongX ? a + w : rd1;
           const bz0 = alongX ? rd0 : a, bz1 = alongX ? rd1 : a + w;
-          batch.addBox(bx0, bz0, bx1, bz1, h, info(opts.style));
+          const inf = info(opts.style);
+          batch.addBox(bx0, bz0, bx1, bz1, h, inf);
           g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
-          this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h });
+          this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf });
           a += w;
         }
       }
@@ -412,7 +426,7 @@ export class World {
 
   buildGround() {
     const g = this.grid;
-    const tex = makeGroundTexture(g, T, 3);
+    const tex = makeGroundTexture(g, T, 3, roadMask(this));
     const geo = new THREE.PlaneGeometry(g.w, g.h);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
@@ -622,7 +636,7 @@ export class World {
     this.animated = (this.animated || []).concat(b.animated);
     // Repaint the ground (lawns changed the grid).
     this.groundMaterial.map.dispose();
-    this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
+    this.groundMaterial.map = makeGroundTexture(this.grid, T, 3, roadMask(this));
     this.groundMaterial.userData.detail?.tType.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T);
   }

@@ -1,6 +1,6 @@
 // Rendering pipeline: image-based lighting captured from the live sky,
-// multisampled HDR render, bloom (lamps, neon signs, the big wheel), and a
-// light colour grade with a vignette. Two quality levels.
+// multisampled HDR render, ambient occlusion (ultra), bloom (lamps, neon
+// signs, the big wheel), and a light colour grade with a vignette.
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -8,8 +8,28 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 
-const QUALITY_KEY = 'gran-theft-praline-quality';
+const QUALITY_KEY = 'gran-theft-praline-quality-v2';
+const LEVELS = ['ultra', 'haute', 'basse'];
+
+// Ground-truth ambient occlusion at half resolution. Leaf cards, glass and
+// anything marked noAO stay out of the depth/normal pass (as solid quads
+// they would cast square halos).
+class CityAOPass extends GTAOPass {
+  _overrideVisibility() {
+    const cache = this._visibilityCache;
+    this.scene.traverse((o) => {
+      if (!o.visible) return;
+      const m = o.material;
+      const skip = o.isPoints || o.isLine || o.isLine2 || o.isSprite || o.userData.noAO ||
+        (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent));
+      if (skip) { o.visible = false; cache.push(o); }
+    });
+  }
+
+  setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+}
 
 const GradeShader = {
   uniforms: {
@@ -49,16 +69,16 @@ export class Graphics {
     this.envRT = null;
     this.envT = 0;
     this.lastEnvHour = -10;
-    let q = 'haute';
-    try { q = localStorage.getItem(QUALITY_KEY) || 'haute'; } catch (e) { /* private mode */ }
+    let q = 'ultra';
+    try { q = localStorage.getItem(QUALITY_KEY) || 'ultra'; } catch (e) { /* private mode */ }
     this.setQuality(q);
   }
 
   setQuality(q) {
-    this.quality = q === 'basse' ? 'basse' : 'haute';
+    this.quality = LEVELS.includes(q) ? q : 'haute';
     try { localStorage.setItem(QUALITY_KEY, this.quality); } catch (e) { /* private mode */ }
     const r = this.renderer;
-    const high = this.quality === 'haute';
+    const high = this.quality !== 'basse';
     r.setPixelRatio(Math.min(devicePixelRatio, high ? 1.75 : 1));
     const size = high ? 4096 : 2048;
     const sun = this.sky.sun;
@@ -80,6 +100,17 @@ export class Graphics {
     const target = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 });
     const composer = new EffectComposer(r, target);
     composer.addPass(new RenderPass(this.scene, this.camera));
+    this.ao = null;
+    if (this.quality === 'ultra') {
+      const pr = r.getPixelRatio();
+      const ao = new CityAOPass(this.scene, this.camera, Math.ceil(w * pr / 2), Math.ceil(h * pr / 2));
+      ao.output = GTAOPass.OUTPUT.Default;
+      ao.blendIntensity = 1;
+      ao.updateGtaoMaterial({ radius: 2.5, distanceExponent: 1.5, thickness: 5, scale: 2.2, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      composer.addPass(ao);
+      this.ao = ao;
+    }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.35, 0.5, 0.92);
     composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
