@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gran Theft Praline — Bellecour</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="loading">
+      <div class="title">Gran Theft Praline</div>
+      <div class="sub">Bellecour, Lyon</div>
+      <div class="bar"><div id="loading-bar"></div></div>
+      <div id="loading-text">Chargement de la ville…</div>
+      <button id="start" hidden>Jouer</button>
+    </div>
+    <div id="hud" hidden>
+      <div id="hint"></div>
+      <div id="speed"></div>
+      <div id="stats" hidden></div>
+      <div id="credits">
+        Ville : Métropole de Lyon, photomaillage 2023 (Licence Ouverte 2.0) · Sol et bâtiments : Métropole de Lyon, IGN
+      </div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

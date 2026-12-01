@@ -1,0 +1,16 @@
+{
+  "name": "gtp-photomesh",
+  "private": true,
+  "type": "module",
+  "description": "Converts the Métropole de Lyon 2023 photomesh (3D Tiles) into game-frame tiles",
+  "scripts": {
+    "select": "node select.mjs",
+    "reproject": "node reproject.mjs"
+  },
+  "dependencies": {
+    "3d-tiles-tools": "0.5.4",
+    "@gltf-transform/core": "4.2.1",
+    "@gltf-transform/extensions": "4.2.1",
+    "proj4": "2.15.0"
+  }
+}

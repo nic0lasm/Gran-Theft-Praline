@@ -1,0 +1,29 @@
+# web-next: the real Lyon, new engine
+
+Prototype of the next web version, on Place Bellecour: the Métropole de Lyon
+photomesh 2023 for the picture, three.js WebGPU (WebGL 2 fallback) for the
+renderer, Jolt for the physics, and the real city data (ground, buildings,
+surfaces, street trees) from `assets/geo/lyon-reel/`.
+
+- `src/render.js`: renderer, sky, sun matched to the light of the aerial photos, quality levels.
+- `src/city.js`: photomesh tiles (3d-tiles-renderer) and the city data.
+- `src/street.js`: street layer. The photomesh is cut near the ground and under the
+  trees, and replaced by our own textured ground and our own trees at their real positions.
+- `src/physics.js`: Jolt world (ground height field, building walls, walker, car).
+
+## Running
+
+The tiles are built locally (about 2 GB, never committed):
+
+```sh
+cd tools/photomesh && npm ci
+node select.mjs --name bellecour --bbox -400,300,200,900
+node reproject.mjs --name bellecour
+cd ../../web-next && npm ci && npm run dev
+```
+
+Options: `?webgl`, `?q=ultra|haute|basse`, `?cam=x,y,z,yaw,pitch`, `?brut` (photomesh without the cut).
+Keys: ZQSD / WASD, Shift, Space, E (car), P (photo mode), F3 (stats).
+
+Credits: Métropole de Lyon, photomaillage 2023 (Licence Ouverte 2.0); ground
+textures from Poly Haven (CC0); JoltPhysics.js (MIT); 3d-tiles-renderer (Apache 2.0).
