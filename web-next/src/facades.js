@@ -24,7 +24,8 @@ const OPEN = new Set([1, 2, 5, 6, 7, 9, 12, 13, 14, 15, 16, 17]);
 
 // What does not show as a shop on the street.
 const NOT_SHOPS = new Set(['ferry_terminal', 'parcel_locker', 'school', 'place_of_worship', 'college', 'kindergarten',
-  'social_facility', 'luggage_locker', 'kiosk', 'vending_machine', 'atm', 'parking', 'bicycle_rental', 'toilets']);
+  'social_facility', 'luggage_locker', 'kiosk', 'vending_machine', 'atm', 'parking', 'bicycle_rental', 'toilets',
+  'playground', 'information', 'artwork', 'diplomatic', 'fountain', 'bench', 'charging_station']);
 
 // --- painted textures ----------------------------------------------------------
 
@@ -158,6 +159,35 @@ function doorsTexture() {
   }
   return canvasTexture(c);
 }
+
+// Awning canvases: one striped or plain cloth per row.
+const AWNINGS = [
+  ['#7a1f2b', '#efe4cc'],
+  ['#2e5a3a', '#efe4cc'],
+  ['#1f3550', '#e9e2d0'],
+  ['#8b1d1d', '#8b1d1d'],
+  ['#3a2418', '#c9a35a'],
+  ['#c8c2b2', '#c8c2b2'],
+];
+function awningTexture() {
+  const W = 256, R = 64, c = canvas(W, R * AWNINGS.length), g = c.getContext('2d'), r = makeRng(3);
+  AWNINGS.forEach(([a, b], k) => {
+    for (let x = 0; x < W; x += 32) {
+      g.fillStyle = (x / 32) % 2 ? b : a;
+      g.fillRect(x, k * R, 32, R);
+    }
+    // Weathered cloth: soft folds and dust.
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${r() * 0.05})`;
+      g.fillRect(r() * W, k * R + r() * R, 2 + r() * 6, 1 + r() * 3);
+    }
+  });
+  const t = canvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+const AWNING_TRADES = new Set(['cafe', 'restaurant', 'bar', 'pub', 'ice_cream', 'bakery', 'pastry', 'butcher', 'greengrocer',
+  'deli', 'cheese', 'wine', 'chocolate', 'confectionery', 'florist', 'tea', 'coffee']);
 
 // Fascias with the real names, in an atlas of 512 × 96 slots.
 const SLOT_W = 512, SLOT_H = 96, COLS = 4, ROWS = 40;
@@ -384,7 +414,7 @@ export async function createFacades(gfx, city, street) {
   });
 
   // Build.
-  const B = { stone: new Builder(), shop: new Builder(), door: new Builder(), window: new Builder(), frame: new Builder() };
+  const B = { stone: new Builder(), shop: new Builder(), door: new Builder(), window: new Builder(), frame: new Builder(), awning: new Builder() };
   for (const sg of segs) {
     const ga = city.heightAt(sg.ax, sg.az), gb = city.heightAt(sg.bx, sg.bz);
     const yb = Math.min(ga, gb) - 0.4, yt = Math.max(ga, gb) + GROUND_FLOOR;
@@ -456,6 +486,20 @@ export async function createFacades(gfx, city, street) {
     // Keep the lettering's proportions: a narrow fascia shows the slot's middle.
     const ratio = Math.min(1, ((s1 - s0) / (y1 - y0)) / (SLOT_W / SLOT_H));
     const du = ((1 - ratio) / 2) / COLS;
+    // Folding awning of cafés, restaurants and food shops, under the fascia.
+    if (AWNING_TRADES.has(sh.type)) {
+      const row = Math.floor(makeRng(sh.slot * 7 + 1)() * AWNINGS.length);
+      const v0 = (AWNINGS.length - row - 1) / AWNINGS.length + 0.01, v1 = (AWNINGS.length - row) / AWNINGS.length - 0.01;
+      const out = 1.7, top = g0 + 3.42, low = g0 + 2.62, val = 0.24;
+      const Q = (s, y, d) => [sg.ax + sg.dx * s + sg.nx * d, y, sg.az + sg.dz * s + sg.nz * d];
+      const u0 = s0 / 0.5, u1 = s1 / 0.5;
+      const slope = [sg.nx * 0.8, out, sg.nz * 0.8];
+      B.awning.quad(Q(s0, top, 0.05), Q(s1, top, 0.05), Q(s1, low, out), Q(s0, low, out), slope, [[u0, v1], [u1, v1], [u1, v0], [u0, v0]]);
+      B.awning.quad(Q(s0, low, out), Q(s1, low, out), Q(s1, low - val, out), Q(s0, low - val, out), [sg.nx, 0, sg.nz], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]]);
+      for (const [se, sd] of [[s0, -1], [s1, 1]]) {
+        B.awning.quad(Q(se, top, 0.05), Q(se, low, out), Q(se, low - val, out), Q(se, low - val, out), [sg.dx * sd, 0, sg.dz * sd], [[0, v0], [0.2, v0], [0.2, v1], [0.2, v1]]);
+      }
+    }
     a.b.quad(P(s0, y0), P(s1, y0), P(s1, y1), P(s0, y1), [sg.nx, 0, sg.nz], [
       [cu + du, cv - 1 / ROWS],
       [cu + 1 / COLS - du, cv - 1 / ROWS],
@@ -513,6 +557,7 @@ export async function createFacades(gfx, city, street) {
   add(B.window.geometry(), windowMat, false);
   add(B.door.geometry(), doorMat, false);
   add(B.frame.geometry(), frameMat);
+  add(B.awning.geometry(), new THREE.MeshStandardNodeMaterial({ map: awningTexture(), roughness: 0.85, side: THREE.DoubleSide }));
   for (const a of atlases) {
     const t = canvasTexture(a.c);
     add(a.b.geometry(), new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.5, metalness: 0.1, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.15 }), false);
