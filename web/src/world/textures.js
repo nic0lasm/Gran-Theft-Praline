@@ -97,7 +97,7 @@ export function makeRoof(seed) {
 }
 
 // A city-wide ground texture painted from the occupancy grid.
-export function makeGroundTexture(grid, T, pxPerM = 3, noDash = null) {
+export function makeGroundTexture(grid, T, pxPerM = 3) {
   const W = grid.w * pxPerM, H = grid.h * pxPerM;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
@@ -106,7 +106,7 @@ export function makeGroundTexture(grid, T, pxPerM = 3, noDash = null) {
   const rng = makeRng(42);
   const colors = {
     [T.OPEN]: [156, 151, 144],
-    [T.ROAD]: [72, 74, 78],
+    [T.ROAD]: [84, 83, 81],
     [T.BUILD]: [120, 116, 110],
     [T.WATER]: [60, 80, 80],
     [T.OBST]: [160, 155, 148],
@@ -129,16 +129,7 @@ export function makeGroundTexture(grid, T, pxPerM = 3, noDash = null) {
         const de = grid.distEdge[iz * gw + ix];
         if (de <= 1.01) { r = g = b = 58; }
         else if (de <= 2.01 && fx > 0.2 && fx < 0.5) { /* nothing */ }
-        // Centre dashes on wide carriageways: where the edge distance peaks.
-        if (de >= 3 && !(noDash && noDash[iz * gw + ix])) {
-          const l = grid.distEdge[iz * gw + ix - 1] || 0, rr = grid.distEdge[iz * gw + ix + 1] || 0;
-          const u = grid.distEdge[(iz - 1) * gw + ix] || 0, dn = grid.distEdge[(iz + 1) * gw + ix] || 0;
-          const ridgeX = de >= l && de >= rr && (l < de || rr < de);
-          const ridgeZ = de >= u && de >= dn && (u < de || dn < de);
-          if ((ridgeX && Math.floor(iz / 3) % 2 === 0) || (ridgeZ && Math.floor(ix / 3) % 2 === 0)) {
-            if (fx > 0.25 && fx < 0.75 || fz > 0.25 && fz < 0.75) { r = 205; g = 205; b = 196; }
-          }
-        }
+        // (Centre lines are painted geometry: see buildRoadMarkings.)
       } else if (t === T.OPEN || t === T.OBST) {
         // Granite slabs, each its own shade (some stained), joints, and a
         // stone curb next to the road.

@@ -22,7 +22,7 @@ import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
 import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
-import { addRoofs, buildFacadeDetail, buildRoadMarkings, roadMask } from './cityDetail.js';
+import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -448,7 +448,7 @@ export class World {
 
   buildGround() {
     const g = this.grid;
-    const tex = makeGroundTexture(g, T, 3, roadMask(this));
+    const tex = makeGroundTexture(g, T, 3);
     // The street stops at the quai walls: beyond them the rivers run 4 m
     // below, so the plane is cut there (its texture still maps the grid).
     const x0 = Math.max(g.minX, -WALL_IN), x1 = Math.min(g.minX + g.w, WALL_IN);
@@ -682,8 +682,9 @@ export class World {
     this.animated = (this.animated || []).concat(b.animated);
     // Repaint the ground (lawns changed the grid).
     this.groundMaterial.map.dispose();
-    this.groundMaterial.map = makeGroundTexture(this.grid, T, 3, roadMask(this));
+    this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
     this.groundMaterial.userData.detail?.tType.value.dispose();
+    this.groundMaterial.userData.detail?.tDist.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T);
   }
 

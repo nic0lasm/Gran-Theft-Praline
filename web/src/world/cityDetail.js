@@ -297,15 +297,4 @@ export function buildRoadMarkings(world) {
   return m;
 }
 
-// Cells covered by a layout road (their dashes are painted as geometry).
-export function roadMask(world) {
-  const g = world.grid, mask = new Uint8Array(g.w * g.h);
-  for (const r of world.roadRects) {
-    for (let iz = Math.max(0, g.iz(r.z0)); iz <= Math.min(g.h - 1, g.iz(r.z1 - 0.01)); iz++) {
-      for (let ix = Math.max(0, g.ix(r.x0)); ix <= Math.min(g.w - 1, g.ix(r.x1 - 0.01)); ix++) mask[iz * g.w + ix] = 1;
-    }
-  }
-  return mask;
-}
-
 void Grid;
