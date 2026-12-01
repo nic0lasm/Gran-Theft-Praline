@@ -79,7 +79,7 @@ if (isMainThread) {
 } else {
   const { NodeIO } = await import('@gltf-transform/core');
   const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
-  const { meshopt, prune, reorder, quantize } = await import('@gltf-transform/functions');
+  const { meshopt, prune } = await import('@gltf-transform/functions');
   const { MeshoptEncoder } = await import('meshoptimizer');
   const { ktx2 } = await import('ktx2-encoder/gltf-transform');
   const sharp = (await import('sharp')).default;
@@ -101,9 +101,9 @@ if (isMainThread) {
       await doc.transform(ktx2(t.uastc
         ? { isUASTC: true, needSupercompression: true, enableRDO: true, rdoQualityLevel: 1.5, uastcLDRQualityLevel: 1, generateMipmap: true, isSetKTX2SRGBTransferFunc: true, imageDecoder }
         : { isUASTC: false, qualityLevel: 160, compressionLevel: 2, generateMipmap: true, isSetKTX2SRGBTransferFunc: true, imageDecoder }));
-      // prune: reorder and quantize leave the old accessors behind, which would
-      // otherwise be written too (the file would grow instead of shrinking).
-      await doc.transform(reorder({ encoder: MeshoptEncoder }), quantize(), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+      // meshopt() reorders and quantizes by itself: quantizing beforehand
+      // would quantize twice and break the node transform.
+      await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
       const out = await io.writeBinary(doc);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.writeFileSync(dst, out);
