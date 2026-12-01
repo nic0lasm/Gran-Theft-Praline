@@ -6,7 +6,7 @@
 // their names on the fascia; carriage doors, shutters and windows elsewhere.
 
 import * as THREE from 'three/webgpu';
-import { texture, uv, vec2, vec3, float, positionWorld, mix } from 'three/tsl';
+import { texture, uv, vec2, vec3, float, positionWorld, mix, attribute } from 'three/tsl';
 import { makeRng } from '../../web/src/util.js';
 import { BRANDS } from '../../web/src/world/brands.js';
 
@@ -270,8 +270,8 @@ export async function createFacades(gfx, city, street) {
       if (L >= 0.6) {
         const dx = (bx - ax) / L, dz = (bz - az) / L;
         // Oriented so that s runs left to right seen from the street.
-        if (sd > 0) segs.push({ ax, az, bx, bz, L, dx, dz, nx: -dz, nz: dx, s: u, bays: [] });
-        else segs.push({ ax: bx, az: bz, bx: ax, bz: az, L, dx: -dx, dz: -dz, nx: dz, nz: -dx, s: u, bays: [] });
+        if (sd > 0) segs.push({ ax, az, bx, bz, L, dx, dz, nx: -dz, nz: dx, s: u, bays: [], eaves: bld.y1 });
+        else segs.push({ ax: bx, az: bz, bx: ax, bz: az, L, dx: -dx, dz: -dz, nx: dz, nz: -dx, s: u, bays: [], eaves: bld.y1 });
         u += L;
       }
       k = j;
@@ -349,6 +349,7 @@ export async function createFacades(gfx, city, street) {
   // Build.
   const B = { stone: new Builder(), shop: new Builder(), door: new Builder(), window: new Builder(), frame: new Builder(), awning: new Builder() };
   for (const sg of segs) {
+    sg.stone0 = B.stone.pos.length / 3;
     const ga = city.heightAt(sg.ax, sg.az), gb = city.heightAt(sg.bx, sg.bz);
     const yb = Math.min(ga, gb) - 0.4, yt = Math.max(ga, gb) + GROUND_FLOOR;
     const g0 = Math.max(ga, gb);
@@ -460,7 +461,8 @@ export async function createFacades(gfx, city, street) {
     const c = texture(stoneMap, uv()).rgb;
     const grey = c.dot(vec3(0.299, 0.587, 0.114));
     const tone = texture(stoneMap, positionWorld.xz.div(61.0)).g.mul(0.35).add(0.85);
-    stoneMat.colorNode = mix(vec3(grey), c, float(0.45)).mul(vec3(1.78, 1.6, 1.36)).mul(tone).add(0.06);
+    // Per facade, the colour of the wall above (upper.js), 1 until known.
+    stoneMat.colorNode = mix(vec3(grey), c, float(0.45)).mul(vec3(1.78, 1.6, 1.36)).mul(tone).add(0.06).mul(attribute('tint', 'vec3'));
   }
   const interiors = load('interiors.jpg', true);
   interiors.wrapS = interiors.wrapT = THREE.ClampToEdgeWrapping;
@@ -486,7 +488,11 @@ export async function createFacades(gfx, city, street) {
     group.add(m);
     return m;
   };
-  add(B.stone.geometry(), stoneMat);
+  const stoneGeo = B.stone.geometry();
+  const tints = new Float32Array(stoneGeo.attributes.position.count * 3).fill(1);
+  stoneGeo.setAttribute('tint', new THREE.BufferAttribute(tints, 3));
+  segs.forEach((sg, k) => { sg.stone1 = k + 1 < segs.length ? segs[k + 1].stone0 : stoneGeo.attributes.position.count; });
+  add(stoneGeo, stoneMat);
   add(B.shop.geometry(), shopMat, false);
   add(B.window.geometry(), windowMat, false);
   add(B.door.geometry(), doorMat, false);
@@ -497,5 +503,15 @@ export async function createFacades(gfx, city, street) {
     add(a.b.geometry(), new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.5, metalness: 0.1, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.15 }), false);
   }
   gfx.scene.add(group);
-  return { group, shops: shops.length, segments: segs.length, length: Math.round(segs.reduce((a, s) => a + s.L, 0)) };
+  // Linear albedo of the stone material on average (sample, tint and lift).
+  const STONE = [0.236, 0.213, 0.179];
+  // Colour a segment's stone like the wall above it (linear RGB, measured
+  // on the photomesh, already lit): ground floors take the building's tone.
+  const tint = (sg, rgb) => {
+    const t = stoneGeo.attributes.tint;
+    const k = rgb.map((v, i) => Math.min(2.6, Math.max(0.4, (v / STONE[i]) * 0.75)));
+    for (let i = sg.stone0; i < sg.stone1; i++) t.setXYZ(i, k[0], k[1], k[2]);
+    t.needsUpdate = true;
+  };
+  return { group, list: segs, tint, shops: shops.length, segments: segs.length, length: Math.round(segs.reduce((a, s) => a + s.L, 0)) };
 }

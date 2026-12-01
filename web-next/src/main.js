@@ -14,6 +14,7 @@ import { createStreet } from './street.js';
 import { createFacades } from './facades.js';
 import { createFurniture } from './furniture.js';
 import { createMarkings } from './markings.js';
+import { createUpperFacades } from './upper.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,8 @@ const street = await createStreet(gfx, city);
 const facades = await createFacades(gfx, city, street);
 const furniture = await createFurniture(gfx, city, street);
 const markings = await createMarkings(gfx, city, street);
+// ?fondu keeps the photomesh's own upper facades.
+const upper = params.has('fondu') ? null : createUpperFacades(gfx, city, street, facades, tiles.tiles);
 // ?brut shows the photomesh as it is, without the street layer's cut.
 if (!params.has('brut')) tiles.tiles.addEventListener('load-model', ({ scene }) => street.adopt(scene));
 const physics = await createPhysics();
@@ -206,6 +209,7 @@ function update(dt) {
   body.visible = mode === 'walk';
 
   tiles.update(mode === 'drive' ? pose.speed : 0);
+  upper?.update(gfx.camera.position);
   pressed.clear();
 }
 
@@ -287,6 +291,7 @@ window.__gtp = {
   facades,
   furniture,
   markings,
+  upper,
   get mode() {
     return mode;
   },
