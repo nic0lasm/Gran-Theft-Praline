@@ -167,19 +167,24 @@ export async function createStreet(gfx, city) {
   }
   // One half-float per metre: the height up to which the photomesh is cut.
   const top = new Uint16Array(nx * nz);
-  for (let i = 0; i < nx * nz; i++) top[i] = THREE.DataUtils.toHalfFloat(cut[i] > 0 ? city.heights[i] + cut[i] : -1000);
+  const cutBase = new Float32Array(nx * nz);
+  for (let i = 0; i < nx * nz; i++) {
+    cutBase[i] = cut[i] > 0 ? city.heights[i] + cut[i] : -1000;
+    top[i] = THREE.DataUtils.toHalfFloat(cutBase[i]);
+  }
   const cutTex = new THREE.DataTexture(top, nx, nz, THREE.RedFormat, THREE.HalfFloatType);
   cutTex.minFilter = cutTex.magFilter = THREE.NearestFilter;
   cutTex.needsUpdate = true;
 
   // Shader of every photomesh tile: drop what lies under the cut.
   const area = uniform(new THREE.Vector4(x0, z0, W, H));
+  const cutOn = uniform(1); // 0 while the upper facades are baked
   const meshColor = (map) =>
     Fn(() => {
       const p = positionWorld;
       const t = vec2(p.x.sub(area.x).div(area.z), p.z.sub(area.y).div(area.w));
       const inside = t.x.greaterThan(0).and(t.x.lessThan(1)).and(t.y.greaterThan(0)).and(t.y.lessThan(1));
-      If(inside.and(p.y.lessThan(texture(cutTex, t).r)), () => {
+      If(cutOn.greaterThan(0.5).and(inside).and(p.y.lessThan(texture(cutTex, t).r)), () => {
         Discard();
       });
       return texture(map, uv());
@@ -307,5 +312,7 @@ export async function createStreet(gfx, city) {
     }
   });
 
-  return { adopt, ground, treeCount: trees.length, codes, meta, buildings };
+  // The cut, for the layers that replace more of the photomesh (upper.js).
+  const cutLayer = { on: cutOn, tex: cutTex, data: top, base: cutBase };
+  return { adopt, ground, treeCount: trees.length, codes, meta, buildings, cut: cutLayer };
 }

@@ -270,8 +270,8 @@ export async function createFacades(gfx, city, street) {
       if (L >= 0.6) {
         const dx = (bx - ax) / L, dz = (bz - az) / L;
         // Oriented so that s runs left to right seen from the street.
-        if (sd > 0) segs.push({ ax, az, bx, bz, L, dx, dz, nx: -dz, nz: dx, s: u, bays: [] });
-        else segs.push({ ax: bx, az: bz, bx: ax, bz: az, L, dx: -dx, dz: -dz, nx: dz, nz: -dx, s: u, bays: [] });
+        if (sd > 0) segs.push({ ax, az, bx, bz, L, dx, dz, nx: -dz, nz: dx, s: u, bays: [], eaves: bld.y1 });
+        else segs.push({ ax: bx, az: bz, bx: ax, bz: az, L, dx: -dx, dz: -dz, nx: dz, nz: -dx, s: u, bays: [], eaves: bld.y1 });
         u += L;
       }
       k = j;
@@ -497,5 +497,5 @@ export async function createFacades(gfx, city, street) {
     add(a.b.geometry(), new THREE.MeshStandardNodeMaterial({ map: t, roughness: 0.5, metalness: 0.1, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.15 }), false);
   }
   gfx.scene.add(group);
-  return { group, shops: shops.length, segments: segs.length, length: Math.round(segs.reduce((a, s) => a + s.L, 0)) };
+  return { group, list: segs, shops: shops.length, segments: segs.length, length: Math.round(segs.reduce((a, s) => a + s.L, 0)) };
 }
