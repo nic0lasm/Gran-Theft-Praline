@@ -18,13 +18,13 @@
  "files": {
   "batiments.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "collision prisms: one per 2018 roof facet, y0 ground, y1 eaves, yMax ridge",
-   "count": 14772
+   "content": "collision prisms: one per roof facet, y0 ground, y1 eaves, yMax ridge",
+   "count": 14575
   },
   "toits.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "3D roof facets 2018 with their walls",
-   "count": 14772
+   "content": "3D roof facets (latest survey) with their walls",
+   "count": 14575
   },
   "mnt.f32": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon)",
@@ -36,19 +36,19 @@
    "content": "ground codes, see sol.json",
    "count": {
     "none": 0,
-    "road": 633400,
-    "sidewalk": 708764,
-    "building": 1598778,
+    "road": 633477,
+    "sidewalk": 711203,
+    "building": 1596816,
     "water": 700192,
-    "lawn": 85902,
-    "gravel": 44772,
-    "pedestrian": 115938,
+    "lawn": 85881,
+    "gravel": 44776,
+    "pedestrian": 116027,
     "bridge": 22379,
     "tram": 0,
-    "rail": 35493,
-    "courtyard": 253403,
-    "quay": 16862,
-    "park": 169977,
+    "rail": 35490,
+    "courtyard": 253104,
+    "quay": 16857,
+    "park": 169658,
     "island": 1871,
     "steps": 0,
     "bus": 0,
@@ -61,14 +61,14 @@
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
    "content": "street surfaces (polygons from sol.png), road sections with widths, lanes, direction, bus; street axes with names; kerbs, bus lanes, cycle lanes, walls, steps, tram rails (surveyed lines)",
    "count": {
-    "chaussee": 112,
-    "trottoir": 5023,
+    "chaussee": 111,
+    "trottoir": 4990,
     "ilot_directionnel": 27,
-    "pietons": 688,
+    "pietons": 673,
     "gravier": 1,
     "pelouse": 147,
-    "parc": 249,
-    "cour": 2455,
+    "parc": 254,
+    "cour": 2447,
     "eau": 15,
     "troncons": 1822,
     "axes": 1839,
@@ -89,8 +89,11 @@
   },
   "arbres.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "street trees of the Métropole (species, height, crown diameter, trunk)",
-   "count": 3982
+   "content": "trees: the Métropole's street-tree register (species, height, crown diameter, trunk), then every other surveyed trunk (PCRS, source 'pcrs': broadleaf or conifer only)",
+   "count": {
+    "registre": 3982,
+    "pcrs": 1527
+   }
   },
   "mobilier.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
@@ -116,7 +119,10 @@
     "parkings": 31,
     "defibrillateurs": 260,
     "acces_metro": 38,
-    "arrets_tcl": 169
+    "arrets_tcl": 169,
+    "aires_livraison": 366,
+    "places_moto": 158,
+    "places_pmr_ville": 254
    }
   },
   "transports_et_marches.json": {
@@ -131,6 +137,15 @@
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
    "content": "house numbers on the facades (angle of the plate, BAN id)",
    "count": 5845
+  },
+  "facades.json": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
+   "content": "facade lines at street level, overhangs (balconies, porches) from the PCRS; footprints of the structures on the roofs",
+   "count": {
+    "facades": 49862,
+    "saillies": 44561,
+    "superstructures": 873
+   }
   },
   "osm.json": {
    "licence": "ODbL 1.0 (© OpenStreetMap contributors)",
@@ -148,7 +163,7 @@
     "fontaines_eau_potable": 59,
     "stations_taxi": 16,
     "portails": 165,
-    "arbres": 1172,
+    "arbres": 859,
     "corbeilles": 988,
     "bancs": 1320,
     "potelets": 190,
@@ -200,7 +215,7 @@
   {
    "name": "Métropole de Lyon open data (data.grandlyon.com)",
    "licence": "Licence Ouverte 2.0",
-   "layers": "roofs 2018, blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"
+   "layers": "roofs (latest survey), blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"
   },
   {
    "name": "SYTRAL Mobilités (data.grandlyon.com)",

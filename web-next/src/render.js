@@ -61,9 +61,26 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
 
+  // Image-based light from the same sky, so glass and paint reflect it.
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.7;
+  {
+    const envScene = new THREE.Scene();
+    const envSky = new SkyMesh();
+    envSky.scale.setScalar(50);
+    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky[k].value = sky[k].value;
+    envSky.sunPosition.value.copy(sunDir);
+    envScene.add(envSky);
+    // The ground of the street, warm grey stone, for the lower half.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6e655a }));
+    floor.position.y = -2;
+    envScene.add(floor);
+    try {
+      scene.environment = pmrem.fromScene(envScene, 0, 0.1, 100).texture;
+    } catch {
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    }
+  }
+  scene.environmentIntensity = 0.28;
 
   let quality = 'ultra';
   const setSize = () => {

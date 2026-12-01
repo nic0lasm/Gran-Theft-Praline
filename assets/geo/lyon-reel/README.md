@@ -37,18 +37,20 @@ zone folder lists its files, their counts, sources, licences and date.
 
 | File | Content | Licence |
 |------|---------|---------|
-| `batiments.json` | Collision prisms `{id, ring: [[x, z]…], y0, y1, yMax}`: one per 2018 roof facet (so height steps and courtyards stay separate), y0 ground, y1 eaves, yMax ridge | Licence Ouverte |
+| `batiments.json` | Collision prisms `{id, ring: [[x, z]…], y0, y1, yMax}`: one per roof facet of the Métropole's latest roof survey (`fpctoit`; so height steps and courtyards stay separate), y0 ground, y1 eaves, yMax ridge | Licence Ouverte |
 | `toits.json` | The same facets as 3D roofs: `toit` = vertices `[x, z, y]`, `murs[i]` = where the wall under edge i → i+1 comes down to (`"sol"`, a height when it stands on a lower roof, `null` when shared with a roof as high); `sol`, `egout`, `faite`, `parcelle`, `plat` | Licence Ouverte |
 | `mnt.f32` + `mnt.json` | Ground height grid (float32 little-endian, y of each cell centre) | see `mnt.json` |
 | `sol.png` + `sol.json` | Ground map, one code per 1 m cell (codes in `sol.json`): carriageway, sidewalk, pedestrian street, Bellecour gravel, lawn, park, quay, traffic island, building, courtyard, water, bridge carriageway and sidewalks, footbridge, railway | Licence Ouverte |
 | `voirie.json` | Streets: `surfaces` (polygons `{ext, trous}` of carriageway, sidewalk, traffic island, pedestrian paving, gravel, lawn, park, courtyard, water, made from `sol.png`); `troncons` (carriageway sections: name, direction, lanes, width, bus lane, bus lines, speed limit, surface, sidewalk widths, `pts`); `axes` (named street centre lines, kind of traffic); `bordures` (surveyed kerbs); `couloirs_bus`, `amenagements_cyclables`, `murs`, `marches`, `rails_tram` | Licence Ouverte |
 | `fleuves.json` | Rivers: water `surfaces`, `berges`, `parapets` (banks minus the bridges), `ponts` (footprint and deck over the water), `piles`, `axes` (centre lines, last point downstream) | Licence Ouverte |
-| `arbres.json` | Every tree of the Métropole's register: species, genus, French name, height, crown diameter, trunk height, girth, year planted, pruning form, foot | Licence Ouverte |
-| `mobilier.json` | Street furniture by category (bins, bike racks, Vélo'v, shelters and Mupi, glass and compost containers, toilets, drinking fountains, taxi ranks, EV chargers, disabled parking, car parks, defibrillators, metro entrances, TCL stops…), each `{x, z, y, ry}`, `ry` facing the nearest carriageway (0 = +z, π/2 = +x) | Licence Ouverte |
+| `arbres.json` | Every tree of the Métropole's register (species, genus, French name, height, crown diameter, trunk height, girth, year planted, pruning form, foot), then every other trunk of the PCRS survey in parks, squares and courtyards (`source: "pcrs"`, only `feuillage`: broadleaf or conifer) | Licence Ouverte |
+| `facades.json` | PCRS survey: `facades` (wall lines at street level, under the roof edges), `saillies` (balconies, porches, canopies), `superstructures` (footprints of the structures on the roofs) | Licence Ouverte |
+| `mobilier.json` | Street furniture by category (bins, bike racks, Vélo'v, shelters and Mupi, glass and compost containers, toilets, drinking fountains, taxi ranks, EV chargers, disabled parking, car parks, defibrillators, metro entrances, TCL stops, Ville de Lyon delivery, motorbike and disabled bays…), each `{x, z, y, ry}`, `ry` facing the nearest carriageway (0 = +z, π/2 = +x) | Licence Ouverte |
 | `transports_et_marches.json` | Open-air markets with their days, metro and tram lines | Licence Ouverte |
 | `adresses.json` | House numbers on the facades: number, street, angle of the plate, BAN id | Licence Ouverte |
 | `osm.json` | From OpenStreetMap: `commerces` (shops, cafés, restaurants, services: name, brand, type, hours, address, `entree` = the point on the facade with its outward normal), `feux` (traffic lights; `feux[]` = one pole per kerb with `ry` facing the traffic it serves), `passages_pietons` (crossings with their two kerb ends `a`, `b`), `objets` (street lamps, benches, bollards, hydrants, cameras, Morris columns, artworks, clocks… by kind), `ponts_noms` | ODbL |
 | `index.json` | Frame, zone, files, counts, sources | — |
+| `ecarts.json` | Cross-check of the sources (`tools/city/cross_check.py`): OSM trees and furniture the Métropole lacks and the reverse, buildings built or demolished since 2018, IGN establishments missing from OSM, street names missing from OSM | ODbL |
 
 `osm_lieux.json` (beside the zone folders) places the game: the spawn on rue
 de la République between the Fnac and the McDonald's, and each interior of the
@@ -74,7 +76,7 @@ type). ODbL.
    ground, BD TOPO vegetation is lawn; rivers (`fpcplandeau`) are water,
    bridges (`fpcpont`) over them are decks, split into carriageway and 3 m
    sidewalks (footbridges under 9 m wide stay pedestrian).
-5. Buildings are the 2018 roof facets; sidewalk enclosed by buildings is
+5. Buildings are the latest roof facets; sidewalk enclosed by buildings is
    courtyard.
 
 ## Licences and credits

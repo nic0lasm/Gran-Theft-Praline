@@ -8,6 +8,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, Discard, texture, uv, positionWorld, normalGeometry, vec2, vec3, vec4, float, uniform, normalMap, mix } from 'three/tsl';
 import { treeKit } from '../../web/src/world/trees.js';
+import { GROUND_FLOOR } from './facades.js';
 
 import solUrl from '../../assets/geo/lyon-reel/bellecour/sol.png?url';
 import solMetaUrl from '../../assets/geo/lyon-reel/bellecour/sol.json?url';
@@ -22,10 +23,9 @@ const PAVING = [2, 7, 14, 3];
 const GRAVEL = [6];
 const GRASS = [5, 13];
 const BUILDING = 3;
-// Height of the photomesh cut above the ground along the facades (m): parked
-// cars, people and the blurred ground itself go; the facades stay.
-const CUT = 3.0;
-const CUT_OPEN = 40.0; // more than 4 m from any building
+// Height of the photomesh cut on open ground far from the facades (m): trees,
+// cars, people, kiosks and lamp posts all go, our own objects replace them.
+const CUT_OPEN = 40.0;
 // Monuments kept whole although they stand on open ground: x, z, radius.
 const KEEP = [[-102, 578, 9]]; // Louis XIV, place Bellecour
 
@@ -41,8 +41,64 @@ async function loadCodes() {
   return { codes, meta };
 }
 
+function withFootprints(sol, meta, buildings) {
+  const { x0, z0, step, nx, nz } = meta;
+  const inside = new Uint8Array(nx * nz);
+  const xs = [];
+  const kept = [];
+  const cells = [];
+  for (const bld of buildings) {
+    const { ring } = bld;
+    cells.length = 0;
+    // Thin footprints (mean width under 2.5 m) are canopies, walls or
+    // shelters along the street, not buildings with a ground floor.
+    let area = 0, perim = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+      perim += Math.hypot(ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]);
+    }
+    if (perim > 0 && Math.abs(area) / perim < 1.25) continue;
+    let zMin = Infinity, zMax = -Infinity;
+    for (const [, z] of ring) {
+      zMin = Math.min(zMin, z);
+      zMax = Math.max(zMax, z);
+    }
+    const r0 = Math.max(0, Math.floor((zMin - z0) / step)), r1 = Math.min(nz - 1, Math.ceil((zMax - z0) / step));
+    for (let r = r0; r <= r1; r++) {
+      const z = z0 + (r + 0.5) * step;
+      xs.length = 0;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xa, za] = ring[i], [xb, zb] = ring[j];
+        if (za > z !== zb > z) xs.push(xa + ((z - za) / (zb - za)) * (xb - xa));
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, Math.ceil((xs[k] - x0) / step - 0.5)), c1 = Math.min(nx - 1, Math.floor((xs[k + 1] - x0) / step - 0.5));
+        for (let c = c0; c <= c1; c++) cells.push(r * nx + c);
+      }
+    }
+    // A footprint the older survey sees as open ground is a canopy or a
+    // row of trees, not a building.
+    let solid = 0;
+    for (const i of cells) solid += sol[i] === BUILDING ? 1 : 0;
+    if (cells.length > 20 && solid < cells.length * 0.3) continue;
+    for (const i of cells) inside[i] = 1;
+    kept.push(bld);
+  }
+  const out = new Uint8Array(sol);
+  for (let i = 0; i < out.length; i++) {
+    if (inside[i]) out[i] = BUILDING;
+    else if (sol[i] === BUILDING) out[i] = 2; // sidewalk
+  }
+  return { codes: out, buildings: kept };
+}
+
 export async function createStreet(gfx, city) {
-  const { codes, meta } = await loadCodes();
+  const { codes: solCodes, meta } = await loadCodes();
+  // Buildings from the footprints of the latest roof survey (as the photomesh
+  // and the ground floors of facades.js), not from the older footprints of the
+  // surface codes: what lies outside them is pavement.
+  const { codes, buildings } = withFootprints(solCodes, meta, city.buildings);
   const trees = await fetch(treesUrl).then((r) => r.json());
   const { x0, z0, step, nx, nz } = meta;
   const W = nx * step, H = nz * step;
@@ -52,29 +108,39 @@ export async function createStreet(gfx, city) {
   // band is kept whole, the pavement next to it is cut low (shop awnings,
   // balconies stay), open ground is cut high (trees, cars, people, kiosks,
   // lamp posts: our own objects replace them).
-  const dist = new Float32Array(nx * nz).fill(8);
-  for (let i = 0; i < nx * nz; i++) if (codes[i] === BUILDING) dist[i] = 0;
-  const pass = (r0, r1, dr, c0, c1, dc) => {
-    for (let r = r0; r !== r1; r += dr) {
-      for (let c = c0; c !== c1; c += dc) {
-        const i = r * nx + c;
-        let d = dist[i];
-        const pr = r - dr, pc = c - dc;
-        if (pr >= 0 && pr < nz) d = Math.min(d, dist[pr * nx + c] + step);
-        if (pc >= 0 && pc < nx) d = Math.min(d, dist[r * nx + pc] + step);
-        if (pr >= 0 && pr < nz && pc >= 0 && pc < nx) d = Math.min(d, dist[pr * nx + pc] + step * 1.414);
-        if (pr >= 0 && pr < nz && c + dc >= 0 && c + dc < nx) d = Math.min(d, dist[pr * nx + c + dc] + step * 1.414);
-        dist[i] = d;
+  const chamfer = (seed) => {
+    const dist = new Float32Array(nx * nz).fill(8);
+    for (let i = 0; i < nx * nz; i++) if (seed(i)) dist[i] = 0;
+    const pass = (r0, r1, dr, c0, c1, dc) => {
+      for (let r = r0; r !== r1; r += dr) {
+        for (let c = c0; c !== c1; c += dc) {
+          const i = r * nx + c;
+          let d = dist[i];
+          const pr = r - dr, pc = c - dc;
+          if (pr >= 0 && pr < nz) d = Math.min(d, dist[pr * nx + c] + step);
+          if (pc >= 0 && pc < nx) d = Math.min(d, dist[r * nx + pc] + step);
+          if (pr >= 0 && pr < nz && pc >= 0 && pc < nx) d = Math.min(d, dist[pr * nx + pc] + step * 1.414);
+          if (pr >= 0 && pr < nz && c + dc >= 0 && c + dc < nx) d = Math.min(d, dist[pr * nx + c + dc] + step * 1.414);
+          dist[i] = d;
+        }
       }
-    }
+    };
+    pass(0, nz, 1, 0, nx, 1);
+    pass(nz - 1, -1, -1, nx - 1, -1, -1);
+    return dist;
   };
-  pass(0, nz, 1, 0, nx, 1);
-  pass(nz - 1, -1, -1, nx - 1, -1, -1);
   const open = new Set([...ASPHALT, ...PAVING, ...GRAVEL, ...GRASS].filter((k) => k !== BUILDING));
+  const dist = chamfer((i) => codes[i] === BUILDING);
+  // Inside the footprints, distance to the street: the melted ground floor of
+  // the photomesh sits there, behind the stone ground floors of facades.js.
+  const depth = chamfer((i) => open.has(codes[i]));
   const cut = new Float32Array(nx * nz);
   for (let i = 0; i < nx * nz; i++) {
-    if (!open.has(codes[i]) || dist[i] < 1.5) continue;
-    cut[i] = dist[i] < 4 ? CUT : CUT_OPEN;
+    if (codes[i] === BUILDING && depth[i] < 2.5) cut[i] = GROUND_FLOOR + 0.25;
+    if (!open.has(codes[i])) continue;
+    // Along the facades, up to the cornice of the ground floors (facades.js);
+    // balconies and cornices above stay.
+    cut[i] = dist[i] < 1.2 ? GROUND_FLOOR + 0.25 : CUT_OPEN;
   }
   const near = (i) => dist[i] < 1.5;
   // Tree crowns: the blurred trees of the photomesh go, ours replace them.
@@ -241,5 +307,5 @@ export async function createStreet(gfx, city) {
     }
   });
 
-  return { adopt, ground, treeCount: trees.length };
+  return { adopt, ground, treeCount: trees.length, codes, meta, buildings };
 }
