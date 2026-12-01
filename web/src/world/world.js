@@ -16,6 +16,7 @@ import {
 import { makeShopfront } from './shopfronts.js';
 import { makeFacade } from './facades.js';
 import { buildStreetFurniture } from './streetFurniture.js';
+import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
@@ -441,6 +442,8 @@ export class World {
     this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7)];
     // Dressed shop windows are bright paintings: a softer glow at night.
     this.materials[0].userData.nightK = this.materials[5].userData.nightK = 0.6;
+    // Rooms behind the upper-floor windows.
+    for (const i of [1, 2, 4]) applyWindowRooms(this.materials[i], BAYS, FLOORS);
   }
 
   buildGround() {
@@ -809,6 +812,7 @@ export class World {
   }
 
   setNight(n) {
+    ROOM_FX.uRoomDay.value = 1 - n;
     for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 3 : m.userData.nightK || 1.1);
   }
 }

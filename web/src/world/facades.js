@@ -9,7 +9,8 @@
 // Each window gets a recessed reveal, a sill with its rain streak, glass
 // that mirrors the sky, and a life behind it: sheer curtains, drapes, a
 // lowered blind, geraniums on the sill. Maps: colour, night emissive (lit
-// rooms), relief (normal) and roughness (smooth glass and paint, rough stone).
+// rooms), relief (normal) and roughness (smooth glass and paint, rough stone;
+// its red channel tells windowRooms.js where the room shows through).
 
 import { makeRng } from '../util.js';
 import { canvas, toTexture, deriveNormalMap, BAYS, FLOORS } from './textures.js';
@@ -21,11 +22,15 @@ const gray = (v) => { const k = Math.round(Math.max(0, Math.min(1, v)) * 255); r
 export function makeFacade(style, seed) {
   const rng = makeRng(seed);
   const W = PX * BAYS, H = PX * FLOORS, fh = PX;
-  const c = canvas(W, H), e = canvas(W, H), hc = canvas(W, H), rc = canvas(W, H);
+  const c = canvas(W, H), e = canvas(W, H), hc = canvas(W, H), rc = canvas(W, H), mc = canvas(W, H);
   const g = c.getContext('2d'), ex = e.getContext('2d'), hx = hc.getContext('2d'), rx = rc.getContext('2d');
+  // How much of the room behind shows through (see windowRooms.js).
+  const mx = mc.getContext('2d');
+  mx.fillStyle = '#000'; mx.fillRect(0, 0, W, H);
+  const see = (x, y, w, h, v) => { mx.fillStyle = gray(v); mx.fillRect(x, y, w, h); };
   const relief = (x, y, w, h, v) => { hx.fillStyle = gray(v); hx.fillRect(x, y, w, h); };
   const rough = (x, y, w, h, v) => { rx.fillStyle = gray(v); rx.fillRect(x, y, w, h); };
-  const both = (x, y, w, h, col, hv, rv) => { g.fillStyle = col; g.fillRect(x, y, w, h); if (hv != null) relief(x, y, w, h, hv); if (rv != null) rough(x, y, w, h, rv); };
+  const both = (x, y, w, h, col, hv, rv) => { g.fillStyle = col; g.fillRect(x, y, w, h); see(x, y, w, h, 0); if (hv != null) relief(x, y, w, h, hv); if (rv != null) rough(x, y, w, h, rv); };
 
   // ---- Wall ------------------------------------------------------------------
   g.fillStyle = ['#f3ede3', '#f6efe4', '#f5ead8'][style];
@@ -88,7 +93,7 @@ export function makeFacade(style, seed) {
       if (style === 2) { ww = PX * 0.4; wh = fh * (attic ? 0.5 : 0.7); wy = y0 + fh * (attic ? 0.3 : 0.12); }
       else { ww = PX * 0.42; wh = fh * 0.62; wy = y0 + fh * 0.16; }
       const wx = x0 + (PX - ww) / 2;
-      paintWindow({ g, ex, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
+      paintWindow({ g, ex, mx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
     }
   }
   // Rain streaks from the cornice down the whole wall, here and there.
@@ -98,13 +103,17 @@ export function makeFacade(style, seed) {
     gr.addColorStop(0, 'rgba(70,60,50,0.1)'); gr.addColorStop(1, 'rgba(70,60,50,0)');
     g.fillStyle = gr; g.fillRect(x, 0, w, len);
   }
+  // The see-through mask rides in the red channel of the roughness map.
+  const rd = rx.getImageData(0, 0, W, H), md = mx.getImageData(0, 0, W, H);
+  for (let i = 0; i < rd.data.length; i += 4) rd.data[i] = md.data[i];
+  rx.putImageData(rd, 0, 0);
   return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(hc, 3.4), roughness: toTexture(rc, true, false) };
 }
 
 const SHUTTER_COLS = ['#8a8f8c', '#c9c2b2', '#e8e4da', '#6f7f6a', '#7d8f9c', '#8a6f55', '#5e6d5a', '#a7a59a'];
 
 function paintWindow(o) {
-  const { g, ex, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
+  const { g, ex, mx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
   // Surround: moulded stone (0, 2) or a painted band (1).
   if (style === 1) {
     both(wx - 9, wy - 10, ww + 18, wh + 12, 'rgba(255,255,255,0.62)', 0.6, 0.6);
@@ -150,6 +159,7 @@ function paintWindow(o) {
   const gr = g.createLinearGradient(fx, fy, fx + fw * 0.4, fy + fhh);
   gr.addColorStop(0, '#7d8c9a'); gr.addColorStop(0.35, '#465260'); gr.addColorStop(1, '#1d232a');
   both(fx, fy, fw, fhh, gr, 0.3, 0.05);
+  see(fx, fy, fw, fhh, 1);
   // Life behind the glass.
   const life = rng();
   const lit = rng() < 0.36;
@@ -159,6 +169,7 @@ function paintWindow(o) {
   if (life < 0.22) {
     // Sheer net curtains over the whole window.
     g.fillStyle = 'rgba(235,232,225,0.55)'; g.fillRect(fx + 1, fy + 1, fw - 2, fhh - 2);
+    see(fx + 1, fy + 1, fw - 2, fhh - 2, 0.4);
     for (let k = fx + 2; k < fx + fw - 1; k += 3) { g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(k, fy + 1, 1, fhh - 2); }
   } else if (life < 0.5) {
     // Drapes pulled to the sides.
@@ -166,17 +177,15 @@ function paintWindow(o) {
     const dw = fw * (0.18 + rng() * 0.1);
     for (const sx of [fx + 1, fx + fw - 1 - dw]) {
       g.fillStyle = dc; g.globalAlpha = 0.85; g.fillRect(sx, fy + 1, dw, fhh - 2); g.globalAlpha = 1;
+      see(sx, fy + 1, dw, fhh - 2, 0);
       for (let k = 0; k < dw; k += 3) { g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(sx + k, fy + 1, 1, fhh - 2); }
     }
   } else if (life < 0.66) {
     // A roller blind half down.
     blind = fhh * (0.2 + rng() * 0.5);
     g.fillStyle = rng.pick(['#e8e0cc', '#d8d2c4', '#f2efe8', '#c9b89a']); g.fillRect(fx + 1, fy + 1, fw - 2, blind);
+    see(fx + 1, fy + 1, fw - 2, blind + 2, 0);
     g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(fx + 1, fy + blind, fw - 2, 2);
-  } else if (life < 0.8) {
-    // A lamp shade and a plant against the glass.
-    g.fillStyle = 'rgba(230,215,180,0.55)'; g.beginPath(); g.moveTo(fx + fw * 0.25, fy + fhh * 0.35); g.lineTo(fx + fw * 0.4, fy + fhh * 0.35); g.lineTo(fx + fw * 0.44, fy + fhh * 0.48); g.lineTo(fx + fw * 0.21, fy + fhh * 0.48); g.fill();
-    for (let k = 0; k < 8; k++) { g.fillStyle = `rgba(60,100,50,${0.5 + rng() * 0.3})`; g.beginPath(); g.ellipse(fx + fw * 0.72 + (rng() - 0.5) * 12, fy + fhh * 0.7 + (rng() - 0.5) * 16, 4, 3, rng(), 0, Math.PI * 2); g.fill(); }
   }
   // Mirror streak.
   g.fillStyle = 'rgba(255,255,255,0.08)';
@@ -189,7 +198,6 @@ function paintWindow(o) {
     ex.fillStyle = eg; ex.globalAlpha = 0.75 + rng() * 0.25; ex.fillRect(fx, fy, fw, fhh); ex.globalAlpha = 1;
     if (life >= 0.22 && life < 0.5) { ex.fillStyle = 'rgba(0,0,0,0.55)'; ex.fillRect(fx, fy, fw * 0.24, fhh); ex.fillRect(fx + fw * 0.76, fy, fw * 0.24, fhh); }
     if (blind) { ex.fillStyle = 'rgba(0,0,0,0.45)'; ex.fillRect(fx, fy, fw, blind); }
-    if (life >= 0.66 && life < 0.8) { ex.fillStyle = 'rgba(0,0,0,0.6)'; ex.fillRect(fx + fw * 0.62, fy + fhh * 0.55, fw * 0.25, fhh * 0.4); }
   }
 
   // Frame: two casements with small panes (stone fronts) or one transom.
@@ -206,18 +214,21 @@ function paintWindow(o) {
   const hasBalcony = style === 0 ? f % 4 === 0 || f % 4 === 3 : style === 2 ? f % 4 === 0 : false;
   if (!hasBalcony && !attic && (style !== 1 || rng() < 0.55)) {
     const ry = fy + fhh * 0.72, rh = fhh * 0.28;
-    g.strokeStyle = '#1e1e1e'; g.lineWidth = 2; g.strokeRect(wx + 1, ry, ww - 2, rh);
-    g.lineWidth = 1.2;
-    for (let k = wx + 4; k < wx + ww - 2; k += 5) { g.beginPath(); g.moveTo(k, ry); g.lineTo(k, ry + rh); g.stroke(); }
-    g.beginPath(); for (let k = wx + 4; k < wx + ww - 6; k += 10) { g.moveTo(k + 9, ry + rh / 2); g.arc(k + 5, ry + rh / 2, 4, 0, Math.PI * 2); } g.stroke();
+    for (const [k2, col] of [[g, '#1e1e1e'], [mx, '#000']]) {
+      k2.strokeStyle = col; k2.lineWidth = 2; k2.strokeRect(wx + 1, ry, ww - 2, rh);
+      k2.lineWidth = 1.2;
+      for (let k = wx + 4; k < wx + ww - 2; k += 5) { k2.beginPath(); k2.moveTo(k, ry); k2.lineTo(k, ry + rh); k2.stroke(); }
+      k2.beginPath(); for (let k = wx + 4; k < wx + ww - 6; k += 10) { k2.moveTo(k + 9, ry + rh / 2); k2.arc(k + 5, ry + rh / 2, 4, 0, Math.PI * 2); } k2.stroke();
+    }
     relief(wx + 1, ry, ww - 2, 2, 0.75); rough(wx + 1, ry, ww - 2, rh, 0.4);
   }
   // Geraniums on the sill.
   if (rng() < (style === 1 ? 0.22 : 0.1) && !closed) {
     both(wx + 2, wy + wh - 9, ww - 4, 8, '#9a5a3a', 0.7, 0.8);
-    for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(${50 + rng() * 30},${100 + rng() * 40},50,0.95)`; g.beginPath(); g.arc(wx + 5 + rng() * (ww - 10), wy + wh - 11 - rng() * 6, 2.6, 0, Math.PI * 2); g.fill(); }
+    const blob = (col, x, y, r) => { for (const [k2, c2] of [[g, col], [mx, '#000']]) { k2.fillStyle = c2; k2.beginPath(); k2.arc(x, y, r, 0, Math.PI * 2); k2.fill(); } };
+    for (let k = 0; k < 14; k++) blob(`rgba(${50 + rng() * 30},${100 + rng() * 40},50,0.95)`, wx + 5 + rng() * (ww - 10), wy + wh - 11 - rng() * 6, 2.6);
     const fl = rng.pick(['#e53935', '#f06292', '#ffffff', '#ff7043']);
-    for (let k = 0; k < 10; k++) { g.fillStyle = fl; g.beginPath(); g.arc(wx + 5 + rng() * (ww - 10), wy + wh - 13 - rng() * 7, 1.8, 0, Math.PI * 2); g.fill(); }
+    for (let k = 0; k < 10; k++) blob(fl, wx + 5 + rng() * (ww - 10), wy + wh - 13 - rng() * 7, 1.8);
   }
 
   // Shutters.
