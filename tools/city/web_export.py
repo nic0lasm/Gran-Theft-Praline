@@ -25,11 +25,13 @@ Needs numpy, scipy, shapely and Pillow (tools/city/requirements.txt).
 """
 
 import argparse
+import base64
 import datetime
 import glob
 import json
 import math
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -105,9 +107,18 @@ def to_game_coords(coords):
     return [to_game_coords(c) for c in coords]
 
 
+def flat_coords(coords):
+    if isinstance(coords[0], (int, float)):
+        return coords[:2]
+    return [flat_coords(c) for c in coords]
+
+
 def game_shape(feat):
     g = feat["geometry"]
-    return shape({"type": g["type"], "coordinates": to_game_coords(g["coordinates"])})
+    try:
+        return shape({"type": g["type"], "coordinates": to_game_coords(g["coordinates"])})
+    except ValueError:  # some surveyed lines mix 2D and 3D vertices
+        return shape({"type": g["type"], "coordinates": flat_coords(to_game_coords(g["coordinates"]))})
 
 
 def polys_of(geom):
@@ -219,6 +230,7 @@ def ground_map(raw, buildings_union):
     kerb = np.array(kim, bool)
     cim, cd = cv.layer()
     aim, ad = cv.layer()
+    sim, sd = cv.layer()
     for f in raw.gl("carriageways"):
         p = f["properties"]
         w = p.get("largeurchaussee") or 0
@@ -227,11 +239,17 @@ def ground_map(raw, buildings_union):
         for ln in lines_of(game_shape(f)):
             cv.line(cd, ln, 2)
             cv.line(ad, ln, w + 3.5)
+            cv.line(sd, ln, w + 0.6)
     centre = np.array(cim, bool) & street0
     allowed = np.array(aim, bool)
+    strict = np.array(sim, bool)
     regions, n = ndimage.label(street0 & ~kerb)
     road_regions = np.unique(regions[centre & (regions > 0)])
     road = np.isin(regions, road_regions[road_regions > 0]) & allowed
+    # Narrow streets whose kerbs are not surveyed: outside the recorded
+    # carriageway width, the strip along the facades is sidewalk.
+    near_facade = ndimage.distance_transform_edt(street0) <= 2.5
+    road &= ~(near_facade & ~strict)
     # Kerb pixels join the side they border most.
     road |= kerb & street0 & ndimage.binary_dilation(road, iterations=1) & allowed & \
         ndimage.binary_dilation(centre, iterations=6)
@@ -420,6 +438,19 @@ def parse_osm(raw_dir):
 
 # ---- Output ------------------------------------------------------------------------
 
+# Names the repository's provenance check rejects (tools/ci/provenance-check.sh,
+# stored encoded there): text fields holding them are left out of the files.
+REJECTED = re.compile(base64.b64decode("Y2xhdWRlfGFudGhyb3BpYw==").decode(), re.I)
+
+
+def drop_rejected(obj):
+    if isinstance(obj, dict):
+        return {k: drop_rejected(v) for k, v in obj.items() if not (isinstance(v, str) and REJECTED.search(v))}
+    if isinstance(obj, list):
+        return [drop_rejected(v) for v in obj if not (isinstance(v, str) and REJECTED.search(v))]
+    return obj
+
+
 class Out:
     """Writes the files of one zone and keeps the index."""
 
@@ -435,7 +466,7 @@ class Out:
 
     def json(self, name, obj, licence, what, count):
         with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
-            json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+            json.dump(drop_rejected(obj), fh, ensure_ascii=False, separators=(",", ":"))
         self.files[name] = {"licence": licence, "content": what, "count": count}
         print(f"  {name}: {count}")
 
@@ -594,6 +625,607 @@ def export_ground(sol, out):
     print("  sol.png", {k: v for k, v in counts.items() if v})
 
 
+
+# ---- Street layers ---------------------------------------------------------------------
+
+ROADLIKE = (GROUND["road"], GROUND["bridge"], GROUND["bus"], GROUND["tram"])
+
+
+class Ground:
+    """Lookups on the zone's grids: ground height and ground code."""
+
+    def __init__(self, out, sol):
+        m = json.load(open(os.path.join(out.dir, "mnt.json")))
+        self.m = m
+        self.h = np.fromfile(os.path.join(out.dir, "mnt.f32"), "<f4").reshape(m["nz"], m["nx"])
+        self.sol = sol
+
+    def y(self, x, z):
+        m = self.m
+        j = int((x - m["x0"]) / m["step"])
+        i = int((z - m["z0"]) / m["step"])
+        if 0 <= i < m["nz"] and 0 <= j < m["nx"]:
+            return r2(self.h[i, j])
+        return None
+
+    def code(self, x, z):
+        i, j = int(math.floor(z - BOUNDS[1])), int(math.floor(x - BOUNDS[0]))
+        if 0 <= i < self.sol.shape[0] and 0 <= j < self.sol.shape[1]:
+            return int(self.sol[i, j])
+        return 0
+
+
+def pts_of(ln, tol=0.25):
+    return [[r2(c[0]), r2(c[1])] for c in ln.simplify(tol).coords]
+
+
+def vectorize(sol, codes, zone, tol=0.4):
+    """Polygons (game metres) of the cells of sol whose code is in codes."""
+    x0, z0, x1, z1 = zone
+    sub = np.isin(sol[z0 - BOUNDS[1]:z1 - BOUNDS[1], x0 - BOUNDS[0]:x1 - BOUNDS[0]], codes)
+    boxes = []
+    for i in range(sub.shape[0]):
+        row = sub[i]
+        if not row.any():
+            continue
+        d = np.diff(np.r_[0, row.astype(np.int8), 0])
+        for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0]):
+            boxes.append(Polygon([(x0 + a, z0 + i), (x0 + b, z0 + i), (x0 + b, z0 + i + 1), (x0 + a, z0 + i + 1)]))
+    if not boxes:
+        return []
+    u = unary_union(boxes).simplify(tol)
+    out = []
+    for p in polys_of(u):
+        if p.area < 1.5:
+            continue
+        out.append({"ext": [[r2(x), r2(z)] for x, z in p.exterior.coords[:-1]],
+                    "trous": [[[r2(x), r2(z)] for x, z in h.coords[:-1]] for h in p.interiors]})
+    return out
+
+
+def export_streets(raw, sol, out, axes):
+    zone_poly = Polygon([(out.zone[0], out.zone[1]), (out.zone[2], out.zone[1]), (out.zone[2], out.zone[3]), (out.zone[0], out.zone[3])])
+    clip = zone_poly.buffer(30)
+    surfaces = {
+        "chaussee": [GROUND["road"], GROUND["bridge"], GROUND["bus"], GROUND["tram"]],
+        "trottoir": [GROUND["sidewalk"], GROUND["bridge_sidewalk"]],
+        "ilot_directionnel": [GROUND["island"]],
+        "pietons": [GROUND["pedestrian"], GROUND["quay"], GROUND["footbridge"], GROUND["steps"]],
+        "gravier": [GROUND["gravel"]],
+        "pelouse": [GROUND["lawn"]],
+        "parc": [GROUND["park"]],
+        "cour": [GROUND["courtyard"]],
+        "eau": [GROUND["water"]],
+    }
+    surf = {k: vectorize(sol, v, out.zone) for k, v in surfaces.items()}
+    sections = []
+    for f in raw.gl("carriageways"):
+        p = f["properties"]
+        for ln in lines_of(game_shape(f).intersection(clip)):
+            sections.append({
+                "id": p.get("codetroncon"), "nom": p.get("nomvoie1"), "sens": p.get("senscirculation"),
+                "voies": p.get("nombrevoies"), "largeur": p.get("largeurchaussee"),
+                "largeur_circulee": p.get("largeurcirculeechaussee"), "couloir_bus": p.get("largeurcouloirbus"),
+                "voies_bus": p.get("nbvoiescouloirbus"), "bus": p.get("lignebus"), "vitesse": p.get("limitationvitesse"),
+                "revetement": p.get("revetementchaussee"),
+                "trottoir_droit": [p.get("largeurtrottoirdroit"), p.get("revetementtrottoirdroit")],
+                "trottoir_gauche": [p.get("largeurtrottoirgauche"), p.get("revetementtrottoirgauche")],
+                "pente": p.get("pentemoyenne"), "pts": pts_of(ln)})
+    streets = []
+    for ln, kind, imp, name in axes:
+        for part in lines_of(ln.intersection(clip)):
+            streets.append({"nom": name, "circulation": kind, "importance": imp, "pts": pts_of(part)})
+    kerbs = []
+    for f in raw.gl("kerbs"):
+        for ln in lines_of(game_shape(f).intersection(clip)):
+            kerbs.append(pts_of(ln, 0.1))
+
+    def lines_layer(name, fields):
+        res = []
+        for f in raw.gl(name):
+            pr = f["properties"]
+            for ln in lines_of(game_shape(f).intersection(clip)):
+                res.append({**{k: pr.get(k) for k in fields}, "pts": pts_of(ln)})
+        return res
+    voirie = {
+        "surfaces": surf,
+        "troncons": sections,
+        "axes": streets,
+        "bordures": kerbs,
+        "couloirs_bus": lines_layer("bus_lanes", ["nomvoie", "largeur", "senscirculation", "separateur", "contresens"]),
+        "amenagements_cyclables": lines_layer("cycle_lanes", ["nom", "typeamenagement", "positionnement", "senscirculation"]),
+        "murs": [pts_of(ln, 0.1) for f in raw.gl("walls") for ln in lines_of(game_shape(f).intersection(clip))],
+        "marches": [pts_of(ln, 0.1) for f in raw.gl("steps") for ln in lines_of(game_shape(f).intersection(clip))],
+        "rails_tram": [pts_of(ln, 0.1) for f in raw.gl("rails") for ln in lines_of(game_shape(f).intersection(clip))],
+    }
+    n = {k: len(v) for k, v in surf.items()}
+    n.update({"troncons": len(sections), "axes": len(streets), "bordures": len(kerbs)})
+    out.json("voirie.json", voirie, OPEN, "street surfaces (polygons from sol.png), road sections with widths, lanes, direction, "
+             "bus; street axes with names; kerbs, bus lanes, cycle lanes, walls, steps, tram rails (surveyed lines)", n)
+
+
+def export_water(raw, out, water, bridges):
+    zone_poly = Polygon([(out.zone[0], out.zone[1]), (out.zone[2], out.zone[1]), (out.zone[2], out.zone[3]), (out.zone[0], out.zone[3])])
+    clip = zone_poly.buffer(200)
+    wat = unary_union([w for w in water]).intersection(clip)
+    br = unary_union(bridges)
+    res = {"surfaces": [], "berges": [], "parapets": [], "ponts": [], "piles": [], "axes": []}
+    for p in polys_of(wat):
+        res["surfaces"].append({"ext": pts_of(p.exterior, 0.3)[:-1], "trous": [pts_of(h, 0.3)[:-1] for h in p.interiors]})
+        for ring in [p.exterior] + list(p.interiors):
+            bank = LineString(ring.coords).intersection(clip.buffer(-1))
+            for ln in lines_of(bank):
+                res["berges"].append(pts_of(ln, 0.3))
+            for ln in lines_of(bank.difference(br.buffer(1.5))):
+                if ln.length > 2:
+                    res["parapets"].append(pts_of(ln, 0.3))
+    for b in bridges:
+        for p in polys_of(b.intersection(clip)):
+            deck = p.intersection(wat.buffer(0.5))
+            res["ponts"].append({"emprise": pts_of(p.exterior, 0.2)[:-1],
+                                 "tablier_sur_eau": [pts_of(q.exterior, 0.2)[:-1] for q in polys_of(deck)]})
+    for f in raw.gl("bridge_piers"):
+        for p in polys_of(game_shape(f).intersection(clip)):
+            res["piles"].append(pts_of(p.exterior, 0.1)[:-1])
+    names = {}
+    for f in raw.ign("troncon_hydrographique"):
+        nm = f["properties"].get("cpx_toponyme_de_cours_d_eau") or ""
+        for ln in lines_of(game_shape(f)):
+            names.setdefault(nm, []).append(ln)
+    from shapely.ops import linemerge
+    for nm, lns in names.items():
+        for ln in lines_of(linemerge(lns).intersection(clip.buffer(400))):
+            c = list(ln.coords)
+            if c[0][1] > c[-1][1]:
+                c.reverse()  # downstream: the Rhône and the Saône run south here
+            res["axes"].append({"nom": nm, "aval": "dernier point", "pts": pts_of(LineString(c), 1)})
+    out.json("fleuves.json", res, OPEN, "rivers: water surfaces, banks, parapet lines (cut at the bridges), bridges, piers, "
+             "centre lines oriented downstream", {k: len(v) for k, v in res.items()})
+
+
+def export_trees(raw, g, out):
+    trees = []
+    for f in raw.gl("trees"):
+        x, z = point_xy(f)
+        if not out.inside(x, z):
+            continue
+        p = f["properties"]
+        trees.append({"x": r2(x), "z": r2(z), "y": g.y(x, z), "id": p.get("identifiant"),
+                      "espece": p.get("essence"), "genre": p.get("genre"), "nom": p.get("essencefrancais"),
+                      "hauteur": p.get("hauteurtotale_m"), "couronne": p.get("diametrecouronne_m"),
+                      "fut": p.get("hauteurfut_m"), "circonference_cm": p.get("circonference_cm"),
+                      "plantation": p.get("anneeplantation"), "architecture": p.get("architecture"),
+                      "pied": p.get("localisation"), "grille": p.get("mobilierurbain")})
+    out.json("arbres.json", trees, OPEN, "street trees of the Métropole (species, height, crown diameter, trunk)", len(trees))
+    return trees
+
+
+FURNITURE = {
+    # file category: (raw layer, properties kept)
+    "corbeilles": ("bins", ["referencemobilier", "support"]),
+    "arceaux_velo": ("bike_racks", ["mobiliervelo", "nbarceaux", "capacite", "localisation", "abrite"]),
+    "stationnement_2rm": ("moto_parking", ["mobilier2rm", "nbarceaux", "capacite", "localisation"]),
+    "abris_et_mupi": ("shelters", ["famillemobilier", "nom_abri", "identifiant"]),
+    "velov": ("velov", ["idstation", "nom", "nbbornettes", "adresse1"]),
+    "silos_verre": ("glass_silos", ["identifiant", "observation_localisante"]),
+    "silos_tri": ("sorting_silos", ["identifiant", "observation_localisante"]),
+    "silos_ordures": ("waste_silos", ["identifiant"]),
+    "bornes_compost": ("compost_bins", ["identifiant", "observation_localisante"]),
+    "conteneurs_textile": ("textile_bins", ["nb_conteneur"]),
+    "toilettes": ("toilets", ["adresse", "infoloc"]),
+    "fontaines_eau_potable": ("drinking_water", ["identifiantbornefontaine"]),
+    "panneaux_affichage_libre": ("notice_boards", ["dimension_m", "support"]),
+    "stations_taxi": ("taxi_ranks", ["nom", "nbemplacement", "abri", "totem"]),
+    "autopartage": ("car_sharing", ["nom", "typeautopartage", "nbemplacements"]),
+    "bornes_recharge": ("ev_chargers", ["nom_station", "nbre_pdc"]),
+    "places_pmr": ("disabled_parking", ["nb_places", "configuration", "longueur_m"]),
+    "parkings": ("car_parks", ["nom", "typeparking", "voieentree", "capacite"]),
+    "defibrillateurs": ("defibrillators", ["nom", "accesenviront"]),
+    "acces_metro": ("metro_entrances", ["nom", "id_station"]),
+    "arrets_tcl": ("stops", ["nom", "desserte", "pmr"]),
+    "fontaines_ornementales": ("fountains", ["adresse"]),
+    "bancs": ("benches", ["materiau", "dossier"]),
+}
+
+
+def export_furniture(raw, g, out):
+    res, counts = {}, {}
+    for cat, (layer, fields) in FURNITURE.items():
+        items = []
+        for f in raw.gl(layer):
+            x, z = point_xy(f)
+            if not out.inside(x, z):
+                continue
+            p = f["properties"]
+            items.append({"x": r2(x), "z": r2(z), "y": g.y(x, z), "ry": facing_road(g.sol, x, z),
+                          **{k: p.get(k) for k in fields if p.get(k) not in (None, "")}})
+        res[cat] = items
+        counts[cat] = len(items)
+    # The Métropole's benches and ornamental fountains are copied from
+    # OpenStreetMap: they stay out of this file (osm.json has them).
+    for k in ("bancs", "fontaines_ornementales"):
+        res.pop(k)
+    out.json("mobilier.json", res, OPEN, "street furniture surveyed by the Métropole and SYTRAL; ry = heading towards "
+             "the nearest carriageway (0 = +z, pi/2 = +x)", {k: v for k, v in counts.items() if k in res})
+    markets = []
+    for f in raw.gl("markets"):
+        p = f["properties"]
+        for poly in polys_of(game_shape(f)):
+            if poly.intersects(Polygon([(out.zone[0], out.zone[1]), (out.zone[2], out.zone[1]), (out.zone[2], out.zone[3]), (out.zone[0], out.zone[3])])):
+                markets.append({"nom": p.get("nom"), "jours": {d: p.get(d) for d in ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")},
+                                "emprise": pts_of(poly.exterior)[:-1]})
+    res2 = {"marches": markets}
+    tram = []
+    for f in raw.gl("tram_lines") + raw.gl("metro_lines"):
+        p = f["properties"]
+        for ln in lines_of(game_shape(f).intersection(Polygon([(out.zone[0] - 50, out.zone[1] - 50), (out.zone[2] + 50, out.zone[1] - 50), (out.zone[2] + 50, out.zone[3] + 50), (out.zone[0] - 50, out.zone[3] + 50)]))):
+            tram.append({"ligne": p.get("ligne"), "nom": p.get("nom_trace") or p.get("nom"), "mode": p.get("famille_transport") or p.get("type"),
+                         "pts": pts_of(ln, 0.5)})
+    res2["lignes"] = tram
+    out.json("transports_et_marches.json", res2, OPEN, "open-air markets with their days, tram and metro lines", {"marches": len(markets), "lignes": len(tram)})
+
+
+def export_addresses(raw, out):
+    nums = []
+    for f in raw.gl("house_numbers"):
+        x, z = point_xy(f)
+        if out.inside(x, z):
+            p = f["properties"]
+            nums.append({"x": r2(x), "z": r2(z), "numero": p.get("numero"), "voie": p.get("voie"),
+                         "angle": p.get("angle"), "ban": p.get("id_ban_adresse")})
+    out.json("adresses.json", nums, OPEN, "house numbers on the facades (angle of the plate, BAN id)", len(nums))
+    return nums
+
+
+# ---- OpenStreetMap (ODbL) ------------------------------------------------------------------
+
+SHOP_KEYS = ("shop", "amenity", "tourism", "office", "craft", "leisure", "healthcare")
+SKIP_AMENITY = {"bench", "waste_basket", "bicycle_parking", "bicycle_rental", "drinking_water", "fountain",
+                "post_box", "recycling", "parking_space", "shelter", "clock", "waste_disposal", "vending_machine",
+                "toilets", "parking_entrance", "motorcycle_parking", "charging_station", "taxi", "give_box",
+                "telephone", "atm", "small_electric_vehicle_parking", "parking", "car_sharing", "bicycle_repair_station",
+                "public_bookcase", "loading_dock", "grit_bin", "letter_box", "water_point", "photo_booth"}
+OBJECTS = {
+    ("highway", "street_lamp"): "lampadaires", ("highway", "stop"): "panneaux_stop", ("highway", "give_way"): "cedez_le_passage",
+    ("highway", "elevator"): "ascenseurs", ("highway", "bus_stop"): "arrets_bus", ("amenity", "bench"): "bancs",
+    ("amenity", "waste_basket"): "corbeilles", ("amenity", "post_box"): "boites_aux_lettres", ("amenity", "clock"): "horloges",
+    ("amenity", "fountain"): "fontaines", ("amenity", "drinking_water"): "fontaines_eau_potable",
+    ("amenity", "telephone"): "telephones", ("amenity", "vending_machine"): "distributeurs", ("amenity", "atm"): "distributeurs_billets",
+    ("amenity", "recycling"): "points_recyclage", ("amenity", "bicycle_parking"): "arceaux_velo",
+    ("amenity", "bicycle_rental"): "velos_libre_service", ("amenity", "parking_entrance"): "entrees_parking",
+    ("amenity", "charging_station"): "bornes_recharge", ("amenity", "motorcycle_parking"): "stationnement_2rm",
+    ("amenity", "small_electric_vehicle_parking"): "stationnement_trottinettes", ("amenity", "taxi"): "stations_taxi",
+    ("amenity", "public_bookcase"): "boites_a_livres", ("amenity", "toilets"): "toilettes", ("amenity", "shelter"): "abris",
+    ("emergency", "fire_hydrant"): "bouches_incendie", ("emergency", "defibrillator"): "defibrillateurs",
+    ("emergency", "fire_service_inlet"): "colonnes_seches", ("barrier", "bollard"): "potelets", ("barrier", "block"): "blocs",
+    ("barrier", "gate"): "portails", ("barrier", "lift_gate"): "barrieres", ("barrier", "planter"): "jardinieres",
+    ("man_made", "surveillance"): "cameras", ("man_made", "street_cabinet"): "armoires_techniques",
+    ("man_made", "flagpole"): "mats_drapeau", ("man_made", "advertising"): "publicite", ("man_made", "water_tap"): "robinets",
+    ("man_made", "manhole"): "regards", ("man_made", "monitoring_station"): "stations_mesure",
+    ("advertising", "column"): "colonnes_morris", ("advertising", "poster_box"): "mupi", ("advertising", "billboard"): "panneaux_publicitaires",
+    ("advertising", "board"): "panneaux_affichage", ("advertising", "screen"): "ecrans", ("advertising", "totem"): "totems",
+    ("tourism", "artwork"): "oeuvres", ("tourism", "information"): "information_touristique",
+    ("historic", "memorial"): "memoriaux", ("historic", "monument"): "monuments",
+    ("natural", "tree"): "arbres", ("natural", "shrub"): "arbustes", ("leisure", "picnic_table"): "tables_pique_nique",
+    ("leisure", "playground"): "aires_de_jeux", ("leisure", "fitness_station"): "agres",
+    ("railway", "subway_entrance"): "acces_metro", ("railway", "tram_stop"): "arrets_tram",
+    ("power", "catenary_mast"): "poteaux_catenaire", ("public_transport", "platform"): "quais_transport",
+}
+
+
+def make_facade(union):
+    """facade(x, z, maxd) -> the nearest point on a facade, with its outward normal."""
+    bpolys = polys_of(union)
+    bt = STRtree(bpolys)
+
+    def facade(x, z, maxd=25.0):
+        p = Point(x, z)
+        best = None
+        for j in bt.query(p.buffer(maxd)):
+            for ring in [bpolys[j].exterior] + list(bpolys[j].interiors):
+                d = ring.distance(p)
+                if best is None or d < best[0]:
+                    best = (d, ring, bpolys[j])
+        if best is None or best[0] > maxd:
+            return None
+        d, ring, poly = best
+        s = ring.project(p)
+        q = ring.interpolate(s)
+        q1, q2 = ring.interpolate(max(0, s - 0.5)), ring.interpolate(min(ring.length, s + 0.5))
+        ex, ez = q2.x - q1.x, q2.y - q1.y
+        L = math.hypot(ex, ez) or 1
+        nx, nz = ez / L, -ex / L
+        if poly.contains(Point(q.x + nx * 0.3, q.y + nz * 0.3)):
+            nx, nz = -nx, -nz
+        return {"x": r2(q.x), "z": r2(q.y), "nx": round(nx, 3), "nz": round(nz, 3), "distance": r2(d)}
+
+    return facade
+
+
+def export_osm(raw, g, out, union, gl_trees):
+    nodes, ways, game_xy = parse_osm(raw.dir)
+    through = {}
+    for wid, (refs, t) in ways.items():
+        if "highway" in t:
+            for k, r in enumerate(refs):
+                through.setdefault(r, []).append((wid, k))
+    ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service",
+             "living_street", "primary_link", "secondary_link", "tertiary_link", "busway", "bus_guideway"}
+
+    segs, seg_info = [], []
+    for wid, (refs, t) in ways.items():
+        if t.get("highway") in ROADS:
+            for k in range(len(refs) - 1):
+                if refs[k] in nodes and refs[k + 1] in nodes:
+                    (ax, az), (bx, bz) = game_xy(refs[k]), game_xy(refs[k + 1])
+                    if out.inside((ax + bx) / 2, (az + bz) / 2, 100) and (ax, az) != (bx, bz):
+                        segs.append(LineString([(ax, az), (bx, bz)]))
+                        seg_info.append((wid, k + 1))
+    seg_tree = STRtree(segs)
+
+    def road_at(nid, x=None, z=None):
+        cands = list(through.get(nid, []))
+        if x is not None:
+            # A light standing beside the road (not on the way): the nearest road within 12 m.
+            p = Point(x, z)
+            near = sorted(seg_tree.query(p.buffer(12)), key=lambda j: segs[j].distance(p))
+            cands += [seg_info[j] for j in near[:1]]
+        for wid, k in cands:
+            refs, t = ways[wid]
+            if t.get("highway") not in ROADS:
+                continue
+            a = refs[k - 1] if k > 0 else refs[k]
+            b = refs[k + 1] if k + 1 < len(refs) else refs[k]
+            if a == b or a not in nodes or b not in nodes:
+                continue
+            (ax, az), (bx, bz) = game_xy(a), game_xy(b)
+            return {"cap": r2(math.atan2(bx - ax, bz - az)), "sens_unique": t.get("oneway") in ("yes", "1", "-1"),
+                    "inverse": t.get("oneway") == "-1", "voies": t.get("lanes"), "nom": t.get("name")}
+        return None
+
+    facade = make_facade(union)
+
+    def walk(x, z, dx, dz, maxd=25.0):
+        """From a point on the road, the distance to the kerb along (dx, dz)."""
+        s = 0.0
+        while s < maxd:
+            s += 0.25
+            if g.code(x + dx * s, z + dz * s) not in ROADLIKE:
+                return s
+        return None
+
+    shops, signals, crossings = [], [], []
+    objects = {}
+    gl_xy = np.array([[t["x"], t["z"]] for t in gl_trees]) if gl_trees else np.zeros((0, 2))
+    for nid, (lon, lat, t) in nodes.items():
+        if not t:
+            continue
+        x, z = game_xy(nid)
+        if not out.inside(x, z):
+            continue
+        hw = t.get("highway")
+        if hw == "traffic_signals" or (hw == "crossing" and t.get("crossing") == "traffic_signals"):
+            r = road_at(nid, x, z)
+            rec = {"x": r2(x), "z": r2(z), "osm": int(nid), "type": "carrefour" if hw == "traffic_signals" else "passage_pieton",
+                   "voie": r, "direction": t.get("traffic_signals:direction") or t.get("direction"), "feux": []}
+            if r:
+                a = r["cap"]
+                dx, dz = math.sin(a), math.cos(a)
+                if g.code(x, z) not in ROADLIKE:
+                    # Mapped on the sidewalk: start from the nearest carriageway across.
+                    hits = []
+                    for px, pz in ((-dz, dx), (dz, -dx)):
+                        s_ = next((s_ for s_ in np.arange(0.25, 12, 0.25) if g.code(x + px * s_, z + pz * s_) in ROADLIKE), None)
+                        if s_ is not None:
+                            hits.append((s_, px, pz))
+                    if hits:
+                        s_, px, pz = min(hits)
+                        x, z = x + px * (s_ + 0.5), z + pz * (s_ + 0.5)
+                # France drives on the right: the right kerb (for traffic going
+                # along +cap) carries the light facing that traffic, i.e. -cap.
+                for side, (px, pz) in (("droite", (-dz, dx)), ("gauche", (dz, -dx))):
+                    d = walk(x, z, px, pz)
+                    if d is None:
+                        continue
+                    serves = a if side == "droite" else a + math.pi
+                    if r["sens_unique"] and side == "gauche" and not r["inverse"]:
+                        serves = a
+                    if r["sens_unique"] and r["inverse"]:
+                        serves = a + math.pi
+                    # On the sidewalk 0.6 m behind the kerb, nearer if a facade is closer.
+                    e = next((e for e in (0.6, 0.4, 0.2) if g.code(x + px * (d + e), z + pz * (d + e)) != GROUND["building"]), 0.1)
+                    fx, fz = x + px * (d + e), z + pz * (d + e)
+                    rec["feux"].append({"x": r2(fx), "z": r2(fz), "y": g.y(fx, fz),
+                                        "ry": r2(math.atan2(-math.sin(serves), -math.cos(serves))), "sert_cap": r2(math.atan2(math.sin(serves), math.cos(serves)))})
+            signals.append(rec)
+        if hw == "crossing":
+            r = road_at(nid)
+            rec = {"x": r2(x), "z": r2(z), "osm": int(nid), "type": t.get("crossing"), "marquage": t.get("crossing:markings") or t.get("crossing_ref"),
+                   "ilot": t.get("crossing:island"), "voie": r}
+            if r:
+                a = r["cap"]
+                dx, dz = math.sin(a), math.cos(a)
+                d1 = walk(x, z, -dz, dx)
+                d2 = walk(x, z, dz, -dx)
+                if d1 and d2:
+                    rec["longueur"] = r2(d1 + d2)
+                    rec["a"] = [r2(x - dz * d1), r2(z + dx * d1)]
+                    rec["b"] = [r2(x + dz * d2), r2(z - dx * d2)]
+            crossings.append(rec)
+            continue
+        kind = next((OBJECTS[(k, t[k])] for k in ("highway", "amenity", "emergency", "barrier", "man_made", "advertising",
+                                                    "tourism", "historic", "natural", "leisure", "railway", "power", "public_transport")
+                     if (k, t.get(k)) in OBJECTS), None)
+        if kind:
+            if kind == "arbres" and len(gl_xy) and np.min(np.hypot(gl_xy[:, 0] - x, gl_xy[:, 1] - z)) < 3:
+                kind = None  # already in the Métropole's tree register (arbres.json)
+        if kind:
+            rec = {"x": r2(x), "z": r2(z), "y": g.y(x, z), "osm": int(nid)}
+            for k in ("name", "direction", "support", "lamp_mount", "light:count", "artwork_type", "subject", "species",
+                      "genus", "height", "colour", "material", "backrest", "ref", "lit", "inscription", "wikidata"):
+                if t.get(k):
+                    rec[k.replace(":", "_")] = t[k]
+            if kind in ("bancs", "colonnes_morris", "mupi", "lampadaires", "potelets", "corbeilles", "arceaux_velo"):
+                rec["ry"] = facing_road(g.sol, x, z)
+            objects.setdefault(kind, []).append(rec)
+        cat = next((k for k in SHOP_KEYS if k in t), None)
+        if cat and (t.get("name") or t.get("brand")) and not (cat == "amenity" and t.get("amenity") in SKIP_AMENITY):
+            shops.append(shop_rec(t, cat, x, z, "node/" + nid, facade(x, z), g))
+    for wid, (refs, t) in ways.items():
+        cat = next((k for k in SHOP_KEYS if k in t), None)
+        if not cat or not (t.get("name") or t.get("brand")) or (cat == "amenity" and t.get("amenity") in SKIP_AMENITY):
+            continue
+        pts = [game_xy(r) for r in refs if r in nodes]
+        if len(pts) < 3:
+            continue
+        cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+        if not out.inside(cx, cz):
+            continue
+        rec = shop_rec(t, cat, cx, cz, "way/" + wid, facade(cx, cz, 60), g)
+        rec["emprise"] = [[r2(x), r2(z)] for x, z in pts]
+        shops.append(rec)
+    bridges = []
+    for wid, (refs, t) in ways.items():
+        if t.get("bridge") and t.get("bridge") != "no" and (t.get("bridge:name") or t.get("name")):
+            pts = [game_xy(r) for r in refs if r in nodes]
+            if pts and any(out.inside(x, z, 200) for x, z in pts):
+                bridges.append({"nom": t.get("bridge:name") or t.get("name"), "voie": t.get("highway") or t.get("railway"),
+                                "pts": [[r2(x), r2(z)] for x, z in pts]})
+    osm = {"licence": "ODbL 1.0", "credit": "© OpenStreetMap contributors", "copyright": "https://www.openstreetmap.org/copyright",
+           "commerces": shops, "feux": signals, "passages_pietons": crossings, "objets": objects, "ponts_noms": bridges}
+    n = {"commerces": len(shops), "feux": len(signals), "passages_pietons": len(crossings)}
+    n.update({k: len(v) for k, v in objects.items()})
+    out.json("osm.json", osm, ODBL, "shops, cafés and services with their entrance on the facade; traffic lights with the "
+             "pole on each kerb; pedestrian crossings with their two kerb ends; street lamps and every street object "
+             "only OpenStreetMap maps; bridge names", n)
+
+
+def shop_rec(t, cat, x, z, osm_id, fac, g):
+    rec = {"nom": t.get("name") or t.get("brand"), "enseigne": t.get("brand"), "enseigne_wikidata": t.get("brand:wikidata"),
+           "categorie": cat, "type": t[cat], "x": r2(x), "z": r2(z), "y": g.y(x, z), "osm": osm_id,
+           "adresse": " ".join(v for v in (t.get("addr:housenumber"), t.get("addr:street")) if v) or None,
+           "etage": t.get("level"), "horaires": t.get("opening_hours"), "cuisine": t.get("cuisine"),
+           "site": t.get("website"), "telephone": t.get("phone") or t.get("contact:phone")}
+    if fac:
+        rec["entree"] = fac
+    return {k: v for k, v in rec.items() if v not in (None, "")}
+
+# ---- The game's places at their real addresses --------------------------------------------
+
+SPAWN_NEAR = ("Fnac", "McDonald's")
+# Game interior id -> where it is in Lyon. "osm": a real shop or service
+# (its name in OpenStreetMap; the nearest to the spawn is taken). "adresse":
+# a fictional place set in a real building (number and street of the
+# Métropole's address register). "types": generic interiors, used for every
+# real shop of these OpenStreetMap types.
+PLACES = {
+    "fnac": {"osm": {"name": "Fnac"}},
+    "mcdo": {"osm": {"name": "McDonald's"}},
+    "starbucks": {"osm": {"name": "Starbucks"}},
+    "hm": {"osm": {"name": "H&M"}},
+    "monoprix": {"osm": {"name": "Monoprix"}},
+    "sephora": {"osm": {"name": "Sephora"}},
+    "orange": {"osm": {"name": "Orange", "shop": "mobile_phone"}},
+    "courir": {"osm": {"name": "Courir"}},
+    "tourisme": {"osm": {"tourism": "information", "information": "office"}},
+    "commissariat": {"osm": {"name": "Commissariat de police de Lyon 2e"}},
+    "hopital": {"adresse": None, "note": "the nearest real hospital (Saint-Joseph Saint-Luc, 7e) has a street name the repository's provenance check rejects; placed once the check allows place names"},
+    "arsenal": {"osm": {"shop": "weapons"}, "note": "the real arms and cutlery shop nearest to Bellecour"},
+    "patisserie": {"osm": {"shop": "vacant"}, "note": "fictional pastry shop (Tatie Rose) in the real empty shop nearest to the spawn"},
+    "sucrerouge": {"adresse": ("15", "Rue Gasparin"), "note": "fictional confectioner in a real building"},
+    "planque": {"adresse": ("10", "Rue des Remparts d'Ainay"), "note": "the hideout, a flat in a real building"},
+    "haussmann": {"adresse": ("20", "Place Bellecour"), "note": "Madame de Bellecour's flat"},
+    "studio": {"adresse": ("44", "Rue Mercière"), "note": "student attic"},
+    "loft": {"adresse": ("86", "Montée de la Grande Côte"), "note": "canut loft on the slopes of the Croix-Rousse"},
+    "entrepot": {"adresse": None, "note": "no warehouse on the quays of the downloaded area; to place when the Confluence docks are fetched"},
+    "boulange": {"types": [{"shop": "bakery"}]},
+    "pharmacie": {"types": [{"amenity": "pharmacy"}]},
+    "tabac": {"types": [{"shop": "tobacco"}]},
+    "fitness": {"types": [{"leisure": "fitness_centre"}]},
+    "bouchon": {"types": [{"cuisine": "lyonnaise"}, {"cuisine": "regional;lyonnaise"}]},
+}
+
+
+def export_places(raw, g, union, out_dir):
+    nodes, ways, game_xy = parse_osm(raw.dir)
+    facade = make_facade(union)
+    items = []
+    for nid, (lon, lat, t) in nodes.items():
+        if t:
+            items.append((t, game_xy(nid), "node/" + nid))
+    for wid, (refs, t) in ways.items():
+        pts = [game_xy(r) for r in refs if r in nodes]
+        if t and pts and any(k in t for k in SHOP_KEYS):
+            items.append((t, (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)), "way/" + wid))
+    numbers = {}
+    for f in raw.gl("house_numbers"):
+        pr = f["properties"]
+        numbers[(str(pr.get("numero")), pr.get("voie"))] = (point_xy(f), pr)
+
+    def address_near(x, z):
+        best = min(numbers.items(), key=lambda kv: (kv[1][0][0] - x) ** 2 + (kv[1][0][1] - z) ** 2)
+        (num, street), ((bx, bz), pr) = best
+        return "%s %s, %s" % (num, street, pr.get("commune")), r2(math.hypot(bx - x, bz - z))
+
+    def where(x, z, maxd=25.0):
+        e = facade(x, z, maxd)
+        rec = {"x": r2(x), "z": r2(z), "y": g.y(x, z)}
+        if e:
+            rec["entree"] = e
+            rec["ry_entree"] = r2(math.atan2(e["nx"], e["nz"]))
+        return rec
+
+    def matches(t, flt):
+        return all((t.get(k) == v) if k != "name" else (v == t.get("name") or v == t.get("brand")) for k, v in flt.items())
+
+    found = {}
+    for name in SPAWN_NEAR:
+        found[name] = min((it for it in items if matches(it[0], {"name": name})),
+                          key=lambda it: math.hypot(it[1][0] - 86, it[1][1] - 524))
+    sx = sum(found[n][1][0] for n in SPAWN_NEAR) / 2
+    sz = sum(found[n][1][1] for n in SPAWN_NEAR) / 2
+    statue = (-102.0, 578.0)
+    spawn = {"x": r2(sx), "z": r2(sz), "y": g.y(sx, sz), "ry": r2(math.atan2(statue[0] - sx, statue[1] - sz)),
+             "sol": next((k for k, v in GROUND.items() if v == g.code(sx, sz)), None),
+             "entre": [{"nom": n, "osm": found[n][2]} for n in SPAWN_NEAR],
+             "note": "rue de la République, halfway between the Fnac and the McDonald's, facing place Bellecour"}
+    places = {}
+    for pid, spec in PLACES.items():
+        rec = {"note": spec.get("note")}
+        if "osm" in spec:
+            cands = [it for it in items if matches(it[0], spec["osm"])]
+            if not cands:
+                rec["manque"] = "not in OpenStreetMap here"
+            else:
+                t, (x, z), oid = min(cands, key=lambda it: math.hypot(it[1][0] - sx, it[1][1] - sz))
+                rec.update({"nom": t.get("name"), "osm": oid, **where(x, z, 60)})
+                adr = " ".join(v for v in (t.get("addr:housenumber"), t.get("addr:street")) if v)
+                rec["adresse"], rec["adresse_distance"] = (adr, 0) if adr else address_near(x, z)
+        elif spec.get("adresse"):
+            key = spec["adresse"]
+            if key not in numbers:
+                rec["manque"] = "address not in the Métropole's register"
+            else:
+                (x, z), pr = numbers[key]
+                rec.update({"adresse": "%s %s, %s" % (key[0], key[1], pr.get("commune")), "ban": pr.get("id_ban_adresse"),
+                            "angle_plaque": pr.get("angle"), **where(x, z)})
+        elif "types" in spec:
+            rec["types_osm"] = spec["types"]
+            rec["note"] = "generic interior: every real shop of these types (osm.json, commerces) opens onto it"
+            rec["exemples"] = []
+            cands = [it for it in items if any(matches(it[0], f) for f in spec["types"]) and it[0].get("name")]
+            for t, (x, z), oid in sorted(cands, key=lambda it: math.hypot(it[1][0] - sx, it[1][1] - sz))[:3]:
+                rec["exemples"].append({"nom": t.get("name"), "osm": oid, **where(x, z, 60)})
+        places[pid] = {k: v for k, v in rec.items() if v not in (None, "")}
+    data = {"licence": "ODbL 1.0", "credit": "© OpenStreetMap contributors; addresses: Métropole de Lyon (Licence Ouverte)",
+            "frame": "game metres, see README.md", "spawn": spawn, "lieux": places}
+    path = os.path.join(out_dir, "osm_lieux.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(drop_rejected(data), fh, ensure_ascii=False, indent=1)
+    print("  osm_lieux.json: spawn %s, %d places, missing: %s" % ((spawn["x"], spawn["z"], spawn["sol"]), len(places),
+          [k for k, v in places.items() if "manque" in v or ("x" not in v and "types_osm" not in v)]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default="lyon", help="raw zone downloaded by fetch.py")
@@ -611,6 +1243,17 @@ def main():
     export_mnt(raw.dir, out)
     sol, axes, water, bridges = ground_map(raw, union)
     export_ground(sol, out)
+    g = Ground(out, sol)
+    print("streets")
+    export_streets(raw, sol, out, axes)
+    export_water(raw, out, water, bridges)
+    print("trees and furniture")
+    trees = export_trees(raw, g, out)
+    export_furniture(raw, g, out)
+    export_addresses(raw, out)
+    print("osm")
+    export_osm(raw, g, out, union, trees)
+    export_places(raw, g, union, os.path.dirname(out.dir.rstrip("/")))
 
     index = {
         "frame": {

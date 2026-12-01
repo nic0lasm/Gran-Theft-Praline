@@ -1,0 +1,546 @@
+{
+ "licence": "ODbL 1.0",
+ "credit": "© OpenStreetMap contributors; addresses: Métropole de Lyon (Licence Ouverte)",
+ "frame": "game metres, see README.md",
+ "spawn": {
+  "x": 85.99,
+  "z": 524.43,
+  "y": -0.62,
+  "ry": -1.29,
+  "sol": "pedestrian",
+  "entre": [
+   {
+    "nom": "Fnac",
+    "osm": "node/1425488607"
+   },
+   {
+    "nom": "McDonald's",
+    "osm": "node/35694312"
+   }
+  ],
+  "note": "rue de la République, halfway between the Fnac and the McDonald's, facing place Bellecour"
+ },
+ "lieux": {
+  "fnac": {
+   "nom": "Fnac",
+   "osm": "node/1425488607",
+   "x": 102.67,
+   "z": 517.48,
+   "y": -0.65,
+   "entree": {
+    "x": 99.52,
+    "z": 516.33,
+    "nx": -0.939,
+    "nz": -0.344,
+    "distance": 3.35
+   },
+   "ry_entree": -1.92,
+   "adresse": "85 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 2.54
+  },
+  "mcdo": {
+   "nom": "McDonald's",
+   "osm": "node/35694312",
+   "x": 69.31,
+   "z": 531.38,
+   "y": -0.82,
+   "entree": {
+    "x": 71.06,
+    "z": 532.07,
+    "nx": 0.93,
+    "nz": 0.366,
+    "distance": 1.89
+   },
+   "ry_entree": 1.2,
+   "adresse": "68 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 7.89
+  },
+  "starbucks": {
+   "nom": "Starbucks",
+   "osm": "node/1425492583",
+   "x": 155.97,
+   "z": 383.16,
+   "y": -0.59,
+   "entree": {
+    "x": 153.7,
+    "z": 383.99,
+    "nx": -0.939,
+    "nz": 0.343,
+    "distance": 2.41
+   },
+   "ry_entree": -1.22,
+   "adresse": "65 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 7.69
+  },
+  "hm": {
+   "nom": "H&M",
+   "osm": "node/2159433517",
+   "x": 193.46,
+   "z": -14.54,
+   "entree": {
+    "x": 193.76,
+    "z": -11.21,
+    "nx": 0.09,
+    "nz": 0.996,
+    "distance": 3.34
+   },
+   "ry_entree": 0.09,
+   "adresse": "31 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 4.78
+  },
+  "monoprix": {
+   "nom": "Monoprix",
+   "osm": "node/80236926",
+   "x": 194.32,
+   "z": -41.13,
+   "entree": {
+    "x": 190.09,
+    "z": -41.2,
+    "nx": -1.0,
+    "nz": -0.017,
+    "distance": 4.23
+   },
+   "ry_entree": -1.59,
+   "adresse": "27 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 5.27
+  },
+  "sephora": {
+   "nom": "Sephora",
+   "osm": "node/5167632823",
+   "x": 209.75,
+   "z": 245.55,
+   "y": 0.68,
+   "entree": {
+    "x": 209.5,
+    "z": 245.73,
+    "nx": -0.741,
+    "nz": 0.672,
+    "distance": 0.31
+   },
+   "ry_entree": -0.83,
+   "adresse": "1 Rue Stella, Lyon 2e Arrondissement",
+   "adresse_distance": 10.07
+  },
+  "orange": {
+   "nom": "Orange",
+   "osm": "node/2476288490",
+   "x": 132.08,
+   "z": 368.51,
+   "y": -0.49,
+   "entree": {
+    "x": 132.2,
+    "z": 368.83,
+    "nx": 0.341,
+    "nz": 0.94,
+    "distance": 0.34
+   },
+   "ry_entree": 0.35,
+   "adresse": "50 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 13.98
+  },
+  "courir": {
+   "nom": "Courir",
+   "osm": "node/7533911061",
+   "x": 157.76,
+   "z": 128.88,
+   "entree": {
+    "x": 156.98,
+    "z": 133.17,
+    "nx": -0.419,
+    "nz": 0.908,
+    "distance": 4.37
+   },
+   "ry_entree": -0.43,
+   "adresse": "25 Rue Palais Grillet, Lyon 2e Arrondissement",
+   "adresse_distance": 8.98
+  },
+  "tourisme": {
+   "nom": "Only Lyon Tourisme et Congrès",
+   "osm": "node/14297400720",
+   "x": -24.16,
+   "z": 662.37,
+   "y": -0.88,
+   "entree": {
+    "x": -22.02,
+    "z": 656.49,
+    "nx": 0.342,
+    "nz": -0.94,
+    "distance": 6.25
+   },
+   "ry_entree": 2.79,
+   "adresse": "19 Place Bellecour, Lyon 2e Arrondissement",
+   "adresse_distance": 64.07
+  },
+  "commissariat": {
+   "nom": "Commissariat de police de Lyon 2e",
+   "osm": "node/2635312706",
+   "x": -181.55,
+   "z": 1353.04,
+   "entree": {
+    "x": -179.13,
+    "z": 1346.61,
+    "nx": 0.351,
+    "nz": -0.936,
+    "distance": 6.88
+   },
+   "ry_entree": 2.78,
+   "adresse": "47 Rue de la Charité",
+   "adresse_distance": 0
+  },
+  "hopital": {
+   "note": "the nearest real hospital (Saint-Joseph Saint-Luc, 7e) has a street name the repository's provenance check rejects; placed once the check allows place names"
+  },
+  "arsenal": {
+   "note": "the real arms and cutlery shop nearest to Bellecour",
+   "nom": "Armes Coutellerie",
+   "osm": "node/7858862197",
+   "x": 241.95,
+   "z": 294.67,
+   "y": -0.25,
+   "entree": {
+    "x": 241.96,
+    "z": 296.64,
+    "nx": 0.006,
+    "nz": 1.0,
+    "distance": 1.96
+   },
+   "ry_entree": 0.01,
+   "adresse": "21 Rue Childebert, Lyon 2e Arrondissement",
+   "adresse_distance": 3.42
+  },
+  "patisserie": {
+   "note": "fictional pastry shop (Tatie Rose) in the real empty shop nearest to the spawn",
+   "osm": "node/6579633401",
+   "x": 124.48,
+   "z": 459.94,
+   "y": -0.54,
+   "entree": {
+    "x": 121.96,
+    "z": 458.98,
+    "nx": -0.999,
+    "nz": -0.043,
+    "distance": 2.7
+   },
+   "ry_entree": -1.61,
+   "adresse": "77 Rue de la République, Lyon 2e Arrondissement",
+   "adresse_distance": 3.97
+  },
+  "sucrerouge": {
+   "note": "fictional confectioner in a real building",
+   "adresse": "15 Rue Gasparin, Lyon 2e Arrondissement",
+   "ban": "3bab5dd8-6557-4b07-bc17-a04e49d03058",
+   "angle_plaque": 266.1,
+   "x": 2.37,
+   "z": 427.14,
+   "y": -0.42,
+   "entree": {
+    "x": 2.36,
+    "z": 427.14,
+    "nx": -0.996,
+    "nz": -0.09,
+    "distance": 0.01
+   },
+   "ry_entree": -1.66
+  },
+  "planque": {
+   "note": "the hideout, a flat in a real building",
+   "adresse": "10 Rue des Remparts d'Ainay, Lyon 2e Arrondissement",
+   "ban": "14fe7c4b-e29a-4fea-9b38-45ff341fb7e4",
+   "angle_plaque": 155.7,
+   "x": -377.32,
+   "z": 1061.1,
+   "entree": {
+    "x": -377.46,
+    "z": 1061.42,
+    "nx": 0.417,
+    "nz": -0.909,
+    "distance": 0.35
+   },
+   "ry_entree": 2.71
+  },
+  "haussmann": {
+   "note": "Madame de Bellecour's flat",
+   "adresse": "20 Place Bellecour, Lyon 2e Arrondissement",
+   "ban": "d2afb371-b748-429b-ad43-9121ca29ecb8",
+   "angle_plaque": 169.2,
+   "x": -16.77,
+   "z": 729.89,
+   "y": -1.62,
+   "entree": {
+    "x": -16.78,
+    "z": 729.98,
+    "nx": 0.228,
+    "nz": -0.974,
+    "distance": 0.08
+   },
+   "ry_entree": 2.91
+  },
+  "studio": {
+   "note": "student attic",
+   "adresse": "44 Rue Mercière, Lyon 2e Arrondissement",
+   "ban": "46c6e6f1-72b4-4b95-a00a-1b5e241f5d8a",
+   "angle_plaque": 97.3,
+   "x": -66.51,
+   "z": 3.48,
+   "entree": {
+    "x": -66.9,
+    "z": 3.52,
+    "nx": 0.992,
+    "nz": -0.125,
+    "distance": 0.39
+   },
+   "ry_entree": 1.7
+  },
+  "loft": {
+   "note": "canut loft on the slopes of the Croix-Rousse",
+   "adresse": "86 Montée de la Grande Côte, Lyon 1er Arrondissement",
+   "ban": "b70c9d46-a1b3-475a-84fb-ed2a53adcb9f",
+   "angle_plaque": 91.9,
+   "x": -171.34,
+   "z": -847.37,
+   "entree": {
+    "x": -171.0,
+    "z": -847.38,
+    "nx": 1.0,
+    "nz": -0.012,
+    "distance": 0.34
+   },
+   "ry_entree": 1.58
+  },
+  "entrepot": {
+   "note": "no warehouse on the quays of the downloaded area; to place when the Confluence docks are fetched"
+  },
+  "boulange": {
+   "note": "generic interior: every real shop of these types (osm.json, commerces) opens onto it",
+   "types_osm": [
+    {
+     "shop": "bakery"
+    }
+   ],
+   "exemples": [
+    {
+     "nom": "Brioche Dorée",
+     "osm": "node/4879521921",
+     "x": 96.21,
+     "z": 534.33,
+     "y": -0.61,
+     "entree": {
+      "x": 93.31,
+      "z": 533.26,
+      "nx": -0.939,
+      "nz": -0.344,
+      "distance": 3.09
+     },
+     "ry_entree": -1.92
+    },
+    {
+     "nom": "La Mie Câline",
+     "osm": "node/9981108197",
+     "x": 31.65,
+     "z": 568.43,
+     "y": -3.37,
+     "entree": {
+      "x": 28.33,
+      "z": 540.83,
+      "nx": 0.433,
+      "nz": 0.902,
+      "distance": 27.8
+     },
+     "ry_entree": 0.45
+    },
+    {
+     "nom": "Eric Kayser",
+     "osm": "node/6065970594",
+     "x": 135.8,
+     "z": 598.9,
+     "y": -0.09,
+     "entree": {
+      "x": 136.97,
+      "z": 595.92,
+      "nx": 0.366,
+      "nz": -0.93,
+      "distance": 3.2
+     },
+     "ry_entree": 2.77
+    }
+   ]
+  },
+  "pharmacie": {
+   "note": "generic interior: every real shop of these types (osm.json, commerces) opens onto it",
+   "types_osm": [
+    {
+     "amenity": "pharmacy"
+    }
+   ],
+   "exemples": [
+    {
+     "nom": "La Pharmacie",
+     "osm": "node/243510445",
+     "x": 207.4,
+     "z": 625.64,
+     "y": 1.64,
+     "entree": {
+      "x": 208.39,
+      "z": 623.01,
+      "nx": 0.353,
+      "nz": -0.935,
+      "distance": 2.81
+     },
+     "ry_entree": 2.78
+    },
+    {
+     "nom": "Lyon Presqu'île Pharmacie",
+     "osm": "node/273209131",
+     "x": -8.56,
+     "z": 381.39,
+     "y": -0.43,
+     "entree": {
+      "x": -5.72,
+      "z": 381.57,
+      "nx": 0.998,
+      "nz": 0.06,
+      "distance": 2.85
+     },
+     "ry_entree": 1.51
+    },
+    {
+     "nom": "Pharmacie Hôtel Dieu",
+     "osm": "node/2476288492",
+     "x": 194.86,
+     "z": 318.11,
+     "y": -0.26,
+     "entree": {
+      "x": 192.88,
+      "z": 318.09,
+      "nx": -1.0,
+      "nz": -0.009,
+      "distance": 1.98
+     },
+     "ry_entree": -1.58
+    }
+   ]
+  },
+  "tabac": {
+   "note": "generic interior: every real shop of these types (osm.json, commerces) opens onto it",
+   "types_osm": [
+    {
+     "shop": "tobacco"
+    }
+   ],
+   "exemples": [
+    {
+     "nom": "Le diplomate",
+     "osm": "node/4426499990",
+     "x": 53.22,
+     "z": 457.38,
+     "y": -0.18,
+     "entree": {
+      "x": 51.46,
+      "z": 457.31,
+      "nx": -0.999,
+      "nz": -0.043,
+      "distance": 1.76
+     },
+     "ry_entree": -1.61
+    },
+    {
+     "nom": "Tabac de l'Europe",
+     "osm": "node/6065970597",
+     "x": 174.05,
+     "z": 611.73,
+     "y": 0.91,
+     "entree": {
+      "x": 174.23,
+      "z": 611.24,
+      "nx": 0.342,
+      "nz": -0.94,
+      "distance": 0.52
+     },
+     "ry_entree": 2.79
+    },
+    {
+     "nom": "Le République",
+     "osm": "node/6939902785",
+     "x": 195.15,
+     "z": 339.23,
+     "y": -0.14,
+     "entree": {
+      "x": 192.75,
+      "z": 339.22,
+      "nx": -1.0,
+      "nz": -0.004,
+      "distance": 2.4
+     },
+     "ry_entree": -1.57
+    }
+   ]
+  },
+  "fitness": {
+   "note": "generic interior: every real shop of these types (osm.json, commerces) opens onto it",
+   "types_osm": [
+    {
+     "leisure": "fitness_centre"
+    }
+   ],
+   "exemples": [
+    {
+     "nom": "L'Appart Fitness",
+     "osm": "node/6991664062",
+     "x": 113.03,
+     "z": 491.52,
+     "y": -0.52,
+     "entree": {
+      "x": 110.16,
+      "z": 490.4,
+      "nx": -0.932,
+      "nz": -0.363,
+      "distance": 3.08
+     },
+     "ry_entree": -1.94
+    },
+    {
+     "nom": "The New Me",
+     "osm": "node/13059223845",
+     "x": -209.2,
+     "z": 328.62,
+     "y": -1.36,
+     "entree": {
+      "x": -211.19,
+      "z": 327.33,
+      "nx": -0.839,
+      "nz": -0.544,
+      "distance": 2.37
+     },
+     "ry_entree": -2.15
+    },
+    {
+     "nom": "On Air Lyon Cordeliers",
+     "osm": "node/12095049199",
+     "x": 220.88,
+     "z": 168.56,
+     "y": null,
+     "entree": {
+      "x": 223.83,
+      "z": 170.08,
+      "nx": 0.889,
+      "nz": 0.457,
+      "distance": 3.32
+     },
+     "ry_entree": 1.1
+    }
+   ]
+  },
+  "bouchon": {
+   "note": "generic interior: every real shop of these types (osm.json, commerces) opens onto it",
+   "types_osm": [
+    {
+     "cuisine": "lyonnaise"
+    },
+    {
+     "cuisine": "regional;lyonnaise"
+    }
+   ],
+   "exemples": []
+  }
+ }
+}
