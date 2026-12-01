@@ -21,6 +21,10 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   the back behind a glossy pane (`?plat` keeps the walls flat).
 - `src/people.js`: passers-by on the sidewalks along the street facades, with the rig and the
   Rocketbox avatars of the first web game (`web/src/entities/`).
+- `src/traffic.js`: traffic on the real streets (Métropole road sections: one way or two, lanes,
+  speed limits), stopping at the OpenStreetMap traffic lights, queueing, giving way at merges
+  and junctions, braking for the player; the cars of the first web game, as kinematic Jolt
+  boxes (`?sansvoitures` without traffic).
 - `src/markings.js`: road markings on the carriageway: zebra crossings, lane lines, bus lane
   lines and stop lines, from OpenStreetMap and the Métropole's road sections.
 - `src/physics.js`: Jolt world (ground height field, building walls, walker, car).

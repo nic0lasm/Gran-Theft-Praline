@@ -237,6 +237,31 @@ export async function createPhysics() {
     };
   }
 
+  // A box moved by the game (traffic): pushes the player's car and walker,
+  // nothing pushes it. Half extents hw, hh, hl; origin at the box's bottom.
+  function createKinematic(hw, hh, hl) {
+    const shape = new Jolt.RotatedTranslatedShapeSettings(v3(0, hh, 0), Jolt.Quat.prototype.sIdentity(), new Jolt.BoxShapeSettings(v3(hw, hh, hl), 0.05)).Create().Get();
+    const create = new Jolt.BodyCreationSettings(shape, r3(0, -500, 0), Jolt.Quat.prototype.sIdentity(), Jolt.EMotionType_Kinematic, MOVING);
+    const body = bodies.CreateBody(create);
+    Jolt.destroy(create);
+    const id = body.GetID();
+    bodies.AddBody(id, Jolt.EActivation_Activate);
+    const p = r3(0, 0, 0), axis = Jolt.Vec3.prototype.sAxisY();
+    return {
+      // Towards this pose over dt (velocities follow), or there at once.
+      move(x, y, z, yaw, dt) {
+        p.Set(x, y, z);
+        const q = Jolt.Quat.prototype.sRotation(axis, yaw);
+        if (dt > 0) bodies.MoveKinematic(id, p, q, dt);
+        else bodies.SetPositionAndRotation(id, p, q, Jolt.EActivation_Activate);
+      },
+      remove() {
+        bodies.RemoveBody(id);
+        bodies.DestroyBody(id);
+      },
+    };
+  }
+
   // Ray down from (x, yTop, z) against everything static; returns the hit height or null.
   const rayBp = new Jolt.DefaultBroadPhaseLayerFilter(jolt.GetObjectVsBroadPhaseLayerFilter(), MOVING);
   const rayObj = new Jolt.DefaultObjectLayerFilter(jolt.GetObjectLayerPairFilter(), MOVING);
@@ -257,6 +282,7 @@ export async function createPhysics() {
     addBuildings,
     createCharacter,
     createCar,
+    createKinematic,
     groundHeight,
     step(dt) {
       jolt.Step(dt, dt > 1 / 55 ? 2 : 1);

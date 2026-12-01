@@ -18,6 +18,7 @@ import { createFurniture } from './furniture.js';
 import { createMarkings } from './markings.js';
 import { createUpperFacades } from './upper.js';
 import { createPeople } from './people.js';
+import { createTraffic } from './traffic.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -45,6 +46,8 @@ if (!params.has('brut')) tiles.tiles.addEventListener('load-model', ({ scene }) 
 const physics = await createPhysics();
 physics.addGround(city.ground, city.heights);
 physics.addBuildings(city.buildings);
+// ?sansvoitures: no traffic.
+const traffic = params.has('sansvoitures') ? null : await createTraffic(gfx, city, physics);
 
 // --- input ------------------------------------------------------------------
 const keys = new Set();
@@ -216,6 +219,10 @@ function update(dt) {
   tiles.update(mode === 'drive' ? pose.speed : 0);
   upper?.update(gfx.camera.position);
   people.update(dt, playerPos);
+  traffic?.update(dt, playerPos, performance.now() / 1000, {
+    walker: mode === 'walk' ? { x: playerPos.x, z: playerPos.z, r: 1.2, half: 0.4 } : null,
+    car: pose.body.p ? { x: pose.body.p[0], z: pose.body.p[2], r: 1.8, half: 2.1 } : null,
+  });
   pressed.clear();
 }
 
@@ -301,6 +308,7 @@ window.__gtp = {
   markings,
   upper,
   people,
+  traffic,
   get mode() {
     return mode;
   },
