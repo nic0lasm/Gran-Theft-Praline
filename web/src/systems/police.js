@@ -12,7 +12,7 @@ import { rand, dist, clamp, wrapAngle, dampAngle } from '../util.js';
 const UNITS = [0, 1, 2, 3, 4, 5];
 const COP_ACC = [0, 0, 0.18, 0.26, 0.34, 0.42];
 // Intervention group (5 stars): dark kit, helmets, rifles.
-const SWAT_OUTFIT = { ...COP_OUTFIT, top: 0x23272e, bottom: 0x1d2026, hat: 0x15171b, shoes: 0x0b0b0b };
+const SWAT_OUTFIT = { ...COP_OUTFIT, role: 'swat', top: 0x23272e, bottom: 0x1d2026, hat: 0x15171b, shoes: 0x0b0b0b };
 
 export class PoliceSystem {
   constructor(game) {
