@@ -14,7 +14,8 @@ import { createStreet } from './street.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-const TILES_URL = params.get('tiles') || new URL('../tiles/bellecour/tileset.json', location.href).href;
+// Tiles next to the game (tuiles/<zone>/), served apart from the build.
+const TILES_URL = params.get('tiles') || new URL(`${import.meta.env.BASE_URL}tuiles/bellecour/tileset.json`, location.href).href;
 
 // Spawn of the game: rue de la République between the Fnac and the McDonald's,
 // looking down the street towards Place Bellecour.

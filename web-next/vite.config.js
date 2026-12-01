@@ -5,14 +5,14 @@ import { defineConfig } from 'vite';
 const REPO = path.resolve(import.meta.dirname, '..');
 const TILES = path.join(REPO, 'assets/geo/processed/photomesh');
 
-// In development, /tiles/<zone>/… is served from the converted photomesh
+// In development, /tuiles/<zone>/… is served from the converted photomesh
 // (tools/photomesh, kept out of Git and out of the build). In production the
 // same files are published next to the game by the site.
 function serveTiles() {
   return {
     name: 'serve-photomesh-tiles',
     configureServer(server) {
-      server.middlewares.use('/tiles', (req, res, next) => {
+      server.middlewares.use('/tuiles', (req, res, next) => {
         const [zone, ...rest] = decodeURIComponent(req.url.split('?')[0]).split('/').filter(Boolean);
         const file = path.join(TILES, zone || '', 'tiles', ...rest);
         if (!file.startsWith(TILES) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return next();

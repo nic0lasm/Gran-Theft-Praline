@@ -14,7 +14,7 @@ import solMetaUrl from '../../assets/geo/lyon-reel/bellecour/sol.json?url';
 import treesUrl from '../../assets/geo/lyon-reel/bellecour/arbres.json?url';
 
 // Ground textures (Poly Haven, CC0) in public/, next to the page.
-const TEX = new URL('textures/ground/', location.href).href;
+const TEX = new URL(`${import.meta.env.BASE_URL}textures/ground/`, location.href).href;
 
 // Surface codes of sol.json grouped by the ground material we draw.
 const ASPHALT = [1, 9, 16, 17];
