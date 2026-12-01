@@ -743,6 +743,7 @@ export class World {
         sign.position.set(p.x - poi.nx * 0.9, 4.6, p.z - poi.nz * 0.9);
         sign.lookAt(sign.position.x + poi.nx, 4.6, sign.position.z + poi.nz);
         this.scene.add(sign);
+        poi.sign = sign;
       }
     }
   }

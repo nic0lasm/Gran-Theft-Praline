@@ -650,6 +650,7 @@ export class Phone {
     this.para(formatMoney(g.money), 'ph-balance');
     if (!this.ledger.length) this.para('Aucune opération récente.');
     for (const l of this.ledger.slice(0, 6)) this.row(l.amount > 0 ? 'Crédit' : 'Débit', l.at, `${l.amount > 0 ? '+' : '−'}${formatMoney(Math.abs(l.amount))}`, null, l.amount > 0 ? 'plus' : 'minus');
+    if (g.stash) this.para(`Coffre de la planque : ${formatMoney(g.stash)}`, 'ph-stats');
     const s = g.stats;
     this.para(`Pralines : ${g.save.pralines.length} / ${PRALINE_COUNT} · Missions : ${Math.min(g.missions.index, MISSIONS.length)} / ${MISSIONS.length}`, 'ph-stats');
     this.para(`Voitures volées : ${s.cars || 0} · Forme : ${Math.round(s.fitness || 0)} % · Livraisons : ${this.deliveries}`, 'ph-stats');

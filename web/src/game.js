@@ -64,7 +64,8 @@ export class Game {
     this.paused = false;
     this.pauseReason = null;
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
-    this.save = { pralines: [] };
+    this.save = { pralines: [], outfits: [] };
+    this.stash = 0; // money in the hideout's safe (kept on death or arrest)
     this.god = false;
     addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
@@ -131,6 +132,8 @@ export class Game {
     if (data) {
       this.money = data.money || 0;
       this.save.pralines = data.pralines || [];
+      this.save.outfits = data.outfits || [];
+      this.stash = data.stash || 0;
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -140,6 +143,8 @@ export class Game {
     } else {
       this.money = 250;
       this.save.pralines = [];
+      this.save.outfits = [];
+      this.stash = 0;
       this.sky.time = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -159,7 +164,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }

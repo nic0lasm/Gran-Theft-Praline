@@ -195,6 +195,8 @@ export class PickupSystem {
   nearShop() {
     const pl = this.game.player;
     for (const m of this.markers) {
+      // The Arsenal and the hideout now have a door: the counter and the bed are inside.
+      if (this.game.interiors && this.game.interiors.lieux.has(m.id)) continue;
       const r = m.id === 'peinture' || m.id === 'garage' ? 4.5 : 2.2;
       if (dist(pl.x, pl.z, m.poi.x, m.poi.z) < r) return m;
     }

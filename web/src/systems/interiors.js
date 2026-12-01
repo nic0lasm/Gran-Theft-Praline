@@ -15,6 +15,7 @@ import { INTERIORS } from './interiorDefs.js';
 import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js';
 import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
 import { APPARTS } from './appartDefs.js';
+import { LIEUX } from './lieuxDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -518,7 +519,10 @@ export class InteriorSystem {
     this.stolen = [];
     this.orders = [];
     const world = game.world;
-    INTERIORS.forEach((def, i) => {
+    // Brand shops, then the places of the story (one door each).
+    this.lieux = new Set(); // POIs whose shop is now inside
+    const own = [...INTERIORS, ...LIEUX];
+    own.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
       B.dress();
@@ -526,14 +530,21 @@ export class InteriorSystem {
       const door = this.placeDoor(def);
       if (!door) return;
       this.shops.push({ def, B, door, index: i });
+      if (def.street.poi) {
+        // The place's marker, name sign, map label and missions move to its door.
+        const poi = world.pois[def.street.poi];
+        this.lieux.add(def.street.poi);
+        Object.assign(poi, { x: door.x, z: door.z, nx: door.nx, nz: door.nz });
+        this.moveSign(def.street.poi, def.street.facade === 'door' ? 4.6 : 5.05);
+      }
     });
     // Ordinary buildings: many street doors share a few interiors.
     const rooms = [...GENERIC, ...QUARTIER, ...APPARTS].map((def, k) => {
-      const B = new RoomBuilder(this, def, INTERIORS.length + k);
+      const B = new RoomBuilder(this, def, own.length + k);
       def.build(B, this);
       B.dress();
       game.scene.add(B.group);
-      return { def, B, index: INTERIORS.length + k };
+      return { def, B, index: own.length + k };
     });
     this.placeGenericDoors(rooms);
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
@@ -553,7 +564,8 @@ export class InteriorSystem {
     const counts = { boulange: 0, pharmacie: 0, tabac: 0, fitness: 0 };
     const caps = { boulange: 8, pharmacie: 5, tabac: 7, fitness: 4 };
     const fronts = {};
-    for (let tries = 0; tries < 12000 && this.shops.length < INTERIORS.length + 70; tries++) {
+    const base = this.shops.length;
+    for (let tries = 0; tries < 12000 && this.shops.length < base + 70; tries++) {
       const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 430;
       const ix = g.ix(bc.x + Math.cos(a) * r), iz = g.iz(bc.z + Math.sin(a) * r);
       if (g.typeI(ix, iz) !== T.OPEN) continue;
@@ -712,46 +724,194 @@ export class InteriorSystem {
   // Find the street door of a shop and dress the facade with its brand.
   placeDoor(def) {
     const g = this.game.grid, world = this.game.world;
-    let p, nx, nz;
+    let p, nx, nz, label;
     if (def.street.at === 'pavilion') {
       const pv = world.bellecour.pavilion;
       p = { x: pv.x, z: pv.z }; nx = pv.nx; nz = pv.nz;
     } else {
-      p = g.findNearest(def.street.x, def.street.z, (t, ix, iz) => {
+      const fw = def.street.facade === 'door' ? 2.3 : def.street.width || 9;
+      const pavement = (t, ix, iz) => {
         const db = g.distBuild[iz * g.w + ix];
         return t === T.OPEN && db >= 1 && db <= 1.5 && g.typeI(ix + 1, iz) !== T.ROAD && g.typeI(ix - 1, iz) !== T.ROAD;
-      }, 40);
-      if (!p) return null;
-      const gx = g.distB(p.x + 1, p.z) - g.distB(p.x - 1, p.z);
-      const gz = g.distB(p.x, p.z + 1) - g.distB(p.x, p.z - 1);
-      const l = Math.hypot(gx, gz) || 1;
-      nx = gx / l; nz = gz / l;
-      // Snap the normal to the nearest axis: facades here are near-orthogonal.
-      if (Math.abs(nx) > Math.abs(nz)) { nx = Math.sign(nx); nz = 0; } else { nz = Math.sign(nz); nx = 0; }
-      const wallD = Math.max(0.3, g.rayDistance(p.x, p.z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
+      };
+      // Outward normal from the building-distance gradient, snapped to an
+      // axis (facades here are near-orthogonal).
+      const normal = (q) => {
+        const gx = g.distB(q.x + 1, q.z) - g.distB(q.x - 1, q.z);
+        const gz = g.distB(q.x, q.z + 1) - g.distB(q.x, q.z - 1);
+        return Math.abs(gx) > Math.abs(gz) ? [Math.sign(gx) || 1, 0] : [0, Math.sign(gz) || 1];
+      };
+      let f = null;
+      if (def.street.poi) {
+        // Next to a place of the story: on its facade, slid along it by
+        // `shift`, then a little further until the wall behind is flat. The
+        // facade meshes do not follow the 1 m grid and have ground-floor
+        // relief, so the visible wall is found with rays (facadeDistance).
+        const poi = world.pois[def.street.poi];
+        if (!poi) return null;
+        label = poi.name;
+        const [ax, az] = Math.abs(poi.nx) > Math.abs(poi.nz) ? [Math.sign(poi.nx), 0] : [0, Math.sign(poi.nz)];
+        const sh = def.street.shift || 0;
+        let best = null;
+        for (const extra of [0, 1, -1, 2, -2, 3, -3, 4, 5, 6]) {
+          const k = sh + Math.sign(sh || 1) * extra;
+          if (sh && Math.abs(k) < 4.6) continue; // keep clear of the mission marker
+          const q = g.findNearest(poi.x - az * k, poi.z + ax * k, pavement, 4);
+          if (!q) continue;
+          const [qx, qz] = normal(q);
+          const fd = this.facadeDistance(q.x, q.z, qx, qz, fw / 2 - 0.15);
+          if (!fd) continue;
+          const score = fd.spread + (9 - fd.hits) * 0.5;
+          if (!best || score < best.score) best = { q, qx, qz, fd, score };
+          if (score < 0.3) break;
+        }
+        if (!best) return null;
+        p = best.q; nx = best.qx; nz = best.qz; f = best.fd;
+      } else {
+        p = g.findNearest(def.street.x, def.street.z, pavement, 40);
+        if (!p) return null;
+        [nx, nz] = normal(p);
+      }
+      let wallD = Math.max(0.3, g.rayDistance(p.x, p.z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
+      let frontD = wallD - 0.04;
+      if (def.street.poi) {
+        // A shopfront box (a Lyon "devanture") standing out from the wall.
+        if (f) {
+          frontD = f.min - 0.04;
+          wallD = f.max;
+          this.devanture(p, nx, nz, frontD, f.max - f.min + 0.1, fw, def.street.facade === 'door' ? 3.75 : 4.3, BRANDS[def.brand].window.frame);
+        }
+      }
+      if (def.street.facade === 'door') {
+        // A plain carriage door (the hideout): no shop window, no sign.
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.6), new THREE.MeshStandardMaterial({ map: carriageDoor(2), roughness: 0.6 }));
+        door.position.set(p.x - nx * frontD, 1.8, p.z - nz * frontD);
+        door.lookAt(door.position.x + nx, 1.8, door.position.z + nz);
+        this.game.scene.add(door);
+        p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
+        return this.doorRing(def, p, nx, nz, label);
+      }
       const sf = shopfrontTexture(def.brand, def.id.length * 7);
       const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
       mat.userData.nightK = 1.2;
       this.game.world.nightMaterials.push(mat);
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(def.street.width || 9, 4.2), mat);
-      front.position.set(p.x - nx * (wallD - 0.04), 2.1, p.z - nz * (wallD - 0.04));
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(fw, 4.2), mat);
+      front.position.set(p.x - nx * frontD, 2.1, p.z - nz * frontD);
       front.lookAt(front.position.x + nx, 2.1, front.position.z + nz);
       this.game.scene.add(front);
       // A projecting blade sign, lit.
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: BRANDS[def.brand].color, emissive: BRANDS[def.brand].color, emissiveIntensity: 0.35 }));
       const side = (def.street.width || 9) / 2 + 0.3;
-      blade.position.set(p.x - nx * (wallD - 0.5) + nz * side, 4.9, p.z - nz * (wallD - 0.5) - nx * side);
+      blade.position.set(p.x - nx * (frontD - 0.46) + nz * side, 4.9, p.z - nz * (frontD - 0.46) - nx * side);
       blade.lookAt(blade.position.x + nz, 4.9, blade.position.z - nx);
       blade.rotation.y += Math.PI / 2;
       this.game.scene.add(blade);
       p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
     }
-    // Door mat ring in the brand colour.
+    return this.doorRing(def, p, nx, nz, label);
+  }
+
+  // Distance from a pavement point to the visible facade behind it (rays at
+  // three heights across the width): nearest and farthest surface.
+  facadeDistance(x, z, nx, nz, half) {
+    const targets = this.nearFacade(x, z);
+    const rc = new THREE.Raycaster();
+    rc.far = 5;
+    // Rays start a metre out in the street, in case the wall steps forward.
+    const o = new THREE.Vector3(), d = new THREE.Vector3(-nx, 0, -nz);
+    let min = Infinity, max = 0, hits = 0;
+    for (const s of [-half, 0, half]) {
+      for (const y of [0.8, 2.0, 3.4]) {
+        rc.set(o.set(x + nx - nz * s, y, z + nz + nx * s), d);
+        const hit = rc.intersectObjects(targets, false)[0];
+        if (hit) { hits++; min = Math.min(min, hit.distance - 1); max = Math.max(max, hit.distance - 1); }
+      }
+    }
+    return hits ? { min, max: Math.min(max, min + 0.8), spread: max - min, hits } : null;
+  }
+
+  // Everything solid in the city around (x, z): small meshes as they are,
+  // and the triangles of the big merged ones (buildings) cut out to a box,
+  // so that a few rays do not walk the whole city.
+  nearFacade(x, z, R = 16) {
+    if (!this.facadeMeshes) {
+      this.game.scene.updateMatrixWorld(true);
+      this.facadeMeshes = [];
+      this.game.scene.traverse((o) => { if (o.isMesh && !o.isSprite && o.material && !o.material.transparent) this.facadeMeshes.push(o); });
+      this.facadeCache = new Map();
+      this.facadeMat = new THREE.MeshBasicMaterial();
+    }
+    const key = `${Math.round(x / 8)},${Math.round(z / 8)}`;
+    if (this.facadeCache.has(key)) return this.facadeCache.get(key);
+    const area = new THREE.Box3(new THREE.Vector3(x - R, -1, z - R), new THREE.Vector3(x + R, 40, z + R));
+    const bb = new THREE.Box3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const out = [];
+    for (const m of this.facadeMeshes) {
+      const geo = m.geometry;
+      if (!geo || !geo.attributes.position) continue;
+      if (m.isInstancedMesh) { out.push(m); continue; }
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      if (!bb.copy(geo.boundingBox).applyMatrix4(m.matrixWorld).intersectsBox(area)) continue;
+      const pos = geo.attributes.position, idx = geo.index;
+      const n = (idx ? idx.count : pos.count) / 3;
+      if (n < 3000) { out.push(m); continue; }
+      const keep = [];
+      for (let t = 0; t < n; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld);
+        b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld);
+        c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+        if (Math.max(a.x, b.x, c.x) < area.min.x || Math.min(a.x, b.x, c.x) > area.max.x) continue;
+        if (Math.max(a.z, b.z, c.z) < area.min.z || Math.min(a.z, b.z, c.z) > area.max.z) continue;
+        keep.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      }
+      if (!keep.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+      out.push(new THREE.Mesh(g, m.material.side === THREE.DoubleSide ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }) : this.facadeMat));
+    }
+    this.facadeCache.set(key, out);
+    return out;
+  }
+
+  // The returns and cornice of a shopfront standing out from the wall.
+  devanture(p, nx, nz, frontD, depth, w, h, color) {
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });
+    const cx = p.x - nx * (frontD + depth / 2), cz = p.z - nz * (frontD + depth / 2);
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    g.rotation.y = Math.atan2(nx, nz); // local z: out to the street, local x: along the facade
+    for (const s of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.12, h, depth), m);
+      r.position.set(s * (w / 2 + 0.06), h / 2, 0);
+      g.add(r);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36, 0.16, depth + 0.14), m);
+    top.position.set(0, h + 0.02, 0.07);
+    g.add(top);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.game.scene.add(g);
+  }
+
+  // Put the POI's name sign on the visible facade (see facadeDistance).
+  moveSign(id, y) {
+    const poi = this.game.world.pois[id];
+    if (!poi || !poi.sign) return;
+    const ax = Math.abs(poi.nx) > Math.abs(poi.nz);
+    const nx = ax ? Math.sign(poi.nx) : 0, nz = ax ? 0 : Math.sign(poi.nz);
+    const f = this.facadeDistance(poi.x, poi.z, nx, nz, 1.8);
+    const d = f ? f.min - 0.22 : 0.9;
+    poi.sign.position.set(poi.x - nx * d, y, poi.z - nz * d);
+    poi.sign.lookAt(poi.sign.position.x + nx, poi.sign.position.y, poi.sign.position.z + nz);
+  }
+
+  // Door mat ring in the brand colour.
+  doorRing(def, p, nx, nz, label) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: BRANDS[def.brand].color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(p.x, 0.04, p.z);
     this.game.scene.add(ring);
-    return { x: p.x, z: p.z, nx, nz, ring };
+    return { x: p.x, z: p.z, nx, nz, ring, label };
   }
 
   get inside() { return !!this.current; }

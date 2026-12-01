@@ -426,6 +426,7 @@ export class MissionSystem {
       const p = this.giver;
       if (dist(pl.x, pl.z, p.x, p.z) < 2.5 && !pl.vehicle && !pl.dead) {
         if (g.police.wanted > 0) g.hud.help('Semez d’abord la police avant de voir Tatie Rose.');
+        else if (g.interiors.lieux.has('tatie')) { /* the mission is given inside the pâtisserie */ }
         else {
           g.hud.help(`E : mission « ${MISSIONS[this.index].title} »`);
           if (g.input.hit('KeyE')) this.start(this.index);

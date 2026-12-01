@@ -186,6 +186,39 @@ export const BRANDS = {
     },
     window: { frame: '#212121', glow: '#e6f4ff', accent: '#ffc400' },
   },
+  // The places of the story (see lieuxDefs.js).
+  planque: {
+    name: 'Planque', short: 'Planque', color: '#2e7d32', icon: '⌂', iconColor: '#fff', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1b1f23'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ff4fa3'; fitText(ctx, 'Praline', w - 60, 'italic bold $px Georgia, serif', h * 0.62);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Praline', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#30353a', glow: '#ffd9a0', accent: '#2e7d32' },
+  },
+  patisserie: {
+    name: 'Pâtisserie Tatie Rose', short: 'Tatie Rose', color: '#c2185b', icon: '♥', iconColor: '#fff', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#ad1457'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f8bbd0'; ctx.fillRect(0, h - 12, w, 6); ctx.fillRect(0, 6, w, 6);
+      ctx.fillStyle = '#fff3fa'; fitText(ctx, 'Pâtisserie Tatie Rose', w - 80, 'italic bold $px Georgia, serif', h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Pâtisserie Tatie Rose', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#ad1457', glow: '#ffe3ee', accent: '#e0559a' },
+  },
+  arsenal: {
+    name: 'L’Arsenal du Rhône', short: 'Arsenal', color: '#37474f', icon: '✚', iconColor: '#ffc107', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#263238'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#ffc107'; ctx.lineWidth = 6; ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = '#ffc107'; fit(ctx, 'L’ARSENAL DU RHÔNE · ARMURERIE · STAND DE TIR', w - 80, h * 0.36);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('L’ARSENAL DU RHÔNE · ARMURERIE · STAND DE TIR', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#263238', glow: '#fff4e0', accent: '#ffc107' },
+  },
 };
 
 export function signTexture(id, w = 1024, h = 192) {

@@ -1015,3 +1015,5 @@ function studio() {
 }
 
 export const APPARTS = [loftCanut(), haussmann(), studio()];
+
+export { flatFront, sleepAt, cat, walkCat, playNotes, onSeat };

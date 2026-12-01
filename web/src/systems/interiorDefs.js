@@ -871,11 +871,14 @@ function starbucksMenu(s) {
 function fittingRoom(s) {
   const g = s.game, pl = g.player;
   g.hud.shop('Cabine d’essayage', 'Un nouveau look… et la police ne vous reconnaît plus.', OUTFITS.map((o) => ({
-    label: o.label, price: o.price,
+    label: o.label, price: (g.save.outfits || []).includes(o.id) ? 0 : o.price,
     action: () => {
-      if (g.money < o.price) { g.hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
-      g.addMoney(-o.price);
-      if (o.price) g.audio.cash();
+      const owned = g.save.outfits || (g.save.outfits = []);
+      const price = owned.includes(o.id) ? 0 : o.price;
+      if (g.money < price) { g.hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
+      g.addMoney(-price);
+      if (price && !owned.includes(o.id)) owned.push(o.id); // it waits in the wardrobe of the hideout
+      if (price) g.audio.cash();
       g.hud.closeShop();
       s.doAction('Vous vous changez dans la cabine…', 2.5, () => {
         pl.setOutfit(o.outfit);
@@ -926,4 +929,4 @@ function selfCheckout(s) {
   ]);
 }
 
-export { revealPralines, signTexture, table, chair, dining, shelf, screen, toilets, propGroup, coffeeCup, laptop, signLabel, hangGarment };
+export { revealPralines, signTexture, table, chair, dining, shelf, screen, toilets, propGroup, coffeeCup, laptop, signLabel, hangGarment, mannequin };

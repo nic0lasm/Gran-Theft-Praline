@@ -1466,4 +1466,4 @@ export const QUARTIER_NAMES = {
   fitness: ['Gym des Gones', 'Fourvière Fitness', 'Praline Power Club', 'Le Ring des Canuts'],
 };
 
-export { inst, hplane, glowMat, repeatTex, glass, menu, consume, onMachine, pastryGeos };
+export { inst, hplane, glowMat, repeatTex, glass, menu, consume, onMachine, pastryGeos, pastryTray };
