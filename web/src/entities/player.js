@@ -162,7 +162,6 @@ export class Player {
     if (v.police) { const i = g.police.units.indexOf(v); if (i >= 0) g.police.units.splice(i, 1); v.police = false; v.siren = false; }
     this.vehicle = v;
     this.lastVehicle = v;
-    this.h.root.visible = false;
     g.audio.door();
     g.stats.cars++;
     g.events.emit('enterVehicle', v);
@@ -187,6 +186,8 @@ export class Player {
     this.heading = v.heading;
     v.driver = null;
     this.vehicle = null;
+    g.scene.add(this.h.root);
+    this.h.root.rotation.set(0, this.heading, 0);
     this.h.root.visible = true;
     g.audio.door();
     g.events.emit('exitVehicle', v);
@@ -224,6 +225,12 @@ export class Player {
       this.h.animate(dt, 0, 'dead');
       return;
     }
+    if (!this.vehicle && this.h.root.parent !== g.scene) {
+      // Back on foot without going through the door (respawn, teleport).
+      g.scene.add(this.h.root);
+      this.h.root.rotation.set(0, this.heading, 0);
+      this.h.root.visible = true;
+    }
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     for (let k = 1; k <= 4; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) this.weapon = id; }
     if (this.vehicle) this.updateDriving(dt);
@@ -247,6 +254,10 @@ export class Player {
     g.audio.engine(true, Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed), Math.abs(controls.throttle));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
+    if (this.vehicle) {
+      v.seat(this.h, 0, dt);
+      this.h.gun.visible = false;
+    }
   }
 
   // Change clothes (fitting room, staff uniform): rebuild the body.

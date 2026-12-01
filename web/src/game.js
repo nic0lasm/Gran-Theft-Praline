@@ -21,6 +21,7 @@ import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
 import { WeatherSystem } from './systems/weather.js';
 import { buildLampMap } from './world/groundDetail.js';
+import { updateHeadlightFX } from './entities/carModels.js';
 import { dist, rand, formatMoney } from './util.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
@@ -77,6 +78,10 @@ export class Game {
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
     const w = this.weather, wo = this.world;
+    // The player's car lights the street for real at night (one spot light,
+    // always present so shaders never recompile).
+    this.headSpot = new THREE.SpotLight(0xfff2dc, 0, 55, 0.5, 0.55, 1.3);
+    this.scene.add(this.headSpot, this.headSpot.target);
     this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // Spawn point: Place Bellecour, facing Louis XIV.
     const bc = this.world.bellecourCenter;
@@ -156,6 +161,16 @@ export class Game {
   addVehicle(v) {
     this.vehicles.push(v);
     this.scene.add(v.mesh);
+  }
+
+  updateHeadSpot() {
+    const v = this.player.vehicle, s = this.headSpot;
+    const on = v && !v.dead && !v.def.bike && !this.interior && this.sky.night > 0.15;
+    s.intensity = on ? 90 * this.sky.night : 0;
+    if (!on) return;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    s.position.set(v.x + fx * (v.halfL + 0.2), 0.75, v.z + fz * (v.halfL + 0.2));
+    s.target.position.set(v.x + fx * 22, 0, v.z + fz * 22);
   }
 
   removeVehicle(v) {
@@ -359,6 +374,8 @@ export class Game {
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
     this.weather.update(dt);
+    updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
+    this.updateHeadSpot();
     const st = this.sky.update(dt, this.player);
     if (this.interior) { const k = this.interior.B.lightsOff ? 0.05 : 1; this.sky.hemi.intensity *= 0.3 * k; this.sky.sun.intensity *= 0.2 * k; }
     this.world.setNight(st.night);

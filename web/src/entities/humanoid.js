@@ -309,6 +309,7 @@ export class Humanoid {
     this.head.rotation.y = s * amp * 0.06;
     this.head.rotation.x = 0;
     this.torso.scale.y = 1 + (amp ? 0 : Math.sin(this.breath) * 0.006);
+    this.torso.rotation.x = 0;
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.4; alz = -0.45; el = -0.5; }
@@ -316,7 +317,16 @@ export class Humanoid {
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
     else if (state === 'dead') { al = -2.8; ar = -2.6; el = er = -0.2; this.legL.rotation.x = 0.1; this.legR.rotation.x = -0.15; this.kneeL.rotation.x = 0.2; this.kneeR.rotation.x = 0.05; }
-    if (state === 'sit') {
+    if (state === 'drive') {
+      // Seated at the wheel: legs forward, hands on the rim, turning with it.
+      const st = this.steer || 0;
+      this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = -0.12;
+      this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
+      al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
+      this.head.rotation.y = st * 0.4;
+    } else if (state === 'sit') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
       this.kneeL.rotation.x = this.kneeR.rotation.x = Math.PI / 2 - 0.1;

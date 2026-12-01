@@ -74,6 +74,11 @@ export class Vehicle {
     this.lightB = m.lightB;
     this.wheels = m.wheels;
     this.frontWheels = m.frontWheels;
+    this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.78, z: -0.25 }, { x: 0, y: 0.86, z: -0.7 }] : null);
+    this.wipers = m.wipers || [];
+    this.lamps = m.lamps || null;
+    this.wipeT = 0;
+    this.wipeRate = 0.85 + Math.random() * 0.3;
     // Suspension state: pitch and roll of the body on its springs, heave.
     this.pitch = 0; this.pitchV = 0; this.roll = 0; this.rollV = 0; this.heave = 0; this.heaveV = 0;
     this.prevVF = 0; this.prevVS = 0;
@@ -196,14 +201,39 @@ export class Vehicle {
     this.bodyMat = sharedMat.burnt;
   }
 
-  // Visual update: wheels, lights.
+  // Occupants sit in the seats as children of the chassis, so they follow
+  // the suspension. Vans (no modelled cabin) keep them out of sight.
+  seat(h, idx, dt = 0) {
+    const s = this.seats && this.seats[Math.min(idx, this.seats.length - 1)];
+    const r = h.root;
+    if (!s || this.dead) { r.visible = false; return; }
+    if (r.parent !== this.chassis) this.chassis.add(r);
+    r.visible = true;
+    r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
+    r.rotation.set(0, 0, 0);
+    h.steer = idx === 0 ? this.steerAngle : 0;
+    h.animate(dt, 0, 'drive');
+  }
+
+  // Visual update: wheels, lights, wipers.
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
     for (const w of this.wheels) w.rotation.x += (vF / 0.34) * dt;
     for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    // Lights only on cars with someone at the wheel.
+    const on = !this.dead && !!this.driver;
     if (this.headMat) {
-      this.headMat.emissiveIntensity = this.dead ? 0 : 0.2 + night * 2.5;
-      this.tailMat.emissiveIntensity = this.dead ? 0 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
+      this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
+      this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
+    }
+    if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15;
+    if (this.wipers.length) {
+      // Sweep while it rains, then finish the stroke and park.
+      const raining = WEATHER.rain > 0.08 && on;
+      if (raining) this.wipeT += dt * (0.55 + 0.9 * WEATHER.rain) * this.wipeRate;
+      else if (this.wipeT % 1 > 0.02) this.wipeT = Math.min(Math.ceil(this.wipeT), this.wipeT + dt * 1.2);
+      const a = 1.75 * (0.5 - 0.5 * Math.cos(this.wipeT * Math.PI * 2));
+      for (const w of this.wipers) w.rotation.y = a;
     }
     if (this.lightA) {
       const on = this.siren && !this.dead;

@@ -8,6 +8,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export const CAR_MAT = {
   glass: new THREE.MeshPhysicalMaterial({ color: 0x0e1620, roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 }),
+  // Tinted see-through glass for cars with a modelled cabin.
+  glassSee: new THREE.MeshPhysicalMaterial({ color: 0x0b1015, roughness: 0.04, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2, transparent: true, opacity: 0.74 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.6, metalness: 0.1 }),
   trim: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.35, metalness: 0.3 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 }),
@@ -101,7 +103,7 @@ export function buildCar(def, paintMat, opts = {}) {
   lower.lineTo(wz - arch, bottom);
   lower.absarc(wz, R, arch, Math.PI, 0, true);
   lower.lineTo(L / 2 - 0.12, bottom);
-  let beltY;
+  let beltY, cab = null;
   if (def.van) {
     const Hc = H - 0.02;
     lower.quadraticCurveTo(L / 2, bottom, L / 2, bottom + 0.15);
@@ -115,6 +117,7 @@ export function buildCar(def, paintMat, opts = {}) {
     lower.quadraticCurveTo(-L / 2, bottom, -L / 2 + 0.12, bottom);
     paint.push(extrudeSide(lower, W, 0.07));
     beltY = 1.18;
+    cab = { wsBase: [L / 2 - 0.42, 1.24], wsTop: [L / 2 - 0.98, Hc - 0.16] };
     // Cab glass: windscreen and the front side windows (slightly wider than the body).
     const gl = new THREE.Shape();
     gl.moveTo(L / 2 - 0.42, 1.24);
@@ -137,6 +140,7 @@ export function buildCar(def, paintMat, opts = {}) {
     const P = PROFILES[def.profile] || PROFILES.sedan;
     beltY = P.belt;
     const wsZ = L / 2 - P.ws, rfZ = L / 2 - P.rf, rbZ = -L / 2 + P.rb, rwZ = -L / 2 + P.rw;
+    cab = { wsBase: [wsZ, P.belt], wsTop: [rfZ, H], front: wsZ, rf: rfZ, rw: rwZ, belt: P.belt, hipY: Math.min(0.58, H - 0.9) };
     lower.quadraticCurveTo(L / 2, bottom, L / 2, bottom + 0.12);
     lower.lineTo(L / 2, P.hoodY - 0.12);
     lower.quadraticCurveTo(L / 2, P.hoodY, L / 2 - 0.25, P.hoodY + 0.02);
@@ -188,8 +192,6 @@ export function buildCar(def, paintMat, opts = {}) {
       // Side skirt.
       dark.push(boxAt(0.03, 0.06, wz * 2 - arch * 2 - 0.05, s * (W / 2 + 0.03), bottom + 0.04, 0));
     }
-    // Windscreen wipers.
-    for (const s of [-0.25, 0.2]) trim.push(boxAt(0.5, 0.015, 0.02, s * W, P.belt + 0.03, wsZ - 0.06, 0, 0.15, 0));
   }
   // Bumpers, grille, under-tray.
   for (const s of [1, -1]) {
@@ -202,6 +204,30 @@ export function buildCar(def, paintMat, opts = {}) {
   // Exhaust.
   chrome.push(placed(new THREE.CylinderGeometry(0.04, 0.04, 0.18, 10), W * 0.3, bottom + 0.02, -L / 2 - 0.02, Math.PI / 2, 0, 0));
 
+  // Cabin seen through the glass: the body top inside the greenhouse is
+  // covered in dark trim (the footwells read as shadow), seat backs with
+  // headrests, a rear bench, the dashboard, steering wheel and mirror.
+  let seats = null;
+  if (cab && cab.front !== undefined) {
+    const cw = W * 0.8, hip = cab.hipY, fz = cab.front - 0.95, rz = fz - 0.95, sx = W * 0.22;
+    // (The bevelled body top sits about 5 cm above the belt line.)
+    dark.push(boxAt(cw, 0.012, cab.front - cab.rw - 0.05, 0, cab.belt + 0.058, (cab.front + cab.rw) / 2));
+    for (const s of [1, -1]) {
+      dark.push(boxAt(0.46, 0.66, 0.12, s * sx, hip + 0.27, fz - 0.24, -0.17));
+      dark.push(boxAt(0.24, 0.17, 0.1, s * sx, hip + 0.68, fz - 0.31, -0.17));
+    }
+    seats = [{ x: sx, y: hip, z: fz }, { x: -sx, y: hip, z: fz }];
+    if (rz - 0.3 > cab.rw) {
+      dark.push(boxAt(cw * 0.95, 0.58, 0.12, 0, hip + 0.22, rz - 0.26, -0.22));
+      for (const s of [1, -1]) dark.push(boxAt(0.22, 0.15, 0.09, s * sx, hip + 0.6, rz - 0.33, -0.22));
+      seats.push({ x: sx, y: hip, z: rz }, { x: -sx, y: hip, z: rz });
+    }
+    dark.push(boxAt(cw, 0.12, 0.32, 0, cab.belt + 0.07, cab.front - 0.34));
+    dark.push(placed(new THREE.TorusGeometry(0.16, 0.02, 6, 16), sx, cab.belt + 0.1, cab.front - 0.52, 0.41, 0, 0));
+    dark.push(boxAt(0.05, 0.05, 0.2, sx, cab.belt + 0.08, cab.front - 0.43, 0.4));
+    dark.push(boxAt(0.2, 0.06, 0.025, 0, H - 0.14, cab.rf - 0.06));
+  }
+
   const mk = (list, mat, cast = true) => {
     if (!list.length) return null;
     const m = new THREE.Mesh(mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })), mat);
@@ -210,7 +236,7 @@ export function buildCar(def, paintMat, opts = {}) {
     chassis.add(m);
     return m;
   };
-  const parts = [mk(paint, paintMat), mk(glass, CAR_MAT.glass), mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome)].filter(Boolean);
+  const parts = [mk(paint, paintMat), mk(glass, seats ? CAR_MAT.glassSee : CAR_MAT.glass), mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome)].filter(Boolean);
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.1, metalness: 0.3 });
@@ -226,6 +252,49 @@ export function buildCar(def, paintMat, opts = {}) {
   const tail = new THREE.Mesh(mergeGeometries(tl), tailMat);
   chassis.add(head, tail);
   parts.push(head, tail);
+
+  // Wipers: two blades on pivots at the base of the windscreen, sweeping in
+  // the plane of the glass.
+  const wipers = [];
+  if (cab) {
+    const [bz, by] = cab.wsBase, [tz, ty] = cab.wsTop;
+    const u = new THREE.Vector3(0, ty - by, tz - bz).normalize();
+    const n = new THREE.Vector3(0, -u.z, u.y);
+    const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3().crossVectors(X, n);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, n, Z));
+    const len = W * 0.36;
+    for (const px of [-0.42 * W, 0.02 * W]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(px, by + 0.035, bz - 0.05).addScaledVector(n, 0.015).addScaledVector(u, 0.04);
+      pivot.quaternion.copy(q);
+      const arm = new THREE.Group();
+      arm.add(new THREE.Mesh(wiperGeo(len), CAR_MAT.trim));
+      pivot.add(arm);
+      chassis.add(pivot);
+      wipers.push(arm);
+    }
+  }
+
+  // Headlights at night: a pool of light on the road (on the body group,
+  // so it stays on the ground) and two soft beams from the lamps.
+  const lamps = new THREE.Group();
+  {
+    const fx = headlightFX();
+    const pool = new THREE.Mesh(fx.poolGeo, fx.pool);
+    pool.position.set(0, 0.035, L / 2 + 5.4);
+    pool.renderOrder = 2;
+    pool.userData.noAO = true;
+    const beams = new THREE.Mesh(fx.beamGeo, fx.beam);
+    beams.position.set(0, lightY, L / 2 + 0.06);
+    beams.scale.x = (W / 2 - 0.27) / 0.62;
+    beams.userData.noAO = true;
+    beams.renderOrder = 6;
+    lamps.add(pool);
+    chassis.add(beams);
+    lamps.userData.beams = beams;
+    lamps.visible = beams.visible = false;
+    g.add(lamps);
+  }
 
   // Plates.
   if (!CAR_MAT.plate) CAR_MAT.plate = new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 });
@@ -301,8 +370,92 @@ export function buildCar(def, paintMat, opts = {}) {
     if (z > 0) frontWheels.push(holder);
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
-  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY };
+  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps };
 }
+
+const WIPER_GEO = new Map();
+function wiperGeo(len) {
+  const k = len.toFixed(2);
+  if (!WIPER_GEO.has(k)) {
+    const arm = boxAt(len, 0.012, 0.018, len / 2, 0, 0);
+    const blade = boxAt(len * 0.8, 0.02, 0.012, len * 0.55, 0.006, 0.012);
+    WIPER_GEO.set(k, mergeGeometries([arm, blade]));
+  }
+  return WIPER_GEO.get(k);
+}
+
+// Shared headlight materials and geometry; brightness set once per frame.
+let HEAD_FX = null;
+function headlightFX() {
+  if (HEAD_FX) return HEAD_FX;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const x = c.getContext('2d');
+  // Canvas top = nearest the car. Two overlapping lobes, brightest ahead.
+  x.save();
+  x.scale(1, 2.4);
+  for (const cx of [44, 84]) {
+    const gr = x.createRadialGradient(cx, 40, 2, cx, 46, 50);
+    gr.addColorStop(0, 'rgba(255,255,255,0.6)');
+    gr.addColorStop(0.4, 'rgba(255,255,255,0.25)');
+    gr.addColorStop(0.75, 'rgba(255,255,255,0.06)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 107);
+  }
+  x.restore();
+  const tex = new THREE.CanvasTexture(c);
+  const poolGeo = new THREE.PlaneGeometry(4.6, 10);
+  poolGeo.rotateX(-Math.PI / 2);
+  const pool = new THREE.MeshBasicMaterial({
+    map: tex, color: 0xfff0d2, transparent: true, opacity: 0, depthWrite: false, fog: false,
+    blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  // Two cones from the lamps, fading with distance and at their silhouette.
+  const cone = (side) => {
+    const gg = new THREE.CylinderGeometry(0.08, 1.4, 10, 14, 1, true);
+    gg.translate(0, -5, 0);
+    gg.rotateX(-Math.PI / 2 + 0.07);
+    gg.translate(side * 0.62, 0, 0);
+    return gg;
+  };
+  const beamGeo = mergeGeometries([cone(1), cone(-1)]);
+  const beam = new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xfff2da) } },
+    vertexShader: `varying float vL; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vL = uv.y;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying float vL; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
+        float a = uOpacity * vL * vL * edge;
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  });
+  HEAD_FX = { pool, poolGeo, beam, beamGeo };
+  return HEAD_FX;
+}
+
+// Called once per frame: night pools, and beams that show up in rain or haze.
+export function updateHeadlightFX(night, rain, overcast) {
+  const fx = headlightFX();
+  fx.pool.opacity = night * 0.22;
+  fx.beam.uniforms.uOpacity.value = night * (0.035 + 0.12 * Math.max(rain, overcast * 0.4));
+}
+
+// Glass is see-through when looked at straight on and turns into a mirror
+// at grazing angles (Fresnel), like a real windscreen.
+CAR_MAT.glassSee.onBeforeCompile = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    float gF = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+    diffuseColor.a = mix(0.32, 0.96, gF * gF * gF);
+    #include <opaque_fragment>`);
+};
 
 const wheelCache = new Map();
 function wheelGeos(R) {

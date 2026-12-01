@@ -176,6 +176,7 @@ export class TrafficSystem {
     const driver = new Ped(g, v.x, v.z);
     driver.inVehicle = v;
     v.driver = driver;
+    driver.sync();
     g.peds.list.push(driver);
     g.addVehicle(v);
     const sp = v.def.maxSpeed > 0 ? v.ai.cruise * 0.8 : 0;

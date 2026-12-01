@@ -42,7 +42,14 @@ export class Ped {
 
   sync() {
     const r = this.h.root;
-    r.visible = !this.inVehicle;
+    if (this.inVehicle) {
+      const v = this.inVehicle;
+      const crew = v.crew ? v.crew.indexOf(this) : -1;
+      v.seat(this.h, v.driver === this ? 0 : crew > 0 ? crew : 1);
+      return;
+    }
+    if (r.parent !== this.game.scene) this.game.scene.add(r);
+    r.visible = true;
     r.rotation.order = 'YXZ';
     const tumble = this.fly || this.lie;
     if (tumble) {
@@ -57,7 +64,7 @@ export class Ped {
   }
 
   remove() {
-    this.game.scene.remove(this.h.root);
+    this.h.root.removeFromParent();
     this.h.dispose();
     this.removed = true;
   }
@@ -379,7 +386,7 @@ export class PedSystem {
       const tooFar = d > 150 && !p.persistent && !p.inVehicle;
       const oldBody = p.dead && p.deadTime > 40 && d > 30;
       if (tooFar || oldBody) { p.remove(); this.list.splice(i, 1); continue; }
-      if (d > 120 && !p.cop && !p.persistent) continue; // freeze far ones
+      if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
       p.update(dt);
     }
     // Keep pedestrians out of each other a bit (cheap pairwise on near ones).
