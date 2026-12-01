@@ -1142,7 +1142,9 @@ export class InteriorSystem {
     const night = g.sky.night;
     for (const d of B.npcs) {
       if (d.role === 'customer' && rand() < night * 0.5) continue;
-      const outfit = d.outfit ? { ...randomOutfit(), ...d.outfit } : randomOutfit();
+      // A given outfit is a uniform: the avatar chosen is the closest in colour.
+      const outfit = d.outfit ? { ...randomOutfit(), ...d.outfit, matchLook: true } : randomOutfit();
+      if (d.role === 'guard' && !outfit.cop && !outfit.role) outfit.role = 'guard';
       let px = B.ox + d.x, pz = B.oz + d.z;
       if (B.grid.blocked(px, pz) && B.spots.length) { const sp = rand.pick(B.spots); px = B.ox + sp.x; pz = B.oz + sp.z; }
       const p = new Ped(g, px, pz, { outfit, persistent: true });

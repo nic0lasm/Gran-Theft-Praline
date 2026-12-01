@@ -420,9 +420,9 @@ function sucrerouge() {
 // ============================================================================
 // ---- Hôpital -------------------------------------------------------------------
 // ============================================================================
-const DOCTOR_OUTFIT = { ...PLAYER_OUTFIT, hood: false, top: 0x81d4fa, jacket: 0xf5f5f5, bottom: 0x81d4fa, shoes: 0xffffff };
-const SCRUBS = { top: 0x81d4fa, jacket: null, bottom: 0x81d4fa, legs: 'pants', hat: null, bag: null, shoes: 0xffffff };
-const COAT = { top: 0x81d4fa, jacket: 0xf5f5f5, bottom: 0x37474f, legs: 'pants', hat: null, bag: null };
+const DOCTOR_OUTFIT = { ...PLAYER_OUTFIT, role: 'coat', hood: false, top: 0x81d4fa, jacket: 0xf5f5f5, bottom: 0x81d4fa, shoes: 0xffffff };
+const SCRUBS = { role: 'scrubs', top: 0x81d4fa, jacket: null, bottom: 0x81d4fa, legs: 'pants', hat: null, bag: null, shoes: 0xffffff };
+const COAT = { role: 'coat', top: 0x81d4fa, jacket: 0xf5f5f5, bottom: 0x37474f, legs: 'pants', hat: null, bag: null };
 
 const VENDING = [
   { label: 'Café du distributeur', price: 2, heal: 3, drink: true, stamina: true, msg: 'Un café tiède au goût de carton. Mais il réveille (+3 santé).' },
@@ -1326,7 +1326,7 @@ function entrepot() {
         for (let d = 0; d < 31; d++) { c.fillText(String(d + 1), 8 + (d % 7) * 14, 92 + Math.floor(d / 7) * 12); }
         c.strokeStyle = '#e53935'; c.lineWidth = 2; c.beginPath(); c.arc(8 + 1 * 14 + 4, 92 + 1 * 12 - 3, 6, 0, Math.PI * 2); c.stroke();
       }), roughness: 0.8 }));
-      B.npc('manager', -7.0, 4.6, 0, { name: 'Dédé, le contremaître', outfit: { top: 0x5d4037, jacket: 0xef6c00, bottom: 0x263238, hat: 0x1565c0, beard: true, build: 1.15 } });
+      B.npc('manager', -7.0, 4.6, 0, { name: 'Dédé, le contremaître', outfit: { role: 'worker', top: 0x5d4037, jacket: 0xef6c00, bottom: 0x263238, hat: 0x1565c0, beard: true, build: 1.15 } });
       B.act({ x: -9.4, z: 2.1, r: 0.8, label: 'Lire le registre des livraisons', act: (s) => {
         const g = s.game;
         if (s.watched()) { g.hud.toast('Dédé : « Touche pas au registre, toi. »'); return; }
@@ -1375,7 +1375,7 @@ function entrepot() {
         { x: 3.0, y: 1.05, z: 4.5, sx: 0.5, sy: 0.3, sz: 0.4, c: 0xc8a46b }, { x: 3.7, y: 0.98, z: 4.4, sx: 0.4, sy: 0.16, sz: 0.3, c: 0xe0559a },
         { x: 4.3, y: 0.95, z: 4.6, sx: 0.18, sy: 0.1, sz: 0.18, c: 0xb0bec5 },
       ], { rough: 0.8 });
-      B.npc('cook', 3.6, 5.5, Math.PI, { name: 'Momo, le manutentionnaire', anim: 'work', outfit: { top: 0x37474f, jacket: 0xef6c00, bottom: 0x263238, hat: 0x212121 } });
+      B.npc('cook', 3.6, 5.5, Math.PI, { name: 'Momo, le manutentionnaire', anim: 'work', outfit: { role: 'worker', top: 0x37474f, jacket: 0xef6c00, bottom: 0x263238, hat: 0x212121 } });
       B.act({ x: 3.6, z: 3.3, r: 0.8, label: 'Aider Momo à emballer des cartons', act: (s) => {
         const g = s.game;
         if (s.flags.packAt && g.time - s.flags.packAt < 180) { g.hud.toast('Momo : « Merci, c’est bon pour aujourd’hui ! »'); return; }
@@ -1394,7 +1394,7 @@ function entrepot() {
       sign(B, 0, 6.2, 6.47, 1.6, 0.4, Math.PI, 'ALLÉE B', '#1565c0', '#fff');
       sign(B, -10.3, 6.2, 7.97, 1.2, 0.4, Math.PI, 'ALLÉE A', '#1565c0', '#fff');
       sign(B, 10.3, 6.2, 5.47, 1.2, 0.4, Math.PI, 'ALLÉE C', '#1565c0', '#fff');
-      B.npc('cook', -8.6, 15.0, -Math.PI / 2, { name: 'Lulu, la cariste', anim: 'work', outfit: { female: true, top: 0x37474f, jacket: 0xfbc02d, bottom: 0x263238, hairStyle: 'ponytail', hat: null } });
+      B.npc('cook', -8.6, 15.0, -Math.PI / 2, { name: 'Lulu, la cariste', anim: 'work', outfit: { role: 'worker', female: true, top: 0x37474f, jacket: 0xfbc02d, bottom: 0x263238, hairStyle: 'ponytail', hat: null } });
       B.act({ x: -8.4, z: 11.5, r: 0.9, label: 'Fouiller les cartons de l’allée A', act: (s) => rackSearch(s) });
       B.act({ x: 2.0, z: 16.5, r: 0.9, label: 'Fouiller les cartons de l’allée B', act: (s) => rackSearch(s) });
       B.act({ x: 8.6, z: 7.0, r: 0.9, label: 'Fouiller les cartons de l’allée C', act: (s) => rackSearch(s) });

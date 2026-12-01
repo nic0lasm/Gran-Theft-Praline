@@ -2,10 +2,13 @@
 // a face with eyes, brows, nose, mouth and ears, several hairstyles and
 // clothes), coloured per vertex so that every person shares one material.
 // One mesh per bone, animated by a procedural walk/run/aim/fall rig.
+// Up close, a realistic avatar (avatar.js) takes over the drawing: its
+// skeleton copies this rig's pose and the simple body is hidden.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand } from '../util.js';
+import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
 
 // One material for everybody: colours live in the vertices.
 // A per-vertex roughness (aRough) lets skin, hair, eyes, leather and cloth
@@ -116,6 +119,7 @@ function mesh(parts) {
   const m = new THREE.Mesh(mergeGeometries(parts.filter(Boolean)), BODY_MAT);
   m.castShadow = true;
   m.receiveShadow = true;
+  m.userData.procBody = true;
   for (const p of parts) p && p.dispose();
   return m;
 }
@@ -150,7 +154,7 @@ export function randomOutfit() {
   };
 }
 
-export const PLAYER_OUTFIT = { skin: 0xe8b996, hair: 0x2b1d14, top: 0xe0559a, bottom: 0x2a3550, shoes: 0xf2f2f2, hat: null, hairStyle: 'short', sleeves: 'long', hood: true, legs: 'pants' };
+export const PLAYER_OUTFIT = { role: 'player', skin: 0xe8b996, hair: 0x2b1d14, top: 0xe0559a, bottom: 0x2a3550, shoes: 0xf2f2f2, hat: null, hairStyle: 'short', sleeves: 'long', hood: true, legs: 'pants' };
 export const COP_OUTFIT = { skin: 0xe0ac87, hair: 0x2b1d14, top: 0x1d2d5c, bottom: 0x16203f, shoes: 0x111111, hat: 0x0f1834, cop: true, hairStyle: 'buzz', sleeves: 'long', legs: 'pants' };
 
 function shade(hex, k) {
@@ -163,6 +167,10 @@ export class Humanoid {
   constructor(outfit, scale = 1) {
     const o = { hairStyle: 'short', sleeves: 'long', legs: 'pants', ...outfit };
     this.outfit = outfit;
+    // The avatar this person wears up close; from afar the simple body
+    // takes its colours so the swap goes unnoticed.
+    const avatarName = pickAvatar(o, rand());
+    if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName]);
     const F = !!o.female;
     const root = new THREE.Group();
     const body = new THREE.Group(); // tilts when falling
@@ -420,9 +428,21 @@ export class Humanoid {
     this.phase = rand() * 10;
     this.breath = rand() * 10;
     this.fall = 0; // 0 standing → 1 lying
+    this.avatarName = avatarName;
+    this.avatarK = 1 / root.scale.x; // the avatar keeps its own height
+    this.avatar = null;
+    this.hero = o.role === 'player';
+    this.procMeshes = [];
+    root.traverse((m) => { if (m.userData.procBody) this.procMeshes.push(m); });
+  }
+
+  // The simple body, hidden while the avatar is worn.
+  showBody(on) {
+    for (const m of this.procMeshes) m.visible = on;
   }
 
   dispose() {
+    releaseAvatar(this);
     this.root.traverse((m) => { if (m.isMesh && m.geometry !== GUN_GEO && !m.userData.shared) m.geometry.dispose(); });
   }
 
@@ -476,7 +496,7 @@ export class Humanoid {
     this.torso.rotation.x = 0;
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
-    if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.4; alz = -0.45; el = -0.5; }
+    if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
@@ -601,6 +621,7 @@ export class Humanoid {
       this.phoneMesh.visible = phoneOn;
       this.phoneMesh.rotation.y = state === 'selfie' ? Math.PI : 0; // screen towards the face
     }
+    if (this.avatarName) updateAvatar(this);
   }
 }
 
