@@ -66,6 +66,7 @@ export class Game {
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
+    this.confiscated = {}; // weapons seized at the police station (ammo by weapon id)
     this.god = false;
     addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
@@ -134,6 +135,7 @@ export class Game {
       this.save.pralines = data.pralines || [];
       this.save.outfits = data.outfits || [];
       this.stash = data.stash || 0;
+      this.confiscated = data.confiscated || {};
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -145,6 +147,7 @@ export class Game {
       this.save.pralines = [];
       this.save.outfits = [];
       this.stash = 0;
+      this.confiscated = {};
       this.sky.time = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -164,7 +167,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, confiscated: this.confiscated, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -229,7 +232,14 @@ export class Game {
         const poi = this.world.pois[where];
         const cost = Math.max(100, Math.round(this.money * fine));
         this.money = Math.max(0, this.money - cost);
-        if (where === 'commissariat') pl.ammo = {};
+        if (where === 'commissariat') {
+          // Seized: kept in the evidence room, to buy back or steal back.
+          for (const [id, a] of Object.entries(pl.ammo)) {
+            const c = this.confiscated[id] || { clip: 0, reserve: 0 };
+            this.confiscated[id] = { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) };
+          }
+          pl.ammo = {};
+        }
         pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
         pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;

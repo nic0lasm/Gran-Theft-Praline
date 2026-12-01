@@ -16,6 +16,7 @@ import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js
 import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
 import { APPARTS } from './appartDefs.js';
 import { LIEUX } from './lieuxDefs.js';
+import { LIEUX_VILLE } from './lieuxVilleDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -521,7 +522,7 @@ export class InteriorSystem {
     const world = game.world;
     // Brand shops, then the places of the story (one door each).
     this.lieux = new Set(); // POIs whose shop is now inside
-    const own = [...INTERIORS, ...LIEUX];
+    const own = [...INTERIORS, ...LIEUX, ...LIEUX_VILLE];
     own.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
@@ -900,7 +901,18 @@ export class InteriorSystem {
     const ax = Math.abs(poi.nx) > Math.abs(poi.nz);
     const nx = ax ? Math.sign(poi.nx) : 0, nz = ax ? 0 : Math.sign(poi.nz);
     const f = this.facadeDistance(poi.x, poi.z, nx, nz, 1.8);
-    const d = f ? f.min - 0.22 : 0.9;
+    let d = f ? f.min - 0.22 : 0.9;
+    // A balcony at sign height: hang the sign on its railing instead.
+    const rc = new THREE.Raycaster(), o = new THREE.Vector3(), dir = new THREE.Vector3(-nx, 0, -nz);
+    rc.far = 6;
+    const targets = this.nearFacade(poi.x, poi.z);
+    for (const s of [-2, 0, 2]) {
+      for (const dy of [-0.45, 0, 0.45]) {
+        rc.set(o.set(poi.x + nx * 3 - nz * s, y + dy, poi.z + nz * 3 + nx * s), dir);
+        const hit = rc.intersectObjects(targets, false)[0];
+        if (hit) d = Math.min(d, hit.distance - 3 - 0.22);
+      }
+    }
     poi.sign.position.set(poi.x - nx * d, y, poi.z - nz * d);
     poi.sign.lookAt(poi.sign.position.x + nx, poi.sign.position.y, poi.sign.position.z + nz);
   }
@@ -1192,7 +1204,7 @@ export class InteriorSystem {
         }
         case 'sit': {
           p.x = n.home.x; p.z = n.home.z; p.heading = n.home.heading; p.speed = 0;
-          anim = 'sit';
+          anim = n.anim || 'sit';
           break;
         }
         case 'flee': {
@@ -1241,7 +1253,7 @@ export class InteriorSystem {
       p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : 0);
       p.sync();
       // Regulars posed on equipment (a bench, a stool) sit higher than the floor.
-      if (n.y && n.state === 'post' && p.speed === 0) p.h.root.position.y = n.y;
+      if (n.y && (n.state === 'post' || n.state === 'sit') && p.speed === 0) p.h.root.position.y = n.y;
     }
     // Keep people apart.
     for (let i = 0; i < this.npcs.length; i++) {

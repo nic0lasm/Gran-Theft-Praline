@@ -219,6 +219,43 @@ export const BRANDS = {
     },
     window: { frame: '#263238', glow: '#fff4e0', accent: '#ffc107' },
   },
+  // More places of the story (see lieuxVilleDefs.js).
+  sucrerouge: {
+    name: 'Maison Sucrerouge', short: 'Sucrerouge', color: '#ad1457', icon: 'S', iconColor: '#c9a227', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#141213'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 4; ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#ff4fa3'; fitText(ctx, 'Maison Sucrerouge', w - 120, 'italic bold $px Georgia, serif', h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Maison Sucrerouge', w / 2, h / 2 - 6);
+      ctx.fillStyle = '#c9a227'; ctx.font = `${Math.round(h * 0.15)}px Georgia, serif`;
+      ctx.fillText('CHOCOLATIER · CONFISEUR · DEPUIS 1998', w / 2, h * 0.8);
+    },
+    window: { frame: '#141213', glow: '#ffd6e6', accent: '#c9a227' },
+  },
+  hopital: {
+    name: 'Hôpital Saint-Gone', short: 'Hôpital', color: '#c62828', icon: 'H', iconColor: '#fff', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#f5f7f8'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#c62828'; ctx.fillRect(18, h * 0.2, h * 0.6, h * 0.6);
+      ctx.fillStyle = '#fff'; ctx.fillRect(18 + h * 0.24, h * 0.27, h * 0.12, h * 0.46); ctx.fillRect(18 + h * 0.07, h * 0.44, h * 0.46, h * 0.12);
+      ctx.fillStyle = '#c62828'; fit(ctx, 'HÔPITAL SAINT-GONE · URGENCES', w - h - 60, h * 0.4);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('HÔPITAL SAINT-GONE · URGENCES', w / 2 + h * 0.35, h / 2 + 2);
+    },
+    window: { frame: '#eceff1', glow: '#eef8ff', accent: '#c62828' },
+  },
+  commissariat: {
+    name: 'Commissariat', short: 'Police', color: '#283593', icon: '★', iconColor: '#fff', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1a237e'; ctx.fillRect(0, 0, w, h);
+      for (const [k, c] of [[0, '#0055a4'], [1, '#ffffff'], [2, '#ef4135']]) { ctx.fillStyle = c; ctx.fillRect(20 + k * 22, 20, 22, h - 40); }
+      ctx.fillStyle = '#fff'; fit(ctx, 'POLICE NATIONALE · COMMISSARIAT', w - 140, h * 0.4);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('POLICE NATIONALE · COMMISSARIAT', w / 2 + 40, h / 2 + 2);
+    },
+    window: { frame: '#1a237e', glow: '#e8f0ff', accent: '#ffffff' },
+  },
 };
 
 export function signTexture(id, w = 1024, h = 192) {
