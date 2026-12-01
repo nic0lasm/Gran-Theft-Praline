@@ -51,7 +51,9 @@ export class Game {
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // Khronos PBR Neutral: keeps the colours of paint, brick and foliage as
+    // a camera would, where ACES shifts hues and washes out the sky.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
@@ -98,6 +100,10 @@ export class Game {
     this.gfx.batcher.exclude(this.gfx.waterHidden);
     // The rivers' mirror must not see the water itself (nor the rain).
     this.gfx.waterHidden.push(...(wo.waterMeshes || []), ...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    // The city probe sees the streets, not the rain nor the people and cars
+    // (moving, and too close to the camera: a car would reflect itself).
+    this.gfx.probeHidden.push(...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    this.gfx.probeActors = () => [this.player.h.root, this.player.vehicle?.mesh].filter(Boolean);
     // Spawn point: first on the square (facing Louis XIV), then moved
     // between the Fnac and the McDo once the shop doors are placed.
     const bc = this.world.bellecourCenter;
@@ -476,7 +482,12 @@ export class Game {
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
     this.updateHeadSpot();
     const st = this.sky.update(dt, this.player);
-    if (this.interior) { const k = this.interior.B.lightsOff ? 0.05 : 1; this.sky.hemi.intensity *= 0.3 * k; this.sky.sun.intensity *= 0.2 * k; }
+    if (this.interior) {
+      // Indoors: a fixed share of the daylight (not the outdoor sun/sky balance).
+      const k = this.interior.B.lightsOff ? 0.05 : 1, day = this.sky.day ?? 1;
+      this.sky.hemi.intensity = (0.5 + 0.65 * day) * 0.3 * k;
+      this.sky.sun.intensity *= 0.16 * k;
+    }
     this.world.setNight(st.night);
     this.world.update(dt, this.time, st.night);
     this.world.backdrop.update(st.night);

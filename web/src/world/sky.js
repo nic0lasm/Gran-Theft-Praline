@@ -105,10 +105,15 @@ export class Sky {
     const golden = clamp(1 - Math.abs(Math.sin(alt) - 0.08) / 0.18, 0, 1);
     this.night = 1 - day;
 
-    const sunCol = new THREE.Color(1, 0.96, 0.9).lerp(new THREE.Color(1, 0.55, 0.28), golden);
+    // The sun warms as it sinks (longer path through the air): white at
+    // midday, cream in the afternoon, gold and then orange near the horizon.
+    const high = Math.pow(clamp((Math.sin(alt) - 0.02) / 0.62, 0, 1), 0.7);
+    const sunCol = new THREE.Color(1, 0.55, 0.28).lerp(new THREE.Color(1, 0.84, 0.62), clamp(high * 2.2, 0, 1)).lerp(new THREE.Color(1, 0.97, 0.92), clamp(high * 1.6 - 0.6, 0, 1));
     this.sun.color.copy(sunCol);
     const oc = this.overcast;
-    this.sun.intensity = 2.6 * day * (1 - 0.82 * oc);
+    // A clear sky gives the shade about a quarter of the sunlit light, as in
+    // a photograph; clouds turn the sun into a soft, even light.
+    this.sun.intensity = 3.3 * day * (1 - 0.85 * oc);
     const fx = focus.x, fz = focus.z;
     this.sun.position.set(fx + dir.x * 200, Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
     this.sun.target.position.set(fx, 0, fz);
@@ -140,9 +145,10 @@ export class Sky {
     this.dome.position.set(fx, 0, fz);
 
     // At night the streets bounce the sodium lamps back up: a warm glow from below.
-    this.hemi.intensity = lerp(0.5, 1.15, day) * (1 - 0.12 * oc) + this.flash * 1.8;
+    this.hemi.intensity = lerp(0.5, lerp(0.28, 1.0, oc), day) + this.flash * 1.8;
     this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0x9aa3ad).multiplyScalar(lerp(0.4, 1, day)), oc * 0.7);
-    this.hemi.groundColor.copy(new THREE.Color(0x4a3524).lerp(new THREE.Color(0x8a7a66), day));
+    // Light bounced up from the sunlit street: warm and as bright as the sun is.
+    this.hemi.groundColor.copy(new THREE.Color(0x4a3524).lerp(new THREE.Color(0x8a7a66), day)).lerp(new THREE.Color(0xd8b48c).multiply(sunCol), day * (1 - oc) * 0.6);
     this.fog.color.copy(hor);
     // Aerial perspective: the haze starts close and builds slowly, so the
     // far end of a street and the Fourvière hill fade into blue.

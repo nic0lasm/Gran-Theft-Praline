@@ -122,6 +122,8 @@ export class Graphics {
     this.reflRT.texture.minFilter = THREE.LinearMipmapLinearFilter;
     this.reflHidden = [];
     this.waterHidden = [];
+    this.probeHidden = [];
+    this.probeActors = () => [];
     this.waterInView = false;
     // People and car parts drawn in batches (see batcher.js). The scene's
     // matrices are updated once per frame here rather than by every
@@ -254,7 +256,53 @@ export class Graphics {
     const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 2000);
     if (this.envRT) this.envRT.dispose();
     this.envRT = rt;
-    this.scene.environment = rt.texture;
+    if (!this.probeEnv) this.scene.environment = rt.texture;
+  }
+
+  // City reflection probe (ultra, outdoors): the streets round the camera
+  // captured into a small cube map, one face per frame, then prefiltered
+  // for the paint, the glass and the wet street. Cars and shop windows
+  // reflect the facades and the street, not only the sky, and the light
+  // bounced off sunlit walls reaches the shade. Refreshed after the camera
+  // moved a few metres, and every few seconds for the time of day.
+  updateProbe(dt, on) {
+    if (!on) {
+      if (this.probeEnv) { this.probeEnv.dispose(); this.probeEnv = null; this.probeFace = -1; if (this.envRT) this.scene.environment = this.envRT.texture; }
+      return;
+    }
+    if (!this.probeRT) {
+      this.probeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
+      this.probeCam = new THREE.CubeCamera(0.3, 260, this.probeRT); // beyond, the fog and the sky
+      this.probeFace = -1;
+      this.probePos = new THREE.Vector3(1e9, 0, 0);
+      this.probeT = 0;
+    }
+    const r = this.renderer, pc = this.probeCam;
+    this.probeT -= dt;
+    if (this.probeFace < 0) {
+      const cp = _cp.setFromMatrixPosition(this.camera.matrixWorld);
+      if (this.probeEnv && this.probeT > 0 && Math.hypot(cp.x - this.probePos.x, cp.z - this.probePos.z) < 18) return;
+      if (pc.coordinateSystem !== r.coordinateSystem) { pc.coordinateSystem = r.coordinateSystem; pc.updateCoordinateSystem(); }
+      pc.position.set(cp.x, Math.min(Math.max(cp.y, 1.6), 8), cp.z);
+      pc.updateMatrixWorld(true);
+      this.probePos.copy(pc.position);
+      this.probeFace = 0;
+    }
+    const hidden = this.probeHidden.concat(this.probeActors());
+    for (const b of this.batcher.batches.values()) hidden.push(b.mesh);
+    for (const o of hidden) { o.userData.wasVisible = o.visible; o.visible = false; }
+    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(this.probeRT, this.probeFace);
+    r.render(this.scene, pc.children[this.probeFace]);
+    r.setRenderTarget(prevRT);
+    r.shadowMap.autoUpdate = prevShadow;
+    for (const o of hidden) o.visible = o.userData.wasVisible;
+    if (++this.probeFace < 6) return;
+    this.probeFace = -1;
+    this.probeT = 4;
+    this.probeEnv = this.pmrem.fromCubemap(this.probeRT.texture, this.probeEnv);
+    this.scene.environment = this.probeEnv.texture;
   }
 
   // Planar reflection about a horizontal plane (the wet street at y = 0, the
@@ -323,16 +371,20 @@ export class Graphics {
     const wrefl = this.quality !== 'basse' && !interior && this.waterInView;
     GROUND_FX.uReflOn.value = 0;
     WATER_FX.uWReflOn.value = 0;
+    // (By night the city is lit by its lamps, not by bounce: the sky probe stays.)
+    this.updateProbe(dt, this.quality === 'ultra' && !interior && !this.software && night < 0.6);
     if (wrefl) this.renderWaterReflection();
     WATER_FX.uWReflOn.value = wrefl ? 1 : 0;
     if (refl) this.renderReflection();
     GROUND_FX.uReflOn.value = refl ? 1 : 0;
-    this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * 0.55;
+    // Outdoors the sky's share of the light matches a clear day (the sun
+    // carries the rest); under cloud the sky takes over.
+    this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * (0.3 + 0.35 * this.sky.overcast);
     if (this.composer) {
       this.bloom.strength = interior ? 0.12 : 0.3 + night * 0.55;
       this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 0.75 : 0.92;
       this.grade.uniforms.warm.value = (0.015 + night * 0.02) * (1 - this.sky.overcast * 0.6);
-      this.grade.uniforms.saturation.value = 1.12 - this.sky.overcast * 0.2;
+      this.grade.uniforms.saturation.value = 1.02 - this.sky.overcast * 0.16;
       this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 100;
       this.grade.uniforms.grain.value = interior ? 0.03 : 0.03 + night * 0.03;
       this.composer.render(dt);
