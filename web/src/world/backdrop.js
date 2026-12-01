@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from '../util.js';
+import { WALL_OUT } from './riverScene.js';
 
 const TINTS_VIEUX = [[0.98, 0.82, 0.62], [0.95, 0.74, 0.58], [0.99, 0.88, 0.7], [0.92, 0.7, 0.6], [0.97, 0.9, 0.78], [0.9, 0.78, 0.62]];
 const TINTS = [[0.98, 0.94, 0.86], [0.95, 0.88, 0.74], [0.9, 0.88, 0.84], [0.96, 0.84, 0.74], [0.93, 0.91, 0.87]];
@@ -102,34 +103,18 @@ function cathedralSaintJean(stone, roofMat) {
   return grp;
 }
 
-// A masonry bridge across a river, in line with Bellecour.
-function bridge(x0, x1, z, width, stone) {
-  const geos = [];
-  const len = Math.abs(x1 - x0), cx = (x0 + x1) / 2;
-  geos.push(P(new THREE.BoxGeometry(len, 1.2, width), cx, -0.1, z));
-  for (const s of [-1, 1]) geos.push(P(new THREE.BoxGeometry(len, 1.0, 0.5), cx, 0.95, z + s * (width / 2 - 0.25)));
-  const spans = Math.max(3, Math.round(len / 40));
-  for (let k = 1; k < spans; k++) {
-    const px = Math.min(x0, x1) + (k * len) / spans;
-    geos.push(P(new THREE.BoxGeometry(5, 8, width + 1.5), px, -4.5, z));
-  }
-  const m = new THREE.Mesh(mergeGeometries(geos), stone);
-  m.receiveShadow = true;
-  return m;
-}
-
 export function buildBackdrop(world, batch) {
   const scene = world.scene, rng = makeRng(99);
   const info = (tints, style) => ({ style: style ?? (rng() < 0.4 ? 0 : 1), tint: rng.pick(tints), roof: rng.pick(ROOFS), uOff: rng() * 20 });
   // East bank (Guillotière): a continuous front along the Rhône.
-  for (let z = -900; z < 900; z += rng.range(14, 22)) {
+  for (let z = -1300; z < 1300; z += rng.range(14, 22)) {
     const w = rng.range(12, 20);
     batch.addBox(500, z, 520 + rng.range(5, 20), z + w, rng.range(16, 30), info(TINTS), -2.5);
     if (rng() < 0.7) batch.addBox(545, z, 575, z + w, rng.range(18, 34), info(TINTS), -2.5);
   }
   // West bank (Vieux Lyon): narrow, tall Renaissance houses in ochres and
   // pinks, then houses climbing the hill in steps.
-  for (let z = -900; z < 900; z += rng.range(8, 13)) {
+  for (let z = -1300; z < 1300; z += rng.range(8, 13)) {
     const w = rng.range(7, 12);
     if (Math.abs(z - 70) < 45) continue; // the cathedral square
     batch.addBox(-505 - rng.range(4, 12), z, -486, z + w, rng.range(15, 24), info(TINTS_VIEUX, 1), -2.5);
@@ -207,13 +192,22 @@ export function buildBackdrop(world, batch) {
   // Banks.
   const bankMat = new THREE.MeshStandardMaterial({ color: 0x9c9686, roughness: 1 });
   const east = new THREE.Mesh(new THREE.BoxGeometry(240, 2, 2600), bankMat);
-  east.position.set(600, -1.5, 0);
+  east.position.set(WALL_OUT + 120, -1.5, 0);
   scene.add(east);
-  // Bridges in line with Bellecour (deck at street level; closed for works).
-  const stone = new THREE.MeshStandardMaterial({ color: 0xc9bea6, roughness: 0.9 });
+  // The bridges are built with the rivers (riverScene.js).
   const zb = (world.district.BARRE[0] + world.district.BARRE[1]) / 2;
-  const q = world.quai.outer + 1;
-  scene.add(bridge(-q, -486, zb, 16, stone), bridge(q, 500, zb, 20, stone));
+  // The Presqu'île beyond the playable blocks, seen from the rivers: quai
+  // fronts north and south of the grid.
+  for (const side of [1, -1]) {
+    for (const [za, zb2] of [[-1300, world.grid.minZ - 2], [world.grid.minZ + world.grid.h + 2, 1300]]) {
+      for (let z = za; z < zb2; z += rng.range(13, 20)) {
+        const w = Math.min(rng.range(11, 18), zb2 - z);
+        const x0 = side * 287, x1 = side * (287 - rng.range(12, 18));
+        batch.addBox(Math.min(x0, x1), z, Math.max(x0, x1), z + w, rng.range(19, 27), info(TINTS), -0.5);
+        if (rng() < 0.8) batch.addBox(Math.min(side * 268, side * 240), z, Math.max(side * 268, side * 240), z + w, rng.range(20, 30), info(TINTS), -0.5);
+      }
+    }
+  }
   return {
     bridgesZ: zb,
     update(night) { flood.intensity = night * 1800; towerLight.visible = night > 0.3; },

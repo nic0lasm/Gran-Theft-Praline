@@ -16,6 +16,8 @@ import {
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
+import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
+import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings, roadMask } from './cityDetail.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
@@ -427,12 +429,17 @@ export class World {
   buildGround() {
     const g = this.grid;
     const tex = makeGroundTexture(g, T, 3, roadMask(this));
-    const geo = new THREE.PlaneGeometry(g.w, g.h);
+    // The street stops at the quai walls: beyond them the rivers run 4 m
+    // below, so the plane is cut there (its texture still maps the grid).
+    const x0 = Math.max(g.minX, -WALL_IN), x1 = Math.min(g.minX + g.w, WALL_IN);
+    const geo = new THREE.PlaneGeometry(x1 - x0, g.h);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (x0 - g.minX + uv.getX(i) * (x1 - x0)) / g.w);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
     applyGroundDetail(mat, g, T);
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(g.minX + g.w / 2, 0, g.minZ + g.h / 2);
+    mesh.position.set((x0 + x1) / 2, 0, g.minZ + g.h / 2);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.groundMesh = mesh;
@@ -477,29 +484,47 @@ export class World {
     }
     const normal = deriveNormalMap(c, 6);
     normal.repeat.set(40, 140);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x24403e, roughness: 0.06, metalness: 0.05, normalMap: normal });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x1e3c3a, roughness: 0.07, metalness: 0.05, normalMap: normal });
     mat.normalScale.set(0.5, 0.5);
+    patchWaterMaterial(mat);
     this.waterMaterial = mat;
+    // The rivers run between the inner and far quai walls, well below the
+    // street (the level boats and swimmers live at).
+    const wallTex = quaiWallTextures(0.9 - (WATER_Y - 1.5));
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd2c9b6, map: wallTex.map, normalMap: wallTex.normal, roughness: 0.92 });
+    const parMat = new THREE.MeshStandardMaterial({ color: 0xcfc4b0, roughness: 0.85 });
+    this.waterMeshes = [];
     for (const side of [1, -1]) {
-      const geo = new THREE.PlaneGeometry(700, 2600);
+      const geo = new THREE.PlaneGeometry(WALL_OUT - WALL_IN + 2, 2600);
       geo.rotateX(-Math.PI / 2);
       const m = new THREE.Mesh(geo, mat);
-      m.position.set(side * (q + 350), -2.2, 0);
+      m.position.set(side * (WALL_IN + WALL_OUT) / 2, WATER_Y, 0);
       m.receiveShadow = true;
+      m.userData.noAO = true;
       this.scene.add(m);
-      // Quai wall.
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 3.2, 2600),
-        new THREE.MeshStandardMaterial({ color: 0xb8ab94, roughness: 0.9 }));
-      wall.position.set(side * (q - 0.4), -0.7, 0);
+      this.waterMeshes.push(m);
+      // Quai wall, facing the water: courses of stone down past the waterline.
+      const h = 0.9 - (WATER_Y - 1.5);
+      const wg = new THREE.PlaneGeometry(2600, h);
+      const uv = wg.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 2600 / 4.8);
+      wg.rotateY(side > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const wall = new THREE.Mesh(wg, wallMat);
+      wall.position.set(side * WALL_IN, (0.9 + WATER_Y - 1.5) / 2, 0);
       wall.receiveShadow = true;
       this.scene.add(wall);
-      // Parapet.
-      const par = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 820),
-        new THREE.MeshStandardMaterial({ color: 0xcfc4b0, roughness: 0.85 }));
+      // Parapet with its coping stone.
+      const par = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 2600), parMat);
       par.position.set(side * (q - 0.5), 0.45, 0);
       par.castShadow = true;
+      par.receiveShadow = true;
       this.scene.add(par);
+      const cop = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.12, 2600), parMat);
+      cop.position.set(side * (q - 0.5), 0.94, 0);
+      cop.receiveShadow = true;
+      this.scene.add(cop);
     }
+    this.river = buildRiverScene(this);
   }
 
   // Far banks: Guillotière to the east, Vieux Lyon and the Fourvière hill to the west.
@@ -665,8 +690,7 @@ export class World {
   update(dt, time, night) {
     for (const a of this.animated || []) a.update(dt, time, night);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;
-    const n = this.waterMaterial.normalMap;
-    n.offset.set(time * 0.004, time * 0.011);
+    WATER_FX.uWTime.value = time;
   }
 
   // Traboules: passages through buildings, the Lyon way to vanish.

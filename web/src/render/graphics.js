@@ -11,6 +11,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
+import { WATER_FX } from '../world/water.js';
+import { WATER_Y } from '../world/riverScene.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v2';
 const LEVELS = ['ultra', 'haute', 'basse'];
@@ -73,7 +75,7 @@ export class Graphics {
       gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     } catch (e) { /* unavailable */ }
     this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // (PCFSoft is gone from three: switching later recompiles nothing)
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // A scene holding a copy of the sky dome (same uniforms) for the probe.
     this.envScene = new THREE.Scene();
@@ -89,6 +91,8 @@ export class Graphics {
     this.reflRT.texture.generateMipmaps = true;
     this.reflRT.texture.minFilter = THREE.LinearMipmapLinearFilter;
     this.reflHidden = [];
+    this.waterHidden = [];
+    this.waterInView = false;
     let q = 'ultra';
     try { q = localStorage.getItem(QUALITY_KEY) || 'ultra'; } catch (e) { /* private mode */ }
     this.setQuality(q);
@@ -162,55 +166,72 @@ export class Graphics {
     this.scene.environment = rt.texture;
   }
 
-  // Planar reflection about the ground (y = 0), after three's Reflector:
-  // mirrored camera with an oblique near plane so nothing below the street
-  // shows up, rendered at a third of the resolution with mipmaps for blur.
-  renderReflection() {
+  // Planar reflection about a horizontal plane (the wet street at y = 0, the
+  // rivers below it), after three's Reflector: mirrored camera with an
+  // oblique near plane so nothing below the plane shows up, rendered at a
+  // fraction of the resolution (mipmaps blur the wet street).
+  renderMirror(rt, planeY, texMat, div, hidden) {
     const r = this.renderer, cam = this.camera, rc = this.reflCam;
     const db = r.getDrawingBufferSize(_v2);
-    const w = Math.max(64, Math.round(db.x / 3)), h = Math.max(64, Math.round(db.y / 3));
-    if (this.reflRT.width !== w || this.reflRT.height !== h) this.reflRT.setSize(w, h);
+    const w = Math.max(64, Math.round(db.x / div)), h = Math.max(64, Math.round(db.y / div));
+    if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
     cam.updateMatrixWorld();
     const cp = _cp.setFromMatrixPosition(cam.matrixWorld);
     _rot.extractRotation(cam.matrixWorld);
     const look = _look.set(0, 0, -1).applyMatrix4(_rot).add(cp);
-    rc.position.set(cp.x, -cp.y, cp.z);
+    rc.position.set(cp.x, 2 * planeY - cp.y, cp.z);
     rc.up.set(0, 1, 0).applyMatrix4(_rot);
     rc.up.y = -rc.up.y;
-    rc.lookAt(look.x, -look.y, look.z);
+    rc.lookAt(look.x, 2 * planeY - look.y, look.z);
     rc.far = cam.far;
     rc.updateMatrixWorld();
     rc.projectionMatrix.copy(cam.projectionMatrix);
     rc.projectionMatrix.elements[8] *= -1;
     rc.projectionMatrix.elements[12] *= -1;
-    const tm = GROUND_FX.uReflMat.value;
-    tm.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-    tm.multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+    texMat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    texMat.multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
     // Oblique clip plane.
-    _plane.set(_up, 0).applyMatrix4(rc.matrixWorldInverse);
+    _plane.set(_up, -planeY).applyMatrix4(rc.matrixWorldInverse);
     _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
     const pm = rc.projectionMatrix.elements;
     _q4.set((Math.sign(_clip.x) + pm[8]) / pm[0], (Math.sign(_clip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
     _clip.multiplyScalar(2 / _clip.dot(_q4));
     pm[2] = _clip.x; pm[6] = _clip.y; pm[10] = _clip.z + 1 - 0.003; pm[14] = _clip.w;
-    for (const o of this.reflHidden) { o.userData.wasVisible = o.visible; o.visible = false; }
+    for (const o of hidden) { o.userData.wasVisible = o.visible; o.visible = false; }
     const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
-    r.setRenderTarget(this.reflRT);
+    r.setRenderTarget(rt);
     r.state.buffers.depth.setMask(true);
     r.clear();
     r.render(this.scene, rc);
     r.setRenderTarget(prevRT);
     r.shadowMap.autoUpdate = prevShadow;
-    for (const o of this.reflHidden) o.visible = o.userData.wasVisible;
+    for (const o of hidden) o.visible = o.userData.wasVisible;
+  }
+
+  renderReflection() {
+    this.renderMirror(this.reflRT, 0, GROUND_FX.uReflMat.value, 3, this.reflHidden);
     GROUND_FX.tRefl.value = this.reflRT.texture;
+  }
+
+  // The river mirror: sharper (half resolution, no blur), only while a
+  // river is in sight (the river system says so each frame).
+  renderWaterReflection() {
+    if (!this.waterRT) this.waterRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    this.renderMirror(this.waterRT, WATER_Y + 0.02, WATER_FX.uWReflMat.value, this.quality === 'ultra' ? 2 : 2.6, this.waterHidden);
+    WATER_FX.tWRefl.value = this.waterRT.texture;
   }
 
   render(dt, night = 0, interior = false) {
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
-    GROUND_FX.uReflOn.value = refl ? 1 : 0;
+    const wrefl = this.quality !== 'basse' && !interior && this.waterInView;
+    GROUND_FX.uReflOn.value = 0;
+    WATER_FX.uWReflOn.value = 0;
+    if (wrefl) this.renderWaterReflection();
+    WATER_FX.uWReflOn.value = wrefl ? 1 : 0;
     if (refl) this.renderReflection();
+    GROUND_FX.uReflOn.value = refl ? 1 : 0;
     this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * 0.55;
     if (this.composer) {
       this.bloom.strength = interior ? 0.12 : 0.3 + night * 0.55;

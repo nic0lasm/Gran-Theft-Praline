@@ -31,13 +31,15 @@ export class Grid {
   cx(ix) { return this.minX + ix + 0.5; }
   cz(iz) { return this.minZ + iz + 0.5; }
 
+  // Off the grid: east and west of it lie the Rhône and the Saône (open
+  // water, blocks movement but not sight); north and south, more city.
   type(x, z) {
     const ix = Math.floor(x - this.minX), iz = Math.floor(z - this.minZ);
-    if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) return T.BUILD;
+    if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) return (ix < 0 || ix >= this.w) && iz >= 0 && iz < this.h ? T.WATER : T.BUILD;
     return this.cells[iz * this.w + ix];
   }
   typeI(ix, iz) {
-    if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) return T.BUILD;
+    if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) return (ix < 0 || ix >= this.w) && iz >= 0 && iz < this.h ? T.WATER : T.BUILD;
     return this.cells[iz * this.w + ix];
   }
   set(ix, iz, t) { if (this.inside(ix, iz)) this.cells[iz * this.w + ix] = t; }

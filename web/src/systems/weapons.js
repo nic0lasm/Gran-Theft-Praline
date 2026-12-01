@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
+import { WATER_Y, WALL_IN } from '../world/riverScene.js';
 import { rand, dist } from '../util.js';
 
 export const WEAPONS = {
@@ -34,7 +35,9 @@ export class WeaponSystem {
     const step = 0.3;
     for (let s = 0; s <= maxD; s += step) {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
-      if (y <= 0) return { dist: s, point: new THREE.Vector3(x, 0, z), kind: 'ground' };
+      // Over the rivers the floor is the water, well below the street.
+      const floor = Math.abs(x) > WALL_IN ? WATER_Y : 0;
+      if (y <= floor) return { dist: s, point: new THREE.Vector3(x, floor, z), kind: floor < 0 ? 'water' : 'ground' };
       const t = g.type(x, z);
       if (t === T.BUILD) return { dist: s, point: new THREE.Vector3(x - d.x * step, y, z - d.z * step), kind: 'wall' };
       if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
@@ -55,6 +58,7 @@ export class WeaponSystem {
     for (const t of [(-b - sq) / (2 * a), (-b + sq) / (2 * a)]) {
       if (t < 0 || t > maxD) continue;
       const y = o.y + d.y * t;
+      if (p.swim) { if (y >= p.y - 0.1 && y <= p.y + 1.3) return t; continue; }
       if (y >= 0 && y <= (p.dead ? 0.4 : 1.95)) return t;
     }
     return -1;
@@ -82,6 +86,16 @@ export class WeaponSystem {
       if (dist(v.x, v.z, o.x, o.z) > bestD + 6) continue;
       const t = v.rayHit(o, d, bestD);
       if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: v }; }
+    }
+    // Boats on the rivers.
+    if (g.river && !g.interior) {
+      for (const b of g.river.boats) {
+        if (b.removed || (b.dead && b.sink > 1)) continue;
+        if (ignore && (ignore === b || ignore.inVehicle === b || (ignore === pl && pl.vehicle === b))) continue;
+        if (dist(b.x, b.z, o.x, o.z) > bestD + b.radius + 2) continue;
+        const t = b.rayHit(o, d, bestD);
+        if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: b }; }
+      }
     }
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
@@ -114,6 +128,14 @@ export class WeaponSystem {
           if (v.ai) { v.ai.mode = 'panic'; v.ai.cruise = 16; }
         }
         g.events.emit('vehicleShot', v);
+      }
+    } else if (hit.kind === 'water') {
+      // A bullet in the river: a little spout.
+      for (let i = 0; i < 4; i++) {
+        const m = g.effects.sprite(0xeef4f6, 0.7, false, true), mat = m.material;
+        m.position.copy(hit.point);
+        const v = new THREE.Vector3(rand.range(-0.4, 0.4), rand.range(2, 3.5), rand.range(-0.4, 0.4));
+        g.effects.add(m, 0.5, (it, kk, dt) => { v.y -= 9.8 * dt; m.position.addScaledVector(v, dt); m.scale.setScalar(0.25 + (1 - kk) * 0.3); mat.opacity = 0.7 * kk; });
       }
     } else {
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
@@ -218,7 +240,8 @@ export class WeaponSystem {
     const sy = shooter.h ? (shooter.y || 0) + 1.4 : shooter.y ?? 1.4; // people: from the chest
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;
-    const ty = target.vehicle ? 1.0 : 1.2;
+    const base = target.vehicle ? (target.vehicle.y || 0) : (target.y || 0);
+    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : 1.2);
     const dir = new THREE.Vector3(tx - o.x, ty - o.y, tz - o.z);
     const d = dir.length();
     dir.normalize();

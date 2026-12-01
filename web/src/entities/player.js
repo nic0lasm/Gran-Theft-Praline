@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
+import { WATER_Y, WALL_IN, WALL_OUT } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
 
@@ -170,6 +171,7 @@ export class Player {
   exitVehicle(force = false) {
     const v = this.vehicle;
     if (!v) return;
+    if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     if (!force && v.speed > 9) return;
     const g = this.game;
     for (const side of [1, -1]) {
@@ -233,8 +235,41 @@ export class Player {
     }
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
-    if (this.vehicle) this.updateDriving(dt);
+    if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
+    else if (this.vehicle) this.updateDriving(dt);
+    else if (!g.interior && g.river && g.river.updatePlayer(this, dt)) g.audio.engine(false, 0, 0);
     else this.updateOnFoot(dt);
+  }
+
+  // At the helm of a boat: the river system does the physics.
+  updateBoating(dt) {
+    const g = this.game, input = g.input, v = this.vehicle;
+    const controls = { throttle: input.throttle(), steer: input.steer() };
+    const impact = g.river.driveBoat(v, dt, controls);
+    if (impact > 4) {
+      v.damage((impact - 4) * 22);
+      g.audio.crash(impact * 0.7);
+      g.cam.shake = Math.min(0.5, impact * 0.03);
+      if (impact > 15) this.hurt((impact - 15) * 1.2);
+    }
+    this.x = v.x; this.z = v.z; this.y = v.y; this.heading = v.heading;
+    this.speed = v.speed;
+    if (input.hit('KeyF') || input.hit('Enter')) {
+      if (v.speed > 9) g.hud.toast('Ralentissez avant de sauter à l’eau !');
+      else this.exitVehicle();
+    }
+    if (input.hit('KeyN')) g.radio.next();
+    if (input.hit('KeyH')) { g.audio.tone(v.def.big ? 120 : 330, 0.7, 0.12, 'sawtooth'); g.audio.tone(v.def.big ? 126 : 392, 0.7, 0.08, 'square'); }
+    g.audio.engine(true, Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed), Math.abs(controls.throttle));
+    if (v.burnTimer > 0 && v.burnTimer < 3 && !v.dead) g.hud.help('Le bateau va exploser ! Sautez à l’eau (F) !');
+    else if (v.speed < 9 && !g.hud.helpLocked) {
+      const land = g.river.landingNear(v.x, v.z, v.halfW + 5.5);
+      if (land) g.hud.help(land.ladder ? 'F : accoster et monter par l’échelle' : 'F : accoster au ponton');
+    }
+    if (this.vehicle) {
+      v.seat(this.h, 0, dt);
+      this.h.gun.visible = false;
+    }
   }
 
   updateDriving(dt) {
@@ -323,7 +358,11 @@ export class Player {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     // Jump.
-    if (input.hit('Space') && this.y <= 0.001) this.vy = 5.2;
+    if (input.hit('Space') && this.y <= 0.001) {
+      const dv = !g.interior && g.river ? g.river.canDive(this) : null;
+      if (dv && !dv.blocked) { g.river.startDive(this, dv.side); return; }
+      this.vy = 5.2;
+    }
     this.vy -= 15 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
     if (this.y <= 0) this.vy = 0;
@@ -403,8 +442,8 @@ export class CameraRig {
         this.yaw = dampAngle(this.yaw, back, 3, dt);
         this.pitch = lerp(this.pitch, 0.22, dt * 2);
       }
-      d = 6.5 + v.def.len * 0.6 + Math.min(sp, 40) * 0.05;
-      height = 1.3 + v.def.hgt * 0.5;
+      d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
+      height = (v.isBoat ? v.y + 0.6 : 0) + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
     } else {
@@ -437,7 +476,13 @@ export class CameraRig {
     const free = g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
     dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
     const cam = this.camera;
-    cam.position.set(ox + dirX * dd, Math.max(0.35, target.y + sp * dd), oz + dirZ * dd);
+    // On the river the camera may go down to the water; it stays off the quai walls.
+    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat));
+    cam.position.set(ox + dirX * dd, Math.max(wet ? WATER_Y + 0.45 : 0.35, target.y + sp * dd), oz + dirZ * dd);
+    if (wet && cam.position.y < 0.6) {
+      const s = Math.sign(cam.position.x) || 1, ax = Math.abs(cam.position.x);
+      cam.position.x = s * clamp(ax, WALL_IN + 0.35, WALL_OUT - 0.35);
+    }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.5);
       cam.position.x += (Math.random() - 0.5) * this.shake;

@@ -549,6 +549,39 @@ export class Humanoid {
       this.hips.rotation.x = 0.45;
       al = ar = Math.PI * 0.9; alz = 0.35; arz = -0.35; el = er = -1.1;
     }
+    if (state === 'swim' || state === 'tread' || state === 'climb' || state === 'dive') {
+      // In the water: front crawl (body flat, arms windmilling, legs
+      // fluttering), treading water upright, climbing a ladder, diving.
+      const t = performance.now() * 0.001;
+      this.hips.rotation.y = 0; this.torso.rotation.y = 0; this.hips.rotation.x = 0;
+      this.legL.rotation.z = this.legR.rotation.z = 0;
+      if (state === 'swim') {
+        const w = t * (speed > 2 ? 7.5 : 5);
+        this.body.rotation.x = 1.38; this.body.position.y = 0;
+        al = -Math.PI + ((w % (Math.PI * 2)) - Math.PI) * 1.0; ar = -Math.PI + (((w + Math.PI) % (Math.PI * 2)) - Math.PI) * 1.0;
+        alz = 0.25; arz = -0.25; el = er = -0.25;
+        this.legL.rotation.x = Math.sin(t * 11) * 0.35; this.legR.rotation.x = -Math.sin(t * 11) * 0.35;
+        this.kneeL.rotation.x = this.kneeR.rotation.x = 0.15;
+        this.head.rotation.x = -0.7 + Math.max(0, Math.sin(w)) * 0.2;
+        this.head.rotation.y = Math.sin(w) * 0.35;
+      } else if (state === 'tread') {
+        this.body.rotation.x = 0.1; this.body.position.y = 0;
+        al = -0.6 + Math.sin(t * 3) * 0.3; ar = -0.6 - Math.sin(t * 3) * 0.3; alz = 0.9; arz = -0.9; el = er = -0.6;
+        this.legL.rotation.x = Math.sin(t * 2.6) * 0.5 - 0.2; this.legR.rotation.x = -Math.sin(t * 2.6) * 0.5 - 0.2;
+        this.kneeL.rotation.x = 0.6 + Math.sin(t * 2.6) * 0.3; this.kneeR.rotation.x = 0.6 - Math.sin(t * 2.6) * 0.3;
+        this.hips.position.y = 0.95;
+      } else if (state === 'climb') {
+        const k = Math.sin(t * 6);
+        this.body.rotation.x = 0; this.body.position.y = 0;
+        al = Math.PI * 0.85 + k * 0.25; ar = Math.PI * 0.85 - k * 0.25; alz = 0.15; arz = -0.15; el = er = -0.4;
+        this.legL.rotation.x = -0.6 + k * 0.5; this.legR.rotation.x = -0.6 - k * 0.5;
+        this.kneeL.rotation.x = 0.9 - k * 0.4; this.kneeR.rotation.x = 0.9 + k * 0.4;
+      } else {
+        this.body.rotation.x = Math.min(1.9, punchT * 2.2); this.body.position.y = 0;
+        al = ar = Math.PI * 0.95; alz = 0.1; arz = -0.1; el = er = 0;
+        this.legL.rotation.x = this.legR.rotation.x = 0.1; this.kneeL.rotation.x = this.kneeR.rotation.x = 0.05;
+      }
+    }
     if (this.umbrella && this.umbrella.visible) {
       if (state === 'walk' || state === 'idle' || state === 'run' || state === 'phone') {
         al = -0.3; alz = 0.1; el = -1.0;

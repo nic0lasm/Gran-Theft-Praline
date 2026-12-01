@@ -237,7 +237,7 @@ export class PickupSystem {
       ]);
     } else if (id === 'peinture') {
       const v = pl.vehicle;
-      if (!v) { hud.toast('Venez en voiture pour la repeindre.'); return; }
+      if (!v || v.isBoat) { hud.toast('Venez en voiture pour la repeindre.'); return; }
       const cost = g.police.wanted > 0 ? 300 : 120;
       if (g.police.wanted > 0 && g.police.seen) { hud.toast('Les policiers vous voient : semez-les d’abord !'); return; }
       if (money() < cost) { hud.toast(`Il faut ${formatMoney(cost)}.`); return; }
@@ -252,7 +252,7 @@ export class PickupSystem {
       });
     } else if (id === 'garage') {
       const v = pl.vehicle;
-      if (!v) { hud.toast('Le garage rachète les voitures… venez avec une voiture.'); return; }
+      if (!v || v.isBoat) { hud.toast('Le garage rachète les voitures… venez avec une voiture.'); return; }
       const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, police: 900, taxi: 500, scooter: 150, fourgon: 2000 };
       const price = Math.round((prices[v.type] || 300) * (0.3 + 0.7 * v.health / v.maxHealth));
       hud.shop('Garage Gerland', 'On rachète, on ne pose pas de questions.', [

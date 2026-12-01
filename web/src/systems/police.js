@@ -278,6 +278,7 @@ export class PoliceSystem {
         }
       }
       if (!this.seen && this.heli && dist(this.heli.x, this.heli.z, pl.x, pl.z) < 75 && g.grid.type(pl.x, pl.z) !== T.BUILD) this.seen = true;
+      if (!this.seen && g.river && g.river.policeSees()) this.seen = true;
     }
     if (this.wanted > 0) {
       if (this.seen) { this.lastSeen = { x: pl.x, z: pl.z }; this.evade = 0; }
@@ -329,6 +330,7 @@ export class PoliceSystem {
     // Siren volume: nearest unit with siren on.
     let near = Infinity;
     for (const v of this.units) if (v.siren && !v.dead && v.driver) near = Math.min(near, dist(v.x, v.z, pl.x, pl.z));
+    if (g.river) near = Math.min(near, g.river.sirenNear());
     this.sirenLevel = near < 150 ? 1 - near / 150 : 0;
     g.audio.siren(this.sirenLevel, g.time);
     void wrapAngle;

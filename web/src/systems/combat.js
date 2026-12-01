@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from '../world/grid.js';
+import { WATER_Y, WALL_IN } from '../world/riverScene.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
@@ -278,6 +279,12 @@ export class CombatSystem {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.t += dt;
+      if (p.sunk) {
+        // A grenade at the bottom of the river: a muffled blast and a spout.
+        p.fuse -= dt;
+        if (p.fuse <= 0) { this.projectiles.splice(i, 1); this.blast(p.pos.clone().setY(WATER_Y + 0.3), { from: p.from }); }
+        continue;
+      }
       p.vel.y -= GRAV * dt;
       const n = _v.copy(p.pos).addScaledVector(p.vel, dt);
       let hit = null;
@@ -304,13 +311,35 @@ export class CombatSystem {
           }
         }
       }
+      // Boats, and the river itself.
+      const overWater = !g.interior && g.river && Math.abs(n.x) > WALL_IN;
+      if (!hit && overWater) {
+        for (const b of g.river.boats) {
+          if (b.removed || Math.abs(b.x - n.x) > b.radius + 1 || Math.abs(b.z - n.z) > b.radius + 1) continue;
+          const top = b.y + b.def.hgt;
+          if (n.y < top && n.y > b.y - 0.3 && b.contains(n.x, n.z, 0.05)) {
+            hit = 'car';
+            if (n.y > top - 0.4 && p.vel.y < 0) { n.y = top; p.vel.y = -p.vel.y * 0.3; p.vel.x = p.vel.x * 0.7 + b.vx * 0.5; p.vel.z = p.vel.z * 0.7 + b.vz * 0.5; }
+            else { p.vel.x *= -0.35; p.vel.z *= -0.35; n.x = p.pos.x; n.z = p.pos.z; }
+            break;
+          }
+        }
+      }
+      if (overWater && n.y <= WATER_Y) {
+        g.river.splash(n.x, n.z, 0.45);
+        p.mesh.removeFromParent();
+        if (p.kind === 'molotov') { this.projectiles.splice(i, 1); g.audio.noiseBurst(0.3, 300, 0.2); continue; }
+        p.sunk = true;
+        p.pos.set(n.x, WATER_Y - 1, n.z);
+        continue;
+      }
       if (!hit && p.kind === 'molotov') {
         for (const q of g.peds.list) {
           if (q.dead || q.inVehicle || q === p.ignore) continue;
           if (Math.abs(q.x - n.x) < 0.45 && Math.abs(q.z - n.z) < 0.45 && n.y < 1.9) { hit = 'ped'; break; }
         }
       }
-      if (n.y <= 0.07) {
+      if (n.y <= 0.07 && !overWater) {
         n.y = 0.07;
         hit = hit || 'ground';
         if (p.vel.y < -1.5) p.vel.y = -p.vel.y * 0.32; else p.vel.y = 0;
@@ -332,7 +361,7 @@ export class CombatSystem {
         if (p.fuse <= 0) {
           p.mesh.removeFromParent();
           this.projectiles.splice(i, 1);
-          this.blast(p.pos.clone().setY(Math.max(0.4, p.pos.y)), { from: p.from });
+          this.blast(p.pos.clone().setY(Math.max(Math.abs(p.pos.x) > WALL_IN ? WATER_Y + 0.4 : 0.4, p.pos.y)), { from: p.from });
         }
       }
     }
@@ -425,12 +454,12 @@ export class CombatSystem {
     g.audio.explosion();
     const dp = dist(pos.x, pos.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
-    this.scorch(pos.x, pos.z, radius * 0.42);
+    if (Math.abs(pos.x) <= WALL_IN) this.scorch(pos.x, pos.z, radius * 0.42);
     // The player.
     if (dp < radius) {
       const k = 1 - dp / radius;
       if (pl.vehicle) pl.vehicle.damage(dmg * 2.2 * k);
-      else {
+      else if (!pl.swim) { // swimmers: the river system deals with them
         pl.hurt(dmg * 0.75 * k);
         const nx = (pl.x - pos.x) / (dp || 1), nz = (pl.z - pos.z) / (dp || 1);
         pl.vx += nx * 9 * k; pl.vz += nz * 9 * k; pl.vy = Math.max(pl.vy || 0, 3 * k);
@@ -468,6 +497,8 @@ export class CombatSystem {
       if (k > 0.6 && !v.burnTimer && v !== pl.vehicle) v.burnTimer = rand.range(1.2, 3);
       if (v.ai && v.driver && !v.police) v.ai.mode = 'panic';
     }
+    // Boats (and the splash when it goes off over the water).
+    if (g.river && !g.interior) g.river.blast(pos, radius, dmg, from);
     // Inside: props fly, shelves spill, the alarm goes off.
     const B = g.interior ? g.interior.B : null;
     if (B) {
@@ -589,7 +620,7 @@ export class CombatSystem {
   updateRoadblocks(dt) {
     const g = this.game, pol = g.police, pl = g.player;
     this.rbCd -= dt;
-    if (pol.wanted >= 3 && pl.vehicle && pl.vehicle.speed > 8 && this.rbCd <= 0 && this.blocks.length < 2) {
+    if (pol.wanted >= 3 && pl.vehicle && !pl.vehicle.isBoat && pl.vehicle.speed > 8 && this.rbCd <= 0 && this.blocks.length < 2) {
       this.rbCd = 5;
       if (this.placeRoadblock()) this.rbCd = 46 - pol.wanted * 5;
     }

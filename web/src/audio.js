@@ -45,6 +45,26 @@ export class Audio {
     this.ambGain = this.ctx.createGain(); this.ambGain.gain.value = 0.05;
     amb.connect(af).connect(this.ambGain).connect(this.master);
     amb.start();
+    // Water rushing past a hull, or around a swimmer: band-passed noise.
+    const wash = this.ctx.createBufferSource();
+    wash.buffer = this.noise; wash.loop = true;
+    this.washFilter = this.ctx.createBiquadFilter(); this.washFilter.type = 'bandpass'; this.washFilter.frequency.value = 700; this.washFilter.Q.value = 0.7;
+    this.washGain = this.ctx.createGain(); this.washGain.gain.value = 0;
+    wash.connect(this.washFilter).connect(this.washGain).connect(this.master);
+    wash.start();
+  }
+
+  // Hull wash (0..1) and its brightness (speed).
+  water(level, bright = 0.3) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.washGain.gain.setTargetAtTime(level * 0.16, t, 0.12);
+    this.washFilter.frequency.setTargetAtTime(400 + bright * 1600, t, 0.12);
+  }
+
+  splash(k = 1) {
+    this.noiseBurst(0.5 + k * 0.4, 900, Math.min(0.5, 0.15 + k * 0.2), 0.6);
+    this.noiseBurst(0.25, 2600, Math.min(0.25, 0.06 + k * 0.1), 0.6, 'highpass');
   }
 
   // Rain: band-limited noise, muffled indoors; heavier patter in a car.

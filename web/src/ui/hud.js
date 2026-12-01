@@ -358,6 +358,7 @@ export class Hud {
     }
     for (const h of g.pickups.hints) dot(h.x, h.z, 4, '#e0559a', '#ffd34d');
     const flash = Math.floor(g.time * 4) % 2;
+    if (g.river) g.river.drawMinimap(ctx, P, zoom, dot, flash);
     // Search zone: where the police are combing the streets for you.
     const pol = g.police;
     if (pol.wanted > 0 && !pol.seen && pol.lastSeen) {

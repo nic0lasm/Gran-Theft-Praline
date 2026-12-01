@@ -19,6 +19,7 @@ import { Hud } from './ui/hud.js';
 import { Phone } from './ui/phone.js';
 import { Graphics } from './render/graphics.js';
 import { InteriorSystem } from './systems/interiors.js';
+import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
 import { WeatherSystem } from './systems/weather.js';
@@ -91,6 +92,8 @@ export class Game {
     this.headSpot = new THREE.SpotLight(0xfff2dc, 0, 55, 0.5, 0.55, 1.3);
     this.scene.add(this.headSpot, this.headSpot.target);
     this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    // The rivers' mirror must not see the water itself (nor the rain).
+    this.gfx.waterHidden.push(...(wo.waterMeshes || []), ...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // Spawn point: first on the square (facing Louis XIV), then moved
     // between the Fnac and the McDo once the shop doors are placed.
     const bc = this.world.bellecourCenter;
@@ -111,6 +114,7 @@ export class Game {
     this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
     this.placeSpawn();
+    this.river = new RiverSystem(this);
     this.attractions = new Attractions(this);
     this.pigeons = new PigeonSystem(this);
     this.radio = new Radio(this);
@@ -165,6 +169,7 @@ export class Game {
       this.money = data.money || 0;
       this.save.pralines = data.pralines || [];
       this.save.outfits = data.outfits || [];
+      this.save.boatRace = data.boatRace || null;
       this.stash = data.stash || 0;
       this.confiscated = data.confiscated || {};
       pl.ammo = data.ammo || {};
@@ -199,7 +204,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -216,7 +221,7 @@ export class Game {
 
   updateHeadSpot() {
     const v = this.player.vehicle, s = this.headSpot;
-    const on = v && !v.dead && !v.def.bike && !v.headBroken && !this.interior && this.sky.night > 0.15;
+    const on = v && !v.isBoat && !v.dead && !v.def.bike && !v.headBroken && !this.interior && this.sky.night > 0.15;
     s.intensity = on ? 90 * this.sky.night : 0;
     if (!on) return;
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -274,6 +279,7 @@ export class Game {
         }
         pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
         pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
+        pl.swim = false; pl.dive = null; pl.climb = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
         pl.vx = pl.vz = 0;
@@ -443,6 +449,8 @@ export class Game {
     }
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
+    if (!this.interior) this.river.update(dt);
+    else this.gfx.waterInView = false;
     this.combat.update(dt);
     this.pickups.update(dt);
     if (!this.interior) this.missions.update(dt);
