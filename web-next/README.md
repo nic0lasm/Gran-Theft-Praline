@@ -9,6 +9,8 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
 - `src/city.js`: photomesh tiles (3d-tiles-renderer) and the city data.
 - `src/street.js`: street layer. The photomesh is cut near the ground and under the
   trees, and replaced by our own textured ground and our own trees at their real positions.
+- `src/facades.js`: ground floors along the street side of the building footprints, stone bays
+  with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
 - `src/physics.js`: Jolt world (ground height field, building walls, walker, car).
 
 ## Running
@@ -26,4 +28,4 @@ Options: `?webgl`, `?q=ultra|haute|basse`, `?cam=x,y,z,yaw,pitch`, `?brut` (phot
 Keys: ZQSD / WASD, Shift, Space, E (car), P (photo mode), F3 (stats).
 
 Credits: Métropole de Lyon, photomaillage 2023 (Licence Ouverte 2.0); ground
-textures from Poly Haven (CC0); JoltPhysics.js (MIT); 3d-tiles-renderer (Apache 2.0).
+textures from Poly Haven (CC0); shops © OpenStreetMap contributors (ODbL); JoltPhysics.js (MIT); 3d-tiles-renderer (Apache 2.0).
