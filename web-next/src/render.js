@@ -83,9 +83,11 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
   scene.environmentIntensity = 0.28;
 
   let quality = 'ultra';
+  // Dynamic resolution (adapt.js): a share of the level's pixel ratio.
+  let scale = 1;
   const setSize = () => {
     const q = QUALITY[quality];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * q.pixelRatio);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * q.pixelRatio * scale);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -109,6 +111,14 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
       if (!QUALITY[name]) return;
       quality = name;
       sun.shadow.mapSize.setScalar(QUALITY[name].shadows);
+      setSize();
+    },
+    get scale() {
+      return scale;
+    },
+    setScale(s) {
+      if (s === scale) return;
+      scale = s;
       setSize();
     },
     // Keep the shadow box around the player.

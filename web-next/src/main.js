@@ -1,12 +1,14 @@
 // Bellecour prototype: the real Lyon (photomesh) with the new engine stack
 // (three.js WebGPU, 3d-tiles-renderer, Jolt). Walk, drive, look around.
 //
-// URL options: ?webgl (force the WebGL 2 backend), ?q=ultra|haute|basse,
+// URL options: ?webgl (force the WebGL 2 backend), ?q=ultra|haute|basse (fixed
+// level; by default the level adapts to the machine, adapt.js),
 // ?tiles=<url of a tileset.json>, ?cam=x,y,z,yaw,pitch (start in photo mode),
 // ?brut (photomesh without the street layer's cut).
 
 import * as THREE from 'three/webgpu';
 import { createGraphics } from './render.js';
+import { createAutoQuality } from './adapt.js';
 import { createTiles, loadCityData } from './city.js';
 import { createPhysics } from './physics.js';
 import { createCarMesh } from './car.js';
@@ -26,9 +28,10 @@ const TILES_URL = params.get('tiles') || new URL(`${import.meta.env.BASE_URL}tui
 const SPAWN = { x: 85.99, z: 524.43, yaw: 2.84 };
 
 const gfx = await createGraphics($('view'), { forceWebGL: params.has('webgl') });
-if (params.get('q')) gfx.setQuality(params.get('q'));
 const city = await loadCityData();
 const tiles = createTiles(gfx, TILES_URL);
+const auto = createAutoQuality(gfx, { onLevel: () => tiles.applyQuality() });
+if (params.get('q')) auto.fix(params.get('q'));
 const street = await createStreet(gfx, city);
 const facades = await createFacades(gfx, city, street);
 const furniture = await createFurniture(gfx, city, street);
@@ -233,7 +236,8 @@ function hud(dt) {
       const info = gfx.renderer.info.render;
       const t = tiles.tiles;
       $('stats').textContent =
-        `${fps.toFixed(0)} i/s · ${gfx.backend} · qualité ${gfx.quality}\n` +
+        `${fps.toFixed(0)} i/s · ${gfx.backend} · qualité ${gfx.quality}` +
+        `${auto.enabled ? ` (auto, résolution ${Math.round(auto.scale * 100)} %)` : ''}\n` +
         `appels ${info.drawCalls ?? info.calls} · triangles ${((info.triangles || 0) / 1e6).toFixed(2)} M\n` +
         `tuiles visibles ${t.visibleTiles.size} · chargées ${t.lruCache.itemSet.size} · cache ${(t.lruCache.cachedBytes / 2 ** 20).toFixed(0)} Mo\n` +
         `position ${gfx.camera.position.toArray().map((v) => v.toFixed(1)).join(', ')}`;
@@ -249,6 +253,7 @@ function frame() {
   const dt = (now - last) / 1000;
   last = now;
   if (running) update(dt);
+  auto.update(dt);
   furniture.update(now / 1000);
   hud(dt);
   gfx.render();
