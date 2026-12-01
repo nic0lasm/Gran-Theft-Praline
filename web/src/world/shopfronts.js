@@ -647,7 +647,7 @@ function glassOver(g, x, y, w, h, rng) {
 }
 
 // Paint one shopfront texture. Returns the THREE textures.
-export function makeShopfront(seed) {
+export function makeShopfront(seed, first = []) {
   const rng = makeRng(seed);
   const W = PX * SHOP_BAYS;
   const c = canvas(W, H), e = canvas(W, H), hc = canvas(W, H), rc = canvas(W, H);
@@ -683,18 +683,24 @@ export function makeShopfront(seed) {
   // Shop order: shuffled trades, never the same one twice in a texture.
   const pool = TRADES.slice();
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  // Trades that must appear on this texture (they dress the sidewalk too).
+  for (const goods of first.slice().reverse()) { const k = pool.findIndex((t) => t.goods === goods); if (k > 0) pool.unshift(pool.splice(k, 1)[0]); }
   let b = 0, nShop = 0, nDoor = 0, nShut = 0;
+  // Where each front sits along the texture (0..1), for the street dressing
+  // (café terraces, market stalls) in front of the right shops.
+  const layout = [];
   while (b < SHOP_BAYS) {
     const left = SHOP_BAYS - b;
     const roll = rng();
     const span = Math.min(left, roll < 0.32 ? 1 : roll < 0.82 ? 2 : 3);
     const x0 = b * PX + 9, x1 = (b + span) * PX - 9;
     const kind = rng();
-    if (span === 1 && kind < 0.22 && nDoor < 2) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; }
-    else if (kind > 0.9 && nShut === 0) { shutter(g, relief, rough, x0, x1, rng); nShut++; }
+    if (span === 1 && kind < 0.22 && nDoor < 2) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); }
+    else if (kind > 0.9 && nShut === 0) { shutter(g, relief, rough, x0, x1, rng); nShut++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'rideau' }); }
     else {
       const trade = pool[nShop++ % pool.length];
       shop(g, ex, relief, rough, frameBox, trade, x0, x1, rng);
+      layout.push({ u0: x0 / W, u1: x1 / W, kind: trade.goods });
     }
     // Pier furniture: house number, a drainpipe, a poster.
     const px = (b + span) * PX;
@@ -712,7 +718,7 @@ export function makeShopfront(seed) {
   const normal = deriveNormalMap(hc, 3.2);
   const roughness = toTexture(rc, true, false);
   for (const t of [map, emissive, normal, roughness]) t.wrapT = THREE.ClampToEdgeWrapping;
-  return { map, emissive, normal, roughness };
+  return { map, emissive, normal, roughness, layout };
 }
 
 function houseNumber(g, x, y, n) {

@@ -1,0 +1,373 @@
+// Street furniture of the Presqu'île: cast-iron bollards along the curbs,
+// Lyon's see-through litter bags on their hoops, bike hoops with bicycles,
+// Vélo'v stations, lit advertising panels and Morris columns, parking
+// meters, glass recycling bins, road signs, and in front of the right
+// shops (read from the shopfront layout) café terraces with bistro tables,
+// chairs and parasols, fruit stalls and flower buckets.
+// Everything is instanced: a handful of draw calls for the whole city.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { T } from './grid.js';
+import { BAY_W, SHOP_BAYS } from './textures.js';
+import { makeRng } from '../util.js';
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+
+// Geometry part placed in the item's frame (x along the curb, z towards the road).
+function P(geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(_m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz)));
+  return g;
+}
+const box = (w, h, d, x, y, z, ry = 0) => P(new THREE.BoxGeometry(w, h, d), x, y, z, 0, ry);
+const cyl = (r0, r1, h, x, y, z, seg = 10, rx = 0, rz = 0) => P(new THREE.CylinderGeometry(r0, r1, h, seg), x, y, z, rx, 0, rz);
+const merge = (parts) => mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }));
+const mergeUV = (parts) => mergeGeometries(parts);
+
+// Bicycle (frame and tyres separately, so the frame can take a colour).
+function bikeGeos() {
+  const frame = [], tyres = [];
+  const wheel = (x) => tyres.push(P(new THREE.TorusGeometry(0.33, 0.028, 6, 18), x, 0.36, 0));
+  wheel(-0.52); wheel(0.52);
+  const tube = (ax, ay, bx, by, r = 0.018) => {
+    const len = Math.hypot(bx - ax, by - ay), a = Math.atan2(by - ay, bx - ax);
+    frame.push(P(new THREE.CylinderGeometry(r, r, len, 5), (ax + bx) / 2, (ay + by) / 2, 0, 0, 0, a - Math.PI / 2));
+  };
+  tube(-0.52, 0.36, -0.08, 0.36); tube(-0.08, 0.36, -0.16, 0.86); tube(-0.52, 0.36, -0.16, 0.8);
+  tube(-0.16, 0.8, 0.4, 0.8); tube(-0.08, 0.36, 0.4, 0.8); tube(0.52, 0.36, 0.42, 0.92);
+  frame.push(box(0.24, 0.05, 0.09, -0.18, 0.9, 0));
+  frame.push(P(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 5), 0.42, 0.94, 0, Math.PI / 2));
+  frame.push(box(0.36, 0.03, 0.2, 0.56, 0.62, 0));
+  return { frame: merge(frame), tyres: merge(tyres) };
+}
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+// Posters for the panels and columns: Lyon events, and the praline shop.
+const POSTERS = [
+  { bg: ['#0b1a3a', '#1d3b7a'], title: 'FÊTE DES LUMIÈRES', sub: '5 – 8 DÉCEMBRE', fg: '#ffffff', lights: true },
+  { bg: ['#7a0d12', '#1a0a0a'], title: 'NUITS DE FOURVIÈRE', sub: 'THÉÂTRE ANTIQUE · JUIN', fg: '#ffd9a0' },
+  { bg: ['#0f2a5a', '#d81e2a'], title: 'DERBY', sub: 'SAMEDI 21 H · STADE', fg: '#ffffff', ball: true },
+  { bg: ['#f8bbd0', '#e86a92'], title: 'TATIE ROSE', sub: 'LA VRAIE PRALINE DE LYON', fg: '#5a1030', praline: true },
+];
+function posterTex(p) {
+  return canvasTex(256, 384, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, p.bg[0]); gr.addColorStop(1, p.bg[1]);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    if (p.lights) for (let i = 0; i < 40; i++) { const x = Math.random() * w, y = Math.random() * h * 0.6, r = 4 + Math.random() * 18; const rg = g.createRadialGradient(x, y, 0, x, y, r); const c = ['255,214,120', '120,200,255', '255,120,200', '180,255,160'][i % 4]; rg.addColorStop(0, `rgba(${c},0.9)`); rg.addColorStop(1, `rgba(${c},0)`); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    if (p.ball) { g.fillStyle = '#fff'; g.beginPath(); g.arc(w / 2, h * 0.36, 60, 0, Math.PI * 2); g.fill(); g.fillStyle = '#111'; for (let k = 0; k < 5; k++) { const a = k * 1.256; g.beginPath(); g.arc(w / 2 + Math.cos(a) * 36, h * 0.36 + Math.sin(a) * 36, 12, 0, Math.PI * 2); g.fill(); } }
+    if (p.praline) { for (let lv = 0; lv < 6; lv++) for (let i = 0; i < 6 - lv; i++) { g.fillStyle = '#d63a6e'; g.beginPath(); g.arc(w / 2 + (i - (5 - lv) / 2) * 30, h * 0.55 - lv * 25, 14, 0, Math.PI * 2); g.fill(); g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.arc(w / 2 + (i - (5 - lv) / 2) * 30 - 4, h * 0.55 - lv * 25 - 4, 4, 0, Math.PI * 2); g.fill(); } }
+    if (!p.lights && !p.ball && !p.praline) { g.strokeStyle = 'rgba(255,217,160,0.5)'; g.lineWidth = 3; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(w / 2, h * 0.62, 30 + k * 18, Math.PI, 0); g.stroke(); } }
+    g.fillStyle = p.fg; g.textAlign = 'center';
+    let s = 38; g.font = `bold ${s}px 'Helvetica Neue', Arial, sans-serif`;
+    while (g.measureText(p.title).width > w - 24 && s > 14) { s -= 2; g.font = `bold ${s}px 'Helvetica Neue', Arial, sans-serif`; }
+    g.fillText(p.title, w / 2, h * 0.8);
+    g.font = `16px 'Helvetica Neue', Arial, sans-serif`; g.fillText(p.sub, w / 2, h * 0.88);
+  });
+}
+
+function signTex() {
+  // Two road signs side by side: no parking, no entry.
+  return canvasTex(256, 128, (g) => {
+    g.clearRect(0, 0, 256, 128);
+    g.fillStyle = '#c62828'; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1e4fa0'; g.beginPath(); g.arc(64, 64, 46, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#c62828'; g.lineWidth = 12; g.beginPath(); g.moveTo(32, 32); g.lineTo(96, 96); g.stroke();
+    g.fillStyle = '#c62828'; g.beginPath(); g.arc(192, 64, 60, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.fillRect(152, 54, 80, 20);
+  });
+}
+
+export function buildStreetFurniture(world) {
+  const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
+  const scene = world.scene;
+  const taken = new Set();
+  const key = (ix, iz) => iz * g.w + ix;
+  const free = (x, z, r) => {
+    const i0 = g.ix(x), j0 = g.iz(z), R = Math.ceil(r);
+    for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) if (taken.has(key(i, j))) return false;
+    return true;
+  };
+  const solids = new Set();
+  const take = (x, z, r = 0, solid = false) => {
+    const i0 = g.ix(x), j0 = g.iz(z), R = Math.ceil(r);
+    for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) taken.add(key(i, j));
+    if (solid && g.type(x, z) === T.OPEN) { g.set(i0, j0, T.OBST); solids.add(key(i0, j0)); }
+  };
+  for (const l of world.lamps) take(l.x, l.z, 1);
+  for (const t of world.trees) take(t.x, t.z, 1);
+  // Keep the shop doors, the story places and the traboules clear.
+  for (const p of Object.values(world.pois)) take(p.x, p.z, 4);
+  for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
+
+  // Items: { x, z, ry, k (scale), color }.
+  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [] };
+  const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
+
+  // Curb cells: 1 m from the carriageway, with a road direction.
+  const curbs = [];
+  for (let iz = 2; iz < g.h - 2; iz++) {
+    for (let ix = 2; ix < g.w - 2; ix++) {
+      const i = iz * g.w + ix;
+      if (g.cells[i] !== T.OPEN) continue;
+      const d = dr[i];
+      if (d < 0.9 || d > 1.1 || g.distBuild[i] < 2.6) continue;
+      const gx = dr[i + 1] - dr[i - 1], gz = dr[i + g.w] - dr[i - g.w];
+      const l = Math.hypot(gx, gz);
+      if (l < 0.5) continue;
+      // Facing the road: -gradient; the item's +z points there.
+      curbs.push({ x: g.cx(ix), z: g.cz(iz), nx: -gx / l, nz: -gz / l, sw: g.distBuild[i] + 1 });
+    }
+  }
+  const zone = (x, z, f) => Math.sin(x * 0.061 * f + 1.7) * Math.cos(z * 0.047 * f - 0.3) + Math.sin((x + z) * 0.013 * f) * 0.5;
+  for (const c of curbs) {
+    const ry = Math.atan2(c.nx, c.nz);
+    const r = rng();
+    // Runs of bollards where the noise says so (near crossings and shops).
+    if (zone(c.x, c.z, 1) > 0.7 && (g.ix(c.x) + g.iz(c.z)) % 2 === 0 && free(c.x, c.z, 0)) { add(L.bollard, c.x, c.z, ry); take(c.x, c.z); continue; }
+    if (r < 0.022 && free(c.x, c.z, 6)) { add(L.bin, c.x, c.z, ry); take(c.x, c.z, 1, true); continue; }
+    if (r < 0.034 && free(c.x, c.z, 4)) {
+      add(L.meter, c.x, c.z, ry); take(c.x, c.z, 1, true); continue;
+    }
+    if (r < 0.042 && c.sw > 4 && free(c.x, c.z, 4)) {
+      // A row of bike hoops across the curb line, some bikes.
+      const tx = Math.cos(ry), tz = -Math.sin(ry);
+      for (let k = -2; k <= 2; k++) {
+        const x = c.x + tx * k * 0.9, z = c.z + tz * k * 0.9;
+        add(L.hoop, x, z, ry + Math.PI / 2);
+        if (rng() < 0.55) add(L.bike, x + tx * 0.18, z + tz * 0.18, ry + Math.PI / 2, { color: new THREE.Color().setHSL(rng(), 0.45, 0.25 + rng() * 0.35) });
+        take(x, z, 0, true);
+      }
+      take(c.x, c.z, 4); continue;
+    }
+    if (r < 0.05 && c.sw > 4 && free(c.x, c.z, 8)) {
+      // Vélo'v station: docks along the curb, red and silver bikes, a totem.
+      const tx = Math.cos(ry), tz = -Math.sin(ry);
+      add(L.totem, c.x - tx * 4.2, c.z - tz * 4.2, ry);
+      for (let k = -3; k <= 3; k++) {
+        const x = c.x + tx * k * 1.0, z = c.z + tz * k * 1.0;
+        add(L.dock, x, z, ry);
+        if (rng() < 0.7) add(L.velov, x - c.nx * 0.55, z - c.nz * 0.55, ry + Math.PI / 2);
+        take(x, z, 0, true);
+      }
+      take(c.x, c.z, 7); continue;
+    }
+    if (r < 0.056 && c.sw > 3.6 && free(c.x, c.z, 10)) { add(L.mupi, c.x - c.nx * 0.4, c.z - c.nz * 0.4, ry + Math.PI / 2, { poster: Math.floor(rng() * POSTERS.length) }); take(c.x, c.z, 2, true); continue; }
+    if (r < 0.062 && c.sw > 4.5 && free(c.x, c.z, 10)) { add(L.column, c.x - c.nx * 1.2, c.z - c.nz * 1.2, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(c.x - c.nx * 1.2, c.z - c.nz * 1.2, 2, true); continue; }
+    if (r < 0.068 && c.sw > 3.6 && free(c.x, c.z, 8)) {
+      const tx = Math.cos(ry), tz = -Math.sin(ry);
+      for (const k of [-0.8, 0.8]) { add(L.silo, c.x + tx * k, c.z + tz * k, rng() * 6.28); take(c.x + tx * k, c.z + tz * k, 0, true); }
+      take(c.x, c.z, 3); continue;
+    }
+    if (r < 0.074 && free(c.x, c.z, 5)) { add(L.sign, c.x + c.nx * 0.3, c.z + c.nz * 0.3, ry, { kind: rng() < 0.7 ? 0 : 1 }); take(c.x, c.z, 1, true); continue; }
+  }
+
+  // Café terraces, fruit stalls and flower buckets in front of the shops
+  // that sell them, read from where each trade sits on the shopfront texture.
+  const layouts = world.shopLayouts || [];
+  const W = BAY_W * SHOP_BAYS;
+  const lookup = (info, along) => {
+    const lay = layouts[Math.floor(info.uOff * 10) % 2 ? 1 : 0];
+    if (!lay) return null;
+    const t = (along + info.uOff) / W, occ = Math.floor(t), u = t - occ;
+    for (const e of lay) if (u >= e.u0 && u <= e.u1) return { e, occ };
+    return null;
+  };
+  for (const b of world.blocks) {
+    const sides = [
+      { n: [0, -1], a0: b.x0, a1: b.x1, c: b.z0 },
+      { n: [0, 1], a0: b.x0, a1: b.x1, c: b.z1 },
+      { n: [-1, 0], a0: b.z0, a1: b.z1, c: b.x0 },
+      { n: [1, 0], a0: b.z0, a1: b.z1, c: b.x1 },
+    ];
+    for (const sd of sides) {
+      const [nx, nz] = sd.n;
+      const tx = nz, tz = -nx; // the texture's u direction
+      const done = new Set();
+      // Facade point for an 'along' value (nx, nz are ±1 or 0).
+      const aOf = (along) => (nx ? -nx * along : nz * along);
+      for (let a = sd.a0 + 1; a < sd.a1 - 1; a += 0.5) {
+        const fx = nx ? sd.c : a, fz = nx ? a : sd.c;
+        const hit = lookup(b.info, fx * tx + fz * tz);
+        if (!hit) continue;
+        const { e, occ } = hit;
+        const terrace = e.kind === 'cafe' || e.kind === 'bouchon';
+        const stall = e.kind === 'grocery', flowers = e.kind === 'flowers';
+        if (!terrace && !stall && !flowers) continue;
+        const id = occ + ':' + e.u0;
+        if (done.has(id)) continue;
+        done.add(id);
+        // Not every shop puts its tables or crates out: breaks the repeat.
+        if (rng() > (terrace ? 0.85 : 0.55)) continue;
+        // Along the width of this shop, in facade coordinates.
+        const s0 = aOf((occ + e.u0) * W - b.info.uOff), s1 = aOf((occ + e.u1) * W - b.info.uOff);
+        const lo = Math.max(sd.a0 + 1, Math.min(s0, s1)), hi = Math.min(sd.a1 - 1, Math.max(s0, s1));
+        if (hi - lo < 1.5) continue;
+        const at = (q, d) => ({ x: (nx ? sd.c : q) + nx * d, z: (nx ? q : sd.c) + nz * d });
+        const face = Math.atan2(nx, nz);
+        // Sidewalk depth in front of the shop.
+        const mid = at((lo + hi) / 2, 1.5);
+        if (g.type(mid.x, mid.z) !== T.OPEN) continue;
+        const depth = dr[g.iz(mid.z) * g.w + g.ix(mid.x)] + 1.5;
+        if (terrace && depth >= 5) {
+          // Round bistro tables, two chairs each, sometimes parasols.
+          const n = Math.max(1, Math.floor((hi - lo) / 2.4));
+          const parasols = depth >= 6 && rng() < 0.6;
+          const pc = new THREE.Color(rng.pick([0xf2e6cf, 0x8b1d1d, 0x2f4a35, 0xe8e0d0]));
+          for (let k = 0; k < n; k++) {
+            const q = lo + ((k + 0.5) * (hi - lo)) / n;
+            const p = at(q, 2.3 + rng() * 0.4);
+            if (!free(p.x, p.z, 0)) continue;
+            add(L.table, p.x, p.z, rng() * 6.28);
+            add(L.chair, p.x + tx * 0.55, p.z + tz * 0.55, face + Math.PI / 2 + (rng() - 0.5) * 0.5, { color: rng() < 0.5 ? 0 : 1 });
+            add(L.chair, p.x - tx * 0.55, p.z - tz * 0.55, face - Math.PI / 2 + (rng() - 0.5) * 0.5, { color: rng() < 0.5 ? 0 : 1 });
+            if (parasols && k % 2 === 0) add(L.parasol, p.x, p.z, 0, { color: pc });
+            take(p.x, p.z, 0, true);
+          }
+        } else if ((stall || flowers) && depth >= 3.5) {
+          const q = (lo + hi) / 2 + (rng() - 0.5) * 0.6;
+          const p = at(q, 0.75);
+          if (!free(p.x, p.z, 0)) continue;
+          if (stall) {
+            add(L.stall, p.x, p.z, face);
+            for (let k = 0; k < 3; k++) add(L.fruit, p.x + tx * (k - 1) * 0.42, p.z + tz * (k - 1) * 0.42, face, { color: new THREE.Color(rng.pick([0xd32f2f, 0x43a047, 0xfb8c00, 0xfdd835, 0x8e24aa])) });
+          } else {
+            for (let k = 0; k < 4; k++) {
+              const bx = p.x + tx * (k - 1.5) * 0.42 + nx * (rng() - 0.5) * 0.2, bz = p.z + tz * (k - 1.5) * 0.42 + nz * (rng() - 0.5) * 0.2;
+              add(L.bucket, bx, bz, rng() * 6.28);
+              add(L.bloom, bx, bz, rng() * 6.28, { color: new THREE.Color(rng.pick([0xe53935, 0xf06292, 0xfdd835, 0xffffff, 0x8e24aa, 0xff7043])) });
+            }
+          }
+          take(p.x, p.z, 1, true);
+        }
+      }
+    }
+  }
+
+  // ---- Meshes -------------------------------------------------------------
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3a3530, roughness: 0.55, metalness: 0.5 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 });
+  const greenMetal = new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.5, metalness: 0.4 });
+  const bag = new THREE.MeshStandardMaterial({ color: 0xdfe6dc, roughness: 0.35, transparent: true, opacity: 0.55, depthWrite: false });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.8 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.5 });
+  const meshes = [], entries = [];
+  const inst = (geo, mat, list, opts = {}) => {
+    if (!list.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach((it, i) => {
+      _m.compose(_p.set(it.x, opts.y || 0, it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.setScalar(it.k || 1));
+      im.setMatrixAt(i, _m);
+      entries.push({ x: it.x, z: it.z, im, i });
+      if (opts.color) im.setColorAt(i, opts.color(it));
+    });
+    im.castShadow = opts.shadow !== false;
+    im.receiveShadow = true;
+    if (opts.noAO) im.userData.noAO = true;
+    scene.add(im);
+    meshes.push(im);
+    return im;
+  };
+
+  // Bollard: the Lyon post, a ring near the top and a knob.
+  inst(merge([cyl(0.065, 0.075, 0.95, 0, 0.475, 0, 10), P(new THREE.TorusGeometry(0.075, 0.018, 6, 12), 0, 0.82, 0, Math.PI / 2), P(new THREE.SphereGeometry(0.075, 10, 6), 0, 0.96, 0)]), iron, L.bollard);
+  // Bin: post, hoop, lid ring, and the see-through bag.
+  inst(merge([cyl(0.035, 0.035, 0.95, 0, 0.475, -0.24, 8), P(new THREE.TorusGeometry(0.21, 0.018, 6, 18), 0, 0.88, 0, Math.PI / 2), P(new THREE.TorusGeometry(0.21, 0.025, 6, 18), 0, 0.93, 0, Math.PI / 2)]), greenMetal, L.bin);
+  inst(merge([cyl(0.2, 0.17, 0.62, 0, 0.57, 0, 12)]), bag, L.bin, { shadow: false, noAO: true });
+  // Bike hoops.
+  inst(merge([P(new THREE.TorusGeometry(0.38, 0.025, 6, 12, Math.PI), 0, 0.42, 0), cyl(0.025, 0.025, 0.42, -0.38, 0.21, 0, 6), cyl(0.025, 0.025, 0.42, 0.38, 0.21, 0, 6)]), steel, L.hoop);
+  const bk = bikeGeos();
+  inst(bk.frame, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.3 }), L.bike, { color: (it) => it.color });
+  inst(bk.tyres, rubber, L.bike);
+  // Vélo'v: red and silver bikes, grey docks, a blue totem.
+  inst(bk.frame, new THREE.MeshStandardMaterial({ color: 0xd32f2f, roughness: 0.45, metalness: 0.3 }), L.velov);
+  inst(bk.tyres, rubber, L.velov);
+  inst(merge([box(0.22, 0.95, 0.16, 0, 0.475, 0), box(0.18, 0.12, 0.05, 0, 0.82, 0.09)]), new THREE.MeshStandardMaterial({ color: 0x8a9095, roughness: 0.5, metalness: 0.5 }), L.dock);
+  inst(merge([box(0.6, 2.3, 0.14, 0, 1.15, 0)]), new THREE.MeshStandardMaterial({ color: 0x1e4fa0, roughness: 0.5 }), L.totem);
+  // Parking meter.
+  inst(merge([box(0.28, 1.35, 0.2, 0, 0.675, 0), box(0.3, 0.12, 0.22, 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x5a6470, roughness: 0.45, metalness: 0.5 }), L.meter);
+  // Glass recycling silos.
+  inst(merge([cyl(0.62, 0.62, 1.4, 0, 0.7, 0, 16), P(new THREE.SphereGeometry(0.62, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 0.6 }), L.silo);
+  // Road signs: pole and the disc (two faces of one texture).
+  inst(merge([cyl(0.03, 0.03, 2.4, 0, 1.2, 0, 6)]), steel, L.sign);
+  const st = signTex();
+  for (const kind of [0, 1]) {
+    const geo = new THREE.CircleGeometry(0.33, 20);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + kind * 0.5);
+    geo.translate(0, 2.15, 0.035);
+    const back = geo.clone().rotateY(Math.PI);
+    inst(geo, new THREE.MeshStandardMaterial({ map: st, roughness: 0.4, transparent: false }), L.sign.filter((s) => s.kind === kind));
+    inst(back, new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), L.sign.filter((s) => s.kind === kind));
+  }
+  // Advertising panels (lit at night) and Morris columns.
+  const mupiFrame = merge([box(1.32, 1.95, 0.22, 0, 1.25, 0), box(0.5, 0.25, 0.3, 0, 0.125, 0)]);
+  inst(mupiFrame, greenMetal, L.mupi);
+  const colGeo = merge([cyl(0.62, 0.66, 0.5, 0, 0.25, 0, 20), cyl(0.7, 0.7, 0.12, 0, 3.05, 0, 20), P(new THREE.SphereGeometry(0.66, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 3.1, 0), P(new THREE.SphereGeometry(0.12, 8, 6), 0, 3.82, 0)]);
+  inst(colGeo, greenMetal, L.column);
+  const night = [];
+  POSTERS.forEach((p, k) => {
+    const t = posterTex(p);
+    const mat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.15 });
+    mat.userData.nightK = 0.9;
+    night.push(mat);
+    const face = new THREE.PlaneGeometry(1.16, 1.74);
+    const faces = mergeUV([P(face, 0, 1.27, 0.115), P(face, 0, 1.27, -0.115, 0, Math.PI)]);
+    inst(faces, mat, L.mupi.filter((m) => m.poster === k));
+    const wrap = new THREE.CylinderGeometry(0.6, 0.6, 2.5, 20, 1, true);
+    wrap.translate(0, 1.75, 0);
+    const uv = wrap.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 3);
+    t.wrapS = THREE.RepeatWrapping;
+    inst(wrap, mat, L.column.filter((m) => m.poster === k));
+  });
+  for (const m of night) world.nightMaterials.push(m);
+  // Terraces: marble-top bistro tables, rattan chairs, parasols.
+  inst(merge([cyl(0.32, 0.32, 0.03, 0, 0.73, 0, 18), cyl(0.03, 0.03, 0.7, 0, 0.37, 0, 6), cyl(0.22, 0.24, 0.03, 0, 0.015, 0, 12)]), white, L.table);
+  const chairGeo = merge([
+    box(0.42, 0.04, 0.42, 0, 0.46, 0), box(0.42, 0.42, 0.04, 0, 0.7, -0.2), box(0.46, 0.05, 0.05, 0, 0.92, -0.21),
+    cyl(0.015, 0.015, 0.46, -0.18, 0.23, 0.18, 5), cyl(0.015, 0.015, 0.46, 0.18, 0.23, 0.18, 5),
+    cyl(0.015, 0.015, 0.46, -0.18, 0.23, -0.18, 5), cyl(0.015, 0.015, 0.46, 0.18, 0.23, -0.18, 5),
+  ]);
+  inst(chairGeo, new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.7 }), L.chair.filter((c) => c.color === 0));
+  inst(chairGeo, new THREE.MeshStandardMaterial({ color: 0x9b2a2a, roughness: 0.7 }), L.chair.filter((c) => c.color === 1));
+  inst(merge([cyl(0.025, 0.025, 2.3, 0, 1.15, 0, 6)]), white, L.parasol);
+  inst(merge([P(new THREE.ConeGeometry(1.35, 0.45, 8, 1, true), 0, 2.35, 0), P(new THREE.CylinderGeometry(1.35, 1.35, 0.14, 8, 1, true), 0, 2.06, 0)]), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), L.parasol, { color: (it) => it.color });
+  // Market stall with crates of fruit; flower buckets.
+  inst(merge([box(1.4, 0.06, 0.6, 0, 0.78, 0, 0), box(0.05, 0.78, 0.05, -0.65, 0.39, -0.25), box(0.05, 0.78, 0.05, 0.65, 0.39, -0.25), box(0.05, 0.78, 0.05, -0.65, 0.39, 0.25), box(0.05, 0.78, 0.05, 0.65, 0.39, 0.25)]), new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.8 }), L.stall);
+  const fruitGeo = [box(0.4, 0.14, 0.32, 0, 0.88, 0)];
+  for (let i = 0; i < 6; i++) fruitGeo.push(P(new THREE.SphereGeometry(0.055, 8, 6), -0.13 + (i % 3) * 0.13, 0.98, -0.07 + Math.floor(i / 3) * 0.14));
+  inst(merge(fruitGeo), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), L.fruit, { color: (it) => it.color });
+  inst(merge([cyl(0.16, 0.13, 0.36, 0, 0.18, 0, 12)]), new THREE.MeshStandardMaterial({ color: 0xa8b0b4, roughness: 0.35, metalness: 0.7 }), L.bucket);
+  const bloomGeo = [];
+  for (let i = 0; i < 9; i++) bloomGeo.push(P(new THREE.SphereGeometry(0.06, 6, 5), Math.cos(i * 2.4) * 0.09 * (i % 3), 0.5 + (i % 4) * 0.05, Math.sin(i * 2.4) * 0.09 * (i % 3)));
+  for (let i = 0; i < 6; i++) bloomGeo.push(cyl(0.006, 0.006, 0.3, Math.cos(i) * 0.05, 0.38, Math.sin(i) * 0.05, 4));
+  inst(merge(bloomGeo), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }), L.bloom, { color: (it) => it.color });
+
+  return {
+    meshes,
+    items: L,
+    counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
+    // A door placed later (interiors) clears the furniture in front of it.
+    clearAround(x, z, r = 3) {
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (const e of entries) {
+        if ((e.x - x) ** 2 + (e.z - z) ** 2 > r * r) continue;
+        e.im.setMatrixAt(e.i, zero);
+        e.im.instanceMatrix.needsUpdate = true;
+        const k = key(g.ix(e.x), g.iz(e.z));
+        if (solids.has(k)) { g.set(g.ix(e.x), g.iz(e.z), T.OPEN); solids.delete(k); }
+      }
+    },
+  };
+}

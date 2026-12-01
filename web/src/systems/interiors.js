@@ -973,6 +973,8 @@ export class InteriorSystem {
 
   // Door mat ring in the brand colour.
   doorRing(def, p, nx, nz, label) {
+    // Nothing of the street furniture stands in front of a door.
+    if (this.game.world.furniture) this.game.world.furniture.clearAround(p.x + nx * 1.5, p.z + nz * 1.5, 3.2);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: BRANDS[def.brand].color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(p.x, 0.04, p.z);

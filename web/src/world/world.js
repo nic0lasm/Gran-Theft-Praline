@@ -15,6 +15,7 @@ import {
 } from './textures.js';
 import { makeShopfront } from './shopfronts.js';
 import { makeFacade } from './facades.js';
+import { buildStreetFurniture } from './streetFurniture.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
@@ -200,6 +201,7 @@ export class World {
     this.buildMetro();
     this.findTraboules();
     this.placePois();
+    this.furniture = buildStreetFurniture(this);
     return this;
   }
 
@@ -415,7 +417,8 @@ export class World {
 
   // ---- Rendering --------------------------------------------------------
   buildMaterials() {
-    const shop = makeShopfront(7), shop2 = makeShopfront(1312);
+    const shop = makeShopfront(7, ['bouchon', 'grocery']), shop2 = makeShopfront(1312, ['cafe', 'flowers']);
+    this.shopLayouts = [shop.layout, shop2.layout];
     const fa = makeFacade(0, 11);
     const fb = makeFacade(1, 23);
     const fc = makeFacade(2, 37);
