@@ -16,6 +16,8 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
 - `src/upper.js`: upper facades of the street, straightened: each facade near the player is
   photographed square on from the photomesh and shown on a flat wall, the melted photomesh wall
   behind it is cut away (`?fondu` keeps the photomesh walls).
+- `src/people.js`: passers-by on the sidewalks along the street facades, with the rig and the
+  Rocketbox avatars of the first web game (`web/src/entities/`).
 - `src/markings.js`: road markings on the carriageway: zebra crossings, lane lines, bus lane
   lines and stop lines, from OpenStreetMap and the Métropole's road sections.
 - `src/physics.js`: Jolt world (ground height field, building walls, walker, car).
