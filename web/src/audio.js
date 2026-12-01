@@ -146,4 +146,15 @@ export class Audio {
   gulp() { this.tone(220, 0.12, 0.08, 'sine', 0, -80); this.tone(200, 0.12, 0.08, 'sine', 0.2, -80); }
   melody() { [523, 659, 784, 659, 880, 784, 659, 587, 523].forEach((f, i) => this.tone(f, 0.22, 0.07, 'triangle', i * 0.2)); }
   fart() { this.tone(90, 0.5, 0.12, 'sawtooth', 0, -40); }
+  // A few murmured syllables under a speech bubble (k: 0..1 loudness by distance).
+  babble(female, k = 1) {
+    if (!this.ctx || k < 0.05) return;
+    const base = female ? 210 : 125, n = 3 + Math.floor(Math.random() * 4);
+    let w = 0;
+    for (let i = 0; i < n; i++) {
+      const f = base * (0.85 + Math.random() * 0.45), d = 0.07 + Math.random() * 0.09;
+      this.tone(f, d, 0.035 * k, 'triangle', w, (Math.random() - 0.4) * f * 0.35);
+      w += d + 0.02 + Math.random() * 0.05;
+    }
+  }
 }

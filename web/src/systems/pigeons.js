@@ -1,0 +1,239 @@
+// Pigeons: flocks pecking on the squares and wide pavements. They walk
+// about, take off in a flutter when someone runs at them or a car comes
+// close, circle and land on another spot. Three instanced meshes in all.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { T } from '../world/grid.js';
+import { clamp, dist, makeRng, rand } from '../util.js';
+
+const PER_FLOCK = 11, FLOCKS = 12, N = PER_FLOCK * FLOCKS;
+
+function coloured(geo, hex, m) {
+  let g = geo.index ? geo.toNonIndexed() : geo;
+  g.applyMatrix4(m);
+  if (g.attributes.uv) g.deleteAttribute('uv');
+  const c = new THREE.Color(hex), n = g.attributes.position.count, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+const M = (x, y, z, sx = 1, sy = 1, sz = 1, rx = 0) => new THREE.Matrix4().compose(
+  new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(sx, sy, sz));
+
+function bodyGeo() {
+  const sph = new THREE.SphereGeometry(1, 10, 8);
+  return mergeGeometries([
+    coloured(sph.clone(), 0x8c919b, M(0, 0.12, 0, 0.085, 0.08, 0.15)),
+    coloured(sph.clone(), 0x5d7468, M(0, 0.19, 0.09, 0.055, 0.06, 0.06)), // iridescent neck
+    coloured(sph.clone(), 0x7d838e, M(0, 0.24, 0.13, 0.042, 0.042, 0.048)),
+    coloured(new THREE.ConeGeometry(0.012, 0.035, 5), 0x2a2a2a, M(0, 0.235, 0.18, 1, 1, 1, Math.PI / 2)),
+    coloured(new THREE.BoxGeometry(0.09, 0.015, 0.11), 0x50545c, M(0, 0.13, -0.17, 1, 1, 1, 0.25)),
+    coloured(new THREE.BoxGeometry(0.012, 0.07, 0.012), 0xb0544a, M(0.03, 0.035, 0.01)),
+    coloured(new THREE.BoxGeometry(0.012, 0.07, 0.012), 0xb0544a, M(-0.03, 0.035, 0.01)),
+    coloured(sph.clone(), 0x6e737c, M(0.07, 0.14, -0.02, 0.025, 0.05, 0.12)), // folded wings
+    coloured(sph.clone(), 0x6e737c, M(-0.07, 0.14, -0.02, 0.025, 0.05, 0.12)),
+  ]);
+}
+function wingGeo() {
+  // Extends along +x from the shoulder; mirrored for the other side.
+  const w = new THREE.BoxGeometry(0.22, 0.012, 0.11);
+  w.translate(0.11, 0, 0);
+  const tip = new THREE.BoxGeometry(0.06, 0.01, 0.07);
+  tip.translate(0.24, 0, -0.02);
+  return mergeGeometries([coloured(w, 0x7a808a, new THREE.Matrix4()), coloured(tip, 0x3a3d44, new THREE.Matrix4())]);
+}
+
+const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+
+export class PigeonSystem {
+  constructor(game) {
+    this.game = game;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+    this.body = new THREE.InstancedMesh(bodyGeo(), mat, N);
+    const wg = wingGeo();
+    this.wingL = new THREE.InstancedMesh(wg, mat, N);
+    const wr = wg.clone(); wr.scale(-1, 1, 1);
+    // Mirroring flips the winding: swap two indices per triangle.
+    const pos = wr.attributes.position;
+    for (let i = 0; i < pos.count; i += 3) {
+      for (const a of [wr.attributes.position, wr.attributes.normal, wr.attributes.color]) {
+        const k = a.itemSize;
+        for (let j = 0; j < k; j++) { const t = a.array[(i + 1) * k + j]; a.array[(i + 1) * k + j] = a.array[(i + 2) * k + j]; a.array[(i + 2) * k + j] = t; }
+      }
+    }
+    this.wingR = new THREE.InstancedMesh(wr, mat, N);
+    for (const m of [this.body, this.wingL, this.wingR]) {
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      game.scene.add(m);
+    }
+    this.body.castShadow = true; this.wingL.castShadow = this.wingR.castShadow = false;
+    this.sites = this.pickSites();
+    this.flocks = [];
+    const rng = makeRng(5150);
+    for (let f = 0; f < FLOCKS; f++) {
+      const site = this.sites[f % this.sites.length];
+      const birds = [];
+      for (let i = 0; i < PER_FLOCK; i++) {
+        const a = rng() * Math.PI * 2, r = rng() * 2.2;
+        birds.push({ x: site.x + Math.cos(a) * r, y: 0, z: site.z + Math.sin(a) * r, vx: 0, vy: 0, vz: 0,
+          h: rng() * Math.PI * 2, mode: 'ground', t: rng() * 5, flap: 0, tx: 0, tz: 0, ph: rng() * 6 });
+      }
+      this.flocks.push({ site, birds, mode: 'ground', t: 0 });
+      // A few shades: rock doves, darker and paler birds.
+      birds.forEach((b, i) => this.body.setColorAt(f * PER_FLOCK + i, new THREE.Color().setScalar(0.75 + rng() * 0.45)));
+    }
+    this.body.instanceColor.needsUpdate = true;
+  }
+
+  // Open gravel and paving: Bellecour and the wide pavements.
+  pickSites() {
+    const g = this.game.grid, rng = makeRng(77);
+    const out = [];
+    for (let tries = 0; tries < 4000 && out.length < 24; tries++) {
+      const x = g.minX + rng() * g.w, z = g.minZ + rng() * g.h;
+      const t = g.type(x, z);
+      if (t !== T.PLAZA && !(t === T.OPEN && g.distB(x, z) > 3)) continue;
+      let ok = true;
+      for (let k = 0; k < 8 && ok; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const tt = g.type(x + Math.cos(a) * 3, z + Math.sin(a) * 3);
+        if (tt !== T.PLAZA && tt !== T.OPEN) ok = false;
+      }
+      if (ok && out.every((s) => dist(s.x, s.z, x, z) > 25)) out.push({ x, z });
+    }
+    if (!out.length) out.push({ x: this.game.spawnPoint.x, z: this.game.spawnPoint.z });
+    return out;
+  }
+
+  threatNear(x, z) {
+    const g = this.game, pl = g.player;
+    const dp = dist(x, z, pl.x, pl.z);
+    if (pl.vehicle ? (dp < 9 && pl.vehicle.speed > 1) : (dp < 2.2 || (dp < 4.5 && pl.speed > 3))) return pl;
+    for (const v of g.vehicles) if (v.speed > 4 && dist(x, z, v.x, v.z) < 6) return v;
+    for (const p of g.peds.list) {
+      if (p.dead || p.inVehicle) continue;
+      const d = dist(x, z, p.x, p.z);
+      if (d < 1.2 || (d < 3 && p.speed > 3)) return p;
+    }
+    return null;
+  }
+
+  // A bang or a horn: every flock within r takes off.
+  scare(x, z, r) {
+    for (const f of this.flocks) {
+      if (f.mode === 'ground' && dist(f.site.x, f.site.z, x, z) < r) this.takeOff(f, { x, z });
+    }
+  }
+
+  update(dt) {
+    const g = this.game;
+    const show = !g.interior;
+    this.body.visible = this.wingL.visible = this.wingR.visible = show;
+    if (!show) return;
+    const pl = g.player;
+    this.scareCd = (this.scareCd || 0) - dt;
+    this.flocks.forEach((f, fi) => {
+      const far = dist(f.site.x, f.site.z, pl.x, pl.z) > 110;
+      f.t -= dt;
+      if (f.mode === 'ground' && !far) {
+        const th = this.threatNear(f.site.x, f.site.z);
+        if (th) this.takeOff(f, th);
+      } else if (f.mode === 'fly' && f.t <= 0) {
+        f.mode = 'land';
+      }
+      f.birds.forEach((b, i) => this.updateBird(f, b, dt, far));
+      // Landed: back to pecking.
+      if (f.mode === 'land' && f.birds.every((b) => b.mode === 'ground')) f.mode = 'ground';
+      f.birds.forEach((b, i) => this.write(fi * PER_FLOCK + i, b));
+    });
+    this.body.instanceMatrix.needsUpdate = this.wingL.instanceMatrix.needsUpdate = this.wingR.instanceMatrix.needsUpdate = true;
+  }
+
+  takeOff(f, th) {
+    f.mode = 'fly';
+    f.t = rand.range(3, 6);
+    // Land somewhere else nearby.
+    const cand = this.sites.filter((s) => s !== f.site && dist(s.x, s.z, f.site.x, f.site.z) < 90);
+    const next = cand.length ? rand.pick(cand) : f.site;
+    for (const b of f.birds) {
+      const ax = b.x - th.x, az = b.z - th.z, l = Math.hypot(ax, az) || 1;
+      b.mode = 'up';
+      b.vx = (ax / l) * rand.range(2.5, 4.5) + rand.range(-1, 1);
+      b.vz = (az / l) * rand.range(2.5, 4.5) + rand.range(-1, 1);
+      b.vy = rand.range(3, 5);
+      b.t = rand.range(0.8, 1.6);
+      const a = rand() * Math.PI * 2, r = rand() * 2.2;
+      b.tx = next.x + Math.cos(a) * r; b.tz = next.z + Math.sin(a) * r;
+    }
+    f.site = next;
+    if (this.scareCd <= 0 && dist(f.birds[0].x, f.birds[0].z, this.game.player.x, this.game.player.z) < 40) {
+      this.scareCd = 1;
+      const a = this.game.audio;
+      a.noiseBurst(0.7, 1800, 0.12, 0.6, 'bandpass');
+      a.noiseBurst(0.5, 3200, 0.06, 0.8, 'bandpass');
+    }
+  }
+
+  updateBird(f, b, dt, far) {
+    b.t -= dt;
+    if (b.mode === 'ground') {
+      if (far) return;
+      // Short walks between pecks.
+      if (b.t <= 0) {
+        b.t = rand.range(0.6, 2.5);
+        b.walk = rand() < 0.55;
+        b.h += rand.range(-1.2, 1.2);
+        const dx = b.x - f.site.x, dz = b.z - f.site.z;
+        if (Math.hypot(dx, dz) > 2.6) b.h = Math.atan2(-dx, -dz) + rand.range(-0.4, 0.4);
+      }
+      if (b.walk) { b.x += Math.sin(b.h) * 0.35 * dt; b.z += Math.cos(b.h) * 0.35 * dt; }
+      b.flap = Math.max(0, b.flap - dt * 4);
+      b.y = 0;
+      return;
+    }
+    const tx = b.tx, tz = b.tz;
+    const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz);
+    if (b.mode === 'up') {
+      b.vy -= 2 * dt;
+      if (b.t <= 0) b.mode = 'cruise';
+    } else if (b.mode === 'cruise') {
+      // Circle at roof height, then head for the landing spot.
+      const want = f.mode === 'land' ? 0.6 : 1;
+      const sp = 7.5;
+      const ux = d > 0.01 ? dx / d : 0, uz = d > 0.01 ? dz / d : 0;
+      const swirl = f.mode === 'land' ? 0 : 0.8;
+      b.vx += ((ux - uz * swirl) * sp * want - b.vx) * Math.min(1, dt * 1.5);
+      b.vz += ((uz + ux * swirl) * sp * want - b.vz) * Math.min(1, dt * 1.5);
+      const alt = f.mode === 'land' ? clamp(d * 0.35, 0, 9) : 9 + Math.sin(b.ph + this.game.time) * 2;
+      b.vy += ((alt - b.y) * 1.2 - b.vy) * Math.min(1, dt * 2);
+      if (f.mode === 'land' && d < 1.2 && b.y < 0.8) b.mode = 'flare';
+    } else if (b.mode === 'flare') {
+      b.vx *= Math.exp(-6 * dt); b.vz *= Math.exp(-6 * dt);
+      b.vy = Math.min(b.vy, -0.6);
+      if (b.y <= 0.01) { b.mode = 'ground'; b.y = 0; b.vx = b.vz = b.vy = 0; b.t = rand.range(0.5, 2); }
+    }
+    b.x += b.vx * dt; b.y = Math.max(0, b.y + b.vy * dt); b.z += b.vz * dt;
+    if (Math.hypot(b.vx, b.vz) > 0.3) b.h = Math.atan2(b.vx, b.vz);
+    b.flap = 1;
+    b.ph += dt * (b.mode === 'cruise' && b.vy < 0.2 && Math.sin(this.game.time * 0.7 + b.ph * 0.1) > 0.4 ? 3 : 22);
+  }
+
+  write(i, b) {
+    // Pecking: the body tips forward now and then.
+    const peck = b.mode === 'ground' && !b.walk ? Math.max(0, Math.sin(b.t * 9 + b.ph)) * 0.5 : 0;
+    const pitch = b.mode === 'ground' ? peck : -clamp(b.vy * 0.08, -0.5, 0.5);
+    _e.set(pitch, b.h, 0, 'YXZ');
+    _q.setFromEuler(_e);
+    _m.compose(_p.set(b.x, b.y, b.z), _q, _s.set(1, 1, 1));
+    this.body.setMatrixAt(i, _m);
+    const a = b.flap > 0.01 ? Math.sin(b.ph) * 0.9 * b.flap : 0;
+    const vis = b.flap > 0.01 ? 1 : 0.0001;
+    _w.compose(_p.set(0.05, 0.15, 0), _q.setFromEuler(_e.set(0, 0, a, 'XYZ')), _s.set(vis, vis, vis));
+    this.wingL.setMatrixAt(i, _w.premultiply(_m));
+    _w.compose(_p.set(-0.05, 0.15, 0), _q.setFromEuler(_e.set(0, 0, -a, 'XYZ')), _s.set(vis, vis, vis));
+    this.wingR.setMatrixAt(i, _w.premultiply(_m));
+  }
+}

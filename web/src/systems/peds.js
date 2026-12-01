@@ -8,6 +8,8 @@ import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
 
 const _hip = new THREE.Vector3();
+// Everyday states a passer-by can be in (anything violent interrupts them).
+export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge']);
 
 let nextId = 1;
 
@@ -64,6 +66,7 @@ export class Ped {
   }
 
   remove() {
+    this.releaseActivity();
     this.h.root.removeFromParent();
     this.h.dispose();
     this.removed = true;
@@ -194,6 +197,7 @@ export class Ped {
     }
     const g = this.game;
     let anim = 'walk';
+    if ((this.dead || this.fly) && (this.bench || this.partner)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly) {
       for (const v of g.vehicles) {
@@ -232,6 +236,7 @@ export class Ped {
       anim = this.anim;
     }
     this.punchT = Math.max(0, this.punchT - dt);
+    if (!this.cop && !this.persistent && !this.dead) this.react(dt);
     if (!this.cop && !this.persistent) {
       // In the rain, most people open an umbrella; the others hurry.
       const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior &&
@@ -239,7 +244,109 @@ export class Ped {
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
     this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    // People glance at the player when they are close.
+    const pl = this.game.player;
+    const dp = dist(this.x, this.z, pl.x, pl.z);
+    let look = 0;
+    if (dp < 7 && CALM.has(this.state) && this.state !== 'sit' || (this.state === 'sit' && dp < 5)) {
+      look = clamp(wrapAngle(Math.atan2(pl.x - this.x, pl.z - this.z) - this.heading), -1.1, 1.1);
+    }
+    this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, dt * 4);
+    this.h.head.rotation.y += this.lookY;
     this.sync();
+  }
+
+  // Reactions to the player: bumps, near misses, greetings, the weather.
+  react(dt) {
+    const g = this.game, pl = g.player, sp = g.speech;
+    if (!sp || !CALM.has(this.state)) return;
+    const d = dist(this.x, this.z, pl.x, pl.z);
+    if (d > 25) return;
+    const v = pl.vehicle;
+    if (v) {
+      // A car brushing past fast: jump aside.
+      if (v.speed > 8 && this.state !== 'sit' && this.state !== 'dodge') {
+        const dv = dist(this.x, this.z, v.x, v.z);
+        if (dv < v.halfL + 2 && dv > v.halfW) {
+          const side = Math.sign((this.x - v.x) * Math.cos(v.heading) - (this.z - v.z) * Math.sin(v.heading)) || 1;
+          this.releaseActivity();
+          this.state = 'dodge'; this.timer = 0.7;
+          this.heading = v.heading + side * Math.PI / 2;
+          sp.say(this, 'nearMiss', { cd: 4 });
+        }
+      }
+      return;
+    }
+    if (d < 0.8 && pl.speed > 2.5 && !pl.dead) { sp.say(this, 'bump', { cd: 5 }); return; }
+    // Standing close to someone for a moment: they greet you.
+    if (d < 2.6 && pl.speed < 0.3) {
+      this.nearT = (this.nearT || 0) + dt;
+      if (this.nearT > 1.4) { sp.say(this, g.sky.night > 0.5 ? 'greetNight' : 'greetDay', { cd: 30 }); this.nearT = -20; }
+    } else this.nearT = 0;
+    if (WEATHER.rain > 0.5 && d < 12 && !(this.h.umbrella && this.h.umbrella.visible) && rand() < dt * 0.02) sp.say(this, 'rain', { cd: 40 });
+  }
+
+  // Leave a bench or a conversation cleanly.
+  releaseActivity() {
+    if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
+    if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
+  }
+
+  // Free-time choices while strolling: sit on a bench, chat with someone,
+  // look at a shop window, take a call.
+  pickActivity() {
+    const g = this.game, r = rand();
+    if (this.jogger || WEATHER.rain > 0.3) return false;
+    if (r < 0.16) {
+      const b = this.findBench();
+      if (b) { this.state = 'toBench'; this.timer = 25; return true; }
+    } else if (r < 0.32) {
+      const q = g.peds.list.find((o) => o !== this && !o.cop && !o.jogger && !o.persistent && !o.inVehicle && o.state === 'wander' && dist(o.x, o.z, this.x, this.z) < 9);
+      if (q) {
+        const t = rand.range(9, 22);
+        this.state = q.state = 'chat'; this.timer = t; q.timer = t + 0.5;
+        this.partner = q; q.partner = this; this.chatT = rand.range(0.5, 2); q.chatT = this.chatT + 1.8;
+        return true;
+      }
+    } else if (r < 0.42) {
+      const db = g.grid.distB(this.x, this.z);
+      if (db < 3.5) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          if (g.grid.type(this.x + Math.sin(a) * (db + 0.7), this.z + Math.cos(a) * (db + 0.7)) === T.BUILD) {
+            this.heading = a; this.state = 'window'; this.timer = rand.range(4, 11);
+            return true;
+          }
+        }
+      }
+    } else if (r < 0.5) {
+      this.state = 'call'; this.timer = rand.range(8, 20);
+      if (dist(this.x, this.z, g.player.x, g.player.z) < 15) g.speech.say(this, 'phone', { cd: 20 });
+      return true;
+    }
+    return false;
+  }
+
+  findBench() {
+    const list = this.game.world.benches || [];
+    let best = null, bd = 30;
+    for (const b of list) {
+      const d = dist(b.x, b.z, this.x, this.z);
+      if (d > bd) continue;
+      if (!b.seats) b.seats = [null, null];
+      const slot = b.seats[0] ? (b.seats[1] ? -1 : 1) : 0;
+      if (slot < 0) continue;
+      best = { b, slot }; bd = d;
+    }
+    if (!best) return null;
+    const { b, slot } = best;
+    b.seats[slot] = this;
+    this.bench = b; this.benchSlot = slot;
+    const ry = b.ry || 0, ox = slot ? 0.45 : -0.45;
+    this.seatX = b.x + ox * Math.cos(ry) - 0.02 * Math.sin(ry);
+    this.seatZ = b.z - ox * Math.sin(ry) - 0.02 * Math.cos(ry);
+    this.seatH = ry;
+    return b;
   }
 
   civilianUpdate(dt) {
@@ -250,8 +357,11 @@ export class Ped {
       case 'wander': {
         this.speed = this.walkSpeed || (this.walkSpeed = rand.range(1.1, 1.6));
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
+        if (this.jogger) this.speed = 3.4;
+        if (this.timer <= 0 && this.pickActivity()) break;
         if (this.timer <= 0) { this.heading += rand.range(-1, 1); this.timer = rand.range(3, 9); }
         if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
+        if (this.jogger) this.anim = 'run';
         // Avoid the player a little.
         const dp = dist(this.x, this.z, g.player.x, g.player.z);
         if (dp < 1.2 && !g.player.vehicle) this.heading = Math.atan2(this.x - g.player.x, this.z - g.player.z);
@@ -295,6 +405,75 @@ export class Ped {
         this.anim = 'idle';
         break;
       }
+      case 'toBench': {
+        if (!this.bench) { this.state = 'wander'; break; }
+        const ax = this.seatX + Math.sin(this.seatH) * 0.7, az = this.seatZ + Math.cos(this.seatH) * 0.7;
+        const d = dist(this.x, this.z, ax, az);
+        this.speed = this.walkSpeed || 1.3;
+        this.heading = dampAngle(this.heading, Math.atan2(ax - this.x, az - this.z), 6, dt);
+        if (d > 0.35 && !this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        if (d < 0.45) {
+          this.x = this.seatX; this.z = this.seatZ; this.heading = this.seatH;
+          this.state = 'sit'; this.timer = rand.range(20, 70);
+        } else if (this.timer <= 0) { this.releaseActivity(); this.state = 'wander'; this.timer = 3; }
+        break;
+      }
+      case 'sit': {
+        this.speed = 0;
+        this.anim = 'sit';
+        // Nobody stays on a bench in the rain.
+        if (WEATHER.rain > 0.4 && this.timer > 1.5) this.timer = rand.range(0.3, 1.5);
+        if (this.timer <= 0 || !this.bench) {
+          this.releaseActivity();
+          this.x += Math.sin(this.heading) * 0.7; this.z += Math.cos(this.heading) * 0.7;
+          this.state = 'wander'; this.timer = rand.range(4, 9);
+        }
+        break;
+      }
+      case 'chat': {
+        const q = this.partner;
+        this.speed = 0;
+        this.anim = 'talk';
+        if (WEATHER.rain > 0.4 && this.timer > 4 && !(this.h.umbrella && this.h.umbrella.visible)) this.timer = rand.range(1, 4);
+        if (!q || q.removed || q.dead || q.state !== 'chat' || this.timer <= 0) {
+          this.releaseActivity();
+          this.state = 'wander'; this.heading += rand.range(1.5, 4.5); this.timer = rand.range(3, 8);
+          break;
+        }
+        this.heading = dampAngle(this.heading, Math.atan2(q.x - this.x, q.z - this.z), 5, dt);
+        // Walk up to each other first.
+        if (dist(this.x, this.z, q.x, q.z) > 1.35) {
+          this.speed = 1.1;
+          if (this.move(dt, true)) { this.anim = 'walk'; this.timer += dt; break; }
+          this.speed = 0;
+        }
+        this.chatT -= dt;
+        if (this.chatT <= 0) {
+          this.chatT = rand.range(3, 6);
+          if (dist(this.x, this.z, g.player.x, g.player.z) < 18) g.speech.say(this, 'chat', { cd: 2, gap: 0.2 });
+        }
+        break;
+      }
+      case 'window': {
+        this.speed = 0;
+        this.anim = 'look';
+        if (this.timer <= 0) { this.state = 'wander'; this.heading += Math.PI * (rand() < 0.5 ? 0.5 : -0.5); this.timer = rand.range(3, 8); }
+        break;
+      }
+      case 'call': {
+        this.speed = 0.75;
+        this.anim = 'phone';
+        if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
+        if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(3, 8); }
+        break;
+      }
+      case 'dodge': {
+        this.speed = 4.5;
+        this.anim = 'run';
+        if (!this.move(dt, true)) this.heading += Math.PI;
+        if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(2, 5); }
+        break;
+      }
     }
   }
 }
@@ -308,7 +487,15 @@ export class PedSystem {
   }
 
   spawnCiv(x, z, opts) {
+    const g = this.game;
+    let jog = false;
+    if (!opts && rand() < 0.08 && g.sky.night < 0.5 && WEATHER.rain < 0.2) {
+      // Joggers along the Saône and across Bellecour.
+      opts = { outfit: { ...randomOutfit(), legs: 'shorts', sleeves: 'short', jacket: null, bag: null, hat: null, shoes: 0xf0f0f0 } };
+      jog = true;
+    }
     const p = new Ped(this.game, x, z, opts);
+    p.jogger = jog;
     this.list.push(p);
     return p;
   }
@@ -334,6 +521,26 @@ export class PedSystem {
     return null;
   }
 
+  // The player honks: people in front step aside and grumble, others turn.
+  honk(v) {
+    const sp = this.game.speech, ch = Math.sin(v.heading), cz = Math.cos(v.heading);
+    let said = 0;
+    for (const p of this.list) {
+      if (p.dead || p.cop || p.inVehicle || p.persistent || !CALM.has(p.state)) continue;
+      const dx = p.x - v.x, dz = p.z - v.z, d = Math.hypot(dx, dz);
+      if (d > 18) continue;
+      const ahead = dx * ch + dz * cz, side = dx * cz - dz * ch;
+      const inFront = ahead > 0 && ahead < 14 && Math.abs(side) < 3;
+      if (inFront && p.state !== 'sit') {
+        p.releaseActivity();
+        p.state = 'dodge'; p.timer = 0.9;
+        p.heading = v.heading + (side >= 0 ? 1 : -1) * Math.PI / 2;
+      }
+      p.nearT = 0;
+      if (sp && said < 2 && rand() < (inFront ? 1 : 0.25) && sp.say(p, 'honk', { cd: 6, gap: 0, force: inFront && !said })) said++;
+    }
+  }
+
   // Witnesses: civilians who see a crime call the police after a delay.
   witness(severity, x, z) {
     const g = this.game.grid;
@@ -344,8 +551,11 @@ export class PedSystem {
       if (d > 40) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
       // Everyone nearby panics.
-      if (p.state === 'wander' || p.state === 'idle') {
+      if (CALM.has(p.state)) {
+        p.releaseActivity();
+        if (p.state === 'sit') { p.x += Math.sin(p.heading) * 0.7; p.z += Math.cos(p.heading) * 0.7; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);
+        if (d < 15 && rand() < 0.35 && this.game.speech) this.game.speech.say(p, 'panic', { cd: 6, gap: 0.3 });
       }
       if (d < best && p.state !== 'hands') { best = d; caller = p; }
     }
@@ -362,7 +572,12 @@ export class PedSystem {
   // Threaten: pedestrians the player aims at raise their hands.
   aimedAt(p) {
     if (p.dead || p.cop) return;
-    if (p.state !== 'hands') { p.state = 'hands'; p.timer = 5; }
+    if (p.state !== 'hands') {
+      p.releaseActivity();
+      if (p.state === 'sit') { p.x += Math.sin(p.heading) * 0.7; p.z += Math.cos(p.heading) * 0.7; }
+      p.state = 'hands'; p.timer = 5;
+      if (this.game.speech) this.game.speech.say(p, 'aimed', { cd: 6 });
+    }
     else p.timer = Math.max(p.timer, 2);
   }
 
@@ -390,7 +605,7 @@ export class PedSystem {
       p.update(dt);
     }
     // Keep pedestrians out of each other a bit (cheap pairwise on near ones).
-    const near = this.list.filter((p) => !p.dead && !p.inVehicle && Math.abs(p.x - px) < 40 && Math.abs(p.z - pz) < 40);
+    const near = this.list.filter((p) => !p.dead && !p.inVehicle && p.state !== 'sit' && Math.abs(p.x - px) < 40 && Math.abs(p.z - pz) < 40);
     for (let i = 0; i < near.length; i++) {
       for (let j = i + 1; j < near.length; j++) {
         const a = near[i], b = near[j];

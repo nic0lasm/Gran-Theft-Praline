@@ -1,0 +1,105 @@
+// Speech bubbles over people's heads: what passers-by say when you bump
+// into them, honk, miss them by a hair, greet them, or while they chat.
+
+import * as THREE from 'three';
+import { rand } from '../util.js';
+
+export const LINES = {
+  bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
+  nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
+  honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],
+  greetDay: ['Bonjour !', 'Belle journée, hein ?', 'Salut !', 'Bonjour, ça va ?', 'Vous cherchez quelque chose ?'],
+  greetNight: ['Bonsoir.', 'Bonne soirée !', 'Il se fait tard…', 'Salut, bonne nuit !'],
+  rain: ['Il pleut des cordes !', 'Quel temps de chien…', 'Encore la pluie !', 'J’ai oublié mon parapluie…'],
+  chat: [
+    'Tu as goûté la tarte aux pralines de Tatie Rose ?', 'On se fait un bouchon ce soir ?', 'La Croix-Rousse, c’est raide à pied !',
+    'Il paraît que les Sucrerouge ont tout raflé…', 'Le marché de la Croix-Rousse, dimanche ?', 'Tu montes à Fourvière ?',
+    'Les quenelles d’hier, une merveille.', 'J’ai vu un type voler une voiture !', 'Le métro était bondé ce matin.',
+    'Tu as vu la grande roue ?', 'Encore des travaux rue de la Ré…', 'Un pot aux Terreaux ?', 'C’est vrai, ça.', 'Ah bon ?!',
+    'Non mais je te jure…', 'Bref, comme je te disais…', 'Tu rigoles !', 'Ma cousine habite Ainay.',
+  ],
+  aimed: ['Ne tirez pas !', 'Pitié !', 'Prenez tout !', 'Je n’ai rien vu !'],
+  panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
+  phone: ['Allô ? Oui, j’arrive…', 'Allô maman ?', 'Je te rappelle !', 'Non, je suis rue de la Ré.'],
+};
+
+const MAX = 8;
+
+function bubbleTexture(text) {
+  const c = document.createElement('canvas');
+  const x = c.getContext('2d');
+  const font = '600 30px Inter, Arial, sans-serif';
+  x.font = font;
+  const w = Math.ceil(x.measureText(text).width) + 36, h = 54;
+  c.width = w; c.height = h + 12;
+  x.font = font;
+  x.fillStyle = 'rgba(255,255,255,0.93)';
+  x.strokeStyle = 'rgba(20,20,30,0.35)';
+  x.lineWidth = 2;
+  const r = 18;
+  x.beginPath();
+  x.moveTo(r, 1); x.lineTo(w - r, 1); x.quadraticCurveTo(w - 1, 1, w - 1, r); x.lineTo(w - 1, h - r);
+  x.quadraticCurveTo(w - 1, h - 1, w - r, h - 1); x.lineTo(w / 2 + 9, h - 1); x.lineTo(w / 2, h + 10); x.lineTo(w / 2 - 9, h - 1);
+  x.lineTo(r, h - 1); x.quadraticCurveTo(1, h - 1, 1, h - r); x.lineTo(1, r); x.quadraticCurveTo(1, 1, r, 1);
+  x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = '#1b1b22'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, w / 2, h / 2 + 1);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return { tex: t, aspect: c.width / c.height };
+}
+
+export class SpeechSystem {
+  constructor(game) {
+    this.game = game;
+    this.items = [];
+    this.globalCd = 0;
+  }
+
+  // who: a ped (has x, z, h.root). kind: a key of LINES, or text.
+  say(who, kind, opts = {}) {
+    if (!who || who.dead || who.removed) return false;
+    const now = this.game.time, pl = this.game.player;
+    const d = Math.hypot(who.x - pl.x, who.z - pl.z);
+    if (d > 40 || this.game.interior) return false;
+    if (!opts.force && ((who.sayAt || -99) > now - (opts.cd ?? 7) || this.globalCd > 0)) return false;
+    const pool = LINES[kind];
+    const text = pool ? rand.pick(pool) : kind;
+    who.sayAt = now;
+    this.globalCd = opts.gap ?? 0.6;
+    const old = this.items.find((i) => i.who === who);
+    if (old) this.drop(old);
+    if (this.items.length >= MAX) this.drop(this.items[0]);
+    const { tex, aspect } = bubbleTexture(text);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
+    const s = new THREE.Sprite(mat);
+    const H = 0.34;
+    s.scale.set(H * aspect, H, 1);
+    s.center.set(0.5, 0);
+    s.renderOrder = 10;
+    this.game.scene.add(s);
+    this.items.push({ who, s, mat, tex, life: opts.dur ?? Math.min(4.5, 1.8 + text.length * 0.05) });
+    this.game.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
+    return true;
+  }
+
+  drop(it) {
+    this.game.scene.remove(it.s);
+    it.mat.dispose(); it.tex.dispose();
+    this.items.splice(this.items.indexOf(it), 1);
+  }
+
+  update(dt) {
+    this.globalCd -= dt;
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const it = this.items[i];
+      it.life -= dt;
+      const w = it.who;
+      if (it.life <= 0 || w.removed || w.dead || !w.h || !w.h.root.visible) { this.drop(it); continue; }
+      w.h.head.getWorldPosition(it.s.position);
+      it.s.position.y += 0.32;
+      it.mat.opacity = Math.min(1, it.life * 3);
+    }
+  }
+}

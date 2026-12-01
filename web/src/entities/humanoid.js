@@ -316,6 +316,19 @@ export class Humanoid {
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'talk') {
+      // Conversation: hands move with the words, a nod now and then.
+      const t = this.breath * 2.2;
+      ar = -0.35 + Math.sin(t) * 0.25; er = -1.2 + Math.sin(t * 1.7) * 0.35; arz = -0.15;
+      al = -0.15 + Math.sin(t * 0.8 + 1) * 0.15; el = -0.6 + Math.cos(t * 1.3) * 0.3;
+      this.head.rotation.x = Math.max(0, Math.sin(t * 0.9)) * 0.12;
+      this.head.rotation.y = Math.sin(t * 0.5) * 0.15;
+    } else if (state === 'look') {
+      // Window shopping: hands behind the back, head tilted.
+      al = ar = 0.4; alz = 0.22; arz = -0.22; el = er = -0.15;
+      this.head.rotation.x = 0.12;
+      this.head.rotation.y = Math.sin(this.breath * 0.4) * 0.35;
+    }
     else if (state === 'dead') { al = -2.8; ar = -2.6; el = er = -0.2; this.legL.rotation.x = 0.1; this.legR.rotation.x = -0.15; this.kneeL.rotation.x = 0.2; this.kneeR.rotation.x = 0.05; }
     if (state === 'drive') {
       // Seated at the wheel: legs forward, hands on the rim, turning with it.

@@ -20,6 +20,8 @@ import { InteriorSystem } from './systems/interiors.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
 import { WeatherSystem } from './systems/weather.js';
+import { SpeechSystem } from './systems/speech.js';
+import { PigeonSystem } from './systems/pigeons.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { updateHeadlightFX } from './entities/carModels.js';
 import { dist, rand, formatMoney } from './util.js';
@@ -89,6 +91,7 @@ export class Game {
     this.player = new Player(this, this.spawnPoint.x, this.spawnPoint.z);
     this.cam = new CameraRig(this, this.camera);
     this.cam.yaw = Math.atan2(this.spawnPoint.x - bc.x, this.spawnPoint.z - bc.z);
+    this.speech = new SpeechSystem(this);
     this.peds = new PedSystem(this);
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
@@ -99,6 +102,7 @@ export class Game {
     this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
     this.attractions = new Attractions(this);
+    this.pigeons = new PigeonSystem(this);
     this.hud = new Hud(this);
     this.state = 'title';
     document.addEventListener('pointerlockchange', () => {
@@ -373,6 +377,8 @@ export class Game {
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
+    this.speech.update(dt);
+    this.pigeons.update(dt);
     this.weather.update(dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
     this.updateHeadSpot();

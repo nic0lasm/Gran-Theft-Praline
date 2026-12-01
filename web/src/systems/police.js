@@ -52,6 +52,7 @@ export class PoliceSystem {
   crime(severity, x, z, kind = '') {
     const g = this.game;
     g.traffic.panic(x, z, 35);
+    if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : 30);
     if (kind === 'shot') {
       // Gunfire alone: panic around, a witness may call it in.
       g.peds.witness(1, x, z);
