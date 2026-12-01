@@ -51,6 +51,14 @@ République, de Bellecour aux Jacobins**, jugée sur un PC Windows
 (RTX 3070 Ti). Pas encore d'histoire, c'est voulu : le terrain de jeu
 d'abord.
 
+Ce dépôt contient deux chantiers distincts. Toute cette page parle du
+premier.
+
+| Chantier | Où | État |
+| ---- | ---- | ---- |
+| **Le jeu, Unreal Engine 5.8** (chantier principal) | `GranTheftPraline/`, `tools/`, `docs/` | Pré-alpha, jalon A en décembre 2026 |
+| Une version web en three.js (chantier annexe) | [`web/`](web/README.md) | Jouable dans le navigateur, [voir plus bas](#chantier-annexe--la-version-web) |
+
 ## Où on en est
 
 *Vérifié le 24 novembre 2026 pour le vol, la fuite, la police et la
@@ -200,24 +208,14 @@ livre en trois jalons, chacun jugé sur une vidéo sans montage :
 | Mars 2027 | Portage Mac |
 | Ensuite | L'histoire : vols de spécialités lyonnaises et fuites par les traboules |
 
-D'ici là, missions, menus, intérieurs, sauvegardes et audio sont gelés. Les
-assets restent **uniquement gratuits** (Megascans, MetaHuman, City Sample,
+D'ici là, missions, menus, intérieurs, sauvegardes et audio sont gelés
+dans le jeu Unreal. Les assets restent **uniquement gratuits** (Megascans, MetaHuman, City Sample,
 contenus Fab gratuits, fait maison). Détails :
 [feuille de route](production/roadmap.fr.md),
 [tableau de bord](production/roadmap-status.fr.md),
 [concept du jeu](design/gdd/game-concept.fr.md).
 
 ## Jouer ou compiler
-
-### Version web (three.js)
-
-Une version complète jouable dans le navigateur vit dans [`web/`](web/README.md) :
-la même tranche IGN de la rue de la République, étendue jusqu'aux quais et à
-Bellecour, avec circulation, piétons, police à 5 étoiles, traboules, boutiques
-et 5 missions. On démarre place Bellecour, avec six vrais commerces où entrer
-(braquage, cuisine, cabine d'essayage, vol à l'étalage), la grande roue et le
-métro. `cd web && npm install && npm run dev` (après
-`git lfs pull`).
 
 **La dernière version publique est la [0.3.0 pour macOS](https://github.com/nic0lasm/Gran-Theft-Praline/releases/tag/v0.3.0)**
 (Apple Silicon, 10 novembre 2026) : voler une voiture et rouler dans la
@@ -293,6 +291,22 @@ la discussion, surtout avant un gros chantier.
   les gros binaires passent par Git LFS ([règles](docs/project/git-lfs.fr.md)).
 
 </details>
+
+## Chantier annexe : la version web
+
+À côté du jeu Unreal, une version plus légère faite avec
+[three.js](https://threejs.org) vit dans [`web/`](web/README.md). C'est un
+chantier à part, avec son propre rythme, qui ne compte pas dans les jalons
+Unreal décrits plus haut. Elle reprend la même tranche IGN de la rue de la
+République, étendue à Bellecour, aux quais et aux deux fleuves ; tout le
+reste (façades, voitures, personnages, sons) est généré par le code. C'est
+déjà un petit jeu complet : circulation et passants, police à 5 étoiles,
+traboules, métro, une histoire en dix missions, des commerces et des
+appartements où entrer, un téléphone, des bateaux sur le Rhône et la Saône.
+
+**Y jouer dans le navigateur : [nclsmgr.com/praline](https://nclsmgr.com/praline)**
+(accès protégé par mot de passe). Pour la lancer chez soi :
+`git lfs pull`, puis `cd web && npm install && npm run dev`.
 
 ## Crédits et licence
 
