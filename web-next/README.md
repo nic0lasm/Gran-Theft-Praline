@@ -13,6 +13,8 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
 - `src/furniture.js`: street furniture at its real positions (Métropole de Lyon inventory and
   OpenStreetMap): bins, benches, lamps, traffic lights, Vélo'v stations, bus shelters, fountains.
+- `src/markings.js`: road markings on the carriageway: zebra crossings, lane lines, bus lane
+  lines and stop lines, from OpenStreetMap and the Métropole's road sections.
 - `src/physics.js`: Jolt world (ground height field, building walls, walker, car).
 
 ## Running
