@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { texture, uv, vec2, vec4, Fn, If, Discard } from 'three/tsl';
 import { GROUND_FLOOR } from './facades.js';
+import { detectWindows, windowMask, windowMeshes, whiteMask } from './windows.js';
 
 const NEAR = 55; // metres: take the picture within this distance
 const SHARPEN = 22; // retake once within this distance, if taken farther
@@ -23,6 +24,7 @@ const MAXPX = 2048;
 const IN_FRONT = 2, BEHIND = 6;
 
 export function createUpperFacades(gfx, city, street, facades, tiles) {
+  const OPENINGS = !new URLSearchParams(location.search).has('plat');
   const { meta, cut } = street;
   const group = new THREE.Group();
   group.name = 'facades-hautes';
@@ -140,11 +142,13 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     if (!w.shot) {
       const mat = new THREE.MeshBasicNodeMaterial({ fog: true });
       const map = rt.texture;
+      // The openings, once found in the picture (windows.js).
+      const mask = texture(whiteMask());
       // A light unsharp mask: the photomesh textures are soft.
       const dx = vec2(1 / rt.width, 0), dy = vec2(0, 1 / rt.height);
       mat.colorNode = Fn(() => {
         const c = texture(map, uv());
-        If(c.a.lessThan(0.5), () => { Discard(); });
+        If(c.a.lessThan(0.5).or(mask.r.lessThan(0.5)), () => { Discard(); });
         const blur = texture(map, uv().add(dx)).rgb.add(texture(map, uv().sub(dx)).rgb).add(texture(map, uv().add(dy)).rgb).add(texture(map, uv().sub(dy)).rgb).mul(0.25);
         const sharp = c.rgb.add(c.rgb.sub(blur).mul(0.7)).clamp(0, 1);
         return vec4(sharp, 1);
@@ -160,7 +164,7 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
       mesh.matrixWorldNeedsUpdate = true;
       mesh.visible = false;
       group.add(mesh);
-      w.shot = { rt, mesh, mat };
+      w.shot = { rt, mesh, mat, mask, frame: m.clone(), win: null };
     } else if (w.shot.rt !== rt) {
       w.shot.rt = rt;
     }
@@ -171,7 +175,7 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
       w.shot.mesh.visible = true;
       claim(w);
     }
-    if (w.takes === 2 || w.takes === 3) measure(w);
+    if (w.takes >= 2) measure(w);
   };
   // The wall's own colour (its brighter half: stone, not windows), for the
   // ground floor's stone below it.
@@ -197,10 +201,43 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
       r += lin(px[i]); g += lin(px[i + 1]); b += lin(px[i + 2]); n++;
     }
     if (n) facades.tint(w.sg, [r / n, g / n, b / n]);
+    if (n && w.takes >= 3 && OPENINGS) openings(w, px, rt, [r / n, g / n, b / n]);
     if (globalThis.__upperLog) console.log('upper tint', Math.round(w.cx), Math.round(w.cz), (r / n).toFixed(3), (g / n).toFixed(3), (b / n).toFixed(3), lum.length);
   };
+  // The windows of the wall, opened in its picture.
+  const openings = (w, px, rt, rgb) => {
+    const { sg, y0, y1 } = w;
+    const H = y1 - y0;
+    const rects = detectWindows(px, rt.width, rt.height, sg.L, H, true);
+    closeWindows(w);
+    if (!rects.length) return;
+    const win = windowMeshes(rects, sg.L, H, rt.texture, rgb);
+    // Frame of the wall: from its bottom left corner, on the picture plane.
+    const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(sg.dx, 0, sg.dz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(sg.nx, 0, sg.nz));
+    m.setPosition(sg.ax + sg.nx * 0.02, y0, sg.az + sg.nz * 0.02);
+    win.matrixAutoUpdate = false;
+    win.matrix.copy(m);
+    win.matrixWorldNeedsUpdate = true;
+    group.add(win);
+    const tex = windowMask(rects, sg.L, H);
+    w.shot.mask.value = tex;
+    w.shot.win = { group: win, tex, n: rects.length };
+    windows += rects.length;
+  };
+  const closeWindows = (w) => {
+    const o = w.shot?.win;
+    if (!o) return;
+    group.remove(o.group);
+    o.group.dispose();
+    o.tex.dispose();
+    w.shot.mask.value = whiteMask();
+    windows -= o.n;
+    w.shot.win = null;
+  };
+  let windows = 0;
   const drop = (w) => {
     if (!w.shot) return;
+    closeWindows(w);
     group.remove(w.shot.mesh);
     w.shot.mesh.geometry.dispose();
     w.shot.mat.dispose();
@@ -267,6 +304,7 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     walls: walls.length,
     get live() { return walls.filter((w) => w.shot).length; },
     get shots() { return shots; },
+    get windows() { return windows; },
     update: (p) => step(p, 1),
     // Everything near p at once (headless captures).
     all: (p) => step(p, Infinity),

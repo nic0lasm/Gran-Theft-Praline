@@ -16,6 +16,9 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
 - `src/upper.js`: upper facades of the street, straightened: each facade near the player is
   photographed square on from the photomesh and shown on a flat wall, the melted photomesh wall
   behind it is cut away (`?fondu` keeps the photomesh walls).
+- `src/windows.js`: windows of those walls, found in their pictures (columns and floors of dark
+  openings) and opened: stone reveals, sills casting their shadow, the photographed window at
+  the back behind a glossy pane (`?plat` keeps the walls flat).
 - `src/people.js`: passers-by on the sidewalks along the street facades, with the rig and the
   Rocketbox avatars of the first web game (`web/src/entities/`).
 - `src/markings.js`: road markings on the carriageway: zebra crossings, lane lines, bus lane
