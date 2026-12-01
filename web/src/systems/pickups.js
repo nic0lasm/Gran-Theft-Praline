@@ -243,6 +243,7 @@ export class PickupSystem {
         if (g.police.wanted > 0) { g.police.setWanted(0); g.hud.toast('Nouvelle couleur, nouvelle plaque : la police perd votre trace.'); }
         else g.hud.toast('Voiture repeinte.');
         v.health = Math.max(v.health, v.maxHealth * 0.8);
+        v.repairBody();
       });
     } else if (id === 'garage') {
       const v = pl.vehicle;

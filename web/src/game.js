@@ -22,6 +22,7 @@ import { Attractions } from './systems/attractions.js';
 import { WeatherSystem } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
 import { PigeonSystem } from './systems/pigeons.js';
+import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { updateHeadlightFX } from './entities/carModels.js';
 import { dist, rand, formatMoney } from './util.js';
@@ -103,6 +104,7 @@ export class Game {
     this.interiors = new InteriorSystem(this);
     this.attractions = new Attractions(this);
     this.pigeons = new PigeonSystem(this);
+    this.radio = new Radio(this);
     this.hud = new Hud(this);
     this.state = 'title';
     this.titleAt = performance.now();
@@ -171,7 +173,7 @@ export class Game {
 
   updateHeadSpot() {
     const v = this.player.vehicle, s = this.headSpot;
-    const on = v && !v.dead && !v.def.bike && !this.interior && this.sky.night > 0.15;
+    const on = v && !v.dead && !v.def.bike && !v.headBroken && !this.interior && this.sky.night > 0.15;
     s.intensity = on ? 90 * this.sky.night : 0;
     if (!on) return;
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -194,6 +196,7 @@ export class Game {
     this.pauseReason = on ? reason : null;
     const menu = document.getElementById('pause');
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
+    if (this.radio) this.radio.mute(on);
     if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
@@ -239,6 +242,7 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => {
       const dmg = Math.max(0, k - 3) * 22;
       a.damage(dmg); b.damage(dmg);
+      if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
       if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
       const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
       if (mine && k > 5) {
@@ -388,6 +392,7 @@ export class Game {
     this.effects.update(dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
+    this.radio.update();
     this.weather.update(dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
     this.updateHeadSpot();

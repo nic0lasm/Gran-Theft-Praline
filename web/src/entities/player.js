@@ -250,6 +250,7 @@ export class Player {
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
     if (input.hit('KeyF') || input.hit('Enter')) this.exitVehicle();
+    if (input.hit('KeyN')) g.radio.next();
     if (input.hit('KeyH')) { g.audio.horn(); g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, 22); }
     g.audio.engine(true, Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed), Math.abs(controls.throttle));
     // Burning car: get out!

@@ -228,15 +228,18 @@ export function buildCar(def, paintMat, opts = {}) {
     dark.push(boxAt(0.2, 0.06, 0.025, 0, H - 0.14, cab.rf - 0.06));
   }
 
-  const mk = (list, mat, cast = true) => {
+  const mk = (list, mat, cast = true, fine = 0) => {
     if (!list.length) return null;
-    const m = new THREE.Mesh(mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })), mat);
+    let geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; }));
+    if (fine) geo = tessellate(geo, fine);
+    const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast;
     m.receiveShadow = true;
     chassis.add(m);
     return m;
   };
-  const parts = [mk(paint, paintMat), mk(glass, seats ? CAR_MAT.glassSee : CAR_MAT.glass), mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome)].filter(Boolean);
+  const glassMesh = mk(glass, seats ? CAR_MAT.glassSee : CAR_MAT.glass);
+  const parts = [mk(paint, paintMat, true, 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome)].filter(Boolean);
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.1, metalness: 0.3 });
@@ -370,7 +373,7 @@ export function buildCar(def, paintMat, opts = {}) {
     if (z > 0) frontWheels.push(holder);
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
-  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps };
+  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head };
 }
 
 const WIPER_GEO = new Map();
@@ -456,6 +459,156 @@ CAR_MAT.glassSee.onBeforeCompile = (shader) => {
     diffuseColor.a = mix(0.32, 0.96, gF * gF * gF);
     #include <opaque_fragment>`);
 };
+
+// Shattered glass: a web of cracks (Voronoi cell edges in object space)
+// that turns the pane milky white, still a little see-through.
+CAR_MAT.glassBroken = new THREE.MeshStandardMaterial({ color: 0x1a2128, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+CAR_MAT.glassBroken.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vCrackPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrackPos = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vCrackPos;
+      vec2 crackHash(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+      float crackEdge(vec2 x) {
+        vec2 n = floor(x), f = fract(x), mr = vec2(0.0); float md = 8.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 g = vec2(float(i), float(j)), r = g + crackHash(n + g) - f; float d = dot(r, r);
+          if (d < md) { md = d; mr = r; }
+        }
+        md = 8.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 g = vec2(float(i), float(j)), r = g + crackHash(n + g) - f;
+          if (dot(mr - r, mr - r) > 0.00001) md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+        }
+        return md;
+      }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 cp = vec2(vCrackPos.x + vCrackPos.z * 0.7, vCrackPos.y + vCrackPos.z * 0.3) * 9.0;
+      float e = min(crackEdge(cp), crackEdge(cp * 2.7 + 3.1) * 1.6);
+      float crack = 1.0 - smoothstep(0.0, 0.05, e);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.88), crack * 0.9);
+      diffuseColor.a = mix(0.55, 0.97, crack);`);
+};
+CAR_MAT.lampBroken = new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.5, metalness: 0.3 });
+
+// Split long triangles (non-indexed geometry with position and normal)
+// until no edge is longer than maxEdge, so that flat panels have vertices
+// to dent.
+export function tessellate(geo, maxEdge) {
+  let P = Array.from(geo.attributes.position.array), N = Array.from(geo.attributes.normal.array);
+  const m2 = maxEdge * maxEdge;
+  for (let pass = 0; pass < 8; pass++) {
+    const P2 = [], N2 = [];
+    let split = false;
+    for (let t = 0; t < P.length; t += 9) {
+      const e = [0, 1, 2].map((i) => {
+        const a = t + i * 3, b = t + ((i + 1) % 3) * 3;
+        return (P[a] - P[b]) ** 2 + (P[a + 1] - P[b + 1]) ** 2 + (P[a + 2] - P[b + 2]) ** 2;
+      });
+      const i = e[0] >= e[1] && e[0] >= e[2] ? 0 : e[1] >= e[2] ? 1 : 2;
+      if (e[i] <= m2) { for (let k = 0; k < 9; k++) { P2.push(P[t + k]); N2.push(N[t + k]); } continue; }
+      split = true;
+      // Vertices a (i), b (i+1), c (i+2); midpoint of a-b.
+      const ia = t + i * 3, ib = t + ((i + 1) % 3) * 3, ic = t + ((i + 2) % 3) * 3;
+      const mp = [0, 1, 2].map((k) => (P[ia + k] + P[ib + k]) / 2);
+      const mn = [0, 1, 2].map((k) => (N[ia + k] + N[ib + k]) / 2);
+      const ml = Math.hypot(mn[0], mn[1], mn[2]) || 1;
+      for (let k = 0; k < 3; k++) mn[k] /= ml;
+      const push = (j, p, n) => { for (let k = 0; k < 3; k++) { P2.push(p ? p[k] : P[j + k]); N2.push(n ? n[k] : N[j + k]); } };
+      push(ia); push(-1, mp, mn); push(ic);
+      push(-1, mp, mn); push(ib); push(ic);
+    }
+    P = P2; N = N2;
+    if (!split) break;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.dispose();
+  return out;
+}
+
+// Crumple a car's bodywork: every vertex near the point of impact (local
+// px, py, pz) is pushed along (dx, dz) with a smooth falloff and a little
+// noise, never more than maxD from where it was built; the dented faces
+// take faceted normals, like creased sheet metal.
+export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) {
+  let touched = false;
+  for (const m of meshes) {
+    const geo = m.geometry, pos = geo.attributes.position, nor = geo.attributes.normal;
+    if (!pos || !nor || geo.index) continue;
+    const a = pos.array, n = nor.array;
+    if (!geo.userData.orig) { geo.userData.orig = a.slice(); geo.userData.origN = n.slice(); }
+    const o = geo.userData.orig, oN = geo.userData.origN;
+    const r2 = radius * radius;
+    const moved = [];
+    for (let i = 0; i < pos.count; i++) {
+      const k = i * 3, x = a[k], y = a[k + 1], z = a[k + 2];
+      const ex = x - px, ey = (y - py) * 0.8, ez = z - pz;
+      const d2 = ex * ex + ey * ey + ez * ez;
+      if (d2 >= r2) continue;
+      const f = 1 - Math.sqrt(d2) / radius;
+      // Gentle noise from the original position (shared by coincident vertices).
+      const h = Math.sin(o[k] * 37.1 + o[k + 1] * 91.7 + o[k + 2] * 53.3) * 43758.5453;
+      const mv = depth * f * f * (0.8 + 0.4 * (h - Math.floor(h)));
+      let nx = x + dx * mv, ny = y - mv * 0.15, nz = z + dz * mv;
+      const ox = nx - o[k], oy = ny - o[k + 1], oz = nz - o[k + 2], ol = Math.hypot(ox, oy, oz);
+      if (ol > maxD) { const s = maxD / ol; nx = o[k] + ox * s; ny = o[k + 1] + oy * s; nz = o[k + 2] + oz * s; }
+      a[k] = nx; a[k + 1] = ny; a[k + 2] = nz;
+      moved.push(i);
+    }
+    if (!moved.length) continue;
+    touched = true;
+    // Smooth normals for the moved vertices: average the faces around each
+    // position, keeping hard edges (faces far from the original normal).
+    let adj = geo.userData.adj;
+    if (!adj) {
+      adj = new Map();
+      for (let i = 0; i < pos.count; i++) {
+        const key = `${Math.round(o[i * 3] * 500)},${Math.round(o[i * 3 + 1] * 500)},${Math.round(o[i * 3 + 2] * 500)}`;
+        let l = adj.get(key);
+        if (!l) adj.set(key, (l = []));
+        l.push(i);
+      }
+      geo.userData.vkey = new Array(pos.count);
+      for (const l of adj.values()) for (const i of l) geo.userData.vkey[i] = l;
+      geo.userData.adj = adj;
+    }
+    const vkey = geo.userData.vkey;
+    const fn = (t) => {
+      const k = t * 9;
+      const ux = a[k + 3] - a[k], uy = a[k + 4] - a[k + 1], uz = a[k + 5] - a[k + 2];
+      const wx = a[k + 6] - a[k], wy = a[k + 7] - a[k + 1], wz = a[k + 8] - a[k + 2];
+      let cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
+      const l = Math.hypot(cx, cy, cz) || 1;
+      return [cx / l, cy / l, cz / l];
+    };
+    const done = new Set();
+    for (const i of moved) {
+      const group = vkey[i];
+      for (const v of group) {
+        if (done.has(v)) continue;
+        done.add(v);
+        const k = v * 3;
+        let sx = 0, sy = 0, sz = 0;
+        for (const w of group) {
+          const f = fn((w / 3) | 0);
+          // Only faces on the same side of a crease as this vertex.
+          if (f[0] * oN[k] + f[1] * oN[k + 1] + f[2] * oN[k + 2] < 0.5) continue;
+          sx += f[0]; sy += f[1]; sz += f[2];
+        }
+        const l = Math.hypot(sx, sy, sz);
+        if (l > 1e-6) { n[k] = sx / l; n[k + 1] = sy / l; n[k + 2] = sz / l; }
+      }
+    }
+    nor.needsUpdate = true;
+    pos.needsUpdate = true;
+    geo.computeBoundingSphere();
+  }
+  return touched;
+}
 
 const wheelCache = new Map();
 function wheelGeos(R) {

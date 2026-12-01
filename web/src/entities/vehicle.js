@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
-import { buildCar, buildScooter, CAR_MAT } from './carModels.js';
+import { buildCar, buildScooter, CAR_MAT, crumple } from './carModels.js';
 import { WEATHER } from '../systems/weather.js';
 
 export const VEHICLE_TYPES = {
@@ -77,6 +77,12 @@ export class Vehicle {
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.78, z: -0.25 }, { x: 0, y: 0.86, z: -0.7 }] : null);
     this.wipers = m.wipers || [];
     this.lamps = m.lamps || null;
+    this.glassMesh = m.glassMesh || null;
+    this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
+    this.headMesh = m.headMesh || null;
+    this.dentCd = 0;
+    this.glassBroken = false;
+    this.headBroken = false;
     this.wipeT = 0;
     this.wipeRate = 0.85 + Math.random() * 0.3;
     // Suspension state: pitch and roll of the body on its springs, heave.
@@ -161,6 +167,7 @@ export class Vehicle {
       const n = grid.wallNormal(hit.x, hit.z) || { x: -this.vx / (this.speed || 1), z: -this.vz / (this.speed || 1) };
       const vn = this.vx * n.x + this.vz * n.z;
       if (vn < 0) {
+        if (-vn > impact) this.hitAt = hit;
         impact = Math.max(impact, -vn);
         this.vx -= 1.35 * vn * n.x;
         this.vz -= 1.35 * vn * n.z;
@@ -180,6 +187,8 @@ export class Vehicle {
     }
     this.throttle = thr;
     if (impact > 2) this.bump = Math.min(1.2, impact * 0.08);
+    this.dentCd -= dt;
+    if (impact > 3.5 && this.hitAt) this.dent(this.hitAt.x, this.hitAt.z, impact);
     return impact;
   }
 
@@ -193,7 +202,53 @@ export class Vehicle {
     }
   }
 
+  // Crumple the bodywork where it was hit (world point x, z, impact speed
+  // k in m/s): dents, then cracked glass and broken headlights.
+  dent(wx, wz, k, force = false) {
+    if (this.def.bike || k < 3 || (!force && this.dentCd > 0)) return;
+    this.dentCd = 0.25;
+    const dx = wx - this.x, dz = wz - this.z;
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    const W = this.halfW, L = this.halfL;
+    // Which face was hit, and where on it.
+    const side = Math.abs(lx) * L > Math.abs(lz) * W;
+    const t = Math.min(W / (Math.abs(lx) || 1e-6), L / (Math.abs(lz) || 1e-6));
+    const px = lx * t, pz = lz * t;
+    const nx = side ? -Math.sign(lx) : 0, nz = side ? 0 : -Math.sign(lz);
+    const radius = 0.45 + Math.min(0.75, k * 0.04), depth = Math.min(0.3, (k - 3) * 0.024);
+    const py = 0.45 + Math.random() * 0.35;
+    crumple(this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken), px, py, pz, nx, nz, radius, depth);
+    if (this.glassMesh && !this.glassBroken && k > 9) {
+      this.glassBroken = true;
+      this.glassMesh.material = CAR_MAT.glassBroken;
+      this.cracked = true;
+    }
+    if (this.headMesh && !this.headBroken && !side && pz > 0 && k > 7) {
+      this.headBroken = true;
+      this.headMesh.material = CAR_MAT.lampBroken;
+    }
+  }
+
+  // Body shop: panels beaten back into shape, new glass and lamps.
+  repairBody() {
+    for (const p of this.parts) {
+      const g = p.geometry;
+      if (!g.userData.orig) continue;
+      g.attributes.position.array.set(g.userData.orig);
+      g.attributes.position.needsUpdate = true;
+      if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
+      g.computeBoundingSphere();
+    }
+    if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
+    if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
+  }
+
   explode() {
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.dent(this.x + Math.cos(a) * 3, this.z + Math.sin(a) * 3, 12, true);
+    }
     this.dead = true;
     this.health = 0;
     for (const p of this.parts) p.material = sharedMat.burnt;
@@ -226,7 +281,7 @@ export class Vehicle {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
     }
-    if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15;
+    if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15 && !this.headBroken;
     if (this.wipers.length) {
       // Sweep while it rains, then finish the stroke and park.
       const raining = WEATHER.rain > 0.08 && on;

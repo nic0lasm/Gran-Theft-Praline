@@ -6,6 +6,7 @@ import { SHOP_ICONS, PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
 import { formatMoney, dist } from '../util.js';
 import { BRANDS } from '../world/brands.js';
+import { T } from '../world/grid.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -31,6 +32,27 @@ export class Hud {
     this.shopOpen = false;
     this.mapOpen = false;
     this.lastMoney = -1;
+    // Waypoint set by clicking on the big map (right click clears it).
+    this.waypoint = null;
+    this.wpRoute = null;
+    this.wpT = 0;
+    this.el.mapCanvas.addEventListener('click', (e) => this.mapClick(e, false));
+    this.el.mapCanvas.addEventListener('contextmenu', (e) => { e.preventDefault(); this.mapClick(e, true); });
+  }
+
+  mapClick(e, clear) {
+    const g = this.game;
+    if (g.interior || !this.mapScale) return;
+    if (clear) { this.waypoint = null; this.wpRoute = null; this.drawFullMap(); return; }
+    const grid = g.grid, r = this.el.mapCanvas.getBoundingClientRect();
+    const x = grid.minX + ((e.clientX - r.left) * (this.el.mapCanvas.width / r.width)) / this.mapScale;
+    const z = grid.minZ + ((e.clientY - r.top) * (this.el.mapCanvas.height / r.height)) / this.mapScale;
+    const p = grid.findNearest(x, z, (t) => t === T.ROAD || t === T.OPEN || t === T.PLAZA, 40);
+    if (!p) return;
+    this.waypoint = { x: p.x, z: p.z };
+    this.wpRoute = null; this.wpT = 0;
+    g.audio.click();
+    this.drawFullMap();
   }
 
   help(t) { this.helpText = t; this.helpSet = true; }
@@ -146,6 +168,7 @@ export class Hud {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(w.mapImage, 0, 0, c.width, c.height);
     const P = (x, z) => [(x - grid.minX) * scale, (z - grid.minZ) * scale];
+    this.mapScale = g.interior ? 0 : scale;
     ctx.font = `bold ${Math.max(10, 13 * scale)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     const label = (x, z, t, color) => {
@@ -195,6 +218,14 @@ export class Hud {
       ctx.fillStyle = '#ff4fa3';
       ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill();
     }
+    if (this.waypoint && !g.interior) {
+      // A flag on a pole.
+      const [wx, wy] = P(this.waypoint.x, this.waypoint.z);
+      ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(wx, wy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillRect(wx - 1, wy - 22, 2, 18);
+      ctx.beginPath(); ctx.moveTo(wx + 1, wy - 22); ctx.lineTo(wx + 14, wy - 17); ctx.lineTo(wx + 1, wy - 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     const pl = g.player;
     const [px, py] = P(pl.x, pl.z);
     ctx.save();
@@ -217,6 +248,7 @@ export class Hud {
         <li><i class="c-shop"></i>Boutiques à visiter (McDo, Starbucks, Fnac, H&amp;M, Monoprix, office du tourisme)</li>
         <li><i class="c-metro"></i>Métro A · D</li>
         <li><i class="c-obj"></i>Objectif</li>
+        <li><i class="c-wp"></i>Point de passage : clic pour le placer, clic droit pour l’effacer</li>
       </ul>
       <p>Missions : ${Math.min(g.missions.index, MISSIONS.length)} / ${MISSIONS.length}<br>
       Pralines cachées : ${g.save.pralines.length} / ${PRALINE_COUNT}</p>
@@ -263,6 +295,22 @@ export class Hud {
       this.route = dist(pl.x, pl.z, b.x, b.z) > 15 ? grid.findPath(pl.x, pl.z, b.x, b.z, 30000, 1.0) : null;
     }
     if (!b) this.route = null;
+    // Route to the waypoint, under the mission route.
+    const wp = this.waypoint;
+    this.wpT -= dt;
+    if (wp && this.wpT <= 0) {
+      this.wpT = 1.2;
+      this.wpRoute = grid.findPath(pl.x, pl.z, wp.x, wp.z, 30000, 1.0);
+    }
+    if (wp && this.wpRoute) {
+      ctx.strokeStyle = '#ffd34d';
+      ctx.lineWidth = 4 * zoom;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(...P(pl.x, pl.z));
+      for (const p of this.wpRoute) ctx.lineTo(...P(p.x, p.z));
+      ctx.stroke();
+    }
     if (this.route) {
       ctx.strokeStyle = '#ff4fa3';
       ctx.lineWidth = 4 * zoom;
@@ -312,7 +360,16 @@ export class Hud {
     for (const c of g.police.cops) if (!c.dead) dot(c.x, c.z, 2.5, flash ? '#3060ff' : '#ff3030', null);
     if (g.police.heli) dot(g.police.heli.x, g.police.heli.z, 5, '#ffffff', '#3060ff');
     ctx.restore();
-    // Objective blip, clamped to the edge.
+    // Waypoint and objective blips, clamped to the edge.
+    if (wp) {
+      const dx = wp.x - pl.x, dz = wp.z - pl.z;
+      let sx = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / zoom;
+      let sy = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / zoom;
+      const r = Math.hypot(sx, sy), maxR = W / 2 - 10;
+      if (r > maxR) { sx *= maxR / r; sy *= maxR / r; }
+      ctx.beginPath(); ctx.arc(W / 2 + sx, H / 2 + sy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd34d'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
     if (b) {
       const dx = b.x - pl.x, dz = b.z - pl.z;
       const a = yaw;
@@ -343,6 +400,11 @@ export class Hud {
 
   update(dt) {
     const g = this.game, pl = g.player, el = this.el;
+    if (this.waypoint && !g.interior && dist(pl.x, pl.z, this.waypoint.x, this.waypoint.z) < 12) {
+      this.waypoint = null; this.wpRoute = null;
+      g.audio.chime();
+      this.toast('Vous êtes arrivé.');
+    }
     if (g.money !== this.lastMoney) { el.money.textContent = formatMoney(g.money); this.lastMoney = g.money; }
     // Stars.
     const w = g.police.wanted;
