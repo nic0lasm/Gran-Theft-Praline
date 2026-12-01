@@ -3,7 +3,11 @@
 // Vélo'v stations, lit advertising panels and Morris columns, parking
 // meters, glass recycling bins, road signs, and in front of the right
 // shops (read from the shopfront layout) café terraces with bistro tables,
-// chairs and parasols, fruit stalls and flower buckets.
+// chairs and parasols, fruit stalls and flower buckets. Benches, traffic
+// lights, public toilets and drinking fountains come from real data only.
+// When world.realFurniture gives real positions for a category (Grand Lyon,
+// OSM: { bins: [{ x, z, ry? }], velov: [{ x, z, capacity? }], ... }), those
+// replace the procedural curb scan for that category.
 // Everything is instanced: a handful of draw calls for the whole city.
 
 import * as THREE from 'three';
@@ -111,8 +115,78 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [] };
+  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
+
+  // Placers, shared by the curb scan and by real data. ry turns the item's
+  // +z axis towards the road.
+  const across = (ry) => [Math.cos(ry), -Math.sin(ry)];
+  const put = {
+    bollard: (x, z, ry) => { add(L.bollard, x, z, ry); take(x, z); },
+    bin: (x, z, ry) => { add(L.bin, x, z, ry); take(x, z, 1, true); },
+    meter: (x, z, ry) => { add(L.meter, x, z, ry); take(x, z, 1, true); },
+    rack: (x, z, ry, n = 5) => {
+      // A row of bike hoops across the curb line, some bikes.
+      const [tx, tz] = across(ry);
+      for (let k = 0; k < n; k++) {
+        const o = (k - (n - 1) / 2) * 0.9, px = x + tx * o, pz = z + tz * o;
+        add(L.hoop, px, pz, ry + Math.PI / 2);
+        if (rng() < 0.55) add(L.bike, px + tx * 0.18, pz + tz * 0.18, ry + Math.PI / 2, { color: new THREE.Color().setHSL(rng(), 0.45, 0.25 + rng() * 0.35) });
+        take(px, pz, 0, true);
+      }
+      take(x, z, Math.ceil(n * 0.45));
+    },
+    velov: (x, z, ry, n = 7) => {
+      // Vélo'v station: docks along the curb, red bikes, a blue totem.
+      const [tx, tz] = across(ry), nx = Math.sin(ry), nz = Math.cos(ry);
+      add(L.totem, x - tx * ((n + 1) / 2 + 0.7), z - tz * ((n + 1) / 2 + 0.7), ry);
+      for (let k = 0; k < n; k++) {
+        const o = k - (n - 1) / 2, px = x + tx * o, pz = z + tz * o;
+        add(L.dock, px, pz, ry);
+        if (rng() < 0.7) add(L.velov, px - nx * 0.55, pz - nz * 0.55, ry + Math.PI / 2);
+        take(px, pz, 0, true);
+      }
+      take(x, z, Math.ceil(n / 2) + 1);
+    },
+    mupi: (x, z, ry) => { add(L.mupi, x, z, ry + Math.PI / 2, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
+    column: (x, z) => { add(L.column, x, z, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
+    silo: (x, z) => { add(L.silo, x, z, rng() * 6.28); take(x, z, 0, true); },
+    sign: (x, z, ry, kind = rng() < 0.7 ? 0 : 1) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
+    bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); },
+    signal: (x, z, ry) => { add(L.signal, x, z, ry, { phase: ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2 }); take(x, z, 0, true); },
+    toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
+    fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
+  };
+  // Facing the road from (x, z): down the distance-to-road gradient.
+  const faceRoad = (x, z) => {
+    const ix = g.ix(x), iz = g.iz(z);
+    if (ix < 1 || iz < 1 || ix >= g.w - 1 || iz >= g.h - 1) return 0;
+    const i = iz * g.w + ix;
+    const gx = dr[i + 1] - dr[i - 1], gz = dr[i + g.w] - dr[i - g.w];
+    return Math.hypot(gx, gz) < 0.1 ? 0 : Math.atan2(-gx, -gz);
+  };
+
+  // Real positions (Grand Lyon / OSM), when the city layer provides them:
+  // each category given there replaces the procedural scan for it.
+  const real = world.realFurniture || {};
+  const REAL = {
+    bollards: 'bollard', bins: 'bin', meters: 'meter', bikeRacks: 'rack', velov: 'velov', mupi: 'mupi',
+    morris: 'column', silos: 'silo', signs: 'sign', benches: 'bench', signals: 'signal', toilets: 'toilet', fountains: 'fountain',
+  };
+  const fromReal = new Set();
+  for (const [cat, kind] of Object.entries(REAL)) {
+    const list = real[cat];
+    if (!Array.isArray(list)) continue;
+    fromReal.add(kind);
+    for (const it of list) {
+      if (!Number.isFinite(it.x) || !Number.isFinite(it.z)) continue;
+      const ry = Number.isFinite(it.ry) ? it.ry : faceRoad(it.x, it.z);
+      if (kind === 'rack') put.rack(it.x, it.z, ry, Math.max(1, Math.min(10, Math.round((it.capacity || 10) / 2))));
+      else if (kind === 'velov') put.velov(it.x, it.z, ry, Math.max(3, Math.min(20, Math.round((it.capacity || 14) / 2))));
+      else put[kind](it.x, it.z, ry);
+    }
+  }
+  const scan = (kind) => !fromReal.has(kind);
 
   // Curb cells: 1 m from the carriageway, with a road direction.
   const curbs = [];
@@ -134,42 +208,22 @@ export function buildStreetFurniture(world) {
     const ry = Math.atan2(c.nx, c.nz);
     const r = rng();
     // Runs of bollards where the noise says so (near crossings and shops).
-    if (zone(c.x, c.z, 1) > 0.7 && (g.ix(c.x) + g.iz(c.z)) % 2 === 0 && free(c.x, c.z, 0)) { add(L.bollard, c.x, c.z, ry); take(c.x, c.z); continue; }
-    if (r < 0.022 && free(c.x, c.z, 6)) { add(L.bin, c.x, c.z, ry); take(c.x, c.z, 1, true); continue; }
-    if (r < 0.034 && free(c.x, c.z, 4)) {
-      add(L.meter, c.x, c.z, ry); take(c.x, c.z, 1, true); continue;
-    }
-    if (r < 0.042 && c.sw > 4 && free(c.x, c.z, 4)) {
-      // A row of bike hoops across the curb line, some bikes.
-      const tx = Math.cos(ry), tz = -Math.sin(ry);
-      for (let k = -2; k <= 2; k++) {
-        const x = c.x + tx * k * 0.9, z = c.z + tz * k * 0.9;
-        add(L.hoop, x, z, ry + Math.PI / 2);
-        if (rng() < 0.55) add(L.bike, x + tx * 0.18, z + tz * 0.18, ry + Math.PI / 2, { color: new THREE.Color().setHSL(rng(), 0.45, 0.25 + rng() * 0.35) });
-        take(x, z, 0, true);
+    if (scan('bollard') && zone(c.x, c.z, 1) > 0.7 && (g.ix(c.x) + g.iz(c.z)) % 2 === 0 && free(c.x, c.z, 0)) { put.bollard(c.x, c.z, ry); continue; }
+    if (r < 0.022) { if (scan('bin') && free(c.x, c.z, 6)) put.bin(c.x, c.z, ry); continue; }
+    if (r < 0.034) { if (scan('meter') && free(c.x, c.z, 4)) put.meter(c.x, c.z, ry); continue; }
+    if (r < 0.042) { if (scan('rack') && c.sw > 4 && free(c.x, c.z, 4)) put.rack(c.x, c.z, ry); continue; }
+    if (r < 0.05) { if (scan('velov') && c.sw > 4 && free(c.x, c.z, 8)) put.velov(c.x, c.z, ry); continue; }
+    if (r < 0.056) { if (scan('mupi') && c.sw > 3.6 && free(c.x, c.z, 10)) put.mupi(c.x - c.nx * 0.4, c.z - c.nz * 0.4, ry); continue; }
+    if (r < 0.062) { if (scan('column') && c.sw > 4.5 && free(c.x, c.z, 10)) put.column(c.x - c.nx * 1.2, c.z - c.nz * 1.2); continue; }
+    if (r < 0.068) {
+      if (scan('silo') && c.sw > 3.6 && free(c.x, c.z, 8)) {
+        const [tx, tz] = across(ry);
+        for (const k of [-0.8, 0.8]) put.silo(c.x + tx * k, c.z + tz * k);
+        take(c.x, c.z, 3);
       }
-      take(c.x, c.z, 4); continue;
+      continue;
     }
-    if (r < 0.05 && c.sw > 4 && free(c.x, c.z, 8)) {
-      // Vélo'v station: docks along the curb, red and silver bikes, a totem.
-      const tx = Math.cos(ry), tz = -Math.sin(ry);
-      add(L.totem, c.x - tx * 4.2, c.z - tz * 4.2, ry);
-      for (let k = -3; k <= 3; k++) {
-        const x = c.x + tx * k * 1.0, z = c.z + tz * k * 1.0;
-        add(L.dock, x, z, ry);
-        if (rng() < 0.7) add(L.velov, x - c.nx * 0.55, z - c.nz * 0.55, ry + Math.PI / 2);
-        take(x, z, 0, true);
-      }
-      take(c.x, c.z, 7); continue;
-    }
-    if (r < 0.056 && c.sw > 3.6 && free(c.x, c.z, 10)) { add(L.mupi, c.x - c.nx * 0.4, c.z - c.nz * 0.4, ry + Math.PI / 2, { poster: Math.floor(rng() * POSTERS.length) }); take(c.x, c.z, 2, true); continue; }
-    if (r < 0.062 && c.sw > 4.5 && free(c.x, c.z, 10)) { add(L.column, c.x - c.nx * 1.2, c.z - c.nz * 1.2, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(c.x - c.nx * 1.2, c.z - c.nz * 1.2, 2, true); continue; }
-    if (r < 0.068 && c.sw > 3.6 && free(c.x, c.z, 8)) {
-      const tx = Math.cos(ry), tz = -Math.sin(ry);
-      for (const k of [-0.8, 0.8]) { add(L.silo, c.x + tx * k, c.z + tz * k, rng() * 6.28); take(c.x + tx * k, c.z + tz * k, 0, true); }
-      take(c.x, c.z, 3); continue;
-    }
-    if (r < 0.074 && free(c.x, c.z, 5)) { add(L.sign, c.x + c.nx * 0.3, c.z + c.nz * 0.3, ry, { kind: rng() < 0.7 ? 0 : 1 }); take(c.x, c.z, 1, true); continue; }
+    if (r < 0.074) { if (scan('sign') && free(c.x, c.z, 5)) put.sign(c.x + c.nx * 0.3, c.z + c.nz * 0.3, ry); continue; }
   }
 
   // Café terraces, fruit stalls and flower buckets in front of the shops
@@ -354,9 +408,50 @@ export function buildStreetFurniture(world) {
   for (let i = 0; i < 6; i++) bloomGeo.push(cyl(0.006, 0.006, 0.3, Math.cos(i) * 0.05, 0.38, Math.sin(i) * 0.05, 4));
   inst(merge(bloomGeo), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }), L.bloom, { color: (it) => it.color });
 
+  // Benches: wooden slats on a dark green cast-iron frame.
+  const slats = [];
+  for (let k = 0; k < 3; k++) slats.push(box(1.8, 0.035, 0.12, 0, 0.45, 0.16 - k * 0.15));
+  for (let k = 0; k < 2; k++) slats.push(P(new THREE.BoxGeometry(1.8, 0.12, 0.035), 0, 0.62 + k * 0.16, -0.21 - k * 0.03, -0.2));
+  inst(merge(slats), new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.75 }), L.bench);
+  const legs = [];
+  for (const x of [-0.75, 0.75]) { legs.push(box(0.06, 0.45, 0.5, x, 0.225, 0)); legs.push(P(new THREE.BoxGeometry(0.06, 0.45, 0.05), x, 0.65, -0.23, -0.2)); legs.push(box(0.06, 0.05, 0.4, x, 0.62, 0.05)); }
+  inst(merge(legs), greenMetal, L.bench);
+  // Traffic lights: pole, housing with a visor per lamp, and the three lamps.
+  inst(merge([cyl(0.055, 0.06, 2.9, 0, 1.45, 0, 8), box(0.3, 0.95, 0.24, 0, 2.55, 0.05), ...[0, 1, 2].map((k) => box(0.26, 0.03, 0.14, 0, 2.86 - k * 0.3, 0.22))]), new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.55, metalness: 0.4 }), L.signal);
+  const lamp = (k) => { const geo = new THREE.CircleGeometry(0.1, 16); geo.translate(0, 2.84 - k * 0.3, 0.172); return geo; };
+  const lights = [0xff2a1a, 0xffb21a, 0x22e08a].map((c, k) => {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: c, emissiveIntensity: 2.2, roughness: 0.2 });
+    return inst(lamp(k), mat, L.signal, { color: () => new THREE.Color(0, 0, 0), shadow: false });
+  });
+  // Public toilets: a rounded grey-green cabin with a sliding door.
+  inst(merge([box(2.4, 2.3, 1.6, 0, 1.15, 0), cyl(0.8, 0.8, 2.3, -1.2, 1.15, 0, 16), cyl(0.8, 0.8, 2.3, 1.2, 1.15, 0, 16), box(3.9, 0.1, 1.8, 0, 2.35, 0)]), new THREE.MeshStandardMaterial({ color: 0x5f6e66, roughness: 0.5, metalness: 0.3 }), L.toilet);
+  inst(merge([box(0.95, 1.95, 0.03, 0.3, 0.98, 0.81)]), new THREE.MeshStandardMaterial({ color: 0xb7bcb8, roughness: 0.35, metalness: 0.6 }), L.toilet);
+  // Drinking fountains: a cast-iron column over a little basin.
+  inst(merge([cyl(0.12, 0.16, 1.0, 0, 0.5, 0, 12), P(new THREE.SphereGeometry(0.14, 12, 8), 0, 1.05, 0), cyl(0.3, 0.26, 0.12, 0, 0.06, 0, 16), box(0.04, 0.04, 0.16, 0, 0.82, 0.12)]), new THREE.MeshStandardMaterial({ color: 0x23402f, roughness: 0.45, metalness: 0.5 }), L.fountain);
+
+  // Signal phases: the two directions of a crossing alternate (red 26 s,
+  // green 22 s, amber 4 s).
+  const off = new THREE.Color(0, 0, 0), on = new THREE.Color(1, 1, 1);
+  let lastPhase = -1;
+  const updateSignals = (time) => {
+    if (!L.signal.length || !lights[0]) return;
+    const cyc = 52, t = ((time % cyc) + cyc) % cyc;
+    const ph = Math.floor(t);
+    if (ph === lastPhase) return;
+    lastPhase = ph;
+    L.signal.forEach((s, i) => {
+      const u = (t + s.phase * 26) % cyc;
+      const st = u < 22 ? 2 : u < 26 ? 1 : 0;
+      for (let k = 0; k < 3; k++) lights[k].setColorAt(i, k === st ? on : off);
+    });
+    for (const im of lights) im.instanceColor.needsUpdate = true;
+  };
+  updateSignals(0);
+
   return {
     meshes,
     items: L,
+    update(time) { updateSignals(time); },
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
     // A door placed later (interiors) clears the furniture in front of it.
     clearAround(x, z, r = 3) {

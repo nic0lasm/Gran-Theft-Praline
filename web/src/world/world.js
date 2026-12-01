@@ -591,13 +591,18 @@ export class World {
     // Split the trees between the variants of trunk and crown.
     const nT = kit.trunkGeos.length, nF = kit.foliageGeos.length;
     const trunkBuckets = Array.from({ length: nT }, () => []), folBuckets = Array.from({ length: nF }, () => []);
+    // Real trees (Grand Lyon) may give a height and a crown diameter in
+    // metres and a genus; the model is a 12 m plane tree with a 9 m crown.
+    const HUES = { Tilia: 0.2, Acer: 0.23, Celtis: 0.25, Aesculus: 0.26, Quercus: 0.24, Fraxinus: 0.22, Prunus: 0.21, Pinus: 0.31, Cedrus: 0.32 };
     list.forEach((t, i) => {
-      const k = rng.range(0.85, 1.2) * (t.lime ? 0.85 : 1);
+      const genus = String(t.species || '').split(/\s+/)[0];
+      if (genus === 'Tilia') t.lime = true;
+      const k = t.height > 0 ? Math.min(2, Math.max(0.35, t.height / 12)) : rng.range(0.85, 1.2) * (t.lime ? 0.85 : 1);
       const rot = rng() * Math.PI * 2;
-      const tall = rng.range(0.92, 1.15);
+      const tall = t.height > 0 && t.crown > 0 ? Math.min(1.6, Math.max(0.6, (k * 9) / t.crown)) : rng.range(0.92, 1.15);
       const v = (i * 7 + 3) % nF;
       trunkBuckets[v % nT].push({ t, k, rot, tall });
-      const hue = t.lime ? 0.2 + rng() * 0.04 : 0.17 + rng() * 0.07;
+      const hue = HUES[genus] !== undefined ? HUES[genus] + rng() * 0.03 : t.lime ? 0.2 + rng() * 0.04 : 0.17 + rng() * 0.07;
       folBuckets[v].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.25 + rng() * 0.15, 0.66 + rng() * 0.12) });
       g.fillCircle(t.x, t.z, 0.4, T.OBST, (c) => c === T.OPEN || c === T.PLAZA || c === T.GRASS);
       this.trees.push(t);
@@ -711,6 +716,7 @@ export class World {
 
   update(dt, time, night) {
     for (const a of this.animated || []) a.update(dt, time, night);
+    if (this.furniture) this.furniture.update(time);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;
     WATER_FX.uWTime.value = time;
   }
