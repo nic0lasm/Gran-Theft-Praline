@@ -42,78 +42,11 @@ function canvasTexture(c, srgb = true) {
   return t;
 }
 
-// Shop interiors seen through the glass: lit shelves, racks and counters.
+// Shop interiors seen through the glass: views of real cafés and shops (Poly
+// Haven panoramas, CC0, cut to a perspective in public/textures/facade/
+// interiors.jpg): three cafés and lounges, then three shops.
 const INTERIORS = 6;
-function interiorsTexture() {
-  const S = 512, c = canvas(S * INTERIORS, S), g = c.getContext('2d'), r = makeRng(41);
-  for (let k = 0; k < INTERIORS; k++) {
-    const x0 = k * S;
-    const wall = [`hsl(${30 + r() * 30},${15 + r() * 15}%,${62 + r() * 18}%)`, `hsl(${200 + r() * 30},8%,${70 + r() * 15}%)`][k % 2];
-    g.fillStyle = wall;
-    g.fillRect(x0, 0, S, S);
-    // Ceiling lights and their glow.
-    for (let i = 0; i < 4; i++) {
-      const lx = x0 + 60 + i * 120, ly = 30;
-      const gr = g.createRadialGradient(lx, ly, 2, lx, ly, 150);
-      gr.addColorStop(0, 'rgba(255,248,230,0.9)');
-      gr.addColorStop(1, 'rgba(255,248,230,0)');
-      g.fillStyle = gr;
-      g.fillRect(x0, 0, S, 260);
-    }
-    // Floor.
-    g.fillStyle = `hsl(${25 + r() * 20},${10 + r() * 20}%,${35 + r() * 25}%)`;
-    g.fillRect(x0, S * 0.78, S, S * 0.22);
-    // Shelves or racks of goods.
-    const kind = k % 3;
-    for (let i = 0; i < 5; i++) {
-      const sx = x0 + 20 + i * 98, sw = 80;
-      if (kind === 0) {
-        for (let y = 120; y < 380; y += 52) {
-          g.fillStyle = '#3b332c';
-          g.fillRect(sx, y + 38, sw, 5);
-          for (let j = 0; j < 7; j++) {
-            g.fillStyle = `hsl(${r() * 360},${40 + r() * 40}%,${35 + r() * 35}%)`;
-            g.fillRect(sx + 3 + j * 11, y + 38 - 14 - r() * 18, 9, 32);
-          }
-        }
-      } else if (kind === 1) {
-        g.fillStyle = '#2a2a2a';
-        g.fillRect(sx, 150, sw, 4);
-        for (let j = 0; j < 6; j++) {
-          g.fillStyle = `hsl(${r() * 360},${20 + r() * 40}%,${25 + r() * 45}%)`;
-          g.fillRect(sx + 4 + j * 13, 154, 11, 120 + r() * 70);
-        }
-      } else {
-        g.fillStyle = '#6a5040';
-        g.fillRect(sx, 300, sw, 100);
-        g.fillStyle = '#d8d0c0';
-        g.fillRect(sx, 296, sw, 6);
-        for (let j = 0; j < 4; j++) {
-          g.fillStyle = `hsl(${20 + r() * 40},${40 + r() * 30}%,${40 + r() * 30}%)`;
-          g.beginPath();
-          g.arc(sx + 12 + j * 19, 286, 8, 0, Math.PI * 2);
-          g.fill();
-        }
-      }
-    }
-    // A shop-window display in front, close to the glass.
-    g.fillStyle = 'rgba(30,25,20,0.55)';
-    g.fillRect(x0, S * 0.84, S, S * 0.16);
-  }
-  // Seen through glass from the street the inside is soft, muted and darker
-  // towards the back.
-  const out = canvas(c.width, c.height), o = out.getContext('2d');
-  o.filter = 'blur(3px) saturate(55%) brightness(80%)';
-  o.drawImage(c, 0, 0);
-  o.filter = 'none';
-  const shade = o.createLinearGradient(0, 0, 0, S);
-  shade.addColorStop(0, 'rgba(0,0,0,0.05)');
-  shade.addColorStop(0.6, 'rgba(0,0,0,0.25)');
-  shade.addColorStop(1, 'rgba(0,0,0,0.45)');
-  o.fillStyle = shade;
-  o.fillRect(0, 0, out.width, S);
-  return canvasTexture(out);
-}
+const FOOD = new Set(['cafe', 'restaurant', 'bar', 'pub', 'ice_cream', 'bakery', 'pastry', 'fast_food', 'tea', 'coffee', 'hotel']);
 
 // Carriage doors (painted wood, panels) and roller shutters (grey slats).
 function doorsTexture() {
@@ -459,7 +392,7 @@ export async function createFacades(gfx, city, street) {
       if (b.kind === 'door') pane(B.door, 0, 0.5, 0, 1);
       else if (b.kind === 'shutter') pane(B.door, 0.5, 1, 0, Math.min(1, (top - sill) / 3.2));
       else {
-        const k = Math.floor(rng() * INTERIORS);
+        const k = (b.shop && FOOD.has(b.shop.type) ? 0 : 3) + Math.floor(rng() * 3);
         const lit = b.kind === 'window' ? 0 : 1;
         pane(b.kind === 'window' ? B.window : B.shop, (k + 0.02) / INTERIORS, (k + 0.98) / INTERIORS, lit ? 0 : 0.3, 1);
         // Frame and transom of the glazing.
@@ -529,13 +462,14 @@ export async function createFacades(gfx, city, street) {
     const tone = texture(stoneMap, positionWorld.xz.div(61.0)).g.mul(0.35).add(0.85);
     stoneMat.colorNode = mix(vec3(grey), c, float(0.45)).mul(vec3(1.78, 1.6, 1.36)).mul(tone).add(0.06);
   }
-  const interiors = interiorsTexture();
+  const interiors = load('interiors.jpg', true);
+  interiors.wrapS = interiors.wrapT = THREE.ClampToEdgeWrapping;
   // Behind the glass, a dim shop: the street reflects on the pane, so only
   // a muted, darker picture of the inside comes through.
   const shopMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.04, metalness: 0.15 });
   {
     const c = texture(interiors, uv()).rgb;
-    const muted = mix(vec3(c.dot(vec3(0.299, 0.587, 0.114))), c, float(0.55)).mul(0.5);
+    const muted = mix(vec3(c.dot(vec3(0.299, 0.587, 0.114))), c, float(0.85)).mul(0.55);
     shopMat.colorNode = muted;
     shopMat.emissiveNode = muted.mul(0.35);
   }
