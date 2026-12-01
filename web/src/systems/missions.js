@@ -123,7 +123,7 @@ export const MISSIONS = [
       custom({
         start(m, g) {
           const p = g.world.pois.sucrerouge;
-          const ped = new Ped(g, p.x + p.nx * 1.2, p.z + p.nz * 1.2, { persistent: true, outfit: { skin: 0xf1c9a5, hair: 0x8a6a3c, top: 0xad1457, bottom: 0x222222, shoes: 0x111111, hat: null } });
+          const ped = new Ped(g, p.x + p.nx * 1.2, p.z + p.nz * 1.2, { persistent: true, outfit: { skin: 0xf1c9a5, hair: 0x8a6a3c, top: 0xad1457, bottom: 0x222222, shoes: 0x111111, hat: null, female: true, hairStyle: 'bun', legs: 'skirt', jacket: 0x3b2f2a } });
           ped.state = 'idle';
           ped.heading = Math.atan2(p.nx, p.nz);
           g.peds.list.push(ped);

@@ -4,26 +4,129 @@
 // real shops around Bellecour and rue de la République.
 
 import * as THREE from 'three';
-import { PLAYER_OUTFIT } from '../entities/humanoid.js';
+import { PLAYER_OUTFIT, Humanoid } from '../entities/humanoid.js';
 import { tileTexture, woodTexture, menuBoardTexture, posterTexture, signTexture, tex } from '../world/brands.js';
 import { makeRng, rand, formatMoney, dist } from '../util.js';
 
 // ---- Shared furniture ------------------------------------------------------
 function table(B, x, z, top = 0xd8d2c8, leg = 0x333333, w = 1, d = 1) {
-  B.box(x + 0.05, z + 0.05, x + w - 0.05, z + d - 0.05, 0.72, 0.78, B.mat(top, { roughness: 0.4 }), 'obst');
-  B.box(x + w / 2 - 0.05, z + d / 2 - 0.05, x + w / 2 + 0.05, z + d / 2 + 0.05, 0, 0.72, B.mat(leg, { metalness: 0.5 }));
+  B.box(x + 0.05, z + 0.05, x + w - 0.05, z + d - 0.05, 0.73, 0.77, B.mat(top, { roughness: 0.4 }), 'obst');
+  B.box(x + 0.07, z + 0.07, x + w - 0.07, z + d - 0.07, 0.7, 0.73, B.mat(leg, { metalness: 0.5, roughness: 0.4 }), null, false);
+  const legM = B.mat(leg, { metalness: 0.5 });
+  const posts = w >= 2 ? [x + w * 0.25, x + w * 0.75] : [x + w / 2];
+  for (const px of posts) {
+    B.cyl(px, z + d / 2, 0.04, 0, 0.7, legM, null, 10);
+    B.cyl(px, z + d / 2, 0.24, 0, 0.025, legM, null, 20);
+  }
 }
 
-function chair(B, x, z, color = 0x6d4c41) {
-  B.box(x - 0.22, z - 0.22, x + 0.22, z + 0.22, 0.42, 0.47, B.mat(color));
-  B.box(x - 0.03, z - 0.03, x + 0.03, z + 0.03, 0, 0.42, B.mat(0x333333, { metalness: 0.5 }));
+// back: +1 the backrest is on the +z side, -1 on the -z side, 0 a stool.
+function chair(B, x, z, color = 0x6d4c41, back = 0) {
+  const m = B.mat(color, { roughness: 0.55 }), legM = B.mat(0x333333, { metalness: 0.5 });
+  B.box(x - 0.22, z - 0.22, x + 0.22, z + 0.22, 0.42, 0.47, m);
+  for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) B.box(x + dx - 0.018, z + dz - 0.018, x + dx + 0.018, z + dz + 0.018, 0, 0.42, legM, null, false);
+  if (back) {
+    const bz = z + back * 0.2;
+    B.box(x - 0.2, bz - 0.025, x + 0.2, bz + 0.025, 0.62, 0.9, m);
+    for (const dx of [-0.18, 0.18]) B.box(x + dx - 0.018, bz - 0.018, x + dx + 0.018, bz + 0.018, 0.47, 0.62, legM, null, false);
+  }
+}
+
+// Things left on tables.
+function onTable(B, x, z, build, rot = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0.77, z);
+  g.rotation.y = rot;
+  B.group.add(g);
+  const add = (geo, mat, px, py, pz, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(px, py, pz);
+    m.rotation.x = rx;
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  build(add, B);
+}
+
+function mcdoTray(add, B) {
+  add(new THREE.BoxGeometry(0.46, 0.02, 0.34), B.mat(0xa31515, { roughness: 0.45 }), 0, 0.01, 0);
+  add(new THREE.BoxGeometry(0.4, 0.003, 0.28), B.mat(0xf3ead2, { roughness: 0.9 }), 0, 0.022, 0);
+  add(new THREE.CylinderGeometry(0.045, 0.034, 0.16, 14), B.mat(0xfafafa), -0.13, 0.1, -0.06);
+  add(new THREE.CylinderGeometry(0.047, 0.047, 0.012, 14), B.mat(0xffffff, { roughness: 0.3 }), -0.13, 0.185, -0.06);
+  add(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), B.mat(0xda291c), -0.12, 0.23, -0.06);
+  add(new THREE.BoxGeometry(0.085, 0.1, 0.045), B.mat(0xda291c), 0.05, 0.075, -0.07);
+  for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.009, 0.07, 0.009), B.mat(0xf2c14e), 0.05 + (k - 3) * 0.011, 0.14 + (k % 3) * 0.008, -0.07 + (k % 2) * 0.01);
+  add(new THREE.BoxGeometry(0.12, 0.065, 0.12), B.mat(0xf3e9d2), 0.11, 0.055, 0.07);
+  add(new THREE.BoxGeometry(0.06, 0.004, 0.08), B.mat(0xfafafa), -0.09, 0.025, 0.09);
+}
+
+function coffeeCup(add, B, px = 0, pz = 0) {
+  add(new THREE.CylinderGeometry(0.042, 0.032, 0.15, 16), B.mat(0xfafafa, { roughness: 0.5 }), px, 0.075, pz);
+  add(new THREE.CylinderGeometry(0.043, 0.04, 0.05, 16), B.mat(0x8d6e4f, { roughness: 0.9 }), px, 0.08, pz);
+  add(new THREE.CylinderGeometry(0.044, 0.044, 0.014, 16), B.mat(0xfafafa, { roughness: 0.3 }), px, 0.157, pz);
+  add(new THREE.CylinderGeometry(0.017, 0.017, 0.003, 12), B.mat(0x00704a), px, 0.11, pz + 0.043, Math.PI / 2);
+}
+
+function laptop(add, B, px = 0, pz = 0) {
+  const alu = B.mat(0xb8bcc0, { metalness: 0.7, roughness: 0.3 });
+  add(new THREE.BoxGeometry(0.33, 0.014, 0.23), alu, px, 0.007, pz);
+  const lid = add(new THREE.BoxGeometry(0.33, 0.22, 0.008), alu, px, 0.115, pz + 0.125, -0.28);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), B.mat(0x9fc3e8, { emissive: 0x6d93c0, emissiveIntensity: 0.9, roughness: 0.2 }));
+  scr.position.set(0, 0, -0.005);
+  scr.rotation.y = Math.PI;
+  lid.add(scr);
+}
+
+// A T-shirt silhouette, shoulders at y = 0, hanging down; long = coat.
+let SHIRT = null;
+function shirtGeos() {
+  if (SHIRT) return SHIRT;
+  const s = new THREE.Shape();
+  s.moveTo(-0.08, 0); s.lineTo(-0.2, -0.03); s.lineTo(-0.29, -0.13); s.lineTo(-0.25, -0.24); s.lineTo(-0.19, -0.2);
+  s.lineTo(-0.19, -0.66); s.lineTo(0.19, -0.66); s.lineTo(0.19, -0.2); s.lineTo(0.25, -0.24); s.lineTo(0.29, -0.13);
+  s.lineTo(0.2, -0.03); s.lineTo(0.08, 0); s.quadraticCurveTo(0, -0.07, -0.08, 0);
+  const opts = { depth: 0.02, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1, curveSegments: 4 };
+  const shirt = new THREE.ExtrudeGeometry(s, opts);
+  shirt.translate(0, 0, -0.01);
+  const coat = shirt.clone();
+  coat.scale(1, 1.45, 1.3);
+  const hanger = new THREE.TorusGeometry(0.2, 0.008, 4, 12, Math.PI * 0.8);
+  hanger.rotateZ(Math.PI * 0.1);
+  hanger.scale(1, 0.35, 1);
+  SHIRT = { shirt, coat, hanger };
+  return SHIRT;
+}
+
+function hangGarment(B, x, y, z, rotY, color, long = false) {
+  const G = shirtGeos();
+  const m = new THREE.Mesh(long ? G.coat : G.shirt, B.mat(color, { roughness: 0.85 }));
+  m.position.set(x, y, z);
+  m.rotation.y = rotY;
+  m.castShadow = true;
+  B.group.add(m);
+  const h = new THREE.Mesh(G.hanger, B.mat(0x5d4037, { roughness: 0.5 }));
+  h.position.set(x, y + 0.01, z);
+  h.rotation.y = rotY;
+  B.group.add(h);
+}
+
+// Shop mannequin: a faceless figure in the shop's clothes.
+function mannequin(B, x, z, heading, outfit) {
+  const h = new Humanoid({ skin: 0xe9e6e1, hair: 0xe9e6e1, hairStyle: 'bald', shoes: 0xdcdcdc, hat: null, mannequin: true, legs: 'pants', sleeves: 'long', ...outfit });
+  h.animate(0.016, 0, 'idle');
+  h.root.position.set(x, 0.12, z);
+  h.root.rotation.y = heading;
+  h.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  B.group.add(h.root);
+  return h;
 }
 
 // A table with two chairs and two seats for customers.
 function dining(B, x, z, top, chairCol) {
   table(B, x, z, top);
-  chair(B, x + 0.5, z - 0.35, chairCol);
-  chair(B, x + 0.5, z + 1.35, chairCol);
+  chair(B, x + 0.5, z - 0.35, chairCol, -1);
+  chair(B, x + 0.5, z + 1.35, chairCol, 1);
   B.seat(x + 0.5, z - 0.35, 0);
   B.seat(x + 0.5, z + 1.35, Math.PI);
 }
@@ -169,25 +272,25 @@ function productMenu(s, item, onBuy) {
 }
 
 const STAFF = {
-  mcdo: { top: 0x2b2b2b, bottom: 0x1a1a1a, hat: 0xda291c },
-  manager: { top: 0xf5f5f5, bottom: 0x1a1a1a, hat: null },
-  starbucks: { top: 0x00704a, bottom: 0x222222, hat: null },
-  fnac: { top: 0x1a1a1a, bottom: 0x2a2a2a, hat: null },
-  hm: { top: 0x111111, bottom: 0x222222, hat: null },
-  monoprix: { top: 0xe2001a, bottom: 0x222222, hat: null },
-  guard: { top: 0x0d0d0d, bottom: 0x0d0d0d, hat: null, shoes: 0x111111 },
-  tourisme: { top: 0xd6001c, bottom: 0x263238, hat: null },
+  mcdo: { sleeves: 'short', jacket: null, bag: null, legs: 'pants', top: 0x2b2b2b, bottom: 0x1a1a1a, hat: 0xda291c },
+  manager: { jacket: 0x22252b, bag: null, legs: 'pants', top: 0xf5f5f5, bottom: 0x1a1a1a, hat: null },
+  starbucks: { jacket: null, bag: null, legs: 'pants', top: 0x00704a, bottom: 0x222222, hat: null },
+  fnac: { jacket: null, bag: null, legs: 'pants', top: 0x1a1a1a, bottom: 0x2a2a2a, hat: null },
+  hm: { jacket: null, bag: null, legs: 'pants', top: 0x111111, bottom: 0x222222, hat: null },
+  monoprix: { jacket: null, bag: null, legs: 'pants', top: 0xe2001a, bottom: 0x222222, hat: null },
+  guard: { hairStyle: 'buzz', jacket: null, bag: null, legs: 'pants', top: 0x0d0d0d, bottom: 0x0d0d0d, hat: null, shoes: 0x111111 },
+  tourisme: { jacket: null, bag: null, legs: 'pants', top: 0xd6001c, bottom: 0x263238, hat: null },
 };
 
-export const UNIFORM_MCDO = { skin: 0xe8b996, hair: 0x2b1d14, top: 0x2b2b2b, bottom: 0x1a1a1a, shoes: 0x111111, hat: 0xda291c };
+export const UNIFORM_MCDO = { skin: 0xe8b996, hair: 0x2b1d14, top: 0x2b2b2b, bottom: 0x1a1a1a, shoes: 0x111111, hat: 0xda291c, sleeves: 'short', legs: 'pants' };
 
 export const OUTFITS = [
   { id: 'nicolito', label: 'Votre sweat rose (gratuit)', price: 0, outfit: PLAYER_OUTFIT },
-  { id: 'jean', label: 'Veste en jean et chino beige', price: 40, outfit: { ...PLAYER_OUTFIT, top: 0x4a6a96, bottom: 0xc8b48a, shoes: 0x6d4c41 } },
-  { id: 'costume', label: 'Costume noir, très « affaires »', price: 90, outfit: { ...PLAYER_OUTFIT, top: 0x1b1b22, bottom: 0x1b1b22, shoes: 0x111111 } },
+  { id: 'jean', label: 'Veste en jean et chino beige', price: 40, outfit: { ...PLAYER_OUTFIT, hood: false, top: 0xf0ede6, jacket: 0x4a6a96, bottom: 0xc8b48a, shoes: 0x6d4c41 } },
+  { id: 'costume', label: 'Costume noir, très « affaires »', price: 90, outfit: { ...PLAYER_OUTFIT, hood: false, top: 0xf4f4f4, jacket: 0x1b1b22, bottom: 0x1b1b22, shoes: 0x111111 } },
   { id: 'jogging', label: 'Survêtement gris', price: 30, outfit: { ...PLAYER_OUTFIT, top: 0x8a8f95, bottom: 0x8a8f95 } },
-  { id: 'doudoune', label: 'Doudoune jaune et bonnet', price: 60, outfit: { ...PLAYER_OUTFIT, top: 0xf2c200, bottom: 0x222831, hat: 0x222831 } },
-  { id: 'hawai', label: 'Chemise hawaïenne', price: 25, outfit: { ...PLAYER_OUTFIT, top: 0x00a3a3, bottom: 0xe8e0cf } },
+  { id: 'doudoune', label: 'Doudoune jaune et bonnet', price: 60, outfit: { ...PLAYER_OUTFIT, hood: false, top: 0x222831, jacket: 0xf2c200, bottom: 0x222831, hat: 0x222831 } },
+  { id: 'hawai', label: 'Chemise hawaïenne', price: 25, outfit: { ...PLAYER_OUTFIT, hood: false, sleeves: 'short', top: 0x00a3a3, bottom: 0xe8e0cf, legs: 'shorts' } },
 ];
 
 // Hints from the Wi-Fi, the guide book, the tourist office: the nearest
@@ -232,8 +335,15 @@ export const INTERIORS = [
       // Dining room.
       for (const x of [-4, 3, 7]) for (const z of [3, 6]) dining(B, x, z, 0xe9e2d0, 0xda291c);
       dining(B, -4, 8, 0xe9e2d0, 0xffc72c);
+      for (const [x, z, r] of [[3.5, 3.4, 0.2], [7.5, 6.6, 2.9], [-3.5, 8.5, -0.3], [-3.5, 3.5, 3.3]]) onTable(B, x, z, mcdoTray, r);
       // A long bench along the west wall... with tables.
-      for (const z of [2, 4, 6]) { table(B, -10, z, 0xe9e2d0); B.box(-10.95, z, -10.55, z + 1, 0.42, 0.5, B.mat(0xffc72c)); B.seat(-10.6, z + 0.5, Math.PI / 2); }
+      for (const z of [2, 4, 6]) {
+        table(B, -10, z, 0xe9e2d0);
+        B.box(-10.95, z, -10.55, z + 1, 0.42, 0.5, B.mat(0xffc72c));
+        B.box(-11, z, -10.94, z + 1, 0.5, 1.05, B.mat(0xe0a800));
+        B.seat(-10.6, z + 0.5, Math.PI / 2);
+      }
+      onTable(B, -9.5, 4.5, mcdoTray, Math.PI / 2);
       // Front counter with tills, pickup counter, menu boards.
       B.box(-5, 12, 5, 13, 0, 1.05, red, 'obst');
       B.box(-5.05, 11.95, 5.05, 13.05, 1.05, 1.1, steel);
@@ -378,6 +488,20 @@ export const INTERIORS = [
       // Seating: tables, armchairs, the communal table with laptops.
       for (const [x, z] of [[-6, 2], [-6, 5], [5, 2], [5, 5]]) dining(B, x, z, 0x6d4c41, 0x3e2723);
       table(B, -2, 4, 0x8d6e63, 0x333333, 4, 1);
+      onTable(B, -5.6, 2.4, (add) => { coffeeCup(add, B, 0, 0); coffeeCup(add, B, 0.25, 0.2); });
+      onTable(B, 5.5, 5.5, (add) => { coffeeCup(add, B, -0.1, -0.15); laptop(add, B, 0.05, 0.12); }, Math.PI);
+      onTable(B, -1.2, 4.45, (add) => { laptop(add, B, 0, 0); coffeeCup(add, B, 0.28, 0.05); });
+      onTable(B, 0.9, 4.45, (add) => { laptop(add, B, 0, 0); });
+      // Pendant lamps over the bar.
+      for (const x of [-2.5, 0, 2.5, 5]) {
+        B.cyl(x, 8.5, 0.006, 2.3, 3.8, B.mat(0x111111), null, 4);
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.26, 20, 1, true), B.mat(0x1e3932, { side: THREE.DoubleSide, roughness: 0.4, metalness: 0.3 }));
+        shade.position.set(x, 2.25, 8.5);
+        B.group.add(shade);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), B.mat(0xffe0a0, { emissive: 0xffc46b, emissiveIntensity: 2.2 }));
+        bulb.position.set(x, 2.13, 8.5);
+        B.group.add(bulb);
+      }
       for (const x of [-1.5, 0.5]) { chair(B, x, 3.6, 0x3e2723); B.seat(x, 3.6, 0); }
       B.box(-1.2, 4.3, -0.6, 4.7, 0.78, 0.8, B.mat(0x9e9e9e, { metalness: 0.7 }));
       screen(B, -0.9, 0.95, 4.71, 0.55, 0.32, 0, (ctx, w, h) => { ctx.fillStyle = '#e8f0fe'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#1a73e8'; ctx.fillRect(10, 10, w - 20, 20); ctx.fillStyle = '#555'; for (let k = 0; k < 5; k++) ctx.fillRect(10, 45 + k * 16, w - 40 - (k % 2) * 60, 7); });
@@ -498,11 +622,10 @@ export const INTERIORS = [
         B.cyl(x + 0.5, z + 0.5, 0.06, 0, 1.4, B.mat(0xbdbdbd, { metalness: 0.8 }));
         B.cyl(x + 0.5, z + 0.5, 0.55, 1.35, 1.4, B.mat(0xbdbdbd, { metalness: 0.8 }), null, 20);
         B.solid(x, z, x + 1, z + 1);
-        for (let k = 0; k < 14; k++) {
-          const a = (k / 14) * Math.PI * 2;
-          const m = B.box(-0.03, -0.22, 0.03, 0.22, 0.55, 1.35, B.mat([0xe0559a, 0x37474f, 0xffffff, 0x8d6e63, 0x1565c0, 0xfdd835][(k + i) % 6]));
-          m.position.set(x + 0.5 + Math.cos(a) * 0.55, 0.95, z + 0.5 + Math.sin(a) * 0.55);
-          m.rotation.y = -a;
+        const pal = [[0xe0559a, 0xf48fb1, 0xffffff], [0x37474f, 0x546e7a, 0x90a4ae], [0xf5f5f5, 0xe0e0e0, 0x212121], [0x8d6e63, 0xa1887f, 0x5d4037], [0x1565c0, 0x42a5f5, 0x0d47a1], [0xfdd835, 0xfff59d, 0x37474f]][i % 6];
+        for (let k = 0; k < 18; k++) {
+          const a = (k / 18) * Math.PI * 2;
+          hangGarment(B, x + 0.5 + Math.cos(a) * 0.5, 1.34, z + 0.5 + Math.sin(a) * 0.5, -a, pal[k % 3], i % 3 === 1);
         }
       });
       const goods = [
@@ -512,11 +635,8 @@ export const INTERIORS = [
       for (const it of goods) B.act({ x: it.x + 0.5, z: it.z - 0.4, r: 0.9, label: `${it.name} (${formatMoney(it.price)})`, act: (s) => productMenu(s, it) });
       // Mannequins by the door.
       for (const [x, top] of [[-4, 0xe50010], [4, 0x212121]]) {
-        B.box(x - 0.4, 1.5, x + 0.4, 2.3, 0, 0.12, B.mat(0xe0e0e0), 'obst');
-        const man = B.box(x - 0.22, 1.75, x + 0.22, 2.05, 0.95, 1.6, B.mat(top));
-        B.box(x - 0.12, 1.8, x + 0.12, 2.0, 1.6, 1.9, B.mat(0xf5f5f5));
-        B.box(x - 0.18, 1.8, x + 0.18, 2.0, 0.12, 0.95, B.mat(0x263238));
-        void man;
+        B.cyl(x, 1.9, 0.42, 0, 0.12, B.mat(0xe0e0e0, { roughness: 0.3 }), 'obst', 28);
+        mannequin(B, x, 1.9, Math.PI + (x < 0 ? 0.4 : -0.4), { top, jacket: x > 0 ? 0x3e2723 : null, bottom: 0x263238, female: x < 0 });
       }
       B.act({ x: 4, z: 1.2, r: 0.9, label: 'Veste du mannequin (79 €)', act: (s) => productMenu(s, { name: 'Veste du mannequin', price: 79 }) });
       // Tables of folded clothes.

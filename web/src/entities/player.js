@@ -257,6 +257,7 @@ export class Player {
     this.h.root.position.copy(old.root.position);
     this.h.root.rotation.copy(old.root.rotation);
     this.game.scene.remove(old.root);
+    old.dispose();
     this.game.scene.add(this.h.root);
   }
 

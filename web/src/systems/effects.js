@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { rand } from '../util.js';
 
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+
 export class Effects {
   constructor(scene) {
     this.scene = scene;
@@ -16,6 +18,44 @@ export class Effects {
     this.boom = new THREE.PointLight(0xff8030, 0, 40, 2);
     scene.add(this.boom);
     this.boomT = 0;
+  }
+
+  // Tyre marks: a ring buffer of dark strips lying on the road, each one
+  // joining a wheel's previous position to its current one.
+  skid(x0, z0, x1, z1, strength = 1) {
+    if (!this.skids) {
+      const geo = new THREE.PlaneGeometry(0.24, 1);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, transparent: true, opacity: 0.5, roughness: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      this.skids = new THREE.InstancedMesh(geo, mat, 2000);
+      this.skids.count = 0;
+      this.skids.frustumCulled = false;
+      this.skids.receiveShadow = true;
+      this.skidI = 0;
+      this.scene.add(this.skids);
+    }
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 0.05 || len > 4) return;
+    _p.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
+    _q.setFromAxisAngle(_up, Math.atan2(x1 - x0, z1 - z0));
+    _s.set(0.7 + strength * 0.3, 1, len + 0.04);
+    this.skids.setMatrixAt(this.skidI, _m.compose(_p, _q, _s));
+    this.skidI = (this.skidI + 1) % 2000;
+    this.skids.count = Math.max(this.skids.count, this.skidI);
+    this.skids.instanceMatrix.needsUpdate = true;
+  }
+
+  // Light grey tyre smoke.
+  tyreSmoke(pos) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.35, depthWrite: false, roughness: 1 });
+    const m = new THREE.Mesh(this.puffGeo, mat);
+    m.position.copy(pos);
+    const vy = rand.range(0.3, 0.8);
+    this.add(m, 1.4, (it, k, dt) => {
+      m.position.y += vy * dt;
+      m.scale.setScalar(0.5 + (1 - k) * 2.4);
+      mat.opacity = 0.35 * k;
+    });
   }
 
   add(obj, life, update) {

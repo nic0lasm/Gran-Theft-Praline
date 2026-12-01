@@ -3,14 +3,15 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
+import { buildCar, buildScooter, CAR_MAT } from './carModels.js';
 
 export const VEHICLE_TYPES = {
-  citadine: { name: 'Citadine', len: 3.7, wid: 1.7, hgt: 1.45, maxSpeed: 38, accel: 9, grip: 9, steer: 0.6, health: 700, cabin: [0.55, 0.15] },
-  berline: { name: 'Berline', len: 4.6, wid: 1.85, hgt: 1.45, maxSpeed: 46, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05] },
-  sportive: { name: 'Sportive', len: 4.4, wid: 1.9, hgt: 1.2, maxSpeed: 62, accel: 15, grip: 10, steer: 0.55, health: 750, cabin: [0.42, -0.05] },
+  citadine: { name: 'Citadine', len: 3.7, wid: 1.7, hgt: 1.45, maxSpeed: 38, accel: 9, grip: 9, steer: 0.6, health: 700, cabin: [0.55, 0.15], profile: 'hatch' },
+  berline: { name: 'Berline', len: 4.6, wid: 1.85, hgt: 1.45, maxSpeed: 46, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], profile: 'sedan' },
+  sportive: { name: 'Sportive', len: 4.4, wid: 1.9, hgt: 1.2, maxSpeed: 62, accel: 15, grip: 10, steer: 0.55, health: 750, cabin: [0.42, -0.05], profile: 'coupe' },
   utilitaire: { name: 'Utilitaire', len: 5.1, wid: 2.0, hgt: 2.3, maxSpeed: 33, accel: 7, grip: 7, steer: 0.5, health: 1300, cabin: [0.8, 0.0], van: true },
-  police: { name: 'Police', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 52, accel: 12.5, grip: 9.5, steer: 0.58, health: 1200, cabin: [0.5, 0.05], police: true },
-  taxi: { name: 'Taxi', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 44, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], taxi: true },
+  police: { name: 'Police', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 52, accel: 12.5, grip: 9.5, steer: 0.58, health: 1200, cabin: [0.5, 0.05], police: true, profile: 'sedan' },
+  taxi: { name: 'Taxi', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 44, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], taxi: true, profile: 'sedan' },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
 };
@@ -61,112 +62,21 @@ export class Vehicle {
 
   buildModel() {
     const d = this.def;
-    const g = new THREE.Group();
-    this.bodyMat = new THREE.MeshStandardMaterial({ color: this.paint, roughness: 0.35, metalness: 0.4 });
-    const L = d.len, W = d.wid, H = d.hgt;
-    const parts = [];
-    if (d.bike) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 1.4), this.bodyMat);
-      frame.position.y = 0.55;
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.7), sharedMat.dark);
-      seat.position.set(0, 0.88, -0.2);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.08), sharedMat.chrome);
-      bar.position.set(0, 1.1, 0.6);
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.12), this.bodyMat);
-      col.position.set(0, 0.75, 0.62);
-      parts.push(frame, seat, bar, col);
-      this.wheels = [];
-      for (const z of [0.7, -0.7]) {
-        const w = new THREE.Mesh(sharedGeo.smallWheel, sharedMat.tyre);
-        w.position.set(0, 0.24, z);
-        g.add(w); this.wheels.push(w);
-      }
-      this.frontWheels = [this.wheels[0]];
-    } else {
-      const lowerH = H * 0.45;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(W, lowerH, L), this.bodyMat);
-      body.position.y = 0.3 + lowerH / 2;
-      parts.push(body);
-      const [cabLen, cabOff] = d.cabin;
-      const cabH = H - lowerH - 0.3;
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(W * 0.92, cabH, L * cabLen), d.van ? this.bodyMat : sharedMat.glass);
-      cab.position.set(0, 0.3 + lowerH + cabH / 2, -cabOff * L);
-      parts.push(cab);
-      if (!d.van) {
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, 0.06, L * cabLen * 0.8), this.bodyMat);
-        roof.position.set(0, 0.3 + lowerH + cabH, -cabOff * L);
-        parts.push(roof);
-      } else {
-        // Windscreen and side windows on the van's cab.
-        const ws = new THREE.Mesh(new THREE.BoxGeometry(W * 0.86, cabH * 0.45, 0.05), sharedMat.glass);
-        ws.position.set(0, 0.3 + lowerH + cabH * 0.68, -cabOff * L + L * cabLen / 2 + 0.01);
-        parts.push(ws);
-        const sw = new THREE.Mesh(new THREE.BoxGeometry(W * 0.94, cabH * 0.4, 0.9), sharedMat.glass);
-        sw.position.set(0, 0.3 + lowerH + cabH * 0.68, -cabOff * L + L * cabLen / 2 - 0.6);
-        parts.push(sw);
-      }
-      // Bumpers.
-      for (const s of [1, -1]) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(W * 1.02, 0.18, 0.12), sharedMat.dark);
-        b.position.set(0, 0.38, s * (L / 2 + 0.02));
-        parts.push(b);
-      }
-      // Lights.
-      this.headMat = new THREE.MeshStandardMaterial({ color: 0xfffbe8, emissive: 0xfff1c0, emissiveIntensity: 0.2 });
-      this.tailMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff1010, emissiveIntensity: 0.3 });
-      for (const s of [1, -1]) {
-        const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), this.headMat);
-        h.position.set(s * (W / 2 - 0.3), 0.3 + lowerH * 0.7, L / 2 + 0.01);
-        const t = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.05), this.tailMat);
-        t.position.set(s * (W / 2 - 0.25), 0.3 + lowerH * 0.7, -L / 2 - 0.01);
-        parts.push(h, t);
-      }
-      if (d.police) {
-        for (const s of [1, -1]) {
-          const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, L * 0.9), sharedMat.blue);
-          stripe.position.set(s * (W / 2 + 0.01), 0.3 + lowerH * 0.55, 0);
-          const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, L * 0.9), sharedMat.red);
-          stripe2.position.set(s * (W / 2 + 0.01), 0.3 + lowerH * 0.3, 0);
-          parts.push(stripe, stripe2);
-        }
-        this.lightA = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
-        this.lightB = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
-        const y = 0.3 + lowerH + cabH + 0.12;
-        const a = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.25), this.lightA);
-        a.position.set(-0.32, y, -cabOff * L);
-        const b = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.25), this.lightB);
-        b.position.set(0.32, y, -cabOff * L);
-        parts.push(a, b);
-      }
-      if (d.taxi) {
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.2),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x99ff99, emissiveIntensity: 0.6 }));
-        sign.position.set(0, 0.3 + lowerH + cabH + 0.12, -cabOff * L);
-        parts.push(sign);
-      }
-      if (d.armored) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.35, L * 0.55), sharedMat.pink);
-        band.position.set(0, 0.3 + lowerH + cabH * 0.5, -L * 0.2);
-        parts.push(band);
-      }
-      this.wheels = [];
-      this.frontWheels = [];
-      const wx = W / 2 - 0.12, wz = L / 2 - 0.75;
-      for (const [x, z] of [[wx, wz], [-wx, wz], [wx, -wz], [-wx, -wz]]) {
-        const wg = new THREE.Group();
-        wg.position.set(x, 0.34, z);
-        const w = new THREE.Mesh(sharedGeo.wheel, sharedMat.tyre);
-        wg.add(w);
-        g.add(wg);
-        this.wheels.push(w);
-        if (z > 0) this.frontWheels.push(wg);
-      }
-    }
-    for (const p of parts) g.add(p);
-    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-    this.parts = parts;
-    this.mesh = g;
-    // Smoke/fire puffs.
+    this.bodyMat = new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
+    const m = d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    this.mesh = m.group;
+    this.chassis = m.chassis;
+    this.parts = m.parts;
+    this.headMat = m.headMat;
+    this.tailMat = m.tailMat;
+    this.lightA = m.lightA;
+    this.lightB = m.lightB;
+    this.wheels = m.wheels;
+    this.frontWheels = m.frontWheels;
+    // Suspension state: pitch and roll of the body on its springs, heave.
+    this.pitch = 0; this.pitchV = 0; this.roll = 0; this.rollV = 0; this.heave = 0; this.heaveV = 0;
+    this.prevVF = 0; this.prevVS = 0;
+    this.spin = 0; // extra yaw rate from impacts
     this.smokeT = 0;
   }
 
@@ -211,6 +121,7 @@ export class Vehicle {
     } else {
       vF -= vF * 0.35 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
     }
+    this.handbrakeOn = !!controls.handbrake;
     if (controls.handbrake) {
       vF -= Math.sign(vF) * Math.min(Math.abs(vF), 7 * dt);
       this.brakeLight = 1;
@@ -224,7 +135,8 @@ export class Vehicle {
     const wheelBase = d.len * 0.62;
     let yaw = (vF / wheelBase) * Math.tan(this.steerAngle);
     if (controls.handbrake) yaw *= 1.45;
-    this.heading = wrapAngle(this.heading + yaw * dt);
+    this.heading = wrapAngle(this.heading + (yaw + this.spin) * dt);
+    this.spin *= Math.exp(-(controls.handbrake ? 1.5 : 3) * dt);
     const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
     const nsx = Math.cos(this.heading), nsz = -Math.sin(this.heading);
     this.vx = nfx * vF + nsx * vS;
@@ -259,6 +171,7 @@ export class Vehicle {
       this.vx *= -0.2; this.vz *= -0.2;
     }
     this.throttle = thr;
+    if (impact > 2) this.bump = Math.min(1.2, impact * 0.08);
     return impact;
   }
 
@@ -276,6 +189,7 @@ export class Vehicle {
     this.dead = true;
     this.health = 0;
     for (const p of this.parts) p.material = sharedMat.burnt;
+    for (const w of this.wheels) w.traverse((o) => { if (o.isMesh) o.material = sharedMat.burnt; });
     this.bodyMat = sharedMat.burnt;
   }
 
@@ -297,9 +211,32 @@ export class Vehicle {
       this.lightB.emissive.setHex(on ? 0xff2030 : 0x2050ff);
     }
     this.sync();
-    // Body roll from lateral speed.
-    const vS = this.vx * Math.cos(this.heading) - this.vz * Math.sin(this.heading);
-    this.mesh.rotation.z = clamp(-vS * 0.012, -0.08, 0.08);
+    // Suspension: the body pitches under braking and acceleration, rolls in
+    // corners and bounces on impacts (damped springs).
+    if (dt > 0) {
+      const vS = this.vx * Math.cos(this.heading) - this.vz * Math.sin(this.heading);
+      const aF = clamp((vF - this.prevVF) / dt, -30, 30);
+      const yawRate = this.def.bike ? 0 : (vF / (this.def.len * 0.62)) * Math.tan(this.steerAngle);
+      const aS = clamp(vF * yawRate + (vS - this.prevVS) / dt, -25, 25);
+      this.prevVF = vF; this.prevVS = vS;
+      const k = this.def.bike ? 0 : this.def.van ? 1.4 : 1;
+      const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
+      const tr = clamp(aS * 0.006 * k, -0.08, 0.08);
+      const st = 90, dmp = 11;
+      this.pitchV += ((tp - this.pitch) * st - this.pitchV * dmp) * dt;
+      this.pitch += this.pitchV * dt;
+      this.rollV += ((tr - this.roll) * st - this.rollV * dmp) * dt;
+      this.roll += this.rollV * dt;
+      this.heaveV += ((-this.heave) * 140 - this.heaveV * 9) * dt;
+      this.heave += this.heaveV * dt;
+      if (this.bump) { this.heaveV += this.bump; this.pitchV += (rand() - 0.5) * this.bump * 2; this.rollV += (rand() - 0.5) * this.bump * 2; this.bump = 0; }
+      // Small road vibration at speed.
+      const vib = Math.min(1, Math.abs(vF) / 30) * 0.004;
+      this.chassis.rotation.x = this.pitch;
+      this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
+      this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
+      if (this.def.bike) this.mesh.rotation.z = this.chassis.rotation.z;
+    }
   }
 
   // Seat positions for exiting: left side door.
@@ -369,6 +306,15 @@ export function collideVehicles(list, onImpact) {
             const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
             a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
             b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
+            // Off-centre hits make the cars spin.
+            const cx = p.x + nx * p.r, cz = p.z + nz * p.r;
+            const ia = ma * (a.def.len * a.def.len + a.def.wid * a.def.wid) / 12;
+            const ib = mb * (b.def.len * b.def.len + b.def.wid * b.def.wid) / 12;
+            const ta2 = (cx - a.x) * (-jimp * nz) - (cz - a.z) * (-jimp * nx);
+            const tb2 = (cx - b.x) * (jimp * nz) - (cz - b.z) * (jimp * nx);
+            a.spin = clamp((a.spin || 0) - ta2 / ia * 0.9, -4, 4);
+            b.spin = clamp((b.spin || 0) - tb2 / ib * 0.9, -4, 4);
+            a.bump = Math.min(1.2, -rv * 0.06); b.bump = Math.min(1.2, -rv * 0.06);
             onImpact(a, b, -rv);
           }
         }

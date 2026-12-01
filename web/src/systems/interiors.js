@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { Grid, T } from '../world/grid.js';
 import { Ped } from './peds.js';
 import { randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
-import { BRANDS, signTexture, shopfrontTexture, streetViewTexture } from '../world/brands.js';
+import { BRANDS, signTexture, shopfrontTexture, streetViewTexture, posterTexture, tex } from '../world/brands.js';
+import { treeKit } from '../world/trees.js';
 import { INTERIORS } from './interiorDefs.js';
 import { rand, dist, dampAngle, formatMoney, clamp } from '../util.js';
 
@@ -159,6 +160,180 @@ class RoomBuilder {
   }
 }
 
+// ---- Shared decor: what every shop has once the fit-out is done -----------
+const POSTERS = {
+  mcdo: [['Venez comme vous êtes', 'Menus Best Of'], ['McFlurry', 'Nouveau parfum'], ['Happy Meal', 'Un jouet offert'], ['McCafé', 'Le matin aussi']],
+  starbucks: [['Cold Brew', 'Infusé pendant 20 h'], ['Pumpkin Spice', 'C’est la saison'], ['Ethiopia', 'Notes florales'], ['Rewards', 'Une boisson offerte']],
+  fnac: [['Rentrée littéraire', 'Nos coups de cœur'], ['Son & Image', '-20 % sur les casques'], ['Jeux vidéo', 'Précommandez'], ['Billetterie', 'Concerts à Lyon']],
+  hm: [['Collection Hiver', 'Nouveautés'], ['Denim', 'à partir de 19,99 €'], ['Basics', '3 pour 2'], ['Conscious', 'Coton recyclé']],
+  monoprix: [['Fait maison', 'Rayon frais'], ['Bio', 'Les essentiels'], ['Fromages', 'De nos régions'], ['Livraison', 'En 2 heures']],
+  tourisme: [['Fourvière', 'Visites guidées'], ['Fête des Lumières', 'Le 8 décembre'], ['Traboules', 'Le Vieux Lyon secret'], ['Les Bouchons', 'Saveurs lyonnaises']],
+};
+
+function exitSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 96;
+  const x = c.getContext('2d');
+  x.fillStyle = '#0a8f3c'; x.fillRect(0, 0, 256, 96);
+  x.strokeStyle = '#fff'; x.lineWidth = 7; x.lineCap = 'round';
+  // Running figure.
+  x.beginPath(); x.arc(48, 22, 8, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill();
+  x.beginPath(); x.moveTo(44, 34); x.lineTo(38, 58); x.lineTo(24, 78); x.moveTo(38, 58); x.lineTo(56, 70); x.lineTo(54, 86);
+  x.moveTo(44, 36); x.lineTo(60, 48); x.moveTo(44, 36); x.lineTo(28, 44); x.stroke();
+  x.fillStyle = '#fff'; x.font = 'bold 44px Helvetica, Arial, sans-serif'; x.textBaseline = 'middle';
+  x.fillText('SORTIE', 82, 52);
+  return tex(c);
+}
+
+function clockTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fafafa'; x.beginPath(); x.arc(64, 64, 62, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#222'; x.lineWidth = 5; x.stroke();
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    x.lineWidth = k % 3 ? 2 : 4;
+    x.beginPath(); x.moveTo(64 + Math.sin(a) * 50, 64 - Math.cos(a) * 50); x.lineTo(64 + Math.sin(a) * 58, 64 - Math.cos(a) * 58); x.stroke();
+  }
+  x.lineWidth = 5; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.sin(4.9) * 30, 64 - Math.cos(4.9) * 30); x.stroke();
+  x.lineWidth = 3; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.sin(3.1) * 46, 64 - Math.cos(3.1) * 46); x.stroke();
+  return tex(c);
+}
+
+function grilleTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#6b6b6b';
+  for (let k = 6; k < 60; k += 6) x.fillRect(6, k, 52, 3);
+  return tex(c);
+}
+
+let DECOR = null;
+function decorKit() {
+  if (DECOR) return DECOR;
+  const exitTex = exitSignTexture();
+  DECOR = {
+    exit: new THREE.MeshStandardMaterial({ map: exitTex, emissive: 0xffffff, emissiveMap: exitTex, emissiveIntensity: 0.8 }),
+    clock: new THREE.MeshStandardMaterial({ map: clockTexture(), roughness: 0.4 }),
+    grille: new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.6, metalness: 0.3 }),
+    dome: new THREE.MeshStandardMaterial({ color: 0x0d0d0d, roughness: 0.08, metalness: 0.4 }),
+    domeGeo: new THREE.SphereGeometry(0.1, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    potGeo: new THREE.CylinderGeometry(0.28, 0.2, 0.55, 18),
+    leafGeo: (() => {
+      // A bushy indoor plant: leaf cards around a short stem.
+      const parts = [], q = new THREE.Quaternion(), e = new THREE.Euler();
+      for (let k = 0; k < 14; k++) {
+        const g = new THREE.PlaneGeometry(0.62, 0.62);
+        e.set(Math.random() * Math.PI, (k / 14) * Math.PI * 2, Math.random() * 0.8);
+        g.applyQuaternion(q.setFromEuler(e));
+        const a = (k / 14) * Math.PI * 2, r = 0.12 + Math.random() * 0.12;
+        g.translate(Math.cos(a) * r, 0.95 + Math.random() * 0.55, Math.sin(a) * r);
+        parts.push(g);
+      }
+      const g = new THREE.BufferGeometry();
+      const pos = [], nor = [], uv = [];
+      for (const p of parts) {
+        const ng = p.toNonIndexed();
+        pos.push(...ng.attributes.position.array);
+        uv.push(...ng.attributes.uv.array);
+        for (let i = 0; i < ng.attributes.position.count; i++) {
+          const x = ng.attributes.position.getX(i), y = ng.attributes.position.getY(i) - 1.1, z = ng.attributes.position.getZ(i);
+          const l = Math.hypot(x, y * 0.6 + 0.3, z) || 1;
+          nor.push(x / l, (y * 0.6 + 0.3) / l, z / l);
+        }
+      }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      return g;
+    })(),
+  };
+  return DECOR;
+}
+
+RoomBuilder.prototype.dress = function dress() {
+  const { W, D, H } = this;
+  const K = decorKit();
+  const id = this.def.brand;
+  const cell = (x, z) => this.grid.type(this.ox + x, this.oz + z);
+  const free = (x, z, r = 0.4) => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dz]) => cell(x + dx, z + dz) === T.OPEN);
+  const wallClear = (side, z) => cell(side * (W / 2 - 0.25), z) !== T.BUILD;
+  // Skirting boards.
+  const skirt = this.mat(0x3b3b3b, { roughness: 0.6 });
+  this.box(-W / 2, 0.3, -W / 2 + 0.025, D, 0, 0.1, skirt, null, false);
+  this.box(W / 2 - 0.025, 0.3, W / 2, D, 0, 0.1, skirt, null, false);
+  this.box(-W / 2, D - 0.025, W / 2, D, 0, 0.1, skirt, null, false);
+  // Brand posters, high on the side walls.
+  const posters = POSTERS[id] || [];
+  const color = (BRANDS[id] && BRANDS[id].color) || '#444';
+  let pi = 0;
+  for (const side of [-1, 1]) {
+    for (const f of [0.34, 0.66]) {
+      const z = D * f;
+      if (!wallClear(side, z) || pi >= posters.length) continue;
+      const [title, sub] = posters[pi++];
+      const x = side * (W / 2 - 0.03);
+      this.box(x - side * 0.03, z - 0.42, x, z + 0.42, H - 1.95, H - 0.75, this.mat(0x1c1c1c, { roughness: 0.4 }), null, false);
+      const pt = posterTexture(title, sub, color);
+      this.plane(x - side * 0.035, H - 1.35, z, 0.78, 1.08, -side * Math.PI / 2, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.35, emissive: 0xffffff, emissiveMap: pt, emissiveIntensity: 0.12 }));
+    }
+  }
+  // Clock on the left wall near the door.
+  if (wallClear(-1, 1.6)) {
+    const c = new THREE.Mesh(new THREE.CircleGeometry(0.24, 32), K.clock);
+    c.position.set(-W / 2 + 0.04, H - 1.1, 1.6);
+    c.rotation.y = Math.PI / 2;
+    this.group.add(c);
+    this.cyl(-W / 2 + 0.02, 1.6, 0.26, H - 1.1 - 0.02, H - 1.1 + 0.02, this.mat(0x222222)).rotation.z = Math.PI / 2;
+  }
+  // Exit sign over the door, on the transom.
+  this.plane(W / 2 - 3, 3.38, 0.03, 0.66, 0.25, 0, K.exit);
+  // Security cameras in three corners, and air vents.
+  for (const [x, z] of [[-W / 2 + 0.6, D - 0.6], [W / 2 - 0.6, D - 0.6], [W / 2 - 0.6, 0.9]]) {
+    this.cyl(x, z, 0.13, H - 0.04, H, this.mat(0xeeeeee), null, 20);
+    const d = new THREE.Mesh(K.domeGeo, K.dome);
+    d.position.set(x, H - 0.04, z);
+    this.group.add(d);
+  }
+  for (const [x, z] of [[-W / 4, D * 0.5], [W / 4, D * 0.5], [0, D * 0.8]]) {
+    const v = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), K.grille);
+    v.rotation.x = Math.PI / 2;
+    v.position.set(x, H - 0.012, z);
+    this.group.add(v);
+  }
+  // Fire extinguisher on a free stretch of wall.
+  for (const [side, z] of [[-1, 2.4], [1, 2.4], [-1, D * 0.5], [1, D * 0.5]]) {
+    if (!free(side * (W / 2 - 0.45), z, 0.25)) continue;
+    const x = side * (W / 2 - 0.12);
+    this.cyl(x, z, 0.08, 0.3, 0.78, this.mat(0xc62828, { roughness: 0.35 }));
+    this.cyl(x, z, 0.03, 0.78, 0.86, this.mat(0x222222));
+    this.box(x - 0.03, z - 0.02, x + 0.03, z + 0.12, 0.8, 0.84, this.mat(0x222222), null, false);
+    this.plane(side * (W / 2 - 0.02), 1.15, z, 0.22, 0.22, -side * Math.PI / 2, this.mat(0xd32f2f, { emissive: 0x330000 }));
+    break;
+  }
+  // Potted plants in the free corners.
+  const kit = treeKit();
+  let plants = 0;
+  for (const [x, z] of [[-W / 2 + 0.7, 1.0], [W / 2 - 0.7, 1.0], [-W / 2 + 0.7, D - 0.8], [W / 2 - 0.7, D - 0.8]]) {
+    if (plants >= 3 || !free(x, z, 0.45)) continue;
+    plants++;
+    const pot = new THREE.Mesh(K.potGeo, this.mat(0x2e2e2e, { roughness: 0.5 }));
+    pot.position.set(x, 0.275, z);
+    pot.castShadow = pot.receiveShadow = true;
+    this.group.add(pot);
+    this.cyl(x, z, 0.24, 0.5, 0.54, this.mat(0x3e2b1e, { roughness: 1 }));
+    const leaves = new THREE.Mesh(K.leafGeo, kit.foliageMat);
+    leaves.position.set(x, -0.2, z);
+    leaves.rotation.y = x + z;
+    leaves.castShadow = true;
+    this.group.add(leaves);
+    this.solid(x - 0.3, z - 0.3, x + 0.3, z + 0.3);
+  }
+};
+
 // ---- The system -----------------------------------------------------------
 export class InteriorSystem {
   constructor(game) {
@@ -182,6 +357,7 @@ export class InteriorSystem {
     INTERIORS.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
+      B.dress();
       game.scene.add(B.group);
       const door = this.placeDoor(def);
       if (!door) return;

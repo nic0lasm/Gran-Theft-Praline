@@ -239,6 +239,37 @@ export class Game {
         this.effects.smoke(new THREE.Vector3(v.x, 1, v.z), 0.1, 0.8);
       }
       v.visuals(dt, this.sky.night, this.time);
+      // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
+      let marking = false;
+      if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+        const vS = v.vx * sx + v.vz * sz;
+        const slide = Math.abs(vS) > 2.2;
+        const hardBrake = (v.handbrakeOn && v.speed > 5) || (v.throttle < -0.8 && v.forwardSpeed > 14);
+        const wheelspin = v === pl.vehicle && v.throttle > 0.9 && v.speed < 7 && v.forwardSpeed > 0;
+        if (slide || hardBrake || wheelspin) {
+          marking = true;
+          v.skidT = (v.skidT || 0) - dt;
+          if (v.skidT <= 0) {
+            v.skidT = 0.035;
+            const k = Math.min(1, Math.abs(vS) / 8 + (hardBrake ? 0.5 : 0));
+            const bz = v.halfL - 0.8, wx = v.halfW - 0.2;
+            const pts = [];
+            for (const s of [1, -1]) {
+              pts.push([v.x - fx * bz + sx * wx * s, v.z - fz * bz + sz * wx * s]);
+              if (slide) pts.push([v.x + fx * bz + sx * wx * s, v.z + fz * bz + sz * wx * s]);
+            }
+            if (v.skidLast && v.skidLast.length === pts.length) {
+              pts.forEach((q, i) => this.effects.skid(v.skidLast[i][0], v.skidLast[i][1], q[0], q[1], k));
+            }
+            v.skidLast = pts;
+            if (((slide && Math.abs(vS) > 4) || wheelspin) && Math.random() < 0.55) {
+              this.effects.tyreSmoke(new THREE.Vector3(v.x - fx * bz + (Math.random() - 0.5) * 1.4, 0.35, v.z - fz * bz + (Math.random() - 0.5) * 1.4));
+            }
+          }
+        }
+      }
+      if (!marking) v.skidLast = null;
     }
   }
 

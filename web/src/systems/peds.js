@@ -6,6 +6,8 @@ import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 
+const _hip = new THREE.Vector3();
+
 let nextId = 1;
 
 export class Ped {
@@ -24,6 +26,7 @@ export class Ped {
     this.threat = null;
     this.dead = false;
     this.deadTime = 0;
+    this.y = 0; this.fly = null; this.lie = null;
     this.inVehicle = null;
     this.radius = 0.35;
     this.shootCd = rand.range(0.5, 1.5);
@@ -38,12 +41,22 @@ export class Ped {
   sync() {
     const r = this.h.root;
     r.visible = !this.inVehicle;
+    r.rotation.order = 'YXZ';
+    const tumble = this.fly || this.lie;
+    if (tumble) {
+      // x, z, y are the hips while thrown or lying after a crash: turn the body about its middle.
+      r.rotation.set(-Math.PI / 2 + tumble.rx, this.heading, 0);
+      _hip.set(0, 0.9, 0).applyEuler(r.rotation);
+      r.position.set(this.x - _hip.x, (this.fly ? this.y : 0) + 0.22 - _hip.y, this.z - _hip.z);
+      return;
+    }
+    r.rotation.set(0, this.heading, 0);
     r.position.set(this.x, 0, this.z);
-    r.rotation.y = this.heading;
   }
 
   remove() {
     this.game.scene.remove(this.h.root);
+    this.h.dispose();
     this.removed = true;
   }
 
@@ -77,6 +90,59 @@ export class Ped {
       if (rand() < (this.cop ? 0.7 : 0.45)) g.pickups.dropCash(this.x, this.z, this.cop ? 0 : rand.int(10, 80), this.cop ? 'pistol' : null);
     }
     this.game.events.emit('pedDied', this);
+  }
+
+  // Thrown through the air after a hit: gravity, tumbling, bounces, slide.
+  updateFly(dt) {
+    const f = this.fly, g = this.game.grid;
+    f.t += dt;
+    f.vy -= 9.8 * dt;
+    const nx = this.x + f.vx * dt, nz = this.z + f.vz * dt;
+    if (g.blocked(nx, nz)) { f.vx *= -0.3; f.vz *= -0.3; f.spin *= 0.6; } else { this.x = nx; this.z = nz; }
+    this.y += f.vy * dt;
+    f.rx += f.spin * dt;
+    // Lowest the hips can go for this orientation (upright body ≈ 0.68 m higher than lying).
+    const floor = 0.68 * Math.abs(Math.sin(f.rx));
+    if (this.y <= floor) {
+      this.y = floor;
+      if (f.vy < -2.5) {
+        f.vy = -f.vy * 0.32; f.vx *= 0.6; f.vz *= 0.6; f.spin *= 0.5;
+        this.game.effects.sparks(new THREE.Vector3(this.x, 0.1, this.z), 0x8a7a6a, 3);
+      } else {
+        f.vy = Math.max(f.vy, 0);
+        const k = Math.exp(-5 * dt);
+        f.vx *= k; f.vz *= k; f.spin *= k;
+        // Settle flat on the back or the front.
+        const flat = Math.round(f.rx / Math.PI) * Math.PI;
+        f.rx += (flat - f.rx) * Math.min(1, dt * 6);
+        if (Math.hypot(f.vx, f.vz) < 0.4 || f.t > 6) {
+          this.fly = null;
+          this.y = 0;
+          if (this.dead) {
+            this.lie = { rx: flat };
+          } else {
+            // Get up from where the feet are.
+            const odd = Math.abs(Math.round(flat / Math.PI)) % 2 === 1;
+            _hip.set(0, 0.9, 0).applyEuler(new THREE.Euler(-Math.PI / 2 + flat, this.heading, 0, 'YXZ'));
+            this.x -= _hip.x; this.z -= _hip.z;
+            if (odd) this.heading += Math.PI;
+            this.h.fall = 1;
+            this.state = 'flee'; this.threat = { x: this.x - f.vx, z: this.z - f.vz }; this.timer = 10;
+          }
+          this.sync();
+          return;
+        }
+      }
+    }
+    this.h.animate(dt, 0, 'dead');
+    this.h.body.rotation.x = 0; this.h.body.position.y = 0.0;
+    // Limbs flail while airborne.
+    if (this.y > 0.05) {
+      const w = f.t * 14;
+      this.h.armL.rotation.x = -2.2 + Math.sin(w) * 0.8; this.h.armR.rotation.x = -2.0 + Math.cos(w * 1.1) * 0.8;
+      this.h.legL.rotation.x = Math.sin(w * 0.9) * 0.7; this.h.legR.rotation.x = -Math.sin(w * 0.8) * 0.7;
+    }
+    this.sync();
   }
 
   // Simple movement with grid collision; returns false if blocked.
@@ -119,23 +185,35 @@ export class Ped {
     }
     const g = this.game;
     let anim = 'walk';
+    // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
+    if (!this.fly) {
+      for (const v of g.vehicles) {
+        if (v.speed < (this.dead ? 6 : 3.5) || !v.contains(this.x, this.z, 0.3)) continue;
+        const sp = v.speed;
+        const fromPlayer = v === g.player.vehicle;
+        this.fly = {
+          vx: v.vx * 1.05 + rand.range(-1.5, 1.5), vz: v.vz * 1.05 + rand.range(-1.5, 1.5),
+          vy: 1.5 + sp * 0.17, spin: (rand() < 0.5 ? -1 : 1) * (3 + sp * 0.25),
+          rx: this.lie ? this.lie.rx : this.dead ? 0 : Math.PI / 2, t: 0,
+        };
+        this.y = this.lie || this.dead ? 0.05 : 0.68;
+        this.lie = null;
+        this.heading = Math.atan2(v.vx, v.vz) + Math.PI;
+        g.audio.punch();
+        g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
+        if (!this.dead) this.damage(sp * 9, fromPlayer ? 'player' : null, 'runover');
+        v.vx *= 0.9; v.vz *= 0.9;
+        v.bump = Math.min(1, sp * 0.03);
+        break;
+      }
+    }
+    if (this.fly) { this.updateFly(dt); return; }
     if (this.dead) {
       this.deadTime += dt;
       this.h.animate(dt, 0, 'dead');
+      if (this.lie) { this.h.body.rotation.x = 0; this.h.body.position.y = 0; }
       this.sync();
       return;
-    }
-    // Cars hitting pedestrians.
-    for (const v of g.vehicles) {
-      if (v.speed < 3.5 || !v.contains(this.x, this.z, 0.3)) continue;
-      const dmg = v.speed * 9;
-      const fromPlayer = v === g.player.vehicle;
-      this.x += v.vx * 0.08; this.z += v.vz * 0.08;
-      g.audio.punch();
-      g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
-      this.damage(dmg, fromPlayer ? 'player' : null, 'runover');
-      v.vx *= 0.92; v.vz *= 0.92;
-      if (this.dead) { this.sync(); return; }
     }
     if (this.cop) {
       g.police.copUpdate(this, dt);
@@ -209,7 +287,7 @@ export class PedSystem {
   constructor(game) {
     this.game = game;
     this.list = [];
-    this.target = 46;
+    this.target = 70;
     this.spawnCd = 0;
   }
 
@@ -280,7 +358,7 @@ export class PedSystem {
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
-      this.spawnCd = 0.15;
+      this.spawnCd = 0.1;
       const s = this.findSpawn(px, pz, 35, 110);
       if (s) this.spawnCiv(s.x, s.z);
     }

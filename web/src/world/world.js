@@ -4,6 +4,8 @@
 // Bellecour to the south.
 
 import * as THREE from 'three';
+import { treeKit } from './trees.js';
+import { applyGroundDetail } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Grid, T } from './grid.js';
@@ -414,6 +416,7 @@ export class World {
     const geo = new THREE.PlaneGeometry(g.w, g.h);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+    applyGroundDetail(mat, g, T);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(g.minX + g.w / 2, 0, g.minZ + g.h / 2);
     mesh.receiveShadow = true;
@@ -521,53 +524,41 @@ export class World {
   addTrees(list) {
     if (!list.length) return;
     const rng = this.rng, g = this.grid;
-    if (!this.treeGeo) {
-      const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 4.4, 7);
-      trunkGeo.translate(0, 2.2, 0);
-      // Lumpy crown: a subdivided icosahedron pushed around by noise.
-      const crownGeo = new THREE.IcosahedronGeometry(2.6, 3);
-      const pos = crownGeo.attributes.position, v = new THREE.Vector3();
-      const nr = makeRng(7);
-      const bumps = Array.from({ length: 14 }, () => new THREE.Vector3(nr() - 0.5, nr() - 0.5, nr() - 0.5).normalize());
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i);
-        const n = v.clone().normalize();
-        let k = 1;
-        for (const b of bumps) k += Math.max(0, n.dot(b) - 0.7) * 0.9;
-        k += (Math.sin(n.x * 13) * Math.sin(n.y * 11) * Math.sin(n.z * 9)) * 0.08;
-        v.copy(n).multiplyScalar(2.6 * k);
-        v.y *= 0.85;
-        pos.setXYZ(i, v.x, v.y, v.z);
-      }
-      crownGeo.computeVertexNormals();
-      this.treeGeo = { trunkGeo, crownGeo };
-      this.trunkMat = new THREE.MeshStandardMaterial({ color: 0xa69a82, roughness: 0.95 });
-      this.crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-    }
-    const { trunkGeo, crownGeo } = this.treeGeo;
-    const trunks = new THREE.InstancedMesh(trunkGeo, this.trunkMat, list.length);
-    const crowns = new THREE.InstancedMesh(crownGeo, this.crownMat, list.length * 3);
+    const kit = treeKit();
+    this.treeWind = kit.wind;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const col = new THREE.Color();
+    // Split the trees between the variants of trunk and crown.
+    const nT = kit.trunkGeos.length, nF = kit.foliageGeos.length;
+    const trunkBuckets = Array.from({ length: nT }, () => []), folBuckets = Array.from({ length: nF }, () => []);
     list.forEach((t, i) => {
-      const k = rng.range(0.85, 1.25);
-      m.compose(p.set(t.x, 0, t.z), q.setFromEuler(new THREE.Euler(0, rng() * 6, 0)), s.set(k, k * rng.range(0.9, 1.3), k));
-      trunks.setMatrixAt(i, m);
-      for (let j = 0; j < 3; j++) {
-        q.setFromEuler(new THREE.Euler(rng() * 3, rng() * 3, rng() * 3));
-        const off = j === 0 ? [0, 0] : [rng.range(-1.6, 1.6), rng.range(-1.6, 1.6)];
-        const ks = j === 0 ? 1 : 0.7;
-        m.compose(p.set(t.x + off[0] * k, (5.6 + j * 0.8 + (j ? rng.range(-0.6, 0.6) : 0)) * k, t.z + off[1] * k), q, s.set(k * ks * rng.range(0.9, 1.15), k * ks, k * ks * rng.range(0.9, 1.15)));
-        crowns.setMatrixAt(i * 3 + j, m);
-        const hue = t.lime ? 0.2 + rng() * 0.04 : 0.23 + rng() * 0.06;
-        crowns.setColorAt(i * 3 + j, col.setHSL(hue, 0.42, 0.24 + rng() * 0.1));
-      }
+      const k = rng.range(0.85, 1.2) * (t.lime ? 0.85 : 1);
+      const rot = rng() * Math.PI * 2;
+      const tall = rng.range(0.92, 1.15);
+      trunkBuckets[i % nT].push({ t, k, rot, tall });
+      const hue = t.lime ? 0.2 + rng() * 0.04 : 0.22 + rng() * 0.07;
+      folBuckets[(i * 7 + 3) % nF].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.22 + rng() * 0.12, 0.5 + rng() * 0.14) });
       g.fillCircle(t.x, t.z, 0.4, T.OBST, (c) => c === T.OPEN || c === T.PLAZA || c === T.GRASS);
       this.trees.push(t);
     });
-    trunks.castShadow = crowns.castShadow = true;
-    trunks.receiveShadow = crowns.receiveShadow = true;
-    this.scene.add(trunks, crowns);
+    trunkBuckets.forEach((b, j) => {
+      if (!b.length) return;
+      const im = new THREE.InstancedMesh(kit.trunkGeos[j], kit.trunkMat, b.length);
+      b.forEach((e, i) => { m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k)); im.setMatrixAt(i, m); });
+      im.castShadow = im.receiveShadow = true;
+      this.scene.add(im);
+    });
+    folBuckets.forEach((b, j) => {
+      if (!b.length) return;
+      const im = new THREE.InstancedMesh(kit.foliageGeos[j], kit.foliageMat, b.length);
+      b.forEach((e, i) => {
+        m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k));
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, e.color);
+      });
+      im.castShadow = im.receiveShadow = true;
+      this.scene.add(im);
+    });
   }
 
   addLamps(list) {
@@ -632,7 +623,8 @@ export class World {
     // Repaint the ground (lawns changed the grid).
     this.groundMaterial.map.dispose();
     this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
-    this.groundMaterial.needsUpdate = true;
+    this.groundMaterial.userData.detail?.tType.value.dispose();
+    applyGroundDetail(this.groundMaterial, this.grid, T);
   }
 
   // Metro lines A and D: Bellecour on the square, Cordeliers and
@@ -657,6 +649,7 @@ export class World {
 
   update(dt, time, night) {
     for (const a of this.animated || []) a.update(dt, time, night);
+    if (this.treeWind) this.treeWind.value = performance.now() / 1000;
     const n = this.waterMaterial.normalMap;
     n.offset.set(time * 0.004, time * 0.011);
   }
