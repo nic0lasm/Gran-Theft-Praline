@@ -12,7 +12,9 @@ import { BRANDS, signTexture, shopfrontTexture, streetViewTexture, posterTexture
 import { treeKit } from '../world/trees.js';
 import { makeProp } from './props.js';
 import { INTERIORS } from './interiorDefs.js';
-import { rand, dist, dampAngle, formatMoney, clamp } from '../util.js';
+import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js';
+import { makeSignTexture } from '../world/textures.js';
+import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
 const BASE_X = 4000, STEP_X = 90;
 
@@ -144,7 +146,7 @@ class RoomBuilder {
     this.box(-W / 2 - 0.3, -0.4, W / 2 + 0.3, D + 0.3, H, H + 0.3, this.mat(o.ceiling || 0xf4f4f2, { roughness: 0.9 }), null, true);
     const panel = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 0.9 });
     this.panelMat = panel;
-    for (let x = -W / 2 + 3; x < W / 2 - 1; x += 5) {
+    for (let x = -W / 2 + 3; o.panels !== false && x < W / 2 - 1; x += 5) {
       for (let z = 3; z < D - 1; z += 5) {
         const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), panel);
         p.rotation.x = Math.PI / 2;
@@ -306,17 +308,18 @@ RoomBuilder.prototype.dress = function dress() {
     this.group.add(c);
     this.cyl(-W / 2 + 0.02, 1.6, 0.26, H - 1.1 - 0.02, H - 1.1 + 0.02, this.mat(0x222222)).rotation.z = Math.PI / 2;
   }
-  // Exit sign over the door, on the transom.
-  this.plane(W / 2 - 3, 3.38, 0.03, 0.66, 0.25, 0, K.exit);
+  // Exit sign over the door, on the transom (not at home).
+  const home = !!this.def.home;
+  if (!home) this.plane(W / 2 - 3, 3.38, 0.03, 0.66, 0.25, 0, K.exit);
   // Security cameras in three corners (they can be shot out), and air vents.
-  for (const [x, z] of [[-W / 2 + 0.6, D - 0.6], [W / 2 - 0.6, D - 0.6], [W / 2 - 0.6, 0.9]]) {
+  for (const [x, z] of home ? [] : [[-W / 2 + 0.6, D - 0.6], [W / 2 - 0.6, D - 0.6], [W / 2 - 0.6, 0.9]]) {
     this.cyl(x, z, 0.13, H - 0.04, H, this.mat(0xeeeeee), null, 20);
     const d = new THREE.Mesh(K.domeGeo, K.dome);
     d.position.set(x, H - 0.04, z);
     this.group.add(d);
     this.cameras.push({ mesh: d, x, y: H - 0.1, z, alive: true });
   }
-  for (const [x, z] of [[-W / 4, D * 0.5], [W / 4, D * 0.5], [0, D * 0.8]]) {
+  for (const [x, z] of home ? [] : [[-W / 4, D * 0.5], [W / 4, D * 0.5], [0, D * 0.8]]) {
     const v = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), K.grille);
     v.rotation.x = Math.PI / 2;
     v.position.set(x, H - 0.012, z);
@@ -356,7 +359,7 @@ RoomBuilder.prototype.dress = function dress() {
   // Potted plants in the free corners (heavy, but they fall over).
   const kit = treeKit();
   let plants = 0;
-  for (const [x, z] of [[-W / 2 + 0.7, 1.0], [W / 2 - 0.7, 1.0], [-W / 2 + 0.7, D - 0.8], [W / 2 - 0.7, D - 0.8]]) {
+  for (const [x, z] of [[-W / 2 + 0.7, 1.0], [W / 2 - 0.7, 1.0], ...(home ? [] : [[-W / 2 + 0.7, D - 0.8], [W / 2 - 0.7, D - 0.8]])]) {
     if (plants >= 3 || !free(x, z, 0.45)) continue;
     plants++;
     const g = new THREE.Group();
@@ -522,7 +525,81 @@ export class InteriorSystem {
       if (!door) return;
       this.shops.push({ def, B, door, index: i });
     });
-    world.shopDoors = this.shops.map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
+    // Ordinary buildings: many street doors share a few interiors.
+    const rooms = GENERIC.map((def, k) => {
+      const B = new RoomBuilder(this, def, INTERIORS.length + k);
+      def.build(B, this);
+      B.dress();
+      game.scene.add(B.group);
+      return { def, B, index: INTERIORS.length + k };
+    });
+    this.placeGenericDoors(rooms);
+    world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
+  }
+
+  // Street doors of apartment buildings and bouchons, on plain facades
+  // around Bellecour (away from shops, traboules and the metro).
+  placeGenericDoors(rooms) {
+    const g = this.game.grid, world = this.game.world, rng = makeRng(8137);
+    const bc = world.bellecourCenter;
+    const taken = [...this.shops.map((s) => s.door), ...(world.traboules || []).flatMap((t) => [t.a, t.b]), ...(world.metroStations || []).flatMap((st) => st.entrances)];
+    const byId = Object.fromEntries(rooms.map((r) => [r.def.id, r]));
+    const doorTex = [];
+    const ringMat = { immeuble: null, bouchon: null };
+    let bouchons = 0;
+    for (let tries = 0; tries < 12000 && this.shops.length < INTERIORS.length + 70; tries++) {
+      const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 430;
+      const ix = g.ix(bc.x + Math.cos(a) * r), iz = g.iz(bc.z + Math.sin(a) * r);
+      if (g.typeI(ix, iz) !== T.OPEN) continue;
+      const db = g.distBuild[iz * g.w + ix];
+      if (db < 1 || db > 1.5) continue;
+      let nx = 0, nz = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g.typeI(ix - dx, iz - dz) === T.BUILD) { nx = dx; nz = dz; break; }
+      if (!nx && !nz) continue;
+      // A straight facade at least 5 m wide, a pavement in front, no road right there.
+      let ok = true;
+      for (let k = -2; k <= 2 && ok; k++) {
+        if (g.typeI(ix - nx + nz * k, iz - nz - nx * k) !== T.BUILD || g.typeI(ix - nx * 3 + nz * k, iz - nz * 3 - nx * k) !== T.BUILD) ok = false;
+        if (Grid.blocks(g.typeI(ix + nz * k, iz - nx * k)) && Math.abs(k) <= 1) ok = false;
+      }
+      if (!ok || g.typeI(ix + nx, iz + nz) === T.ROAD || Grid.blocks(g.typeI(ix + nx, iz + nz)) || Grid.blocks(g.typeI(ix + nx * 2, iz + nz * 2))) continue;
+      const x = g.cx(ix), z = g.cz(iz);
+      if (taken.some((d) => dist(d.x, d.z, x, z) < 24)) continue;
+      const roll = rng();
+      const kind = roll < 0.24 && bouchons < 14 ? 'bouchon' : roll < 0.62 ? 'appart1' : 'appart2';
+      const room = byId[kind];
+      // Facade dressing: carriage door or bistro front.
+      const wallD = Math.max(0.3, g.rayDistance(x, z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
+      const fx = x - nx * (wallD - 0.05), fz = z - nz * (wallD - 0.05);
+      const face = (mesh, y) => { mesh.position.set(fx, y, fz); mesh.lookAt(fx + nx, y, fz + nz); this.game.scene.add(mesh); return mesh; };
+      let label;
+      if (kind === 'bouchon') {
+        label = BOUCHON_NAMES[bouchons++ % BOUCHON_NAMES.length];
+        const mat = new THREE.MeshStandardMaterial({ ...bistroFront(), roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.1 });
+        mat.userData.nightK = 1.0;
+        world.nightMaterials.push(mat);
+        face(new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.3), mat), 1.65);
+        const sm = new THREE.MeshStandardMaterial({ map: makeSignTexture(label, '#6d0f0f', '#ffe9a8', 512, 96, 'bold 50px Georgia, serif'), emissive: 0xffffff, emissiveIntensity: 0.15 });
+        sm.emissiveMap = sm.map; sm.userData.nightK = 0.7;
+        world.nightMaterials.push(sm);
+        const sign = face(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.85), sm), 3.85);
+        sign.position.x += nx * 0.04; sign.position.z += nz * 0.04;
+      } else {
+        const v = Math.floor(rng() * 6);
+        if (!doorTex[v]) doorTex[v] = new THREE.MeshStandardMaterial({ map: carriageDoor(v), roughness: 0.6 });
+        face(new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.6), doorTex[v]), 1.8);
+        label = `Immeuble, n° ${2 + Math.floor(rng() * 60)}`;
+      }
+      if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.75, 0.95, 32)), ringMat[room.def.brand]);
+      ring.rotation.x = -Math.PI / 2;
+      const door = { x: x + nx * 0.4, z: z + nz * 0.4, nx, nz, ring, label, generic: true };
+      ring.position.set(door.x, 0.04, door.z);
+      ring.visible = false;
+      this.game.scene.add(ring);
+      taken.push(door);
+      this.shops.push({ def: room.def, B: room.B, door, index: room.index });
+    }
   }
 
   // Find the street door of a shop and dress the facade with its brand.
@@ -614,7 +691,7 @@ export class InteriorSystem {
       for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
       this.spawnNpcs(shop);
       if (shop.def.onEnter) shop.def.onEnter(this);
-      g.hud.toast(shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
+      g.hud.toast(shop.door.label && !shop.def.home ? `${shop.door.label} — ${shop.def.welcome}` : shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
     });
   }
 
@@ -639,11 +716,22 @@ export class InteriorSystem {
     this.game.hud.toast('Vous vous asseyez. On souffle un peu (la santé remonte).');
   }
 
+  // Sit on a fixed seat (sofa, bench) at local (lx, lz).
+  sitAt(lx, lz, heading) {
+    const B = this.current.B, pl = this.game.player;
+    pl.x = B.ox + lx; pl.z = B.oz + lz;
+    pl.heading = heading;
+    pl.busy = true; pl.busyAnim = 'sit'; pl.busyY = 0; pl.busyHeading = heading;
+    this.sitting = { spot: true };
+    this.game.hud.toast('Vous vous installez confortablement (la santé remonte).');
+  }
+
   standUp() {
     const pl = this.game.player, p = this.sitting;
     this.sitting = null;
     pl.busy = false;
-    if (p) { pl.x += Math.sin(pl.heading) * 0.55; pl.z += Math.cos(pl.heading) * 0.55; }
+    const k = p && p.spot ? 0.95 : 0.55;
+    if (p) { pl.x += Math.sin(pl.heading) * k; pl.z += Math.cos(pl.heading) * k; }
   }
 
   leave(force = false) {
@@ -1035,10 +1123,14 @@ export class InteriorSystem {
       if (pl.vehicle || pl.dead) return;
       const s = this.nearDoor();
       if (s) {
-        g.hud.help(`E : entrer — ${BRANDS[s.def.brand].name}`);
+        g.hud.help(`E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
-      for (const sh of this.shops) sh.door.ring.material.opacity = 0.35 + Math.sin(g.time * 3) * 0.15;
+      const op = 0.35 + Math.sin(g.time * 3) * 0.15;
+      for (const sh of this.shops) {
+        sh.door.ring.material.opacity = op;
+        if (sh.door.generic) sh.door.ring.visible = Math.abs(pl.x - sh.door.x) < 12 && Math.abs(pl.z - sh.door.z) < 12;
+      }
       return;
     }
     const shop = this.current, B = shop.B;

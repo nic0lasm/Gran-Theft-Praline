@@ -121,6 +121,26 @@ export const BRANDS = {
     },
     window: { frame: '#d6001c', glow: '#fff', accent: '#d6001c' },
   },
+  immeuble: {
+    name: 'Immeuble', short: 'Immeuble', color: '#6d5a48', icon: '⌂', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#3e2f25'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#e8d9b5'; fit(ctx, 'RÉSIDENCE', w - 60, h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('RÉSIDENCE', w / 2, h / 2);
+    },
+    window: { frame: '#3e2f25', glow: '#ffe2a8', accent: '#6d5a48' },
+  },
+  bouchon: {
+    name: 'Bouchon lyonnais', short: 'Bouchon', color: '#b71c1c', icon: '♨', iconColor: '#fff',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#7f1010'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f5e6c8'; fit(ctx, 'BOUCHON LYONNAIS', w - 60, h * 0.45);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('BOUCHON LYONNAIS', w / 2, h / 2);
+    },
+    window: { frame: '#4e342e', glow: '#ffd28a', accent: '#b71c1c' },
+  },
 };
 
 export function signTexture(id, w = 1024, h = 192) {

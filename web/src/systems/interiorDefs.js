@@ -108,8 +108,8 @@ function mcdoTray(B, x, z, rot = 0) {
     } } });
 }
 
-function coffeeCup(B, x, z) {
-  const g = propGroup(B, x, 0.77, z, 0, 0.08, (add) => {
+function coffeeCup(B, x, z, y = 0.77) {
+  const g = propGroup(B, x, y, z, 0, 0.08, (add) => {
     add(new THREE.CylinderGeometry(0.042, 0.032, 0.15, 16), B.mat(0xfafafa, { roughness: 0.5 }), 0, 0.075, 0);
     add(new THREE.CylinderGeometry(0.043, 0.04, 0.05, 16), B.mat(0x8d6e4f, { roughness: 0.9 }), 0, 0.08, 0);
     add(new THREE.CylinderGeometry(0.044, 0.044, 0.014, 16), B.mat(0xfafafa, { roughness: 0.3 }), 0, 0.157, 0);
@@ -122,9 +122,9 @@ function coffeeCup(B, x, z) {
     } } });
 }
 
-function laptop(B, x, z, rot = 0) {
+function laptop(B, x, z, rot = 0, y = 0.77) {
   const alu = B.mat(0xb8bcc0, { metalness: 0.7, roughness: 0.3 });
-  const g = propGroup(B, x, 0.77, z, rot, 0.11, (add) => {
+  const g = propGroup(B, x, y, z, rot, 0.11, (add) => {
     add(new THREE.BoxGeometry(0.33, 0.014, 0.23), alu, 0, 0.007, 0);
     const lid = add(new THREE.BoxGeometry(0.33, 0.22, 0.008), alu, 0, 0.115, 0.125, -0.28);
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), B.mat(0x9fc3e8, { emissive: 0x6d93c0, emissiveIntensity: 0.9, roughness: 0.2 }));
@@ -189,7 +189,7 @@ function dining(B, x, z, top, chairCol) {
   B.seat(x + 0.5, z + 1.35, Math.PI);
 }
 
-const PRODUCT_NAMES = { fnac: 'un livre', monoprix: 'un produit', hm: 'un vêtement', tourisme: 'une brochure', mcdo: 'une boîte', starbucks: 'un paquet de café' };
+const PRODUCT_NAMES = { appart1: 'un livre', appart2: 'un livre', bouchon: 'une bouteille', fnac: 'un livre', monoprix: 'un produit', hm: 'un vêtement', tourisme: 'une brochure', mcdo: 'une boîte', starbucks: 'un paquet de café' };
 
 // Shelving with products (instanced coloured boxes; knocked off one by one).
 function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {
@@ -216,7 +216,7 @@ function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {
         m.setPosition(px, y + hh / 2, pz);
         im.setMatrixAt(k, m);
         im.setColorAt(k, c.set(palette[Math.floor(rng() * palette.length)]).offsetHSL(0, 0, (rng() - 0.5) * 0.15));
-        B.products.push({ im, i: k++, x: px, y: y + hh / 2, z: pz, w: ww, h: hh, d: 0.22, color: c.getHex(), name: PRODUCT_NAMES[B.def.id] || 'un article' });
+        B.products.push({ im, i: k++, x: px, y: y + hh / 2, z: pz, w: ww, h: hh, d: 0.22, color: c.getHex(), name: PRODUCT_NAMES[B.def.id] || 'un article', fragile: !!B.def.fragileProducts });
       }
     }
   }
@@ -926,4 +926,4 @@ function selfCheckout(s) {
   ]);
 }
 
-export { revealPralines, signTexture };
+export { revealPralines, signTexture, table, chair, dining, shelf, screen, toilets, propGroup, coffeeCup, laptop, signLabel, hangGarment };

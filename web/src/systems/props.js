@@ -307,7 +307,7 @@ export class PropSystem {
     this.bumpT -= dt;
     // Bodies walking into things push them.
     const pushers = [];
-    if (!pl.dead && !pl.vehicle) pushers.push({ x: pl.x - B.ox, z: pl.z - B.oz, vx: pl.vx || 0, vz: pl.vz || 0, sp: pl.speed || 0, y: pl.y || 0, player: true });
+    if (!pl.dead && !pl.vehicle && !pl.busy) pushers.push({ x: pl.x - B.ox, z: pl.z - B.oz, vx: pl.vx || 0, vz: pl.vz || 0, sp: pl.speed || 0, y: pl.y || 0, player: true });
     for (const n of g.interiors.npcs) {
       const p = n.ped;
       if (p.dead || p.inVehicle) continue;

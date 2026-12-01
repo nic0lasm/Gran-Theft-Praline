@@ -412,6 +412,13 @@ export class CameraRig {
     }
     if (g.interior) cam.position.y = Math.min(cam.position.y, g.interior.B.H - 0.35);
     cam.lookAt(ox, target.y + (pl.vehicle ? 0.4 : 0.1), oz);
+    // A glass too many: the view sways.
+    if (this.drunk > 0) {
+      this.drunk -= dt;
+      const k = Math.min(1, this.drunk / 10);
+      cam.rotation.z += Math.sin(g.time * 1.1) * 0.07 * k;
+      cam.rotation.x += Math.sin(g.time * 0.7) * 0.03 * k;
+    }
     if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     void wrapAngle;
   }
