@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from '../util.js';
 import { WALL_OUT } from './riverScene.js';
+import { addRoofs } from './cityDetail.js';
 
 const TINTS_VIEUX = [[0.98, 0.82, 0.62], [0.95, 0.74, 0.58], [0.99, 0.88, 0.7], [0.92, 0.7, 0.6], [0.97, 0.9, 0.78], [0.9, 0.78, 0.62]];
 const TINTS = [[0.98, 0.94, 0.86], [0.95, 0.88, 0.74], [0.9, 0.88, 0.84], [0.96, 0.84, 0.74], [0.93, 0.91, 0.87]];
@@ -106,23 +107,29 @@ function cathedralSaintJean(stone, roofMat) {
 export function buildBackdrop(world, batch) {
   const scene = world.scene, rng = makeRng(99);
   const info = (tints, style) => ({ style: style ?? (rng() < 0.4 ? 0 : 1), tint: rng.pick(tints), roof: rng.pick(ROOFS), uOff: rng() * 20 });
+  // Every far house gets its tiled hip roof (Roman tiles, as across Lyon).
+  const roofed = [];
+  const house = (x0, z0, x1, z1, h, inf, y0) => {
+    batch.addBox(x0, z0, x1, z1, h, inf, y0);
+    roofed.push({ x0, z0, x1, z1, h, info: inf });
+  };
   // East bank (Guillotière): a continuous front along the Rhône.
   for (let z = -1300; z < 1300; z += rng.range(14, 22)) {
     const w = rng.range(12, 20);
-    batch.addBox(500, z, 520 + rng.range(5, 20), z + w, rng.range(16, 30), info(TINTS), -2.5);
-    if (rng() < 0.7) batch.addBox(545, z, 575, z + w, rng.range(18, 34), info(TINTS), -2.5);
+    house(500, z, 520 + rng.range(5, 20), z + w, rng.range(16, 30), info(TINTS), -2.5);
+    if (rng() < 0.7) house(545, z, 575, z + w, rng.range(18, 34), info(TINTS), -2.5);
   }
   // West bank (Vieux Lyon): narrow, tall Renaissance houses in ochres and
   // pinks, then houses climbing the hill in steps.
   for (let z = -1300; z < 1300; z += rng.range(8, 13)) {
     const w = rng.range(7, 12);
     if (Math.abs(z - 70) < 45) continue; // the cathedral square
-    batch.addBox(-505 - rng.range(4, 12), z, -486, z + w, rng.range(15, 24), info(TINTS_VIEUX, 1), -2.5);
+    house(-505 - rng.range(4, 12), z, -486, z + w, rng.range(15, 24), info(TINTS_VIEUX, 1), -2.5);
     for (let k = 0; k < 6; k++) {
       const x = -540 - k * 32 - rng.range(0, 10);
       if (rng() < 0.35) continue;
       const base = hillHeight(x, z);
-      batch.addBox(x - rng.range(8, 14), z, x, z + w * rng.range(0.8, 1.3), base + rng.range(9, 16), info(TINTS_VIEUX, 1), base - 4);
+      house(x - rng.range(8, 14), z, x, z + w * rng.range(0.8, 1.3), base + rng.range(9, 16), info(TINTS_VIEUX, 1), base - 4);
     }
   }
   // The hill itself.
@@ -133,12 +140,22 @@ export function buildBackdrop(world, batch) {
   const pos = hill.attributes.position;
   const cols = new Float32Array(pos.count * 3);
   const col = new THREE.Color();
+  // Woods where the slope is steep (the "balmes"), gardens and parks
+  // in patches, a beige of roofs and walls where the houses are.
+  const woods = (x, z) => {
+    const n = Math.sin(x * 0.021 + 1.3) * Math.cos(z * 0.017) + Math.sin(x * 0.053 - z * 0.041) * 0.6 + Math.sin(z * 0.09 + x * 0.02) * 0.3;
+    return n;
+  };
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const h = hillHeight(x, z);
     pos.setY(i, h);
-    const n = Math.sin(x * 0.05) * Math.cos(z * 0.07) + Math.sin(x * 0.17 + z * 0.13) * 0.5;
-    col.setHSL(0.24 + n * 0.02, 0.32, 0.22 + n * 0.04 + (h > 120 ? 0.03 : 0));
+    const n = woods(x, z);
+    const slope = Math.abs(hillHeight(x - 6, z) - hillHeight(x + 6, z)) / 12;
+    const wood = Math.min(1, Math.max(0, n * 0.6 + slope * 1.4));
+    col.setHSL(0.25 + n * 0.015, 0.3 + wood * 0.08, 0.13 + (1 - wood) * 0.07 + (h > 120 ? 0.02 : 0));
+    // Built-up patches: walls and gravel between the gardens.
+    if (n < -0.6 && h > 10) col.lerp(new THREE.Color(0x8a8070), 0.55);
     cols[i * 3] = col.r; cols[i * 3 + 1] = col.g; cols[i * 3 + 2] = col.b;
   }
   hill.setAttribute('color', new THREE.BufferAttribute(cols, 3));
@@ -146,19 +163,35 @@ export function buildBackdrop(world, batch) {
   const hillMesh = new THREE.Mesh(hill, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   hillMesh.receiveShadow = true;
   scene.add(hillMesh);
-  // Trees on the slopes: dark rounded blobs.
+  // Trees on the slopes, grouped in woods: lumpy crowns (a jittered
+  // icosahedron, smooth shaded) in several greens.
   const treeGeo = new THREE.IcosahedronGeometry(5, 1);
-  const trees = new THREE.InstancedMesh(treeGeo, new THREE.MeshStandardMaterial({ color: 0x3f5a2c, roughness: 1, flatShading: true }), 1400);
-  const m = new THREE.Matrix4();
+  const tp = treeGeo.attributes.position, tr = makeRng(7);
+  const seen = new Map();
+  for (let i = 0; i < tp.count; i++) {
+    const key = `${tp.getX(i).toFixed(2)},${tp.getY(i).toFixed(2)},${tp.getZ(i).toFixed(2)}`;
+    if (!seen.has(key)) seen.set(key, 0.82 + tr() * 0.32);
+    const k = seen.get(key);
+    tp.setXYZ(i, tp.getX(i) * k, tp.getY(i) * k * (tp.getY(i) < 0 ? 0.6 : 1), tp.getZ(i) * k);
+  }
+  const merged = mergeGeometries([treeGeo.deleteAttribute('normal') && treeGeo.deleteAttribute('uv') && treeGeo], false);
+  merged.computeVertexNormals();
+  const MAX_TREES = 2800;
+  const trees = new THREE.InstancedMesh(merged, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), MAX_TREES);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   let n = 0;
-  for (let i = 0; i < 6000 && n < 1400; i++) {
-    const x = rng.range(-1300, -560), z = rng.range(-900, 900);
+  for (let i = 0; i < 16000 && n < MAX_TREES; i++) {
+    const x = rng.range(-1300, -545), z = rng.range(-900, 900);
     const h = hillHeight(x, z);
-    if (h < 15 || rng() < 0.35) continue;
-    const k = rng.range(0.7, 1.6);
-    m.compose(new THREE.Vector3(x, h + 2, z), new THREE.Quaternion(), new THREE.Vector3(k, k * 0.8, k));
+    if (h < 12) continue;
+    const slope = Math.abs(hillHeight(x - 6, z) - hillHeight(x + 6, z)) / 12;
+    const dens = woods(x, z) * 0.6 + slope * 1.4;
+    if (rng() > dens * 1.1 + 0.18) continue;
+    const k = rng.range(0.7, 1.7);
+    q.setFromAxisAngle(up, rng() * Math.PI * 2);
+    m.compose(new THREE.Vector3(x, h + 2.5 * k, z), q, new THREE.Vector3(k, k * rng.range(0.75, 1.05), k));
     trees.setMatrixAt(n, m);
-    trees.setColorAt(n++, col.setHSL(0.22 + rng() * 0.07, 0.35, 0.2 + rng() * 0.1));
+    trees.setColorAt(n++, col.setHSL(0.21 + rng() * 0.09, 0.3 + rng() * 0.15, 0.16 + rng() * 0.1));
   }
   trees.count = n;
   scene.add(trees);
@@ -203,11 +236,12 @@ export function buildBackdrop(world, batch) {
       for (let z = za; z < zb2; z += rng.range(13, 20)) {
         const w = Math.min(rng.range(11, 18), zb2 - z);
         const x0 = side * 287, x1 = side * (287 - rng.range(12, 18));
-        batch.addBox(Math.min(x0, x1), z, Math.max(x0, x1), z + w, rng.range(19, 27), info(TINTS), -0.5);
-        if (rng() < 0.8) batch.addBox(Math.min(side * 268, side * 240), z, Math.max(side * 268, side * 240), z + w, rng.range(20, 30), info(TINTS), -0.5);
+        house(Math.min(x0, x1), z, Math.max(x0, x1), z + w, rng.range(19, 27), info(TINTS), -0.5);
+        if (rng() < 0.8) house(Math.min(side * 268, side * 240), z, Math.max(side * 268, side * 240), z + w, rng.range(20, 30), info(TINTS), -0.5);
       }
     }
   }
+  addRoofs(batch, roofed);
   return {
     bridgesZ: zb,
     update(night) { flood.intensity = night * 1800; towerLight.visible = night > 0.3; },

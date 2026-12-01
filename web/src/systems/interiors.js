@@ -633,7 +633,7 @@ export class InteriorSystem {
         if (!fronts[kind]) {
           const sf = shopfrontTexture(kind, kind.length * 11);
           fronts[kind] = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
-          fronts[kind].userData.nightK = 1.2;
+          fronts[kind].userData.nightK = 0.6;
           world.nightMaterials.push(fronts[kind]);
         }
         face(new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.9), fronts[kind]), 1.95);
@@ -836,7 +836,7 @@ export class InteriorSystem {
       }
       const sf = shopfrontTexture(def.brand, def.id.length * 7);
       const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
-      mat.userData.nightK = 1.2;
+      mat.userData.nightK = 0.6;
       this.game.world.nightMaterials.push(mat);
       const front = new THREE.Mesh(new THREE.PlaneGeometry(fw, 4.2), mat);
       front.position.set(p.x - nx * frontD, 2.1, p.z - nz * frontD);

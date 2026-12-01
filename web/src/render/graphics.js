@@ -38,6 +38,10 @@ class CityAOPass extends GTAOPass {
 const _v2 = new THREE.Vector2(), _cp = new THREE.Vector3(), _look = new THREE.Vector3(), _rot = new THREE.Matrix4();
 const _plane = new THREE.Plane(), _up = new THREE.Vector3(0, 1, 0), _clip = new THREE.Vector4(), _q4 = new THREE.Vector4();
 
+// Colour grade in linear HDR, before tone mapping: saturation, a gentle
+// S-curve, warm highlights over cool shadows (split toning), a touch of
+// lateral chromatic aberration towards the corners, the vignette and a fine
+// animated film grain, as a camera would.
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -45,18 +49,33 @@ const GradeShader = {
     saturation: { value: 1.12 },
     contrast: { value: 1.06 },
     warm: { value: 0.02 },
+    grain: { value: 0.035 },
+    aberration: { value: 0.0016 },
+    uTime: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette; uniform float saturation; uniform float contrast; uniform float warm; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette; uniform float saturation; uniform float contrast; uniform float warm;
+    uniform float grain; uniform float aberration; uniform float uTime; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
+      vec2 d = vUv - 0.5;
+      float r2 = dot(d, d);
       vec4 c = texture2D(tDiffuse, vUv);
       vec3 col = c.rgb;
+      // Lateral chromatic aberration grows with the distance from the centre.
+      vec2 off = d * aberration * r2 * 4.0;
+      col.r = texture2D(tDiffuse, vUv + off).r;
+      col.b = texture2D(tDiffuse, vUv - off).b;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, saturation);
       col = (col - 0.18) * contrast + 0.18;
-      col.r += warm * l; col.b -= warm * l * 0.6;
-      vec2 d = vUv - 0.5;
-      col *= 1.0 - vignette * dot(d, d) * 2.2;
+      // Split toning: cool shadows, warm highlights.
+      float hl = smoothstep(0.05, 0.9, l);
+      col *= mix(vec3(0.97, 0.995, 1.04), vec3(1.0 + warm * 2.0, 1.0, 1.0 - warm * 2.2), hl);
+      col *= 1.0 - vignette * r2 * 2.2;
+      // Film grain, stronger in the darks (as on a sensor).
+      float n = hash(vUv * vec2(1931.0, 1097.0) + fract(uTime * 7.31)) - 0.5;
+      col *= 1.0 + n * grain * (1.4 - min(l, 1.0));
       gl_FragColor = vec4(max(col, 0.0), c.a);
     }`,
 };
@@ -238,6 +257,8 @@ export class Graphics {
       this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 0.75 : 0.92;
       this.grade.uniforms.warm.value = (0.015 + night * 0.02) * (1 - this.sky.overcast * 0.6);
       this.grade.uniforms.saturation.value = 1.12 - this.sky.overcast * 0.2;
+      this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 100;
+      this.grade.uniforms.grain.value = interior ? 0.03 : 0.03 + night * 0.03;
       this.composer.render(dt);
     } else {
       this.renderer.render(this.scene, this.camera);

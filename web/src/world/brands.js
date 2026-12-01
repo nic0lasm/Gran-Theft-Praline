@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../util.js';
+import { brandWindow } from './shopfronts.js';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -339,29 +340,11 @@ export function shopfrontTexture(id, seed = 1) {
   b.sign(sc.getContext('2d'), W, 110);
   ctx.drawImage(sc, 0, 0);
   ex.globalAlpha = 0.8; ex.drawImage(sc, 0, 0); ex.globalAlpha = 1;
-  // Windows: a warm interior glimpse.
+  // Windows: the shop's own room behind the glass (painters in shopfronts.js).
   const win = (x0, x1, door) => {
-    const gr = ctx.createLinearGradient(0, 120, 0, H - 10);
-    gr.addColorStop(0, wc.glow); gr.addColorStop(1, '#6d6a66');
-    ctx.fillStyle = gr;
-    ctx.fillRect(x0, 124, x1 - x0, H - 140);
-    // Things inside: people, shelves, counters.
-    for (let k = 0; k < 14; k++) {
-      ctx.fillStyle = `hsla(${Math.floor(rng() * 360)},35%,${30 + rng() * 40}%,0.85)`;
-      const x = x0 + rng() * (x1 - x0 - 20), hh = 30 + rng() * 120;
-      ctx.fillRect(x, H - 16 - hh, 10 + rng() * 26, hh);
-    }
-    ctx.fillStyle = wc.accent; ctx.globalAlpha = 0.55;
-    ctx.fillRect(x0, H - 70, x1 - x0, 54);
-    ctx.globalAlpha = 1;
-    // Reflections on the glass.
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.beginPath(); ctx.moveTo(x0 + 20, 124); ctx.lineTo(x0 + 70, 124); ctx.lineTo(x0 + 10, H - 16); ctx.lineTo(x0, H - 16); ctx.fill();
+    brandWindow(ctx, ex, id, wc.glow, x0, 124, x1 - x0, H - 140, rng);
     ctx.strokeStyle = wc.frame; ctx.lineWidth = 8; ctx.strokeRect(x0, 124, x1 - x0, H - 140);
-    if (door) { ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo((x0 + x1) / 2, 124); ctx.lineTo((x0 + x1) / 2, H - 16); ctx.stroke(); }
-    ex.fillStyle = wc.glow; ex.globalAlpha = 0.75;
-    ex.fillRect(x0, 124, x1 - x0, H - 140);
-    ex.globalAlpha = 1;
+    if (door) { ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo((x0 + x1) / 2, 124); ctx.lineTo((x0 + x1) / 2, H - 16); ctx.stroke(); ctx.fillStyle = '#c9c9c9'; ctx.fillRect((x0 + x1) / 2 - 14, 260, 5, 80); ctx.fillRect((x0 + x1) / 2 + 9, 260, 5, 80); }
   };
   win(24, 400, false);
   win(424, 600, true);

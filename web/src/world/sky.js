@@ -139,12 +139,15 @@ export class Sky {
     this.uniforms.flash.value = this.flash;
     this.dome.position.set(fx, 0, fz);
 
-    this.hemi.intensity = lerp(0.35, 1.15, day) * (1 - 0.12 * oc) + this.flash * 1.8;
+    // At night the streets bounce the sodium lamps back up: a warm glow from below.
+    this.hemi.intensity = lerp(0.5, 1.15, day) * (1 - 0.12 * oc) + this.flash * 1.8;
     this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0x9aa3ad).multiplyScalar(lerp(0.4, 1, day)), oc * 0.7);
-    this.hemi.groundColor.copy(new THREE.Color(0x2a2420).lerp(new THREE.Color(0x8a7a66), day));
+    this.hemi.groundColor.copy(new THREE.Color(0x4a3524).lerp(new THREE.Color(0x8a7a66), day));
     this.fog.color.copy(hor);
-    this.fog.near = lerp(lerp(90, 260, day), 30, this.rain * 0.9);
-    this.fog.far = lerp(lerp(1100, 2600, day), 700, this.rain * 0.85);
+    // Aerial perspective: the haze starts close and builds slowly, so the
+    // far end of a street and the Fourvière hill fade into blue.
+    this.fog.near = lerp(lerp(60, 70, day), 25, this.rain * 0.9);
+    this.fog.far = lerp(lerp(1100, 2100, day), 700, this.rain * 0.85);
     this.day = day;
     return { day, night: this.night, golden };
   }

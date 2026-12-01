@@ -1,0 +1,253 @@
+// Upper floors of the Lyon buildings, painted on canvas (BAYS bays x FLOORS
+// floors per texture, tinted per building by vertex colours):
+//   style 0: dressed stone, French windows with small panes, iron railings
+//            (rue de la République)
+//   style 1: rendered walls in the Lyon ochres, painted window surrounds,
+//            folding metal shutters or louvred wooden ones (side streets)
+//   style 2: the uniform Louis XVI fronts of Place Bellecour (pilasters,
+//            tall French windows, keystones, an attic storey)
+// Each window gets a recessed reveal, a sill with its rain streak, glass
+// that mirrors the sky, and a life behind it: sheer curtains, drapes, a
+// lowered blind, geraniums on the sill. Maps: colour, night emissive (lit
+// rooms), relief (normal) and roughness (smooth glass and paint, rough stone).
+
+import { makeRng } from '../util.js';
+import { canvas, toTexture, deriveNormalMap, BAYS, FLOORS } from './textures.js';
+
+const PX = 160; // pixels per bay (3.3 m) and per floor (3.2 m)
+
+const gray = (v) => { const k = Math.round(Math.max(0, Math.min(1, v)) * 255); return `rgb(${k},${k},${k})`; };
+
+export function makeFacade(style, seed) {
+  const rng = makeRng(seed);
+  const W = PX * BAYS, H = PX * FLOORS, fh = PX;
+  const c = canvas(W, H), e = canvas(W, H), hc = canvas(W, H), rc = canvas(W, H);
+  const g = c.getContext('2d'), ex = e.getContext('2d'), hx = hc.getContext('2d'), rx = rc.getContext('2d');
+  const relief = (x, y, w, h, v) => { hx.fillStyle = gray(v); hx.fillRect(x, y, w, h); };
+  const rough = (x, y, w, h, v) => { rx.fillStyle = gray(v); rx.fillRect(x, y, w, h); };
+  const both = (x, y, w, h, col, hv, rv) => { g.fillStyle = col; g.fillRect(x, y, w, h); if (hv != null) relief(x, y, w, h, hv); if (rv != null) rough(x, y, w, h, rv); };
+
+  // ---- Wall ------------------------------------------------------------------
+  g.fillStyle = ['#f3ede3', '#f6efe4', '#f5ead8'][style];
+  g.fillRect(0, 0, W, H);
+  hx.fillStyle = gray(0.5); hx.fillRect(0, 0, W, H);
+  rx.fillStyle = gray(style === 1 ? 0.92 : 0.86); rx.fillRect(0, 0, W, H);
+  ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H);
+  // Mottling: patches of damp, sun-bleached render, soot.
+  for (let i = 0; i < 70; i++) {
+    const x = rng() * W, y = rng() * H, r = 20 + rng() * 110;
+    const dark = rng() < 0.6;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.025 + rng() * 0.05;
+    gr.addColorStop(0, dark ? `rgba(90,75,60,${a})` : `rgba(255,252,245,${a * 1.4})`);
+    gr.addColorStop(1, dark ? 'rgba(90,75,60,0)' : 'rgba(255,252,245,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // Fine grain (sand in the render, tooling marks in the stone).
+  for (let i = 0; i < W * H * 0.05; i++) {
+    const v = rng() < 0.5 ? 0 : 255;
+    g.fillStyle = `rgba(${v},${v},${v},${0.03 + rng() * 0.05})`;
+    g.fillRect(rng() * W, rng() * H, 1, 1);
+  }
+  for (let i = 0; i < W * H * 0.01; i++) relief(rng() * W, rng() * H, 1.5, 1.5, 0.42 + rng() * 0.16);
+
+  if (style === 0) {
+    // Ashlar courses (0.64 m) with staggered joints.
+    for (let y = 0, row = 0; y < H; y += fh / 5, row++) {
+      g.fillStyle = 'rgba(120,100,80,0.22)'; g.fillRect(0, y, W, 1.4);
+      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(0, y + 1.4, W, 1);
+      relief(0, y, W, 1.4, 0.28);
+      for (let x = (row % 2) * 52 + rng() * 10; x < W; x += 104) { g.fillStyle = 'rgba(120,100,80,0.16)'; g.fillRect(x, y, 1.2, fh / 5); relief(x, y, 1.2, fh / 5, 0.32); }
+    }
+  } else if (style === 2) {
+    // Rusticated joints and pilasters between the bays.
+    for (let y = 0; y < H; y += fh / 6) { g.fillStyle = 'rgba(130,110,85,0.18)'; g.fillRect(0, y, W, 1.4); relief(0, y, W, 1.4, 0.3); }
+    for (let b = 0; b <= BAYS; b++) {
+      const x = b * PX;
+      both(x - 12, 0, 24, H, 'rgba(255,253,248,0.35)', 0.68, 0.8);
+      g.fillStyle = 'rgba(120,100,80,0.22)'; g.fillRect(x + 8, 0, 4, H);
+      g.fillStyle = 'rgba(255,255,255,0.4)'; g.fillRect(x - 12, 0, 3, H);
+    }
+  }
+
+  for (let f = 0; f < FLOORS; f++) {
+    const y0 = H - (f + 1) * fh; // top of the floor on the canvas
+    const attic = style === 2 && f === FLOORS - 1;
+    // String course at the floor line, with the grime it collects.
+    {
+      const band = style === 1 ? 9 : 7;
+      both(0, y0 + fh - band, W, band, style === 1 ? 'rgba(255,255,255,0.55)' : 'rgba(255,253,246,0.5)', 0.72, 0.8);
+      g.fillStyle = 'rgba(80,65,50,0.3)'; g.fillRect(0, y0 + fh - band - 2, W, 2);
+      const drip = g.createLinearGradient(0, y0 + fh, 0, y0 + fh + 18);
+      drip.addColorStop(0, 'rgba(70,58,45,0.16)'); drip.addColorStop(1, 'rgba(70,58,45,0)');
+      g.fillStyle = drip; g.fillRect(0, y0 + fh - (f === 0 ? 0 : 0), W, 18);
+    }
+    for (let b = 0; b < BAYS; b++) {
+      const x0 = b * PX;
+      let ww, wh, wy;
+      if (style === 2) { ww = PX * 0.4; wh = fh * (attic ? 0.5 : 0.7); wy = y0 + fh * (attic ? 0.3 : 0.12); }
+      else { ww = PX * 0.42; wh = fh * 0.62; wy = y0 + fh * 0.16; }
+      const wx = x0 + (PX - ww) / 2;
+      paintWindow({ g, ex, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
+    }
+  }
+  // Rain streaks from the cornice down the whole wall, here and there.
+  for (let i = 0; i < 10; i++) {
+    const x = rng() * W, len = 60 + rng() * 260, w = 3 + rng() * 10;
+    const gr = g.createLinearGradient(0, 0, 0, len);
+    gr.addColorStop(0, 'rgba(70,60,50,0.1)'); gr.addColorStop(1, 'rgba(70,60,50,0)');
+    g.fillStyle = gr; g.fillRect(x, 0, w, len);
+  }
+  return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(hc, 3.4), roughness: toTexture(rc, true, false) };
+}
+
+const SHUTTER_COLS = ['#8a8f8c', '#c9c2b2', '#e8e4da', '#6f7f6a', '#7d8f9c', '#8a6f55', '#5e6d5a', '#a7a59a'];
+
+function paintWindow(o) {
+  const { g, ex, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
+  // Surround: moulded stone (0, 2) or a painted band (1).
+  if (style === 1) {
+    both(wx - 9, wy - 10, ww + 18, wh + 12, 'rgba(255,255,255,0.62)', 0.6, 0.6);
+  } else {
+    both(wx - 8, wy - 10, ww + 16, wh + 12, 'rgba(255,253,246,0.78)', 0.66, 0.8);
+    g.strokeStyle = 'rgba(110,92,70,0.3)'; g.lineWidth = 1; g.strokeRect(wx - 5, wy - 7, ww + 10, wh + 6);
+    // Lintel and keystone.
+    if (style === 2 || rng() < 0.5) {
+      both(wx - 10, wy - 16, ww + 20, 6, 'rgba(255,253,246,0.85)', 0.75, 0.8);
+      g.fillStyle = 'rgba(90,72,55,0.25)'; g.fillRect(wx - 10, wy - 10, ww + 20, 2);
+      g.fillStyle = 'rgba(240,232,215,1)';
+      g.beginPath(); g.moveTo(wx + ww / 2 - 8, wy - 16); g.lineTo(wx + ww / 2 + 8, wy - 16); g.lineTo(wx + ww / 2 + 5, wy); g.lineTo(wx + ww / 2 - 5, wy); g.fill();
+      relief(wx + ww / 2 - 7, wy - 16, 14, 14, 0.8);
+    }
+  }
+  // Sill and the dirty streak under it.
+  both(wx - 7, wy + wh, ww + 14, 4, 'rgba(255,255,255,0.75)', 0.8, 0.75);
+  g.fillStyle = 'rgba(60,50,40,0.35)'; g.fillRect(wx - 7, wy + wh + 4, ww + 14, 2.5);
+  const sl = 30 + rng() * 50;
+  const st = g.createLinearGradient(0, wy + wh + 6, 0, wy + wh + 6 + sl);
+  st.addColorStop(0, 'rgba(70,58,45,0.14)'); st.addColorStop(1, 'rgba(70,58,45,0)');
+  g.fillStyle = st; g.fillRect(wx - 2, wy + wh + 6, ww + 4, sl);
+  for (let k = 0; k < 3; k++) { const dx = wx + rng() * ww; g.fillStyle = st; g.fillRect(dx, wy + wh + 6, 1.5, sl * 1.4); }
+
+  // Reveal: the wall's thickness, in shade at the top and on one side.
+  both(wx, wy, ww, wh, 'rgba(178,164,146,0.95)', 0.22, 0.85);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(wx, wy, ww, 7); g.fillRect(wx, wy, 5, wh);
+  const fx = wx + 5, fy = wy + 6, fw = ww - 9, fhh = wh - 6;
+
+  // Shutters (style 1): folding metal ones in the reveal, or louvred wooden leaves on the wall.
+  let closed = 0;
+  let leaves = null;
+  if (style === 1) {
+    const col = rng.pick(SHUTTER_COLS);
+    const metal = rng() < 0.6;
+    const r = rng();
+    closed = r < 0.14 ? 1 : r < 0.24 ? 0.5 : 0;
+    if (metal) leaves = { kind: 'metal', col };
+    else leaves = { kind: 'bois', col };
+  }
+
+  // Glass: sky reflection on a dark room.
+  const gr = g.createLinearGradient(fx, fy, fx + fw * 0.4, fy + fhh);
+  gr.addColorStop(0, '#7d8c9a'); gr.addColorStop(0.35, '#465260'); gr.addColorStop(1, '#1d232a');
+  both(fx, fy, fw, fhh, gr, 0.3, 0.05);
+  // Life behind the glass.
+  const life = rng();
+  const lit = rng() < 0.36;
+  const warm = rng.pick(['#ffcf7a', '#ffd99a', '#ffe7c0', '#ffd08a', '#c8d8ff']);
+  const tv = lit && rng() < 0.08;
+  let blind = 0;
+  if (life < 0.22) {
+    // Sheer net curtains over the whole window.
+    g.fillStyle = 'rgba(235,232,225,0.55)'; g.fillRect(fx + 1, fy + 1, fw - 2, fhh - 2);
+    for (let k = fx + 2; k < fx + fw - 1; k += 3) { g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(k, fy + 1, 1, fhh - 2); }
+  } else if (life < 0.5) {
+    // Drapes pulled to the sides.
+    const dc = rng.pick(['#8a2b2b', '#c9b48a', '#2b4a6b', '#e8e0d0', '#5a6b4a', '#b07a5a']);
+    const dw = fw * (0.18 + rng() * 0.1);
+    for (const sx of [fx + 1, fx + fw - 1 - dw]) {
+      g.fillStyle = dc; g.globalAlpha = 0.85; g.fillRect(sx, fy + 1, dw, fhh - 2); g.globalAlpha = 1;
+      for (let k = 0; k < dw; k += 3) { g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(sx + k, fy + 1, 1, fhh - 2); }
+    }
+  } else if (life < 0.66) {
+    // A roller blind half down.
+    blind = fhh * (0.2 + rng() * 0.5);
+    g.fillStyle = rng.pick(['#e8e0cc', '#d8d2c4', '#f2efe8', '#c9b89a']); g.fillRect(fx + 1, fy + 1, fw - 2, blind);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(fx + 1, fy + blind, fw - 2, 2);
+  } else if (life < 0.8) {
+    // A lamp shade and a plant against the glass.
+    g.fillStyle = 'rgba(230,215,180,0.55)'; g.beginPath(); g.moveTo(fx + fw * 0.25, fy + fhh * 0.35); g.lineTo(fx + fw * 0.4, fy + fhh * 0.35); g.lineTo(fx + fw * 0.44, fy + fhh * 0.48); g.lineTo(fx + fw * 0.21, fy + fhh * 0.48); g.fill();
+    for (let k = 0; k < 8; k++) { g.fillStyle = `rgba(60,100,50,${0.5 + rng() * 0.3})`; g.beginPath(); g.ellipse(fx + fw * 0.72 + (rng() - 0.5) * 12, fy + fhh * 0.7 + (rng() - 0.5) * 16, 4, 3, rng(), 0, Math.PI * 2); g.fill(); }
+  }
+  // Mirror streak.
+  g.fillStyle = 'rgba(255,255,255,0.08)';
+  g.beginPath(); g.moveTo(fx + fw * 0.15, fy + fhh); g.lineTo(fx + fw * 0.35, fy + fhh); g.lineTo(fx + fw * 0.85, fy); g.lineTo(fx + fw * 0.65, fy); g.fill();
+
+  // Night: the room lit behind the curtains.
+  if (lit) {
+    const eg = ex.createRadialGradient(fx + fw / 2, fy + fhh * 0.15, 2, fx + fw / 2, fy + fhh * 0.4, fhh * 0.9);
+    eg.addColorStop(0, tv ? '#9fc4ff' : warm); eg.addColorStop(1, tv ? '#304a80' : shade(warm, 0.45));
+    ex.fillStyle = eg; ex.globalAlpha = 0.75 + rng() * 0.25; ex.fillRect(fx, fy, fw, fhh); ex.globalAlpha = 1;
+    if (life >= 0.22 && life < 0.5) { ex.fillStyle = 'rgba(0,0,0,0.55)'; ex.fillRect(fx, fy, fw * 0.24, fhh); ex.fillRect(fx + fw * 0.76, fy, fw * 0.24, fhh); }
+    if (blind) { ex.fillStyle = 'rgba(0,0,0,0.45)'; ex.fillRect(fx, fy, fw, blind); }
+    if (life >= 0.66 && life < 0.8) { ex.fillStyle = 'rgba(0,0,0,0.6)'; ex.fillRect(fx + fw * 0.62, fy + fhh * 0.55, fw * 0.25, fhh * 0.4); }
+  }
+
+  // Frame: two casements with small panes (stone fronts) or one transom.
+  const frameCol = style === 1 ? rng.pick(['#f2f0ea', '#f2f0ea', '#e6e2da', '#7a5a3e']) : '#efebe2';
+  const bar = (x, y, w, h) => { both(x, y, w, h, frameCol, 0.55, 0.45); ex.fillStyle = '#000'; ex.fillRect(x, y, w, h); };
+  bar(fx, fy, fw, 3); bar(fx, fy + fhh - 3, fw, 3); bar(fx, fy, 3, fhh); bar(fx + fw - 3, fy, 3, fhh);
+  bar(fx + fw / 2 - 2, fy, 4, fhh);
+  if (style === 1) bar(fx, fy + fhh * 0.3, fw, 3);
+  else for (let k = 1; k < (attic ? 2 : 4); k++) bar(fx, fy + (k * fhh) / (attic ? 2 : 4), fw, 2);
+  // Brass espagnolette.
+  g.fillStyle = '#c9a35a'; g.fillRect(fx + fw / 2 - 0.5, fy + fhh * 0.45, 1.2, 8);
+
+  // Iron guard rail across French windows where there is no stone balcony.
+  const hasBalcony = style === 0 ? f % 4 === 0 || f % 4 === 3 : style === 2 ? f % 4 === 0 : false;
+  if (!hasBalcony && !attic && (style !== 1 || rng() < 0.55)) {
+    const ry = fy + fhh * 0.72, rh = fhh * 0.28;
+    g.strokeStyle = '#1e1e1e'; g.lineWidth = 2; g.strokeRect(wx + 1, ry, ww - 2, rh);
+    g.lineWidth = 1.2;
+    for (let k = wx + 4; k < wx + ww - 2; k += 5) { g.beginPath(); g.moveTo(k, ry); g.lineTo(k, ry + rh); g.stroke(); }
+    g.beginPath(); for (let k = wx + 4; k < wx + ww - 6; k += 10) { g.moveTo(k + 9, ry + rh / 2); g.arc(k + 5, ry + rh / 2, 4, 0, Math.PI * 2); } g.stroke();
+    relief(wx + 1, ry, ww - 2, 2, 0.75); rough(wx + 1, ry, ww - 2, rh, 0.4);
+  }
+  // Geraniums on the sill.
+  if (rng() < (style === 1 ? 0.22 : 0.1) && !closed) {
+    both(wx + 2, wy + wh - 9, ww - 4, 8, '#9a5a3a', 0.7, 0.8);
+    for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(${50 + rng() * 30},${100 + rng() * 40},50,0.95)`; g.beginPath(); g.arc(wx + 5 + rng() * (ww - 10), wy + wh - 11 - rng() * 6, 2.6, 0, Math.PI * 2); g.fill(); }
+    const fl = rng.pick(['#e53935', '#f06292', '#ffffff', '#ff7043']);
+    for (let k = 0; k < 10; k++) { g.fillStyle = fl; g.beginPath(); g.arc(wx + 5 + rng() * (ww - 10), wy + wh - 13 - rng() * 7, 1.8, 0, Math.PI * 2); g.fill(); }
+  }
+
+  // Shutters.
+  if (leaves) {
+    const col = leaves.col;
+    const slats = (x, y, w, h) => {
+      both(x, y, w, h, col, 0.6, 0.5);
+      for (let k = y + 2; k < y + h; k += 4) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x, k, w, 1.2); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x, k + 1.2, w, 1); relief(x, k, w, 1.2, 0.35); }
+      ex.fillStyle = '#000'; ex.fillRect(x, y, w, h);
+    };
+    if (leaves.kind === 'metal') {
+      // Folded in the reveal when open; drawn across when closed.
+      if (closed === 1) slats(wx + 1, wy + 1, ww - 2, wh - 1);
+      else if (closed === 0.5) { slats(wx + 1, wy + 1, ww / 2 - 1, wh - 1); slats(wx + ww - 7, wy + 1, 6, wh - 1); }
+      else { slats(wx + 1, wy + 1, 6, wh - 1); slats(wx + ww - 7, wy + 1, 6, wh - 1); }
+    } else {
+      const lw = ww / 2;
+      if (closed === 1) { slats(wx, wy, lw, wh); slats(wx + lw, wy, lw, wh); g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(wx + lw - 0.5, wy, 1, wh); }
+      else {
+        slats(wx - 9 - lw, wy - 2, lw - 2, wh + 2);
+        if (closed === 0.5) slats(wx + lw, wy, lw, wh); else slats(wx + ww + 11, wy - 2, lw - 2, wh + 2);
+        g.fillStyle = '#2a2a2a'; g.fillRect(wx - 13, wy + wh * 0.5, 3, 4); g.fillRect(wx + ww + 10, wy + wh * 0.5, 3, 4);
+      }
+    }
+    // Light through the slats of a closed shutter at night.
+    if (lit && closed === 1) { ex.fillStyle = shade(warm, 0.7); for (let k = wy + 3; k < wy + wh; k += 4) ex.fillRect(wx + 2, k, ww - 4, 1); }
+  }
+}
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${((n >> 16) & 255) * f | 0},${((n >> 8) & 255) * f | 0},${(n & 255) * f | 0})`;
+}

@@ -10,9 +10,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Grid, T } from './grid.js';
 import {
-  makeFacade, makeShopfront, makeRoof, makeGroundTexture, makeSignTexture, deriveNormalMap,
+  makeRoof, makeGroundTexture, makeSignTexture, deriveNormalMap,
   BAY_W, FLOOR_H, BAYS, FLOORS, GROUND_H, SHOP_BAYS,
 } from './textures.js';
+import { makeShopfront } from './shopfronts.js';
+import { makeFacade } from './facades.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
 import { buildBackdrop } from './backdrop.js';
@@ -23,16 +25,21 @@ import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
 
-const TINTS = [
-  [0.98, 0.94, 0.86], [0.95, 0.88, 0.74], [0.9, 0.88, 0.84], [0.96, 0.84, 0.74],
-  [0.97, 0.9, 0.7], [0.93, 0.91, 0.87], [0.92, 0.8, 0.68], [0.98, 0.96, 0.92],
-];
+// Building tints (sRGB, converted to the linear working space): the cream
+// and honey stone of the Presqu'île...
+const lin = (hex) => new THREE.Color(hex).toArray();
+const TINTS = ['#f4ece0', '#efe2cc', '#e9e2d8', '#f0dfca', '#f3e4c6', '#ebe6de', '#e8d6be', '#f6f0e6'].map(lin);
+// ...and the ochres and pinks of the rendered walls in the side streets.
+const OCHRES = [
+  '#e8c07a', '#e3a98c', '#e8bfae', '#f0d79a', '#d99e6c', '#f2e8d2', '#dcd8d0', '#edb27a', '#e6cfaf', '#d9a58e',
+].map(lin);
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
 
-// Accumulates building triangles into 4 material groups.
+// Accumulates building triangles into material groups: 0 and 5 shopfronts,
+// 1, 2 and 4 upper floors (styles 0, 1, 2), 3 roofs.
 class BuildingBatch {
   constructor() {
-    this.groups = [0, 1, 2, 3, 4].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.groups = [0, 1, 2, 3, 4, 5].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
   }
 
   // p: array of 3 THREE.Vector3; n: outward normal; info: {style, tint, roof, uOff}
@@ -50,10 +57,13 @@ class BuildingBatch {
     const below = clipPoly(p, GROUND_H, true);
     const above = clipPoly(p, GROUND_H, false);
     if (below.length >= 3) {
-      this.emitPoly(0, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], [1, 1, 1]);
+      // Two shopfront textures, picked per building.
+      const sg = Math.floor(info.uOff * 10) % 2 ? 5 : 0;
+      this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], [1, 1, 1]);
     }
     if (above.length >= 3) {
-      this.emitPoly(info.style === 2 ? 4 : 1 + info.style, above, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], info.tint);
+      const tint = info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint;
+      this.emitPoly(info.style === 2 ? 4 : 1 + info.style, above, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], tint);
     }
   }
 
@@ -405,7 +415,7 @@ export class World {
 
   // ---- Rendering --------------------------------------------------------
   buildMaterials() {
-    const shop = makeShopfront(7);
+    const shop = makeShopfront(7), shop2 = makeShopfront(1312);
     const fa = makeFacade(0, 11);
     const fb = makeFacade(1, 23);
     const fc = makeFacade(2, 37);
@@ -415,6 +425,8 @@ export class World {
         map: t.map || t, vertexColors: true, roughness: rough, metalness: 0,
       });
       if (t.normal) { m.normalMap = t.normal; m.normalScale.set(0.9, 0.9); }
+      // Glass is smooth (it mirrors the sky), stone and render are rough.
+      if (t.roughness) { m.roughnessMap = t.roughness; m.roughness = 1; }
       if (t.emissive) {
         m.emissiveMap = t.emissive;
         m.emissive = new THREE.Color(1, 0.9, 0.75);
@@ -423,7 +435,9 @@ export class World {
       }
       return m;
     };
-    this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8)];
+    this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7)];
+    // Dressed shop windows are bright paintings: a softer glow at night.
+    this.materials[0].userData.nightK = this.materials[5].userData.nightK = 0.6;
   }
 
   buildGround() {
