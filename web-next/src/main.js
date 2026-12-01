@@ -12,6 +12,7 @@ import { createPhysics } from './physics.js';
 import { createCarMesh } from './car.js';
 import { createStreet } from './street.js';
 import { createFacades } from './facades.js';
+import { createFurniture } from './furniture.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,7 @@ const city = await loadCityData();
 const tiles = createTiles(gfx, TILES_URL);
 const street = await createStreet(gfx, city);
 const facades = await createFacades(gfx, city, street);
+const furniture = await createFurniture(gfx, city, street);
 // ?brut shows the photomesh as it is, without the street layer's cut.
 if (!params.has('brut')) tiles.tiles.addEventListener('load-model', ({ scene }) => street.adopt(scene));
 const physics = await createPhysics();
@@ -241,6 +243,7 @@ function frame() {
   const dt = (now - last) / 1000;
   last = now;
   if (running) update(dt);
+  furniture.update(now / 1000);
   hud(dt);
   gfx.render();
 }
@@ -280,6 +283,7 @@ window.__gtp = {
   physics,
   gfx,
   facades,
+  furniture,
   get mode() {
     return mode;
   },

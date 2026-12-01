@@ -11,6 +11,8 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   trees, and replaced by our own textured ground and our own trees at their real positions.
 - `src/facades.js`: ground floors along the street side of the building footprints, stone bays
   with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
+- `src/furniture.js`: street furniture at its real positions (Métropole de Lyon inventory and
+  OpenStreetMap): bins, benches, lamps, traffic lights, Vélo'v stations, bus shelters, fountains.
 - `src/physics.js`: Jolt world (ground height field, building walls, walker, car).
 
 ## Running
