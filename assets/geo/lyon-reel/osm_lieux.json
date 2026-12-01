@@ -31,7 +31,7 @@
     "x": 99.52,
     "z": 516.33,
     "nx": -0.939,
-    "nz": -0.344,
+    "nz": -0.345,
     "distance": 3.35
    },
    "ry_entree": -1.92,
@@ -45,13 +45,13 @@
    "z": 531.38,
    "y": -0.82,
    "entree": {
-    "x": 71.06,
+    "x": 71.04,
     "z": 532.07,
-    "nx": 0.93,
-    "nz": 0.366,
-    "distance": 1.89
+    "nx": 0.929,
+    "nz": 0.369,
+    "distance": 1.86
    },
-   "ry_entree": 1.2,
+   "ry_entree": 1.19,
    "adresse": "68 Rue de la République, Lyon 2e Arrondissement",
    "adresse_distance": 7.89
   },
@@ -62,13 +62,13 @@
    "z": 383.16,
    "y": -0.59,
    "entree": {
-    "x": 153.7,
-    "z": 383.99,
-    "nx": -0.939,
-    "nz": 0.343,
-    "distance": 2.41
+    "x": 153.69,
+    "z": 383.97,
+    "nx": -0.942,
+    "nz": 0.336,
+    "distance": 2.42
    },
-   "ry_entree": -1.22,
+   "ry_entree": -1.23,
    "adresse": "65 Rue de la République, Lyon 2e Arrondissement",
    "adresse_distance": 7.69
   },
@@ -79,10 +79,10 @@
    "z": -14.54,
    "entree": {
     "x": 193.76,
-    "z": -11.21,
-    "nx": 0.09,
+    "z": -11.24,
+    "nx": 0.091,
     "nz": 0.996,
-    "distance": 3.34
+    "distance": 3.31
    },
    "ry_entree": 0.09,
    "adresse": "31 Rue de la République, Lyon 2e Arrondissement",
@@ -94,11 +94,11 @@
    "x": 194.32,
    "z": -41.13,
    "entree": {
-    "x": 190.09,
+    "x": 190.1,
     "z": -41.2,
     "nx": -1.0,
     "nz": -0.017,
-    "distance": 4.23
+    "distance": 4.22
    },
    "ry_entree": -1.59,
    "adresse": "27 Rue de la République, Lyon 2e Arrondissement",
@@ -111,13 +111,13 @@
    "z": 245.55,
    "y": 0.68,
    "entree": {
-    "x": 209.5,
-    "z": 245.73,
-    "nx": -0.741,
-    "nz": 0.672,
-    "distance": 0.31
+    "x": 209.53,
+    "z": 245.74,
+    "nx": -0.702,
+    "nz": 0.712,
+    "distance": 0.29
    },
-   "ry_entree": -0.83,
+   "ry_entree": -0.78,
    "adresse": "1 Rue Stella, Lyon 2e Arrondissement",
    "adresse_distance": 10.07
   },
@@ -128,11 +128,11 @@
    "z": 368.51,
    "y": -0.49,
    "entree": {
-    "x": 132.2,
-    "z": 368.83,
-    "nx": 0.341,
+    "x": 132.21,
+    "z": 368.84,
+    "nx": 0.342,
     "nz": 0.94,
-    "distance": 0.34
+    "distance": 0.35
    },
    "ry_entree": 0.35,
    "adresse": "50 Rue de la République, Lyon 2e Arrondissement",
@@ -144,13 +144,13 @@
    "x": 157.76,
    "z": 128.88,
    "entree": {
-    "x": 156.98,
-    "z": 133.17,
-    "nx": -0.419,
-    "nz": 0.908,
-    "distance": 4.37
+    "x": 156.95,
+    "z": 133.15,
+    "nx": -0.384,
+    "nz": 0.924,
+    "distance": 4.35
    },
-   "ry_entree": -0.43,
+   "ry_entree": -0.39,
    "adresse": "25 Rue Palais Grillet, Lyon 2e Arrondissement",
    "adresse_distance": 8.98
   },
@@ -161,11 +161,11 @@
    "z": 662.37,
    "y": -0.88,
    "entree": {
-    "x": -22.02,
+    "x": -22.0,
     "z": 656.49,
-    "nx": 0.342,
-    "nz": -0.94,
-    "distance": 6.25
+    "nx": 0.344,
+    "nz": -0.939,
+    "distance": 6.26
    },
    "ry_entree": 2.79,
    "adresse": "19 Place Bellecour, Lyon 2e Arrondissement",
@@ -177,11 +177,11 @@
    "x": -181.55,
    "z": 1353.04,
    "entree": {
-    "x": -179.13,
+    "x": -179.14,
     "z": 1346.61,
-    "nx": 0.351,
-    "nz": -0.936,
-    "distance": 6.88
+    "nx": 0.35,
+    "nz": -0.937,
+    "distance": 6.87
    },
    "ry_entree": 2.78,
    "adresse": "47 Rue de la Charité",
@@ -195,11 +195,11 @@
    "x": 189.38,
    "z": 1462.49,
    "entree": {
-    "x": 189.6,
-    "z": 1462.6,
-    "nx": -0.889,
+    "x": 189.59,
+    "z": 1462.59,
+    "nx": -0.888,
     "nz": -0.459,
-    "distance": 0.24
+    "distance": 0.23
    },
    "ry_entree": -2.05
   },
@@ -212,10 +212,10 @@
    "y": -0.25,
    "entree": {
     "x": 241.96,
-    "z": 296.64,
+    "z": 296.66,
     "nx": 0.006,
     "nz": 1.0,
-    "distance": 1.96
+    "distance": 1.99
    },
    "ry_entree": 0.01,
    "adresse": "21 Rue Childebert, Lyon 2e Arrondissement",
@@ -228,13 +228,13 @@
    "z": 459.94,
    "y": -0.54,
    "entree": {
-    "x": 121.96,
-    "z": 458.98,
+    "x": 121.95,
+    "z": 458.97,
     "nx": -0.999,
-    "nz": -0.043,
-    "distance": 2.7
+    "nz": -0.05,
+    "distance": 2.72
    },
-   "ry_entree": -1.61,
+   "ry_entree": -1.62,
    "adresse": "77 Rue de la République, Lyon 2e Arrondissement",
    "adresse_distance": 3.97
   },
@@ -250,7 +250,7 @@
     "x": 2.36,
     "z": 427.14,
     "nx": -0.996,
-    "nz": -0.09,
+    "nz": -0.089,
     "distance": 0.01
    },
    "ry_entree": -1.66
@@ -264,12 +264,12 @@
    "z": 1061.1,
    "entree": {
     "x": -377.46,
-    "z": 1061.42,
-    "nx": 0.417,
-    "nz": -0.909,
-    "distance": 0.35
+    "z": 1061.41,
+    "nx": 0.41,
+    "nz": -0.912,
+    "distance": 0.34
    },
-   "ry_entree": 2.71
+   "ry_entree": 2.72
   },
   "haussmann": {
    "note": "Madame de Bellecour's flat",
@@ -281,10 +281,10 @@
    "y": -1.62,
    "entree": {
     "x": -16.78,
-    "z": 729.98,
+    "z": 729.95,
     "nx": 0.228,
     "nz": -0.974,
-    "distance": 0.08
+    "distance": 0.06
    },
    "ry_entree": 2.91
   },
@@ -296,13 +296,13 @@
    "x": -66.51,
    "z": 3.48,
    "entree": {
-    "x": -66.9,
-    "z": 3.52,
+    "x": -66.92,
+    "z": 3.53,
     "nx": 0.992,
-    "nz": -0.125,
-    "distance": 0.39
+    "nz": -0.123,
+    "distance": 0.41
    },
-   "ry_entree": 1.7
+   "ry_entree": 1.69
   },
   "loft": {
    "note": "canut loft on the slopes of the Croix-Rousse",
@@ -312,11 +312,11 @@
    "x": -171.34,
    "z": -847.37,
    "entree": {
-    "x": -171.0,
+    "x": -170.98,
     "z": -847.38,
     "nx": 1.0,
-    "nz": -0.012,
-    "distance": 0.34
+    "nz": -0.009,
+    "distance": 0.36
    },
    "ry_entree": 1.58
   },
@@ -341,8 +341,8 @@
       "x": 93.31,
       "z": 533.26,
       "nx": -0.939,
-      "nz": -0.344,
-      "distance": 3.09
+      "nz": -0.345,
+      "distance": 3.1
      },
      "ry_entree": -1.92
     },
@@ -353,11 +353,11 @@
      "z": 568.43,
      "y": -3.37,
      "entree": {
-      "x": 28.33,
-      "z": 540.83,
-      "nx": 0.433,
-      "nz": 0.902,
-      "distance": 27.8
+      "x": 28.34,
+      "z": 540.79,
+      "nx": 0.434,
+      "nz": 0.901,
+      "distance": 27.84
      },
      "ry_entree": 0.45
     },
@@ -369,12 +369,12 @@
      "y": -0.09,
      "entree": {
       "x": 136.97,
-      "z": 595.92,
-      "nx": 0.366,
-      "nz": -0.93,
-      "distance": 3.2
+      "z": 595.96,
+      "nx": 0.37,
+      "nz": -0.929,
+      "distance": 3.16
      },
-     "ry_entree": 2.77
+     "ry_entree": 2.76
     }
    ]
   },
@@ -393,11 +393,11 @@
      "z": 625.64,
      "y": 1.64,
      "entree": {
-      "x": 208.39,
-      "z": 623.01,
+      "x": 208.38,
+      "z": 623.04,
       "nx": 0.353,
-      "nz": -0.935,
-      "distance": 2.81
+      "nz": -0.936,
+      "distance": 2.78
      },
      "ry_entree": 2.78
     },
@@ -408,11 +408,11 @@
      "z": 381.39,
      "y": -0.43,
      "entree": {
-      "x": -5.72,
+      "x": -5.69,
       "z": 381.57,
       "nx": 0.998,
-      "nz": 0.06,
-      "distance": 2.85
+      "nz": 0.061,
+      "distance": 2.88
      },
      "ry_entree": 1.51
     },
@@ -423,10 +423,10 @@
      "z": 318.11,
      "y": -0.26,
      "entree": {
-      "x": 192.88,
-      "z": 318.09,
+      "x": 192.89,
+      "z": 318.08,
       "nx": -1.0,
-      "nz": -0.009,
+      "nz": -0.012,
       "distance": 1.98
      },
      "ry_entree": -1.58
@@ -448,13 +448,13 @@
      "z": 457.38,
      "y": -0.18,
      "entree": {
-      "x": 51.46,
-      "z": 457.31,
-      "nx": -0.999,
-      "nz": -0.043,
-      "distance": 1.76
+      "x": 51.47,
+      "z": 457.33,
+      "nx": -1.0,
+      "nz": -0.031,
+      "distance": 1.75
      },
-     "ry_entree": -1.61
+     "ry_entree": -1.6
     },
     {
      "nom": "Tabac de l'Europe",
@@ -463,11 +463,11 @@
      "z": 611.73,
      "y": 0.91,
      "entree": {
-      "x": 174.23,
-      "z": 611.24,
-      "nx": 0.342,
-      "nz": -0.94,
-      "distance": 0.52
+      "x": 174.22,
+      "z": 611.27,
+      "nx": 0.343,
+      "nz": -0.939,
+      "distance": 0.5
      },
      "ry_entree": 2.79
     },
@@ -478,11 +478,11 @@
      "z": 339.23,
      "y": -0.14,
      "entree": {
-      "x": 192.75,
-      "z": 339.22,
+      "x": 192.77,
+      "z": 339.23,
       "nx": -1.0,
-      "nz": -0.004,
-      "distance": 2.4
+      "nz": -0.0,
+      "distance": 2.39
      },
      "ry_entree": -1.57
     }
@@ -503,11 +503,11 @@
      "z": 491.52,
      "y": -0.52,
      "entree": {
-      "x": 110.16,
-      "z": 490.4,
-      "nx": -0.932,
-      "nz": -0.363,
-      "distance": 3.08
+      "x": 110.15,
+      "z": 490.39,
+      "nx": -0.931,
+      "nz": -0.364,
+      "distance": 3.09
      },
      "ry_entree": -1.94
     },
@@ -518,11 +518,11 @@
      "z": 328.62,
      "y": -1.36,
      "entree": {
-      "x": -211.19,
+      "x": -211.2,
       "z": 327.33,
       "nx": -0.839,
       "nz": -0.544,
-      "distance": 2.37
+      "distance": 2.38
      },
      "ry_entree": -2.15
     },
@@ -533,11 +533,11 @@
      "z": 168.56,
      "y": null,
      "entree": {
-      "x": 223.83,
-      "z": 170.08,
-      "nx": 0.889,
-      "nz": 0.457,
-      "distance": 3.32
+      "x": 223.85,
+      "z": 170.09,
+      "nx": 0.89,
+      "nz": 0.456,
+      "distance": 3.35
      },
      "ry_entree": 1.1
     }
