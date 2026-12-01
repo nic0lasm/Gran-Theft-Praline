@@ -16,7 +16,7 @@ import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js
 import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
 import { APPARTS } from './appartDefs.js';
 import { LIEUX } from './lieuxDefs.js';
-import { LIEUX_VILLE } from './lieuxVilleDefs.js';
+import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -780,8 +780,22 @@ export class InteriorSystem {
         if (f) {
           frontD = f.min - 0.04;
           wallD = f.max;
-          this.devanture(p, nx, nz, frontD, f.max - f.min + 0.1, fw, def.street.facade === 'door' ? 3.75 : 4.3, BRANDS[def.brand].window.frame);
+          this.devanture(p, nx, nz, frontD, f.max - f.min + 0.1, fw, def.street.facade === 'door' ? 3.75 : def.street.facade === 'warehouse' ? 4.6 : 4.3, BRANDS[def.brand].window.frame);
         }
+      }
+      if (def.street.facade === 'warehouse') {
+        // A loading bay: a rolling shutter with a wicket door, the company sign above.
+        const sh = new THREE.Mesh(new THREE.PlaneGeometry(fw, 3.3), new THREE.MeshStandardMaterial({ map: shutterTexture({ door: true, tag: 'Gones' }), roughness: 0.5, metalness: 0.3 }));
+        sh.position.set(p.x - nx * frontD, 1.65, p.z - nz * frontD);
+        sh.lookAt(sh.position.x + nx, 1.65, sh.position.z + nz);
+        this.game.scene.add(sh);
+        const st = signTexture(def.brand);
+        const sg = new THREE.Mesh(new THREE.PlaneGeometry(fw, fw / 5.33), new THREE.MeshStandardMaterial({ map: st, emissive: 0xffffff, emissiveMap: st, emissiveIntensity: 0.3 }));
+        sg.position.set(p.x - nx * (frontD - 0.02), 3.3 + fw / 10.6 + 0.05, p.z - nz * (frontD - 0.02));
+        sg.lookAt(sg.position.x + nx, sg.position.y, sg.position.z + nz);
+        this.game.scene.add(sg);
+        p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
+        return this.doorRing(def, p, nx, nz, label);
       }
       if (def.street.facade === 'door') {
         // A plain carriage door (the hideout): no shop window, no sign.
@@ -944,6 +958,7 @@ export class InteriorSystem {
       this.fading = false;
       const B = shop.B;
       this.current = shop;
+      this.visit = (this.visit || 0) + 1;
       this.cityGrid = g.grid;
       g.grid = B.grid;
       g.interior = shop;
@@ -1028,7 +1043,9 @@ export class InteriorSystem {
       for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
       g.police.setWanted(Math.max(g.police.wanted, 1), shop.door.x, shop.door.z);
     }
+    const visit = this.visit;
     const finish = () => {
+      if (this.current !== shop || this.visit !== visit) return; // already left (forced exit during the fade)
       this.cancelAction();
       this.removeNpcs();
       shop.B.group.visible = false;
@@ -1424,6 +1441,7 @@ export class InteriorSystem {
     this.updateNpcs(dt);
     if (pl.dead) { this.cancelAction(); return; }
     const busy = this.updateAction(dt);
+    if (!this.current) return; // an action took us outside (a getaway)
     this.updateTills(dt);
     if (shop.def.update) shop.def.update(this, dt);
     // A witness calls the police a few seconds after trouble.

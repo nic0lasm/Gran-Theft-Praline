@@ -256,6 +256,17 @@ export const BRANDS = {
     },
     window: { frame: '#1a237e', glow: '#e8f0ff', accent: '#ffffff' },
   },
+  entrepot: {
+    name: 'Entrepôt du quai', short: 'Entrepôt', color: '#5d4037', icon: '▦', iconColor: '#fbc02d', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#3e2723'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fbc02d'; for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x + 20, h); ctx.lineTo(x + 34, h - 14); ctx.lineTo(x + 14, h - 14); ctx.fill(); }
+      ctx.fillStyle = '#fff'; fit(ctx, 'TRANSPORTS GONE & FILS · ENTREPÔT DU QUAI', w - 80, h * 0.36);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('TRANSPORTS GONE & FILS · ENTREPÔT DU QUAI', w / 2, h / 2 - 6);
+    },
+    window: { frame: '#3e2723', glow: '#fff1dc', accent: '#fbc02d' },
+  },
 };
 
 export function signTexture(id, w = 1024, h = 192) {

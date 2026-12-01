@@ -1114,4 +1114,4 @@ function arsenal() {
 
 export const LIEUX = [planque(), patisserie(), arsenal()];
 
-export { wrapped, concreteTexture, stripes, neonTexture, drawNews, headline, gunShape, edison };
+export { wrapped, concreteTexture, brickTexture, stripes, neonTexture, drawNews, headline, gunShape, edison };

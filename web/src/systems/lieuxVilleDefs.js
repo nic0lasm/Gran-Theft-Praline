@@ -5,14 +5,16 @@
 // Layout in local metres: x across, z from the door inwards.
 
 import * as THREE from 'three';
+import { T } from '../world/grid.js';
+import { Vehicle } from '../entities/vehicle.js';
 import { tileTexture, posterTexture } from '../world/brands.js';
 import { rand, formatMoney } from '../util.js';
 import { PLAYER_OUTFIT, COP_OUTFIT } from '../entities/humanoid.js';
 import { canvasTex, painting } from './homeDefs.js';
 import { chair, shelf, propGroup, revealPralines, laptop, coffeeCup, hangGarment } from './interiorDefs.js';
 import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos } from './quartierDefs.js';
-import { onSeat } from './appartDefs.js';
-import { neonTexture, drawNews, gunShape } from './lieuxDefs.js';
+import { onSeat, cat, walkCat } from './appartDefs.js';
+import { neonTexture, drawNews, gunShape, concreteTexture, brickTexture, stripes } from './lieuxDefs.js';
 import { WEAPONS } from './weapons.js';
 
 const wrapped = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
@@ -978,4 +980,551 @@ function commissariat() {
   };
 }
 
-export const LIEUX_VILLE = [sucrerouge(), hopital(), commissariat()];
+
+// ============================================================================
+// ---- Entrepôt du quai -----------------------------------------------------------
+// ============================================================================
+// A corrugated rolling shutter (street front and loading docks).
+export function shutterTexture(opts = {}) {
+  return canvasTex(512, 512, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#9aa3aa'); gr.addColorStop(1, '#7d868d');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 14) {
+      c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(0, y, w, 3);
+      c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(0, y + 10, w, 3);
+    }
+    for (let k = 0; k < 40; k++) { c.fillStyle = `rgba(90,60,30,${rand() * 0.12})`; c.fillRect(rand() * w, rand() * h, rand() * 40, rand() * 8); } // rust
+    // Hazard stripes at the bottom bar.
+    for (let x = -40; x < w; x += 40) { c.fillStyle = '#f9a825'; c.beginPath(); c.moveTo(x, h); c.lineTo(x + 20, h); c.lineTo(x + 40, h - 22); c.lineTo(x + 20, h - 22); c.fill(); }
+    c.fillStyle = '#212121'; c.fillRect(0, h - 26, w, 4);
+    if (opts.door) {
+      // The wicket door you actually walk through.
+      const x0 = w / 2 - 70, x1 = w / 2 + 70, y0 = h - 300;
+      c.fillStyle = '#6f787f'; c.fillRect(x0, y0, x1 - x0, h - 26 - y0);
+      c.strokeStyle = '#3b4247'; c.lineWidth = 6; c.strokeRect(x0, y0, x1 - x0, h - 26 - y0);
+      c.fillStyle = '#212121'; c.fillRect(x1 - 30, y0 + 140, 14, 30);
+    }
+    if (opts.label) {
+      c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = 'bold 64px "Courier New", monospace'; c.textAlign = 'center';
+      c.fillText(opts.label, w / 2, 110);
+    }
+    if (opts.tag) {
+      c.save(); c.translate(w * 0.72, h * 0.42); c.rotate(-0.12);
+      c.fillStyle = '#e0559a'; c.font = 'italic bold 54px Georgia, serif'; c.textAlign = 'center'; c.fillText(opts.tag, 0, 0);
+      c.restore();
+    }
+  });
+}
+
+// The quay behind the loading docks: the Rhône, a barge, the far bank.
+function quayView() {
+  return canvasTex(512, 384, (c, w, h) => {
+    const sky = c.createLinearGradient(0, 0, 0, h * 0.5);
+    sky.addColorStop(0, '#8ec5ea'); sky.addColorStop(1, '#dcefff');
+    c.fillStyle = sky; c.fillRect(0, 0, w, h * 0.5);
+    const cols = ['#e8c39e', '#f2d7b6', '#d9a679', '#f0e0c8', '#e3b48c', '#cfa07a'];
+    for (let x = 0; x < w; x += 34) {
+      const bh = 60 + (x * 7) % 50;
+      c.fillStyle = cols[(x / 34) % cols.length | 0]; c.fillRect(x, h * 0.5 - bh, 34, bh);
+      c.fillStyle = '#2c3e50'; for (let y = h * 0.5 - bh + 10; y < h * 0.5 - 8; y += 16) for (let k = 0; k < 3; k++) c.fillRect(x + 5 + k * 10, y, 5, 8);
+      c.fillStyle = '#a0522d'; c.fillRect(x, h * 0.5 - bh - 6, 34, 6);
+    }
+    const water = c.createLinearGradient(0, h * 0.5, 0, h * 0.8);
+    water.addColorStop(0, '#4f7f95'); water.addColorStop(1, '#2f5566');
+    c.fillStyle = water; c.fillRect(0, h * 0.5, w, h * 0.3);
+    c.fillStyle = 'rgba(255,255,255,0.25)'; for (let k = 0; k < 60; k++) c.fillRect(rand() * w, h * 0.5 + rand() * h * 0.3, 10 + rand() * 20, 1.5);
+    // A barge.
+    c.fillStyle = '#263238'; c.fillRect(w * 0.2, h * 0.6, w * 0.5, 22);
+    c.fillStyle = '#b71c1c'; c.fillRect(w * 0.2, h * 0.6 + 16, w * 0.5, 6);
+    c.fillStyle = '#eceff1'; c.fillRect(w * 0.6, h * 0.6 - 26, 50, 26);
+    c.fillStyle = '#e0559a'; for (let k = 0; k < 6; k++) c.fillRect(w * 0.22 + k * 34, h * 0.6 - 14, 30, 14);
+    // The quay paving and its bollards.
+    c.fillStyle = '#9e9387'; c.fillRect(0, h * 0.8, w, h * 0.2);
+    c.strokeStyle = 'rgba(0,0,0,0.15)'; for (let x = 0; x < w; x += 24) { c.beginPath(); c.moveTo(x, h * 0.8); c.lineTo(x - 30, h); c.stroke(); }
+    c.fillStyle = '#333'; for (let x = 40; x < w; x += 140) c.fillRect(x, h * 0.8 - 14, 14, 18);
+  });
+}
+
+function rack(B, x0, z0, x1, z1, seed, colors) {
+  const steel = B.mat(0x1565c0, { metalness: 0.5, roughness: 0.45 }), beam = B.mat(0xef6c00, { metalness: 0.4, roughness: 0.5 });
+  const alongZ = z1 - z0 > x1 - x0, L = alongZ ? z1 - z0 : x1 - x0, bays = Math.max(1, Math.round(L / 2.6)), bay = L / bays;
+  const posts = [], beams = [], pallets = [], cargo = [];
+  const rng = (k) => { const v = Math.sin(seed * 91.7 + k * 12.9898) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i <= bays; i++) {
+    const t = (alongZ ? z0 : x0) + i * bay;
+    for (const e of [0, 1]) {
+      const a = alongZ ? (e ? x1 - 0.06 : x0 + 0.06) : t, b = alongZ ? t : (e ? z1 - 0.06 : z0 + 0.06);
+      posts.push({ x: a, y: 2.75, z: b, sx: 0.09, sy: 5.5, sz: 0.09, c: 0x1565c0 });
+    }
+  }
+  let k = 0;
+  for (const y of [0.0, 1.6, 3.2, 4.8]) {
+    for (const e of [0, 1]) {
+      if (y > 0) beams.push(alongZ ? { x: e ? x1 - 0.06 : x0 + 0.06, y, z: (z0 + z1) / 2, sx: 0.07, sy: 0.12, sz: L, c: 0xef6c00 } : { x: (x0 + x1) / 2, y, z: e ? z1 - 0.06 : z0 + 0.06, sx: L, sy: 0.12, sz: 0.07, c: 0xef6c00 });
+    }
+    for (let i = 0; i < bays; i++) {
+      k++;
+      if (rng(k) < 0.12) continue; // an empty slot
+      const t = (alongZ ? z0 : x0) + (i + 0.5) * bay;
+      const cx = alongZ ? (x0 + x1) / 2 : t, cz = alongZ ? t : (z0 + z1) / 2;
+      const pw = Math.min(1.0, (alongZ ? x1 - x0 : z1 - z0) - 0.2);
+      pallets.push({ x: cx, y: y + 0.13, z: cz, sx: alongZ ? pw : bay - 0.4, sy: 0.13, sz: alongZ ? bay - 0.4 : pw, c: 0xb08850 });
+      const n = 2 + Math.floor(rng(k + 50) * 3);
+      for (let q = 0; q < n; q++) {
+        const hgt = 0.35 + rng(k * 3 + q) * 0.5;
+        cargo.push({ x: cx + (alongZ ? (rng(k + q) - 0.5) * 0.2 : (q - (n - 1) / 2) * (bay - 0.5) / n), y: y + 0.2 + hgt / 2, z: cz + (alongZ ? (q - (n - 1) / 2) * (bay - 0.5) / n : (rng(k + q) - 0.5) * 0.2), sx: alongZ ? pw * 0.9 : (bay - 0.6) / n, sy: hgt, sz: alongZ ? (bay - 0.6) / n : pw * 0.9, c: colors[Math.floor(rng(k * 7 + q) * colors.length)] });
+      }
+    }
+  }
+  const box = pastryGeos().box;
+  inst(B, box, posts, { metal: 0.5, rough: 0.45 });
+  inst(B, box, beams, { metal: 0.4, rough: 0.5 });
+  inst(B, box, pallets, { rough: 0.9 });
+  inst(B, box, cargo, { rough: 0.85 });
+  B.solid(x0, z0, x1, z1);
+  void steel; void beam;
+}
+
+function forklift(B) {
+  const g = new THREE.Group();
+  const yellow = B.mat(0xf9a825, { roughness: 0.45, metalness: 0.2 }), black = B.mat(0x212121, { roughness: 0.6 }), grey = B.mat(0x546e7a, { metalness: 0.6, roughness: 0.4 });
+  const add = (geo, mat, x, y, z, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  add(new THREE.BoxGeometry(1.1, 0.7, 1.7), yellow, 0, 0.6, 0);
+  add(new THREE.BoxGeometry(1.1, 0.75, 0.5), black, 0, 0.75, -0.85); // counterweight
+  add(new THREE.BoxGeometry(0.5, 0.12, 0.5), black, 0, 1.0, -0.25); // seat
+  add(new THREE.BoxGeometry(0.5, 0.5, 0.1), black, 0, 1.25, -0.5);
+  add(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 16), black, 0, 1.25, 0.35).rotation.x = -0.9; // steering wheel
+  for (const [x, z] of [[-0.5, -0.65], [0.5, -0.65], [-0.5, 0.65], [0.5, 0.65]]) add(new THREE.BoxGeometry(0.06, 1.4, 0.06), black, x, 1.65, z);
+  add(new THREE.BoxGeometry(1.1, 0.06, 1.4), black, 0, 2.35, 0);
+  for (const [x, z, r] of [[-0.58, 0.55, 0.3], [0.58, 0.55, 0.3], [-0.58, -0.6, 0.24], [0.58, -0.6, 0.24]]) {
+    add(new THREE.CylinderGeometry(r, r, 0.22, 16), black, x, r, z).rotation.z = Math.PI / 2;
+  }
+  for (const x of [-0.38, 0.38]) add(new THREE.BoxGeometry(0.08, 2.3, 0.1), grey, x, 1.15, 0.95);
+  // The moving part: inner mast, carriage, forks (and a pallet during the job).
+  const lift = new THREE.Group();
+  lift.position.set(0, 0, 1.0);
+  g.add(lift);
+  for (const x of [-0.3, 0.3]) add(new THREE.BoxGeometry(0.07, 2.2, 0.08), grey, x, 1.2, 0.02, lift);
+  add(new THREE.BoxGeometry(0.9, 0.4, 0.05), black, 0, 0.35, 0.08, lift);
+  for (const x of [-0.25, 0.25]) add(new THREE.BoxGeometry(0.1, 0.05, 1.1), grey, x, 0.15, 0.6, lift);
+  const pallet = new THREE.Group();
+  add(new THREE.BoxGeometry(1.0, 0.13, 1.1), B.mat(0xb08850, { roughness: 0.9 }), 0, 0.25, 0.65, pallet);
+  add(new THREE.BoxGeometry(0.9, 0.6, 1.0), B.mat(0xc8a46b, { roughness: 0.9 }), 0, 0.62, 0.65, pallet);
+  add(new THREE.BoxGeometry(0.92, 0.04, 1.02), B.mat(0xe0559a, { roughness: 0.6 }), 0, 0.75, 0.65, pallet);
+  pallet.visible = false;
+  lift.add(pallet);
+  return { g, lift, pallet };
+}
+
+function forkJob(s, B) {
+  const g = s.game;
+  if (s.flags.forkAt && g.time - s.flags.forkAt < 240) { g.hud.toast('Dédé, le contremaître : « Plus de palettes pour l’instant. Repasse plus tard ! »'); return; }
+  if (!B.clockedIn && s.watched()) { g.hud.toast('Dédé : « Hé ! Tu pointes d’abord, à la pointeuse près de l’entrée ! »'); return; }
+  const back = onSeat(s, 4.0, 10.2, -Math.PI / 2);
+  const levels = [[1.6, 'bas'], [3.2, 'milieu'], [4.8, 'haut']];
+  let ok = 0;
+  B.forkOn = true;
+  B.fork.pallet.visible = true;
+  g.hud.toast('Vous montez sur le chariot élévateur. Levez les fourches juste à hauteur de l’étagère (E).');
+  const step = (i) => {
+    const c = levels[i][0] / 5;
+    s.doMeter(`Palette ${i + 1} / 3 : fourches au niveau ${levels[i][1]}`, 0.42, [c - 0.04, c + 0.04], (res) => {
+      if (res === 'parfait') { ok++; g.audio.click(); g.hud.toast('Clac : la palette glisse pile sur les lisses.'); }
+      else { g.audio.crash(3); g.cam.shake = 0.3; g.hud.toast(res === 'tôt' ? 'Trop bas ! La palette tape la lisse et deux cartons tombent.' : 'Trop haut ! Les cartons dégringolent du sommet.'); }
+      if (i < 2) { step(i + 1); return; }
+      back();
+      B.forkOn = false;
+      B.fork.pallet.visible = false;
+      s.flags.forkAt = g.time;
+      const pay = B.clockedIn ? ok * 30 + (ok === 3 ? 30 : 0) : 0;
+      if (pay) g.addMoney(pay);
+      g.hud.toast(B.clockedIn ? `Fin de la tournée : ${ok} / 3 palettes bien rangées. Dédé vous paie ${formatMoney(pay)}.` : `${ok} / 3 palettes rangées… sans avoir pointé : pas de paie.`);
+    }, { anim: 'sit', heading: -Math.PI / 2, y: 0.55 });
+  };
+  step(0);
+}
+
+function cageGate(s, B) {
+  const g = s.game;
+  if (B.gateOpen) { g.hud.toast('La grille est ouverte.'); return; }
+  const w = s.watched();
+  if (w) { g.hud.toast(`${w.name || 'Le vigile'} : « Tu cherches quelque chose, toi ? Dégage de cette grille. »`); return; }
+  s.doMeter('Vous crochetez le cadenas…', 0.75, [0.6, 0.7], (res) => {
+    if (res !== 'parfait') { g.audio.beep(); g.hud.toast('Le crochet ripe. Le cadenas tient bon (réessayez).'); return; }
+    if (s.watched()) { srAlarm(s, 'Le vigile vous a vu forcer la grille !'); return; }
+    B.gateOpen = true;
+    B.grid.fillRect(B.ox + 5, B.oz + 14, B.ox + 7, B.oz + 15, T.OPEN);
+    g.audio.click();
+    g.hud.toast('Clic. La grille de la cage Sucrerouge s’ouvre en grinçant.');
+  }, { anim: 'crouch', heading: 0 });
+}
+
+function srAlarm(s, msg) {
+  for (const n of s.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
+  s.alarm(1, 'vol');
+  wantedAt(s, 1);
+  s.game.hud.toast(msg);
+}
+
+function stealCrate(s, B) {
+  const g = s.game;
+  if (B.crates <= 0) { g.hud.toast('Il ne reste que des caisses vides et du papier bulle.'); return; }
+  if (s.watched()) { srAlarm(s, 'Le vigile : « Au voleur ! » Il fonce sur vous.'); return; }
+  s.doAction('Vous ouvrez une caisse rose…', 2.2, () => {
+    B.crates--;
+    B.crateMesh.count = Math.max(0, B.crateMesh.count - 4);
+    g.addMoney(70);
+    g.hud.toast(rand.pick([
+      'Douze ballotins étiquetés « Tatie Rose » ! Vous les revendez en douce : +70 €.',
+      'Des pralines volées par cartons entiers. Tatie va être furieuse (et ravie) : +70 €.',
+      'Sous le papier bulle, des boîtes « Pâtisserie Tatie Rose » maquillées en Sucrerouge : +70 €.',
+    ]));
+    if (s.watched()) srAlarm(s, 'Pris la main dans la caisse ! Le vigile arrive.');
+  }, { anim: 'crouch', heading: Math.PI / 2 });
+}
+
+function goldCrate(s, B) {
+  const g = s.game;
+  if (B.goldOpen) { g.hud.toast('La caisse dorée est vide, à part un écrin de velours marqué « Praline d’Or ».'); return; }
+  s.doMeter('Pied-de-biche sous le couvercle…', 0.9, [0.45, 0.6], (res) => {
+    if (res !== 'parfait') { g.audio.beep(); g.hud.toast('Le pied-de-biche glisse. Ça fait un boucan de tous les diables.'); if (s.watched()) srAlarm(s, 'Le vigile a entendu !'); return; }
+    B.goldOpen = true;
+    g.audio.click();
+    g.hud.toast('Dans la caisse : un écrin vide « Praline d’Or » et le plan de tournée du fourgon blindé, annoté par Madame.');
+    if (!s.flags.goldPlan) {
+      s.flags.goldPlan = true;
+      if (g.phone) g.phone.text('Tatie Rose', 'La Praline d’Or voyage dans le fourgon blindé ?! Garde ce plan précieusement, mon chéri. On va en avoir besoin.');
+      setTimeout(() => { if (s.current) revealPralines(s, 2, 'Le plan de tournée'); }, 1600);
+    }
+  }, { anim: 'crouch', heading: Math.PI / 2 });
+}
+
+function stealVan(s, B) {
+  const g = s.game;
+  if (!B.van.visible) { g.hud.toast('La place du fourgon est vide (c’est vous qui l’avez pris).'); return; }
+  if (!B.dockOpen) { g.hud.toast('Le rideau du quai est baissé : ouvrez-le d’abord (boîtier vert au fond).'); return; }
+  if (s.watched()) srAlarm(s, 'Le vigile : « Hé ! Descends de ce fourgon ! »');
+  s.doAction('Vous trafiquez les fils sous le volant…', 3, () => {
+    s.flags.vanAt = g.time;
+    B.van.visible = false;
+    s.leave(true);
+    const v = g.phone && g.phone.spawnNear('utilitaire', 0xad1457);
+    if (v) {
+      g.player.enterVehicle(v);
+    }
+    g.police.setWanted(Math.max(g.police.wanted, 2), g.player.x, g.player.z);
+    g.hud.toast('Vous défoncez la sortie du quai au volant du fourgon Sucrerouge ! Semez la police.');
+  }, { anim: 'work', heading: Math.PI / 2 });
+}
+
+function entrepot() {
+  return {
+    id: 'entrepot', brand: 'entrepot', size: [22, 24], height: 7,
+    street: { poi: 'entrepot', facade: 'warehouse', width: 6 },
+    welcome: 'racks de palettes, chariot élévateur, et au fond la cage grillagée des Sucrerouge. Le disjoncteur est près de l’entrée.',
+    onEnter(s) {
+      const B = s.current.B, g = s.game;
+      B.gateOpen = false;
+      B.grid.fillRect(B.ox + 5, B.oz + 14, B.ox + 7, B.oz + 15, T.OBST);
+      B.crates = 3;
+      B.crateMesh.count = B.crateTotal;
+      B.clockedIn = false;
+      B.dede = null;
+      B.van.visible = !(s.flags.vanAt && g.time - s.flags.vanAt < 600);
+    },
+    update(s, dt) {
+      const B = s.current.B;
+      walkCat(s, dt);
+      const lift = s.meter && B.forkOn ? Math.min(1, s.meter.k) * 5 - 0.15 : 0;
+      B.fork.lift.position.y = THREE.MathUtils.damp(B.fork.lift.position.y, Math.max(0, lift), 12, dt);
+      B.gate.rotation.y = THREE.MathUtils.damp(B.gate.rotation.y, B.gateOpen ? -1.7 : 0, 3, dt);
+      for (const sh of B.shutters) {
+        const k = THREE.MathUtils.damp(sh.scale.y, B.dockOpen ? 0.12 : 1, 1.6, dt);
+        sh.scale.y = k; sh.position.y = 3.6 - 1.8 * k;
+      }
+      dedeRounds(s, B, dt);
+      const on = !B.lightsOff;
+      B.lampMat.emissiveIntensity = on ? 2.2 : 0.05;
+      B.emergency.emissiveIntensity = on ? 0.4 : 1.6 + Math.sin(s.time * 4) * 0.4;
+    },
+    build(B, sys) {
+      const { W, D, H } = B;
+      const brick = brickTexture(); brick.repeat.set(9, 3);
+      B.shell({ floor: concreteTexture(), floorTile: 3, floorRough: 0.85, wallMat: B.mat(0xffffff, { map: brick, roughness: 0.95 }), frame: 0x5d4037, ceiling: 0x2b2e31, panels: false, signInside: true });
+      const steel = B.mat(0x37474f, { metalness: 0.6, roughness: 0.4 }), yellow = B.mat(0xfbc02d, { roughness: 0.5 });
+      const hazard = stripes('#fbc02d', '#212121', 12);
+      // Painted lower band, floor markings.
+      for (const sx of [-1, 1]) B.box(sx * (W / 2 - 0.02), 0, sx * W / 2, D, 0, 1.2, B.mat(0x546e7a, { roughness: 0.8 }), null, false);
+      for (const x of [-3.0, 3.0]) B.box(x - 0.06, 1.5, x + 0.06, D - 2, 0.003, 0.006, yellow, null, false);
+      B.box(-W / 2, D - 2.1, W / 2, D - 1.95, 0.003, 0.006, yellow, null, false);
+      // Columns and roof trusses.
+      for (const z of [6, 12, 18]) {
+        for (const x of [-5, 5]) {
+          B.box(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 0, H, steel, 'obst');
+          const band = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.0, 0.32), new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.6 }));
+          band.position.set(x, 0.5, z); B.group.add(band);
+        }
+        B.box(-W / 2, z - 0.12, W / 2, z + 0.12, H - 0.5, H - 0.3, steel, null, false);
+        const diag = [];
+        for (let x = -W / 2 + 1; x < W / 2; x += 2) diag.push({ x, y: H - 0.9, z, rz: (x / 2) % 2 ? 0.7 : -0.7, sx: 0.06, sy: 1.2, sz: 0.06, c: 0x37474f });
+        inst(B, pastryGeos().box, diag, { metal: 0.6, rough: 0.4 });
+        B.box(-W / 2, z - 0.06, W / 2, z + 0.06, H - 1.4, H - 1.3, steel, null, false);
+      }
+      // Industrial pendant lamps.
+      B.lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d6, emissiveIntensity: 2.2 });
+      const shadeMat = B.mat(0x2e4d3a, { metalness: 0.5, roughness: 0.4, side: THREE.DoubleSide });
+      for (const z of [3.5, 9, 15, 21]) {
+        for (const x of [-6.5, 0, 6.5]) {
+          B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 1.8, H, steel, null, false);
+          const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.5, 0.4, 20, 1, true), shadeMat);
+          shade.position.set(x, H - 2.0, z); B.group.add(shade);
+          const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.32, 20), B.lampMat);
+          bulb.rotation.x = Math.PI / 2; bulb.position.set(x, H - 2.15, z); B.group.add(bulb);
+        }
+      }
+      B.emergency = new THREE.MeshStandardMaterial({ color: 0xff5252, emissive: 0xff1744, emissiveIntensity: 0.4 });
+      for (const [x, z] of [[-10.9, 12], [10.9, 12], [0, D - 0.05]]) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.1), B.emergency);
+        e.position.set(x, 4.2, z); if (Math.abs(x) > 10) e.rotation.y = Math.PI / 2; B.group.add(e);
+      }
+
+      // -- Foreman's office (front left): low wall, glass, a roof.
+      const office = B.mat(0xcfd8dc, { roughness: 0.7 }), frameM = B.mat(0x455a64, { metalness: 0.4 });
+      B.wallX(6, -W / 2, -5.4, office, [], 1.1);
+      B.wallZ(-6, 0, 7, office, [[2, 4]], 1.1);
+      const og = glass(0.25);
+      B.box(-W / 2, 6.4, -5.4, 6.6, 1.1, 2.7, og, null, false);
+      B.box(-5.6, 0, -5.4, 2, 1.1, 2.7, og, null, false);
+      B.box(-5.6, 4, -5.4, 6.6, 1.1, 2.7, og, null, false);
+      B.box(-5.62, 2, -5.38, 4, 2.3, 2.7, office, null, false);
+      for (const z of [0.05, 1, 2, 4, 5.2, 6.5]) B.box(-5.63, z - 0.03, -5.37, z + 0.03, 1.1, 2.7, frameM, null, false);
+      for (const x of [-10, -8.5, -7, -5.5]) B.box(x - 0.03, 6.37, x + 0.03, 6.63, 1.1, 2.7, frameM, null, false);
+      B.box(-W / 2, 0, -5.4, 6.6, 2.7, 2.85, office, null);
+      B.plane(-8.2, 2.69, 3.3, 1.4, 0.2, 0, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf1f8ff, emissiveIntensity: 1.4, side: THREE.DoubleSide })).rotation.x = Math.PI / 2;
+      sign(B, -8.2, 2.35, 6.37, 2.2, 0.32, Math.PI, 'BUREAU · CONTREMAÎTRE', '#455a64', '#fff');
+      // Desk along the wall, the logbook, radio, coffee, petty cash.
+      B.box(-10.95, 1.3, -10.05, 4.3, 0.74, 0.78, B.mat(0x8d6e63), null);
+      for (const z of [1.35, 4.25]) B.box(-10.9, z - 0.03, -10.1, z + 0.03, 0, 0.74, frameM, null, false);
+      B.solid(-11, 1, -10, 5);
+      laptop(B, -10.5, 3.0, Math.PI / 2, 0.78);
+      coffeeCup(B, -10.4, 3.8, 0.78);
+      const book = propGroup(B, -10.45, 0.78, 2.1, 0.2, 0.02, (add) => { add(new THREE.BoxGeometry(0.3, 0.04, 0.42), B.mat(0x1b5e20), 0, 0.02, 0); add(new THREE.BoxGeometry(0.28, 0.01, 0.4), B.mat(0xfafafa), 0, 0.045, 0); });
+      B.group.add(book);
+      const radio = propGroup(B, -10.5, 0.78, 1.6, 0.3, 0.09, (add) => { add(new THREE.BoxGeometry(0.34, 0.18, 0.12), B.mat(0xc62828), 0, 0.09, 0); add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 14), B.mat(0x212121), -0.08, 0.1, 0.065, Math.PI / 2); });
+      B.group.add(radio);
+      chair(B, -9.5, 2.8, 0x37474f, 0);
+      B.box(-10.95, 5.2, -10.2, 6.35, 0, 1.3, B.mat(0x78909c, { metalness: 0.4 }), null);
+      for (let k = 0; k < 3; k++) B.box(-10.2, 5.3, -10.18, 6.25, 0.2 + k * 0.4, 0.22 + k * 0.4, B.mat(0x37474f), null, false);
+      B.solid(-11, 5, -10, 6);
+      const cash = propGroup(B, -10.55, 1.3, 5.75, 0.2, 0.06, (add) => add(new THREE.BoxGeometry(0.34, 0.12, 0.24), B.mat(0x1565c0, { metalness: 0.5 }), 0, 0.06, 0));
+      B.group.add(cash);
+      B.plane(-10.97, 1.75, 3.0, 0.55, 0.75, Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(110, 150, (c, w, h) => {
+        c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); c.fillStyle = '#5d4037'; c.fillRect(0, 0, w, 60);
+        c.fillStyle = '#fff'; c.font = 'bold 11px sans-serif'; c.fillText('TRANSPORTS', 8, 22); c.fillText('GONE & FILS', 8, 40);
+        c.fillStyle = '#333'; c.font = '9px sans-serif'; c.fillText('DÉCEMBRE', 8, 76);
+        for (let d = 0; d < 31; d++) { c.fillText(String(d + 1), 8 + (d % 7) * 14, 92 + Math.floor(d / 7) * 12); }
+        c.strokeStyle = '#e53935'; c.lineWidth = 2; c.beginPath(); c.arc(8 + 1 * 14 + 4, 92 + 1 * 12 - 3, 6, 0, Math.PI * 2); c.stroke();
+      }), roughness: 0.8 }));
+      B.npc('manager', -7.0, 4.6, 0, { name: 'Dédé, le contremaître', outfit: { top: 0x5d4037, jacket: 0xef6c00, bottom: 0x263238, hat: 0x1565c0, beard: true, build: 1.15 } });
+      B.act({ x: -9.4, z: 2.1, r: 0.8, label: 'Lire le registre des livraisons', act: (s) => {
+        const g = s.game;
+        if (s.watched()) { g.hud.toast('Dédé : « Touche pas au registre, toi. »'); return; }
+        s.doAction('Vous feuilletez le registre…', 2.2, () => {
+          g.hud.toast(rand.pick([
+            '« Lundi : 40 caisses de pralines, destinataire Sucrerouge. Expéditeur : rayé. » Évidemment.',
+            '« Mardi : une caisse dorée, NE PAS OUVRIR, à garder dans la cage jusqu’au passage du fourgon. »',
+            '« Mercredi : livraison pour Tatie Rose ANNULÉE sur ordre de Mme S. » Les salauds.',
+          ]));
+          if (!s.flags.registreAt || g.time - s.flags.registreAt > 300) { s.flags.registreAt = g.time; setTimeout(() => { if (s.current) revealPralines(s, 1, 'Le registre'); }, 1500); }
+        }, { anim: 'work', heading: -Math.PI / 2 });
+      } });
+      B.act({ x: -9.4, z: 1.4, r: 0.6, label: 'Allumer la radio du bureau', act: (s) => { s.game.audio.melody(); s.game.hud.toast(rand.pick(['Radio Gone FM : « … et maintenant, un vieux tube de Mâchon Records ! »', 'Radio Gone FM : « Bouchons sur le pont Lafayette, évitez les quais. »'])); } });
+      B.act({ x: -9.4, z: 3.8, r: 0.6, label: 'Se servir un café', act: (s) => s.heal(5, 'Un café de chantier, noir comme le Rhône la nuit (+5 santé).') });
+      B.act({ x: -9.6, z: 5.6, r: 0.7, label: 'Forcer la petite caisse', act: (s) => {
+        const g = s.game;
+        if (s.flags.pettyAt && g.time - s.flags.pettyAt < 600) { g.hud.toast('La petite caisse est vide.'); return; }
+        if (s.watched()) { srAlarm(s, 'Dédé : « Au voleur ! » Le vigile accourt.'); return; }
+        s.doMeter('Tournevis dans la serrure…', 0.8, [0.5, 0.62], (res) => {
+          if (res !== 'parfait') { g.audio.beep(); g.hud.toast('Le tournevis dérape. Réessayez, en silence.'); return; }
+          s.flags.pettyAt = g.time;
+          const n = rand.int(180, 420);
+          g.addMoney(n);
+          g.hud.toast(`La petite caisse cède : ${formatMoney(n)} et un ticket de PMU perdant.`);
+          if (s.watched()) srAlarm(s, 'Dédé vous a vu !');
+        }, { anim: 'crouch', heading: -Math.PI / 2 });
+      } });
+
+      // -- Entrance: time clock, breaker panel, packing table, the cat.
+      B.box(W / 2 - 0.12, 2.0, W / 2, 2.5, 1.2, 1.6, B.mat(0x9e9e9e, { metalness: 0.4 }), null, false);
+      B.plane(W / 2 - 0.125, 1.45, 2.25, 0.3, 0.12, -Math.PI / 2, glowMat(canvasTex(128, 48, (c, w, h) => { c.fillStyle = '#0b2e13'; c.fillRect(0, 0, w, h); c.fillStyle = '#69f0ae'; c.font = 'bold 30px monospace'; c.fillText('06:00', 14, 36); }), 1.2));
+      B.act({ x: W / 2 - 0.9, z: 2.25, r: 0.75, label: (s) => (s.current.B.clockedIn ? 'Vous avez pointé (équipe de nuit)' : 'Pointer : job de cariste'), act: (s) => {
+        B.clockedIn = true; s.game.audio.beep();
+        s.game.hud.toast('Bip ! Vous voilà intérimaire. Le chariot élévateur jaune vous attend au milieu du dépôt.');
+      } });
+      B.box(W / 2 - 0.25, 4.0, W / 2, 5.0, 1.0, 2.2, B.mat(0x78909c, { metalness: 0.5, roughness: 0.4 }), null, false);
+      B.plane(W / 2 - 0.26, 1.85, 4.5, 0.6, 0.25, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(128, 48, (c, w, h) => { c.fillStyle = '#fbc02d'; c.fillRect(0, 0, w, h); c.fillStyle = '#111'; c.font = 'bold 20px sans-serif'; c.fillText('⚡ DANGER', 10, 32); }), roughness: 0.6 }));
+      B.act({ x: W / 2 - 0.9, z: 4.5, r: 0.75, label: (s) => (s.current.B.lightsOff ? 'Remettre le courant' : 'Couper le courant (disjoncteur)'), act: (s) => {
+        s.setLights(B.lightsOff);
+        if (B.lightsOff) s.game.hud.toast('Clac ! Tout le dépôt plonge dans le noir. Seules les veilleuses rouges clignotent.');
+      } });
+      B.box(2.4, 4.1, 4.8, 4.9, 0.85, 0.9, B.mat(0x8d6e63, { roughness: 0.8 }), null);
+      for (const [x, z] of [[2.5, 4.2], [4.7, 4.2], [2.5, 4.8], [4.7, 4.8]]) B.box(x - 0.03, z - 0.03, x + 0.03, z + 0.03, 0, 0.85, frameM, null, false);
+      B.solid(2, 4, 5, 5);
+      inst(B, pastryGeos().box, [
+        { x: 3.0, y: 1.05, z: 4.5, sx: 0.5, sy: 0.3, sz: 0.4, c: 0xc8a46b }, { x: 3.7, y: 0.98, z: 4.4, sx: 0.4, sy: 0.16, sz: 0.3, c: 0xe0559a },
+        { x: 4.3, y: 0.95, z: 4.6, sx: 0.18, sy: 0.1, sz: 0.18, c: 0xb0bec5 },
+      ], { rough: 0.8 });
+      B.npc('cook', 3.6, 5.5, Math.PI, { name: 'Momo, le manutentionnaire', anim: 'work', outfit: { top: 0x37474f, jacket: 0xef6c00, bottom: 0x263238, hat: 0x212121 } });
+      B.act({ x: 3.6, z: 3.3, r: 0.8, label: 'Aider Momo à emballer des cartons', act: (s) => {
+        const g = s.game;
+        if (s.flags.packAt && g.time - s.flags.packAt < 180) { g.hud.toast('Momo : « Merci, c’est bon pour aujourd’hui ! »'); return; }
+        s.doAction('Scotch, carton, étiquette…', 4, () => { s.flags.packAt = g.time; g.addMoney(15); g.hud.toast('Momo vous glisse 15 € : « T’es plus rapide que le stagiaire. »'); }, { anim: 'work', heading: Math.PI, sound: () => g.audio.noiseBurst(0.4, 2500, 0.08) });
+      } });
+      for (const [x, z, r] of [[-1.2, 2.4, 0.3], [-0.6, 2.8, -0.2], [-0.9, 2.6, 0.1]]) {
+        B.prop(propGroup(B, x, 0, z, r, 0.2, (add) => add(new THREE.BoxGeometry(0.5, 0.4, 0.4), B.mat(0xc8a46b, { roughness: 0.9 }), 0, 0.2, 0)), { half: [0.25, 0.2, 0.2], mass: 3, name: 'un carton', color: 0xc8a46b });
+      }
+      cat(B, 0x3e2723, -4, 4, 1.5, 8);
+
+      // -- Pallet racks.
+      const cardboard = [0xc8a46b, 0xb8935a, 0xd7b98e, 0xe0559a, 0x90a4ae, 0xeeeeee];
+      rack(B, -W / 2, 8, -9.6, 21, 3, cardboard);
+      rack(B, -1.2, 6.5, 1.2, 18.5, 5, cardboard);
+      rack(B, 9.6, 5.5, W / 2, 13, 7, cardboard);
+      sign(B, 0, 6.2, 6.47, 1.6, 0.4, Math.PI, 'ALLÉE B', '#1565c0', '#fff');
+      sign(B, -10.3, 6.2, 7.97, 1.2, 0.4, Math.PI, 'ALLÉE A', '#1565c0', '#fff');
+      sign(B, 10.3, 6.2, 5.47, 1.2, 0.4, Math.PI, 'ALLÉE C', '#1565c0', '#fff');
+      B.npc('cook', -8.6, 15.0, -Math.PI / 2, { name: 'Lulu, la cariste', anim: 'work', outfit: { female: true, top: 0x37474f, jacket: 0xfbc02d, bottom: 0x263238, hairStyle: 'ponytail', hat: null } });
+      B.act({ x: -8.4, z: 11.5, r: 0.9, label: 'Fouiller les cartons de l’allée A', act: (s) => rackSearch(s) });
+      B.act({ x: 2.0, z: 16.5, r: 0.9, label: 'Fouiller les cartons de l’allée B', act: (s) => rackSearch(s) });
+      B.act({ x: 8.6, z: 7.0, r: 0.9, label: 'Fouiller les cartons de l’allée C', act: (s) => rackSearch(s) });
+
+      // -- The forklift, in front of aisle B.
+      B.fork = forklift(B);
+      B.fork.g.position.set(3.75, 0, 10.2);
+      B.fork.g.rotation.y = -Math.PI / 2;
+      B.group.add(B.fork.g);
+      B.solid(2, 9, 5, 11);
+      B.act({ x: 5.4, z: 10.2, r: 0.9, label: 'Conduire le chariot élévateur (ranger des palettes)', act: (s) => forkJob(s, B) });
+
+      // -- The Sucrerouge cage (back right).
+      const mesh = canvasTex(64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.strokeStyle = '#9e9e9e'; c.lineWidth = 7; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke(); });
+      mesh.wrapS = mesh.wrapT = THREE.RepeatWrapping;
+      const cageM = new THREE.MeshStandardMaterial({ map: repeatTex(mesh, 60, 30), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.6 });
+      // Wire mesh: solid, but the guard sees through it.
+      B.box(4.4, 14.4, 5, 14.6, 0, 4, cageM, null, false);
+      B.box(7, 14.4, W / 2, 14.6, 0, 4, cageM, null, false);
+      B.box(4.4, 14.4, 4.6, 21.6, 0, 4, cageM, null, false);
+      B.box(4.4, 21.4, W / 2, 21.6, 0, 4, cageM, null, false);
+      B.solid(4, 14, 5, 15); B.solid(7, 14, W / 2, 15); B.solid(4, 14, 5, 22); B.solid(4, 21, W / 2, 22);
+      for (const [x, z] of [[4.5, 14.5], [W / 2 - 0.05, 14.5], [4.5, 21.5]]) B.box(x - 0.05, z - 0.05, x + 0.05, z + 0.05, 0, 4, steel, null, false);
+      B.gate = new THREE.Group();
+      B.gate.position.set(5, 0, 14.5);
+      const gateLeaf = new THREE.Mesh(new THREE.BoxGeometry(2, 3.2, 0.08), new THREE.MeshStandardMaterial({ map: repeatTex(mesh, 16, 26), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.6 }));
+      gateLeaf.position.set(1, 1.7, 0); B.gate.add(gateLeaf);
+      const gframe = new THREE.Mesh(new THREE.BoxGeometry(2, 0.06, 0.06), steel); gframe.position.set(1, 3.3, 0); B.gate.add(gframe);
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.06), B.mat(0xfbc02d, { metalness: 0.7 })); lock.position.set(1.9, 1.1, -0.06); B.gate.add(lock);
+      B.group.add(B.gate);
+      B.solid(5, 14, 7, 15);
+      sign(B, 8.2, 3.6, 14.37, 3.2, 0.5, Math.PI, 'SUCREROUGE · ACCÈS INTERDIT', '#ad1457', '#fff');
+      B.act({ x: 6.6, z: 13.3, r: 0.8, label: (s) => (s.current.B.gateOpen ? 'La grille de la cage est ouverte' : 'Crocheter le cadenas de la cage'), act: (s) => cageGate(s, B) });
+      // Pink crates on pallets, the gold crate.
+      const crates = [];
+      for (let st = 0; st < 3; st++) {
+        for (let k = 0; k < 4; k++) crates.push({ x: 6.2 + st * 1.6, y: 0.35 + Math.floor(k / 2) * 0.55, z: 19.6 + (k % 2) * 0.6, sx: 1.1, sy: 0.5, sz: 0.55, c: k % 2 ? 0xe0559a : 0xad1457 });
+      }
+      inst(B, pastryGeos().box, Array.from({ length: 3 }, (_, st) => ({ x: 6.2 + st * 1.6, y: 0.07, z: 19.9, sx: 1.2, sy: 0.14, sz: 1.3, c: 0xb08850 })), { rough: 0.9 });
+      B.crateMesh = inst(B, pastryGeos().box, crates, { rough: 0.7 });
+      B.crateTotal = crates.length;
+      for (let st = 0; st < 3; st++) sign(B, 6.2 + st * 1.6, 0.95, 19.27, 0.9, 0.2, Math.PI, 'SUCREROUGE · FRAGILE', '#ad1457', '#fff');
+      B.solid(5.5, 19, W / 2 - 0.5, 21);
+      const gold = B.mat(0xc9a227, { metalness: 0.8, roughness: 0.3 });
+      B.box(9.6, 15.4, 10.7, 16.4, 0, 0.8, gold, null);
+      B.goldLid = B.box(9.6, 15.4, 10.7, 16.4, 0.8, 0.86, gold, null, false);
+      B.solid(9, 15, 11, 17);
+      sign(B, 9.58, 0.45, 15.9, 0.8, 0.18, -Math.PI / 2, 'NE PAS OUVRIR · Mme S.', '#111', '#c9a227');
+      B.act({ x: 6.5, z: 18.3, r: 0.9, label: 'Voler une caisse de pralines roses', cond: (s) => s.current.B.gateOpen, act: (s) => stealCrate(s, B) });
+      B.act({ x: 8.7, z: 15.9, r: 0.8, label: 'Ouvrir la caisse dorée (pied-de-biche)', cond: (s) => s.current.B.gateOpen, act: (s) => goldCrate(s, B) });
+      B.npc('guard', 1.8, 20.2, Math.PI / 2, { name: 'Le vigile', outfit: { top: 0x111111, jacket: 0x263238, bottom: 0x111111, hat: 0x111111, build: 1.15 } });
+
+      // -- Loading docks (back wall): two shutters, the quay behind, the van.
+      const view = quayView();
+      B.shutters = [];
+      B.dockOpen = false;
+      for (const [x, label] of [[-6, 'QUAI 1'], [0, 'QUAI 2']]) {
+        B.plane(x, 1.8, D - 0.02, 4, 3.6, Math.PI, new THREE.MeshBasicMaterial({ map: view }));
+        const sh = B.plane(x, 1.8, D - 0.05, 4, 3.6, Math.PI, new THREE.MeshStandardMaterial({ map: shutterTexture({ label }), roughness: 0.5, metalness: 0.3 }));
+        B.shutters.push(sh);
+        B.box(x - 2.15, D - 0.25, x + 2.15, D, 3.6, 4.0, steel, null, false);
+        for (const sx of [-1, 1]) B.box(x + sx * 2.1 - 0.06, D - 0.25, x + sx * 2.1 + 0.06, D, 0, 3.6, steel, null, false);
+        const bump = new THREE.Mesh(new THREE.BoxGeometry(4, 0.16, 0.25), new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.6 }));
+        bump.position.set(x, 0.08, D - 0.4); B.group.add(bump);
+      }
+      B.box(-3.25, D - 0.18, -2.75, D, 1.1, 1.6, B.mat(0x2e7d32), null, false);
+      B.act({ x: -3.0, z: D - 1.0, r: 0.75, label: (s) => (s.current.B.dockOpen ? 'Fermer les rideaux du quai' : 'Ouvrir les rideaux du quai'), act: (s) => {
+        B.dockOpen = !B.dockOpen;
+        s.game.audio.noiseBurst(2.2, 600, 0.12);
+        s.game.hud.toast(B.dockOpen ? 'Les rideaux métalliques remontent en grinçant : le quai, le Rhône, une péniche chargée de caisses roses.' : 'Les rideaux redescendent.');
+      } });
+      const van = new Vehicle('utilitaire', 0, 0, 0, 0xad1457);
+      B.van = van.mesh;
+      B.van.position.set(-6, 0, 19.3);
+      B.van.rotation.y = Math.PI;
+      B.group.add(B.van);
+      B.plane(-7.03, 1.5, 19.3, 3.0, 0.6, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(512, 102, (c, w, h) => { c.fillStyle = '#ad1457'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'italic bold 58px Georgia, serif'; c.textAlign = 'center'; c.fillText('Maison Sucrerouge', w / 2, 70); }), roughness: 0.5 }));
+      B.solid(-7, 16, -5, 22);
+      B.act({ x: -4.4, z: 18.0, r: 0.9, label: 'Voler le fourgon Sucrerouge', act: (s) => stealVan(s, B) });
+
+      B.light(0, 5, 0xfff1dc, 46);
+      B.light(-2, 13, 0xfff1dc, 46);
+      B.light(3, 19.5, 0xfff1dc, 40);
+      for (const [x, z] of [[-3, 7], [3, 4], [-6, 10], [6, 12]]) B.spot(x, z);
+      void sys;
+    },
+  };
+}
+
+// Cut the power and Dédé leaves his office to reset the breaker (and the
+// office is yours for half a minute).
+function dedeRounds(s, B, dt) {
+  const g = s.game;
+  if (!B.dede) {
+    const n = s.npcs.find((q) => q.name && q.name.startsWith('Dédé'));
+    if (!n || n.ped.dead || n.state !== 'post' || !B.lightsOff) return;
+    B.dede = { n, home: { ...n.home }, path: [[-4.8, 3.0], [9.9, 4.5]], wait: 20 };
+    g.hud.toast('Dédé : « Qui a touché au disjoncteur, encore ?! » Il sort du bureau en râlant.');
+  }
+  const d = B.dede, n = d.n;
+  if (n.ped.dead || n.state !== 'post') { B.dede = null; return; }
+  const [tx, tz] = d.path[0] || [];
+  if (tx !== undefined) {
+    n.home = { x: B.ox + tx, z: B.oz + tz, heading: Math.PI / 2 };
+    if (Math.hypot(n.ped.x - n.home.x, n.ped.z - n.home.z) < 0.5) {
+      if (d.path.length > 1) d.path.shift();
+      else if (d.back) { n.home = d.home; B.dede = null; }
+      else {
+        d.wait -= dt;
+        if (d.wait <= 0 || !B.lightsOff) {
+          if (B.lightsOff) { s.setLights(true); g.hud.toast('Dédé remet le courant : « Fichus plombs ! »'); }
+          d.back = true;
+          d.path = [[-4.8, 3.0], [d.home.x - B.ox, d.home.z - B.oz]];
+        }
+      }
+    }
+  }
+}
+
+function rackSearch(s) {
+  const g = s.game;
+  if (s.flags.rackAt && g.time - s.flags.rackAt < 45) { g.hud.toast('Encore des cartons de vis et de rouleaux de scotch.'); return; }
+  s.doAction('Vous fouillez les cartons…', 2, () => {
+    s.flags.rackAt = g.time;
+    const r = rand();
+    if (r < 0.3) { g.addMoney(rand.int(5, 30)); g.hud.toast('Une enveloppe oubliée dans un carton : quelques billets !'); }
+    else if (r < 0.5) { s.heal(10, 'Un carton de barres chocolatées « échantillons ». Vous en goûtez une (+10 santé).'); }
+    else if (r < 0.65) { revealPralines(s, 1, 'Un bon de livraison'); }
+    else g.hud.toast(rand.pick(['Des guirlandes de Noël, des boules et un Père Noël gonflable.', 'Des pots de peinture « Rose Sucrerouge ». Il y en a des centaines.', 'Un ballon de l’OL dédicacé… par quelqu’un qui écrit mal.']));
+  }, { anim: 'work', heading: 0 });
+}
+
+export const LIEUX_VILLE = [sucrerouge(), hopital(), commissariat(), entrepot()];
