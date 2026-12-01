@@ -35,7 +35,7 @@ const auto = createAutoQuality(gfx, { onLevel: () => tiles.applyQuality() });
 if (params.get('q')) auto.fix(params.get('q'));
 const street = await createStreet(gfx, city);
 const facades = await createFacades(gfx, city, street);
-const furniture = await createFurniture(gfx, city, street);
+const furniture = await createFurniture(gfx, city, street, facades);
 const markings = await createMarkings(gfx, city, street);
 // ?fondu keeps the photomesh's own upper facades.
 const upper = params.has('fondu') ? null : createUpperFacades(gfx, city, street, facades, tiles.tiles);

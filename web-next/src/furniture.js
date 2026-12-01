@@ -60,7 +60,7 @@ const part = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
 };
 const merge = (parts) => mergeGeometries(parts);
 
-export async function createFurniture(gfx, city, street) {
+export async function createFurniture(gfx, city, street, facades) {
   const [mob, osm] = await Promise.all([fetch(mobilierUrl).then((r) => r.json()), fetch(osmUrl).then((r) => r.json())]);
   const { codes, meta } = street;
   const { x0, z0, nx, nz } = meta;
@@ -172,6 +172,49 @@ export async function createFurniture(gfx, city, street) {
   const adFace = new THREE.MeshStandardMaterial({ color: 0xf4efe6, emissive: 0xfff6e8, emissiveIntensity: 0.35, roughness: 0.2 });
   instanced(merge([part(new THREE.PlaneGeometry(1.15, 1.75), 2.105, 1.25, -0.05, 0, Math.PI / 2), part(new THREE.PlaneGeometry(1.15, 1.75), 1.895, 1.25, -0.05, 0, -Math.PI / 2)]), adFace, sh);
 
+  // Café terraces: in front of the cafés, bars and restaurants that have the
+  // sidewalk for it, round bistro tables with two chairs, some parasols.
+  const TERRACE = new Set(['cafe', 'bar', 'pub', 'restaurant', 'ice_cream', 'fast_food', 'bakery', 'pastry']);
+  const walk = (x, z) => {
+    const c = codes[Math.floor(z - z0) * nx + Math.floor(x - x0)];
+    return c === 2 || c === 7 || c === 12 || c === 14;
+  };
+  const tables = [], chairs = [], parasols = [];
+  let rngT = 7;
+  const rnd = () => ((rngT = (rngT * 16807) % 2147483647) / 2147483647);
+  const seen = new Set();
+  for (const sg of facades?.list || []) {
+    for (const b of sg.bays) {
+      const sh = b.shop;
+      if (!sh || !TERRACE.has(sh.type) || seen.has(sh)) continue;
+      seen.add(sh);
+      if (rnd() > 0.8) continue; // not every one puts its tables out
+      const s0 = Math.min(...sh.bays.map((q) => q.s0)), s1 = Math.max(...sh.bays.map((q) => q.s1));
+      const n = Math.max(1, Math.floor((s1 - s0) / 2.2));
+      const rows = walk(sg.ax + sg.dx * (s0 + s1) / 2 + sg.nx * 5.2, sg.az + sg.dz * (s0 + s1) / 2 + sg.nz * 5.2) ? 2 : 1;
+      const color = [0xf2e6cf, 0x8b1d1d, 0x2f4a35, 0xe8e0d0][Math.floor(rnd() * 4)];
+      const shade = rnd() < 0.5;
+      for (let r = 0; r < rows; r++) {
+        for (let k = 0; k < n; k++) {
+          const q = s0 + ((k + 0.5) * (s1 - s0)) / n, d = 2.2 + r * 1.8 + rnd() * 0.3;
+          const x = sg.ax + sg.dx * q + sg.nx * d, z = sg.az + sg.dz * q + sg.nz * d;
+          // On the sidewalk, and 1.5 m clear of the carriageway.
+          if (!walk(x, z) || !walk(x + sg.nx * 1.5, z + sg.nz * 1.5)) continue;
+          tables.push({ x, z, ry: rnd() * 6.28 });
+          for (const sd of [1, -1]) chairs.push({ x: x + sg.dx * 0.55 * sd, z: z + sg.dz * 0.55 * sd, ry: Math.atan2(-sg.dx * sd, -sg.dz * sd) + (rnd() - 0.5) * 0.5 }); // facing the table
+          if (shade && k % 2 === 0) parasols.push({ x, z, ry: 0, color });
+        }
+      }
+    }
+  }
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.5 });
+  instanced(merge([part(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 18), 0, 0.73, 0), part(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6), 0, 0.37, 0), part(new THREE.CylinderGeometry(0.22, 0.24, 0.03, 12), 0, 0.015, 0)]), new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 0.35, metalness: 0.6 }), tables);
+  const legs = [[-0.18, 0.18], [0.18, 0.18], [-0.18, -0.18], [0.18, -0.18]].map(([lx, lz]) => part(new THREE.CylinderGeometry(0.015, 0.015, 0.46, 5), lx, 0.23, lz));
+  instanced(merge([part(new THREE.BoxGeometry(0.42, 0.04, 0.42), 0, 0.46, 0), part(new THREE.BoxGeometry(0.42, 0.42, 0.04), 0, 0.7, -0.2), part(new THREE.BoxGeometry(0.46, 0.05, 0.05), 0, 0.92, -0.21), ...legs]), new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.7 }), chairs);
+  instanced(merge([part(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 6), 0, 1.15, 0)]), white, parasols);
+  const canopy = instanced(merge([part(new THREE.ConeGeometry(1.35, 0.45, 8, 1, true), 0, 2.35, 0), part(new THREE.CylinderGeometry(1.35, 1.35, 0.14, 8, 1, true), 0, 2.06, 0)]), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), parasols);
+  if (canopy) { parasols.forEach((pa, i) => canopy.setColorAt(i, new THREE.Color(pa.color))); canopy.instanceColor.needsUpdate = true; }
+
   // Everything on the ground: the builders put their items at y = 0.
   let count = 0;
   group.traverse((m) => {
@@ -192,7 +235,7 @@ export async function createFurniture(gfx, city, street) {
   return {
     group,
     count,
-    counts: { ...kit.counts, lamps: lampList.length, shelters: sh.length },
+    counts: { ...kit.counts, lamps: lampList.length, shelters: sh.length, terraces: seen.size, tables: tables.length },
     update: (t) => kit.update(t),
   };
 }
