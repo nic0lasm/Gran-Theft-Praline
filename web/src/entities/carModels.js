@@ -300,7 +300,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
 
   // Plates.
-  if (!CAR_MAT.plate) CAR_MAT.plate = new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 });
+  if (!CAR_MAT.plate) { CAR_MAT.plate = new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 }); CAR_MAT.plate.userData.batchable = true; }
   for (const s of [1, -1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.11), CAR_MAT.plate);
     pl.position.set(0, bottom + 0.12, s * (L / 2 + 0.105));

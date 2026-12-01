@@ -10,7 +10,7 @@ import { rand } from '../util.js';
 // One material for everybody: colours live in the vertices.
 // A per-vertex roughness (aRough) lets skin, hair, eyes, leather and cloth
 // catch the light differently while sharing that one material.
-const BODY_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+export const BODY_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
 BODY_MAT.onBeforeCompile = (sh) => {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;')

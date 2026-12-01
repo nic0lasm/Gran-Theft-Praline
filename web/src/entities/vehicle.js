@@ -64,6 +64,7 @@ export class Vehicle {
   buildModel() {
     const d = this.def;
     this.bodyMat = new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
+    this.bodyMat.userData.batchGroup = 'carPaint'; // every car's paint drawn together, each in its colour
     const m = d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.mesh = m.group;
     this.chassis = m.chassis;

@@ -28,7 +28,7 @@ game.init((msg) => { loading.textContent = msg; }).then(() => {
   const sens = document.getElementById('sens');
   sens.oninput = () => { game.input.sensitivity = sens.value / 50; };
   const quality = document.getElementById('quality');
-  quality.value = game.gfx.quality;
+  quality.value = game.gfx.mode;
   quality.onchange = () => game.gfx.setQuality(quality.value);
   const weather = document.getElementById('weather');
   weather.value = game.weather.mode;

@@ -13,23 +13,30 @@ import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
+import { Batcher } from './batcher.js';
 
-const QUALITY_KEY = 'gran-theft-praline-quality-v2';
+const QUALITY_KEY = 'gran-theft-praline-quality-v3';
 const LEVELS = ['ultra', 'haute', 'basse'];
+const MODES = ['auto', ...LEVELS];
+// Automatic mode: the frame rate it holds, by lowering the resolution first
+// (down to MIN_SCALE of the native one), then the quality level.
+const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57, MIN_SCALE = 0.6;
 
-// Ground-truth ambient occlusion at half resolution. Leaf cards, glass and
-// anything marked noAO stay out of the depth/normal pass (as solid quads
-// they would cast square halos).
+// Ground-truth ambient occlusion at half resolution, computed from the depth
+// the main pass already wrote (normals rebuilt from it): no second drawing
+// of the whole city just for AO. The composer ping-pongs between two
+// targets, each with its own depth texture, so the pass follows the one
+// that holds this frame's scene.
 class CityAOPass extends GTAOPass {
-  _overrideVisibility() {
-    const cache = this._visibilityCache;
-    this.scene.traverse((o) => {
-      if (!o.visible) return;
-      const m = o.material;
-      const skip = o.isPoints || o.isLine || o.isLine2 || o.isSprite || o.userData.noAO ||
-        (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent));
-      if (skip) { o.visible = false; cache.push(o); }
-    });
+  render(renderer, writeBuffer, readBuffer, dt, mask) {
+    const d = readBuffer.depthTexture;
+    if (d && d !== this.depthTexture) {
+      this.depthTexture = d;
+      this.gtaoMaterial.uniforms.tDepth.value = d;
+      this.pdMaterial.uniforms.tDepth.value = d;
+      this.depthRenderMaterial.uniforms.tDepth.value = d;
+    }
+    super.render(renderer, writeBuffer, readBuffer, dt, mask);
   }
 
   setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
@@ -93,7 +100,10 @@ export class Graphics {
       const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
       gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     } catch (e) { /* unavailable */ }
+    this.gpu = gpu;
     this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
+    // Integrated graphics start one level lower in automatic mode.
+    this.modest = !this.software && /intel|mali|adreno|powervr|apple gpu|uhd|iris/i.test(gpu) && !/arc/i.test(gpu);
     renderer.shadowMap.type = THREE.PCFShadowMap; // (PCFSoft is gone from three: switching later recompiles nothing)
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // A scene holding a copy of the sky dome (same uniforms) for the probe.
@@ -112,17 +122,42 @@ export class Graphics {
     this.reflHidden = [];
     this.waterHidden = [];
     this.waterInView = false;
-    let q = 'ultra';
-    try { q = localStorage.getItem(QUALITY_KEY) || 'ultra'; } catch (e) { /* private mode */ }
+    // People and car parts drawn in batches (see batcher.js). The scene's
+    // matrices are updated once per frame here rather than by every
+    // render call (mirrors, main pass).
+    this.batcher = new Batcher(scene);
+    this.batcher.enabled = !this.software; // the title screen stays light without a GPU
+    scene.matrixWorldAutoUpdate = false;
+    // The renderer's counters add up over the whole frame (every pass).
+    renderer.info.autoReset = false;
+    this.scale = 1; // resolution factor in automatic mode
+    this.slowT = 0; this.fastT = 0; this.sampleT = 0; this.sampleN = 0; this.adaptCd = 0; this.retries = 0;
+    let q = 'auto';
+    try { q = localStorage.getItem(QUALITY_KEY) || 'auto'; } catch (e) { /* private mode */ }
     this.setQuality(q);
   }
 
+  // Mode: 'auto' (adapts to the machine) or a fixed level.
   setQuality(q) {
-    this.quality = LEVELS.includes(q) ? q : 'haute';
-    try { localStorage.setItem(QUALITY_KEY, this.quality); } catch (e) { /* private mode */ }
+    this.mode = MODES.includes(q) ? q : 'auto';
+    try { localStorage.setItem(QUALITY_KEY, this.mode); } catch (e) { /* private mode */ }
+    this.scale = 1;
+    this.retries = 0;
+    this.top = this.software ? 'basse' : this.modest ? 'haute' : 'ultra'; // where automatic mode starts
+    if (this.mode === 'auto') this.applyLevel(this.top);
+    else this.applyLevel(this.mode);
+  }
+
+  pixelRatio() {
+    const cap = this.quality === 'basse' ? 1 : 1.75;
+    return Math.max(0.5, Math.min(devicePixelRatio, cap) * this.scale);
+  }
+
+  applyLevel(level) {
+    this.quality = level;
     const r = this.renderer;
     const high = this.quality !== 'basse';
-    r.setPixelRatio(Math.min(devicePixelRatio, high ? 1.75 : 1));
+    r.setPixelRatio(this.pixelRatio());
     const size = high ? 4096 : 2048;
     const sun = this.sky.sun;
     if (sun.shadow.mapSize.x !== size) {
@@ -140,13 +175,14 @@ export class Graphics {
   buildComposer() {
     const r = this.renderer;
     const w = innerWidth, h = innerHeight;
-    const target = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4 });
+    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    const target = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4, depthTexture });
     const composer = new EffectComposer(r, target);
     composer.addPass(new RenderPass(this.scene, this.camera));
     this.ao = null;
     if (this.quality === 'ultra') {
       const pr = r.getPixelRatio();
-      const ao = new CityAOPass(this.scene, this.camera, Math.ceil(w * pr / 2), Math.ceil(h * pr / 2));
+      const ao = new CityAOPass(this.scene, this.camera, Math.ceil(w * pr / 2), Math.ceil(h * pr / 2), { depthTexture });
       ao.output = GTAOPass.OUTPUT.Default;
       ao.blendIntensity = 1;
       ao.updateGtaoMaterial({ radius: 2.5, distanceExponent: 1.5, thickness: 5, scale: 2.2, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
@@ -160,6 +196,41 @@ export class Graphics {
     composer.addPass(this.grade);
     composer.addPass(new OutputPass());
     this.composer = composer;
+  }
+
+  // Automatic mode, once per frame with the real frame time: too slow for a
+  // while, lower the resolution then the level; fast again, raise it back.
+  adapt(dt) {
+    if (this.mode !== 'auto' || this.software || dt > 0.25 || document.hidden) return;
+    this.adaptCd -= dt;
+    this.sampleT += dt; this.sampleN++;
+    if (this.sampleT < 1.5) return;
+    const avg = this.sampleT / this.sampleN;
+    this.sampleT = 0; this.sampleN = 0;
+    if (avg > SLOW_FRAME) { this.slowT += 1.5; this.fastT = 0; } else if (avg < FAST_FRAME) { this.fastT += 1.5; this.slowT = 0; } else { this.slowT = 0; this.fastT = 0; }
+    if (this.adaptCd > 0) return;
+    if (this.slowT >= 3) {
+      this.slowT = 0; this.adaptCd = 3;
+      if (this.scale > MIN_SCALE + 0.01) this.setScale(this.scale - 0.1);
+      else if (this.quality !== 'basse') { this.scale = 0.9; this.applyLevel(this.quality === 'ultra' ? 'haute' : 'basse'); }
+    } else if (this.fastT >= 8 && this.scale < 1) {
+      this.fastT = 0; this.adaptCd = 4;
+      this.setScale(this.scale + 0.1);
+    } else if (this.fastT >= 30 && this.quality !== this.top && this.retries < 2) {
+      // Smooth for half a minute at full resolution: try the level above
+      // again (twice at most, so it does not keep going back and forth).
+      this.fastT = 0; this.adaptCd = 6; this.retries++;
+      this.scale = 0.8;
+      this.applyLevel(this.quality === 'basse' ? 'haute' : 'ultra');
+    }
+  }
+
+  setScale(s) {
+    this.scale = Math.min(1, Math.max(MIN_SCALE, Math.round(s * 10) / 10));
+    const pr = this.pixelRatio();
+    this.renderer.setPixelRatio(pr);
+    if (this.composer) this.composer.setPixelRatio(pr);
+    this.resize();
   }
 
   resize() {
@@ -242,6 +313,9 @@ export class Graphics {
   }
 
   render(dt, night = 0, interior = false) {
+    this.renderer.info.reset();
+    this.scene.updateMatrixWorld();
+    this.batcher.sync();
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
     const wrefl = this.quality !== 'basse' && !interior && this.waterInView;

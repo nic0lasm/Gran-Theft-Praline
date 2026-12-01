@@ -17,6 +17,7 @@ import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
 import { Phone } from './ui/phone.js';
+import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
@@ -28,7 +29,8 @@ import { PigeonSystem } from './systems/pigeons.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { T } from './world/grid.js';
-import { updateHeadlightFX } from './entities/carModels.js';
+import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
+import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, formatMoney } from './util.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
@@ -92,6 +94,8 @@ export class Game {
     this.headSpot = new THREE.SpotLight(0xfff2dc, 0, 55, 0.5, 0.55, 1.3);
     this.scene.add(this.headSpot, this.headSpot.target);
     this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    this.gfx.batcher.exclude(this.gfx.reflHidden);
+    this.gfx.batcher.exclude(this.gfx.waterHidden);
     // The rivers' mirror must not see the water itself (nor the rain).
     this.gfx.waterHidden.push(...(wo.waterMeshes || []), ...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // Spawn point: first on the square (facing Louis XIV), then moved
@@ -120,6 +124,9 @@ export class Game {
     this.radio = new Radio(this);
     this.hud = new Hud(this);
     this.phone = new Phone(this);
+    this.perf = new PerfOverlay(this);
+    // Shared materials whose meshes are drawn in batches (render/batcher.js).
+    this.gfx.batcher.allow(BODY_MAT, CAR_MAT.glass, CAR_MAT.dark, CAR_MAT.trim, CAR_MAT.chrome, CAR_MAT.rim, CAR_MAT.tyre, CAR_MAT.under, CAR_MAT.lampBroken);
     this.state = 'title';
     this.titleAt = performance.now();
     this.titleDrawn = 0;
@@ -160,6 +167,7 @@ export class Game {
   }
 
   newGame(load) {
+    this.gfx.batcher.enabled = true;
     let data = null;
     if (load) {
       try { data = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { data = null; }
@@ -399,6 +407,8 @@ export class Game {
     const now = performance.now();
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
+    if (this.perf) this.perf.frame(dt);
+    if (this.state === 'play' && !this.paused) this.gfx.adapt(dt);
     dt = Math.min(dt, 0.05);
     const input = this.input;
     input.pollPad();

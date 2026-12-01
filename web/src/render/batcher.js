@@ -1,0 +1,328 @@
+// Draw-call batching for things that move and share a material: people
+// (one material for everybody), car parts (glass, trim, chrome, tyres…).
+// Their meshes stay in the scene graph, so animation, parenting and game
+// logic are untouched, but they are drawn by one BatchedMesh per material:
+// a single multi-draw call per pass (main, shadow, reflections) instead of
+// one call per mesh.
+//
+// The source meshes are found by a periodic scan of what is visible, so
+// nothing has to register them; until a new mesh is picked up it simply
+// draws itself. Batched: materials given to allow(), and any plain opaque
+// material shared by several meshes (no shader patch: a patched shader may
+// read modelMatrix, which a batch does not set). Materials tagged
+// userData.batchGroup share one batch whatever their colour (car paint):
+// each instance takes its own material's colour.
+//
+// A source is hidden from every camera through its layer mask (its
+// `visible` flag keeps its meaning for the game) and comes back on its own
+// when it changes material (burnt car, broken glass) or leaves the scene for
+// good. Mirrored meshes (wheels on the left) use a mirrored copy of their
+// geometry, since a batch cannot flip triangle winding per instance.
+
+import * as THREE from 'three';
+
+const SCAN_EVERY = 20; // frames between two scans of the scene
+const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
+const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
+const _m4 = new THREE.Matrix4(), _flip = new THREE.Matrix4().makeScale(-1, 1, 1);
+const own = (m, k) => Object.prototype.hasOwnProperty.call(m, k);
+
+// x -> -x, with triangles turned back the right way round.
+function mirrored(src) {
+  const g = src.clone();
+  const p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) p.setX(i, -p.getX(i));
+  if (n) for (let i = 0; i < n.count; i++) n.setX(i, -n.getX(i));
+  if (g.index) {
+    const a = g.index.array;
+    for (let i = 0; i + 2 < a.length; i += 3) { const t = a[i + 1]; a[i + 1] = a[i + 2]; a[i + 2] = t; }
+  } else {
+    for (const k of Object.keys(g.attributes)) {
+      const at = g.attributes[k], s = at.itemSize, arr = at.array;
+      for (let i = 0; i + 2 < at.count; i += 3) {
+        for (let c = 0; c < s; c++) { const t = arr[(i + 1) * s + c]; arr[(i + 1) * s + c] = arr[(i + 2) * s + c]; arr[(i + 2) * s + c] = t; }
+      }
+    }
+  }
+  g.boundingBox = null; g.boundingSphere = null;
+  return g;
+}
+
+// Slot sizes go by steps of ~19 %, so a freed slot fits the next person.
+function bucket(n) {
+  let b = 64;
+  while (b < n) b = Math.ceil(b * 1.19 / 16) * 16;
+  return b;
+}
+
+function signature(geo) {
+  const names = Object.keys(geo.attributes).sort();
+  return names.map((n) => {
+    const a = geo.attributes[n];
+    return `${n}${a.itemSize}${a.array.constructor.name}${a.normalized ? 'n' : ''}`;
+  }).join(',') + (geo.index ? '|i' : '|n');
+}
+
+class Batch {
+  constructor(scene, material, geo, castShadow, receiveShadow, colored) {
+    this.colored = colored;
+    // Small to start with, doubled as needed (there are dozens of batches).
+    this.verts = 4096;
+    this.indices = geo.index ? 8192 : 0;
+    this.instances = 32;
+    this.mesh = new THREE.BatchedMesh(this.instances, this.verts, this.indices || undefined, material);
+    this.mesh.frustumCulled = false; // its own bounds go stale as people walk: cull per instance
+    this.mesh.perObjectFrustumCulled = true;
+    this.mesh.castShadow = castShadow;
+    this.mesh.receiveShadow = receiveShadow;
+    this.mesh.raycast = () => {};
+    this.mesh.name = 'batch:' + (material.name || material.type);
+    this.mesh.renderOrder = 0;
+    this.mesh.userData.batch = true;
+    this.mesh.matrixAutoUpdate = false;
+    this.used = 0; // vertices reserved so far
+    this.usedIdx = 0;
+    this.free = []; // geometry ids no longer used, kept as reusable slots
+    this.geos = new Map(); // source geometry -> { id, refs, pv, nv, reserved }
+    this.live = 0;
+    scene.add(this.mesh);
+  }
+
+  grow(verts, indices) {
+    const m = this.mesh;
+    let v = this.verts, i = this.indices;
+    while (v < this.used + verts) v *= 2;
+    while (this.indices && i < this.usedIdx + indices) i *= 2;
+    if (v !== this.verts || i !== this.indices) {
+      m.setGeometrySize(v, this.indices ? i : v * 2);
+      this.verts = v; this.indices = i;
+    }
+  }
+
+  // A slot for this geometry: a shared one already in, a free one big
+  // enough, or a new one.
+  acquire(geo) {
+    let rec = this.geos.get(geo);
+    if (rec) { rec.refs++; return rec; }
+    const n = geo.attributes.position.count, ni = geo.index ? geo.index.count : 0;
+    let best = -1;
+    for (let k = 0; k < this.free.length; k++) {
+      const f = this.free[k];
+      if (f.reserved >= n && f.reservedIdx >= ni && (best < 0 || f.reserved < this.free[best].reserved)) best = k;
+    }
+    if (best >= 0) {
+      const f = this.free.splice(best, 1)[0];
+      this.mesh.setGeometryAt(f.id, geo);
+      rec = { id: f.id, reserved: f.reserved, reservedIdx: f.reservedIdx };
+    } else {
+      const reserved = bucket(n), reservedIdx = ni ? bucket(ni) : 0;
+      this.grow(reserved, reservedIdx);
+      const id = this.mesh.addGeometry(geo, reserved, ni ? reservedIdx : -1);
+      this.used += reserved; this.usedIdx += reservedIdx;
+      rec = { id, reserved, reservedIdx };
+    }
+    rec.refs = 1;
+    rec.pv = geo.attributes.position.version;
+    rec.nv = geo.attributes.normal ? geo.attributes.normal.version : 0;
+    rec.geo = geo;
+    this.geos.set(geo, rec);
+    return rec;
+  }
+
+  release(geo) {
+    const rec = this.geos.get(geo);
+    if (!rec || --rec.refs > 0) return;
+    this.geos.delete(geo);
+    this.free.push({ id: rec.id, reserved: rec.reserved, reservedIdx: rec.reservedIdx });
+  }
+
+  addInstance(geoId) {
+    const m = this.mesh;
+    if (this.live >= this.instances) {
+      this.instances *= 2;
+      m.setInstanceCount(this.instances);
+    }
+    this.live++;
+    return m.addInstance(geoId);
+  }
+
+  removeInstance(id) {
+    this.mesh.deleteInstance(id);
+    this.live--;
+  }
+}
+
+export class Batcher {
+  constructor(scene) {
+    this.scene = scene;
+    this.materials = new Set(); // allowed even with a patched shader
+    this.excluded = []; // lists of objects that must keep drawing themselves
+    this.batches = new Map();
+    this.entries = new Map(); // source mesh -> entry
+    this.list = []; // the same entries, for a fast loop
+    this.templates = new Map(); // batchGroup -> white copy of the material
+    this.mirrors = new WeakMap(); // geometry -> mirrored copy
+    this.frame = 0;
+    this.enabled = true;
+    this.onDispose = (e) => this.dropGeometry(e.target);
+  }
+
+  allow(...mats) { for (const m of mats) if (m) this.materials.add(m); }
+  exclude(list) { this.excluded.push(list); }
+
+  // A material that can be drawn by a batch at all.
+  plain(m) {
+    if (!m || Array.isArray(m) || m.transparent || m.isShaderMaterial || !m.isMeshStandardMaterial && !m.isMeshBasicMaterial && !m.isMeshLambertMaterial && !m.isMeshPhongMaterial) return false;
+    if (this.materials.has(m)) return true;
+    if (own(m, 'onBeforeCompile') || own(m, 'customProgramCacheKey')) return false;
+    return !(m.transmission > 0);
+  }
+
+  meshOk(o) {
+    if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.noBatch) return false;
+    if (o.renderOrder !== 0 || o.frustumCulled === false || o.customDepthMaterial || o.customDistanceMaterial) return false;
+    if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return false;
+    const g = o.geometry;
+    if (!g || !g.attributes.position || g.groups.length > 1 || Object.keys(g.morphAttributes).length) return false;
+    if (g.drawRange.start !== 0 || g.drawRange.count !== Infinity || g.attributes.tangent) return false;
+    for (const l of this.excluded) if (l.includes(o) || l.includes(o.parent)) return false;
+    return this.plain(o.material);
+  }
+
+  groupOf(m) { return m.userData.batchGroup || null; }
+
+  batchFor(mesh, geo) {
+    const m = mesh.material, group = this.groupOf(m);
+    const key = `${group || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
+    let b = this.batches.get(key);
+    if (!b) {
+      let mat = m;
+      if (group) {
+        mat = this.templates.get(group);
+        if (!mat) { mat = m.clone(); mat.color.set(0xffffff); this.templates.set(group, mat); }
+      }
+      b = new Batch(this.scene, mat, geo, mesh.castShadow, mesh.receiveShadow, !!group);
+      this.batches.set(key, b);
+    }
+    return b;
+  }
+
+  // What is on screen gets picked up; hidden things (interiors) wait until
+  // they show.
+  scan() {
+    const found = [], count = new Map();
+    this.scene.traverseVisible((o) => {
+      if (this.entries.has(o) || o.layers.mask === 0 || !this.meshOk(o)) return;
+      found.push(o);
+      const k = this.groupOf(o.material) || o.material;
+      count.set(k, (count.get(k) || 0) + 1);
+    });
+    for (const e of this.list) {
+      const k = this.groupOf(e.mat) || e.mat;
+      count.set(k, (count.get(k) || 0) + 1);
+    }
+    for (const o of found) {
+      const m = o.material;
+      if (this.materials.has(m) || (count.get(this.groupOf(m) || m) || 0) >= AUTO_MIN) this.track(o);
+    }
+  }
+
+  track(o) {
+    const src = o.geometry;
+    const flip = o.matrixWorld.determinant() < 0;
+    let geo = src;
+    if (flip) {
+      geo = this.mirrors.get(src);
+      if (!geo) { geo = mirrored(src); this.mirrors.set(src, geo); }
+    }
+    const b = this.batchFor(o, geo);
+    let rec;
+    try { rec = b.acquire(geo); } catch (e) { o.userData.noBatch = true; return; }
+    const inst = b.addInstance(rec.id);
+    if (!src.hasEventListener('dispose', this.onDispose)) src.addEventListener('dispose', this.onDispose);
+    const e = {
+      o, batch: b, geo, src, flip, inst, mat: o.material, cs: o.castShadow, away: 0, mask: o.layers.mask, vis: true,
+      pv: src.attributes.position.version, nv: src.attributes.normal ? src.attributes.normal.version : 0,
+      last: new Float64Array(16).fill(NaN), at: this.list.length,
+    };
+    this.entries.set(o, e);
+    this.list.push(e);
+    o.layers.mask = 0; // drawn by the batch now
+  }
+
+  untrack(o, e, restore = true) {
+    e.batch.removeInstance(e.inst);
+    e.batch.release(e.geo);
+    if (restore) o.layers.mask = e.mask;
+    this.entries.delete(o);
+    const l = this.list, last = l.pop();
+    if (last !== e) { l[e.at] = last; last.at = e.at; }
+  }
+
+  dropGeometry(geo) {
+    for (const e of this.list.slice()) if (e.src === geo) this.untrack(e.o, e);
+    geo.removeEventListener('dispose', this.onDispose);
+    const mg = this.mirrors.get(geo);
+    if (mg) { mg.dispose(); this.mirrors.delete(geo); }
+  }
+
+  // Once per frame, after the scene's matrices were updated.
+  sync() {
+    if (!this.enabled) return;
+    if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    const scene = this.scene, list = this.list;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i], o = e.o, b = e.batch, m = b.mesh;
+      // Changed material, geometry or shadow flag: let it draw itself.
+      if (o.material !== e.mat || o.geometry !== e.src || o.castShadow !== e.cs) { this.untrack(o, e); continue; }
+      // In the scene and visible all the way up?
+      let vis = o.visible, q = o.parent, inScene = false;
+      while (q) {
+        if (q === scene) { inScene = true; break; }
+        if (!q.visible) vis = false;
+        q = q.parent;
+      }
+      if (!inScene) {
+        vis = false;
+        if (++e.away > DETACHED_FRAMES) { this.untrack(o, e); continue; }
+      } else e.away = 0;
+      if (vis !== e.vis) { e.vis = vis; m.setVisibleAt(e.inst, vis); }
+      if (!vis) continue;
+      // Copy the matrix only when it moved (most of the city stands still).
+      const me = o.matrixWorld.elements, last = e.last;
+      let moved = false;
+      for (let k = 0; k < 16; k++) if (me[k] !== last[k]) { moved = true; break; }
+      if (moved) {
+        if ((o.matrixWorld.determinant() < 0) !== e.flip) { this.untrack(o, e); continue; } // picked up again next scan
+        for (let k = 0; k < 16; k++) last[k] = me[k];
+        m.setMatrixAt(e.inst, e.flip ? _m4.multiplyMatrices(o.matrixWorld, _flip) : o.matrixWorld);
+      }
+      if (b.colored) {
+        const c = o.material.color;
+        if (c.r !== e.cr || c.g !== e.cg || c.b !== e.cb) { e.cr = c.r; e.cg = c.g; e.cb = c.b; m.setColorAt(e.inst, c); }
+      }
+      // Dented bodywork: copy the new shape in.
+      const pa = e.src.attributes.position, na = e.src.attributes.normal;
+      if (pa.version !== e.pv || (na && na.version !== e.nv)) {
+        e.pv = pa.version; e.nv = na ? na.version : 0;
+        if (e.flip) { this.mirrors.delete(e.src); this.untrack(o, e); continue; } // re-mirrored at the next scan
+        const rec = b.geos.get(e.geo);
+        if (rec && pa.count <= rec.reserved) m.setGeometryAt(rec.id, e.geo);
+        else { this.untrack(o, e); o.userData.noBatch = true; }
+      }
+    }
+  }
+
+  // Back to one draw per mesh (debug / comparison).
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) for (const e of this.list.slice()) this.untrack(e.o, e);
+    for (const b of this.batches.values()) b.mesh.visible = on;
+  }
+
+  stats() {
+    let inst = 0, verts = 0;
+    for (const b of this.batches.values()) { inst += b.live; verts += b.verts; }
+    return { batches: this.batches.size, instances: inst, verts };
+  }
+}
