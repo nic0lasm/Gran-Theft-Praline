@@ -37,4 +37,4 @@ Options: `?webgl`, `?q=ultra|haute|basse`, `?cam=x,y,z,yaw,pitch`, `?brut` (phot
 Keys: ZQSD / WASD, Shift, Space, E (car), P (photo mode), F3 (stats).
 
 Credits: Métropole de Lyon, photomaillage 2023 (Licence Ouverte 2.0); ground
-textures from Poly Haven (CC0); shops © OpenStreetMap contributors (ODbL); JoltPhysics.js (MIT); 3d-tiles-renderer (Apache 2.0).
+textures from Poly Haven (CC0), leaves from ambientCG (CC0); shops © OpenStreetMap contributors (ODbL); JoltPhysics.js (MIT); 3d-tiles-renderer (Apache 2.0).

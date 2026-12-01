@@ -283,9 +283,14 @@ export async function createStreet(gfx, city) {
   });
   // The leaf cards keep their crown depth in the length of their normal.
   const leaves = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
-  const leafTex = texture(kit.foliageMat.map);
+  // Sprigs of photographed leaves (ambientCG LeafSet010, CC0), laid out like
+  // the drawn sprigs of the trees module.
+  const sprig = loader.load(`${import.meta.env.BASE_URL}textures/trees/platane_feuilles.png`);
+  sprig.colorSpace = THREE.SRGBColorSpace;
+  sprig.anisotropy = maxAniso;
+  const leafTex = texture(sprig);
   leaves.colorNode = vec4(leafTex.rgb.mul(normalGeometry.length().clamp(0, 1)), leafTex.a);
-  leaves.map = kit.foliageMat.map;
+  leaves.map = sprig;
   const bark = new THREE.MeshStandardNodeMaterial({ map: kit.trunkMat.map, roughness: 0.9 });
   const buckets = Array.from({ length: shapes }, () => []);
   trees.forEach((t, i) => buckets[(t.id ?? i) % shapes].push(t));
