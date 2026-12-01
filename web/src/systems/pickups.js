@@ -215,9 +215,12 @@ export class PickupSystem {
     };
     if (id === 'armurerie') {
       const items = [];
-      for (const w of [WEAPONS.pistol, WEAPONS.smg, WEAPONS.shotgun]) {
+      for (const w of [WEAPONS.pistol, WEAPONS.smg, WEAPONS.shotgun, WEAPONS.rifle, WEAPONS.sniper]) {
         if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, w.clip * 2)) });
         else items.push({ label: `Munitions : ${w.name} (+${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => { pl.ammo[w.id].reserve += w.ammoPack; }) });
+      }
+      for (const w of [WEAPONS.grenade, WEAPONS.molotov]) {
+        items.push({ label: `${w.name} (× ${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => pl.giveWeapon(w.id, w.ammoPack)) });
       }
       items.push({ label: 'Gilet pare-balles', price: 350, action: buy(350, () => { pl.armor = 100; }) });
       hud.shop("L'Arsenal du Rhône", 'Armes de marques fictives, paiement comptant, aucune question.', items);

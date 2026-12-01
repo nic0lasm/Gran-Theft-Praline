@@ -123,6 +123,8 @@ export class Audio {
     const v = 0.5 * distK;
     if (kind === 'shotgun') { this.noiseBurst(0.35, 1200, v * 1.3); this.tone(70, 0.2, v * 0.5, 'sine', 0, -40); }
     else if (kind === 'smg') { this.noiseBurst(0.09, 2500, v * 0.7); }
+    else if (kind === 'rifle') { this.noiseBurst(0.13, 2100, v * 0.9); this.tone(90, 0.08, v * 0.35, 'sine', 0, -40); }
+    else if (kind === 'sniper') { this.noiseBurst(0.55, 1500, v * 1.5); this.tone(55, 0.35, v * 0.6, 'sine', 0, -30); this.noiseBurst(1.2, 400, v * 0.35, 0.15); }
     else { this.noiseBurst(0.18, 1800, v); this.tone(110, 0.1, v * 0.4, 'sine', 0, -60); }
   }
   punch() { this.noiseBurst(0.08, 300, 0.35); }

@@ -121,7 +121,9 @@ export class Vehicle {
     const sx = Math.cos(this.heading), sz = -Math.sin(this.heading);
     let vF = this.vx * fx + this.vz * fz;
     let vS = this.vx * sx + this.vz * sz;
-    const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1);
+    // Burst tyres (spike strip): slower, slippery, pulls to the side.
+    const flat = this.flat ? 1 : 0;
+    const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1);
     const thr = controls.throttle;
     // Wet roads: tyres hold less and brakes bite later.
     const wetK = 1 - 0.3 * WEATHER.wet, brakeK = 1 - 0.25 * WEATHER.wet;
@@ -142,7 +144,8 @@ export class Vehicle {
     }
     vF -= vF * Math.abs(vF) * 0.0009 * dt; // air drag
     const speedK = Math.min(1, Math.abs(vF) / max);
-    const grip = (controls.handbrake ? 1.4 : d.grip * (1 - 0.35 * speedK)) * wetK;
+    const grip = (controls.handbrake ? 1.4 : d.grip * (1 - 0.35 * speedK)) * wetK * (flat ? 0.55 : 1);
+    if (flat && Math.abs(vF) > 3) this.spin += (Math.random() - 0.5 + this.flatPull) * 2.6 * dt * Math.min(1, Math.abs(vF) / 15);
     vS *= Math.exp(-grip * dt);
     const targetSteer = controls.steer * d.steer * (1 - 0.6 * speedK);
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8);
@@ -242,6 +245,14 @@ export class Vehicle {
     }
     if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
+    this.setFlat(false);
+  }
+
+  // Tyres burst by a spike strip (or put back on by a mechanic).
+  setFlat(on) {
+    this.flat = !!on;
+    this.flatPull = on ? (Math.random() < 0.5 ? -0.25 : 0.25) : 0;
+    for (const w of this.wheels || []) w.scale.set(1, on ? 0.72 : 1, on ? 0.72 : 1);
   }
 
   explode() {

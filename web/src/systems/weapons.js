@@ -9,9 +9,16 @@ export const WEAPONS = {
   fists: { id: 'fists', name: 'Poings', melee: true, dmg: 18, rate: 0.45, range: 1.6 },
   pistol: { id: 'pistol', name: 'Pistolet « Gone 9 »', dmg: 34, rate: 0.26, clip: 12, spread: 0.012, range: 90, sound: 'pistol', price: 400, ammoPrice: 60, ammoPack: 24 },
   smg: { id: 'smg', name: 'Pistolet-mitrailleur « Ficelle »', dmg: 17, rate: 0.085, clip: 32, spread: 0.035, range: 70, sound: 'smg', auto: true, price: 1600, ammoPrice: 120, ammoPack: 96 },
-  shotgun: { id: 'shotgun', name: 'Fusil à pompe « Bouchon »', dmg: 13, pellets: 8, rate: 0.85, clip: 6, spread: 0.09, range: 35, sound: 'shotgun', price: 2200, ammoPrice: 100, ammoPack: 18 },
+  shotgun: { id: 'shotgun', name: 'Fusil à pompe « Bouchon »', dmg: 13, pellets: 8, rate: 0.85, clip: 6, spread: 0.09, range: 35, sound: 'shotgun', price: 2200, ammoPrice: 100, ammoPack: 18, gun: 'long' },
+  rifle: { id: 'rifle', name: 'Carabine « Fourvière »', dmg: 26, rate: 0.11, clip: 30, spread: 0.014, range: 120, sound: 'rifle', auto: true, price: 3200, ammoPrice: 140, ammoPack: 90, gun: 'long', icon: '▬' },
+  sniper: { id: 'sniper', name: 'Fusil de précision « Crayon »', dmg: 120, rate: 1.15, clip: 5, spread: 0.0008, range: 240, sound: 'sniper', scope: true, price: 4800, ammoPrice: 150, ammoPack: 15, gun: 'sniper' },
+  grenade: { id: 'grenade', name: 'Grenade « Marron chaud »', throw: 'grenade', rate: 0.9, clip: 1, ammoPrice: 300, ammoPack: 5, gun: 'grenade' },
+  molotov: { id: 'molotov', name: 'Cocktail « Beaujolais »', throw: 'molotov', rate: 0.9, clip: 1, ammoPrice: 200, ammoPack: 5, gun: 'molotov' },
 };
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun'];
+WEAPONS.smg.gun = 'smg';
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov'];
+// Guns that take magazines (the ammo crate and Marcel refill these).
+export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw);
 
 
 export class WeaponSystem {
@@ -87,7 +94,9 @@ export class WeaponSystem {
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
       const head = hit.point.y > 1.55;
+      const was = hit.target.dead;
       hit.target.damage(dmg * (head ? 2.5 : 1), from);
+      if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'prop' || hit.kind === 'product' || hit.kind === 'camera') {
       g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {
@@ -96,7 +105,7 @@ export class WeaponSystem {
     } else if (hit.kind === 'vehicle') {
       g.effects.sparks(hit.point, 0xffe0a0, 4);
       const v = hit.target;
-      if (from === 'player') v.lastHitBy = 'player';
+      if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
       if (from === 'player') {
         if (v.police) g.police.crime(3, v.x, v.z, 'cop');
@@ -122,6 +131,10 @@ export class WeaponSystem {
     }
     const w = WEAPONS[pl.weapon];
     const wantFire = w.auto ? input.firing() : (input.clicked & 1) !== 0;
+    if (w.throw) {
+      if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.throwHeld(w); }
+      return;
+    }
     if (input.hit('KeyR') && !w.melee) this.reload();
     if (!wantFire || this.cd > 0) return;
     this.cd = w.rate;
@@ -166,7 +179,7 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = w.id === 'shotgun' ? 1.6 : 1.1;
+    this.reloadT = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
     this.game.audio.door();
   }
 
@@ -225,7 +238,7 @@ export class WeaponSystem {
       g.effects.tracer(m, end, 0xfff0c0);
     } else g.effects.tracer(o, end, 0xfff0c0);
     const dp = dist(shooter.x, shooter.z, g.player.x, g.player.z);
-    g.audio.gunshot('pistol', Math.max(0.15, 1 - dp / 80));
+    g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80));
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);
       hit.target.damage(14);

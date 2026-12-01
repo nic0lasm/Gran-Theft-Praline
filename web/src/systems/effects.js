@@ -5,6 +5,29 @@ import * as THREE from 'three';
 import { rand } from '../util.js';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+const _ember = new THREE.Color(0x7a2a08);
+
+// Soft round sprite textures: a glow for flames, a lumpy puff for smoke.
+function softTexture(puff) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const blob = (cx, cy, r, a) => {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(255,255,255,${a})`);
+    g.addColorStop(0.45, `rgba(255,255,255,${a * 0.55})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  };
+  if (puff) {
+    blob(32, 32, 26, 0.6);
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; blob(32 + Math.cos(a) * 11, 32 + Math.sin(a) * 11, 13 + (i % 3) * 3, 0.35); }
+  } else blob(32, 32, 31, 1);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export class Effects {
   constructor(scene) {
@@ -18,6 +41,15 @@ export class Effects {
     this.boom = new THREE.PointLight(0xff8030, 0, 40, 2);
     scene.add(this.boom);
     this.boomT = 0;
+    this.glowTex = softTexture(false);
+    this.puffTex = softTexture(true);
+  }
+
+  // A camera-facing soft particle.
+  sprite(color, opacity, additive, puff = false) {
+    const mat = new THREE.SpriteMaterial({ map: puff ? this.puffTex : this.glowTex, color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    mat.rotation = rand() * Math.PI * 2;
+    return new THREE.Sprite(mat);
   }
 
   // Tyre marks: a ring buffer of dark strips lying on the road, each one
@@ -47,14 +79,14 @@ export class Effects {
 
   // Light grey tyre smoke.
   tyreSmoke(pos) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.35, depthWrite: false, roughness: 1 });
-    const m = new THREE.Mesh(this.puffGeo, mat);
+    const m = this.sprite(0xdedede, 0.4, false, true), mat = m.material;
     m.position.copy(pos);
-    const vy = rand.range(0.3, 0.8);
+    const vy = rand.range(0.3, 0.8), rot = rand.range(-0.6, 0.6);
     this.add(m, 1.4, (it, k, dt) => {
       m.position.y += vy * dt;
-      m.scale.setScalar(0.5 + (1 - k) * 2.4);
-      mat.opacity = 0.35 * k;
+      m.scale.setScalar(0.9 + (1 - k) * 3.6);
+      mat.opacity = 0.4 * k;
+      mat.rotation += rot * dt;
     });
   }
 
@@ -88,31 +120,48 @@ export class Effects {
   blood(pos) { this.sparks(pos, 0x8a1010, 5); }
 
   smoke(pos, dark = 0.4, size = 1) {
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(dark, dark, dark), transparent: true, opacity: 0.55, depthWrite: false, roughness: 1 });
-    const m = new THREE.Mesh(this.puffGeo, mat);
+    const m = this.sprite(new THREE.Color(dark, dark, dark), 0.6, false, true), mat = m.material;
     m.position.copy(pos);
-    const vy = rand.range(1.2, 2.4), drift = new THREE.Vector3(rand.range(-0.4, 0.4), 0, rand.range(-0.4, 0.4));
-    this.add(m, 1.8, (it, k, dt) => {
+    const vy = rand.range(1.2, 2.4), drift = new THREE.Vector3(rand.range(-0.4, 0.4), 0, rand.range(-0.4, 0.4)), rot = rand.range(-0.5, 0.5);
+    this.add(m, 2.2, (it, k, dt) => {
       m.position.y += vy * dt;
       m.position.addScaledVector(drift, dt);
-      m.scale.setScalar(size * (0.6 + (1 - k) * 2.2));
-      mat.opacity = 0.55 * k;
+      m.scale.setScalar(size * (1.1 + (1 - k) * 3.4));
+      mat.opacity = 0.6 * Math.min(1, k * 1.5);
+      mat.rotation += rot * dt;
     });
   }
 
+  // A tongue of flame: additive glow that rises, shrinks and darkens to embers.
   fire(pos) {
-    const mat = new THREE.MeshBasicMaterial({ color: rand() < 0.5 ? 0xff7a1a : 0xffc23a, transparent: true, opacity: 0.9, depthWrite: false });
-    const m = new THREE.Mesh(this.puffGeo, mat);
+    const m = this.sprite(rand() < 0.5 ? 0xff6a12 : 0xffaa2a, 0.95, true), mat = m.material;
     m.position.copy(pos);
-    this.add(m, 0.6, (it, k, dt) => { m.position.y += 2.5 * dt; m.scale.setScalar(0.4 + k * 0.8); mat.opacity = k; });
+    const s0 = rand.range(0.75, 1.25), rot = rand.range(-2, 2), vy = rand.range(1.8, 2.8);
+    this.add(m, 0.65, (it, k, dt) => {
+      m.position.y += vy * dt;
+      m.scale.set(s0 * (0.45 + k * 0.85), s0 * (0.6 + k * 1.1), 1);
+      mat.opacity = Math.min(1, k * 1.4) * 0.95;
+      mat.rotation += rot * dt;
+      mat.color.lerp(_ember, dt * 2);
+    });
   }
 
   explosion(pos) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 1, depthWrite: false });
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), mat);
-    m.position.copy(pos);
-    this.add(m, 0.7, (it, k) => { m.scale.setScalar(1 + (1 - k) * 7); mat.opacity = k; });
-    for (let i = 0; i < 12; i++) this.smoke(pos.clone().add(new THREE.Vector3(rand.range(-2, 2), rand.range(0, 2), rand.range(-2, 2))), 0.15, 2);
+    // Fireball: a white-hot core and orange lobes thrown outwards.
+    for (let i = 0; i < 16; i++) {
+      const core = i < 4;
+      const m = this.sprite(core ? 0xfff2c8 : rand() < 0.5 ? 0xff7a1a : 0xffb040, 1, true), mat = m.material;
+      const dir = new THREE.Vector3(rand.range(-1, 1), rand.range(0.15, 1), rand.range(-1, 1)).normalize();
+      const sp = core ? rand.range(0.5, 1.5) : rand.range(4, 9), s0 = core ? rand.range(5, 7) : rand.range(2.5, 4.5);
+      m.position.copy(pos);
+      this.add(m, core ? 0.35 : rand.range(0.5, 0.85), (it, k, dt) => {
+        m.position.addScaledVector(dir, sp * dt * k);
+        m.scale.setScalar(s0 * (0.45 + (1 - k) * 1.1));
+        mat.opacity = Math.min(1, k * 1.7);
+        mat.color.lerp(_ember, dt * 1.5);
+      });
+    }
+    for (let i = 0; i < 14; i++) this.smoke(pos.clone().add(new THREE.Vector3(rand.range(-2, 2), rand.range(0, 2.5), rand.range(-2, 2))), 0.1, 2.2);
     this.sparks(pos, 0xffb040, 20);
     this.boom.position.copy(pos).setY(3);
     this.boom.intensity = 400;
@@ -125,7 +174,7 @@ export class Effects {
       it.life -= dt;
       if (it.life <= 0) {
         this.scene.remove(it.obj);
-        if (it.obj.geometry && it.obj.geometry !== this.puffGeo && it.obj.geometry !== this.sparkGeo) it.obj.geometry.dispose();
+        if (it.obj.geometry && !it.obj.isSprite && it.obj.geometry !== this.puffGeo && it.obj.geometry !== this.sparkGeo) it.obj.geometry.dispose();
         if (it.obj.material) it.obj.material.dispose();
         this.items.splice(i, 1);
         continue;

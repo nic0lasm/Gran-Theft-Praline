@@ -232,7 +232,7 @@ export class Player {
       this.h.root.visible = true;
     }
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
-    for (let k = 1; k <= 4; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) this.weapon = id; }
+    for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
     if (this.vehicle) this.updateDriving(dt);
     else this.updateOnFoot(dt);
   }
@@ -359,6 +359,7 @@ export class Player {
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
     this.h.gun.visible = !w.melee;
+    this.h.setGun(w.gun || 'pistol');
     if (aiming) anim = 'aim';
     if (this.punchT > 0) anim = 'punch';
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
@@ -385,10 +386,12 @@ export class CameraRig {
   update(dt) {
     const g = this.game, pl = g.player, input = g.input;
     const look = input.look();
+    const scoped = !!(g.combat && g.combat.scoped);
+    const sens = scoped ? 0.28 : 1;
     if (Math.abs(look.dx) + Math.abs(look.dy) > 0.0001) this.lookTimer = 1.6;
     this.lookTimer -= dt;
-    this.yaw -= look.dx;
-    this.pitch = clamp(this.pitch + look.dy, -0.6, 1.2);
+    this.yaw -= look.dx * sens;
+    this.pitch = clamp(this.pitch + look.dy * sens, -0.6, 1.2);
     let target, d, height, side = 0, fov = 62;
     if (pl.vehicle) {
       const v = pl.vehicle;
@@ -409,14 +412,15 @@ export class CameraRig {
       side = aiming ? 0.75 : 0.35;
       height = 1.55;
       fov = aiming ? 50 : 62;
+      if (scoped) { d = 0.1; side = 0.12; height = 1.62; fov = 13; }
       if (ph && !ph.selfie) { d = 0.12; side = 0; height = 1.66; fov = ph.zoom; }
       else if (ph) { d = 0.95; side = -0.12; height = 1.6; fov = Math.max(ph.zoom, 50); this.pitch = clamp(this.pitch, -0.25, 0.45); }
       target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
       if (pl.dead) { d = 6; this.yaw += dt * 0.3; }
       // Through the lens, the player's own body is out of the picture.
-      const hide = !!(ph && !ph.selfie);
+      const hide = !!(ph && !ph.selfie) || scoped;
       if (hide !== !!this.hidPlayer) { pl.h.root.visible = !hide; this.hidPlayer = hide; }
-      if (ph) { this.dist = d; this.fov = fov; }
+      if (ph || scoped) { this.dist = d; this.fov = fov; }
     }
     this.dist = lerp(this.dist, d, Math.min(1, dt * 6));
     this.fov = lerp(this.fov, fov, Math.min(1, dt * 5));
@@ -438,7 +442,14 @@ export class CameraRig {
       cam.position.y += (Math.random() - 0.5) * this.shake;
     }
     if (g.interior) cam.position.y = Math.min(cam.position.y, g.interior.B.H - 0.35);
-    cam.lookAt(ox, target.y + (pl.vehicle ? 0.4 : 0.1), oz);
+    if (scoped) cam.lookAt(ox - dirX * 30, cam.position.y - sp * 30, oz - dirZ * 30);
+    else cam.lookAt(ox, target.y + (pl.vehicle ? 0.4 : 0.1), oz);
+    // Through the scope, the rifle breathes (hold Shift to steady it).
+    if (scoped) {
+      const k = input.sprint() ? 0.15 : 1;
+      cam.rotation.x += Math.sin(g.time * 0.83) * 0.0028 * k;
+      cam.rotation.y += Math.sin(g.time * 0.57 + 1) * 0.0034 * k;
+    }
     // A glass too many: the view sways.
     if (this.drunk > 0) {
       this.drunk -= dt;

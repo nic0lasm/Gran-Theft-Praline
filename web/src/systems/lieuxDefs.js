@@ -12,7 +12,7 @@ import { chair, shelf, propGroup, hangGarment, revealPralines, laptop, coffeeCup
 import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos, pastryTray } from './quartierDefs.js';
 import { flatFront, sleepAt, onSeat, cat, walkCat } from './appartDefs.js';
 import { MISSIONS } from './missions.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, GUNS } from './weapons.js';
 
 const PRALINES = 20; // as in pickups.js
 
@@ -256,7 +256,7 @@ function wardrobeMenu(s) {
 function ammoCrate(s) {
   const g = s.game, pl = g.player;
   if (s.flags.ammoAt && g.time - s.flags.ammoAt < 240) { g.hud.toast('La caisse de munitions est vide. Votre fournisseur repasse dans quelques minutes.'); return; }
-  const guns = ['pistol', 'smg', 'shotgun'].filter((id) => pl.hasWeapon(id));
+  const guns = GUNS.filter((id) => pl.hasWeapon(id));
   if (!guns.length) { g.hud.toast('Le râtelier est vide : achetez une arme à l’Arsenal du Rhône, la caisse de munitions fera le reste.'); return; }
   s.doAction('Vous remplissez vos chargeurs…', 2.5, () => {
     s.flags.ammoAt = g.time;
@@ -1050,6 +1050,7 @@ function arsenal() {
       B.act({ x: -4.5, z: 7.4, r: 0.8, label: 'Nettoyer votre arme à l’établi', act: (s) => {
         const g = s.game, pl = g.player, w = pl.weapon;
         if (!pl.hasWeapon(w) || w === 'fists') { g.hud.toast('Marcel : « Tu nettoies quoi, tes poings ? Sors une arme. »'); return; }
+        if (WEAPONS[w].throw) { g.hud.toast('Marcel : « Ça, ça ne se nettoie pas. Range-moi ça tout doucement. »'); return; }
         if (s.flags.cleanAt && g.time - s.flags.cleanAt < 180) { g.hud.toast('Elle brille déjà comme un sou neuf.'); return; }
         s.doAction('Démontage, écouvillon, huile…', 4, () => { s.flags.cleanAt = g.time; pl.ammo[w].reserve += WEAPONS[w].clip; g.hud.toast(`Arme nettoyée. Marcel, bon prince, vous offre un chargeur (${WEAPONS[w].name}).`); }, { anim: 'work', heading: -Math.PI / 2 });
       } });

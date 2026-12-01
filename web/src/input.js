@@ -105,8 +105,8 @@ export class Input {
     if (this.pad && Math.abs(this.pad.axes[0]) > 0.12) s -= this.pad.axes[0];
     return Math.max(-1, Math.min(1, s));
   }
-  aiming() { if (this.block) return false; return (this.buttons & 4) !== 0 || (this.pad && this.pad.buttons[6]?.pressed && !this.inCar); }
-  firing() { if (this.block) return false; return (this.buttons & 1) !== 0 || (this.pad && this.pad.buttons[7]?.pressed && !this.inCar); }
+  aiming() { if (this.block || this.wheelOpen) return false; return (this.buttons & 4) !== 0 || (this.pad && this.pad.buttons[6]?.pressed && !this.inCar); }
+  firing() { if (this.block || this.wheelOpen) return false; return (this.buttons & 1) !== 0 || (this.pad && this.pad.buttons[7]?.pressed && !this.inCar); }
   sprint() { return this.key('ShiftLeft') || this.key('ShiftRight') || this.key('pad:ShiftLeft'); }
   action(code) { return this.hit(code); }
 

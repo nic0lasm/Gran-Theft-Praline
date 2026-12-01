@@ -440,6 +440,13 @@ export class Humanoid {
     this.umbrella.visible = true;
   }
 
+  // Swap what the right hand holds: 'pistol' | 'smg' | 'long' | 'sniper' | 'grenade' | 'molotov'.
+  setGun(kind) {
+    if (this.gunKind === kind) return;
+    this.gunKind = kind;
+    this.gun.geometry = gunGeo(kind);
+  }
+
   // speed m/s; state: 'idle' | 'walk' | 'run' | 'aim' | 'hands' | 'dead' | 'punch' | 'phone' | 'sit' | 'work' | 'crouch'
   // | 'lift' (dumbbell curls) | 'box' (jabs) | 'bench' (bench press, lying) | 'pullup' (hanging from a bar)
   animate(dt, speed, state, punchT = 0) {
@@ -598,6 +605,51 @@ function phoneMesh() {
   return m;
 }
 
+// Other weapons in the hand, same axes as the pistol (barrel along −y, top +z).
+const GUN_GEOS = {};
+function gunGeo(kind) {
+  if (GUN_GEOS[kind]) return GUN_GEOS[kind];
+  const B = BASE, k = 0x1b1b1b, k2 = 0x2a2a2a;
+  const long = (len, extra = []) => mergeGeometries([
+    part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),
+    part(B.box, k, 0, 0.1, 0.035, 0.035, 0.2, 0.075),
+    part(B.box, k2, 0, -0.14, 0.05, 0.045, 0.3, 0.07),
+    part(B.box, k, 0, -0.1, -0.03, 0.028, 0.07, 0.11),
+    part(B.cyl, 0x0d0d0d, 0, -0.3 - len / 2, 0.06, 0.012, len, 0.012),
+    ...extra,
+  ]);
+  if (kind === 'smg') {
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),
+      part(B.box, k2, 0, -0.1, 0.045, 0.04, 0.24, 0.06),
+      part(B.box, k, 0, -0.06, -0.04, 0.025, 0.045, 0.13),
+      part(B.cyl, 0x0d0d0d, 0, -0.26, 0.05, 0.01, 0.08, 0.01),
+    ]);
+  } else if (kind === 'long') GUN_GEOS[kind] = long(0.26);
+  else if (kind === 'sniper') {
+    GUN_GEOS[kind] = long(0.42, [
+      part(B.cyl, 0x111111, 0, -0.14, 0.11, 0.022, 0.2, 0.022),
+      part(B.cyl, 0x3a5a7a, 0, -0.245, 0.11, 0.018, 0.01, 0.018),
+    ]);
+  } else if (kind === 'grenade') {
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.sphereLo, 0x4a5a2a, 0, -0.06, 0.03, 0.045, 0.055, 0.045),
+      part(B.box, 0x8a8a8a, 0, -0.01, 0.06, 0.012, 0.05, 0.012),
+      part(B.cyl, 0xb0b0b0, 0.025, -0.0, 0.055, 0.012, 0.004, 0.012, 0, 0, Math.PI / 2),
+    ]);
+  } else if (kind === 'molotov') {
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.cyl, 0x2f5a2a, 0, -0.08, 0.03, 0.035, 0.17, 0.035),
+      part(B.cyl, 0x2f5a2a, 0, -0.2, 0.03, 0.014, 0.07, 0.014),
+      part(B.sphereLo, 0xff8a2a, 0, -0.25, 0.03, 0.022, 0.035, 0.022),
+    ]);
+  } else {
+    gunMesh();
+    GUN_GEOS[kind] = GUN_GEO;
+  }
+  return GUN_GEOS[kind];
+}
+
 let GUN_GEO = null;
 function gunMesh() {
   if (!GUN_GEO) {
@@ -611,5 +663,6 @@ function gunMesh() {
   }
   const m = new THREE.Mesh(GUN_GEO, BODY_MAT);
   m.castShadow = true;
+  m.userData.shared = true; // cached geometries, never disposed with a body
   return m;
 }

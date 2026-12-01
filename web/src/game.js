@@ -11,6 +11,7 @@ import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { WeaponSystem } from './systems/weapons.js';
+import { CombatSystem } from './systems/combat.js';
 import { PickupSystem } from './systems/pickups.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
@@ -100,6 +101,7 @@ export class Game {
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
+    this.combat = new CombatSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
     this.interior = null;
@@ -246,7 +248,9 @@ export class Game {
         pl.dead = false;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
+        pl.burnT = 0;
         this.police.reset();
+        this.combat.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
         this.persist();
@@ -388,7 +392,7 @@ export class Game {
       else if (input.hit('KeyM') && !this.hud.shopOpen) this.hud.toggleMap();
       else if (input.hit('Escape') && this.hud.mapOpen) this.hud.toggleMap();
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
-      if (!this.paused) this.update(dt);
+      if (!this.paused) this.update(dt * this.combat.timeScale);
     }
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
@@ -400,6 +404,7 @@ export class Game {
     this.time += dt;
     if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
     this.phone.preUpdate(dt);
+    this.combat.preUpdate();
     // Wanted blip on bodies: subsystems.
     if (!this.attractions.riding) this.player.update(dt);
     if (!this.interior) {
@@ -408,6 +413,7 @@ export class Game {
     }
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
+    this.combat.update(dt);
     this.pickups.update(dt);
     if (!this.interior) this.missions.update(dt);
     this.interiors.update(dt);

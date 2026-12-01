@@ -1,0 +1,637 @@
+// Combat on top of the guns: thrown grenades and Molotov cocktails, blasts
+// and fires, the weapon wheel (hold Tab, the world slows down), the sniper
+// scope, hit markers, and the police's roadblocks with spike strips.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { T } from '../world/grid.js';
+import { Vehicle } from '../entities/vehicle.js';
+import { Ped } from './peds.js';
+import { Driver } from './traffic.js';
+import { WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { rand, dist, clamp } from '../util.js';
+
+// Weapon silhouettes for the wheel (viewBox 0 0 48 24, filled).
+const ICONS = {
+  fists: 'M13 9h20a4 4 0 0 1 4 4v5a5 5 0 0 1-5 5H17a6 6 0 0 1-6-6v-6a2 2 0 0 1 2-2zM14 8V5a2 2 0 0 1 4 0v3zM19 8V4a2 2 0 0 1 4 0v4zM24 8V4a2 2 0 0 1 4 0v4zM29 8V5a2 2 0 0 1 4 0v3z',
+  pistol: 'M8 6h28v5H22l-2 10h-7l2-10H8z',
+  smg: 'M4 6h34v5h-9v3h-4v-3h-6l-2 9h-7l2-9H4zM20 11h4v9h-4z',
+  shotgun: 'M2 8h44v4H22l-6 8H6l6-8H2zM26 12h10v3H26z',
+  rifle: 'M2 7h20l4-2h4v2h16v3H30v2h-4v7h-4v-7h-4l-3 7H8l3-7H2z',
+  sniper: 'M2 9h22l3-2h19v3H31v2h-4v7h-4v-7h-4l-3 7H9l3-7H2zM16 2h14v4H16z',
+  grenade: 'M24 6a8 9 0 1 1-0.1 0zM21 2h6v4h-6zM27 3h6v2h-6z',
+  molotov: 'M21 9h6v3l3 4v8H18v-8l3-4zM22 1c3 2 2 4 0 6c3-1 4-4 0-6z',
+};
+
+const GRAV = 13;
+const _v = new THREE.Vector3();
+
+// Shared meshes for what flies through the air.
+let PROJ = null;
+function projectileMeshes() {
+  if (PROJ) return PROJ;
+  const grenade = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshStandardMaterial({ color: 0x4a5a2a, roughness: 0.6 }));
+  grenade.scale.set(1, 1.2, 1);
+  const bottleGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.045, 0.045, 0.2, 10).translate(0, 0, 0),
+    new THREE.CylinderGeometry(0.017, 0.03, 0.08, 8).translate(0, 0.14, 0),
+  ]);
+  const bottle = new THREE.Mesh(bottleGeo, new THREE.MeshStandardMaterial({ color: 0x2f5a2a, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.85 }));
+  const rag = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+  rag.position.y = 0.2;
+  bottle.add(rag);
+  PROJ = { grenade, bottle };
+  return PROJ;
+}
+
+// Scorch mark texture (radial soot).
+let SCORCH = null;
+function scorchTexture() {
+  if (SCORCH) return SCORCH;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(10,8,6,0.95)');
+  gr.addColorStop(0.55, 'rgba(20,16,12,0.7)');
+  gr.addColorStop(1, 'rgba(20,16,12,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 40; i++) {
+    const a = rand() * Math.PI * 2, r = 20 + rand() * 40;
+    x.fillStyle = `rgba(8,6,4,${0.2 + rand() * 0.4})`;
+    x.beginPath(); x.arc(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 2 + rand() * 6, 0, Math.PI * 2); x.fill();
+  }
+  SCORCH = new THREE.CanvasTexture(c);
+  SCORCH.colorSpace = THREE.SRGBColorSpace;
+  return SCORCH;
+}
+
+// Spike strip: a hinged bar with a row of teeth.
+let SPIKE = null;
+function spikeGeos() {
+  if (SPIKE) return SPIKE;
+  const teeth = [];
+  for (let i = 0; i < 28; i++) {
+    const g = new THREE.ConeGeometry(0.03, 0.09, 5);
+    g.translate(-3.4 + i * 0.25, 0.07, (i % 2 ? 0.08 : -0.08));
+    teeth.push(g);
+  }
+  SPIKE = {
+    bar: new THREE.BoxGeometry(7, 0.04, 0.4),
+    teeth: mergeGeometries(teeth),
+    barMat: new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.7, metalness: 0.4 }),
+    teethMat: new THREE.MeshStandardMaterial({ color: 0xc8c8c8, roughness: 0.3, metalness: 0.8 }),
+  };
+  return SPIKE;
+}
+
+export class CombatSystem {
+  constructor(game) {
+    this.game = game;
+    this.projectiles = [];
+    this.fires = [];
+    this.scorches = [];
+    this.blocks = [];
+    this.timeScale = 1;
+    this.wheelOpen = false;
+    this.sel = -1;
+    this.selV = { x: 0, y: 0 };
+    this.hitT = 0;
+    this.rbCd = 25;
+    this.scoped = false;
+    // One light for the nearest fire (created up front: adding lights later
+    // recompiles every material).
+    this.fireLight = new THREE.PointLight(0xff7a2a, 0, 16, 2);
+    game.scene.add(this.fireLight);
+    const $ = (id) => document.getElementById(id);
+    this.el = { wheel: $('wheel'), hit: $('hitmark'), scope: $('scope') };
+    this.slots = [];
+    if (this.el.wheel) this.buildWheel();
+  }
+
+  reset() {
+    for (const p of this.projectiles) p.mesh.removeFromParent();
+    for (const f of this.fires) f.done = true;
+    for (const b of this.blocks) this.removeBlock(b);
+    this.projectiles = []; this.fires = []; this.blocks = [];
+    this.fireLight.intensity = 0;
+    if (this.wheelOpen) this.closeWheel(false);
+  }
+
+  // ---- Weapon wheel ------------------------------------------------------
+  buildWheel() {
+    const w = this.el.wheel;
+    const ns = 'http://www.w3.org/2000/svg';
+    WEAPON_ORDER.forEach((id) => {
+      const d = document.createElement('div');
+      d.className = 'slot';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 48 24');
+      svg.setAttribute('width', '48'); svg.setAttribute('height', '24');
+      svg.setAttribute('class', 'ic');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', ICONS[id] || ICONS.pistol);
+      path.setAttribute('fill', 'currentColor');
+      svg.appendChild(path);
+      const label = document.createElement('div');
+      label.className = 'lb';
+      d.append(svg, label);
+      w.appendChild(d);
+      this.slots.push({ id, el: d, label });
+    });
+    this.hubName = w.querySelector('.hub .name');
+    this.hubAmmo = w.querySelector('.hub .ammo');
+  }
+
+  ammoText(id) {
+    const w = WEAPONS[id], inv = this.game.player.ammo[id];
+    if (w.melee) return '';
+    if (!inv) return '—';
+    return w.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}`;
+  }
+
+  openWheel() {
+    const g = this.game, pl = g.player;
+    this.wheelOpen = true;
+    this.selV = { x: 0, y: 0 };
+    this.sel = WEAPON_ORDER.indexOf(pl.weapon);
+    this.el.wheel.style.display = 'block';
+    const W = this.el.wheel.clientWidth || 440;
+    const R = W * 0.36;
+    this.slots.forEach((s, i) => {
+      const a = (i / this.slots.length) * Math.PI * 2 - Math.PI / 2;
+      s.el.style.left = `${W / 2 + Math.cos(a) * R}px`;
+      s.el.style.top = `${W / 2 + Math.sin(a) * R}px`;
+      const w = WEAPONS[s.id];
+      s.own = pl.hasWeapon(s.id);
+      s.el.classList.toggle('own', s.own);
+      s.el.classList.toggle('cur', s.id === pl.weapon);
+      s.label.textContent = w.name.replace(/ « .*/, '');
+    });
+    g.audio.tone(520, 0.05, 0.05);
+  }
+
+  closeWheel(apply) {
+    const g = this.game, pl = g.player;
+    this.wheelOpen = false;
+    this.el.wheel.style.display = 'none';
+    g.input.wheelOpen = false;
+    const id = WEAPON_ORDER[this.sel];
+    if (apply && id && pl.hasWeapon(id) && id !== pl.weapon) {
+      pl.weapon = id;
+      g.weapons.reloadT = 0;
+      g.audio.click();
+    }
+  }
+
+  renderWheel() {
+    const id = WEAPON_ORDER[this.sel];
+    this.slots.forEach((s, i) => s.el.classList.toggle('sel', i === this.sel));
+    if (id && this.hubName) {
+      const own = this.game.player.hasWeapon(id);
+      this.hubName.textContent = own ? WEAPONS[id].name : 'Pas encore à vous';
+      this.hubAmmo.textContent = own ? this.ammoText(id) : id === 'fists' ? '' : 'Arsenal du Rhône';
+    }
+  }
+
+  // Called first thing each update: wheel input, slow motion, scope.
+  preUpdate() {
+    const g = this.game, input = g.input, pl = g.player;
+    const can = !(g.phone && (g.phone.open || g.phone.camera)) && !g.hud.shopOpen && !g.hud.mapOpen && !pl.dead && !(g.attractions && g.attractions.riding);
+    const want = can && (input.key('Tab') || input.key('pad:KeyQwheel'));
+    if (want && !this.wheelOpen) this.openWheel();
+    else if (!want && this.wheelOpen) this.closeWheel(true);
+    if (this.wheelOpen) {
+      this.selV.x += input.mouseDX;
+      this.selV.y += input.mouseDY;
+      if (input.pad) {
+        const ax = input.pad.axes;
+        if (Math.hypot(ax[2], ax[3]) > 0.4) { this.selV.x = ax[2] * 100; this.selV.y = ax[3] * 100; }
+      }
+      const l = Math.hypot(this.selV.x, this.selV.y);
+      if (l > 110) { this.selV.x *= 110 / l; this.selV.y *= 110 / l; }
+      if (l > 28) {
+        const n = WEAPON_ORDER.length;
+        const a = Math.atan2(this.selV.y, this.selV.x) + Math.PI / 2;
+        this.sel = ((Math.round(a / ((Math.PI * 2) / n)) % n) + n) % n;
+      }
+      if (input.wheel) {
+        const owned = WEAPON_ORDER.map((id, i) => (pl.hasWeapon(id) ? i : -1)).filter((i) => i >= 0);
+        const k = owned.indexOf(this.sel);
+        this.sel = owned[(k + (input.wheel > 0 ? 1 : -1) + owned.length) % owned.length];
+        this.selV = { x: 0, y: 0 };
+      }
+      for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { this.sel = k - 1; this.selV = { x: 0, y: 0 }; }
+      input.mouseDX = input.mouseDY = 0;
+      input.wheel = 0;
+      input.clicked = 0;
+      for (let k = 1; k <= 9; k++) input.pressed.delete('Digit' + k);
+      this.renderWheel();
+    }
+    input.wheelOpen = this.wheelOpen;
+    this.timeScale = this.wheelOpen ? 0.22 : 1;
+    // Sniper scope.
+    this.scoped = !this.wheelOpen && !pl.vehicle && !pl.dead && !g.props.held && !!WEAPONS[pl.weapon].scope && input.aiming();
+    if (this.el.scope) this.el.scope.style.display = this.scoped ? 'block' : 'none';
+  }
+
+  hitMarker(kill, head) {
+    const el = this.el.hit;
+    if (!el) return;
+    this.hitT = kill ? 0.32 : 0.13;
+    el.classList.toggle('kill', !!kill);
+    el.style.display = 'block';
+    this.game.audio.tone(kill ? (head ? 1250 : 980) : 1700, kill ? 0.08 : 0.03, kill ? 0.07 : 0.045, 'square');
+  }
+
+  // ---- Thrown weapons ----------------------------------------------------
+  throwHeld(w) {
+    const g = this.game, pl = g.player, inv = pl.ammo[w.id];
+    if (!inv || inv.clip + inv.reserve <= 0) { g.audio.click(); return; }
+    if (inv.clip > 0) inv.clip--; else inv.reserve--;
+    if (inv.clip === 0 && inv.reserve > 0) { inv.clip = 1; inv.reserve--; }
+    pl.punchT = 0.3;
+    const d = new THREE.Vector3();
+    g.camera.getWorldDirection(d);
+    const hl = Math.hypot(d.x, d.z) || 1;
+    const pitch = clamp(Math.atan2(d.y, hl) + 0.3, -0.4, 1.1);
+    const sp = g.input.aiming() ? 17 : 14;
+    const vel = new THREE.Vector3((d.x / hl) * Math.cos(pitch) * sp + pl.vx * 0.6, Math.sin(pitch) * sp, (d.z / hl) * Math.cos(pitch) * sp + pl.vz * 0.6);
+    const start = pl.muzzlePoint();
+    start.y = pl.y + 1.65;
+    // Not through a wall right in front of us.
+    if (g.grid.blocked(start.x, start.z)) start.set(pl.x, pl.y + 1.65, pl.z);
+    const M = projectileMeshes();
+    const mesh = (w.throw === 'grenade' ? M.grenade : M.bottle).clone();
+    mesh.position.copy(start);
+    mesh.castShadow = true;
+    g.scene.add(mesh);
+    this.projectiles.push({ kind: w.throw, mesh, pos: start, vel, t: 0, fuse: 2.5, spin: rand.range(6, 12), from: 'player', ignore: pl });
+    g.audio.noiseBurst(0.12, 700, 0.12);
+    if (inv.clip + inv.reserve <= 0) { delete pl.ammo[w.id]; pl.weapon = 'fists'; }
+  }
+
+  updateProjectiles(dt) {
+    const g = this.game, grid = g.grid;
+    const ceil = g.interior ? g.interior.B.H - 0.1 : 60;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.t += dt;
+      p.vel.y -= GRAV * dt;
+      const n = _v.copy(p.pos).addScaledVector(p.vel, dt);
+      let hit = null;
+      // Walls (and furniture below hip height).
+      const wall = (x, z, y) => { const t = grid.type(x, z); return t === T.BUILD || (t === T.OBST && y < (g.interior ? 0.9 : 1.6)); };
+      if (wall(n.x, n.z, n.y)) {
+        hit = 'wall';
+        const bx = wall(n.x, p.pos.z, n.y), bz = wall(p.pos.x, n.z, n.y);
+        if (bx || !bz) p.vel.x *= -0.4;
+        if (bz || !bx) p.vel.z *= -0.4;
+        p.vel.y *= 0.6;
+        n.x = p.pos.x; n.z = p.pos.z;
+      }
+      if (n.y > ceil) { n.y = ceil; p.vel.y = -Math.abs(p.vel.y) * 0.3; hit = hit || 'wall'; }
+      // Cars and people.
+      if (!hit) {
+        for (const v of g.vehicles) {
+          if (v.removed || Math.abs(v.x - n.x) > 4 || Math.abs(v.z - n.z) > 4) continue;
+          if (n.y < v.def.hgt && v.contains(n.x, n.z, 0.05)) {
+            hit = 'car';
+            if (n.y > v.def.hgt - 0.35 && p.vel.y < 0) { n.y = v.def.hgt; p.vel.y = -p.vel.y * 0.3; p.vel.x *= 0.7; p.vel.z *= 0.7; }
+            else { p.vel.x *= -0.35; p.vel.z *= -0.35; n.x = p.pos.x; n.z = p.pos.z; }
+            break;
+          }
+        }
+      }
+      if (!hit && p.kind === 'molotov') {
+        for (const q of g.peds.list) {
+          if (q.dead || q.inVehicle || q === p.ignore) continue;
+          if (Math.abs(q.x - n.x) < 0.45 && Math.abs(q.z - n.z) < 0.45 && n.y < 1.9) { hit = 'ped'; break; }
+        }
+      }
+      if (n.y <= 0.07) {
+        n.y = 0.07;
+        hit = hit || 'ground';
+        if (p.vel.y < -1.5) p.vel.y = -p.vel.y * 0.32; else p.vel.y = 0;
+        const k = Math.exp(-6 * dt);
+        p.vel.x *= p.vel.y > 0 ? 0.6 : k; p.vel.z *= p.vel.y > 0 ? 0.6 : k;
+        p.spin *= 0.9;
+      }
+      p.pos.copy(n);
+      p.mesh.position.copy(n);
+      p.mesh.rotation.x += p.spin * dt;
+      p.mesh.rotation.z += p.spin * 0.6 * dt;
+      if (p.kind === 'molotov') {
+        p.flameT = (p.flameT || 0) - dt;
+        if (p.flameT <= 0) { p.flameT = 0.06; g.effects.fire(n.clone().add(new THREE.Vector3(0, 0.15, 0)).multiplyScalar(1)); }
+        if (hit && p.t > 0.05) { this.shatter(p); this.projectiles.splice(i, 1); }
+      } else {
+        if (hit && Math.abs(p.vel.y) + Math.abs(p.vel.x) > 2.5 && (p.clinkT || 0) < p.t) { p.clinkT = p.t + 0.12; g.audio.noiseBurst(0.04, 3200, 0.1); }
+        p.fuse -= dt;
+        if (p.fuse <= 0) {
+          p.mesh.removeFromParent();
+          this.projectiles.splice(i, 1);
+          this.blast(p.pos.clone().setY(Math.max(0.4, p.pos.y)), { from: p.from });
+        }
+      }
+    }
+  }
+
+  shatter(p) {
+    const g = this.game;
+    p.mesh.removeFromParent();
+    g.audio.noiseBurst(0.2, 4200, 0.3, 0.5, 'highpass');
+    g.audio.noiseBurst(0.9, 380, 0.45);
+    g.effects.sparks(p.pos, 0x7fbf7f, 8);
+    this.ignite(p.pos.x, p.pos.z, p.from);
+  }
+
+  // ---- Fire ------------------------------------------------------------
+  ignite(x, z, from = 'player', r = 2.8) {
+    const g = this.game;
+    const rain = g.weather && g.weather.rain > 0.3 && !g.interior;
+    this.fires.push({ x, z, r, life: rain ? 5 : 10, max: rain ? 5 : 10, puffT: 0, from, interior: g.interior });
+    for (let k = 0; k < 14; k++) g.effects.fire(new THREE.Vector3(x + rand.range(-r, r) * 0.6, 0.3 + rand() * 0.8, z + rand.range(-r, r) * 0.6));
+    if (from === 'player') g.police.crime(2, x, z, 'arson');
+    if (g.interiors && g.interiors.current) g.interiors.alarm(2, 'incendie');
+  }
+
+  updateFires(dt) {
+    const g = this.game, pl = g.player;
+    let near = null, nd = Infinity;
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      if (f.interior !== g.interior) f.done = true;
+      f.life -= dt;
+      if (f.life <= 0 || f.done) { this.fires.splice(i, 1); continue; }
+      const k = Math.min(1, f.life / 2.5);
+      const dp = dist(f.x, f.z, pl.x, pl.z);
+      if (dp < nd) { nd = dp; near = f; }
+      f.puffT -= dt;
+      if (f.puffT <= 0 && dp < 120) {
+        f.puffT = 0.03 / Math.max(0.25, k);
+        const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * f.r * 0.85;
+        g.effects.fire(new THREE.Vector3(f.x + Math.cos(a) * rr, 0.15 + rand() * 0.3, f.z + Math.sin(a) * rr));
+        if (rand() < 0.15) g.effects.smoke(new THREE.Vector3(f.x + rand.range(-1, 1), 1.6, f.z + rand.range(-1, 1)), 0.12, 1.4);
+      }
+      // People in the flames catch fire.
+      for (const q of g.peds.list) {
+        if (q.dead || q.inVehicle || q.removed) continue;
+        if (Math.abs(q.x - f.x) < f.r && Math.abs(q.z - f.z) < f.r && dist(q.x, q.z, f.x, f.z) < f.r) {
+          if (!q.burnT) q.burnFrom = f.from;
+          q.burnT = Math.max(q.burnT || 0, 4);
+        }
+      }
+      if (!pl.vehicle && dp < f.r * 0.9) pl.burnT = Math.max(pl.burnT || 0, 1.5);
+      // Cars parked in the fire end up burning.
+      for (const v of g.vehicles) {
+        if (v.dead || Math.abs(v.x - f.x) > f.r + 3 || Math.abs(v.z - f.z) > f.r + 3) continue;
+        if (v.contains(f.x, f.z, f.r * 0.7)) {
+          v.heat = (v.heat || 0) + dt;
+          if (v.heat > 1.6 && !v.burnTimer) { v.burnTimer = 5; if (f.from === 'player') v.lastHitBy = 'player'; }
+        }
+      }
+    }
+    // Light from the nearest fire, flickering.
+    if (near && nd < 60) {
+      this.fireLight.position.set(near.x, 1.2, near.z);
+      this.fireLight.intensity = (90 + Math.sin(g.time * 23) * 20 + rand() * 25) * Math.min(1, near.life / 2.5);
+    } else this.fireLight.intensity = 0;
+    // Burning people run, scream and burn.
+    for (const q of g.peds.list) {
+      if (!q.burnT) continue;
+      q.burnT -= dt;
+      if (q.dead || q.removed || q.burnT <= 0) { q.burnT = 0; continue; }
+      if (rand() < dt * 18) g.effects.fire(new THREE.Vector3(q.x + rand.range(-0.2, 0.2), (q.y || 0) + 0.5 + rand() * 1.2, q.z + rand.range(-0.2, 0.2)));
+      q.damage(14 * dt, q.burnFrom || null, 'fire');
+      if (!q.dead && !q.cop) { q.state = 'flee'; q.threat = { x: q.x + rand.range(-1, 1), z: q.z + rand.range(-1, 1) }; q.timer = 3; }
+    }
+    if (pl.burnT > 0) {
+      pl.burnT -= dt;
+      if (pl.vehicle) pl.burnT = 0;
+      else {
+        if (rand() < dt * 18) g.effects.fire(new THREE.Vector3(pl.x + rand.range(-0.2, 0.2), pl.y + 0.5 + rand() * 1.1, pl.z + rand.range(-0.2, 0.2)));
+        pl.hurt(12 * dt);
+        if (!g.hud.helpLocked) g.hud.help('Vous brûlez ! Sortez des flammes.');
+      }
+    }
+  }
+
+  // ---- Explosions --------------------------------------------------------
+  blast(pos, { radius = 7.5, dmg = 230, from = 'player' } = {}) {
+    const g = this.game, pl = g.player;
+    g.effects.explosion(pos);
+    g.audio.explosion();
+    const dp = dist(pos.x, pos.z, pl.x, pl.z);
+    g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
+    this.scorch(pos.x, pos.z, radius * 0.42);
+    // The player.
+    if (dp < radius) {
+      const k = 1 - dp / radius;
+      if (pl.vehicle) pl.vehicle.damage(dmg * 2.2 * k);
+      else {
+        pl.hurt(dmg * 0.75 * k);
+        const nx = (pl.x - pos.x) / (dp || 1), nz = (pl.z - pos.z) / (dp || 1);
+        pl.vx += nx * 9 * k; pl.vz += nz * 9 * k; pl.vy = Math.max(pl.vy || 0, 3 * k);
+      }
+    }
+    // People: hurt and thrown.
+    for (const q of g.peds.list) {
+      if (q.inVehicle || q.removed) continue;
+      const dx = q.x - pos.x, dz = q.z - pos.z, d = Math.hypot(dx, dz);
+      if (d < radius) {
+        const k = 1 - d / radius;
+        if (!q.dead) q.damage(dmg * 1.4 * k, from, 'explosion');
+        if (q.persistent && !q.dead) continue; // story characters stay on their feet
+        const nx = dx / (d || 1), nz = dz / (d || 1), push = 4 + 9 * k;
+        q.fly = { vx: nx * push, vz: nz * push, vy: 3 + 6 * k, spin: (rand() < 0.5 ? -1 : 1) * (4 + 7 * k), rx: q.lie ? q.lie.rx : q.dead ? 0 : Math.PI / 2, t: 0 };
+        q.y = q.lie || q.dead ? 0.05 : 0.68;
+        q.lie = null;
+        q.heading = Math.atan2(-nx, -nz);
+        if (k > 0.55 && rand() < 0.5) { q.burnT = 3; q.burnFrom = from; }
+      } else if (d < 35 && !q.dead && !q.cop) {
+        q.state = 'flee'; q.threat = { x: pos.x, z: pos.z }; q.timer = 12;
+      }
+    }
+    // Cars: dented, pushed, set alight (chain reactions).
+    for (const v of g.vehicles) {
+      if (v.dead || v.removed) continue;
+      const dx = v.x - pos.x, dz = v.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > radius + 2) continue;
+      const k = clamp(1 - (d - 1) / (radius + 1), 0, 1);
+      if (from === 'player') v.lastHitBy = 'player';
+      v.damage(1100 * k);
+      v.dent(pos.x, pos.z, 6 + 14 * k, true);
+      v.vx += (dx / (d || 1)) * 7 * k; v.vz += (dz / (d || 1)) * 7 * k;
+      v.spin += rand.range(-2, 2) * k;
+      if (k > 0.6 && !v.burnTimer && v !== pl.vehicle) v.burnTimer = rand.range(1.2, 3);
+      if (v.ai && v.driver && !v.police) v.ai.mode = 'panic';
+    }
+    // Inside: props fly, shelves spill, the alarm goes off.
+    const B = g.interior ? g.interior.B : null;
+    if (B) {
+      const lx = pos.x - B.ox, lz = pos.z - B.oz;
+      for (const p of B.props) {
+        if (p.gone || p.held) continue;
+        const o = p.obj.position, dx = o.x - lx, dz = o.z - lz, d = Math.hypot(dx, dz);
+        if (d > radius) continue;
+        const k = 1 - d / radius;
+        g.props.wake(p, (dx / (d || 1)) * 9 * k / Math.max(0.5, p.mass * 0.3), 3 + 5 * k, (dz / (d || 1)) * 9 * k / Math.max(0.5, p.mass * 0.3), 10 * k);
+      }
+      let n = 0;
+      for (const pr of B.products || []) {
+        if (pr.gone || n > 40) continue;
+        const dx = pr.x - lx, dz = pr.z - lz, d = Math.hypot(dx, dz);
+        if (d > radius * 0.7) continue;
+        const k = 1 - d / (radius * 0.7);
+        g.props.detachProduct(B, pr, (dx / (d || 1)) * 7 * k, 2 + 4 * k, (dz / (d || 1)) * 7 * k);
+        n++;
+      }
+      if (g.interiors.current) g.interiors.alarm(2, 'explosion');
+    }
+    if (g.pigeons) g.pigeons.scare(pos.x, pos.z, 80);
+    if (from === 'player') g.police.crime(3, pos.x, pos.z, 'explosion');
+    else if (g.traffic) g.traffic.panic(pos.x, pos.z, 50);
+    g.events.emit('blast', pos);
+  }
+
+  scorch(x, z, r) {
+    const g = this.game;
+    const mat = new THREE.MeshBasicMaterial({ map: scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, opacity: 1 });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = rand() * Math.PI * 2;
+    m.position.set(x, 0.03, z);
+    m.renderOrder = 1;
+    g.scene.add(m);
+    this.scorches.push({ m, life: 90, interior: g.interior });
+    if (this.scorches.length > 14) this.dropScorch(0);
+  }
+
+  dropScorch(i) {
+    const s = this.scorches[i];
+    s.m.removeFromParent(); s.m.geometry.dispose(); s.m.material.dispose();
+    this.scorches.splice(i, 1);
+  }
+
+  updateScorches(dt) {
+    for (let i = this.scorches.length - 1; i >= 0; i--) {
+      const s = this.scorches[i];
+      s.life -= dt;
+      s.m.visible = s.interior === this.game.interior;
+      if (s.life <= 0) this.dropScorch(i);
+      else if (s.life < 10) s.m.material.opacity = s.life / 10;
+    }
+  }
+
+  // ---- Police roadblocks and spike strips ------------------------------
+  placeRoadblock() {
+    const g = this.game, pl = g.player, grid = g.grid, v = pl.vehicle;
+    const h = Math.atan2(v.vx, v.vz);
+    for (let tries = 0; tries < 14; tries++) {
+      const dd = rand.range(75, 125), a = h + rand.range(-0.2, 0.2);
+      const x = pl.x + Math.sin(a) * dd, z = pl.z + Math.cos(a) * dd;
+      if (grid.type(x, z) !== T.ROAD || grid.distE(x, z) < 1.5) continue;
+      if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 10)) continue;
+      if (this.blocks.some((b) => dist(b.x, b.z, x, z) < 60)) continue;
+      const fx = Math.sin(a), fz = Math.cos(a), sx = Math.cos(a), sz = -Math.sin(a);
+      const cars = [];
+      for (const k of [-1, 1]) {
+        const cx = x + sx * 2.7 * k, cz = z + sz * 2.7 * k;
+        if (grid.type(cx, cz) !== T.ROAD) continue;
+        const car = new Vehicle('police', cx, cz, a + (Math.PI / 2) * k + rand.range(-0.35, 0.35));
+        if (car.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        cars.push(car);
+      }
+      if (!cars.length) continue;
+      const pol = g.police;
+      for (const car of cars) {
+        car.police = true; car.siren = true; car.block = true; car.dismounted = true;
+        car.ai = new Driver(car, { mode: 'stop', cruise: 18 + pol.wanted * 4 });
+        car.crew = [];
+        g.addVehicle(car);
+        pol.units.push(car);
+        for (let n = 0; n < 2; n++) {
+          const px = car.x + fx * 2.2 + sx * rand.range(-1.2, 1.2), pz = car.z + fz * 2.2 + sz * rand.range(-1.2, 1.2);
+          const c = new Ped(g, grid.blocked(px, pz) ? car.x + fx * 2.5 : px, grid.blocked(px, pz) ? car.z + fz * 2.5 : pz, { cop: true });
+          c.unit = car; c.state = 'chase'; c.heading = a + Math.PI;
+          g.peds.list.push(c);
+          pol.cops.push(c);
+        }
+      }
+      // Spike strip on the near side of the block.
+      let spike = null;
+      const kx = x - fx * 9, kz = z - fz * 9;
+      if (rand() < 0.75 && grid.type(kx, kz) === T.ROAD) {
+        const G = spikeGeos();
+        const grp = new THREE.Group();
+        const bar = new THREE.Mesh(G.bar, G.barMat), teeth = new THREE.Mesh(G.teeth, G.teethMat);
+        bar.position.y = 0.02; bar.receiveShadow = true;
+        grp.add(bar, teeth);
+        grp.position.set(kx, 0, kz);
+        grp.rotation.y = a + Math.PI / 2;
+        g.scene.add(grp);
+        spike = { x: kx, z: kz, ax: sx, az: sz, fx, fz, grp };
+      }
+      this.blocks.push({ x, z, cars, spike });
+      g.hud.toast(spike ? 'Radio police : « Barrage et herse en place, on l’attend ! »' : 'Radio police : « Barrage en place sur son itinéraire ! »');
+      return true;
+    }
+    return false;
+  }
+
+  removeBlock(b) {
+    if (b.spike) b.spike.grp.removeFromParent();
+    b.spike = null;
+  }
+
+  updateRoadblocks(dt) {
+    const g = this.game, pol = g.police, pl = g.player;
+    this.rbCd -= dt;
+    if (pol.wanted >= 3 && pl.vehicle && pl.vehicle.speed > 8 && this.rbCd <= 0 && this.blocks.length < 2) {
+      this.rbCd = 5;
+      if (this.placeRoadblock()) this.rbCd = 46 - pol.wanted * 5;
+    }
+    for (let i = this.blocks.length - 1; i >= 0; i--) {
+      const b = this.blocks[i];
+      if (pol.wanted === 0 || dist(b.x, b.z, pl.x, pl.z) > 230) { this.removeBlock(b); this.blocks.splice(i, 1); continue; }
+      const s = b.spike;
+      if (!s) continue;
+      for (const v of g.vehicles) {
+        if (v.police || v.flat || v.dead || v.speed < 2 || v.def.bike) continue;
+        const dx = v.x - s.x, dz = v.z - s.z;
+        if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
+        const u = dx * s.ax + dz * s.az, w = dx * s.fx + dz * s.fz;
+        if (Math.abs(u) < 3.5 + v.halfW * 0.6 && Math.abs(w) < v.halfL * 0.9) {
+          v.setFlat(true);
+          g.audio.noiseBurst(0.35, 2600, 0.4, 0.6, 'highpass');
+          g.effects.sparks(new THREE.Vector3(v.x, 0.3, v.z), 0xffd080, 10);
+          if (v === pl.vehicle) g.hud.toast('Herse ! Pneus crevés : la voiture tire sur le côté et ralentit. Un mécano (téléphone) ou un garage la remettra d’aplomb.');
+        }
+      }
+    }
+  }
+
+  // Rims grinding on the road.
+  updateFlats(dt) {
+    const g = this.game, pl = g.player;
+    for (const v of g.vehicles) {
+      if (!v.flat || v.dead || v.speed < 5 || dist(v.x, v.z, pl.x, pl.z) > 70) continue;
+      if (rand() < dt * 14) {
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+        const e = rand() < 0.5 ? 1 : -1, f = rand() < 0.5 ? 1 : -1;
+        g.effects.sparks(new THREE.Vector3(v.x + fx * v.halfL * 0.65 * f + sx * v.halfW * e, 0.08, v.z + fz * v.halfL * 0.65 * f + sz * v.halfW * e), 0xffc060, 2);
+      }
+    }
+  }
+
+  update(dt) {
+    const g = this.game;
+    if (this.hitT > 0) { this.hitT -= dt / Math.max(0.2, this.timeScale); if (this.hitT <= 0 && this.el.hit) this.el.hit.style.display = 'none'; }
+    this.updateProjectiles(dt);
+    this.updateFires(dt);
+    this.updateScorches(dt);
+    if (!g.interior) { this.updateRoadblocks(dt); this.updateFlats(dt); }
+  }
+}

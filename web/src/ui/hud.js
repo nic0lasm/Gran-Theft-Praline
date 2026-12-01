@@ -358,6 +358,19 @@ export class Hud {
     }
     for (const h of g.pickups.hints) dot(h.x, h.z, 4, '#e0559a', '#ffd34d');
     const flash = Math.floor(g.time * 4) % 2;
+    // Search zone: where the police are combing the streets for you.
+    const pol = g.police;
+    if (pol.wanted > 0 && !pol.seen && pol.lastSeen) {
+      const [sx0, sz0] = P(pol.lastSeen.x, pol.lastSeen.z);
+      ctx.beginPath(); ctx.arc(sx0, sz0, pol.searchRadius, 0, Math.PI * 2);
+      ctx.fillStyle = flash ? 'rgba(255,48,48,0.16)' : 'rgba(48,96,255,0.16)'; ctx.fill();
+      ctx.lineWidth = 2 * zoom; ctx.strokeStyle = flash ? 'rgba(255,48,48,0.7)' : 'rgba(48,96,255,0.7)'; ctx.stroke();
+    }
+    for (const b of g.combat ? g.combat.blocks : []) {
+      const [bx, bz] = P(b.x, b.z);
+      ctx.fillStyle = flash ? '#ff3030' : '#ffffff';
+      ctx.fillRect(bx - 5 * zoom, bz - 1.5 * zoom, 10 * zoom, 3 * zoom);
+    }
     for (const v of g.police.units) if (!v.dead) dot(v.x, v.z, 4, flash ? '#ff3030' : '#3060ff', null);
     for (const c of g.police.cops) if (!c.dead) dot(c.x, c.z, 2.5, flash ? '#3060ff' : '#ff3030', null);
     if (g.police.heli) dot(g.police.heli.x, g.police.heli.z, 5, '#ffffff', '#3060ff');
@@ -417,7 +430,7 @@ export class Hud {
     const wd = WEAPONS[pl.weapon];
     el.weapon.textContent = wd.name;
     const inv = pl.ammo[pl.weapon];
-    el.ammo.textContent = wd.melee ? '' : inv ? `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}` : '';
+    el.ammo.textContent = wd.melee ? '' : !inv ? '' : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`;
     el.health.style.width = `${Math.max(0, pl.health)}%`;
     el.armor.style.width = `${Math.max(0, pl.armor)}%`;
     el.armor.parentElement.style.display = pl.armor > 0 ? 'block' : 'none';
@@ -439,7 +452,7 @@ export class Hud {
       d.style.opacity = Math.min(1, t.life);
     });
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.style.display = 'none'; }
-    el.crosshair.style.display = !pl.vehicle && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' ? 'block' : 'none';
+    el.crosshair.style.display = !pl.vehicle && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none';
     el.crosshair.classList.toggle('target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
     if (pl.vehicle) {
       el.speed.style.display = 'block';

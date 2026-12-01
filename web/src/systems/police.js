@@ -5,11 +5,14 @@ import * as THREE from 'three';
 import { Vehicle } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
+import { COP_OUTFIT } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
 import { rand, dist, clamp, wrapAngle, dampAngle } from '../util.js';
 
 const UNITS = [0, 1, 2, 3, 4, 5];
 const COP_ACC = [0, 0, 0.18, 0.26, 0.34, 0.42];
+// Intervention group (5 stars): dark kit, helmets, rifles.
+const SWAT_OUTFIT = { ...COP_OUTFIT, top: 0x23272e, bottom: 0x1d2026, hat: 0x15171b, shoes: 0x0b0b0b };
 
 export class PoliceSystem {
   constructor(game) {
@@ -28,6 +31,19 @@ export class PoliceSystem {
   }
 
   get evadeNeeded() { return 9 + this.wanted * 3; }
+  // Radius of the zone being searched around the last sighting (grows as you slip away).
+  get searchRadius() { return 28 + this.wanted * 8 + this.evade * 2.5; }
+
+  // A point to comb inside the search zone, re-picked when reached or stale.
+  searchPoint(o) {
+    const g = this.game, ls = this.lastSeen || { x: g.player.x, z: g.player.z };
+    const s = o.search;
+    if (!s || s.ls !== ls || g.time > s.until || dist(o.x, o.z, s.x, s.z) < 8) {
+      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * this.searchRadius * 0.85;
+      o.search = { x: ls.x + Math.sin(a) * r, z: ls.z + Math.cos(a) * r, until: g.time + rand.range(8, 15), ls };
+    }
+    return o.search;
+  }
 
   setWanted(level, x, z) {
     level = clamp(Math.round(level), 0, 5);
@@ -42,6 +58,7 @@ export class PoliceSystem {
 
   clear() {
     this.wanted = 0;
+    this.swatSaid = false;
     this.evade = 0;
     this.arrest = 0;
     for (const v of this.units) if (v.ai) { v.ai.mode = 'cruise'; v.siren = false; v.leaving = true; }
@@ -86,20 +103,24 @@ export class PoliceSystem {
       if (grid.type(x, z) !== T.ROAD || grid.distE(x, z) < 2) continue;
       if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 8)) continue;
       const h = Math.atan2(pl.x - x, pl.z - z);
-      const v = new Vehicle('police', x, z, h);
+      const swat = this.wanted >= 5 && rand() < 0.5;
+      const v = new Vehicle(swat ? 'utilitaire' : 'police', x, z, h, swat ? 0x1c2433 : null);
       if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
       v.police = true;
+      v.swat = swat;
       v.siren = true;
       v.ai = new Driver(v, { mode: 'follow', cruise: 18 + this.wanted * 4 });
       v.ai.target = this.lastSeen || { x: pl.x, z: pl.z };
       v.crew = [];
-      for (let k = 0; k < 2; k++) {
-        const c = new Ped(g, x, z, { cop: true });
+      for (let k = 0; k < (swat ? 4 : 2); k++) {
+        const c = new Ped(g, x, z, { cop: true, outfit: swat ? SWAT_OUTFIT : undefined });
+        if (swat) { c.swat = true; c.health = 220; c.gunSound = 'rifle'; c.h.setGun('long'); }
         c.inVehicle = v;
         c.unit = v;
         g.peds.list.push(c);
         v.crew.push(c);
       }
+      if (swat && !this.swatSaid) { this.swatSaid = true; g.hud.toast('Radio police : « Envoyez le groupe d’intervention ! »'); }
       v.driver = v.crew[0];
       g.addVehicle(v);
       this.units.push(v);
@@ -160,9 +181,16 @@ export class PoliceSystem {
       return;
     }
     const shoot = this.wanted >= 2 && los && d < 38;
-    const want = this.wanted >= 2 ? (los ? 9 : 1.5) : 1.2;
-    const face = Math.atan2(tx - c.x, tz - c.z);
-    if (d > want) {
+    // Lost sight: comb the search zone instead of homing in on the player.
+    const hunt = !this.seen && !los && this.lastSeen;
+    const sp = hunt ? this.searchPoint(c) : null;
+    const want = hunt ? 0 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
+    const face = hunt ? Math.atan2(sp.x - c.x, sp.z - c.z) : Math.atan2(tx - c.x, tz - c.z);
+    if (hunt) {
+      c.speed = 3.2; c.anim = 'run';
+      c.heading = dampAngle(c.heading, c.steerFree(face, true, 2), 6, dt);
+      if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+    } else if (d > want) {
       c.speed = d > 12 ? 5.6 : 3.5;
       c.anim = shoot && d < 20 ? 'aim' : 'run';
       const h = c.steerFree(face, true, 2);
@@ -176,9 +204,9 @@ export class PoliceSystem {
     if (shoot) {
       c.shootCd -= dt;
       if (c.shootCd <= 0) {
-        c.shootCd = rand.range(0.7, 1.4);
+        c.shootCd = c.swat ? rand.range(0.25, 0.55) : rand.range(0.7, 1.4);
         c.heading = face;
-        g.weapons.npcShoot(c, pl, COP_ACC[this.wanted] * (pl.vehicle ? 0.7 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
+        g.weapons.npcShoot(c, pl, (COP_ACC[this.wanted] + (c.swat ? 0.08 : 0)) * (pl.vehicle ? 0.7 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
       }
     }
     // Arrest when close.
@@ -264,7 +292,7 @@ export class PoliceSystem {
     }
     // Spawn / manage units.
     const want = UNITS[this.wanted];
-    const active = this.units.filter((v) => !v.dead && !v.leaving && (v.driver || v.dismounted)).length;
+    const active = this.units.filter((v) => !v.dead && !v.leaving && (v.driver || v.dismounted) && !(v.block && v.dismounted)).length;
     this.spawnCd -= dt;
     if (active < want && this.spawnCd <= 0) { this.spawnCd = 3.5; this.spawnUnit(); }
     for (let i = this.units.length - 1; i >= 0; i--) {
@@ -281,7 +309,7 @@ export class PoliceSystem {
       if (v.leaving) { v.ai.mode = 'cruise'; v.ai.drive(dt, g); continue; }
       v.ai.mode = 'follow';
       v.ai.cruise = 16 + this.wanted * 4;
-      v.ai.target = this.seen ? { x: pl.x, z: pl.z } : this.lastSeen || { x: pl.x, z: pl.z };
+      v.ai.target = this.seen ? { x: pl.x, z: pl.z } : this.searchPoint(v);
       // Close and the player is on foot or stopped: get out.
       const pv = pl.vehicle;
       const stuck = (v.ai.stuckCount || 0) >= 2 && d < 45;
