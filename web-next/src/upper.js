@@ -11,7 +11,7 @@
 // dropped when far away, which gives the photomesh wall back.
 
 import * as THREE from 'three';
-import { texture, uv, vec4, Fn, If, Discard } from 'three/tsl';
+import { texture, uv, vec2, vec4, Fn, If, Discard } from 'three/tsl';
 import { GROUND_FLOOR } from './facades.js';
 
 const NEAR = 55; // metres: take the picture within this distance
@@ -140,10 +140,14 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     if (!w.shot) {
       const mat = new THREE.MeshBasicNodeMaterial({ fog: true });
       const map = rt.texture;
+      // A light unsharp mask: the photomesh textures are soft.
+      const dx = vec2(1 / rt.width, 0), dy = vec2(0, 1 / rt.height);
       mat.colorNode = Fn(() => {
         const c = texture(map, uv());
         If(c.a.lessThan(0.5), () => { Discard(); });
-        return vec4(c.rgb.div(c.a.max(0.001)), 1);
+        const blur = texture(map, uv().add(dx)).rgb.add(texture(map, uv().sub(dx)).rgb).add(texture(map, uv().add(dy)).rgb).add(texture(map, uv().sub(dy)).rgb).mul(0.25);
+        const sharp = c.rgb.add(c.rgb.sub(blur).mul(0.7)).clamp(0, 1);
+        return vec4(sharp, 1);
       })();
       const geo = new THREE.PlaneGeometry(1, 1);
       const mesh = new THREE.Mesh(geo, mat);

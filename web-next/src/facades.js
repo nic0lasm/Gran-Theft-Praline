@@ -463,6 +463,9 @@ export async function createFacades(gfx, city, street) {
     const tone = texture(stoneMap, positionWorld.xz.div(61.0)).g.mul(0.35).add(0.85);
     // Per facade, the colour of the wall above (upper.js), 1 until known.
     stoneMat.colorNode = mix(vec3(grey), c, float(0.45)).mul(vec3(1.78, 1.6, 1.36)).mul(tone).add(0.06).mul(attribute('tint', 'vec3'));
+    // The photomesh above carries its light baked in, warm even in the
+    // shade: a little of the stone's own colour keeps the two together.
+    stoneMat.emissiveNode = stoneMat.colorNode.mul(0.3);
   }
   const interiors = load('interiors.jpg', true);
   interiors.wrapS = interiors.wrapT = THREE.ClampToEdgeWrapping;
