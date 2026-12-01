@@ -116,7 +116,9 @@ function headline(g) {
   const n = g.save.pralines.length, w = g.police.wanted, s = g.stats;
   if (w >= 3) return `ALERTE : un individu en sweat rose sème la police dans la Presqu’île (${w} étoiles).`;
   if (w > 0) return 'Course-poursuite signalée près de Bellecour : la police recherche un jeune homme en rose.';
-  if (g.missions.index >= MISSIONS.length) return 'Les pralines roses sont de retour à Lyon. La Maison Sucrerouge ferme ses portes !';
+  if (g.missions.index >= MISSIONS.length) return 'Madame Sucrerouge arrêtée ! Les pralines roses sont de retour à Lyon, la Maison Sucrerouge ferme ses portes.';
+  if (g.missions.index >= 8) return 'Scandale : le commissaire Gnafron fait arrêter des policiers corrompus. Le nom de Madame Sucrerouge circule.';
+  if (g.missions.index >= 5) return 'Guerre des pralines : des camionnettes roses bradent des pralines au colorant dans toute la ville.';
   if (n >= 10) return `Mystère : ${n} pralines roses retrouvées dans les rues de Lyon. Qui est le collectionneur ?`;
   if ((s.cars || 0) > 5) return `Vague de vols de voitures sur la Presqu’île : ${s.cars} véhicules disparus cette semaine.`;
   return 'Pénurie de pralines roses : les pâtissiers lyonnais accusent la Maison Sucrerouge.';

@@ -1,14 +1,22 @@
 // The story: Tatie Rose's pâtisserie against the Sucrerouge praline chain.
-// Five missions built from small reusable steps.
+// Act I (five missions) wins the recipe back; act II (five more) brings
+// Madame Sucrerouge down. Missions are built from small reusable steps.
 
 import { Vehicle } from '../entities/vehicle.js';
 import { Driver } from './traffic.js';
 import { Ped } from './peds.js';
 import { markerMesh } from './pickups.js';
 import { T } from '../world/grid.js';
-import { dist, rand } from '../util.js';
+import { dist, rand, clamp, dampAngle } from '../util.js';
 
 const TATIE = 'Tatie Rose';
+const MADAME = 'Madame Sucrerouge';
+const GNAFRON = 'Commissaire Gnafron';
+const SR_PINK = 0xad1457;
+const GOON = { skin: 0xe0ac87, hair: 0x111111, top: 0x1a1a1a, bottom: 0x1a1a1a, shoes: 0x111111, hat: null, jacket: SR_PINK, hairStyle: 'buzz', sleeves: 'long', legs: 'pants' };
+const SELLER = { skin: 0xf1c9a5, hair: 0x4a2f1c, top: SR_PINK, bottom: 0x222222, shoes: 0xf2f2f2, hat: SR_PINK, hairStyle: 'short', sleeves: 'short', legs: 'pants' };
+const ACCOUNTANT = { skin: 0xf5d6bd, hair: 0x777777, top: 0xd0c8b8, bottom: 0x2a2a2a, shoes: 0x3b2a1a, hat: null, jacket: 0x3d3d46, hairStyle: 'short', sleeves: 'long', legs: 'pants' };
+const MADAME_OUTFIT = { skin: 0xf5d6bd, hair: 0xe0559a, top: SR_PINK, bottom: SR_PINK, shoes: 0x111111, hat: null, female: true, hairStyle: 'bun', legs: 'skirt', jacket: 0xf3e5f5 };
 
 // ---- Step builders --------------------------------------------------------
 const dialog = (lines) => ({
@@ -88,6 +96,132 @@ const lose = (text = 'Semez la police.') => ({
 });
 
 const custom = (def) => ({ type: 'custom', ...def });
+
+// ---- Act II helpers ----------------------------------------------------------
+// A road spot r0..r1 m from (x, z), wide enough to park, away from other cars.
+function roadSpot(g, x, z, r0, r1, minE = 2.5) {
+  for (let k = 0; k < 400; k++) {
+    const a = rand() * Math.PI * 2, r = rand.range(r0, r1);
+    const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+    if (g.grid.type(px, pz) === T.ROAD && g.grid.distE(px, pz) >= minE && !g.vehicles.some((v) => dist(v.x, v.z, px, pz) < 8)) return { x: px, z: pz };
+  }
+  return g.grid.findNearest(x, z, (t) => t === T.ROAD, 200);
+}
+
+function spawnCar(g, m, type, spot, paint, heading) {
+  const v = new Vehicle(type, spot.x, spot.z, heading ?? g.traffic.roadDir(spot.x, spot.z), paint);
+  v.mission = true;
+  g.addVehicle(v);
+  m.own(v);
+  return v;
+}
+
+function spawnPed(g, m, x, z, outfit, health) {
+  const p = new Ped(g, x, z, { persistent: true, outfit });
+  if (health) p.health = health;
+  g.peds.list.push(p);
+  m.own(p);
+  return p;
+}
+
+// Armed henchman: waits at his post, then hunts the player and shoots.
+function gunman(m, opts = {}) {
+  const sight = opts.sight ?? 22, acc = opts.acc ?? 0.2, rate = opts.rate ?? [0.5, 1.1];
+  return (p, dt) => {
+    const g = p.game, pl = g.player;
+    const d = dist(p.x, p.z, pl.x, pl.z);
+    const los = d < 70 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
+    p.anim = 'idle'; p.speed = 0;
+    if (!p.alerted) {
+      if ((los && d < sight) || p.hurtBy || m.d.alarm) { p.alerted = true; m.d.alarm = true; p.shootCd = rand.range(0.4, 1.2); }
+      else { if (p.post !== undefined) p.heading = dampAngle(p.heading, p.post, 3, dt); return; }
+    }
+    if (pl.dead) return;
+    const face = Math.atan2(pl.x - p.x, pl.z - p.z);
+    if (!los || d > 30) {
+      p.speed = 4.6; p.anim = 'run';
+      p.heading = dampAngle(p.heading, p.steerFree(face, true, 2), 8, dt);
+      if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+    } else {
+      p.anim = 'aim';
+      p.heading = dampAngle(p.heading, face, 10, dt);
+      if (d < 8) {
+        // Too close: sidestep while shooting.
+        const h0 = p.heading;
+        p.speed = 2.2;
+        p.heading = p.steerFree(face + (Math.PI / 2) * (p.id % 2 ? 1 : -1), true);
+        p.move(dt, true);
+        p.heading = h0;
+      }
+    }
+    if (los && d < 45) {
+      p.shootCd -= dt;
+      if (p.shootCd <= 0) {
+        p.shootCd = rand.range(rate[0], rate[1]);
+        p.heading = face;
+        g.weapons.npcShoot(p, pl, acc * clamp(1.35 - d / 40, 0.3, 1.1));
+      }
+    }
+  };
+}
+
+function arm(p, gun, sound) {
+  p.h.gun.visible = true;
+  p.h.setGun(gun);
+  p.gunSound = sound;
+}
+
+// A car of henchmen: follows a target and shoots at the player from the window.
+function chaseCar(g, m, spot, paint = 0x151515) {
+  const v = spawnCar(g, m, 'berline', spot, paint);
+  v.ai = new Driver(v, { mode: 'follow', cruise: 24 });
+  v.ai.target = { x: g.player.x, z: g.player.z };
+  const d = spawnPed(g, m, v.x, v.z, GOON, 90);
+  d.inVehicle = v;
+  v.driver = d;
+  v.gunner = { x: v.x, z: v.z, y: 1.3, inVehicle: v, gunSound: 'smg', cd: rand.range(1, 2.5) };
+  return v;
+}
+
+function driveBy(g, v, dt, follow) {
+  if (v.dead || !v.ai || !v.driver || v.driver.dead || v.driver.inVehicle !== v) return;
+  const pl = g.player, d = dist(v.x, v.z, pl.x, pl.z);
+  v.ai.mode = 'follow';
+  v.ai.target = follow && d > 35 ? { x: follow.x, z: follow.z } : { x: pl.x, z: pl.z };
+  const gn = v.gunner;
+  gn.x = v.x; gn.z = v.z; gn.cd -= dt;
+  if (d < 34 && gn.cd <= 0 && g.grid.lineOfSight(v.x, v.z, pl.x, pl.z)) {
+    gn.cd = rand.range(0.18, 0.5);
+    g.weapons.npcShoot(gn, pl, 0.15);
+  }
+}
+
+// The people in a henchmen car get out and fight.
+function bail(g, m, v, list) {
+  if (v.dead && !v.driver) return;
+  v.ai = null;
+  const out = [];
+  if (v.driver && v.driver !== 'player' && !v.driver.dead) out.push(v.driver);
+  if (!v.dead) out.push(spawnPed(g, m, v.x, v.z, GOON, 90));
+  v.driver = null;
+  let side = 1;
+  for (const p of out) {
+    p.inVehicle = null;
+    const q = v.doorPoint(side); side = -side;
+    if (!g.grid.blocked(q.x, q.z)) { p.x = q.x; p.z = q.z; }
+    arm(p, 'smg', 'smg');
+    p.brain = gunman(m, { sight: 60, acc: 0.18, rate: [0.25, 0.6] });
+    p.alerted = true;
+    list.push(p);
+  }
+}
+
+// Seconds since the last check() call of this mission.
+function tick(m, g) {
+  const dt = Math.min(0.1, g.time - (m.d.lt ?? g.time));
+  m.d.lt = g.time;
+  return dt;
+}
 
 // ---- Missions -------------------------------------------------------------
 export const MISSIONS = [
@@ -323,8 +457,294 @@ export const MISSIONS = [
       dialog([
         [TATIE, 'La Praline d’Or… et la recette complète ! Nicolito, tu es un héros de la gastronomie lyonnaise.'],
         [TATIE, 'Demain, toutes les boulangeries de la ville auront des pralines. Et les Sucrerouge ? Ruinés.'],
+        [TATIE, 'Enfin… je connais Madame Sucrerouge. Elle ne va pas en rester là. Repasse me voir.'],
       ]),
     ],
+  },
+  // ---- Act II: la revanche de Madame Sucrerouge ----------------------------
+  {
+    id: 'm6', title: 'Contre-feu', reward: 3000,
+    steps: [
+      dialog([
+        [TATIE, 'Je te l’avais dit. Madame contre-attaque : des camionnettes roses bradent ses pralines au colorant.'],
+        [TATIE, 'À moitié prix, devant la boulangerie, l’hôpital et le garage. Elle veut me couler.'],
+        [TATIE, 'Marcel t’a laissé des cocktails « Beaujolais ». Brûle-les. Et personne au volant, hein !'],
+      ]),
+      custom({
+        start(m, g) {
+          g.player.giveWeapon('molotov', 4);
+          g.hud.toast('Marcel vous a laissé 4 cocktails « Beaujolais » (Tab : roue des armes, clic : lancer).');
+          m.d.vans = [];
+          for (const id of ['boulangerie', 'hopital', 'garage']) {
+            const p = g.world.pois[id];
+            const v = spawnCar(g, m, 'utilitaire', roadSpot(g, p.x, p.z, 6, 35), SR_PINK);
+            const q = g.grid.findNearest(v.x + 2, v.z, (t) => t === T.OPEN || t === T.PLAZA, 10) || { x: v.x + 2.5, z: v.z };
+            const seller = spawnPed(g, m, q.x, q.z, SELLER);
+            seller.state = 'idle';
+            seller.heading = Math.atan2(v.x - q.x, v.z - q.z);
+            v.seller = seller;
+            m.d.vans.push(v);
+          }
+        },
+        update(m, dt, g) {
+          const pl = g.player;
+          const left = m.d.vans.filter((v) => !v.dead);
+          for (const v of m.d.vans) {
+            const s0 = v.seller;
+            if (s0 && !s0.dead && (v.burnTimer > 0 || v.health < v.maxHealth) && s0.state !== 'flee') {
+              s0.persistent = false; s0.state = 'flee'; s0.threat = { x: v.x, z: v.z }; s0.timer = 20;
+            }
+          }
+          if (!left.length) return true;
+          let best = left[0], bd = Infinity;
+          for (const v of left) { const d = dist(v.x, v.z, pl.x, pl.z); if (d < bd) { bd = d; best = v; } }
+          m.setBlip(best, 2.5);
+          g.hud.objective(`Détruisez les camionnettes Sucrerouge (${3 - left.length} / 3) : un cocktail (clic) ou des balles dans le moteur.`);
+          return false;
+        },
+      }),
+      wanted(2),
+      lose(),
+      goto('tatie', 'Retournez chez Tatie Rose.'),
+      dialog([[TATIE, 'Trois camionnettes en fumée ! Madame doit trépigner. Mais elle a un comptable, et ce comptable a des livres…']]),
+    ],
+  },
+  {
+    id: 'm7', title: 'Le comptable', reward: 4000,
+    steps: [
+      dialog([
+        [TATIE, 'Le comptable de Madame, Monsieur Pâtissou, tient le grand livre : pots-de-vin, faux fournisseurs, tout.'],
+        [TATIE, 'Il déjeune place Bellecour, au pied de la statue, avec trois gardes du corps. De près, ils te verront venir.'],
+        [TATIE, 'Prends le fusil de Marcel. Les gardes d’abord, de loin. Et le comptable vivant : c’est lui qui a le livre.'],
+      ]),
+      custom({
+        start(m, g) {
+          const pl = g.player;
+          if (!pl.hasWeapon('sniper')) pl.giveWeapon('sniper', 15); else pl.ammo.sniper.reserve += 10;
+          g.hud.toast('Marcel vous prête son fusil « Crayon » : clic droit pour la lunette, Maj pour retenir son souffle.');
+          const c = g.spawnPoint;
+          const meet = g.grid.findNearest(c.x + 22, c.z - 12, (t) => t === T.PLAZA, 40) || c;
+          m.d.meet = meet;
+          const acc = spawnPed(g, m, meet.x, meet.z, ACCOUNTANT, 80);
+          acc.brain = (p) => { p.speed = 0; p.anim = m.d.alarm ? 'crouch' : 'phone'; };
+          m.d.acc = acc;
+          m.d.guards = [];
+          for (let k = 0; k < 3; k++) {
+            const a = (k / 3) * Math.PI * 2 + 0.4;
+            const gd = spawnPed(g, m, meet.x + Math.sin(a) * 2.6, meet.z + Math.cos(a) * 2.6, GOON, 90);
+            gd.post = a; gd.heading = a;
+            arm(gd, 'smg', 'smg');
+            gd.brain = gunman(m, { sight: 28, acc: 0.2, rate: [0.22, 0.55] });
+            m.d.guards.push(gd);
+          }
+          m.d.car = spawnCar(g, m, 'berline', roadSpot(g, meet.x, meet.z, 18, 110), 0x111111);
+          // A vantage point 55-80 m away with a clear line of sight.
+          let vp = null;
+          for (let k = 0; k < 300 && !vp; k++) {
+            const a = rand() * Math.PI * 2, r = rand.range(55, 80);
+            const x = meet.x + Math.sin(a) * r, z = meet.z + Math.cos(a) * r;
+            const t = g.grid.type(x, z);
+            if ((t === T.PLAZA || t === T.OPEN) && g.grid.lineOfSight(x, z, meet.x, meet.z)) vp = { x, z };
+          }
+          m.d.vantage = vp || { x: meet.x + 60, z: meet.z };
+        },
+        update: () => true,
+      }),
+      goto((g) => g.missions.active.d.vantage, 'Postez-vous à bonne distance du rendez-vous (repère).', { onFoot: true, radius: 5 }),
+      custom({
+        update(m, dt, g) {
+          const alive = m.d.guards.filter((p) => !p.dead);
+          // A guard going down does not go unnoticed for long.
+          if (alive.length < 3) { m.d.downT = (m.d.downT || 0) + dt; if (m.d.downT > 1.2) m.d.alarm = true; }
+          if (!alive.length || m.d.alarm) return true;
+          m.setBlip(alive[0], 1.5);
+          g.hud.objective(`Éliminez les gardes du corps au fusil (${3 - alive.length} / 3). Le comptable doit rester en vie.`);
+          return false;
+        },
+      }),
+      custom({
+        start(m, g) {
+          const acc = m.d.acc, car = m.d.car;
+          g.hud.toast('Le comptable panique et court vers sa berline noire !');
+          acc.brain = (p, dt) => {
+            if (p.inVehicle) return;
+            p.anim = 'run'; p.speed = 5;
+            p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(car.x - p.x, car.z - p.z), true, 2), 8, dt);
+            p.move(dt, true);
+            if (dist(p.x, p.z, car.x, car.z) < 2.6 && !car.dead && car.driver === null) {
+              p.inVehicle = car; car.driver = p;
+              car.ai = new Driver(car, { mode: 'flee', cruise: 15 });
+            }
+          };
+        },
+        update(m, dt, g) {
+          const acc = m.d.acc, car = m.d.car;
+          m.setBlip(acc.inVehicle ? car : acc, 2);
+          g.hud.objective(acc.inVehicle ? 'Arrêtez la berline du comptable (tirez dans les pneus et le moteur, ou percutez-la).' : 'Rattrapez le comptable avant qu’il atteigne sa voiture !');
+          const caught = !acc.inVehicle && dist(acc.x, acc.z, g.player.x, g.player.z) < 2.2;
+          const stopped = acc.inVehicle && (car.health < car.maxHealth * 0.55 || car.flat || car.dead);
+          if (caught || stopped || acc.hurtBy) {
+            if (acc.inVehicle) { acc.inVehicle = null; const q = car.doorPoint(1); acc.x = q.x; acc.z = q.z; car.driver = null; car.ai = null; }
+            m.d.caseAt = { x: acc.x + 0.8, z: acc.z };
+            acc.brain = null; acc.persistent = false;
+            acc.state = 'flee'; acc.threat = { x: g.player.x, z: g.player.z }; acc.timer = 20;
+            g.hud.toast('Le comptable lâche le grand livre et détale !');
+            g.police.setWanted(Math.max(g.police.wanted, 2), acc.x, acc.z);
+            return true;
+          }
+          return false;
+        },
+      }),
+      pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez le grand livre.', 'ledger'),
+      custom({ start(m) { m.d.ledger = true; }, update: () => true }),
+      lose(),
+      goto('tatie', 'Rapportez le grand livre à Tatie Rose.'),
+      dialog([[TATIE, 'Regarde ça : « Brigade du Rhône, 2 000 € par mois. » Madame achète des policiers ! Il faut prévenir quelqu’un d’honnête.']]),
+    ],
+    check(m, g) {
+      if (m.d.acc && m.d.acc.dead && !m.d.caseAt) return 'Le comptable est mort : sans lui, impossible de trouver le grand livre.';
+      if (m.d.car && m.d.acc && m.d.acc.inVehicle && dist(m.d.car.x, m.d.car.z, g.player.x, g.player.z) > 300) return 'Le comptable vous a échappé.';
+      return null;
+    },
+  },
+  {
+    id: 'm8', title: 'Les ripoux', reward: 5000,
+    steps: [
+      dialog([
+        [TATIE, 'Le commissaire Gnafron est intègre, lui. Apporte-lui le grand livre au commissariat, de la main à la main.'],
+        [TATIE, 'Mais les ripoux de Madame sont déjà sur ta piste. Toute la brigade, barrages et herses compris.'],
+        [TATIE, 'Ne t’arrête pas pour les semer : fonce jusqu’à Gnafron. Lui saura les calmer.'],
+      ]),
+      wanted(4),
+      custom({ start(m, g) { g.hud.toast('Radio police : « Le gamin en rose a le livre. Arrêtez-le, mort ou vif. »'); }, update: () => true }),
+      goto('commissariat', 'Foncez au commissariat remettre le grand livre au commissaire Gnafron.', { radius: 5, stop: false }),
+      custom({ start(m, g) { g.police.setWanted(0); g.police.clear(); g.hud.toast('Gnafron sort sur le perron et rappelle ses troupes.'); }, update: () => true }),
+      dialog([
+        [GNAFRON, 'Donne-moi ça, petit. … Bon sang. La moitié de la brigade du Rhône est dedans.'],
+        [GNAFRON, 'Je m’occupe de mes ripoux. Toi, va voir ce que Madame cache à l’entrepôt du quai.'],
+      ]),
+    ],
+  },
+  {
+    id: 'm9', title: 'La cage', reward: 6000,
+    steps: [
+      dialog([
+        [TATIE, 'Gnafron a appelé : ses ripoux sont sous les verrous. Madame n’a plus de protection.'],
+        [TATIE, 'Il lui reste son butin : les pralines volées, dans la cage Sucrerouge de l’entrepôt du quai.'],
+        [TATIE, 'Coupe le courant, crochète la cage, ouvre le quai et file avec leur fourgon rose. Ramène-le ici !'],
+      ]),
+      goto('entrepot', 'Allez à l’entrepôt du quai et entrez (E devant la porte).', { onFoot: true, radius: 3 }),
+      custom({
+        update(m, dt, g) {
+          const v = g.player.vehicle;
+          m.setBlip(g.world.pois.entrepot, 3);
+          g.hud.objective('Dans l’entrepôt : coupez le courant, crochetez la cage, ouvrez le quai et partez avec le fourgon Sucrerouge.');
+          if (v && v.type === 'utilitaire' && v.paint === SR_PINK) { v.mission = true; m.own(v); m.d.van = v; return true; }
+          return false;
+        },
+      }),
+      custom({
+        start(m, g) {
+          g.hud.toast('Madame a envoyé ses gros bras : deux berlines noires vous prennent en chasse !');
+          m.d.chasers = [roadSpot(g, g.player.x, g.player.z, 60, 100), roadSpot(g, g.player.x, g.player.z, 70, 120)].map((sp) => chaseCar(g, m, sp));
+        },
+        update: () => true,
+      }),
+      goto('tatie', 'Ramenez le fourgon chez Tatie Rose (semez ou détruisez les berlines noires).', { vehicleRef: 'van' }),
+      dialog([
+        [TATIE, 'Des caisses entières de pralines roses ! Lyon va en manger jusqu’à Noël.'],
+        [TATIE, 'Madame est fichue, et elle le sait. Gnafron prépare un mandat d’arrêt. Ne t’éloigne pas.'],
+      ]),
+    ],
+    check(m, g) {
+      const dt = tick(m, g);
+      for (const v of m.d.chasers || []) driveBy(g, v, dt);
+      if (m.d.van && m.d.van.dead) return 'Le fourgon est détruit, et les pralines avec.';
+      return null;
+    },
+  },
+  {
+    id: 'm10', title: 'La chute de Madame Sucrerouge', reward: 20000,
+    steps: [
+      dialog([
+        [TATIE, 'Ça y est : Gnafron a son mandat. Madame a vidé son coffre et file en voiture de sport, rose bonbon.'],
+        [TATIE, 'Deux berlines de gros bras l’escortent. Arrête-la avant qu’elle ne quitte Lyon.'],
+        [TATIE, 'Vivante, Nicolito ! Je veux la voir répondre de ses pralines au colorant devant un juge.'],
+      ]),
+      custom({
+        start(m, g) {
+          const pl = g.player;
+          const spot = roadSpot(g, pl.x, pl.z, 120, 180, 3);
+          const boss = spawnCar(g, m, 'sportive', spot, SR_PINK);
+          const md = spawnPed(g, m, boss.x, boss.z, MADAME_OUTFIT, 150);
+          md.name = MADAME;
+          md.inVehicle = boss; boss.driver = md;
+          boss.ai = new Driver(boss, { mode: 'cruise', cruise: 14 });
+          m.d.boss = boss; m.d.madame = md; m.d.goons = [];
+          m.d.escorts = [roadSpot(g, boss.x, boss.z, 12, 30), roadSpot(g, boss.x, boss.z, 14, 34)].map((sp) => chaseCar(g, m, sp));
+          m.d.spotted = false;
+        },
+        update: () => true,
+      }),
+      custom({
+        update(m, dt, g) {
+          const v = m.d.boss, md = m.d.madame, pl = g.player;
+          const d = dist(v.x, v.z, pl.x, pl.z);
+          if (!m.d.spotted && d < 45) { m.d.spotted = true; v.ai.mode = 'flee'; v.ai.cruise = 17; g.hud.toast('Madame vous a vu ! Elle écrase l’accélérateur.'); }
+          m.setBlip(v, 2.5);
+          g.hud.objective('Arrêtez la voiture de Madame Sucrerouge : abîmez-la ou crevez ses pneus. Vivante !');
+          g.hud.progress('Voiture de Madame', v.health / v.maxHealth);
+          if (v.health < v.maxHealth * 0.45 || v.flat || v.dead) {
+            g.hud.progress(null);
+            v.ai = null; v.driver = null; v.burnTimer = 0;
+            md.inVehicle = null;
+            const q = v.doorPoint(1);
+            if (!g.grid.blocked(q.x, q.z)) { md.x = q.x; md.z = q.z; }
+            md.brain = (p, dt2) => { p.speed = 0; p.anim = 'hands'; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt2); };
+            g.hud.toast('Madame Sucrerouge sort de sa voiture, les mains en l’air. Ses gros bras, eux, sortent les armes !');
+            for (const e of m.d.escorts) if (!e.dead && dist(e.x, e.z, v.x, v.z) < 90) bail(g, m, e, m.d.goons);
+            return true;
+          }
+          return false;
+        },
+      }),
+      custom({
+        update(m, dt, g) {
+          for (const e of m.d.escorts) if (!e.dead && e.ai && dist(e.x, e.z, m.d.boss.x, m.d.boss.z) < 40) bail(g, m, e, m.d.goons);
+          const goons = m.d.goons.filter((p) => !p.dead);
+          if (!goons.length) return true;
+          m.setBlip(goons[0], 1.5);
+          g.hud.objective(`Neutralisez les gros bras de Madame (encore ${goons.length}).`);
+          return false;
+        },
+      }),
+      goto((g) => g.missions.active.d.madame, 'Approchez-vous de Madame Sucrerouge.', { onFoot: true, radius: 2.4 }),
+      custom({
+        start(m, g) {
+          const md = m.d.madame;
+          const spot = roadSpot(g, md.x, md.z, 8, 25);
+          const v = new Vehicle('police', spot.x, spot.z, g.traffic.roadDir(spot.x, spot.z));
+          v.mission = true; v.siren = true;
+          g.addVehicle(v); m.own(v);
+        },
+        update: () => true,
+      }),
+      dialog([
+        [MADAME, 'Très bien, très bien… Vous avez gagné, petit pâtissier de quatre sous.'],
+        [MADAME, 'Mais retenez ceci : à Lyon, la praline, c’était MOI.'],
+        [GNAFRON, 'Madame Sucrerouge, vous êtes en état d’arrestation. Pour corruption… et pour crime contre la praline.'],
+        [TATIE, 'Nicolito ! Viens, la tarte est encore tiède. Ce soir, tout Lyon est invité à la pâtisserie !'],
+      ]),
+    ],
+    check(m, g) {
+      const dt = tick(m, g);
+      if (m.d.madame && m.d.madame.dead) return 'Madame Sucrerouge est morte : Gnafron la voulait vivante.';
+      if (m.d.boss && m.step === 2) {
+        for (const e of m.d.escorts) driveBy(g, e, dt, m.d.boss);
+        if (dist(m.d.boss.x, m.d.boss.z, g.player.x, g.player.z) > 330) return 'Madame Sucrerouge vous a échappé.';
+      }
+      return null;
+    },
     finale: true,
   },
 ];

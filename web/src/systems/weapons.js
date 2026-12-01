@@ -215,7 +215,7 @@ export class WeaponSystem {
   // NPC shooting at the player (or anything) with a hit chance.
   npcShoot(shooter, target, acc) {
     const g = this.game;
-    const sy = shooter.y ?? 1.4;
+    const sy = shooter.h ? (shooter.y || 0) + 1.4 : shooter.y ?? 1.4; // people: from the chest
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;
     const ty = target.vehicle ? 1.0 : 1.2;

@@ -80,6 +80,7 @@ export class Ped {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
     }
     if (this.health <= 0) this.die(from);
+    else if (this.brain) this.hurtBy = from;
     else if (!this.cop) {
       this.state = 'flee';
       this.threat = { x: g.player.x, z: g.player.z };
@@ -228,7 +229,11 @@ export class Ped {
       this.sync();
       return;
     }
-    if (this.cop) {
+    if (this.brain) {
+      // Scripted people (mission gunmen, a boss giving up): their own logic.
+      this.brain(this, dt);
+      anim = this.anim || 'idle';
+    } else if (this.cop) {
       g.police.copUpdate(this, dt);
       anim = this.anim || 'walk';
     } else {
