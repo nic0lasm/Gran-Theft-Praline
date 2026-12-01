@@ -9,7 +9,7 @@ of a zone (assets/geo/raw/<name>/, see fetch.py) and writes one folder per
 game zone (default assets/geo/lyon-reel/bellecour/), described in
 assets/geo/lyon-reel/README.md:
 
-  batiments.json   collision prisms, one per 2018 roof facet
+  batiments.json   collision prisms, one per roof facet (latest survey)
   toits.json       the 3D roof facets with their walls
   mnt.f32/.json    ground heights (IGN LiDAR HD, else Métropole spot heights)
   sol.png/.json    ground map, 1 m, one code per cell (GROUND below)
@@ -39,6 +39,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon, shape
 from shapely.ops import unary_union
@@ -323,11 +324,12 @@ def ground_map(raw, buildings_union):
     return sol, axes, water, bridges
 
 
-# ---- Buildings: roof facets 2018 + walls -------------------------------------
+# ---- Buildings: roof facets (latest survey) + walls -------------------------------------
 
 def buildings(raw):
     facets = []
-    for f in raw.gl("roofs_2018"):
+    # The Métropole's latest roof survey (fpctoit), the 2018 one if missing.
+    for f in raw.gl("roofs_latest") or raw.gl("roofs_2018"):
         p = f["properties"]
         g = f["geometry"]
         rings = g["coordinates"] if g["type"] == "Polygon" else [r for poly in g["coordinates"] for r in poly[:1]]
@@ -621,8 +623,8 @@ def export_buildings(blds, out):
         })
         prisms.append({"id": hid, "ring": ring, "y0": y_of(g), "y1": y_of(g + max(f["hf"], 0.5)),
                        "yMax": y_of(g + top)})
-    out.json("batiments.json", prisms, OPEN, "collision prisms: one per 2018 roof facet, y0 ground, y1 eaves, yMax ridge", len(prisms))
-    out.json("toits.json", items, OPEN, "3D roof facets 2018 with their walls", len(items))
+    out.json("batiments.json", prisms, OPEN, "collision prisms: one per roof facet, y0 ground, y1 eaves, yMax ridge", len(prisms))
+    out.json("toits.json", items, OPEN, "3D roof facets (latest survey) with their walls", len(items))
 
 
 def export_ground(sol, out):
@@ -810,7 +812,26 @@ def export_trees(raw, g, out):
                       "fut": p.get("hauteurfut_m"), "circonference_cm": p.get("circonference_cm"),
                       "plantation": p.get("anneeplantation"), "architecture": p.get("architecture"),
                       "pied": p.get("localisation"), "grille": p.get("mobilierurbain")})
-    out.json("arbres.json", trees, OPEN, "street trees of the Métropole (species, height, crown diameter, trunk)", len(trees))
+    # Every other surveyed trunk (PCRS: parks, squares, courtyards, quays) not
+    # already in the register: only broadleaf or conifer is known.
+    reg = np.array([[t["x"], t["z"]] for t in trees]) if trees else np.zeros((0, 2))
+    reg_tree = cKDTree(reg) if len(reg) else None
+    extra = 0
+    for f in raw.gl("pcrs_trees"):
+        for c in to_game_coords(f["geometry"]["coordinates"]) if f["geometry"]["type"] == "MultiPoint" else [to_game_coords(f["geometry"]["coordinates"])]:
+            x, z = c[0], c[1]
+            if not out.inside(x, z):
+                continue
+            if reg_tree is not None and reg_tree.query([x, z])[0] < 2.0:
+                continue
+            ref = f["properties"].get("reference") or ""
+            trees.append({"x": r2(x), "z": r2(z), "y": g.y(x, z), "source": "pcrs",
+                          "feuillage": "résineux" if "sineux" in ref else ("feuillu" if ref else None),
+                          "releve": f["properties"].get("dateleve")})
+            extra += 1
+    out.json("arbres.json", trees, OPEN, "trees: the Métropole's street-tree register (species, height, crown diameter, "
+             "trunk), then every other surveyed trunk (PCRS, source 'pcrs': broadleaf or conifer only)",
+             {"registre": len(trees) - extra, "pcrs": extra})
     return trees
 
 
@@ -839,6 +860,9 @@ FURNITURE = {
     "arrets_tcl": ("stops", ["nom", "desserte", "pmr"]),
     "fontaines_ornementales": ("fountains", ["adresse"]),
     "bancs": ("benches", ["materiau", "dossier"]),
+    "aires_livraison": ("delivery_bays", ["nom", "longueur", "nb_places", "configuration", "horaires"]),
+    "places_moto": ("moto_bays", ["nom", "longueur"]),
+    "places_pmr_ville": ("pmr_bays", ["nom", "longueur", "nb_places", "configuration"]),
 }
 
 
@@ -877,6 +901,19 @@ def export_furniture(raw, g, out):
                          "pts": pts_of(ln, 0.5)})
     res2["lignes"] = tram
     out.json("transports_et_marches.json", res2, OPEN, "open-air markets with their days, tram and metro lines", {"marches": len(markets), "lignes": len(tram)})
+
+
+def export_facades(raw, out):
+    """Facade lines at street level and overhangs (balconies, porches,
+    canopies) of the PCRS: where walls really stand, under the roof edge."""
+    zone = Polygon([(out.zone[0], out.zone[1]), (out.zone[2], out.zone[1]), (out.zone[2], out.zone[3]), (out.zone[0], out.zone[3])])
+    res = {}
+    for key, layer in (("facades", "pcrs_facades"), ("saillies", "pcrs_overhangs")):
+        res[key] = [pts_of(ln, 0.05) for f in raw.gl(layer) for ln in lines_of(game_shape(f).intersection(zone))]
+    res["superstructures"] = [pts_of(p.exterior, 0.1)[:-1] for f in raw.gl("roof_structures")
+                              for p in polys_of(game_shape(f).buffer(0).intersection(zone))]
+    out.json("facades.json", res, OPEN, "facade lines at street level, overhangs (balconies, porches) from the PCRS; "
+             "footprints of the structures on the roofs", {k: len(v) for k, v in res.items()})
 
 
 def export_addresses(raw, out):
@@ -1267,6 +1304,7 @@ def main():
     trees = export_trees(raw, g, out)
     export_furniture(raw, g, out)
     export_addresses(raw, out)
+    export_facades(raw, out)
     print("osm")
     export_osm(raw, g, out, union, trees)
     export_places(raw, g, union, os.path.dirname(out.dir.rstrip("/")))
@@ -1282,7 +1320,7 @@ def main():
         "files": out.files,
         "sources": [
             {"name": "Métropole de Lyon open data (data.grandlyon.com)", "licence": "Licence Ouverte 2.0",
-             "layers": "roofs 2018, blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"},
+             "layers": "roofs (latest survey), blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"},
             {"name": "SYTRAL Mobilités (data.grandlyon.com)", "licence": "Licence Ouverte 2.0", "layers": "metro entrances, stops, lines"},
             {"name": "IGN BD TOPO V3, LiDAR HD", "licence": "Licence Ouverte Etalab 2.0", "layers": "vegetation, rivers, LiDAR MNT"},
             {"name": "OpenStreetMap contributors", "licence": "ODbL 1.0", "layers": "osm.json only"},

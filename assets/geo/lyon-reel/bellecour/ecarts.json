@@ -1,0 +1,1371 @@
+{
+ "licence": "ODbL 1.0",
+ "credit": "© OpenStreetMap contributors; Métropole de Lyon, SYTRAL, IGN (Licence Ouverte)",
+ "arbres_seulement_osm": [
+  {
+   "x": -346.2,
+   "z": 955.31,
+   "osm": 6892976410
+  },
+  {
+   "x": -132.04,
+   "z": 882.81,
+   "osm": 10819679523
+  },
+  {
+   "x": -130.4,
+   "z": 877.87,
+   "osm": 10819679530
+  },
+  {
+   "x": -121.4,
+   "z": 880.58,
+   "osm": 10819679531
+  },
+  {
+   "x": -121.42,
+   "z": 886.73,
+   "osm": 10819679532
+  },
+  {
+   "x": -263.75,
+   "z": 919.14,
+   "osm": 12272801742
+  },
+  {
+   "x": -463.94,
+   "z": 926.51,
+   "osm": 13271430548
+  },
+  {
+   "x": -451.14,
+   "z": 931.76,
+   "osm": 13271430549
+  },
+  {
+   "x": -440.05,
+   "z": 807.64,
+   "osm": 4310371504
+  },
+  {
+   "x": -411.15,
+   "z": 291.41,
+   "osm": 6495303055
+  },
+  {
+   "x": -100.81,
+   "z": 355.18,
+   "osm": 8319548566
+  },
+  {
+   "x": -104.92,
+   "z": 352.42,
+   "osm": 8319548567
+  },
+  {
+   "x": -120.51,
+   "z": 376.87,
+   "osm": 8319548575
+  },
+  {
+   "x": -118.1,
+   "z": 376.26,
+   "osm": 9597584676
+  },
+  {
+   "x": -114.86,
+   "z": 377.81,
+   "osm": 9597584677
+  },
+  {
+   "x": -113.28,
+   "z": 381.71,
+   "osm": 9597584678
+  },
+  {
+   "x": -112.13,
+   "z": 379.19,
+   "osm": 9597584679
+  },
+  {
+   "x": -110.23,
+   "z": 380.03,
+   "osm": 9597584680
+  },
+  {
+   "x": -94.51,
+   "z": 353.04,
+   "osm": 9597584681
+  },
+  {
+   "x": -98.69,
+   "z": 350.88,
+   "osm": 9597584682
+  },
+  {
+   "x": -97.47,
+   "z": 352.78,
+   "osm": 9597584683
+  },
+  {
+   "x": -100.73,
+   "z": 351.69,
+   "osm": 9597584684
+  },
+  {
+   "x": -103.7,
+   "z": 349.6,
+   "osm": 9597584685
+  },
+  {
+   "x": -104.77,
+   "z": 348.56,
+   "osm": 9597584686
+  },
+  {
+   "x": -105.98,
+   "z": 348.85,
+   "osm": 9597584687
+  },
+  {
+   "x": -168.29,
+   "z": 252.86,
+   "osm": 9830590517
+  },
+  {
+   "x": 237.2,
+   "z": 389.62,
+   "osm": 6580979826
+  },
+  {
+   "x": 30.13,
+   "z": 257.62,
+   "osm": 7301436146
+  },
+  {
+   "x": 116.77,
+   "z": 310.28,
+   "osm": 9862008682
+  },
+  {
+   "x": 212.5,
+   "z": 708.72,
+   "osm": 10168495607
+  },
+  {
+   "x": -46.64,
+   "z": 394.91,
+   "osm": 12810432478
+  },
+  {
+   "x": -49.43,
+   "z": 408.28,
+   "osm": 12810432479
+  },
+  {
+   "x": -54.59,
+   "z": 437.4,
+   "osm": 12810432480
+  },
+  {
+   "x": -58.13,
+   "z": 454.27,
+   "osm": 12810432481
+  },
+  {
+   "x": -61.25,
+   "z": 474.33,
+   "osm": 12810432482
+  },
+  {
+   "x": -65.16,
+   "z": 495.1,
+   "osm": 12810432483
+  },
+  {
+   "x": -18.66,
+   "z": 271.43,
+   "osm": 12810509744
+  },
+  {
+   "x": -37.56,
+   "z": 345.08,
+   "osm": 13369967671
+  },
+  {
+   "x": -36.06,
+   "z": 327.43,
+   "osm": 13369967673
+  },
+  {
+   "x": -41.37,
+   "z": 365.23,
+   "osm": 13369967674
+  },
+  {
+   "x": -43.24,
+   "z": 375.52,
+   "osm": 13369967676
+  },
+  {
+   "x": -23.47,
+   "z": 289.41,
+   "osm": 13388210189
+  },
+  {
+   "x": -425.53,
+   "z": 241.91,
+   "osm": 6499095234
+  },
+  {
+   "x": -436.17,
+   "z": 244.19,
+   "osm": 6499095235
+  },
+  {
+   "x": -152.81,
+   "z": 221.39,
+   "osm": 9830553312
+  }
+ ],
+ "batiments_nouveaux": [
+  {
+   "x": -356.1,
+   "z": 694.51,
+   "surface_m2": 322,
+   "adresse": "25 Rue du Plat"
+  },
+  {
+   "x": 187.48,
+   "z": 540.72,
+   "surface_m2": 84,
+   "adresse": "1 Place Pascalon"
+  },
+  {
+   "x": -323.99,
+   "z": 711.62,
+   "surface_m2": 79,
+   "adresse": "7 Rue Tony Tollet"
+  },
+  {
+   "x": -313.5,
+   "z": 714.33,
+   "surface_m2": 71,
+   "adresse": "7 Rue Tony Tollet"
+  },
+  {
+   "x": -344.44,
+   "z": 676.55,
+   "surface_m2": 44,
+   "adresse": "21 Rue du Plat"
+  }
+ ],
+ "batiments_disparus": [
+  {
+   "x": 201.66,
+   "z": 507.61,
+   "surface_m2": 686,
+   "adresse": "17 Rue Bellecordière"
+  },
+  {
+   "x": 209.89,
+   "z": 574.0,
+   "surface_m2": 655,
+   "adresse": "11 Cour du Midi"
+  },
+  {
+   "x": 235.69,
+   "z": 491.13,
+   "surface_m2": 354,
+   "adresse": "4 Place Amédée Bonnet"
+  },
+  {
+   "x": -327.61,
+   "z": 673.45,
+   "surface_m2": 192,
+   "adresse": "12 Rue Antoine de Saint-Exupéry"
+  },
+  {
+   "x": 210.32,
+   "z": 453.61,
+   "surface_m2": 169,
+   "adresse": "5 Rue Bellecordière"
+  },
+  {
+   "x": -191.11,
+   "z": 205.14,
+   "surface_m2": 72,
+   "adresse": null
+  }
+ ],
+ "etablissements_ign_absents_osm": [
+  {
+   "x": 253.8,
+   "z": 243.9,
+   "libelle": "HOTE MERCURE LYON- EX PLAZA",
+   "activite": "Hébergement",
+   "adresse": "5 RUE STELLA",
+   "precision_m": 20
+  },
+  {
+   "x": 216.7,
+   "z": 226.6,
+   "libelle": "ECOLE D'ESTHETICIENNE S.TERRADE",
+   "activite": "Enseignement",
+   "adresse": "53 PLACE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 203.7,
+   "z": 714.6,
+   "libelle": "PS ANTONIN PONCET",
+   "activite": "Transport",
+   "adresse": "PLACE ANTONIN PONCET",
+   "precision_m": 20
+  },
+  {
+   "x": 191.4,
+   "z": 400.4,
+   "libelle": "BRASSERIE LE REPUBLIQUE",
+   "activite": "Restaurant",
+   "adresse": "1 PLACE DE L'HOPITAL - RUE PAUFIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 189.8,
+   "z": 381.7,
+   "libelle": "HOTEL DES VENTES SCM",
+   "activite": "Culture et loisir",
+   "adresse": "6 RUE MARCEL RIVIERE",
+   "precision_m": 20
+  },
+  {
+   "x": 185.2,
+   "z": 620.3,
+   "libelle": "CINEMA BELLECOUR",
+   "activite": "Culture et loisir",
+   "adresse": "12 RUE DE LA BARRE",
+   "precision_m": 20
+  },
+  {
+   "x": 141.0,
+   "z": 340.5,
+   "libelle": "HIPPOPOTAMUS",
+   "activite": "Restaurant",
+   "adresse": "48 RUE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 138.0,
+   "z": 229.6,
+   "libelle": "PRINTEMPS L'HOMME",
+   "activite": "Magasin",
+   "adresse": "42 PLACE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 116.0,
+   "z": 473.7,
+   "libelle": "CINEMA PATHE BELLECOUR",
+   "activite": "Culture et loisir",
+   "adresse": "79 RUE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 109.8,
+   "z": 590.2,
+   "libelle": "GRAND CAFE LYONNAIS",
+   "activite": "Restaurant",
+   "adresse": "4 RUE DE LA BARRE",
+   "precision_m": 20
+  },
+  {
+   "x": 95.1,
+   "z": 458.2,
+   "libelle": "BELLECOUR ECOLE D'ART- ANNEXE",
+   "activite": "Enseignement",
+   "adresse": "62 RUE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 91.7,
+   "z": 468.3,
+   "libelle": "MAGASIN HETM",
+   "activite": "Magasin",
+   "adresse": "62 RUE DE LA REPUBLIQUE",
+   "precision_m": 20
+  },
+  {
+   "x": 77.0,
+   "z": 944.9,
+   "libelle": "HOTEL SOFITEL ET PARKING",
+   "activite": "Hébergement",
+   "adresse": "12 QUAI GAILLETON",
+   "precision_m": 20
+  },
+  {
+   "x": 32.8,
+   "z": 534.9,
+   "libelle": "PIZZA PINO",
+   "activite": "Restaurant",
+   "adresse": "106 RUE DU PRESIDENT EDOUARD HERRIOT",
+   "precision_m": 20
+  },
+  {
+   "x": 30.4,
+   "z": 570.3,
+   "libelle": "STATION METRO BELLECOUR",
+   "activite": "Transport",
+   "adresse": "",
+   "precision_m": 20
+  },
+  {
+   "x": -10.4,
+   "z": 736.8,
+   "libelle": "INSTITUTION P BOCUSE-HOTEL LE ROYAL",
+   "activite": "Hébergement",
+   "adresse": "20 PLACE BELLECOUR",
+   "precision_m": 20
+  },
+  {
+   "x": -46.9,
+   "z": 855.4,
+   "libelle": "GOETHE INSTITUT",
+   "activite": "Enseignement",
+   "adresse": "18 RUE FRANCOIS DAUPHIN",
+   "precision_m": 20
+  },
+  {
+   "x": -53.8,
+   "z": 852.5,
+   "libelle": "ARTS APPLIQUES BELLECOUR",
+   "activite": "Enseignement",
+   "adresse": "16 RUE FRANCOIS DAUPHIN",
+   "precision_m": 20
+  },
+  {
+   "x": -54.6,
+   "z": 721.9,
+   "libelle": "BAYARD HOTEL",
+   "activite": "Hébergement",
+   "adresse": "23 PLACE BELLECOUR",
+   "precision_m": 20
+  },
+  {
+   "x": -88.2,
+   "z": 249.7,
+   "libelle": "LA PLANTATION",
+   "activite": "Culture et loisir",
+   "adresse": "9 RUE DU TEMPLE",
+   "precision_m": 20
+  },
+  {
+   "x": -98.9,
+   "z": 300.7,
+   "libelle": "CRECHE LAMARTINE",
+   "activite": "Enseignement",
+   "adresse": "7 RUE DE SAVOIE",
+   "precision_m": 20
+  },
+  {
+   "x": -100.4,
+   "z": 244.2,
+   "libelle": "GABRIELLE ET BRYAN",
+   "activite": "Restaurant",
+   "adresse": "7 RUE DU TEMPLE",
+   "precision_m": 20
+  },
+  {
+   "x": -107.0,
+   "z": 240.3,
+   "libelle": "NUMBER FIVE",
+   "activite": "Culture et loisir",
+   "adresse": "5 RUE DU TEMPLE",
+   "precision_m": 20
+  },
+  {
+   "x": -110.1,
+   "z": 216.8,
+   "libelle": "HOTEL BEST WESTERN ST ANTOINE",
+   "activite": "Hébergement",
+   "adresse": "4 RUE DE L'ANCIENNE PREFECTURE",
+   "precision_m": 20
+  },
+  {
+   "x": -119.6,
+   "z": 324.4,
+   "libelle": "HALTE GARDERIE ASS.LES CELESTINES",
+   "activite": "Enseignement",
+   "adresse": "1 PLACE DES CELESTINS",
+   "precision_m": 20
+  },
+  {
+   "x": -224.5,
+   "z": 685.7,
+   "libelle": "CERCLE DE L'UNION",
+   "activite": "Culture et loisir",
+   "adresse": "27 PLACE BELLECOUR",
+   "precision_m": 20
+  },
+  {
+   "x": -257.8,
+   "z": 837.3,
+   "libelle": "MARCHE PRESQU'ILE FRANPRIX",
+   "activite": "Magasin",
+   "adresse": "26 RUE SALA",
+   "precision_m": 20
+  },
+  {
+   "x": -265.9,
+   "z": 674.4,
+   "libelle": "LIBRAIRIE DECITRE",
+   "activite": "Magasin",
+   "adresse": "29 PLACE BELLECOUR",
+   "precision_m": 20
+  },
+  {
+   "x": -266.4,
+   "z": 606.7,
+   "libelle": "PS BELLECOUR INDIGOPARK",
+   "activite": "Transport",
+   "adresse": "PLACE BELLECOUR",
+   "precision_m": 20
+  },
+  {
+   "x": -326.3,
+   "z": 563.8,
+   "libelle": "RACONTE MOI LA TERRE",
+   "activite": "Restaurant",
+   "adresse": "14 RUE DU PLAT",
+   "precision_m": 20
+  },
+  {
+   "x": -340.9,
+   "z": 889.1,
+   "libelle": "CENTRE SCOLAIRE ST MARCSALLE STE HELENE",
+   "activite": "Enseignement",
+   "adresse": "10 RUE STE HELENE",
+   "precision_m": 20
+  },
+  {
+   "x": -388.6,
+   "z": 850.3,
+   "libelle": "GYMNASE SAINT MARC",
+   "activite": "Sport",
+   "adresse": "5 RUE SAINTE HELENE",
+   "precision_m": 20
+  },
+  {
+   "x": -422.6,
+   "z": 981.4,
+   "libelle": "CENTRE ADELAIDE PERRIN",
+   "activite": "Personnes agées",
+   "adresse": "6 RUE JARENTE",
+   "precision_m": 20
+  },
+  {
+   "x": -428.7,
+   "z": 788.2,
+   "libelle": "RESTAURANT MSA",
+   "activite": "Restaurant",
+   "adresse": "35 RUE DU PLAT",
+   "precision_m": 20
+  },
+  {
+   "x": -432.3,
+   "z": 638.3,
+   "libelle": "SYNAGOGUE BAT A",
+   "activite": "Culte",
+   "adresse": "11 QUAI TILSITT",
+   "precision_m": 20
+  },
+  {
+   "x": -445.8,
+   "z": 653.3,
+   "libelle": "SYNAGOGUE BAT B",
+   "activite": "Enseignement",
+   "adresse": "13 QUAI TILSITT",
+   "precision_m": 20
+  }
+ ],
+ "mobilier": {
+  "corbeilles": {
+   "metropole": 246,
+   "osm": 206,
+   "seulement_metropole": 140,
+   "seulement_osm": 99,
+   "positions_seulement_osm": [
+    {
+     "x": -79.73,
+     "z": 915.7,
+     "osm": 957978654
+    },
+    {
+     "x": -120.32,
+     "z": 894.37,
+     "osm": 5635244049
+    },
+    {
+     "x": -101.02,
+     "z": 907.1,
+     "osm": 5635244051
+    },
+    {
+     "x": -63.75,
+     "z": 932.35,
+     "osm": 5635244123
+    },
+    {
+     "x": -142.42,
+     "z": 882.13,
+     "osm": 10819679522
+    },
+    {
+     "x": -228.87,
+     "z": 933.99,
+     "osm": 12272801739
+    },
+    {
+     "x": -145.86,
+     "z": 884.84,
+     "osm": 13389449978
+    },
+    {
+     "x": -131.36,
+     "z": 881.89,
+     "osm": 13772783135
+    },
+    {
+     "x": -71.08,
+     "z": 635.22,
+     "osm": 3416739697
+    },
+    {
+     "x": -209.0,
+     "z": 475.27,
+     "osm": 4655412751
+    },
+    {
+     "x": -179.32,
+     "z": 467.78,
+     "osm": 4655412752
+    },
+    {
+     "x": -100.98,
+     "z": 518.79,
+     "osm": 4655412754
+    },
+    {
+     "x": -77.29,
+     "z": 504.91,
+     "osm": 4655412755
+    },
+    {
+     "x": -358.8,
+     "z": 774.51,
+     "osm": 5635244040
+    },
+    {
+     "x": -248.7,
+     "z": 348.4,
+     "osm": 6313187329
+    },
+    {
+     "x": -214.07,
+     "z": 258.83,
+     "osm": 6317305623
+    },
+    {
+     "x": -78.32,
+     "z": 518.92,
+     "osm": 9369791777
+    },
+    {
+     "x": -250.32,
+     "z": 409.58,
+     "osm": 9396387827
+    },
+    {
+     "x": -243.31,
+     "z": 411.72,
+     "osm": 9396387834
+    },
+    {
+     "x": -216.66,
+     "z": 852.84,
+     "osm": 9559234549
+    },
+    {
+     "x": -249.54,
+     "z": 834.52,
+     "osm": 9559234551
+    },
+    {
+     "x": -110.74,
+     "z": 372.57,
+     "osm": 9597630119
+    },
+    {
+     "x": -107.11,
+     "z": 365.01,
+     "osm": 9597630120
+    },
+    {
+     "x": -102.48,
+     "z": 355.59,
+     "osm": 9597630121
+    },
+    {
+     "x": -118.26,
+     "z": 347.55,
+     "osm": 9597630123
+    },
+    {
+     "x": -129.46,
+     "z": 367.97,
+     "osm": 9597630124
+    },
+    {
+     "x": -452.19,
+     "z": 326.66,
+     "osm": 10121661040
+    },
+    {
+     "x": -170.79,
+     "z": 618.71,
+     "osm": 10140237216
+    },
+    {
+     "x": -211.77,
+     "z": 586.24,
+     "osm": 10146091952
+    },
+    {
+     "x": -256.06,
+     "z": 607.37,
+     "osm": 10146091959
+    },
+    {
+     "x": -234.8,
+     "z": 649.13,
+     "osm": 10149040340
+    },
+    {
+     "x": -204.93,
+     "z": 614.64,
+     "osm": 10149273368
+    },
+    {
+     "x": -100.24,
+     "z": 627.23,
+     "osm": 10155460224
+    },
+    {
+     "x": -194.69,
+     "z": 626.45,
+     "osm": 10155754207
+    },
+    {
+     "x": -163.26,
+     "z": 638.24,
+     "osm": 10155754211
+    },
+    {
+     "x": -81.8,
+     "z": 665.57,
+     "osm": 10155771739
+    },
+    {
+     "x": -483.84,
+     "z": 478.37,
+     "osm": 10218378831
+    },
+    {
+     "x": -223.75,
+     "z": 620.0,
+     "osm": 10223585094
+    },
+    {
+     "x": -212.09,
+     "z": 642.7,
+     "osm": 10223585095
+    },
+    {
+     "x": -230.32,
+     "z": 638.15,
+     "osm": 10223585096
+    },
+    {
+     "x": -207.55,
+     "z": 643.67,
+     "osm": 10223585097
+    },
+    {
+     "x": -195.68,
+     "z": 646.71,
+     "osm": 10223585098
+    },
+    {
+     "x": -190.51,
+     "z": 632.06,
+     "osm": 10223585100
+    },
+    {
+     "x": -113.66,
+     "z": 665.83,
+     "osm": 10223613828
+    },
+    {
+     "x": -202.59,
+     "z": 649.31,
+     "osm": 10223904226
+    },
+    {
+     "x": -172.51,
+     "z": 664.83,
+     "osm": 10223904241
+    },
+    {
+     "x": -148.0,
+     "z": 670.7,
+     "osm": 10223904246
+    },
+    {
+     "x": -111.7,
+     "z": 679.95,
+     "osm": 10228800030
+    },
+    {
+     "x": -235.28,
+     "z": 567.78,
+     "osm": 10229544171
+    },
+    {
+     "x": -222.49,
+     "z": 567.7,
+     "osm": 10229544173
+    },
+    {
+     "x": -159.48,
+     "z": 497.28,
+     "osm": 10230458313
+    },
+    {
+     "x": -139.64,
+     "z": 504.54,
+     "osm": 10230458316
+    },
+    {
+     "x": -117.76,
+     "z": 512.64,
+     "osm": 10230466422
+    },
+    {
+     "x": -409.21,
+     "z": 270.18,
+     "osm": 10241846462
+    },
+    {
+     "x": -451.74,
+     "z": 319.77,
+     "osm": 12679683225
+    },
+    {
+     "x": -499.76,
+     "z": 844.83,
+     "osm": 13271478128
+    },
+    {
+     "x": -58.18,
+     "z": 511.89,
+     "osm": 4655412756
+    },
+    {
+     "x": -27.38,
+     "z": 701.4,
+     "osm": 5561827026
+    },
+    {
+     "x": -30.29,
+     "z": 300.02,
+     "osm": 6292025397
+    },
+    {
+     "x": 8.88,
+     "z": 307.27,
+     "osm": 6314133335
+    },
+    {
+     "x": 5.34,
+     "z": 394.96,
+     "osm": 6314195270
+    },
+    {
+     "x": -15.7,
+     "z": 833.96,
+     "osm": 6522641486
+    },
+    {
+     "x": 163.53,
+     "z": 749.04,
+     "osm": 7644391652
+    },
+    {
+     "x": 281.24,
+     "z": 505.53,
+     "osm": 9394677659
+    },
+    {
+     "x": 44.38,
+     "z": 249.27,
+     "osm": 9397838599
+    },
+    {
+     "x": 21.73,
+     "z": 300.21,
+     "osm": 9406832917
+    },
+    {
+     "x": 37.77,
+     "z": 297.16,
+     "osm": 9406832918
+    },
+    {
+     "x": 36.79,
+     "z": 284.22,
+     "osm": 9406832921
+    },
+    {
+     "x": -5.63,
+     "z": 662.39,
+     "osm": 10155460263
+    },
+    {
+     "x": 19.44,
+     "z": 751.41,
+     "osm": 10167111383
+    },
+    {
+     "x": 36.35,
+     "z": 758.4,
+     "osm": 10167111394
+    },
+    {
+     "x": -61.38,
+     "z": 692.08,
+     "osm": 10229265527
+    },
+    {
+     "x": -17.75,
+     "z": 703.23,
+     "osm": 10229265536
+    },
+    {
+     "x": 11.59,
+     "z": 648.61,
+     "osm": 10229478123
+    },
+    {
+     "x": 25.36,
+     "z": 611.62,
+     "osm": 10229478131
+    },
+    {
+     "x": -60.72,
+     "z": 533.54,
+     "osm": 10230836495
+    },
+    {
+     "x": -40.73,
+     "z": 540.88,
+     "osm": 10230836507
+    },
+    {
+     "x": -20.77,
+     "z": 548.31,
+     "osm": 10230836514
+    },
+    {
+     "x": -0.34,
+     "z": 555.84,
+     "osm": 10230850030
+    },
+    {
+     "x": 118.04,
+     "z": 766.0,
+     "osm": 10231848489
+    },
+    {
+     "x": 271.11,
+     "z": 300.57,
+     "osm": 10755718623
+    },
+    {
+     "x": 246.52,
+     "z": 300.52,
+     "osm": 10755718627
+    },
+    {
+     "x": 234.18,
+     "z": 615.34,
+     "osm": 11128313670
+    },
+    {
+     "x": 158.06,
+     "z": 288.47,
+     "osm": 11144637454
+    },
+    {
+     "x": 230.8,
+     "z": 307.82,
+     "osm": 11197990354
+    },
+    {
+     "x": 103.95,
+     "z": 459.6,
+     "osm": 12728246638
+    },
+    {
+     "x": 120.57,
+     "z": 471.14,
+     "osm": 13363776458
+    },
+    {
+     "x": 160.07,
+     "z": 305.18,
+     "osm": 13363780663
+    },
+    {
+     "x": -9.14,
+     "z": 814.15,
+     "osm": 13389664126
+    },
+    {
+     "x": -3.28,
+     "z": 796.35,
+     "osm": 13389664139
+    },
+    {
+     "x": 4.14,
+     "z": 773.35,
+     "osm": 13389664143
+    },
+    {
+     "x": -205.02,
+     "z": 226.32,
+     "osm": 6317305621
+    },
+    {
+     "x": -464.66,
+     "z": 228.91,
+     "osm": 8094417981
+    },
+    {
+     "x": -455.46,
+     "z": 221.31,
+     "osm": 8094422866
+    },
+    {
+     "x": -156.12,
+     "z": 225.61,
+     "osm": 9830590524
+    },
+    {
+     "x": -419.97,
+     "z": 205.49,
+     "osm": 10734889079
+    },
+    {
+     "x": 210.62,
+     "z": 200.77,
+     "osm": 6358844705
+    },
+    {
+     "x": 167.31,
+     "z": 232.23,
+     "osm": 11144599802
+    },
+    {
+     "x": -16.15,
+     "z": 234.97,
+     "osm": 13457745907
+    }
+   ]
+  },
+  "arceaux_velo": {
+   "metropole": 90,
+   "osm": 85,
+   "seulement_metropole": 15,
+   "seulement_osm": 13,
+   "positions_seulement_osm": [
+    {
+     "x": -59.29,
+     "z": 872.35,
+     "osm": 12512206315
+    },
+    {
+     "x": -92.5,
+     "z": 347.51,
+     "osm": 2504142160
+    },
+    {
+     "x": -182.07,
+     "z": 610.71,
+     "osm": 10140237212
+    },
+    {
+     "x": -345.71,
+     "z": 781.02,
+     "osm": 10599874860
+    },
+    {
+     "x": -207.72,
+     "z": 488.32,
+     "osm": 13277188518
+    },
+    {
+     "x": -372.07,
+     "z": 534.94,
+     "osm": 14388648111
+    },
+    {
+     "x": 172.02,
+     "z": 546.91,
+     "osm": 5588464051
+    },
+    {
+     "x": 235.79,
+     "z": 311.46,
+     "osm": 7368739007
+    },
+    {
+     "x": 183.43,
+     "z": 596.52,
+     "osm": 9375974728
+    },
+    {
+     "x": 117.77,
+     "z": 423.6,
+     "osm": 11057564258
+    },
+    {
+     "x": -47.09,
+     "z": 653.53,
+     "osm": 13752009452
+    },
+    {
+     "x": -149.95,
+     "z": 232.51,
+     "osm": 2318211027
+    },
+    {
+     "x": -354.06,
+     "z": 206.57,
+     "osm": 10597288673
+    }
+   ]
+  },
+  "velov": {
+   "metropole": 13,
+   "osm": 13,
+   "seulement_metropole": 0,
+   "seulement_osm": 0,
+   "positions_seulement_osm": []
+  },
+  "acces_metro": {
+   "metropole": 9,
+   "osm": 12,
+   "seulement_metropole": 0,
+   "seulement_osm": 0,
+   "positions_seulement_osm": []
+  },
+  "toilettes": {
+   "metropole": 4,
+   "osm": 4,
+   "seulement_metropole": 0,
+   "seulement_osm": 0,
+   "positions_seulement_osm": []
+  },
+  "fontaines_eau_potable": {
+   "metropole": 7,
+   "osm": 5,
+   "seulement_metropole": 5,
+   "seulement_osm": 3,
+   "positions_seulement_osm": [
+    {
+     "x": -207.23,
+     "z": 636.37,
+     "osm": 9979968952
+    },
+    {
+     "x": -43.86,
+     "z": 665.85,
+     "osm": 853133132
+    },
+    {
+     "x": 32.84,
+     "z": 267.73,
+     "osm": 9870732887
+    }
+   ]
+  },
+  "stations_taxi": {
+   "metropole": 4,
+   "osm": 4,
+   "seulement_metropole": 0,
+   "seulement_osm": 0,
+   "positions_seulement_osm": []
+  },
+  "bornes_recharge": {
+   "metropole": 62,
+   "osm": 2,
+   "seulement_metropole": 58,
+   "seulement_osm": 1,
+   "positions_seulement_osm": [
+    {
+     "x": -229.35,
+     "z": 556.54,
+     "osm": 12840106775
+    }
+   ]
+  },
+  "defibrillateurs": {
+   "metropole": 64,
+   "osm": 9,
+   "seulement_metropole": 60,
+   "seulement_osm": 5,
+   "positions_seulement_osm": [
+    {
+     "x": -321.55,
+     "z": 475.08,
+     "osm": 12290720739
+    },
+    {
+     "x": -18.06,
+     "z": 608.34,
+     "osm": 10170068334
+    },
+    {
+     "x": -22.08,
+     "z": 598.83,
+     "osm": 10199196072
+    },
+    {
+     "x": 179.34,
+     "z": 313.45,
+     "osm": 11273238366
+    },
+    {
+     "x": 61.29,
+     "z": 229.06,
+     "osm": 12587541744
+    }
+   ]
+  },
+  "abris_et_mupi": {
+   "metropole": 30,
+   "osm": 12,
+   "seulement_metropole": 19,
+   "seulement_osm": 1,
+   "positions_seulement_osm": [
+    {
+     "x": -236.47,
+     "z": 671.08,
+     "osm": 13277188512
+    }
+   ]
+  }
+ },
+ "rues_metropole_sans_nom_osm": [
+  "Cour Jacques Daléchamps",
+  "Passage des Marronniers",
+  "Passerelle Abbé Paul Couturier",
+  "Passerelle du Palais de Justice Pierre Truche",
+  "Place Charles-Marie Widor",
+  "Rue Louis Paufique",
+  "Rue Montcharmont",
+  "Rue Stella"
+ ],
+ "resume": {
+  "arbres": {
+   "metropole_registre_et_pcrs": 778,
+   "osm_seulement": 45
+  },
+  "batiments": {
+   "construits_depuis_2018": 5,
+   "disparus_depuis_2018": 6
+  },
+  "etablissements": {
+   "ign_erp": 66,
+   "absents_osm": 36,
+   "osm_commerces": 1035
+  },
+  "mobilier": {
+   "corbeilles": {
+    "metropole": 246,
+    "osm": 206,
+    "seulement_metropole": 140,
+    "seulement_osm": 99
+   },
+   "arceaux_velo": {
+    "metropole": 90,
+    "osm": 85,
+    "seulement_metropole": 15,
+    "seulement_osm": 13
+   },
+   "velov": {
+    "metropole": 13,
+    "osm": 13,
+    "seulement_metropole": 0,
+    "seulement_osm": 0
+   },
+   "acces_metro": {
+    "metropole": 9,
+    "osm": 12,
+    "seulement_metropole": 0,
+    "seulement_osm": 0
+   },
+   "toilettes": {
+    "metropole": 4,
+    "osm": 4,
+    "seulement_metropole": 0,
+    "seulement_osm": 0
+   },
+   "fontaines_eau_potable": {
+    "metropole": 7,
+    "osm": 5,
+    "seulement_metropole": 5,
+    "seulement_osm": 3
+   },
+   "stations_taxi": {
+    "metropole": 4,
+    "osm": 4,
+    "seulement_metropole": 0,
+    "seulement_osm": 0
+   },
+   "bornes_recharge": {
+    "metropole": 62,
+    "osm": 2,
+    "seulement_metropole": 58,
+    "seulement_osm": 1
+   },
+   "defibrillateurs": {
+    "metropole": 64,
+    "osm": 9,
+    "seulement_metropole": 60,
+    "seulement_osm": 5
+   },
+   "abris_et_mupi": {
+    "metropole": 30,
+    "osm": 12,
+    "seulement_metropole": 19,
+    "seulement_osm": 1
+   }
+  },
+  "rues": {
+   "metropole": 97,
+   "osm": 96,
+   "noms_metropole_absents_osm": 8
+  }
+ }
+}

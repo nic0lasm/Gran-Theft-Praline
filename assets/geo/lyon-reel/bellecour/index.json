@@ -18,13 +18,13 @@
  "files": {
   "batiments.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "collision prisms: one per 2018 roof facet, y0 ground, y1 eaves, yMax ridge",
-   "count": 2455
+   "content": "collision prisms: one per roof facet, y0 ground, y1 eaves, yMax ridge",
+   "count": 2402
   },
   "toits.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "3D roof facets 2018 with their walls",
-   "count": 2455
+   "content": "3D roof facets (latest survey) with their walls",
+   "count": 2402
   },
   "mnt.f32": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon)",
@@ -36,19 +36,19 @@
    "content": "ground codes, see sol.json",
    "count": {
     "none": 0,
-    "road": 84457,
-    "sidewalk": 73027,
-    "building": 261360,
+    "road": 84494,
+    "sidewalk": 73294,
+    "building": 259540,
     "water": 82171,
-    "lawn": 7769,
-    "gravel": 44772,
-    "pedestrian": 18914,
+    "lawn": 7771,
+    "gravel": 44776,
+    "pedestrian": 19022,
     "bridge": 2076,
     "tram": 0,
     "rail": 0,
-    "courtyard": 45181,
+    "courtyard": 46497,
     "quay": 920,
-    "park": 18188,
+    "park": 18274,
     "island": 276,
     "steps": 0,
     "bus": 0,
@@ -62,13 +62,13 @@
    "content": "street surfaces (polygons from sol.png), road sections with widths, lanes, direction, bus; street axes with names; kerbs, bus lanes, cycle lanes, walls, steps, tram rails (surveyed lines)",
    "count": {
     "chaussee": 16,
-    "trottoir": 872,
+    "trottoir": 849,
     "ilot_directionnel": 4,
-    "pietons": 96,
+    "pietons": 90,
     "gravier": 1,
     "pelouse": 11,
     "parc": 25,
-    "cour": 395,
+    "cour": 384,
     "eau": 3,
     "troncons": 316,
     "axes": 317,
@@ -89,8 +89,11 @@
   },
   "arbres.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
-   "content": "street trees of the Métropole (species, height, crown diameter, trunk)",
-   "count": 642
+   "content": "trees: the Métropole's street-tree register (species, height, crown diameter, trunk), then every other surveyed trunk (PCRS, source 'pcrs': broadleaf or conifer only)",
+   "count": {
+    "registre": 642,
+    "pcrs": 136
+   }
   },
   "mobilier.json": {
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
@@ -116,7 +119,10 @@
     "parkings": 6,
     "defibrillateurs": 64,
     "acces_metro": 9,
-    "arrets_tcl": 29
+    "arrets_tcl": 29,
+    "aires_livraison": 52,
+    "places_moto": 32,
+    "places_pmr_ville": 28
    }
   },
   "transports_et_marches.json": {
@@ -131,6 +137,15 @@
    "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
    "content": "house numbers on the facades (angle of the plate, BAN id)",
    "count": 818
+  },
+  "facades.json": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
+   "content": "facade lines at street level, overhangs (balconies, porches) from the PCRS; footprints of the structures on the roofs",
+   "count": {
+    "facades": 10034,
+    "saillies": 9205,
+    "superstructures": 188
+   }
   },
   "osm.json": {
    "licence": "ODbL 1.0 (© OpenStreetMap contributors)",
@@ -149,7 +164,7 @@
     "panneaux_affichage": 10,
     "bouches_incendie": 63,
     "stationnement_2rm": 26,
-    "arbres": 68,
+    "arbres": 45,
     "panneaux_stop": 4,
     "memoriaux": 17,
     "stationnement_trottinettes": 15,
@@ -194,7 +209,7 @@
   {
    "name": "Métropole de Lyon open data (data.grandlyon.com)",
    "licence": "Licence Ouverte 2.0",
-   "layers": "roofs 2018, blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"
+   "layers": "roofs (latest survey), blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"
   },
   {
    "name": "SYTRAL Mobilités (data.grandlyon.com)",
