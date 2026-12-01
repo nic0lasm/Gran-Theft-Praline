@@ -45,3 +45,5 @@
 # Archives
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.7z filter=lfs diff=lfs merge=lfs -text
+# Real-city grids (assets/geo/lyon-reel)
+*.f32 filter=lfs diff=lfs merge=lfs -text

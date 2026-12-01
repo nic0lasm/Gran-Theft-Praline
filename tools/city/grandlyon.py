@@ -25,6 +25,49 @@ LAYERS = {
     "benches": ("metropole-de-lyon:adr_voie_lieu.adrbanc_latest", "benches (OSM-sourced, ODbL)"),
     "fountains": ("metropole-de-lyon:adr_voie_lieu.adrfontaineornem_latest", "ornamental fountains (OSM-sourced)"),
     "bridges": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcpont", "bridge decks"),
+    # Web version (web_export.py): the whole street space and everything on it.
+    "carriageways": ("metropole-de-lyon:pvo_patrimoine_voirie.pvochausseetrottoir", "road sections: widths, lanes, sidewalks, bus lanes, speed"),
+    "traffic_islands": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcilotdirection", "directional traffic islands"),
+    "roofs_2018": ("metropole-de-lyon:fpc_fond_plan_communaut.fpctoit_2018", "3D roof volumes 2018 with facade and total heights"),
+    "parcels_land": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcterrain", "land plots of the urban fabric"),
+    "water_bodies": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcplandeau", "Rhône and Saône water surfaces"),
+    "water_details": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcplandeaudetail", "ponds and basins"),
+    "railways": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcvoieferree", "railway tracks"),
+    "parks": ("metropole-de-lyon:com_donnees_communales.comparcjardin_1_0_0", "parks, gardens and squares"),
+    "glass_silos": ("metropole-de-lyon:gic_collecte.siloverre", "glass recycling silos"),
+    "sorting_silos": ("metropole-de-lyon:gic_collecte.collecteselective", "sorting silos"),
+    "waste_silos": ("metropole-de-lyon:gic_collecte.orduresmenageres", "household waste silos"),
+    "compost_bins": ("metropole-de-lyon:gic_collecte.bornecompost", "food waste bins"),
+    "textile_bins": ("metropole-de-lyon:eco_ecologie.refashion", "textile containers"),
+    "velov": ("metropole-de-lyon:pvo_patrimoine_voirie.pvostationvelov", "Vélo'v stations with docks"),
+    "moto_parking": ("metropole-de-lyon:pvo_patrimoine_voirie.pvoparc2rm", "motorbike parking"),
+    "toilets": ("metropole-de-lyon:adr_voie_lieu.adrtoilettepublique_latest", "public toilets"),
+    "drinking_water": ("metropole-de-lyon:eau.bornefontaine", "drinking fountains"),
+    "notice_boards": ("metropole-de-lyon:com_donnees_communales.companneauaffichage_1_0_0", "free notice boards"),
+    "taxi_ranks": ("metropole-de-lyon:pvo_patrimoine_voirie.pvostationtaxi", "taxi ranks"),
+    "car_sharing": ("metropole-de-lyon:pvo_patrimoine_voirie.pvostationautopartage", "car sharing stations"),
+    "ev_chargers": ("metropole-de-lyon:nrj_energie.irve", "EV charging points"),
+    "disabled_parking": ("metropole-de-lyon:com_donnees_communales.comstationnementpmr_1_0_0", "disabled parking spaces"),
+    "car_parks": ("metropole-de-lyon:pvo_patrimoine_voirie.pvoparking", "car parks and their entrances"),
+    "cycle_lanes": ("metropole-de-lyon:pvo_patrimoine_voirie.pvoamenagementcyclable", "cycle lanes and tracks"),
+    "bus_lanes": ("metropole-de-lyon:pvo_patrimoine_voirie.couloirdebus", "bus lanes"),
+    "street_axes": ("metropole-de-lyon:adr_voie_lieu.adraxevoie", "street centre lines with names"),
+    "junctions": ("metropole-de-lyon:adr_voie_lieu.adrcarrefour", "junction nodes"),
+    "house_numbers": ("metropole-de-lyon:adr_voie_lieu.adrnumerovoie", "house numbers on facades"),
+    "defibrillators": ("metropole-de-lyon:defibrillateurs-dae-sur-le-territoire-de-la-metropole-de-lyon", "defibrillators"),
+    "markets": ("metropole-de-lyon:gin_nettoiement.ginmarche", "open-air markets"),
+    "walls": ("metropole-de-lyon:pub_pcrs.murpcrs", "walls (PCRS)"),
+    "steps": ("metropole-de-lyon:pub_pcrs.marcheescalierpcrs", "steps (PCRS)"),
+    "quay_edges": ("metropole-de-lyon:pub_pcrs.quaifluviomaritimepcrs", "river quay edges (PCRS)"),
+    "surface_points": ("metropole-de-lyon:pub_pcrs.affleurantpointpcrs", "manholes, valves and other flush covers (PCRS)"),
+    "dressing_points": ("metropole-de-lyon:pub_pcrs.habillagepointpcrs", "poles, posts and other point features (PCRS)"),
+    "rails": ("metropole-de-lyon:pub_pcrs.railpcrs", "tram rails (PCRS)"),
+    "bridge_piers": ("metropole-de-lyon:pub_pcrs.pilepontpcrs", "bridge piers (PCRS)"),
+    "metro_entrances": ("sytral:tcl_sytral.tclstation", "metro station entrances (SYTRAL)"),
+    "stops": ("sytral:tcl_sytral.tclarret", "bus and tram stops (SYTRAL)"),
+    "tram_lines": ("sytral:tcl_sytral.tcllignetram_2_0_0", "tram lines (SYTRAL)"),
+    "metro_lines": ("sytral:tcl_sytral.tcllignemf_2_0_0", "metro and funicular lines (SYTRAL)"),
+    "bus_lines": ("sytral:tcl_sytral.tcllignebus_2_0_0", "bus lines (SYTRAL)"),
 }
 
 
@@ -43,10 +86,17 @@ def fetch_layer(type_name, env):
         start += PAGE
 
 
-def fetch(out_dir, env):
+def fetch(out_dir, env, skip_existing=False):
     for name, (type_name, _) in LAYERS.items():
-        fc = fetch_layer(type_name, env)
-        with open(os.path.join(out_dir, f"grandlyon_{name}.geojson"), "w", encoding="utf-8") as f:
+        path = os.path.join(out_dir, f"grandlyon_{name}.geojson")
+        if skip_existing and os.path.exists(path):
+            continue
+        try:
+            fc = fetch_layer(type_name, env)
+        except Exception as e:  # noqa: BLE001 - one missing layer must not stop the others
+            print(f"grandlyon {name}: skipped ({e})")
+            continue
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(fc, f, ensure_ascii=False)
         print(f"grandlyon {name}: {len(fc['features'])} features")
 

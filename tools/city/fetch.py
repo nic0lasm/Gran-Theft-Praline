@@ -32,6 +32,8 @@ BDTOPO_LAYERS = [
     "batiment", "troncon_de_route", "zone_de_vegetation", "surface_hydrographique",
     "construction_surfacique", "construction_lineaire", "erp",
     "zone_d_activite_ou_d_interet", "equipement_de_transport",
+    "troncon_hydrographique", "construction_ponctuelle", "troncon_de_voie_ferree",
+    "terrain_de_sport",
 ]
 PAGE = 1000
 OSM_MAP = "https://api.openstreetmap.org/api/0.6/map"
@@ -75,12 +77,15 @@ def main():
     ap.add_argument("--skip-osm", action="store_true")
     ap.add_argument("--skip-lidar", action="store_true")
     ap.add_argument("--skip-grandlyon", action="store_true")
+    ap.add_argument("--resume", action="store_true", help="keep files already downloaded")
     args = ap.parse_args()
     bbox = tuple(float(v) for v in args.bbox.split(","))
     out = os.path.join(args.out, args.name)
     os.makedirs(out, exist_ok=True)
 
     for layer in ([] if args.skip_bdtopo else BDTOPO_LAYERS):
+        if args.resume and os.path.exists(os.path.join(out, f"bdtopo_{layer}.geojson")):
+            continue
         fc = fetch_wfs(layer, bbox)
         with open(os.path.join(out, f"bdtopo_{layer}.geojson"), "w", encoding="utf-8") as f:
             json.dump(fc, f, ensure_ascii=False)
@@ -88,6 +93,8 @@ def main():
 
     if not args.skip_osm:
         for tag, tb in osm_tiles(bbox):
+            if args.resume and os.path.exists(os.path.join(out, f"osm_{tag}.osm")):
+                continue
             url = OSM_MAP + "?" + cl.qs({"bbox": f"{tb[1]:.6f},{tb[0]:.6f},{tb[3]:.6f},{tb[2]:.6f}"})
             data = cl.http_get(url)
             with open(os.path.join(out, f"osm_{tag}.osm"), "wb") as f:
@@ -101,7 +108,7 @@ def main():
         if not args.skip_lidar:
             raster.fetch(out, env)
         if not args.skip_grandlyon:
-            grandlyon.fetch(out, env)
+            grandlyon.fetch(out, env, skip_existing=args.resume)
 
     with open(os.path.join(out, "fetch.json"), "w") as f:
         json.dump({"name": args.name, "bbox_lat0_lon0_lat1_lon1": bbox}, f, indent=2)

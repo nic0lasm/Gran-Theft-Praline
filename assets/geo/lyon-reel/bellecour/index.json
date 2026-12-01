@@ -1,0 +1,83 @@
+{
+ "frame": {
+  "origin_lambert93_m": [
+   842498.0,
+   6519809.0
+  ],
+  "altitude_reference_m": 167.8,
+  "axes": "x = E - 842498 (east), z = -(N - 6519809) (south), y = altitude NGF - 167.8 (up), metres"
+ },
+ "zone": {
+  "x0": -500,
+  "z0": 200,
+  "x1": 300,
+  "z1": 1000
+ },
+ "generated": "2026-12-01",
+ "script": "tools/city/web_export.py --name lyon --zone -500,200,300,1000 (raw data: tools/city/fetch.py)",
+ "files": {
+  "batiments.json": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
+   "content": "collision prisms: one per 2018 roof facet, y0 ground, y1 eaves, yMax ridge",
+   "count": 2455
+  },
+  "toits.json": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
+   "content": "3D roof facets 2018 with their walls",
+   "count": 2455
+  },
+  "mnt.f32": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon)",
+   "content": "ground height grid, see mnt.json",
+   "count": 640000
+  },
+  "sol.png": {
+   "licence": "Licence Ouverte 2.0 (Métropole de Lyon, SYTRAL Mobilités, IGN)",
+   "content": "ground codes, see sol.json",
+   "count": {
+    "none": 0,
+    "road": 90616,
+    "sidewalk": 67121,
+    "building": 261360,
+    "water": 82171,
+    "lawn": 7769,
+    "gravel": 44772,
+    "pedestrian": 18664,
+    "bridge": 2076,
+    "tram": 0,
+    "rail": 0,
+    "courtyard": 45181,
+    "quay": 920,
+    "park": 18185,
+    "island": 276,
+    "steps": 0,
+    "bus": 0,
+    "cycle": 0,
+    "footbridge": 0,
+    "bridge_sidewalk": 889
+   }
+  }
+ },
+ "sources": [
+  {
+   "name": "Métropole de Lyon open data (data.grandlyon.com)",
+   "licence": "Licence Ouverte 2.0",
+   "layers": "roofs 2018, blocks, kerbs, carriageways, street axes, trees, furniture, water, bridges, PCRS"
+  },
+  {
+   "name": "SYTRAL Mobilités (data.grandlyon.com)",
+   "licence": "Licence Ouverte 2.0",
+   "layers": "metro entrances, stops, lines"
+  },
+  {
+   "name": "IGN BD TOPO V3, LiDAR HD",
+   "licence": "Licence Ouverte Etalab 2.0",
+   "layers": "vegetation, rivers, LiDAR MNT"
+  },
+  {
+   "name": "OpenStreetMap contributors",
+   "licence": "ODbL 1.0",
+   "layers": "osm.json only"
+  }
+ ]
+}

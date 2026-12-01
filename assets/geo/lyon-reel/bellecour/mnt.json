@@ -1,0 +1,14 @@
+{
+ "x0": -500,
+ "z0": 200,
+ "step": 1.0,
+ "nx": 800,
+ "nz": 800,
+ "dtype": "float32 little-endian",
+ "order": "row by row, row 0 at z0 (north), column 0 at x0 (west); value at the cell centre",
+ "value": "y = altitude NGF - 167.8 m (ground)",
+ "min": -5.53,
+ "max": 4.44,
+ "source": "M\u00e9tropole de Lyon spot heights (fpcpointcotesol, 2562 points), linear interpolation; to be replaced by IGN LiDAR HD MNT when its service answers",
+ "licence": "Licence Ouverte 2.0 (M\u00e9tropole de Lyon)"
+}

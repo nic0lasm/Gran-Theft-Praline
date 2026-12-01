@@ -1,0 +1,31 @@
+{
+ "x0": -500,
+ "z0": 200,
+ "step": 1.0,
+ "nx": 800,
+ "nz": 800,
+ "order": "row 0 at z0 (north), column 0 at x0 (west); one code per 1 m cell",
+ "codes": {
+  "none": 0,
+  "road": 1,
+  "sidewalk": 2,
+  "building": 3,
+  "water": 4,
+  "lawn": 5,
+  "gravel": 6,
+  "pedestrian": 7,
+  "bridge": 8,
+  "tram": 9,
+  "rail": 10,
+  "courtyard": 11,
+  "quay": 12,
+  "park": 13,
+  "island": 14,
+  "steps": 15,
+  "bus": 16,
+  "cycle": 17,
+  "footbridge": 18,
+  "bridge_sidewalk": 19
+ },
+ "same_grid_as": "mnt.f32"
+}
