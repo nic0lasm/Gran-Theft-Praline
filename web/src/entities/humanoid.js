@@ -441,13 +441,14 @@ export class Humanoid {
   }
 
   // speed m/s; state: 'idle' | 'walk' | 'run' | 'aim' | 'hands' | 'dead' | 'punch' | 'phone' | 'sit' | 'work' | 'crouch'
+  // | 'lift' (dumbbell curls) | 'box' (jabs) | 'bench' (bench press, lying) | 'pullup' (hanging from a bar)
   animate(dt, speed, state, punchT = 0) {
     const run = speed > 3.2;
     this.phase += dt * (run ? 11 : 7.5) * Math.min(1.4, Math.max(speed, 0.0) / (run ? 5.5 : 1.5));
     this.breath += dt * 1.6;
     const s = Math.sin(this.phase), c = Math.cos(this.phase);
     const amp = speed < 0.1 ? 0 : run ? 0.85 : 0.5;
-    if (state === 'dead') this.fall = Math.min(1, this.fall + dt * 3);
+    if (state === 'dead' || state === 'bench') this.fall = Math.min(1, this.fall + dt * 3);
     else this.fall = Math.max(0, this.fall - dt * 3);
     this.body.rotation.x = -this.fall * Math.PI / 2;
     this.body.position.y = this.fall * 0.15;
@@ -486,6 +487,34 @@ export class Humanoid {
       this.head.rotation.y = Math.sin(this.breath * 0.4) * 0.35;
     }
     else if (state === 'dead') { al = -2.8; ar = -2.6; el = er = -0.2; this.legL.rotation.x = 0.1; this.legR.rotation.x = -0.15; this.kneeL.rotation.x = 0.2; this.kneeR.rotation.x = 0.05; }
+    else if (state === 'lift') {
+      // Alternate dumbbell curls, elbows tucked.
+      const t = performance.now() * 0.0035;
+      al = ar = -0.12; alz = 0.12; arz = -0.12;
+      el = -0.25 - (Math.sin(t) * 0.5 + 0.5) * 2.0; er = -0.25 - (Math.sin(t + Math.PI) * 0.5 + 0.5) * 2.0;
+    } else if (state === 'box') {
+      // Guard up, quick alternating jabs.
+      const t = performance.now() * 0.009;
+      const kl = Math.max(0, Math.sin(t)) ** 2, kr = Math.max(0, -Math.sin(t)) ** 2;
+      al = -1.1 - kl * 0.45; el = -2.0 + kl * 1.9; alz = 0.18;
+      ar = -1.1 - kr * 0.45; er = -2.0 + kr * 1.9; arz = -0.18;
+      this.torso.rotation.y = (kl - kr) * 0.25;
+      this.hips.position.y = 0.92 + Math.abs(Math.sin(t * 0.5)) * 0.03;
+      this.legL.rotation.x = -0.25; this.legR.rotation.x = 0.2; this.kneeL.rotation.x = 0.3; this.kneeR.rotation.x = 0.25;
+    } else if (state === 'bench') {
+      // Lying on the back, pressing the bar straight up.
+      const k = Math.sin(performance.now() * 0.003) * 0.5 + 0.5;
+      al = ar = -Math.PI / 2 + 0.05; alz = 0.25; arz = -0.25;
+      el = er = -1.7 * (1 - k);
+      // Lying: thighs along the bench, shins hanging to the floor.
+      this.legL.rotation.x = this.legR.rotation.x = 0.35; this.kneeL.rotation.x = this.kneeR.rotation.x = 1.25;
+      this.legL.rotation.z = 0.12; this.legR.rotation.z = -0.12;
+    } else if (state === 'pullup') {
+      const k = Math.sin(performance.now() * 0.0028) * 0.5 + 0.5;
+      al = ar = Math.PI * 0.95; alz = 0.35; arz = -0.35; el = er = -0.2 - k * 1.6;
+      this.hips.position.y = 0.95 + k * 0.45;
+      this.legL.rotation.x = this.legR.rotation.x = 0.1; this.kneeL.rotation.x = this.kneeR.rotation.x = 0.6;
+    }
     if (state === 'drive') {
       // Seated at the wheel: legs forward, hands on the rim, turning with it.
       const st = this.steer || 0;

@@ -13,6 +13,7 @@ import { treeKit } from '../world/trees.js';
 import { makeProp } from './props.js';
 import { INTERIORS } from './interiorDefs.js';
 import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js';
+import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -526,7 +527,7 @@ export class InteriorSystem {
       this.shops.push({ def, B, door, index: i });
     });
     // Ordinary buildings: many street doors share a few interiors.
-    const rooms = GENERIC.map((def, k) => {
+    const rooms = [...GENERIC, ...QUARTIER].map((def, k) => {
       const B = new RoomBuilder(this, def, INTERIORS.length + k);
       def.build(B, this);
       B.dress();
@@ -537,16 +538,20 @@ export class InteriorSystem {
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
   }
 
-  // Street doors of apartment buildings and bouchons, on plain facades
-  // around Bellecour (away from shops, traboules and the metro).
+  // Street doors of apartment buildings, bouchons and neighbourhood shops
+  // (bakeries, pharmacies, bar-tabacs, gyms), on plain facades around
+  // Bellecour (away from the brand shops, traboules and the metro).
   placeGenericDoors(rooms) {
     const g = this.game.grid, world = this.game.world, rng = makeRng(8137);
     const bc = world.bellecourCenter;
     const taken = [...this.shops.map((s) => s.door), ...(world.traboules || []).flatMap((t) => [t.a, t.b]), ...(world.metroStations || []).flatMap((st) => st.entrances)];
     const byId = Object.fromEntries(rooms.map((r) => [r.def.id, r]));
     const doorTex = [];
-    const ringMat = { immeuble: null, bouchon: null };
+    const ringMat = {};
     let bouchons = 0;
+    const counts = { boulange: 0, pharmacie: 0, tabac: 0, fitness: 0 };
+    const caps = { boulange: 8, pharmacie: 5, tabac: 7, fitness: 4 };
+    const fronts = {};
     for (let tries = 0; tries < 12000 && this.shops.length < INTERIORS.length + 70; tries++) {
       const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 430;
       const ix = g.ix(bc.x + Math.cos(a) * r), iz = g.iz(bc.z + Math.sin(a) * r);
@@ -566,7 +571,12 @@ export class InteriorSystem {
       const x = g.cx(ix), z = g.cz(iz);
       if (taken.some((d) => dist(d.x, d.z, x, z) < 24)) continue;
       const roll = rng();
-      const kind = roll < 0.24 && bouchons < 14 ? 'bouchon' : roll < 0.62 ? 'appart1' : 'appart2';
+      let kind = rng() < 0.6 ? 'appart1' : 'appart2';
+      if (roll < 0.17 && bouchons < 12) kind = 'bouchon';
+      else if (roll < 0.29 && counts.boulange < caps.boulange) kind = 'boulange';
+      else if (roll < 0.36 && counts.pharmacie < caps.pharmacie) kind = 'pharmacie';
+      else if (roll < 0.46 && counts.tabac < caps.tabac) kind = 'tabac';
+      else if (roll < 0.52 && counts.fitness < caps.fitness) kind = 'fitness';
       const room = byId[kind];
       // Facade dressing: carriage door or bistro front.
       const wallD = Math.max(0.3, g.rayDistance(x, z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
@@ -584,6 +594,22 @@ export class InteriorSystem {
         world.nightMaterials.push(sm);
         const sign = face(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.85), sm), 3.85);
         sign.position.x += nx * 0.04; sign.position.z += nz * 0.04;
+      } else if (counts[kind] !== undefined) {
+        label = QUARTIER_NAMES[kind][counts[kind]++ % QUARTIER_NAMES[kind].length];
+        if (!fronts[kind]) {
+          const sf = shopfrontTexture(kind, kind.length * 11);
+          fronts[kind] = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
+          fronts[kind].userData.nightK = 1.2;
+          world.nightMaterials.push(fronts[kind]);
+        }
+        face(new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.9), fronts[kind]), 1.95);
+        const b = BRANDS[kind];
+        const sm = new THREE.MeshStandardMaterial({ map: makeSignTexture(label, b.signBg, b.signFg, 512, 96, b.signFont), emissive: 0xffffff, emissiveIntensity: 0.15 });
+        sm.emissiveMap = sm.map; sm.userData.nightK = 0.7;
+        world.nightMaterials.push(sm);
+        const sign = face(new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.75), sm), 4.35);
+        sign.position.x += nx * 0.04; sign.position.z += nz * 0.04;
+        this.facadeExtras(kind, fx, fz, nx, nz);
       } else {
         const v = Math.floor(rng() * 6);
         if (!doorTex[v]) doorTex[v] = new THREE.MeshStandardMaterial({ map: carriageDoor(v), roughness: 0.6 });
@@ -600,6 +626,85 @@ export class InteriorSystem {
       taken.push(door);
       this.shops.push({ def: room.def, B: room.B, door, index: room.index });
     }
+  }
+
+  // Street furniture of the neighbourhood shops: the pharmacy's green cross,
+  // the bar-tabac's red "carotte", striped awnings over bakeries and bars.
+  facadeExtras(kind, fx, fz, nx, nz) {
+    const g = new THREE.Group();
+    g.position.set(fx, 0, fz);
+    g.rotation.y = Math.atan2(nx, nz); // local +z: out to the street, local x: along the facade
+    const bracket = (x, y) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.62), this.signMats.bracket);
+      b.position.set(x, y, 0.31);
+      g.add(b);
+    };
+    if (kind === 'pharmacie') {
+      const cross = new THREE.Group();
+      for (const [w, h] of [[0.72, 0.24], [0.24, 0.72]]) cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, h, w), this.signMats.cross));
+      cross.position.set(2.15, 3.75, 0.62);
+      g.add(cross);
+      bracket(2.15, 4.15);
+    } else if (kind === 'tabac') {
+      const car = new THREE.Group();
+      for (const s of [1, -1]) {
+        const c = new THREE.Mesh(this.signMats.coneGeo, this.signMats.carotte);
+        c.position.y = s * 0.2; c.rotation.z = s > 0 ? 0 : Math.PI;
+        car.add(c);
+      }
+      car.scale.set(1, 1, 0.45);
+      car.position.set(2.15, 3.7, 0.62);
+      g.add(car);
+      bracket(2.15, 4.15);
+    }
+    if (kind === 'boulange' || kind === 'tabac') {
+      const mat = kind === 'boulange' ? this.signMats.awningB : this.signMats.awningT;
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.25), mat);
+      aw.position.set(0, 2.8, 0.55);
+      aw.rotation.x = -Math.PI / 2 + 0.42;
+      g.add(aw);
+      const val = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.22), mat);
+      val.position.set(0, 2.43, 1.12);
+      g.add(val);
+    }
+    if (kind === 'fitness') {
+      const n = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.32), this.signMats.open247);
+      n.position.set(1.95, 2.55, 0.05);
+      g.add(n);
+    }
+    this.game.scene.add(g);
+  }
+
+  get signMats() {
+    if (this._signMats) return this._signMats;
+    const stripes = (a, b) => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const x = c.getContext('2d');
+      for (let k = 0; k < 16; k++) { x.fillStyle = k % 2 ? a : b; x.fillRect(k * 16, 0, 16, 64); }
+      x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 56, 256, 8);
+      const t = tex(c);
+      t.wrapS = THREE.RepeatWrapping; t.repeat.set(2, 1);
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, side: THREE.DoubleSide });
+    };
+    const open = document.createElement('canvas');
+    open.width = 256; open.height = 72;
+    const o = open.getContext('2d');
+    o.fillStyle = '#111'; o.fillRect(0, 0, 256, 72);
+    o.fillStyle = '#ff6d00'; o.font = 'bold 36px Helvetica, Arial'; o.textAlign = 'center'; o.fillText('OUVERT 24/7', 128, 48);
+    const ot = tex(open);
+    this._signMats = {
+      bracket: new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.6, roughness: 0.4 }),
+      cross: new THREE.MeshStandardMaterial({ color: 0x00c853, emissive: 0x00e676, emissiveIntensity: 1.2, roughness: 0.4 }),
+      carotte: new THREE.MeshStandardMaterial({ color: 0xd50000, emissive: 0xff1744, emissiveIntensity: 0.5, roughness: 0.4 }),
+      coneGeo: new THREE.ConeGeometry(0.22, 0.4, 4),
+      awningB: stripes('#6d4c41', '#f3e5c8'),
+      awningT: stripes('#b71c1c', '#f5f5f5'),
+      open247: new THREE.MeshStandardMaterial({ map: ot, emissive: 0xffffff, emissiveMap: ot, emissiveIntensity: 0.9 }),
+    };
+    this._signMats.carotte.userData.nightK = 1.5;
+    this.game.world.nightMaterials.push(this._signMats.carotte);
+    return this._signMats;
   }
 
   // Find the street door of a shop and dress the facade with its brand.
@@ -795,7 +900,7 @@ export class InteriorSystem {
       p.state = d.role === 'customer' ? (d.sit ? 'sit' : 'browse') : 'post';
       p.health = d.role === 'guard' ? 110 : 60;
       g.peds.list.push(p);
-      const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim };
+      const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim, y: d.y || 0, fixed: !!d.y || ['bench', 'sit', 'lift', 'box', 'work', 'pullup'].includes(d.anim) };
       p.h.gun.visible = false;
       this.npcs.push(n);
       if (d.till) d.till.cashier = n;
@@ -909,7 +1014,7 @@ export class InteriorSystem {
           if (p.speed === 0) p.heading = dampAngle(p.heading, n.home.heading, 6, dt);
           anim = p.speed > 0 ? 'walk' : n.anim || 'idle';
           // Staff look at the player when close.
-          if (dp < 4 && p.speed === 0 && n.role !== 'cook') p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt);
+          if (dp < 4 && p.speed === 0 && n.role !== 'cook' && !n.fixed) p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt);
           break;
         }
         case 'browse': {
@@ -973,6 +1078,8 @@ export class InteriorSystem {
       if (p.punchT > 0) { p.punchT = Math.max(0, p.punchT - dt); anim = 'punch'; }
       p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : 0);
       p.sync();
+      // Regulars posed on equipment (a bench, a stool) sit higher than the floor.
+      if (n.y && n.state === 'post' && p.speed === 0) p.h.root.position.y = n.y;
     }
     // Keep people apart.
     for (let i = 0; i < this.npcs.length; i++) {
@@ -992,15 +1099,18 @@ export class InteriorSystem {
     pl.busyAnim = opts.anim || 'work';
     pl.busyHeading = opts.heading;
     pl.busyY = opts.y || 0;
+    pl.busySpeed = opts.speed || 0;
     if (opts.sound) opts.sound();
   }
 
   // A cursor runs along a bar; press E inside the green zone.
-  doMeter(label, speed, zone, done) {
+  doMeter(label, speed, zone, done, opts = {}) {
     const pl = this.game.player;
     this.meter = { label, k: 0, speed, zone, done };
     pl.busy = true;
-    pl.busyAnim = 'work';
+    pl.busyAnim = opts.anim || 'work';
+    if (opts.heading !== undefined) pl.busyHeading = opts.heading;
+    pl.busyY = opts.y || 0;
   }
 
   cancelAction() {
@@ -1010,6 +1120,7 @@ export class InteriorSystem {
     pl.busy = false;
     pl.busyHeading = undefined;
     pl.busyY = 0;
+    pl.busySpeed = 0;
     this.game.hud.progress(null);
     this.game.hud.meter(null);
   }
@@ -1126,6 +1237,7 @@ export class InteriorSystem {
         g.hud.help(`E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
+      if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;
       const op = 0.35 + Math.sin(g.time * 3) * 0.15;
       for (const sh of this.shops) {
         sh.door.ring.material.opacity = op;

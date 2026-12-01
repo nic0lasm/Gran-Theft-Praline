@@ -202,7 +202,8 @@ export class Hud {
       ctx.fillStyle = b.color;
       ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-      label(d.x, d.z + 12, b.short, '#ffe9a8');
+      if (!b.noLabel) label(d.x, d.z + 12, b.short, '#ffe9a8');
+      else { ctx.save(); ctx.fillStyle = b.iconColor; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(b.icon, px, py + 3); ctx.restore(); }
     }
     for (const st of w.metroStations || []) for (const e of st.entrances) {
       const [px, py] = P(e.x, e.z);
@@ -246,6 +247,7 @@ export class Hud {
         <li><i class="c-garage"></i>Garage (revente de voitures)</li>
         <li><i class="c-trab"></i>Traboules</li>
         <li><i class="c-shop"></i>Boutiques à visiter (McDo, Starbucks, Fnac, H&amp;M, Monoprix, office du tourisme)</li>
+        <li><i class="c-quartier"></i>Commerces du quartier : boulangeries (B), pharmacies (+), bars-tabac PMU (T), salles de sport (G)</li>
         <li><i class="c-metro"></i>Métro A · D</li>
         <li><i class="c-obj"></i>Objectif</li>
         <li><i class="c-wp"></i>Point de passage : clic pour le placer, clic droit pour l’effacer</li>

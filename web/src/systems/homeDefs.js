@@ -9,14 +9,14 @@ import { tileTexture, woodTexture, tex } from '../world/brands.js';
 import { rand } from '../util.js';
 import { table, chair, dining, shelf, toilets, propGroup, coffeeCup, laptop, hangGarment, revealPralines, OUTFITS } from './interiorDefs.js';
 
-function canvasTex(w, h, draw) {
+export function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   return tex(c);
 }
 
-function textBoard(lines, opts = {}) {
+export function textBoard(lines, opts = {}) {
   const { w = 512, h = 384, bg = '#2b2b2b', fg = '#f5f5f5', title = null, titleColor = '#ffd54f', font = 26 } = opts;
   return canvasTex(w, h, (x) => {
     x.fillStyle = bg; x.fillRect(0, 0, w, h);
@@ -132,7 +132,7 @@ function windowView(B, sys, x, y, z, w, h, rotY) {
 }
 
 // A glass globe on a cord: lit with the room (the light switch dims it).
-function pendant(B, x, z, drop = 0.7) {
+export function pendant(B, x, z, drop = 0.7) {
   B.cyl(x, z, 0.008, B.H - drop, B.H, B.mat(0x222222), null, 4);
   const globe = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), B.panelMat);
   globe.position.set(x, B.H - drop - 0.1, z);

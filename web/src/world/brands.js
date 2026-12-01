@@ -141,6 +141,51 @@ export const BRANDS = {
     },
     window: { frame: '#4e342e', glow: '#ffd28a', accent: '#b71c1c' },
   },
+  // Neighbourhood shops (several doors each, see quartierDefs.js).
+  boulange: {
+    name: 'Boulangerie', short: 'Boulangerie', color: '#c8902f', icon: 'B', iconColor: '#fff', noLabel: true,
+    signBg: '#5d4037', signFg: '#ffe9b8', signFont: 'italic bold 44px Georgia, serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#efe2c4'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#6d4c41'; fit(ctx, 'BOULANGERIE · PÂTISSERIE', w - 60, h * 0.42);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('BOULANGERIE · PÂTISSERIE', w / 2, h / 2);
+    },
+    window: { frame: '#5d4037', glow: '#ffe0a8', accent: '#c8902f' },
+  },
+  pharmacie: {
+    name: 'Pharmacie', short: 'Pharmacie', color: '#1fa83f', icon: '+', iconColor: '#fff', noLabel: true,
+    signBg: '#ffffff', signFg: '#1b7a32', signFont: 'bold 46px Helvetica, Arial, sans-serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1b7a32'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff'; fit(ctx, 'PHARMACIE', w - 60, h * 0.55);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('PHARMACIE', w / 2, h / 2);
+    },
+    window: { frame: '#e8eef0', glow: '#f2fff6', accent: '#1fa83f' },
+  },
+  tabac: {
+    name: 'Bar-tabac PMU', short: 'Bar-tabac', color: '#d32f2f', icon: 'T', iconColor: '#fff', noLabel: true,
+    signBg: '#1b1b1b', signFg: '#ffd54f', signFont: 'bold 50px Georgia, serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1b5e20'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fff'; fit(ctx, 'BAR · TABAC · PRESSE · PMU', w - 60, h * 0.4);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('BAR · TABAC · PRESSE · PMU', w / 2, h / 2);
+    },
+    window: { frame: '#3e2723', glow: '#ffcf8a', accent: '#1b5e20' },
+  },
+  fitness: {
+    name: 'Salle de sport', short: 'Gym', color: '#ffb300', icon: 'G', iconColor: '#111', noLabel: true,
+    signBg: '#111111', signFg: '#ffc400', signFont: 'bold 52px Impact, Helvetica, sans-serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#111'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffc400'; fit(ctx, 'FITNESS · BOXE · MUSCU', w - 60, h * 0.5);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('FITNESS · BOXE · MUSCU', w / 2, h / 2);
+    },
+    window: { frame: '#212121', glow: '#e6f4ff', accent: '#ffc400' },
+  },
 };
 
 export function signTexture(id, w = 1024, h = 192) {

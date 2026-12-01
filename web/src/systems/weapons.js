@@ -193,7 +193,7 @@ export class WeaponSystem {
     if (!target) { g.props.punch(pl, fx, fz); return; }
     if (target) {
       g.audio.punch();
-      target.damage(WEAPONS.fists.dmg, 'player', 'assault');
+      target.damage(WEAPONS.fists.dmg * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
       target.x += fx * 0.4; target.z += fz * 0.4;
       if (!target.dead && target.cop) target.state = 'chase';
     }

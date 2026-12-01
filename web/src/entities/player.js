@@ -281,7 +281,7 @@ export class Player {
       this.vx = this.vz = 0; this.speed = 0;
       if (this.busyHeading !== undefined) this.heading = dampAngle(this.heading, this.busyHeading, 10, dt);
       this.h.gun.visible = false;
-      this.h.animate(dt, 0, this.busyAnim || 'work');
+      this.h.animate(dt, this.busySpeed || 0, this.busyAnim || 'work');
       this.h.root.position.set(this.x, this.busyY || 0, this.z);
       this.h.root.rotation.y = this.heading;
       return;
@@ -301,7 +301,10 @@ export class Player {
       target = aiming ? 2.2 : sprint ? 7.0 : 4.0;
       if (input.key('AltLeft') || input.key('KeyC')) target = 1.6;
     }
-    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 : dt * 0.2), 0, 1);
+    // Fitness (gym sessions, 0-100) makes sprints last longer and a little faster.
+    const fit = (g.stats.fitness || 0) / 100;
+    if (sprint && ml > 0.1) target += fit * 0.8;
+    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) : dt * 0.2), 0, 1);
     const accel = this.y > 0.01 ? 3 : 14;
     this.vx = lerp(this.vx, mx * target, Math.min(1, accel * dt));
     this.vz = lerp(this.vz, mz * target, Math.min(1, accel * dt));
