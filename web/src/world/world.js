@@ -435,6 +435,7 @@ export class World {
     mesh.position.set(g.minX + g.w / 2, 0, g.minZ + g.h / 2);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
+    this.groundMesh = mesh;
     this.groundMaterial = mat;
     // Minimap image (1 px per metre).
     const c = document.createElement('canvas');

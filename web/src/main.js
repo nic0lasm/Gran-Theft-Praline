@@ -30,6 +30,9 @@ game.init((msg) => { loading.textContent = msg; }).then(() => {
   const quality = document.getElementById('quality');
   quality.value = game.gfx.quality;
   quality.onchange = () => game.gfx.setQuality(quality.value);
+  const weather = document.getElementById('weather');
+  weather.value = game.weather.mode;
+  weather.onchange = () => game.weather.setMode(weather.value);
   window.__ready = true;
 }).catch((e) => {
   loading.textContent = 'Erreur de chargement : ' + e.message;

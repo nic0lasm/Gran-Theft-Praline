@@ -9,6 +9,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { GROUND_FX } from '../world/groundDetail.js';
+import { WEATHER } from '../systems/weather.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v2';
 const LEVELS = ['ultra', 'haute', 'basse'];
@@ -30,6 +32,9 @@ class CityAOPass extends GTAOPass {
 
   setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
 }
+
+const _v2 = new THREE.Vector2(), _cp = new THREE.Vector3(), _look = new THREE.Vector3(), _rot = new THREE.Matrix4();
+const _plane = new THREE.Plane(), _up = new THREE.Vector3(0, 1, 0), _clip = new THREE.Vector4(), _q4 = new THREE.Vector4();
 
 const GradeShader = {
   uniforms: {
@@ -69,6 +74,13 @@ export class Graphics {
     this.envRT = null;
     this.envT = 0;
     this.lastEnvHour = -10;
+    this.lastEnvOc = 0;
+    // Mirror camera for the wet street (ultra/haute).
+    this.reflCam = new THREE.PerspectiveCamera();
+    this.reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    this.reflRT.texture.generateMipmaps = true;
+    this.reflRT.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.reflHidden = [];
     let q = 'ultra';
     try { q = localStorage.getItem(QUALITY_KEY) || 'ultra'; } catch (e) { /* private mode */ }
     this.setQuality(q);
@@ -130,9 +142,11 @@ export class Graphics {
     this.envT -= dt;
     const hour = this.sky.time;
     const dh = Math.abs(hour - this.lastEnvHour);
-    if (!force && (this.envT > 0 || Math.min(dh, 24 - dh) < 0.15)) return;
+    const doc = Math.abs(this.sky.overcast - this.lastEnvOc);
+    if (!force && (this.envT > 0 || this.sky.flash > 0.02 || (Math.min(dh, 24 - dh) < 0.15 && doc < 0.04))) return;
     this.envT = 2;
     this.lastEnvHour = hour;
+    this.lastEnvOc = this.sky.overcast;
     this.envDome.position.set(0, 0, 0);
     const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 2000);
     if (this.envRT) this.envRT.dispose();
@@ -140,13 +154,61 @@ export class Graphics {
     this.scene.environment = rt.texture;
   }
 
+  // Planar reflection about the ground (y = 0), after three's Reflector:
+  // mirrored camera with an oblique near plane so nothing below the street
+  // shows up, rendered at a third of the resolution with mipmaps for blur.
+  renderReflection() {
+    const r = this.renderer, cam = this.camera, rc = this.reflCam;
+    const db = r.getDrawingBufferSize(_v2);
+    const w = Math.max(64, Math.round(db.x / 3)), h = Math.max(64, Math.round(db.y / 3));
+    if (this.reflRT.width !== w || this.reflRT.height !== h) this.reflRT.setSize(w, h);
+    cam.updateMatrixWorld();
+    const cp = _cp.setFromMatrixPosition(cam.matrixWorld);
+    _rot.extractRotation(cam.matrixWorld);
+    const look = _look.set(0, 0, -1).applyMatrix4(_rot).add(cp);
+    rc.position.set(cp.x, -cp.y, cp.z);
+    rc.up.set(0, 1, 0).applyMatrix4(_rot);
+    rc.up.y = -rc.up.y;
+    rc.lookAt(look.x, -look.y, look.z);
+    rc.far = cam.far;
+    rc.updateMatrixWorld();
+    rc.projectionMatrix.copy(cam.projectionMatrix);
+    rc.projectionMatrix.elements[8] *= -1;
+    rc.projectionMatrix.elements[12] *= -1;
+    const tm = GROUND_FX.uReflMat.value;
+    tm.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    tm.multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+    // Oblique clip plane.
+    _plane.set(_up, 0).applyMatrix4(rc.matrixWorldInverse);
+    _clip.set(_plane.normal.x, _plane.normal.y, _plane.normal.z, _plane.constant);
+    const pm = rc.projectionMatrix.elements;
+    _q4.set((Math.sign(_clip.x) + pm[8]) / pm[0], (Math.sign(_clip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
+    _clip.multiplyScalar(2 / _clip.dot(_q4));
+    pm[2] = _clip.x; pm[6] = _clip.y; pm[10] = _clip.z + 1 - 0.003; pm[14] = _clip.w;
+    for (const o of this.reflHidden) { o.userData.wasVisible = o.visible; o.visible = false; }
+    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(this.reflRT);
+    r.state.buffers.depth.setMask(true);
+    r.clear();
+    r.render(this.scene, rc);
+    r.setRenderTarget(prevRT);
+    r.shadowMap.autoUpdate = prevShadow;
+    for (const o of this.reflHidden) o.visible = o.userData.wasVisible;
+    GROUND_FX.tRefl.value = this.reflRT.texture;
+  }
+
   render(dt, night = 0, interior = false) {
     this.updateEnvironment(dt);
+    const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
+    GROUND_FX.uReflOn.value = refl ? 1 : 0;
+    if (refl) this.renderReflection();
     this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * 0.55;
     if (this.composer) {
       this.bloom.strength = interior ? 0.12 : 0.3 + night * 0.55;
       this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 0.75 : 0.92;
-      this.grade.uniforms.warm.value = 0.015 + night * 0.02;
+      this.grade.uniforms.warm.value = (0.015 + night * 0.02) * (1 - this.sky.overcast * 0.6);
+      this.grade.uniforms.saturation.value = 1.12 - this.sky.overcast * 0.2;
       this.composer.render(dt);
     } else {
       this.renderer.render(this.scene, this.camera);

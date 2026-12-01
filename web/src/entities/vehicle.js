@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 import { buildCar, buildScooter, CAR_MAT } from './carModels.js';
+import { WEATHER } from '../systems/weather.js';
 
 export const VEHICLE_TYPES = {
   citadine: { name: 'Citadine', len: 3.7, wid: 1.7, hgt: 1.45, maxSpeed: 38, accel: 9, grip: 9, steer: 0.6, health: 700, cabin: [0.55, 0.15], profile: 'hatch' },
@@ -111,12 +112,14 @@ export class Vehicle {
     let vS = this.vx * sx + this.vz * sz;
     const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1);
     const thr = controls.throttle;
+    // Wet roads: tyres hold less and brakes bite later.
+    const wetK = 1 - 0.3 * WEATHER.wet, brakeK = 1 - 0.25 * WEATHER.wet;
     this.brakeLight = 0;
     if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
       else vF += thr * d.accel * Math.max(0, 1 - vF / max) * dt * 1.4;
     } else if (thr < 0) {
-      if (vF > 0.5) { vF -= 24 * dt * -thr; this.brakeLight = 1; }
+      if (vF > 0.5) { vF -= 24 * brakeK * dt * -thr; this.brakeLight = 1; }
       else vF = Math.max(-max * 0.3, vF + thr * d.accel * 0.7 * dt);
     } else {
       vF -= vF * 0.35 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
@@ -128,7 +131,7 @@ export class Vehicle {
     }
     vF -= vF * Math.abs(vF) * 0.0009 * dt; // air drag
     const speedK = Math.min(1, Math.abs(vF) / max);
-    const grip = controls.handbrake ? 1.4 : d.grip * (1 - 0.35 * speedK);
+    const grip = (controls.handbrake ? 1.4 : d.grip * (1 - 0.35 * speedK)) * wetK;
     vS *= Math.exp(-grip * dt);
     const targetSteer = controls.steer * d.steer * (1 - 0.6 * speedK);
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8);

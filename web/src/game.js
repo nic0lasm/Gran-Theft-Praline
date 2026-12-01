@@ -19,6 +19,8 @@ import { Graphics } from './render/graphics.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
+import { WeatherSystem } from './systems/weather.js';
+import { buildLampMap } from './world/groundDetail.js';
 import { dist, rand, formatMoney } from './util.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
@@ -72,6 +74,10 @@ export class Game {
     progress('Calcul des itinéraires…');
     this.grid.buildNav();
     this.effects = new Effects(this.scene);
+    this.weather = new WeatherSystem(this);
+    buildLampMap(this.world);
+    const w = this.weather, wo = this.world;
+    this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // Spawn point: Place Bellecour, facing Louis XIV.
     const bc = this.world.bellecourCenter;
     this.spawnPoint = { x: bc.x + 16, z: bc.z + 20 };
@@ -352,6 +358,7 @@ export class Game {
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
+    this.weather.update(dt);
     const st = this.sky.update(dt, this.player);
     if (this.interior) { const k = this.interior.B.lightsOff ? 0.05 : 1; this.sky.hemi.intensity *= 0.3 * k; this.sky.sun.intensity *= 0.2 * k; }
     this.world.setNight(st.night);

@@ -34,6 +34,8 @@ export class Sky {
       time: { value: 0 },
       ground: { value: new THREE.Color(0x4a4640) },
       cloudCol: { value: new THREE.Color(1, 1, 1) },
+      overcast: { value: 0 },
+      flash: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -41,7 +43,7 @@ export class Sky {
       depthWrite: false,
       fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; uniform float time; uniform vec3 ground; uniform vec3 cloudCol; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; uniform float time; uniform vec3 ground; uniform vec3 cloudCol; uniform float overcast; uniform float flash; varying vec3 vDir;
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -57,14 +59,15 @@ export class Sky {
           if (d.y > 0.0) {
             vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
             float c = fbm(uv);
-            float cover = smoothstep(0.52, 0.78, c) * smoothstep(0.0, 0.18, d.y);
-            float shade = 0.75 + 0.35 * fbm(uv * 1.7 + 3.0);
+            float cover = smoothstep(0.52 - 0.5 * overcast, 0.78 - 0.4 * overcast, c) * smoothstep(0.0, 0.18, d.y);
+            float shade = 0.75 + 0.35 * fbm(uv * 1.7 + 3.0) - 0.22 * overcast * fbm(uv * 0.6 + 7.0);
             vec3 cc = cloudCol * shade + sunColor * pow(s, 6.0) * 0.6;
-            col = mix(col, cc, cover * 0.85);
+            col = mix(col, cc, cover * (0.85 + 0.15 * overcast));
+            col += vec3(0.75, 0.8, 1.0) * flash * (0.4 + cover);
           }
-          if (night > 0.5) {
+          if (night > 0.5 && overcast < 0.9) {
             float st = hash(floor(d*400.0));
-            col += vec3(step(0.9975, st)) * (night-0.5) * 1.6 * smoothstep(0.05,0.3,d.y);
+            col += vec3(step(0.9975, st)) * (night-0.5) * 1.6 * smoothstep(0.05,0.3,d.y) * (1.0 - overcast);
           }
           col = mix(col, ground, smoothstep(0.0, 0.12, -d.y));
           gl_FragColor = vec4(col, 1.0);
@@ -77,6 +80,10 @@ export class Sky {
     this.moon = new THREE.DirectionalLight(0x8899cc, 0);
     scene.add(this.moon, this.moon.target);
     this.night = 0;
+    // Set by the weather: 0 clear → 1 low grey sky; rain 0..1; lightning.
+    this.overcast = 0;
+    this.rain = 0;
+    this.flash = 0;
   }
 
   get hours() { return this.time; }
@@ -100,7 +107,8 @@ export class Sky {
 
     const sunCol = new THREE.Color(1, 0.96, 0.9).lerp(new THREE.Color(1, 0.55, 0.28), golden);
     this.sun.color.copy(sunCol);
-    this.sun.intensity = 2.6 * day;
+    const oc = this.overcast;
+    this.sun.intensity = 2.6 * day * (1 - 0.82 * oc);
     const fx = focus.x, fz = focus.z;
     this.sun.position.set(fx + dir.x * 200, Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
     this.sun.target.position.set(fx, 0, fz);
@@ -113,23 +121,30 @@ export class Sky {
     const dayTop = new THREE.Color(0x4f86c9), dayHor = new THREE.Color(0xcfe0ee);
     const dusk = new THREE.Color(0xf29a62), nightTop = new THREE.Color(0x070b18), nightHor = new THREE.Color(0x26222e);
     const top = nightTop.clone().lerp(dayTop, day);
-    const hor = nightHor.clone().lerp(dayHor, day).lerp(dusk, golden * 0.7);
+    const hor = nightHor.clone().lerp(dayHor, day).lerp(dusk, golden * 0.7 * (1 - oc * 0.7));
+    // Overcast: the blue drains into a low grey ceiling.
+    // At night the cloud base glows with the city's sodium light.
+    top.lerp(new THREE.Color(0x141110).lerp(new THREE.Color(0x737b85), day), oc * 0.92);
+    hor.lerp(new THREE.Color(0x2e251f).lerp(new THREE.Color(0x9ea4ab), day), oc * 0.85);
     this.uniforms.top.value.copy(top);
     this.uniforms.horizon.value.copy(hor);
     this.uniforms.sunDir.value.copy(dir);
-    this.uniforms.sunColor.value.copy(sunCol).multiplyScalar(day);
+    this.uniforms.sunColor.value.copy(sunCol).multiplyScalar(day * (1 - 0.9 * oc));
     this.uniforms.night.value = this.night;
     this.uniforms.time.value += dt * 60;
     this.uniforms.ground.value.copy(new THREE.Color(0x0c0c10).lerp(new THREE.Color(0x5a554c), day));
-    this.uniforms.cloudCol.value.copy(new THREE.Color(0x1a1c26).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5);
+    this.uniforms.cloudCol.value.copy(new THREE.Color(0x1a1c26).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5 * (1 - oc));
+    this.uniforms.cloudCol.value.lerp(new THREE.Color(0x231d19).lerp(new THREE.Color(0x8e939a), day), oc * 0.8);
+    this.uniforms.overcast.value = oc;
+    this.uniforms.flash.value = this.flash;
     this.dome.position.set(fx, 0, fz);
 
-    this.hemi.intensity = lerp(0.35, 1.15, day);
-    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day));
+    this.hemi.intensity = lerp(0.35, 1.15, day) * (1 - 0.12 * oc) + this.flash * 1.8;
+    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0x9aa3ad).multiplyScalar(lerp(0.4, 1, day)), oc * 0.7);
     this.hemi.groundColor.copy(new THREE.Color(0x2a2420).lerp(new THREE.Color(0x8a7a66), day));
     this.fog.color.copy(hor);
-    this.fog.near = lerp(90, 260, day);
-    this.fog.far = lerp(1100, 2600, day);
+    this.fog.near = lerp(lerp(90, 260, day), 30, this.rain * 0.9);
+    this.fog.far = lerp(lerp(1100, 2600, day), 700, this.rain * 0.85);
     this.day = day;
     return { day, night: this.night, golden };
   }

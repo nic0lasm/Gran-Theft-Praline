@@ -47,6 +47,31 @@ export class Audio {
     amb.start();
   }
 
+  // Rain: band-limited noise, muffled indoors; heavier patter in a car.
+  rain(level, muffled) {
+    if (!this.ctx) return;
+    if (!this.rainGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noise; src.loop = true; src.playbackRate.value = 0.93;
+      const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 450;
+      this.rainLP = this.ctx.createBiquadFilter(); this.rainLP.type = 'lowpass'; this.rainLP.frequency.value = 5200;
+      this.rainGain = this.ctx.createGain(); this.rainGain.gain.value = 0;
+      src.connect(hp).connect(this.rainLP).connect(this.rainGain).connect(this.master);
+      src.start();
+    }
+    const t = this.ctx.currentTime;
+    this.rainGain.gain.setTargetAtTime(level * (muffled ? 0.05 : 0.11), t, 0.4);
+    this.rainLP.frequency.setTargetAtTime(muffled ? 700 : 5200, t, 0.3);
+  }
+
+  // Thunder: a crack when close, then a long low rumble.
+  thunder(near) {
+    if (!this.ctx) return;
+    if (near > 0.6) this.noiseBurst(0.5, 2200, 0.25 * near, 0.6);
+    this.noiseBurst(2.5 + near * 1.5, 160, 0.35 + near * 0.3, 0.5);
+    this.noiseBurst(4, 70, 0.3, 0.7);
+  }
+
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
 
   engine(on, rpm01, load) {
@@ -72,6 +97,7 @@ export class Audio {
     const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
+    src.loop = dur > 0.4;
     const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(vol, t);

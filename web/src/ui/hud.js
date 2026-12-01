@@ -358,7 +358,7 @@ export class Hud {
     el.armor.style.width = `${Math.max(0, pl.armor)}%`;
     el.armor.parentElement.style.display = pl.armor > 0 ? 'block' : 'none';
     el.zone.textContent = g.interior ? BRANDS[g.interior.def.brand].name : g.world.zoneName(pl.x, pl.z);
-    el.clock.textContent = g.sky.label();
+    el.clock.textContent = g.sky.label() + (g.weather ? '  ' + { soleil: '☀', nuageux: '☁', pluie: '🌧', orage: '⛈' }[g.weather.state] : '');
     // Help text (set by systems each frame).
     el.help.style.display = this.helpSet && this.helpText ? 'block' : 'none';
     el.help.textContent = this.helpText;

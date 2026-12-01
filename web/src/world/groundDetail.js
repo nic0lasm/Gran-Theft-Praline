@@ -122,6 +122,59 @@ function typeTexture(grid, T) {
   return tex;
 }
 
+// Weather and street lighting shared by every ground material: wetness
+// (darker, glossier, puddles with rain ripples), night pools of light under
+// the lamps and their reflections on wet ground. Driven by the weather
+// system and the sky each frame.
+export const GROUND_FX = {
+  uWet: { value: 0 },
+  uRain: { value: 0 },
+  uFxTime: { value: 0 },
+  uNight: { value: 0 },
+  tLamps: { value: null },
+  uLampMin: { value: new THREE.Vector2(0, 0) },
+  uLampSize: { value: new THREE.Vector2(1, 1) },
+  // Planar mirror of the street (rendered by the graphics when wet).
+  tRefl: { value: null },
+  uReflMat: { value: new THREE.Matrix4() },
+  uReflOn: { value: 0 },
+};
+{
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  GROUND_FX.tLamps.value = t;
+  GROUND_FX.tRefl.value = t;
+}
+
+// Lamp map, 1 px per metre over the grid: red = pool of light on the ground,
+// green = the lamp head seen from below (sampled along reflected rays).
+export function buildLampMap(world) {
+  const g = world.grid, w = g.w, h = g.h;
+  const data = new Uint8Array(w * h * 4);
+  const R = 10, B = 2.5;
+  for (const l of world.lamps) {
+    const cx = l.x - g.minX, cz = l.z - g.minZ;
+    for (let z = Math.max(0, Math.floor(cz - R)); z <= Math.min(h - 1, Math.ceil(cz + R)); z++) {
+      for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++) {
+        const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
+        const i = (z * w + x) * 4;
+        if (d < R) { const k = 1 - d / R; data[i] = Math.min(255, data[i] + 255 * k * k); }
+        if (d < B) data[i + 1] = Math.min(255, data[i + 1] + 255 * Math.exp(-(d * d) / 1.1));
+      }
+    }
+  }
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  if (GROUND_FX.tLamps.value) GROUND_FX.tLamps.value.dispose();
+  GROUND_FX.tLamps.value = tex;
+  GROUND_FX.uLampMin.value.set(g.minX, g.minZ);
+  GROUND_FX.uLampSize.value.set(w, h);
+}
+
 export function applyGroundDetail(material, grid, T) {
   const a = atlas();
   const uniforms = {
@@ -133,11 +186,14 @@ export function applyGroundDetail(material, grid, T) {
   };
   material.userData.detail = uniforms;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, GROUND_FX);
     shader.vertexShader = 'varying vec3 vGWorld;\n' + shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vGWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = `uniform sampler2D tDetail; uniform sampler2D tDetailN; uniform sampler2D tType;
       uniform vec2 uGridMin; uniform vec2 uGridSize; varying vec3 vGWorld;
+      uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight;
+      uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
+      uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn;
       vec4 gdSample(sampler2D tex, vec2 w, float k, float scale) {
         vec2 uv = w / scale;
         vec2 tile = vec2(mod(k, 2.0), 1.0 - floor(k / 2.0)); // canvas rows are flipped
@@ -146,22 +202,99 @@ export function applyGroundDetail(material, grid, T) {
       }
       float gdType() { return floor(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5); }
       float gdScale(float k) { return k < 0.5 ? 5.0 : k < 1.5 ? 2.2 : k < 2.5 ? 3.5 : 3.0; }
+      float gdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gdNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gdHash(i), gdHash(i + vec2(1.0, 0.0)), f.x), mix(gdHash(i + vec2(0.0, 1.0)), gdHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      // Rain ripples: expanding rings in two offset grids of cells.
+      vec2 gdRipples(vec2 p, float t) {
+        vec2 acc = vec2(0.0);
+        for (int l = 0; l < 2; l++) {
+          vec2 q = p * (l == 0 ? 2.6 : 3.7) + float(l) * 7.31;
+          vec2 id = floor(q), f = fract(q) - 0.5;
+          float h = gdHash(id + float(l) * 13.7);
+          vec2 d = f - (vec2(h, fract(h * 17.13)) - 0.5) * 0.5;
+          float ph = fract(t * (0.8 + 0.4 * h) + h * 9.0);
+          float r = length(d);
+          float x = (r - ph * 0.42) * 40.0;
+          acc += d / max(r, 1e-3) * sin(x * 3.0) * exp(-x * x * 0.5) * (1.0 - ph) * (1.0 - ph);
+        }
+        return acc;
+      }
       ` + shader.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
         float gdK = gdType();
         float gdFade = 1.0 - smoothstep(45.0, 140.0, distance(cameraPosition, vGWorld));
         vec3 gdC = gdSample(tDetail, vGWorld.xz, gdK, gdScale(gdK)).rgb;
-        diffuseColor.rgb *= mix(vec3(1.0), gdC * 2.0, gdFade * 0.9);`)
+        diffuseColor.rgb *= mix(vec3(1.0), gdC * 2.0, gdFade * 0.9);
+        float gdW = uWet * (gdK > 2.5 ? 0.35 : 1.0);
+        float gdPud = 0.0;
+        vec2 gdRipV = vec2(0.0);
+        if (gdK < 2.5 && uWet > 0.3) {
+          float n = gdNoise(vGWorld.xz * 0.13) * 0.6 + gdNoise(vGWorld.xz * 0.41 + 11.0) * 0.3 + (gdC.r - 0.5) * 0.35;
+          float th = 0.74 - 0.12 * uWet;
+          gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, uWet);
+        }
+        diffuseColor.rgb *= mix(1.0, 0.6, gdW) * mix(1.0, 0.6, gdPud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
-          gdN.xy *= gdFade;
+          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud);
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
+          if (uRain > 0.01 && gdW > 0.05) {
+            vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade;
+            gdRipV = rip * (0.2 + 0.8 * gdPud);
+            nW = normalize(nW + vec3(rip.x, 0.0, rip.y) * (0.12 + 0.5 * gdPud) * gdW);
+          }
           normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = gdK < 0.5 ? 0.82 : gdK < 1.5 ? 0.72 : 0.95;
-        roughnessFactor += (gdC.r - 0.5) * 0.3 * gdFade;`);
+        roughnessFactor += (gdC.r - 0.5) * 0.3 * gdFade;
+        roughnessFactor = mix(roughnessFactor, gdK > 2.5 ? 0.7 : 0.3 + (gdC.r - 0.5) * 0.2, gdW);
+        roughnessFactor = mix(roughnessFactor, uReflOn > 0.5 ? 0.3 : 0.05, gdPud);`)
+      .replace('#include <opaque_fragment>', `
+        if (uReflOn > 0.5 && gdW > 0.02) {
+          // Wet street as a blurred mirror: sharper in puddles, streaked
+          // vertically like light on wet asphalt, Fresnel-weighted.
+          vec4 rc = uReflMat * vec4(vGWorld, 1.0);
+          vec2 ruv = rc.xy / rc.w + gdRipV * 0.015;
+          float rb = mix(2.2, 0.2, gdPud);
+          float st = mix(0.018, 0.004, gdPud);
+          vec3 rcol = texture2D(tRefl, ruv, rb).rgb * 0.36
+            + (texture2D(tRefl, ruv + vec2(0.0, st), rb).rgb + texture2D(tRefl, ruv - vec2(0.0, st), rb).rgb) * 0.22
+            + (texture2D(tRefl, ruv + vec2(0.0, st * 2.4), rb).rgb + texture2D(tRefl, ruv - vec2(0.0, st * 2.4), rb).rgb) * 0.1;
+          float cosT = clamp(normalize(cameraPosition - vGWorld).y, 0.0, 1.0);
+          float fr = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+          float edge = smoothstep(0.0, 0.05, ruv.x) * smoothstep(1.0, 0.95, ruv.x) * smoothstep(0.0, 0.05, ruv.y) * smoothstep(1.0, 0.95, ruv.y);
+          // Gravel and grass only mirror in their puddles.
+          float rk = clamp(fr * gdW * mix(gdK > 1.5 ? 0.25 : 0.75, 1.0, gdPud) * edge, 0.0, 0.92);
+          outgoingLight = mix(outgoingLight, rcol, rk);
+        }
+        #include <opaque_fragment>`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uNight > 0.02) {
+          vec2 gdLuv = (vGWorld.xz - uLampMin) / uLampSize;
+          vec3 gdLamp = vec3(1.0, 0.74, 0.42);
+          totalEmissiveRadiance += diffuseColor.rgb * texture2D(tLamps, gdLuv).r * uNight * gdLamp * 0.9;
+          if (gdW > 0.05 && uReflOn < 0.5) {
+            // Lamp heads mirrored by the wet ground: follow the reflected
+            // view ray up to lamp height; the rougher the surface, the
+            // longer the streak (several heights averaged).
+            vec3 v = normalize(vGWorld - cameraPosition);
+            vec3 r = vec3(v.x, max(-v.y, 0.012), v.z);
+            float spread = mix(0.4, 0.1, gdPud);
+            float refl = 0.0;
+            for (int k = 0; k < 8; k++) {
+              float hk = 5.8 * exp(spread * (float(k) - 3.5) / 3.5);
+              vec2 hit = vGWorld.xz + r.xz * (hk / r.y);
+              refl += texture2D(tLamps, (hit - uLampMin) / uLampSize, 1.5).g;
+            }
+            float fres = 0.35 + 0.65 * pow(1.0 - r.y, 4.0);
+            totalEmissiveRadiance += gdLamp * refl * 0.15 * fres * uNight * gdW * mix(1.4, 3.2, gdPud);
+          }
+        }`);
   };
   material.needsUpdate = true;
 }

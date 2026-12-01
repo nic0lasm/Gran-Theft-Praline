@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
+import { WEATHER } from './weather.js';
 
 const _hip = new THREE.Vector3();
 
@@ -31,6 +32,7 @@ export class Ped {
     this.radius = 0.35;
     this.shootCd = rand.range(0.5, 1.5);
     this.punchT = 0;
+    this.umbrellaK = rand();
     this.persistent = !!opts.persistent;
     this.name = opts.name || null;
     this.h.gun.visible = this.cop;
@@ -207,7 +209,7 @@ export class Ped {
         break;
       }
     }
-    if (this.fly) { this.updateFly(dt); return; }
+    if (this.fly) { this.h.setUmbrella(false); this.updateFly(dt); return; }
     if (this.dead) {
       this.deadTime += dt;
       this.h.animate(dt, 0, 'dead');
@@ -223,6 +225,12 @@ export class Ped {
       anim = this.anim;
     }
     this.punchT = Math.max(0, this.punchT - dt);
+    if (!this.cop && !this.persistent) {
+      // In the rain, most people open an umbrella; the others hurry.
+      const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior &&
+        (this.state === 'wander' || this.state === 'idle' || this.state === 'phone');
+      if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
+    }
     this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     this.sync();
   }
@@ -234,6 +242,7 @@ export class Ped {
     switch (this.state) {
       case 'wander': {
         this.speed = this.walkSpeed || (this.walkSpeed = rand.range(1.1, 1.6));
+        if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.timer <= 0) { this.heading += rand.range(-1, 1); this.timer = rand.range(3, 9); }
         if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
         // Avoid the player a little.
@@ -354,7 +363,7 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
-    const target = Math.round(this.target * (1 - night * 0.55));
+    const target = Math.round(this.target * (1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
