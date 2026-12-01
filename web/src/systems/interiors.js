@@ -10,6 +10,7 @@ import { Ped } from './peds.js';
 import { randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { BRANDS, signTexture, shopfrontTexture, streetViewTexture, posterTexture, tex } from '../world/brands.js';
 import { treeKit } from '../world/trees.js';
+import { makeProp } from './props.js';
 import { INTERIORS } from './interiorDefs.js';
 import { rand, dist, dampAngle, formatMoney, clamp } from '../util.js';
 
@@ -38,6 +39,10 @@ class RoomBuilder {
     this.seats = [];
     this.spots = [];
     this.mats = {};
+    this.statics = []; // collision volumes for loose objects
+    this.props = [];
+    this.products = [];
+    this.cameras = [];
   }
 
   mat(color, opts = {}) {
@@ -53,6 +58,7 @@ class RoomBuilder {
     m.castShadow = cast; m.receiveShadow = true;
     this.group.add(m);
     if (solid) this.solid(x0, z0, x1, z1, solid);
+    this.statics.push({ x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), y0, y1 });
     return m;
   }
 
@@ -101,7 +107,17 @@ class RoomBuilder {
     m.castShadow = true; m.receiveShadow = true;
     this.group.add(m);
     if (solid) this.solid(x - r, z - r, x + r, z + r, solid);
+    if (r > 0.02) this.statics.push({ x0: x - r * 0.8, z0: z - r * 0.8, x1: x + r * 0.8, z1: z + r * 0.8, y0, y1 });
     return m;
+  }
+
+  // A loose object (origin at the centre of its box).
+  prop(obj, opts) {
+    obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.group.add(obj);
+    const p = makeProp(obj, opts);
+    this.props.push(p);
+    return p;
   }
 
   light(x, z, color = 0xfff2dd, intensity = 30) { this.lights.push({ x, z, color, intensity }); }
@@ -126,7 +142,8 @@ class RoomBuilder {
     this.box(-W / 2 - 0.3, D, W / 2 + 0.3, D + 0.3, 0, H, o.backWallMat || wall);
     // Ceiling (also keeps the sun out).
     this.box(-W / 2 - 0.3, -0.4, W / 2 + 0.3, D + 0.3, H, H + 0.3, this.mat(o.ceiling || 0xf4f4f2, { roughness: 0.9 }), null, true);
-    const panel = this.mat(0xffffff, { emissive: 0xfff8ee, emissiveIntensity: 0.9 });
+    const panel = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ee, emissiveIntensity: 0.9 });
+    this.panelMat = panel;
     for (let x = -W / 2 + 3; x < W / 2 - 1; x += 5) {
       for (let z = 3; z < D - 1; z += 5) {
         const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), panel);
@@ -291,12 +308,13 @@ RoomBuilder.prototype.dress = function dress() {
   }
   // Exit sign over the door, on the transom.
   this.plane(W / 2 - 3, 3.38, 0.03, 0.66, 0.25, 0, K.exit);
-  // Security cameras in three corners, and air vents.
+  // Security cameras in three corners (they can be shot out), and air vents.
   for (const [x, z] of [[-W / 2 + 0.6, D - 0.6], [W / 2 - 0.6, D - 0.6], [W / 2 - 0.6, 0.9]]) {
     this.cyl(x, z, 0.13, H - 0.04, H, this.mat(0xeeeeee), null, 20);
     const d = new THREE.Mesh(K.domeGeo, K.dome);
     d.position.set(x, H - 0.04, z);
     this.group.add(d);
+    this.cameras.push({ mesh: d, x, y: H - 0.1, z, alive: true });
   }
   for (const [x, z] of [[-W / 4, D * 0.5], [W / 4, D * 0.5], [0, D * 0.8]]) {
     const v = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), K.grille);
@@ -304,35 +322,176 @@ RoomBuilder.prototype.dress = function dress() {
     v.position.set(x, H - 0.012, z);
     this.group.add(v);
   }
-  // Fire extinguisher on a free stretch of wall.
+  // The shop window stops thrown things.
+  this.statics.push({ x0: -W / 2 - 0.3, z0: -0.4, x1: W / 2 + 0.3, z1: 0, y0: 0, y1: H });
+  // Light switch by the door: lights off, the staff see much less.
+  this.plane(-W / 2 + 0.02, 1.25, 0.9, 0.09, 0.13, Math.PI / 2, this.mat(0xf5f5f5, { roughness: 0.4 }));
+  this.act({ x: -W / 2 + 0.6, z: 0.9, r: 0.9, label: () => (this.lightsOff ? 'Rallumer la lumière' : 'Éteindre la lumière'), act: (sys) => sys.setLights(this.lightsOff) });
+  // Read the posters, look at the clock.
+  pi = 0;
+  for (const side of [-1, 1]) {
+    for (const f of [0.34, 0.66]) {
+      const z = D * f;
+      if (!wallClear(side, z) || pi >= posters.length) continue;
+      const [title, sub] = posters[pi++];
+      if (free(side * (W / 2 - 0.9), z, 0.2)) this.act({ x: side * (W / 2 - 0.9), z, r: 1.0, label: 'Lire l’affiche', act: (sys) => sys.game.hud.toast(`Affiche : « ${title} » — ${sub}.`) });
+    }
+  }
+  if (wallClear(-1, 1.6)) this.act({ x: -W / 2 + 0.8, z: 1.7, r: 0.8, label: 'Regarder l’heure', act: (sys) => {
+    const t = sys.game.sky.time;
+    const h = Math.floor(t), m = Math.floor((t - h) * 60);
+    sys.game.hud.toast(`L’horloge indique ${h} h ${String(m).padStart(2, '0')}.`);
+  } });
+  // Fire extinguisher on a free stretch of wall: spray it, throw it, shoot it.
   for (const [side, z] of [[-1, 2.4], [1, 2.4], [-1, D * 0.5], [1, D * 0.5]]) {
     if (!free(side * (W / 2 - 0.45), z, 0.25)) continue;
     const x = side * (W / 2 - 0.12);
-    this.cyl(x, z, 0.08, 0.3, 0.78, this.mat(0xc62828, { roughness: 0.35 }));
-    this.cyl(x, z, 0.03, 0.78, 0.86, this.mat(0x222222));
-    this.box(x - 0.03, z - 0.02, x + 0.03, z + 0.12, 0.8, 0.84, this.mat(0x222222), null, false);
+    this.box(x - 0.03, z - 0.06, x + 0.03, z + 0.06, 0.72, 0.8, this.mat(0x222222), null, false);
     this.plane(side * (W / 2 - 0.02), 1.15, z, 0.22, 0.22, -side * Math.PI / 2, this.mat(0xd32f2f, { emissive: 0x330000 }));
+    this.prop(extinguisher(this), { half: [0.09, 0.3, 0.09], mass: 4, name: 'l’extincteur', color: 0xc62828, data: { hp: 18 },
+      use: { label: 'Vider l’extincteur', cond: (ps, p) => !p.data.empty, act: (sys, p) => sprayExtinguisher(sys, p) },
+      onBreak: (ps, p, wp) => extinguisherBurst(ps.game, wp) }).obj.position.set(x, 0.6, z);
     break;
   }
-  // Potted plants in the free corners.
+  // Potted plants in the free corners (heavy, but they fall over).
   const kit = treeKit();
   let plants = 0;
   for (const [x, z] of [[-W / 2 + 0.7, 1.0], [W / 2 - 0.7, 1.0], [-W / 2 + 0.7, D - 0.8], [W / 2 - 0.7, D - 0.8]]) {
     if (plants >= 3 || !free(x, z, 0.45)) continue;
     plants++;
+    const g = new THREE.Group();
     const pot = new THREE.Mesh(K.potGeo, this.mat(0x2e2e2e, { roughness: 0.5 }));
-    pot.position.set(x, 0.275, z);
-    pot.castShadow = pot.receiveShadow = true;
-    this.group.add(pot);
-    this.cyl(x, z, 0.24, 0.5, 0.54, this.mat(0x3e2b1e, { roughness: 1 }));
+    pot.position.y = 0.275 - 0.8;
+    g.add(pot);
+    const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16), this.mat(0x3e2b1e, { roughness: 1 }));
+    soil.position.y = 0.52 - 0.8;
+    g.add(soil);
     const leaves = new THREE.Mesh(K.leafGeo, kit.foliageMat);
-    leaves.position.set(x, -0.2, z);
+    leaves.position.y = -0.2 - 0.8;
     leaves.rotation.y = x + z;
-    leaves.castShadow = true;
-    this.group.add(leaves);
-    this.solid(x - 0.3, z - 0.3, x + 0.3, z + 0.3);
+    g.add(leaves);
+    g.position.set(x, 0.8, z);
+    this.prop(g, { half: [0.3, 0.8, 0.3], mass: 8, name: 'la plante', color: 0x4e7d2f,
+      use: { label: 'Fouiller le pot de fleurs', cond: (ps, p) => !p.data.searched, act: (sys, p) => {
+        p.data.searched = true;
+        if (rand() < 0.35) { const e = rand.int(2, 12); sys.game.addMoney(e); sys.game.audio.cash(); sys.game.hud.toast(`Quelqu’un avait caché ${e} € dans le pot !`); }
+        else sys.game.hud.toast('Juste de la terre… et un vieux mégot.');
+      } } });
+  }
+  // Bins: search them, kick them over.
+  let bins = 0;
+  for (const [x, z] of [[-W / 2 + 0.45, 3.2], [W / 2 - 0.45, 3.2], [-W / 2 + 0.45, D * 0.45], [W / 2 - 0.45, D * 0.45], [-W / 2 + 0.45, D * 0.7]]) {
+    if (bins >= 2 || !free(x, z, 0.35)) continue;
+    bins++;
+    this.prop(trashBin(this), { half: [0.21, 0.33, 0.21], mass: 3, name: 'la poubelle', color: 0x37474f,
+      use: { label: 'Fouiller la poubelle', cond: (ps, p) => !p.data.searched, act: (sys, p) => searchBin(sys, p) },
+      onWake: (ps, p) => { if (!p.data.spilled && p.vel.length() > 2.5) spillBin(ps, this, p); } }).obj.position.set(x, 0.33, z);
   }
 };
+
+// ---- Loose decor pieces ----------------------------------------------------
+function extinguisher(B) {
+  const g = new THREE.Group();
+  const red = B.mat(0xc62828, { roughness: 0.3, metalness: 0.2 }), black = B.mat(0x1a1a1a, { roughness: 0.5 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.46, 18), red);
+  body.position.y = -0.04;
+  g.add(body);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.08, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), red);
+  top.position.y = 0.19;
+  g.add(top);
+  const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.08, 10), black);
+  valve.position.y = 0.27;
+  g.add(valve);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.015, 0.12), black);
+  handle.position.set(0, 0.29, 0.04);
+  g.add(handle);
+  const hose = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 6), black);
+  hose.position.set(0.075, 0.08, 0.02);
+  hose.rotation.z = 0.15;
+  g.add(hose);
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(0.081, 0.081, 0.12, 18, 1, true), B.mat(0xf2f2f2));
+  label.position.y = -0.02;
+  g.add(label);
+  return g;
+}
+
+function trashBin(B) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.62, 20, 1, true), B.mat(0x37474f, { roughness: 0.45, metalness: 0.3, side: THREE.DoubleSide }));
+  body.position.y = -0.02;
+  g.add(body);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.18, 20), B.mat(0x263238));
+  bottom.rotation.x = -Math.PI / 2;
+  bottom.position.y = -0.32;
+  g.add(bottom);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.015, 6, 24), B.mat(0x263238, { metalness: 0.5, roughness: 0.3 }));
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.29;
+  g.add(rim);
+  const bag = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), B.mat(0x1a1a1a, { roughness: 0.3 }));
+  bag.position.y = 0.22;
+  bag.scale.y = 0.35;
+  g.add(bag);
+  return g;
+}
+
+const PAPER_GEO = new THREE.IcosahedronGeometry(0.05, 0);
+function spillBin(ps, B, bin) {
+  bin.data.spilled = true;
+  const pos = bin.obj.position;
+  const junk = [[0xf2f2f2, 'un papier froissé'], [0xda291c, 'un gobelet vide'], [0xd8c8a8, 'un sachet'], [0xf2f2f2, 'un papier froissé'], [0x8d6e63, 'un trognon']];
+  for (const [c, name] of junk) {
+    const m = new THREE.Mesh(PAPER_GEO, B.mat(c, { roughness: 0.9 }));
+    m.position.set(pos.x + rand.range(-0.1, 0.1), pos.y + 0.2, pos.z + rand.range(-0.1, 0.1));
+    m.scale.set(rand.range(0.8, 1.4), rand.range(0.6, 1), rand.range(0.8, 1.4));
+    const p = B.prop(m, { half: [0.05, 0.04, 0.05], mass: 0.1, name, color: c });
+    ps.wake(p, bin.vel.x * 0.8 + rand.range(-1, 1), 1 + rand(), bin.vel.z * 0.8 + rand.range(-1, 1), 6);
+  }
+}
+
+function searchBin(sys, p) {
+  const g = sys.game;
+  p.data.searched = true;
+  sys.doAction('Vous fouillez la poubelle…', 1.8, () => {
+    const r = rand();
+    if (r < 0.3) { const e = rand.int(1, 9); g.addMoney(e); g.audio.cash(); g.hud.toast(`Des pièces au fond : +${e} €.`); }
+    else if (r < 0.5) { sys.flags.receipt = true; g.hud.toast('Un ticket de caisse froissé… avec le code des toilettes !'); }
+    else if (r < 0.7) sys.heal(4, 'Des frites encore tièdes. Pas très classe, mais +4 santé.');
+    else if (r < 0.85) g.hud.toast('Un rat vous saute dessus et file sous le comptoir !');
+    else g.hud.toast('Rien qu’un vieux chewing-gum collé.');
+  }, { anim: 'crouch' });
+}
+
+function sprayExtinguisher(sys, p) {
+  const g = sys.game, pl = g.player, B = sys.current.B;
+  p.data.empty = true;
+  g.audio.noiseBurst(2.6, 4000, 0.25, 0.4, 'highpass');
+  sys.doAction('Pschhhhhh !', 2.6, () => g.hud.toast('L’extincteur est vide. Tout le monde tousse.'), {
+    anim: 'aim',
+    tick: (dt) => {
+      if (rand() > dt * 30) return;
+      const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+      const s = rand.range(0.6, 3.2);
+      g.effects.tyreSmoke(new THREE.Vector3(pl.x + fx * s + rand.range(-0.3, 0.3), 0.6 + rand() * 0.8, pl.z + fz * s + rand.range(-0.3, 0.3)));
+      for (const n of sys.npcs) {
+        if (n.ped.dead || n.role === 'cop') continue;
+        const dx = n.ped.x - pl.x, dz = n.ped.z - pl.z, d = Math.hypot(dx, dz);
+        if (d < 4 && (dx * fx + dz * fz) / (d || 1) > 0.6 && n.state !== 'flee' && n.state !== 'cower') {
+          if (n.role === 'customer') { n.state = 'flee'; n.ped.state = 'flee'; } else n.state = 'cower';
+        }
+      }
+    },
+  });
+  p.obj.visible = true;
+  void B;
+}
+
+function extinguisherBurst(g, wp) {
+  g.audio.explosion();
+  for (let k = 0; k < 18; k++) g.effects.tyreSmoke(new THREE.Vector3(wp.x + rand.range(-1.5, 1.5), 0.3 + rand() * 1.8, wp.z + rand.range(-1.5, 1.5)));
+  g.hud.toast('L’extincteur explose dans un nuage blanc !');
+  if (g.interiors.current) g.interiors.alarm(2, 'explosion');
+}
 
 // ---- The system -----------------------------------------------------------
 export class InteriorSystem {
@@ -450,7 +609,7 @@ export class InteriorSystem {
         l.visible = true;
         l.position.set(B.ox + L.x, B.H - 0.5, B.oz + L.z);
         l.color.set(L.color);
-        l.intensity = L.intensity * 0.3;
+        l.intensity = L.intensity * 0.3 * (B.lightsOff ? 0.04 : 1);
       });
       for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
       this.spawnNpcs(shop);
@@ -459,9 +618,39 @@ export class InteriorSystem {
     });
   }
 
+  setLights(on) {
+    const B = this.current && this.current.B;
+    if (!B) return;
+    B.lightsOff = !on;
+    B.panelMat.emissiveIntensity = on ? 0.9 : 0;
+    B.lights.slice(0, this.lightPool.length).forEach((L, i) => { this.lightPool[i].intensity = L.intensity * 0.3 * (on ? 1 : 0.04); });
+    this.game.audio.click();
+    this.game.hud.toast(on ? 'Lumière !' : 'Noir complet. Le personnel ne voit plus grand-chose…');
+  }
+
+  // Sit on a chair (prop): E again to stand up.
+  sitOn(p) {
+    const B = this.current.B, pl = this.game.player;
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(p.obj.quaternion);
+    pl.x = B.ox + p.obj.position.x; pl.z = B.oz + p.obj.position.z;
+    pl.busy = true; pl.busyAnim = 'sit'; pl.busyY = 0;
+    pl.busyHeading = p.data.stool ? pl.heading : Math.atan2(f.x, f.z);
+    this.sitting = p;
+    this.game.hud.toast('Vous vous asseyez. On souffle un peu (la santé remonte).');
+  }
+
+  standUp() {
+    const pl = this.game.player, p = this.sitting;
+    this.sitting = null;
+    pl.busy = false;
+    if (p) { pl.x += Math.sin(pl.heading) * 0.55; pl.z += Math.cos(pl.heading) * 0.55; }
+  }
+
   leave(force = false) {
     const g = this.game, pl = g.player, shop = this.current;
     if (!shop || (this.fading && !force)) return;
+    if (this.sitting) this.standUp();
+    if (g.props.held) g.props.drop();
     if (this.basket && this.basket.length) { this.stolen.push(...this.basket); this.basket = []; }
     // Anti-theft gates.
     if (!force && shop.def.gates && this.stolen.length && !this.gatesRang) {
@@ -567,7 +756,7 @@ export class InteriorSystem {
     for (const n of this.npcs) {
       if (n.ped.dead || n.role === 'customer' || n.role === 'cop') continue;
       const d = dist(n.ped.x, n.ped.z, pl.x, pl.z);
-      if (d > 9) continue;
+      if (d > (this.current && this.current.B.lightsOff ? 3.5 : 9)) continue;
       const a = Math.atan2(pl.x - n.ped.x, pl.z - n.ped.z);
       const facing = Math.cos(a - n.ped.heading) > 0.2;
       if (facing && g.lineOfSight(n.ped.x, n.ped.z, pl.x, pl.z)) return n;
@@ -863,8 +1052,9 @@ export class InteriorSystem {
     if (this.witnessT > 0) {
       this.witnessT -= dt;
       if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop') && g.police.wanted < this.alarmLevel) {
-        g.police.setWanted(this.alarmLevel, shop.door.x, shop.door.z);
-        g.hud.toast('Quelqu’un a appelé la police.');
+        const lvl = Math.max(1, this.alarmLevel - (B.camerasDown ? 1 : 0));
+        if (g.police.wanted < lvl) g.police.setWanted(lvl, shop.door.x, shop.door.z);
+        g.hud.toast(B.camerasDown ? 'Quelqu’un a appelé la police (sans images des caméras).' : 'Quelqu’un a appelé la police.');
       }
     }
     // Shots fired inside.
@@ -875,18 +1065,41 @@ export class InteriorSystem {
       this.copsT += dt;
       if (this.copsT > 18 && this.copWaves < 3) { this.copsT = 0; this.copWaves++; this.spawnCops(Math.min(3, g.police.wanted)); }
     }
+    if (this.sitting) {
+      pl.health = Math.min(pl.maxHealth || 100, pl.health + dt * 2);
+      g.hud.help('E : se lever');
+      if (input.hit('KeyE')) this.standUp();
+      return;
+    }
     if (busy) return;
-    // Interactions.
+    // Interactions: fitted-out spots, then loose objects (E use, G carry).
+    const props = g.props;
     let best = null, bd = Infinity;
     for (const a of B.acts) {
       if (a.cond && !a.cond(this)) continue;
       const d = dist(pl.x, pl.z, B.ox + a.x, B.oz + a.z);
       if (d < (a.r || 1.3) && d < bd) { bd = d; best = a; }
     }
+    const lx = pl.x - B.ox, lz = pl.z - B.oz;
+    const usable = props.held ? null : props.nearestUsable(B, lx, lz);
+    if (usable && usable.d < bd) { bd = usable.d; best = { prop: usable.prop }; }
+    const pick = props.held ? null : props.nearestPickable(B, lx, lz);
+    let help = '';
+    if (props.held) help = `Clic : lancer ${props.held.name} · G : poser`;
+    if (input.hit('KeyG')) {
+      if (props.held) props.drop();
+      else if (pick) { props.pickUp(pick); g.hud.toast(`Vous prenez ${pick.name}. Clic pour le lancer, G pour le poser.`); }
+    }
     if (best) {
-      const label = typeof best.label === 'function' ? best.label(this) : best.label;
-      g.hud.help(`E : ${label}`);
-      if (input.hit('KeyE')) best.act(this, best);
+      const label = best.prop ? (typeof best.prop.use.label === 'function' ? best.prop.use.label(props, best.prop) : best.prop.use.label) : (typeof best.label === 'function' ? best.label(this) : best.label);
+      help = `E : ${label}` + (pick ? ` · G : prendre ${pick.name}` : '');
+      g.hud.help(help);
+      if (input.hit('KeyE')) {
+        if (best.prop) best.prop.use.act(this, best.prop);
+        else best.act(this, best);
+      }
+    } else if (help || pick) {
+      g.hud.help(help || `G : prendre ${pick.name}`);
     } else if (pl.aimTarget && pl.aimTarget.kind === 'ped' && B.tills.some((t) => t.cashier && t.cashier.ped === pl.aimTarget.target && !t.robbed)) {
       g.hud.help('Gardez la cible pour braquer la caisse');
     }

@@ -17,6 +17,7 @@ import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
 import { Graphics } from './render/graphics.js';
 import { InteriorSystem } from './systems/interiors.js';
+import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
 import { dist, rand, formatMoney } from './util.js';
 
@@ -84,6 +85,7 @@ export class Game {
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
     this.interior = null;
+    this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
     this.attractions = new Attractions(this);
     this.hud = new Hud(this);
@@ -328,7 +330,7 @@ export class Game {
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
       if (!this.paused) this.update(dt);
     }
-    if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, !!this.interior);
+    if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     input.endFrame();
   }
 
@@ -346,11 +348,12 @@ export class Game {
     this.pickups.update(dt);
     if (!this.interior) this.missions.update(dt);
     this.interiors.update(dt);
+    this.props.update(dt);
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
     const st = this.sky.update(dt, this.player);
-    if (this.interior) { this.sky.hemi.intensity *= 0.3; this.sky.sun.intensity *= 0.2; }
+    if (this.interior) { const k = this.interior.B.lightsOff ? 0.05 : 1; this.sky.hemi.intensity *= 0.3 * k; this.sky.sun.intensity *= 0.2 * k; }
     this.world.setNight(st.night);
     this.world.update(dt, this.time, st.night);
     this.world.backdrop.update(st.night);

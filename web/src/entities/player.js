@@ -309,8 +309,11 @@ export class Player {
     this.collide();
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
-    // Weapons.
-    g.weapons.playerFire(dt);
+    // Weapons (or throw what you are carrying).
+    if (g.props.held) {
+      this.h.gun.visible = false;
+      if (input.clicked & 1) g.props.throw();
+    } else g.weapons.playerFire(dt);
     // Threatening people.
     if (aiming) {
       const cam = g.camera;

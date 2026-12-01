@@ -111,7 +111,7 @@ export class Graphics {
 
   render(dt, night = 0, interior = false) {
     this.updateEnvironment(dt);
-    this.scene.environmentIntensity = interior ? 0.2 : 0.25 + (1 - night) * 0.55;
+    this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * 0.55;
     if (this.composer) {
       this.bloom.strength = interior ? 0.12 : 0.3 + night * 0.55;
       this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 0.75 : 0.92;

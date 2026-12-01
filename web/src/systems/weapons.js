@@ -76,16 +76,20 @@ export class WeaponSystem {
       const t = v.rayHit(o, d, bestD);
       if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: v }; }
     }
+    const ph = g.props.rayHit(o, d, bestD);
+    if (ph) { bestD = ph.dist; hit = ph; }
     return hit;
   }
 
-  applyHit(hit, dmg, from) {
+  applyHit(hit, dmg, from, dir = null) {
     const g = this.game;
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
       const head = hit.point.y > 1.55;
       hit.target.damage(dmg * (head ? 2.5 : 1), from);
+    } else if (hit.kind === 'prop' || hit.kind === 'product' || hit.kind === 'camera') {
+      g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {
       g.effects.blood(hit.point);
       g.player.hurt(dmg);
@@ -148,7 +152,7 @@ export class WeaponSystem {
       const hit = this.trace(muzzle, dir, w.range, pl);
       const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, w.range);
       g.effects.tracer(muzzle, end);
-      this.applyHit(hit, w.dmg, 'player');
+      this.applyHit(hit, w.dmg, 'player', dir);
     }
     g.effects.muzzle(muzzle);
     g.audio.gunshot(w.sound);
@@ -186,6 +190,7 @@ export class WeaponSystem {
       const d = Math.hypot(dx, dz);
       if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.4) { bd = d; target = p; }
     }
+    if (!target) { g.props.punch(pl, fx, fz); return; }
     if (target) {
       g.audio.punch();
       target.damage(WEAPONS.fists.dmg, 'player', 'assault');
@@ -225,9 +230,9 @@ export class WeaponSystem {
       g.effects.sparks(hit.point);
       hit.target.damage(14);
       if (rand() < 0.25) g.player.hurt(6);
-    } else if (hit && (hit.kind === 'player' || hit.kind === 'ped' || hit.kind === 'vehicle' || hit.kind === 'wall' || hit.kind === 'ground')) {
+    } else if (hit) {
       if (hit.kind === 'ped' && hit.target.cop) return; // no friendly fire among cops
-      this.applyHit(hit, 9, 'npc');
+      this.applyHit(hit, 9, 'npc', dir);
     }
   }
 }

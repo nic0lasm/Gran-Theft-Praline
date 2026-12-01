@@ -21,61 +21,119 @@ function table(B, x, z, top = 0xd8d2c8, leg = 0x333333, w = 1, d = 1) {
 }
 
 // back: +1 the backrest is on the +z side, -1 on the -z side, 0 a stool.
+// Chairs are loose: push them, knock them over, throw them, sit on them.
 function chair(B, x, z, color = 0x6d4c41, back = 0) {
   const m = B.mat(color, { roughness: 0.55 }), legM = B.mat(0x333333, { metalness: 0.5 });
-  B.box(x - 0.22, z - 0.22, x + 0.22, z + 0.22, 0.42, 0.47, m);
-  for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) B.box(x + dx - 0.018, z + dz - 0.018, x + dx + 0.018, z + dz + 0.018, 0, 0.42, legM, null, false);
+  const hy = back ? 0.45 : 0.235;
+  const g = new THREE.Group();
+  const add = (w, h, d, px, py, pz, mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(px, py - hy, pz); g.add(b); };
+  add(0.44, 0.05, 0.44, 0, 0.445, 0, m);
+  for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) add(0.036, 0.42, 0.036, dx, 0.21, dz, legM);
   if (back) {
-    const bz = z + back * 0.2;
-    B.box(x - 0.2, bz - 0.025, x + 0.2, bz + 0.025, 0.62, 0.9, m);
-    for (const dx of [-0.18, 0.18]) B.box(x + dx - 0.018, bz - 0.018, x + dx + 0.018, bz + 0.018, 0.47, 0.62, legM, null, false);
+    add(0.4, 0.28, 0.05, 0, 0.76, -0.2, m);
+    for (const dx of [-0.18, 0.18]) add(0.036, 0.15, 0.036, dx, 0.545, -0.2, legM);
   }
+  g.position.set(x, hy, z);
+  if (back > 0) g.rotation.y = Math.PI;
+  const up = new THREE.Vector3();
+  return B.prop(g, { half: [0.22, hy, 0.22], mass: 5, name: back ? 'une chaise' : 'un tabouret', color, data: { stool: !back },
+    use: {
+      label: (ps, p) => (up.set(0, 1, 0).applyQuaternion(p.obj.quaternion).y < 0.8 ? 'Relever la chaise' : 'S’asseoir'),
+      act: (sys, p) => {
+        if (up.set(0, 1, 0).applyQuaternion(p.obj.quaternion).y < 0.8) {
+          const e = new THREE.Euler().setFromQuaternion(p.obj.quaternion, 'YXZ');
+          p.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), e.y);
+          p.obj.position.y = p.half.y;
+          p.awake = false;
+          sys.game.hud.toast('Chaise relevée. Le manager apprécie.');
+        } else sys.sitOn(p);
+      },
+    } });
 }
 
-// Things left on tables.
-function onTable(B, x, z, build, rot = 0) {
+// Things left on tables: each is a loose object (origin at its centre).
+function propGroup(B, x, y, z, rot, hy, build) {
   const g = new THREE.Group();
-  g.position.set(x, 0.77, z);
-  g.rotation.y = rot;
-  B.group.add(g);
   const add = (geo, mat, px, py, pz, rx = 0) => {
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(px, py, pz);
+    m.position.set(px, py - hy, pz);
     m.rotation.x = rx;
-    m.castShadow = true;
     g.add(m);
     return m;
   };
-  build(add, B);
+  build(add);
+  g.position.set(x, y + hy, z);
+  g.rotation.y = rot;
+  return g;
 }
 
-function mcdoTray(add, B) {
-  add(new THREE.BoxGeometry(0.46, 0.02, 0.34), B.mat(0xa31515, { roughness: 0.45 }), 0, 0.01, 0);
-  add(new THREE.BoxGeometry(0.4, 0.003, 0.28), B.mat(0xf3ead2, { roughness: 0.9 }), 0, 0.022, 0);
-  add(new THREE.CylinderGeometry(0.045, 0.034, 0.16, 14), B.mat(0xfafafa), -0.13, 0.1, -0.06);
-  add(new THREE.CylinderGeometry(0.047, 0.047, 0.012, 14), B.mat(0xffffff, { roughness: 0.3 }), -0.13, 0.185, -0.06);
-  add(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), B.mat(0xda291c), -0.12, 0.23, -0.06);
-  add(new THREE.BoxGeometry(0.085, 0.1, 0.045), B.mat(0xda291c), 0.05, 0.075, -0.07);
-  for (let k = 0; k < 7; k++) add(new THREE.BoxGeometry(0.009, 0.07, 0.009), B.mat(0xf2c14e), 0.05 + (k - 3) * 0.011, 0.14 + (k % 3) * 0.008, -0.07 + (k % 2) * 0.01);
-  add(new THREE.BoxGeometry(0.12, 0.065, 0.12), B.mat(0xf3e9d2), 0.11, 0.055, 0.07);
-  add(new THREE.BoxGeometry(0.06, 0.004, 0.08), B.mat(0xfafafa), -0.09, 0.025, 0.09);
+const SCREENS = [
+  'Un mail : « Votre colis est bloqué à Vénissieux, payez 1,99 € ». Arnaque.',
+  'Un tableur intitulé « budget pralines 2027 ».',
+  'Une vidéo de chats. Vous en regardez trois.',
+  'Le site de l’OL : défaite 2-1. Le propriétaire soupire à côté.',
+  'Un CV : « Maîtrise avancée de PowerPoint ».',
+  'Une carte des traboules du Vieux Lyon, très annotée.',
+  'Un forum : « Comment rendre une praline encore plus rose ? »',
+];
+
+function mcdoTray(B, x, z, rot = 0) {
+  const fries = [];
+  const g = propGroup(B, x, 0.77, z, rot, 0.06, (add) => {
+    add(new THREE.BoxGeometry(0.46, 0.02, 0.34), B.mat(0xa31515, { roughness: 0.45 }), 0, 0.01, 0);
+    add(new THREE.BoxGeometry(0.4, 0.003, 0.28), B.mat(0xf3ead2, { roughness: 0.9 }), 0, 0.022, 0);
+    fries.push(add(new THREE.BoxGeometry(0.085, 0.1, 0.045), B.mat(0xda291c), 0.05, 0.075, -0.07));
+    for (let k = 0; k < 7; k++) fries.push(add(new THREE.BoxGeometry(0.009, 0.07, 0.009), B.mat(0xf2c14e), 0.05 + (k - 3) * 0.011, 0.14 + (k % 3) * 0.008, -0.07 + (k % 2) * 0.01));
+    add(new THREE.BoxGeometry(0.12, 0.065, 0.12), B.mat(0xf3e9d2), 0.11, 0.055, 0.07);
+    add(new THREE.BoxGeometry(0.06, 0.004, 0.08), B.mat(0xfafafa), -0.09, 0.025, 0.09);
+  });
+  B.prop(g, { half: [0.23, 0.06, 0.17], mass: 0.8, name: 'le plateau', color: 0xa31515,
+    use: { label: 'Finir les frites de quelqu’un', cond: (ps, p) => !p.data.eaten, act: (sys, p) => {
+      p.data.eaten = true;
+      for (const f of fries) f.visible = false;
+      sys.doAction('Miam, des frites froides…', 1.6, () => sys.heal(8, 'Frites froides avalées (+8 santé).'), { sound: () => sys.game.audio.gulp() });
+    } } });
+  // The soda next to it.
+  const cx = x + Math.cos(rot) * -0.33, cz = z - Math.sin(rot) * -0.33;
+  const cup = propGroup(B, cx, 0.77, cz, 0, 0.11, (add) => {
+    add(new THREE.CylinderGeometry(0.045, 0.034, 0.16, 14), B.mat(0xfafafa), 0, 0.08, 0);
+    add(new THREE.CylinderGeometry(0.046, 0.046, 0.035, 14), B.mat(0xda291c), 0, 0.11, 0);
+    add(new THREE.CylinderGeometry(0.047, 0.047, 0.012, 14), B.mat(0xffffff, { roughness: 0.3 }), 0, 0.166, 0);
+    add(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), B.mat(0xffc72c), 0.01, 0.21, 0);
+  });
+  B.prop(cup, { half: [0.047, 0.11, 0.047], mass: 0.3, name: 'le gobelet', color: 0xda291c,
+    use: { label: 'Finir le soda', cond: (ps, p) => !p.data.empty, act: (sys, p) => {
+      p.data.empty = true;
+      sys.doAction('Slurp…', 1.2, () => { sys.game.player.stamina = 1; sys.game.hud.toast('Soda fini : endurance au maximum.'); }, { sound: () => sys.game.audio.gulp() });
+    } } });
 }
 
-function coffeeCup(add, B, px = 0, pz = 0) {
-  add(new THREE.CylinderGeometry(0.042, 0.032, 0.15, 16), B.mat(0xfafafa, { roughness: 0.5 }), px, 0.075, pz);
-  add(new THREE.CylinderGeometry(0.043, 0.04, 0.05, 16), B.mat(0x8d6e4f, { roughness: 0.9 }), px, 0.08, pz);
-  add(new THREE.CylinderGeometry(0.044, 0.044, 0.014, 16), B.mat(0xfafafa, { roughness: 0.3 }), px, 0.157, pz);
-  add(new THREE.CylinderGeometry(0.017, 0.017, 0.003, 12), B.mat(0x00704a), px, 0.11, pz + 0.043, Math.PI / 2);
+function coffeeCup(B, x, z) {
+  const g = propGroup(B, x, 0.77, z, 0, 0.08, (add) => {
+    add(new THREE.CylinderGeometry(0.042, 0.032, 0.15, 16), B.mat(0xfafafa, { roughness: 0.5 }), 0, 0.075, 0);
+    add(new THREE.CylinderGeometry(0.043, 0.04, 0.05, 16), B.mat(0x8d6e4f, { roughness: 0.9 }), 0, 0.08, 0);
+    add(new THREE.CylinderGeometry(0.044, 0.044, 0.014, 16), B.mat(0xfafafa, { roughness: 0.3 }), 0, 0.157, 0);
+    add(new THREE.CylinderGeometry(0.017, 0.017, 0.003, 12), B.mat(0x00704a), 0, 0.11, 0.043, Math.PI / 2);
+  });
+  B.prop(g, { half: [0.044, 0.08, 0.044], mass: 0.3, name: 'un gobelet de café', color: 0x8d6e4f,
+    use: { label: 'Boire le café de quelqu’un', cond: (ps, p) => !p.data.empty, act: (sys, p) => {
+      p.data.empty = true;
+      sys.doAction('Gloups…', 1.2, () => { sys.heal(5, 'Café encore chaud (+5 santé).'); sys.game.player.stamina = 1; }, { sound: () => sys.game.audio.gulp() });
+    } } });
 }
 
-function laptop(add, B, px = 0, pz = 0) {
+function laptop(B, x, z, rot = 0) {
   const alu = B.mat(0xb8bcc0, { metalness: 0.7, roughness: 0.3 });
-  add(new THREE.BoxGeometry(0.33, 0.014, 0.23), alu, px, 0.007, pz);
-  const lid = add(new THREE.BoxGeometry(0.33, 0.22, 0.008), alu, px, 0.115, pz + 0.125, -0.28);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), B.mat(0x9fc3e8, { emissive: 0x6d93c0, emissiveIntensity: 0.9, roughness: 0.2 }));
-  scr.position.set(0, 0, -0.005);
-  scr.rotation.y = Math.PI;
-  lid.add(scr);
+  const g = propGroup(B, x, 0.77, z, rot, 0.11, (add) => {
+    add(new THREE.BoxGeometry(0.33, 0.014, 0.23), alu, 0, 0.007, 0);
+    const lid = add(new THREE.BoxGeometry(0.33, 0.22, 0.008), alu, 0, 0.115, 0.125, -0.28);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.19), B.mat(0x9fc3e8, { emissive: 0x6d93c0, emissiveIntensity: 0.9, roughness: 0.2 }));
+    scr.position.set(0, 0, -0.005);
+    scr.rotation.y = Math.PI;
+    lid.add(scr);
+  });
+  B.prop(g, { half: [0.165, 0.11, 0.13], mass: 1.5, name: 'un ordinateur portable', color: 0xb8bcc0, data: { hp: 12 },
+    use: { label: 'Jeter un œil à l’écran', act: (sys) => sys.game.hud.toast(SCREENS[Math.floor(rand() * SCREENS.length)]) } });
 }
 
 // A T-shirt silhouette, shoulders at y = 0, hanging down; long = coat.
@@ -131,7 +189,9 @@ function dining(B, x, z, top, chairCol) {
   B.seat(x + 0.5, z + 1.35, Math.PI);
 }
 
-// Shelving with products (instanced coloured boxes).
+const PRODUCT_NAMES = { fnac: 'un livre', monoprix: 'un produit', hm: 'un vêtement', tourisme: 'une brochure', mcdo: 'une boîte', starbucks: 'un paquet de café' };
+
+// Shelving with products (instanced coloured boxes; knocked off one by one).
 function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {
   B.box(x0 + 0.05, z0 + 0.05, x1 - 0.05, z1 - 0.05, 0, 0.12, B.mat(0x888888), 'obst');
   const rng = makeRng(seed);
@@ -155,7 +215,8 @@ function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {
         m.makeScale(ww, hh, 0.22);
         m.setPosition(px, y + hh / 2, pz);
         im.setMatrixAt(k, m);
-        im.setColorAt(k++, c.set(palette[Math.floor(rng() * palette.length)]).offsetHSL(0, 0, (rng() - 0.5) * 0.15));
+        im.setColorAt(k, c.set(palette[Math.floor(rng() * palette.length)]).offsetHSL(0, 0, (rng() - 0.5) * 0.15));
+        B.products.push({ im, i: k++, x: px, y: y + hh / 2, z: pz, w: ww, h: hh, d: 0.22, color: c.getHex(), name: PRODUCT_NAMES[B.def.id] || 'un article' });
       }
     }
   }
@@ -335,7 +396,7 @@ export const INTERIORS = [
       // Dining room.
       for (const x of [-4, 3, 7]) for (const z of [3, 6]) dining(B, x, z, 0xe9e2d0, 0xda291c);
       dining(B, -4, 8, 0xe9e2d0, 0xffc72c);
-      for (const [x, z, r] of [[3.5, 3.4, 0.2], [7.5, 6.6, 2.9], [-3.5, 8.5, -0.3], [-3.5, 3.5, 3.3]]) onTable(B, x, z, mcdoTray, r);
+      for (const [x, z, r] of [[3.6, 3.5, 0.2], [7.4, 6.5, 2.9], [-3.4, 8.5, -0.3], [-3.4, 3.5, 3.3]]) mcdoTray(B, x, z, r);
       // A long bench along the west wall... with tables.
       for (const z of [2, 4, 6]) {
         table(B, -10, z, 0xe9e2d0);
@@ -343,7 +404,7 @@ export const INTERIORS = [
         B.box(-11, z, -10.94, z + 1, 0.5, 1.05, B.mat(0xe0a800));
         B.seat(-10.6, z + 0.5, Math.PI / 2);
       }
-      onTable(B, -9.5, 4.5, mcdoTray, Math.PI / 2);
+      mcdoTray(B, -9.45, 4.5, Math.PI / 2);
       // Front counter with tills, pickup counter, menu boards.
       B.box(-5, 12, 5, 13, 0, 1.05, red, 'obst');
       B.box(-5.05, 11.95, 5.05, 13.05, 1.05, 1.1, steel);
@@ -488,10 +549,8 @@ export const INTERIORS = [
       // Seating: tables, armchairs, the communal table with laptops.
       for (const [x, z] of [[-6, 2], [-6, 5], [5, 2], [5, 5]]) dining(B, x, z, 0x6d4c41, 0x3e2723);
       table(B, -2, 4, 0x8d6e63, 0x333333, 4, 1);
-      onTable(B, -5.6, 2.4, (add) => { coffeeCup(add, B, 0, 0); coffeeCup(add, B, 0.25, 0.2); });
-      onTable(B, 5.5, 5.5, (add) => { coffeeCup(add, B, -0.1, -0.15); laptop(add, B, 0.05, 0.12); }, Math.PI);
-      onTable(B, -1.2, 4.45, (add) => { laptop(add, B, 0, 0); coffeeCup(add, B, 0.28, 0.05); });
-      onTable(B, 0.9, 4.45, (add) => { laptop(add, B, 0, 0); });
+      coffeeCup(B, -5.6, 2.4); coffeeCup(B, -5.35, 2.6); coffeeCup(B, 5.6, 5.65); coffeeCup(B, -0.92, 4.5);
+      laptop(B, 5.45, 5.3, Math.PI); laptop(B, -1.3, 4.45); laptop(B, 0.9, 4.45);
       // Pendant lamps over the bar.
       for (const x of [-2.5, 0, 2.5, 5]) {
         B.cyl(x, 8.5, 0.006, 2.3, 3.8, B.mat(0x111111), null, 4);
