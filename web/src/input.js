@@ -15,6 +15,7 @@ export class Input {
     this.pad = null;
     this.padPrev = [];
     this.sensitivity = 1;
+    this.block = false; // phone camera in hand: no aiming or shooting
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.down.add(e.code);
@@ -59,6 +60,8 @@ export class Input {
       if (b[i] && !this.padPrev[i]) this.pressed.add(code);
       if (b[i]) this.down.add('pad:' + code); else this.down.delete('pad:' + code);
     }
+    // D-pad: up takes the phone out, the arrows move around in it.
+    for (const [i, code] of [[12, 'PadUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight'], [1, 'PadBack']]) if (b[i] && !this.padPrev[i]) this.pressed.add(code);
     if (b[4] && !this.padPrev[4]) this.wheel -= 1;
     if (b[5] && !this.padPrev[5]) this.wheel += 1;
     this.padPrev = b;
@@ -102,8 +105,8 @@ export class Input {
     if (this.pad && Math.abs(this.pad.axes[0]) > 0.12) s -= this.pad.axes[0];
     return Math.max(-1, Math.min(1, s));
   }
-  aiming() { return (this.buttons & 4) !== 0 || (this.pad && this.pad.buttons[6]?.pressed && !this.inCar); }
-  firing() { return (this.buttons & 1) !== 0 || (this.pad && this.pad.buttons[7]?.pressed && !this.inCar); }
+  aiming() { if (this.block) return false; return (this.buttons & 4) !== 0 || (this.pad && this.pad.buttons[6]?.pressed && !this.inCar); }
+  firing() { if (this.block) return false; return (this.buttons & 1) !== 0 || (this.pad && this.pad.buttons[7]?.pressed && !this.inCar); }
   sprint() { return this.key('ShiftLeft') || this.key('ShiftRight') || this.key('pad:ShiftLeft'); }
   action(code) { return this.hit(code); }
 

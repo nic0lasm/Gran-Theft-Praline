@@ -15,6 +15,7 @@ import { PickupSystem } from './systems/pickups.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
+import { Phone } from './ui/phone.js';
 import { Graphics } from './render/graphics.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { PropSystem } from './systems/props.js';
@@ -106,6 +107,7 @@ export class Game {
     this.pigeons = new PigeonSystem(this);
     this.radio = new Radio(this);
     this.hud = new Hud(this);
+    this.phone = new Phone(this);
     this.state = 'title';
     this.titleAt = performance.now();
     this.titleDrawn = 0;
@@ -146,6 +148,7 @@ export class Game {
     this.state = 'play';
     this.audio.start();
     this.input.lock();
+    this.phone.welcome(!data);
     if (!data) {
       this.hud.big('GRAN THEFT PRALINE', 'Lyon, Presqu’île. Les Sucrerouge ont volé toutes les pralines de la ville.', 5);
       setTimeout(() => this.hud.toast('Allez voir Tatie Rose : suivez le marqueur rose sur la minicarte.'), 5000);
@@ -362,19 +365,26 @@ export class Game {
       this.world.update(dt, this.time, st.night);
       this.world.backdrop.update(st.night);
     } else if (this.state === 'play') {
-      if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
+      const ph = this.phone;
+      if (ph.open) ph.keys(input);
+      else if (ph.camera && (input.hit('Escape') || input.hit('Backspace'))) ph.stopCamera();
+      else if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
+      else if ((input.hit('KeyT') || input.hit('PadUp')) && !this.hud.shopOpen && !this.hud.mapOpen && !this.paused) ph.toggle();
       else if (input.hit('KeyM') && !this.hud.shopOpen) this.hud.toggleMap();
       else if (input.hit('Escape') && this.hud.mapOpen) this.hud.toggleMap();
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
       if (!this.paused) this.update(dt);
     }
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
+    // Phone camera: grab the frame that was just drawn.
+    if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
     input.endFrame();
   }
 
   update(dt) {
     this.time += dt;
     if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
+    this.phone.preUpdate(dt);
     // Wanted blip on bodies: subsystems.
     if (!this.attractions.riding) this.player.update(dt);
     if (!this.interior) {
@@ -402,6 +412,7 @@ export class Game {
     this.world.update(dt, this.time, st.night);
     this.world.backdrop.update(st.night);
     this.hud.update(dt);
+    this.phone.update(dt);
     void MISSIONS;
   }
 }

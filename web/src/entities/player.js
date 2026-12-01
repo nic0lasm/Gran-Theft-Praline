@@ -288,6 +288,7 @@ export class Player {
     }
     const ax = input.axis();
     const aiming = input.aiming() && this.weapon !== 'fists';
+    const photo = g.phone && g.phone.camera ? g.phone : null; // phone camera in hand
     const camYaw = g.cam.yaw;
     // Camera-relative movement. Camera looks along (-sin yaw, -cos yaw).
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -295,10 +296,10 @@ export class Player {
     let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
     const ml = Math.hypot(mx, mz);
     let target = 0;
-    const sprint = input.sprint() && this.stamina > 0.05 && !aiming;
+    const sprint = input.sprint() && this.stamina > 0.05 && !aiming && !photo;
     if (ml > 0.1) {
       mx /= ml; mz /= ml;
-      target = aiming ? 2.2 : sprint ? 7.0 : 4.0;
+      target = aiming || photo ? 2.2 : sprint ? 7.0 : 4.0;
       if (input.key('AltLeft') || input.key('KeyC')) target = 1.6;
     }
     // Fitness (gym sessions, 0-100) makes sprints last longer and a little faster.
@@ -309,7 +310,10 @@ export class Player {
     this.vx = lerp(this.vx, mx * target, Math.min(1, accel * dt));
     this.vz = lerp(this.vz, mz * target, Math.min(1, accel * dt));
     this.speed = Math.hypot(this.vx, this.vz);
-    if (aiming || this.shotT > 0) {
+    if (photo) {
+      // Photo: face where the lens looks. Selfie: face the lens.
+      this.heading = dampAngle(this.heading, camYaw + (photo.selfie ? 0 : Math.PI), 14, dt);
+    } else if (aiming || this.shotT > 0) {
       this.heading = dampAngle(this.heading, camYaw + Math.PI, 20, dt);
     } else if (this.speed > 0.3) {
       this.heading = dampAngle(this.heading, Math.atan2(this.vx, this.vz), 12, dt);
@@ -357,6 +361,7 @@ export class Player {
     this.h.gun.visible = !w.melee;
     if (aiming) anim = 'aim';
     if (this.punchT > 0) anim = 'punch';
+    if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     this.h.root.position.set(this.x, this.y, this.z);
     this.h.root.rotation.y = this.heading;
@@ -399,12 +404,19 @@ export class CameraRig {
       fov = 64 + Math.min(sp, 50) * 0.25;
     } else {
       const aiming = input.aiming() && pl.weapon !== 'fists' && !pl.dead;
+      const ph = g.phone && g.phone.camera ? g.phone : null;
       d = aiming ? 2.1 : 4.2;
       side = aiming ? 0.75 : 0.35;
       height = 1.55;
-      target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
       fov = aiming ? 50 : 62;
+      if (ph && !ph.selfie) { d = 0.12; side = 0; height = 1.66; fov = ph.zoom; }
+      else if (ph) { d = 0.95; side = -0.12; height = 1.6; fov = Math.max(ph.zoom, 50); this.pitch = clamp(this.pitch, -0.25, 0.45); }
+      target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
       if (pl.dead) { d = 6; this.yaw += dt * 0.3; }
+      // Through the lens, the player's own body is out of the picture.
+      const hide = !!(ph && !ph.selfie);
+      if (hide !== !!this.hidPlayer) { pl.h.root.visible = !hide; this.hidPlayer = hide; }
+      if (ph) { this.dist = d; this.fov = fov; }
     }
     this.dist = lerp(this.dist, d, Math.min(1, dt * 6));
     this.fov = lerp(this.fov, fov, Math.min(1, dt * 5));

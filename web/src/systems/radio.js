@@ -63,11 +63,13 @@ export class Radio {
 
   // Getting into a car: the radio comes on (not in police cars or scooters).
   enter(v) {
+    this.headphones = false;
     if (v.def.bike || v.police) { this.tune(-1, false); return; }
     this.tune(this.lastStation ?? Math.floor(rand() * STATIONS.length), true);
   }
 
-  exit() { this.tune(-1, false); }
+  // Out of the car the music stops, unless it plays in the phone's earphones.
+  exit() { if (!this.headphones) this.tune(-1, false); }
 
   level() { return this.station < 0 ? 0 : 0.8 * STATIONS[this.station].gain; }
 

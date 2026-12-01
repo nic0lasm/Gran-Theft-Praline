@@ -404,6 +404,7 @@ export class MissionSystem {
     g.audio.pass();
     g.hud.big('MISSION RÉUSSIE', `${def.title} · +${def.reward.toLocaleString('fr-FR')} €`, 4);
     g.persist();
+    g.events.emit('missionComplete', def);
     if (def.finale) setTimeout(() => g.hud.credits(g), 4500);
   }
 

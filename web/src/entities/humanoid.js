@@ -473,6 +473,8 @@ export class Humanoid {
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
+    else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {
       // Conversation: hands move with the words, a nod now and then.
       const t = this.breath * 2.2;
@@ -549,6 +551,16 @@ export class Humanoid {
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;
     this.elbowL.rotation.x = el; this.elbowR.rotation.x = er;
+    const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie';
+    if (phoneOn && !this.phoneMesh) {
+      this.phoneMesh = phoneMesh();
+      this.phoneMesh.position.set(0, -0.27, 0);
+      this.elbowR.add(this.phoneMesh);
+    }
+    if (this.phoneMesh) {
+      this.phoneMesh.visible = phoneOn;
+      this.phoneMesh.rotation.y = state === 'selfie' ? Math.PI : 0; // screen towards the face
+    }
   }
 }
 
@@ -569,6 +581,21 @@ function umbrellaGeo(color) {
   UMB_GEO[color] = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return UMB_GEO[color];
+}
+
+// Smartphone in the right hand (calls, photos, selfies), made on first use.
+let PHONE_GEO = null;
+function phoneMesh() {
+  if (!PHONE_GEO) {
+    PHONE_GEO = mergeGeometries([
+      part(BASE.box, 0x17171c, 0, -0.06, 0.035, 0.07, 0.145, 0.011),
+      part(BASE.box, 0x3d6fc4, 0, -0.06, 0.0415, 0.062, 0.13, 0.002),
+      part(BASE.box, 0x050505, 0.018, -0.115, 0.0285, 0.016, 0.016, 0.003),
+    ]);
+  }
+  const m = new THREE.Mesh(PHONE_GEO, BODY_MAT);
+  m.castShadow = true;
+  return m;
 }
 
 let GUN_GEO = null;
