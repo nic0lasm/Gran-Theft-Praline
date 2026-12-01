@@ -105,6 +105,8 @@ export class Game {
     this.pigeons = new PigeonSystem(this);
     this.hud = new Hud(this);
     this.state = 'title';
+    this.titleAt = performance.now();
+    this.titleDrawn = 0;
     document.addEventListener('pointerlockchange', () => {
       if (!this.input.locked && this.state === 'play' && !this.paused) this.setPaused(true, 'menu');
     });
@@ -338,7 +340,14 @@ export class Game {
     dt = Math.min(dt, 0.05);
     const input = this.input;
     input.pollPad();
+    if (this.state === 'title' && this.gfx.software && (now - this.titleAt < 1500 || now - this.titleDrawn < 4000)) {
+      // Software rendering: let the menu show and answer before the first
+      // (shader-compiling) frame, then redraw the backdrop every few seconds.
+      input.endFrame();
+      return;
+    }
     if (this.state === 'title') {
+      this.titleDrawn = now;
       // Slow fly-over behind the menu.
       this.time += dt;
       const a = this.time * 0.05;

@@ -65,6 +65,14 @@ export class Graphics {
     this.scene = scene;
     this.camera = camera;
     this.sky = sky;
+    // No GPU (software WebGL): rendering a frame takes seconds, so the menu
+    // keeps the main thread free and redraws its backdrop rarely.
+    let gpu = '';
+    try {
+      const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    } catch (e) { /* unavailable */ }
+    this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // A scene holding a copy of the sky dome (same uniforms) for the probe.
