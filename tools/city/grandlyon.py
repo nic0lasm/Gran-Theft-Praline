@@ -68,6 +68,19 @@ LAYERS = {
     "tram_lines": ("sytral:tcl_sytral.tcllignetram_2_0_0", "tram lines (SYTRAL)"),
     "metro_lines": ("sytral:tcl_sytral.tcllignemf_2_0_0", "metro and funicular lines (SYTRAL)"),
     "bus_lines": ("sytral:tcl_sytral.tcllignebus_2_0_0", "bus lines (SYTRAL)"),
+    # More surveys, for cross-checking and the remaining objects.
+    "pcrs_trees": ("metropole-de-lyon:pub_pcrs.arbrepcrs", "every surveyed tree trunk (PCRS), parks and courtyards too"),
+    "pcrs_facades": ("metropole-de-lyon:pub_pcrs.facadepcrs", "facade lines at street level (PCRS)"),
+    "pcrs_overhangs": ("metropole-de-lyon:pub_pcrs.proeminencebatipcrs", "balconies, porches, overhangs (PCRS)"),
+    "street_furniture": ("metropole-de-lyon:pvo_patrimoine_voirie.pvomobilierurbain", "street furniture register (road heritage)"),
+    "signage": ("metropole-de-lyon:mobilier-signaletique", "signage furniture"),
+    "roofs_latest": ("metropole-de-lyon:fpc_fond_plan_communaut.fpctoit", "latest roof facets"),
+    "roof_structures": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcsurtoit", "structures on the roofs"),
+    "constructions": ("metropole-de-lyon:fpc_fond_plan_communaut.fpcbaticonstruction", "building constructions"),
+    "delivery_bays": ("ville-de-lyon:vdl_deplacements.desserte_livraison", "delivery bays"),
+    "moto_bays": ("ville-de-lyon:vdl_deplacements.emplacement_moto", "motorbike bays"),
+    "pmr_bays": ("ville-de-lyon:vdl_deplacements.emplacement_pmr", "disabled parking bays (Ville de Lyon)"),
+    "canopy": ("metropole-de-lyon:evg_esp_veg.evgparcindiccanope_latest", "tree canopy of the parks"),
 }
 
 

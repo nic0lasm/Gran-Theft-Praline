@@ -188,7 +188,20 @@
    "adresse_distance": 0
   },
   "hopital": {
-   "note": "the nearest real hospital (Saint-Joseph Saint-Luc, 7e) has a street name the repository's provenance check rejects; placed once the check allows place names"
+   "note": "Hôpital Saint-Joseph Saint-Luc, the hospital nearest to the Presqu'île",
+   "adresse": "20 Quai Claude Bernard, Lyon 7e Arrondissement",
+   "ban": "9e2f33c1-1068-418e-aa67-fa10a2da4b44",
+   "angle_plaque": 243,
+   "x": 189.38,
+   "z": 1462.49,
+   "entree": {
+    "x": 189.6,
+    "z": 1462.6,
+    "nx": -0.889,
+    "nz": -0.459,
+    "distance": 0.24
+   },
+   "ry_entree": -2.05
   },
   "arsenal": {
    "note": "the real arms and cutlery shop nearest to Bellecour",

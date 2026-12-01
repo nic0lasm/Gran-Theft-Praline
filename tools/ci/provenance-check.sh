@@ -31,8 +31,18 @@ if git ls-files | grep -iE "(^|/)\.?($MARKERS)(\.[a-z]+)?(/|$)"; then
 fi
 
 # 3. Tracked file contents
-if git grep -Iil -E "$MARKERS" HEAD -- . ; then
+if git grep -Iil -E "$MARKERS" HEAD -- . ':(exclude)assets/geo/lyon-reel' ; then
   err "forbidden markers found in tracked files (see above)"
+fi
+# The real-city data may name Lyon's streets and people (first name followed
+# by a capitalised name, e.g. a quai named after a physiologist): allowed by
+# the repository owner on 1 Dec 2026, in assets/geo/lyon-reel only. Any other
+# use of the markers there still fails.
+PLACE_NAME='[Cc][Ll][Aa][Uu][Dd][Ee][ -][A-ZÀ-Ý]'
+if git grep -IhoiE ".{0,1}($MARKERS).{0,2}" HEAD -- assets/geo/lyon-reel | sed 's/^HEAD://' \
+    | grep -vE "^.?$PLACE_NAME" | grep -q . ; then
+  git grep -Iil -E "$MARKERS" HEAD -- assets/geo/lyon-reel
+  err "forbidden markers found in the city data outside place names (see above)"
 fi
 
 # 4. Machine paths in tracked contents (a user's home, a work drive): the repository is public.

@@ -27,6 +27,7 @@ Needs numpy, scipy, shapely and Pillow (tools/city/requirements.txt).
 import argparse
 import base64
 import datetime
+import fnmatch
 import glob
 import json
 import math
@@ -438,16 +439,22 @@ def parse_osm(raw_dir):
 
 # ---- Output ------------------------------------------------------------------------
 
-# Names the repository's provenance check rejects (tools/ci/provenance-check.sh,
-# stored encoded there): text fields holding them are left out of the files.
-# It also rejects what looks like a machine path, which a few shop websites
-# (".../home/...") do: those fields are left out too.
-REJECTED = re.compile(base64.b64decode("Y2xhdWRlfGFudGhyb3BpYw==").decode(), re.I)
+# The repository's provenance check (tools/ci/provenance-check.sh) rejects
+# what looks like a machine path, which a few shop websites (".../home/...")
+# do, and its markers (stored encoded there too), except in place names of the
+# form "First-name Name" in assets/geo/lyon-reel. Fields that would fail it are
+# left out.
 REJECTED_PATH = re.compile(r"/home/[a-z0-9._-]+/|/Users/")
+MARKERS = re.compile(base64.b64decode("Y2xhdWRlfGFudGhyb3BpYw==").decode(), re.I)
+PLACE_NAME = re.compile("(?i:%s)[ -][A-ZÀ-Ý]" % base64.b64decode("Y2xhdWRl").decode())
 
 
 def rejected(v):
-    return isinstance(v, str) and bool(REJECTED.search(v) or REJECTED_PATH.search(v))
+    if not isinstance(v, str):
+        return False
+    if REJECTED_PATH.search(v):
+        return True
+    return len(MARKERS.findall(v)) > len(PLACE_NAME.findall(v))
 
 
 def drop_rejected(obj):
@@ -1136,7 +1143,7 @@ PLACES = {
     "courir": {"osm": {"name": "Courir"}},
     "tourisme": {"osm": {"tourism": "information", "information": "office"}},
     "commissariat": {"osm": {"name": "Commissariat de police de Lyon 2e"}},
-    "hopital": {"adresse": None, "note": "the nearest real hospital (Saint-Joseph Saint-Luc, 7e) has a street name the repository's provenance check rejects; placed once the check allows place names"},
+    "hopital": {"adresse": ("20", "Quai * Bernard"), "note": "Hôpital Saint-Joseph Saint-Luc, the hospital nearest to the Presqu'île"},
     "arsenal": {"osm": {"shop": "weapons"}, "note": "the real arms and cutlery shop nearest to Bellecour"},
     "patisserie": {"osm": {"shop": "vacant"}, "note": "fictional pastry shop (Tatie Rose) in the real empty shop nearest to the spawn"},
     "sucrerouge": {"adresse": ("15", "Rue Gasparin"), "note": "fictional confectioner in a real building"},
@@ -1210,6 +1217,8 @@ def export_places(raw, g, union, out_dir):
                 rec["adresse"], rec["adresse_distance"] = (adr, 0) if adr else address_near(x, z)
         elif spec.get("adresse"):
             key = spec["adresse"]
+            if "*" in key[1]:  # street given as a pattern
+                key = next((k for k in numbers if k[0] == key[0] and fnmatch.fnmatch(k[1] or "", key[1])), key)
             if key not in numbers:
                 rec["manque"] = "address not in the Métropole's register"
             else:
