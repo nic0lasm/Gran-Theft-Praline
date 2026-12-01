@@ -14,6 +14,7 @@ import { makeProp } from './props.js';
 import { INTERIORS } from './interiorDefs.js';
 import { GENERIC, BOUCHON_NAMES, carriageDoor, bistroFront } from './homeDefs.js';
 import { QUARTIER, QUARTIER_NAMES } from './quartierDefs.js';
+import { APPARTS } from './appartDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
@@ -347,7 +348,7 @@ RoomBuilder.prototype.dress = function dress() {
     sys.game.hud.toast(`L’horloge indique ${h} h ${String(m).padStart(2, '0')}.`);
   } });
   // Fire extinguisher on a free stretch of wall: spray it, throw it, shoot it.
-  for (const [side, z] of [[-1, 2.4], [1, 2.4], [-1, D * 0.5], [1, D * 0.5]]) {
+  for (const [side, z] of this.def.noKit ? [] : [[-1, 2.4], [1, 2.4], [-1, D * 0.5], [1, D * 0.5]]) {
     if (!free(side * (W / 2 - 0.45), z, 0.25)) continue;
     const x = side * (W / 2 - 0.12);
     this.box(x - 0.03, z - 0.06, x + 0.03, z + 0.06, 0.72, 0.8, this.mat(0x222222), null, false);
@@ -384,7 +385,7 @@ RoomBuilder.prototype.dress = function dress() {
   }
   // Bins: search them, kick them over.
   let bins = 0;
-  for (const [x, z] of [[-W / 2 + 0.45, 3.2], [W / 2 - 0.45, 3.2], [-W / 2 + 0.45, D * 0.45], [W / 2 - 0.45, D * 0.45], [-W / 2 + 0.45, D * 0.7]]) {
+  for (const [x, z] of this.def.noKit ? [] : [[-W / 2 + 0.45, 3.2], [W / 2 - 0.45, 3.2], [-W / 2 + 0.45, D * 0.45], [W / 2 - 0.45, D * 0.45], [-W / 2 + 0.45, D * 0.7]]) {
     if (bins >= 2 || !free(x, z, 0.35)) continue;
     bins++;
     this.prop(trashBin(this), { half: [0.21, 0.33, 0.21], mass: 3, name: 'la poubelle', color: 0x37474f,
@@ -527,7 +528,7 @@ export class InteriorSystem {
       this.shops.push({ def, B, door, index: i });
     });
     // Ordinary buildings: many street doors share a few interiors.
-    const rooms = [...GENERIC, ...QUARTIER].map((def, k) => {
+    const rooms = [...GENERIC, ...QUARTIER, ...APPARTS].map((def, k) => {
       const B = new RoomBuilder(this, def, INTERIORS.length + k);
       def.build(B, this);
       B.dress();
@@ -571,7 +572,8 @@ export class InteriorSystem {
       const x = g.cx(ix), z = g.cz(iz);
       if (taken.some((d) => dist(d.x, d.z, x, z) < 24)) continue;
       const roll = rng();
-      let kind = rng() < 0.6 ? 'appart1' : 'appart2';
+      const ap = rng();
+      let kind = ap < 0.28 ? 'appart1' : ap < 0.46 ? 'appart2' : ap < 0.64 ? 'loft' : ap < 0.82 ? 'haussmann' : 'studio';
       if (roll < 0.17 && bouchons < 12) kind = 'bouchon';
       else if (roll < 0.29 && counts.boulange < caps.boulange) kind = 'boulange';
       else if (roll < 0.36 && counts.pharmacie < caps.pharmacie) kind = 'pharmacie';

@@ -189,7 +189,7 @@ function dining(B, x, z, top, chairCol) {
   B.seat(x + 0.5, z + 1.35, Math.PI);
 }
 
-const PRODUCT_NAMES = { appart1: 'un livre', appart2: 'un livre', bouchon: 'une bouteille', fnac: 'un livre', monoprix: 'un produit', hm: 'un vêtement', tourisme: 'une brochure', mcdo: 'une boîte', starbucks: 'un paquet de café', boulange: 'un pot de confiture', pharmacie: 'une boîte de médicaments', tabac: 'un paquet de chewing-gums', fitness: 'une barre protéinée' };
+const PRODUCT_NAMES = { appart1: 'un livre', appart2: 'un livre', bouchon: 'une bouteille', fnac: 'un livre', monoprix: 'un produit', hm: 'un vêtement', tourisme: 'une brochure', mcdo: 'une boîte', starbucks: 'un paquet de café', boulange: 'un pot de confiture', pharmacie: 'une boîte de médicaments', tabac: 'un paquet de chewing-gums', fitness: 'une barre protéinée', loft: 'un livre', haussmann: 'un livre ancien', studio: 'un manuel de droit' };
 
 // Shelving with products (instanced coloured boxes; knocked off one by one).
 function shelf(B, x0, z0, x1, z1, h, palette, seed = 1, frame = 0xf0f0f0) {

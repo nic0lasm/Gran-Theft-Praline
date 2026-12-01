@@ -97,7 +97,7 @@ export function bistroFront() {
 }
 
 // A framed abstract painting.
-function painting(B, x, y, z, w, h, rotY, seed) {
+export function painting(B, x, y, z, w, h, rotY, seed) {
   const t = canvasTex(256, Math.round(256 * h / w), (c, cw, ch) => {
     const pal = [['#e63946', '#f1faee', '#a8dadc', '#457b9d', '#1d3557'], ['#264653', '#2a9d8f', '#e9c46a', '#f4a261', '#e76f51'], ['#f2e8cf', '#a7c957', '#6a994e', '#386641', '#bc4749']][seed % 3];
     c.fillStyle = pal[0]; c.fillRect(0, 0, cw, ch);
@@ -116,7 +116,7 @@ function painting(B, x, y, z, w, h, rotY, seed) {
   B.plane(x, y, z, w, h, rotY, new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
 }
 
-function windowView(B, sys, x, y, z, w, h, rotY) {
+export function windowView(B, sys, x, y, z, w, h, rotY) {
   B.plane(x, y, z, w, h, rotY, new THREE.MeshBasicMaterial({ map: sys.streetTex, fog: false }));
   const fx = Math.sin(rotY) * 0.03, fz = Math.cos(rotY) * 0.03;
   const frame = B.mat(0xf5f5f5, { roughness: 0.4 });
@@ -191,7 +191,7 @@ const NOTICES = [
 ];
 
 // The flat's cat: wanders, sleeps, purrs.
-function makeCat(B, color) {
+export function makeCat(B, color) {
   const g = new THREE.Group();
   const fur = B.mat(color, { roughness: 0.9 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), fur);
