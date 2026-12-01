@@ -167,6 +167,33 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
       w.shot.mesh.visible = true;
       claim(w);
     }
+    if (w.takes === 2 || w.takes === 3) measure(w);
+  };
+  // The wall's own colour (its brighter half: stone, not windows), for the
+  // ground floor's stone below it.
+  const measure = async (w) => {
+    const rt = w.shot.rt;
+    let px;
+    try {
+      px = await gfx.renderer.readRenderTargetPixelsAsync(rt, 0, 0, rt.width, rt.height);
+    } catch (e) {
+      console.warn('upper: lecture', e.message);
+      return;
+    }
+    if (!w.shot || w.shot.rt !== rt) return;
+    const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const lum = [];
+    for (let i = 0; i < px.length; i += 16) if (px[i + 3] > 200) lum.push(px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11);
+    if (lum.length < 50) return;
+    const sorted = Float32Array.from(lum).sort();
+    const cut = sorted[Math.floor(sorted.length * 0.5)];
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < px.length; i += 16) {
+      if (px[i + 3] <= 200 || px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < cut) continue;
+      r += lin(px[i]); g += lin(px[i + 1]); b += lin(px[i + 2]); n++;
+    }
+    if (n) facades.tint(w.sg, [r / n, g / n, b / n]);
+    if (globalThis.__upperLog) console.log('upper tint', Math.round(w.cx), Math.round(w.cz), (r / n).toFixed(3), (g / n).toFixed(3), (b / n).toFixed(3), lum.length);
   };
   const drop = (w) => {
     if (!w.shot) return;
@@ -241,8 +268,6 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     all: (p) => step(p, Infinity),
     // Every picture again (headless captures, after the shaders compiled).
     retake: () => { for (const w of walls) if (w.shot) shoot(w); },
-    // Debug: the ortho camera of a wall.
-    camOf: (k) => { const w = walls.filter((v) => v.shot)[k]; return { w: { cx: w.cx, cz: w.cz, n: [w.sg.nx, w.sg.nz], d: [w.sg.dx, w.sg.dz], L: w.sg.L, a: [w.sg.ax, w.sg.az], b: [w.sg.bx, w.sg.bz] } }; },
     // Debug: the walls that have a picture.
     debug: () => walls.filter((w) => w.shot).map((w) => ({ x: Math.round(w.cx), z: Math.round(w.cz), L: Math.round(w.sg.L), y0: +w.y0.toFixed(1), y1: +w.y1.toFixed(1), rt: [w.shot.rt.width, w.shot.rt.height], rtObj: w.shot.rt })),
   };
