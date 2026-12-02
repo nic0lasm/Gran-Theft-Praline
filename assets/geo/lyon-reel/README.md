@@ -50,6 +50,7 @@ zone folder lists its files, their counts, sources, licences and date.
 | `adresses.json` | House numbers on the facades: number, street, angle of the plate, BAN id | Licence Ouverte |
 | `osm.json` | From OpenStreetMap: `commerces` (shops, cafés, restaurants, services: name, brand, type, hours, address, `entree` = the point on the facade with its outward normal), `feux` (traffic lights; `feux[]` = one pole per kerb with `ry` facing the traffic it serves), `passages_pietons` (crossings with their two kerb ends `a`, `b`), `objets` (street lamps, benches, bollards, hydrants, cameras, Morris columns, artworks, clocks… by kind), `ponts_noms` | ODbL |
 | `index.json` | Frame, zone, files, counts, sources | — |
+| `osm_terrasses.json` | Café and restaurant terraces (`tools/city/terraces.py`): `emprises` = outlines mapped in OpenStreetMap; `declarees` = establishments with outdoor seating, the terrace laid in front of the entrance (6 m wide, as deep as the sidewalk allows leaving 1.40 m free), `estimee: true`. The Ville de Lyon's terrace permits are not open data | ODbL |
 | `ecarts.json` | Cross-check of the sources (`tools/city/cross_check.py`): OSM trees and furniture the Métropole lacks and the reverse, buildings built or demolished since 2018, IGN establishments missing from OSM, street names missing from OSM | ODbL |
 
 `osm_lieux.json` (beside the zone folders) places the game: the spawn on rue
