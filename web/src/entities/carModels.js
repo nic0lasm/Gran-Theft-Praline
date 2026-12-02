@@ -204,7 +204,6 @@ function placed(geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   return g;
 }
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-const MIRROR_GEO = new THREE.SphereGeometry(1, 12, 8);
 function boxAt(w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) { return placed(UNIT_BOX, x, y, z, rx, ry, rz, w, h, d); }
 // Padded block with rounded edges (seats, dashboard), cached by size.
 const RBOX = new Map();
@@ -410,11 +409,13 @@ export function buildCar(def, paintMat, opts = {}) {
       for (const z of seams) trim.push(flankSeam(C, z, 0.38, SH.belt - 0.06, 0.007, 0.003, s));
       const handles = coupe ? [wsZ - 1.12] : [bZ - 0.12, rwZ + (hatch ? 0.32 : 0.28)];
       for (const z of handles) chrome.push(flankLine(C, SH.belt - 0.14, z, z + 0.14, 0.026, 0.008, s, 3));
-      // Mirrors: a rounded housing on a short arm at the base of the A pillar.
-      const mz = wsZ - 0.12, mb = T(mz);
-      paint.push(placed(MIRROR_GEO, s * (mb.xB + 0.11), SH.belt + 0.09, mz, 0, s * 0.15, 0, 0.1, 0.065, 0.07));
+      // Mirrors: a rounded housing on a short arm at the base of the A
+      // pillar, its glass on the back, a black plastic base.
+      const mz = wsZ - 0.12, mb = T(mz), mx = s * (mb.xB + 0.15), my = SH.belt + 0.11;
+      paint.push(rbox(0.21, 0.12, 0.095, 0.04, mx, my, mz));
+      chrome.push(boxAt(0.17, 0.085, 0.006, mx, my, mz - 0.049));
+      dark.push(boxAt(0.2, 0.02, 0.085, mx, my - 0.055, mz));
       trim.push(boxAt(0.1, 0.03, 0.06, s * (mb.xB + 0.04), SH.belt + 0.05, mz + 0.01));
-      dark.push(boxAt(0.01, 0.08, 0.13, s * (mb.xB + 0.18), SH.belt + 0.09, mz - 0.045, 0, s * 0.15, 0));
       // Black liners in the wheel arches.
       for (const z of [wz, -wz]) dark.push(archLiner(C, z, s * (W / 2 - 0.2), 0.34));
     // Sills and the lower edge of the flank in black.
@@ -449,8 +450,9 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   // Under-tray.
   dark.push(def.van ? boxAt(W * 0.7, 0.04, L * 0.86, 0, 0.34, 0) : boxAt(W * 0.8, 0.04, L * 0.78, 0, bottom - 0.01, 0));
-  // Exhaust.
-  chrome.push(placed(new THREE.CylinderGeometry(0.04, 0.04, 0.18, 10), W * 0.3, bottom + 0.02, -L / 2 - 0.02, Math.PI / 2, 0, 0));
+  // Exhaust: a sooty pipe just showing under the bumper, a thin bright lip.
+  dark.push(placed(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 10), W * 0.3, bottom + 0.03, -L / 2 + 0.04, Math.PI / 2, 0, 0));
+  chrome.push(placed(new THREE.TorusGeometry(0.03, 0.005, 5, 12), W * 0.3, bottom + 0.03, -L / 2 - 0.04, 0, 0, 0));
 
   // Cabin seen through the glass: a carpeted floor, door cards that follow
   // the inside of the doors up to the window ledge, the dashboard with its
