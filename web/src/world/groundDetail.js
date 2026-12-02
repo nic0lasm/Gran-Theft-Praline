@@ -158,6 +158,12 @@ export const GROUND_FX = {
   tLamps: { value: null },
   uLampMin: { value: new THREE.Vector2(0, 0) },
   uLampSize: { value: new THREE.Vector2(1, 1) },
+  // Night: strength of the lamp pools and of the light from shop windows on
+  // the pavement. The nearest lamps are real lights (render/nightLights.js):
+  // their painted pools are taken out here (x, z, weight 0-1).
+  uLampK: { value: 1.6 },
+  uShopK: { value: 0.9 },
+  uLive: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1e6, 1e6, 0)) },
   // Planar mirror of the street (rendered by the graphics when wet).
   tRefl: { value: null },
   uReflMat: { value: new THREE.Matrix4() },
@@ -218,6 +224,7 @@ export function applyGroundDetail(material, grid, T) {
       uniform vec2 uGridMin; uniform vec2 uGridSize; varying vec3 vGWorld;
       uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight;
       uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
+      uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4];
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn;
       vec4 gdSample(sampler2D tex, vec2 w, float k, float scale) {
         vec2 uv = w / scale;
@@ -368,7 +375,18 @@ export function applyGroundDetail(material, grid, T) {
         if (uNight > 0.02) {
           vec2 gdLuv = (vGWorld.xz - uLampMin) / uLampSize;
           vec3 gdLamp = vec3(1.0, 0.74, 0.42);
-          totalEmissiveRadiance += diffuseColor.rgb * texture2D(tLamps, gdLuv).r * uNight * gdLamp * 0.9;
+          // Painted pools (10 m radius), minus those of the lamps that are
+          // real lights right now.
+          float gdPool = texture2D(tLamps, gdLuv).r;
+          for (int i = 0; i < 4; i++) {
+            float k = max(0.0, 1.0 - distance(vGWorld.xz, uLive[i].xy) / 10.0);
+            gdPool -= uLive[i].z * k * k;
+          }
+          totalEmissiveRadiance += diffuseColor.rgb * max(gdPool, 0.0) * uNight * gdLamp * uLampK;
+          // Lit shop windows spill onto the pavement in front of them (some
+          // shops are closed: soft gaps along the street).
+          float gdShop = exp(-max(gdD.x, 0.0) / 1.7) * step(-0.2, gdD.x) * smoothstep(0.3, 0.6, gdNoise(vGWorld.xz * 0.22 + 40.0));
+          totalEmissiveRadiance += diffuseColor.rgb * gdShop * uNight * uShopK * vec3(1.0, 0.88, 0.7);
           if (gdW > 0.05 && uReflOn < 0.5) {
             // Lamp heads mirrored by the wet ground: follow the reflected
             // view ray up to lamp height; the rougher the surface, the
