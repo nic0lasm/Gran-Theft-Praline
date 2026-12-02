@@ -94,6 +94,140 @@ export function carShape(L, W, H, S, R) {
   return { L, W, H, S, R, wz, arch, wsZ, rfZ, rbZ, rwZ, yTop, yBot, hw, ySh, sideX, yRoof, NU, NL, warpZ };
 }
 
+// Soft minimum and maximum (k: width of the rounded join, in metres).
+const smax = (a, b, k) => (a + b + Math.sqrt((a - b) * (a - b) + k * k)) / 2;
+const smin = (a, b, k) => (a + b - Math.sqrt((a - b) * (a - b) + k * k)) / 2;
+
+// A modern panel van (the shape of the Masters, Jumpers and Transits that
+// deliver all over Lyon): a short sloping bonnet, a steep windscreen that
+// rounds into a high flat roof, a long straight box and a square rear for
+// the doors. Same interface as carShape, so the loft and every decal work.
+// Distances from the front (f): end of the bonnet (hoodL), top of the
+// windscreen (wsL); heights: top of the front face (nose), base of the
+// windscreen (hood), bottom of the side windows (belt).
+export function vanShape(L, W, H, R, o = {}) {
+  const S = { wheelIn: 0.95, nose: 1.08, hood: 1.24, hoodL: 0.62, wsL: 1.58, belt: 1.2, cornerF: 0.5, insetF: 0.16, cornerR: 0.1, insetR: 0.03, bowF: 0.1, bowR: 0.02, ...o };
+  const wz = L / 2 - S.wheelIn, arch = R + 0.085;
+  const m = (H - S.hood) / (S.wsL - S.hoodL);
+  const yTop = (z) => {
+    const f = L / 2 - z, r = z + L / 2;
+    const bonnet = S.nose + (S.hood - S.nose) * (f / S.hoodL);
+    const screen = S.hood + m * (f - S.hoodL);
+    let y = smin(smax(bonnet, screen, 0.04), H, 0.16);
+    // The front face rolls over into the bonnet; the roof rolls down at the back.
+    if (f < 0.1) { const u = 1 - f / 0.1; y -= 0.06 * u * u * u; }
+    if (r < 0.07) { const u = 1 - r / 0.07; y -= 0.05 * u * u * u; }
+    return y;
+  };
+  const yBot = (z) => {
+    const f = L / 2 - z, r = z + L / 2;
+    let y = 0.34;
+    if (f < 0.3) y += 0.1 * Math.pow(1 - f / 0.3, 2);
+    if (r < 0.25) y += 0.08 * Math.pow(1 - r / 0.25, 2);
+    for (const c of [wz, -wz]) {
+      const d = Math.abs(z - c);
+      if (d < arch) y = Math.max(y, R + Math.sqrt(arch * arch - d * d));
+    }
+    return y;
+  };
+  const hw = (z) => {
+    const f = L / 2 - z, r = z + L / 2;
+    let w = W / 2;
+    if (f < S.cornerF) { const u = 1 - f / S.cornerF; w -= S.insetF * (1 - Math.sqrt(Math.max(0, 1 - u * u))); }
+    if (r < S.cornerR) { const u = 1 - r / S.cornerR; w -= S.insetR * (1 - Math.sqrt(Math.max(0, 1 - u * u))); }
+    return w;
+  };
+  // Flat flanks: the rounding is kept to the last few centimetres.
+  // (Measured from the sill, not the arches, so the flank stays one flat sheet.)
+  const ySh = (z) => { const t = yTop(z); return t - Math.max(0.3, 0.5 * (t - 0.34)); };
+  const NU = 8, NL = 7;
+  const sideX = (z, y) => {
+    const b = yBot(z), t = yTop(z), s = ySh(z);
+    const v = y >= s ? (y - s) / Math.max(0.01, t - s) : (s - y) / Math.max(0.01, s - b);
+    const n = y >= s ? NU : NL;
+    return hw(z) * Math.pow(Math.max(0, 1 - Math.pow(clamp01(v), n)), 1 / n);
+  };
+  const blF = 0.6, blR = 0.2;
+  const warpZ = (x, z) => {
+    const f = L / 2 - z, r = z + L / 2, k = (x / (W / 2)) ** 2;
+    if (f < blF) z -= S.bowF * k * (1 - f / blF) ** 2;
+    if (r < blR) z += S.bowR * k * (1 - r / blR) ** 2;
+    return z;
+  };
+  const zOf = (f) => L / 2 - f;
+  return { L, W, H, S, R, wz, arch, yTop, yBot, hw, ySh, sideX, NU, NL, warpZ, zOf, wsZ: zOf(S.hoodL), rfZ: zOf(S.wsL), van: true };
+}
+
+// Height of the top surface of the body at (x, z) (bonnet, windscreen, roof).
+export function topY(C, x, z) {
+  const t = C.yTop(z), s = C.ySh(z), w = C.hw(z);
+  const u = Math.min(1, Math.abs(x) / w);
+  return s + (t - s) * Math.pow(Math.max(0, 1 - Math.pow(u, C.NU)), 1 / C.NU);
+}
+
+// A patch on the top of the body between z0 and z1, |x| < halfW(z): a
+// windscreen laid on the van's nose.
+export function topPatch(C, z0, z1, halfW, lift = 0.008, n = 14, m = 12) {
+  const P = [];
+  const pt = (i, j) => {
+    const z = z0 + (z1 - z0) * (i / n), h = halfW(z), x = -h + (2 * h * j) / m;
+    return [x, topY(C, x, z) + lift, C.warpZ(x, z) + lift * 0.6];
+  };
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      const a = pt(i, j), b = pt(i, j + 1), c = pt(i + 1, j), d = pt(i + 1, j + 1);
+      for (const q of [a, c, b, b, c, d]) P.push(...q);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  const nn = g.attributes.normal;
+  if (nn.getY(0) + nn.getZ(0) < 0) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i += 3) for (const k of ['X', 'Y', 'Z']) { const t = p['get' + k](i + 1); p['set' + k](i + 1, p['get' + k](i + 2)); p['set' + k](i + 2, t); }
+    g.computeVertexNormals();
+  }
+  return g;
+}
+
+// A patch on the flank between z0 and z1 whose lower and upper edges are
+// functions of z (side windows, door panels).
+export function flankPatch(C, z0, z1, yLo, yHi, lift = 0.004, side = 1, n = 16, m = 4) {
+  const P = [];
+  const pt = (z, t) => {
+    const y = yLo(z) + (yHi(z) - yLo(z)) * t;
+    const x = side * (C.sideX(z, y) + lift);
+    return [x, y, C.warpZ(x, z)];
+  };
+  for (let k = 0; k < n; k++) {
+    const za = z0 + (z1 - z0) * (k / n), zb = z0 + (z1 - z0) * ((k + 1) / n);
+    for (let j = 0; j < m; j++) {
+      const a = pt(za, j / m), b = pt(zb, j / m), c = pt(za, (j + 1) / m), d = pt(zb, (j + 1) / m);
+      for (const q of [a, b, c, b, d, c]) P.push(...q);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return faceOut(g);
+}
+
+// A rectangle on the front (or rear) face, x0..x1, y0..y1, following its
+// plan curve: van doors, rear windows, grilles off the centre line.
+export function facePatch(C, front, x0, x1, y0, y1, lift = 0.006, n = 6) {
+  const P = [], z0 = front ? C.L / 2 : -C.L / 2, dz = front ? lift : -lift;
+  for (let k = 0; k < n; k++) {
+    const xa = x0 + ((x1 - x0) * k) / n, xb = x0 + ((x1 - x0) * (k + 1)) / n;
+    const za = C.warpZ(xa, z0) + dz, zb = C.warpZ(xb, z0) + dz;
+    const tri = front ? [xa, y0, za, xb, y0, zb, xa, y1, za, xb, y0, zb, xb, y1, zb, xa, y1, za] : [xa, y0, za, xa, y1, za, xb, y0, zb, xb, y0, zb, xa, y1, za, xb, y1, zb];
+    P.push(...tri);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 // Grid of points (rows × cols) to an indexed surface, then smooth normals.
 function gridGeometry(rows, cols, P, closeCols = false) {
   const g = new THREE.BufferGeometry();

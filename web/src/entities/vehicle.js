@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
-import { buildCar, buildScooter, CAR_MAT, crumple } from './carModels.js';
+import { buildCar, CAR_MAT, crumple } from './carModels.js';
+import { buildScooter } from './scooterModel.js';
 import { WEATHER } from '../systems/weather.js';
 
 export const VEHICLE_TYPES = {
@@ -74,8 +75,9 @@ export class Vehicle {
     this.lightA = m.lightA;
     this.lightB = m.lightB;
     this.wheels = m.wheels;
+    this.wheelR = m.wheelR || (d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
-    this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.78, z: -0.25 }, { x: 0, y: 0.86, z: -0.7 }] : null);
+    this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
@@ -279,13 +281,13 @@ export class Vehicle {
     r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
     r.rotation.set(0, 0, 0);
     h.steer = idx === 0 ? this.steerAngle : 0;
-    h.animate(dt, 0, 'drive');
+    h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
   }
 
   // Visual update: wheels, lights, wipers.
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
-    for (const w of this.wheels) w.rotation.x += (vF / 0.34) * dt;
+    for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
     for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;

@@ -582,6 +582,25 @@ export class Humanoid {
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
       this.head.rotation.y = st * 0.4;
+    } else if (state === 'ride' || state === 'pillion') {
+      // Astride a scooter: feet on the floor, hands on the grips (the
+      // passenger holds the grab rail behind).
+      const st = this.steer || 0, rider = state === 'ride';
+      // The rider leans the whole upper body towards the bars (arms and head
+      // hang from the hips); the thighs are turned back by the same angle.
+      const lean = rider ? 0.3 : 0;
+      this.hips.position.y = 0.5; this.hips.rotation.x = lean; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = rider ? 0 : 0.05;
+      this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + (rider ? 0.3 : 0.5) - lean;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = rider ? 1.3 : 1.5;
+      this.legL.rotation.z = rider ? 0.1 : 0.2; this.legR.rotation.z = rider ? -0.1 : -0.2;
+      if (rider) {
+        al = -1.1 - st * 0.3; ar = -1.1 + st * 0.3; alz = 0.18; arz = -0.18; el = er = -0.25;
+        this.head.rotation.y = st * 0.35;
+        this.head.rotation.x = -lean;
+      } else {
+        al = ar = 0.25; alz = 0.3; arz = -0.3; el = er = -0.2;
+      }
     } else if (state === 'sit') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
