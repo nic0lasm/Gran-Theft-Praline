@@ -16,12 +16,13 @@
 // side walls and the trade's display on the back and side walls, lit from
 // inside; the glass in front only adds the street's reflection. The doors of
 // the buildings between the shops, their numbers and the street plates come
-// from entrances.js, the roller shutters, down while a shop is shut, from
-// shutters.js, and the cafés' terraces from terraces.js. Seven draw calls for
+// from entrances.js, the windows of the rest of the ground floor from
+// groundWindows.js, the roller shutters, down while a shop is shut, from
+// shutters.js, and the cafés' terraces from terraces.js. Eight draw calls for
 // the fronts: the ground-floor stone, the frames (vertex colours over a stone
 // grain), the rooms (one atlas of window displays), the glass and the signs
 // (one atlas of names, the letters on stone cut out by alpha test), the doors
-// and plates, the shutters down.
+// and plates, the windows' curtains and grilles, the shutters down.
 
 import * as THREE from 'three';
 import data from './osmShops.json';
@@ -46,6 +47,7 @@ import { CROSS, buildLedSigns } from './ledSigns.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 import { CHAINS } from './chains.js';
+import { planGroundWindows, buildGroundWindows } from './groundWindows.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -328,11 +330,17 @@ export function buildRealShops(world, doors = [], own = []) {
   for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
   // The buildings' own doors, numbers and street plates (entrances.js).
   const plan = planEntrances(fronts, doors);
-  buildSliceGround(world, [...fronts, ...plan.doors]);
-  const entrances = buildEntrances(world, plan, frames);
-  // Downpipes down the street walls, clear of all that (downpipes.js).
+  // Windows in the rest of the ground floor (groundWindows.js); the doors'
+  // entry phones and meter boxes keep clear of them.
   const walls = world.reliefWalls();
-  world.downpipes = addDownpipes(world, frames, walls, [...fronts, ...plan.doors, ...plan.extras], plan.numbers, plan.plates);
+  const wins = planGroundWindows(world, walls, fronts, plan.doors, plan.numbers, doors);
+  plan.fronts = [...plan.fronts, ...wins];
+  buildSliceGround(world, [...fronts, ...plan.doors, ...wins]);
+  const entrances = buildEntrances(world, plan, frames);
+  const windows = buildGroundWindows(wins, frames, glass);
+  world.groundWindows = wins.length;
+  // Downpipes down the street walls, clear of all that (downpipes.js).
+  world.downpipes = addDownpipes(world, frames, walls, [...fronts, ...plan.doors, ...plan.extras, ...wins], plan.numbers, plan.plates);
   // Alarm sirens high on a pier (alarms.js).
   world.alarms = addAlarms(frames, fronts, plan.numbers);
   // Gooseneck lamps over the traditional fascias (shopLamps.js).
@@ -379,7 +387,7 @@ export function buildRealShops(world, doors = [], own = []) {
     m.matrixAutoUpdate = false;
     group.add(m);
   }
-  group.add(entrances);
+  group.add(entrances, windows);
   group.add(world.shopLamps.group);
   group.add(world.ledSigns.group);
   // The street's grime at the foot of the walls (footGrime.js).
@@ -489,7 +497,7 @@ export function buildSliceGround(world, fronts) {
     for (const f of cuts) {
       const sOf = (v) => (v.x - f.x) * f.nz - (v.z - f.z) * f.nx;
       const dOf = (v) => (v.x - f.x) * f.nx + (v.z - f.z) * f.nz;
-      const { g0, g1, top, back } = f.open;
+      const { g0, g1, top, back, bot = 0 } = f.open;
       let lo = Infinity, hi = -Infinity;
       for (const v of poly) { const t = sOf(v); lo = Math.min(lo, t); hi = Math.max(hi, t); }
       if (hi <= g0 || lo >= g1) continue;
@@ -506,6 +514,8 @@ export function buildSliceGround(world, fronts) {
       for (const pc of pieces) {
         next.push(clip(pc, (v) => g0 - sOf(v)), clip(pc, (v) => sOf(v) - g1));
         next.push(clip(clip(clip(pc, (v) => sOf(v) - g0), (v) => g1 - sOf(v)), (v) => v.y - top));
+        // (a window: the wall under its sill stays)
+        if (bot > 0) next.push(clip(clip(clip(pc, (v) => sOf(v) - g0), (v) => g1 - sOf(v)), (v) => bot - v.y));
       }
       pieces = next.filter((pc) => pc.length >= 3);
     }
