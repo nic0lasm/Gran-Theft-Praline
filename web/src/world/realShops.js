@@ -334,9 +334,10 @@ export function buildRealShops(world, doors = [], own = []) {
   // Their pavement boards, out while they trade (streetBoards.js).
   world.streetBoards = buildStreetBoards(world, fronts, world.terraces.terraces);
   group.add(world.streetBoards.mesh);
-  // The Christmas lights across the streets, the lumignons of the 8th
-  // (illuminations.js).
-  world.illuminations = buildIlluminations(world, walls);
+  // The Christmas lights across the streets, the shops' fir trees and
+  // festoons, the lumignons of the 8th (illuminations.js, sapins.js).
+  const onPavement = [...world.streetBoards.boards, ...world.terraces.terraces.flatMap((t) => t.tables)];
+  world.illuminations = buildIlluminations(world, walls, fronts, onPavement);
   group.add(world.illuminations.group);
   return group;
 }

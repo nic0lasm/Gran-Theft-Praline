@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { T } from './grid.js';
 import { hashString, makeRng } from '../util.js';
+import { buildSapins, treeSeason } from './sapins.js';
 
 const HANG_Y = 7.3; // the string course over the first floor
 const SPACING = 12; // one string every 12 m along a street
@@ -197,7 +198,10 @@ function ring(r, squash) {
 }
 const ball = (r) => [ring(r, 1), ring(r, 0.5), ring(r, 0.0001), ring(r, -0.5)];
 
-export function buildIlluminations(world, walls) {
+// fronts: the real fronts, for the fir trees at their doors and the
+// festoons under their fascias (sapins.js); others: what already stands on
+// the pavement in front of them.
+export function buildIlluminations(world, walls, fronts = [], others = []) {
   const spans = planSpans(world, walls);
   const wire = [], bp = [], bc = [], bs = [], bz = [];
   const rngB = makeRng(hashString('ampoules'));
@@ -277,6 +281,12 @@ export function buildIlluminations(world, walls) {
   const bulbMat = pointsMaterial(BULB, 1, 0, 0.4);
   const bulbs = points(bp, bc, bs, bulbMat, bz);
   group.add(bulbs);
+  // The shops' fir trees and festoons, out in December.
+  const sap = buildSapins(world, fronts, others);
+  group.add(sap.mesh);
+  const sapBulbs = points(sap.bulbs.p, sap.bulbs.c, sap.bulbs.s, bulbMat, sap.bulbs.z);
+  sapBulbs.visible = false;
+  group.add(sapBulbs);
 
   // The lumignons, on the sills along the streets (windowRelief.js).
   let lum = null;
@@ -305,13 +315,15 @@ export function buildIlluminations(world, walls) {
   };
 
   const api = {
-    group, spans, bulbs: bs.length,
+    group, spans, bulbs: bs.length, sapins: sap,
     get lumignons() { return lum ? lum.count : 0; },
     get lumignonsAt() { return lum ? lum.at : []; },
     update(date, hour, night, time) {
-      const season = lightsSeason(date);
+      const season = lightsSeason(date), trees = treeSeason(date);
       wires.visible = bulbs.visible = season;
-      if (season) {
+      sap.setOut(trees);
+      sapBulbs.visible = trees;
+      if (season || trees) {
         const lit = lightsHour(hour) ? Math.min(1, night * 1.6) : 0;
         const u = bulbMat.uniforms;
         u.uK.value = lit;
