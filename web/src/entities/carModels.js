@@ -15,7 +15,11 @@ export const CAR_MAT = {
   dark: new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.6, metalness: 0.1 }),
   trim: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.35, metalness: 0.3 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 }),
-  rim: new THREE.MeshStandardMaterial({ color: 0xb9bcc2, roughness: 0.25, metalness: 0.9 }),
+  rim: new THREE.MeshStandardMaterial({ color: 0xc4c8ce, roughness: 0.3, metalness: 0.85 }),
+  // Plastic wheel trim on steel wheels (small cars, vans, buses).
+  hubcap: new THREE.MeshStandardMaterial({ color: 0xb2b6bb, roughness: 0.38, metalness: 0.35 }),
+  // Brake discs, the inside of the rim barrel, calipers.
+  brake: new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide }),
   tyre: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
   plate: null,
   under: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 1 }),
@@ -496,18 +500,29 @@ export function buildCar(def, paintMat, opts = {}) {
 
   // Wheels.
   const wheels = [], frontWheels = [];
-  const wg = wheelGeos(R);
+  // Alloys with five spokes or ten thin ones, or steel wheels under a
+  // plastic trim: always on vans and buses, never on coupés and police cars.
+  const alloy = def.profile === 'coupe' || def.police;
+  const style = opts.wheelStyle ?? (def.van || def.bus ? 2 : Math.floor(Math.random() * (alloy ? 2 : 3)));
+  const wg = wheelGeos(R, style);
   const wx = W / 2 - (def.bus ? 0.3 : 0.16);
   for (const [x, z] of [[wx, wz], [-wx, wz], [wx, -wzR], [-wx, -wzR]]) {
     const holder = new THREE.Group();
     holder.position.set(x, R, z);
     const spin = new THREE.Group();
     const tyre = new THREE.Mesh(wg.tyre, CAR_MAT.tyre);
-    const rim = new THREE.Mesh(wg.rim, CAR_MAT.rim);
+    const rim = new THREE.Mesh(wg.rim, style === 2 ? CAR_MAT.hubcap : CAR_MAT.rim);
+    const brake = new THREE.Mesh(wg.brake, CAR_MAT.brake);
     tyre.castShadow = true;
-    rim.scale.x = x > 0 ? 1 : -1;
-    spin.add(tyre, rim);
+    rim.scale.x = brake.scale.x = x > 0 ? 1 : -1;
+    spin.add(tyre, rim, brake);
     holder.add(spin);
+    if (wg.caliper) {
+      // The caliper does not turn with the wheel: behind the axle, high up.
+      const cal = new THREE.Mesh(wg.caliper, CAR_MAT.brake);
+      cal.scale.x = x > 0 ? 1 : -1;
+      holder.add(cal);
+    }
     g.add(holder);
     wheels.push(spin);
     if (z > 0) frontWheels.push(holder);
@@ -752,23 +767,81 @@ export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) 
 }
 
 const wheelCache = new Map();
-function wheelGeos(R) {
-  if (wheelCache.has(R)) return wheelCache.get(R);
-  const w = 0.24, ri = R * 0.64;
-  const prof = [[ri, -w / 2], [R - 0.03, -w / 2], [R, -w / 2 + 0.04], [R + 0.004, 0], [R, w / 2 - 0.04], [R - 0.03, w / 2], [ri, w / 2]];
-  const tyre = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 28);
-  tyre.rotateZ(Math.PI / 2);
-  const parts = [];
-  // Rim barrel and face, five spokes, hub.
-  parts.push(placed(new THREE.CylinderGeometry(ri, ri, w * 0.85, 24, 1, true), 0, 0, 0, 0, 0, Math.PI / 2));
-  parts.push(placed(new THREE.CylinderGeometry(ri * 0.98, ri * 0.98, 0.015, 24), w * 0.38, 0, 0, 0, 0, Math.PI / 2));
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2;
-    parts.push(boxAt(0.035, ri * 0.95, 0.07, w * 0.4, Math.cos(a) * ri * 0.48, Math.sin(a) * ri * 0.48, a, 0, 0));
+// Lathe profile given as [radius, x] with x outwards (+x is the outer face
+// of a right-hand wheel; left wheels are mirrored).
+function lathe(points, seg) {
+  let g = new THREE.LatheGeometry(points.map(([r, x]) => new THREE.Vector2(r, -x)), seg);
+  g.rotateZ(Math.PI / 2);
+  g = g.toNonIndexed();
+  g.deleteAttribute('uv');
+  return g;
+}
+function wheelGeos(R, style = 0) {
+  const key = R + ':' + style;
+  if (wheelCache.has(key)) return wheelCache.get(key);
+  const w = R > 0.45 ? 0.3 : R > 0.36 ? 0.24 : 0.22, h = w / 2;
+  const ri = R * (R > 0.45 ? 0.6 : 0.63);
+  // Tyre: rounded sidewalls bulging a little past the rim, a shoulder.
+  const tyre = lathe([
+    [ri + 0.012, h - 0.03], [ri + 0.03, h + 0.003], [ri + (R - ri) * 0.5, h + 0.012], [R - 0.04, h + 0.002], [R - 0.012, h - 0.03], [R, h - 0.06],
+    [R, -h + 0.06], [R - 0.012, -h + 0.03], [R - 0.04, -h - 0.002], [ri + (R - ri) * 0.5, -h - 0.012], [ri + 0.03, -h - 0.003], [ri + 0.012, -h + 0.03],
+  ], 30);
+  const xo = h - 0.03; // outer face of the rim
+  const parts = [], dark = [];
+  // Rim lip, a rounded ring at the outer face.
+  const lip = new THREE.TorusGeometry(ri - 0.004, 0.014, 5, 30);
+  lip.rotateY(Math.PI / 2);
+  parts.push(placed(lip, xo - 0.006, 0, 0));
+  // Inside the rim: the barrel (inner surface), a dark well closing the back,
+  // the brake disc and its hat.
+  dark.push(lathe([[ri - 0.012, xo - 0.01], [ri - 0.012, -h + 0.03]], 28));
+  const well = new THREE.CircleGeometry(ri - 0.01, 24);
+  well.rotateY(Math.PI / 2);
+  dark.push(placed(well, -h + 0.035, 0, 0));
+  dark.push(placed(new THREE.CylinderGeometry(ri * 0.8, ri * 0.8, 0.024, 28, 1), -0.015, 0, 0, 0, 0, Math.PI / 2));
+  dark.push(placed(new THREE.CylinderGeometry(ri * 0.36, ri * 0.4, 0.05, 16, 1), 0.02, 0, 0, 0, 0, Math.PI / 2));
+  const rh = ri * 0.27; // hub
+  if (style === 2) {
+    // Plastic trim: a dished disc with a raised ring, slots between ribs.
+    parts.push(lathe([[0, xo + 0.012], [rh, xo + 0.01], [rh * 1.05, xo - 0.004], [ri * 0.62, xo - 0.012], [ri * 0.7, xo - 0.002], [ri * 0.78, xo - 0.012], [ri * 0.97, xo - 0.006], [ri, xo - 0.016]], 32));
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      parts.push(boxAt(0.012, ri * 0.22, 0.026, xo - 0.006, Math.cos(a) * ri * 0.5, Math.sin(a) * ri * 0.5, a, 0, 0));
+    }
+  } else {
+    // Spokes, wider at the rim, set a little back from the lip at the rim
+    // and proud of it at the hub (a dished wheel); then the hub, the centre
+    // cap and five wheel nuts.
+    const n = style === 0 ? 5 : 10;
+    const w0 = style === 0 ? 0.026 : 0.011, w1 = style === 0 ? 0.042 : 0.017;
+    const shape = new THREE.Shape([new THREE.Vector2(rh * 0.8, -w0), new THREE.Vector2(ri - 0.01, -w1), new THREE.Vector2(ri - 0.01, w1), new THREE.Vector2(rh * 0.8, w0)]);
+    const sp = new THREE.ExtrudeGeometry(shape, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 1, curveSegments: 2 });
+    sp.deleteAttribute('uv');
+    // Extruded along +z: turn it so the depth runs along x, tilt for the dish.
+    sp.rotateY(-Math.PI / 2);
+    sp.translate(0.011, 0, 0);
+    {
+      // Dish: the spoke stands out further at the hub (radius runs along z).
+      const p = sp.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + xo - 0.012 - 0.015 * (p.getZ(i) - rh) / (ri - rh));
+    }
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const g = sp.clone();
+      g.rotateX(a);
+      parts.push(g.index ? g.toNonIndexed() : g);
+    }
+    parts.push(placed(new THREE.CylinderGeometry(rh, rh * 1.05, 0.04, 20), xo + 0.0, 0, 0, 0, 0, Math.PI / 2));
+    parts.push(placed(new THREE.CylinderGeometry(rh * 0.5, rh * 0.55, 0.012, 16), xo + 0.024, 0, 0, 0, 0, Math.PI / 2));
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + 0.3;
+      parts.push(placed(new THREE.CylinderGeometry(0.009, 0.011, 0.016, 6), xo + 0.022, Math.cos(a) * rh * 0.72, Math.sin(a) * rh * 0.72, 0, 0, Math.PI / 2));
+    }
   }
-  parts.push(placed(new THREE.CylinderGeometry(ri * 0.25, ri * 0.28, 0.06, 12), w * 0.42, 0, 0, 0, 0, Math.PI / 2));
-  const rim = mergeGeometries(parts);
-  const res = { tyre, rim };
-  wheelCache.set(R, res);
+  // Caliper gripping the disc behind the axle, high up.
+  const phi = 0.8, rc = ri * 0.74;
+  const caliper = boxAt(0.036, ri * 0.3, ri * 0.55, 0.014, Math.cos(phi) * rc, -Math.sin(phi) * rc, -phi, 0, 0);
+  const res = { tyre, rim: mergeGeometries(parts), brake: mergeGeometries(dark), caliper };
+  wheelCache.set(key, res);
   return res;
 }

@@ -424,7 +424,7 @@ export function faceOut(g) {
 // Black liner inside a wheel arch (the upper half of a short tube).
 export function archLiner(C, z, x, width) {
   const r = C.arch - 0.012;
-  const g = new THREE.CylinderGeometry(r, r, width, 18, 1, true, -0.2, Math.PI + 0.4);
+  const g = new THREE.CylinderGeometry(r, r, width, 18, 1, true, 0.02, Math.PI - 0.04);
   g.rotateZ(Math.PI / 2);
   g.translate(x, C.R, z);
   return g;
