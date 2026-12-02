@@ -1,7 +1,7 @@
 // Upper floors of the Lyon buildings, painted on canvas (BAYS bays x FLOORS
 // floors per texture, tinted per building by vertex colours):
-//   style 0: dressed stone, French windows with small panes, iron railings
-//            (rue de la République)
+//   style 0: dressed stone, French windows with small panes, iron railings,
+//            pediments over the noble floor (rue de la République)
 //   style 1: rendered walls in the Lyon ochres, painted window surrounds,
 //            folding metal shutters or louvred wooden ones (side streets)
 //   style 2: the uniform Louis XVI fronts of Place Bellecour (pilasters,
@@ -110,7 +110,7 @@ export function makeFacade(style, seed) {
       else if (style === 0) { ww = PX * 0.4; wh = fh * 0.65; wy = y0 + fh * 0.13; } // tall French windows
       else { ww = PX * 0.42; wh = fh * 0.62; wy = y0 + fh * 0.16; }
       const wx = x0 + (PX - ww) / 2;
-      paintWindow({ g, ex, mx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
+      paintWindow({ g, ex, mx, hx, rx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
     }
   }
   // Rain streaks from the cornice down the whole wall, here and there.
@@ -130,15 +130,37 @@ export function makeFacade(style, seed) {
 const SHUTTER_COLS = ['#8a8f8c', '#c9c2b2', '#e8e4da', '#6f7f6a', '#7d8f9c', '#8a6f55', '#5e6d5a', '#a7a59a'];
 
 function paintWindow(o) {
-  const { g, ex, mx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
+  const { g, ex, mx, hx, rx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
   // Surround: moulded stone (0, 2) or a painted band (1).
   if (style === 1) {
     both(wx - 9, wy - 10, ww + 18, wh + 12, 'rgba(255,255,255,0.62)', 0.6, 0.6);
   } else {
     both(wx - 8, wy - 10, ww + 16, wh + 12, 'rgba(255,253,246,0.78)', 0.66, 0.8);
     g.strokeStyle = 'rgba(110,92,70,0.3)'; g.lineWidth = 1; g.strokeRect(wx - 5, wy - 7, ww + 10, wh + 6);
-    // Lintel and keystone.
-    if (style === 2 || rng() < 0.5) {
+    // The noble floor of the stone fronts (over the first balcony): a small
+    // cornice on consoles and a pediment, triangular and segmental by turns.
+    if (style === 0 && f === 0) {
+      const tri = Math.floor(wx / PX) % 2 === 0;
+      const x0 = wx - 13, x1 = wx + ww + 13, yb = wy - 10;
+      for (const [k2, col] of [[g, 'rgba(255,253,246,0.9)'], [hx, gray(0.8)], [rx, gray(0.8)]]) {
+        k2.fillStyle = col;
+        k2.beginPath();
+        if (tri) { k2.moveTo(x0, yb); k2.lineTo((x0 + x1) / 2, yb - 9); k2.lineTo(x1, yb); }
+        else { k2.moveTo(x0, yb); k2.quadraticCurveTo((x0 + x1) / 2, yb - 14, x1, yb); }
+        k2.closePath(); k2.fill();
+      }
+      // Its tympanum a shade darker, the soffit of the ledge in shadow.
+      g.fillStyle = 'rgba(120,100,78,0.14)';
+      g.beginPath();
+      if (tri) { g.moveTo(x0 + 8, yb - 1); g.lineTo((x0 + x1) / 2, yb - 6); g.lineTo(x1 - 8, yb - 1); }
+      else { g.moveTo(x0 + 8, yb - 1); g.quadraticCurveTo((x0 + x1) / 2, yb - 10, x1 - 8, yb - 1); }
+      g.closePath(); g.fill();
+      both(x0 - 1, yb, x1 - x0 + 2, 4, 'rgba(255,253,246,0.95)', 0.82, 0.8);
+      g.fillStyle = 'rgba(80,64,48,0.35)'; g.fillRect(x0 - 1, yb + 4, x1 - x0 + 2, 2);
+      // Consoles either side of the window.
+      for (const cx of [wx - 9, wx + ww + 4]) { both(cx, yb + 4, 5, 12, 'rgba(250,246,236,0.95)', 0.75, 0.8); g.fillStyle = 'rgba(80,64,48,0.25)'; g.fillRect(cx + 4, yb + 4, 1, 12); }
+    } else if (style === 2 || rng() < 0.5) {
+      // Lintel and keystone.
       both(wx - 10, wy - 16, ww + 20, 6, 'rgba(255,253,246,0.85)', 0.75, 0.8);
       g.fillStyle = 'rgba(90,72,55,0.25)'; g.fillRect(wx - 10, wy - 10, ww + 20, 2);
       g.fillStyle = 'rgba(240,232,215,1)';

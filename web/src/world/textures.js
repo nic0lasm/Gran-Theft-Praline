@@ -61,7 +61,7 @@ export function noise(ctx, w, h, rng, amount, alpha = 0.06) {
 // Facade textures cover BAYS bays x FLOORS floors; shopfronts SHOP_BAYS bays.
 export const BAY_W = 3.3;
 export const FLOOR_H = 3.2;
-export const BAYS = 4;
+export const BAYS = 8; // a facade texture repeats every 26.4 m: wider than most fronts
 export const FLOORS = 4;
 export const GROUND_H = 4.2;
 export const SHOP_BAYS = 12;

@@ -267,9 +267,12 @@ function displayAtlas(goodsList) {
 }
 
 // ---- Fronts --------------------------------------------------------------------
-export function buildRealShops(world, doors = []) {
-  const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4);
-  const fronts = data.fronts.filter(clear).map((f) => {
+// `own`: the fronts of the game's own shops on the slice (see sliceWallAt),
+// built the same way, with their brand's sign.
+export function buildRealShops(world, doors = [], own = []) {
+  const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4)
+    && !own.some((o) => Math.abs((o.x - f.x) * f.nz - (o.z - f.z) * f.nx) < (f.w + o.w) / 2 + 0.1 && Math.abs((o.x - f.x) * f.nx + (o.z - f.z) * f.nz) < 1.5);
+  const fronts = [...data.fronts.filter(clear), ...own].map((f) => {
     const rng = makeRng(hashString(f.n + f.x.toFixed(1)));
     const style = WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35) ? 'bois' : 'moderne';
     return { ...f, rng, style };
@@ -334,6 +337,59 @@ export function buildRealShops(world, doors = []) {
 // The plain stone ground floor of the slice (World keeps its wall polygons
 // apart from the merged buildings), with the shop windows cut out of it.
 // Called at load with no fronts, then again once the fronts are known.
+// The wall of the slice behind a pavement point (px, pz) facing roughly
+// (nx, nz): where a front `want` metres wide fits on it, as close to the
+// point as the run of wall allows. Returns the front's centre on the wall,
+// the wall's normal, the width, the point's offset from the centre along
+// the wall (e) and its distance from the wall (d); null off the slice.
+export function sliceWallAt(world, px, pz, nx, nz, want, avoid = []) {
+  let best = null;
+  const unit = (n) => { const l = Math.hypot(n.x, n.z) || 1; return [n.x / l, n.z / l]; };
+  for (const { poly, n } of world.sliceGround || []) {
+    const [ux, uz] = unit(n);
+    if (ux * nx + uz * nz < 0.9) continue;
+    const d = (px - poly[0].x) * ux + (pz - poly[0].z) * uz;
+    if (d < -0.5 || d > 4) continue; // (the grid's buildings can stand a little proud of their walls)
+    let lo = Infinity, hi = -Infinity;
+    for (const v of poly) { const t = (v.x - px) * uz - (v.z - pz) * ux; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    if (lo > 0.3 || hi < -0.3) continue;
+    if (!best || Math.abs(d) < Math.abs(best.d)) best = { d, ux, uz };
+  }
+  if (!best) return null;
+  const { ux, uz, d } = best, tx = uz, tz = -ux;
+  const cx = px - ux * d, cz = pz - uz * d;
+  // The run of wall in that plane round the point.
+  const spans = [];
+  for (const { poly, n } of world.sliceGround) {
+    const [vx, vz] = unit(n);
+    if (vx * ux + vz * uz < 0.99 || Math.abs((poly[0].x - cx) * ux + (poly[0].z - cz) * uz) > 0.3) continue;
+    let lo = Infinity, hi = -Infinity;
+    for (const v of poly) { const t = (v.x - cx) * tx + (v.z - cz) * tz; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    spans.push([lo, hi]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let run = null;
+  for (const [lo, hi] of spans) {
+    if (run && lo <= run[1] + 0.3) run[1] = Math.max(run[1], hi);
+    else if (!run || run[1] < 0) run = [lo, hi];
+  }
+  if (!run || run[0] > 0.3 || run[1] < -0.3) return null;
+  let a = run[0] + 0.35, b = run[1] - 0.35;
+  // Clear of the fronts already on that wall, and of the real shops that
+  // will stay (those within 3.5 m of the door give way, see buildRealShops).
+  for (const f of [...avoid, ...data.fronts]) {
+    if (f.nx * ux + f.nz * uz < 0.99 || Math.abs((f.x - cx) * ux + (f.z - cz) * uz) > 0.3) continue;
+    const fu = (f.x - cx) * tx + (f.z - cz) * tz;
+    if (!avoid.includes(f) && Math.abs(fu) < f.w / 2 + 3.5) continue;
+    if (fu + f.w / 2 <= 0) a = Math.max(a, fu + f.w / 2 + 0.1);
+    else if (fu - f.w / 2 >= 0) b = Math.min(b, fu - f.w / 2 - 0.1);
+    else return null;
+  }
+  if (b - a < 2.5 || a > -0.4 || b < 0.4) return null;
+  const w = Math.min(want, b - a), mid = Math.max(a + w / 2, Math.min(b - w / 2, 0));
+  return { x: cx + tx * mid, z: cz + tz * mid, nx: ux, nz: uz, w, e: -mid, d };
+}
+
 export function buildSliceGround(world, fronts) {
   const acc = new Acc(), W = BAY_W * SHOP_BAYS;
   // Convex polygon clipped to f(v) >= 0, f linear.
@@ -538,7 +594,7 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   box(frames, F, bx - 0.02, bx + 0.02, 0.85, 1.75, dGlass + 0.04, dGlass + 0.1, C('#b8b8b0'));
 
   // Awning over the windows of cafés, restaurants and food shops.
-  if (AWNING.has(f.g) && (wood ? rng() < 0.65 : rng() < 0.3)) {
+  if (AWNING.has(f.g) && !f.b && (wood ? rng() < 0.65 : rng() < 0.3)) {
     const [c1, c2] = rng.pick(AWNINGS).map(C);
     const out = 1.1 + rng() * 0.5, yTop = top + 0.02, yLow = top - 0.55 - rng() * 0.2, val = 0.22;
     const { P } = F, stripe = 0.24;

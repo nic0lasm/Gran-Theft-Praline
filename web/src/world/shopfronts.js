@@ -599,7 +599,7 @@ Object.assign(GOODS, {
 });
 
 // Brand shops (world/brands.js) dress their windows with the same painters.
-const BRAND_GOODS = {
+export const BRAND_GOODS = {
   mcdo: 'fastfood', starbucks: 'cafe', fnac: 'media', hm: 'clothes', monoprix: 'grocery', tourisme: 'listings',
   sephora: 'perfume', orange: 'phones', courir: 'shoes', bouchon: 'bouchon', boulange: 'bread', pharmacie: 'pharma',
   tabac: 'press', fitness: 'gym', patisserie: 'bread', arsenal: 'guns', sucrerouge: 'chocolate', hopital: 'bank',

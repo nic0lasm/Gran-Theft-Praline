@@ -20,7 +20,8 @@ import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
 import { FNAC } from './fnacDefs.js';
 import { VOISINS } from './voisinsDefs.js';
 import { makeSignTexture } from '../world/textures.js';
-import { buildRealShops } from '../world/realShops.js';
+import { buildRealShops, sliceWallAt } from '../world/realShops.js';
+import { BRAND_GOODS } from '../world/shopfronts.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
 const BASE_X = 4000, STEP_X = 90;
@@ -543,6 +544,7 @@ export class InteriorSystem {
     // Brand shops, then the places of the story (one door each).
     this.lieux = new Set(); // POIs whose shop is now inside
     const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE];
+    this.ownFronts = []; // brand shops on the real walls of the slice, built in 3D (realShops.js)
     own.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
@@ -561,7 +563,7 @@ export class InteriorSystem {
     });
     // The real shops of the République, except where a shop of the game
     // already has its door (they stand on the same walls).
-    world.realShops = buildRealShops(world, this.shops.map((s) => s.door));
+    world.realShops = buildRealShops(world, this.shops.map((s) => s.door), this.ownFronts);
     // Ordinary buildings: many street doors share a few interiors.
     const rooms = [...GENERIC, ...QUARTIER, ...APPARTS].map((def, k) => {
       const B = new RoomBuilder(this, def, own.length + k);
@@ -831,31 +833,42 @@ export class InteriorSystem {
         p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
         return this.doorRing(def, p, nx, nz, label);
       }
-      if (!def.street.poi) {
-        // The ground floor of the building may stand out from the wall (its
-        // own shopfronts): put this one in front of it, in a frame.
-        const f2 = this.facadeDistance(p.x, p.z, nx, nz, fw / 2 - 0.15);
-        if (f2 && f2.min < frontD - 0.05) {
-          frontD = f2.min - 0.04;
-          this.devanture(p, nx, nz, frontD, Math.max(0.12, Math.min(0.8, wallD - frontD)), fw, 4.3, BRANDS[def.brand].window.frame);
+      // On the real walls of the slice, the shop gets a front built like its
+      // neighbours' (realShops.js): stone surround, glazing set back, the
+      // shop seen behind it, the brand's fascia.
+      const wall = !def.street.poi && sliceWallAt(world, p.x, p.z, nx, nz, fw, this.ownFronts);
+      if (wall) {
+        const brand = BRANDS[def.brand];
+        this.ownFronts.push({ n: brand.name, k: def.brand, g: BRAND_GOODS[def.brand] || 'clothes', b: brand.sign ? def.brand : '', x: wall.x, z: wall.z, nx: wall.nx, nz: wall.nz, w: wall.w, e: wall.e });
+        frontD = wall.d;
+      } else {
+        if (!def.street.poi) {
+          // The ground floor of the building may stand out from the wall (its
+          // own shopfronts): put this one in front of it, in a frame.
+          const f2 = this.facadeDistance(p.x, p.z, nx, nz, fw / 2 - 0.15);
+          if (f2 && f2.min < frontD - 0.05) {
+            frontD = f2.min - 0.04;
+            this.devanture(p, nx, nz, frontD, Math.max(0.12, Math.min(0.8, wallD - frontD)), fw, 4.3, BRANDS[def.brand].window.frame);
+          }
         }
+        const sf = shopfrontTexture(def.brand, def.id.length * 7);
+        const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
+        mat.userData.nightK = 0.6;
+        this.game.world.nightMaterials.push(mat);
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(fw, 4.2), mat);
+        front.position.set(p.x - nx * frontD, 2.1, p.z - nz * frontD);
+        front.lookAt(front.position.x + nx, 2.1, front.position.z + nz);
+        this.game.scene.add(front);
+        // A projecting blade sign, lit.
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: BRANDS[def.brand].color, emissive: BRANDS[def.brand].color, emissiveIntensity: 0.35 }));
+        const side = (def.street.width || 9) / 2 + 0.3;
+        blade.position.set(p.x - nx * (frontD - 0.46) + nz * side, 4.9, p.z - nz * (frontD - 0.46) - nx * side);
+        blade.lookAt(blade.position.x + nz, 4.9, blade.position.z - nx);
+        blade.rotation.y += Math.PI / 2;
+        this.game.scene.add(blade);
       }
-      const sf = shopfrontTexture(def.brand, def.id.length * 7);
-      const mat = new THREE.MeshStandardMaterial({ map: sf.map, emissiveMap: sf.emissive, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.3 });
-      mat.userData.nightK = 0.6;
-      this.game.world.nightMaterials.push(mat);
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(fw, 4.2), mat);
-      front.position.set(p.x - nx * frontD, 2.1, p.z - nz * frontD);
-      front.lookAt(front.position.x + nx, 2.1, front.position.z + nz);
-      this.game.scene.add(front);
-      // A projecting blade sign, lit.
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: BRANDS[def.brand].color, emissive: BRANDS[def.brand].color, emissiveIntensity: 0.35 }));
-      const side = (def.street.width || 9) / 2 + 0.3;
-      blade.position.set(p.x - nx * (frontD - 0.46) + nz * side, 4.9, p.z - nz * (frontD - 0.46) - nx * side);
-      blade.lookAt(blade.position.x + nz, 4.9, blade.position.z - nx);
-      blade.rotation.y += Math.PI / 2;
-      this.game.scene.add(blade);
-      // A big square logo on the first floor (the Fnac).
+      // A big square logo on the first floor (the Fnac); on the slice, over
+      // the noble floor's balcony.
       if (def.street.logo && BRANDS[def.brand].logo) {
         const c = document.createElement('canvas');
         c.width = c.height = 256;
@@ -863,8 +876,15 @@ export class InteriorSystem {
         const lt = tex(c);
         const L = def.street.logo, off = fw / 2 - L / 2 - 0.4;
         const lg = new THREE.Mesh(new THREE.BoxGeometry(L, L, 0.12), [0, 0, 0, 0, 0, 0].map((_, i) => (i === 4 ? new THREE.MeshStandardMaterial({ map: lt, emissive: 0xffffff, emissiveMap: lt, emissiveIntensity: 0.35 }) : new THREE.MeshStandardMaterial({ color: 0xe1a925 }))));
-        lg.position.set(p.x - nx * (frontD - 0.1) + nz * off, 4.6 + L / 2, p.z - nz * (frontD - 0.1) - nx * off);
-        lg.lookAt(lg.position.x + nx, lg.position.y, lg.position.z + nz);
+        if (wall) {
+          // Square to the real wall, at the end of the front.
+          const tx = wall.nz, tz = -wall.nx, u = wall.w / 2 - L / 2 - 0.4;
+          lg.position.set(wall.x + tx * u + wall.nx * 0.06, 6 + L / 2, wall.z + tz * u + wall.nz * 0.06);
+          lg.lookAt(lg.position.x + wall.nx, lg.position.y, lg.position.z + wall.nz);
+        } else {
+          lg.position.set(p.x - nx * (frontD - 0.1) + nz * off, 4.6 + L / 2, p.z - nz * (frontD - 0.1) - nx * off);
+          lg.lookAt(lg.position.x + nx, lg.position.y, lg.position.z + nz);
+        }
         this.game.scene.add(lg);
       }
       p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
