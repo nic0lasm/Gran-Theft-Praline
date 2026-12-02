@@ -169,6 +169,35 @@ function paintFlag(sh, f, rng) {
 }
 
 // Blade signs: a green cross, the tobacconist's "carotte", a hotel's upright.
+// A cash machine's face (0.6 x 1.2 m): brushed steel, the bank's band,
+// the screen, the keypad and its three coloured keys, the card and cash
+// slots.
+function paintATM(sh, band) {
+  const r = sh.take(64, 128), g = sh.g, { x, y } = r;
+  const gr = g.createLinearGradient(x, y, x + 64, y);
+  gr.addColorStop(0, '#9da2a6'); gr.addColorStop(0.5, '#c4c8cb'); gr.addColorStop(1, '#8e9397');
+  g.fillStyle = gr; g.fillRect(x, y, 64, 128);
+  for (let k = 0; k < 128; k += 2) { g.fillStyle = `rgba(255,255,255,${0.03 + ((k * 13) % 7) * 0.006})`; g.fillRect(x, y + k, 64, 1); }
+  g.fillStyle = band; g.fillRect(x, y, 64, 16);
+  g.fillStyle = '#ffffff'; g.font = `bold 8px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('RETRAIT 24H/24', x + 32, y + 8.5);
+  // Screen, sunk under its hood.
+  g.fillStyle = '#2a2e31'; g.fillRect(x + 8, y + 22, 48, 34);
+  const sc = g.createLinearGradient(x, y + 24, x, y + 54);
+  sc.addColorStop(0, '#3d7bd1'); sc.addColorStop(1, '#1c4c9a');
+  g.fillStyle = sc; g.fillRect(x + 10, y + 24, 44, 30);
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.fillRect(x + 16, y + 30, 32, 2); g.fillRect(x + 20, y + 36, 24, 1.5); g.fillRect(x + 12, y + 44, 12, 4); g.fillRect(x + 40, y + 44, 12, 4);
+  // Card slot (lit green) and keypad.
+  g.fillStyle = '#1b1d1f'; g.fillRect(x + 42, y + 62, 14, 4); g.fillStyle = '#3cff6a'; g.fillRect(x + 42, y + 62, 14, 1.2);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { g.fillStyle = '#5c6165'; g.fillRect(x + 10 + j * 7, y + 64 + i * 6, 5.5, 4.5); }
+  ['#d32f2f', '#f2c12e', '#2e9e4f'].forEach((c, i) => { g.fillStyle = c; g.fillRect(x + 33, y + 64 + i * 6, 6, 4.5); });
+  // Cash slot, receipts.
+  g.fillStyle = '#1b1d1f'; g.fillRect(x + 12, y + 96, 40, 5); g.fillRect(x + 22, y + 108, 20, 2.5);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, 63, 127);
+  return r;
+}
+
 function paintBlade(sh, kind) {
   const g = sh.g;
   if (kind === 'croix') {
@@ -280,6 +309,7 @@ export function buildRealShops(world, doors = [], own = []) {
     f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
   }
   const blades = { croix: paintBlade(sh, 'croix'), carotte: paintBlade(sh, 'carotte'), hotel: paintBlade(sh, 'hotel') };
+  for (const f of fronts) if (f.g === 'bank' && !f.own) f.atm = paintATM(sh, f.L.bg && f.L.bg !== '#ffffff' ? f.L.bg : f.L.fg && f.L.fg !== '#ffffff' ? f.L.fg : '#1f3550');
   for (const f of fronts) {
     const rng = makeRng(hashString('drapeau' + f.n + f.x.toFixed(1)));
     if (f.g === 'pharma' || f.g === 'press' || f.k === 'hotel' || f.w < 3.2) continue;
@@ -658,6 +688,18 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   box(frames, F, d0, d1, 0, 0.08, dGlass - 0.02, dGlass + 0.06, wc, 'b');
   box(frames, F, d0, d1, dTop - 0.08, dTop, dGlass, dGlass + 0.07, wc, 'b');
   if (wood) pane(d0 + 0.04, d1 - 0.04, dTop, top - 0.04);
+  // A bank's cash machine, set in the glazing beside a pier.
+  if (f.atm) {
+    const run = [[g0, d0], [d1, g1]].filter(([a, b]) => b - a > 1.0).sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
+    if (run) {
+      const steel = C('#8e9396'), u = run[0] === g0 ? g0 + 0.55 : g1 - 0.55, gd = dGlass + 0.01;
+      box(frames, F, u - 0.36, u + 0.36, sill, 2.15, gd, gd + 0.07, steel, 'b');
+      face(signs, F, u - 0.3, u + 0.3, 0.72, 1.92, gd + 0.072, A.sUV(f.atm.x, f.atm.y, f.atm.x + f.atm.w, f.atm.y + f.atm.h));
+      // Hood over the screen, ledge under the keypad.
+      box(frames, F, u - 0.3, u + 0.3, 1.68, 1.71, gd + 0.07, gd + 0.17, steel);
+      box(frames, F, u - 0.3, u + 0.3, 1.07, 1.095, gd + 0.07, gd + 0.14, steel);
+    }
+  }
   const bx = de + dw * 0.3;
   box(frames, F, bx - 0.02, bx + 0.02, 0.85, 1.75, dGlass + 0.04, dGlass + 0.1, C('#b8b8b0'));
 
