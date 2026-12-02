@@ -35,6 +35,7 @@ import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
 import { buildFootGrime } from './footGrime.js';
 import { furnish, FABRIC, PROP } from './shopFurniture.js';
+import { buildStreetBoards } from './streetBoards.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -329,6 +330,9 @@ export function buildRealShops(world, doors = [], own = []) {
   // The cafés' and restaurants' terraces, out while they trade (terraces.js).
   world.terraces = buildTerraces(world, fronts);
   group.add(world.terraces.group);
+  // Their pavement boards, out while they trade (streetBoards.js).
+  world.streetBoards = buildStreetBoards(world, fronts, world.terraces.terraces);
+  group.add(world.streetBoards.mesh);
   return group;
 }
 
