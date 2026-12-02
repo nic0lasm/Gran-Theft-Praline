@@ -9,15 +9,22 @@
 //   - shop windows with a display of its trade behind the glass, a door;
 //   - a striped awning over cafés and restaurants, a blade sign for the
 //     pharmacies, tobacconists and hotels.
-// Three draw calls for all of them: the frames (vertex colours over a stone
-// grain), the glass (one atlas of window displays) and the signs (one atlas
-// of names, the letters on stone cut out by alpha test).
+// The glazing is cut out of the slice's ground-floor walls (the stone round
+// it is rebuilt here, see buildSliceGround, with the party walls that cross
+// a shop) and set back in the wall, with the shop behind it: floor, ceiling,
+// side walls and the trade's display on the back and side walls, lit from
+// inside; the glass in front only adds the street's reflection. Five draw calls for all of them: the ground-floor stone, the
+// frames (vertex colours over a stone grain), the rooms (one atlas of window
+// displays), the glass and the signs (one atlas of names, the letters on
+// stone cut out by alpha test).
 
 import * as THREE from 'three';
 import data from './osmShops.json';
 import { makeRng, hashString } from '../util.js';
 import { paintDisplay } from './shopfronts.js';
 import { BRANDS } from './brands.js';
+import { T } from './grid.js';
+import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
 
 const SERIF = "Georgia, 'Times New Roman', serif";
 const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -51,6 +58,17 @@ class Acc {
       this.c.push(col[0], col[1], col[2]);
     }
   }
+  // Convex polygon, fanned.
+  poly(pts, n, uvs, col) {
+    for (let i = 1; i + 1 < pts.length; i++) {
+      for (const k of [0, i, i + 1]) {
+        this.p.push(pts[k].x, pts[k].y, pts[k].z);
+        this.n.push(n.x, n.y, n.z);
+        this.uv.push(uvs[k][0], uvs[k][1]);
+        this.c.push(col[0], col[1], col[2]);
+      }
+    }
+  }
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -70,14 +88,17 @@ function frameOf(f) {
   return { P, N, T, B: [-f.nx, 0, -f.nz], L: [-tx, 0, -tz], U: [0, 1, 0], D: [0, -1, 0] };
 }
 
-// Box against the wall (no back face), uvs in metres for the stone grain.
-function box(acc, F, u0, u1, v0, v1, d0, d1, col, skip = '') {
+// Box against the wall (no back face), uvs in metres for the stone grain,
+// or all on one atlas rectangle (fixed: [a0, b0, a1, b1]).
+function box(acc, F, u0, u1, v0, v1, d0, d1, col, skip = '', fixed = null) {
+  const q = fixed && [[fixed[0], fixed[1]], [fixed[2], fixed[1]], [fixed[2], fixed[3]], [fixed[0], fixed[3]]];
+  const out = fixed ? { quad: (pts, n, _uv, c) => acc.quad(pts, n, q, c) } : acc;
   const { P } = F, s = 1 / 1.6;
-  if (!skip.includes('f')) acc.quad([P(u0, v0, d1), P(u1, v0, d1), P(u1, v1, d1), P(u0, v1, d1)], F.N, [[u0 * s, v0 * s], [u1 * s, v0 * s], [u1 * s, v1 * s], [u0 * s, v1 * s]], col);
-  if (!skip.includes('l')) acc.quad([P(u0, v0, d0), P(u0, v0, d1), P(u0, v1, d1), P(u0, v1, d0)], F.L, [[d0 * s, v0 * s], [d1 * s, v0 * s], [d1 * s, v1 * s], [d0 * s, v1 * s]], col);
-  if (!skip.includes('r')) acc.quad([P(u1, v0, d1), P(u1, v0, d0), P(u1, v1, d0), P(u1, v1, d1)], F.T, [[d1 * s, v0 * s], [d0 * s, v0 * s], [d0 * s, v1 * s], [d1 * s, v1 * s]], col);
-  if (!skip.includes('t')) acc.quad([P(u0, v1, d1), P(u1, v1, d1), P(u1, v1, d0), P(u0, v1, d0)], F.U, [[u0 * s, d1 * s], [u1 * s, d1 * s], [u1 * s, d0 * s], [u0 * s, d0 * s]], col);
-  if (!skip.includes('b')) acc.quad([P(u0, v0, d0), P(u1, v0, d0), P(u1, v0, d1), P(u0, v0, d1)], F.D, [[u0 * s, d0 * s], [u1 * s, d0 * s], [u1 * s, d1 * s], [u0 * s, d1 * s]], col);
+  if (!skip.includes('f')) out.quad([P(u0, v0, d1), P(u1, v0, d1), P(u1, v1, d1), P(u0, v1, d1)], F.N, [[u0 * s, v0 * s], [u1 * s, v0 * s], [u1 * s, v1 * s], [u0 * s, v1 * s]], col);
+  if (!skip.includes('l')) out.quad([P(u0, v0, d0), P(u0, v0, d1), P(u0, v1, d1), P(u0, v1, d0)], F.L, [[d0 * s, v0 * s], [d1 * s, v0 * s], [d1 * s, v1 * s], [d0 * s, v1 * s]], col);
+  if (!skip.includes('r')) out.quad([P(u1, v0, d1), P(u1, v0, d0), P(u1, v1, d0), P(u1, v1, d1)], F.T, [[d1 * s, v0 * s], [d0 * s, v0 * s], [d0 * s, v1 * s], [d1 * s, v1 * s]], col);
+  if (!skip.includes('t')) out.quad([P(u0, v1, d1), P(u1, v1, d1), P(u1, v1, d0), P(u0, v1, d0)], F.U, [[u0 * s, d1 * s], [u1 * s, d1 * s], [u1 * s, d0 * s], [u0 * s, d0 * s]], col);
+  if (!skip.includes('b')) out.quad([P(u0, v0, d0), P(u1, v0, d0), P(u1, v0, d1), P(u0, v0, d1)], F.D, [[u0 * s, d0 * s], [u1 * s, d0 * s], [u1 * s, d1 * s], [u0 * s, d1 * s]], col);
 }
 
 // Flat quad facing out, mapped to an atlas rectangle [a0, b0, a1, b1] (uv).
@@ -192,12 +213,18 @@ function paintBlade(sh, kind) {
 }
 
 // Window displays: one 512 x 256 tile per trade (two for the common ones),
-// painted at twice the scale of the shopfront textures (4.8 x 2.4 m).
+// painted at twice the scale of the shopfront textures (4.8 x 2.4 m), and a
+// last tile of plain colours for the rooms' floors, walls and ceilings.
 const TILE_W = 512, TILE_H = 256;
+const SWATCHES = {
+  floor: ['#b5ada1', '#8a6446', '#5a534c', '#c9c5be', '#9d968b'],
+  wall: ['#f2efe8', '#e8e0d0', '#d9d4cc', '#cfc6b8', '#efe6d6', '#c9b89a', '#dfe3e2'],
+  ceiling: ['#e9e7e2'],
+};
 function displayAtlas(goodsList) {
   const variants = [];
   for (const g of goodsList) for (let v = 0; v < (g.n > 20 ? 2 : 1); v++) variants.push([g.goods, v]);
-  const cols = 4, rows = Math.ceil(variants.length / cols);
+  const cols = 4, rows = Math.ceil((variants.length + 1) / cols);
   const c = makeCanvas(TILE_W * cols, TILE_H * rows), g = c.getContext('2d');
   const tiles = {};
   variants.forEach(([goods, v], i) => {
@@ -205,7 +232,38 @@ function displayAtlas(goodsList) {
     paintDisplay(g, goods, x, y, TILE_W, TILE_H, makeRng(hashString(goods) + v * 7919), 2);
     (tiles[goods] = tiles[goods] || []).push({ x, y });
   });
-  return { c, tiles };
+  // Swatches: 64 px squares, each with the light the room's corners keep
+  // from it painted in (the room has no occlusion pass of its own, see the
+  // glass): a wall darkens towards the back and along the floor and ceiling
+  // (the canvas' left is the window, its top the ceiling), a floor or a
+  // ceiling towards the back (top) and the side walls. `flat` is a plain
+  // spot in the middle for shelves and counters.
+  const i0 = variants.length, sx = (i0 % cols) * TILE_W, sy = Math.floor(i0 / cols) * TILE_H;
+  const sw = {};
+  let k = 0;
+  const shadeBand = (x0, y0, x1, y1, a) => {
+    const gr = g.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+  };
+  for (const [kind, cs] of Object.entries(SWATCHES)) {
+    sw[kind] = cs.map((col) => {
+      const x = sx + (k % 8) * 64, y = sy + Math.floor(k / 8) * 64;
+      k++;
+      g.fillStyle = col; g.fillRect(x, y, 64, 64);
+      if (kind === 'wall') {
+        shadeBand(x + 64, 0, x, 0, 0.42); g.fillRect(x, y, 64, 64);
+        shadeBand(0, y, 0, y + 12, 0.28); g.fillRect(x, y, 64, 12);
+        shadeBand(0, y + 64, 0, y + 50, 0.32); g.fillRect(x, y + 50, 64, 14);
+      } else {
+        shadeBand(0, y, 0, y + 64, 0.4); g.fillRect(x, y, 64, 64);
+        shadeBand(x, 0, x + 12, 0, 0.26); g.fillRect(x, y, 12, 64);
+        shadeBand(x + 64, 0, x + 52, 0, 0.26); g.fillRect(x + 52, y, 12, 64);
+      }
+      return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 30, y: y + 44, w: 4, h: 4 } };
+    });
+  }
+  return { c, tiles, sw };
 }
 
 // ---- Fronts --------------------------------------------------------------------
@@ -235,35 +293,101 @@ export function buildRealShops(world, doors = []) {
   const sUV = (x0, y0, x1, y1) => [x0 / 2048, 1 - y1 / SH, x1 / 2048, 1 - y0 / SH];
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
 
-  const frames = new Acc(), glass = new Acc(), signs = new Acc();
-  for (const f of fronts) buildFront(f, frames, glass, signs, { sUV, dUV, disp, blades });
+  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc();
+  for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid });
+  buildSliceGround(world, fronts);
 
   // Materials.
   const grain = stoneGrain();
   const frameMat = new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.72, metalness: 0 });
   const dispTex = new THREE.CanvasTexture(disp.c);
   dispTex.colorSpace = THREE.SRGBColorSpace; dispTex.anisotropy = 8;
-  // The shop behind the glass is lit, but less than the street outside: the
-  // glass mirrors the street over a darker room.
-  const glassMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, emissive: 0xffe2b8, emissiveIntensity: 0, roughness: 0.05, metalness: 0, color: 0xa8a8a8, envMapIntensity: 1.6 });
-  glassMat.userData.nightK = 0.75;
+  // The shop is lit inside, day and night (dayGlow, see World.setNight).
+  // Little of the daylight reaches the back of a shop and its own lights are
+  // far weaker than the sun: from the street it reads darker than the stone
+  // around it, as in a photograph.
+  const roomMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, vertexColors: true, color: 0x505050, emissive: 0xfff0dc, emissiveIntensity: 0, roughness: 0.85, metalness: 0 });
+  roomMat.userData.nightK = 0.85; roomMat.userData.dayGlow = 0.13;
+  // The glass only adds what it mirrors (additive, no colour of its own). It
+  // writes depth: the occlusion and haze passes then see the window, not the
+  // small room behind it (whose corners would fill with occlusion noise).
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 1.8, transparent: true, blending: THREE.AdditiveBlending });
   const signTex = new THREE.CanvasTexture(signCanvas);
   signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
   const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
   signMat.userData.nightK = 0.7;
-  world.nightMaterials.push(glassMat, signMat);
+  world.nightMaterials.push(roomMat, signMat);
 
   const group = new THREE.Group();
   group.name = 'realShops';
-  for (const [acc, mat, shadow] of [[frames, frameMat, true], [glass, glassMat, false], [signs, signMat, false]]) {
+  for (const [acc, mat, shadow] of [[frames, frameMat, true], [rooms, roomMat, false], [glass, glassMat, false], [signs, signMat, false]]) {
     const m = new THREE.Mesh(acc.geometry(), mat);
     m.castShadow = shadow; m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     group.add(m);
   }
   world.scene.add(group);
-  world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e }));
+  world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e, open: f.open }));
   return group;
+}
+
+// The plain stone ground floor of the slice (World keeps its wall polygons
+// apart from the merged buildings), with the shop windows cut out of it.
+// Called at load with no fronts, then again once the fronts are known.
+export function buildSliceGround(world, fronts) {
+  const acc = new Acc(), W = BAY_W * SHOP_BAYS;
+  // Convex polygon clipped to f(v) >= 0, f linear.
+  const clip = (poly, fn) => {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], fa = fn(a), fb = fn(b);
+      if (fa >= 0) out.push(a);
+      if ((fa >= 0) !== (fb >= 0)) out.push(a.clone().lerp(b, fa / (fa - fb)));
+    }
+    return out;
+  };
+  const cuts = fronts.filter((f) => f.open);
+  for (const { poly, n, info } of world.sliceGround || []) {
+    const len = Math.hypot(n.x, n.z) || 1, nx = n.x / len, nz = n.z / len;
+    let pieces = [poly];
+    for (const f of cuts) {
+      const sOf = (v) => (v.x - f.x) * f.nz - (v.z - f.z) * f.nx;
+      const dOf = (v) => (v.x - f.x) * f.nx + (v.z - f.z) * f.nz;
+      const { g0, g1, top, back } = f.open;
+      let lo = Infinity, hi = -Infinity;
+      for (const v of poly) { const t = sOf(v); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+      if (hi <= g0 || lo >= g1) continue;
+      // A wall across the shop (the party wall of two buildings the shop
+      // straddles): what of it stands in the room goes.
+      if (Math.abs(nx * f.nx + nz * f.nz) < 0.3) {
+        if (lo > g0 + 0.02 && hi < g1 - 0.02) pieces = pieces.map((pc) => clip(pc, (v) => back - 0.02 - dOf(v))).filter((pc) => pc.length >= 3);
+        continue;
+      }
+      if (nx * f.nx + nz * f.nz < 0.95 || Math.abs(dOf(poly[0])) > 0.35) continue;
+      const next = [];
+      for (const pc of pieces) {
+        next.push(clip(pc, (v) => g0 - sOf(v)), clip(pc, (v) => sOf(v) - g1));
+        next.push(clip(clip(clip(pc, (v) => sOf(v) - g0), (v) => g1 - sOf(v)), (v) => v.y - top));
+      }
+      pieces = next.filter((pc) => pc.length >= 3);
+    }
+    const tx = n.z / len, tz = -n.x / len;
+    for (const pc of pieces) {
+      const uvs = pc.map((v) => [(v.x * tx + v.z * tz + info.uOff) / W, Math.max(0, v.y) / GROUND_H]);
+      acc.poly(pc, n, uvs, info.tint);
+    }
+  }
+  if (world.sliceGroundMesh) {
+    world.sliceGroundMesh.geometry.dispose();
+    world.sliceGroundMesh.geometry = acc.geometry();
+    return world.sliceGroundMesh;
+  }
+  const mesh = new THREE.Mesh(acc.geometry(), world.materials[6]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.name = 'sliceGround';
+  world.scene.add(mesh);
+  world.sliceGroundMesh = mesh;
+  return mesh;
 }
 
 function stoneGrain() {
@@ -280,7 +404,7 @@ function stoneGrain() {
   return t;
 }
 
-function buildFront(f, frames, glass, signs, A) {
+function buildFront(f, frames, rooms, glass, signs, A) {
   const F = frameOf(f), rng = f.rng, w = f.w, h = w / 2;
   const wood = f.style === 'bois';
   const woodCol = wood ? (f.L.bg || rng.pick(WOODS)[0]) : null;
@@ -291,7 +415,8 @@ function buildFront(f, frames, glass, signs, A) {
   const pier = wood ? 0.3 : Math.min(0.45, w * 0.07 + 0.12);
   const g0 = -h + pier, g1 = h - pier;
   const top = 3.3, sill = wood ? 0.62 : 0.14;
-  const dGlass = wood ? 0.06 : 0.05, dFront = wood ? 0.15 : 0.22;
+  // Glass: in the wooden front, or set back 0.25 m into the wall.
+  const dGlass = wood ? 0.06 : -0.25, dFront = wood ? 0.15 : 0.22;
   // The door, where the entrance is.
   const dw = Math.min(1.2, (g1 - g0) * 0.35);
   const de = Math.max(g0 + dw / 2 + 0.05, Math.min(g1 - dw / 2 - 0.05, f.e));
@@ -318,7 +443,11 @@ function buildFront(f, frames, glass, signs, A) {
     // Stone surround: two piers and the lintel, the glazing set back.
     for (const [a, b] of [[-h, g0], [g1, h]]) box(frames, F, a, b, 0, top, 0, dFront, stone);
     box(frames, F, -h, h, top, 4.12, 0, dFront, stone);
-    box(frames, F, g0, g1, 0, sill, 0, 0.1, dark, 'b');
+    box(frames, F, g0, g1, 0, sill, dGlass - 0.02, 0.02, dark, 'b');
+    // The reveal: the wall's thickness round the glazing.
+    box(frames, F, g0 - 0.3, g0, sill, top, dGlass, 0, stone, 'ftb');
+    box(frames, F, g1, g1 + 0.3, sill, top, dGlass, 0, stone, 'ftb');
+    box(frames, F, g0, g1, top, top + 0.3, dGlass, 0, stone, 'flrt');
     if (f.L.panel) {
       box(frames, F, -h + 0.25, h - 0.25, top + 0.12, 3.98, dFront, dFront + 0.06, C(f.L.bg || '#151515'), 'f');
       fascia(signs, F, f, -h + 0.25, h - 0.25, top + 0.12, 3.98, dFront + 0.062, A);
@@ -331,27 +460,66 @@ function buildFront(f, frames, glass, signs, A) {
     }
   }
 
-  // Glazing: panes no wider than 2.4 m, then the door.
+  // The shop behind the glazing: as deep as the building allows (1.5 to
+  // 4.5 m), its trade's display on the back wall.
+  const dIn = Math.min(0, dGlass) - 0.01;
+  let depth = 1.5;
+  for (let k = 1.5; k <= 5.5; k += 0.5) {
+    const x = f.x - f.nx * k, z = f.z - f.nz * k;
+    let inside = true;
+    for (const u of [g0 + 0.3, (g0 + g1) / 2, g1 - 0.3]) if (A.grid.type(x + f.nz * u, z - f.nx * u) !== T.BUILD) inside = false;
+    if (!inside) break;
+    depth = k - 1;
+  }
+  depth = Math.max(1.5, Math.min(4.5, depth));
+  const dBack = dIn - depth, ceil = top + 0.25;
+  f.open = { g0, g1, top, back: dBack };
   const tiles = A.disp.tiles[f.g] || A.disp.tiles.clothes;
   const tile = tiles[Math.floor(rng() * tiles.length)];
-  const flip = rng() < 0.5;
-  const pane = (a, b, v0, v1, door) => {
-    // A piece of the display tile with the pane's proportions (4.8 x 2.4 m).
-    const fw = Math.min(1, (b - a) / 4.8), fh = Math.min(1, (v1 - v0) / 2.6);
-    const ox = rng() * (1 - fw), oy = door ? 0.1 * rng() : 0;
-    const x0 = tile.x + ox * TILE_W, x1 = x0 + fw * TILE_W;
-    const y1 = tile.y + TILE_H - oy * TILE_H, y0 = y1 - fh * TILE_H;
+  {
+    // Back wall: a piece of the display tile with its proportions (4.8 x 2.4 m).
+    const bw = g1 - g0, fw = Math.min(1, bw / 4.8), ox = rng() * (1 - fw);
+    const x0 = tile.x + ox * TILE_W, x1 = x0 + fw * TILE_W, y0 = tile.y, y1 = tile.y + TILE_H;
     const r = A.dUV(x0 + 2, y0 + 2, x1 - 2, y1 - 2);
-    if (flip) [r[0], r[2]] = [r[2], r[0]];
-    face(glass, F, a, b, v0, v1, dGlass, r);
-  };
+    if (rng() < 0.5) [r[0], r[2]] = [r[2], r[0]];
+    face(rooms, F, g0, g1, 0, ceil, dBack, r, [0.95, 0.95, 0.95]);
+    // Floor, ceiling and side walls, facing in.
+    const sw = (kind) => { const q = rng.pick(A.disp.sw[kind]); return A.dUV(q.x, q.y, q.x + q.w, q.y + q.h); };
+    const { P } = F, wallUV = sw('wall'), fl = sw('floor'), ce = sw('ceiling');
+    const uvq = (r2) => [[r2[0], r2[1]], [r2[2], r2[1]], [r2[2], r2[3]], [r2[0], r2[3]]];
+    rooms.quad([P(g0, 0.02, dIn), P(g1, 0.02, dIn), P(g1, 0.02, dBack), P(g0, 0.02, dBack)], [0, 1, 0], uvq(fl), [0.8, 0.8, 0.8]);
+    rooms.quad([P(g0, ceil, dIn), P(g1, ceil, dIn), P(g1, ceil, dBack), P(g0, ceil, dBack)], [0, -1, 0], uvq(ce), [1, 1, 1]);
+    // Side walls: stocked like the back one (another piece of the display,
+    // seen at a slant from the pavement) or bare, with shelves.
+    const stocked = [rng() < 0.8, rng() < 0.8];
+    const sideUV = (k) => {
+      if (!stocked[k]) return wallUV;
+      const t2 = tiles[Math.floor(rng() * tiles.length)], fw2 = Math.min(1, depth / 4.8), x0 = t2.x + rng() * (1 - fw2) * TILE_W;
+      return A.dUV(x0 + 2, t2.y + 2, x0 + fw2 * TILE_W - 2, t2.y + TILE_H - 2);
+    };
+    rooms.quad([P(g0, 0, dIn), P(g0, 0, dBack), P(g0, ceil, dBack), P(g0, ceil, dIn)], F.T, uvq(sideUV(0)), [0.82, 0.82, 0.82]);
+    rooms.quad([P(g1, 0, dIn), P(g1, 0, dBack), P(g1, ceil, dBack), P(g1, ceil, dIn)], F.L, uvq(sideUV(1)), [0.72, 0.72, 0.72]);
+    // Shelves along the bare side walls, a counter at the back.
+    const ceilSw = rng.pick(A.disp.sw.ceiling).flat;
+    const shelfC = wood ? wc : C(rng.pick(['#f2f2f2', '#2b2b2b', '#c9b89a'])), white = A.dUV(ceilSw.x, ceilSw.y, ceilSw.x + ceilSw.w, ceilSw.y + ceilSw.h);
+    if (g1 - g0 > 2.2 && depth > 2) {
+      for (const [a, b, k] of [[g0, g0 + 0.4, 0], [g1 - 0.4, g1, 1]]) {
+        if (stocked[k]) continue;
+        for (const v of [0.6, 1.2, 1.8]) box(rooms, F, a, b, v, v + 0.04, dBack + 0.1, dIn - 0.8, shelfC, '', white);
+      }
+      const cw = Math.min(1.6, (g1 - g0) * 0.3), cu = (g0 + g1) / 2 + (rng() - 0.5) * (g1 - g0 - cw) * 0.6;
+      box(rooms, F, cu - cw / 2, cu + cw / 2, 0, 1.0, dBack + 0.4, dBack + 0.95, shelfC, 'b', white);
+    }
+  }
+  // Glass: panes no wider than 2.4 m, then the door; it only adds reflections.
+  const pane = (a, b, v0, v1) => face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]);
   const runs = [[g0, d0], [d1, g1]].filter(([a, b]) => b - a > 0.3);
   const mull = wood ? 0.07 : 0.05;
   for (const [a, b] of runs) {
     const n = Math.max(1, Math.ceil((b - a) / 2.4));
     for (let i = 0; i < n; i++) {
       const p0 = a + ((b - a) * i) / n, p1 = a + ((b - a) * (i + 1)) / n;
-      pane(p0, p1, sill, top, false);
+      pane(p0, p1, sill, top);
       if (i > 0) box(frames, F, p0 - mull / 2, p0 + mull / 2, sill, top, dGlass, dGlass + 0.06, wc, 'b');
     }
     // Frame round the run of glass.
@@ -360,12 +528,12 @@ function buildFront(f, frames, glass, signs, A) {
   }
   // Door: a glazed leaf (a transom over it on wooden fronts), a push bar.
   const dTop = wood ? top - 0.42 : top;
-  pane(d0, d1, 0.06, dTop - 0.04, true);
-  box(frames, F, d0 - 0.06, d0, 0, top, 0, dGlass + 0.08, wc, 'b');
-  box(frames, F, d1, d1 + 0.06, 0, top, 0, dGlass + 0.08, wc, 'b');
+  pane(d0, d1, 0.06, dTop - 0.04);
+  box(frames, F, d0 - 0.06, d0, 0, top, dGlass - 0.02, dGlass + 0.08, wc, 'b');
+  box(frames, F, d1, d1 + 0.06, 0, top, dGlass - 0.02, dGlass + 0.08, wc, 'b');
   box(frames, F, d0, d1, 0, 0.08, dGlass - 0.02, dGlass + 0.06, wc, 'b');
   box(frames, F, d0, d1, dTop - 0.08, dTop, dGlass, dGlass + 0.07, wc, 'b');
-  if (wood) pane(d0 + 0.04, d1 - 0.04, dTop, top - 0.04, true);
+  if (wood) pane(d0 + 0.04, d1 - 0.04, dTop, top - 0.04);
   const bx = de + dw * 0.3;
   box(frames, F, bx - 0.02, bx + 0.02, 0.85, 1.75, dGlass + 0.04, dGlass + 0.1, C('#b8b8b0'));
 

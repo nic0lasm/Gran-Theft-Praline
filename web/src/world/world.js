@@ -23,6 +23,7 @@ import { buildBackdrop } from './backdrop.js';
 import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
+import { buildSliceGround } from './realShops.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -43,6 +44,7 @@ const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0
 class BuildingBatch {
   constructor() {
     this.groups = [0, 1, 2, 3, 4, 5, 6].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.sliceGround = [];
   }
 
   // p: array of 3 THREE.Vector3; n: outward normal; info: {style, tint, roof, uOff}
@@ -59,11 +61,14 @@ class BuildingBatch {
     const uShop = (v) => along(v) / (BAY_W * SHOP_BAYS);
     const below = clipPoly(p, GROUND_H, true);
     const above = clipPoly(p, GROUND_H, false);
-    if (below.length >= 3) {
+    if (below.length >= 3 && info.glb) {
+      // The slice's ground floor is kept apart: realShops.js cuts the real
+      // shop windows out of it (buildSliceGround).
+      this.sliceGround.push({ poly: below, n, info });
+    } else if (below.length >= 3) {
       // Two shopfront textures, picked per building.
-      const sg = info.glb ? 6 : Math.floor(info.uOff * 10) % 2 ? 5 : 0;
-      // The slice's plain ground floor takes the stone colour of its building.
-      this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], info.glb ? info.tint : [1, 1, 1]);
+      const sg = Math.floor(info.uOff * 10) % 2 ? 5 : 0;
+      this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], [1, 1, 1]);
     }
     if (above.length >= 3) {
       const tint = info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint;
@@ -189,6 +194,8 @@ export class World {
     this.buildMaterials();
     this.buildingMesh = batch.build(this.materials);
     this.scene.add(this.buildingMesh);
+    this.sliceGround = batch.sliceGround;
+    buildSliceGround(this, []);
 
     this.facadeDetail = buildFacadeDetail(this);
 
@@ -825,6 +832,6 @@ export class World {
 
   setNight(n) {
     ROOM_FX.uRoomDay.value = 1 - n;
-    for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 6 : m.userData.nightK || 1.1);
+    for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 6 : m.userData.nightK || 1.1) + (1 - n) * (m.userData.dayGlow || 0);
   }
 }
