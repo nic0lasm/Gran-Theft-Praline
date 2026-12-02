@@ -9,7 +9,7 @@ import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing']);
+export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board']);
 
 // Pedestrian crossings at the traffic lights (world/streetFurniture.js), in
 // 32 m buckets, built once.
@@ -446,6 +446,17 @@ export class Ped {
         this.anim = 'idle';
         break;
       }
+      case 'board': {
+        // Getting on a bus at its stop.
+        const v = this.bus;
+        if (!v || v.dead || !v.ai || v.ai.dwellT <= 0 || this.timer <= 0) { this.state = 'wander'; this.bus = null; this.timer = rand.range(2, 5); break; }
+        this.speed = Math.max(this.walkSpeed || 1.3, 1.3);
+        const D = this.door;
+        this.heading = dampAngle(this.heading, Math.atan2(D.x - this.x, D.z - this.z), 8, dt);
+        if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        if (dist(this.x, this.z, D.x, D.z) < 0.7) this.remove();
+        break;
+      }
       case 'toCross': {
         const X = this.xing;
         if (!X) { this.state = 'wander'; break; }
@@ -680,6 +691,34 @@ export class PedSystem {
       if (tooFar || oldBody) { p.remove(); this.list.splice(i, 1); continue; }
       if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
       p.update(dt);
+    }
+    // Buses at a stop: those waiting there get on, one or two get off.
+    this.busT = (this.busT || 0) - dt;
+    if (this.busT <= 0) {
+      this.busT = 0.5;
+      for (const v of g.vehicles) {
+        const ai = v.ai;
+        if (!v.def.bus || !ai || !ai.stopAt || ai.dwellT <= 0 || dist(v.x, v.z, px, pz) > 100) continue;
+        const c = Math.cos(v.heading), sn = Math.sin(v.heading);
+        const lx = -(v.halfW + 0.35), lz = v.halfL - 1.1; // front door, kerb side
+        const door = { x: v.x + lx * c + lz * sn, z: v.z - lx * sn + lz * c };
+        const stop = ai.stopAt;
+        if (ai.served !== stop) {
+          ai.served = stop;
+          const n = rand() < 0.6 ? 1 + Math.floor(rand() * 2) : 0;
+          for (let k = 0; k < n; k++) {
+            const p = this.spawnCiv(door.x + rand.range(-0.4, 0.4), door.z + rand.range(-0.4, 0.4), {});
+            p.heading = Math.atan2(stop.x - door.x, stop.z - door.z) + rand.range(-0.8, 0.8);
+            p.timer = rand.range(3, 7); p.xingT = 10;
+          }
+        }
+        for (const p of this.list) {
+          if (p.dead || p.cop || p.persistent || p.inVehicle || p.removed || p.state === 'board' || !CALM.has(p.state)) continue;
+          if (p.boardRoll === stop || dist(p.x, p.z, stop.x, stop.z) > 6) continue;
+          p.boardRoll = stop;
+          if (rand() < 0.75) { p.releaseActivity(); p.state = 'board'; p.bus = v; p.door = door; p.timer = 12; }
+        }
+      }
     }
     // Keep pedestrians out of each other a bit (cheap pairwise on near ones).
     const near = this.list.filter((p) => !p.dead && !p.inVehicle && p.state !== 'sit' && Math.abs(p.x - px) < 40 && Math.abs(p.z - pz) < 40);

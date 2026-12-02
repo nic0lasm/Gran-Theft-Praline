@@ -21,6 +21,12 @@ export const CAR_MAT = {
   under: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 1 }),
   liner: new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.95, side: THREE.BackSide }),
 };
+const BUS_MAT = {
+  red: new THREE.MeshStandardMaterial({ color: 0xc8101c, roughness: 0.35, metalness: 0.1 }),
+  skirt: new THREE.MeshStandardMaterial({ color: 0x4a4e52, roughness: 0.5, metalness: 0.2 }),
+  seat: new THREE.MeshStandardMaterial({ color: 0x3a4250, roughness: 0.85 }),
+  pole: new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.35, metalness: 0.3 }),
+};
 
 // French number plate: white, blue band, black characters.
 function plateTexture() {
@@ -52,7 +58,27 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, TAXI_TEX = null;
+let POLICE_TEX = null, TAXI_TEX = null, TCL_TEX = null;
+const BUS_SIGNS = ['C3  GARE ST-PAUL', 'C5  BELLECOUR', '27  PERRACHE', 'C9  HÔTEL DE VILLE', '31  CORDELIERS'];
+const BUS_SIGN_TEX = new Map();
+// Orange LED destination sign.
+function busSignTexture(text) {
+  if (BUS_SIGN_TEX.has(text)) return BUS_SIGN_TEX.get(text);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#050505'; x.fillRect(0, 0, 512, 64);
+  x.fillStyle = '#ffae1a'; x.font = 'bold 40px "Arial Narrow", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 256, 34, 490);
+  // LED dots.
+  x.fillStyle = 'rgba(0,0,0,0.45)';
+  for (let yy = 0; yy < 64; yy += 4) x.fillRect(0, yy, 512, 1);
+  for (let xx = 0; xx < 512; xx += 4) x.fillRect(xx, 0, 1, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  BUS_SIGN_TEX.set(text, t);
+  return t;
+}
 
 // One material for every number plate.
 export function plateMaterial() {
@@ -90,15 +116,105 @@ export function buildCar(def, paintMat, opts = {}) {
   const chassis = new THREE.Group();
   g.add(chassis);
   const paint = [], glass = [], dark = [], trim = [], chrome = [];
-  const R = def.van ? 0.38 : 0.34;
+  const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
+  let busSign = null;
+  const R = def.bus ? 0.5 : def.van ? 0.38 : 0.34;
   const SH = def.van ? null : SHAPES[def.profile] || SHAPES.sedan;
-  const wz = L / 2 - (def.van ? 0.95 : SH.wheelIn);
+  const wz = L / 2 - (def.bus ? 2.8 : def.van ? 0.95 : SH.wheelIn);
+  let wzR = wz; // rear axle (a bus has a longer rear overhang)
   let C = null; // lofted car shape
   const hl = [], tl = [];
   const bottom = 0.3;
 
   let beltY, cab = null;
-  if (def.van) {
+  if (def.bus) {
+    // City bus: a long box with a flat front, glass from the bumper line
+    // to the destination sign, flush side glazing, three double doors on
+    // the kerb side (-x is the right of the direction of travel).
+    C = vanShape(L, W, H, R, { wheelIn: 2.8, wheelInR: 3.45, nose: 0.98, hood: 1.0, hoodL: 0.04, wsL: 0.22, belt: 1.1, cornerF: 0.42, insetF: 0.14, cornerR: 0.3, insetR: 0.1, bowF: 0.08, bowR: 0.04, flat: 0.22 });
+    wzR = C.wzR;
+    const V = C.S, z = C.zOf;
+    beltY = V.belt;
+    paint.push(...loftBody(C, 140, 10));
+    const wsA = z(V.hoodL + 0.004), wsB = z(V.wsL - 0.035);
+    glass.push(topPatch(C, wsB, wsA, (zz) => C.hw(zz) - 0.06, 0.008, 24, 12));
+    cab = { wsBase: [wsA, topY(C, 0, wsA)], wsTop: [wsB, topY(C, 0, wsB)] };
+    const winLo = 1.28, winHi = H - 0.36, zF = z(0.36), zRe = -L / 2 + 0.5;
+    const doors = [[z(1.7), z(0.48)], [-1.0, 0.3], [-4.8, -3.6]];
+    // Spans along the flank between the wheel arches (and the doors on the right).
+    const spans = (s, a0, a1) => {
+      const cuts = [[wz - C.arch - 0.04, wz + C.arch + 0.04], [-wzR - C.arch - 0.04, -wzR + C.arch + 0.04]];
+      if (s < 0) for (const [d0, d1] of doors) cuts.push([d0 - 0.03, d1 + 0.03]);
+      cuts.sort((p, q) => p[0] - q[0]);
+      const out = [];
+      let a = a0;
+      for (const [c0, c1] of cuts) { if (c0 > a && c0 < a1) out.push([a, c0]); a = Math.max(a, c1); }
+      if (a < a1) out.push([a, a1]);
+      return out.filter(([p, q]) => q - p > 0.1);
+    };
+    for (const s of [1, -1]) {
+      glass.push(flankPatch(C, zRe, zF, () => winLo, () => winHi, 0.006, s, 70, 6));
+      // Pillars between the panes, a black band round the glazing.
+      for (let zz = zRe + 1.55; zz < zF - 0.6; zz += 1.55) trim.push(flankSeam(C, zz, winLo, winHi, 0.045, 0.01, s));
+      trim.push(flankLine(C, winHi + 0.02, zRe, zF, 0.05, 0.009, s, 40));
+      // Livery: a red line under the windows, a dark grey skirt.
+      for (const [p, q] of spans(s, -L / 2 + 0.15, L / 2 - 0.2)) {
+        red.push(flankLine(C, winLo - 0.08, p, q, 0.07, 0.007, s, Math.max(3, Math.ceil((q - p) * 3))));
+        skirt.push(flankLine(C, 0.62, p, q, 0.22, 0.006, s, Math.max(3, Math.ceil((q - p) * 3))));
+      }
+      for (const zz of [wz, -wzR]) dark.push(archLiner(C, zz, s * (W / 2 - 0.25), 0.4));
+      if (s < 0) {
+        for (const [d0, d1] of doors) {
+          glass.push(flankPatch(C, d0, d1, () => 0.42, () => winLo, 0.008, s, 6, 4));
+          for (const zz of [d0, (d0 + d1) / 2, d1]) trim.push(flankSeam(C, zz, 0.36, winHi + 0.05, zz === d0 || zz === d1 ? 0.04 : 0.016, 0.012, s));
+          trim.push(flankLine(C, 0.39, d0, d1, 0.04, 0.012, s, 6));
+          trim.push(flankLine(C, winHi + 0.05, d0, d1, 0.05, 0.012, s, 6));
+          // Door handles / push buttons.
+          hl.push(flankLine(C, 1.25, (d0 + d1) / 2 - 0.09, (d0 + d1) / 2 - 0.04, 0.05, 0.016, s, 2));
+        }
+      }
+      // Mirrors on long arms, ahead of the windscreen.
+      const mx = s * (W / 2 - 0.05);
+      dark.push(boxAt(0.035, 0.035, 0.6, mx + s * 0.06, H - 0.42, L / 2 + 0.1, 0.45, s * -0.25, 0));
+      dark.push(boxAt(0.09, 0.42, 0.18, mx + s * 0.14, H - 0.78, L / 2 + 0.34));
+      chrome.push(boxAt(0.07, 0.38, 0.01, mx + s * 0.14, H - 0.78, L / 2 + 0.244));
+    }
+    // Front: bumper, headlamps at the lower corners, the TCL plate, the sign.
+    const xh = C.sideX(L / 2, 0.6);
+    dark.push(faceBand(C, true, 0.43, W * 0.44, 0.15, 0.006));
+    trim.push(cornerStack(C, true, xh - 0.44, xh + 0.1, 0.5, 0.72, 0.0035, 3));
+    hl.push(cornerStack(C, true, xh - 0.41, xh + 0.06, 0.53, 0.69, 0.007, 3));
+    trim.push(faceBand(C, true, 0.86, W * 0.42, 0.05, 0.005));
+    // Rear: window high up, engine grille with slats, tall lamps, bumper.
+    const xr = C.sideX(-L / 2, 1.6), yb0 = C.yBot(-L / 2);
+    glass.push(facePatch(C, false, -xr + 0.2, xr - 0.2, H - 1.0, H - 0.4, 0.006, 4));
+    dark.push(facePatch(C, false, -xr + 0.35, xr - 0.35, 0.62, 1.42, 0.005, 4));
+    for (let yy = 0.7; yy < 1.4; yy += 0.1) trim.push(faceBand(C, false, yy, xr - 0.4, 0.02, 0.009));
+    trim.push(cornerStack(C, false, xr - 0.15, xr + 0.08, 0.55, 1.62, 0.0035, 5));
+    tl.push(cornerStack(C, false, xr - 0.12, xr + 0.05, 0.58, 1.58, 0.007, 5));
+    dark.push(faceBand(C, false, yb0 + 0.12, W * 0.46, 0.16, 0.006));
+    // Roof: air conditioning and the gas tanks' fairing.
+    paint.push(boxAt(1.8, 0.24, 2.6, 0, H + 0.1, 2.4));
+    paint.push(boxAt(2.2, 0.3, 3.4, 0, H + 0.13, -2.6));
+    dark.push(boxAt(1.4, 0.02, 2.0, 0, H + 0.225, 2.4));
+    // Inside, seen through the glass: floor, seat rows, yellow poles, and
+    // the ceiling light strips (lit with the headlamps at night).
+    dark.push(boxAt(W - 0.3, 0.02, L - 1.0, 0, 0.42, -0.2));
+    for (let zz = -L / 2 + 1.0; zz < L / 2 - 2.2; zz += 0.85) {
+      for (const s of [1, -1]) {
+        if (s < 0 && doors.some(([d0, d1]) => zz > d0 - 0.4 && zz < d1 + 0.4)) continue;
+        if (Math.abs(zz - wz) < 0.7 || Math.abs(zz + wzR) < 0.7) continue;
+        seat.push(boxAt(0.9, 0.55, 0.1, s * (W / 2 - 0.62), 1.05, zz, -0.12));
+        seat.push(boxAt(0.9, 0.1, 0.42, s * (W / 2 - 0.62), 0.82, zz + 0.2));
+      }
+    }
+    for (const [d0, d1] of doors) for (const zz of [d0 - 0.2, d1 + 0.2]) pole.push(placed(new THREE.CylinderGeometry(0.02, 0.02, H - 0.5, 6), -(W / 2 - 0.35), (H + 0.4) / 2, zz));
+    for (const s of [1, -1]) pole.push(placed(new THREE.CylinderGeometry(0.018, 0.018, L - 3, 6), s * 0.55, H - 0.38, -0.5, Math.PI / 2, 0, 0));
+    for (const s of [1, -1]) hl.push(boxAt(0.14, 0.015, L - 2.5, s * 0.35, H - 0.3, -0.4));
+    // Destination sign at the top of the windscreen.
+    const ys = H - 0.5, fS = V.hoodL + (ys - V.hood) * (V.wsL - V.hoodL) / (H - V.hood);
+    busSign = { y: ys, z: z(fS) + 0.022, tilt: Math.atan2(V.wsL - V.hoodL, H - V.hood) };
+  } else if (def.van) {
     C = vanShape(L, W, H, R, def.armored ? { nose: 1.05, hood: 1.26, hoodL: 0.66, wsL: 1.62, belt: 1.26 } : {});
     const V = C.S, z = C.zOf, armored = !!def.armored;
     beltY = V.belt;
@@ -254,13 +370,14 @@ export function buildCar(def, paintMat, opts = {}) {
     chassis.add(m);
     return m;
   };
-  const glassMesh = mk(glass, seats ? CAR_MAT.glassSee : CAR_MAT.glass);
-  const parts = [mk(paint, paintMat, true, 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome)].filter(Boolean);
+  const glassMesh = mk(glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
+  const parts = [mk(paint, paintMat, true, def.bus ? 0.5 : 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome),
+    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false)].filter(Boolean);
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
-  const lightY = def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
+  const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
   const head = new THREE.Mesh(mergeGeometries(hl), headMat);
   const tail = new THREE.Mesh(mergeGeometries(tl), tailMat);
   chassis.add(head, tail);
@@ -356,6 +473,19 @@ export function buildCar(def, paintMat, opts = {}) {
     sign.position.set(0, H + 0.1, zr);
     chassis.add(sign);
   }
+  if (busSign) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.62, 0.22), new THREE.MeshBasicMaterial({ map: busSignTexture(BUS_SIGNS[Math.floor(Math.random() * BUS_SIGNS.length)]), color: new THREE.Color(1.5, 1.5, 1.5) }));
+    sign.position.set(0, busSign.y, busSign.z);
+    sign.rotation.x = -busSign.tilt;
+    chassis.add(sign);
+    // TCL on the front panel and both flanks.
+    if (!TCL_TEX) TCL_TEX = textTexture('TCL', null, '#d0101e', 256, 96, 'bold italic 76px Arial, sans-serif');
+    const word = new THREE.MeshBasicMaterial({ map: TCL_TEX, transparent: true, color: 0xbbbbbb });
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.19), word);
+    f.position.set(0, 0.77, L / 2 + 0.012);
+    chassis.add(f);
+    for (const s of [1, -1]) chassis.add(new THREE.Mesh(flankLine(C, 0.96, 0.9, 2.1, 0.42, 0.008, s, 6, true), word));
+  }
   if (def.armored) {
     // The Praline security livery: a pink band along the box.
     const zB = C.zOf(C.S.wsL + 0.42) - 0.12, y = (H + C.S.belt) / 2;
@@ -367,8 +497,8 @@ export function buildCar(def, paintMat, opts = {}) {
   // Wheels.
   const wheels = [], frontWheels = [];
   const wg = wheelGeos(R);
-  const wx = W / 2 - 0.16;
-  for (const [x, z] of [[wx, wz], [-wx, wz], [wx, -wz], [-wx, -wz]]) {
+  const wx = W / 2 - (def.bus ? 0.3 : 0.16);
+  for (const [x, z] of [[wx, wz], [-wx, wz], [wx, -wzR], [-wx, -wzR]]) {
     const holder = new THREE.Group();
     holder.position.set(x, R, z);
     const spin = new THREE.Group();

@@ -107,7 +107,8 @@ const smin = (a, b, k) => (a + b - Math.sqrt((a - b) * (a - b) + k * k)) / 2;
 // windscreen (hood), bottom of the side windows (belt).
 export function vanShape(L, W, H, R, o = {}) {
   const S = { wheelIn: 0.95, nose: 1.08, hood: 1.24, hoodL: 0.62, wsL: 1.58, belt: 1.2, cornerF: 0.5, insetF: 0.16, cornerR: 0.1, insetR: 0.03, bowF: 0.1, bowR: 0.02, ...o };
-  const wz = L / 2 - S.wheelIn, arch = R + 0.085;
+  // (A bus sets its rear axle apart: wheelInR.)
+  const wz = L / 2 - S.wheelIn, wzR = L / 2 - (S.wheelInR ?? S.wheelIn), arch = R + 0.085;
   const m = (H - S.hood) / (S.wsL - S.hoodL);
   const yTop = (z) => {
     const f = L / 2 - z, r = z + L / 2;
@@ -124,7 +125,7 @@ export function vanShape(L, W, H, R, o = {}) {
     let y = 0.34;
     if (f < 0.3) y += 0.1 * Math.pow(1 - f / 0.3, 2);
     if (r < 0.25) y += 0.08 * Math.pow(1 - r / 0.25, 2);
-    for (const c of [wz, -wz]) {
+    for (const c of [wz, -wzR]) {
       const d = Math.abs(z - c);
       if (d < arch) y = Math.max(y, R + Math.sqrt(arch * arch - d * d));
     }
@@ -139,7 +140,9 @@ export function vanShape(L, W, H, R, o = {}) {
   };
   // Flat flanks: the rounding is kept to the last few centimetres.
   // (Measured from the sill, not the arches, so the flank stays one flat sheet.)
-  const ySh = (z) => { const t = yTop(z); return t - Math.max(0.3, 0.5 * (t - 0.34)); };
+  // A bus (flat): straight sides from just above the sill (or the arch,
+  // which then gets a rolled lip) up to a rounded roof edge.
+  const ySh = S.flat ? (z) => yBot(z) + S.flat : (z) => { const t = yTop(z); return t - Math.max(0.3, 0.5 * (t - 0.34)); };
   const NU = 8, NL = 7;
   const sideX = (z, y) => {
     const b = yBot(z), t = yTop(z), s = ySh(z);
@@ -155,7 +158,7 @@ export function vanShape(L, W, H, R, o = {}) {
     return z;
   };
   const zOf = (f) => L / 2 - f;
-  return { L, W, H, S, R, wz, arch, yTop, yBot, hw, ySh, sideX, NU, NL, warpZ, zOf, wsZ: zOf(S.hoodL), rfZ: zOf(S.wsL), van: true };
+  return { L, W, H, S, R, wz, wzR, arch, yTop, yBot, hw, ySh, sideX, NU, NL, warpZ, zOf, wsZ: zOf(S.hoodL), rfZ: zOf(S.wsL), van: true };
 }
 
 // Height of the top surface of the body at (x, z) (bonnet, windscreen, roof).

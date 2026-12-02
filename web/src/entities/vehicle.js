@@ -15,6 +15,7 @@ export const VEHICLE_TYPES = {
   police: { name: 'Police', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 52, accel: 12.5, grip: 9.5, steer: 0.58, health: 1200, cabin: [0.5, 0.05], police: true, profile: 'sedan' },
   taxi: { name: 'Taxi', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 44, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], taxi: true, profile: 'sedan' },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
+  bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
 };
 
@@ -57,7 +58,7 @@ export class Vehicle {
     this.throttle = 0; this.brakeLight = 0;
     this.halfL = def.len / 2; this.halfW = def.wid / 2;
     this.radius = Math.max(def.len, def.wid) / 2;
-    this.paint = paint ?? (def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.armored ? 0x8a8f94 : rand.pick(PAINTS));
+    this.paint = paint ?? (def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : rand.pick(PAINTS));
     this.buildModel();
     this.sync();
   }
@@ -75,7 +76,7 @@ export class Vehicle {
     this.lightA = m.lightA;
     this.lightB = m.lightB;
     this.wheels = m.wheels;
-    this.wheelR = m.wheelR || (d.van ? 0.38 : 0.34);
+    this.wheelR = m.wheelR || (d.bus ? 0.5 : d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];

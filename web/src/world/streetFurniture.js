@@ -115,7 +115,7 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [] };
+  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
 
   // Placers, shared by the curb scan and by real data. ry turns the item's
@@ -254,6 +254,24 @@ export function buildStreetFurniture(world) {
     crossings.push({ i, ax, az, bx, bz, w, k, dx, dz, nx, nz });
     take(ax, az, 1); take(bx, bz, 1);
   });
+
+  // Bus shelters on the wide sidewalks of the wide streets, ~170 m apart,
+  // set back from the curb with their open side to the road.
+  {
+    const runR = (x, z, dx, dz, max) => { let k = 0; while (k < max && g.type(x + dx * k, z + dz * k) === T.ROAD) k++; return k; };
+    for (const c of curbs) {
+      if (c.sw < 4.6 || !free(c.x, c.z, 4)) continue;
+      const wR = runR(c.x + c.nx, c.z + c.nz, c.nx, c.nz, 40);
+      if (wR < 9 || wR >= 40) continue;
+      // The sidewalk runs straight here for the shelter's length.
+      const tx = c.nz, tz = -c.nx;
+      let ok = true;
+      for (const k of [-3, -1.5, 1.5, 3]) if (g.type(c.x + tx * k, c.z + tz * k) === T.ROAD || g.type(c.x + tx * k + c.nx, c.z + tz * k + c.nz) !== T.ROAD) ok = false;
+      if (!ok || L.shelter.some((o) => (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 170 * 170)) continue;
+      add(L.shelter, c.x - c.nx * 1.4, c.z - c.nz * 1.4, Math.atan2(c.nx, c.nz), { cx: c.x, cz: c.z, poster: Math.floor(rng() * POSTERS.length) });
+      take(c.x, c.z, 4);
+    }
+  }
 
   const zone = (x, z, f) => Math.sin(x * 0.061 * f + 1.7) * Math.cos(z * 0.047 * f - 0.3) + Math.sin((x + z) * 0.013 * f) * 0.5;
   for (const c of curbs) {
@@ -427,6 +445,7 @@ export function buildStreetFurniture(world) {
     const mat = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.15 });
     mat.userData.nightK = 0.9;
     night.push(mat);
+    mat.userData.poster = k;
     const face = new THREE.PlaneGeometry(1.16, 1.74);
     const faces = mergeUV([P(face, 0, 1.27, 0.115), P(face, 0, 1.27, -0.115, 0, Math.PI)]);
     inst(faces, mat, L.mupi.filter((m) => m.poster === k));
@@ -477,6 +496,40 @@ export function buildStreetFurniture(world) {
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2) });
     return inst(lamp(k), mat, L.signal, { color: () => new THREE.Color(0, 0, 0), shadow: false });
   });
+  // Bus shelters: posts, roof and bench in grey metal, glass back and side,
+  // a lit advertising panel at one end, the stop's pole with the TCL plate.
+  if (L.shelter.length) {
+    const metal = new THREE.MeshStandardMaterial({ color: 0x5c6166, roughness: 0.4, metalness: 0.6 });
+    const sp = [];
+    for (const x of [-1.9, 1.9]) for (const z of [-0.6, 0.5]) sp.push(box(0.07, 2.4, 0.07, x, 1.2, z));
+    sp.push(box(4.1, 0.08, 1.5, 0, 2.44, -0.05), box(4.1, 0.16, 0.06, 0, 2.36, 0.68));
+    sp.push(box(1.7, 0.05, 0.36, 0.2, 0.47, -0.38), box(0.05, 0.45, 0.3, -0.55, 0.23, -0.4), box(0.05, 0.45, 0.3, 0.95, 0.23, -0.4));
+    sp.push(cyl(0.035, 0.035, 2.8, 2.35, 1.4, 0.45, 8));
+    inst(merge(sp), metal, L.shelter);
+    const glassM = new THREE.MeshStandardMaterial({ color: 0xcfe1e6, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.22, depthWrite: false });
+    inst(merge([box(3.7, 2.0, 0.02, 0, 1.25, -0.6), box(0.02, 2.0, 1.0, 1.9, 1.25, -0.05)]), glassM, L.shelter, { shadow: false });
+    inst(merge([box(0.16, 1.8, 1.25, -1.95, 1.25, -0.05)]), metal, L.shelter);
+    // The panel's two posters (the same lit poster materials as the panels).
+    const adFace = new THREE.PlaneGeometry(1.1, 1.62);
+    const adFaces = mergeUV([P(adFace.clone(), -1.95 + 0.085, 1.25, -0.05, 0, Math.PI / 2), P(adFace.clone(), -1.95 - 0.085, 1.25, -0.05, 0, -Math.PI / 2)]);
+    for (const mat of night) inst(adFaces, mat, L.shelter.filter((sh) => sh.poster === mat.userData.poster));
+    const tc = document.createElement('canvas');
+    tc.width = 128; tc.height = 160;
+    const t2 = tc.getContext('2d');
+    t2.fillStyle = '#f4f4f2'; t2.fillRect(0, 0, 128, 160);
+    t2.fillStyle = '#d0101e'; t2.fillRect(0, 0, 128, 56);
+    t2.fillStyle = '#ffffff'; t2.font = 'bold italic 44px Arial, sans-serif'; t2.textAlign = 'center'; t2.fillText('TCL', 64, 44);
+    t2.fillStyle = '#222'; t2.font = 'bold 22px Arial, sans-serif'; t2.fillText('ARRÊT', 64, 88);
+    t2.fillStyle = '#d0101e'; for (let k = 0; k < 3; k++) t2.fillRect(14 + k * 36, 108, 28, 28);
+    t2.fillStyle = '#fff'; t2.font = 'bold 15px Arial, sans-serif'; ['C3', 'C5', '27'].forEach((l, k) => t2.fillText(l, 28 + k * 36, 128));
+    const plate = new THREE.CanvasTexture(tc);
+    plate.colorSpace = THREE.SRGBColorSpace;
+    const plateGeo = new THREE.BoxGeometry(0.46, 0.58, 0.04);
+    plateGeo.translate(2.35, 2.55, 0.45);
+    inst(plateGeo, new THREE.MeshStandardMaterial({ map: plate, roughness: 0.5 }), L.shelter);
+    // People wait on the bench (systems/peds.js sits them down).
+    world.benches = (world.benches || []).concat(L.shelter.map((s) => ({ x: s.x - 0.38 * Math.sin(s.ry) + 0.2 * Math.cos(s.ry), z: s.z - 0.38 * Math.cos(s.ry) - 0.2 * Math.sin(s.ry), ry: s.ry, shelter: s })));
+  }
   // Public toilets: a rounded grey-green cabin with a sliding door.
   inst(merge([box(2.4, 2.3, 1.6, 0, 1.15, 0), cyl(0.8, 0.8, 2.3, -1.2, 1.15, 0, 16), cyl(0.8, 0.8, 2.3, 1.2, 1.15, 0, 16), box(3.9, 0.1, 1.8, 0, 2.35, 0)]), new THREE.MeshStandardMaterial({ color: 0x5f6e66, roughness: 0.5, metalness: 0.3 }), L.toilet);
   inst(merge([box(0.95, 1.95, 0.03, 0.3, 0.98, 0.81)]), new THREE.MeshStandardMaterial({ color: 0xb7bcb8, roughness: 0.35, metalness: 0.6 }), L.toilet);
@@ -548,6 +601,7 @@ export function buildStreetFurniture(world) {
     items: L,
     update(time) { updateSignals(time); },
     crossings,
+    shelters: L.shelter,
     // What a traffic light shows now (drivers obey it): 0 red, 1 amber, 2 green.
     signalState(i) { return signalAt(L.signal[i], sigTime); },
     // Seconds before that light changes.

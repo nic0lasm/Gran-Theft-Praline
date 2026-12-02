@@ -45,6 +45,26 @@ export class Driver {
     this.target = null;
     this.redT = 0; // waiting at a red light
     this.goT = 0; // reaction time once it turns green
+    this.stopAt = null; // bus: the shelter it is serving
+    this.dwellT = 0;
+    this.lastStop = null;
+  }
+
+  // Bus: the next shelter on the right within 30 m, and how far the bus can
+  // still roll to bring its front door level with it.
+  busStopAhead(game, fx, fz) {
+    const v = this.v, list = game.world.furniture && game.world.furniture.shelters;
+    if (!list) return null;
+    const rx = -fz, rz = fx;
+    for (const s of list) {
+      if (s === this.lastStop) continue;
+      const dx = s.x - v.x, dz = s.z - v.z;
+      const along = dx * fx + dz * fz, side = dx * rx + dz * rz;
+      if (along < v.halfL - 3 || along > v.halfL + 30 || side < 2 || side > 9) continue;
+      if (Math.sin(s.ry) * rx + Math.cos(s.ry) * rz > -0.7) continue;
+      return { s, room: along - (v.halfL - 1.1) };
+    }
+    return null;
   }
 
   // Distance to a red (or amber, with room to stop) light ahead, or
@@ -141,16 +161,30 @@ export class Driver {
       if (free < 10) target = Math.min(target, free * 0.6);
       if (this.mode !== 'panic' && this.mode !== 'flee') {
         let blockD = Infinity, blocker = null;
-        const check = (x, z, w, obj) => {
+        const check = (x, z, w, obj, ext = 0) => {
           const dx = x - v.x, dz = z - v.z;
           const along = dx * fx + dz * fz;
-          if (along < 0 || along > 16) return;
+          if (along < 0 || along > 16 + ext) return;
           const lat = Math.abs(dx * fz - dz * fx);
           if (lat < w && along < blockD) { blockD = along; blocker = obj; }
         };
-        for (const o of game.vehicles) if (o !== v) check(o.x, o.z, 1.9, o);
+        for (const o of game.vehicles) if (o !== v) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
         for (const p of game.peds.list) if (!p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
         if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
+        // Bus stops: pull up at the shelter, doors open a few seconds.
+        if (v.def.bus && this.mode === 'cruise') {
+          if (this.dwellT > 0) {
+            this.dwellT -= dt;
+            target = 0;
+            if (this.dwellT <= 0) { this.lastStop = this.stopAt; this.stopAt = null; }
+          } else {
+            const b = this.busStopAhead(game, fx, fz);
+            if (b) {
+              target = Math.min(target, b.room < 0.4 ? 0 : Math.sqrt(5 * b.room));
+              if (b.room < 1 && v.speed < 0.3) { this.stopAt = b.s; this.dwellT = rand.range(7, 11); }
+            }
+          }
+        }
         // Traffic lights: stop at the line, before the zebra behind the light.
         const red = this.mode === 'cruise' && !v.mission ? this.redLightAhead(game, fx, fz) : Infinity;
         if (red < Infinity) {
@@ -165,7 +199,9 @@ export class Driver {
           else this.redT = 0;
         }
         if (blocker) {
-          target = Math.min(target, Math.max(0, (blockD - v.halfL - 3) * 0.8));
+          // (Measured to the blocker's end: a bus ahead is 12 m long.)
+          const gap = blocker.halfL !== undefined ? blocker.halfL + 1.2 : 3;
+          target = Math.min(target, Math.max(0, (blockD - v.halfL - gap) * 0.8));
           if ((blocker === game.player || blocker === game.player.vehicle) && blockD < 8 && this.hornCd <= 0 && v.speed < 1) {
             this.hornCd = rand.range(3, 6);
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
@@ -232,8 +268,8 @@ export class TrafficSystem {
     const rd = g.grid.rayDistance(x, z, rx, rz, 8, 0.5, (t) => t !== T.ROAD);
     if (rd > 2.5) { v.x += rx * (rd - 2.2); v.z += rz * (rd - 2.2); }
     if (v.samplePoints().some((p) => g.grid.blocked(p.x, p.z))) return null;
-    if (g.vehicles.some((o) => dist(o.x, o.z, v.x, v.z) < 7)) return null;
-    v.ai = new Driver(v);
+    if (g.vehicles.some((o) => dist(o.x, o.z, v.x, v.z) < (v.def.bus || o.def.bus ? 13 : 7))) return null;
+    v.ai = new Driver(v, v.def.bus ? { cruise: rand.range(8, 10) } : {});
     const driver = new Ped(g, v.x, v.z);
     driver.inVehicle = v;
     v.driver = driver;
@@ -290,13 +326,16 @@ export class TrafficSystem {
     this.spawnCd -= dt;
     if (count < target && this.spawnCd <= 0) {
       this.spawnCd = 0.25;
+      // A few TCL buses on the wide streets.
+      const buses = g.vehicles.reduce((n, v) => n + (v.def.bus && v.ai ? 1 : 0), 0);
+      const wantBus = buses < 3 && rand() < 0.3;
       for (let tries = 0; tries < 10; tries++) {
         const a = rand() * Math.PI * 2, r = rand.range(60, 150);
         const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
-        if (g.grid.type(x, z) !== T.ROAD || g.grid.distE(x, z) < 2) continue;
+        if (g.grid.type(x, z) !== T.ROAD || g.grid.distE(x, z) < (wantBus ? 4.5 : 2)) continue;
         const cam = g.camera.position;
         if (r < 100 && g.grid.lineOfSight(cam.x, cam.z, x, z)) continue;
-        if (this.spawnTraffic(x, z)) break;
+        if (this.spawnTraffic(x, z, wantBus ? 'bus' : null)) break;
       }
     }
     for (const v of g.vehicles) {
