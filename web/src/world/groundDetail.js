@@ -18,12 +18,29 @@ function canvas(w, h) {
 }
 
 // Each tile is a modulator around mid grey (0.5 = no change).
+// Asphalt: a dark binder with the aggregate showing through, small light
+// stones packed side by side (each a little warm or cool, a few white),
+// open pores between them, then patched repairs and a few cracks. The
+// stones are what catch the light (the normal map is derived from the
+// brightness: light = raised), not the pores.
 function drawAsphalt(x, ox, oy, r) {
-  x.fillStyle = '#808080'; x.fillRect(ox, oy, TILE, TILE);
-  for (let k = 0; k < 26000; k++) {
-    const v = 90 + Math.floor(r() * 90);
+  x.fillStyle = '#646464'; x.fillRect(ox, oy, TILE, TILE);
+  for (let k = 0; k < 52000; k++) {
+    const v = 112 + r() * 82, t = (r() - 0.5) * 14, w = 1 + r() * 2.2, h = 1 + r() * 2.2;
+    x.fillStyle = `rgb(${Math.round(v + t)},${Math.round(v)},${Math.round(v - t * 0.8)})`;
+    const px = ox + r() * (TILE - 3), py = oy + r() * (TILE - 3);
+    x.fillRect(px, py, w, h);
+    if (r() < 0.5) x.fillRect(px + (r() - 0.5) * 2, py + (r() - 0.5) * 2, w * 0.7, h * 0.7);
+  }
+  for (let k = 0; k < 1800; k++) {
+    const v = 200 + r() * 40;
+    x.fillStyle = `rgb(${v},${v},${v - 6})`;
+    x.fillRect(ox + r() * (TILE - 2), oy + r() * (TILE - 2), 1 + r(), 1 + r());
+  }
+  for (let k = 0; k < 15000; k++) {
+    const v = 44 + Math.floor(r() * 30);
     x.fillStyle = `rgb(${v},${v},${v})`;
-    x.fillRect(ox + r() * TILE, oy + r() * TILE, 1 + r() * 2, 1 + r() * 2);
+    x.fillRect(ox + r() * (TILE - 2), oy + r() * (TILE - 2), 1 + r() * 1.2, 1 + r() * 1.2);
   }
   // Patches and repairs, a few cracks.
   for (let k = 0; k < 10; k++) {
@@ -356,6 +373,7 @@ export function applyGroundDetail(material, grid, T) {
           }
         } else if (gdK < 0.5) {
           float de = -gdD.y; // metres from the curb, on the carriageway
+          gdGN = 0.6; // (rolled flat: the stones show, they do not stand up)
           // Gutter: dirt, a darker band of paving setts along the curb.
           float gut = smoothstep(0.55, 0.15, de);
           diffuseColor.rgb *= 1.0 - 0.22 * gut * (0.6 + 0.4 * gdNoise(vGWorld.xz * 2.1));
@@ -388,6 +406,14 @@ export function applyGroundDetail(material, grid, T) {
             vec2 gx = vec2(gdDistAt(vGWorld.xz + vec2(0.5, 0.0)).y - gdDistAt(vGWorld.xz - vec2(0.5, 0.0)).y,
                            gdDistAt(vGWorld.xz + vec2(0.0, 0.5)).y - gdDistAt(vGWorld.xz - vec2(0.0, 0.5)).y);
             if (dot(gx, gx) > 0.01) {
+              // The curb's face, about 12 cm high, seen from above as a band
+              // on the road side of the line, turned towards the road: lit
+              // when the sun comes from the street, dark when it does not.
+              vec2 cn = -normalize(gx);
+              float face = smoothstep(0.13, 0.09, de) * smoothstep(-0.01, 0.015, de);
+              gdTilt = mix(gdTilt, vec2(cn.x, -cn.y) * 2.2, face);
+              gdGN *= 1.0 - 0.8 * face;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.186, 0.178) * (0.8 + 0.3 * gdMacro), face * 0.9);
               vec2 tn = normalize(vec2(gx.y, -gx.x));
               float along = dot(vGWorld.xz, tn);
               float slot = fract(along / 21.0);
@@ -492,7 +518,7 @@ export function applyGroundDetail(material, grid, T) {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
           if (gdFine > 0.0) gdN.xy += (gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
           if (gdAsph > 0.0) gdN = mix(gdN, gdSample(tDetailN, vGWorld.xz, 0.0, 3.2).xyz * 2.0 - 1.0, gdAsph * 0.8);
-          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN;
+          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN * (1.0 - 0.75 * gdIron);
           gdN.xy += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
           if (uRain > 0.01 && gdW > 0.05) {
@@ -505,7 +531,7 @@ export function applyGroundDetail(material, grid, T) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = gdK < 0.5 ? 0.82 : gdK < 1.5 ? mix(0.72, 0.86, gdAsph) : 0.95;
         roughnessFactor += (gdC.r - 0.5) * 0.3 * gdFade + gdRough;
-        roughnessFactor = mix(roughnessFactor, 0.5, gdIron);
+        roughnessFactor = mix(roughnessFactor, 0.62, gdIron);
         roughnessFactor = mix(roughnessFactor, gdK > 2.5 ? 0.7 : 0.3 + (gdC.r - 0.5) * 0.2, gdW);
         roughnessFactor = mix(roughnessFactor, uReflOn > 0.5 ? 0.3 : 0.05, gdPud);`)
       .replace('#include <opaque_fragment>', `
