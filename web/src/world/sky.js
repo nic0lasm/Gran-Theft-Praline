@@ -68,7 +68,7 @@ export class Sky {
           }
           if (night > 0.5 && overcast < 0.9) {
             float st = hash(floor(d*400.0));
-            col += vec3(step(0.9975, st)) * (night-0.5) * 1.6 * smoothstep(0.05,0.3,d.y) * (1.0 - overcast);
+            col += vec3(step(0.9991, st) * (0.35 + 0.65 * fract(st * 977.0))) * (night-0.5) * 1.6 * smoothstep(0.12,0.45,d.y) * (1.0 - overcast);
           }
           col = mix(col, ground, smoothstep(0.0, 0.12, -d.y));
           // As a light source the blue is half as deep: the sky's display
@@ -128,7 +128,9 @@ export class Sky {
     this.moon.target.position.set(fx, 0, fz);
 
     const dayTop = new THREE.Color(0x4f86c9), dayHor = new THREE.Color(0xcfe0ee);
-    const dusk = new THREE.Color(0xf29a62), nightTop = new THREE.Color(0x070b18), nightHor = new THREE.Color(0x26222e);
+    // A city night: the sky over Lyon glows with its own lamps, brownish-orange
+    // low down, dark grey-blue overhead, and only the brightest stars show.
+    const dusk = new THREE.Color(0xf29a62), nightTop = new THREE.Color(0x080b12), nightHor = new THREE.Color(0x2c2623);
     const top = nightTop.clone().lerp(dayTop, day);
     const hor = nightHor.clone().lerp(dayHor, day).lerp(dusk, golden * 0.7 * (1 - oc * 0.7));
     // Overcast: the blue drains into a low grey ceiling.
@@ -144,7 +146,7 @@ export class Sky {
     this.uniforms.night.value = this.night;
     this.uniforms.time.value += dt * 60;
     this.uniforms.ground.value.copy(new THREE.Color(0x0c0c10).lerp(new THREE.Color(0x5a554c), day));
-    this.uniforms.cloudCol.value.copy(new THREE.Color(0x1a1c26).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5 * (1 - oc));
+    this.uniforms.cloudCol.value.copy(new THREE.Color(0x272320).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5 * (1 - oc));
     this.uniforms.cloudCol.value.lerp(new THREE.Color(0x231d19).lerp(new THREE.Color(0x8e939a), day), oc * 0.8);
     this.uniforms.overcast.value = oc;
     this.uniforms.flash.value = this.flash;

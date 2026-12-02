@@ -30,6 +30,7 @@ import { PigeonSystem } from './systems/pigeons.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
+import { useNeutralToneMapping } from './render/toneMap.js';
 import { LampHalos } from './render/lampHalos.js';
 import { T } from './world/grid.js';
 import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
@@ -55,8 +56,9 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Khronos PBR Neutral: keeps the colours of paint, brick and foliage as
-    // a camera would, where ACES shifts hues and washes out the sky.
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    // a camera would, where ACES shifts hues and washes out the sky (with a
+    // toe that keeps the hue of dark colours: render/toneMap.js).
+    useNeutralToneMapping(this.renderer);
     this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
