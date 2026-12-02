@@ -41,6 +41,7 @@ import { buildWindowDecor } from './windowDecor.js';
 import { buildDoorStickers } from './doorStickers.js';
 import { addAlarms } from './alarms.js';
 import { addShopLamps } from './shopLamps.js';
+import { CROSS, buildLedSigns } from './ledSigns.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 import { CHAINS } from './chains.js';
@@ -305,6 +306,8 @@ export function buildRealShops(world, doors = [], own = []) {
   world.alarms = addAlarms(frames, fronts, plan.numbers);
   // Gooseneck lamps over the traditional fascias (shopLamps.js).
   world.shopLamps = addShopLamps(frames, fronts, plan.plates);
+  // The pharmacies' LED crosses (ledSigns.js).
+  world.ledSigns = buildLedSigns(fronts);
 
   // Materials.
   const grain = stoneGrain();
@@ -347,6 +350,7 @@ export function buildRealShops(world, doors = [], own = []) {
   }
   group.add(entrances);
   group.add(world.shopLamps.group);
+  group.add(world.ledSigns.group);
   // The street's grime at the foot of the walls (footGrime.js).
   group.add(buildFootGrime(world, walls, fronts, plan.doors));
   // Roller shutters, down while the shop is shut, awnings out while it is
@@ -691,9 +695,37 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     }
     return bh;
   };
-  if (blade) {
-    const r = A.blades[blade], bw = blade === 'croix' ? 0.75 : blade === 'carotte' ? 0.45 : 0.5;
-    const u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55, dd0 = blade === 'hotel' ? 0.7 : 0.25; // (a hotel's clears the balcony)
+  if (blade === 'croix') {
+    // The pharmacy's cross: a metal body square to the wall, its faces of
+    // green LEDs drawn by ledSigns.js.
+    const { size: S, arm: a, thick: t } = CROSS, u = h - 0.35, v0 = 3.5, dd0 = 0.3, body = C('#3a3d40');
+    box(frames, F, u - t / 2, u + t / 2, v0, v0 + S, dd0 + (S - a) / 2, dd0 + (S + a) / 2, body, 'lr');
+    box(frames, F, u - t / 2, u + t / 2, v0 + (S - a) / 2, v0 + (S + a) / 2, dd0, dd0 + S, body, 'lr');
+    box(frames, F, u - 0.025, u + 0.025, v0 + S / 2 - 0.04, v0 + S / 2 + 0.04, 0, dd0, C('#2b2b2b'));
+    box(frames, F, u - 0.06, u + 0.06, v0 + S / 2 - 0.12, v0 + S / 2 + 0.12, 0, 0.03, C('#2b2b2b'));
+    f.led = { u, v0, dd0 };
+    f.signU = u;
+  } else if (blade === 'carotte') {
+    // The tobacconist's "carotte": a red spindle, lettered both sides, its
+    // edges in the frames.
+    const r = A.blades.carotte, bw = 0.45, bh = bw * (r.h / r.w), u = h - 0.35, v0 = 3.5, dd0 = 0.28, t = 0.16;
+    const red = C('#b3201f'), { P } = F;
+    const out = [[dd0 + bw / 2, v0 + bh], [dd0 + bw, v0 + bh * 0.8], [dd0 + bw, v0 + bh * 0.2], [dd0 + bw / 2, v0], [dd0, v0 + bh * 0.2], [dd0, v0 + bh * 0.8]];
+    for (let i = 0; i < 6; i++) {
+      const [d0, y0] = out[i], [d1, y1] = out[(i + 1) % 6];
+      const ln = Math.hypot(d1 - d0, y1 - y0), nd = -(y1 - y0) / ln, ny = (d1 - d0) / ln; // outward (the outline runs clockwise)
+      const nrm = [F.N[0] * nd, ny, F.N[2] * nd];
+      frames.quad([P(u - t / 2, y0, d0), P(u + t / 2, y0, d0), P(u + t / 2, y1, d1), P(u - t / 2, y1, d1)], nrm, [[0, 0], [0.1, 0], [0.1, ln], [0, ln]], red);
+    }
+    const uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h);
+    for (const [n, du, a, b] of [[F.T, t / 2 + 0.002, uv[2], uv[0]], [F.L, -t / 2 - 0.002, uv[0], uv[2]]]) {
+      signs.quad([P(u + du, v0, dd0), P(u + du, v0, dd0 + bw), P(u + du, v0 + bh, dd0 + bw), P(u + du, v0 + bh, dd0)], n, [[a, uv[1]], [b, uv[1]], [b, uv[3]], [a, uv[3]]], [1, 1, 1]);
+    }
+    box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
+    f.signU = u;
+  } else if (blade) {
+    const r = A.blades[blade], bw = 0.5;
+    const u = h - 0.35, v0 = 4.6, dd0 = 0.7; // (a hotel's clears the balcony)
     const bh = projecting(r, bw, u, v0, dd0);
     box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
     f.signU = u;
