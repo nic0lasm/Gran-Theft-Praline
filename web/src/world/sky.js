@@ -36,6 +36,7 @@ export class Sky {
       cloudCol: { value: new THREE.Color(1, 1, 1) },
       overcast: { value: 0 },
       flash: { value: 0 },
+      envLight: { value: 0 }, // 1 while captured as the light of the scene (graphics.js)
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -43,7 +44,7 @@ export class Sky {
       depthWrite: false,
       fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; uniform float time; uniform vec3 ground; uniform vec3 cloudCol; uniform float overcast; uniform float flash; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; uniform float night; uniform float time; uniform vec3 ground; uniform vec3 cloudCol; uniform float overcast; uniform float flash; uniform float envLight; varying vec3 vDir;
         float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -70,6 +71,10 @@ export class Sky {
             col += vec3(step(0.9975, st)) * (night-0.5) * 1.6 * smoothstep(0.05,0.3,d.y) * (1.0 - overcast);
           }
           col = mix(col, ground, smoothstep(0.0, 0.12, -d.y));
+          // As a light source the blue is half as deep: the sky's display
+          // colour is a photograph's, but its light (zenith about 1:1.8:3
+          // in linear red:green:blue) would otherwise turn the shade navy.
+          col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.0 - 0.5 * envLight);
           gl_FragColor = vec4(col, 1.0);
         }`,
     });

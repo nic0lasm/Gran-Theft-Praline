@@ -1,6 +1,7 @@
 // Rendering pipeline: image-based lighting captured from the live sky,
-// multisampled HDR render, ambient occlusion (ultra), bloom (lamps, neon
-// signs, the big wheel), and a light colour grade with a vignette.
+// multisampled HDR render, ambient occlusion (ultra), eye adaptation
+// (exposure.js), bloom (lamps, neon signs, the big wheel), and a light
+// colour grade with a vignette.
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -9,6 +10,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { ExposurePass } from './exposure.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -43,6 +45,9 @@ class CityAOPass extends GTAOPass {
   setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
 }
 
+// Eye adaptation reference levels (mean log luminance of the metered frame).
+const EXPO_REF = { day: -1.6, night: -3.05, room: -2.45 };
+
 const _v2 = new THREE.Vector2(), _cp = new THREE.Vector3(), _look = new THREE.Vector3(), _rot = new THREE.Matrix4();
 const _plane = new THREE.Plane(), _up = new THREE.Vector3(0, 1, 0), _clip = new THREE.Vector4(), _q4 = new THREE.Vector4();
 
@@ -53,6 +58,8 @@ const _plane = new THREE.Plane(), _up = new THREE.Vector3(0, 1, 0), _clip = new 
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
+    tExpo: { value: null },
+    uExpoOn: { value: 0 },
     vignette: { value: 0.28 },
     saturation: { value: 1.12 },
     contrast: { value: 1.06 },
@@ -62,7 +69,7 @@ const GradeShader = {
     uTime: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette; uniform float saturation; uniform float contrast; uniform float warm;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tExpo; uniform float uExpoOn; uniform float vignette; uniform float saturation; uniform float contrast; uniform float warm;
     uniform float grain; uniform float aberration; uniform float uTime; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
@@ -74,9 +81,14 @@ const GradeShader = {
       vec2 off = d * aberration * r2 * 4.0;
       col.r = texture2D(tDiffuse, vUv + off).r;
       col.b = texture2D(tDiffuse, vUv - off).b;
+      // Eye adaptation (exposure.js), in log units.
+      col *= exp(texture2D(tExpo, vec2(0.5)).r * uExpoOn);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, saturation);
-      col = (col - 0.18) * contrast + 0.18;
+      // Contrast as a power curve about mid grey: a straight line about it
+      // pushed the deep shade below zero, so its red was clipped to black
+      // and shaded streets came out navy blue.
+      col = 0.18 * pow(max(col, 0.0) / 0.18, vec3(contrast));
       // Split toning: cool shadows, warm highlights.
       float hl = smoothstep(0.05, 0.9, l);
       col *= mix(vec3(0.97, 0.995, 1.04), vec3(1.0 + warm * 2.0, 1.0, 1.0 - warm * 2.2), hl);
@@ -133,6 +145,7 @@ export class Graphics {
     scene.matrixWorldAutoUpdate = false;
     // The renderer's counters add up over the whole frame (every pass).
     renderer.info.autoReset = false;
+    this.expoOn = 1; // eye adaptation (haute, ultra)
     this.scale = 1; // resolution factor in automatic mode
     this.slowT = 0; this.fastT = 0; this.sampleT = 0; this.sampleN = 0; this.adaptCd = 0; this.retries = 0;
     let q = 'auto';
@@ -171,7 +184,7 @@ export class Graphics {
     sc.left = sc.bottom = high ? -95 : -70;
     sc.right = sc.top = high ? 95 : 70;
     sc.updateProjectionMatrix();
-    if (this.composer) { this.composer.dispose(); this.composer = null; }
+    if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.composer = null; }
     if (high) this.buildComposer();
   }
 
@@ -193,9 +206,13 @@ export class Graphics {
       composer.addPass(ao);
       this.ao = ao;
     }
+    // Metered on the lit frame, before the bloom adds its haloes.
+    this.expo = new ExposurePass();
+    composer.addPass(this.expo);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.35, 0.5, 0.92);
     composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
+    this.expo.out = this.grade.uniforms.tExpo;
     composer.addPass(this.grade);
     composer.addPass(new OutputPass());
     this.composer = composer;
@@ -253,7 +270,9 @@ export class Graphics {
     this.lastEnvHour = hour;
     this.lastEnvOc = this.sky.overcast;
     this.envDome.position.set(0, 0, 0);
+    this.sky.uniforms.envLight.value = 1;
     const rt = this.pmrem.fromScene(this.envScene, 0, 0.1, 2000);
+    this.sky.uniforms.envLight.value = 0;
     if (this.envRT) this.envRT.dispose();
     this.envRT = rt;
     if (!this.probeEnv) this.scene.environment = rt.texture;
@@ -294,7 +313,9 @@ export class Graphics {
     const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
     r.setRenderTarget(this.probeRT, this.probeFace);
+    this.sky.uniforms.envLight.value = 1;
     r.render(this.scene, pc.children[this.probeFace]);
+    this.sky.uniforms.envLight.value = 0;
     r.setRenderTarget(prevRT);
     r.shadowMap.autoUpdate = prevShadow;
     for (const o of hidden) o.visible = o.userData.wasVisible;
@@ -387,6 +408,14 @@ export class Graphics {
       this.grade.uniforms.saturation.value = 1.02 - this.sky.overcast * 0.16;
       this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 100;
       this.grade.uniforms.grain.value = interior ? 0.03 : 0.03 + night * 0.03;
+      // Eye adaptation: the reference level is what a sunlit street, a
+      // lamp-lit night or a lit room meter at, so those keep their look.
+      const eu = this.expo.adapt.material.uniforms;
+      eu.uRef.value = interior ? EXPO_REF.room : EXPO_REF.day + (EXPO_REF.night - EXPO_REF.day) * night;
+      // (A depot with its power cut stays dark: the eye opens only a little.)
+      eu.uRange.value.set(-0.5, interior === 'dark' ? 0.4 : 1.1 - 0.75 * night);
+      this.expo.dt = dt;
+      this.grade.uniforms.uExpoOn.value = this.expoOn;
       this.composer.render(dt);
     } else {
       this.renderer.render(this.scene, this.camera);
