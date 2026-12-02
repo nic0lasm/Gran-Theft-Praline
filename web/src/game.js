@@ -30,6 +30,7 @@ import { PigeonSystem } from './systems/pigeons.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
+import { LampHalos } from './render/lampHalos.js';
 import { T } from './world/grid.js';
 import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
@@ -98,6 +99,7 @@ export class Game {
     this.headSpot = new THREE.SpotLight(0xfff2dc, 0, 55, 0.5, 0.55, 1.3);
     this.scene.add(this.headSpot, this.headSpot.target);
     this.nightLights = new NightLights(this);
+    this.lampHalos = new LampHalos(this);
     this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
     this.gfx.batcher.exclude(this.gfx.reflHidden);
     this.gfx.batcher.exclude(this.gfx.waterHidden);
@@ -490,6 +492,7 @@ export class Game {
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
     this.updateHeadSpot();
     this.nightLights.update(dt);
+    this.lampHalos.update(dt);
     const st = this.sky.update(dt, this.player);
     if (this.interior) {
       // Indoors: a fixed share of the daylight (not the outdoor sun/sky balance).

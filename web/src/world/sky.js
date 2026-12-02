@@ -134,8 +134,10 @@ export class Sky {
     const hor = nightHor.clone().lerp(dayHor, day).lerp(dusk, golden * 0.7 * (1 - oc * 0.7));
     // Overcast: the blue drains into a low grey ceiling.
     // At night the cloud base glows with the city's sodium light.
-    top.lerp(new THREE.Color(0x141110).lerp(new THREE.Color(0x737b85), day), oc * 0.92);
-    hor.lerp(new THREE.Color(0x2e251f).lerp(new THREE.Color(0x9ea4ab), day), oc * 0.85);
+    // (A low cloud base over a city reflects its lamps: brighter and warmer
+    // than a clear night sky, most of all towards the horizon.)
+    top.lerp(new THREE.Color(0x221b16).lerp(new THREE.Color(0x737b85), day), oc * 0.92);
+    hor.lerp(new THREE.Color(0x4a3727).lerp(new THREE.Color(0x9ea4ab), day), oc * 0.85);
     this.uniforms.top.value.copy(top);
     this.uniforms.horizon.value.copy(hor);
     this.uniforms.sunDir.value.copy(dir);
@@ -150,8 +152,8 @@ export class Sky {
     this.dome.position.set(fx, 0, fz);
 
     // At night the streets bounce the sodium lamps back up: a warm glow from below.
-    this.hemi.intensity = lerp(0.38, lerp(0.28, 1.0, oc), day) + this.flash * 1.8;
-    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0x9aa3ad).multiplyScalar(lerp(0.4, 1, day)), oc * 0.7);
+    this.hemi.intensity = lerp(0.38 + 0.12 * oc, lerp(0.28, 1.0, oc), day) + this.flash * 1.8;
+    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0xa88e74).lerp(new THREE.Color(0x9aa3ad), day).multiplyScalar(lerp(0.45, 1, day)), oc * 0.7);
     // Light bounced up from the sunlit street: warm and as bright as the sun is.
     this.hemi.groundColor.copy(new THREE.Color(0x4a3524).lerp(new THREE.Color(0x8a7a66), day)).lerp(new THREE.Color(0xd8b48c).multiply(sunCol), day * (1 - oc) * 0.6);
     this.fog.color.copy(hor);
