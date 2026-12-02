@@ -57,7 +57,7 @@ export class Driver {
       const s = fur.items.signal[i];
       const dx = s.x - v.x, dz = s.z - v.z;
       const along = dx * fx + dz * fz;
-      if (along < v.halfL + 1 || along > 24) continue;
+      if (along < v.halfL + 3 || along > 28) continue;
       if (Math.abs(dx * fz - dz * fx) > 10) continue;
       if (Math.sin(s.ry) * fx + Math.cos(s.ry) * fz > -0.7) continue;
       const st = fur.signalState(i);
@@ -151,10 +151,10 @@ export class Driver {
         for (const o of game.vehicles) if (o !== v) check(o.x, o.z, 1.9, o);
         for (const p of game.peds.list) if (!p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
         if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
-        // Traffic lights: stop a couple of metres before the light.
+        // Traffic lights: stop at the line, before the zebra behind the light.
         const red = this.mode === 'cruise' && !v.mission ? this.redLightAhead(game, fx, fz) : Infinity;
         if (red < Infinity) {
-          const room = red - v.halfL - 2.5;
+          const room = red - v.halfL - 5;
           target = Math.min(target, room < 0.4 ? 0 : Math.sqrt(7 * room));
           this.redT += dt;
           this.goT = rand.range(0.3, 1.2);

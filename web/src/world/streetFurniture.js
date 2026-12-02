@@ -232,6 +232,29 @@ export function buildStreetFurniture(world) {
     }
   }
 
+  // Pedestrian crossings: on the zebra just behind each light, straight
+  // across the street whose cars it stops; both ends kept clear. People
+  // cross while those cars have red (systems/peds.js).
+  const crossings = [];
+  L.signal.forEach((s, i) => {
+    const dx = -Math.sin(s.ry), dz = -Math.cos(s.ry); // the cars' way
+    const nx = dz, nz = -dx; // towards the street
+    const ax = s.x - dx * 1.5, az = s.z - dz * 1.5;
+    const ta = g.type(ax, az);
+    if (ta === T.ROAD || ta === T.BUILD || ta === T.WATER) return;
+    let k = 0.5;
+    while (k < 4 && g.type(ax + nx * k, az + nz * k) !== T.ROAD) k += 0.5;
+    if (k >= 4) return;
+    let w = 0;
+    while (w < 30 && g.type(ax + nx * (k + w), az + nz * (k + w)) === T.ROAD) w += 0.5;
+    if (w >= 30 || w < 5) return;
+    const bx = ax + nx * (k + w + 1), bz = az + nz * (k + w + 1);
+    const tb = g.type(bx, bz);
+    if (tb === T.ROAD || tb === T.BUILD || tb === T.WATER) return;
+    crossings.push({ i, ax, az, bx, bz, w, k, dx, dz, nx, nz });
+    take(ax, az, 1); take(bx, bz, 1);
+  });
+
   const zone = (x, z, f) => Math.sin(x * 0.061 * f + 1.7) * Math.cos(z * 0.047 * f - 0.3) + Math.sin((x + z) * 0.013 * f) * 0.5;
   for (const c of curbs) {
     const ry = Math.atan2(c.nx, c.nz);
@@ -460,6 +483,42 @@ export function buildStreetFurniture(world) {
   // Drinking fountains: a cast-iron column over a little basin.
   inst(merge([cyl(0.12, 0.16, 1.0, 0, 0.5, 0, 12), P(new THREE.SphereGeometry(0.14, 12, 8), 0, 1.05, 0), cyl(0.3, 0.26, 0.12, 0, 0.06, 0, 16), box(0.04, 0.04, 0.16, 0, 0.82, 0.12)]), new THREE.MeshStandardMaterial({ color: 0x23402f, roughness: 0.45, metalness: 0.5 }), L.fountain);
 
+  // Zebras and stop lines for the crossings off the main avenues (those get
+  // theirs with the road markings).
+  const avenues = (world.roadRects || []).filter((r) => Math.min(r.x1 - r.x0, r.z1 - r.z0) >= 8);
+  const stripes = [];
+  for (const c of crossings) {
+    const mx = (c.ax + c.bx) / 2, mz = (c.az + c.bz) / 2;
+    if (avenues.some((r) => mx >= r.x0 && mx <= r.x1 && mz >= r.z0 && mz <= r.z1)) continue;
+    const ry = Math.atan2(c.dx, c.dz);
+    for (let a = c.k + 0.6; a + 0.5 < c.k + c.w - 0.4; a += 1.1) {
+      stripes.push({ x: c.ax + c.nx * (a + 0.25), z: c.az + c.nz * (a + 0.25), ry, sx: 0.5, sz: 3.8 });
+    }
+    // Stop line across the right-hand half, behind the zebra.
+    const half = Math.min(c.w / 2, 5);
+    stripes.push({ x: c.ax + c.nx * (c.k + half / 2) - c.dx * 2.9, z: c.az + c.nz * (c.k + half / 2) - c.dz * 2.9, ry, sx: half - 0.3, sz: 0.4 });
+  }
+  if (stripes.length) {
+    const r2 = makeRng(77), cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const x2 = cv.getContext('2d');
+    x2.fillStyle = '#f4f3ee'; x2.fillRect(0, 0, 128, 128);
+    for (let k = 0; k < 1100; k++) { const v = 140 + Math.floor(r2() * 100); x2.fillStyle = `rgb(${v},${v},${v - 4})`; x2.fillRect(r2() * 128, r2() * 128, 1 + r2() * 3, 1 + r2() * 2); }
+    const worn = new THREE.CanvasTexture(cv);
+    worn.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ map: worn, color: 0xd2d2cc, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const im = new THREE.InstancedMesh(geo, mat, stripes.length);
+    stripes.forEach((st, i) => {
+      _m.compose(_p.set(st.x, 0.018, st.z), _q.setFromEuler(_e.set(0, st.ry, 0)), _s.set(st.sx, 1, st.sz));
+      im.setMatrixAt(i, _m);
+    });
+    im.receiveShadow = true;
+    im.userData.noAO = true;
+    scene.add(im);
+    meshes.push(im);
+  }
+
   // Signal phases: the two directions of a crossing alternate (red 26 s,
   // green 22 s, amber 4 s).
   // State of a signal at a time: 0 red, 1 amber, 2 green.
@@ -488,8 +547,14 @@ export function buildStreetFurniture(world) {
     meshes,
     items: L,
     update(time) { updateSignals(time); },
+    crossings,
     // What a traffic light shows now (drivers obey it): 0 red, 1 amber, 2 green.
     signalState(i) { return signalAt(L.signal[i], sigTime); },
+    // Seconds before that light changes.
+    signalLeft(i) {
+      const s = L.signal[i], u = ((((sigTime % SIG_CYC) + SIG_CYC) % SIG_CYC) + s.phase * 26 + (s.off || 0)) % SIG_CYC;
+      return u < 22 ? 22 - u : u < 26 ? 26 - u : SIG_CYC - u;
+    },
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
     // A door placed later (interiors) clears the furniture in front of it.
     clearAround(x, z, r = 3) {

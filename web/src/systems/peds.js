@@ -9,7 +9,30 @@ import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge']);
+export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing']);
+
+// Pedestrian crossings at the traffic lights (world/streetFurniture.js), in
+// 32 m buckets, built once.
+const XING_CELL = 32;
+const xingIndex = new WeakMap();
+export function crossingsNear(game, x, z) {
+  const fur = game.world.furniture;
+  if (!fur || !fur.crossings) return [];
+  let idx = xingIndex.get(fur);
+  if (!idx) {
+    idx = new Map();
+    const put = (c, px, pz) => {
+      const k = Math.floor(px / XING_CELL) + ',' + Math.floor(pz / XING_CELL);
+      if (!idx.has(k)) idx.set(k, []);
+      idx.get(k).push(c);
+    };
+    for (const c of fur.crossings) { put(c, c.ax, c.az); put(c, c.bx, c.bz); }
+    xingIndex.set(fur, idx);
+  }
+  const out = [], cx = Math.floor(x / XING_CELL), cz = Math.floor(z / XING_CELL);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = idx.get((cx + i) + ',' + (cz + j)); if (l) for (const c of l) if (!out.includes(c)) out.push(c); }
+  return out;
+}
 
 let nextId = 1;
 
@@ -220,7 +243,7 @@ export class Ped {
     if (!this.cop && !this.persistent) {
       // In the rain, most people open an umbrella; the others hurry.
       const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior &&
-        (this.state === 'wander' || this.state === 'idle' || this.state === 'phone');
+        (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
     this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
@@ -308,6 +331,25 @@ export class Ped {
     return false;
   }
 
+  // A crossing a few metres away: walk to its curb and wait there.
+  tryCross() {
+    const g = this.game;
+    if (g.interior) return false;
+    for (const c of crossingsNear(g, this.x, this.z)) {
+      for (const [sx, sz, ex, ez] of [[c.ax, c.az, c.bx, c.bz], [c.bx, c.bz, c.ax, c.az]]) {
+        if (dist(this.x, this.z, sx, sz) > 7) continue;
+        if (rand() > 0.6) return false;
+        // Spread over the width of the zebra.
+        const l = Math.hypot(ex - sx, ez - sz) || 1, o = rand.range(-1.3, 1.3);
+        const ox = (ez - sz) / l * o, oz = -(ex - sx) / l * o;
+        this.xing = { i: c.i, w: c.w, sx: sx + ox, sz: sz + oz, ex: ex + ox, ez: ez + oz };
+        this.state = 'toCross'; this.timer = 12;
+        return true;
+      }
+    }
+    return false;
+  }
+
   findBench() {
     const list = this.game.world.benches || [];
     let best = null, bd = 30;
@@ -341,6 +383,24 @@ export class Ped {
         if (this.jogger) this.speed = 3.4;
         if (this.timer <= 0 && this.pickActivity()) break;
         if (this.timer <= 0) { this.heading += rand.range(-1, 1); this.timer = rand.range(3, 9); }
+        // Left on the carriageway (pushed, startled while crossing): back to
+        // the nearest sidewalk.
+        if (g.grid.type(this.x, this.z) === T.ROAD) {
+          this.offT = (this.offT || 0) - dt;
+          if (this.offT <= 0) {
+            this.offT = 1;
+            const p = g.grid.findNearest(this.x, this.z, (t) => t === T.OPEN || t === T.PLAZA, 14);
+            if (p) this.heading = Math.atan2(p.x - this.x, p.z - this.z);
+          }
+          if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+          break;
+        }
+        // Near a crossing: wait for the lights and go over.
+        this.xingT = (this.xingT ?? rand.range(0, 3)) - dt;
+        if (this.xingT <= 0 && !this.jogger) {
+          this.xingT = rand.range(2, 4);
+          if (this.tryCross()) break;
+        }
         if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
         if (this.jogger) this.anim = 'run';
         // Avoid the player a little.
@@ -384,6 +444,42 @@ export class Ped {
       case 'idle': {
         this.speed = 0;
         this.anim = 'idle';
+        break;
+      }
+      case 'toCross': {
+        const X = this.xing;
+        if (!X) { this.state = 'wander'; break; }
+        this.speed = this.walkSpeed || 1.3;
+        const dS = dist(this.x, this.z, X.sx, X.sz);
+        if (dS > 0.5 && this.timer > 0) {
+          this.heading = dampAngle(this.heading, Math.atan2(X.sx - this.x, X.sz - this.z), 8, dt);
+          // (The curb is a step from the road: the last metres may brush it.)
+          if (!this.move(dt, dS < 2) && dS > 1.2) { this.state = 'wander'; this.xing = null; this.xingT = 15; }
+          if (this.state !== 'toCross' || dS > 1.2) break;
+        }
+        this.state = 'waitCross'; this.timer = 45;
+        break;
+      }
+      case 'waitCross': {
+        const X = this.xing, fur = g.world.furniture;
+        this.speed = 0; this.anim = 'idle';
+        this.heading = dampAngle(this.heading, Math.atan2(X.ex - X.sx, X.ez - X.sz), 6, dt);
+        const st = fur.signalState(X.i), left = fur.signalLeft(X.i);
+        if (st === 0 && left > (X.w + 2) / 1.2 + 1) { this.state = 'crossing'; this.timer = 40; } else if (this.timer <= 0) { this.state = 'wander'; this.xing = null; this.xingT = 20; }
+        break;
+      }
+      case 'crossing': {
+        const X = this.xing;
+        if (!X) { this.state = 'wander'; break; }
+        this.speed = Math.max(this.walkSpeed || 1.3, 1.3);
+        this.heading = dampAngle(this.heading, Math.atan2(X.ex - this.x, X.ez - this.z), 6, dt);
+        if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        const onRoad = g.grid.type(this.x, this.z) === T.ROAD;
+        if (onRoad) X.wasRoad = true;
+        const dE = dist(this.x, this.z, X.ex, X.ez);
+        if (dE < 0.7 || (X.wasRoad && !onRoad && dE < 3) || this.timer <= 0) {
+          this.state = 'wander'; this.xing = null; this.xingT = 25; this.timer = rand.range(3, 8);
+        }
         break;
       }
       case 'toBench': {
