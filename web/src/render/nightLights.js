@@ -1,9 +1,10 @@
 // Street lamps at night. Every lamp paints a pool of light on the ground
-// (world/groundDetail.js); the few nearest the camera are also real point
-// lights, so people, cars and facades beside them are lit too. The lights
-// always stay in the scene (intensity 0 by day) so shaders never recompile;
-// when a light moves to another lamp it fades out, jumps, and fades in, and
-// the painted pool of a lit lamp is taken out in proportion.
+// (world/groundDetail.js); the few nearest the camera are also real
+// lights (spots aimed down), so people, cars and facades beside them are
+// lit too. The lights always stay in the scene (intensity 0 by day) so
+// shaders never recompile; when a light moves to another lamp it fades
+// out, jumps, and fades in, and the painted pool of a lit lamp is taken
+// out in proportion.
 
 import * as THREE from 'three';
 import { GROUND_FX } from '../world/groundDetail.js';
@@ -12,15 +13,20 @@ const N = 4; // must match uLive[4] in the ground shader
 const HEAD_Y = 5.5; // just under the lantern glass
 const POWER = 170; // candela: about the painted pool's brightness under the lamp
 const REACH = 55; // lamps further from the camera stay painted only
+const CONE = Math.PI * 0.46; // half-angle from straight down
 
 export class NightLights {
   constructor(game) {
     this.game = game;
     this.slots = [];
     for (let i = 0; i < N; i++) {
-      const light = new THREE.PointLight(0xffc68e, 0, 19, 2);
+      // Aimed down with a wide, fully soft cone: a lantern's top and
+      // reflector send its light to the street, so a facade a metre or two
+      // beside the head no longer flares white (as a bare bulb would).
+      const light = new THREE.SpotLight(0xffc68e, 0, 19, CONE, 1, 2);
       light.position.set(0, -50, 0);
-      game.scene.add(light);
+      light.target.position.set(0, -60, 0);
+      game.scene.add(light, light.target);
       this.slots.push({ light, lamp: null, w: 0 });
     }
     this.pickT = 0;
@@ -68,6 +74,7 @@ export class NightLights {
       if (!free) break;
       free.lamp = l; free.w = 0;
       free.light.position.set(l.x, HEAD_Y, l.z);
+      free.light.target.position.set(l.x, 0, l.z);
     }
     const live = GROUND_FX.uLive.value;
     this.slots.forEach((s, i) => {

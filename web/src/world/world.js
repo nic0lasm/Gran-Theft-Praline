@@ -821,6 +821,6 @@ export class World {
 
   setNight(n) {
     ROOM_FX.uRoomDay.value = 1 - n;
-    for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 3 : m.userData.nightK || 1.1);
+    for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 6 : m.userData.nightK || 1.1);
   }
 }

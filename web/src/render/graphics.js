@@ -403,7 +403,9 @@ export class Graphics {
     this.scene.environmentIntensity = interior === 'dark' ? 0.025 : interior ? 0.2 : 0.25 + (1 - night) * (0.3 + 0.35 * this.sky.overcast);
     if (this.composer) {
       this.bloom.strength = interior ? 0.12 : 0.3 + night * 0.55;
-      this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 0.75 : 0.92;
+      // (At night the lamp glass glows far above any wall it lights: only
+      // the light sources and the brightest signs spread a halo.)
+      this.bloom.threshold = interior ? 0.98 : night > 0.5 ? 1.4 : 0.92;
       this.grade.uniforms.warm.value = (0.015 + night * 0.02) * (1 - this.sky.overcast * 0.6);
       this.grade.uniforms.saturation.value = 1.02 - this.sky.overcast * 0.16;
       this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 100;
