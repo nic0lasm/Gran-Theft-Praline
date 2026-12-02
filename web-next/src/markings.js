@@ -66,58 +66,7 @@ export async function createMarkings(gfx, city, street) {
 
   // Dashed line along a polyline at a lateral offset (metres, + to the left):
   // dash 3 m, gap 10 m (urban axial line), 0.12 m wide.
-  const dashed = (pts, off, dash = 3, gap = 10, w = 0.12, skip = 6) => {
-    let total = 0;
-    const segs = [];
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
-      const l = Math.hypot(x1 - x0, z1 - z0);
-      if (l > 0.01) segs.push({ x0, z0, dx: (x1 - x0) / l, dz: (z1 - z0) / l, l, s: total });
-      total += l;
-    }
-    for (let s = skip; s + dash < total - skip; s += dash + gap) {
-      const m = s + dash / 2;
-      const g = segs.find((q) => m >= q.s && m <= q.s + q.l);
-      if (!g) continue;
-      const t = m - g.s;
-      const x = g.x0 + g.dx * t - g.dz * off, z = g.z0 + g.dz * t + g.dx * off;
-      if (!onRoad(x, z) || !onRoad(x + g.dx * dash / 2, z + g.dz * dash / 2) || !onRoad(x - g.dx * dash / 2, z - g.dz * dash / 2)) continue;
-      if (nearCrossing(x, z)) continue;
-      rect(x, z, g.dx, g.dz, dash, w);
-      stats.dashes++;
-    }
-  };
-  for (const t of voirie.troncons || []) {
-    const width = t.largeur_circulee || t.largeur || 0;
-    if (width < 5 || !t.pts || t.pts.length < 2) continue;
-    const lanes = t.voies || (t.sens === 'Double' ? 2 : 1);
-    if (lanes < 2) continue;
-    // Lanes share the carriageway evenly; lines between them.
-    for (let k = 1; k < lanes; k++) dashed(t.pts, -width / 2 + (width * k) / lanes);
-  }
-
-  // Bus lanes: the wide continuous line on the general traffic side.
-  for (const b of voirie.couloirs_bus || []) {
-    const pts = b.pts;
-    if (!pts || pts.length < 2) continue;
-    const half = (b.largeur || 3.3) / 2;
-    // Which side is the general traffic: the one with carriageway beyond.
-    let left = 0, right = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
-      const l = Math.hypot(x1 - x0, z1 - z0);
-      if (l < 0.01) continue;
-      const nx = -(z1 - z0) / l, nz = (x1 - x0) / l, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-      if (code(mx + nx * (half + 1.5), mz + nz * (half + 1.5)) === 1) left++;
-      if (code(mx - nx * (half + 1.5), mz - nz * (half + 1.5)) === 1) right++;
-    }
-    if (!left && !right) continue;
-    const off = left >= right ? half : -half;
-    const solid = /continue/i.test(b.separateur || '');
-    dashed(pts, off, solid ? 4 : 3, solid ? 0.01 : 3.5, 0.3, 2);
-    stats.bus++;
-  }
-
+  const stops = [];
   // Stop lines: 0.5 m wide, 3.5 m before the lights of an approach (ahead
   // of the crossing), from one light to the other when there are two on
   // either side of the carriageway, else across the lanes of the approach.
@@ -154,9 +103,72 @@ export async function createMarkings(gfx, city, street) {
       const L = Math.hypot(c1.x - c0.x, c1.z - c0.z);
       const cx = (c0.x + c1.x) / 2 + fx * 3.5, cz = (c0.z + c1.z) / 2 + fz * 3.5;
       if (!onRoad(cx, cz)) continue;
-      rect(cx, cz, (c1.x - c0.x) / L, (c1.z - c0.z) / L, L, 0.5);
-      stats.stops++;
+      stops.push([cx, cz, (c1.x - c0.x) / L, (c1.z - c0.z) / L, L]);
     }
+  }
+
+  // Lane lines stop short of the stop lines.
+  const nearStop = (x, z) => stops.some(([cx, cz, ux, uz, L]) => {
+    const dx = x - cx, dz = z - cz;
+    const along = Math.abs(dx * ux + dz * uz), across = Math.abs(-dx * uz + dz * ux);
+    return along < L / 2 + 0.5 && across < 3;
+  });
+
+  const dashed = (pts, off, dash = 3, gap = 10, w = 0.12, skip = 6) => {
+    let total = 0;
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
+      const l = Math.hypot(x1 - x0, z1 - z0);
+      if (l > 0.01) segs.push({ x0, z0, dx: (x1 - x0) / l, dz: (z1 - z0) / l, l, s: total });
+      total += l;
+    }
+    for (let s = skip; s + dash < total - skip; s += dash + gap) {
+      const m = s + dash / 2;
+      const g = segs.find((q) => m >= q.s && m <= q.s + q.l);
+      if (!g) continue;
+      const t = m - g.s;
+      const x = g.x0 + g.dx * t - g.dz * off, z = g.z0 + g.dz * t + g.dx * off;
+      if (!onRoad(x, z) || !onRoad(x + g.dx * dash / 2, z + g.dz * dash / 2) || !onRoad(x - g.dx * dash / 2, z - g.dz * dash / 2)) continue;
+      if (nearCrossing(x, z) || nearStop(x, z)) continue;
+      rect(x, z, g.dx, g.dz, dash, w);
+      stats.dashes++;
+    }
+  };
+  for (const t of voirie.troncons || []) {
+    const width = t.largeur_circulee || t.largeur || 0;
+    if (width < 5 || !t.pts || t.pts.length < 2) continue;
+    const lanes = t.voies || (t.sens === 'Double' ? 2 : 1);
+    if (lanes < 2) continue;
+    // Lanes share the carriageway evenly; lines between them.
+    for (let k = 1; k < lanes; k++) dashed(t.pts, -width / 2 + (width * k) / lanes);
+  }
+
+  // Bus lanes: the wide continuous line on the general traffic side.
+  for (const b of voirie.couloirs_bus || []) {
+    const pts = b.pts;
+    if (!pts || pts.length < 2) continue;
+    const half = (b.largeur || 3.3) / 2;
+    // Which side is the general traffic: the one with carriageway beyond.
+    let left = 0, right = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
+      const l = Math.hypot(x1 - x0, z1 - z0);
+      if (l < 0.01) continue;
+      const nx = -(z1 - z0) / l, nz = (x1 - x0) / l, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      if (code(mx + nx * (half + 1.5), mz + nz * (half + 1.5)) === 1) left++;
+      if (code(mx - nx * (half + 1.5), mz - nz * (half + 1.5)) === 1) right++;
+    }
+    if (!left && !right) continue;
+    const off = left >= right ? half : -half;
+    const solid = /continue/i.test(b.separateur || '');
+    dashed(pts, off, solid ? 4 : 3, solid ? 0.01 : 3.5, 0.3, 2);
+    stats.bus++;
+  }
+
+  for (const [cx, cz, ux, uz, L] of stops) {
+    rect(cx, cz, ux, uz, L, 0.5);
+    stats.stops++;
   }
 
   const geo = new THREE.BufferGeometry();

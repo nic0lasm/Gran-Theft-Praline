@@ -35,6 +35,7 @@ const tiles = createTiles(gfx, TILES_URL);
 const auto = createAutoQuality(gfx, { onLevel: () => tiles.applyQuality() });
 if (params.get('q')) auto.fix(params.get('q'));
 const street = await createStreet(gfx, city);
+window.__street = street;
 const facades = await createFacades(gfx, city, street);
 const furniture = await createFurniture(gfx, city, street, facades);
 const markings = await createMarkings(gfx, city, street);
@@ -297,6 +298,7 @@ gfx.renderer.setAnimationLoop(frame);
 
 // Hooks for the bench and for headless captures.
 window.__gtp = {
+  THREE,
   renderer: gfx.renderer,
   scene: gfx.scene,
   camera: gfx.camera,

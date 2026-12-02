@@ -22,6 +22,8 @@ const MAX = 160; // pictures kept at most
 const PPM = 36; // pixels per metre, at most
 const MAXPX = 2048;
 const IN_FRONT = 2, BEHIND = 6;
+const CUT_FRONT = 4.5;
+const BUILDING = 3; // ground code of the footprints (street.js)
 
 export function createUpperFacades(gfx, city, street, facades, tiles) {
   const OPENINGS = !new URLSearchParams(location.search).has('plat');
@@ -42,20 +44,26 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     walls.push({ sg, y0, y1, cx: (sg.ax + sg.bx) / 2, cz: (sg.az + sg.bz) / 2, shot: null, dist: Infinity, cells: null, again: 0, takes: 0 });
   }
 
-  // Cut cells of a wall: a band from 1.6 m inside the footprint to 1.2 m in
-  // front of it, short of the corners. Several walls may claim one cell.
+  // Cut cells of a wall: a band from 1.6 m inside the footprint to 4.5 m in
+  // front of it (the melted walls lean out over the street), short of the corners, up to the eaves; in front of the
+  // wall, higher: what hangs there above the eaves is the melted cornice.
+  // Several walls may claim one cell. Map cell -> height above the eaves.
   const claims = new Map(); // cell -> Map(wall -> height)
   const cellsOf = (w) => {
     const { sg } = w;
-    const set = new Set();
+    const cells = new Map();
     for (let s = 0.7; s <= sg.L - 0.7; s += 0.5) {
-      for (let t = -1.6; t <= IN_FRONT; t += 0.4) {
+      for (let t = -1.6; t <= CUT_FRONT; t += 0.4) {
         const x = sg.ax + sg.dx * s + sg.nx * t, z = sg.az + sg.dz * s + sg.nz * t;
         const c = Math.floor((x - meta.x0) / meta.step), r = Math.floor((z - meta.z0) / meta.step);
-        if (c >= 0 && r >= 0 && c < meta.nx && r < meta.nz) set.add(r * meta.nx + c);
+        if (c < 0 || r < 0 || c >= meta.nx || r >= meta.nz) continue;
+        const i = r * meta.nx + c, up = t >= 0.8 ? 2.5 : -0.1;
+        // Out in the street, not into the building across.
+        if (t > IN_FRONT && street.codes[i] === BUILDING) break;
+        cells.set(i, Math.max(cells.get(i) ?? -Infinity, up));
       }
     }
-    return [...set];
+    return cells;
   };
   const toHalf = THREE.DataUtils.toHalfFloat;
   const refresh = (i) => {
@@ -66,15 +74,15 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
   };
   const claim = (w) => {
     w.cells ??= cellsOf(w);
-    for (const i of w.cells) {
+    for (const [i, up] of w.cells) {
       if (!claims.has(i)) claims.set(i, new Map());
-      claims.get(i).set(w, w.y1 - 0.1);
+      claims.get(i).set(w, w.y1 + up);
       refresh(i);
     }
     cut.tex.needsUpdate = true;
   };
   const release = (w) => {
-    for (const i of w.cells || []) {
+    for (const i of w.cells?.keys() || []) {
       const m = claims.get(i);
       if (!m) continue;
       m.delete(w);

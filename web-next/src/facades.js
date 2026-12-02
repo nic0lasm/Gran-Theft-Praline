@@ -220,7 +220,11 @@ export async function createFacades(gfx, city, street) {
     const ring = bld.ring;
     // Market stalls, kiosks and shelters have no stone ground floor.
     let area = 0;
-    for (let i = 0; i + 1 < ring.length; i++) area += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+    // (Rings may come closed or not: the closing edge counts too.)
+    for (let i = 0; i < ring.length; i++) {
+      const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length];
+      area += x0 * z1 - x1 * z0;
+    }
     if (Math.abs(area) / 2 < 25 || bld.y1 - bld.y0 < 3.2) continue;
     const n = ring.length - (ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1] ? 1 : 0);
     // Street side of each edge: +1 left of a->b, -1 right, 0 none.
