@@ -34,7 +34,7 @@ function leafTexture() {
     x.closePath();
     x.fillStyle = `hsl(${h},${sat}%,${l}%)`; x.fill();
     // Light falls on one half of the blade.
-    x.fillStyle = `hsla(${h - 6},${sat + 8}%,${l + 12}%,0.45)`;
+    x.fillStyle = `hsla(${h - 4},${sat + 4}%,${l + 9}%,0.4)`;
     x.beginPath(); x.moveTo(0, 0); x.lineTo(-s * 0.9, -s * 0.4); x.lineTo(-s * 0.2, -s); x.closePath(); x.fill();
     // Veins.
     x.strokeStyle = `hsla(${h},25%,${l + 18}%,0.55)`; x.lineWidth = 1.1;
@@ -56,11 +56,12 @@ function leafTexture() {
     for (let k = 0; k < n; k++) {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 58;
       const back = r() < 0.16, odd = r();
-      // Mostly fresh yellow-green; now and then a dark, shaded leaf or one
-      // turning yellow at the end of the summer.
-      const h = back ? 66 + r() * 10 : odd < 0.06 ? 52 + r() * 8 : 70 + r() * 18;
-      const l = back ? 56 + r() * 8 : odd < 0.06 ? 46 + r() * 8 : odd < 0.16 ? 24 + r() * 6 : 32 + r() * 20;
-      const sat = back ? 28 : odd < 0.06 ? 58 : 40 + r() * 20;
+      // Mostly a plane tree's mid green (a sunlit crown is not lime); now
+      // and then a dark, shaded leaf or one turning yellow at the end of
+      // the summer.
+      const h = back ? 72 + r() * 10 : odd < 0.06 ? 50 + r() * 8 : 78 + r() * 16;
+      const l = back ? 52 + r() * 8 : odd < 0.06 ? 44 + r() * 8 : odd < 0.16 ? 20 + r() * 6 : 28 + r() * 16;
+      const sat = back ? 22 : odd < 0.06 ? 48 : 30 + r() * 16;
       leaf(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 15 + r() * 14, r() * Math.PI * 2, h, l, sat);
     }
   }
