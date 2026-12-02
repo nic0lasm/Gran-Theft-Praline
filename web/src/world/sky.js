@@ -159,6 +159,9 @@ export class Sky {
     // far end of a street and the Fourvière hill fade into blue.
     this.fog.near = lerp(lerp(60, 70, day), 25, this.rain * 0.9);
     this.fog.far = lerp(lerp(1100, 2100, day), 480, this.rain * 0.85);
+    // The same air for the post pass (render/atmosphere.js): extinction per
+    // metre at street level; a little thicker by night, much in the rain.
+    this.hazeBeta = lerp(lerp(0.0008, 0.00055, day), 0.0026, this.rain * 0.85);
     this.day = day;
     return { day, night: this.night, golden };
   }

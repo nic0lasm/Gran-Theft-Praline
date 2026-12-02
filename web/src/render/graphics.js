@@ -11,6 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ExposurePass } from './exposure.js';
+import { AtmospherePass } from './atmosphere.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -43,6 +44,15 @@ class CityAOPass extends GTAOPass {
   }
 
   setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+}
+
+// The scene pass, remembering which of the composer's two targets (each
+// with its own depth texture) holds this frame's depth.
+class ScenePass extends RenderPass {
+  render(renderer, writeBuffer, readBuffer, dt, mask) {
+    this.depth = readBuffer.depthTexture;
+    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+  }
 }
 
 // Eye adaptation reference levels (mean log luminance of the metered frame).
@@ -184,7 +194,7 @@ export class Graphics {
     sc.left = sc.bottom = high ? -95 : -70;
     sc.right = sc.top = high ? 95 : 70;
     sc.updateProjectionMatrix();
-    if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.composer = null; }
+    if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.atmos.dispose(); this.composer = null; this.atmos = null; }
     if (high) this.buildComposer();
   }
 
@@ -194,7 +204,8 @@ export class Graphics {
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     const target = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4, depthTexture });
     const composer = new EffectComposer(r, target);
-    composer.addPass(new RenderPass(this.scene, this.camera));
+    const scenePass = new ScenePass(this.scene, this.camera);
+    composer.addPass(scenePass);
     this.ao = null;
     if (this.quality === 'ultra') {
       const pr = r.getPixelRatio();
@@ -206,6 +217,9 @@ export class Graphics {
       composer.addPass(ao);
       this.ao = ao;
     }
+    // The air, after the occlusion (it lights the distance, not the corners).
+    this.atmos = new AtmospherePass(() => scenePass.depth);
+    composer.addPass(this.atmos);
     // Metered on the lit frame, before the bloom adds its haloes.
     this.expo = new ExposurePass();
     composer.addPass(this.expo);
@@ -418,7 +432,16 @@ export class Graphics {
       eu.uRange.value.set(-0.5, interior === 'dark' ? 0.4 : 1.1 - 0.75 * night);
       this.expo.dt = dt;
       this.grade.uniforms.uExpoOn.value = this.expoOn;
+      // Outdoors the haze is the post pass's: the linear fog steps aside
+      // for the main view (the mirrors above keep it).
+      const fog = this.scene.fog, fn = fog && fog.near, ff = fog && fog.far;
+      this.atmos.enabled = !interior && this.atmosOn !== 0;
+      if (this.atmos.enabled) {
+        this.atmos.set(this.camera, this.sky);
+        if (fog) { fog.near = 1e7; fog.far = 2e7; }
+      }
       this.composer.render(dt);
+      if (fog) { fog.near = fn; fog.far = ff; }
     } else {
       this.renderer.render(this.scene, this.camera);
     }
