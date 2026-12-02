@@ -802,8 +802,13 @@ export class InteriorSystem {
       }
       let wallD = Math.max(0.3, g.rayDistance(p.x, p.z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
       let frontD = wallD - 0.04;
-      if (def.street.poi) {
-        // A shopfront box (a Lyon "devanture") standing out from the wall.
+      // On the real walls of the slice, a shop (a place of the story too)
+      // gets a front built like its neighbours' (realShops.js): stone
+      // surround, glazing set back, the shop seen behind it, the brand's
+      // fascia.
+      const wall = !def.street.facade && sliceWallAt(world, p.x, p.z, nx, nz, fw, this.ownFronts);
+      if (def.street.poi && !wall) {
+        // Elsewhere, a shopfront box (a Lyon "devanture") standing out from the wall.
         if (f) {
           frontD = f.min - 0.04;
           wallD = f.max;
@@ -833,10 +838,6 @@ export class InteriorSystem {
         p = { x: p.x - nx * Math.max(0, wallD - 1.1), z: p.z - nz * Math.max(0, wallD - 1.1) };
         return this.doorRing(def, p, nx, nz, label);
       }
-      // On the real walls of the slice, the shop gets a front built like its
-      // neighbours' (realShops.js): stone surround, glazing set back, the
-      // shop seen behind it, the brand's fascia.
-      const wall = !def.street.poi && sliceWallAt(world, p.x, p.z, nx, nz, fw, this.ownFronts);
       if (wall) {
         const brand = BRANDS[def.brand];
         this.ownFronts.push({ n: brand.name, k: def.brand, g: BRAND_GOODS[def.brand] || 'clothes', b: brand.sign ? def.brand : '', x: wall.x, z: wall.z, nx: wall.nx, nz: wall.nz, w: wall.w, e: wall.e });
