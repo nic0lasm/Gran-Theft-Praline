@@ -268,6 +268,8 @@ export class World {
     const WEST_ST = [P.x0 - 14, P.x0], EAST_ST = [P.x1, P.x1 + 14];
     const BARRE = [P.z0 + 86, P.z0 + 98]; // rue de la Barre → pont de la Guillotière / pont Bonaparte
     const HUGO = [-100, -88]; // rue Victor-Hugo (pedestrian)
+    // (COMTE stands where the real rue Boissac leaves the square, west of
+    // Victor-Hugo; it bears that name)
     const CHARITE = [100, 110], COMTE = [-190, -180];
     this.district = { SOUTH_ST, WEST_ST, EAST_ST, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
     // Everything starts as sidewalk.
@@ -320,10 +322,11 @@ export class World {
       g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
       this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf, unit });
     };
-    // opts.front(x0, z0, x1, z1): whether a building faces the square. Those
-    // get the stone ground floor of the slice, with the real shops, doors and
-    // windows (info.glb, see realShops.js); with opts.unit ({info, h, depth})
-    // they are one front put up as a whole: one look, one height, one depth.
+    // opts.front(x0, z0, x1, z1): whether a building faces the square or one
+    // of its streets. Those get the stone ground floor of the slice, with the
+    // real shops, doors and windows (info.glb, see realShops.js). With
+    // opts.unit ({info, h, depth}), those that opts.unitFront picks out are
+    // one front put up as a whole: one look, one height, one depth.
     // opts.close: no gap between the two rows on the front.
     const blockFill = (x0, z0, x1, z1, opts = {}) => {
       const inset = opts.inset ?? 3.5;
@@ -332,7 +335,7 @@ export class World {
       const alongX = opts.alongX ?? (x1 - x0 >= z1 - z0);
       const depth = alongX ? z1 - z0 : x1 - x0;
       const rows = depth > 34 ? 2 : 1;
-      const firsts = [];
+      const firsts = [], lasts = [];
       for (let r = 0; r < rows; r++) {
         let a = alongX ? x0 : z0;
         const end = alongX ? x1 : z1;
@@ -346,20 +349,25 @@ export class World {
           const bx0 = alongX ? a : rd0, bx1 = alongX ? a + w : rd1;
           const bz0 = alongX ? rd0 : a, bz1 = alongX ? rd1 : a + w;
           let inf = info(opts.style);
-          const front = !!opts.front?.(bx0, bz0, bx1, bz1);
-          if (front && opts.unit) { inf = opts.unit.info; h = opts.unit.h; } else if (front) inf.glb = true;
+          const onUnit = !!opts.unit && !!opts.unitFront?.(bx0, bz0, bx1, bz1);
+          const front = onUnit || !!opts.front?.(bx0, bz0, bx1, bz1);
+          if (onUnit) { inf = opts.unit.info; h = opts.unit.h; } else if (front) inf.glb = true;
           if (a === (alongX ? x0 : z0)) firsts[r] = { w, rd0, rd1, h, inf, front };
-          put(bx0, bz0, bx1, bz1, h, inf, front && !!opts.unit);
+          if (a + w >= end - 0.01) lasts[r] = { w, rd0, rd1, h, inf, front };
+          put(bx0, bz0, bx1, bz1, h, inf, onUnit);
           a += w;
         }
       }
-      // A building across the gap between the rows, on the front.
-      const [f0, f1] = firsts;
-      if (opts.close && f0?.front && f1?.front) {
-        const a0 = alongX ? x0 : z0, w = Math.min(f0.w, f1.w);
-        const inf = opts.unit ? opts.unit.info : { ...f0.inf, uOff: (f0.inf.uOff * 7.3) % 40 };
-        if (alongX) put(a0, f0.rd1, a0 + w, f1.rd0, opts.unit ? opts.unit.h : f0.h, inf, !!opts.unit);
-        else put(f0.rd1, a0, f1.rd0, a0 + w, opts.unit ? opts.unit.h : f0.h, inf, !!opts.unit);
+      // A building across the gap between the rows, at either end, where
+      // both rows' end buildings are on the front.
+      const ends = [[firsts, alongX ? x0 : z0, 1], [lasts, alongX ? x1 : z1, -1]];
+      for (const [[f0, f1], a0, dir] of ends) {
+        if (!opts.close || !f0?.front || !f1?.front) continue;
+        const w = Math.min(f0.w, f1.w), aa = Math.min(a0, a0 + dir * w), ab = Math.max(a0, a0 + dir * w);
+        const unitEnd = !!opts.unit && f0.inf === opts.unit.info && f1.inf === opts.unit.info;
+        const inf = unitEnd ? opts.unit.info : { ...f0.inf, uOff: (f0.inf.uOff * 7.3) % 40 };
+        if (alongX) put(aa, f0.rd1, ab, f1.rd0, unitEnd ? opts.unit.h : f0.h, inf, unitEnd);
+        else put(f0.rd1, aa, f1.rd0, ab, unitEnd ? opts.unit.h : f0.h, inf, unitEnd);
       }
     };
     // East and west strips north of Bellecour.
@@ -385,19 +393,31 @@ export class World {
     const unit = (uOff) => ({ info: { style: 2, tint: BELLECOUR_STONE, roof: ROOF_TINTS[1], uOff, glb: true }, h: 21.2, depth: 17 });
     const east = unit(11.3), west = unit(27.9);
     const rz1 = this.ring.z1;
+    // The streets whose real shops the game puts up (bellecourFronts.js):
+    // the south side of the square, rue de la Barre to the Rhône, and the
+    // first block of rue Boissac, Victor-Hugo and la Charité.
+    const rect = (x0, x1, z0, z1) => ({ x0, x1, z0, z1 });
+    const block = (r) => rect(r[0], r[1], SOUTH_ST[1], SOUTH_ROAD[0]);
+    const STREETS = [rect(-QUAI_IN, EAST_ST[1], SOUTH_ST[0], SOUTH_ST[1]), rect(EAST_ST[1], QUAI_IN, BARRE[0], BARRE[1]), block(COMTE), block(HUGO), block(CHARITE)];
+    // A building faces one when a point 4.5 m out from one of its sides
+    // (past the 3.5 m pavement) stands in it.
+    const onStreet = (x0, z0, x1, z1) => {
+      const xs = [x0 + 0.5, (x0 + x1) / 2, x1 - 0.5], zs = [z0 + 0.5, (z0 + z1) / 2, z1 - 0.5];
+      const pts = [...xs.flatMap((x) => [[x, z0 - 4.5], [x, z1 + 4.5]]), ...zs.flatMap((z) => [[x0 - 4.5, z], [x1 + 4.5, z]])];
+      return pts.some(([x, z]) => STREETS.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1));
+    };
     const eastFront = (x0) => x0 < EAST_ST[1] + 3.6;
-    blockFill(EAST_ST[1], rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, front: eastFront });
-    blockFill(EAST_ST[1], BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, front: eastFront });
-    blockFill(this.ring.x1, rz1, QUAI_IN, BARRE[0]);
-    blockFill(this.ring.x1, BARRE[1], QUAI_IN, SOUTH_ST[0]);
+    blockFill(EAST_ST[1], rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
+    blockFill(EAST_ST[1], BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
+    blockFill(this.ring.x1, rz1, QUAI_IN, BARRE[0], { front: onStreet, close: true });
+    blockFill(this.ring.x1, BARRE[1], QUAI_IN, SOUTH_ST[0], { front: onStreet, close: true });
     const westFront = (x0, z0, x1) => x1 > WEST_ST[0] - 3.6;
-    blockFill(-QUAI_IN, rz1, WEST_ST[0], BARRE[0], { ...bell, alongX: false, unit: west, front: westFront });
-    blockFill(-QUAI_IN, BARRE[1], WEST_ST[0], SOUTH_ST[0], { ...bell, alongX: false, unit: west, front: westFront });
-    // South of the square, between rue Auguste-Comte, Victor-Hugo and la
-    // Charité: buildings of their own, the real shops on the square.
-    const southFront = (x0, z0) => z0 < SOUTH_ST[1] + 3.6 && x0 < EAST_ST[1];
+    blockFill(-QUAI_IN, rz1, WEST_ST[0], BARRE[0], { ...bell, alongX: false, unit: west, unitFront: westFront });
+    blockFill(-QUAI_IN, BARRE[1], WEST_ST[0], SOUTH_ST[0], { ...bell, alongX: false, unit: west, unitFront: westFront });
+    // South of the square, between rue Boissac (the game's first street
+    // west of Victor-Hugo), Victor-Hugo and la Charité: buildings of their own.
     const southXs = [[-QUAI_IN, COMTE[0]], [COMTE[1], HUGO[0]], [HUGO[1], CHARITE[0]], [CHARITE[1], c.x1], [this.ring.x1, QUAI_IN]];
-    for (const [xa, xb] of southXs) blockFill(xa, SOUTH_ST[1], xb, SOUTH_ROAD[0], { style: rng() < 0.5 ? 2 : undefined, front: southFront, close: true });
+    for (const [xa, xb] of southXs) blockFill(xa, SOUTH_ST[1], xb, SOUTH_ROAD[0], { style: rng() < 0.5 ? 2 : undefined, front: onStreet, close: true });
     // Outer frame of tall buildings (north and south edges).
     for (let x = -QUAI_OUT; x < QUAI_OUT; x += 22) {
       const w = Math.min(22, QUAI_OUT - x);
@@ -1029,7 +1049,7 @@ export class World {
     if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return 'Place Bellecour';
     if (z > d.SOUTH_ST[1] && x > d.HUGO[0] - 3 && x < d.HUGO[1] + 3) return 'Rue Victor-Hugo';
     if (z > d.SOUTH_ST[1] && x > d.CHARITE[0] - 3 && x < d.CHARITE[1] + 3) return 'Rue de la Charité';
-    if (z > d.SOUTH_ST[1] && x > d.COMTE[0] - 3 && x < d.COMTE[1] + 3) return 'Rue Auguste-Comte';
+    if (z > d.SOUTH_ST[1] && x > d.COMTE[0] - 3 && x < d.COMTE[1] + 3) return 'Rue Boissac';
     if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x > p.x1) return 'Rue de la Barre';
     if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x < p.x0) return 'Vers le pont Bonaparte';
     if (z > p.z0 - 16 && z < p.z1 + 16 && x > p.x0 - 16 && x < p.x1 + 16) return 'Place Bellecour';

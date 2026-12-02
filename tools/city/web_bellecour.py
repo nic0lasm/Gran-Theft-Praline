@@ -1,39 +1,42 @@
 #!/usr/bin/env python3
-"""The real shops and house numbers of place Bellecour, side by side.
+"""The real shops and house numbers of place Bellecour and its streets.
 
 The web game (web/) lays place Bellecour out at its real size south of the
-IGN slice of rue de la République, but its blocks are its own: they do not
-stand where the real ones do. This script takes, on each side of the real
-square that the game builds (east, south and west; the game's north side is
-the slice itself):
+IGN slice of rue de la République, with the streets that leave it, but its
+blocks are its own: they do not stand where the real ones do. This script
+takes, on each side of the real square that the game builds (east, south
+and west; the game's north side is the slice itself) and on each side of
+the streets the game has round it (rue de la Barre to the Rhône, and the
+first block of rue Victor-Hugo, rue de la Charité and rue Boissac):
 
   - the shops, cafés, banks and hotels that OpenStreetMap knows there (the
     "commerces" of osm.json, with the point where the entrance meets the
     facade and the facade's outward normal), on the ground floor, facing the
-    square. Each one gets its frontage: the stretch between the midpoints to
-    its neighbours on the same side, at most 9 m (14 m for a department
-    store or a hotel);
-  - the house numbers of place Bellecour (adresses.json, Base Adresse
-    Nationale) on that side.
+    square or the street. Each one gets its frontage: the stretch between
+    the midpoints to its neighbours on the same side, at most 9 m (14 m for
+    a department store or a hotel);
+  - their house numbers (adresses.json, Base Adresse Nationale).
 
-and gives each its place along its side, as a distance along the real
-square, so that web/src/world/bellecourFronts.js can put them, in their
-real order and at their real spacing, on the matching side of the game's
-square.
+and gives each its place along its side, as a distance, so that
+web/src/world/bellecourFronts.js can put them, in their real order and at
+their real spacing, on the matching side of the game's square and streets.
 
 Outputs:
   web/src/world/osmBellecour.json (ODbL 1.0, © OpenStreetMap contributors):
-    fronts, each: n name, k OSM type, g the window display, b a brand of
-    brands.js (or ""), h its opening hours when known, t when it declares a
-    terrace (its depth, 0 when unknown), s the side (E, S, W), r where its
-    door is and c the middle of its frontage (metres along the side), w the
-    frontage's width.
+    sides, each: its real stretch (ends) and, for rue de la Barre, where the
+    real Cour du Midi crosses it (via); fronts, each: n name, k OSM type, g
+    the window display, b a brand of brands.js (or ""), h its opening hours
+    when known, t when it declares a terrace (its depth, 0 when unknown), s
+    the side, r where its door is and c the middle of its frontage (metres
+    along the side), w the frontage's width.
   web/src/world/bellecourNumbers.json (Licence Ouverte 2.0, Base Adresse
   Nationale): numbers, each: n the number, s the side, r its place along it.
 
-Along each side, r runs from the corner at the square's north end (east and
-west sides) or west end (south side): north to south, west to east. Real
-frame of web_export.py: x = E - 842498, z = -(N - 6519809).
+Sides: E, S, W, the square's, r running north to south (east and west
+sides) or west to east (south side); for the streets, "<street>:L" and
+"<street>:R", the left and right hand walking away from the square, r the
+distance from the square along the street's axis (voirie.json). Real frame
+of web_export.py: x = E - 842498, z = -(N - 6519809).
 
     python3 tools/city/web_bellecour.py --zone assets/geo/lyon-reel/presqu-ile
 
@@ -63,6 +66,16 @@ SIDES = {
     'W': {'face': (1, 0), 'u': (-166, -118), 'v': (-110, 95), 'along': 'v', 'ends': (-107, 90)},
     'S': {'face': (0, -1), 'u': (-172, 152), 'v': (94, 116), 'along': 'u', 'ends': (-165, 148)},
 }
+# The streets: their name in voirie.json, where their axis leaves the
+# square, and the crossing that ends the stretch the game builds (the whole
+# street when None). Rue de la Barre also keeps where the Cour du Midi
+# crosses it: the game's ring road stands there.
+STREETS = {
+    'Barre': {'name': 'Rue de la Barre', 'start': (62.7, 560.0), 'end': None, 'via': 'Cour du Midi'},
+    'Hugo': {'name': 'Rue Victor Hugo', 'start': (-137.0, 690.2), 'end': 'Rue François Dauphin'},
+    'Charite': {'name': 'Rue de la Charité', 'start': (7.4, 731.1), 'end': 'Rue Charles Biennier'},
+    'Boissac': {'name': 'Rue Boissac', 'start': (-207.3, 672.7), 'end': 'Rue Sala'},
+}
 
 
 def side_of(p, n=None):
@@ -77,17 +90,95 @@ def side_of(p, n=None):
     return None, None
 
 
+def chain(axes, name, start):
+    """The street's axis as one polyline from its end at `start`."""
+    segs = [np.array(a['pts'], dtype=float)[:, :2] for a in axes if a.get('nom') == name and len(a.get('pts') or []) > 1]
+    cur, used, pts = np.array(start), set(), []
+    while True:
+        best = None
+        for i, s in enumerate(segs):
+            if i in used:
+                continue
+            for ss in (s, s[::-1]):
+                d = np.linalg.norm(ss[0] - cur)
+                if best is None or d < best[0]:
+                    best = (d, i, ss)
+        if best is None or (pts and best[0] > 15):
+            break
+        used.add(best[1])
+        pts.extend(best[2].tolist() if not pts else best[2][1:].tolist())
+        cur = best[2][-1]
+    return np.array(pts)
+
+
+def project(P, cum, p):
+    """Distance along the polyline, distance from it, foot, tangent."""
+    best = None
+    for i in range(len(P) - 1):
+        a, b = P[i], P[i + 1]
+        ab = b - a
+        t = float(np.clip((p - a) @ ab / (ab @ ab), 0, 1))
+        q = a + t * ab
+        d = float(np.linalg.norm(p - q))
+        if best is None or d < best[1]:
+            best = (cum[i] + t * (cum[i + 1] - cum[i]), d, q, ab / np.linalg.norm(ab))
+    return best
+
+
+def street_of(streets, p, n=None):
+    """The street side a point (and a shop facing that street) is on."""
+    for key, st in streets.items():
+        s, d, q, t = project(st['P'], st['cum'], p)
+        if not (0 <= s <= st['ends'][1] + 3) or d > 14 or d < 0.5:
+            continue
+        o = (p - q) / d
+        if n is not None and -(n @ o) < 0.7:
+            continue
+        # Left hand walking along t (x east, z south): (t_z, -t_x).
+        hand = 'L' if o @ np.array([t[1], -t[0]]) > 0 else 'R'
+        return f'{key}:{hand}', float(s)
+    return None, None
+
+
+def crossings(axes, P, cum, own):
+    out = {}
+    for a in axes:
+        n = a.get('nom') or ''
+        if n == own or len(a.get('pts') or []) < 2:
+            continue
+        pts = np.array(a['pts'], dtype=float)[:, :2]
+        for e in (pts[0], pts[-1]):
+            s, d, _, _ = project(P, cum, e)
+            if d < 6 and (n not in out or s < out[n]):
+                out[n] = s
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--zone', required=True, help='folder of web_export.py (osm.json, adresses.json, osm_terrasses.json)')
+    ap.add_argument('--zone', required=True, help='folder of web_export.py (osm.json, adresses.json, voirie.json, osm_terrasses.json)')
     ap.add_argument('--shops', default=OUT_SHOPS)
     ap.add_argument('--numbers', default=OUT_NUMBERS)
     args = ap.parse_args()
 
     src = json.load(open(os.path.join(args.zone, 'osm.json'), encoding='utf-8'))
+    axes = json.load(open(os.path.join(args.zone, 'voirie.json'), encoding='utf-8'))['axes']
     tpath = os.path.join(args.zone, 'osm_terrasses.json')
     terr = json.load(open(tpath, encoding='utf-8')) if os.path.exists(tpath) else {'declarees': []}
     declared = {t['osm']: t for t in terr.get('declarees', [])}
+
+    sides = {s: {'ends': list(d['ends'])} for s, d in SIDES.items()}
+    streets = {}
+    for key, st in STREETS.items():
+        P = chain(axes, st['name'], st['start'])
+        cum = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+        cross = crossings(axes, P, cum, st['name'])
+        end = cross[st['end']] if st['end'] else float(cum[-1])
+        streets[key] = {'P': P, 'cum': cum, 'ends': (0.0, end)}
+        for hand in 'LR':
+            sides[f'{key}:{hand}'] = {'ends': [0, round(end, 1)], 'name': st['name']}
+            if st.get('via'):
+                sides[f'{key}:{hand}']['via'] = round(cross[st['via']], 1)
 
     shops = []
     for c in src['commerces']:
@@ -101,7 +192,10 @@ def main():
         name = (c.get('enseigne') or c.get('nom') or '').strip()
         if not name:
             continue
-        s, r = side_of(np.array([e['x'], e['z']]), np.array([e['nx'], e['nz']]))
+        p, n = np.array([e['x'], e['z']]), np.array([e['nx'], e['nz']])
+        s, r = side_of(p, n)
+        if s is None:
+            s, r = street_of(streets, p, n)
         if s is None:
             continue
         shop = {'n': name, 'k': c['type'], 'g': GOODS.get(c['type'], 'clothes'), 'b': BRANDS.get(name.lower(), ''), 's': s, 'r': round(r, 2)}
@@ -114,7 +208,7 @@ def main():
 
     # Frontages: to the midpoints with the neighbours on the same side.
     out = []
-    for s in SIDES:
+    for s in sides:
         row = sorted((f for f in shops if f['s'] == s), key=lambda f: f['r'])
         for i, f in enumerate(row):
             half = 7.0 if f['k'] in WIDE else 4.5
@@ -125,16 +219,21 @@ def main():
             out.append({**f, 'c': round((lo + hi) / 2, 2), 'w': round(hi - lo, 2)})
 
     numbers = []
+    names = {st['name']: key for key, st in STREETS.items()}
     for a in json.load(open(os.path.join(args.zone, 'adresses.json'), encoding='utf-8')):
-        if a.get('voie') != 'Place Bellecour':
+        p = np.array([a['x'], a['z']])
+        if a.get('voie') == 'Place Bellecour':
+            s, r = side_of(p)
+        elif a.get('voie') in names:
+            key = names[a['voie']]
+            s, r = street_of({key: streets[key]}, p)
+        else:
             continue
-        s, r = side_of(np.array([a['x'], a['z']]))
         if s is not None:
             numbers.append({'n': a['numero'] + (a.get('rep') or ''), 's': s, 'r': round(r, 2)})
     key = lambda o: (o['s'], o['r'])
     out.sort(key=key)
     numbers.sort(key=key)
-    sides = {s: {'ends': d['ends']} for s, d in SIDES.items()}
 
     with open(args.shops, 'w', encoding='utf-8') as f:
         json.dump({
@@ -148,11 +247,12 @@ def main():
         json.dump({
             'licence': 'Licence Ouverte 2.0', 'credit': 'Base Adresse Nationale',
             'source': 'tools/city/web_bellecour.py, from assets/geo/lyon-reel/presqu-ile/adresses.json',
-            'sides': sides, 'numbers': numbers,
+            'numbers': numbers,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    per = {s: sum(1 for f in out if f['s'] == s) for s in SIDES}
-    print(f'{len(out)} fronts {per}, {len(numbers)} numbers -> {args.shops}, {args.numbers}')
+    per = {s: sum(1 for f in out if f['s'] == s) for s in sides}
+    num = {s: sum(1 for f in numbers if f['s'] == s) for s in sides}
+    print(f'{len(out)} fronts {per}\n{len(numbers)} numbers {num}\n-> {args.shops}, {args.numbers}')
 
 
 if __name__ == '__main__':
