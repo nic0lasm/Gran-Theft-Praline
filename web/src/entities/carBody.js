@@ -467,8 +467,11 @@ function arcPoints(pts, a0, a1, count) {
 // A lamp laid on the body round a corner: from arc length a0 to a1 (metres
 // from the middle of the end), its lower and upper edges given per end
 // (yLo0, yHi0 at a0; yLo1, yHi1 at a1), both sides of the car.
-export function cornerLamp(C, front, a0, a1, yLo0, yHi0, yLo1, yHi1, lift = 0.006, count = 14) {
-  const P = [];
+// uv: u along the arc from a0 to a1, v from the lower edge to the upper,
+// mapped into uvBox [u0, u1, v0, v1] (lamp textures).
+export function cornerLamp(C, front, a0, a1, yLo0, yHi0, yLo1, yHi1, lift = 0.006, count = 14, uvBox = [0, 1, 0, 1]) {
+  const P = [], U = [];
+  const [u0, u1, v0, v1] = uvBox;
   const lo = outline(C, (yLo0 + yLo1) / 2, front), hi = outline(C, (yHi0 + yHi1) / 2, front);
   const pl = arcPoints(lo, a0, a1, count), ph = arcPoints(hi, a0, a1, count);
   for (const side of [1, -1]) {
@@ -481,16 +484,18 @@ export function cornerLamp(C, front, a0, a1, yLo0, yHi0, yLo1, yHi1, lift = 0.00
         // nz from the outline points the right way for the front; flip for the rear.
         const L0 = pl[kk], H0 = ph[kk];
         const xl = L0.x + L0.nx * lift * sgn, xh = H0.x + H0.nx * lift * sgn;
-        q.push([side * xl, yl, C.warpZ(xl, L0.z + L0.nz * lift * sgn)]);
-        q.push([side * xh, yh, C.warpZ(xh, H0.z + H0.nz * lift * sgn)]);
+        const u = u0 + (u1 - u0) * t;
+        q.push([side * xl, yl, C.warpZ(xl, L0.z + L0.nz * lift * sgn), u, v0]);
+        q.push([side * xh, yh, C.warpZ(xh, H0.z + H0.nz * lift * sgn), u, v1]);
       }
       const [a, b, c, d] = q;
       const tris = (front ? side > 0 : side < 0) ? [a, c, b, b, c, d] : [a, b, c, b, d, c];
-      for (const p of tris) P.push(...p);
+      for (const p of tris) { P.push(p[0], p[1], p[2]); U.push(p[3], p[4]); }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   return faceOut(g);
 }
 
@@ -511,21 +516,27 @@ export function flankSeam(C, z, y0, y1, w = 0.008, lift = 0.003, side = 1, n = 6
 }
 
 // A strip along the flank at height y, from z0 to z1 (rubbing strips, sills).
-export function flankLine(C, y, z0, z1, h = 0.03, lift = 0.004, side = 1, n = 16, uv = false) {
+// A tall strip is cut into rows so it follows the curve of the flank
+// instead of sinking into it.
+export function flankLine(C, y, z0, z1, h = 0.03, lift = 0.004, side = 1, n = 16, uv = false, rows = 1) {
   const P = [], U = [];
-  for (let k = 0; k < n; k++) {
-    const za = z0 + (z1 - z0) * (k / n), zb = z0 + (z1 - z0) * ((k + 1) / n);
-    const xa0 = side * (C.sideX(za, y - h / 2) + lift), xa1 = side * (C.sideX(za, y + h / 2) + lift);
-    const xb0 = side * (C.sideX(zb, y - h / 2) + lift), xb1 = side * (C.sideX(zb, y + h / 2) + lift);
-    const a = [xa0, y - h / 2, C.warpZ(xa0, za)], b = [xb0, y - h / 2, C.warpZ(xb0, zb)], c = [xa1, y + h / 2, C.warpZ(xa1, za)], d = [xb1, y + h / 2, C.warpZ(xb1, zb)];
-    const tris = side > 0 ? [a, b, c, b, d, c] : [a, c, b, b, c, d];
-    for (const p of tris) P.push(...p);
-    if (uv) {
-      // u runs front to back as read from that side, v bottom to top.
-      const ua = side > 0 ? 1 - k / n : k / n, ub = side > 0 ? 1 - (k + 1) / n : (k + 1) / n;
-      const uvs = { a: [ua, 0], b: [ub, 0], c: [ua, 1], d: [ub, 1] };
-      const names = side > 0 ? ['a', 'b', 'c', 'b', 'd', 'c'] : ['a', 'c', 'b', 'b', 'c', 'd'];
-      for (const nm of names) U.push(...uvs[nm]);
+  for (let r = 0; r < rows; r++) {
+    const y0 = y - h / 2 + (h * r) / rows, y1 = y - h / 2 + (h * (r + 1)) / rows;
+    for (let k = 0; k < n; k++) {
+      const za = z0 + (z1 - z0) * (k / n), zb = z0 + (z1 - z0) * ((k + 1) / n);
+      const xa0 = side * (C.sideX(za, y0) + lift), xa1 = side * (C.sideX(za, y1) + lift);
+      const xb0 = side * (C.sideX(zb, y0) + lift), xb1 = side * (C.sideX(zb, y1) + lift);
+      const a = [xa0, y0, C.warpZ(xa0, za)], b = [xb0, y0, C.warpZ(xb0, zb)], c = [xa1, y1, C.warpZ(xa1, za)], d = [xb1, y1, C.warpZ(xb1, zb)];
+      const tris = side > 0 ? [a, b, c, b, d, c] : [a, c, b, b, c, d];
+      for (const p of tris) P.push(...p);
+      if (uv) {
+        // u runs front to back as read from that side, v bottom to top.
+        const ua = side > 0 ? 1 - k / n : k / n, ub = side > 0 ? 1 - (k + 1) / n : (k + 1) / n;
+        const va = r / rows, vb = (r + 1) / rows;
+        const uvs = { a: [ua, va], b: [ub, va], c: [ua, vb], d: [ub, vb] };
+        const names = side > 0 ? ['a', 'b', 'c', 'b', 'd', 'c'] : ['a', 'c', 'b', 'b', 'c', 'd'];
+        for (const nm of names) U.push(...uvs[nm]);
+      }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -536,15 +547,20 @@ export function flankLine(C, y, z0, z1, h = 0.03, lift = 0.004, side = 1, n = 16
 
 // A band across the front (or rear) face at height y, following its plan
 // curve: grilles, intakes, light bars.
-export function faceBand(C, front, y, halfW, h, lift = 0.006, n = 12) {
-  const P = [], z0 = front ? C.L / 2 : -C.L / 2, dz = front ? lift : -lift;
+export function faceBand(C, front, y, halfW, h, lift = 0.006, n = 12, uvBox = null) {
+  const P = [], U = [], z0 = front ? C.L / 2 : -C.L / 2, dz = front ? lift : -lift;
   for (let k = 0; k < n; k++) {
     const xa = -halfW + (2 * halfW * k) / n, xb = -halfW + (2 * halfW * (k + 1)) / n;
     const za = C.warpZ(xa, z0) + dz, zb = C.warpZ(xb, z0) + dz;
     P.push(xa, y - h / 2, za, xb, y - h / 2, zb, xa, y + h / 2, za, xb, y - h / 2, zb, xb, y + h / 2, zb, xa, y + h / 2, za);
+    if (uvBox) {
+      const [u0, u1, v0, v1] = uvBox, ua = u0 + ((u1 - u0) * k) / n, ub = u0 + ((u1 - u0) * (k + 1)) / n;
+      U.push(ua, v0, ub, v0, ua, v1, ub, v0, ub, v1, ua, v1);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  if (uvBox) g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   return faceOut(g);
 }
 

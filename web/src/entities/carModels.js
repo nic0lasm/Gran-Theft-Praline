@@ -22,6 +22,7 @@ export const CAR_MAT = {
   brake: new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide }),
   tyre: new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92 }),
   plate: null,
+  grille: null,
   under: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 1 }),
   liner: new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.95, side: THREE.BackSide }),
 };
@@ -32,20 +33,108 @@ const BUS_MAT = {
   pole: new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.35, metalness: 0.3 }),
 };
 
-// French number plate: white, blue band, black characters.
+// French number plates (AB-123-CD, EU band on the left, the département on
+// the right, mostly Rhône): 16 of them in one texture, each car takes one.
+const PLATES = 16;
 function plateTexture() {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 56;
+  c.width = 1024; c.height = 256;
   const x = c.getContext('2d');
-  x.fillStyle = '#f4f4f4'; x.fillRect(0, 0, 256, 56);
-  x.fillStyle = '#1f3fa0'; x.fillRect(0, 0, 26, 56); x.fillRect(230, 0, 26, 56);
-  x.fillStyle = '#ffd200'; x.font = 'bold 12px sans-serif'; x.textAlign = 'center'; x.fillText('F', 13, 46);
-  x.fillStyle = '#fff'; x.fillText('69', 243, 46);
-  x.fillStyle = '#111'; x.font = 'bold 34px Arial, sans-serif';
-  x.fillText('GT-069-PR', 128, 40);
-  x.strokeStyle = '#111'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, 253, 53);
+  let seed = 9;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const L = 'ABCDEFGHJKLMNPQRSTVWXYZ', pick = () => L[Math.floor(r() * L.length)];
+  const DEP = ['69', '69', '69', '69', '69', '69', '01', '38', '42', '75', '13', '71', '26', '73', '74', '63'];
+  for (let k = 0; k < PLATES; k++) {
+    const ox = (k % 4) * 256, oy = Math.floor(k / 4) * 64;
+    x.fillStyle = '#f2f2ee'; x.fillRect(ox, oy, 256, 56);
+    x.fillStyle = '#1f3fa0'; x.fillRect(ox, oy, 26, 56); x.fillRect(ox + 230, oy, 26, 56);
+    // EU stars and the F.
+    x.fillStyle = '#ffd200';
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; x.fillRect(ox + 12 + Math.cos(a) * 7, oy + 17 + Math.sin(a) * 7, 2, 2); }
+    x.font = 'bold 13px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText('F', ox + 13, oy + 48);
+    x.font = 'bold 15px sans-serif'; x.fillText(DEP[k], ox + 243, oy + 48);
+    x.fillStyle = '#111'; x.font = 'bold 35px Arial, sans-serif';
+    const num = String(Math.floor(r() * 999) + 1).padStart(3, '0');
+    x.fillText(`${pick()}${pick()}-${num}-${pick()}${pick()}`, ox + 128, oy + 40, 196);
+    x.strokeStyle = '#222'; x.lineWidth = 2; x.strokeRect(ox + 1, oy + 1, 254, 54);
+    // Road dirt along the bottom.
+    const gr = x.createLinearGradient(0, oy + 30, 0, oy + 56);
+    gr.addColorStop(0, 'rgba(70,60,45,0)'); gr.addColorStop(1, 'rgba(70,60,45,0.25)');
+    x.fillStyle = gr; x.fillRect(ox, oy, 256, 56);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+// Inside a headlamp, read from the grille (u = 0) round to the corner
+// (u = 1): chrome housing, a projector lens and a reflector bowl, the amber
+// indicator, an LED daytime strip along the bottom. The emissive map lights
+// only the lamps and the strip.
+let LAMP_TEX = null;
+function lampTextures() {
+  if (LAMP_TEX) return LAMP_TEX;
+  const mk = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; return c; };
+  const hc = mk(), he = mk(), tc = mk(), te = mk();
+  let x = hc.getContext('2d');
+  let g = x.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, '#5a5e66'); g.addColorStop(0.5, '#22252b'); g.addColorStop(1, '#3a3e45');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 64);
+  x.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let i = 0; i < 256; i += 6) x.fillRect(i, 0, 2, 64);
+  const lens = (cx, r, glass) => {
+    let rg = x.createRadialGradient(cx - r * 0.3, 26, r * 0.1, cx, 30, r * 1.25);
+    rg.addColorStop(0, '#ffffff'); rg.addColorStop(0.55, '#aab0b8'); rg.addColorStop(1, '#2a2d33');
+    x.fillStyle = rg; x.beginPath(); x.arc(cx, 30, r * 1.25, 0, Math.PI * 2); x.fill();
+    if (glass) {
+      rg = x.createRadialGradient(cx - r * 0.35, 24, 1, cx, 30, r);
+      rg.addColorStop(0, '#e8f0ff'); rg.addColorStop(0.25, '#3a4458'); rg.addColorStop(1, '#0a0c12');
+      x.fillStyle = rg; x.beginPath(); x.arc(cx, 30, r, 0, Math.PI * 2); x.fill();
+    }
+  };
+  lens(78, 17, true);
+  lens(142, 15, false);
+  x.fillStyle = '#c07818'; x.fillRect(196, 10, 52, 36);
+  x.fillStyle = 'rgba(255,220,150,0.35)'; for (let i = 198; i < 248; i += 5) x.fillRect(i, 10, 2, 36);
+  x.fillStyle = '#f4f8ff'; x.fillRect(8, 52, 200, 12);
+  x = he.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 256, 64);
+  x.fillStyle = '#ffffff'; x.beginPath(); x.arc(78, 30, 17, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#d8d8d8'; x.beginPath(); x.arc(142, 30, 15, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#ffffff'; x.fillRect(8, 52, 200, 12);
+  // Tail lamp, from the middle of the car (u = 0) to the corner: dark red
+  // lens over ribs, a C of LED bars, a white reversing lamp.
+  x = tc.getContext('2d');
+  x.fillStyle = '#4a0610'; x.fillRect(0, 0, 256, 64);
+  x.fillStyle = 'rgba(255,60,60,0.12)'; for (let i = 0; i < 256; i += 4) x.fillRect(i, 0, 1, 64);
+  x.fillStyle = '#ff2a2a';
+  x.fillRect(40, 12, 206, 7); x.fillRect(236, 12, 8, 40); x.fillRect(110, 45, 134, 7);
+  x.fillStyle = '#cfcfcf'; x.fillRect(6, 24, 70, 16);
+  x = te.getContext('2d');
+  x.fillStyle = '#404040'; x.fillRect(0, 0, 256, 64);
+  x.fillStyle = '#ffffff'; x.fillRect(40, 12, 206, 7); x.fillRect(236, 12, 8, 40); x.fillRect(110, 45, 134, 7);
+  x.fillStyle = '#000'; x.fillRect(6, 24, 70, 16);
+  const T = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  LAMP_TEX = { head: T(hc, true), headE: T(he, true), tail: T(tc, true), tailE: T(te, true) };
+  return LAMP_TEX;
+}
+
+// Grille and intake mesh: dark honeycomb, 5 cm cells.
+function grilleTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#2c2e33'; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#050506';
+  for (const [cx, cy] of [[16, 16], [48, 16], [0, 48], [32, 48], [64, 48], [16, 80], [48, 80], [16, -16], [48, -16]]) {
+    x.beginPath();
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + Math.PI / 6; x.lineTo(cx + Math.cos(a) * 13, cy + Math.sin(a) * 13); }
+    x.closePath(); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 4;
   return t;
 }
@@ -62,7 +151,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, TAXI_TEX = null, TCL_TEX = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null;
 const BUS_SIGNS = ['C3  GARE ST-PAUL', 'C5  BELLECOUR', '27  PERRACHE', 'C9  HÔTEL DE VILLE', '31  CORDELIERS'];
 const BUS_SIGN_TEX = new Map();
 // Orange LED destination sign.
@@ -82,6 +171,18 @@ function busSignTexture(text) {
   t.colorSpace = THREE.SRGBColorSpace;
   BUS_SIGN_TEX.set(text, t);
   return t;
+}
+
+// A plate's quad, its uv on plate k of the texture.
+const PLATE_GEO = [];
+function plateGeometry(k) {
+  if (!PLATE_GEO[k]) {
+    const g = new THREE.PlaneGeometry(0.52, 0.11), uv = g.attributes.uv;
+    const top = 1 - Math.floor(k / 4) * 0.25;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((k % 4) + uv.getX(i)) / 4, top - (1 - uv.getY(i)) * (56 / 256));
+    PLATE_GEO[k] = g;
+  }
+  return PLATE_GEO[k];
 }
 
 // One material for every number plate.
@@ -119,7 +220,7 @@ export function buildCar(def, paintMat, opts = {}) {
   const g = new THREE.Group();
   const chassis = new THREE.Group();
   g.add(chassis);
-  const paint = [], glass = [], dark = [], trim = [], chrome = [];
+  const paint = [], glass = [], dark = [], trim = [], chrome = [], grille = [];
   const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
   let busSign = null;
   const R = def.bus ? 0.5 : def.van ? 0.38 : 0.34;
@@ -312,27 +413,28 @@ export function buildCar(def, paintMat, opts = {}) {
     // Front: slim grille between the lamps with a chrome bar, a wide lower
     // intake in the bumper, small side vents.
     const zf = L / 2 + 0.012, yn = SH.nose;
-    trim.push(faceBand(C, true, yn - 0.11, W * 0.2, 0.075, 0.004));
+    grille.push(faceBand(C, true, yn - 0.11, W * 0.2, 0.075, 0.004, 12, [0, W * 0.4 / 0.05, 0, 0.075 / 0.05]));
     chrome.push(faceBand(C, true, yn - 0.07, W * 0.2, 0.012, 0.007));
-    dark.push(faceBand(C, true, 0.5, W * 0.28, 0.13, 0.004));
+    grille.push(faceBand(C, true, 0.5, W * 0.28, 0.13, 0.004, 12, [0, W * 0.56 / 0.05, 0, 0.13 / 0.05]));
     trim.push(faceBand(C, true, 0.575, W * 0.28, 0.012, 0.007));
     // Lamps wrapping the front and rear corners; a daytime running strip under each headlight.
     const xe = C.sideX(L / 2, yn - 0.08);
     // Gloss black housings round the lamp units.
-    trim.push(cornerLamp(C, true, xe - 0.45, xe + 0.34, yn - 0.175, yn - 0.025, yn - 0.135, yn - 0.005, 0.0035));
-    hl.push(cornerLamp(C, true, xe - 0.42, xe + 0.3, yn - 0.13, yn - 0.04, yn - 0.06, yn - 0.02));
-    hl.push(cornerLamp(C, true, xe - 0.4, xe + 0.12, yn - 0.155, yn - 0.14, yn - 0.12, yn - 0.105, 0.008));
+    // (Lifted clear of the paint, which otherwise pokes through at the ends.)
+    trim.push(cornerLamp(C, true, xe - 0.45, xe + 0.34, yn - 0.175, yn - 0.025, yn - 0.135, yn - 0.005, 0.008));
+    hl.push(cornerLamp(C, true, xe - 0.42, xe + 0.3, yn - 0.13, yn - 0.04, yn - 0.06, yn - 0.02, 0.013));
+    hl.push(cornerLamp(C, true, xe - 0.4, xe + 0.12, yn - 0.155, yn - 0.14, yn - 0.12, yn - 0.105, 0.014, 14, [0.05, 0.8, 0.02, 0.06]));
     const yb = C.yTop(-L / 2), xr = C.sideX(-L / 2, yb - 0.1);
     if (hatch) {
-      trim.push(cornerLamp(C, false, xr - 0.33, xr + 0.25, yb - 0.195, yb - 0.02, yb - 0.125, SH.boot, 0.0035));
-      tl.push(cornerLamp(C, false, xr - 0.3, xr + 0.22, yb - 0.17, yb - 0.04, yb - 0.1, SH.boot - 0.02));
+      trim.push(cornerLamp(C, false, xr - 0.33, xr + 0.25, yb - 0.195, yb - 0.02, yb - 0.125, SH.boot, 0.008));
+      tl.push(cornerLamp(C, false, xr - 0.3, xr + 0.22, yb - 0.17, yb - 0.04, yb - 0.1, SH.boot - 0.02, 0.013));
     } else {
-      trim.push(cornerLamp(C, false, xr - 0.45, xr + 0.29, yb - 0.155, yb - 0.015, yb - 0.135, yb, 0.0035));
-      tl.push(cornerLamp(C, false, xr - 0.42, xr + 0.26, yb - 0.13, yb - 0.035, yb - 0.11, yb - 0.02));
+      trim.push(cornerLamp(C, false, xr - 0.45, xr + 0.29, yb - 0.155, yb - 0.015, yb - 0.135, yb, 0.008));
+      tl.push(cornerLamp(C, false, xr - 0.42, xr + 0.26, yb - 0.13, yb - 0.035, yb - 0.11, yb - 0.02, 0.013));
     }
     // Rear: diffuser, light bar across the boot (saloons), exhaust.
     dark.push(faceBand(C, false, 0.43, W * 0.33, 0.09, 0.004));
-    if (!hatch) tl.push(faceBand(C, false, yb - 0.06, W * 0.25, 0.02, 0.006));
+    if (!hatch) tl.push(faceBand(C, false, yb - 0.06, W * 0.25, 0.02, 0.01, 12, [0.3, 0.9, 0.73, 0.78]));
     // Interior floor seen through the glass.
   }
   // Under-tray.
@@ -364,9 +466,9 @@ export function buildCar(def, paintMat, opts = {}) {
     dark.push(boxAt(0.2, 0.06, 0.025, 0, H - 0.14, cab.rf - 0.06));
   }
 
-  const mk = (list, mat, cast = true, fine = 0) => {
+  const mk = (list, mat, cast = true, fine = 0, keepUV = false) => {
     if (!list.length) return null;
-    let geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; }));
+    let geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv && !keepUV) x.deleteAttribute('uv'); return x; }));
     if (fine) geo = tessellate(geo, fine);
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast;
@@ -376,11 +478,20 @@ export function buildCar(def, paintMat, opts = {}) {
   };
   const glassMesh = mk(glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
   const parts = [mk(paint, paintMat, true, def.bus ? 0.5 : 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome),
-    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false)].filter(Boolean);
+    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false),
+    mk(grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false, 0, true)].filter(Boolean);
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
+  // Cars get drawn lamp units (lens, reflectors, LED strips); vans and buses
+  // keep plain lenses.
+  const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
+  if (lampUV) {
+    const LT = lampTextures();
+    headMat.color.set(0xffffff); headMat.map = LT.head; headMat.emissiveMap = LT.headE; headMat.metalness = 0.35; headMat.roughness = 0.1;
+    tailMat.color.set(0xffffff); tailMat.map = LT.tail; tailMat.emissiveMap = LT.tailE;
+  } else for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
   const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
   const head = new THREE.Mesh(mergeGeometries(hl), headMat);
   const tail = new THREE.Mesh(mergeGeometries(tl), tailMat);
@@ -432,8 +543,9 @@ export function buildCar(def, paintMat, opts = {}) {
 
   // Plates.
   plateMaterial();
+  const plateGeo = plateGeometry(opts.plate ?? Math.floor(Math.random() * PLATES));
   for (const s of [1, -1]) {
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.11), CAR_MAT.plate);
+    const pl = new THREE.Mesh(plateGeo, CAR_MAT.plate);
     pl.position.set(0, def.van ? (s > 0 ? 0.47 : C.yBot(-L / 2) + 0.24) : s > 0 ? 0.44 : 0.62, s * (L / 2 + (def.van ? 0.026 : 0.03)));
     if (s < 0) pl.rotation.y = Math.PI;
     chassis.add(pl);
@@ -443,15 +555,19 @@ export function buildCar(def, paintMat, opts = {}) {
   let lightA = null, lightB = null;
   if (def.police) {
     if (!POLICE_TEX) POLICE_TEX = textTexture('POLICE', null, '#ffffff', 512, 96, 'bold 70px Arial, sans-serif');
+    if (!POLICE_BAND) POLICE_BAND = textTexture('P O L I C E', '#12338a', '#ffffff', 1024, 52, 'bold 36px Arial, sans-serif');
     const blue = new THREE.MeshStandardMaterial({ color: 0x1a3a8a, roughness: 0.4, metalness: 0.2 });
+    const blueBand = new THREE.MeshStandardMaterial({ map: POLICE_BAND, roughness: 0.4, metalness: 0.2 });
     const red = new THREE.MeshStandardMaterial({ color: 0xc01020, roughness: 0.4 });
     const word = new THREE.MeshBasicMaterial({ map: POLICE_TEX, transparent: true });
     for (const s of [1, -1]) {
       // Bands and lettering laid on the curved flanks.
-      const z0 = -L * 0.43, z1 = L * 0.43;
-      const band = new THREE.Mesh(C ? flankLine(C, 0.6, z0, z1, 0.2, 0.004, s, 40) : new THREE.PlaneGeometry(L * 0.86, 0.2), blue);
-      const band2 = new THREE.Mesh(C ? flankLine(C, 0.465, z0, z1, 0.05, 0.004, s, 40) : new THREE.PlaneGeometry(L * 0.86, 0.05), red);
-      const txt = new THREE.Mesh(C ? flankLine(C, 0.6, -0.65, 0.45, 0.2, 0.007, s, 12, true) : new THREE.PlaneGeometry(1.1, 0.2), word);
+      // Between the wheel arches (across them the strip would float in the gap).
+      const z0 = C ? -wzR + C.arch + 0.05 : -L * 0.43, z1 = C ? wz - C.arch - 0.05 : L * 0.43;
+      // (The lettering is part of the band's texture on a lofted body.)
+      const band = new THREE.Mesh(C ? flankLine(C, 0.6, z0, z1, 0.2, 0.005, s, 40, true, 5) : new THREE.PlaneGeometry(L * 0.86, 0.2), C ? blueBand : blue);
+      const band2 = new THREE.Mesh(C ? flankLine(C, 0.465, z0, z1, 0.05, 0.005, s, 40, false, 2) : new THREE.PlaneGeometry(L * 0.86, 0.05), red);
+      const txt = C ? new THREE.Group() : new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.2), word);
       if (!C) {
         band.position.set(s * (W / 2 + 0.052), 0.62, 0); band.rotation.y = s * Math.PI / 2;
         band2.position.set(s * (W / 2 + 0.052), 0.48, 0); band2.rotation.y = s * Math.PI / 2;
