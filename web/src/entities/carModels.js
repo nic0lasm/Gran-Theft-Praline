@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SHAPES, carShape, vanShape, loftBody, loftGreenhouse, cornerLamp, flankSeam, flankLine, flankPatch, faceBand, facePatch, topPatch, topY, archLiner, contactShadow } from './carBody.js';
 
 export const CAR_MAT = {
@@ -13,6 +14,8 @@ export const CAR_MAT = {
   // Tinted see-through glass for cars with a modelled cabin.
   glassSee: new THREE.MeshPhysicalMaterial({ color: 0x0b1015, roughness: 0.04, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2, transparent: true, opacity: 0.74 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.6, metalness: 0.1 }),
+  // Seat fabric and door cards.
+  cabin: new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: 0.95 }),
   trim: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.35, metalness: 0.3 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 }),
   rim: new THREE.MeshStandardMaterial({ color: 0xc4c8ce, roughness: 0.3, metalness: 0.85 }),
@@ -203,6 +206,13 @@ function placed(geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const MIRROR_GEO = new THREE.SphereGeometry(1, 12, 8);
 function boxAt(w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) { return placed(UNIT_BOX, x, y, z, rx, ry, rz, w, h, d); }
+// Padded block with rounded edges (seats, dashboard), cached by size.
+const RBOX = new Map();
+function rbox(w, h, d, r, x, y, z, rx = 0) {
+  const k = [w, h, d, r].map((v) => v.toFixed(3)).join();
+  if (!RBOX.has(k)) RBOX.set(k, new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2) * 0.999));
+  return placed(RBOX.get(k), x, y, z, rx);
+}
 
 // A lamp or panel laid round a corner in horizontal bands, so a tall one
 // follows a flank that is not straight up and down.
@@ -442,28 +452,57 @@ export function buildCar(def, paintMat, opts = {}) {
   // Exhaust.
   chrome.push(placed(new THREE.CylinderGeometry(0.04, 0.04, 0.18, 10), W * 0.3, bottom + 0.02, -L / 2 - 0.02, Math.PI / 2, 0, 0));
 
-  // Cabin seen through the glass: the body top inside the greenhouse is
-  // covered in dark trim (the footwells read as shadow), seat backs with
-  // headrests, a rear bench, the dashboard, steering wheel and mirror.
+  // Cabin seen through the glass: a carpeted floor, door cards that follow
+  // the inside of the doors up to the window ledge, the dashboard with its
+  // instrument hood and centre stack, a console, padded seats (cushion,
+  // back with side bolsters, headrest), a rear bench and the parcel shelf.
   let seats = null;
+  const cabin = [];
   if (cab && cab.front !== undefined) {
-    const cw = W * 0.8, hip = cab.hipY, fz = cab.front - 0.95, rz = fz - 0.95, sx = W * 0.22;
-    // (The bevelled body top sits about 5 cm above the belt line.)
-    dark.push(boxAt(cw, 0.012, cab.front - cab.rw - 0.05, 0, cab.belt + 0.058, (cab.front + cab.rw) / 2));
+    const hip = cab.hipY, belt = cab.belt, fz = cab.front - 0.95, sx = W * 0.22;
+    const fy = bottom + 0.1; // floor
+    const zA = cab.front - 0.05, zB = cab.rw + 0.04; // firewall .. back of the cabin
+    // Inside of the doors: just inside the body at the window ledge.
+    let half = W / 2;
+    for (let k = 0; k <= 8; k++) half = Math.min(half, C.sideX(zB + ((zA - zB) * k) / 8, belt - 0.02));
+    const xi = half - 0.05, cw = 2 * xi;
+    dark.push(boxAt(cw, 0.02, zA - zB, 0, fy, (zA + zB) / 2));
     for (const s of [1, -1]) {
-      dark.push(boxAt(0.46, 0.66, 0.12, s * sx, hip + 0.27, fz - 0.24, -0.17));
-      dark.push(boxAt(0.24, 0.17, 0.1, s * sx, hip + 0.68, fz - 0.31, -0.17));
+      cabin.push(boxAt(0.04, belt - fy, zA - zB, s * xi, (fy + belt) / 2, (zA + zB) / 2));
+      // Window ledge and armrest.
+      dark.push(boxAt(0.09, 0.03, zA - zB, s * (xi - 0.03), belt + 0.035, (zA + zB) / 2));
+      dark.push(boxAt(0.08, 0.06, 0.5, s * (xi - 0.06), hip + 0.18, fz - 0.05));
     }
-    seats = [{ x: sx, y: hip, z: fz }, { x: -sx, y: hip, z: fz }];
-    if (rz - 0.3 > cab.rw && (!C || C.yRoof(rz - 0.3) > hip + 0.85)) {
-      dark.push(boxAt(cw * 0.95, 0.58, 0.12, 0, hip + 0.22, rz - 0.26, -0.22));
-      for (const s of [1, -1]) dark.push(boxAt(0.22, 0.15, 0.09, s * sx, hip + 0.6, rz - 0.33, -0.22));
-      seats.push({ x: sx, y: hip, z: rz }, { x: -sx, y: hip, z: rz });
-    }
-    dark.push(boxAt(cw, 0.12, 0.32, 0, cab.belt + 0.07, cab.front - 0.34));
-    dark.push(placed(new THREE.TorusGeometry(0.16, 0.02, 6, 16), sx, cab.belt + 0.1, cab.front - 0.52, 0.41, 0, 0));
-    dark.push(boxAt(0.05, 0.05, 0.2, sx, cab.belt + 0.08, cab.front - 0.43, 0.4));
+    // Dashboard: a padded top tucked under the windscreen, the instrument
+    // hood in front of the driver, the centre stack and its screen.
+    let zd = cab.front;
+    while (zd > cab.rf && C.yRoof(zd) < belt + 0.14) zd -= 0.01;
+    dark.push(rbox(cw, 0.3, 0.5, 0.06, 0, belt - 0.06, zd - 0.25));
+    dark.push(rbox(0.4, 0.08, 0.2, 0.035, sx, belt + 0.1, zd - 0.38));
+    dark.push(boxAt(0.26, 0.42, 0.22, 0, belt - 0.26, zd - 0.56));
+    trim.push(boxAt(0.2, 0.12, 0.01, 0, belt + 0.02, zd - 0.51, -0.25));
+    dark.push(boxAt(0.22, 0.2, 0.8, 0, fy + 0.15, fz + 0.05));
+    dark.push(placed(new THREE.TorusGeometry(0.17, 0.022, 6, 18), sx, belt + 0.08, zd - 0.58, 0.41, 0, 0));
+    dark.push(boxAt(0.05, 0.05, 0.22, sx, belt + 0.05, zd - 0.48, 0.4));
     dark.push(boxAt(0.2, 0.06, 0.025, 0, H - 0.14, cab.rf - 0.06));
+    const chair = (x, z, w, rake, rest) => {
+      cabin.push(boxAt(w, 0.14, 0.5, x, hip - 0.04, z + 0.02));
+      cabin.push(rbox(w, 0.62, 0.14, 0.06, x, hip + 0.3, z - 0.25, -rake));
+      if (w < 0.6) for (const b of [1, -1]) cabin.push(boxAt(0.07, 0.5, 0.18, x + b * (w / 2 - 0.02), hip + 0.27, z - 0.22, -rake));
+      for (const hx of rest) cabin.push(rbox(0.25, 0.17, 0.11, 0.05, hx, hip + 0.7, z - 0.34, -rake));
+    };
+    for (const s of [1, -1]) chair(s * sx, fz, 0.5, 0.17, [s * sx]);
+    seats = [{ x: sx, y: hip, z: fz }, { x: -sx, y: hip, z: fz }];
+    // Rear bench where the roof leaves head room (not in a coupé).
+    const rz = Math.max(fz - 0.92, zB + 0.62);
+    let shelf = fz - 0.42;
+    if (rz < fz - 0.75 && C.yRoof(rz - 0.2) > hip + 0.75) {
+      chair(0, rz, cw - 0.1, 0.22, [sx, -sx]);
+      seats.push({ x: sx, y: hip, z: rz }, { x: -sx, y: hip, z: rz });
+      shelf = rz - 0.33;
+    }
+    // Parcel shelf behind the last seats, up to the rear window.
+    if (shelf > zB) dark.push(boxAt(cw, 0.02, shelf - zB, 0, belt + 0.03, (shelf + zB) / 2));
   }
 
   const mk = (list, mat, cast = true, fine = 0, keepUV = false) => {
@@ -478,7 +517,7 @@ export function buildCar(def, paintMat, opts = {}) {
   };
   const glassMesh = mk(glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
   const parts = [mk(paint, paintMat, true, def.bus ? 0.5 : 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome),
-    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false),
+    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false), mk(cabin, CAR_MAT.cabin, false),
     mk(grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false, 0, true)].filter(Boolean);
 
   // Lights.
@@ -645,7 +684,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head };
+  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head, cab };
 }
 
 const WIPER_GEO = new Map();
