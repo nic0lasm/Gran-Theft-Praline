@@ -91,7 +91,7 @@ npm run build      # version statique dans web/dist/
 
 | Dossier | Contenu |
 | ---- | ---- |
-| `src/world/` | Chargement du .glb IGN, grille de collision 1 m, extension procédurale, façades et sol peints au canvas, ciel et soleil, place Bellecour (`bellecour.js`), Fourvière et horizon (`backdrop.js`), enseignes (`brands.js`), vraies boutiques de la rue de la République (`realShops.js`, données `osmShops.json` © les contributeurs OpenStreetMap, ODbL, placées par `tools/city/web_shops.py`), corniches, bandeaux et balcons des vrais immeubles (`glbDetail.js`) |
+| `src/world/` | Chargement du .glb IGN, grille de collision 1 m, extension procédurale, façades et sol peints au canvas, ciel et soleil, place Bellecour (`bellecour.js`), Fourvière et horizon (`backdrop.js`), enseignes (`brands.js`), vraies boutiques de la rue de la République (`realShops.js`, données `osmShops.json` © les contributeurs OpenStreetMap, ODbL, placées par `tools/city/web_shops.py`), corniches, bandeaux et balcons des vrais immeubles (`glbDetail.js`), appuis, encadrements, frontons et volets des fenêtres en relief (`windowRelief.js`) |
 | `src/entities/` | Personnages, véhicules (modèles et conduite), joueur et caméra |
 | `src/systems/` | Piétons, circulation, police, armes, missions, objets et boutiques, intérieurs (`interiors.js`, `interiorDefs.js`), grande roue et métro (`attractions.js`), effets |
 | `src/render/` | Rendu : environnement, bloom, étalonnage, qualité |

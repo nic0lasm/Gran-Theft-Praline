@@ -25,6 +25,7 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
+import { buildWindowRelief } from './windowRelief.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -37,6 +38,8 @@ const TINTS = ['#f4ece0', '#efe2cc', '#e9e2d8', '#f0dfca', '#f3e4c6', '#ebe6de',
 const OCHRES = [
   '#e8c07a', '#e3a98c', '#e8bfae', '#f0d79a', '#d99e6c', '#f2e8d2', '#dcd8d0', '#edb27a', '#e6cfaf', '#d9a58e',
 ].map(lin);
+// Vertex colour of a building's upper floors.
+const wallTint = (info) => (info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint);
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
 
 // Accumulates building triangles into material groups: 0 and 5 shopfronts,
@@ -72,7 +75,7 @@ class BuildingBatch {
       this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], [1, 1, 1]);
     }
     if (above.length >= 3) {
-      const tint = info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint;
+      const tint = wallTint(info);
       this.emitPoly(info.style === 2 ? 4 : 1 + info.style, above, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], tint);
     }
   }
@@ -199,6 +202,7 @@ export class World {
     buildSliceGround(this, []);
 
     this.facadeDetail = buildFacadeDetail(this);
+    this.windowRelief = buildWindowRelief(this, this.reliefWalls(), this.facadeWindows);
 
     onProgress('Sol, quais et fleuves…');
     this.buildGround();
@@ -409,6 +413,49 @@ export class World {
     }
   }
 
+  // Straight runs of street wall for the window relief: the four sides of
+  // each procedural block, and the IGN walls of the slice chained end to
+  // start along the same line (one building, one texture).
+  reliefWalls() {
+    const walls = [];
+    for (const b of this.blocks) {
+      const tint = wallTint(b.info), seg = (l) => [{ s0: 0, s1: l, top: b.h }];
+      walls.push(
+        { x0: b.x0, z0: b.z1, nx: 0, nz: 1, segs: seg(b.x1 - b.x0), info: b.info, tint },
+        { x0: b.x1, z0: b.z0, nx: 0, nz: -1, segs: seg(b.x1 - b.x0), info: b.info, tint },
+        { x0: b.x1, z0: b.z1, nx: 1, nz: 0, segs: seg(b.z1 - b.z0), info: b.info, tint },
+        { x0: b.x0, z0: b.z0, nx: -1, nz: 0, segs: seg(b.z1 - b.z0), info: b.info, tint },
+      );
+    }
+    const edges = this.glbBottoms || [];
+    const key = (x, z) => `${Math.round(x * 20)},${Math.round(z * 20)}`;
+    const byStart = new Map();
+    for (const e of edges) {
+      const k = key(e.x0, e.z0);
+      if (!byStart.has(k)) byStart.set(k, []);
+      byStart.get(k).push(e);
+    }
+    const next = new Map(), hasPrev = new Set();
+    for (const e of edges) {
+      for (const f of byStart.get(key(e.x1, e.z1)) || []) {
+        if (f === e || f.info !== e.info || hasPrev.has(f) || e.nx * f.nx + e.nz * f.nz < 0.999) continue;
+        next.set(e, f); hasPrev.add(f);
+        break;
+      }
+    }
+    for (const e of edges) {
+      if (hasPrev.has(e)) continue;
+      const tx = e.nz, tz = -e.nx, segs = [];
+      for (let f = e, n = 0; f && n < 64; f = next.get(f), n++) {
+        // Still on the line of the run's first wall?
+        if (Math.abs((f.x1 - e.x0) * e.nx + (f.z1 - e.z0) * e.nz) > 0.08) break;
+        segs.push({ s0: (f.x0 - e.x0) * tx + (f.z0 - e.z0) * tz, s1: (f.x1 - e.x0) * tx + (f.z1 - e.z0) * tz, top: f.top });
+      }
+      walls.push({ x0: e.x0, z0: e.z0, nx: e.nx, nz: e.nz, segs, info: e.info, tint: wallTint(e.info) });
+    }
+    return walls;
+  }
+
   finishGrid() {
     const g = this.grid;
     // The IGN road polygons are narrow carriageway axes: widen them across the
@@ -440,6 +487,7 @@ export class World {
     const fa = makeFacade(0, 11);
     const fb = makeFacade(1, 23);
     const fc = makeFacade(2, 37);
+    this.facadeWindows = [fa.windows, fb.windows, fc.windows];
     const roof = makeRoof(5);
     const mk = (t, rough = 0.85) => {
       const m = new THREE.MeshStandardMaterial({
@@ -732,7 +780,8 @@ export class World {
     this.metroStations = stations;
   }
 
-  update(dt, time, night) {
+  update(dt, time, night, cam, quality) {
+    if (this.windowRelief && cam) this.windowRelief.update(cam.position, quality);
     for (const a of this.animated || []) a.update(dt, time, night);
     if (this.furniture) this.furniture.update(time);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;

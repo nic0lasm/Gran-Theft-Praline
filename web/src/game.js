@@ -110,6 +110,8 @@ export class Game {
     // The city probe sees the streets, not the rain nor the people and cars
     // (moving, and too close to the camera: a car would reflect itself).
     this.gfx.probeHidden.push(...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    // Nor do the mirrors and the probe need the stone round the windows.
+    if (wo.windowRelief) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden, this.gfx.waterHidden]) l.push(wo.windowRelief.group);
     this.gfx.probeActors = () => [this.player.h.root, this.player.vehicle?.mesh].filter(Boolean);
     // Spawn point: first on the square (facing Louis XIV), then moved
     // between the Fnac and the McDo once the shop doors are placed.
@@ -445,7 +447,7 @@ export class Game {
       this.camera.lookAt(10, 8, 0);
       const st = this.sky.update(dt * 0.2, { x: 10, z: 0 });
       this.world.setNight(st.night);
-      this.world.update(dt, this.time, st.night);
+      this.world.update(dt, this.time, st.night, this.camera, this.gfx.quality);
       this.world.backdrop.update(st.night);
     } else if (this.state === 'play') {
       const ph = this.phone;
@@ -512,7 +514,7 @@ export class Game {
       this.sky.sun.intensity *= 0.16 * k;
     }
     this.world.setNight(st.night);
-    this.world.update(dt, this.time, st.night);
+    this.world.update(dt, this.time, st.night, this.camera, this.gfx.quality);
     this.world.backdrop.update(st.night);
     this.hud.update(dt);
     this.phone.update(dt);

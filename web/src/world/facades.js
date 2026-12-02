@@ -11,9 +11,11 @@
 // lowered blind, geraniums on the sill. Maps: colour, night emissive (lit
 // rooms), relief (normal) and roughness (smooth glass and paint, rough stone;
 // its red channel tells windowRooms.js where the room shows through).
+// Every window painted is also listed (`windows`, in metres on the texture)
+// with what was painted round it, for its relief (windowRelief.js).
 
 import { makeRng } from '../util.js';
-import { canvas, toTexture, deriveNormalMap, BAYS, FLOORS } from './textures.js';
+import { canvas, toTexture, deriveNormalMap, BAYS, FLOORS, BAY_W, FLOOR_H } from './textures.js';
 
 const PX = 160; // pixels per bay (3.3 m) and per floor (3.2 m)
 
@@ -52,6 +54,7 @@ export function makeFacade(style, seed) {
   // relief a little (a dressed block is never quite flat, the sand of a
   // render catches the light) and shades the colour with it.
   surface(g, hx, W, H, style, rng);
+  const windows = [];
 
   if (style === 0) {
     // Ashlar: courses of 0.64 m, blocks of 1 to 1.5 m in stretcher bond, each
@@ -110,7 +113,9 @@ export function makeFacade(style, seed) {
       else if (style === 0) { ww = PX * 0.4; wh = fh * 0.65; wy = y0 + fh * 0.13; } // tall French windows
       else { ww = PX * 0.42; wh = fh * 0.62; wy = y0 + fh * 0.16; }
       const wx = x0 + (PX - ww) / 2;
-      paintWindow({ g, ex, mx, hx, rx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
+      const rec = paintWindow({ g, ex, mx, hx, rx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
+      // Metres from the texture's left edge and from its foot (GROUND_H).
+      windows.push({ ...rec, style, f, attic, x0: (wx * BAY_W) / PX, x1: ((wx + ww) * BAY_W) / PX, y0: ((H - wy - wh) * FLOOR_H) / PX, y1: ((H - wy) * FLOOR_H) / PX });
     }
   }
   // Rain streaks from the cornice down the whole wall, here and there.
@@ -124,7 +129,7 @@ export function makeFacade(style, seed) {
   const rd = rx.getImageData(0, 0, W, H), md = mx.getImageData(0, 0, W, H);
   for (let i = 0; i < rd.data.length; i += 4) rd.data[i] = md.data[i];
   rx.putImageData(rd, 0, 0);
-  return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(hc, 3.4), roughness: toTexture(rc, true, false) };
+  return { map: toTexture(c), emissive: toTexture(e), normal: deriveNormalMap(hc, 3.4), roughness: toTexture(rc, true, false), windows };
 }
 
 const SHUTTER_COLS = ['#8a8f8c', '#c9c2b2', '#e8e4da', '#6f7f6a', '#7d8f9c', '#8a6f55', '#5e6d5a', '#a7a59a'];
@@ -132,6 +137,7 @@ const SHUTTER_COLS = ['#8a8f8c', '#c9c2b2', '#e8e4da', '#6f7f6a', '#7d8f9c', '#8
 function paintWindow(o) {
   const { g, ex, mx, hx, rx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh } = o;
   // Surround: moulded stone (0, 2) or a painted band (1).
+  const rec = { pediment: null, lintel: false, leaves: null, closed: 0, balcony: false };
   if (style === 1) {
     both(wx - 9, wy - 10, ww + 18, wh + 12, 'rgba(255,255,255,0.62)', 0.6, 0.6);
   } else {
@@ -141,6 +147,7 @@ function paintWindow(o) {
     // cornice on consoles and a pediment, triangular and segmental by turns.
     if (style === 0 && f === 0) {
       const tri = Math.floor(wx / PX) % 2 === 0;
+      rec.pediment = tri ? 'tri' : 'seg';
       const x0 = wx - 13, x1 = wx + ww + 13, yb = wy - 10;
       for (const [k2, col] of [[g, 'rgba(255,253,246,0.9)'], [hx, gray(0.8)], [rx, gray(0.8)]]) {
         k2.fillStyle = col;
@@ -161,6 +168,7 @@ function paintWindow(o) {
       for (const cx of [wx - 9, wx + ww + 4]) { both(cx, yb + 4, 5, 12, 'rgba(250,246,236,0.95)', 0.75, 0.8); g.fillStyle = 'rgba(80,64,48,0.25)'; g.fillRect(cx + 4, yb + 4, 1, 12); }
     } else if (style === 2 || rng() < 0.5) {
       // Lintel and keystone.
+      rec.lintel = true;
       both(wx - 10, wy - 16, ww + 20, 6, 'rgba(255,253,246,0.85)', 0.75, 0.8);
       g.fillStyle = 'rgba(90,72,55,0.25)'; g.fillRect(wx - 10, wy - 10, ww + 20, 2);
       g.fillStyle = 'rgba(240,232,215,1)';
@@ -192,6 +200,7 @@ function paintWindow(o) {
     closed = r < 0.14 ? 1 : r < 0.24 ? 0.5 : 0;
     if (metal) leaves = { kind: 'metal', col };
     else leaves = { kind: 'bois', col };
+    rec.leaves = leaves; rec.closed = closed;
   }
 
   // Glass: sky reflection on a dark room.
@@ -251,6 +260,7 @@ function paintWindow(o) {
 
   // Iron guard rail across French windows where there is no stone balcony.
   const hasBalcony = style === 0 ? f % 4 === 0 || f % 4 === 3 : style === 2 ? f % 4 === 0 : false;
+  rec.balcony = hasBalcony;
   if (!hasBalcony && !attic && (style !== 1 || rng() < 0.55)) {
     const ry = fy + fhh * 0.72, rh = fhh * 0.28;
     for (const [k2, col] of [[g, '#1e1e1e'], [mx, '#000']]) {
@@ -295,6 +305,7 @@ function paintWindow(o) {
     // Light through the slats of a closed shutter at night.
     if (lit && closed === 1) { ex.fillStyle = shade(warm, 0.7); for (let k = wy + 3; k < wy + wh; k += 4) ex.fillRect(wx + 2, k, ww - 4, 1); }
   }
+  return rec;
 }
 
 // Tileable value noise in [-1, 1] on a wrapping lattice of `cell` pixels.
