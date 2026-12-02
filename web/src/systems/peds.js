@@ -725,7 +725,9 @@ export class PedSystem {
       const t = g.type(x, z);
       if (t !== T.OPEN && t !== T.PLAZA) continue;
       const db = g.distB(x, z);
-      if (t === T.OPEN && (db > 4 || db < 0.8)) continue;
+      // Along the facades, or out on a paved square (not on an island
+      // between lanes: no road within 2.5 m).
+      if (t === T.OPEN && (db < 0.8 || (db > 4 && (db > 14 || g.isRoad(x + 2.5, z) || g.isRoad(x - 2.5, z) || g.isRoad(x, z + 2.5) || g.isRoad(x, z - 2.5))))) continue;
       if (needHidden && r < 80) {
         // Not in plain sight: behind a building or outside the view cone.
         const fx = -Math.sin(this.game.cam.yaw), fz = -Math.cos(this.game.cam.yaw);
@@ -808,18 +810,32 @@ export class PedSystem {
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
       this.spawnCd = 0.1;
-      const s = this.findSpawn(px, pz, 35, 110);
-      if (s) {
+      // The crowd lives where it can be seen: from just round the corner
+      // (never in plain sight under 80 m) out to 95 m. A street seen for the
+      // first time (the start, a long drive, out of a door) fills at once.
+      for (let k = alive < target * 0.6 ? 3 : 1; k > 0; k--) {
+        const s = this.findSpawn(px, pz, 20, 95);
+        if (!s) continue;
         const p = this.spawnCiv(s.x, s.z);
         if (!p.jogger && rand() < (night > 0.5 ? 0.4 : 0.3)) this.spawnGroup(p);
       }
     }
+    // Past 100 m a passer-by leaves as soon as nobody can see it go (out of
+    // the view, or behind a building: a few sight lines per frame), so the
+    // crowd is not spent on people far behind or frozen out of reach.
+    const cam = g.camera.position, cfx = -Math.sin(g.cam.yaw), cfz = -Math.cos(g.cam.yaw);
+    let los = 4;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }
       if (p.managed) continue; // driven by the shop interiors
       const d = dist(p.x, p.z, px, pz);
-      const tooFar = d > 150 && !p.persistent && !p.inVehicle;
+      let tooFar = d > 150 && !p.persistent && !p.inVehicle;
+      if (!tooFar && d > 100 && !p.persistent && !p.inVehicle && !p.cop && !p.dead) {
+        const dx = p.x - cam.x, dz = p.z - cam.z;
+        if ((dx * cfx + dz * cfz) < 0.45 * Math.hypot(dx, dz)) tooFar = true;
+        else if (los > 0) { los--; tooFar = !g.grid.lineOfSight(cam.x, cam.z, p.x, p.z); }
+      }
       const oldBody = p.dead && p.deadTime > 40 && d > 30;
       if (tooFar || oldBody) { p.remove(); this.list.splice(i, 1); continue; }
       if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
