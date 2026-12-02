@@ -266,7 +266,9 @@ export class World {
     // Streets of the Bellecour district (x or z ranges).
     const SOUTH_ST = [P.z1, P.z1 + 14]; // south side of the square
     const WEST_ST = [P.x0 - 14, P.x0], EAST_ST = [P.x1, P.x1 + 14];
-    const BARRE = [P.z0 + 86, P.z0 + 98]; // rue de la Barre → pont de la Guillotière / pont Bonaparte
+    // Rue de la Barre (east, to pont de la Guillotière) and, west, where rue
+    // Paul Lintier leaves the square (towards the pont Bonaparte of the game).
+    const BARRE = [P.z0 + 86, P.z0 + 98];
     const HUGO = [-100, -88]; // rue Victor-Hugo (pedestrian)
     // (COMTE stands where the real rue Boissac leaves the square, west of
     // Victor-Hugo; it bears that name)
@@ -1051,7 +1053,7 @@ export class World {
     if (z > d.SOUTH_ST[1] && x > d.CHARITE[0] - 3 && x < d.CHARITE[1] + 3) return 'Rue de la Charité';
     if (z > d.SOUTH_ST[1] && x > d.COMTE[0] - 3 && x < d.COMTE[1] + 3) return 'Rue Boissac';
     if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x > p.x1) return 'Rue de la Barre';
-    if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x < p.x0) return 'Vers le pont Bonaparte';
+    if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x < p.x0) return 'Rue Paul Lintier';
     if (z > p.z0 - 16 && z < p.z1 + 16 && x > p.x0 - 16 && x < p.x1 + 16) return 'Place Bellecour';
     if (z > d.SOUTH_ST[1]) return 'Ainay';
     if (Math.abs(x - 10) < 12 && z > this.core.z0 && z < this.core.z1) return 'Rue de la République';

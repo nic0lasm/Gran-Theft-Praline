@@ -5,8 +5,9 @@
 // and streets, in their real order and at their real spacing. The game's
 // blocks are not the real ones, so each side is mapped as a whole:
 //   - the east and west sides of the square: the real front from one end to
-//     the other runs over the game's front, the game's rue de la Barre left
-//     out (the real one leaves the square at its corner);
+//     the other runs over the game's front; on the east the game's rue de la
+//     Barre is left out (the real one leaves the square at its corner), on
+//     the west the game's street across stands for rue Paul Lintier;
 //   - the south side: the real streets that leave it (Boissac, Victor-Hugo)
 //     fall on the game's own;
 //   - rue de la Barre, square to Rhône, its Cour du Midi on the game's ring
@@ -77,39 +78,58 @@ export function placeBellecour(world) {
   const mid = (r) => (r[0] + r[1]) / 2, ring = world.ring, quai = world.quai.inner;
   // Each side: the walls' outward normal, their plane, the stretch of the
   // game's street (along x or z, away from the square or north to south,
-  // west to east) and the name on its plates.
+  // west to east), the name on its plates and where the game's street
+  // across it stands for the real one (via).
   const sq = 'Place Bellecour', down = [d.SOUTH_ST[1], d.SOUTH_ROAD[0]];
   const sides = {
     E: { n: [-1, 0], plane: d.EAST_ST[1] + 3.5, span: [P.z0, P.z1], name: sq },
-    W: { n: [1, 0], plane: d.WEST_ST[0] - 3.5, span: [P.z0, P.z1], name: sq },
+    W: { n: [1, 0], plane: d.WEST_ST[0] - 3.5, span: [P.z0, P.z1], name: sq, via: mid(d.BARRE) },
     S: { n: [0, -1], plane: d.SOUTH_ST[1] + 3.5, span: [d.WEST_ST[0] - 8, d.EAST_ST[1]], name: sq },
-    'Barre:L': { n: [0, 1], plane: d.BARRE[0] - 3.5, span: [d.EAST_ST[1], quai] },
-    'Barre:R': { n: [0, -1], plane: d.BARRE[1] + 3.5, span: [d.EAST_ST[1], quai] },
+    'Barre:L': { n: [0, 1], plane: d.BARRE[0] - 3.5, span: [d.EAST_ST[1], quai], via: (world.core.x1 + ring.x1) / 2 },
+    'Barre:R': { n: [0, -1], plane: d.BARRE[1] + 3.5, span: [d.EAST_ST[1], quai], via: (world.core.x1 + ring.x1) / 2 },
   };
+  // The game's street across the west side stands for rue Paul Lintier:
+  // only its corner plates.
+  for (const [k, n, z] of [['L', 1, d.BARRE[0] - 3.5], ['R', -1, d.BARRE[1] + 3.5]]) {
+    sides[`Lintier:${k}`] = { n: [0, n], plane: z, span: [-quai, d.WEST_ST[0]], name: shops.sides.W.viaName };
+  }
   for (const [key, st] of [['Hugo', d.HUGO], ['Charite', d.CHARITE], ['Boissac', d.COMTE]]) {
     sides[`${key}:L`] = { n: [-1, 0], plane: st[1] + 3.5, span: down };
     sides[`${key}:R`] = { n: [1, 0], plane: st[0] - 3.5, span: down };
   }
   const fronts = [], numbers = [], plates = [];
   for (const [s, S] of Object.entries(sides)) {
-    const real = shops.sides[s];
-    if (!real) continue;
     const runs = runsOf(world, S.n, S.plane, S.span[0], S.span[1]);
     if (!runs.length) continue;
+    const [nx, nz] = S.n, tx = nz, tz = -nx;
+    const at = (a) => (nx ? { x: S.plane, z: a } : { x: a, z: S.plane });
+    const real = shops.sides[s];
+    // Plates at the street corners, on the string course.
+    for (const run of runs) {
+      for (const [a, into, end] of [[run[0], 1, run.ends[0]], [run[1], -1, run.ends[1]]]) {
+        if (end) plates.push({ t: S.name || real.name, ...at(a), nx, nz, ix: nx ? 0 : into, iz: nx ? into : 0, L: run[1] - run[0] });
+      }
+    }
+    if (!real) continue;
     const A = along(runs), [e0, e1] = real.ends;
     // Real place along the side -> effective length along the game's runs.
     let pts = [[e0, 0], [e1, A.L]];
     if (s === 'S') pts = [[e0, A.eff(mid(d.WEST_ST))], [-74, A.eff(mid(d.COMTE))], [-1, A.eff(mid(d.HUGO))], [e1, A.eff(mid(d.EAST_ST))]];
-    else if (real.via != null) pts = [[e0, 0], [real.via, A.eff((world.core.x1 + ring.x1) / 2)], [e1, A.L]];
-    const [nx, nz] = S.n, tx = nz, tz = -nx;
+    else if (real.via != null && S.via != null) pts = [[e0, 0], [real.via, A.eff(S.via)], [e1, A.L]];
     // The side's axis runs north to south or west to east; its tangent may not.
     const sign = (nx ? tz : tx) > 0 ? 1 : -1;
-    const at = (a) => (nx ? { x: S.plane, z: a } : { x: a, z: S.plane });
+    // The game's own shops on this side (World.storySpots): the real ones
+    // make room, moving on along the wall.
+    const busy = (world.storySpots || []).filter((p) => Math.abs((nx ? p.x : p.z) - S.plane) < 8)
+      .map((p) => { const a = nx ? p.z : p.x; return [a - p.w / 2 - 0.5, a + p.w / 2 + 0.5]; });
     let prev = -Infinity;
     for (const f of shops.fronts.filter((o) => o.s === s)) {
       const { a: ac, run } = A.back(interp(pts, f.c));
       let a0 = Math.max(ac - f.w / 2, run[0] + 0.4, prev + 0.3), a1 = Math.min(a0 + f.w, run[1] - 0.4);
       if (a1 - a0 < f.w) a0 = Math.max(run[0] + 0.4, prev + 0.3, a1 - f.w);
+      for (const [b0, b1] of busy) {
+        if (a1 > b0 && a0 < b1) { a0 = Math.max(a0, b1 + 0.3); a1 = Math.min(a0 + f.w, run[1] - 0.4); }
+      }
       if (a1 - a0 < 2.4) continue;
       prev = a1;
       const c = (a0 + a1) / 2, w = a1 - a0, half = w / 2 - 0.8;
@@ -121,12 +141,6 @@ export function placeBellecour(world) {
       const { a, run } = A.back(interp(pts, o.r));
       const r0 = sign > 0 ? run[0] - a : a - run[1], r1 = sign > 0 ? run[1] - a : a - run[0];
       numbers.push({ n: o.n, ...at(a), nx, nz, r0, r1 });
-    }
-    // Plates at the street corners, on the string course.
-    for (const run of runs) {
-      for (const [a, into, end] of [[run[0], 1, run.ends[0]], [run[1], -1, run.ends[1]]]) {
-        if (end) plates.push({ t: S.name || real.name, ...at(a), nx, nz, ix: nx ? 0 : into, iz: nx ? into : 0, L: run[1] - run[0] });
-      }
     }
   }
   return { fronts, numbers, plates };

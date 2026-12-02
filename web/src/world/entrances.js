@@ -70,7 +70,7 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
       // A door for people (1.4 m) to a carriage door (2.4 m), as the wall allows.
       const dw = Math.min(2.4, hi - lo - 0.7, 1.4 + rng() * rng() * 1.0), half = dw / 2 + 0.3;
       const c = Math.max(lo + half, Math.min(hi - half, 0));
-      const d = { ...at(c, 0, 0), w: dw + 0.6, dw, rng, wall: [p.r0 - c, p.r1 - c] };
+      const d = { ...at(c, 0, 0), w: dw + 0.6, dw, rng, wall: [p.r0 - c, p.r1 - c], num: p.n };
       d.open = { g0: -dw / 2, g1: dw / 2, top: DOOR_TOP, back: -RECESS };
       doors.push(d);
       numbers.push({ ...at(c, DOOR_TOP + 0.17, 0.106), n: p.n });

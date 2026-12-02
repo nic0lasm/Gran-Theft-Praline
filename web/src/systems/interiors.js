@@ -545,6 +545,12 @@ export class InteriorSystem {
     this.lieux = new Set(); // POIs whose shop is now inside
     const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE];
     this.ownFronts = []; // brand shops on the real walls of the slice, built in 3D (realShops.js)
+    // Where they will stand, for the real shops round Bellecour to make room
+    // (bellecourFronts.js).
+    world.storySpots = own.map((d) => {
+      const at = d.street?.x != null ? d.street : world.pois[d.street?.poi];
+      return at && { x: at.x, z: at.z, w: d.street.width || 9 };
+    }).filter(Boolean);
     own.forEach((def, i) => {
       const B = new RoomBuilder(this, def, i);
       def.build(B, this);
@@ -579,10 +585,23 @@ export class InteriorSystem {
   // Street doors of apartment buildings, bouchons and neighbourhood shops
   // (bakeries, pharmacies, bar-tabacs, gyms), on plain facades around
   // Bellecour (away from the brand shops, traboules and the metro).
+  // The walls with their real ground floor (the République slice and
+  // Bellecour, realShops.js) take no painted front: there a flat opens by a
+  // building's own door, with its real number, and the neighbourhood shops
+  // go to the other streets.
   placeGenericDoors(rooms) {
     const g = this.game.grid, world = this.game.world, rng = makeRng(8137);
     const bc = world.bellecourCenter;
     const taken = [...this.shops.map((s) => s.door), ...(world.traboules || []).flatMap((t) => [t.a, t.b]), ...(world.metroStations || []).flatMap((st) => st.entrances)];
+    const realWalls = world.reliefWalls().filter((w) => w.info?.glb);
+    const onRealWall = (x, z, nx, nz) => realWalls.some((w) => {
+      if (w.nx * nx + w.nz * nz < 0.99) return false;
+      const d = (x - w.x0) * w.nx + (z - w.z0) * w.nz;
+      if (d < -0.5 || d > 2.6) return false;
+      const s = (x - w.x0) * w.nz - (z - w.z0) * w.nx;
+      return w.segs.some((sg) => s > sg.s0 - 0.5 && s < sg.s1 + 0.5);
+    });
+    const freeDoors = (world.entranceDoors || []).filter((d) => d.num && !taken.some((t) => dist(t.x, t.z, d.x, d.z) < 6));
     const byId = Object.fromEntries(rooms.map((r) => [r.def.id, r]));
     const doorTex = [];
     const ringMat = {};
@@ -620,6 +639,23 @@ export class InteriorSystem {
       else if (roll < 0.46 && counts.tabac < caps.tabac) kind = 'tabac';
       else if (roll < 0.52 && counts.fitness < caps.fitness) kind = 'fitness';
       const room = byId[kind];
+      let house = null;
+      if (onRealWall(x, z, nx, nz)) {
+        if (kind === 'bouchon' || counts[kind] !== undefined) continue;
+        let best = 9;
+        for (const d of freeDoors) {
+          const dd = dist(d.x, d.z, x, z);
+          if (dd < best && d.nx * nx + d.nz * nz > 0.99) { best = dd; house = d; }
+        }
+        if (!house) continue;
+        freeDoors.splice(freeDoors.indexOf(house), 1);
+        const door = { x: house.x + nx * 1.6, z: house.z + nz * 1.6, nx, nz, label: `Immeuble, n° ${house.num}`, generic: true };
+        if (taken.some((d) => dist(d.x, d.z, door.x, door.z) < 24)) continue;
+        door.ring = this.genericRing(room, ringMat, door);
+        taken.push(door);
+        this.shops.push({ def: room.def, B: room.B, door, index: room.index });
+        continue;
+      }
       // Facade dressing: carriage door or bistro front.
       const wallD = Math.max(0.3, g.rayDistance(x, z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
       const fx = x - nx * (wallD - 0.05), fz = z - nz * (wallD - 0.05);
@@ -658,16 +694,22 @@ export class InteriorSystem {
         face(new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.6), doorTex[v]), 1.8);
         label = `Immeuble, n° ${2 + Math.floor(rng() * 60)}`;
       }
-      if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
-      const ring = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.75, 0.95, 32)), ringMat[room.def.brand]);
-      ring.rotation.x = -Math.PI / 2;
-      const door = { x: x + nx * 0.4, z: z + nz * 0.4, nx, nz, ring, label, generic: true };
-      ring.position.set(door.x, 0.04, door.z);
-      ring.visible = false;
-      this.game.scene.add(ring);
+      const door = { x: x + nx * 0.4, z: z + nz * 0.4, nx, nz, label, generic: true };
+      door.ring = this.genericRing(room, ringMat, door);
       taken.push(door);
       this.shops.push({ def: room.def, B: room.B, door, index: room.index });
     }
+  }
+
+  // The marker ring on the pavement before a generic door (hidden until near).
+  genericRing(room, ringMat, door) {
+    if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.75, 0.95, 32)), ringMat[room.def.brand]);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(door.x, 0.04, door.z);
+    ring.visible = false;
+    this.game.scene.add(ring);
+    return ring;
   }
 
   // Street furniture of the neighbourhood shops: the pharmacy's green cross,

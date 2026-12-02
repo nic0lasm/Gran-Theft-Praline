@@ -23,12 +23,13 @@ their real spacing, on the matching side of the game's square and streets.
 
 Outputs:
   web/src/world/osmBellecour.json (ODbL 1.0, © OpenStreetMap contributors):
-    sides, each: its real stretch (ends) and, for rue de la Barre, where the
-    real Cour du Midi crosses it (via); fronts, each: n name, k OSM type, g
-    the window display, b a brand of brands.js (or ""), h its opening hours
-    when known, t when it declares a terrace (its depth, 0 when unknown), s
-    the side, r where its door is and c the middle of its frontage (metres
-    along the side), w the frontage's width.
+    sides, each: its real stretch (ends) and, where the game has a street
+    across it, where the real one crosses (via: the Cour du Midi on rue de
+    la Barre, rue Paul Lintier on the west side of the square); fronts,
+    each: n name, k OSM type, g the window display, b a brand of brands.js
+    (or ""), h its opening hours when known, t when it declares a terrace
+    (its depth, 0 when unknown), s the side, r where its door is and c the
+    middle of its frontage (metres along the side), w the frontage's width.
   web/src/world/bellecourNumbers.json (Licence Ouverte 2.0, Base Adresse
   Nationale): numbers, each: n the number, s the side, r its place along it.
 
@@ -61,9 +62,11 @@ V = np.array([-0.239, 0.971])
 # Each side: which way its fronts face (in the square's axes), the band of
 # the square's axes where they stand, the coordinate along it, and the
 # real stretch the game's side stands for (its two ends along r).
+# The west side's front is cut by rue Paul Lintier (via: where its axis
+# meets the line of the front, u = -150).
 SIDES = {
     'E': {'face': (-1, 0), 'u': (150, 200), 'v': (-82, 62), 'along': 'v', 'ends': (-78, 56)},
-    'W': {'face': (1, 0), 'u': (-166, -118), 'v': (-110, 95), 'along': 'v', 'ends': (-107, 90)},
+    'W': {'face': (1, 0), 'u': (-166, -118), 'v': (-110, 95), 'along': 'v', 'ends': (-107, 90), 'via': ('Rue Paul Lintier', -150)},
     'S': {'face': (0, -1), 'u': (-172, 152), 'v': (94, 116), 'along': 'u', 'ends': (-165, 148)},
 }
 # The streets: their name in voirie.json, where their axis leaves the
@@ -168,6 +171,18 @@ def main():
     declared = {t['osm']: t for t in terr.get('declarees', [])}
 
     sides = {s: {'ends': list(d['ends'])} for s, d in SIDES.items()}
+    for s, d in SIDES.items():
+        if d.get('via'):
+            name, u0 = d['via']
+            for a in axes:
+                pts = np.array(a.get('pts') or [], dtype=float)
+                if a.get('nom') != name or len(pts) < 2:
+                    continue
+                uu, vv = (pts[:, :2] - C) @ U, (pts[:, :2] - C) @ V
+                o = np.argsort(uu)
+                if uu.min() <= u0 <= uu.max():
+                    sides[s]['via'] = round(float(np.interp(u0, uu[o], vv[o])), 1)
+                    sides[s]['viaName'] = name
     streets = {}
     for key, st in STREETS.items():
         P = chain(axes, st['name'], st['start'])
