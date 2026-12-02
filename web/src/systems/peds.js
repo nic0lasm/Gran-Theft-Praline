@@ -4,12 +4,16 @@
 import * as THREE from 'three';
 import { Ragdoll } from './ragdoll.js';
 import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
-import { T } from '../world/grid.js';
+import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board']);
+export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+
+// Daytime crowd around the player by quality level (fewer by night and in
+// the rain). Far ones are frozen and drawn by the batched simple body.
+const CROWD = { ultra: 120, haute: 95, basse: 60 };
 
 // Pedestrian crossings at the traffic lights (world/streetFurniture.js), in
 // 32 m buckets, built once.
@@ -301,6 +305,15 @@ export class Ped {
   pickActivity() {
     const g = this.game, r = rand();
     if (this.jogger || WEATHER.rain > 0.3) return false;
+    const mates = this.followers ? this.followers.filter((f) => f.leader === this && f.state === 'follow' && !f.removed && dist(f.x, f.z, this.x, this.z) < 3) : [];
+    if (mates.length && r < 0.32) {
+      // A group stops to talk among themselves.
+      if (r < 0.22) return false;
+      const q = mates[0], t = rand.range(6, 15);
+      this.state = q.state = 'chat'; this.timer = t; q.timer = t + 0.5;
+      this.partner = q; q.partner = this; this.chatT = rand.range(0.5, 2); q.chatT = this.chatT + 1.8;
+      return true;
+    }
     if (r < 0.16) {
       const b = this.findBench();
       if (b) { this.state = 'toBench'; this.timer = 25; return true; }
@@ -372,6 +385,89 @@ export class Ped {
     return b;
   }
 
+  // Where a stroller heads: along the sidewalk at their own distance from
+  // the walls (round the corners with it), or across a square towards a
+  // point on the far side, instead of wandering at random.
+  steerCourse(dt) {
+    const g = this.game.grid;
+    this.courseT = (this.courseT || 0) - dt;
+    if (this.courseT <= 0) {
+      this.courseT = rand.range(0.35, 0.6);
+      this.wantH = null;
+      const t = g.type(this.x, this.z);
+      if (t === T.PLAZA) {
+        const G = this.goal;
+        if (!G || dist(G.x, G.z, this.x, this.z) < 3) {
+          this.goal = null;
+          for (let k = 0; k < 6; k++) {
+            const a = this.heading + rand.range(-1.2, 1.2), r = rand.range(25, 70);
+            const x = this.x + Math.sin(a) * r, z = this.z + Math.cos(a) * r;
+            if (g.type(x, z) === T.PLAZA) { this.goal = { x, z }; break; }
+          }
+        }
+        if (this.goal) this.wantH = Math.atan2(this.goal.x - this.x, this.goal.z - this.z);
+      } else if (t === T.OPEN) {
+        this.goal = null;
+        const d0 = g.distB(this.x, this.z);
+        if (d0 < 9) {
+          const gx = g.distB(this.x + 1.5, this.z) - g.distB(this.x - 1.5, this.z);
+          const gz = g.distB(this.x, this.z + 1.5) - g.distB(this.x, this.z - 1.5);
+          const l = Math.hypot(gx, gz);
+          if (l > 0.5) {
+            const nx = gx / l, nz = gz / l; // away from the wall
+            let tx = -nz, tz = nx;
+            if (tx * Math.sin(this.heading) + tz * Math.cos(this.heading) < 0) { tx = -tx; tz = -tz; }
+            // Their own lane, kept inside the sidewalk.
+            if (this.lane === undefined) this.lane = rand.range(0.8, 2.6);
+            const w = d0 + g.rayDistance(this.x, this.z, nx, nz, 6, 0.5, (q) => q === T.ROAD || Grid.blocks(q));
+            const lane = Math.min(this.lane, Math.max(0.6, w - 0.7));
+            const k = clamp((lane - d0) * 0.6, -0.8, 0.8);
+            this.wantH = Math.atan2(tx + nx * k, tz + nz * k);
+          }
+        }
+      }
+    }
+    if (this.wantH != null) this.heading = dampAngle(this.heading, this.wantH, 3, dt);
+  }
+
+  // Walking with friends: shoulder to shoulder with the one who leads, one
+  // step behind where the sidewalk is too narrow; stopping when they stop.
+  followUpdate(dt) {
+    const g = this.game, L = this.leader;
+    if (!L || L.removed || L.dead || L.inVehicle || !CALM.has(L.state) || dist(L.x, L.z, this.x, this.z) > 15) {
+      this.leader = null; this.state = 'wander'; this.timer = rand.range(2, 6);
+      return;
+    }
+    if (L.state === 'board' && L.bus) { this.state = 'board'; this.bus = L.bus; this.door = L.door; this.timer = 12; return; }
+    const fx = Math.sin(L.heading), fz = Math.cos(L.heading);
+    const road = L.state === 'toCross' || L.state === 'waitCross' || L.state === 'crossing' || L.state === 'board' ||
+      g.grid.type(L.x, L.z) === T.ROAD || g.grid.type(this.x, this.z) === T.ROAD;
+    let tx = L.x + fz * this.side * 0.72 - fx * this.back, tz = L.z - fx * this.side * 0.72 - fz * this.back;
+    const tt = g.grid.type(tx, tz);
+    if (Grid.blocks(tt) || (!road && tt === T.ROAD)) { tx = L.x - fx * (0.95 + this.back); tz = L.z - fz * (0.95 + this.back); }
+    const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+    const ls = L.speed || 0;
+    this.anim = 'walk';
+    if (ls > 0.15 && d < 2.5) {
+      // Walking together: the leader's pace, closing the gap.
+      const along = dx * fx + dz * fz, lat = dx * fz - dz * fx;
+      this.speed = clamp(ls + along * 1.2, 0.2, ls + 1);
+      this.heading = dampAngle(this.heading, L.heading + clamp(lat * 0.9, -0.5, 0.5), 6, dt);
+    } else if (d > 0.25) {
+      this.speed = clamp(d * 1.5, 0.5, d > 5 ? 3 : 1.6);
+      this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 8, dt);
+    } else {
+      // Standing by: facing who the leader talks to, or the same way.
+      this.speed = 0; this.anim = 'idle';
+      const q = L.state === 'chat' ? L.partner : null;
+      const face = q && q !== this ? Math.atan2(q.x - this.x, q.z - this.z) : L.heading;
+      this.heading = dampAngle(this.heading, face, 4, dt);
+      return;
+    }
+    if (!this.move(dt, road)) this.heading = this.steerFree(this.heading, road);
+    if (this.speed > 2.2) this.anim = 'run';
+  }
+
   civilianUpdate(dt) {
     const g = this.game;
     this.timer -= dt;
@@ -381,8 +477,15 @@ export class Ped {
         this.speed = this.walkSpeed || (this.walkSpeed = rand.range(1.1, 1.6));
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.jogger) this.speed = 3.4;
+        // Back with their friends after a fright.
+        const L = this.leader;
+        if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
         if (this.timer <= 0 && this.pickActivity()) break;
-        if (this.timer <= 0) { this.heading += rand.range(-1, 1); this.timer = rand.range(3, 9); }
+        if (this.timer <= 0) {
+          this.timer = rand.range(3, 9);
+          if (this.wantH == null) this.heading += rand.range(-1, 1);
+          else if (rand() < 0.06) { this.heading += Math.PI; this.courseT = 0; } // forgot something
+        }
         // Left on the carriageway (pushed, startled while crossing): back to
         // the nearest sidewalk.
         if (g.grid.type(this.x, this.z) === T.ROAD) {
@@ -401,6 +504,7 @@ export class Ped {
           this.xingT = rand.range(2, 4);
           if (this.tryCross()) break;
         }
+        this.steerCourse(dt);
         if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
         if (this.jogger) this.anim = 'run';
         // Avoid the player a little.
@@ -525,7 +629,9 @@ export class Ped {
         if (WEATHER.rain > 0.4 && this.timer > 4 && !(this.h.umbrella && this.h.umbrella.visible)) this.timer = rand.range(1, 4);
         if (!q || q.removed || q.dead || q.state !== 'chat' || this.timer <= 0) {
           this.releaseActivity();
-          this.state = 'wander'; this.heading += rand.range(1.5, 4.5); this.timer = rand.range(3, 8);
+          this.state = 'wander'; this.timer = rand.range(3, 8);
+          if (this.leader) this.state = 'follow';
+          else if (!this.followers || !this.followers.length) this.heading += rand.range(1.5, 4.5);
           break;
         }
         this.heading = dampAngle(this.heading, Math.atan2(q.x - this.x, q.z - this.z), 5, dt);
@@ -551,8 +657,13 @@ export class Ped {
       case 'call': {
         this.speed = 0.75;
         this.anim = 'phone';
+        this.steerCourse(dt);
         if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
         if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(3, 8); }
+        break;
+      }
+      case 'follow': {
+        this.followUpdate(dt);
         break;
       }
       case 'dodge': {
@@ -570,8 +681,26 @@ export class PedSystem {
   constructor(game) {
     this.game = game;
     this.list = [];
-    this.target = 70;
+    this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
+  }
+
+  // Friends and couples walking together (one or two with the leader).
+  spawnGroup(L) {
+    const g = this.game.grid, n = rand() < 0.75 ? 1 : 2;
+    L.followers = [];
+    L.walkSpeed = rand.range(0.95, 1.25);
+    const fx = Math.sin(L.heading), fz = Math.cos(L.heading);
+    for (let k = 0; k < n; k++) {
+      const side = n === 1 ? (rand() < 0.5 ? -1 : 1) : (k ? 1 : -1);
+      let x = L.x + fz * side * 0.72, z = L.z - fx * side * 0.72;
+      if (g.blocked(x, z)) { x = L.x - fx * 0.95; z = L.z - fz * 0.95; }
+      if (g.blocked(x, z)) { x = L.x; z = L.z; }
+      const f = this.spawnCiv(x, z, {});
+      f.leader = L; f.side = side; f.back = rand.range(0, 0.25);
+      f.state = 'follow'; f.heading = L.heading;
+      L.followers.push(f);
+    }
   }
 
   spawnCiv(x, z, opts) {
@@ -673,13 +802,17 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
-    const target = Math.round(this.target * (1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
+    const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
+    const target = Math.round(base * (1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
       this.spawnCd = 0.1;
       const s = this.findSpawn(px, pz, 35, 110);
-      if (s) this.spawnCiv(s.x, s.z);
+      if (s) {
+        const p = this.spawnCiv(s.x, s.z);
+        if (!p.jogger && rand() < (night > 0.5 ? 0.4 : 0.3)) this.spawnGroup(p);
+      }
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
