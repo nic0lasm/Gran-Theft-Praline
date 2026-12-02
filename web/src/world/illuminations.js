@@ -316,12 +316,15 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
 
   const api = {
     group, spans, bulbs: bs.length, sapins: sap,
+    // Other things out in December, as the trees (windowDecor.js).
+    seasonal: [],
     get lumignons() { return lum ? lum.count : 0; },
     get lumignonsAt() { return lum ? lum.at : []; },
     update(date, hour, night, time) {
       const season = lightsSeason(date), trees = treeSeason(date);
       wires.visible = bulbs.visible = season;
       sap.setOut(trees);
+      for (const m of this.seasonal) m.visible = trees;
       sapBulbs.visible = trees;
       if (season || trees) {
         const lit = lightsHour(hour) ? Math.min(1, night * 1.6) : 0;

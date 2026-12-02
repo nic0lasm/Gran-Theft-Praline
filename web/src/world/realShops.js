@@ -37,6 +37,7 @@ import { buildFootGrime } from './footGrime.js';
 import { furnish, FABRIC, PROP } from './shopFurniture.js';
 import { buildStreetBoards } from './streetBoards.js';
 import { buildIlluminations } from './illuminations.js';
+import { buildWindowDecor } from './windowDecor.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -297,12 +298,12 @@ export function buildRealShops(world, doors = [], own = []) {
   // Little of the daylight reaches the back of a shop and its own lights are
   // far weaker than the sun: from the street it reads darker than the stone
   // around it, as in a photograph.
-  const roomMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, vertexColors: true, color: 0x505050, emissive: 0xfff0dc, emissiveIntensity: 0, roughness: 0.85, metalness: 0 });
-  roomMat.userData.nightK = 0.85; roomMat.userData.dayGlow = 0.13;
+  const roomMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, vertexColors: true, color: 0x2c2c2c, emissive: 0xfff0dc, emissiveIntensity: 0, roughness: 0.85, metalness: 0 });
+  roomMat.userData.nightK = 0.85; roomMat.userData.dayGlow = 0.07;
   // The glass only adds what it mirrors (additive, no colour of its own). It
   // writes depth: the occlusion and haze passes then see the window, not the
   // small room behind it (whose corners would fill with occlusion noise).
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 1.8, transparent: true, blending: THREE.AdditiveBlending });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 2.6, transparent: true, blending: THREE.AdditiveBlending });
   const signTex = new THREE.CanvasTexture(signCanvas);
   signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
   const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -339,6 +340,11 @@ export function buildRealShops(world, doors = [], own = []) {
   const onPavement = [...world.streetBoards.boards, ...world.terraces.terraces.flatMap((t) => t.tables)];
   world.illuminations = buildIlluminations(world, walls, fronts, onPavement);
   group.add(world.illuminations.group);
+  // Snow and greetings on the shop windows (windowDecor.js), in December.
+  const decor = buildWindowDecor(fronts);
+  group.add(decor.mesh);
+  world.illuminations.seasonal.push(decor.mesh);
+  world.windowDecor = decor;
   return group;
 }
 
@@ -589,7 +595,10 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     furnish(f, rooms, F, { g0, g1, d0, d1, dIn, dBack, ceil }, sw, frng);
   }
   // Glass: panes no wider than 2.4 m, then the door; it only adds reflections.
-  const pane = (a, b, v0, v1) => face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]);
+  // (Each pane is kept in f.panes for what goes on the glass, windowDecor.js.)
+  f.panes = [];
+  f.dGlass = dGlass;
+  const pane = (a, b, v0, v1) => { face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]); f.panes.push([a, b, v0, v1]); };
   const runs = [[g0, d0], [d1, g1]].filter(([a, b]) => b - a > 0.3);
   const mull = wood ? 0.07 : 0.05;
   for (const [a, b] of runs) {
