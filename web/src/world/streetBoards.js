@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { T } from './grid.js';
 import { makeCanvas, lin, SANS, SERIF } from './frontKit.js';
-import { parseHours, usualHours, isTrading } from './openingHours.js';
+import { parseHours, usualHours, isTrading, onSale } from './openingHours.js';
 import { makeRng, hashString } from '../util.js';
 
 const BOARD_P = { bouchon: 0.75, cafe: 0.6, fastfood: 0.55, bread: 0.6, cheese: 0.55, chocolate: 0.45, wine: 0.5, grocery: 0.35, salon: 0.35, flowers: 0.5, books: 0.45, deco: 0.15, clothes: 0.1, shoes: 0.12, glasses: 0.15, phones: 0.25 };
@@ -60,13 +60,6 @@ function boardAtlas() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   return { tex, W: c.width, H: c.height };
-}
-
-// The sales in France: from the second Wednesday of January and the last
-// one of June, four weeks (near enough).
-function onSale(d) {
-  const m = d.getMonth(), day = d.getDate();
-  return (m === 0 && day >= 8) || (m === 1 && day <= 4) || (m === 5 && day >= 24) || (m === 6 && day <= 21);
 }
 
 // The boards in front of the fronts, avoiding the terraces, trees, lamps,

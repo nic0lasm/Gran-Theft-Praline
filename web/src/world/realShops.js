@@ -592,7 +592,7 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     const bw = g1 - g0, fw = Math.min(1, bw / 4.8), ox = rng() * (1 - fw);
     const x0 = tile.x + ox * TILE_W, x1 = x0 + fw * TILE_W, y0 = tile.y, y1 = tile.y + TILE_H;
     const r = A.dUV(x0 + 2, y0 + 2, x1 - 2, y1 - 2);
-    if (rng() < 0.5) [r[0], r[2]] = [r[2], r[0]];
+    rng(); // (it was mirrored one time in two: the posters' words read backwards)
     face(rooms, F, g0, g1, 0, ceil, dBack, r, [0.95, 0.95, 0.95]);
     // Floor, ceiling and side walls, facing in.
     const sw = (kind) => { const q = rng.pick(A.disp.sw[kind]); return A.dUV(q.x, q.y, q.x + q.w, q.y + q.h); };
@@ -609,7 +609,8 @@ function buildFront(f, frames, rooms, glass, signs, A) {
       return A.dUV(x0 + 2, t2.y + 2, x0 + fw2 * TILE_W - 2, t2.y + TILE_H - 2);
     };
     rooms.quad([P(g0, 0, dIn), P(g0, 0, dBack), P(g0, ceil, dBack), P(g0, ceil, dIn)], F.T, uvq(sideUV(0)), [0.82, 0.82, 0.82]);
-    rooms.quad([P(g1, 0, dIn), P(g1, 0, dBack), P(g1, ceil, dBack), P(g1, ceil, dIn)], F.L, uvq(sideUV(1)), [0.72, 0.72, 0.72]);
+    // (The far wall read from inside runs from the back to the glass.)
+    rooms.quad([P(g1, 0, dBack), P(g1, 0, dIn), P(g1, ceil, dIn), P(g1, ceil, dBack)], F.L, uvq(sideUV(1)), [0.72, 0.72, 0.72]);
     // Shelves along the bare side walls, a counter at the back.
     const ceilSw = rng.pick(A.disp.sw.ceiling).flat;
     const shelfC = wood ? wc : C(rng.pick(['#f2f2f2', '#2b2b2b', '#c9b89a'])), white = A.dUV(ceilSw.x, ceilSw.y, ceilSw.x + ceilSw.w, ceilSw.y + ceilSw.h);

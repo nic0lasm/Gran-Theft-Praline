@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../util.js';
 import { canvas, toTexture, noise, deriveNormalMap, SHOP_BAYS } from './textures.js';
+import { onSale } from './openingHours.js';
 
 const PX = 176; // pixels per bay (3.3 m)
 const H = 224; // 4.2 m
@@ -122,15 +123,19 @@ const GOODS = {
         g.fillRect(k, sy - bh, 4 + r() * 2, bh);
       }
     }
-    // Advertising panel: summer sun cream.
+    // Advertising panel of the season: flu jabs from October to January,
+    // allergies in the spring, sun cream in the summer.
+    const m = new Date().getMonth();
+    const [c0, c1, t1, t2] = m >= 9 || m === 0 ? ['#4f8fe0', '#1f4e9c', 'VACCINATION', 'GRIPPE']
+      : m <= 4 ? ['#8fd16a', '#2e8b57', 'ALLERGIES', 'CONSEILS'] : ['#ffcc33', '#ff7a3d', 'SOLAIRES', '-20 %'];
     const pw = Math.min(54, w * 0.32), px = x + w - pw - 6;
     const gr = g.createLinearGradient(px, y, px, y + h * 0.7);
-    gr.addColorStop(0, '#ffcc33'); gr.addColorStop(1, '#ff7a3d');
+    gr.addColorStop(0, c0); gr.addColorStop(1, c1);
     g.fillStyle = gr; g.fillRect(px, y + 6, pw, h * 0.7);
     ell(g, px + pw / 2, y + 26, 10, 10, 'rgba(255,255,255,0.75)');
-    g.fillStyle = '#ffffff'; fitFont(g, 'SOLAIRES', pw - 6, `bold #px ${SANS}`, 11, 5);
-    g.textAlign = 'center'; g.fillText('SOLAIRES', px + pw / 2, y + h * 0.52);
-    g.fillText('-20 %', px + pw / 2, y + h * 0.64);
+    g.fillStyle = '#ffffff'; fitFont(g, t1, pw - 6, `bold #px ${SANS}`, 11, 5);
+    g.textAlign = 'center'; g.fillText(t1, px + pw / 2, y + h * 0.52);
+    g.fillText(t2, px + pw / 2, y + h * 0.64);
   },
   glasses(g, x, y, w, h, r) {
     const rows = 5;
@@ -280,7 +285,9 @@ const GOODS = {
       g.fillStyle = '#ece8e0'; g.fillRect(mx - 1.5, base - 77, 3, 4);
     }
     g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = `bold 9px ${SANS}`; g.textAlign = 'left';
-    g.fillText(r() < 0.5 ? 'NOUVELLE COLLECTION' : 'SOLDES -30 %', x + 6, y + 12);
+    // The sales when they are on, gift ideas in December.
+    const now = new Date(), pick = r();
+    g.fillText(onSale(now) ? 'SOLDES -30 %' : now.getMonth() === 11 && pick < 0.5 ? 'IDÉES CADEAUX' : 'NOUVELLE COLLECTION', x + 6, y + 12);
   },
   shoes(g, x, y, w, h, r) {
     for (const sy of shelves(g, x + 3, y + 2, w - 6, h * 0.7, 4, '#f2efe8')) {

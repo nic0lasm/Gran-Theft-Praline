@@ -97,3 +97,10 @@ export function isTrading(week, d, t) {
   for (const [, b] of week[(d + 6) % 7]) if (b > 24 && t < b - 24) return true;
   return false;
 }
+
+// The sales in France: from the second Wednesday of January and the last
+// one of June, four weeks (near enough).
+export function onSale(d) {
+  const m = d.getMonth(), day = d.getDate();
+  return (m === 0 && day >= 8) || (m === 1 && day <= 4) || (m === 5 && day >= 24) || (m === 6 && day <= 21);
+}
