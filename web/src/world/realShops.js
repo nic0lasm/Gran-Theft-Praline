@@ -32,6 +32,7 @@ import { T } from './grid.js';
 import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
+import { addDownpipes } from './downpipes.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -270,6 +271,8 @@ export function buildRealShops(world, doors = [], own = []) {
   const plan = planEntrances(fronts, doors);
   buildSliceGround(world, [...fronts, ...plan.doors]);
   const entrances = buildEntrances(world, plan, frames);
+  // Downpipes down the street walls, clear of all that (downpipes.js).
+  world.downpipes = addDownpipes(world, frames, world.reliefWalls(), [...fronts, ...plan.doors], plan.numbers, plan.plates);
 
   // Materials.
   const grain = stoneGrain();

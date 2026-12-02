@@ -739,10 +739,11 @@ export function makeShopfront(seed, first = [], plain = false) {
       shop(g, ex, relief, rough, frameBox, trade, x0, x1, rng);
       layout.push({ u0: x0 / W, u1: x1 / W, kind: trade.goods });
     }
-    // Pier furniture: house number, a drainpipe, a poster.
+    // Pier furniture: house number, a drainpipe, a poster (on the slice the
+    // pipes are built, downpipes.js).
     const px = (b + span) * PX;
     if (b + span < SHOP_BAYS) {
-      if (rng() < 0.35) {
+      if (rng() < 0.35 && !plain) {
         g.fillStyle = '#8f969c'; g.fillRect(px - 3, 0, 6, H - 12);
         g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(px - 2, 0, 1.5, H - 12);
         for (let y = 30; y < H - 12; y += 60) { g.fillStyle = '#6f767c'; g.fillRect(px - 4, y, 8, 3); }
