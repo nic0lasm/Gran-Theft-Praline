@@ -42,6 +42,7 @@ import { buildDoorStickers } from './doorStickers.js';
 import { addAlarms } from './alarms.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
+import { CHAINS } from './chains.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -58,6 +59,15 @@ const SIGN_H = 56; // atlas pixels of a fascia's height (0.5 to 0.6 m)
 
 // The name as it is lettered: font, case, colours, panel or letters on stone.
 function lettering(f, rng) {
+  // A chain's own (chains.js).
+  const ch = CHAINS[f.n];
+  if (ch) {
+    const fam = ch.font === 'didone' ? DIDONE : ch.font === 'serif' ? SERIF : SANS;
+    return {
+      bg: ch.bg || null, fg: ch.fg, font: `${ch.italic ? 'italic ' : ''}${ch.weight || 400} #px ${fam}`, panel: !!ch.bg,
+      upper: !!ch.upper, lower: !!ch.lower, text: ch.text, spacing: ch.spacing || 0, gilt: !!ch.gilt, chain: true,
+    };
+  }
   const wooden = f.style === 'bois';
   if (wooden) {
     const [bg, fg] = rng.pick(WOODS);
@@ -74,7 +84,7 @@ function lettering(f, rng) {
 }
 
 function paintName(sh, f, L) {
-  const g = sh.g, text = L.upper ? f.n.toUpperCase() : f.n;
+  const g = sh.g, text = L.text || (L.upper ? f.n.toUpperCase() : L.lower ? f.n.toLowerCase() : f.n);
   const size = fitFont(g, text, 1000, L.font, 35);
   const spacing = (L.spacing || 0) * size;
   const tw = g.measureText(text).width + spacing * Math.max(0, text.length - 1);
@@ -113,7 +123,7 @@ const FLAG_PX = 96;
 function paintFlag(sh, f, rng) {
   const g = sh.g, L = f.L, disc = !f.L.brand && rng() < 0.3;
   let bg = L.bg, fg = L.fg;
-  if (!bg) [bg, fg] = rng.pick([['#1b1b1b', '#efe8da'], ['#efe8da', '#1b1b1b'], ['#1f2a44', '#efe8da'], ['#7a1f2b', '#f3e2b3']]);
+  if (!bg) [bg, fg] = L.chain ? ['#f4f2ee', L.fg] : rng.pick([['#1b1b1b', '#efe8da'], ['#efe8da', '#1b1b1b'], ['#1f2a44', '#efe8da'], ['#7a1f2b', '#f3e2b3']]);
   const r = sh.take(FLAG_PX, FLAG_PX), cx = r.x + FLAG_PX / 2, cy = r.y + FLAG_PX / 2;
   g.save();
   g.beginPath();
@@ -254,7 +264,7 @@ export function buildRealShops(world, doors = [], own = []) {
     && !own.some((o) => Math.abs((o.x - f.x) * f.nz - (o.z - f.z) * f.nx) < (f.w + o.w) / 2 + 0.1 && Math.abs((o.x - f.x) * f.nx + (o.z - f.z) * f.nz) < 1.5);
   const fronts = [...data.fronts.filter(clear), ...own.map((o) => ({ ...o, own: true }))].map((f) => {
     const rng = makeRng(hashString(f.n + f.x.toFixed(1)));
-    const style = WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35) ? 'bois' : 'moderne';
+    const style = !CHAINS[f.n] && (WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35)) ? 'bois' : 'moderne';
     return { ...f, rng, style };
   });
 
