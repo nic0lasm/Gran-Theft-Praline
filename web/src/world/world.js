@@ -24,6 +24,7 @@ import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from '.
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
+import { wallEdge } from './glbDetail.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -367,6 +368,8 @@ export class World {
     const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
     const vn = new THREE.Vector3();
     this.buildingHeights = [];
+    // Wall edges for the relief of the slice (cornices, balconies: glbDetail.js).
+    this.glbBottoms = []; this.glbTops = [];
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -395,7 +398,11 @@ export class World {
           if (vn.dot(n) < 0) n.negate();
         }
         maxY = Math.max(maxY, a.y, b.y, c.y);
-        batch.addTriangle([a.clone(), b.clone(), c.clone()], n.clone(), info);
+        const tri = [a.clone(), b.clone(), c.clone()];
+        batch.addTriangle(tri, n.clone(), info);
+        const we = wallEdge(tri, n);
+        if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info });
+        if (we && we.top) this.glbTops.push({ ...we.top, info });
         if (n.y > 0.35) g.fillTriangle(a.x, a.z, b.x, b.z, c.x, c.z, T.BUILD);
       }
       this.buildingHeights.push(maxY);

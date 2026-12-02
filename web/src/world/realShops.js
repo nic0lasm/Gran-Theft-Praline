@@ -561,7 +561,7 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   if (blade) {
     const r = A.blades[blade], bw = blade === 'croix' ? 0.75 : blade === 'carotte' ? 0.45 : 0.5;
     const bh = bw * (r.h / r.w), u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55;
-    const { P } = F, uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h), dd0 = 0.25, dd1 = dd0 + bw;
+    const { P } = F, uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h), dd0 = blade === 'hotel' ? 0.7 : 0.25, dd1 = dd0 + bw; // (a hotel's clears the balcony)
     for (const [n, du] of [[F.T, 0.012], [F.L, -0.012]]) {
       signs.quad([P(u + du, v0, dd0), P(u + du, v0, dd1), P(u + du, v0 + bh, dd1), P(u + du, v0 + bh, dd0)], n, [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]], [1, 1, 1]);
     }
