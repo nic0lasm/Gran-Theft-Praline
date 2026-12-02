@@ -15,10 +15,11 @@
 // side walls and the trade's display on the back and side walls, lit from
 // inside; the glass in front only adds the street's reflection. The doors of
 // the buildings between the shops, their numbers and the street plates come
-// from entrances.js. Six draw calls for all of them: the ground-floor stone, the
+// from entrances.js, the roller shutters, down while a shop is shut, from
+// shutters.js. Seven draw calls for all of them: the ground-floor stone, the
 // frames (vertex colours over a stone grain), the rooms (one atlas of window
 // displays), the glass and the signs (one atlas of names, the letters on
-// stone cut out by alpha test), the doors and plates.
+// stone cut out by alpha test), the doors and plates, the shutters down.
 
 import * as THREE from 'three';
 import data from './osmShops.json';
@@ -29,6 +30,7 @@ import { T } from './grid.js';
 import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
+import { addShutter, buildShutters } from './shutters.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -179,7 +181,7 @@ function displayAtlas(goodsList) {
 export function buildRealShops(world, doors = [], own = []) {
   const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4)
     && !own.some((o) => Math.abs((o.x - f.x) * f.nz - (o.z - f.z) * f.nx) < (f.w + o.w) / 2 + 0.1 && Math.abs((o.x - f.x) * f.nx + (o.z - f.z) * f.nz) < 1.5);
-  const fronts = [...data.fronts.filter(clear), ...own].map((f) => {
+  const fronts = [...data.fronts.filter(clear), ...own.map((o) => ({ ...o, own: true }))].map((f) => {
     const rng = makeRng(hashString(f.n + f.x.toFixed(1)));
     const style = WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35) ? 'bois' : 'moderne';
     return { ...f, rng, style };
@@ -203,8 +205,8 @@ export function buildRealShops(world, doors = [], own = []) {
   const sUV = (x0, y0, x1, y1) => [x0 / 2048, 1 - y1 / SH, x1 / 2048, 1 - y0 / SH];
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
 
-  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc();
-  for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid });
+  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc(), shut = new Acc(), awn = new Acc();
+  for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
   // The buildings' own doors, numbers and street plates (entrances.js).
   const plan = planEntrances(fronts, doors);
   buildSliceGround(world, [...fronts, ...plan.doors]);
@@ -240,6 +242,11 @@ export function buildRealShops(world, doors = [], own = []) {
     group.add(m);
   }
   group.add(entrances);
+  // Roller shutters, down while the shop is shut, awnings out while it is
+  // open (shutters.js).
+  const shutters = buildShutters(world, fronts, shut, awn, frameMat);
+  group.add(shutters.mesh, shutters.awnings);
+  world.shopHours = shutters;
   world.scene.add(group);
   world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw }));
   world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e, open: f.open }));
@@ -509,23 +516,28 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   const bx = de + dw * 0.3;
   box(frames, F, bx - 0.02, bx + 0.02, 0.85, 1.75, dGlass + 0.04, dGlass + 0.1, C('#b8b8b0'));
 
-  // Awning over the windows of cafés, restaurants and food shops.
+  // Awning over the windows of cafés, restaurants and food shops: rolled up
+  // into its box while the shop is shut (the cloth and arms go in A.awn,
+  // shown only while open, see shutters.js).
   if (AWNING.has(f.g) && !f.b && (wood ? rng() < 0.65 : rng() < 0.3)) {
     const [c1, c2] = rng.pick(AWNINGS).map(C);
     const out = 1.1 + rng() * 0.5, yTop = top + 0.02, yLow = top - 0.55 - rng() * 0.2, val = 0.22;
-    const { P } = F, stripe = 0.24;
+    const { P } = F, stripe = 0.24, aw = f.own ? frames : A.awn, start = aw.p.length / 3;
     const n = Math.max(1, Math.round((g1 - g0 + 0.2) / stripe));
     for (let i = 0; i < n; i++) {
       const a = g0 - 0.1 + ((g1 - g0 + 0.2) * i) / n, b = g0 - 0.1 + ((g1 - g0 + 0.2) * (i + 1)) / n;
       const col = i % 2 ? c2 : c1, under = col.map((v) => v * 0.55);
       const ln = Math.hypot(out, yTop - yLow), nrm = [(F.N[0] * (yTop - yLow)) / ln, out / ln, (F.N[2] * (yTop - yLow)) / ln];
-      frames.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm, [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], col);
-      frames.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm.map((v) => -v), [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], under);
-      frames.quad([P(a, yLow, dFront + out), P(b, yLow, dFront + out), P(b, yLow - val, dFront + out), P(a, yLow - val, dFront + out)], F.N, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], col);
-      frames.quad([P(a, yLow, dFront + out - 0.005), P(b, yLow, dFront + out - 0.005), P(b, yLow - val, dFront + out - 0.005), P(a, yLow - val, dFront + out - 0.005)], F.B, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], under);
+      aw.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm, [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], col);
+      aw.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm.map((v) => -v), [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], under);
+      aw.quad([P(a, yLow, dFront + out), P(b, yLow, dFront + out), P(b, yLow - val, dFront + out), P(a, yLow - val, dFront + out)], F.N, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], col);
+      aw.quad([P(a, yLow, dFront + out - 0.005), P(b, yLow, dFront + out - 0.005), P(b, yLow - val, dFront + out - 0.005), P(a, yLow - val, dFront + out - 0.005)], F.B, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], under);
     }
     // Side arms.
-    for (const a of [g0 - 0.1, g1 + 0.1]) box(frames, F, a - 0.015, a + 0.015, yLow - 0.02, yLow + 0.02, dFront, dFront + out, C('#2b2b2b'));
+    for (const a of [g0 - 0.1, g1 + 0.1]) box(aw, F, a - 0.015, a + 0.015, yLow - 0.02, yLow + 0.02, dFront, dFront + out, C('#2b2b2b'));
+    if (!f.own) f.awn = [start, aw.p.length / 3];
+    // The box it rolls into, over the cloth's root.
+    box(frames, F, g0 - 0.12, g1 + 0.12, yTop - 0.12, yTop + 0.04, 0, dFront + 0.12, c1.map((v) => v * 0.8));
   }
 
   // Blade sign, out from the wall at the end of the front.
@@ -539,6 +551,9 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     }
     box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
   }
+
+  // The roller shutter and its rails (the game's own shops have none).
+  if (!f.own) addShutter(A.shut, frames, F, f, { g0, g1, top, sill, dGlass, wood, wc });
 }
 
 // The fascia's face: the painted name centred, the plain panel either side

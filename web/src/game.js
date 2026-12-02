@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { World } from './world/world.js';
-import { Sky } from './world/sky.js';
+import { Sky, dateKey } from './world/sky.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
@@ -68,6 +68,7 @@ export class Game {
     this.events = new Events();
     this.sky = new Sky(this.scene);
     this.world = new World(this.scene);
+    this.world.sky = this.sky; // the shops' hours follow its clock and calendar
     this.gfx = new Graphics(this.renderer, this.scene, this.camera, this.sky);
     this.vehicles = [];
     this.time = 0;
@@ -200,7 +201,8 @@ export class Game {
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
       pl.health = Math.max(50, data.health || 100);
-      this.sky.time = data.time ?? 10;
+      this.sky.time = this.sky.lastTime = data.time ?? 10;
+      if (data.date) { const d = new Date(data.date + 'T12:00:00'); if (!isNaN(d)) this.sky.date = d; }
       Object.assign(this.stats, data.stats || {});
     } else {
       this.money = 250;
@@ -208,7 +210,7 @@ export class Game {
       this.save.outfits = [];
       this.stash = 0;
       this.confiscated = {};
-      this.sky.time = 9.5;
+      this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
     if (this.spawnYaw !== undefined) { this.cam.yaw = this.spawnYaw; this.cam.pitch = 0.12; pl.heading = this.spawnYaw + Math.PI; }
@@ -228,7 +230,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }

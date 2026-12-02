@@ -6,11 +6,22 @@ import { clamp, lerp } from '../util.js';
 
 const LAT = (45.76 * Math.PI) / 180;
 
+// A day as saved (local, YYYY-MM-DD), and as the phone shows it.
+export const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+export const dateLabel = (d) => `${JOURS[d.getDay()]} ${d.getDate() === 1 ? '1er' : d.getDate()} ${MOIS[d.getMonth()]}`;
+
 export class Sky {
   constructor(scene) {
     this.scene = scene;
     this.time = 10.5; // hours
     this.dayLength = 18 * 60; // real seconds for 24 game hours
+    // The game's calendar starts on the player's own day (shops keep their
+    // real weekly hours, see openingHours.js).
+    this.date = new Date();
+    this.date.setHours(12, 0, 0, 0);
+    this.lastTime = this.time;
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -92,13 +103,21 @@ export class Sky {
   }
 
   get hours() { return this.time; }
+  // Monday 0 … Sunday 6.
+  get weekday() { return (this.date.getDay() + 6) % 7; }
+  nextDay() { this.date.setDate(this.date.getDate() + 1); }
   label() {
     const h = Math.floor(this.time), m = Math.floor((this.time - h) * 60);
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   }
 
   update(dt, focus) {
-    this.time = (this.time + (dt * 24) / this.dayLength) % 24;
+    // Past midnight: by the clock, or by a jump (sleeping, a taxi ride).
+    if (this.time < this.lastTime - 12) this.nextDay();
+    const t = this.time + (dt * 24) / this.dayLength;
+    if (t >= 24) this.nextDay();
+    this.time = t % 24;
+    this.lastTime = this.time;
     // Simple solar model for late spring.
     const decl = (18 * Math.PI) / 180;
     const ha = ((this.time - 12) / 12) * Math.PI;

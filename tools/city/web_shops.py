@@ -18,7 +18,8 @@ tools/ci/provenance-check.sh. Each front: n name, k OSM type, g the
 window display painted behind the glass, b a brand of web/src/world/brands.js
 (or ""), x z the middle of the front on the wall, nx nz the wall's outward
 normal, w the width, e where the door is along the front (metres from the
-middle, along the tangent nz, -nx). Game frame: the slice's own, x east,
+middle, along the tangent nz, -nx), h its OpenStreetMap opening hours when
+known. Game frame: the slice's own, x east,
 z south, from Lambert 93 (842664.55, 6519772.65), that is x_game =
 x_real - 166.55 and z_game = z_real - 36.35 from the real-city frame.
 
@@ -223,12 +224,15 @@ def main():
         if hi - lo < 2.2:
             continue
         mid = (lo + hi) / 2
-        fronts.append({
+        front = {
             'n': s['name'], 'k': s['c']['type'], 'g': GOODS.get(s['c']['type'], 'clothes'), 'b': s['brand'],
             'x': round(float(s['px'] + tx * mid), 2), 'z': round(float(s['pz'] + tz * mid), 2),
             'nx': round(float(nx), 3), 'nz': round(float(nz), 3),
             'w': round(float(hi - lo), 2), 'e': round(float(-mid), 2),
-        })
+        }
+        if s['c'].get('horaires'):
+            front['h'] = s['c']['horaires']
+        fronts.append(front)
     fronts.sort(key=lambda f: (f['z'], f['x']))
     out = {
         'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',

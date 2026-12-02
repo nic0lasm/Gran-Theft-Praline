@@ -12,6 +12,7 @@ import { STATIONS } from '../systems/radio.js';
 import { PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
 import { BRANDS } from '../world/brands.js';
+import { dateLabel } from '../world/sky.js';
 
 const APPS = [
   { id: 'contacts', name: 'Contacts', icon: '☎', color: 'c-green' },
@@ -273,7 +274,7 @@ export class Phone {
     this.screen.appendChild(grid);
   }
 
-  dateLabel() { return 'Mardi 1er décembre · Lyon'; }
+  dateLabel() { return `${dateLabel(this.game.sky.date)} · Lyon`; }
 
   // Contacts and calls.
   scr_contacts() {
