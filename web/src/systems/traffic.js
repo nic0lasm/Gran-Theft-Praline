@@ -1,5 +1,6 @@
 // Traffic: AI drivers that keep to the right of the carriageway, pick a
-// branch at junctions, brake for cars and people, and panic under fire.
+// branch at junctions, stop at red lights, brake for cars and people, and
+// panic under fire.
 // Parked cars line the wider streets, ready to be stolen.
 
 import { Vehicle } from '../entities/vehicle.js';
@@ -8,6 +9,25 @@ import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
+
+// Traffic lights in 32 m buckets, built once from the street furniture.
+const SIG_CELL = 32;
+const sigIndex = new WeakMap();
+function signalsNear(furniture, x, z) {
+  let idx = sigIndex.get(furniture);
+  if (!idx) {
+    idx = new Map();
+    (furniture.items.signal || []).forEach((s, i) => {
+      const k = Math.floor(s.x / SIG_CELL) + ',' + Math.floor(s.z / SIG_CELL);
+      if (!idx.has(k)) idx.set(k, []);
+      idx.get(k).push(i);
+    });
+    sigIndex.set(furniture, idx);
+  }
+  const out = [], cx = Math.floor(x / SIG_CELL), cz = Math.floor(z / SIG_CELL);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = idx.get((cx + i) + ',' + (cz + j)); if (l) out.push(...l); }
+  return out;
+}
 
 // Reactive road driver shared by traffic, police and mission vehicles.
 export class Driver {
@@ -23,6 +43,30 @@ export class Driver {
     this.path = null;
     this.pathT = 0;
     this.target = null;
+    this.redT = 0; // waiting at a red light
+    this.goT = 0; // reaction time once it turns green
+  }
+
+  // Distance to a red (or amber, with room to stop) light ahead, or
+  // Infinity. A light is for this car when its lamps face it.
+  redLightAhead(game, fx, fz) {
+    const v = this.v, fur = game.world.furniture;
+    if (!fur || !fur.signalState) return Infinity;
+    let best = Infinity;
+    for (const i of signalsNear(fur, v.x, v.z)) {
+      const s = fur.items.signal[i];
+      const dx = s.x - v.x, dz = s.z - v.z;
+      const along = dx * fx + dz * fz;
+      if (along < v.halfL + 1 || along > 24) continue;
+      if (Math.abs(dx * fz - dz * fx) > 10) continue;
+      if (Math.sin(s.ry) * fx + Math.cos(s.ry) * fz > -0.7) continue;
+      const st = fur.signalState(i);
+      if (st === 2) continue;
+      // Amber: stop only with room to do so.
+      if (st === 1 && along - v.halfL < 4 + v.speed * 0.6) continue;
+      if (along < best) best = along;
+    }
+    return best;
   }
 
   // Desired heading from feelers on the road mask.
@@ -107,6 +151,19 @@ export class Driver {
         for (const o of game.vehicles) if (o !== v) check(o.x, o.z, 1.9, o);
         for (const p of game.peds.list) if (!p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
         if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
+        // Traffic lights: stop a couple of metres before the light.
+        const red = this.mode === 'cruise' && !v.mission ? this.redLightAhead(game, fx, fz) : Infinity;
+        if (red < Infinity) {
+          const room = red - v.halfL - 2.5;
+          target = Math.min(target, room < 0.4 ? 0 : Math.sqrt(7 * room));
+          this.redT += dt;
+          this.goT = rand.range(0.3, 1.2);
+        } else if (this.redT > 0) {
+          // Green again: a moment to react, then go.
+          this.goT -= dt;
+          if (this.goT > 0 && v.speed < 1) target = 0;
+          else this.redT = 0;
+        }
         if (blocker) {
           target = Math.min(target, Math.max(0, (blockD - v.halfL - 3) * 0.8));
           if ((blocker === game.player || blocker === game.player.vehicle) && blockD < 8 && this.hornCd <= 0 && v.speed < 1) {
@@ -119,7 +176,10 @@ export class Driver {
     let steer = clamp(wrapAngle(desired - v.heading) * 2.2, -1, 1);
     let throttle;
     const vF = v.forwardSpeed;
-    if (vF < target - 0.5) throttle = 1;
+    // Held still (light, queue): foot on the brake, no creeping.
+    const hold = target < 0.3 && vF < 2;
+    if (hold) throttle = vF > 0.6 ? -0.6 : 0;
+    else if (vF < target - 0.5) throttle = 1;
     else if (vF > target + 1.5) throttle = -0.7;
     else throttle = 0.15;
     // Stuck: reverse a moment.
@@ -138,7 +198,8 @@ export class Driver {
         else this.stuckCount = 0;
       }
     } else { this.stuckT = 0; this.anchor = null; }
-    v.physics(dt, { throttle, steer, handbrake: false }, grid);
+    v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 }, grid);
+    if (hold) v.brakeLight = 1;
   }
 }
 

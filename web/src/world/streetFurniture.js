@@ -153,7 +153,7 @@ export function buildStreetFurniture(world) {
     silo: (x, z) => { add(L.silo, x, z, rng() * 6.28); take(x, z, 0, true); },
     sign: (x, z, ry, kind = rng() < 0.7 ? 0 : 1) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
     bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); },
-    signal: (x, z, ry) => { add(L.signal, x, z, ry, { phase: ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2 }); take(x, z, 0, true); },
+    signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
     fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
   };
@@ -203,6 +203,35 @@ export function buildStreetFurniture(world) {
       curbs.push({ x: g.cx(ix), z: g.cz(iz), nx: -gx / l, nz: -gz / l, sw: g.distBuild[i] + 1 });
     }
   }
+  // Traffic lights (without real positions): at the corner of the sidewalk,
+  // on the right of the cars coming up to a crossing of two wide streets,
+  // the lamps towards them. The two streets of a crossing alternate, and
+  // each crossing runs its own offset in the cycle.
+  if (scan('signal')) {
+    const road = (x, z) => g.type(x, z) === T.ROAD;
+    const runRoad = (x, z, dx, dz, max) => { let k = 0; while (k < max && road(x + dx * k, z + dz * k)) k++; return k; };
+    const junctions = [];
+    for (const c of curbs) {
+      const dx = -c.nz, dz = c.nx; // travel direction with this curb on the right
+      if (Math.abs(dx) < 0.92 && Math.abs(dz) < 0.92) continue; // streets run along the axes
+      // The sidewalk ends just ahead: the crossing street.
+      if (road(c.x + dx, c.z + dz) || !road(c.x + dx * 3, c.z + dz * 3)) continue;
+      // Both streets wide enough for lights.
+      const wA = runRoad(c.x + c.nx, c.z + c.nz, c.nx, c.nz, 30);
+      const wB = runRoad(c.x + dx * 3, c.z + dz * 3, dx, dz, 30);
+      if (wA < 7 || wB < 6 || wA >= 30) continue;
+      if (!free(c.x, c.z, 2)) continue;
+      // The crossing's centre, to share a cycle with its other corners.
+      const jx = c.x + dx * (2 + wB / 2) + c.nx * Math.min(wA, 12) / 2, jz = c.z + dz * (2 + wB / 2) + c.nz * Math.min(wA, 12) / 2;
+      let J = junctions.find((j) => (j.x - jx) ** 2 + (j.z - jz) ** 2 < 22 * 22);
+      if (!J) { J = { x: jx, z: jz, ax: Math.abs(dx) > 0.5 ? 'x' : 'z', off: Math.floor(rng() * 52), n: 0 }; junctions.push(J); }
+      if (J.n >= 4) continue;
+      J.n++;
+      const phase = (Math.abs(dx) > 0.5 ? 'x' : 'z') === J.ax ? 0 : 1;
+      put.signal(c.x, c.z, Math.atan2(-dx, -dz), phase, J.off);
+    }
+  }
+
   const zone = (x, z, f) => Math.sin(x * 0.061 * f + 1.7) * Math.cos(z * 0.047 * f - 0.3) + Math.sin((x + z) * 0.013 * f) * 0.5;
   for (const c of curbs) {
     const ry = Math.atan2(c.nx, c.nz);
@@ -417,10 +446,12 @@ export function buildStreetFurniture(world) {
   for (const x of [-0.75, 0.75]) { legs.push(box(0.06, 0.45, 0.5, x, 0.225, 0)); legs.push(P(new THREE.BoxGeometry(0.06, 0.45, 0.05), x, 0.65, -0.23, -0.2)); legs.push(box(0.06, 0.05, 0.4, x, 0.62, 0.05)); }
   inst(merge(legs), greenMetal, L.bench);
   // Traffic lights: pole, housing with a visor per lamp, and the three lamps.
-  inst(merge([cyl(0.055, 0.06, 2.9, 0, 1.45, 0, 8), box(0.3, 0.95, 0.24, 0, 2.55, 0.05), ...[0, 1, 2].map((k) => box(0.26, 0.03, 0.14, 0, 2.86 - k * 0.3, 0.22))]), new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.55, metalness: 0.4 }), L.signal);
+  inst(merge([cyl(0.055, 0.06, 2.9, 0, 1.45, 0, 8), box(0.3, 0.95, 0.24, 0, 2.55, 0.05), ...[0, 1, 2].map((k) => box(0.26, 0.03, 0.14, 0, 2.955 - k * 0.3, 0.24))]), new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.55, metalness: 0.4 }), L.signal);
   const lamp = (k) => { const geo = new THREE.CircleGeometry(0.1, 16); geo.translate(0, 2.84 - k * 0.3, 0.172); return geo; };
-  const lights = [0xff2a1a, 0xffb21a, 0x22e08a].map((c, k) => {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: c, emissiveIntensity: 2.2, roughness: 0.2 });
+  // Unlit lenses: the instance colour switches each lamp (the emissive of a
+  // lit material would ignore it and show all three at once).
+  const lights = [0xff1808, 0xffa010, 0x18e07a].map((c, k) => {
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2) });
     return inst(lamp(k), mat, L.signal, { color: () => new THREE.Color(0, 0, 0), shadow: false });
   });
   // Public toilets: a rounded grey-green cabin with a sliding door.
@@ -431,17 +462,22 @@ export function buildStreetFurniture(world) {
 
   // Signal phases: the two directions of a crossing alternate (red 26 s,
   // green 22 s, amber 4 s).
-  const off = new THREE.Color(0, 0, 0), on = new THREE.Color(1, 1, 1);
-  let lastPhase = -1;
+  // State of a signal at a time: 0 red, 1 amber, 2 green.
+  const SIG_CYC = 52;
+  const signalAt = (s, time) => {
+    const u = ((((time % SIG_CYC) + SIG_CYC) % SIG_CYC) + s.phase * 26 + (s.off || 0)) % SIG_CYC;
+    return u < 22 ? 2 : u < 26 ? 1 : 0;
+  };
+  const off = new THREE.Color(0.025, 0.025, 0.025), on = new THREE.Color(1, 1, 1);
+  let lastPhase = -1, sigTime = 0;
   const updateSignals = (time) => {
+    sigTime = time;
     if (!L.signal.length || !lights[0]) return;
-    const cyc = 52, t = ((time % cyc) + cyc) % cyc;
-    const ph = Math.floor(t);
+    const ph = Math.floor(time);
     if (ph === lastPhase) return;
     lastPhase = ph;
     L.signal.forEach((s, i) => {
-      const u = (t + s.phase * 26) % cyc;
-      const st = u < 22 ? 2 : u < 26 ? 1 : 0;
+      const st = signalAt(s, time);
       for (let k = 0; k < 3; k++) lights[k].setColorAt(i, k === st ? on : off);
     });
     for (const im of lights) im.instanceColor.needsUpdate = true;
@@ -452,6 +488,8 @@ export function buildStreetFurniture(world) {
     meshes,
     items: L,
     update(time) { updateSignals(time); },
+    // What a traffic light shows now (drivers obey it): 0 red, 1 amber, 2 green.
+    signalState(i) { return signalAt(L.signal[i], sigTime); },
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
     // A door placed later (interiors) clears the furniture in front of it.
     clearAround(x, z, r = 3) {
