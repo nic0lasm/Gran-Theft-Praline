@@ -359,6 +359,20 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
 	float ReplacementMinDistance = 15000.f;
 
+	/**
+	 * Behind a player who drives, on his own road (FindUpstreamPoint), and in a side street ahead of him
+	 * (FindInterceptPoint), a replacement is made from this distance (cm), out of his sight. Gates 111 to 115: every
+	 * replacement was made 152 to 181 m behind him, and a unit was within 80 m of him 11 to 30 % of the time in six
+	 * runs out of seven (73 % in the other). A car that takes the road he took, his bends no faster than he does,
+	 * stays as far behind him as it was made: put 150 m behind the flight of gates 93 and 102 it is within 80 m of
+	 * him 1 to 15 % of the time, put 90 m behind 24 to 67 % (tools/vehicles/wanted_sim/police_intercept_test.cpp).
+	 * 90 m is outside the 80 m the pursuit counts as near (FGTPChaseTallySettings::NearMetres): a replacement is
+	 * counted there once it has gained on him, never for where it was made. Anywhere else on the ring a replacement
+	 * keeps ReplacementMinDistance. -PoliceReplacementBehind=<m> sets it (150: as until gate 115).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police")
+	float ReplacementBehindDistance = 9000.f;
+
 	/** Seconds between two spawns. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
 	float SpawnInterval = 2.f;
@@ -382,8 +396,9 @@ protected:
 	 * cars of a level are made in a side street ahead of a player who drives, out of his sight, 25 m from the road he
 	 * is on, and stand there until he comes by; they pull out behind him. Where no such street is found the car is
 	 * made as before (upstream, then in front, then anywhere). While it waits a car is not counted in the pursuit's
-	 * numbers (FGTPChaseTally), as a roadblock car is not: it stands by design. A unit left more than 180 m behind a
-	 * player who drives for 6 s is taken away out of his sight, as past the leash, once a car waits ahead of him in its place.
+	 * numbers (FGTPChaseTally), as a roadblock car is not: it stands by design. A unit left more than 120 m behind a
+	 * player who drives for 6 s is taken away out of his sight, as past the leash, once a car waits ahead of him in its
+	 * place or, where no side street is found, once one is made behind him on his road (ReplacementBehindDistance).
 	 * Gates 99 to 102: a unit within 80 m of him 5 to 43 % of the time with every car made behind him.
 	 * -PoliceIntercept=0 turns both off.
 	 */
@@ -745,7 +760,8 @@ private:
 	bool bUpstreamTry = false;
 	/** Spawn bias: when set, SpawnUnit looks for a side street ahead of the player before anything else (FindInterceptPoint). */
 	bool bInterceptTry = false;
-	/** With bInterceptTry: no car is made where no side street is found (asked for a unit left behind, which then stays). */
+	/** Asked for a unit left behind: a car in a side street ahead of him or behind him on his road, never one of the
+	 *  ring (the unit then stays). */
 	bool bInterceptOnly = false;
 	float NextInterceptLookTime = 0.f;
 	/** Cars made to wait since the start, tries that found no side street, cars that pulled out, units taken away left behind. */

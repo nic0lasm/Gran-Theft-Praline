@@ -116,6 +116,13 @@ int main()
 		T.NoteSent(90.f, true);
 		T.NoteSent(240.f, true);
 		CHECK(T.Replacements == 3 && Near(T.ReplacementNearest, 90.f) && !GTPChase::Unaided(T, S));
+		// The game's own rule since gate 115 (the police director sets it): a replacement is made 90 m from him and
+		// more, outside the 80 m counted as near. One made there is not a help; one made within those 80 m still is.
+		FGTPChaseTallySettings Game = S;
+		Game.ReplacementMinMetres = 89.f;
+		CHECK(Game.ReplacementMinMetres > Game.NearMetres && GTPChase::Unaided(T, Game));
+		T.NoteSent(70.f, true);
+		CHECK(Near(T.ReplacementNearest, 70.f) && !GTPChase::Unaided(T, Game));
 		T.Reset();
 		CHECK(T.Sent == 0 && T.Replacements == 0 && T.ReplacementNearest < 0.f);
 		CHECK(T.Seconds == 0.0 && T.NearestMin < 0.f && T.MeanNearest() < 0.f);

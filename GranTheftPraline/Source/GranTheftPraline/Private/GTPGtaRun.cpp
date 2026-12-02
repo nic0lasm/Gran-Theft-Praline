@@ -648,6 +648,8 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckPursuit(FString& Detail)
 	// A pursuit the test helped proves nothing: a police car made close to the player has not driven to him, and a
 	// player's car put back on a lane by the script has not been followed there. Either one fails the step, whatever
 	// the numbers (candidate 49 passed with 4 units put back at 50 to 120 m and the player's car moved 4 times).
+	// "Close" is nearer than the game's own rule makes a replacement (the police director sets it: 89 m since gate
+	// 115, outside the 80 m counted as near; 150 m before).
 	const int32 Relocations = Demo ? Demo->GetChaseRelocations() : 0;
 	const bool bUnaided = GTPChase::Unaided(Tally, Settings) && Relocations == 0;
 	Detail = FString::Printf(TEXT("%s%s: units mean=%.0f km/h (wanted %.0f, player %.0f) peak=%.0f, moving %.0f %% of their time, nearest mean=%.0f m min=%.0f m, "

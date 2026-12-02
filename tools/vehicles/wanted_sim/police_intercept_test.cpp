@@ -138,6 +138,63 @@ namespace
 		Out.MeanKmh = static_cast<float>(Speeds / Count);
 		return Out;
 	}
+
+	// The same car through the whole flight, made 100 m behind him at 3 s, with the rule of the unit left behind:
+	// farther than L.Metres from him for L.Seconds (GTPPoliceIntercept::LeftBehindSeconds), old enough, 10 s after the
+	// last one, it is taken away and another is made Remade metres behind him, rolling at his speed (50 km/h at
+	// most). Remade < 0: no car is made behind him in its place (until gate 115, where no side street was found).
+	FResult FollowWithRule(const FFlight& Flight, float Bends, const GTPPoliceIntercept::FLeftBehind& L, float Remade, int& OutRemade)
+	{
+		const GTPPoliceTactics::FCatchUp CatchUp;
+		const float From = 3.f, Accel = 5.5f;
+		float Where = Flight.At(From) - 100.f;
+		float Speed = 22.f / 3.6f;
+		float Left = 0.f, Age = 0.f, NextTaken = 0.f;
+		double Near = 0.0, Metres = 0.0, Speeds = 0.0, Count = 0.0;
+		OutRemade = 0;
+		for (float T = From; T < static_cast<float>(FlightSeconds - 1); T += FFlight::Dt)
+		{
+			const int Stars = StarsAt(T);
+			float Away = Flight.At(T) - Where;
+			Left = GTPPoliceIntercept::LeftBehindSeconds(Left, FFlight::Dt, Away, FFlight::Speed(T) * 3.6f, Stars, L);
+			Age += FFlight::Dt;
+			if (Remade >= 0.f && T >= NextTaken && GTPPoliceIntercept::TakenAway(Left, Age, 1, 0, L))
+			{
+				Where = Flight.At(T) - Remade;
+				Speed = std::min(FFlight::Speed(T), 50.f / 3.6f);
+				Away = Remade;
+				Left = 0.f;
+				Age = 0.f;
+				NextTaken = T + 10.f;
+				++OutRemade;
+			}
+			const float Level = LevelKmh(Stars);
+			float Want = GTPPoliceTactics::CatchUpKmh(Level, FFlight::Speed(T) * 3.6f, Away, Stars, CatchUp) / 3.6f;
+			for (float Look = 0.f; Look < 200.f; Look += 2.f)
+			{
+				const float Limit = Flight.Limit(Where + Look, Bends);
+				if (Limit < 1.e8f)
+				{
+					Want = std::min(Want, std::sqrt(Limit * Limit + 2.f * 4.f * Look));
+				}
+			}
+			if (Away < 8.f + Speed * 0.6f)
+			{
+				Want = std::min(Want, FFlight::Speed(T));
+			}
+			Speed = Want > Speed ? std::min(Want, Speed + (Speed < 22.f ? Accel : Accel * 0.5f) * FFlight::Dt) : std::max(Want, Speed - 7.f * FFlight::Dt);
+			Where += Speed * FFlight::Dt;
+			Near += Away < 80.f ? 1.0 : 0.0;
+			Metres += Away;
+			Speeds += Speed * 3.6f;
+			Count += 1.0;
+		}
+		FResult Out;
+		Out.NearShare = static_cast<float>(Near / Count);
+		Out.MeanMetres = static_cast<float>(Metres / Count);
+		Out.MeanKmh = static_cast<float>(Speeds / Count);
+		return Out;
+	}
 }
 
 int main()
@@ -292,7 +349,9 @@ int main()
 		CHECK(Seconds < L.Seconds && Seconds > 5.9f);
 		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 60.f, 3, L) >= L.Seconds);
 		// Not while it is near, not behind a player who hardly moves, not at one star.
-		CHECK(LeftBehindSeconds(Seconds, 0.05f, 170.f, 60.f, 3, L) == 0.f);
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 110.f, 60.f, 3, L) == 0.f);
+		// 150 m behind him, where a replacement was made until gate 115 and stayed: left behind now (180 m then).
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 150.f, 60.f, 3, L) > Seconds);
 		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 20.f, 3, L) == 0.f);
 		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 60.f, 1, L) == 0.f);
 		// Taken away after 6 s of it, while another unit drives after him, none waits, and not a unit just made.
@@ -324,6 +383,44 @@ int main()
 			CHECK(Before.NearShare < 0.05f && After.NearShare < 0.05f);
 			// The catch-up speed never makes it worse.
 			CHECK(After.MeanMetres <= Before.MeanMetres + 0.5f);
+		}
+		// Where a replacement is made behind him decides what it is worth. Made any second of the flight from the
+		// quay on, rolling at his speed (50 km/h at most), with the catch-up speed: the share of the rest of the flight
+		// it spends within 80 m of him, on average over those seconds, for a car that takes his bends at 0.8, at 0.88
+		// and at the whole of his speed. 150 m (gates 108 to 115: 152 to 181 m): nearly never. 90 m, outside the
+		// 80 m the pursuit counts (AGTPPoliceDirector::ReplacementBehindDistance): a quarter to two thirds of the time.
+		for (const float Bends : {0.8f, 0.88f, 1.f})
+		{
+			double Far = 0.0, Near = 0.0;
+			int Starts = 0;
+			for (float From = 12.f; From <= 62.f; From += 1.f, ++Starts)
+			{
+				const float Rolls = std::min(FFlight::Speed(From) * 3.6f, 50.f);
+				Far += static_cast<double>(Follow(Flight, From, 150.f, Rolls, true, Bends, 5.5f).NearShare);
+				Near += static_cast<double>(Follow(Flight, From, 90.f, Rolls, true, Bends, 5.5f).NearShare);
+			}
+			Far /= Starts;
+			Near /= Starts;
+			std::printf("replacement behind him, bends at %.2f of his: within 80 m %.0f %% of the time made 150 m behind, %.0f %% made 90 m behind\n",
+				static_cast<double>(Bends), Far * 100.0, Near * 100.0);
+			CHECK(Far < 0.2 && Near >= 0.2 && Near >= Far * 3.0);
+		}
+		// The whole flight with the rule of the unit left behind. Until gate 115 a unit was left behind 180 m from
+		// him, and where no side street was found nothing took its place: the car of the level follows him to the
+		// end, 117 m away and more. From 120 m, with a car made 95 m behind him in its place: nearer on average,
+		// never worse, with a car made every 12 s at the most often.
+		for (const float Bends : {0.8f, 0.88f, 1.f})
+		{
+			FLeftBehind Old;
+			Old.Metres = 180.f;
+			int None = 0, Made = 0;
+			const FResult Before = FollowWithRule(Flight, Bends, Old, -1.f, None);
+			const FResult After = FollowWithRule(Flight, Bends, FLeftBehind(), 95.f, Made);
+			std::printf("the whole flight, bends at %.2f of his: within 80 m %.0f %% of the time, %.0f m away with nothing in its place; %.0f %%, %.0f m with %d car(s) made 95 m behind him\n",
+				static_cast<double>(Bends), static_cast<double>(Before.NearShare) * 100.0, static_cast<double>(Before.MeanMetres),
+				static_cast<double>(After.NearShare) * 100.0, static_cast<double>(After.MeanMetres), Made);
+			CHECK(None == 0 && Made <= 5);
+			CHECK(After.NearShare >= Before.NearShare && After.MeanMetres <= Before.MeanMetres + 0.5f);
 		}
 		// With the catch-up speed the first car, made 100 m behind, is nearer on average.
 		const FResult Faster = Follow(Flight, 3.f, 100.f, 22.f, true, 0.88f, 5.5f);

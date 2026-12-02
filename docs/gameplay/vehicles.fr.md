@@ -765,8 +765,13 @@ demande une voie entière libre à gauche).
   derrière la file.
 - **Ce qui change** (trois règles, chacune avec son interrupteur) :
   - une voiture arrêtée depuis 2 s derrière une voiture, une file, une personne ou un objet rend le
-    carrefour devant elle et le redemande quand elle repart (`FGTPJunctionClaims::HeldUpSeconds` ;
-    `-TrafficJunctionGiveBack=0` : elle le garde, comme jusqu'au 106) ;
+    carrefour devant elle et le redemande quand elle repart (`FGTPJunctionClaims::HeldUpSeconds`).
+    **Coupé par défaut depuis la porte 111** (`bQueueGivesJunctionBack`, `-TrafficJunctionGiveBack=1`
+    le remet) : à la porte 110, la passe qui gardait le carrefour avait une unité de police à moins de
+    80 m du joueur 67 % du temps contre 13 %, et 12,1 voitures qui roulent à moins de 150 m contre 8,5.
+    Six passes de plus ont ensuite donné 17 à 73 % carrefour gardé et 7 à 13 % carrefour rendu : la
+    mesure bouge beaucoup d'une passe à l'autre, et le carrefour n'est pas ce qui tient la police loin
+    (voir [wanted.fr.md](wanted.fr.md), porte 115) ;
   - les voitures évitent une voie tenue (`GTPTrafficHeld.h`) : une voiture arrêtée depuis 30 s derrière
     une autre ou une file (un feu rouge tient une file 22 s), ou depuis 8 s derrière une chose immobile
     sans place pour la contourner, le dit ; pendant 20 s après le dernier signalement, aucune voiture ne
@@ -826,6 +831,12 @@ bleu de 128 à 158 s).
   Si les voitures restent bleues : `-TrafficPaint=2` déplace « Paint Var Lookup » sur chaque voiture à
   la place (un nombre de 0 à 1) et laisse la couleur ; `-TrafficPaint=0` ne peint rien, comme jusqu'au
   108.
+- **Porte 109 : aucune voiture peinte** (« 0 car(s) painted so far, 100 with no such slot »). Les
+  voitures que le trafic conduit sont `BP_Peugeot_208II`, `BP_Renault_ClioV` et `BP_Renault_KangooII` ;
+  elles n'ont pas d'emplacement nommé `veh_carPaint`, et les neuf maillages City Sample lus plus haut
+  ne sont pas les leurs. Le tirage et `SetPaint` restent, et ne font rien à ces trois voitures : il faut
+  lire leurs maillages et leurs emplacements de matériau dans l'éditeur avant de poser la peinture sur
+  le bon emplacement et le bon paramètre.
 
 ## 9. Préparer une voiture conduisible
 

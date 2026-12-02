@@ -710,8 +710,12 @@ lane on the left).
   the junction before that the street was shut, and new cars were put on the road behind the queue.
 - **What changed** (three rules, each with its switch):
   - a car that has stood 2 s behind a car, a queue, a person or a thing gives back the junction ahead
-    of it and asks again when it moves (`FGTPJunctionClaims::HeldUpSeconds`; `-TrafficJunctionGiveBack=0`:
-    it keeps it, as until gate 106);
+    of it and asks again when it moves (`FGTPJunctionClaims::HeldUpSeconds`). **Off by default since
+    gate 111** (`bQueueGivesJunctionBack`, `-TrafficJunctionGiveBack=1` turns it on): at gate 110 the
+    pass that kept the junction had a police unit within 80 m of the player 67 % of the time against
+    13 %, and 12.1 cars moving within 150 m against 8.5. Six more passes then gave 17 to 73 % with the
+    junction kept and 7 to 13 % with it given back: the measure moves a lot from one pass to the next,
+    and the junction is not what holds the police far (see [wanted.md](wanted.md), gate 115);
   - the cars keep off a lane that is held (`GTPTrafficHeld.h`): a car that has stood 30 s behind another
     car or a queue (a red light holds a queue 22 s), or 8 s behind a thing that does not move with no
     room to go round it, says so; for 20 s after the last word no car takes that lane at the junction
@@ -768,6 +772,11 @@ at 62 s, a blue jam from 128 to 158 s).
   then one in twenty), the film says whether the colour shows. If the cars stay blue:
   `-TrafficPaint=2` moves "Paint Var Lookup" on each car instead (a number from 0 to 1) and leaves the
   colour alone; `-TrafficPaint=0` paints nothing, as until gate 108.
+- **Gate 109: no car was painted** ("0 car(s) painted so far, 100 with no such slot"). The cars the
+  traffic drives are `BP_Peugeot_208II`, `BP_Renault_ClioV` and `BP_Renault_KangooII`; they have no
+  slot named `veh_carPaint`, and the nine City Sample meshes read above are not theirs. The draw and
+  `SetPaint` stay, and do nothing to those three cars: their meshes and material slots have to be read
+  in the editor before the paint can be put on the right slot and parameter.
 
 ## 9. Making a drivable car
 

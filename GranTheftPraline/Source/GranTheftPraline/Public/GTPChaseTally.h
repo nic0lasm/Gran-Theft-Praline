@@ -30,7 +30,11 @@ struct FGTPChaseTallySettings
 	float CloseMetres = 30.f;
 	/** Share of the time with a unit within NearMetres. */
 	float MinNearShare = 0.25f;
-	/** A replacement made nearer the player than this did not drive to him: the pursuit was helped. */
+	/**
+	 * A replacement made nearer the player than this did not drive to him: the pursuit was helped. The police director
+	 * sets it to the nearest its own rule makes one (AGTPPoliceDirector::ReplacementBehindDistance, 90 m: outside
+	 * NearMetres, so that a replacement is near him once it has gained on him). 150 m until gate 115.
+	 */
 	float ReplacementMinMetres = 150.f;
 };
 

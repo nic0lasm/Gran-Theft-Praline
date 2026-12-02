@@ -264,8 +264,9 @@ namespace GTPPoliceIntercept
 	{
 		/** From this level on. */
 		int FromStars = 2;
-		/** Farther than this from him (m) for this long (s), while he drives faster than MinKmh. */
-		float Metres = 180.f;
+		/** Farther than this from him (m) for this long (s), while he drives faster than MinKmh. 180 m until gate 115:
+		 *  a unit that follows him 150 m behind was never left behind by that count, and never came nearer either. */
+		float Metres = 120.f;
 		float Seconds = 6.f;
 		float MinKmh = 30.f;
 		/** Not a unit younger than this (s): one made 200 m behind him is given the time to drive. */

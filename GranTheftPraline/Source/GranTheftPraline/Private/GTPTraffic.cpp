@@ -1897,7 +1897,7 @@ void AGTPTrafficNetwork::BeginPlay()
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s; %s; %s"),
 			bKeepOffHeldLanes ? *FString::Printf(TEXT("the cars keep off a lane where one has stood %.0f s behind another, or %.0f s behind a thing it cannot go round, for %.0f s after the last one said so"),
 				HeldLanes.ReportAfter, HeldLanes.ReportAfterNoWayRound, HeldLanes.HoldSeconds) : TEXT("the cars drive into a held lane (-TrafficHeldLanes=0)"),
-			bQueueGivesJunctionBack ? TEXT("a car that stands in a queue gives its junction back") : TEXT("a car that stands in a queue keeps its junction (-TrafficJunctionGiveBack=0)"),
+			bQueueGivesJunctionBack ? TEXT("a car that stands in a queue gives its junction back") : TEXT("a car that stands in a queue keeps its junction (-TrafficJunctionGiveBack=1 gives it back)"),
 			JunctionTable.bPlatoons ? TEXT("the cars of one lane follow each other through a junction") : TEXT("one car at a time through a junction (-TrafficJunctionFollow=0)"));
 	}
 	int32 ReactSwitch = bTrafficReact ? 1 : 0;

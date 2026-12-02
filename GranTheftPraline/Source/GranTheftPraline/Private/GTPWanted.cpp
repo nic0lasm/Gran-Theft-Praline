@@ -784,6 +784,14 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CatchUpSwitch = bCatchUp ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCatchUp="), CatchUpSwitch);
 	bCatchUp = CatchUpSwitch != 0;
+	// -PoliceReplacementBehind=<m>: how near a replacement is made behind a player who drives, or in a side street
+	// ahead of him. Never inside the spawn ring of the first cars, never farther than a replacement of the ring.
+	float ReplacementBehindM = ReplacementBehindDistance * WantedCmToM;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceReplacementBehind="), ReplacementBehindM);
+	ReplacementBehindDistance = FMath::Clamp(ReplacementBehindM / WantedCmToM, MinSpawnDistance, ReplacementMinDistance);
+	// The pursuit of -GTARun fails when a replacement was made nearer than the game makes one (GTPChase::Unaided):
+	// a metre is left for the place being measured twice, here in the lanes' unit and there in metres.
+	ChaseTallySettings.ReplacementMinMetres = ReplacementBehindDistance * WantedCmToM - 1.f;
 	LoadedPoliceClass = PoliceVehicleClass.TryLoadClass<AGTPVehicle>();
 	FString PoliceLook;
 	if (LoadedPoliceClass.Get() && !AGTPVehicle::IsClassDrawn(LoadedPoliceClass.Get(), PoliceLook))
@@ -816,6 +824,9 @@ void AGTPPoliceDirector::BeginPlay()
 		CloseInDistance * WantedCmToM, bUnitsOnCircuitLines ? TEXT("the circuit's line") : TEXT("their own points (-PoliceCircuitLines=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: cars sent after a player who drives are made %s"), bUpstreamSpawn
 		? *FString::Printf(TEXT("upstream of him on his road, rolling at his speed, %.0f km/h at most"), UpstreamStartKmh) : TEXT("on any lane of the ring (-PoliceUpstream=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: a replacement is made %.0f m and more from a player who drives, behind him on his road or in a side street ahead of him (-PoliceReplacementBehind=<m>), "
+		"%.0f m and more anywhere else; a unit more than %.0f m behind him for %.0f s is left behind"),
+		ReplacementBehindDistance * WantedCmToM, ReplacementMinDistance * WantedCmToM, LeftBehind.Metres, LeftBehind.Seconds);
 	GTP_TRACE(LogGTPWanted, TEXT("police: from %d stars %s; a unit behind something that drives its way %s; a unit left behind %s"), LeftBehind.FromStars,
 		bInterceptSpawn ? *FString::Printf(TEXT("a replacement or a flank car waits in a side street ahead of a player who drives and pulls out behind him, and a unit more than %.0f m behind him for %.0f s is taken away for one"),
 			LeftBehind.Metres, LeftBehind.Seconds) : TEXT("no car waits for him in a side street (-PoliceIntercept=0)"),
@@ -987,7 +998,8 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 	};
 	FRandomStream& Dice = const_cast<FRandomStream&>(Random);
 	const auto PickLane = [&Dice](int Count) { return Dice.RandRange(0, Count - 1); };
-	const float Nearest = bFarSpawn ? ReplacementMinDistance : MinSpawnDistance;
+	// A replacement behind him on his road: from ReplacementBehindDistance, outside what the pursuit counts as near.
+	const float Nearest = bFarSpawn ? ReplacementBehindDistance : MinSpawnDistance;
 	const float Farthest = bFarSpawn ? FMath::Max(ReplacementMinDistance * 1.2f, LeashDistance * 0.85f) : MaxSpawnDistance;
 	const FPoliceUpstreamLanes View{Lanes};
 	GTPPoliceUpstream::FPlace Place;
@@ -1078,8 +1090,9 @@ bool AGTPPoliceDirector::FindInterceptPoint(const FVector& PlayerLocation, int32
 		return true;
 	};
 	const auto WayOn = [&Circuit, bOnCircuit](int InLane) { return bOnCircuit ? Circuit.Next(InLane) : -1; };
-	// A replacement at a replacement's distances, a flank car at those of a car that comes from in front.
-	const float Nearest = bFarSpawn ? ReplacementMinDistance : MinSpawnDistance * 1.6f;
+	// A flank car at the distances of a car that comes from in front; a replacement from ReplacementBehindDistance
+	// (it stands until he comes by, and is not counted in the pursuit while it does), as far as one of the ring.
+	const float Nearest = bFarSpawn ? ReplacementBehindDistance : MinSpawnDistance * 1.6f;
 	const float Farthest = bFarSpawn ? FMath::Max(ReplacementMinDistance * 1.2f, LeashDistance * 0.85f) : MaxSpawnDistance * 1.4f;
 	const FPoliceUpstreamLanes View{Lanes};
 	GTPPoliceIntercept::FPlace Place;
@@ -1185,11 +1198,6 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 	else
 	{
 		InterceptNoPlace += bInterceptTry ? 1 : 0;
-		if (bInterceptOnly)
-		{
-			// Asked for a unit left behind: that unit stays where no car can wait for him.
-			return false;
-		}
 		if (bUpstreamTry && FindUpstreamPoint(PlayerLocation, Lane, Point, Transform, UpstreamAlongM))
 		{
 			bUpstream = true;
@@ -1197,7 +1205,9 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 		else
 		{
 			UpstreamNoPlace += bUpstreamTry ? 1 : 0;
-			if (!FindSpawnPoint(PlayerLocation, Lane, Point, Transform))
+			// Asked for a unit left behind: that unit stays where no car can wait for him nor be made behind him
+			// (a car of the ring would have the block to drive round, and be left behind in its turn).
+			if (bInterceptOnly || !FindSpawnPoint(PlayerLocation, Lane, Point, Transform))
 			{
 				return false;
 			}
@@ -2599,8 +2609,8 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 			continue;
 		}
 		Unit.IdleTime = Stars > 0 ? 0.f : Unit.IdleTime + DeltaSeconds;
-		// No unit is ever moved by hand: one left behind drives back, or is taken away beyond the leash and replaced
-		// by a car made far from the player (ReplacementMinDistance).
+		// No unit is ever moved by hand: one left behind drives back, or is taken away out of his sight and replaced
+		// by a car made outside what the pursuit counts as near (ReplacementBehindDistance, ReplacementMinDistance).
 		DriveUnit(Unit, *Wanted, *Player, DeltaSeconds);
 		// A car that waits in its side street stands by design, as a roadblock car does: counted from when it pulls out.
 		if (Stars > 0 && !Unit.bBlock && !Unit.bWaits && !Unit.Recovery.IsGivenUp())
@@ -2689,26 +2699,32 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		(Unit.bBlock ? Blocks : (Unit.Recovery.IsGivenUp() ? Wrecks : Chasing)) += 1;
 		Waiting += Unit.bWaits ? 1 : 0;
 	}
-	// A unit left behind (GTPPoliceIntercept.h) is taken away once the car that replaces it waits ahead of him: a
-	// side street is looked for every second, and nothing changes while none is found.
+	// A unit left behind (GTPPoliceIntercept.h) is taken away once the car that replaces it waits ahead of him or,
+	// where no side street is found, is made behind him on his road: a place is looked for every second, and nothing
+	// changes while none is found.
 	if (LeftBehindCar && Waiting == 0 && Profile.bFlank && Now >= NextInterceptLookTime)
 	{
 		NextInterceptLookTime = Now + 1.f;
 		bFarSpawn = true;
 		bInterceptTry = true;
 		bInterceptOnly = true;
-		const bool bWaitsAhead = SpawnUnit(Player->GetActorLocation());
+		bUpstreamTry = bUpstreamSpawn && bPlayerDrives && Player->GetVelocity().Size2D() > 500.f;
+		const bool bReplaced = SpawnUnit(Player->GetActorLocation());
 		bFarSpawn = false;
 		bInterceptTry = false;
 		bInterceptOnly = false;
-		const int32 LeftIndex = bWaitsAhead ? Units.IndexOfByPredicate([LeftBehindCar](const FUnit& Other) { return Other.Car.Get() == LeftBehindCar; }) : INDEX_NONE;
+		bUpstreamTry = false;
+		// The car just made is the last of the list: it waits ahead of him, or rolls behind him.
+		const bool bWaitsAhead = bReplaced && Units.Num() > 0 && Units.Last().bWaits;
+		const int32 LeftIndex = bReplaced ? Units.IndexOfByPredicate([LeftBehindCar](const FUnit& Other) { return Other.Car.Get() == LeftBehindCar; }) : INDEX_NONE;
 		if (LeftIndex != INDEX_NONE)
 		{
 			++LeftBehindTaken;
-			// One at a time: the next is taken away once this car has had the time to pull out.
+			// One at a time: the next is taken away once this car has had the time to pull out, or to drive.
 			NextLeftBehindTime = Now + 10.f;
-			GTP_TRACE(LogGTPWanted, TEXT("police: %s taken away out of his sight, %.0f m behind a player at %.0f km/h for %.0f s: a car waits ahead of him in its place (%d taken away so)"),
-				*LeftBehindCar->GetName(), FVector::Dist2D(LeftBehindCar->GetActorLocation(), Player->GetActorLocation()) * 0.01f, PlayerKmhNow, LongestBehind, LeftBehindTaken);
+			GTP_TRACE(LogGTPWanted, TEXT("police: %s taken away out of his sight, %.0f m behind a player at %.0f km/h for %.0f s: a car %s in its place (%d taken away so)"),
+				*LeftBehindCar->GetName(), FVector::Dist2D(LeftBehindCar->GetActorLocation(), Player->GetActorLocation()) * 0.01f, PlayerKmhNow, LongestBehind,
+				bWaitsAhead ? TEXT("waits ahead of him") : TEXT("is made behind him on his road"), LeftBehindTaken);
 			RemoveUnit(LeftIndex);
 		}
 	}
