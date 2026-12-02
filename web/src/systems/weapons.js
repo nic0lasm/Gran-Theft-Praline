@@ -8,6 +8,11 @@ import { rand, dist } from '../util.js';
 
 export const WEAPONS = {
   fists: { id: 'fists', name: 'Poings', melee: true, dmg: 18, rate: 0.45, range: 1.6 },
+  // Melee: a baseball bat named after the old stadium, a knife for the
+  // rosette (Lyon's dry sausage), Guignol's stick that beats the gendarme.
+  bat: { id: 'bat', name: 'Batte « Gerland »', melee: true, dmg: 44, rate: 0.75, range: 2.2, swing: 'bat', dur: 0.5, knock: 0.6, gun: 'bat', price: 150 },
+  knife: { id: 'knife', name: 'Couteau « Rosette »', melee: true, dmg: 58, rate: 0.42, range: 1.6, swing: 'stab', dur: 0.3, gun: 'knife', price: 90 },
+  baton: { id: 'baton', name: 'Bâton « Guignol »', melee: true, dmg: 30, rate: 0.55, range: 2.0, swing: 'bat', dur: 0.42, knock: 0.35, gun: 'baton', price: 120 },
   pistol: { id: 'pistol', name: 'Pistolet « Gone 9 »', dmg: 34, rate: 0.26, clip: 12, spread: 0.012, range: 90, sound: 'pistol', price: 400, ammoPrice: 60, ammoPack: 24 },
   smg: { id: 'smg', name: 'Pistolet-mitrailleur « Ficelle »', dmg: 17, rate: 0.085, clip: 32, spread: 0.035, range: 70, sound: 'smg', auto: true, price: 1600, ammoPrice: 120, ammoPack: 96 },
   shotgun: { id: 'shotgun', name: 'Fusil à pompe « Bouchon »', dmg: 13, pellets: 8, rate: 0.85, clip: 6, spread: 0.09, range: 35, sound: 'shotgun', price: 2200, ammoPrice: 100, ammoPack: 18, gun: 'long' },
@@ -17,7 +22,8 @@ export const WEAPONS = {
   molotov: { id: 'molotov', name: 'Cocktail « Beaujolais »', throw: 'molotov', rate: 0.9, clip: 1, ammoPrice: 200, ammoPack: 5, gun: 'molotov' },
 };
 WEAPONS.smg.gun = 'smg';
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton'];
+export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
 export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw);
 
@@ -27,6 +33,9 @@ export class WeaponSystem {
     this.game = game;
     this.cd = 0;
     this.reloadT = 0;
+    // Set by the cover system while the player stands up over low cover:
+    // shots pass over that car or obstacle, both ways.
+    this.coverSkip = null;
   }
 
   // Raycast in 3D against the world (buildings are tall solids on the grid).
@@ -40,7 +49,11 @@ export class WeaponSystem {
       if (y <= floor) return { dist: s, point: new THREE.Vector3(x, floor, z), kind: floor < 0 ? 'water' : 'ground' };
       const t = g.type(x, z);
       if (t === T.BUILD) return { dist: s, point: new THREE.Vector3(x - d.x * step, y, z - d.z * step), kind: 'wall' };
-      if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
+      if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) {
+        const cs = this.coverSkip;
+        if (cs && Math.abs(x - cs.x) < cs.r && Math.abs(z - cs.z) < cs.r) continue;
+        return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
+      }
     }
     return null;
   }
@@ -59,7 +72,7 @@ export class WeaponSystem {
       if (t < 0 || t > maxD) continue;
       const y = o.y + d.y * t;
       if (p.swim) { if (y >= p.y - 0.1 && y <= p.y + 1.3) return t; continue; }
-      if (y >= 0 && y <= (p.dead ? 0.4 : 1.95)) return t;
+      if (y >= 0 && y <= (p.dead ? 0.4 : p.crouch ? 1.15 : 1.95)) return t;
     }
     return -1;
   }
@@ -83,6 +96,7 @@ export class WeaponSystem {
     }
     for (const v of g.vehicles) {
       if (ignore && (ignore === v || ignore.inVehicle === v || (ignore === pl && pl.vehicle === v))) continue;
+      if (this.coverSkip && this.coverSkip.v === v) continue;
       if (dist(v.x, v.z, o.x, o.z) > bestD + 6) continue;
       const t = v.rayHit(o, d, bestD);
       if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: v }; }
@@ -160,7 +174,7 @@ export class WeaponSystem {
     if (input.hit('KeyR') && !w.melee) this.reload();
     if (!wantFire || this.cd > 0) return;
     this.cd = w.rate;
-    if (w.melee) { this.punch(); return; }
+    if (w.melee) { this.punch(w); return; }
     const inv = pl.ammo[w.id];
     if (!inv || inv.clip <= 0) {
       if (inv && inv.reserve > 0) this.reload();
@@ -214,11 +228,12 @@ export class WeaponSystem {
     inv.clip += take; inv.reserve -= take;
   }
 
-  punch() {
+  punch(w = WEAPONS.fists) {
     const g = this.game, pl = g.player;
-    pl.punchT = 0.3;
+    pl.punchDur = w.dur || 0.3;
+    pl.punchT = pl.punchDur;
     const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
-    let target = null, bd = 1.8;
+    let target = null, bd = (w.range || 1.6) + 0.2;
     for (const p of g.peds.list) {
       if (p.dead || p.inVehicle) continue;
       const dx = p.x - pl.x, dz = p.z - pl.z;
@@ -226,12 +241,17 @@ export class WeaponSystem {
       if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.4) { bd = d; target = p; }
     }
     if (!target) { g.props.punch(pl, fx, fz); return; }
-    if (target) {
-      g.audio.punch();
-      target.damage(WEAPONS.fists.dmg * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
-      target.x += fx * 0.4; target.z += fz * 0.4;
-      if (!target.dead && target.cop) target.state = 'chase';
-    }
+    g.audio.punch();
+    if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
+    target.damage(w.dmg * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
+    if (w.knock && !target.fly && (target.dead || Math.random() < w.knock)) {
+      // A bat blow knocks people over (they get up again if alive).
+      target.fly = { vx: fx * 3.2, vz: fz * 3.2, vy: 2.2, spin: 3 + Math.random() * 2, rx: target.lie ? target.lie.rx : target.dead ? 0 : Math.PI / 2, t: 0 };
+      target.y = target.lie || target.dead ? 0.05 : 0.68;
+      target.lie = null;
+      target.heading = pl.heading + Math.PI;
+    } else { target.x += fx * 0.4; target.z += fz * 0.4; }
+    if (!target.dead && target.cop) target.state = 'chase';
   }
 
   // NPC shooting at the player (or anything) with a hit chance.
@@ -241,7 +261,7 @@ export class WeaponSystem {
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;
     const base = target.vehicle ? (target.vehicle.y || 0) : (target.y || 0);
-    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : 1.2);
+    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : target.crouch ? 0.75 : 1.2);
     const dir = new THREE.Vector3(tx - o.x, ty - o.y, tz - o.z);
     const d = dir.length();
     dir.normalize();

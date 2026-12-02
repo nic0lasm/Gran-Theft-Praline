@@ -139,13 +139,17 @@ function gunman(m, opts = {}) {
     if (pl.dead) return;
     const face = Math.atan2(pl.x - p.x, pl.z - p.z);
     if (!los || d > 30) {
+      p.cover = null; p.crouch = false;
       p.speed = 4.6; p.anim = 'run';
       p.heading = dampAngle(p.heading, p.steerFree(face, true, 2), 8, dt);
       if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
     } else {
+      // Behind the nearest car when there is one: duck, pop up, shoot.
+      const cs = opts.cover === false || d < 5 ? null : g.cover.aiUpdate(p, dt, pl.x, pl.z);
+      if (cs === 'move' || cs === 'duck') return;
       p.anim = 'aim';
       p.heading = dampAngle(p.heading, face, 10, dt);
-      if (d < 8) {
+      if (!cs && d < 8) {
         // Too close: sidestep while shooting.
         const h0 = p.heading;
         p.speed = 2.2;

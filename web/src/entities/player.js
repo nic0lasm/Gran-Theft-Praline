@@ -36,6 +36,7 @@ export class Player {
   giveWeapon(id, rounds) {
     const w = WEAPONS[id];
     if (!this.ammo[id]) this.ammo[id] = { clip: 0, reserve: 0 };
+    if (w.melee) { if (this.weapon === 'fists') this.weapon = id; return; }
     this.ammo[id].reserve += rounds;
     if (this.ammo[id].clip === 0) {
       const take = Math.min(w.clip, this.ammo[id].reserve);
@@ -135,6 +136,7 @@ export class Player {
 
   enterVehicle(v) {
     const g = this.game;
+    if (g.cover.active) g.cover.leave();
     if (v.locked) { g.hud.toast('Ce véhicule est verrouillé.'); return; }
     if (v.def.armored && !v.dead) { g.hud.toast('Le fourgon blindé est verrouillé de l’intérieur.'); return; }
     if (v.driver && v.driver !== 'player') {
@@ -323,9 +325,13 @@ export class Player {
       return;
     }
     const ax = input.axis();
-    const aiming = input.aiming() && this.weapon !== 'fists';
+    const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
     const photo = g.phone && g.phone.camera ? g.phone : null; // phone camera in hand
     const camYaw = g.cam.yaw;
+    // In cover the cover system moves the player (slide, stand up, lean out).
+    const inCover = !photo && g.cover.update(dt, aiming);
+    if (inCover) { this.vy = 0; this.y = 0; }
+    else {
     // Camera-relative movement. Camera looks along (-sin yaw, -cos yaw).
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rx = -fz, rz = fx; // screen right
@@ -367,6 +373,7 @@ export class Player {
     this.vy -= 15 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
     if (this.y <= 0) this.vy = 0;
+    }
     this.collide();
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
@@ -400,12 +407,13 @@ export class Player {
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
-    this.h.gun.visible = !w.melee;
+    this.h.gun.visible = !w.melee || !!w.gun;
     this.h.setGun(w.gun || 'pistol');
+    if (inCover) anim = this.crouch ? 'cover' : 'idle';
     if (aiming) anim = 'aim';
-    if (this.punchT > 0) anim = 'punch';
+    if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
-    this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
     this.h.root.position.set(this.x, this.y, this.z);
     this.h.root.rotation.y = this.heading;
   }

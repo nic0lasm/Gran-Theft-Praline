@@ -499,6 +499,30 @@ export class Humanoid {
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
+    else if (state === 'swing') {
+      // Two-handed swing (bat, stick): wind up over the shoulder, sweep across.
+      const k = Math.min(1, punchT), wind = k < 0.32, u = wind ? k / 0.32 : (k - 0.32) / 0.68;
+      const e = wind ? u * u * (3 - 2 * u) : 1 - (1 - u) * (1 - u);
+      // Wind-up: elbows bent, the bat up behind the head. Strike: the
+      // arms straighten and the shoulders turn through, bat level.
+      if (wind) {
+        this.torso.rotation.y = 0.95 * e;
+        ar = -0.7 - 1.1 * e; er = -0.5 - 1.3 * e; arz = 0.15;
+        al = -0.7 - 1.0 * e; el = -0.7 - 1.1 * e; alz = 0.55;
+      } else {
+        this.torso.rotation.y = 0.95 - 1.95 * e;
+        const x = Math.min(1, e * 1.6); // the elbows open first
+        ar = -1.8 + 0.4 * e; er = -1.8 + 1.7 * x; arz = 0.15 + 0.25 * e;
+        al = -1.7 + 0.45 * e; el = -1.8 + 1.6 * x; alz = 0.55;
+      }
+      this.legL.rotation.x = -0.25; this.legR.rotation.x = 0.2; this.kneeL.rotation.x = 0.25;
+    } else if (state === 'stab') {
+      // Knife: short forward thrust from the hip.
+      const k = Math.sin(Math.min(1, punchT) * Math.PI);
+      ar = -0.5 - 0.9 * k; er = -1.5 * (1 - k) - 0.1; arz = -0.05;
+      al = -0.6; el = -1.6; alz = 0.25;
+      this.torso.rotation.y = -0.35 * k;
+    }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
     else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
@@ -562,6 +586,17 @@ export class Humanoid {
       const w = Math.sin(this.phase * 0.7 + performance.now() * 0.006) * 0.25;
       al = -0.6 + w; ar = -0.6 - w; alz = 0.2; arz = -0.2; el = er = -0.9;
       this.head.rotation.x = 0.35;
+    } else if (state === 'cover') {
+      // Crouched behind cover, weapon held close; a shuffle when sliding.
+      const sh = speed > 0.2 ? Math.sin(this.phase * 1.4) * 0.25 : 0;
+      this.hips.position.y = 0.6;
+      this.hips.rotation.x = 0.35; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = 0.2;
+      this.legL.rotation.x = -1.25 + sh; this.legR.rotation.x = -0.95 - sh;
+      this.kneeL.rotation.x = 2.05; this.kneeR.rotation.x = 1.75;
+      ar = -0.95; arz = -0.05; er = -1.15;
+      al = -0.85; alz = 0.5; el = -1.35;
+      this.head.rotation.x = -0.1;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;
@@ -684,6 +719,25 @@ function gunGeo(kind) {
     GUN_GEOS[kind] = long(0.42, [
       part(B.cyl, 0x111111, 0, -0.14, 0.11, 0.022, 0.2, 0.022),
       part(B.cyl, 0x3a5a7a, 0, -0.245, 0.11, 0.018, 0.01, 0.018),
+    ]);
+  } else if (kind === 'bat') {
+    // Wooden bat: grip in the fist, barrel thickening beyond it.
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.cyl, 0x2a2420, 0, 0.02, 0.0, 0.019, 0.08, 0.019),
+      part(B.cyl, 0x9c7248, 0, -0.17, 0.0, 0.017, 0.3, 0.017),
+      part(B.cyl, 0xa77a4c, 0, -0.5, 0.0, 0.03, 0.38, 0.03),
+      part(B.sphereLo, 0xa77a4c, 0, -0.69, 0.0, 0.03, 0.02, 0.03),
+    ]);
+  } else if (kind === 'knife') {
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.box, 0x3a2418, 0, -0.01, 0.0, 0.018, 0.11, 0.024),
+      part(B.box, 0xb8bcc2, 0, -0.06, 0.0, 0.02, 0.012, 0.03),
+      part(B.box, 0xd4d8dc, 0, -0.15, 0.004, 0.004, 0.17, 0.024),
+    ]);
+  } else if (kind === 'baton') {
+    GUN_GEOS[kind] = mergeGeometries([
+      part(B.cyl, 0x141414, 0, 0.02, 0.0, 0.02, 0.1, 0.02),
+      part(B.cyl, 0x1e1e1e, 0, -0.26, 0.0, 0.016, 0.52, 0.016),
     ]);
   } else if (kind === 'grenade') {
     GUN_GEOS[kind] = mergeGeometries([

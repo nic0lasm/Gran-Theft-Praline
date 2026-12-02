@@ -22,6 +22,9 @@ const ICONS = {
   sniper: 'M2 9h22l3-2h19v3H31v2h-4v7h-4v-7h-4l-3 7H9l3-7H2zM16 2h14v4H16z',
   grenade: 'M24 6a8 9 0 1 1-0.1 0zM21 2h6v4h-6zM27 3h6v2h-6z',
   molotov: 'M21 9h6v3l3 4v8H18v-8l3-4zM22 1c3 2 2 4 0 6c3-1 4-4 0-6z',
+  bat: 'M5 19l2 2l23-12c4-2 7-4 6-6s-4-1-8 2z',
+  knife: 'M4 13h12v5H4zM16 12h4v7h-4zM20 13h14c6 0 10-3 10-3s-4 8-12 8H20z',
+  baton: 'M4 13h36v4H4zM10 11h3v8h-3z',
 };
 
 const GRAV = 13;

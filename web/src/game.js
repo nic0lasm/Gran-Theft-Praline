@@ -12,6 +12,7 @@ import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
+import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
@@ -118,6 +119,7 @@ export class Game {
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
+    this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
     this.interior = null;
@@ -301,6 +303,7 @@ export class Game {
         pl.burnT = 0;
         this.police.reset();
         this.combat.reset();
+        this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
         this.persist();
