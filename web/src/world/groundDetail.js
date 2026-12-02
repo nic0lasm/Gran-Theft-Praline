@@ -56,32 +56,83 @@ function drawAsphalt(x, ox, oy, r) {
   }
 }
 
-function drawPaving(x, ox, oy, r) {
-  // Rectangular stone slabs, staggered rows, dark joints.
-  x.fillStyle = '#5a5a5a'; x.fillRect(ox, oy, TILE, TILE);
-  const rows = 8, h = TILE / rows;
-  for (let j = 0; j < rows; j++) {
-    const w = TILE / 4;
-    const off = (j % 2) * w / 2;
-    for (let i = -1; i < 5; i++) {
-      const sx = ox + i * w + off, sy = oy + j * h;
-      // Each slab its own stone: lighter or darker, warmer or cooler, and
-      // now and then a replaced one that has not weathered yet.
-      let v = 104 + Math.floor(r() * 44);
-      if (r() < 0.05) v += r() < 0.5 ? -26 : 22;
-      const warm = (r() - 0.5) * 8;
-      x.fillStyle = `rgb(${Math.round(v + warm)},${v - 1},${Math.round(v - 3 - warm)})`;
-      const x0 = Math.max(ox, sx + 3), x1 = Math.min(ox + TILE, sx + w - 3);
-      if (x1 > x0) x.fillRect(x0, sy + 3, x1 - x0, h - 6);
-      for (let k = 0; k < 120; k++) {
-        const px = sx + 4 + r() * (w - 8);
-        if (px < ox || px > ox + TILE) continue;
-        const g = v + (r() - 0.5) * 30;
-        x.fillStyle = `rgb(${g},${g},${g})`;
-        x.fillRect(px, sy + 4 + r() * (h - 8), 2, 2);
+// Granite slabs, as on rue de la République and around Bellecour: courses
+// of one width, slabs of two lengths, each course shifted so no joints line
+// up (a table the ground shader shares, so its per-slab shade and tilt land
+// on the same slabs). Thin joints full of grime, each slab a salt-and-pepper
+// stone a shade off its neighbours, faint stains, dirty worn edges, a crack
+// here and there. The grains are colour only (grains = false draws the copy
+// the relief is derived from), the joints and edges give the relief.
+// The shader reads the tile from 2 % to 98 %, so the courses are laid in
+// that window and run on into the margins.
+export const PAVE_N = [3, 4, 3, 4, 3, 4], PAVE_O = [0.0, 0.62, 0.31, 0.12, 0.79, 0.45];
+function drawPaving(x, ox, oy, grains) {
+  const r = makeRng(91), g = makeRng(92), q = makeRng(93), rows = PAVE_N.length;
+  const P = (t) => TILE * (0.02 + 0.96 * t);
+  x.save();
+  x.beginPath(); x.rect(ox, oy, TILE, TILE); x.clip();
+  // (The relief copy has shallower joints: steep ones catch the sun as a
+  // white rim along every slab.)
+  x.fillStyle = grains ? '#3d3b38' : '#5f5c58'; x.fillRect(ox, oy, TILE, TILE);
+  const ea = grains ? 1 : 0.5;
+  const shade = PAVE_N.map((n) => Array.from({ length: n }, () => {
+    let v = 121 + r() * 11;
+    if (r() < 0.06) v += r() < 0.5 ? -10 : 8; // a replaced slab
+    return [v, (r() - 0.5) * 5, r()];
+  }));
+  for (let jj = -1; jj <= rows; jj++) {
+    const j = (jj + rows) % rows, n = PAVE_N[j], o = PAVE_O[j];
+    const y0 = oy + P(jj / rows) + 1.1, y1 = oy + P((jj + 1) / rows) - 1.1;
+    for (let kk = -1; kk <= n; kk++) {
+      const [v, warm, seed] = shade[j][(kk + n) % n];
+      const x0 = ox + P((kk + o) / n) + 1.1, x1 = ox + P((kk + 1 + o) / n) - 1.1;
+      if (x1 < ox || x0 > ox + TILE) continue;
+      const w = x1 - x0, h = y1 - y0;
+      x.fillStyle = `rgb(${Math.round(v + warm)},${Math.round(v)},${Math.round(v - 2 - warm)})`;
+      x.fillRect(x0, y0, w, h);
+      // Faint mottling and the odd stain soaked into the stone.
+      for (let k = 0; k < 4; k++) {
+        const cx = x0 + g() * w, cy = y0 + g() * h, rr = 12 + g() * 40;
+        const dark = g() < 0.6, a = dark ? 0.05 + 0.05 * g() : 0.04;
+        const gr = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+        gr.addColorStop(0, dark ? `rgba(60,55,50,${a})` : `rgba(200,198,192,${a})`);
+        gr.addColorStop(1, 'rgba(128,128,128,0)');
+        x.fillStyle = gr; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2);
+      }
+      // Flamed surface: a soft grain, part of the relief.
+      for (let k = 0; k < w * h * 0.05; k++) {
+        const e = v + (g() - 0.5) * 14;
+        x.fillStyle = `rgb(${e},${e},${e - 1})`;
+        x.fillRect(x0 + g() * w, y0 + g() * h, 2, 2);
+      }
+      // Black mica, white quartz, warm feldspar: colour only.
+      for (let k = 0, nGr = grains ? w * h * 0.16 : 0; k < nGr; k++) {
+        const t = q(), px = x0 + q() * w, py = y0 + q() * h;
+        const c = t < 0.32 ? v - 34 - q() * 22 : t < 0.62 ? v + 16 + q() * 14 : v + (q() - 0.5) * 12;
+        const wm = t >= 0.62 && t < 0.8 ? 7 : 0;
+        x.fillStyle = `rgb(${Math.round(c + wm)},${Math.round(c)},${Math.round(c - wm)})`;
+        x.fillRect(px, py, 1, 1);
+      }
+      // Grime in the worn, slightly rounded edges along the joints.
+      x.strokeStyle = `rgba(48,45,42,${0.32 * ea})`; x.lineWidth = 2;
+      x.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
+      x.strokeStyle = `rgba(48,45,42,${0.12 * ea})`; x.lineWidth = 2;
+      x.strokeRect(x0 + 3, y0 + 3, w - 6, h - 6);
+      // A chipped corner, a hairline crack.
+      if (seed < 0.18) {
+        const cx = seed < 0.09 ? x0 : x1, cy = seed < 0.045 || seed > 0.135 ? y0 : y1, s = 3 + g() * 5;
+        x.fillStyle = `rgba(55,52,48,${0.85 * ea})`;
+        x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + (cx === x0 ? s : -s), cy); x.lineTo(cx, cy + (cy === y0 ? s : -s)); x.fill();
+      }
+      if (seed > 0.97) {
+        x.strokeStyle = `rgba(50,47,44,${0.5 * ea})`; x.lineWidth = 1;
+        x.beginPath(); let cx = x0 + g() * w, cy = y0; x.moveTo(cx, cy);
+        while (cy < y1) { cy += 4 + g() * 6; cx += (g() - 0.5) * 6; x.lineTo(cx, Math.min(cy, y1)); }
+        x.stroke();
       }
     }
   }
+  x.restore();
 }
 
 function drawGravel(x, ox, oy, r) {
@@ -118,7 +169,7 @@ function atlas() {
   if (SHARED) return SHARED;
   const c = canvas(TILE * 2, TILE * 2), x = c.getContext('2d'), r = makeRng(77);
   drawAsphalt(x, 0, 0, r);
-  drawPaving(x, TILE, 0, r);
+  drawPaving(x, TILE, 0, true);
   drawGravel(x, 0, TILE, r);
   drawGrass(x, TILE, TILE, r);
   const color = new THREE.CanvasTexture(c);
@@ -126,7 +177,16 @@ function atlas() {
   color.generateMipmaps = true;
   color.minFilter = THREE.LinearMipmapLinearFilter;
   color.anisotropy = 8;
-  const normal = deriveNormalMap(c, 2.2);
+  // The relief comes from a copy without the granite grains (colour only:
+  // as bumps they read as a pitted render).
+  const cn = canvas(TILE * 2, TILE * 2), xn = cn.getContext('2d');
+  xn.drawImage(c, 0, 0);
+  drawPaving(xn, TILE, 0, false);
+  const tb = canvas(TILE, TILE), tbx = tb.getContext('2d');
+  tbx.filter = 'blur(1px)';
+  tbx.drawImage(cn, TILE, 0, TILE, TILE, 0, 0, TILE, TILE);
+  xn.drawImage(tb, TILE, 0);
+  const normal = deriveNormalMap(cn, 2.2);
   normal.anisotropy = 8;
   SHARED = { color, normal };
   return SHARED;
@@ -288,6 +348,8 @@ export function applyGroundDetail(material, grid, T) {
       float gdType() { return floor(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5); }
       // Metres per tile: road asphalt at 2.6 m gives a 5-15 mm aggregate, as a
       // wearing course (at 5 m the stones read as a gravel track up close).
+      const float GD_PN[6] = float[6](${PAVE_N.map((v) => v.toFixed(1)).join(', ')});
+      const float GD_PO[6] = float[6](${PAVE_O.map((v) => v.toFixed(2)).join(', ')});
       float gdScale(float k) { return k < 0.5 ? 2.6 : k < 1.5 ? 2.2 : k < 2.5 ? 3.5 : 3.0; }
       float gdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gdNoise(vec2 p) {
@@ -345,12 +407,13 @@ export function applyGroundDetail(material, grid, T) {
             diffuseColor.rgb = mix(diffuseColor.rgb, asph, gdAsph);
           }
           if (gdAsph < 1.0) {
-            vec2 uv = vGWorld.xz / 2.2, a = fract(uv) * 0.96 + 0.02;
-            float j = floor((1.0 - a.y) * 8.0);
-            vec2 sid = floor(uv) * 37.0 + vec2(floor(a.x * 4.0 - mod(j, 2.0) * 0.5), j);
+            // The slab under this point, in the courses of drawPaving.
+            vec2 uv = vGWorld.xz / 2.2;
+            int j = min(int(floor((1.0 - fract(uv.y)) * 6.0)), 5);
+            vec2 sid = vec2(floor(uv.x * GD_PN[j] - GD_PO[j]), floor(uv.y) * 6.0 - float(j)) * 1.37;
             float sh = gdHash(sid + 0.5), sw = gdHash(sid + 7.1);
-            diffuseColor.rgb *= mix(vec3(1.0), (0.9 + 0.2 * sh) * mix(vec3(1.03, 1.0, 0.96), vec3(0.97, 0.99, 1.03), sw), (1.0 - gdAsph) * gdFade);
-            gdTilt = (vec2(gdHash(sid + 3.3), gdHash(sid + 4.4)) - 0.5) * 0.09 * (1.0 - gdAsph);
+            diffuseColor.rgb *= mix(vec3(1.0), (0.94 + 0.12 * sh) * mix(vec3(1.025, 1.0, 0.97), vec3(0.97, 0.99, 1.03), sw), (1.0 - gdAsph) * gdFade);
+            gdTilt = (vec2(gdHash(sid + 3.3), gdHash(sid + 4.4)) - 0.5) * 0.08 * (1.0 - gdAsph);
             gdRough += (sh - 0.5) * 0.08 * (1.0 - gdAsph);
           }
           // Rain-splashed grime along the walls, chewing gum, stains.
