@@ -14,18 +14,13 @@ function canvas(w, h) {
   return c;
 }
 
-// A sprig of plane-tree leaves: five-lobed, broad, yellow-green on top,
-// paler underneath, on thin twigs, with gaps for the sky to show through.
+// A spray of plane-tree leaves: five-lobed, broad, yellow-green on top,
+// paler underneath, a few yellowing or darker ones, on short twigs hidden
+// in the clumps (long bare twigs read as black spikes on cards turned
+// edge-on), with small gaps for the sky to show through.
 function leafTexture() {
   const S = 512, c = canvas(S, S), x = c.getContext('2d'), r = makeRng(11);
   x.clearRect(0, 0, S, S);
-  x.strokeStyle = 'rgba(92,74,50,0.95)';
-  for (let k = 0; k < 7; k++) {
-    x.lineWidth = 2 + r() * 2;
-    x.beginPath(); x.moveTo(S / 2, S - 6);
-    x.quadraticCurveTo(S / 2 + (r() - 0.5) * 240, S * 0.6, 50 + r() * (S - 100), 40 + r() * 260);
-    x.stroke();
-  }
   const leaf = (px, py, s, rot, h, l, sat) => {
     x.save(); x.translate(px, py); x.rotate(rot);
     x.beginPath();
@@ -46,16 +41,27 @@ function leafTexture() {
     for (const a of [-1.1, -0.45, 0, 0.45, 1.1]) { x.beginPath(); x.moveTo(0, s * 0.15); x.lineTo(Math.sin(a) * s * 0.85, -Math.cos(a) * s * 0.85); x.stroke(); }
     x.restore();
   };
-  // Clumps of leaves, leaving holes between them.
-  for (let cl = 0; cl < 9; cl++) {
-    const ca = r() * Math.PI * 2, cd = 40 + r() * 150;
-    const cx = S / 2 + Math.cos(ca) * cd, cy = S * 0.45 + Math.sin(ca) * cd * 0.9;
-    const n = 14 + Math.floor(r() * 10);
+  // Clumps of leaves round the middle of the card, leaving holes between
+  // them; each on a short twig from the clump's heart.
+  for (let cl = 0; cl < 13; cl++) {
+    const ca = r() * Math.PI * 2, cd = 20 + Math.sqrt(r()) * 150;
+    const cx = S / 2 + Math.cos(ca) * cd, cy = S / 2 + Math.sin(ca) * cd * 0.9;
+    x.strokeStyle = 'rgba(96,82,62,0.9)';
+    x.lineWidth = 1.5;
+    for (let k = 0; k < 4; k++) {
+      const a = r() * Math.PI * 2;
+      x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * 40, cy + Math.sin(a) * 40); x.stroke();
+    }
+    const n = 18 + Math.floor(r() * 10);
     for (let k = 0; k < n; k++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 62;
-      const back = r() < 0.18;
-      leaf(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 16 + r() * 15, r() * Math.PI * 2,
-        back ? 66 + r() * 10 : 68 + r() * 20, back ? 56 + r() * 8 : 32 + r() * 20, back ? 28 : 42 + r() * 20);
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 58;
+      const back = r() < 0.16, odd = r();
+      // Mostly fresh yellow-green; now and then a dark, shaded leaf or one
+      // turning yellow at the end of the summer.
+      const h = back ? 66 + r() * 10 : odd < 0.06 ? 52 + r() * 8 : 70 + r() * 18;
+      const l = back ? 56 + r() * 8 : odd < 0.06 ? 46 + r() * 8 : odd < 0.16 ? 24 + r() * 6 : 32 + r() * 20;
+      const sat = back ? 28 : odd < 0.06 ? 58 : 40 + r() * 20;
+      leaf(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 15 + r() * 14, r() * Math.PI * 2, h, l, sat);
     }
   }
   const t = new THREE.CanvasTexture(c);
@@ -185,6 +191,12 @@ function treeShape(seed) {
     }
   }
   clumps.push({ c: new THREE.Vector3((r() - 0.5) * 1.2, 10.4 + r() * 1.0, (r() - 0.5) * 1.2), R: 1.9, from: [0.1, 4.6, 0] });
+  // An inner layer: the crown reads as one mass from below, not a ring of
+  // separate balls round a hollow.
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + r(), d = 1.0 + r() * 0.8;
+    clumps.push({ c: new THREE.Vector3(Math.cos(a) * d, 7.8 + r() * 1.6, Math.sin(a) * d), R: 1.5 + r() * 0.4, from: limbs[k % nL].fork, inner: true });
+  }
   return { limbs, clumps, r };
 }
 
@@ -219,7 +231,7 @@ function trunkGeometry(shape) {
     parts.push(branch(...mid, C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, 0.11, 0.05));
     for (let k = 0; k < 3; k++) {
       const a = r() * Math.PI * 2;
-      parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.8, C.c.y + (r() - 0.2) * C.R, C.c.z + Math.sin(a) * C.R * 0.8, 0.045, 0.015, 5));
+      parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.55, C.c.y + (r() - 0.3) * C.R * 0.6, C.c.z + Math.sin(a) * C.R * 0.55, 0.045, 0.02, 5));
     }
   }
   for (const p of parts) if (!p.attributes.color) p.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 3).fill(1), 3));
@@ -230,7 +242,7 @@ function trunkGeometry(shape) {
 // point out of the crown, so it lights like a soft volume, and their LENGTH
 // carries how deep in the crown the card sits (the shader turns it into
 // ambient occlusion; plain geometries keep unit normals and full light).
-function foliageGeometry(shape, perClump = 17) {
+function foliageGeometry(shape, perClump = 21) {
   const { clumps, r } = shape;
   const positions = [], normals = [], uvs = [];
   const q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -243,7 +255,8 @@ function foliageGeometry(shape, perClump = 17) {
   for (const C of clumps) maxD = Math.max(maxD, C.c.distanceTo(centre) + C.R);
   const yMin = Math.min(...clumps.map((C) => C.c.y - C.R)), yMax = Math.max(...clumps.map((C) => C.c.y + C.R));
   for (const C of clumps) {
-    for (let k = 0; k < perClump; k++) {
+    const nC = C.inner ? Math.round(perClump * 0.6) : perClump;
+    for (let k = 0; k < nC; k++) {
       let d;
       do { d = new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1); } while (d.lengthSq() > 1 || d.lengthSq() < 0.05);
       d.normalize().multiplyScalar(0.5 + 0.5 * Math.pow(r(), 0.5));
@@ -256,7 +269,7 @@ function foliageGeometry(shape, perClump = 17) {
       const up = (p.y - yMin) / (yMax - yMin);
       const ao = Math.min(1, (0.5 + 0.5 * Math.pow(outer, 1.3)) * (0.78 + 0.22 * up) + 0.08);
       n.multiplyScalar(ao);
-      const s = 1.5 + r() * 1.1;
+      const s = 1.6 + r() * 1.2;
       e.set(r() * Math.PI, r() * Math.PI, r() * Math.PI);
       q.setFromEuler(e);
       for (const i of [0, 1, 2, 0, 2, 3]) {
@@ -295,6 +308,13 @@ export function treeKit() {
       #endif`);
     shader.fragmentShader = 'varying float vLeafAO;\n' + shader.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vLeafAO;')
+      // A card seen edge-on smears its leaves into long streaks: it fades
+      // out (its true facing comes from the screen-space derivatives).
+      .replace('#include <alphatest_fragment>', `{
+        vec3 cardN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        diffuseColor.a *= smoothstep(0.1, 0.4, abs(dot(cardN, normalize(vViewPosition))));
+      }
+      #include <alphatest_fragment>`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       #if NUM_DIR_LIGHTS > 0
         // Leaves glow when the sun is behind them.
