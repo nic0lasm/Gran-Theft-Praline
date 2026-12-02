@@ -38,6 +38,8 @@ import { furnish, FABRIC, PROP } from './shopFurniture.js';
 import { buildStreetBoards } from './streetBoards.js';
 import { buildIlluminations } from './illuminations.js';
 import { buildWindowDecor } from './windowDecor.js';
+import { buildDoorStickers } from './doorStickers.js';
+import { addAlarms } from './alarms.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -288,6 +290,8 @@ export function buildRealShops(world, doors = [], own = []) {
   // Downpipes down the street walls, clear of all that (downpipes.js).
   const walls = world.reliefWalls();
   world.downpipes = addDownpipes(world, frames, walls, [...fronts, ...plan.doors, ...plan.extras], plan.numbers, plan.plates);
+  // Alarm sirens high on a pier (alarms.js).
+  world.alarms = addAlarms(frames, fronts, plan.numbers);
 
   // Materials.
   const grain = stoneGrain();
@@ -345,6 +349,9 @@ export function buildRealShops(world, doors = [], own = []) {
   group.add(decor.mesh);
   world.illuminations.seasonal.push(decor.mesh);
   world.windowDecor = decor;
+  // Opening hours and the card sticker on the doors (doorStickers.js).
+  world.doorStickers = buildDoorStickers(fronts);
+  group.add(world.doorStickers.mesh);
   return group;
 }
 
@@ -663,11 +670,13 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     const u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55, dd0 = blade === 'hotel' ? 0.7 : 0.25; // (a hotel's clears the balcony)
     const bh = projecting(r, bw, u, v0, dd0);
     box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
+    f.signU = u;
   } else if (f.flag) {
     // The name's own sign, at the end away from the door, hung from an iron
     // bar fixed to the wall.
     const side = f.e > 0 ? -1 : 1, u = side * (h - 0.3), v0 = 3.6, bw = 0.6, dd0 = 0.3;
     const bh = projecting(f.flag, bw, u, v0, dd0), iron = C('#1e1e1e');
+    f.signU = u;
     box(frames, F, u - 0.012, u + 0.012, v0 + bh + 0.02, v0 + bh + 0.045, 0, dd0 + bw + 0.04, iron);
     box(frames, F, u - 0.03, u + 0.03, v0 + bh - 0.1, v0 + bh + 0.08, 0, 0.05, iron);
     for (const k of [0.15, 0.85]) box(frames, F, u - 0.006, u + 0.006, v0 + bh, v0 + bh + 0.02, dd0 + bw * k - 0.006, dd0 + bw * k + 0.006, iron);

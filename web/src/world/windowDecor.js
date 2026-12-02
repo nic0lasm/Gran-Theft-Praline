@@ -117,7 +117,9 @@ export function buildWindowDecor(fronts) {
       // Flakes up the pane, clear of the corners and of one another.
       const k = Math.round(pw * (0.6 + rng() * 0.8)), put = [];
       for (let i = 0; i < k * 3 && put.length < k; i++) {
-        const r = 0.09 + rng() * 0.14, u = a + 0.15 + r + rng() * Math.max(0, pw - 0.3 - 2 * r), v = Math.max(v0 + 0.8, 1.35) + rng() * Math.max(0.1, v1 - 0.25 - r - Math.max(v0 + 0.8, 1.35));
+        // (On the door, over the hours and the push sign, doorStickers.js.)
+        const lo = v0 < 0.1 ? 2.0 : Math.max(v0 + 0.8, 1.35);
+        const r = 0.09 + rng() * 0.14, u = a + 0.15 + r + rng() * Math.max(0, pw - 0.3 - 2 * r), v = lo + rng() * Math.max(0.1, v1 - 0.25 - r - lo);
         if (put.some(([pu, pv, pr]) => Math.hypot(pu - u, pv - v) < pr + r + 0.06)) continue;
         if (band && u + r > band[0] - 0.05 && u - r < band[1] + 0.05 && v + r > band[2] - 0.05 && v - r < band[3] + 0.05) continue;
         put.push([u, v, r]);
