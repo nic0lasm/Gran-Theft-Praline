@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../util.js';
-import { deriveNormalMap } from './textures.js';
+import { deriveNormalMap, groundCells } from './textures.js';
 
 const TILE = 512;
 
@@ -68,17 +68,20 @@ function drawPaving(x, ox, oy, r) {
 }
 
 function drawGravel(x, ox, oy, r) {
-  x.fillStyle = '#808080'; x.fillRect(ox, oy, TILE, TILE);
-  for (let k = 0; k < 9000; k++) {
-    const v = 95 + Math.floor(r() * 80), s = 1.5 + r() * 3;
-    x.fillStyle = `rgb(${v + 8},${v},${v - 6})`;
-    x.beginPath(); x.ellipse(ox + r() * TILE, oy + r() * TILE, s, s * (0.6 + r() * 0.4), r() * 3, 0, Math.PI * 2); x.fill();
+  // Fine crushed brick (grains of a few millimetres), now and then a paler
+  // chip of stone; the 3.5 m tile is also read at 1.15 m near the camera.
+  x.fillStyle = '#7c7c7c'; x.fillRect(ox, oy, TILE, TILE);
+  for (let k = 0; k < 70000; k++) {
+    const v = 104 + Math.floor(r() * 56), s = 1 + r() * 2, hue = r();
+    // Brick reds and oranges, browner grains, a few grey ones.
+    const [dr, dg, db] = hue < 0.25 ? [12, -4, -12] : hue < 0.4 ? [-8, -7, -5] : hue < 0.5 ? [-8, 6, 10] : [4, 0, -4];
+    x.fillStyle = `rgb(${v + dr},${v + dg},${v + db})`;
+    x.fillRect(ox + r() * (TILE - 3), oy + r() * (TILE - 3), s, s * (0.6 + r() * 0.4));
   }
-  // Footprints and raked marks.
-  x.strokeStyle = 'rgba(70,60,50,0.12)'; x.lineWidth = 3;
-  for (let k = 0; k < 14; k++) {
-    const y = oy + r() * TILE;
-    x.beginPath(); x.moveTo(ox, y); x.bezierCurveTo(ox + 170, y + (r() - 0.5) * 40, ox + 340, y + (r() - 0.5) * 40, ox + TILE, y); x.stroke();
+  for (let k = 0; k < 2600; k++) {
+    const v = 150 + Math.floor(r() * 40), s = 1 + r() * 1.3;
+    x.fillStyle = `rgb(${v - 14},${v + 8},${v + 16})`;
+    x.beginPath(); x.ellipse(ox + r() * TILE, oy + r() * TILE, s, s * (0.6 + r() * 0.4), r() * 3, 0, Math.PI * 2); x.fill();
   }
 }
 
@@ -113,10 +116,10 @@ function atlas() {
 }
 
 // Cell type → detail tile: 0 asphalt, 1 paving, 2 gravel, 3 grass.
-function typeTexture(grid, T) {
+function typeTexture(grid, T, cells) {
   const data = new Uint8Array(grid.w * grid.h * 4);
-  for (let i = 0; i < grid.cells.length; i++) {
-    const t = grid.cells[i];
+  for (let i = 0; i < cells.length; i++) {
+    const t = cells[i];
     const k = t === T.ROAD ? 0 : t === T.PLAZA ? 2 : t === T.GRASS ? 3 : 1;
     data[i * 4] = k * 60;
     data[i * 4 + 3] = 255;
@@ -130,10 +133,15 @@ function typeTexture(grid, T) {
 
 // Signed distances, linearly filtered so they are smooth between cells:
 // red = to the nearest building wall (-1..8 m), green = to the curb line
-// (negative on the carriageway, positive on the sidewalk, ±8 m).
-function distTexture(grid, T) {
+// (negative on the carriageway, positive on the sidewalk, ±8 m), blue = to
+// the edge of the gravel (positive inside it, ±8 m).
+function distTexture(grid, T, cells) {
   const n = grid.w * grid.h;
   const toRoad = grid.distanceField((t) => t === T.ROAD, 9);
+  const painted = Object.create(grid);
+  painted.cells = cells;
+  const inPl = painted.distanceField((t) => t !== T.PLAZA, 9);
+  const outPl = painted.distanceField((t) => t === T.PLAZA, 9);
   const data = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     const t = grid.cells[i];
@@ -141,6 +149,8 @@ function distTexture(grid, T) {
     const de = t === T.ROAD ? -(grid.distEdge[i] - 0.5) : toRoad[i] - 0.5;
     data[i * 4] = Math.round(Math.max(0, Math.min(1, (db + 1) / 9)) * 255);
     data[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, 0.5 + de / 16)) * 255);
+    const dp = cells[i] === T.PLAZA ? inPl[i] - 0.5 : -(outPl[i] - 0.5);
+    data[i * 4 + 2] = Math.round(Math.max(0, Math.min(1, 0.5 + dp / 16)) * 255);
     data[i * 4 + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, grid.w, grid.h, THREE.RGBAFormat);
@@ -230,11 +240,12 @@ export function buildLampMap(world) {
 
 export function applyGroundDetail(material, grid, T) {
   const a = atlas();
+  const cells = groundCells(grid, T);
   const uniforms = {
     tDetail: { value: a.color },
     tDetailN: { value: a.normal },
-    tType: { value: typeTexture(grid, T) },
-    tDist: { value: distTexture(grid, T) },
+    tType: { value: typeTexture(grid, T, cells) },
+    tDist: { value: distTexture(grid, T, cells) },
     uGridMin: { value: new THREE.Vector2(grid.minX, grid.minZ) },
     uGridSize: { value: new THREE.Vector2(grid.w, grid.h) },
   };
@@ -282,14 +293,25 @@ export function applyGroundDetail(material, grid, T) {
       ` + shader.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
         float gdK = gdType();
+        vec2 gdD = gdDistAt(vGWorld.xz);
+        // The ground map and the cell types come in 1 m squares, a staircase
+        // along slanting streets. The curb line (a smooth distance) decides
+        // instead: a point on the wrong side of it takes the ground from
+        // across the edge.
+        if (abs(gdD.y) < 1.0 && (gdK < 0.5) != (gdD.y < 0.0)) {
+          vec2 gx = vec2(gdDistAt(vGWorld.xz + vec2(0.5, 0.0)).y - gdDistAt(vGWorld.xz - vec2(0.5, 0.0)).y,
+                         gdDistAt(vGWorld.xz + vec2(0.0, 0.5)).y - gdDistAt(vGWorld.xz - vec2(0.0, 0.5)).y);
+          vec2 p = vGWorld.xz + gx / max(length(gx), 1e-4) * (gdD.y < 0.0 ? -0.9 : 0.9);
+          diffuseColor.rgb = texture2D(map, vec2((p.x - uGridMin.x) / uGridSize.x, 1.0 - (p.y - uGridMin.y) / uGridSize.y)).rgb * diffuse;
+          gdK = floor(texture2D(tType, (p - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5);
+        }
         float gdFade = 1.0 - smoothstep(45.0, 140.0, distance(cameraPosition, vGWorld));
         vec3 gdC = gdSample(tDetail, vGWorld.xz, gdK, gdScale(gdK)).rgb;
         diffuseColor.rgb *= mix(vec3(1.0), gdC * 2.0, gdFade * 0.9);
         // Wear and grime, near and far: no two metres of street alike.
-        vec2 gdD = gdDistAt(vGWorld.xz);
         float gdMacro = gdNoise(vGWorld.xz * 0.045) * 0.5 + gdNoise(vGWorld.xz * 0.16 + 5.0) * 0.3 + gdNoise(vGWorld.xz * 0.7 + 9.0) * 0.2;
         diffuseColor.rgb *= mix(0.84, 1.1, gdMacro) * mix(vec3(1.025, 1.0, 0.955), vec3(0.97, 0.99, 1.03), gdNoise(vGWorld.xz * 0.03 + 21.0));
-        float gdRough = 0.0, gdIron = 0.0;
+        float gdRough = 0.0, gdIron = 0.0, gdFine = 0.0, gdGN = 1.0;
         if (gdK > 0.5 && gdK < 1.5) {
           // Sidewalk: rain-splashed grime along the walls, chewing gum, stains.
           diffuseColor.rgb *= 0.86;
@@ -303,6 +325,14 @@ export function applyGroundDetail(material, grid, T) {
           // The granite curb: pale, smooth, a dark joint every metre or so.
           float curb = smoothstep(0.38, 0.3, gdD.y) * step(0.0, gdD.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.295, 0.28) * (0.85 + 0.3 * gdMacro) * (fract(dot(vGWorld.xz, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
+          // Red grit kicked out of the gravel onto the paving next to it.
+          float pe = (texture2D(tDist, (vGWorld.xz - uGridMin) / uGridSize).b - 0.5) * 16.0;
+          if (pe > -1.5) {
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.96, 0.92), smoothstep(-1.5, 0.0, pe));
+            vec2 sc = floor(vGWorld.xz * 45.0);
+            float sp = step(1.0 - 0.45 * smoothstep(-1.2, 0.0, pe), gdHash(sc));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.13, 0.085) * (0.7 + 0.6 * gdHash(sc + 1.0)), sp * 0.8 * (1.0 - smoothstep(6.0, 18.0, distance(cameraPosition, vGWorld))));
+          }
         } else if (gdK < 0.5) {
           float de = -gdD.y; // metres from the curb, on the carriageway
           // Gutter: dirt, a darker band of paving setts along the curb.
@@ -347,6 +377,55 @@ export function applyGroundDetail(material, grid, T) {
               }
             }
           }
+        } else if (gdK < 2.5) {
+          // Red gravel (Bellecour): a finer grain near the camera; paths
+          // packed by walkers along the edges and across the square (darker,
+          // browner, smoother), loose dusty gravel between them, fresher
+          // redder patches, footprints, pale pebbles, a stone edging.
+          vec2 w = vGWorld.xz;
+          float pe = (texture2D(tDist, (w - uGridMin) / uGridSize).b - 0.5) * 16.0;
+          gdFine = 1.0 - smoothstep(10.0, 32.0, distance(cameraPosition, vGWorld));
+          float fine = gdSample(tDetail, w + vec2(13.7, 5.1), 2.0, 1.15).r;
+          diffuseColor.rgb *= mix(1.0, fine * 2.0, 0.6 * gdFine);
+          float ta = gdNoise(w * vec2(0.006, 0.026) + 3.0) * 0.72 + gdNoise(w * 0.05 + 8.0) * 0.28;
+          float tb = gdNoise(w * vec2(0.026, 0.006) + 17.0) * 0.72 + gdNoise(w * 0.05 + 29.0) * 0.28;
+          float trail = max(1.0 - smoothstep(0.005, 0.03, abs(ta - 0.5)), 1.0 - smoothstep(0.005, 0.03, abs(tb - 0.5)));
+          trail *= smoothstep(0.3, 0.5, gdNoise(w * 0.011 + 90.0));
+          trail = max(trail, 0.8 * smoothstep(4.5, 1.2, pe));
+          trail *= 0.65 + 0.35 * gdNoise(w * 0.7 + 4.0);
+          float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(lum) * vec3(1.06, 0.97, 0.88), 0.45) * 0.82, trail);
+          float dust = smoothstep(0.5, 0.78, gdNoise(w * 0.08 + 50.0)) * (1.0 - trail);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(lum), 0.4) * 1.15, 0.6 * dust);
+          float fresh = smoothstep(0.62, 0.85, gdNoise(w * 0.021 + 70.0)) * (1.0 - trail);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.07, 0.93, 0.88), fresh);
+          gdGN = mix(0.42, 0.2, trail) * mix(1.0, 1.3, dust);
+          gdRough -= 0.06 * trail;
+          if (gdFine > 0.0) {
+            // Footprints on the paths.
+            vec2 fc = floor(w / 0.45);
+            if (gdHash(fc + 7.7) < 0.06 + 0.4 * trail) {
+              vec2 fp = (fc + 0.25 + 0.5 * vec2(gdHash(fc + 1.3), gdHash(fc + 2.9))) * 0.45;
+              float a = gdHash(fc + 5.1) * 6.2832, ca = cos(a), sa = sin(a);
+              vec2 q = w - fp;
+              q = vec2(q.x * ca + q.y * sa, q.y * ca - q.x * sa);
+              float e = length(q / vec2(0.055, 0.135));
+              diffuseColor.rgb *= 1.0 - 0.3 * gdFine * (1.0 - smoothstep(0.75, 1.0, e)) * (0.55 + 0.45 * step(0.5, fract(q.y * 18.0)));
+            }
+            // Pale pebbles.
+            vec2 pc = floor(w / 0.12);
+            if (gdHash(pc + 3.3) > 0.965) {
+              vec2 pp = (pc + 0.3 + 0.4 * vec2(gdHash(pc + 4.4), gdHash(pc + 5.5))) * 0.12;
+              float pr = length(w - pp) / (0.012 + 0.012 * gdHash(pc + 6.6));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.33, 0.3) * (0.75 + 0.5 * gdHash(pc)), (1.0 - smoothstep(0.7, 1.0, pr)) * smoothstep(0.3, 0.8, gdFine));
+            }
+          }
+          // Granite edging where the gravel meets the paving, a curb along the road.
+          float edging = step(0.0, pe) * smoothstep(0.17, 0.13, pe);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.255, 0.245) * (0.85 + 0.3 * gdMacro), edging * 0.9);
+          float curb = smoothstep(0.38, 0.3, gdD.y) * step(0.0, gdD.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.295, 0.28) * (0.85 + 0.3 * gdMacro) * (fract(dot(w, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
+          gdGN *= 1.0 - max(edging, curb) * 0.7;
         }
         // Cast-iron grate round each street tree (sidewalks and squares).
         float gdGrate = 0.0;
@@ -358,7 +437,11 @@ export function applyGroundDetail(material, grid, T) {
             if (tv.b > 0.01) {
               vec2 q = tl - (vec2(ti) + 0.5 + (tv.ba * 255.0 - 128.0) / 63.0);
               float r = length(q);
-              if (r < 0.8) {
+              if (gdK > 1.5) {
+                // In the gravel: no grate, a ring of damp soil and roots.
+                float soil = smoothstep(0.85, 0.35, r + 0.12 * gdNoise(q * 6.0 + tl));
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.1, 0.07) * (0.8 + 0.4 * gdNoise(q * 15.0)), soil * 0.75);
+              } else if (r < 0.8) {
                 float ang = atan(q.y, q.x) / 6.2832;
                 float slot = step(0.45, fract(ang * 40.0)) * step(0.33, r) * step(r, 0.71) * step(0.03, abs(r - 0.52));
                 vec3 iron = vec3(0.11, 0.1, 0.094) * (0.85 + 0.3 * gdMacro);
@@ -386,7 +469,8 @@ export function applyGroundDetail(material, grid, T) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
-          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate);
+          if (gdFine > 0.0) gdN.xy += (gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
+          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN;
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
           if (uRain > 0.01 && gdW > 0.05) {
             vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade;

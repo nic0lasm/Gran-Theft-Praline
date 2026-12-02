@@ -97,6 +97,23 @@ export function makeRoof(seed) {
 }
 
 // A city-wide ground texture painted from the occupancy grid.
+// Cell types as the ground is painted: a lamp or a tree standing in the
+// gravel or the grass (an obstacle cell) keeps the gravel or grass round it.
+export function groundCells(grid, T) {
+  const c = grid.cells.slice(), w = grid.w, h = grid.h;
+  for (let z = 1; z < h - 1; z++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = z * w + x;
+      if (grid.cells[i] !== T.OBST) continue;
+      for (const t of [T.PLAZA, T.GRASS]) {
+        const n = (grid.cells[i - 1] === t) + (grid.cells[i + 1] === t) + (grid.cells[i - w] === t) + (grid.cells[i + w] === t);
+        if (n >= 2) { c[i] = t; break; }
+      }
+    }
+  }
+  return c;
+}
+
 export function makeGroundTexture(grid, T, pxPerM = 3) {
   const W = grid.w * pxPerM, H = grid.h * pxPerM;
   const c = canvas(W, H);
@@ -110,17 +127,18 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
     [T.BUILD]: [120, 116, 110],
     [T.WATER]: [60, 80, 80],
     [T.OBST]: [160, 155, 148],
-    [T.PLAZA]: [176, 104, 82],
+    [T.PLAZA]: [186, 128, 104],
     [T.GRASS]: [86, 118, 62],
   };
   const gw = grid.w;
+  const cells = groundCells(grid, T);
   for (let py = 0; py < H; py++) {
     const iz = Math.floor(py / pxPerM);
     const fz = (py % pxPerM) / pxPerM;
     for (let px = 0; px < W; px++) {
       const ix = Math.floor(px / pxPerM);
       const fx = (px % pxPerM) / pxPerM;
-      const t = grid.cells[iz * gw + ix];
+      const t = cells[iz * gw + ix];
       let [r, g, b] = colors[t] || colors[0];
       const n = (rng() - 0.5) * (t === T.ROAD ? 14 : 12);
       r += n; g += n; b += n;
@@ -137,13 +155,11 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
         const k = (sh - 0.5) * 20 - (sh > 0.97 ? 22 : 0);
         r += k; g += k; b += k * 0.95;
         if (fx < 0.12 || fz < 0.12) { r -= 16; g -= 16; b -= 16; }
-        const nearRoad = grid.typeI(ix - 1, iz) === T.ROAD || grid.typeI(ix + 1, iz) === T.ROAD ||
-          grid.typeI(ix, iz - 1) === T.ROAD || grid.typeI(ix, iz + 1) === T.ROAD;
-        if (nearRoad) { r = 196; g = 192; b = 184; }
+        // (The granite curb is drawn by the ground shader: groundDetail.js.)
       } else if (t === T.PLAZA) {
         // Gravel.
-        const k = (rng() - 0.5) * 30;
-        r += k; g += k * 0.6; b += k * 0.5;
+        const k = (rng() - 0.5) * 24;
+        r += k; g += k * 0.75; b += k * 0.65;
       } else if (t === T.GRASS) {
         const k = (rng() - 0.5) * 25;
         g += k;
