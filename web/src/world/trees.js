@@ -1,4 +1,4 @@
-// Trees: plane trees with a mottled trunk, limbs that fork at 4 m and
+// Trees: plane trees with a flaking, mottled trunk, limbs that fork at 4 m and
 // reach into separate clumps of leaf cards (alpha-tested sprigs of drawn
 // leaves). The cards' normals point out of the crown so it lights like a
 // soft volume, darker deep inside; leaves glow against the sun and sway in
@@ -64,29 +64,91 @@ function leafTexture() {
   return t;
 }
 
-function barkTexture() {
-  const c = canvas(256, 512), x = c.getContext('2d'), r = makeRng(5);
-  x.fillStyle = '#b8ad92'; x.fillRect(0, 0, 256, 512);
-  // Plane-tree camouflage: flaking plates of olive, cream and grey.
-  const cols = ['#8f8a6a', '#cfc7ad', '#a39a7c', '#7a765e', '#bfb894', '#857f64', '#d8d1b8', '#9a9478', '#a8a07e'];
-  for (let k = 0; k < 520; k++) {
-    x.fillStyle = cols[Math.floor(r() * cols.length)];
-    x.beginPath();
-    const cx = r() * 256, cy = r() * 512, n = 7 + Math.floor(r() * 5), rad = 5 + r() * 15;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2, rr = rad * (0.55 + r() * 0.6);
-      x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 1.6);
+// Plane-tree bark, a seamless 2 x 2 m tile: jigsaw plates (a warped
+// Voronoi) of old grey-brown bark flaking off olive and fresh cream layers,
+// a thin shadow along the edge of each plate, fine grain, lichen and grime.
+// The colour map and a normal map built from the same height field.
+function barkMaps() {
+  const S = 512, G = 12, r = makeRng(5);
+  // Periodic lattices for the jittered points and the value noise.
+  const pts = new Float32Array(G * G * 2), age = new Float32Array(G * G);
+  for (let i = 0; i < G * G; i++) { pts[i * 2] = 0.12 + r() * 0.76; pts[i * 2 + 1] = 0.12 + r() * 0.76; age[i] = r(); }
+  const N = 64, lat = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) lat[i] = r();
+  const sm = (t) => t * t * (3 - 2 * t);
+  // Value noise wrapping every `per` lattice units (per divides N).
+  const noise = (x, y, per, o = 0) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = sm(x - x0), fy = sm(y - y0);
+    const L = (i, j) => lat[((((j % per) + per) % per + o * 7) % N) * N + ((((i % per) + per) % per + o * 13) % N)];
+    const a = L(x0, y0), b = L(x0 + 1, y0), c = L(x0, y0 + 1), d = L(x0 + 1, y0 + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+  // Three layers: old grey-brown plates over most of the trunk, olive bark
+  // under them, fresh cream where a plate has just fallen. Neighbouring
+  // cells of the same layer merge into larger, irregular patches; only a
+  // change of layer draws an edge (the lip of the older plate shades the
+  // younger bark). Warm tones: the blue skylight in the shade greens them.
+  const pal = [
+    [[230, 214, 178], [220, 204, 168], [236, 222, 190]],
+    [[186, 172, 140], [176, 164, 134], [194, 180, 148]],
+    [[184, 170, 152], [172, 160, 144], [194, 180, 162], [164, 154, 140]],
+  ];
+  const layer = (a) => (a < 0.17 ? 0 : a < 0.45 ? 1 : 2);
+  const col = new Uint8ClampedArray(S * S * 4), hgt = new Float32Array(S * S);
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const u = px / S, v = py / S;
+      // Warp the domain so the plate edges wander like a jigsaw.
+      const wx = noise(u * 16, v * 16, 16, 1) - 0.5 + 0.5 * (noise(u * 32, v * 32, 32, 2) - 0.5);
+      const wy = noise(u * 16, v * 16, 16, 5) - 0.5 + 0.5 * (noise(u * 32, v * 32, 32, 7) - 0.5);
+      const gx = u * G + wx * 0.9, gy = v * G + wy * 0.9;
+      const cx = Math.floor(gx), cy = Math.floor(gy);
+      let f1 = 9, f2 = 9, id = 0, id2 = 0;
+      for (let j = -1; j <= 1; j++) {
+        for (let i = -1; i <= 1; i++) {
+          const ii = ((cx + i) % G + G) % G, jj = ((cy + j) % G + G) % G, k = jj * G + ii;
+          const dx = cx + i + pts[k * 2] - gx, dy = cy + j + pts[k * 2 + 1] - gy;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < f1) { f2 = f1; id2 = id; f1 = d; id = k; } else if (d < f2) { f2 = d; id2 = k; }
+        }
+      }
+      const a = age[id], L = layer(a), L2 = layer(age[id2]), e = f2 - f1;
+      const tones = pal[L], c = tones[Math.floor(age[(id * 7) % (G * G)] * tones.length)];
+      const fine = noise(u * 64, v * 64, 64, 3) * 0.6 + noise(u * 48 + 9.1, v * 48, 48, 4) * 0.4;
+      const big = noise(u * 4, v * 4, 4, 6);
+      const lichen = Math.max(0, big - 0.62) * 2.6;
+      // The younger side of a layer change sits in the older plate's shadow.
+      const lip = L2 > L ? Math.min(1, e / 0.07) : 1;
+      const k = (0.76 + 0.24 * lip) * (0.92 + 0.16 * fine) * (0.95 + 0.1 * big);
+      const o = (py * S + px) * 4;
+      col[o] = c[0] * k * (1 - lichen * 0.1);
+      col[o + 1] = c[1] * k;
+      col[o + 2] = c[2] * k * (1 - lichen * 0.16);
+      col[o + 3] = 255;
+      // Older layers stand proud, with a soft rounded lip.
+      const edge = L2 !== L ? Math.min(1, e / 0.05) : 1;
+      hgt[py * S + px] = L * 0.35 - (L2 > L ? (1 - Math.min(1, e / 0.04)) * 0.15 : 0) + (L2 < L ? (edge - 1) * 0.2 : 0) + fine * 0.12;
     }
-    x.fill();
-    x.strokeStyle = 'rgba(60,55,40,0.18)'; x.lineWidth = 1; x.stroke();
   }
-  // Fine grain and grime towards the foot.
-  for (let k = 0; k < 6000; k++) { const v = r() < 0.5 ? 0 : 255; x.fillStyle = `rgba(${v},${v},${v},0.05)`; x.fillRect(r() * 256, r() * 512, 1, 2); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  return t;
+  const nrm = new Uint8ClampedArray(S * S * 4), H = (x, y) => hgt[((y + S) % S) * S + ((x + S) % S)];
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = (H(x + 1, y) - H(x - 1, y)) * 1.6, dy = (H(x, y + 1) - H(x, y - 1)) * 1.6;
+      const l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
+      // Canvas rows run down, uv.y runs up the trunk: flip the y slope.
+      nrm[o] = (-dx / l * 0.5 + 0.5) * 255; nrm[o + 1] = (dy / l * 0.5 + 0.5) * 255; nrm[o + 2] = (1 / l * 0.5 + 0.5) * 255; nrm[o + 3] = 255;
+    }
+  }
+  const tex = (data, srgb) => {
+    const c = canvas(S, S);
+    c.getContext('2d').putImageData(new ImageData(data, S, S), 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  };
+  return { map: tex(col, true), normalMap: tex(nrm, false) };
 }
 
 function branch(x0, y0, z0, x1, y1, z1, r0, r1, seg = 7) {
@@ -139,6 +201,15 @@ function trunkGeometry(shape) {
     uv.setY(i, uv.getY(i) * 2.3);
   }
   trunk.computeVertexNormals();
+  // Vertex colour: rain splash and soil darken the foot of the trunk, with
+  // a greener (mossy) side.
+  const vc = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), g = Math.min(1, Math.max(0, y / 1.4)), foot = 0.74 + 0.26 * g * g * (3 - 2 * g);
+    const moss = Math.max(0, pos.getZ(i)) / 0.4 * (1 - g) * 0.06;
+    vc[i * 3] = foot * (1 - moss); vc[i * 3 + 1] = foot; vc[i * 3 + 2] = foot * (1 - moss * 1.6);
+  }
+  trunk.setAttribute('color', new THREE.BufferAttribute(vc, 3));
   parts.push(trunk);
   for (const L of limbs) parts.push(branch(Math.cos(L.a) * 0.08 + 0.08, L.h0, Math.sin(L.a) * 0.08, ...L.fork, 0.23, 0.16, 8));
   for (const C of clumps) {
@@ -151,6 +222,7 @@ function trunkGeometry(shape) {
       parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.8, C.c.y + (r() - 0.2) * C.R, C.c.z + Math.sin(a) * C.R * 0.8, 0.045, 0.015, 5));
     }
   }
+  for (const p of parts) if (!p.attributes.color) p.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 3).fill(1), 3));
   return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
 }
 
@@ -234,7 +306,8 @@ export function treeKit() {
       #endif`);
   };
   foliageMat.customProgramCacheKey = () => 'plane-leaves';
-  const trunkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 0.9 });
+  const bark = barkMaps();
+  const trunkMat = new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.88, vertexColors: true });
   const shapes = [101, 202, 303].map((sd) => treeShape(sd));
   KIT = {
     wind,
