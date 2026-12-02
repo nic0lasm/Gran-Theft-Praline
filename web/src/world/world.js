@@ -26,6 +26,7 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
+import { loadSliceRoofs, wallCut, emitRoofs } from './roofs.js';
 import { buildWindowRelief } from './windowRelief.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
@@ -91,6 +92,17 @@ class BuildingBatch {
       const tint = wallTint(info);
       this.emitPoly(info.style === 2 ? 4 : 1 + info.style, above, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], tint);
     }
+  }
+
+  // A wall above the ground floor (the walls of the real roofs, roofs.js),
+  // painted like the building's upper floors.
+  addWall(poly, n, info) {
+    if (poly.length < 3) return;
+    const e1 = new THREE.Vector3().subVectors(poly[1], poly[0]), e2 = new THREE.Vector3().subVectors(poly[2], poly[0]);
+    if (e1.cross(e2).dot(n) < 0) poly = poly.slice().reverse();
+    const len = Math.hypot(n.x, n.z) || 1, tx = n.z / len, tz = -n.x / len;
+    const uFn = (v) => (v.x * tx + v.z * tz + info.uOff) / (BAY_W * BAYS);
+    this.emitPoly(info.style === 2 ? 4 : 1 + info.style, poly, n, info, (v) => [uFn(v), (v.y - GROUND_H) / (FLOOR_H * FLOORS)], wallTint(info));
   }
 
   // Sloped roof triangle: tiles run down the slope.
@@ -387,6 +399,9 @@ export class World {
     this.buildingHeights = [];
     // Wall edges for the relief of the slice (cornices, balconies: glbDetail.js).
     this.glbBottoms = []; this.glbTops = [];
+    // The real roofs (roofs.js): pans by building.
+    const roofs = loadSliceRoofs();
+    this.roofPans = 0;
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -401,6 +416,7 @@ export class World {
       const idx = geo.index;
       const count = idx ? idx.count : pos.count;
       let maxY = 0;
+      const tris = [];
       for (let i = 0; i < count; i += 3) {
         const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
         a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld);
@@ -415,12 +431,46 @@ export class World {
           if (vn.dot(n) < 0) n.negate();
         }
         maxY = Math.max(maxY, a.y, b.y, c.y);
-        const tri = [a.clone(), b.clone(), c.clone()];
-        batch.addTriangle(tri, n.clone(), info);
-        const we = wallEdge(tri, n);
+        tris.push({ tri: [a.clone(), b.clone(), c.clone()], n: n.clone() });
+      }
+      const pans = roofs.get(m.name);
+      // Under a real roof the walls stop at the roof that stands on them
+      // and the flat top goes down under it; elsewhere the prism stays.
+      let cap = maxY;
+      const walls = [];
+      if (pans) {
+        for (const t of tris) {
+          if (Math.abs(t.n.y) > 0.35) continue;
+          t.h = wallCut(pans, t.tri, t.n, maxY) ?? maxY;
+          cap = Math.min(cap, t.h);
+          const l = Math.hypot(t.n.x, t.n.z) || 1, nx = t.n.x / l, nz = t.n.z / l, tx = nz, tz = -nx, d0 = t.tri[0].x * nx + t.tri[0].z * nz;
+          let lo = Infinity, hi = -Infinity;
+          for (const v of t.tri) { const u = v.x * tx + v.z * tz; lo = Math.min(lo, u); hi = Math.max(hi, u); }
+          walls.push({ x0: tx * lo + nx * d0, z0: tz * lo + nz * d0, x1: tx * hi + nx * d0, z1: tz * hi + nz * d0, nx, nz, h: t.h });
+        }
+      }
+      const add = (tri, nn) => {
+        batch.addTriangle(tri, nn.clone(), info);
+        const we = wallEdge(tri, nn);
         if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info });
         if (we && we.top) this.glbTops.push({ ...we.top, info });
-        if (n.y > 0.35) g.fillTriangle(a.x, a.z, b.x, b.z, c.x, c.z, T.BUILD);
+      };
+      for (const t of tris) {
+        if (t.n.y > 0.35) {
+          g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
+          add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n);
+        } else if (t.h != null && t.h < maxY - 0.01) {
+          const piece = clipPoly(t.tri, t.h, true);
+          for (let k = 1; k + 1 < piece.length; k++) add([piece[0], piece[k], piece[k + 1]], t.n);
+        } else add(t.tri, t.n);
+      }
+      if (pans) {
+        // Zinc where the roof is a mansard (steep pans), else the tiles of Lyon.
+        const steep = pans.some((p) => Math.hypot(p.a, p.b) > 0.8);
+        const tint = steep ? [0.62, 0.64, 0.66] : ROOF_TINTS[1 + (Math.floor(info.uOff * 3) % 2)];
+        emitRoofs(batch, pans, info, walls, cap, tint);
+        this.roofPans += pans.length;
+        maxY = Math.max(cap, ...pans.map((p) => p.f));
       }
       this.buildingHeights.push(maxY);
     }
