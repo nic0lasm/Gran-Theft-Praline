@@ -34,16 +34,16 @@ function leafTexture() {
     x.closePath();
     x.fillStyle = `hsl(${h},${sat}%,${l}%)`; x.fill();
     // Light falls on one half of the blade.
-    x.fillStyle = `hsla(${h - 4},${sat + 4}%,${l + 9}%,0.4)`;
+    x.fillStyle = `hsla(${h - 4},${sat + 4}%,${l + 7}%,0.24)`;
     x.beginPath(); x.moveTo(0, 0); x.lineTo(-s * 0.9, -s * 0.4); x.lineTo(-s * 0.2, -s); x.closePath(); x.fill();
     // Veins.
-    x.strokeStyle = `hsla(${h},25%,${l + 18}%,0.55)`; x.lineWidth = 1.1;
+    x.strokeStyle = `hsla(${h},25%,${l + 12}%,0.3)`; x.lineWidth = 1.1;
     for (const a of [-1.1, -0.45, 0, 0.45, 1.1]) { x.beginPath(); x.moveTo(0, s * 0.15); x.lineTo(Math.sin(a) * s * 0.85, -Math.cos(a) * s * 0.85); x.stroke(); }
     x.restore();
   };
   // Clumps of leaves round the middle of the card, leaving holes between
   // them; each on a short twig from the clump's heart.
-  for (let cl = 0; cl < 13; cl++) {
+  for (let cl = 0; cl < 15; cl++) {
     const ca = r() * Math.PI * 2, cd = 20 + Math.sqrt(r()) * 150;
     const cx = S / 2 + Math.cos(ca) * cd, cy = S / 2 + Math.sin(ca) * cd * 0.9;
     x.strokeStyle = 'rgba(96,82,62,0.9)';
@@ -52,16 +52,16 @@ function leafTexture() {
       const a = r() * Math.PI * 2;
       x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * 40, cy + Math.sin(a) * 40); x.stroke();
     }
-    const n = 18 + Math.floor(r() * 10);
+    const n = 22 + Math.floor(r() * 10);
     for (let k = 0; k < n; k++) {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 58;
       const back = r() < 0.16, odd = r();
       // Mostly a plane tree's mid green (a sunlit crown is not lime); now
-      // and then a dark, shaded leaf or one turning yellow at the end of
-      // the summer.
-      const h = back ? 72 + r() * 10 : odd < 0.06 ? 50 + r() * 8 : 78 + r() * 16;
-      const l = back ? 52 + r() * 8 : odd < 0.06 ? 44 + r() * 8 : odd < 0.16 ? 20 + r() * 6 : 28 + r() * 16;
-      const sat = back ? 22 : odd < 0.06 ? 48 : 30 + r() * 16;
+      // and then a dark, shaded leaf or, rarely, a dull one turning yellow
+      // (bright ones read as yellow dots all over the crown).
+      const h = back ? 72 + r() * 10 : odd < 0.02 ? 56 + r() * 8 : 78 + r() * 16;
+      const l = back ? 50 + r() * 8 : odd < 0.02 ? 36 + r() * 6 : odd < 0.14 ? 20 + r() * 6 : 29 + r() * 11;
+      const sat = back ? 22 : odd < 0.02 ? 34 : 30 + r() * 14;
       leaf(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 15 + r() * 14, r() * Math.PI * 2, h, l, sat);
     }
   }
