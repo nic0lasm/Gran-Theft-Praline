@@ -1,9 +1,14 @@
 // Realistic people: rigged Microsoft Rocketbox avatars (MIT licence, see
 // assets/SOURCES.md), converted to glTF with WebP textures and meshopt
-// geometry (assets/avatars/). They are not animated by clips: their
-// skeleton copies, frame by frame, the pose of the procedural rig in
-// humanoid.js (hips, torso, head, arms, legs), so every state the game
-// already plays (walk, run, aim, drive, swim, fall...) drives them as is.
+// geometry (assets/avatars/). Two sources of motion:
+// - motion capture (assets/motions/motions.glb, Rocketbox clips on the same
+//   skeleton) for what people do most: standing, walking, strolling,
+//   running, sprinting, talking, phoning, sitting, holding an umbrella;
+// - everything else (aim, punch, swing, cover, swim, drive, fall...) copies,
+//   frame by frame, the pose of the procedural rig in humanoid.js.
+// The two mix by body part (legs walking while the arms aim, the upper body
+// alive while the legs sit on the bench) and cross-fade when the state
+// changes.
 //
 // Retargeting: each mapped bone takes the rotation its procedural joint has
 // gained since rest, measured in character space; arms and thighs are first
@@ -27,6 +32,22 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 const FILES = import.meta.glob('../../../assets/avatars/*.glb', { query: '?url', import: 'default', eager: true });
 const URLS = {};
 for (const [path, url] of Object.entries(FILES)) URLS[path.split('/').pop().replace('.glb', '')] = url;
+const MOTIONS_URL = Object.values(import.meta.glob('../../../assets/motions/*.glb', { query: '?url', import: 'default', eager: true }))[0];
+
+// Gaits, slowest first: speed (m/s) at which the clip was captured, per sex.
+// A cycle is two steps; its length in metres sets the cadence at any speed.
+const GAITS = [
+  { name: 'stroll', m: 0.69, f: 0.93 },
+  { name: 'walk', m: 1.4, f: 1.29 },
+  { name: 'run', m: 3.07, f: 3.16 },
+  { name: 'sprint', m: 5.84, f: 5.38 },
+];
+// Speeds between which two gaits blend (stroll-walk, walk-run, run-sprint).
+const GAIT_BLEND = [[0.75, 1.15], [1.9, 2.6], [4.4, 5.2]];
+const IDLES = ['idle_neutral_01', 'idle_neutral_02', 'idle_look_around_01', 'idle_waiting_01'];
+const FADE = 0.25; // cross-fade between motion sources, seconds
+let motions = null; // clip name → AnimationClip
+let motionsP = null;
 
 // How many people wear an avatar at once, and from how far. The rest keep
 // the simple body (batched, one draw for them all). Set by the graphics
@@ -173,8 +194,24 @@ function buildTemplate(name, gltf) {
   const hand = byName.Bip01_R_Hand;
   const handIndex = hand ? index.get(hand) : -1;
   const handQ = hand ? info[handIndex].align.clone().multiply(info[handIndex].rest).invert() : null;
+  // Body parts, for mixing motion capture with the procedural pose. In a
+  // biped the thighs may hang from the spine: parts are cut by name.
+  const kids = bones.map(() => []);
+  info.forEach((it, i) => { if (it.parent >= 0) kids[it.parent].push(i); });
+  const sub = (names) => {
+    const m = new Uint8Array(bones.length);
+    const st = names.map((n) => byName[n]).filter(Boolean).map((b) => index.get(b));
+    while (st.length) { const i = st.pop(); m[i] = 1; st.push(...kids[i]); }
+    return m;
+  };
+  const legs = sub(['Bip01_L_Thigh', 'Bip01_R_Thigh']);
+  const upper = sub(['Bip01_Spine']).map((v, i) => (v && !legs[i] ? 1 : 0));
+  const lower = legs.slice();
+  lower[index.get(root)] = 1;
+  if (pelvis) lower[index.get(pelvis)] = 1;
+  const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR: sub(['Bip01_R_Clavicle']) };
   const tpl = {
-    name, scene, flip, mirror, info, rootIndex: index.get(root), rootParentQ, rootParentInv: rootParentM.clone().invert(),
+    name, scene, flip, mirror, info, masks, rootIndex: index.get(root), rootParentQ, rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
     handIndex, handQ, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
@@ -204,7 +241,35 @@ export function readyAvatar(name) {
 
 export function preloadAvatars(names) { for (const n of names) loadAvatar(n); }
 
+// The motion capture clips (about 1 MB), loaded with the first avatar.
+export function loadMotions() {
+  if (motionsP || !MOTIONS_URL) return;
+  motionsP = loader.loadAsync(MOTIONS_URL).then((g) => {
+    motions = {};
+    for (const c of g.animations) motions[c.name] = c;
+  }).catch(() => { motions = null; });
+}
+
+// A template's own copy of a clip: only tracks for bones it has (no
+// warnings, no wasted bindings).
+function clipFor(tpl, name) {
+  const cache = tpl.clips || (tpl.clips = {});
+  if (cache[name] !== undefined) return cache[name];
+  const c = motions && motions[name];
+  if (!c) return (cache[name] = null);
+  const has = new Set(tpl.info.map((i) => i.name));
+  const tracks = c.tracks.filter((t) => has.has(t.name.split('.')[0]));
+  if (!tpl.animated) {
+    // Bones the clips move; the others (nubs, face) stay at rest under mocap.
+    const moved = new Set(tracks.filter((t) => t.name.endsWith('.quaternion')).map((t) => t.name.split('.')[0]));
+    tpl.animated = Uint8Array.from(tpl.info, (i) => (moved.has(i.name) ? 1 : 0));
+  }
+  return (cache[name] = new THREE.AnimationClip(name, c.duration, tracks));
+}
+
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
+const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class AvatarRig {
   constructor(tpl, h, k = 1) {
@@ -249,6 +314,19 @@ export class AvatarRig {
       bones[tpl.handIndex].add(this.holder);
     }
     this.h = h;
+    // Motion capture.
+    this.sex = /Female/.test(tpl.name) ? 'f' : 'm';
+    this.mixer = new THREE.AnimationMixer(this.obj);
+    this.mode = null; // what drives the skeleton now (see pick)
+    this.fadeT = 0;
+    this.snapQ = bones.map(() => new THREE.Quaternion());
+    this.snapRoot = new THREE.Vector3();
+    this.F = bones.map(() => new THREE.Quaternion()); // final rotations, character space
+    this.procRoot = new THREE.Vector3();
+    this.phase = Math.random();
+    this.clock = h.animClock || 0;
+    this.cur = null; this.curName = null; this.locoOn = false;
+    loadMotions();
   }
 
   // Gun and phone: into the avatar's hand, or back to the rig's forearm.
@@ -259,13 +337,166 @@ export class AvatarRig {
   }
 
   dispose() {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.obj);
     this.hold(false);
     this.container.parent?.remove(this.container);
     this.skeleton?.dispose();
   }
 
-  // Copy the procedural pose onto the skeleton.
+  // What drives the skeleton for the state the game plays: a motion
+  // capture base, maybe with one body part left to the procedural pose
+  // (proc), or null for the procedural pose alone.
+  pick(h) {
+    if (!motions) return null;
+    const st = h.animState, moving = (h.animSpeed || 0) > 0.15;
+    const umb = h.umbrella && h.umbrella.visible;
+    switch (st) {
+      case 'idle': case 'walk': case 'run':
+        if (umb) return moving ? { key: 'loco/armL', base: 'loco', proc: 'armL' } : { key: 'umbrella', base: 'umbrella_idle_01' };
+        return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
+      case 'aim': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
+      case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
+      case 'talk': return { key: 'talk', base: 'talk' };
+      case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
+    }
+    return null;
+  }
+
+  // Each frame, just before drawing.
   apply(h) {
+    const dt = Math.min(0.1, Math.max(0, (h.animClock || 0) - this.clock));
+    this.clock = h.animClock || 0;
+    const m = this.pick(h);
+    const key = m ? m.key : 'proc';
+    if (key !== this.mode) {
+      // Fade from the pose as it is now (not from the bind pose at birth).
+      if (this.mode !== null) {
+        this.bones.forEach((b, i) => this.snapQ[i].copy(b.quaternion));
+        this.snapRoot.copy(this.bones[this.tpl.rootIndex].position);
+        this.fadeT = FADE;
+      }
+      this.mode = key;
+      this.mixer.stopAllAction();
+      this.cur = null; this.curName = null; this.locoOn = false;
+    }
+    if (!m || !this.motion(m, h, dt)) { this.computeProc(h); this.writeProc(); }
+    if (this.fadeT > 0) {
+      const k = 1 - this.fadeT / FADE, e = k * k * (3 - 2 * k);
+      this.bones.forEach((b, i) => { _q.copy(b.quaternion); b.quaternion.copy(this.snapQ[i]).slerp(_q, e); });
+      const r = this.bones[this.tpl.rootIndex].position;
+      r.lerpVectors(this.snapRoot, _v.copy(r), e);
+      this.fadeT -= dt;
+    }
+  }
+
+  // Start a clip (cross-fading from the one playing).
+  play(name, once) {
+    const clip = clipFor(this.tpl, `${this.sex}_${name}`);
+    if (!clip) return false;
+    const a = this.mixer.clipAction(clip);
+    a.reset();
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopPingPong, Infinity);
+    a.clampWhenFinished = true;
+    // People do not all move in step: start somewhere in the clip.
+    a.time = Math.random() * Math.max(0, clip.duration - 2.5);
+    a.play();
+    if (this.cur && this.cur !== a) this.cur.crossFadeTo(a, 0.6, false);
+    this.cur = a; this.curName = name;
+    return true;
+  }
+
+  // Motion capture pose for m. False if its clips are missing.
+  motion(m, h, dt) {
+    const tpl = this.tpl, S = this.sex, mixer = this.mixer;
+    if (m.base === 'loco') {
+      // Two neighbouring gaits blended by speed, in step: one phase drives
+      // both, advancing by the distance covered over the blended stride.
+      const sp = h.animSpeed || 0;
+      let i = 0;
+      while (i < 3 && sp >= GAIT_BLEND[i][1]) i++;
+      const w = i < 3 ? smooth(GAIT_BLEND[i][0], GAIT_BLEND[i][1], sp) : 0;
+      const gA = GAITS[i], gB = GAITS[Math.min(3, i + 1)];
+      const cA = clipFor(tpl, `${S}_${gA.name}`), cB = clipFor(tpl, `${S}_${gB.name}`);
+      if (!cA || !cB) return false;
+      const sA = gA[S] * cA.duration, sB = gB[S] * cB.duration;
+      this.phase = (this.phase + (dt * sp) / (sA + (sB - sA) * w)) % 1;
+      for (const g of GAITS) {
+        const c = clipFor(tpl, `${S}_${g.name}`);
+        if (!c) continue;
+        const a = mixer.clipAction(c);
+        if (!this.locoOn) { a.reset(); a.play(); a.paused = true; }
+        const wt = g === gA && g === gB ? 1 : g === gA ? 1 - w : g === gB ? w : 0;
+        a.setEffectiveWeight(wt);
+        a.time = this.phase * c.duration;
+      }
+      this.locoOn = true;
+      mixer.update(0);
+    } else {
+      let name = m.base;
+      if (name === 'idle') name = IDLES.includes(this.curName) ? this.curName : IDLES[Math.floor(Math.random() * IDLES.length)];
+      if (name === 'talk') name = this.curName && this.curName.startsWith('gestic') ? this.curName : 'gestic_talk_neutral_01';
+      const variants = m.base === 'idle' ? IDLES : m.base === 'talk' ? ['gestic_talk_neutral_01', 'gestic_listen_neutral_01'] : null;
+      if (this.curName !== name && !this.play(name, !!variants)) return false;
+      // Near the end of a one-shot: on to another variant (talk, listen,
+      // talk; idles in turn).
+      const a = this.cur, d = a.getClip().duration;
+      if (variants && a.time > d - 0.7) {
+        const others = variants.filter((v) => v !== this.curName);
+        this.play(others[Math.floor(Math.random() * others.length)], true);
+      }
+      mixer.update(dt);
+    }
+    this.compose(m, h);
+    return true;
+  }
+
+  // Mocap rotations (and procedural ones for the masked part) into the
+  // final pose, kept in character space across the seam; head glance.
+  compose(m, h) {
+    const tpl = this.tpl, info = tpl.info, bones = this.bones, F = this.F, n = bones.length;
+    const anim = tpl.animated;
+    for (let i = 0; i < n; i++) {
+      if (anim && !anim[i]) bones[i].quaternion.copy(info[i].restLocal);
+      F[i].multiplyQuaternions(info[i].parent >= 0 ? F[info[i].parent] : tpl.rootParentQ, bones[i].quaternion);
+    }
+    const ri = tpl.rootIndex, rest = info[ri].restPos;
+    // The clip stores the pelvis as an offset from standing (cm): on this
+    // avatar's own standing height.
+    const root = bones[ri].position;
+    root.multiplyScalar(rest.y / (this.sex === 'f' ? 91.9 : 89.5)).add(rest);
+    const mask = m.proc ? tpl.masks[m.proc] : null;
+    if (mask) {
+      this.computeProc(h);
+      const W = this.W;
+      for (let i = 0; i < n; i++) if (mask[i]) F[i].copy(W[i]);
+      if (mask[ri]) root.copy(this.procRoot);
+    }
+    // A glance at the player: the head (and a little the neck) turn.
+    const look = h.lookY || 0;
+    const hi = tpl.headIndex ?? (tpl.headIndex = info.findIndex((i) => i.name === 'Bip01_Head'));
+    const ni = tpl.neckIndex ?? (tpl.neckIndex = info.findIndex((i) => i.name === 'Bip01_Neck'));
+    const turn = Math.abs(look) > 0.01 && !(mask && hi >= 0 && mask[hi]);
+    if (turn && ni >= 0) F[ni].premultiply(_yaw.setFromAxisAngle(_up, look * 0.3));
+    if (turn && hi >= 0) F[hi].premultiply(_yaw.setFromAxisAngle(_up, look * (ni >= 0 ? 0.7 : 1)));
+    if (mask || turn) {
+      for (let i = 0; i < n; i++) {
+        const par = info[i].parent;
+        const own = (mask && mask[i]) || (turn && (i === hi || i === ni));
+        // Seam: below a part that changed hands, or beside the turned head
+        // under the neck (the shoulders), keep the captured rotation.
+        const seam = par >= 0 && ((mask && mask[par] && !mask[i]) || (turn && par === ni));
+        if (!own && !seam) continue;
+        const pw = info[i].parent >= 0 ? F[info[i].parent] : tpl.rootParentQ;
+        bones[i].quaternion.copy(_q2.copy(pw).invert().multiply(F[i]));
+      }
+      // Below a turned head or a masked part, the rest follow their parent
+      // as captured: their local rotations were not touched.
+    }
+  }
+
+  // Copy the procedural pose onto the skeleton.
+  computeProc(h) {
     const tpl = this.tpl, J = this.J;
     // Joint rotations in character space (the rig's root frame).
     const M = tpl.mirror;
@@ -289,10 +520,8 @@ export class AvatarRig {
       if (it.joint) fq(RP[i].copy(J[it.joint]));
       else if (it.parent >= 0) RP[i].copy(RP[it.parent]);
       else RP[i].identity();
-      // Wanted rotation in character space, then local to the parent bone.
+      // Wanted rotation in character space.
       W[i].copy(RP[i]).multiply(it.align).multiply(it.rest);
-      const pw = it.parent >= 0 ? W[it.parent] : tpl.rootParentQ;
-      bones[i].quaternion.copy(_q2.copy(pw).invert().multiply(W[i]));
     }
     // Pelvis: where the rig's hips are, at the avatar's own hip height.
     const body = h.body, hips = h.hips, k = this.k;
@@ -304,7 +533,16 @@ export class AvatarRig {
     _v.z += (flip ? -body.position.z : body.position.z) / k;
     // The root bone moves with the pelvis (biped skeleton).
     _v.sub(tpl.pelvisRestW).add(tpl.rootRestW);
-    bones[tpl.rootIndex].position.copy(_v.applyMatrix4(tpl.rootParentInv));
+    this.procRoot.copy(_v.applyMatrix4(tpl.rootParentInv));
+  }
+
+  writeProc() {
+    const tpl = this.tpl, info = tpl.info, W = this.W, bones = this.bones;
+    for (let i = 0; i < info.length; i++) {
+      const pw = info[i].parent >= 0 ? W[info[i].parent] : tpl.rootParentQ;
+      bones[i].quaternion.copy(_q2.copy(pw).invert().multiply(W[i]));
+    }
+    bones[tpl.rootIndex].position.copy(this.procRoot);
   }
 }
 

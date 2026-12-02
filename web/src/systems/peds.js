@@ -258,6 +258,7 @@ export class Ped {
     }
     this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, dt * 4);
     this.h.head.rotation.y += this.lookY;
+    this.h.lookY = this.lookY; // the avatar turns its head too (motion capture modes)
     this.sync();
   }
 

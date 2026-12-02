@@ -470,6 +470,8 @@ export class Humanoid {
   // speed m/s; state: 'idle' | 'walk' | 'run' | 'aim' | 'hands' | 'dead' | 'punch' | 'phone' | 'sit' | 'work' | 'crouch'
   // | 'lift' (dumbbell curls) | 'box' (jabs) | 'bench' (bench press, lying) | 'pullup' (hanging from a bar)
   animate(dt, speed, state, punchT = 0) {
+    // Read by the avatar (motion capture clips): what the game plays now.
+    this.animState = state; this.animSpeed = speed; this.animClock = (this.animClock || 0) + dt;
     const run = speed > 3.2;
     this.phase += dt * (run ? 11 : 7.5) * Math.min(1.4, Math.max(speed, 0.0) / (run ? 5.5 : 1.5));
     this.breath += dt * 1.6;
