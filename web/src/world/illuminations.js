@@ -67,7 +67,7 @@ const frag = `uniform float uK, uDay, uGlow;
     gl_FragColor = vec4(vCol * (a * vA), 1.0);
   }`;
 
-function pointsMaterial(size, twinkle, flicker, glow) {
+export function pointsMaterial(size, twinkle, flicker, glow) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uScale: { value: 900 }, uSize: { value: size }, uTime: { value: 0 },
@@ -79,7 +79,7 @@ function pointsMaterial(size, twinkle, flicker, glow) {
 }
 
 const size2 = new THREE.Vector2();
-function points(pos, col, seed, mat, size = null) {
+export function points(pos, col, seed, mat, size = null) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));

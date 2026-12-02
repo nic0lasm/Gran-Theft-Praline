@@ -40,6 +40,7 @@ import { buildIlluminations } from './illuminations.js';
 import { buildWindowDecor } from './windowDecor.js';
 import { buildDoorStickers } from './doorStickers.js';
 import { addAlarms } from './alarms.js';
+import { addShopLamps } from './shopLamps.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 import { CHAINS } from './chains.js';
@@ -302,6 +303,8 @@ export function buildRealShops(world, doors = [], own = []) {
   world.downpipes = addDownpipes(world, frames, walls, [...fronts, ...plan.doors, ...plan.extras], plan.numbers, plan.plates);
   // Alarm sirens high on a pier (alarms.js).
   world.alarms = addAlarms(frames, fronts, plan.numbers);
+  // Gooseneck lamps over the traditional fascias (shopLamps.js).
+  world.shopLamps = addShopLamps(frames, fronts, plan.plates);
 
   // Materials.
   const grain = stoneGrain();
@@ -333,6 +336,7 @@ export function buildRealShops(world, doors = [], own = []) {
     group.add(m);
   }
   group.add(entrances);
+  group.add(world.shopLamps.group);
   // The street's grime at the foot of the walls (footGrime.js).
   group.add(buildFootGrime(world, walls, fronts, plan.doors));
   // Roller shutters, down while the shop is shut, awnings out while it is
@@ -530,6 +534,7 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     box(frames, F, -h - 0.08, h + 0.08, 4.02, 4.16, 0, dFront + 0.1, wl);
     // Fascia face: the name in the middle, the plain wood each side.
     fascia(signs, F, f, -h + 0.06, h - 0.06, top + 0.05, 3.97, dFront + 0.01, A);
+    f.fasc = { u0: -h + 0.06, u1: h - 0.06, v0: top + 0.05, v1: 3.97, d: dFront + 0.01, base: [4.16, dFront + 0.06] };
   } else {
     // Stone surround: two piers and the lintel, the glazing set back.
     for (const [a, b] of [[-h, g0], [g1, h]]) box(frames, F, a, b, 0, top, 0, dFront, stone);
@@ -548,6 +553,7 @@ function buildFront(f, frames, rooms, glass, signs, A) {
       let lh = 0.5, lw = lh * asp;
       if (lw > w - 0.6) { lw = w - 0.6; lh = lw / asp; }
       face(signs, F, -lw / 2, lw / 2, 3.72 - lh / 2, 3.72 + lh / 2, dFront + 0.03, A.sUV(r.x, r.y, r.x + r.w, r.y + r.h));
+      f.fasc = { u0: -lw / 2, u1: lw / 2, v0: 3.72 - lh / 2, v1: 3.72 + lh / 2, d: dFront + 0.03, base: [4.02, dFront] };
     }
   }
 
