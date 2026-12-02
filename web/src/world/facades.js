@@ -48,25 +48,41 @@ export function makeFacade(style, seed) {
     gr.addColorStop(1, dark ? 'rgba(90,75,60,0)' : 'rgba(255,252,245,0)');
     g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  // Fine grain (sand in the render, tooling marks in the stone).
-  for (let i = 0; i < W * H * 0.05; i++) {
-    const v = rng() < 0.5 ? 0 : 255;
-    g.fillStyle = `rgba(${v},${v},${v},${0.03 + rng() * 0.05})`;
-    g.fillRect(rng() * W, rng() * H, 1, 1);
-  }
-  for (let i = 0; i < W * H * 0.01; i++) relief(rng() * W, rng() * H, 1.5, 1.5, 0.42 + rng() * 0.16);
+  // The surface itself: tileable noise at three scales lifts and sinks the
+  // relief a little (a dressed block is never quite flat, the sand of a
+  // render catches the light) and shades the colour with it.
+  surface(g, hx, W, H, style, rng);
 
   if (style === 0) {
-    // Ashlar courses (0.64 m) with staggered joints.
-    for (let y = 0, row = 0; y < H; y += fh / 5, row++) {
-      g.fillStyle = 'rgba(120,100,80,0.22)'; g.fillRect(0, y, W, 1.4);
-      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(0, y + 1.4, W, 1);
-      relief(0, y, W, 1.4, 0.28);
-      for (let x = (row % 2) * 52 + rng() * 10; x < W; x += 104) { g.fillStyle = 'rgba(120,100,80,0.16)'; g.fillRect(x, y, 1.2, fh / 5); relief(x, y, 1.2, fh / 5, 0.32); }
+    // Ashlar: courses of 0.64 m, blocks of 1 to 1.5 m in stretcher bond, each
+    // a slightly different shade, with fine joints: a soft V in the relief and
+    // a faint line of the grime they hold.
+    const ch = fh / 5;
+    const wrap = (ctx, x, y, w, h) => {
+      x = ((x % W) + W) % W;
+      for (const oy of y + h > H ? [0, -H] : [0]) { ctx.fillRect(x, y + oy, w, h); if (x + w > W) ctx.fillRect(x - W, y + oy, w, h); }
+    };
+    for (let row = 0; row < 5 * FLOORS; row++) {
+      const y = row * ch + 4;
+      const n = Math.round(W / 62), lens = [];
+      let sum = 0;
+      for (let k = 0; k < n; k++) { const l = 0.8 + rng() * 0.45; lens.push(l); sum += l; }
+      let x = rng() * W;
+      for (let k = 0; k < n; k++) {
+        const l = (lens[k] * W) / sum, t = (rng() - 0.5) * 0.08;
+        g.fillStyle = t < 0 ? `rgba(105,88,70,${-t})` : `rgba(255,252,244,${t})`;
+        wrap(g, x, y, l, ch);
+        g.fillStyle = 'rgba(112,96,78,0.11)'; wrap(g, x, y, 1, ch);
+        hx.fillStyle = gray(0.47); wrap(hx, x - 1, y, 3, ch);
+        hx.fillStyle = gray(0.42); wrap(hx, x, y, 1, ch);
+        x += l;
+      }
+      g.fillStyle = 'rgba(112,96,78,0.13)'; g.fillRect(0, y, W, 1);
+      relief(0, y - 1, W, 3, 0.47); relief(0, y, W, 1, 0.41);
     }
   } else if (style === 2) {
     // Rusticated joints and pilasters between the bays.
-    for (let y = 0; y < H; y += fh / 6) { g.fillStyle = 'rgba(130,110,85,0.18)'; g.fillRect(0, y, W, 1.4); relief(0, y, W, 1.4, 0.3); }
+    for (let y = 4; y < H; y += fh / 6) { g.fillStyle = 'rgba(130,110,85,0.18)'; g.fillRect(0, y, W, 1.4); relief(0, y - 1.5, W, 4.4, 0.42); relief(0, y, W, 1.4, 0.3); }
     for (let b = 0; b <= BAYS; b++) {
       const x = b * PX;
       both(x - 12, 0, 24, H, 'rgba(255,253,248,0.35)', 0.68, 0.8);
@@ -91,6 +107,7 @@ export function makeFacade(style, seed) {
       const x0 = b * PX;
       let ww, wh, wy;
       if (style === 2) { ww = PX * 0.4; wh = fh * (attic ? 0.5 : 0.7); wy = y0 + fh * (attic ? 0.3 : 0.12); }
+      else if (style === 0) { ww = PX * 0.4; wh = fh * 0.65; wy = y0 + fh * 0.13; } // tall French windows
       else { ww = PX * 0.42; wh = fh * 0.62; wy = y0 + fh * 0.16; }
       const wx = x0 + (PX - ww) / 2;
       paintWindow({ g, ex, mx, see, relief, rough, both, rng, style, f, attic, wx, wy, ww, wh, fh });
@@ -256,6 +273,43 @@ function paintWindow(o) {
     // Light through the slats of a closed shutter at night.
     if (lit && closed === 1) { ex.fillStyle = shade(warm, 0.7); for (let k = wy + 3; k < wy + wh; k += 4) ex.fillRect(wx + 2, k, ww - 4, 1); }
   }
+}
+
+// Tileable value noise in [-1, 1] on a wrapping lattice of `cell` pixels.
+function tileNoise(W, H, cell, rng) {
+  const nx = W / cell, ny = H / cell, lat = new Float32Array(nx * ny), out = new Float32Array(W * H);
+  for (let i = 0; i < lat.length; i++) lat[i] = rng() * 2 - 1;
+  for (let y = 0; y < H; y++) {
+    const fy = y / cell, iy = Math.floor(fy), ty = fy - iy, sy = ty * ty * (3 - 2 * ty);
+    const r0 = (iy % ny) * nx, r1 = ((iy + 1) % ny) * nx;
+    for (let x = 0; x < W; x++) {
+      const fx = x / cell, ix = Math.floor(fx), tx = fx - ix, sx = tx * tx * (3 - 2 * tx);
+      const c0 = ix % nx, c1 = (ix + 1) % nx;
+      const a = lat[r0 + c0] + (lat[r0 + c1] - lat[r0 + c0]) * sx;
+      const b = lat[r1 + c0] + (lat[r1 + c1] - lat[r1 + c0]) * sx;
+      out[y * W + x] = a + (b - a) * sy;
+    }
+  }
+  return out;
+}
+
+// Wall surface: relief (grey, 0.5 flat) and colour shading from the same
+// noise, smooth for dressed stone, sandier for the rendered walls.
+function surface(g, hx, W, H, style, rng) {
+  const big = tileNoise(W, H, 64, rng), mid = tileNoise(W, H, 16, rng), fine = tileNoise(W, H, 4, rng);
+  const render = style === 1;
+  const [hb, hm, hf, hw] = render ? [0.04, 0.02, 0.018, 0.012] : [0.04, 0.012, 0.005, 0.004];
+  const [cb, cm, cf, cw] = render ? [0.025, 0.02, 0.025, 0.05] : [0.02, 0.014, 0.01, 0.02];
+  const hd = hx.getImageData(0, 0, W, H), cd = g.getImageData(0, 0, W, H);
+  const h = hd.data, c = cd.data;
+  for (let i = 0, o = 0; i < W * H; i++, o += 4) {
+    const w = rng() - 0.5;
+    const v = 0.5 + hb * big[i] + hm * mid[i] + hf * fine[i] + hw * w;
+    h[o] = h[o + 1] = h[o + 2] = Math.round(v * 255);
+    const k = 1 + cb * big[i] + cm * mid[i] + cf * fine[i] + cw * w;
+    c[o] = Math.min(255, c[o] * k); c[o + 1] = Math.min(255, c[o + 1] * k); c[o + 2] = Math.min(255, c[o + 2] * k);
+  }
+  hx.putImageData(hd, 0, 0); g.putImageData(cd, 0, 0);
 }
 
 function shade(hex, f) {

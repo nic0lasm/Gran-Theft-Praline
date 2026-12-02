@@ -102,10 +102,12 @@ export function applyWindowRooms(material, bays, floors) {
             if (hitF) { col = fc; h = f; t = tc; }
           }
           // Light: daylight from the window falls off with depth; corners darken.
+          // A room gets a few percent of the light on the facade outside, so
+          // from the street it reads dark behind the glass, as in a photograph.
           float depth = h.z / S.z;
           vec3 e = min(h, S - h);
           float ao = 0.55 + 0.45 * smoothstep(0.0, 0.6, min(min(e.x, e.y), S.z - h.z + 1.0));
-          float dayLight = (0.62 - 0.34 * depth) * ao;
+          float dayLight = (0.62 - 0.34 * depth) * ao * 0.3;
           vec3 room = col * dayLight * uRoomDay;
           // Lit rooms at night: the emissive map says which; give the glow the room's shape.
           float lamp = 1.0 / (1.0 + 0.5 * dot(h - vec3(S.x * 0.5, S.y - 0.6, S.z * 0.5), h - vec3(S.x * 0.5, S.y - 0.6, S.z * 0.5)));
