@@ -151,10 +151,12 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
       } else if (t === T.OPEN || t === T.OBST) {
         // Granite slabs, each its own shade (some stained), joints, and a
         // stone curb next to the road.
+        // (The slabs themselves are drawn by the ground shader, which also
+        // turns ordinary sidewalks into asphalt: here only a faint shading,
+        // no 1 m joints that would not match them.)
         const sh = ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0) % 1000 / 1000;
-        const k = (sh - 0.5) * 20 - (sh > 0.97 ? 22 : 0);
+        const k = (sh - 0.5) * 6;
         r += k; g += k; b += k * 0.95;
-        if (fx < 0.12 || fz < 0.12) { r -= 16; g -= 16; b -= 16; }
         // (The granite curb is drawn by the ground shader: groundDetail.js.)
       } else if (t === T.PLAZA) {
         // Gravel.

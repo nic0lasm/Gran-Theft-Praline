@@ -311,10 +311,31 @@ export function applyGroundDetail(material, grid, T) {
         // Wear and grime, near and far: no two metres of street alike.
         float gdMacro = gdNoise(vGWorld.xz * 0.045) * 0.5 + gdNoise(vGWorld.xz * 0.16 + 5.0) * 0.3 + gdNoise(vGWorld.xz * 0.7 + 9.0) * 0.2;
         diffuseColor.rgb *= mix(0.84, 1.1, gdMacro) * mix(vec3(1.025, 1.0, 0.955), vec3(0.97, 0.99, 1.03), gdNoise(vGWorld.xz * 0.03 + 21.0));
-        float gdRough = 0.0, gdIron = 0.0, gdFine = 0.0, gdGN = 1.0;
+        float gdRough = 0.0, gdIron = 0.0, gdFine = 0.0, gdGN = 1.0, gdAsph = 0.0;
+        vec2 gdTilt = vec2(0.0);
         if (gdK > 0.5 && gdK < 1.5) {
-          // Sidewalk: rain-splashed grime along the walls, chewing gum, stains.
-          diffuseColor.rgb *= 0.86;
+          // Lyon's ordinary sidewalks (under ~5 m from wall to curb) are
+          // poured asphalt with patched repairs; pedestrian streets and
+          // squares keep their stone slabs, each its own shade and set a
+          // little out of level (the tile repeats, the slabs do not).
+          gdAsph = (1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y)) * step(-0.3, gdD.x);
+          if (gdAsph > 0.0) {
+            vec3 ac = gdSample(tDetail, vGWorld.xz, 0.0, 3.2).rgb;
+            float rep = smoothstep(0.6, 0.62, gdNoise(vGWorld.xz * 0.3 + 77.0)) - 0.6 * smoothstep(0.66, 0.68, gdNoise(vGWorld.xz * 0.21 + 31.0));
+            vec3 asph = vec3(0.1, 0.099, 0.096) * mix(vec3(1.0), ac * 2.0, gdFade * 0.85) * mix(0.86, 1.08, gdMacro) * (1.0 + 0.12 * rep);
+            diffuseColor.rgb = mix(diffuseColor.rgb, asph, gdAsph);
+          }
+          if (gdAsph < 1.0) {
+            vec2 uv = vGWorld.xz / 2.2, a = fract(uv) * 0.96 + 0.02;
+            float j = floor((1.0 - a.y) * 8.0);
+            vec2 sid = floor(uv) * 37.0 + vec2(floor(a.x * 4.0 - mod(j, 2.0) * 0.5), j);
+            float sh = gdHash(sid + 0.5), sw = gdHash(sid + 7.1);
+            diffuseColor.rgb *= mix(vec3(1.0), (0.9 + 0.2 * sh) * mix(vec3(1.03, 1.0, 0.96), vec3(0.97, 0.99, 1.03), sw), (1.0 - gdAsph) * gdFade);
+            gdTilt = (vec2(gdHash(sid + 3.3), gdHash(sid + 4.4)) - 0.5) * 0.09 * (1.0 - gdAsph);
+            gdRough += (sh - 0.5) * 0.08 * (1.0 - gdAsph);
+          }
+          // Rain-splashed grime along the walls, chewing gum, stains.
+          diffuseColor.rgb *= mix(0.86, 1.0, gdAsph);
           float base = smoothstep(1.6, 0.05, gdD.x) * (0.55 + 0.45 * gdNoise(vGWorld.xz * 1.3));
           diffuseColor.rgb *= 1.0 - 0.3 * base;
           float gum = step(0.988, gdHash(floor(vGWorld.xz * 7.0))) * gdFade;
@@ -322,9 +343,9 @@ export function applyGroundDetail(material, grid, T) {
           float stain = smoothstep(0.7, 0.8, gdNoise(vGWorld.xz * 0.33 + 3.3));
           diffuseColor.rgb *= 1.0 - 0.16 * stain;
           gdRough -= 0.12 * stain;
-          // The granite curb: pale, smooth, a dark joint every metre or so.
-          float curb = smoothstep(0.38, 0.3, gdD.y) * step(0.0, gdD.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.295, 0.28) * (0.85 + 0.3 * gdMacro) * (fract(dot(vGWorld.xz, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
+          // The granite curb: grey, smooth, a dark joint every metre or so.
+          float curb = smoothstep(0.27, 0.21, gdD.y) * step(0.0, gdD.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.226, 0.215) * (0.85 + 0.3 * gdMacro) * (fract(dot(vGWorld.xz, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
           // Red grit kicked out of the gravel onto the paving next to it.
           float pe = (texture2D(tDist, (vGWorld.xz - uGridMin) / uGridSize).b - 0.5) * 16.0;
           if (pe > -1.5) {
@@ -423,8 +444,8 @@ export function applyGroundDetail(material, grid, T) {
           // Granite edging where the gravel meets the paving, a curb along the road.
           float edging = step(0.0, pe) * smoothstep(0.17, 0.13, pe);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.255, 0.245) * (0.85 + 0.3 * gdMacro), edging * 0.9);
-          float curb = smoothstep(0.38, 0.3, gdD.y) * step(0.0, gdD.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.295, 0.28) * (0.85 + 0.3 * gdMacro) * (fract(dot(w, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
+          float curb = smoothstep(0.27, 0.21, gdD.y) * step(0.0, gdD.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.226, 0.215) * (0.85 + 0.3 * gdMacro) * (fract(dot(w, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
           gdGN *= 1.0 - max(edging, curb) * 0.7;
         }
         // Cast-iron grate round each street tree (sidewalks and squares).
@@ -470,7 +491,9 @@ export function applyGroundDetail(material, grid, T) {
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
           if (gdFine > 0.0) gdN.xy += (gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
+          if (gdAsph > 0.0) gdN = mix(gdN, gdSample(tDetailN, vGWorld.xz, 0.0, 3.2).xyz * 2.0 - 1.0, gdAsph * 0.8);
           gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN;
+          gdN.xy += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
           if (uRain > 0.01 && gdW > 0.05) {
             vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade;
@@ -480,7 +503,7 @@ export function applyGroundDetail(material, grid, T) {
           normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = gdK < 0.5 ? 0.82 : gdK < 1.5 ? 0.72 : 0.95;
+        roughnessFactor = gdK < 0.5 ? 0.82 : gdK < 1.5 ? mix(0.72, 0.86, gdAsph) : 0.95;
         roughnessFactor += (gdC.r - 0.5) * 0.3 * gdFade + gdRough;
         roughnessFactor = mix(roughnessFactor, 0.5, gdIron);
         roughnessFactor = mix(roughnessFactor, gdK > 2.5 ? 0.7 : 0.3 + (gdC.r - 0.5) * 0.2, gdW);
