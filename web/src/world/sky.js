@@ -116,8 +116,7 @@ export class Sky {
     const sunCol = new THREE.Color(1, 0.55, 0.28).lerp(new THREE.Color(1, 0.84, 0.62), clamp(high * 2.2, 0, 1)).lerp(new THREE.Color(1, 0.97, 0.92), clamp(high * 1.6 - 0.6, 0, 1));
     this.sun.color.copy(sunCol);
     const oc = this.overcast;
-    // A clear sky gives the shade about a quarter of the sunlit light, as in
-    // a photograph; clouds turn the sun into a soft, even light.
+    // Clouds turn the sun into a soft, even light.
     this.sun.intensity = 3.3 * day * (1 - 0.85 * oc);
     const fx = focus.x, fz = focus.z;
     this.sun.position.set(fx + dir.x * 200, Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
@@ -152,8 +151,12 @@ export class Sky {
     this.dome.position.set(fx, 0, fz);
 
     // At night the streets bounce the sodium lamps back up: a warm glow from below.
-    this.hemi.intensity = lerp(0.38 + 0.12 * oc, lerp(0.28, 1.0, oc), day) + this.flash * 1.8;
-    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xbcd4ff), day)).lerp(new THREE.Color(0xa88e74).lerp(new THREE.Color(0x9aa3ad), day).multiplyScalar(lerp(0.45, 1, day)), oc * 0.7);
+    // By day the fill is the sky plus the light thrown back by the sunlit
+    // facades and pavement round a street: barely cool, and with the sky
+    // probe it gives open shade about a sixth of the sunlit light (measured
+    // on the Bellecour slabs at 15h; it was 7 %, navy and murky).
+    this.hemi.intensity = lerp(0.38 + 0.12 * oc, lerp(0.75, 1.0, oc), day) + this.flash * 1.8;
+    this.hemi.color.copy(new THREE.Color(0x3a4a78).lerp(new THREE.Color(0xdce5f2), day)).lerp(new THREE.Color(0xa88e74).lerp(new THREE.Color(0x9aa3ad), day).multiplyScalar(lerp(0.45, 1, day)), oc * 0.7);
     // Light bounced up from the sunlit street: warm and as bright as the sun is.
     this.hemi.groundColor.copy(new THREE.Color(0x4a3524).lerp(new THREE.Color(0x8a7a66), day)).lerp(new THREE.Color(0xd8b48c).multiply(sunCol), day * (1 - oc) * 0.6);
     this.fog.color.copy(hor);
