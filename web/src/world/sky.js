@@ -153,7 +153,7 @@ export class Sky {
     // Aerial perspective: the haze starts close and builds slowly, so the
     // far end of a street and the Fourvière hill fade into blue.
     this.fog.near = lerp(lerp(60, 70, day), 25, this.rain * 0.9);
-    this.fog.far = lerp(lerp(1100, 2100, day), 700, this.rain * 0.85);
+    this.fog.far = lerp(lerp(1100, 2100, day), 480, this.rain * 0.85);
     this.day = day;
     return { day, night: this.night, golden };
   }

@@ -26,8 +26,8 @@ const NEXT = {
 export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage']];
 const MODE_KEY = 'gran-theft-praline-weather';
 
-const RAIN_DROPS = 14000, RAIN_BOX = 40, RAIN_H = 24;
-const SPLASHES = 900, SPLASH_BOX = 18;
+const RAIN_DROPS = 22000, RAIN_BOX = 40, RAIN_H = 24;
+const SPLASHES = 1600, SPLASH_BOX = 18;
 const SPRAY = 400;
 
 function rainMesh() {
@@ -51,10 +51,14 @@ function rainMesh() {
     uniforms: {
       uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uAmount: { value: 0 },
       uWind: { value: new THREE.Vector2() }, uColor: { value: new THREE.Color() }, uOpacity: { value: 0.3 },
+      // The street lamps lit for real at night (render/nightLights.js):
+      // drops falling through their light shine.
+      uLive: GROUND_FX.uLive, uLampK: { value: 0 }, uScale: { value: 500 },
     },
     vertexShader: `attribute vec4 aSeed; attribute vec2 aCorner;
       uniform vec3 uCam; uniform float uTime; uniform float uAmount; uniform vec2 uWind;
-      varying float vA; varying float vSide;
+      uniform vec3 uLive[4]; uniform float uLampK; uniform float uScale;
+      varying float vA; varying float vSide; varying float vLamp;
       void main() {
         float on = step(aSeed.w, uAmount);
         float sp = 8.5 + fract(aSeed.w * 7.31) * 3.5;
@@ -63,25 +67,78 @@ function rainMesh() {
         vec2 slant = uWind / sp;
         vec2 p = aSeed.xy * ${RAIN_BOX.toFixed(1)} - slant * y;
         p += ${RAIN_BOX.toFixed(1)} * floor((uCam.xz - p) / ${RAIN_BOX.toFixed(1)} + 0.5);
-        float len = 0.55 + fract(aSeed.z * 5.7) * 0.4;
+        float len = 0.3 + fract(aSeed.z * 5.7) * 0.3;
         vec3 top = vec3(p.x, y, p.y);
         vec3 bot = top + vec3(slant.x * len, -len, slant.y * len);
         vec4 vt = viewMatrix * vec4(top, 1.0), vb = viewMatrix * vec4(bot, 1.0);
         vec4 v = mix(vt, vb, aCorner.y);
         vec2 dir = normalize(vb.xy - vt.xy + vec2(1e-5, 0.0));
-        v.xy += vec2(-dir.y, dir.x) * aCorner.x * 0.008;
+        // About 5 mm wide, but never thinner than a pixel (fainter instead).
+        float wPx = max(0.005, 1.1 * max(-v.z, 0.1) / uScale);
+        v.xy += vec2(-dir.y, dir.x) * aCorner.x * wPx;
         gl_Position = projectionMatrix * v;
         float d = length(p - uCam.xz);
-        vA = on * (1.0 - smoothstep(${(RAIN_BOX * 0.3).toFixed(1)}, ${(RAIN_BOX * 0.5).toFixed(1)}, d)) * smoothstep(0.8, 2.2, -v.z) * mix(0.2, 1.0, aCorner.y);
+        float lamp = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec3 L = uLive[i];
+          float r = length(vec3(p.x - L.x, (y - 5.5) * 0.7, p.y - L.y));
+          lamp += L.z * pow(max(0.0, 1.0 - r / 8.0), 1.5);
+        }
+        vLamp = lamp * uLampK;
+        vA = mix(1.0, 0.005 / wPx, 0.6) * on * (1.0 - smoothstep(${(RAIN_BOX * 0.3).toFixed(1)}, ${(RAIN_BOX * 0.5).toFixed(1)}, d)) * smoothstep(0.8, 2.2, -v.z) * mix(0.2, 1.0, aCorner.y);
         vSide = aCorner.x;
       }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA; varying float vSide;
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA; varying float vSide; varying float vLamp;
       void main() {
-        float a = vA * uOpacity * (1.0 - vSide * vSide);
+        float a = vA * uOpacity * (1.0 - vSide * vSide) * (1.0 + vLamp * 4.0);
         if (a < 0.003) discard;
-        gl_FragColor = vec4(uColor, a);
+        gl_FragColor = vec4(uColor + vec3(1.0, 0.78, 0.5) * vLamp * 2.6, min(a, 0.9));
       }`,
     transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
+  });
+  const m = new THREE.Mesh(g, mat);
+  m.frustumCulled = false;
+  m.renderOrder = 5;
+  m.userData.noAO = true;
+  return m;
+}
+
+// Rain further away: drops too far and too thin to draw one by one blur
+// into grey curtains. Two open cylinders round the camera (9 and 20 m)
+// carry columns of falling streaks; the city in front hides them (depth
+// test), so the rain shows between the buildings and in the open.
+function rainCurtain(radius, cols) {
+  const g = new THREE.CylinderGeometry(radius, radius, 34, 64, 1, true);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uAmount: { value: 0 }, uColor: { value: new THREE.Color() }, uOpacity: { value: 0.1 } },
+    vertexShader: `varying vec2 vUv; varying float vY;
+      void main() {
+        vUv = uv; vY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `uniform float uTime; uniform float uAmount; uniform vec3 uColor; uniform float uOpacity;
+      varying vec2 vUv; varying float vY;
+      float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+      void main() {
+        float c = vUv.x * ${cols.toFixed(1)};
+        float a = 0.0;
+        for (int k = 0; k < 2; k++) {
+          float cc = c * (k == 0 ? 1.0 : 1.618) + float(k) * 0.37;
+          float id = floor(cc), f = fract(cc);
+          float sp = 0.9 + h(id + float(k) * 31.0) * 0.5;
+          float v = vUv.y * 9.0 + uTime * sp * 2.6 + h(id * 1.7 + float(k)) * 9.0;
+          float seg = fract(v), row = floor(v);
+          float on = step(h(id * 3.1 + row * 7.7 + float(k) * 5.0), uAmount * 0.85);
+          float streak = smoothstep(0.0, 0.08, seg) * smoothstep(0.32, 0.12, seg);
+          float w = fwidth(cc);
+          float col = smoothstep(0.5 * w + 0.06, 0.0, abs(f - 0.5)) * min(1.0, 0.12 / max(w, 1e-4));
+          a += on * streak * col;
+        }
+        a *= uOpacity * smoothstep(-17.0, -9.0, vY) * smoothstep(17.0, 6.0, vY);
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uColor, a);
+      }`,
+    transparent: true, depthWrite: false, fog: false, side: THREE.BackSide,
   });
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;
@@ -112,7 +169,7 @@ function splashPoints() {
         p += ${SPLASH_BOX.toFixed(1)} * floor((uCam.xz - p) / ${SPLASH_BOX.toFixed(1)} + 0.5);
         vec4 mv = viewMatrix * vec4(p.x, 0.03, p.y, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = 0.3 * uScale / max(-mv.z, 0.5);
+        gl_PointSize = min(72.0, 0.36 * uScale / max(-mv.z, 0.5));
         vT = t;
         vA = step(fract(aSeed.z * 13.1), uAmount) * (1.0 - smoothstep(${(SPLASH_BOX * 0.3).toFixed(1)}, ${(SPLASH_BOX * 0.5).toFixed(1)}, length(p - uCam.xz)));
       }`,
@@ -123,7 +180,7 @@ function splashPoints() {
         float ring = smoothstep(0.045, 0.0, abs(length(uv * vec2(1.0, 3.2)) - r)) * (1.0 - vT);
         float h = 0.75 * vT - 1.1 * vT * vT;
         float drop = smoothstep(0.035, 0.0, length(uv + vec2(0.0, h))) * step(vT, 0.65);
-        float a = (ring * 0.8 + drop) * vA * 0.55;
+        float a = (ring * 0.9 + drop) * vA * 0.7;
         if (a < 0.01) discard;
         gl_FragColor = vec4(uColor, a);
       }`,
@@ -185,8 +242,10 @@ export class WeatherSystem {
     this.sprayLife = new Float32Array(SPRAY);
     this.sprayVel = new Float32Array(SPRAY * 3);
     this.sprayI = 0;
-    game.scene.add(this.rainMesh, this.splashes, this.spray);
+    this.curtains = [rainCurtain(9, 900), rainCurtain(20, 1500)];
+    game.scene.add(this.rainMesh, this.splashes, this.spray, ...this.curtains);
     this.rainMesh.visible = this.splashes.visible = false;
+    for (const c of this.curtains) c.visible = false;
   }
 
   setMode(mode, quiet = false) {
@@ -276,6 +335,9 @@ export class WeatherSystem {
     const lit = lerp(0.13, 0.62, day) * (1 - 0.25 * this.overcast) + this.flash * 0.8;
     const show = this.rain > 0.01 && !g.interior;
     this.rainMesh.visible = this.splashes.visible = show;
+    // The far curtains are dropped on the lowest quality.
+    const curtains = show && g.gfx.quality !== 'basse';
+    for (const c of this.curtains) c.visible = curtains;
     const scale = g.renderer.domElement.height / (2 * Math.tan((g.camera.fov * Math.PI) / 360));
     if (show) {
       this.windA += dt * 0.02;
@@ -285,9 +347,20 @@ export class WeatherSystem {
       u.uTime.value = this.time;
       u.uAmount.value = clamp(this.rain * 1.1, 0, 1);
       u.uWind.value.set(Math.cos(this.windA) * wind, Math.sin(this.windA) * wind);
-      // Streaks catch the light: brighter than what is behind them.
-      u.uColor.value.setRGB(lit * 2.1, lit * 2.2, lit * 2.4);
-      u.uOpacity.value = 0.26 + 0.2 * this.rain;
+      // Streaks catch the light: a little brighter than what is behind them,
+      // and shining where they fall through a street lamp's light.
+      u.uColor.value.setRGB(lit * 1.8, lit * 1.9, lit * 2.05);
+      u.uOpacity.value = 0.17 + 0.15 * this.rain;
+      u.uLampK.value = sky.night;
+      u.uScale.value = scale;
+      this.curtains.forEach((c, i) => {
+        c.position.set(cam.x, cam.y, cam.z);
+        const cu = c.material.uniforms;
+        cu.uTime.value = this.time;
+        cu.uAmount.value = clamp(this.rain * 1.1, 0, 1);
+        cu.uColor.value.setRGB(lit * 1.7, lit * 1.8, lit * 1.95);
+        cu.uOpacity.value = (i === 0 ? 0.2 : 0.15) * clamp(this.rain * 1.4, 0, 1);
+      });
       const s = this.splashes.material.uniforms;
       s.uCam.value.copy(cam);
       s.uTime.value = this.time;
