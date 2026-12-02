@@ -19,7 +19,9 @@ window display painted behind the glass, b a brand of web/src/world/brands.js
 (or ""), x z the middle of the front on the wall, nx nz the wall's outward
 normal, w the width, e where the door is along the front (metres from the
 middle, along the tangent nz, -nx), h its OpenStreetMap opening hours when
-known. Game frame: the slice's own, x east,
+known, t when it has a terrace in OpenStreetMap (osm_terrasses.json next to
+osm.json): its depth in metres, 0 when unknown. Game frame: the slice's own,
+x east,
 z south, from Lambert 93 (842664.55, 6519772.65), that is x_game =
 x_real - 166.55 and z_game = z_real - 36.35 from the real-city frame.
 
@@ -30,6 +32,7 @@ Needs numpy.
 
 import argparse
 import json
+import os
 import struct
 
 import numpy as np
@@ -166,9 +169,19 @@ def main():
     ap.add_argument('--osm', required=True, help='osm.json of web_export.py (Presqu\'île zone)')
     ap.add_argument('--glb', default=GLB)
     ap.add_argument('--out', default=OUT)
+    ap.add_argument('--terraces', help="osm_terrasses.json of the zone (default: next to --osm, when there)")
     args = ap.parse_args()
 
     src = json.load(open(args.osm, encoding='utf-8'))
+    # Terraces mapped in OpenStreetMap: the places that declare one (by their
+    # OSM id, with the depth of their estimated outline) and the few real
+    # outlines (by name, the depth measured out from the wall).
+    tpath = args.terraces or os.path.join(os.path.dirname(args.osm), 'osm_terrasses.json')
+    terr = json.load(open(tpath, encoding='utf-8')) if os.path.exists(tpath) else {'declarees': [], 'emprises': []}
+    declared = {t['osm']: t for t in terr.get('declarees', [])}
+    outlines = {}
+    for t in terr.get('emprises', []):
+        outlines.setdefault((t.get('nom') or '').strip().lower(), []).append(np.array(t['contour'], dtype=float) + [DX, DZ])
     walls = read_glb_walls(args.glb)
     cand = []
     for c in src['commerces']:
@@ -232,6 +245,13 @@ def main():
         }
         if s['c'].get('horaires'):
             front['h'] = s['c']['horaires']
+        t = declared.get(s['c'].get('osm'))
+        if t is not None:
+            front['t'] = round(float(t.get('profondeur') or 0), 2)
+        for pts in outlines.get(s['name'].lower(), []):
+            rel = pts - [front['x'], front['z']]
+            if np.hypot(*rel.mean(0)) < 25:
+                front['t'] = round(float(max(0.0, (rel @ [nx, nz]).max())), 2)
         fronts.append(front)
     fronts.sort(key=lambda f: (f['z'], f['x']))
     out = {

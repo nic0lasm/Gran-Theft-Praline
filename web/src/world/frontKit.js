@@ -83,12 +83,20 @@ export function makeCanvas(w, h) {
   return c;
 }
 
-// Shelf packer: rectangles in rows on a canvas 2048 wide.
+// Shelf packer: rectangles in rows on a canvas 2048 wide. The canvas grows
+// when a row would fall off its bottom (what is painted stays; the context
+// is kept, its state reset, so paint after taking).
 export class Shelf {
   constructor(w, h, pad = 6) { this.c = makeCanvas(w, h); this.g = this.c.getContext('2d'); this.w = w; this.x = 0; this.y = 0; this.row = 0; this.pad = pad; }
   take(w, h) {
     const p = this.pad;
     if (this.x + w + 2 * p > this.w) { this.x = 0; this.y += this.row; this.row = 0; }
+    if (this.y + h + 2 * p > this.c.height) {
+      const old = makeCanvas(this.w, this.c.height);
+      old.getContext('2d').drawImage(this.c, 0, 0);
+      this.c.height = Math.ceil((this.y + h + 2 * p) / 1024) * 1024;
+      this.g.drawImage(old, 0, 0);
+    }
     const r = { x: this.x + p, y: this.y + p, w, h };
     this.x += w + 2 * p; this.row = Math.max(this.row, h + 2 * p);
     return r;

@@ -8,7 +8,8 @@
 //   - a fascia with its real name, or letters straight on the stone;
 //   - shop windows with a display of its trade behind the glass, a door;
 //   - a striped awning over cafés and restaurants, a blade sign for the
-//     pharmacies, tobacconists and hotels.
+//     pharmacies, tobacconists and hotels, a projecting sign with its name
+//     on many of the others.
 // The glazing is cut out of the slice's ground-floor walls (the stone round
 // it is rebuilt here, see buildSliceGround, with the party walls that cross
 // a shop) and set back in the wall, with the shop behind it: floor, ceiling,
@@ -94,6 +95,57 @@ function paintBrand(sh, id) {
   sh.g.drawImage(c, 0, 0, 2, H, r.x - 4, r.y, 4, r.h);
   sh.g.drawImage(c, W - 2, 0, 2, H, r.x + r.w, r.y, 4, r.h);
   return r;
+}
+
+// Projecting signs ("enseignes drapeaux") with the shop's own name, on many
+// of the small shops: a square or a disc in the front's colours, a fine
+// border, the name on one or two lines (or the brand's sign).
+const FLAG_P = { bouchon: 0.8, cafe: 0.75, bread: 0.7, grocery: 0.55, chocolate: 0.6, salon: 0.6, books: 0.7, wine: 0.7, cheese: 0.7, flowers: 0.6, fastfood: 0.5, glasses: 0.55, jewels: 0.45, deco: 0.5, listings: 0.5, bank: 0.6 };
+const FLAG_PX = 96;
+function paintFlag(sh, f, rng) {
+  const g = sh.g, L = f.L, disc = !f.L.brand && rng() < 0.3;
+  let bg = L.bg, fg = L.fg;
+  if (!bg) [bg, fg] = rng.pick([['#1b1b1b', '#efe8da'], ['#efe8da', '#1b1b1b'], ['#1f2a44', '#efe8da'], ['#7a1f2b', '#f3e2b3']]);
+  const r = sh.take(FLAG_PX, FLAG_PX), cx = r.x + FLAG_PX / 2, cy = r.y + FLAG_PX / 2;
+  g.save();
+  g.beginPath();
+  if (disc) g.arc(cx, cy, FLAG_PX / 2 - 1, 0, Math.PI * 2);
+  else g.rect(r.x, r.y, FLAG_PX, FLAG_PX);
+  g.fillStyle = bg; g.fill();
+  if (!disc) { g.fillRect(r.x - 4, r.y - 4, FLAG_PX + 8, FLAG_PX + 8); } // bleed for the mip levels
+  g.clip();
+  if (L.brand) {
+    const W = 640, H = 120, c = makeCanvas(W, H);
+    BRANDS[f.b].sign(c.getContext('2d'), W, H);
+    const dw = FLAG_PX * 0.92, dh = (dw * H) / W;
+    g.drawImage(c, 0, 0, W, H, cx - dw / 2, cy - dh / 2, dw, dh);
+  } else {
+    g.strokeStyle = fg; g.lineWidth = 2;
+    if (disc) { g.beginPath(); g.arc(cx, cy, FLAG_PX / 2 - 7, 0, Math.PI * 2); g.stroke(); } else g.strokeRect(r.x + 6, r.y + 6, FLAG_PX - 12, FLAG_PX - 12);
+    // The name on one or two lines, as large as it fits.
+    const text = L.upper ? f.n.toUpperCase() : f.n, words = text.split(/\s+/);
+    g.font = (L.font || `600 #px ${SANS}`).replace('#', 30);
+    let lines = [text];
+    if (words.length > 1) {
+      let best = 1e9;
+      for (let k = 1; k < words.length; k++) {
+        const a = words.slice(0, k).join(' '), b = words.slice(k).join(' ');
+        const m = Math.max(g.measureText(a).width, g.measureText(b).width);
+        if (m < best) { best = m; lines = [a, b]; }
+      }
+    }
+    if (lines.length > 1 && g.measureText(text).width < g.measureText(lines[0]).width * 1.3) lines = [text];
+    const maxW = disc ? FLAG_PX * 0.68 : FLAG_PX * 0.8;
+    let size = 30;
+    for (; size > 9; size--) {
+      g.font = (L.font || `600 #px ${SANS}`).replace('#', size);
+      if (Math.max(...lines.map((l) => g.measureText(l).width)) <= maxW && size * 1.15 * lines.length <= FLAG_PX * 0.62) break;
+    }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((l, i) => g.fillText(l, cx, cy + (i - (lines.length - 1) / 2) * size * 1.15 + 1));
+  }
+  g.restore();
+  return { ...r, disc };
 }
 
 // Blade signs: a green cross, the tobacconist's "carotte", a hotel's upright.
@@ -199,6 +251,11 @@ export function buildRealShops(world, doors = [], own = []) {
     f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
   }
   const blades = { croix: paintBlade(sh, 'croix'), carotte: paintBlade(sh, 'carotte'), hotel: paintBlade(sh, 'hotel') };
+  for (const f of fronts) {
+    const rng = makeRng(hashString('drapeau' + f.n + f.x.toFixed(1)));
+    if (f.g === 'pharma' || f.g === 'press' || f.k === 'hotel' || f.w < 3.2) continue;
+    if (rng() < (FLAG_P[f.g] ?? 0.35)) f.flag = paintFlag(sh, f, rng);
+  }
   const SH = Math.ceil(sh.used / 64) * 64;
   const signCanvas = makeCanvas(2048, SH);
   signCanvas.getContext('2d').drawImage(sh.c, 0, 0);
@@ -547,14 +604,28 @@ function buildFront(f, frames, rooms, glass, signs, A) {
 
   // Blade sign, out from the wall at the end of the front.
   const blade = f.g === 'pharma' ? 'croix' : f.g === 'press' ? 'carotte' : f.k === 'hotel' ? 'hotel' : null;
+  const projecting = (r, bw, u, v0, dd0) => {
+    const bh = bw * (r.h / r.w), { P } = F, uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h), dd1 = dd0 + bw;
+    // Each face read from its own side: the wall on the left from one
+    // side, on the right from the other.
+    for (const [n, du, a, b] of [[F.T, 0.012, uv[2], uv[0]], [F.L, -0.012, uv[0], uv[2]]]) {
+      signs.quad([P(u + du, v0, dd0), P(u + du, v0, dd1), P(u + du, v0 + bh, dd1), P(u + du, v0 + bh, dd0)], n, [[a, uv[1]], [b, uv[1]], [b, uv[3]], [a, uv[3]]], [1, 1, 1]);
+    }
+    return bh;
+  };
   if (blade) {
     const r = A.blades[blade], bw = blade === 'croix' ? 0.75 : blade === 'carotte' ? 0.45 : 0.5;
-    const bh = bw * (r.h / r.w), u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55;
-    const { P } = F, uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h), dd0 = blade === 'hotel' ? 0.7 : 0.25, dd1 = dd0 + bw; // (a hotel's clears the balcony)
-    for (const [n, du] of [[F.T, 0.012], [F.L, -0.012]]) {
-      signs.quad([P(u + du, v0, dd0), P(u + du, v0, dd1), P(u + du, v0 + bh, dd1), P(u + du, v0 + bh, dd0)], n, [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]], [1, 1, 1]);
-    }
+    const u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55, dd0 = blade === 'hotel' ? 0.7 : 0.25; // (a hotel's clears the balcony)
+    const bh = projecting(r, bw, u, v0, dd0);
     box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
+  } else if (f.flag) {
+    // The name's own sign, at the end away from the door, hung from an iron
+    // bar fixed to the wall.
+    const side = f.e > 0 ? -1 : 1, u = side * (h - 0.3), v0 = 3.6, bw = 0.6, dd0 = 0.3;
+    const bh = projecting(f.flag, bw, u, v0, dd0), iron = C('#1e1e1e');
+    box(frames, F, u - 0.012, u + 0.012, v0 + bh + 0.02, v0 + bh + 0.045, 0, dd0 + bw + 0.04, iron);
+    box(frames, F, u - 0.03, u + 0.03, v0 + bh - 0.1, v0 + bh + 0.08, 0, 0.05, iron);
+    for (const k of [0.15, 0.85]) box(frames, F, u - 0.006, u + 0.006, v0 + bh, v0 + bh + 0.02, dd0 + bw * k - 0.006, dd0 + bw * k + 0.006, iron);
   }
 
   // The roller shutter and its rails (the game's own shops have none).

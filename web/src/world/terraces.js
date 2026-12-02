@@ -16,7 +16,7 @@ import { T } from './grid.js';
 import { lin } from './frontKit.js';
 import { parseHours, usualHours, isTrading } from './openingHours.js';
 
-const TRADES = new Set(['cafe', 'bouchon', 'fastfood']);
+const TRADES = new Set(['cafe', 'bouchon', 'fastfood']); // (without a terrace in OSM)
 const WEAVES = ['#a8322d', '#2f5d46', '#2a4a7a', '#c9b48a', '#2a2a2a', '#e2d6b8', '#7a1f2b'];
 const CANOPIES = ['#efe6d2', '#efe6d2', '#7a1f2b', '#2e5a3a', '#1f3550', '#2b2b2b'];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _y = new THREE.Vector3(0, 1, 0);
@@ -132,9 +132,13 @@ function plan(world, fronts) {
   const doors = world.entranceDoors || [];
   const out = [];
   for (const f of fronts) {
-    if (f.own || !TRADES.has(f.g) || f.k === 'hotel' || !f.open) continue;
+    // Those that declare a terrace in OpenStreetMap (osmShops.json "t": its
+    // depth when known) always have it; the other cafés and restaurants
+    // mostly do.
+    const declared = f.t !== undefined;
+    if (f.own || f.k === 'hotel' || !f.open || (!declared && !TRADES.has(f.g))) continue;
     const rng = makeRng(hashString('terrasse' + f.n + f.x.toFixed(1)));
-    if (rng() > 0.85) continue;
+    if (rng() > (declared ? 1 : 0.85)) continue;
     const tx = f.nz, tz = -f.nx;
     const P = (u, d) => [f.x + tx * u + f.nx * d, f.z + tz * u + f.nz * d];
     const h = f.w / 2;
@@ -150,10 +154,11 @@ function plan(world, fronts) {
     const avail = reach[Math.floor(reach.length / 2)];
     // A way kept clear for the passers-by: on the narrow pavements, one row
     // of tables, the chairs against the wall.
-    const D = Math.min(3.6, avail - 1.2);
-    if (D < 1.2) continue;
+    let D = Math.min(3.6, avail - 1.2);
+    if (declared && f.t > 0) D = Math.min(D, f.t + 0.2);
+    if (D < (declared ? 0.9 : 1.2)) continue;
     const style = D < 1.9 ? 'rang' : rng() < 0.55 ? 'vis' : 'rang';
-    const rows = D >= 2.9 ? [1.05, 2.3] : [1.0];
+    const rows = D >= 2.9 ? [1.05, 2.3] : [Math.max(0.8, Math.min(1.0, D - 0.2))];
     const step = style === 'vis' ? 1.6 : 1.3;
     const de = Math.max(-h + 0.8, Math.min(h - 0.8, f.e));
     const t = { f, week: parseHours(f.h) || usualHours(f.g), tables: [], chairs: [], parasols: [], winds: [], benches: [], cells: [] };
