@@ -11,13 +11,17 @@
 
 const BAY = 3.3, FLOOR = 3.2;
 
-export const ROOM_FX = { uRoomDay: { value: 1 } };
+// uRoomLit: share of the painted lights still on (it falls through the
+// night, see World.update); uRoomTime: seconds, for the televisions.
+export const ROOM_FX = { uRoomDay: { value: 1 }, uRoomLit: { value: 1 }, uRoomTime: { value: 0 } };
 
 export function applyWindowRooms(material, bays, floors) {
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     if (prev) prev(shader, renderer);
     shader.uniforms.uRoomDay = ROOM_FX.uRoomDay;
+    shader.uniforms.uRoomLit = ROOM_FX.uRoomLit;
+    shader.uniforms.uRoomTime = ROOM_FX.uRoomTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRoomPos;\nvarying vec3 vRoomNor;')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -28,11 +32,25 @@ export function applyWindowRooms(material, bays, floors) {
         varying vec3 vRoomPos;
         varying vec3 vRoomNor;
         uniform float uRoomDay;
+        uniform float uRoomLit;
+        uniform float uRoomTime;
         float roomHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         vec3 roomPick(float h, vec3 a, vec3 b, vec3 c, vec3 d) {
           return h < 0.25 ? a : h < 0.5 ? b : h < 0.75 ? c : d;
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        // Who is still up: the lit rooms of the painting go dark one by one
+        // as the night goes on, and each lamp has its own colour (warm bulbs,
+        // white LEDs, a few blue flickering televisions).
+        vec2 lc = floor(vMapUv * vec2(${bays.toFixed(1)}, ${floors.toFixed(1)})) + floor(vRoomPos.xz / 97.0) * 13.0 + normalize(vRoomNor).xz * 7.0;
+        float lk = roomHash(lc + 29.3);
+        float li = roomHash(lc + 41.9);
+        vec3 lamp = (lk < 0.45 ? vec3(1.0) : lk < 0.7 ? vec3(0.7, 0.9, 1.45) : lk < 0.88 ? vec3(1.15, 0.84, 0.52) : vec3(0.9, 1.0, 1.15))
+          * (0.16 + 1.05 * li * li); // a ceiling light, or a lamp at the back of the room
+        if (roomHash(lc + 37.1) < 0.09) lamp = vec3(0.6, 0.8, 1.4) * (0.72 + 0.28 * sin(uRoomTime * 9.0 + lk * 40.0) * sin(uRoomTime * 3.1 + lk * 17.0));
+        totalEmissiveRadiance *= step(roomHash(lc + 21.7), uRoomLit) * lamp;
+      }
       {
         float gm = texture2D(roughnessMap, vRoughnessMapUv).r;
         if (gm > 0.02) {

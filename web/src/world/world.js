@@ -39,6 +39,18 @@ const TINTS = ['#f4ece0', '#efe2cc', '#e9e2d8', '#f0dfca', '#f3e4c6', '#ebe6de',
 const OCHRES = [
   '#e8c07a', '#e3a98c', '#e8bfae', '#f0d79a', '#d99e6c', '#f2e8d2', '#dcd8d0', '#edb27a', '#e6cfaf', '#d9a58e',
 ].map(lin);
+// Share of the lit windows of the facades still lit at hour h: all of them
+// in the evening, fewer and fewer after 22 h, a few insomniacs at 3 h, the
+// early risers from 5 h.
+function litShare(h) {
+  const pts = [[0, 0.62], [2, 0.3], [5, 0.15], [6.5, 0.55], [8, 1], [22, 1], [24, 0.62]];
+  for (let i = 1; i < pts.length; i++) {
+    const [h0, a] = pts[i - 1], [h1, b] = pts[i];
+    if (h <= h1) return a + (b - a) * Math.max(0, (h - h0) / (h1 - h0));
+  }
+  return 1;
+}
+
 // Vertex colour of a building's upper floors.
 const wallTint = (info) => (info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint);
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
@@ -793,6 +805,8 @@ export class World {
     if (this.furniture) this.furniture.update(time);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;
     WATER_FX.uWTime.value = time;
+    ROOM_FX.uRoomTime.value = time;
+    if (this.sky) ROOM_FX.uRoomLit.value = litShare(this.sky.time);
   }
 
   // Traboules: passages through buildings, the Lyon way to vanish.
