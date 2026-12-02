@@ -34,6 +34,7 @@ import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, 
 import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
 import { buildFootGrime } from './footGrime.js';
+import { furnish, FABRIC, PROP } from './shopFurniture.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -185,6 +186,8 @@ const SWATCHES = {
   floor: ['#b5ada1', '#8a6446', '#5a534c', '#c9c5be', '#9d968b'],
   wall: ['#f2efe8', '#e8e0d0', '#d9d4cc', '#cfc6b8', '#efe6d6', '#c9b89a', '#dfe3e2'],
   ceiling: ['#e9e7e2'],
+  fabric: FABRIC, // the furniture's (shopFurniture.js)
+  prop: PROP,
 };
 function displayAtlas(goodsList) {
   const variants = [];
@@ -216,6 +219,13 @@ function displayAtlas(goodsList) {
       const x = sx + (k % 8) * 64, y = sy + Math.floor(k / 8) * 64;
       k++;
       g.fillStyle = col; g.fillRect(x, y, 64, 64);
+      if (kind === 'fabric') {
+        // Folds running down the cloth.
+        for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(0,0,0,${0.05 + ((i * 5) % 7) * 0.012})`; g.fillRect(x + 3 + i * 6.5 + ((i * 3) % 4), y, 2 + (i % 3), 64); }
+        g.fillStyle = 'rgba(255,255,255,0.05)'; for (let i = 0; i < 5; i++) g.fillRect(x + 6 + i * 12, y, 2, 64);
+        return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 30, y: y + 30, w: 4, h: 4 } };
+      }
+      if (kind === 'prop') return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 28, y: y + 28, w: 8, h: 8 } };
       if (kind === 'wall') {
         shadeBand(x + 64, 0, x, 0, 0.42); g.fillRect(x, y, 64, 64);
         shadeBand(0, y, 0, y + 12, 0.28); g.fillRect(x, y, 64, 12);
@@ -558,6 +568,15 @@ function buildFront(f, frames, rooms, glass, signs, A) {
       const cw = Math.min(1.6, (g1 - g0) * 0.3), cu = (g0 + g1) / 2 + (rng() - 0.5) * (g1 - g0 - cw) * 0.6;
       box(rooms, F, cu - cw / 2, cu + cw / 2, 0, 1.0, dBack + 0.4, dBack + 0.95, shelfC, 'b', white);
     }
+  }
+  // What stands in the shop (shopFurniture.js).
+  if (!f.own) {
+    const sw = {
+      fabric: (i) => { const q = i === undefined ? A.disp.sw.fabric[Math.floor(frng() * FABRIC.length)] : A.disp.sw.fabric[i]; return A.dUV(q.x + 2, q.y, q.x + q.w - 2, q.y + q.h); },
+      prop: (i) => { const q = A.disp.sw.prop[i].flat; return A.dUV(q.x, q.y, q.x + q.w, q.y + q.h); },
+    };
+    const frng = makeRng(hashString('mobilier' + f.n + f.x.toFixed(1)));
+    furnish(f, rooms, F, { g0, g1, d0, d1, dIn, dBack, ceil }, sw, frng);
   }
   // Glass: panes no wider than 2.4 m, then the door; it only adds reflections.
   const pane = (a, b, v0, v1) => face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]);
