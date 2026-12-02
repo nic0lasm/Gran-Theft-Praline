@@ -15,7 +15,8 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   OpenStreetMap): bins, benches, lamps, traffic lights, Vélo'v stations, bus shelters, fountains.
 - `src/upper.js`: upper facades of the street, straightened: each facade near the player is
   photographed square on from the photomesh and shown on a flat wall, the melted photomesh wall
-  behind it is cut away (`?fondu` keeps the photomesh walls).
+  behind it is cut away (`?fondu` keeps the photomesh walls); the picture's melted detail is
+  toned down over the grain of cut stone (`?photobrute` shows the pictures as taken).
 - `src/windows.js`: windows of those walls, found in their pictures (columns and floors of dark
   openings) and opened: stone reveals, sills casting their shadow, painted frames with
   casements, glazing bars and fanlights, wrought-iron guards across the French windows, the

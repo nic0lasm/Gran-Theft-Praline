@@ -27,6 +27,10 @@ const BUILDING = 3; // ground code of the footprints (street.js)
 
 export function createUpperFacades(gfx, city, street, facades, tiles) {
   const OPENINGS = !new URLSearchParams(location.search).has('plat');
+  // ?photobrute: the pictures as taken, without the stone grain.
+  const PIERRE = !new URLSearchParams(location.search).has('photobrute');
+  const stoneMap = PIERRE ? new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/facade/large_sandstone_blocks_diff.jpg`) : null;
+  if (stoneMap) { stoneMap.wrapS = stoneMap.wrapT = THREE.RepeatWrapping; stoneMap.colorSpace = THREE.SRGBColorSpace; stoneMap.anisotropy = 8; }
   const { meta, cut } = street;
   const group = new THREE.Group();
   group.name = 'facades-hautes';
@@ -166,7 +170,15 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
         // their coverage), else the wall's colour.
         const l5 = texture(map, uv()).level(5), l7 = texture(map, uv()).level(7);
         const around = l5.a.greaterThan(0.25).select(l5.rgb.div(l5.a), l7.a.greaterThan(0.1).select(l7.rgb.div(l7.a), vec3(fill)));
-        return vec4(c.a.greaterThan(0.5).select(sharp, around), 1);
+        let wall = sharp;
+        if (PIERRE) {
+          // The picture's broad colour (its melted detail at half strength)
+          // over the grain and joints of cut stone, at its real size.
+          const st = texture(stoneMap, uv().mul(vec2(sg.L, h)).div(3.2)).rgb.dot(vec3(0.3, 0.59, 0.11)).div(0.3);
+          const low = texture(map, uv()).level(3).rgb;
+          wall = low.mul(st.mul(0.45).add(0.55)).add(sharp.sub(low).mul(0.45)).clamp(0, 1);
+        }
+        return vec4(c.a.greaterThan(0.5).select(wall, around), 1);
       })();
       const geo = new THREE.PlaneGeometry(1, 1);
       const mesh = new THREE.Mesh(geo, mat);
