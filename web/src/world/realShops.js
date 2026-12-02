@@ -298,8 +298,8 @@ export function buildRealShops(world, doors = [], own = []) {
   // Little of the daylight reaches the back of a shop and its own lights are
   // far weaker than the sun: from the street it reads darker than the stone
   // around it, as in a photograph.
-  const roomMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, vertexColors: true, color: 0x2c2c2c, emissive: 0xfff0dc, emissiveIntensity: 0, roughness: 0.85, metalness: 0 });
-  roomMat.userData.nightK = 0.85; roomMat.userData.dayGlow = 0.07;
+  const roomMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, vertexColors: true, color: 0x3a3a3a, emissive: 0xfff0dc, emissiveIntensity: 0, roughness: 0.85, metalness: 0 });
+  roomMat.userData.nightK = 0.85; roomMat.userData.dayGlow = 0.11;
   // The glass only adds what it mirrors (additive, no colour of its own). It
   // writes depth: the occlusion and haze passes then see the window, not the
   // small room behind it (whose corners would fill with occlusion noise).

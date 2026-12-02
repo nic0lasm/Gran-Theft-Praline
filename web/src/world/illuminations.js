@@ -123,17 +123,27 @@ function planSpans(world, walls) {
   const cands = [];
   for (const w of runs) {
     const tx = w.nz, tz = -w.nx, L = len(w), a0 = w.x0 * tx + w.z0 * tz;
+    // Facade to facade across from s along the wall (0 when it opens onto
+    // a square, the river or a lawn, or runs off the wall).
+    const across = (s) => {
+      if (s < 0 || s > L) return 0;
+      const x = w.x0 + tx * s, z = w.z0 + tz * s;
+      for (let D = 0.5; D <= MAX_W; D += 0.25) {
+        const t = g.type(x + w.nx * D, z + w.nz * D);
+        if (t === T.BUILD) return D;
+        if (t === T.PLAZA || t === T.WATER || t === T.GRASS) return 0;
+      }
+      return 0;
+    };
     for (let k = Math.ceil((a0 + 1) / SPACING); k * SPACING < a0 + L - 1; k++) {
       const s = k * SPACING - a0;
       if (topOf(w, s) < HANG_Y + 1.5) continue;
       const x = w.x0 + tx * s, z = w.z0 + tz * s;
-      let D = 0.5, ok = true;
-      for (; D <= MAX_W; D += 0.25) {
-        const t = g.type(x + w.nx * D, z + w.nz * D);
-        if (t === T.BUILD) break;
-        if (t === T.PLAZA || t === T.WATER || t === T.GRASS) { ok = false; break; }
-      }
-      if (!ok || D > MAX_W || D < MIN_W) continue;
+      const D = across(s);
+      if (D < MIN_W) continue;
+      // Only along a street, not over a crossing: as wide 4 m either way
+      // (where the wall goes on).
+      if ([s - 4, s + 4].some((q) => q >= 0 && q <= L && Math.abs(across(q) - D) > 2.5)) continue;
       const o = facing(x + w.nx * D, z + w.nz * D, w.nx, w.nz);
       if (!o || o.top < HANG_Y + 1.5) continue;
       const ax = x + w.nx * 0.05, az = z + w.nz * 0.05, bx = o.x - w.nx * 0.05, bz = o.z - w.nz * 0.05;
