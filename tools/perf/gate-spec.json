@@ -1,6 +1,6 @@
 {
   "_doc": "What the Windows gate queue checks for this candidate. Edited by the pilot for each candidate; read by the PC queue script. No machine paths here. From candidate 60 the gate judges what the player sees: the default traffic, which is the legacy one (MassTraffic runs only with -Traffic=mass). The 'blocking' criteria are read on the blocking passes; everything under 'informative_mass' is measured and reported on the MassTraffic passes but never fails the gate, and never stops it. Those criteria become blocking again only for switching the default traffic to mass, once a whole gate passes them (ADR-0015).",
-  "candidate": 115,
+  "candidate": 116,
   "map_md5": null,
   "game_p50_max_ms": 13.95,
   "game_p95_max_ms": 50,
@@ -9,10 +9,13 @@
     "default",
     "gtarun"
   ],
-  "informative_passes": [],
+  "informative_passes": [
+    "gtarun -PoliceReplacementBehind=70"
+  ],
   "passes": [
     "default",
-    "gtarun"
+    "gtarun",
+    "gtarun -PoliceReplacementBehind=70"
   ],
   "blocking": {
     "fatal_max": 0,
@@ -283,5 +286,6 @@
   "_pre_gate_112": "A measuring gate on 111's code (917efb1), while no new code waits: how much does the police measure move from one run to the next? Gate 110's pass with -TrafficJunctionGiveBack=0 had the police within 80 m 67 % of the time; gate 111, where that is the default, 17 %. Here the blocking gtarun and the first two informative passes run the very same settings (the second only says the default out loud), so three samples of one setting; the last gives the junction back, as at gate 110's base. Report for each pass: police verdict, nearest unit on average, % of time within 80 m, the player's mean speed, replacements sent and how far they were put, moving cars within 150 m. Short gate.",
   "_pre_gate_113": "A second measuring gate on 111's code (as 112), while no new code waits. The police measure with the junction kept: 67 % of the time within 80 m (110), 17 % (111), 73 % (112); with it given back: 13 % (110), 7 % (112). Three informative gtarun passes with the same settings; their only extra argument (-GTPRepeatA/B/C, read by nothing) gives each its own folder, since the queue names a pass folder by its arguments without their values. Report for each pass: police verdict and why, nearest unit on average, % of time within 80 m, the player's mean speed, times his car was put back on a lane, replacements and how far they were put, moving cars within 150 m. Short gate.",
   "_pre_gate_114": "113's code (ad190ba) replayed on next = 1264535 (103 + README): candidates 104 to 113 cherry-picked one by one, no change but the README. Code as at gate 111: police that come to a man who stands still and go round standing cars (106), the cinema hull closed (106), sand grain and Fourvière trees (108), the jam cleared with a car in a queue keeping its junction (108, 111), paint code that finds no slot yet (109). Video should show: the flight to Bellecour, police behind it, traffic moving after the surrender. Short gate.",
-  "_pre_gate_115": "114's code (5888e79) with tools/build/package-win.ps1 fixed: Build-Interior called StopTree (and the build step FileSize) before the function was defined, so when the fastfood_bellecour interior editor stayed open over 20 s the package stopped with code 1 ('StopTree' not recognised), as at gate 114 before any pass. Game code unchanged from 114. Short gate."
+  "_pre_gate_115": "114's code (5888e79) with tools/build/package-win.ps1 fixed: Build-Interior called StopTree (and the build step FileSize) before the function was defined, so when the fastfood_bellecour interior editor stayed open over 20 s the package stopped with code 1 ('StopTree' not recognised), as at gate 114 before any pass. Game code unchanged from 114. Short gate.",
+  "_pre_gate_116": "115's code (8e12a68) plus Jeu eabe4b2: a replacement behind a moving player, or waiting in a street ahead of him, is made from 90 m instead of 150 (-PoliceReplacementBehind=<m>, 150 gives the old rule); a unit is left behind from 120 m for 6 s (180 before) and replaced, when no side street is found, by a car made behind him on his road, one every 10 s at most. Over 7 runs of 111's code the police were within 80 m 11 to 73 % of the time (median about 17 %), replacements always made beyond 150 m. The pursuit measure now fails a replacement made under 89 m (was 150), outside the 80 m it counts; 25 % and the wanted speed unchanged. One informative pass tries 70 m. Log: 'police: a replacement is made 90 m and more', 'a car is made behind him on his road in its place', pursuit line 'nearest made N m ... wanted 89'. C++ touched, not compiled. Short gate."
 }
