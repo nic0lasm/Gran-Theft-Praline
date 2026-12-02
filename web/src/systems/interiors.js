@@ -20,6 +20,7 @@ import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
 import { FNAC } from './fnacDefs.js';
 import { VOISINS } from './voisinsDefs.js';
 import { makeSignTexture } from '../world/textures.js';
+import { buildRealShops } from '../world/realShops.js';
 import { rand, dist, dampAngle, formatMoney, clamp, makeRng } from '../util.js';
 
 const BASE_X = 4000, STEP_X = 90;
@@ -558,6 +559,9 @@ export class InteriorSystem {
         this.moveSign(def.street.poi, def.street.facade === 'door' ? 4.6 : 5.05);
       }
     });
+    // The real shops of the République, except where a shop of the game
+    // already has its door (they stand on the same walls).
+    world.realShops = buildRealShops(world, this.shops.map((s) => s.door));
     // Ordinary buildings: many street doors share a few interiors.
     const rooms = [...GENERIC, ...QUARTIER, ...APPARTS].map((def, k) => {
       const B = new RoomBuilder(this, def, own.length + k);
@@ -603,6 +607,8 @@ export class InteriorSystem {
       if (!ok || g.typeI(ix + nx, iz + nz) === T.ROAD || Grid.blocks(g.typeI(ix + nx, iz + nz)) || Grid.blocks(g.typeI(ix + nx * 2, iz + nz * 2))) continue;
       const x = g.cx(ix), z = g.cz(iz);
       if (taken.some((d) => dist(d.x, d.z, x, z) < 24)) continue;
+      // Not in front of a real shop of the République (realShops.js).
+      if ((world.realFronts || []).some((f) => Math.abs((x - f.x) * f.nz - (z - f.z) * f.nx) < f.w / 2 + 2 && Math.abs((x - f.x) * f.nx + (z - f.z) * f.nz) < 3)) continue;
       const roll = rng();
       const ap = rng();
       let kind = ap < 0.28 ? 'appart1' : ap < 0.46 ? 'appart2' : ap < 0.64 ? 'loft' : ap < 0.82 ? 'haussmann' : 'studio';

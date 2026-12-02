@@ -551,6 +551,28 @@ Object.assign(GOODS, {
     g.fillStyle = '#c62828'; g.fillRect(x + w * 0.2, y + h * 0.72, w * 0.6, 2);
     person(g, x + w * 0.15, y + h * 0.98, r); person(g, x + w * 0.85, y + h * 0.98, r);
   },
+  deco(g, x, y, w, h, r) {
+    // Home and decoration: a table set on a rug, lamps, vases and cushions on
+    // white plinths, framed prints on the back wall.
+    for (let k = x + 10; k < x + w - 30; k += 46 + r() * 20) {
+      g.fillStyle = '#3a342e'; g.fillRect(k, y + 10, 26, 20);
+      g.fillStyle = jit(r.pick(['#c9b89a', '#8fa3a8', '#d9a58e', '#e8e0d0', '#6d8a6a']), r, 0.1); g.fillRect(k + 2, y + 12, 22, 16);
+    }
+    const ry = y + h - 4;
+    g.fillStyle = jit(r.pick(['#b5651d', '#7a8b6f', '#c9b89a', '#3b4a6b']), r, 0.1); g.fillRect(x + w * 0.2, ry - 4, w * 0.6, 4);
+    g.fillStyle = '#6d4c41'; g.fillRect(x + w * 0.3, ry - 22, w * 0.4, 3); g.fillRect(x + w * 0.32, ry - 19, 2, 15); g.fillRect(x + w * 0.68 - 2, ry - 19, 2, 15);
+    for (let k = x + w * 0.34; k < x + w * 0.66; k += 9) ell(g, k, ry - 24, 2.5, 1.2, '#f4f1ea');
+    for (let k = x + 8; k < x + w - 8; k += 34 + r() * 16) {
+      if (k > x + w * 0.18 && k < x + w * 0.8) continue;
+      const ph = 16 + r() * 14;
+      g.fillStyle = '#f2efe8'; g.fillRect(k, ry - ph, 18, ph);
+      g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(k + 15, ry - ph, 3, ph);
+      const kind = r();
+      if (kind < 0.4) { g.fillStyle = jit(r.pick(['#2e5a6b', '#c9a35a', '#e8e0d0', '#8a1f2b', '#4a6b4a']), r, 0.1); g.beginPath(); g.moveTo(k + 5, ry - ph); g.quadraticCurveTo(k + 1, ry - ph - 10, k + 7, ry - ph - 18); g.lineTo(k + 11, ry - ph - 18); g.quadraticCurveTo(k + 17, ry - ph - 10, k + 13, ry - ph); g.fill(); }
+      else if (kind < 0.7) { g.fillStyle = '#c9a35a'; g.fillRect(k + 8, ry - ph - 16, 2, 16); g.fillStyle = jit(r.pick(['#f4f1ea', '#e8d6be', '#2b2b2b']), r, 0.05); g.beginPath(); g.moveTo(k + 2, ry - ph - 16); g.lineTo(k + 16, ry - ph - 16); g.lineTo(k + 13, ry - ph - 26); g.lineTo(k + 5, ry - ph - 26); g.fill(); }
+      else { g.fillStyle = jit(r.pick(PALETTE), r, 0.1); g.fillRect(k + 2, ry - ph - 9, 14, 9); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(k + 2, ry - ph - 9, 14, 2); }
+    }
+  },
   gym(g, x, y, w, h, r) {
     const gr = g.createLinearGradient(x, y, x + w, y + h * 0.5);
     gr.addColorStop(0, '#cfd8dc'); gr.addColorStop(0.5, '#eceff1'); gr.addColorStop(1, '#b0bec5');
@@ -593,6 +615,17 @@ export function brandWindow(g, ex, brandId, glow, x, y, w, h, rng, scale = 2) {
   ex.globalCompositeOperation = 'source-over';
   g.fillStyle = 'rgba(20,24,30,0.22)'; g.fillRect(x, y, w, h);
   g.save(); g.scale(scale, scale);
+  glassOver(g, x / scale, y / scale, w / scale, h / scale, rng);
+  g.restore();
+}
+
+// One shop window for the fronts built in 3D (realShops.js): the room
+// behind the glass with its goods, then the street mirrored in the glass.
+export function paintDisplay(g, goods, x, y, w, h, rng, scale = 2) {
+  const t = TRADES.find((tr) => tr.goods === goods) || { goods: GOODS[goods] ? goods : 'clothes', inside: '#efe9df' };
+  g.save(); g.scale(scale, scale);
+  dressWindow(g, t, x / scale, y / scale, w / scale, h / scale, rng);
+  g.fillStyle = 'rgba(20,24,30,0.16)'; g.fillRect(x / scale, y / scale, w / scale, h / scale);
   glassOver(g, x / scale, y / scale, w / scale, h / scale, rng);
   g.restore();
 }
@@ -647,7 +680,9 @@ function glassOver(g, x, y, w, h, rng) {
 }
 
 // Paint one shopfront texture. Returns the THREE textures.
-export function makeShopfront(seed, first = []) {
+// plain: no shops, only the stone and its carriage doors (the real shops of
+// the République are built in 3D in front of it, see realShops.js).
+export function makeShopfront(seed, first = [], plain = false) {
   const rng = makeRng(seed);
   const W = PX * SHOP_BAYS;
   const c = canvas(W, H), e = canvas(W, H), hc = canvas(W, H), rc = canvas(W, H);
@@ -662,7 +697,7 @@ export function makeShopfront(seed, first = []) {
   };
 
   // Dressed stone behind everything: courses and staggered joints.
-  g.fillStyle = '#e4dccd'; g.fillRect(0, 0, W, H);
+  g.fillStyle = plain ? '#f1ebe1' : '#e4dccd'; g.fillRect(0, 0, W, H);
   noise(g, W, H, rng, 14000, 0.05);
   hx.fillStyle = gray(0.5); hx.fillRect(0, 0, W, H);
   rx.fillStyle = gray(0.9); rx.fillRect(0, 0, W, H);
@@ -692,10 +727,11 @@ export function makeShopfront(seed, first = []) {
   while (b < SHOP_BAYS) {
     const left = SHOP_BAYS - b;
     const roll = rng();
-    const span = Math.min(left, roll < 0.32 ? 1 : roll < 0.82 ? 2 : 3);
+    const span = plain ? 1 : Math.min(left, roll < 0.32 ? 1 : roll < 0.82 ? 2 : 3);
     const x0 = b * PX + 9, x1 = (b + span) * PX - 9;
     const kind = rng();
-    if (span === 1 && kind < 0.22 && nDoor < 2) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); }
+    if (plain) { if (kind < 0.3 && nDoor < 3) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); } }
+    else if (span === 1 && kind < 0.22 && nDoor < 2) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); }
     else if (kind > 0.9 && nShut === 0) { shutter(g, relief, rough, x0, x1, rng); nShut++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'rideau' }); }
     else {
       const trade = pool[nShop++ % pool.length];

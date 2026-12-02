@@ -38,10 +38,11 @@ const OCHRES = [
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
 
 // Accumulates building triangles into material groups: 0 and 5 shopfronts,
-// 1, 2 and 4 upper floors (styles 0, 1, 2), 3 roofs.
+// 1, 2 and 4 upper floors (styles 0, 1, 2), 3 roofs, 6 the plain stone ground
+// floor of the IGN slice (its real shops are built in 3D, see realShops.js).
 class BuildingBatch {
   constructor() {
-    this.groups = [0, 1, 2, 3, 4, 5].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.groups = [0, 1, 2, 3, 4, 5, 6].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
   }
 
   // p: array of 3 THREE.Vector3; n: outward normal; info: {style, tint, roof, uOff}
@@ -60,8 +61,9 @@ class BuildingBatch {
     const above = clipPoly(p, GROUND_H, false);
     if (below.length >= 3) {
       // Two shopfront textures, picked per building.
-      const sg = Math.floor(info.uOff * 10) % 2 ? 5 : 0;
-      this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], [1, 1, 1]);
+      const sg = info.glb ? 6 : Math.floor(info.uOff * 10) % 2 ? 5 : 0;
+      // The slice's plain ground floor takes the stone colour of its building.
+      this.emitPoly(sg, below, n, info, (v) => [uShop(v), Math.max(0, v.y) / GROUND_H], info.glb ? info.tint : [1, 1, 1]);
     }
     if (above.length >= 3) {
       const tint = info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint;
@@ -365,6 +367,7 @@ export class World {
         tint: TINTS[Math.floor(rng() * TINTS.length)],
         roof: ROOF_TINTS[Math.floor(rng() * ROOF_TINTS.length)],
         uOff: rng() * 40,
+        glb: true,
       };
       const geo = m.geometry;
       const pos = geo.attributes.position, nor = geo.attributes.normal;
@@ -439,9 +442,10 @@ export class World {
       }
       return m;
     };
-    this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7)];
+    const plain = makeShopfront(4242, [], true);
+    this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7), mk(plain, 0.8)];
     // Dressed shop windows are bright paintings: a softer glow at night.
-    this.materials[0].userData.nightK = this.materials[5].userData.nightK = 0.6;
+    this.materials[0].userData.nightK = this.materials[5].userData.nightK = this.materials[6].userData.nightK = 0.6;
     // Rooms behind the upper-floor windows.
     for (const i of [1, 2, 4]) applyWindowRooms(this.materials[i], BAYS, FLOORS);
   }

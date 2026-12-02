@@ -1,0 +1,416 @@
+// The real shops of rue de la République. OpenStreetMap knows them, and
+// tools/city/web_shops.py snaps each one to the wall of the IGN slice it
+// opens on (osmShops.json, ODbL). Each one gets a front built in 3D, in front
+// of the plain stone ground floor painted on the walls:
+//   - a stone surround with the glazing set back (modern fronts), or a
+//     painted wooden front with pilasters, cornice and base panels (cafés,
+//     restaurants, bakers, grocers, chocolatiers…);
+//   - a fascia with its real name, or letters straight on the stone;
+//   - shop windows with a display of its trade behind the glass, a door;
+//   - a striped awning over cafés and restaurants, a blade sign for the
+//     pharmacies, tobacconists and hotels.
+// Three draw calls for all of them: the frames (vertex colours over a stone
+// grain), the glass (one atlas of window displays) and the signs (one atlas
+// of names, the letters on stone cut out by alpha test).
+
+import * as THREE from 'three';
+import data from './osmShops.json';
+import { makeRng, hashString } from '../util.js';
+import { paintDisplay } from './shopfronts.js';
+import { BRANDS } from './brands.js';
+
+const SERIF = "Georgia, 'Times New Roman', serif";
+const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
+const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
+const AWNING = new Set(['bouchon', 'cafe', 'bread', 'chocolate', 'grocery', 'cheese', 'wine', 'flowers', 'fastfood']);
+// Painted wood, the gilt or cream letters that go with it.
+const WOODS = [['#1f2a24', '#d9b86a'], ['#23272f', '#e3c47e'], ['#4a1f22', '#e8d3a0'], ['#1c1c1c', '#d9b86a'], ['#3a2a1e', '#efe1b5'],
+  ['#2f4a35', '#f1e6c8'], ['#1f3550', '#f0d48a'], ['#5a1e22', '#f3e2b3'], ['#e6dfd0', '#2b2b2b'], ['#6f7f6a', '#f4ecd6']];
+// Modern fascia panels and their letters.
+const PANELS = [['#151515', '#f4efe6'], ['#f4f2ee', '#1b1b1b'], ['#1f2a44', '#ffffff'], ['#7a1f2b', '#ffffff'], ['#2e3236', '#e8e0cf'],
+  ['#ffffff', '#c62828'], ['#0f3b5f', '#ffffff'], ['#e9e2d6', '#3a3a3a']];
+const AWNINGS = [['#7a1f2b', '#f3e2b3'], ['#2e5a3a', '#f1ead2'], ['#1f3550', '#f2efe8'], ['#8b1d1d', '#8b1d1d'], ['#3a2418', '#c9a35a'], ['#2b2b2b', '#2b2b2b']];
+const STONE = '#d6cdbd';
+
+const lin = (hex) => new THREE.Color(hex).toArray();
+
+// ---- Geometry ------------------------------------------------------------------
+class Acc {
+  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
+  // Four corners (any winding), the face's normal, their uvs, a colour.
+  quad(q, n, uvs, col) {
+    const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+    const e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+    const order = cx * n[0] + cy * n[1] + cz * n[2] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    for (const i of order) {
+      this.p.push(q[i][0], q[i][1], q[i][2]);
+      this.n.push(n[0], n[1], n[2]);
+      this.uv.push(uvs[i][0], uvs[i][1]);
+      this.c.push(col[0], col[1], col[2]);
+    }
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+// A front's own frame: u along the wall (tangent nz, -nx), v up, d out.
+function frameOf(f) {
+  const tx = f.nz, tz = -f.nx;
+  const P = (u, v, d) => [f.x + tx * u + f.nx * d, v, f.z + tz * u + f.nz * d];
+  const N = [f.nx, 0, f.nz], T = [tx, 0, tz];
+  return { P, N, T, B: [-f.nx, 0, -f.nz], L: [-tx, 0, -tz], U: [0, 1, 0], D: [0, -1, 0] };
+}
+
+// Box against the wall (no back face), uvs in metres for the stone grain.
+function box(acc, F, u0, u1, v0, v1, d0, d1, col, skip = '') {
+  const { P } = F, s = 1 / 1.6;
+  if (!skip.includes('f')) acc.quad([P(u0, v0, d1), P(u1, v0, d1), P(u1, v1, d1), P(u0, v1, d1)], F.N, [[u0 * s, v0 * s], [u1 * s, v0 * s], [u1 * s, v1 * s], [u0 * s, v1 * s]], col);
+  if (!skip.includes('l')) acc.quad([P(u0, v0, d0), P(u0, v0, d1), P(u0, v1, d1), P(u0, v1, d0)], F.L, [[d0 * s, v0 * s], [d1 * s, v0 * s], [d1 * s, v1 * s], [d0 * s, v1 * s]], col);
+  if (!skip.includes('r')) acc.quad([P(u1, v0, d1), P(u1, v0, d0), P(u1, v1, d0), P(u1, v1, d1)], F.T, [[d1 * s, v0 * s], [d0 * s, v0 * s], [d0 * s, v1 * s], [d1 * s, v1 * s]], col);
+  if (!skip.includes('t')) acc.quad([P(u0, v1, d1), P(u1, v1, d1), P(u1, v1, d0), P(u0, v1, d0)], F.U, [[u0 * s, d1 * s], [u1 * s, d1 * s], [u1 * s, d0 * s], [u0 * s, d0 * s]], col);
+  if (!skip.includes('b')) acc.quad([P(u0, v0, d0), P(u1, v0, d0), P(u1, v0, d1), P(u0, v0, d1)], F.D, [[u0 * s, d0 * s], [u1 * s, d0 * s], [u1 * s, d1 * s], [u0 * s, d1 * s]], col);
+}
+
+// Flat quad facing out, mapped to an atlas rectangle [a0, b0, a1, b1] (uv).
+function face(acc, F, u0, u1, v0, v1, d, r, col = [1, 1, 1], n = F.N) {
+  const { P } = F;
+  acc.quad([P(u0, v0, d), P(u1, v0, d), P(u1, v1, d), P(u0, v1, d)], n, [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], col);
+}
+
+// ---- Atlases -------------------------------------------------------------------
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+
+// Shelf packer: rectangles in rows on a canvas 2048 wide.
+class Shelf {
+  constructor(w, h, pad = 6) { this.c = makeCanvas(w, h); this.g = this.c.getContext('2d'); this.w = w; this.x = 0; this.y = 0; this.row = 0; this.pad = pad; }
+  take(w, h) {
+    const p = this.pad;
+    if (this.x + w + 2 * p > this.w) { this.x = 0; this.y += this.row; this.row = 0; }
+    const r = { x: this.x + p, y: this.y + p, w, h };
+    this.x += w + 2 * p; this.row = Math.max(this.row, h + 2 * p);
+    return r;
+  }
+  get used() { return this.y + this.row; }
+}
+
+function fitFont(g, text, maxW, tpl, size, min = 12) {
+  let s = size;
+  g.font = tpl.replace('#', s);
+  while (g.measureText(text).width > maxW && s > min) { s -= 1; g.font = tpl.replace('#', s); }
+  return s;
+}
+
+const SIGN_H = 56; // atlas pixels of a fascia's height (0.5 to 0.6 m)
+
+// The name as it is lettered: font, case, colours, panel or letters on stone.
+function lettering(f, rng) {
+  const wooden = f.style === 'bois';
+  if (wooden) {
+    const [bg, fg] = rng.pick(WOODS);
+    return { bg, fg, font: rng() < 0.6 ? `italic bold #px ${SERIF}` : `bold #px ${SERIF}`, upper: rng() < 0.35, panel: true, gilt: fg !== '#2b2b2b' };
+  }
+  const luxe = f.g === 'jewels' || f.g === 'perfume' || (f.g === 'clothes' && rng() < 0.3);
+  if (luxe || rng() < 0.3) {
+    // Letters fixed on the stone.
+    const fg = rng.pick(['#1b1b1b', '#1b1b1b', '#2e3236', '#9a7a3e']);
+    return { bg: null, fg, font: luxe ? `#px ${DIDONE}` : `600 #px ${SANS}`, upper: true, panel: false, spacing: luxe ? 0.18 : 0.08 };
+  }
+  const [bg, fg] = rng.pick(PANELS);
+  return { bg, fg, font: rng() < 0.75 ? `600 #px ${SANS}` : `bold #px ${SERIF}`, upper: rng() < 0.7, panel: true };
+}
+
+function paintName(sh, f, L) {
+  const g = sh.g, text = L.upper ? f.n.toUpperCase() : f.n;
+  const size = fitFont(g, text, 1000, L.font, 35);
+  const spacing = (L.spacing || 0) * size;
+  const tw = g.measureText(text).width + spacing * Math.max(0, text.length - 1);
+  const w = Math.ceil(tw + 28);
+  const r = sh.take(w, SIGN_H);
+  if (L.bg) { g.fillStyle = L.bg; g.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8); }
+  g.font = L.font.replace('#', size); g.textBaseline = 'middle'; g.textAlign = 'left';
+  const draw = (col, dx, dy) => {
+    g.fillStyle = col;
+    if (!spacing) g.fillText(text, r.x + 14 + dx, r.y + SIGN_H / 2 + 2 + dy);
+    else { let x = r.x + 14 + dx; for (const ch of text) { g.fillText(ch, x, r.y + SIGN_H / 2 + 2 + dy); x += g.measureText(ch).width + spacing; } }
+  };
+  // Raised letters: a little shadow under them, a lit edge on gilt.
+  draw(L.bg ? 'rgba(0,0,0,0.35)' : 'rgba(40,32,24,0.35)', 1.5, 2);
+  if (L.gilt) draw('#fff2c4', -0.6, -0.8);
+  draw(L.fg, 0, 0);
+  return r;
+}
+
+function paintBrand(sh, id) {
+  const W = 640, H = 120, c = makeCanvas(W, H);
+  BRANDS[id].sign(c.getContext('2d'), W, H);
+  const r = sh.take(Math.round(SIGN_H * W / H), SIGN_H);
+  sh.g.drawImage(c, r.x, r.y, r.w, r.h);
+  // Bleed the edge colours into the padding (mip levels).
+  sh.g.drawImage(c, 0, 0, 2, H, r.x - 4, r.y, 4, r.h);
+  sh.g.drawImage(c, W - 2, 0, 2, H, r.x + r.w, r.y, 4, r.h);
+  return r;
+}
+
+// Blade signs: a green cross, the tobacconist's "carotte", a hotel's upright.
+function paintBlade(sh, kind) {
+  const g = sh.g;
+  if (kind === 'croix') {
+    const r = sh.take(96, 96), m = 48, a = 30, b = 12;
+    g.fillStyle = '#0a7a35';
+    g.fillRect(r.x + m - b, r.y + m - a, 2 * b, 2 * a); g.fillRect(r.x + m - a, r.y + m - b, 2 * a, 2 * b);
+    g.fillStyle = '#35d06e';
+    g.fillRect(r.x + m - b + 3, r.y + m - a + 3, 2 * b - 6, 2 * a - 6); g.fillRect(r.x + m - a + 3, r.y + m - b + 3, 2 * a - 6, 2 * b - 6);
+    return r;
+  }
+  if (kind === 'carotte') {
+    const r = sh.take(56, 112);
+    g.fillStyle = '#c62828';
+    g.beginPath(); g.moveTo(r.x + 28, r.y + 2); g.lineTo(r.x + 54, r.y + 22); g.lineTo(r.x + 54, r.y + 90); g.lineTo(r.x + 28, r.y + 110); g.lineTo(r.x + 2, r.y + 90); g.lineTo(r.x + 2, r.y + 22); g.closePath(); g.fill();
+    g.fillStyle = '#fff'; g.font = `bold 15px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    [...'TABAC'].forEach((ch, i) => g.fillText(ch, r.x + 28, r.y + 26 + i * 15));
+    return r;
+  }
+  const r = sh.take(48, 176);
+  g.fillStyle = '#1f2a44'; g.fillRect(r.x, r.y, r.w, r.h);
+  g.strokeStyle = '#c9a35a'; g.lineWidth = 2; g.strokeRect(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+  g.fillStyle = '#f4efe6'; g.font = `bold 24px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [...'HÔTEL'].forEach((ch, i) => g.fillText(ch, r.x + 24, r.y + 30 + i * 30));
+  return r;
+}
+
+// Window displays: one 512 x 256 tile per trade (two for the common ones),
+// painted at twice the scale of the shopfront textures (4.8 x 2.4 m).
+const TILE_W = 512, TILE_H = 256;
+function displayAtlas(goodsList) {
+  const variants = [];
+  for (const g of goodsList) for (let v = 0; v < (g.n > 20 ? 2 : 1); v++) variants.push([g.goods, v]);
+  const cols = 4, rows = Math.ceil(variants.length / cols);
+  const c = makeCanvas(TILE_W * cols, TILE_H * rows), g = c.getContext('2d');
+  const tiles = {};
+  variants.forEach(([goods, v], i) => {
+    const x = (i % cols) * TILE_W, y = Math.floor(i / cols) * TILE_H;
+    paintDisplay(g, goods, x, y, TILE_W, TILE_H, makeRng(hashString(goods) + v * 7919), 2);
+    (tiles[goods] = tiles[goods] || []).push({ x, y });
+  });
+  return { c, tiles };
+}
+
+// ---- Fronts --------------------------------------------------------------------
+export function buildRealShops(world, doors = []) {
+  const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4);
+  const fronts = data.fronts.filter(clear).map((f) => {
+    const rng = makeRng(hashString(f.n + f.x.toFixed(1)));
+    const style = WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35) ? 'bois' : 'moderne';
+    return { ...f, rng, style };
+  });
+
+  // Atlases.
+  const count = {};
+  for (const f of fronts) count[f.g] = (count[f.g] || 0) + 1;
+  const disp = displayAtlas(Object.entries(count).map(([goods, n]) => ({ goods, n })));
+  const sh = new Shelf(2048, 4096);
+  for (const f of fronts) {
+    f.L = f.b && BRANDS[f.b] ? { panel: true, brand: true, bg: BRANDS[f.b].color } : lettering(f, f.rng);
+    f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
+  }
+  const blades = { croix: paintBlade(sh, 'croix'), carotte: paintBlade(sh, 'carotte'), hotel: paintBlade(sh, 'hotel') };
+  const SH = Math.ceil(sh.used / 64) * 64;
+  const signCanvas = makeCanvas(2048, SH);
+  signCanvas.getContext('2d').drawImage(sh.c, 0, 0);
+  const DW = disp.c.width, DH = disp.c.height;
+  // Atlas rectangles to uv (canvas textures are flipped: v = 1 - y / h).
+  const sUV = (x0, y0, x1, y1) => [x0 / 2048, 1 - y1 / SH, x1 / 2048, 1 - y0 / SH];
+  const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
+
+  const frames = new Acc(), glass = new Acc(), signs = new Acc();
+  for (const f of fronts) buildFront(f, frames, glass, signs, { sUV, dUV, disp, blades });
+
+  // Materials.
+  const grain = stoneGrain();
+  const frameMat = new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.72, metalness: 0 });
+  const dispTex = new THREE.CanvasTexture(disp.c);
+  dispTex.colorSpace = THREE.SRGBColorSpace; dispTex.anisotropy = 8;
+  // The shop behind the glass is lit, but less than the street outside: the
+  // glass mirrors the street over a darker room.
+  const glassMat = new THREE.MeshStandardMaterial({ map: dispTex, emissiveMap: dispTex, emissive: 0xffe2b8, emissiveIntensity: 0, roughness: 0.05, metalness: 0, color: 0xa8a8a8, envMapIntensity: 1.6 });
+  glassMat.userData.nightK = 0.75;
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
+  signMat.userData.nightK = 0.7;
+  world.nightMaterials.push(glassMat, signMat);
+
+  const group = new THREE.Group();
+  group.name = 'realShops';
+  for (const [acc, mat, shadow] of [[frames, frameMat, true], [glass, glassMat, false], [signs, signMat, false]]) {
+    const m = new THREE.Mesh(acc.geometry(), mat);
+    m.castShadow = shadow; m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    group.add(m);
+  }
+  world.scene.add(group);
+  world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e }));
+  return group;
+}
+
+function stoneGrain() {
+  const c = makeCanvas(256, 256), g = c.getContext('2d'), rng = makeRng(77);
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9000; i++) { const v = rng() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${0.03 + rng() * 0.05})`; g.fillRect(rng() * 256, rng() * 256, 1.5, 1.5); }
+  for (let i = 0; i < 40; i++) {
+    const x = rng() * 256, y = rng() * 256, r = 10 + rng() * 40, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(120,110,100,${0.04 + rng() * 0.05})`); gr.addColorStop(1, 'rgba(120,110,100,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+function buildFront(f, frames, glass, signs, A) {
+  const F = frameOf(f), rng = f.rng, w = f.w, h = w / 2;
+  const wood = f.style === 'bois';
+  const woodCol = wood ? (f.L.bg || rng.pick(WOODS)[0]) : null;
+  const C = (hex) => lin(hex);
+  const stone = C(STONE), alu = C(rng.pick(['#2e3236', '#2e3236', '#1c1c1c', '#8f9396'])), dark = C('#3a3733');
+  const wc = wood ? C(woodCol) : alu, wl = wood ? lin(woodCol).map((v) => Math.min(1, v * 1.35 + 0.02)) : alu;
+  // Pier width and where the glazing runs.
+  const pier = wood ? 0.3 : Math.min(0.45, w * 0.07 + 0.12);
+  const g0 = -h + pier, g1 = h - pier;
+  const top = 3.3, sill = wood ? 0.62 : 0.14;
+  const dGlass = wood ? 0.06 : 0.05, dFront = wood ? 0.15 : 0.22;
+  // The door, where the entrance is.
+  const dw = Math.min(1.2, (g1 - g0) * 0.35);
+  const de = Math.max(g0 + dw / 2 + 0.05, Math.min(g1 - dw / 2 - 0.05, f.e));
+  const d0 = de - dw / 2, d1 = de + dw / 2;
+
+  if (wood) {
+    // Pilasters with capitals and bases, base panels, fascia, cornice.
+    for (const [a, b] of [[-h, -h + pier], [h - pier, h]]) {
+      box(frames, F, a, b, 0, top, 0, dFront, wc);
+      box(frames, F, a - 0.03, b + 0.03, top - 0.12, top, 0, dFront + 0.04, wl);
+      box(frames, F, a - 0.03, b + 0.03, 0, 0.18, 0, dFront + 0.03, wl, 'b');
+    }
+    for (const [a, b] of [[g0, d0], [d1, g1]]) {
+      if (b - a < 0.05) continue;
+      box(frames, F, a, b, 0, sill, 0, 0.11, wc, 'b');
+      box(frames, F, a + 0.12, b - 0.12, 0.12, sill - 0.1, 0.11, 0.13, wl, 'b');
+      box(frames, F, a - 0.02, b + 0.02, sill, sill + 0.05, 0, 0.15, wl);
+    }
+    box(frames, F, -h, h, top, 4.02, 0, dFront, wc);
+    box(frames, F, -h - 0.08, h + 0.08, 4.02, 4.16, 0, dFront + 0.1, wl);
+    // Fascia face: the name in the middle, the plain wood each side.
+    fascia(signs, F, f, -h + 0.06, h - 0.06, top + 0.05, 3.97, dFront + 0.01, A);
+  } else {
+    // Stone surround: two piers and the lintel, the glazing set back.
+    for (const [a, b] of [[-h, g0], [g1, h]]) box(frames, F, a, b, 0, top, 0, dFront, stone);
+    box(frames, F, -h, h, top, 4.12, 0, dFront, stone);
+    box(frames, F, g0, g1, 0, sill, 0, 0.1, dark, 'b');
+    if (f.L.panel) {
+      box(frames, F, -h + 0.25, h - 0.25, top + 0.12, 3.98, dFront, dFront + 0.06, C(f.L.bg || '#151515'), 'f');
+      fascia(signs, F, f, -h + 0.25, h - 0.25, top + 0.12, 3.98, dFront + 0.062, A);
+    } else {
+      // Letters on the stone, raised a little.
+      const r = f.sign, asp = r.w / r.h;
+      let lh = 0.5, lw = lh * asp;
+      if (lw > w - 0.6) { lw = w - 0.6; lh = lw / asp; }
+      face(signs, F, -lw / 2, lw / 2, 3.72 - lh / 2, 3.72 + lh / 2, dFront + 0.03, A.sUV(r.x, r.y, r.x + r.w, r.y + r.h));
+    }
+  }
+
+  // Glazing: panes no wider than 2.4 m, then the door.
+  const tiles = A.disp.tiles[f.g] || A.disp.tiles.clothes;
+  const tile = tiles[Math.floor(rng() * tiles.length)];
+  const flip = rng() < 0.5;
+  const pane = (a, b, v0, v1, door) => {
+    // A piece of the display tile with the pane's proportions (4.8 x 2.4 m).
+    const fw = Math.min(1, (b - a) / 4.8), fh = Math.min(1, (v1 - v0) / 2.6);
+    const ox = rng() * (1 - fw), oy = door ? 0.1 * rng() : 0;
+    const x0 = tile.x + ox * TILE_W, x1 = x0 + fw * TILE_W;
+    const y1 = tile.y + TILE_H - oy * TILE_H, y0 = y1 - fh * TILE_H;
+    const r = A.dUV(x0 + 2, y0 + 2, x1 - 2, y1 - 2);
+    if (flip) [r[0], r[2]] = [r[2], r[0]];
+    face(glass, F, a, b, v0, v1, dGlass, r);
+  };
+  const runs = [[g0, d0], [d1, g1]].filter(([a, b]) => b - a > 0.3);
+  const mull = wood ? 0.07 : 0.05;
+  for (const [a, b] of runs) {
+    const n = Math.max(1, Math.ceil((b - a) / 2.4));
+    for (let i = 0; i < n; i++) {
+      const p0 = a + ((b - a) * i) / n, p1 = a + ((b - a) * (i + 1)) / n;
+      pane(p0, p1, sill, top, false);
+      if (i > 0) box(frames, F, p0 - mull / 2, p0 + mull / 2, sill, top, dGlass, dGlass + 0.06, wc, 'b');
+    }
+    // Frame round the run of glass.
+    box(frames, F, a, b, top - 0.06, top, dGlass, dGlass + 0.05, wc, 'b');
+    box(frames, F, a, b, sill, sill + 0.05, dGlass, dGlass + 0.05, wc);
+  }
+  // Door: a glazed leaf (a transom over it on wooden fronts), a push bar.
+  const dTop = wood ? top - 0.42 : top;
+  pane(d0, d1, 0.06, dTop - 0.04, true);
+  box(frames, F, d0 - 0.06, d0, 0, top, 0, dGlass + 0.08, wc, 'b');
+  box(frames, F, d1, d1 + 0.06, 0, top, 0, dGlass + 0.08, wc, 'b');
+  box(frames, F, d0, d1, 0, 0.08, dGlass - 0.02, dGlass + 0.06, wc, 'b');
+  box(frames, F, d0, d1, dTop - 0.08, dTop, dGlass, dGlass + 0.07, wc, 'b');
+  if (wood) pane(d0 + 0.04, d1 - 0.04, dTop, top - 0.04, true);
+  const bx = de + dw * 0.3;
+  box(frames, F, bx - 0.02, bx + 0.02, 0.85, 1.75, dGlass + 0.04, dGlass + 0.1, C('#b8b8b0'));
+
+  // Awning over the windows of cafés, restaurants and food shops.
+  if (AWNING.has(f.g) && (wood ? rng() < 0.65 : rng() < 0.3)) {
+    const [c1, c2] = rng.pick(AWNINGS).map(C);
+    const out = 1.1 + rng() * 0.5, yTop = top + 0.02, yLow = top - 0.55 - rng() * 0.2, val = 0.22;
+    const { P } = F, stripe = 0.24;
+    const n = Math.max(1, Math.round((g1 - g0 + 0.2) / stripe));
+    for (let i = 0; i < n; i++) {
+      const a = g0 - 0.1 + ((g1 - g0 + 0.2) * i) / n, b = g0 - 0.1 + ((g1 - g0 + 0.2) * (i + 1)) / n;
+      const col = i % 2 ? c2 : c1, under = col.map((v) => v * 0.55);
+      const ln = Math.hypot(out, yTop - yLow), nrm = [(F.N[0] * (yTop - yLow)) / ln, out / ln, (F.N[2] * (yTop - yLow)) / ln];
+      frames.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm, [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], col);
+      frames.quad([P(a, yTop, dFront), P(b, yTop, dFront), P(b, yLow, dFront + out), P(a, yLow, dFront + out)], nrm.map((v) => -v), [[0, 0], [0.1, 0], [0.1, 0.5], [0, 0.5]], under);
+      frames.quad([P(a, yLow, dFront + out), P(b, yLow, dFront + out), P(b, yLow - val, dFront + out), P(a, yLow - val, dFront + out)], F.N, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], col);
+      frames.quad([P(a, yLow, dFront + out - 0.005), P(b, yLow, dFront + out - 0.005), P(b, yLow - val, dFront + out - 0.005), P(a, yLow - val, dFront + out - 0.005)], F.B, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]], under);
+    }
+    // Side arms.
+    for (const a of [g0 - 0.1, g1 + 0.1]) box(frames, F, a - 0.015, a + 0.015, yLow - 0.02, yLow + 0.02, dFront, dFront + out, C('#2b2b2b'));
+  }
+
+  // Blade sign, out from the wall at the end of the front.
+  const blade = f.g === 'pharma' ? 'croix' : f.g === 'press' ? 'carotte' : f.k === 'hotel' ? 'hotel' : null;
+  if (blade) {
+    const r = A.blades[blade], bw = blade === 'croix' ? 0.75 : blade === 'carotte' ? 0.45 : 0.5;
+    const bh = bw * (r.h / r.w), u = h - 0.35, v0 = blade === 'hotel' ? 4.6 : 3.55;
+    const { P } = F, uv = A.sUV(r.x, r.y, r.x + r.w, r.y + r.h), dd0 = 0.25, dd1 = dd0 + bw;
+    for (const [n, du] of [[F.T, 0.012], [F.L, -0.012]]) {
+      signs.quad([P(u + du, v0, dd0), P(u + du, v0, dd1), P(u + du, v0 + bh, dd1), P(u + du, v0 + bh, dd0)], n, [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]], [1, 1, 1]);
+    }
+    box(frames, F, u - 0.02, u + 0.02, v0 + bh * 0.5 - 0.03, v0 + bh * 0.5 + 0.03, 0, dd0, C('#2b2b2b'));
+  }
+}
+
+// The fascia's face: the painted name centred, the plain panel either side
+// (sampled from the left edge of the name's own rectangle, same colour).
+function fascia(signs, F, f, u0, u1, v0, v1, d, A) {
+  const r = f.sign, asp = r.w / r.h;
+  let lh = (v1 - v0) * 0.92, lw = lh * asp;
+  if (lw > u1 - u0 - 0.1) { lw = u1 - u0 - 0.1; lh = lw / asp; }
+  const vm = (v0 + v1) / 2;
+  face(signs, F, -lw / 2, lw / 2, vm - lh / 2, vm + lh / 2, d, A.sUV(r.x, r.y, r.x + r.w, r.y + r.h));
+  const edge = A.sUV(r.x + 1, r.y + 2, r.x + 3, r.y + 4);
+  const fill = (a, b, c0, c1) => { if (b - a > 0.005 && c1 - c0 > 0.005) face(signs, F, a, b, c0, c1, d, edge); };
+  fill(u0, -lw / 2, v0, v1); fill(lw / 2, u1, v0, v1);
+  fill(-lw / 2, lw / 2, v0, vm - lh / 2); fill(-lw / 2, lw / 2, vm + lh / 2, v1);
+}
