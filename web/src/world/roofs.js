@@ -4,10 +4,16 @@
 // down to the roof that stands on them, their flat top is lowered under it,
 // and each surveyed roof pan is laid on, with the walls the survey gives it
 // (gables, steps between roofs of different heights).
+//
+// The survey keeps facets of a square metre and more: no dormer, no chimney.
+// Those are added the way the buildings of Lyon have them: dormers in line
+// with the window bays of the street fronts, chimney stacks astride the party
+// walls where the roof is highest.
 
 import * as THREE from 'three';
 import data from './sliceRoofs.json';
-import { GROUND_H, FLOOR_H } from './textures.js';
+import { GROUND_H, FLOOR_H, BAY_W, BAYS, FLOORS } from './textures.js';
+import { makeRng } from '../util.js';
 
 // Roof pans by building name: ring (x, y, z), plane y = a x + b z + c.
 export function loadSliceRoofs() {
@@ -45,6 +51,13 @@ const inside = (p, x, z) => {
 };
 const heightAt = (p, x, z) => (p.flat ? p.f : Math.min(p.f, Math.max(p.e, p.a * x + p.b * z + p.c)));
 
+// The highest of the pans at (x, z), or -Infinity outside them all.
+export function roofHeightAt(pans, x, z) {
+  let h = -Infinity;
+  for (const p of pans) if (inside(p, x, z)) h = Math.max(h, heightAt(p, x, z));
+  return h;
+}
+
 // The height a wall of the building is cut to: the lowest roof along it,
 // a little inside. tri: the wall's triangle, n its outward normal.
 export function wallCut(pans, tri, n, top) {
@@ -64,10 +77,11 @@ export function wallCut(pans, tri, n, top) {
   return Math.min(top, Math.max(GROUND_H + FLOOR_H, h));
 }
 
-// Roof pans and their walls into the building batch. walls: the building's
-// cut walls [{x0, z0, x1, z1, nx, nz, h}] (the IGN wall stands up to h).
-export function emitRoofs(batch, pans, info, walls, cap, roofTint) {
+// Roof pans into the building batch. Returns the walls the survey gives
+// them, for emitSurveyWalls once the whole slice is known.
+export function emitRoofs(batch, pans, info, roofTint) {
   const up = new THREE.Vector3(0, 1, 0);
+  const specs = [];
   for (const p of pans) {
     const r = p.ring;
     const contour = r.map((v) => new THREE.Vector2(v.x, v.z));
@@ -81,33 +95,225 @@ export function emitRoofs(batch, pans, info, walls, cap, roofTint) {
       if (nrm.y < 0) { P.reverse(); nrm.negate(); }
       nrm.normalize();
       if (p.flat || nrm.y > 0.995) batch.emit(3, P, up, info, (v) => [v.x / 4, v.z / 4], tint);
-      else batch.emit(3, P, nrm, info, (() => { const l = Math.hypot(nrm.x, nrm.z) || 1, dx = nrm.x / l, dz = nrm.z / l; return (v) => [(v.z * dx - v.x * dz) / 4, (v.x * dx + v.z * dz) / 4]; })(), tint);
+      else batch.emit(3, P, nrm, info, slopeUv(nrm), tint);
     }
-    // Walls the survey gives the pan: down to the ground (where the IGN wall
-    // stands, only above it) or to the lower roof it rises from.
     let area = 0;
     for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; area += a.x * b.z - b.x * a.z; }
-    const s = area > 0 ? -1 : 1; // outward side of an edge (x, z) -> (dz, -dx) * s
+    const s = area > 0 ? 1 : -1; // outward side of an edge (x, z) -> (dz, -dx) * s
     for (let i = 0; i < r.length; i++) {
       const w = p.m[i];
       if (w == null) continue;
       const a = r[i], b = r[(i + 1) % r.length];
       const ex = b.x - a.x, ez = b.z - a.z, el = Math.hypot(ex, ez);
       if (el < 0.2) continue;
-      const nx = (ez / el) * s, nz = (-ex / el) * s;
-      let base = w === 0 ? cap : w;
-      for (const g of walls) {
-        if (g.nx * nx + g.nz * nz < 0.9) continue;
-        const gl = Math.hypot(g.x1 - g.x0, g.z1 - g.z0), tx = (g.x1 - g.x0) / gl, tz = (g.z1 - g.z0) / gl;
-        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
-        const off = (mx - g.x0) * g.nx + (mz - g.z0) * g.nz, along = (mx - g.x0) * tx + (mz - g.z0) * tz;
-        if (Math.abs(off) < 0.9 && along > -0.3 && along < gl + 0.3) base = Math.max(base, g.h);
+      specs.push({ a, b, w, nx: (ez / el) * s, nz: (-ex / el) * s, ya: p.flat ? p.f : heightAt(p, a.x, a.z), yb: p.flat ? p.f : heightAt(p, b.x, b.z) });
+    }
+  }
+  return specs;
+}
+
+// The walls the survey gives the pans: down to the ground (where the IGN
+// wall stands, only above it) or to the lower roof they rise from (down to
+// the building's cut, cap, where that roof is not in the slice). walls: the
+// building's cut IGN walls [{x0, z0, x1, z1, nx, nz, h}]. ctx: roofAt(x, z)
+// the highest roof of the slice there, own(x, z) under this building's
+// roofs, built(x, z) on a building. A wall standing over another building is
+// a blind party wall: pushed to `blind` for plain render (addBlindWalls);
+// the others, over a street, a courtyard or the building's own lower roof,
+// get the windows of its fronts.
+export function emitSurveyWalls(batch, specs, info, walls, cap, ctx, blind, col) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const { a, b, w, nx, nz, ya, yb } of specs) {
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, ox = mx + nx * 0.6, oz = mz + nz * 0.6;
+    let base = cap;
+    if (w !== 0) {
+      const below = ctx.roofAt(ox, oz);
+      base = below === -Infinity ? cap : Math.min(w, below);
+    }
+    for (const g of walls) {
+      if (g.nx * nx + g.nz * nz < 0.9) continue;
+      const gl = Math.hypot(g.x1 - g.x0, g.z1 - g.z0), tx = (g.x1 - g.x0) / gl, tz = (g.z1 - g.z0) / gl;
+      const off = (mx - g.x0) * g.nx + (mz - g.z0) * g.nz, along = (mx - g.x0) * tx + (mz - g.z0) * tz;
+      if (Math.abs(off) < 0.9 && along > -0.3 && along < gl + 0.3) base = Math.max(base, g.h);
+    }
+    base = Math.max(base, GROUND_H);
+    if (Math.max(ya, yb) - base < 0.05) continue;
+    const poly = [V(a.x, base, a.z), V(b.x, base, b.z), V(b.x, Math.max(base, yb), b.z), V(a.x, Math.max(base, ya), a.z)]
+      .filter((v, k, arr) => k === 0 || v.distanceToSquared(arr[k - 1]) > 1e-6);
+    if (poly.length < 3) continue;
+    const n = V(nx, 0, nz);
+    if (!ctx.own(ox, oz) && ctx.built(ox, oz)) blind.push({ poly, n, col });
+    else batch.addWall(poly, n, info);
+  }
+}
+
+// Blind party walls into a stone accumulator (cityDetail.js), as plain
+// render in the building's colour.
+export function addBlindWalls(acc, list) {
+  for (const { poly, n, col } of list) {
+    const tx = n.z, tz = -n.x;
+    let P = poly.map((v) => [v.x, v.y, v.z]);
+    const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
+    if ((e1[1] * e2[2] - e1[2] * e2[1]) * n.x + (e1[0] * e2[1] - e1[1] * e2[0]) * n.z < 0) P = P.reverse();
+    const uv = (p) => [p[0] * tx + p[2] * tz, p[1]];
+    for (let i = 1; i + 1 < P.length; i++) acc.quad(P[0], P[i], P[i + 1], P[i + 1], [n.x, 0, n.z], [uv(P[0]), uv(P[i]), uv(P[i + 1]), uv(P[i + 1])], col);
+  }
+}
+
+// Polygon into the building batch, wound to face n.
+function face(batch, g, poly, n, info, uvFn, col) {
+  const e1 = new THREE.Vector3().subVectors(poly[1], poly[0]), e2 = new THREE.Vector3().subVectors(poly[2], poly[0]);
+  if (e1.cross(e2).dot(n) < 0) poly = poly.slice().reverse();
+  batch.emitPoly(g, poly, n, info, uvFn, col);
+}
+
+// Roof tiles run down the slope of a face with normal n.
+const slopeUv = (n) => {
+  const l = Math.hypot(n.x, n.z);
+  if (l < 0.05) return (v) => [v.x / 4, v.z / 4];
+  const dx = n.x / l, dz = n.z / l;
+  return (v) => [(v.z * dx - v.x * dz) / 4, (v.x * dx + v.z * dz) / 4];
+};
+
+// Dormers on the pans whose eaves look down on a street: in line with the
+// window bays of the front below (the facade texture's bays, info.uOff), each
+// a stone front with the short attic window of the rusticated texture (group
+// 4, with its rooms and night lights), cheeks, and a little gabled roof of the
+// pan's tiles or zinc, or a flat top where the pan is too low for the gable.
+// Every bay on a mansard, every other bay on a tiled roof, and only on some
+// tiled roofs. street(x, z): is that point out in a street. Returns the count.
+export function emitDormers(batch, pans, info, roofTint, wallCol, street) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const span = BAY_W * BAYS, attic = (FLOORS - 1 + 0.12) / FLOORS;
+  let count = 0;
+  for (const p of pans) {
+    if (p.flat || Math.hypot(p.a, p.b) < 0.45) continue;
+    const r = p.ring;
+    for (let i = 0; i < r.length; i++) {
+      const A = r[i], B = r[(i + 1) % r.length];
+      const ex = B.x - A.x, ez = B.z - A.z, L = Math.hypot(ex, ez);
+      if (L < 3) continue;
+      if (Math.abs(heightAt(p, A.x, A.z) - p.e) > 0.3 || Math.abs(heightAt(p, B.x, B.z) - p.e) > 0.3) continue;
+      // The eave's outward normal points down the slope; k: rise a metre in.
+      let nx = ez / L, nz = -ex / L;
+      if (p.a * nx + p.b * nz > 0) { nx = -nx; nz = -nz; }
+      const k = -(p.a * nx + p.b * nz);
+      if (k < 0.4) continue;
+      const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
+      if (!street(mx + nx * 2.5, mz + nz * 2.5)) continue;
+      const steep = k > 1.2;
+      if (!steep && Math.floor(info.uOff * 7) % 5 >= 3) continue;
+      // Along the front as the facade texture counts it (world.js addWall).
+      const tx = nz, tz = -nx;
+      const uA = A.x * tx + A.z * tz, uB = B.x * tx + B.z * tz;
+      const lo = Math.min(uA, uB), hi = Math.max(uA, uB);
+      const n = V(nx, 0, nz), t = V(tx, 0, tz);
+      const uvW = (y0) => (v) => [(v.x * tx + v.z * tz + info.uOff) / span, attic + (v.y - y0) / (FLOOR_H * FLOORS)];
+      const sb = steep ? 0.3 : 0.6, hw = 0.85, Hf = 2.1;
+      for (let b = Math.ceil((lo + info.uOff) / BAY_W - 0.5); ; b++) {
+        const c = (b + 0.5) * BAY_W - info.uOff;
+        if (c > hi - 1.1) break;
+        if (c < lo + 1.1 || (!steep && b % 2)) continue;
+        const f = (c - uA) / (uB - uA);
+        const cx = A.x + ex * f - nx * sb, cz = A.z + ez * f - nz * sb;
+        const yF = heightAt(p, cx, cz), yt = yF + Hf;
+        let gh = 0.42;
+        if (yt + gh > p.f - 0.15) gh = 0;
+        if (yt > p.f - 0.15) continue;
+        const Dt = Hf / k, Dr = (Hf + gh) / k;
+        const pt = (s, d) => [cx + tx * s - nx * d, cz + tz * s - nz * d];
+        if (![[-hw - 0.1, 0.05], [hw + 0.1, 0.05], [-hw - 0.1, Dr + 0.1], [hw + 0.1, Dr + 0.1]].every(([s, d]) => { const [x, z] = pt(s, d); return inside(p, x, z); })) continue;
+        const [x0, z0] = pt(-hw, 0), [x1, z1] = pt(hw, 0), [kx0, kz0] = pt(-hw, Dt), [kx1, kz1] = pt(hw, Dt), [rx, rz] = pt(0, Dr);
+        const base = Math.min(heightAt(p, x0, z0), heightAt(p, x1, z1)) - 0.12;
+        const uv = uvW(yF);
+        // Front and its pediment.
+        face(batch, 4, [V(x0, base, z0), V(x1, base, z1), V(x1, yt, z1), V(x0, yt, z0)], n, info, uv, wallCol);
+        if (gh > 0) face(batch, 4, [V(x0, yt, z0), V(x1, yt, z1), V(cx, yt + gh, cz)], n, info, uv, wallCol);
+        // Cheeks, painted with the plain wall between two bays.
+        const sc = Math.min(1, 1.6 / Dt), u0 = (b + 1) * BAY_W;
+        const cheekUv = (v) => [(u0 + (((cx - v.x) * nx + (cz - v.z) * nz) - Dt / 2) * sc) / span, attic + (v.y - yF) / (FLOOR_H * FLOORS)];
+        face(batch, 4, [V(x0, base, z0), V(x0, yt, z0), V(kx0, yt, kz0), V(kx0, yt - 0.12, kz0)], V(-tx, 0, -tz), info, cheekUv, wallCol);
+        face(batch, 4, [V(x1, base, z1), V(x1, yt, z1), V(kx1, yt, kz1), V(kx1, yt - 0.12, kz1)], t, info, cheekUv, wallCol);
+        // Roof.
+        const roof = (poly) => {
+          const nr = new THREE.Vector3().subVectors(poly[1], poly[0]).cross(new THREE.Vector3().subVectors(poly[2], poly[0])).normalize();
+          if (nr.y < 0) nr.negate();
+          face(batch, 3, poly, nr, info, slopeUv(nr), roofTint);
+        };
+        if (gh > 0) {
+          roof([V(x0, yt, z0), V(cx, yt + gh, cz), V(rx, yt + gh, rz), V(kx0, yt, kz0)]);
+          roof([V(cx, yt + gh, cz), V(x1, yt, z1), V(kx1, yt, kz1), V(rx, yt + gh, rz)]);
+        } else roof([V(x0, yt, z0), V(x1, yt, z1), V(kx1, yt, kz1), V(kx0, yt, kz0)]);
+        count++;
       }
-      base = Math.max(base, GROUND_H);
-      const ya = p.flat ? p.f : heightAt(p, a.x, a.z), yb = p.flat ? p.f : heightAt(p, b.x, b.z);
-      if (Math.max(ya, yb) - base < 0.05) continue;
-      const poly = [new THREE.Vector3(a.x, base, a.z), new THREE.Vector3(b.x, base, b.z), new THREE.Vector3(b.x, Math.max(base, yb), b.z), new THREE.Vector3(a.x, Math.max(base, ya), a.z)];
-      batch.addWall(poly.filter((v, k, arr) => k === 0 || v.distanceToSquared(arr[k - 1]) > 1e-6), new THREE.Vector3(nx, 0, nz), info);
+    }
+  }
+  return count;
+}
+
+// Chimney stacks astride the party walls of a building (walls whose outside
+// is another building: built(x, z)), one a wall, where the roof is highest
+// along it. placed: the stacks so far, so that the neighbour on the other
+// side of the wall does not get one too.
+export function findStacks(pans, walls, info, built, placed) {
+  const rng = makeRng(Math.floor(Math.abs(info.uOff) * 1e4));
+  const roofAt = (x, z) => roofHeightAt(pans, x, z);
+  const own = (x, z) => roofAt(x, z) > -Infinity;
+  for (const w of walls) {
+    const L = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
+    if (L < 3) continue;
+    const tx = (w.x1 - w.x0) / L, tz = (w.z1 - w.z0) / L;
+    if (![0.25, 0.5, 0.75].every((f) => { const x = w.x0 + tx * L * f + w.nx * 1.2, z = w.z0 + tz * L * f + w.nz * 1.2; return built(x, z) && !own(x, z); })) continue;
+    // The highest point of the roof along the wall, a little inside.
+    let best = -Infinity, s = 0;
+    for (let u = 0.8; u <= L - 0.8; u += 0.5) {
+      const h = roofAt(w.x0 + tx * u - w.nx * 0.45, w.z0 + tz * u - w.nz * 0.45);
+      if (h > best + 0.05) { best = h; s = u; }
+    }
+    if (best === -Infinity) continue;
+    const hl = Math.min((L - 0.4) / 2, 0.45 + rng() * 0.75);
+    s = Math.min(L - hl - 0.2, Math.max(hl + 0.2, s));
+    const x = w.x0 + tx * s, z = w.z0 + tz * s;
+    if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < 3)) continue;
+    let lo = Infinity, top = -Infinity;
+    for (const d of [-hl, 0, hl]) {
+      const h = roofAt(x + tx * d - w.nx * 0.45, z + tz * d - w.nz * 0.45);
+      if (h === -Infinity) continue;
+      lo = Math.min(lo, h); top = Math.max(top, h);
+    }
+    if (lo === Infinity) continue;
+    const brick = rng() < 0.3;
+    const col = brick ? [0.62, 0.42, 0.36] : info.tint.map((v) => v * (0.9 + rng() * 0.08));
+    placed.push({ x, z, tx, tz, nx: w.nx, nz: w.nz, hl, hd: 0.3, y0: lo - 0.6, y1: top + 0.9 + rng() * 0.8, col, pots: Math.max(1, Math.floor((hl * 2) / 0.42)) });
+  }
+}
+
+// The stacks into a stone accumulator (cityDetail.js): the stack, a cap
+// and a row of terracotta pots.
+export function addStacks(acc, stacks) {
+  const quad = (pts, n, col) => {
+    const [a, b, c] = pts;
+    const cr = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0) pts = pts.slice().reverse();
+    const uvs = pts.map((p) => [(p[0] * n[2] - p[2] * n[0] + (n[1] ? p[2] : 0)) * 0.5, (n[1] ? p[0] : p[1]) * 0.5]);
+    acc.quad(pts[0], pts[1], pts[2], pts[3], n, uvs, col);
+  };
+  const box = (q, hl, hd, y0, y1, col) => {
+    const P = (s, d, y) => [q.x + q.tx * s + q.nx * d, y, q.z + q.tz * s + q.nz * d];
+    quad([P(-hl, hd, y0), P(hl, hd, y0), P(hl, hd, y1), P(-hl, hd, y1)], [q.nx, 0, q.nz], col);
+    quad([P(-hl, -hd, y0), P(hl, -hd, y0), P(hl, -hd, y1), P(-hl, -hd, y1)], [-q.nx, 0, -q.nz], col);
+    quad([P(hl, -hd, y0), P(hl, hd, y0), P(hl, hd, y1), P(hl, -hd, y1)], [q.tx, 0, q.tz], col);
+    quad([P(-hl, -hd, y0), P(-hl, hd, y0), P(-hl, hd, y1), P(-hl, -hd, y1)], [-q.tx, 0, -q.tz], col);
+    quad([P(-hl, -hd, y1), P(hl, -hd, y1), P(hl, hd, y1), P(-hl, hd, y1)], [0, 1, 0], col);
+  };
+  const capCol = (c) => c.map((v) => Math.min(1, v * 1.08));
+  for (const q of stacks) {
+    box(q, q.hl, q.hd, q.y0, q.y1, q.col);
+    box(q, q.hl + 0.06, q.hd + 0.06, q.y1, q.y1 + 0.1, capCol(q.col));
+    for (let k = 0; k < q.pots; k++) {
+      const s = -q.hl + ((k + 0.5) * 2 * q.hl) / q.pots;
+      const h = 0.3 + ((k * 7 + q.pots) % 3) * 0.06;
+      box({ ...q, x: q.x + q.tx * s, z: q.z + q.tz * s }, 0.08, 0.08, q.y1 + 0.1, q.y1 + 0.1 + h, [0.7, 0.42, 0.32]);
     }
   }
 }

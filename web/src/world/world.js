@@ -26,7 +26,7 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
-import { loadSliceRoofs, wallCut, emitRoofs } from './roofs.js';
+import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt } from './roofs.js';
 import { buildWindowRelief } from './windowRelief.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
@@ -218,6 +218,7 @@ export class World {
     this.rasterRoads(roads);
     this.addGlbBuildings(buildings, batch);
     this.finishGrid();
+    this.addRoofDetail(batch);
 
     onProgress('Façades lyonnaises…');
     this.buildMaterials();
@@ -402,6 +403,7 @@ export class World {
     // The real roofs (roofs.js): pans by building.
     const roofs = loadSliceRoofs();
     this.roofPans = 0;
+    this.roofBuildings = [];
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -468,11 +470,34 @@ export class World {
         // Zinc where the roof is a mansard (steep pans), else the tiles of Lyon.
         const steep = pans.some((p) => Math.hypot(p.a, p.b) > 0.8);
         const tint = steep ? [0.62, 0.64, 0.66] : ROOF_TINTS[1 + (Math.floor(info.uOff * 3) % 2)];
-        emitRoofs(batch, pans, info, walls, cap, tint);
+        const specs = emitRoofs(batch, pans, info, tint);
         this.roofPans += pans.length;
+        this.roofBuildings.push({ pans, walls, info, tint, specs, cap });
         maxY = Math.max(cap, ...pans.map((p) => p.f));
       }
       this.buildingHeights.push(maxY);
+    }
+  }
+
+  // Dormers and chimney stacks on the real roofs (roofs.js), once the grid
+  // knows the streets and where the buildings stand against each other.
+  addRoofDetail(batch) {
+    const g = this.grid, dr = this.distRoad;
+    const street = (x, z) => {
+      if (g.type(x, z) === T.BUILD) return false;
+      const ix = g.ix(x), iz = g.iz(z);
+      return g.inside(ix, iz) && dr[iz * g.w + ix] < 14;
+    };
+    const built = (x, z) => g.type(x, z) === T.BUILD;
+    const all = this.roofBuildings.flatMap((b) => b.pans);
+    this.roofStacks = [];
+    this.blindWalls = [];
+    this.dormers = 0;
+    for (const b of this.roofBuildings) {
+      const ctx = { roofAt: (x, z) => roofHeightAt(all, x, z), own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
+      emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info));
+      this.dormers += emitDormers(batch, b.pans, b.info, b.tint, wallTint(b.info), street);
+      findStacks(b.pans, b.walls, b.info, built, this.roofStacks);
     }
   }
 

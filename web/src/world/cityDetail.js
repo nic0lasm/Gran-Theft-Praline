@@ -9,6 +9,7 @@ import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { addGlbDetail } from './glbDetail.js';
+import { addStacks, addBlindWalls } from './roofs.js';
 
 const ZINC = [0.64, 0.68, 0.74];
 const TILES = [[0.92, 0.56, 0.42], [0.86, 0.5, 0.38], [0.95, 0.63, 0.47], [0.8, 0.52, 0.42]];
@@ -218,6 +219,10 @@ export function buildFacadeDetail(world) {
   }
   // The same relief on the real buildings of the slice.
   if (world.glbBottoms) addGlbDetail(world, stone, iron, world.glbBottoms, world.glbTops);
+  // Chimney stacks on the real roofs of the slice.
+  if (world.roofStacks) addStacks(stone, world.roofStacks);
+  // Blind party walls rising over a lower neighbour.
+  if (world.blindWalls) addBlindWalls(stone, world.blindWalls);
   const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTexture(), vertexColors: true, roughness: 0.88 });
   const s = stone.mesh(stoneMat);
   s.castShadow = true; s.receiveShadow = true;
