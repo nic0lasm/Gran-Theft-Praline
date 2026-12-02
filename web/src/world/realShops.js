@@ -359,7 +359,7 @@ export function buildRealShops(world, doors = [], own = []) {
   group.add(shutters.mesh, shutters.awnings);
   world.shopHours = shutters;
   world.scene.add(group);
-  world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw }));
+  world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw, pros: d.pros || 0 }));
   world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e, open: f.open }));
   // The cafés' and restaurants' terraces, out while they trade (terraces.js).
   world.terraces = buildTerraces(world, fronts);

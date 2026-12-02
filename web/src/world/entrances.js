@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import data from './streetPlates.json';
 import { makeRng, hashString } from '../util.js';
-import { Acc, box, face, frameOf, lin, makeCanvas, Shelf, fitFont, SANS, STONE } from './frontKit.js';
+import { Acc, box, face, frameOf, lin, makeCanvas, Shelf, fitFont, SANS, SERIF, STONE } from './frontKit.js';
 
 const DOOR_TOP = 3.5; // the opening, fanlight included
 const RECESS = 0.35;
@@ -105,6 +105,14 @@ export function buildEntrances(world, plan, frames) {
     paintMeter(g, r, kind, col);
     return { r, col };
   });
+  // Professional plates: brass, black glass or clear plexiglass.
+  const pros = [];
+  const pxr = makeRng(hashString('plaques-pro'));
+  for (let i = 0; i < 28; i++) {
+    const r = sh.take(96, 64);
+    paintProPlate(g, r, pxr, i);
+    pros.push(r);
+  }
   // Number plates, one per text.
   const numRects = new Map();
   const numRect = (n) => {
@@ -132,8 +140,9 @@ export function buildEntrances(world, plan, frames) {
   const stone = lin(STONE), light = lin('#e2dacb');
   // Is [a, b] along door d's wall taken by a shop, another door, or what was
   // put by one already?
-  const taken = (d, a, b) => [...plan.fronts, ...plan.doors, ...plan.extras].some((o) => {
+  const taken = (d, a, b, high = false) => [...plan.fronts, ...plan.doors, ...plan.extras].some((o) => {
     if (o === d || o.nx * d.nx + o.nz * d.nz < 0.99 || Math.abs((o.x - d.x) * d.nx + (o.z - d.z) * d.nz) > 0.3) return false;
+    if (high && o.d === d) return false; // (its own meter boxes stand lower)
     const ou = (o.x - d.x) * d.nz - (o.z - d.z) * d.nx;
     return ou + o.w / 2 > a && ou - o.w / 2 < b;
   });
@@ -181,6 +190,26 @@ export function buildEntrances(world, plan, frames) {
           face(acc, F, a + 0.015, a + mw - 0.015, y0 + 0.015, y0 + 0.585, 0.0355, uv(m.r));
         }
         put(a0 - 0.05, a0 + span + 0.05);
+        break;
+      }
+    }
+    // Brass plates of the doctors, lawyers and architects upstairs, at eye
+    // level on the side away from the entry phone.
+    if (xr() < 0.45) {
+      const n = 1 + Math.floor(xr() * xr() * 4), pw = 0.3, ph2 = 0.2, gap = 0.035;
+      const clear = (a, b) => a > d.wall[0] + 0.15 && b < d.wall[1] - 0.15 && !taken(d, a, b, true);
+      for (const sd of ph ? [-ph] : [1, -1]) {
+        const c = sd * (h + 0.3 + 0.05 + pw / 2);
+        if (!clear(c - pw / 2 - 0.03, c + pw / 2 + 0.03)) continue;
+        let y1 = 1.9;
+        for (let k = 0; k < n; k++) {
+          const r = pros[Math.floor(xr() * pros.length)], y0 = y1 - ph2;
+          box(acc, F, c - pw / 2, c + pw / 2, y0, y1, 0, 0.008, [1, 1, 1], 'b', uv({ x: r.x + 1, y: r.y + 1, w: 2, h: 2 }));
+          face(acc, F, c - pw / 2, c + pw / 2, y0, y1, 0.0085, uv(r));
+          y1 = y0 - gap;
+        }
+        put(c - pw / 2 - 0.03, c + pw / 2 + 0.03);
+        d.pros = n;
         break;
       }
     }
@@ -273,6 +302,34 @@ function paintDoor(g, r, kind, col) {
 
 // An entry phone: camera, speaker grille, the residents' name cards with
 // their buttons, a keypad.
+// A professional plate: the trade, a name, the floor. The names are made up.
+const PRO = ['Docteur', 'Cabinet médical', 'Avocat au barreau', "Cabinet d'avocats", 'Notaire', 'Architecte DPLG', 'Expert-comptable',
+  'Kinésithérapeute', 'Ostéopathe D.O.', 'Chirurgien-dentiste', 'Psychologue', 'Orthophoniste', 'Huissier de justice', 'Pédicure-podologue'];
+const NAMES = ['Dumoulin', 'Perrin', 'Girardet', 'Vial', 'Chabert', 'Guillot', 'Bonnet', 'Roux', 'Fayolle', 'Mathieu', 'Rivoire', 'Thévenet',
+  'Brunel', 'Charrier', 'Lacroix', 'Morel', 'Pélissier', 'Rambaud', 'Sauzet', 'Tissot'];
+function paintProPlate(g, r, rng, i) {
+  const { x, y, w, h } = r;
+  const kind = i % 4 === 3 ? 'glass' : i % 7 === 5 ? 'plexi' : 'brass';
+  if (kind === 'brass') {
+    const gr = g.createLinearGradient(x, y, x + w, y + h);
+    gr.addColorStop(0, '#d8b765'); gr.addColorStop(0.45, '#b8913f'); gr.addColorStop(0.55, '#c9a452'); gr.addColorStop(1, '#8f6b2a');
+    g.fillStyle = gr;
+  } else g.fillStyle = kind === 'glass' ? '#141414' : '#f2f2ee';
+  g.fillRect(x, y, w, h);
+  g.strokeStyle = kind === 'brass' ? '#7a5a22' : kind === 'glass' ? '#3a3a3a' : '#bdbdb8'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  // Screws.
+  g.fillStyle = kind === 'brass' ? '#6f5320' : '#8a8a86';
+  for (const [sx, sy] of [[5, 5], [w - 5, 5], [5, h - 5], [w - 5, h - 5]]) { g.beginPath(); g.arc(x + sx, y + sy, 1.6, 0, Math.PI * 2); g.fill(); }
+  const ink = kind === 'brass' ? '#1f1608' : kind === 'glass' ? '#d9b86a' : '#1b1b1b';
+  const pro = PRO[Math.floor(rng() * PRO.length)], name = `${'ABCDFGJLMNPRSV'[Math.floor(rng() * 14)]}. ${NAMES[Math.floor(rng() * NAMES.length)]}`;
+  const floor = ['Rez-de-chaussée', '1er étage', '2e étage', '3e étage', '4e étage'][Math.floor(rng() * 5)];
+  g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `bold 13px ${SERIF}`; g.fillText(name.toUpperCase(), x + w / 2, y + 17, w - 12);
+  g.font = `italic 10px ${SERIF}`; g.fillText(pro, x + w / 2, y + 33, w - 12);
+  g.font = `9px ${SANS}`; g.fillText(floor, x + w / 2, y + 47, w - 12);
+  if (rng() < 0.5) { g.font = `8px ${SANS}`; g.fillText('sur rendez-vous', x + w / 2, y + 57, w - 12); }
+}
+
 function paintPhone(g, r, col) {
   const { x, y, w, h } = r, dark = col === '#2a2c2e';
   const gr = g.createLinearGradient(x, y, x + w, y + h);
