@@ -33,6 +33,7 @@ import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
+import { buildFootGrime } from './footGrime.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -272,7 +273,8 @@ export function buildRealShops(world, doors = [], own = []) {
   buildSliceGround(world, [...fronts, ...plan.doors]);
   const entrances = buildEntrances(world, plan, frames);
   // Downpipes down the street walls, clear of all that (downpipes.js).
-  world.downpipes = addDownpipes(world, frames, world.reliefWalls(), [...fronts, ...plan.doors], plan.numbers, plan.plates);
+  const walls = world.reliefWalls();
+  world.downpipes = addDownpipes(world, frames, walls, [...fronts, ...plan.doors, ...plan.extras], plan.numbers, plan.plates);
 
   // Materials.
   const grain = stoneGrain();
@@ -304,6 +306,8 @@ export function buildRealShops(world, doors = [], own = []) {
     group.add(m);
   }
   group.add(entrances);
+  // The street's grime at the foot of the walls (footGrime.js).
+  group.add(buildFootGrime(world, walls, fronts, plan.doors));
   // Roller shutters, down while the shop is shut, awnings out while it is
   // open (shutters.js).
   const shutters = buildShutters(world, fronts, shut, awn, frameMat);

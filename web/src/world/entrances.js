@@ -5,7 +5,8 @@
 //   - the front door of each building between the shops ("porte d'allée"):
 //     a recess cut in the ground-floor wall, stone reveals, a threshold, a
 //     moulded surround with its keystone, and a painted wooden or glazed
-//     door with its fanlight;
+//     door with its fanlight; beside it the entry phone and, often, the gas
+//     and electricity meter boxes set in the wall;
 //   - the street-name plates at the corners, on the string course over the
 //     shops.
 // The stone goes with the shopfronts' frames; the doors and the plates are
@@ -68,7 +69,7 @@ export function planEntrances(fronts, gameDoors) {
       // A door for people (1.4 m) to a carriage door (2.4 m), as the wall allows.
       const dw = Math.min(2.4, hi - lo - 0.7, 1.4 + rng() * rng() * 1.0), half = dw / 2 + 0.3;
       const c = Math.max(lo + half, Math.min(hi - half, 0));
-      const d = { ...at(c, 0, 0), w: dw + 0.6, dw, rng };
+      const d = { ...at(c, 0, 0), w: dw + 0.6, dw, rng, wall: [p.r0 - c, p.r1 - c] };
       d.open = { g0: -dw / 2, g1: dw / 2, top: DOOR_TOP, back: -RECESS };
       doors.push(d);
       numbers.push({ ...at(c, DOOR_TOP + 0.17, 0.106), n: p.n });
@@ -77,7 +78,7 @@ export function planEntrances(fronts, gameDoors) {
     }
   }
   // Street plates stand on the string course, over the shops and doors.
-  return { doors, numbers, plates: data.plates };
+  return { doors, numbers, plates: data.plates, fronts, extras: [] };
 }
 
 // Geometry: the stone into `frames` (the shopfronts' stone), the rest here.
@@ -92,6 +93,17 @@ export function buildEntrances(world, plan, frames) {
     const r = sh.take(128, 280);
     paintDoor(g, r, kind, col);
     return r;
+  });
+  // Entry phones (brushed steel or black) and the doors of the meter boxes.
+  const phones = ['#b4b8bb', '#2a2c2e'].map((col) => {
+    const r = sh.take(56, 112);
+    paintPhone(g, r, col);
+    return r;
+  });
+  const meters = [['gaz', '#e2dac8'], ['elec', '#cdcfca'], ['elec', '#e2dac8'], ['gaz', '#cdcfca']].map(([kind, col]) => {
+    const r = sh.take(120, 150);
+    paintMeter(g, r, kind, col);
+    return { r, col };
   });
   // Number plates, one per text.
   const numRects = new Map();
@@ -118,6 +130,13 @@ export function buildEntrances(world, plan, frames) {
 
   const acc = new Acc();
   const stone = lin(STONE), light = lin('#e2dacb');
+  // Is [a, b] along door d's wall taken by a shop, another door, or what was
+  // put by one already?
+  const taken = (d, a, b) => [...plan.fronts, ...plan.doors, ...plan.extras].some((o) => {
+    if (o === d || o.nx * d.nx + o.nz * d.nz < 0.99 || Math.abs((o.x - d.x) * d.nx + (o.z - d.z) * d.nz) > 0.3) return false;
+    const ou = (o.x - d.x) * d.nz - (o.z - d.z) * d.nx;
+    return ou + o.w / 2 > a && ou - o.w / 2 < b;
+  });
   for (const d of plan.doors) {
     const F = frameOf(d), h = d.dw / 2, top = DOOR_TOP, rng = d.rng;
     // Reveals, soffit, threshold.
@@ -133,6 +152,38 @@ export function buildEntrances(world, plan, frames) {
     // The door itself, at the back of the recess.
     const r = designs[Math.floor(rng() * designs.length)];
     face(acc, F, -h, h, 0, top, -RECESS + 0.001, uv(r));
+    // Beside it, the entry phone and, often, the gas and electricity meter
+    // boxes set in the wall, where the wall is free.
+    const xr = makeRng(hashString('coffret' + d.x.toFixed(2) + d.z.toFixed(2)));
+    const free = (a, b) => a > d.wall[0] + 0.15 && b < d.wall[1] - 0.15 && !taken(d, a, b);
+    const put = (a, b) => plan.extras.push({ x: d.x + F.T[0] * (a + b) / 2, z: d.z + F.T[2] * (a + b) / 2, nx: d.nx, nz: d.nz, w: b - a, d });
+    let side = xr() < 0.6 ? 1 : -1, ph = null;
+    for (const sd of [side, -side]) {
+      const c = sd * (h + 0.42);
+      if (free(c - 0.09, c + 0.09)) { ph = sd; break; }
+    }
+    if (ph) {
+      const c = ph * (h + 0.42), pr = phones[xr() < 0.7 ? 0 : 1];
+      box(frames, F, c - 0.075, c + 0.075, 1.2, 1.51, 0, 0.018, lin(pr === phones[0] ? '#9da2a5' : '#232527'), 'b');
+      face(acc, F, c - 0.07, c + 0.07, 1.205, 1.505, 0.0185, uv(pr));
+      put(c - 0.09, c + 0.09);
+      side = -ph;
+    }
+    if (xr() < 0.65) {
+      const n = xr() < 0.35 ? 2 : 1, mw = 0.48, gap = 0.06, span = n * mw + (n - 1) * gap;
+      for (const sd of [side, -side]) {
+        const a0 = sd > 0 ? h + 0.3 + (ph === sd ? 0.34 : 0.22) : -(h + 0.3 + (ph === sd ? 0.34 : 0.22)) - span;
+        if (!free(a0 - 0.05, a0 + span + 0.05)) continue;
+        const y0 = 0.28 + xr() * 0.25;
+        for (let k = 0; k < n; k++) {
+          const a = a0 + k * (mw + gap), m = meters[Math.floor(xr() * meters.length)];
+          box(frames, F, a, a + mw, y0, y0 + 0.6, 0, 0.035, lin(m.col).map((v) => v * 0.8), 'b');
+          face(acc, F, a + 0.015, a + mw - 0.015, y0 + 0.015, y0 + 0.585, 0.0355, uv(m.r));
+        }
+        put(a0 - 0.05, a0 + span + 0.05);
+        break;
+      }
+    }
   }
   for (const n of plan.numbers) {
     const F = frameOf(n), r = numRects.get(n.n), w = (0.15 * r.w) / r.h;
@@ -218,6 +269,62 @@ function paintDoor(g, r, kind, col) {
   g.fillStyle = '#2a2e31'; g.fillRect(x + w - 12, leafY + leafH * 0.45 + 2, 5, 9);
   // Frame edges in shadow (the recess).
   g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x, y, w, 3); g.fillRect(x, y, 3, h); g.fillRect(x + w - 3, y, 3, h);
+}
+
+// An entry phone: camera, speaker grille, the residents' name cards with
+// their buttons, a keypad.
+function paintPhone(g, r, col) {
+  const { x, y, w, h } = r, dark = col === '#2a2c2e';
+  const gr = g.createLinearGradient(x, y, x + w, y + h);
+  gr.addColorStop(0, shade(col, 1.1)); gr.addColorStop(0.5, col); gr.addColorStop(1, shade(col, 0.82));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  for (let k = 0; k < h; k += 2) { g.fillStyle = `rgba(255,255,255,${0.02 + ((k * 7) % 5) * 0.008})`; g.fillRect(x, y + k, w, 1); } // brushed
+  g.strokeStyle = shade(col, 0.55); g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  g.fillStyle = '#0b0d0f'; g.beginPath(); g.arc(x + w / 2, y + 10, 4.5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#3d5a7a'; g.beginPath(); g.arc(x + w / 2 - 1.2, y + 8.8, 1.4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = dark ? '#55595d' : '#4b4f53';
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 5; j++) g.fillRect(x + w / 2 - 9.5 + j * 4.5, y + 19 + i * 4, 2, 2);
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = '#ebe6d8'; g.fillRect(x + 6, y + 34 + i * 8, w - 22, 6);
+    g.fillStyle = '#3a3a3a'; g.fillRect(x + 8, y + 36.2 + i * 8, (w - 28) * (0.45 + ((i * 37) % 5) / 10), 1.4);
+    g.fillStyle = dark ? '#6c7074' : '#868b8f'; g.beginPath(); g.arc(x + w - 10, y + 37 + i * 8, 2.6, 0, Math.PI * 2); g.fill();
+  }
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 3; j++) {
+      g.fillStyle = dark ? '#3e4246' : '#8a8f92'; g.fillRect(x + 11 + j * 12, y + 70 + i * 9, 10, 7);
+      g.fillStyle = dark ? '#d4d8db' : '#222426'; g.fillRect(x + 15 + j * 12, y + 72.5 + i * 9, 2, 2);
+    }
+  }
+  g.fillStyle = '#16181a'; g.fillRect(x + w / 2 - 9, y + h - 4, 18, 2.5); // badge reader
+}
+
+// The door of a meter box ("coffret"): composite, a moulded edge, louvres,
+// a lock and its label (the yellow GAZ, or the electrical hazard).
+function paintMeter(g, r, kind, col) {
+  const { x, y, w, h } = r;
+  g.fillStyle = shade(col, 0.8); g.fillRect(x, y, w, h);
+  g.fillStyle = col; g.fillRect(x + 4, y + 4, w - 8, h - 8);
+  g.strokeStyle = shade(col, 1.06); g.lineWidth = 2; g.strokeRect(x + 9, y + 9, w - 18, h - 18);
+  g.strokeStyle = shade(col, 0.88); g.lineWidth = 1; g.strokeRect(x + 11, y + 11, w - 22, h - 22);
+  g.fillStyle = shade(col, 0.58);
+  for (let k = 0; k < 5; k++) g.fillRect(x + 20, y + h - 36 + k * 5, w - 40, 2);
+  g.fillStyle = '#3a3936'; g.beginPath(); g.arc(x + w - 22, y + h / 2, 5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8d8a84'; g.beginPath(); g.moveTo(x + w - 22, y + h / 2 - 2.5); g.lineTo(x + w - 19.8, y + h / 2 + 1.5); g.lineTo(x + w - 24.2, y + h / 2 + 1.5); g.fill();
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  if (kind === 'gaz') {
+    g.fillStyle = '#f2c200'; g.fillRect(x + 18, y + 18, 46, 19);
+    g.fillStyle = '#1b1b1b'; g.font = `bold 14px ${SANS}`; g.fillText('GAZ', x + 25, y + 28);
+  } else {
+    const cx = x + 32, cy = y + 30;
+    g.fillStyle = '#f2c200'; g.strokeStyle = '#1b1b1b'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx, cy - 13); g.lineTo(cx + 14, cy + 11); g.lineTo(cx - 14, cy + 11); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#1b1b1b'; g.beginPath(); g.moveTo(cx + 2, cy - 7); g.lineTo(cx - 4, cy + 2); g.lineTo(cx, cy + 2); g.lineTo(cx - 3, cy + 9); g.lineTo(cx + 4, cy - 1); g.lineTo(cx, cy - 1); g.closePath(); g.fill();
+  }
+  // The street's grime on its lower half, a few scuffs.
+  const gr = g.createLinearGradient(0, y + h * 0.5, 0, y + h);
+  gr.addColorStop(0, 'rgba(70,58,46,0)'); gr.addColorStop(1, 'rgba(70,58,46,0.3)');
+  g.fillStyle = gr; g.fillRect(x + 4, y + 4, w - 8, h - 8);
+  for (let k = 0; k < 5; k++) { g.fillStyle = 'rgba(60,50,40,0.18)'; g.fillRect(x + 14 + ((k * 37) % (w - 30)), y + h * (0.55 + ((k * 13) % 7) / 20), 10 + (k % 3) * 6, 2); }
 }
 
 // Blue enamel, a white border, white figures.
