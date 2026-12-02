@@ -246,9 +246,7 @@ export class WeaponSystem {
     target.damage(w.dmg * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
     if (w.knock && !target.fly && (target.dead || Math.random() < w.knock)) {
       // A bat blow knocks people over (they get up again if alive).
-      target.fly = { vx: fx * 3.2, vz: fz * 3.2, vy: 2.2, spin: 3 + Math.random() * 2, rx: target.lie ? target.lie.rx : target.dead ? 0 : Math.PI / 2, t: 0 };
-      target.y = target.lie || target.dead ? 0.05 : 0.68;
-      target.lie = null;
+      target.fly = { vx: fx * 3.2, vz: fz * 3.2, vy: 2.2, spin: 3 + Math.random() * 2 };
       target.heading = pl.heading + Math.PI;
     } else { target.x += fx * 0.4; target.z += fz * 0.4; }
     if (!target.dead && target.cop) target.state = 'chase';

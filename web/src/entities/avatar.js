@@ -368,7 +368,7 @@ export class AvatarRig {
     const dt = Math.min(0.1, Math.max(0, (h.animClock || 0) - this.clock));
     this.clock = h.animClock || 0;
     const m = this.pick(h);
-    const key = m ? m.key : 'proc';
+    const key = m ? m.key : h.animState === 'ragdoll' ? 'rag' : 'proc';
     if (key !== this.mode) {
       // Fade from the pose as it is now (not from the bind pose at birth).
       if (this.mode !== null) {

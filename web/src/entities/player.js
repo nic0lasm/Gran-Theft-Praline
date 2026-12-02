@@ -7,6 +7,7 @@ import { Grid, T } from '../world/grid.js';
 import { WATER_Y, WALL_IN, WALL_OUT } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
+import { Ragdoll } from '../systems/ragdoll.js';
 
 export class Player {
   constructor(game, x, z) {
@@ -26,6 +27,7 @@ export class Player {
     this.weapon = 'fists';
     this.ammo = {}; // id -> {clip, reserve}
     this.dead = false;
+    this.rag = null; // ragdoll while wasted
     this.punchT = 0;
     this.shotT = 0;
     this.hidden = false;
@@ -220,12 +222,27 @@ export class Player {
     return null;
   }
 
+  // Killed on foot: a ragdoll from the current pose, carried on by the run.
+  startRag() {
+    if (this.swim || this.dive || this.climb || this.vehicle) return;
+    const a = Math.random() * Math.PI * 2;
+    this.rag = new Ragdoll(this.h, this.game.grid, { x: (this.vx || 0) * 0.8 + Math.sin(a) * 0.9, y: 0.3, z: (this.vz || 0) * 0.8 + Math.cos(a) * 0.9 }, 1.5 + Math.random() * 2, this.y || 0);
+  }
+
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.traboule = Math.max(0, this.traboule - dt);
     this.hidden = this.traboule > 3;
     if (this.dead) {
+      if (this.rag) {
+        // Wasted: the body falls for real, the camera follows it.
+        this.rag.update(dt);
+        this.x = this.rag.x; this.z = this.rag.z;
+        this.h.animState = 'ragdoll';
+        this.h.touch();
+        return;
+      }
       this.h.animate(dt, 0, 'dead');
       return;
     }

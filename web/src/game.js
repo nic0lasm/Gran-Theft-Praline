@@ -277,6 +277,7 @@ export class Game {
     pl.dead = true;
     if (title === 'ARRÊTÉ') pl.health = Math.max(pl.health, 1);
     if (pl.vehicle) pl.exitVehicle(true);
+    else if (title !== 'ARRÊTÉ') pl.startRag();
     if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
     this.hud.big(title, '', 4);
     this.audio.fail();
@@ -302,6 +303,8 @@ export class Game {
         pl.dead = false;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
+        pl.rag = null;
+        pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
         this.police.reset();
         this.combat.reset();

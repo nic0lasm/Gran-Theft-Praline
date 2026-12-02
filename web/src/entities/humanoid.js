@@ -436,6 +436,9 @@ export class Humanoid {
     root.traverse((m) => { if (m.userData.procBody) this.procMeshes.push(m); });
   }
 
+  // Keep the avatar on while something else poses the rig (a ragdoll).
+  touch() { if (this.avatarName) updateAvatar(this); }
+
   // The simple body, hidden while the avatar is worn.
   showBody(on) {
     for (const m of this.procMeshes) m.visible = on;

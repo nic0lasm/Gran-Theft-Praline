@@ -477,9 +477,7 @@ export class CombatSystem {
         if (!q.dead) q.damage(dmg * 1.4 * k, from, 'explosion');
         if (q.persistent && !q.dead) continue; // story characters stay on their feet
         const nx = dx / (d || 1), nz = dz / (d || 1), push = 4 + 9 * k;
-        q.fly = { vx: nx * push, vz: nz * push, vy: 3 + 6 * k, spin: (rand() < 0.5 ? -1 : 1) * (4 + 7 * k), rx: q.lie ? q.lie.rx : q.dead ? 0 : Math.PI / 2, t: 0 };
-        q.y = q.lie || q.dead ? 0.05 : 0.68;
-        q.lie = null;
+        q.fly = { vx: nx * push, vz: nz * push, vy: 3 + 6 * k, spin: (rand() < 0.5 ? -1 : 1) * (4 + 7 * k) };
         q.heading = Math.atan2(-nx, -nz);
         if (k > 0.55 && rand() < 0.5) { q.burnT = 3; q.burnFrom = from; }
       } else if (d < 35 && !q.dead && !q.cop) {
