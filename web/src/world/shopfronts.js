@@ -680,8 +680,9 @@ function glassOver(g, x, y, w, h, rng) {
 }
 
 // Paint one shopfront texture. Returns the THREE textures.
-// plain: no shops, only the stone and its carriage doors (the real shops of
-// the République are built in 3D in front of it, see realShops.js).
+// plain: only the stone (the real shops of the République and the doors of
+// its buildings, at their addresses, are built in 3D in front of it, see
+// realShops.js and entrances.js).
 export function makeShopfront(seed, first = [], plain = false) {
   const rng = makeRng(seed);
   const W = PX * SHOP_BAYS;
@@ -730,7 +731,7 @@ export function makeShopfront(seed, first = [], plain = false) {
     const span = plain ? 1 : Math.min(left, roll < 0.32 ? 1 : roll < 0.82 ? 2 : 3);
     const x0 = b * PX + 9, x1 = (b + span) * PX - 9;
     const kind = rng();
-    if (plain) { if (kind < 0.3 && nDoor < 3) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); } }
+    if (plain) { /* bare stone */ }
     else if (span === 1 && kind < 0.22 && nDoor < 2) { carriageDoor(g, ex, relief, rough, x0, x1, rng, b); nDoor++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'porte' }); }
     else if (kind > 0.9 && nShut === 0) { shutter(g, relief, rough, x0, x1, rng); nShut++; layout.push({ u0: x0 / W, u1: x1 / W, kind: 'rideau' }); }
     else {

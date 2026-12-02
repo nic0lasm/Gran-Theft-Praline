@@ -13,10 +13,12 @@
 // it is rebuilt here, see buildSliceGround, with the party walls that cross
 // a shop) and set back in the wall, with the shop behind it: floor, ceiling,
 // side walls and the trade's display on the back and side walls, lit from
-// inside; the glass in front only adds the street's reflection. Five draw calls for all of them: the ground-floor stone, the
+// inside; the glass in front only adds the street's reflection. The doors of
+// the buildings between the shops, their numbers and the street plates come
+// from entrances.js. Six draw calls for all of them: the ground-floor stone, the
 // frames (vertex colours over a stone grain), the rooms (one atlas of window
 // displays), the glass and the signs (one atlas of names, the letters on
-// stone cut out by alpha test).
+// stone cut out by alpha test), the doors and plates.
 
 import * as THREE from 'three';
 import data from './osmShops.json';
@@ -25,9 +27,9 @@ import { paintDisplay } from './shopfronts.js';
 import { BRANDS } from './brands.js';
 import { T } from './grid.js';
 import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
+import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
+import { planEntrances, buildEntrances } from './entrances.js';
 
-const SERIF = "Georgia, 'Times New Roman', serif";
-const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
 const AWNING = new Set(['bouchon', 'cafe', 'bread', 'chocolate', 'grocery', 'cheese', 'wine', 'flowers', 'fastfood']);
@@ -38,101 +40,6 @@ const WOODS = [['#1f2a24', '#d9b86a'], ['#23272f', '#e3c47e'], ['#4a1f22', '#e8d
 const PANELS = [['#151515', '#f4efe6'], ['#f4f2ee', '#1b1b1b'], ['#1f2a44', '#ffffff'], ['#7a1f2b', '#ffffff'], ['#2e3236', '#e8e0cf'],
   ['#ffffff', '#c62828'], ['#0f3b5f', '#ffffff'], ['#e9e2d6', '#3a3a3a']];
 const AWNINGS = [['#7a1f2b', '#f3e2b3'], ['#2e5a3a', '#f1ead2'], ['#1f3550', '#f2efe8'], ['#8b1d1d', '#8b1d1d'], ['#3a2418', '#c9a35a'], ['#2b2b2b', '#2b2b2b']];
-const STONE = '#d6cdbd';
-
-const lin = (hex) => new THREE.Color(hex).toArray();
-
-// ---- Geometry ------------------------------------------------------------------
-class Acc {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
-  // Four corners (any winding), the face's normal, their uvs, a colour.
-  quad(q, n, uvs, col) {
-    const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
-    const e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
-    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
-    const order = cx * n[0] + cy * n[1] + cz * n[2] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-    for (const i of order) {
-      this.p.push(q[i][0], q[i][1], q[i][2]);
-      this.n.push(n[0], n[1], n[2]);
-      this.uv.push(uvs[i][0], uvs[i][1]);
-      this.c.push(col[0], col[1], col[2]);
-    }
-  }
-  // Convex polygon, fanned.
-  poly(pts, n, uvs, col) {
-    for (let i = 1; i + 1 < pts.length; i++) {
-      for (const k of [0, i, i + 1]) {
-        this.p.push(pts[k].x, pts[k].y, pts[k].z);
-        this.n.push(n.x, n.y, n.z);
-        this.uv.push(uvs[k][0], uvs[k][1]);
-        this.c.push(col[0], col[1], col[2]);
-      }
-    }
-  }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-// A front's own frame: u along the wall (tangent nz, -nx), v up, d out.
-function frameOf(f) {
-  const tx = f.nz, tz = -f.nx;
-  const P = (u, v, d) => [f.x + tx * u + f.nx * d, v, f.z + tz * u + f.nz * d];
-  const N = [f.nx, 0, f.nz], T = [tx, 0, tz];
-  return { P, N, T, B: [-f.nx, 0, -f.nz], L: [-tx, 0, -tz], U: [0, 1, 0], D: [0, -1, 0] };
-}
-
-// Box against the wall (no back face), uvs in metres for the stone grain,
-// or all on one atlas rectangle (fixed: [a0, b0, a1, b1]).
-function box(acc, F, u0, u1, v0, v1, d0, d1, col, skip = '', fixed = null) {
-  const q = fixed && [[fixed[0], fixed[1]], [fixed[2], fixed[1]], [fixed[2], fixed[3]], [fixed[0], fixed[3]]];
-  const out = fixed ? { quad: (pts, n, _uv, c) => acc.quad(pts, n, q, c) } : acc;
-  const { P } = F, s = 1 / 1.6;
-  if (!skip.includes('f')) out.quad([P(u0, v0, d1), P(u1, v0, d1), P(u1, v1, d1), P(u0, v1, d1)], F.N, [[u0 * s, v0 * s], [u1 * s, v0 * s], [u1 * s, v1 * s], [u0 * s, v1 * s]], col);
-  if (!skip.includes('l')) out.quad([P(u0, v0, d0), P(u0, v0, d1), P(u0, v1, d1), P(u0, v1, d0)], F.L, [[d0 * s, v0 * s], [d1 * s, v0 * s], [d1 * s, v1 * s], [d0 * s, v1 * s]], col);
-  if (!skip.includes('r')) out.quad([P(u1, v0, d1), P(u1, v0, d0), P(u1, v1, d0), P(u1, v1, d1)], F.T, [[d1 * s, v0 * s], [d0 * s, v0 * s], [d0 * s, v1 * s], [d1 * s, v1 * s]], col);
-  if (!skip.includes('t')) out.quad([P(u0, v1, d1), P(u1, v1, d1), P(u1, v1, d0), P(u0, v1, d0)], F.U, [[u0 * s, d1 * s], [u1 * s, d1 * s], [u1 * s, d0 * s], [u0 * s, d0 * s]], col);
-  if (!skip.includes('b')) out.quad([P(u0, v0, d0), P(u1, v0, d0), P(u1, v0, d1), P(u0, v0, d1)], F.D, [[u0 * s, d0 * s], [u1 * s, d0 * s], [u1 * s, d1 * s], [u0 * s, d1 * s]], col);
-}
-
-// Flat quad facing out, mapped to an atlas rectangle [a0, b0, a1, b1] (uv).
-function face(acc, F, u0, u1, v0, v1, d, r, col = [1, 1, 1], n = F.N) {
-  const { P } = F;
-  acc.quad([P(u0, v0, d), P(u1, v0, d), P(u1, v1, d), P(u0, v1, d)], n, [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], col);
-}
-
-// ---- Atlases -------------------------------------------------------------------
-function makeCanvas(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  return c;
-}
-
-// Shelf packer: rectangles in rows on a canvas 2048 wide.
-class Shelf {
-  constructor(w, h, pad = 6) { this.c = makeCanvas(w, h); this.g = this.c.getContext('2d'); this.w = w; this.x = 0; this.y = 0; this.row = 0; this.pad = pad; }
-  take(w, h) {
-    const p = this.pad;
-    if (this.x + w + 2 * p > this.w) { this.x = 0; this.y += this.row; this.row = 0; }
-    const r = { x: this.x + p, y: this.y + p, w, h };
-    this.x += w + 2 * p; this.row = Math.max(this.row, h + 2 * p);
-    return r;
-  }
-  get used() { return this.y + this.row; }
-}
-
-function fitFont(g, text, maxW, tpl, size, min = 12) {
-  let s = size;
-  g.font = tpl.replace('#', s);
-  while (g.measureText(text).width > maxW && s > min) { s -= 1; g.font = tpl.replace('#', s); }
-  return s;
-}
 
 const SIGN_H = 56; // atlas pixels of a fascia's height (0.5 to 0.6 m)
 
@@ -298,7 +205,10 @@ export function buildRealShops(world, doors = [], own = []) {
 
   const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc();
   for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid });
-  buildSliceGround(world, fronts);
+  // The buildings' own doors, numbers and street plates (entrances.js).
+  const plan = planEntrances(fronts, doors);
+  buildSliceGround(world, [...fronts, ...plan.doors]);
+  const entrances = buildEntrances(world, plan, frames);
 
   // Materials.
   const grain = stoneGrain();
@@ -329,7 +239,9 @@ export function buildRealShops(world, doors = [], own = []) {
     m.matrixAutoUpdate = false;
     group.add(m);
   }
+  group.add(entrances);
   world.scene.add(group);
+  world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw }));
   world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e, open: f.open }));
   return group;
 }
@@ -414,9 +326,11 @@ export function buildSliceGround(world, fronts) {
       for (const v of poly) { const t = sOf(v); lo = Math.min(lo, t); hi = Math.max(hi, t); }
       if (hi <= g0 || lo >= g1) continue;
       // A wall across the shop (the party wall of two buildings the shop
-      // straddles): what of it stands in the room goes.
+      // straddles, from the facade back): what of it stands in the room goes.
       if (Math.abs(nx * f.nx + nz * f.nz) < 0.3) {
-        if (lo > g0 + 0.02 && hi < g1 - 0.02) pieces = pieces.map((pc) => clip(pc, (v) => back - 0.02 - dOf(v))).filter((pc) => pc.length >= 3);
+        let dHi = -Infinity;
+        for (const v of poly) dHi = Math.max(dHi, dOf(v));
+        if (lo > g0 + 0.02 && hi < g1 - 0.02 && dHi < 0.5 && dHi > back) pieces = pieces.map((pc) => clip(pc, (v) => back - 0.02 - dOf(v))).filter((pc) => pc.length >= 3);
         continue;
       }
       if (nx * f.nx + nz * f.nz < 0.95 || Math.abs(dOf(poly[0])) > 0.35) continue;
@@ -469,10 +383,12 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   const wc = wood ? C(woodCol) : alu, wl = wood ? lin(woodCol).map((v) => Math.min(1, v * 1.35 + 0.02)) : alu;
   // Pier width and where the glazing runs.
   const pier = wood ? 0.3 : Math.min(0.45, w * 0.07 + 0.12);
+  f.pier = pier;
   const g0 = -h + pier, g1 = h - pier;
   const top = 3.3, sill = wood ? 0.62 : 0.14;
   // Glass: in the wooden front, or set back 0.25 m into the wall.
   const dGlass = wood ? 0.06 : -0.25, dFront = wood ? 0.15 : 0.22;
+  f.dFront = dFront;
   // The door, where the entrance is.
   const dw = Math.min(1.2, (g1 - g0) * 0.35);
   const de = Math.max(g0 + dw / 2 + 0.05, Math.min(g1 - dw / 2 - 0.05, f.e));
