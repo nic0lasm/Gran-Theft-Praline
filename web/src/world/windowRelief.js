@@ -35,6 +35,7 @@ export function buildWindowRelief(world, walls, windows) {
     return c;
   };
   let count = 0;
+  const sills = []; // the window sills on the streets (illuminations.js)
   for (const w of walls) {
     const style = w.info.style, list = windows[style];
     if (!list) continue;
@@ -74,6 +75,7 @@ export function buildWindowRelief(world, walls, windows) {
             G = new Builder(c.groups[style], w, a0, w.tint);
           }
           addWindow(G, win, ua, ub, ya, yb, topWide && yb + 0.6 < topWide);
+          if (!(win.style !== 1 && win.balcony)) sills.push({ x: w.x0 + tx * sm, z: w.z0 + tz * sm, nx: w.nx, nz: w.nz, tx, tz, y: ya, w: ub - ua });
           count++;
         }
       }
@@ -111,7 +113,7 @@ export function buildWindowRelief(world, walls, windows) {
   }
   world.scene.add(group);
   return {
-    group, windows: count, tris,
+    group, windows: count, tris, sills,
     // Chunks within reach of the camera (distance to the chunk's square).
     update(cam, quality) {
       const r = RANGE[quality] || 0;

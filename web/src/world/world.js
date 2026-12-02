@@ -785,6 +785,7 @@ export class World {
     if (this.shopHours && this.sky) this.shopHours.update(this.sky.time, this.sky.weekday);
     if (this.terraces && this.sky) this.terraces.update(this.sky.time, this.sky.weekday);
     if (this.streetBoards && this.sky) this.streetBoards.update(this.sky.time, this.sky.weekday);
+    if (this.illuminations && this.sky) this.illuminations.update(this.sky.date, this.sky.time, night, time);
     for (const a of this.animated || []) a.update(dt, time, night);
     if (this.furniture) this.furniture.update(time);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;

@@ -36,6 +36,7 @@ import { addDownpipes } from './downpipes.js';
 import { buildFootGrime } from './footGrime.js';
 import { furnish, FABRIC, PROP } from './shopFurniture.js';
 import { buildStreetBoards } from './streetBoards.js';
+import { buildIlluminations } from './illuminations.js';
 import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 
@@ -333,6 +334,10 @@ export function buildRealShops(world, doors = [], own = []) {
   // Their pavement boards, out while they trade (streetBoards.js).
   world.streetBoards = buildStreetBoards(world, fronts, world.terraces.terraces);
   group.add(world.streetBoards.mesh);
+  // The Christmas lights across the streets, the lumignons of the 8th
+  // (illuminations.js).
+  world.illuminations = buildIlluminations(world, walls);
+  group.add(world.illuminations.group);
   return group;
 }
 
