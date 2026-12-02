@@ -456,6 +456,15 @@ export class Game {
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
       if (!this.paused) this.update(dt * this.combat.timeScale);
     }
+    // What rides with the camera stays sharp under the motion blur: the
+    // player, or the car being driven.
+    const pl = this.player, cp = this.camera.position;
+    if (pl) {
+      const v = pl.vehicle;
+      this.gfx.blurNear = v ? Math.hypot(cp.x - v.x, cp.y - 1, cp.z - v.z) + (v.halfL || 2.3) + 1 : Math.hypot(cp.x - pl.x, cp.y - 1, cp.z - pl.z) + 1.2;
+      // (None while aiming or taking a photo: the eye has to stay on target.)
+      this.gfx.blurK = this.input.aiming() || (this.phone && this.phone.camera) ? 0 : 1;
+    }
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);

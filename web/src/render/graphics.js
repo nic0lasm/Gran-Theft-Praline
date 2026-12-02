@@ -12,6 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ExposurePass } from './exposure.js';
 import { AtmospherePass } from './atmosphere.js';
+import { MotionBlurPass } from './motionBlur.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -194,7 +195,7 @@ export class Graphics {
     sc.left = sc.bottom = high ? -95 : -70;
     sc.right = sc.top = high ? 95 : 70;
     sc.updateProjectionMatrix();
-    if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.atmos.dispose(); this.composer = null; this.atmos = null; }
+    if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.atmos.dispose(); this.blur.dispose(); this.composer = null; this.atmos = null; this.blur = null; }
     if (high) this.buildComposer();
   }
 
@@ -220,6 +221,9 @@ export class Graphics {
     // The air, after the occlusion (it lights the distance, not the corners).
     this.atmos = new AtmospherePass(() => scenePass.depth);
     composer.addPass(this.atmos);
+    // The shutter: speed and quick turns smear the street (not the riders).
+    this.blur = new MotionBlurPass(() => scenePass.depth);
+    composer.addPass(this.blur);
     // Metered on the lit frame, before the bloom adds its haloes.
     this.expo = new ExposurePass();
     composer.addPass(this.expo);
@@ -400,6 +404,7 @@ export class Graphics {
     this.renderer.info.reset();
     avatarFrame(this.camera, this.quality);
     this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld(); // (the post passes read it before the renderer does)
     this.batcher.sync();
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
@@ -440,6 +445,7 @@ export class Graphics {
         this.atmos.set(this.camera, this.sky);
         if (fog) { fog.near = 1e7; fog.far = 2e7; }
       }
+      if (interior || this.blurOn === 0) { this.blur.enabled = false; this.blur.reset(); } else { this.blur.strength = 0.7 * (this.blurK ?? 1); this.blur.set(this.camera, dt, this.blurNear || 5); }
       this.composer.render(dt);
       if (fog) { fog.near = fn; fog.far = ff; }
     } else {
