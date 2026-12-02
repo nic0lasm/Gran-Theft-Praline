@@ -14,6 +14,7 @@ import {
   BAY_W, FLOOR_H, BAYS, FLOORS, GROUND_H, SHOP_BAYS,
 } from './textures.js';
 import { makeShopfront } from './shopfronts.js';
+import { makePlinth } from './plinth.js';
 import { makeFacade } from './facades.js';
 import { buildStreetFurniture } from './streetFurniture.js';
 import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
@@ -504,7 +505,7 @@ export class World {
       }
       return m;
     };
-    const plain = makeShopfront(4242, [], true);
+    const plain = makePlinth(4242);
     this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7), mk(plain, 0.8)];
     // Dressed shop windows are bright paintings: a softer glow at night.
     this.materials[0].userData.nightK = this.materials[5].userData.nightK = this.materials[6].userData.nightK = 0.6;

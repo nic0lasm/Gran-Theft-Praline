@@ -29,7 +29,8 @@ import { makeRng, hashString } from '../util.js';
 import { paintDisplay } from './shopfronts.js';
 import { BRANDS } from './brands.js';
 import { T } from './grid.js';
-import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
+import { GROUND_H } from './textures.js';
+import { PLINTH_W } from './plinth.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
@@ -470,7 +471,7 @@ export function sliceWallAt(world, px, pz, nx, nz, want, avoid = []) {
 }
 
 export function buildSliceGround(world, fronts) {
-  const acc = new Acc(), W = BAY_W * SHOP_BAYS;
+  const acc = new Acc(), W = PLINTH_W;
   // Convex polygon clipped to f(v) >= 0, f linear.
   const clip = (poly, fn) => {
     const out = [];
