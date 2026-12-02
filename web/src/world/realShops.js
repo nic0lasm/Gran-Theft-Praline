@@ -320,7 +320,11 @@ export function buildRealShops(world, doors = [], own = []) {
   // The glass only adds what it mirrors (additive, no colour of its own). It
   // writes depth: the occlusion and haze passes then see the window, not the
   // small room behind it (whose corners would fill with occlusion noise).
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 2.6, transparent: true, blending: THREE.AdditiveBlending });
+  // It mirrors the scene's environment (the city probe round the camera by
+  // day) as its own map: three.js would otherwise dim it to the scene's
+  // environmentIntensity, tuned for the diffuse fill, and a pane would show
+  // a tenth of the street it faces.
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, transparent: true, blending: THREE.AdditiveBlending });
   const signTex = new THREE.CanvasTexture(signCanvas);
   signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
   const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -332,6 +336,12 @@ export function buildRealShops(world, doors = [], own = []) {
   for (const [acc, mat, shadow] of [[frames, frameMat, true], [rooms, roomMat, false], [glass, glassMat, false], [signs, signMat, false]]) {
     const m = new THREE.Mesh(acc.geometry(), mat);
     m.castShadow = shadow; m.receiveShadow = true;
+    if (mat === glassMat) {
+      m.onBeforeRender = (r, scene) => {
+        glassMat.envMap = scene.environment;
+        glassMat.envMapIntensity = Math.min(1.4, scene.environmentIntensity * 2.4);
+      };
+    }
     m.matrixAutoUpdate = false;
     group.add(m);
   }
