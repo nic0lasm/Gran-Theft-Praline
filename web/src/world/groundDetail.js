@@ -48,8 +48,12 @@ function drawPaving(x, ox, oy, r) {
     const off = (j % 2) * w / 2;
     for (let i = -1; i < 5; i++) {
       const sx = ox + i * w + off, sy = oy + j * h;
-      const v = 118 + Math.floor(r() * 30);
-      x.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
+      // Each slab its own stone: lighter or darker, warmer or cooler, and
+      // now and then a replaced one that has not weathered yet.
+      let v = 104 + Math.floor(r() * 44);
+      if (r() < 0.05) v += r() < 0.5 ? -26 : 22;
+      const warm = (r() - 0.5) * 8;
+      x.fillStyle = `rgb(${Math.round(v + warm)},${v - 1},${Math.round(v - 3 - warm)})`;
       const x0 = Math.max(ox, sx + 3), x1 = Math.min(ox + TILE, sx + w - 3);
       if (x1 > x0) x.fillRect(x0, sy + 3, x1 - x0, h - 6);
       for (let k = 0; k < 120; k++) {
@@ -177,7 +181,8 @@ export const GROUND_FX = {
 }
 
 // Lamp map, 1 px per metre over the grid: red = pool of light on the ground,
-// green = the lamp head seen from below (sampled along reflected rays).
+// green = the lamp head seen from below (sampled along reflected rays),
+// blue and alpha = where the nearest street tree stands (see below).
 export function buildLampMap(world) {
   const g = world.grid, w = g.w, h = g.h;
   const data = new Uint8Array(w * h * 4);
@@ -193,7 +198,25 @@ export function buildLampMap(world) {
       }
     }
   }
-  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  // Blue and alpha: the street tree nearest each metre, as its offset from
+  // the texel centre (±2 m in steps of 1/63 m; blue 0 = no tree), for the
+  // iron grates round the trunks. Read with texelFetch, never filtered.
+  for (let i = 3; i < data.length; i += 4) data[i] = 128;
+  const best = new Float32Array(w * h).fill(9);
+  for (const t of world.trees || []) {
+    const cx = t.x - g.minX, cz = t.z - g.minZ;
+    for (let z = Math.max(0, Math.floor(cz - 2)); z <= Math.min(h - 1, Math.ceil(cz + 2)); z++) {
+      for (let x = Math.max(0, Math.floor(cx - 2)); x <= Math.min(w - 1, Math.ceil(cx + 2)); x++) {
+        const dx = cx - (x + 0.5), dz = cz - (z + 0.5), d = Math.hypot(dx, dz);
+        const k = z * w + x;
+        if (d < 1.9 && d < best[k]) {
+          best[k] = d;
+          data[k * 4 + 2] = Math.round(128 + dx * 63);
+          data[k * 4 + 3] = Math.round(128 + dz * 63);
+        }
+      }
+    }
+  }
   const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -269,6 +292,7 @@ export function applyGroundDetail(material, grid, T) {
         float gdRough = 0.0, gdIron = 0.0;
         if (gdK > 0.5 && gdK < 1.5) {
           // Sidewalk: rain-splashed grime along the walls, chewing gum, stains.
+          diffuseColor.rgb *= 0.86;
           float base = smoothstep(1.6, 0.05, gdD.x) * (0.55 + 0.45 * gdNoise(vGWorld.xz * 1.3));
           diffuseColor.rgb *= 1.0 - 0.3 * base;
           float gum = step(0.988, gdHash(floor(vGWorld.xz * 7.0))) * gdFade;
@@ -278,7 +302,7 @@ export function applyGroundDetail(material, grid, T) {
           gdRough -= 0.12 * stain;
           // The granite curb: pale, smooth, a dark joint every metre or so.
           float curb = smoothstep(0.38, 0.3, gdD.y) * step(0.0, gdD.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.57) * (0.9 + 0.2 * gdMacro) * (fract(dot(vGWorld.xz, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.295, 0.28) * (0.85 + 0.3 * gdMacro) * (fract(dot(vGWorld.xz, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
         } else if (gdK < 0.5) {
           float de = -gdD.y; // metres from the curb, on the carriageway
           // Gutter: dirt, a darker band of paving setts along the curb.
@@ -324,6 +348,31 @@ export function applyGroundDetail(material, grid, T) {
             }
           }
         }
+        // Cast-iron grate round each street tree (sidewalks and squares).
+        float gdGrate = 0.0;
+        if (gdK > 0.5 && gdK < 2.5 && gdFade > 0.0) {
+          vec2 tl = vGWorld.xz - uLampMin;
+          if (tl.x >= 0.0 && tl.y >= 0.0 && tl.x < uLampSize.x && tl.y < uLampSize.y) {
+            ivec2 ti = ivec2(floor(tl));
+            vec4 tv = texelFetch(tLamps, ti, 0);
+            if (tv.b > 0.01) {
+              vec2 q = tl - (vec2(ti) + 0.5 + (tv.ba * 255.0 - 128.0) / 63.0);
+              float r = length(q);
+              if (r < 0.8) {
+                float ang = atan(q.y, q.x) / 6.2832;
+                float slot = step(0.45, fract(ang * 40.0)) * step(0.33, r) * step(r, 0.71) * step(0.03, abs(r - 0.52));
+                vec3 iron = vec3(0.11, 0.1, 0.094) * (0.85 + 0.3 * gdMacro);
+                iron = mix(iron, vec3(0.22, 0.13, 0.07), 0.35 * smoothstep(0.55, 0.8, gdNoise(q * 9.0 + tl)));
+                vec3 soil = vec3(0.15, 0.115, 0.085) * (0.75 + 0.5 * gdNoise(q * 14.0));
+                vec3 col = r < 0.3 ? soil : mix(iron, vec3(0.025, 0.022, 0.02), slot);
+                col *= r > 0.75 ? 0.75 : 1.0;
+                diffuseColor.rgb = col;
+                gdGrate = r < 0.3 ? 0.0 : 1.0;
+                gdIron = max(gdIron, gdGrate);
+              }
+            }
+          }
+        }
         float gdW = uWet * (gdK > 2.5 ? 0.35 : 1.0);
         float gdPud = 0.0;
         vec2 gdRipV = vec2(0.0);
@@ -337,7 +386,7 @@ export function applyGroundDetail(material, grid, T) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
-          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud);
+          gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate);
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
           if (uRain > 0.01 && gdW > 0.05) {
             vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade;
