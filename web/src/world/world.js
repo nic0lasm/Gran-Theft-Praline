@@ -54,6 +54,8 @@ function litShare(h) {
 
 // Vertex colour of a building's upper floors.
 const wallTint = (info) => (info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint);
+// The two fronts of place Bellecour: a pale, warm limestone.
+const BELLECOUR_STONE = lin('#ecdcc0');
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
 
 // Accumulates building triangles into material groups: 0 and 5 shopfronts,
@@ -214,7 +216,10 @@ export class World {
     const grid = this.grid;
     const batch = new BuildingBatch();
     this.layout(batch);
-    addRoofs(batch, this.blocks);
+    const unitRoofs = this.unitRoofs();
+    addRoofs(batch, [...this.blocks.filter((b) => !b.unit), ...unitRoofs]);
+    // (the chimneys of each building stand on the run's ridge)
+    for (const r of unitRoofs) for (const b of r.members) { b.rise = r.rise; b.ridgeAlongX = r.x1 - r.x0 >= r.z1 - r.z0; }
     this.rasterRoads(roads);
     this.addGlbBuildings(buildings, batch);
     this.finishGrid();
@@ -310,6 +315,16 @@ export class World {
       uOff: rng() * 40,
     });
     this.blocks = [];
+    const put = (bx0, bz0, bx1, bz1, h, inf, unit) => {
+      batch.addBox(bx0, bz0, bx1, bz1, h, inf);
+      g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
+      this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf, unit });
+    };
+    // opts.front(x0, z0, x1, z1): whether a building faces the square. Those
+    // get the stone ground floor of the slice, with the real shops, doors and
+    // windows (info.glb, see realShops.js); with opts.unit ({info, h, depth})
+    // they are one front put up as a whole: one look, one height, one depth.
+    // opts.close: no gap between the two rows on the front.
     const blockFill = (x0, z0, x1, z1, opts = {}) => {
       const inset = opts.inset ?? 3.5;
       x0 += inset; z0 += inset; x1 -= inset; z1 -= inset;
@@ -317,23 +332,34 @@ export class World {
       const alongX = opts.alongX ?? (x1 - x0 >= z1 - z0);
       const depth = alongX ? z1 - z0 : x1 - x0;
       const rows = depth > 34 ? 2 : 1;
+      const firsts = [];
       for (let r = 0; r < rows; r++) {
         let a = alongX ? x0 : z0;
         const end = alongX ? x1 : z1;
         while (a < end - 4) {
           let w = rng.range(opts.minW ?? 12, opts.maxW ?? 24);
+          if (a === (alongX ? x0 : z0) && opts.unit?.depth) w = opts.unit.depth;
           if (end - (a + w) < 9) w = end - a;
-          const h = opts.height ? opts.height + rng.range(-0.6, 0.6) : rng.range(15, 27);
+          let h = opts.height ? opts.height + rng.range(-0.6, 0.6) : rng.range(15, 27);
           const rd0 = (alongX ? z0 : x0) + (rows === 2 ? (r * depth) / 2 + (r === 1 ? 4 : 0) : 0);
           const rd1 = rows === 2 ? rd0 + depth / 2 - 4 : (alongX ? z1 : x1);
           const bx0 = alongX ? a : rd0, bx1 = alongX ? a + w : rd1;
           const bz0 = alongX ? rd0 : a, bz1 = alongX ? rd1 : a + w;
-          const inf = info(opts.style);
-          batch.addBox(bx0, bz0, bx1, bz1, h, inf);
-          g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
-          this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf });
+          let inf = info(opts.style);
+          const front = !!opts.front?.(bx0, bz0, bx1, bz1);
+          if (front && opts.unit) { inf = opts.unit.info; h = opts.unit.h; } else if (front) inf.glb = true;
+          if (a === (alongX ? x0 : z0)) firsts[r] = { w, rd0, rd1, h, inf, front };
+          put(bx0, bz0, bx1, bz1, h, inf, front && !!opts.unit);
           a += w;
         }
+      }
+      // A building across the gap between the rows, on the front.
+      const [f0, f1] = firsts;
+      if (opts.close && f0?.front && f1?.front) {
+        const a0 = alongX ? x0 : z0, w = Math.min(f0.w, f1.w);
+        const inf = opts.unit ? opts.unit.info : { ...f0.inf, uOff: (f0.inf.uOff * 7.3) % 40 };
+        if (alongX) put(a0, f0.rd1, a0 + w, f1.rd0, opts.unit ? opts.unit.h : f0.h, inf, !!opts.unit);
+        else put(f0.rd1, a0, f1.rd0, a0 + w, opts.unit ? opts.unit.h : f0.h, inf, !!opts.unit);
       }
     };
     // East and west strips north of Bellecour.
@@ -349,19 +375,29 @@ export class World {
     // North strip between the ring roads.
     const xs = [this.ring.x0 + 14, ...crossXNorth.flatMap((x) => [x - 6, x + 6]), this.ring.x1 - 14];
     for (let i = 0; i + 1 < xs.length; i += 2) blockFill(xs[i], NORTH_ROAD[1], xs[i + 1], this.ring.z0);
-    // Bellecour district: the uniform 18th-century facades on the east and
-    // west sides of the square (style 2), ordinary blocks behind.
+    // Bellecour district. The east and west sides of the square are each one
+    // monumental front: ten buildings put up as one unit after 1800, on
+    // Robert de Cotte's design, about 150 m long with five courtyards
+    // behind. One stone, one cornice line (the survey puts the eaves about
+    // 21 m up, the ridges 3 to 4 m higher), one roof, the bays running on
+    // from one building to the next. Ordinary blocks behind.
     const bell = { style: 2, height: 21, minW: 14, maxW: 18 };
+    const unit = (uOff) => ({ info: { style: 2, tint: BELLECOUR_STONE, roof: ROOF_TINTS[1], uOff, glb: true }, h: 21.2, depth: 17 });
+    const east = unit(11.3), west = unit(27.9);
     const rz1 = this.ring.z1;
-    blockFill(EAST_ST[1], rz1, c.x1, BARRE[0], bell);
-    blockFill(EAST_ST[1], BARRE[1], c.x1, SOUTH_ST[0], bell);
+    const eastFront = (x0) => x0 < EAST_ST[1] + 3.6;
+    blockFill(EAST_ST[1], rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, front: eastFront });
+    blockFill(EAST_ST[1], BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, front: eastFront });
     blockFill(this.ring.x1, rz1, QUAI_IN, BARRE[0]);
     blockFill(this.ring.x1, BARRE[1], QUAI_IN, SOUTH_ST[0]);
-    blockFill(-QUAI_IN, rz1, WEST_ST[0], BARRE[0], { ...bell, alongX: false });
-    blockFill(-QUAI_IN, BARRE[1], WEST_ST[0], SOUTH_ST[0], { ...bell, alongX: false });
-    // South of the square, between rue Auguste-Comte, Victor-Hugo and la Charité.
+    const westFront = (x0, z0, x1) => x1 > WEST_ST[0] - 3.6;
+    blockFill(-QUAI_IN, rz1, WEST_ST[0], BARRE[0], { ...bell, alongX: false, unit: west, front: westFront });
+    blockFill(-QUAI_IN, BARRE[1], WEST_ST[0], SOUTH_ST[0], { ...bell, alongX: false, unit: west, front: westFront });
+    // South of the square, between rue Auguste-Comte, Victor-Hugo and la
+    // Charité: buildings of their own, the real shops on the square.
+    const southFront = (x0, z0) => z0 < SOUTH_ST[1] + 3.6 && x0 < EAST_ST[1];
     const southXs = [[-QUAI_IN, COMTE[0]], [COMTE[1], HUGO[0]], [HUGO[1], CHARITE[0]], [CHARITE[1], c.x1], [this.ring.x1, QUAI_IN]];
-    for (const [xa, xb] of southXs) blockFill(xa, SOUTH_ST[1], xb, SOUTH_ROAD[0], { style: rng() < 0.5 ? 2 : undefined });
+    for (const [xa, xb] of southXs) blockFill(xa, SOUTH_ST[1], xb, SOUTH_ROAD[0], { style: rng() < 0.5 ? 2 : undefined, front: southFront, close: true });
     // Outer frame of tall buildings (north and south edges).
     for (let x = -QUAI_OUT; x < QUAI_OUT; x += 22) {
       const w = Math.min(22, QUAI_OUT - x);
@@ -375,6 +411,29 @@ export class World {
     g.fillRect(P.x0, P.z0, P.x1, P.z1, T.PLAZA);
     // Rue Victor-Hugo is pedestrian: paved, not a road.
     g.fillRect(HUGO[0], SOUTH_ST[1], HUGO[1], SOUTH_ROAD[0], T.OPEN, (t) => t === T.ROAD);
+  }
+
+  // One roof over each run of a monumental front: the unit blocks standing
+  // end to end, merged.
+  unitRoofs() {
+    const runs = this.blocks.filter((b) => b.unit).map((b) => ({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h: b.h, members: [b], info: { ...b.info, style: 0 } }));
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < runs.length && !merged; i++) {
+        for (let j = i + 1; j < runs.length && !merged; j++) {
+          const a = runs[i], b = runs[j];
+          const inZ = near(a.x0, b.x0) && near(a.x1, b.x1) && (near(a.z1, b.z0) || near(b.z1, a.z0));
+          const inX = near(a.z0, b.z0) && near(a.z1, b.z1) && (near(a.x1, b.x0) || near(b.x1, a.x0));
+          if (!inZ && !inX) continue;
+          a.x0 = Math.min(a.x0, b.x0); a.z0 = Math.min(a.z0, b.z0); a.x1 = Math.max(a.x1, b.x1); a.z1 = Math.max(a.z1, b.z1);
+          a.members.push(...b.members);
+          runs.splice(j, 1);
+          merged = true;
+        }
+      }
+    }
+    return runs;
   }
 
   rasterRoads(roads) {

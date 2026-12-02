@@ -40,11 +40,12 @@ function spansOn(p, fronts, gameDoors) {
 }
 
 // Where each number, door and plate goes, given the fronts (with their
-// piers, see buildFront) and the game's doors. Doors come back with their
-// opening (`open`) for buildSliceGround to cut.
-export function planEntrances(fronts, gameDoors) {
+// piers, see buildFront), the game's doors and `extra` numbers and plates
+// (those of place Bellecour, bellecourFronts.js). Doors come back with
+// their opening (`open`) for buildSliceGround to cut.
+export function planEntrances(fronts, gameDoors, extra = {}) {
   const doors = [], numbers = [];
-  for (const p of data.numbers) {
+  for (const p of [...data.numbers, ...(extra.numbers || [])]) {
     const spans = [...spansOn(p, fronts, gameDoors), ...spansOn(p, doors, [])];
     const tx = p.nz, tz = -p.nx;
     const at = (u, y, d) => ({ x: p.x + tx * u, z: p.z + tz * u, nx: p.nx, nz: p.nz, y, d });
@@ -78,7 +79,7 @@ export function planEntrances(fronts, gameDoors) {
     }
   }
   // Street plates stand on the string course, over the shops and doors.
-  return { doors, numbers, plates: data.plates, fronts, extras: [] };
+  return { doors, numbers, plates: [...data.plates, ...(extra.plates || [])], fronts, extras: [] };
 }
 
 // Geometry: the stone into `frames` (the shopfronts' stone), the rest here.

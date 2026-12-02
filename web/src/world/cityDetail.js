@@ -198,7 +198,7 @@ export function buildFacadeDetail(world) {
     }
     // Chimney stacks along the ridge, a cap and two pots each.
     const rng = makeRng(Math.floor(b.x1 * 31 + b.z1 * 17));
-    const alongX = b.x1 - b.x0 >= b.z1 - b.z0;
+    const alongX = b.ridgeAlongX ?? b.x1 - b.x0 >= b.z1 - b.z0;
     const n = 1 + Math.floor(rng() * 3);
     const rise = b.rise || 2;
     for (let k = 0; k < n; k++) {

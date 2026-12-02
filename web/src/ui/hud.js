@@ -237,7 +237,7 @@ export class Hud {
     ctx.restore();
     $('map-legend').innerHTML = `
       <h3>Carte de la Presqu'île</h3>
-      <p>Données : IGN BD TOPO (rue de la République), commerces © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D par la Métropole de Lyon (Licence Ouverte). Place Bellecour à ses vraies dimensions (312 × 200 m).</p>
+      <p>Données : IGN BD TOPO (rue de la République), commerces © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D par la Métropole de Lyon (Licence Ouverte). Place Bellecour à ses vraies dimensions (312 × 200 m), avec ses vrais commerces et numéros, des mêmes sources.</p>
       <ul>
         <li><i class="c-tatie"></i>Tatie Rose (missions)</li>
         <li><i class="c-planque"></i>Planque (sauvegarde)</li>
