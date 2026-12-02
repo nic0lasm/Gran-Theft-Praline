@@ -212,17 +212,28 @@ export function detectWindows(px, pw, ph, L, H, topFirst = true) {
 let white = null;
 export function whiteMask() {
   if (!white) {
-    white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    white = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
     white.needsUpdate = true;
   }
   return white;
 }
 
-// The wall's cut-out: 1 on the wall, 0 in the openings, 10 texels a metre.
-export function windowMask(rects, L, H) {
+// The wall's mask, 10 texels a metre: R 0 in the openings (cut out), G 1
+// where a hole of the picture is to be filled with the wall's colour (below
+// the top of the wall in that column; above, it is sky).
+export function windowMask(rects, L, H, tops) {
   const K = 10;
   const w = Math.max(1, Math.ceil(L * K)), h = Math.max(1, Math.ceil(H * K));
-  const a = new Uint8Array(w * h * 4).fill(255);
+  const a = new Uint8Array(w * h * 4);
+  for (let x = 0; x < w; x++) {
+    const top = tops ? tops[Math.min(tops.length - 1, Math.floor((x * tops.length) / w))] : -1;
+    for (let y = 0; y < h; y++) {
+      const i = (y * w + x) * 4;
+      a[i] = 255;
+      a[i + 1] = (y + 0.5) / K < top ? 255 : 0;
+      a[i + 3] = 255;
+    }
+  }
   for (const [s0, s1, v0, v1] of rects) {
     for (let y = Math.round(v0 * K); y < Math.round(v1 * K); y++) {
       for (let x = Math.round(s0 * K); x < Math.round(s1 * K); x++) {
@@ -236,34 +247,85 @@ export function windowMask(rects, L, H) {
   return t;
 }
 
+// Top of the picture's wall in each column (metres from its bottom, -1
+// where the column is empty): px RGBA, row 0 at the top.
+export function wallTops(px, pw, ph, H, n) {
+  const tops = new Float32Array(n).fill(-1);
+  for (let k = 0; k < n; k++) {
+    let best = ph;
+    for (const f of [0.25, 0.5, 0.75]) {
+      const x = Math.min(pw - 1, Math.floor(((k + f) * pw) / n));
+      for (let y = 0; y < best; y++) {
+        if (px[(y * pw + x) * 4 + 3] > 200) { best = y; break; }
+      }
+    }
+    if (best < ph) tops[k] = H * (1 - best / ph);
+  }
+  return tops;
+}
+
 // The openings of one wall: reveals and sills (stone, lit, in the wall's
 // colour) and the window at the back (the picture, glossy). The geometry is
 // in the wall's frame: x along it, y up from its bottom, z out to the street,
 // the picture plane at z = 0.
 export function windowMeshes(rects, L, H, map, rgb) {
-  const P = [], N = [], Cl = [];
-  const quad = (a, b, cc, d, n, col) => {
-    for (const v of [a, b, cc, a, cc, d]) { P.push(...v); N.push(...n); Cl.push(...col); }
+  const mk = () => ({ P: [], N: [], C: [] });
+  const S = mk(), J = mk(); // stone; joinery and ironwork
+  const quad = (T, a, b, cc, d, n, col) => {
+    for (const v of [a, b, cc, a, cc, d]) { T.P.push(...v); T.N.push(...n); T.C.push(...col); }
   };
   const stone = rgb.map((v) => v * 0.4), under = rgb.map((v) => v * 0.25);
-  const box = (x0, x1, y0, y1, z0, z1, col) => {
-    quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], col);
-    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col);
-    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col);
-    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col);
-    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col);
-    quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], under);
+  const box = (T, x0, x1, y0, y1, z0, z1, col, bottom = col) => {
+    quad(T, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], col);
+    quad(T, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col);
+    quad(T, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col);
+    quad(T, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col);
+    quad(T, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], bottom);
   };
+  // Painted wood, a little shaded towards the inside; wrought iron.
+  const paint = [0.62, 0.6, 0.56], iron = [0.025, 0.025, 0.028];
   const B = [], BU = [], BL = [];
   for (const [s0, s1, v0, v1] of rects) {
     const z = -DEPTH;
+    const w = s1 - s0, h = v1 - v0;
     // Reveals, facing into the opening.
-    quad([s0, v0, 0], [s0, v0, z], [s0, v1, z], [s0, v1, 0], [1, 0, 0], stone);
-    quad([s1, v0, z], [s1, v0, 0], [s1, v1, 0], [s1, v1, z], [-1, 0, 0], stone);
-    quad([s0, v1, 0], [s0, v1, z], [s1, v1, z], [s1, v1, 0], [0, -1, 0], under);
-    quad([s0, v0, z], [s0, v0, 0], [s1, v0, 0], [s1, v0, z], [0, 1, 0], stone);
+    quad(S, [s0, v0, 0], [s0, v0, z], [s0, v1, z], [s0, v1, 0], [1, 0, 0], stone);
+    quad(S, [s1, v0, z], [s1, v0, 0], [s1, v1, 0], [s1, v1, z], [-1, 0, 0], stone);
+    quad(S, [s0, v1, 0], [s0, v1, z], [s1, v1, z], [s1, v1, 0], [0, -1, 0], under);
+    quad(S, [s0, v0, z], [s0, v0, 0], [s1, v0, 0], [s1, v0, z], [0, 1, 0], stone);
     // Sill, standing out of the wall.
-    box(s0 - 0.08, s1 + 0.08, v0 - 0.08, v0, -0.02, 0.1, stone);
+    box(S, s0 - 0.08, s1 + 0.08, v0 - 0.08, v0, -0.02, 0.1, stone, under);
+    // The window: a frame, two casements meeting in the middle, glazing
+    // bars, a fanlight on the tall ones.
+    const zf = z + 0.075, t = 0.07;
+    box(J, s0, s0 + t, v0, v1, z, zf, paint);
+    box(J, s1 - t, s1, v0, v1, z, zf, paint);
+    box(J, s0, s1, v1 - t, v1, z, zf, paint);
+    box(J, s0, s1, v0, v0 + 0.09, z, zf, paint);
+    let top = v1 - t;
+    if (h > 1.9) {
+      top = v1 - Math.min(0.55, h * 0.22);
+      box(J, s0, s1, top - 0.03, top + 0.04, z, zf, paint);
+    }
+    const two = w > 0.75;
+    if (two) box(J, (s0 + s1) / 2 - 0.045, (s0 + s1) / 2 + 0.045, v0, top, z, zf + 0.01, paint);
+    const n = Math.max(1, Math.round((top - v0) / 0.55));
+    for (let k = 1; k < n; k++) {
+      const y = v0 + 0.09 + ((top - v0 - 0.09) * k) / n;
+      box(J, s0 + t, s1 - t, y - 0.016, y + 0.016, z + 0.01, zf - 0.02, paint);
+    }
+    // French windows: the wrought-iron guard across their lower part.
+    if (h > 1.8) {
+      const g0 = v0 + 0.06, g1 = v0 + 0.95, zr = 0.03, zr1 = 0.07;
+      box(J, s0 - 0.02, s1 + 0.02, g1 - 0.035, g1, zr, zr1 + 0.01, iron);
+      box(J, s0 - 0.02, s1 + 0.02, g0, g0 + 0.03, zr, zr1, iron);
+      box(J, s0 - 0.02, s1 + 0.02, g0 + 0.2, g0 + 0.22, zr, zr1, iron);
+      const bars = Math.max(3, Math.round(w / 0.11));
+      for (let k = 0; k <= bars; k++) {
+        const x = s0 + (w * k) / bars;
+        box(J, x - 0.009, x + 0.009, g0, g1, zr + 0.01, zr1 - 0.01, iron);
+      }
+    }
     // The window at the back, its picture.
     const u0 = s0 / L, u1 = s1 / L, w0 = v0 / H, w1 = v1 / H;
     for (const [x, y, u, v, a, b] of [[s0, v0, u0, w0, 0, 0], [s1, v0, u1, w0, 1, 0], [s1, v1, u1, w1, 1, 1], [s0, v0, u0, w0, 0, 0], [s1, v1, u1, w1, 1, 1], [s0, v1, u0, w1, 0, 1]]) {
@@ -272,6 +334,11 @@ export function windowMeshes(rects, L, H, map, rgb) {
       BL.push(a, b);
     }
   }
+  const P = S.P, N = S.N, Cl = S.C;
+  const joinGeo = new THREE.BufferGeometry();
+  joinGeo.setAttribute('position', new THREE.Float32BufferAttribute(J.P, 3));
+  joinGeo.setAttribute('normal', new THREE.Float32BufferAttribute(J.N, 3));
+  joinGeo.setAttribute('color', new THREE.Float32BufferAttribute(J.C, 3));
   const stoneGeo = new THREE.BufferGeometry();
   stoneGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   stoneGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
@@ -286,7 +353,7 @@ export function windowMeshes(rects, L, H, map, rgb) {
   // Like the ground floor's stone: a share of its own colour, the light of
   // the photographed wall around being baked.
   stoneMat.emissiveNode = vec3(...rgb).mul(0.12);
-  const backMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.1, metalness: 0.1 });
+  const backMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.06, metalness: 0.25 });
   backMat.colorNode = Fn(() => {
     const c = texture(map, uv()).rgb;
     // Darker at the head of the opening, under the lintel.
@@ -294,17 +361,23 @@ export function windowMeshes(rects, L, H, map, rgb) {
     const ao = float(1).sub(smoothstep(0.7, 1.0, q.y).mul(0.35)).sub(float(1).sub(smoothstep(0.0, 0.12, q.x)).mul(0.15)).sub(smoothstep(0.88, 1.0, q.x).mul(0.15));
     return c.mul(ao);
   })();
-  backMat.colorNode = backMat.colorNode.mul(0.45);
-  backMat.emissiveNode = texture(map, uv()).rgb.mul(0.42);
+  backMat.colorNode = backMat.colorNode.mul(0.32);
+  backMat.emissiveNode = texture(map, uv()).rgb.mul(0.3);
   const stoneMesh = new THREE.Mesh(stoneGeo, stoneMat);
   stoneMesh.castShadow = true;
   stoneMesh.receiveShadow = true;
   const backMesh = new THREE.Mesh(backGeo, backMat);
   backMesh.receiveShadow = true;
+  const joinMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 });
+  const joinMesh = new THREE.Mesh(joinGeo, joinMat);
+  joinMesh.castShadow = true;
+  joinMesh.receiveShadow = true;
   const group = new THREE.Group();
-  group.add(stoneMesh, backMesh);
+  group.add(stoneMesh, backMesh, joinMesh);
   group.dispose = () => {
     stoneGeo.dispose();
+    joinGeo.dispose();
+    joinMat.dispose();
     backGeo.dispose();
     stoneMat.dispose();
     backMat.dispose();

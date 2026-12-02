@@ -17,8 +17,10 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   photographed square on from the photomesh and shown on a flat wall, the melted photomesh wall
   behind it is cut away (`?fondu` keeps the photomesh walls).
 - `src/windows.js`: windows of those walls, found in their pictures (columns and floors of dark
-  openings) and opened: stone reveals, sills casting their shadow, the photographed window at
-  the back behind a glossy pane (`?plat` keeps the walls flat).
+  openings) and opened: stone reveals, sills casting their shadow, painted frames with
+  casements, glazing bars and fanlights, wrought-iron guards across the French windows, the
+  photographed window behind a glossy pane (`?plat` keeps the walls flat). Holes of the
+  pictures take the colour of the wall around them.
 - `src/people.js`: passers-by on the sidewalks along the street facades, with the rig and the
   Rocketbox avatars of the first web game (`web/src/entities/`).
 - `src/traffic.js`: traffic on the real streets (Métropole road sections: one way or two, lanes,
