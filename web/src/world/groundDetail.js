@@ -286,7 +286,9 @@ export function applyGroundDetail(material, grid, T) {
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
       float gdType() { return floor(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5); }
-      float gdScale(float k) { return k < 0.5 ? 5.0 : k < 1.5 ? 2.2 : k < 2.5 ? 3.5 : 3.0; }
+      // Metres per tile: road asphalt at 2.6 m gives a 5-15 mm aggregate, as a
+      // wearing course (at 5 m the stones read as a gravel track up close).
+      float gdScale(float k) { return k < 0.5 ? 2.6 : k < 1.5 ? 2.2 : k < 2.5 ? 3.5 : 3.0; }
       float gdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gdNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -337,7 +339,7 @@ export function applyGroundDetail(material, grid, T) {
           // little out of level (the tile repeats, the slabs do not).
           gdAsph = (1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y)) * step(-0.3, gdD.x);
           if (gdAsph > 0.0) {
-            vec3 ac = gdSample(tDetail, vGWorld.xz, 0.0, 3.2).rgb;
+            vec3 ac = gdSample(tDetail, vGWorld.xz, 0.0, 2.2).rgb;
             float rep = smoothstep(0.6, 0.62, gdNoise(vGWorld.xz * 0.3 + 77.0)) - 0.6 * smoothstep(0.66, 0.68, gdNoise(vGWorld.xz * 0.21 + 31.0));
             vec3 asph = vec3(0.1, 0.099, 0.096) * mix(vec3(1.0), ac * 2.0, gdFade * 0.85) * mix(0.86, 1.08, gdMacro) * (1.0 + 0.12 * rep);
             diffuseColor.rgb = mix(diffuseColor.rgb, asph, gdAsph);
@@ -517,7 +519,7 @@ export function applyGroundDetail(material, grid, T) {
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
           if (gdFine > 0.0) gdN.xy += (gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
-          if (gdAsph > 0.0) gdN = mix(gdN, gdSample(tDetailN, vGWorld.xz, 0.0, 3.2).xyz * 2.0 - 1.0, gdAsph * 0.8);
+          if (gdAsph > 0.0) gdN = mix(gdN, gdSample(tDetailN, vGWorld.xz, 0.0, 2.2).xyz * 2.0 - 1.0, gdAsph * 0.8);
           gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN * (1.0 - 0.75 * gdIron);
           gdN.xy += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
           vec3 nW = normalize(vec3(gdN.x, gdN.z, -gdN.y));
