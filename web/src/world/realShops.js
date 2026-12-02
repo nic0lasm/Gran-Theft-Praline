@@ -16,10 +16,11 @@
 // inside; the glass in front only adds the street's reflection. The doors of
 // the buildings between the shops, their numbers and the street plates come
 // from entrances.js, the roller shutters, down while a shop is shut, from
-// shutters.js. Seven draw calls for all of them: the ground-floor stone, the
-// frames (vertex colours over a stone grain), the rooms (one atlas of window
-// displays), the glass and the signs (one atlas of names, the letters on
-// stone cut out by alpha test), the doors and plates, the shutters down.
+// shutters.js, and the cafés' terraces from terraces.js. Seven draw calls for
+// the fronts: the ground-floor stone, the frames (vertex colours over a stone
+// grain), the rooms (one atlas of window displays), the glass and the signs
+// (one atlas of names, the letters on stone cut out by alpha test), the doors
+// and plates, the shutters down.
 
 import * as THREE from 'three';
 import data from './osmShops.json';
@@ -31,6 +32,7 @@ import { BAY_W, SHOP_BAYS, GROUND_H } from './textures.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
 import { addShutter, buildShutters } from './shutters.js';
+import { buildTerraces } from './terraces.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -250,6 +252,9 @@ export function buildRealShops(world, doors = [], own = []) {
   world.scene.add(group);
   world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw }));
   world.realFronts = fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w, name: f.n, goods: f.g, door: f.e, open: f.open }));
+  // The cafés' and restaurants' terraces, out while they trade (terraces.js).
+  world.terraces = buildTerraces(world, fronts);
+  group.add(world.terraces.group);
   return group;
 }
 

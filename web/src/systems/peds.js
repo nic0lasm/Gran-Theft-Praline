@@ -367,6 +367,7 @@ export class Ped {
     const list = this.game.world.benches || [];
     let best = null, bd = 30;
     for (const b of list) {
+      if (b.closed) continue; // a terrace taken in (world/terraces.js)
       const d = dist(b.x, b.z, this.x, this.z);
       if (d > bd) continue;
       if (!b.seats) b.seats = [null, null];
@@ -378,10 +379,18 @@ export class Ped {
     const { b, slot } = best;
     b.seats[slot] = this;
     this.bench = b; this.benchSlot = slot;
+    if (b.slots) {
+      // A café table: its chair, and the spot beside it to get up to.
+      const s = b.slots[slot];
+      this.seatX = s.x; this.seatZ = s.z; this.seatH = s.h;
+      this.seatAX = s.ax; this.seatAZ = s.az;
+      return b;
+    }
     const ry = b.ry || 0, ox = slot ? 0.45 : -0.45;
     this.seatX = b.x + ox * Math.cos(ry) - 0.02 * Math.sin(ry);
     this.seatZ = b.z - ox * Math.sin(ry) - 0.02 * Math.cos(ry);
     this.seatH = ry;
+    this.seatAX = this.seatX + Math.sin(ry) * 0.7; this.seatAZ = this.seatZ + Math.cos(ry) * 0.7;
     return b;
   }
 
@@ -598,12 +607,19 @@ export class Ped {
         break;
       }
       case 'toBench': {
-        if (!this.bench) { this.state = 'wander'; break; }
-        const ax = this.seatX + Math.sin(this.seatH) * 0.7, az = this.seatZ + Math.cos(this.seatH) * 0.7;
+        if (!this.bench || this.bench.closed) { this.releaseActivity(); this.state = 'wander'; break; }
+        const ax = this.seatAX, az = this.seatAZ;
         const d = dist(this.x, this.z, ax, az);
         this.speed = this.walkSpeed || 1.3;
         this.heading = dampAngle(this.heading, Math.atan2(ax - this.x, az - this.z), 6, dt);
-        if (d > 0.35 && !this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        if (d > 0.35) {
+          // The last steps to a café chair go between the tables (the grid's
+          // cells are coarser than a terrace).
+          if (this.bench.slots && d < 3) {
+            const k = Math.min(1, (this.speed * dt) / d);
+            this.x += (ax - this.x) * k; this.z += (az - this.z) * k;
+          } else if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        }
         if (d < 0.45) {
           this.x = this.seatX; this.z = this.seatZ; this.heading = this.seatH;
           this.state = 'sit'; this.timer = rand.range(20, 70);
@@ -615,9 +631,9 @@ export class Ped {
         this.anim = 'sit';
         // Nobody stays on a bench in the rain.
         if (WEATHER.rain > 0.4 && this.timer > 1.5) this.timer = rand.range(0.3, 1.5);
-        if (this.timer <= 0 || !this.bench) {
+        if (this.timer <= 0 || !this.bench || this.bench.closed) {
           this.releaseActivity();
-          this.x += Math.sin(this.heading) * 0.7; this.z += Math.cos(this.heading) * 0.7;
+          this.x = this.seatAX; this.z = this.seatAZ;
           this.state = 'wander'; this.timer = rand.range(4, 9);
         }
         break;
@@ -772,7 +788,7 @@ export class PedSystem {
       // Everyone nearby panics.
       if (CALM.has(p.state)) {
         p.releaseActivity();
-        if (p.state === 'sit') { p.x += Math.sin(p.heading) * 0.7; p.z += Math.cos(p.heading) * 0.7; }
+        if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);
         if (d < 15 && rand() < 0.35 && this.game.speech) this.game.speech.say(p, 'panic', { cd: 6, gap: 0.3 });
       }
@@ -793,7 +809,7 @@ export class PedSystem {
     if (p.dead || p.cop) return;
     if (p.state !== 'hands') {
       p.releaseActivity();
-      if (p.state === 'sit') { p.x += Math.sin(p.heading) * 0.7; p.z += Math.cos(p.heading) * 0.7; }
+      if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
       p.state = 'hands'; p.timer = 5;
       if (this.game.speech) this.game.speech.say(p, 'aimed', { cd: 6 });
     }
