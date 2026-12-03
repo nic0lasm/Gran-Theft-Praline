@@ -2,8 +2,9 @@
 // Lemot, cast in bronze in Paris, set up in 1825): the king "à la romaine",
 // bareheaded in his long wig and a laurel wreath, cuirass and cloak, riding
 // without stirrups, the baton of command in his right hand, the reins in his
-// left; the horse at a walk, right foreleg raised. 5.20 m high and 5.40 m
-// long (the Métropole's figures for its removal in July 2023).
+// left; the horse at a walk, right foreleg raised, turned towards
+// Fourvière. 5.20 m high and 5.40 m long (the Métropole's figures for its
+// removal in July 2023).
 //
 // Horse and rider are sculpted as one blended field (sculpt.js), in life
 // size, then scaled to the cast's length. The bronze was restored in
@@ -247,6 +248,13 @@ function arc(o0, o1, y0, y1, hx, hz, convex, n = 4) {
   return out;
 }
 
+let MARBLE = null;
+// The white marble shared by the monuments of the square.
+export function marbleMap() {
+  if (!MARBLE) MARBLE = marbleTexture();
+  return MARBLE;
+}
+
 function marbleTexture() {
   const W = 1024, c = document.createElement('canvas');
   c.width = c.height = W;
@@ -322,7 +330,7 @@ export function buildPedestal() {
     ...arc(0.45, 0.52, 6.52, 6.62, DX, DZ, true), [DX + 0.3, DZ + 0.3, 6.66],
     [DX + 0.1, DZ + 0.1, 6.66], [DX + 0.1, DZ + 0.1, PEDESTAL_TOP],
   ];
-  const map = marbleTexture();
+  const map = marbleMap();
   const marble = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.5, metalness: 0 });
   const geos = [rectLathe(rings)];
   // Framed panels on the die: a raised moulding round a field. Long faces:

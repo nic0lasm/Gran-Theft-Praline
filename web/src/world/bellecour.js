@@ -23,6 +23,7 @@ import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
 import { buildHoarding } from './hoarding.js';
 import { buildArcadePavilion } from './arcadePavilion.js';
 import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
+import { buildSaintExupery } from './saintExupery.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -57,7 +58,7 @@ function statueLouisXIV(world, cx, cz) {
   grp.add(buildPedestal());
   const horse = buildLouisXIV();
   horse.position.y = PEDESTAL_TOP;
-  horse.rotation.y = Math.PI / 2; // facing the Rhône, as the king does
+  horse.rotation.y = -Math.PI / 2; // turned towards Fourvière, west
   grp.add(horse);
   // Railing with gilded spear tips around the monument.
   const rw = 10, rd = 7;
@@ -90,29 +91,14 @@ function statueLouisXIV(world, cx, cz) {
   return grp;
 }
 
-// Saint-Exupéry seated on his column, the Little Prince behind him.
-function petitPrince(world, x, z) {
-  const stone = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.5 });
-  const geos = [];
-  geos.push(placed(new THREE.CylinderGeometry(1.4, 1.6, 0.6, 24), 0, 0.3, 0));
-  geos.push(placed(new THREE.CylinderGeometry(0.75, 0.85, 5.6, 24), 0, 3.4, 0));
-  geos.push(placed(new THREE.CylinderGeometry(1.0, 0.8, 0.35, 24), 0, 6.35, 0));
-  // The aviator, sitting, looking at the city.
-  geos.push(placed(new THREE.CapsuleGeometry(0.22, 0.45, 6, 10), 0, 6.95, -0.1, -0.15, 0, 0));
-  geos.push(placed(new THREE.SphereGeometry(0.15, 12, 10), 0, 7.45, -0.05));
-  geos.push(placed(new THREE.CapsuleGeometry(0.1, 0.45, 6, 8), 0.12, 6.65, 0.25, Math.PI / 2.2, 0, 0));
-  geos.push(placed(new THREE.CapsuleGeometry(0.1, 0.45, 6, 8), -0.12, 6.65, 0.25, Math.PI / 2.2, 0, 0));
-  // The Little Prince, standing, his scarf in the wind.
-  geos.push(placed(new THREE.CapsuleGeometry(0.11, 0.35, 6, 8), 0.1, 6.9, -0.6));
-  geos.push(placed(new THREE.SphereGeometry(0.1, 10, 8), 0.1, 7.25, -0.6));
-  geos.push(placed(new THREE.BoxGeometry(0.5, 0.05, 0.08), 0.35, 7.12, -0.6, 0, 0, 0.2));
-  const m = meshOf(geos, stone);
+// Saint-Exupéry and the Little Prince on their column (saintExupery.js),
+// turned towards the middle of the square (a guess: no source says).
+function petitPrince(world, x, z, look) {
+  const m = buildSaintExupery();
   m.position.set(x, 0, z);
+  m.rotation.y = Math.atan2(look.x - x, look.z - z);
   world.scene.add(m);
-  world.grid.fillCircle(x, z, 1.7, T.OBST);
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.4), new THREE.MeshStandardMaterial({ map: makeSignTexture('ANTOINE DE SAINT-EXUPÉRY', '#2e2b25', '#e7d9a0', 512, 128, 'bold 40px Georgia, serif') }));
-  plaque.position.set(x, 1.3, z + 0.86);
-  world.scene.add(plaque);
+  world.grid.fillRect(x - 1.1, z - 1.1, x + 1.1, z + 1.1, T.OBST);
 }
 
 // Soot on the pavilion's stone after the fire: dark plumes licking up the
@@ -370,7 +356,7 @@ export function buildBellecour(world) {
   // Monuments and buildings, then what keeps clear of them.
   statueLouisXIV(world, cx, cz);
   const col = at(osmPlace.column);
-  petitPrince(world, col.x, col.z);
+  petitPrince(world, col.x, col.z, at({ s: 0.5, t: 0.5 }));
   const pv = place.pavilion, pc = at(pv);
   const pavi = pavilion(world, pc.x, pc.z, pv.w, pv.d);
   out.pavilion = pavi.door;
