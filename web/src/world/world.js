@@ -4,7 +4,7 @@
 // Bellecour to the south.
 
 import * as THREE from 'three';
-import { treeKit } from './trees.js';
+import { treeKit, barkOf } from './trees.js';
 import { applyGroundDetail } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -824,8 +824,9 @@ export class World {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const col = new THREE.Color();
     // Split the trees between the variants of trunk and crown.
-    const nT = kit.trunkGeos.length, nF = kit.foliageGeos.length;
-    const trunkBuckets = Array.from({ length: nT }, () => []), folBuckets = Array.from({ length: nF }, () => []);
+    // Trunks also by bark: plane trees, furrowed, smooth (barkOf).
+    const nT = kit.trunkGeos.length, nF = kit.foliageGeos.length, nB = kit.trunkMats.length;
+    const trunkBuckets = Array.from({ length: nT * nB }, () => []), folBuckets = Array.from({ length: nF }, () => []);
     // Real trees (Grand Lyon) may give a height and a crown diameter in
     // metres and a genus; the model is a 12 m plane tree with a 9 m crown.
     const HUES = { Tilia: 0.2, Acer: 0.23, Celtis: 0.25, Aesculus: 0.26, Quercus: 0.24, Fraxinus: 0.22, Prunus: 0.21, Pinus: 0.31, Cedrus: 0.32 };
@@ -836,7 +837,8 @@ export class World {
       const rot = rng() * Math.PI * 2;
       const tall = t.height > 0 && t.crown > 0 ? Math.min(1.6, Math.max(0.6, (k * 9) / t.crown)) : rng.range(0.92, 1.15);
       const v = (i * 7 + 3) % nF;
-      trunkBuckets[v % nT].push({ t, k, rot, tall });
+      const bark = barkOf(genus);
+      trunkBuckets[(v % nT) * nB + bark.bark].push({ t, k, rot, tall, tint: bark.tint });
       const hue = HUES[genus] !== undefined ? HUES[genus] + rng() * 0.03 : t.lime ? 0.2 + rng() * 0.04 : 0.17 + rng() * 0.07;
       folBuckets[v].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.25 + rng() * 0.15, 0.66 + rng() * 0.12) });
       g.fillCircle(t.x, t.z, 0.4, T.OBST, (c) => c === T.OPEN || c === T.PLAZA || c === T.GRASS);
@@ -844,8 +846,12 @@ export class World {
     });
     trunkBuckets.forEach((b, j) => {
       if (!b.length) return;
-      const im = new THREE.InstancedMesh(kit.trunkGeos[j], kit.trunkMat, b.length);
-      b.forEach((e, i) => { m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k)); im.setMatrixAt(i, m); });
+      const im = new THREE.InstancedMesh(kit.trunkGeos[Math.floor(j / nB)], kit.trunkMats[j % nB], b.length);
+      b.forEach((e, i) => {
+        m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k));
+        im.setMatrixAt(i, m);
+        if (j % nB) im.setColorAt(i, col.setRGB(...e.tint));
+      });
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);
     });

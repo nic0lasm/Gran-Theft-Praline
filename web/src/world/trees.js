@@ -137,10 +137,15 @@ function barkMaps() {
       hgt[py * S + px] = L * 0.35 - (L2 > L ? (1 - Math.min(1, e / 0.04)) * 0.15 : 0) + (L2 < L ? (edge - 1) * 0.2 : 0) + fine * 0.12;
     }
   }
+  return barkTextures(col, hgt, S);
+}
+
+// A bark tile's colour map, and its normal map from the height field.
+function barkTextures(col, hgt, S, slope = 1.6) {
   const nrm = new Uint8ClampedArray(S * S * 4), H = (x, y) => hgt[((y + S) % S) * S + ((x + S) % S)];
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      const dx = (H(x + 1, y) - H(x - 1, y)) * 1.6, dy = (H(x, y + 1) - H(x, y - 1)) * 1.6;
+      const dx = (H(x + 1, y) - H(x - 1, y)) * slope, dy = (H(x, y + 1) - H(x, y - 1)) * slope;
       const l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
       // Canvas rows run down, uv.y runs up the trunk: flip the y slope.
       nrm[o] = (-dx / l * 0.5 + 0.5) * 255; nrm[o + 1] = (dy / l * 0.5 + 0.5) * 255; nrm[o + 2] = (1 / l * 0.5 + 0.5) * 255; nrm[o + 3] = 255;
@@ -156,6 +161,80 @@ function barkMaps() {
     return t;
   };
   return { map: tex(col, true), normalMap: tex(nrm, false) };
+}
+
+// Periodic value noise over a 64 x 64 lattice (wrapping every `per` units).
+function periodicNoise(seed) {
+  const N = 64, r = makeRng(seed), lat = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) lat[i] = r();
+  const sm = (t) => t * t * (3 - 2 * t);
+  return (x, y, per, o = 0) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = sm(x - x0), fy = sm(y - y0);
+    const L = (i, j) => lat[((((j % per) + per) % per + o * 7) % N) * N + ((((i % per) + per) % per + o * 13) % N)];
+    const a = L(x0, y0), b = L(x0 + 1, y0), c = L(x0, y0 + 1), d = L(x0 + 1, y0 + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+}
+
+// Furrowed bark (limes, oaks, chestnuts, ashes, maples), a seamless 2 x 2 m
+// tile: long narrow ridges, a few centimetres wide, splitting and joining
+// round deep dark fissures (a Voronoi stretched up the trunk), rough on top,
+// grey-brown, lichen in patches. Each genus tints it (instance colour).
+function furrowedBarkMaps() {
+  const S = 512, GX = 40, GY = 4, AN = 7, r = makeRng(17), noise = periodicNoise(23);
+  const pts = new Float32Array(GX * GY * 2), shade = new Float32Array(GX * GY);
+  for (let i = 0; i < GX * GY; i++) { pts[i * 2] = 0.12 + r() * 0.76; pts[i * 2 + 1] = 0.12 + r() * 0.76; shade[i] = r(); }
+  const col = new Uint8ClampedArray(S * S * 4), hgt = new Float32Array(S * S);
+  const sx = GX / GY / AN, TOP = [150, 140, 126], DEEP = [66, 58, 50], LICHEN = [150, 158, 128];
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const u = px / S, v = py / S;
+      const gx = u * GX + (noise(u * 8, v * 8, 8, 1) - 0.5) * 0.8, gy = v * GY + (noise(u * 8, v * 8, 8, 2) - 0.5) * 0.5;
+      const cx = Math.floor(gx), cy = Math.floor(gy);
+      let f1 = 9, f2 = 9, id = 0;
+      for (let j = -1; j <= 1; j++) {
+        for (let i = -1; i <= 1; i++) {
+          const ii = ((cx + i) % GX + GX) % GX, jj = ((cy + j) % GY + GY) % GY, k = jj * GX + ii;
+          const dx = cx + i + pts[k * 2] - gx, dy = (cy + j + pts[k * 2 + 1] - gy) * sx;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < f1) { f2 = f1; f1 = d; id = k; } else if (d < f2) f2 = d;
+        }
+      }
+      const ridge = Math.min(1, Math.max(0, (f2 - f1 - 0.02) / 0.85));
+      const fine = noise(u * 64, v * 64, 64, 5) * 0.6 + noise(u * 48 + 9.1, v * 48, 48, 6) * 0.4;
+      const rough = noise(u * 96, v * 32, 32, 11), big = noise(u * 4, v * 4, 4, 7);
+      const h = Math.sqrt(ridge) * (0.7 + 0.3 * rough);
+      const k = (0.9 + 0.15 * shade[id]) * (0.88 + 0.2 * fine) * (0.93 + 0.14 * big);
+      const lichen = Math.max(0, big - 0.6) * 2.2 * h * 0.35;
+      const o = (py * S + px) * 4;
+      for (let c = 0; c < 3; c++) col[o + c] = (DEEP[c] * (1 - h) + TOP[c] * k * h) * (1 - lichen) + LICHEN[c] * lichen;
+      col[o + 3] = 255;
+      hgt[py * S + px] = h * 0.9 + fine * 0.1;
+    }
+  }
+  return barkTextures(col, hgt, S, 2.2);
+}
+
+// Smooth bark (cherries, beeches, hornbeams), the same tile: faint bands
+// round the trunk, darker streaks running down, and for the cherries the
+// horizontal lenticels. Neutral grey-brown, tinted per genus.
+function smoothBarkMaps() {
+  const S = 512, noise = periodicNoise(31), base = [150, 136, 126], lc = [176, 160, 140];
+  const col = new Uint8ClampedArray(S * S * 4), hgt = new Float32Array(S * S);
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const u = px / S, v = py / S;
+      const band = noise(u * 2, v * 20, 2, 8), streak = noise(u * 80, v * 24, 80, 12);
+      const fine = noise(u * 64, v * 64, 64, 5);
+      const len = noise(u * 40, v * 240, 40, 10) > 0.86 ? 1 : 0;
+      const k = (0.8 + 0.35 * band) * (0.92 + 0.14 * streak) * (0.95 + 0.1 * fine);
+      const o = (py * S + px) * 4;
+      for (let c = 0; c < 3; c++) col[o + c] = len ? lc[c] * (0.9 + 0.2 * fine) : base[c] * k;
+      col[o + 3] = 255;
+      hgt[py * S + px] = band * 0.15 + streak * 0.1 + len * 0.25;
+    }
+  }
+  return barkTextures(col, hgt, S, 1.2);
 }
 
 function branch(x0, y0, z0, x1, y1, z1, r0, r1, seg = 7) {
@@ -290,6 +369,17 @@ function foliageGeometry(shape, perClump = 21) {
   return g;
 }
 
+// Which bark a genus wears (treeKit().trunkMats), and its tint.
+const SMOOTH = new Set(['Prunus', 'Fagus', 'Carpinus', 'Betula', 'Malus', 'Pyrus', 'Sorbus']);
+const BARK_TINT = {
+  Tilia: [1.0, 0.96, 0.9], Quercus: [0.94, 0.92, 0.9], Aesculus: [1.02, 0.95, 0.88], Fraxinus: [1.12, 1.1, 1.04], Acer: [1.05, 1.0, 0.94],
+  Prunus: [0.74, 0.52, 0.46], Fagus: [1.12, 1.12, 1.14], Carpinus: [1.05, 1.05, 1.06], Betula: [1.6, 1.6, 1.58],
+};
+export function barkOf(genus) {
+  if (!genus || genus === 'Platanus') return { bark: 0, tint: null };
+  return { bark: SMOOTH.has(genus) ? 2 : 1, tint: BARK_TINT[genus] || [1, 1, 1] };
+}
+
 let KIT = null;
 export function treeKit() {
   if (KIT) return KIT;
@@ -327,15 +417,16 @@ export function treeKit() {
       #endif`);
   };
   foliageMat.customProgramCacheKey = () => 'plane-leaves';
-  const bark = barkMaps();
-  const trunkMat = new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.88, vertexColors: true });
+  // The barks: 0 plane tree (the default), 1 furrowed, 2 smooth (barkOf).
+  const trunkMats = [barkMaps(), furrowedBarkMaps(), smoothBarkMaps()].map((bark, i) =>
+    new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: i === 2 ? 0.7 : 0.88, vertexColors: true }));
   const shapes = [101, 202, 303].map((sd) => treeShape(sd));
   KIT = {
     wind,
     // Trunk i goes with crown i: the limbs reach into the clumps.
     trunkGeos: shapes.map((sh) => trunkGeometry(sh)),
     foliageGeos: shapes.map((sh) => foliageGeometry(sh)),
-    trunkMat,
+    trunkMats,
     foliageMat,
   };
   return KIT;
