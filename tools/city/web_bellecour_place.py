@@ -11,7 +11,8 @@ web/src/world/bellecour.js can put each one where it stands, relative to
 the edges, on the game's square:
 
   - the trees of the Métropole's tree inventory (arbres.json): genus,
-    height and crown diameter when known;
+    height and crown diameter when known (with the row of oaks just off
+    the gravel along the north side);
   - the lawns (sol.png), as runs of 1 m cells on the game's 312 x 200 m
     square;
   - the tourist office pavilion (batiments.json: its footprint and height)
@@ -21,13 +22,16 @@ the edges, on the game's square:
     Saint-Exupéry column, the street lamps, the metro entrances, the
     benches (stone blocks or with a backrest; those without a heading face
     the most open gravel, stone ones in a line lie along it), litter bins,
-    drinking fountains, the public toilets and the bike hoops, the kiosks'
+    drinking fountains, the public toilets, the bike hoops, the book box,
+    the stone blocks barring cars and the glass bins, the kiosks'
     and the exhibition hall's names, kinds and opening hours, the flag
     masts, the playground's equipment, gates and information panels, the
     traffic lights on the streets round the square;
   - the street furniture of the pavements round the square (OpenStreetMap
     and the Métropole's furniture inventory, mobilier.json), each with its
-    distance from the nearest kerb (voirie.json), and the Vélo'v stations.
+    distance from the nearest kerb (voirie.json), and the Vélo'v stations
+    (OpenStreetMap's clocks there are those of the stops' realtime
+    passenger information boards: kind board).
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
@@ -157,7 +161,8 @@ def main():
         if a.get('genre') == 'Emplacement libre' or a.get('architecture') == 'Sans arbre':
             continue
         s, t = to_st(q, *uv(a['x'], a['z']))
-        if not inside(s, t):
+        # (with the row of oaks on the north edge, just off the gravel)
+        if not inside(s, t, 0.005):
             continue
         tr = {'s': r4(s), 't': r4(t)}
         tree_uv.append(uv(a['x'], a['z']))
@@ -298,9 +303,12 @@ def main():
         benches.append(b)
     benches.sort(key=lambda o: (o['t'], o['s']))
     furniture = []
-    for kind, osm_kind in (('bin', 'corbeilles'), ('fountain', 'fontaines_eau_potable'), ('toilet', 'toilettes'), ('rack', 'arceaux_velo')):
+    for kind, osm_kind in (('bin', 'corbeilles'), ('fountain', 'fontaines_eau_potable'), ('toilet', 'toilettes'), ('rack', 'arceaux_velo'),
+                           ('books', 'boites_a_livres'), ('block', 'blocs'), ('silo', 'points_recyclage')):
         for o, u, v, s, t in objs(osm_kind):
             it = {'kind': kind, 's': r4(s), 't': r4(t)}
+            if kind == 'block' and o.get('material') == 'concrete':
+                it['m'] = 1
             if o.get('ry') is not None:
                 it['r'] = game_ry(u, v, *heading(o['ry']))
             furniture.append(it)
@@ -391,7 +399,7 @@ def main():
         ('mob', 'corbeilles', 'bin'), ('osm', 'corbeilles', 'bin'),
         ('mob', 'arceaux_velo', 'rack'), ('osm', 'arceaux_velo', 'rack'), ('osm', 'bancs', 'bench'),
         ('osm', 'mupi', 'mupi'), ('osm', 'publicite', 'mupi'), ('osm', 'colonnes_morris', 'column'),
-        ('osm', 'horloges', 'clock'), ('osm', 'armoires_techniques', 'cabinet'),
+        ('osm', 'horloges', 'board'), ('osm', 'armoires_techniques', 'cabinet'), ('osm', 'blocs', 'block'),
         ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
         ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
@@ -407,6 +415,10 @@ def main():
             if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or inside(s, t):
                 continue
             k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            # (the clocks round the square are those of the stops'
+            # realtime passenger information boards)
+            if k == 'board' and not any(w in (o.get('support') or '') for w in ('realtime', 'departures_board')):
+                continue
             d, nx, nz = kerb(o['x'], o['z'])
             if d > 8:
                 continue

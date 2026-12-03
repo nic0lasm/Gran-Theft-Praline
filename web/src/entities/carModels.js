@@ -155,7 +155,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   return t;
 }
 let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null;
-const BUS_SIGNS = ['C3  GARE ST-PAUL', 'C5  BELLECOUR', '27  PERRACHE', 'C9  HÔTEL DE VILLE', '31  CORDELIERS'];
+export const BUS_SIGNS = ['C3  GARE ST-PAUL', 'C5  BELLECOUR', '27  PERRACHE', 'C9  HÔTEL DE VILLE', '31  CORDELIERS'];
 const BUS_SIGN_TEX = new Map();
 // Orange LED destination sign.
 function busSignTexture(text) {

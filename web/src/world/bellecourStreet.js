@@ -1,7 +1,8 @@
 // The street furniture of the pavements round place Bellecour: bus
 // shelters and stop poles, bins, bike hoops, benches, advertising panels,
 // the Morris column, glass bins, taxi ranks, fire hydrants, telecom
-// cabinets, bollards and the street clock (bellecourPlace.json street, from
+// cabinets, bollards and the stops' passenger information boards
+// (bellecourPlace.json street, from
 // the Métropole's furniture inventory, and osmBellecourPlace.json street,
 // from OpenStreetMap), and the Vélo'v stations (bellecourPlace.json velov).
 // Each item keeps its place along its street, relative to the square's
@@ -9,15 +10,16 @@
 // does in Lyon (the game's streets are wider than the real ones): on the
 // pavement in front of the buildings, or on the edge of the square.
 // streetFurniture.js builds them (world.extraFurniture), in place of its
-// own round the square (world.realZone); the clock is built here, its
-// hands at the game's time.
+// own round the square (world.realZone); the information boards are built
+// here, at the game's time.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from './grid.js';
+import { BUS_SIGNS } from '../entities/carModels.js';
 
 // How far each kind reaches behind its spot (away from the road).
-const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, clock: 0.35, mupi: 0.25, silo: 0.65 };
+const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65 };
 // Room kept round each kind from the others.
 const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8 };
 
@@ -123,101 +125,81 @@ export function planVelov(world, at, stations = [], clear = () => false) {
   return out;
 }
 
-// The street clock: a green cast-iron column with a two-faced dial, its
-// hands at the game's time, the dials lit at night.
-export function buildClock(world, x, z, ry) {
+// The passenger information board of a bus stop (OpenStreetMap's clocks
+// round the square are those of the realtime displays, support
+// street_furniture:realtime): a grey box on a post, its two amber LED faces
+// along the pavement, the stop's name, the game's time and the waits of
+// the lines the game's buses run, repainted each game minute, glowing by
+// day and by night. One mesh, one material.
+export function buildBoard(world, x, z, ry, name = 'Bellecour') {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
   group.rotation.y = ry;
-  // One material for the whole clock: the dial's canvas holds a patch of
-  // green iron and one of gilt in its corners (outside the dial's circle),
-  // which the iron and gilt parts read.
-  const iron = { u: 10 / 256, v: 1 - 10 / 256 }, gold = { u: 1 - 10 / 256, v: 1 - 10 / 256 };
-  // Parts merged by material: a few draw calls for the whole clock.
-  const parts = [];
-  const M4 = new THREE.Matrix4(), E = new THREE.Euler(), Q = new THREE.Quaternion(), V1 = new THREE.Vector3(1, 1, 1);
-  const add = (geo, patch, px, py, pz, rx = 0, rz = 0, ry2 = 0) => {
-    const g2 = geo.index ? geo.toNonIndexed() : geo;
-    g2.applyMatrix4(M4.compose(new THREE.Vector3(px, py, pz), Q.setFromEuler(E.set(rx, ry2, rz)), V1));
-    if (patch) { const uv = g2.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, patch.u, patch.v); }
-    parts.push(g2);
-  };
-  // Column: a stepped base, the fluted shaft, collars, the dial's drum.
-  add(new THREE.CylinderGeometry(0.26, 0.3, 0.22, 16), iron, 0, 0.11, 0);
-  add(new THREE.CylinderGeometry(0.17, 0.22, 0.5, 16), iron, 0, 0.47, 0);
-  add(new THREE.CylinderGeometry(0.075, 0.095, 2.4, 12), iron, 0, 1.9, 0);
-  for (const y of [0.78, 2.1, 3.1]) add(new THREE.TorusGeometry(0.1, 0.022, 6, 14), iron, 0, y, 0, Math.PI / 2);
-  add(new THREE.CylinderGeometry(0.12, 0.08, 0.25, 12), iron, 0, 3.22, 0);
-  const R = 0.36, Y = 3.72;
-  add(new THREE.CylinderGeometry(R + 0.04, R + 0.04, 0.16, 28), iron, 0, Y, 0, 0, Math.PI / 2);
-  add(new THREE.TorusGeometry(R + 0.03, 0.02, 6, 28), gold, 0.082, Y, 0, 0, 0, Math.PI / 2);
-  add(new THREE.TorusGeometry(R + 0.03, 0.02, 6, 28), gold, -0.082, Y, 0, 0, 0, Math.PI / 2);
-  add(new THREE.SphereGeometry(0.07, 10, 8), gold, 0, Y + R + 0.1, 0);
-  add(new THREE.ConeGeometry(0.03, 0.16, 8), gold, 0, Y + R + 0.22, 0);
-  // Dials: one canvas, the hands painted on it each game minute, lit by
-  // night (three draw calls for the whole clock).
+  const W = 512, H = 256, DH = 176; // canvas, display rows
   const cv = document.createElement('canvas');
-  cv.width = cv.height = 256;
+  cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  // The night glow: the dial alone (its numerals and hands dark).
   const ev = document.createElement('canvas');
-  ev.width = ev.height = 256;
+  ev.width = W; ev.height = H;
   const e2 = ev.getContext('2d');
-  const hand = (a, len, w, tail) => {
-    c.save(); c.translate(128, 128); c.rotate(a);
-    c.beginPath(); c.moveTo(-w, tail); c.lineTo(-w * 0.6, -len); c.lineTo(0, -len - 6); c.lineTo(w * 0.6, -len); c.lineTo(w, tail); c.closePath(); c.fill();
-    c.restore();
-  };
+  e2.fillStyle = '#000'; e2.fillRect(0, 0, W, H);
+  const lines = BUS_SIGNS.filter((l) => !l.includes('BELLECOUR')).slice(0, 3).map((l) => l.split(/\s{2,}/));
+  const title = name.toUpperCase().replace(/\s*-\s*/g, ' - ');
   const paint = (t) => {
-    c.clearRect(0, 0, 256, 256);
-    c.fillStyle = '#f2eee2'; c.beginPath(); c.arc(128, 128, 126, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#1b1b1b'; c.lineWidth = 5; c.beginPath(); c.arc(128, 128, 116, 0, Math.PI * 2); c.stroke();
-    c.lineWidth = 1.5; c.beginPath(); c.arc(128, 128, 104, 0, Math.PI * 2); c.stroke();
-    c.fillStyle = '#1b1b1b';
-    for (let k = 0; k < 60; k++) {
-      const a = (k / 60) * Math.PI * 2, r0 = k % 5 ? 108 : 102;
-      c.save(); c.translate(128 + Math.sin(a) * r0, 128 - Math.cos(a) * r0); c.rotate(a);
-      c.fillRect(-(k % 5 ? 1 : 2.5), 0, k % 5 ? 2 : 5, k % 5 ? 4 : 9);
-      c.restore();
-    }
-    c.font = 'bold 21px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((s, k) => {
-      const a = (k / 12) * Math.PI * 2;
-      c.save(); c.translate(128 + Math.sin(a) * 82, 128 - Math.cos(a) * 82); c.rotate(a); c.fillText(s, 0, 0); c.restore();
+    const m = Math.floor(t * 60);
+    c.fillStyle = '#070707'; c.fillRect(0, 0, W, DH);
+    c.fillStyle = '#ffae1a'; c.textBaseline = 'middle';
+    c.font = 'bold 30px "Arial Narrow", Arial, sans-serif';
+    c.textAlign = 'left'; c.fillText(title, 14, 26, 360);
+    const hh = Math.floor(((t % 24) + 24) % 24), mm = ((m % 60) + 60) % 60;
+    c.textAlign = 'right'; c.fillText(`${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, W - 14, 26);
+    c.fillRect(10, 48, W - 20, 3);
+    lines.forEach(([no, dest], k) => {
+      const y = 78 + k * 40, wait = ((([2, 7, 4][k] - m) % [9, 12, 15][k]) + [9, 12, 15][k]) % [9, 12, 15][k] + 1;
+      c.font = 'bold 30px "Arial Narrow", Arial, sans-serif';
+      c.textAlign = 'left'; c.fillText(no, 14, y); c.fillText(dest, 86, y, 300);
+      c.textAlign = 'right'; c.fillText(`${wait} min`, W - 14, y);
     });
-    // Hands from 12 o'clock, clockwise; the hub.
-    c.fillStyle = '#121212';
-    hand((((t % 12) + 12) % 12) / 12 * Math.PI * 2, 56, 6, 14);
-    hand(((t * 60) % 60) / 60 * Math.PI * 2, 86, 4, 18);
-    c.beginPath(); c.arc(128, 128, 7, 0, Math.PI * 2); c.fill();
-    e2.fillStyle = '#000'; e2.fillRect(0, 0, 256, 256);
-    e2.drawImage(cv, 0, 0);
-    // The iron and gilt patches.
-    c.fillStyle = '#23402f'; c.fillRect(0, 0, 20, 20);
-    c.fillStyle = '#b08a3a'; c.fillRect(236, 0, 20, 20);
+    // The LEDs' dots.
+    c.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let yy = 0; yy < DH; yy += 4) c.fillRect(0, yy, W, 1);
+    for (let xx = 0; xx < W; xx += 4) c.fillRect(xx, 0, 1, DH);
+    e2.drawImage(cv, 0, 0, W, DH, 0, 0, W, DH);
   };
+  // The housing's grey and the post's darker grey below the display.
+  c.fillStyle = '#5b6066'; c.fillRect(0, DH, W / 2, H - DH);
+  c.fillStyle = '#3c4044'; c.fillRect(W / 2, DH, W / 2, H - DH);
   paint(world.sky ? world.sky.time : 12);
   const tex = new THREE.CanvasTexture(cv), glow = new THREE.CanvasTexture(ev);
   tex.colorSpace = glow.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  // Roughness (green) and metalness (blue): the dial's enamel, the iron,
-  // the gilt.
-  const rv = document.createElement('canvas');
-  rv.width = rv.height = 16;
-  const r2 = rv.getContext('2d');
-  r2.fillStyle = 'rgb(0,64,0)'; r2.fillRect(0, 0, 16, 16);
-  r2.fillStyle = 'rgb(0,115,140)'; r2.fillRect(0, 0, 2, 2);
-  r2.fillStyle = 'rgb(0,90,205)'; r2.fillRect(14, 0, 2, 2);
-  const rm = new THREE.CanvasTexture(rv);
-  rm.magFilter = rm.minFilter = THREE.NearestFilter;
-  rm.generateMipmaps = false;
-  const dial = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: glow, emissive: 0xffe2b0, emissiveIntensity: 0, roughnessMap: rm, metalnessMap: rm, roughness: 1, metalness: 1 });
-  dial.userData.nightK = 0.7;
-  world.nightMaterials.push(dial);
-  // (The dials face +x and -x; the circle's texture reads unmirrored from
-  // each side.)
-  for (const side of [1, -1]) add(new THREE.CircleGeometry(R, 40), null, side * 0.081, Y, 0, 0, 0, (side * Math.PI) / 2);
-  const mesh = new THREE.Mesh(mergeGeometries(parts), dial);
+  const parts = [];
+  const flat = (geo, u, px, py, pz) => {
+    const g2 = geo.index ? geo.toNonIndexed() : geo;
+    g2.translate(px, py, pz);
+    const uv = g2.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u, (H - DH) / 2 / H);
+    parts.push(g2);
+  };
+  const Y = 2.45;
+  flat(new THREE.BoxGeometry(0.09, Y - 0.2, 0.09), 0.75, 0, (Y - 0.2) / 2, 0);
+  flat(new THREE.BoxGeometry(0.22, 0.03, 0.22), 0.75, 0, 0.015, 0);
+  flat(new THREE.BoxGeometry(0.14, 0.44, 1.12), 0.25, 0, Y, 0);
+  flat(new THREE.BoxGeometry(0.18, 0.03, 1.16), 0.75, 0, Y + 0.235, 0);
+  // The faces: +x and -x, each reading unmirrored from its side.
+  for (const side of [1, -1]) {
+    const g2 = new THREE.PlaneGeometry(1.0, 1.0 * DH / W).toNonIndexed();
+    g2.rotateY((side * Math.PI) / 2);
+    g2.translate(side * 0.0705, Y, 0);
+    const uv = g2.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (1 - uv.getY(i)) * (DH / H));
+    parts.push(g2);
+  }
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 1, roughness: 0.45, metalness: 0.35 });
+  mat.userData.nightK = 0.9;
+  mat.userData.dayGlow = 1.3;
+  world.nightMaterials.push(mat);
+  const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
   world.scene.add(group);

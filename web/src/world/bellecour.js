@@ -19,7 +19,7 @@ import osmPlace from './osmBellecourPlace.json';
 import { buildKiosks } from './bellecourKiosks.js';
 import { buildPlayground } from './bellecourPlayground.js';
 import { planSignals } from './bellecourSignals.js';
-import { planStreet, planVelov, buildClock } from './bellecourStreet.js';
+import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -441,23 +441,28 @@ export function buildBellecour(world) {
     benches.push({ ...q, ry: b.r, stone: !!b.k });
   }
   world.addBenches(benches);
-  // Litter bins, drinking fountains, the public toilets and bike hoops, for
-  // the street furniture to build with its own (streetFurniture.js).
-  // The toilets standing in a building of their own leave their cabin out.
-  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r }))
+  // Litter bins, drinking fountains, the public toilets, bike hoops, the
+  // book box, the stone blocks and the glass bins, for the street furniture
+  // to build with its own (streetFurniture.js). The toilets standing in a
+  // building of their own leave their cabin out.
+  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m }))
     .filter((f) => !clear(f.x, f.z, 0.5) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
     .concat(out.kiosks.furniture);
   // The furniture of the pavements round the square, the Vélo'v stations
-  // and the street clock (bellecourStreet.js).
+  // and the stops' passenger information boards (bellecourStreet.js), each
+  // with the name of the nearest stop.
   const taken = (x, z, r) => clear(x, z, r) || world.extraFurniture.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2);
   const street = planStreet(world, at, [...(place.street || []), ...(osmPlace.street || [])], taken);
   const velov = planVelov(world, at, place.velov || [], taken);
-  out.clocks = street.filter((f) => f.kind === 'clock').map((f) => {
+  const stops = street.filter((f) => f.name && (f.kind === 'shelter' || f.kind === 'stop'));
+  out.boards = street.filter((f) => f.kind === 'board').map((f) => {
     if (g.type(f.x, f.z) !== T.ROAD) g.set(g.ix(f.x), g.iz(f.z), T.OBST);
-    return buildClock(world, f.x, f.z, f.ry);
+    const d = (o) => Math.hypot(o.x - f.x, o.z - f.z);
+    const stop = stops.reduce((b, o) => (!b || d(o) < d(b) ? o : b), null);
+    return buildBoard(world, f.x, f.z, f.ry, stop && d(stop) < 40 ? stop.name : 'Bellecour');
   });
-  out.animated.push(...out.clocks);
+  out.animated.push(...out.boards);
   out.street = street;
-  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'clock'), velov);
+  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board'), velov);
   return out;
 }

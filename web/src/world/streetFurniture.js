@@ -117,7 +117,7 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [] };
+  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
 
   // Placers, shared by the curb scan and by real data. ry turns the item's
@@ -164,6 +164,8 @@ export function buildStreetFurniture(world) {
     taxi: (x, z, ry) => { add(L.taxi, x, z, ry); take(x, z, 1, true); },
     hydrant: (x, z, ry) => { add(L.hydrant, x, z, ry); take(x, z, 0, true); },
     cabinet: (x, z, ry) => { add(L.cabinet, x, z, ry); take(x, z, 1, true); },
+    books: (x, z, ry) => { add(L.books, x, z, ry); take(x, z, 1, true); },
+    block: (x, z, ry, concrete = false) => { add(L.block, x, z, ry, { concrete }); take(x, z, 1, true); },
     fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
     // A florist's buckets set out in two rows along its front.
     flowers: (x, z, ry) => {
@@ -223,6 +225,7 @@ export function buildStreetFurniture(world) {
     const ry = Number.isFinite(it.ry) ? it.ry : faceRoad(it.x, it.z);
     if (it.kind === 'rack') put.rack(it.x, it.z, ry, it.n || 3);
     else if (it.kind === 'velov') put.velov(it.x, it.z, ry, it.n || 10, it.totem !== false);
+    else if (it.kind === 'block') put.block(it.x, it.z, ry, !!it.m);
     else if (put[it.kind]) put[it.kind](it.x, it.z, ry);
   }
 
@@ -643,6 +646,46 @@ export function buildStreetFurniture(world) {
       return g3;
     });
     inst(mergeUV([body, ...plain]), new THREE.MeshStandardMaterial({ map: ct, roughness: 0.7, metalness: 0.25 }), L.cabinet);
+  }
+  // Stone blocks barring cars (granite, or concrete).
+  inst(merge([box(1.0, 0.5, 0.5, 0, 0.25, 0)]), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), L.block,
+    { color: (it) => new THREE.Color(it.concrete ? 0xb4b2aa : 0xbdb5a4) });
+  // Book box: a wooden cabinet on a post, books on shelves behind its
+  // glass door, a sloping zinc roof (sides, post and roof read plain
+  // patches of the texture: one mesh).
+  if (L.books.length) {
+    const bt = canvasTex(256, 256, (b2) => {
+      b2.fillStyle = '#6e4a2c'; b2.fillRect(0, 0, 256, 256);
+      b2.fillStyle = '#3f4a44'; b2.fillRect(192, 64, 64, 64);
+      // The door: frame, label, shelves of books behind the glass.
+      b2.fillStyle = '#5a3a22'; b2.fillRect(0, 0, 160, 256);
+      b2.fillStyle = '#2f4a3a'; b2.fillRect(10, 10, 140, 30);
+      b2.fillStyle = '#f2efe6'; b2.font = 'bold 15px Arial, sans-serif'; b2.textAlign = 'center'; b2.textBaseline = 'middle'; b2.fillText('BOÎTE À LIVRES', 80, 26);
+      b2.fillStyle = '#2a2018'; b2.fillRect(12, 48, 136, 198);
+      for (let r = 0; r < 4; r++) {
+        const y1 = 48 + (r + 1) * 49.5;
+        let x = 14;
+        while (x < 144) {
+          const w = 5 + rng() * 9, h = 30 + rng() * 14;
+          if (rng() < 0.12) { x += w; continue; }
+          b2.fillStyle = `hsl(${Math.floor(rng() * 360)},${30 + rng() * 40}%,${25 + rng() * 40}%)`;
+          b2.fillRect(x, y1 - 4 - h, Math.min(w, 146 - x), h);
+          x += w + 0.5;
+        }
+        b2.fillStyle = '#6e4a2c'; b2.fillRect(12, y1 - 4, 136, 4);
+      }
+      // The glass's reflection.
+      const gr = b2.createLinearGradient(12, 48, 148, 246);
+      gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.04)'); gr.addColorStop(1, 'rgba(255,255,255,0.12)');
+      b2.fillStyle = gr; b2.fillRect(12, 48, 136, 198);
+      b2.fillStyle = '#c9b48a'; b2.fillRect(140, 140, 5, 22);
+    });
+    const patch = (g3, u, v) => { const uv = g3.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v); return g3; };
+    const front = P(new THREE.PlaneGeometry(0.66, 1.0), 0, 1.25, 0.211);
+    { const uv = front.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (160 / 256)); }
+    inst(mergeUV([front, patch(box(0.12, 0.75, 0.12, 0, 0.375, 0), 0.9, 0.1), patch(box(0.7, 1.04, 0.42, 0, 1.27, 0), 0.9, 0.1),
+      patch(P(new THREE.BoxGeometry(0.82, 0.05, 0.56), 0, 1.83, 0.02, 0.1), 0.875, 0.625)]),
+    new THREE.MeshStandardMaterial({ map: bt, roughness: 0.6 }), L.books);
   }
   // Public toilets: a rounded grey-green cabin with a sliding door.
   inst(merge([box(2.4, 2.3, 1.6, 0, 1.15, 0), cyl(0.8, 0.8, 2.3, -1.2, 1.15, 0, 16), cyl(0.8, 0.8, 2.3, 1.2, 1.15, 0, 16), box(3.9, 0.1, 1.8, 0, 2.35, 0)]), new THREE.MeshStandardMaterial({ color: 0x5f6e66, roughness: 0.5, metalness: 0.3 }), L.toilet);
