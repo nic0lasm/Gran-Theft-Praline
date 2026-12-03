@@ -65,8 +65,14 @@ export class Vehicle {
 
   buildModel() {
     const d = this.def;
-    this.bodyMat = new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
-    this.bodyMat.userData.batchGroup = 'carPaint'; // every car's paint drawn together, each in its colour
+    // Metallic paint, but white is a solid paint under its clear coat (as
+    // a white metal it mirrored the sky and the sun and bloomed).
+    const solid = new THREE.Color(this.paint).getHSL({}).l > 0.8;
+    this.bodyMat = solid
+      ? new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.4, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06 })
+      : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
+    // Every car's paint drawn together, each in its colour.
+    this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
     const m = d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.mesh = m.group;
     this.chassis = m.chassis;
