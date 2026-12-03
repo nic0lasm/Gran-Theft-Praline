@@ -426,6 +426,19 @@ export class Ped {
           }
         }
         if (this.goal) this.wantH = Math.atan2(this.goal.x - this.x, this.goal.z - this.z);
+      } else if (t === T.ROAD && this.game.peds.carFree(this.x, this.z)) {
+        // A car-free festival evening: along the carriageway, anywhere
+        // across it, drifting from one side to the other.
+        this.goal = null;
+        const gx = g.distE(this.x + 1.5, this.z) - g.distE(this.x - 1.5, this.z);
+        const gz = g.distE(this.x, this.z + 1.5) - g.distE(this.x, this.z - 1.5);
+        const l = Math.hypot(gx, gz);
+        if (l > 0.3) {
+          let tx = -gz / l, tz = gx / l;
+          if (tx * Math.sin(this.heading) + tz * Math.cos(this.heading) < 0) { tx = -tx; tz = -tz; }
+          if (this.drift === undefined) this.drift = rand.range(-0.22, 0.22);
+          this.wantH = Math.atan2(tx, tz) + this.drift;
+        }
       } else if (t === T.OPEN) {
         this.goal = null;
         const d0 = g.distB(this.x, this.z);
@@ -507,8 +520,9 @@ export class Ped {
           else if (rand() < 0.06) { this.heading += Math.PI; this.courseT = 0; } // forgot something
         }
         // Left on the carriageway (pushed, startled while crossing): back to
-        // the nearest sidewalk.
-        if (g.grid.type(this.x, this.z) === T.ROAD) {
+        // the nearest sidewalk. (Not on the car-free festival evenings.)
+        const free = g.peds.carFree(this.x, this.z);
+        if (!free && g.grid.type(this.x, this.z) === T.ROAD) {
           this.offT = (this.offT || 0) - dt;
           if (this.offT <= 0) {
             this.offT = 1;
@@ -520,12 +534,12 @@ export class Ped {
         }
         // Near a crossing: wait for the lights and go over.
         this.xingT = (this.xingT ?? rand.range(0, 3)) - dt;
-        if (this.xingT <= 0 && !this.jogger) {
+        if (this.xingT <= 0 && !this.jogger && !free) {
           this.xingT = rand.range(2, 4);
           if (this.tryCross()) break;
         }
         this.steerCourse(dt);
-        if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), false);
+        if (!this.move(dt, free)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), free);
         if (this.jogger) this.anim = 'run';
         // Avoid the player a little.
         const dp = dist(this.x, this.z, g.player.x, g.player.z);
@@ -750,13 +764,20 @@ export class PedSystem {
     return p;
   }
 
+  // The carriageways inside the Fête des Lumières perimeter while it is up
+  // (world/fetePerimeter.js): no cars, people walk all over them.
+  carFree(x, z) {
+    const per = this.game.world.bellecour && this.game.world.bellecour.perimeter;
+    return !!(per && per.active && per.inside(x, z));
+  }
+
   findSpawn(px, pz, minR, maxR, needHidden = true) {
     const g = this.game.grid, cam = this.game.camera;
     for (let tries = 0; tries < 30; tries++) {
       const a = rand() * Math.PI * 2, r = rand.range(minR, maxR);
       const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
       const t = g.type(x, z);
-      if (t !== T.OPEN && t !== T.PLAZA) continue;
+      if (t !== T.OPEN && t !== T.PLAZA && !(t === T.ROAD && this.carFree(x, z))) continue;
       const db = g.distB(x, z);
       // Along the facades, or out on a paved square (not on an island
       // between lanes: no road within 2.5 m).
