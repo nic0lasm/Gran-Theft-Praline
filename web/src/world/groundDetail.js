@@ -208,6 +208,33 @@ function typeTexture(grid, T, cells) {
   return tex;
 }
 
+// The gravel's edge comes from 1 m cells: along a slanting or curved lawn
+// its distance field still steps like a staircase. Blur it near the edge
+// (a 1-4-6-4-1 kernel each way, three times, inside the box round the
+// gravel): the steps melt into the line they approximate, corners round off
+// by a metre or so, as the real lawns' do. The shader resolves the cells the
+// new line crosses (gdPeAt).
+function roundEdge(d, w, h) {
+  let x0 = w, x1 = -1, z0 = h, z1 = -1;
+  for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+    if (d[z * w + x] > -7.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  }
+  if (x1 < 0) return;
+  x0 = Math.max(2, x0 - 2); x1 = Math.min(w - 3, x1 + 2); z0 = Math.max(2, z0 - 2); z1 = Math.min(h - 3, z1 + 2);
+  const K = [1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16];
+  const tmp = new Float32Array(d.length);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let z = z0 - 2; z <= z1 + 2; z++) for (let x = x0; x <= x1; x++) {
+      const i = z * w + x;
+      tmp[i] = K[0] * d[i - 2] + K[1] * d[i - 1] + K[2] * d[i] + K[3] * d[i + 1] + K[4] * d[i + 2];
+    }
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const i = z * w + x;
+      d[i] = K[0] * tmp[i - 2 * w] + K[1] * tmp[i - w] + K[2] * tmp[i] + K[3] * tmp[i + w] + K[4] * tmp[i + 2 * w];
+    }
+  }
+}
+
 // Signed distances, linearly filtered so they are smooth between cells:
 // red = to the nearest building wall (-1..8 m), green = to the curb line
 // (negative on the carriageway, positive on the sidewalk, ±8 m), blue = to
@@ -221,14 +248,16 @@ function distTexture(grid, T, cells, trees) {
   const inPl = painted.distanceField((t) => t !== T.PLAZA, 9);
   const outPl = painted.distanceField((t) => t === T.PLAZA, 9);
   const data = new Uint8Array(n * 4);
+  const dp = new Float32Array(n);
+  for (let i = 0; i < n; i++) dp[i] = cells[i] === T.PLAZA ? inPl[i] - 0.5 : -(outPl[i] - 0.5);
+  roundEdge(dp, grid.w, grid.h);
   for (let i = 0; i < n; i++) {
     const t = grid.cells[i];
     const db = t === T.BUILD || t === T.WATER ? -0.5 : grid.distBuild[i] - 0.5;
     const de = t === T.ROAD ? -(grid.distEdge[i] - 0.5) : toRoad[i] - 0.5;
     data[i * 4] = Math.round(Math.max(0, Math.min(1, (db + 1) / 9)) * 255);
     data[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, 0.5 + de / 16)) * 255);
-    const dp = cells[i] === T.PLAZA ? inPl[i] - 0.5 : -(outPl[i] - 0.5);
-    data[i * 4 + 2] = Math.round(Math.max(0, Math.min(1, 0.5 + dp / 16)) * 255);
+    data[i * 4 + 2] = Math.round(Math.max(0, Math.min(1, 0.5 + dp[i] / 16)) * 255);
   }
   const fall = new Float32Array(n);
   for (const t of trees) {
