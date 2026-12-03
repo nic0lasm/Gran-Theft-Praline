@@ -8,6 +8,7 @@ import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
 import { applyGroundDetail, GROUND_FX } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Grid, T } from './grid.js';
 import {
   makeRoof, makeGroundTexture, makeSignTexture, deriveNormalMap,
@@ -29,6 +30,7 @@ import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt } from './roofs.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
+import { graniteMaterial, graniteUV } from './granite.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -954,10 +956,11 @@ export class World {
     }
     if (stoneList.length) {
       if (!this.stoneBenchGeo) {
-        const slab = new THREE.BoxGeometry(2.0, 0.1, 0.52); slab.translate(0, 0.45, 0);
+        const slab = new RoundedBoxGeometry(2.0, 0.1, 0.52, 2, 0.014); slab.translate(0, 0.45, 0);
         const base = new THREE.BoxGeometry(1.84, 0.4, 0.4); base.translate(0, 0.2, 0);
-        this.stoneBenchGeo = mergeGeometries([slab.toNonIndexed(), base.toNonIndexed()]);
-        this.stoneBenchMat = new THREE.MeshStandardMaterial({ color: 0xc9c1b0, roughness: 0.85 });
+        // (the speckled stone, its tops worn, grime on its sides: granite.js)
+        this.stoneBenchGeo = graniteUV(mergeGeometries([slab.toNonIndexed(), base.toNonIndexed()]));
+        this.stoneBenchMat = graniteMaterial();
       }
       const st = new THREE.InstancedMesh(this.stoneBenchGeo, this.stoneBenchMat, stoneList.length);
       stoneList.forEach((b, i) => { place(b); st.setMatrixAt(i, m); });

@@ -13,7 +13,9 @@
 // Everything is instanced: a handful of draw calls for the whole city.
 
 import * as THREE from 'three';
+import { graniteMaterial, graniteUV } from './granite.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { T } from './grid.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
 import { makeRng } from '../util.js';
@@ -647,9 +649,8 @@ export function buildStreetFurniture(world) {
     });
     inst(mergeUV([body, ...plain]), new THREE.MeshStandardMaterial({ map: ct, roughness: 0.7, metalness: 0.25 }), L.cabinet);
   }
-  // Stone blocks barring cars (granite, or concrete).
-  inst(merge([box(1.0, 0.5, 0.5, 0, 0.25, 0)]), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), L.block,
-    { color: (it) => new THREE.Color(it.concrete ? 0xb4b2aa : 0xbdb5a4) });
+  // Stone blocks barring cars (the benches' stone, or paler concrete).
+  inst(graniteUV(P(new RoundedBoxGeometry(1.0, 0.5, 0.5, 2, 0.03), 0, 0.25, 0)), graniteMaterial(), L.block, { color: (it) => new THREE.Color(it.concrete ? 0xe4e2dc : 0xf2efe8) });
   // Book box: a wooden cabinet on a post, books on shelves behind its
   // glass door, a sloping zinc roof (sides, post and roof read plain
   // patches of the texture: one mesh).
