@@ -275,8 +275,10 @@ export function buildBellecour(world) {
   out.wheel = buildWheel(world, wheelAt.x, wheelAt.z, T);
   out.animated.push(out.wheel);
   // The Fête des Lumières on the square, 5 to 8 December (feteLumieres.js):
-  // Twist & Shine west of the statue, Mission Lumignons in the east half.
-  out.fete = buildFete(world, T, { prismsAt: { x: -135, z: 365 }, systemAt: { x: -5, z: 393 }, standAt: { x: -32, z: 386 } });
+  // Twist & Shine west of the statue, Mission Lumignons in the east half,
+  // La Pause Bellecour, the info point and Handi-Accueil by the south side.
+  out.fete = buildFete(world, T, { prismsAt: { x: -135, z: 365 }, systemAt: { x: -5, z: 393 }, standAt: { x: -32, z: 386 },
+    pauseAt: { x: 25, z: 478 }, infoAt: { x: -10, z: 476 } });
   out.animated.push(out.fete);
   // Metro entrances: stairs north to south on the square's south side,
   // west to east by the north-east corner (as the game's line runs).

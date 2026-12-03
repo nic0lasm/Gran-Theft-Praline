@@ -326,7 +326,143 @@ function teaLights(cx, cz, ok) {
   return { P, C, S, n };
 }
 
-export function buildFete(world, T, { prismsAt, systemAt, standAt }) {
+// ---- La Pause Bellecour, the info point, Handi-Accueil -------------------
+// The food area of local products opens an hour before each evening; the
+// info point hands out the paper programme until 20h; one of the three
+// Handi-Accueil points is on Bellecour (Light ZOOM Lumière, 2 December 2026).
+// Their look and place on the square are not given: white market tents.
+
+const STALLS = [
+  ['Vin chaud', 'Marrons chauds'],
+  ['Saucisson brioché', 'Sandwichs'],
+  ['Papillotes', 'Tarte aux pralines'],
+  ['Gratin de cardons', 'Quenelles'],
+  ['Gaufres', 'Chocolat chaud'],
+  ['Fromages', 'Cervelle de canut'],
+];
+
+function boardTexture(lines, bg, fg, w = 512, h = 160) {
+  return canvasTex(w, h, (x) => {
+    x.fillStyle = bg; x.fillRect(0, 0, w, h);
+    x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const n = lines.length;
+    lines.forEach((t, i) => {
+      // As large as the line allows, within the board's width.
+      let size = Math.round(h / (n + 0.9));
+      const font = (px) => (i === 0 ? 'bold ' : '') + px + 'px Helvetica, Arial, sans-serif';
+      x.font = font(size);
+      const tw = x.measureText(t).width;
+      if (tw > w * 0.9) { size = Math.floor((size * w * 0.9) / tw); x.font = font(size); }
+      x.fillText(t, w / 2, (h * (i + 0.75)) / (n + 0.5));
+    });
+  });
+}
+
+// A white market tent 3 m square, open on its front (+z), a counter.
+function tent(mats, front, signMat) {
+  const t = new THREE.Group();
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.25, 0.9, 4, 1, true), mats.white);
+  roof.rotation.y = Math.PI / 4;
+  roof.position.y = 2.75;
+  t.add(roof);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(3, 2.3, 0.04), mats.white);
+  back.position.set(0, 1.15, -1.5);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.2), mats.glow);
+  glow.position.set(0, 1.7, -1.47);
+  t.add(back, glow);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.3, 3), mats.white);
+    side.position.set(sx * 1.5, 1.15, 0);
+    t.add(side);
+  }
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(2.9, 1.05, 0.55), front);
+  counter.position.set(0, 0.525, 1.2);
+  t.add(counter);
+  const valance = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.42), signMat);
+  valance.position.set(0, 2.08, 1.52);
+  t.add(valance);
+  t.traverse((o) => { if (o.isMesh && o !== glow && o !== valance) o.castShadow = o.receiveShadow = true; });
+  return t;
+}
+
+function buildVillage(group, pauseAt, infoAt) {
+  const mats = {
+    white: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.75, side: THREE.DoubleSide }),
+    glow: new THREE.MeshStandardMaterial({ color: 0x2a2018, emissive: 0xffc890, emissiveIntensity: 0 }),
+  };
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.85 });
+  const signs = [];
+  const sign = (lines, bg, fg) => {
+    const m = new THREE.MeshStandardMaterial({ map: boardTexture(lines, bg, fg), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 });
+    m.emissiveMap = m.map;
+    signs.push(m);
+    return m;
+  };
+  const stalls = [];
+  // Two rows facing each other across a lane of standing tables.
+  STALLS.forEach((lines, i) => {
+    const row = i < 3 ? -1 : 1, k = i % 3;
+    const t = tent(mats, wood, sign(lines, '#2b2622', '#f4e6c8'));
+    const x = pauseAt.x - 3.4 + k * 3.4, z = pauseAt.z + row * 6;
+    t.position.set(x, 0, z);
+    t.rotation.y = row < 0 ? 0 : Math.PI;
+    group.add(t);
+    stalls.push({ x, z: z - row * 2.2, items: lines, look: { x, z } });
+  });
+  const tables = new THREE.Group();
+  const pole = new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), top = new THREE.CylinderGeometry(0.4, 0.4, 0.04, 20);
+  const steel = new THREE.MeshStandardMaterial({ color: 0x8a8e92, metalness: 0.6, roughness: 0.4 });
+  for (let i = 0; i < 6; i++) {
+    const x = pauseAt.x - 5 + i * 2, z = pauseAt.z + (i % 2 ? 0.8 : -0.8);
+    const p = new THREE.Mesh(pole, steel), tp = new THREE.Mesh(top, wood);
+    p.position.set(x, 0.55, z); tp.position.set(x, 1.1, z);
+    p.castShadow = tp.castShadow = true;
+    tables.add(p, tp);
+  }
+  group.add(tables);
+  // The banner at the lane's west end.
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.7), sign(['LA PAUSE BELLECOUR'], '#1d2f5c', '#ffd98a'));
+  banner.position.set(pauseAt.x - 7.2, 3.1, pauseAt.z);
+  banner.rotation.y = -Math.PI / 2;
+  group.add(banner);
+  for (const dz of [-2.3, 2.3]) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.5, 8), steel);
+    m.position.set(pauseAt.x - 7.2, 1.75, pauseAt.z + dz);
+    group.add(m);
+  }
+  // String lights over the lane, between the rows.
+  const lp = [], lc = [], ls = [];
+  for (let j = 0; j < 4; j++) for (let i = 0; i <= 40; i++) {
+    const u = i / 40, x = pauseAt.x - 5.2 + u * 10.4, z = pauseAt.z - 3.6 + j * 2.4;
+    lp.push(x, 2.7 - 0.35 * Math.sin(u * Math.PI), z);
+    lc.push(1.0, 0.78, 0.48);
+    ls.push((i * 0.37 + j * 0.11) % 1);
+  }
+  const bulbMat = pointsMaterial(0.2, 0.3, 0, 0.6);
+  const bulbs = points(lp, lc, ls, bulbMat);
+  group.add(bulbs);
+  // The info point and Handi-Accueil, side by side.
+  const info = tent(mats, new THREE.MeshStandardMaterial({ color: 0xd6001c, roughness: 0.7 }), sign(['Point info', 'Fête des Lumières'], '#d6001c', '#ffffff'));
+  info.position.set(infoAt.x, 0, infoAt.z);
+  info.rotation.y = Math.PI / 2;
+  const handi = tent(mats, new THREE.MeshStandardMaterial({ color: 0x1f4fa0, roughness: 0.7 }), sign(['Handi-Accueil'], '#1f4fa0', '#ffffff'));
+  handi.position.set(infoAt.x, 0, infoAt.z + 3.6);
+  handi.rotation.y = Math.PI / 2;
+  group.add(info, handi);
+  return {
+    stalls, info: { x: infoAt.x + 2.2, z: infoAt.z, look: { x: infoAt.x, z: infoAt.z } },
+    rects: [[pauseAt.x - 5.3, pauseAt.z - 7.6, pauseAt.x + 5.3, pauseAt.z - 4.4], [pauseAt.x - 5.3, pauseAt.z + 4.4, pauseAt.x + 5.3, pauseAt.z + 7.6], [infoAt.x - 1.6, infoAt.z - 1.6, infoAt.x + 1.6, infoAt.z + 5.2]],
+    light(k, lit, time) {
+      mats.glow.emissiveIntensity = k * 1.6;
+      for (const m of signs) m.emissiveIntensity = k * 0.5;
+      bulbs.visible = k > 0;
+      bulbMat.uniforms.uK.value = lit;
+      bulbMat.uniforms.uTime.value = time;
+    },
+  };
+}
+
+export function buildFete(world, T, { prismsAt, systemAt, standAt, pauseAt, infoAt }) {
   const g = world.grid;
   const plaza = (x, z) => {
     const ix = g.ix(x), iz = g.iz(z);
@@ -379,8 +515,13 @@ export function buildFete(world, T, { prismsAt, systemAt, standAt }) {
   stand.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   group.add(stand);
 
-  // The inflatables block the way; the gravel stays under them.
+  const village = buildVillage(group, pauseAt, infoAt);
+
+  // The inflatables and the tents block the way; the gravel stays under them.
   const saved = [];
+  for (const [x0, z0, x1, z1] of village.rects) {
+    for (let iz = g.iz(z0); iz <= g.iz(z1); iz++) for (let ix = g.ix(x0); ix <= g.ix(x1); ix++) if (g.inside(ix, iz)) saved.push([iz * g.w + ix, g.cells[iz * g.w + ix]]);
+  }
   for (const p of system) {
     if (p.ring) continue;
     for (let iz = g.iz(p.z - p.r); iz <= g.iz(p.z + p.r); iz++) for (let ix = g.ix(p.x - p.r); ix <= g.ix(p.x + p.r); ix++) {
@@ -396,7 +537,24 @@ export function buildFete(world, T, { prismsAt, systemAt, standAt }) {
   group.visible = true;
 
   const state = {
-    group, prisms, system, flames, stand: standAt, present: true, open: false,
+    group, prisms, system, flames, stand: standAt, present: true, open: false, pauseOpen: false, village,
+    hour: 0,
+    // Somewhere to go and look, for the crowd of the festival evenings.
+    spot(rnd) {
+      const r = rnd();
+      let x, z, look;
+      if (r < 0.4 && prisms.list.length) {
+        const o = prisms.list[Math.floor(rnd() * prisms.list.length)], a = rnd() * Math.PI * 2, d = 1.4 + rnd() * 2;
+        x = o.x + Math.cos(a) * d; z = o.z + Math.sin(a) * d; look = o;
+      } else if (r < 0.8) {
+        const a = rnd() * Math.PI * 2, d = 7.5 + rnd() * 16;
+        x = systemAt.x + Math.cos(a) * d; z = systemAt.z + Math.sin(a) * d; look = systemAt;
+      } else {
+        const st = village.stalls[Math.floor(rnd() * village.stalls.length)];
+        x = st.x + (rnd() - 0.5) * 2; z = st.z + (st.z > st.look.z ? 0.4 : -0.4) + (rnd() - 0.5); look = st.look;
+      }
+      return g.type(x, z) === T.PLAZA ? { x, z, look: { x: look.x, z: look.z } } : null;
+    },
     get lumignons() { return flames.geometry.drawRange.count; },
     // The nearest prism within reach of a point.
     nearest(x, z, reach = 1.6) {
@@ -444,7 +602,10 @@ export function buildFete(world, T, { prismsAt, systemAt, standAt }) {
         group.visible = present;
         block(present);
       }
-      if (!present) { state.open = false; return; }
+      if (!present) { state.open = state.pauseOpen = false; return; }
+      state.hour = hour;
+      const start = feteStart(d);
+      state.pauseOpen = hour >= start - 1 && hour < start + 4;
       prisms.setDate(d);
       state.open = feteOpen(d, hour);
       const lit = state.open ? Math.min(1, night * 1.6) : 0;
@@ -456,6 +617,7 @@ export function buildFete(world, T, { prismsAt, systemAt, standAt }) {
       flames.visible = mine.visible = k > 0;
       flameMat.uniforms.uK.value = Math.min(1, night * 1.6);
       flameMat.uniforms.uTime.value = time;
+      village.light(state.pauseOpen ? 1 : 0, state.pauseOpen ? Math.min(1, night * 1.6) : 0, time);
     },
   };
   return state;

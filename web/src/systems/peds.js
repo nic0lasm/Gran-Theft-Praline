@@ -9,7 +9,7 @@ import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+export const CALM = new Set(['wander', 'idle', 'watch', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -406,9 +406,20 @@ export class Ped {
       const t = g.type(this.x, this.z);
       if (t === T.PLAZA) {
         const G = this.goal;
+        // At a work of the Fête des Lumières: stop and look a while.
+        if (G && G.look && dist(G.x, G.z, this.x, this.z) < 2.5 && this.state === 'wander') {
+          this.goal = null;
+          this.state = 'watch';
+          this.timer = rand.range(6, 22);
+          this.heading = Math.atan2(G.look.x - this.x, G.look.z - this.z);
+          return;
+        }
         if (!G || dist(G.x, G.z, this.x, this.z) < 3) {
           this.goal = null;
-          for (let k = 0; k < 6; k++) {
+          // The evenings of the festival: most head for its works.
+          const fete = this.game.world.bellecour && this.game.world.bellecour.fete;
+          if (fete && fete.open && rand() < 0.6) this.goal = fete.spot(rand);
+          for (let k = 0; k < 6 && !this.goal; k++) {
             const a = this.heading + rand.range(-1.2, 1.2), r = rand.range(25, 70);
             const x = this.x + Math.sin(a) * r, z = this.z + Math.cos(a) * r;
             if (g.type(x, z) === T.PLAZA) { this.goal = { x, z }; break; }
@@ -557,6 +568,12 @@ export class Ped {
       case 'idle': {
         this.speed = 0;
         this.anim = 'idle';
+        break;
+      }
+      case 'watch': {
+        this.speed = 0;
+        this.anim = 'idle';
+        if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(2, 5); }
         break;
       }
       case 'board': {
@@ -821,7 +838,11 @@ export class PedSystem {
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
-    const target = Math.round(base * (1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
+    // The evenings of the Fête des Lumières fill the streets near the
+    // square instead of emptying them.
+    const fete = g.world.bellecour && g.world.bellecour.fete, c = g.world.bellecourCenter;
+    const festive = fete && fete.open && c && dist(px, pz, c.x, c.z) < 280;
+    const target = Math.round(base * (festive ? 1.25 : 1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     if (this.spawnCd <= 0 && alive < target && !g.interior) {

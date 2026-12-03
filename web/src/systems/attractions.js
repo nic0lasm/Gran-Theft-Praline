@@ -93,6 +93,23 @@ export class Attractions {
       }
       return true;
     }
+    // La Pause Bellecour: something hot from a stall.
+    for (const st of f.village.stalls) {
+      if (dist(pl.x, pl.z, st.x, st.z) > 1.6) continue;
+      if (!f.pauseOpen) { g.hud.help('La Pause Bellecour ouvre une heure avant la fête.'); return true; }
+      g.hud.help(`E : ${st.items[0].toLowerCase()} (4 €)`);
+      if (g.input.hit('KeyE') && this.pay(4, st.items[0])) {
+        pl.health = Math.min(100, pl.health + 15);
+        g.hud.toast(`${st.items[0]} : ça réchauffe (+15 santé).`);
+      }
+      return true;
+    }
+    if (dist(pl.x, pl.z, f.village.info.x, f.village.info.z) < 2) {
+      if (f.hour >= 20 || f.hour < 12) { g.hud.help('Point info : plus de programmes papier après 20 h.'); return true; }
+      g.hud.help('E : prendre le programme de la Fête des Lumières');
+      if (g.input.hit('KeyE')) g.hud.toast('Bellecour : Twist & Shine et Mission Lumignons, de 19 h à 23 h (18 h à 22 h dimanche). Lumignons du Cœur à 2 €.');
+      return true;
+    }
     const k = f.nearest(pl.x, pl.z);
     if (k < 0) return false;
     if (f.heavy(k)) { g.hud.help('Twist & Shine : ce grand prisme se déplace à plusieurs.'); return true; }
