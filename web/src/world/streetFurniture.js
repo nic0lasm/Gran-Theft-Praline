@@ -20,6 +20,7 @@ import { graniteMaterial, graniteUV } from './granite.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { T } from './grid.js';
+import { stopSpan } from './bellecourLanes.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
 import { makeRng } from '../util.js';
 
@@ -286,7 +287,7 @@ export function buildStreetFurniture(world) {
   // Real lights first (round place Bellecour, bellecourSignals.js): none of
   // the scan's own in their zone, nor its shelters, bins, hoops, panels and
   // the like (the real ones are in world.extraFurniture).
-  for (const s of world.extraSignals || []) { add(L.signal, s.x, s.z, s.ry, { phase: s.phase, off: s.off, real: s.n }); take(s.x, s.z, 1, true); }
+  for (const s of world.extraSignals || []) { add(L.signal, s.x, s.z, s.ry, { phase: s.phase, off: s.off, real: s.n, left: s.left }); take(s.x, s.z, 1, true); }
   const sz = world.realZone, inZone = (x, z) => sz && x > sz.x0 && x < sz.x1 && z > sz.z0 && z < sz.z1;
   if (scan('signal')) {
     const road = (x, z) => g.type(x, z) === T.ROAD;
@@ -322,7 +323,7 @@ export function buildStreetFurniture(world) {
     // One zebra for the poles of a real crossing.
     if (s.real !== undefined && crossings.some((c) => L.signal[c.i].real === s.real)) return;
     const dx = -Math.sin(s.ry), dz = -Math.cos(s.ry); // the cars' way
-    const nx = dz, nz = -dx; // towards the street
+    const nx = s.left ? -dz : dz, nz = s.left ? dx : -dx; // towards the street
     const ax = s.x - dx * 1.5, az = s.z - dz * 1.5;
     const ta = g.type(ax, az);
     if (ta === T.ROAD || ta === T.BUILD || ta === T.WATER) return;
@@ -851,9 +852,15 @@ export function buildStreetFurniture(world) {
     for (let a = c.k + 0.6; a + 0.5 < c.k + c.w - 0.4; a += 1.1) {
       stripes.push({ x: c.ax + c.nx * (a + 0.25), z: c.az + c.nz * (a + 0.25), ry, sx: 0.5, sz: 3.8 });
     }
-    // Stop line across the right-hand half, behind the zebra.
+    // Stop line across the right-hand half, behind the zebra (on a street
+    // round Bellecour, across its lanes going the cars' way).
     const half = Math.min(c.w / 2, 5);
-    stripes.push({ x: c.ax + c.nx * (c.k + half / 2) - c.dx * 2.9, z: c.az + c.nz * (c.k + half / 2) - c.dz * 2.9, ry, sx: half - 0.3, sz: 0.4 });
+    const lx = c.ax - c.dx * 2.9, lz = c.az - c.dz * 2.9;
+    const span = stopSpan(world, lx + c.nx * (c.k + c.w / 2), lz + c.nz * (c.k + c.w / 2), c.dx, c.dz);
+    if (span && span.length) {
+      const m = (span[0] + span[1]) / 2, alongX = Math.abs(c.dx) > Math.abs(c.dz);
+      stripes.push({ x: alongX ? lx : m, z: alongX ? m : lz, ry, sx: span[1] - span[0] - 0.6, sz: 0.4 });
+    } else if (!span) stripes.push({ x: lx + c.nx * (c.k + half / 2), z: lz + c.nz * (c.k + half / 2), ry, sx: half - 0.3, sz: 0.4 });
   }
   if (stripes.length) {
     const r2 = makeRng(77), cv = document.createElement('canvas');

@@ -7,6 +7,7 @@ import { Vehicle } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
+import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
 
@@ -48,6 +49,7 @@ export class Driver {
     this.stopAt = null; // bus: the shelter it is serving
     this.dwellT = 0;
     this.lastStop = null;
+    this.lanePick = rand(); // which lane, where a street has several
   }
 
   // Bus: the next shelter on the right within 30 m, and how far the bus can
@@ -89,12 +91,16 @@ export class Driver {
     return best;
   }
 
-  // Desired heading from feelers on the road mask.
-  roadHeading(grid, roadOnly = true) {
+  // Desired heading from feelers on the road mask. Round Bellecour (the
+  // world's lane streets) a cruising driver stays out of one-way streets
+  // the wrong way and keeps to a lane.
+  roadHeading(grid, roadOnly = true, world = null) {
     const v = this.v;
     const onRoad = (t) => (roadOnly ? t !== T.ROAD : grid.constructor.blocks(t));
     let best = v.heading, bestScore = -Infinity;
     const right = this.mode === 'cruise' || this.mode === 'follow';
+    const lanes = world && world.lanes && this.mode === 'cruise' ? world : null;
+    const bus = !!v.def.bus;
     for (let k = -6; k <= 6; k++) {
       const off = k * 0.2;
       const a = v.heading + off;
@@ -102,9 +108,18 @@ export class Driver {
       const d = grid.rayDistance(v.x, v.z, dx, dz, 28, 1, onRoad);
       let score = d - Math.abs(off) * 6 + this.turnBias * off * 10;
       if (d >= 27 && Math.abs(off) > 0.9) score += this.turnBias !== 0 && Math.sign(off) === Math.sign(this.turnBias) ? 12 : 0;
+      if (lanes) {
+        const L = clamp(d, 4, 12);
+        if (!wayAllowed(lanes, v.x + dx * L, v.z + dz * L, dx, dz, bus)) score -= 80;
+      }
       if (score > bestScore) { bestScore = score; best = a; }
     }
-    if (right) {
+    const lane = lanes ? laneFor(lanes, v.x, v.z, Math.sin(v.heading), Math.cos(v.heading), bus, this.lanePick) : null;
+    if (lane) {
+      // Towards the middle of the lane (e is how far it lies to the right).
+      const e = (lane.c - lane.cur) * lane.right;
+      best -= clamp(e * 0.08, -0.22, 0.22);
+    } else if (right) {
       // Keep about 2.4 m from the right edge.
       const rx = -Math.cos(v.heading), rz = Math.sin(v.heading);
       const rd = grid.rayDistance(v.x, v.z, rx, rz, 10, 0.5, onRoad);
@@ -130,7 +145,7 @@ export class Driver {
     if (this.biasT <= 0) { this.biasT = rand.range(2, 6); this.turnBias = rand.pick([-1, 0, 0, 1]); }
     this.hornCd -= dt;
     let desired;
-    let target = this.cruise;
+    let target = this.cruise, walled = false;
     if (this.mode === 'stop') { v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, grid); return; }
     if (this.mode === 'follow' && this.target) {
       this.pathT -= dt;
@@ -146,7 +161,7 @@ export class Driver {
       const turn = Math.abs(wrapAngle(desired - v.heading));
       if (turn > 0.8) target = Math.min(target, 9);
     } else {
-      desired = this.roadHeading(grid, true);
+      desired = this.roadHeading(grid, true, game.world);
       if (this.mode === 'panic' || this.mode === 'flee') target = this.cruise * 1.7;
       // Off the road (pushed onto a sidewalk): head back to the nearest road.
       if (grid.type(v.x, v.z) !== T.ROAD) {
@@ -207,6 +222,9 @@ export class Driver {
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
           }
         }
+        // Nose against a kerb or a wall with nothing else holding it (a
+        // turn missed into a one-way street's mouth): see below.
+        walled = free < 4 && red === Infinity && !blocker && !(this.dwellT > 0);
       }
     }
     let steer = clamp(wrapAngle(desired - v.heading) * 2.2, -1, 1);
@@ -234,6 +252,9 @@ export class Driver {
         else this.stuckCount = 0;
       }
     } else { this.stuckT = 0; this.anchor = null; }
+    // Walled in for 2.5 s: back up and try the other way.
+    this.wallT = walled && vF < 0.5 && this.reverseT <= 0 ? (this.wallT || 0) + dt : 0;
+    if (this.wallT > 2.5) { this.wallT = 0; this.reverseT = 1.6; this.turnBias = rand.pick([-1, 1]); }
     v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 }, grid);
     if (hold) v.brakeLight = 1;
   }
@@ -261,15 +282,30 @@ export class TrafficSystem {
 
   spawnTraffic(x, z, type = null) {
     const g = this.game;
-    const h = this.roadDir(x, z);
-    const v = new Vehicle(type || rand.pick(TRAFFIC_TYPES), x, z, h);
-    // Shift onto the right half of the road.
-    const rx = -Math.cos(h), rz = Math.sin(h);
-    const rd = g.grid.rayDistance(x, z, rx, rz, 8, 0.5, (t) => t !== T.ROAD);
-    if (rd > 2.5) { v.x += rx * (rd - 2.2); v.z += rz * (rd - 2.2); }
+    let h = this.roadDir(x, z);
+    const kind = type || rand.pick(TRAFFIC_TYPES);
+    // Round Bellecour: the way the street is driven, in a lane.
+    const bus = kind === 'bus', pick = rand();
+    if (!wayAllowed(g.world, x, z, Math.sin(h), Math.cos(h), bus)) {
+      h += Math.PI;
+      if (!wayAllowed(g.world, x, z, Math.sin(h), Math.cos(h), bus)) return null;
+    }
+    const lane = laneFor(g.world, x, z, Math.sin(h), Math.cos(h), bus, pick);
+    const v = new Vehicle(kind, x, z, h);
+    if (lane) {
+      h = lane.S.axis === 'x' ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
+      v.heading = h;
+      if (lane.S.axis === 'x') v.z = lane.c; else v.x = lane.c;
+    } else {
+      // Shift onto the right half of the road.
+      const rx = -Math.cos(h), rz = Math.sin(h);
+      const rd = g.grid.rayDistance(x, z, rx, rz, 8, 0.5, (t) => t !== T.ROAD);
+      if (rd > 2.5) { v.x += rx * (rd - 2.2); v.z += rz * (rd - 2.2); }
+    }
     if (v.samplePoints().some((p) => g.grid.blocked(p.x, p.z))) return null;
     if (g.vehicles.some((o) => dist(o.x, o.z, v.x, v.z) < (v.def.bus || o.def.bus ? 13 : 7))) return null;
     v.ai = new Driver(v, v.def.bus ? { cruise: rand.range(8, 10) } : {});
+    v.ai.lanePick = pick;
     const driver = new Ped(g, v.x, v.z);
     driver.inVehicle = v;
     v.driver = driver;
@@ -292,7 +328,10 @@ export class TrafficSystem {
         if (grid.cells[i] !== T.ROAD) continue;
         const de = grid.distEdge[i];
         if (de < 1.2 || de > 1.8) continue;
-        rngSpots.push({ x: grid.cx(ix), z: grid.cz(iz) });
+        const x = grid.cx(ix), z = grid.cz(iz);
+        // (Not along the lanes round Bellecour: no parking there.)
+        if ((g.world.lanes || []).some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1)) continue;
+        rngSpots.push({ x, z });
       }
     }
     // The real motorbike bays (round place Bellecour): a row of scooters
@@ -313,6 +352,12 @@ export class TrafficSystem {
       const gx = grid.distE(best.x + 1, best.z) - grid.distE(best.x - 1, best.z);
       const gz = grid.distE(best.x, best.z + 1) - grid.distE(best.x, best.z - 1);
       const l = Math.hypot(gx, gz) || 1, nx = gx / l, nz = gz / l; // away from the kerb
+      // Backed up to the kerb: the grid's road edge found to 10 cm (the
+      // kerb itself stands up to half a cell inside it), the row's middle
+      // 1.45 m out, clear of the bus lane beside the bay.
+      let kb = 0;
+      while (kb < 3 && grid.type(best.x - nx * (kb + 0.1), best.z - nz * (kb + 0.1)) === T.ROAD) kb += 0.1;
+      best.x += nx * (1.45 - kb); best.z += nz * (1.45 - kb);
       for (let k = -3; k <= 3; k++) {
         if (rand() < 0.3) continue;
         const x = best.x - nz * k * 0.95, z = best.z + nx * k * 0.95;

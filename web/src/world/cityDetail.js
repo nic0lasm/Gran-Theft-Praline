@@ -10,6 +10,7 @@ import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { addGlbDetail } from './glbDetail.js';
 import { addStacks, addBlindWalls } from './roofs.js';
+import { laneLines, stopSpan } from './bellecourLanes.js';
 
 const ZINC = [0.64, 0.68, 0.74];
 const TILES = [[0.92, 0.56, 0.42], [0.86, 0.5, 0.38], [0.95, 0.63, 0.47], [0.8, 0.52, 0.42]];
@@ -265,11 +266,13 @@ export function buildRoadMarkings(world) {
     cross.sort((p, q) => p[0] - q[0]);
     const blocked = (a) => cross.some(([b0, b1]) => a > b0 - 7 && a < b1 + 7);
     const P = (a, c) => (alongX ? [a, c] : [c, a]);
-    // Centre dashes (3 m paint, 5 m gap), only on real carriageway.
+    // Centre dashes (3 m paint, 5 m gap), only on real carriageway; the
+    // streets round Bellecour get their real lanes (bellecourLanes.js).
+    const laned = (x, z) => (world.lanes || []).some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1);
     for (let a = a0 + 2; a + 3 < a1; a += 8) {
       if (blocked(a) || blocked(a + 3)) continue;
       const [x, z] = P(a + 1.5, mid);
-      if (!isRoad(x, z)) continue;
+      if (!isRoad(x, z) || laned(x, z)) continue;
       const [xa, za] = P(a, mid - 0.075), [xb, zb] = P(a + 3, mid + 0.075);
       flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
     }
@@ -286,15 +289,27 @@ export function buildRoadMarkings(world) {
           const [xa, za] = P(s0, c), [xb, zb] = P(s1, c + 0.5);
           flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
         }
-        // Stop line before the crossing, on the right-hand lane.
+        // Stop line before the crossing, on the right-hand lane (on a lane
+        // street, across its lanes going that way).
         const near = s0 < b0;
         const sl = near ? s0 - 1.4 : s1 + 0.9;
-        const half = near ? [c0 + 0.8, mid] : [mid, c1 - 0.8];
+        let half = near ? [c0 + 0.8, mid] : [mid, c1 - 0.8];
+        const [fx, fz] = P(near ? 1 : -1, 0), [px, pz] = P(sl, mid);
+        const span = stopSpan(world, px, pz, fx, fz);
+        if (span && !span.length) continue;
+        if (span) half = [span[0] + 0.3, span[1] - 0.3];
         const [xa, za] = P(sl, half[0]), [xb, zb] = P(sl + 0.5, half[1]);
         flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
       }
     }
   }
+  laneLines(world, flat, (pts) => {
+    // Any flat quad, wound to face up.
+    const q = pts.map(([x, z]) => [x, Y, z]);
+    const cr = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]);
+    const o = cr < 0 ? [q[0], q[3], q[2], q[1]] : q;
+    acc.quad(o[0], o[1], o[2], o[3], [0, 1, 0], o.map((p) => [p[0] / 4, p[2] / 4]));
+  });
   const rng = makeRng(4);
   const worn = canvasTexture(128, 128, (c, w, h) => {
     c.fillStyle = '#f4f3ee'; c.fillRect(0, 0, w, h);

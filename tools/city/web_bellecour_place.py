@@ -368,9 +368,10 @@ def main():
         flags.append(f)
 
     # The traffic lights on the streets round the square: one per pole,
-    # each pole kerbside, turned to the cars driving on its right (the game's
-    # streets carry both ways), its crossing's index (n) and kind (x 1 at a
-    # junction, else a pedestrian crossing).
+    # each pole kerbside, turned to the cars driving on its right, its
+    # crossing's index (n) and kind (x 1 at a junction, else a pedestrian
+    # crossing). On a one-way street (OpenStreetMap's way) both poles stop
+    # the same cars: the one on their left kerb is marked l 1.
     signals, nodes = [], []
     for o in osm['feux']:
         u, v = uv(o['x'], o['z'])
@@ -390,7 +391,8 @@ def main():
             fu, fv = heading(f['sert_cap'])
             # Which kerb: right (> 0) or left of the cars it serves.
             side = (pu - cu) * -fv + (pv - cv) * fu
-            if side < -1:
+            left = side < -1 and (o.get('voie') or {}).get('sens_unique')
+            if side < -1 and not left:
                 fu, fv = -fu, -fv
             r = game_ry(pu, pv, fu, fv)
             if any(abs(g['s'] - ps) * COLS < 3 and abs(g['t'] - pt) * ROWS < 3 and abs(((g['r'] - r + np.pi) % (2 * np.pi)) - np.pi) < 0.5 for g in signals):
@@ -399,6 +401,8 @@ def main():
                 n = len(nodes)
                 nodes.append({'s': r4(s), 't': r4(t)})
             sg = {'s': r4(ps), 't': r4(pt), 'r': r, 'n': n}
+            if left:
+                sg['l'] = 1
             if o.get('type') == 'carrefour':
                 sg['x'] = 1
             signals.append(sg)

@@ -2,7 +2,9 @@
 // (osmBellecourPlace.json signals: one per pole, from OpenStreetMap). Each
 // pole keeps its place along the street, relative to the square's edges,
 // and stands just past the kerb on the right of the cars it stops (the
-// game's streets are wider than the real ones). A pole whose street the game
+// game's streets are wider than the real ones); on a one-way street the pole
+// of the left kerb (l) stands on that kerb, facing the same cars. A pole
+// whose street the game
 // does not have (a side street the procedural layout leaves out) is left
 // out. The lights of the crossings close together share one cycle, the two
 // ways of a junction alternate. streetFurniture.js builds them, with their
@@ -37,9 +39,9 @@ export function planSignals(world, at, signals = []) {
     // It must run along the cars' way (not a street across it).
     const m = R((a + b) / 2);
     if (!road(m.x + dx * 8, m.z + dz * 8) || !road(m.x - dx * 8, m.z - dz * 8)) continue;
-    const s = R(b + 0.85), t = g.type(s.x, s.z);
+    const s = sg.l ? R(a - 0.85) : R(b + 0.85), t = g.type(s.x, s.z);
     if (t === T.ROAD || t === T.BUILD || t === T.WATER) continue;
-    out.push({ x: s.x, z: s.z, ry: Math.atan2(-dx, -dz), axis: Math.abs(dx) > Math.abs(dz) ? 'x' : 'z', n: sg.n, junction: !!sg.x });
+    out.push({ x: s.x, z: s.z, ry: Math.atan2(-dx, -dz), axis: Math.abs(dx) > Math.abs(dz) ? 'x' : 'z', n: sg.n, junction: !!sg.x, left: !!sg.l });
   }
   // One cycle for the crossings within 25 m of each other.
   const groups = [];

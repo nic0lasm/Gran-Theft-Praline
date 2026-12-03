@@ -25,6 +25,7 @@ import { buildBackdrop } from './backdrop.js';
 import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
+import { planLanes, buildLaneMarks } from './bellecourLanes.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt } from './roofs.js';
@@ -246,7 +247,9 @@ export class World {
     onProgress('Platanes et lampadaires…');
     this.buildProps();
     this.buildBellecour();
+    planLanes(this); // the real lanes and ways round the square
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
+    this.laneMarks = buildLaneMarks(this);
     this.buildMetro();
     this.findTraboules();
     this.placePois();
