@@ -71,6 +71,74 @@ function leafTexture() {
   return t;
 }
 
+// Bare twigs for the winter months, on the same cards as the leaves: from
+// the card's heart a few shoots fork three or four times, grey-brown and
+// paler towards the tips; here and there one of the plane tree's seed
+// balls hangs from a long stalk. The twigs are thin, so each smaller mip
+// level gets its alpha scaled to keep as many texels over the cut-off as
+// the full one: far away the crown stays a haze of twigs instead of
+// vanishing.
+function twigTexture() {
+  const S = 512, c = canvas(S, S), x = c.getContext('2d'), r = makeRng(13);
+  x.lineCap = 'round';
+  const shoot = (px, py, a, len, w, depth) => {
+    const bend = (r() - 0.5) * 0.6;
+    const mx = px + Math.cos(a + bend) * len * 0.5, my = py + Math.sin(a + bend) * len * 0.5;
+    const ex = px + Math.cos(a) * len, ey = py + Math.sin(a) * len;
+    x.strokeStyle = `hsl(${24 + r() * 8}, ${12 + r() * 6}%, ${31 + depth * 5 + r() * 8}%)`;
+    x.lineWidth = w;
+    x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(mx, my, ex, ey); x.stroke();
+    if (depth < 4) {
+      const n = 2 + (r() < 0.3 ? 1 : 0);
+      for (let k = 0; k < n; k++) shoot(ex, ey, a + (k - (n - 1) / 2) * (0.5 + r() * 0.4) + (r() - 0.5) * 0.3, len * (0.58 + r() * 0.2), Math.max(0.9, w * 0.64), depth + 1);
+    } else if (r() < 0.05) {
+      const sx = ex + (r() - 0.5) * 8, sy = ey + 22 + r() * 14;
+      x.strokeStyle = 'rgba(70,58,46,0.9)'; x.lineWidth = 0.9;
+      x.beginPath(); x.moveTo(ex, ey); x.lineTo(sx, sy); x.stroke();
+      x.fillStyle = `hsl(26, 30%, ${18 + r() * 8}%)`;
+      x.beginPath(); x.arc(sx, sy, 5 + r() * 2, 0, Math.PI * 2); x.fill();
+    }
+  };
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + r() * 0.5;
+    shoot(S / 2 + Math.cos(a) * 18, S / 2 + Math.sin(a) * 18, a, 52 + r() * 26, 4.5, 0);
+  }
+  const levels = [c];
+  const cover = (data, k) => { let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] * k > 115) n++; return n / (data.length / 4); };
+  const c0 = cover(x.getImageData(0, 0, S, S).data, 1);
+  for (let s = S / 2; s >= 1; s /= 2) {
+    const l = canvas(s, s), lx = l.getContext('2d');
+    lx.drawImage(levels[levels.length - 1], 0, 0, s, s);
+    if (s >= 4) {
+      const img = lx.getImageData(0, 0, s, s), d = img.data;
+      let lo = 1, hi = 8;
+      for (let it = 0; it < 12; it++) { const k = (lo + hi) / 2; if (cover(d, k) < c0) lo = k; else hi = k; }
+      for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] * hi);
+      lx.putImageData(img, 0, 0);
+    }
+    levels.push(l);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.mipmaps = levels;
+  t.generateMipmaps = false;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// When the deciduous trees are bare in Lyon (game calendar): from December
+// to early April. The evergreens keep their leaves.
+export function bareSeason(date) {
+  const m = date.getMonth(), d = date.getDate();
+  return m === 11 || m <= 2 || (m === 3 && d < 10);
+}
+const EVERGREEN = new Set(['Pinus', 'Cedrus', 'Taxus', 'Cupressus', 'Picea', 'Abies', 'Arbutus', 'Olea', 'Laurus', 'Eriobotrya']);
+export function evergreen(species) {
+  const s = String(species || ''), g = s.split(/\s+/)[0];
+  return EVERGREEN.has(g) || /Quercus ilex|Quercus suber|Magnolia grandiflora|laurocerasus/.test(s);
+}
+
 // Plane-tree bark, a seamless 2 x 2 m tile: jigsaw plates (a warped
 // Voronoi) of old grey-brown bark flaking off olive and fresh cream layers,
 // a thin shadow along the edge of each plate, fine grain, lichen and grime.
@@ -384,9 +452,13 @@ let KIT = null;
 export function treeKit() {
   if (KIT) return KIT;
   const wind = { value: 0 };
+  // Leaves and, in winter, bare twigs: the same cards and shader; only the
+  // leaves glow when the sun is behind them (uLeafGlow).
   const foliageMat = new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
-  foliageMat.onBeforeCompile = (shader) => {
+  const twigMat = new THREE.MeshStandardMaterial({ map: twigTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
+  const cardShader = (glow) => (shader) => {
     shader.uniforms.uWind = wind;
+    shader.uniforms.uLeafGlow = { value: glow };
     shader.vertexShader = 'uniform float uWind;\nvarying float vLeafAO;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vLeafAO = clamp(length(normal), 0.0, 1.0);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -397,7 +469,7 @@ export function treeKit() {
         transformed.z += cos(uWind * 1.1 + ip.z * 0.23 + position.x * 0.6) * 0.026 * hh;
         transformed.y += sin(uWind * 2.3 + position.x * 2.0 + ip.z) * 0.018 * hh;
       #endif`);
-    shader.fragmentShader = 'varying float vLeafAO;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform float uLeafGlow;\nvarying float vLeafAO;\n' + shader.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vLeafAO;')
       // A card seen edge-on smears its leaves into long streaks: it fades
       // out (its true facing comes from the screen-space derivatives).
@@ -412,11 +484,13 @@ export function treeKit() {
         {
           vec3 toCam = normalize(vViewPosition);
           float back = pow(clamp(dot(-toCam, directionalLights[0].direction), 0.0, 1.0), 4.0);
-          totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * back * 0.45 * (0.4 + 0.6 * vLeafAO);
+          totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * back * 0.45 * uLeafGlow * (0.4 + 0.6 * vLeafAO);
         }
       #endif`);
   };
-  foliageMat.customProgramCacheKey = () => 'plane-leaves';
+  foliageMat.onBeforeCompile = cardShader(1);
+  twigMat.onBeforeCompile = cardShader(0);
+  foliageMat.customProgramCacheKey = twigMat.customProgramCacheKey = () => 'plane-leaves';
   // The barks: 0 plane tree (the default), 1 furrowed, 2 smooth (barkOf).
   const trunkMats = [barkMaps(), furrowedBarkMaps(), smoothBarkMaps()].map((bark, i) =>
     new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: i === 2 ? 0.7 : 0.88, vertexColors: true }));
@@ -428,6 +502,7 @@ export function treeKit() {
     foliageGeos: shapes.map((sh) => foliageGeometry(sh)),
     trunkMats,
     foliageMat,
+    twigMat,
   };
   return KIT;
 }

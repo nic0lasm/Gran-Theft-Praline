@@ -4,7 +4,7 @@
 // Bellecour to the south.
 
 import * as THREE from 'three';
-import { treeKit, barkOf } from './trees.js';
+import { treeKit, barkOf, bareSeason, evergreen } from './trees.js';
 import { applyGroundDetail } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -828,7 +828,8 @@ export class World {
     // Split the trees between the variants of trunk and crown.
     // Trunks also by bark: plane trees, furrowed, smooth (barkOf).
     const nT = kit.trunkGeos.length, nF = kit.foliageGeos.length, nB = kit.trunkMats.length;
-    const trunkBuckets = Array.from({ length: nT * nB }, () => []), folBuckets = Array.from({ length: nF }, () => []);
+    // Crowns by shape, the evergreens apart (they keep their leaves in winter).
+    const trunkBuckets = Array.from({ length: nT * nB }, () => []), folBuckets = Array.from({ length: nF * 2 }, () => []);
     // Real trees (Grand Lyon) may give a height and a crown diameter in
     // metres and a genus; the model is a 12 m plane tree with a 9 m crown.
     const HUES = { Tilia: 0.2, Acer: 0.23, Celtis: 0.25, Aesculus: 0.26, Quercus: 0.24, Fraxinus: 0.22, Prunus: 0.21, Pinus: 0.31, Cedrus: 0.32 };
@@ -842,7 +843,9 @@ export class World {
       const bark = barkOf(genus);
       trunkBuckets[(v % nT) * nB + bark.bark].push({ t, k, rot, tall, tint: bark.tint });
       const hue = HUES[genus] !== undefined ? HUES[genus] + rng() * 0.03 : t.lime ? 0.2 + rng() * 0.04 : 0.17 + rng() * 0.07;
-      folBuckets[v].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.25 + rng() * 0.15, 0.66 + rng() * 0.12) });
+      const tw = bark.tint || [0.96, 0.94, 0.9], tk = 0.85 + rng() * 0.25;
+      folBuckets[v * 2 + (evergreen(t.species) ? 1 : 0)].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.25 + rng() * 0.15, 0.66 + rng() * 0.12),
+        twig: [tw[0] * tk, tw[1] * tk, tw[2] * tk] });
       g.fillCircle(t.x, t.z, 0.4, T.OBST, (c) => c === T.OPEN || c === T.PLAZA || c === T.GRASS);
       this.trees.push(t);
     });
@@ -857,17 +860,39 @@ export class World {
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);
     });
+    // Each crown keeps its leaf colours and its winter twig colours.
+    this.treeCrowns = this.treeCrowns || [];
     folBuckets.forEach((b, j) => {
       if (!b.length) return;
-      const im = new THREE.InstancedMesh(kit.foliageGeos[j], kit.foliageMat, b.length);
+      const im = new THREE.InstancedMesh(kit.foliageGeos[j >> 1], kit.foliageMat, b.length);
+      const leaves = new Float32Array(b.length * 3), twigs = new Float32Array(b.length * 3);
       b.forEach((e, i) => {
         m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k));
         im.setMatrixAt(i, m);
         im.setColorAt(i, e.color);
+        e.color.toArray(leaves, i * 3);
+        twigs.set(e.twig, i * 3);
       });
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);
+      this.treeCrowns.push({ im, ever: j & 1, leaves, twigs });
     });
+    this.treesBare = null;
+    this.treeSeason();
+  }
+
+  // Bare deciduous crowns from December to early April (game calendar).
+  treeSeason() {
+    const bare = bareSeason((this.sky && this.sky.date) || new Date());
+    if (bare === this.treesBare || !this.treeCrowns) return;
+    this.treesBare = bare;
+    const kit = treeKit();
+    for (const c of this.treeCrowns) {
+      if (c.ever) continue;
+      c.im.material = bare ? kit.twigMat : kit.foliageMat;
+      c.im.instanceColor.array.set(bare ? c.twigs : c.leaves);
+      c.im.instanceColor.needsUpdate = true;
+    }
   }
 
   addLamps(list) {
@@ -984,6 +1009,7 @@ export class World {
     for (const a of this.animated || []) a.update(dt, time, night);
     if (this.furniture) this.furniture.update(time);
     if (this.treeWind) this.treeWind.value = performance.now() / 1000;
+    this.treeSeason();
     WATER_FX.uWTime.value = time;
     ROOM_FX.uRoomTime.value = time;
     if (this.sky) ROOM_FX.uRoomLit.value = litShare(this.sky.time);
