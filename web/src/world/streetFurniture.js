@@ -4,7 +4,10 @@
 // meters, glass recycling bins, road signs, and in front of the right
 // shops (read from the shopfront layout) café terraces with bistro tables,
 // chairs and parasols, fruit stalls and flower buckets. Benches, traffic
-// lights, public toilets and drinking fountains come from real data only.
+// lights, public toilets and drinking fountains come from real data only,
+// as do the video surveillance cameras (on a wall, a lamp post or a mast of
+// their own), the metro's dry riser inlets and a measuring station on its
+// lamp post.
 // When world.realFurniture gives real positions for a category (Grand Lyon,
 // OSM: { bins: [{ x, z, ry? }], velov: [{ x, z, capacity? }], ... }), those
 // replace the procedural curb scan for that category; world.extraFurniture
@@ -119,7 +122,7 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [] };
+  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
 
   // Placers, shared by the curb scan and by real data. ry turns the item's
@@ -169,6 +172,30 @@ export function buildStreetFurniture(world) {
     books: (x, z, ry) => { add(L.books, x, z, ry); take(x, z, 1, true); },
     block: (x, z, ry, concrete = false) => { add(L.block, x, z, ry, { concrete }); take(x, z, 1, true); },
     fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
+    // A video surveillance camera: on the wall of a building (wallY, its
+    // height there, facing ry), clamped to its lamp post under the lantern
+    // (onLamp), else on an anthracite mast of its own with c domes round
+    // the top.
+    camera: (x, z, ry, c = 1, onLamp = false, wallY = 0) => {
+      if (wallY) { add(L.camWallHead, x, z, ry, { lift: wallY }); return; }
+      const lp = onLamp && nearestLamp(x, z, 2.5);
+      if (lp) {
+        const d = Math.hypot(x - lp.x, z - lp.z);
+        add(L.camLampHead, lp.x, lp.z, d > 0.05 ? Math.atan2(x - lp.x, z - lp.z) : ry);
+        return;
+      }
+      const n = Math.max(1, Math.min(4, c));
+      add(L.camMast, x, z, ry);
+      for (let k = 0; k < n; k++) add(L.camHead, x, z, ry + (k * 2 * Math.PI) / n);
+      take(x, z, 0, true);
+    },
+    // A dry riser inlet of the metro: the red box on its pedestal.
+    riser: (x, z, ry) => { add(L.riser, x, z, ry); take(x, z, 0, true); },
+    // A measuring station strapped to its lamp post.
+    counter: (x, z, ry) => {
+      const lp = nearestLamp(x, z, 2.5);
+      if (lp) add(L.counter, lp.x, lp.z, Math.hypot(x - lp.x, z - lp.z) > 0.05 ? Math.atan2(x - lp.x, z - lp.z) : ry);
+    },
     // A florist's buckets set out in two rows along its front.
     flowers: (x, z, ry) => {
       const [tx, tz] = across(ry), nx = Math.sin(ry), nz = Math.cos(ry);
@@ -190,6 +217,11 @@ export function buildStreetFurniture(world) {
       add(L.chair, x + tx * 0.55, z + tz * 0.55, a + Math.PI / 2 + (rng() - 0.5) * 0.4, { color: rng() < 0.5 ? 0 : 1 });
       add(L.chair, x - tx * 0.55, z - tz * 0.55, a - Math.PI / 2 + (rng() - 0.5) * 0.4, { color: rng() < 0.5 ? 0 : 1 });
     },
+  };
+  const nearestLamp = (x, z, r) => {
+    let best = null, bd = r * r;
+    for (const l of world.lamps) { const d = (l.x - x) ** 2 + (l.z - z) ** 2; if (d < bd) { bd = d; best = l; } }
+    return best;
   };
   // Facing the road from (x, z): down the distance-to-road gradient.
   const faceRoad = (x, z) => {
@@ -228,6 +260,7 @@ export function buildStreetFurniture(world) {
     if (it.kind === 'rack') put.rack(it.x, it.z, ry, it.n || 3);
     else if (it.kind === 'velov') put.velov(it.x, it.z, ry, it.n || 10, it.totem !== false);
     else if (it.kind === 'block') put.block(it.x, it.z, ry, !!it.m);
+    else if (it.kind === 'camera') put.camera(it.x, it.z, ry, it.c || 1, !!it.lamp, it.wallY || 0);
     else if (put[it.kind]) put[it.kind](it.x, it.z, ry);
   }
 
@@ -461,9 +494,9 @@ export function buildStreetFurniture(world) {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => {
-      _m.compose(_p.set(it.x, opts.y || 0, it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.setScalar(it.k || 1));
+      _m.compose(_p.set(it.x, (opts.y || 0) + (it.lift || 0), it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.setScalar(it.k || 1));
       im.setMatrixAt(i, _m);
-      entries.push({ x: it.x, z: it.z, im, i });
+      entries.push({ x: it.x, z: it.z, im, i, high: !!opts.high });
       if (opts.color) im.setColorAt(i, opts.color(it));
     });
     im.castShadow = opts.shadow !== false;
@@ -651,6 +684,55 @@ export function buildStreetFurniture(world) {
     inst(mergeUV([pole(), plate]), mat, L.stop);
     inst(mergeUV([pole(), panel]), mat, L.taxi);
   }
+  // Video surveillance: the anthracite mast (base plate, hatch, cap) and
+  // the camera heads, each a collar round the shaft, an arm out and a white
+  // housing under which hangs the smoked dome of the turning camera.
+  if (L.camMast.length || L.camLampHead.length || L.camWallHead.length) {
+    const anth = new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.5, metalness: 0.55 });
+    inst(merge([box(0.32, 0.02, 0.32, 0, 0.01, 0), cyl(0.065, 0.095, 5.5, 0, 2.77, 0, 12), box(0.1, 0.32, 0.02, 0, 0.7, 0.082), cyl(0.075, 0.07, 0.06, 0, 5.55, 0, 12)]), anth, L.camMast);
+    // (r < 0: a bracket plate against a wall.)
+    const head = (r) => merge([r < 0 ? box(0.14, 0.2, 0.02, 0, 0, 0.01) : cyl(r + 0.018, r + 0.018, 0.14, 0, 0, 0, 14), box(0.05, 0.05, 0.4, 0, 0, Math.max(0, r) + 0.2), cyl(0.035, 0.035, 0.08, 0, -0.06, Math.max(0, r) + 0.4, 8),
+      cyl(0.105, 0.11, 0.1, 0, -0.15, Math.max(0, r) + 0.4, 18), P(new THREE.TorusGeometry(0.108, 0.01, 4, 18), 0, -0.2, Math.max(0, r) + 0.4, Math.PI / 2)]);
+    const dome = P(new THREE.SphereGeometry(0.095, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0, -0.2, 0);
+    const housing = new THREE.MeshStandardMaterial({ color: 0xe9eae6, roughness: 0.35, metalness: 0.1 });
+    const smoke = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.08, metalness: 0.2 });
+    const domeAt = (r) => { const d = dome.clone(); d.translate(0, 0, Math.max(0, r) + 0.4); return merge([d]); };
+    // On the mast: the collar just under the cap; on a candelabra: under
+    // the lantern's neck, round the shaft.
+    inst(head(0.072), housing, L.camHead, { y: 5.42, shadow: false });
+    inst(domeAt(0.072), smoke, L.camHead, { y: 5.42, shadow: false });
+    inst(head(0.115), housing, L.camLampHead, { y: 4.05, shadow: false, high: true });
+    inst(domeAt(0.115), smoke, L.camLampHead, { y: 4.05, shadow: false, high: true });
+    inst(head(-1), housing, L.camWallHead, { shadow: false, high: true });
+    inst(domeAt(-1), smoke, L.camWallHead, { shadow: false, high: true });
+  }
+  // Dry riser inlet: a red steel box on a grey pedestal, its door lettered
+  // and showing the two inlets behind a small window.
+  if (L.riser.length) {
+    const rc = document.createElement('canvas');
+    rc.width = 128; rc.height = 128;
+    const r2 = rc.getContext('2d');
+    r2.fillStyle = '#b3201d'; r2.fillRect(0, 0, 128, 128);
+    for (let k = 0; k < 220; k++) { const v = rng(); r2.fillStyle = v < 0.5 ? 'rgba(90,10,10,0.18)' : 'rgba(230,120,110,0.12)'; r2.fillRect(rng() * 128, rng() * 128, 1 + rng() * 3, 1 + rng() * 5); }
+    r2.strokeStyle = '#7d1311'; r2.lineWidth = 3; r2.strokeRect(6, 6, 116, 116);
+    r2.fillStyle = '#f4f1ea'; r2.textAlign = 'center'; r2.font = "bold 17px 'Helvetica Neue', Arial, sans-serif";
+    r2.fillText('COLONNE', 64, 30); r2.fillText('SÈCHE', 64, 50);
+    r2.fillStyle = '#26282a'; r2.fillRect(22, 62, 84, 44);
+    r2.fillStyle = '#8f9497'; for (const cx of [44, 84]) { r2.beginPath(); r2.arc(cx, 84, 13, 0, Math.PI * 2); r2.fill(); }
+    r2.fillStyle = '#3a3d40'; for (const cx of [44, 84]) { r2.beginPath(); r2.arc(cx, 84, 7, 0, Math.PI * 2); r2.fill(); }
+    r2.fillStyle = '#d8d4ca'; r2.fillRect(108, 58, 5, 18);
+    const rt = new THREE.CanvasTexture(rc);
+    rt.colorSpace = THREE.SRGBColorSpace;
+    rt.anisotropy = 4;
+    const plainUV = (g3) => { const uv = g3.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.97); return g3; };
+    const front = P(new THREE.PlaneGeometry(0.5, 0.5), 0, 0.88, 0.141);
+    inst(mergeUV([front, plainUV(box(0.54, 0.54, 0.28, 0, 0.88, 0)), plainUV(box(0.58, 0.035, 0.32, 0, 1.165, 0))]), new THREE.MeshStandardMaterial({ map: rt, roughness: 0.5, metalness: 0.35 }), L.riser);
+    inst(merge([box(0.3, 0.62, 0.2, 0, 0.31, -0.02), box(0.42, 0.03, 0.3, 0, 0.015, -0.02)]), new THREE.MeshStandardMaterial({ color: 0x6d7072, roughness: 0.6, metalness: 0.4 }), L.riser);
+  }
+  // Measuring station on a lamp post: a grey box on two straps, a short
+  // antenna on top.
+  inst(merge([box(0.2, 0.3, 0.12, 0, 3.0, 0.19), cyl(0.142, 0.142, 0.03, 0, 2.9, 0, 12), cyl(0.14, 0.14, 0.03, 0, 3.1, 0, 12), cyl(0.008, 0.008, 0.18, 0.06, 3.24, 0.19, 5)]),
+    new THREE.MeshStandardMaterial({ color: 0x9a9d9a, roughness: 0.55, metalness: 0.35 }), L.counter, { shadow: false, high: true });
   // Fire hydrant: the red pillar with its cap and outlets (too low for a
   // shadow worth a draw call).
   if (L.hydrant.length) {
@@ -812,7 +894,8 @@ export function buildStreetFurniture(world) {
     clearAround(x, z, r = 3) {
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);
       for (const e of entries) {
-        if ((e.x - x) ** 2 + (e.z - z) ** 2 > r * r) continue;
+        // (Not what hangs overhead: cameras, a measuring box on its post.)
+        if (e.high || (e.x - x) ** 2 + (e.z - z) ** 2 > r * r) continue;
         e.im.setMatrixAt(e.i, zero);
         e.im.instanceMatrix.needsUpdate = true;
         const k = key(g.ix(e.x), g.iz(e.z));

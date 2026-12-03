@@ -236,6 +236,31 @@ export function metroEntrance(world, x, z, rotY, name) {
   return { x: x + Math.sin(rotY) * 3.6, z: z + Math.cos(rotY) * 3.6, ry: rotY, name };
 }
 
+// A camera mapped on (or within 2.5 m of) the wall of a building of the
+// square, as those round Le Rectangle: on the nearest wall, a metre under
+// its top, looking out.
+function wallCamera(f, walls, inside) {
+  let best = null;
+  for (const w of walls) {
+    if (w.h < 3) continue;
+    const pts = w.pts;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[j], b = pts[i], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez;
+      if (l2 < 1) continue;
+      const u = Math.max(0.05, Math.min(0.95, ((f.x - a.x) * ex + (f.z - a.z) * ez) / l2));
+      const px = a.x + u * ex, pz = a.z + u * ez, d = Math.hypot(f.x - px, f.z - pz);
+      if (d < 2.5 && (!best || d < best.d)) best = { d, px, pz, ex, ez, h: w.h };
+    }
+  }
+  if (!best) return f;
+  const l = Math.hypot(best.ex, best.ez);
+  let nx = best.ez / l, nz = -best.ex / l;
+  if (inside(best.px + nx * 0.5, best.pz + nz * 0.5, 0)) { nx = -nx; nz = -nz; }
+  // (A shared wall between two parts of a building: no outside.)
+  if (inside(best.px + nx * 0.5, best.pz + nz * 0.5, 0)) return f;
+  return { ...f, x: best.px + nx * 0.02, z: best.pz + nz * 0.02, ry: Math.atan2(nx, nz), wallY: best.h - 1 };
+}
+
 // Lyon candelabra: dark green cast iron, lantern on top.
 export function lampGeometries() {
   const post = mergeGeometries([
@@ -318,6 +343,13 @@ export function buildBellecour(world) {
     if (clear(q.x, q.z, 1)) continue;
     trees.push({ x: Math.min(p.x1 - 1, Math.max(p.x0 + 1, q.x)), z: Math.min(p.z1 - 1, Math.max(p.z0 + 1, q.z)), species: t.g || '', height: t.h || 0, crown: t.c || 0 });
   }
+  // The shrubs (OpenStreetMap: pomegranates by the north-west corner):
+  // small trees, bare in winter like the others.
+  for (const f of osmPlace.furniture) {
+    if (f.kind !== 'shrub') continue;
+    const q = at(f);
+    if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true });
+  }
   world.addTrees(trees);
   // The candelabra.
   world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)));
@@ -331,11 +363,14 @@ export function buildBellecour(world) {
   }
   world.addBenches(benches);
   // Litter bins, drinking fountains, the public toilets, bike hoops, the
-  // book box, the stone blocks and the glass bins, for the street furniture
-  // to build with its own (streetFurniture.js). The toilets standing in a
+  // book box, the stone blocks, the glass bins, the video surveillance
+  // cameras (on their lamp post or their own mast), the metro's dry riser
+  // inlets and the measuring station on its lamp post, for the street
+  // furniture to build with its own (streetFurniture.js). The toilets standing in a
   // building of their own leave their cabin out.
-  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m }))
-    .filter((f) => !clear(f.x, f.z, 0.5) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
+  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m, c: f.c, lamp: f.lamp }))
+    .map((f) => (f.kind === 'camera' && !f.lamp ? wallCamera(f, out.kiosks.walls, out.kiosks.blocks) : f))
+    .filter((f) => f.kind !== 'shrub' && (f.wallY || !clear(f.x, f.z, 0.5)) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
     .concat(out.kiosks.furniture);
   // The furniture of the pavements round the square, the Vélo'v stations
   // and the stops' passenger information boards (bellecourStreet.js), each

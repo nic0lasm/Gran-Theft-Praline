@@ -838,7 +838,8 @@ export class World {
     list.forEach((t, i) => {
       const genus = String(t.species || '').split(/\s+/)[0];
       if (genus === 'Tilia') t.lime = true;
-      const k = t.height > 0 ? Math.min(2, Math.max(0.35, t.height / 12)) : rng.range(0.85, 1.2) * (t.lime ? 0.85 : 1);
+      // (A shrub keeps its own small size.)
+      const k = t.height > 0 ? Math.min(2, Math.max(t.shrub ? 0.12 : 0.35, t.height / 12)) : rng.range(0.85, 1.2) * (t.lime ? 0.85 : 1);
       const rot = rng() * Math.PI * 2;
       const tall = t.height > 0 && t.crown > 0 ? Math.min(1.6, Math.max(0.6, (k * 9) / t.crown)) : rng.range(0.92, 1.15);
       const v = (i * 7 + 3) % nF;

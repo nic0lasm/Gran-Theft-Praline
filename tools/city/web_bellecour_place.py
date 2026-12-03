@@ -230,11 +230,16 @@ def main():
             su, sv = uv(o['x'], o['z'])
         elif 'Saint-Exupéry' in (o.get('name') or ''):
             column = {'s': r4(s), 't': r4(t)}
-    lamps = []
-    for o in osm['objets'].get('lampadaires', []):
-        s, t = to_st(q, *uv(o['x'], o['z']))
-        if inside(s, t):
-            lamps.append({'s': r4(s), 't': r4(t)})
+    # (A light mapped on a lamp post, support=street_lamp, is that post
+    # again: one lamp within a metre.)
+    lamps, lamp_kept = [], []
+    for o in sorted(osm['objets'].get('lampadaires', []), key=lambda o: 'street_lamp' in (o.get('support') or '')):
+        u, v = uv(o['x'], o['z'])
+        s, t = to_st(q, u, v)
+        if not inside(s, t) or any(np.hypot(u - a, v - b) < 1.0 for a, b in lamp_kept):
+            continue
+        lamp_kept.append((u, v))
+        lamps.append({'s': r4(s), 't': r4(t)})
     lamps.sort(key=lambda o: (o['t'], o['s']))
     metro = []
     for o in osm['objets'].get('acces_metro', []):
@@ -312,6 +317,36 @@ def main():
             if o.get('ry') is not None:
                 it['r'] = game_ry(u, v, *heading(o['ry']))
             furniture.append(it)
+    # The video surveillance cameras (several on one mast count as one item,
+    # c of them; a lamp post within a metre carries it: lamp), leaving out
+    # the low ones of the shops' fronts; the metro's dry riser inlets; the
+    # counter on its lamp post; the shrubs (their genus).
+    lamp_uv = [uv(o['x'], o['z']) for o in osm['objets'].get('lampadaires', [])]
+    on_lamp = lambda u, v: any(np.hypot(u - a, v - b) < 1.0 for a, b in lamp_uv)
+    cams = []
+    for o, u, v, s, t in objs('cameras'):
+        try:
+            h = float(o.get('height'))
+        except (TypeError, ValueError):
+            h = None
+        if h is not None and h < 3:
+            continue
+        near = next((c for c in cams if np.hypot(c[0] - u, c[1] - v) < 2), None)
+        if near:
+            near[2]['c'] += 1
+            continue
+        it = {'kind': 'camera', 's': r4(s), 't': r4(t), 'c': 1}
+        if on_lamp(u, v):
+            it['lamp'] = 1
+        cams.append((u, v, it))
+    furniture += [it for _, _, it in cams]
+    for o, u, v, s, t in objs('colonnes_seches'):
+        furniture.append({'kind': 'riser', 's': r4(s), 't': r4(t)})
+    for o, u, v, s, t in objs('stations_mesure'):
+        if 'street_lamp' in (o.get('support') or '') and on_lamp(u, v):
+            furniture.append({'kind': 'counter', 's': r4(s), 't': r4(t), 'lamp': 1})
+    for o, u, v, s, t in objs('arbustes'):
+        furniture.append({'kind': 'shrub', 's': r4(s), 't': r4(t), 'genus': o.get('genus') or ''})
 
     # The kiosks' and the hall's names, kinds and opening hours, and the
     # flag masts.
@@ -403,6 +438,7 @@ def main():
         ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
         ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
+        ('osm', 'cameras', 'camera'),
     ]
     street = {'mob': [], 'osm': []}
     kept = []
@@ -415,6 +451,12 @@ def main():
             if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or inside(s, t):
                 continue
             k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            if k == 'camera':
+                try:
+                    if float(o.get('height')) < 3:
+                        continue  # (a shop's own, on its front)
+                except (TypeError, ValueError):
+                    pass
             # (the clocks round the square are those of the stops'
             # realtime passenger information boards)
             if k == 'board' and not any(w in (o.get('support') or '') for w in ('realtime', 'departures_board')):
@@ -425,11 +467,18 @@ def main():
             # the same item from the other source, or a stop's pole or an
             # advertising panel that belongs to a shelter
             gap = 4.0 if k in ('stop', 'taxi') else 2.5
-            if any(np.hypot(u - a, v - b) < gap and (kk == k or (k in ('stop', 'mupi') and kk == 'shelter')) for kk, a, b in kept):
+            same = [it for kk, a, b, it in kept if np.hypot(u - a, v - b) < gap and (kk == k or (k in ('stop', 'mupi') and kk == 'shelter'))]
+            if same:
+                if k == 'camera':
+                    same[0]['c'] = same[0].get('c', 1) + 1  # one more on that mast
                 continue
-            kept.append((k, u, v))
             fu, fv = np.array([nx, nz]) @ U, np.array([nx, nz]) @ V
             it = {'k': k, 's': r4(s), 't': r4(t), 'd': round(d, 1), 'n': game_ry(u, v, fu, fv)}
+            kept.append((k, u, v, it))
+            if k == 'camera':
+                it['c'] = 1
+                if on_lamp(u, v):
+                    it['lamp'] = 1
             if k == 'bench' and o.get('ry') is not None:
                 it['r'] = game_ry(u, v, *heading(o['ry']))
             if k == 'rack':

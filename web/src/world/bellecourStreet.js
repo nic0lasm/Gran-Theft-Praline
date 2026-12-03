@@ -1,7 +1,8 @@
 // The street furniture of the pavements round place Bellecour: bus
 // shelters and stop poles, bins, bike hoops, benches, advertising panels,
 // the Morris column, glass bins, taxi ranks, fire hydrants, telecom
-// cabinets, bollards and the stops' passenger information boards
+// cabinets, bollards, the video surveillance masts and the stops' passenger
+// information boards
 // (bellecourPlace.json street, from
 // the Métropole's furniture inventory, and osmBellecourPlace.json street,
 // from OpenStreetMap), and the Vélo'v stations (bellecourPlace.json velov).
@@ -19,9 +20,9 @@ import { T } from './grid.js';
 import { BUS_SIGNS } from '../entities/carModels.js';
 
 // How far each kind reaches behind its spot (away from the road).
-const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65 };
+const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65, camera: 0.15 };
 // Room kept round each kind from the others.
-const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8 };
+const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8, camera: 0.8 };
 
 export function planStreet(world, at, items = [], clear = () => false) {
   const g = world.grid;
@@ -81,6 +82,7 @@ export function planStreet(world, at, items = [], clear = () => false) {
     const f = { kind: it.k, x: spot.x, z: spot.z, ry: Math.atan2(-nx, -nz) };
     if (it.k === 'bench' && Number.isFinite(it.r)) f.ry = it.r;
     if (it.k === 'rack') f.n = Math.max(2, Math.min(6, Math.round((it.c || 6) / 2)));
+    if (it.k === 'camera') { f.c = it.c || 1; f.lamp = it.lamp; }
     if (it.name) f.name = it.name;
     out.push(f);
   }

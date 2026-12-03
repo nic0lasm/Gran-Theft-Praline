@@ -87,7 +87,7 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
   world.nightMaterials.push(M.inside);
   const geo = Object.fromEntries(Object.keys(M).map((k) => [k, []]));
   const group = new THREE.Group();
-  const out = { group, furniture: [], toilets: [], shapes: [] };
+  const out = { group, furniture: [], toilets: [], shapes: [], walls: [] };
   const sign = (text, w, h, bg, fg, font, at2, e, off, y) => {
     const tex = makeSignTexture(text, bg, fg, 512, Math.max(64, Math.round((512 * h) / w)), font);
     const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
@@ -240,6 +240,7 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
       for (let ix = g.ix(Math.min(...xs)); ix <= g.ix(Math.max(...xs)); ix++) if (inPoly(g.cx(ix), g.cz(iz), pts)) g.set(ix, iz, T.BUILD);
     }
     out.shapes.push(pts);
+    out.walls.push({ pts, h });
   }
   for (const [k, list] of Object.entries(geo)) {
     if (!list.length) continue;
