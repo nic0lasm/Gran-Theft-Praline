@@ -113,6 +113,7 @@ export class Game {
     this.gfx.probeHidden.push(...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // Nor do the mirrors and the probe need the stone round the windows.
     if (wo.windowRelief) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden, this.gfx.waterHidden]) l.push(wo.windowRelief.group);
+    if (wo.grassTufts) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden, this.gfx.waterHidden]) l.push(wo.grassTufts.group);
     this.gfx.probeActors = () => [this.player.h.root, this.player.vehicle?.mesh].filter(Boolean);
     // Spawn point: first on the square (facing Louis XIV), then moved
     // between the Fnac and the McDo once the shop doors are placed.

@@ -28,6 +28,7 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt } from './roofs.js';
 import { buildWindowRelief } from './windowRelief.js';
+import { buildGrassTufts } from './grassTufts.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
@@ -248,6 +249,7 @@ export class World {
     this.findTraboules();
     this.placePois();
     this.furniture = buildStreetFurniture(this);
+    this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
     return this;
   }
 
@@ -972,6 +974,7 @@ export class World {
 
   update(dt, time, night, cam, quality) {
     if (this.windowRelief && cam) this.windowRelief.update(cam.position, quality);
+    if (this.grassTufts && cam) this.grassTufts.update(cam.position, quality);
     if (this.shopHours && this.sky) this.shopHours.update(this.sky.time, this.sky.weekday);
     if (this.terraces && this.sky) this.terraces.update(this.sky.time, this.sky.weekday);
     if (this.streetBoards && this.sky) this.streetBoards.update(this.sky.time, this.sky.weekday);

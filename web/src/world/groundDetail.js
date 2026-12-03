@@ -559,6 +559,31 @@ export function applyGroundDetail(material, grid, T) {
           float curb = smoothstep(0.27, 0.21, gdD.y) * step(0.0, gdD.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.226, 0.215) * (0.85 + 0.3 * gdMacro) * (fract(dot(w, vec2(1.0)) / 1.2) < 0.02 ? 0.6 : 1.0), curb * 0.85);
           gdGN *= 1.0 - max(edging, curb) * 0.7;
+        } else {
+          // Lawns: the blades again at a finer scale near the camera (no
+          // repeat), lusher and duller patches, yellowed ones, a worn margin
+          // along the gravel where walkers cut across, bare spots.
+          vec2 w = vGWorld.xz;
+          gdFine = 1.0 - smoothstep(8.0, 30.0, distance(cameraPosition, vGWorld));
+          float fine = gdSample(tDetail, w + vec2(5.3, 11.9), 3.0, 0.85).g;
+          // (darker where the blades of grassTufts.js stand: the lawn's depth)
+          diffuseColor.rgb *= mix(1.0, fine * 1.9, 0.6 * gdFine) * mix(1.0, 0.82, gdFine);
+          float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          // A December lawn: duller than the painted green.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(1.05, 1.12, 0.72), 0.38);
+          float lush = gdNoise(w * 0.09 + 31.0) * 0.55 + gdNoise(w * 0.37 + 7.0) * 0.3 + gdNoise(w * 1.9 + 2.0) * 0.15;
+          diffuseColor.rgb *= mix(vec3(0.78, 0.84, 0.8), vec3(1.1, 1.08, 0.96), lush);
+          float dry = smoothstep(0.6, 0.82, gdNoise(w * 0.05 + 61.0) * 0.65 + gdNoise(w * 0.45 + 3.0) * 0.35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(1.4, 1.18, 0.62), 0.5 * dry);
+          float wear = (1.0 - smoothstep(0.0, 0.7, -gdPe + 0.6 * (gdNoise(w * 1.3 + 12.0) - 0.5))) * step(gdPe, 0.5)
+            * smoothstep(0.3, 0.7, gdNoise(w * 0.35 + 27.0));
+          wear = max(wear, smoothstep(0.8, 0.9, gdNoise(w * 0.12 + 44.0)) * smoothstep(0.35, 0.75, gdNoise(w * 1.7 + 8.0)));
+          float bare = wear * smoothstep(0.25, 0.75, gdNoise(w * 3.1 + 19.0) * 0.6 + gdNoise(w * 9.0) * 0.4 + wear * 0.35);
+          vec3 soil = vec3(0.105, 0.078, 0.055) * (0.8 + 0.4 * gdNoise(w * 6.0 + 3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(1.3, 1.15, 0.7) * 0.9, 0.5 * wear);
+          diffuseColor.rgb = mix(diffuseColor.rgb, soil, 0.85 * bare);
+          gdGN = mix(1.25, 0.5, bare);
+          gdRough += 0.03 * bare;
         }
         // Cast-iron grate round each street tree (sidewalks and squares).
         float gdGrate = 0.0;
@@ -602,7 +627,8 @@ export function applyGroundDetail(material, grid, T) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 gdN = gdSample(tDetailN, vGWorld.xz, gdK, gdScale(gdK)).xyz * 2.0 - 1.0;
-          if (gdFine > 0.0) gdN.xy += (gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
+          if (gdFine > 0.0) gdN.xy += (gdK > 2.5 ? gdSample(tDetailN, vGWorld.xz + vec2(5.3, 11.9), 3.0, 0.85).xy * 2.0 - 1.0
+            : gdSample(tDetailN, vGWorld.xz + vec2(13.7, 5.1), 2.0, 1.15).xy * 2.0 - 1.0) * gdFine * 1.2;
           if (gdAsph > 0.0) gdN = mix(gdN, gdSample(tDetailN, vGWorld.xz, 0.0, 2.2).xyz * 2.0 - 1.0, gdAsph * 0.8);
           gdN.xy *= gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN * (1.0 - 0.75 * gdIron);
           gdN.xy += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
