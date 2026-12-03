@@ -500,6 +500,31 @@ export function applyGroundDetail(material, grid, T, trees = []) {
         } else if (gdK < 0.5) {
           float de = -gdD.y; // metres from the curb, on the carriageway
           gdGN = 0.6; // (rolled flat: the stones show, they do not stand up)
+          // Trench repairs: rectangles of newer, darker asphalt (or older,
+          // greyer), sealed at the edge by a line of black tar; sealed
+          // cracks meandering across the lanes. (Lines widened to the pixel
+          // and dimmed as much: no shimmer far away.)
+          {
+            vec2 rc = floor(vGWorld.xz / 11.0);
+            float rh = gdHash(rc + 5.7);
+            if (rh < 0.4) {
+              vec2 c0 = (rc + 0.15 + 0.7 * vec2(gdHash(rc + 6.1), gdHash(rc + 6.9))) * 11.0;
+              vec2 hs = mix(vec2(0.6, 1.0), vec2(1.8, 4.5), vec2(gdHash(rc + 7.3), gdHash(rc + 8.1)));
+              if (gdHash(rc + 9.7) < 0.5) hs = hs.yx;
+              vec2 q = abs(vGWorld.xz - c0) - hs;
+              float d = max(q.x, q.y), w = fwidth(d);
+              diffuseColor.rgb *= mix(1.0, rh < 0.25 ? 0.82 : 1.1, 1.0 - smoothstep(-w, w, d));
+              float edge = (1.0 - smoothstep(0.0, 0.045 + w, abs(d))) * 0.045 / (0.045 + w);
+              diffuseColor.rgb *= 1.0 - 0.5 * edge;
+              gdRough -= 0.15 * edge;
+            }
+            vec2 cp = vGWorld.xz * 0.55 + 13.0 + 2.5 * vec2(gdNoise(vGWorld.xz * 0.21 + 3.0), gdNoise(vGWorld.xz * 0.21 + 17.0));
+            float cr = abs(gdNoise(cp) - 0.5), cw = fwidth(cr);
+            float seal = (1.0 - smoothstep(0.0, 0.009 + cw, cr)) * 0.009 / (0.009 + cw) * smoothstep(0.6, 0.68, gdNoise(vGWorld.xz * 0.08 + 61.0))
+              * smoothstep(0.3, 0.42, gdNoise(vGWorld.xz * 0.9 + 29.0));
+            diffuseColor.rgb *= 1.0 - 0.55 * seal;
+            gdRough -= 0.2 * seal;
+          }
           // Gutter: dirt, a darker band of paving setts along the curb.
           float gut = smoothstep(0.55, 0.15, de);
           diffuseColor.rgb *= 1.0 - 0.22 * gut * (0.6 + 0.4 * gdNoise(vGWorld.xz * 2.1));
