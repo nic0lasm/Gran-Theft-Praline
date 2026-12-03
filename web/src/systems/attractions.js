@@ -72,6 +72,35 @@ export class Attractions {
     if (r.t > r.dur || (g.input.hit('KeyE') && r.t > 1)) g.hud.fade(0.8, () => this.stop());
   }
 
+  // ---- Fête des Lumières (feteLumieres.js) ---------------------------------
+  // Twist & Shine: carry the small prisms about, the big ones take several
+  // people; Mission Lumignons: light a Lumignon du Cœur at the stand.
+  updateFete() {
+    const g = this.game, pl = g.player, f = g.world.bellecour.fete;
+    if (!f || !f.present) return false;
+    if (f.prisms.carried >= 0) {
+      f.carry(pl.x, pl.z, pl.heading);
+      g.hud.help('E : poser le prisme');
+      if (g.input.hit('KeyE')) f.drop(g.time);
+      return true;
+    }
+    if (dist(pl.x, pl.z, f.stand.x, f.stand.z) < 2.2) {
+      if (!f.open) { g.hud.help('Lumignons du Cœur : le stand ouvre avec la fête, à la nuit.'); return true; }
+      g.hud.help('E : allumer un Lumignon du Cœur (2 €, pour Vivre aux Éclats)');
+      if (g.input.hit('KeyE') && this.pay(2, 'Lumignon du Cœur')) {
+        f.light(pl.x, pl.z, pl.heading);
+        g.hud.toast('Votre lumignon brille parmi les constellations. Merci pour Vivre aux Éclats !');
+      }
+      return true;
+    }
+    const k = f.nearest(pl.x, pl.z);
+    if (k < 0) return false;
+    if (f.heavy(k)) { g.hud.help('Twist & Shine : ce grand prisme se déplace à plusieurs.'); return true; }
+    g.hud.help('E : déplacer le prisme');
+    if (g.input.hit('KeyE')) f.pickUp(k);
+    return true;
+  }
+
   // ---- Metro ---------------------------------------------------------------
   nearStation() {
     const pl = this.game.player;
@@ -115,6 +144,7 @@ export class Attractions {
       if (g.input.hit('KeyE')) this.startRide();
       return;
     }
+    if (this.updateFete()) return;
     const st = this.nearStation();
     if (st) {
       g.hud.help(`E : prendre le métro (${st.name})`);

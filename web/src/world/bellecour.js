@@ -25,6 +25,7 @@ import { buildArcadePavilion } from './arcadePavilion.js';
 import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
 import { buildSaintExupery } from './saintExupery.js';
 import { buildWheel } from './bellecourWheel.js';
+import { buildFete } from './feteLumieres.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -273,6 +274,10 @@ export function buildBellecour(world) {
   // The winter big wheel (bellecourWheel.js), in its season and hours.
   out.wheel = buildWheel(world, wheelAt.x, wheelAt.z, T);
   out.animated.push(out.wheel);
+  // The Fête des Lumières on the square, 5 to 8 December (feteLumieres.js):
+  // Twist & Shine west of the statue, Mission Lumignons in the east half.
+  out.fete = buildFete(world, T, { prismsAt: { x: -135, z: 365 }, systemAt: { x: -5, z: 393 }, standAt: { x: -32, z: 386 } });
+  out.animated.push(out.fete);
   // Metro entrances: stairs north to south on the square's south side,
   // west to east by the north-east corner (as the game's line runs).
   const metroAt = osmPlace.metro.map(at);
