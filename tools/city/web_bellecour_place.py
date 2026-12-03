@@ -14,22 +14,28 @@ the edges, on the game's square:
     height and crown diameter when known;
   - the lawns (sol.png), as runs of 1 m cells on the game's 312 x 200 m
     square;
-  - the tourist office pavilion (batiments.json: its footprint and height);
+  - the tourist office pavilion (batiments.json: its footprint and height)
+    and the other low buildings on the square (kiosks and their terraces,
+    the exhibition hall, the pavilion's annexe);
   - from OpenStreetMap (osm.json): the equestrian statue of Louis XIV, the
     Saint-Exupéry column, the street lamps, the metro entrances, the
     benches (stone blocks or with a backrest; those without a heading face
     the most open gravel, stone ones in a line lie along it), litter bins,
-    drinking fountains, the public toilets and the bike hoops.
+    drinking fountains, the public toilets and the bike hoops, the kiosks'
+    and the exhibition hall's names, kinds and opening hours, the flag
+    masts.
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
     Lyon, SYTRAL Mobilités, IGN): trees [{s, t, g genus, h height m, c
     crown m}], lawn runs [[row, col0, col1]] on a cols x rows grid, the
-    pavilion {s, t, w, d, h} (w along s, d along t, metres).
+    pavilion {s, t, w, d, h} (w along s, d along t, metres), buildings
+    [{s, t, h, ring [[s, t]...]}].
   web/src/world/osmBellecourPlace.json (ODbL 1.0, © OpenStreetMap
     contributors): statue {s, t}, column {s, t}, lamps and metro
     entrances [{s, t}], benches [{s, t, r heading in the game, k 1 for
-    stone}], furniture [{kind, s, t, r?}].
+    stone}], furniture [{kind, s, t, r?}], kiosks [{s, t, name, type,
+    hours?}], flags [{s, t, subject?}].
 
 Usage (from tools/city):
   python3 web_bellecour_place.py --zone <folder of web_export.py>
@@ -179,6 +185,23 @@ def main():
         if inside(s, t) and s > 0.6 and t > 0.5 and h > 4 and (pav is None or h > pav['h']):
             pav = {'s': r4(s), 't': r4(t), 'w': round(float(pu.max() - pu.min()), 1), 'd': round(float(pv.max() - pv.min()), 1), 'h': round(h, 1)}
 
+    # The other low buildings standing on the square (kiosks, café
+    # pavilions, the exhibition hall, the tourist office's annexe): their
+    # footprints, corner by corner; the façades round it are left out.
+    buildings = []
+    for b in json.load(open(z('batiments.json'), encoding='utf-8')):
+        ring = np.array(b['ring'], dtype=float)
+        pu, pv = (ring - C) @ U, (ring - C) @ V
+        s, t = to_st(q, (pu.min() + pu.max()) / 2, (pv.min() + pv.max()) / 2)
+        h = b['y1'] - b['y0']
+        if not inside(s, t, -0.02) or h > 8 or (pav and abs(s - pav['s']) < 1e-3 and abs(t - pav['t']) < 1e-3):
+            continue
+        st = [to_st(q, a, c) for a, c in zip(pu, pv)]
+        if np.allclose(ring[0], ring[-1]):
+            st = st[:-1]
+        buildings.append({'s': r4(s), 't': r4(t), 'h': round(h, 1), 'ring': [[r4(a), r4(c)] for a, c in st]})
+    buildings.sort(key=lambda o: (o['t'], o['s']))
+
     # OpenStreetMap: the monuments and the street lamps.
     osm = json.load(open(z('osm.json'), encoding='utf-8'))
     statue = column = None
@@ -272,12 +295,31 @@ def main():
                 it['r'] = game_ry(u, v, *heading(o['ry']))
             furniture.append(it)
 
+    # The kiosks' and the hall's names, kinds and opening hours, and the
+    # flag masts.
+    kiosks = []
+    for o in osm['commerces']:
+        if 'x' not in o or o.get('type') not in ('cafe', 'florist', 'bicycle', 'museum'):
+            continue
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if inside(s, t, -0.02):
+            k = {'s': r4(s), 't': r4(t), 'name': o['nom'], 'type': o['type']}
+            if o.get('horaires'):
+                k['hours'] = o['horaires']
+            kiosks.append(k)
+    flags = []
+    for o, u, v, s, t in objs('mats_drapeau'):
+        f = {'s': r4(s), 't': r4(t)}
+        if o.get('subject'):
+            f['subject'] = o['subject']
+        flags.append(f)
+
     quad = [[round(float(c), 1) for c in p] for p in q]
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump({
             'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, SYTRAL Mobilités, IGN',
             'source': 'tools/city/web_bellecour_place.py, from arbres.json, sol.png and batiments.json of assets/geo/lyon-reel/presqu-ile',
-            'quad': quad, 'grid': [COLS, ROWS], 'trees': trees, 'lawn': lawn, 'pavilion': pav,
+            'quad': quad, 'grid': [COLS, ROWS], 'trees': trees, 'lawn': lawn, 'pavilion': pav, 'buildings': buildings,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
@@ -286,10 +328,10 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
-            'benches': benches, 'furniture': furniture,
+            'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

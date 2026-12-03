@@ -158,6 +158,27 @@ export function buildStreetFurniture(world) {
     signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
     fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
+    // A florist's buckets set out in two rows along its front.
+    flowers: (x, z, ry) => {
+      const [tx, tz] = across(ry), nx = Math.sin(ry), nz = Math.cos(ry);
+      for (let k = 0; k < 14; k++) {
+        const o = ((k % 7) - 3) * 0.42, r = Math.floor(k / 7) * 0.45 - 0.2;
+        const bx = x + tx * o + nx * r + (rng() - 0.5) * 0.06, bz = z + tz * o + nz * r + (rng() - 0.5) * 0.06;
+        add(L.bucket, bx, bz, rng() * 6.28);
+        add(L.bloom, bx, bz, rng() * 6.28, { color: new THREE.Color(rng.pick([0xe53935, 0xf06292, 0xfdd835, 0xffffff, 0x8e24aa, 0xff7043, 0xc2185b])) });
+      }
+      take(x, z, 2, true);
+    },
+    // A bike on its stand (a repair shop's, set out by its door).
+    bike: (x, z, ry) => { add(L.bike, x, z, ry, { color: new THREE.Color().setHSL(rng(), 0.45, 0.25 + rng() * 0.35) }); take(x, z, 0, true); },
+    // A table and two chairs inside a glazed café room (on building cells:
+    // nothing to take).
+    cafeTable: (x, z) => {
+      const a = rng() * 6.28, tx = Math.cos(a), tz = -Math.sin(a);
+      add(L.table, x, z, rng() * 6.28);
+      add(L.chair, x + tx * 0.55, z + tz * 0.55, a + Math.PI / 2 + (rng() - 0.5) * 0.4, { color: rng() < 0.5 ? 0 : 1 });
+      add(L.chair, x - tx * 0.55, z - tz * 0.55, a - Math.PI / 2 + (rng() - 0.5) * 0.4, { color: rng() < 0.5 ? 0 : 1 });
+    },
   };
   // Facing the road from (x, z): down the distance-to-road gradient.
   const faceRoad = (x, z) => {

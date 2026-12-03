@@ -1,8 +1,9 @@
 // Place Bellecour, the spawn point, built to its real proportions: the
 // 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
 // the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
-// office pavilion, the winter big wheel, the metro entrances, the trees and
-// lawns, candelabra lamps, benches, bins and fountains. All but the wheel
+// office pavilion, the exhibition hall, kiosks and glazed café rooms
+// (bellecourKiosks.js), the winter big wheel, the metro entrances, the trees
+// and lawns, candelabra lamps, benches, bins and fountains. All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
@@ -13,6 +14,7 @@ import { T } from './grid.js';
 import { makeSignTexture } from './textures.js';
 import place from './bellecourPlace.json';
 import osmPlace from './osmBellecourPlace.json';
+import { buildKiosks } from './bellecourKiosks.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -396,7 +398,15 @@ export function buildBellecour(world) {
   // west to east by the north-east corner (as the game's line runs).
   const metroAt = osmPlace.metro.map(at);
   out.metro = metroAt.map((e, i) => metroEntrance(world, e.x, e.z, osmPlace.metro[i].t < 0.5 ? Math.PI / 2 : Math.PI, 'Bellecour'));
+  // The exhibition hall, the kiosks, the florist, the bike shop in the
+  // pavilion's annexe, the toilets, the flag mast (bellecourKiosks.js).
+  const toiletsAt = osmPlace.furniture.filter((f) => f.kind === 'toilet').map(at);
+  out.kiosks = buildKiosks(world, at, {
+    buildings: place.buildings || [], kiosks: osmPlace.kiosks || [], flags: osmPlace.flags || [], toilets: toiletsAt,
+    pav: { x0: pc.x - pv.w / 2, x1: pc.x + pv.w / 2, z0: pc.z - pv.d / 2, z1: pc.z + pv.d / 2 },
+  });
   const clear = (x, z, r) =>
+    out.kiosks.blocks(x, z, r) ||
     Math.abs(x - pc.x) < pv.w / 2 + r && Math.abs(z - pc.z) < pv.d / 2 + r ||
     Math.abs(x - cx) < 10 + r && Math.abs(z - cz) < 7 + r ||
     Math.abs(x - wheelAt.x) < 2.5 + r && Math.abs(z - wheelAt.z) < 8 + r ||
@@ -422,6 +432,9 @@ export function buildBellecour(world) {
   world.addBenches(benches);
   // Litter bins, drinking fountains, the public toilets and bike hoops, for
   // the street furniture to build with its own (streetFurniture.js).
-  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r })).filter((f) => !clear(f.x, f.z, 0.5));
+  // The toilets standing in a building of their own leave their cabin out.
+  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r }))
+    .filter((f) => !clear(f.x, f.z, 0.5) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
+    .concat(out.kiosks.furniture);
   return out;
 }
