@@ -363,9 +363,9 @@ export function buildStreetFurniture(world) {
     const r = rng();
     // Runs of bollards where the noise says so (near crossings and shops).
     if (scan('bollard') && zone(c.x, c.z, 1) > 0.7 && (g.ix(c.x) + g.iz(c.z)) % 2 === 0 && free(c.x, c.z, 0)) { put.bollard(c.x, c.z, ry); continue; }
-    // (Round place Bellecour the real ones stand instead: no meters or
-    // signs in the data, those stay.)
-    if (r < 0.068 && (r < 0.022 || r >= 0.034) && inZone(c.x, c.z)) continue;
+    // (Round place Bellecour the real ones stand instead: no signs in the
+    // data, those stay, and the meters when it has none.)
+    if (r < 0.068 && (r < 0.022 || r >= 0.034 || world.realMeters) && inZone(c.x, c.z)) continue;
     if (r < 0.022) { if (scan('bin') && free(c.x, c.z, 6)) put.bin(c.x, c.z, ry); continue; }
     if (r < 0.034) { if (scan('meter') && free(c.x, c.z, 4)) put.meter(c.x, c.z, ry); continue; }
     if (r < 0.042) { if (scan('rack') && c.sw > 4 && free(c.x, c.z, 4)) put.rack(c.x, c.z, ry); continue; }
@@ -522,8 +522,36 @@ export function buildStreetFurniture(world) {
   inst(bk.tyres, rubber, L.velov);
   inst(merge([box(0.22, 0.95, 0.16, 0, 0.475, 0), box(0.18, 0.12, 0.05, 0, 0.82, 0.09)]), new THREE.MeshStandardMaterial({ color: 0x8a9095, roughness: 0.5, metalness: 0.5 }), L.dock);
   inst(merge([box(0.6, 2.3, 0.14, 0, 1.15, 0)]), new THREE.MeshStandardMaterial({ color: 0x1e4fa0, roughness: 0.5 }), L.totem);
-  // Parking meter.
-  inst(merge([box(0.28, 1.35, 0.2, 0, 0.675, 0), box(0.3, 0.12, 0.22, 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x5a6470, roughness: 0.45, metalness: 0.5 }), L.meter);
+  // Parking meter (the pay-and-display kind of Lyon's streets): an
+  // anthracite pillar on its foot, the front with its screen, keypad, card
+  // slot and the blue P, a solar panel tilted on top. The front reads the
+  // texture, the rest a plain corner of it.
+  if (L.meter.length) {
+    const mc = document.createElement('canvas');
+    mc.width = 64; mc.height = 256;
+    const m2 = mc.getContext('2d');
+    m2.fillStyle = '#41464b'; m2.fillRect(0, 0, 64, 256);
+    for (let k = 0; k < 160; k++) { const v = 55 + Math.floor(rng() * 25); m2.fillStyle = `rgba(${v},${v + 3},${v + 6},0.4)`; m2.fillRect(rng() * 64, rng() * 256, 1 + rng() * 2, 2 + rng() * 6); }
+    m2.fillStyle = '#1f5fbf'; m2.fillRect(14, 10, 36, 36);
+    m2.fillStyle = '#fff'; m2.font = "bold 30px 'Helvetica Neue', Arial, sans-serif"; m2.textAlign = 'center'; m2.fillText('P', 32, 39);
+    m2.fillStyle = '#5c6268'; m2.fillRect(8, 56, 48, 98);
+    m2.fillStyle = '#10161a'; m2.fillRect(13, 61, 38, 26);
+    m2.fillStyle = '#3b6f5a'; m2.fillRect(15, 63, 34, 22);
+    m2.fillStyle = '#c9ced2'; for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) m2.fillRect(16 + c * 11, 94 + r * 11, 8, 8);
+    m2.fillStyle = '#111'; m2.fillRect(18, 141, 28, 4);
+    m2.fillStyle = '#e9e5da'; m2.fillRect(12, 172, 40, 24);
+    m2.fillStyle = '#555'; for (let r = 0; r < 4; r++) m2.fillRect(15, 176 + r * 5, 34 - (r % 2) * 10, 2);
+    m2.fillStyle = '#16191c'; m2.fillRect(18, 212, 28, 6);
+    m2.fillStyle = '#3a3f44'; m2.fillRect(0, 252, 4, 4);
+    const mt = new THREE.CanvasTexture(mc);
+    mt.colorSpace = THREE.SRGBColorSpace;
+    mt.anisotropy = 4;
+    const plainM = (g3) => { const uv = g3.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.02, 0.01); return g3; };
+    const front = P(new THREE.PlaneGeometry(0.3, 1.2), 0, 0.85, 0.126);
+    inst(mergeUV([front, plainM(box(0.32, 1.5, 0.25, 0, 0.75, 0)), plainM(box(0.36, 0.06, 0.29, 0, 0.03, 0)), plainM(P(new THREE.BoxGeometry(0.34, 0.03, 0.3), 0, 1.53, 0.0, -0.35))]),
+      new THREE.MeshStandardMaterial({ map: mt, roughness: 0.5, metalness: 0.45 }), L.meter);
+    inst(merge([P(new THREE.BoxGeometry(0.3, 0.012, 0.26), 0, 1.552, 0.0, -0.35)]), new THREE.MeshStandardMaterial({ color: 0x14203a, roughness: 0.15, metalness: 0.6 }), L.meter, { shadow: false });
+  }
   // Glass recycling silos.
   inst(merge([cyl(0.62, 0.62, 1.4, 0, 0.7, 0, 16), P(new THREE.SphereGeometry(0.62, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 0.6 }), L.silo);
   // Road signs: pole and the disc (two faces of one texture).

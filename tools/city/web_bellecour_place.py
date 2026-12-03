@@ -438,7 +438,7 @@ def main():
         ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
         ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
-        ('osm', 'cameras', 'camera'),
+        ('osm', 'cameras', 'camera'), ('osm', 'distributeurs', 'meter'),
     ]
     street = {'mob': [], 'osm': []}
     kept = []
@@ -451,6 +451,9 @@ def main():
             if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or inside(s, t):
                 continue
             k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            # (of the vending machines, the parking meters: ref H...)
+            if k == 'meter' and not (o.get('ref') or '').startswith('H'):
+                continue
             if k == 'camera':
                 try:
                     if float(o.get('height')) < 3:
@@ -516,6 +519,14 @@ def main():
     for k in play.values():
         k.sort(key=lambda o: (o['t'], o['s']))
 
+    # The motorbike parking bays round the square (on the carriageway, by
+    # the kerb).
+    motos = []
+    for o in osm['objets'].get('stationnement_2rm', []):
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if -0.12 < s < 1.12 and -0.12 < t < 1.12 and not inside(s, t):
+            motos.append({'s': r4(s), 't': r4(t)})
+
     quad = [[round(float(c), 1) for c in p] for p in q]
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump({
@@ -532,10 +543,10 @@ def main():
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
             'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags, 'playground': play,
-            'signals': signals, 'street': street['osm'],
+            'signals': signals, 'street': street['osm'], 'motos': motos,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\nround the square {len(street['mob'])} + {len(street['osm'])} street items, {len(velov)} bike share stations\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\nround the square {len(street['mob'])} + {len(street['osm'])} street items, {len(velov)} bike share stations, {len(motos)} motorbike bays\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

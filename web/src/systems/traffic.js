@@ -295,6 +295,35 @@ export class TrafficSystem {
         rngSpots.push({ x: grid.cx(ix), z: grid.cz(iz) });
       }
     }
+    // The real motorbike bays (round place Bellecour): a row of scooters
+    // backed up to the kerb in the parking lane, a gap or two.
+    for (const b of g.world.motoBays || []) {
+      let best = null;
+      for (let dz = -6; dz <= 6; dz += 0.5) {
+        for (let dx = -6; dx <= 6; dx += 0.5) {
+          const x = b.x + dx, z = b.z + dz;
+          if (grid.type(x, z) !== T.ROAD) continue;
+          const de = grid.distE(x, z);
+          if (de < 1.6 || de > 2.0) continue;
+          const d = dx * dx + dz * dz;
+          if (!best || d < best.d) best = { x, z, d };
+        }
+      }
+      if (!best) continue;
+      const gx = grid.distE(best.x + 1, best.z) - grid.distE(best.x - 1, best.z);
+      const gz = grid.distE(best.x, best.z + 1) - grid.distE(best.x, best.z - 1);
+      const l = Math.hypot(gx, gz) || 1, nx = gx / l, nz = gz / l; // away from the kerb
+      for (let k = -3; k <= 3; k++) {
+        if (rand() < 0.3) continue;
+        const x = best.x - nz * k * 0.95, z = best.z + nx * k * 0.95;
+        // (The colours of the scooters parked in Lyon: mostly black, white
+        // and greys.)
+        const v = new Vehicle('scooter', x, z, Math.atan2(nx, nz) + rand.range(-0.1, 0.1), rand.pick([0x161618, 0x161618, 0xe9e9e6, 0xe9e9e6, 0x8c9196, 0x3a3f45, 0x22314d, 0x7d1c1c]));
+        if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        v.parked = true;
+        g.addVehicle(v);
+      }
+    }
     let placed = 0;
     for (let k = 0; k < 400 && placed < 34; k++) {
       const s = rand.pick(rngSpots);

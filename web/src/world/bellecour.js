@@ -388,5 +388,8 @@ export function buildBellecour(world) {
   out.animated.push(...out.boards);
   out.street = street;
   world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board'), velov);
+  world.realMeters = street.some((f) => f.kind === 'meter');
+  // The motorbike bays, for the traffic to park scooters in.
+  world.motoBays = (osmPlace.motos || []).map(at);
   return out;
 }
