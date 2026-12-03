@@ -345,6 +345,7 @@ export function applyGroundDetail(material, grid, T) {
       }
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
+      float gdPeAt(vec2 w) { return (texture2D(tDist, (w - uGridMin) / uGridSize).b - 0.5) * 16.0; }
       float gdType() { return floor(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5); }
       // Metres per tile: road asphalt at 2.6 m gives a 5-15 mm aggregate, as a
       // wearing course (at 5 m the stones read as a gravel track up close).
@@ -375,6 +376,10 @@ export function applyGroundDetail(material, grid, T) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         float gdK = gdType();
         vec2 gdD = gdDistAt(vGWorld.xz);
+        // The ground map's own footprint, for the samples taken across an
+        // edge (their jump in uv would pick a blurred mip level).
+        vec2 gdUv = vec2((vGWorld.x - uGridMin.x) / uGridSize.x, 1.0 - (vGWorld.z - uGridMin.y) / uGridSize.y);
+        vec2 gdUvX = dFdx(gdUv), gdUvY = dFdy(gdUv);
         // The ground map and the cell types come in 1 m squares, a staircase
         // along slanting streets. The curb line (a smooth distance) decides
         // instead: a point on the wrong side of it takes the ground from
@@ -383,8 +388,24 @@ export function applyGroundDetail(material, grid, T) {
           vec2 gx = vec2(gdDistAt(vGWorld.xz + vec2(0.5, 0.0)).y - gdDistAt(vGWorld.xz - vec2(0.5, 0.0)).y,
                          gdDistAt(vGWorld.xz + vec2(0.0, 0.5)).y - gdDistAt(vGWorld.xz - vec2(0.0, 0.5)).y);
           vec2 p = vGWorld.xz + gx / max(length(gx), 1e-4) * (gdD.y < 0.0 ? -0.9 : 0.9);
-          diffuseColor.rgb = texture2D(map, vec2((p.x - uGridMin.x) / uGridSize.x, 1.0 - (p.y - uGridMin.y) / uGridSize.y)).rgb * diffuse;
+          diffuseColor.rgb = textureGrad(map, vec2((p.x - uGridMin.x) / uGridSize.x, 1.0 - (p.y - uGridMin.y) / uGridSize.y), gdUvX, gdUvY).rgb * diffuse;
           gdK = floor(texture2D(tType, (p - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5);
+        }
+        // The same along the edge of the gravel (the lawns of the squares):
+        // its smooth distance decides between gravel and what borders it.
+        // There the 1 m map would blend the two sides along the old
+        // staircase: gravel and grass take their own colour instead.
+        float gdPe = gdPeAt(vGWorld.xz);
+        if (abs(gdPe) < 1.5 && gdK > 0.5) {
+          if (abs(gdPe) < 1.0 && (gdK > 1.5 && gdK < 2.5) != (gdPe > 0.0)) {
+            vec2 gx = vec2(gdPeAt(vGWorld.xz + vec2(0.5, 0.0)) - gdPeAt(vGWorld.xz - vec2(0.5, 0.0)),
+                           gdPeAt(vGWorld.xz + vec2(0.0, 0.5)) - gdPeAt(vGWorld.xz - vec2(0.0, 0.5)));
+            vec2 p = vGWorld.xz + gx / max(length(gx), 1e-4) * (gdPe > 0.0 ? 0.9 : -0.9);
+            float k = floor(texture2D(tType, (p - uGridMin) / uGridSize).r * 255.0 / 60.0 + 0.5);
+            if (k > 1.5) gdK = k;
+          }
+          // (sRGB 186 128 104 and 86 118 62, as in textures.js)
+          if (gdK > 1.5) diffuseColor.rgb = (gdK > 2.5 ? vec3(0.0931, 0.1812, 0.0482) : vec3(0.491, 0.2159, 0.1384)) * diffuse;
         }
         float gdFade = 1.0 - smoothstep(45.0, 140.0, distance(cameraPosition, vGWorld));
         vec3 gdC = gdSample(tDetail, vGWorld.xz, gdK, gdScale(gdK)).rgb;

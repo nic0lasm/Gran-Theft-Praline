@@ -7,7 +7,9 @@
 // lights, public toilets and drinking fountains come from real data only.
 // When world.realFurniture gives real positions for a category (Grand Lyon,
 // OSM: { bins: [{ x, z, ry? }], velov: [{ x, z, capacity? }], ... }), those
-// replace the procedural curb scan for that category.
+// replace the procedural curb scan for that category; world.extraFurniture
+// ([{ kind, x, z, ry? }], place Bellecour) adds real items without replacing
+// anything.
 // Everything is instanced: a handful of draw calls for the whole city.
 
 import * as THREE from 'three';
@@ -187,6 +189,13 @@ export function buildStreetFurniture(world) {
     }
   }
   const scan = (kind) => !fromReal.has(kind);
+  // Real items of a place that are not for a whole category (place
+  // Bellecour, bellecour.js): [{ kind, x, z, ry? }].
+  for (const it of world.extraFurniture || []) {
+    const ry = Number.isFinite(it.ry) ? it.ry : faceRoad(it.x, it.z);
+    if (it.kind === 'rack') put.rack(it.x, it.z, ry, 3);
+    else if (put[it.kind]) put[it.kind](it.x, it.z, ry);
+  }
 
   // Curb cells: 1 m from the carriageway, with a road direction.
   const curbs = [];

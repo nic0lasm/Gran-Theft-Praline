@@ -16,7 +16,10 @@ the edges, on the game's square:
     square;
   - the tourist office pavilion (batiments.json: its footprint and height);
   - from OpenStreetMap (osm.json): the equestrian statue of Louis XIV, the
-    Saint-Exupéry column, the street lamps and the metro entrances.
+    Saint-Exupéry column, the street lamps, the metro entrances, the
+    benches (stone blocks or with a backrest; those without a heading face
+    the most open gravel, stone ones in a line lie along it), litter bins,
+    drinking fountains, the public toilets and the bike hoops.
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
@@ -25,7 +28,8 @@ Outputs:
     pavilion {s, t, w, d, h} (w along s, d along t, metres).
   web/src/world/osmBellecourPlace.json (ODbL 1.0, © OpenStreetMap
     contributors): statue {s, t}, column {s, t}, lamps and metro
-    entrances [{s, t}].
+    entrances [{s, t}], benches [{s, t, r heading in the game, k 1 for
+    stone}], furniture [{kind, s, t, r?}].
 
 Usage (from tools/city):
   python3 web_bellecour_place.py --zone <folder of web_export.py>
@@ -132,7 +136,7 @@ def main():
     r4 = lambda x: round(x, 4)
 
     # Trees: those standing on the square (not on the pavements round it).
-    trees = []
+    trees, tree_uv = [], []
     for a in json.load(open(z('arbres.json'), encoding='utf-8')):
         if a.get('genre') == 'Emplacement libre' or a.get('architecture') == 'Sans arbre':
             continue
@@ -140,6 +144,7 @@ def main():
         if not inside(s, t):
             continue
         tr = {'s': r4(s), 't': r4(t)}
+        tree_uv.append(uv(a['x'], a['z']))
         if a.get('genre'):
             tr['g'] = a['genre']
         if a.get('hauteur'):
@@ -177,12 +182,14 @@ def main():
     # OpenStreetMap: the monuments and the street lamps.
     osm = json.load(open(z('osm.json'), encoding='utf-8'))
     statue = column = None
+    su, sv = 0.0, 0.0
     for o in osm['objets'].get('oeuvres', []):
         s, t = to_st(q, *uv(o['x'], o['z']))
         if not inside(s, t):
             continue
         if o.get('name') == 'Statue équestre de Louis XIV':
             statue = {'s': r4(s), 't': r4(t)}
+            su, sv = uv(o['x'], o['z'])
         elif 'Saint-Exupéry' in (o.get('name') or ''):
             column = {'s': r4(s), 't': r4(t)}
     lamps = []
@@ -196,6 +203,74 @@ def main():
         s, t = to_st(q, *uv(o['x'], o['z']))
         if inside(s, t):
             metro.append({'s': r4(s), 't': r4(t)})
+
+    # Street furniture. A heading (ry: 0 faces +z, pi/2 faces +x) is turned
+    # from the data frame into the game's: the point 1 m ahead, mapped.
+    tu = np.array(tree_uv)
+
+    def game_ry(u, v, fu, fv):
+        s0, t0 = to_st(q, u, v)
+        s1, t1 = to_st(q, u + fu, v + fv)
+        return round(float(np.arctan2((s1 - s0) * COLS, (t1 - t0) * ROWS)), 2)
+
+    def heading(ry):
+        # data-frame heading -> direction in the square's axes
+        d = np.array([np.sin(ry), np.cos(ry)])
+        return float(d @ U), float(d @ V)
+
+    def openness(u, v, fu, fv):
+        # Gravel ahead, clear of trunks; a lawn counts a little.
+        score = 0.0
+        for d in (1.5, 2.5, 3.5, 4.5, 6.0):
+            pu, pv = u + fu * d, v + fv * d
+            c = code(pu, pv)
+            if c == 6 and (len(tu) == 0 or np.hypot(tu[:, 0] - pu, tu[:, 1] - pv).min() > 1.5):
+                score += 1
+            elif c == 5:
+                score += 0.3
+            elif c not in SQUARE:
+                score -= 1
+        return score
+
+    def objs(kind):
+        for o in osm['objets'].get(kind, []):
+            u, v = uv(o['x'], o['z'])
+            s, t = to_st(q, u, v)
+            if inside(s, t):
+                yield o, u, v, s, t
+
+    benches = []
+    raw = list(objs('bancs'))
+    stone = [(u, v) for o, u, v, _, _ in raw if 'stone' in (o.get('material') or '') and o.get('backrest') != 'yes']
+    for o, u, v, s, t in raw:
+        k = 1 if (u, v) in stone else 0
+        if o.get('ry') is not None:
+            fu, fv = heading(o['ry'])
+        else:
+            # Facing the most open way; a stone bench in a line of them
+            # lies along the line.
+            cands = [(np.sin(a), np.cos(a)) for a in np.linspace(0, 2 * np.pi, 16, endpoint=False)]
+            if k:
+                near = sorted((np.hypot(a - u, b - v), a, b) for a, b in stone if (a, b) != (u, v))
+                if near and near[0][0] < 5:
+                    _, a, b = near[0]
+                    lu, lv = (a - u) / near[0][0], (b - v) / near[0][0]
+                    cands = [(-lv, lu), (lv, -lu)]
+            toward = np.array([su - u, sv - v])
+            toward = toward / (np.linalg.norm(toward) or 1)
+            fu, fv = max(cands, key=lambda c: openness(u, v, c[0], c[1]) + 0.1 * (c[0] * toward[0] + c[1] * toward[1]))
+        b = {'s': r4(s), 't': r4(t), 'r': game_ry(u, v, fu, fv)}
+        if k:
+            b['k'] = 1
+        benches.append(b)
+    benches.sort(key=lambda o: (o['t'], o['s']))
+    furniture = []
+    for kind, osm_kind in (('bin', 'corbeilles'), ('fountain', 'fontaines_eau_potable'), ('toilet', 'toilettes'), ('rack', 'arceaux_velo')):
+        for o, u, v, s, t in objs(osm_kind):
+            it = {'kind': kind, 's': r4(s), 't': r4(t)}
+            if o.get('ry') is not None:
+                it['r'] = game_ry(u, v, *heading(o['ry']))
+            furniture.append(it)
 
     quad = [[round(float(c), 1) for c in p] for p in q]
     with open(args.out, 'w', encoding='utf-8') as f:
@@ -211,9 +286,10 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
+            'benches': benches, 'furniture': furniture,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

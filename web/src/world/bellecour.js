@@ -2,9 +2,8 @@
 // 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
 // the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
 // office pavilion, the winter big wheel, the metro entrances, the trees and
-// lawns, candelabra lamps and benches. The trees, lawns, monuments, lamps
-// and metro entrances stand where they do on the real square, relative to
-// its edges (bellecourPlace.json from the Métropole's tree inventory and
+// lawns, candelabra lamps, benches, bins and fountains. All but the wheel
+// stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
 
@@ -412,12 +411,17 @@ export function buildBellecour(world) {
   world.addTrees(trees);
   // The candelabra.
   world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)));
-  // Benches facing the statue.
-  const benchSpots = [];
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * Math.PI * 2 + 0.3;
-    benchSpots.push({ x: cx + Math.cos(a) * 19, z: cz + Math.sin(a) * 14, ry: Math.atan2(-Math.cos(a), -Math.sin(a)) });
+  // The benches (stone blocks or wooden with a backrest), each with its
+  // trunk-free spot.
+  const benches = [];
+  for (const b of osmPlace.benches) {
+    const q = at(b);
+    if (clear(q.x, q.z, 0.5) || trees.some((t) => (t.x - q.x) ** 2 + (t.z - q.z) ** 2 < 0.8)) continue;
+    benches.push({ ...q, ry: b.r, stone: !!b.k });
   }
-  world.addBenches(benchSpots);
+  world.addBenches(benches);
+  // Litter bins, drinking fountains, the public toilets and bike hoops, for
+  // the street furniture to build with its own (streetFurniture.js).
+  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r })).filter((f) => !clear(f.x, f.z, 0.5));
   return out;
 }

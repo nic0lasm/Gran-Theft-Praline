@@ -905,15 +905,30 @@ export class World {
       this.benchLegGeo = mergeGeometries(legs);
       this.benchWood = new THREE.MeshStandardMaterial({ color: 0x2f5a3d, roughness: 0.6 });
     }
-    const wood = new THREE.InstancedMesh(this.benchGeo, this.benchWood, list.length);
-    const legs = new THREE.InstancedMesh(this.benchLegGeo, this.lampPostMat || new THREE.MeshStandardMaterial({ color: 0x222222 }), list.length);
+    // Wooden benches with a backrest, and backless stone blocks (b.stone:
+    // a slab over a narrower plinth, as on place Bellecour).
+    const woodList = list.filter((b) => !b.stone), stoneList = list.filter((b) => b.stone);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-    list.forEach((b, i) => {
-      m.compose(new THREE.Vector3(b.x, 0, b.z), q.setFromEuler(new THREE.Euler(0, b.ry || 0, 0)), new THREE.Vector3(1, 1, 1));
-      wood.setMatrixAt(i, m); legs.setMatrixAt(i, m);
-    });
-    wood.castShadow = legs.castShadow = true;
-    this.scene.add(wood, legs);
+    const place = (b) => m.compose(new THREE.Vector3(b.x, 0, b.z), q.setFromEuler(new THREE.Euler(0, b.ry || 0, 0)), new THREE.Vector3(1, 1, 1));
+    if (woodList.length) {
+      const wood = new THREE.InstancedMesh(this.benchGeo, this.benchWood, woodList.length);
+      const legs = new THREE.InstancedMesh(this.benchLegGeo, this.lampPostMat || new THREE.MeshStandardMaterial({ color: 0x222222 }), woodList.length);
+      woodList.forEach((b, i) => { place(b); wood.setMatrixAt(i, m); legs.setMatrixAt(i, m); });
+      wood.castShadow = legs.castShadow = true;
+      this.scene.add(wood, legs);
+    }
+    if (stoneList.length) {
+      if (!this.stoneBenchGeo) {
+        const slab = new THREE.BoxGeometry(2.0, 0.1, 0.52); slab.translate(0, 0.45, 0);
+        const base = new THREE.BoxGeometry(1.84, 0.4, 0.4); base.translate(0, 0.2, 0);
+        this.stoneBenchGeo = mergeGeometries([slab.toNonIndexed(), base.toNonIndexed()]);
+        this.stoneBenchMat = new THREE.MeshStandardMaterial({ color: 0xc9c1b0, roughness: 0.85 });
+      }
+      const st = new THREE.InstancedMesh(this.stoneBenchGeo, this.stoneBenchMat, stoneList.length);
+      stoneList.forEach((b, i) => { place(b); st.setMatrixAt(i, m); });
+      st.castShadow = st.receiveShadow = true;
+      this.scene.add(st);
+    }
     this.benches = (this.benches || []).concat(list);
   }
 
