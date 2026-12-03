@@ -160,20 +160,26 @@ export function buildGrassTufts(world, detail) {
       lastKey = key;
       const share = DENSITY[quality] / DENSITY.ultra, rc = Math.ceil(R / CHUNK);
       const im = mesh.instanceMatrix.array, ic = mesh.instanceColor.array;
-      let n = 0;
-      for (let cz = ccz - rc; cz <= ccz + rc && n < MAX; cz++) {
-        for (let cx = ccx - rc; cx <= ccx + rc && n < MAX; cx++) {
-          // Chunks whose nearest point lies within range of the camera's chunk centre.
+      // The chunks in range, nearest first (if the cap is reached, the
+      // farthest go without).
+      const near = [];
+      for (let cz = ccz - rc; cz <= ccz + rc; cz++) {
+        for (let cx = ccx - rc; cx <= ccx + rc; cx++) {
           const dx = Math.max(0, Math.abs(cx - ccx) - 1) * CHUNK, dz = Math.max(0, Math.abs(cz - ccz) - 1) * CHUNK;
-          if (dx * dx + dz * dz > R * R) continue;
-          const c = chunk(cx, cz);
-          for (let i = 0; i < c.n && n < MAX; i++) {
-            if (c.m[i * 17 + 16] > share) continue;
-            for (let e = 0; e < 16; e++) im[n * 16 + e] = c.m[i * 17 + e];
-            ic[n * 3] = c.c[i * 3]; ic[n * 3 + 1] = c.c[i * 3 + 1]; ic[n * 3 + 2] = c.c[i * 3 + 2];
-            n++;
-          }
+          if (dx * dx + dz * dz <= R * R) near.push([dx * dx + dz * dz + Math.abs(cx - ccx) + Math.abs(cz - ccz), cx, cz]);
         }
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      let n = 0;
+      for (const [, cx, cz] of near) {
+        const c = chunk(cx, cz);
+        for (let i = 0; i < c.n && n < MAX; i++) {
+          if (c.m[i * 17 + 16] > share) continue;
+          for (let e = 0; e < 16; e++) im[n * 16 + e] = c.m[i * 17 + e];
+          ic[n * 3] = c.c[i * 3]; ic[n * 3 + 1] = c.c[i * 3 + 1]; ic[n * 3 + 2] = c.c[i * 3 + 2];
+          n++;
+        }
+        if (n >= MAX) break;
       }
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
