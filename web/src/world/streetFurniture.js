@@ -558,14 +558,50 @@ export function buildStreetFurniture(world) {
   const legs = [];
   for (const x of [-0.75, 0.75]) { legs.push(box(0.06, 0.45, 0.5, x, 0.225, 0)); legs.push(P(new THREE.BoxGeometry(0.06, 0.45, 0.05), x, 0.65, -0.23, -0.2)); legs.push(box(0.06, 0.05, 0.4, x, 0.62, 0.05)); }
   inst(merge(legs), greenMetal, L.bench);
-  // Traffic lights: pole, housing with a visor per lamp, and the three lamps.
-  inst(merge([cyl(0.055, 0.06, 2.9, 0, 1.45, 0, 8), box(0.3, 0.95, 0.24, 0, 2.55, 0.05), ...[0, 1, 2].map((k) => box(0.26, 0.03, 0.14, 0, 2.955 - k * 0.3, 0.24))]), new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.55, metalness: 0.4 }), L.signal);
-  const lamp = (k) => { const geo = new THREE.CircleGeometry(0.1, 16); geo.translate(0, 2.84 - k * 0.3, 0.172); return geo; };
+  // Traffic lights, as in Lyon: the pole, the main head towards the cars
+  // (three lamps under round visors), a small repeater at eye level below
+  // it, and the pedestrians' head (red and green figures) facing across the
+  // street (local -x; its zebra is just behind the pole, local +z).
+  const hood = (r, len, x, y, z, seg = 10) => P(new THREE.CylinderGeometry(r, r, len, seg, 1, true, Math.PI / 2, Math.PI), x, y, z + len / 2, Math.PI / 2);
+  const rbox = (w, h, d, r, x, y, z) => P(new RoundedBoxGeometry(w, h, d, 1, r), x, y, z);
+  inst(merge([cyl(0.055, 0.06, 2.9, 0, 1.45, 0, 8), rbox(0.3, 0.95, 0.24, 0.03, 0, 2.55, 0.05),
+    ...[0, 1, 2].map((k) => hood(0.125, 0.17, 0, 2.84 - k * 0.3, 0.168)),
+    rbox(0.13, 0.34, 0.1, 0.02, 0, 1.33, 0.1), ...[0, 1, 2].map((k) => hood(0.042, 0.06, 0, 1.43 - k * 0.1, 0.148, 8)),
+    rbox(0.16, 0.5, 0.26, 0.025, -0.15, 1.8, 0), box(0.2, 0.03, 0.3, -0.16, 2.06, 0)]),
+  new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.55, metalness: 0.4, side: THREE.DoubleSide }), L.signal);
+  // Each colour's lenses: the main head's and the repeater's.
+  const lamp = (k) => {
+    const a = new THREE.CircleGeometry(0.1, 16), b = new THREE.CircleGeometry(0.034, 12);
+    a.translate(0, 2.84 - k * 0.3, 0.172); b.translate(0, 1.43 - k * 0.1, 0.152);
+    return mergeGeometries([a, b]);
+  };
   // Unlit lenses: the instance colour switches each lamp (the emissive of a
   // lit material would ignore it and show all three at once).
-  const lights = [0xff1808, 0xffa010, 0x18e07a].map((c, k) => {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2) });
+  // (red not so bright that the tone curve washes it pink)
+  const lights = [[0xff1808, 1.4], [0xffa010, 2], [0x18e07a, 2.2]].map(([c, i], k) => {
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) });
     return inst(lamp(k), mat, L.signal, { color: () => new THREE.Color(0, 0, 0), shadow: false });
+  });
+  // The pedestrians' lenses: the standing figure in red, the walking one in
+  // green (one canvas, a figure on each half).
+  const figTex = canvasTex(128, 64, (f2) => {
+    f2.fillStyle = '#000'; f2.fillRect(0, 0, 128, 64);
+    f2.fillStyle = '#fff'; f2.strokeStyle = '#fff'; f2.lineCap = 'round';
+    // Standing.
+    f2.beginPath(); f2.arc(32, 12, 5, 0, Math.PI * 2); f2.fill();
+    f2.fillRect(26, 19, 12, 20); f2.lineWidth = 4;
+    f2.beginPath(); f2.moveTo(29, 38); f2.lineTo(29, 56); f2.moveTo(35, 38); f2.lineTo(35, 56); f2.moveTo(25, 21); f2.lineTo(23, 37); f2.moveTo(39, 21); f2.lineTo(41, 37); f2.stroke();
+    // Walking.
+    f2.beginPath(); f2.arc(98, 12, 5, 0, Math.PI * 2); f2.fill();
+    f2.lineWidth = 7; f2.beginPath(); f2.moveTo(97, 20); f2.lineTo(94, 37); f2.stroke();
+    f2.lineWidth = 4; f2.beginPath(); f2.moveTo(94, 36); f2.lineTo(86, 56); f2.moveTo(94, 36); f2.lineTo(103, 46); f2.lineTo(104, 57);
+    f2.moveTo(97, 22); f2.lineTo(88, 32); f2.moveTo(97, 22); f2.lineTo(106, 31); f2.stroke();
+  });
+  const pedLights = [[0xff2010, 1.92, 0, 1.4], [0x20f080, 1.68, 0.5, 2]].map(([c, y, u0, i]) => {
+    const geo = P(new THREE.PlaneGeometry(0.17, 0.17), -0.234, y, 0, 0, -Math.PI / 2);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * 0.5);
+    return inst(geo, new THREE.MeshBasicMaterial({ map: figTex, color: new THREE.Color(c).multiplyScalar(i) }), L.signal, { color: () => new THREE.Color(0, 0, 0), shadow: false });
   });
   // Bus shelters: posts, roof and bench in grey metal, glass back and side,
   // a lit advertising panel at one end, the stop's pole with the TCL plate.
@@ -738,7 +774,7 @@ export function buildStreetFurniture(world) {
     const u = ((((time % SIG_CYC) + SIG_CYC) % SIG_CYC) + s.phase * 26 + (s.off || 0)) % SIG_CYC;
     return u < 22 ? 2 : u < 26 ? 1 : 0;
   };
-  const off = new THREE.Color(0.025, 0.025, 0.025), on = new THREE.Color(1, 1, 1);
+  const off = new THREE.Color(0.022, 0.022, 0.022), on = new THREE.Color(1, 1, 1);
   let lastPhase = -1, sigTime = 0;
   const updateSignals = (time) => {
     sigTime = time;
@@ -749,8 +785,12 @@ export function buildStreetFurniture(world) {
     L.signal.forEach((s, i) => {
       const st = signalAt(s, time);
       for (let k = 0; k < 3; k++) lights[k].setColorAt(i, k === st ? on : off);
+      // The walking figure while the cars have red, but for its last 12 s.
+      const u = ((((time % SIG_CYC) + SIG_CYC) % SIG_CYC) + s.phase * 26 + (s.off || 0)) % SIG_CYC, walk = u >= 26 && u < SIG_CYC - 12;
+      pedLights[0].setColorAt(i, walk ? off : on);
+      pedLights[1].setColorAt(i, walk ? on : off);
     });
-    for (const im of lights) im.instanceColor.needsUpdate = true;
+    for (const im of lights.concat(pedLights)) im.instanceColor.needsUpdate = true;
   };
   updateSignals(0);
 
