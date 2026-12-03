@@ -23,7 +23,8 @@ the edges, on the game's square:
     the most open gravel, stone ones in a line lie along it), litter bins,
     drinking fountains, the public toilets and the bike hoops, the kiosks'
     and the exhibition hall's names, kinds and opening hours, the flag
-    masts, the playground's equipment, gates and information panels.
+    masts, the playground's equipment, gates and information panels, the
+    traffic lights on the streets round the square.
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
@@ -36,7 +37,9 @@ Outputs:
     entrances [{s, t}], benches [{s, t, r heading in the game, k 1 for
     stone}], furniture [{kind, s, t, r?}], kiosks [{s, t, name, type,
     hours?}], flags [{s, t, subject?}], playground {items [{s, t,
-    name?}], gates [{s, t}], panels [{s, t, name}]}.
+    name?}], gates [{s, t}], panels [{s, t, name}]}, signals [{s, t, r
+    heading of the cars served in the game (on their right), n crossing,
+    x 1 at a junction}].
 
 Usage (from tools/city):
   python3 web_bellecour_place.py --zone <folder of web_export.py>
@@ -315,6 +318,42 @@ def main():
             f['subject'] = o['subject']
         flags.append(f)
 
+    # The traffic lights on the streets round the square: one per pole,
+    # each pole kerbside, turned to the cars driving on its right (the game's
+    # streets carry both ways), its crossing's index (n) and kind (x 1 at a
+    # junction, else a pedestrian crossing).
+    signals, nodes = [], []
+    for o in osm['feux']:
+        u, v = uv(o['x'], o['z'])
+        s, t = to_st(q, u, v)
+        if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or (0.02 < s < 0.98 and 0.02 < t < 0.98):
+            continue
+        if np.abs(from_st(q, s, t) - np.array([u, v])).max() > 0.5:
+            continue
+        n = None
+        poles = [(f, *uv(f['x'], f['z'])) for f in o.get('feux', [])]
+        # The street's middle: between the two kerbs' poles (else the node).
+        cu, cv = u, v
+        if len(poles) == 2 and np.hypot(poles[0][1] - poles[1][1], poles[0][2] - poles[1][2]) > 4:
+            cu, cv = (poles[0][1] + poles[1][1]) / 2, (poles[0][2] + poles[1][2]) / 2
+        for f, pu, pv in poles:
+            ps, pt = to_st(q, pu, pv)
+            fu, fv = heading(f['sert_cap'])
+            # Which kerb: right (> 0) or left of the cars it serves.
+            side = (pu - cu) * -fv + (pv - cv) * fu
+            if side < -1:
+                fu, fv = -fu, -fv
+            r = game_ry(pu, pv, fu, fv)
+            if any(abs(g['s'] - ps) * COLS < 3 and abs(g['t'] - pt) * ROWS < 3 and abs(((g['r'] - r + np.pi) % (2 * np.pi)) - np.pi) < 0.5 for g in signals):
+                continue
+            if n is None:
+                n = len(nodes)
+                nodes.append({'s': r4(s), 't': r4(t)})
+            sg = {'s': r4(ps), 't': r4(pt), 'r': r, 'n': n}
+            if o.get('type') == 'carrefour':
+                sg['x'] = 1
+            signals.append(sg)
+
     # The playground: its equipment (as OpenStreetMap names it), the gates
     # of its two fenced areas and their information panels.
     play = {'items': [], 'gates': [], 'panels': []}
@@ -348,9 +387,10 @@ def main():
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
             'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags, 'playground': play,
+            'signals': signals,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

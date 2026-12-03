@@ -237,6 +237,10 @@ export function buildStreetFurniture(world) {
   // on the right of the cars coming up to a crossing of two wide streets,
   // the lamps towards them. The two streets of a crossing alternate, and
   // each crossing runs its own offset in the cycle.
+  // Real lights first (round place Bellecour, bellecourSignals.js): none of
+  // the scan's own in their zone.
+  for (const s of world.extraSignals || []) { add(L.signal, s.x, s.z, s.ry, { phase: s.phase, off: s.off, real: s.n }); take(s.x, s.z, 1, true); }
+  const sz = world.signalZone, inZone = (x, z) => sz && x > sz.x0 && x < sz.x1 && z > sz.z0 && z < sz.z1;
   if (scan('signal')) {
     const road = (x, z) => g.type(x, z) === T.ROAD;
     const runRoad = (x, z, dx, dz, max) => { let k = 0; while (k < max && road(x + dx * k, z + dz * k)) k++; return k; };
@@ -244,6 +248,7 @@ export function buildStreetFurniture(world) {
     for (const c of curbs) {
       const dx = -c.nz, dz = c.nx; // travel direction with this curb on the right
       if (Math.abs(dx) < 0.92 && Math.abs(dz) < 0.92) continue; // streets run along the axes
+      if (inZone(c.x, c.z)) continue;
       // The sidewalk ends just ahead: the crossing street.
       if (road(c.x + dx, c.z + dz) || !road(c.x + dx * 3, c.z + dz * 3)) continue;
       // Both streets wide enough for lights.
@@ -267,6 +272,8 @@ export function buildStreetFurniture(world) {
   // cross while those cars have red (systems/peds.js).
   const crossings = [];
   L.signal.forEach((s, i) => {
+    // One zebra for the poles of a real crossing.
+    if (s.real !== undefined && crossings.some((c) => L.signal[c.i].real === s.real)) return;
     const dx = -Math.sin(s.ry), dz = -Math.cos(s.ry); // the cars' way
     const nx = dz, nz = -dx; // towards the street
     const ax = s.x - dx * 1.5, az = s.z - dz * 1.5;
@@ -281,7 +288,7 @@ export function buildStreetFurniture(world) {
     const bx = ax + nx * (k + w + 1), bz = az + nz * (k + w + 1);
     const tb = g.type(bx, bz);
     if (tb === T.ROAD || tb === T.BUILD || tb === T.WATER) return;
-    crossings.push({ i, ax, az, bx, bz, w, k, dx, dz, nx, nz });
+    crossings.push({ i, ax, az, bx, bz, w, k, dx, dz, nx, nz, real: s.real !== undefined });
     take(ax, az, 1); take(bx, bz, 1);
   });
 
@@ -567,12 +574,12 @@ export function buildStreetFurniture(world) {
   inst(merge([cyl(0.12, 0.16, 1.0, 0, 0.5, 0, 12), P(new THREE.SphereGeometry(0.14, 12, 8), 0, 1.05, 0), cyl(0.3, 0.26, 0.12, 0, 0.06, 0, 16), box(0.04, 0.04, 0.16, 0, 0.82, 0.12)]), new THREE.MeshStandardMaterial({ color: 0x23402f, roughness: 0.45, metalness: 0.5 }), L.fountain);
 
   // Zebras and stop lines for the crossings off the main avenues (those get
-  // theirs with the road markings).
+  // theirs with the road markings) and for the real ones.
   const avenues = (world.roadRects || []).filter((r) => Math.min(r.x1 - r.x0, r.z1 - r.z0) >= 8);
   const stripes = [];
   for (const c of crossings) {
     const mx = (c.ax + c.bx) / 2, mz = (c.az + c.bz) / 2;
-    if (avenues.some((r) => mx >= r.x0 && mx <= r.x1 && mz >= r.z0 && mz <= r.z1)) continue;
+    if (!c.real && avenues.some((r) => mx >= r.x0 && mx <= r.x1 && mz >= r.z0 && mz <= r.z1)) continue;
     const ry = Math.atan2(c.dx, c.dz);
     for (let a = c.k + 0.6; a + 0.5 < c.k + c.w - 0.4; a += 1.1) {
       stripes.push({ x: c.ax + c.nx * (a + 0.25), z: c.az + c.nz * (a + 0.25), ry, sx: 0.5, sz: 3.8 });

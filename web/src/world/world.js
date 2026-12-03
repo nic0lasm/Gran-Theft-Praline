@@ -238,13 +238,13 @@ export class World {
 
     onProgress('Sol, quais et fleuves…');
     this.buildGround();
-    this.roadMarkings = buildRoadMarkings(this);
     this.buildWater();
     this.buildBackdrop();
 
     onProgress('Platanes et lampadaires…');
     this.buildProps();
     this.buildBellecour();
+    this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
     this.buildMetro();
     this.findTraboules();
     this.placePois();

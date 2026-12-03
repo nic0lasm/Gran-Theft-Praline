@@ -3,7 +3,8 @@
 // the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
-// and lawns, candelabra lamps, benches, bins and fountains. All but the wheel
+// and lawns, candelabra lamps, benches, bins and fountains, and the traffic
+// lights of the streets round it (bellecourSignals.js). All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
@@ -16,6 +17,7 @@ import place from './bellecourPlace.json';
 import osmPlace from './osmBellecourPlace.json';
 import { buildKiosks } from './bellecourKiosks.js';
 import { buildPlayground } from './bellecourPlayground.js';
+import { planSignals } from './bellecourSignals.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -406,6 +408,9 @@ export function buildBellecour(world) {
     buildings: place.buildings || [], kiosks: osmPlace.kiosks || [], flags: osmPlace.flags || [], toilets: toiletsAt,
     pav: { x0: pc.x - pv.w / 2, x1: pc.x + pv.w / 2, z0: pc.z - pv.d / 2, z1: pc.z + pv.d / 2 },
   });
+  // The real traffic lights on the streets round the square, for the street
+  // furniture to build (bellecourSignals.js).
+  out.signals = planSignals(world, at, osmPlace.signals);
   // The playground: its fences through the real gates, its equipment
   // (bellecourPlayground.js).
   out.playground = buildPlayground(world, at, osmPlace.playground, osmPlace.furniture.filter((f) => f.kind === 'fountain').map(at));

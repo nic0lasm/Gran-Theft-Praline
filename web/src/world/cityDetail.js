@@ -273,12 +273,15 @@ export function buildRoadMarkings(world) {
       const [xa, za] = P(a, mid - 0.075), [xb, zb] = P(a + 3, mid + 0.075);
       flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
     }
-    // Zebra crossings on both sides of each crossing.
+    // Zebra crossings on both sides of each crossing, but where real lights
+    // stand (round place Bellecour) their own zebras take the place.
+    const reals = (world.extraSignals || []).filter((s) => (s.axis === 'x') === alongX);
+    const realNear = (a) => reals.some((s) => Math.abs((alongX ? s.x : s.z) - a) < 9 && Math.abs((alongX ? s.z : s.x) - mid) < (c1 - c0) / 2 + 3);
     for (const [b0, b1] of cross) {
       for (const [s0, s1] of [[b0 - 5.5, b0 - 1.5], [b1 + 1.5, b1 + 5.5]]) {
         if (s0 < a0 + 1 || s1 > a1 - 1) continue;
         const [tx, tz] = P((s0 + s1) / 2, mid);
-        if (!isRoad(tx, tz)) continue;
+        if (!isRoad(tx, tz) || realNear((s0 + s1) / 2)) continue;
         for (let c = c0 + 1.2; c + 0.5 < c1 - 1; c += 1.1) {
           const [xa, za] = P(s0, c), [xb, zb] = P(s1, c + 0.5);
           flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
