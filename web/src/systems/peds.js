@@ -841,10 +841,13 @@ export class PedSystem {
     // The evenings of the Fête des Lumières fill the streets near the
     // square instead of emptying them.
     const fete = g.world.bellecour && g.world.bellecour.fete, c = g.world.bellecourCenter;
-    const festive = fete && fete.open && c && dist(px, pz, c.x, c.z) < 280;
+    // (and the whole Presqu'île inside its security perimeter).
+    const per = g.world.bellecour && g.world.bellecour.perimeter;
+    const festive = fete && fete.open && ((c && dist(px, pz, c.x, c.z) < 280) || (per && per.active && per.inside(px, pz)));
     const target = Math.round(base * (festive ? 1.25 : 1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
+    this.alive = alive; this.lastTarget = target; // (the checkpoints' visitors keep within it)
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
       this.spawnCd = 0.1;
       // The crowd lives where it can be seen: from just round the corner

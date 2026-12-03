@@ -26,6 +26,7 @@ import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
 import { buildSaintExupery } from './saintExupery.js';
 import { buildWheel } from './bellecourWheel.js';
 import { buildFete } from './feteLumieres.js';
+import { buildPerimeter } from './fetePerimeter.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -280,6 +281,9 @@ export function buildBellecour(world) {
   out.fete = buildFete(world, T, { prismsAt: { x: -135, z: 365 }, systemAt: { x: -5, z: 393 }, standAt: { x: -32, z: 386 },
     pauseAt: { x: 25, z: 478 }, infoAt: { x: -10, z: 476 } });
   out.animated.push(out.fete);
+  // Its security perimeter over the Presqu'île, up in the evenings.
+  out.perimeter = buildPerimeter(world, T);
+  out.animated.push(out.perimeter);
   // Metro entrances: stairs north to south on the square's south side,
   // west to east by the north-east corner (as the game's line runs).
   const metroAt = osmPlace.metro.map(at);

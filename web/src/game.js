@@ -24,6 +24,7 @@ import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
+import { Checkpoints } from './systems/checkpoints.js';
 import { WeatherSystem } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
 import { PigeonSystem } from './systems/pigeons.js';
@@ -138,6 +139,7 @@ export class Game {
     this.placeSpawn();
     this.river = new RiverSystem(this);
     this.attractions = new Attractions(this);
+    this.checkpoints = new Checkpoints(this);
     this.pigeons = new PigeonSystem(this);
     this.radio = new Radio(this);
     this.hud = new Hud(this);
@@ -489,6 +491,7 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
     }
+    this.checkpoints.update(dt);
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
     if (!this.interior) this.river.update(dt);

@@ -321,6 +321,10 @@ export class TrafficSystem {
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const target = Math.round(this.target * (1 - night * 0.4));
+    // The evenings of the Fête des Lumières: no car or bus inside the
+    // Presqu'île's security perimeter (world/fetePerimeter.js).
+    const per = g.world.bellecour && g.world.bellecour.perimeter;
+    const closed = per && per.active ? per : null;
     let count = 0;
     for (const v of g.vehicles) if (v.ai && !v.police && !v.mission && v.ai.mode !== 'stop') count++;
     this.spawnCd -= dt;
@@ -333,6 +337,7 @@ export class TrafficSystem {
         const a = rand() * Math.PI * 2, r = rand.range(60, 150);
         const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
         if (g.grid.type(x, z) !== T.ROAD || g.grid.distE(x, z) < (wantBus ? 4.5 : 2)) continue;
+        if (closed && (closed.inside(x, z) || closed.near(x, z, 30))) continue;
         const cam = g.camera.position;
         if (r < 100 && g.grid.lineOfSight(cam.x, cam.z, x, z)) continue;
         if (this.spawnTraffic(x, z, wantBus ? 'bus' : null)) break;
@@ -344,6 +349,9 @@ export class TrafficSystem {
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
       if (d > 170 && !v.mission) { g.removeVehicle(v); continue; }
+      // Inside the perimeter, or held up at a checkpoint: gone as soon as
+      // nobody sees it.
+      if (closed && !v.mission && v !== pl.vehicle && (closed.inside(v.x, v.z) || closed.near(v.x, v.z, 25)) && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       if (d > 130 && !v.mission) continue;
       v.ai.drive(dt, g);
     }
@@ -352,6 +360,15 @@ export class TrafficSystem {
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police) continue;
       if (!v.parked && dist(v.x, v.z, px, pz) > 200) g.removeVehicle(v);
     }
+  }
+
+  // In plain sight of the camera (ahead of it and not behind a building).
+  inView(v, d) {
+    const g = this.game, cam = g.camera.position;
+    if (d > 110) return false;
+    const dx = v.x - cam.x, dz = v.z - cam.z;
+    if (-Math.sin(g.cam.yaw) * dx - Math.cos(g.cam.yaw) * dz < 0.35 * Math.hypot(dx, dz)) return false;
+    return g.grid.lineOfSight(cam.x, cam.z, v.x, v.z);
   }
 
   // Shots fired: nearby drivers floor it.
