@@ -1,6 +1,6 @@
 // Place Bellecour, the spawn point, built to its real proportions: the
-// 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
-// the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
+// 312 x 200 m square of red gravel, the equestrian statue of Louis XIV on
+// its marble pedestal (louisXIV.js), the Saint-Exupéry column, the tourist
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
 // and lawns, candelabra lamps, benches, bins and fountains, and the traffic
@@ -22,6 +22,7 @@ import { planSignals } from './bellecourSignals.js';
 import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
 import { buildHoarding } from './hoarding.js';
 import { buildArcadePavilion } from './arcadePavilion.js';
+import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -48,100 +49,16 @@ export const MAT = {
   glass: () => new THREE.MeshStandardMaterial({ color: 0x9fc4d4, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.35, depthWrite: false }),
 };
 
-// ---- Louis XIV on horseback (bronze, after Lemot) --------------------------
-function equestrian(bronze) {
-  const geos = [];
-  const cap = (r, len, x, y, z, rx, ry, rz) => geos.push(placed(new THREE.CapsuleGeometry(r, len, 6, 12), x, y, z, rx, ry, rz));
-  const cyl = (r0, r1, h, x, y, z, rx = 0, ry = 0, rz = 0) => geos.push(placed(new THREE.CylinderGeometry(r0, r1, h, 10), x, y, z, rx, ry, rz));
-  const sph = (r, x, y, z, sx = 1, sy = 1, sz = 1) => geos.push(placed(new THREE.SphereGeometry(r, 14, 10), x, y, z, 0, 0, 0, V(sx, sy, sz)));
-  // Horse: barrel, chest, croup (the horse walks towards +Z).
-  cap(0.78, 1.7, 0, 2.55, 0, Math.PI / 2, 0, 0);
-  sph(0.9, 0, 2.65, 1.05, 1, 1.05, 1);
-  sph(0.92, 0, 2.7, -1.1, 1.05, 1, 1.1);
-  // Neck and head, proudly raised.
-  cap(0.42, 1.0, 0, 3.55, 1.75, -0.65, 0, 0);
-  cap(0.26, 0.75, 0, 3.95, 2.55, -1.75, 0, 0);
-  sph(0.18, 0.12, 4.2, 2.25); sph(0.18, -0.12, 4.2, 2.25);
-  // Mane.
-  geos.push(placed(new THREE.BoxGeometry(0.12, 0.35, 1.2), 0, 3.95, 1.45, -0.65, 0, 0));
-  // Legs: front left raised (passage), the others planted.
-  const leg = (x, z, raised) => {
-    if (raised) {
-      cap(0.15, 0.75, x, 2.15, z + 0.35, -1.1, 0, 0);
-      cap(0.12, 0.6, x, 1.75, z + 0.75, 0.3, 0, 0);
-      cyl(0.16, 0.18, 0.18, x, 1.5, z + 0.7);
-    } else {
-      cap(0.17, 0.9, x, 1.5, z, 0, 0, 0);
-      cap(0.12, 0.7, x, 0.55, z, 0, 0, 0);
-      cyl(0.16, 0.19, 0.18, x, 0.1, z);
-    }
-  };
-  leg(0.38, 1.1, true); leg(-0.38, 1.15, false); leg(0.38, -1.25, false); leg(-0.38, -1.25, false);
-  // Tail.
-  cap(0.16, 0.9, 0, 2.35, -1.95, 0.5, 0, 0);
-  cap(0.14, 0.7, 0, 1.75, -2.2, 0.15, 0, 0);
-  // The king: legs astride, torso, mantle, wig, laurel, baton pointed forward.
-  cap(0.2, 0.7, 0.62, 2.85, 0.25, 0.25, 0, 0.25);
-  cap(0.2, 0.7, -0.62, 2.85, 0.25, 0.25, 0, -0.25);
-  cap(0.36, 0.55, 0, 3.75, 0.05, 0.05, 0, 0);
-  geos.push(placed(new THREE.ConeGeometry(0.85, 1.4, 12, 1, true), 0, 3.55, -0.25, 0.35, 0, 0));
-  sph(0.27, 0, 4.48, 0.1);
-  sph(0.33, 0, 4.4, -0.05, 1.1, 1.25, 0.95); // the long curled wig
-  cap(0.1, 0.55, 0.45, 4.05, 0.45, -1.15, 0, -0.35); // right arm and baton
-  cyl(0.04, 0.05, 0.75, 0.62, 4.32, 0.98, -1.35, 0, 0);
-  cap(0.1, 0.5, -0.42, 3.85, 0.3, -0.6, 0, 0.3); // left arm on the reins
-  const m = meshOf(geos, bronze);
-  return m;
-}
-
-// A seated river god (the Rhône) or goddess (the Saône), bronze.
-function riverFigure(bronze, female) {
-  const geos = [];
-  geos.push(placed(new THREE.CapsuleGeometry(0.4, 0.6, 6, 10), 0, 1.0, 0, -0.25, 0, 0));
-  geos.push(placed(new THREE.SphereGeometry(0.24, 12, 10), 0, 1.75, 0.08));
-  if (female) geos.push(placed(new THREE.SphereGeometry(0.27, 12, 10), 0, 1.72, -0.06, 0, 0, 0, V(1, 1.2, 1)));
-  else geos.push(placed(new THREE.SphereGeometry(0.22, 10, 8), 0, 1.5, 0.22, 0, 0, 0, V(1, 1.3, 0.8))); // beard
-  geos.push(placed(new THREE.CapsuleGeometry(0.18, 0.8, 6, 10), 0.25, 0.45, 0.55, Math.PI / 2.3, 0, 0));
-  geos.push(placed(new THREE.CapsuleGeometry(0.18, 0.8, 6, 10), -0.25, 0.4, 0.45, Math.PI / 2.1, 0.2, 0));
-  geos.push(placed(new THREE.CapsuleGeometry(0.12, 0.6, 6, 10), 0.45, 1.15, 0.2, -0.6, 0, -0.3));
-  // The urn pouring the river, and a rudder / horn of plenty.
-  geos.push(placed(new THREE.SphereGeometry(0.32, 12, 10), -0.55, 0.55, 0.3, 0, 0, 0.6, V(1, 1.2, 1)));
-  geos.push(placed(new THREE.ConeGeometry(0.22, 0.9, 10), 0.7, 0.7, 0.6, 1.2, 0, -0.4));
-  return meshOf(geos, bronze);
-}
-
+// ---- Louis XIV on horseback (Lemot, 1825; louisXIV.js) ---------------------
 function statueLouisXIV(world, cx, cz) {
   const g = world.grid, scene = world.scene;
-  const bronze = MAT.bronze(), marble = MAT.marble(), iron = MAT.iron(), gold = MAT.gold();
+  const iron = MAT.iron(), gold = MAT.gold();
   const grp = new THREE.Group();
-  const geos = [];
-  geos.push(placed(new THREE.BoxGeometry(12, 0.35, 8), 0, 0.175, 0));
-  geos.push(placed(new THREE.BoxGeometry(11, 0.35, 7), 0, 0.525, 0));
-  geos.push(placed(new THREE.BoxGeometry(8.2, 0.7, 4.6), 0, 1.05, 0));
-  geos.push(placed(new THREE.BoxGeometry(7.4, 4.6, 3.8), 0, 3.7, 0));
-  geos.push(placed(new THREE.BoxGeometry(8.2, 0.5, 4.6), 0, 6.15, 0));
-  geos.push(placed(new THREE.BoxGeometry(7.8, 0.3, 4.2), 0, 6.55, 0));
-  // Panels on the long sides.
-  for (const s of [-1, 1]) geos.push(placed(new THREE.BoxGeometry(6.4, 3.6, 0.15), 0, 3.7, s * 1.95));
-  grp.add(meshOf(geos, marble));
-  // Bronze plaques with the dedication.
-  const plaqueTex = makeSignTexture('LOUIS XIV', '#3b3a2a', '#e7d9a0', 512, 160, 'bold 72px Georgia, serif');
-  for (const s of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.7, roughness: 0.4 }));
-    p.position.set(0, 4.1, s * 1.92);
-    p.rotation.y = s > 0 ? 0 : Math.PI;
-    grp.add(p);
-  }
-  const horse = equestrian(bronze);
-  horse.position.y = 6.7;
+  grp.add(buildPedestal());
+  const horse = buildLouisXIV();
+  horse.position.y = PEDESTAL_TOP;
   horse.rotation.y = Math.PI / 2; // facing the Rhône, as the king does
-  horse.scale.setScalar(1.15);
   grp.add(horse);
-  const rhone = riverFigure(bronze, false);
-  rhone.position.set(5.2, 0.7, 0); rhone.rotation.y = Math.PI / 2;
-  const saone = riverFigure(bronze, true);
-  saone.position.set(-5.2, 0.7, 0); saone.rotation.y = -Math.PI / 2;
-  grp.add(rhone, saone);
   // Railing with gilded spear tips around the monument.
   const rw = 10, rd = 7;
   const posts = [];
@@ -164,7 +81,7 @@ function statueLouisXIV(world, cx, cz) {
   grp.position.set(cx, 0, cz);
   scene.add(grp);
   // Collision: the pedestal and the railing.
-  g.fillRect(cx - 6, cz - 4, cx + 6, cz + 4, T.OBST);
+  g.fillRect(cx - 6.3, cz - 4.1, cx + 6.3, cz + 4.1, T.OBST);
   g.fillRect(cx - rw, cz - rd - 0.5, cx + rw, cz - rd + 0.5, T.OBST);
   g.fillRect(cx - rw, cz + rd - 0.5, cx + rw, cz + rd + 0.5, T.OBST);
   g.fillRect(cx - rw - 0.5, cz - rd, cx - rw + 0.5, cz + rd, T.OBST);
