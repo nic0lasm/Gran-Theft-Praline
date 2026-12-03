@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""The real square of place Bellecour: its trees, lawns, monuments and lamps.
+
+The web game (web/) lays place Bellecour out as a rectangle at about its
+real size, while the real square is a slightly skewed quadrilateral (its
+north side runs at an angle). This script finds that quadrilateral (the
+edges of the square's gravel and lawns in sol.png) and gives every object
+standing on the square its place in it as two fractions, s from the west
+side to the east side and t from the north side to the south side, so that
+web/src/world/bellecour.js can put each one where it stands, relative to
+the edges, on the game's square:
+
+  - the trees of the Métropole's tree inventory (arbres.json): genus,
+    height and crown diameter when known;
+  - the lawns (sol.png), as runs of 1 m cells on the game's 312 x 200 m
+    square;
+  - the tourist office pavilion (batiments.json: its footprint and height);
+  - from OpenStreetMap (osm.json): the equestrian statue of Louis XIV, the
+    Saint-Exupéry column, the street lamps and the metro entrances.
+
+Outputs:
+  web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
+    Lyon, SYTRAL Mobilités, IGN): trees [{s, t, g genus, h height m, c
+    crown m}], lawn runs [[row, col0, col1]] on a cols x rows grid, the
+    pavilion {s, t, w, d, h} (w along s, d along t, metres).
+  web/src/world/osmBellecourPlace.json (ODbL 1.0, © OpenStreetMap
+    contributors): statue {s, t}, column {s, t}, lamps and metro
+    entrances [{s, t}].
+
+Usage (from tools/city):
+  python3 web_bellecour_place.py --zone <folder of web_export.py>
+"""
+
+import argparse
+import json
+import os
+
+import numpy as np
+from PIL import Image
+
+from web_bellecour import C, U, V
+
+OUT = '../../web/src/world/bellecourPlace.json'
+OUT_OSM = '../../web/src/world/osmBellecourPlace.json'
+# The game's square, in 1 m cells (world.js: plaza).
+COLS, ROWS = 312, 200
+SQUARE = (5, 6)  # sol.png: lawn, gravel
+
+
+def uv(x, z):
+    p = np.array([x, z], dtype=float) - C
+    return float(p @ U), float(p @ V)
+
+
+def fit(pts):
+    """Least-squares line b = k0 + k1 a through (a, b) pairs."""
+    a, b = np.array(pts, dtype=float).T
+    k1, k0 = np.polyfit(a, b, 1)
+    return k0, k1
+
+
+def corners(code):
+    """The square's quadrilateral (NW, NE, SE, SW) in (u, v): lines fitted
+    to the edges of its gravel and lawns, intersected."""
+    def run(fixed, rng, axis):
+        out = []
+        for f in fixed:
+            vals = [x for x in rng if code(x, f) in SQUARE] if axis == 'u' else [x for x in rng if code(f, x) in SQUARE]
+            if vals:
+                out.append((f, min(vals), max(vals)))
+        return out
+    us = np.arange(-200, 200, 0.5)
+    vs = np.arange(-130, 120, 0.5)
+    # (the north-east corner is cut off by the street across it, the
+    # south-west one rounded: their rows and columns are left out)
+    rows = run(range(-65, 85, 5), us, 'u')
+    cols = run(range(-110, 135, 5), vs, 'v')
+    west = fit([(v, lo) for v, lo, _ in rows])        # u = f(v)
+    east = fit([(v, hi) for v, _, hi in rows])
+    north = fit([(u, lo) for u, lo, _ in cols])        # v = f(u)
+    south = fit([(u, hi) for u, _, hi in cols])
+
+    def meet(side_uv, side_vu):
+        # u = a0 + a1 v, v = b0 + b1 u
+        a0, a1 = side_uv
+        b0, b1 = side_vu
+        u = (a0 + a1 * b0) / (1 - a1 * b1)
+        return np.array([u, b0 + b1 * u])
+    return [meet(west, north), meet(east, north), meet(east, south), meet(west, south)]
+
+
+def to_st(q, u, v):
+    """Inverse of the bilinear map (s, t) -> point of the quadrilateral."""
+    nw, ne, se, sw = q
+    p = np.array([u, v])
+    s, t = 0.5, 0.5
+    for _ in range(30):
+        f = (1 - s) * (1 - t) * nw + s * (1 - t) * ne + s * t * se + (1 - s) * t * sw - p
+        ds = (1 - t) * (ne - nw) + t * (se - sw)
+        dt = (1 - s) * (sw - nw) + s * (se - ne)
+        J = np.array([ds, dt]).T
+        step = np.linalg.solve(J, f)
+        s, t = s - step[0], t - step[1]
+        if abs(step).max() < 1e-7:
+            break
+    return float(s), float(t)
+
+
+def from_st(q, s, t):
+    nw, ne, se, sw = q
+    return (1 - s) * (1 - t) * nw + s * (1 - t) * ne + s * t * se + (1 - s) * t * sw
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--zone', required=True, help='folder of web_export.py (arbres.json, sol.png, sol.json, batiments.json, osm.json)')
+    ap.add_argument('--out', default=OUT)
+    ap.add_argument('--osm', default=OUT_OSM)
+    args = ap.parse_args()
+    z = lambda name: os.path.join(args.zone, name)
+
+    sol = json.load(open(z('sol.json'), encoding='utf-8'))
+    img = np.array(Image.open(z('sol.png')))
+
+    def code(u, v):
+        p = C + u * U + v * V
+        i, j = int((p[1] - sol['z0']) / sol['step']), int((p[0] - sol['x0']) / sol['step'])
+        return int(img[i, j]) if 0 <= i < img.shape[0] and 0 <= j < img.shape[1] else 0
+
+    q = corners(code)
+    inside = lambda s, t, m=0.0: -m <= s <= 1 + m and -m <= t <= 1 + m
+    r4 = lambda x: round(x, 4)
+
+    # Trees: those standing on the square (not on the pavements round it).
+    trees = []
+    for a in json.load(open(z('arbres.json'), encoding='utf-8')):
+        if a.get('genre') == 'Emplacement libre' or a.get('architecture') == 'Sans arbre':
+            continue
+        s, t = to_st(q, *uv(a['x'], a['z']))
+        if not inside(s, t):
+            continue
+        tr = {'s': r4(s), 't': r4(t)}
+        if a.get('genre'):
+            tr['g'] = a['genre']
+        if a.get('hauteur'):
+            tr['h'] = a['hauteur']
+        if a.get('couronne'):
+            tr['c'] = a['couronne']
+        trees.append(tr)
+    trees.sort(key=lambda o: (o['t'], o['s']))
+
+    # Lawns, cell by cell on the game's square.
+    lawn = []
+    for r in range(ROWS):
+        run = None
+        for c in range(COLS + 1):
+            on = c < COLS and code(*from_st(q, (c + 0.5) / COLS, (r + 0.5) / ROWS)) == 5
+            if on and run is None:
+                run = c
+            elif not on and run is not None:
+                if c - run >= 2:
+                    lawn.append([r, run, c - 1])
+                run = None
+
+    # The tourist office: the tallest building standing on the square's
+    # east half, south of the statue (its glass hall; the lower annexe is
+    # left out).
+    pav = None
+    for b in json.load(open(z('batiments.json'), encoding='utf-8')):
+        ring = np.array(b['ring'], dtype=float)
+        pu, pv = (ring - C) @ U, (ring - C) @ V
+        s, t = to_st(q, (pu.min() + pu.max()) / 2, (pv.min() + pv.max()) / 2)
+        h = b['y1'] - b['y0']
+        if inside(s, t) and s > 0.6 and t > 0.5 and h > 4 and (pav is None or h > pav['h']):
+            pav = {'s': r4(s), 't': r4(t), 'w': round(float(pu.max() - pu.min()), 1), 'd': round(float(pv.max() - pv.min()), 1), 'h': round(h, 1)}
+
+    # OpenStreetMap: the monuments and the street lamps.
+    osm = json.load(open(z('osm.json'), encoding='utf-8'))
+    statue = column = None
+    for o in osm['objets'].get('oeuvres', []):
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if not inside(s, t):
+            continue
+        if o.get('name') == 'Statue équestre de Louis XIV':
+            statue = {'s': r4(s), 't': r4(t)}
+        elif 'Saint-Exupéry' in (o.get('name') or ''):
+            column = {'s': r4(s), 't': r4(t)}
+    lamps = []
+    for o in osm['objets'].get('lampadaires', []):
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if inside(s, t):
+            lamps.append({'s': r4(s), 't': r4(t)})
+    lamps.sort(key=lambda o: (o['t'], o['s']))
+    metro = []
+    for o in osm['objets'].get('acces_metro', []):
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if inside(s, t):
+            metro.append({'s': r4(s), 't': r4(t)})
+
+    quad = [[round(float(c), 1) for c in p] for p in q]
+    with open(args.out, 'w', encoding='utf-8') as f:
+        json.dump({
+            'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, SYTRAL Mobilités, IGN',
+            'source': 'tools/city/web_bellecour_place.py, from arbres.json, sol.png and batiments.json of assets/geo/lyon-reel/presqu-ile',
+            'quad': quad, 'grid': [COLS, ROWS], 'trees': trees, 'lawn': lawn, 'pavilion': pav,
+        }, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    with open(args.osm, 'w', encoding='utf-8') as f:
+        json.dump({
+            'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',
+            'copyright': 'https://www.openstreetmap.org/copyright',
+            'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
+            'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
+        }, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances\n-> {args.out}, {args.osm}')
+
+
+if __name__ == '__main__':
+    main()

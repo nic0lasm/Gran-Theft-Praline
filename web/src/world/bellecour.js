@@ -1,14 +1,19 @@
 // Place Bellecour, the spawn point, built to its real proportions: the
 // 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
 // the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
-// office pavilion, the winter big wheel, the metro entrances, lime groves,
-// candelabra lamps and benches.
+// office pavilion, the winter big wheel, the metro entrances, the trees and
+// lawns, candelabra lamps and benches. The trees, lawns, monuments, lamps
+// and metro entrances stand where they do on the real square, relative to
+// its edges (bellecourPlace.json from the Métropole's tree inventory and
+// ground map, osmBellecourPlace.json from OpenStreetMap; see
+// tools/city/web_bellecour_place.py).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from './grid.js';
 import { makeSignTexture } from './textures.js';
-import { makeRng } from '../util.js';
+import place from './bellecourPlace.json';
+import osmPlace from './osmBellecourPlace.json';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -369,51 +374,50 @@ export function lampGeometries() {
 }
 
 export function buildBellecour(world) {
-  const g = world.grid, p = world.plaza, rng = makeRng(1658);
-  const cx = Math.round((p.x0 + p.x1) / 2), cz = Math.round((p.z0 + p.z1) / 2);
+  const g = world.grid, p = world.plaza;
+  // Real place on the square (s west to east, t north to south) -> game.
+  const at = (o) => ({ x: p.x0 + o.s * (p.x1 - p.x0), z: p.z0 + o.t * (p.z1 - p.z0) });
+  const st = at(osmPlace.statue);
+  const cx = Math.round(st.x), cz = Math.round(st.z);
   world.bellecourCenter = { x: cx, z: cz };
   const out = { animated: [] };
-  // Lime groves in the south-west and south-east, on lawns edged by hedges.
+  // The lawns, cell by cell.
+  const [cols, rows] = place.grid, cw = (p.x1 - p.x0) / cols, ch = (p.z1 - p.z0) / rows;
+  for (const [r, c0, c1] of place.lawn) g.fillRect(p.x0 + c0 * cw, p.z0 + r * ch, p.x0 + (c1 + 1) * cw, p.z0 + (r + 1) * ch, T.GRASS);
+  // Monuments and buildings, then what keeps clear of them.
+  statueLouisXIV(world, cx, cz);
+  const col = at(osmPlace.column);
+  petitPrince(world, col.x, col.z);
+  const pv = place.pavilion, pc = at(pv);
+  out.pavilion = pavilion(world, pc.x, pc.z, pv.w, pv.d);
+  const wheelAt = { x: p.x1 - 26, z: p.z0 + 46 };
+  out.wheel = bigWheel(world, wheelAt.x, wheelAt.z);
+  out.animated.push(out.wheel);
+  // Metro entrances: stairs north to south on the square's south side,
+  // west to east by the north-east corner (as the game's line runs).
+  const metroAt = osmPlace.metro.map(at);
+  out.metro = metroAt.map((e, i) => metroEntrance(world, e.x, e.z, osmPlace.metro[i].t < 0.5 ? Math.PI / 2 : Math.PI, 'Bellecour'));
+  const clear = (x, z, r) =>
+    Math.abs(x - pc.x) < pv.w / 2 + r && Math.abs(z - pc.z) < pv.d / 2 + r ||
+    Math.abs(x - cx) < 10 + r && Math.abs(z - cz) < 7 + r ||
+    Math.abs(x - wheelAt.x) < 2.5 + r && Math.abs(z - wheelAt.z) < 8 + r ||
+    metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r);
+  // The trees: genus, height and crown of the inventory.
   const trees = [];
-  const grove = (x0, z0, x1, z1, step = 8) => {
-    g.fillRect(x0 - 2, z0 - 2, x1 + 2, z1 + 2, T.GRASS);
-    for (let x = x0; x <= x1; x += step) for (let z = z0; z <= z1; z += step) trees.push({ x: x + rng.range(-0.6, 0.6), z: z + rng.range(-0.6, 0.6), lime: true });
-  };
-  grove(p.x0 + 14, cz + 30, cx - 44, p.z1 - 12);
-  grove(cx + 44, cz + 34, p.x1 - 56, p.z1 - 12);
-  // Paths through the south-west grove (gravel again).
-  g.fillRect(p.x0 + 10, cz + 58, cx - 40, cz + 62, T.PLAZA);
-  g.fillRect((p.x0 + cx) / 2 - 2, cz + 26, (p.x0 + cx) / 2 + 2, p.z1 - 8, T.PLAZA);
-  // Double rows of plane trees along the west and east edges.
-  for (let z = p.z0 + 10; z < cz + 22; z += 9) {
-    trees.push({ x: p.x0 + 7, z }, { x: p.x0 + 15, z });
-    if (z > p.z0 + 80) trees.push({ x: p.x1 - 7, z });
+  for (const t of place.trees) {
+    const q = at(t);
+    if (clear(q.x, q.z, 1)) continue;
+    trees.push({ x: Math.min(p.x1 - 1, Math.max(p.x0 + 1, q.x)), z: Math.min(p.z1 - 1, Math.max(p.z0 + 1, q.z)), species: t.g || '', height: t.h || 0, crown: t.c || 0 });
   }
   world.addTrees(trees);
-  // Monuments.
-  statueLouisXIV(world, cx, cz);
-  petitPrince(world, p.x0 + 34, cz - 30);
-  out.pavilion = pavilion(world, p.x1 - 34, p.z1 - 22, 16, 9);
-  out.wheel = bigWheel(world, p.x1 - 26, p.z0 + 46);
-  out.animated.push(out.wheel);
-  out.metro = [
-    metroEntrance(world, p.x1 - 26, p.z0 + 10, Math.PI / 2, 'Bellecour'),
-    metroEntrance(world, cx + 22, p.z1 - 10, Math.PI, 'Bellecour'),
-  ];
-  // Candelabra around the square and four around the statue.
-  const lamps = [];
-  for (let x = p.x0 + 4; x <= p.x1 - 4; x += 22) lamps.push({ x, z: p.z0 + 2.5 }, { x, z: p.z1 - 2.5 });
-  for (let z = p.z0 + 24; z <= p.z1 - 24; z += 22) lamps.push({ x: p.x0 + 2.5, z }, { x: p.x1 - 2.5, z });
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) lamps.push({ x: cx + sx * 13, z: cz + sz * 10 });
-  world.addLamps(lamps);
-  // Benches facing the statue and along the groves.
+  // The candelabra.
+  world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)));
+  // Benches facing the statue.
   const benchSpots = [];
   for (let k = 0; k < 10; k++) {
     const a = (k / 10) * Math.PI * 2 + 0.3;
     benchSpots.push({ x: cx + Math.cos(a) * 19, z: cz + Math.sin(a) * 14, ry: Math.atan2(-Math.cos(a), -Math.sin(a)) });
   }
-  for (let x = p.x0 + 20; x < cx - 50; x += 14) benchSpots.push({ x, z: cz + 26, ry: Math.PI });
-  for (let x = cx + 50; x < p.x1 - 60; x += 14) benchSpots.push({ x, z: cz + 30, ry: Math.PI });
   world.addBenches(benchSpots);
   return out;
 }
