@@ -24,6 +24,7 @@ import { buildHoarding } from './hoarding.js';
 import { buildArcadePavilion } from './arcadePavilion.js';
 import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
 import { buildSaintExupery } from './saintExupery.js';
+import { buildWheel } from './bellecourWheel.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -191,99 +192,6 @@ function pavilion(world, x, z, w, d) {
   return { door: { x, z: z0 - 0.6, nx: 0, nz: -1 }, state };
 }
 
-// The winter big wheel: rotates, its gondolas stay level, bulbs at night.
-function bigWheel(world, x, z) {
-  const R = 25, H = R + 4;
-  const steel = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, metalness: 0.5, roughness: 0.35 });
-  const grp = new THREE.Group();
-  grp.position.set(x, 0, z);
-  // A-frame legs (the wheel turns in the YZ plane, facing the square).
-  const legs = [];
-  for (const sx of [-1.6, 1.6]) {
-    for (const sz of [-1, 1]) {
-      const len = Math.hypot(H, 6.5);
-      legs.push(placed(new THREE.CylinderGeometry(0.35, 0.45, len, 8), sx, H / 2, sz * 3.25, Math.atan2(-sz * 6.5, H), 0, 0));
-    }
-  }
-  legs.push(placed(new THREE.BoxGeometry(4.6, 1, 16), 0, 0.5, 0));
-  grp.add(meshOf(legs, steel));
-  const wheel = new THREE.Group();
-  wheel.position.y = H;
-  const parts = [];
-  for (const sx of [-1.4, 1.4]) {
-    parts.push(placed(new THREE.TorusGeometry(R, 0.22, 6, 96), sx, 0, 0, 0, Math.PI / 2, 0));
-    parts.push(placed(new THREE.TorusGeometry(R * 0.55, 0.12, 6, 64), sx, 0, 0, 0, Math.PI / 2, 0));
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      parts.push(placed(new THREE.CylinderGeometry(0.07, 0.07, R, 4), sx, Math.cos(a) * R / 2, Math.sin(a) * R / 2, a, 0, 0));
-    }
-  }
-  parts.push(placed(new THREE.CylinderGeometry(1, 1, 3.6, 16), 0, 0, 0, 0, 0, Math.PI / 2));
-  wheel.add(meshOf(parts, steel));
-  // Bulbs on the rim.
-  const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0 });
-  const N = 144;
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 6, 4), bulbMat, N * 2);
-  const m = new THREE.Matrix4();
-  const col = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    for (const [j, sx] of [[0, -1.55], [1, 1.55]]) {
-      m.makeTranslation(sx, Math.sin(a) * R, Math.cos(a) * R);
-      bulbs.setMatrixAt(i * 2 + j, m);
-      bulbs.setColorAt(i * 2 + j, col.setHSL((i / N) * 3 % 1, 0.9, 0.6));
-    }
-  }
-  wheel.add(bulbs);
-  grp.add(wheel);
-  // Gondolas.
-  const gondolas = [];
-  const gMat = [0xd32f2f, 0x1976d2, 0xfbc02d, 0x388e3c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
-  const glassMat = MAT.glass();
-  for (let k = 0; k < 24; k++) {
-    const a = (k / 24) * Math.PI * 2;
-    const gg = new THREE.Group();
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.8), gMat[k % 4]);
-    cab.position.y = -1.6;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.2, 1.9), gMat[k % 4]);
-    roof.position.y = -0.3;
-    const win = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.0, 1.7), glassMat);
-    win.position.y = -0.85;
-    const hang = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 4), steel);
-    hang.position.y = -0.1;
-    gg.add(cab, roof, win, hang);
-    gg.userData.a = a;
-    gg.position.set(0, Math.sin(a) * R, Math.cos(a) * R);
-    wheel.add(gg);
-    gondolas.push(gg);
-  }
-  grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  world.scene.add(grp);
-  world.grid.fillRect(x - 2.6, z - 8.5, x + 2.6, z + 8.5, T.OBST);
-  // Ticket booth.
-  const booth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 2.2), new THREE.MeshStandardMaterial({ color: 0x8e1b3a, roughness: 0.6 }));
-  booth.position.set(x - 6, 1.3, z + 10);
-  booth.castShadow = true;
-  const bsign = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.5), new THREE.MeshStandardMaterial({ map: makeSignTexture('GRANDE ROUE', '#8e1b3a', '#ffe082', 512, 128, 'bold 64px Georgia, serif'), emissive: 0xffffff, emissiveIntensity: 0.3 }));
-  bsign.material.emissiveMap = bsign.material.map;
-  bsign.position.set(x - 6, 2.4, z + 11.12);
-  world.scene.add(booth, bsign);
-  world.grid.fillRect(x - 7.1, z + 8.9, x - 4.9, z + 11.1, T.OBST);
-  const state = { R, H, wheel, gondolas, bulbs, bulbMat, angle: 0, x, z, booth: { x: x - 6, z: z + 12 } };
-  state.gondolaWorld = (k, out) => {
-    const a = gondolas[k].userData.a + state.angle;
-    return out.set(x, H + Math.sin(a) * R - 1.0, z + Math.cos(a) * R);
-  };
-  state.update = (dt, time, night) => {
-    state.angle += dt * 0.045;
-    wheel.rotation.x = -state.angle;
-    for (const gg of gondolas) gg.rotation.x = state.angle;
-    bulbMat.emissiveIntensity = night * 2.2;
-    if (night > 0.2) bulbMat.emissive.setHSL((time * 0.05) % 1, 0.8, 0.55);
-  };
-  return state;
-}
-
 // Metro entrance: stair well, glass canopy, red "M" totem (lines A and D).
 export function metroEntrance(world, x, z, rotY, name) {
   const grp = new THREE.Group();
@@ -362,7 +270,8 @@ export function buildBellecour(world) {
   out.pavilion = pavi.door;
   out.animated.push(pavi.state);
   const wheelAt = { x: p.x1 - 26, z: p.z0 + 46 };
-  out.wheel = bigWheel(world, wheelAt.x, wheelAt.z);
+  // The winter big wheel (bellecourWheel.js), in its season and hours.
+  out.wheel = buildWheel(world, wheelAt.x, wheelAt.z, T);
   out.animated.push(out.wheel);
   // Metro entrances: stairs north to south on the square's south side,
   // west to east by the north-east corner (as the game's line runs).
@@ -388,7 +297,8 @@ export function buildBellecour(world) {
     out.kiosks.blocks(x, z, r) ||
     Math.abs(x - pc.x) < pv.w / 2 + r && Math.abs(z - pc.z) < pv.d / 2 + r ||
     Math.abs(x - cx) < 10 + r && Math.abs(z - cz) < 7 + r ||
-    Math.abs(x - wheelAt.x) < 2.5 + r && Math.abs(z - wheelAt.z) < 8 + r ||
+    Math.abs(x - wheelAt.x) < 6 + r && Math.abs(z - wheelAt.z) < 13 + r ||
+    Math.abs(x - wheelAt.x + 6) < 1.3 + r && Math.abs(z - wheelAt.z - 10) < 1.1 + r ||
     metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r);
   // The trees: genus, height and crown of the inventory.
   const trees = [];

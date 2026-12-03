@@ -25,6 +25,14 @@ export class Attractions {
   }
 
   // ---- Big wheel -------------------------------------------------------
+  // Its hours for the day (bellecourWheel.js): 22 h, 23 h on Fridays and
+  // Saturdays, 1 h during the Fête des Lumières.
+  closing() {
+    const sky = this.game.world.sky;
+    const d = sky.date, fete = d.getMonth() === 11 && d.getDate() >= 5 && d.getDate() <= 8;
+    return fete ? '1 h' : sky.weekday === 4 || sky.weekday === 5 ? '23 h' : '22 h';
+  }
+
   startRide() {
     const g = this.game, w = this.wheel;
     if (!this.pay(9, 'Grande roue')) return;
@@ -98,8 +106,11 @@ export class Attractions {
     const g = this.game, pl = g.player;
     if (this.riding) { this.updateRide(dt); return; }
     if (g.interior || pl.vehicle || pl.dead) return;
-    const b = this.wheel.booth;
-    if (dist(pl.x, pl.z, b.x, b.z) < 2) {
+    const w = this.wheel, b = w.booth;
+    if (w.present && dist(pl.x, pl.z, b.x, b.z) < 2 && !w.open) {
+      g.hud.help(`Grande roue fermée : ouverte de 11 h à ${this.closing()}`);
+      return;
+    } else if (w.present && dist(pl.x, pl.z, b.x, b.z) < 2) {
       g.hud.help(`E : faire un tour de grande roue (${this.cityCard ? 'City Card' : '9 €'})`);
       if (g.input.hit('KeyE')) this.startRide();
       return;

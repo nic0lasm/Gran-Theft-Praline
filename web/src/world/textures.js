@@ -111,6 +111,9 @@ export function groundCells(grid, T) {
       }
     }
   }
+  // Cells some object reserves without changing the ground under it (the
+  // big wheel's base on the gravel): index, type painted.
+  if (grid.paintAs) for (const [i, t] of grid.paintAs) if (c[i] === T.OBST) c[i] = t;
   return c;
 }
 
