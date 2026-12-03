@@ -2,7 +2,7 @@
 // 312 x 200 m square of red gravel, the equestrian statue of Louis XIV with
 // the Rhône and Saône allegories, the Saint-Exupéry column, the tourist
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
-// (bellecourKiosks.js), the winter big wheel, the metro entrances, the trees
+// (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
 // and lawns, candelabra lamps, benches, bins and fountains. All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
@@ -15,6 +15,7 @@ import { makeSignTexture } from './textures.js';
 import place from './bellecourPlace.json';
 import osmPlace from './osmBellecourPlace.json';
 import { buildKiosks } from './bellecourKiosks.js';
+import { buildPlayground } from './bellecourPlayground.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -405,6 +406,9 @@ export function buildBellecour(world) {
     buildings: place.buildings || [], kiosks: osmPlace.kiosks || [], flags: osmPlace.flags || [], toilets: toiletsAt,
     pav: { x0: pc.x - pv.w / 2, x1: pc.x + pv.w / 2, z0: pc.z - pv.d / 2, z1: pc.z + pv.d / 2 },
   });
+  // The playground: its fences through the real gates, its equipment
+  // (bellecourPlayground.js).
+  out.playground = buildPlayground(world, at, osmPlace.playground, osmPlace.furniture.filter((f) => f.kind === 'fountain').map(at));
   const clear = (x, z, r) =>
     out.kiosks.blocks(x, z, r) ||
     Math.abs(x - pc.x) < pv.w / 2 + r && Math.abs(z - pc.z) < pv.d / 2 + r ||

@@ -23,7 +23,7 @@ the edges, on the game's square:
     the most open gravel, stone ones in a line lie along it), litter bins,
     drinking fountains, the public toilets and the bike hoops, the kiosks'
     and the exhibition hall's names, kinds and opening hours, the flag
-    masts.
+    masts, the playground's equipment, gates and information panels.
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
@@ -35,7 +35,8 @@ Outputs:
     contributors): statue {s, t}, column {s, t}, lamps and metro
     entrances [{s, t}], benches [{s, t, r heading in the game, k 1 for
     stone}], furniture [{kind, s, t, r?}], kiosks [{s, t, name, type,
-    hours?}], flags [{s, t, subject?}].
+    hours?}], flags [{s, t, subject?}], playground {items [{s, t,
+    name?}], gates [{s, t}], panels [{s, t, name}]}.
 
 Usage (from tools/city):
   python3 web_bellecour_place.py --zone <folder of web_export.py>
@@ -314,6 +315,24 @@ def main():
             f['subject'] = o['subject']
         flags.append(f)
 
+    # The playground: its equipment (as OpenStreetMap names it), the gates
+    # of its two fenced areas and their information panels.
+    play = {'items': [], 'gates': [], 'panels': []}
+    for o, u, v, s, t in objs('aires_de_jeux'):
+        it = {'s': r4(s), 't': r4(t)}
+        if o.get('name'):
+            it['name'] = o['name']
+        play['items'].append(it)
+    if play['items']:
+        s0, s1 = min(i['s'] for i in play['items']) - 0.03, max(i['s'] for i in play['items']) + 0.03
+        t0, t1 = min(i['t'] for i in play['items']) - 0.04, max(i['t'] for i in play['items']) + 0.03
+        near = lambda s, t: s0 <= s <= s1 and t0 <= t <= t1
+        play['gates'] = [{'s': r4(s), 't': r4(t)} for o, u, v, s, t in objs('portails') if near(s, t)]
+        play['panels'] = [{'s': r4(s), 't': r4(t), 'name': o['name']} for o, u, v, s, t in objs('information_touristique')
+                          if near(s, t) and 'jeux' in (o.get('name') or '').lower()]
+    for k in play.values():
+        k.sort(key=lambda o: (o['t'], o['s']))
+
     quad = [[round(float(c), 1) for c in p] for p in q]
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump({
@@ -328,10 +347,10 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
-            'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags,
+            'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags, 'playground': play,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':
