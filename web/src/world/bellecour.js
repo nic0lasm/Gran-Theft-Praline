@@ -4,7 +4,8 @@
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
 // and lawns, candelabra lamps, benches, bins and fountains, and the traffic
-// lights of the streets round it (bellecourSignals.js). All but the wheel
+// lights of the streets round it (bellecourSignals.js) and the furniture of
+// its pavements (bellecourStreet.js). All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
@@ -18,6 +19,7 @@ import osmPlace from './osmBellecourPlace.json';
 import { buildKiosks } from './bellecourKiosks.js';
 import { buildPlayground } from './bellecourPlayground.js';
 import { planSignals } from './bellecourSignals.js';
+import { planStreet, planVelov, buildClock } from './bellecourStreet.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -445,5 +447,17 @@ export function buildBellecour(world) {
   world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r }))
     .filter((f) => !clear(f.x, f.z, 0.5) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
     .concat(out.kiosks.furniture);
+  // The furniture of the pavements round the square, the Vélo'v stations
+  // and the street clock (bellecourStreet.js).
+  const taken = (x, z, r) => clear(x, z, r) || world.extraFurniture.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2);
+  const street = planStreet(world, at, [...(place.street || []), ...(osmPlace.street || [])], taken);
+  const velov = planVelov(world, at, place.velov || [], taken);
+  out.clocks = street.filter((f) => f.kind === 'clock').map((f) => {
+    if (g.type(f.x, f.z) !== T.ROAD) g.set(g.ix(f.x), g.iz(f.z), T.OBST);
+    return buildClock(world, f.x, f.z, f.ry);
+  });
+  out.animated.push(...out.clocks);
+  out.street = street;
+  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'clock'), velov);
   return out;
 }

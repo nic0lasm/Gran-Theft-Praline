@@ -24,14 +24,20 @@ the edges, on the game's square:
     drinking fountains, the public toilets and the bike hoops, the kiosks'
     and the exhibition hall's names, kinds and opening hours, the flag
     masts, the playground's equipment, gates and information panels, the
-    traffic lights on the streets round the square.
+    traffic lights on the streets round the square;
+  - the street furniture of the pavements round the square (OpenStreetMap
+    and the Métropole's furniture inventory, mobilier.json), each with its
+    distance from the nearest kerb (voirie.json), and the Vélo'v stations.
 
 Outputs:
   web/src/world/bellecourPlace.json (Licence Ouverte 2.0, Métropole de
     Lyon, SYTRAL Mobilités, IGN): trees [{s, t, g genus, h height m, c
     crown m}], lawn runs [[row, col0, col1]] on a cols x rows grid, the
     pavilion {s, t, w, d, h} (w along s, d along t, metres), buildings
-    [{s, t, h, ring [[s, t]...]}].
+    [{s, t, h, ring [[s, t]...]}], street (the inventory's items round
+    the square) [{k kind, s, t, d metres from the kerb, n game heading
+    from the kerb to it, r?, c? hoops, name?}], velov [{s, t, name,
+    docks}].
   web/src/world/osmBellecourPlace.json (ODbL 1.0, © OpenStreetMap
     contributors): statue {s, t}, column {s, t}, lamps and metro
     entrances [{s, t}], benches [{s, t, r heading in the game, k 1 for
@@ -39,7 +45,7 @@ Outputs:
     hours?}], flags [{s, t, subject?}], playground {items [{s, t,
     name?}], gates [{s, t}], panels [{s, t, name}]}, signals [{s, t, r
     heading of the cars served in the game (on their right), n crossing,
-    x 1 at a junction}].
+    x 1 at a junction}], street (as for bellecourPlace.json).
 
 Usage (from tools/city):
   python3 web_bellecour_place.py --zone <folder of web_export.py>
@@ -354,6 +360,83 @@ def main():
                 sg['x'] = 1
             signals.append(sg)
 
+    # The street furniture of the pavements round the square, from
+    # OpenStreetMap and from the Métropole's furniture inventory
+    # (mobilier.json): its kind, its distance from the nearest kerb (d,
+    # metres; voirie.json kerb lines) and the way from that kerb to it (n,
+    # a game heading), so the game can stand it as far from its own kerb
+    # (its streets are wider). Where both sources hold the same item, the
+    # inventory's is kept; each goes to the file of its source.
+    voirie = json.load(open(z('voirie.json'), encoding='utf-8'))
+    ka = np.array([a for line in voirie['bordures'] for a in line[:-1]], dtype=float)
+    kb = np.array([b for line in voirie['bordures'] for b in line[1:]], dtype=float)
+
+    def kerb(x, zz):
+        pt = np.array([x, zz])
+        dd = kb - ka
+        l2 = (dd * dd).sum(1) + 1e-9
+        k = np.clip(((pt - ka) * dd).sum(1) / l2, 0, 1)
+        foot = ka + dd * k[:, None]
+        dist = np.hypot(*(pt - foot).T)
+        i = int(dist.argmin())
+        tx, tz = dd[i] / np.sqrt(l2[i])
+        nx, nz = -tz, tx
+        if (pt - foot[i]) @ np.array([nx, nz]) < 0:
+            nx, nz = -nx, -nz
+        return float(dist[i]), nx, nz
+
+    mob = json.load(open(z('mobilier.json'), encoding='utf-8'))
+    STREET = [
+        ('mob', 'abris_et_mupi', None), ('mob', 'arrets_tcl', 'stop'), ('osm', 'arrets_bus', 'stop'),
+        ('mob', 'corbeilles', 'bin'), ('osm', 'corbeilles', 'bin'),
+        ('mob', 'arceaux_velo', 'rack'), ('osm', 'arceaux_velo', 'rack'), ('osm', 'bancs', 'bench'),
+        ('osm', 'mupi', 'mupi'), ('osm', 'publicite', 'mupi'), ('osm', 'colonnes_morris', 'column'),
+        ('osm', 'horloges', 'clock'), ('osm', 'armoires_techniques', 'cabinet'),
+        ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
+        ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
+        ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
+    ]
+    street = {'mob': [], 'osm': []}
+    kept = []
+    for src, cat, kind in STREET:
+        for o in (mob if src == 'mob' else osm['objets']).get(cat, []):
+            if 'x' not in o:
+                continue
+            u, v = uv(o['x'], o['z'])
+            s, t = to_st(q, u, v)
+            if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or inside(s, t):
+                continue
+            k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            d, nx, nz = kerb(o['x'], o['z'])
+            if d > 8:
+                continue
+            # the same item from the other source, or a stop's pole or an
+            # advertising panel that belongs to a shelter
+            gap = 4.0 if k in ('stop', 'taxi') else 2.5
+            if any(np.hypot(u - a, v - b) < gap and (kk == k or (k in ('stop', 'mupi') and kk == 'shelter')) for kk, a, b in kept):
+                continue
+            kept.append((k, u, v))
+            fu, fv = np.array([nx, nz]) @ U, np.array([nx, nz]) @ V
+            it = {'k': k, 's': r4(s), 't': r4(t), 'd': round(d, 1), 'n': game_ry(u, v, fu, fv)}
+            if k == 'bench' and o.get('ry') is not None:
+                it['r'] = game_ry(u, v, *heading(o['ry']))
+            if k == 'rack':
+                it['c'] = int(o.get('capacite') or 6)
+            name = o.get('nom_abri') or o.get('nom') or o.get('name')
+            if name and k in ('shelter', 'stop', 'taxi'):
+                it['name'] = name
+            street[src].append(it)
+    for lst in street.values():
+        lst.sort(key=lambda o: (o['k'], o['t'], o['s']))
+
+    # The Vélo'v stations on the square and by it (the inventory's: name
+    # and number of docks).
+    velov = []
+    for o in mob.get('velov', []):
+        s, t = to_st(q, *uv(o['x'], o['z']))
+        if -0.15 < s < 1.15 and -0.15 < t < 1.15:
+            velov.append({'s': r4(s), 't': r4(t), 'name': o.get('nom'), 'docks': int(o.get('nbbornettes') or 20)})
+
     # The playground: its equipment (as OpenStreetMap names it), the gates
     # of its two fenced areas and their information panels.
     play = {'items': [], 'gates': [], 'panels': []}
@@ -376,8 +459,9 @@ def main():
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump({
             'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, SYTRAL Mobilités, IGN',
-            'source': 'tools/city/web_bellecour_place.py, from arbres.json, sol.png and batiments.json of assets/geo/lyon-reel/presqu-ile',
+            'source': 'tools/city/web_bellecour_place.py, from arbres.json, sol.png, batiments.json, mobilier.json and voirie.json of assets/geo/lyon-reel/presqu-ile',
             'quad': quad, 'grid': [COLS, ROWS], 'trees': trees, 'lawn': lawn, 'pavilion': pav, 'buildings': buildings,
+            'street': street['mob'], 'velov': velov,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
@@ -387,10 +471,10 @@ def main():
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
             'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags, 'playground': play,
-            'signals': signals,
+            'signals': signals, 'street': street['osm'],
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\nround the square {len(street['mob'])} + {len(street['osm'])} street items, {len(velov)} bike share stations\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

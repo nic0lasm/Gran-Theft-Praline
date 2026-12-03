@@ -6,7 +6,9 @@
 // does not have (a side street the procedural layout leaves out) is left
 // out. The lights of the crossings close together share one cycle, the two
 // ways of a junction alternate. streetFurniture.js builds them, with their
-// zebras, in place of its own lights round the square (world.signalZone).
+// zebras, in place of its own lights round the square (world.realZone, where
+// the real street furniture of bellecourStreet.js stands in place of the
+// procedural one too).
 
 import { T } from './grid.js';
 
@@ -49,13 +51,13 @@ export function planSignals(world, at, signals = []) {
     s.off = G.off;
   }
   world.extraSignals = out;
-  // Round the square and its far kerbs, these replace the lights the
-  // furniture would place.
+  // Round the square and its far kerbs, these (and the real street
+  // furniture) replace what the furniture scan would place.
   const Z = { x0: P.x0 - 18, x1: P.x1 + 18, z0: P.z0 - 18, z1: P.z1 + 18 };
   for (const s of out) {
     Z.x0 = Math.min(Z.x0, s.x - 6); Z.x1 = Math.max(Z.x1, s.x + 6);
     Z.z0 = Math.min(Z.z0, s.z - 6); Z.z1 = Math.max(Z.z1, s.z + 6);
   }
-  world.signalZone = Z;
+  world.realZone = Z;
   return out;
 }
