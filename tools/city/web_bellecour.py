@@ -30,6 +30,9 @@ Outputs:
     (or ""), h its opening hours when known, t when it declares a terrace
     (its depth, 0 when unknown), s the side, r where its door is and c the
     middle of its frontage (metres along the side), w the frontage's width.
+    It also has the memorial plaques (memoriaux of osm.json with an
+    inscription) on those sides: memorials, each: t the inscription, m its
+    material, p 1 when it stands on a post, s the side, r its place.
   web/src/world/bellecourNumbers.json (Licence Ouverte 2.0, Base Adresse
   Nationale): numbers, each: n the number, s the side, r its place along it.
 
@@ -233,6 +236,23 @@ def main():
                 continue
             out.append({**f, 'c': round((lo + hi) / 2, 2), 'w': round(hi - lo, 2)})
 
+    # The memorial plaques, with their real inscriptions.
+    memorials = []
+    for o in src['objets'].get('memoriaux', []):
+        text = (o.get('inscription') or '').strip()
+        if not text:
+            continue
+        p = np.array([o['x'], o['z']])
+        s, r = side_of(p)
+        if s is None:
+            s, r = street_of(streets, p)
+        if s is None:
+            continue
+        m = {'t': text, 'm': o.get('material') or '', 's': s, 'r': round(r, 2)}
+        if o.get('support') == 'pole':
+            m['p'] = 1
+        memorials.append(m)
+
     numbers = []
     names = {st['name']: key for key, st in STREETS.items()}
     for a in json.load(open(os.path.join(args.zone, 'adresses.json'), encoding='utf-8')):
@@ -255,7 +275,7 @@ def main():
             'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_bellecour.py, from the commerces of assets/geo/lyon-reel/presqu-ile/osm.json',
-            'sides': sides, 'fronts': out,
+            'sides': sides, 'fronts': out, 'memorials': memorials,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.numbers, 'w', encoding='utf-8') as f:
@@ -267,7 +287,7 @@ def main():
         f.write('\n')
     per = {s: sum(1 for f in out if f['s'] == s) for s in sides}
     num = {s: sum(1 for f in numbers if f['s'] == s) for s in sides}
-    print(f'{len(out)} fronts {per}\n{len(numbers)} numbers {num}\n-> {args.shops}, {args.numbers}')
+    print(f'{len(out)} fronts {per}, {len(memorials)} memorial plaques\n{len(numbers)} numbers {num}\n-> {args.shops}, {args.numbers}')
 
 
 if __name__ == '__main__':

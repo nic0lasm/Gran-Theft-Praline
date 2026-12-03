@@ -20,6 +20,14 @@ import { Acc, box, face, frameOf, lin, makeCanvas, Shelf, fitFont, SANS, SERIF, 
 const DOOR_TOP = 3.5; // the opening, fanlight included
 const RECESS = 0.35;
 const NUM_Y = 2.75; // number plates beside the shops, centre height
+// Memorial plaques: size, thickness, edge colour, ground, lettering (as
+// OpenStreetMap gives their material).
+const MEM_Y = 1.95;
+const MEMORIAL = {
+  stone: { w: 0.78, h: 0.56, t: 0.03, edge: '#d9d2c4', bg: '#ece7dc', ink: '#2b2723', vein: 'rgba(120,110,95,0.10)', font: SERIF },
+  wood: { w: 0.72, h: 0.5, t: 0.025, edge: '#4a2f1a', bg: '#6a4426', ink: '#d9b45c', grain: true, font: SERIF },
+  metal: { w: 0.56, h: 0.74, t: 0.008, edge: '#2a2d31', bg: '#30353a', ink: '#ece8dc', font: SANS },
+};
 const PLATE_H = 0.3, PLATE_Y = 4.33; // street plates on the string course
 const ENAMEL = '#1d3d73';
 
@@ -78,8 +86,39 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
       numbers.push({ ...at(Math.max(lo + 0.15, Math.min(hi - 0.15, 0)), NUM_Y, 0.012), n: p.n });
     }
   }
+  // The memorial plaques (place Bellecour): at eye level on the nearest
+  // stretch of bare wall wide enough, clear of the shops, the doors and the
+  // numbers; one on its post stands a step out from the wall.
+  const memorials = [];
+  for (const p of extra.memorials || []) {
+    const tx = p.nz, tz = -p.nx;
+    const spans = [...spansOn(p, fronts, gameDoors), ...spansOn(p, doors, [])];
+    for (const n of numbers) {
+      if (n.nx * p.nx + n.nz * p.nz < 0.99 || Math.abs((n.x - p.x) * p.nx + (n.z - p.z) * p.nz) > 0.3) continue;
+      const nu = (n.x - p.x) * tx + (n.z - p.z) * tz;
+      spans.push({ a: nu - 0.3, b: nu + 0.3 });
+    }
+    spans.sort((a, b) => a.a - b.a);
+    const free = [];
+    let lo = p.r0 + 0.3;
+    for (const sp of spans) {
+      if (sp.a - 0.2 > lo) free.push([lo, sp.a - 0.2]);
+      lo = Math.max(lo, sp.b + 0.2);
+    }
+    if (p.r1 - 0.3 > lo) free.push([lo, p.r1 - 0.3]);
+    const W = 1.0;
+    let best = null;
+    for (const [a, b] of free) {
+      if (b - a < W) continue;
+      const u = Math.max(a + W / 2, Math.min(b - W / 2, 0));
+      if (Math.abs(u) <= 10 && (best === null || Math.abs(u) < Math.abs(best))) best = u;
+    }
+    if (best === null) continue;
+    const out = p.pole ? 0.9 : 0;
+    memorials.push({ x: p.x + tx * best + p.nx * out, z: p.z + tz * best + p.nz * out, nx: p.nx, nz: p.nz, w: W, t: p.t, m: p.m, pole: p.pole });
+  }
   // Street plates stand on the string course, over the shops and doors.
-  return { doors, numbers, plates: [...data.plates, ...(extra.plates || [])], fronts, extras: [] };
+  return { doors, numbers, plates: [...data.plates, ...(extra.plates || [])], fronts, extras: memorials.filter((m) => !m.pole), memorials };
 }
 
 // Geometry: the stone into `frames` (the shopfronts' stone), the rest here.
@@ -132,6 +171,13 @@ export function buildEntrances(world, plan, frames) {
   };
   for (const n of plan.numbers) numRect(n.n);
   for (const p of plan.plates) plateRect(p.t);
+  // The memorial plaques, their inscriptions.
+  const memRects = (plan.memorials || []).map((m) => {
+    const L = MEMORIAL[m.m] || MEMORIAL.stone;
+    const r = sh.take(Math.round(L.w * 720), Math.round(L.h * 720));
+    paintMemorial(g, r, m.t, L);
+    return r;
+  });
   const H = Math.ceil(sh.used / 64) * 64;
   const atlas = makeCanvas(2048, H);
   atlas.getContext('2d').drawImage(sh.c, 0, 0);
@@ -225,6 +271,23 @@ export function buildEntrances(world, plan, frames) {
     const s = 0.35 + w / 2, F = frameOf({ x: p.x + p.ix * s, z: p.z + p.iz * s, nx: p.nx, nz: p.nz });
     face(acc, F, -w / 2, w / 2, PLATE_Y - PLATE_H / 2, PLATE_Y + PLATE_H / 2, 0.175, uv(r));
   }
+  (plan.memorials || []).forEach((m, i) => {
+    const L = MEMORIAL[m.m] || MEMORIAL.stone, r = memRects[i], F = frameOf(m);
+    const w = L.w / 2, y0 = MEM_Y - L.h / 2, y1 = MEM_Y + L.h / 2;
+    let d = 0;
+    if (m.pole) {
+      // The post, square, painted (front and back: it stands apart).
+      const post = lin('#2e3236'), Fb = frameOf({ x: m.x, z: m.z, nx: -m.nx, nz: -m.nz });
+      box(frames, F, -0.035, 0.035, 0, y1 - 0.08, 0, 0.035, post, 'b');
+      box(frames, Fb, -0.035, 0.035, 0, y1 - 0.08, 0, 0.035, post, 'b');
+      // (The plaque's back, seen from the wall.)
+      box(frames, Fb, -w - 0.012, w + 0.012, y0 - 0.012, y1 + 0.012, -0.035 - L.t, -0.035, lin(L.edge), 'b');
+      d = 0.035;
+    }
+    // A thin edge round the plaque, its face a hair proud of it.
+    box(frames, F, -w - 0.012, w + 0.012, y0 - 0.012, y1 + 0.012, d, d + L.t, lin(L.edge), 'b');
+    face(acc, F, -w, w, y0, y1, d + L.t + 0.0015, uv(r));
+  });
   const tex = new THREE.CanvasTexture(atlas);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0 });
@@ -428,4 +491,51 @@ function paintPlate(sh, t) {
     g.font = tplName.replace('#', size); g.fillText(name, r.x + w / 2, r.y + 31);
   } else { g.font = tplName.replace('#', size); g.fillText(name, r.x + w / 2, r.y + H / 2 + 1); }
   return r;
+}
+
+// A memorial plaque: its ground (stone with faint veins, varnished wood
+// grain, or painted metal), a ruled border and the inscription in lines
+// that fill it.
+function paintMemorial(g, r, text, L) {
+  const { x, y, w, h } = r;
+  g.fillStyle = L.bg; g.fillRect(x, y, w, h);
+  const rng = makeRng(hashString(text));
+  if (L.vein) {
+    g.strokeStyle = L.vein; g.lineWidth = 1.5;
+    for (let k = 0; k < 9; k++) {
+      g.beginPath(); let px = x + rng() * w, py = y;
+      g.moveTo(px, py);
+      while (py < y + h) { px += (rng() - 0.5) * 30; py += 20 + rng() * 30; g.lineTo(px, py); }
+      g.stroke();
+    }
+  }
+  if (L.grain) {
+    for (let k = 0; k < 70; k++) {
+      const yy = y + rng() * h, a = 0.05 + rng() * 0.1;
+      g.fillStyle = rng() < 0.5 ? `rgba(40,22,10,${a})` : `rgba(150,100,60,${a})`;
+      g.fillRect(x, yy, w, 1 + rng() * 3);
+    }
+  }
+  const m = Math.round(w * 0.05);
+  g.strokeStyle = L.ink; g.globalAlpha = 0.75; g.lineWidth = 2;
+  g.strokeRect(x + m, y + m, w - 2 * m, h - 2 * m);
+  g.globalAlpha = 1;
+  // The largest size whose lines fit inside the border.
+  const W = w - 4 * m, Hh = h - 4 * m, words = text.split(/\s+/);
+  let size = 40, lines = [];
+  for (; size >= 10; size -= 1) {
+    g.font = `${size}px ${L.font}`;
+    lines = [];
+    let line = '';
+    for (const wd of words) {
+      const t = line ? `${line} ${wd}` : wd;
+      if (g.measureText(t).width > W && line) { lines.push(line); line = wd; } else line = t;
+    }
+    if (line) lines.push(line);
+    if (lines.length * size * 1.3 <= Hh && lines.every((l) => g.measureText(l).width <= W)) break;
+  }
+  g.fillStyle = L.ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const top = y + h / 2 - ((lines.length - 1) * size * 1.3) / 2;
+  lines.forEach((l, i) => g.fillText(l, x + w / 2, top + i * size * 1.3));
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
 }

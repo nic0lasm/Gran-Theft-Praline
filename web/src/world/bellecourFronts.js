@@ -74,7 +74,7 @@ function interp(pts, x) {
 
 export function placeBellecour(world) {
   const P = world.plaza, d = world.district;
-  if (!P || !d) return { fronts: [], numbers: [], plates: [] };
+  if (!P || !d) return { fronts: [], numbers: [], plates: [], memorials: [] };
   const mid = (r) => (r[0] + r[1]) / 2, ring = world.ring, quai = world.quai.inner;
   // Each side: the walls' outward normal, their plane, the stretch of the
   // game's street (along x or z, away from the square or north to south,
@@ -97,7 +97,7 @@ export function placeBellecour(world) {
     sides[`${key}:L`] = { n: [-1, 0], plane: st[1] + 3.5, span: down };
     sides[`${key}:R`] = { n: [1, 0], plane: st[0] - 3.5, span: down };
   }
-  const fronts = [], numbers = [], plates = [];
+  const fronts = [], numbers = [], plates = [], memorials = [];
   for (const [s, S] of Object.entries(sides)) {
     const runs = runsOf(world, S.n, S.plane, S.span[0], S.span[1]);
     if (!runs.length) continue;
@@ -142,8 +142,15 @@ export function placeBellecour(world) {
       const r0 = sign > 0 ? run[0] - a : a - run[1], r1 = sign > 0 ? run[1] - a : a - run[0];
       numbers.push({ n: o.n, ...at(a), nx, nz, r0, r1 });
     }
+    // The memorial plaques, their real inscriptions (entrances.js finds
+    // them bare wall).
+    for (const o of (shops.memorials || []).filter((q) => q.s === s)) {
+      const { a, run } = A.back(interp(pts, o.r));
+      const r0 = sign > 0 ? run[0] - a : a - run[1], r1 = sign > 0 ? run[1] - a : a - run[0];
+      memorials.push({ t: o.t, m: o.m, pole: !!o.p, ...at(a), nx, nz, r0, r1 });
+    }
   }
-  return { fronts, numbers, plates };
+  return { fronts, numbers, plates, memorials };
 }
 
 // Placed once per world, when its ground floor is known.

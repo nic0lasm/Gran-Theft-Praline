@@ -335,10 +335,11 @@ export function buildRealShops(world, doors = [], own = []) {
   // Windows in the rest of the ground floor (groundWindows.js); the doors'
   // entry phones and meter boxes keep clear of them.
   const walls = world.reliefWalls();
-  const wins = planGroundWindows(world, walls, fronts, plan.doors, plan.numbers, doors);
+  const wins = planGroundWindows(world, walls, fronts, plan.doors, [...plan.numbers, ...plan.extras], doors);
   plan.fronts = [...plan.fronts, ...wins];
   buildSliceGround(world, [...fronts, ...plan.doors, ...wins]);
   const entrances = buildEntrances(world, plan, frames);
+  world.memorials = plan.memorials;
   const windows = buildGroundWindows(wins, frames, glass);
   world.groundWindows = wins.length;
   // Downpipes down the street walls, clear of all that (downpipes.js).
