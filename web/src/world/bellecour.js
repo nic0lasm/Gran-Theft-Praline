@@ -20,6 +20,7 @@ import { buildKiosks } from './bellecourKiosks.js';
 import { buildPlayground } from './bellecourPlayground.js';
 import { planSignals } from './bellecourSignals.js';
 import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
+import { buildHoarding } from './hoarding.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -196,19 +197,55 @@ function petitPrince(world, x, z) {
   world.scene.add(plaque);
 }
 
-// The tourist office pavilion (glass between stone piers, flat roof).
+// Soot on the pavilion's stone after the fire: dark plumes licking up the
+// piers from the gutted openings, black under the roof's edge (box faces,
+// uv v 0 at the foot, 1 at the top).
+let SOOT = null;
+function sootMap() {
+  if (SOOT) return SOOT;
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+  const top = x.createLinearGradient(0, 0, 0, S * 0.95);
+  top.addColorStop(0, 'rgba(18,15,13,0.94)'); top.addColorStop(0.6, 'rgba(25,21,18,0.62)'); top.addColorStop(1, 'rgba(30,26,22,0)');
+  x.fillStyle = top; x.fillRect(0, 0, S, S);
+  let k = 7;
+  const r = () => ((k = (k * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 28; i++) {
+    const px = r() * S, w = 10 + r() * 40, y1 = S * (0.45 + r() * 0.45);
+    const g = x.createLinearGradient(0, 0, 0, y1);
+    g.addColorStop(0, 'rgba(15,12,10,0.5)'); g.addColorStop(1, 'rgba(15,12,10,0)');
+    x.fillStyle = g;
+    x.beginPath(); x.ellipse(px, y1 * 0.45, w, y1 * 0.55, 0, 0, Math.PI * 2); x.fill();
+  }
+  SOOT = new THREE.CanvasTexture(c);
+  SOOT.colorSpace = THREE.SRGBColorSpace;
+  return SOOT;
+}
+
+// The day the tourist office pavilion burned (game calendar).
+export const PAVILION_FIRE = new Date('2026-10-17T14:30:00');
+
+// The tourist office pavilion (glass between stone piers, flat roof). On 17
+// October 2026 a fire gutted it; since then it has stood behind steel sheets
+// more than three metres high, its top blackened, the gilt letters torn off
+// its roof (Lyon Mag, 21 October and 3 November 2026). From that day of the
+// game calendar it is shown so; `state` switches it.
 function pavilion(world, x, z, w, d) {
   const stone = MAT.stone(), glass = MAT.glass();
   const geos = [];
   geos.push(placed(new THREE.BoxGeometry(w + 0.6, 0.3, d + 0.6), 0, 0.15, 0));
-  geos.push(placed(new THREE.BoxGeometry(w + 2.4, 0.5, d + 2.4), 0, 4.65, 0));
   for (let k = 0; k <= 6; k++) {
     const px = -w / 2 + (k * w) / 6;
     geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, -d / 2), placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, d / 2));
   }
   for (const s of [-1, 1]) for (let k = 1; k < 3; k++) geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), s * w / 2, 2.4, -d / 2 + (k * d) / 3));
   const grp = new THREE.Group();
-  grp.add(meshOf(geos, stone));
+  const piers = meshOf(geos, stone);
+  grp.add(piers);
+  const roof = meshOf([placed(new THREE.BoxGeometry(w + 2.4, 0.5, d + 2.4), 0, 4.65, 0)], stone);
+  grp.add(roof);
   const box = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, 4.1, d - 0.1), glass);
   box.position.y = 2.35;
   grp.add(box);
@@ -224,8 +261,33 @@ function pavilion(world, x, z, w, d) {
   grp.add(sign);
   grp.position.set(x, 0, z);
   world.scene.add(grp);
+  // After the fire: the steel sheets 1.8 m out (past the roof's overhang
+  // and the flag mast), on three sides, returning to the pavilion's south
+  // wall where its annexe stands; soot on the stone, the inside black.
+  const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, R = 1.8;
+  const hoard = buildHoarding([{ x: x0, z: z1 }, { x: x0 - R, z: z1 }, { x: x0 - R, z: z0 - R }, { x: x1 + R, z: z0 - R }, { x: x1 + R, z: z1 }, { x: x1, z: z1 }],
+    { panels: [1, 2, 3], inside: { x, z } });
+  world.scene.add(hoard);
+  const soot = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, map: sootMap(), roughness: 0.95 });
+  const charred = new THREE.MeshStandardMaterial({ color: 0x1b1815, roughness: 0.95 });
+  const sootyRoof = new THREE.MeshStandardMaterial({ color: 0x4a443d, roughness: 0.95 });
+  const state = {
+    burnt: null,
+    update() {
+      const burnt = ((world.sky && world.sky.date) || new Date()) >= PAVILION_FIRE;
+      if (burnt === this.burnt) return;
+      this.burnt = burnt;
+      hoard.visible = burnt;
+      sign.visible = inner.visible = !burnt;
+      box.material = burnt ? charred : glass;
+      piers.material = burnt ? soot : stone;
+      roof.material = burnt ? sootyRoof : stone;
+    },
+  };
+  state.update();
+  if (state.burnt) world.grid.fillRect(x0 - R, z0 - R, x1 + R, z1, T.BUILD);
   world.grid.fillRect(x - w / 2 - 0.3, z - d / 2 - 0.3, x + w / 2 + 0.3, z + d / 2 + 0.3, T.BUILD);
-  return { x, z: z + d / 2 + 0.6, nx: 0, nz: 1 };
+  return { door: { x, z: z + d / 2 + 0.6, nx: 0, nz: 1 }, state };
 }
 
 // The winter big wheel: rotates, its gondolas stay level, bulbs at night.
@@ -395,7 +457,9 @@ export function buildBellecour(world) {
   const col = at(osmPlace.column);
   petitPrince(world, col.x, col.z);
   const pv = place.pavilion, pc = at(pv);
-  out.pavilion = pavilion(world, pc.x, pc.z, pv.w, pv.d);
+  const pavi = pavilion(world, pc.x, pc.z, pv.w, pv.d);
+  out.pavilion = pavi.door;
+  out.animated.push(pavi.state);
   const wheelAt = { x: p.x1 - 26, z: p.z0 + 46 };
   out.wheel = bigWheel(world, wheelAt.x, wheelAt.z);
   out.animated.push(out.wheel);
@@ -410,6 +474,9 @@ export function buildBellecour(world) {
     buildings: place.buildings || [], kiosks: osmPlace.kiosks || [], flags: osmPlace.flags || [], toilets: toiletsAt,
     pav: { x0: pc.x - pv.w / 2, x1: pc.x + pv.w / 2, z0: pc.z - pv.d / 2, z1: pc.z + pv.d / 2 },
   });
+  // Since the fire the tourist office receives visitors in Le Rectangle,
+  // the twin pavilion (Minformer, 26 October 2026).
+  if (pavi.state.burnt && out.kiosks.hallDoor) out.pavilion = out.kiosks.hallDoor;
   // The real traffic lights on the streets round the square, for the street
   // furniture to build (bellecourSignals.js).
   out.signals = planSignals(world, at, osmPlace.signals);

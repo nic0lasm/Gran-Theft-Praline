@@ -209,6 +209,7 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
     }
     // Names on the fronts.
     if (b.name && front) {
+      if (b.kind === 'hall') out.hallDoor = { x: front.mx + front.nx * 0.6, z: front.mz + front.nz * 0.6, nx: front.nx, nz: front.nz };
       if (b.kind === 'hall') sign(b.name.toUpperCase(), Math.min(front.L * 0.6, 8), 0.7, '#c9c6bf', '#26292b', 'bold 72px system-ui, sans-serif', { x: front.mx, z: front.mz }, front, 0.17, h - 0.65);
       else if (b.kind !== 'annex') sign(b.name, Math.min(front.L * 0.8, 4), 0.34, '#1f3229', '#f3ead6', 'bold 64px Georgia, serif', { x: front.mx, z: front.mz }, front, 0.1, h - 0.21);
     }
