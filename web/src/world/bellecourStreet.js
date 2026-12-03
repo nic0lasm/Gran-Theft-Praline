@@ -1,11 +1,11 @@
 // The street furniture of the pavements round place Bellecour: bus
 // shelters and stop poles, bins, bike hoops, benches, advertising panels,
 // the Morris column, glass bins, taxi ranks, fire hydrants, telecom
-// cabinets, bollards, the video surveillance masts and the stops' passenger
-// information boards
-// (bellecourPlace.json street, from
-// the Métropole's furniture inventory, and osmBellecourPlace.json street,
-// from OpenStreetMap), and the Vélo'v stations (bellecourPlace.json velov).
+// cabinets, bollards, the video surveillance masts, the stops' passenger
+// information boards, the defibrillators and the e-scooter bays
+// (bellecourPlace.json street, from the Métropole's furniture
+// inventory, and osmBellecourPlace.json street, from OpenStreetMap), and
+// the Vélo'v stations (bellecourPlace.json velov).
 // Each item keeps its place along its street, relative to the square's
 // edges, and stands as far from the kerb on its side of the road as it
 // does in Lyon (the game's streets are wider than the real ones): on the
@@ -20,9 +20,9 @@ import { T } from './grid.js';
 import { BUS_SIGNS } from '../entities/carModels.js';
 
 // How far each kind reaches behind its spot (away from the road).
-const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65, camera: 0.15 };
+const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65, camera: 0.15, scooters: 0.75 };
 // Room kept round each kind from the others.
-const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8, camera: 0.8 };
+const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8, camera: 0.8, scooters: 3.8 };
 
 export function planStreet(world, at, items = [], clear = () => false) {
   const g = world.grid;
@@ -53,7 +53,7 @@ export function planStreet(world, at, items = [], clear = () => false) {
       return null;
     };
     const back = BACK[it.k] || 0.2, room = ROOM[it.k] || 1.2;
-    const len = it.k === 'shelter' ? 2.1 : it.k === 'rack' ? Math.min(6, Math.round((it.c || 6) / 2)) * 0.45 + 0.2 : it.k === 'bench' ? 0.9 : 0.3;
+    const len = it.k === 'shelter' ? 2.1 : it.k === 'rack' ? Math.min(6, Math.round((it.c || 6) / 2)) * 0.45 + 0.2 : it.k === 'bench' ? 0.9 : it.k === 'scooters' ? 1.7 : 0.3;
     const fits = (x, z, d) => {
       for (const a of [-len, 0, len]) {
         const ax = x + tx * a, az = z + tz * a;
@@ -65,7 +65,24 @@ export function planStreet(world, at, items = [], clear = () => false) {
     // narrower; slid along the kerb when something already stands there or
     // the pavement is cut by a side street.
     let spot = null;
-    for (const o of [0, 0.6, -0.6, 1.2, -1.2, 2, -2, 3, -3, 4, -4, 5, -5, 6.5, -6.5, 8, -8]) {
+    const SLIDE = [0, 0.6, -0.6, 1.2, -1.2, 2, -2, 3, -3, 4, -4, 5, -5, 6.5, -6.5, 8, -8];
+    // An e-scooter bay painted on the carriageway (by the south kerb, in
+    // the strip the motorbikes park in): as far out from the kerb behind
+    // it.
+    if (it.k === 'scooters' && road(q.x, q.z)) {
+      for (const o of SLIDE) {
+        const px = q.x + tx * o, pz = q.z + tz * o;
+        let k = 0;
+        while (k < 25 && road(px - nx * (k + 0.25), pz - nz * (k + 0.25))) k += 0.25;
+        if (k >= 25) continue;
+        const x = px + nx * (it.d - k - 0.125), z = pz + nz * (it.d - k - 0.125);
+        if (![-len, 0, len].every((a) => road(x + tx * a, z + tz * a) && road(x + tx * a + nx * 0.7, z + tz * a + nz * 0.7))) continue;
+        if (out.some((r) => (r.x - x) ** 2 + (r.z - z) ** 2 < 16)) continue;
+        spot = { x, z };
+        break;
+      }
+    }
+    for (const o of spot ? [] : SLIDE) {
       const px = q.x + tx * o, pz = q.z + tz * o, kerb = kerbFrom(px, pz);
       if (kerb === null) continue;
       for (let d = Math.max(it.d, 0.45); d >= 0.4; d -= 0.25) {

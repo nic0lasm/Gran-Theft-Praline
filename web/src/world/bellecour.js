@@ -4,8 +4,9 @@
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
 // and lawns, candelabra lamps, benches, bins and fountains, and the traffic
-// lights of the streets round it (bellecourSignals.js) and the furniture of
-// its pavements (bellecourStreet.js). All but the wheel
+// lights of the streets round it (bellecourSignals.js), the furniture of
+// its pavements (bellecourStreet.js), its defibrillators, heritage panel
+// and e-scooter bays (publicKit.js). All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
@@ -27,6 +28,7 @@ import { buildSaintExupery } from './saintExupery.js';
 import { buildWheel } from './bellecourWheel.js';
 import { buildFete } from './feteLumieres.js';
 import { buildPerimeter } from './fetePerimeter.js';
+import { buildPublicKit } from './publicKit.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -368,7 +370,10 @@ export function buildBellecour(world) {
   // inlets and the measuring station on its lamp post, for the street
   // furniture to build with its own (streetFurniture.js). The toilets standing in a
   // building of their own leave their cabin out.
-  world.extraFurniture = osmPlace.furniture.map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m, c: f.c, lamp: f.lamp }))
+  // (The defibrillators, the heritage panel and the e-scooter bays:
+  // publicKit.js.)
+  const KIT = new Set(['aed', 'panel', 'scooters']);
+  world.extraFurniture = osmPlace.furniture.filter((f) => !KIT.has(f.kind)).map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m, c: f.c, lamp: f.lamp }))
     .map((f) => (f.kind === 'camera' && !f.lamp ? wallCamera(f, out.kiosks.walls, out.kiosks.blocks) : f))
     .filter((f) => f.kind !== 'shrub' && (f.wallY || !clear(f.x, f.z, 0.5)) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
     .concat(out.kiosks.furniture);
@@ -387,7 +392,11 @@ export function buildBellecour(world) {
   });
   out.animated.push(...out.boards);
   out.street = street;
-  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board'), velov);
+  out.kit = buildPublicKit(world, {
+    square: osmPlace.furniture.filter((f) => KIT.has(f.kind)).map((f) => ({ ...f, ...at(f) })),
+    street: street.filter((f) => KIT.has(f.kind)), statue: { x: cx, z: cz }, clear: taken,
+  });
+  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board' && !KIT.has(f.kind)), velov);
   world.realMeters = street.some((f) => f.kind === 'meter');
   // The motorbike bays, for the traffic to park scooters in.
   world.motoBays = (osmPlace.motos || []).map(at);

@@ -347,6 +347,14 @@ def main():
             furniture.append({'kind': 'counter', 's': r4(s), 't': r4(t), 'lamp': 1})
     for o, u, v, s, t in objs('arbustes'):
         furniture.append({'kind': 'shrub', 's': r4(s), 't': r4(t), 'genus': o.get('genus') or ''})
+    # The defibrillators standing in the square (each in its cabinet on a
+    # post) and the heritage panels with their text (not the playground's,
+    # nor the tourist office's own sign).
+    for o, u, v, s, t in objs('defibrillateurs'):
+        furniture.append({'kind': 'aed', 's': r4(s), 't': r4(t)})
+    for o, u, v, s, t in objs('information_touristique'):
+        if o.get('inscription') and 'jeux' not in (o.get('name') or '').lower():
+            furniture.append({'kind': 'panel', 's': r4(s), 't': r4(t), 'name': o.get('name') or '', 'text': o['inscription']})
 
     # The kiosks' and the hall's names, kinds and opening hours, and the
     # flag masts.
@@ -413,7 +421,8 @@ def main():
     # metres; voirie.json kerb lines) and the way from that kerb to it (n,
     # a game heading), so the game can stand it as far from its own kerb
     # (its streets are wider). Where both sources hold the same item, the
-    # inventory's is kept; each goes to the file of its source.
+    # inventory's is kept; each goes to the file of its source. With them
+    # the defibrillators and the e-scooter bays.
     voirie = json.load(open(z('voirie.json'), encoding='utf-8'))
     ka = np.array([a for line in voirie['bordures'] for a in line[:-1]], dtype=float)
     kb = np.array([b for line in voirie['bordures'] for b in line[1:]], dtype=float)
@@ -443,6 +452,7 @@ def main():
         ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
         ('osm', 'cameras', 'camera'), ('osm', 'distributeurs', 'meter'),
+        ('osm', 'defibrillateurs', 'aed'), ('osm', 'stationnement_trottinettes', 'scooters'),
     ]
     street = {'mob': [], 'osm': []}
     kept = []
@@ -467,6 +477,10 @@ def main():
             # (the clocks round the square are those of the stops'
             # realtime passenger information boards)
             if k == 'board' and not any(w in (o.get('support') or '') for w in ('realtime', 'departures_board')):
+                continue
+            # (a defibrillator mapped inside a building is that building's
+            # own, indoors)
+            if k == 'aed' and code(u, v) == 3:
                 continue
             d, nx, nz = kerb(o['x'], o['z'])
             if d > 8:
