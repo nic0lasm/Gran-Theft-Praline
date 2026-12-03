@@ -4,8 +4,8 @@
 // Bellecour to the south.
 
 import * as THREE from 'three';
-import { treeKit, barkOf, bareSeason, evergreen } from './trees.js';
-import { applyGroundDetail } from './groundDetail.js';
+import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
+import { applyGroundDetail, GROUND_FX } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Grid, T } from './grid.js';
@@ -883,7 +883,9 @@ export class World {
 
   // Bare deciduous crowns from December to early April (game calendar).
   treeSeason() {
-    const bare = bareSeason((this.sky && this.sky.date) || new Date());
+    const date = (this.sky && this.sky.date) || new Date();
+    GROUND_FX.uLitter.value = leafLitter(date);
+    const bare = bareSeason(date);
     if (bare === this.treesBare || !this.treeCrowns) return;
     this.treesBare = bare;
     const kit = treeKit();
@@ -974,7 +976,7 @@ export class World {
     this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
-    applyGroundDetail(this.groundMaterial, this.grid, T);
+    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees);
   }
 
   // Metro lines A and D: Bellecour on the square, Cordeliers and

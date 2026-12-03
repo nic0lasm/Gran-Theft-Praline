@@ -211,8 +211,9 @@ function typeTexture(grid, T, cells) {
 // Signed distances, linearly filtered so they are smooth between cells:
 // red = to the nearest building wall (-1..8 m), green = to the curb line
 // (negative on the carriageway, positive on the sidewalk, ±8 m), blue = to
-// the edge of the gravel (positive inside it, ±8 m).
-function distTexture(grid, T, cells) {
+// the edge of the gravel (positive inside it, ±8 m), alpha = how many
+// leaves fall there (under and round the crowns of the trees).
+function distTexture(grid, T, cells, trees) {
   const n = grid.w * grid.h;
   const toRoad = grid.distanceField((t) => t === T.ROAD, 9);
   const painted = Object.create(grid);
@@ -228,8 +229,18 @@ function distTexture(grid, T, cells) {
     data[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, 0.5 + de / 16)) * 255);
     const dp = cells[i] === T.PLAZA ? inPl[i] - 0.5 : -(outPl[i] - 0.5);
     data[i * 4 + 2] = Math.round(Math.max(0, Math.min(1, 0.5 + dp / 16)) * 255);
-    data[i * 4 + 3] = 255;
   }
+  const fall = new Float32Array(n);
+  for (const t of trees) {
+    const R = (t.crown > 0 ? t.crown / 2 : 4.5) + 1.5, ix = grid.ix(t.x), iz = grid.iz(t.z), r = Math.ceil(R);
+    for (let z = Math.max(0, iz - r); z <= Math.min(grid.h - 1, iz + r); z++) {
+      for (let x = Math.max(0, ix - r); x <= Math.min(grid.w - 1, ix + r); x++) {
+        const d = Math.hypot(grid.cx(x) - t.x, grid.cz(z) - t.z) / R;
+        if (d < 1) fall[z * grid.w + x] += Math.pow(1 - d, 1.3) * 0.75;
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) data[i * 4 + 3] = Math.round(Math.min(1, fall[i]) * 255);
   const tex = new THREE.DataTexture(data, grid.w, grid.h, THREE.RGBAFormat);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
@@ -259,6 +270,9 @@ export const GROUND_FX = {
   tRefl: { value: null },
   uReflMat: { value: new THREE.Matrix4() },
   uReflOn: { value: 0 },
+  // Fallen leaves on the lawns, the gravel and the pavements (0 in summer;
+  // world.treeSeason follows the game calendar).
+  uLitter: { value: 0 },
 };
 {
   const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
@@ -315,14 +329,14 @@ export function buildLampMap(world) {
   GROUND_FX.uLampSize.value.set(w, h);
 }
 
-export function applyGroundDetail(material, grid, T) {
+export function applyGroundDetail(material, grid, T, trees = []) {
   const a = atlas();
   const cells = groundCells(grid, T);
   const uniforms = {
     tDetail: { value: a.color },
     tDetailN: { value: a.normal },
     tType: { value: typeTexture(grid, T, cells) },
-    tDist: { value: distTexture(grid, T, cells) },
+    tDist: { value: distTexture(grid, T, cells, trees) },
     uGridMin: { value: new THREE.Vector2(grid.minX, grid.minZ) },
     uGridSize: { value: new THREE.Vector2(grid.w, grid.h) },
   };
@@ -336,7 +350,7 @@ export function applyGroundDetail(material, grid, T) {
       uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight;
       uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
       uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4];
-      uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn;
+      uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
       vec4 gdSample(sampler2D tex, vec2 w, float k, float scale) {
         vec2 uv = w / scale;
         vec2 tile = vec2(mod(k, 2.0), 1.0 - floor(k / 2.0)); // canvas rows are flipped
@@ -356,6 +370,32 @@ export function applyGroundDetail(material, grid, T) {
       float gdNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(gdHash(i), gdHash(i + vec2(1.0, 0.0)), f.x), mix(gdHash(i + vec2(0.0, 1.0)), gdHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      // Fallen leaves, density k: far, a brown cast; near (fine), leaf by
+      // leaf on two staggered grids of 20 cm cells, lobed like the plane's,
+      // tan, brown, pale or rotting dark; damp and darker in the grass (dry
+      // 0). cover: how much of the pixel they hide (smoother relief there).
+      vec3 gdLeaves(vec2 w, vec3 col, float k, float fine, float dry, inout float cover) {
+        col = mix(col, col * vec3(0.78, 0.6, 0.42) + vec3(0.03, 0.015, 0.0), 0.5 * k * (1.0 - fine));
+        if (fine <= 0.0) return col;
+        for (int l = 0; l < 2; l++) {
+          vec2 q = w / 0.2 + float(l) * vec2(0.37, 0.71);
+          vec2 id = floor(q);
+          if (gdHash(id + float(l) * 3.1) > k) continue;
+          vec2 c = id + 0.5 + (vec2(gdHash(id + 1.7), gdHash(id + 4.2)) - 0.5) * 0.5;
+          float a = gdHash(id + 9.3) * 6.2832, ca = cos(a), sa = sin(a);
+          vec2 d = q - c;
+          d = vec2(d.x * ca + d.y * sa, d.y * ca - d.x * sa) / (0.7 + 0.6 * gdHash(id + 2.2));
+          float e = length(d / vec2(0.5, 0.4)) * (1.0 + 0.16 * sin(5.0 * atan(d.y, d.x)));
+          float m = (1.0 - smoothstep(0.8, 1.0, e)) * fine;
+          float h = gdHash(id + 6.6);
+          vec3 lc = h < 0.3 ? vec3(0.21, 0.1, 0.045) : h < 0.7 ? vec3(0.36, 0.19, 0.07) : h < 0.9 ? vec3(0.46, 0.28, 0.1) : vec3(0.09, 0.06, 0.04);
+          lc *= (0.8 + 0.4 * gdHash(id + 7.7)) * mix(vec3(0.58, 0.6, 0.66), vec3(1.0), dry);
+          lc *= 1.0 - 0.25 * smoothstep(0.0, 0.08, abs(d.y)) * step(abs(d.y), 0.03);
+          col = mix(col, lc, m);
+          cover = max(cover, m);
+        }
+        return col;
       }
       // Rain ripples: expanding rings in two offset grids of cells.
       vec2 gdRipples(vec2 p, float t) {
@@ -553,6 +593,12 @@ export function applyGroundDetail(material, grid, T) {
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.33, 0.3) * (0.75 + 0.5 * gdHash(pc)), (1.0 - smoothstep(0.7, 1.0, pr)) * smoothstep(0.3, 0.8, gdFine));
             }
           }
+          if (uLitter > 0.0) {
+            float lf = texture2D(tDist, (w - uGridMin) / uGridSize).a * uLitter * 0.22 * smoothstep(0.3, 0.75, gdNoise(w * 0.4 + 83.0));
+            float lcov = 0.0;
+            diffuseColor.rgb = gdLeaves(w, diffuseColor.rgb, lf, gdFine, 1.0, lcov);
+            gdGN *= 1.0 - 0.6 * lcov;
+          }
           // Granite edging where the gravel meets the paving, a curb along the road.
           float edging = step(0.0, pe) * smoothstep(0.17, 0.13, pe);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.255, 0.245) * (0.85 + 0.3 * gdMacro), edging * 0.9);
@@ -584,6 +630,12 @@ export function applyGroundDetail(material, grid, T) {
           diffuseColor.rgb = mix(diffuseColor.rgb, soil, 0.85 * bare);
           gdGN = mix(1.25, 0.5, bare);
           gdRough += 0.03 * bare;
+          if (uLitter > 0.0) {
+            float lf = texture2D(tDist, (w - uGridMin) / uGridSize).a * uLitter * (0.4 + 0.6 * smoothstep(0.25, 0.7, gdNoise(w * 0.5 + 81.0)));
+            float lcov = 0.0;
+            diffuseColor.rgb = gdLeaves(w, diffuseColor.rgb, lf, gdFine, 0.2, lcov);
+            gdGN *= 1.0 - 0.6 * lcov;
+          }
         }
         // Cast-iron grate round each street tree (sidewalks and squares).
         float gdGrate = 0.0;

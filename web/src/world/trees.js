@@ -133,6 +133,14 @@ export function bareSeason(date) {
   const m = date.getMonth(), d = date.getDate();
   return m === 11 || m <= 2 || (m === 3 && d < 10);
 }
+// Fallen leaves on the ground (0-1): from mid-October, most in November,
+// fewer once swept and rotted, gone by spring.
+export function leafLitter(date) {
+  const m = date.getMonth(), d = date.getDate();
+  if (m === 9) return d < 15 ? 0 : (d - 15) / 16 * 0.6;
+  if (m === 10) return 0.6 + 0.4 * d / 30;
+  return [0.45, 0.25, 0.1, 0, 0, 0, 0, 0, 0, 0, 1, 0.75][m];
+}
 const EVERGREEN = new Set(['Pinus', 'Cedrus', 'Taxus', 'Cupressus', 'Picea', 'Abies', 'Arbutus', 'Olea', 'Laurus', 'Eriobotrya']);
 export function evergreen(species) {
   const s = String(species || ''), g = s.split(/\s+/)[0];
