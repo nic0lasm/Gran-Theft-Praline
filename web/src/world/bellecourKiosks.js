@@ -4,14 +4,16 @@
 // toilets, and the flag mast by the tourist office. Footprints and heights
 // are the Métropole's (bellecourPlace.json buildings, corner by corner),
 // names and kinds OpenStreetMap's (osmBellecourPlace.json kiosks, flags).
-// Each wall runs along a real footprint edge; the look of each kind is plain
-// and generic (glass and dark green frames for the glazed rooms, dark green
+// Each wall runs along a real footprint edge; Le Rectangle is the tourist
+// office's twin (arcadePavilion.js), the look of the others is plain and
+// generic (glass and dark green frames for the glazed rooms, dark green
 // panels for the kiosks, the pavilion's stone for its annexe).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from './grid.js';
 import { makeSignTexture } from './textures.js';
+import { buildArcadePavilion } from './arcadePavilion.js';
 
 function inPoly(x, z, pts) {
   let inside = false;
@@ -158,7 +160,11 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
       const e = edges.filter((e) => e.L > 3).reduce((f, e) => (!f || Math.hypot(e.mx - b.at.x, e.mz - b.at.z) < Math.hypot(f.mx - b.at.x, f.mz - b.at.z) ? e : f), null);
       if (e) door = { e, u: Math.max(1.6, Math.min(e.L - 1.6, ((b.at.x - e.a.x) * (e.c.x - e.a.x) + (b.at.z - e.a.z) * (e.c.z - e.a.z)) / e.L)) };
     }
-    for (const e of edges) {
+    // Le Rectangle: the tourist office's twin pavilion, arched bays in
+    // dressed stone (arcadePavilion.js); its south side meets its annexe.
+    const arcade = b.kind === 'hall' && b.name;
+    if (arcade) buildArcadePavilion(world, pts, h, { blank: (e) => e.nz > 0.5 });
+    for (const e of arcade ? [] : edges) {
       const { a, c } = e;
       // A pane set in the wall from u0 to u1 along the edge.
       const pane = (u0, u1, y0, y1) => wallBox(a.x + (c.x - a.x) * u0 / e.L, a.z + (c.z - a.z) * u0 / e.L, a.x + (c.x - a.x) * u1 / e.L, a.z + (c.z - a.z) * u1 / e.L, y0, y1, 0.34, geo.pane);
@@ -194,10 +200,10 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
       }
     }
     slab(pts, 0, 0.06, 0, geo.floor);
-    slab(pts, h, h + 0.22, b.kind === 'kiosk' || b.kind === 'toilets' ? 0.4 : 0.2, geo.roof);
+    if (!arcade) slab(pts, h, h + 0.22, b.kind === 'kiosk' || b.kind === 'toilets' ? 0.4 : 0.2, geo.roof);
     // Seen through the glass: the hall's lit exhibition walls, the glazed
     // rooms' tables (street furniture).
-    if (b.kind === 'hall') slab(pts, 0, h - 1.6, 0, geo.inside, 0.55);
+    if (b.kind === 'hall' && !arcade) slab(pts, 0, h - 1.6, 0, geo.inside, 0.55);
     if (b.kind === 'cafe') {
       const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
       for (let z = Math.min(...zs) + 1; z < Math.max(...zs) - 0.9; z += 1.9) {
@@ -210,7 +216,7 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
     // Names on the fronts.
     if (b.name && front) {
       if (b.kind === 'hall') out.hallDoor = { x: front.mx + front.nx * 0.6, z: front.mz + front.nz * 0.6, nx: front.nx, nz: front.nz };
-      if (b.kind === 'hall') sign(b.name.toUpperCase(), Math.min(front.L * 0.6, 8), 0.7, '#c9c6bf', '#26292b', 'bold 72px system-ui, sans-serif', { x: front.mx, z: front.mz }, front, 0.17, h - 0.65);
+      if (b.kind === 'hall') sign(b.name.toUpperCase(), Math.min(front.L * 0.4, 6), 0.4, '#c9c6bf', '#26292b', 'bold 72px system-ui, sans-serif', { x: front.mx, z: front.mz }, front, 0.05, h - 0.4);
       else if (b.kind !== 'annex') sign(b.name, Math.min(front.L * 0.8, 4), 0.34, '#1f3229', '#f3ead6', 'bold 64px Georgia, serif', { x: front.mx, z: front.mz }, front, 0.1, h - 0.21);
     }
     if (b.kind === 'annex' && b.name && door) {

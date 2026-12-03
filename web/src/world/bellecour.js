@@ -21,6 +21,7 @@ import { buildPlayground } from './bellecourPlayground.js';
 import { planSignals } from './bellecourSignals.js';
 import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
 import { buildHoarding } from './hoarding.js';
+import { buildArcadePavilion } from './arcadePavilion.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -227,50 +228,45 @@ function sootMap() {
 // The day the tourist office pavilion burned (game calendar).
 export const PAVILION_FIRE = new Date('2026-10-17T14:30:00');
 
-// The tourist office pavilion (glass between stone piers, flat roof). On 17
+// The tourist office pavilion (arcadePavilion.js: arched bays in dressed
+// stone under a flat roof, its door on the square). On 17
 // October 2026 a fire gutted it; since then it has stood behind steel sheets
 // more than three metres high, its top blackened, the gilt letters torn off
 // its roof (Lyon Mag, 21 October and 3 November 2026). From that day of the
 // game calendar it is shown so; `state` switches it.
 function pavilion(world, x, z, w, d) {
-  const stone = MAT.stone(), glass = MAT.glass();
-  const geos = [];
-  geos.push(placed(new THREE.BoxGeometry(w + 0.6, 0.3, d + 0.6), 0, 0.15, 0));
-  for (let k = 0; k <= 6; k++) {
-    const px = -w / 2 + (k * w) / 6;
-    geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, -d / 2), placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), px, 2.4, d / 2));
-  }
-  for (const s of [-1, 1]) for (let k = 1; k < 3; k++) geos.push(placed(new THREE.BoxGeometry(0.5, 4.2, 0.5), s * w / 2, 2.4, -d / 2 + (k * d) / 3));
+  const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
+  // Its arches face the square and the sides; the annexe stands against
+  // the south wall.
+  const pv = buildArcadePavilion(world, [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], 5.0, { blank: (e) => e.nz > 0.5 });
   const grp = new THREE.Group();
-  const piers = meshOf(geos, stone);
-  grp.add(piers);
-  const roof = meshOf([placed(new THREE.BoxGeometry(w + 2.4, 0.5, d + 2.4), 0, 4.65, 0)], stone);
-  grp.add(roof);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, 4.1, d - 0.1), glass);
-  box.position.y = 2.35;
-  grp.add(box);
   // Inside, seen through the glass: a warm-lit counter.
-  const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 1, 1.1, 1), new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.6 }));
-  inner.position.set(0, 0.55, 0);
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(w - 6, 1.1, 1), new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.6 }));
+  inner.position.set(0, 0.55, 1.5);
   grp.add(inner);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.9), new THREE.MeshStandardMaterial({
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.42), new THREE.MeshStandardMaterial({
     map: makeSignTexture('LYON TOURISME', '#d6001c', '#ffffff', 768, 128, 'bold 80px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.3,
   }));
   sign.material.emissiveMap = sign.material.map;
-  sign.position.set(0, 4.65, d / 2 + 1.22);
+  sign.position.set(0, 4.62, -d / 2 - 0.05);
+  sign.rotation.y = Math.PI;
   grp.add(sign);
   grp.position.set(x, 0, z);
   world.scene.add(grp);
   // After the fire: the steel sheets 1.8 m out (past the roof's overhang
   // and the flag mast), on three sides, returning to the pavilion's south
   // wall where its annexe stands; soot on the stone, the inside black.
-  const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, R = 1.8;
+  const R = 1.8;
   const hoard = buildHoarding([{ x: x0, z: z1 }, { x: x0 - R, z: z1 }, { x: x0 - R, z: z0 - R }, { x: x1 + R, z: z0 - R }, { x: x1 + R, z: z1 }, { x: x1, z: z1 }],
     { panels: [1, 2, 3], inside: { x, z } });
   world.scene.add(hoard);
-  const soot = new THREE.MeshStandardMaterial({ color: 0xd9cdb4, map: sootMap(), roughness: 0.95 });
+  const M = pv.mats;
+  const soot = M.wall.clone();
+  soot.color.set(0x8f857b);
+  soot.roughness = 0.95;
   const charred = new THREE.MeshStandardMaterial({ color: 0x1b1815, roughness: 0.95 });
-  const sootyRoof = new THREE.MeshStandardMaterial({ color: 0x4a443d, roughness: 0.95 });
+  const charredIn = new THREE.MeshStandardMaterial({ color: 0x120f0d, roughness: 1, side: THREE.BackSide });
+  const sootyBand = new THREE.MeshStandardMaterial({ map: sootMap(), color: 0x8a8076, roughness: 0.95 });
   const state = {
     burnt: null,
     update() {
@@ -279,15 +275,17 @@ function pavilion(world, x, z, w, d) {
       this.burnt = burnt;
       hoard.visible = burnt;
       sign.visible = inner.visible = !burnt;
-      box.material = burnt ? charred : glass;
-      piers.material = burnt ? soot : stone;
-      roof.material = burnt ? sootyRoof : stone;
+      pv.walls.material = burnt ? soot : M.wall;
+      pv.bands.material = burnt ? sootyBand : M.band;
+      pv.frames.material = burnt ? charred : M.frame;
+      pv.hall.material = burnt ? charredIn : M.hall;
+      if (pv.glass) pv.glass.material = burnt ? charred : M.glass;
     },
   };
   state.update();
   if (state.burnt) world.grid.fillRect(x0 - R, z0 - R, x1 + R, z1, T.BUILD);
   world.grid.fillRect(x - w / 2 - 0.3, z - d / 2 - 0.3, x + w / 2 + 0.3, z + d / 2 + 0.3, T.BUILD);
-  return { door: { x, z: z + d / 2 + 0.6, nx: 0, nz: 1 }, state };
+  return { door: { x, z: z0 - 0.6, nx: 0, nz: -1 }, state };
 }
 
 // The winter big wheel: rotates, its gondolas stay level, bulbs at night.
