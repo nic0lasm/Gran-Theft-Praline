@@ -877,7 +877,7 @@ export class World {
       });
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);
-      this.treeCrowns.push({ im, ever: j & 1, leaves, twigs });
+      this.treeCrowns.push({ im, ever: j & 1, shape: j >> 1, leaves, twigs });
     });
     this.treesBare = null;
     this.treeSeason();
@@ -894,6 +894,9 @@ export class World {
     for (const c of this.treeCrowns) {
       if (c.ever) continue;
       c.im.material = bare ? kit.twigMat : kit.foliageMat;
+      // Winter crowns stand their twig cards on the branches (twigGeometry).
+      c.im.geometry = bare ? kit.twigGeos[c.shape] : kit.foliageGeos[c.shape];
+      c.im.boundingSphere = c.im.boundingBox = null;
       c.im.instanceColor.array.set(bare ? c.twigs : c.leaves);
       c.im.instanceColor.needsUpdate = true;
     }

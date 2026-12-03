@@ -71,48 +71,70 @@ function leafTexture() {
   return t;
 }
 
-// Bare twigs for the winter months, on the same cards as the leaves: from
-// the card's heart a few shoots fork three or four times, grey-brown and
-// paler towards the tips; here and there one of the plane tree's seed
-// balls hangs from a long stalk. The twigs are thin, so each smaller mip
-// level gets its alpha scaled to keep as many texels over the cut-off as
-// the full one: far away the crown stays a haze of twigs instead of
-// vanishing.
+// Bare twigs for the winter months: a spray rising from the foot of the
+// card (the cards stand on the crown's branches, see twigGeometry) and
+// forking four times into the broom of a plane tree's shoots, zigzagging a
+// little at each bud, greyer towards the tips; here and there one of the
+// seed balls hangs from a long stalk. Strokes stay at least 1.6 texels
+// wide, so they come through the alpha cut-off whole, not as dotted lines.
+// Each smaller mip level gets its alpha scaled to keep as many texels over
+// the cut-off as the full one: far away the crown stays a haze of twigs
+// instead of vanishing.
 function twigTexture() {
   const S = 512, c = canvas(S, S), x = c.getContext('2d'), r = makeRng(13);
-  x.lineCap = 'round';
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  const balls = [];
   const shoot = (px, py, a, len, w, depth) => {
-    const bend = (r() - 0.5) * 0.6;
-    const mx = px + Math.cos(a + bend) * len * 0.5, my = py + Math.sin(a + bend) * len * 0.5;
-    const ex = px + Math.cos(a) * len, ey = py + Math.sin(a) * len;
-    x.strokeStyle = `hsl(${24 + r() * 8}, ${12 + r() * 6}%, ${31 + depth * 5 + r() * 8}%)`;
+    const nSeg = 2 + (r() < 0.5 ? 1 : 0);
+    let cx = px, cy = py;
+    x.strokeStyle = `hsl(${26 + r() * 8}, ${8 + r() * 6}%, ${28 + depth * 5 + r() * 6}%)`;
     x.lineWidth = w;
-    x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(mx, my, ex, ey); x.stroke();
-    if (depth < 4) {
-      const n = 2 + (r() < 0.3 ? 1 : 0);
-      for (let k = 0; k < n; k++) shoot(ex, ey, a + (k - (n - 1) / 2) * (0.5 + r() * 0.4) + (r() - 0.5) * 0.3, len * (0.58 + r() * 0.2), Math.max(0.9, w * 0.64), depth + 1);
-    } else if (r() < 0.05) {
-      const sx = ex + (r() - 0.5) * 8, sy = ey + 22 + r() * 14;
-      x.strokeStyle = 'rgba(70,58,46,0.9)'; x.lineWidth = 0.9;
-      x.beginPath(); x.moveTo(ex, ey); x.lineTo(sx, sy); x.stroke();
-      x.fillStyle = `hsl(26, 30%, ${18 + r() * 8}%)`;
-      x.beginPath(); x.arc(sx, sy, 5 + r() * 2, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.moveTo(cx, cy);
+    for (let k = 0; k < nSeg; k++) {
+      const za = a + (k % 2 ? 1 : -1) * (0.07 + r() * 0.1);
+      cx += (Math.cos(za) * len) / nSeg; cy += (Math.sin(za) * len) / nSeg;
+      x.lineTo(cx, cy);
     }
+    x.stroke();
+    if (depth < 4) {
+      const n = depth < 1 ? 3 : 2 + (r() < 0.25 ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        let na = a + (k - (n - 1) / 2) * (0.3 + r() * 0.2) + (r() - 0.5) * 0.25;
+        na += (-Math.PI / 2 - na) * 0.1;
+        shoot(cx, cy, na, len * (0.7 + r() * 0.14), Math.max(1.6, w * 0.66), depth + 1);
+      }
+    } else if (r() < 0.1) balls.push([cx, cy]);
   };
-  for (let k = 0; k < 9; k++) {
-    const a = (k / 9) * Math.PI * 2 + r() * 0.5;
-    shoot(S / 2 + Math.cos(a) * 18, S / 2 + Math.sin(a) * 18, a, 52 + r() * 26, 4.5, 0);
+  for (let k = 0; k < 2; k++) shoot(S / 2 + (k - 0.5) * 10, S - 3, -Math.PI / 2 + (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, 112 + r() * 16, 5.5, 0);
+  for (const [bx, by] of balls) {
+    const sx = bx + (r() - 0.5) * 6, sy = by + 18 + r() * 14;
+    x.strokeStyle = 'rgba(78,66,54,1)'; x.lineWidth = 1.6;
+    x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx + (r() - 0.5) * 8, (by + sy) / 2, sx, sy); x.stroke();
+    x.fillStyle = `hsl(27, 26%, ${19 + r() * 7}%)`;
+    x.beginPath(); x.arc(sx, sy + 4, 4.5 + r() * 1.2, 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(150,128,100,0.5)';
+    for (let k = 0; k < 6; k++) { const a = r() * Math.PI * 2; x.fillRect(sx + Math.cos(a) * 3.2, sy + 4 + Math.sin(a) * 3.2, 1.5, 1.5); }
   }
+  // Each level is drawn down from the plain level above (not from its
+  // boosted copy, which would thicken the twigs into blots level after
+  // level), then its alpha scaled until it covers a little less than the
+  // full level: far crowns thin out into a haze, as real ones do.
   const levels = [c];
   const cover = (data, k) => { let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] * k > 115) n++; return n / (data.length / 4); };
   const c0 = cover(x.getImageData(0, 0, S, S).data, 1);
+  let plain = c, lv = 0;
   for (let s = S / 2; s >= 1; s /= 2) {
+    lv++;
     const l = canvas(s, s), lx = l.getContext('2d');
-    lx.drawImage(levels[levels.length - 1], 0, 0, s, s);
+    lx.imageSmoothingQuality = 'high';
+    lx.drawImage(plain, 0, 0, s, s);
+    const keep = canvas(s, s);
+    keep.getContext('2d').drawImage(l, 0, 0);
+    plain = keep;
     if (s >= 4) {
-      const img = lx.getImageData(0, 0, s, s), d = img.data;
+      const img = lx.getImageData(0, 0, s, s), d = img.data, aim = c0 * Math.pow(0.97, lv);
       let lo = 1, hi = 8;
-      for (let it = 0; it < 12; it++) { const k = (lo + hi) / 2; if (cover(d, k) < c0) lo = k; else hi = k; }
+      for (let it = 0; it < 12; it++) { const k = (lo + hi) / 2; if (cover(d, k) < aim) lo = k; else hi = k; }
       for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] * hi);
       lx.putImageData(img, 0, 0);
     }
@@ -445,6 +467,60 @@ function foliageGeometry(shape, perClump = 21) {
   return g;
 }
 
+// The winter crown: the twig cards stand on the ends of the crown's
+// branches, their foot near the hub of each clump (where trunkGeometry's
+// branches reach) and their sprays rising outward, each turned a random
+// way about its own axis, so the crown reads as brooms of shoots, not as
+// asterisks floating round the limbs. Normals as in foliageGeometry.
+function twigGeometry(shape, seed, perClump = 18) {
+  const { clumps } = shape, r = makeRng(seed);
+  const positions = [], normals = [], uvs = [];
+  const corners = [[-0.5, 0, 0, 0], [0.5, 0, 1, 0], [0.5, 1, 1, 1], [-0.5, 1, 0, 1]];
+  const v = new THREE.Vector3(), side = new THREE.Vector3(), any = new THREE.Vector3();
+  const centre = new THREE.Vector3();
+  for (const C of clumps) centre.add(C.c);
+  centre.divideScalar(clumps.length);
+  let maxD = 0;
+  for (const C of clumps) maxD = Math.max(maxD, C.c.distanceTo(centre) + C.R);
+  const yMin = Math.min(...clumps.map((C) => C.c.y - C.R)), yMax = Math.max(...clumps.map((C) => C.c.y + C.R));
+  for (const C of clumps) {
+    const hub = new THREE.Vector3(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92);
+    const nC = C.inner ? Math.round(perClump * 0.6) : perClump;
+    for (let k = 0; k < nC; k++) {
+      let d;
+      do { d = new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1); } while (d.lengthSq() > 1 || d.lengthSq() < 0.05);
+      d.normalize();
+      d.y = d.y * 0.7 + 0.45;
+      d.normalize();
+      const s = 1.3 + r() * 0.9;
+      const base = hub.clone().addScaledVector(d, C.R * (0.1 + 0.4 * r()));
+      const p = base.clone().addScaledVector(d, s * 0.5);
+      any.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
+      side.crossVectors(d, any).normalize();
+      const out = p.clone().sub(centre).normalize();
+      const n = d.clone().multiplyScalar(0.55).add(out.multiplyScalar(0.45));
+      n.y = n.y * 0.8 + 0.25;
+      n.normalize();
+      const outer = Math.min(1, p.distanceTo(centre) / maxD);
+      const up = Math.min(1, Math.max(0, (p.y - yMin) / (yMax - yMin)));
+      n.multiplyScalar(Math.min(1, (0.5 + 0.5 * Math.pow(outer, 1.3)) * (0.78 + 0.22 * up) + 0.08));
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const [cx, cy, u, w] = corners[i];
+        v.copy(base).addScaledVector(side, cx * s).addScaledVector(d, cy * s);
+        positions.push(v.x, v.y, v.z);
+        normals.push(n.x, n.y, n.z);
+        uvs.push(u, w);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
 // Which bark a genus wears (treeKit().trunkMats), and its tint.
 const SMOOTH = new Set(['Prunus', 'Fagus', 'Carpinus', 'Betula', 'Malus', 'Pyrus', 'Sorbus']);
 const BARK_TINT = {
@@ -508,6 +584,7 @@ export function treeKit() {
     // Trunk i goes with crown i: the limbs reach into the clumps.
     trunkGeos: shapes.map((sh) => trunkGeometry(sh)),
     foliageGeos: shapes.map((sh) => foliageGeometry(sh)),
+    twigGeos: shapes.map((sh, i) => twigGeometry(sh, 707 + i)),
     trunkMats,
     foliageMat,
     twigMat,
