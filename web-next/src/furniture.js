@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Grid, T } from '../../web/src/world/grid.js';
 import { buildStreetFurniture } from '../../web/src/world/streetFurniture.js';
 import { lampGeometries } from '../../web/src/world/bellecour.js';
+import { benchGeometries, benchMaterials } from './bench.js';
 
 import mobilierUrl from '../../assets/geo/lyon-reel/bellecour/mobilier.json?url';
 import osmUrl from '../../assets/geo/lyon-reel/bellecour/osm.json?url';
@@ -97,7 +98,7 @@ export async function createFurniture(gfx, city, street, facades) {
       mupi: pts(mupi),
       morris: pts(o.colonnes_morris),
       silos: pts(mob.silos_verre),
-      benches: pts(o.bancs),
+      benches: [], // our own model below
       bollards: pts(o.potelets),
       toilets: pts(mob.toilettes),
       fountains: pts(mob.fontaines_eau_potable),
@@ -125,6 +126,28 @@ export async function createFurniture(gfx, city, street, facades) {
     group.add(im);
     return im;
   };
+
+  // Benches at their OpenStreetMap positions, our own model (bench.js).
+  {
+    const g = benchGeometries(), m = benchMaterials(import.meta.env.BASE_URL);
+    // OSM direction: the bearing the sitter faces; two bearings make a
+    // double bench, back to back.
+    const all = (o.bancs || []).flatMap((b) => {
+      const stone = b.backrest !== 'yes' && !/wood/.test(b.material || '');
+      const dirs = String(b.direction ?? '').split(';').map(Number).filter(Number.isFinite);
+      if (!dirs.length) return [{ x: b.x, z: b.z, ry: Number.isFinite(b.ry) ? b.ry : faceRoad(b.x, b.z), stone }];
+      if (stone) return [{ x: b.x, z: b.z, ry: Math.PI - THREE.MathUtils.degToRad(dirs[0]), stone }];
+      return dirs.map((d) => {
+        const ry = Math.PI - THREE.MathUtils.degToRad(d);
+        const off = dirs.length > 1 ? 0.32 : 0;
+        return { x: b.x + Math.sin(ry) * off, z: b.z + Math.cos(ry) * off, ry, stone };
+      });
+    });
+    const wooden = all.filter((b) => !b.stone);
+    instanced(g.wood, m.wood, wooden);
+    instanced(g.iron, m.iron, wooden);
+    instanced(g.stone, m.stone, all.filter((b) => b.stone));
+  }
 
   // Street lamps. Lyon's Presqu'île has three families: the cast-iron
   // candelabra of the squares and quays, straight masts with a flat lantern,

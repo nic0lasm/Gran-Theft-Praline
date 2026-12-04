@@ -23,6 +23,9 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
 - `src/furniture.js`: street furniture at its real positions (Métropole de Lyon inventory and
   OpenStreetMap): bins, benches, lamps, traffic lights, Vélo'v stations, bus shelters, fountains.
+- `src/bench.js`: the benches of OpenStreetMap by their tags: wooden slats on cast-iron frames where
+  they have a backrest, pale stone blocks where they have none, facing their `direction` (two
+  bearings make a double bench).
 - `src/upper.js`: upper facades of the street, straightened: each facade near the player is
   photographed square on from the photomesh and shown on a flat wall, the melted photomesh wall
   behind it is cut away (`?fondu` keeps the photomesh walls); the picture's melted detail is
