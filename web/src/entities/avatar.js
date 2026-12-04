@@ -210,8 +210,16 @@ function buildTemplate(name, gltf) {
   lower[index.get(root)] = 1;
   if (pelvis) lower[index.get(pelvis)] = 1;
   const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR: sub(['Bip01_R_Clavicle']) };
+  // Legs for the foot IK: the bone path from the root to each foot, and the
+  // ankle's height when standing.
+  const pathTo = (b) => { const p = []; for (let o = b; o && o.isBone; o = o.parent) p.unshift(index.get(o)); return p; };
+  const legIK = [];
+  for (const side of ['L', 'R']) {
+    const th = byName[`Bip01_${side}_Thigh`], ca = byName[`Bip01_${side}_Calf`], fo = byName[`Bip01_${side}_Foot`];
+    if (th && ca && fo) legIK.push({ side, path: pathTo(fo), thigh: index.get(th), calf: index.get(ca), foot: index.get(fo), ankleY: cp(fo).y });
+  }
   const tpl = {
-    name, scene, flip, mirror, info, masks, rootIndex: index.get(root), rootParentQ, rootParentInv: rootParentM.clone().invert(),
+    name, scene, flip, mirror, info, masks, legIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
     handIndex, handQ, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
@@ -268,6 +276,15 @@ function clipFor(tpl, name) {
 }
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3();
+const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _d3 = new THREE.Vector3(), _w3 = new THREE.Vector3(), _s3 = new THREE.Vector3();
+const _one = new THREE.Vector3(1, 1, 1);
+const _M = new THREE.Matrix4(), _CW = new THREE.Matrix4(), _CWi = new THREE.Matrix4(), _Mc = new THREE.Matrix4(), _Ml = new THREE.Matrix4();
+const _P = { thigh: new THREE.Vector3(), calf: new THREE.Vector3(), foot: new THREE.Vector3() };
+const _R = { thigh: new THREE.Quaternion(), calf: new THREE.Quaternion(), foot: new THREE.Quaternion(), par: new THREE.Quaternion() };
+// Motion sources standing on both feet (foot IK on).
+const PROC_FEET = new Set(['punch', 'swing', 'stab', 'work', 'photo', 'selfie', 'look', 'hands', 'crouch', 'cover', 'lift', 'box', 'idle', 'walk', 'run', 'aim', 'phone']);
+const FEET_MODES = new Set(['loco', 'idle', 'loco/upper', 'idle/upper', 'loco/armL', 'loco/armR', 'umbrella', 'phone', 'talk', 'proc']);
 const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -326,6 +343,8 @@ export class AvatarRig {
     this.phase = Math.random();
     this.clock = h.animClock || 0;
     this.cur = null; this.curName = null; this.locoOn = false;
+    this.legYaw = 0; this.dtLast = 0;
+    this.feetS = [{ lock: null, w: 0, lift: 0 }, { lock: null, w: 0, lift: 0 }];
     loadMotions();
   }
 
@@ -367,6 +386,7 @@ export class AvatarRig {
   apply(h) {
     const dt = Math.min(0.1, Math.max(0, (h.animClock || 0) - this.clock));
     this.clock = h.animClock || 0;
+    this.dtLast = dt;
     const m = this.pick(h);
     const key = m ? m.key : h.animState === 'ragdoll' ? 'rag' : 'proc';
     if (key !== this.mode) {
@@ -388,6 +408,142 @@ export class AvatarRig {
       r.lerpVectors(this.snapRoot, _v.copy(r), e);
       this.fadeT -= dt;
     }
+    this.additive(h, key);
+    this.feet(h, key, dt);
+  }
+
+  // Layers on top of whatever plays: a flinch bends the spine and snaps the
+  // head the way a blow pushes; a landing sinks the hips (the feet stay on
+  // the ground, so the knees take it).
+  additive(h, key) {
+    const tpl = this.tpl, info = tpl.info, bones = this.bones;
+    const fk = h.hitAmount ? h.hitAmount() : 0;
+    if (fk > 0.001 && key !== 'rag') {
+      const hit = h.hit, f = tpl.flip ? -1 : 1;
+      // Axis: up × push direction, in the container's frame.
+      _w3.set(hit.lz * f, 0, -hit.lx * f).normalize();
+      const sp = tpl.spineIdx || (tpl.spineIdx = ['Bip01_Spine1', 'Bip01_Spine2', 'Bip01_Neck', 'Bip01_Head'].map((n) => info.findIndex((i) => i.name === n)));
+      const share = hit.part === 'head' ? [0.08, 0.1, 0.25, 0.55] : hit.part === 'legs' ? [0.15, 0.1, 0.05, 0.05] : [0.3, 0.3, 0.12, 0.12];
+      for (let j = 0; j < 4; j++) {
+        const i = sp[j];
+        if (i < 0) continue;
+        // Parent's frame in container space.
+        _q3.copy(tpl.rootParentQ);
+        const path = [];
+        for (let p = info[i].parent; p >= 0; p = info[p].parent) path.unshift(p);
+        for (const p of path) _q3.multiply(bones[p].quaternion);
+        _q4.setFromAxisAngle(_w3, fk * share[j] * 1.1);
+        // local' = P⁻¹ · R · P · local
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+      }
+    }
+    const L = h.land;
+    if (L && FEET_MODES.has(key)) {
+      const t = L.t, k = L.k * (t < 0.08 ? t / 0.08 : Math.max(0, 1 - (t - 0.08) / 0.37) ** 2);
+      if (!tpl.down) {
+        const m3 = new THREE.Matrix3().setFromMatrix4(tpl.rootParentInv);
+        tpl.down = new THREE.Vector3(0, -1, 0).applyMatrix3(m3);
+      }
+      bones[tpl.rootIndex].position.addScaledVector(tpl.down, (k * 0.16) / this.k);
+    }
+  }
+
+  // Feet on the ground: a foot that touches down is pinned where it landed
+  // until it lifts again (no skating through turns, starts and stops, or
+  // when the body leans), and is kept above the ground; the leg reaches it
+  // with two-bone IK, the knee staying in its plane.
+  feet(h, key, dt) {
+    const tpl = this.tpl, S = this.feetS;
+    const on = FEET_MODES.has(key) && (key !== 'proc' || PROC_FEET.has(h.animState)) && !h.air && h.root.parent && h.root.parent.isScene && tpl.legIK.length === 2;
+    if (!on) { S[0].lock = S[1].lock = null; S[0].w = S[1].w = 0; return; }
+    const r = h.root;
+    _M.compose(r.position, r.quaternion, r.scale);
+    this.container.updateMatrix();
+    _CW.multiplyMatrices(_M, this.container.matrix);
+    _CWi.copy(_CW).invert();
+    const g0 = r.position.y;
+    const moving = (h.animSpeed || 0) > 0.15;
+    for (let li = 0; li < 2; li++) {
+      const L = tpl.legIK[li], st = S[li];
+      this.chain(L);
+      // Animated ankle in the world.
+      _a.copy(_P.foot).applyMatrix4(_CW);
+      const rest = L.ankleY;
+      const contact = _a.y - g0 < rest + 0.035;
+      st.cool = Math.max(0, (st.cool || 0) - dt);
+      if (contact && !st.lock && !st.cool) {
+        // Touchdown: pinned where the foot is shown now (no jump, no glide).
+        const at = st.w > 0 && st.hold ? _b.copy(_a).lerp(st.hold, st.w) : _b.copy(_a);
+        st.lock = new THREE.Vector3(at.x, g0 + rest, at.z);
+        st.w = 1;
+      }
+      if (!contact) st.lock = null;
+      // Too far from where the animation wants it (a turn on the spot, a
+      // shove): step - the foot lifts and lands again under the body.
+      if (st.lock && Math.hypot(st.lock.x - _a.x, st.lock.z - _a.z) > (moving ? 0.32 : 0.2)) { st.lock = null; st.lift = 1; st.cool = 0.16; }
+      // Lifting off: the foot leaves the pin as it rises (toe-off), so any
+      // catching up happens in the air, not along the ground.
+      if (!st.lock) st.w = Math.max(0, Math.min(st.w - dt / (st.lift > 0 ? 0.2 : 0.3), st.lift > 0 ? 1 : 1 - (_a.y - g0 - rest - 0.035) / 0.05));
+      if (st.lock) st.hold = st.hold ? st.hold.copy(st.lock) : st.lock.clone();
+      if (st.w <= 0) st.lift = 0;
+      // Target: the animated ankle, pulled towards the pin, never in the ground.
+      _b.copy(_a);
+      if (st.w > 0 && st.hold) _b.lerp(st.hold, st.w);
+      if (st.lift > 0 && !st.lock) _b.y += Math.sin(Math.PI * Math.min(1, 1 - st.w)) * 0.07 * Math.min(1, st.w * 4);
+      _b.y = Math.max(_b.y, g0 + rest * 0.97);
+      if (_b.distanceToSquared(_a) < 1e-6) continue;
+      _b.applyMatrix4(_CWi);
+      // Out of the leg's reach (the body turned or was pushed away): step.
+      if (st.lock && _b.distanceTo(_P.thigh) > 0.95 * (_P.thigh.distanceTo(_P.calf) + _P.calf.distanceTo(_P.foot))) { st.lock = null; st.lift = 1; st.cool = 0.16; }
+      this.reach(L, _b);
+    }
+  }
+
+  // Container-space positions and rotations along the root → foot path.
+  chain(L) {
+    const tpl = this.tpl, bones = this.bones;
+    _Mc.copy(tpl.rootParentM);
+    for (const i of L.path) {
+      const b = bones[i];
+      _Ml.compose(b.position, b.quaternion, _one);
+      _Mc.multiply(_Ml);
+      if (i === L.thigh) { _Mc.decompose(_P.thigh, _R.thigh, _s3); _R.par.copy(_R.thigh).multiply(_q.copy(b.quaternion).invert()); }
+      else if (i === L.calf) _Mc.decompose(_P.calf, _R.calf, _s3);
+      else if (i === L.foot) _Mc.decompose(_P.foot, _R.foot, _s3);
+    }
+  }
+
+  // Two-bone IK in container space: thigh and calf turn so the ankle meets t.
+  reach(L, t) {
+    const bones = this.bones;
+    const A = _P.thigh, B = _P.calf, C = _P.foot;
+    const l1 = A.distanceTo(B), l2 = B.distanceTo(C);
+    _d1.subVectors(t, A);
+    let d = _d1.length();
+    if (d < 1e-4) return;
+    d = Math.min(d, (l1 + l2) * 0.9995);
+    _d1.normalize();
+    // Knee direction: the current knee's offset off the hip-ankle line.
+    _d2.subVectors(B, A);
+    _d2.addScaledVector(_d1, -_d2.dot(_d1));
+    if (_d2.lengthSq() < 1e-8) _d2.set(0, 0, this.tpl.flip ? -1 : 1);
+    _d2.normalize();
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const hk = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const nB = _d3.copy(A).addScaledVector(_d1, a).addScaledVector(_d2, hk);
+    // Thigh: old knee direction → new.
+    _q.setFromUnitVectors(_v.subVectors(B, A).normalize(), _w3.subVectors(nB, A).normalize());
+    const thighW = _q3.copy(_q).multiply(_R.thigh);
+    // Calf: its direction after the thigh turned → towards the target.
+    const calfW0 = _q4.copy(_q).multiply(_R.calf);
+    _v.subVectors(C, B).applyQuaternion(_q).normalize();
+    _q2.setFromUnitVectors(_v, _w3.subVectors(t, nB).normalize());
+    const calfW = _q5.copy(_q2).multiply(calfW0);
+    bones[L.thigh].quaternion.copy(_q.copy(_R.par).invert().multiply(thighW));
+    bones[L.calf].quaternion.copy(_q.copy(thighW).invert().multiply(calfW));
+    // The foot keeps its own orientation.
+    bones[L.foot].quaternion.copy(_q.copy(calfW).invert().multiply(_R.foot));
   }
 
   // Start a clip (cross-fading from the one playing).
@@ -420,7 +576,9 @@ export class AvatarRig {
       const cA = clipFor(tpl, `${S}_${gA.name}`), cB = clipFor(tpl, `${S}_${gB.name}`);
       if (!cA || !cB) return false;
       const sA = gA[S] * cA.duration, sB = gB[S] * cB.duration;
-      this.phase = (this.phase + (dt * sp) / (sA + (sB - sA) * w)) % 1;
+      // Walking backwards (strafing while aiming): the cycle runs in reverse.
+      const back = Math.abs(h.strafeYaw || 0) > 1.92 ? -1 : 1;
+      this.phase = (this.phase + back * (dt * sp) / (sA + (sB - sA) * w) + 1) % 1;
       for (const g of GAITS) {
         const c = clipFor(tpl, `${S}_${g.name}`);
         if (!c) continue;
@@ -472,6 +630,20 @@ export class AvatarRig {
       for (let i = 0; i < n; i++) if (mask[i]) F[i].copy(W[i]);
       if (mask[ri]) root.copy(this.procRoot);
     }
+    // Strafing: the hips and legs turn towards the travel direction (or
+    // away from it when walking backwards), the aiming upper body does not.
+    const sy = m.base === 'loco' && m.proc === 'upper' ? h.strafeYaw || 0 : 0;
+    let legYaw = Math.abs(sy) > 1.92 ? sy - Math.sign(sy) * Math.PI : sy;
+    legYaw = Math.max(-1.25, Math.min(1.25, legYaw));
+    this.legYaw += (legYaw - this.legYaw) * Math.min(1, this.dtLast * 10);
+    const yawed = Math.abs(this.legYaw) > 0.01 && mask && !mask[ri];
+    if (yawed) {
+      _yaw.setFromAxisAngle(_up, this.legYaw);
+      // The whole captured body turns (the masked upper part keeps its own
+      // character-space rotations).
+      for (let i = 0; i < n; i++) if (!mask[i]) F[i].premultiply(_yaw);
+      bones[ri].quaternion.copy(_q2.copy(tpl.rootParentQ).invert().multiply(F[ri]));
+    }
     // A glance at the player: the head (and a little the neck) turn.
     const look = h.lookY || 0;
     const hi = tpl.headIndex ?? (tpl.headIndex = info.findIndex((i) => i.name === 'Bip01_Head'));
@@ -479,13 +651,13 @@ export class AvatarRig {
     const turn = Math.abs(look) > 0.01 && !(mask && hi >= 0 && mask[hi]);
     if (turn && ni >= 0) F[ni].premultiply(_yaw.setFromAxisAngle(_up, look * 0.3));
     if (turn && hi >= 0) F[hi].premultiply(_yaw.setFromAxisAngle(_up, look * (ni >= 0 ? 0.7 : 1)));
-    if (mask || turn) {
+    if (mask || turn || yawed) {
       for (let i = 0; i < n; i++) {
         const par = info[i].parent;
-        const own = (mask && mask[i]) || (turn && (i === hi || i === ni));
+        const own = (mask && mask[i]) || (turn && (i === hi || i === ni)) || (yawed && i === ri);
         // Seam: below a part that changed hands, or beside the turned head
         // under the neck (the shoulders), keep the captured rotation.
-        const seam = par >= 0 && ((mask && mask[par] && !mask[i]) || (turn && par === ni));
+        const seam = par >= 0 && ((mask && mask[par] && !mask[i]) || (turn && par === ni) || (yawed && par === ri && !mask[i]));
         if (!own && !seam) continue;
         const pw = info[i].parent >= 0 ? F[info[i].parent] : tpl.rootParentQ;
         bones[i].quaternion.copy(_q2.copy(pw).invert().multiply(F[i]));

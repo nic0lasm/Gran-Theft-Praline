@@ -436,6 +436,21 @@ export class Humanoid {
     root.traverse((m) => { if (m.userData.procBody) this.procMeshes.push(m); });
   }
 
+  // A blow: the upper body is jolted the way the force goes (nx, nz world
+  // direction, k 0..1), and springs back; facing: the body's heading.
+  flinch(nx, nz, k, part = 'chest', facing = 0) {
+    const c = Math.cos(facing), sn = Math.sin(facing);
+    this.hit = { t: 0, lx: nx * c - nz * sn, lz: nx * sn + nz * c, k: Math.min(1.2, k), part };
+  }
+
+  // How strong the flinch is now (fast in, slow out).
+  hitAmount() {
+    const h = this.hit;
+    if (!h) return 0;
+    const t = h.t;
+    return h.k * (t < 0.06 ? t / 0.06 : Math.exp(-(t - 0.06) * 6));
+  }
+
   // Keep the avatar on while something else poses the rig (a ragdoll).
   touch() { if (this.avatarName) updateAvatar(this); }
 
@@ -475,6 +490,8 @@ export class Humanoid {
   animate(dt, speed, state, punchT = 0) {
     // Read by the avatar (motion capture clips): what the game plays now.
     this.animState = state; this.animSpeed = speed; this.animClock = (this.animClock || 0) + dt;
+    if (this.hit && (this.hit.t += dt) > 0.8) this.hit = null;
+    if (this.land && (this.land.t += dt) > 0.45) this.land = null;
     const run = speed > 3.2;
     this.phase += dt * (run ? 11 : 7.5) * Math.min(1.4, Math.max(speed, 0.0) / (run ? 5.5 : 1.5));
     this.breath += dt * 1.6;
@@ -498,7 +515,7 @@ export class Humanoid {
     this.head.rotation.y = s * amp * 0.06;
     this.head.rotation.x = 0;
     this.torso.scale.y = 1 + (amp ? 0 : Math.sin(this.breath) * 0.006);
-    this.torso.rotation.x = 0;
+    this.torso.rotation.x = 0; this.torso.rotation.z = 0;
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
@@ -572,6 +589,14 @@ export class Humanoid {
       al = ar = Math.PI * 0.95; alz = 0.35; arz = -0.35; el = er = -0.2 - k * 1.6;
       this.hips.position.y = 0.95 + k * 0.45;
       this.legL.rotation.x = this.legR.rotation.x = 0.1; this.kneeL.rotation.x = this.kneeR.rotation.x = 0.6;
+    }
+    if (state === 'jump') {
+      // In the air: one knee drawn up, the other leg trailing, arms out for balance.
+      this.legL.rotation.x = -0.85; this.kneeL.rotation.x = 1.25;
+      this.legR.rotation.x = 0.3; this.kneeR.rotation.x = 0.7;
+      this.hips.rotation.x = 0.1; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.hips.position.y = 0.95;
+      al = -0.75; alz = 0.45; el = -0.6; ar = 0.35; arz = -0.4; er = -0.5;
     }
     if (state === 'drive') {
       // Seated at the wheel: legs forward, hands on the rim, turning with it.
@@ -666,6 +691,12 @@ export class Humanoid {
         al = -0.3; alz = 0.1; el = -1.0;
         this.umbrella.rotation.x = -this.hips.rotation.x;
       } else this.umbrella.visible = false;
+    }
+    const fk = this.hitAmount();
+    if (fk > 0.001) {
+      // The simple body takes the flinch on the torso and head.
+      this.torso.rotation.x += this.hit.lz * fk * 0.35; this.torso.rotation.z -= this.hit.lx * fk * 0.35;
+      this.head.rotation.x += this.hit.lz * fk * 0.25;
     }
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;

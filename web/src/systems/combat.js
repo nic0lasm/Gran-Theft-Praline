@@ -202,7 +202,7 @@ export class CombatSystem {
   // Called first thing each update: wheel input, slow motion, scope.
   preUpdate() {
     const g = this.game, input = g.input, pl = g.player;
-    const can = !(g.phone && (g.phone.open || g.phone.camera)) && !g.hud.shopOpen && !g.hud.mapOpen && !pl.dead && !(g.attractions && g.attractions.riding);
+    const can = !(g.phone && (g.phone.open || g.phone.camera)) && !g.hud.shopOpen && !g.hud.mapOpen && !pl.dead && !pl.rag && !pl.getup && !(g.attractions && g.attractions.riding);
     const want = can && (input.key('Tab') || input.key('pad:KeyQwheel'));
     if (want && !this.wheelOpen) this.openWheel();
     else if (!want && this.wheelOpen) this.closeWheel(true);

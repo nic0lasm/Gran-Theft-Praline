@@ -10,6 +10,7 @@
 // copies as usual.
 
 import * as THREE from 'three';
+import { ActiveRagdoll } from './activeRagdoll.js';
 
 // Point indices.
 const PEL = 0, CHE = 1, HEA = 2, SHL = 3, SHR = 4, ELL = 5, ELR = 6, HAL = 7, HAR = 8;
@@ -216,9 +217,22 @@ export class Ragdoll {
     aim(h.head, false, CHE, HEA, UP);
   }
 
-  // Where to stand up, and facing which way (along the body, head end).
+  // Where to stand up, and how the body lies.
   getUp() {
     const p = this.p;
-    return { x: (p[FOL].x + p[FOR].x) / 2, z: (p[FOL].z + p[FOR].z) / 2, heading: Math.atan2(p[HEA].x - p[PEL].x, p[HEA].z - p[PEL].z), faceUp: _a.subVectors(p[SHR], p[SHL]).cross(_b.subVectors(p[CHE], p[PEL])).y > 0 };
+    return { x: (p[FOL].x + p[FOR].x) / 2, z: (p[FOL].z + p[FOR].z) / 2, head: p[HEA].clone(), pelvis: p[PEL].clone(), faceUp: _a.subVectors(p[SHR], p[SHL]).cross(_b.subVectors(p[CHE], p[PEL])).y > 0 };
   }
+
+  hit() {}
+  dispose() {}
+}
+
+// A body for a fall: the physical one (Jolt) once loaded, else the points.
+// opts.alive: a conscious person, who tries to break the fall.
+export function makeRagdoll(game, h, v, spin, ground = 0, opts = {}) {
+  const w = game.bodies;
+  if (w && w.ready) {
+    try { return new ActiveRagdoll(w, h, v, spin, ground, opts); } catch (e) { console.warn('ragdoll', e); }
+  }
+  return new Ragdoll(h, game.grid, v, spin, ground);
 }

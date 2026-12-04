@@ -7,7 +7,9 @@ import { Grid, T } from '../world/grid.js';
 import { WATER_Y, WALL_IN, WALL_OUT } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
-import { Ragdoll } from '../systems/ragdoll.js';
+import { makeRagdoll } from '../systems/ragdoll.js';
+import { stepMotion, leanPose } from './locomotion.js';
+import { GetUp } from '../systems/getup.js';
 
 export class Player {
   constructor(game, x, z) {
@@ -66,6 +68,10 @@ export class Player {
     }
     this.health -= amount;
     this.hurtFlash = 0.35;
+    // The body takes the blow.
+    const d = this.hitDir;
+    if (d) { const l = Math.hypot(d.x, d.z) || 1; this.h.flinch(d.x / l, d.z / l, Math.min(1, 0.3 + amount / 25), this.hitY > 1.55 ? 'head' : 'chest', this.heading); }
+    this.hitDir = null;
     if (this.health <= 0) { this.health = 0; this.game.wasted(); }
   }
 
@@ -118,7 +124,9 @@ export class Player {
       this.x = v.x + px * c - pz * s;
       this.z = v.z + px * s + pz * c;
       // Hit by a moving car.
-      if (v.speed > 4 && v !== this.vehicle) {
+      if (v.speed > 4 && v !== this.vehicle && !(this.carHitT > 0)) {
+        this.carHitT = 0.5; // one blow per impact, not one per frame of contact
+        if (v.speed > 7) this.knockDown({ x: 0, y: 0, z: 0 }, 0, { vx: v.vx, vz: v.vz });
         this.hurt(v.speed * 2.2);
         this.x += v.vx * 0.06; this.z += v.vz * 0.06;
         this.game.audio.punch();
@@ -224,14 +232,54 @@ export class Player {
 
   // Killed on foot: a ragdoll from the current pose, carried on by the run.
   startRag() {
+    if (this.rag) { this.rag.alive = false; return; }
+    this.getup = null;
     if (this.swim || this.dive || this.climb || this.vehicle) return;
     const a = Math.random() * Math.PI * 2;
-    this.rag = new Ragdoll(this.h, this.game.grid, { x: (this.vx || 0) * 0.8 + Math.sin(a) * 0.9, y: 0.3, z: (this.vz || 0) * 0.8 + Math.cos(a) * 0.9 }, 1.5 + Math.random() * 2, this.y || 0);
+    this.rag = makeRagdoll(this.game, this.h, { x: (this.vx || 0) * 0.8 + Math.sin(a) * 0.9, y: 0.3, z: (this.vz || 0) * 0.8 + Math.cos(a) * 0.9 }, 1.5 + Math.random() * 2, this.y || 0, { alive: false });
+  }
+
+  // Knocked over alive (a car, a blast): an active fall, then back up.
+  knockDown(v, spin = 1, car = null) {
+    if (this.rag || this.vehicle || this.swim || this.dive || this.climb || !(this.game.bodies && this.game.bodies.ready)) return false;
+    if (this.game.cover.active) this.game.cover.leave();
+    this.getup = null;
+    this.rag = makeRagdoll(this.game, this.h, v, spin, this.y || 0, { alive: true });
+    if (car && this.rag.struck) this.rag.struck(car.vx, car.vz);
+    return true;
   }
 
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.carHitT = Math.max(0, (this.carHitT || 0) - dt);
+    if (!this.dead && this.rag) {
+      // Down: the body is the ragdoll's until it settles, then the player gets up.
+      this.rag.update(dt);
+      this.x = this.rag.x; this.z = this.rag.z;
+      this.h.animState = 'ragdoll';
+      this.h.touch();
+      this.vx = this.vz = this.speed = 0;
+      if (this.rag.asleep) {
+        const u = this.rag.getUp();
+        this.rag.dispose();
+        this.rag = null;
+        this.getup = new GetUp(this.h, u, this.y || 0);
+        this.x = this.getup.x; this.z = this.getup.z; this.heading = this.getup.heading;
+      }
+      return;
+    }
+    if (!this.dead && this.getup) {
+      const done = this.getup.update(dt);
+      this.h.animState = 'getup'; this.h.animSpeed = 0; this.h.animClock = (this.h.animClock || 0) + dt;
+      this.h.touch();
+      if (done) {
+        this.getup = null;
+        this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+        leanPose(this.h.root, this.heading, null);
+      }
+      return;
+    }
     this.traboule = Math.max(0, this.traboule - dt);
     this.hidden = this.traboule > 3;
     if (this.dead) {
@@ -338,7 +386,7 @@ export class Player {
       this.h.gun.visible = false;
       this.h.animate(dt, this.busySpeed || 0, this.busyAnim || 'work');
       this.h.root.position.set(this.x, this.busyY || 0, this.z);
-      this.h.root.rotation.y = this.heading;
+      leanPose(this.h.root, this.heading, null);
       return;
     }
     const ax = input.axis();
@@ -367,20 +415,9 @@ export class Player {
     // Running shoes bought at Courir: a little faster everywhere.
     if (g.stats.sneakers && ml > 0.1 && !aiming && !photo) target += sprint ? 0.6 : 0.25;
     this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) : dt * 0.2), 0, 1);
-    const accel = this.y > 0.01 ? 3 : 14;
-    this.vx = lerp(this.vx, mx * target, Math.min(1, accel * dt));
-    this.vz = lerp(this.vz, mz * target, Math.min(1, accel * dt));
-    this.speed = Math.hypot(this.vx, this.vz);
-    if (photo) {
-      // Photo: face where the lens looks. Selfie: face the lens.
-      this.heading = dampAngle(this.heading, camYaw + (photo.selfie ? 0 : Math.PI), 14, dt);
-    } else if (aiming || this.shotT > 0) {
-      this.heading = dampAngle(this.heading, camYaw + Math.PI, 20, dt);
-    } else if (this.speed > 0.3) {
-      this.heading = dampAngle(this.heading, Math.atan2(this.vx, this.vz), 12, dt);
-    }
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
+    const strafe = aiming || photo || this.shotT > 0;
+    const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
+    stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
     // Jump.
     if (input.hit('Space') && this.y <= 0.001) {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
@@ -389,9 +426,25 @@ export class Player {
     }
     this.vy -= 15 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
-    if (this.y <= 0) this.vy = 0;
+    if (this.y <= 0) {
+      // Touchdown: the legs absorb it.
+      if (this.vy < -2) this.h.land = { t: 0, k: clamp(-this.vy / 7, 0.35, 1) };
+      this.vy = 0;
     }
+    }
+    const preX = this.x, preZ = this.z;
     this.collide();
+    if (!inCover && this.speed > 0.01 && dt > 0) {
+      // Pushed back by a wall or a car: the momentum goes into it, no
+      // running on the spot against a facade.
+      const ux = this.vx / this.speed, uz = this.vz / this.speed;
+      const back = -((this.x - preX) * ux + (this.z - preZ) * uz) / dt;
+      if (back > 0.05) {
+        this.speed = Math.max(0, this.speed - back);
+        this.vx = ux * this.speed; this.vz = uz * this.speed;
+      }
+    }
+    if (inCover) this.lean = null;
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
     // Weapons (or throw what you are carrying).
@@ -430,9 +483,12 @@ export class Player {
     if (aiming) anim = 'aim';
     if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
+    this.h.air = this.y > 0.03;
+    if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
+    this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
     this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
     this.h.root.position.set(this.x, this.y, this.z);
-    this.h.root.rotation.y = this.heading;
+    leanPose(this.h.root, this.heading, this.lean);
   }
 }
 

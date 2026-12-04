@@ -2,11 +2,13 @@
 // Cops on foot are pedestrians too, driven by the police system.
 
 import * as THREE from 'three';
-import { Ragdoll } from './ragdoll.js';
+import { makeRagdoll } from './ragdoll.js';
+import { GetUp } from './getup.js';
 import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
+import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 export const CALM = new Set(['wander', 'idle', 'watch', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
@@ -40,6 +42,11 @@ export function crossingsNear(game, x, z) {
 
 let nextId = 1;
 
+// Body part (active ragdoll index) at a height above the feet.
+function partAt(y = 1.2) {
+  return y > 1.55 ? 2 : y > 1.0 ? 1 : y > 0.75 ? 0 : y > 0.45 ? (rand() < 0.5 ? 7 : 9) : (rand() < 0.5 ? 8 : 10);
+}
+
 export class Ped {
   constructor(game, x, z, opts = {}) {
     this.id = nextId++;
@@ -50,6 +57,9 @@ export class Ped {
     this.x = x; this.z = z;
     this.heading = rand() * Math.PI * 2;
     this.speed = 0;
+    // What the body does, lagging what the mind wants: the facing turns at
+    // a limited rate and the pace builds up and dies down over a stride.
+    this.vh = this.heading; this.vs = 0; this.lean = null;
     this.health = this.cop ? 120 : 60;
     this.state = 'wander';
     this.timer = rand.range(2, 6);
@@ -80,12 +90,13 @@ export class Ped {
     if (r.parent !== this.game.scene) this.game.scene.add(r);
     r.visible = true;
     r.rotation.order = 'YXZ';
-    if (this.rag) return; // the ragdoll places the body
-    r.rotation.set(0, this.heading, 0);
+    if (this.rag || this.getup) return; // the ragdoll (or getting up) places the body
+    leanPose(r, this.vh ?? this.heading, this.lean);
     r.position.set(this.x, 0, this.z);
   }
 
   remove() {
+    if (this.rag) { this.rag.dispose(); this.rag = null; }
     this.releaseActivity();
     this.h.root.removeFromParent();
     this.h.dispose();
@@ -93,12 +104,33 @@ export class Ped {
   }
 
   damage(amount, from = null, kind = 'bullet') {
-    if (this.dead) return;
+    const d = this.hitDir;
+    this.hitDir = null;
+    if (this.dead) {
+      // Shots into a body on the ground still move it.
+      if (d && this.rag && this.rag.physical) this.rag.hit(partAt(this.hitY), d.x * 45, 5, d.z * 45);
+      return;
+    }
     this.health -= amount;
     const g = this.game;
+    if (d && this.health > 0) {
+      // Hit reaction: the blow jolts the body and pushes it back a step;
+      // a heavy one (or a leg shot at a run) knocks the person over.
+      const l = Math.hypot(d.x, d.z) || 1, nx = d.x / l, nz = d.z / l;
+      const y = this.hitY ?? 1.2, part = y > 1.55 ? 'head' : y < 0.85 ? 'legs' : 'chest';
+      const k = Math.min(1, (this.hitDmg || amount) / 30);
+      if (!this.rag && !this.getup && !this.inVehicle && (k > 0.85 && rand() < 0.6 || part === 'legs' && this.vs > 3 && rand() < 0.5)) {
+        this.fly = { vx: nx * (1.5 + 2 * k), vz: nz * (1.5 + 2 * k), vy: 0.3, spin: part === 'legs' ? 4 : 1 };
+      } else if (this.rag && this.rag.physical) this.rag.hit(partAt(y), nx * 60 * k, 0, nz * 60 * k);
+      else {
+        this.h.flinch(nx, nz, 0.45 + 0.55 * k, part, this.vh ?? this.heading);
+        this.shove = { x: nx * (0.8 + 1.5 * k), z: nz * (0.8 + 1.5 * k) };
+      }
+    }
     if (from === 'player') {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
     }
+    if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
     if (this.health <= 0) this.die(from);
     else if (this.brain) this.hurtBy = from;
     else if (!this.cop) {
@@ -123,11 +155,20 @@ export class Ped {
       if (rand() < (this.cop ? 0.7 : 0.45)) g.pickups.dropCash(this.x, this.z, this.cop ? 0 : rand.int(10, 80), this.cop ? 'pistol' : null);
     }
     // The body falls for real: pushed away from the shooter, tipping over.
+    if (this.rag) this.rag.alive = false;
+    this.getup = null;
     if (!this.inVehicle && !this.rag) {
-      const g = this.game, pl = g.player;
+      const g = this.game, pl = g.player, hd = this.lastHit;
       let dx = this.x - pl.x, dz = this.z - pl.z, d = Math.hypot(dx, dz);
-      if (from !== 'player' || d < 0.01) { const a = rand() * Math.PI * 2; dx = Math.sin(a); dz = Math.cos(a); d = 1; }
-      this.startRag(dx / d * 1.4, 0.4, dz / d * 1.4, 1.5 + rand() * 1.5);
+      if (hd) { dx = hd.x; dz = hd.z; d = Math.hypot(dx, dz) || 1; }
+      else if (from !== 'player' || d < 0.01) { const a = rand() * Math.PI * 2; dx = Math.sin(a); dz = Math.cos(a); d = 1; }
+      // Carried by the stride, pushed by the shot; the physical body gets
+      // the bullet where it struck and crumples by itself.
+      const phys = g.bodies && g.bodies.ready;
+      const run = this.vs || 0, fx = Math.sin(this.vh ?? this.heading) * run, fz = Math.cos(this.vh ?? this.heading) * run;
+      const push = phys ? 0.6 : 1.4;
+      this.startRag(fx * 0.8 + dx / d * push, phys ? 0 : 0.4, fz * 0.8 + dz / d * push, phys ? 0.3 + rand() * 0.6 : 1.5 + rand() * 1.5);
+      if (phys && this.rag && this.rag.physical && hd) this.rag.hit(partAt(this.lastHitY), dx / d * 70, 0, dz / d * 70);
     }
     this.game.events.emit('pedDied', this);
   }
@@ -136,7 +177,8 @@ export class Ped {
     this.h.setUmbrella(false);
     this.h.gun.visible = false;
     this.releaseActivity();
-    this.rag = new Ragdoll(this.h, this.game.grid, { x: vx, y: vy, z: vz }, spin, 0);
+    this.getup = null;
+    this.rag = makeRagdoll(this.game, this.h, { x: vx, y: vy, z: vz }, spin, 0, { alive: !this.dead });
   }
 
   // Ragdoll: thrown, fallen, lying. The living get up once it settles.
@@ -145,6 +187,7 @@ export class Ped {
     if (f) {
       if (this.rag) this.rag.kick({ x: f.vx, y: f.vy, z: f.vz }, f.spin);
       else this.startRag(f.vx, f.vy, f.vz, f.spin);
+      if (f.car && this.rag.struck) this.rag.struck(f.car.vx, f.car.vz);
       this.fly = null;
     }
     const r = this.rag;
@@ -154,22 +197,37 @@ export class Ped {
     this.h.touch();
     if (this.dead) { this.deadTime += dt; return; }
     if (r.asleep) {
-      // Get up from where the feet are, the head end behind.
+      // Get up, from the way the body lies.
       const u = r.getUp();
+      r.dispose();
       this.rag = null;
-      this.x = u.x; this.z = u.z;
-      this.heading = Math.atan2(u.x - r.p[2].x, u.z - r.p[2].z);
-      this.h.fall = 1;
-      this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10;
-      this.sync();
+      this.getup = new GetUp(this.h, u, 0);
+      this.x = this.getup.x; this.z = this.getup.z;
+      this.heading = this.vh = this.getup.heading;
+      this.vs = 0;
     }
+  }
+
+  updateGetUp(dt) {
+    const gu = this.getup;
+    const done = gu.update(dt);
+    this.h.animState = 'getup'; this.h.animSpeed = 0; this.h.animClock = (this.h.animClock || 0) + dt;
+    this.h.touch();
+    if (!done) return;
+    this.getup = null;
+    this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+    this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10;
+    this.sync();
   }
 
   // Simple movement with grid collision; returns false if blocked.
   move(dt, allowRoad = true) {
     const g = this.game.grid;
-    const nx = this.x + Math.sin(this.heading) * this.speed * dt;
-    const nz = this.z + Math.cos(this.heading) * this.speed * dt;
+    this.moved = true;
+    // Built-up pace, and slower while the body still faces away.
+    const sp = this.vs * Math.max(0.2, Math.cos(wrapAngle(this.heading - this.vh)));
+    const nx = this.x + Math.sin(this.heading) * sp * dt;
+    const nz = this.z + Math.cos(this.heading) * sp * dt;
     const t = g.type(nx, nz);
     const lookT = g.type(nx + Math.sin(this.heading) * 0.6, nz + Math.cos(this.heading) * 0.6);
     if (g.constructor.blocks(t) || g.constructor.blocks(lookT) || (!allowRoad && (lookT === T.ROAD))) return false;
@@ -207,15 +265,21 @@ export class Ped {
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
-    if (!this.fly) {
+    if (!this.fly && !(this.rag && this.rag.physical)) {
       for (const v of g.vehicles) {
-        if (v.speed < (this.dead ? 6 : 3.5) || !v.contains(this.x, this.z, 0.3)) continue;
+        if (v.speed < (this.dead ? 6 : 3.5)) continue;
+        // A physical body is made just before the bumper arrives, so the car
+        // itself throws it (onto the bonnet); the old body waits for contact.
+        const ahead = this.game.bodies && this.game.bodies.ready ? 0.04 : 0;
+        if (!v.contains(this.x - v.vx * ahead, this.z - v.vz * ahead, 0.3)) continue;
         const sp = v.speed;
         const fromPlayer = v === g.player.vehicle;
-        this.fly = {
-          vx: v.vx * 1.05 + rand.range(-1.5, 1.5), vz: v.vz * 1.05 + rand.range(-1.5, 1.5),
-          vy: 1.5 + sp * 0.17, spin: (rand() < 0.5 ? -1 : 1) * (3 + sp * 0.25),
-        };
+        this.fly = ahead
+          ? { vx: 0, vz: 0, vy: 0, spin: 0, car: { vx: v.vx, vz: v.vz } }
+          : {
+            vx: v.vx * 1.05 + rand.range(-1.5, 1.5), vz: v.vz * 1.05 + rand.range(-1.5, 1.5),
+            vy: 1.5 + sp * 0.17, spin: (rand() < 0.5 ? -1 : 1) * (3 + sp * 0.25),
+          };
         g.audio.punch();
         g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
         if (!this.dead) this.damage(sp * 9, fromPlayer ? 'player' : null, 'runover');
@@ -225,6 +289,7 @@ export class Ped {
       }
     }
     if (this.fly || this.rag) { this.updateRag(dt); return; }
+    if (this.getup) { this.updateGetUp(dt); return; }
     if (this.dead) {
       this.deadTime += dt;
       this.h.animate(dt, 0, 'dead');
@@ -243,6 +308,16 @@ export class Ped {
       anim = this.anim;
     }
     this.punchT = Math.max(0, this.punchT - dt);
+    if (this.shove) {
+      // Staggered: carried back a step or two, the feet catching up.
+      const sh = this.shove;
+      const nx = this.x + sh.x * dt, nz = this.z + sh.z * dt;
+      if (!g.grid.blocked(nx, nz)) { this.x = nx; this.z = nz; }
+      const k = Math.exp(-6 * dt);
+      sh.x *= k; sh.z *= k;
+      if (Math.hypot(sh.x, sh.z) < 0.1) this.shove = null;
+    }
+    this.gait(dt);
     if (!this.cop && !this.persistent && !this.dead) this.react(dt);
     if (!this.cop && !this.persistent) {
       // In the rain, most people open an umbrella; the others hurry.
@@ -250,7 +325,7 @@ export class Ped {
         (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
-    this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    this.h.animate(dt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);
@@ -262,6 +337,23 @@ export class Ped {
     this.h.head.rotation.y += this.lookY;
     this.h.lookY = this.lookY; // the avatar turns its head too (motion capture modes)
     this.sync();
+  }
+
+  // Pace and facing follow the wanted ones with some inertia; the body
+  // leans into turns.
+  gait(dt) {
+    const want = this.moved ? this.speed : 0;
+    this.moved = false;
+    const up = want > this.vs;
+    const a = up ? (want > 3 ? 7 : 4.5) : (this.vs > 3 ? 9 : 7);
+    this.vs = up ? Math.min(want, this.vs + a * dt) : Math.max(want, this.vs - a * dt);
+    const d = wrapAngle(this.heading - this.vh);
+    const rate = this.vs > 3 ? 5 : 7.5;
+    const step = clamp(d * 9 * dt, -rate * dt, rate * dt);
+    // Seated, teleported, or a turn of more than a half-turn on the spot: snap.
+    if (!this.gaitOn || this.state === 'sit' || Math.abs(d) > 3.05 && this.vs < 0.3) { this.vh = this.heading; this.gaitOn = true; }
+    else this.vh = wrapAngle(this.vh + step);
+    turnLean(this, dt, dt > 0 ? step / dt : 0, this.vs);
   }
 
   // Reactions to the player: bumps, near misses, greetings, the weather.
@@ -842,6 +934,57 @@ export class PedSystem {
     return null;
   }
 
+  // Bodies take room: people step apart instead of walking through each
+  // other, and the player shoulders through a crowd - at a run, people
+  // stumble aside; at a sprint, some go down.
+  jostle(dt) {
+    const g = this.game, pl = g.player;
+    const near = [];
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.rag || p.getup || p.managed || p.state === 'sit' || p.bench) continue;
+      if (Math.abs(p.x - pl.x) > 30 || Math.abs(p.z - pl.z) > 30) continue;
+      near.push(p);
+    }
+    const R = 0.56;
+    for (let i = 0; i < near.length; i++) {
+      const a = near[i];
+      for (let j = i + 1; j < near.length; j++) {
+        const b = near[j];
+        const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
+        if (d2 >= R * R || d2 < 1e-8) continue;
+        const d = Math.sqrt(d2), push = (R - d) * 0.5 * Math.min(1, dt * 12) / d;
+        a.x -= dx * push; a.z -= dz * push; b.x += dx * push; b.z += dz * push;
+      }
+    }
+    if (pl.dead || pl.vehicle || pl.busy) return;
+    for (const p of near) {
+      const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+      if (d >= 0.62 || d < 1e-6) continue;
+      const nx = dx / d, nz = dz / d;
+      // Mostly the passer-by gives way.
+      const o = 0.62 - d;
+      p.x += nx * o * 0.8; p.z += nz * o * 0.8;
+      pl.x -= nx * o * 0.2; pl.z -= nz * o * 0.2;
+      const closing = (pl.vx || 0) * nx + (pl.vz || 0) * nz;
+      if (closing < 3 || (p.bumpT || 0) > g.time) continue;
+      p.bumpT = g.time + 1.2;
+      const k = Math.min(1, closing / 7);
+      if (closing > 5.5 && !p.cop && rand() < 0.55) {
+        // Knocked over: an active fall, then back up.
+        p.fly = { vx: pl.vx * 0.55 + nx * 1.2, vz: pl.vz * 0.55 + nz * 1.2, vy: 0.8, spin: 1.5 };
+      } else {
+        p.h.flinch(nx, nz, 0.5 + 0.5 * k, 'chest', p.vh ?? p.heading);
+        p.shove = { x: nx * (1 + 2 * k), z: nz * (1 + 2 * k) };
+      }
+      // The player loses momentum and is jolted too.
+      pl.speed *= 0.55; pl.vx *= 0.55; pl.vz *= 0.55;
+      pl.h.flinch(-nx, -nz, 0.35 * k + 0.15, 'chest', pl.heading);
+      g.audio.punch && g.audio.punch();
+      if (g.speech) g.speech.say(p, 'bump', { cd: 4 });
+      if (!p.cop && !p.persistent && !p.brain && CALM.has(p.state)) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = 3; }
+    }
+  }
+
   // Threaten: pedestrians the player aims at raise their hands.
   aimedAt(p) {
     if (p.dead || p.cop) return;
@@ -902,6 +1045,7 @@ export class PedSystem {
       if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
       p.update(dt);
     }
+    this.jostle(dt);
     // Buses at a stop: those waiting there get on, one or two get off.
     this.busT = (this.busT || 0) - dt;
     if (this.busT <= 0) {

@@ -7,6 +7,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
 import { collideVehicles } from './entities/vehicle.js';
+import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
@@ -126,6 +127,7 @@ export class Game {
     this.cam.yaw = Math.atan2(this.spawnPoint.x - bc.x, this.spawnPoint.z - bc.z);
     this.speech = new SpeechSystem(this);
     this.peds = new PedSystem(this);
+    this.bodies = new BodyWorld(this);
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
@@ -314,6 +316,7 @@ export class Game {
         pl.dead = false;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
+        if (pl.rag) pl.rag.dispose();
         pl.rag = null;
         pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
@@ -492,6 +495,7 @@ export class Game {
       this.police.update(dt);
     }
     this.checkpoints.update(dt);
+    this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
     if (!this.interior) this.river.update(dt);
