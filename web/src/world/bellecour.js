@@ -464,7 +464,10 @@ export function buildBellecour(world) {
     const d = (o) => Math.hypot(o.x - f.x, o.z - f.z);
     const stop = stops.reduce((b, o) => (!b || d(o) < d(b) ? o : b), null);
     return buildBoard(world, f.x, f.z, f.ry, stop && d(stop) < 40 ? stop.name : 'Bellecour');
-  });
+  }).concat((world.sliceBoards || []).map((f) => {
+    if (g.type(f.x, f.z) !== T.ROAD) g.set(g.ix(f.x), g.iz(f.z), T.OBST);
+    return buildBoard(world, f.x, f.z, f.ry, f.name);
+  }));
   out.animated.push(...out.boards);
   out.street = street;
   out.kit = buildPublicKit(world, {

@@ -38,6 +38,7 @@ import sliceStreet from './sliceStreet.json';
 import osmSliceStreet from './osmSliceStreet.json';
 import { planVelov } from './bellecourStreet.js';
 import { buildJacobins, BASIN_R } from './jacobins.js';
+import { buildSliceMonuments } from './sliceMonuments.js';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
 // South of this line the slice keeps the game's own ground, trees and
@@ -264,6 +265,7 @@ export class World {
     onProgress('Platanes et lampadaires…');
     this.buildProps();
     this.buildJacobins();
+    this.sliceMonuments = buildSliceMonuments(this); // busts, the red slab, heritage panels
     this.sliceKit = this.planSliceKit(); // built with the square's (publicKit.js)
     this.buildBellecour();
     planLanes(this); // the real lanes and ways round the square
@@ -767,7 +769,7 @@ export class World {
     const clear = (x, z, r = 0) => doors.some((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < (2.5 + r) ** 2);
     const out = [];
     for (const it of [...sliceStreet.street, ...osmSliceStreet.street]) {
-      if (!this.inSlice(it.x, it.z)) continue;
+      if (!this.inSlice(it.x, it.z) || it.k === 'board') continue; // (boards: planSliceKit)
       if (it.k === 'camera') {
         const w = it.y ? this.wallAt(it.x, it.z, 2.5) : null;
         if (w) { out.push({ kind: 'camera', x: w.x, z: w.z, ry: w.ry, c: it.c || 1, wallY: Math.max(2.6, Math.min(it.y, w.top - 1)) }); continue; }
@@ -795,9 +797,13 @@ export class World {
   // of the motorbike bays and the delivery bays along their kerb, the sign
   // of each behind the kerb at the end the cars drive to (on the right of
   // the road), clear of the crossings; and the motorbike bays, for the
-  // traffic to park scooters in (world.motoBays, bellecour.js).
+  // traffic to park scooters in (world.motoBays, bellecour.js); the
+  // stops' passenger information boards, facing along the pavement, with
+  // the name of the nearest named stop (built with the square's,
+  // world.sliceBoards).
   planSliceKit() {
     this.sliceMotos = [];
+    this.sliceBoards = [];
     if (!this.sliceZone) return [];
     const g = this.grid, dr = this.distRoad, out = [];
     const road = (x, z) => g.type(x, z) === T.ROAD;
@@ -903,6 +909,13 @@ export class World {
       }
     }
     this.sliceMotos = [...(sliceStreet.motos || []), ...(osmSliceStreet.motos || [])].filter((m) => this.inSlice(m.x, m.z)).map((m) => ({ x: m.x, z: m.z }));
+    const stops = sliceStreet.street.filter((s) => s.name && (s.k === 'shelter' || s.k === 'stop'));
+    for (const it of osmSliceStreet.street.filter((s) => s.k === 'board' && this.inSlice(s.x, s.z))) {
+      const p = this.footing(it.x, it.z);
+      if (!p) continue;
+      const d = (o) => Math.hypot(o.x - p.x, o.z - p.z), stop = stops.reduce((b, o) => (!b || d(o) < d(b) ? o : b), null);
+      this.sliceBoards.push({ x: p.x, z: p.z, ry: faceRoad(p.x, p.z), name: stop && d(stop) < 40 ? stop.name : 'Cordeliers' });
+    }
     return out;
   }
 

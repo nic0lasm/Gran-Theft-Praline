@@ -331,7 +331,9 @@ export function buildRealShops(world, doors = [], own = []) {
   const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc(), shut = new Acc(), awn = new Acc();
   for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
   // The buildings' own doors, numbers and street plates (entrances.js).
-  const plan = planEntrances(fronts, doors, bellecourOf(world));
+  // (the memorial plaques of the slice too, world.slicePlaques)
+  const square = bellecourOf(world);
+  const plan = planEntrances(fronts, doors, { ...square, memorials: [...(square.memorials || []), ...(world.slicePlaques || [])] });
   // Windows in the rest of the ground floor (groundWindows.js); the doors'
   // entry phones and meter boxes keep clear of them.
   const walls = world.reliefWalls();

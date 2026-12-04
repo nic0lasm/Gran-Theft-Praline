@@ -39,9 +39,13 @@ slice:
     cabinets, Morris columns, parking meters (vending machines ref H...),
     video surveillance cameras (3 m up or more; on a lamp post within a
     metre: lamp; against a wall: wall, with their height), the metro's dry
-    riser inlets, the TCL lifts down to the metro, and bins, hoops,
+    riser inlets, the TCL lifts down to the metro, the stops' passenger
+    information boards (their clocks), and bins, hoops,
     panels, glass bins and fountains the inventory misses (an item a few
-    metres from the inventory's own of the same kind is the same).
+    metres from the inventory's own of the same kind is the same);
+  - the monuments (OpenStreetMap): the busts (name, inscription), the
+    memorial plaques on the wall they are mapped against, the mark set in
+    the paving by one of them (Carnot's red slab), the heritage panels.
 
 Outputs (game frame, metres):
   web/src/world/sliceStreet.json (Licence Ouverte 2.0, Métropole de Lyon,
@@ -61,7 +65,10 @@ Outputs (game frame, metres):
     street (as above; cameras with c count, lamp 1, wall height y),
     crossings [{a, b}] (the kerbs of the marked crossings without lights),
     lifts [{x, z, ref, name}] (the TCL lifts), kit (aed, scooters, postbox,
-    as above), motos [{x, z}],
+    as above), motos [{x, z}], busts [{x, z, r facing, name, t
+    inscription, m material}], plaques [{t, m, x, z on the wall, nx, nz its
+    normal, r0, r1 the run of wall round it}], slabs [{x, z}], panels [{x,
+    z, name, t?, m?}],
     signals [{x, z, r the way of the cars it stops, n crossing, j 1 at a
     junction, l 1 on the left kerb of a one-way street}].
 
@@ -80,7 +87,10 @@ import numpy as np
 from PIL import Image
 
 from web_bellecour_place import delivery_hours
+from web_plates import read_walls, seg_foot
+from web_shops import GLB, ROOFS, read_survey_walls, wall_extent
 
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = '../../web/src/world/sliceStreet.json'
 OUT_OSM = '../../web/src/world/osmSliceStreet.json'
 # Real-city frame to the slice's frame (web_shops.py).
@@ -206,7 +216,7 @@ def main():
         ('mob', 'toilettes', 'toilet'), ('osm', 'toilettes', 'toilet'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
         ('osm', 'cameras', 'camera'), ('osm', 'distributeurs', 'meter'),
-        ('osm', 'colonnes_seches', 'riser'),
+        ('osm', 'colonnes_seches', 'riser'), ('osm', 'horloges', 'board'), ('osm', 'boites_a_livres', 'books'),
     ]
     street = {'mob': [], 'osm': []}
     kept = []
@@ -220,6 +230,10 @@ def main():
             k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
             # (of the vending machines, the parking meters: ref H...)
             if k == 'meter' and not (o.get('ref') or '').startswith('H'):
+                continue
+            # (of the clocks, those of the stops' realtime passenger
+            # information boards; the others are on walls)
+            if k == 'board' and not any(w in (o.get('support') or '') for w in ('realtime', 'departures_board')):
                 continue
             wall_y = 0
             if k == 'camera':
@@ -475,6 +489,63 @@ def main():
         if inside(x, zz, 2) and 'TCL' in (o.get('ref') or ''):
             lifts.append({'x': r2(x), 'z': r2(zz), 'ref': o['ref'], 'name': o.get('name') or ''})
 
+    # The monuments (OpenStreetMap): the busts on their pedestals (name,
+    # inscription, material, facing away from the building they stand
+    # before); the memorial plaques with their inscription on the wall
+    # within 2 m of them (snapped to it, with the run of wall round them,
+    # as the house numbers of web_plates.py; those mapped further into a
+    # building are in its courtyard or hall); a memorial node with nothing
+    # else on the pavement within 5 m of a plaque: the mark set in the
+    # paving where the event took place (Carnot's red slab, rue de la
+    # République); the heritage panels with a title (and their text where
+    # OpenStreetMap has it), not the fire hydrants' plates on sign posts.
+    walls = np.vstack([read_walls(os.path.join(ROOT, GLB)), read_survey_walls(os.path.join(ROOT, ROOFS))])
+
+    def wall_near(x, zz):
+        d, px, pz = seg_foot(walls, x, zz)
+        i = int(np.argmin(d))
+        return d[i], px[i], pz[i], walls[i, 4], walls[i, 5]
+
+    monuments = {'busts': [], 'plaques': [], 'slabs': [], 'panels': []}
+    for o in osm.get('oeuvres', []):
+        x, zz = game(o)
+        if not inside(x, zz, 2) or o.get('artwork_type') != 'bust' or ground_at(x, zz) == 'b':
+            continue
+        d, px, pz, nx, nz = wall_near(x, zz)
+        monuments['busts'].append({'x': r2(x), 'z': r2(zz), 'r': round(float(np.arctan2(nx, nz)), 3), 'name': o.get('name') or '',
+                                   't': o.get('inscription') or '', 'm': o.get('material') or 'stone'})
+    bare = []
+    for o in osm.get('memoriaux', []):
+        x, zz = game(o)
+        if not inside(x, zz, 2):
+            continue
+        if not o.get('inscription'):
+            if not set(o) - {'x', 'z', 'y', 'osm', 'ry'} and ground_at(x, zz) == 'w':
+                bare.append((x, zz))
+            continue
+        d, px, pz, nx, nz = wall_near(x, zz)
+        if d > 2:
+            continue
+        r0, r1 = wall_extent(walls, px, pz, nx, nz)
+        monuments['plaques'].append({'t': o['inscription'], 'm': o.get('material') or 'stone', 'x': r2(px), 'z': r2(pz),
+                                     'nx': round(float(nx), 3), 'nz': round(float(nz), 3), 'r0': r2(r0), 'r1': r2(r1)})
+    for x, zz in bare:
+        if any(np.hypot(x - p['x'], zz - p['z']) < 5 for p in monuments['plaques']):
+            monuments['slabs'].append({'x': r2(x), 'z': r2(zz)})
+    for o in osm.get('information_touristique', []):
+        x, zz = game(o)
+        if not inside(x, zz, 2) or not o.get('name') or 'traffic_sign' in (o.get('support') or ''):
+            continue
+        d, px, pz, nx, nz = wall_near(x, zz)
+        if o.get('support') in ('wall', 'building') and d > 2:
+            continue
+        pn = {'x': r2(x), 'z': r2(zz), 'name': o['name'].strip()}
+        if o.get('inscription'):
+            pn['t'] = o['inscription']
+        if o.get('material'):
+            pn['m'] = o['material']
+        monuments['panels'].append(pn)
+
     benches = []
     for o in osm.get('bancs', []):
         x, zz = game(o)
@@ -502,7 +573,7 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'], 'signals': signals,
-            'crossings': crossings, 'lifts': lifts, 'kit': kit['osm'], 'motos': motos['osm'],
+            'crossings': crossings, 'lifts': lifts, 'kit': kit['osm'], 'motos': motos['osm'], **monuments,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     kinds = {}
@@ -511,7 +582,8 @@ def main():
             kinds[it['k']] = kinds.get(it['k'], 0) + 1
     print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
           f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
-          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights, {len(metro)} metro wells, {len(lifts)} TCL lifts, {len(motos['mob']) + len(motos['osm'])} motorbike bays\nstreet {kinds}\nkit {[(k, sum(1 for lst in kit.values() for it in lst if it['k'] == k)) for k in dict.fromkeys(kk for _, _, kk in KIT)]}\n-> {args.out}, {args.osm}')
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights, {len(metro)} metro wells, {len(lifts)} TCL lifts, {len(motos['mob']) + len(motos['osm'])} motorbike bays\n'
+          f'monuments {[(k, len(v)) for k, v in monuments.items()]}\nstreet {kinds}\nkit {[(k, sum(1 for lst in kit.values() for it in lst if it['k'] == k)) for k in dict.fromkeys(kk for _, _, kk in KIT)]}\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

@@ -27,6 +27,7 @@ const MEMORIAL = {
   stone: { w: 0.78, h: 0.56, t: 0.03, edge: '#d9d2c4', bg: '#ece7dc', ink: '#2b2723', vein: 'rgba(120,110,95,0.10)', font: SERIF },
   wood: { w: 0.72, h: 0.5, t: 0.025, edge: '#4a2f1a', bg: '#6a4426', ink: '#d9b45c', grain: true, font: SERIF },
   metal: { w: 0.56, h: 0.74, t: 0.008, edge: '#2a2d31', bg: '#30353a', ink: '#ece8dc', font: SANS },
+  marble: { w: 0.9, h: 0.6, t: 0.03, edge: '#e4e1da', bg: '#f0eee9', ink: '#1f1e1c', vein: 'rgba(105,108,115,0.13)', font: SERIF },
 };
 const PLATE_H = 0.3, PLATE_Y = 4.33; // street plates on the string course
 const ENAMEL = '#1d3d73';
@@ -86,9 +87,9 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
       numbers.push({ ...at(Math.max(lo + 0.15, Math.min(hi - 0.15, 0)), NUM_Y, 0.012), n: p.n });
     }
   }
-  // The memorial plaques (place Bellecour): at eye level on the nearest
-  // stretch of bare wall wide enough, clear of the shops, the doors and the
-  // numbers; one on its post stands a step out from the wall.
+  // The memorial plaques (place Bellecour and the slice): at eye level on
+  // the nearest stretch of bare wall wide enough, clear of the shops, the
+  // doors and the numbers; one on its post stands a step out from the wall.
   const memorials = [];
   for (const p of extra.memorials || []) {
     const tx = p.nz, tz = -p.nx;
