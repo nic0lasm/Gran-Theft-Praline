@@ -87,7 +87,9 @@ function twigTexture() {
   const shoot = (px, py, a, len, w, depth) => {
     const nSeg = 2 + (r() < 0.5 ? 1 : 0);
     let cx = px, cy = py;
-    x.strokeStyle = `hsl(${26 + r() * 8}, ${8 + r() * 6}%, ${28 + depth * 5 + r() * 6}%)`;
+    // (Dark grey-brown, the fine ends hardly lighter: a bare crown reads as
+    // a dark lace against the sky, not a pale haze.)
+    x.strokeStyle = `hsl(${26 + r() * 8}, ${8 + r() * 6}%, ${22 + depth * 2 + r() * 5}%)`;
     x.lineWidth = w;
     x.beginPath(); x.moveTo(cx, cy);
     for (let k = 0; k < nSeg; k++) {
@@ -119,33 +121,47 @@ function twigTexture() {
   // boosted copy, which would thicken the twigs into blots level after
   // level), then its alpha scaled until it covers a little less than the
   // full level: far crowns thin out into a haze, as real ones do.
-  const levels = [c];
+  // The levels go up as raw pixels, the faint ones in the twigs' own
+  // grey-brown: a canvas keeps no colour under a near-zero alpha (it
+  // comes back black or white), which blending (alpha to coverage) shows.
+  const raw = (cx, s, k = 1) => {
+    const d = cx.getImageData(0, 0, s, s).data, out = new Uint8Array(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      for (let i = y * s * 4, o = (s - 1 - y) * s * 4, e = i + s * 4; i < e; i += 4, o += 4) {
+        const a = d[i + 3], faint = a < 96;
+        out[o] = faint ? 68 : d[i]; out[o + 1] = faint ? 61 : d[i + 1]; out[o + 2] = faint ? 55 : d[i + 2];
+        out[o + 3] = Math.min(255, a * k);
+      }
+    }
+    return { data: out, width: s, height: s };
+  };
   const cover = (data, k) => { let n = 0; for (let i = 3; i < data.length; i += 4) if (data[i] * k > 115) n++; return n / (data.length / 4); };
   const c0 = cover(x.getImageData(0, 0, S, S).data, 1);
+  const levels = [raw(x, S)];
   let plain = c, lv = 0;
   for (let s = S / 2; s >= 1; s /= 2) {
     lv++;
     const l = canvas(s, s), lx = l.getContext('2d');
     lx.imageSmoothingQuality = 'high';
     lx.drawImage(plain, 0, 0, s, s);
-    const keep = canvas(s, s);
-    keep.getContext('2d').drawImage(l, 0, 0);
-    plain = keep;
+    plain = l;
+    let hi = 1;
     if (s >= 4) {
-      const img = lx.getImageData(0, 0, s, s), d = img.data, aim = c0 * Math.pow(0.97, lv);
-      let lo = 1, hi = 8;
+      const d = lx.getImageData(0, 0, s, s).data, aim = c0 * Math.pow(0.97, lv);
+      let lo = 1;
+      hi = 8;
       for (let it = 0; it < 12; it++) { const k = (lo + hi) / 2; if (cover(d, k) < aim) lo = k; else hi = k; }
-      for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] * hi);
-      lx.putImageData(img, 0, 0);
     }
-    levels.push(l);
+    levels.push(raw(lx, s, hi));
   }
-  const t = new THREE.CanvasTexture(c);
+  const t = new THREE.DataTexture(levels[0].data, S, S, THREE.RGBAFormat);
   t.mipmaps = levels;
   t.generateMipmaps = false;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  t.needsUpdate = true;
   return t;
 }
 
@@ -542,7 +558,10 @@ export function treeKit() {
   // Leaves and, in winter, bare twigs: the same cards and shader; only the
   // leaves glow when the sun is behind them (uLeafGlow).
   const foliageMat = new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
-  const twigMat = new THREE.MeshStandardMaterial({ map: twigTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
+  // (Alpha to coverage: on the multisampled target a twig finer than a
+  // pixel covers a share of its samples instead of breaking into dots;
+  // the shadows keep a plain cut.)
+  const twigMat = new THREE.MeshStandardMaterial({ map: twigTexture(), alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
   const cardShader = (glow) => (shader) => {
     shader.uniforms.uWind = wind;
     shader.uniforms.uLeafGlow = { value: glow };
@@ -564,7 +583,22 @@ export function treeKit() {
         vec3 cardN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
         diffuseColor.a *= smoothstep(0.1, 0.4, abs(dot(cardN, normalize(vViewPosition))));
       }
-      #include <alphatest_fragment>`)
+      #ifdef ALPHA_TO_COVERAGE
+        // (twigs: a card turned nearly edge-on fades out entirely, it would
+        // mirror the sky at grazing angles)
+        diffuseColor.a *= smoothstep(0.25, 0.55, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));
+        // (and the lace is denser: coverage counts each sample, not the pixel)
+        diffuseColor.a = min(1.0, diffuseColor.a * 2.2);
+        if (diffuseColor.a < 0.03) discard;
+      #else
+        #include <alphatest_fragment>
+      #endif`)
+      // Bark twigs are dull: no sky mirrored in them.
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      #ifdef ALPHA_TO_COVERAGE
+        reflectedLight.indirectSpecular *= 0.0;
+        reflectedLight.directSpecular *= 0.3;
+      #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       #if NUM_DIR_LIGHTS > 0
         // Leaves glow when the sun is behind them.
