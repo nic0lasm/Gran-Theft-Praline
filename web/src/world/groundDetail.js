@@ -428,12 +428,21 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
           float a = gdHash(id + 9.3) * 6.2832, ca = cos(a), sa = sin(a);
           vec2 d = q - c;
           d = vec2(d.x * ca + d.y * sa, d.y * ca - d.x * sa) / (0.7 + 0.6 * gdHash(id + 2.2));
-          float e = length(d / vec2(0.5, 0.4)) * (1.0 + 0.16 * sin(5.0 * atan(d.y, d.x)));
-          float m = (1.0 - smoothstep(0.8, 1.0, e)) * fine;
+          // A plane leaf: five pointed lobes spread from the stalk.
+          float ang = atan(d.y, d.x), lobe = 0.7 + 0.3 * pow(abs(cos(2.5 * ang)), 0.6);
+          float e = length(d / vec2(0.5, 0.45)) / lobe;
+          float m = (1.0 - smoothstep(0.85, 1.0, e)) * fine;
+          // It lies curled, a little raised: a soft shadow on the ground.
+          float sh = 1.0 - smoothstep(0.95, 1.25, length((d - vec2(0.05, -0.05)) / vec2(0.5, 0.45)) / lobe);
+          col *= 1.0 - 0.22 * sh * fine * (1.0 - m);
           float h = gdHash(id + 6.6);
-          vec3 lc = h < 0.3 ? vec3(0.21, 0.1, 0.045) : h < 0.7 ? vec3(0.36, 0.19, 0.07) : h < 0.9 ? vec3(0.46, 0.28, 0.1) : vec3(0.09, 0.06, 0.04);
+          // (dry plane leaves: brown, rust and tan, a few beige-grey and dark wet ones)
+          vec3 lc = h < 0.3 ? vec3(0.17, 0.075, 0.03) : h < 0.65 ? vec3(0.33, 0.15, 0.045) : h < 0.85 ? vec3(0.47, 0.25, 0.09) : h < 0.93 ? vec3(0.36, 0.27, 0.18) : vec3(0.08, 0.05, 0.035);
           lc *= (0.8 + 0.4 * gdHash(id + 7.7)) * mix(vec3(0.58, 0.6, 0.66), vec3(1.0), dry);
-          lc *= 1.0 - 0.25 * smoothstep(0.0, 0.08, abs(d.y)) * step(abs(d.y), 0.03);
+          // lighter where the curled edges rise, pale veins along the lobes
+          lc *= 0.82 + 0.3 * smoothstep(0.2, 0.95, e) * (0.6 + 0.4 * gdHash(id + 8.8));
+          float vein = (1.0 - smoothstep(0.0, 0.03, abs(sin(2.5 * ang)) * length(d))) * step(length(d), 0.4);
+          lc = mix(lc, lc * 1.35 + 0.02, 0.45 * vein);
           col = mix(col, lc, m);
           cover = max(cover, m);
         }
@@ -663,7 +672,8 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
             }
           }
           if (uLitter > 0.0) {
-            float lf = texture2D(tDist, (w - uGridMin) / uGridSize).a * uLitter * 0.22 * smoothstep(0.3, 0.75, gdNoise(w * 0.4 + 83.0));
+            // (fewer on the paths the walkers pack and the sweepers clear)
+            float lf = texture2D(tDist, (w - uGridMin) / uGridSize).a * uLitter * 0.22 * smoothstep(0.3, 0.75, gdNoise(w * 0.4 + 83.0)) * (1.0 - 0.75 * trail);
             float lcov = 0.0;
             diffuseColor.rgb = gdLeaves(w, diffuseColor.rgb, lf, gdFine, 1.0, lcov);
             gdGN *= 1.0 - 0.6 * lcov;
