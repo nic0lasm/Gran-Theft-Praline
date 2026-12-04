@@ -33,8 +33,16 @@ import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
+import sliceStreet from './sliceStreet.json';
+import osmSliceStreet from './osmSliceStreet.json';
+import { planVelov } from './bellecourStreet.js';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
+// South of this line the slice keeps the game's own ground, trees and
+// furniture: the forecourt of the Fnac and the McDo, where the slice's
+// buildings stop short of the real block (the rest of the slice has its
+// real ground, sliceStreet.json).
+const SLICE_BAND = 262;
 
 // Building tints (sRGB, converted to the linear working space): the cream
 // and honey stone of the Presqu'île...
@@ -253,6 +261,7 @@ export class World {
     this.buildMetro();
     this.findTraboules();
     this.placePois();
+    this.planSliceStreet();
     this.furniture = buildStreetFurniture(this);
     this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
     return this;
@@ -655,11 +664,113 @@ export class World {
       }
       for (const i of grow) g.cells[i] = T.ROAD;
     }
+    this.realSliceGround();
     // Close the world's outer border.
     g.fillRect(WORLD.minX, WORLD.minZ, WORLD.maxX, WORLD.minZ + 1, T.BUILD);
     g.fillRect(WORLD.minX, WORLD.maxZ - 1, WORLD.maxX, WORLD.maxZ, T.BUILD);
     g.computeFields();
     this.distRoad = g.distanceField((t) => t === T.ROAD, 40);
+  }
+
+  // The real ground of the slice (the Métropole's road survey,
+  // sliceStreet.json) in place of the widened IGN axes: the carriageways
+  // with their bus and cycle lanes, the pavements and the pedestrian
+  // streets (rue de la République), the beds; the buildings stay the IGN
+  // ones (where the survey has a building the slice lacks, the ground stays
+  // as it was, a road turned to pavement).
+  realSliceGround() {
+    const g = this.grid, G = sliceStreet.ground, c = this.core;
+    const z1 = Math.min(c.z1, SLICE_BAND);
+    this.sliceZone = { x0: c.x0, x1: c.x1, z0: c.z0, z1 };
+    const KIND = { r: T.ROAD, w: T.OPEN, g: T.GRASS };
+    G.rows.forEach((row, j) => {
+      const z = G.z0 + j + 0.5;
+      if (z < c.z0 || z > z1) return;
+      const iz = g.iz(z);
+      let x = G.x0 + 0.5;
+      for (const [, code, n] of row.matchAll(/([a-z])(\d+)/g)) {
+        for (let k = 0; k < +n; k++, x++) {
+          if (x < c.x0 || x > c.x1) continue;
+          const i = iz * g.w + g.ix(x), t = g.cells[i];
+          if (t === T.BUILD || t === T.WATER || t === T.OBST) continue;
+          g.cells[i] = KIND[code] ?? (t === T.ROAD ? T.OPEN : t);
+        }
+      }
+    });
+    // The trees of the parking lanes stand on a kerb build-out.
+    for (const t of sliceStreet.trees) if (this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.ROAD) g.fillCircle(t.x, t.z, 1.3, T.OPEN, (q) => q === T.ROAD);
+  }
+
+  inSlice(x, z) {
+    const S = this.sliceZone;
+    return !!S && x > S.x0 && x < S.x1 && z > S.z0 && z < S.z1;
+  }
+
+  // Where a real item stands on the game's ground: its own place, or the
+  // nearest pavement within r (the slice's walls stand a little off the
+  // survey's).
+  footing(x, z, r = 1.5) {
+    const g = this.grid, ok = (t) => t === T.OPEN || t === T.GRASS || t === T.PLAZA;
+    if (ok(g.type(x, z))) return { x, z };
+    let best = null, bd = r * r;
+    const R = Math.ceil(r);
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dx = -R; dx <= R; dx++) {
+        const ix = g.ix(x) + dx, iz = g.iz(z) + dz;
+        if (!ok(g.typeI(ix, iz))) continue;
+        const cx = g.cx(ix), cz = g.cz(iz);
+        const px = Math.min(Math.max(x, cx - 0.4), cx + 0.4), pz = Math.min(Math.max(z, cz - 0.4), cz + 0.4);
+        const d = (px - x) ** 2 + (pz - z) ** 2;
+        if (d < bd) { bd = d; best = { x: px, z: pz }; }
+      }
+    }
+    return best;
+  }
+
+  // The real street furniture of the slice (sliceStreet.json: the
+  // Métropole's furniture inventory; osmSliceStreet.json: OpenStreetMap),
+  // each item at its place, for streetFurniture.js to build with its own
+  // (which leaves the slice to them), clear of the story doors and the
+  // traboules; the Vélo'v stations, their docks in two rows; the cameras on
+  // their wall, their lamp post or a mast of their own.
+  planSliceStreet() {
+    if (!this.sliceZone) return;
+    const doors = Object.values(this.pois).concat(this.traboules.flatMap((t) => (t.a ? [t.a, t.b] : [t])));
+    const clear = (x, z, r = 0) => doors.some((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < (2.5 + r) ** 2);
+    const out = [];
+    for (const it of [...sliceStreet.street, ...osmSliceStreet.street]) {
+      if (!this.inSlice(it.x, it.z) || it.k === 'textile') continue;
+      if (it.k === 'camera') {
+        const w = it.y ? this.wallAt(it.x, it.z, 2.5) : null;
+        if (w) { out.push({ kind: 'camera', x: w.x, z: w.z, ry: w.ry, c: it.c || 1, wallY: Math.max(2.6, Math.min(it.y, w.top - 1)) }); continue; }
+        const p = this.footing(it.x, it.z, 1);
+        if (p) out.push({ kind: 'camera', x: p.x, z: p.z, ry: 0, c: it.c || 1, lamp: !!it.lamp });
+        continue;
+      }
+      const p = this.footing(it.x, it.z);
+      if (!p || clear(p.x, p.z)) continue;
+      const f = { kind: it.k, x: p.x, z: p.z };
+      if (it.k === 'rack') f.n = Math.max(2, Math.min(6, Math.round((it.c || 6) / 2)));
+      if (it.name) f.name = it.name;
+      out.push(f);
+    }
+    const velov = planVelov(this, (s) => s, sliceStreet.velov.filter((s) => this.inSlice(s.x, s.z)),
+      (x, z, r) => clear(x, z, r) || out.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2));
+    this.extraFurniture = (this.extraFurniture || []).concat(out, velov);
+  }
+
+  // The nearest wall of the slice within r: the foot of it, its outward
+  // heading and its height.
+  wallAt(x, z, r) {
+    let best = null;
+    for (const e of this.glbBottoms || []) {
+      const ex = e.x1 - e.x0, ez = e.z1 - e.z0, l2 = ex * ex + ez * ez;
+      if (l2 < 0.25) continue;
+      const u = Math.max(0.05, Math.min(0.95, ((x - e.x0) * ex + (z - e.z0) * ez) / l2));
+      const px = e.x0 + u * ex, pz = e.z0 + u * ez, d = Math.hypot(x - px, z - pz);
+      if (d < r && (!best || d < best.d)) best = { d, x: px + e.nx * 0.02, z: pz + e.nz * 0.02, ry: Math.atan2(e.nx, e.nz), top: e.top - e.y };
+    }
+    return best;
   }
 
   // ---- Rendering --------------------------------------------------------
@@ -818,6 +929,25 @@ export class World {
     // (Not on the east pavement of Bellecour: its real plane trees and
     // lamps, bellecour.js.)
     const D = this.district, walk = (x, z) => D && x > D.EAST_ST[1] && x < D.EAST_ST[1] + D.EAST_WALK + 1 && z > this.ring.z1 && z < D.SOUTH_ST[1];
+    // The slice's own (sliceStreet.json, osmSliceStreet.json): the trees of
+    // the Métropole's inventory on the trunks the PCRS survey measured, with
+    // their genus, height, crown and grate, the surveyed trunks it does not
+    // hold, the empty pits; the standing street lamps of OpenStreetMap.
+    const realTrees = [], realLamps = [];
+    if (this.sliceZone) {
+      for (const t of sliceStreet.trees) {
+        const p = this.inSlice(t.x, t.z) && this.footing(t.x, t.z, 1);
+        if (p) realTrees.push({ x: p.x, z: p.z, height: t.h || 0, crown: t.c || 0, species: t.g || '', pit: t.gr ? 'grate' : 'soil' });
+      }
+      this.treePits = sliceStreet.pits.filter((t) => this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.OPEN).map((t) => ({ x: t.x, z: t.z, pit: 'soil' }));
+      for (const l of osmSliceStreet.lamps) {
+        const p = this.inSlice(l.x, l.z) && this.footing(l.x, l.z, 1);
+        if (p && !realLamps.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 1)) realLamps.push(p);
+      }
+    }
+    const known = realLamps.concat(osmSliceStreet.wallLamps);
+    const lit = (x, z, r) => known.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < r * r);
+    const shade = (x, z) => realTrees.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 9);
     for (let iz = 2; iz < g.h - 2; iz += 1) {
       for (let ix = 2; ix < g.w - 2; ix += 1) {
         const i = iz * g.w + ix;
@@ -825,14 +955,29 @@ export class World {
         const db = g.distBuild[i], d = dr[i];
         const x = g.cx(ix), z = g.cz(iz);
         if (walk(x, z)) continue;
+        // (In the slice, its real trees; lamps only where OpenStreetMap
+        // knows none within 22 m, standing or on a wall: it misses many.)
+        const sl = this.inSlice(x, z);
         // (Most pavement trees of Lyon stand in a pit of bare soil, about
         // one in eight in a cast-iron grate: Métropole tree inventory.)
-        if (d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z, pit: ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 13) % 8 ? 'soil' : 'grate' });
-        else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3)) lamps.push({ x, z });
+        if (!sl && d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z, pit: ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 13) % 8 ? 'soil' : 'grate' });
+        else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3) && !(sl && (lit(x, z, 22) || shade(x, z)))) lamps.push({ x, z });
       }
     }
-    this.addTrees(trees);
-    this.addLamps(lamps);
+    this.addTrees(realTrees.concat(trees));
+    this.addLamps(realLamps.concat(lamps));
+    // The slice's benches (OpenStreetMap; those without a heading face away
+    // from the nearest wall).
+    if (this.sliceZone) {
+      const away = (x, z) => {
+        const gx = g.distB(x + 1, z) - g.distB(x - 1, z), gz = g.distB(x, z + 1) - g.distB(x, z - 1);
+        return Math.hypot(gx, gz) < 0.1 ? 0 : Math.atan2(gx, gz);
+      };
+      this.addBenches(osmSliceStreet.benches.filter((b) => this.inSlice(b.x, b.z)).map((b) => {
+        const p = this.footing(b.x, b.z, 1);
+        return p && { x: p.x, z: p.z, ry: Number.isFinite(b.r) ? b.r : away(p.x, p.z), stone: !!b.k };
+      }).filter(Boolean));
+    }
   }
 
   addTrees(list) {

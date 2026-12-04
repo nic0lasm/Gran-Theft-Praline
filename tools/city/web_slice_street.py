@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""The real streets of the rue de la République slice: their ground, trees,
+lamps and street furniture.
+
+The web game (web/) is built round the IGN BD TOPO slice of rue de la
+République, in the slice's own frame (see web_shops.py: x_game = x_real -
+166.55, z_game = z_real - 36.35). Its roads were the IGN carriageway axes
+widened across the street, leaving 3 m pavements everywhere: rue de la
+République, a pedestrian street, was a road. This script takes, over the
+slice:
+
+  - the ground of the Métropole's road survey (sol.png of web_export.py, 1 m
+    cells): carriageway (with the bus and cycle lanes), pavement and
+    pedestrian ground, lawns and beds, buildings, as runs of cells on the
+    game's 1 m grid;
+  - the trees of the Métropole's tree inventory (arbres.json): genus,
+    height, crown, a grate when it has one, each moved onto the trunk the
+    PCRS survey measured within 5 m of it; the surveyed trunks the
+    inventory does not hold (generic broadleaves); the empty pits and the
+    stumps (pits only);
+  - the street furniture of the Métropole's inventory (mobilier.json): bins,
+    bike hoops, advertising panels and bus shelters, the TCL stops' poles,
+    glass bins, textile containers, drinking fountains, public toilets, taxi
+    ranks, and the Vélo'v stations (name, docks);
+  - from OpenStreetMap (osm.json): the street lamps (standing ones, and
+    apart those fixed on a wall; the lights set in the ground are left
+    out), the benches (heading, stone or not), and
+    what the inventory does not hold: bollards, fire hydrants, telecom
+    cabinets, Morris columns, parking meters (vending machines ref H...),
+    video surveillance cameras (3 m up or more; on a lamp post within a
+    metre: lamp; against a wall: wall, with their height), the metro's dry
+    riser inlets, and bins, hoops, panels, glass bins and fountains the
+    inventory misses (an item a few metres from the inventory's own of
+    the same kind is the same).
+
+Outputs (game frame, metres):
+  web/src/world/sliceStreet.json (Licence Ouverte 2.0, Métropole de Lyon,
+    IGN): ground {x0, z0, w, h, rows}, each row a run-length string of
+    codes r (carriageway), w (pavement, pedestrian), g (lawn, bed), b
+    (building), n (nothing known: water, rails) from x0, one per 1 m row
+    from z0; trees [{x, z, g genus, h height, c crown, gr 1 with a grate}],
+    pits [{x, z}], street [{k kind, x, z, c? capacity, name?}], velov
+    [{x, z, docks, name}].
+  web/src/world/osmSliceStreet.json (ODbL 1.0, © OpenStreetMap
+    contributors): lamps [{x, z}], wallLamps [{x, z}], benches [{x, z, r?, k 1 for stone}],
+    street (as above; cameras with c count, lamp 1, wall height y).
+
+A bench's heading (r): 0 faces +z, pi/2 faces +x, as in the data. The
+other items face the nearest carriageway in the game.
+
+Usage (from tools/city):
+  python3 web_slice_street.py --zone <folder of web_export.py>
+"""
+
+import argparse
+import json
+import os
+
+import numpy as np
+from PIL import Image
+
+OUT = '../../web/src/world/sliceStreet.json'
+OUT_OSM = '../../web/src/world/osmSliceStreet.json'
+# Real-city frame to the slice's frame (web_shops.py).
+DX, DZ = -166.55, -36.35
+# The slice's ground in the game (world.js core, from the .glb's Ground):
+# whole 1 m cells of the game's grid (its origin is a whole metre).
+X0, X1, Z0, Z1 = -206, 206, -282, 282
+ROAD = {1, 8, 9, 16, 17}       # road, bridge, tram, bus, cycle
+WALK = {2, 6, 7, 11, 12, 15, 18, 19}  # sidewalk, gravel, pedestrian, courtyard, quay, steps, footbridges
+GREEN = {5, 13, 14}            # lawn, park, island
+BUILDING = {3}
+
+
+def r2(v):
+    return round(float(v), 2)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--zone', required=True, help='folder of web_export.py (sol.png, sol.json, arbres.json, mobilier.json, osm.json)')
+    ap.add_argument('--out', default=OUT)
+    ap.add_argument('--osm', default=OUT_OSM)
+    args = ap.parse_args()
+    z = lambda name: os.path.join(args.zone, name)
+
+    # ---- Ground -----------------------------------------------------------
+    meta = json.load(open(z('sol.json'), encoding='utf-8'))
+    sol = np.array(Image.open(z('sol.png')))
+    sx0, sz0 = meta['x0'], meta['z0']
+
+    def code(xr, zr):
+        c, r = int(np.floor(xr - sx0)), int(np.floor(zr - sz0))
+        if 0 <= r < sol.shape[0] and 0 <= c < sol.shape[1]:
+            return int(sol[r, c])
+        return 0
+
+    def letter(c):
+        if c in ROAD:
+            return 'r'
+        if c in WALK:
+            return 'w'
+        if c in GREEN:
+            return 'g'
+        if c in BUILDING:
+            return 'b'
+        return 'n'
+
+    rows = []
+    for gz in range(Z0, Z1):
+        cells = [letter(code(gx + 0.5 - DX, gz + 0.5 - DZ)) for gx in range(X0, X1)]
+        out, k = [], 0
+        while k < len(cells):
+            j = k
+            while j < len(cells) and cells[j] == cells[k]:
+                j += 1
+            out.append(f'{cells[k]}{j - k}')
+            k = j
+        rows.append(''.join(out))
+    ground = {'x0': X0, 'z0': Z0, 'w': X1 - X0, 'h': Z1 - Z0, 'rows': rows}
+
+    def inside(x, zz, m=0):
+        return X0 + m <= x < X1 - m and Z0 + m <= zz < Z1 - m
+
+    def game(o):
+        return o['x'] + DX, o['z'] + DZ
+
+    def ground_at(x, zz):
+        return letter(code(x - DX, zz - DZ))
+
+    # ---- Trees ------------------------------------------------------------
+    arbres = json.load(open(z('arbres.json'), encoding='utf-8'))
+    inv = [a for a in arbres if a.get('genre') and a.get('genre') not in ('Emplacement libre', 'Souche')
+           and a.get('architecture') != 'Sans arbre' and inside(*game(a))]
+    pits = [a for a in arbres if a.get('genre') in ('Emplacement libre', 'Souche') and inside(*game(a))]
+    pcrs = [np.array(game(a)) for a in arbres if a.get('source') == 'pcrs' and inside(*game(a))]
+    pos, used = [None] * len(inv), set()
+    pairs = sorted((np.hypot(c[0] - game(a)[0], c[1] - game(a)[1]), i, j) for i, a in enumerate(inv) for j, c in enumerate(pcrs))
+    for dist, i, j in pairs:
+        if dist < 5 and pos[i] is None and j not in used:
+            used.add(j)
+            pos[i] = pcrs[j]
+    trees = []
+    for a, p in zip(inv, pos):
+        x, zz = p if p is not None else game(a)
+        tr = {'x': r2(x), 'z': r2(zz), 'g': a['genre'], 'h': a.get('hauteur') or 0, 'c': a.get('couronne') or 0}
+        if 'Grille' in (a.get('grille') or ''):
+            tr['gr'] = 1
+        trees.append(tr)
+    for j, c in enumerate(pcrs):
+        if j in used or ground_at(*c) == 'b':
+            continue
+        trees.append({'x': r2(c[0]), 'z': r2(c[1])})
+    trees.sort(key=lambda t: (t['z'], t['x']))
+    pit_list = sorted(({'x': r2(game(a)[0]), 'z': r2(game(a)[1])} for a in pits), key=lambda t: (t['z'], t['x']))
+
+    # ---- Street furniture ---------------------------------------------------
+    mob = json.load(open(z('mobilier.json'), encoding='utf-8'))
+    osm = json.load(open(z('osm.json'), encoding='utf-8'))['objets']
+    lamps_osm = [o for o in osm.get('lampadaires', []) if inside(*game(o))]
+    lamp_xz = np.array([game(o) for o in lamps_osm]) if lamps_osm else np.zeros((0, 2))
+
+    def near_lamp(x, zz):
+        return len(lamp_xz) and np.hypot(lamp_xz[:, 0] - x, lamp_xz[:, 1] - zz).min() < 1.0
+
+    def against_wall(x, zz):
+        # A building cell within 1.5 m of the point.
+        for a in np.linspace(0, 2 * np.pi, 12, endpoint=False):
+            for d in (0.75, 1.5):
+                if ground_at(x + np.sin(a) * d, zz + np.cos(a) * d) == 'b':
+                    return True
+        return False
+
+    STREET = [
+        ('mob', 'abris_et_mupi', None), ('mob', 'arrets_tcl', 'stop'),
+        ('mob', 'corbeilles', 'bin'), ('osm', 'corbeilles', 'bin'),
+        ('mob', 'arceaux_velo', 'rack'), ('osm', 'arceaux_velo', 'rack'),
+        ('osm', 'mupi', 'mupi'), ('osm', 'publicite', 'mupi'), ('osm', 'colonnes_morris', 'column'),
+        ('osm', 'armoires_techniques', 'cabinet'),
+        ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
+        ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
+        ('mob', 'conteneurs_textile', 'textile'),
+        ('mob', 'fontaines_eau_potable', 'fountain'), ('osm', 'fontaines_eau_potable', 'fountain'),
+        ('mob', 'toilettes', 'toilet'), ('osm', 'toilettes', 'toilet'),
+        ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
+        ('osm', 'cameras', 'camera'), ('osm', 'distributeurs', 'meter'),
+        ('osm', 'colonnes_seches', 'riser'),
+    ]
+    street = {'mob': [], 'osm': []}
+    kept = []
+    for src, cat, kind in STREET:
+        for o in (mob if src == 'mob' else osm).get(cat, []):
+            if 'x' not in o:
+                continue
+            x, zz = game(o)
+            if not inside(x, zz, 1):
+                continue
+            k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            # (of the vending machines, the parking meters: ref H...)
+            if k == 'meter' and not (o.get('ref') or '').startswith('H'):
+                continue
+            wall_y = 0
+            if k == 'camera':
+                try:
+                    h = float(o.get('height'))
+                except (TypeError, ValueError):
+                    h = 4.0
+                if h < 3:
+                    continue  # (a shop's own, on its front)
+                if not near_lamp(x, zz) and (o.get('support') == 'building' or against_wall(x, zz)):
+                    wall_y = min(8.0, h)
+            # (what stands in a building is that building's own, or a
+            # courtyard's)
+            if k != 'camera' and ground_at(x, zz) == 'b':
+                continue
+            # (the two sources place the same bin, hoop or panel a few
+            # metres apart)
+            gap = {'stop': 4.0, 'taxi': 4.0, 'bin': 8.0, 'rack': 8.0, 'mupi': 6.0, 'silo': 6.0, 'fountain': 12.0, 'toilet': 12.0}.get(k, 2.5)
+            same = [it for kk, a, b, it in kept if np.hypot(x - a, zz - b) < gap and (kk == k or (k in ('stop', 'mupi') and kk == 'shelter'))]
+            if same:
+                if k == 'camera':
+                    same[0]['c'] = same[0].get('c', 1) + 1  # one more on that mast
+                continue
+            it = {'k': k, 'x': r2(x), 'z': r2(zz)}
+            if k == 'rack':
+                it['c'] = int(o.get('capacite') or o.get('capacity') or 6)
+            if k == 'camera':
+                it['c'] = 1
+                if wall_y:
+                    it['y'] = round(wall_y, 1)
+                elif near_lamp(x, zz):
+                    it['lamp'] = 1
+            name = o.get('nom_abri') or o.get('nom') or o.get('name')
+            if name and k in ('shelter', 'stop', 'taxi'):
+                it['name'] = name.strip()
+            kept.append((k, x, zz, it))
+            street[src].append(it)
+    for lst in street.values():
+        lst.sort(key=lambda o: (o['k'], o['z'], o['x']))
+
+    velov = []
+    for o in mob.get('velov', []):
+        x, zz = game(o)
+        if inside(x, zz, 1):
+            velov.append({'x': r2(x), 'z': r2(zz), 'docks': int(o.get('nbbornettes') or 20), 'name': o.get('nom') or ''})
+    velov.sort(key=lambda o: (o['z'], o['x']))
+
+    lamps, wall_lamps = [], []
+    for o in lamps_osm:
+        # (the lights set in the ground of the garden by Saint-Bonaventure
+        # are left out)
+        if o.get('lamp_mount') == 'ground' or o.get('height') == '0':
+            continue
+        x, zz = game(o)
+        if 'wall' in (o.get('support') or '') or o.get('lamp_mount') == 'wall':
+            wall_lamps.append({'x': r2(x), 'z': r2(zz)})
+        elif ground_at(x, zz) != 'b':
+            lamps.append({'x': r2(x), 'z': r2(zz)})
+    lamps.sort(key=lambda o: (o['z'], o['x']))
+    wall_lamps.sort(key=lambda o: (o['z'], o['x']))
+
+    benches = []
+    for o in osm.get('bancs', []):
+        x, zz = game(o)
+        if not inside(x, zz, 1) or ground_at(x, zz) == 'b':
+            continue
+        b = {'x': r2(x), 'z': r2(zz)}
+        if o.get('ry') is not None:
+            b['r'] = round(float(o['ry']), 2)
+        if 'stone' in (o.get('material') or '') and o.get('backrest') != 'yes':
+            b['k'] = 1
+        benches.append(b)
+    benches.sort(key=lambda o: (o['z'], o['x']))
+
+    with open(args.out, 'w', encoding='utf-8') as f:
+        json.dump({
+            'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, IGN',
+            'source': 'tools/city/web_slice_street.py, from sol.png, arbres.json and mobilier.json of assets/geo/lyon-reel/presqu-ile',
+            'ground': ground, 'trees': trees, 'pits': pit_list, 'street': street['mob'], 'velov': velov,
+        }, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    with open(args.osm, 'w', encoding='utf-8') as f:
+        json.dump({
+            'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',
+            'copyright': 'https://www.openstreetmap.org/copyright',
+            'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
+            'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'],
+        }, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    kinds = {}
+    for lst in street.values():
+        for it in lst:
+            kinds[it['k']] = kinds.get(it['k'], 0) + 1
+    print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
+          f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v\nstreet {kinds}\n-> {args.out}, {args.osm}')
+
+
+if __name__ == '__main__':
+    main()

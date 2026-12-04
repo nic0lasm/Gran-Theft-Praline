@@ -289,6 +289,10 @@ export function buildStreetFurniture(world) {
   // the like (the real ones are in world.extraFurniture).
   for (const s of world.extraSignals || []) { add(L.signal, s.x, s.z, s.ry, { phase: s.phase, off: s.off, real: s.n, left: s.left }); take(s.x, s.z, 1, true); }
   const sz = world.realZone, inZone = (x, z) => sz && x > sz.x0 && x < sz.x1 && z > sz.z0 && z < sz.z1;
+  // (The slice has its real furniture too, world.extraFurniture: no
+  // shelters, bins, hoops, panels, bollards and the like of the scan there;
+  // its lights and road signs stay.)
+  const inSlice = (x, z) => !!world.inSlice?.(x, z);
   if (scan('signal')) {
     const road = (x, z) => g.type(x, z) === T.ROAD;
     const runRoad = (x, z, dx, dz, max) => { let k = 0; while (k < max && road(x + dx * k, z + dz * k)) k++; return k; };
@@ -345,7 +349,7 @@ export function buildStreetFurniture(world) {
   {
     const runR = (x, z, dx, dz, max) => { let k = 0; while (k < max && g.type(x + dx * k, z + dz * k) === T.ROAD) k++; return k; };
     for (const c of curbs) {
-      if (c.sw < 4.6 || !free(c.x, c.z, 4) || inZone(c.x, c.z)) continue;
+      if (c.sw < 4.6 || !free(c.x, c.z, 4) || inZone(c.x, c.z) || inSlice(c.x, c.z)) continue;
       const wR = runR(c.x + c.nx, c.z + c.nz, c.nx, c.nz, 40);
       if (wR < 9 || wR >= 40) continue;
       // The sidewalk runs straight here for the shelter's length.
@@ -362,6 +366,10 @@ export function buildStreetFurniture(world) {
   for (const c of curbs) {
     const ry = Math.atan2(c.nx, c.nz);
     const r = rng();
+    if (inSlice(c.x, c.z)) {
+      if (r >= 0.068 && r < 0.074 && scan('sign') && free(c.x, c.z, 5)) put.sign(c.x + c.nx * 0.3, c.z + c.nz * 0.3, ry);
+      continue;
+    }
     // Runs of bollards where the noise says so (near crossings and shops).
     if (scan('bollard') && zone(c.x, c.z, 1) > 0.7 && (g.ix(c.x) + g.iz(c.z)) % 2 === 0 && free(c.x, c.z, 0)) { put.bollard(c.x, c.z, ry); continue; }
     // (Round place Bellecour the real ones stand instead: no signs in the

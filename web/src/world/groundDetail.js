@@ -346,7 +346,8 @@ export function buildLampMap(world) {
   // Read with texelFetch, never filtered.
   for (let i = 3; i < data.length; i += 4) data[i] = 128;
   const best = new Float32Array(w * h).fill(9);
-  for (const t of world.trees || []) {
+  // (with the empty pits of the slice: world.treePits)
+  for (const t of (world.trees || []).concat(world.treePits || [])) {
     const cx = t.x - g.minX, cz = t.z - g.minZ;
     for (let z = Math.max(0, Math.floor(cz - 2)); z <= Math.min(h - 1, Math.ceil(cz + 2)); z++) {
       for (let x = Math.max(0, Math.floor(cx - 2)); x <= Math.min(w - 1, Math.ceil(cx + 2)); x++) {
