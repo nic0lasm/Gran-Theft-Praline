@@ -708,6 +708,8 @@ export class World {
     });
     // The trees of the parking lanes stand on a kerb build-out.
     for (const t of sliceStreet.trees) if (this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.ROAD) g.fillCircle(t.x, t.z, 1.3, T.OPEN, (q) => q === T.ROAD);
+    // The real crossings without lights, for the road markings.
+    this.sliceCrossings = (osmSliceStreet.crossings || []).filter((c) => this.inSlice(c.a[0], c.a[1]) && this.inSlice(c.b[0], c.b[1]));
     // The Jacobins' basin: no one walks or drives through it.
     if (this.inSlice(JACOBINS.x, JACOBINS.z)) g.fillCircle(JACOBINS.x, JACOBINS.z, BASIN_R + 0.1, T.OBST);
   }

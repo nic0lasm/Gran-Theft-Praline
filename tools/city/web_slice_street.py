@@ -45,6 +45,7 @@ Outputs (game frame, metres):
   web/src/world/osmSliceStreet.json (ODbL 1.0, © OpenStreetMap
     contributors): lamps [{x, z}], wallLamps [{x, z}], benches [{x, z, r?, k 1 for stone}],
     street (as above; cameras with c count, lamp 1, wall height y),
+    crossings [{a, b}] (the kerbs of the marked crossings without lights),
     signals [{x, z, r the way of the cars it stops, n crossing, j 1 at a
     junction, l 1 on the left kerb of a one-way street}].
 
@@ -301,6 +302,21 @@ def main():
                 sg['j'] = 1
             signals.append(sg)
 
+    # The marked pedestrian crossings (OpenStreetMap crossing nodes, with the
+    # two kerbs of their street, a and b): the zebras of the uncontrolled
+    # ones (the lit ones get theirs from their lights in the game).
+    crossings = []
+    for o in osm_all.get('passages_pietons', []):
+        if not o.get('a') or o.get('type') in ('traffic_signals', 'unmarked') or o.get('marquage') == 'no':
+            continue
+        if o.get('type') is None and o.get('marquage') is None:
+            continue
+        ax, az = o['a'][0] + DX, o['a'][1] + DZ
+        bx, bz = o['b'][0] + DX, o['b'][1] + DZ
+        if not (inside(ax, az) and inside(bx, bz)) or np.hypot(bx - ax, bz - az) < 2:
+            continue
+        crossings.append({'a': [r2(ax), r2(az)], 'b': [r2(bx), r2(bz)]})
+
     benches = []
     for o in osm.get('bancs', []):
         x, zz = game(o)
@@ -327,6 +343,7 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'], 'signals': signals,
+            'crossings': crossings,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     kinds = {}
@@ -335,7 +352,7 @@ def main():
             kinds[it['k']] = kinds.get(it['k'], 0) + 1
     print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
           f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
-          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings\nstreet {kinds}\n-> {args.out}, {args.osm}')
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights\nstreet {kinds}\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

@@ -284,7 +284,8 @@ export function buildRoadMarkings(world) {
       for (const [s0, s1] of [[b0 - 5.5, b0 - 1.5], [b1 + 1.5, b1 + 5.5]]) {
         if (s0 < a0 + 1 || s1 > a1 - 1) continue;
         const [tx, tz] = P((s0 + s1) / 2, mid);
-        if (!isRoad(tx, tz) || realNear((s0 + s1) / 2)) continue;
+        // (the slice of rue de la République has its real crossings, below)
+        if (!isRoad(tx, tz) || realNear((s0 + s1) / 2) || world.inSlice?.(tx, tz)) continue;
         for (let c = c0 + 1.2; c + 0.5 < c1 - 1; c += 1.1) {
           const [xa, za] = P(s0, c), [xb, zb] = P(s1, c + 0.5);
           flat(Math.min(xa, xb), Math.min(za, zb), Math.max(xa, xb), Math.max(za, zb));
@@ -303,13 +304,29 @@ export function buildRoadMarkings(world) {
       }
     }
   }
-  laneLines(world, flat, (pts) => {
-    // Any flat quad, wound to face up.
+  // Any flat quad, wound to face up.
+  const quad = (pts) => {
     const q = pts.map(([x, z]) => [x, Y, z]);
     const cr = (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]);
     const o = cr < 0 ? [q[0], q[3], q[2], q[1]] : q;
     acc.quad(o[0], o[1], o[2], o[3], [0, 1, 0], o.map((p) => [p[0] / 4, p[2] / 4]));
-  });
+  };
+  laneLines(world, flat, quad);
+  // The real zebras of the slice without lights (OpenStreetMap: the two
+  // kerbs of each crossing): bars 0.5 m wide every metre from kerb to kerb,
+  // 3 m long along the street, only on the carriageway.
+  for (const c of world.sliceCrossings || []) {
+    const [ax, az] = c.a, [bx, bz] = c.b;
+    const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, vx = -uz, vz = ux;
+    const n = Math.floor((L - 0.4) / 1.0);
+    const s0 = (L - (n - 1) * 1.0) / 2;
+    for (let k = 0; k < n; k++) {
+      const s = s0 + k, cx = ax + ux * s, cz = az + uz * s;
+      if (!isRoad(cx, cz)) continue;
+      const P4 = [[-0.25, -1.5], [0.25, -1.5], [0.25, 1.5], [-0.25, 1.5]].map(([du, dv]) => [cx + ux * du + vx * dv, cz + uz * du + vz * dv]);
+      quad(P4);
+    }
+  }
   const rng = makeRng(4);
   const worn = canvasTexture(128, 128, (c, w, h) => {
     c.fillStyle = '#f4f3ee'; c.fillRect(0, 0, w, h);
