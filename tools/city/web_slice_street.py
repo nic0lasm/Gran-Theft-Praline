@@ -22,6 +22,11 @@ slice:
     bike hoops, advertising panels and bus shelters, the TCL stops' poles,
     glass bins, textile containers, drinking fountains, public toilets, taxi
     ranks, and the Vélo'v stations (name, docks);
+  - the small public equipment: the inventory's textile containers,
+    delivery bays (length, places, hours), motorbike bays and their posts,
+    defibrillators out of doors; OpenStreetMap's defibrillators, e-scooter
+    bays, post boxes and motorbike bays (a defibrillator or a post box
+    mapped a few metres into a building is on its front);
   - the stair wells of the metro: the Métropole's metro accesses (each at
     the top of its stairs) with the steps and low walls its road survey
     (voirie.json marches) draws round them: the box of the well, the way
@@ -47,12 +52,16 @@ Outputs (game frame, metres):
     pits [{x, z}], street [{k kind, x, z, c? capacity, name?}], velov
     [{x, z, docks, name}], metro [{x, z the top of the stairs (the middle
     of the well's open end), r the way down, l length, w width, lanes [{o0,
-    o1 across from the middle line, e 1 an escalator}], name}].
+    o1 across from the middle line, e 1 an escalator}], name}], kit [{k
+    textile, delivery (l length, c places, h [from, to] hours or None),
+    motoposts (c posts, w 1 on the pavement), aed (wall 1 on a front), x,
+    z}], motos [{x, z, l length}].
   web/src/world/osmSliceStreet.json (ODbL 1.0, © OpenStreetMap
     contributors): lamps [{x, z}], wallLamps [{x, z}], benches [{x, z, r?, k 1 for stone}],
     street (as above; cameras with c count, lamp 1, wall height y),
     crossings [{a, b}] (the kerbs of the marked crossings without lights),
-    lifts [{x, z, ref, name}] (the TCL lifts),
+    lifts [{x, z, ref, name}] (the TCL lifts), kit (aed, scooters, postbox,
+    as above), motos [{x, z}],
     signals [{x, z, r the way of the cars it stops, n crossing, j 1 at a
     junction, l 1 on the left kerb of a one-way street}].
 
@@ -69,6 +78,8 @@ import os
 
 import numpy as np
 from PIL import Image
+
+from web_bellecour_place import delivery_hours
 
 OUT = '../../web/src/world/sliceStreet.json'
 OUT_OSM = '../../web/src/world/osmSliceStreet.json'
@@ -191,7 +202,6 @@ def main():
         ('osm', 'armoires_techniques', 'cabinet'),
         ('mob', 'stations_taxi', 'taxi'), ('osm', 'stations_taxi', 'taxi'),
         ('mob', 'silos_verre', 'silo'), ('osm', 'points_recyclage', 'silo'),
-        ('mob', 'conteneurs_textile', 'textile'),
         ('mob', 'fontaines_eau_potable', 'fountain'), ('osm', 'fontaines_eau_potable', 'fountain'),
         ('mob', 'toilettes', 'toilet'), ('osm', 'toilettes', 'toilet'),
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
@@ -389,6 +399,75 @@ def main():
             continue
         crossings.append({'a': [r2(ax), r2(az)], 'b': [r2(bx), r2(bz)]})
 
+    # The small public equipment (the game's publicKit.js builds it): the
+    # textile containers, the delivery bays (length, places, hours: None at
+    # all hours) and the posts of the motorbike bays (how many) of the
+    # inventory; the defibrillators out of doors (both sources: the
+    # inventory says where they are, OpenStreetMap whether on a wall), the
+    # e-scooter bays and the post boxes of OpenStreetMap. And the
+    # motorbike bays, for the game's parked scooters (both sources).
+    kit = {'mob': [], 'osm': []}
+    KIT = [
+        ('mob', 'conteneurs_textile', 'textile'), ('mob', 'aires_livraison', 'delivery'),
+        ('mob', 'stationnement_2rm', 'motoposts'), ('mob', 'defibrillateurs', 'aed'), ('osm', 'defibrillateurs', 'aed'),
+        ('osm', 'stationnement_trottinettes', 'scooters'), ('osm', 'boites_aux_lettres', 'postbox'),
+    ]
+    kept_kit = []
+    for src, cat, k in KIT:
+        for o in (mob if src == 'mob' else osm).get(cat, []):
+            if 'x' not in o:
+                continue
+            x, zz = game(o)
+            if not inside(x, zz, 1):
+                continue
+            if k == 'motoposts' and 'otelet' not in (o.get('mobilier2rm') or ''):
+                continue  # (hoops and the like: the racks')
+            # (a defibrillator or a post box mapped on a building is on its
+            # front when the inventory says it is out of doors or
+            # OpenStreetMap that it is on a wall (a post box always), the
+            # pavement within 4.5 m (a porch, an arcade); else it is indoors)
+            on_wall = (o.get('support') or '') == 'wall'
+            if k in ('aed', 'postbox') and ground_at(x, zz) == 'b':
+                outdoors = o.get('accesenviront') == 'Extérieur' or on_wall or k == 'postbox'
+                if not outdoors or not any(ground_at(x + np.sin(a) * d, zz + np.cos(a) * d) != 'b'
+                                           for a in np.linspace(0, 2 * np.pi, 16, endpoint=False) for d in (0.75, 1.5, 2.25, 3.0, 3.75, 4.5)):
+                    continue
+                on_wall = True
+            elif k == 'aed' and o.get('accesenviront') == 'Intérieur':
+                continue
+            elif k not in ('delivery', 'motoposts') and ground_at(x, zz) == 'b':
+                continue
+            gap = {'aed': 15.0, 'postbox': 4.0}.get(k, 3.0)
+            if any(kk == k and np.hypot(x - a, zz - b) < gap for kk, a, b in kept_kit):
+                continue
+            kept_kit.append((k, x, zz))
+            it = {'k': k, 'x': r2(x), 'z': r2(zz)}
+            if k == 'delivery':
+                it['l'] = int(o.get('longueur') or 10)
+                it['c'] = int(o.get('nb_places') or 2)
+                it['h'] = delivery_hours(o.get('horaires'))
+            if k == 'motoposts':
+                it['c'] = int(o.get('nbarceaux') or 2)
+                if o.get('localisation') == 'Sur trottoir':
+                    it['w'] = 1
+            if on_wall:
+                it['wall'] = 1
+            kit[src].append(it)
+    for lst in kit.values():
+        lst.sort(key=lambda o: (o['k'], o['z'], o['x']))
+    motos = {'mob': [], 'osm': []}
+    for src, cat in (('mob', 'places_moto'), ('osm', 'stationnement_2rm')):
+        for o in (mob if src == 'mob' else osm).get(cat, []):
+            if 'x' not in o:
+                continue
+            x, zz = game(o)
+            if not inside(x, zz, 1) or any(np.hypot(x - m['x'], zz - m['z']) < 6 for m in motos['mob'] + motos['osm']):
+                continue
+            m = {'x': r2(x), 'z': r2(zz)}
+            if o.get('longueur'):
+                m['l'] = int(o['longueur'])
+            motos[src].append(m)
+
     # The TCL lifts down to the metro (OpenStreetMap, with their TCL number).
     lifts = []
     for o in osm.get('ascenseurs', []):
@@ -414,6 +493,7 @@ def main():
             'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, IGN',
             'source': 'tools/city/web_slice_street.py, from sol.png, arbres.json and mobilier.json of assets/geo/lyon-reel/presqu-ile',
             'ground': ground, 'trees': trees, 'pits': pit_list, 'street': street['mob'], 'velov': velov, 'metro': metro,
+            'kit': kit['mob'], 'motos': motos['mob'],
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
@@ -422,7 +502,7 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'], 'signals': signals,
-            'crossings': crossings, 'lifts': lifts,
+            'crossings': crossings, 'lifts': lifts, 'kit': kit['osm'], 'motos': motos['osm'],
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     kinds = {}
@@ -431,7 +511,7 @@ def main():
             kinds[it['k']] = kinds.get(it['k'], 0) + 1
     print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
           f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
-          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights, {len(metro)} metro wells, {len(lifts)} TCL lifts\nstreet {kinds}\n-> {args.out}, {args.osm}')
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights, {len(metro)} metro wells, {len(lifts)} TCL lifts, {len(motos['mob']) + len(motos['osm'])} motorbike bays\nstreet {kinds}\nkit {[(k, sum(1 for lst in kit.values() for it in lst if it['k'] == k)) for k in dict.fromkeys(kk for _, _, kk in KIT)]}\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

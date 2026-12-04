@@ -264,6 +264,7 @@ export class World {
     onProgress('Platanes et lampadaires…');
     this.buildProps();
     this.buildJacobins();
+    this.sliceKit = this.planSliceKit(); // built with the square's (publicKit.js)
     this.buildBellecour();
     planLanes(this); // the real lanes and ways round the square
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
@@ -766,7 +767,7 @@ export class World {
     const clear = (x, z, r = 0) => doors.some((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < (2.5 + r) ** 2);
     const out = [];
     for (const it of [...sliceStreet.street, ...osmSliceStreet.street]) {
-      if (!this.inSlice(it.x, it.z) || it.k === 'textile') continue;
+      if (!this.inSlice(it.x, it.z)) continue;
       if (it.k === 'camera') {
         const w = it.y ? this.wallAt(it.x, it.z, 2.5) : null;
         if (w) { out.push({ kind: 'camera', x: w.x, z: w.z, ry: w.ry, c: it.c || 1, wallY: Math.max(2.6, Math.min(it.y, w.top - 1)) }); continue; }
@@ -785,6 +786,124 @@ export class World {
       (x, z, r) => clear(x, z, r) || out.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2));
     this.extraFurniture = (this.extraFurniture || []).concat(out, velov);
     this.extraSignals = (this.extraSignals || []).concat(this.planSliceSignals());
+  }
+
+  // The slice's small public equipment (sliceStreet.json and
+  // osmSliceStreet.json kit), for publicKit.js to build with the square's:
+  // the defibrillators and post boxes on their building's front (else on a
+  // post or a foot), the textile containers, the e-scooter bays, the posts
+  // of the motorbike bays and the delivery bays along their kerb, the sign
+  // of each behind the kerb at the end the cars drive to (on the right of
+  // the road), clear of the crossings; and the motorbike bays, for the
+  // traffic to park scooters in (world.motoBays, bellecour.js).
+  planSliceKit() {
+    this.sliceMotos = [];
+    if (!this.sliceZone) return [];
+    const g = this.grid, dr = this.distRoad, out = [];
+    const road = (x, z) => g.type(x, z) === T.ROAD;
+    const walk = (x, z) => { const t = g.type(x, z); return t === T.OPEN || t === T.PLAZA; };
+    const faceRoad = (x, z) => {
+      const i = g.iz(z) * g.w + g.ix(x), gx = dr[i + 1] - dr[i - 1], gz = dr[i + g.w] - dr[i - g.w];
+      return Math.hypot(gx, gz) < 0.1 ? 0 : Math.atan2(-gx, -gz);
+    };
+    // The kerb by a carriageway point: the way to it and how far.
+    const kerbOf = (x, z) => {
+      const gx = g.distE(x + 1.5, z) - g.distE(x - 1.5, z), gz = g.distE(x, z + 1.5) - g.distE(x, z - 1.5), l = Math.hypot(gx, gz);
+      if (l < 0.3) return null;
+      const bx = -gx / l, bz = -gz / l;
+      let k = 0;
+      while (k < 6 && road(x + bx * (k + 0.05), z + bz * (k + 0.05))) k += 0.1;
+      return k < 6 ? { bx, bz, k } : null;
+    };
+    const nearRoad = (x, z, r) => {
+      let best = null;
+      for (let dz = -r; dz <= r; dz += 0.5) for (let dx = -r; dx <= r; dx += 0.5) {
+        const d = dx * dx + dz * dz;
+        if (d <= r * r && road(x + dx, z + dz) && (!best || d < best.d)) best = { x: x + dx, z: z + dz, d };
+      }
+      return best;
+    };
+    // (the kerb point and the way to it, from a point on either side)
+    const kerbNear = (x, z) => {
+      const p = road(x, z) ? { x, z } : nearRoad(x, z, 3);
+      const kb = p && kerbOf(p.x, p.z);
+      return kb && { x: p.x + kb.bx * kb.k, z: p.z + kb.bz * kb.k, bx: kb.bx, bz: kb.bz };
+    };
+    const segD = (x, z, a, b) => {
+      const ex = b[0] - a[0], ez = b[1] - a[1], l2 = ex * ex + ez * ez || 1;
+      const u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / l2));
+      return Math.hypot(x - a[0] - u * ex, z - a[1] - u * ez);
+    };
+    const signals = (osmSliceStreet.signals || []).filter((q) => this.inSlice(q.x, q.z));
+    const nearCross = (x, z) => (this.sliceCrossings || []).some((c) => segD(x, z, c.a, c.b) < 2.6) || signals.some((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < 30);
+    const items = [...(sliceStreet.kit || []), ...(osmSliceStreet.kit || [])].filter((it) => this.inSlice(it.x, it.z));
+    const bays = [];
+    for (const it of items) {
+      if (it.k === 'delivery') {
+        const kb = kerbNear(it.x, it.z);
+        if (!kb) continue;
+        const cx = kb.x - kb.bx * 1.1, cz = kb.z - kb.bz * 1.1, dx = kb.bz, dz = -kb.bx;
+        const ok = (o) => {
+          const x = cx + dx * o, z = cz + dz * o;
+          if (!road(x + kb.bx * 0.6, z + kb.bz * 0.6) || !road(x - kb.bx * 0.95, z - kb.bz * 0.95) || road(x + kb.bx * 1.9, z + kb.bz * 1.9) || nearCross(x, z)) return false;
+          return !bays.some((B) => Math.abs((x - B.x) * B.down.x + (z - B.z) * B.down.z) < B.l / 2 + 1 && Math.abs((x - B.x) * B.back.x + (z - B.z) * B.back.z) < 2);
+        };
+        if (!ok(0)) continue;
+        let a = 0, b = 0;
+        while (a < 30 && ok(-(a + 0.5))) a += 0.5;
+        while (b < 30 && ok(b + 0.5)) b += 0.5;
+        const L = Math.min(it.l || 10, a + b);
+        if (L < 5) continue;
+        const c = Math.max(-a + L / 2, Math.min(b - L / 2, 0)), x = cx + dx * c, z = cz + dz * c;
+        const sx = x + dx * (L / 2 - 0.3) + kb.bx * 1.55, sz = z + dz * (L / 2 - 0.3) + kb.bz * 1.55;
+        const f = { kind: 'delivery', x, z, ry: Math.atan2(-kb.bx, -kb.bz), l: L, h: it.h || null, kerb: 1.1, back: { x: kb.bx, z: kb.bz }, down: { x: dx, z: dz }, sign: walk(sx, sz) };
+        bays.push(f);
+        out.push(f);
+      } else if (it.k === 'motoposts' || it.k === 'scooters') {
+        // In a row along the kerb: the posts 35 cm out on the carriageway
+        // (40 cm in on a pavement); an e-scooter bay painted on the
+        // pavement where it has room, else beside the kerb in the parking
+        // lane, slid along it to a free stretch.
+        const kb = kerbNear(it.x, it.z);
+        if (!kb) continue;
+        const ry = Math.atan2(-kb.bx, -kb.bz), tx = Math.cos(ry), tz = -Math.sin(ry);
+        let f = null;
+        if (it.k === 'motoposts') {
+          const off = it.w ? 0.4 : -0.35;
+          f = { kind: it.k, x: kb.x + kb.bx * off, z: kb.z + kb.bz * off, ry, c: it.c || 2 };
+          if (!(off > 0 ? walk : road)(f.x, f.z) || nearCross(f.x, f.z)) continue;
+        } else {
+          for (const o of [0, 1, -1, 2, -2, 3, -3]) {
+            for (const off of [1.2, -0.8]) {
+              const x = kb.x + kb.bx * off + tx * o, z = kb.z + kb.bz * off + tz * o, ok = off > 0 ? walk : road;
+              if ([-1.6, 0, 1.6].every((a) => [-0.6, 0.6].every((q) => ok(x + tx * a + kb.bx * q, z + tz * a + kb.bz * q))) && !nearCross(x, z)
+                && !bays.some((B) => (B.x - x) ** 2 + (B.z - z) ** 2 < (B.l / 2 + 2) ** 2)) { f = { kind: it.k, x, z, ry }; break; }
+            }
+            if (f) break;
+          }
+          if (!f) continue;
+        }
+        out.push(f);
+      } else {
+        // On its building's front (a defibrillator, a post box), else
+        // standing on the pavement: the container's back to the nearest
+        // wall within 2 m, the rest facing the street.
+        const w = (it.k === 'aed' || it.k === 'postbox') ? this.wallAt(it.x, it.z, it.wall ? 5 : 1.2) : it.k === 'textile' ? this.wallAt(it.x, it.z, 2) : null;
+        if (w && it.k !== 'textile') {
+          if (!walk(w.x + Math.sin(w.ry) * 0.6, w.z + Math.cos(w.ry) * 0.6)) continue;
+          out.push({ kind: it.k, x: w.x, z: w.z, ry: w.ry, wall: true });
+          continue;
+        }
+        let p = this.footing(it.x, it.z, 2);
+        if (!p) continue;
+        let ry = faceRoad(p.x, p.z);
+        if (w && it.k === 'textile') { ry = w.ry; p = { x: w.x + Math.sin(ry) * 0.55, z: w.z + Math.cos(ry) * 0.55 }; }
+        if (it.k === 'textile' && !walk(p.x, p.z)) continue;
+        out.push({ kind: it.k, x: p.x, z: p.z, ry });
+      }
+    }
+    this.sliceMotos = [...(sliceStreet.motos || []), ...(osmSliceStreet.motos || [])].filter((m) => this.inSlice(m.x, m.z)).map((m) => ({ x: m.x, z: m.z }));
+    return out;
   }
 
   // The slice's real traffic lights (osmSliceStreet.json signals, pole by

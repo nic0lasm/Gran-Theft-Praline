@@ -5,8 +5,10 @@
 // few scooters parked in them, the iron guards round the young plane
 // trees of the east pavement, the delivery bays of the south side (yellow
 // paint, their sign with the hours), the textile collection container
-// and the posts of the motorbike bay (the Métropole's inventory). All on
-// one atlas: one merged mesh, one for the scooter bays' paint, one for the
+// and the posts of the motorbike bay (the Métropole's inventory); and the
+// same in the rue de la République slice (world.planSliceKit), with its
+// defibrillators on their building's front and its post boxes. All on one
+// atlas: one merged mesh, one for the scooter bays' paint, one for the
 // delivery bays'.
 
 import * as THREE from 'three';
@@ -15,15 +17,15 @@ import { T } from './grid.js';
 import { makeCanvas, SANS, SERIF } from './frontKit.js';
 import { makeRng } from '../util.js';
 
-const W = 1024, H = 512;
+const W = 1024, H = 640;
 // Atlas rectangles [x, y, w, h] (canvas pixels, y down).
 const R = {
   aed: [0, 0, 256, 336], panel: [256, 0, 512, 358], noPark: [768, 0, 128, 128],
-  sauf: [[768, 128, 256, 80], [768, 208, 256, 80]], textile: [768, 288, 256, 160],
+  sauf: [[768, 128, 256, 80], [768, 208, 256, 80], [0, 520, 256, 80], [256, 520, 256, 80], [512, 520, 256, 80], [768, 520, 256, 80]], textile: [768, 288, 256, 160], post: [0, 336, 96, 112],
 };
 // Flat colours, 32 px patches along y 448.
 const PATCH = ['#0a8a46', '#2e3135', '#151515', '#9fbccb', '#2b2e31', '#e3e4df', '#f2c200', '#9a9fa3'];
-const GREEN = 0, ANTH = 1, RUBBER = 2, BLUEGREY = 3, DECK = 4, OFFWHITE = 5, GALV = 7;
+const GREEN = 0, ANTH = 1, RUBBER = 2, BLUEGREY = 3, DECK = 4, OFFWHITE = 5, YELLOW = 6, GALV = 7;
 
 // Lines of text that fit a width.
 function wrap(g, text, width) {
@@ -145,6 +147,22 @@ function drawAtlas(panelText, saufs = []) {
       if (h) { g.font = `bold 24px ${SANS}`; g.fillText(hoursText(h), px + pw / 2, py + 56); }
     });
   }
+  // The post box's front: the slot under its hood, LA POSTE, the plate of
+  // the collection times (too small to read; no mark).
+  {
+    const [x, y, w, h] = R.post;
+    g.fillStyle = '#f2c200'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#1d1d1b'; g.fillRect(x + 12, y + 14, w - 24, 9);
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 8, y + 10, w - 16, 3);
+    g.fillStyle = '#1f3f8f'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `bold 15px ${SANS}`; g.fillText('LA POSTE', x + w / 2, y + 42);
+    g.font = `11px ${SANS}`; g.fillText('Lettres', x + w / 2, y + 30);
+    g.fillStyle = '#f4f4ee'; g.fillRect(x + 20, y + 60, w - 40, 36);
+    g.fillStyle = '#1f3f8f'; g.fillRect(x + 20, y + 60, w - 40, 7);
+    g.fillStyle = '#8a8a86';
+    for (let k = 0; k < 4; k++) g.fillRect(x + 25, y + 72 + k * 6, w - 50 - (k % 2) * 12, 2);
+    for (let k = 0; k < 120; k++) { g.fillStyle = `rgba(60,50,20,${0.04 + rng() * 0.06})`; g.fillRect(x + rng() * w, y + rng() * h, 1 + rng() * 3, 1); }
+  }
   // The textile container's front: what goes in, a pictogram of a shirt,
   // on white under a green band (no organisation's name or mark).
   {
@@ -263,6 +281,24 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
       box(0.72, 0.36, 0.14, 0, 1.38, 0.53, ANTH), box(0.6, 0.06, 0.18, 0, 1.6, 0.54, GALV),
       face(1.02, 0.64, 0, 0.78, 0.481, R.textile),
     ],
+    // A defibrillator's cabinet on a building's front, its back on the wall.
+    aedWall: () => [
+      box(0.42, 0.56, 0.2, 0, 1.35, 0.1, GREEN), box(0.46, 0.03, 0.24, 0, 1.645, 0.11, GREEN),
+      face(0.4, 0.54, 0, 1.35, 0.2005, R.aed),
+    ],
+    // A post box: the yellow box with its rounded hood, on its foot or on a
+    // wall (back at z 0).
+    postbox: (wall) => {
+      const y0 = wall ? 0.95 : 0.72, zc = wall ? 0.17 : 0;
+      const out = [
+        box(0.42, 0.5, 0.32, 0, y0 + 0.25, zc, YELLOW),
+        solid(new THREE.CylinderGeometry(0.16, 0.16, 0.44, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, y0 + 0.5, zc), YELLOW),
+        box(0.36, 0.03, 0.06, 0, y0 + 0.46, zc + 0.18, YELLOW),
+        face(0.38, 0.443, 0, y0 + 0.24, zc + 0.1605, R.post),
+      ];
+      if (!wall) out.push(box(0.12, y0, 0.12, 0, y0 / 2, 0, ANTH), box(0.26, 0.03, 0.22, 0, 0.015, 0, ANTH));
+      return out;
+    },
     // A post of the motorbike bay, its ring to lock a wheel to.
     motopost: () => [
       cyl(0.045, 0.62, 0, 0.31, 0, ANTH, 8),
@@ -325,8 +361,11 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
   // road): a cabinet on its post, the bays and their scooters.
   for (const f of street) {
     if (f.kind === 'aed') {
-      place(MODEL.aed(), f.x, f.z, f.ry, 0, 'aed');
-      block(f.x, f.z);
+      place(f.wall ? MODEL.aedWall() : MODEL.aed(), f.x, f.z, f.ry, 0, 'aed');
+      if (!f.wall) block(f.x, f.z);
+    } else if (f.kind === 'postbox') {
+      place(MODEL.postbox(!!f.wall), f.x, f.z, f.ry, 0, 'postbox');
+      if (!f.wall) block(f.x, f.z);
     } else if (f.kind === 'scooters') {
       bays.push(f);
       placed.push({ kind: 'scooters', x: f.x, z: f.z, ry: f.ry });
@@ -363,12 +402,16 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
       for (let a = -L / 2; a < L / 2 - 0.01; a += 1) paint(Math.min(0.5, L / 2 - a), 0.12, a + 0.25, W / 2, f);
       for (const a of [-L / 2, L / 2]) for (let b = -W / 2 + 0.25; b < W / 2; b += 1) paint(0.12, 0.5, a, b, f);
       paint(Math.min(L - 2, 5.6), 0.7, 0, 0.05, f, 96 / 1024, 1);
-      const plate = R.sauf[Math.max(0, saufs.findIndex((h) => hoursText(h) === hoursText(f.h)))];
+      // (one plate per distinct hours, as many as the atlas holds: past
+      // them, no sign rather than a wrong one)
+      const plate = R.sauf[saufs.findIndex((h) => hoursText(h) === hoursText(f.h))];
       // (the sign behind the kerb at the far end, facing the drivers
       // coming: f.down the way they drive, f.back from the bay to the kerb)
       const sx = f.x + f.down.x * (L / 2 - 0.3) + f.back.x * (f.kerb + 0.45), sz = f.z + f.down.z * (L / 2 - 0.3) + f.back.z * (f.kerb + 0.45);
-      place(MODEL.sign(plate), sx, sz, Math.atan2(-f.down.x, -f.down.z), 0, 'sign');
-      block(sx, sz);
+      if (f.sign !== false && plate) {
+        place(MODEL.sign(plate), sx, sz, Math.atan2(-f.down.x, -f.down.z), 0, 'sign');
+        block(sx, sz);
+      }
       world.deliveryBays.push({ x: f.x, z: f.z, ry: f.ry, l: L, h: f.h || null });
       placed.push({ kind: 'delivery', x: f.x, z: f.z, ry: f.ry });
     } else if (f.kind === 'textile') {

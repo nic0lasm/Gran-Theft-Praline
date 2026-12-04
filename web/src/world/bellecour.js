@@ -452,8 +452,10 @@ export function buildBellecour(world) {
   // with the name of the nearest stop.
   const taken = (x, z, r) => clear(x, z, r) || world.extraFurniture.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2);
   // The motorbike bays, for the traffic to park scooters in (and the
-  // delivery bays to keep clear of).
-  world.motoBays = (osmPlace.motos || []).map(at);
+  // delivery bays to keep clear of); those of the slice too
+  // (world.planSliceKit, as its small equipment, built here with the
+  // square's).
+  world.motoBays = (osmPlace.motos || []).map(at).concat(world.sliceMotos || []);
   const street = planStreet(world, at, [...(place.street || []), ...(osmPlace.street || [])], taken);
   const velov = planVelov(world, at, place.velov || [], taken);
   const stops = street.filter((f) => f.name && (f.kind === 'shelter' || f.kind === 'stop'));
@@ -467,7 +469,7 @@ export function buildBellecour(world) {
   out.street = street;
   out.kit = buildPublicKit(world, {
     square: osmPlace.furniture.filter((f) => KIT.has(f.kind)).map((f) => ({ ...f, ...at(f) })),
-    street: street.filter((f) => KIT.has(f.kind)), statue: { x: cx, z: cz }, clear: taken, guards,
+    street: street.filter((f) => KIT.has(f.kind)).concat(world.sliceKit || []), statue: { x: cx, z: cz }, clear: taken, guards,
   });
   world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board' && !KIT.has(f.kind)), velov);
   world.realMeters = street.some((f) => f.kind === 'meter');
