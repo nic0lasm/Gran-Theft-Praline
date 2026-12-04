@@ -396,14 +396,16 @@ export function buildBellecour(world) {
   for (const t of place.trees) {
     const q = at(t);
     if (clear(q.x, q.z, 1)) continue;
-    trees.push({ x: Math.min(p.x1 - 1, Math.max(p.x0 + 1, q.x)), z: Math.min(p.z1 - 1, Math.max(p.z0 + 1, q.z)), species: t.g || '', height: t.h || 0, crown: t.c || 0 });
+    // (the lime trees of the south part mostly in a cast-iron grate, as the
+    // inventory gives them; the others in the bare gravel)
+    trees.push({ x: Math.min(p.x1 - 1, Math.max(p.x0 + 1, q.x)), z: Math.min(p.z1 - 1, Math.max(p.z0 + 1, q.z)), species: t.g || '', height: t.h || 0, crown: t.c || 0, pit: t.gr ? 'grate' : 'soil' });
   }
   // The shrubs (OpenStreetMap: pomegranates by the north-west corner):
   // small trees, bare in winter like the others.
   for (const f of osmPlace.furniture) {
     if (f.kind !== 'shrub') continue;
     const q = at(f);
-    if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true });
+    if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true, pit: 'soil' });
   }
   // The row of plane trees along the east pavement, the young ones in
   // their iron guards (one fell on the game's rue de la Barre: left out),

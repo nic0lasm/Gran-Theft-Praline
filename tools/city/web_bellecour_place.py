@@ -181,6 +181,8 @@ def main():
             tr['h'] = a['hauteur']
         if a.get('couronne'):
             tr['c'] = a['couronne']
+        if 'Grille' in (a.get('grille') or ''):
+            tr['gr'] = 1  # (a cast-iron grate round the trunk; the others in bare gravel)
         trees.append(tr)
     trees.sort(key=lambda o: (o['t'], o['s']))
 

@@ -728,11 +728,11 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
               vec2 q = tl - (vec2(ti) + 0.5 + (vec2(tb - tpit, tv.a * 255.0) - 128.0) / 63.0);
               float r = length(q);
               float rs = max(abs(q.x), abs(q.y));
-              if (gdK > 1.5) {
-                // In the gravel: no grate, a ring of damp soil and roots.
+              if (gdK > 1.5 && tpit > 0.5) {
+                // In the gravel without a grate: a ring of damp soil and roots.
                 float soil = smoothstep(0.85, 0.35, r + 0.12 * gdNoise(q * 6.0 + tl));
                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.1, 0.07) * (0.8 + 0.4 * gdNoise(q * 15.0)), soil * 0.75);
-              } else if (tpit > 0.5 && rs < 0.92) {
+              } else if (gdK < 1.5 && tpit > 0.5 && rs < 0.92) {
                 // A square pit of bare soil (about 1.7 m), a granite edging.
                 vec3 soil = vec3(0.16, 0.12, 0.085) * (0.7 + 0.5 * gdNoise(q * 13.0 + tl));
                 soil = mix(soil, vec3(0.3, 0.27, 0.22), 0.35 * smoothstep(0.6, 0.85, gdNoise(q * 5.0 + tl * 0.7)));
