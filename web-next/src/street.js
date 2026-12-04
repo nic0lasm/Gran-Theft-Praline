@@ -6,7 +6,7 @@
 // (mnt.f32), the 1 m surface codes (sol.png), the street trees (arbres.json).
 
 import * as THREE from 'three/webgpu';
-import { Fn, If, Discard, texture, uv, positionWorld, normalGeometry, vec2, vec3, vec4, float, uniform, normalMap, mix } from 'three/tsl';
+import { Fn, If, Discard, texture, uv, positionWorld, vec2, vec3, float, uniform, normalMap, mix, smoothstep } from 'three/tsl';
 import { createTrees } from './trees.js';
 import { GROUND_FLOOR } from './facades.js';
 
@@ -245,8 +245,18 @@ export async function createStreet(gfx, city) {
         const grey = c.dot(vec3(0.299, 0.587, 0.114));
         // Macro variation from the asphalt grain blown up to tens of metres.
         const big = texture(sets[0].diff, positionWorld.xz.div(41)).g.mul(texture(sets[0].diff, positionWorld.xz.div(11.3)).g);
-        const macro = big.mul(1.6).add(0.72).min(1.25);
+        // (mean of the product ≈ 0.0105; the mean gain stays 0.735, the
+        // brightness the ground was matched to the photomesh with)
+        const macro = big.div(0.0105).mul(0.25).add(0.75).clamp(0.6, 1.4).mul(0.735);
         c = mix(vec3(grey), c, float(set.sat ?? 0.55)).mul(vec3(...set.tint)).mul(macro);
+        if (k === 2) {
+          // Gravel: grit at a finer scale near the eye, and darker, redder
+          // patches where it holds the damp.
+          const grit = texture(sets[0].diff, positionWorld.xz.div(1.1)).rgb.dot(vec3(0.2126, 0.7152, 0.0722));
+          c = c.mul(grit.div(0.11).mul(0.22).add(0.78).clamp(0.65, 1.3));
+          const damp = smoothstep(0.12, 0.2, texture(sets[0].diff, positionWorld.zx.div(29).add(0.37)).g);
+          c = mix(c, c.mul(vec3(0.8, 0.72, 0.68)), damp.mul(0.55));
+        }
       }
       acc = acc ? acc.add(c.mul(w)) : c.mul(w);
     });
