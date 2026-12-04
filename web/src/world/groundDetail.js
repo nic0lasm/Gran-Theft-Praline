@@ -192,14 +192,25 @@ function atlas() {
   return SHARED;
 }
 
-// Cell type → detail tile: 0 asphalt, 1 paving, 2 gravel, 3 grass.
-function typeTexture(grid, T, cells) {
+// Cell type → detail tile: 0 asphalt, 1 paving, 2 gravel, 3 grass (red).
+// Green: a pavement poured in asphalt whatever its width, where the road
+// data says so (zones: [{x0, x1, z0, z1, asphalt}]).
+function typeTexture(grid, T, cells, zones = []) {
   const data = new Uint8Array(grid.w * grid.h * 4);
   for (let i = 0; i < cells.length; i++) {
     const t = cells[i];
     const k = t === T.ROAD ? 0 : t === T.PLAZA ? 2 : t === T.GRASS ? 3 : 1;
     data[i * 4] = k * 60;
     data[i * 4 + 3] = 255;
+  }
+  for (const zn of zones) {
+    if (!zn.asphalt) continue;
+    for (let iz = Math.max(0, grid.iz(zn.z0)); iz <= Math.min(grid.h - 1, grid.iz(zn.z1)); iz++) {
+      for (let ix = Math.max(0, grid.ix(zn.x0)); ix <= Math.min(grid.w - 1, grid.ix(zn.x1)); ix++) {
+        const i = iz * grid.w + ix;
+        if (data[i * 4] === 60) data[i * 4 + 1] = 255;
+      }
+    }
   }
   const tex = new THREE.DataTexture(data, grid.w, grid.h, THREE.RGBAFormat);
   tex.magFilter = THREE.NearestFilter;
@@ -329,8 +340,10 @@ export function buildLampMap(world) {
     }
   }
   // Blue and alpha: the street tree nearest each metre, as its offset from
-  // the texel centre (±2 m in steps of 1/63 m; blue 0 = no tree), for the
-  // iron grates round the trunks. Read with texelFetch, never filtered.
+  // the texel centre (±2 m, in steps of 2/63 m across, 1/63 m along; blue
+  // 0 = no tree), for the iron grates round the trunks. Odd blue: no grate,
+  // the pit of bare soil the tree inventory gives (t.pit 'soil').
+  // Read with texelFetch, never filtered.
   for (let i = 3; i < data.length; i += 4) data[i] = 128;
   const best = new Float32Array(w * h).fill(9);
   for (const t of world.trees || []) {
@@ -341,7 +354,7 @@ export function buildLampMap(world) {
         const k = z * w + x;
         if (d < 1.9 && d < best[k]) {
           best[k] = d;
-          data[k * 4 + 2] = Math.round(128 + dx * 63);
+          data[k * 4 + 2] = t.pit === 'soil' ? 129 + 2 * Math.round(dx * 31.5) : 128 + 2 * Math.round(dx * 31.5);
           data[k * 4 + 3] = Math.round(128 + dz * 63);
         }
       }
@@ -358,13 +371,13 @@ export function buildLampMap(world) {
   GROUND_FX.uLampSize.value.set(w, h);
 }
 
-export function applyGroundDetail(material, grid, T, trees = []) {
+export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
   const a = atlas();
   const cells = groundCells(grid, T);
   const uniforms = {
     tDetail: { value: a.color },
     tDetailN: { value: a.normal },
-    tType: { value: typeTexture(grid, T, cells) },
+    tType: { value: typeTexture(grid, T, cells, zones) },
     tDist: { value: distTexture(grid, T, cells, trees) },
     uGridMin: { value: new THREE.Vector2(grid.minX, grid.minZ) },
     uGridSize: { value: new THREE.Vector2(grid.w, grid.h) },
@@ -489,7 +502,9 @@ export function applyGroundDetail(material, grid, T, trees = []) {
           // poured asphalt with patched repairs; pedestrian streets and
           // squares keep their stone slabs, each its own shade and set a
           // little out of level (the tile repeats, the slabs do not).
-          gdAsph = (1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y)) * step(-0.3, gdD.x);
+          // (and the wider ones the road data gives as asphalt)
+          float gdAsphZ = step(0.5, texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).g);
+          gdAsph = max(1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y), gdAsphZ) * step(-0.3, gdD.x);
           if (gdAsph > 0.0) {
             vec3 ac = gdSample(tDetail, vGWorld.xz, 0.0, 2.2).rgb;
             float rep = smoothstep(0.6, 0.62, gdNoise(vGWorld.xz * 0.3 + 77.0)) - 0.6 * smoothstep(0.66, 0.68, gdNoise(vGWorld.xz * 0.21 + 31.0));
@@ -698,14 +713,28 @@ export function applyGroundDetail(material, grid, T, trees = []) {
           if (tl.x >= 0.0 && tl.y >= 0.0 && tl.x < uLampSize.x && tl.y < uLampSize.y) {
             ivec2 ti = ivec2(floor(tl));
             vec4 tv = texelFetch(tLamps, ti, 0);
-            if (tv.b > 0.01) {
-              vec2 q = tl - (vec2(ti) + 0.5 + (tv.ba * 255.0 - 128.0) / 63.0);
+            if (tv.b > 0.005) {
+              float tb = floor(tv.b * 255.0 + 0.5), tpit = mod(tb, 2.0);
+              vec2 q = tl - (vec2(ti) + 0.5 + (vec2(tb - tpit, tv.a * 255.0) - 128.0) / 63.0);
               float r = length(q);
+              float rs = max(abs(q.x), abs(q.y));
               if (gdK > 1.5) {
                 // In the gravel: no grate, a ring of damp soil and roots.
                 float soil = smoothstep(0.85, 0.35, r + 0.12 * gdNoise(q * 6.0 + tl));
                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.1, 0.07) * (0.8 + 0.4 * gdNoise(q * 15.0)), soil * 0.75);
-              } else if (r < 0.8) {
+              } else if (tpit > 0.5 && rs < 0.92) {
+                // A square pit of bare soil (about 1.7 m), a granite edging.
+                vec3 soil = vec3(0.16, 0.12, 0.085) * (0.7 + 0.5 * gdNoise(q * 13.0 + tl));
+                soil = mix(soil, vec3(0.3, 0.27, 0.22), 0.35 * smoothstep(0.6, 0.85, gdNoise(q * 5.0 + tl * 0.7)));
+                if (uLitter > 0.0) {
+                  // (plane leaves caught in it in autumn and winter)
+                  float lcov = 0.0;
+                  soil = gdLeaves(vGWorld.xz, soil, uLitter * 0.55, 1.0 - smoothstep(10.0, 32.0, distance(cameraPosition, vGWorld)), 0.4, lcov);
+                }
+                vec3 edge = vec3(0.2, 0.198, 0.19) * (0.85 + 0.25 * gdNoise(q * 20.0));
+                diffuseColor.rgb = rs < 0.82 ? soil : edge;
+                gdGrate = rs < 0.82 ? 1.0 : 0.0;
+              } else if (tpit < 0.5 && r < 0.8) {
                 float ang = atan(q.y, q.x) / 6.2832;
                 float slot = step(0.45, fract(ang * 40.0)) * step(0.33, r) * step(r, 0.71) * step(0.03, abs(r - 0.52));
                 vec3 iron = vec3(0.11, 0.1, 0.094) * (0.85 + 0.3 * gdMacro);

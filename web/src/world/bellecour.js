@@ -406,12 +406,13 @@ export function buildBellecour(world) {
     if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true });
   }
   // The row of plane trees along the east pavement, the young ones in
-  // their iron guards (one fell on the game's rue de la Barre: left out).
+  // their iron guards (one fell on the game's rue de la Barre: left out),
+  // each in its pit of bare soil unless the inventory gives it a grate.
   const guards = [];
   for (const w of walk.trees || []) {
     const q = walkAt(w);
     if (!onWalk(q.x, q.z) || clear(q.x, q.z, 0.6)) continue;
-    trees.push({ ...q, species: w.g || '', height: w.h || 0, crown: w.c || 0 });
+    trees.push({ ...q, species: w.g || '', height: w.h || 0, crown: w.c || 0, pit: w.grate ? 'grate' : 'soil' });
     if (w.corset) guards.push(q);
   }
   world.addTrees(trees);

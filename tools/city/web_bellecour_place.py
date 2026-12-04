@@ -569,7 +569,7 @@ def main():
 
     # The east pavement (about 12 m wide in Lyon, as in the game): its row of
     # plane trees (the inventory's genus, height and crown; the young ones in
-    # their corset), its lamps, the metro entrance and the TCL lift, each at
+    # their corset, a grate where it has one), its lamps, the metro entrance and the TCL lift, each at
     # its place along the side (t) and its distance from the kerb (d).
     def east(x, zz):
         u, v = uv(x, zz)
@@ -601,8 +601,11 @@ def main():
         e = east(x, zz)
         if e:
             tr = {'t': r4(e[2]), 'd': round(e[3], 1), 'g': a['genre'], 'h': a.get('hauteur') or 0, 'c': a.get('couronne') or 0}
-            if a.get('grille') == 'Corset':
+            grille = a.get('grille') or ''
+            if 'Corset' in grille:
                 tr['corset'] = 1
+            if 'Grille' in grille:
+                tr['grate'] = 1  # (the others stand in a pit of bare soil)
             walk['trees'].append(tr)
     for o in mob.get('acces_metro', []):
         e = east(o['x'], o['z'])

@@ -284,6 +284,9 @@ export class World {
     // Victor-Hugo; it bears that name)
     const CHARITE = [100, 110], COMTE = [-190, -180];
     this.district = { SOUTH_ST, WEST_ST, EAST_ST, EAST_WALK, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
+    // Pavements poured in asphalt whatever their width (Métropole road
+    // data: the east pavement of the square, trottoir « Asphalte »).
+    this.pavingZones = [{ x0: EAST_ST[1], x1: EAST_ST[1] + EAST_WALK, z0: this.ring.z1, z1: SOUTH_ST[1], asphalt: true }];
     // Everything starts as sidewalk.
     g.cells.fill(T.OPEN);
     this.roadRects = [];
@@ -702,7 +705,7 @@ export class World {
     for (let i = 0; i < uv.count; i++) uv.setX(i, (x0 - g.minX + uv.getX(i) * (x1 - x0)) / g.w);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
-    applyGroundDetail(mat, g, T);
+    applyGroundDetail(mat, g, T, [], this.pavingZones);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x0 + x1) / 2, 0, g.minZ + g.h / 2);
     mesh.receiveShadow = true;
@@ -822,7 +825,9 @@ export class World {
         const db = g.distBuild[i], d = dr[i];
         const x = g.cx(ix), z = g.cz(iz);
         if (walk(x, z)) continue;
-        if (d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z });
+        // (Most pavement trees of Lyon stand in a pit of bare soil, about
+        // one in eight in a cast-iron grate: Métropole tree inventory.)
+        if (d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z, pit: ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 13) % 8 ? 'soil' : 'grate' });
         else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3)) lamps.push({ x, z });
       }
     }
@@ -993,7 +998,7 @@ export class World {
     this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
-    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees);
+    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones);
   }
 
   // Metro lines A and D: Bellecour on the square, Cordeliers and
