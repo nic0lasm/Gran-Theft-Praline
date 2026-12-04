@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { texture, uv, vec2, vec3, vec4, Fn, If, Discard, uniform } from 'three/tsl';
 import { GROUND_FLOOR } from './facades.js';
 import { detectWindows, windowMask, windowMeshes, whiteMask, wallTops } from './windows.js';
+import { reliefMaterial, detectBalconies, balconyMeshes, balconyBands, DEPTH_PPM } from './balconies.js';
 
 const NEAR = 55; // metres: take the picture within this distance
 const SHARPEN = 22; // retake once within this distance, if taken farther
@@ -98,6 +99,8 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
 
   // The picture: an orthographic camera square on to the wall.
   const cam = new THREE.OrthographicCamera();
+  // Its relief, for the balconies (balconies.js).
+  const relief = reliefMaterial();
   const D = 30;
   const shoot = (w) => {
     const { sg, y0, y1 } = w;
@@ -143,6 +146,21 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(scene, cam);
+    // From the third take (the one the windows are found in), the relief.
+    if (OPENINGS && w.takes >= 2) {
+      const rw = Math.max(8, Math.round(sg.L * DEPTH_PPM)), rh = Math.max(8, Math.round(h * DEPTH_PPM));
+      if (!w.reliefRt || w.reliefRt.width !== rw || w.reliefRt.height !== rh) {
+        w.reliefRt?.dispose();
+        w.reliefRt = new THREE.RenderTarget(rw, rh, { depthBuffer: true });
+      }
+      relief.origin.value.set(w.cx, cy, w.cz);
+      relief.normal.value.set(sg.nx, 0, sg.nz);
+      scene.overrideMaterial = relief.mat;
+      renderer.setRenderTarget(w.reliefRt);
+      renderer.clear();
+      renderer.render(scene, cam);
+      scene.overrideMaterial = null;
+    }
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(prevColor, prevClear);
     cut.on.value = 1;
@@ -178,7 +196,10 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
           const low = texture(map, uv()).level(3).rgb;
           wall = low.mul(st.mul(0.45).add(0.55)).add(sharp.sub(low).mul(0.45)).clamp(0, 1);
         }
-        return vec4(c.a.greaterThan(0.5).select(wall, around), 1);
+        // Under a balcony's railing: the wall's own colour, not the smear.
+        let plain = vec3(fill);
+        if (PIERRE) plain = plain.mul(texture(stoneMap, uv().mul(vec2(sg.L, h)).div(3.2)).rgb.dot(vec3(0.3, 0.59, 0.11)).div(0.3).mul(0.45).add(0.55));
+        return vec4(mask.z.greaterThan(0.5).select(plain, c.a.greaterThan(0.5).select(wall, around)), 1);
       })();
       const geo = new THREE.PlaneGeometry(1, 1);
       const mesh = new THREE.Mesh(geo, mat);
@@ -229,6 +250,7 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     }
     if (n) facades.tint(w.sg, [r / n, g / n, b / n]);
     if (n) openings(w, px, rt, [r / n, g / n, b / n]);
+    if (n && w.takes >= 3 && w.reliefRt) await balconies(w, [r / n, g / n, b / n]);
     if (globalThis.__upperLog) console.log('upper tint', w.takes, w.shot.win?.n, Math.round(w.cx), Math.round(w.cz), (r / n).toFixed(3), (g / n).toFixed(3), (b / n).toFixed(3), lum.length);
   };
   // The windows of the wall, opened in its picture, and the holes of the
@@ -253,12 +275,53 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
       shot.rects = found;
       windows += found.length;
     }
-    const tex = windowMask(shot.rects, sg.L, H, wallTops(px, rt.width, rt.height, H, Math.ceil(sg.L * 2)));
+    shot.tops = wallTops(px, rt.width, rt.height, H, Math.ceil(sg.L * 2));
+    remask(w);
+    shot.fill.value.setRGB(rgb[0] * 0.9, rgb[1] * 0.9, rgb[2] * 0.9);
+  };
+  const remask = (w) => {
+    const shot = w.shot;
+    const tex = windowMask(shot.rects, w.sg.L, w.y1 - w.y0, shot.tops, balconyBands(shot.balconies?.list || []));
     shot.mask.value = tex;
     shot.maskTex?.dispose();
     shot.maskTex = tex;
-    shot.fill.value.setRGB(rgb[0] * 0.9, rgb[1] * 0.9, rgb[2] * 0.9);
   };
+  // The balconies of the wall, from its relief picture.
+  const balconies = async (w, rgb) => {
+    const rrt = w.reliefRt;
+    let px;
+    try {
+      px = await gfx.renderer.readRenderTargetPixelsAsync(rrt, 0, 0, rrt.width, rrt.height);
+    } catch {
+      return;
+    }
+    if (!w.shot || w.reliefRt !== rrt) return;
+    const { sg, y0, y1 } = w;
+    const list = detectBalconies(px, rrt.width, rrt.height, sg.L, y1 - y0, w.shot.rects);
+    if (!list.length && w.shot.balconies) return; // keep those found before
+    closeBalconies(w);
+    if (list.length) {
+      const g = balconyMeshes(list, rgb);
+      const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(sg.dx, 0, sg.dz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(sg.nx, 0, sg.nz));
+      m.setPosition(sg.ax + sg.nx * 0.02, y0, sg.az + sg.nz * 0.02);
+      g.matrixAutoUpdate = false;
+      g.matrix.copy(m);
+      g.matrixWorldNeedsUpdate = true;
+      group.add(g);
+      w.shot.balconies = { group: g, list };
+      balconyCount += list.length;
+    }
+    remask(w);
+  };
+  const closeBalconies = (w) => {
+    const o = w.shot?.balconies;
+    if (!o) return;
+    group.remove(o.group);
+    o.group.dispose();
+    balconyCount -= o.list.length;
+    w.shot.balconies = null;
+  };
+  let balconyCount = 0;
   const closeWindows = (w) => {
     const o = w.shot?.win;
     if (!o) return;
@@ -271,6 +334,9 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
   const drop = (w) => {
     if (!w.shot) return;
     closeWindows(w);
+    closeBalconies(w);
+    w.reliefRt?.dispose();
+    w.reliefRt = null;
     w.shot.maskTex?.dispose();
     group.remove(w.shot.mesh);
     w.shot.mesh.geometry.dispose();
@@ -339,12 +405,13 @@ export function createUpperFacades(gfx, city, street, facades, tiles) {
     get live() { return walls.filter((w) => w.shot).length; },
     get shots() { return shots; },
     get windows() { return windows; },
+    get balconies() { return balconyCount; },
     update: (p) => step(p, 1),
     // Everything near p at once (headless captures).
     all: (p) => step(p, Infinity),
     // Every picture again (headless captures, after the shaders compiled).
     retake: () => { for (const w of walls) if (w.shot) shoot(w); },
     // Debug: the walls that have a picture.
-    debug: () => walls.filter((w) => w.shot).map((w) => ({ x: Math.round(w.cx), z: Math.round(w.cz), L: Math.round(w.sg.L), y0: +w.y0.toFixed(1), y1: +w.y1.toFixed(1), rt: [w.shot.rt.width, w.shot.rt.height], rtObj: w.shot.rt })),
+    debug: () => walls.filter((w) => w.shot).map((w) => ({ x: Math.round(w.cx), z: Math.round(w.cz), L: Math.round(w.sg.L), y0: +w.y0.toFixed(1), y1: +w.y1.toFixed(1), rt: [w.shot.rt.width, w.shot.rt.height], rtObj: w.shot.rt, bal: w.shot.balconies?.list?.map((b) => [b.s0, b.s1, b.y, b.b0, b.b1].map((v) => +v.toFixed(2))), mask: w.shot.maskTex?.image && [w.shot.maskTex.image.width, w.shot.maskTex.image.height, w.shot.maskTex.image.data.filter((v, i) => i % 4 === 2 && v > 0).length] })),
   };
 }

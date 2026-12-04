@@ -221,7 +221,7 @@ export function whiteMask() {
 // The wall's mask, 10 texels a metre: R 0 in the openings (cut out), G 1
 // where a hole of the picture is to be filled with the wall's colour (below
 // the top of the wall in that column; above, it is sky).
-export function windowMask(rects, L, H, tops) {
+export function windowMask(rects, L, H, tops, bands = []) {
   const K = 10;
   const w = Math.max(1, Math.ceil(L * K)), h = Math.max(1, Math.ceil(H * K));
   const a = new Uint8Array(w * h * 4);
@@ -232,6 +232,12 @@ export function windowMask(rects, L, H, tops) {
       a[i] = 255;
       a[i + 1] = (y + 0.5) / K < top ? 255 : 0;
       a[i + 3] = 255;
+    }
+  }
+  // Blue: smears of balconies (balconies.js), painted with the wall's colour.
+  for (const [s0, s1, v0, v1] of bands) {
+    for (let y = Math.max(0, Math.round(v0 * K)); y < Math.min(h, Math.round(v1 * K)); y++) {
+      for (let x = Math.max(0, Math.round(s0 * K)); x < Math.min(w, Math.round(s1 * K)); x++) a[(y * w + x) * 4 + 2] = 255;
     }
   }
   for (const [s0, s1, v0, v1] of rects) {

@@ -37,6 +37,11 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   pictures take the colour of the wall around them.
 - `src/people.js`: passers-by on the sidewalks along the street facades, with the rig and the
   Rocketbox avatars of the first web game (`web/src/entities/`).
+- `src/balconies.js`: balconies of the upper facades. A second picture of each wall records its
+  relief (distance out of the wall plane as colour); bands standing 0.3 m out, between the ground
+  floor's cornice and the eaves, get a stone slab on consoles and a wrought-iron railing at the floor
+  of the windows above, and the smear of the melted balcony in the picture gives way to the wall's
+  colour.
 - `src/traffic.js`: traffic on the real streets (Métropole road sections: one way or two, lanes,
   speed limits), stopping at the OpenStreetMap traffic lights, queueing, giving way at merges
   and junctions, braking for the player; the cars of the first web game, as kinematic Jolt
