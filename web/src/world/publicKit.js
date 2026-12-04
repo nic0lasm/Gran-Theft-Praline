@@ -2,9 +2,12 @@
 // OpenStreetMap maps it (osmBellecourPlace.json): the defibrillators out of
 // doors (each a green cabinet on a post), the heritage panel « La statue de Louis
 // XIV » with its text and the e-scooter bays painted on the pavements, a
-// few scooters parked in them, and the iron guards round the young plane
-// trees of the east pavement. All on one atlas: one merged mesh, one for
-// the bays' paint.
+// few scooters parked in them, the iron guards round the young plane
+// trees of the east pavement, the delivery bays of the south side (yellow
+// paint, their sign with the hours), the textile collection container
+// and the posts of the motorbike bay (the Métropole's inventory). All on
+// one atlas: one merged mesh, one for the scooter bays' paint, one for the
+// delivery bays'.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -14,10 +17,13 @@ import { makeRng } from '../util.js';
 
 const W = 1024, H = 512;
 // Atlas rectangles [x, y, w, h] (canvas pixels, y down).
-const R = { aed: [0, 0, 256, 336], panel: [256, 0, 512, 358] };
+const R = {
+  aed: [0, 0, 256, 336], panel: [256, 0, 512, 358], noPark: [768, 0, 128, 128],
+  sauf: [[768, 128, 256, 80], [768, 208, 256, 80]], textile: [768, 288, 256, 160],
+};
 // Flat colours, 32 px patches along y 448.
-const PATCH = ['#0a8a46', '#2e3135', '#151515', '#9fbccb', '#2b2e31', '#e3e4df'];
-const GREEN = 0, ANTH = 1, RUBBER = 2, BLUEGREY = 3, DECK = 4, OFFWHITE = 5;
+const PATCH = ['#0a8a46', '#2e3135', '#151515', '#9fbccb', '#2b2e31', '#e3e4df', '#f2c200', '#9a9fa3'];
+const GREEN = 0, ANTH = 1, RUBBER = 2, BLUEGREY = 3, DECK = 4, OFFWHITE = 5, GALV = 7;
 
 // Lines of text that fit a width.
 function wrap(g, text, width) {
@@ -31,7 +37,10 @@ function wrap(g, text, width) {
   return lines;
 }
 
-function drawAtlas(panelText) {
+// The hours of a delivery bay, as on its sign: [8, 19] -> "8 h - 19 h".
+const hoursText = (h) => (h ? `${h[0]} h - ${h[1]} h` : '');
+
+function drawAtlas(panelText, saufs = []) {
   const c = makeCanvas(W, H), g = c.getContext('2d'), rng = makeRng(125);
   g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
   PATCH.forEach((col, k) => { g.fillStyle = col; g.fillRect(k * 32, 448, 32, 32); });
@@ -116,10 +125,64 @@ function drawAtlas(panelText) {
     g.fillStyle = '#6b1f2a'; g.fillRect(x, y + h - 6, w, 6);
   }
 
+  // The no-parking sign (blue disc, red ring and bar) and its plates
+  // « SAUF LIVRAISONS », with the hours where the bay has some.
+  {
+    const [x, y, w] = R.noPark, cx = x + w / 2, cy = y + w / 2;
+    g.fillStyle = '#9a9fa3'; g.fillRect(x, y, w, w);
+    g.fillStyle = '#c8102e'; g.beginPath(); g.arc(cx, cy, 63, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1f4e9c'; g.beginPath(); g.arc(cx, cy, 49, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(cx, cy); g.rotate(Math.PI / 4);
+    g.fillStyle = '#c8102e'; g.fillRect(-52, -7, 104, 14);
+    g.restore();
+    saufs.slice(0, R.sauf.length).forEach((h, i) => {
+      const [px, py, pw, ph] = R.sauf[i];
+      g.fillStyle = '#ffffff'; g.fillRect(px, py, pw, ph);
+      g.strokeStyle = '#151515'; g.lineWidth = 4; g.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
+      g.fillStyle = '#151515'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `bold 25px ${SANS}`;
+      g.fillText('SAUF LIVRAISONS', px + pw / 2, py + (h ? 28 : ph / 2));
+      if (h) { g.font = `bold 24px ${SANS}`; g.fillText(hoursText(h), px + pw / 2, py + 56); }
+    });
+  }
+  // The textile container's front: what goes in, a pictogram of a shirt,
+  // on white under a green band (no organisation's name or mark).
+  {
+    const [x, y, w, h] = R.textile;
+    g.fillStyle = '#eef0ec'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#2f7d3b'; g.fillRect(x, y, w, 34);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `bold 21px ${SANS}`; g.fillText('TEXTILES', x + w / 2, y + 18);
+    g.fillStyle = '#2f7d3b'; g.font = `bold 17px ${SANS}`;
+    g.fillText('Vêtements · Linge de maison', x + w / 2, y + 116);
+    g.fillText('Chaussures (par paires)', x + w / 2, y + 138);
+    g.beginPath();
+    const sx = x + w / 2, sy = y + 48;
+    g.moveTo(sx - 16, sy); g.lineTo(sx - 38, sy + 14); g.lineTo(sx - 30, sy + 28); g.lineTo(sx - 22, sy + 24);
+    g.lineTo(sx - 22, sy + 52); g.lineTo(sx + 22, sy + 52); g.lineTo(sx + 22, sy + 24); g.lineTo(sx + 30, sy + 28);
+    g.lineTo(sx + 38, sy + 14); g.lineTo(sx + 16, sy); g.quadraticCurveTo(sx, sy + 12, sx - 16, sy); g.fill();
+    for (let k = 0; k < 400; k++) { g.fillStyle = `rgba(60,60,50,${0.03 + rng() * 0.05})`; g.fillRect(x + rng() * w, y + rng() * h, 1 + rng() * 3, 1); }
+  }
+
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   return map;
+}
+
+// The delivery bays' yellow paint: a solid square for the broken lines,
+// the word LIVRAISON.
+function deliveryTexture() {
+  const c = makeCanvas(1024, 128), g = c.getContext('2d'), rng = makeRng(127);
+  g.fillStyle = '#f2c200'; g.fillRect(0, 0, 96, 128);
+  g.font = `bold 112px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('LIVRAISON', 560, 68, 900);
+  g.globalCompositeOperation = 'destination-out';
+  for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(0,0,0,${0.3 + rng() * 0.6})`; g.fillRect(rng() * 1024, rng() * 128, 1 + rng() * 5, 1 + rng() * 3); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 // The painted bay: a white frame, a scooter drawn in its middle.
@@ -141,7 +204,10 @@ function bayTexture() {
 export function buildPublicKit(world, { square = [], street = [], statue, clear = () => false, guards = [] }) {
   const g = world.grid, rng = makeRng(1250);
   const panel = square.find((f) => f.kind === 'panel');
-  const atlas = drawAtlas(panel || {});
+  // (the plates of the delivery bays: one per distinct hours)
+  const saufs = [];
+  for (const f of street) if (f.kind === 'delivery' && !saufs.some((h) => hoursText(h) === hoursText(f.h))) saufs.push(f.h || null);
+  const atlas = drawAtlas(panel || {}, saufs);
   const rectUV = (geo, [x, y, w, h]) => {
     const uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / W, 1 - (y + (1 - uv.getY(i)) * h) / H);
@@ -182,6 +248,26 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
         box(0.02, 0.02, 0.24, 0.07, 0.07, -0.12, ANTH),
       ];
     },
+    // The no-parking sign on its galvanised post, its plate under it.
+    sign: (plate) => [
+      cyl(0.03, 2.7, 0, 1.35, 0, GALV, 8),
+      rectUV(new THREE.CircleGeometry(0.325, 24), R.noPark).translate(0, 2.32, 0.035),
+      solid(new THREE.CircleGeometry(0.325, 24).rotateY(Math.PI), GALV).translate(0, 2.32, 0.025),
+      face(0.56, 0.175, 0, 1.92, 0.035, plate), box(0.56, 0.175, 0.012, 0, 1.92, 0.026, GALV),
+    ],
+    // A textile collection container: white steel on a plinth, the hopper's
+    // flap in front, a green roof.
+    textile: () => [
+      box(1.22, 0.1, 0.98, 0, 0.05, 0, ANTH), box(1.2, 1.72, 0.96, 0, 0.96, 0, OFFWHITE),
+      box(1.28, 0.08, 1.04, 0, 1.86, 0, GREEN), box(1.0, 0.06, 0.9, 0, 1.93, -0.02, GREEN),
+      box(0.72, 0.36, 0.14, 0, 1.38, 0.53, ANTH), box(0.6, 0.06, 0.18, 0, 1.6, 0.54, GALV),
+      face(1.02, 0.64, 0, 0.78, 0.481, R.textile),
+    ],
+    // A post of the motorbike bay, its ring to lock a wheel to.
+    motopost: () => [
+      cyl(0.045, 0.62, 0, 0.31, 0, ANTH, 8),
+      solid(new THREE.TorusGeometry(0.09, 0.018, 4, 12).translate(0, 0.7, 0), ANTH),
+    ],
     // A young tree's guard: six round bars about the trunk, held by three
     // rings, 1.8 m high.
     guard: () => {
@@ -256,12 +342,62 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
 
   // The guards round the young trees.
   for (const t of guards) place(MODEL.guard(), t.x, t.z, rng() * Math.PI, 0, 'guard');
+  // The delivery bays (bellecourStreet.js put them in the parking strip,
+  // +z to the road, the length along x): yellow broken lines round them,
+  // LIVRAISON across, the sign at the downstream end behind the kerb; the
+  // textile container; the posts of the motorbike bay.
+  const yellow = [];
+  world.deliveryBays = [];
+  // (u0, u1: the span of the texture across the piece; none: the solid
+  // yellow)
+  const paint = (w, h, cx, cz, f, u0, u1) => {
+    const geo = new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2);
+    const a = geo.attributes.uv;
+    for (let i = 0; i < a.count; i++) a.setXY(i, u0 === undefined ? 0.04 : u0 + a.getX(i) * (u1 - u0), u0 === undefined ? 0.5 : a.getY(i));
+    m.compose(new THREE.Vector3(f.x, 0.015, f.z), q.setFromEuler(e.set(0, f.ry, 0)), one);
+    yellow.push(geo.translate(cx, 0, cz).applyMatrix4(m));
+  };
+  for (const f of street) {
+    if (f.kind === 'delivery') {
+      const L = f.l || 10, W = 2.0;
+      for (let a = -L / 2; a < L / 2 - 0.01; a += 1) paint(Math.min(0.5, L / 2 - a), 0.12, a + 0.25, W / 2, f);
+      for (const a of [-L / 2, L / 2]) for (let b = -W / 2 + 0.25; b < W / 2; b += 1) paint(0.12, 0.5, a, b, f);
+      paint(Math.min(L - 2, 5.6), 0.7, 0, 0.05, f, 96 / 1024, 1);
+      const plate = R.sauf[Math.max(0, saufs.findIndex((h) => hoursText(h) === hoursText(f.h)))];
+      // (the sign behind the kerb at the far end, facing the drivers
+      // coming: f.down the way they drive, f.back from the bay to the kerb)
+      const sx = f.x + f.down.x * (L / 2 - 0.3) + f.back.x * (f.kerb + 0.45), sz = f.z + f.down.z * (L / 2 - 0.3) + f.back.z * (f.kerb + 0.45);
+      place(MODEL.sign(plate), sx, sz, Math.atan2(-f.down.x, -f.down.z), 0, 'sign');
+      block(sx, sz);
+      world.deliveryBays.push({ x: f.x, z: f.z, ry: f.ry, l: L, h: f.h || null });
+      placed.push({ kind: 'delivery', x: f.x, z: f.z, ry: f.ry });
+    } else if (f.kind === 'textile') {
+      place(MODEL.textile(), f.x, f.z, f.ry, 0, 'textile');
+      block(f.x, f.z);
+      for (const o of [-0.45, 0.45]) block(f.x + Math.cos(f.ry) * o, f.z - Math.sin(f.ry) * o);
+    } else if (f.kind === 'motoposts') {
+      const n = f.c || 2;
+      for (let k = 0; k < n; k++) {
+        const o = (k - (n - 1) / 2) * 1.3;
+        place(MODEL.motopost(), f.x + Math.cos(f.ry) * o, f.z - Math.sin(f.ry) * o, f.ry + Math.PI / 2, 0, 'motopost');
+      }
+    }
+  }
 
   const meshes = [];
   if (parts.length) {
     const mat = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.55, metalness: 0.2 });
     const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
     mesh.castShadow = mesh.receiveShadow = true;
+    world.scene.add(mesh);
+    meshes.push(mesh);
+  }
+  if (yellow.length) {
+    const mat = new THREE.MeshStandardMaterial({ map: deliveryTexture(), roughness: 0.75, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const mesh = new THREE.Mesh(mergeGeometries(yellow), mat);
+    mesh.receiveShadow = true;
+    mesh.renderOrder = -1;
+    mesh.userData.noAO = true;
     world.scene.add(mesh);
     meshes.push(mesh);
   }

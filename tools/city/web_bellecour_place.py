@@ -57,6 +57,7 @@ Usage (from tools/city):
 
 import argparse
 import json
+import re
 import os
 
 import numpy as np
@@ -133,6 +134,14 @@ def to_st(q, u, v):
 def from_st(q, s, t):
     nw, ne, se, sw = q
     return (1 - s) * (1 - t) * nw + s * (1 - t) * ne + s * t * se + (1 - s) * t * sw
+
+
+def delivery_hours(text):
+    """'de 8h à 19h' -> [8, 19]; '24h/24 7j/7', 'en permanence' -> None."""
+    m = re.search(r'(\d+)\s*h\D+?(\d+)\s*h', text or '')
+    if not m or '24h/24' in (text or ''):
+        return None
+    return [int(m.group(1)), int(m.group(2))]
 
 
 def main():
@@ -453,6 +462,8 @@ def main():
         ('osm', 'bouches_incendie', 'hydrant'), ('osm', 'potelets', 'bollard'),
         ('osm', 'cameras', 'camera'), ('osm', 'distributeurs', 'meter'),
         ('osm', 'defibrillateurs', 'aed'), ('osm', 'stationnement_trottinettes', 'scooters'),
+        ('mob', 'aires_livraison', 'delivery'), ('mob', 'conteneurs_textile', 'textile'),
+        ('mob', 'stationnement_2rm', 'motoposts'),
     ]
     street = {'mob': [], 'osm': []}
     kept = []
@@ -465,6 +476,9 @@ def main():
             if not (-0.12 < s < 1.12 and -0.12 < t < 1.12) or inside(s, t):
                 continue
             k = kind or ('shelter' if (o.get('famillemobilier') or '').startswith('Abri') else 'mupi')
+            # (of the motorbike stands, the posts: the hoops are the racks')
+            if k == 'motoposts' and 'otelet' not in (o.get('mobilier2rm') or ''):
+                continue
             # (of the vending machines, the parking meters: ref H...)
             if k == 'meter' and not (o.get('ref') or '').startswith('H'):
                 continue
@@ -504,6 +518,14 @@ def main():
                 it['r'] = game_ry(u, v, *heading(o['ry']))
             if k == 'rack':
                 it['c'] = int(o.get('capacite') or 6)
+            # A delivery bay: its length, places and hours (None: at all
+            # hours); the posts of a motorbike bay: how many.
+            if k == 'delivery':
+                it['l'] = int(o.get('longueur') or 10)
+                it['c'] = int(o.get('nb_places') or 2)
+                it['h'] = delivery_hours(o.get('horaires'))
+            if k == 'motoposts':
+                it['c'] = int(o.get('nbarceaux') or 2)
             name = o.get('nom_abri') or o.get('nom') or o.get('name')
             if name and k in ('shelter', 'stop', 'taxi'):
                 it['name'] = name

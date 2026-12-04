@@ -2,8 +2,8 @@
 // shelters and stop poles, bins, bike hoops, benches, advertising panels,
 // the Morris column, glass bins, taxi ranks, fire hydrants, telecom
 // cabinets, bollards, the video surveillance masts, the stops' passenger
-// information boards, the defibrillators and the e-scooter bays
-// (bellecourPlace.json street, from the Métropole's furniture
+// information boards, the defibrillators, the e-scooter and delivery bays,
+// the textile container and the motorbike posts (bellecourPlace.json street, from the Métropole's furniture
 // inventory, and osmBellecourPlace.json street, from OpenStreetMap), and
 // the Vélo'v stations (bellecourPlace.json velov).
 // Each item keeps its place along its street, relative to the square's
@@ -20,9 +20,9 @@ import { T } from './grid.js';
 import { BUS_SIGNS } from '../entities/carModels.js';
 
 // How far each kind reaches behind its spot (away from the road).
-const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65, camera: 0.15, scooters: 0.75 };
+const BACK = { shelter: 0.9, cabinet: 0.35, bench: 0.5, column: 0.7, board: 0.6, mupi: 0.25, silo: 0.65, camera: 0.15, scooters: 0.75, textile: 0.55 };
 // Room kept round each kind from the others.
-const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8, camera: 0.8, scooters: 3.8 };
+const ROOM = { shelter: 4.4, bin: 0.8, bollard: 0.6, hydrant: 0.7, rack: 1.8, camera: 0.8, scooters: 3.8, textile: 1.8 };
 
 export function planStreet(world, at, items = [], clear = () => false) {
   const g = world.grid;
@@ -53,7 +53,7 @@ export function planStreet(world, at, items = [], clear = () => false) {
       return null;
     };
     const back = BACK[it.k] || 0.2, room = ROOM[it.k] || 1.2;
-    const len = it.k === 'shelter' ? 2.1 : it.k === 'rack' ? Math.min(6, Math.round((it.c || 6) / 2)) * 0.45 + 0.2 : it.k === 'bench' ? 0.9 : it.k === 'scooters' ? 1.7 : 0.3;
+    const len = it.k === 'shelter' ? 2.1 : it.k === 'rack' ? Math.min(6, Math.round((it.c || 6) / 2)) * 0.45 + 0.2 : it.k === 'bench' ? 0.9 : it.k === 'scooters' ? 1.7 : it.k === 'textile' ? 0.65 : 0.3;
     const fits = (x, z, d) => {
       for (const a of [-len, 0, len]) {
         const ax = x + tx * a, az = z + tz * a;
@@ -81,6 +81,31 @@ export function planStreet(world, at, items = [], clear = () => false) {
         spot = { x, z };
         break;
       }
+    }
+    // A delivery bay, or the posts of the motorbike bay: in the parking
+    // strip along the south kerb of the square's south side
+    // (bellecourLanes.js), the only one the game's streets have (the others
+    // are left out), 2.2 m wide, the cars driving east by it. The length of
+    // the bay (its posts) along the kerb, clear of the bays already there
+    // and of the mouths of the side streets.
+    if (it.k === 'delivery' || it.k === 'motoposts') {
+      const ze = world.district.SOUTH_ST[1];
+      if (Math.abs(q.z - ze) > 5) continue;
+      // (the kerb: the grid's road edge, found to 10 cm)
+      const kerbAt = (x) => { let z = ze - 2; while (z < ze + 2 && road(x, z)) z += 0.1; return z; };
+      const kz = kerbAt(q.x), zc = it.k === 'delivery' ? kz - 1.1 : kz - 0.35;
+      const half = it.k === 'delivery' ? (it.l || 10) / 2 : ((it.c || 2) - 1) * 0.65 + 0.3;
+      const strip = out.filter((r) => r.strip || (r.kind === 'scooters' && Math.abs(r.z - zc) < 3));
+      const fitsStrip = (x) => {
+        for (let a = -half; a <= half + 0.01; a += 0.5) if (!road(x + a, kz - 2.1) || Math.abs(kerbAt(x + a) - kz) > 0.3) return false;
+        return !strip.some((r) => Math.abs(r.x - x) < half + (r.half || 1.7) + 0.6) && !near(world.motoBays, x, zc, it.k === 'delivery' ? half + 4 : 0);
+      };
+      const o = SLIDE.find((d) => fitsStrip(q.x + d));
+      if (o === undefined || Math.abs(kz - ze) > 1.2) continue;
+      const f = { kind: it.k, x: q.x + o, z: zc, ry: Math.PI, strip: true, half, kerb: kz - zc, back: { x: 0, z: 1 }, down: { x: 1, z: 0 } };
+      if (it.k === 'delivery') { f.l = it.l || 10; f.h = it.h || null; } else f.c = it.c || 2;
+      out.push(f);
+      continue;
     }
     for (const o of spot ? [] : SLIDE) {
       const px = q.x + tx * o, pz = q.z + tz * o, kerb = kerbFrom(px, pz);

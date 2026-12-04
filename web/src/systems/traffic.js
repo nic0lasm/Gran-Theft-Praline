@@ -369,6 +369,21 @@ export class TrafficSystem {
         g.addVehicle(v);
       }
     }
+    // The real delivery bays (round place Bellecour, world/publicKit.js):
+    // a van unloading in most of them in their hours; out of them, now and
+    // then a car parked there all the same.
+    const hour = g.sky ? g.sky.time : 12;
+    for (const b of g.world.deliveryBays || []) {
+      const open = !b.h || (hour >= b.h[0] && hour < b.h[1]);
+      if (rand() < (open ? 0.3 : 0.75)) continue;
+      const tx = -Math.cos(b.ry), tz = Math.sin(b.ry); // along the bay, the way the cars drive
+      const o = rand.range(-(b.l / 2 - 3), b.l / 2 - 3);
+      const kind = open ? 'utilitaire' : 'citadine';
+      const v = new Vehicle(kind, b.x + tx * o, b.z + tz * o, Math.atan2(tx, tz));
+      if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+      v.parked = true;
+      g.addVehicle(v);
+    }
     let placed = 0;
     for (let k = 0; k < 400 && placed < 34; k++) {
       const s = rand.pick(rngSpots);

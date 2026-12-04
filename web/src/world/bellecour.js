@@ -5,8 +5,9 @@
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
 // and lawns, candelabra lamps, benches, bins and fountains, and the traffic
 // lights of the streets round it (bellecourSignals.js), the furniture of
-// its pavements (bellecourStreet.js), its defibrillators, heritage panel
-// and e-scooter bays (publicKit.js), the plane trees, lamps, metro access
+// its pavements (bellecourStreet.js), its defibrillators, heritage panel,
+// e-scooter and delivery bays, textile container and motorbike posts
+// (publicKit.js), the plane trees, lamps, metro access
 // and TCL lift of its wide east pavement. All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
@@ -436,9 +437,9 @@ export function buildBellecour(world) {
   // inlets and the measuring station on its lamp post, for the street
   // furniture to build with its own (streetFurniture.js). The toilets standing in a
   // building of their own leave their cabin out.
-  // (The defibrillators, the heritage panel and the e-scooter bays:
-  // publicKit.js.)
-  const KIT = new Set(['aed', 'panel', 'scooters']);
+  // (The defibrillators, the heritage panel, the e-scooter and delivery
+  // bays, the textile container and the motorbike posts: publicKit.js.)
+  const KIT = new Set(['aed', 'panel', 'scooters', 'delivery', 'textile', 'motoposts']);
   world.extraFurniture = osmPlace.furniture.filter((f) => !KIT.has(f.kind)).map((f) => ({ kind: f.kind, ...at(f), ry: f.r, m: f.m, c: f.c, lamp: f.lamp }))
     .map((f) => (f.kind === 'camera' && !f.lamp ? wallCamera(f, out.kiosks.walls, out.kiosks.blocks) : f))
     .filter((f) => f.kind !== 'shrub' && (f.wallY || !clear(f.x, f.z, 0.5)) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
@@ -447,6 +448,9 @@ export function buildBellecour(world) {
   // and the stops' passenger information boards (bellecourStreet.js), each
   // with the name of the nearest stop.
   const taken = (x, z, r) => clear(x, z, r) || world.extraFurniture.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2);
+  // The motorbike bays, for the traffic to park scooters in (and the
+  // delivery bays to keep clear of).
+  world.motoBays = (osmPlace.motos || []).map(at);
   const street = planStreet(world, at, [...(place.street || []), ...(osmPlace.street || [])], taken);
   const velov = planVelov(world, at, place.velov || [], taken);
   const stops = street.filter((f) => f.name && (f.kind === 'shelter' || f.kind === 'stop'));
@@ -464,7 +468,5 @@ export function buildBellecour(world) {
   });
   world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board' && !KIT.has(f.kind)), velov);
   world.realMeters = street.some((f) => f.kind === 'meter');
-  // The motorbike bays, for the traffic to park scooters in.
-  world.motoBays = (osmPlace.motos || []).map(at);
   return out;
 }
