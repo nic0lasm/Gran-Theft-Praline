@@ -73,7 +73,7 @@ export class NightLights {
       const free = this.slots.find((s) => !s.lamp);
       if (!free) break;
       free.lamp = l; free.w = 0;
-      free.light.position.set(l.x, HEAD_Y, l.z);
+      free.light.position.set(l.x, l.y != null ? l.y - 0.3 : HEAD_Y, l.z); // (l.y: a wall lantern's glass)
       free.light.target.position.set(l.x, 0, l.z);
     }
     const live = GROUND_FX.uLive.value;

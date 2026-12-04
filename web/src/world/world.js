@@ -1016,6 +1016,7 @@ export class World {
     }
     this.addTrees(realTrees.concat(trees));
     this.addLamps(realLamps.concat(lamps));
+    this.addWallLanterns(osmSliceStreet.wallLamps.filter((l) => this.inSlice(l.x, l.z)));
     // The slice's benches (OpenStreetMap; those without a heading face away
     // from the nearest wall).
     if (this.sliceZone) {
@@ -1134,6 +1135,59 @@ export class World {
     });
     poles.castShadow = true;
     this.scene.add(poles, heads);
+  }
+
+  // Lanterns on the walls (OpenStreetMap: the 19 of the slice, both fronts
+  // of rue de la République): a cast-iron console with a scrolled strut, the
+  // six-sided lantern of the street lamps hanging under its end, above the
+  // shop fronts. Each joins the lamps (night light, halo and pool on the
+  // ground under its glass, l.y) without blocking the pavement.
+  addWallLanterns(list) {
+    const out = [];
+    for (const it of list) {
+      // (OpenStreetMap's points stand up to 3.5 m off the slice's walls)
+      const w = this.wallAt(it.x, it.z, 4);
+      if (!w || out.some((o) => (o.x - w.x) ** 2 + (o.z - w.z) ** 2 < 4)) continue;
+      out.push({ x: w.x, z: w.z, ry: w.ry });
+    }
+    if (!out.length) return;
+    if (!this.lampPostMat) {
+      this.lampGeo = lampGeometries();
+      this.lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1f3229, roughness: 0.5, metalness: 0.5 });
+      this.lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff1cc, emissive: 0xffc46b, emissiveIntensity: 0, roughness: 0.2, transparent: true, opacity: 0.92 });
+      this.nightMaterials.push(this.lampHeadMat);
+    }
+    const ARM = 0.9, Y = 5.3, GLASS = 4.85;
+    const part = (geo, x, y, z, rx = 0) => { geo.rotateX(rx); geo.translate(x, y, z); return geo.toNonIndexed(); };
+    const strut = new THREE.CylinderGeometry(0.022, 0.022, Math.hypot(0.55, ARM * 0.75), 6);
+    strut.rotateX(Math.atan2(ARM * 0.75, 0.55));
+    const scroll = new THREE.TorusGeometry(0.14, 0.014, 4, 12);
+    scroll.rotateY(Math.PI / 2);
+    const iron = mergeGeometries([
+      part(new THREE.BoxGeometry(0.2, 0.46, 0.04), 0, Y - 0.2, 0.02), // wall plate
+      part(new THREE.CylinderGeometry(0.03, 0.026, ARM, 6), 0, Y, ARM / 2, Math.PI / 2), // the arm
+      part(strut, 0, Y - 0.27, ARM * 0.37), // the strut under it
+      part(scroll, 0, Y - 0.15, 0.22), // its scroll
+      part(new THREE.SphereGeometry(0.045, 6, 4), 0, Y, ARM), // the knob at the end
+      part(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 4), 0, Y - 0.08, ARM - 0.02), // the hook
+      part(new THREE.ConeGeometry(0.27, 0.24, 6), 0, GLASS + 0.36, ARM - 0.02), // the lantern's roof
+      part(new THREE.CylinderGeometry(0.21, 0.24, 0.05, 6), 0, GLASS + 0.23, ARM - 0.02), // its rim
+      part(new THREE.CylinderGeometry(0.06, 0.13, 0.14, 6), 0, GLASS - 0.27, ARM - 0.02), // its foot
+    ]);
+    const glass = new THREE.CylinderGeometry(0.2, 0.15, 0.44, 6);
+    glass.translate(0, GLASS, ARM - 0.02);
+    const ironM = new THREE.InstancedMesh(iron, this.lampPostMat, out.length);
+    const glassM = new THREE.InstancedMesh(glass, this.lampHeadMat, out.length);
+    const m = new THREE.Matrix4();
+    out.forEach((l, i) => {
+      m.makeRotationY(l.ry).setPosition(l.x, 0, l.z);
+      ironM.setMatrixAt(i, m);
+      glassM.setMatrixAt(i, m);
+      this.lamps.push({ x: l.x + Math.sin(l.ry) * (ARM - 0.02), z: l.z + Math.cos(l.ry) * (ARM - 0.02), y: GLASS, wall: true });
+    });
+    ironM.castShadow = true;
+    this.scene.add(ironM, glassM);
+    this.wallLanterns = out.length;
   }
 
   addBenches(list) {

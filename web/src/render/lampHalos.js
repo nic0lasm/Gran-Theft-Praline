@@ -47,7 +47,7 @@ export class LampHalos {
     });
     const mesh = new THREE.InstancedMesh(geo, mat, lamps.length);
     const m = new THREE.Matrix4();
-    lamps.forEach((l, i) => mesh.setMatrixAt(i, m.makeTranslation(l.x, GLASS_Y, l.z)));
+    lamps.forEach((l, i) => mesh.setMatrixAt(i, m.makeTranslation(l.x, l.y ?? GLASS_Y, l.z)));
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     mesh.userData.noBatch = true;
