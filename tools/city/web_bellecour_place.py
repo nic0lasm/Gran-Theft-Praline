@@ -545,13 +545,65 @@ def main():
         if -0.12 < s < 1.12 and -0.12 < t < 1.12 and not inside(s, t):
             motos.append({'s': r4(s), 't': r4(t)})
 
+    # The east pavement (about 12 m wide in Lyon, as in the game): its row of
+    # plane trees (the inventory's genus, height and crown; the young ones in
+    # their corset), its lamps, the metro entrance and the TCL lift, each at
+    # its place along the side (t) and its distance from the kerb (d).
+    def east(x, zz):
+        u, v = uv(x, zz)
+        s, t = to_st(q, u, v)
+        if not (1.0 < s < 1.09 and 0 < t < 1):
+            return None
+        d, nx, nz = kerb(x, zz)
+        if np.array([nx, nz]) @ U < 0.5 or d > 12:
+            return None  # (the item is not on the buildings' side of its kerb)
+        return u, v, t, d
+    walk = {'trees': [], 'metro': []}
+    walk_osm = {'lamps': [], 'lift': []}
+    # (The inventory's trees there stand about 2 m off the trunks the PCRS
+    # survey measured, some of them on the kerb: each takes its surveyed
+    # trunk within 5 m, the others the row's mean shift.)
+    arbres = json.load(open(z('arbres.json'), encoding='utf-8'))
+    inv = [a for a in arbres if a.get('genre') and a.get('genre') != 'Emplacement libre' and a.get('architecture') != 'Sans arbre' and east(a['x'], a['z'])]
+    pcrs = [np.array([a['x'], a['z']]) for a in arbres if a.get('source') == 'pcrs' and east(a['x'], a['z'])]
+    pos, shifts, used = [None] * len(inv), [], set()
+    pairs = sorted((np.hypot(c[0] - a['x'], c[1] - a['z']), i, j) for i, a in enumerate(inv) for j, c in enumerate(pcrs))
+    for dist, i, j in pairs:
+        if dist < 5 and pos[i] is None and j not in used:
+            used.add(j)
+            pos[i] = pcrs[j]
+            shifts.append(pcrs[j] - np.array([inv[i]['x'], inv[i]['z']]))
+    mean = np.mean(shifts, axis=0) if shifts else np.zeros(2)
+    for a, p in zip(inv, pos):
+        x, zz = p if p is not None else np.array([a['x'], a['z']]) + mean
+        e = east(x, zz)
+        if e:
+            tr = {'t': r4(e[2]), 'd': round(e[3], 1), 'g': a['genre'], 'h': a.get('hauteur') or 0, 'c': a.get('couronne') or 0}
+            if a.get('grille') == 'Corset':
+                tr['corset'] = 1
+            walk['trees'].append(tr)
+    for o in mob.get('acces_metro', []):
+        e = east(o['x'], o['z'])
+        if e:
+            m = {'t': r4(e[2]), 'd': round(e[3], 1)}
+            if o.get('ry') is not None:
+                m['r'] = game_ry(e[0], e[1], *heading(o['ry']))
+            walk['metro'].append(m)
+    for kind, cat in (('lamps', 'lampadaires'), ('lift', 'ascenseurs')):
+        for o in osm['objets'].get(cat, []):
+            e = east(o['x'], o['z'])
+            if e:
+                walk_osm[kind].append({'t': r4(e[2]), 'd': round(e[3], 1)})
+    for k in list(walk.values()) + list(walk_osm.values()):
+        k.sort(key=lambda o: o['t'])
+
     quad = [[round(float(c), 1) for c in p] for p in q]
     with open(args.out, 'w', encoding='utf-8') as f:
         json.dump({
             'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, SYTRAL Mobilités, IGN',
             'source': 'tools/city/web_bellecour_place.py, from arbres.json, sol.png, batiments.json, mobilier.json and voirie.json of assets/geo/lyon-reel/presqu-ile',
             'quad': quad, 'grid': [COLS, ROWS], 'trees': trees, 'lawn': lawn, 'pavilion': pav, 'buildings': buildings,
-            'street': street['mob'], 'velov': velov,
+            'street': street['mob'], 'velov': velov, 'walk': walk,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
@@ -561,10 +613,10 @@ def main():
             'source': 'tools/city/web_bellecour_place.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'statue': statue, 'column': column, 'lamps': lamps, 'metro': metro,
             'benches': benches, 'furniture': furniture, 'kiosks': kiosks, 'flags': flags, 'playground': play,
-            'signals': signals, 'street': street['osm'], 'motos': motos,
+            'signals': signals, 'street': street['osm'], 'motos': motos, 'walk': walk_osm,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
-    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\nround the square {len(street['mob'])} + {len(street['osm'])} street items, {len(velov)} bike share stations, {len(motos)} motorbike bays\n-> {args.out}, {args.osm}')
+    print(f'quad {quad}\n{len(trees)} trees, {len(lawn)} lawn runs, pavilion {pav}\nstatue {statue}, column {column}, {len(lamps)} lamps, {len(metro)} metro entrances, {len(benches)} benches ({sum(1 for b in benches if b.get('k'))} stone), {len(furniture)} other, {len(buildings)} buildings, {len(kiosks)} kiosks, {len(flags)} flags, playground {len(play['items'])} items {len(play['gates'])} gates {len(play['panels'])} panels, {len(signals)} traffic lights at {len(nodes)} crossings\nround the square {len(street['mob'])} + {len(street['osm'])} street items, {len(velov)} bike share stations, {len(motos)} motorbike bays\neast pavement {len(walk['trees'])} trees, {len(walk_osm['lamps'])} lamps, {len(walk['metro'])} metro entrances, {len(walk_osm['lift'])} lifts\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

@@ -82,7 +82,7 @@ export function placeBellecour(world) {
   // across it stands for the real one (via).
   const sq = 'Place Bellecour', down = [d.SOUTH_ST[1], d.SOUTH_ROAD[0]];
   const sides = {
-    E: { n: [-1, 0], plane: d.EAST_ST[1] + 3.5, span: [P.z0, P.z1], name: sq },
+    E: { n: [-1, 0], plane: d.EAST_ST[1] + (d.EAST_WALK || 3.5), span: [P.z0, P.z1], name: sq },
     W: { n: [1, 0], plane: d.WEST_ST[0] - 3.5, span: [P.z0, P.z1], name: sq, via: mid(d.BARRE) },
     S: { n: [0, -1], plane: d.SOUTH_ST[1] + 3.5, span: [d.WEST_ST[0] - 8, d.EAST_ST[1]], name: sq },
     'Barre:L': { n: [0, 1], plane: d.BARRE[0] - 3.5, span: [d.EAST_ST[1], quai], via: (world.core.x1 + ring.x1) / 2 },

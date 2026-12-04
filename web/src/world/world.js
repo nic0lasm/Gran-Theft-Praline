@@ -273,6 +273,9 @@ export class World {
     // Streets of the Bellecour district (x or z ranges).
     const SOUTH_ST = [P.z1, P.z1 + 14]; // south side of the square
     const WEST_ST = [P.x0 - 14, P.x0], EAST_ST = [P.x1, P.x1 + 14];
+    // The pavement in front of the east side, as wide as in Lyon (about
+    // 12 m, under its row of plane trees; the others keep 3.5 m).
+    const EAST_WALK = 12;
     // Rue de la Barre (east, to pont de la Guillotière) and, west, where rue
     // Paul Lintier leaves the square (towards the pont Bonaparte of the game).
     const BARRE = [P.z0 + 86, P.z0 + 98];
@@ -280,7 +283,7 @@ export class World {
     // (COMTE stands where the real rue Boissac leaves the square, west of
     // Victor-Hugo; it bears that name)
     const CHARITE = [100, 110], COMTE = [-190, -180];
-    this.district = { SOUTH_ST, WEST_ST, EAST_ST, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
+    this.district = { SOUTH_ST, WEST_ST, EAST_ST, EAST_WALK, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
     // Everything starts as sidewalk.
     g.cells.fill(T.OPEN);
     this.roadRects = [];
@@ -415,9 +418,9 @@ export class World {
       const pts = [...xs.flatMap((x) => [[x, z0 - 4.5], [x, z1 + 4.5]]), ...zs.flatMap((z) => [[x0 - 4.5, z], [x1 + 4.5, z]])];
       return pts.some(([x, z]) => STREETS.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1));
     };
-    const eastFront = (x0) => x0 < EAST_ST[1] + 3.6;
-    blockFill(EAST_ST[1], rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
-    blockFill(EAST_ST[1], BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
+    const eastFront = (x0) => x0 < EAST_ST[1] + EAST_WALK + 0.1;
+    blockFill(EAST_ST[1] + EAST_WALK - 3.5, rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
+    blockFill(EAST_ST[1] + EAST_WALK - 3.5, BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
     blockFill(this.ring.x1, rz1, QUAI_IN, BARRE[0], { front: onStreet, close: true });
     blockFill(this.ring.x1, BARRE[1], QUAI_IN, SOUTH_ST[0], { front: onStreet, close: true });
     const westFront = (x0, z0, x1) => x1 > WEST_ST[0] - 3.6;
@@ -809,12 +812,16 @@ export class World {
       }
       return false;
     };
+    // (Not on the east pavement of Bellecour: its real plane trees and
+    // lamps, bellecour.js.)
+    const D = this.district, walk = (x, z) => D && x > D.EAST_ST[1] && x < D.EAST_ST[1] + D.EAST_WALK + 1 && z > this.ring.z1 && z < D.SOUTH_ST[1];
     for (let iz = 2; iz < g.h - 2; iz += 1) {
       for (let ix = 2; ix < g.w - 2; ix += 1) {
         const i = iz * g.w + ix;
         if (g.cells[i] !== T.OPEN) continue;
         const db = g.distBuild[i], d = dr[i];
         const x = g.cx(ix), z = g.cz(iz);
+        if (walk(x, z)) continue;
         if (d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z });
         else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3)) lamps.push({ x, z });
       }

@@ -6,7 +6,8 @@
 // and lawns, candelabra lamps, benches, bins and fountains, and the traffic
 // lights of the streets round it (bellecourSignals.js), the furniture of
 // its pavements (bellecourStreet.js), its defibrillators, heritage panel
-// and e-scooter bays (publicKit.js). All but the wheel
+// and e-scooter bays (publicKit.js), the plane trees, lamps, metro access
+// and TCL lift of its wide east pavement. All but the wheel
 // stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
 // ground map, osmBellecourPlace.json from OpenStreetMap; see
 // tools/city/web_bellecour_place.py).
@@ -238,6 +239,42 @@ export function metroEntrance(world, x, z, rotY, name) {
   return { x: x + Math.sin(rotY) * 3.6, z: z + Math.cos(rotY) * 3.6, ry: rotY, name };
 }
 
+// A TCL lift down to the metro: a glass cage in a steel frame under a
+// flat roof, the doors to local +z, the red "M" over them.
+export function metroLift(world, x, z, rotY) {
+  const grp = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: 0x3a3e42, metalness: 0.7, roughness: 0.4 });
+  const W = 2.2, Dp = 2.2, Hh = 3.0, geos = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) geos.push(placed(new THREE.BoxGeometry(0.12, Hh, 0.12), (sx * W) / 2, Hh / 2, (sz * Dp) / 2));
+  for (const y of [0.06, Hh - 0.15]) {
+    geos.push(placed(new THREE.BoxGeometry(W, 0.12, 0.1), 0, y, -Dp / 2), placed(new THREE.BoxGeometry(W, 0.12, 0.1), 0, y, Dp / 2));
+    geos.push(placed(new THREE.BoxGeometry(0.1, 0.12, Dp), -W / 2, y, 0), placed(new THREE.BoxGeometry(0.1, 0.12, Dp), W / 2, y, 0));
+  }
+  // The roof slab and the fascia over the doors, the doors' frame and the
+  // call panel.
+  geos.push(placed(new THREE.BoxGeometry(W + 0.5, 0.14, Dp + 0.5), 0, Hh + 0.07, 0));
+  geos.push(placed(new THREE.BoxGeometry(0.06, 2.1, 0.08), -0.5, 1.05, Dp / 2 + 0.02), placed(new THREE.BoxGeometry(0.06, 2.1, 0.08), 0.5, 1.05, Dp / 2 + 0.02));
+  geos.push(placed(new THREE.BoxGeometry(1.06, 0.08, 0.08), 0, 2.12, Dp / 2 + 0.02), placed(new THREE.BoxGeometry(0.03, 2.0, 0.02), 0, 1.06, Dp / 2 + 0.04));
+  geos.push(placed(new THREE.BoxGeometry(0.16, 0.3, 0.06), 0.8, 1.15, Dp / 2 + 0.06));
+  grp.add(meshOf(geos, steel));
+  const glass = [];
+  glass.push(placed(new THREE.BoxGeometry(W - 0.1, Hh - 0.3, 0.02), 0, Hh / 2, -Dp / 2));
+  glass.push(placed(new THREE.BoxGeometry(0.02, Hh - 0.3, Dp - 0.1), -W / 2, Hh / 2, 0), placed(new THREE.BoxGeometry(0.02, Hh - 0.3, Dp - 0.1), W / 2, Hh / 2, 0));
+  glass.push(placed(new THREE.BoxGeometry(W - 0.1, Hh - 0.3, 0.02), 0, Hh / 2, Dp / 2));
+  grp.add(meshOf(glass, MAT.glass(), false));
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), new THREE.MeshStandardMaterial({
+    map: makeSignTexture('M', '#d6001c', '#ffffff', 128, 128, 'bold 96px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.3,
+  }));
+  plate.material.emissiveMap = plate.material.map;
+  plate.position.set(-0.7, 2.55, Dp / 2 + 0.07);
+  grp.add(plate);
+  grp.position.set(x, 0, z);
+  grp.rotation.y = rotY;
+  world.scene.add(grp);
+  world.grid.fillRect(x - W / 2 - 0.15, z - Dp / 2 - 0.15, x + W / 2 + 0.15, z + Dp / 2 + 0.15, T.OBST);
+  return { x, z, ry: rotY };
+}
+
 // A camera mapped on (or within 2.5 m of) the wall of a building of the
 // square, as those round Le Rectangle: on the nearest wall, a metre under
 // its top, looking out.
@@ -315,6 +352,20 @@ export function buildBellecour(world) {
   // west to east by the north-east corner (as the game's line runs).
   const metroAt = osmPlace.metro.map(at);
   out.metro = metroAt.map((e, i) => metroEntrance(world, e.x, e.z, osmPlace.metro[i].t < 0.5 ? Math.PI / 2 : Math.PI, 'Bellecour'));
+  // The east pavement (world.js: as wide as in Lyon). Its real things stand
+  // at their distance from the kerb (the inventory, OpenStreetMap): the
+  // access in the middle of it, its stairs going down from the roadway's
+  // side, and the TCL lift further south.
+  const D = world.district, kerbX = D.EAST_ST[1], walk = place.walk || {}, osmWalk = osmPlace.walk || {};
+  const walkAt = (w) => ({ x: kerbX + w.d, z: at({ s: 0, t: w.t }).z });
+  const onWalk = (x, z) => g.type(x, z) === T.OPEN && x > kerbX + 0.6 && x < kerbX + D.EAST_WALK - 0.6;
+  for (const w of walk.metro || []) {
+    const q = walkAt(w);
+    if (!onWalk(q.x, q.z)) continue;
+    metroAt.push(q);
+    out.metro.push(metroEntrance(world, q.x, q.z, -Math.PI / 2, 'Bellecour'));
+  }
+  out.lifts = (osmWalk.lift || []).map(walkAt).filter((q) => onWalk(q.x, q.z)).map((q) => metroLift(world, q.x, q.z, -Math.PI / 2));
   // The exhibition hall, the kiosks, the florist, the bike shop in the
   // pavilion's annexe, the toilets, the flag mast (bellecourKiosks.js).
   const toiletsAt = osmPlace.furniture.filter((f) => f.kind === 'toilet').map(at);
@@ -337,7 +388,8 @@ export function buildBellecour(world) {
     Math.abs(x - cx) < 10 + r && Math.abs(z - cz) < 7 + r ||
     Math.abs(x - wheelAt.x) < 6 + r && Math.abs(z - wheelAt.z) < 13 + r ||
     Math.abs(x - wheelAt.x + 6) < 1.3 + r && Math.abs(z - wheelAt.z - 10) < 1.1 + r ||
-    metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r);
+    metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r) ||
+    out.lifts.some((m) => Math.abs(x - m.x) < 1.2 + r && Math.abs(z - m.z) < 1.2 + r);
   // The trees: genus, height and crown of the inventory.
   const trees = [];
   for (const t of place.trees) {
@@ -352,9 +404,23 @@ export function buildBellecour(world) {
     const q = at(f);
     if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true });
   }
+  // The row of plane trees along the east pavement, the young ones in
+  // their iron guards (one fell on the game's rue de la Barre: left out).
+  const guards = [];
+  for (const w of walk.trees || []) {
+    const q = walkAt(w);
+    if (!onWalk(q.x, q.z) || clear(q.x, q.z, 0.6)) continue;
+    trees.push({ ...q, species: w.g || '', height: w.h || 0, crown: w.c || 0 });
+    if (w.corset) guards.push(q);
+  }
   world.addTrees(trees);
-  // The candelabra.
-  world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)));
+  // The candelabra, and the lamps of the east pavement (moved along it off
+  // the game's rue de la Barre when they fall on it).
+  const walkLamps = (osmWalk.lamps || []).map(walkAt).map((l) => {
+    const dz = [0, 1, -1, 2, -2, 3, -3].find((o) => onWalk(l.x, l.z + o) && !clear(l.x, l.z + o, 0.5));
+    return dz === undefined ? null : { x: l.x, z: l.z + dz };
+  }).filter(Boolean);
+  world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)).concat(walkLamps));
   // The benches (stone blocks or wooden with a backrest), each with its
   // trunk-free spot.
   const benches = [];
@@ -394,7 +460,7 @@ export function buildBellecour(world) {
   out.street = street;
   out.kit = buildPublicKit(world, {
     square: osmPlace.furniture.filter((f) => KIT.has(f.kind)).map((f) => ({ ...f, ...at(f) })),
-    street: street.filter((f) => KIT.has(f.kind)), statue: { x: cx, z: cz }, clear: taken,
+    street: street.filter((f) => KIT.has(f.kind)), statue: { x: cx, z: cz }, clear: taken, guards,
   });
   world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board' && !KIT.has(f.kind)), velov);
   world.realMeters = street.some((f) => f.kind === 'meter');

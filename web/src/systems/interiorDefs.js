@@ -529,7 +529,7 @@ export const INTERIORS = [
   // ---- Starbucks (Place Bellecour, east side) ------------------------------
   {
     id: 'starbucks', brand: 'starbucks', size: [16, 14], height: 3.8,
-    street: { x: 80, z: 335, width: 8 },
+    street: { x: 88, z: 335, width: 8 },
     welcome: 'Starbucks Bellecour : « C’est à quel prénom ? »',
     build(B) {
       B.shell({ floor: (() => { const t = woodTexture('#7a5232'); return t; })(), floorTile: 3, wall: 0xe8e0d2, frame: 0x1e3932,

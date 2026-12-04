@@ -2,7 +2,8 @@
 // OpenStreetMap maps it (osmBellecourPlace.json): the defibrillators out of
 // doors (each a green cabinet on a post), the heritage panel « La statue de Louis
 // XIV » with its text and the e-scooter bays painted on the pavements, a
-// few scooters parked in them. All on one atlas: one merged mesh, one for
+// few scooters parked in them, and the iron guards round the young plane
+// trees of the east pavement. All on one atlas: one merged mesh, one for
 // the bays' paint.
 
 import * as THREE from 'three';
@@ -137,7 +138,7 @@ function bayTexture() {
   return t;
 }
 
-export function buildPublicKit(world, { square = [], street = [], statue, clear = () => false }) {
+export function buildPublicKit(world, { square = [], street = [], statue, clear = () => false, guards = [] }) {
   const g = world.grid, rng = makeRng(1250);
   const panel = square.find((f) => f.kind === 'panel');
   const atlas = drawAtlas(panel || {});
@@ -180,6 +181,17 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
         box(0.12, 0.07, 0.1, 0, 1.08, 0.31, body),
         box(0.02, 0.02, 0.24, 0.07, 0.07, -0.12, ANTH),
       ];
+    },
+    // A young tree's guard: six round bars about the trunk, held by three
+    // rings, 1.8 m high.
+    guard: () => {
+      const r = 0.38, out = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3;
+        out.push(cyl(0.014, 1.8, Math.sin(a) * r, 0.9, Math.cos(a) * r, ANTH, 5));
+      }
+      for (const y of [0.25, 1.0, 1.76]) out.push(solid(new THREE.TorusGeometry(r, 0.016, 3, 14).rotateX(Math.PI / 2).translate(0, y, 0), ANTH));
+      return out;
     },
   };
 
@@ -241,6 +253,9 @@ export function buildPublicKit(world, { square = [], street = [], statue, clear 
       }
     }
   }
+
+  // The guards round the young trees.
+  for (const t of guards) place(MODEL.guard(), t.x, t.z, rng() * Math.PI, 0, 'guard');
 
   const meshes = [];
   if (parts.length) {

@@ -55,7 +55,8 @@ export function planSignals(world, at, signals = []) {
   world.extraSignals = out;
   // Round the square and its far kerbs, these (and the real street
   // furniture) replace what the furniture scan would place.
-  const Z = { x0: P.x0 - 18, x1: P.x1 + 18, z0: P.z0 - 18, z1: P.z1 + 18 };
+  const D = world.district;
+  const Z = { x0: P.x0 - 18, x1: Math.max(P.x1 + 18, D ? D.EAST_ST[1] + D.EAST_WALK + 1 : 0), z0: P.z0 - 18, z1: P.z1 + 18 };
   for (const s of out) {
     Z.x0 = Math.min(Z.x0, s.x - 6); Z.x1 = Math.max(Z.x1, s.x + 6);
     Z.z0 = Math.min(Z.z0, s.z - 6); Z.z1 = Math.max(Z.z1, s.z + 6);
