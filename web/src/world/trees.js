@@ -342,9 +342,9 @@ function branch(x0, y0, z0, x1, y1, z1, r0, r1, seg = 7) {
   const dir = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0).normalize();
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
   g.translate(x0, y0, z0);
-  // Bark runs along the limb, a metre per turn of the texture.
+  // Bark runs along the limb, about as long as one turn of the texture.
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 0.5);
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 1.6);
   return g;
 }
 
@@ -381,14 +381,17 @@ function treeShape(seed) {
 function trunkGeometry(shape) {
   const { limbs, clumps, r } = shape;
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.26, 0.38, 4.6, 12, 6);
+  // As thick as Lyon's street trees: their girth at 1.3 m is about 0.078
+  // times their height (median of 3,600 trees of the Métropole inventory),
+  // 0.94 m for this 12 m model.
+  const trunk = new THREE.CylinderGeometry(0.11, 0.165, 4.6, 12, 6);
   const pos = trunk.attributes.position, uv = trunk.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i) + 2.3;
     const flare = y < 0.6 ? 1 + (0.6 - y) * 0.7 : 1;
     const bulge = 1 + 0.06 * Math.sin(y * 2.1 + pos.getX(i) * 9);
     pos.setXYZ(i, pos.getX(i) * flare * bulge + y * 0.025, y, pos.getZ(i) * flare * bulge);
-    uv.setY(i, uv.getY(i) * 2.3);
+    uv.setY(i, uv.getY(i) * 5.4);
   }
   trunk.computeVertexNormals();
   // Vertex colour: rain splash and soil darken the foot of the trunk, with
@@ -396,20 +399,20 @@ function trunkGeometry(shape) {
   const vc = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i), g = Math.min(1, Math.max(0, y / 1.4)), foot = 0.74 + 0.26 * g * g * (3 - 2 * g);
-    const moss = Math.max(0, pos.getZ(i)) / 0.4 * (1 - g) * 0.06;
+    const moss = Math.max(0, pos.getZ(i)) / 0.17 * (1 - g) * 0.06;
     vc[i * 3] = foot * (1 - moss); vc[i * 3 + 1] = foot; vc[i * 3 + 2] = foot * (1 - moss * 1.6);
   }
   trunk.setAttribute('color', new THREE.BufferAttribute(vc, 3));
   parts.push(trunk);
-  for (const L of limbs) parts.push(branch(Math.cos(L.a) * 0.08 + 0.08, L.h0, Math.sin(L.a) * 0.08, ...L.fork, 0.23, 0.16, 8));
+  for (const L of limbs) parts.push(branch(Math.cos(L.a) * 0.04 + 0.09, L.h0, Math.sin(L.a) * 0.04, ...L.fork, 0.095, 0.07, 8));
   for (const C of clumps) {
     const f = C.from;
     const mid = [(f[0] + C.c.x) / 2 + (r() - 0.5) * 0.6, (f[1] + C.c.y) / 2 + 0.3, (f[2] + C.c.z) / 2 + (r() - 0.5) * 0.6];
-    parts.push(branch(...f, ...mid, 0.16, 0.11));
-    parts.push(branch(...mid, C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, 0.11, 0.05));
+    parts.push(branch(...f, ...mid, 0.07, 0.05));
+    parts.push(branch(...mid, C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, 0.05, 0.025));
     for (let k = 0; k < 3; k++) {
       const a = r() * Math.PI * 2;
-      parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.55, C.c.y + (r() - 0.3) * C.R * 0.6, C.c.z + Math.sin(a) * C.R * 0.55, 0.045, 0.02, 5));
+      parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.55, C.c.y + (r() - 0.3) * C.R * 0.6, C.c.z + Math.sin(a) * C.R * 0.55, 0.025, 0.012, 5));
     }
   }
   for (const p of parts) if (!p.attributes.color) p.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 3).fill(1), 3));
