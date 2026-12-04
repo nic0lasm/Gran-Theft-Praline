@@ -36,6 +36,7 @@ import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.
 import sliceStreet from './sliceStreet.json';
 import osmSliceStreet from './osmSliceStreet.json';
 import { planVelov } from './bellecourStreet.js';
+import { buildJacobins, BASIN_R } from './jacobins.js';
 
 export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
 // South of this line the slice keeps the game's own ground, trees and
@@ -43,6 +44,11 @@ export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
 // buildings stop short of the real block (the rest of the slice has its
 // real ground, sliceStreet.json).
 const SLICE_BAND = 262;
+// The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
+// survey, a circle of 11.44 m radius; real x 9.67, z 276.17 in the slice's
+// frame), its front on the axis of rue Gasparin (heading of the street's
+// first stretch south of the square).
+const JACOBINS = { x: 9.67 - 166.55, z: 276.17 - 36.35, ry: Math.atan2(-6.96, 86.81) };
 
 // Building tints (sRGB, converted to the linear working space): the cream
 // and honey stone of the Presqu'île...
@@ -254,6 +260,7 @@ export class World {
 
     onProgress('Platanes et lampadaires…');
     this.buildProps();
+    this.buildJacobins();
     this.buildBellecour();
     planLanes(this); // the real lanes and ways round the square
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
@@ -699,6 +706,16 @@ export class World {
     });
     // The trees of the parking lanes stand on a kerb build-out.
     for (const t of sliceStreet.trees) if (this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.ROAD) g.fillCircle(t.x, t.z, 1.3, T.OPEN, (q) => q === T.ROAD);
+    // The Jacobins' basin: no one walks or drives through it.
+    if (this.inSlice(JACOBINS.x, JACOBINS.z)) g.fillCircle(JACOBINS.x, JACOBINS.z, BASIN_R + 0.1, T.OBST);
+  }
+
+  buildJacobins() {
+    if (!this.inSlice(JACOBINS.x, JACOBINS.z)) return;
+    const f = buildJacobins(JACOBINS.x, JACOBINS.z, JACOBINS.ry);
+    this.scene.add(f.group);
+    this.jacobins = f;
+    this.animated = (this.animated || []).concat([f]);
   }
 
   inSlice(x, z) {
