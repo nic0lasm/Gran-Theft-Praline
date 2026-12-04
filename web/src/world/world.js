@@ -20,7 +20,8 @@ import { makeFacade } from './facades.js';
 import { buildStreetFurniture } from './streetFurniture.js';
 import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
-import { buildBellecour, lampGeometries, metroEntrance } from './bellecour.js';
+import { buildBellecour, lampGeometries, metroEntrance, metroLift } from './bellecour.js';
+import { wellPlan, wellHole, reserveWell, buildMetroWells } from './metroWells.js';
 import { buildBackdrop } from './backdrop.js';
 import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
@@ -712,6 +713,11 @@ export class World {
     this.sliceCrossings = (osmSliceStreet.crossings || []).filter((c) => this.inSlice(c.a[0], c.a[1]) && this.inSlice(c.b[0], c.b[1]));
     // The Jacobins' basin: no one walks or drives through it.
     if (this.inSlice(JACOBINS.x, JACOBINS.z)) g.fillCircle(JACOBINS.x, JACOBINS.z, BASIN_R + 0.1, T.OBST);
+    // The metro's stair wells (metroWells.js): their boxes taken, their
+    // openings cut out of the ground (buildGround).
+    this.metroWells = (sliceStreet.metro || []).filter((w) => this.inSlice(w.x, w.z)).map(wellPlan);
+    for (const p of this.metroWells) reserveWell(g, p);
+    this.groundHoles = this.metroWells.map(wellHole);
   }
 
   buildJacobins() {
@@ -863,14 +869,24 @@ export class World {
     // The street stops at the quai walls: beyond them the rivers run 4 m
     // below, so the plane is cut there (its texture still maps the grid).
     const x0 = Math.max(g.minX, -WALL_IN), x1 = Math.min(g.minX + g.w, WALL_IN);
-    const geo = new THREE.PlaneGeometry(x1 - x0, g.h);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setX(i, (x0 - g.minX + uv.getX(i) * (x1 - x0)) / g.w);
-    geo.rotateX(-Math.PI / 2);
+    let geo;
+    if (this.groundHoles?.length) {
+      // The metro's wells open in it (metroWells.js): the plane as a shape
+      // with their openings as holes, its uv as the plane's.
+      const shape = new THREE.Shape([new THREE.Vector2(x0, -g.minZ), new THREE.Vector2(x1, -g.minZ), new THREE.Vector2(x1, -g.minZ - g.h), new THREE.Vector2(x0, -g.minZ - g.h)]);
+      for (const h of this.groundHoles) shape.holes.push(new THREE.Path(h.map((q) => new THREE.Vector2(q.x, -q.z))));
+      geo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - g.minX) / g.w, (g.minZ + g.h - pos.getZ(i)) / g.h);
+    } else {
+      geo = new THREE.PlaneGeometry(x1 - x0, g.h);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (x0 - g.minX + uv.getX(i) * (x1 - x0)) / g.w);
+      geo.rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, g.minZ + g.h / 2);
+    }
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
     applyGroundDetail(mat, g, T, [], this.pavingZones);
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set((x0 + x1) / 2, 0, g.minZ + g.h / 2);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.groundMesh = mesh;
@@ -1259,7 +1275,20 @@ export class World {
     const stations = [];
     const b = this.bellecour.metro;
     stations.push({ name: 'Bellecour', lines: 'A · D', entrances: b });
+    // Cordeliers: its real stair wells in the slice (metroWells.js) and its
+    // TCL lift, the doors to the more open pavement.
+    if (this.metroWells?.length) {
+      const mw = buildMetroWells(this, this.metroWells);
+      this.metroWellsMesh = mw.group;
+      for (const lf of (osmSliceStreet.lifts || []).filter((q) => this.inSlice(q.x, q.z))) {
+        const room = (a) => [1.6, 2.4, 3.2].filter((d) => g.type(lf.x + Math.sin(a) * d, lf.z + Math.cos(a) * d) === T.OPEN).length;
+        const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2].reduce((b, a) => (room(a) > room(b) ? a : b));
+        metroLift(this, lf.x, lf.z, ry);
+      }
+      stations.push({ name: 'Cordeliers', lines: 'A', entrances: mw.entrances });
+    }
     for (const [name, x, z] of [['Cordeliers', 60, -150], ['Hôtel de Ville – Louis Pradel', -20, -370]]) {
+      if (name === 'Cordeliers' && this.metroWells?.length) continue;
       const p = g.findNearest(x, z, (t, ix, iz) => {
         if (t !== T.OPEN) return false;
         for (let oz = -3; oz <= 3; oz++) for (let ox = -3; ox <= 3; ox++) if (g.typeI(ix + ox, iz + oz) !== T.OPEN) return false;

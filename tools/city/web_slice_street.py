@@ -22,6 +22,10 @@ slice:
     bike hoops, advertising panels and bus shelters, the TCL stops' poles,
     glass bins, textile containers, drinking fountains, public toilets, taxi
     ranks, and the Vélo'v stations (name, docks);
+  - the stair wells of the metro: the Métropole's metro accesses (each at
+    the top of its stairs) with the steps and low walls its road survey
+    (voirie.json marches) draws round them: the box of the well, the way
+    down, the stair and escalator lanes across it;
   - from OpenStreetMap (osm.json): the traffic lights, pole by pole; the
     street lamps (standing ones, and
     apart those fixed on a wall; the lights set in the ground are left
@@ -30,9 +34,9 @@ slice:
     cabinets, Morris columns, parking meters (vending machines ref H...),
     video surveillance cameras (3 m up or more; on a lamp post within a
     metre: lamp; against a wall: wall, with their height), the metro's dry
-    riser inlets, and bins, hoops, panels, glass bins and fountains the
-    inventory misses (an item a few metres from the inventory's own of
-    the same kind is the same).
+    riser inlets, the TCL lifts down to the metro, and bins, hoops,
+    panels, glass bins and fountains the inventory misses (an item a few
+    metres from the inventory's own of the same kind is the same).
 
 Outputs (game frame, metres):
   web/src/world/sliceStreet.json (Licence Ouverte 2.0, Métropole de Lyon,
@@ -41,11 +45,14 @@ Outputs (game frame, metres):
     (building), n (nothing known: water, rails) from x0, one per 1 m row
     from z0; trees [{x, z, g genus, h height, c crown, gr 1 with a grate}],
     pits [{x, z}], street [{k kind, x, z, c? capacity, name?}], velov
-    [{x, z, docks, name}].
+    [{x, z, docks, name}], metro [{x, z the top of the stairs (the middle
+    of the well's open end), r the way down, l length, w width, lanes [{o0,
+    o1 across from the middle line, e 1 an escalator}], name}].
   web/src/world/osmSliceStreet.json (ODbL 1.0, © OpenStreetMap
     contributors): lamps [{x, z}], wallLamps [{x, z}], benches [{x, z, r?, k 1 for stone}],
     street (as above; cameras with c count, lamp 1, wall height y),
     crossings [{a, b}] (the kerbs of the marked crossings without lights),
+    lifts [{x, z, ref, name}] (the TCL lifts),
     signals [{x, z, r the way of the cars it stops, n crossing, j 1 at a
     junction, l 1 on the left kerb of a one-way street}].
 
@@ -82,7 +89,7 @@ def r2(v):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--zone', required=True, help='folder of web_export.py (sol.png, sol.json, arbres.json, mobilier.json, osm.json)')
+    ap.add_argument('--zone', required=True, help='folder of web_export.py (sol.png, sol.json, arbres.json, mobilier.json, osm.json, voirie.json)')
     ap.add_argument('--out', default=OUT)
     ap.add_argument('--osm', default=OUT_OSM)
     args = ap.parse_args()
@@ -243,6 +250,71 @@ def main():
     for lst in street.values():
         lst.sort(key=lambda o: (o['k'], o['z'], o['x']))
 
+    # The stair wells of the metro (the Métropole's metro accesses, each at
+    # the top of its stairs, and the steps and low walls of its road
+    # survey, voirie.json marches, round it): the well's box from the top
+    # along the way down (r, as the benches' headings), its length and
+    # width, and the lanes across it (o0, o1 from the box's middle line,
+    # e 1 for an escalator: its steps drawn further apart).
+    voirie = json.load(open(z('voirie.json'), encoding='utf-8'))
+    marches = [np.array(m, float)[:, :2] + (DX, DZ) for m in voirie.get('marches', []) if len(m) >= 2]
+    mboxes = [(m.min(0), m.max(0)) for m in marches]
+    metro = []
+    for o in mob.get('acces_metro', []):
+        x, zz = game(o)
+        if not inside(x, zz, 1):
+            continue
+        p = np.array([x, zz])
+        # (the survey's lines within 3 m of the access, and those touching
+        # them, up to a box of 16 m)
+        cl = {i for i, (a, b) in enumerate(mboxes) if np.hypot(*np.maximum(np.maximum(a - p, 0), p - b)) < 3}
+        grow = bool(cl)
+        while grow:
+            grow = False
+            lo = np.min([mboxes[i][0] for i in cl], 0)
+            hi = np.max([mboxes[i][1] for i in cl], 0)
+            for i, (a, b) in enumerate(mboxes):
+                if i not in cl and (a < hi + 0.6).all() and (b > lo - 0.6).all() and np.hypot(*(np.maximum(b, hi) - np.minimum(a, lo))) < 16:
+                    cl.add(i)
+                    grow = True
+        feats = [marches[i] for i in cl]
+        steps = [m for m in feats if len(m) == 2 and 0.2 < np.hypot(*(m[1] - m[0])) < 4]
+        if len(steps) < 3:
+            continue
+        # The way down: across the steps, from the access into the well.
+        ref, acc = None, np.zeros(2)
+        for m in steps:
+            d = (m[1] - m[0]) / np.linalg.norm(m[1] - m[0])
+            ref = d if ref is None else ref
+            acc += d if d @ ref >= 0 else -d
+        t = acc / np.linalg.norm(acc)
+        d = np.array([t[1], -t[0]])
+        if (np.mean(np.vstack(feats), 0) - p) @ d < 0:
+            d = -d
+        t = np.array([-d[1], d[0]])
+        pts = np.vstack(feats) - p
+        u, w = pts @ d, pts @ t
+        u0, u1, w0, w1 = u.min(), u.max(), w.min(), w.max()
+        wm = (w0 + w1) / 2
+        lanes = []
+        for m in steps:
+            a = (m - p) @ t
+            lo_, hi_ = a.min(), a.max()
+            for ln in lanes:
+                if min(hi_, ln['hi']) - max(lo_, ln['lo']) > 0.7 * max(hi_ - lo_, ln['hi'] - ln['lo']):
+                    ln['u'].append(float(((m - p) @ d).mean()))
+                    break
+            else:
+                lanes.append({'lo': lo_, 'hi': hi_, 'u': [float(((m - p) @ d).mean())]})
+        lanes = [ln for ln in lanes if len(ln['u']) >= 3]
+        top = p + d * u0 + t * wm
+        well = {'x': r2(top[0]), 'z': r2(top[1]), 'r': round(float(np.arctan2(d[0], d[1])), 3), 'l': r2(u1 - u0), 'w': r2(w1 - w0),
+                'lanes': [{'o0': r2(ln['lo'] - wm), 'o1': r2(ln['hi'] - wm), **({'e': 1} if np.median(np.diff(sorted(ln['u']))) > 0.33 else {})}
+                          for ln in sorted(lanes, key=lambda ln: ln['lo'])],
+                'name': o.get('nom') or ''}
+        metro.append(well)
+    metro.sort(key=lambda o: (o['z'], o['x']))
+
     velov = []
     for o in mob.get('velov', []):
         x, zz = game(o)
@@ -317,6 +389,13 @@ def main():
             continue
         crossings.append({'a': [r2(ax), r2(az)], 'b': [r2(bx), r2(bz)]})
 
+    # The TCL lifts down to the metro (OpenStreetMap, with their TCL number).
+    lifts = []
+    for o in osm.get('ascenseurs', []):
+        x, zz = game(o)
+        if inside(x, zz, 2) and 'TCL' in (o.get('ref') or ''):
+            lifts.append({'x': r2(x), 'z': r2(zz), 'ref': o['ref'], 'name': o.get('name') or ''})
+
     benches = []
     for o in osm.get('bancs', []):
         x, zz = game(o)
@@ -334,7 +413,7 @@ def main():
         json.dump({
             'licence': 'Licence Ouverte 2.0', 'credit': 'Métropole de Lyon, IGN',
             'source': 'tools/city/web_slice_street.py, from sol.png, arbres.json and mobilier.json of assets/geo/lyon-reel/presqu-ile',
-            'ground': ground, 'trees': trees, 'pits': pit_list, 'street': street['mob'], 'velov': velov,
+            'ground': ground, 'trees': trees, 'pits': pit_list, 'street': street['mob'], 'velov': velov, 'metro': metro,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
@@ -343,7 +422,7 @@ def main():
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
             'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'], 'signals': signals,
-            'crossings': crossings,
+            'crossings': crossings, 'lifts': lifts,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     kinds = {}
@@ -352,7 +431,7 @@ def main():
             kinds[it['k']] = kinds.get(it['k'], 0) + 1
     print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
           f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
-          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights\nstreet {kinds}\n-> {args.out}, {args.osm}')
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings, {len(crossings)} zebras without lights, {len(metro)} metro wells, {len(lifts)} TCL lifts\nstreet {kinds}\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':
