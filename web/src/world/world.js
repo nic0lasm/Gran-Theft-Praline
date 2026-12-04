@@ -757,6 +757,37 @@ export class World {
     const velov = planVelov(this, (s) => s, sliceStreet.velov.filter((s) => this.inSlice(s.x, s.z)),
       (x, z, r) => clear(x, z, r) || out.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2));
     this.extraFurniture = (this.extraFurniture || []).concat(out, velov);
+    this.extraSignals = (this.extraSignals || []).concat(this.planSliceSignals());
+  }
+
+  // The slice's real traffic lights (osmSliceStreet.json signals, pole by
+  // pole from OpenStreetMap): each on its kerb, facing the cars it stops,
+  // the carriageway beside it (a pole whose street the game lacks is left
+  // out). The poles of a crossing and of the crossings within 25 m of it
+  // share one cycle: the ways along the first pole's go together, the ways
+  // across it alternate with them.
+  planSliceSignals() {
+    const g = this.grid, road = (x, z) => g.type(x, z) === T.ROAD;
+    const out = [], groups = [];
+    for (const sg of osmSliceStreet.signals || []) {
+      if (!this.inSlice(sg.x, sg.z)) continue;
+      const p = this.footing(sg.x, sg.z, 1.5);
+      if (!p) continue;
+      const dx = Math.sin(sg.r), dz = Math.cos(sg.r);
+      // Towards the carriageway: the cars' left from the right kerb.
+      const sx = sg.l ? -dz : dz, sz = sg.l ? dx : -dx;
+      let k = 0.5;
+      while (k <= 4 && !road(p.x + sx * k, p.z + sz * k)) k += 0.5;
+      if (k > 4) continue;
+      const s = { x: p.x, z: p.z, ry: Math.atan2(-dx, -dz), axis: Math.abs(dx) > Math.abs(dz) ? 'x' : 'z', n: 1000 + sg.n, junction: !!sg.j, left: !!sg.l };
+      let G = groups.find((o) => o.n === s.n) || groups.find((o) => o.items.some((i) => (i.x - s.x) ** 2 + (i.z - s.z) ** 2 < 25 * 25));
+      if (!G) { G = { n: s.n, items: [], dx, dz, off: (groups.length * 19 + 7) % 52 }; groups.push(G); }
+      G.items.push(s);
+      s.phase = Math.abs(dx * G.dx + dz * G.dz) > 0.6 ? 0 : 1;
+      s.off = G.off;
+      out.push(s);
+    }
+    return out;
   }
 
   // The nearest wall of the slice within r: the foot of it, its outward

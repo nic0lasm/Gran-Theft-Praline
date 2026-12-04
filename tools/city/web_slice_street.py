@@ -22,7 +22,8 @@ slice:
     bike hoops, advertising panels and bus shelters, the TCL stops' poles,
     glass bins, textile containers, drinking fountains, public toilets, taxi
     ranks, and the Vélo'v stations (name, docks);
-  - from OpenStreetMap (osm.json): the street lamps (standing ones, and
+  - from OpenStreetMap (osm.json): the traffic lights, pole by pole; the
+    street lamps (standing ones, and
     apart those fixed on a wall; the lights set in the ground are left
     out), the benches (heading, stone or not), and
     what the inventory does not hold: bollards, fire hydrants, telecom
@@ -43,7 +44,9 @@ Outputs (game frame, metres):
     [{x, z, docks, name}].
   web/src/world/osmSliceStreet.json (ODbL 1.0, © OpenStreetMap
     contributors): lamps [{x, z}], wallLamps [{x, z}], benches [{x, z, r?, k 1 for stone}],
-    street (as above; cameras with c count, lamp 1, wall height y).
+    street (as above; cameras with c count, lamp 1, wall height y),
+    signals [{x, z, r the way of the cars it stops, n crossing, j 1 at a
+    junction, l 1 on the left kerb of a one-way street}].
 
 A bench's heading (r): 0 faces +z, pi/2 faces +x, as in the data. The
 other items face the nearest carriageway in the game.
@@ -156,7 +159,8 @@ def main():
 
     # ---- Street furniture ---------------------------------------------------
     mob = json.load(open(z('mobilier.json'), encoding='utf-8'))
-    osm = json.load(open(z('osm.json'), encoding='utf-8'))['objets']
+    osm_all = json.load(open(z('osm.json'), encoding='utf-8'))
+    osm = osm_all['objets']
     lamps_osm = [o for o in osm.get('lampadaires', []) if inside(*game(o))]
     lamp_xz = np.array([game(o) for o in lamps_osm]) if lamps_osm else np.zeros((0, 2))
 
@@ -259,6 +263,44 @@ def main():
     lamps.sort(key=lambda o: (o['z'], o['x']))
     wall_lamps.sort(key=lambda o: (o['z'], o['x']))
 
+    # The traffic lights: one per pole, turned to the cars it stops (r,
+    # their way), its crossing's index (n) and kind (j 1 at a junction,
+    # else a pedestrian crossing). A pole on the left of the cars it is
+    # mapped for stops the other way, but on a one-way street both stop the
+    # same cars: the left one is marked l 1.
+    feux = osm_all['feux']
+    signals, nodes = [], 0
+    for o in feux:
+        x, zz = game(o)
+        if not inside(x, zz, 1):
+            continue
+        poles = [(f, *game(f)) for f in o.get('feux', [])]
+        if not poles:
+            continue
+        # The street's middle: between the two kerbs' poles (else the node).
+        cx, cz = x, zz
+        if len(poles) == 2 and np.hypot(poles[0][1] - poles[1][1], poles[0][2] - poles[1][2]) > 4:
+            cx, cz = (poles[0][1] + poles[1][1]) / 2, (poles[0][2] + poles[1][2]) / 2
+        n = None
+        for f, px, pz in poles:
+            fx, fz = np.sin(f['sert_cap']), np.cos(f['sert_cap'])
+            # Which kerb: right (> 0) or left of the cars it serves.
+            side = (px - cx) * -fz + (pz - cz) * fx
+            left = side < -1 and bool((o.get('voie') or {}).get('sens_unique'))
+            if side < -1 and not left:
+                fx, fz = -fx, -fz
+            r = round(float(np.arctan2(fx, fz)), 2)
+            if any(np.hypot(g['x'] - px, g['z'] - pz) < 3 and abs(((g['r'] - r + np.pi) % (2 * np.pi)) - np.pi) < 0.5 for g in signals):
+                continue
+            if n is None:
+                n, nodes = nodes, nodes + 1
+            sg = {'x': r2(px), 'z': r2(pz), 'r': r, 'n': n}
+            if left:
+                sg['l'] = 1
+            if o.get('type') == 'carrefour':
+                sg['j'] = 1
+            signals.append(sg)
+
     benches = []
     for o in osm.get('bancs', []):
         x, zz = game(o)
@@ -284,7 +326,7 @@ def main():
             'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',
-            'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'],
+            'lamps': lamps, 'wallLamps': wall_lamps, 'benches': benches, 'street': street['osm'], 'signals': signals,
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     kinds = {}
@@ -293,7 +335,7 @@ def main():
             kinds[it['k']] = kinds.get(it['k'], 0) + 1
     print(f'ground {ground["w"]} x {ground["h"]}, {sum(len(r) for r in rows)} chars\n'
           f'{len(trees)} trees ({sum(1 for t in trees if "g" in t)} of the inventory), {len(pit_list)} pits, {len(lamps)} lamps (+ {len(wall_lamps)} on walls), {len(benches)} benches '
-          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v\nstreet {kinds}\n-> {args.out}, {args.osm}')
+          f'({sum(1 for b in benches if b.get("k"))} stone), {len(velov)} Vélo\'v, {len(signals)} traffic lights at {nodes} crossings\nstreet {kinds}\n-> {args.out}, {args.osm}')
 
 
 if __name__ == '__main__':

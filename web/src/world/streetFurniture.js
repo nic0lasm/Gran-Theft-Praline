@@ -289,9 +289,9 @@ export function buildStreetFurniture(world) {
   // the like (the real ones are in world.extraFurniture).
   for (const s of world.extraSignals || []) { add(L.signal, s.x, s.z, s.ry, { phase: s.phase, off: s.off, real: s.n, left: s.left }); take(s.x, s.z, 1, true); }
   const sz = world.realZone, inZone = (x, z) => sz && x > sz.x0 && x < sz.x1 && z > sz.z0 && z < sz.z1;
-  // (The slice has its real furniture too, world.extraFurniture: no
-  // shelters, bins, hoops, panels, bollards and the like of the scan there;
-  // its lights and road signs stay.)
+  // (The slice has its real furniture and lights too, world.extraFurniture
+  // and world.extraSignals: no lights, shelters, bins, hoops, panels,
+  // bollards and the like of the scan there; its road signs stay.)
   const inSlice = (x, z) => !!world.inSlice?.(x, z);
   if (scan('signal')) {
     const road = (x, z) => g.type(x, z) === T.ROAD;
@@ -300,7 +300,7 @@ export function buildStreetFurniture(world) {
     for (const c of curbs) {
       const dx = -c.nz, dz = c.nx; // travel direction with this curb on the right
       if (Math.abs(dx) < 0.92 && Math.abs(dz) < 0.92) continue; // streets run along the axes
-      if (inZone(c.x, c.z)) continue;
+      if (inZone(c.x, c.z) || inSlice(c.x, c.z)) continue;
       // The sidewalk ends just ahead: the crossing street.
       if (road(c.x + dx, c.z + dz) || !road(c.x + dx * 3, c.z + dz * 3)) continue;
       // Both streets wide enough for lights.
@@ -336,7 +336,8 @@ export function buildStreetFurniture(world) {
     if (k >= 4) return;
     let w = 0;
     while (w < 30 && g.type(ax + nx * (k + w), az + nz * (k + w)) === T.ROAD) w += 0.5;
-    if (w >= 30 || w < 5) return;
+    // (a real light's street may be narrow: one lane between parked cars)
+    if (w >= 30 || w < (s.real !== undefined ? 3 : 5)) return;
     const bx = ax + nx * (k + w + 1), bz = az + nz * (k + w + 1);
     const tb = g.type(bx, bz);
     if (tb === T.ROAD || tb === T.BUILD || tb === T.WATER) return;
