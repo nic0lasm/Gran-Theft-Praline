@@ -739,14 +739,14 @@ function wantedBoard(B, g) {
     c.fillStyle = '#ddd'; c.fillRect(x + 25, 44, 100, 110);
     c.fillStyle = '#e8b996'; c.beginPath(); c.arc(x + 75, 88, 24, 0, Math.PI * 2); c.fill();
     c.fillStyle = color; c.beginPath(); c.moveTo(x + 35, 154); c.quadraticCurveTo(x + 75, 104, x + 115, 154); c.fill();
-    if (color === '#e0559a') { c.beginPath(); c.arc(x + 75, 82, 29, Math.PI, 0); c.fill(); } // the hood
+    if (color === '#a8c8e8') { c.fillStyle = '#5a3d2b'; c.beginPath(); c.arc(x + 75, 84, 25, Math.PI, 0); c.fill(); c.fillStyle = 'rgba(70,50,40,0.35)'; c.beginPath(); c.arc(x + 75, 96, 18, 0, Math.PI); c.fill(); } // short brown hair, three days' beard
     c.fillStyle = '#222'; c.font = '12px Helvetica, Arial, sans-serif'; c.fillText(who, x + 75, 176);
     c.fillStyle = '#f9a825'; c.font = '20px sans-serif'; c.fillText('★'.repeat(stars) || '—', x + 75, 204);
   };
   poster(16, 'AVIS DE RECHERCHE', 'Le coursier au scooter', '#455a64', 2);
   poster(182, 'AVIS DE RECHERCHE', 'Le chauffeur du fourgon', '#263238', 3);
   const st = Math.max(g.police.wanted, Math.min(5, Math.floor((g.stats.robberies || 0) / 2) + ((g.stats.copKills || 0) ? 2 : 0)));
-  poster(348, st ? 'RECHERCHÉ' : 'PORTRAIT-ROBOT', 'Jeune homme en sweat rose', '#e0559a', st);
+  poster(348, st ? 'RECHERCHÉ' : 'PORTRAIT-ROBOT', 'Trentenaire, chemise bleue', '#a8c8e8', st);
   c.textAlign = 'left';
   B.board.tex.needsUpdate = true;
 }
@@ -884,7 +884,7 @@ function commissariat() {
       B.act({ x: 6.5, z: 3.0, r: 0.9, label: 'Lire les avis de recherche', act: (s) => {
         const g = s.game;
         wantedBoard(B, g);
-        g.hud.toast(g.police.wanted ? 'Votre portrait-robot est au milieu du tableau. Ressemblant, en plus.' : 'Un portrait-robot d’un « jeune homme en sweat rose ». Ça pourrait être n’importe qui.');
+        g.hud.toast(g.police.wanted ? 'Votre portrait-robot est au milieu du tableau. Ressemblant, en plus.' : 'Un portrait-robot d’un « homme d’une trentaine d’années, chemise bleu clair, barbe de trois jours ». Ça pourrait être n’importe qui.');
       } });
       // Coffee corner with the brigade's doughnuts.
       B.box(5.6, 6.6, 7.95, 7.5, 0.85, 0.9, B.mat(0x8d6e63), null);
@@ -933,7 +933,7 @@ function commissariat() {
         if (s.watched()) { g.hud.toast('« Vous cherchez quelque chose ? » Vous faites semblant de lire l’heure.'); return; }
         s.doAction('Vous feuilletez les dossiers…', 2.5, () => g.hud.toast(rand.pick([
           'Dossier « SUCREROUGE » : 4 811 plaintes, toutes classées sans suite. Un chèque rose est agrafé dessus.',
-          'Dossier « SWEAT ROSE » : « suspect insaisissable, aime les traboules ». Flatteur.',
+          'Dossier « CHEMISE BLEUE » : « suspect insaisissable, aime les traboules ». Flatteur.',
           'Rapport : « fourgon blindé Sucrerouge, escorte refusée par Madame elle-même ». Intéressant…',
         ])), { anim: 'work', heading: 0 });
       } });

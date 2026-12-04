@@ -114,8 +114,8 @@ function neonTexture(text, color) {
 // ---- Lyon TV and the console ------------------------------------------------------
 function headline(g) {
   const n = g.save.pralines.length, w = g.police.wanted, s = g.stats;
-  if (w >= 3) return `ALERTE : un individu en sweat rose sème la police dans la Presqu’île (${w} étoiles).`;
-  if (w > 0) return 'Course-poursuite signalée près de Bellecour : la police recherche un jeune homme en rose.';
+  if (w >= 3) return `ALERTE : un individu en chemise bleue sème la police dans la Presqu’île (${w} étoiles).`;
+  if (w > 0) return 'Course-poursuite signalée près de Bellecour : la police recherche un trentenaire en chemise bleue.';
   if (g.missions.index >= MISSIONS.length) return 'Madame Sucrerouge arrêtée ! Les pralines roses sont de retour à Lyon, la Maison Sucrerouge ferme ses portes.';
   if (g.missions.index >= 8) return 'Scandale : le commissaire Gnafron fait arrêter des policiers corrompus. Le nom de Madame Sucrerouge circule.';
   if (g.missions.index >= 5) return 'Guerre des pralines : des camionnettes roses bradent des pralines au colorant dans toute la ville.';

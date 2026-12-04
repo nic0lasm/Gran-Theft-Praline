@@ -154,7 +154,7 @@ export function randomOutfit() {
   };
 }
 
-export const PLAYER_OUTFIT = { role: 'player', skin: 0xe8b996, hair: 0x2b1d14, top: 0xe0559a, bottom: 0x2a3550, shoes: 0xf2f2f2, hat: null, hairStyle: 'short', sleeves: 'long', hood: true, legs: 'pants' };
+export const PLAYER_OUTFIT = { role: 'player', skin: 0xd09a78, hair: 0x3c2a1f, top: 0xa8c8e8, bottom: 0x3a4a6a, shoes: 0x333333, hat: null, hairStyle: 'short', sleeves: 'long', hood: false, neck: 'collar', stubble: true, legs: 'pants' };
 export const COP_OUTFIT = { skin: 0xe0ac87, hair: 0x2b1d14, top: 0x1d2d5c, bottom: 0x16203f, shoes: 0x111111, hat: 0x0f1834, cop: true, hairStyle: 'buzz', sleeves: 'long', legs: 'pants' };
 
 function shade(hex, k) {

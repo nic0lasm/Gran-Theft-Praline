@@ -346,7 +346,7 @@ const STAFF = {
 export const UNIFORM_MCDO = { skin: 0xe8b996, hair: 0x2b1d14, top: 0x2b2b2b, bottom: 0x1a1a1a, shoes: 0x111111, hat: 0xda291c, sleeves: 'short', legs: 'pants' };
 
 export const OUTFITS = [
-  { id: 'nicolito', label: 'Votre sweat rose (gratuit)', price: 0, outfit: PLAYER_OUTFIT },
+  { id: 'nicolito', label: 'Votre chemise bleue (gratuit)', price: 0, outfit: PLAYER_OUTFIT },
   { id: 'jean', label: 'Veste en jean et chino beige', price: 40, outfit: { ...PLAYER_OUTFIT, hood: false, top: 0xf0ede6, jacket: 0x4a6a96, bottom: 0xc8b48a, shoes: 0x6d4c41 } },
   { id: 'costume', label: 'Costume noir, très « affaires »', price: 90, outfit: { ...PLAYER_OUTFIT, hood: false, top: 0xf4f4f4, jacket: 0x1b1b22, bottom: 0x1b1b22, shoes: 0x111111 } },
   { id: 'jogging', label: 'Survêtement gris', price: 30, outfit: { ...PLAYER_OUTFIT, top: 0x8a8f95, bottom: 0x8a8f95 } },

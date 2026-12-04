@@ -89,7 +89,8 @@ export const LOOK = {
   Sports_Female_02: L(0xffd2a9, 0x27201c, 0xdfdfe6, 0x242a30, 0xd3d3d9, { sleeves: 'short', legs: 'pants', hairStyle: 'ponytail' }),
 };
 const POOL = {
-  male: ['Male_Adult_01', 'Male_Adult_06', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_11', 'Male_Adult_16', 'Business_Male_02'],
+  // (Male_Adult_08 is the hero's own: no double of him in the crowd)
+  male: ['Male_Adult_01', 'Male_Adult_06', 'Male_Adult_09', 'Male_Adult_11', 'Male_Adult_16', 'Business_Male_02', 'Male_Adult_18'],
   female: ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_03', 'Female_Adult_08', 'Female_Adult_12', 'Female_Adult_17', 'Business_Female_02'],
 };
 // Lighter settings keep a smaller wardrobe in memory (textures are ~15 MB a person).
@@ -107,7 +108,7 @@ export function pickAvatar(o, r) {
   if (o.mannequin) return null;
   const F = !!o.female;
   switch (o.role) {
-    case 'player': return 'Male_Adult_18';
+    case 'player': return 'Male_Adult_08';
     case 'swat': return 'Police_Male_02';
     case 'coat': return F ? 'Medical_Female_02' : 'Medical_Male_03';
     case 'scrubs': return F ? 'Medical_Female_01' : 'Medical_Male_04';
