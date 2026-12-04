@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 
 // Sun of the photos: direction of the baked shadows (azimuth from north,
 // clockwise, and elevation), measured on Place Bellecour.
@@ -56,10 +57,17 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
   sun.shadow.camera.top = 25;
   sun.shadow.camera.bottom = -25;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 200;
+  sun.shadow.camera.far = 700;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
+  // Cascaded shadows: sharp near the player, still there across the square
+  // (trees, lamps, the buildings of the photomesh on our ground). Started on
+  // the main camera, before the facade pictures render with their own.
+  const csm = new CSMShadowNode(sun, { cascades: 3, maxFar: 300, mode: 'practical', lightMargin: 160 });
+  csm.fade = true;
+  csm._init({ camera, renderer });
+  sun.shadow.shadowNode = csm;
 
   // Image-based light from the same sky, so glass and paint reflect it.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -91,6 +99,7 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    csm?.updateFrustums();
   };
   window.addEventListener('resize', setSize);
   setSize();
@@ -111,6 +120,7 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
       if (!QUALITY[name]) return;
       quality = name;
       sun.shadow.mapSize.setScalar(QUALITY[name].shadows);
+      for (const l of csm.lights) l.shadow.mapSize.setScalar(QUALITY[name].shadows);
       setSize();
     },
     get scale() {
@@ -121,7 +131,7 @@ export async function createGraphics(canvas, { forceWebGL = false } = {}) {
       scale = s;
       setSize();
     },
-    // Keep the shadow box around the player.
+    // The cascades follow the camera; the light only gives their direction.
     follow(target) {
       sun.target.position.copy(target);
       sun.position.copy(target).addScaledVector(sunDir, 80);

@@ -58,7 +58,9 @@ export function createTiles(gfx, url) {
         m.map.anisotropy = Math.min(8, maxAniso);
         m.map.colorSpace = THREE.SRGBColorSpace;
       }
-      o.castShadow = false;
+      // The photomesh casts on our own ground, trees and cars (its baked
+      // light already has its own shadows: it receives none).
+      o.castShadow = gfx.quality !== 'basse';
       o.receiveShadow = false;
     });
   });

@@ -16,6 +16,9 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
   April the deciduous crowns are bare: blended twig cards whose mips are box filtered by hand, so
   the fine twigs fade into the haze of a winter crown far away. The finest branches are drawn
   within 70 m of the camera only.
+- `src/render.js`: sun shadows in three cascades over 300 m (CSMShadowNode). The photomesh casts
+  on our ground, trees and cars, but receives none (its photos already hold their shadows); bare
+  crowns cast where their lace is dense.
 - `src/facades.js`: ground floors along the street side of the building footprints, stone bays
   with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
 - `src/furniture.js`: street furniture at its real positions (Métropole de Lyon inventory and

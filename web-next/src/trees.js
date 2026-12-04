@@ -46,6 +46,8 @@ export function createTrees(gfx, city, trees, { date = new Date(), anisotropy = 
   {
     const t = texture(twigTex, uv());
     twigs.colorNode = vec4(t.rgb.mul(vec3(0.85, 0.8, 0.72)), t.a.mul(1.6).min(1));
+    // In the sun's map the cards cast only where the lace is dense.
+    twigs.maskShadowNode = t.a.greaterThan(0.3);
   }
   const leafTex = loader.load(`${import.meta.env.BASE_URL}textures/trees/platane_feuilles.png`);
   leafTex.colorSpace = THREE.SRGBColorSpace;
@@ -92,7 +94,7 @@ export function createTrees(gfx, city, trees, { date = new Date(), anisotropy = 
       });
       fine.count = 0;
       for (const mesh of [wood, cards, fine]) {
-        mesh.castShadow = mesh !== cards || leafy;
+        mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
         group.add(mesh);
