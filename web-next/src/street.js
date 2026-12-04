@@ -7,7 +7,7 @@
 
 import * as THREE from 'three/webgpu';
 import { Fn, If, Discard, texture, uv, positionWorld, normalGeometry, vec2, vec3, vec4, float, uniform, normalMap, mix } from 'three/tsl';
-import { treeKit } from '../../web/src/world/trees.js';
+import { createTrees } from './trees.js';
 import { GROUND_FLOOR } from './facades.js';
 
 import solUrl from '../../assets/geo/lyon-reel/bellecour/sol.png?url';
@@ -227,9 +227,9 @@ export async function createStreet(gfx, city) {
   const sets = [
     ['asphalt_02', 4.0, [0.82, 0.8, 0.78]],
     ['concrete_pavers_02', 3.0, [1.12, 1.1, 1.08]],
-    ['gravel', 2.0, [1.25, 0.82, 0.66]], // the pinkish red gravel of Bellecour
+    ['red_sand', 2.5, [1.15, 0.93, 0.8], 0.85], // the pinkish red gravel of Bellecour
     ['grass_path_3', 3.0, [0.9, 1.0, 0.85]],
-  ].map(([name, size, tint]) => ({ diff: load(`${name}_diff.jpg`, true), nor: load(`${name}_nor.jpg`, false), size, tint }));
+  ].map(([name, size, tint, sat]) => ({ diff: load(`${name}_diff.jpg`, true), nor: load(`${name}_nor.jpg`, false), size, tint, sat }));
 
   const groundMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   const wTex = texture(weightTex, vec2(positionWorld.x.sub(area.x).div(area.z), positionWorld.z.sub(area.y).div(area.w)));
@@ -243,8 +243,10 @@ export async function createStreet(gfx, city) {
         // Desaturated towards the stone of Lyon, and broken up at the scale of
         // a few metres so the repeat does not show.
         const grey = c.dot(vec3(0.299, 0.587, 0.114));
-        const macro = texture(set.diff, positionWorld.xz.div(set.size * 13.7)).g.mul(0.9).add(0.62);
-        c = mix(vec3(grey), c, float(0.55)).mul(vec3(...set.tint)).mul(macro);
+        // Macro variation from the asphalt grain blown up to tens of metres.
+        const big = texture(sets[0].diff, positionWorld.xz.div(41)).g.mul(texture(sets[0].diff, positionWorld.xz.div(11.3)).g);
+        const macro = big.mul(1.6).add(0.72).min(1.25);
+        c = mix(vec3(grey), c, float(set.sat ?? 0.55)).mul(vec3(...set.tint)).mul(macro);
       }
       acc = acc ? acc.add(c.mul(w)) : c.mul(w);
     });
@@ -274,50 +276,10 @@ export async function createStreet(gfx, city) {
   ground.receiveShadow = true;
   gfx.scene.add(ground);
 
-  // --- our trees (models of the trees module, instanced) ----------------------
-  const kit = treeKit();
-  const shapes = kit.trunkGeos.length;
-  const baseH = kit.foliageGeos.map((g) => {
-    g.computeBoundingBox();
-    return g.boundingBox.max.y;
-  });
-  // The leaf cards keep their crown depth in the length of their normal.
-  const leaves = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.78, metalness: 0 });
-  // Sprigs of photographed leaves (ambientCG LeafSet010, CC0), laid out like
-  // the drawn sprigs of the trees module.
-  const sprig = loader.load(`${import.meta.env.BASE_URL}textures/trees/platane_feuilles.png`);
-  sprig.colorSpace = THREE.SRGBColorSpace;
-  sprig.anisotropy = maxAniso;
-  const leafTex = texture(sprig);
-  leaves.colorNode = vec4(leafTex.rgb.mul(normalGeometry.length().clamp(0, 1)), leafTex.a);
-  leaves.map = sprig;
-  const bark = new THREE.MeshStandardNodeMaterial({ map: kit.trunkMat.map, roughness: 0.9 });
-  const buckets = Array.from({ length: shapes }, () => []);
-  trees.forEach((t, i) => buckets[(t.id ?? i) % shapes].push(t));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  buckets.forEach((list, k) => {
-    if (!list.length) return;
-    const trunk = new THREE.InstancedMesh(kit.trunkGeos[k], bark, list.length);
-    const crown = new THREE.InstancedMesh(kit.foliageGeos[k], leaves, list.length);
-    list.forEach((t, i) => {
-      const scale = (t.hauteur || 12) / baseH[k];
-      q.setFromAxisAngle(yAxis, ((t.id ?? i) * 2.399) % (Math.PI * 2));
-      s.setScalar(scale);
-      p.set(t.x, city.heightAt(t.x, t.z), t.z);
-      m4.compose(p, q, s);
-      trunk.setMatrixAt(i, m4);
-      crown.setMatrixAt(i, m4);
-    });
-    for (const mesh of [trunk, crown]) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      gfx.scene.add(mesh);
-    }
-  });
+  // --- our trees (grown by genus, instanced: trees.js) ---------------------
+  const treeLayer = createTrees(gfx, city, trees, { date: new Date(), anisotropy: maxAniso });
 
   // The cut, for the layers that replace more of the photomesh (upper.js).
   const cutLayer = { on: cutOn, tex: cutTex, data: top, base: cutBase };
-  return { adopt, ground, treeCount: trees.length, codes, meta, buildings, cut: cutLayer };
+  return { adopt, ground, trees: treeLayer, treeCount: trees.length, codes, meta, buildings, cut: cutLayer };
 }

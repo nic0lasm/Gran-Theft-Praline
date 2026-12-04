@@ -9,6 +9,13 @@ surfaces, street trees) from `assets/geo/lyon-reel/`.
 - `src/city.js`: photomesh tiles (3d-tiles-renderer) and the city data.
 - `src/street.js`: street layer. The photomesh is cut near the ground and under the
   trees, and replaced by our own textured ground and our own trees at their real positions.
+- `src/trees.js`, `src/treegen.js`: the surveyed street trees grown by genus (lime, oak, plane,
+  maple, cherry, alder habits: fork height, branch angles, bending, crown outline), trunk and three
+  orders of branches as tapered tubes with real bark per genus (Poly Haven, CC0, in
+  `public/textures/bark/`), sized by the survey's height and crown width. From December to early
+  April the deciduous crowns are bare: blended twig cards whose mips are box filtered by hand, so
+  the fine twigs fade into the haze of a winter crown far away. The finest branches are drawn
+  within 70 m of the camera only.
 - `src/facades.js`: ground floors along the street side of the building footprints, stone bays
   with real depth, and the shops of OpenStreetMap at their entrances with their names on the fascia.
 - `src/furniture.js`: street furniture at its real positions (Métropole de Lyon inventory and

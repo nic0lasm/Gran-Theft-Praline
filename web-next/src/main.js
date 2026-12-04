@@ -219,6 +219,7 @@ function update(dt) {
 
   tiles.update(mode === 'drive' ? pose.speed : 0);
   upper?.update(gfx.camera.position);
+  street.trees.update(gfx.camera.position);
   people.update(dt, playerPos);
   traffic?.update(dt, playerPos, performance.now() / 1000, {
     walker: mode === 'walk' ? { x: playerPos.x, z: playerPos.z, r: 1.2, half: 0.4 } : null,
