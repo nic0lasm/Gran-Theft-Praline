@@ -28,7 +28,7 @@ import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js'
 import { planLanes, buildLaneMarks } from './bellecourLanes.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
-import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt } from './roofs.js';
+import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -226,6 +226,8 @@ export class World {
       else if (o.name.startsWith('Roads')) roads = o;
       else if (o.name.startsWith('Ground')) ground = o;
     });
+    // The blocks the GLB lacks, raised from the roof survey (roofs.js).
+    buildings.push(...surveyMeshes());
     const gb = new THREE.Box3().setFromObject(ground);
     this.core = { x0: gb.min.x, x1: gb.max.x, z0: gb.min.z, z1: gb.max.z };
     this.buildingCount = buildings.length;

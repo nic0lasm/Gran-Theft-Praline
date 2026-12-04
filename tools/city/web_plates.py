@@ -7,7 +7,8 @@ script takes the zone exported by web_export.py for the Presqu'île:
 
   - adresses.json (Base Adresse Nationale): every house number with its
     point on the facade. Each one is snapped to the wall of the slice it
-    belongs to (the nearest wall that faces its own street) and kept with
+    belongs to (the nearest wall that faces its own street, the slice's or
+    one the game raises for the roof survey's own buildings) and kept with
     the run of wall round it, where realShops.js / entrances.js put its
     plate and, outside the shops, the building's front door;
   - voirie.json (Métropole de Lyon): the named street axes. Each run of wall
@@ -35,7 +36,7 @@ import struct
 
 import numpy as np
 
-from web_shops import CORE, DX, DZ, GLB, wall_extent
+from web_shops import CORE, DX, DZ, GLB, read_survey_walls, wall_extent
 
 OUT = 'web/src/world/streetPlates.json'
 
@@ -118,7 +119,7 @@ def main():
     ap.add_argument('--out', default=OUT)
     args = ap.parse_args()
 
-    walls = read_walls(args.glb)
+    walls = np.vstack([read_walls(args.glb), read_survey_walls()])
     adresses = json.load(open(os.path.join(args.zone, 'adresses.json'), encoding='utf-8'))
     voirie = json.load(open(os.path.join(args.zone, 'voirie.json'), encoding='utf-8'))
     m = 60

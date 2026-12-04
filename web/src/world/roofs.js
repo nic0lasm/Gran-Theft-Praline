@@ -40,6 +40,65 @@ export function loadSliceRoofs() {
   return byName;
 }
 
+// The survey's own buildings (S_ names, web_roofs.py): the blocks the
+// slice's GLB lacks. Each facet stands on walls raised from the ground along
+// the edges whose wall comes down to it (m 0), up to the lower end of the
+// edge, with a flat top at its lowest point, under the roof: the same prism
+// a GLB building gives, so that the rest applies to it unchanged (the cut,
+// the survey's walls above it, the fronts, dormers and stacks). As meshes
+// for World.addGlbBuildings.
+export function surveyMeshes() {
+  const byName = new Map();
+  for (const r of data.roofs) {
+    const name = data.names[r.b];
+    if (!name.startsWith('S_')) continue;
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(r);
+  }
+  const out = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3();
+  for (const [name, rs] of byName) {
+    const pos = [], nor = [];
+    // One triangle, wound to face n.
+    const tri = (a, b, c, n) => {
+      A.fromArray(a); B.fromArray(b); C.fromArray(c);
+      N.subVectors(B, A).cross(C.clone().sub(A));
+      if (N.x * n[0] + N.y * n[1] + N.z * n[2] < 0) [b, c] = [c, b];
+      pos.push(...a, ...b, ...c); nor.push(...n, ...n, ...n);
+    };
+    for (const r of rs) {
+      const ring = [];
+      for (let i = 0; i < r.r.length; i += 3) ring.push([r.r[i], r.r[i + 1], r.r[i + 2]]); // x, z, y
+      const n = ring.length;
+      let area = 0;
+      for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+      const s = area > 0 ? 1 : -1;
+      const top = Math.min(...ring.map((q) => q[2]));
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(ring.map((q) => new THREE.Vector2(q[0], q[1])), []); } catch { continue; }
+      for (const [i, j, k] of tris) tri([ring[i][0], top, ring[i][1]], [ring[j][0], top, ring[j][1]], [ring[k][0], top, ring[k][1]], [0, 1, 0]);
+      for (let i = 0; i < n; i++) {
+        if (r.m[i] !== 0) continue;
+        const a = ring[i], b = ring[(i + 1) % n];
+        const ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez);
+        if (el < 0.2) continue;
+        const nn = [(ez / el) * s, 0, (-ex / el) * s], h = Math.min(a[2], b[2]);
+        tri([a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], h, b[1]], nn);
+        tri([a[0], 0, a[1]], [b[0], h, b[1]], [a[0], h, a[1]], nn);
+      }
+    }
+    if (!pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    const m = new THREE.Mesh(g);
+    m.name = name;
+    m.updateMatrixWorld(true);
+    out.push(m);
+  }
+  return out;
+}
+
 const inside = (p, x, z) => {
   if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) return false;
   let c = false;

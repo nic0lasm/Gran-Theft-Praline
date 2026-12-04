@@ -16,7 +16,14 @@ tools/ci/provenance-check.sh. Game frame: the slice's own, x_game = x_real
 - 166.55, z_game = z_real - 36.35, y_game = y_real + 0.4 (the slice is
 referred to 167.4 m NGF, the real-city tables to 167.8 m).
 
-Each roof: b the index of its building in `names` (the slice's B_ meshes),
+The slice's GLB lacks whole blocks the survey has (the north of the slice,
+round place des Jacobins): facets standing on no building of the slice, in
+the slice's band, are kept as buildings of their own, named S_<facet id>
+after the B_ meshes in `names`; the game raises their walls from the survey
+(roofs.js surveyMeshes).
+
+Each roof: b the index of its building in `names` (the slice's B_ meshes,
+then the survey's own S_ buildings),
 p 1 when flat, e the eaves and f the ridge height, r the ring (x, z, y in
 turn), m for each edge (vertex i to i + 1) the height its wall comes down
 to: 0 for the ground, a height when it stands on a lower roof, null when it
@@ -36,6 +43,9 @@ import numpy as np
 GLB = 'assets/geo/processed/rue-republique/rue-republique.glb'
 OUT = 'web/src/world/sliceRoofs.json'
 DX, DZ, DY = -166.55, -36.35, 0.4
+# Where the game builds the survey's own buildings (game frame): the slice's
+# ground, north of the Fnac forecourt the game keeps (world.js SLICE_BAND).
+ZONE = (-205.6, 205.6, -281.5, 262.0)
 
 
 def read_glb_tops(path):
@@ -121,7 +131,9 @@ def main():
     ap.add_argument('--toits', required=True)
     ap.add_argument('--glb', default=GLB)
     ap.add_argument('--out', default=OUT)
+    ap.add_argument('--zone', default=','.join(str(v) for v in ZONE), help='x0,x1,z0,z1 for the survey\'s own buildings')
     args = ap.parse_args()
+    zx0, zx1, zz0, zz1 = (float(v) for v in args.zone.split(','))
 
     blds = read_glb_tops(args.glb)
     names = [n for n, _ in blds]
@@ -129,14 +141,75 @@ def main():
     hi = np.array([[max(max(p[0] for p in t) for t in tr), max(max(p[1] for p in t) for t in tr)] for _, tr in blds])
     r2 = lambda v: round(float(v), 2)
 
+    # Where the slice's buildings stand, by half metre.
+    S = 0.5
+    gx0, gz0 = zx0 - 10, zz0 - 10
+    nx, nz = int((zx1 - zx0 + 20) / S) + 1, int((zz1 - zz0 + 20) / S) + 1
+    built = np.zeros((nz, nx), bool)
+    for _, tr in blds:
+        for t in tr:
+            xs = [p[0] for p in t]
+            zs = [p[1] for p in t]
+            i0, i1 = max(0, int((min(xs) - gx0) / S)), min(nx - 1, int((max(xs) - gx0) / S) + 1)
+            j0, j1 = max(0, int((min(zs) - gz0) / S)), min(nz - 1, int((max(zs) - gz0) / S) + 1)
+            for j in range(j0, j1 + 1):
+                for i in range(i0, i1 + 1):
+                    if not built[j, i] and in_tri(gx0 + (i + 0.5) * S, gz0 + (j + 0.5) * S, t):
+                        built[j, i] = True
+
+    # Within 1.5 m of them: the survey's outlines stand up to a couple of
+    # metres off the IGN walls, and a facet lying mostly along one is the
+    # same building seen by the other survey (a sliver in front of its
+    # front), not a building the slice lacks.
+    close = built.copy()
+    for dj in range(-3, 4):
+        for di in range(-3, 4):
+            if di * di + dj * dj > 9:
+                continue
+            sh = np.zeros_like(built)
+            sh[max(0, dj):nz + min(0, dj), max(0, di):nx + min(0, di)] = built[max(0, -dj):nz + min(0, -dj), max(0, -di):nx + min(0, -di)]
+            close |= sh
+
+    def covered(ring):
+        """Shares of the ring's area on a building of the slice and within
+        1.5 m of one (half-metre samples)."""
+        xs = [q[0] for q in ring]
+        zs = [q[1] for q in ring]
+        n = hit = near = 0
+        for z in np.arange(min(zs) + S / 2, max(zs), S):
+            for x in np.arange(min(xs) + S / 2, max(xs), S):
+                if not in_ring(x, z, ring):
+                    continue
+                n += 1
+                i, j = int((x - gx0) / S), int((z - gz0) / S)
+                ok = 0 <= i < nx and 0 <= j < nz
+                hit += bool(ok and built[j, i])
+                near += bool(ok and close[j, i])
+        return n, (hit / n if n else 1.0), (near / n if n else 1.0)
+
     roofs = []
+    own = 0
     for t in json.load(open(args.toits)):
         ring = [(q[0] + DX, q[1] + DZ, q[2] + DY) for q in t['toit']]
         x, z = inner_point(ring)
         near = np.where((lo[:, 0] - 0.5 <= x) & (x <= hi[:, 0] + 0.5) & (lo[:, 1] - 0.5 <= z) & (z <= hi[:, 1] + 0.5))[0]
         owner = next((int(i) for i in near if any(in_tri(x, z, tr) for tr in blds[i][1])), None)
         if owner is None:
-            continue
+            # A facet on no building of the slice: a building of its own when
+            # it lies in the band, off the slice's buildings, and is more
+            # than a shelter.
+            xs = [q[0] for q in ring]
+            zs = [q[1] for q in ring]
+            if min(xs) < zx0 or max(xs) > zx1 or min(zs) < zz0 or max(zs) > zz1:
+                continue
+            if t['faite'] - t['sol'] < 2.5:
+                continue
+            n, share, near = covered(ring)
+            if n < 8 or share > 0.2 or near > 0.3:
+                continue
+            owner = len(names)
+            names.append('S_' + t['id'])
+            own += 1
         roofs.append({
             'b': owner, 'p': 1 if t['plat'] else 0,
             'e': r2(t['egout'] + DY), 'f': r2(t['faite'] + DY),
@@ -151,7 +224,7 @@ def main():
     }
     with open(args.out, 'w') as fh:
         json.dump(out, fh, ensure_ascii=False, separators=(',', ':'))
-    print(f'{len(roofs)} roofs on {len(set(r["b"] for r in roofs))} of {len(names)} buildings -> {args.out}')
+    print(f'{len(roofs)} roofs on {len(set(r["b"] for r in roofs))} of {len(names)} buildings ({own} of the survey\'s own) -> {args.out}')
 
 
 if __name__ == '__main__':

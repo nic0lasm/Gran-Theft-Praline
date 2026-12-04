@@ -8,7 +8,8 @@ OpenStreetMap knows in the Presqu'île (the "commerces" table of
 assets/geo/lyon-reel/presqu-ile/osm.json, written by web_export.py, each with
 the point where its entrance meets the facade and the facade's outward
 normal), keeps those on the ground floor of the slice, snaps each one to the
-wall of the slice it opens on, and gives it a frontage: the stretch of wall
+wall of the slice it opens on (or to a wall of the blocks the game raises
+from the roof survey, read_survey_walls), and gives it a frontage: the stretch of wall
 between the midpoints to its neighbours on the same facade, at most 9 m
 (14 m for a department store or a hotel), never past the end of the wall.
 
@@ -38,6 +39,7 @@ import struct
 import numpy as np
 
 GLB = 'assets/geo/processed/rue-republique/rue-republique.glb'
+ROOFS = 'web/src/world/sliceRoofs.json'
 OUT = 'web/src/world/osmShops.json'
 # Real-city frame (web_export.py) to the slice's frame.
 DX, DZ = -166.55, -36.35
@@ -132,6 +134,37 @@ def read_glb_walls(path):
     return np.array(rows)
 
 
+def read_survey_walls(path=ROOFS):
+    """Bottom edges of the walls the game raises for the survey's own
+    buildings (S_ names of sliceRoofs.json, web_roofs.py: the blocks the GLB
+    lacks): the roof edges whose wall comes down to the ground. Same rows
+    as read_glb_walls, along the tangent (nz, -nx)."""
+    if not os.path.exists(path):
+        return np.zeros((0, 6))
+    data = json.load(open(path))
+    rows = []
+    for r in data['roofs']:
+        if not data['names'][r['b']].startswith('S_'):
+            continue
+        ring = [(r['r'][i], r['r'][i + 1]) for i in range(0, len(r['r']), 3)]
+        n = len(ring)
+        area = sum(ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1] for i in range(n))
+        s = 1 if area > 0 else -1
+        for i in range(n):
+            if r['m'][i] != 0:
+                continue
+            (ax, az), (bx, bz) = ring[i], ring[(i + 1) % n]
+            ex, ez = bx - ax, bz - az
+            el = np.hypot(ex, ez)
+            if el < 0.3:
+                continue
+            nx, nz = ez / el * s, -ex / el * s
+            if ex * nz - ez * nx < 0:
+                ax, az, bx, bz = bx, bz, ax, az
+            rows.append((ax, az, bx, bz, nx, nz))
+    return np.array(rows).reshape(-1, 6)
+
+
 def nearest_wall(walls, x, z, nx, nz):
     ax, az, bx, bz = walls[:, 0], walls[:, 1], walls[:, 2], walls[:, 3]
     dx, dz = bx - ax, bz - az
@@ -182,7 +215,7 @@ def main():
     outlines = {}
     for t in terr.get('emprises', []):
         outlines.setdefault((t.get('nom') or '').strip().lower(), []).append(np.array(t['contour'], dtype=float) + [DX, DZ])
-    walls = read_glb_walls(args.glb)
+    walls = np.vstack([read_glb_walls(args.glb), read_survey_walls()])
     cand = []
     for c in src['commerces']:
         e = c.get('entree')
