@@ -123,12 +123,15 @@ export class WeaponSystem {
       g.effects.blood(hit.point);
       const head = hit.point.y > 1.55;
       const was = hit.target.dead;
+      // Where and which way the bullet struck (hit reactions, the fall).
+      hit.target.hitDir = dir; hit.target.hitY = hit.point.y - (hit.target.y || 0); hit.target.hitDmg = dmg;
       hit.target.damage(dmg * (head ? 2.5 : 1), from);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'prop' || hit.kind === 'product' || hit.kind === 'camera') {
       g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {
       g.effects.blood(hit.point);
+      g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0);
       g.player.hurt(dmg);
     } else if (hit.kind === 'vehicle') {
       g.effects.sparks(hit.point, 0xffe0a0, 4);
