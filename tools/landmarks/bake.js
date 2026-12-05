@@ -27,8 +27,18 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const loader = new GLTFLoader();
 
-async function loadTiles(urls) {
-  await Promise.all(urls.map(async (u) => {
+// The photomesh tiles in the scene: those of `urls`, loading the missing
+// ones and dropping the others.
+const loaded = new Map();
+export async function loadTiles(urls) {
+  const want = new Set(urls);
+  for (const [u, o] of loaded) {
+    if (want.has(u)) continue;
+    scene.remove(o);
+    o.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } });
+    loaded.delete(u);
+  }
+  await Promise.all(urls.filter((u) => !loaded.has(u)).map(async (u) => {
     const g = await loader.loadAsync(u);
     g.scene.traverse((m) => {
       if (!m.isMesh) return;
@@ -36,6 +46,7 @@ async function loadTiles(urls) {
       if (m.material.map) m.material.map.anisotropy = 8;
     });
     scene.add(g.scene);
+    loaded.set(u, g.scene);
   }));
 }
 
@@ -72,7 +83,7 @@ function views(L) {
   return { views: out, N, E };
 }
 
-function camera(v) {
+export function camera(v) {
   const c = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h / 2, -v.h / 2, v.near, v.far);
   c.position.copy(v.origin);
   c.up.copy(v.up);
@@ -84,7 +95,7 @@ function camera(v) {
 
 // Colour picture of a view (canvas, top row first) and depth in metres
 // along the view (Float32Array, top row first, NaN = nothing).
-function shoot(v) {
+export function shoot(v) {
   const cam = camera(v);
   renderer.setSize(v.pw, v.ph, false);
   scene.overrideMaterial = null;
@@ -121,7 +132,7 @@ function shoot(v) {
 // Gives the picture the colour balance and brightness of `ref` (a median
 // colour, sRGB 0-255), in linear light: a shaded side becomes stone in
 // daylight like the sunlit one, so the game's own light can play on it.
-function balance(canvas, depth, ref) {
+export function balance(canvas, depth, ref, chroma = 1) {
   const ctx = canvas.getContext('2d');
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = img.data;
@@ -133,7 +144,10 @@ function balance(canvas, depth, ref) {
     vals.sort((a, b) => a - b);
     return vals[vals.length >> 1] || 1;
   });
-  const gain = med.map((m, ch) => lin(ref[ch]) / Math.max(lin(m), 1e-4));
+  // chroma 1: each channel to the reference (a shaded side loses its blue
+  // cast); 0: brightness only (the stone keeps its own colour).
+  const gL0 = (0.2126 * lin(ref[0]) + 0.7152 * lin(ref[1]) + 0.0722 * lin(ref[2])) / Math.max(0.2126 * lin(med[0]) + 0.7152 * lin(med[1]) + 0.0722 * lin(med[2]), 1e-4);
+  const gain = med.map((m, ch) => gL0 * ((lin(ref[ch]) / Math.max(lin(m), 1e-4)) / gL0) ** chroma);
   // Patches of the side that were in the sun when photographed would come
   // out burnt and yellow at that gain: above the median they are brought
   // down (logarithmically) and lifted with a neutral gain.
@@ -157,7 +171,7 @@ function balance(canvas, depth, ref) {
   return { med, gain };
 }
 
-function median(a) {
+export function median(a) {
   a.sort((x, y) => x - y);
   return a[a.length >> 1];
 }
@@ -165,7 +179,7 @@ function median(a) {
 // Does view o see point p, on a surface it keeps (its filtered heightfield
 // there is within 0.5 m of p and is not a skirt seen edge on)?
 const rel = new THREE.Vector3();
-function sees(o, shot, p) {
+export function sees(o, shot, p) {
   const { grid, good, s, nx, ny } = shot.g;
   rel.subVectors(p, o.origin);
   const i = Math.floor((rel.dot(o.right) + o.w / 2) / (o.w / o.pw) / s);
@@ -175,7 +189,7 @@ function sees(o, shot, p) {
 }
 
 // Heightfield of one view on a regular grid.
-function heightfield(L, v, shot) {
+export function heightfield(L, v, shot) {
   const s = Math.max(1, Math.round(L.step / (v.w / v.pw)));
   const nx = Math.floor(v.pw / s), ny = Math.floor(v.ph / s);
   const pxw = v.w / v.pw, pxh = v.h / v.ph;
@@ -202,6 +216,49 @@ function heightfield(L, v, shot) {
       if (!Number.isNaN(z)) vals.push(z);
     }
     grid[j * nx + i] = median(vals);
+  }
+  // The photomesh walls undulate by a decimetre or so, which the game's sun
+  // turns into blobs: whatever lies within L.planeTol of the broad surface
+  // (a separable median over L.planeR cells each way) is laid on it, so
+  // walls come out flat and only real reliefs (window reveals, cornices,
+  // balconies, buttresses) stand out of them.
+  if (v.side && L.planeTol > 0) {
+    const R = L.planeR, tmp = new Float32Array(nx * ny).fill(NaN), base = new Float32Array(nx * ny).fill(NaN);
+    const vals = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (Number.isNaN(grid[j * nx + i])) continue;
+      vals.length = 0;
+      for (let a = Math.max(0, i - R); a <= Math.min(nx - 1, i + R); a++) { const z = grid[j * nx + a]; if (!Number.isNaN(z)) vals.push(z); }
+      tmp[j * nx + i] = median(vals);
+    }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (Number.isNaN(tmp[j * nx + i])) continue;
+      vals.length = 0;
+      for (let b = Math.max(0, j - R); b <= Math.min(ny - 1, j + R); b++) { const z = tmp[b * nx + i]; if (!Number.isNaN(z)) vals.push(z); }
+      base[j * nx + i] = median(vals);
+    }
+    // Smoothly: half the tolerance and below lies flat, the rest eases out.
+    for (let k = 0; k < nx * ny; k++) {
+      const d = grid[k] - base[k], t = Math.min(1, Math.max(0, (Math.abs(d) - L.planeTol / 2) / (L.planeTol / 2)));
+      if (!Number.isNaN(d)) grid[k] = base[k] + d * t * t * (3 - 2 * t);
+    }
+  }
+  // Side views that stop at L.minY (the top of the game's own ground floor):
+  // below L.minY + L.footLift each column comes down from the last wall above
+  // it to the game's wall line (v.wallD, the depth of the street wall of the
+  // view), so awnings, signs, trees and people in front of the shops do not
+  // turn into a sheet at the cut, and the photographed front meets the
+  // game's ground floor on a level edge whether it stands in front of it or
+  // behind it (a front set back more than 2 m just goes straight down).
+  if (v.side && L.minY != null) {
+    const lift = L.minY + (L.footLift ?? 0.4);
+    for (let i = 0; i < nx; i++) {
+      let z = NaN;
+      for (let j = 0; j < ny; j++) {
+        const k = j * nx + i, y = v.origin.y + v.h / 2 - (j * s + s / 2) * pxh;
+        if (y >= lift) { if (!Number.isNaN(grid[k])) z = grid[k]; } else if (!Number.isNaN(z)) grid[k] = v.wallD != null && Math.abs(z - v.wallD) < 2 ? v.wallD : z;
+      }
+    }
   }
   // The ground floor is where the photomesh melts most (shop glass, people,
   // cars) and where the player looks closest: below L.flat each column is
@@ -259,7 +316,7 @@ function heightfield(L, v, shot) {
 }
 
 // The triangles of one view, cut to what that view sees best.
-function piece(L, v, shot, all, shots, keep) {
+export function piece(L, v, shot, all, shots, keep, inside) {
   const mid = new THREE.Vector3();
   const { grid, s, nx, ny } = shot.g;
   const pxw = v.w / v.pw, pxh = v.h / v.ph;
@@ -268,6 +325,8 @@ function piece(L, v, shot, all, shots, keep) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, cx = (i * s + s / 2), cy = (j * s + s / 2);
     P.copy(v.origin).addScaledVector(v.right, -v.w / 2 + cx * pxw).addScaledVector(v.up, v.h / 2 - cy * pxh).addScaledVector(v.fwd, Number.isNaN(grid[k]) ? 0 : grid[k]);
+    // (L.minY: the side views stop there, on a level edge)
+    if (v.side && L.minY != null && P.y < L.minY) P.y = L.minY;
     pos[k * 3] = P.x; pos[k * 3 + 1] = P.y; pos[k * 3 + 2] = P.z;
     uv[k * 2] = cx / v.pw; uv[k * 2 + 1] = cy / v.ph;
   }
@@ -280,8 +339,9 @@ function piece(L, v, shot, all, shots, keep) {
     a.fromArray(pos, i0 * 3); b.fromArray(pos, i1 * 3); c.fromArray(pos, i2 * 3);
     const ymax = Math.max(a.y, b.y, c.y), ymin = Math.min(a.y, b.y, c.y);
     if (!v.side && ymax < L.ground + 0.2) return; // the pavement is the game's
+    if (v.side && L.minY != null && ymax <= L.minY + 1e-3) return; // below: the game's ground floor
     if (!v.side && ymin < L.topMinY) return; // from above: roofs only
-    if (![a, b, c].some((p) => keep(p.x, p.z))) return;
+    if (![a, b, c].some((p) => keep(p.x, p.z, p.y))) return;
     const jump = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
     if (jump > L.maxJump) return; // a silhouette, not a surface
     e1.subVectors(b, a); e2.subVectors(c, a);
@@ -294,9 +354,12 @@ function piece(L, v, shot, all, shots, keep) {
     const skirt = jump > 1.2 * lateral;
     const mine = -n.dot(v.fwd);
     if (!skirt && mine <= 0.05) return;
+    mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+    // Low down, a skirt standing out of the footprint is a lamp post or a
+    // tree seen edge on, not a wall (higher up: the underside of a cornice).
+    if (skirt && mid.y < L.clutterY && !inside(mid.x, mid.z)) return;
     // Left to a view that faces it better, if that view does see it and
     // keeps it (from above, only the roofs).
-    mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
     for (let w = 0; w < all.length; w++) {
       const o = all[w];
       if (o === v || -n.dot(o.fwd) <= mine + L.overlap) continue;
@@ -351,11 +414,11 @@ window.bake = async (L, tiles) => {
     }
     return c;
   };
-  const nearRing = (x, z) => {
+  const nearRing = (x, z, mm) => {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       const [ax, az] = ring[j], [bx, bz] = ring[i], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1;
       const u = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
-      if (Math.hypot(x - ax - u * ex, z - az - u * ez) < m) return true;
+      if (Math.hypot(x - ax - u * ex, z - az - u * ez) < mm) return true;
     }
     return false;
   };
@@ -367,12 +430,20 @@ window.bake = async (L, tiles) => {
     for (let t = 0.5; t <= d; t += 0.5) if (inRing(x + inward[side].x * t, z + inward[side].z * t)) return true;
     return false;
   });
-  const keep = ring
-    ? (x, z) => inRing(x, z) || nearRing(x, z) || reached(x, z)
+  // Within mm of the footprint (ring and reach, or the rectangle).
+  const within = (mm) => (ring
+    ? (x, z) => inRing(x, z) || reached(x, z) || (mm > 0 && nearRing(x, z, mm))
     : (x, z) => {
       const dx = x - cx, dz = z - cz;
-      return Math.abs(dx * E.x + dz * E.z) <= he + m && Math.abs(dx * N.x + dz * N.z) <= hn + m;
-    };
+      return Math.abs(dx * E.x + dz * E.z) <= he + mm && Math.abs(dx * N.x + dz * N.z) <= hn + mm;
+    });
+  // Up to L.keep out for cornices and balconies; near the ground only the
+  // footprint itself, give or take a plinth: what stands in front of the
+  // walls there (lamp posts, trees, kiosks, awnings) is the street's. An
+  // OSM ring is only good to a metre or so, so it keeps its margin.
+  const keepHigh = within(m), keepLow = within(ring ? m : 0.3);
+  const keep = (x, z, y) => (y < L.clutterY ? keepLow(x, z) : keepHigh(x, z));
+  const inside = within(0);
   const shots = vs.map((v) => shoot(v));
   // The sunlit side sets the colour of the stone for all sides.
   const sunny = L.reference || 'S';
@@ -391,7 +462,7 @@ window.bake = async (L, tiles) => {
   for (let i = 0; i < vs.length; i++) shots[i].g = heightfield(L, vs[i], shots[i]);
   for (let i = 0; i < vs.length; i++) {
     const v = vs[i], shot = shots[i], bal = bals[i];
-    const { geo, before, after } = piece(L, v, shot, vs, shots, keep);
+    const { geo, before, after } = piece(L, v, shot, vs, shots, keep, inside);
     const tex = new THREE.CanvasTexture(shot.canvas);
     tex.flipY = false;
     tex.colorSpace = THREE.SRGBColorSpace;

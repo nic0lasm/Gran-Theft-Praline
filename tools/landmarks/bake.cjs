@@ -7,6 +7,7 @@
 // tiles around each landmark are loaded in headless Chromium (Playwright),
 // bake.js does the rest and the GLB lands in assets/geo/processed/landmarks/.
 // --previews <dir> also writes the five pictures of each landmark there.
+// --defs <file> reads the landmarks from another file than landmarks.json.
 
 const http = require('http');
 const fs = require('fs');
@@ -69,7 +70,7 @@ function serve() {
 }
 
 (async () => {
-  const all = JSON.parse(fs.readFileSync(path.join(HERE, 'landmarks.json'), 'utf8'));
+  const all = JSON.parse(fs.readFileSync(args.defs || path.join(HERE, 'landmarks.json'), 'utf8'));
   const ids = Object.keys(all).filter((k) => !k.startsWith('_') && (!args.only || args.only.split(',').includes(k)));
   const server = await serve();
   const port = server.address().port;
@@ -77,7 +78,7 @@ function serve() {
   if (args.previews) fs.mkdirSync(args.previews, { recursive: true });
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   for (const id of ids) {
-    const L = { id, ground: 0, maxJump: 4, overlap: 0.12, smooth: 2, ...all[id] };
+    const L = { id, ground: 0, maxJump: 4, overlap: 0.12, smooth: 2, planeTol: 0.35, planeR: 10, clutterY: 8, ...all[id] };
     if (L.osm) L.footprint = footprint(L.osm);
     const r = Math.hypot(L.half[0], L.half[1]) + L.margin + L.front + 2;
     const tiles = tilesAround(L.centre[0] - r, L.centre[0] + r, L.centre[1] - r, L.centre[1] + r);

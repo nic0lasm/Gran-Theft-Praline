@@ -523,6 +523,9 @@ export class World {
     const roofs = loadSliceRoofs();
     this.roofPans = 0;
     this.roofBuildings = [];
+    // Footprint triangles by building (x0, z0, x1, z1, x2, z2): for the
+    // photomesh bake of the slice (tools/landmarks/dump-slice.cjs).
+    this.buildingTops = new Map();
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -531,6 +534,7 @@ export class World {
         roof: ROOF_TINTS[Math.floor(rng() * ROOF_TINTS.length)],
         uOff: rng() * 40,
         glb: true,
+        name: m.name,
       };
       const geo = m.geometry;
       const pos = geo.attributes.position, nor = geo.attributes.normal;
@@ -554,6 +558,8 @@ export class World {
         maxY = Math.max(maxY, a.y, b.y, c.y);
         tris.push({ tri: [a.clone(), b.clone(), c.clone()], n: n.clone() });
       }
+      const r2 = (v) => Math.round(v * 100) / 100;
+      this.buildingTops.set(m.name, tris.filter((t) => t.n.y > 0.35).map((t) => t.tri.flatMap((v) => [r2(v.x), r2(v.z)])));
       if (LANDMARK_GLB.has(m.name)) {
         // Drawn by landmarks.js: only its footprint (collisions) and its
         // wall feet (wallAt: plaques, numbers) are kept.

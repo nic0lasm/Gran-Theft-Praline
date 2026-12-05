@@ -11,11 +11,17 @@ textures of ordinary buildings.
 `landmarks.json` in headless Chromium (Playwright) and `bake.js` photographs
 them square on: from the four sides of the building's rectangle and from
 above, orthographic, colour and depth. Each view becomes a heightfield on a
-regular grid (`step`, median filtered over `smooth` cells on the sides), and each part of the surface is kept
+regular grid (`step`, median filtered over `smooth` cells on the sides). The
+photomesh walls undulate by a decimetre or so, which the game's sun turns into
+blobs: whatever lies within `planeTol` m of the broad surface of a side view
+(a separable median over `planeR` cells each way) is eased onto it, so walls
+come out flat and only real reliefs stand out of them. Each part of the surface is kept
 in the view that sees it most squarely, as long as that view really keeps a
 surface there (otherwise the parts one view hides would become holes). The
 skirts of a view (sides of projections seen edge on, stretched pictures)
-stay only where no other view sees that surface. Below `flat` metres the walls are
+stay only where no other view sees that surface, and below `clutterY` only
+inside the footprint (trunks and kiosks in front of a building). Near the
+ground a rectangle keeps only what stands within 0.3 m of it. Below `flat` metres the walls are
 reduced to two layers (pier faces and one recess) and the holes left by what
 stood in front are walled in. The shaded sides are brought to the colour of
 the sunlit one (`reference`, default `S`), the patches that were in the sun
@@ -51,9 +57,36 @@ a church stay the game's own). It is read at bake time and not copied.
   simplification error, metres.
 - `flat`, `recess`: height of the two-layer ground floor, deepest recess.
 - `topMinY`: from above, only roofs higher than this.
+- `planeTol`, `planeR`: wall flattening tolerance (m, default 0.35) and
+  radius (cells, default 10); `clutterY`: height under which skirts outside
+  the footprint are dropped (default 8).
 - `osm`: name of the building in the OSM export; only what stands on its
   ring (or less than `keep` m from it) is kept. `reach` ({"W": 4}): on that
   side walls may stand up to that far out of the ring (a porch or upper
   floors overhanging the ground plan).
 - `hide`: IGN (B_) and survey (S_) buildings of the slice that the landmark
   replaces in the game (web/src/world/landmarks.js).
+
+## The ordinary buildings of the slice (blocks)
+
+The same pictures make the upper floors of every block (îlot) of the
+République slice. The ground floor stays the game's own: its real shops,
+doors, house numbers and plinths are placed on the game's walls, so the
+photomesh starts at the top of it (`GROUND_H`, 4.2 m) on a level edge.
+
+```sh
+(cd web && npx vite --port 5173)   # the game's dev server
+node dump-slice.cjs                # walls and footprints as the game builds them
+node blocks.cjs --tiles <…>/photomesh/tranche/tiles [--only 23,25]
+```
+
+`dump-slice.cjs` reads, in the running game, every building of the slice with
+its footprint, its block (connected building cells of the game's grid) and
+its wall feet with what lies 1 m out of each (another building, a street or a
+courtyard). `blocks.cjs` merges the street walls of a block into straight
+runs, photographs each run square on from the street and the block from
+above, and `blocks.js` turns the pictures into one mesh over one texture
+atlas per block (`assets/geo/processed/tranche/<id>.glb`). The plan of what
+is baked (blocks and the street walls whose upper floors they replace) goes
+to `web/src/world/sliceBaked.json` for the game. Party walls and courtyards
+stay procedural.
