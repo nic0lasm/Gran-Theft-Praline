@@ -51,7 +51,8 @@ export function addGlbDetail(world, stone, iron, bottoms, tops) {
   band(stone, roofs, (e) => key(e.x0, e.z0, e.y), (e) => key(e.x1, e.z1, e.y), 0.6, (e) => [e.y - 0.12, e.y + 0.02], tintOf);
   // String course over the shops.
   const sk = (e) => key(e.x0, e.z0), ek = (e) => key(e.x1, e.z1);
-  band(stone, street, sk, ek, 0.16, () => [GROUND_H + 0.02, GROUND_H + 0.28], tintOf);
+  // (on the photographed blocks too, near and far: it covers the seam)
+  band(stone, street, sk, ek, 0.16, () => [GROUND_H + 0.02, GROUND_H + 0.28], tintOf, 0, 0, false);
 
   // Balconies on the stone fronts: the floor over the shops and every
   // fourth one from it, and the one below that (as painted, facades.js).
@@ -65,6 +66,7 @@ export function addGlbDetail(world, stone, iron, bottoms, tops) {
     for (const r of runs) {
       const { e, a, b, free0, free1 } = r;
       const col = tintOf(e);
+      stone.near = iron.near = e.info.near || 0;
       // Corbels under the slab, one a bay.
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
@@ -80,6 +82,7 @@ export function addGlbDetail(world, stone, iron, bottoms, tops) {
       if (free1) iron.quad([o1[0], y0, o1[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [o1[0], y1, o1[1]], [dx, 0, dz], [[0, 0], [0.6, 0], [0.6, 1], [0, 1]]);
     }
   }
+  stone.near = iron.near = 0;
 }
 
 // A slab `out` metres proud of each wall, between the heights yr(e), joined
@@ -87,7 +90,9 @@ export function addGlbDetail(world, stone, iron, bottoms, tops) {
 // with an end face elsewhere. `inset` pulls the free ends back along the
 // wall; runs shorter than `minLen` once inset are dropped. Returns, for each
 // slab, its wall line (a, b), its outer line (o0, o1) and which ends are free.
-function band(acc, edges, startKey, endKey, out, yr, colOf, inset = 0, minLen = 0) {
+// (fades: the slabs of the parts the photographed blocks draw further out
+// give way to them, acc.near)
+function band(acc, edges, startKey, endKey, out, yr, colOf, inset = 0, minLen = 0, fades = true) {
   const byStart = new Map();
   for (const e of edges) {
     const k = startKey(e);
@@ -123,6 +128,7 @@ function band(acc, edges, startKey, endKey, out, yr, colOf, inset = 0, minLen = 
     const o1 = next ? mitre(e.x1, e.z1, n, [next.nx, next.nz]) : [b[0] + n[0] * out, b[1] + n[1] * out];
     const [y0, y1] = yr(e), col = colOf(e);
     const S = 0.5;
+    acc.near = (fades && e.info.near) || 0;
     // Front, top and soffit, in metres along the wall for the stone grain.
     const u0 = u.get(e) ?? 0, ul = u0 + (s1 - s0);
     acc.quad([o0[0], y0, o0[1]], [o1[0], y0, o1[1]], [o1[0], y1, o1[1]], [o0[0], y1, o0[1]], [n[0], 0, n[1]], [[u0 * S, y0 * S], [ul * S, y0 * S], [ul * S, y1 * S], [u0 * S, y1 * S]], col);
@@ -133,6 +139,7 @@ function band(acc, edges, startKey, endKey, out, yr, colOf, inset = 0, minLen = 
     if (next) u.set(next, ul);
     runs.push({ e, a, b, o0, o1, u0, free0: !prev, free1: !next });
   }
+  acc.near = 0;
   return runs;
 }
 

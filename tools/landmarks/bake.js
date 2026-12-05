@@ -35,7 +35,9 @@ export async function loadTiles(urls) {
   for (const [u, o] of loaded) {
     if (want.has(u)) continue;
     scene.remove(o);
-    o.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } });
+    // (an ImageBitmap keeps its memory until closed: past some sixty
+    // blocks the page runs out of blob memory otherwise)
+    o.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.map?.source?.data?.close?.(); m.material.map?.dispose(); m.material.dispose(); } });
     loaded.delete(u);
   }
   await Promise.all(urls.filter((u) => !loaded.has(u)).map(async (u) => {
@@ -259,6 +261,33 @@ export function heightfield(L, v, shot) {
         if (y >= lift) { if (!Number.isNaN(grid[k])) z = grid[k]; } else if (!Number.isNaN(z)) grid[k] = v.wallD != null && Math.abs(z - v.wallD) < 2 ? v.wallD : z;
       }
     }
+    // That ledge is painted with the stone just above it (the brighter half
+    // of a patch 0.3 m high and 0.5 m wide), not with the signs, awnings and
+    // shop glass the picture has there, which it would stretch.
+    const ctx = shot.canvas.getContext('2d');
+    const img = ctx.getImageData(0, 0, v.pw, v.ph), d = img.data;
+    const yPix = (y) => Math.max(0, Math.min(v.ph - 1, Math.round((v.origin.y + v.h / 2 - y) / pxh)));
+    const a0 = yPix(lift + 0.5), a1 = yPix(lift + 0.2), b0 = yPix(lift + 0.1), half = Math.max(1, Math.round(0.25 / pxw));
+    const col = new Float32Array(v.pw * 3), ok = new Uint8Array(v.pw);
+    for (let x = 0; x < v.pw; x++) {
+      const px = [];
+      for (let y = a0; y <= a1; y++) for (let xx = Math.max(0, x - half); xx <= Math.min(v.pw - 1, x + half); xx += 2) {
+        const k = y * v.pw + xx;
+        if (Number.isNaN(shot.depth[k])) continue;
+        px.push([d[k * 4], d[k * 4 + 1], d[k * 4 + 2]]);
+      }
+      if (px.length < 4) continue;
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      px.sort((p, q) => lum(p) - lum(q));
+      const top = px.slice(px.length >> 1);
+      for (let ch = 0; ch < 3; ch++) col[x * 3 + ch] = top.reduce((sum, c) => sum + c[ch], 0) / top.length;
+      ok[x] = 1;
+    }
+    for (let x = 0; x < v.pw; x++) {
+      if (!ok[x]) continue;
+      for (let y = b0; y < v.ph; y++) for (let ch = 0; ch < 3; ch++) d[(y * v.pw + x) * 4 + ch] = col[x * 3 + ch];
+    }
+    ctx.putImageData(img, 0, 0);
   }
   // The ground floor is where the photomesh melts most (shop glass, people,
   // cars) and where the player looks closest: below L.flat each column is

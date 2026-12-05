@@ -209,7 +209,8 @@ export function emitSurveyWalls(batch, specs, info, walls, cap, ctx, blind, col)
 // Blind party walls into a stone accumulator (cityDetail.js), as plain
 // render in the building's colour.
 export function addBlindWalls(acc, list) {
-  for (const { poly, n, col } of list) {
+  for (const { poly, n, col, near } of list) {
+    acc.near = near || 0;
     const tx = n.z, tz = -n.x;
     let P = poly.map((v) => [v.x, v.y, v.z]);
     const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
@@ -217,6 +218,7 @@ export function addBlindWalls(acc, list) {
     const uv = (p) => [p[0] * tx + p[2] * tz, p[1]];
     for (let i = 1; i + 1 < P.length; i++) acc.quad(P[0], P[i], P[i + 1], P[i + 1], [n.x, 0, n.z], [uv(P[0]), uv(P[i]), uv(P[i + 1]), uv(P[i + 1])], col);
   }
+  acc.near = 0;
 }
 
 // Polygon into the building batch, wound to face n.
@@ -367,6 +369,7 @@ export function addStacks(acc, stacks) {
   };
   const capCol = (c) => c.map((v) => Math.min(1, v * 1.08));
   for (const q of stacks) {
+    acc.near = q.near || 0; // (Acc in cityDetail.js: the block, sliceBlocks.js)
     box(q, q.hl, q.hd, q.y0, q.y1, q.col);
     box(q, q.hl + 0.06, q.hd + 0.06, q.y1, q.y1 + 0.1, capCol(q.col));
     for (let k = 0; k < q.pots; k++) {
@@ -375,4 +378,5 @@ export function addStacks(acc, stacks) {
       box({ ...q, x: q.x + q.tx * s, z: q.z + q.tz * s }, 0.08, 0.08, q.y1 + 0.1, q.y1 + 0.1 + h, [0.7, 0.42, 0.32]);
     }
   }
+  acc.near = 0;
 }

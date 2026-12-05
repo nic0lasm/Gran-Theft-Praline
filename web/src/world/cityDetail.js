@@ -9,6 +9,7 @@ import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { addGlbDetail } from './glbDetail.js';
+import { fadeNear, fadeDepth } from './sliceBlocks.js';
 import { addStacks, addBlindWalls } from './roofs.js';
 import { laneLines, stopSpan } from './bellecourLanes.js';
 
@@ -54,11 +55,14 @@ export function addRoofs(batch, blocks) {
 
 // ---- Geometry accumulator -------------------------------------------------------
 class Acc {
-  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; }
+  // near: set while adding the parts that give way to a photographed block
+  // when it is far: its number (sliceBlocks.js).
+  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.nr = []; this.near = 0; }
   quad(a, b, c, d, n, uvs, col) {
     for (const [p, t] of [[a, uvs[0]], [b, uvs[1]], [c, uvs[2]], [a, uvs[0]], [c, uvs[2]], [d, uvs[3]]]) {
       this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(t[0], t[1]);
       if (col) this.col.push(col[0], col[1], col[2]);
+      this.nr.push(this.near);
     }
   }
   // Axis-aligned box, uv in metres (u along x or z, v up).
@@ -80,6 +84,7 @@ class Acc {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     if (this.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.nr.some((v) => v)) g.setAttribute('aNear', new THREE.Float32BufferAttribute(this.nr, 1));
     g.computeBoundingSphere();
     return new THREE.Mesh(g, mat);
   }
@@ -229,6 +234,10 @@ export function buildFacadeDetail(world) {
   s.castShadow = true; s.receiveShadow = true;
   const ironMat = new THREE.MeshStandardMaterial({ map: railingTexture(), color: 0x26292c, metalness: 0.55, roughness: 0.45, alphaTest: 0.5, side: THREE.DoubleSide });
   const i = iron.mesh(ironMat);
+  // (cornices, balconies and stacks of the photographed blocks give way to
+  // them further out: sliceBlocks.js)
+  if (s.geometry.attributes.aNear) { fadeNear(stoneMat, 'near'); s.customDepthMaterial = fadeDepth('near'); }
+  if (i.geometry.attributes.aNear) fadeNear(ironMat, 'near');
   i.castShadow = true;
   world.scene.add(s, i);
   return { stone: s, iron: i };

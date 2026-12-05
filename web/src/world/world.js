@@ -31,6 +31,7 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
+import { BAKED, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -84,7 +85,7 @@ const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0
 // floor of the IGN slice (its real shops are built in 3D, see realShops.js).
 class BuildingBatch {
   constructor() {
-    this.groups = [0, 1, 2, 3, 4, 5, 6].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.groups = [0, 1, 2, 3, 4, 5, 6].map(() => ({ pos: [], nor: [], uv: [], col: [], nr: [] }));
     this.sliceGround = [];
   }
 
@@ -147,6 +148,7 @@ class BuildingBatch {
       const uv = uvFn(v);
       G.uv.push(uv[0], uv[1]);
       G.col.push(col[0], col[1], col[2]);
+      G.nr.push((info && info.near) || 0);
     }
   }
 
@@ -168,10 +170,10 @@ class BuildingBatch {
     const geo = new THREE.BufferGeometry();
     const total = this.groups.reduce((s, G) => s + G.pos.length / 3, 0);
     const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
-    const uv = new Float32Array(total * 2), col = new Float32Array(total * 3);
+    const uv = new Float32Array(total * 2), col = new Float32Array(total * 3), nr = new Float32Array(total);
     let start = 0;
     this.groups.forEach((G, i) => {
-      pos.set(G.pos, start * 3); nor.set(G.nor, start * 3); uv.set(G.uv, start * 2); col.set(G.col, start * 3);
+      pos.set(G.pos, start * 3); nor.set(G.nor, start * 3); uv.set(G.uv, start * 2); col.set(G.col, start * 3); nr.set(G.nr, start);
       const count = G.pos.length / 3;
       geo.addGroup(start, count, i);
       start += count;
@@ -180,6 +182,8 @@ class BuildingBatch {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    // (what the photographed blocks draw further out: sliceBlocks.js)
+    if (nr.some((v) => v)) geo.setAttribute('aNear', new THREE.Float32BufferAttribute(nr, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, materials);
     mesh.castShadow = true;
@@ -251,9 +255,17 @@ export class World {
     onProgress('Façades lyonnaises…');
     this.buildMaterials();
     this.buildingMesh = batch.build(this.materials);
+    // Near the camera the game's own upper floors and roofs, further out
+    // the photographed blocks (sliceBlocks.js).
+    if (BAKED.size) {
+      for (const i of [1, 2, 3, 4]) fadeNear(this.materials[i], 'near');
+      this.buildingMesh.customDepthMaterial = fadeDepth('near');
+    }
     this.scene.add(this.buildingMesh);
     // The Palais de la Bourse and the other great buildings, from the photomesh.
     this.landmarks = await buildLandmarks(this);
+    // The upper floors and roofs of the slice's blocks, from the photomesh.
+    this.sliceBlocks = await buildSliceBlocks(this);
     this.sliceGround = batch.sliceGround;
     buildSliceGround(this, []);
 
@@ -575,6 +587,12 @@ export class World {
         continue;
       }
       const pans = roofs.get(m.name);
+      // A block baked from the photomesh (sliceBlocks.js) draws, further
+      // out, the upper floors of the street walls it photographed well and
+      // the roofs: those parts are marked `near` with their block (infoNear)
+      // and give way to it when it is far.
+      const baked = BAKED.has(m.name);
+      const infoNear = baked ? { ...info, near: bakedBlock(m.name) } : info;
       // Under a real roof the walls stop at the roof that stands on them
       // and the flat top goes down under it; elsewhere the prism stays.
       let cap = maxY;
@@ -590,28 +608,34 @@ export class World {
           walls.push({ x0: tx * lo + nx * d0, z0: tz * lo + nz * d0, x1: tx * hi + nx * d0, z1: tz * hi + nz * d0, nx, nz, h: t.h });
         }
       }
-      const add = (tri, nn) => {
-        batch.addTriangle(tri, nn.clone(), info);
+      // near: a part the photomesh draws further out (its ground floor
+      // stays: BuildingBatch keeps the slice's ground floors apart).
+      const add = (tri, nn, near = false) => {
+        const inf = near ? infoNear : info;
+        batch.addTriangle(tri, nn.clone(), inf);
         const we = wallEdge(tri, nn);
-        if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info });
-        if (we && we.top) this.glbTops.push({ ...we.top, info });
+        if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info: inf });
+        if (we && we.top) this.glbTops.push({ ...we.top, info: inf });
       };
       for (const t of tris) {
         if (t.n.y > 0.35) {
           g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
-          add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n);
-        } else if (t.h != null && t.h < maxY - 0.01) {
+          add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked);
+          continue;
+        }
+        const near = baked && Math.abs(t.n.y) <= 0.35 && !!bakedWall(m.name, t.tri, t.n);
+        if (t.h != null && t.h < maxY - 0.01) {
           const piece = clipPoly(t.tri, t.h, true);
-          for (let k = 1; k + 1 < piece.length; k++) add([piece[0], piece[k], piece[k + 1]], t.n);
-        } else add(t.tri, t.n);
+          for (let k = 1; k + 1 < piece.length; k++) add([piece[0], piece[k], piece[k + 1]], t.n, near);
+        } else add(t.tri, t.n, near);
       }
       if (pans) {
         // Zinc where the roof is a mansard (steep pans), else the tiles of Lyon.
         const steep = pans.some((p) => Math.hypot(p.a, p.b) > 0.8);
         const tint = steep ? [0.62, 0.64, 0.66] : ROOF_TINTS[1 + (Math.floor(info.uOff * 3) % 2)];
-        const specs = emitRoofs(batch, pans, info, tint);
+        const specs = emitRoofs(batch, pans, infoNear, tint);
         this.roofPans += pans.length;
-        this.roofBuildings.push({ pans, walls, info, tint, specs, cap });
+        this.roofBuildings.push({ pans, walls, info: infoNear, tint, specs, cap });
         maxY = Math.max(cap, ...pans.map((p) => p.f));
       }
       this.buildingHeights.push(maxY);
@@ -634,9 +658,12 @@ export class World {
     this.dormers = 0;
     for (const b of this.roofBuildings) {
       const ctx = { roofAt: (x, z) => roofHeightAt(all, x, z), own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
+      const nb = this.blindWalls.length, ns = this.roofStacks.length;
       emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info));
       this.dormers += emitDormers(batch, b.pans, b.info, b.tint, wallTint(b.info), street);
       findStacks(b.pans, b.walls, b.info, built, this.roofStacks);
+      // (on a photographed block, they too give way to it further out)
+      if (b.info.near) for (const o of [...this.blindWalls.slice(nb), ...this.roofStacks.slice(ns)]) o.near = b.info.near;
     }
   }
 
@@ -1457,6 +1484,7 @@ export class World {
   }
 
   update(dt, time, night, cam, quality) {
+    if (cam) updateNear(cam.position, dt);
     if (this.windowRelief && cam) this.windowRelief.update(cam.position, quality);
     if (this.grassTufts && cam) this.grassTufts.update(cam.position, quality);
     if (this.shopHours && this.sky) this.shopHours.update(this.sky.time, this.sky.weekday);

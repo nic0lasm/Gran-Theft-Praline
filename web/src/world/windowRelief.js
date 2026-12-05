@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { T } from './grid.js';
 import { BAY_W, BAYS, FLOOR_H, FLOORS, GROUND_H } from './textures.js';
+import { NEAR } from './sliceBlocks.js';
 
 const PERIOD = BAY_W * BAYS, TILE = FLOOR_H * FLOORS;
 const MAT = [1, 2, 4]; // building material of each facade style
@@ -28,10 +29,12 @@ const PXU = BAY_W / 160, PXV = FLOOR_H / 160; // metres per texture pixel
 export function buildWindowRelief(world, walls, windows) {
   const g = world.grid, dr = world.distRoad;
   const chunks = new Map();
-  const chunkAt = (x, z) => {
-    const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), k = `${cx},${cz}`;
+  // (the walls of a photographed block in chunks of their own, hidden
+  // while the block is the photograph's: sliceBlocks.js)
+  const chunkAt = (x, z, near) => {
+    const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), k = `${cx},${cz},${near}`;
     let c = chunks.get(k);
-    if (!c) { c = { cx, cz, groups: MAT.map(() => ({ pos: [], nor: [], uv: [], col: [] })) }; chunks.set(k, c); }
+    if (!c) { c = { cx, cz, near, groups: MAT.map(() => ({ pos: [], nor: [], uv: [], col: [], nr: [] })) }; chunks.set(k, c); }
     return c;
   };
   let count = 0;
@@ -71,7 +74,7 @@ export function buildWindowRelief(world, walls, windows) {
           const ya = GROUND_H + j * TILE + win.y0, yb = GROUND_H + j * TILE + win.y1;
           if (yb + 0.45 + 0.55 > topNear) break;
           if (!G) {
-            const c = chunkAt(w.x0 + tx * sm, w.z0 + tz * sm);
+            const c = chunkAt(w.x0 + tx * sm, w.z0 + tz * sm, w.info.near || 0);
             G = new Builder(c.groups[style], w, a0, w.tint);
           }
           addWindow(G, win, ua, ub, ya, yb, topWide && yb + 0.6 < topWide);
@@ -90,12 +93,12 @@ export function buildWindowRelief(world, walls, windows) {
     const geo = new THREE.BufferGeometry();
     const total = c.groups.reduce((s, G) => s + G.pos.length / 3, 0);
     if (!total) continue;
-    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2), col = new Float32Array(total * 3);
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2), col = new Float32Array(total * 3), nr = new Float32Array(total);
     let start = 0;
     c.groups.forEach((G, i) => {
       const n = G.pos.length / 3;
       if (!n) return;
-      pos.set(G.pos, start * 3); nor.set(G.nor, start * 3); uv.set(G.uv, start * 2); col.set(G.col, start * 3);
+      pos.set(G.pos, start * 3); nor.set(G.nor, start * 3); uv.set(G.uv, start * 2); col.set(G.col, start * 3); nr.set(G.nr, start);
       geo.addGroup(start, n, MAT[i]);
       start += n;
     });
@@ -103,12 +106,15 @@ export function buildWindowRelief(world, walls, windows) {
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    // (on the photographed blocks: they give way to them further out, sliceBlocks.js)
+    if (nr.some((v) => v)) geo.setAttribute('aNear', new THREE.BufferAttribute(nr, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, world.materials);
     mesh.castShadow = true; mesh.receiveShadow = true;
+    if (geo.attributes.aNear) mesh.customDepthMaterial = world.buildingMesh.customDepthMaterial;
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
-    list.push({ mesh, x0: c.cx * CHUNK, z0: c.cz * CHUNK });
+    list.push({ mesh, x0: c.cx * CHUNK, z0: c.cz * CHUNK, near: c.near });
     tris += total / 3;
   }
   world.scene.add(group);
@@ -116,10 +122,10 @@ export function buildWindowRelief(world, walls, windows) {
     group, windows: count, tris, sills,
     // Chunks within reach of the camera (distance to the chunk's square).
     update(cam, quality) {
-      const r = RANGE[quality] || 0;
+      const r = RANGE[quality] || 0, fade = NEAR.fade.value;
       for (const c of list) {
         const dx = Math.max(c.x0 - cam.x, 0, cam.x - c.x0 - CHUNK), dz = Math.max(c.z0 - cam.z, 0, cam.z - c.z0 - CHUNK);
-        c.mesh.visible = dx * dx + dz * dz < r * r;
+        c.mesh.visible = dx * dx + dz * dz < r * r && !(c.near && fade[c.near - 1] >= 1);
       }
     },
   };
@@ -194,6 +200,7 @@ class Builder {
       G.nor.push(n[0], n[1], n[2]);
       G.uv.push((this.a0 + t[i][0]) / PERIOD, (t[i][1] - GROUND_H) / TILE);
       G.col.push(this.tint[0], this.tint[1], this.tint[2]);
+      G.nr.push((this.w.info && this.w.info.near) || 0);
     }
   }
 

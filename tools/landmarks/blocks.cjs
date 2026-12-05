@@ -3,7 +3,8 @@
 //
 //   node dump-slice.cjs                      # walls of the game's slice
 //   node blocks.cjs --tiles <photomesh tiles of the slice> [--walls slice-walls.json]
-//                   [--out <dir of GLBs>] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
+//                   [--out out/tranche] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
+//   node pack.mjs                            # compressed into assets/geo/processed/tranche
 //
 // Each straight run of street wall of a block is photographed square on
 // (orthographic, colour and depth) from the street, and the block from
@@ -11,7 +12,8 @@
 // in the view that faces it best, flattens the walls and stops the street
 // views at the top of the game's ground floor (GROUND_H: below it the game
 // keeps its own shops, doors and numbers). One GLB per block, one texture
-// atlas. The plan (which walls of which buildings are baked) goes to
+// atlas, and the windows found in the photographs as a mesh of their own
+// (lit at night by the game). The plan (which walls of which buildings are baked) goes to
 // web/src/world/sliceBaked.json for the game.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -24,7 +26,7 @@ const args = Object.fromEntries(
 const HERE = __dirname;
 const REPO = path.resolve(HERE, '../..');
 const TILES = path.resolve(args.tiles || path.join(REPO, 'assets/geo/processed/photomesh/tranche/tiles'));
-const OUT = path.resolve(args.out || path.join(REPO, 'assets/geo/processed/tranche'));
+const OUT = path.resolve(args.out || path.join(HERE, 'out/tranche')); // (then pack.mjs)
 const PLAN = path.resolve(args.plan || path.join(REPO, 'web/src/world/sliceBaked.json'));
 const WALLS = path.resolve(args.walls || path.join(HERE, 'slice-walls.json'));
 const THREE_DIR = path.join(REPO, 'web/node_modules/three');
@@ -34,8 +36,10 @@ const GROUND_H = 4.2; // web/src/world/textures.js
 const P = {
   ground: 0, minY: GROUND_H, topMinY: GROUND_H + 1, maxJump: 4, overlap: 0.12, smooth: 2,
   planeTol: 0.35, planeR: 10, clutterY: 0, flat: 0, recess: 1.5, step: 0.2, error: 0.03,
-  px: 0.07, pxTop: 0.1, front: 2.5, back: 12, margin: 1.5, keep: 1.5, chroma: 0.5, jpeg: 0.85,
-  target: [150, 143, 133], // the stone of a sunlit front of the slice (sRGB)
+  px: 0.07, pxTop: 0.1, front: 2.5, back: 12, margin: 1.5, keep: 1.5, treeCut: 0.7, treeTop: 10, chroma: 0.5, jpeg: 0.85,
+  cover: 0.6, // share of the first floors above the cut a street wall needs on its line (else left to the game)
+  clarity: 0.35, sharpen: 0.7, // local contrast of the soft pictures (blocks.js crisp)
+  target: [166, 158, 146], // the stone of a sunlit front of the slice (sRGB)
 };
 
 // ---- Plan: blocks and runs --------------------------------------------------
@@ -183,27 +187,67 @@ function serve() {
   if (args.previews) fs.mkdirSync(args.previews, { recursive: true });
   const server = await serve();
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
-  page.on('pageerror', (e) => console.log('page error:', e.message));
-  page.on('console', (m) => { if (m.type() === 'error') console.log('page:', m.text()); });
-  await page.goto(`http://127.0.0.1:${server.address().port}/blocks.html`);
-  await page.waitForFunction(() => window.ready && window.bakeBlock, null, { timeout: 60000 });
+  // A fresh page every dozen blocks, which no leak survives.
+  let page = null, used = 0;
+  const fresh = async () => {
+    if (page) await page.close();
+    page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    page.on('pageerror', (e) => console.log('page error:', e.message));
+    page.on('console', (m) => { if (m.type() === 'error') console.log('page:', m.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/blocks.html`);
+    await page.waitForFunction(() => window.ready && window.bakeBlock, null, { timeout: 60000 });
+    used = 0;
+  };
   const baked = [];
   for (const B of blocks) {
-    if (only && !only.has(B.id)) { if (fs.existsSync(path.join(OUT, `${B.id}.glb`))) baked.push(B); continue; }
+    if (only && !only.has(B.id)) {
+      if (fs.existsSync(path.join(OUT, `${B.id}.glb`))) {
+        const side = path.join(OUT, `${B.id}.json`);
+        const saved = fs.existsSync(side) ? JSON.parse(fs.readFileSync(side, 'utf8')) : {};
+        B.tints = saved.tints || {};
+        B.runs.forEach((r, k) => { r.setback = saved.setbacks?.[k] ?? 0; r.poor = saved.poor?.[k] || []; });
+        baked.push(B);
+      }
+      continue;
+    }
     const views = viewsOf(B);
     const r = 60;
     const tiles = tilesAround(B.bbox[0] - r, B.bbox[2] + r, B.bbox[1] - r, B.bbox[3] + r);
+    if (!page || used++ >= 12) await fresh();
     const t0 = Date.now();
     const res = await page.evaluate(([b, v, t, p]) => window.bakeBlock(b, v, t, p), [
-      { id: B.id, tops: B.tops, walls: B.runs.flatMap((r) => r.walls.map((w) => [w.x0, w.z0, w.x1, w.z1, w.nx, w.nz])) }, views, tiles, P]);
-    if (!res) { console.log(`${B.id}: nothing kept`); continue; }
+      { id: B.id, tops: B.tops, walls: B.runs.flatMap((r) => r.walls.map((w) => [w.x0, w.z0, w.x1, w.z1, w.nx, w.nz])), counts: B.runs.map((r) => r.walls.length) }, views, tiles, P]);
+    if (!res) {
+      console.log(`${B.id}: nothing kept`);
+      for (const ext of ['glb', 'json']) fs.rmSync(path.join(OUT, `${B.id}.${ext}`), { force: true });
+      continue;
+    }
     fs.writeFileSync(path.join(OUT, `${B.id}.glb`), Buffer.from(res.glb, 'base64'));
     if (args.previews) {
       fs.writeFileSync(path.join(args.previews, `${B.id}.jpg`), Buffer.from(res.atlas.split(',')[1], 'base64'));
       fs.writeFileSync(path.join(args.previews, `${B.id}-nuit.png`), Buffer.from(res.mask.split(',')[1], 'base64'));
     }
     console.log(`${B.id}: ${B.buildings.length} buildings, ${B.runs.length} runs, ${tiles.length} tiles, ${res.tris} tris, atlas ${res.size.join('x')}, ${res.windows} windows, ${(fs.statSync(path.join(OUT, `${B.id}.glb`)).size / 1e6).toFixed(2)} MB, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    // The stone of each building's street fronts: its runs' colours,
+    // weighted by the length of its walls in them.
+    B.runs.forEach((r, k) => { r.setback = res.setbacks[k] ?? 0; r.poor = (res.poor[k] || []).map((c) => c != null); });
+    const npoor = res.poor.flat().filter((c) => c != null).length;
+    if (npoor) console.log(`  ${npoor} poor walls left to the game: ${res.poor.flatMap((p, k) => p.map((c, i) => (c != null ? `R${k}.${i} ${c}` : null))).filter(Boolean).join(', ')}`);
+    B.tints = {};
+    const acc = {};
+    B.runs.forEach((r, k) => {
+      const c = res.colours[k];
+      if (!c) return;
+      for (const w of r.walls) {
+        const l = Math.hypot(w.x1 - w.x0, w.z1 - w.z0), a = (acc[w.b] = acc[w.b] || [0, 0, 0, 0]);
+        a[0] += c[0] * l; a[1] += c[1] * l; a[2] += c[2] * l; a[3] += l;
+      }
+    });
+    for (const [b, a] of Object.entries(acc)) if (a[3] > 0) B.tints[b] = [0, 1, 2].map((ch) => Math.round(a[ch] / a[3]));
+    // (the measures of each street wall, game frame: run, length, cover, lumps, windows per 100 m2)
+    const flat = B.runs.flatMap((r) => r.walls);
+    const metrics = res.metrics.map((m, k) => [...m, ...flat[k].game.map((x) => Math.round(x * 10) / 10)]);
+    fs.writeFileSync(path.join(OUT, `${B.id}.json`), JSON.stringify({ tints: B.tints, setbacks: B.runs.map((r) => r.setback), poor: B.runs.map((r) => r.poor || []), metrics }));
     baked.push(B);
   }
   await browser.close();
@@ -211,10 +255,11 @@ function serve() {
   // For the game: the baked blocks and the street walls they draw (game frame).
   const r2 = (v) => Math.round(v * 100) / 100;
   fs.writeFileSync(PLAN, JSON.stringify({
-    _doc: 'Written by tools/landmarks/blocks.cjs: blocks of the slice drawn from the photomesh above the ground floor, and the street walls (building, x0, z0, x1, z1 in the game frame) whose upper floors they replace.',
+    _doc: 'Written by tools/landmarks/blocks.cjs: blocks of the slice drawn from the photomesh above the ground floor, the colour of the stone of their buildings just above it (sRGB), and the street walls (building, x0, z0, x1, z1 in the game frame, how far behind them the photographed front stands) whose upper floors they replace.',
     groundH: GROUND_H,
     blocks: baked.map((B) => ({ id: B.id, buildings: B.buildings })),
-    walls: baked.flatMap((B) => B.runs.flatMap((r) => r.walls.map((w) => [w.b, ...w.game.map(r2)]))),
+    tints: Object.assign({}, ...baked.map((B) => B.tints || {})),
+    walls: baked.flatMap((B) => B.runs.flatMap((r) => r.walls.filter((w, i) => !r.poor?.[i]).map((w) => [w.b, ...w.game.map(r2), r2(Math.max(0, Math.min(3, r.setback || 0)))]))),
   }));
   console.log(`plan: ${baked.length} blocks -> ${PLAN}`);
 })();

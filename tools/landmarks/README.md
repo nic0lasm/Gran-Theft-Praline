@@ -77,8 +77,13 @@ photomesh starts at the top of it (`GROUND_H`, 4.2 m) on a level edge.
 ```sh
 (cd web && npx vite --port 5173)   # the game's dev server
 node dump-slice.cjs                # walls and footprints as the game builds them
-node blocks.cjs --tiles <…>/photomesh/tranche/tiles [--only 23,25]
+node blocks.cjs --tiles <…>/photomesh/tranche/tiles [--only 23,25]   # -> out/tranche
+node pack.mjs                      # -> assets/geo/processed/tranche (KTX2 + meshopt)
 ```
+
+`pack.mjs` needs the dependencies of `package.json` here (the same as
+tools/photomesh on feat/web-next: gltf-transform, ktx2-encoder, meshoptimizer,
+sharp).
 
 `dump-slice.cjs` reads, in the running game, every building of the slice with
 its footprint, its block (connected building cells of the game's grid) and
@@ -86,7 +91,34 @@ its wall feet with what lies 1 m out of each (another building, a street or a
 courtyard). `blocks.cjs` merges the street walls of a block into straight
 runs, photographs each run square on from the street and the block from
 above, and `blocks.js` turns the pictures into one mesh over one texture
-atlas per block (`assets/geo/processed/tranche/<id>.glb`). The plan of what
-is baked (blocks and the street walls whose upper floors they replace) goes
-to `web/src/world/sliceBaked.json` for the game. Party walls and courtyards
-stay procedural.
+atlas per block. Below `GROUND_H` + 0.4 m each column of a street view comes
+back to the game's wall line, so the photographed front meets the game's
+ground floor on a level edge. The windows found in the pictures
+(`windows.js`: blobs clearly darker than the stone around them, the size and
+shape of a window) become a second mesh of quads, `fenetres`, each with a
+level and a lamp in its colour: the game lights them at night and sets the
+lumignons of 8 December on their sills. Where the photomesh is poor (narrow
+streets the aircraft did not see into, trees, glass), a street wall whose
+first floors above the cut are not mostly there on its line (`cover`, 60 %)
+is left out of the mesh and of the plan: the game keeps its own front there,
+which looks better up close than ragged melted stone. How far behind the
+game's wall line each photographed front stands (`setbacks`) tells the game
+where to put the shaded wall it keeps behind the pictures, against holes.
+The page is reloaded every dozen blocks (the browser's image memory would
+run out after some sixty). `pack.mjs` turns the atlas into KTX2
+(ETC1S, compressed on the GPU too) and compresses the geometry (meshopt).
+The plan (blocks, the colour of each building's stone just above the
+ground floor, and the street walls whose upper floors the photomesh draws)
+goes to `web/src/world/sliceBaked.json` for the game (`sliceBlocks.js`).
+Party walls and courtyards stay procedural.
+
+Flown, not walked, the photomesh is soft seen from the pavement, and no
+measure of a wall in the pictures (cover, lumps, windows found) tells the
+fronts that run from the ones that hold. So the game keeps its own detailed
+buildings near the camera and hands each block over to its photograph, as
+a whole, once the block's nearest point is some 50 m away (`NEAR` in
+`sliceBlocks.js`), through a dithered crossfade of a fraction of a second.
+The stone colours of the plan (`tints`) are kept for tuning; the game does
+not use them. `blocks.cjs` also writes per-wall measures to the block's json
+(`metrics`: run, length, cover, lumps, windows per 100 m², wall ends) for
+tuning.

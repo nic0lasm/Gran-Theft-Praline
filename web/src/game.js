@@ -71,6 +71,7 @@ export class Game {
     this.sky = new Sky(this.scene);
     this.world = new World(this.scene);
     this.world.sky = this.sky; // the shops' hours follow its clock and calendar
+    this.world.renderer = this.renderer; // (compressed textures: what the GPU reads)
     this.gfx = new Graphics(this.renderer, this.scene, this.camera, this.sky);
     this.vehicles = [];
     this.time = 0;

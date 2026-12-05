@@ -1,0 +1,13 @@
+{
+  "name": "gtp-landmarks",
+  "private": true,
+  "description": "Bakes the buildings of the République slice from the 2023 photomesh (bake.cjs, blocks.cjs) and compresses them for the web game (pack.mjs)",
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "ktx2-encoder": "0.6.0",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6"
+  }
+}
