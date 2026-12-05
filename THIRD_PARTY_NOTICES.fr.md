@@ -12,7 +12,7 @@ L'origine exacte de chaque asset est dans [assets/SOURCES.md](assets/SOURCES.md)
 | Donnée | Source | Licence | Mention |
 | ---- | ---- | ---- | ---- |
 | BD TOPO (bâtiments, routes), LiDAR HD, RGE ALTI | IGN, via data.geopf.fr | Licence Ouverte Etalab 2.0 | Contient des données de l'IGN |
-| Arbres d'alignement, bordures, mobilier, données administratives | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab | Contient des données de la Métropole de Lyon |
+| Arbres d'alignement, bordures, mobilier, toits 3D, photomaillage 2023, données administratives | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab | Contient des données de la Métropole de Lyon |
 | Commerces, bancs, fontaines, identifiants de marques | OpenStreetMap | ODbL 1.0 | © les contributeurs d'OpenStreetMap (https://www.openstreetmap.org/copyright) |
 | Noms et couleurs de marques | Wikidata | CC0 | — |
 

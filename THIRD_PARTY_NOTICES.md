@@ -12,7 +12,7 @@ asset's exact origin is in [assets/SOURCES.md](assets/SOURCES.md).
 | Data | Source | Licence | Credit line |
 | ---- | ---- | ---- | ---- |
 | BD TOPO (buildings, roads), LiDAR HD, RGE ALTI | IGN, via data.geopf.fr | Licence Ouverte Etalab 2.0 | Contains data from IGN |
-| Street trees, kerbs, street furniture, administrative data | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab Open Licence | Contains data from Métropole de Lyon |
+| Street trees, kerbs, street furniture, 3D roofs, 2023 photomesh, administrative data | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab Open Licence | Contains data from Métropole de Lyon |
 | Shops, benches, fountains, brand identifiers | OpenStreetMap | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Brand names and colours | Wikidata | CC0 | — |
 

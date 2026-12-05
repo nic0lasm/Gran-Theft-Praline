@@ -30,6 +30,7 @@ import { planLanes, buildLaneMarks } from './bellecourLanes.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
+import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -251,6 +252,8 @@ export class World {
     this.buildMaterials();
     this.buildingMesh = batch.build(this.materials);
     this.scene.add(this.buildingMesh);
+    // The Palais de la Bourse and the other great buildings, from the photomesh.
+    this.landmarks = await buildLandmarks(this);
     this.sliceGround = batch.sliceGround;
     buildSliceGround(this, []);
 
@@ -551,6 +554,20 @@ export class World {
         maxY = Math.max(maxY, a.y, b.y, c.y);
         tris.push({ tri: [a.clone(), b.clone(), c.clone()], n: n.clone() });
       }
+      if (LANDMARK_GLB.has(m.name)) {
+        // Drawn by landmarks.js: only its footprint (collisions) and its
+        // wall feet (wallAt: plaques, numbers) are kept.
+        info.landmark = true;
+        for (const t of tris) {
+          if (t.n.y > 0.35) g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
+          else if (Math.abs(t.n.y) <= 0.35) {
+            const we = wallEdge(t.tri, t.n);
+            if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info });
+          }
+        }
+        this.buildingHeights.push(maxY);
+        continue;
+      }
       const pans = roofs.get(m.name);
       // Under a real roof the walls stop at the roof that stands on them
       // and the flat top goes down under it; elsewhere the prism stays.
@@ -631,7 +648,7 @@ export class World {
         { x0: b.x0, z0: b.z0, nx: -1, nz: 0, segs: seg(b.z1 - b.z0), info: b.info, tint },
       );
     }
-    const edges = this.glbBottoms || [];
+    const edges = (this.glbBottoms || []).filter((e) => !e.info.landmark);
     const key = (x, z) => `${Math.round(x * 20)},${Math.round(z * 20)}`;
     const byStart = new Map();
     for (const e of edges) {
@@ -1505,10 +1522,17 @@ export class World {
       entrepot: { x: 270, z: -300, name: 'Entrepôt du quai', color: '#5d4037' },
       garage: { x: -260, z: 180, name: 'Garage Gerland', color: '#ef6c00', road: true },
     };
+    // Never against a landmark (the Palais de la Bourse is nobody's flat).
+    const marks = (this.glbBottoms || []).filter((e) => e.info.landmark);
+    const byMark = (x, z) => marks.some((e) => {
+      const ex = e.x1 - e.x0, ez = e.z1 - e.z0, l2 = ex * ex + ez * ez || 1;
+      const u = Math.max(0, Math.min(1, ((x - e.x0) * ex + (z - e.z0) * ez) / l2));
+      return Math.hypot(x - e.x0 - u * ex, z - e.z0 - u * ez) < 4;
+    });
     for (const [id, d] of Object.entries(defs)) {
       const p = g.findNearest(d.x, d.z, (t, ix, iz) => {
         if (d.road) return t === T.ROAD && g.distEdge[iz * g.w + ix] >= 1.5 && g.distEdge[iz * g.w + ix] <= 2.6;
-        return t === T.OPEN && g.distBuild[iz * g.w + ix] <= 1.5 && g.distBuild[iz * g.w + ix] >= 1;
+        return t === T.OPEN && g.distBuild[iz * g.w + ix] <= 1.5 && g.distBuild[iz * g.w + ix] >= 1 && !byMark(g.cx(ix), g.cz(iz));
       }, 80);
       if (!p) continue;
       // Outward direction: up the building-distance gradient.

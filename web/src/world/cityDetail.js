@@ -219,7 +219,7 @@ export function buildFacadeDetail(world) {
     }
   }
   // The same relief on the real buildings of the slice.
-  if (world.glbBottoms) addGlbDetail(world, stone, iron, world.glbBottoms, world.glbTops);
+  if (world.glbBottoms) addGlbDetail(world, stone, iron, world.glbBottoms.filter((e) => !e.info.landmark), world.glbTops.filter((e) => !e.info.landmark));
   // Chimney stacks on the real roofs of the slice.
   if (world.roofStacks) addStacks(stone, world.roofStacks);
   // Blind party walls rising over a lower neighbour.
