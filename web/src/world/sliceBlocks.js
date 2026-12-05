@@ -172,7 +172,10 @@ function windowMaterial() {
   return mat;
 }
 
-export async function buildSliceBlocks(world) {
+// Each block joins the city as soon as it has loaded, and the world waits for
+// them at most `wait` ms: a block that fails (no texture decoder where a page
+// forbids its workers, a missing file) leaves the game's own buildings there.
+export async function buildSliceBlocks(world, wait = 20000) {
   if (!blocks.length) return { group: null, meshes: [] };
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   if (world.renderer) ktx2.detectSupport(world.renderer);
@@ -180,12 +183,12 @@ export async function buildSliceBlocks(world) {
   const group = new THREE.Group();
   group.name = 'sliceBlocks';
   group.position.set(SLICE.x, 0, SLICE.z);
+  group.updateMatrixWorld(true);
+  world.scene.add(group);
   const meshes = [];
-  const scenes = [];
-  await Promise.all(blocks.map(async (b, i) => {
+  const one = async (b, i) => {
     const gltf = await loader.loadAsync(urlOf(b.id));
     gltf.scene.name = b.id;
-    scenes[i] = gltf.scene;
     const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
     world.nightMaterials.push(winMat);
     gltf.scene.traverse((m) => {
@@ -205,10 +208,13 @@ export async function buildSliceBlocks(world) {
       meshes.push(m);
     });
     group.add(gltf.scene);
-  }));
-  group.updateMatrixWorld(true);
-  scenes.forEach((sc, i) => { if (sc) boxes[i] = new THREE.Box3().setFromObject(sc); });
-  ktx2.dispose();
-  world.scene.add(group);
+    gltf.scene.updateMatrixWorld(true);
+    // Only now may the block take over from the game's buildings (updateNear).
+    boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
+  };
+  const all = Promise.all(blocks.map((b, i) => one(b, i).catch((e) => {
+    console.warn(`Îlot ${b.id} non chargé :`, e && e.message ? e.message : e);
+  }))).then(() => ktx2.dispose());
+  await Promise.race([all, new Promise((r) => setTimeout(r, wait))]);
   return { group, meshes };
 }
