@@ -1,8 +1,8 @@
-"""Names the version in the game's plan, marks the blocks that have a sharp model and the plan walls
-the street pictures cover (walls.py).
+"""Names the version in the game's plan, marks the blocks that have a sharp model, the plan walls the
+street pictures cover and the missed walls they paint flat (walls.py).
 
 python3 mark.py   (after publish.sh) -> web/src/world/sliceBaked.json: "photos", blocks' "pres",
-                                        7th field of the walls (1: sharp up close)"""
+                                        7th field of the walls (1: sharp up close), "painted\""""
 import os, json
 from conf import PHOTOS, VERSION, SLICE, wpath
 
@@ -14,12 +14,24 @@ for b in plan['blocks']:
         b['pres'] = True
     else:
         b.pop('pres', None)
-sharp = set()
-for bid in have:
+sharp, painted = set(), []
+for bid in sorted(have):
     f = os.path.join(wpath('out'), f'{bid}-walls.json')
-    if os.path.exists(f):
-        sharp |= set(json.load(open(f))['walls'])
+    if not os.path.exists(f):
+        continue
+    wj = json.load(open(f))
+    sharp |= set(wj['walls'])
+    meta = json.load(open(os.path.join(wpath('out'), f'{bid}.json')))
+    for q in meta.get('quads', []):
+        if q['j'] not in wj.get('quads', []):
+            continue
+        x0, z0, x1, z1 = q['wall']
+        nx, nz = q['n']
+        if -(z1 - z0) * nx + (x1 - x0) * nz < 0:  # (the game takes (-ez, ex) for the outward normal)
+            x0, z0, x1, z1 = x1, z1, x0, z0
+        painted.append([q['name'], round(x0, 2), round(z0, 2), round(x1, 2), round(z1, 2)])
 for i, w in enumerate(plan['walls']):
     w[:] = w[:6] + [0] * (6 - len(w[:6])) + ([1] if i in sharp else [])
+plan['painted'] = painted
 json.dump(plan, open(SLICE, 'w'), separators=(',', ':'), ensure_ascii=False)
-print(len(have), 'blocks with a sharp model,', len(sharp), 'sharp walls,', VERSION)
+print(len(have), 'blocks with a sharp model,', len(sharp), 'sharp walls,', len(painted), 'missed walls painted,', VERSION)

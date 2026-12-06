@@ -13,7 +13,7 @@ that the street stays photographed up close.
 ```sh
 pip install numpy scipy opencv-python pyproj pillow     # Python 3.10+
 export FACADES_WORK=<scratch folder>                    # some 50 GB (pictures, caches)
-export PRESQUILE_DATA=<presqu-ile>                      # tools/city export (mnt.f32)
+export PRESQUILE_DATA=<presqu-ile>                      # tools/city export (mnt.f32, batiments.json)
 sh fetch.sh presquile-1                                 # the photomesh bake (input, Git LFS)
 python3 fetch_panoramas.py                              # Grand Lyon 360° pictures of the zone
 node ../landmarks/unpack.mjs ../../assets/geo/processed/photos/presquile-1 "$FACADES_WORK/blocks" $(cd ../../assets/geo/processed/photos/presquile-1 && ls | sed 's/\.glb$//')
@@ -59,6 +59,16 @@ game's wall it lies on (the plan's walls, `sliceBaked.json`); a wall whose
 photographed front the pictures cover for three quarters at least is sharp
 (7th field of the plan wall). On the others the game keeps its own floors
 near the camera and their photomesh is shown from afar only.
+
+**Missed walls** (`poorwalls.py`). The street walls the photomesh bake left
+to the game (its flown pictures did not see them well: narrow streets,
+trees, glass) are footprint edges of the real buildings (`batiments.json`)
+that no other building touches and that face out of the block. Each becomes
+a flat front on the game's wall line, from the top of the ground floor to the
+eaves, painted by the same texture pass; what the pictures do not see is
+filled from around. One covered for two thirds at least goes into the
+block's models (`facades`) and the plan (`painted`): the game then draws it
+instead of its own wall.
 
 **Models** (`build_glb.py`). `ilot-NNN.glb`: the block as before, its
 atlas with the street pictures shrunk into it (seen from afar). `ilot-NNN-pres.glb`:

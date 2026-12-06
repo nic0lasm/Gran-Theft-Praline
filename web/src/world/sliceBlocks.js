@@ -81,6 +81,14 @@ for (const [name, x0, z0, x1, z1, back = 0, sharp = 0] of plan.walls) {
   if (!wallsOf.has(name)) wallsOf.set(name, []);
   wallsOf.get(name).push({ x0, z0, x1, z1, back, sharp: !!sharp });
 }
+// The street walls the photomesh missed that the street pictures paint flat
+// in the sharp model of their block (tools/facades: `facades`): photographed
+// at any distance, like a sharp wall.
+for (const [name, x0, z0, x1, z1] of plan.painted || []) {
+  if (!BAKED.has(name) || !blocks[blockOf.get(name) - 1].pres) continue;
+  if (!wallsOf.has(name)) wallsOf.set(name, []);
+  wallsOf.get(name).push({ x0, z0, x1, z1, back: 0, sharp: true });
+}
 
 // The photographed street wall of its building this wall triangle (outward
 // normal n) lies on, if any: same line within 15 cm, most of its width on
@@ -297,6 +305,9 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       }
       m.castShadow = true;
       m.receiveShadow = true;
+      // (the missed walls painted flat stand for the game's walls only where the plan says so:
+      // not with ?sansphotos)
+      if (m.material.name.endsWith('-facades') && !blocks[i].pres) { m.visible = false; return; }
       // (fronts of a sharp model no street picture covered: shown from afar only)
       const loin = m.material.name.endsWith('-loin');
       m.customDepthMaterial = loin ? fadeDepth('far', N + i) : depth;
@@ -382,29 +393,22 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   };
   // Starts the nearest blocks in reach; lets go of the far ones.
   const pump = (p) => {
+    // One queue, nearest first: the far models within LOAD_R and the sharp
+    // ones within PRES_R (once their far model is in), so the sharp blocks
+    // round the camera come before the far ones of distant blocks.
     const want = [];
     for (let i = 0; i < N; i++) {
       const d = dist2(blocks[i], p);
       if (state[i] === 2 && d > DROP_R * DROP_R) drop(i);
-      else if (state[i] === 0 && d < LOAD_R * LOAD_R) want.push([d, i]);
+      else if (state[i] === 0 && d < LOAD_R * LOAD_R) want.push([d, i, false]);
+      if (!blocks[i].pres) continue;
+      if (sharpState[i] === 2 && d > PRES_DROP * PRES_DROP) dropSharp(i);
+      else if (sharpState[i] === 0 && state[i] === 2 && d < PRES_R * PRES_R) want.push([d, i, true]);
     }
     want.sort((a, b) => a[0] - b[0]);
-    for (const [, i] of want) {
+    for (const [, i, sharpOne] of want) {
       if (loading >= AT_ONCE) break;
-      one(i).then(() => pump(last));
-    }
-    // The sharp models: nearest first, once the far ones round them are in.
-    const sharpWant = [];
-    for (let i = 0; i < N; i++) {
-      if (!blocks[i].pres) continue;
-      const d = dist2(blocks[i], p);
-      if (sharpState[i] === 2 && d > PRES_DROP * PRES_DROP) dropSharp(i);
-      else if (sharpState[i] === 0 && state[i] === 2 && d < PRES_R * PRES_R) sharpWant.push([d, i]);
-    }
-    sharpWant.sort((a, b) => a[0] - b[0]);
-    for (const [, i] of sharpWant) {
-      if (loading >= AT_ONCE) break;
-      oneSharp(i).then(() => pump(last));
+      (sharpOne ? oneSharp(i) : one(i)).then(() => pump(last));
     }
   };
   stream = {

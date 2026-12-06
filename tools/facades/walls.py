@@ -11,6 +11,7 @@ from conf import wpath, SLICE as SLICE_PATH
 OUT = wpath('out')
 SLICE = json.load(open(SLICE_PATH))
 WALL_COVER = 0.75  # share of a wall's photographed front the pictures must cover
+QUAD_COVER = 0.65  # share of a missed wall's flat front (texture.py quads), the rest filled from around
 
 
 def main(bid):
@@ -58,13 +59,16 @@ def main(bid):
         tot = B.area[sel].sum()
         if tot < 0.5 * np.hypot(x1 - x0, z1 - z0):
             continue
+        if os.environ.get('WALLS_DEBUG'):
+            print('  wall', wi, name, round(float(tot)), 'm2 cover', round(float(B.area[sel & has].sum() / tot), 2))
         if B.area[sel & has].sum() >= WALL_COVER * tot:
             sharp_walls.append(wi)
     tri = np.where(best >= 0, np.isin(best, sharp_walls), False)
     # street triangles on no plan wall: sharp where a picture covers them
     tri |= (best < 0) & side & has
-    json.dump(dict(walls=sharp_walls, tris=tri.astype(int).tolist()), open(f'{OUT}/{bid}-walls.json', 'w'))
-    print(bid, len(sharp_walls), 'of', len(walls), 'walls sharp,', round(float(B.area[tri].sum() / max(1e-9, B.area[side].sum())), 2), 'of the street front')
+    quads = [q['j'] for q in (json.load(open(meta_f)).get('quads', []) if os.path.exists(meta_f) else []) if q['cover'] >= QUAD_COVER]
+    json.dump(dict(walls=sharp_walls, tris=tri.astype(int).tolist(), quads=quads), open(f'{OUT}/{bid}-walls.json', 'w'))
+    print(bid, len(sharp_walls), 'of', len(walls), 'walls sharp,', len(quads), 'missed walls painted,', round(float(B.area[tri].sum() / max(1e-9, B.area[side].sum())), 2), 'of the street front')
 
 
 if __name__ == '__main__':

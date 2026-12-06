@@ -10,6 +10,8 @@ from conf import wpath
 OUT = wpath('glb')
 os.makedirs(OUT, exist_ok=True)
 MAXW = 8192
+MAXPX = 12_000_000
+OFF = (166.55, 36.35)
 COVER_MIN = 0.5  # share of a street piece the pictures cover, to make it sharp
 
 
@@ -96,6 +98,40 @@ def write_glb(path, name, prims, win=None):
         f.write(struct.pack('<II', len(bin_), 0x004E4942)); f.write(bin_)
 
 
+def quad_prim(meta, js, f):
+    """The flat fronts of the walls the photomesh missed (texture.py quads, walls.py keeps the well
+    covered ones), one primitive over their own atlas at f of their size: (P, N, UV, I, jpeg, 'facades')."""
+    qs = [q for q in meta.get('quads', []) if q['j'] in js]
+    if not qs:
+        return None
+    ims = [cv2.imread(q['file'])[:, :, ::-1] for q in qs]
+    ims = [cv2.resize(im, (max(4, int(im.shape[1] * f)), max(4, int(im.shape[0] * f))), interpolation=cv2.INTER_AREA) for im in ims]
+    at, W, H = shelf([(im.shape[1], im.shape[0]) for im in ims], 4096)
+    atlas = np.zeros((H, W, 3), np.uint8); atlas[:] = (150, 145, 138)
+    P, N, UV, I = [], [], [], []
+    for q, im, (x, y) in zip(qs, ims, at):
+        h, w = im.shape[:2]
+        atlas[y:y + h, x:x + w] = im
+        x0, z0, x1, z1 = q['wall']
+        L = np.hypot(x1 - x0, z1 - z0); tx, tz = (x1 - x0) / L, (z1 - z0) / L
+        nx, nz = q.get('n', (tz, -tx))
+        y_top, y_bot = q['ground'] + q['top'], q['ground'] + q['cut']
+        # (the texels' grid: w texels of TARGET along the wall from its first end, rows from the top)
+        l = q['size'][0] * meta['target']
+        ax, az = x0 + OFF[0], z0 + OFF[1]
+        bx, bz = ax + tx * l, az + tz * l
+        n0 = len(P)
+        P += [(ax, y_top, az), (bx, y_top, bz), (bx, y_bot, bz), (ax, y_bot, az)]
+        N += [(nx, 0, nz)] * 4
+        UV += [(x / W, y / H), ((x + w) / W, y / H), ((x + w) / W, (y + h) / H), (x / W, (y + h) / H)]
+        a_, b_, c_ = (np.array(P[n0 + k]) for k in (0, 1, 2))
+        if np.dot(np.cross(b_ - a_, c_ - a_), (nx, 0, nz)) > 0:  # (front faces outward)
+            I += [(n0, n0 + 1, n0 + 2), (n0, n0 + 2, n0 + 3)]
+        else:
+            I += [(n0, n0 + 2, n0 + 1), (n0, n0 + 3, n0 + 2)]
+    return np.array(P), np.array(N), np.array(UV), np.array(I), jpeg(atlas, 90), 'facades'
+
+
 def main(bid):
     B = Block(bid)
     meta_path = os.path.join(wpath('out'), f'{bid}.json')
@@ -107,7 +143,8 @@ def main(bid):
     wf = os.path.join(os.path.dirname(meta_path), f'{bid}-walls.json')
     sharp_tri = np.array(json.load(open(wf))['tris'], bool) if os.path.exists(wf) else np.zeros(len(B.I), bool)
     pics = {k: v for k, v in allpics.items() if sharp_tri[B.tri_piece == k].any()}
-    if not pics:
+    quads = json.load(open(wf)).get('quads', []) if os.path.exists(wf) else []
+    if not pics and not quads:
         far = B.atlas.copy()
         for k, (p, im) in allpics.items():
             x0, y0, x1, y1 = p['rect']
@@ -117,12 +154,15 @@ def main(bid):
             os.remove(f'{OUT}/{bid}-pres.glb')
         print(bid, 'no well covered front: far model only')
         return
+    if not pics:
+        pics = {k: v for k, v in list(allpics.items())[:1]}  # (an atlas to start from; no triangle uses it)
     # near atlas: the street pictures, shrunk together if they would not fit
     f = 1.0
     while True:
         rects = [(int(round(im.shape[1] * f)), int(round(im.shape[0] * f))) for p, im in pics.values()]
         at, W, H = shelf(rects, MAXW)
-        if H <= MAXW // 2 or f < 0.3:
+        # (the KTX2 encoder takes at most ~12.5 Mpx a texture)
+        if (H <= MAXW // 2 and W * H <= MAXPX) or f < 0.3:
             break
         f *= 0.9
     near = np.zeros((H, W, 3), np.uint8); near[:] = (138, 131, 120)
@@ -155,12 +195,17 @@ def main(bid):
         vs, inv = np.unique(I.ravel(), return_inverse=True)
         return B.P[vs], B.N[vs], uv[vs], inv.reshape(-1, 3)
     farj = jpeg(far, 88)
-    write_glb(f'{OUT}/{bid}.glb', bid, [(B.P, B.N, B.UV, B.I, farj)], B.win)
+    qfar, qnear = quad_prim(meta, quads, 0.33), quad_prim(meta, quads, 1.0)
+    write_glb(f'{OUT}/{bid}.glb', bid, [(B.P, B.N, B.UV, B.I, farj)] + ([qfar] if qfar else []), B.win)
     side = np.isin(tp, [p['k'] for p in B.piece if p['side']])
     loin = side & ~on
-    prims = [sub(np.nonzero(~on & ~loin)[0], B.UV) + (farj, 0), sub(np.nonzero(on)[0], uvn) + (jpeg(near, 90), 1)]
+    prims = [sub(np.nonzero(~on & ~loin)[0], B.UV) + (farj, 0)]
+    if on.any():
+        prims.append(sub(np.nonzero(on)[0], uvn) + (jpeg(near, 90), 1))
     if loin.any():
         prims.append(sub(np.nonzero(loin)[0], B.UV) + (0, 'loin'))
+    if qnear:
+        prims.append(qnear)
     write_glb(f'{OUT}/{bid}-pres.glb', bid, prims, B.win)
     cv2.imwrite(os.path.join(wpath('out'), f'{bid}-near-atlas.jpg'), near[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 80])
     print(bid, 'near atlas', W, H, 'f', round(f, 2), 'far', B.W, B.H, os.path.getsize(f'{OUT}/{bid}-pres.glb') / 1e6, 'MB')

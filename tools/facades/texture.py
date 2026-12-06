@@ -10,10 +10,13 @@ panorama sees the texel."""
 import sys, os, json, glob, numpy as np, cv2, time
 from blk import Block
 from pano import Pano, project, sample, rot
-from register import neighbours
-from conf import wpath
+from register import neighbours, PLAN
+from conf import wpath, SLICE as SLICE_PATH
+from poorwalls import poor_walls
 
 TARGET = 0.025
+AGREE = 0.5  # share of the weight of a texel's views that agree, over ~1 m, to trust them
+SLICE = json.load(open(SLICE_PATH))
 OUT = wpath('out')
 os.makedirs(OUT, exist_ok=True)
 
@@ -65,26 +68,23 @@ def vegetation(rgb):
     small = cv2.resize(rgb, (2048, 1024), interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV_FULL).astype(np.float32)
     h, s_, v = hsv[..., 0] * 360 / 255, hsv[..., 1] / 255, hsv[..., 2] / 255
-    leaf = (h > 45) & (h < 150) & (s_ > 0.22) & (v > 0.12)
-    sky = (h > 190) & (h < 250) & (s_ > 0.18) & (v > 0.45)
-    m = (leaf | sky).astype(np.uint8)
+    # (not the sky: the windows mirror it; not ochre stone: hue over 55°)
+    leaf = (h > 55) & (h < 150) & (s_ > 0.25) & (v > 0.12)
+    m = leaf.astype(np.uint8)
     m = cv2.dilate(m, np.ones((5, 5), np.uint8))
     return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5)
 
 
 def main(bid, regs_min=0.3):
     B = Block(bid)
-    nb = [Block(b) for b in neighbours(bid, 60)]
-    # occluders: dense points of every block near (scale 1.5)
+    # occluders: the texels of every block near (registration's cache)
+    from regist import block_points
     Xall = []
-    for b in nb:
-        for p in b.piece:
-            x0, y0, x1, y1 = p['rect']
-            if x1 - x0 < 4 or y1 - y0 < 4:
-                continue
-            pos, _ = b.raster(p['tris'], x0, y0, x1 - x0, y1 - y0, 1.5)
-            Xall.append(pos[~np.isnan(pos[..., 0])])
+    for b in neighbours(bid, 60):
+        X_, _, _, Xa_ = block_points(b)
+        Xall += [X_, Xa_]
     Xall = np.concatenate(Xall).astype(np.float64)
+    Xall = Xall[np.argsort(Xall[:, 0])]
     # registered panoramas round the block
     regs = []
     for f in glob.glob(os.path.join(wpath('reg'), '*.json')):
@@ -100,6 +100,9 @@ def main(bid, regs_min=0.3):
         x0, y0, x1, y1 = p['rect']
         pos, nor = B.raster(p['tris'], x0, y0, x1 - x0, y1 - y0, k)
         texels.append(dict(p=p, k=k, pos=pos, nor=nor))
+    # the street walls the photomesh missed: flat fronts on the game's wall line (poorwalls.py)
+    for j, q in enumerate(poor_walls(bid, PLAN[bid], SLICE, TARGET, SLICE['groundH'])):
+        texels.append(dict(p=dict(k=1000 + j, rect=None), k=1.0, pos=q['pos'], nor=q['nor'], quad=q))
     # keep the panoramas that see some of it
     allpos = np.concatenate([t['pos'][~np.isnan(t['pos'][..., 0])][::50] for t in texels])
     use = []
@@ -134,41 +137,56 @@ def main(bid, regs_min=0.3):
         month = int(r['meta']['t'][5:7])
         season = 1.0 if month in (12, 1, 2) else 0.5 if month in (3, 11) else 0.25
         C0 = np.array([q[0], q[2], q[1]])
-        zb = zbuf_hi(Xall[np.abs(Xall - C0).max(1) < 60], q)
+        lo, hi = np.searchsorted(Xall[:, 0], [C0[0] - 60, C0[0] + 60])
+        Xw = Xall[lo:hi]
+        zb = zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q)
         refs, smp, per = [], [], []
         C = np.array([q[0], q[2], q[1]])
         for t in texels:
-            pos, nor = t['pos'], t['nor']
-            ok = ~np.isnan(pos[..., 0])
-            X = pos[ok].astype(np.float64)
-            if not len(X) or np.abs(X - C).max(1).min() > 52:
-                per.append((ok, np.zeros((len(X), 3), np.float32), np.zeros(len(X), np.float32)))
+            if 'X' not in t:  # (once per piece: its texels as flat arrays)
+                ok = ~np.isnan(t['pos'][..., 0])
+                t['ok'] = ok
+                t['X'] = t['pos'][ok].astype(np.float32)
+                t['N'] = t['nor'][ok].astype(np.float32)
+                t['iy'], t['ix'] = np.nonzero(ok)
+                p = t['p']
+                if p['rect'] is not None:
+                    x0, y0 = p['rect'][:2]
+                    t['ax'] = np.clip((t['ix'] / t['k'] + x0).astype(int), 0, B.W - 1)
+                    t['ay'] = np.clip((t['iy'] / t['k'] + y0).astype(int), 0, B.H - 1)
+                else:
+                    t['ax'] = None
+            ok, X = t['ok'], t['X']
+            n = len(X)
+            col = np.zeros((n, 3), np.float32); wgt = np.zeros(n, np.float32)
+            per.append((ok, col, wgt))
+            if not n:
                 continue
-            dvec = C - X
-            dist = np.linalg.norm(dvec, axis=1)
-            cos = (dvec * nor[ok]).sum(1) / np.maximum(dist, 1e-6)
-            u, v, d = project(X, q)
-            H, W = zb.shape
-            xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
+            dvec = C.astype(np.float32) - X
+            dist = np.sqrt((dvec * dvec).sum(1))
+            cos = (dvec * t['N']).sum(1) / np.maximum(dist, 1e-6)
             px_per_m = (full.shape[1] / (2 * np.pi)) / np.maximum(dist, 1) * np.maximum(cos, 0.2)
             # (seen squarely enough to hold some 8 cm a pixel: grazing views only smear)
-            vis = (d <= zb[yi, xi] + 0.6 + 0.02 * d) & (cos > 0.2) & (dist < 50) & (v < 0.6) & (px_per_m * TARGET >= 0.3)
-            wgt = np.where(vis, season * (cos ** 2) * np.minimum(1.0, px_per_m * TARGET) ** 2 / np.maximum(dist, 4) ** 0.5, 0)
-            col = np.zeros((len(X), 3), np.float32)
-            if vis.any():
-                col[vis] = sample(full, u[vis], v[vis]) / 255.0
-                vv = np.clip(sample(veg, u[vis], v[vis]), 0, 1)
-                w0 = wgt[vis].copy()
-                wa = np.zeros(ok.shape, np.float32); wa[ok] = wgt; t['wall'] += wa
-                wgt[vis] *= 1 - vv
-                wv = np.zeros(ok.shape, np.float32); wv[np.nonzero(ok)[0][vis], np.nonzero(ok)[1][vis]] = w0 * vv; t['wveg'] += wv
-            p = t['p']; x0, y0 = p['rect'][:2]
-            ax = np.clip((np.nonzero(ok)[1] / t['k'] + x0).astype(int), 0, B.W - 1)
-            ay = np.clip((np.nonzero(ok)[0] / t['k'] + y0).astype(int), 0, B.H - 1)
-            good = vis & (wgt > 0.05 * season)
-            if good.any():
-                refs.append(atlas_lin[ay[good], ax[good]]); smp.append(col[good])
-            per.append((ok, col, wgt))
+            idx = np.nonzero((cos > 0.2) & (dist < 50) & (px_per_m * TARGET >= 0.3))[0]
+            if not len(idx):
+                continue
+            u, v, d = project(X[idx].astype(np.float64), q)
+            H, W = zb.shape
+            xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
+            vis = (d <= zb[yi, xi] + 0.6 + 0.02 * d) & (v < 0.6)
+            idx, u, v = idx[vis], u[vis], v[vis]
+            if not len(idx):
+                continue
+            c_, dd, pp = cos[idx], dist[idx], px_per_m[idx]
+            w0 = season * (c_ ** 2) * np.minimum(1.0, pp * TARGET) ** 2 / np.maximum(dd, 4) ** 0.5
+            col[idx] = sample(full, u, v) / 255.0
+            vv = np.clip(sample(veg, u, v), 0, 1)
+            t['wall'][t['iy'][idx], t['ix'][idx]] += w0
+            t['wveg'][t['iy'][idx], t['ix'][idx]] += w0 * vv
+            wgt[idx] = w0 * (1 - vv)
+            good = idx[wgt[idx] > 0.05 * season]
+            if len(good) and t['ax'] is not None:
+                refs.append(atlas_lin[t['ay'][good], t['ax'][good]]); smp.append(col[good])
         if refs:
             R = np.concatenate(refs); S = np.concatenate(smp)
             g = np.median(R, 0) / np.maximum(np.median(S, 0), 1e-3)
@@ -210,17 +228,43 @@ def main(bid, regs_min=0.3):
         mean = np.where((tot2 > 1e-6)[..., None], (cols * w2[..., None]).sum(0) / np.maximum(tot2, 1e-6)[..., None], med)
         # hidden by trees in most views (or barely seen once they are out): filled from the
         # facade's own bays (inpaint below)
-        occ = (t['wveg'] > 0.55 * np.maximum(t['wall'], 1e-9)) | (tot2 < 0.15 * np.maximum(t['wall'], 1e-9))
+        # (where the views disagree, glass mostly, the weighted median stands)
+        occ = t['wveg'] > 0.55 * np.maximum(t['wall'], 1e-9)
         occ &= has
         t['img'] = np.clip(mean, 0, 1)
-        t['has'] = has & ~occ
+        # where the views keep disagreeing over a metre or so (not a window: a front seen through
+        # a misplaced geometry, ghosts), the pictures are not trusted
+        agree = cv2.GaussianBlur(np.where(has, tot2 / np.maximum(tot, 1e-9), 0).astype(np.float32), (0, 0), 1.0 / TARGET)
+        agree /= np.maximum(cv2.GaussianBlur(has.astype(np.float32), (0, 0), 1.0 / TARGET), 1e-3)
+        t['has'] = has & ~occ & (agree >= AGREE)
         t['cover'] = float(has[~np.isnan(t['pos'][..., 0])].mean()) if (~np.isnan(t['pos'][..., 0])).any() else 0
         print('  piece', t['p']['k'], t['img'].shape, 'cover', round(t['cover'], 2))
         out.append(t)
     # save: each piece's picture (the far atlas where no panorama sees it) and how it maps
-    meta = dict(id=bid, target=TARGET, pieces=[])
+    meta = dict(id=bid, target=TARGET, pieces=[], quads=[])
     for t in out:
         img = t['img'].astype(np.float32)
+        if 'quad' in t:
+            # (no photomesh under it: the mean colour of what the pictures see, where they do not)
+            q = t['quad']; good = t['has']
+            # (no photomesh under it: what the pictures do not see is filled from around, at a quarter size)
+            u8 = (np.clip(img, 0, 1) * 255).astype(np.uint8)
+            hole = (~good).astype(np.uint8)
+            if hole.any() and good.any():
+                sm = cv2.resize(u8, (u8.shape[1] // 4, u8.shape[0] // 4), interpolation=cv2.INTER_AREA)
+                hs = cv2.resize(hole, (sm.shape[1], sm.shape[0]), interpolation=cv2.INTER_NEAREST)
+                fill = cv2.resize(cv2.inpaint(sm, hs, 6, cv2.INPAINT_TELEA), (u8.shape[1], u8.shape[0]), interpolation=cv2.INTER_CUBIC)
+                has = cv2.GaussianBlur(good.astype(np.float32), (0, 0), 3.0)[..., None]
+                im = (u8 * has + fill * (1 - has)).astype(np.uint8)
+            else:
+                im = u8
+            j = t['p']['k'] - 1000
+            f = f'{OUT}/{bid}-q{j}.png'
+            cv2.imwrite(f, im[:, :, ::-1])
+            cv2.imwrite(f'{OUT}/{bid}-q{j}-m.png', (good * 255).astype(np.uint8))
+            meta['quads'].append(dict(j=j, name=q['name'], wall=q['wall'], top=q['top'], n=[float(q['nor'][0, 0, 0]), float(q['nor'][0, 0, 2])], ground=-PLAN[bid]['y'], cut=SLICE['groundH'],
+                                      size=[im.shape[1], im.shape[0]], cover=float(good.mean()), file=f))
+            continue
         x0, y0, x1, y1 = t['p']['rect']
         base = cv2.resize(B.atlas[y0:y1, x0:x1], (img.shape[1], img.shape[0]), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255
         good = t['has'].astype(np.float32)

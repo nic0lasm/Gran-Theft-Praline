@@ -6,7 +6,10 @@ OUT = wpath('glb')
 PIC = wpath('out')
 while True:
     left = 0
-    for bid in order():
+    K, NW = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (0, 1)
+    for j, bid in enumerate(order()):
+        if j % NW != K:
+            continue
         if os.path.exists(f'{OUT}/{bid}.glb') or os.path.exists(f'{PIC}/{bid}.skip'):
             continue
         if not os.path.exists(f'{DONE}/{bid}'):
