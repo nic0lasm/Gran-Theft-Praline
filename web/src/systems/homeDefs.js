@@ -153,11 +153,11 @@ function ride(s, x, z, heading, label) {
 }
 
 const TV_CHANNELS = [
-  ['LYON TV — INFOS', '#0d47a1', 'Pénurie de pralines roses : les Sucrerouge soupçonnés'],
+  ['LYON TV — INFOS', '#0d47a1', 'Vols de pralines en série sur la Presqu’île'],
   ['OL TV', '#1a237e', 'Résumé : OL 3 – 1 Saint-Étienne, la Croix-Rousse en fête'],
   ['MÉTÉO', '#00838f', 'Demain sur Lyon : brouillard sur la Saône, 9 °C'],
-  ['CUISINE', '#e65100', 'La recette de la tarte aux pralines de Mémé'],
-  ['DESSIN ANIMÉ', '#6a1b9a', 'Les aventures de Guignol et Gnafron'],
+  ['CUISINE', '#e65100', 'La tarte aux pralines roses, pas à pas'],
+  ['FAITS DIVERS', '#6a1b9a', 'Le grand banditisme lyonnais, 50 ans d’histoire'],
   ['TÉLÉ-ACHAT', '#c2185b', 'Le couteau qui coupe même les quenelles congelées'],
 ];
 
@@ -176,7 +176,7 @@ function drawTV(ctx, w, h, ch) {
 
 const MAIL = [
   'Une facture d’électricité. Vous la remettez dans la boîte du voisin.',
-  'Une carte postale de Tatie Rose : « Les pralines de Lyon sont les meilleures. »',
+  'Une convocation du service de probation. Vous la rangez sous une pile de factures.',
   'Un prospectus : « Pizza Gone, 2 achetées = 1 offerte ».',
   'Un avis de passage : votre colis attend au relais… depuis trois semaines.',
   'Une lettre du syndic : « Merci de ne plus garer les vélos dans le hall. »',
@@ -288,7 +288,7 @@ function apartment(v) {
       }
       B.solid(-7, 1.5, -6.6, 3.2, 'obst');
       B.act({ x: -6.1, z: 2.3, r: 1.0, label: 'Relever le courrier', act: (s) => {
-        if (!s.flags.cheque && rand() < 0.25) { s.flags.cheque = true; s.game.addMoney(20); s.game.audio.cash(); s.game.hud.toast('Un chèque de Tatie Rose : « Pour t’acheter des pralines. » +20 €'); return; }
+        if (!s.flags.cheque && rand() < 0.25) { s.flags.cheque = true; s.game.addMoney(20); s.game.audio.cash(); s.game.hud.toast('Une enveloppe sans nom, vingt euros dedans et un mot de Lulu : « Pour le métro. » +20 €'); return; }
         s.game.hud.toast(rand.pick(MAIL));
       } });
       // Notice board.

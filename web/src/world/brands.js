@@ -248,16 +248,16 @@ export const BRANDS = {
     },
     window: { frame: '#30353a', glow: '#ffd9a0', accent: '#2e7d32' },
   },
-  patisserie: {
-    name: 'Pâtisserie Tatie Rose', short: 'Tatie Rose', color: '#c2185b', icon: '♥', iconColor: '#fff', noLabel: true,
+  comptoir: {
+    name: 'Le Comptoir du Palais', short: 'Comptoir', color: '#c2185b', icon: '♦', iconColor: '#fff', noLabel: true,
     sign(ctx, w, h) {
-      ctx.fillStyle = '#ad1457'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#f8bbd0'; ctx.fillRect(0, h - 12, w, 6); ctx.fillRect(0, 6, w, 6);
-      ctx.fillStyle = '#fff3fa'; fitText(ctx, 'Pâtisserie Tatie Rose', w - 80, 'italic bold $px Georgia, serif', h * 0.5);
+      ctx.fillStyle = '#1d2a22'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#c9a227'; ctx.fillRect(0, h - 10, w, 4); ctx.fillRect(0, 6, w, 4);
+      ctx.fillStyle = '#efe3c2'; fitText(ctx, 'Le Comptoir du Palais', w - 80, 'bold $px Georgia, serif', h * 0.5);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('Pâtisserie Tatie Rose', w / 2, h / 2 + 2);
+      ctx.fillText('Le Comptoir du Palais', w / 2, h / 2 + 2);
     },
-    window: { frame: '#ad1457', glow: '#ffe3ee', accent: '#e0559a' },
+    window: { frame: '#1d2a22', glow: '#ffd9a0', accent: '#c9a227' },
   },
   arsenal: {
     name: 'L’Arsenal du Rhône', short: 'Arsenal', color: '#37474f', icon: '✚', iconColor: '#ffc107', noLabel: true,
@@ -271,18 +271,18 @@ export const BRANDS = {
     window: { frame: '#263238', glow: '#fff4e0', accent: '#ffc107' },
   },
   // More places of the story (see lieuxVilleDefs.js).
-  sucrerouge: {
-    name: 'Maison Sucrerouge', short: 'Sucrerouge', color: '#ad1457', icon: 'S', iconColor: '#c9a227', noLabel: true,
+  // The real Pralus shop of rue de Brest: its name in lettering only, no logo.
+  pralus: {
+    name: 'Pralus', short: 'Pralus', color: '#4e2a1a', icon: 'P', iconColor: '#f3d9b1', noLabel: true,
     sign(ctx, w, h) {
-      ctx.fillStyle = '#141213'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 4; ctx.strokeRect(8, 8, w - 16, h - 16);
-      ctx.fillStyle = '#ff4fa3'; fitText(ctx, 'Maison Sucrerouge', w - 120, 'italic bold $px Georgia, serif', h * 0.5);
+      ctx.fillStyle = '#2b1810'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f3e6cf'; fitText(ctx, 'PRALUS', w * 0.5, 'bold $px Georgia, serif', h * 0.58);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('Maison Sucrerouge', w / 2, h / 2 - 6);
-      ctx.fillStyle = '#c9a227'; ctx.font = `${Math.round(h * 0.15)}px Georgia, serif`;
-      ctx.fillText('CHOCOLATIER · CONFISEUR · DEPUIS 1998', w / 2, h * 0.8);
+      ctx.fillText('PRALUS', w / 2, h * 0.44);
+      ctx.font = `${Math.round(h * 0.15)}px Georgia, serif`;
+      ctx.fillText('CHOCOLATIER · PÂTISSIER', w / 2, h * 0.82);
     },
-    window: { frame: '#141213', glow: '#ffd6e6', accent: '#c9a227' },
+    window: { frame: '#2b1810', glow: '#ffe6c8', accent: '#d81b60' },
   },
   hopital: {
     name: 'Hôpital Saint-Gone', short: 'Hôpital', color: '#c62828', icon: 'H', iconColor: '#fff', noLabel: true,

@@ -811,7 +811,7 @@ function haussmann() {
       B.act({ x: -4.9, z: 6.5, r: 0.9, label: 'Saluer Madame', act: (s) => s.game.hud.toast(rand.pick([
         'Madame : « Vous êtes le nouveau plombier ? Les toilettes sont au fond. »',
         'Madame : « Mon défunt mari était soyeux, vous savez. »',
-        'Madame : « Ces Sucrerouge… quelle vulgarité, toutes ces pralines volées. »',
+        'Madame : « On a encore braqué la boutique Pralus. De mon temps, les voyous volaient des bijoux. »',
         'Madame : « Gaston, un thé pour notre invité. »',
       ])) });
       B.act({ x: -5.8, z: 11.6, r: 0.9, label: 'Demander un thé à Gaston', act: (s) => s.doAction('Gaston vous sert un thé fumant…', 2.5, () => s.heal(15, 'Gaston : « Avec un nuage de lait, Monsieur. » (+15 santé)'), { sound: () => s.game.audio.gulp() }) });

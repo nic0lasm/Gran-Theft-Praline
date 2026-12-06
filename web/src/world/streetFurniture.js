@@ -64,12 +64,12 @@ function canvasTex(w, h, draw) {
   return t;
 }
 
-// Posters for the panels and columns: Lyon events, and the praline shop.
+// Posters for the panels and columns: Lyon events, and a police appeal.
 const POSTERS = [
   { bg: ['#0b1a3a', '#1d3b7a'], title: 'FÊTE DES LUMIÈRES', sub: '5 – 8 DÉCEMBRE', fg: '#ffffff', lights: true },
   { bg: ['#7a0d12', '#1a0a0a'], title: 'NUITS DE FOURVIÈRE', sub: 'THÉÂTRE ANTIQUE · JUIN', fg: '#ffd9a0' },
   { bg: ['#0f2a5a', '#d81e2a'], title: 'DERBY', sub: 'SAMEDI 21 H · STADE', fg: '#ffffff', ball: true },
-  { bg: ['#f8bbd0', '#e86a92'], title: 'TATIE ROSE', sub: 'LA VRAIE PRALINE DE LYON', fg: '#5a1030', praline: true },
+  { bg: ['#14213d', '#0a0f1f'], title: 'APPEL À TÉMOINS', sub: 'VOLS DE PRALINES · COMPOSEZ LE 17', fg: '#ffffff', praline: true },
 ];
 function posterTex(p) {
   return canvasTex(256, 384, (g, w, h) => {

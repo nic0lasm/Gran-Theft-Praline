@@ -1,6 +1,8 @@
-// The story: Tatie Rose's pâtisserie against the Sucrerouge praline chain.
-// Act I (five missions) wins the recipe back; act II (five more) brings
-// Madame Sucrerouge down. Missions are built from small reusable steps.
+// The story: Nicolito, out of prison, steals Pralus pralines in Lyon and
+// sells them on through Lulu, an old fence who runs a bar near the Palais
+// de la Bourse. Act I (five missions) builds the racket; act II (five more)
+// takes the city's black market from the Baron. Missions are built from
+// small reusable steps.
 
 import { Vehicle } from '../entities/vehicle.js';
 import { Driver } from './traffic.js';
@@ -9,14 +11,21 @@ import { markerMesh } from './pickups.js';
 import { T } from '../world/grid.js';
 import { dist, rand, clamp, dampAngle } from '../util.js';
 
-const TATIE = 'Tatie Rose';
-const MADAME = 'Madame Sucrerouge';
-const GNAFRON = 'Commissaire Gnafron';
-const SR_PINK = 0xad1457;
-const GOON = { skin: 0xe0ac87, hair: 0x111111, top: 0x1a1a1a, bottom: 0x1a1a1a, shoes: 0x111111, hat: null, jacket: SR_PINK, hairStyle: 'buzz', sleeves: 'long', legs: 'pants' };
-const SELLER = { skin: 0xf1c9a5, hair: 0x4a2f1c, top: SR_PINK, bottom: 0x222222, shoes: 0xf2f2f2, hat: SR_PINK, hairStyle: 'short', sleeves: 'short', legs: 'pants' };
+const LULU = 'Lulu';
+const BARON = 'Le Baron';
+const VIDAL = 'Commissaire Vidal';
+// The Baron's colour: bottle green on his vans, his cars, his men's jackets.
+export const BARON_GREEN = 0x1f3d2b;
+const GOON = { skin: 0xe0ac87, hair: 0x111111, top: 0x1a1a1a, bottom: 0x1a1a1a, shoes: 0x111111, hat: null, jacket: BARON_GREEN, hairStyle: 'buzz', sleeves: 'long', legs: 'pants' };
+const SELLER = { skin: 0xf1c9a5, hair: 0x4a2f1c, top: 0x2e2e2e, bottom: 0x222222, shoes: 0x3b2a1a, hat: BARON_GREEN, hairStyle: 'short', sleeves: 'long', legs: 'pants', jacket: BARON_GREEN };
 const ACCOUNTANT = { skin: 0xf5d6bd, hair: 0x777777, top: 0xd0c8b8, bottom: 0x2a2a2a, shoes: 0x3b2a1a, hat: null, jacket: 0x3d3d46, hairStyle: 'short', sleeves: 'long', legs: 'pants' };
-const MADAME_OUTFIT = { skin: 0xf5d6bd, hair: 0xe0559a, top: SR_PINK, bottom: SR_PINK, shoes: 0x111111, hat: null, female: true, hairStyle: 'bun', legs: 'skirt', jacket: 0xf3e5f5 };
+const BARON_OUTFIT = { skin: 0xe8bfa0, hair: 0x9e9e9e, top: 0xf2f2f2, bottom: 0x1c1c1c, shoes: 0x2b1a10, hat: null, hairStyle: 'short', beard: true, legs: 'pants', sleeves: 'long', jacket: 0x14241a, build: 1.12 };
+// The Pralus shop assistant, dark brown uniform.
+const CLERK = { skin: 0xf1c9a5, hair: 0x8a6a3c, top: 0xf5efe6, bottom: 0x2b1d14, shoes: 0x111111, hat: null, female: true, hairStyle: 'bun', legs: 'skirt', jacket: 0x3b2417 };
+
+// Stolen praline boxes go into the stock that Lulu buys (see stock.js).
+const addStock = (g, n, why) => { g.stock.add(n); if (why) g.hud.toast(`${why} : +${n} boîtes de pralines volées (stock : ${g.stock.count}).`); };
+const stockStep = (n, why) => ({ type: 'instant', start(m, g) { addStock(g, n, why); }, update: () => true });
 
 // ---- Step builders --------------------------------------------------------
 const dialog = (lines) => ({
@@ -230,38 +239,43 @@ function tick(m, g) {
 // ---- Missions -------------------------------------------------------------
 export const MISSIONS = [
   {
-    id: 'm1', title: 'Les pralines de Tatie', reward: 500,
+    id: 'm1', title: 'Sortie de Corbas', reward: 500,
     steps: [
       dialog([
-        [TATIE, 'Nicolito ! Te voilà enfin. Tu sais ce qu’ils ont fait, les Sucrerouge ?'],
-        [TATIE, 'Ils ont racheté toutes les pralines de Lyon. Toutes ! Plus une seule pour mes tartes.'],
-        [TATIE, 'Une caisse m’attend à l’entrepôt du quai, côté Rhône. Prends une voiture et ramène-la-moi.'],
+        [LULU, 'Nicolito. Trois ans à Corbas et toujours la même tête de voyou. Assieds-toi, je te sers un blanc.'],
+        [LULU, 'Tu connais Pralus ? La praline rose, la Praluline. À Noël, les gens font la queue sur le trottoir pour une brioche.'],
+        [LULU, 'Moi, j’ai des acheteurs à Paris, à Genève, jusqu’à Hong Kong. Ils paient trois fois le prix, et sans facture.'],
+        [LULU, 'Un camion de Roanne décharge leurs cartons à l’entrepôt du quai. Pique une bagnole et ramène-m’en une caisse. Qu’on voie si t’as encore la main.'],
       ]),
       steal('Trouvez une voiture : approchez-vous et appuyez sur F.'),
       goto('entrepot', 'Allez à l’entrepôt du quai.', { vehicle: true, needCar: 'Trouvez une voiture.' }),
-      pickupAt('crate', 'entrepot', 'Récupérez la caisse de pralines.', 'crate'),
-      goto('tatie', 'Rapportez la caisse à Tatie Rose.', { radius: 3 }),
-      dialog([[TATIE, 'Magnifique ! Ça sent déjà la tarte. Reviens me voir, j’aurai encore besoin de toi.']]),
+      pickupAt('crate', 'entrepot', 'Volez la caisse de pralines.', 'crate'),
+      goto('comptoir', 'Rapportez la caisse à Lulu, au Comptoir du Palais.', { radius: 3 }),
+      dialog([
+        [LULU, 'Quarante ballotins de pralines roses. Demain matin, ils sont dans une vitrine de l’avenue Montaigne.'],
+        [LULU, 'Voilà ta part. Et la prochaine fois que tu piques des pralines, apporte-les-moi : je t’en donne un bon prix.'],
+      ]),
+      stockStep(6, 'Lulu vous laisse quelques boîtes à revendre'),
     ],
   },
   {
-    id: 'm2', title: 'Vitrine rose', reward: 1500,
+    id: 'm2', title: 'Braquage rue de Brest', reward: 1500,
     steps: [
       custom({
         start(m, g) {
-          if (!g.player.hasWeapon('pistol')) { g.player.giveWeapon('pistol', 36); g.hud.toast('Tatie vous glisse son vieux pistolet « Gone 9 ».'); }
+          if (!g.player.hasWeapon('pistol')) { g.player.giveWeapon('pistol', 36); g.hud.toast('Lulu fait glisser un pistolet « Gone 9 » sous le comptoir.'); }
         },
         update: () => true,
       }),
       dialog([
-        [TATIE, 'La Maison Sucrerouge, vers Bellecour. Leur caisse déborde, et la recette de leurs pralines dort dans le tiroir.'],
-        [TATIE, 'Montre ton pistolet à la vendeuse, prends la caisse et la première page de la recette.'],
-        [TATIE, 'Personne n’est blessé, compris ? Et si la police s’en mêle, pense aux traboules.'],
+        [LULU, 'La boutique Pralus de la rue de Brest, au 32. En décembre, la caisse déborde et la réserve est pleine à craquer.'],
+        [LULU, 'Tu entres, tu montres ton flingue à la vendeuse, tu prends la caisse et le sac de pralines.'],
+        [LULU, 'Pas de cadavre : un braquage propre, ça fait moins de bruit dans Le Progrès. Et si les flics débarquent, passe par les traboules.'],
       ]),
       custom({
         start(m, g) {
-          const p = g.world.pois.sucrerouge;
-          const ped = new Ped(g, p.x + p.nx * 1.2, p.z + p.nz * 1.2, { persistent: true, outfit: { skin: 0xf1c9a5, hair: 0x8a6a3c, top: 0xad1457, bottom: 0x222222, shoes: 0x111111, hat: null, female: true, hairStyle: 'bun', legs: 'skirt', jacket: 0x3b2f2a } });
+          const p = g.world.pois.pralus;
+          const ped = new Ped(g, p.x + p.nx * 1.2, p.z + p.nz * 1.2, { persistent: true, outfit: CLERK });
           ped.state = 'idle';
           ped.heading = Math.atan2(p.nx, p.nz);
           g.peds.list.push(ped);
@@ -270,7 +284,7 @@ export const MISSIONS = [
         },
         update: () => true,
       }),
-      goto('sucrerouge', 'Allez à la Maison Sucrerouge.', { onFoot: true, radius: 6 }),
+      goto('pralus', 'Allez à la boutique Pralus, 32 rue de Brest.', { onFoot: true, radius: 6 }),
       custom({
         start(m) { m.d.hold = 0; },
         update(m, dt, g) {
@@ -279,7 +293,7 @@ export const MISSIONS = [
           if (c.dead || m.d.hold >= 3.5) {
             g.hud.progress(null);
             g.pickups.dropCash(c.x, c.z, 0);
-            m.d.bagAt = { x: c.x - g.world.pois.sucrerouge.nx * 0.2, z: c.z - g.world.pois.sucrerouge.nz * 0.2 };
+            m.d.bagAt = { x: c.x - g.world.pois.pralus.nx * 0.2, z: c.z - g.world.pois.pralus.nz * 0.2 };
             if (!c.dead) { c.state = 'cower'; c.timer = 30; }
             g.police.setWanted(c.dead ? 3 : 2, c.x, c.z);
             return true;
@@ -294,24 +308,27 @@ export const MISSIONS = [
           return false;
         },
       }),
-      pickupAt('bag', (g) => g.missions.active.d.bagAt, 'Ramassez la caisse et la page de recette.', 'bag'),
-      custom({ start(m, g) { g.addMoney(800); g.hud.toast('+800 € de la caisse'); }, update: () => true }),
+      pickupAt('bag', (g) => g.missions.active.d.bagAt, 'Ramassez la caisse et le sac de pralines.', 'bag'),
+      custom({ start(m, g) { g.addMoney(800); g.hud.toast('+800 € de la caisse'); addStock(g, 20, 'Le sac'); }, update: () => true }),
       lose('Semez la police (astuce : une traboule, touche E devant une porte « Traboule »).'),
-      goto('tatie', 'Retournez chez Tatie Rose.'),
-      dialog([[TATIE, 'La première page ! « Amandes, noisettes, sucre cuit au cuivre… » Il nous manque la suite.']]),
+      goto('comptoir', 'Retournez au Comptoir du Palais.'),
+      dialog([
+        [LULU, 'Huit cents balles et vingt boîtes de pralines roses. Pas mal pour un samedi.'],
+        [LULU, 'Garde les boîtes, je te les rachète quand tu veux. Au comptoir, demande-moi d’écouler la marchandise.'],
+      ]),
     ],
   },
   {
-    id: 'm3', title: 'Livraison express', reward: 2000,
+    id: 'm3', title: 'La tournée', reward: 2000,
     steps: [
       dialog([
-        [TATIE, 'Avec cette page, j’ai sorti une fournée de tartes à la praline. Trois clients attendent.'],
-        [TATIE, 'L’utilitaire est garé juste là. Doucement : si tu le cabosses, les tartes sont fichues.'],
-        [TATIE, 'Tu as 3 minutes 30. Les tartes, ça se mange tiède.'],
+        [LULU, 'La marchandise de la rue de Brest, ça ne se garde pas. J’ai trois acheteurs qui attendent leurs cartons.'],
+        [LULU, 'Le boulanger du Bon Pain, Marcel à l’Arsenal et le garage de Gerland. Ils revendent sous le manteau.'],
+        [LULU, 'La camionnette est garée devant. Doucement : une praline cassée ne se vend pas. Et tu as trois minutes et demie, mes clients n’aiment pas attendre.'],
       ]),
       custom({
         start(m, g) {
-          const p = g.world.pois.tatie;
+          const p = g.world.pois.comptoir;
           const spot = g.grid.findNearest(p.x, p.z, (t, ix, iz) => t === T.ROAD && g.grid.distEdge[iz * g.grid.w + ix] >= 2.5, 60);
           const v = new Vehicle('utilitaire', spot.x, spot.z, g.traffic.roadDir(spot.x, spot.z), 0xf2f2f2);
           v.mission = true;
@@ -321,23 +338,23 @@ export const MISSIONS = [
         },
         update: () => true,
       }),
-      steal('Montez dans l’utilitaire de Tatie Rose.', 'van'),
+      steal('Montez dans la camionnette de Lulu.', 'van'),
       custom({ start(m, g) { m.d.deadline = g.time + 210; }, update: () => true }),
-      goto('boulangerie', 'Livrez la Boulangerie du Bon Pain.', { vehicleRef: 'van' }),
-      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Livraison 1/3 : +150 €'); }, update: () => true }),
-      goto('armurerie', 'Livrez l’Arsenal du Rhône (même les armuriers aiment les tartes).', { vehicleRef: 'van' }),
-      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Livraison 2/3 : +150 €'); }, update: () => true }),
-      goto('hopital', 'Livrez l’hôpital (pour le moral des infirmières).', { vehicleRef: 'van' }),
-      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Livraison 3/3 : +150 €'); m.d.deadline = null; }, update: () => true }),
-      goto('tatie', 'Ramenez l’utilitaire chez Tatie Rose.', { vehicleRef: 'van' }),
-      dialog([[TATIE, 'Tout le monde en redemande ! Les Sucrerouge doivent être verts de rage.']]),
+      goto('boulangerie', 'Livrez le boulanger du Bon Pain (il paie en liquide).', { vehicleRef: 'van' }),
+      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 1/3 : le boulanger compte ses billets. +150 €'); }, update: () => true }),
+      goto('armurerie', 'Livrez Marcel, à l’Arsenal du Rhône.', { vehicleRef: 'van' }),
+      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 2/3 : Marcel ne pose pas de questions. +150 €'); }, update: () => true }),
+      goto('garage', 'Livrez le garage de Gerland.', { vehicleRef: 'van' }),
+      custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 3/3 : le garagiste charge les cartons dans un coffre. +150 €'); m.d.deadline = null; }, update: () => true }),
+      goto('comptoir', 'Ramenez la camionnette au Comptoir du Palais.', { vehicleRef: 'van' }),
+      dialog([[LULU, 'Tout est parti. Tu vois, la praline, c’est mieux que la came : les chiens ne la reniflent pas, et les juges en mangent.']]),
     ],
     check(m, g) {
       const v = m.d.van;
-      if (v && (v.dead || v.health < v.maxHealth * 0.4)) return 'Les tartes sont écrasées !';
-      if (m.d.deadline && g.time > m.d.deadline) return 'Trop tard : les tartes ont refroidi.';
+      if (v && (v.dead || v.health < v.maxHealth * 0.4)) return 'La marchandise est en miettes !';
+      if (m.d.deadline && g.time > m.d.deadline) return 'Trop tard : les acheteurs sont partis.';
       if (m.d.deadline) g.hud.timer(m.d.deadline - g.time);
-      if (v && m.step >= 3 && v.health < v.maxHealth) g.hud.progress('État des tartes', (v.health / v.maxHealth - 0.4) / 0.6);
+      if (v && m.step >= 3 && v.health < v.maxHealth) g.hud.progress('État de la marchandise', (v.health / v.maxHealth - 0.4) / 0.6);
       return null;
     },
   },
@@ -345,8 +362,9 @@ export const MISSIONS = [
     id: 'm4', title: 'Le coursier', reward: 2500,
     steps: [
       dialog([
-        [TATIE, 'Les Sucrerouge font porter la deuxième page de la recette par un coursier en scooter.'],
-        [TATIE, 'Il vient de passer. Arrête-le et récupère la mallette, tous les moyens sont bons.'],
+        [LULU, 'J’ai un gars chez le transporteur. Chaque semaine, un coursier porte aux boutiques le planning du fourgon blindé.'],
+        [LULU, 'Jours, heures, itinéraire : le fourgon qui ramasse la recette des fêtes et livre le stock de Noël.'],
+        [LULU, 'Le coursier vient de passer en scooter. Arrête-le et récupère la sacoche. Comme tu veux.'],
       ]),
       custom({
         start(m, g) {
@@ -358,10 +376,10 @@ export const MISSIONS = [
             if (g.grid.type(x, z) === T.ROAD && g.grid.distE(x, z) >= 2) spot = { x, z };
           }
           spot = spot || g.grid.findNearest(pl.x, pl.z, (t) => t === T.ROAD, 80);
-          const v = new Vehicle('scooter', spot.x, spot.z, g.traffic.roadDir(spot.x, spot.z), 0xad1457);
+          const v = new Vehicle('scooter', spot.x, spot.z, g.traffic.roadDir(spot.x, spot.z), 0x2b2b2b);
           v.mission = true;
           v.ai = new Driver(v, { mode: 'flee', cruise: 13 });
-          const d = new Ped(g, v.x, v.z, { persistent: true, outfit: { skin: 0xe0ac87, hair: 0x111111, top: 0xad1457, bottom: 0x222222, shoes: 0x111111, hat: 0xad1457 } });
+          const d = new Ped(g, v.x, v.z, { persistent: true, outfit: { skin: 0xe0ac87, hair: 0x111111, top: 0xf57c00, bottom: 0x222222, shoes: 0x111111, hat: 0x212121 } });
           d.inVehicle = v;
           v.driver = d;
           g.peds.list.push(d);
@@ -375,7 +393,7 @@ export const MISSIONS = [
         update(m, dt, g) {
           const v = m.d.scooter, d = m.d.courier;
           m.setBlip(v, 2);
-          g.hud.objective('Arrêtez le coursier Sucrerouge (tirez ou percutez son scooter).');
+          g.hud.objective('Arrêtez le coursier (tirez ou percutez son scooter).');
           if (v.health < v.maxHealth * 0.55 || d.dead || v.dead || (d.inVehicle !== v)) {
             if (d.inVehicle === v && !d.dead) {
               d.inVehicle = null; d.x = v.x + 1.5; d.z = v.z; d.state = 'flee'; d.threat = { x: g.player.x, z: g.player.z }; d.timer = 20;
@@ -388,10 +406,13 @@ export const MISSIONS = [
           return false;
         },
       }),
-      pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez la mallette.', 'case'),
+      pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez la sacoche.', 'case'),
       lose(),
-      goto('tatie', 'Rapportez la mallette à Tatie Rose.'),
-      dialog([[TATIE, 'Deuxième page : « …puis enrober deux fois, et colorer au rose de Lyon. » Il ne manque plus que le secret final.']]),
+      goto('comptoir', 'Rapportez la sacoche à Lulu.'),
+      dialog([
+        [LULU, 'Jeudi, quinze heures. Le fourgon fait le tour de la Presqu’île avec la recette de toutes les boutiques de la ville.'],
+        [LULU, 'Et à l’arrière, les cartons de Noël. On ne laisse pas passer ça.'],
+      ]),
     ],
     check(m, g) {
       const v = m.d.scooter;
@@ -403,9 +424,9 @@ export const MISSIONS = [
     id: 'm5', title: 'Le casse du fourgon', reward: 10000,
     steps: [
       dialog([
-        [TATIE, 'Le grand jour. Le fourgon blindé Sucrerouge transporte la Praline d’Or… et la recette complète.'],
-        [TATIE, 'Il fait le tour de la Presqu’île. Il faudra de la puissance de feu : passe à l’armurerie si besoin.'],
-        [TATIE, 'Fais-le sauter, prends la Praline d’Or et file à ta planque. Après ça, Lyon retrouvera ses pralines.'],
+        [LULU, 'C’est le jour. Le fourgon blindé tourne sur la Presqu’île : la recette des fêtes et des tonnes de pralines.'],
+        [LULU, 'Les convoyeurs sont armés et le blindage est épais. Passe chez Marcel si t’as besoin de puissance de feu.'],
+        [LULU, 'Fais-le sauter, prends le magot et file à ta planque. Je m’occupe de la marchandise.'],
       ]),
       custom({
         start(m, g) {
@@ -438,7 +459,7 @@ export const MISSIONS = [
         update(m, dt, g) {
           const v = m.d.van;
           m.setBlip(v, 2.5);
-          g.hud.objective(m.d.attacked ? 'Détruisez le fourgon blindé !' : 'Trouvez et détruisez le fourgon blindé Sucrerouge.');
+          g.hud.objective(m.d.attacked ? 'Détruisez le fourgon blindé !' : 'Trouvez et détruisez le fourgon blindé.');
           g.hud.progress('Blindage', v.health / v.maxHealth);
           if (v.health <= v.maxHealth * 0.2 && !m.d.attacked) { m.d.attacked = true; g.police.setWanted(3, v.x, v.z); }
           if (v.health <= 0) {
@@ -454,25 +475,26 @@ export const MISSIONS = [
           return false;
         },
       }),
-      pickupAt('golden', (g) => g.missions.active.d.goldAt, 'Ramassez la Praline d’Or !', 'gold'),
+      pickupAt('bag', (g) => g.missions.active.d.goldAt, 'Ramassez le magot !', 'gold'),
+      stockStep(40, 'Les cartons de Noël du fourgon'),
       wanted(4),
       lose('Semez la police : quatre étoiles, un hélicoptère vous survole !'),
       goto('planque', 'Rentrez à votre planque.'),
       dialog([
-        [TATIE, 'La Praline d’Or… et la recette complète ! Nicolito, tu es un héros de la gastronomie lyonnaise.'],
-        [TATIE, 'Demain, toutes les boulangeries de la ville auront des pralines. Et les Sucrerouge ? Ruinés.'],
-        [TATIE, 'Enfin… je connais Madame Sucrerouge. Elle ne va pas en rester là. Repasse me voir.'],
+        [LULU, 'Le magot et quarante cartons de pralines. Ta part est sous le lit. Le reste, je le blanchis.'],
+        [LULU, 'Mais t’as marché sur les plates-bandes de quelqu’un. Le Baron tient le marché noir du luxe à Lyon : truffes, champagne, foie gras.'],
+        [LULU, 'Et maintenant, il veut la praline. Il va venir. Repasse au bar quand t’auras dormi.'],
       ]),
     ],
   },
-  // ---- Act II: la revanche de Madame Sucrerouge ----------------------------
+  // ---- Act II: la guerre contre le Baron --------------------------------------
   {
-    id: 'm6', title: 'Contre-feu', reward: 3000,
+    id: 'm6', title: 'Concurrence déloyale', reward: 3000,
     steps: [
       dialog([
-        [TATIE, 'Je te l’avais dit. Madame contre-attaque : des camionnettes roses bradent ses pralines au colorant.'],
-        [TATIE, 'À moitié prix, devant la boulangerie, l’hôpital et le garage. Elle veut me couler.'],
-        [TATIE, 'Marcel t’a laissé des cocktails « Beaujolais ». Brûle-les. Et personne au volant, hein !'],
+        [LULU, 'Ça n’a pas traîné. Les camionnettes vertes du Baron vendent des fausses pralines Pralus, du sucre et du colorant dans des boîtes copiées.'],
+        [LULU, 'À moitié prix, devant la boulangerie, l’hôpital et le garage. Il nous coupe l’herbe sous le pied.'],
+        [LULU, 'Marcel t’a préparé des cocktails « Beaujolais ». Brûle-les. Les vendeurs, laisse-les courir : je veux qu’ils racontent tout au Baron.'],
       ]),
       custom({
         start(m, g) {
@@ -481,7 +503,7 @@ export const MISSIONS = [
           m.d.vans = [];
           for (const id of ['boulangerie', 'hopital', 'garage']) {
             const p = g.world.pois[id];
-            const v = spawnCar(g, m, 'utilitaire', roadSpot(g, p.x, p.z, 6, 35), SR_PINK);
+            const v = spawnCar(g, m, 'utilitaire', roadSpot(g, p.x, p.z, 6, 35), BARON_GREEN);
             const q = g.grid.findNearest(v.x + 2, v.z, (t) => t === T.OPEN || t === T.PLAZA, 10) || { x: v.x + 2.5, z: v.z };
             const seller = spawnPed(g, m, q.x, q.z, SELLER);
             seller.state = 'idle';
@@ -503,23 +525,23 @@ export const MISSIONS = [
           let best = left[0], bd = Infinity;
           for (const v of left) { const d = dist(v.x, v.z, pl.x, pl.z); if (d < bd) { bd = d; best = v; } }
           m.setBlip(best, 2.5);
-          g.hud.objective(`Détruisez les camionnettes Sucrerouge (${3 - left.length} / 3) : un cocktail (clic) ou des balles dans le moteur.`);
+          g.hud.objective(`Détruisez les camionnettes du Baron (${3 - left.length} / 3) : un cocktail (clic) ou des balles dans le moteur.`);
           return false;
         },
       }),
       wanted(2),
       lose(),
-      goto('tatie', 'Retournez chez Tatie Rose.'),
-      dialog([[TATIE, 'Trois camionnettes en fumée ! Madame doit trépigner. Mais elle a un comptable, et ce comptable a des livres…']]),
+      goto('comptoir', 'Retournez au Comptoir du Palais.'),
+      dialog([[LULU, 'Trois camionnettes en cendres. Le Baron a reçu le message. Mais il a un comptable, et ce comptable tient des livres…']]),
     ],
   },
   {
     id: 'm7', title: 'Le comptable', reward: 4000,
     steps: [
       dialog([
-        [TATIE, 'Le comptable de Madame, Monsieur Pâtissou, tient le grand livre : pots-de-vin, faux fournisseurs, tout.'],
-        [TATIE, 'Il déjeune place Bellecour, au pied de la statue, avec trois gardes du corps. De près, ils te verront venir.'],
-        [TATIE, 'Prends le fusil de Marcel. Les gardes d’abord, de loin. Et le comptable vivant : c’est lui qui a le livre.'],
+        [LULU, 'Le comptable du Baron, Gérard Ponce, tient le grand livre : pots-de-vin, sociétés écrans, tout.'],
+        [LULU, 'Il déjeune place Bellecour, au pied de la statue, avec trois gardes du corps. De près, ils te verront venir.'],
+        [LULU, 'Prends le fusil de Marcel. Les gardes d’abord, de loin. Et le comptable vivant : c’est lui qui a le livre.'],
       ]),
       custom({
         start(m, g) {
@@ -602,8 +624,11 @@ export const MISSIONS = [
       pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez le grand livre.', 'ledger'),
       custom({ start(m) { m.d.ledger = true; }, update: () => true }),
       lose(),
-      goto('tatie', 'Rapportez le grand livre à Tatie Rose.'),
-      dialog([[TATIE, 'Regarde ça : « Brigade du Rhône, 2 000 € par mois. » Madame achète des policiers ! Il faut prévenir quelqu’un d’honnête.']]),
+      goto('comptoir', 'Rapportez le grand livre à Lulu.'),
+      dialog([
+        [LULU, 'Regarde-moi ça : « Brigade du Rhône, 2 000 € par mois. » Le Baron arrose des flics.'],
+        [LULU, 'Ce livre vaut de l’or, à condition de le vendre à la bonne personne.'],
+      ]),
     ],
     check(m, g) {
       if (m.d.acc && m.d.acc.dead && !m.d.caseAt) return 'Le comptable est mort : sans lui, impossible de trouver le grand livre.';
@@ -615,17 +640,18 @@ export const MISSIONS = [
     id: 'm8', title: 'Les ripoux', reward: 5000,
     steps: [
       dialog([
-        [TATIE, 'Le commissaire Gnafron est intègre, lui. Apporte-lui le grand livre au commissariat, de la main à la main.'],
-        [TATIE, 'Mais les ripoux de Madame sont déjà sur ta piste. Toute la brigade, barrages et herses compris.'],
-        [TATIE, 'Ne t’arrête pas pour les semer : fonce jusqu’à Gnafron. Lui saura les calmer.'],
+        [LULU, 'Le commissaire Vidal veut la peau du Baron depuis dix ans. Il est prêt à fermer les yeux sur pas mal de choses pour ce livre.'],
+        [LULU, 'Mais les ripoux du Baron sont déjà sur ta piste. Toute la brigade, barrages et herses compris.'],
+        [LULU, 'Ne t’arrête pas pour les semer : fonce au commissariat et remets le livre à Vidal en main propre.'],
       ]),
       wanted(4),
-      custom({ start(m, g) { g.hud.toast('Radio police : « Le gamin en rose a le livre. Arrêtez-le, mort ou vif. »'); }, update: () => true }),
-      goto('commissariat', 'Foncez au commissariat remettre le grand livre au commissaire Gnafron.', { radius: 5, stop: false }),
-      custom({ start(m, g) { g.police.setWanted(0); g.police.clear(); g.hud.toast('Gnafron sort sur le perron et rappelle ses troupes.'); }, update: () => true }),
+      custom({ start(m, g) { g.hud.toast('Radio police : « Le type en chemise bleue a le livre. Arrêtez-le, mort ou vif. »'); }, update: () => true }),
+      goto('commissariat', 'Foncez au commissariat remettre le grand livre au commissaire Vidal.', { radius: 5, stop: false }),
+      custom({ start(m, g) { g.police.setWanted(0); g.police.clear(); g.hud.toast('Vidal sort sur le perron et rappelle ses troupes.'); }, update: () => true }),
       dialog([
-        [GNAFRON, 'Donne-moi ça, petit. … Bon sang. La moitié de la brigade du Rhône est dedans.'],
-        [GNAFRON, 'Je m’occupe de mes ripoux. Toi, va voir ce que Madame cache à l’entrepôt du quai.'],
+        [VIDAL, 'Donne. … Bon sang. La moitié de la brigade du Rhône est payée par le Baron.'],
+        [VIDAL, 'Marché conclu : je fais le ménage chez moi, et tes histoires de pralines, je n’en ai jamais entendu parler.'],
+        [VIDAL, 'Le Baron garde sa marchandise dans une cage, à l’entrepôt du quai. Fais-en ce que tu veux. Et ne me rappelle pas.'],
       ]),
     ],
   },
@@ -633,58 +659,59 @@ export const MISSIONS = [
     id: 'm9', title: 'La cage', reward: 6000,
     steps: [
       dialog([
-        [TATIE, 'Gnafron a appelé : ses ripoux sont sous les verrous. Madame n’a plus de protection.'],
-        [TATIE, 'Il lui reste son butin : les pralines volées, dans la cage Sucrerouge de l’entrepôt du quai.'],
-        [TATIE, 'Coupe le courant, crochète la cage, ouvre le quai et file avec leur fourgon rose. Ramène-le ici !'],
+        [LULU, 'Vidal a tenu parole : ses ripoux sont en garde à vue. Le Baron n’a plus de protection.'],
+        [LULU, 'Il lui reste son stock, dans sa cage à l’entrepôt du quai : ses fausses pralines, et les vraies qu’il a volées à nos acheteurs.'],
+        [LULU, 'Coupe le courant, crochète la cage, ouvre le quai et file avec sa camionnette verte. Ramène-la ici.'],
       ]),
       goto('entrepot', 'Allez à l’entrepôt du quai et entrez (E devant la porte).', { onFoot: true, radius: 3 }),
       custom({
         update(m, dt, g) {
           const v = g.player.vehicle;
           m.setBlip(g.world.pois.entrepot, 3);
-          g.hud.objective('Dans l’entrepôt : coupez le courant, crochetez la cage, ouvrez le quai et partez avec le fourgon Sucrerouge.');
-          if (v && v.type === 'utilitaire' && v.paint === SR_PINK) { v.mission = true; m.own(v); m.d.van = v; return true; }
+          g.hud.objective('Dans l’entrepôt : coupez le courant, crochetez la cage, ouvrez le quai et partez avec la camionnette du Baron.');
+          if (v && v.type === 'utilitaire' && v.paint === BARON_GREEN) { v.mission = true; m.own(v); m.d.van = v; return true; }
           return false;
         },
       }),
       custom({
         start(m, g) {
-          g.hud.toast('Madame a envoyé ses gros bras : deux berlines noires vous prennent en chasse !');
+          g.hud.toast('Le Baron a envoyé ses gros bras : deux berlines noires vous prennent en chasse !');
           m.d.chasers = [roadSpot(g, g.player.x, g.player.z, 60, 100), roadSpot(g, g.player.x, g.player.z, 70, 120)].map((sp) => chaseCar(g, m, sp));
         },
         update: () => true,
       }),
-      goto('tatie', 'Ramenez le fourgon chez Tatie Rose (semez ou détruisez les berlines noires).', { vehicleRef: 'van' }),
+      goto('comptoir', 'Ramenez la camionnette au Comptoir du Palais (semez ou détruisez les berlines noires).', { vehicleRef: 'van' }),
+      stockStep(30, 'Le stock du Baron'),
       dialog([
-        [TATIE, 'Des caisses entières de pralines roses ! Lyon va en manger jusqu’à Noël.'],
-        [TATIE, 'Madame est fichue, et elle le sait. Gnafron prépare un mandat d’arrêt. Ne t’éloigne pas.'],
+        [LULU, 'Tout le stock du Baron ! Les fausses, je les brûle. Les vraies, je les vends à Paris jusqu’au Nouvel An.'],
+        [LULU, 'Le Baron est fini, et il le sait. Vidal prépare un mandat. Garde ton téléphone allumé.'],
       ]),
     ],
     check(m, g) {
       const dt = tick(m, g);
       for (const v of m.d.chasers || []) driveBy(g, v, dt);
-      if (m.d.van && m.d.van.dead) return 'Le fourgon est détruit, et les pralines avec.';
+      if (m.d.van && m.d.van.dead) return 'La camionnette est détruite, et la marchandise avec.';
       return null;
     },
   },
   {
-    id: 'm10', title: 'La chute de Madame Sucrerouge', reward: 20000,
+    id: 'm10', title: 'La chute du Baron', reward: 20000,
     steps: [
       dialog([
-        [TATIE, 'Ça y est : Gnafron a son mandat. Madame a vidé son coffre et file en voiture de sport, rose bonbon.'],
-        [TATIE, 'Deux berlines de gros bras l’escortent. Arrête-la avant qu’elle ne quitte Lyon.'],
-        [TATIE, 'Vivante, Nicolito ! Je veux la voir répondre de ses pralines au colorant devant un juge.'],
+        [LULU, 'Vidal a son mandat. Le Baron a vidé ses coffres et file en voiture de sport, direction l’autoroute.'],
+        [LULU, 'Deux berlines de gros bras l’escortent. Arrête-le avant qu’il ne quitte Lyon.'],
+        [LULU, 'Vivant. Vidal le veut au tribunal, et un Baron en prison, c’est tout son marché qui nous revient.'],
       ]),
       custom({
         start(m, g) {
           const pl = g.player;
           const spot = roadSpot(g, pl.x, pl.z, 120, 180, 3);
-          const boss = spawnCar(g, m, 'sportive', spot, SR_PINK);
-          const md = spawnPed(g, m, boss.x, boss.z, MADAME_OUTFIT, 150);
-          md.name = MADAME;
+          const boss = spawnCar(g, m, 'sportive', spot, BARON_GREEN);
+          const md = spawnPed(g, m, boss.x, boss.z, BARON_OUTFIT, 150);
+          md.name = BARON;
           md.inVehicle = boss; boss.driver = md;
           boss.ai = new Driver(boss, { mode: 'cruise', cruise: 14 });
-          m.d.boss = boss; m.d.madame = md; m.d.goons = [];
+          m.d.boss = boss; m.d.baron = md; m.d.goons = [];
           m.d.escorts = [roadSpot(g, boss.x, boss.z, 12, 30), roadSpot(g, boss.x, boss.z, 14, 34)].map((sp) => chaseCar(g, m, sp));
           m.d.spotted = false;
         },
@@ -692,12 +719,12 @@ export const MISSIONS = [
       }),
       custom({
         update(m, dt, g) {
-          const v = m.d.boss, md = m.d.madame, pl = g.player;
+          const v = m.d.boss, md = m.d.baron, pl = g.player;
           const d = dist(v.x, v.z, pl.x, pl.z);
-          if (!m.d.spotted && d < 45) { m.d.spotted = true; v.ai.mode = 'flee'; v.ai.cruise = 17; g.hud.toast('Madame vous a vu ! Elle écrase l’accélérateur.'); }
+          if (!m.d.spotted && d < 45) { m.d.spotted = true; v.ai.mode = 'flee'; v.ai.cruise = 17; g.hud.toast('Le Baron vous a vu ! Il écrase l’accélérateur.'); }
           m.setBlip(v, 2.5);
-          g.hud.objective('Arrêtez la voiture de Madame Sucrerouge : abîmez-la ou crevez ses pneus. Vivante !');
-          g.hud.progress('Voiture de Madame', v.health / v.maxHealth);
+          g.hud.objective('Arrêtez la voiture du Baron : abîmez-la ou crevez ses pneus. Vivant !');
+          g.hud.progress('Voiture du Baron', v.health / v.maxHealth);
           if (v.health < v.maxHealth * 0.45 || v.flat || v.dead) {
             g.hud.progress(null);
             v.ai = null; v.driver = null; v.burnTimer = 0;
@@ -705,7 +732,7 @@ export const MISSIONS = [
             const q = v.doorPoint(1);
             if (!g.grid.blocked(q.x, q.z)) { md.x = q.x; md.z = q.z; }
             md.brain = (p, dt2) => { p.speed = 0; p.anim = 'hands'; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt2); };
-            g.hud.toast('Madame Sucrerouge sort de sa voiture, les mains en l’air. Ses gros bras, eux, sortent les armes !');
+            g.hud.toast('Le Baron sort de sa voiture, les mains en l’air. Ses gros bras, eux, sortent les armes !');
             for (const e of m.d.escorts) if (!e.dead && dist(e.x, e.z, v.x, v.z) < 90) bail(g, m, e, m.d.goons);
             return true;
           }
@@ -718,14 +745,14 @@ export const MISSIONS = [
           const goons = m.d.goons.filter((p) => !p.dead);
           if (!goons.length) return true;
           m.setBlip(goons[0], 1.5);
-          g.hud.objective(`Neutralisez les gros bras de Madame (encore ${goons.length}).`);
+          g.hud.objective(`Neutralisez les gros bras du Baron (encore ${goons.length}).`);
           return false;
         },
       }),
-      goto((g) => g.missions.active.d.madame, 'Approchez-vous de Madame Sucrerouge.', { onFoot: true, radius: 2.4 }),
+      goto((g) => g.missions.active.d.madame, 'Approchez-vous du Baron.', { onFoot: true, radius: 2.4 }),
       custom({
         start(m, g) {
-          const md = m.d.madame;
+          const md = m.d.baron;
           const spot = roadSpot(g, md.x, md.z, 8, 25);
           const v = new Vehicle('police', spot.x, spot.z, g.traffic.roadDir(spot.x, spot.z));
           v.mission = true; v.siren = true;
@@ -734,18 +761,19 @@ export const MISSIONS = [
         update: () => true,
       }),
       dialog([
-        [MADAME, 'Très bien, très bien… Vous avez gagné, petit pâtissier de quatre sous.'],
-        [MADAME, 'Mais retenez ceci : à Lyon, la praline, c’était MOI.'],
-        [GNAFRON, 'Madame Sucrerouge, vous êtes en état d’arrestation. Pour corruption… et pour crime contre la praline.'],
-        [TATIE, 'Nicolito ! Viens, la tarte est encore tiède. Ce soir, tout Lyon est invité à la pâtisserie !'],
+        [BARON, 'Un voleur de bonbons. Trente ans de métier, et je tombe à cause d’un voleur de bonbons.'],
+        [BARON, 'Profite, petit. À Lyon, les rois ne durent jamais longtemps.'],
+        [VIDAL, 'Antoine Castagne, vous êtes en état d’arrestation pour corruption de fonctionnaires, recel et association de malfaiteurs.'],
+        [VIDAL, 'Toi, disparais avant que je me souvienne de ta tête.'],
+        [LULU, 'Nicolito. Le Baron au trou, toute la praline de Lyon passe par nous. Bienvenue dans les affaires.'],
       ]),
     ],
     check(m, g) {
       const dt = tick(m, g);
-      if (m.d.madame && m.d.madame.dead) return 'Madame Sucrerouge est morte : Gnafron la voulait vivante.';
+      if (m.d.baron && m.d.baron.dead) return 'Le Baron est mort : Vidal le voulait vivant.';
       if (m.d.boss && m.step === 2) {
         for (const e of m.d.escorts) driveBy(g, e, dt, m.d.boss);
-        if (dist(m.d.boss.x, m.d.boss.z, g.player.x, g.player.z) > 330) return 'Madame Sucrerouge vous a échappé.';
+        if (dist(m.d.boss.x, m.d.boss.z, g.player.x, g.player.z) > 330) return 'Le Baron vous a échappé.';
       }
       return null;
     },
@@ -769,12 +797,12 @@ export class MissionSystem {
     this.index = index;
     const g = this.game;
     this.giverMarker = markerMesh(0xe0559a);
-    const p = g.world.pois.tatie;
+    const p = g.world.pois.comptoir;
     this.giverMarker.position.set(p.x, 0, p.z);
     g.scene.add(this.giverMarker);
   }
 
-  get giver() { return this.game.world.pois.tatie; }
+  get giver() { return this.game.world.pois.comptoir; }
 
   start(i) {
     const def = MISSIONS[i];
@@ -849,8 +877,8 @@ export class MissionSystem {
       this.giverMarker.userData.arrow.rotation.y += dt * 2;
       const p = this.giver;
       if (dist(pl.x, pl.z, p.x, p.z) < 2.5 && !pl.vehicle && !pl.dead) {
-        if (g.police.wanted > 0) g.hud.help('Semez d’abord la police avant de voir Tatie Rose.');
-        else if (g.interiors.lieux.has('tatie')) { /* the mission is given inside the pâtisserie */ }
+        if (g.police.wanted > 0) g.hud.help('Semez d’abord la police avant de voir Lulu.');
+        else if (g.interiors.lieux.has('comptoir')) { /* the mission is given inside the bar */ }
         else {
           g.hud.help(`E : mission « ${MISSIONS[this.index].title} »`);
           if (g.input.hit('KeyE')) this.start(this.index);

@@ -1546,13 +1546,15 @@ export class World {
     const g = this.grid;
     const defs = {
       planque: { x: 30, z: -140, name: 'Planque', color: '#2e7d32' },
-      tatie: { x: -40, z: -30, name: 'Pâtisserie Tatie Rose', color: '#c2185b' },
+      comptoir: { x: -40, z: -30, name: 'Le Comptoir du Palais', color: '#c2185b' },
       armurerie: { x: 250, z: 80, name: "L'Arsenal du Rhône", color: '#37474f' },
       boulangerie: { x: -30, z: 150, name: 'Boulangerie du Bon Pain', color: '#8d6e63' },
       peinture: { x: -250, z: -120, name: 'Peinture Express', color: '#1565c0', road: true },
       hopital: { x: 110, z: -350, name: 'Hôpital', color: '#c62828' },
       commissariat: { x: -230, z: 570, name: 'Commissariat', color: '#283593' },
-      sucrerouge: { x: 60, z: 210, name: 'Maison Sucrerouge', color: '#ad1457' },
+      // The real Pralus shop, 32 rue de Brest (OpenStreetMap node 4824836121).
+      // Placed on its own front (exact), the sidewalk there is too narrow for the search.
+      pralus: { x: -186.4, z: -13.8, nx: 1, nz: 0, exact: true, name: 'Pralus', color: '#4e2a1a' },
       entrepot: { x: 270, z: -300, name: 'Entrepôt du quai', color: '#5d4037' },
       garage: { x: -260, z: 180, name: 'Garage Gerland', color: '#ef6c00', road: true },
     };
@@ -1564,14 +1566,14 @@ export class World {
       return Math.hypot(x - e.x0 - u * ex, z - e.z0 - u * ez) < 4;
     });
     for (const [id, d] of Object.entries(defs)) {
-      const p = g.findNearest(d.x, d.z, (t, ix, iz) => {
+      const p = d.exact ? { x: d.x, z: d.z } : g.findNearest(d.x, d.z, (t, ix, iz) => {
         if (d.road) return t === T.ROAD && g.distEdge[iz * g.w + ix] >= 1.5 && g.distEdge[iz * g.w + ix] <= 2.6;
         return t === T.OPEN && g.distBuild[iz * g.w + ix] <= 1.5 && g.distBuild[iz * g.w + ix] >= 1 && !byMark(g.cx(ix), g.cz(iz));
       }, 80);
       if (!p) continue;
       // Outward direction: up the building-distance gradient.
-      const gx = g.distB(p.x + 1, p.z) - g.distB(p.x - 1, p.z);
-      const gz = g.distB(p.x, p.z + 1) - g.distB(p.x, p.z - 1);
+      const gx = d.exact ? d.nx : g.distB(p.x + 1, p.z) - g.distB(p.x - 1, p.z);
+      const gz = d.exact ? d.nz : g.distB(p.x, p.z + 1) - g.distB(p.x, p.z - 1);
       const l = Math.hypot(gx, gz) || 1;
       const poi = { id, ...d, x: p.x, z: p.z, nx: gx / l, nz: gz / l };
       this.pois[id] = poi;

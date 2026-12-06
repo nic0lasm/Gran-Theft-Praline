@@ -36,8 +36,12 @@ npm run build      # version statique dans web/dist/
   hélicoptère à 4 étoiles, arrestation et hôpital.
 - **Traboules** : des portes « Traboule » traversent les immeubles (E) et
   font perdre votre trace à la police.
-- **Histoire** : 5 missions pour Tatie Rose contre la chaîne Sucrerouge
-  (vol, braquage, livraison chronométrée, poursuite, casse du fourgon).
+- **Histoire** : 10 missions. Sorti de prison, Nicolito vole des pralines
+  Pralus (la vraie boutique du 32 rue de Brest) et les revend par Lulu, un
+  vieux receleur, puis prend le marché noir lyonnais au « Baron » (vol,
+  braquage, tournée de revente chronométrée, poursuite, casse du fourgon,
+  guerre des gangs). Les boîtes volées se revendent au Comptoir du Palais,
+  à un prix qui change chaque jour et monte avant Noël.
 - **Boutiques** : armurerie, boulangerie (soins), planque (sauvegarde),
   Peinture Express (efface la recherche), garage (revente de voitures).
 - **Place Bellecour** (point de départ) : statue équestre de Louis XIV et
@@ -76,7 +80,7 @@ npm run build      # version statique dans web/dist/
 - **Graphismes** : ombres douces, éclairage par le ciel (IBL), bloom et
   étalonnage, nuages, eau animée, façades avec relief ; réglage
   « Qualité graphique » dans le menu pause (haute / basse).
-- **Extras** : 20 pralines cachées, cycle jour/nuit à la latitude de Lyon,
+- **Extras** : 20 sachets cachés du casse de 2009, cycle jour/nuit à la latitude de Lyon,
   minicarte avec GPS, carte complète (M), manette, sauvegarde locale.
 
 ## Commandes
@@ -114,8 +118,9 @@ IGN BD TOPO slice of rue de la République used by the Unreal project and
 extends it procedurally to the Rhône and Saône quays and Place Bellecour.
 Features: on-foot combat, car theft and arcade driving, AI traffic and
 pedestrians, a 1–5 star wanted system with pathfinding police and a
-helicopter, traboules to lose the police, five story missions, shops,
-20 hidden pralines, day/night cycle, minimap with GPS, gamepad support and
+helicopter, traboules to lose the police, ten story missions (stealing
+Pralus pralines in Lyon and selling them on through a fence), shops,
+20 hidden bags of pralines, day/night cycle, minimap with GPS, gamepad support and
 local saves. Place Bellecour is the starting point, with the Louis XIV
 statue, the tourist office, a rideable big wheel, metro stations and
 Fourvière on the skyline; six real shops around it (McDonald's, Starbucks,

@@ -1,6 +1,6 @@
 // The places of the story, now with their insides: your hideout under the
-// roofs (bed, safe, weapons, the case board on the Sucrerouge), Tatie Rose's
-// pâtisserie with its tea room and praline kitchen, and the Arsenal du Rhône
+// roofs (bed, safe, weapons, the board where the jobs are planned), Lulu's
+// bar with its back room where stolen pralines are sold, and the Arsenal du Rhône
 // with its shooting range. Each has one door, next to its marker in the city.
 // Layout in local metres: x across, z from the door inwards.
 
@@ -9,8 +9,8 @@ import { tileTexture } from '../world/brands.js';
 import { rand, formatMoney } from '../util.js';
 import { canvasTex, windowView, painting } from './homeDefs.js';
 import { chair, shelf, propGroup, hangGarment, revealPralines, laptop, coffeeCup, mannequin, OUTFITS } from './interiorDefs.js';
-import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos, pastryTray } from './quartierDefs.js';
-import { flatFront, sleepAt, onSeat, cat, walkCat } from './appartDefs.js';
+import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos } from './quartierDefs.js';
+import { flatFront, sleepAt, onSeat } from './appartDefs.js';
 import { MISSIONS } from './missions.js';
 import { WEAPONS, GUNS } from './weapons.js';
 
@@ -63,13 +63,13 @@ function boardTexture() {
     c.beginPath(); c.moveTo(320, 110); c.bezierCurveTo(300, 160, 290, 190, 280, 220); c.stroke();
     c.fillStyle = '#c75b4a'; c.fillRect(250, 160, 18, 12);
     const pin = (x, y) => { c.fillStyle = '#d32f2f'; c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.fill(); };
-    // Polaroids of the Sucrerouge family.
-    const faces = [[40, 30, '#f1c9a5', '#8a6a3c', 'MME SUCREROUGE'], [380, 28, '#e0ac87', '#222', 'LE FILS'], [40, 190, '#f3d2bf', '#d9d9d9', 'LE CHIMISTE ?'], [390, 190, '#d7a07a', '#5d3a1a', 'LE CHAUFFEUR']];
+    // Polaroids of the Baron's crew.
+    const faces = [[40, 30, '#e8bfa0', '#9e9e9e', 'LE BARON'], [380, 28, '#f5d6bd', '#777', 'LE COMPTABLE'], [40, 190, '#e0ac87', '#111', 'GROS BRAS'], [390, 190, '#d7a07a', '#5d3a1a', 'LE CHAUFFEUR']];
     const pts = [];
     for (const [x, y, skin, hair, name] of faces) {
       c.save(); c.translate(x + 45, y + 55); c.rotate(rand.range(-0.12, 0.12));
       c.fillStyle = '#fafafa'; c.fillRect(-45, -55, 90, 110);
-      c.fillStyle = '#ad1457'; c.fillRect(-38, -48, 76, 72);
+      c.fillStyle = '#1f3d2b'; c.fillRect(-38, -48, 76, 72);
       c.fillStyle = skin; c.beginPath(); c.arc(0, -10, 20, 0, Math.PI * 2); c.fill();
       c.fillStyle = hair; c.beginPath(); c.arc(0, -18, 21, Math.PI, 0); c.fill();
       c.fillStyle = '#222'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.fillText(name, 0, 44);
@@ -87,9 +87,9 @@ function boardTexture() {
       pin(x + 56, y + 4);
       pts.push([x + 56, y + 4]);
     };
-    note(160, 12, '#fff59d', ['Entrepôt du quai', '= stock volé ?', 'Livraisons 6 h']);
-    note(200, 232, '#f8bbd0', ['Recette page 2 :', 'coffre du bureau', 'Sucrerouge !!']);
-    note(360, 130, '#c5e1a5', ['Pralines cachées', '20 en tout', 'cherche partout']);
+    note(160, 12, '#fff59d', ['Entrepôt du quai', 'camion de Roanne', 'déchargé à 6 h']);
+    note(200, 232, '#f8bbd0', ['Pralus, 32 r. Brest', 'caisse + réserve', 'coffre au fond']);
+    note(360, 130, '#c5e1a5', ['Casse de 2009', '20 sachets planqués', 'cherche partout']);
     // Red string between the pins.
     c.strokeStyle = '#c62828'; c.lineWidth = 2;
     c.beginPath();
@@ -97,7 +97,7 @@ function boardTexture() {
     c.moveTo(pts[0][0], pts[0][1]); c.lineTo(259, 166);
     c.stroke();
     c.fillStyle = '#222'; c.font = 'bold 20px Georgia, serif'; c.textAlign = 'center';
-    c.fillText('OPÉRATION PRALINE', w / 2, 102);
+    c.fillText('LE CASSE DE LA PRALINE', w / 2, 102);
   });
 }
 
@@ -116,12 +116,13 @@ function headline(g) {
   const n = g.save.pralines.length, w = g.police.wanted, s = g.stats;
   if (w >= 3) return `ALERTE : un individu en chemise bleue sème la police dans la Presqu’île (${w} étoiles).`;
   if (w > 0) return 'Course-poursuite signalée près de Bellecour : la police recherche un trentenaire en chemise bleue.';
-  if (g.missions.index >= MISSIONS.length) return 'Madame Sucrerouge arrêtée ! Les pralines roses sont de retour à Lyon, la Maison Sucrerouge ferme ses portes.';
-  if (g.missions.index >= 8) return 'Scandale : le commissaire Gnafron fait arrêter des policiers corrompus. Le nom de Madame Sucrerouge circule.';
-  if (g.missions.index >= 5) return 'Guerre des pralines : des camionnettes roses bradent des pralines au colorant dans toute la ville.';
-  if (n >= 10) return `Mystère : ${n} pralines roses retrouvées dans les rues de Lyon. Qui est le collectionneur ?`;
+  if (g.missions.index >= MISSIONS.length) return 'Le « Baron » arrêté par le commissaire Vidal : la fin d’un parrain du marché noir lyonnais.';
+  if (g.missions.index >= 8) return 'Scandale : le commissaire Vidal fait arrêter des policiers corrompus. Le nom d’un certain « Baron » circule.';
+  if (g.missions.index >= 5) return 'Guerre du marché noir : des camionnettes incendiées, des fausses pralines saisies dans toute la ville.';
+  if (n >= 10) return `Mystère : ${n} sachets du casse de 2009 retrouvés. La police rouvre le dossier.`;
   if ((s.cars || 0) > 5) return `Vague de vols de voitures sur la Presqu’île : ${s.cars} véhicules disparus cette semaine.`;
-  return 'Pénurie de pralines roses : les pâtissiers lyonnais accusent la Maison Sucrerouge.';
+  if (g.missions.index >= 2) return 'Braquage chez Pralus, rue de Brest : la vendeuse sous le choc, la caisse et les pralines envolées.';
+  return 'Libéré de Corbas ce matin, un braqueur multirécidiviste se serait installé sur la Presqu’île.';
 }
 
 function drawNews(c, w, h, g, t) {
@@ -146,7 +147,7 @@ function drawNews(c, w, h, g, t) {
   c.fillText(hl.length > 54 ? hl.slice(0, 52) + '…' : hl, 160, 218);
   c.fillStyle = '#0a1a3a'; c.fillRect(0, 230, w, h - 230);
   c.fillStyle = '#ffd54f'; c.font = '15px Helvetica, Arial, sans-serif';
-  const tick = `Météo : ${g.weather.label()} sur Lyon · Bourse : la praline rose s’envole · OL : victoire 3-1 · Fête des Lumières : les lumignons sont prêts · ${hl} · `;
+  const tick = `Météo : ${g.weather.label()} sur Lyon · Marché noir : la praline rose s’envole · OL : victoire 3-1 · Fête des Lumières : les lumignons sont prêts · ${hl} · `;
   const tw = c.measureText(tick).width;
   const x = -((t * 60) % tw);
   c.fillText(tick + tick, x, 254);
@@ -211,7 +212,7 @@ function edison(B, x, z, drop) {
 function caseBoard(s) {
   const g = s.game, m = g.missions, n = g.save.pralines.length;
   const next = MISSIONS[m.index];
-  g.hud.toast(`${next ? `Prochaine étape : « ${next.title} » (mission ${m.index + 1} / ${MISSIONS.length}), Tatie Rose attend à la pâtisserie.` : 'L’affaire Sucrerouge est bouclée : Lyon a retrouvé ses pralines.'} Pralines retrouvées : ${n} / ${PRALINES}.`);
+  g.hud.toast(`${next ? `Prochain coup : « ${next.title} » (mission ${m.index + 1} / ${MISSIONS.length}), Lulu attend au Comptoir du Palais.` : 'Le Baron est tombé : toute la praline de Lyon passe par vous.'} Sachets du casse de 2009 retrouvés : ${n} / ${PRALINES}. Boîtes à revendre : ${g.stock.count}.`);
   if (n < PRALINES && (!s.flags.boardAt || g.time - s.flags.boardAt > 300)) {
     s.flags.boardAt = g.time;
     revealPralines(s, 1, 'Une punaise rouge sur le plan');
@@ -282,7 +283,7 @@ function telescope(s) {
       'Une dame fait son yoga sur un balcon de la rue Mercière.',
       'La basilique de Fourvière brille au soleil. Un cycliste pousse son vélo dans la montée.',
       'Une voiture de police tourne en rond place des Jacobins.',
-      'Un camion rose Sucrerouge se gare devant l’entrepôt du quai. Tiens, tiens.',
+      'Une camionnette vert bouteille se gare devant l’entrepôt du quai. Tiens, tiens.',
     ]));
   }, { anim: 'look', heading: Math.PI / 2 });
 }
@@ -332,13 +333,13 @@ function planque() {
   return {
     id: 'planque', brand: 'planque', size: [14, 14], height: 3.4, noKit: true, home: true,
     street: { poi: 'planque', facade: 'door' },
-    welcome: 'Votre planque sous les toits : le lit, le coffre, les armes et le tableau d’enquête sur les Sucrerouge.',
+    welcome: 'Votre planque sous les toits : le lit, le coffre, les armes et le tableau où vous préparez vos coups.',
     onEnter(s) {
       const B = s.current.B, n = s.game.save.pralines.length;
       const c = B.plaqueCanvas.getContext('2d');
       c.fillStyle = '#1b1b1b'; c.fillRect(0, 0, 512, 64);
       c.fillStyle = '#e8c76a'; c.font = 'bold 30px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(`MA COLLECTION · ${n} / ${PRALINES} PRALINES`, 256, 34);
+      c.fillText(`LE BUTIN DE 2009 · ${n} / ${PRALINES} SACHETS`, 256, 34);
       B.plaqueTex.needsUpdate = true;
     },
     update(s, dt) {
@@ -484,9 +485,9 @@ function planque() {
       B.plaqueTex = new THREE.CanvasTexture(B.plaqueCanvas);
       B.plaqueTex.colorSpace = THREE.SRGBColorSpace;
       B.plane(0, 2.38, 13.9, 2.6, 0.32, Math.PI, glowMat(B.plaqueTex, 0.5));
-      B.act({ x: 0, z: 12.4, r: 1.0, label: 'Admirer la collection de pralines', act: (s) => {
+      B.act({ x: 0, z: 12.4, r: 1.0, label: 'Regarder le butin de 2009', act: (s) => {
         const n = s.game.save.pralines.length;
-        s.game.hud.toast(n >= PRALINES ? 'La collection est complète : les vingt pralines roses de Lyon brillent dans la vitrine.' : `${n} / ${PRALINES} pralines dans la vitrine. Il en reste ${PRALINES - n} cachées en ville.`);
+        s.game.hud.toast(n >= PRALINES ? 'Les vingt sachets du casse de 2009 sont là, derrière la vitre. Lulu n’en revient pas.' : `${n} / ${PRALINES} sachets du casse de 2009 derrière la vitre. Il en reste ${PRALINES - n} planqués en ville.`);
       } });
 
       // -- Kitchenette (back right), bar table, goldfish.
@@ -606,295 +607,284 @@ function planque() {
   };
 }
 
-// ---- Pâtisserie Tatie Rose -------------------------------------------------------------
-const TATIE_OUTFIT = { female: true, skin: 0xf3d2bf, hair: 0xe0e0e0, hairStyle: 'bun', top: 0xf8bbd0, jacket: null, bottom: 0x6d4c41, legs: 'skirt', shoes: 0x5d4037, hat: null, bag: null, build: 1.06 };
-const APRON = { jacket: null, bag: null, hat: 0xffffff, top: 0xffffff, bottom: 0x37474f, legs: 'pants', sleeves: 'short' };
+// ---- Le Comptoir du Palais (Lulu's bar) -------------------------------------------------
+const LULU_OUTFIT = { skin: 0xe8c3a6, hair: 0xd0d0d0, hairStyle: 'short', beard: true, top: 0xf0ece2, jacket: 0x3b3b3b, bottom: 0x2b2b2b, legs: 'pants', shoes: 0x2b1a10, hat: null, bag: null, build: 1.12, sleeves: 'long' };
+const BARMAN = { jacket: null, bag: null, hat: null, top: 0xffffff, bottom: 0x1c1c1c, legs: 'pants', sleeves: 'long', hairStyle: 'buzz', hair: 0x2b1d14 };
 
-const TATIE_MENU = [
-  { label: 'Tarte aux pralines de Tatie', price: 6, heal: 35, stamina: true, msg: 'La tarte aux pralines de Tatie : rose, fondante, encore tiède (+35 santé).' },
-  { label: 'Brioche de Saint-Genix', price: 5, heal: 25 },
-  { label: 'Coussin de Lyon', price: 3, heal: 10, msg: 'Un coussin de Lyon, vert comme la soie des canuts (+10 santé).' },
-  { label: 'Sachet de bugnes', price: 3, heal: 15, msg: 'Des bugnes croustillantes : le sucre glace jusqu’aux oreilles (+15 santé).' },
-  { label: 'Macaron à la praline', price: 2, heal: 8 },
-  { label: 'Chocolat chaud à l’ancienne', price: 4, heal: 12, drink: true },
+const BAR_MENU = [
+  { label: 'Café serré au comptoir', price: 2, heal: 4, drink: true, stamina: true, msg: 'Un serré, brûlant. Lulu le sert sans demander (+4 santé).' },
+  { label: 'Pot de côtes-du-rhône', price: 9, heal: 8, drink: true, drunk: 0.35, msg: 'Un pot lyonnais, 46 cl. Le tonneau était bon (+8 santé).' },
+  { label: 'Plat du jour : tablier de sapeur', price: 14, heal: 40, msg: 'Tablier de sapeur et gratin. Ça tient au corps (+40 santé).' },
+  { label: 'Planche de cochonnaille', price: 11, heal: 25 },
+  { label: 'Eau gazeuse', price: 2, heal: 3, drink: true, sober: true },
 ];
 
-const TATIE_LINES = [
-  'Tu as maigri, mon chéri. Assieds-toi, je t’apporte une part.',
-  'Les Sucrerouge ? Des voleurs. Leur praline a un goût de colle.',
-  'Mon pâtissier Momo dit que tu as du talent au chaudron. Essaie, au fond !',
-  'Pistache a encore dormi dans la vitrine. Ne le dis pas aux clients.',
-  'Quand j’ai ouvert en 1962, une praline coûtait un centime. Un centime !',
+const LULU_LINES = [
+  'Moi, j’ai connu le temps où on braquait des fourgons avec des 2CV. Maintenant c’est des pralines. Le monde change.',
+  'Le secret dans ce métier ? Jamais de cadavre, jamais de facture.',
+  'Les flics du quartier viennent boire leur café ici. Le meilleur endroit pour ne pas être cherché.',
+  'Une boîte de Praluline à Lyon, c’est un cadeau. À Hong Kong, c’est un lingot.',
+  'Paye tes dettes, ferme ta gueule, et tu vieilliras comme moi. Derrière un comptoir.',
 ];
 
-function tatieTalk(s) {
+function luluTalk(s) {
   const g = s.game, m = g.missions;
   const items = [];
   if (!m.active && m.index < MISSIONS.length) {
     items.push({ label: `Mission : « ${MISSIONS[m.index].title} »`, price: 0, action: () => {
-      if (g.police.wanted > 0) { g.hud.toast('Tatie Rose : « Pas avec la police aux trousses, mon chéri ! Va d’abord les semer. »'); return false; }
+      if (g.police.wanted > 0) { g.hud.toast('Lulu : « T’es fou ? T’as les flics au cul. Sème-les d’abord, et reviens. »'); return false; }
       g.hud.closeShop();
       s.leave();
       setTimeout(() => { if (!g.interior && !m.active && !g.player.dead) m.start(m.index); }, 1200);
       return true;
     } });
   }
-  items.push({ label: 'Demander un indice sur les pralines', price: 0, action: () => {
+  items.push(...g.stock.menuItems());
+  items.push({ label: 'Demander un tuyau sur le butin de 2009', price: 0, action: () => {
     g.hud.closeShop();
-    if (s.flags.tatieHintAt && g.time - s.flags.tatieHintAt < 240) { g.hud.toast('Tatie Rose : « Je t’ai déjà tout dit. Repasse plus tard, j’aurai des nouvelles. »'); return true; }
-    s.flags.tatieHintAt = g.time;
-    revealPralines(s, 2, 'Tatie Rose');
+    if (s.flags.luluHintAt && g.time - s.flags.luluHintAt < 240) { g.hud.toast('Lulu : « Je t’ai dit ce que je savais. Repasse plus tard, ça me reviendra. »'); return true; }
+    s.flags.luluHintAt = g.time;
+    revealPralines(s, 2, 'Lulu');
     return true;
   } });
-  items.push({ label: 'Lui faire la bise', price: 0, action: () => { g.hud.closeShop(); s.heal(5); g.hud.toast(`Tatie Rose : « ${rand.pick(TATIE_LINES)} » (+5 santé)`); return true; } });
-  g.hud.shop('Tatie Rose', m.active ? `« Tu devrais être en train de t’occuper de « ${m.active.def.title} », toi ! »` : `« ${rand.pick(TATIE_LINES)} »`, items);
+  items.push({ label: 'Trinquer avec Lulu', price: 0, action: () => { g.hud.closeShop(); s.heal(5); g.cam.drunk = Math.max(g.cam.drunk || 0, 0.15); g.hud.toast(`Lulu : « ${rand.pick(LULU_LINES)} » (+5 santé)`); return true; } });
+  const { each } = g.stock.price();
+  g.hud.shop('Lulu', m.active ? `« T’es pas censé être sur « ${m.active.def.title} », toi ? »` : `« ${rand.pick(LULU_LINES)} » Aujourd’hui, Lulu reprend la boîte de pralines à ${formatMoney(each)}.`, items);
 }
 
-function cookJob(s, B, kind) {
-  const g = s.game, key = kind === 'pot' ? 'potAt' : 'ovenAt';
-  if (s.flags[key] && g.time - s.flags[key] < 120) { g.hud.toast(kind === 'pot' ? 'Momo : « Le cuivre doit refroidir. Reviens dans un moment ! »' : 'Momo : « Le four est plein, attends la prochaine fournée. »'); return; }
-  const steps = kind === 'pot'
-    ? [['Cuire le sucre à 118 °C : arrêtez pile sur le rose', 0.8, [0.55, 0.68]], ['Enrober les amandes : remuez au bon moment', 1.0, [0.44, 0.56]], ['Sabler et lustrer : le dernier tour de spatule', 1.2, [0.63, 0.73]]]
-    : [['Abaisser la pâte sablée', 0.8, [0.5, 0.64]], ['Garnir de pralines fondues', 1.0, [0.58, 0.7]], ['Sortir les tartes du four, pas trop cuites', 1.2, [0.4, 0.5]]];
-  const at = kind === 'pot' ? { x: -4.2, z: 11 } : { x: 5.15, z: 11 };
-  const back = onSeat(s, at.x, at.z, kind === 'pot' ? -Math.PI / 2 : Math.PI / 2);
+// Back-room jobs: re-boxing stolen pralines in plain boxes, counting the cash.
+function backJob(s, B, kind) {
+  const g = s.game, key = kind === 'pack' ? 'packAt' : 'countAt';
+  if (s.flags[key] && g.time - s.flags[key] < 120) { g.hud.toast(kind === 'pack' ? 'Jojo : « Plus de boîtes vides. Reviens tout à l’heure. »' : 'Lulu : « J’ai déjà compté. Laisse la machine refroidir. »'); return; }
+  const steps = kind === 'pack'
+    ? [['Décoller l’étiquette sans déchirer la boîte', 0.8, [0.55, 0.68]], ['Remettre les pralines dans une boîte neutre', 1.0, [0.44, 0.56]], ['Fermer, scotcher, empiler', 1.2, [0.63, 0.73]]]
+    : [['Liasses de 20 : comptez juste', 0.8, [0.5, 0.64]], ['Liasses de 50 : séparez les faux billets', 1.0, [0.58, 0.7]], ['Élastique, enveloppe, coffre', 1.2, [0.4, 0.5]]];
+  const at = kind === 'pack' ? { x: -1.2, z: 10.45 } : { x: 2.4, z: 12.6 };
+  const back = onSeat(s, at.x, at.z, kind === 'pack' ? 0 : 0);
   let good = 0;
-  B.cooking = kind;
+  B.working = kind;
   const step = (i) => s.doMeter(steps[i][0], steps[i][1], steps[i][2], (res) => {
     if (res === 'parfait') { good++; g.audio.beep(); } else g.audio.click();
-    if (kind === 'pot') g.audio.sizzle(0.6);
     if (i < 2) { step(i + 1); return; }
     back();
-    B.cooking = null;
+    B.working = null;
     s.flags[key] = g.time;
-    if (!good) { g.hud.toast(kind === 'pot' ? 'Le sucre a brûlé : une odeur de caramel noir envahit le labo. Momo ouvre la fenêtre.' : 'Tartes trop cuites. Momo : « On les mangera entre nous. »'); return; }
-    const pay = kind === 'pot' ? 10 + good * 8 : 8 + good * 6;
+    if (!good) { g.hud.toast(kind === 'pack' ? 'Boîtes déchirées, pralines en vrac. Lulu soupire : « On les boira avec le café. »' : 'Vous vous êtes trompé de trois liasses. Lulu recompte derrière vous, sans un mot.'); return; }
+    const pay = kind === 'pack' ? 12 + good * 10 : 10 + good * 8;
     g.addMoney(pay);
-    s.heal(6);
-    g.hud.toast(kind === 'pot'
-      ? `${good === 3 ? 'Des pralines roses parfaites, brillantes comme des bijoux !' : 'De bonnes pralines roses.'} Tatie vous achète le sachet ${pay} € (et vous en goûtez une, +6 santé).`
-      : `${good === 3 ? 'Une fournée parfaite.' : 'Les tartes sont bonnes.'} Tatie vous donne ${pay} € pour l’aide (+6 santé avec la part du chef).`);
-  }, { anim: 'work', heading: kind === 'pot' ? -Math.PI / 2 : Math.PI / 2 });
+    g.hud.toast(kind === 'pack'
+      ? `${good === 3 ? 'Des boîtes neutres impeccables : plus rien ne dit d’où elles viennent.' : 'Le carton est refait.'} Lulu vous glisse ${pay} €.`
+      : `${good === 3 ? 'Pas une erreur, pas un faux billet.' : 'Le compte est presque bon.'} Lulu vous laisse ${pay} € « pour la peine ».`);
+  }, { anim: 'work', heading: 0 });
   step(0);
 }
 
-function patisserie() {
+function poker(s) {
+  const g = s.game;
+  if (g.money < 50) { g.hud.toast('Un joueur : « Cinquante euros la cave, petit. Reviens quand t’es riche. »'); return; }
+  if (s.flags.pokerAt && g.time - s.flags.pokerAt < 60) { g.hud.toast('Les joueurs battent les cartes. « Attends la prochaine donne. »'); return; }
+  s.flags.pokerAt = g.time;
+  g.addMoney(-50);
+  s.doAction('Vous jouez une main…', 3.5, () => {
+    const r = rand();
+    if (r < 0.42) { g.addMoney(130); g.hud.toast('Brelan de dames. Vous ramassez le pot : +130 €. Le gros au cigare vous regarde de travers.'); }
+    else if (r < 0.55) { g.addMoney(50); g.hud.toast('Égalité, on partage. Vous récupérez votre mise.'); }
+    else g.hud.toast(rand.pick(['Paire de sept contre une quinte. Vos cinquante euros changent de poche.', 'Vous bluffez. Personne n’y croit. −50 €.', 'Couleur à cœur… battue par un full. −50 €.']));
+  }, { anim: 'work', heading: Math.PI / 2 });
+}
+
+function comptoir() {
   return {
-    id: 'patisserie', brand: 'patisserie', size: [14, 14], height: 3.6,
-    street: { poi: 'tatie', width: 8 },
-    welcome: 'la vitrine rose, le salon de thé et, au fond, le laboratoire à pralines.',
+    id: 'comptoir', brand: 'comptoir', size: [14, 14], height: 3.6,
+    street: { poi: 'comptoir', width: 8 },
+    welcome: 'le zinc, les habitués, et derrière la porte « Privé », l’arrière-salle où Lulu fait ses affaires.',
     onEnter(s) {
-      const m = s.game.missions;
-      if (!m.active && m.index < MISSIONS.length) setTimeout(() => s.game.hud.toast(`Tatie Rose vous fait signe depuis le comptoir : mission « ${MISSIONS[m.index].title} » (parlez-lui).`), 2500);
+      const m = s.game.missions, g = s.game;
+      if (!m.active && m.index < MISSIONS.length) setTimeout(() => g.hud.toast(`Lulu vous fait signe depuis le comptoir : mission « ${MISSIONS[m.index].title} » (parlez-lui).`), 2500);
+      else if (g.stock.count) setTimeout(() => g.hud.toast(`Lulu : « T’as de la marchandise ? Montre. » (${g.stock.count} boîtes à écouler)`), 2500);
+      // The back room shows the boxes waiting to be sold.
+      const B = s.current.B;
+      if (B.cartons) B.cartons.count = Math.min(B.cartonMax, Math.ceil(g.stock.count / 4) + 4);
     },
     update(s, dt) {
-      const B = s.current.B, g = s.game;
-      walkCat(s, dt);
-      const t = s.time;
-      B.potTop.material.emissiveIntensity = B.cooking === 'pot' ? 0.7 + Math.sin(t * 9) * 0.15 : 0.25;
-      B.flame.material.emissiveIntensity = B.cooking === 'pot' ? 2.2 + Math.sin(t * 23) * 0.4 : 0.9;
-      B.ovenGlow.material.emissiveIntensity = B.cooking === 'oven' ? 1.4 + Math.sin(t * 5) * 0.2 : 0.6;
-      B.steamT -= dt;
-      if (B.steamT <= 0) {
-        B.steamT = B.cooking === 'pot' ? 0.25 : 1.6;
-        g.effects.smoke(new THREE.Vector3(B.ox - 5.5 + rand.range(-0.2, 0.2), 1.4, B.oz + 11 + rand.range(-0.2, 0.2)), 0.95, 0.5);
-      }
-      B.spatula.rotation.y = B.cooking === 'pot' ? t * 4 : 0.6;
+      const B = s.current.B, t = s.time;
+      B.counter.rotation.z = B.working === 'count' ? Math.sin(t * 30) * 0.03 : 0;
+      B.tvT -= dt;
+      if (B.tvT <= 0) { B.tvT = 0.2; drawRaces(B.tv, t); }
     },
     build(B, sys) {
-      const { W, D, H } = B;
-      B.shell({ floor: tileTexture('#f6f1e7', '#2b2b2b', 8, 'rgba(0,0,0,0.15)'), floorTile: 2, wall: 0xfbe4ec, frame: 0xc2185b, ceiling: 0xfff8f0, panels: false });
-      const pink = B.mat(0xe0559a, { roughness: 0.5 }), cream = B.mat(0xfff3e0, { roughness: 0.6 }), white = B.mat(0xffffff, { roughness: 0.5 });
-      const gold = B.mat(0xc9a227, { metalness: 0.85, roughness: 0.3 }), marble = B.mat(0xf2efe9, { roughness: 0.15 });
-      // Striped wallpaper above a pink wainscot.
-      const paper = new THREE.MeshStandardMaterial({ map: repeatTex(stripes('#fbe4ec', '#f8d0df'), 6, 1), roughness: 0.9 });
+      const { W, H } = B;
+      B.shell({ floor: tileTexture('#3a2a20', '#2c2018', 8, 'rgba(0,0,0,0.3)'), floorTile: 2, wall: 0x1d2a22, frame: 0xc9a227, ceiling: 0x2a2420, panels: false });
+      const wood = B.mat(0x4a2e1e, { roughness: 0.55 }), darkWood = B.mat(0x2b1a10, { roughness: 0.5 });
+      const zinc = B.mat(0xb8bec2, { metalness: 0.9, roughness: 0.22 }), brass = B.mat(0xc9a227, { metalness: 0.85, roughness: 0.3 });
+      const marble = B.mat(0xf2efe9, { roughness: 0.15 }), leather = B.mat(0x6b1a1a, { roughness: 0.6 });
+      // Wood wainscot under green walls, a brass rail.
       for (const sx of [-1, 1]) {
-        B.plane(sx * (W / 2 - 0.02), 2.4, 4, 8, 2.4, -sx * Math.PI / 2, paper);
-        B.box(sx * W / 2 - (sx > 0 ? 0.06 : 0), 0, sx * W / 2 + (sx > 0 ? 0 : 0.06), 8, 0, 1.15, B.mat(0xf48fb1, { roughness: 0.5 }), null, false);
-        B.box(sx * W / 2 - (sx > 0 ? 0.08 : 0), 0, sx * W / 2 + (sx > 0 ? 0 : 0.08), 8, 1.13, 1.18, white, null, false);
+        B.box(sx * W / 2 - (sx > 0 ? 0.06 : 0), 0, sx * W / 2 + (sx > 0 ? 0 : 0.06), 8, 0, 1.25, wood, null, false);
+        B.box(sx * W / 2 - (sx > 0 ? 0.08 : 0), 0, sx * W / 2 + (sx > 0 ? 0 : 0.08), 8, 1.23, 1.28, brass, null, false);
       }
-      // Two pink chandeliers.
-      for (const [x, z] of [[-1, 3.5], [-5.6, 2.9]]) {
-        B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 0.5, H, gold, null, false);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.02, 8, 24), gold);
-        ring.rotation.x = Math.PI / 2; ring.position.set(x, H - 0.55, z); B.group.add(ring);
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          const b = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffe0ec, emissive: 0xff9ec7, emissiveIntensity: 1.2 }));
-          b.position.set(x + Math.cos(a) * 0.32, H - 0.5, z + Math.sin(a) * 0.32); B.group.add(b);
-        }
+      // Globe lamps.
+      for (const [x, z] of [[-1, 3.5], [-5.6, 2.9], [4, 3]]) {
+        B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 0.6, H, brass, null, false);
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffc77a, emissiveIntensity: 1.3 }));
+        b.position.set(x, H - 0.7, z); B.group.add(b);
       }
 
-      // -- The window displays: tiered cakes.
+      // -- Window ledges with plants.
       for (const sx of [-1, 1]) {
-        B.box(sx * 2.6, 0.15, sx * 5.8, 0.95, 0, 0.75, cream, null);
-        B.box(sx * 2.6, 0.15, sx * 5.8, 0.95, 0.75, 0.79, pink, null, false);
-        for (const [dx, tiers] of [[3.4, 3], [4.5, 2], [5.3, 4]]) {
-          const x = sx * dx;
-          B.cyl(x, 0.55, 0.05, 0.79, 0.95, gold, null, 10);
-          for (let k = 0; k < tiers; k++) B.cyl(x, 0.55, 0.26 - k * 0.05, 0.95 + k * 0.13, 1.06 + k * 0.13, k % 2 ? B.mat(0xf8bbd0) : white, null, 20);
-          const top = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), B.mat(0xe0559a, { emissive: 0x5a0a2a, emissiveIntensity: 0.5 }));
-          top.position.set(x, 1.0 + tiers * 0.13, 0.55); B.group.add(top);
+        B.box(sx * 2.6, 0.15, sx * 5.8, 0.6, 0, 0.75, wood, null);
+        for (const dx of [3.2, 4.4, 5.4]) {
+          B.cyl(sx * dx, 0.38, 0.13, 0.75, 1.0, B.mat(0x8d4e2a, { roughness: 0.8 }), null, 12);
+          const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), B.mat(0x2e5d32, { roughness: 0.9 }));
+          leaves.position.set(sx * dx, 1.22, 0.38); leaves.scale.y = 1.2; B.group.add(leaves);
         }
       }
       B.solid(-6, 0, -3, 1); B.solid(3, 0, 6, 1);
 
-      // -- The display counter (glass case) and the till.
-      B.box(-4, 5.0, 2, 5.95, 0, 0.35, pink, null);
-      B.box(-4.02, 4.98, 2.02, 5.97, 0.35, 0.38, gold, null, false);
-      B.box(-3.98, 5.02, 1.98, 5.93, 0.38, 0.39, white, null, false);
-      B.box(-4, 5.0, 2, 5.95, 1.1, 1.13, glass(0.35), null, false);
-      B.plane(-1, 0.75, 5.0, 6, 0.74, 0, glass(0.16));
-      B.plane(-1, 0.75, 5.95, 6, 0.74, Math.PI, glass(0.12));
-      for (const x of [-4, 2]) B.box(x - 0.02, 5.0, x + 0.02, 5.95, 0.38, 1.12, gold, null, false);
-      B.box(-3.98, 5.02, 1.98, 5.9, 0.62, 0.64, glass(0.4), null, false);
+      // -- The zinc counter, the back bar of bottles, Lulu and the barman.
+      B.box(-4, 5.0, 2, 5.95, 0, 1.05, darkWood, null);
+      B.box(-4.04, 4.96, 2.04, 5.99, 1.05, 1.1, zinc, null, false);
+      B.box(-4, 4.92, 2, 4.96, 0.12, 0.16, brass, null, false);
       B.solid(-4, 5, 2, 6);
-      const lists = { croissant: [], eclair: [], box: [], cyl: [], ball: [] };
-      const rows = [['tartP', 'brioche', 'tartP', 'mac', 'reli', 'tartF', 'mac'], ['eclairP', 'tartP', 'mille', 'flan', 'tartL', 'eclairC', 'tartC']];
-      rows.forEach((kinds, r) => kinds.forEach((k, i) => pastryTray(lists, k, -3.55 + i * 0.83, r ? 0.38 : 0.64, 5.45)));
-      const geos = pastryGeos();
-      for (const k of Object.keys(lists)) if (lists[k].length) inst(B, geos[k], lists[k], { rough: 0.55 });
-      B.box(2.1, 5.2, 4.0, 5.95, 0, 1.0, white, null);
+      B.box(2.1, 5.2, 4.0, 5.95, 0, 1.0, darkWood, null);
       B.box(2.08, 5.18, 4.02, 5.97, 1.0, 1.04, marble, null, false);
       B.solid(2, 5, 4, 6);
+      for (const [x, c] of [[-3.3, 0xd8c08a], [-2.6, 0xf0e6c8], [0.4, 0x7a1f1f]]) {
+        const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.12, 12), glass(0.35));
+        gl.position.set(x, 1.16, 5.4); B.group.add(gl);
+        const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.027, 0.07, 12), B.mat(c, { roughness: 0.1 }));
+        liq.position.set(x, 1.14, 5.4); B.group.add(liq);
+      }
+      coffeeCup(B, -1.6, 5.35, 1.1);
       const reg = propGroup(B, 3.2, 1.04, 5.55, Math.PI, 0.12, (add) => {
-        add(new THREE.BoxGeometry(0.42, 0.18, 0.34), gold, 0, 0.09, 0);
-        add(new THREE.BoxGeometry(0.36, 0.1, 0.12), B.mat(0x3e2723), 0, 0.22, -0.1, -0.5);
+        add(new THREE.BoxGeometry(0.42, 0.18, 0.34), B.mat(0x263238), 0, 0.09, 0);
+        add(new THREE.BoxGeometry(0.36, 0.1, 0.12), B.mat(0x111111), 0, 0.22, -0.1, -0.5);
       });
       B.group.add(reg);
-      const till = B.till({ x: 3.2, z: 5.5, cash: [60, 160] });
-      // Behind: shelves of praline boxes, the "Maison fondée en 1962" sign.
-      shelf(B, -6, 7.05, -1.2, 7.75, 2.1, ['#e0559a', '#f8bbd0', '#ffffff', '#ad1457', '#c9a227'], 62, 0xfff3e0);
-      shelf(B, 1.2, 7.05, 6, 7.75, 2.1, ['#ad1457', '#ffffff', '#e0559a', '#c9a227', '#f8bbd0'], 63, 0xfff3e0);
-      B.plane(0, 3.12, 8.37, 4.4, 0.5, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(512, 64, (c, w, h) => { c.fillStyle = '#ad1457'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffe9f2'; c.font = 'italic bold 34px Georgia, serif'; c.textAlign = 'center'; c.fillText('Tatie Rose · Maison fondée en 1962', w / 2, 44); }), roughness: 0.6 }));
-      B.npc('manager', -1, 6.55, Math.PI, { name: 'Tatie Rose', outfit: TATIE_OUTFIT });
-      B.npc('cashier', 3.1, 6.55, Math.PI, { name: 'Lucas, l’apprenti', till, outfit: APRON });
-      B.act({ x: -1.6, z: 4.25, r: 0.85, label: 'Parler à Tatie Rose', act: (s) => tatieTalk(s) });
-      B.act({ x: 0.8, z: 4.25, r: 0.85, label: 'Commander (tartes, brioches, coussins…)', act: (s) => menu(s, 'Pâtisserie Tatie Rose', 'Tout est fait maison, ce matin, avec les pralines retrouvées.', TATIE_MENU, 'Lucas') });
+      const till = B.till({ x: 3.2, z: 5.5, cash: [80, 220] });
+      // Back bar: mirror and bottles.
+      B.plane(-1, 2.0, 8.36, 6.4, 1.2, Math.PI, new THREE.MeshStandardMaterial({ color: 0x9aa6a8, metalness: 0.95, roughness: 0.08 }));
+      shelf(B, -6, 7.05, -1.2, 7.75, 2.1, ['#3e5d2a', '#7a1f1f', '#d8c08a', '#1a3a5a', '#e8e0c8'], 62, 0x2b1a10);
+      shelf(B, 1.2, 7.05, 6, 7.75, 2.1, ['#7a1f1f', '#3e5d2a', '#d8c08a', '#e8e0c8', '#4a2e1e'], 63, 0x2b1a10);
+      B.plane(0, 3.12, 8.37, 4.4, 0.5, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(512, 64, (c, w, h) => { c.fillStyle = '#1d2a22'; c.fillRect(0, 0, w, h); c.fillStyle = '#c9a227'; c.font = 'bold 32px Georgia, serif'; c.textAlign = 'center'; c.fillText('Le Comptoir du Palais · depuis 1971', w / 2, 44); }), roughness: 0.6 }));
+      B.npc('manager', -1, 6.55, Math.PI, { name: 'Lulu', outfit: LULU_OUTFIT });
+      B.npc('cashier', 3.1, 6.55, Math.PI, { name: 'Jojo, le barman', till, outfit: BARMAN });
+      B.act({ x: -1.6, z: 4.25, r: 0.85, label: 'Parler à Lulu (missions, revente des pralines)', act: (s) => luluTalk(s) });
+      B.act({ x: 0.8, z: 4.25, r: 0.85, label: 'Commander au comptoir', act: (s) => menu(s, 'Le Comptoir du Palais', 'Café, pot de côtes et plat du jour. On paie en liquide.', BAR_MENU, 'Jojo') });
 
-      // -- Tea room (left): banquette, two marble tables, photos.
-      B.box(-W / 2, 1.0, -6.45, 4.8, 0, 0.45, B.mat(0xad1457, { roughness: 0.7 }), null);
-      B.box(-W / 2, 1.0, -6.85, 4.8, 0.45, 1.05, B.mat(0xc2185b, { roughness: 0.8 }), null, false);
+      // -- Left: leather banquette, marble tables, regulars.
+      B.box(-W / 2, 1.0, -6.45, 4.8, 0, 0.45, leather, null);
+      B.box(-W / 2, 1.0, -6.85, 4.8, 0.45, 1.05, leather, null, false);
       B.solid(-7, 1, -6.5, 5);
       for (const z of [1.9, 3.9]) {
         B.cyl(-5.55, z, 0.38, 0.72, 0.76, marble, null, 24);
-        B.cyl(-5.55, z, 0.04, 0, 0.72, gold, null, 10);
-        B.cyl(-5.55, z, 0.2, 0, 0.03, gold, null, 18);
+        B.cyl(-5.55, z, 0.04, 0, 0.72, B.mat(0x222222, { metalness: 0.6 }), null, 10);
+        B.cyl(-5.55, z, 0.2, 0, 0.03, B.mat(0x222222, { metalness: 0.6 }), null, 18);
         B.solid(-6, z - 0.5, -5, z + 0.5);
-        chair(B, -4.75, z, 0xf8bbd0, 0);
+        chair(B, -4.75, z, 0x4a2e1e, 0);
         coffeeCup(B, -5.7, z - 0.1, 0.76);
-        const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.015, 18), white);
-        plate.position.set(-5.4, 0.77, z + 0.1); B.group.add(plate);
-        const tart = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 16), B.mat(0xd9437a));
-        tart.position.set(-5.4, 0.79, z + 0.1); B.group.add(tart);
+        const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.14, 12), glass(0.3));
+        gl.position.set(-5.4, 0.83, z + 0.1); B.group.add(gl);
       }
-      B.npc('customer', -6.5, 1.9, Math.PI / 2, { sit: true, outfit: { female: true, hairStyle: 'bun', hair: 0xbdbdbd, jacket: 0x6d4c41 } });
-      B.npc('customer', -6.5, 3.9, Math.PI / 2, { sit: true });
-      for (let k = 0; k < 3; k++) painting(B, -W / 2 + 0.04, 2.3, 2.7 + k * 1.1, 0.7, 0.5, Math.PI / 2, 20 + k);
-      // A photo of Tatie and little Nicolito.
-      B.plane(W / 2 - 0.04, 2.3, 5.6, 0.6, 0.75, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(128, 160, (c, w, h) => {
-        c.fillStyle = '#f5e6c8'; c.fillRect(0, 0, w, h); c.fillStyle = '#8d6e63'; c.fillRect(8, 8, w - 16, h - 40);
-        c.fillStyle = '#f3d2bf'; c.beginPath(); c.arc(44, 56, 16, 0, Math.PI * 2); c.fill(); c.fillStyle = '#e0e0e0'; c.beginPath(); c.arc(44, 46, 15, Math.PI, 0); c.fill();
-        c.fillStyle = '#f8bbd0'; c.fillRect(28, 72, 32, 46);
-        c.fillStyle = '#e8b996'; c.beginPath(); c.arc(86, 76, 11, 0, Math.PI * 2); c.fill(); c.fillStyle = '#2b1d14'; c.beginPath(); c.arc(86, 70, 11, Math.PI, 0); c.fill();
-        c.fillStyle = '#e0559a'; c.fillRect(76, 87, 20, 31);
-        c.fillStyle = '#5d4037'; c.font = 'italic 13px Georgia, serif'; c.textAlign = 'center'; c.fillText('Nicolito, 1999', w / 2, h - 14);
+      B.npc('customer', -6.5, 1.9, Math.PI / 2, { sit: true, outfit: { hairStyle: 'bald', jacket: 0x3e2723, top: 0xd7ccc8, bottom: 0x263238 } });
+      B.npc('customer', -6.5, 3.9, Math.PI / 2, { sit: true, outfit: { hairStyle: 'short', hair: 0x9e9e9e, jacket: 0x263238 } });
+      for (let k = 0; k < 2; k++) painting(B, -W / 2 + 0.04, 2.3, 2.7 + k * 1.4, 0.7, 0.5, Math.PI / 2, 30 + k);
+      // An old photo of Lulu's crew, by the right wall.
+      B.plane(W / 2 - 0.04, 2.3, 5.6, 0.75, 0.55, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(192, 140, (c, w, h) => {
+        c.fillStyle = '#d9cbb0'; c.fillRect(0, 0, w, h); c.fillStyle = '#6d6052'; c.fillRect(8, 8, w - 16, h - 36);
+        for (let k = 0; k < 4; k++) {
+          const x = 36 + k * 40;
+          c.fillStyle = '#c8b9a0'; c.beginPath(); c.arc(x, 46, 11, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#2b2620'; c.fillRect(x - 15, 58, 30, 46);
+        }
+        c.fillStyle = '#3a2f25'; c.font = 'italic 13px Georgia, serif'; c.textAlign = 'center'; c.fillText('Les copains, 1987', w / 2, h - 12);
       }) }));
-      B.act({ x: 6.1, z: 5.6, r: 0.6, label: 'Regarder la vieille photo', act: (s) => s.game.hud.toast('Tatie Rose et vous, petit, une praline dans chaque main. « Il avait déjà les joues roses », dit Tatie.') });
-      // Shelves of jars and boxes for sale (right).
-      shelf(B, 6, 1.4, 7, 4.6, 2.0, ['#e0559a', '#f8bbd0', '#ffffff', '#c9a227', '#8d6e63'], 19, 0xffffff);
-      cat(B, 0xd9a066, 2.4, 5.4, 1.6, 4.2);
+      B.act({ x: 6.1, z: 5.6, r: 0.6, label: 'Regarder la vieille photo', act: (s) => s.game.hud.toast('Lulu et trois types en costume devant le palais de la Bourse, 1987. Deux sont morts, un est à Saint-Martin. Lulu, lui, sert des cafés.') });
+      // Horse racing on the TV over the counter.
+      B.tv = screenTV(B, 4.9, 2.55, 6.9, 1.1, 0.62);
+      B.tvT = 0;
       for (const [x, z] of [[-2.5, 2.5], [1.5, 2.8], [4.5, 3.5], [-3.5, 4.2], [0, 1.5]]) B.spot(x, z);
-      B.npc('customer', 1.4, 3.6, Math.PI);
+      B.npc('customer', 1.4, 3.6, Math.PI, { outfit: { jacket: 0x37474f, hairStyle: 'short' } });
 
-      // -- Partition to the kitchen.
-      B.wallX(8, -W / 2, W / 2, B.mat(0xfbe4ec, { roughness: 0.9 }), [[-1, 1]]);
-      B.plane(0, 2.64, 8.36, 1.7, 0.26, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(256, 40, (c, w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); c.fillStyle = '#ad1457'; c.font = 'bold 22px Georgia, serif'; c.textAlign = 'center'; c.fillText('LABORATOIRE', w / 2, 28); }) }));
+      // -- Partition to the back room.
+      B.wallX(8, -W / 2, W / 2, B.mat(0x1d2a22, { roughness: 0.9 }), [[-1, 1]]);
+      B.plane(0, 2.64, 8.36, 1.2, 0.26, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(256, 52, (c, w, h) => { c.fillStyle = '#111'; c.fillRect(0, 0, w, h); c.fillStyle = '#c9a227'; c.font = 'bold 30px Georgia, serif'; c.textAlign = 'center'; c.fillText('PRIVÉ', w / 2, 36); }) }));
 
-      // -- The kitchen: copper pot, marble table, deck oven, mixer, jars.
-      hplane(B, 0, 0.004, 11.5, W, 5, new THREE.MeshStandardMaterial({ map: repeatTex(tileTexture('#e9ecef', '#dfe3e6', 4), 7, 2.5), roughness: 0.3 }));
-      B.plane(0, 1.6, 13.97, W, 3.2, Math.PI, new THREE.MeshStandardMaterial({ map: repeatTex(tileTexture('#ffffff', '#f1f1f1', 8, 'rgba(0,0,0,0.12)'), 7, 1.6), roughness: 0.2 }));
-      const steel = B.mat(0xb0bec5, { metalness: 0.8, roughness: 0.3 });
-      B.box(-6.3, 10.3, -4.95, 11.7, 0, 0.75, steel, null);
-      B.solid(-7, 10, -5, 12);
-      B.flame = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 6, 20), new THREE.MeshStandardMaterial({ color: 0x40c4ff, emissive: 0x2979ff, emissiveIntensity: 0.9 }));
-      B.flame.rotation.x = Math.PI / 2; B.flame.position.set(-5.5, 0.77, 11); B.group.add(B.flame);
-      const copper = B.mat(0xb87333, { metalness: 0.85, roughness: 0.28 });
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.42, 0.45, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.85, roughness: 0.28, side: THREE.DoubleSide }));
-      pot.position.set(-5.5, 1.02, 11); pot.castShadow = true; B.group.add(pot);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 8, 28), copper);
-      rim.rotation.x = Math.PI / 2; rim.position.set(-5.5, 1.245, 11); B.group.add(rim);
-      for (const sz of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.015, 6, 12, Math.PI), copper); h.position.set(-5.5, 1.2, 11 + sz * 0.55); h.rotation.y = Math.PI / 2; B.group.add(h); }
-      B.potTop = new THREE.Mesh(new THREE.CircleGeometry(0.47, 24), new THREE.MeshStandardMaterial({ color: 0xe0559a, emissive: 0xff4fa3, emissiveIntensity: 0.25, roughness: 0.25 }));
-      B.potTop.rotation.x = -Math.PI / 2; B.potTop.position.set(-5.5, 1.16, 11); B.group.add(B.potTop);
-      inst(B, new THREE.SphereGeometry(0.025, 8, 6), Array.from({ length: 40 }, () => ({ x: -5.5 + rand.range(-0.36, 0.36), y: 1.175, z: 11 + rand.range(-0.36, 0.36), c: 0xd9437a })), { rough: 0.3 });
-      B.spatula = new THREE.Group();
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.7, 6), B.mat(0x8d6e63));
-      handle.position.set(0.2, 0.25, 0); handle.rotation.z = -0.6; B.spatula.add(handle);
-      B.spatula.position.set(-5.5, 1.1, 11); B.group.add(B.spatula);
-      B.steamT = 0;
-      B.act({ x: -4.2, z: 11, r: 0.85, label: 'Cuire des pralines roses au chaudron', act: (s) => cookJob(s, B, 'pot') });
-      // Marble table.
-      B.box(-2, 11, 2, 12, 0.86, 0.92, marble, null);
-      for (const [x, z] of [[-1.9, 11.1], [1.9, 11.1], [-1.9, 11.9], [1.9, 11.9]]) B.box(x - 0.04, z - 0.04, x + 0.04, z + 0.04, 0, 0.86, steel, null, false);
-      B.solid(-2, 11, 2, 12);
-      const dough = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.02, 24), B.mat(0xf3dfb5, { roughness: 0.9 }));
-      dough.position.set(-0.8, 0.93, 11.5); B.group.add(dough);
-      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 12), B.mat(0xc8a46b));
-      pin.rotation.z = Math.PI / 2; pin.position.set(-0.8, 0.98, 11.25); B.group.add(pin);
-      for (let k = 0; k < 4; k++) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.006, 6, 20), steel);
-        ring.rotation.x = Math.PI / 2; ring.position.set(0.3 + k * 0.25, 0.93, 11.35); B.group.add(ring);
-      }
-      for (const [x, c] of [[1.1, 0xffffff], [1.6, 0xe0559a]]) {
-        const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xeceff1, metalness: 0.6, roughness: 0.3, side: THREE.DoubleSide }));
-        bowl.position.set(x, 1.08, 11.7); B.group.add(bowl);
-        const cream2 = new THREE.Mesh(new THREE.CircleGeometry(0.14, 16), B.mat(c));
-        cream2.rotation.x = -Math.PI / 2; cream2.position.set(x, 1.02, 11.7); B.group.add(cream2);
-      }
-      B.npc('cook', 0, 12.45, Math.PI, { name: 'Momo, le pâtissier', anim: 'work', outfit: APRON });
-      // Deck oven.
-      B.box(5.8, 9.4, 6.95, 12.6, 0, 2.3, B.mat(0x37474f, { metalness: 0.5, roughness: 0.4 }), null);
-      B.solid(6, 9, 7, 13);
-      for (const y of [0.7, 1.45]) B.box(5.75, 9.7, 5.8, 12.3, y, y + 0.5, B.mat(0x212121, { metalness: 0.6 }), null, false);
-      B.ovenGlow = B.plane(5.74, 1.2, 11, 2.2, 1.0, -Math.PI / 2, new THREE.MeshStandardMaterial({ color: 0x331100, emissive: 0xff7a1a, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 }));
-      B.act({ x: 5.15, z: 11, r: 0.85, label: 'Cuire une fournée de tartes aux pralines', act: (s) => cookJob(s, B, 'oven') });
-      // Back counter: mixer, jars, sacks.
-      B.box(-4, 13.3, 5.5, 13.95, 0, 0.9, steel, null);
-      B.solid(-4, 13, 6, 14);
-      const mixer = propGroup(B, 2.2, 0.9, 13.6, Math.PI, 0.2, (add) => {
-        add(new THREE.BoxGeometry(0.2, 0.06, 0.32), pink, 0, 0.03, 0);
-        add(new THREE.BoxGeometry(0.12, 0.36, 0.12), pink, 0, 0.21, 0.1);
-        add(new THREE.BoxGeometry(0.14, 0.12, 0.34), pink, 0, 0.42, -0.02);
-        add(new THREE.CylinderGeometry(0.1, 0.07, 0.16, 14), steel, 0, 0.14, -0.06);
+      // -- The back room: stolen cartons, the packing table, the cash counter, poker.
+      hplane(B, 0, 0.004, 11.5, W, 5, new THREE.MeshStandardMaterial({ map: repeatTex(tileTexture('#5b5650', '#4f4a45', 4), 7, 2.5), roughness: 0.8 }));
+      B.plane(0, 1.6, 13.97, W, 3.2, Math.PI, new THREE.MeshStandardMaterial({ color: 0x5a5148, roughness: 0.95 }));
+      // Cartons along the left wall (how many depends on the stock).
+      const cartons = [];
+      for (let k = 0; k < 24; k++) cartons.push({ x: -6.5 + (k % 3) * 0.62, y: 0.2 + Math.floor(k / 9) * 0.4, z: 9.4 + (Math.floor(k / 3) % 3) * 0.62 + (k >= 18 ? 1.9 : 0), sx: 0.58, sy: 0.38, sz: 0.56, c: [0xb98a5a, 0xc89d6e, 0xa87b4f][k % 3] });
+      B.cartons = inst(B, pastryGeos().box, cartons, { rough: 0.9 });
+      B.cartonMax = cartons.length;
+      B.solid(-7, 9, -4.6, 13);
+      // Packing table.
+      B.box(-2.2, 11, 0.6, 12, 0.86, 0.92, B.mat(0x6d4c41, { roughness: 0.7 }), null);
+      for (const [x, z] of [[-2.1, 11.1], [0.5, 11.1], [-2.1, 11.9], [0.5, 11.9]]) B.box(x - 0.04, z - 0.04, x + 0.04, z + 0.04, 0, 0.86, darkWood, null, false);
+      B.solid(-2.2, 11, 0.6, 12);
+      const boxes = [];
+      for (let k = 0; k < 6; k++) boxes.push({ x: -1.9 + k * 0.42, y: 0.97, z: 11.5, sx: 0.3, sy: 0.08, sz: 0.2, c: k % 2 ? 0xe0559a : 0xf3ead8 });
+      inst(B, pastryGeos().box, boxes, { rough: 0.6 });
+      B.act({ x: -1.2, z: 10.45, r: 0.8, label: 'Reconditionner des pralines volées', act: (s) => backJob(s, B, 'pack') });
+      // Cash counter on a desk.
+      B.box(1.4, 13.1, 3.6, 13.9, 0.74, 0.8, darkWood, null);
+      B.box(1.45, 13.15, 1.55, 13.85, 0, 0.74, darkWood, null, false);
+      B.box(3.45, 13.15, 3.55, 13.85, 0, 0.74, darkWood, null, false);
+      B.solid(1.4, 13, 3.6, 14);
+      B.counter = propGroup(B, 2.4, 0.8, 13.45, Math.PI, 0.1, (add) => {
+        add(new THREE.BoxGeometry(0.34, 0.2, 0.3), B.mat(0x37474f, { metalness: 0.4 }), 0, 0.1, 0);
+        add(new THREE.BoxGeometry(0.16, 0.05, 0.1), B.mat(0x9ccc65, { emissive: 0x33691e, emissiveIntensity: 0.8 }), 0, 0.21, -0.1);
       });
-      B.group.add(mixer);
-      const jars = [];
-      for (let k = 0; k < 10; k++) jars.push({ x: -3.6 + k * 0.42, y: 1.75, z: 13.75, sx: 0.09, sy: 0.24, sz: 0.09, c: [0xe0559a, 0xd7a86e, 0xf5f5dc, 0x8d6e63, 0xffd54f][k % 5] });
-      B.box(-4, 13.55, 1, 13.95, 1.6, 1.63, B.mat(0xffffff), null, false);
-      inst(B, pastryGeos().cyl, jars.slice(0, 10).map((j, i) => ({ ...j, x: -3.6 + i * 0.47 })), { rough: 0.3 });
-      B.act({ x: -1.5, z: 10.45, r: 0.7, label: 'Lire le carnet de recettes de Tatie', act: (s) => {
-        const i = s.game.missions.index;
-        s.game.hud.toast(i < 2
-          ? 'Carnet de Tatie, 1962 : « Pralines roses : amandes de Valence, sucre cuit au cuivre, une pointe de carmin. » Une page a été arrachée…'
-          : 'La page volée chez Sucrerouge est collée dans le carnet : « … et le secret, c’est la vanille de Tatie ! » écrit-elle en rouge.');
-      } });
-      const book = propGroup(B, -1.5, 0.92, 11.3, 0.3, 0.02, (add) => { add(new THREE.BoxGeometry(0.3, 0.035, 0.22), B.mat(0x8e244d), 0, 0.017, 0); add(new THREE.BoxGeometry(0.28, 0.01, 0.2), cream, 0, 0.04, 0); });
-      B.group.add(book);
-      // Cooling trolley with tarts.
-      B.box(-3.9, 9.1, -3.1, 9.9, 0, 1.8, steel, null, false);
-      B.solid(-4, 9, -3, 10);
-      const tarts = [];
-      for (let lv = 0; lv < 5; lv++) for (let k = 0; k < 4; k++) tarts.push({ x: -3.75 + (k % 2) * 0.35, y: 0.3 + lv * 0.33, z: 9.3 + Math.floor(k / 2) * 0.35, sx: 0.12, sy: 0.03, sz: 0.12, c: lv % 2 ? 0xd9437a : 0xd8a565 });
-      inst(B, pastryGeos().cyl, tarts, { rough: 0.5 });
-      for (let lv = 0; lv < 5; lv++) B.box(-3.88, 9.12, -3.12, 9.88, 0.27 + lv * 0.33, 0.28 + lv * 0.33, steel, null, false);
+      B.group.add(B.counter);
+      const notes = [];
+      for (let k = 0; k < 8; k++) notes.push({ x: 1.7 + (k % 4) * 0.12, y: 0.82 + Math.floor(k / 4) * 0.03, z: 13.3, sx: 0.07, sy: 0.015, sz: 0.15, c: k % 3 ? 0x8bc34a : 0xd7a86e });
+      inst(B, pastryGeos().box, notes, { rough: 0.8 });
+      B.act({ x: 2.4, z: 12.6, r: 0.8, label: 'Compter la recette de Lulu', act: (s) => backJob(s, B, 'count') });
+      // Poker table with three players.
+      B.cyl(4.8, 10.6, 0.75, 0.72, 0.76, B.mat(0x1b5e20, { roughness: 0.95 }), null, 28);
+      B.cyl(4.8, 10.6, 0.08, 0, 0.72, darkWood, null, 10);
+      B.solid(4, 9.8, 5.6, 11.4);
+      const chips = [];
+      for (let k = 0; k < 18; k++) chips.push({ x: 4.8 + Math.cos(k) * 0.4, y: 0.78 + (k % 3) * 0.012, z: 10.6 + Math.sin(k) * 0.4, sx: 0.03, sy: 0.006, sz: 0.03, c: [0xc62828, 0x1565c0, 0xfafafa][k % 3] });
+      inst(B, pastryGeos().cyl, chips, { rough: 0.4 });
+      B.npc('customer', 5.9, 10.6, -Math.PI / 2, { sit: true, outfit: { hairStyle: 'bald', jacket: 0x212121, top: 0xfafafa, build: 1.15 } });
+      B.npc('customer', 4.8, 11.75, Math.PI, { sit: true, outfit: { hairStyle: 'short', hair: 0x111111, jacket: 0x4e342e } });
+      B.npc('customer', 4.8, 9.45, 0, { sit: true, outfit: { hairStyle: 'buzz', jacket: 0x1f3d2b } });
+      B.act({ x: 3.6, z: 10.6, r: 0.8, label: 'Jouer une main de poker (50 €)', act: (s) => poker(s) });
 
-      B.light(-1, 3.8, 0xfff0e6, 28);
-      B.light(0, 11.4, 0xffffff, 26);
-      B.light(-5.6, 2.9, 0xffd1dc, 14);
+      B.light(-1, 3.8, 0xffe2b8, 26);
+      B.light(0, 11.4, 0xfff0d0, 22);
+      B.light(4.8, 10.6, 0xfff3c4, 12);
       void sys;
     },
   };
+}
+
+// The bar's TV: horse racing (a scrolling track, five horses).
+function screenTV(B, x, y, z, w, h) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 144;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  B.box(x - w / 2 - 0.04, z - 0.06, x + w / 2 + 0.04, z + 0.06, y - h / 2 - 0.04, y + h / 2 + 0.04, B.mat(0x111111), null, false);
+  B.plane(x, y, z - 0.07, w, h, Math.PI, new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85 }));
+  return { c, ctx: c.getContext('2d'), tex };
+}
+
+function drawRaces(tv, t) {
+  const c = tv.ctx, w = tv.c.width, h = tv.c.height;
+  c.fillStyle = '#3f7d2a'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#c8b07a'; c.fillRect(0, 40, w, 80);
+  c.fillStyle = '#fff'; for (let x = -((t * 80) % 40); x < w; x += 40) c.fillRect(x, 36, 3, 6);
+  for (let k = 0; k < 5; k++) {
+    const x = 30 + ((t * (20 + k * 3) + k * 37) % (w - 60));
+    c.fillStyle = '#4a2e1e'; c.fillRect(x, 50 + k * 14, 22, 8);
+    c.fillStyle = ['#e53935', '#1e88e5', '#fdd835', '#ffffff', '#8e24aa'][k]; c.fillRect(x + 8, 45 + k * 14, 8, 6);
+  }
+  c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, h - 22, w, 22);
+  c.fillStyle = '#fff'; c.font = 'bold 13px sans-serif'; c.fillText('VINCENNES · R1 C4 · QUINTÉ+', 8, h - 7);
+  tv.tex.needsUpdate = true;
 }
 
 // ---- L'Arsenal du Rhône ---------------------------------------------------------------
@@ -1115,6 +1105,6 @@ function arsenal() {
   };
 }
 
-export const LIEUX = [planque(), patisserie(), arsenal()];
+export const LIEUX = [planque(), comptoir(), arsenal()];
 
 export { wrapped, concreteTexture, brickTexture, stripes, neonTexture, drawNews, headline, gunShape, edison };

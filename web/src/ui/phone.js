@@ -1,5 +1,5 @@
-// The phone (T): contacts to call (taxi, mechanic, lawyer, pizza, Tatie
-// Rose…), text messages, GPS to any shop, a camera with selfies and a
+// The phone (T): contacts to call (Lulu, taxi, mechanic, lawyer, pizza…),
+// text messages, GPS to any shop, a camera with selfies and a
 // gallery, delivery jobs, the bank, music in the earphones and the weather.
 // While it is in hand the game waits; the camera lets you walk around.
 // Keyboard: arrows to choose, Enter or E to open, Backspace or Escape to go
@@ -27,10 +27,10 @@ const APPS = [
 ];
 
 const CONTACTS = [
-  { id: 'tatie', name: 'Tatie Rose', sub: 'Pâtisserie, rue Mercière', initial: 'R', color: 'c-pink' },
+  { id: 'lulu', name: 'Lulu', sub: 'Le Comptoir du Palais', initial: 'L', color: 'c-pink' },
   { id: 'taxi', name: 'Taxi Lyonnais', sub: 'Partout dans la ville', initial: 'T', color: 'c-yellow' },
-  { id: 'gnafron', name: 'Garage Gnafron', sub: 'Livraison et réparation', initial: 'G', color: 'c-orange' },
-  { id: 'avocat', name: 'Maître Guignol', sub: 'Avocat, toutes affaires', initial: 'A', color: 'c-dark' },
+  { id: 'garage', name: 'Sami, Garage Gerland', sub: 'Voitures sans papiers, réparations', initial: 'S', color: 'c-orange' },
+  { id: 'avocat', name: 'Maître Berthier', sub: 'Avocat pénaliste', initial: 'A', color: 'c-dark' },
   { id: 'pizza', name: 'Pizza Gone', sub: 'Livrée en 30 secondes', initial: 'P', color: 'c-red' },
   { id: 'leo', name: 'Léo (coloc)', sub: 'Studio sous les toits', initial: 'L', color: 'c-teal' },
   { id: 'madame', name: 'Madame de Bellecour', sub: 'Appartement haussmannien', initial: 'M', color: 'c-purple' },
@@ -40,7 +40,7 @@ const CONTACTS = [
 const CARS = [
   { type: 'scooter', label: 'un scooter', price: 80 }, { type: 'citadine', label: 'une citadine', price: 150 },
   { type: 'utilitaire', label: 'un utilitaire', price: 220 }, { type: 'berline', label: 'une berline', price: 260 },
-  { type: 'sportive', label: 'une sportive (rose praline)', price: 600 },
+  { type: 'sportive', label: 'une sportive', price: 600 },
 ];
 
 const SPAM = [
@@ -48,16 +48,16 @@ const SPAM = [
   ['Praline Mobile', 'Votre forfait 5G illimité : 0,99 € par mois, puis 99 € le mois suivant.'],
   ['Pizza Gone', 'Mardi c’est quenelle-pizza ! La deuxième offerte.'],
   ['Léo (coloc)', 'T’as vu mes chaussettes ? Non ? Bon. Ce soir c’est karting au studio.'],
-  ['Garage Gnafron', 'Une Sportive toute neuve vient d’arriver. Pour toi, prix d’ami.'],
-  ['Lyon Infos', 'Alerte : pénurie de pralines roses. Les Sucrerouge démentent tout.'],
+  ['Sami, Garage Gerland', 'Une sportive vient d’arriver, numéros de série limés. Pour toi, prix d’ami.'],
+  ['Lyon Infos', 'Vols de pralines en série dans les boutiques de la Presqu’île : la police renforce les patrouilles.'],
   ['Madame de Bellecour', 'Jeune homme, Gaston vous attend pour le thé. Ne soyez pas en retard.'],
-  ['Tatie Rose', 'N’oublie pas de manger, mon chéri. Une tarte aux pralines t’attend.'],
+  ['Lulu', 'Paris en redemande. Si t’as des boîtes, passe au comptoir.'],
 ];
 
 const PLACES = [
-  ['tatie', 'Pâtisserie Tatie Rose'], ['planque', 'Planque'], ['garage', 'Garage Gerland'], ['armurerie', 'L’Arsenal du Rhône'],
+  ['comptoir', 'Le Comptoir du Palais'], ['pralus', 'Pralus, rue de Brest'], ['planque', 'Planque'], ['garage', 'Garage Gerland'], ['armurerie', 'L’Arsenal du Rhône'],
   ['boulangerie', 'Boulangerie du Bon Pain'], ['peinture', 'Peinture Express'], ['hopital', 'Hôpital'],
-  ['commissariat', 'Commissariat'], ['sucrerouge', 'Maison Sucrerouge'], ['entrepot', 'Entrepôt du quai'],
+  ['commissariat', 'Commissariat'], ['entrepot', 'Entrepôt du quai'],
 ];
 
 const NEAREST = [
@@ -95,17 +95,17 @@ export class Phone {
     this.build();
     game.events.on('missionComplete', (def) => {
       const next = MISSIONS[game.missions.index];
-      this.text('Tatie Rose', next ? `Bravo pour « ${def.title} » ! Repasse à la pâtisserie, j’ai encore besoin de toi.` : 'Lyon a retrouvé ses pralines grâce à toi. Je suis si fière, mon chéri !', next ? { label: 'Itinéraire vers la pâtisserie', act: () => this.route(game.world.pois.tatie, 'Pâtisserie Tatie Rose') } : null);
+      this.text('Lulu', next ? `Joli travail sur « ${def.title} ». Passe au comptoir, j’ai autre chose pour toi.` : 'Le Baron au trou, le marché est à nous. Passe quand tu veux écouler la marchandise.', next ? { label: 'Itinéraire vers le Comptoir du Palais', act: () => this.route(game.world.pois.comptoir, 'Le Comptoir du Palais') } : null);
     });
     game.events.on('wantedLost', () => {
       if (this.lawyerSms) return;
       this.lawyerSms = true;
-      this.text('Maître Guignol', 'J’ai appris que vous aviez semé la police. La prochaine fois, appelez-moi AVANT. Mes tarifs sont raisonnables.');
+      this.text('Maître Berthier', 'J’ai appris que vous aviez semé la police. La prochaine fois, appelez-moi AVANT. Mes tarifs sont raisonnables.');
     });
     game.events.on('pickup', (it) => {
       if (it.kind !== 'praline') return;
       const n = game.save.pralines.length;
-      if (n % 5 === 0 && n < PRALINE_COUNT) this.text('Tatie Rose', `Déjà ${n} pralines retrouvées ! Il en reste ${PRALINE_COUNT - n} cachées en ville. Appelle-moi si tu veux un indice.`);
+      if (n % 5 === 0 && n < PRALINE_COUNT) this.text('Lulu', `${n} sachets du casse de 2009 retrouvés. Il en reste ${PRALINE_COUNT - n} planqués en ville. Appelle-moi si tu veux un tuyau.`);
     });
   }
 
@@ -301,21 +301,22 @@ export class Phone {
     const say = (t) => this.para(`« ${t} »`, 'ph-say');
     const hang = () => this.row('Raccrocher', '', '', () => this.back(), 'hang');
     switch (c.id) {
-      case 'tatie': {
+      case 'lulu': {
         const m = g.missions;
-        if (m.active) say(`Concentre-toi sur « ${m.active.def.title} », mon chéri, on parlera après !`);
+        if (m.active) say(`T’es sur « ${m.active.def.title} ». Raccroche et fais ton boulot.`);
         else if (m.index < MISSIONS.length) {
-          say(`Passe à la pâtisserie, j’ai besoin de toi pour « ${MISSIONS[m.index].title} ».`);
-          this.row('Itinéraire vers la pâtisserie', 'Le GPS vous y mène', '➤', () => { this.route(g.world.pois.tatie, 'Pâtisserie Tatie Rose'); this.close(); });
-        } else say('Tu as sauvé les pralines de Lyon. Viens goûter ma nouvelle tarte !');
+          say(`Passe au comptoir, j’ai un coup pour toi : « ${MISSIONS[m.index].title} ». Pas au téléphone.`);
+          this.row('Itinéraire vers le Comptoir du Palais', 'Le GPS vous y mène', '➤', () => { this.route(g.world.pois.comptoir, 'Le Comptoir du Palais'); this.close(); });
+        } else say('Le Baron au trou, toute la praline de Lyon passe par nous. Ramène-moi des boîtes.');
+        if (g.stock.count) say(`T’as ${g.stock.count} boîte${g.stock.count > 1 ? 's' : ''} sur toi ? Je te les prends à ${formatMoney(g.stock.price().each)} pièce, au comptoir.`);
         if (g.time - this.hintAt > 240) {
-          this.row('Demander un indice sur les pralines', 'Tatie a ses informateurs', '?', () => {
+          this.row('Demander un tuyau sur le butin de 2009', 'Lulu se souvient de ses planques', '?', () => {
             this.hintAt = g.time;
             const n = this.revealNear(2);
             this.close();
-            g.hud.toast(n ? `Tatie Rose : « On m’a parlé de ${n} praline(s) pas loin d’ici. » (marquées sur la minicarte)` : 'Tatie Rose : « Tu les as toutes trouvées ! »');
+            g.hud.toast(n ? `Lulu : « Il me semble qu’on avait planqué ${n} sachet(s) pas loin d’ici. » (marqués sur la minicarte)` : 'Lulu : « T’as tout retrouvé. Respect. »');
           });
-        } else say('Pour les indices, rappelle-moi un peu plus tard.');
+        } else say('Pour les planques, rappelle-moi plus tard. Ma mémoire, c’est plus ce que c’était.');
         break;
       }
       case 'taxi': {
@@ -333,9 +334,9 @@ export class Phone {
         for (const [id, name] of PLACES) if (g.world.pois[id]) go(g.world.pois[id], name);
         break;
       }
-      case 'gnafron': {
-        if (g.interior) { say('Je ne livre pas dans les salons. Sors dans la rue, gone.'); break; }
-        say('Gnafron, garage et dépannage ! Je te livre ce que tu veux, où tu veux, en deux minutes.');
+      case 'garage': {
+        if (g.interior) { say('Je ne livre pas dans les salons. Sors dans la rue.'); break; }
+        say('Sami, garage de Gerland. Je te livre ce que tu veux, où tu veux, en deux minutes. Les papiers, c’est en option.');
         for (const car of CARS) this.row(`Livrer ${car.label}`, 'Au coin de la rue, clés sur le contact', formatMoney(car.price), () => this.orderCar(car));
         const v = pl.vehicle || pl.lastVehicle;
         if (v && !v.isBoat && !v.dead && !v.removed && !v.police) this.row('Réparer ma dernière voiture', `${Math.round((100 * v.health) / v.maxHealth)} % · carrosserie, vitres, phares`, formatMoney(120), () => this.repair(v));
@@ -347,12 +348,12 @@ export class Phone {
         const price = 250 * w;
         say(`${w} étoile${w > 1 ? 's' : ''} ? Je connais le commissaire. Moyennant honoraires, je fais disparaître une étoile.`);
         this.row('Faire sauter une étoile', 'Paiement immédiat', formatMoney(price), () => {
-          if (g.money < price) { g.audio.fail(); g.hud.toast('Maître Guignol : « Revenez avec de quoi me payer. »'); return; }
+          if (g.money < price) { g.audio.fail(); g.hud.toast('Maître Berthier : « Revenez avec de quoi me payer. »'); return; }
           g.addMoney(-price);
           g.police.setWanted(w - 1);
           g.audio.pass();
           this.close();
-          g.hud.toast(`Maître Guignol : « C’est arrangé. » (−1 étoile, −${formatMoney(price)})`);
+          g.hud.toast(`Maître Berthier : « C’est arrangé. » (−1 étoile, −${formatMoney(price)})`);
         });
         break;
       }
@@ -388,7 +389,7 @@ export class Phone {
         say(rand.pick([
           'Allô ? Gaston, c’est pour vous. Ah non, c’est pour moi. Que voulez-vous, jeune homme ?',
           'Le thé est servi à 17 h précises. Mon piano attend un pianiste digne de ce nom.',
-          'On m’a dit que vous fréquentiez les Sucrerouge. J’espère que c’est faux.',
+          'On m’a dit que vous fréquentiez un certain Lulu. J’espère que c’est faux.',
         ]));
         const st = this.nearestShop((s) => s.def.id === 'haussmann');
         if (st) this.row('Itinéraire vers chez Madame', `${Math.round(dist(pl.x, pl.z, st.door.x, st.door.z))} m`, '➤', () => { this.route(st.door, 'Chez Madame de Bellecour'); this.close(); });
@@ -397,7 +398,7 @@ export class Phone {
       case 'police': {
         if (g.police.wanted > 0) { say('Vous vous dénoncez ? Inutile, nous sommes déjà à vos trousses. Clic.'); break; }
         say('Police secours, quelle est votre urgence ?');
-        this.row('Signaler un vol de pralines', 'Les Sucrerouge, encore eux', '', () => { this.close(); g.hud.toast('« Nous avons pris note. Une patrouille passera… un jour. »'); });
+        this.row('Signaler un vol de pralines', 'Vous ? Vraiment ?', '', () => { this.close(); g.hud.toast('« Encore une boutique Pralus ? Nous avons pris note. Une patrouille passera… un jour. »'); });
         this.row('Faire une blague au 17', 'Très mauvaise idée', '', () => {
           this.close();
           g.police.setWanted(1);
@@ -472,32 +473,32 @@ export class Phone {
 
   orderCar(car) {
     const g = this.game;
-    if (g.money < car.price) { g.audio.fail(); g.hud.toast('Gnafron : « Pas de sous, pas de voiture, gone. »'); return; }
+    if (g.money < car.price) { g.audio.fail(); g.hud.toast('Sami : « Pas de sous, pas de voiture. »'); return; }
     g.addMoney(-car.price);
     this.close();
-    g.hud.toast('Gnafron : « Je te l’amène, deux minutes. »');
+    g.hud.toast('Sami : « Je te l’amène, deux minutes. »');
     this.later(10, () => {
       const v = this.spawnNear(car.type, car.type === 'sportive' ? 0xe0559a : null);
-      if (!v) { g.addMoney(car.price); g.hud.toast('Gnafron : « Impossible de me garer près de toi, je te rembourse. »'); return; }
+      if (!v) { g.addMoney(car.price); g.hud.toast('Sami : « Impossible de me garer près de toi, je te rembourse. »'); return; }
       g.audio.horn();
       g.hud.waypoint = { x: v.x, z: v.z }; g.hud.wpRoute = null;
-      g.hud.toast(`Gnafron : « Elle t’attend au coin de la rue (${v.def.name.toLowerCase()}, marquée sur le GPS), les clés sont dessus. »`);
+      g.hud.toast(`Sami : « Elle t’attend au coin de la rue (${v.def.name.toLowerCase()}, marquée sur le GPS), les clés sont dessus. »`);
     });
   }
 
   repair(v) {
     const g = this.game;
-    if (g.money < 120) { g.audio.fail(); g.hud.toast('Gnafron : « 120 €, pas un de moins. »'); return; }
-    if (dist(g.player.x, g.player.z, v.x, v.z) > 30) { g.hud.toast('Gnafron : « Mets-toi à côté de ta voiture et rappelle-moi. »'); return; }
+    if (g.money < 120) { g.audio.fail(); g.hud.toast('Sami : « 120 €, pas un de moins. »'); return; }
+    if (dist(g.player.x, g.player.z, v.x, v.z) > 30) { g.hud.toast('Sami : « Mets-toi à côté de ta voiture et rappelle-moi. »'); return; }
     g.addMoney(-120);
     this.close();
-    g.hud.toast('Gnafron arrive avec sa caisse à outils…');
+    g.hud.toast('Sami arrive avec sa caisse à outils…');
     this.later(6, () => {
       if (v.dead || v.removed) return;
       v.health = v.maxHealth; v.burnTimer = 0;
       v.repairBody();
       g.audio.pass();
-      g.hud.toast('Gnafron : « Comme neuve ! Tu la ménages, cette fois ? »');
+      g.hud.toast('Sami : « Comme neuve ! Tu la ménages, cette fois ? »');
     });
   }
 
@@ -561,7 +562,8 @@ export class Phone {
     this.title('GPS', g.hud.waypoint ? `Itinéraire actif · ${Math.round(dist(pl.x, pl.z, g.hud.waypoint.x, g.hud.waypoint.z))} m` : 'Où voulez-vous aller ?');
     if (g.interior) this.para('Pas de signal GPS à l’intérieur… mais l’itinéraire vous attend dehors.');
     if (g.hud.waypoint) this.row('Effacer l’itinéraire', '', '✕', () => { g.hud.waypoint = null; g.hud.wpRoute = null; this.close(); g.hud.toast('Itinéraire effacé.'); });
-    if (g.missions.index < MISSIONS.length) this.row('Pâtisserie Tatie Rose', 'Missions', '♥', () => { this.route(g.world.pois.tatie, 'Pâtisserie Tatie Rose'); this.close(); });
+    if (g.missions.index < MISSIONS.length || g.stock.count) this.row('Le Comptoir du Palais', g.stock.count ? 'Missions, revente des pralines' : 'Missions', '♦', () => { this.route(g.world.pois.comptoir, 'Le Comptoir du Palais'); this.close(); });
+    if (g.world.pois.pralus) this.row('Pralus, 32 rue de Brest', 'Pralines roses, Praluline, caisse pleine', 'P', () => { this.route(g.world.pois.pralus, 'Pralus, rue de Brest'); this.close(); });
     const metro = (g.world.metroStations || []).flatMap((st) => st.entrances.map((e) => ({ ...e, name: `Métro ${st.name}` })));
     if (metro.length) {
       metro.sort((a, b) => dist(a.x, a.z, pl.x, pl.z) - dist(b.x, b.z, pl.x, pl.z));
@@ -839,8 +841,8 @@ export class Phone {
     const g = this.game;
     this.lastMoney = g.money;
     if (isNew) {
-      this.text('Tatie Rose', 'Mon chéri, les Sucrerouge ont volé toutes les pralines de Lyon ! Viens vite à la pâtisserie.', { label: 'Itinéraire vers la pâtisserie', act: () => this.route(g.world.pois.tatie, 'Pâtisserie Tatie Rose') });
+      this.text('Lulu', 'Alors, on est sorti ? Passe au Comptoir du Palais, j’ai du boulot pour toi. Du facile, du qui paie.', { label: 'Itinéraire vers le Comptoir du Palais', act: () => this.route(g.world.pois.comptoir, 'Le Comptoir du Palais') });
       this.later(40, () => this.text('Praline Mobile', 'Bienvenue ! Appuyez sur T pour sortir votre téléphone : appels, GPS, photos, petits boulots…'));
-    } else this.text('Léo (coloc)', 'T’es où ? Le frigo est vide et j’ai mangé ta part de tarte. Désolé.');
+    } else this.text('Lulu', g.stock.count ? `T’as encore ${g.stock.count} boîte${g.stock.count > 1 ? 's' : ''} sur les bras. Passe au comptoir avant qu’elles fondent.` : 'T’es où ? J’ai des acheteurs qui attendent.');
   }
 }

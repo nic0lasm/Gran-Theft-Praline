@@ -609,7 +609,7 @@ Object.assign(GOODS, {
 export const BRAND_GOODS = {
   mcdo: 'fastfood', starbucks: 'cafe', fnac: 'media', hm: 'clothes', monoprix: 'grocery', tourisme: 'listings',
   sephora: 'perfume', orange: 'phones', courir: 'shoes', bouchon: 'bouchon', boulange: 'bread', pharmacie: 'pharma',
-  tabac: 'press', fitness: 'gym', patisserie: 'bread', arsenal: 'guns', sucrerouge: 'chocolate', hopital: 'bank',
+  tabac: 'press', fitness: 'gym', comptoir: 'cafe', arsenal: 'guns', pralus: 'chocolate', hopital: 'bank',
   commissariat: 'bank', entrepot: 'grocery', planque: 'cafe', immeuble: 'listings',
 };
 export function brandWindow(g, ex, brandId, glow, x, y, w, h, rng, scale = 2) {
