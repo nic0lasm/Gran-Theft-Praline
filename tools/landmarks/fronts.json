@@ -1,0 +1,35 @@
+{
+  "_doc": "The fronts of place Bellecour baked from the photomesh (fronts.cjs). Square frame of tools/city/web_bellecour.py: C its middle, U west to east along its long axis, V north to south. Per side: `out` the way from the square to the front, `along` the axis along it, `from` how far out of the middle the rays that find it start (past the pavilions and kiosks), `real` the stretches of real front photographed (along that axis, metres), `game` the side of the game's square (its wall plane and the way out of the walls), `pieces` which real stretch goes on which stretch of the game's front (game: along x or z; real: along the side's axis). A game stretch longer than its real one repeats part of it (the east and west fronts are one design, bay after bay) rather than stretch it more than a tenth.",
+  "square": { "C": [-112.6, 596.8], "U": [0.971, 0.239], "V": [-0.239, 0.971] },
+  "sides": {
+    "E": {
+      "out": "U", "along": "V", "from": 140, "real": [[-68, 49]],
+      "game": { "axis": "z", "plane": 88, "n": [-1, 0] },
+      "pieces": [
+        { "block": "E1", "game": [299, 379], "real": [-68, 12] },
+        { "block": "E2", "game": [398, 493], "real": [-47, 48] }
+      ]
+    },
+    "W": {
+      "out": "-U", "along": "V", "from": 110, "real": [[-100, 13]],
+      "game": { "axis": "z", "plane": -267.5, "n": [1, 0] },
+      "pieces": [
+        { "block": "W1", "game": [299, 379], "real": [-67, 13] },
+        { "block": "W2", "game": [398, 493], "real": [-100, -5] }
+      ]
+    },
+    "S": {
+      "out": "V", "along": "U", "from": 80, "real": [[-151, -78], [-72, -9], [-3, 140]],
+      "game": { "axis": "x", "plane": 514.05, "n": [0, -1] },
+      "pieces": [
+        { "block": "S1", "game": [-284.5, -249.1], "real": [-151, -112] },
+        { "block": "S1", "game": [-249.1, -193.5], "real": [-140, -78] },
+        { "block": "S2", "game": [-176.5, -136], "real": [-72, -35] },
+        { "block": "S2", "game": [-136, -103.5], "real": [-39, -9] },
+        { "block": "S3", "game": [-84.5, -5.7], "real": [-3, 69] },
+        { "block": "S3", "game": [-5.7, 44.5], "real": [40, 86] },
+        { "block": "S3", "game": [44.5, 96.5], "real": [92, 140] }
+      ]
+    }
+  }
+}

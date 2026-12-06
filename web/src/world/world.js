@@ -31,7 +31,7 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
-import { BAKED, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear, frontNear, frontHeight } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -257,7 +257,7 @@ export class World {
     this.buildingMesh = batch.build(this.materials);
     // Near the camera the game's own upper floors and roofs, further out
     // the photographed blocks (sliceBlocks.js).
-    if (BAKED.size) {
+    if (PHOTOS) {
       for (const i of [1, 2, 3, 4]) fadeNear(this.materials[i], 'near');
       this.buildingMesh.customDepthMaterial = fadeDepth('near');
     }
@@ -370,6 +370,8 @@ export class World {
     });
     this.blocks = [];
     const put = (bx0, bz0, bx1, bz1, h, inf, unit) => {
+      // (the south side of the square: its real eaves, fronts.cjs)
+      h = frontHeight(bz0, bx0, bx1) ?? h;
       batch.addBox(bx0, bz0, bx1, bz1, h, inf);
       g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
       this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf, unit });
@@ -674,11 +676,17 @@ export class World {
     const walls = [];
     for (const b of this.blocks) {
       const tint = wallTint(b.info), seg = (l) => [{ s0: 0, s1: l, top: b.h }];
+      // (on the square's photographed fronts the reliefs give way to the
+      // pictures further out: sliceBlocks.js)
+      const inf = (nx, nz, plane, a0, a1) => {
+        const near = frontNear(nx, nz, plane, a0, a1);
+        return near ? { ...b.info, near } : b.info;
+      };
       walls.push(
-        { x0: b.x0, z0: b.z1, nx: 0, nz: 1, segs: seg(b.x1 - b.x0), info: b.info, tint },
-        { x0: b.x1, z0: b.z0, nx: 0, nz: -1, segs: seg(b.x1 - b.x0), info: b.info, tint },
-        { x0: b.x1, z0: b.z1, nx: 1, nz: 0, segs: seg(b.z1 - b.z0), info: b.info, tint },
-        { x0: b.x0, z0: b.z0, nx: -1, nz: 0, segs: seg(b.z1 - b.z0), info: b.info, tint },
+        { x0: b.x0, z0: b.z1, nx: 0, nz: 1, segs: seg(b.x1 - b.x0), info: inf(0, 1, b.z1, b.x0, b.x1), tint },
+        { x0: b.x1, z0: b.z0, nx: 0, nz: -1, segs: seg(b.x1 - b.x0), info: inf(0, -1, b.z0, b.x0, b.x1), tint },
+        { x0: b.x1, z0: b.z1, nx: 1, nz: 0, segs: seg(b.z1 - b.z0), info: inf(1, 0, b.x1, b.z0, b.z1), tint },
+        { x0: b.x0, z0: b.z0, nx: -1, nz: 0, segs: seg(b.z1 - b.z0), info: inf(-1, 0, b.x0, b.z0, b.z1), tint },
       );
     }
     const edges = (this.glbBottoms || []).filter((e) => !e.info.landmark);

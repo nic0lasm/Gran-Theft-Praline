@@ -23,6 +23,13 @@
 // compressed on the GPU, and meshopt geometry; the Basis transcoder is
 // served with the game (public/basis/), never from a CDN.
 //
+// The fronts of place Bellecour come the same way (tools/landmarks/
+// fronts.cjs, bellecourBaked.json): the real ones, photographed above the
+// ground floor and laid on the game's square, which is the real one's size
+// but not its blocks. There the game's painted fronts stay behind the
+// pictures (a few centimetres in, against holes); the window reliefs and
+// balconies give way to them further out (frontNear).
+//
 // ?sansilots: none of it (the slice as before, for comparison).
 
 import * as THREE from 'three';
@@ -30,16 +37,21 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
+import bellecour from './bellecourBaked.json';
 import { ROOM_FX } from './windowRooms.js';
 
 const FILES = import.meta.glob('../../../assets/geo/processed/tranche/*.glb', { query: '?url', import: 'default', eager: true });
-const urlOf = (id) => Object.entries(FILES).find(([k]) => k.endsWith(`/${id}.glb`))?.[1];
+const FRONTS = import.meta.glob('../../../assets/geo/processed/bellecour/*.glb', { query: '?url', import: 'default', eager: true });
+const urlIn = (files, id) => Object.entries(files).find(([k]) => k.endsWith(`/${id}.glb`))?.[1];
 
-// tools/city frame -> slice frame (x - 166.55, z - 36.35).
+// tools/city frame -> slice frame (x - 166.55, z - 36.35); the square's
+// fronts are baked in the game's frame.
 const SLICE = { x: -166.55, z: -36.35 };
 
 const off = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sansilots');
-const blocks = off ? [] : plan.blocks.filter((b) => urlOf(b.id));
+const sliceList = off ? [] : plan.blocks.filter((b) => urlIn(FILES, b.id)).map((b) => ({ ...b, url: urlIn(FILES, b.id), at: SLICE }));
+const frontList = off ? [] : bellecour.blocks.filter((b) => urlIn(FRONTS, b.id)).map((b) => ({ ...b, buildings: [], url: urlIn(FRONTS, b.id), at: { x: 0, z: 0 } }));
+const blocks = [...sliceList, ...frontList];
 
 // Buildings of the baked blocks (the number of their block, from 1), and the
 // street walls they photographed.
@@ -47,6 +59,26 @@ const blockOf = new Map();
 blocks.forEach((b, i) => { for (const n of b.buildings) blockOf.set(n, i + 1); });
 export const BAKED = new Set(blockOf.keys());
 export const bakedBlock = (name) => blockOf.get(name) || 0;
+// Whether anything is photographed (the game's materials then fade).
+export const PHOTOS = blocks.length > 0;
+
+// The block (its number, from 1) of the square's photographed front a face
+// of a game building stands on: outward normal (nx, nz), its plane (x or z)
+// and its stretch [a0, a1] along it; 0 if none.
+export function frontNear(nx, nz, plane, a0, a1) {
+  for (let i = sliceList.length; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (Math.abs(nx - b.n[0]) > 0.01 || Math.abs(nz - b.n[1]) > 0.01 || Math.abs(plane - b.plane) > 0.2) continue;
+    if (b.pieces.some((p) => Math.min(a1, p.a1) - Math.max(a0, p.a0) > 0.5 * Math.min(a1 - a0, p.a1 - p.a0))) return i + 1;
+  }
+  return 0;
+}
+// The real eaves the south side of the square takes (fronts.cjs), for the
+// game building whose front on plane z spans [x0, x1]; null if none.
+export function frontHeight(plane, x0, x1) {
+  const h = bellecour.heights.find((q) => Math.abs(q.plane - plane) < 0.2 && Math.abs(q.a0 - x0) < 0.05 && Math.abs(q.a1 - x1) < 0.05);
+  return h ? h.h : null;
+}
 const wallsOf = new Map();
 for (const [name, x0, z0, x1, z1, back = 0] of plan.walls) {
   if (!BAKED.has(name)) continue;
@@ -182,13 +214,12 @@ export async function buildSliceBlocks(world, wait = 20000) {
   const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const group = new THREE.Group();
   group.name = 'sliceBlocks';
-  group.position.set(SLICE.x, 0, SLICE.z);
-  group.updateMatrixWorld(true);
   world.scene.add(group);
   const meshes = [];
   const one = async (b, i) => {
-    const gltf = await loader.loadAsync(urlOf(b.id));
+    const gltf = await loader.loadAsync(b.url);
     gltf.scene.name = b.id;
+    gltf.scene.position.set(b.at.x, 0, b.at.z);
     const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
     world.nightMaterials.push(winMat);
     gltf.scene.traverse((m) => {

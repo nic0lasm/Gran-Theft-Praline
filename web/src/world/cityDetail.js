@@ -9,7 +9,7 @@ import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { addGlbDetail } from './glbDetail.js';
-import { fadeNear, fadeDepth } from './sliceBlocks.js';
+import { fadeNear, fadeDepth, frontNear } from './sliceBlocks.js';
 import { addStacks, addBlindWalls } from './roofs.js';
 import { laneLines, stopSpan } from './bellecourLanes.js';
 
@@ -166,6 +166,7 @@ export function buildFacadeDetail(world) {
           else acc.box(Math.min(o0, o1), y0, p0, Math.max(o0, o1), y1, p1, col);
         };
         const ext = (e) => [r0 - (r0 <= sd.a0 + 0.01 ? e : 0), r1 + (r1 >= sd.a1 - 0.01 ? e : 0)];
+        stone.near = iron.near = 0;
         // Roof cornice: a deep moulding and a thinner cap.
         let [p0, p1] = ext(0.45);
         slab(stone, p0, p1, 0.45, b.h - 0.5, b.h - 0.12, tint);
@@ -177,6 +178,9 @@ export function buildFacadeDetail(world) {
         // Balconies: the noble floor (and every fourth floor) on stone
         // facades, as painted on the texture behind.
         if (b.info.style === 1) continue;
+        // (on the square's photographed fronts they give way to the
+        // pictures further out: sliceBlocks.js)
+        stone.near = iron.near = frontNear(sd.n[0], sd.n[1], sd.c, sd.a0, sd.a1);
         for (let k = 0; ; k++) {
           const isBal = b.info.style === 2 ? k % 4 === 0 : k % 4 === 0 || k % 4 === 3;
           const base = GROUND_H + k * FLOOR_H + (b.info.style === 2 ? 0.58 : 0.7);
@@ -202,6 +206,7 @@ export function buildFacadeDetail(world) {
         }
       }
     }
+    stone.near = iron.near = 0;
     // Chimney stacks along the ridge, a cap and two pots each.
     const rng = makeRng(Math.floor(b.x1 * 31 + b.z1 * 17));
     const alongX = b.ridgeAlongX ?? b.x1 - b.x0 >= b.z1 - b.z0;

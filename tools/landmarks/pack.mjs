@@ -23,7 +23,7 @@ const HERE = import.meta.dirname;
 const IN = path.resolve(args.in || path.join(HERE, 'out/tranche'));
 const OUT = path.resolve(args.out || path.join(HERE, '../../assets/geo/processed/tranche'));
 const quality = Number(args.quality) || 200;
-const only = args.only ? new Set(args.only.split(',').map((s) => `ilot-${s.padStart(2, '0')}.glb`)) : null;
+const only = args.only ? new Set(args.only.split(',').map((s) => (/^\d+$/.test(s) ? `ilot-${s.padStart(2, '0')}.glb` : `${s}.glb`))) : null;
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

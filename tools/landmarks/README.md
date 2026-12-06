@@ -122,3 +122,39 @@ The stone colours of the plan (`tints`) are kept for tuning; the game does
 not use them. `blocks.cjs` also writes per-wall measures to the block's json
 (`metrics`: run, length, cover, lumps, windows per 100 m², wall ends) for
 tuning.
+
+## The fronts of place Bellecour
+
+The game's square is Bellecour's real size, but it does not stand where
+the real one does and its blocks are the game's own. So its fronts are not
+cut out of the photomesh where they stand: each real side of the square is
+photographed whole and laid on the matching side of the game's square.
+
+```sh
+# 1. photomesh tiles around the square (branch feat/web-next, tools/photomesh)
+node select.mjs --name bellecour --bbox -360,390,140,880
+node reproject.mjs --name bellecour
+# 2. the game's buildings, then the bake
+(cd web && npx vite --port 5173)
+node dump-slice.cjs                        # also writes the square's boxes
+node fronts.cjs --tiles <…>/photomesh/bellecour/tiles --zone <lyon-reel/bellecour>   # -> out/bellecour
+node pack.mjs --in out/bellecour --out ../../assets/geo/processed/bellecour
+```
+
+`fronts.cjs` finds each real side in the survey of the zone (`--zone`: the
+`batiments.json`, `mnt.f32` of tools/city/web_export.py): rays from the
+square meet the first wall, a line is fitted through what they hit. That
+line is baked like a block of the slice (`blocks.js`: street views from the
+top of the ground floor up, windows, poor walls). Then `fronts.json` says
+which real stretch (along the square's axes, as in
+tools/city/web_bellecour.py) goes on which stretch of the game's front: at
+its real size, or at most a tenth wider or narrower. Where the game's front
+is longer than the real one, part of it is laid twice (the east and west
+fronts are one design, bay after bay). The east and west pictures are
+scaled up or down to the game's eaves (21.2 m); the south buildings of the
+game take their real eaves instead (`heights` in the plan). The pictures
+stop under the game's cornice, but for what stands on the wall line (the
+balustrades of the east and west fronts), and stand a few centimetres out
+of the game's painted fronts, which show only where the photomesh has a
+hole. The plan goes to `web/src/world/bellecourBaked.json`; the game loads
+the GLBs with the slice's blocks (`sliceBlocks.js`).
