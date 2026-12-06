@@ -418,6 +418,9 @@ export class Player {
     const strafe = aiming || photo || this.shotT > 0;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
+    // stepMotion only sets the velocity: the body still has to travel.
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
     // Jump.
     if (input.hit('Space') && this.y <= 0.001) {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
