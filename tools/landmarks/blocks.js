@@ -18,7 +18,8 @@ const MAX = 4096;
 function pack(rects) {
   const area = rects.reduce((s, r) => s + (r.w + 4) * (r.h + 4), 0);
   for (let f = Math.min(1, Math.sqrt((MAX * MAX * 0.8) / area)); ; f *= 0.9) {
-    const W = Math.min(MAX, Math.max(...rects.map((r) => Math.ceil(r.w * f) + 4), 2 ** Math.ceil(Math.log2(Math.sqrt(area) * f))));
+    // (sides in multiples of four: the GPU's compressed blocks, pack.mjs)
+    const W = Math.ceil(Math.min(MAX, Math.max(...rects.map((r) => Math.ceil(r.w * f) + 4), 2 ** Math.ceil(Math.log2(Math.sqrt(area) * f)))) / 4) * 4;
     let x = 0, y = 0, shelf = 0;
     const at = [];
     for (const r of [...rects].sort((a, b) => b.h - a.h)) {
@@ -368,7 +369,7 @@ window.bakeBlock = async (B, views, tiles, P) => {
     if (!v.side) return;
     const g = shots[i].g, pxh = v.h / v.ph;
     for (let j = 0; j < g.ny; j++) {
-      if (v.origin.y + v.h / 2 - (j + 0.5) * g.s * pxh > P.minY + P.treeTop) continue;
+      if (v.origin.y + v.h / 2 - (j + 0.5) * g.s * pxh > P.minY + (v.treeTop ?? P.treeTop)) continue;
       for (let i2 = 0; i2 < g.nx; i2++) { const k = j * g.nx + i2; if (g.grid[k] < v.wallD - P.treeCut) g.grid[k] = v.wallD; }
     }
   });

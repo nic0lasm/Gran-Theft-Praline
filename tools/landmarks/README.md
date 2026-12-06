@@ -67,28 +67,47 @@ a church stay the game's own). It is read at bake time and not copied.
 - `hide`: IGN (B_) and survey (S_) buildings of the slice that the landmark
   replaces in the game (web/src/world/landmarks.js).
 
-## The ordinary buildings of the slice (blocks)
+## The ordinary buildings of the Presqu'île (blocks)
 
 The same pictures make the upper floors of every block (îlot) of the
-République slice. The ground floor stays the game's own: its real shops,
-doors, house numbers and plinths are placed on the game's walls, so the
-photomesh starts at the top of it (`GROUND_H`, 4.2 m) on a level edge.
+Presqu'île, from the Cordeliers to Ainay, place Bellecour's fronts
+included: the game's buildings stand where the real ones do, so each block
+is cut out of the photomesh where it stands. The ground floor stays the
+game's own: its real shops, doors, house numbers and plinths are placed on
+the game's walls, so the photomesh starts at the top of it (`GROUND_H`,
+4.2 m above the real ground in front of the block) on a level edge.
 
 ```sh
+# 1. photomesh tiles of the zone (branch feat/web-next, tools/photomesh; ~7 GB, scratch only)
+node select.mjs --name zone --bbox -540,-390,430,880
+node reproject.mjs --name zone
+# 2. the game's buildings, then the bake
 (cd web && npx vite --port 5173)   # the game's dev server
 node dump-slice.cjs                # walls and footprints as the game builds them
-node blocks.cjs --tiles <…>/photomesh/tranche/tiles [--only 23,25]   # -> out/tranche
-node pack.mjs                      # -> assets/geo/processed/tranche (KTX2 + meshopt)
+node blocks.cjs --tiles <…>/photomesh/zone/tiles --zone <presqu-ile>   # -> out/presquile [--only 23,25] [--resume 1]
+node pack.mjs                      # -> assets/geo/processed/presquile (KTX2 + meshopt)
 ```
 
 `pack.mjs` needs the dependencies of `package.json` here (the same as
 tools/photomesh on feat/web-next: gltf-transform, ktx2-encoder, meshoptimizer,
-sharp).
+sharp). `--zone` is the Presqu'île export of tools/city/web_export.py
+(`mnt.f32`, `sol.png`); `--resume` skips the blocks already in the output
+folder.
 
-`dump-slice.cjs` reads, in the running game, every building of the slice with
+`dump-slice.cjs` reads, in the running game, every building of the zone with
 its footprint, its block (connected building cells of the game's grid) and
 its wall feet with what lies 1 m out of each (another building, a street or a
-courtyard). `blocks.cjs` merges the street walls of a block into straight
+courtyard). Where the game takes a wall for a courtyard's (far from any
+carriageway) but the road survey (`sol.png`) has a square, a pedestrian
+street or a park in front of it, it is a front too (the fronts of place
+Bellecour). Blocks wider than 117 m are baked in pieces of whole buildings
+(`CHUNK`, 90 m cells of their centres), so that no atlas has to shrink its
+pictures. Each piece is cut at the top of the game's ground floor above the
+real ground in front of it (`mnt.f32`, median 3 m out of its fronts) and
+moved down by that much in the game (plan `y`, the game's ground is level);
+before squares, lawns and parks the tall trees in front of the fronts go on
+the walls up to 30 m instead of 10. `blocks.cjs` merges the street walls of
+a block into straight
 runs, photographs each run square on from the street and the block from
 above, and `blocks.js` turns the pictures into one mesh over one texture
 atlas per block. Below `GROUND_H` + 0.4 m each column of a street view comes
@@ -107,10 +126,10 @@ where to put the shaded wall it keeps behind the pictures, against holes.
 The page is reloaded every dozen blocks (the browser's image memory would
 run out after some sixty). `pack.mjs` turns the atlas into KTX2
 (ETC1S, compressed on the GPU too) and compresses the geometry (meshopt).
-The plan (blocks, the colour of each building's stone just above the
-ground floor, and the street walls whose upper floors the photomesh draws)
-goes to `web/src/world/sliceBaked.json` for the game (`sliceBlocks.js`).
-Party walls and courtyards stay procedural.
+The plan (blocks with their box and ground, the colour of each building's
+stone just above the ground floor, and the street walls whose upper floors
+the photomesh draws) goes to `web/src/world/sliceBaked.json` for the game
+(`sliceBlocks.js`). Party walls and courtyards stay procedural.
 
 Flown, not walked, the photomesh is soft seen from the pavement, and no
 measure of a wall in the pictures (cover, lumps, windows found) tells the
@@ -118,43 +137,11 @@ fronts that run from the ones that hold. So the game keeps its own detailed
 buildings near the camera and hands each block over to its photograph, as
 a whole, once the block's nearest point is some 50 m away (`NEAR` in
 `sliceBlocks.js`), through a dithered crossfade of a fraction of a second.
-The stone colours of the plan (`tints`) are kept for tuning; the game does
-not use them. `blocks.cjs` also writes per-wall measures to the block's json
+Seen from afar the game's ground floor under a photographed block takes the
+stone colour of the plan (`tints`), so the photographed front and the
+painted ground floor meet without a seam; up close it is the game's own
+colour again, like the floors above it. Only the blocks within a few
+hundred metres of the camera are loaded (`LOAD_R`, `DROP_R`). `blocks.cjs`
+also writes per-wall measures to the block's json
 (`metrics`: run, length, cover, lumps, windows per 100 m², wall ends) for
 tuning.
-
-## The fronts of place Bellecour
-
-The game's square is Bellecour's real size, but it does not stand where
-the real one does and its blocks are the game's own. So its fronts are not
-cut out of the photomesh where they stand: each real side of the square is
-photographed whole and laid on the matching side of the game's square.
-
-```sh
-# 1. photomesh tiles around the square (branch feat/web-next, tools/photomesh)
-node select.mjs --name bellecour --bbox -360,390,140,880
-node reproject.mjs --name bellecour
-# 2. the game's buildings, then the bake
-(cd web && npx vite --port 5173)
-node dump-slice.cjs                        # also writes the square's boxes
-node fronts.cjs --tiles <…>/photomesh/bellecour/tiles --zone <lyon-reel/bellecour>   # -> out/bellecour
-node pack.mjs --in out/bellecour --out ../../assets/geo/processed/bellecour
-```
-
-`fronts.cjs` finds each real side in the survey of the zone (`--zone`: the
-`batiments.json`, `mnt.f32` of tools/city/web_export.py): rays from the
-square meet the first wall, a line is fitted through what they hit. That
-line is baked like a block of the slice (`blocks.js`: street views from the
-top of the ground floor up, windows, poor walls). Then `fronts.json` says
-which real stretch (along the square's axes, as in
-tools/city/web_bellecour.py) goes on which stretch of the game's front: at
-its real size, or at most a tenth wider or narrower. Where the game's front
-is longer than the real one, part of it is laid twice (the east and west
-fronts are one design, bay after bay). The east and west pictures are
-scaled up or down to the game's eaves (21.2 m); the south buildings of the
-game take their real eaves instead (`heights` in the plan). The pictures
-stop under the game's cornice, but for what stands on the wall line (the
-balustrades of the east and west fronts), and stand a few centimetres out
-of the game's painted fronts, which show only where the photomesh has a
-hole. The plan goes to `web/src/world/bellecourBaked.json`; the game loads
-the GLBs with the slice's blocks (`sliceBlocks.js`).

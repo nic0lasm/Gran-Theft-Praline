@@ -1,7 +1,7 @@
-// The ordinary buildings of the République slice above their ground floor,
-// from the Métropole de Lyon 2023 photomesh (Licence Ouverte 2.0), baked
-// block by block by tools/landmarks/blocks.cjs: real fronts, cornices,
-// balconies, mansards and roofs.
+// The ordinary buildings of the Presqu'île above their ground floor, from
+// the Métropole de Lyon 2023 photomesh (Licence Ouverte 2.0), baked block
+// by block by tools/landmarks/blocks.cjs where they stand: real fronts,
+// cornices, balconies, mansards and roofs, place Bellecour's included.
 //
 // The photomesh was flown, not walked: seen from the pavement its fronts
 // are soft and run in places. So the game keeps its own buildings near the
@@ -13,7 +13,13 @@
 // well, the roofs, dormers, stacks and the reliefs on them) fade out as the
 // photographed ones fade in. Ground floors stay the game's everywhere, and
 // so do the walls the photomesh missed (narrow streets, trees, glass: left
-// out of the plan by the bake) and the party and courtyard walls.
+// out of the plan by the bake) and the party and courtyard walls. Seen
+// from afar, a ground floor under a photograph takes the colour of the
+// stone photographed above it (groundFar), so the two meet without a seam.
+//
+// The blocks stream in and out round the camera (LOAD_R, DROP_R): only
+// those within a few hundred metres are in memory, the rest of the city is
+// the game's own until it comes near.
 //
 // At night the windows found in the photographs (the GLB's "fenetres"
 // mesh: a quad on each, its level k, lamp and corner in its colour) light
@@ -23,34 +29,20 @@
 // compressed on the GPU, and meshopt geometry; the Basis transcoder is
 // served with the game (public/basis/), never from a CDN.
 //
-// The fronts of place Bellecour (tools/landmarks/fronts.cjs,
-// bellecourBaked.json) were baked for the square where the game had it,
-// before it stood in its real place: left out until they are baked again in
-// the real frame (FRONTS_ON).
-//
-// ?sansilots: none of it (the slice as before, for comparison).
+// ?sansilots: none of it (the game's own buildings everywhere, for comparison).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
-import bellecour from './bellecourBaked.json';
 import { ROOM_FX } from './windowRooms.js';
 
-const FILES = import.meta.glob('../../../assets/geo/processed/tranche/*.glb', { query: '?url', import: 'default', eager: true });
-const FRONTS = import.meta.glob('../../../assets/geo/processed/bellecour/*.glb', { query: '?url', import: 'default', eager: true });
+const FILES = import.meta.glob('../../../assets/geo/processed/presquile/*.glb', { query: '?url', import: 'default', eager: true });
 const urlIn = (files, id) => Object.entries(files).find(([k]) => k.endsWith(`/${id}.glb`))?.[1];
 
-// tools/city frame -> slice frame (x - 166.55, z - 36.35); the square's
-// fronts are baked in the game's frame.
-const SLICE = { x: -166.55, z: -36.35 };
-
 const off = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sansilots');
-const sliceList = off ? [] : plan.blocks.filter((b) => urlIn(FILES, b.id)).map((b) => ({ ...b, url: urlIn(FILES, b.id), at: SLICE }));
-const FRONTS_ON = false;
-const frontList = off || !FRONTS_ON ? [] : bellecour.blocks.filter((b) => urlIn(FRONTS, b.id)).map((b) => ({ ...b, buildings: [], url: urlIn(FRONTS, b.id), at: { x: 0, z: 0 } }));
-const blocks = [...sliceList, ...frontList];
+const blocks = off ? [] : plan.blocks.filter((b) => urlIn(FILES, b.id)).map((b) => ({ ...b, url: urlIn(FILES, b.id) }));
 
 // Buildings of the baked blocks (the number of their block, from 1), and the
 // street walls they photographed.
@@ -61,22 +53,12 @@ export const bakedBlock = (name) => blockOf.get(name) || 0;
 // Whether anything is photographed (the game's materials then fade).
 export const PHOTOS = blocks.length > 0;
 
-// The block (its number, from 1) of the square's photographed front a face
-// of a game building stands on: outward normal (nx, nz), its plane (x or z)
-// and its stretch [a0, a1] along it; 0 if none.
-export function frontNear(nx, nz, plane, a0, a1) {
-  for (let i = sliceList.length; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (Math.abs(nx - b.n[0]) > 0.01 || Math.abs(nz - b.n[1]) > 0.01 || Math.abs(plane - b.plane) > 0.2) continue;
-    if (b.pieces.some((p) => Math.min(a1, p.a1) - Math.max(a0, p.a0) > 0.5 * Math.min(a1 - a0, p.a1 - p.a0))) return i + 1;
-  }
-  return 0;
-}
-// The real eaves the south side of the square takes (fronts.cjs), for the
-// game building whose front on plane z spans [x0, x1]; null if none.
-export function frontHeight(plane, x0, x1) {
-  const h = bellecour.heights.find((q) => Math.abs(q.plane - plane) < 0.2 && Math.abs(q.a0 - x0) < 0.05 && Math.abs(q.a1 - x1) < 0.05);
-  return h ? h.h : null;
+// The colour of the stone photographed just above the ground floor of a
+// baked building (linear), or null.
+export function photoTint(name) {
+  const t = plan.tints[name];
+  if (!t || !blockOf.has(name)) return null;
+  return t.map((c) => new THREE.Color().setRGB(c / 255, 0, 0, THREE.SRGBColorSpace).r);
 }
 const wallsOf = new Map();
 for (const [name, x0, z0, x1, z1, back = 0] of plan.walls) {
@@ -110,22 +92,42 @@ export function bakedWall(name, tri, n) {
 // whose nearest point is within NEAR_AT metres of the camera is the game's,
 // beyond FAR_AT the photograph's, in between it stays what it was (no
 // flicker on a line); the switch is a crossfade of FADE_T seconds. NEAR.fade:
-// 0 (the game's) to 1 (the photograph's), per block; updateNear every frame
-// (dt left out: at once).
+// 0 (the game's) to 1 (the photograph's), per block, also in a one-row
+// texture for the shaders (NEAR.tex: a uniform array would not hold the
+// blocks of the whole Presqu'île on every GPU); updateNear every frame (dt
+// left out: at once).
 const NEAR_AT = 42, FAR_AT = 52, FADE_T = 0.6;
 const N = Math.max(1, blocks.length);
-export const NEAR = { fade: { value: new Float32Array(N) } };
+const fadeBytes = new Uint8Array(N);
+const fadeTex = new THREE.DataTexture(fadeBytes, N, 1, THREE.RedFormat, THREE.UnsignedByteType);
+fadeTex.minFilter = fadeTex.magFilter = THREE.NearestFilter;
+fadeTex.generateMipmaps = false;
+fadeTex.needsUpdate = true;
+export const NEAR = { fade: { value: new Float32Array(N) }, tex: { value: fadeTex } };
 const boxes = [], far = new Uint8Array(N);
+let stream = null; // (buildSliceBlocks)
 export function updateNear(pos, dt = Infinity) {
   const f = NEAR.fade.value, step = dt / FADE_T;
-  for (let i = 0; i < boxes.length; i++) {
+  let changed = false;
+  for (let i = 0; i < N; i++) {
     const b = boxes[i];
-    if (!b) continue;
+    if (!b) {
+      far[i] = 0;
+      if (f[i] !== 0) { f[i] = 0; fadeBytes[i] = 0; changed = true; }
+      continue;
+    }
     const d = b.distanceToPoint(pos);
     if (d > FAR_AT) far[i] = 1;
     else if (d < NEAR_AT) far[i] = 0;
-    f[i] = far[i] ? Math.min(1, f[i] + step) : Math.max(0, f[i] - step);
+    const v = far[i] ? Math.min(1, f[i] + step) : Math.max(0, f[i] - step);
+    if (v !== f[i]) {
+      f[i] = v;
+      const byte = Math.round(v * 255);
+      if (byte !== fadeBytes[i]) { fadeBytes[i] = byte; changed = true; }
+    }
   }
+  if (changed) fadeTex.needsUpdate = true;
+  if (stream) stream.update(pos, dt);
 }
 
 // The crossfade on a material: 'near' drops the fragments of the parts of a
@@ -140,7 +142,7 @@ export function fadeNear(mat, mode, i = 0) {
   const index = { value: i };
   mat.onBeforeCompile = function (shader, renderer) {
     if (prev) prev.call(this, shader, renderer);
-    shader.uniforms.uNearFade = NEAR.fade;
+    shader.uniforms.uNearTex = NEAR.tex;
     shader.uniforms.uNearI = index;
     const near = mode === 'near';
     if (near) {
@@ -148,10 +150,10 @@ export function fadeNear(mat, mode, i = 0) {
         .replace('void main() {', 'attribute float aNear;\nvarying float vNear;\nvoid main() {\n  vNear = aNear;');
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform float uNearFade[${N}];\nuniform int uNearI;\n${near ? 'varying float vNear;\n' : ''}void main() {
+      .replace('void main() {', `uniform sampler2D uNearTex;\nuniform int uNearI;\n${near ? 'varying float vNear;\n' : ''}void main() {
         {
           float nd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && uNearFade[nb] > nd) discard;' : 'if (uNearFade[uNearI] <= nd) discard;'}
+          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && texelFetch(uNearTex, ivec2(nb, 0), 0).r > nd) discard;' : 'if (texelFetch(uNearTex, ivec2(uNearI, 0), 0).r <= nd) discard;'}
         }`);
   };
   mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + `|near-${mode}`; };
@@ -203,10 +205,37 @@ function windowMaterial() {
   return mat;
 }
 
-// Each block joins the city as soon as it has loaded, and the world waits for
-// them at most `wait` ms: a block that fails (no texture decoder where a page
-// forbids its workers, a missing file) leaves the game's own buildings there.
-export async function buildSliceBlocks(world, wait = 20000) {
+// A ground floor under a photographed block, seen from afar, takes the
+// colour of the stone photographed above it: its vertex colour moves from
+// the game's (color) to aFar as the block fades to its photograph (aNear:
+// its block). For the materials of the game's ground floors.
+export function groundFar(mat) {
+  const prev = mat.onBeforeCompile, prevSrc = prev ? prev.toString() : '';
+  const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  mat.onBeforeCompile = function (shader, renderer) {
+    if (prev) prev.call(this, shader, renderer);
+    shader.uniforms.uNearTex = NEAR.tex;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'attribute float aNear;\nattribute vec3 aFar;\nuniform sampler2D uNearTex;\nvoid main() {')
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        {
+          int nb = int(aNear + 0.5) - 1;
+          if (nb >= 0) vColor.rgb = mix(vColor.rgb, aFar, texelFetch(uNearTex, ivec2(nb, 0), 0).r);
+        }`);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + '|ground-far'; };
+  mat.needsUpdate = true;
+  return mat;
+}
+
+// The blocks within LOAD_R metres of the camera (nearest point of their
+// footprint) are loaded, nearest first, a few at a time; beyond DROP_R they
+// are let go (geometry, textures). A block that fails to load (no texture
+// decoder where a page forbids its workers, a missing file) leaves the
+// game's own buildings there. The world waits at most `wait` ms for the
+// blocks round `from` (the start).
+const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3;
+export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }) {
   if (!blocks.length) return { group: null, meshes: [] };
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   if (world.renderer) ktx2.detectSupport(world.renderer);
@@ -215,36 +244,101 @@ export async function buildSliceBlocks(world, wait = 20000) {
   group.name = 'sliceBlocks';
   world.scene.add(group);
   const meshes = [];
-  const one = async (b, i) => {
-    const gltf = await loader.loadAsync(b.url);
-    gltf.scene.name = b.id;
-    gltf.scene.position.set(b.at.x, 0, b.at.z);
-    const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
-    world.nightMaterials.push(winMat);
-    gltf.scene.traverse((m) => {
-      if (!m.isMesh) return;
-      if (m.name === 'fenetres' || m.material.name === 'fenetres') {
-        m.material = winMat;
-        m.renderOrder = 2;
-        return;
-      }
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.customDepthMaterial = depth;
-      const mat = fadeNear(m.material, 'far', i);
-      mat.roughness = 0.92;
-      mat.metalness = 0;
-      if (mat.map) mat.map.anisotropy = 8;
-      meshes.push(m);
-    });
-    group.add(gltf.scene);
-    gltf.scene.updateMatrixWorld(true);
-    // Only now may the block take over from the game's buildings (updateNear).
-    boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
+  const state = new Uint8Array(N); // 0 out, 1 loading, 2 in, 3 failed
+  const scenes = [], night = [];
+  const dist2 = (b, p) => {
+    const [x0, z0, x1, z1] = b.box;
+    const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1);
+    return dx * dx + dz * dz;
   };
-  const all = Promise.all(blocks.map((b, i) => one(b, i).catch((e) => {
-    console.warn(`Îlot ${b.id} non chargé :`, e && e.message ? e.message : e);
-  }))).then(() => ktx2.dispose());
-  await Promise.race([all, new Promise((r) => setTimeout(r, wait))]);
-  return { group, meshes };
+  let loading = 0, last = { x: from.x, z: from.z }, timer = 0;
+  const one = async (i) => {
+    const b = blocks[i];
+    state[i] = 1; loading++;
+    try {
+      const gltf = await loader.loadAsync(b.url);
+      if (state[i] !== 1) return; // (let go meanwhile)
+      gltf.scene.name = b.id;
+      gltf.scene.position.set(-166.55, b.y || 0, -36.35); // (tools/city frame -> the game's)
+      const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
+      night[i] = winMat;
+      world.nightMaterials.push(winMat);
+      gltf.scene.traverse((m) => {
+        if (!m.isMesh) return;
+        if (m.name === 'fenetres' || m.material.name === 'fenetres') {
+          m.material = winMat;
+          m.renderOrder = 2;
+          return;
+        }
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.customDepthMaterial = depth;
+        const mat = fadeNear(m.material, 'far', i);
+        mat.roughness = 0.92;
+        mat.metalness = 0;
+        if (mat.map) mat.map.anisotropy = 8;
+        meshes.push(m);
+      });
+      group.add(gltf.scene);
+      gltf.scene.updateMatrixWorld(true);
+      scenes[i] = gltf.scene;
+      state[i] = 2;
+      // Only now may the block take over from the game's buildings (updateNear).
+      boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
+    } catch (e) {
+      state[i] = 3;
+      console.warn(`Îlot ${b.id} non chargé :`, e && e.message ? e.message : e);
+    } finally {
+      loading--;
+    }
+  };
+  const drop = (i) => {
+    const sc = scenes[i];
+    state[i] = 0;
+    boxes[i] = null;
+    if (!sc) return;
+    group.remove(sc);
+    sc.traverse((m) => {
+      if (!m.isMesh) return;
+      m.geometry.dispose();
+      const k = meshes.indexOf(m);
+      if (k >= 0) meshes.splice(k, 1);
+      if (m.material.map) m.material.map.dispose();
+      m.material.dispose();
+    });
+    const k = world.nightMaterials.indexOf(night[i]);
+    if (k >= 0) world.nightMaterials.splice(k, 1);
+    night[i].dispose();
+    scenes[i] = null; night[i] = null;
+  };
+  // Starts the nearest blocks in reach; lets go of the far ones.
+  const pump = (p) => {
+    const want = [];
+    for (let i = 0; i < N; i++) {
+      const d = dist2(blocks[i], p);
+      if (state[i] === 2 && d > DROP_R * DROP_R) drop(i);
+      else if (state[i] === 0 && d < LOAD_R * LOAD_R) want.push([d, i]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, i] of want) {
+      if (loading >= AT_ONCE) break;
+      one(i).then(() => pump(last));
+    }
+  };
+  stream = {
+    update(pos, dt) {
+      last = { x: pos.x, z: pos.z };
+      timer -= Number.isFinite(dt) ? dt : 1;
+      if (timer > 0) return;
+      timer = 0.5;
+      pump(last);
+    },
+  };
+  // The start: the blocks round it, before the city shows.
+  pump(from);
+  const first = [];
+  for (let i = 0; i < N; i++) if (dist2(blocks[i], from) < 250 * 250) first.push(i);
+  const t0 = performance.now();
+  while (performance.now() - t0 < wait && first.some((i) => state[i] < 2)) await new Promise((r) => setTimeout(r, 100));
+  return { group, meshes, loaded: () => state.reduce((n, s) => n + (s === 2), 0), count: N };
 }

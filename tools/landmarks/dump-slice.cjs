@@ -1,5 +1,5 @@
-// Writes the walls and footprints of the buildings of the République slice,
-// as the web game builds them, for the block bake (blocks.cjs).
+// Writes the walls and footprints of the buildings of the Presqu'île, as the
+// web game builds them, for the block bake (blocks.cjs).
 //
 //   (cd web && npx vite --port 5173)     # the game's dev server
 //   node dump-slice.cjs [--url http://127.0.0.1:5173/] [--out slice-walls.json]
@@ -8,9 +8,7 @@
 // Per building: its name (B_ IGN, S_ survey), whether a landmark draws it,
 // its block (connected building cells of the game's grid),
 // its footprint triangles and its wall feet, each with what lies 1 m out of
-// it (another building, a street or a courtyard). Also the procedural
-// buildings around place Bellecour (boxes), for the bake of its fronts
-// (fronts.cjs).
+// it (another building, a street or a courtyard).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -78,14 +76,7 @@ const OUT = path.resolve(args.out || path.join(__dirname, 'slice-walls.json'));
     for (const [name, tops] of w.buildingTops) if (!out.has(name)) out.set(name, { name, landmark: false, block: blockOf(tops), tops, walls: [] });
     return [...out.values()];
   });
-  const boxes = await page.evaluate(() => {
-    const w = window.__gtp.world, r2 = (v) => Math.round(v * 100) / 100;
-    return {
-      plaza: w.plaza, district: w.district,
-      blocks: w.blocks.map((b) => ({ x0: r2(b.x0), z0: r2(b.z0), x1: r2(b.x1), z1: r2(b.z1), h: r2(b.h), unit: !!b.unit, front: !!b.info.glb })),
-    };
-  });
-  fs.writeFileSync(OUT, JSON.stringify({ frame: 'game (tools/city = game + [166.55, 36.35])', buildings: data, procedural: boxes }));
+  fs.writeFileSync(OUT, JSON.stringify({ frame: 'game (tools/city = game + [166.55, 36.35])', buildings: data }));
   console.log(`${data.length} buildings, ${data.reduce((n, b) => n + b.walls.length, 0)} walls -> ${OUT}`);
   await browser.close();
 })();

@@ -194,6 +194,18 @@ export class BuildingBatch {
   }
 }
 
+// The mean colour of a canvas, linear (null if it cannot be read).
+function meanColour(img) {
+  if (!img || !img.getContext) return null;
+  const d = img.getContext('2d').getImageData(0, 0, img.width, img.height).data, s = [0, 0, 0], c = new THREE.Color();
+  let n = 0;
+  for (let k = 0; k < d.length; k += 4 * 7) {
+    c.setRGB(d[k] / 255, d[k + 1] / 255, d[k + 2] / 255, THREE.SRGBColorSpace);
+    s[0] += c.r; s[1] += c.g; s[2] += c.b; n++;
+  }
+  return n ? s.map((v) => v / n) : null;
+}
+
 // Sutherland–Hodgman against the plane y = h; keep the part below (or above).
 function clipPoly(poly, h, keepBelow) {
   const inside = (v) => (keepBelow ? v.y <= h : v.y >= h);
@@ -260,8 +272,9 @@ export class World {
     this.scene.add(this.buildingMesh);
     // The Palais de la Bourse and the other great buildings, from the photomesh.
     this.landmarks = await buildLandmarks(this);
-    // The upper floors and roofs of the slice's blocks, from the photomesh.
-    this.sliceBlocks = await buildSliceBlocks(this);
+    // The upper floors and roofs of the Presqu'île's blocks, from the
+    // photomesh, streamed round the camera (first round the title's fly-over).
+    this.sliceBlocks = await buildSliceBlocks(this, 4000, { x: 10, z: 0 });
     this.sliceGround = batch.sliceGround;
     buildSliceGround(this, []);
 
@@ -804,6 +817,9 @@ export class World {
       return m;
     };
     const plain = makePlinth(4242);
+    // (the plinth's mean colour, linear: what a ground floor under a
+    // photographed block is tinted by to show the photographed stone, realShops.js)
+    this.plinthMean = meanColour((plain.map || plain).image);
     this.materials = [mk(shop, 0.7), mk(fa), mk(fb), mk(roof, 0.6), mk(fc, 0.8), mk(shop2, 0.7), mk(plain, 0.8)];
     // Dressed shop windows are bright paintings: a softer glow at night.
     this.materials[0].userData.nightK = this.materials[5].userData.nightK = this.materials[6].userData.nightK = 0.6;

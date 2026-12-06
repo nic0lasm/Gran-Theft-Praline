@@ -3,7 +3,7 @@
 // (a decoded JPEG atlas of a block takes 15 to 20 MB of video memory, the
 // slice over a gigabyte), and the geometry gets meshopt compression.
 //
-//   node pack.mjs [--in out/tranche] [--out ../../assets/geo/processed/tranche] [--only 23,25] [--quality 200]
+//   node pack.mjs [--in out/presquile] [--out ../../assets/geo/processed/presquile] [--only 23,25] [--quality 200]
 //
 // Dependencies: package.json here (the same as tools/photomesh).
 
@@ -20,10 +20,10 @@ const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
 );
 const HERE = import.meta.dirname;
-const IN = path.resolve(args.in || path.join(HERE, 'out/tranche'));
-const OUT = path.resolve(args.out || path.join(HERE, '../../assets/geo/processed/tranche'));
+const IN = path.resolve(args.in || path.join(HERE, 'out/presquile'));
+const OUT = path.resolve(args.out || path.join(HERE, '../../assets/geo/processed/presquile'));
 const quality = Number(args.quality) || 200;
-const only = args.only ? new Set(args.only.split(',').map((s) => (/^\d+$/.test(s) ? `ilot-${s.padStart(2, '0')}.glb` : `${s}.glb`))) : null;
+const only = args.only ? new Set(args.only.split(',').map((s) => (/^\d+$/.test(s) ? `ilot-${s.padStart(3, '0')}.glb` : `${s}.glb`))) : null;
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });

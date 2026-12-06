@@ -32,6 +32,7 @@ import { BRANDS } from './brands.js';
 import { T } from './grid.js';
 import { GROUND_H } from './textures.js';
 import { PLINTH_W } from './plinth.js';
+import { PHOTOS, bakedBlock, photoTint, groundFar } from './sliceBlocks.js';
 import { Acc, Shelf, frameOf, box, face, makeCanvas, fitFont, lin, SERIF, SANS, STONE } from './frontKit.js';
 import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
@@ -482,7 +483,7 @@ export function sliceWallAt(world, px, pz, nx, nz, want, avoid = []) {
 }
 
 export function buildSliceGround(world, fronts) {
-  const acc = new Acc(), W = PLINTH_W;
+  const acc = new Acc(), W = PLINTH_W, nears = [], fars = [];
   // Convex polygon clipped to f(v) >= 0, f linear.
   const clip = (poly, fn) => {
     const out = [];
@@ -552,17 +553,29 @@ export function buildSliceGround(world, fronts) {
       pieces = next.filter((pc) => pc.length >= 3);
     }
     const tx = n.z / len, tz = -n.x / len;
+    // (under a photographed block: the colour it takes from afar, groundFar)
+    const nb = bakedBlock(info.name), pt = nb ? photoTint(info.name) : null, pm = world.plinthMean;
+    const fc = pt && pm ? pt.map((c, k) => Math.min(1.6, c / pm[k])) : info.tint;
     for (const pc of pieces) {
       const uvs = pc.map((v) => [(v.x * tx + v.z * tz + info.uOff) / W, Math.max(0, v.y) / GROUND_H]);
       acc.poly(pc, n, uvs, info.tint);
+      for (let k = 0; k < (pc.length - 2) * 3; k++) { nears.push(pt ? nb : 0); fars.push(fc[0], fc[1], fc[2]); }
     }
   }
+  const geometry = () => {
+    const g = acc.geometry();
+    if (nears.some((v) => v)) {
+      g.setAttribute('aNear', new THREE.Float32BufferAttribute(nears, 1));
+      g.setAttribute('aFar', new THREE.Float32BufferAttribute(fars, 3));
+    }
+    return g;
+  };
   if (world.sliceGroundMesh) {
     world.sliceGroundMesh.geometry.dispose();
-    world.sliceGroundMesh.geometry = acc.geometry();
+    world.sliceGroundMesh.geometry = geometry();
     return world.sliceGroundMesh;
   }
-  const mesh = new THREE.Mesh(acc.geometry(), world.materials[6]);
+  const mesh = new THREE.Mesh(geometry(), PHOTOS ? groundFar(world.materials[6]) : world.materials[6]);
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.name = 'sliceGround';
   world.scene.add(mesh);

@@ -3,8 +3,8 @@
 //
 //   node dump-slice.cjs                      # walls of the game's slice
 //   node blocks.cjs --tiles <photomesh tiles of the slice> [--walls slice-walls.json]
-//                   [--out out/tranche] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
-//   node pack.mjs                            # compressed into assets/geo/processed/tranche
+//                   [--out out/presquile] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
+//   node pack.mjs                            # compressed into assets/geo/processed/presquile
 //
 // Each straight run of street wall of a block is photographed square on
 // (orthographic, colour and depth) from the street, and the block from
@@ -26,12 +26,39 @@ const args = Object.fromEntries(
 const HERE = __dirname;
 const REPO = path.resolve(HERE, '../..');
 const TILES = path.resolve(args.tiles || path.join(REPO, 'assets/geo/processed/photomesh/tranche/tiles'));
-const OUT = path.resolve(args.out || path.join(HERE, 'out/tranche')); // (then pack.mjs)
+const OUT = path.resolve(args.out || path.join(HERE, 'out/presquile')); // (then pack.mjs)
 const PLAN = path.resolve(args.plan || path.join(REPO, 'web/src/world/sliceBaked.json'));
 const WALLS = path.resolve(args.walls || path.join(HERE, 'slice-walls.json'));
 const THREE_DIR = path.join(REPO, 'web/node_modules/three');
 const SLICE = [166.55, 36.35]; // game frame -> tools/city frame
 const GROUND_H = 4.2; // web/src/world/textures.js
+// The survey of the zone (tools/city/web_export.py: mnt.f32, sol.png): the
+// ground under each block, and what lies in front of each wall.
+const ZONE = args.zone ? path.resolve(args.zone) : null;
+const CHUNK = 90; // blocks wider than this are baked in pieces of whole buildings
+const PUBLIC = new Set([1, 2, 5, 6, 7, 12, 13, 15, 16, 17, 19]); // sol codes of open public ground
+function survey() {
+  if (!ZONE) return null;
+  const grid = (name) => JSON.parse(fs.readFileSync(path.join(ZONE, name), 'utf8'));
+  const mi = grid('mnt.json'), si = grid('sol.json');
+  const mb = fs.readFileSync(path.join(ZONE, 'mnt.f32'));
+  const mnt = new Float32Array(mb.buffer, mb.byteOffset, mb.byteLength / 4);
+  const sharp = require('sharp');
+  // The street trees of the Métropole's inventory (height, metres).
+  const trees = JSON.parse(fs.readFileSync(path.join(ZONE, 'arbres.json'), 'utf8')).filter((t) => t.hauteur > 0).map((t) => [t.x, t.z, t.hauteur]);
+  return sharp(path.join(ZONE, 'sol.png')).extractChannel(0).raw().toBuffer().then((sol) => ({
+    trees,
+    ground: (x, z) => {
+      const i = Math.floor(x - mi.x0), j = Math.floor(z - mi.z0);
+      return mnt[Math.max(0, Math.min(mi.nz - 1, j)) * mi.nx + Math.max(0, Math.min(mi.nx - 1, i))];
+    },
+    sol: (x, z) => {
+      const i = Math.floor(x - si.x0), j = Math.floor(z - si.z0);
+      return i < 0 || j < 0 || i >= si.nx || j >= si.nz ? 0 : sol[j * si.nx + i];
+    },
+  }));
+}
+const median = (a) => { const s = [...a].sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
 
 const P = {
   ground: 0, minY: GROUND_H, topMinY: GROUND_H + 1, maxJump: 4, overlap: 0.12, smooth: 2,
@@ -42,9 +69,14 @@ const P = {
   target: [166, 158, 146], // the stone of a sunlit front of the slice (sRGB)
 };
 
+// The parameters of a block: cut at the top of the game's ground floor above
+// the real ground in front of it (the game's ground is level, y 0: the GLB
+// is moved down by it, plan `y`).
+const pOf = (B) => ({ ...P, ground: B.ground || 0, minY: (B.ground || 0) + GROUND_H, topMinY: (B.ground || 0) + GROUND_H + 1, });
+
 // ---- Plan: blocks and runs --------------------------------------------------
 
-function plan() {
+function plan(S) {
   const raw = JSON.parse(fs.readFileSync(WALLS, 'utf8')).buildings;
   const tf = (x, z) => [x + SLICE[0], z + SLICE[1]];
   const blds = raw.filter((b) => !b.landmark && b.tops.length).map((b) => ({
@@ -53,9 +85,34 @@ function plan() {
     tops: b.tops.map((t) => [tf(t[0], t[1]), tf(t[2], t[3]), tf(t[4], t[5])]),
     walls: b.walls.map((w) => {
       const [x0, z0] = tf(w.x0, w.z0), [x1, z1] = tf(w.x1, w.z1);
-      return { ...w, x0, z0, x1, z1, game: [w.x0, w.z0, w.x1, w.z1] };
+      const o = { ...w, x0, z0, x1, z1, game: [w.x0, w.z0, w.x1, w.z1] };
+      if (S) {
+        // A wall the game takes for a courtyard's (far from any carriageway)
+        // that faces a square, a pedestrian street or a park is a front too.
+        const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, at = (k) => S.sol(mx + w.nx * k, mz + w.nz * k);
+        if (o.out === 'court' && (PUBLIC.has(at(1.5)) || PUBLIC.has(at(3)))) o.out = 'street';
+        o.ground = S.ground(mx + w.nx * 3, mz + w.nz * 3);
+      }
+      return o;
     }),
   }));
+  // Big blocks are baked in pieces of whole buildings (by the CHUNK cell of
+  // each building's centre), so that no atlas has to shrink its pictures.
+  const centre = (b) => { const p = b.tops.flat(); return [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]; };
+  const extent = new Map();
+  for (const b of blds) {
+    const e = extent.get(b.block) || [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, z] of b.tops.flat()) { e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], z); e[2] = Math.max(e[2], x); e[3] = Math.max(e[3], z); }
+    extent.set(b.block, e);
+  }
+  for (const b of blds) {
+    const e = extent.get(b.block);
+    b.piece = b.block;
+    if (b.block < 0 || Math.max(e[2] - e[0], e[3] - e[1]) <= CHUNK * 1.3) continue;
+    const [cx, cz] = centre(b), nx = Math.ceil((e[2] - e[0]) / CHUNK), nz = Math.ceil((e[3] - e[1]) / CHUNK);
+    const i = Math.min(nx - 1, Math.floor(((cx - e[0]) / (e[2] - e[0])) * nx)), j = Math.min(nz - 1, Math.floor(((cz - e[1]) / (e[3] - e[1])) * nz));
+    b.piece = `${b.block}-${i}-${j}`;
+  }
   // Spatial index of footprint triangles.
   const cell = 10, idx = new Map();
   const key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
@@ -78,7 +135,7 @@ function plan() {
   // Blocks: the connected building cells of the game's grid (dump-slice.cjs).
   const groups = new Map();
   blds.forEach((b, bi) => {
-    const r = b.block >= 0 ? b.block : `alone-${bi}`;
+    const r = b.block >= 0 ? b.piece : `alone-${bi}`;
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(bi);
   });
@@ -105,7 +162,9 @@ function plan() {
     });
     const xs = members.flatMap((bi) => blds[bi].tops.flat().map((p) => p[0]));
     const zs = members.flatMap((bi) => blds[bi].tops.flat().map((p) => p[1]));
+    const gs = walls.map((w) => w.ground).filter((g) => g != null);
     blocks.push({
+      ground: gs.length ? Math.round(median(gs) * 100) / 100 : 0,
       buildings: members.map((bi) => blds[bi].name),
       tops: members.flatMap((bi) => blds[bi].tops),
       bbox: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)],
@@ -113,18 +172,30 @@ function plan() {
         let nx = 0, nz = 0;
         for (const w of ws) { const l = Math.hypot(w.x1 - w.x0, w.z1 - w.z0); nx += w.nx * l; nz += w.nz * l; }
         const nl = Math.hypot(nx, nz);
-        return { nx: nx / nl, nz: nz / nl, walls: ws, top: Math.max(...ws.map((w) => w.top)) };
+        nx /= nl; nz /= nl;
+        // The tallest street tree in front of the run (2 to 14 m out): what
+        // the photomesh shows of it below that height is laid on the wall.
+        let treeTop = P.treeTop;
+        if (S) for (const w of ws) {
+          const ex = w.x1 - w.x0, ez = w.z1 - w.z0, l2 = ex * ex + ez * ez || 1;
+          for (const [tx, tz, th] of S.trees) {
+            if (Math.abs(tx - w.x0) > 60 || Math.abs(tz - w.z0) > 60) continue;
+            const u = ((tx - w.x0) * ex + (tz - w.z0) * ez) / l2, out = (tx - w.x0) * nx + (tz - w.z0) * nz;
+            if (u > -0.1 && u < 1.1 && out > 2 && out < 14) treeTop = Math.max(treeTop, Math.min(30, th + 2));
+          }
+        }
+        return { nx, nz, walls: ws, top: Math.max(...ws.map((w) => w.top)), treeTop };
       }),
     });
   }
   blocks.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0]);
-  blocks.forEach((b, i) => { b.id = `ilot-${String(i).padStart(2, '0')}`; });
+  blocks.forEach((b, i) => { b.id = `ilot-${String(i).padStart(3, '0')}`; });
   return blocks;
 }
 
 // The views of a block: one per run (from the street) and one from above.
 function viewsOf(B) {
-  const D = 40, out = [];
+  const D = 40, out = [], P = pOf(B);
   B.runs.forEach((r, k) => {
     const rx = -r.nz, rz = r.nx; // right = fwd x up, fwd = -n
     let u0 = Infinity, u1 = -Infinity, d = 0, L = 0;
@@ -138,7 +209,7 @@ function viewsOf(B) {
     const cx = r.nx * d + rx * um, cz = r.nz * d + rz * um;
     const w = u1 - u0 + 2 * P.margin, h = y1 - y0;
     out.push({ name: `R${k}`, fwd: [-r.nx, 0, -r.nz], up: [0, 1, 0], origin: [cx + r.nx * D, (y0 + y1) / 2, cz + r.nz * D],
-      w, h, near: D - P.front, far: D + P.back, pw: Math.round(w / P.px), ph: Math.round(h / P.px), side: true, wallD: D });
+      w, h, near: D - P.front, far: D + P.back, pw: Math.round(w / P.px), ph: Math.round(h / P.px), side: true, wallD: D, treeTop: r.treeTop });
   });
   const [x0, z0, x1, z1] = B.bbox, top = Math.max(...B.runs.map((r) => r.top)) + 20, m = P.margin;
   const w = x1 - x0 + 2 * m, h = z1 - z0 + 2 * m;
@@ -180,9 +251,13 @@ function serve() {
 }
 
 (async () => {
-  const blocks = plan();
-  const only = args.only ? new Set(args.only.split(',').map((s) => `ilot-${s.padStart(2, '0')}`)) : null;
+  const blocks = plan(await survey());
+  const only = args.only ? new Set(args.only.split(',').map((s) => `ilot-${s.padStart(3, '0')}`)) : null;
   console.log(`${blocks.length} blocks, ${blocks.reduce((n, b) => n + b.runs.length, 0)} runs`);
+  if (args.dry) {
+    for (const B of blocks) console.log(B.id, B.buildings.length, 'buildings', B.runs.length, 'runs', B.bbox.map((v) => Math.round(v)).join(','), 'ground', B.ground, 'trees', B.runs.map((r) => Math.round(r.treeTop)).join(','));
+    return;
+  }
   fs.mkdirSync(OUT, { recursive: true });
   if (args.previews) fs.mkdirSync(args.previews, { recursive: true });
   const server = await serve();
@@ -200,7 +275,7 @@ function serve() {
   };
   const baked = [];
   for (const B of blocks) {
-    if (only && !only.has(B.id)) {
+    if ((only && !only.has(B.id)) || (args.resume && fs.existsSync(path.join(OUT, `${B.id}.json`)))) {
       if (fs.existsSync(path.join(OUT, `${B.id}.glb`))) {
         const side = path.join(OUT, `${B.id}.json`);
         const saved = fs.existsSync(side) ? JSON.parse(fs.readFileSync(side, 'utf8')) : {};
@@ -216,7 +291,7 @@ function serve() {
     if (!page || used++ >= 12) await fresh();
     const t0 = Date.now();
     const res = await page.evaluate(([b, v, t, p]) => window.bakeBlock(b, v, t, p), [
-      { id: B.id, tops: B.tops, walls: B.runs.flatMap((r) => r.walls.map((w) => [w.x0, w.z0, w.x1, w.z1, w.nx, w.nz])), counts: B.runs.map((r) => r.walls.length) }, views, tiles, P]);
+      { id: B.id, tops: B.tops, walls: B.runs.flatMap((r) => r.walls.map((w) => [w.x0, w.z0, w.x1, w.z1, w.nx, w.nz])), counts: B.runs.map((r) => r.walls.length) }, views, tiles, pOf(B)]);
     if (!res) {
       console.log(`${B.id}: nothing kept`);
       for (const ext of ['glb', 'json']) fs.rmSync(path.join(OUT, `${B.id}.${ext}`), { force: true });
@@ -257,7 +332,11 @@ function serve() {
   fs.writeFileSync(PLAN, JSON.stringify({
     _doc: 'Written by tools/landmarks/blocks.cjs: blocks of the slice drawn from the photomesh above the ground floor, the colour of the stone of their buildings just above it (sRGB), and the street walls (building, x0, z0, x1, z1 in the game frame, how far behind them the photographed front stands) whose upper floors they replace.',
     groundH: GROUND_H,
-    blocks: baked.map((B) => ({ id: B.id, buildings: B.buildings })),
+    blocks: baked.map((B) => ({
+      id: B.id, buildings: B.buildings, y: r2(-(B.ground || 0)),
+      // (its footprint's box, game frame: where it stands for the streaming)
+      box: [r2(B.bbox[0] - SLICE[0]), r2(B.bbox[1] - SLICE[1]), r2(B.bbox[2] - SLICE[0]), r2(B.bbox[3] - SLICE[1])],
+    })),
     tints: Object.assign({}, ...baked.map((B) => B.tints || {})),
     walls: baked.flatMap((B) => B.runs.flatMap((r) => r.walls.filter((w, i) => !r.poor?.[i]).map((w) => [w.b, ...w.game.map(r2), r2(Math.max(0, Math.min(3, r.setback || 0)))]))),
   }));

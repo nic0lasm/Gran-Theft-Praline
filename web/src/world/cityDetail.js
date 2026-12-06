@@ -9,7 +9,7 @@ import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { addGlbDetail } from './glbDetail.js';
-import { fadeNear, fadeDepth, frontNear } from './sliceBlocks.js';
+import { fadeNear, fadeDepth } from './sliceBlocks.js';
 import { addStacks, addBlindWalls } from './roofs.js';
 import { laneLines, stopSpan } from './bellecourLanes.js';
 
@@ -178,9 +178,6 @@ export function buildFacadeDetail(world) {
         // Balconies: the noble floor (and every fourth floor) on stone
         // facades, as painted on the texture behind.
         if (b.info.style === 1) continue;
-        // (on the square's photographed fronts they give way to the
-        // pictures further out: sliceBlocks.js)
-        stone.near = iron.near = frontNear(sd.n[0], sd.n[1], sd.c, sd.a0, sd.a1);
         for (let k = 0; ; k++) {
           const isBal = b.info.style === 2 ? k % 4 === 0 : k % 4 === 0 || k % 4 === 3;
           const base = GROUND_H + k * FLOOR_H + (b.info.style === 2 ? 0.58 : 0.7);
