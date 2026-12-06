@@ -190,6 +190,9 @@ export class BuildingBatch {
     const mesh = new THREE.Mesh(geo, materials);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // The lists are copied: let them go (a batch can stay referenced by
+    // what was built with it, and they weigh hundreds of megabytes).
+    for (const G of this.groups) G.pos = G.nor = G.uv = G.col = G.nr = [];
     return mesh;
   }
 }

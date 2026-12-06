@@ -466,7 +466,10 @@ export class Game {
       else if (input.hit('KeyM') && !this.hud.shopOpen) this.hud.toggleMap();
       else if (input.hit('Escape') && this.hud.mapOpen) this.hud.toggleMap();
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
-      if (!this.paused) this.update(dt * this.combat.timeScale);
+      // (an error in one system must not stop the game on that frame for good)
+      if (!this.paused) {
+        try { this.update(dt * this.combat.timeScale); } catch (e) { this.logError(e); }
+      }
     }
     // What rides with the camera stays sharp under the motion blur: the
     // player, or the car being driven.
@@ -481,6 +484,14 @@ export class Game {
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
     input.endFrame();
+  }
+
+  logError(e) {
+    const k = String(e && e.message);
+    this.errors = this.errors || new Map();
+    const n = (this.errors.get(k) || 0) + 1;
+    this.errors.set(k, n);
+    if (n === 1 || n === 100 || n === 10000) console.error(`Erreur dans la boucle de jeu (${n}×) :`, e);
   }
 
   update(dt) {

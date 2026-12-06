@@ -27,7 +27,7 @@ const RIGPAR = [-1, 0, 0, 0, 3, 0, 5, 0, 7, 0, 9];
 // Motor strength (N·m at full tone) per joint.
 const TORQUE = [0, 220, 40, 60, 30, 60, 30, 200, 120, 200, 120];
 
-const settingsCache = new Map();
+const settingsCache = new Map(), KEEP = 24;
 let groupId = 0;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _qi = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -170,9 +170,24 @@ export class ActiveRagdoll {
     this.s = s;
     const P = pivots(h, 1);
     const key = s.toFixed(2) + ':' + P[3][0].toFixed(3) + ':' + P[7][0].toFixed(3);
-    let rs = settingsCache.get(key);
-    if (!rs) { rs = buildSettings(pivots(h, s), s); settingsCache.set(key, rs); }
-    this.rs = rs;
+    // Jolt counts references to the settings: each ragdoll holds them, and
+    // the last one let go frees them. A cached entry keeps one ragdoll of
+    // its own (never in the world) so that the next body built from them
+    // does not read freed memory (the engine died of it). The least used
+    // entries go beyond KEEP.
+    let ent = settingsCache.get(key);
+    if (ent) settingsCache.delete(key);
+    else {
+      const built = buildSettings(pivots(h, s), s);
+      ent = { rs: built, keep: built.CreateRagdoll(0, 0, world.system) };
+      if (settingsCache.size >= KEEP) {
+        const [k0, e0] = settingsCache.entries().next().value;
+        settingsCache.delete(k0);
+        Jl.destroy(e0.keep);
+      }
+    }
+    settingsCache.set(key, ent);
+    const rs = ent.rs;
     this.rag = rs.CreateRagdoll(++groupId, 0, world.system);
     this.bi = world.bi;
     // Start from the pose the rig has now.
@@ -216,21 +231,26 @@ export class ActiveRagdoll {
       return h[n].getWorldPosition(new THREE.Vector3());
     });
     // Body frames: the rig's joint frames without the root scale.
-    pose.SetRootOffset(new Jl.RVec3(0, 0, 0));
+    // (Jolt values made here are copied in, then freed.)
+    const o = new Jl.RVec3(0, 0, 0), tv = new Jl.Vec3(0, 0, 0), tq = new Jl.Quat(0, 0, 0, 1);
+    pose.SetRootOffset(o);
     for (let i = 0; i < NAMES.length; i++) {
       const js = pose.GetJoint(i);
       const p = PARENT[i];
       if (p < 0) {
-        js.mTranslation = new Jl.Vec3(Pw[i].x, Pw[i].y, Pw[i].z);
-        js.mRotation = new Jl.Quat(W[i].x, W[i].y, W[i].z, W[i].w);
+        tv.Set(Pw[i].x, Pw[i].y, Pw[i].z);
+        tq.Set(W[i].x, W[i].y, W[i].z, W[i].w);
       } else {
         _qi.copy(W[p]).invert();
         _v.subVectors(Pw[i], Pw[p]).applyQuaternion(_qi);
         _q.copy(_qi).multiply(W[i]);
-        js.mTranslation = new Jl.Vec3(_v.x, _v.y, _v.z);
-        js.mRotation = new Jl.Quat(_q.x, _q.y, _q.z, _q.w);
+        tv.Set(_v.x, _v.y, _v.z);
+        tq.Set(_q.x, _q.y, _q.z, _q.w);
       }
+      js.mTranslation = tv;
+      js.mRotation = tq;
     }
+    Jl.destroy(o); Jl.destroy(tv); Jl.destroy(tq);
     pose.CalculateJointMatrices();
   }
 
@@ -425,6 +445,7 @@ export class ActiveRagdoll {
     this.idsGone = true;
     J().destroy(this.rag);
     this.rag = null;
+    for (const k of ['pose', 'target']) if (this[k]) { J().destroy(this[k]); this[k] = null; }
   }
 
   // Where to stand up, and how the body lies.

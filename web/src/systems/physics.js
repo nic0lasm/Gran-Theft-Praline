@@ -68,14 +68,17 @@ export class BodyWorld {
 
   addStaticBox(x, y, z, hx, hy, hz, friction = 0.8) {
     const J = Jolt;
-    const shape = new J.BoxShape(new J.Vec3(hx, hy, hz), 0.02);
-    const s = new J.BodyCreationSettings(shape, new J.RVec3(x, y, z), J.Quat.prototype.sIdentity(), J.EMotionType_Static, L_STATIC);
+    const he = new J.Vec3(hx, hy, hz), at = new J.RVec3(x, y, z);
+    const shape = new J.BoxShape(he, 0.02);
+    const s = new J.BodyCreationSettings(shape, at, J.Quat.prototype.sIdentity(), J.EMotionType_Static, L_STATIC);
     s.mFriction = friction;
     s.mRestitution = 0.05;
     const body = this.bi.CreateBody(s);
-    J.destroy(s);
-    this.bi.AddBody(body.GetID(), J.EActivation_DontActivate);
-    return body.GetID();
+    J.destroy(s); J.destroy(he); J.destroy(at);
+    if (!body || !J.getPointer(body)) return null; // (the engine is full: no wall here)
+    const id = body.GetID();
+    this.bi.AddBody(id, J.EActivation_DontActivate);
+    return new J.BodyID(id.GetIndexAndSequenceNumber());
   }
 
   // Walls and obstacles of the grid within r of (x, z), built once per block.
@@ -100,7 +103,8 @@ export class BodyWorld {
                 // Buildings and the river edge: tall. Trunks, parapets: waist high.
                 const hgt = runT === T.OBST ? 1.0 : 24;
                 const x0 = g.minX + run, x1 = g.minX + ix;
-                ids.push(this.addStaticBox((x0 + x1) / 2, hgt / 2, g.minZ + iz + 0.5, (x1 - x0) / 2, hgt / 2, 0.5, 0.6));
+                const id = this.addStaticBox((x0 + x1) / 2, hgt / 2, g.minZ + iz + 0.5, (x1 - x0) / 2, hgt / 2, 0.5, 0.6);
+                if (id) ids.push(id);
               }
               run = ix; runT = wall;
             }
@@ -112,7 +116,7 @@ export class BodyWorld {
   }
 
   resetStatics(g) {
-    for (const ids of this.blocks.values()) for (const id of ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); }
+    for (const ids of this.blocks.values()) for (const id of ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); Jolt.destroy(id); }
     this.blocks.clear();
     this.grid = g;
   }
@@ -136,7 +140,9 @@ export class BodyWorld {
       const hh = v.heading / 2;
       this.tmpQ.Set(0, Math.sin(hh), 0, Math.cos(hh));
       if (!c) {
-        c = { id: this.carBody(v), ttl: 0 };
+        const id = this.carBody(v);
+        if (!id) continue;
+        c = { id, ttl: 0 };
         this.cars.set(v, c);
       } else {
         this.bi.MoveKinematic(c.id, this.tmpR, this.tmpQ, dt);
@@ -153,33 +159,41 @@ export class BodyWorld {
     const hw = v.halfW, hl = v.halfL, H = d.hgt;
     const cs = new J.StaticCompoundShapeSettings();
     const q0 = J.Quat.prototype.sIdentity();
+    // (the Jolt values made here are copied in, then freed)
+    const tmp = [];
+    const V = (x, y, z) => { const v = new J.Vec3(x, y, z); tmp.push(v); return v; };
+    const Q = (x, y, z, w) => { const q = new J.Quat(x, y, z, w); tmp.push(q); return q; };
     if (d.bike) {
-      cs.AddShape(new J.Vec3(0, 0.55, 0), q0, new J.BoxShapeSettings(new J.Vec3(Math.max(0.2, hw * 0.6), 0.35, hl * 0.9), 0.05), 0);
+      cs.AddShape(V(0, 0.55, 0), q0, new J.BoxShapeSettings(V(Math.max(0.2, hw * 0.6), 0.35, hl * 0.9), 0.05), 0);
     } else if (d.van) {
-      cs.AddShape(new J.Vec3(0, (0.25 + H) / 2, 0), q0, new J.BoxShapeSettings(new J.Vec3(hw, (H - 0.25) / 2, hl), 0.08), 0);
+      cs.AddShape(V(0, (0.25 + H) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (H - 0.25) / 2, hl), 0.08), 0);
     } else {
       const waist = H * 0.55, lo = 0.25;
-      cs.AddShape(new J.Vec3(0, (lo + waist) / 2, 0), q0, new J.BoxShapeSettings(new J.Vec3(hw, (waist - lo) / 2, hl), 0.08), 0);
+      cs.AddShape(V(0, (lo + waist) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (waist - lo) / 2, hl), 0.08), 0);
       // Cabin behind a raked windscreen: a body on the bonnet slides up it.
       const cab = (d.cabin ? d.cabin[0] : 0.5) * hl, off = (d.cabin ? d.cabin[1] : 0) * hl;
       const zf = -off + cab, a = 0.62, L = (H - waist) / Math.sin(a), zt = zf - L * Math.cos(a), zb = -off - cab;
-      if (zt - zb > 0.2) cs.AddShape(new J.Vec3(0, (waist + H) / 2, (zt + zb) / 2), q0, new J.BoxShapeSettings(new J.Vec3(hw * 0.9, (H - waist) / 2, (zt - zb) / 2), 0.08), 0);
-      const qw = new J.Quat(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
-      cs.AddShape(new J.Vec3(0, waist + (L / 2) * Math.sin(a) - 0.04, zf - (L / 2) * Math.cos(a)), qw, new J.BoxShapeSettings(new J.Vec3(hw * 0.9, 0.06, L / 2), 0.03), 0);
+      if (zt - zb > 0.2) cs.AddShape(V(0, (waist + H) / 2, (zt + zb) / 2), q0, new J.BoxShapeSettings(V(hw * 0.9, (H - waist) / 2, (zt - zb) / 2), 0.08), 0);
+      const qw = Q(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
+      cs.AddShape(V(0, waist + (L / 2) * Math.sin(a) - 0.04, zf - (L / 2) * Math.cos(a)), qw, new J.BoxShapeSettings(V(hw * 0.9, 0.06, L / 2), 0.03), 0);
       // The bonnet's leading edge, tipped back: legs are swept, the body folds over.
-      const ab = -0.55, qa = new J.Quat(Math.sin(ab / 2), 0, 0, Math.cos(ab / 2));
-      cs.AddShape(new J.Vec3(0, waist - 0.12, hl - 0.22), qa, new J.BoxShapeSettings(new J.Vec3(hw * 0.98, 0.14, 0.3), 0.05), 0);
+      const ab = -0.55, qa = Q(Math.sin(ab / 2), 0, 0, Math.cos(ab / 2));
+      cs.AddShape(V(0, waist - 0.12, hl - 0.22), qa, new J.BoxShapeSettings(V(hw * 0.98, 0.14, 0.3), 0.05), 0);
     }
     const shape = cs.Create().Get();
     J.destroy(cs);
     const hh = v.heading / 2;
-    const s = new J.BodyCreationSettings(shape, new J.RVec3(v.x, v.y || 0, v.z), new J.Quat(0, Math.sin(hh), 0, Math.cos(hh)), J.EMotionType_Kinematic, L_MOVING);
+    const at = new J.RVec3(v.x, v.y || 0, v.z), rot = Q(0, Math.sin(hh), 0, Math.cos(hh));
+    const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_MOVING);
     s.mFriction = 0.2;
     s.mRestitution = 0.15;
     const body = this.bi.CreateBody(s);
-    J.destroy(s);
-    this.bi.AddBody(body.GetID(), J.EActivation_Activate);
-    return body.GetID();
+    J.destroy(s); J.destroy(at);
+    for (const t of tmp) J.destroy(t);
+    if (!body || !J.getPointer(body)) return null;
+    const id = body.GetID();
+    this.bi.AddBody(id, J.EActivation_Activate);
+    return new J.BodyID(id.GetIndexAndSequenceNumber());
   }
 
   dropCar(v) {
@@ -187,17 +201,36 @@ export class BodyWorld {
     if (!c) return;
     this.bi.RemoveBody(c.id);
     this.bi.DestroyBody(c.id);
+    Jolt.destroy(c.id);
     this.cars.delete(v);
   }
 
   // Once a game step: cars follow, then the world moves on at 60 Hz.
+  // Should the engine ever fail, the game goes on with the point ragdolls
+  // (ragdoll.js) rather than stop on the error frame after frame.
   update(dt) {
+    if (this.broken) return;
+    try {
+      this.step(dt);
+    } catch (e) {
+      this.broken = true;
+      this.ready = false;
+      for (const u of [...this.users]) { u.rag = null; u.asleep = u.posed = true; }
+      this.users.clear();
+      console.error('Physique désactivée :', e && e.message ? e.message : e);
+    }
+  }
+
+  step(dt) {
     if (!this.ready) {
-      if (this.wait > 0 && (this.wait -= dt) <= 0) loadJolt().then((J) => { if (J) this.init(J); });
+      if (this.wait > 0 && (this.wait -= dt) <= 0) loadJolt().then((J) => { if (J && !this.broken) this.init(J); });
       return;
     }
     if (!this.users.size) {
       if (this.cars.size) for (const v of [...this.cars.keys()]) this.dropCar(v);
+      // Nobody falling: the walls built round the last ones go too (they
+      // would pile up over the city otherwise).
+      if (this.blocks.size) this.resetStatics(this.grid);
       this.acc = 0;
       return;
     }

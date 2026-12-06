@@ -117,6 +117,9 @@ export function buildWindowRelief(world, walls, windows) {
     list.push({ mesh, x0: c.cx * CHUNK, z0: c.cz * CHUNK, near: c.near });
     tris += total / 3;
   }
+  // (the update below shares this function's scope: without this the
+  // building lists, hundreds of megabytes over the Presqu'île, would stay)
+  chunks.clear();
   world.scene.add(group);
   return {
     group, windows: count, tris, sills,
