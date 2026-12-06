@@ -306,7 +306,8 @@ export function buildRealShops(world, doors = [], own = []) {
   const count = {};
   for (const f of fronts) count[f.g] = (count[f.g] || 0) + 1;
   const disp = displayAtlas(Object.entries(count).map(([goods, n]) => ({ goods, n })));
-  const sh = new Shelf(2048, 4096);
+  // (about 14 px of atlas height per front, signs, flags and cash machines)
+  const sh = new Shelf(2048, Math.max(4096, Math.ceil(fronts.length * 14 / 1024) * 1024));
   for (const f of fronts) {
     f.L = f.b && BRANDS[f.b] ? { panel: true, brand: true, bg: BRANDS[f.b].color } : lettering(f, f.rng);
     f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
@@ -493,10 +494,39 @@ export function buildSliceGround(world, fronts) {
     return out;
   };
   const cuts = fronts.filter((f) => f.open);
+  // Each opening only touches the walls round it: cuts bucketed by 8 m
+  // cells (over the whole Presqu'île, every wall against every opening
+  // took seconds).
+  const C = 8, bucket = new Map();
+  cuts.forEach((f, k) => {
+    const { g0, g1, back } = f.open;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const s of [g0, g1]) for (const d of [Math.min(back, 0) - 1, 1]) {
+      const x = f.x + s * f.nz + d * f.nx, z = f.z - s * f.nx + d * f.nz;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) {
+      for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) {
+        const key = i * 65536 + j;
+        let l = bucket.get(key);
+        if (!l) bucket.set(key, (l = []));
+        l.push(k);
+      }
+    }
+  });
+  const near = (poly) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const v of poly) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); }
+    const ks = new Set();
+    for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) {
+      for (let j = Math.floor(z0 / C); j <= Math.floor(z1 / C); j++) for (const k of bucket.get(i * 65536 + j) || []) ks.add(k);
+    }
+    return [...ks].sort((a, b) => a - b).map((k) => cuts[k]);
+  };
   for (const { poly, n, info } of world.sliceGround || []) {
     const len = Math.hypot(n.x, n.z) || 1, nx = n.x / len, nz = n.z / len;
     let pieces = [poly];
-    for (const f of cuts) {
+    for (const f of near(poly)) {
       const sOf = (v) => (v.x - f.x) * f.nz - (v.z - f.z) * f.nx;
       const dOf = (v) => (v.x - f.x) * f.nx + (v.z - f.z) * f.nz;
       const { g0, g1, top, back, bot = 0 } = f.open;

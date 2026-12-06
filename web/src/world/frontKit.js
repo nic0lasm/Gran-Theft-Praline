@@ -94,7 +94,8 @@ export class Shelf {
     if (this.y + h + 2 * p > this.c.height) {
       const old = makeCanvas(this.w, this.c.height);
       old.getContext('2d').drawImage(this.c, 0, 0);
-      this.c.height = Math.ceil((this.y + h + 2 * p) / 1024) * 1024;
+      // (by a quarter at least: every growth copies the whole canvas)
+      this.c.height = Math.ceil(Math.max(this.y + h + 2 * p, this.c.height * 1.25) / 1024) * 1024;
       this.g.drawImage(old, 0, 0);
     }
     const r = { x: this.x + p, y: this.y + p, w, h };

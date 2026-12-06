@@ -971,6 +971,7 @@ export class InteriorSystem {
       this.facadeMeshes = [];
       this.game.scene.traverse((o) => { if (o.isMesh && !o.isSprite && o.material && !o.material.transparent) this.facadeMeshes.push(o); });
       this.facadeCache = new Map();
+      this.facadeTris = new Map();
       this.facadeMat = new THREE.MeshBasicMaterial();
     }
     const key = `${Math.round(x / 8)},${Math.round(z / 8)}`;
@@ -987,15 +988,42 @@ export class InteriorSystem {
       const pos = geo.attributes.position, idx = geo.index;
       const n = (idx ? idx.count : pos.count) / 3;
       if (n < 3000) { out.push(m); continue; }
-      const keep = [];
-      for (let t = 0; t < n; t++) {
-        const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-        a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld);
-        b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld);
-        c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
-        if (Math.max(a.x, b.x, c.x) < area.min.x || Math.min(a.x, b.x, c.x) > area.max.x) continue;
-        if (Math.max(a.z, b.z, c.z) < area.min.z || Math.min(a.z, b.z, c.z) > area.max.z) continue;
-        keep.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      // (the big meshes' triangles in world space, bucketed once by 32 m
+      // cells: the merged meshes now span the whole Presqu'île)
+      let T = this.facadeTris.get(m);
+      if (!T) {
+        const P = new Float32Array(n * 9), cells = new Map(), C = 32;
+        for (let t = 0; t < n; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld).toArray(P, t * 9);
+          b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld).toArray(P, t * 9 + 3);
+          c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld).toArray(P, t * 9 + 6);
+          const i0x = Math.floor(Math.min(a.x, b.x, c.x) / C), i1x = Math.floor(Math.max(a.x, b.x, c.x) / C);
+          const j0 = Math.floor(Math.min(a.z, b.z, c.z) / C), j1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
+          if ((i1x - i0x + 1) * (j1 - j0 + 1) > 64) { (cells.get('big') || cells.set('big', []).get('big')).push(t); continue; }
+          for (let i = i0x; i <= i1x; i++) for (let j = j0; j <= j1; j++) {
+            const k = i * 65536 + j;
+            let l = cells.get(k);
+            if (!l) cells.set(k, (l = []));
+            l.push(t);
+          }
+        }
+        T = { P, cells, C };
+        this.facadeTris.set(m, T);
+      }
+      const P = T.P, seen = new Set(), keep = [];
+      const cand = [...(T.cells.get('big') || [])];
+      for (let i = Math.floor(area.min.x / T.C); i <= Math.floor(area.max.x / T.C); i++) {
+        for (let j = Math.floor(area.min.z / T.C); j <= Math.floor(area.max.z / T.C); j++) for (const t of T.cells.get(i * 65536 + j) || []) cand.push(t);
+      }
+      cand.sort((p, q) => p - q);
+      for (const t of cand) {
+        if (seen.has(t)) continue;
+        seen.add(t);
+        const o = t * 9;
+        if (Math.max(P[o], P[o + 3], P[o + 6]) < area.min.x || Math.min(P[o], P[o + 3], P[o + 6]) > area.max.x) continue;
+        if (Math.max(P[o + 2], P[o + 5], P[o + 8]) < area.min.z || Math.min(P[o + 2], P[o + 5], P[o + 8]) > area.max.z) continue;
+        for (let k = 0; k < 9; k++) keep.push(P[o + k]);
       }
       if (!keep.length) continue;
       const g = new THREE.BufferGeometry();
