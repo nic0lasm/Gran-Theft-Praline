@@ -1,7 +1,6 @@
-// The real shops of rue de la République. OpenStreetMap knows them, and
-// tools/city/web_shops.py snaps each one to the wall of the IGN slice it
-// opens on (osmShops.json, ODbL); those of place Bellecour stand on the
-// matching side of the game's square (bellecourFronts.js). Each one gets a front built in 3D, in front
+// The real shops of the Presqu'île. OpenStreetMap knows them, and
+// tools/city/web_shops.py snaps each one to the wall it opens on
+// (osmShops.json, ODbL). Each one gets a front built in 3D, in front
 // of the plain stone ground floor painted on the walls:
 //   - a stone surround with the glazing set back (modern fronts), or a
 //     painted wooden front with pilasters, cornice and base panels (cafés,
@@ -49,7 +48,6 @@ import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 import { CHAINS } from './chains.js';
 import { planGroundWindows, buildGroundWindows } from './groundWindows.js';
-import { bellecourOf } from './bellecourFronts.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -298,7 +296,7 @@ function displayAtlas(goodsList) {
 export function buildRealShops(world, doors = [], own = []) {
   const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4)
     && !own.some((o) => Math.abs((o.x - f.x) * f.nz - (o.z - f.z) * f.nx) < (f.w + o.w) / 2 + 0.1 && Math.abs((o.x - f.x) * f.nx + (o.z - f.z) * f.nz) < 1.5);
-  const fronts = [...data.fronts, ...bellecourOf(world).fronts].filter(clear).concat(own.map((o) => ({ ...o, own: true }))).map((f) => {
+  const fronts = data.fronts.filter(clear).concat(own.map((o) => ({ ...o, own: true }))).map((f) => {
     const rng = makeRng(hashString(f.n + f.x.toFixed(1)));
     const style = !CHAINS[f.n] && (WOODEN.has(f.g) || (f.g === 'jewels' && rng() < 0.5) || (f.g === 'deco' && rng() < 0.35)) ? 'bois' : 'moderne';
     return { ...f, rng, style };
@@ -332,8 +330,7 @@ export function buildRealShops(world, doors = [], own = []) {
   for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
   // The buildings' own doors, numbers and street plates (entrances.js).
   // (the memorial plaques of the slice too, world.slicePlaques)
-  const square = bellecourOf(world);
-  const plan = planEntrances(fronts, doors, { ...square, memorials: [...(square.memorials || []), ...(world.slicePlaques || [])] });
+  const plan = planEntrances(fronts, doors, { memorials: world.slicePlaques || [] });
   // Windows in the rest of the ground floor (groundWindows.js); the doors'
   // entry phones and meter boxes keep clear of them.
   const walls = world.reliefWalls();
@@ -470,7 +467,7 @@ export function sliceWallAt(world, px, pz, nx, nz, want, avoid = []) {
   let a = run[0] + 0.35, b = run[1] - 0.35;
   // Clear of the fronts already on that wall, and of the real shops that
   // will stay (those within 3.5 m of the door give way, see buildRealShops).
-  for (const f of [...avoid, ...data.fronts, ...bellecourOf(world).fronts]) {
+  for (const f of [...avoid, ...data.fronts]) {
     if (f.nx * ux + f.nz * uz < 0.99 || Math.abs((f.x - cx) * ux + (f.z - cz) * uz) > 0.3) continue;
     const fu = (f.x - cx) * tx + (f.z - cz) * tz;
     if (!avoid.includes(f) && Math.abs(fu) < f.w / 2 + 3.5) continue;

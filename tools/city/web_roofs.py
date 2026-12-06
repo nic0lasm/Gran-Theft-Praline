@@ -16,10 +16,11 @@ tools/ci/provenance-check.sh. Game frame: the slice's own, x_game = x_real
 - 166.55, z_game = z_real - 36.35, y_game = y_real + 0.4 (the slice is
 referred to 167.4 m NGF, the real-city tables to 167.8 m).
 
-The slice's GLB lacks whole blocks the survey has (the north of the slice,
-round place des Jacobins): facets standing on no building of the slice, in
-the slice's band, are kept as buildings of their own, named S_<facet id>
-after the B_ meshes in `names`; the game raises their walls from the survey
+Beyond the slice's GLB the game's whole zone is the survey's (web_zone.py):
+facets standing on no building of the slice, on the zone's playable land
+(the Presqu'île between the two rivers) and off place Bellecour, are kept
+as buildings of their own, named S_<facet id> after the B_ meshes in
+`names`; the game raises their walls from the survey
 (roofs.js surveyMeshes).
 
 Each roof: b the index of its building in `names` (the slice's B_ meshes,
@@ -40,12 +41,11 @@ import struct
 
 import numpy as np
 
+from web_zone import DX, DZ, ZONE, ZONE_DIR, in_square, on_land
+
 GLB = 'assets/geo/processed/rue-republique/rue-republique.glb'
 OUT = 'web/src/world/sliceRoofs.json'
-DX, DZ, DY = -166.55, -36.35, 0.4
-# Where the game builds the survey's own buildings (game frame): the slice's
-# ground, north of the Fnac forecourt the game keeps (world.js SLICE_BAND).
-ZONE = (-205.6, 205.6, -281.5, 262.0)
+DY = 0.4
 
 
 def read_glb_tops(path):
@@ -131,9 +131,9 @@ def main():
     ap.add_argument('--toits', required=True)
     ap.add_argument('--glb', default=GLB)
     ap.add_argument('--out', default=OUT)
-    ap.add_argument('--zone', default=','.join(str(v) for v in ZONE), help='x0,x1,z0,z1 for the survey\'s own buildings')
+    ap.add_argument('--zone', default=ZONE_DIR, help='folder of web_export.py (sol.png: the playable land)')
     args = ap.parse_args()
-    zx0, zx1, zz0, zz1 = (float(v) for v in args.zone.split(','))
+    zx0, zx1, zz0, zz1 = (float(v) for v in ZONE)
 
     blds = read_glb_tops(args.glb)
     names = [n for n, _ in blds]
@@ -196,11 +196,14 @@ def main():
         owner = next((int(i) for i in near if any(in_tri(x, z, tr) for tr in blds[i][1])), None)
         if owner is None:
             # A facet on no building of the slice: a building of its own when
-            # it lies in the band, off the slice's buildings, and is more
-            # than a shelter.
+            # it lies in the zone, on its land, off place Bellecour (the
+            # square's pavilions and kiosks are the game's own) and off the
+            # slice's buildings, and is more than a shelter.
             xs = [q[0] for q in ring]
             zs = [q[1] for q in ring]
             if min(xs) < zx0 or max(xs) > zx1 or min(zs) < zz0 or max(zs) > zz1:
+                continue
+            if not on_land(args.zone, x, z) or in_square(x, z, 2.0):
                 continue
             if t['faite'] - t['sol'] < 2.5:
                 continue

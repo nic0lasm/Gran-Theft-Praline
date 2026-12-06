@@ -4,7 +4,7 @@
 // darker, greener Saône. Falls back to the sky probe on low quality.
 
 import * as THREE from 'three';
-import { WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
+import { WATER_Y } from './riverScene.js';
 
 export const WATER_FX = {
   tWRefl: { value: null },
@@ -15,13 +15,17 @@ export const WATER_FX = {
   uWRain: { value: 0 },
 };
 
-export function patchWaterMaterial(mat) {
+// map: the rivers' map (riverScene.js waterMap): the distance to the bank
+// and the Saône's water, over a box (x0, z0, 1 / width, 1 / depth).
+export function patchWaterMaterial(mat, map) {
+  const own = { tWMap: { value: map.tex }, uWMapBox: { value: map.box } };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, WATER_FX);
+    Object.assign(shader.uniforms, WATER_FX, own);
     shader.vertexShader = 'varying vec3 vWWorld;\n' + shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vWWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = `uniform sampler2D tWRefl; uniform mat4 uWReflMat; uniform float uWReflOn;
       uniform float uWTime; uniform float uWChop; uniform float uWRain; varying vec3 vWWorld;
+      uniform sampler2D tWMap; uniform vec4 uWMapBox;
       float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float wNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -29,14 +33,14 @@ export function patchWaterMaterial(mat) {
       }
       ` + shader.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float wAx = abs(vWWorld.x);
-        float wSaone = step(vWWorld.x, 0.0);
+        vec4 wMap = texture2D(tWMap, (vWWorld.xz - uWMapBox.xy) * uWMapBox.zw);
+        float wSaone = step(0.5, wMap.g);
         float wFlow = mix(1.0, 0.45, wSaone);
         float wDist = distance(cameraPosition, vWWorld);
         float wFade = 1.0 - smoothstep(40.0, 520.0, wDist);
         // Distance to the nearest wall, for the lapping foam and the
         // shallower, murkier colour along the banks.
-        float wWall = min(wAx - ${WALL_IN.toFixed(2)}, ${WALL_OUT.toFixed(2)} - wAx);
+        float wWall = wMap.r * 30.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.2, 0.95), (1.0 - smoothstep(0.0, 14.0, wWall)) * 0.6);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.9, 1.05, 0.82), wSaone);`)
       .replace('#include <normal_fragment_maps>', `

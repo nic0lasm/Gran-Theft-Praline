@@ -677,7 +677,7 @@ const PICKS = [
 
 export const FNAC = {
   id: 'fnac', brand: 'fnac', size: [28, 78], height: 4.6, gates: true,
-  street: { x: -57, z: 243, width: 14, logo: 2.4 },
+  street: { x: -67.0, z: 480.0, nx: -0.939, nz: -0.345, width: 14, logo: 2.4 }, // 85 rue de la République
   productName: 'un livre',
   welcome: 'Fnac Bellecour : trois étages, escalators au centre. Attention aux portiques antivol à la sortie.',
   posters: [['Rentrée littéraire', 'Nos coups de cœur'], ['Son & Image', '-20 % sur les casques'], ['Jeux vidéo', 'Précommandez'], ['Billetterie', 'Concerts à Lyon']],

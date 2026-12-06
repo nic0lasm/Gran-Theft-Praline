@@ -3,15 +3,15 @@
 // its marble pedestal (louisXIV.js), the Saint-Exupéry column, the tourist
 // office pavilion, the exhibition hall, kiosks and glazed café rooms
 // (bellecourKiosks.js), the playground (bellecourPlayground.js), the winter big wheel, the metro entrances, the trees
-// and lawns, candelabra lamps, benches, bins and fountains, and the traffic
-// lights of the streets round it (bellecourSignals.js), the furniture of
-// its pavements (bellecourStreet.js), its defibrillators, heritage panel,
-// e-scooter and delivery bays, textile container and motorbike posts
-// (publicKit.js), the plane trees, lamps, metro access
-// and TCL lift of its wide east pavement. All but the wheel
-// stand where they do on the real square, relative to its edges (bellecourPlace.json from the Métropole's tree inventory and
-// ground map, osmBellecourPlace.json from OpenStreetMap; see
-// tools/city/web_bellecour_place.py).
+// and lawns, candelabra lamps, benches, bins and fountains, its
+// defibrillators, heritage panel, e-scooter and delivery bays, textile
+// container and motorbike posts (publicKit.js). The square is where it is,
+// and everything on it stands where it does, by its fractions of the real
+// quadrilateral (zone.js squareAt; bellecourPlace.json from the
+// Métropole's tree inventory and ground map, osmBellecourPlace.json from
+// OpenStreetMap; see tools/city/web_bellecour_place.py); what is built
+// square to its sides is turned with them (turned). The streets round it,
+// their lights and furniture are the whole Presqu'île's (world.js).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -21,8 +21,7 @@ import place from './bellecourPlace.json';
 import osmPlace from './osmBellecourPlace.json';
 import { buildKiosks } from './bellecourKiosks.js';
 import { buildPlayground } from './bellecourPlayground.js';
-import { planSignals } from './bellecourSignals.js';
-import { planStreet, planVelov, buildBoard } from './bellecourStreet.js';
+import { buildBoard } from './bellecourStreet.js';
 import { buildHoarding } from './hoarding.js';
 import { buildArcadePavilion } from './arcadePavilion.js';
 import { buildLouisXIV, buildPedestal, PEDESTAL_TOP } from './louisXIV.js';
@@ -31,6 +30,7 @@ import { buildWheel } from './bellecourWheel.js';
 import { buildFete } from './feteLumieres.js';
 import { buildPerimeter } from './fetePerimeter.js';
 import { buildPublicKit } from './publicKit.js';
+import { squareAt, squareAxes } from './zone.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -46,6 +46,36 @@ function meshOf(geos, mat, cast = true) {
   m.castShadow = cast;
   m.receiveShadow = true;
   return m;
+}
+
+// A frame turned by ry about (cx, cz): what a builder lays out square to
+// the x and z axes there (meshes, grid cells) ends up turned with the
+// square. Returns a stand-in for the world, whose scene and grid are turned,
+// and the maps of points and directions from the builder's frame.
+export function turned(world, cx, cz, ry) {
+  const c = Math.cos(ry), s = Math.sin(ry);
+  const P = (x, z) => { const dx = x - cx, dz = z - cz; return { x: cx + dx * c + dz * s, z: cz - dx * s + dz * c }; };
+  const N = (nx, nz) => ({ nx: nx * c + nz * s, nz: -nx * s + nz * c });
+  const outer = new THREE.Group(), inner = new THREE.Group();
+  outer.position.set(cx, 0, cz);
+  outer.rotation.y = ry;
+  inner.position.set(-cx, 0, -cz);
+  outer.add(inner);
+  world.scene.add(outer);
+  const g = world.grid, tg = Object.create(g);
+  const W = (x, z) => { const p = P(x, z); return [p.x, p.z]; };
+  tg.fillRect = (x0, z0, x1, z1, t, only = null) => {
+    const a = W(x0, z0), b = W(x1, z0), q = W(x1, z1), d = W(x0, z1);
+    g.fillTriangle(...a, ...b, ...q, t, only);
+    g.fillTriangle(...a, ...q, ...d, t, only);
+  };
+  tg.fillCircle = (x, z, r, t, only = null) => g.fillCircle(...W(x, z), r, t, only);
+  tg.fillTriangle = (ax, az, bx, bz, qx, qz, t, only = null) => g.fillTriangle(...W(ax, az), ...W(bx, bz), ...W(qx, qz), t, only);
+  tg.type = (x, z) => g.type(...W(x, z));
+  const w = Object.create(world);
+  w.scene = inner;
+  w.grid = tg;
+  return { w, P, N, group: outer };
 }
 
 export const MAT = {
@@ -318,55 +348,45 @@ export function lampGeometries() {
 }
 
 export function buildBellecour(world) {
-  const g = world.grid, p = world.plaza;
+  const g = world.grid;
   // Real place on the square (s west to east, t north to south) -> game.
-  const at = (o) => ({ x: p.x0 + o.s * (p.x1 - p.x0), z: p.z0 + o.t * (p.z1 - p.z0) });
+  const at = (o) => squareAt(o.s, o.t);
+  const RY = squareAxes(0.5, 0.5).ry;
   const st = at(osmPlace.statue);
-  const cx = Math.round(st.x), cz = Math.round(st.z);
+  const cx = st.x, cz = st.z;
   world.bellecourCenter = { x: cx, z: cz };
   const out = { animated: [] };
-  // The lawns, cell by cell.
-  const [cols, rows] = place.grid, cw = (p.x1 - p.x0) / cols, ch = (p.z1 - p.z0) / rows;
-  for (const [r, c0, c1] of place.lawn) g.fillRect(p.x0 + c0 * cw, p.z0 + r * ch, p.x0 + (c1 + 1) * cw, p.z0 + (r + 1) * ch, T.GRASS);
+  // (the lawns and the gravel are the survey's ground: world.js layout)
   // Monuments and buildings, then what keeps clear of them.
-  statueLouisXIV(world, cx, cz);
+  statueLouisXIV(turned(world, cx, cz, squareAxes(osmPlace.statue.s, osmPlace.statue.t).ry).w, cx, cz);
   const col = at(osmPlace.column);
   petitPrince(world, col.x, col.z, at({ s: 0.5, t: 0.5 }));
   const pv = place.pavilion, pc = at(pv);
-  const pavi = pavilion(world, pc.x, pc.z, pv.w, pv.d);
-  out.pavilion = pavi.door;
+  const pt = turned(world, pc.x, pc.z, squareAxes(pv.s, pv.t).ry);
+  const pavi = pavilion(pt.w, pc.x, pc.z, pv.w, pv.d);
+  const pd = pt.P(pavi.door.x, pavi.door.z), pn = pt.N(pavi.door.nx, pavi.door.nz);
+  out.pavilion = { x: pd.x, z: pd.z, nx: pn.nx, nz: pn.nz };
   out.animated.push(pavi.state);
-  const wheelAt = { x: p.x1 - 26, z: p.z0 + 46 };
+  const wheelAt = at({ s: 0.917, t: 0.23 });
   // The winter big wheel (bellecourWheel.js), in its season and hours.
   out.wheel = buildWheel(world, wheelAt.x, wheelAt.z, T);
   out.animated.push(out.wheel);
   // The Fête des Lumières on the square, 5 to 8 December (feteLumieres.js):
   // Twist & Shine west of the statue, Mission Lumignons in the east half,
   // La Pause Bellecour, the info point and Handi-Accueil by the south side.
-  out.fete = buildFete(world, T, { prismsAt: { x: -135, z: 365 }, systemAt: { x: -5, z: 393 }, standAt: { x: -32, z: 386 },
-    pauseAt: { x: 25, z: 478 }, infoAt: { x: -10, z: 476 } });
+  out.fete = buildFete(world, T, {
+    prismsAt: at({ s: 0.3686, t: 0.342 }), systemAt: at({ s: 0.785, t: 0.482 }), standAt: at({ s: 0.699, t: 0.447 }),
+    pauseAt: at({ s: 0.881, t: 0.907 }), infoAt: at({ s: 0.785, t: 0.897 }),
+  });
   out.animated.push(out.fete);
   // Its security perimeter over the Presqu'île, up in the evenings.
   out.perimeter = buildPerimeter(world, T);
   out.animated.push(out.perimeter);
   // Metro entrances: stairs north to south on the square's south side,
-  // west to east by the north-east corner (as the game's line runs).
+  // west to east by the north-east corner (as the line runs).
   const metroAt = osmPlace.metro.map(at);
-  out.metro = metroAt.map((e, i) => metroEntrance(world, e.x, e.z, osmPlace.metro[i].t < 0.5 ? Math.PI / 2 : Math.PI, 'Bellecour'));
-  // The east pavement (world.js: as wide as in Lyon). Its real things stand
-  // at their distance from the kerb (the inventory, OpenStreetMap): the
-  // access in the middle of it, its stairs going down from the roadway's
-  // side, and the TCL lift further south.
-  const D = world.district, kerbX = D.EAST_ST[1], walk = place.walk || {}, osmWalk = osmPlace.walk || {};
-  const walkAt = (w) => ({ x: kerbX + w.d, z: at({ s: 0, t: w.t }).z });
-  const onWalk = (x, z) => g.type(x, z) === T.OPEN && x > kerbX + 0.6 && x < kerbX + D.EAST_WALK - 0.6;
-  for (const w of walk.metro || []) {
-    const q = walkAt(w);
-    if (!onWalk(q.x, q.z)) continue;
-    metroAt.push(q);
-    out.metro.push(metroEntrance(world, q.x, q.z, -Math.PI / 2, 'Bellecour'));
-  }
-  out.lifts = (osmWalk.lift || []).map(walkAt).filter((q) => onWalk(q.x, q.z)).map((q) => metroLift(world, q.x, q.z, -Math.PI / 2));
+  out.metro = metroAt.map((e, i) => metroEntrance(world, e.x, e.z, (osmPlace.metro[i].t < 0.5 ? Math.PI / 2 : Math.PI) + RY, 'Bellecour'));
+  out.lifts = [];
   // The exhibition hall, the kiosks, the florist, the bike shop in the
   // pavilion's annexe, the toilets, the flag mast (bellecourKiosks.js).
   const toiletsAt = osmPlace.furniture.filter((f) => f.kind === 'toilet').map(at);
@@ -377,9 +397,8 @@ export function buildBellecour(world) {
   // Since the fire the tourist office receives visitors in Le Rectangle,
   // the twin pavilion (Minformer, 26 October 2026).
   if (pavi.state.burnt && out.kiosks.hallDoor) out.pavilion = out.kiosks.hallDoor;
-  // The real traffic lights on the streets round the square, for the street
-  // furniture to build (bellecourSignals.js).
-  out.signals = planSignals(world, at, osmPlace.signals);
+  // (the traffic lights round it are the Presqu'île's: world.planSliceSignals)
+  out.signals = [];
   // The playground: its fences through the real gates, its equipment
   // (bellecourPlayground.js).
   out.playground = buildPlayground(world, at, osmPlace.playground, osmPlace.furniture.filter((f) => f.kind === 'fountain').map(at));
@@ -389,8 +408,7 @@ export function buildBellecour(world) {
     Math.abs(x - cx) < 10 + r && Math.abs(z - cz) < 7 + r ||
     Math.abs(x - wheelAt.x) < 6 + r && Math.abs(z - wheelAt.z) < 13 + r ||
     Math.abs(x - wheelAt.x + 6) < 1.3 + r && Math.abs(z - wheelAt.z - 10) < 1.1 + r ||
-    metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r) ||
-    out.lifts.some((m) => Math.abs(x - m.x) < 1.2 + r && Math.abs(z - m.z) < 1.2 + r);
+    metroAt.some((m) => Math.hypot(x - m.x, z - m.z) < 3 + r);
   // The trees: genus, height and crown of the inventory.
   const trees = [];
   for (const t of place.trees) {
@@ -398,7 +416,7 @@ export function buildBellecour(world) {
     if (clear(q.x, q.z, 1)) continue;
     // (the lime trees of the south part mostly in a cast-iron grate, as the
     // inventory gives them; the others in the bare gravel)
-    trees.push({ x: Math.min(p.x1 - 1, Math.max(p.x0 + 1, q.x)), z: Math.min(p.z1 - 1, Math.max(p.z0 + 1, q.z)), species: t.g || '', height: t.h || 0, crown: t.c || 0, pit: t.gr ? 'grate' : 'soil' });
+    trees.push({ x: q.x, z: q.z, species: t.g || '', height: t.h || 0, crown: t.c || 0, pit: t.gr ? 'grate' : 'soil' });
   }
   // The shrubs (OpenStreetMap: pomegranates by the north-west corner):
   // small trees, bare in winter like the others.
@@ -407,24 +425,9 @@ export function buildBellecour(world) {
     const q = at(f);
     if (!clear(q.x, q.z, 0.5)) trees.push({ ...q, species: f.genus || '', height: 2.6, crown: 2, shrub: true, pit: 'soil' });
   }
-  // The row of plane trees along the east pavement, the young ones in
-  // their iron guards (one fell on the game's rue de la Barre: left out),
-  // each in its pit of bare soil unless the inventory gives it a grate.
-  const guards = [];
-  for (const w of walk.trees || []) {
-    const q = walkAt(w);
-    if (!onWalk(q.x, q.z) || clear(q.x, q.z, 0.6)) continue;
-    trees.push({ ...q, species: w.g || '', height: w.h || 0, crown: w.c || 0, pit: w.grate ? 'grate' : 'soil' });
-    if (w.corset) guards.push(q);
-  }
   world.addTrees(trees);
-  // The candelabra, and the lamps of the east pavement (moved along it off
-  // the game's rue de la Barre when they fall on it).
-  const walkLamps = (osmWalk.lamps || []).map(walkAt).map((l) => {
-    const dz = [0, 1, -1, 2, -2, 3, -3].find((o) => onWalk(l.x, l.z + o) && !clear(l.x, l.z + o, 0.5));
-    return dz === undefined ? null : { x: l.x, z: l.z + dz };
-  }).filter(Boolean);
-  world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)).concat(walkLamps));
+  // The candelabra.
+  world.addLamps(osmPlace.lamps.map(at).filter((l) => !clear(l.x, l.z, 0.5)));
   // The benches (stone blocks or wooden with a backrest), each with its
   // trunk-free spot.
   const benches = [];
@@ -447,34 +450,22 @@ export function buildBellecour(world) {
     .map((f) => (f.kind === 'camera' && !f.lamp ? wallCamera(f, out.kiosks.walls, out.kiosks.blocks) : f))
     .filter((f) => f.kind !== 'shrub' && (f.wallY || !clear(f.x, f.z, 0.5)) && !(f.kind === 'toilet' && out.kiosks.toilets.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.01)))
     .concat(out.kiosks.furniture);
-  // The furniture of the pavements round the square, the Vélo'v stations
-  // and the stops' passenger information boards (bellecourStreet.js), each
-  // with the name of the nearest stop.
   const taken = (x, z, r) => clear(x, z, r) || world.extraFurniture.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2);
-  // The motorbike bays, for the traffic to park scooters in (and the
-  // delivery bays to keep clear of); those of the slice too
-  // (world.planSliceKit, as its small equipment, built here with the
-  // square's).
-  world.motoBays = (osmPlace.motos || []).map(at).concat(world.sliceMotos || []);
-  const street = planStreet(world, at, [...(place.street || []), ...(osmPlace.street || [])], taken);
-  const velov = planVelov(world, at, place.velov || [], taken);
-  const stops = street.filter((f) => f.name && (f.kind === 'shelter' || f.kind === 'stop'));
-  out.boards = street.filter((f) => f.kind === 'board').map((f) => {
-    if (g.type(f.x, f.z) !== T.ROAD) g.set(g.ix(f.x), g.iz(f.z), T.OBST);
-    const d = (o) => Math.hypot(o.x - f.x, o.z - f.z);
-    const stop = stops.reduce((b, o) => (!b || d(o) < d(b) ? o : b), null);
-    return buildBoard(world, f.x, f.z, f.ry, stop && d(stop) < 40 ? stop.name : 'Bellecour');
-  }).concat((world.sliceBoards || []).map((f) => {
+  // The motorbike bays of the Presqu'île, for the traffic to park scooters
+  // in (and the delivery bays to keep clear of): world.planSliceKit, its
+  // small equipment built here with the square's; the stops' passenger
+  // information boards too.
+  world.motoBays = world.sliceMotos || [];
+  out.boards = (world.sliceBoards || []).map((f) => {
     if (g.type(f.x, f.z) !== T.ROAD) g.set(g.ix(f.x), g.iz(f.z), T.OBST);
     return buildBoard(world, f.x, f.z, f.ry, f.name);
-  }));
+  });
   out.animated.push(...out.boards);
-  out.street = street;
+  out.street = [];
   out.kit = buildPublicKit(world, {
     square: osmPlace.furniture.filter((f) => KIT.has(f.kind)).map((f) => ({ ...f, ...at(f) })),
-    street: street.filter((f) => KIT.has(f.kind)).concat(world.sliceKit || []), statue: { x: cx, z: cz }, clear: taken, guards,
+    street: world.sliceKit || [], statue: { x: cx, z: cz }, clear: taken, guards: [],
   });
-  world.extraFurniture = world.extraFurniture.concat(street.filter((f) => f.kind !== 'board' && !KIT.has(f.kind)), velov);
-  world.realMeters = street.some((f) => f.kind === 'meter');
+  world.realMeters = (world.sliceKit || []).some((f) => f.kind === 'meter');
   return out;
 }

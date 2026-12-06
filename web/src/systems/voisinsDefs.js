@@ -67,7 +67,7 @@ const PERFUMES = [
 function sephora() {
   return {
     id: 'sephora', brand: 'sephora', size: [12, 16], height: 4, gates: true, fragileProducts: true,
-    street: { x: -73, z: 243, width: 9 },
+    street: { x: 43.0, z: 209.4, nx: -0.702, nz: 0.712, width: 9 }, // 1 rue Stella
     productName: 'un flacon de parfum',
     welcome: 'Sephora : testeurs en libre accès, Beauty Hub au fond à droite.',
     posters: [['Nouveau parfum', '« Praline Noire »'], ['Beauty Hub', 'Maquillage offert dès 30 €'], ['Soin', 'Peau de pêche garantie'], ['Fête des Lumières', 'Coffrets cadeaux']],
@@ -133,7 +133,7 @@ function sephora() {
 function orangeShop() {
   return {
     id: 'orange', brand: 'orange', size: [12, 14], height: 4,
-    street: { x: -84, z: 243, width: 8 },
+    street: { x: -34.3, z: 332.5, nx: 0.342, nz: 0.94, width: 8 }, // 50 rue de la République
     productName: 'une coque de téléphone',
     welcome: 'Boutique Orange : prenez un ticket à la borne, un conseiller va vous appeler.',
     posters: [['Fibre', 'Jusqu’à 8 Gbit/s'], ['5G', 'Partout à Lyon'], ['Reprise', 'Votre ancien mobile'], ['Livebox', 'Nouvelle génération']],
@@ -232,7 +232,7 @@ function orangeShop() {
 function courir() {
   return {
     id: 'courir', brand: 'courir', size: [12, 16], height: 4.2,
-    street: { x: -105, z: 249, width: 9 },
+    street: { x: -9.6, z: 96.8, nx: -0.384, nz: 0.924, width: 9 }, // 25 rue Palais Grillet
     productName: 'une basket',
     welcome: 'Courir : demandez votre pointure, on va voir en réserve.',
     posters: [['Running', 'Nouvelle collection'], ['Rétro', 'Les classiques sont de retour'], ['-30 %', 'Sur la 2e paire'], ['Lyon', 'Run in Lyon : on y sera']],

@@ -36,7 +36,8 @@ import struct
 
 import numpy as np
 
-from web_shops import CORE, DX, DZ, GLB, read_survey_walls, wall_extent
+from web_shops import DX, DZ, GLB, read_survey_walls, wall_extent
+from web_zone import ZONE, ZONE_DIR, in_square, on_land
 
 OUT = 'web/src/world/streetPlates.json'
 
@@ -126,7 +127,7 @@ def main():
     axes = {}
     for a in voirie['axes']:
         pts = np.array(a['pts'], dtype=float) + [DX, DZ]
-        if len(pts) < 2 or not ((pts[:, 0] > CORE[0] - m) & (pts[:, 0] < CORE[1] + m) & (pts[:, 1] > CORE[2] - m) & (pts[:, 1] < CORE[3] + m)).any():
+        if len(pts) < 2 or not ((pts[:, 0] > ZONE[0] - m) & (pts[:, 0] < ZONE[1] + m) & (pts[:, 1] > ZONE[2] - m) & (pts[:, 1] < ZONE[3] + m)).any():
             continue
         if a.get('nom'):
             axes.setdefault(a['nom'].strip(), []).append(pts)
@@ -143,7 +144,7 @@ def main():
     numbers = []
     for a in adresses:
         x, z = a['x'] + DX, a['z'] + DZ
-        if not (CORE[0] < x < CORE[1] and CORE[2] < z < CORE[3]):
+        if not on_land(ZONE_DIR, x, z) or in_square(x, z, 2.0):
             continue
         d, px, pz = seg_foot(walls, x, z)
         name = a['voie'].strip()

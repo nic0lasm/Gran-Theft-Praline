@@ -1,7 +1,11 @@
-// The city: the real rue de la République slice (IGN BD TOPO buildings and
-// roads, from assets/geo/processed/rue-republique) in the middle, extended by
-// procedural Presqu'île blocks out to the Rhône and the Saône, with Place
-// Bellecour to the south.
+// The city: the Presqu'île as it is, from the north of the Cordeliers to
+// Ainay, between the Saône and the Rhône (zone.js). In the middle the IGN
+// slice of rue de la République (BD TOPO buildings, from
+// assets/geo/processed/rue-republique), whose frame the whole game shares;
+// round it every building of the Métropole's roof survey (roofs.js), the
+// streets, pavements and squares of its road survey (sliceStreet.json),
+// place Bellecour where it is (bellecour.js), the rivers, bridges and far
+// banks as they are (farCity.js).
 
 import * as THREE from 'three';
 import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
@@ -22,32 +26,28 @@ import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance, metroLift } from './bellecour.js';
 import { wellPlan, wellHole, reserveWell, buildMetroWells } from './metroWells.js';
-import { buildBackdrop } from './backdrop.js';
-import { buildRiverScene, quaiWallTextures, WATER_Y, WALL_IN, WALL_OUT } from './riverScene.js';
+import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
-import { addRoofs, buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
-import { planLanes, buildLaneMarks } from './bellecourLanes.js';
+import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
-import { BAKED, PHOTOS, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear, frontNear, frontHeight } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
 import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.glb?url';
 import sliceStreet from './sliceStreet.json';
+import streetPlates from './streetPlates.json';
 import osmSliceStreet from './osmSliceStreet.json';
 import { planVelov } from './bellecourStreet.js';
+import { ZONE, inSquare } from './zone.js';
+import { buildFarCity } from './farCity.js';
 import { buildJacobins, BASIN_R } from './jacobins.js';
 import { buildSliceMonuments } from './sliceMonuments.js';
 
-export const WORLD = { minX: -330, maxX: 330, minZ: -410, maxZ: 640 };
-// South of this line the slice keeps the game's own ground, trees and
-// furniture: the forecourt of the Fnac and the McDo, where the slice's
-// buildings stop short of the real block (the rest of the slice has its
-// real ground, sliceStreet.json).
-const SLICE_BAND = 262;
+export const WORLD = ZONE;
 // The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
 // survey, a circle of 11.44 m radius; real x 9.67, z 276.17 in the slice's
 // frame), its front on the axis of rue Gasparin (heading of the street's
@@ -83,7 +83,7 @@ const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0
 // Accumulates building triangles into material groups: 0 and 5 shopfronts,
 // 1, 2 and 4 upper floors (styles 0, 1, 2), 3 roofs, 6 the plain stone ground
 // floor of the IGN slice (its real shops are built in 3D, see realShops.js).
-class BuildingBatch {
+export class BuildingBatch {
   constructor() {
     this.groups = [0, 1, 2, 3, 4, 5, 6].map(() => ({ pos: [], nor: [], uv: [], col: [], nr: [] }));
     this.sliceGround = [];
@@ -91,6 +91,8 @@ class BuildingBatch {
 
   // p: array of 3 THREE.Vector3; n: outward normal; info: {style, tint, roof, uOff}
   addTriangle(p, n, info) {
+    // (a far building stands on its own ground, info.y0: built from it)
+    if (info.y0) p = p.map((v) => new THREE.Vector3(v.x, v.y - info.y0, v.z));
     if (n.y > 0.35) {
       this.emit(3, p, n, info, (v) => [v.x / 4, v.z / 4], info.roof);
       return;
@@ -143,7 +145,7 @@ class BuildingBatch {
   emit(g, tri, n, info, uvFn, col) {
     const G = this.groups[g];
     for (const v of tri) {
-      G.pos.push(v.x, v.y, v.z);
+      G.pos.push(v.x, v.y + ((info && info.y0) || 0), v.z);
       G.nor.push(n.x, n.y, n.z);
       const uv = uvFn(v);
       G.uv.push(uv[0], uv[1]);
@@ -240,14 +242,8 @@ export class World {
     this.buildingCount = buildings.length;
 
     onProgress('Rasterisation de la ville…');
-    const grid = this.grid;
     const batch = new BuildingBatch();
-    this.layout(batch);
-    const unitRoofs = this.unitRoofs();
-    addRoofs(batch, [...this.blocks.filter((b) => !b.unit), ...unitRoofs]);
-    // (the chimneys of each building stand on the run's ridge)
-    for (const r of unitRoofs) for (const b of r.members) { b.rise = r.rise; b.ridgeAlongX = r.x1 - r.x0 >= r.z1 - r.z0; }
-    this.rasterRoads(roads);
+    this.layout();
     this.addGlbBuildings(buildings, batch);
     this.finishGrid();
     this.addRoofDetail(batch);
@@ -283,9 +279,7 @@ export class World {
     this.sliceMonuments = buildSliceMonuments(this); // busts, the red slab, heritage panels
     this.sliceKit = this.planSliceKit(); // built with the square's (publicKit.js)
     this.buildBellecour();
-    planLanes(this); // the real lanes and ways round the square
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
-    this.laneMarks = buildLaneMarks(this);
     this.buildMetro();
     this.findTraboules();
     this.placePois();
@@ -295,234 +289,47 @@ export class World {
     return this;
   }
 
-  // ---- Layout of the procedural extension -------------------------------
-  layout(batch) {
-    const g = this.grid, c = this.core, rng = this.rng;
-    const R = 14; // ring boulevard width
-    this.ring = { x0: c.x0 - R, x1: c.x1 + R, z0: c.z0 - R, z1: c.z1 + R };
-    const QUAI_IN = 288, QUAI_OUT = 302, NORTH_ROAD = [-395, -381], SOUTH_ROAD = [596, 610];
-    this.quai = { inner: QUAI_IN, outer: QUAI_OUT };
-    // Place Bellecour at its real size (312 x 200 m), south of the slice:
-    // rue de la République reaches its north-east corner, as in Lyon.
-    const BZ0 = this.ring.z1 + 1;
-    this.plaza = { x0: -250, x1: 62, z0: BZ0, z1: BZ0 + 200 };
-    const P = this.plaza;
-    // Streets of the Bellecour district (x or z ranges).
-    const SOUTH_ST = [P.z1, P.z1 + 14]; // south side of the square
-    const WEST_ST = [P.x0 - 14, P.x0], EAST_ST = [P.x1, P.x1 + 14];
-    // The pavement in front of the east side, as wide as in Lyon (about
-    // 12 m, under its row of plane trees; the others keep 3.5 m).
-    const EAST_WALK = 12;
-    // Rue de la Barre (east, to pont de la Guillotière) and, west, where rue
-    // Paul Lintier leaves the square (towards the pont Bonaparte of the game).
-    const BARRE = [P.z0 + 86, P.z0 + 98];
-    const HUGO = [-100, -88]; // rue Victor-Hugo (pedestrian)
-    // (COMTE stands where the real rue Boissac leaves the square, west of
-    // Victor-Hugo; it bears that name)
-    const CHARITE = [100, 110], COMTE = [-190, -180];
-    this.district = { SOUTH_ST, WEST_ST, EAST_ST, EAST_WALK, BARRE, HUGO, CHARITE, COMTE, SOUTH_ROAD };
-    // Pavements poured in asphalt whatever their width (Métropole road
-    // data: the east pavement of the square, trottoir « Asphalte »).
-    this.pavingZones = [{ x0: EAST_ST[1], x1: EAST_ST[1] + EAST_WALK, z0: this.ring.z1, z1: SOUTH_ST[1], asphalt: true }];
-    // Everything starts as sidewalk.
-    g.cells.fill(T.OPEN);
-    this.roadRects = [];
-    const road = (x0, z0, x1, z1) => { g.fillRect(x0, z0, x1, z1, T.ROAD); this.roadRects.push({ x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1) }); };
-    // Ring boulevard around the IGN slice, extended to the quais.
-    road(-QUAI_IN, this.ring.z0, QUAI_IN, c.z0);
-    road(-QUAI_IN, c.z1, QUAI_IN, this.ring.z1);
-    road(this.ring.x0, NORTH_ROAD[0], c.x0, this.ring.z1);
-    road(c.x1, NORTH_ROAD[0], this.ring.x1, SOUTH_ROAD[1]);
-    // Quais along the rivers.
-    road(QUAI_IN, NORTH_ROAD[0], QUAI_OUT, SOUTH_ROAD[1]);
-    road(-QUAI_OUT, NORTH_ROAD[0], -QUAI_IN, SOUTH_ROAD[1]);
-    // Edge roads north and south.
-    road(-QUAI_OUT, NORTH_ROAD[0], QUAI_OUT, NORTH_ROAD[1]);
-    road(-QUAI_OUT, SOUTH_ROAD[0], QUAI_OUT, SOUTH_ROAD[1]);
-    // Around Bellecour.
-    road(WEST_ST[0], this.ring.z1, WEST_ST[1], SOUTH_ST[1]);
-    road(EAST_ST[0], this.ring.z1, EAST_ST[1], SOUTH_ST[1]);
-    road(-QUAI_IN, SOUTH_ST[0], QUAI_IN, SOUTH_ST[1]);
-    road(EAST_ST[1], BARRE[0], QUAI_IN, BARRE[1]);
-    road(-QUAI_IN, BARRE[0], WEST_ST[0], BARRE[1]);
-    road(CHARITE[0], SOUTH_ST[1], CHARITE[1], SOUTH_ROAD[0]);
-    road(COMTE[0], SOUTH_ST[1], COMTE[1], SOUTH_ROAD[0]);
-    // Parapets and rivers.
-    g.fillRect(QUAI_OUT, WORLD.minZ, QUAI_OUT + 1, WORLD.maxZ, T.OBST);
-    g.fillRect(-QUAI_OUT - 1, WORLD.minZ, -QUAI_OUT, WORLD.maxZ, T.OBST);
-    g.fillRect(QUAI_OUT + 1, WORLD.minZ, WORLD.maxX, WORLD.maxZ, T.WATER);
-    g.fillRect(WORLD.minX, WORLD.minZ, -QUAI_OUT - 1, WORLD.maxZ, T.WATER);
-
-    // Cross streets (north of Bellecour).
-    const crossZ = [-340, -205, -120, -35, 50, 135, 215];
-    for (const zc of crossZ) {
-      road(this.ring.x1, zc - 6, QUAI_IN, zc + 6);
-      road(-QUAI_IN, zc - 6, this.ring.x0, zc + 6);
-    }
-    const crossXNorth = [-110, 10, 120];
-    for (const xc of crossXNorth) road(xc - 6, NORTH_ROAD[1], xc + 6, this.ring.z0);
-
-    const info = (style) => ({
-      style: style ?? (rng() < 0.55 ? 0 : 1),
-      tint: rng.pick(TINTS),
-      roof: rng.pick(ROOF_TINTS),
-      uOff: rng() * 40,
+  // ---- The ground -----------------------------------------------------
+  // The Métropole's road survey over the whole zone (sliceStreet.json, 1 m
+  // cells): carriageways (with their bus and cycle lanes), pavements and
+  // pedestrian streets, lawns and beds, place Bellecour's gravel, the
+  // rivers; off the playable land (the far banks, the bridges), solid. The
+  // buildings are their meshes' (addGlbBuildings). Along the water the
+  // quais' parapet.
+  layout() {
+    const g = this.grid, G = sliceStreet.ground;
+    const KIND = { r: T.ROAD, w: T.OPEN, g: T.GRASS, p: T.PLAZA, q: T.WATER, x: T.BUILD };
+    g.cells.fill(T.BUILD);
+    // (off the playable land: the far banks, drawn by farCity.js)
+    this.offLand = new Uint8Array(g.w * g.h);
+    G.rows.forEach((row, j) => {
+      const iz = g.iz(G.z0 + j + 0.5);
+      if (iz < 0 || iz >= g.h) return;
+      let ix = g.ix(G.x0 + 0.5);
+      for (const [, code, n] of row.matchAll(/([a-z])(\d+)/g)) {
+        const t = KIND[code] ?? T.OPEN;
+        for (let k = 0; k < +n; k++, ix++) {
+          if (ix < 0 || ix >= g.w) continue;
+          const i = iz * g.w + ix;
+          g.cells[i] = t;
+          if (code === 'x') this.offLand[i] = 1;
+        }
+      }
     });
+    // The parapets: the land along the water.
+    this.parapetCells = [];
+    for (let iz = 1; iz < g.h - 1; iz++) {
+      for (let ix = 1; ix < g.w - 1; ix++) {
+        const i = iz * g.w + ix, t = g.cells[i];
+        if (t === T.WATER || t === T.BUILD) continue;
+        if (g.cells[i - 1] === T.WATER || g.cells[i + 1] === T.WATER || g.cells[i - g.w] === T.WATER || g.cells[i + g.w] === T.WATER) this.parapetCells.push(i);
+      }
+    }
+    for (const i of this.parapetCells) g.cells[i] = T.OBST;
     this.blocks = [];
-    const put = (bx0, bz0, bx1, bz1, h, inf, unit) => {
-      // (the south side of the square: its real eaves, fronts.cjs)
-      h = frontHeight(bz0, bx0, bx1) ?? h;
-      batch.addBox(bx0, bz0, bx1, bz1, h, inf);
-      g.fillRect(bx0, bz0, bx1, bz1, T.BUILD);
-      this.blocks.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h, info: inf, unit });
-    };
-    // opts.front(x0, z0, x1, z1): whether a building faces the square or one
-    // of its streets. Those get the stone ground floor of the slice, with the
-    // real shops, doors and windows (info.glb, see realShops.js). With
-    // opts.unit ({info, h, depth}), those that opts.unitFront picks out are
-    // one front put up as a whole: one look, one height, one depth.
-    // opts.close: no gap between the two rows on the front.
-    const blockFill = (x0, z0, x1, z1, opts = {}) => {
-      const inset = opts.inset ?? 3.5;
-      x0 += inset; z0 += inset; x1 -= inset; z1 -= inset;
-      if (x1 - x0 < 8 || z1 - z0 < 8) return;
-      const alongX = opts.alongX ?? (x1 - x0 >= z1 - z0);
-      const depth = alongX ? z1 - z0 : x1 - x0;
-      const rows = depth > 34 ? 2 : 1;
-      const firsts = [], lasts = [];
-      for (let r = 0; r < rows; r++) {
-        let a = alongX ? x0 : z0;
-        const end = alongX ? x1 : z1;
-        while (a < end - 4) {
-          let w = rng.range(opts.minW ?? 12, opts.maxW ?? 24);
-          if (a === (alongX ? x0 : z0) && opts.unit?.depth) w = opts.unit.depth;
-          if (end - (a + w) < 9) w = end - a;
-          let h = opts.height ? opts.height + rng.range(-0.6, 0.6) : rng.range(15, 27);
-          const rd0 = (alongX ? z0 : x0) + (rows === 2 ? (r * depth) / 2 + (r === 1 ? 4 : 0) : 0);
-          const rd1 = rows === 2 ? rd0 + depth / 2 - 4 : (alongX ? z1 : x1);
-          const bx0 = alongX ? a : rd0, bx1 = alongX ? a + w : rd1;
-          const bz0 = alongX ? rd0 : a, bz1 = alongX ? rd1 : a + w;
-          let inf = info(opts.style);
-          const onUnit = !!opts.unit && !!opts.unitFront?.(bx0, bz0, bx1, bz1);
-          const front = onUnit || !!opts.front?.(bx0, bz0, bx1, bz1);
-          if (onUnit) { inf = opts.unit.info; h = opts.unit.h; } else if (front) inf.glb = true;
-          if (a === (alongX ? x0 : z0)) firsts[r] = { w, rd0, rd1, h, inf, front };
-          if (a + w >= end - 0.01) lasts[r] = { w, rd0, rd1, h, inf, front };
-          put(bx0, bz0, bx1, bz1, h, inf, onUnit);
-          a += w;
-        }
-      }
-      // A building across the gap between the rows, at either end, where
-      // both rows' end buildings are on the front.
-      const ends = [[firsts, alongX ? x0 : z0, 1], [lasts, alongX ? x1 : z1, -1]];
-      for (const [[f0, f1], a0, dir] of ends) {
-        if (!opts.close || !f0?.front || !f1?.front) continue;
-        const w = Math.min(f0.w, f1.w), aa = Math.min(a0, a0 + dir * w), ab = Math.max(a0, a0 + dir * w);
-        const unitEnd = !!opts.unit && f0.inf === opts.unit.info && f1.inf === opts.unit.info;
-        const inf = unitEnd ? opts.unit.info : { ...f0.inf, uOff: (f0.inf.uOff * 7.3) % 40 };
-        if (alongX) put(aa, f0.rd1, ab, f1.rd0, unitEnd ? opts.unit.h : f0.h, inf, unitEnd);
-        else put(f0.rd1, aa, f1.rd0, ab, unitEnd ? opts.unit.h : f0.h, inf, unitEnd);
-      }
-    };
-    // East and west strips north of Bellecour.
-    const allZ = [...crossZ.map((z) => [z - 6, z + 6]), [this.ring.z0, c.z0]].sort((a, b) => a[0] - b[0]);
-    let zPrev = NORTH_ROAD[1];
-    const zSpans = [];
-    for (const [za, zb] of allZ) { if (za > zPrev) zSpans.push([zPrev, za]); zPrev = Math.max(zPrev, zb); }
-    zSpans.push([zPrev, c.z1]);
-    for (const [za, zb] of zSpans) {
-      blockFill(this.ring.x1, za, QUAI_IN, zb);
-      blockFill(-QUAI_IN, za, this.ring.x0, zb);
-    }
-    // North strip between the ring roads.
-    const xs = [this.ring.x0 + 14, ...crossXNorth.flatMap((x) => [x - 6, x + 6]), this.ring.x1 - 14];
-    for (let i = 0; i + 1 < xs.length; i += 2) blockFill(xs[i], NORTH_ROAD[1], xs[i + 1], this.ring.z0);
-    // Bellecour district. The east and west sides of the square are each one
-    // monumental front: ten buildings put up as one unit after 1800, on
-    // Robert de Cotte's design, about 150 m long with five courtyards
-    // behind. One stone, one cornice line (the survey puts the eaves about
-    // 21 m up, the ridges 3 to 4 m higher), one roof, the bays running on
-    // from one building to the next. Ordinary blocks behind.
-    const bell = { style: 2, height: 21, minW: 14, maxW: 18 };
-    const unit = (uOff) => ({ info: { style: 2, tint: BELLECOUR_STONE, roof: ROOF_TINTS[1], uOff, glb: true }, h: 21.2, depth: 17 });
-    const east = unit(11.3), west = unit(27.9);
-    const rz1 = this.ring.z1;
-    // The streets whose real shops the game puts up (bellecourFronts.js):
-    // the south side of the square, rue de la Barre to the Rhône, and the
-    // first block of rue Boissac, Victor-Hugo and la Charité.
-    const rect = (x0, x1, z0, z1) => ({ x0, x1, z0, z1 });
-    const block = (r) => rect(r[0], r[1], SOUTH_ST[1], SOUTH_ROAD[0]);
-    const STREETS = [rect(-QUAI_IN, EAST_ST[1], SOUTH_ST[0], SOUTH_ST[1]), rect(EAST_ST[1], QUAI_IN, BARRE[0], BARRE[1]), block(COMTE), block(HUGO), block(CHARITE)];
-    // A building faces one when a point 4.5 m out from one of its sides
-    // (past the 3.5 m pavement) stands in it.
-    const onStreet = (x0, z0, x1, z1) => {
-      const xs = [x0 + 0.5, (x0 + x1) / 2, x1 - 0.5], zs = [z0 + 0.5, (z0 + z1) / 2, z1 - 0.5];
-      const pts = [...xs.flatMap((x) => [[x, z0 - 4.5], [x, z1 + 4.5]]), ...zs.flatMap((z) => [[x0 - 4.5, z], [x1 + 4.5, z]])];
-      return pts.some(([x, z]) => STREETS.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1));
-    };
-    const eastFront = (x0) => x0 < EAST_ST[1] + EAST_WALK + 0.1;
-    blockFill(EAST_ST[1] + EAST_WALK - 3.5, rz1, c.x1, BARRE[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
-    blockFill(EAST_ST[1] + EAST_WALK - 3.5, BARRE[1], c.x1, SOUTH_ST[0], { ...bell, unit: east, close: true, unitFront: eastFront, front: onStreet });
-    blockFill(this.ring.x1, rz1, QUAI_IN, BARRE[0], { front: onStreet, close: true });
-    blockFill(this.ring.x1, BARRE[1], QUAI_IN, SOUTH_ST[0], { front: onStreet, close: true });
-    const westFront = (x0, z0, x1) => x1 > WEST_ST[0] - 3.6;
-    blockFill(-QUAI_IN, rz1, WEST_ST[0], BARRE[0], { ...bell, alongX: false, unit: west, unitFront: westFront });
-    blockFill(-QUAI_IN, BARRE[1], WEST_ST[0], SOUTH_ST[0], { ...bell, alongX: false, unit: west, unitFront: westFront });
-    // South of the square, between rue Boissac (the game's first street
-    // west of Victor-Hugo), Victor-Hugo and la Charité: buildings of their own.
-    const southXs = [[-QUAI_IN, COMTE[0]], [COMTE[1], HUGO[0]], [HUGO[1], CHARITE[0]], [CHARITE[1], c.x1], [this.ring.x1, QUAI_IN]];
-    for (const [xa, xb] of southXs) blockFill(xa, SOUTH_ST[1], xb, SOUTH_ROAD[0], { style: rng() < 0.5 ? 2 : undefined, front: onStreet, close: true });
-    // Outer frame of tall buildings (north and south edges).
-    for (let x = -QUAI_OUT; x < QUAI_OUT; x += 22) {
-      const w = Math.min(22, QUAI_OUT - x);
-      const h1 = rng.range(18, 30), h2 = rng.range(18, 30);
-      batch.addBox(x, WORLD.minZ - 12, x + w, NORTH_ROAD[0] - 3, h1, info());
-      batch.addBox(x, SOUTH_ROAD[1] + 3, x + w, WORLD.maxZ + 12, h2, info());
-    }
-    g.fillRect(WORLD.minX, WORLD.minZ, WORLD.maxX, NORTH_ROAD[0] - 3, T.BUILD, (t) => t !== T.WATER && t !== T.OBST);
-    g.fillRect(WORLD.minX, SOUTH_ROAD[1] + 3, WORLD.maxX, WORLD.maxZ, T.BUILD, (t) => t !== T.WATER && t !== T.OBST);
-    // Place Bellecour.
-    g.fillRect(P.x0, P.z0, P.x1, P.z1, T.PLAZA);
-    // Rue Victor-Hugo is pedestrian: paved, not a road.
-    g.fillRect(HUGO[0], SOUTH_ST[1], HUGO[1], SOUTH_ROAD[0], T.OPEN, (t) => t === T.ROAD);
-  }
-
-  // One roof over each run of a monumental front: the unit blocks standing
-  // end to end, merged.
-  unitRoofs() {
-    const runs = this.blocks.filter((b) => b.unit).map((b) => ({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h: b.h, members: [b], info: { ...b.info, style: 0 } }));
-    const near = (a, b) => Math.abs(a - b) < 0.01;
-    for (let merged = true; merged;) {
-      merged = false;
-      for (let i = 0; i < runs.length && !merged; i++) {
-        for (let j = i + 1; j < runs.length && !merged; j++) {
-          const a = runs[i], b = runs[j];
-          const inZ = near(a.x0, b.x0) && near(a.x1, b.x1) && (near(a.z1, b.z0) || near(b.z1, a.z0));
-          const inX = near(a.z0, b.z0) && near(a.z1, b.z1) && (near(a.x1, b.x0) || near(b.x1, a.x0));
-          if (!inZ && !inX) continue;
-          a.x0 = Math.min(a.x0, b.x0); a.z0 = Math.min(a.z0, b.z0); a.x1 = Math.max(a.x1, b.x1); a.z1 = Math.max(a.z1, b.z1);
-          a.members.push(...b.members);
-          runs.splice(j, 1);
-          merged = true;
-        }
-      }
-    }
-    return runs;
-  }
-
-  rasterRoads(roads) {
-    const g = this.grid;
-    const geo = roads.geometry;
-    const pos = geo.attributes.position;
-    const idx = geo.index;
-    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const n = idx ? idx.count : pos.count;
-    for (let i = 0; i < n; i += 3) {
-      for (let k = 0; k < 3; k++) {
-        v[k].fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(roads.matrixWorld);
-      }
-      g.fillTriangle(v[0].x, v[0].z, v[1].x, v[1].z, v[2].x, v[2].z, T.ROAD);
-    }
+    this.roadRects = [];
+    this.pavingZones = [];
+    this.sliceZone = { x0: ZONE.minX, x1: ZONE.maxX, z0: ZONE.minZ, z1: ZONE.maxZ };
   }
 
   addGlbBuildings(meshes, batch) {
@@ -669,26 +476,11 @@ export class World {
     }
   }
 
-  // Straight runs of street wall for the window relief: the four sides of
-  // each procedural block, and the IGN walls of the slice chained end to
-  // start along the same line (one building, one texture).
+  // Straight runs of street wall for the window relief: the walls of the
+  // buildings chained end to start along the same line (one building, one
+  // texture).
   reliefWalls() {
     const walls = [];
-    for (const b of this.blocks) {
-      const tint = wallTint(b.info), seg = (l) => [{ s0: 0, s1: l, top: b.h }];
-      // (on the square's photographed fronts the reliefs give way to the
-      // pictures further out: sliceBlocks.js)
-      const inf = (nx, nz, plane, a0, a1) => {
-        const near = frontNear(nx, nz, plane, a0, a1);
-        return near ? { ...b.info, near } : b.info;
-      };
-      walls.push(
-        { x0: b.x0, z0: b.z1, nx: 0, nz: 1, segs: seg(b.x1 - b.x0), info: inf(0, 1, b.z1, b.x0, b.x1), tint },
-        { x0: b.x1, z0: b.z0, nx: 0, nz: -1, segs: seg(b.x1 - b.x0), info: inf(0, -1, b.z0, b.x0, b.x1), tint },
-        { x0: b.x1, z0: b.z1, nx: 1, nz: 0, segs: seg(b.z1 - b.z0), info: inf(1, 0, b.x1, b.z0, b.z1), tint },
-        { x0: b.x0, z0: b.z0, nx: -1, nz: 0, segs: seg(b.z1 - b.z0), info: inf(-1, 0, b.x0, b.z0, b.z1), tint },
-      );
-    }
     const edges = (this.glbBottoms || []).filter((e) => !e.info.landmark);
     const key = (x, z) => `${Math.round(x * 20)},${Math.round(z * 20)}`;
     const byStart = new Map();
@@ -720,54 +512,20 @@ export class World {
 
   finishGrid() {
     const g = this.grid;
-    // The IGN road polygons are narrow carriageway axes: widen them across the
-    // street space of the slice, keeping a 3 m sidewalk along the facades.
-    const db = g.distanceField((t) => t === T.BUILD || t === T.WATER);
-    const c = this.core;
-    for (let pass = 0; pass < 6; pass++) {
-      const grow = [];
-      for (let iz = g.iz(c.z0); iz < g.iz(c.z1); iz++) {
-        for (let ix = g.ix(c.x0); ix < g.ix(c.x1); ix++) {
-          const i = iz * g.w + ix;
-          if (g.cells[i] !== T.OPEN || db[i] < 3.2) continue;
-          if (g.cells[i - 1] === T.ROAD || g.cells[i + 1] === T.ROAD || g.cells[i - g.w] === T.ROAD || g.cells[i + g.w] === T.ROAD) grow.push(i);
-        }
-      }
-      for (const i of grow) g.cells[i] = T.ROAD;
-    }
     this.realSliceGround();
     // Close the world's outer border.
     g.fillRect(WORLD.minX, WORLD.minZ, WORLD.maxX, WORLD.minZ + 1, T.BUILD);
     g.fillRect(WORLD.minX, WORLD.maxZ - 1, WORLD.maxX, WORLD.maxZ, T.BUILD);
+    g.fillRect(WORLD.minX, WORLD.minZ, WORLD.minX + 1, WORLD.maxZ, T.BUILD);
+    g.fillRect(WORLD.maxX - 1, WORLD.minZ, WORLD.maxX, WORLD.maxZ, T.BUILD);
     g.computeFields();
     this.distRoad = g.distanceField((t) => t === T.ROAD, 40);
   }
 
-  // The real ground of the slice (the Métropole's road survey,
-  // sliceStreet.json) in place of the widened IGN axes: the carriageways
-  // with their bus and cycle lanes, the pavements and the pedestrian
-  // streets (rue de la République), the beds; the buildings stay the IGN
-  // ones (where the survey has a building the slice lacks, the ground stays
-  // as it was, a road turned to pavement).
+  // What stands on the real ground (layout): the street trees' kerb
+  // build-outs, the crossings, the Jacobins' basin, the metro's wells.
   realSliceGround() {
-    const g = this.grid, G = sliceStreet.ground, c = this.core;
-    const z1 = Math.min(c.z1, SLICE_BAND);
-    this.sliceZone = { x0: c.x0, x1: c.x1, z0: c.z0, z1 };
-    const KIND = { r: T.ROAD, w: T.OPEN, g: T.GRASS };
-    G.rows.forEach((row, j) => {
-      const z = G.z0 + j + 0.5;
-      if (z < c.z0 || z > z1) return;
-      const iz = g.iz(z);
-      let x = G.x0 + 0.5;
-      for (const [, code, n] of row.matchAll(/([a-z])(\d+)/g)) {
-        for (let k = 0; k < +n; k++, x++) {
-          if (x < c.x0 || x > c.x1) continue;
-          const i = iz * g.w + g.ix(x), t = g.cells[i];
-          if (t === T.BUILD || t === T.WATER || t === T.OBST) continue;
-          g.cells[i] = KIND[code] ?? (t === T.ROAD ? T.OPEN : t);
-        }
-      }
-    });
+    const g = this.grid;
     // The trees of the parking lanes stand on a kerb build-out.
     for (const t of sliceStreet.trees) if (this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.ROAD) g.fillCircle(t.x, t.z, 1.3, T.OPEN, (q) => q === T.ROAD);
     // The real crossings without lights, for the road markings.
@@ -1056,9 +814,10 @@ export class World {
   buildGround() {
     const g = this.grid;
     const tex = makeGroundTexture(g, T, 3);
-    // The street stops at the quai walls: beyond them the rivers run 4 m
-    // below, so the plane is cut there (its texture still maps the grid).
-    const x0 = Math.max(g.minX, -WALL_IN), x1 = Math.min(g.minX + g.w, WALL_IN);
+    // The whole grid; its shader leaves out the rivers and what lies off
+    // the playable land (applyGroundDetail's holes): the water, the quai
+    // walls and the far ground show there.
+    const x0 = g.minX, x1 = g.minX + g.w;
     let geo;
     if (this.groundHoles?.length) {
       // The metro's wells open in it (metroWells.js): the plane as a shape
@@ -1070,12 +829,13 @@ export class World {
       for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - g.minX) / g.w, (g.minZ + g.h - pos.getZ(i)) / g.h);
     } else {
       geo = new THREE.PlaneGeometry(x1 - x0, g.h);
-      const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, (x0 - g.minX + uv.getX(i) * (x1 - x0)) / g.w);
       geo.rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, g.minZ + g.h / 2);
     }
+    const holes = new Uint8Array(g.w * g.h);
+    for (let i = 0; i < holes.length; i++) holes[i] = this.offLand[i] || g.cells[i] === T.WATER ? 1 : 0;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
-    applyGroundDetail(mat, g, T, [], this.pavingZones);
+    this.groundHolesMask = holes;
+    applyGroundDetail(mat, g, T, [], this.pavingZones, holes);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
@@ -1098,8 +858,16 @@ export class World {
     this.mapImage = c;
   }
 
+  // The playable land: in the grid, neither water nor off it (the far
+  // banks, the bridges); the buildings on it count.
+  isPlayLand(x, z) {
+    const g = this.grid, ix = g.ix(x), iz = g.iz(z);
+    if (ix < 0 || iz < 0 || ix >= g.w || iz >= g.h) return false;
+    const i = iz * g.w + ix;
+    return !this.offLand[i] && g.cells[i] !== T.WATER;
+  }
+
   buildWater() {
-    const q = this.quai.outer + 1;
     // Ripples: a soft noise painted on a canvas, turned into a normal map
     // that scrolls; the sky probe gives the reflections.
     const c = document.createElement('canvas');
@@ -1120,57 +888,30 @@ export class World {
       }
     }
     const normal = deriveNormalMap(c, 6);
-    normal.repeat.set(40, 140);
     const mat = new THREE.MeshStandardMaterial({ color: 0x1e3c3a, roughness: 0.07, metalness: 0.05, normalMap: normal });
     mat.normalScale.set(0.5, 0.5);
-    patchWaterMaterial(mat);
+    // The rivers as they run (their real outlines), with a map of the
+    // distance to their banks for the shader (water.js).
+    patchWaterMaterial(mat, waterMap());
     this.waterMaterial = mat;
-    // The rivers run between the inner and far quai walls, well below the
-    // street (the level boats and swimmers live at).
-    const wallTex = quaiWallTextures(0.9 - (WATER_Y - 1.5));
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd2c9b6, map: wallTex.map, normalMap: wallTex.normal, roughness: 0.92 });
-    const parMat = new THREE.MeshStandardMaterial({ color: 0xcfc4b0, roughness: 0.85 });
-    this.waterMeshes = [];
-    for (const side of [1, -1]) {
-      const geo = new THREE.PlaneGeometry(WALL_OUT - WALL_IN + 2, 2600);
-      geo.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(side * (WALL_IN + WALL_OUT) / 2, WATER_Y, 0);
-      m.receiveShadow = true;
-      m.userData.noAO = true;
-      this.scene.add(m);
-      this.waterMeshes.push(m);
-      // Quai wall, facing the water: courses of stone down past the waterline.
-      const h = 0.9 - (WATER_Y - 1.5);
-      const wg = new THREE.PlaneGeometry(2600, h);
-      const uv = wg.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 2600 / 4.8);
-      wg.rotateY(side > 0 ? Math.PI / 2 : -Math.PI / 2);
-      const wall = new THREE.Mesh(wg, wallMat);
-      wall.position.set(side * WALL_IN, (0.9 + WATER_Y - 1.5) / 2, 0);
-      wall.receiveShadow = true;
-      this.scene.add(wall);
-      // Parapet with its coping stone.
-      const par = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 2600), parMat);
-      par.position.set(side * (q - 0.5), 0.45, 0);
-      par.castShadow = true;
-      par.receiveShadow = true;
-      this.scene.add(par);
-      const cop = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.12, 2600), parMat);
-      cop.position.set(side * (q - 0.5), 0.94, 0);
-      cop.receiveShadow = true;
-      this.scene.add(cop);
-    }
+    const m = new THREE.Mesh(waterGeometry(), mat);
+    m.receiveShadow = true;
+    m.userData.noAO = true;
+    this.scene.add(m);
+    this.waterMeshes = [m];
+    // Quai walls, parapets, bridges, péniches, pontoons (riverScene.js).
     this.river = buildRiverScene(this);
   }
 
-  // Far banks: Guillotière to the east, Vieux Lyon and the Fourvière hill to the west.
+  // Round the playable land: the far banks and hills, the far buildings,
+  // Fourvière (farCity.js).
   buildBackdrop() {
     const batch = new BuildingBatch();
-    const out = buildBackdrop(this, batch);
+    const out = buildFarCity(this, batch);
     const mesh = batch.build(this.materials);
     mesh.castShadow = false;
     this.scene.add(mesh);
+    this.farMesh = mesh;
     this.backdrop = out;
   }
 
@@ -1184,9 +925,9 @@ export class World {
       }
       return false;
     };
-    // (Not on the east pavement of Bellecour: its real plane trees and
-    // lamps, bellecour.js.)
-    const D = this.district, walk = (x, z) => D && x > D.EAST_ST[1] && x < D.EAST_ST[1] + D.EAST_WALK + 1 && z > this.ring.z1 && z < D.SOUTH_ST[1];
+    // (Not on place Bellecour and just round it: its real trees and lamps,
+    // bellecour.js.)
+    const walk = (x, z) => inSquare(x, z, -8);
     // The slice's own (sliceStreet.json, osmSliceStreet.json): the trees of
     // the Métropole's inventory on the trunks the PCRS survey measured, with
     // their genus, height, crown and grate, the surveyed trunks it does not
@@ -1455,7 +1196,7 @@ export class World {
     this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
-    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones);
+    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
   }
 
   // Metro lines A and D: Bellecour on the square, Cordeliers and
@@ -1555,15 +1296,16 @@ export class World {
     const defs = {
       planque: { x: 30, z: -140, name: 'Planque', color: '#2e7d32' },
       comptoir: { x: -40, z: -30, name: 'Le Comptoir du Palais', color: '#c2185b' },
-      armurerie: { x: 250, z: 80, name: "L'Arsenal du Rhône", color: '#37474f' },
+      // (a real gunsmith's, 21 rue Childebert)
+      armurerie: { x: 75.4, z: 261.5, nx: 0, nz: 1, exact: true, name: "L'Arsenal du Rhône", color: '#37474f' },
       boulangerie: { x: -30, z: 150, name: 'Boulangerie du Bon Pain', color: '#8d6e63' },
       peinture: { x: -250, z: -120, name: 'Peinture Express', color: '#1565c0', road: true },
       hopital: { x: 110, z: -350, name: 'Hôpital', color: '#c62828' },
-      commissariat: { x: -230, z: 570, name: 'Commissariat', color: '#283593' },
+      commissariat: { x: -262, z: 770, name: 'Commissariat', color: '#283593' },
       // The real Pralus shop, 32 rue de Brest (OpenStreetMap node 4824836121).
       // Placed on its own front (exact), the sidewalk there is too narrow for the search.
       pralus: { x: -186.4, z: -13.8, nx: 1, nz: 0, exact: true, name: 'Pralus', color: '#4e2a1a' },
-      entrepot: { x: 270, z: -300, name: 'Entrepôt du quai', color: '#5d4037' },
+      entrepot: { x: 215, z: -300, name: 'Entrepôt du quai', color: '#5d4037' },
       garage: { x: -260, z: 180, name: 'Garage Gerland', color: '#ef6c00', road: true },
     };
     // Never against a landmark (the Palais de la Bourse is nobody's flat).
@@ -1598,23 +1340,20 @@ export class World {
     }
   }
 
+  // Where a point is: the square, a river, or the street whose corner
+  // plates (streetPlates.json) line up with it nearest.
   zoneName(x, z) {
-    if (x > this.quai.inner - 2) return 'Quai Jules-Courmont';
-    if (x < -this.quai.inner + 2) return 'Quai Saint-Antoine';
-    const p = this.plaza, d = this.district;
-    if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return 'Place Bellecour';
-    if (z > d.SOUTH_ST[1] && x > d.HUGO[0] - 3 && x < d.HUGO[1] + 3) return 'Rue Victor-Hugo';
-    if (z > d.SOUTH_ST[1] && x > d.CHARITE[0] - 3 && x < d.CHARITE[1] + 3) return 'Rue de la Charité';
-    if (z > d.SOUTH_ST[1] && x > d.COMTE[0] - 3 && x < d.COMTE[1] + 3) return 'Rue Boissac';
-    if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x > p.x1) return 'Rue de la Barre';
-    if (z > d.BARRE[0] - 3 && z < d.BARRE[1] + 3 && x < p.x0) return 'Rue Paul Lintier';
-    if (z > p.z0 - 16 && z < p.z1 + 16 && x > p.x0 - 16 && x < p.x1 + 16) return 'Place Bellecour';
-    if (z > d.SOUTH_ST[1]) return 'Ainay';
-    if (Math.abs(x - 10) < 12 && z > this.core.z0 && z < this.core.z1) return 'Rue de la République';
-    if (z < this.ring.z0) return 'Vers les Terreaux';
-    if (z < -120) return 'Cordeliers';
-    if (z < 120) return 'Jacobins';
-    return 'Bellecour';
+    if (inSquare(x, z, -3)) return 'Place Bellecour';
+    const r = riverAt(x, z);
+    if (r) return r.id === 'rhone' ? 'Le Rhône' : 'La Saône';
+    let best = null, bd = 60;
+    for (const p of streetPlates.plates) {
+      const dx = x - p.x, dz = z - p.z, along = dx * p.ix + dz * p.iz, across = Math.abs(dx * p.iz - dz * p.ix);
+      if (Math.abs(along) > 140) continue;
+      const d = across + Math.abs(along) * 0.12;
+      if (d < bd) { bd = d; best = p.t; }
+    }
+    return best || 'Presqu’île';
   }
 
   setNight(n) {

@@ -1,29 +1,163 @@
-// The Rhône and the Saône: water level, stone quai walls, bridges (stone
-// arches, Lafayette's steel arches, suspension footbridges), moored
-// péniches, pontoons with their boats, ladders and lifebuoys. Everything
-// static is merged by material; the layout (piers, hulls, ladders, docks)
-// is returned for the boats and the swimmer.
+// The Rhône and the Saône as they run (farCity.json, the Métropole's
+// survey): the water level, the stone quai walls along their real banks,
+// the real bridges (deck, piers, balustrades, lamps), moored péniches,
+// pontoons with their boats, ladders and lifebuoys. Everything static is
+// merged by material; the layout (piers, hulls, ladders, docks) is
+// returned for the boats and the swimmer.
+//
+// Each river has its frame: its centre line resampled every 4 m, oriented
+// downstream, with the water's half widths on each side. A point's (u, d):
+// u metres down the line, d metres across it, positive on the right bank
+// going downstream (the Presqu'île's for the Rhône, Vieux Lyon's for the
+// Saône). `inner` is the sign of d on the Presqu'île's side.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { deriveNormalMap } from './textures.js';
 import { makeRng } from '../util.js';
+import far from './farCity.json';
+import { ZONE, terrainAt } from './zone.js';
 
 export const WATER_Y = -4.2;
-// Inner walls (the Presqu'île side) and far walls (Guillotière, Vieux Lyon).
-export const WALL_IN = 303.2, WALL_OUT = 479.5;
-// How far up and down the rivers a boat may go.
-export const RIVER_Z = [-800, 900];
-export const RIVERS = [
-  { id: 'rhone', name: 'le Rhône', side: 1, x0: WALL_IN, x1: WALL_OUT, flow: 0.8, tint: 0x1d3f40 },
-  { id: 'saone', name: 'la Saône', side: -1, x0: -WALL_OUT, x1: -WALL_IN, flow: 0.35, tint: 0x2a3d2e },
-];
+// The quai's top on the Presqu'île (the street) and its parapet's.
+export const QUAI_TOP = 0;
+export const PARAPET_TOP = 0.9;
 
+// ---- The rivers' frames ---------------------------------------------------
+export function inRing(x, z, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+export const WATER_RINGS = far.rivers.water;
+const BOXES = far.rivers.water.map((r) => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return { x0, x1, z0, z1 };
+});
+export function isWater(x, z) {
+  for (let k = 0; k < far.rivers.water.length; k++) {
+    const b = BOXES[k];
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+    if (inRing(x, z, far.rivers.water[k]) && !far.rivers.holes[k].some((h) => inRing(x, z, h))) return true;
+  }
+  return false;
+}
+
+// Distance from (x, z) along (dx, dz) to the first edge of the water (0 if
+// none within 600 m).
+const EDGES = [];
+for (const ring of [...far.rivers.water, ...far.rivers.holes.flat()]) {
+  for (let i = 0; i < ring.length; i++) EDGES.push([...ring[i], ...ring[(i + 1) % ring.length]]);
+}
+export function rayHit(x, z, dx, dz, max = 600) {
+  let best = max;
+  for (const [ax, az, bx, bz] of EDGES) {
+    const ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - x) * ez - (az - z) * ex) / den, s = ((ax - x) * dz - (az - z) * dx) / den;
+    if (t > 1e-4 && t < best && s >= 0 && s <= 1) best = t;
+  }
+  return best >= max ? 0 : best;
+}
+
+function makeFrame(pts) {
+  // Resampled every 4 m, smoothed a little.
+  const out = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(l / 4));
+    for (let k = 0; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  out.push(pts[pts.length - 1]);
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 1; i + 1 < out.length; i++) out[i] = [(out[i - 1][0] + out[i][0] * 2 + out[i + 1][0]) / 4, (out[i - 1][1] + out[i][1] * 2 + out[i + 1][1]) / 4];
+  }
+  const S = [];
+  let u = 0;
+  for (let i = 0; i < out.length; i++) {
+    if (i) u += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]);
+    const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l;
+    // (right of the way downstream: d > 0)
+    S.push({ x: out[i][0], z: out[i][1], u, tx, tz, nx: -tz, nz: tx });
+  }
+  // Half widths: out along the normal to the water's edge.
+  for (const s of S) {
+    s.wr = rayHit(s.x, s.z, s.nx, s.nz);
+    s.wl = rayHit(s.x, s.z, -s.nx, -s.nz);
+  }
+  return S;
+}
+
+function frameApi(S) {
+  const cache = new Map();
+  return {
+    S, length: S[S.length - 1].u,
+    // The line's point u metres down, with its tangent and normal, and the
+    // water's half widths there.
+    at(u) {
+      let lo = 0, hi = S.length - 2;
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m].u <= u) lo = m; else hi = m - 1; }
+      const k = lo;
+      const a = S[k], b = S[k + 1], t = Math.max(0, Math.min(1, (u - a.u) / (b.u - a.u || 1)));
+      const mix = (p, q) => p + (q - p) * t;
+      return { x: mix(a.x, b.x), z: mix(a.z, b.z), tx: mix(a.tx, b.tx), tz: mix(a.tz, b.tz), nx: mix(a.nx, b.nx), nz: mix(a.nz, b.nz), wl: mix(a.wl, b.wl), wr: mix(a.wr, b.wr), u };
+    },
+    point(u, d) { const f = this.at(u); return { x: f.x + f.nx * d, z: f.z + f.nz * d, heading: Math.atan2(f.tx, f.tz) }; },
+    // A point's (u, d), from the nearest stretch of the line.
+    project(x, z) {
+      let best = null, bd = Infinity;
+      // (near the stretch found last for this 20 m cell)
+      const key = Math.floor(x / 20) * 100003 + Math.floor(z / 20);
+      let i0 = 0, i1 = S.length - 1;
+      const hint = cache.get(key);
+      if (hint !== undefined) { i0 = Math.max(0, hint - 20); i1 = Math.min(S.length - 1, hint + 21); }
+      for (let i = i0; i + 1 <= i1; i++) {
+        const a = S[i], b = S[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l2));
+        const px = a.x + ex * t, pz = a.z + ez * t, dd = (x - px) ** 2 + (z - pz) ** 2;
+        if (dd < bd) { bd = dd; best = { i, t, px, pz }; }
+      }
+      if (hint === undefined) cache.set(key, best.i);
+      const a = S[best.i], b = S[best.i + 1];
+      const nx = a.nx + (b.nx - a.nx) * best.t, nz = a.nz + (b.nz - a.nz) * best.t;
+      return { u: a.u + (b.u - a.u) * best.t, d: (x - best.px) * nx + (z - best.pz) * nz, wl: a.wl + (b.wl - a.wl) * best.t, wr: a.wr + (b.wr - a.wr) * best.t };
+    },
+  };
+}
+
+const AX = Object.fromEntries(far.rivers.axes.map((a) => [a.name, a.pts]));
+export const RIVERS = [
+  { id: 'rhone', name: 'le Rhône', flow: 0.8, tint: 0x1d3f40, frame: frameApi(makeFrame(AX['le Rhône'])) },
+  { id: 'saone', name: 'la Saône', flow: 0.35, tint: 0x2a3d2e, frame: frameApi(makeFrame(AX['la Saône'])) },
+];
+// The Presqu'île's side (inner) and the stretch of each river boats keep
+// to: along the game's zone, a little past it.
+for (const r of RIVERS) {
+  const F = r.frame, cx = (ZONE.minX + ZONE.maxX) / 2, cz = (ZONE.minZ + ZONE.maxZ) / 2;
+  const mid = F.S.reduce((a, q) => ((q.x - cx) ** 2 + (q.z - cz) ** 2 < (a.x - cx) ** 2 + (a.z - cz) ** 2 ? q : a));
+  r.inner = Math.sign((cx - mid.x) * mid.nx + (cz - mid.z) * mid.nz) || 1;
+  const inZone = F.S.filter((s) => s.x > ZONE.minX - 150 && s.x < ZONE.maxX + 150 && s.z > ZONE.minZ - 150 && s.z < ZONE.maxZ + 150);
+  r.u0 = inZone.length ? inZone[0].u : 0;
+  r.u1 = inZone.length ? inZone[inZone.length - 1].u : F.length;
+  r.side = r.id === 'rhone' ? 1 : -1; // (east, west: for the map and the colours)
+}
+
+// The river at a point (its water, margin metres in from the banks), with
+// the point's (u, d) in its frame.
 export function riverAt(x, z, margin = 0) {
-  if (z < RIVER_Z[0] - 300 || z > RIVER_Z[1] + 300) return null;
-  for (const r of RIVERS) if (x > r.x0 + margin && x < r.x1 - margin) return r;
+  if (!isWater(x, z)) return null;
+  for (const r of RIVERS) {
+    const p = r.frame.project(x, z);
+    if (p.u < 1 || p.u > r.frame.length - 1) continue;
+    if (p.d < p.wr - margin && p.d > -p.wl + margin) return r;
+  }
   return null;
 }
+
 
 // Ashlar quai wall: courses of pale limestone, a dark wet band with algae
 // at the waterline, rust and rain streaks under the parapet. The canvas
@@ -133,186 +267,6 @@ function tube(points, r, seg = 24, radial = 6) {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), seg, r, radial, false);
 }
 
-// ---- Bridges ------------------------------------------------------------
-// Stone bridge with elliptical arches, cutwaters upstream, a balustrade and
-// candelabra lamps. Returns the pier footprints and the arch soffit.
-function stoneBridge(bag, M, x0, x1, z, width, spans) {
-  const L = x1 - x0, pw = 5, deckTop = 0.55, crown = deckTop - 1.25, foot = WATER_Y - 1.6, spring = WATER_Y + 0.5;
-  const piers = [];
-  for (let k = 1; k < spans; k++) piers.push(x0 + (k * L) / spans);
-  const shape = new THREE.Shape();
-  shape.moveTo(x0, foot); shape.lineTo(x1, foot); shape.lineTo(x1, deckTop); shape.lineTo(x0, deckTop); shape.closePath();
-  const arches = [];
-  for (let i = 0; i < spans; i++) {
-    const a = i === 0 ? x0 + 0.01 : piers[i - 1] + pw / 2, b = i === spans - 1 ? x1 - 0.01 : piers[i] - pw / 2;
-    const cx = (a + b) / 2, rx = (b - a) / 2, ry = crown - spring;
-    arches.push({ a, b, cx, rx, ry });
-    const h = new THREE.Path();
-    h.moveTo(a, foot + 0.1);
-    h.lineTo(a, spring);
-    for (let s = 1; s <= 24; s++) {
-      const t = Math.PI - (s / 24) * Math.PI;
-      h.lineTo(cx + Math.cos(t) * rx, spring + Math.sin(t) * ry);
-    }
-    h.lineTo(b, foot + 0.1);
-    h.closePath();
-    shape.holes.push(h);
-  }
-  const body = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 4 });
-  // UVs in metres for the masonry texture.
-  const pos = body.attributes.position, uv = body.attributes.uv;
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getZ(i)) / 4.8, (pos.getY(i) - foot) / 6.6);
-  body.translate(0, 0, z - width / 2);
-  bag.add(M.bridgeStone, body);
-  // Cutwaters (avant-becs) upstream and downstream of each pier, and the
-  // voussoir rings drawn as slightly proud bands.
-  for (const px of piers) {
-    for (const s of [-1, 1]) {
-      const cw = new THREE.CylinderGeometry(0.01, pw / 2 * 1.41, spring + 1.6 - foot, 4, 1);
-      cw.rotateY(Math.PI / 4);
-      cw.scale(1, 1, 1.2);
-      bag.add(M.bridgeStone, place(cw, px, (foot + spring + 1.6) / 2, z + s * (width / 2 + 0.2)));
-      bag.cyl(M.bridgeStone, px, spring + 1.9, z + s * (width / 2 + 1.4), 0.6, 2.4, 0.9, 4, Math.PI / 4);
-    }
-  }
-  for (const ar of arches) {
-    for (const s of [-1, 1]) {
-      const pts = [];
-      for (let k = 0; k <= 16; k++) { const t = Math.PI - (k / 16) * Math.PI; pts.push(new THREE.Vector3(ar.cx + Math.cos(t) * (ar.rx + 0.3), spring + Math.sin(t) * (ar.ry + 0.3), z + s * (width / 2 + 0.05))); }
-      bag.add(M.bridgeTrim, tube(pts, 0.35, 32, 4));
-    }
-  }
-  // Deck: roadway, kerbs, balustrade with balusters, cornice.
-  bag.box(M.asphalt, (x0 + x1) / 2, deckTop + 0.02, z, L, 0.06, width - 4.2);
-  for (const s of [-1, 1]) {
-    bag.box(M.pavement, (x0 + x1) / 2, deckTop + 0.09, z + s * (width / 2 - 1.3), L, 0.18, 2.4);
-    bag.box(M.bridgeTrim, (x0 + x1) / 2, deckTop - 0.15, z + s * (width / 2 + 0.15), L, 0.4, 0.5);
-    bag.box(M.bridgeTrim, (x0 + x1) / 2, deckTop + 1.05, z + s * (width / 2 - 0.1), L, 0.16, 0.5);
-    bag.box(M.bridgeTrim, (x0 + x1) / 2, deckTop + 0.28, z + s * (width / 2 - 0.1), L, 0.16, 0.45);
-    for (let bx = x0 + 0.4; bx < x1; bx += 0.55) bag.cyl(M.bridgeTrim, bx, deckTop + 0.66, z + s * (width / 2 - 0.1), 0.1, 0.13, 0.62, 6);
-  }
-  const lamps = [];
-  for (let lx = x0 + 6; lx < x1 - 2; lx += 22) {
-    for (const s of [-1, 1]) {
-      const lz = z + s * (width / 2 - 0.1);
-      bag.cyl(M.iron, lx, deckTop + 1.1 + 2.3, lz, 0.07, 0.12, 4.6, 8);
-      bag.cyl(M.iron, lx, deckTop + 1.2, lz, 0.2, 0.26, 0.4, 8);
-      for (const o of [-0.45, 0.45]) {
-        bag.box(M.iron, lx + o / 2, deckTop + 5.0, lz, Math.abs(o), 0.05, 0.05);
-        bag.cyl(M.lampGlass, lx + o, deckTop + 4.75, lz, 0.13, 0.1, 0.42, 6);
-        lamps.push(new THREE.Vector3(lx + o, deckTop + 4.75, lz));
-      }
-      bag.cyl(M.lampGlass, lx, deckTop + 5.25, lz, 0.15, 0.12, 0.46, 6);
-      lamps.push(new THREE.Vector3(lx, deckTop + 5.25, lz));
-    }
-  }
-  const soffit = (x) => {
-    for (const ar of arches) if (x >= ar.a && x <= ar.b) { const t = (x - ar.cx) / ar.rx; return spring + ar.ry * Math.sqrt(Math.max(0, 1 - t * t)); }
-    return WATER_Y - 2;
-  };
-  return { z, width, x0, x1, deck: deckTop, soffit, piers: piers.map((px) => ({ x0: px - pw / 2 - 0.4, x1: px + pw / 2 + 0.4, z0: z - width / 2 - 3.2, z1: z + width / 2 + 3.2 })), lamps };
-}
-
-// Pont Lafayette style: stone piers carrying cast-iron arches under a deck.
-function steelBridge(bag, M, x0, x1, z, width, spans) {
-  const L = x1 - x0, pw = 4.4, deckTop = 0.55, deckBot = deckTop - 0.9, spring = WATER_Y + 1.2, foot = WATER_Y - 1.6;
-  const piers = [];
-  for (let k = 1; k < spans; k++) piers.push(x0 + (k * L) / spans);
-  for (const px of piers) {
-    bag.box(M.bridgeStone, px, (foot + spring + 0.4) / 2, z, pw, spring + 0.4 - foot, width + 1);
-    for (const s of [-1, 1]) {
-      const cw = new THREE.CylinderGeometry(0.01, pw / 2 * 1.41, spring + 0.4 - foot, 4, 1);
-      cw.rotateY(Math.PI / 4);
-      bag.add(M.bridgeStone, place(cw, px, (foot + spring + 0.4) / 2, z + s * (width / 2 + 0.5)));
-    }
-  }
-  const ends = [x0, ...piers, x1];
-  const arches = [];
-  for (let i = 0; i < spans; i++) {
-    const a = ends[i] + (i === 0 ? 0 : pw / 2), b = ends[i + 1] - (i === spans - 1 ? 0 : pw / 2);
-    const cx = (a + b) / 2, rx = (b - a) / 2, ry = deckBot - spring - 0.1;
-    arches.push({ a, b, cx, rx, ry });
-    for (let r = 0; r < 6; r++) {
-      const rz = z - width / 2 + 1 + (r * (width - 2)) / 5;
-      const pts = [];
-      for (let k = 0; k <= 20; k++) { const t = Math.PI - (k / 20) * Math.PI; pts.push(new THREE.Vector3(cx + Math.cos(t) * rx, spring + Math.sin(t) * ry, rz)); }
-      bag.add(M.steel, tube(pts, 0.32, 40, 5));
-      // Spandrel posts between the arch and the deck.
-      for (let k = 1; k < 10; k++) {
-        const t = Math.PI - (k / 10) * Math.PI, ax = cx + Math.cos(t) * rx, ay = spring + Math.sin(t) * ry;
-        const hgt = deckBot - ay;
-        if (hgt > 0.3) bag.box(M.steel, ax, ay + hgt / 2, rz, 0.18, hgt, 0.18);
-      }
-    }
-  }
-  bag.box(M.steel, (x0 + x1) / 2, deckBot + 0.35, z, L, 0.7, width);
-  bag.box(M.asphalt, (x0 + x1) / 2, deckTop + 0.02, z, L, 0.06, width - 4.2);
-  for (const s of [-1, 1]) {
-    bag.box(M.pavement, (x0 + x1) / 2, deckTop + 0.09, z + s * (width / 2 - 1.3), L, 0.18, 2.4);
-    bag.box(M.steel, (x0 + x1) / 2, deckTop + 1.1, z + s * (width / 2 - 0.05), L, 0.08, 0.12);
-    for (let bx = x0 + 0.3; bx < x1; bx += 0.9) bag.box(M.steel, bx, deckTop + 0.55, z + s * (width / 2 - 0.05), 0.05, 1.1, 0.05);
-  }
-  const soffit = (x) => {
-    for (const ar of arches) if (x >= ar.a && x <= ar.b) { const t = (x - ar.cx) / ar.rx; return spring + ar.ry * Math.sqrt(Math.max(0, 1 - t * t)) - 0.4; }
-    return WATER_Y - 2;
-  };
-  return { z, width, x0, x1, deck: deckTop, soffit, piers: piers.map((px) => ({ x0: px - pw / 2 - 0.4, x1: px + pw / 2 + 0.4, z0: z - width / 2 - 2.6, z1: z + width / 2 + 2.6 })), lamps: [] };
-}
-
-// Suspension footbridge: stone portals standing in the water by each
-// wall, two sagging cables, hangers and a light arched deck.
-function footbridge(bag, M, x0, x1, z, width) {
-  const L = x1 - x0, tH = 21, pa = x0 + 4, pb = x1 - 4;
-  const deckY = (x) => 0.5 + 1.3 * Math.sin(Math.PI * Math.min(1, Math.max(0, (x - x0) / L)));
-  for (const px of [pa, pb]) {
-    for (const s of [-1, 1]) {
-      bag.box(M.bridgeStone, px, (WATER_Y - 1.5 + tH) / 2, z + s * (width / 2 + 0.7), 1.6, tH - WATER_Y + 1.5, 1.4);
-      bag.box(M.bridgeTrim, px, tH + 0.35, z + s * (width / 2 + 0.7), 2.0, 0.7, 1.8);
-    }
-    bag.box(M.bridgeStone, px, tH - 2.5, z, 1.4, 1.6, width + 2.8);
-    bag.box(M.bridgeStone, px, 3.4, z, 1.4, 1.2, width + 2.8);
-    bag.box(M.bridgeStone, px, (WATER_Y - 1.5 + deckY(px) - 0.3) / 2, z, 2.2, deckY(px) - 0.3 - WATER_Y + 1.5, width + 3.6);
-  }
-  const N = 40;
-  const deckGeo = [];
-  for (let i = 0; i < N; i++) {
-    const xa = x0 + (i * L) / N, xb = x0 + ((i + 1) * L) / N, ya = deckY(xa), yb = deckY(xb);
-    const len = Math.hypot(xb - xa, yb - ya);
-    deckGeo.push(place(new THREE.BoxGeometry(len + 0.02, 0.35, width), (xa + xb) / 2, (ya + yb) / 2 - 0.17, z, 0, 0, Math.atan2(yb - ya, xb - xa)));
-  }
-  bag.add(M.deckWood, mergeGeometries(deckGeo.map((g) => g.toNonIndexed())));
-  for (const g of deckGeo) g.dispose();
-  for (const s of [-1, 1]) {
-    const zc = z + s * (width / 2 + 0.7);
-    // Main cable: pylon top → sag near the deck → pylon top, and backstays.
-    const pts = [];
-    for (let k = 0; k <= 30; k++) {
-      const x = pa + ((pb - pa) * k) / 30, t = (x - pa) / (pb - pa);
-      pts.push(new THREE.Vector3(x, tH + 0.2 - (tH - deckY(x) - 1.6) * (1 - (2 * t - 1) ** 2), zc));
-    }
-    bag.add(M.cable, tube(pts, 0.11, 60, 5));
-    bag.add(M.cable, tube([new THREE.Vector3(pa, tH + 0.2, zc), new THREE.Vector3(x0 - 0.4, 0.9, zc)], 0.1, 2, 5));
-    bag.add(M.cable, tube([new THREE.Vector3(pb, tH + 0.2, zc), new THREE.Vector3(x1 + 0.4, 0.9, zc)], 0.1, 2, 5));
-    for (let k = 1; k < 30; k++) {
-      const p = pts[k], dy = deckY(p.x) + 1.0;
-      if (p.y - dy > 0.2) bag.cyl(M.cable, p.x, (p.y + dy) / 2, z + s * (width / 2 + 0.05), 0.025, 0.025, p.y - dy, 4);
-    }
-    // Railings.
-    for (let i = 0; i < N; i++) {
-      const xa = x0 + (i * L) / N, xb = x0 + ((i + 1) * L) / N, ya = deckY(xa) + 1.05, yb = deckY(xb) + 1.05;
-      bag.add(M.steel, place(new THREE.BoxGeometry(Math.hypot(xb - xa, yb - ya) + 0.02, 0.07, 0.07), (xa + xb) / 2, (ya + yb) / 2, z + s * (width / 2 - 0.05), 0, 0, Math.atan2(yb - ya, xb - xa)));
-      bag.box(M.steel, xa, deckY(xa) + 0.52, z + s * (width / 2 - 0.05), 0.05, 1.05, 0.05);
-    }
-  }
-  const lamps = [];
-  for (let lx = x0 + 10; lx < x1 - 5; lx += 16) {
-    bag.cyl(M.lampGlass, lx, deckY(lx) + 1.12, z + width / 2 - 0.05, 0.08, 0.08, 0.1, 6);
-    bag.cyl(M.lampGlass, lx, deckY(lx) + 1.12, z - width / 2 + 0.05, 0.08, 0.08, 0.1, 6);
-    lamps.push(new THREE.Vector3(lx, deckY(lx) + 1.12, z));
-  }
-  const soffit = (x) => (x < pa + 1 || x > pb - 1 ? WATER_Y - 2 : deckY(x) - 0.35);
-  return { z, width, x0, x1, deck: 2, soffit, piers: [pa, pb].map((px) => ({ x0: px - 1.6, x1: px + 1.6, z0: z - width / 2 - 2, z1: z + width / 2 + 2 })), lamps, foot: true };
-}
 
 // ---- Péniches ----------------------------------------------------------
 // A converted barge: black hull with a coloured sheer strake, a long deck
@@ -415,50 +369,56 @@ function peniche(bag, M, cx, cz, len, wid, heading, rng, bar) {
   return { x: cx, z: cz, heading, halfL: hl + 0.3, halfW: hw + 0.2, kind: 'peniche' };
 }
 
+
 // ---- Pontoons, ladders, lifebuoys ---------------------------------------
-function pontoon(bag, M, side, z0, z1) {
-  const xIn = side * WALL_IN, w = 3.2, cx = side * (WALL_IN + w / 2 + 0.25), y = WATER_Y + 0.5;
-  bag.box(M.deckWood, cx, y, (z0 + z1) / 2, w, 0.14, z1 - z0);
-  for (let z = z0 + 1; z < z1; z += 2.2) bag.box(M.float, cx, y - 0.3, z, w - 0.3, 0.45, 1.8);
+// Built in a local frame: x across the river (0 at the wall, + into the
+// water), z along the bank; posed at the wall's point with its heading.
+function posed(bag, local, x, z, ry) {
+  const mtx = new THREE.Matrix4().compose(_v.set(x, 0, z), _q.setFromEuler(_e.set(0, ry, 0)), _one);
+  for (const [mat, g] of local.m) for (const q of g) bag.add(mat, q.clone().applyMatrix4(mtx));
+}
+const local = (lx, lz, x, z, ry) => ({ x: x + Math.cos(ry) * lx + Math.sin(ry) * lz, z: z - Math.sin(ry) * lx + Math.cos(ry) * lz });
+
+function pontoon(bag, M, wall, len) {
+  const L = new Bag(), w = 3.2, cx = w / 2 + 0.25, y = WATER_Y + 0.5, z0 = -len / 2, z1 = len / 2;
+  L.box(M.deckWood, cx, y, 0, w, 0.14, len);
+  for (let z = z0 + 1; z < z1; z += 2.2) L.box(M.float, cx, y - 0.3, z, w - 0.3, 0.45, 1.8);
   for (let z = z0 + 0.6; z < z1; z += 4) {
-    bag.cyl(M.iron, cx + side * (w / 2 - 0.2), y + 0.15, z, 0.07, 0.09, 0.22, 6);
-    bag.box(M.white, cx + side * (w / 2 - 0.05), y + 0.05, z, 0.08, 0.15, 3.6);
+    L.cyl(M.iron, cx + w / 2 - 0.2, y + 0.15, z, 0.07, 0.09, 0.22, 6);
+    L.box(M.white, cx + w / 2 - 0.05, y + 0.05, z, 0.08, 0.15, 3.6);
   }
-  // Guide piles keeping it in place, a stair down from the quai.
-  for (const z of [z0 + 2, z1 - 2]) bag.cyl(M.steel, cx + side * (w / 2 + 0.35), WATER_Y + 1.3, z, 0.22, 0.22, 6.5, 10);
-  const sz0 = z0 + 1, sz1 = z0 + 1 + 9, sy0 = 0.9, sy1 = y + 0.1;
-  const len = Math.hypot(sz1 - sz0, sy0 - sy1);
-  const ang = Math.atan2(sy0 - sy1, sz1 - sz0);
-  const sx = xIn + side * 0.75;
-  bag.add(M.steel, place(new THREE.BoxGeometry(1.2, 0.12, len), sx, (sy0 + sy1) / 2, (sz0 + sz1) / 2, 0, ang, 0));
+  for (const z of [z0 + 2, z1 - 2]) L.cyl(M.steel, cx + w / 2 + 0.35, WATER_Y + 1.3, z, 0.22, 0.22, 6.5, 10);
+  // A stair down from the quai, along the wall.
+  const sz0 = z0 + 1, sz1 = z0 + 10, sy0 = PARAPET_TOP, sy1 = y + 0.1, sx = 0.75;
+  const slen = Math.hypot(sz1 - sz0, sy0 - sy1), ang = Math.atan2(sy0 - sy1, sz1 - sz0);
+  L.add(M.steel, place(new THREE.BoxGeometry(1.2, 0.12, slen), sx, (sy0 + sy1) / 2, (sz0 + sz1) / 2, 0, ang, 0));
   for (let k = 0; k < 14; k++) {
     const t = (k + 0.5) / 14;
-    bag.box(M.deckWood, sx, sy0 + (sy1 - sy0) * t + 0.08, sz0 + (sz1 - sz0) * t, 1.1, 0.05, 0.28);
+    L.box(M.deckWood, sx, sy0 + (sy1 - sy0) * t + 0.08, sz0 + (sz1 - sz0) * t, 1.1, 0.05, 0.28);
   }
   for (const o of [-0.58, 0.58]) {
-    bag.add(M.steel, place(new THREE.BoxGeometry(0.05, 0.05, len), sx + o, (sy0 + sy1) / 2 + 1.0, (sz0 + sz1) / 2, 0, ang, 0));
-    for (let k = 0; k <= 4; k++) {
-      const t = k / 4;
-      bag.box(M.steel, sx + o, sy0 + (sy1 - sy0) * t + 0.5, sz0 + (sz1 - sz0) * t, 0.05, 1.0, 0.05);
-    }
+    L.add(M.steel, place(new THREE.BoxGeometry(0.05, 0.05, slen), sx + o, (sy0 + sy1) / 2 + 1.0, (sz0 + sz1) / 2, 0, ang, 0));
+    for (let k = 0; k <= 4; k++) { const t = k / 4; L.box(M.steel, sx + o, sy0 + (sy1 - sy0) * t + 0.5, sz0 + (sz1 - sz0) * t, 0.05, 1.0, 0.05); }
   }
-  return { side, x: cx, z0, z1, y, top: { x: side * (WALL_IN - 2.2), z: z0 + 1 }, stair: { x: sx, z: sz1 + 0.5 } };
+  posed(bag, L, wall.x, wall.z, wall.ry);
+  const at = (lx, lz) => local(lx, lz, wall.x, wall.z, wall.ry);
+  return { ...at(cx, 0), ry: wall.ry, len, w, y, wall, top: at(-2.2, z0 + 1), stair: at(sx, sz1 + 0.5), u: wall.u, river: wall.river };
 }
 
-function ladder(bag, M, side, z) {
-  const x = side * (WALL_IN + 0.18);
+function ladder(bag, M, wall) {
+  const L = new Bag(), x = 0.18;
   for (const o of [-0.22, 0.22]) {
-    bag.box(M.steel, x, (WATER_Y - 0.8 + 1.0) / 2, z + o, 0.05, 1.8 - WATER_Y, 0.05);
-    // Hoops over the parapet.
-    bag.add(M.steel, tube([new THREE.Vector3(x, 0.9, z + o), new THREE.Vector3(x - side * 0.2, 1.55, z + o), new THREE.Vector3(x - side * 0.7, 1.35, z + o), new THREE.Vector3(x - side * 0.8, 0.95, z + o)], 0.025, 8, 4));
+    L.box(M.steel, x, (WATER_Y - 0.8 + 1.0) / 2, o, 0.05, 1.8 - WATER_Y, 0.05);
+    L.add(M.steel, tube([new THREE.Vector3(x, PARAPET_TOP, o), new THREE.Vector3(x - 0.2, 1.55, o), new THREE.Vector3(x - 0.7, 1.35, o), new THREE.Vector3(x - 0.8, 0.95, o)], 0.025, 8, 4));
   }
-  for (let y = WATER_Y - 0.6; y < 0.85; y += 0.3) bag.box(M.steel, x, y, z, 0.04, 0.04, 0.44);
-  // Lifebuoy on a post next to it.
-  const px = side * (WALL_IN - 1.6);
-  bag.cyl(M.iron, px, 0.6, z + 1.2, 0.05, 0.05, 1.2, 6);
-  bag.add(M.buoyRed, place(new THREE.TorusGeometry(0.3, 0.075, 6, 12), px, 1.05, z + 1.2 + 0.08, 0));
-  return { side, x: side * (WALL_IN + 0.6), z, top: { x: side * (WALL_IN - 1.6), z } };
+  for (let y = WATER_Y - 0.6; y < 0.85; y += 0.3) L.box(M.steel, x, y, 0, 0.04, 0.04, 0.44);
+  L.cyl(M.iron, -1.6, 0.6, 1.2, 0.05, 0.05, 1.2, 6);
+  L.add(M.buoyRed, place(new THREE.TorusGeometry(0.3, 0.075, 6, 12), -1.6, 1.05, 1.28, 0));
+  posed(bag, L, wall.x, wall.z, wall.ry);
+  const at = (lx, lz) => local(lx, lz, wall.x, wall.z, wall.ry);
+  return { ...at(0.6, 0), ry: wall.ry, top: at(-1.6, 0), u: wall.u, river: wall.river };
 }
+
 
 // ---- Materials -----------------------------------------------------------
 function materials(world) {
@@ -498,71 +458,354 @@ function materials(world) {
 }
 
 // ---- Scene -----------------------------------------------------------------
+// Ground at a bank: the street on the playable land, the survey's elsewhere
+// (never under the water's edge).
+function bankTop(world, x, z) {
+  if (world.isPlayLand(x, z)) return QUAI_TOP;
+  const h = terrainAt(x, z);
+  return Math.max(WATER_Y + 0.8, h ?? QUAI_TOP);
+}
+
+// The water's edge from a point of the river, out along (nx, nz): the last
+// point in the water, to 5 cm.
+function edgeFrom(x, z, nx, nz) {
+  const d = Math.max(0, rayHit(x, z, nx, nz) - 0.05);
+  return { x: x + nx * d, z: z + nz * d, d };
+}
+
+// A point on a bank: the river r's wall at u, on the side `side` (+1 right
+// going downstream), with the way into the water and the heading of a
+// local frame posed there (local +x into the water).
+export function wallPoint(r, u, side) {
+  const f = r.frame.at(u);
+  const e = edgeFrom(f.x, f.z, f.nx * side, f.nz * side);
+  const wx = -f.nx * side, wz = -f.nz * side;
+  return { x: e.x, z: e.z, wx, wz, ry: Math.atan2(-wz, wx), u, side, river: r.id };
+}
+
+// u of the river r's centre line nearest the point.
+function uNear(r, x, z) { return r.frame.project(x, z).u; }
+
+// The main axis of a ring (principal component) and its extents along it.
+function ringAxes(ring) {
+  let cx = 0, cz = 0;
+  for (const [x, z] of ring) { cx += x; cz += z; }
+  cx /= ring.length; cz /= ring.length;
+  let sxx = 0, szz = 0, sxz = 0;
+  for (const [x, z] of ring) { sxx += (x - cx) ** 2; szz += (z - cz) ** 2; sxz += (x - cx) * (z - cz); }
+  const a = 0.5 * Math.atan2(2 * sxz, sxx - szz), ax = Math.cos(a), az = Math.sin(a);
+  let l0 = Infinity, l1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+  for (const [x, z] of ring) {
+    const l = (x - cx) * ax + (z - cz) * az, w = -(x - cx) * az + (z - cz) * ax;
+    l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+  }
+  return { cx, cz, ax, az, l0, l1, w0, w1 };
+}
+
+// A slab over a ring: top at each vertex's top(x, z), `thick` deep.
+function slab(bag, mat, sideMat, ring, top, thick) {
+  const pts = ring.map(([x, z]) => new THREE.Vector2(x, z));
+  if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
+  const tris = THREE.ShapeUtils.triangulateShape(pts, []);
+  const ys = pts.map((p) => top(p.x, p.y));
+  const pos = [];
+  for (const [a, b, c] of tris) {
+    // (counter-clockwise in x, z is clockwise seen from above: y up faces need a, c, b)
+    pos.push(pts[a].x, ys[a], pts[a].y, pts[c].x, ys[c], pts[c].y, pts[b].x, ys[b], pts[b].y);
+    pos.push(pts[a].x, ys[a] - thick, pts[a].y, pts[b].x, ys[b] - thick, pts[b].y, pts[c].x, ys[c] - thick, pts[c].y);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const uv = new Float32Array((pos.length / 3) * 2);
+  for (let i = 0; i < pos.length / 3; i++) { uv[i * 2] = pos[i * 3] / 4; uv[i * 2 + 1] = pos[i * 3 + 2] / 4; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  bag.add(mat, g);
+  const side = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], ya = ys[i], yb = ys[(i + 1) % pts.length];
+    const l = a.distanceTo(b);
+    side.push(quad([a.x, ya, a.y], [b.x, yb, b.y], [b.x, yb - thick, b.y], [a.x, ya - thick, a.y], l));
+  }
+  bag.add(sideMat, mergeGeometries(side, false));
+}
+
+// A vertical quad a (top start), b (top end), c (bottom end), d (bottom
+// start), facing to the left of a→b seen from above... the side that makes
+// a, b, c counter-clockwise; u along in metres / 4.8, v by height / 6.6.
+function quad(a, b, c, d, len, v0 = WATER_Y - 1.5, vh = 6.6) {
+  const g = new THREE.BufferGeometry();
+  const P = [a, d, c, a, c, b];
+  const pos = [], uv = [];
+  for (const p of P) {
+    pos.push(p[0], p[1], p[2]);
+    const along = p === a || p === d ? 0 : len;
+    uv.push(along / 4.8, (p[1] - v0) / vh);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+// The bridges within reach of the game (their decks over the zone's rivers).
+const NEAR = { x0: ZONE.minX - 450, x1: ZONE.maxX + 450, z0: ZONE.minZ - 450, z1: ZONE.maxZ + 450 };
+const near = (x, z) => x > NEAR.x0 && x < NEAR.x1 && z > NEAR.z0 && z < NEAR.z1;
+
 export function buildRiverScene(world) {
   const scene = world.scene, rng = makeRng(4242);
   const M = materials(world);
   const bag = new Bag(), small = new Bag();
-  // Far quai walls (Guillotière and Vieux Lyon), facing the water.
-  for (const r of RIVERS) {
-    const x = r.side > 0 ? WALL_OUT : -WALL_OUT, top = r.side > 0 ? -0.5 : -2.3;
-    const h = top - (WATER_Y - 1.5);
-    const geo = new THREE.PlaneGeometry(2600, h);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2600 / 4.8, uv.getY(i) * (h / 6.6));
-    geo.rotateY(r.side > 0 ? -Math.PI / 2 : Math.PI / 2);
-    geo.translate(x, (top + WATER_Y - 1.5) / 2, 0);
-    const wall = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcfc6b4, map: M.wallTex.map, normalMap: M.wallTex.normal, roughness: 0.92 }));
-    wall.receiveShadow = true;
-    scene.add(wall);
-    bag.box(M.bridgeTrim, x + r.side * 0.4, top + 0.45, 0, 0.6, 0.9, 2600);
+  const R = far.rivers;
+  const bridgeRings = R.bridges.map((b) => b.ring);
+  const onBridge = (x, z) => bridgeRings.some((r) => inRing(x, z, r));
+
+  // Quai walls along every edge of the water, facing it, from below the
+  // waterline up to the bank; the parapet on top, but where a bridge lands.
+  const walls = [], copings = [];
+  const parapet = [];
+  for (const ring of [...R.water, ...R.holes.flat()]) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05 || (!near(ax, az) && !near(bx, bz))) continue;
+      // Which side is the water?
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, nx = -(bz - az) / len, nz = (bx - ax) / len;
+      const left = isWater(mx + nx * 0.6, mz + nz * 0.6);
+      const ox = left ? -nx : nx, oz = left ? -nz : nz; // out of the water, onto the bank
+      // Pieces of at most 12 m, each topped at its bank.
+      const n = Math.max(1, Math.ceil(len / 12));
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n, t1 = (k + 1) / n;
+        const p = [ax + (bx - ax) * t0, az + (bz - az) * t0], q = [ax + (bx - ax) * t1, az + (bz - az) * t1];
+        const ya = bankTop(world, p[0] + ox * 1.5, p[1] + oz * 1.5), yb = bankTop(world, q[0] + ox * 1.5, q[1] + oz * 1.5);
+        const bot = WATER_Y - 1.5;
+        // Facing the water: a, b along so that the normal points to it.
+        const [A, B, ya2, yb2] = left ? [p, q, ya, yb] : [q, p, yb, ya];
+        walls.push(quad([A[0], ya2, A[1]], [B[0], yb2, B[1]], [B[0], bot, B[1]], [A[0], bot, A[1]], len / n));
+        // The parapet, on the bank (not where a bridge lands).
+        const cx = (p[0] + q[0]) / 2 + ox * 0.3, cz = (p[1] + q[1]) / 2 + oz * 0.3;
+        if (onBridge(cx + ox * 0.5, cz + oz * 0.5)) continue;
+        const y = (ya + yb) / 2, ry = Math.atan2(q[0] - p[0], q[1] - p[1]);
+        parapet.push({ x: cx, z: cz, y, l: len / n, ry });
+      }
+    }
   }
-  // Bridges, north to south.
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xd2c9b6, map: M.wallTex.map, normalMap: M.wallTex.normal, roughness: 0.92 });
+  const wallMesh = new THREE.Mesh(mergeGeometries(walls, false), wallMat);
+  wallMesh.receiveShadow = true;
+  scene.add(wallMesh);
+  for (const p of parapet) {
+    bag.box(M.bridgeTrim, p.x, p.y + 0.45, p.z, 0.6, 0.9, p.l + 0.04, p.ry);
+    copings.push(p);
+  }
+  for (const p of copings) small.box(M.bridgeTrim, p.x, p.y + 0.94, p.z, 0.78, 0.12, p.l + 0.04, p.ry);
+
+  // The bridges: the deck over their whole footprint (the street's level
+  // on the land, the bank's beyond), balustrades along their length, the
+  // piers in the water, lamps.
   const bridges = [];
-  const zb = (world.district.BARRE[0] + world.district.BARRE[1]) / 2;
-  const R = [WALL_IN, WALL_OUT], S = [-WALL_OUT, -WALL_IN];
-  bridges.push({ name: 'pont Lafayette', river: 'rhone', ...steelBridge(bag, M, ...R, -388, 18, 3) });
-  bridges.push({ name: 'pont Wilson', river: 'rhone', ...stoneBridge(bag, M, ...R, -4, 20, 5) });
-  bridges.push({ name: 'pont de la Guillotière', river: 'rhone', ...stoneBridge(bag, M, ...R, zb, 20, 5) });
-  bridges.push({ name: 'pont de l’Université', river: 'rhone', ...stoneBridge(bag, M, ...R, 800, 18, 5) });
-  bridges.push({ name: 'passerelle Saint-Vincent', river: 'saone', ...footbridge(bag, M, ...S, -520, 3.4) });
-  bridges.push({ name: 'passerelle du Palais de Justice', river: 'saone', ...footbridge(bag, M, ...S, -140, 4) });
-  bridges.push({ name: 'pont Bonaparte', river: 'saone', ...stoneBridge(bag, M, ...S, zb, 16, 5) });
-  bridges.push({ name: 'passerelle Saint-Georges', river: 'saone', ...footbridge(bag, M, ...S, 720, 3.6) });
-  // Moored péniches: along the Presqu'île and, many of them bars, on the
-  // Berges du Rhône opposite.
-  const obstacles = [];
-  const moor = (side, zc, len, far, bar) => {
-    const wid = rng.range(4.6, 5.4);
-    const wallX = far ? (side > 0 ? WALL_OUT : -WALL_OUT) : side * WALL_IN;
-    const inward = far ? -side : side; // from the wall towards mid-river
-    const cx = wallX + inward * (wid / 2 + 0.45);
-    // The hull's left side (−x local) against the wall.
-    const heading = inward > 0 ? 0 : Math.PI;
-    obstacles.push(peniche(bag, M, cx, zc, len, wid, heading, rng, bar));
+  for (const b of R.bridges) {
+    const A = ringAxes(b.ring);
+    if (!near(A.cx, A.cz)) continue;
+    const foot = /^passerelle/.test(b.name);
+    const top = (x, z) => {
+      if (isWater(x, z)) return 0.25;
+      return world.isPlayLand(x, z) || !terrainAt(x, z) ? 0.25 : Math.max(0.25, terrainAt(x, z) + 0.15);
+    };
+    slab(bag, foot ? M.deckWood : M.asphalt, M.bridgeStone, b.ring, top, foot ? 0.8 : 1.3);
+    // Balustrades on the long sides.
+    for (let i = 0; i < b.ring.length; i++) {
+      const [ax, az] = b.ring[i], [bx, bz] = b.ring[(i + 1) % b.ring.length];
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 6 || Math.abs(((bx - ax) * A.ax + (bz - az) * A.az) / l) < 0.85) continue;
+      const n = Math.max(1, Math.ceil(l / 10));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        const y = top(x, z), ry = Math.atan2(bx - ax, bz - az);
+        if (foot) {
+          small.box(M.steel, x, y + 1.05, z, 0.08, 0.08, l / n, ry);
+          small.box(M.steel, x, y + 0.5, z, 0.03, 1.0, l / n, ry);
+        } else {
+          bag.box(M.bridgeTrim, x, y + 0.5, z, 0.45, 1.0, l / n + 0.02, ry);
+        }
+      }
+      // Lamps every 30 m.
+      if (!foot) {
+        for (let s = 12; s < l - 6; s += 30) {
+          const t = s / l, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = top(x, z);
+          small.cyl(M.iron, x, y + 3.4, z, 0.07, 0.11, 5.6, 8);
+          small.box(M.lampGlass, x, y + 6.4, z, 0.36, 0.5, 0.36);
+          small.cyl(M.iron, x, y + 6.75, z, 0.02, 0.3, 0.2, 6);
+        }
+      }
+    }
+    // Which river, and where along it.
+    let river = null, bu = 0, bw = 0;
+    for (const deck of b.deck) {
+      for (const r of RIVERS) {
+        const c = ringAxes(deck);
+        if (riverAt(c.cx, c.cz) !== r) continue;
+        river = r;
+        const us = deck.map(([x, z]) => uNear(r, x, z));
+        bu = (Math.min(...us) + Math.max(...us)) / 2;
+        bw = Math.max(...us) - Math.min(...us);
+      }
+    }
+    bridges.push({ name: b.name, river: river && river.id, u: bu, width: bw, ring: b.ring, deck: b.deck, soffit: foot ? -0.55 : -1.05 });
+  }
+  // The piers: from the river bed to the deck's underside.
+  const piers = [];
+  for (const ring of R.piers) {
+    const A = ringAxes(ring);
+    if (!near(A.cx, A.cz)) continue;
+    const r = riverAt(A.cx, A.cz) || RIVERS.reduce((a, q) => (Math.abs(q.frame.project(A.cx, A.cz).d) < Math.abs(a.frame.project(A.cx, A.cz).d) ? q : a));
+    const pts = ring.map(([x, z]) => new THREE.Vector2(x, -z));
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 1, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    geo.scale(1, (-1.0) - (WATER_Y - 2), 1);
+    geo.translate(0, WATER_Y - 2, 0);
+    // (uv in metres for the stone)
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getZ(i)) / 4.8, (pos.getY(i) - (WATER_Y - 1.5)) / 6.6);
+    bag.add(M.bridgeStone, geo);
+    // As an oriented box for the hulls: long along the current.
+    const f = r.frame.at(r.frame.project(A.cx, A.cz).u);
+    let l0 = Infinity, l1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+    for (const [x, z] of ring) {
+      const l = (x - A.cx) * f.tx + (z - A.cz) * f.tz, w = (x - A.cx) * f.nx + (z - A.cz) * f.nz;
+      l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+    }
+    const cx = A.cx + f.tx * (l0 + l1) / 2 + f.nx * (w0 + w1) / 2, cz = A.cz + f.tz * (l0 + l1) / 2 + f.nz * (w0 + w1) / 2;
+    piers.push({ x: cx, z: cz, halfL: (l1 - l0) / 2, halfW: (w1 - w0) / 2, heading: Math.atan2(f.tx, f.tz), river: r.id, u: r.frame.project(cx, cz).u, ring });
+  }
+
+  // Docks: the boat hire by Bellecour on the Saône, a public landing by the
+  // Hôtel-Dieu and the river police on the Rhône (Presqu'île side).
+  const busy = [];
+  const clear = (r, u, half) => !bridges.some((b) => b.river === r.id && Math.abs(b.u - u) < b.width / 2 + half + 6) &&
+    !piers.some((p) => p.river === r.id && Math.abs(p.u - u) < half + 6);
+  const free = (r, u, side, half) => clear(r, u, half) && !busy.some((q) => q.river === r.id && q.side === side && Math.abs(q.u - u) < q.half + half + 4);
+  const zU = (r, z) => { let best = r.u0, bd = Infinity; for (const s of r.frame.S) if (s.u >= r.u0 && s.u <= r.u1 && Math.abs(s.z - z) < bd) { bd = Math.abs(s.z - z); best = s.u; } return best; };
+  const dockAt = (id, name, r, z, len) => {
+    let u = zU(r, z);
+    for (let k = 0; k < 40 && !free(r, u, r.inner, len / 2 + 3); k++) u += (k % 2 ? -1 : 1) * k * 4;
+    const wall = wallPoint(r, u, r.inner);
+    busy.push({ river: r.id, side: r.inner, u, half: len / 2 + 3 });
+    const p = pontoon(bag, M, wall, len);
+    return { id, name, ...p, halfW: 1.7, halfL: len / 2, heading: wall.ry };
   };
-  for (const [z, l] of [[60, 32], [112, 30], [262, 34], [470, 30], [556, 36], [-120, 30], [-300, 32]]) moor(1, z, l, false, rng() < 0.3);
-  for (const [z, l] of [[-300, 30], [-232, 32], [60, 30], [124, 34], [204, 30], [520, 32], [600, 34]]) moor(-1, z, l, false, false);
-  for (const z of [-330, -262, -190, -96, 48, 120, 192, 262, 470, 548, 626]) moor(1, z, rng.range(28, 38), true, rng() < 0.7);
-  for (const z of [-360, 150, 230, 560]) moor(-1, z, rng.range(28, 34), true, false);
-  // Pontoons: boat hire by Bellecour on the Saône, a public landing and the
-  // river police on the Rhône.
+  const [RH, SA] = RIVERS;
   const docks = [
-    { id: 'location', name: 'Les Canotiers de Bellecour', ...pontoon(bag, M, -1, 312, 348) },
-    { id: 'hoteldieu', name: 'Port de l’Hôtel-Dieu', ...pontoon(bag, M, 1, 160, 190) },
-    { id: 'police', name: 'Brigade fluviale', ...pontoon(bag, M, 1, -250, -222) },
+    dockAt('location', 'Les Canotiers de Bellecour', SA, 520, 36),
+    dockAt('hoteldieu', 'Port de l’Hôtel-Dieu', RH, 420, 30),
+    dockAt('police', 'Brigade fluviale', RH, -230, 28),
   ];
-  // Ladders on the inner walls, clear of bridges, barges and pontoons.
+
+  // Moored péniches along both banks, many of them bars on the Rhône's left
+  // bank (the Berges), clear of the bridges and docks.
+  const obstacles = [];
+  for (const r of RIVERS) {
+    for (const side of [1, -1]) {
+      const inner = side === r.inner;
+      for (let u = r.u0 + rng.range(20, 80); u < r.u1 - 20;) {
+        const len = rng.range(28, 38), wid = rng.range(4.6, 5.4);
+        const gap = inner ? rng.range(40, 140) : rng.range(14, 60);
+        if (free(r, u, side, len / 2 + 2) && rng() < (inner ? 0.6 : 0.8)) {
+          const w = wallPoint(r, u, side);
+          const cx = w.x + w.wx * (wid / 2 + 0.45), cz = w.z + w.wz * (wid / 2 + 0.45);
+          // (the hull's −x local side against the wall)
+          obstacles.push({ ...peniche(bag, M, cx, cz, len, wid, w.ry, rng, r.id === 'rhone' && !inner && rng() < 0.7), river: r.id, u });
+          busy.push({ river: r.id, side, u, half: len / 2 + 2 });
+        }
+        u += len + gap;
+      }
+    }
+  }
+  // Ladders on the Presqu'île's walls, every 47 m or so where free.
   const ladders = [];
-  for (const side of [1, -1]) {
-    for (let z = -395; z < 640; z += 47) {
-      const busy = bridges.some((b) => Math.abs(b.z - z) < b.width / 2 + 8) ||
-        obstacles.some((o) => Math.abs(o.x - side * WALL_IN) < 8 && Math.abs(o.z - z) < o.halfL + 2) ||
-        docks.some((d) => d.side === side && z > d.z0 - 4 && z < d.z1 + 4);
-      if (!busy) ladders.push(ladder(small, M, side, z));
+  for (const r of RIVERS) {
+    for (let u = r.u0 + 10; u < r.u1 - 10; u += 47) {
+      if (!free(r, u, r.inner, 3)) continue;
+      const w = wallPoint(r, u, r.inner);
+      if (!world.isPlayLand(w.x - w.wx * 2, w.z - w.wz * 2)) continue;
+      ladders.push(ladder(small, M, w));
     }
   }
   bag.build(scene, { cast: true });
   small.build(scene, { cast: false });
-  const piers = bridges.flatMap((b) => b.piers.map((p) => ({ ...p, bridge: b })));
   return { bridges, piers, obstacles, docks, ladders, materials: M, wallTex: M.wallTex };
+}
+
+// ---- The water ---------------------------------------------------------------
+// The rivers' surface (their real outlines) at WATER_Y, and a map for the
+// shader: R the distance to the bank (0..30 m), G 1 on the Saône.
+export function waterGeometry() {
+  const geos = [];
+  far.rivers.water.forEach((ring, k) => {
+    const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
+    for (const h of far.rivers.holes[k]) shape.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z))));
+    const g = new THREE.ShapeGeometry(shape);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, WATER_Y, 0);
+    geos.push(g);
+  });
+  return mergeGeometries(geos, false);
+}
+
+export function waterMap() {
+  const PX = 3, x0 = NEAR.x0 - 300, z0 = NEAR.z0 - 300, w = Math.ceil((NEAR.x1 + 300 - x0) / PX), h = Math.ceil((NEAR.z1 + 300 - z0) / PX);
+  const inside = new Uint8Array(w * h), saone = new Uint8Array(w * h);
+  const sa = RIVERS[1];
+  // Rasterise each ring by scanlines.
+  const fill = (ring, out, val) => {
+    for (let j = 0; j < h; j++) {
+      const z = z0 + (j + 0.5) * PX, xs = [];
+      for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
+        const [xi, zi] = ring[i], [xk, zk] = ring[k];
+        if ((zi > z) !== (zk > z)) xs.push(xi + ((z - zi) * (xk - xi)) / (zk - zi));
+      }
+      xs.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[q] - x0) / PX - 0.5)), i1 = Math.min(w - 1, Math.floor((xs[q + 1] - x0) / PX - 0.5));
+        for (let i = i0; i <= i1; i++) out[j * w + i] = val;
+      }
+    }
+  };
+  far.rivers.water.forEach((ring, k) => {
+    fill(ring, inside, 1);
+    for (const hole of far.rivers.holes[k]) fill(hole, inside, 0);
+    const mid = sa.frame.S[Math.floor(sa.frame.S.length / 2)];
+    if (inRing(mid.x, mid.z, ring)) fill(ring, saone, 1);
+  });
+  // Distance to the bank (chamfer, in pixels).
+  const D = new Float32Array(w * h);
+  for (let i = 0; i < D.length; i++) D[i] = inside[i] ? 1e4 : 0;
+  const s2 = Math.SQRT2;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = j * w + i;
+    if (!D[k]) continue;
+    let v = D[k];
+    if (i > 0) v = Math.min(v, D[k - 1] + 1);
+    if (j > 0) { v = Math.min(v, D[k - w] + 1); if (i > 0) v = Math.min(v, D[k - w - 1] + s2); if (i < w - 1) v = Math.min(v, D[k - w + 1] + s2); }
+    D[k] = v;
+  }
+  for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) {
+    const k = j * w + i;
+    if (!D[k]) continue;
+    let v = D[k];
+    if (i < w - 1) v = Math.min(v, D[k + 1] + 1);
+    if (j < h - 1) { v = Math.min(v, D[k + w] + 1); if (i < w - 1) v = Math.min(v, D[k + w + 1] + s2); if (i > 0) v = Math.min(v, D[k + w - 1] + s2); }
+    D[k] = v;
+  }
+  const data = new Uint8Array(w * h * 4);
+  for (let k = 0; k < w * h; k++) {
+    data[k * 4] = Math.min(255, Math.round(((D[k] - 0.5) * PX / 30) * 255));
+    data[k * 4 + 1] = saone[k] * 255;
+    data[k * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { tex, box: new THREE.Vector4(x0, z0, 1 / (w * PX), 1 / (h * PX)) };
 }

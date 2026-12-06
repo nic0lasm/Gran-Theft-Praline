@@ -6,12 +6,11 @@
 import * as THREE from 'three';
 import { Boat, BOAT_TYPES } from '../entities/boat.js';
 import { Humanoid, COP_OUTFIT, randomOutfit } from '../entities/humanoid.js';
-import { WATER_Y, WALL_IN, WALL_OUT, RIVERS, RIVER_Z } from '../world/riverScene.js';
+import { WATER_Y, RIVERS, riverAt, inRing, PARAPET_TOP, WATER_RINGS } from '../world/riverScene.js';
 import { WATER_FX } from '../world/water.js';
 import { WEATHER } from './weather.js';
 import { clamp, dist, rand, wrapAngle, dampAngle, lerp, formatMoney } from '../util.js';
 
-const MID = (WALL_IN + WALL_OUT) / 2;
 const POLICE_WANT = [0, 1, 1, 2, 2, 3];
 const RENTALS = [
   { type: 'jetski', price: 120 },
@@ -22,7 +21,32 @@ const MEDALS = [{ name: 'or', t: 175, cash: 1500 }, { name: 'argent', t: 205, ca
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 
-function riverOf(x) { return x > 0 ? RIVERS[0] : RIVERS[1]; }
+// The rivers run as they do (riverScene.js): each has its frame, u metres
+// down its centre line, d across it (positive on the right going
+// downstream), its water from -wl to wr; `inner` is the sign of d on the
+// Presqu'île's side, u0..u1 the stretch along the game's zone.
+// The river of a point: the one whose water it is in, or nearest to.
+function riverOf(x, z) {
+  let best = RIVERS[0], bd = Infinity;
+  for (const r of RIVERS) {
+    const p = r.frame.project(x, z);
+    const k = Math.max(0, p.d - p.wr, -p.wl - p.d) + Math.max(0, r.u0 - 300 - p.u, p.u - r.u1 - 300) * 10;
+    if (k < bd) { bd = k; best = r; }
+  }
+  return best;
+}
+// (in the zone, the Saône runs west of x -200 and the Rhône east of it)
+const isSaone = (x) => x < -200;
+// A point d across at u, and the river's middle there.
+const pt = (r, u, d) => r.frame.point(u, d);
+const midD = (r, u) => { const f = r.frame.at(u); return (f.wr - f.wl) / 2; };
+// The bank on a side (+1 / -1) at u, as d, and a point off metres out from it.
+const bankD = (r, u, side) => { const f = r.frame.at(u); return side > 0 ? f.wr : -f.wl; };
+const offBank = (r, u, side, off) => pt(r, u, bankD(r, u, side) - side * off);
+// Within the river's stretch.
+const clampU = (r, u, m = 0) => clamp(u, r.u0 + m, r.u1 - m);
+// Position in a dock's local frame (x out from the wall, z along it).
+const dockAt = (d, lx, lz) => ({ x: d.wall.x + Math.cos(d.ry) * lx + Math.sin(d.ry) * lz, z: d.wall.z - Math.sin(d.ry) * lx + Math.cos(d.ry) * lz });
 
 // Soft bubbly foam blob.
 function foamTexture() {
@@ -128,40 +152,43 @@ export class RiverSystem {
     const dock = (id) => lay.docks.find((d) => d.id === id);
     this.kiosk = { dock: dock('location'), x: dock('location').top.x, z: dock('location').top.z };
     const hd = dock('hoteldieu');
-    this.raceStart = { x: WALL_IN + 22, z: (hd.z0 + hd.z1) / 2 + 8 };
+    const RH = RIVERS[0];
+    this.raceStart = offBank(RH, hd.u + 8, RH.inner, 22);
     this.course = this.buildCourse();
     this.raceMarks = this.buildMarks();
     // Boats moored at the pontoons.
-    const moorAt = (d, type, z, extra = {}) => {
+    const moorAt = (d, type, along, extra = {}) => {
       const def = BOAT_TYPES[type];
-      const x = d.side * (WALL_IN + 3.45 + 0.25 + def.wid / 2 + 0.35);
-      const b = this.addBoat(type, x, z, 0, extra.paint);
-      b.moored = { x, z, heading: 0 };
+      const { x, z } = dockAt(d, 3.45 + 0.25 + def.wid / 2 + 0.35, along - d.len / 2);
+      const b = this.addBoat(type, x, z, d.ry, extra.paint);
+      b.moored = { x, z, heading: d.ry };
       Object.assign(b, extra);
       return b;
     };
     const loc = dock('location');
-    moorAt(loc, 'horsbord', loc.z0 + 5);
-    moorAt(loc, 'jetski', loc.z0 + 11);
-    moorAt(loc, 'semirigide', loc.z0 + 17);
-    moorAt(loc, 'horsbord', loc.z0 + 26);
+    moorAt(loc, 'horsbord', 15);
+    moorAt(loc, 'jetski', 21);
+    moorAt(loc, 'semirigide', 27);
+    moorAt(loc, 'horsbord', 34);
     for (const b of this.boats) b.forHire = true;
-    moorAt(hd, 'semirigide', hd.z0 + 6);
-    moorAt(hd, 'horsbord', hd.z0 + 15, { paint: 0xb71c1c });
-    moorAt(hd, 'jetski', hd.z0 + 23);
+    moorAt(hd, 'semirigide', 6);
+    moorAt(hd, 'horsbord', 15, { paint: 0xb71c1c });
+    moorAt(hd, 'jetski', 23);
     const pd = dock('police');
-    const pv = moorAt(pd, 'vedette', (pd.z0 + pd.z1) / 2);
+    const pv = moorAt(pd, 'vedette', pd.len / 2);
     pv.policeDock = true; pv.police = true;
     // Traffic: sightseeing boats, pleasure boats.
-    this.addMouche(RIVERS[0], -300, 1);
-    this.addMouche(RIVERS[0], 520, -1);
-    this.addMouche(RIVERS[1], 100, 1);
+    const at = (r, k) => r.u0 + (r.u1 - r.u0) * k;
+    this.addMouche(RIVERS[0], at(RIVERS[0], 0.2), 1);
+    this.addMouche(RIVERS[0], at(RIVERS[0], 0.8), -1);
+    this.addMouche(RIVERS[1], at(RIVERS[1], 0.45), 1);
     for (let i = 0; i < 4; i++) this.addLeisure(RIVERS[i % 2]);
     // Swans near the walls.
     this.swans = [];
     for (let i = 0; i < 8; i++) {
       const r = RIVERS[i % 2], m = swanMesh();
-      const s = { mesh: m, x: r.side * (WALL_IN + rand.range(8, 30)), z: rand.range(-300, 600), heading: rand() * 6.28, river: r, t: rand() * 10 };
+      const p = offBank(r, rand.range(r.u0 + 40, r.u1 - 40), r.inner, rand.range(8, 30));
+      const s = { mesh: m, x: p.x, z: p.z, heading: rand() * 6.28, river: r, t: rand() * 10 };
       game.scene.add(m);
       this.swans.push(s);
     }
@@ -193,9 +220,10 @@ export class RiverSystem {
     return b.crewH;
   }
 
-  addMouche(r, z, dir) {
-    const lane = r.side * 0 + MID * r.side + (dir > 0 ? -7 : 7) * 1;
-    const b = this.addBoat('mouche', lane, z, dir > 0 ? 0 : Math.PI);
+  // A sightseeing boat at u, going downstream (dir 1) or up, keeping right.
+  addMouche(r, u, dir) {
+    const p = pt(r, u, midD(r, u) + dir * 7);
+    const b = this.addBoat('mouche', p.x, p.z, p.heading + (dir > 0 ? 0 : Math.PI));
     this.crew(b, 6);
     b.ai = { kind: 'mouche', dir, cruise: 4.5 };
     b.river = r;
@@ -204,8 +232,9 @@ export class RiverSystem {
 
   addLeisure(r) {
     const type = rand.pick(['horsbord', 'semirigide', 'jetski', 'horsbord']);
-    const x = r.side * MID + rand.range(-40, 40), z = rand.range(-500, 700);
-    const b = this.addBoat(type, x, z, rand() * 6.28);
+    const u = rand.range(r.u0 + 30, r.u1 - 30), f = r.frame.at(u);
+    const p = pt(r, u, midD(r, u) + rand.range(-1, 1) * Math.max(0, (f.wr + f.wl) / 2 - 20));
+    const b = this.addBoat(type, p.x, p.z, rand() * 6.28);
     this.crew(b, type === 'jetski' ? 1 : rand.int(1, 3));
     b.ai = { kind: 'leisure', cruise: rand.range(7, 13) };
     b.river = r;
@@ -214,12 +243,14 @@ export class RiverSystem {
 
   addPoliceBoat() {
     const g = this.game, pl = g.player;
-    const r = riverOf(pl.x);
-    const up = pl.z - 230 > RIVER_Z[0] + 30, down = pl.z + 230 < RIVER_Z[1] - 30;
+    const r = riverOf(pl.x, pl.z), pu = r.frame.project(pl.x, pl.z).u;
+    const up = pu - 230 > r.u0 + 30, down = pu + 230 < r.u1 - 30;
     const dir = up && down ? (rand() < 0.5 ? -1 : 1) : up ? -1 : 1;
-    const z = clamp(pl.z + dir * 230, RIVER_Z[0] + 20, RIVER_Z[1] - 20);
-    if (this.boats.some((o) => dist(o.x, o.z, r.side * MID, z) < 12)) return null;
-    const b = this.addBoat('vedette', r.side * MID, z, dir > 0 ? Math.PI : 0);
+    const u = clampU(r, pu + dir * 230, 20);
+    const p = pt(r, u, midD(r, u));
+    if (this.boats.some((o) => dist(o.x, o.z, p.x, p.z) < 12)) return null;
+    // (heading back towards the player)
+    const b = this.addBoat('vedette', p.x, p.z, p.heading + (dir > 0 ? Math.PI : 0));
     this.crew(b, 2, COP_OUTFIT);
     b.siren = true;
     b.ai = { kind: 'police', cruise: 22, shootCd: 2 };
@@ -231,18 +262,27 @@ export class RiverSystem {
 
   // Surface height offset (chop, a little more on the Rhône and in the rain).
   wave(x, z) {
-    const t = this.game.time, k = (x > 0 ? 1.25 : 0.8) * (0.07 + WEATHER.rain * 0.1);
+    const t = this.game.time, k = (isSaone(x) ? 0.8 : 1.25) * (0.07 + WEATHER.rain * 0.1);
     return k * (Math.sin(x * 0.21 + t * 0.9) * 0.5 + Math.sin(z * 0.13 - t * 1.3 + x * 0.05) * 0.7 + Math.sin((x + z) * 0.37 + t * 1.7) * 0.3);
   }
 
-  flowAt(x) { return x > 0 ? RIVERS[0].flow : RIVERS[1].flow; }
+  // The current at a point: along its river, downstream (m/s, x and z).
+  flowAt(x, z) {
+    const r = riverOf(x, z), f = r.frame.at(r.frame.project(x, z).u);
+    return { x: f.tx * r.flow, z: f.tz * r.flow };
+  }
+  env(b, k = 1) {
+    const f = b.moored ? { x: 0, z: 0 } : this.flowAt(b.x, b.z);
+    return { flow: f.z * k, flowX: f.x * k, wave: (x, z) => this.wave(x, z) };
+  }
 
-  inWater(x, z) { const r = riverOf(x); return Math.abs(x) > WALL_IN && Math.abs(x) < WALL_OUT && z > RIVER_Z[0] - 400 && z < RIVER_Z[1] + 400 ? r : null; }
+  inWater(x, z) { return riverAt(x, z); }
 
   // Height of whatever is above (x, z): the underside of a bridge.
   ceilingAt(x, z) {
     for (const b of this.layout.bridges) {
-      if (Math.abs(z - b.z) < b.width / 2 + 0.6 && x > b.x0 && x < b.x1) return b.soffit(x);
+      if (!b.deck.length) continue;
+      if (b.deck.some((ring) => inRing(x, z, ring))) return b.soffit;
     }
     return Infinity;
   }
@@ -251,9 +291,9 @@ export class RiverSystem {
   obstacles() {
     if (this._obs) return this._obs;
     const L = this.layout, out = [];
-    for (const p of L.piers) out.push({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2, halfW: (p.x1 - p.x0) / 2, halfL: (p.z1 - p.z0) / 2, heading: 0, hard: true });
+    for (const p of L.piers) out.push({ x: p.x, z: p.z, halfW: p.halfW, halfL: p.halfL, heading: p.heading, hard: true });
     for (const o of L.obstacles) out.push({ ...o, hard: true });
-    for (const d of L.docks) out.push({ x: d.x, z: (d.z0 + d.z1) / 2, halfW: 1.7, halfL: (d.z1 - d.z0) / 2, heading: 0 });
+    for (const d of L.docks) out.push({ x: d.x, z: d.z, halfW: d.halfW, halfL: d.halfL, heading: d.heading });
     this._obs = out;
     return out;
   }
@@ -261,7 +301,7 @@ export class RiverSystem {
   // Walls, river ends, piers, barges, pontoons, other boats. Returns the
   // worst impact speed (m/s).
   collide(b) {
-    const r = riverOf(b.x);
+    const r = riverOf(b.x, b.z);
     let impact = 0;
     const bounce = (nx, nz, depth) => {
       b.x += nx * depth; b.z += nz * depth;
@@ -273,12 +313,16 @@ export class RiverSystem {
         b.vx *= 0.85; b.vz *= 0.85;
       }
     };
+    // The banks: out of the water, pushed back along the river's normal.
     for (const c of b.corners()) {
-      if (c.x < r.x0 + 0.2) bounce(1, 0, r.x0 + 0.2 - c.x);
-      else if (c.x > r.x1 - 0.2) bounce(-1, 0, c.x - (r.x1 - 0.2));
+      const q = r.frame.project(c.x, c.z), f = r.frame.at(q.u);
+      if (q.d > q.wr - 0.2) bounce(-f.nx, -f.nz, q.d - (q.wr - 0.2));
+      else if (q.d < -q.wl + 0.2) bounce(f.nx, f.nz, -q.wl + 0.2 - q.d);
     }
-    if (b.z < RIVER_Z[0]) { bounce(0, 1, Math.min(0.5, RIVER_Z[0] - b.z) * 0.1); b.vz += 4 * (1 / 60); }
-    if (b.z > RIVER_Z[1]) { bounce(0, -1, Math.min(0.5, b.z - RIVER_Z[1]) * 0.1); b.vz -= 4 * (1 / 60); }
+    // The ends of the stretch: the current eases the boat back.
+    const bu = r.frame.project(b.x, b.z).u, ft = r.frame.at(bu);
+    if (bu < r.u0) { bounce(ft.tx, ft.tz, Math.min(0.5, r.u0 - bu) * 0.1); b.vx += ft.tx * 4 / 60; b.vz += ft.tz * 4 / 60; }
+    if (bu > r.u1) { bounce(-ft.tx, -ft.tz, Math.min(0.5, bu - r.u1) * 0.1); b.vx -= ft.tx * 4 / 60; b.vz -= ft.tz * 4 / 60; }
     for (const o of this.obstacles()) {
       if (Math.abs(o.x - b.x) > o.halfW + b.radius + 1 || Math.abs(o.z - b.z) > o.halfL + b.radius + 1) continue;
       const c = Math.cos(-o.heading), s = Math.sin(-o.heading);
@@ -325,10 +369,11 @@ export class RiverSystem {
 
   // Player at the helm.
   driveBoat(b, dt, controls) {
-    b.physics(dt, controls, { flow: this.flowAt(b.x), wave: (x, z) => this.wave(x, z) });
+    b.physics(dt, controls, this.env(b));
     const impact = this.collide(b);
     b.sync();
-    if ((b.z < RIVER_Z[0] + 5 || b.z > RIVER_Z[1] - 5) && this.limitSaid <= 0) {
+    const r = riverOf(b.x, b.z), bu = r.frame.project(b.x, b.z).u;
+    if ((bu < r.u0 + 5 || bu > r.u1 - 5) && this.limitSaid <= 0) {
       this.limitSaid = 8;
       this.game.hud.toast('Navigation interdite au-delà : chantier sur le fleuve. Demi-tour !');
     }
@@ -336,22 +381,26 @@ export class RiverSystem {
   }
 
   // ---- AI helms ----------------------------------------------------------
-  // Next point to steer for, through the middle arch of any bridge on the way.
+  // Next point to steer for: along the river towards the target, through
+  // the middle of any bridge on the way (between its piers), keeping right.
   route(b, tx, tz, keepRight = 6) {
-    const r = riverOf(b.x);
-    const dir = tz > b.z ? 1 : -1;
+    const r = riverOf(b.x, b.z), F = r.frame;
+    const pb = F.project(b.x, b.z), pt0 = F.project(tx, tz);
+    const dir = pt0.u > pb.u ? 1 : -1;
     let gate = null;
     for (const br of this.layout.bridges) {
-      if (br.x0 !== r.x0 && br.x1 !== r.x1) continue;
-      if ((br.z - b.z) * dir < -br.width / 2 - 4 || (br.z - tz) * dir < -2) continue;
-      if (!gate || Math.abs(br.z - b.z) < Math.abs(gate.z - b.z)) gate = br;
+      if (br.river !== r.id) continue;
+      if ((br.u - pb.u) * dir < -br.width / 2 - 4 || (br.u - pt0.u) * dir < -2) continue;
+      if (!gate || Math.abs(br.u - pb.u) < Math.abs(gate.u - pb.u)) gate = br;
     }
-    tx = clamp(tx, r.x0 + 12, r.x1 - 12);
-    if (!gate) return { x: tx, z: tz };
-    const gx = r.side * MID - dir * keepRight * (r.side > 0 ? 1 : 1);
-    const dz = (gate.z - b.z) * dir;
-    if (dz > gate.width / 2 + 26 && Math.abs(b.x - gx) > 5) return { x: gx, z: gate.z - dir * (gate.width / 2 + 24) };
-    return { x: gx, z: gate.z + dir * (gate.width / 2 + 28) };
+    // (the target kept 12 m off the banks)
+    const keep = (u, d) => { const f = F.at(u); return clamp(d, -f.wl + 12, f.wr - 12); };
+    if (!gate) { const u = clampU(r, pt0.u); return pt(r, u, keep(u, pt0.d)); }
+    const gd = (u) => keep(u, midD(r, u) + dir * keepRight);
+    const du = (gate.u - pb.u) * dir;
+    if (du > gate.width / 2 + 26 && Math.abs(pb.d - gd(pb.u)) > 5) { const u = gate.u - dir * (gate.width / 2 + 24); return pt(r, u, gd(u)); }
+    const u = gate.u + dir * (gate.width / 2 + 28);
+    return pt(r, u, gd(u));
   }
 
   helm(b, tx, tz, cruise, keepRight = 6) {
@@ -382,19 +431,22 @@ export class RiverSystem {
     let c = { throttle: 0, steer: 0 };
     if (b.dead || !b.driver || b.driver === 'player') { /* drifting */ }
     else if (ai.kind === 'mouche') {
-      const end = ai.dir > 0 ? RIVER_Z[1] - 60 : RIVER_Z[0] + 60;
-      if ((b.z - end) * ai.dir > 0) ai.dir = -ai.dir;
-      const lane = riverOf(b.x).side * MID - ai.dir * 7;
-      c = this.helm(b, lane, ai.dir > 0 ? RIVER_Z[1] : RIVER_Z[0], ai.cruise, 7);
+      const r = b.river, bu = r.frame.project(b.x, b.z).u;
+      const end = ai.dir > 0 ? r.u1 - 60 : r.u0 + 60;
+      if ((bu - end) * ai.dir > 0) ai.dir = -ai.dir;
+      const u = clampU(r, bu + ai.dir * 80);
+      const t = pt(r, u, midD(r, u) + ai.dir * 7);
+      c = this.helm(b, t.x, t.z, ai.cruise, 7);
       const blk = this.blockedAhead(b, 40);
       if (blk) {
         c.throttle = Math.min(c.throttle, -0.2);
         if (blk === pl && this.hornCd <= 0 && dist(b.x, b.z, pl.x, pl.z) < 60) { this.hornCd = 4; g.audio.tone(140, 1.2, 0.12, 'sawtooth'); g.audio.tone(146, 1.2, 0.08, 'square'); }
       }
     } else if (ai.kind === 'leisure') {
-      const r = riverOf(b.x);
+      const r = riverOf(b.x, b.z);
       if (!ai.wp || dist(b.x, b.z, ai.wp.x, ai.wp.z) < 18 || (ai.wpT = (ai.wpT || 0) + dt) > 60) {
-        ai.wp = { x: r.side * MID + rand.range(-60, 60), z: rand.range(RIVER_Z[0] + 60, RIVER_Z[1] - 60) };
+        const u = rand.range(r.u0 + 60, r.u1 - 60), f = r.frame.at(u);
+        ai.wp = pt(r, u, midD(r, u) + rand.range(-1, 1) * Math.max(0, (f.wr + f.wl) / 2 - 20));
         ai.wpT = 0;
       }
       let cruise = ai.cruise;
@@ -406,13 +458,15 @@ export class RiverSystem {
       const onWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat);
       if (wanted === 0 || b.leaving) {
         b.leaving = true; b.siren = false;
-        c = this.helm(b, b.x, b.z > pl.z ? RIVER_Z[1] : RIVER_Z[0], 14);
+        const r = riverOf(b.x, b.z), bu = r.frame.project(b.x, b.z).u, pu = r.frame.project(pl.x, pl.z).u;
+        const t = pt(r, bu > pu ? r.u1 : r.u0, midD(r, bu > pu ? r.u1 : r.u0));
+        c = this.helm(b, t.x, t.z, 14);
       } else {
         const pv = pl.vehicle && pl.vehicle.isBoat ? pl.vehicle : null;
         const lead = pv ? 0.9 : 0;
         let tx = pl.x + (pv ? pv.vx * lead : 0), tz = pl.z + (pv ? pv.vz * lead : 0);
         const d = dist(b.x, b.z, pl.x, pl.z);
-        if (!onWater) { tx = riverOf(pl.x).side * (WALL_IN + 14); }
+        if (!onWater) { const r = riverOf(pl.x, pl.z), q = offBank(r, r.frame.project(pl.x, pl.z).u, r.inner, 14); tx = q.x; tz = q.z; }
         let cruise = d > 60 ? 24 : pv ? Math.max(10, pv.speed + 6) : 5;
         if (pl.swim && d < 14) cruise = 1.5;
         c = this.helm(b, tx, tz, cruise, 0);
@@ -430,7 +484,7 @@ export class RiverSystem {
         }
       }
     }
-    b.physics(dt, c, { flow: b.moored ? 0 : this.flowAt(b.x) * (b.driver ? 1 : 0.4), wave: (x, z) => this.wave(x, z) });
+    b.physics(dt, c, this.env(b, b.driver ? 1 : 0.4));
     if (!b.driver || b.dead) { b.vx *= Math.exp(-0.25 * dt); b.vz *= Math.exp(-0.25 * dt); }
     this.collide(b);
     b.sync();
@@ -448,9 +502,13 @@ export class RiverSystem {
         if (!b.contains(pl.x, pl.z, 1.4)) continue;
       } else {
         // From the quai: the boat must lie against the wall below.
-        if (pl.y > 0.6 || Math.abs(pl.x) < WALL_IN - 4.2 || Math.abs(pl.x) > WALL_IN) continue;
-        const near = Math.abs(b.x) - b.halfW - WALL_IN;
-        if (near > 6 || Math.sign(b.x) !== Math.sign(pl.x) || Math.abs(b.z - pl.z) > b.halfL + 2.5) continue;
+        if (pl.y > 0.6) continue;
+        const r = riverOf(b.x, b.z), qp = r.frame.project(pl.x, pl.z), qb = r.frame.project(b.x, b.z);
+        const side = Math.sign(qb.d - midD(r, qb.u)) || 1, bank = side > 0 ? qp.wr : -qp.wl;
+        const back = (qp.d - bank) * side; // the player's metres in from the wall
+        if (back < 0 || back > 4.2) continue;
+        const near = (bank - qb.d) * side - b.halfW;
+        if (near > 6 || Math.abs(qb.u - qp.u) > b.halfL + 2.5) continue;
       }
       if (d < bd) { bd = d; best = b; }
     }
@@ -503,13 +561,13 @@ export class RiverSystem {
   landingNear(x, z, reach) {
     let best = null, bd = reach;
     for (const d of this.layout.docks) {
-      if (Math.sign(x) !== d.side) continue;
-      if (z > d.z0 - 2 && z < d.z1 + 2) { const dd = Math.abs(x - d.x) - 2; if (dd < bd) { bd = dd; best = { x: d.top.x, z: d.top.z, heading: Math.atan2(-d.side, 0) }; } }
+      // (in the pontoon's frame: along it, and out from its edge)
+      const lx = (x - d.x) * Math.cos(d.ry) - (z - d.z) * Math.sin(d.ry), lz = (x - d.x) * Math.sin(d.ry) + (z - d.z) * Math.cos(d.ry);
+      if (Math.abs(lz) < d.halfL + 2) { const dd = Math.abs(lx) - 2; if (dd < bd) { bd = dd; best = { x: d.top.x, z: d.top.z, heading: Math.atan2(-Math.cos(d.ry), Math.sin(d.ry)) }; } }
     }
     for (const l of this.layout.ladders) {
-      if (Math.sign(x) !== l.side) continue;
       const dd = dist(x, z, l.x, l.z);
-      if (dd < bd) { bd = dd; best = { x: l.top.x, z: l.top.z, heading: Math.atan2(-l.side, 0), ladder: l }; }
+      if (dd < bd) { bd = dd; best = { x: l.top.x, z: l.top.z, heading: Math.atan2(-Math.cos(l.ry), Math.sin(l.ry)), ladder: l }; }
     }
     return best;
   }
@@ -531,10 +589,10 @@ export class RiverSystem {
       return;
     }
     // Over the side, on whichever flank faces open water.
-    const r = riverOf(b.x);
     let p = b.doorPoint(1);
-    if (p.x < r.x0 + 0.6 || p.x > r.x1 - 0.6) p = b.doorPoint(-1);
-    pl.x = clamp(p.x, r.x0 + 0.6, r.x1 - 0.6); pl.z = p.z;
+    if (!riverAt(p.x, p.z, 0.6)) p = b.doorPoint(-1);
+    if (!riverAt(p.x, p.z, 0.6)) p = { x: b.x, z: b.z };
+    pl.x = p.x; pl.z = p.z;
     pl.swim = true; pl.y = WATER_Y - 0.3;
     pl.vx = b.vx * 0.3; pl.vz = b.vz * 0.3;
     this.splash(pl.x, pl.z, 1);
@@ -543,24 +601,29 @@ export class RiverSystem {
   canDive(pl) {
     const g = this.game;
     if (pl.vehicle || g.interior || pl.busy || pl.dead || pl.y > 0.05 || pl.swim || pl.dive || pl.climb) return null;
-    const ax = Math.abs(pl.x), side = Math.sign(pl.x);
-    if (ax < WALL_IN - 2.4 || ax > WALL_IN - 1.0 || pl.z < RIVER_Z[0] || pl.z > RIVER_Z[1]) return null;
-    if (Math.sin(pl.heading) * side < 0.35) return null;
-    for (const br of this.layout.bridges) if (Math.abs(pl.z - br.z) < br.width / 2 + 1.5) return null;
-    const lx = side * (WALL_IN + 3.5);
-    for (const o of this.obstacles()) {
-      if (Math.abs(o.x - lx) < o.halfW + 1.5 && Math.abs(o.z - pl.z) < o.halfL + 1.5) return { blocked: true };
+    // At the parapet, facing the water: a metre or two in from the wall.
+    const r = riverOf(pl.x, pl.z), q = r.frame.project(pl.x, pl.z);
+    if (q.u < r.u0 || q.u > r.u1) return null;
+    const side = q.d > midD(r, q.u) ? 1 : -1, bank = side > 0 ? q.wr : -q.wl, back = (q.d - bank) * side;
+    if (back < 1.0 || back > 2.4) return null;
+    const f = r.frame.at(q.u), ox = -f.nx * side, oz = -f.nz * side; // towards the water
+    if (Math.sin(pl.heading) * ox + Math.cos(pl.heading) * oz < 0.35) return null;
+    for (const br of this.layout.bridges) if (br.river === r.id && Math.abs(q.u - br.u) < br.width / 2 + 1.5) return null;
+    const lx = pl.x + ox * (back + 3.5), lz = pl.z + oz * (back + 3.5);
+    for (const o of this.obstacles()) if (dist(o.x, o.z, lx, lz) < Math.max(o.halfW, o.halfL) + 1.5) {
+      const c = Math.cos(-o.heading), s2 = Math.sin(-o.heading), px = (lx - o.x) * c + (lz - o.z) * s2, pz = -(lx - o.x) * s2 + (lz - o.z) * c;
+      if (Math.abs(px) < o.halfW + 1.5 && Math.abs(pz) < o.halfL + 1.5) return { blocked: true };
     }
-    for (const b of this.boats) if (b.contains(lx, pl.z, 1)) return { blocked: true };
-    return { side };
+    for (const b of this.boats) if (b.contains(lx, lz, 1)) return { blocked: true };
+    return { side, ox, oz, back };
   }
 
-  startDive(pl, side) {
+  startDive(pl, dv) {
     const g = this.game;
-    pl.dive = { vx: side * 3.0, vy: 3.2, t: 0 };
-    pl.x = side * (WALL_IN - 0.9);
-    pl.y = 0.95;
-    pl.heading = Math.atan2(side, 0);
+    pl.dive = { vx: dv.ox * 3.0, vz: dv.oz * 3.0, vy: 3.2, t: 0 };
+    pl.x += dv.ox * (dv.back - 0.9); pl.z += dv.oz * (dv.back - 0.9);
+    pl.y = PARAPET_TOP + 0.05;
+    pl.heading = Math.atan2(dv.ox, dv.oz);
     g.stats.dives = (g.stats.dives || 0) + 1;
     g.audio.noiseBurst(0.1, 600, 0.12);
   }
@@ -572,14 +635,14 @@ export class RiverSystem {
       const d = pl.dive;
       d.t += dt;
       d.vy -= 15 * dt;
-      pl.x += d.vx * dt; pl.y += d.vy * dt;
+      pl.x += d.vx * dt; pl.z += d.vz * dt; pl.y += d.vy * dt;
       pl.h.animate(dt, 0, 'dive', d.t / 0.8);
       pl.h.root.position.set(pl.x, pl.y, pl.z);
       pl.h.root.rotation.y = pl.heading;
       if (pl.y <= WATER_Y - 0.2) {
         pl.dive = null;
         pl.swim = true;
-        pl.vx = d.vx * 0.3; pl.vz = 0;
+        pl.vx = d.vx * 0.3; pl.vz = d.vz * 0.3;
         this.splash(pl.x, pl.z, 1.6);
         pl.burnT = 0;
         if (!this.swimTip) { this.swimTip = true; g.hud.toast('À l’eau ! Nagez vers une échelle ou un ponton (E) pour remonter, ou montez dans un bateau (F).'); }
@@ -592,17 +655,17 @@ export class RiverSystem {
       const k = Math.min(1, c.t / c.dur);
       if (k < 0.78) {
         const kk = k / 0.78;
-        pl.x = c.x0; pl.z = c.z0; pl.y = lerp(c.y0, 0.95, kk);
-        pl.heading = Math.atan2(-c.side, 0) + Math.PI;
+        pl.x = c.x0; pl.z = c.z0; pl.y = lerp(c.y0, PARAPET_TOP + 0.05, kk);
+        pl.heading = c.out + Math.PI;
         pl.h.animate(dt, 0, 'climb');
       } else {
         const kk = (k - 0.78) / 0.22;
-        pl.x = lerp(c.x0, c.x1, kk); pl.z = lerp(c.z0, c.z1, kk); pl.y = lerp(0.95, 0, kk) + Math.sin(kk * Math.PI) * 0.3;
+        pl.x = lerp(c.x0, c.x1, kk); pl.z = lerp(c.z0, c.z1, kk); pl.y = lerp(PARAPET_TOP + 0.05, 0, kk) + Math.sin(kk * Math.PI) * 0.3;
         pl.h.animate(dt, 1.5, 'walk');
       }
       pl.h.root.position.set(pl.x, pl.y, pl.z);
       pl.h.root.rotation.set(0, pl.heading, 0);
-      if (k >= 1) { pl.climb = null; pl.swim = false; pl.y = 0; pl.heading = Math.atan2(-c.side, 0); g.audio.door(); }
+      if (k >= 1) { pl.climb = null; pl.swim = false; pl.y = 0; pl.heading = c.out; g.audio.door(); }
       return true;
     }
     if (!pl.swim) return false;
@@ -620,12 +683,16 @@ export class RiverSystem {
     pl.vz = lerp(pl.vz, mz * target, Math.min(1, 2.5 * dt));
     pl.speed = Math.hypot(pl.vx, pl.vz);
     if (pl.speed > 0.3) pl.heading = dampAngle(pl.heading, Math.atan2(pl.vx, pl.vz), 5, dt);
-    pl.x += pl.vx * dt;
-    pl.z += (pl.vz + this.flowAt(pl.x) * 0.55) * dt;
+    const fl = this.flowAt(pl.x, pl.z);
+    pl.x += (pl.vx + fl.x * 0.55) * dt;
+    pl.z += (pl.vz + fl.z * 0.55) * dt;
     // Walls, river ends, obstacles, boats.
-    const r = riverOf(pl.x);
-    pl.x = clamp(pl.x, r.x0 + 0.45, r.x1 - 0.45);
-    pl.z = clamp(pl.z, RIVER_Z[0], RIVER_Z[1]);
+    {
+      const r = riverOf(pl.x, pl.z), q = r.frame.project(pl.x, pl.z), f = r.frame.at(q.u);
+      const d = clamp(q.d, -q.wl + 0.45, q.wr - 0.45), u = clampU(r, q.u);
+      if (d !== q.d || u !== q.u) { const p = pt(r, u, d); pl.x = p.x; pl.z = p.z; }
+      void f;
+    }
     for (const o of this.obstacles()) {
       const c = Math.cos(-o.heading), s = Math.sin(-o.heading);
       const lx = pl.x - o.x, lz = pl.z - o.z;
@@ -669,10 +736,10 @@ export class RiverSystem {
     else if (land) g.hud.help(land.ladder ? 'E : remonter par l’échelle' : 'E : remonter sur le ponton');
     if (b && (input.hit('KeyF') || input.hit('Enter'))) this.board(pl, b);
     else if (land && input.hit('KeyE')) {
-      const side = Math.sign(pl.x);
-      const lx = land.ladder ? land.ladder.x : side * (WALL_IN + 0.6);
-      pl.climb = { t: 0, dur: land.ladder ? 2.4 : 1.4, side, x0: side * (WALL_IN + 0.45), z0: land.ladder ? land.ladder.z : pl.z, y0: land.ladder ? pl.y : WATER_Y + 0.5, x1: land.x, z1: land.z };
-      void lx;
+      // Up the ladder (against the wall) or onto the pontoon, then onto the
+      // quai, facing it.
+      const from = land.ladder ? { x: land.ladder.x, z: land.ladder.z } : { x: pl.x, z: pl.z };
+      pl.climb = { t: 0, dur: land.ladder ? 2.4 : 1.4, out: land.heading, x0: from.x, z0: from.z, y0: land.ladder ? pl.y : WATER_Y + 0.5, x1: land.x, z1: land.z };
       pl.swim = false;
     }
     return true;
@@ -753,12 +820,21 @@ export class RiverSystem {
     g.events.emit('vehicleExploded', b);
   }
 
+  // Near a river's water (within m metres of its banks), along the zone.
+  nearWater(x, z, m) {
+    for (const r of RIVERS) {
+      const q = r.frame.project(x, z);
+      if (q.u > r.u0 - 100 && q.u < r.u1 + 100 && q.d < q.wr + m && q.d > -q.wl - m) return true;
+    }
+    return false;
+  }
+
   // Police boats can see you anywhere on open water.
   policeSees() {
     const pl = this.game.player;
     for (const b of this.boats) {
       if (!b.copBoat || b.dead || !b.driver || b.leaving) continue;
-      if (dist(b.x, b.z, pl.x, pl.z) < 150 && Math.abs(pl.x) > WALL_IN - 30) return true;
+      if (dist(b.x, b.z, pl.x, pl.z) < 150 && (pl.swim || (pl.vehicle && pl.vehicle.isBoat) || this.nearWater(pl.x, pl.z, 30))) return true;
     }
     return false;
   }
@@ -771,14 +847,24 @@ export class RiverSystem {
   }
 
   // ---- Course du Rhône --------------------------------------------------------
+  // The course down and up the Rhône from the Hôtel-Dieu: gates (u metres
+  // from the start, d metres off the middle), under the bridges and back.
   buildCourse() {
-    const m = MID;
-    return [
-      [m - 30, 300], [m, 352], [m, 428], [m + 45, 560], [m - 40, 680], [m, 760], [m, 836], [m + 50, 870], [m - 50, 870],
-      [m, 836], [m, 760], [m + 35, 640], [m - 35, 500], [m, 428], [m, 352], [m + 45, 250], [m - 45, 120], [m, 32],
-      [m, -40], [m + 40, -150], [m - 40, -270], [m, -350], [m, -425], [m + 40, -560], [m - 40, -560], [m, -425],
-      [m, -350], [m - 50, -200], [m + 30, -60], [m, 32], [m - 50, 150], [this.raceStart.x, this.raceStart.z],
-    ].map(([x, z]) => ({ x, z }));
+    const r = RIVERS[0], u0 = r.frame.project(this.raceStart.x, this.raceStart.z).u;
+    const pts = [
+      [-30, -8], [0, 44], [0, 120], [45, 252], [-40, 372], [0, 452], [0, 528], [50, 562], [-50, 562],
+      [0, 528], [0, 452], [35, 332], [-35, 192], [0, 120], [0, 44], [45, -58], [-45, -188], [0, -276],
+      [0, -348], [40, -458], [-40, -578], [0, -658], [0, -733], [40, -868], [-40, -868], [0, -733],
+      [0, -658], [-50, -508], [30, -368], [0, -276], [-50, -158],
+    ];
+    const out = pts.map(([d, du]) => {
+      const u = clampU(r, u0 + du, 40), f = r.frame.at(u);
+      const p = pt(r, u, clamp(midD(r, u) + d, -f.wl + 15, f.wr - 15));
+      return { x: p.x, z: p.z, nx: f.nx, nz: f.nz };
+    });
+    const f = r.frame.at(u0);
+    out.push({ x: this.raceStart.x, z: this.raceStart.z, nx: f.nx, nz: f.nz });
+    return out;
   }
 
   buildMarks() {
@@ -814,7 +900,7 @@ export class RiverSystem {
     sign.position.y = 8.3;
     arch.add(sign);
     arch.position.set(this.raceStart.x, WATER_Y, this.raceStart.z);
-    arch.rotation.y = Math.PI / 2;
+    { const RH = RIVERS[0], f = RH.frame.at(RH.frame.project(this.raceStart.x, this.raceStart.z).u); arch.rotation.y = Math.atan2(f.tx, f.tz) + Math.PI / 2; }
     g.scene.add(arch);
     const a = mk(), b = mk();
     grp.add(a, b, beam, next);
@@ -857,8 +943,8 @@ export class RiverSystem {
     } else R.t += dt;
     const cp = this.course[R.i], nx = this.course[R.i + 1];
     M.grp.visible = true;
-    M.a.position.set(cp.x - 7.5, WATER_Y + this.wave(cp.x, cp.z), cp.z);
-    M.b.position.set(cp.x + 7.5, WATER_Y + this.wave(cp.x, cp.z), cp.z);
+    M.a.position.set(cp.x - cp.nx * 7.5, WATER_Y + this.wave(cp.x, cp.z), cp.z - cp.nz * 7.5);
+    M.b.position.set(cp.x + cp.nx * 7.5, WATER_Y + this.wave(cp.x, cp.z), cp.z + cp.nz * 7.5);
     M.beam.position.set(cp.x, WATER_Y + 7, cp.z);
     M.beam.material.opacity = 0.2 + Math.sin(g.time * 5) * 0.08;
     if (nx) { M.next.visible = true; M.next.position.set(nx.x, WATER_Y + 3, nx.z); } else M.next.visible = false;
@@ -893,12 +979,11 @@ export class RiverSystem {
     this.limitSaid -= dt;
     const light = clamp(0.25 + (1 - g.sky.night) * 0.85, 0.25, 1);
     // The river mirror is worth rendering only when a river can be seen.
-    const cx = cam.position.x;
-    g.gfx.waterInView = !g.interior && (Math.abs(cx) > 250 || cam.position.y < 0.2 || !!pl.swim || !!(pl.vehicle && pl.vehicle.isBoat));
+    g.gfx.waterInView = !g.interior && (this.nearWater(cam.position.x, cam.position.z, 70) || cam.position.y < 0.2 || !!pl.swim || !!(pl.vehicle && pl.vehicle.isBoat));
     WATER_FX.uWRain.value = WEATHER.rain;
     // Police on the water.
     const wanted = g.police.wanted;
-    const nearWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat) || Math.abs(pl.x) > WALL_IN - 25;
+    const nearWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat) || this.nearWater(pl.x, pl.z, 25);
     const cops = this.boats.filter((b) => b.copBoat && !b.dead && !b.leaving && b.driver);
     this.spawnCd -= dt;
     if (wanted > 0 && nearWater && !g.interior && cops.length < POLICE_WANT[wanted] && this.spawnCd <= 0) { this.spawnCd = 5; this.addPoliceBoat(); }
@@ -975,11 +1060,13 @@ export class RiverSystem {
     for (let i = this.swimmers.length - 1; i >= 0; i--) {
       const s = this.swimmers[i];
       s.t += dt;
-      const side = Math.sign(s.x);
-      const want = Math.atan2(side * WALL_IN - s.x, 0);
+      const r = riverOf(s.x, s.z), q = r.frame.project(s.x, s.z), f = r.frame.at(q.u);
+      const side = q.d > midD(r, q.u) ? 1 : -1;
+      const want = Math.atan2(f.nx * side, f.nz * side);
       s.heading = dampAngle(s.heading, want, 1.5, dt);
-      s.x += Math.sin(s.heading) * 1.2 * dt; s.z += Math.cos(s.heading) * 1.2 * dt + this.flowAt(s.x) * 0.5 * dt;
-      s.x = side > 0 ? Math.max(s.x, WALL_IN + 0.5) : Math.min(s.x, -WALL_IN - 0.5);
+      const fl = this.flowAt(s.x, s.z);
+      s.x += (Math.sin(s.heading) * 1.2 + fl.x * 0.5) * dt; s.z += (Math.cos(s.heading) * 1.2 + fl.z * 0.5) * dt;
+      if (!riverAt(s.x, s.z, 0.5)) { const p = pt(r, q.u, clamp(q.d, -q.wl + 0.5, q.wr - 0.5)); s.x = p.x; s.z = p.z; }
       s.h.animate(dt, 1.2, 'swim');
       s.h.root.position.set(s.x - Math.sin(s.heading) * 0.95, WATER_Y - 0.28 + this.wave(s.x, s.z), s.z - Math.cos(s.heading) * 0.95);
       s.h.root.rotation.set(0, s.heading, 0);
@@ -994,11 +1081,12 @@ export class RiverSystem {
       const want = flee ? Math.atan2(s.x - flee.x, s.z - flee.z) : s.heading + Math.sin(s.t * 0.2) * 0.3;
       s.heading = dampAngle(s.heading, want, flee ? 3 : 0.4, dt);
       const v = flee ? 2.2 : 0.35;
-      s.x += Math.sin(s.heading) * v * dt; s.z += Math.cos(s.heading) * v * dt + this.flowAt(s.x) * 0.1 * dt;
-      const r = s.river;
-      s.x = clamp(s.x, r.x0 + 1.5, r.x1 - 1.5);
-      if (s.z > RIVER_Z[1] || s.z < RIVER_Z[0]) s.heading += Math.PI;
-      s.z = clamp(s.z, RIVER_Z[0], RIVER_Z[1]);
+      const fl = this.flowAt(s.x, s.z);
+      s.x += (Math.sin(s.heading) * v + fl.x * 0.1) * dt; s.z += (Math.cos(s.heading) * v + fl.z * 0.1) * dt;
+      const r = s.river, q = r.frame.project(s.x, s.z);
+      if (q.u < r.u0 || q.u > r.u1) s.heading += Math.PI;
+      const d = clamp(q.d, -q.wl + 1.5, q.wr - 1.5), u = clampU(r, q.u);
+      if (d !== q.d || u !== q.u) { const p = pt(r, u, d); s.x = p.x; s.z = p.z; }
       s.mesh.position.set(s.x, WATER_Y + this.wave(s.x, s.z), s.z);
       s.mesh.rotation.y = s.heading;
       s.mesh.visible = dist(s.x, s.z, cam.position.x, cam.position.z) < 220;
@@ -1008,10 +1096,13 @@ export class RiverSystem {
     if (this.pierT <= 0) {
       this.pierT = 0.12;
       for (const p of this.layout.piers) {
-        const px = (p.x0 + p.x1) / 2;
-        if (dist(px, p.z0, cam.position.x, cam.position.z) > 260) continue;
-        this.foam.emit(px + rand.range(-1.5, 1.5), p.z0 - 0.5, { vz: -0.2, size: 1.6, grow: 0.7, life: 3, alpha: 0.5 });
-        this.foam.emit(px + rand.range(-2.5, 2.5), p.z1 + 0.5, { vz: this.flowAt(px), size: 1.3, grow: 0.9, life: 5, alpha: 0.35 });
+        if (dist(p.x, p.z, cam.position.x, cam.position.z) > 260) continue;
+        // (the current breaks on the upstream nose, trails off downstream)
+        const tx = Math.sin(p.heading), tz = Math.cos(p.heading), rx = tz, rz = -tx, fl = this.flowAt(p.x, p.z);
+        const up = (fl.x * tx + fl.z * tz) >= 0 ? -1 : 1;
+        const o1 = rand.range(-1.5, 1.5), o2 = rand.range(-2.5, 2.5);
+        this.foam.emit(p.x + tx * up * (p.halfL + 0.5) + rx * o1, p.z + tz * up * (p.halfL + 0.5) + rz * o1, { vx: -fl.x * 0.25, vz: -fl.z * 0.25, size: 1.6, grow: 0.7, life: 3, alpha: 0.5 });
+        this.foam.emit(p.x - tx * up * (p.halfL + 0.5) + rx * o2, p.z - tz * up * (p.halfL + 0.5) + rz * o2, { vx: fl.x, vz: fl.z, size: 1.3, grow: 0.9, life: 5, alpha: 0.35 });
       }
     }
     this.foam.update(dt, light);
@@ -1034,7 +1125,7 @@ export class RiverSystem {
         if (g.input.hit('KeyF') || g.input.hit('Enter')) this.board(pl, b);
       } else {
         const dv = this.canDive(pl);
-        if (dv && !dv.blocked && !g.hud.helpLocked) g.hud.help(`Espace : plonger dans ${riverOf(pl.x).name}`);
+        if (dv && !dv.blocked && !g.hud.helpLocked) g.hud.help(`Espace : plonger dans ${riverOf(pl.x, pl.z).name}`);
       }
     }
     this.updateRace(dt);
@@ -1052,9 +1143,9 @@ export class RiverSystem {
         let b = this.boats.find((o) => o.forHire && !o.rented && o.moored && o.type === r.type);
         if (!b) {
           const def = BOAT_TYPES[r.type];
-          const x = dock.side * (WALL_IN + 3.45 + 0.25 + def.wid / 2 + 0.35), z = dock.z1 - 4;
-          b = this.addBoat(r.type, x, z, 0);
-          b.moored = { x, z, heading: 0 };
+          const { x, z } = dockAt(dock, 3.45 + 0.25 + def.wid / 2 + 0.35, dock.len / 2 - 4);
+          b = this.addBoat(r.type, x, z, dock.ry);
+          b.moored = { x, z, heading: dock.ry };
           b.forHire = true;
         }
         b.rented = true;
@@ -1067,29 +1158,33 @@ export class RiverSystem {
   }
 
   // ---- Minimap -----------------------------------------------------------------
+  // (the rivers and the far banks are in the map image: world.js; here the
+  // bridges, barges and pontoons)
   drawMinimap(ctx, P, zoom, dot, flash) {
-    const L = this.layout;
-    // Far banks.
-    ctx.fillStyle = '#9b9584';
-    let [ax, az] = P(WALL_OUT, -3000);
-    ctx.fillRect(ax, az, 3000, 6000);
-    [ax, az] = P(-WALL_OUT - 3000, -3000);
-    ctx.fillRect(ax, az, 3000, 6000);
-    // The Presqu'île beyond the map, and the quais.
-    ctx.fillStyle = '#bab2a5';
-    for (const s of [1, -1]) {
-      for (const [z0, z1] of [[-3000, this.game.grid.minZ], [this.game.grid.minZ + this.game.grid.h, 3000]]) {
-        const [x0p, z0p] = P(s > 0 ? 0 : -WALL_IN, z0);
-        ctx.fillRect(x0p, z0p, WALL_IN, z1 - z0);
-      }
-    }
-    // Bridges, barges, pontoons.
-    ctx.fillStyle = '#d8d0bf';
-    for (const b of L.bridges) { const [bx, bz] = P(b.x0, b.z - b.width / 2); ctx.fillRect(bx, bz, b.x1 - b.x0, b.width); }
-    ctx.fillStyle = '#4a3a2c';
-    for (const o of L.obstacles) { const [ox, oz] = P(o.x - o.halfW, o.z - o.halfL); ctx.fillRect(ox, oz, o.halfW * 2, o.halfL * 2); }
-    ctx.fillStyle = '#e8e2d0';
-    for (const d of L.docks) { const [dx, dz] = P(d.x - 1.6, d.z0); ctx.fillRect(dx, dz, 3.2, d.z1 - d.z0); }
+    const L = this.layout, G = this.game.grid;
+    const poly = (pts, fill) => {
+      ctx.beginPath();
+      pts.forEach((q, i) => { const [x, y] = P(q[0], q[1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    const box = (o, fill) => {
+      const tx = Math.sin(o.heading), tz = Math.cos(o.heading), rx = tz, rz = -tx;
+      poly([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [o.x + rx * o.halfW * a + tx * o.halfL * b, o.z + rz * o.halfW * a + tz * o.halfL * b]), fill);
+    };
+    // Off the grid: the far banks, the rivers on.
+    ctx.save();
+    ctx.beginPath();
+    { const [a, b] = P(G.minX - 4000, G.minZ - 4000); ctx.rect(a, b, G.w + 8000, G.h + 8000); }
+    { const [a, b] = P(G.minX, G.minZ); ctx.rect(a, b, G.w, G.h); }
+    ctx.clip('evenodd');
+    { const [a, b] = P(G.minX - 4000, G.minZ - 4000); ctx.fillStyle = '#9b9584'; ctx.fillRect(a, b, G.w + 8000, G.h + 8000); }
+    for (const ring of WATER_RINGS) poly(ring, '#3f5f78');
+    ctx.restore();
+    for (const b of L.bridges) poly(b.ring, '#d8d0bf');
+    for (const o of L.obstacles) box(o, '#4a3a2c');
+    for (const d of L.docks) box(d, '#e8e2d0');
     dot(this.kiosk.x, this.kiosk.z, 5, '#1e88e5');
     // Boats.
     const pl = this.game.player;

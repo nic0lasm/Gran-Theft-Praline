@@ -7,7 +7,7 @@
 //
 // What the source leaves out is the game's choice: the perimeter lifts an
 // hour after the last show (a guess); each street that leaves the quais or
-// the south side of the square is closed by two staggered rows of concrete
+// the streets south of the square is closed by two staggered rows of concrete
 // blocks (the stud-topped ones used at events: walkers weave through, no
 // car or scooter can), then a line of crowd barriers ("barrières Vauban")
 // with one to three openings where agents search the bags, the municipal
@@ -21,6 +21,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { makeRng } from '../util.js';
 import { canvas, toTexture, deriveNormalMap, noise } from './textures.js';
 import { feteDays } from './feteLumieres.js';
+import { SQUARE } from './zone.js';
 
 // Checkpoints drawn within this distance of the camera (they stand low,
 // between buildings).
@@ -158,82 +159,130 @@ function noticeTexture() {
 
 // ---- Layout -------------------------------------------------------------------
 
-// The streets that cross the perimeter's edge: every road from the quais
-// into the Presqu'île (both banks) and those leaving the square's south
-// side, plus rue Victor-Hugo, pedestrian.
-function crossings(world) {
-  const Q = world.quai.inner, D = world.district, S = D.SOUTH_ST[1];
-  const out = [];
-  for (const r of world.roadRects) {
-    if (r.x0 >= Q - 0.5 || r.x1 <= -Q + 0.5) continue; // the quais themselves
-    if (r.z0 <= S + 0.5 && r.z1 > S + 1 && r.x0 > -Q && r.x1 < Q) out.push({ along: 'x', pos: S, sign: -1, off: 1, mid: (r.x0 + r.x1) / 2 });
-    if (r.z1 > S + 0.5) continue;
-    if (r.x1 >= Q - 0.5 && r.x0 < Q - 10) out.push({ along: 'z', pos: Q, sign: -1, off: -1, mid: (r.z0 + r.z1) / 2 });
-    if (r.x0 <= -Q + 0.5 && r.x1 > -Q + 10) out.push({ along: 'z', pos: -Q, sign: 1, off: 1, mid: (r.z0 + r.z1) / 2 });
+// The perimeter: the Presqu'île's streets clear of the quais (QUAI m from the
+// water: their roads and pavements stay open) and north of the streets
+// leaving the square's south side (SOUTH m past its south side).
+const QUAI = 34, SOUTH = 28;
+
+function perimeterMask(world, T) {
+  const g = world.grid, [, , se, sw] = SQUARE;
+  const dw = g.distanceField((t) => t === T.WATER, 80);
+  const ex = se.x - sw.x, ez = se.z - sw.z, el = Math.hypot(ex, ez), nx = ez / el, nz = -ex / el;
+  // (n points out of the square, southwards)
+  const south = (x, z) => (x - sw.x) * nx + (z - sw.z) * nz;
+  const free = (t) => t !== T.BUILD && t !== T.WATER && t !== T.OBST;
+  const inMask = (ix, iz, slack = 0) => {
+    if (!g.inside(ix, iz)) return false;
+    const i = iz * g.w + ix;
+    return !world.offLand[i] && dw[i] > QUAI - slack && south(g.cx(ix), g.cz(iz)) < SOUTH + slack;
+  };
+  return { dw, south, free, inMask, n: { x: nx, z: nz } };
+}
+
+// The streets that cross the perimeter's edge: the runs of street cells on
+// its edge, cut every 36 m, each with the way in (towards the water's
+// distance growing, or north of the south line).
+function crossings(world, T, M) {
+  const g = world.grid, out = [];
+  const edge = new Uint8Array(g.w * g.h);
+  for (let iz = 1; iz < g.h - 1; iz++) {
+    for (let ix = 1; ix < g.w - 1; ix++) {
+      const i = iz * g.w + ix;
+      if (!M.free(g.cells[i]) || !M.inMask(ix, iz)) continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const j = i + dz * g.w + dx;
+        if (M.free(g.cells[j]) && !M.inMask(ix + dx, iz + dz) && !world.offLand[j]) { edge[i] = 1; break; }
+      }
+    }
   }
-  out.push({ along: 'x', pos: S, sign: -1, off: 1, mid: (D.HUGO[0] + D.HUGO[1]) / 2, walk: true });
+  const seen = new Uint8Array(g.w * g.h);
+  for (let i0 = 0; i0 < edge.length; i0++) {
+    if (!edge[i0] || seen[i0]) continue;
+    const cells = [], stack = [i0];
+    seen[i0] = 1;
+    while (stack.length) {
+      const i = stack.pop();
+      cells.push(i);
+      const ix = i % g.w, iz = (i / g.w) | 0;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const j = (iz + dz) * g.w + ix + dx;
+        if (j >= 0 && j < edge.length && edge[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (cells.length < 5) continue;
+    // Principal axis of the run, chunks of 36 m along it.
+    const P = cells.map((i) => ({ x: g.cx(i % g.w), z: g.cz((i / g.w) | 0), i }));
+    let cx = 0, cz = 0;
+    for (const p of P) { cx += p.x; cz += p.z; }
+    cx /= P.length; cz /= P.length;
+    let sxx = 0, szz = 0, sxz = 0;
+    for (const p of P) { sxx += (p.x - cx) ** 2; szz += (p.z - cz) ** 2; sxz += (p.x - cx) * (p.z - cz); }
+    const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
+    P.sort((a, b) => (a.x - cx) * ux + (a.z - cz) * uz - ((b.x - cx) * ux + (b.z - cz) * uz));
+    const l0 = (P[0].x - cx) * ux + (P[0].z - cz) * uz, l1 = (P[P.length - 1].x - cx) * ux + (P[P.length - 1].z - cz) * uz;
+    const parts = Math.max(1, Math.ceil((l1 - l0) / 36));
+    for (let k = 0; k < parts; k++) {
+      const a = l0 + ((l1 - l0) * k) / parts, b = l0 + ((l1 - l0) * (k + 1)) / parts + 0.01;
+      const Q = P.filter((p) => { const l = (p.x - cx) * ux + (p.z - cz) * uz; return l >= a && l < b; });
+      if (Q.length < 4) continue;
+      let qx = 0, qz = 0;
+      for (const p of Q) { qx += p.x; qz += p.z; }
+      qx /= Q.length; qz /= Q.length;
+      // The way in: whichever normal leads into the mask.
+      let ix = -uz, iz = ux;
+      const score = (sx, sz) => { let n = 0; for (const d of [2, 4, 6, 8]) if (M.inMask(g.ix(qx + sx * d), g.iz(qz + sz * d))) n++; return n; };
+      if (score(-ix, -iz) > score(ix, iz)) { ix = -ix; iz = -iz; }
+      const walk = !Q.some((p) => g.cells[p.i] === T.ROAD);
+      out.push({ x: qx, z: qz, ux, uz, ix, iz, walk });
+    }
+  }
   return out;
 }
 
 export function buildPerimeter(world, T) {
   const g = world.grid;
-  const Q = world.quai.inner, S = world.district.SOUTH_ST[1];
+  const M = perimeterMask(world, T);
   const free = (t) => t !== T.BUILD && t !== T.WATER;
   const group = new THREE.Group();
   group.name = 'fete-perimeter';
   const blocks = { 3: [], 2: [], 1: [] }, barriers = [], tables = [], notices = [];
   const saved = [], taken = new Set();
-  const take = (ix, iz) => {
+  const take = (x, z) => {
+    const ix = g.ix(x), iz = g.iz(z);
     if (!g.inside(ix, iz)) return;
     const i = iz * g.w + ix, t = g.cells[i];
     if (!free(t) || t === T.OBST || taken.has(i)) return;
     taken.add(i); saved.push([i, t]);
   };
+  // A box's cells: every half metre over it.
+  const takeBox = (p, ux, uz, ix, iz, lu, lk) => {
+    for (let a = -lu / 2 + 0.25; a < lu / 2; a += 0.5) for (let b = -lk / 2 + 0.25; b < lk / 2; b += 0.5) take(p.x + ux * a + ix * b, p.z + uz * a + iz * b);
+  };
   const entries = [];
-  for (const c of crossings(world)) {
-    // Cell coordinates along the street's width (u) and into the
-    // perimeter (k, in cells from the outer row).
-    const at = (D) => {
-      // (The outer row D m from the edge: inside the street from the quais,
-      // out in the street leaving the square's south side.)
-      const base = Math.floor(c.pos + c.off * D) + 0.5;
-      const cell = (iu, k) => (c.along === 'z' ? [g.ix(base + c.sign * k), iu - g.minZ] : [iu - g.minX, g.iz(base + c.sign * k)]);
-      const type = (iu, k) => { const [ix, iz] = cell(iu, k); return g.typeI(ix, iz); };
-      // From the middle of the street out to the walls on each side (8 m at
-      // most past the carriageway).
-      let lo = -Infinity, hi = Infinity;
-      for (const k of [0, 2, 5, 6, 7]) {
-        const m = Math.floor(c.mid);
-        if (!free(type(m, k))) return null;
-        let a = m, b = m, sa = 0, sb = 0;
-        while (free(type(a - 1, k)) && sa < 8 && a - m > -30) { a--; if (type(a, k) !== T.ROAD) sa++; }
-        while (free(type(b + 1, k)) && sb < 8 && b - m < 30) { b++; if (type(b, k) !== T.ROAD) sb++; }
-        lo = Math.max(lo, a); hi = Math.min(hi, b + 1);
-      }
-      if (hi - lo < 6) return null;
-      let obst = 0;
-      for (const k of [0, 2, 5]) for (let iu = lo; iu < hi; iu++) if (type(iu, k) === T.OBST) obst++;
-      return { D, base, cell, type, lo, hi, score: obst + Math.abs(D - D0) * 0.3 };
-    };
-    // From the quais, the outer row just inside the building line; on the
-    // south side, the whole checkpoint inside the street, clear of the
-    // square's south sidewalk.
-    const D0 = c.along === 'x' ? 12 : 6;
-    let best = null;
-    for (const D of [D0, D0 + 1, D0 - 1, D0 + 2]) { const r = at(D); if (r && (!best || r.score < best.score)) best = r; }
-    if (!best) continue;
-    const { base, cell, lo, hi } = best;
-    const world2 = (u, k) => (c.along === 'z' ? { x: base + c.sign * k, z: u } : { x: u, z: base + c.sign * k });
-    const out = c.along === 'z' ? { x: -c.sign, z: 0 } : { x: 0, z: -c.sign };
+  for (const c of crossings(world, T, M)) {
+    // u across the street (m from its middle), k into the perimeter from the
+    // outer row (1 m inside the edge).
+    const world2 = (u, k) => ({ x: c.x + c.ux * u + c.ix * (k + 1), z: c.z + c.uz * u + c.iz * (k + 1) });
+    const type = (u, k) => { const p = world2(u + 0.5, k); return g.type(p.x, p.z); };
+    let lo = -Infinity, hi = Infinity, ok = true;
+    for (const k of [0, 2, 5, 6, 7]) {
+      if (!free(type(0, k)) && !free(type(-1, k))) { ok = false; break; }
+      let a = 0, b = 0, sa = 0, sb = 0;
+      while (free(type(a - 1, k)) && sa < 8 && a > -30) { a--; if (type(a, k) !== T.ROAD) sa++; }
+      while (free(type(b + 1, k)) && sb < 8 && b < 30) { b++; if (type(b, k) !== T.ROAD) sb++; }
+      lo = Math.max(lo, a); hi = Math.min(hi, b + 1);
+    }
+    if (!ok || hi - lo < 6) continue;
+    const out = { x: -c.ix, z: -c.iz };
     const yaw = Math.atan2(out.x, out.z);
-    const ux = c.along === 'z' ? 0 : 1, uz = c.along === 'z' ? 1 : 0;
+    const ux = c.ux, uz = c.uz;
     const putBlock = (a, n, k) => {
       const p = world2(a + n / 2, k);
       blocks[n].push({ x: p.x, z: p.z, yaw, e: entries.length });
-      for (let iu = a; iu < a + n; iu++) take(...cell(iu, k));
+      takeBox(p, ux, uz, c.ix, c.iz, n, 0.8);
     };
-    // Two staggered rows of blocks: a one-cell gap every four cells, the
-    // second row's gaps halfway between the first's.
+    // Two staggered rows of blocks: a one-metre gap every four, the second
+    // row's gaps halfway between the first's.
     const rows = [new Set(), new Set()];
     const row = (k, first, r) => {
       let a = lo;
@@ -252,21 +301,18 @@ export function buildPerimeter(world, T) {
     // The barrier line and its openings.
     const span = hi - lo, n = c.walk ? 2 : span < 14 ? 1 : span < 24 ? 2 : 3;
     const openings = [];
-    for (let i = 0; i < n; i++) {
-      const oc = Math.min(hi - 3, Math.max(lo + 1, lo + Math.round((span * (i + 0.5)) / n)));
-      openings.push(oc);
-    }
-    let s = lo;
+    for (let i = 0; i < n; i++) openings.push(Math.min(hi - 3, Math.max(lo + 1, lo + Math.round((span * (i + 0.5)) / n))));
+    let s0 = lo;
     const segs = [];
-    for (const oc of openings) { if (oc - 1 > s) segs.push([s, oc - 1]); s = oc + 1; }
-    if (hi > s) segs.push([s, hi]);
+    for (const oc of openings) { if (oc - 1 > s0) segs.push([s0, oc - 1]); s0 = oc + 1; }
+    if (hi > s0) segs.push([s0, hi]);
     for (const [a, b] of segs) {
       const len = b - a, m = Math.max(1, Math.round(len / 2));
       for (let j = 0; j < m; j++) {
         const p = world2(a + (len * (j + 0.5)) / m, 5);
         barriers.push({ x: p.x, z: p.z, yaw, sx: len / m / 2, e: entries.length });
+        takeBox(p, ux, uz, c.ix, c.iz, len / m, 0.6);
       }
-      for (let iu = a; iu < b; iu++) take(...cell(iu, 5));
     }
     const posts = [];
     for (const oc of openings) {
@@ -276,7 +322,7 @@ export function buildPerimeter(world, T) {
       notices.push({ x: np.x + out.x * 0.04, z: np.z + out.z * 0.04, yaw, e: entries.length });
       const tp = world2(oc + 1.5, 6.5);
       tables.push({ x: tp.x, z: tp.z, yaw, e: entries.length });
-      take(...cell(oc + 1, 6)); take(...cell(oc + 1, 7));
+      takeBox(tp, ux, uz, c.ix, c.iz, 1, 2);
       const ap = world2(oc + 2.6, 6.5), vp = world2(oc + 0.35, 6.5), qp = world2(oc, 3.2);
       posts.push({
         kind: 'guard', x: ap.x, z: ap.z, h: Math.atan2(-ux, -uz),
@@ -289,7 +335,7 @@ export function buildPerimeter(world, T) {
     const cops = span > 22 ? [mid - 4, mid + 4] : [mid + 1.5];
     for (const u of cops) { const p = world2(u, 3.5); posts.push({ kind: 'cop', x: p.x, z: p.z, h: yaw }); }
     const cp = world2(mid, 3.5);
-    entries.push({ x: cp.x, z: cp.z, posts, inward: { x: -out.x, z: -out.z }, walk: !!c.walk });
+    entries.push({ x: cp.x, z: cp.z, posts, inward: { x: c.ix, z: c.iz }, walk: !!c.walk });
   }
 
   // ---- Meshes ----
@@ -368,7 +414,7 @@ export function buildPerimeter(world, T) {
     group, entries, active: true,
     counts: { entries: entries.length, blocks: blocks[3].length + blocks[2].length + blocks[1].length, barriers: barriers.length },
     // Inside the perimeter, with the stubs of street before the outer rows.
-    inside(x, z) { return Math.abs(x) < Q - 2 && z < S + 15; },
+    inside(x, z) { return M.inMask(g.ix(x), g.iz(z), 2); },
     // The nearest checkpoint, within r.
     near(x, z, r) {
       let best = null, bd = r * r;

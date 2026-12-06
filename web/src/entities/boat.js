@@ -305,14 +305,15 @@ export class Boat {
   }
 
   // controls: {throttle -1..1, steer -1..1}; wave(x, z, t) gives the surface
-  // height offset; flow: current (m/s, +z).
+  // height offset; flow, flowX: the current (m/s, along z and x).
   physics(dt, controls, env) {
     const d = this.def;
     if (this.dead) controls = { throttle: 0, steer: 0 };
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
     // Relative to the water (the current carries everything downstream).
-    const wvx = this.vx, wvz = this.vz - env.flow;
+    const flowX = env.flowX || 0;
+    const wvx = this.vx - flowX, wvz = this.vz - env.flow;
     let vF = wvx * fx + wvz * fz, vS = wvx * rx + wvz * rz;
     const th = clamp(controls.throttle, -1, 1);
     this.throttle = th;
@@ -336,7 +337,7 @@ export class Boat {
     this.yawRate += (targetYaw - this.yawRate) * Math.min(1, dt * (inAir ? 0.5 : 3.2));
     // Back to world velocity along the old heading, then turn: the hull
     // keeps going its way for a moment (a slide the keel bleeds off).
-    this.vx = fx * vF + rx * vS;
+    this.vx = fx * vF + rx * vS + flowX;
     this.vz = fz * vF + rz * vS + env.flow;
     this.heading = wrapAngle(this.heading + this.yawRate * dt);
     this.x += this.vx * dt;

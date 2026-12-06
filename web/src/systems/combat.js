@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from '../world/grid.js';
-import { WATER_Y, WALL_IN } from '../world/riverScene.js';
+import { WATER_Y, isWater } from '../world/riverScene.js';
 import { Vehicle } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
@@ -315,7 +315,7 @@ export class CombatSystem {
         }
       }
       // Boats, and the river itself.
-      const overWater = !g.interior && g.river && Math.abs(n.x) > WALL_IN;
+      const overWater = !g.interior && g.river && isWater(n.x, n.z);
       if (!hit && overWater) {
         for (const b of g.river.boats) {
           if (b.removed || Math.abs(b.x - n.x) > b.radius + 1 || Math.abs(b.z - n.z) > b.radius + 1) continue;
@@ -364,7 +364,7 @@ export class CombatSystem {
         if (p.fuse <= 0) {
           p.mesh.removeFromParent();
           this.projectiles.splice(i, 1);
-          this.blast(p.pos.clone().setY(Math.max(Math.abs(p.pos.x) > WALL_IN ? WATER_Y + 0.4 : 0.4, p.pos.y)), { from: p.from });
+          this.blast(p.pos.clone().setY(Math.max(isWater(p.pos.x, p.pos.z) ? WATER_Y + 0.4 : 0.4, p.pos.y)), { from: p.from });
         }
       }
     }
@@ -457,7 +457,7 @@ export class CombatSystem {
     g.audio.explosion();
     const dp = dist(pos.x, pos.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
-    if (Math.abs(pos.x) <= WALL_IN) this.scorch(pos.x, pos.z, radius * 0.42);
+    if (!isWater(pos.x, pos.z)) this.scorch(pos.x, pos.z, radius * 0.42);
     // The player.
     if (dp < radius) {
       const k = 1 - dp / radius;

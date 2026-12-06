@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
-import { WATER_Y, WALL_IN } from '../world/riverScene.js';
+import { WATER_Y, isWater } from '../world/riverScene.js';
 import { rand, dist } from '../util.js';
 
 export const WEAPONS = {
@@ -45,7 +45,7 @@ export class WeaponSystem {
     for (let s = 0; s <= maxD; s += step) {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
       // Over the rivers the floor is the water, well below the street.
-      const floor = Math.abs(x) > WALL_IN ? WATER_Y : 0;
+      const floor = isWater(x, z) ? WATER_Y : 0;
       if (y <= floor) return { dist: s, point: new THREE.Vector3(x, floor, z), kind: floor < 0 ? 'water' : 'ground' };
       const t = g.type(x, z);
       if (t === T.BUILD) return { dist: s, point: new THREE.Vector3(x - d.x * step, y, z - d.z * step), kind: 'wall' };

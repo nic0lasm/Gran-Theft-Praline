@@ -195,12 +195,14 @@ function atlas() {
 // Cell type → detail tile: 0 asphalt, 1 paving, 2 gravel, 3 grass (red).
 // Green: a pavement poured in asphalt whatever its width, where the road
 // data says so (zones: [{x0, x1, z0, z1, asphalt}]).
-function typeTexture(grid, T, cells, zones = []) {
+function typeTexture(grid, T, cells, zones = [], holes = null) {
   const data = new Uint8Array(grid.w * grid.h * 4);
   for (let i = 0; i < cells.length; i++) {
     const t = cells[i];
     const k = t === T.ROAD ? 0 : t === T.PLAZA ? 2 : t === T.GRASS ? 3 : 1;
     data[i * 4] = k * 60;
+    // (b: no street there, the rivers and what lies off the playable land)
+    if (holes && holes[i]) data[i * 4 + 2] = 255;
     data[i * 4 + 3] = 255;
   }
   for (const zn of zones) {
@@ -372,13 +374,13 @@ export function buildLampMap(world) {
   GROUND_FX.uLampSize.value.set(w, h);
 }
 
-export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
+export function applyGroundDetail(material, grid, T, trees = [], zones = [], holes = null) {
   const a = atlas();
   const cells = groundCells(grid, T);
   const uniforms = {
     tDetail: { value: a.color },
     tDetailN: { value: a.normal },
-    tType: { value: typeTexture(grid, T, cells, zones) },
+    tType: { value: typeTexture(grid, T, cells, zones, holes) },
     tDist: { value: distTexture(grid, T, cells, trees) },
     uGridMin: { value: new THREE.Vector2(grid.minX, grid.minZ) },
     uGridSize: { value: new THREE.Vector2(grid.w, grid.h) },
@@ -466,6 +468,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = []) {
       }
       ` + shader.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
+        if (texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).b > 0.5) discard;
         float gdK = gdType();
         vec2 gdD = gdDistAt(vGWorld.xz);
         // The ground map's own footprint, for the samples taken across an

@@ -42,8 +42,8 @@ GLB = 'assets/geo/processed/rue-republique/rue-republique.glb'
 ROOFS = 'web/src/world/sliceRoofs.json'
 OUT = 'web/src/world/osmShops.json'
 # Real-city frame (web_export.py) to the slice's frame.
-DX, DZ = -166.55, -36.35
-CORE = (-205, 205, -281, 281)
+# (and the game's zone: its playable land, off place Bellecour, web_zone.py)
+from web_zone import DX, DZ, ZONE_DIR, in_square, on_land  # noqa: E402
 
 # OSM type -> window display (painters of web/src/world/shopfronts.js).
 GOODS = {
@@ -229,7 +229,7 @@ def main():
         if not name:
             continue
         x, z = e['x'] + DX, e['z'] + DZ
-        if not (CORE[0] < x < CORE[1] and CORE[2] < z < CORE[3]):
+        if not on_land(ZONE_DIR, x, z) or in_square(x, z, 2.0):
             continue
         d, i, px, pz = nearest_wall(walls, x, z, e['nx'], e['nz'])
         if d > 2.5:

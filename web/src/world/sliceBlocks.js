@@ -23,12 +23,10 @@
 // compressed on the GPU, and meshopt geometry; the Basis transcoder is
 // served with the game (public/basis/), never from a CDN.
 //
-// The fronts of place Bellecour come the same way (tools/landmarks/
-// fronts.cjs, bellecourBaked.json): the real ones, photographed above the
-// ground floor and laid on the game's square, which is the real one's size
-// but not its blocks. There the game's painted fronts stay behind the
-// pictures (a few centimetres in, against holes); the window reliefs and
-// balconies give way to them further out (frontNear).
+// The fronts of place Bellecour (tools/landmarks/fronts.cjs,
+// bellecourBaked.json) were baked for the square where the game had it,
+// before it stood in its real place: left out until they are baked again in
+// the real frame (FRONTS_ON).
 //
 // ?sansilots: none of it (the slice as before, for comparison).
 
@@ -50,7 +48,8 @@ const SLICE = { x: -166.55, z: -36.35 };
 
 const off = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sansilots');
 const sliceList = off ? [] : plan.blocks.filter((b) => urlIn(FILES, b.id)).map((b) => ({ ...b, url: urlIn(FILES, b.id), at: SLICE }));
-const frontList = off ? [] : bellecour.blocks.filter((b) => urlIn(FRONTS, b.id)).map((b) => ({ ...b, buildings: [], url: urlIn(FRONTS, b.id), at: { x: 0, z: 0 } }));
+const FRONTS_ON = false;
+const frontList = off || !FRONTS_ON ? [] : bellecour.blocks.filter((b) => urlIn(FRONTS, b.id)).map((b) => ({ ...b, buildings: [], url: urlIn(FRONTS, b.id), at: { x: 0, z: 0 } }));
 const blocks = [...sliceList, ...frontList];
 
 // Buildings of the baked blocks (the number of their block, from 1), and the

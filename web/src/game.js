@@ -162,25 +162,20 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
-  // A new game starts on the pavement between the Fnac and the McDo, both
-  // shop doors in view.
+  // A new game starts in rue de la République, between the Fnac and the
+  // McDo (their doors face each other across the pedestrian street),
+  // looking down to place Bellecour.
   placeSpawn() {
     const door = (id) => { const s = this.interiors.shops.find((k) => k.def.id === id); return s && s.door; };
     const f = door('fnac'), m = door('mcdo');
     if (!f || !m) return;
-    // On the forecourt in front of both shopfronts (they both face the
-    // square), far enough back to see the two of them at once.
-    const want = { x: f.x + (m.x - f.x) * 0.52, z: Math.max(f.z, m.z) + 10 };
+    const want = { x: (f.x + m.x) / 2, z: (f.z + m.z) / 2 };
     const ok = (t) => t === T.OPEN || t === T.PLAZA;
     const p = this.grid.findNearest(want.x, want.z, ok, 6) || want;
     this.spawnPoint = { x: p.x, z: p.z };
-    // Look half-way between the two doors, as seen from the camera (which
-    // sits 4 m behind the player).
-    let b = 0;
-    for (let i = 0; i < 8; i++) {
-      const cx = p.x - 4.2 * Math.sin(b), cz = p.z + 4.2 * Math.cos(b);
-      b = (Math.atan2(f.x - cx, cz - f.z) + Math.atan2(m.x - cx, cz - m.z)) / 2;
-    }
+    // The camera (4 m behind the player) looks towards the square.
+    const t = this.world.bellecourCenter || { x: p.x - 100, z: p.z + 60 };
+    const b = Math.atan2(t.x - p.x, -(t.z - p.z));
     this.spawnYaw = -b;
     this.player.x = p.x; this.player.z = p.z;
     this.player.heading = this.spawnYaw + Math.PI;

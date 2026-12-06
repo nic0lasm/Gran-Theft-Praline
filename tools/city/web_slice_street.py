@@ -7,7 +7,8 @@ République, in the slice's own frame (see web_shops.py: x_game = x_real -
 166.55, z_game = z_real - 36.35). Its roads were the IGN carriageway axes
 widened across the street, leaving 3 m pavements everywhere: rue de la
 République, a pedestrian street, was a road. This script takes, over the
-slice:
+game's whole zone (web_zone.py: the Presqu'île from the Cordeliers to Ainay,
+on its playable land; place Bellecour's own things are bellecour.js's):
 
   - the ground of the Métropole's road survey (sol.png of web_export.py, 1 m
     cells): carriageway (with the bus and cycle lanes), pavement and
@@ -51,7 +52,9 @@ Outputs (game frame, metres):
   web/src/world/sliceStreet.json (Licence Ouverte 2.0, Métropole de Lyon,
     IGN): ground {x0, z0, w, h, rows}, each row a run-length string of
     codes r (carriageway), w (pavement, pedestrian), g (lawn, bed), b
-    (building), n (nothing known: water, rails) from x0, one per 1 m row
+    (building), x (off the playable land: the far banks and the bridges), q
+    (water), p (the gravel of place Bellecour), n (nothing known: rails)
+    from x0, one per 1 m row
     from z0; trees [{x, z, g genus, h height, c crown, gr 1 with a grate}],
     pits [{x, z}], street [{k kind, x, z, c? capacity, name?}], velov
     [{x, z, docks, name}], metro [{x, z the top of the stairs (the middle
@@ -89,19 +92,19 @@ from PIL import Image
 from web_bellecour_place import delivery_hours
 from web_plates import read_walls, seg_foot
 from web_shops import GLB, ROOFS, read_survey_walls, wall_extent
+from web_zone import DX, DZ, ZONE, in_square, land
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = '../../web/src/world/sliceStreet.json'
 OUT_OSM = '../../web/src/world/osmSliceStreet.json'
-# Real-city frame to the slice's frame (web_shops.py).
-DX, DZ = -166.55, -36.35
-# The slice's ground in the game (world.js core, from the .glb's Ground):
-# whole 1 m cells of the game's grid (its origin is a whole metre).
-X0, X1, Z0, Z1 = -206, 206, -282, 282
+# The game's zone (whole 1 m cells of its grid) and frame, its playable
+# land and place Bellecour (web_zone.py).
+X0, X1, Z0, Z1 = ZONE
 ROAD = {1, 8, 9, 16, 17}       # road, bridge, tram, bus, cycle
 WALK = {2, 6, 7, 11, 12, 15, 18, 19}  # sidewalk, gravel, pedestrian, courtyard, quay, steps, footbridges
 GREEN = {5, 13, 14}            # lawn, park, island
 BUILDING = {3}
+WATER = {4}
 
 
 def r2(v):
@@ -128,6 +131,8 @@ def main():
         return 0
 
     def letter(c):
+        if c in WATER:
+            return 'q'
         if c in ROAD:
             return 'r'
         if c in WALK:
@@ -138,9 +143,19 @@ def main():
             return 'b'
         return 'n'
 
+    # Off the playable land (the far banks, the bridges): x, unless water. On place Bellecour: p for its gravel (the square's own
+    # ground in the game), g for its lawns.
+    L = land(args.zone)
     rows = []
     for gz in range(Z0, Z1):
-        cells = [letter(code(gx + 0.5 - DX, gz + 0.5 - DZ)) for gx in range(X0, X1)]
+        cells = []
+        for gx in range(X0, X1):
+            c = letter(code(gx + 0.5 - DX, gz + 0.5 - DZ))
+            if not L[gz - Z0, gx - X0]:
+                c = 'q' if c == 'q' else 'x'
+            elif c == 'w' and code(gx + 0.5 - DX, gz + 0.5 - DZ) == 6 and in_square(gx + 0.5, gz + 0.5, -3):
+                c = 'p'
+            cells.append(c)
         out, k = [], 0
         while k < len(cells):
             j = k
@@ -152,7 +167,12 @@ def main():
     ground = {'x0': X0, 'z0': Z0, 'w': X1 - X0, 'h': Z1 - Z0, 'rows': rows}
 
     def inside(x, zz, m=0):
-        return X0 + m <= x < X1 - m and Z0 + m <= zz < Z1 - m
+        # (in the zone, on its land, off place Bellecour: bellecour.js
+        # builds the square's own trees, lamps, benches and furniture)
+        if not (X0 + m <= x < X1 - m and Z0 + m <= zz < Z1 - m):
+            return False
+        i, j = int(np.floor(zz - Z0)), int(np.floor(x - X0))
+        return bool(L[i, j]) and not in_square(x, zz, 1.5)
 
     def game(o):
         return o['x'] + DX, o['z'] + DZ
@@ -180,7 +200,7 @@ def main():
             tr['gr'] = 1
         trees.append(tr)
     for j, c in enumerate(pcrs):
-        if j in used or ground_at(*c) == 'b':
+        if j in used or ground_at(*c) in ('b', 'x'):
             continue
         trees.append({'x': r2(c[0]), 'z': r2(c[1])})
     trees.sort(key=lambda t: (t['z'], t['x']))

@@ -2,6 +2,7 @@
 // subtitles, big messages, shops, full map, menus.
 
 import { WEAPONS } from '../systems/weapons.js';
+import { RIVERS } from '../world/riverScene.js';
 import { SHOP_ICONS, PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
 import { formatMoney, dist } from '../util.js';
@@ -179,9 +180,11 @@ export class Hud {
       ctx.fillText(t, px, py);
     };
     label(10, -60, 'Rue de la République', '#fff');
-    label(0, (w.plaza.z0 + w.plaza.z1) / 2 - 20, 'Place Bellecour', '#fff');
-    label(318, -200, 'Rhône', '#cfe8ff');
-    label(-318, -200, 'Saône', '#cfe8ff');
+    if (w.bellecourCenter) label(w.bellecourCenter.x, w.bellecourCenter.z - 30, 'Place Bellecour', '#fff');
+    for (const r of RIVERS) {
+      const q = r.frame.project(grid.minX + grid.w / 2, grid.minZ + grid.h * 0.3), p = r.frame.point(q.u, 0);
+      label(p.x, p.z, r.id === 'rhone' ? 'Rhône' : 'Saône', '#cfe8ff');
+    }
     for (const [id, poi] of Object.entries(w.pois)) {
       const [px, py] = P(poi.x, poi.z);
       ctx.fillStyle = poi.color;

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
-import { WATER_Y, WALL_IN, WALL_OUT } from '../world/riverScene.js';
+import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
@@ -424,7 +424,7 @@ export class Player {
     // Jump.
     if (input.hit('Space') && this.y <= 0.001) {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
-      if (dv && !dv.blocked) { g.river.startDive(this, dv.side); return; }
+      if (dv && !dv.blocked) { g.river.startDive(this, dv); return; }
       this.vy = 5.2;
     }
     this.vy -= 15 * dt;
@@ -564,9 +564,13 @@ export class CameraRig {
     // On the river the camera may go down to the water; it stays off the quai walls.
     const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat));
     cam.position.set(ox + dirX * dd, Math.max(wet ? WATER_Y + 0.45 : 0.35, target.y + sp * dd), oz + dirZ * dd);
-    if (wet && cam.position.y < 0.6) {
-      const s = Math.sign(cam.position.x) || 1, ax = Math.abs(cam.position.x);
-      cam.position.x = s * clamp(ax, WALL_IN + 0.35, WALL_OUT - 0.35);
+    if (wet && cam.position.y < 0.6 && !riverAt(cam.position.x, cam.position.z, 0.35)) {
+      // (drawn back towards the player until over the water)
+      const px = cam.position.x, pz = cam.position.z;
+      for (let k = 0.9; k >= 0; k -= 0.1) {
+        const x = ox + (px - ox) * k, z = oz + (pz - oz) * k;
+        if (riverAt(x, z, 0.35) || k < 0.05) { cam.position.x = x; cam.position.z = z; break; }
+      }
     }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.5);

@@ -804,12 +804,13 @@ export class InteriorSystem {
         const db = g.distBuild[iz * g.w + ix];
         return t === T.OPEN && db >= 1 && db <= 1.5 && g.typeI(ix + 1, iz) !== T.ROAD && g.typeI(ix - 1, iz) !== T.ROAD;
       };
-      // Outward normal from the building-distance gradient, snapped to an
-      // axis (facades here are near-orthogonal).
+      // Outward normal from the building-distance gradient (the real
+      // streets run every way), over a few metres to smooth the cells' steps.
       const normal = (q) => {
-        const gx = g.distB(q.x + 1, q.z) - g.distB(q.x - 1, q.z);
-        const gz = g.distB(q.x, q.z + 1) - g.distB(q.x, q.z - 1);
-        return Math.abs(gx) > Math.abs(gz) ? [Math.sign(gx) || 1, 0] : [0, Math.sign(gz) || 1];
+        const gx = g.distB(q.x + 2, q.z) - g.distB(q.x - 2, q.z);
+        const gz = g.distB(q.x, q.z + 2) - g.distB(q.x, q.z - 2);
+        const l = Math.hypot(gx, gz);
+        return l < 1e-3 ? [0, 1] : [gx / l, gz / l];
       };
       let f = null;
       if (def.street.poi) {
@@ -820,7 +821,7 @@ export class InteriorSystem {
         const poi = world.pois[def.street.poi];
         if (!poi) return null;
         label = poi.name;
-        const [ax, az] = Math.abs(poi.nx) > Math.abs(poi.nz) ? [Math.sign(poi.nx), 0] : [0, Math.sign(poi.nz)];
+        const [ax, az] = [poi.nx, poi.nz];
         const sh = def.street.shift || 0;
         let best = null;
         // `exact`: the door stays on the POI's own front (a real shop).
@@ -838,6 +839,12 @@ export class InteriorSystem {
         }
         if (!best) return null;
         p = best.q; nx = best.qx; nz = best.qz; f = best.fd;
+      } else if (def.street.nx !== undefined) {
+        // A real shop's own door (OpenStreetMap, osm_lieux.json): on its
+        // front, facing its street, the ring on the pavement before it.
+        const l = Math.hypot(def.street.nx, def.street.nz) || 1;
+        nx = def.street.nx / l; nz = def.street.nz / l;
+        p = { x: def.street.x + nx * 1.2, z: def.street.z + nz * 1.2 };
       } else {
         p = g.findNearest(def.street.x, def.street.z, pavement, 40);
         if (!p) return null;
@@ -1022,8 +1029,7 @@ export class InteriorSystem {
   moveSign(id, y) {
     const poi = this.game.world.pois[id];
     if (!poi || !poi.sign) return;
-    const ax = Math.abs(poi.nx) > Math.abs(poi.nz);
-    const nx = ax ? Math.sign(poi.nx) : 0, nz = ax ? 0 : Math.sign(poi.nz);
+    const nx = poi.nx, nz = poi.nz;
     const f = this.facadeDistance(poi.x, poi.z, nx, nz, 1.8);
     let d = f ? f.min - 0.22 : 0.9;
     // A balcony at sign height: hang the sign on its railing instead.

@@ -387,7 +387,7 @@ export const INTERIORS = [
   // ---- McDonald's (north side of Bellecour, near rue de la République) -----
   {
     id: 'mcdo', brand: 'mcdo', size: [22, 20], height: 4.2,
-    street: { x: -30, z: 276, width: 9 },
+    street: { x: -95.5, z: 495.7, nx: 0.929, nz: 0.369, width: 9 }, // 68 rue de la République
     welcome: 'McDonald’s Bellecour : commandez à la borne, et pas de bêtises.',
     build(B) {
       B.shell({ floor: tileTexture('#d6d1c8', '#c4beb3', 8), floorTile: 4, wall: 0xf3efe7, frame: 0x27251f,
@@ -529,7 +529,7 @@ export const INTERIORS = [
   // ---- Starbucks (Place Bellecour, east side) ------------------------------
   {
     id: 'starbucks', brand: 'starbucks', size: [16, 14], height: 3.8,
-    street: { x: 88, z: 335, width: 8 },
+    street: { x: -12.9, z: 347.6, nx: -0.942, nz: 0.336, width: 8 }, // 65 rue de la République
     welcome: 'Starbucks Bellecour : « C’est à quel prénom ? »',
     build(B) {
       B.shell({ floor: (() => { const t = woodTexture('#7a5232'); return t; })(), floorTile: 3, wall: 0xe8e0d2, frame: 0x1e3932,
@@ -606,7 +606,7 @@ export const INTERIORS = [
   // ---- H&M (rue de la République) ------------------------------------------
   {
     id: 'hm', brand: 'hm', size: [20, 18], height: 4.5, gates: true,
-    street: { x: 22, z: 30, width: 9 },
+    street: { x: 27.2, z: -47.6, nx: 0.091, nz: 0.996, width: 9 }, // 31 rue de la République
     welcome: 'H&M : cabines d’essayage au fond à droite.',
     build(B) {
       B.shell({ floor: tileTexture('#ece9e4', '#e4e0da', 4), floorTile: 6, wall: 0xffffff, frame: 0xd8d8d8 });
@@ -665,7 +665,7 @@ export const INTERIORS = [
   // ---- Monoprix (south side of Bellecour) -----------------------------------
   {
     id: 'monoprix', brand: 'monoprix', size: [24, 20], height: 4,
-    street: { x: -40, z: 513, width: 10 },
+    street: { x: 23.5, z: -77.6, nx: -1, nz: -0.017, width: 10 }, // 27 rue de la République
     welcome: 'Monoprix : prenez un panier, payez aux caisses automatiques.',
     build(B) {
       B.shell({ floor: tileTexture('#e9e7e1', '#dedbd3', 4), floorTile: 8, wall: 0xf7f5f0, frame: 0x333333 });
