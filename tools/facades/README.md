@@ -1,0 +1,85 @@
+# Street facades from 360° street pictures
+
+Seen from the pavement, the 2023 photomesh blocks of the Presqu'île
+(tools/landmarks) are soft: the aircraft saw the fronts from far above and at
+a slant. The Métropole de Lyon's own 360° street pictures (Grand Lyon
+campaigns 2022-2023, 8192 × 4096, Licence Ouverte 2.0, published on
+[Panoramax](https://panoramax.fr)) see the same fronts from a few metres, a
+dozen times over. This bake lays those pictures on the photomesh blocks, so
+that the street stays photographed up close.
+
+## How
+
+```sh
+pip install numpy scipy opencv-python pyproj pillow     # Python 3.10+
+export FACADES_WORK=<scratch folder>                    # some 50 GB (pictures, caches)
+export PRESQUILE_DATA=<presqu-ile>                      # tools/city export (mnt.f32)
+sh fetch.sh presquile-1                                 # the photomesh bake (input, Git LFS)
+python3 fetch_panoramas.py                              # Grand Lyon 360° pictures of the zone
+node ../landmarks/unpack.mjs ../../assets/geo/processed/photos/presquile-1 "$FACADES_WORK/blocks" $(cd ../../assets/geo/processed/photos/presquile-1 && ls | sed 's/\.glb$//')
+python3 register_all.py &                               # A: registers the pictures round each block
+python3 texture_all.py                                  # B: street texture, walls and models, as A goes
+node ../landmarks/pack.mjs --in "$FACADES_WORK/glb" --out "$FACADES_WORK/packed"
+sh publish.sh                                           # assembles assets/geo/processed/photos/presquile-2
+python3 mark.py                                         # the game's plan: version, blocks with a sharp model
+```
+
+Both phases go from the start of the game (Bellecour's north-east corner)
+outwards; a block that is done is skipped when they are run again.
+
+**Registration** (`register.py`, `regist.py`). The GPS of a car picture is
+off by up to a couple of metres and its heading by a few degrees, far too
+much to paint a wall with it. Each picture is registered on the photomesh
+blocks round it (within 60 m): the coloured points of their surfaces
+(`block_points`, cached per block) are projected into the picture (an
+equirectangular camera: position, height, heading, pitch, roll), hidden ones
+dropped by a z-buffer, and the grey levels of the projected points compared
+with the picture's by normalised cross-correlation, at three blurs
+(coarse to fine). A random search round the GPS and the published heading,
+then Nelder-Mead, with priors that keep the camera near its GPS position,
+some 2.6 m above the ground and level. Pictures scoring under 0.3, or whose
+best pose barely beats the others (`margin`), are not used. Only the Grand
+Lyon pictures are used: the heading of the other campaigns (hand-held 360°
+cameras) does not follow one convention.
+
+**Texture** (`texture.py`). Every street side of the block's atlas (a piece
+of surface whose normal is level) is rasterised at 2.5 cm per texel; each
+texel's point is projected into every registered picture that sees it (closer
+than 50 m, at more than 78° from grazing, not hidden). The samples are
+weighted by how squarely and closely each picture sees the texel, winter
+pictures first (bare plane trees), and the ten best are kept; their weighted
+median, then the mean of those close to it, drives passers-by, cars and
+branches out. Where trees hide a texel in most pictures, or no picture sees
+it well, the photomesh stays. The colour of the pictures is brought to the
+photomesh's over about a metre, so the sharp front and the far one are the
+same picture.
+
+**Walls** (`walls.py`). Each street triangle of the block goes to the
+game's wall it lies on (the plan's walls, `sliceBaked.json`); a wall whose
+photographed front the pictures cover for three quarters at least is sharp
+(7th field of the plan wall). On the others the game keeps its own floors
+near the camera and their photomesh is shown from afar only.
+
+**Models** (`build_glb.py`). `ilot-NNN.glb`: the block as before, its
+atlas with the street pictures shrunk into it (seen from afar). `ilot-NNN-pres.glb`:
+the same mesh, the fronts of its sharp walls on a sharp atlas (at most 8192
+px wide), the others apart (`-loin` material), which the game shows within
+some 110 m of the camera (`PRES_R` in web/src/world/sliceBlocks.js) instead
+of its own procedural floors. The
+game's ground floor (shops, doors, numbers) stays below the cut.
+
+## Hosting
+
+The models are in Git LFS, `assets/geo/processed/photos/<version>/`, and not in
+the game's build (some hundred MB): the site (nclsmgr.com, `deploy/photos`)
+builds an image of its own from the version and commit it names and serves it
+at `/praline/photos/`; the development server serves the folder itself
+(`fetch.sh` pulls it). `publish.sh` puts a version together (the blocks no
+picture sees keep their photomesh model, which Git LFS stores once) and
+`mark.py` names it in the game's plan. Bump `PHOTOS_VERSION` for a new bake.
+
+## Sources
+
+- Street pictures: Métropole de Lyon, 360° survey of the roads 2022-2023, via
+  Panoramax (api.panoramax.xyz), Licence Ouverte 2.0 (Etalab).
+- Photomesh: Métropole de Lyon, 2023 photomesh, Licence Ouverte 2.0.

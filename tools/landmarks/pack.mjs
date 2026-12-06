@@ -3,7 +3,7 @@
 // (a decoded JPEG atlas of a block takes 15 to 20 MB of video memory, the
 // slice over a gigabyte), and the geometry gets meshopt compression.
 //
-//   node pack.mjs [--in out/presquile] [--out ../../assets/geo/processed/presquile] [--only 23,25] [--quality 200]
+//   node pack.mjs [--in out/presquile] [--out ../../assets/geo/processed/photos/presquile-1] [--only 23,25] [--quality 200]
 //
 // Dependencies: package.json here (the same as tools/photomesh).
 
@@ -21,7 +21,7 @@ const args = Object.fromEntries(
 );
 const HERE = import.meta.dirname;
 const IN = path.resolve(args.in || path.join(HERE, 'out/presquile'));
-const OUT = path.resolve(args.out || path.join(HERE, '../../assets/geo/processed/presquile'));
+const OUT = path.resolve(args.out || path.join(HERE, '../../assets/geo/processed/photos/presquile-1'));
 const quality = Number(args.quality) || 200;
 const only = args.only ? new Set(args.only.split(',').map((s) => (/^\d+$/.test(s) ? `ilot-${s.padStart(3, '0')}.glb` : `${s}.glb`))) : null;
 

@@ -25,11 +25,25 @@
 // mesh: a quad on each, its level k, lamp and corner in its colour) light
 // up and go dark one by one like the painted ones (ROOM_FX.uRoomLit).
 //
+// Where the street photographs of a block's fronts are known (the open
+// 360° street pictures of the Métropole, tools/facades), the block has a
+// second, sharp model (`pres`: the same mesh, its street fronts on a
+// texture of about 2.5 cm a pixel): such a block stays photographed up
+// close, the sharp model taking over from the far one within PRES_R metres.
+// The fronts no street picture covered well (pedestrian streets, trees:
+// `-loin` in the sharp model, walls without `sharp` in the plan) keep the
+// plain rule above on a second slot of the block (N + its number,
+// wallNear): the game's own floors up close, the photomesh further out.
+//
 // The GLBs (tools/landmarks/pack.mjs) carry KTX2 textures, which stay
 // compressed on the GPU, and meshopt geometry; the Basis transcoder is
-// served with the game (public/basis/), never from a CDN.
+// served with the game (public/basis/), never from a CDN. They are not in
+// the game's build: the site serves them beside it (photos/<version>/, in
+// a container of their own), the dev server from
+// assets/geo/processed/photos/<version>/ (tools/facades/fetch.sh).
 //
-// ?sansilots: none of it (the game's own buildings everywhere, for comparison).
+// ?sansilots: none of it (the game's own buildings everywhere, for comparison);
+// ?sansphotos: no sharp models (the photomesh beyond ~50 m only, as before).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -38,11 +52,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
 import { ROOM_FX } from './windowRooms.js';
 
-const FILES = import.meta.glob('../../../assets/geo/processed/presquile/*.glb', { query: '?url', import: 'default', eager: true });
-const urlIn = (files, id) => Object.entries(files).find(([k]) => k.endsWith(`/${id}.glb`))?.[1];
+const BASE = `${import.meta.env.BASE_URL}photos/${plan.photos}/`;
 
-const off = typeof location !== 'undefined' && new URLSearchParams(location.search).has('sansilots');
-const blocks = off ? [] : plan.blocks.filter((b) => urlIn(FILES, b.id)).map((b) => ({ ...b, url: urlIn(FILES, b.id) }));
+const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+const off = query.has('sansilots');
+const sharp = !query.has('sansphotos'); // (?sansphotos: the far models only, as before the street pictures)
+const blocks = off ? [] : plan.blocks.map((b) => ({ ...b, url: `${BASE}${b.id}.glb`, pres: sharp && b.pres ? `${BASE}${b.id}-pres.glb` : null }));
 
 // Buildings of the baked blocks (the number of their block, from 1), and the
 // street walls they photographed.
@@ -61,10 +76,10 @@ export function photoTint(name) {
   return t.map((c) => new THREE.Color().setRGB(c / 255, 0, 0, THREE.SRGBColorSpace).r);
 }
 const wallsOf = new Map();
-for (const [name, x0, z0, x1, z1, back = 0] of plan.walls) {
+for (const [name, x0, z0, x1, z1, back = 0, sharp = 0] of plan.walls) {
   if (!BAKED.has(name)) continue;
   if (!wallsOf.has(name)) wallsOf.set(name, []);
-  wallsOf.get(name).push({ x0, z0, x1, z1, back });
+  wallsOf.get(name).push({ x0, z0, x1, z1, back, sharp: !!sharp });
 }
 
 // The photographed street wall of its building this wall triangle (outward
@@ -88,6 +103,16 @@ export function bakedWall(name, tri, n) {
   }) || null;
 }
 
+// The crossfade slot (from 1) of the parts of a photographed wall: its
+// block's; on a block with a sharp model, a wall the street pictures did not
+// cover (pedestrian streets, trees) takes the block's second slot (N + its
+// number), which keeps the plain distance rule below: the game's own floors
+// up close, the photograph further out.
+export function wallNear(name, wall) {
+  const nb = bakedBlock(name);
+  return nb && wall && !wall.sharp && blocks[nb - 1].pres ? N + nb : nb;
+}
+
 // Where the game's buildings hand over to the photographed blocks: a block
 // whose nearest point is within NEAR_AT metres of the camera is the game's,
 // beyond FAR_AT the photograph's, in between it stays what it was (no
@@ -98,33 +123,37 @@ export function bakedWall(name, tri, n) {
 // left out: at once).
 const NEAR_AT = 42, FAR_AT = 52, FADE_T = 0.6;
 const N = Math.max(1, blocks.length);
-const fadeBytes = new Uint8Array(N);
-const fadeTex = new THREE.DataTexture(fadeBytes, N, 1, THREE.RedFormat, THREE.UnsignedByteType);
+const fadeBytes = new Uint8Array(2 * N);
+const fadeTex = new THREE.DataTexture(fadeBytes, 2 * N, 1, THREE.RedFormat, THREE.UnsignedByteType);
 fadeTex.minFilter = fadeTex.magFilter = THREE.NearestFilter;
 fadeTex.generateMipmaps = false;
 fadeTex.needsUpdate = true;
-export const NEAR = { fade: { value: new Float32Array(N) }, tex: { value: fadeTex } };
-const boxes = [], far = new Uint8Array(N);
+export const NEAR = { fade: { value: new Float32Array(2 * N) }, tex: { value: fadeTex } };
+const boxes = [], far = new Uint8Array(2 * N);
 let stream = null; // (buildSliceBlocks)
 export function updateNear(pos, dt = Infinity) {
   const f = NEAR.fade.value, step = dt / FADE_T;
   let changed = false;
+  const to = (k, on) => {
+    far[k] = on;
+    const v = on ? Math.min(1, f[k] + step) : Math.max(0, f[k] - step);
+    if (v !== f[k]) {
+      f[k] = v;
+      const byte = Math.round(v * 255);
+      if (byte !== fadeBytes[k]) { fadeBytes[k] = byte; changed = true; }
+    }
+  };
   for (let i = 0; i < N; i++) {
     const b = boxes[i];
     if (!b) {
-      far[i] = 0;
-      if (f[i] !== 0) { f[i] = 0; fadeBytes[i] = 0; changed = true; }
+      to(i, 0); to(N + i, 0);
       continue;
     }
     const d = b.distanceToPoint(pos);
-    if (d > FAR_AT) far[i] = 1;
-    else if (d < NEAR_AT) far[i] = 0;
-    const v = far[i] ? Math.min(1, f[i] + step) : Math.max(0, f[i] - step);
-    if (v !== f[i]) {
-      f[i] = v;
-      const byte = Math.round(v * 255);
-      if (byte !== fadeBytes[i]) { fadeBytes[i] = byte; changed = true; }
-    }
+    const by = d > FAR_AT ? 1 : d < NEAR_AT ? 0 : far[N + i];
+    // (second slot: the walls of a sharp block that keep the game's floors up close)
+    to(N + i, blocks[i].pres ? by : 0);
+    to(i, blocks[i].pres ? 1 : by);
   }
   if (changed) fadeTex.needsUpdate = true;
   if (stream) stream.update(pos, dt);
@@ -234,7 +263,7 @@ export function groundFar(mat) {
 // decoder where a page forbids its workers, a missing file) leaves the
 // game's own buildings there. The world waits at most `wait` ms for the
 // blocks round `from` (the start).
-const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3;
+const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3, PRES_R = 110, PRES_DROP = 160;
 export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }) {
   if (!blocks.length) return { group: null, meshes: [] };
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
@@ -245,43 +274,65 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   world.scene.add(group);
   const meshes = [];
   const state = new Uint8Array(N); // 0 out, 1 loading, 2 in, 3 failed
-  const scenes = [], night = [];
+  const scenes = [];
   const dist2 = (b, p) => {
     const [x0, z0, x1, z1] = b.box;
     const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1);
     return dx * dx + dz * dz;
   };
   let loading = 0, last = { x: from.x, z: from.z }, timer = 0;
+  // A loaded model of block i, set up for the game (shadows, crossfade, lit windows).
+  const setUp = (sc, i, b) => {
+    sc.name = b.id;
+    sc.position.set(-166.55, b.y || 0, -36.35); // (tools/city frame -> the game's)
+    const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
+    world.nightMaterials.push(winMat);
+    sc.userData.night = winMat;
+    sc.traverse((m) => {
+      if (!m.isMesh) return;
+      if (m.name === 'fenetres' || m.material.name === 'fenetres') {
+        m.material = winMat;
+        m.renderOrder = 2;
+        return;
+      }
+      m.castShadow = true;
+      m.receiveShadow = true;
+      // (fronts of a sharp model no street picture covered: shown from afar only)
+      const loin = m.material.name.endsWith('-loin');
+      m.customDepthMaterial = loin ? fadeDepth('far', N + i) : depth;
+      const mat = fadeNear(m.material, 'far', loin ? N + i : i);
+      mat.roughness = 0.92;
+      mat.metalness = 0;
+      if (mat.map) mat.map.anisotropy = 8;
+      meshes.push(m);
+    });
+    group.add(sc);
+    sc.updateMatrixWorld(true);
+  };
+  const release = (sc) => {
+    group.remove(sc);
+    sc.traverse((m) => {
+      if (!m.isMesh) return;
+      m.geometry.dispose();
+      const k = meshes.indexOf(m);
+      if (k >= 0) meshes.splice(k, 1);
+      if (m.material.map) m.material.map.dispose();
+      m.material.dispose();
+    });
+    const night = sc.userData.night;
+    const k = world.nightMaterials.indexOf(night);
+    if (k >= 0) world.nightMaterials.splice(k, 1);
+    night.dispose();
+  };
   const one = async (i) => {
     const b = blocks[i];
     state[i] = 1; loading++;
     try {
       const gltf = await loader.loadAsync(b.url);
       if (state[i] !== 1) return; // (let go meanwhile)
-      gltf.scene.name = b.id;
-      gltf.scene.position.set(-166.55, b.y || 0, -36.35); // (tools/city frame -> the game's)
-      const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
-      night[i] = winMat;
-      world.nightMaterials.push(winMat);
-      gltf.scene.traverse((m) => {
-        if (!m.isMesh) return;
-        if (m.name === 'fenetres' || m.material.name === 'fenetres') {
-          m.material = winMat;
-          m.renderOrder = 2;
-          return;
-        }
-        m.castShadow = true;
-        m.receiveShadow = true;
-        m.customDepthMaterial = depth;
-        const mat = fadeNear(m.material, 'far', i);
-        mat.roughness = 0.92;
-        mat.metalness = 0;
-        if (mat.map) mat.map.anisotropy = 8;
-        meshes.push(m);
-      });
-      group.add(gltf.scene);
-      gltf.scene.updateMatrixWorld(true);
+      setUp(gltf.scene, i, b);
       scenes[i] = gltf.scene;
+      if (sharpScenes[i]) gltf.scene.visible = false;
       state[i] = 2;
       // Only now may the block take over from the game's buildings (updateNear).
       boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
@@ -292,24 +343,42 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       loading--;
     }
   };
+  // The sharp model of a block near the camera: loaded once the far one is
+  // in, shown in its place (the same mesh: nothing moves), let go further out.
+  const sharpScenes = [], sharpState = new Uint8Array(N); // 0 out, 1 loading, 2 in, 3 failed
+  const oneSharp = async (i) => {
+    const b = blocks[i];
+    sharpState[i] = 1; loading++;
+    try {
+      const gltf = await loader.loadAsync(b.pres);
+      if (sharpState[i] !== 1) return;
+      setUp(gltf.scene, i, b);
+      sharpScenes[i] = gltf.scene;
+      if (scenes[i]) scenes[i].visible = false;
+      sharpState[i] = 2;
+    } catch (e) {
+      sharpState[i] = 3;
+      console.warn(`Îlot ${b.id} (photos de rue) non chargé :`, e && e.message ? e.message : e);
+    } finally {
+      loading--;
+    }
+  };
+  const dropSharp = (i) => {
+    sharpState[i] = 0;
+    const sc = sharpScenes[i];
+    if (!sc) return;
+    release(sc);
+    sharpScenes[i] = null;
+    if (scenes[i]) scenes[i].visible = true;
+  };
   const drop = (i) => {
     const sc = scenes[i];
     state[i] = 0;
     boxes[i] = null;
+    dropSharp(i);
     if (!sc) return;
-    group.remove(sc);
-    sc.traverse((m) => {
-      if (!m.isMesh) return;
-      m.geometry.dispose();
-      const k = meshes.indexOf(m);
-      if (k >= 0) meshes.splice(k, 1);
-      if (m.material.map) m.material.map.dispose();
-      m.material.dispose();
-    });
-    const k = world.nightMaterials.indexOf(night[i]);
-    if (k >= 0) world.nightMaterials.splice(k, 1);
-    night[i].dispose();
-    scenes[i] = null; night[i] = null;
+    release(sc);
+    scenes[i] = null;
   };
   // Starts the nearest blocks in reach; lets go of the far ones.
   const pump = (p) => {
@@ -323,6 +392,19 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     for (const [, i] of want) {
       if (loading >= AT_ONCE) break;
       one(i).then(() => pump(last));
+    }
+    // The sharp models: nearest first, once the far ones round them are in.
+    const sharpWant = [];
+    for (let i = 0; i < N; i++) {
+      if (!blocks[i].pres) continue;
+      const d = dist2(blocks[i], p);
+      if (sharpState[i] === 2 && d > PRES_DROP * PRES_DROP) dropSharp(i);
+      else if (sharpState[i] === 0 && state[i] === 2 && d < PRES_R * PRES_R) sharpWant.push([d, i]);
+    }
+    sharpWant.sort((a, b) => a[0] - b[0]);
+    for (const [, i] of sharpWant) {
+      if (loading >= AT_ONCE) break;
+      oneSharp(i).then(() => pump(last));
     }
   };
   stream = {
@@ -340,5 +422,5 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   for (let i = 0; i < N; i++) if (dist2(blocks[i], from) < 250 * 250) first.push(i);
   const t0 = performance.now();
   while (performance.now() - t0 < wait && first.some((i) => state[i] < 2)) await new Promise((r) => setTimeout(r, 100));
-  return { group, meshes, loaded: () => state.reduce((n, s) => n + (s === 2), 0), count: N };
+  return { group, meshes, loaded: () => state.reduce((n, s) => n + (s === 2), 0), sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0), count: N };
 }

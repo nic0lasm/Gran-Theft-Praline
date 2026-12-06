@@ -85,7 +85,7 @@ node reproject.mjs --name zone
 (cd web && npx vite --port 5173)   # the game's dev server
 node dump-slice.cjs                # walls and footprints as the game builds them
 node blocks.cjs --tiles <…>/photomesh/zone/tiles --zone <presqu-ile>   # -> out/presquile [--only 23,25] [--resume 1]
-node pack.mjs                      # -> assets/geo/processed/presquile (KTX2 + meshopt)
+node pack.mjs                      # -> assets/geo/processed/photos/presquile-1 (KTX2 + meshopt)
 ```
 
 `pack.mjs` needs the dependencies of `package.json` here (the same as
@@ -145,3 +145,11 @@ hundred metres of the camera are loaded (`LOAD_R`, `DROP_R`). `blocks.cjs`
 also writes per-wall measures to the block's json
 (`metrics`: run, length, cover, lumps, windows per 100 m², wall ends) for
 tuning.
+
+The block models are in Git LFS under `assets/geo/processed/photos/<version>/`
+but not in the game's build: the site serves them from `photos/<version>/`
+beside the game (an image of their own), the development server from that
+folder (`tools/facades/fetch.sh` pulls the version the game names,
+`sliceBaked.json`, `photos`). `presquile-1` is this photomesh bake alone; the
+street pictures of `tools/facades` make the later versions, which also carry a
+sharp model (`-pres`) of the blocks the street panoramas see.

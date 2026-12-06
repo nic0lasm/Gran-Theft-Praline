@@ -4,7 +4,7 @@
 //   node dump-slice.cjs                      # walls of the game's slice
 //   node blocks.cjs --tiles <photomesh tiles of the slice> [--walls slice-walls.json]
 //                   [--out out/presquile] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
-//   node pack.mjs                            # compressed into assets/geo/processed/presquile
+//   node pack.mjs                            # compressed into assets/geo/processed/photos/presquile-1
 //
 // Each straight run of street wall of a block is photographed square on
 // (orthographic, colour and depth) from the street, and the block from

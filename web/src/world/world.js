@@ -33,7 +33,7 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
-import { BAKED, PHOTOS, bakedBlock, bakedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -418,6 +418,9 @@ export class World {
       // and give way to it when it is far.
       const baked = BAKED.has(m.name);
       const infoNear = baked ? { ...info, near: bakedBlock(m.name) } : info;
+      // (its walls the street pictures did not cover, on a block with a sharp model: wallNear)
+      const loinNear = baked ? wallNear(m.name, { sharp: false }) : 0;
+      const infoLoin = loinNear && loinNear !== infoNear.near ? { ...info, near: loinNear } : infoNear;
       // Under a real roof the walls stop at the roof that stands on them
       // and the flat top goes down under it; elsewhere the prism stays.
       let cap = maxY;
@@ -436,7 +439,7 @@ export class World {
       // near: a part the photomesh draws further out (its ground floor
       // stays: BuildingBatch keeps the slice's ground floors apart).
       const add = (tri, nn, near = false) => {
-        const inf = near ? infoNear : info;
+        const inf = near === true ? infoNear : near || info;
         batch.addTriangle(tri, nn.clone(), inf);
         const we = wallEdge(tri, nn);
         if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info: inf });
@@ -448,7 +451,8 @@ export class World {
           add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked);
           continue;
         }
-        const near = baked && Math.abs(t.n.y) <= 0.35 && !!bakedWall(m.name, t.tri, t.n);
+        const wall = baked && Math.abs(t.n.y) <= 0.35 ? bakedWall(m.name, t.tri, t.n) : null;
+        const near = wall ? (wall.sharp ? true : infoLoin) : false;
         if (t.h != null && t.h < maxY - 0.01) {
           const piece = clipPoly(t.tri, t.h, true);
           for (let k = 1; k + 1 < piece.length; k++) add([piece[0], piece[k], piece[k + 1]], t.n, near);
