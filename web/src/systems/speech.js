@@ -12,8 +12,8 @@ export const LINES = {
   greetNight: ['Bonsoir.', 'Bonne soirée !', 'Il se fait tard…', 'Salut, bonne nuit !'],
   rain: ['Il pleut des cordes !', 'Quel temps de chien…', 'Encore la pluie !', 'J’ai oublié mon parapluie…'],
   chat: [
-    'Tu as goûté la tarte aux pralines de Tatie Rose ?', 'On se fait un bouchon ce soir ?', 'La Croix-Rousse, c’est raide à pied !',
-    'Il paraît que les Sucrerouge ont tout raflé…', 'Le marché de la Croix-Rousse, dimanche ?', 'Tu montes à Fourvière ?',
+    'T’as vu ? Encore un braquage chez Pralus.', 'On se fait un bouchon ce soir ?', 'La Croix-Rousse, c’est raide à pied !',
+    'Une Praluline à moitié prix, sur le marché noir…', 'Le marché de la Croix-Rousse, dimanche ?', 'Tu montes à Fourvière ?',
     'Les quenelles d’hier, une merveille.', 'J’ai vu un type voler une voiture !', 'Le métro était bondé ce matin.',
     'Tu as vu la grande roue ?', 'Encore des travaux rue de la Ré…', 'Un pot aux Terreaux ?', 'C’est vrai, ça.', 'Ah bon ?!',
     'Non mais je te jure…', 'Bref, comme je te disais…', 'Tu rigoles !', 'Ma cousine habite Ainay.',

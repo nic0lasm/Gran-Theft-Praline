@@ -14,7 +14,7 @@ export class Hud {
   constructor(game) {
     this.game = game;
     this.el = {
-      root: $('hud'), money: $('money'), stars: $('stars'), weapon: $('weapon'), ammo: $('ammo'),
+      root: $('hud'), money: $('money'), stock: $('stock'), stars: $('stars'), weapon: $('weapon'), ammo: $('ammo'),
       health: $('health-bar'), armor: $('armor-bar'), zone: $('zone'), clock: $('clock'), help: $('help'),
       objective: $('objective'), subtitle: $('subtitle'), big: $('big'), bigTitle: $('big-title'), bigSub: $('big-sub'),
       toast: $('toast'), crosshair: $('crosshair'), speed: $('speed'), fade: $('fade'), hurt: $('hurt'),
@@ -145,8 +145,8 @@ export class Hud {
   }
 
   credits(g) {
-    this.big('FIN', 'Lyon a retrouvé ses pralines. Merci d’avoir joué à Gran Theft Praline !', 8);
-    setTimeout(() => this.toast('Le jeu continue en ville libre : pralines cachées, boutiques, police…'), 8000);
+    this.big('FIN', 'Le Baron est tombé : la praline de Lyon passe par vous. Merci d’avoir joué à Gran Theft Praline !', 8);
+    setTimeout(() => this.toast('Le jeu continue en ville libre : boutiques à braquer, pralines à revendre, police…'), 8000);
     void g;
   }
 
@@ -187,7 +187,7 @@ export class Hud {
       ctx.fillStyle = poi.color;
       ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-      if (['tatie', 'armurerie', 'planque', 'peinture', 'garage', 'boulangerie', 'hopital', 'commissariat'].includes(id)) label(poi.x, poi.z - 9, poi.name, '#fff');
+      if (['comptoir', 'pralus', 'armurerie', 'planque', 'peinture', 'garage', 'boulangerie', 'hopital', 'commissariat'].includes(id)) label(poi.x, poi.z - 9, poi.name, '#fff');
     }
     for (const t of w.traboules) {
       for (const d of [t.a, t.b]) {
@@ -239,7 +239,8 @@ export class Hud {
       <h3>Carte de la Presqu'île</h3>
       <p>Données : IGN BD TOPO (rue de la République), commerces, feux, lampadaires, bancs et mobilier © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D, sol des rues, bassin de la fontaine des Jacobins, arbres et mobilier de la Métropole de Lyon (Licence Ouverte). Place Bellecour à ses vraies dimensions (312 × 200 m), avec ses vrais commerces et numéros et ceux de ses rues, ses arbres, pelouses, monuments, lampadaires, bancs, corbeilles, fontaines et bouches de métro à leur vraie place, des mêmes sources.</p>
       <ul>
-        <li><i class="c-tatie"></i>Tatie Rose (missions)</li>
+        <li><i class="c-comptoir"></i>Lulu, au Comptoir du Palais (missions, revente des pralines)</li>
+        <li><i class="c-pralus"></i>Boutique Pralus, 32 rue de Brest</li>
         <li><i class="c-planque"></i>Planque (sauvegarde)</li>
         <li><i class="c-arme"></i>Armurerie</li>
         <li><i class="c-boul"></i>Boulangerie (soins)</li>
@@ -329,8 +330,8 @@ export class Hud {
       if (stroke) { ctx.lineWidth = 1.5 * zoom; ctx.strokeStyle = stroke; ctx.stroke(); }
     };
     for (const [id, poi] of Object.entries(g.world.pois)) {
-      if (id === 'tatie' && (g.missions.active || g.missions.index >= MISSIONS.length)) continue;
-      if (SHOP_ICONS[id] || id === 'tatie' || id === 'hopital' || id === 'commissariat') dot(poi.x, poi.z, 5, poi.color);
+      if (id === 'comptoir' && (g.missions.active || g.missions.index >= MISSIONS.length)) continue;
+      if (SHOP_ICONS[id] || id === 'comptoir' || id === 'hopital' || id === 'commissariat') dot(poi.x, poi.z, 5, poi.color);
     }
     for (const t of g.world.traboules) {
       for (const d of [t.a, t.b]) {
@@ -422,6 +423,8 @@ export class Hud {
       this.toast('Vous êtes arrivé.');
     }
     if (g.money !== this.lastMoney) { el.money.textContent = formatMoney(g.money); this.lastMoney = g.money; }
+    const sc = g.stock ? g.stock.count : 0;
+    if (sc !== this.lastStock && el.stock) { el.stock.textContent = sc ? `${sc} boîte${sc > 1 ? 's' : ''} de pralines` : ''; this.lastStock = sc; }
     // Stars.
     const w = g.police.wanted;
     const blink = w > 0 && !g.police.seen && Math.floor(g.time * 3) % 2 === 0;

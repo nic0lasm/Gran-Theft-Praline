@@ -1,4 +1,4 @@
-// Pickups (hidden pralines, cash, weapons, mission items), place markers and
+// Pickups (the hidden bags of the 2009 praline heist, cash, weapons, mission items), place markers and
 // the shops: gunsmith, bakery, safehouse, spray shop, chop garage.
 
 import * as THREE from 'three';
@@ -161,13 +161,14 @@ export class PickupSystem {
         g.save.pralines.push(it.data.index);
         this.hints = this.hints.filter((h) => h !== it);
         g.addMoney(100);
+        g.stock.add(3);
         const n = g.save.pralines.length;
-        g.hud.toast(`Praline cachée trouvée : ${n} / ${PRALINE_COUNT}  (+100 €)`);
+        g.hud.toast(`Sachet du casse de 2009 retrouvé : ${n} / ${PRALINE_COUNT}  (+100 € et 3 boîtes de pralines)`);
         if (n === PRALINE_COUNT) {
           g.addMoney(5000);
           pl.armor = 100;
           pl.giveWeapon('smg', 128);
-          g.hud.big('TOUTES LES PRALINES !', 'Bonus : 5 000 €, gilet pare-balles et pistolet-mitrailleur');
+          g.hud.big('TOUT LE BUTIN DE 2009 !', 'Bonus : 5 000 €, gilet pare-balles et pistolet-mitrailleur');
           g.audio.pass();
         }
         g.persist();

@@ -15,6 +15,7 @@ import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
+import { Stock } from './systems/stock.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
 import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
@@ -82,6 +83,7 @@ export class Game {
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
+    this.stock = new Stock(this); // stolen praline boxes, sold to Lulu
     this.confiscated = {}; // weapons seized at the police station (ammo by weapon id)
     this.god = false;
     addEventListener('resize', () => {
@@ -202,6 +204,7 @@ export class Game {
       this.save.outfits = data.outfits || [];
       this.save.boatRace = data.boatRace || null;
       this.stash = data.stash || 0;
+      this.stock.count = data.stock || 0;
       this.confiscated = data.confiscated || {};
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
@@ -215,6 +218,7 @@ export class Game {
       this.save.pralines = [];
       this.save.outfits = [];
       this.stash = 0;
+      this.stock.count = 0;
       this.confiscated = {};
       this.sky.time = this.sky.lastTime = 9.5;
     }
@@ -227,8 +231,8 @@ export class Game {
     this.input.lock();
     this.phone.welcome(!data);
     if (!data) {
-      this.hud.big('GRAN THEFT PRALINE', 'Lyon, Presqu’île. Les Sucrerouge ont volé toutes les pralines de la ville.', 5);
-      setTimeout(() => this.hud.toast('Allez voir Tatie Rose : suivez le marqueur rose sur la minicarte.'), 5000);
+      this.hud.big('GRAN THEFT PRALINE', 'Lyon, décembre. Trois ans à Corbas, et pas un sou en poche.', 5);
+      setTimeout(() => this.hud.toast('Lulu, votre vieux receleur, vous attend au Comptoir du Palais : suivez le marqueur rose sur la minicarte.'), 5000);
     } else this.hud.toast('Partie chargée.');
   }
 
@@ -236,7 +240,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }

@@ -1,6 +1,6 @@
-// More places of the story with their insides: the Maison Sucrerouge (the
-// rival's luxury boutique, with an office and a safe behind the "Privé"
-// door), the hospital where you wake up after a bad day, and the police
+// More places of the story with their insides: the Pralus shop of rue de
+// Brest (the real chocolatier, with a stockroom and a safe behind the
+// "Réserve" door), the hospital where you wake up after a bad day, and the police
 // station where you can turn yourself in, or take back what was seized.
 // Layout in local metres: x across, z from the door inwards.
 
@@ -17,6 +17,8 @@ import { onSeat, cat, walkCat } from './appartDefs.js';
 import { neonTexture, drawNews, gunShape, concreteTexture, brickTexture, stripes } from './lieuxDefs.js';
 import { WEAPONS } from './weapons.js';
 
+// The Baron's colour, as in missions.js (his vans are recognised by it).
+const BARON_GREEN = 0x1f3d2b;
 const wrapped = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
 const toWorld = (s, x, z) => ({ x: s.current.B.ox + x, z: s.current.B.oz + z });
 const wantedAt = (s, level) => { const d = s.current.door; s.game.police.setWanted(Math.max(s.game.police.wanted, level), d.x, d.z); };
@@ -57,51 +59,52 @@ function sign(B, x, y, z, w, h, rotY, text, bg, fg, font = 'bold 30px Helvetica,
 }
 
 // ============================================================================
-// ---- Maison Sucrerouge ------------------------------------------------------
+// ---- Pralus, 32 rue de Brest ------------------------------------------------
 // ============================================================================
-const SR_MENU = [
-  { label: 'Ballotin de 12 pralines roses', price: 39, heal: 8, msg: 'Joli ruban, pralines fades. Tatie avait raison : ça a un goût de colle (+8 santé).' },
-  { label: 'Coffret Prestige « Rose de Lyon »', price: 149, heal: 15, msg: 'Un coffret doré à l’or fin… et toujours ce goût de colorant. Au moins la boîte est belle (+15 santé).' },
-  { label: 'Chocolat chaud Sucrerouge', price: 12, heal: 6, drink: true, msg: 'Trop sucré. Beaucoup trop sucré (+6 santé).' },
+// The real chocolatier's shop (lettering only, no logo). Facts on the history
+// panel from the house's own site: founded in Roanne in 1948 by Auguste
+// Pralus, Praluline created in 1955.
+const PRALUS_MENU = [
+  { label: 'Praluline, la brioche aux pralines roses', price: 12, heal: 30, msg: 'Une Praluline encore tiède : la brioche fond, les pralines croquent (+30 santé).' },
+  { label: 'Sachet de pralines roses', price: 8, heal: 10, msg: 'Amandes et noisettes enrobées de sucre rose, croquantes (+10 santé).' },
+  { label: 'Barre Infernale', price: 16, heal: 20, msg: 'Praliné, noisettes et chocolat : un lingot. Il en reste la moitié pour plus tard (+20 santé).' },
+  { label: 'Chocolat chaud', price: 5, heal: 8, drink: true, msg: 'Épais, presque trop. Parfait pour décembre (+8 santé).' },
 ];
 
-const SR_TASTE = [
-  'Sucre, colorant E-124 et un arrière-goût de colle. Tatie avait raison.',
-  'La vendeuse vous regarde mâcher. Vous souriez poliment. C’est atroce.',
-  'Dur comme du gravier. Une dent a failli y rester.',
+const PRALUS_TASTE = [
+  'Un morceau de Praluline : brioche filante, pralines croquantes. Vous comprenez pourquoi Lulu en vend jusqu’à Hong Kong.',
+  'La vendeuse vous tend un carré de chocolat noir. Puissant, presque fumé.',
+  'Une praline rose. Le sucre craque, l’amande est grillée juste ce qu’il faut.',
 ];
 
-const SR_MAILS = [
-  '« De : Mme Sucrerouge. Objet : URGENT. Rachetez TOUTES les amandes de Valence avant Tatie Rose. Peu importe le prix. »',
-  '« De : le chauffeur. Le fourgon blindé fera le tour de la Presqu’île avec la Praline d’Or. Personne n’osera l’attaquer. »',
-  '« De : le chimiste. Madame, sans la page manquante de la recette, nos pralines resteront fades. Il faut la vanille de Tatie. »',
-  '« De : Mme Sucrerouge. Le commissaire a reçu son chèque. Les plaintes de la vieille pâtissière seront classées. »',
+const PRALUS_MAILS = [
+  '« De : Logistique Roanne. Le fourgon blindé passera jeudi vers 15 h pour la recette des fêtes. Préparez les sacs. »',
+  '« De : la responsable. Rappel : la porte de la réserve reste FERMÉE. Encore un vol à l’étalage samedi. »',
+  '« De : Commandes entreprises. 300 Pralulines pour un comité d’entreprise, livraison le 18. »',
+  '« De : le commissariat. Suite au braquage, nous vous conseillons d’équiper la boutique d’un sas. »',
 ];
 
-function srPortraitTexture() {
+function historyTexture() {
   return canvasTex(256, 320, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, '#3a0d22'); gr.addColorStop(1, '#14050c');
-    c.fillStyle = gr; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#ad1457'; c.beginPath(); c.ellipse(w / 2, 150, 78, 92, 0, 0, Math.PI * 2); c.fill(); // big pink hair
-    c.fillStyle = '#f1c9a5'; c.beginPath(); c.ellipse(w / 2, 160, 44, 56, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#1a1a1a'; c.fillRect(w / 2 - 26, 148, 18, 4); c.fillRect(w / 2 + 8, 148, 18, 4); // haughty eyes
-    c.fillStyle = '#c2185b'; c.fillRect(w / 2 - 14, 188, 28, 6);
-    c.fillStyle = '#111'; c.beginPath(); c.moveTo(40, h); c.quadraticCurveTo(w / 2, 200, w - 40, h); c.fill();
-    c.fillStyle = '#fafafa'; for (let k = 0; k < 13; k++) { c.beginPath(); c.arc(w / 2 - 48 + k * 8, 232 + Math.sin(k / 12 * Math.PI) * 18, 4, 0, Math.PI * 2); c.fill(); } // pearls
-    c.strokeStyle = '#c9a227'; c.lineWidth = 14; c.strokeRect(7, 7, w - 14, h - 14);
-    c.fillStyle = '#c9a227'; c.font = 'italic 16px Georgia, serif'; c.textAlign = 'center'; c.fillText('Mme Sucrerouge, fondatrice', w / 2, h - 22);
+    c.fillStyle = '#f3ead8'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#2b1810'; c.lineWidth = 10; c.strokeRect(5, 5, w - 10, h - 10);
+    c.fillStyle = '#2b1810'; c.textAlign = 'center';
+    c.font = 'bold 26px Georgia, serif'; c.fillText('PRALUS', w / 2, 52);
+    c.font = 'italic 15px Georgia, serif'; c.fillText('Depuis 1948', w / 2, 76);
+    c.font = '14px Georgia, serif';
+    ['1948 : Auguste Pralus ouvre', 'sa pâtisserie à Roanne.', '', '1955 : naissance de la', 'Praluline, brioche aux', 'pralines roses.', '', 'Recette inchangée', 'depuis.'].forEach((l, i) => c.fillText(l, w / 2, 112 + i * 20));
+    c.fillStyle = '#d81b60'; for (let k = 0; k < 7; k++) { c.beginPath(); c.arc(w / 2 - 54 + k * 18, h - 28, 5, 0, Math.PI * 2); c.fill(); }
   });
 }
 
-function srCctv(B, s, t) {
+function pralusCctv(B, s, t) {
   const { ctx: c, c: cv } = B.cctv, w = cv.width, h = cv.height;
   if (B.camerasDown) {
     c.fillStyle = '#0d47a1'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff'; c.font = 'bold 34px monospace'; c.textAlign = 'center'; c.fillText('PAS DE SIGNAL', w / 2, h / 2 + 10);
     c.textAlign = 'left';
   } else {
-    const names = ['CAM 1 BOUTIQUE', 'CAM 2 CAISSE', 'CAM 3 ENTRÉE', 'CAM 4 BUREAU'];
+    const names = ['CAM 1 BOUTIQUE', 'CAM 2 CAISSE', 'CAM 3 ENTRÉE', 'CAM 4 RÉSERVE'];
     for (let k = 0; k < 4; k++) {
       const x0 = (k % 2) * w / 2, y0 = Math.floor(k / 2) * h / 2;
       c.fillStyle = '#20262b'; c.fillRect(x0, y0, w / 2, h / 2);
@@ -109,7 +112,7 @@ function srCctv(B, s, t) {
       c.fillStyle = '#56616a'; for (let q = 0; q < 3; q++) c.fillRect(x0 + 30 + q * 70, y0 + 40 + ((q + k) % 2) * 10, 30, h / 2 - 100);
       // A moving silhouette (customers, or you).
       const px = x0 + 40 + ((t * 30 + k * 60) % (w / 2 - 80));
-      c.fillStyle = k === 3 ? '#e0559a' : '#9aa5ad';
+      c.fillStyle = k === 3 ? '#64b5f6' : '#9aa5ad';
       c.beginPath(); c.arc(px, y0 + 70, 8, 0, Math.PI * 2); c.fill(); c.fillRect(px - 8, y0 + 78, 16, 30);
       for (let q = 0; q < 80; q++) { c.fillStyle = `rgba(255,255,255,${rand() * 0.08})`; c.fillRect(x0 + rand() * w / 2, y0 + rand() * h / 2, 2, 1); }
       c.fillStyle = '#e8f5e9'; c.font = '13px monospace'; c.fillText(names[k], x0 + 8, y0 + 18);
@@ -121,31 +124,31 @@ function srCctv(B, s, t) {
   void s;
 }
 
-function srCameras(s, B) {
+function pralusCameras(s, B) {
   const g = s.game;
   if (B.camerasDown) { g.hud.toast('L’enregistreur est déjà débranché : les écrans affichent « pas de signal ».'); return; }
   s.doAction('Vous débranchez l’enregistreur…', 2.5, () => {
     B.camerasDown = true;
     for (const c of B.cameras) c.alive = false;
     g.hud.toast('Caméras coupées : si la police vient, elle n’aura pas d’images.');
-    srSpotted(s, B);
+    pralusSpotted(s, B);
   }, { anim: 'work', heading: -Math.PI / 2 });
 }
 
-// The staff or the guard caught you in the private area.
-function srSpotted(s, B) {
+// The staff or the guard caught you in the stockroom.
+function pralusSpotted(s, B) {
   const w = s.watched();
   if (!w) return false;
   for (const n of s.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
-  s.game.hud.toast(`${w.name || 'Le vigile'} : « Hé ! Vous n’avez rien à faire ici ! »`);
+  s.game.hud.toast(`${w.name || 'Le vigile'} : « Hé ! La réserve, c’est interdit au public ! »`);
   B.spotted = true;
   return true;
 }
 
 function crackSafe(s, B) {
   const g = s.game;
-  if (B.safeOpen) { g.hud.toast('Le coffre est vide. Mme Sucrerouge va faire une crise.'); return; }
-  if (srSpotted(s, B)) return;
+  if (B.safeOpen) { g.hud.toast('Le coffre est vide. Vous avez déjà tout pris.'); return; }
+  if (pralusSpotted(s, B)) return;
   const back = onSeat(s, 6.5, 14.25, 0);
   const zones = [[0.3, 0.38], [0.56, 0.63], [0.72, 0.78]];
   let fails = 0;
@@ -162,256 +165,233 @@ function crackSafe(s, B) {
     if (i < 2) { dial(i + 1); return; }
     back();
     B.safeOpen = true;
-    s.flags.srSafeAt = g.time;
+    s.flags.pralusSafeAt = g.time;
     g.stats.robberies = (g.stats.robberies || 0) + 1;
     const amount = Math.max(600, rand.int(2200, 3400) - fails * 500);
     for (let k = 0; k < 5; k++) {
       const p = toWorld(s, 5.9 + k * 0.28, 14.1 + rand.range(-0.2, 0.2));
       g.pickups.spawn('cash', p.x, p.z, { amount: Math.round(amount / 5), ttl: 90 });
     }
-    if (fails === 0) g.hud.toast(`Clic, clic, clac : le coffre s’ouvre sans un bruit. ${formatMoney(amount)} en liasses roses !`);
+    if (fails === 0) g.hud.toast(`Clic, clic, clac : le coffre s’ouvre sans un bruit. ${formatMoney(amount)} de recette du week-end !`);
     else if (fails === 1) { wantedAt(s, 1); g.hud.toast(`Le coffre cède (${formatMoney(amount)}), mais une alarme silencieuse clignote…`); }
     else { wantedAt(s, 3); g.hud.toast(`Le coffre est ouvert (${formatMoney(amount)}) et toute la police de Lyon arrive !`); }
   }, { anim: 'crouch', heading: 0 });
   dial(0);
 }
 
-function guestBook(s) {
+function orderBook(s) {
   const g = s.game;
-  g.hud.shop('Livre d’or de la Maison Sucrerouge', '« Laissez un mot à Madame. » Le stylo est en or (et attaché).', [
-    { label: 'Écrire « Délicieux, comme toujours ! »', price: 0, action: () => { g.hud.closeShop(); g.hud.toast('Vous mentez avec un aplomb remarquable.'); return true; } },
-    { label: 'Écrire « Vive Tatie Rose ! »', price: 0, action: () => { g.hud.closeShop(); g.hud.toast('Le vigile vous fusille du regard. Une cliente pouffe de rire.'); return true; } },
-    { label: 'Dessiner une moustache sur la photo de Madame', price: 0, action: () => {
+  g.hud.shop('Registre des commandes de Noël', '« Commandez vos Pralulines pour les fêtes. » Le carnet est ouvert sur le comptoir.', [
+    { label: 'Lire les commandes', price: 0, action: () => { g.hud.closeShop(); g.hud.toast(rand.pick(['« 40 Pralulines, cabinet d’avocats, quai de la Pêcherie, le 22. » Lulu adorerait cette liste.', '« 12 coffrets, livraison au palais de la Bourse. » Livraison… intéressante.', '« Barres Infernales × 60, comité d’entreprise, enlèvement le 18. »'])); return true; } },
+    { label: 'Photographier la page (pour Lulu)', price: 0, action: () => {
       g.hud.closeShop();
-      if (s.watched()) { for (const n of s.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile'; g.hud.toast('Le vigile : « Vandale ! » Il fonce sur vous.'); }
-      else g.hud.toast('Une belle moustache en guidon de vélo. Personne n’a rien vu.');
+      if (s.watched()) { g.hud.toast('La vendeuse referme le carnet : « Ce n’est pas pour les clients, monsieur. »'); return true; }
+      if (!s.flags.pralusOrders) { s.flags.pralusOrders = true; g.addMoney(150); g.hud.toast('Clic. Une liste de clients riches, adresses comprises. Lulu vous vire 150 € pour la photo.'); }
+      else g.hud.toast('Lulu a déjà la liste.');
       return true;
     } },
   ]);
 }
 
-function sucrerouge() {
+function pralus() {
   return {
-    id: 'sucrerouge', brand: 'sucrerouge', size: [16, 16], height: 4.2,
-    street: { poi: 'sucrerouge', width: 8 },
-    welcome: 'marbre, dorures et pralines fades. Au fond, la porte « Privé » mène au bureau de Madame.',
+    id: 'pralus', brand: 'pralus', size: [16, 16], height: 4.2,
+    street: { poi: 'pralus', width: 6.2, exact: true },
+    welcome: 'bois sombre, pyramides de Pralulines et pralines roses. Au fond, la porte de la réserve.',
     onEnter(s) {
       const B = s.current.B;
       B.spotted = false;
       B.camerasDown = false;
       for (const c of B.cameras) if (c.mesh.parent) c.alive = true;
-      if (B.safeOpen && s.game.time - (s.flags.srSafeAt || 0) > 900) { B.safeOpen = false; B.alarmRang = false; }
+      if (B.safeOpen && s.game.time - (s.flags.pralusSafeAt || 0) > 900) { B.safeOpen = false; B.alarmRang = false; }
     },
     update(s, dt) {
       const B = s.current.B, g = s.game, pl = g.player;
       B.safeDoor.rotation.y = THREE.MathUtils.damp(B.safeDoor.rotation.y, B.safeOpen ? -1.9 : 0, 3, dt);
       B.cctvT -= dt;
-      if (B.cctvT <= 0) { B.cctvT = 0.15; srCctv(B, s, s.time); }
-      for (let i = 0; i < B.crystals.length; i++) B.crystals[i].rotation.y += dt * (0.3 + i * 0.05);
-      // Sneaking into the private area.
-      if (!B.spotted && !s.alarmed && pl.z - B.oz > 9.7 && !pl.busy) srSpotted(s, B);
+      if (B.cctvT <= 0) { B.cctvT = 0.15; pralusCctv(B, s, s.time); }
+      // Sneaking into the stockroom.
+      if (!B.spotted && !s.alarmed && pl.z - B.oz > 9.7 && !pl.busy) pralusSpotted(s, B);
     },
     build(B, sys) {
       const { W, D, H } = B;
-      B.shell({ floor: marbleTexture(), floorTile: 4, floorRough: 0.12, wall: 0x161414, frame: 0xc9a227, ceiling: 0x1b1517, panels: false });
-      const black = B.mat(0x141213, { roughness: 0.25, metalness: 0.2 }), gold = B.mat(0xc9a227, { metalness: 0.9, roughness: 0.25 });
-      const pink = B.mat(0xad1457, { roughness: 0.4 }), velvet = B.mat(0x880e4f, { roughness: 1 });
-      // Gold lines along the black walls, mirrors between them.
+      B.shell({ floor: marbleTexture('#ece4d6', 'rgba(110,90,70,0.3)', 'rgba(120,90,60,0.25)'), floorTile: 4, floorRough: 0.18, wall: 0x3b2417, frame: 0x2b1810, ceiling: 0xf3ead8, panels: false });
+      const choc = B.mat(0x2b1810, { roughness: 0.4 }), cream = B.mat(0xf3ead8, { roughness: 0.6 });
+      const brass = B.mat(0xb8955a, { metalness: 0.8, roughness: 0.3 }), pink = B.mat(0xd81b60, { roughness: 0.35 });
+      const leather = B.mat(0x4e2a1a, { roughness: 0.7 });
+      // Cream bands along the chocolate walls, lit niches with gift boxes.
       for (const sx of [-1, 1]) {
-        for (const y of [1.0, 3.3]) B.box(sx * (W / 2 - 0.02), 0, sx * W / 2, D, y, y + 0.04, gold, null, false);
-        // A lit niche with a prestige box on show.
+        for (const y of [1.0, 3.3]) B.box(sx * (W / 2 - 0.02), 0, sx * W / 2, D, y, y + 0.04, brass, null, false);
         const x = sx * (W / 2 - 0.03);
-        B.plane(x, 2.0, 8.0, 1.1, 1.6, -sx * Math.PI / 2, gold);
-        B.plane(x - sx * 0.01, 2.0, 8.0, 0.96, 1.46, -sx * Math.PI / 2, new THREE.MeshStandardMaterial({ color: 0xffd6e6, emissive: 0xff8fc0, emissiveIntensity: 0.55, roughness: 0.6 }));
-        B.box(x - sx * 0.3, 7.6, x, 8.4, 1.4, 1.44, gold, null, false);
+        B.plane(x, 2.0, 8.0, 1.1, 1.6, -sx * Math.PI / 2, brass);
+        B.plane(x - sx * 0.01, 2.0, 8.0, 0.96, 1.46, -sx * Math.PI / 2, new THREE.MeshStandardMaterial({ color: 0xfff1dc, emissive: 0xffd9a0, emissiveIntensity: 0.5, roughness: 0.6 }));
+        B.box(x - sx * 0.3, 7.6, x, 8.4, 1.4, 1.44, brass, null, false);
         const gift = propGroup(B, x - sx * 0.16, 1.44, 8.0, 0.3 * sx, 0.1, (add) => {
-          add(new THREE.BoxGeometry(0.28, 0.2, 0.28), pink, 0, 0.1, 0);
-          add(new THREE.BoxGeometry(0.29, 0.03, 0.06), gold, 0, 0.2, 0);
-          add(new THREE.BoxGeometry(0.06, 0.03, 0.29), gold, 0, 0.2, 0);
+          add(new THREE.BoxGeometry(0.28, 0.2, 0.28), choc, 0, 0.1, 0);
+          add(new THREE.BoxGeometry(0.29, 0.03, 0.06), pink, 0, 0.2, 0);
+          add(new THREE.BoxGeometry(0.06, 0.03, 0.29), pink, 0, 0.2, 0);
         });
         B.group.add(gift);
       }
-      // Pink damask on the walls of Madame's office.
-      const damask = wrapped(canvasTex(128, 128, (c, w, h) => {
-        c.fillStyle = '#4a0f2a'; c.fillRect(0, 0, w, h);
-        c.fillStyle = 'rgba(201,162,39,0.22)';
-        for (const [cx, cy] of [[w / 2, h / 2], [0, 0], [w, 0], [0, h], [w, h]]) {
-          c.beginPath(); c.ellipse(cx, cy, 10, 22, 0, 0, Math.PI * 2); c.fill();
-          c.beginPath(); c.ellipse(cx, cy, 22, 6, 0, 0, Math.PI * 2); c.fill();
-        }
-      }));
-      const wp = (rx, ry) => { const t = damask.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }); };
-      for (const sx of [-1, 1]) B.plane(sx * (W / 2 - 0.015), H / 2, 12.8, 6.4, H, -sx * Math.PI / 2, wp(11, 7));
-      B.plane(0, H / 2, D - 0.015, W, H, Math.PI, wp(27, 7));
-      B.plane(-1.5, H / 2, 9.62, 13, H, 0, wp(22, 7));
-      B.plane(7, H / 2, 9.62, 2, H, 0, wp(3.4, 7));
-      B.crystals = [];
-      for (const [x, z] of [[0, 2.8], [0, 6.4], [0, 12.8]]) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.025, 8, 32), gold);
-        ring.rotation.x = Math.PI / 2; ring.position.set(x, H - 0.75, z); B.group.add(ring);
-        B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 0.75, H, gold, null, false);
-        const grp = new THREE.Group();
-        grp.position.set(x, H - 0.75, z);
-        for (let k = 0; k < 16; k++) {
-          const a = (k / 16) * Math.PI * 2;
-          const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), new THREE.MeshStandardMaterial({ color: 0xffe4ef, emissive: 0xff8fc0, emissiveIntensity: 1.1, roughness: 0.05, metalness: 0.2 }));
-          cr.scale.y = 1.8;
-          cr.position.set(Math.cos(a) * 0.55, -0.12 - (k % 2) * 0.1, Math.sin(a) * 0.55);
-          grp.add(cr);
-        }
-        B.group.add(grp);
-        B.crystals.push(grp);
+      // Beige walls in the stockroom.
+      const back = new THREE.MeshStandardMaterial({ color: 0xcfc4b2, roughness: 0.95 });
+      for (const sx of [-1, 1]) B.plane(sx * (W / 2 - 0.015), H / 2, 12.8, 6.4, H, -sx * Math.PI / 2, back);
+      B.plane(0, H / 2, D - 0.015, W, H, Math.PI, back);
+      B.plane(-1.5, H / 2, 9.62, 13, H, 0, back);
+      B.plane(7, H / 2, 9.62, 2, H, 0, back);
+      // Pendant lights.
+      for (const [x, z] of [[-3, 2.8], [3, 2.8], [0, 6.4], [0, 12.8]]) {
+        B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 0.9, H, B.mat(0x111111), null, false);
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.24, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b1810, side: THREE.DoubleSide, roughness: 0.5 }));
+        shade.position.set(x, H - 0.98, z); B.group.add(shade);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff3e0, emissive: 0xffd9a0, emissiveIntensity: 1.6 }));
+        bulb.position.set(x, H - 1.08, z); B.group.add(bulb);
       }
 
-      // -- Shelves of boxes, the portrait, the guest book.
-      shelf(B, -8, 1.5, -7, 6.5, 2.4, ['#ad1457', '#111111', '#c9a227', '#f8bbd0', '#880e4f'], 91, 0x141213);
-      shelf(B, 7, 1.5, 8, 6.5, 2.4, ['#111111', '#ad1457', '#c9a227', '#880e4f', '#f8bbd0'], 92, 0x141213);
-      B.plane(-W / 2 + 0.05, 3.2, 4.0, 1.15, 1.4, Math.PI / 2, new THREE.MeshStandardMaterial({ map: srPortraitTexture(), roughness: 0.5 }));
-      B.act({ x: -6.6, z: 4.0, r: 0.9, label: 'Admirer le portrait de Mme Sucrerouge', act: (s) => s.game.hud.toast('Mme Sucrerouge, perles et cheveux roses, toise ses clients depuis 1998. Le cadre est en or massif. Le sourire, non.') });
-      B.box(5.35, 2.05, 5.85, 2.55, 0, 1.05, black, null);
-      const book = propGroup(B, 5.6, 1.05, 2.3, 0, 0.03, (add) => { add(new THREE.BoxGeometry(0.42, 0.04, 0.3), B.mat(0xf5ecd7), 0, 0.02, 0, -0.25); add(new THREE.BoxGeometry(0.44, 0.03, 0.32), pink, 0, 0.0, 0, -0.25); });
+      // -- Shelves of boxes and tablets, the house's history, the order book.
+      shelf(B, -8, 1.5, -7, 6.5, 2.4, ['#2b1810', '#f3ead8', '#d81b60', '#6d4c41', '#b8955a'], 91, 0x2b1810);
+      shelf(B, 7, 1.5, 8, 6.5, 2.4, ['#f3ead8', '#2b1810', '#6d4c41', '#d81b60', '#b8955a'], 92, 0x2b1810);
+      B.plane(-W / 2 + 0.05, 3.2, 4.0, 1.15, 1.4, Math.PI / 2, new THREE.MeshStandardMaterial({ map: historyTexture(), roughness: 0.6 }));
+      B.act({ x: -6.6, z: 4.0, r: 0.9, label: 'Lire l’histoire de la maison', act: (s) => s.game.hud.toast('Roanne, 1948 : Auguste Pralus ouvre sa pâtisserie. En 1955, il glisse des pralines roses dans une pâte à brioche : la Praluline. La recette n’a pas changé.') });
+      B.box(5.35, 2.05, 5.85, 2.55, 0, 1.05, choc, null);
+      const book = propGroup(B, 5.6, 1.05, 2.3, 0, 0.03, (add) => { add(new THREE.BoxGeometry(0.42, 0.04, 0.3), B.mat(0xf5ecd7), 0, 0.02, 0, -0.25); add(new THREE.BoxGeometry(0.44, 0.03, 0.32), choc, 0, 0.0, 0, -0.25); });
       B.group.add(book);
       B.solid(5, 2, 6, 3);
-      B.act({ x: 5.6, z: 1.35, r: 0.75, label: 'Signer le livre d’or', act: (s) => guestBook(s) });
+      B.act({ x: 5.6, z: 1.35, r: 0.75, label: 'Feuilleter le registre des commandes', act: (s) => orderBook(s) });
 
-      // -- The island: pralines under glass bells.
-      B.box(-2, 3.6, 2, 5.4, 0, 0.9, black, null);
-      B.box(-2.04, 3.56, 2.04, 5.44, 0.9, 0.94, B.mat(0x0d0b0c, { roughness: 0.08, metalness: 0.3 }), null, false);
-      B.box(-2.06, 3.54, 2.06, 5.46, 0.86, 0.9, gold, null, false);
+      // -- The island: Pralulines on stands.
+      B.box(-2, 3.6, 2, 5.4, 0, 0.9, choc, null);
+      B.box(-2.04, 3.56, 2.04, 5.44, 0.9, 0.94, cream, null, false);
       B.solid(-2, 3, 2, 6);
-      const bell = new THREE.SphereGeometry(0.27, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-      const pr = [];
+      const loaves = [], bits = [];
       for (let k = 0; k < 5; k++) {
         const x = -1.6 + k * 0.8, z = 4.5;
-        B.cyl(x, z, 0.3, 0.94, 0.96, gold, null, 24);
-        const b = new THREE.Mesh(bell, glass(0.22)); b.position.set(x, 0.96, z); b.scale.y = 1.4; B.group.add(b);
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), gold); knob.position.set(x, 1.34, z); B.group.add(knob);
-        for (let lv = 0; lv < 3; lv++) for (let q = 0; q < (3 - lv) * 3; q++) {
-          const a = (q / ((3 - lv) * 3)) * Math.PI * 2, r = (2 - lv) * 0.06;
-          pr.push({ x: x + Math.cos(a) * r, y: 1.0 + lv * 0.055, z: z + Math.sin(a) * r, sx: 0.03, sy: 0.026, sz: 0.03, c: k % 2 ? 0xd81b60 : 0xec407a });
+        B.cyl(x, z, 0.26, 0.94, 0.96, brass, null, 24);
+        for (let q = 0; q < (k % 2 ? 2 : 3); q++) {
+          const lx = x + (q - 1) * 0.12, ly = 1.04 + (q === 1 && k % 2 === 0 ? 0.1 : 0), lz = z + (q % 2 ? 0.08 : -0.06);
+          loaves.push({ x: lx, y: ly, z: lz, sx: 0.12, sy: 0.08, sz: 0.12, c: 0xc98a3c });
+          for (let b = 0; b < 9; b++) {
+            const a = b * 2.4, r = 0.03 + (b % 3) * 0.03;
+            bits.push({ x: lx + Math.cos(a) * r, y: ly + 0.06 - (b % 3) * 0.012, z: lz + Math.sin(a) * r, sx: 0.016, sy: 0.012, sz: 0.016, c: b % 2 ? 0xd81b60 : 0xec407a });
+          }
         }
       }
-      inst(B, pastryGeos().ball, pr, { rough: 0.2 });
-      B.act({ x: 0, z: 2.75, r: 0.9, label: 'Goûter une praline Sucrerouge (dégustation)', act: (s) => { s.heal(1); s.game.hud.toast(rand.pick(SR_TASTE)); } });
+      inst(B, pastryGeos().ball, loaves, { rough: 0.6 });
+      inst(B, pastryGeos().ball, bits, { rough: 0.3 });
+      B.act({ x: 0, z: 2.75, r: 0.9, label: 'Goûter (dégustation)', act: (s) => { s.heal(2); s.game.hud.toast(rand.pick(PRALUS_TASTE)); } });
 
-      // -- Counter, cashier, guard.
-      B.box(-4, 7.1, 4, 7.9, 0, 1.0, black, null);
-      B.box(-4.03, 7.07, 4.03, 7.93, 1.0, 1.05, B.mat(0xf4f1ec, { roughness: 0.1 }), null, false);
-      B.box(-4, 7.08, 4, 7.12, 0.1, 0.95, gold, null, false);
+      // -- Counter, shop assistant, guard.
+      B.box(-4, 7.1, 4, 7.9, 0, 1.0, choc, null);
+      B.box(-4.03, 7.07, 4.03, 7.93, 1.0, 1.05, cream, null, false);
+      B.box(-4, 7.08, 4, 7.12, 0.1, 0.95, brass, null, false);
       B.solid(-4, 7, 4, 8);
       for (let k = 0; k < 6; k++) {
-        const box = propGroup(B, -3.4 + k * 0.5, 1.05, 7.45, 0.1 * k, 0.05, (add) => { add(new THREE.BoxGeometry(0.3, 0.1, 0.22), k % 2 ? pink : black, 0, 0.05, 0); add(new THREE.BoxGeometry(0.31, 0.02, 0.05), gold, 0, 0.1, 0); });
+        const box = propGroup(B, -3.4 + k * 0.5, 1.05, 7.45, 0.1 * k, 0.05, (add) => { add(new THREE.BoxGeometry(0.3, 0.1, 0.22), k % 2 ? cream : choc, 0, 0.05, 0); add(new THREE.BoxGeometry(0.31, 0.02, 0.05), pink, 0, 0.1, 0); });
         B.group.add(box);
       }
       const till = B.till({ x: 2.6, z: 7.5, cash: [500, 1200] });
-      B.npc('cashier', 1.6, 8.5, Math.PI, { name: 'Bérénice, la vendeuse', till, outfit: { female: true, hairStyle: 'bun', hair: 0x2b1d14, top: 0x111111, jacket: 0xad1457, bottom: 0x111111, legs: 'skirt', hat: null, bag: null } });
+      B.npc('cashier', 1.6, 8.5, Math.PI, { name: 'La vendeuse', till, outfit: { female: true, hairStyle: 'bun', hair: 0x2b1d14, top: 0xf5efe6, jacket: 0x3b2417, bottom: 0x2b1d14, legs: 'skirt', hat: null, bag: null } });
       B.npc('guard', -5.2, 1.6, Math.PI / 2, { name: 'Le vigile', outfit: { top: 0x111111, jacket: 0x111111, bottom: 0x111111, hat: null, hairStyle: 'buzz', build: 1.12 } });
-      B.npc('customer', 3.5, 3.0, -0.5, { outfit: { female: true, jacket: 0xf5f5f5, bag: 0xc9a227 } });
+      B.npc('customer', 3.5, 3.0, -0.5, { outfit: { female: true, jacket: 0x5d4037, bag: 0x2b1810 } });
       B.npc('customer', -3.2, 5.8, 0.4);
       for (const [x, z] of [[-3.5, 2.5], [3.5, 5.6], [-4.5, 6.2], [4.2, 2.2], [0, 6.4]]) B.spot(x, z);
-      B.act({ x: -1.0, z: 6.5, r: 0.8, label: 'Acheter (ballotins, coffrets)', act: (s) => menu(s, 'Maison Sucrerouge', 'Pralines de luxe. Le prix, c’est pour l’emballage.', SR_MENU, 'Bérénice') });
+      B.act({ x: -1.0, z: 6.5, r: 0.8, label: 'Acheter (Praluline, pralines roses, chocolats)', act: (s) => menu(s, 'Pralus', 'Pâtissier chocolatier depuis 1948.', PRALUS_MENU, 'La vendeuse') });
+      B.act({ x: -3.2, z: 6.5, r: 0.8, label: 'Rafler les ballotins du comptoir', act: (s) => {
+        const g = s.game;
+        if (s.flags.pralusCounterAt && g.time - s.flags.pralusCounterAt < 240) { g.hud.toast('Le comptoir est vide : la vendeuse a tout rangé.'); return; }
+        s.doAction('Vous glissez des boîtes sous votre veste…', 1.8, () => {
+          s.flags.pralusCounterAt = g.time;
+          g.stock.add(4);
+          if (s.watched()) { g.hud.toast(`La vendeuse : « Au voleur ! » Vous filez avec 4 boîtes (stock : ${g.stock.count}).`); s.alarm(1, 'vol'); wantedAt(s, 1); }
+          else g.hud.toast(`Personne n’a rien vu : 4 boîtes de pralines de plus à revendre (stock : ${g.stock.count}).`);
+        }, { anim: 'work', heading: 0 });
+      } });
 
-      // -- The "Privé" partition.
-      B.wallX(9, -W / 2, W / 2, black, [[5, 6]]);
-      sign(B, 5.5, 2.62, 9.37, 0.9, 0.26, Math.PI, 'PRIVÉ', '#111', '#c9a227');
-      for (const x of [5.03, 5.97]) B.box(x - 0.03, 9.36, x + 0.03, 9.64, 0, 2.5, gold, null, false);
-      B.box(5, 9.36, 6, 9.64, 2.47, 2.53, gold, null, false);
-      B.plane(0, 2.8, 9.37, 3.4, 0.85, Math.PI, glowMat(neonTexture('Sucrerouge', '#ff4fa3'), 1.3));
+      // -- The stockroom partition.
+      B.wallX(9, -W / 2, W / 2, choc, [[5, 6]]);
+      sign(B, 5.5, 2.62, 9.37, 1.2, 0.26, Math.PI, 'RÉSERVE', '#2b1810', '#f3ead8');
+      for (const x of [5.03, 5.97]) B.box(x - 0.03, 9.36, x + 0.03, 9.64, 0, 2.5, brass, null, false);
+      B.box(5, 9.36, 6, 9.64, 2.47, 2.53, brass, null, false);
+      sign(B, 0, 2.8, 9.37, 3.4, 0.7, Math.PI, 'PRALUS', '#2b1810', '#f3ead8', 'bold 30px Georgia, serif');
 
-      // -- Office: security desk, stock, Madame's desk, the recipe, the safe.
-      B.box(-7.95, 10.2, -7.05, 12.6, 0.72, 0.76, black, null);
-      B.box(-7.9, 10.3, -7.1, 10.4, 0, 0.72, black, null, false);
-      B.box(-7.9, 12.4, -7.1, 12.5, 0, 0.72, black, null, false);
+      // -- Stockroom: security desk, cartons, the manager's desk, the safe.
+      B.box(-7.95, 10.2, -7.05, 12.6, 0.72, 0.76, choc, null);
+      B.box(-7.9, 10.3, -7.1, 10.4, 0, 0.72, choc, null, false);
+      B.box(-7.9, 12.4, -7.1, 12.5, 0, 0.72, choc, null, false);
       B.solid(-8, 10, -7, 13);
       B.box(-7.98, 10.3, -7.92, 12.5, 0.9, 2.1, B.mat(0x0a0a0a), null, false);
       B.cctv = screenPlane(B, -7.9, 1.5, 11.4, 2.0, 1.1, Math.PI / 2, 512, 288, 0.95);
       B.cctvT = 0;
       chair(B, -6.5, 11.4, 0x111111, 0);
-      B.act({ x: -6.3, z: 12.1, r: 0.8, label: (s) => (s.current.B.camerasDown ? 'Les caméras sont coupées' : 'Couper les caméras de surveillance'), act: (s) => srCameras(s, B) });
-      // Stock of pralines (some with Tatie's labels on them).
+      B.act({ x: -6.3, z: 12.1, r: 0.8, label: (s) => (s.current.B.camerasDown ? 'Les caméras sont coupées' : 'Couper les caméras de surveillance'), act: (s) => pralusCameras(s, B) });
       const crates = [];
-      for (let k = 0; k < 18; k++) crates.push({ x: -7.5 + (k % 3) * 0.75, y: 0.22 + Math.floor(k / 9) * 0.45, z: 13.8 + (Math.floor(k / 3) % 3) * 0.7, sx: 0.66, sy: 0.42, sz: 0.6, c: [0xad1457, 0xf8bbd0, 0xd7a86e][k % 3] });
+      for (let k = 0; k < 18; k++) crates.push({ x: -7.5 + (k % 3) * 0.75, y: 0.22 + Math.floor(k / 9) * 0.45, z: 13.8 + (Math.floor(k / 3) % 3) * 0.7, sx: 0.66, sy: 0.42, sz: 0.6, c: [0xb98a5a, 0xc89d6e, 0xf3ead8][k % 3] });
       inst(B, pastryGeos().box, crates, { rough: 0.8 });
       B.solid(-8, 13, -5, 16);
-      B.act({ x: -4.4, z: 14.5, r: 0.85, label: 'Fouiller les cartons de pralines', act: (s) => {
+      B.act({ x: -4.4, z: 14.5, r: 0.85, label: 'Rafler des cartons de pralines', act: (s) => {
         const g = s.game;
-        if (srSpotted(s, B)) return;
-        if (s.flags.srCratesAt && g.time - s.flags.srCratesAt < 300) { g.hud.toast('Vous avez déjà vidé les cartons intéressants.'); return; }
-        s.doAction('Vous ouvrez les cartons…', 2.5, () => {
-          s.flags.srCratesAt = g.time;
-          g.addMoney(90);
-          g.hud.toast('Des ballotins étiquetés « Tatie Rose » ! Volés, évidemment. Vous en revendez au coin de la rue : +90 €.');
+        if (pralusSpotted(s, B)) return;
+        if (s.flags.pralusCratesAt && g.time - s.flags.pralusCratesAt < 300) { g.hud.toast('Vous avez déjà pris ce que vous pouviez porter.'); return; }
+        s.doAction('Vous chargez les cartons…', 2.5, () => {
+          s.flags.pralusCratesAt = g.time;
+          g.stock.add(10);
+          g.hud.toast(`Deux cartons de pralines roses et de Pralulines : 10 boîtes pour Lulu (stock : ${g.stock.count}).`);
         }, { anim: 'crouch', heading: -Math.PI / 2 });
       } });
-      // Madame's desk.
+      // The manager's desk.
       const wood = B.mat(0x2a1a14, { roughness: 0.35 });
       B.box(-1.8, 12.6, 1.8, 13.5, 0.74, 0.8, wood, null);
-      for (const x of [-1.7, 1.7]) B.box(x - 0.06, 12.65, x + 0.06, 13.45, 0, 0.74, gold, null, false);
+      for (const x of [-1.7, 1.7]) B.box(x - 0.06, 12.65, x + 0.06, 13.45, 0, 0.74, choc, null, false);
       B.solid(-2, 12, 2, 14);
       laptop(B, 0, 13.0, Math.PI, 0.8);
-      B.box(-1.4, 12.9, -1.1, 13.2, 0.8, 0.86, gold, null, false);
-      const throne = propGroup(B, 0, 0, 14.25, 0, 0, (add) => {
-        add(new THREE.BoxGeometry(0.8, 0.5, 0.7), velvet, 0, 0.25, 0);
-        add(new THREE.BoxGeometry(0.8, 1.1, 0.14), velvet, 0, 0.8, 0.3);
-        for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.25, 0.7), gold, sx * 0.42, 0.6, 0);
+      const seat = propGroup(B, 0, 0, 14.25, 0, 0, (add) => {
+        add(new THREE.BoxGeometry(0.6, 0.1, 0.6), B.mat(0x111111), 0, 0.48, 0);
+        add(new THREE.BoxGeometry(0.6, 0.7, 0.08), B.mat(0x111111), 0, 0.9, 0.28);
+        add(new THREE.CylinderGeometry(0.04, 0.04, 0.45, 8), B.mat(0x555555, { metalness: 0.6 }), 0, 0.22, 0);
       });
-      B.group.add(throne);
-      B.act({ x: 0, z: 11.8, r: 0.9, label: 'Lire les mails de Mme Sucrerouge', act: (s) => {
+      B.group.add(seat);
+      B.act({ x: 0, z: 11.8, r: 0.9, label: 'Lire les mails de la responsable', act: (s) => {
         const g = s.game;
-        if (srSpotted(s, B)) return;
+        if (pralusSpotted(s, B)) return;
         s.doAction('Vous fouillez la messagerie…', 2, () => {
-          B.mail = ((B.mail ?? -1) + 1) % SR_MAILS.length;
-          g.hud.toast(SR_MAILS[B.mail]);
-          if (B.mail === 3 && g.phone && !s.flags.srMailText) { s.flags.srMailText = true; g.phone.text('Tatie Rose', 'Le commissaire est payé par les Sucrerouge ?! Je m’en doutais. Garde ça pour toi, mon chéri.'); }
+          B.mail = ((B.mail ?? -1) + 1) % PRALUS_MAILS.length;
+          g.hud.toast(PRALUS_MAILS[B.mail]);
+          if (B.mail === 0 && g.phone && !s.flags.pralusMailText) { s.flags.pralusMailText = true; g.phone.text('Lulu', 'Un fourgon blindé, jeudi 15 h ? Note bien ça. On en reparlera.'); }
         }, { anim: 'work', heading: Math.PI });
       } });
-      // The recipe page under glass.
-      B.plane(-3, 1.8, 15.94, 0.62, 0.82, Math.PI, gold);
+      // A Praluline poster.
+      B.plane(-3, 1.8, 15.94, 0.62, 0.82, Math.PI, choc);
       B.plane(-3, 1.8, 15.93, 0.52, 0.72, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(128, 176, (c, w, h) => {
-        c.fillStyle = '#f3e7c9'; c.fillRect(0, 0, w, h);
-        c.fillStyle = '#5d4037'; c.font = 'italic 11px Georgia, serif';
-        ['Pralines roses', '(Tatie Rose, 1962)', '', 'amandes de Valence', 'sucre cuit au cuivre', 'une pointe de carmin', 'enrober deux fois', '…'].forEach((l, i) => c.fillText(l, 10, 22 + i * 18));
-        c.strokeStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.moveTo(w - 4, 0); for (let y = 0; y < h; y += 8) c.lineTo(w - 4 - (y % 16 ? 4 : 0), y); c.stroke();
+        c.fillStyle = '#f3ead8'; c.fillRect(0, 0, w, h);
+        c.fillStyle = '#c98a3c'; c.beginPath(); c.ellipse(w / 2, 86, 40, 28, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#d81b60'; for (let k = 0; k < 14; k++) { c.beginPath(); c.arc(w / 2 - 30 + (k * 23) % 60, 72 + (k * 13) % 28, 4, 0, Math.PI * 2); c.fill(); }
+        c.fillStyle = '#2b1810'; c.font = 'bold 15px Georgia, serif'; c.textAlign = 'center'; c.fillText('PRALULINE', w / 2, 30); c.font = 'italic 11px Georgia, serif'; c.fillText('depuis 1955', w / 2, 140);
       }), roughness: 0.8 }));
-      B.act({ x: -3, z: 15.0, r: 0.75, label: 'Photographier la page volée de la recette', act: (s) => {
-        const g = s.game;
-        if (srSpotted(s, B)) return;
-        s.doAction('Clic !', 1.4, () => {
-          if (!s.flags.srRecipe) {
-            s.flags.srRecipe = true;
-            g.addMoney(250);
-            g.hud.toast('La page de Tatie, encadrée comme un trophée ! Vous l’envoyez à Tatie : elle vous vire 250 € « pour le courage ».');
-            if (g.phone) g.phone.text('Tatie Rose', 'Mon écriture ! Ma page ! Ces voleurs l’ont encadrée ?! Merci mon chéri, je t’ai fait un virement.');
-          } else g.hud.toast('Encore une photo de la recette. Tatie a déjà la sienne.');
-        }, { anim: 'photo', heading: Math.PI, sound: () => g.audio.click() });
-      } });
       // The safe.
       B.box(5.3, 15.05, 7.7, 15.95, 0, 2.1, B.mat(0x4a5058, { metalness: 0.45, roughness: 0.4 }), null);
       B.solid(5, 15, 8, 16);
-      inst(B, pastryGeos().box, Array.from({ length: 12 }, (_, k) => ({ x: 5.8 + (k % 4) * 0.42, y: 0.45 + Math.floor(k / 4) * 0.5, z: 15.4, sx: 0.36, sy: 0.14, sz: 0.4, c: k % 3 ? 0xf8bbd0 : 0xc9a227 })), { rough: 0.4, metal: 0.3 });
+      inst(B, pastryGeos().box, Array.from({ length: 12 }, (_, k) => ({ x: 5.8 + (k % 4) * 0.42, y: 0.45 + Math.floor(k / 4) * 0.5, z: 15.4, sx: 0.36, sy: 0.14, sz: 0.4, c: k % 3 ? 0x8bc34a : 0xd7a86e })), { rough: 0.4, metal: 0.3 });
       B.safeDoor = new THREE.Group();
       B.safeDoor.position.set(5.4, 0, 15.0);
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.95, 0.14), B.mat(0x6b737c, { metalness: 0.45, roughness: 0.35 }));
       leaf.position.set(1.1, 1.05, -0.07); leaf.castShadow = true; B.safeDoor.add(leaf);
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 8, 24), gold);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 8, 24), brass);
       wheel.position.set(1.1, 1.05, -0.16); B.safeDoor.add(wheel);
-      for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), gold); sp.rotation.z = (k / 3) * Math.PI; sp.position.copy(wheel.position); B.safeDoor.add(sp); }
+      for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), brass); sp.rotation.z = (k / 3) * Math.PI; sp.position.copy(wheel.position); B.safeDoor.add(sp); }
       const dialM = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 20), B.mat(0x111111, { metalness: 0.6 }));
       dialM.rotation.x = Math.PI / 2; dialM.position.set(1.7, 1.25, -0.16); B.safeDoor.add(dialM);
       B.group.add(B.safeDoor);
       B.safeOpen = false;
       B.act({ x: 6.5, z: 14.2, r: 0.85, label: (s) => (s.current.B.safeOpen ? 'Le coffre-fort (vide)' : 'Percer le coffre-fort'), act: (s) => crackSafe(s, B) });
-      // A pink velvet sofa, a painting, the neon logo.
-      B.box(7.2, 10.5, 7.98, 13.0, 0, 0.45, velvet, null);
-      B.box(7.7, 10.5, 7.98, 13.0, 0.45, 1.0, velvet, null, false);
+      // Staff corner: a leather bench and a painting.
+      B.box(7.2, 10.5, 7.98, 13.0, 0, 0.45, leather, null);
+      B.box(7.7, 10.5, 7.98, 13.0, 0.45, 1.0, leather, null, false);
       B.solid(7, 10, 8, 13);
       painting(B, 7.96, 2.4, 11.7, 1.4, 1.0, -Math.PI / 2, 7);
-      B.plane(2.6, 2.6, 15.93, 2.4, 0.6, Math.PI, glowMat(neonTexture('Madame', '#ff4fa3'), 1.2));
-      hplane(B, 0, 0.006, 13.2, 5, 3.4, new THREE.MeshStandardMaterial({ map: canvasTex(128, 96, (c, w, h) => { c.fillStyle = '#5c0a2e'; c.fillRect(0, 0, w, h); c.strokeStyle = '#c9a227'; c.lineWidth = 4; c.strokeRect(6, 6, w - 12, h - 12); }), roughness: 1 }));
 
-      B.light(0, 3.6, 0xffe2ee, 34);
+      B.light(0, 3.6, 0xffe9cf, 34);
       B.light(0, 7.2, 0xfff0e0, 22);
-      B.light(0, 13, 0xffd6e6, 36);
+      B.light(0, 13, 0xfff6e8, 30);
       void sys;
     },
   };
@@ -483,7 +463,7 @@ function consult(s, B) {
     back();
     pl.health = 100; g.cam.drunk = 0;
     g.hud.toast(rand.pick([
-      'Diagnostic : trop de courses-poursuites. Ordonnance : des tartes de Tatie (santé pleine).',
+      'Diagnostic : trop de courses-poursuites. Ordonnance : du repos, et changer de métier (santé pleine).',
       '« Dites 33. » Vous dites 33. Santé pleine, et une sucette en prime.',
       '« Évitez les balles, c’est mauvais pour la santé. » Santé pleine.',
     ]));
@@ -681,8 +661,8 @@ function hopital() {
       B.act({ x: 4.6, z: 16.0, r: 0.9, label: 'Se reposer dans le lit libre', act: (s) => restBed(s) });
       B.act({ x: 4.6, z: 11.9, r: 0.8, label: 'Parler au patient', act: (s) => s.game.hud.toast(rand.pick([
         'Le patient : « Renversé par une voiture rose… Elle roulait sur le trottoir ! » Il vous regarde bizarrement.',
-        'Le patient : « Les pralines Sucrerouge… trois d’un coup… plus jamais. »',
-        'Le patient ronfle. Sur sa table de nuit, une boîte de pralines Tatie Rose.',
+        'Le patient : « Le convoyeur de fonds ? C’est moi. Ils ont fait sauter le fourgon. Pour des pralines ! »',
+        'Le patient ronfle. Sur sa table de nuit, une Praluline entamée.',
       ])) });
       B.box(2.6, 16.1, 3.4, 16.9, 0, 0.45, B.mat(0x1565c0, { roughness: 0.6 }), null);
       B.box(2.6, 16.75, 3.4, 16.9, 0.45, 1.15, B.mat(0x1565c0, { roughness: 0.6 }), null, false);
@@ -858,14 +838,14 @@ function commissariat() {
         const g = s.game;
         if (g.police.wanted > 0) { surrender(s, B); return; }
         g.hud.shop('Accueil du commissariat', 'L’agent Dupuis tape avec deux doigts.', [
-          { label: 'Porter plainte contre les Sucrerouge', price: 0, action: () => {
+          { label: 'Porter plainte pour un vol de pralines', price: 0, action: () => {
             g.hud.closeShop();
-            g.hud.toast('« Vol de pralines à l’échelle de la ville ? » L’agent soupire. « Plainte n° 4 812. Elle rejoindra les autres. »');
+            g.hud.toast('« Encore des pralines ? Ça fait la cinquième boutique cette semaine. » L’agent ne lève pas les yeux. « Plainte n° 4 812. »');
             if (!s.flags.plainteAt || g.time - s.flags.plainteAt > 300) { s.flags.plainteAt = g.time; setTimeout(() => { if (s.current) revealPralines(s, 1, 'La carte des signalements'); }, 1800); }
             return true;
           } },
           { label: 'Récupérer vos armes saisies', price: 300, action: () => { g.hud.closeShop(); evidence(s, B, false); return true; } },
-          { label: 'Demander le chemin de la Maison Sucrerouge', price: 0, action: () => { g.hud.closeShop(); const p = g.world.pois.sucrerouge; if (p) { g.hud.waypoint = { x: p.x, z: p.z }; } g.hud.toast('L’agent pointe la carte : « Vers Bellecour. » Point placé sur votre GPS.'); return true; } },
+          { label: 'Demander le chemin de la boutique Pralus', price: 0, action: () => { g.hud.closeShop(); const p = g.world.pois.pralus; if (p) { g.hud.waypoint = { x: p.x, z: p.z }; } g.hud.toast('L’agent vous dévisage : « 32 rue de Brest. Pourquoi ? » Point placé sur votre GPS.'); return true; } },
         ]);
       } });
 
@@ -877,8 +857,8 @@ function commissariat() {
       B.npc('customer', -7.6, 3.9, Math.PI / 2, { sit: true, outfit: { female: true, jacket: 0xf48fb1 } });
       B.act({ x: -6.6, z: 2.9, r: 0.8, label: 'Discuter avec les gens qui attendent', act: (s) => s.game.hud.toast(rand.pick([
         'Une dame : « On m’a volé mon vélo. Et mes pralines. Les pralines, surtout. »',
-        'Un monsieur menotté : « J’ai rien fait, j’étais juste rose de colère ! »',
-        'Une dame : « Paraît que les Sucrerouge arrosent le commissaire… »',
+        'Un monsieur menotté : « J’ai rien fait. Demandez à mon avocat. »',
+        'Une dame : « Paraît que des policiers touchent de l’argent d’un certain Baron… »',
       ])) });
       B.board = screenPlane(B, W / 2 - 0.05, 1.9, 3.0, 2.4, 1.15, -Math.PI / 2, 512, 240, 0.15);
       B.act({ x: 6.5, z: 3.0, r: 0.9, label: 'Lire les avis de recherche', act: (s) => {
@@ -913,15 +893,15 @@ function commissariat() {
       B.box(-5.1, 11, -4.9, D, 0, H, wallM, null, false);
       B.solid(-8, 11, -2, D);
       for (const x0 of [-7.9, -4.9]) { B.box(x0, 14.8, x0 + 2.8, 15.4, 0.42, 0.48, grey, null); B.box(x0 + 1.9, 12, x0 + 2.6, 12.6, 0, 0.4, B.mat(0xeeeeee), null, false); }
-      B.npc('customer', -6.5, 15.0, Math.PI, { sit: true, name: 'Gnafron', outfit: { beard: true, hairStyle: 'curly', jacket: 0x5d4037, top: 0x8d6e63, hat: 0x3e2723 } });
+      B.npc('customer', -6.5, 15.0, Math.PI, { sit: true, name: 'Le détenu', outfit: { beard: true, hairStyle: 'curly', jacket: 0x5d4037, top: 0x8d6e63, hat: 0x3e2723 } });
       B.act({ x: -6.5, z: 10.3, r: 0.9, label: 'Parler au prisonnier', act: (s) => {
         const g = s.game;
         g.hud.toast(rand.pick([
-          'Gnafron : « Ivresse sur la voie publique ? Moi ? J’étais juste… joyeux. »',
-          'Gnafron : « Les Sucrerouge ? Leur entrepôt du quai est plein de caisses roses. Je dis ça, je dis rien. »',
-          'Gnafron : « Glisse-moi un beignet et je te dis où j’ai vu une praline rose. »',
+          'Le détenu : « Recel ? Moi ? Je vendais des chocolats sur le marché. Avec facture. Presque. »',
+          'Le détenu : « Le Baron ? Ses camionnettes vertes déchargent à l’entrepôt du quai. Je dis ça, je dis rien. »',
+          'Le détenu : « Glisse-moi une cigarette et je te dis où mon équipe a planqué un sachet en 2009. »',
         ]));
-        if (!s.flags.gnafronAt || g.time - s.flags.gnafronAt > 360) { s.flags.gnafronAt = g.time; setTimeout(() => { if (s.current) revealPralines(s, 1, 'Gnafron'); }, 2200); }
+        if (!s.flags.detenuAt || g.time - s.flags.detenuAt > 360) { s.flags.detenuAt = g.time; setTimeout(() => { if (s.current) revealPralines(s, 1, 'Le détenu'); }, 2200); }
       } });
       // Inspectors' desk, files, mugshot wall.
       B.box(-0.9, 12.6, 0.9, 13.4, 0.72, 0.76, B.mat(0x795548), null);
@@ -932,9 +912,9 @@ function commissariat() {
         const g = s.game;
         if (s.watched()) { g.hud.toast('« Vous cherchez quelque chose ? » Vous faites semblant de lire l’heure.'); return; }
         s.doAction('Vous feuilletez les dossiers…', 2.5, () => g.hud.toast(rand.pick([
-          'Dossier « SUCREROUGE » : 4 811 plaintes, toutes classées sans suite. Un chèque rose est agrafé dessus.',
+          'Dossier « LE BARON » : 31 plaintes, toutes classées sans suite. Le nom du commissaire de la brigade du Rhône est au bas de chaque page.',
           'Dossier « CHEMISE BLEUE » : « suspect insaisissable, aime les traboules ». Flatteur.',
-          'Rapport : « fourgon blindé Sucrerouge, escorte refusée par Madame elle-même ». Intéressant…',
+          'Rapport : « braquage Pralus, rue de Brest : un homme seul, armé, chemise bleue ». Il serait temps d’en changer.',
         ])), { anim: 'work', heading: 0 });
       } });
       B.plane(0, 1.4, D - 0.04, 1.6, 2.2, Math.PI, new THREE.MeshStandardMaterial({ map: canvasTex(160, 220, (c, w, h) => {
@@ -1156,7 +1136,7 @@ function cageGate(s, B) {
     B.gateOpen = true;
     B.grid.fillRect(B.ox + 5, B.oz + 14, B.ox + 7, B.oz + 15, T.OPEN);
     g.audio.click();
-    g.hud.toast('Clic. La grille de la cage Sucrerouge s’ouvre en grinçant.');
+    g.hud.toast('Clic. La grille de la cage du Baron s’ouvre en grinçant.');
   }, { anim: 'crouch', heading: 0 });
 }
 
@@ -1171,30 +1151,31 @@ function stealCrate(s, B) {
   const g = s.game;
   if (B.crates <= 0) { g.hud.toast('Il ne reste que des caisses vides et du papier bulle.'); return; }
   if (s.watched()) { srAlarm(s, 'Le vigile : « Au voleur ! » Il fonce sur vous.'); return; }
-  s.doAction('Vous ouvrez une caisse rose…', 2.2, () => {
+  s.doAction('Vous ouvrez une caisse du Baron…', 2.2, () => {
     B.crates--;
     B.crateMesh.count = Math.max(0, B.crateMesh.count - 4);
-    g.addMoney(70);
+    g.stock.add(3);
     g.hud.toast(rand.pick([
-      'Douze ballotins étiquetés « Tatie Rose » ! Vous les revendez en douce : +70 €.',
-      'Des pralines volées par cartons entiers. Tatie va être furieuse (et ravie) : +70 €.',
-      'Sous le papier bulle, des boîtes « Pâtisserie Tatie Rose » maquillées en Sucrerouge : +70 €.',
-    ]));
+      'Des vraies, encore dans leurs boîtes : le Baron les a volées à un de vos acheteurs. 3 boîtes pour Lulu.',
+      'Sous des fausses pralines au colorant, trois boîtes authentiques. Vous les gardez pour Lulu.',
+      'Des pralines roses par cartons entiers. Vous en chargez trois boîtes.',
+    ]) + ` (stock : ${g.stock.count})`);
     if (s.watched()) srAlarm(s, 'Pris la main dans la caisse ! Le vigile arrive.');
   }, { anim: 'crouch', heading: Math.PI / 2 });
 }
 
 function goldCrate(s, B) {
   const g = s.game;
-  if (B.goldOpen) { g.hud.toast('La caisse dorée est vide, à part un écrin de velours marqué « Praline d’Or ».'); return; }
+  if (B.goldOpen) { g.hud.toast('La caisse est vide : vous avez déjà pris le plan et les bouteilles.'); return; }
   s.doMeter('Pied-de-biche sous le couvercle…', 0.9, [0.45, 0.6], (res) => {
     if (res !== 'parfait') { g.audio.beep(); g.hud.toast('Le pied-de-biche glisse. Ça fait un boucan de tous les diables.'); if (s.watched()) srAlarm(s, 'Le vigile a entendu !'); return; }
     B.goldOpen = true;
     g.audio.click();
-    g.hud.toast('Dans la caisse : un écrin vide « Praline d’Or » et le plan de tournée du fourgon blindé, annoté par Madame.');
+    g.hud.toast('Dans la caisse : six bouteilles de champagne volées et le plan de tournée du fourgon blindé, annoté au feutre vert. Le Baron le guette aussi.');
     if (!s.flags.goldPlan) {
       s.flags.goldPlan = true;
-      if (g.phone) g.phone.text('Tatie Rose', 'La Praline d’Or voyage dans le fourgon blindé ?! Garde ce plan précieusement, mon chéri. On va en avoir besoin.');
+      g.addMoney(240);
+      if (g.phone) g.phone.text('Lulu', 'Le Baron s’intéresse au fourgon ? Il faudra passer avant lui. Et le champagne, je te le reprends : 240 €, c’est viré.');
       setTimeout(() => { if (s.current) revealPralines(s, 2, 'Le plan de tournée'); }, 1600);
     }
   }, { anim: 'crouch', heading: Math.PI / 2 });
@@ -1209,12 +1190,12 @@ function stealVan(s, B) {
     s.flags.vanAt = g.time;
     B.van.visible = false;
     s.leave(true);
-    const v = g.phone && g.phone.spawnNear('utilitaire', 0xad1457);
+    const v = g.phone && g.phone.spawnNear('utilitaire', BARON_GREEN);
     if (v) {
       g.player.enterVehicle(v);
     }
     g.police.setWanted(Math.max(g.police.wanted, 2), g.player.x, g.player.z);
-    g.hud.toast('Vous défoncez la sortie du quai au volant du fourgon Sucrerouge ! Semez la police.');
+    g.hud.toast('Vous défoncez la sortie du quai au volant de la camionnette du Baron ! Semez la police.');
   }, { anim: 'work', heading: Math.PI / 2 });
 }
 
@@ -1222,7 +1203,7 @@ function entrepot() {
   return {
     id: 'entrepot', brand: 'entrepot', size: [22, 24], height: 7,
     street: { poi: 'entrepot', facade: 'warehouse', width: 6 },
-    welcome: 'racks de palettes, chariot élévateur, et au fond la cage grillagée des Sucrerouge. Le disjoncteur est près de l’entrée.',
+    welcome: 'racks de palettes, chariot élévateur, et au fond la cage grillagée où le Baron stocke sa marchandise. Le disjoncteur est près de l’entrée.',
     onEnter(s) {
       const B = s.current.B, g = s.game;
       B.gateOpen = false;
@@ -1332,9 +1313,9 @@ function entrepot() {
         if (s.watched()) { g.hud.toast('Dédé : « Touche pas au registre, toi. »'); return; }
         s.doAction('Vous feuilletez le registre…', 2.2, () => {
           g.hud.toast(rand.pick([
-            '« Lundi : 40 caisses de pralines, destinataire Sucrerouge. Expéditeur : rayé. » Évidemment.',
-            '« Mardi : une caisse dorée, NE PAS OUVRIR, à garder dans la cage jusqu’au passage du fourgon. »',
-            '« Mercredi : livraison pour Tatie Rose ANNULÉE sur ordre de Mme S. » Les salauds.',
+            '« Lundi : 40 cartons de pralines, Roanne → boutiques de Lyon. Déchargement 6 h. » Bon à savoir.',
+            '« Mardi : une caisse scellée, NE PAS OUVRIR, à garder dans la cage. Signé : A. C. » Le Baron.',
+            '« Mercredi : 12 cartons « confiserie », destinataire une société au nom illisible. » Les fausses pralines du Baron.',
           ]));
           if (!s.flags.registreAt || g.time - s.flags.registreAt > 300) { s.flags.registreAt = g.time; setTimeout(() => { if (s.current) revealPralines(s, 1, 'Le registre'); }, 1500); }
         }, { anim: 'work', heading: -Math.PI / 2 });
@@ -1407,7 +1388,7 @@ function entrepot() {
       B.solid(2, 9, 5, 11);
       B.act({ x: 5.4, z: 10.2, r: 0.9, label: 'Conduire le chariot élévateur (ranger des palettes)', act: (s) => forkJob(s, B) });
 
-      // -- The Sucrerouge cage (back right).
+      // -- The Baron's cage (back right).
       const mesh = canvasTex(64, 64, (c, w, h) => { c.clearRect(0, 0, w, h); c.strokeStyle = '#9e9e9e'; c.lineWidth = 7; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke(); });
       mesh.wrapS = mesh.wrapT = THREE.RepeatWrapping;
       const cageM = new THREE.MeshStandardMaterial({ map: repeatTex(mesh, 60, 30), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.6 });
@@ -1426,25 +1407,25 @@ function entrepot() {
       const lock = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.06), B.mat(0xfbc02d, { metalness: 0.7 })); lock.position.set(1.9, 1.1, -0.06); B.gate.add(lock);
       B.group.add(B.gate);
       B.solid(5, 14, 7, 15);
-      sign(B, 8.2, 3.6, 14.37, 3.2, 0.5, Math.PI, 'SUCREROUGE · ACCÈS INTERDIT', '#ad1457', '#fff');
+      sign(B, 8.2, 3.6, 14.37, 3.2, 0.5, Math.PI, 'PRIVÉ · ACCÈS INTERDIT', '#1f3d2b', '#fff');
       B.act({ x: 6.6, z: 13.3, r: 0.8, label: (s) => (s.current.B.gateOpen ? 'La grille de la cage est ouverte' : 'Crocheter le cadenas de la cage'), act: (s) => cageGate(s, B) });
-      // Pink crates on pallets, the gold crate.
+      // The Baron's crates on pallets, the sealed crate.
       const crates = [];
       for (let st = 0; st < 3; st++) {
-        for (let k = 0; k < 4; k++) crates.push({ x: 6.2 + st * 1.6, y: 0.35 + Math.floor(k / 2) * 0.55, z: 19.6 + (k % 2) * 0.6, sx: 1.1, sy: 0.5, sz: 0.55, c: k % 2 ? 0xe0559a : 0xad1457 });
+        for (let k = 0; k < 4; k++) crates.push({ x: 6.2 + st * 1.6, y: 0.35 + Math.floor(k / 2) * 0.55, z: 19.6 + (k % 2) * 0.6, sx: 1.1, sy: 0.5, sz: 0.55, c: k % 2 ? 0x2e5a3e : 0x1f3d2b });
       }
       inst(B, pastryGeos().box, Array.from({ length: 3 }, (_, st) => ({ x: 6.2 + st * 1.6, y: 0.07, z: 19.9, sx: 1.2, sy: 0.14, sz: 1.3, c: 0xb08850 })), { rough: 0.9 });
       B.crateMesh = inst(B, pastryGeos().box, crates, { rough: 0.7 });
       B.crateTotal = crates.length;
-      for (let st = 0; st < 3; st++) sign(B, 6.2 + st * 1.6, 0.95, 19.27, 0.9, 0.2, Math.PI, 'SUCREROUGE · FRAGILE', '#ad1457', '#fff');
+      for (let st = 0; st < 3; st++) sign(B, 6.2 + st * 1.6, 0.95, 19.27, 0.9, 0.2, Math.PI, 'FRAGILE · CONFISERIE', '#1f3d2b', '#fff');
       B.solid(5.5, 19, W / 2 - 0.5, 21);
-      const gold = B.mat(0xc9a227, { metalness: 0.8, roughness: 0.3 });
+      const gold = B.mat(0x5d4a36, { roughness: 0.8 });
       B.box(9.6, 15.4, 10.7, 16.4, 0, 0.8, gold, null);
       B.goldLid = B.box(9.6, 15.4, 10.7, 16.4, 0.8, 0.86, gold, null, false);
       B.solid(9, 15, 11, 17);
       sign(B, 9.58, 0.45, 15.9, 0.8, 0.18, -Math.PI / 2, 'NE PAS OUVRIR · Mme S.', '#111', '#c9a227');
-      B.act({ x: 6.5, z: 18.3, r: 0.9, label: 'Voler une caisse de pralines roses', cond: (s) => s.current.B.gateOpen, act: (s) => stealCrate(s, B) });
-      B.act({ x: 8.7, z: 15.9, r: 0.8, label: 'Ouvrir la caisse dorée (pied-de-biche)', cond: (s) => s.current.B.gateOpen, act: (s) => goldCrate(s, B) });
+      B.act({ x: 6.5, z: 18.3, r: 0.9, label: 'Voler une caisse de pralines', cond: (s) => s.current.B.gateOpen, act: (s) => stealCrate(s, B) });
+      B.act({ x: 8.7, z: 15.9, r: 0.8, label: 'Ouvrir la caisse scellée (pied-de-biche)', cond: (s) => s.current.B.gateOpen, act: (s) => goldCrate(s, B) });
       B.npc('guard', 1.8, 20.2, Math.PI / 2, { name: 'Le vigile', outfit: { top: 0x111111, jacket: 0x263238, bottom: 0x111111, hat: 0x111111, build: 1.15 } });
 
       // -- Loading docks (back wall): two shutters, the quay behind, the van.
@@ -1464,16 +1445,16 @@ function entrepot() {
       B.act({ x: -3.0, z: D - 1.0, r: 0.75, label: (s) => (s.current.B.dockOpen ? 'Fermer les rideaux du quai' : 'Ouvrir les rideaux du quai'), act: (s) => {
         B.dockOpen = !B.dockOpen;
         s.game.audio.noiseBurst(2.2, 600, 0.12);
-        s.game.hud.toast(B.dockOpen ? 'Les rideaux métalliques remontent en grinçant : le quai, le Rhône, une péniche chargée de caisses roses.' : 'Les rideaux redescendent.');
+        s.game.hud.toast(B.dockOpen ? 'Les rideaux métalliques remontent en grinçant : le quai, le Rhône, une péniche chargée de conteneurs.' : 'Les rideaux redescendent.');
       } });
-      const van = new Vehicle('utilitaire', 0, 0, 0, 0xad1457);
+      const van = new Vehicle('utilitaire', 0, 0, 0, BARON_GREEN);
       B.van = van.mesh;
       B.van.position.set(-6, 0, 19.3);
       B.van.rotation.y = Math.PI;
       B.group.add(B.van);
-      B.plane(-7.03, 1.5, 19.3, 3.0, 0.6, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(512, 102, (c, w, h) => { c.fillStyle = '#ad1457'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'italic bold 58px Georgia, serif'; c.textAlign = 'center'; c.fillText('Maison Sucrerouge', w / 2, 70); }), roughness: 0.5 }));
+      B.plane(-7.03, 1.5, 19.3, 3.0, 0.6, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: canvasTex(512, 102, (c, w, h) => { c.fillStyle = '#1f3d2b'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'bold 50px Georgia, serif'; c.textAlign = 'center'; c.fillText('Castagne Import-Export', w / 2, 66); }), roughness: 0.5 }));
       B.solid(-7, 16, -5, 22);
-      B.act({ x: -4.4, z: 18.0, r: 0.9, label: 'Voler le fourgon Sucrerouge', act: (s) => stealVan(s, B) });
+      B.act({ x: -4.4, z: 18.0, r: 0.9, label: 'Voler la camionnette du Baron', act: (s) => stealVan(s, B) });
 
       B.light(0, 5, 0xfff1dc, 46);
       B.light(-2, 13, 0xfff1dc, 46);
@@ -1523,8 +1504,8 @@ function rackSearch(s) {
     if (r < 0.3) { g.addMoney(rand.int(5, 30)); g.hud.toast('Une enveloppe oubliée dans un carton : quelques billets !'); }
     else if (r < 0.5) { s.heal(10, 'Un carton de barres chocolatées « échantillons ». Vous en goûtez une (+10 santé).'); }
     else if (r < 0.65) { revealPralines(s, 1, 'Un bon de livraison'); }
-    else g.hud.toast(rand.pick(['Des guirlandes de Noël, des boules et un Père Noël gonflable.', 'Des pots de peinture « Rose Sucrerouge ». Il y en a des centaines.', 'Un ballon de l’OL dédicacé… par quelqu’un qui écrit mal.']));
+    else g.hud.toast(rand.pick(['Des guirlandes de Noël, des boules et un Père Noël gonflable.', 'Des fausses boîtes de pralines, encore à plat, par centaines. L’imprimeur a fait du bon travail.', 'Un ballon de l’OL dédicacé… par quelqu’un qui écrit mal.']));
   }, { anim: 'work', heading: 0 });
 }
 
-export const LIEUX_VILLE = [sucrerouge(), hopital(), commissariat(), entrepot()];
+export const LIEUX_VILLE = [pralus(), hopital(), commissariat(), entrepot()];

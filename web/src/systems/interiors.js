@@ -823,14 +823,15 @@ export class InteriorSystem {
         const [ax, az] = Math.abs(poi.nx) > Math.abs(poi.nz) ? [Math.sign(poi.nx), 0] : [0, Math.sign(poi.nz)];
         const sh = def.street.shift || 0;
         let best = null;
-        for (const extra of [0, 1, -1, 2, -2, 3, -3, 4, 5, 6]) {
+        // `exact`: the door stays on the POI's own front (a real shop).
+        for (const extra of def.street.exact ? [0, 1, -1] : [0, 1, -1, 2, -2, 3, -3, 4, 5, 6]) {
           const k = sh + Math.sign(sh || 1) * extra;
           if (sh && Math.abs(k) < 4.6) continue; // keep clear of the mission marker
           const q = g.findNearest(poi.x - az * k, poi.z + ax * k, pavement, 4);
           if (!q) continue;
           const [qx, qz] = normal(q);
           const fd = this.facadeDistance(q.x, q.z, qx, qz, fw / 2 - 0.15);
-          if (!fd) continue;
+          if (!fd) { if (def.street.exact && !best) best = { q, qx, qz, fd: null, score: 99 }; continue; }
           const score = fd.spread + (9 - fd.hits) * 0.5;
           if (!best || score < best.score) best = { q, qx, qz, fd, score };
           if (score < 0.3) break;
