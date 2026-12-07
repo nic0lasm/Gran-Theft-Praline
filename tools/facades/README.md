@@ -100,15 +100,18 @@ some 110 m of the camera (`PRES_R` in web/src/world/sliceBlocks.js) instead
 of its own procedural floors. The
 game's ground floor (shops, doors, numbers) stays below the cut.
 
-**Pedestrian streets** (not in the bake yet). The Métropole's cars do not
-drive down them, but 360° pictures taken on foot are on Panoramax (Licence
-Ouverte sets only). The photomesh blocks lack those streets' walls, so there
-is nothing to correlate them with: `register_walk.py` fetches them and places
-them by their skyline against the roof survey (`skyline.py`, `walk_seq.py`:
-the heading is the published azimuth or its reverse), which fixes a picture
-across the street but hardly along it; `refine_walk.py` would then bring each
-onto the fronts painted from all of them. Along-street positions need more
-(matching the pictures with one another) before they are good enough to paint.
+**Pedestrian streets** (`walk/`, see its README). The Métropole's cars do not drive down them, but
+360° pictures taken on foot are on Panoramax (Licence Ouverte sets only). Their GPS is off by some ten
+metres, so they are registered with one another by structure from motion (COLMAP), one model per
+sequence segment, each anchored on the photomesh's walls and on the ground model; their poses then go
+through the same texture pass, with three changes for blocks seen on foot only: up to 64 pictures
+chosen for coverage (`spread`), the fronts painted where the pictures' own points say the stone
+stands (`walkdepth.py`) rather than at the photomesh's depth, and each picture brought to the others'
+light by a gain map (`relight`: pictures of different days and hours, sun and shade). `aligncheck.py`
+then compares each painted front with the photomesh's own picture of it and leaves to the game the
+ones shifted along the wall (a sequence placed a bay off paints a sharp, wrong front). presquile-5
+adds 10 such blocks to presquile-4 (`PHOTOS_SOURCE=presquile-4 sh publish.sh`, `MARK_KEEP=1 python3
+mark.py`, which keeps the marks of the blocks not redone).
 
 ## Hosting
 

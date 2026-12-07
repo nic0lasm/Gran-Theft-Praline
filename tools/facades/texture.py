@@ -76,6 +76,94 @@ def vegetation(rgb):
     return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5)
 
 
+def spread(regs, texels, want=6, most=64):
+    """Pictures on foot are taken every few metres down the street: the ones that see the block's
+    texels squarely and near, chosen so that each texel is seen some `want` times (greedy), at most `most`."""
+    X = np.concatenate([t['pos'][~np.isnan(t['pos'][..., 0])][::97] for t in texels]).astype(np.float32)
+    N = np.concatenate([t['nor'][~np.isnan(t['pos'][..., 0])][::97] for t in texels]).astype(np.float32)
+    good = []
+    for r in regs:
+        q = np.array(r['reg']['q'], np.float32)
+        d = np.array([q[0], q[2], q[1]], np.float32) - X
+        dist = np.linalg.norm(d, axis=1)
+        cos = (d * N).sum(1) / np.maximum(dist, 1e-6)
+        good.append(np.clip(cos, 0, 1) * (dist < 30) * (cos > 0.35) * np.clip(12 / np.maximum(dist, 12), 0, 1))
+    good = np.array(good)
+    have = np.zeros(len(X), np.float32)
+    out = []
+    for _ in range(min(most, len(regs))):
+        gain = (np.minimum(have[None] + good, want) - np.minimum(have, want)[None]).sum(1)
+        k = int(np.argmax(gain))
+        if gain[k] < 0.002 * len(X):
+            break
+        out.append(regs[k]); have += good[k]; good[k] = 0
+    return out
+
+
+def relight(t, mean, n, F=8, sigma=0.6):
+    """Brings each picture's samples of a texel grid to the consensus `mean` by a smooth gain map
+    (cells of F texels, Gaussian over `sigma` metres), in place."""
+    h, w = mean.shape[:2]
+    hl, wl = (h + F - 1) // F, (w + F - 1) // F
+    S = np.zeros((n, hl, wl, 3), np.float32); Cm = np.zeros((n, hl, wl, 3), np.float32)
+    yl = (np.arange(h) // F)[:, None].repeat(w, 1); xl = (np.arange(w) // F)[None].repeat(h, 0)
+    for j in range(t['ids'].shape[0]):
+        ids = t['ids'][j]; m = (ids >= 0) & (t['wts'][j] > 0)
+        if not m.any():
+            continue
+        k, a, b = ids[m], yl[m], xl[m]
+        np.add.at(S, (k, a, b), t['cols'][j][m].astype(np.float32))
+        np.add.at(Cm, (k, a, b), mean[m])
+    sg = sigma / TARGET / F
+    G = np.ones_like(S)
+    for k in range(n):
+        if not S[k].any():
+            continue
+        num = cv2.GaussianBlur(Cm[k], (0, 0), sg); den = cv2.GaussianBlur(S[k], (0, 0), sg)
+        lum_n, lum_d = num.mean(-1, keepdims=True), den.mean(-1, keepdims=True)
+        # (the brightness fully, the colour mostly: shade is bluer than sun)
+        g = np.where(den > 1e-4, num / np.maximum(den, 1e-6), 1.0)
+        G[k] = np.clip(np.where(lum_d > 1e-4, g, 1.0), 0.35, 3.0)
+    for j in range(t['ids'].shape[0]):
+        ids = t['ids'][j]; m = (ids >= 0) & (t['wts'][j] > 0)
+        if m.any():
+            c = t['cols'][j][m].astype(np.float32) * G[ids[m], yl[m], xl[m]]
+            t['cols'][j][m] = np.clip(c, 0, 1).astype(np.float16)
+
+
+def on_stone(texels):
+    """Pictures on foot: the fronts and missed walls are painted where the pictures' own points say the
+    stone stands (walkdepth.py), not at the photomesh's depth, which these streets' fronts lack."""
+    from walkdepth import offsets
+    from poorwalls import OFF as O
+    for t in texels:
+        f = t.get('front') or t.get('quad')
+        if f is None:
+            continue
+        x0, z0, x1, z1 = f['wall']
+        L = float(np.hypot(x1 - x0, z1 - z0))
+        tx, tz = (x1 - x0) / L, (z1 - z0) / L
+        nx, nz = float(t['nor'][0, 0, 0]), float(t['nor'][0, 0, 2])
+        ox, oz = x0 + O[0], z0 + O[1]
+        pos = t['pos']
+        ok = ~np.isnan(pos[..., 0])
+        if not ok.any():
+            continue
+        r = offsets(ox, oz, tx, tz, nx, nz, L, float(np.nanmin(pos[..., 1])), float(np.nanmax(pos[..., 1])))
+        if r is None:
+            continue
+        off, share = r
+        h, w = pos.shape[:2]
+        us = (np.arange(w) + 0.5) * TARGET
+        o = np.interp(us, (np.arange(len(off)) + 0.5) * 0.25, off)
+        new = pos.copy()
+        new[..., 0] = ox + tx * us[None, :] + nx * o[None, :]
+        new[..., 2] = oz + tz * us[None, :] + nz * o[None, :]
+        new[~ok] = np.nan
+        t['pos'] = new
+        print('  on stone:', f.get('name'), 'depth', np.round(np.percentile(o, [10, 50, 90]), 2).tolist(), 'seen', round(share, 2))
+
+
 def main(bid, regs_min=0.3):
     B = Block(bid)
     # occluders: the texels of every block near (registration's cache)
@@ -137,7 +225,12 @@ def main(bid, regs_min=0.3):
         f = (d < 40).mean()
         if f > 0.05:
             use.append((f * (2.0 if int(r['meta']['t'][5:7]) in (12, 1, 2) else 1.0), r))
-    use = [r for _, r in sorted(use, key=lambda c: -c[0])[:28]]
+    use = [r for _, r in sorted(use, key=lambda c: -c[0])]
+    if use and all(r['meta'].get('walk') for r in use):
+        use = spread(use, texels)
+        on_stone(texels)
+    else:
+        use = use[:28]
     if not use:
         print(bid, 'no panorama sees it'); sys.exit(3)
     print(bid, len(pieces), 'pieces', sum(t['pos'].shape[0] * t['pos'].shape[1] for t in texels) / 1e6, 'Mtexels', len(use), 'panoramas', flush=True)
@@ -147,6 +240,7 @@ def main(bid, regs_min=0.3):
         h, w = t['pos'].shape[:2]
         t['cols'] = np.zeros((NT, h, w, 3), np.float16)
         t['wts'] = np.zeros((NT, h, w), np.float32)
+        t['ids'] = np.full((NT, h, w), -1, np.int16)  # (which picture each sample is from)
         t['wall'] = np.zeros((h, w), np.float32)  # weight of every view that sees the texel
         t['wveg'] = np.zeros((h, w), np.float32)  # of those that see a tree (or sky) there
     atlas_lin = B.atlas.astype(np.float32) / 255
@@ -230,6 +324,7 @@ def main(bid, regs_min=0.3):
             rep = wv_ > cur[k, np.arange(len(k))]
             t['wts'][k[rep], yy[rep], xx[rep]] = wv_[rep]
             t['cols'][k[rep], yy[rep], xx[rep]] = cv_[rep]
+            t['ids'][k[rep], yy[rep], xx[rep]] = i
         print(f'  {r["meta"]["id"][:8]} {r["meta"]["prov"][:8]} {r["meta"]["t"][:7]} gain {np.round(g, 2)} {time.time() - t0:.0f}s', flush=True)
     # one level for the block: the panoramas' own (not the photomesh's paler one)
     G = np.median(np.array(gains), 0) if gains else np.ones(3)
@@ -250,13 +345,23 @@ def main(bid, regs_min=0.3):
         tot2 = w2.sum(0)
         mean = np.where((tot2 > 1e-6)[..., None], (cols * w2[..., None]).sum(0) / np.maximum(tot2, 1e-6)[..., None], med)
         return mean, tot, tot2
+    walk = all(r['meta'].get('walk') for r in use)
     for t in texels:
         # (by bands of rows: the samples of a big piece in float would not fit in memory at once)
         h, w = t['wts'].shape[1:]
-        mean = np.zeros((h, w, 3), np.float32); tot = np.zeros((h, w), np.float32); tot2 = np.zeros((h, w), np.float32)
-        for r0 in range(0, h, 128):
-            m_, a_, b_ = blend(t['cols'][:, r0:r0 + 128].astype(np.float32) / G, t['wts'][:, r0:r0 + 128])
-            mean[r0:r0 + 128], tot[r0:r0 + 128], tot2[r0:r0 + 128] = m_, a_, b_
+        def blended():
+            mean = np.zeros((h, w, 3), np.float32); tot = np.zeros((h, w), np.float32); tot2 = np.zeros((h, w), np.float32)
+            for r0 in range(0, h, 128):
+                m_, a_, b_ = blend(t['cols'][:, r0:r0 + 128].astype(np.float32) / G, t['wts'][:, r0:r0 + 128])
+                mean[r0:r0 + 128], tot[r0:r0 + 128], tot2[r0:r0 + 128] = m_, a_, b_
+            return mean, tot, tot2
+        mean, tot, tot2 = blended()
+        if walk:
+            # pictures on foot are taken on different days and hours: a front lit in one is in the shade
+            # in another. Each picture is brought to the consensus by a gain map over ~1 m, then blended again
+            relight(t, mean, len(use))
+            mean, tot, tot2 = blended()
+        t.pop('ids', None)
         t['cols'] = None
         has = tot > 1e-6
         # hidden by trees in most views (or barely seen once they are out): filled from the
@@ -270,6 +375,8 @@ def main(bid, regs_min=0.3):
         agree = cv2.GaussianBlur(np.where(has, tot2 / np.maximum(tot, 1e-9), 0).astype(np.float32), (0, 0), 1.0 / TARGET)
         agree /= np.maximum(cv2.GaussianBlur(has.astype(np.float32), (0, 0), 1.0 / TARGET), 1e-3)
         t['has'] = has & ~occ & (agree >= AGREE)
+        if os.environ.get('TEX_DEBUG') and has.any():
+            print('    has', round(float(has.mean()), 2), 'trees', round(float(occ[has].mean()), 2), 'agree', round(float((agree[has] >= AGREE).mean()), 2), 'agree median', round(float(np.median(agree[has])), 2))
         t['cover'] = float(has[~np.isnan(t['pos'][..., 0])].mean()) if (~np.isnan(t['pos'][..., 0])).any() else 0
         print('  piece', t['p']['k'], t['img'].shape, 'cover', round(t['cover'], 2))
         out.append(t)

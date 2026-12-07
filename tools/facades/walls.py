@@ -62,6 +62,9 @@ def main(bid):
     meta = json.load(open(meta_f)) if os.path.exists(meta_f) else {}
     pieces = {p['k']: p for p in meta.get('pieces', [])}
     fronts = meta.get('fronts', [])
+    # fronts whose painting disagrees with the photomesh's own picture (aligncheck.py), if checked
+    cf = f'{OUT}/{bid}-check.json'
+    rejected = set(json.load(open(cf))['reject']) if os.path.exists(cf) else set()
     # the photomesh triangles some front (fronts.py) stands for: not painted as pieces
     replaced = np.zeros(len(B.I), bool)
     drops = {}
@@ -114,7 +117,7 @@ def main(bid):
             shade = shaded(x0, z0, x1, z1, -(z1 - z0) / L, (x1 - x0) / L, L)
             if os.environ.get('WALLS_DEBUG'):
                 print('  front', wi, name, 'cover', round(f['cover'], 2), 'trees', round(shade, 2), 'holes', round(f.get('hole', 0), 2))
-            if f['cover'] >= FRONT_COVER and shade <= TREE_SHADE:
+            if f['cover'] >= FRONT_COVER and shade <= TREE_SHADE and f['j'] not in rejected:
                 sharp_walls.append(wi); sharp_fronts.append(f['j'])
             continue
         sel = best == wi

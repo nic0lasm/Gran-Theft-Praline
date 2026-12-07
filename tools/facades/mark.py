@@ -15,6 +15,13 @@ for b in plan['blocks']:
     else:
         b.pop('pres', None)
 sharp, painted = set(), []
+# (MARK_KEEP=1: a version made on top of the last one, publish.sh with PHOTOS_SOURCE=<last version>:
+# the blocks this bake did not redo keep their marks)
+redone = {bid for bid in have if os.path.exists(os.path.join(wpath('out'), f'{bid}-walls.json'))}
+if os.environ.get('MARK_KEEP'):
+    mine = {n for b in plan['blocks'] if b['id'] in redone for n in b['buildings']}
+    sharp |= {i for i, w in enumerate(plan['walls']) if len(w) > 6 and w[6] == 1 and w[0] not in mine}
+    painted += [p for p in plan.get('painted', []) if p[0] not in mine]
 for bid in sorted(have):
     f = os.path.join(wpath('out'), f'{bid}-walls.json')
     if not os.path.exists(f):
