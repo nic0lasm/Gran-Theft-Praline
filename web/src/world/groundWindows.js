@@ -15,7 +15,7 @@
 // small atlas, one draw call.
 
 import * as THREE from 'three';
-import { makeRng, hashString } from '../util.js';
+import { makeRng, hashString, Buckets } from '../util.js';
 import { BAY_W } from './textures.js';
 import { box, face, frameOf, lin, makeCanvas, Acc, STONE } from './frontKit.js';
 import { T } from './grid.js';
@@ -39,11 +39,19 @@ export function planGroundWindows(world, walls, fronts, doors, numbers, gameDoor
     const ix = g.ix(x), iz = g.iz(z);
     return g.inside(ix, iz) && dr[iz * g.w + ix] < 14;
   };
+  // (what stands near each wall: the whole city's lists in cells)
+  const cells = (list) => { const b = new Buckets(); for (const o of list) b.add(o, o.x, o.z); return b; };
+  const allFronts = cells(fronts), allDoors = cells(doors), allNumbers = cells(numbers), allGame = cells(gameDoors);
+  const wide = (list) => list.reduce((m, o) => Math.max(m, (o.w || 0) / 2), 0) + 2;
+  const reachF = wide(fronts), reachD = wide(doors), reachN = wide(numbers);
   for (const w of walls) {
     if (!w.info.glb || !w.segs.length) continue;
     const tx = w.nz, tz = -w.nx;
     let lo = Infinity, hi = -Infinity;
     for (const s of w.segs) { lo = Math.min(lo, s.s0, s.s1); hi = Math.max(hi, s.s0, s.s1); }
+    const box = [w.x0 + tx * lo, w.z0 + tz * lo, w.x0 + tx * hi, w.z0 + tz * hi];
+    const nearW = (b, m) => b.near(Math.min(box[0], box[2]) - m, Math.min(box[1], box[3]) - m, Math.max(box[0], box[2]) + m, Math.max(box[1], box[3]) + m);
+    const fronts = nearW(allFronts, reachF), doors = nearW(allDoors, reachD), numbers = nearW(allNumbers, reachN), gameDoors = nearW(allGame, 8);
     // What stands on this line of wall, along it.
     const spans = [];
     const on = (o, margin, reach = 0.35) => {

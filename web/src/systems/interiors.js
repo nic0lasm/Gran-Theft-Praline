@@ -594,7 +594,21 @@ export class InteriorSystem {
     const bc = world.bellecourCenter;
     const taken = [...this.shops.map((s) => s.door), ...(world.traboules || []).flatMap((t) => [t.a, t.b]), ...(world.metroStations || []).flatMap((st) => st.entrances)];
     const realWalls = world.reliefWalls().filter((w) => w.info?.glb);
-    const onRealWall = (x, z, nx, nz) => realWalls.some((w) => {
+    // (bucketed by 16 m cells: the whole city's walls, thousands of tries)
+    const C = 16, wallCells = new Map();
+    for (const w of realWalls) {
+      let s0 = Infinity, s1 = -Infinity;
+      for (const sg of w.segs) { s0 = Math.min(s0, sg.s0); s1 = Math.max(s1, sg.s1); }
+      const xs = [w.x0 + w.nz * s0, w.x0 + w.nz * s1], zs = [w.z0 - w.nx * s0, w.z0 - w.nx * s1];
+      for (let i = Math.floor((Math.min(...xs) - 3) / C); i <= Math.floor((Math.max(...xs) + 3) / C); i++) {
+        for (let j = Math.floor((Math.min(...zs) - 3) / C); j <= Math.floor((Math.max(...zs) + 3) / C); j++) {
+          const k = i * 65536 + j;
+          if (!wallCells.has(k)) wallCells.set(k, []);
+          wallCells.get(k).push(w);
+        }
+      }
+    }
+    const onRealWall = (x, z, nx, nz) => (wallCells.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || []).some((w) => {
       if (w.nx * nx + w.nz * nz < 0.99) return false;
       const d = (x - w.x0) * w.nx + (z - w.z0) * w.nz;
       if (d < -0.5 || d > 2.6) return false;

@@ -70,6 +70,15 @@ export const bakedBlock = (name) => blockOf.get(name) || 0;
 // Whether anything is photographed (the game's materials then fade).
 export const PHOTOS = blocks.length > 0;
 
+// Vieux Lyon (its blocks, vieux-NNN): its houses are rendered in ochres and
+// pinks, not dressed stone. The colour photographed just above the ground
+// floor of one of them (sRGB, 0..255), [] when none was, null for the
+// buildings of the other quarters.
+const VIEUX = new Set(plan.blocks.filter((b) => b.id.startsWith('vieux-')).flatMap((b) => b.buildings));
+export function vieuxColour(name) {
+  return VIEUX.has(name) ? plan.tints[name] || [] : null;
+}
+
 // The colour of the stone photographed just above the ground floor of a
 // baked building (linear), or null.
 export function photoTint(name) {

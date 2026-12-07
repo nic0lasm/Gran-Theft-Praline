@@ -96,3 +96,26 @@ export class MinHeap {
     return top;
   }
 }
+
+// Things on the map in 16 m cells, to find those near a wall or a point
+// without going through the whole city: add(item, x, z), near(x0, z0, x1, z1)
+// (each item once, in the order added).
+export class Buckets {
+  constructor(size = 16) { this.c = size; this.m = new Map(); this.n = 0; }
+  key(i, j) { return i * 65536 + j; }
+  add(item, x, z) {
+    const k = this.key(Math.floor(x / this.c), Math.floor(z / this.c));
+    if (!this.m.has(k)) this.m.set(k, []);
+    this.m.get(k).push([this.n++, item]);
+  }
+  near(x0, z0, x1, z1) {
+    const found = [];
+    for (let i = Math.floor(Math.min(x0, x1) / this.c); i <= Math.floor(Math.max(x0, x1) / this.c); i++) {
+      for (let j = Math.floor(Math.min(z0, z1) / this.c); j <= Math.floor(Math.max(z0, z1) / this.c); j++) {
+        const l = this.m.get(this.key(i, j));
+        if (l) found.push(...l);
+      }
+    }
+    return found.sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+  }
+}

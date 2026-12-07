@@ -11,7 +11,7 @@
 import { T } from './grid.js';
 import { BAY_W, BAYS, GROUND_H } from './textures.js';
 import { lin } from './frontKit.js';
-import { hashString, makeRng } from '../util.js';
+import { hashString, makeRng, Buckets } from '../util.js';
 
 const PERIOD = BAY_W * BAYS;
 const R = 0.05, DC = 0.1; // pipe radius, axis out from the wall
@@ -69,8 +69,13 @@ export function addDownpipes(world, acc, walls, spans, numbers, plates) {
     const dx = x - kx, dz = z - kz;
     return Math.abs(dx * knx + dz * knz) < 0.6 && Math.abs(dx * knz - dz * knx) < h;
   });
+  // (kept in cells: per wall only what stands near it)
+  const cells = (list) => { const b = new Buckets(); for (const k of list) b.add(k, k[0], k[1]); return b; };
+  const lowB = cells(low), highB = cells(high);
+  const reach = low.concat(high).reduce((m, k) => Math.max(m, k[4]), 0) + 1;
+  const placed = new Buckets();
   // One pipe in 6 m along a line of fronts at most.
-  const near = (x, z, nx, nz) => out.some((o) => o.nx * nx + o.nz * nz > 0.85 && Math.abs((x - o.x) * nx + (z - o.z) * nz) < 0.6 && Math.hypot(x - o.x, z - o.z) < 6);
+  const near = (x, z, nx, nz) => placed.near(x - 6, z - 6, x + 6, z + 6).some((o) => o.nx * nx + o.nz * nz > 0.85 && Math.abs((x - o.x) * nx + (z - o.z) * nz) < 0.6 && Math.hypot(x - o.x, z - o.z) < 6);
   const out = [];
   for (const w of walls) {
     if (!w.info.glb) continue;
@@ -79,6 +84,9 @@ export function addDownpipes(world, acc, walls, spans, numbers, plates) {
     const a0 = w.x0 * tx + w.z0 * tz + w.info.uOff;
     const L = w.segs[w.segs.length - 1].s1;
     if (L < 5) continue;
+    const xa = w.x0, za = w.z0, xb = w.x0 + tx * L, zb = w.z0 + tz * L;
+    const box = [Math.min(xa, xb) - reach, Math.min(za, zb) - reach, Math.max(xa, xb) + reach, Math.max(za, zb) + reach];
+    const lowW = lowB.near(...box), highW = highB.near(...box);
     const topAt = (s) => { const sg = w.segs.find((q) => q.s0 <= s && q.s1 >= s); return sg ? sg.top : 0; };
     // Clear of every window and its folded shutters, on all floors.
     const clearOfWindows = (s) => list.every((win) => {
@@ -105,14 +113,15 @@ export function addDownpipes(world, acc, walls, spans, numbers, plates) {
         const top = topAt(s);
         if (top < GROUND_H + 3 || !street(s)) break;
         const x = w.x0 + tx * s, z = w.z0 + tz * s;
-        if (!clearOfWindows(s) || blocked(high, x, z, w.nx, w.nz) || near(x, z, w.nx, w.nz)) continue;
-        const full = !blocked(low, x, z, w.nx, w.nz);
+        if (!clearOfWindows(s) || blocked(highW, x, z, w.nx, w.nz) || near(x, z, w.nx, w.nz)) continue;
+        const full = !blocked(lowW, x, z, w.nx, w.nz);
         if (full || !best) best = { x, z, nx: w.nx, nz: w.nz, top, full, tint: w.tint };
         if (full) break;
       }
       if (!best) continue;
       pipe(acc, best, rng);
       out.push(best);
+      placed.add(best, best.x, best.z);
     }
   }
   return out;

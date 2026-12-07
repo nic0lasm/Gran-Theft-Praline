@@ -33,7 +33,7 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
-import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -75,7 +75,18 @@ function litShare(h) {
 }
 
 // Vertex colour of a building's upper floors.
-const wallTint = (info) => (info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint);
+const wallTint = (info) => info.real || (info.style === 1 ? OCHRES[Math.floor(info.uOff * 7) % OCHRES.length] : info.tint);
+// The rendered wall of a house of Vieux Lyon from the colour photographed on
+// it (sRGB 0..255): its hue, at the lightness of a fresh render. The bake
+// brings every front towards one sunlit stone (tools/landmarks P.target),
+// which leaves a third of the saturation (Vieux Lyon's median 0.11 against
+// the Presqu'île's 0.06): it is given back.
+function renderTint(rgb) {
+  const c = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+  const hsl = c.getHSL({}, THREE.SRGBColorSpace);
+  c.setHSL(hsl.h, Math.min(0.55, Math.max(0.12, hsl.s * 3)), 0.78, THREE.SRGBColorSpace);
+  return c.toArray();
+}
 // The two fronts of place Bellecour: a pale, warm limestone.
 const BELLECOUR_STONE = lin('#ecdcc0');
 const ROOF_TINTS = [[0.64, 0.68, 0.74], [0.9, 0.55, 0.42], [0.84, 0.5, 0.38], [0.62, 0.64, 0.66]];
@@ -381,6 +392,12 @@ export class World {
         glb: true,
         name: m.name,
       };
+      // (a house of Vieux Lyon: rendered walls, in their photographed colour where there is one)
+      const vc = vieuxColour(m.name);
+      if (vc) {
+        info.style = 1;
+        if (vc.length) info.real = renderTint(vc);
+      }
       const geo = m.geometry;
       const pos = geo.attributes.position, nor = geo.attributes.normal;
       const idx = geo.index;

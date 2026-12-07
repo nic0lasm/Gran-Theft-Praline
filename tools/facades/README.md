@@ -113,6 +113,16 @@ ones shifted along the wall (a sequence placed a bay off paints a sharp, wrong f
 adds 10 such blocks to presquile-4 (`PHOTOS_SOURCE=presquile-4 sh publish.sh`, `MARK_KEEP=1 python3
 mark.py`, which keeps the marks of the blocks not redone).
 
+**Vieux Lyon** (blocks `vieux-NNN`, tools/landmarks): its quais and the streets cars use (quai
+Romain Rolland, quai Fulchiron, quai Pierre Scize, avenue Adolphe Max, rue de la Bombarde) are in
+the same Grand Lyon campaigns. The same passes run on its blocks alone (`register.py vieux-000 …`,
+then `texture.py`, `walls.py`, `build_glb.py` per block; the Presqu'île blocks within 70 m must be
+unpacked too, for the registration's z-buffer). Its pedestrian lanes (rue Saint-Jean, rue du Bœuf)
+are seen by no car: their fronts stay the photomesh's from afar and the game's up close, until the
+walking pictures (`walk/`) are registered there too. `lyon-7` is `presquile-6`, the Vieux Lyon
+blocks' photomesh models (tools/landmarks `pack.mjs`) and, over them, their street-picture models
+(`$FACADES_WORK/packed`); then `PHOTOS_VERSION=lyon-7 MARK_KEEP=1 python3 mark.py`.
+
 ## Hosting
 
 The models are in Git LFS, `assets/geo/processed/photos/<version>/`, and not in
