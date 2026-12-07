@@ -38,7 +38,7 @@ M = np.concatenate(M).astype(np.float64); N = np.concatenate(N).astype(np.float6
 N[:, 1] = 0; N /= np.linalg.norm(N, axis=1, keepdims=True)
 kd = cKDTree(M)
 dd, _ = cKDTree(C[:, [0, 2]]).query(X[:, [0, 2]])
-near = (dd < 30) & (X[:, 1] - ground(X[:, 0], X[:, 2]) > 4.6)
+near = (dd < float(os.environ.get('NEAR_R', 30))) & (X[:, 1] - ground(X[:, 0], X[:, 2]) > 4.6)
 
 
 def world_of(w, P, cen):
@@ -66,8 +66,16 @@ _kc = cKDTree(C[:, [0, 2]])
 _d, _j = _kc.query(X[:, [0, 2]])
 _g = (_d < 3) & (X[:, 1] < C[_j, 1] - 0.8) & (X[:, 1] > C[_j, 1] - 4.0)
 _hs = [np.median(C[k, 1] - X[_g & (_j == k), 1]) for k in range(len(C)) if (_g & (_j == k)).sum() >= 5]
-HCAM = float(np.median(_hs))
+HCAM = float(np.median(_hs)) if len(_hs) >= 5 else float('nan')
+if not np.isfinite(HCAM):
+    # (too few pavement points under the cameras, models mapped on their GPS: their height there)
+    HCAM = float(np.median(C[:, 1] - ground(C[:, 0], C[:, 2])))
 print('rig height above the pavement', round(HCAM, 3), 'spread', round(float(np.std(_hs)), 3), len(_hs))
+
+
+# (models mapped on their GPS, prior_align.py: their vertical is held by the camera heights over the
+# whole model; the walls, a few long fronts, would rather tilt them: only turned about the vertical)
+LEVEL = bool(al.get('prior')) and os.environ.get('LEVEL', '1') == '1'
 
 
 def fit(P, Cs, cen, w=None, truncs=(2.0, 1.0, 0.5, 0.3), scale=True, hw=3.0, verbose=True):
@@ -77,10 +85,14 @@ def fit(P, Cs, cen, w=None, truncs=(2.0, 1.0, 0.5, 0.3), scale=True, hw=3.0, ver
     for trunc in truncs:
         def f(v):
             ww = v if scale else np.r_[v[:3], 0, v[3:]]
+            if LEVEL:
+                ww = ww.copy(); ww[0] = ww[2] = 0.0
             return np.r_[wres(ww, P, trunc, cen), k * np.clip(hres(ww, Cs, cen), -3, 3)]
         v0 = w if scale else np.r_[w[:3], w[4:]]
         r = least_squares(f, v0, diff_step=1e-4, loss='soft_l1', f_scale=trunc / 3, max_nfev=60)
         w = r.x if scale else np.r_[r.x[:3], 0, r.x[3:]]
+        if LEVEL:
+            w[0] = w[2] = 0.0
         if verbose:
             d1 = wres(w, P, trunc, cen); hh = hres(w, Cs, cen)
             print(f'  trunc {trunc}: wall median {np.median(d1):.3f}, <0.1 {np.mean(d1 < 0.1):.3f}', 'rot', np.round(np.degrees(w[:3]), 3), 'scale', round(float(np.exp(w[3])), 4), 'shift', np.round(w[4:7], 2), 'h', round(w[7], 2), 'h std', round(float(hh.std()), 3))

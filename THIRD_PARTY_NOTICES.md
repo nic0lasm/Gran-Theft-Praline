@@ -15,6 +15,12 @@ asset's exact origin is in [assets/SOURCES.md](assets/SOURCES.md).
 | Street trees, kerbs, street furniture, 3D roofs, 2023 photomesh, administrative data | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab Open Licence | Contains data from Métropole de Lyon |
 | Shops, benches, fountains, brand identifiers | OpenStreetMap | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Brand names and colours | Wikidata | CC0 | — |
+| Street pictures taken on foot round the Grand Hôtel-Dieu and in Ainay, painted on those blocks' fronts | Panoramax contributors olimago (2023) and nuxper_np (2025), via api.panoramax.xyz | CC BY-SA 4.0 | Photos: olimago, nuxper_np (Panoramax), CC BY-SA 4.0 |
+| 360° street pictures (cars and on foot) painted on the other fronts | Métropole de Lyon, IGN and Panoramax contributors (Licence Ouverte sets) | Licence Ouverte Etalab 2.0 | Contains data from Métropole de Lyon and IGN |
+
+The textures of the photographed blocks ilot-112, 132, 169, 171, 178, 182, 185 and 189
+(`assets/geo/processed/photos/presquile-6/`) are adaptations of the CC BY-SA 4.0 pictures
+above and are shared under the same licence (https://creativecommons.org/licenses/by-sa/4.0/).
 
 Derived tables (buildings, lanes, shops) are produced from these sources by
 `tools/city` and `tools/geo-pipeline`. Under the ODbL, the derived database is

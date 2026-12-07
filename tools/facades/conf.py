@@ -10,7 +10,7 @@ DATA = os.environ.get('PRESQUILE_DATA') or os.path.join(WORK, 'presqu-ile')
 # photographed blocks: the photomesh bake (input) and the version this bake writes
 PHOTOS = os.path.join(REPO, 'assets', 'geo', 'processed', 'photos')
 SOURCE = os.environ.get('PHOTOS_SOURCE', 'presquile-1')
-VERSION = os.environ.get('PHOTOS_VERSION', 'presquile-5')
+VERSION = os.environ.get('PHOTOS_VERSION', 'presquile-6')
 SLICE = os.path.join(REPO, 'web', 'src', 'world', 'sliceBaked.json')
 
 

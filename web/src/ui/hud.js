@@ -240,7 +240,7 @@ export class Hud {
     ctx.restore();
     $('map-legend').innerHTML = `
       <h3>Carte de la Presqu'île</h3>
-      <p>Données : IGN BD TOPO (rue de la République), commerces, feux, lampadaires, bancs et mobilier © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D, sol des rues, bassin de la fontaine des Jacobins, arbres et mobilier de la Métropole de Lyon (Licence Ouverte). Place Bellecour à ses vraies dimensions (312 × 200 m), avec ses vrais commerces et numéros et ceux de ses rues, ses arbres, pelouses, monuments, lampadaires, bancs, corbeilles, fontaines et bouches de métro à leur vraie place, des mêmes sources.</p>
+      <p>Données : IGN BD TOPO (rue de la République), commerces, feux, lampadaires, bancs et mobilier © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D, sol des rues, bassin de la fontaine des Jacobins, arbres et mobilier de la Métropole de Lyon (Licence Ouverte). Place Bellecour à ses vraies dimensions (312 × 200 m), avec ses vrais commerces et numéros et ceux de ses rues, ses arbres, pelouses, monuments, lampadaires, bancs, corbeilles, fontaines et bouches de métro à leur vraie place, des mêmes sources. Façades photographiées d'après la photomaille 2023 et les photos 360° de la Métropole de Lyon et des contributeurs Panoramax (Licence Ouverte ; photos d'olimago et de nuxper_np sous CC BY-SA 4.0 pour le Grand Hôtel-Dieu et Ainay).</p>
       <ul>
         <li><i class="c-comptoir"></i>Lulu, au Comptoir du Palais (missions, revente des pralines)</li>
         <li><i class="c-pralus"></i>Boutique Pralus, 32 rue de Brest</li>

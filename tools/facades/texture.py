@@ -176,8 +176,12 @@ def main(bid, regs_min=0.3):
     Xall = Xall[np.argsort(Xall[:, 0])]
     # registered panoramas round the block
     regs = []
+    # (pictures registered under another licence only helped place these ones: see walk/README)
+    lics = set(os.environ.get('PAINT_LICENCES', 'etalab-2.0').split(','))
     for f in glob.glob(os.path.join(wpath('reg'), '*.json')):
         r = json.load(open(f))
+        if r['meta'].get('lic', 'etalab-2.0') not in lics:
+            continue
         # (pictures on foot: only once refine_walk.py has brought them onto the painted fronts, v 5,
         # or for the first painting it starts from, WALK_FIRST)
         walk = r['meta'].get('walk') and (r.get('v') == 5 or (os.environ.get('WALK_FIRST') and r.get('v') == 4))
@@ -256,6 +260,8 @@ def main(bid, regs_min=0.3):
         C0 = np.array([q[0], q[2], q[1]])
         lo, hi = np.searchsorted(Xall[:, 0], [C0[0] - 60, C0[0] + 60])
         Xw = Xall[lo:hi]
+        # (pictures on foot paint the stone behind the photomesh's own wall: a looser depth test)
+        ZTOL = 1.0 if r['meta'].get('walk') else 0.6
         zb = zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q)
         refs, smp, per = [], [], []
         C = np.array([q[0], q[2], q[1]])
@@ -290,7 +296,7 @@ def main(bid, regs_min=0.3):
             u, v, d = project(X[idx].astype(np.float64), q)
             H, W = zb.shape
             xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
-            vis = (d <= zb[yi, xi] + 0.6 + 0.02 * d) & (v < 0.6)
+            vis = (d <= zb[yi, xi] + ZTOL + 0.02 * d) & (v < 0.6)
             idx, u, v = idx[vis], u[vis], v[vis]
             if not len(idx):
                 continue
@@ -364,6 +370,17 @@ def main(bid, regs_min=0.3):
         t.pop('ids', None)
         t['cols'] = None
         has = tot > 1e-6
+        if walk:
+            # (texels a few centimetres wide left out of every view by the occluders' z-buffer, the
+            # stone being painted behind the photomesh's own surface: dotted columns; taken from around)
+            small = (cv2.morphologyEx(has.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)) > 0) & ~has
+            if small.any():
+                hf = has.astype(np.float32)
+                den = np.maximum(cv2.GaussianBlur(hf, (0, 0), 1.2), 1e-6)
+                mean[small] = (cv2.GaussianBlur(mean * hf[..., None], (0, 0), 1.2) / den[..., None])[small]
+                ag = cv2.GaussianBlur(np.where(has, tot2 / np.maximum(tot, 1e-9), 0).astype(np.float32), (0, 0), 1.2) / den
+                tot[small] = 1.0; tot2[small] = ag[small]
+                has = has | small
         # hidden by trees in most views (or barely seen once they are out): filled from the
         # facade's own bays (inpaint below)
         # (where the views disagree, glass mostly, the weighted median stands)

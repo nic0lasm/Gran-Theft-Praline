@@ -159,6 +159,8 @@ def main(bid):
     # street triangles on no plan wall: sharp where a picture covers them
     tri |= (best < 0) & side & has
     quads = [q['j'] for q in (json.load(open(meta_f)).get('quads', []) if os.path.exists(meta_f) else []) if q['cover'] >= QUAD_COVER]
+    # (missed walls looked over and turned down: painted from grazing views, the street on them)
+    quads = [j for j in quads if j not in set(json.load(open(cf)).get('reject_quads', []) if os.path.exists(cf) else [])]
     # above a sharp front (mansards, dormers, set-back storeys): the photomesh stays near the camera
     for wi in sharp_walls:
         if wi not in front_of:

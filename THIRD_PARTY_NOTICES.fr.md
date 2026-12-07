@@ -15,6 +15,12 @@ L'origine exacte de chaque asset est dans [assets/SOURCES.md](assets/SOURCES.md)
 | Arbres d'alignement, bordures, mobilier, toits 3D, photomaillage 2023, données administratives | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab | Contient des données de la Métropole de Lyon |
 | Commerces, bancs, fontaines, identifiants de marques | OpenStreetMap | ODbL 1.0 | © les contributeurs d'OpenStreetMap (https://www.openstreetmap.org/copyright) |
 | Noms et couleurs de marques | Wikidata | CC0 | — |
+| Photos de rue prises à pied autour du Grand Hôtel-Dieu et dans Ainay, peintes sur les façades de ces îlots | Contributeurs Panoramax olimago (2023) et nuxper_np (2025), via api.panoramax.xyz | CC BY-SA 4.0 | Photos : olimago, nuxper_np (Panoramax), CC BY-SA 4.0 |
+| Photos de rue 360° (voitures et à pied) peintes sur les autres façades | Métropole de Lyon, IGN et contributeurs Panoramax (séries sous Licence Ouverte) | Licence Ouverte Etalab 2.0 | Contient des données de la Métropole de Lyon et de l'IGN |
+
+Les textures des îlots photographiés ilot-112, 132, 169, 171, 178, 182, 185 et 189
+(`assets/geo/processed/photos/presquile-6/`) sont des adaptations des photos sous CC BY-SA 4.0
+ci-dessus et sont partagées sous la même licence (https://creativecommons.org/licenses/by-sa/4.0/deed.fr).
 
 Les tables dérivées (bâtiments, voies, commerces) sont produites à partir de
 ces sources par `tools/city` et `tools/geo-pipeline`. Au sens de l'ODbL, la

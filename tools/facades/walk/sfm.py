@@ -4,6 +4,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)
 from conf import WORK, DATA  # noqa: E402
 SFM = _os.path.join(WORK, 'sfm')
 import sys, os, json, time, numpy as np, pycolmap
+from blk import ground
 from pathlib import Path
 name = sys.argv[1]; stage = sys.argv[2] if len(sys.argv) > 2 else 'all'
 root = Path(f'{SFM}/{name}')
@@ -20,8 +21,11 @@ def fix_priors():
         for pr in d.read_all_pose_priors():
             im = ims[pr.corr_data_id.id]
             p = meta[names[im.name]]
-            pr.position = np.array([p['x'], -p['z'], 0.0])  # east, north, up (m)
-            pr.position_covariance = np.diag([16.0, 16.0, 100.0])
+            # east, north, up (m): the rig some 2 m above the ground model; each rig's GPS by its own
+            # accuracy (the ecartip trike's wanders ~9 m, nuxper_np's and IGN's stay within 1-3 m)
+            sx = float(os.environ.get('SIGMA_' + (p.get('src') or 'x'), os.environ.get('SIGMA', 4.0)))
+            pr.position = np.array([p['x'], -p['z'], float(ground(p['x'], p['z'])) + 2.0])
+            pr.position_covariance = np.diag([sx * sx, sx * sx, 2.0 ** 2])
             pr.coordinate_system = pycolmap.PosePriorCoordinateSystem.CARTESIAN
             d.update_pose_prior(pr)
 
@@ -50,9 +54,14 @@ if stage in ('all', 'map'):
     out = root / 'sparse'; out.mkdir(exist_ok=True)
     if os.environ.get('MAPPER', 'global') == 'global':
         o = pycolmap.GlobalPipelineOptions(num_threads=4)
+        # (the panoramas are levelled: their gravity holds the model straight, GRAVITY=0 to leave it free)
+        o.mapper.rotation_averaging.use_gravity = os.environ.get('GRAVITY', '1') == '1'
         recs = pycolmap.global_mapping(db, root / 'images', out, o)
     else:
         o = pycolmap.IncrementalPipelineOptions(num_threads=4)
+        # (PRIORS=1: the positions held near their GPS, by their own covariance; see fix_priors)
+        o.use_prior_position = os.environ.get('PRIORS') == '1'
+        o.use_robust_loss_on_prior_position = True
         recs = pycolmap.incremental_mapping(db, root / 'images', out, o)
     for k, r in recs.items():
         print(k, r.summary())

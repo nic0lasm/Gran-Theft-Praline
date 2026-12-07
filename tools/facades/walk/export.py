@@ -45,10 +45,13 @@ for a in A:
     inl = float((d1 < 0.1).sum())
     fits.append((w0, inl))
 conf = np.array([c for _, c in fits])
+if os.environ.get('LOCAL') == '0':
+    # (no local correction: models mapped on their GPS whose streets the photomesh hardly sees)
+    conf[:] = 0.0
 print(len(A), 'anchors, wall inliers per anchor: median', np.median(conf), 'none', int((conf < 200).sum()))
 SIG = 12.0
 # the painted fronts came out this much low against the photomesh's own picture (aligncheck.py)
-LIFT = 0.4
+LIFT = float(os.environ.get('LIFT', 0.4))
 os.makedirs(_os.path.join(WORK, 'reg'), exist_ok=True)
 out = []
 for k, im in enumerate(IM):
