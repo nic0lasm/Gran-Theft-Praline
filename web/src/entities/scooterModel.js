@@ -138,11 +138,12 @@ const MAT = {
   amber: new THREE.MeshStandardMaterial({ color: 0xd08a1a, emissive: 0x6a3a00, emissiveIntensity: 0.3, roughness: 0.2 }),
 };
 
-export function buildScooter(paintMat) {
-  const g = new THREE.Group();
-  const chassis = new THREE.Group();
-  g.add(chassis);
-  const paint = [], dark = [], metal = [], chrome = [], trim = [], hl = [], tl = [], amber = [];
+// The scooter's shape, built once and drawn by every scooter (one copy in
+// memory and in the batches).
+let SHAPE = null;
+function scooterShape() {
+  if (SHAPE) return SHAPE;
+  const paint = [], dark = [], metal = [], chrome = [], trim = [], tl = [], amber = [];
 
   // Front shield: a deep cowl from the floor up to the steering head.
   paint.push(loftY([
@@ -220,8 +221,6 @@ export function buildScooter(paintMat) {
 
   // Steering: handlebar cover with the headlight, bars, grips, mirrors,
   // fork and mudguard, all turning about the steering column.
-  const bars = new THREE.Group();
-  bars.position.set(0, 0, STEER_Z);
   const bPaint = [], bDark = [], bChrome = [], bHead = [];
   const o = -STEER_Z;
   bPaint.push(placed(loftZ([
@@ -244,9 +243,24 @@ export function buildScooter(paintMat) {
   }
   // Front mudguard hugging the tyre.
   bPaint.push(placed(new THREE.TorusGeometry(R + 0.045, 0.04, 8, 18, 1.5), 0, R, ZF + o, 0, Math.PI / 2, 0.85, 1, 1, 1.5));
-  const mk = (list, mat, parent, cast = true) => {
-    if (!list.length) return null;
-    const m = new THREE.Mesh(mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })), mat);
+  const merge = (list) => (list.length ? mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })) : null);
+  SHAPE = {
+    paint: merge(paint), dark: merge([...dark, ...trim]), metal: merge(metal), chrome: merge(chrome), tl: merge(tl), amber: merge(amber),
+    bPaint: merge(bPaint), bDark: merge(bDark), bChrome: merge(bChrome), bHead: merge(bHead), plate: new THREE.PlaneGeometry(0.21, 0.13),
+  };
+  return SHAPE;
+}
+
+export function buildScooter(paintMat) {
+  const g = new THREE.Group();
+  const chassis = new THREE.Group();
+  g.add(chassis);
+  const S = scooterShape();
+  const bars = new THREE.Group();
+  bars.position.set(0, 0, STEER_Z);
+  const mk = (geo, mat, parent, cast = true) => {
+    if (!geo) return null;
+    const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast; m.receiveShadow = true;
     parent.add(m);
     return m;
@@ -255,12 +269,12 @@ export function buildScooter(paintMat) {
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
   batchLamps(headMat, tailMat, 'plain');
   const parts = [
-    mk(paint, paintMat, chassis), mk([...dark, ...trim], MAT.seat, chassis), mk(metal, MAT.metal, chassis), mk(chrome, CAR_MAT.chrome, chassis),
-    mk(tl, tailMat, chassis, false), mk(amber, MAT.amber, chassis, false),
-    mk(bPaint, paintMat, bars), mk(bDark, MAT.seat, bars), mk(bChrome, CAR_MAT.chrome, bars), mk(bHead, headMat, bars, false),
+    mk(S.paint, paintMat, chassis), mk(S.dark, MAT.seat, chassis), mk(S.metal, MAT.metal, chassis), mk(S.chrome, CAR_MAT.chrome, chassis),
+    mk(S.tl, tailMat, chassis, false), mk(S.amber, MAT.amber, chassis, false),
+    mk(S.bPaint, paintMat, bars), mk(S.bDark, MAT.seat, bars), mk(S.bChrome, CAR_MAT.chrome, bars), mk(S.bHead, headMat, bars, false),
   ].filter(Boolean);
   chassis.add(bars);
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.13), plateMaterial());
+  const plate = new THREE.Mesh(S.plate, plateMaterial());
   plate.position.set(0, 0.55, -1.01); plate.rotation.set(-0.5, Math.PI, 0);
   chassis.add(plate);
 

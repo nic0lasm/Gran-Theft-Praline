@@ -26,6 +26,30 @@ const LEVELS = ['ultra', 'haute', 'basse'];
 const MODES = ['auto', ...LEVELS];
 // Automatic mode: the frame rate it holds, by lowering the resolution first
 // (down to MIN_SCALE of the native one), then the quality level.
+// Frames each face of the city reflection probe is spread over.
+const PROBE_SLICES = 3;
+// Material order of a sorted draw list item (what the renderer sorts
+// opaque draws by first).
+function drawKey(it) { return (it.groupOrder * 4096 + it.renderOrder) * 1e7 + it.material.id; }
+// Keep, in a sorted draw list, the draws of probe slice k: the opaque runs
+// between this face's cuts (taken from its first slice), and the
+// transparent draws in the last slice, after every opaque one, as in a
+// single full draw.
+function probeSlice(list, k, cuts) {
+  const op = list.opaque;
+  if (k === 0) {
+    cuts.length = 0;
+    // (a transmissive draw reads every opaque one: such a face in one go)
+    cuts.whole = list.transmissive.length > 0;
+    if (cuts.whole) return;
+    for (let j = 1; j < PROBE_SLICES; j++) cuts.push(op.length ? drawKey(op[Math.floor(op.length * j / PROBE_SLICES)]) : Infinity);
+  } else if (cuts.whole) { op.length = list.transmissive.length = list.transparent.length = 0; return; }
+  const lo = k === 0 ? -Infinity : cuts[k - 1], hi = k === PROBE_SLICES - 1 ? Infinity : cuts[k];
+  let n = 0;
+  for (let i = 0; i < op.length; i++) { const key = drawKey(op[i]); if (key >= lo && key < hi) op[n++] = op[i]; }
+  op.length = n;
+  if (k < PROBE_SLICES - 1) { list.transmissive.length = 0; list.transparent.length = 0; }
+}
 const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57, MIN_SCALE = 0.6;
 
 // Ground-truth ambient occlusion at half resolution, computed from the depth
@@ -306,9 +330,14 @@ export class Graphics {
   // reflect the facades and the street, not only the sky, and the light
   // bounced off sunlit walls reaches the shade. Refreshed after the camera
   // moved a few metres, and every few seconds for the time of day.
+  // A face is drawn over PROBE_SLICES frames (its sorted draw list cut in
+  // runs of materials, in the same order as one full draw, so the face is
+  // the same), and the prefilter takes a frame of its own: a refresh adds a
+  // small even load to some twenty frames instead of a heavy one to six.
   updateProbe(dt, on) {
     if (!on) {
-      if (this.probeEnv) { this.probeEnv.dispose(); this.probeEnv = null; this.probeFace = -1; if (this.envRT) this.scene.environment = this.envRT.texture; }
+      this.probeFace = -1; this.probeSlice = 0;
+      if (this.probeEnv) { this.probeEnv.dispose(); this.probeEnv = null; if (this.envRT) this.scene.environment = this.envRT.texture; }
       return;
     }
     if (!this.probeRT) {
@@ -317,6 +346,8 @@ export class Graphics {
       this.probeFace = -1;
       this.probePos = new THREE.Vector3(1e9, 0, 0);
       this.probeT = 0;
+      this.probeSlice = 0;
+      this.probeCuts = [];
     }
     const r = this.renderer, pc = this.probeCam;
     this.probeT -= dt;
@@ -328,24 +359,36 @@ export class Graphics {
       pc.updateMatrixWorld(true);
       this.probePos.copy(pc.position);
       this.probeFace = 0;
+      this.probeSlice = 0;
+    }
+    if (this.probeFace === 6) {
+      this.probeFace = -1;
+      this.probeT = 4;
+      this.probeEnv = this.pmrem.fromCubemap(this.probeRT.texture, this.probeEnv);
+      this.scene.environment = this.probeEnv.texture;
+      return;
     }
     const hidden = this.probeHidden.concat(this.probeActors());
     for (const b of this.batcher.batches.values()) hidden.push(b.mesh);
     for (const o of hidden) { o.userData.wasVisible = o.visible; o.visible = false; }
-    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
+    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate, prevClear = r.autoClear;
     r.shadowMap.autoUpdate = false;
     r.setRenderTarget(this.probeRT, this.probeFace);
     this.sky.uniforms.envLight.value = 1;
+    // (the list the renderer fills for this scene: cut right after its sort)
+    const list = r.renderLists.get(this.scene, 0), sort = list.sort, k = this.probeSlice;
+    list.sort = (a, b) => { sort(a, b); probeSlice(list, k, this.probeCuts); };
+    r.autoClear = k === 0 && prevClear; // later slices draw over the first
     r.render(this.scene, pc.children[this.probeFace]);
+    list.sort = sort;
+    r.autoClear = prevClear;
     this.sky.uniforms.envLight.value = 0;
     r.setRenderTarget(prevRT);
     r.shadowMap.autoUpdate = prevShadow;
     for (const o of hidden) o.visible = o.userData.wasVisible;
-    if (++this.probeFace < 6) return;
-    this.probeFace = -1;
-    this.probeT = 4;
-    this.probeEnv = this.pmrem.fromCubemap(this.probeRT.texture, this.probeEnv);
-    this.scene.environment = this.probeEnv.texture;
+    if (++this.probeSlice < PROBE_SLICES) return;
+    this.probeSlice = 0;
+    this.probeFace++; // the prefilter at 6, next frame
   }
 
   // Planar reflection about a horizontal plane (the wet street at y = 0, the

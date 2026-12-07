@@ -224,11 +224,15 @@ function cornerStack(C, front, a0, a1, y0, y1, lift, bands = 4) {
   return mergeGeometries(list);
 }
 
-export function buildCar(def, paintMat, opts = {}) {
+// The bodywork of each vehicle type is built once: every car of a type
+// draws the same geometry (one copy in memory and one in the batches, which
+// add the shared shape once and draw it per car). A car takes its own copy
+// before it gets dented (crumple).
+const BODIES = new Map();
+function share(geo) { geo.userData.shared = true; return geo; }
+
+function buildBody(def) {
   const L = def.len, W = def.wid, H = def.hgt;
-  const g = new THREE.Group();
-  const chassis = new THREE.Group();
-  g.add(chassis);
   const paint = [], glass = [], dark = [], trim = [], chrome = [], grille = [];
   const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
   let busSign = null;
@@ -507,37 +511,59 @@ export function buildCar(def, paintMat, opts = {}) {
     if (shelf > zB) dark.push(boxAt(cw, 0.02, shelf - zB, 0, belt + 0.03, (shelf + zB) / 2));
   }
 
-  const mk = (list, mat, cast = true, fine = 0, keepUV = false) => {
+  const merge = (list, fine = 0, keepUV = false) => {
     if (!list.length) return null;
     let geo = mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv && !keepUV) x.deleteAttribute('uv'); return x; }));
     if (fine) geo = tessellate(geo, fine);
+    return share(geo);
+  };
+  // Cars get drawn lamp units (lens, reflectors, LED strips); vans and buses
+  // keep plain lenses.
+  const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
+  if (!lampUV) for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
+  return {
+    R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV,
+    glass: merge(glass), paint: merge(paint, def.bus ? 0.5 : 0.28), dark: merge(dark), trim: merge(trim), chrome: merge(chrome),
+    red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
+    head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)),
+  };
+}
+
+export function buildCar(def, paintMat, opts = {}) {
+  const L = def.len, W = def.wid, H = def.hgt;
+  const g = new THREE.Group();
+  const chassis = new THREE.Group();
+  g.add(chassis);
+  let B = BODIES.get(def);
+  if (!B) BODIES.set(def, (B = buildBody(def)));
+  const { R, SH, wz, wzR, C, beltY, cab, busSign, lampUV } = B;
+  const seats = B.seats && B.seats.map((s) => ({ ...s }));
+  const mk = (geo, mat, cast = true) => {
+    if (!geo) return null;
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast;
     m.receiveShadow = true;
     chassis.add(m);
     return m;
   };
-  const glassMesh = mk(glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
-  const parts = [mk(paint, paintMat, true, def.bus ? 0.5 : 0.28), glassMesh, mk(dark, CAR_MAT.dark), mk(trim, CAR_MAT.trim), mk(chrome, CAR_MAT.chrome),
-    mk(red, BUS_MAT.red), mk(skirt, BUS_MAT.skirt), mk(seat, BUS_MAT.seat, false), mk(pole, BUS_MAT.pole, false), mk(cabin, CAR_MAT.cabin, false),
-    mk(grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false, 0, true)].filter(Boolean);
+  const glassMesh = mk(B.glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
+  const parts = [mk(B.paint, paintMat), glassMesh, mk(B.dark, CAR_MAT.dark), mk(B.trim, CAR_MAT.trim), mk(B.chrome, CAR_MAT.chrome),
+    mk(B.red, BUS_MAT.red), mk(B.skirt, BUS_MAT.skirt), mk(B.seat, BUS_MAT.seat, false), mk(B.pole, BUS_MAT.pole, false), mk(B.cabin, CAR_MAT.cabin, false),
+    mk(B.grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false)].filter(Boolean);
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
-  // Cars get drawn lamp units (lens, reflectors, LED strips); vans and buses
-  // keep plain lenses.
-  const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
   if (lampUV) {
     const LT = lampTextures();
     headMat.color.set(0xffffff); headMat.map = LT.head; headMat.emissiveMap = LT.headE; headMat.metalness = 0.35; headMat.roughness = 0.1;
     tailMat.color.set(0xffffff); tailMat.map = LT.tail; tailMat.emissiveMap = LT.tailE;
-  } else for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
+  }
   // (every car's lamps in two batches, each lamp glowing at its own level)
   batchLamps(headMat, tailMat, lampUV ? 'drawn' : 'plain');
   const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
-  const head = new THREE.Mesh(mergeGeometries(hl), headMat);
-  const tail = new THREE.Mesh(mergeGeometries(tl), tailMat);
+  const head = new THREE.Mesh(B.head, headMat);
+  const tail = new THREE.Mesh(B.tail, tailMat);
   chassis.add(head, tail);
   parts.push(head, tail);
 
@@ -858,13 +884,28 @@ export function tessellate(geo, maxEdge) {
 // take faceted normals, like creased sheet metal.
 export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) {
   let touched = false;
+  const r2 = radius * radius;
   for (const m of meshes) {
-    const geo = m.geometry, pos = geo.attributes.position, nor = geo.attributes.normal;
-    if (!pos || !nor || geo.index) continue;
+    let geo = m.geometry;
+    if (!geo.attributes.position || !geo.attributes.normal || geo.index) continue;
+    // A shape shared with the other cars of its type: this car's own copy,
+    // if the blow reaches it at all.
+    if (geo.userData.shared) {
+      const a = geo.attributes.position.array;
+      let near = false;
+      for (let k = 0; k < a.length && !near; k += 3) {
+        const ex = a[k] - px, ey = (a[k + 1] - py) * 0.8, ez = a[k + 2] - pz;
+        near = ex * ex + ey * ey + ez * ez < r2;
+      }
+      if (!near) continue;
+      const own = geo.clone();
+      own.userData = { sharedFrom: geo };
+      m.geometry = geo = own;
+    }
+    const pos = geo.attributes.position, nor = geo.attributes.normal;
     const a = pos.array, n = nor.array;
     if (!geo.userData.orig) { geo.userData.orig = a.slice(); geo.userData.origN = n.slice(); }
     const o = geo.userData.orig, oN = geo.userData.origN;
-    const r2 = radius * radius;
     const moved = [];
     for (let i = 0; i < pos.count; i++) {
       const k = i * 3, x = a[k], y = a[k + 1], z = a[k + 2];

@@ -247,6 +247,8 @@ export class Vehicle {
   repairBody() {
     for (const p of this.parts) {
       const g = p.geometry;
+      // (back to the shape shared by its type)
+      if (g.userData.sharedFrom) { p.geometry = g.userData.sharedFrom; g.dispose(); continue; }
       if (!g.userData.orig) continue;
       g.attributes.position.array.set(g.userData.orig);
       g.attributes.position.needsUpdate = true;
