@@ -12,6 +12,7 @@
 // away it is lost in the pixels.
 
 import * as THREE from 'three';
+import { Grow } from '../util.js';
 import { T } from './grid.js';
 import { BAY_W, BAYS, FLOOR_H, FLOORS, GROUND_H } from './textures.js';
 import { NEAR } from './sliceBlocks.js';
@@ -34,7 +35,7 @@ export function buildWindowRelief(world, walls, windows) {
   const chunkAt = (x, z, near) => {
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), k = `${cx},${cz},${near}`;
     let c = chunks.get(k);
-    if (!c) { c = { cx, cz, near, groups: MAT.map(() => ({ pos: [], nor: [], uv: [], col: [], nr: [] })) }; chunks.set(k, c); }
+    if (!c) { c = { cx, cz, near, groups: MAT.map(() => ({ pos: new Grow(), nor: new Grow(), uv: new Grow(), col: new Grow(), nr: new Grow() })) }; chunks.set(k, c); }
     return c;
   };
   let count = 0;
@@ -98,7 +99,7 @@ export function buildWindowRelief(world, walls, windows) {
     c.groups.forEach((G, i) => {
       const n = G.pos.length / 3;
       if (!n) return;
-      pos.set(G.pos, start * 3); nor.set(G.nor, start * 3); uv.set(G.uv, start * 2); col.set(G.col, start * 3); nr.set(G.nr, start);
+      pos.set(G.pos.view(), start * 3); nor.set(G.nor.view(), start * 3); uv.set(G.uv.view(), start * 2); col.set(G.col.view(), start * 3); nr.set(G.nr.view(), start);
       geo.addGroup(start, n, MAT[i]);
       start += n;
     });

@@ -4,6 +4,7 @@
 // packer for the atlases.
 
 import * as THREE from 'three';
+import { Grow } from '../util.js';
 
 export const SERIF = "Georgia, 'Times New Roman', serif";
 export const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -13,7 +14,7 @@ export const lin = (hex) => new THREE.Color(hex).toArray();
 
 // ---- Geometry ------------------------------------------------------------------
 export class Acc {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
+  constructor() { this.p = new Grow(); this.n = new Grow(); this.uv = new Grow(); this.c = new Grow(); }
   // Four corners (any winding), the face's normal, their uvs, a colour.
   quad(q, n, uvs, col) {
     const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
@@ -40,10 +41,10 @@ export class Acc {
   }
   geometry() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(this.p.take(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.n.take(), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
+    g.setAttribute('color', new THREE.BufferAttribute(this.c.take(), 3));
     g.computeBoundingSphere();
     return g;
   }

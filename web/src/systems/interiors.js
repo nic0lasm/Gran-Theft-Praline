@@ -580,6 +580,9 @@ export class InteriorSystem {
     });
     this.placeGenericDoors(rooms);
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
+    // The doors are placed: let the city's triangles cut for the rays go
+    // (built again if a ray is ever wanted later).
+    this.facadeMeshes = this.facadeCache = this.facadeTris = null;
   }
 
   // Street doors of apartment buildings, bouchons and neighbourhood shops

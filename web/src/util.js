@@ -119,3 +119,23 @@ export class Buckets {
     return found.sort((a, b) => a[0] - b[0]).map((e) => e[1]);
   }
 }
+
+// A growing list of floats kept in a Float32Array: push(...values) like an
+// array, length, view() (no copy) and take() (a copy of the exact size).
+// Geometry built this way does not leave big arrays of doubles behind.
+export class Grow {
+  constructor(n = 1024) { this.a = new Float32Array(n); this.length = 0; }
+  push() {
+    const k = arguments.length;
+    if (this.length + k > this.a.length) {
+      const b = new Float32Array(Math.max(this.a.length * 2, this.length + k));
+      b.set(this.a.subarray(0, this.length));
+      this.a = b;
+    }
+    for (let i = 0; i < k; i++) this.a[this.length++] = arguments[i];
+    return this.length;
+  }
+  view() { return this.a.subarray(0, this.length); }
+  take() { return this.a.slice(0, this.length); }
+  [Symbol.iterator]() { return this.view()[Symbol.iterator](); }
+}
