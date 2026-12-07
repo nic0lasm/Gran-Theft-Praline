@@ -317,6 +317,9 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       const mat = fadeNear(m.material, 'far', loin ? N + i : i);
       mat.roughness = 0.92;
       mat.metalness = 0;
+      // (seen from the pavement, looking up under set-back storeys and cornices, the photomesh
+      // shows its back faces: drawn, they close what would be holes onto the sky)
+      mat.side = THREE.DoubleSide;
       if (mat.map) mat.map.anisotropy = 8;
       meshes.push(m);
     });

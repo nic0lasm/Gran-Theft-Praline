@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 work=${FACADES_WORK:-$here/work}
 src=${PHOTOS_SOURCE:-presquile-1}
-version=${PHOTOS_VERSION:-presquile-2}
+version=${PHOTOS_VERSION:-presquile-3}
 photos="$root/assets/geo/processed/photos"
 out="$photos/$version"
 rm -rf "$out"

@@ -6,12 +6,53 @@ python3 walls.py ilot-145 [...]  -> out/<id>-walls.json: {"walls": plan wall ind
 import sys, os, json, numpy as np, cv2
 from blk import Block
 from register import PLAN, OFF
-from conf import wpath, SLICE as SLICE_PATH
+from conf import wpath, DATA, SLICE as SLICE_PATH
 
 OUT = wpath('out')
 SLICE = json.load(open(SLICE_PATH))
 WALL_COVER = 0.75  # share of a wall's photographed front the pictures must cover
 QUAD_COVER = 0.65  # share of a missed wall's flat front (texture.py quads), the rest filled from around
+WALL_FILL = 0.8  # share of the wall's rectangle its photomesh fills, seen square on (holes, shards)
+TREE_SHADE = 0.3  # share of the wall's length behind street trees (bare in winter pictures: branches)
+TREES = None
+
+
+def trees():
+    """Street trees of the Métropole's inventory over 5 m: game x, z, crown radius."""
+    global TREES
+    if TREES is None:
+        ARBRES = os.path.join(DATA, 'arbres.json')
+        TREES = np.array([(t['x'] - OFF[0], t['z'] - OFF[1], max(2.5, t.get('couronne') or 0) / 2 + 1.5)
+                          for t in json.load(open(ARBRES)) if (t.get('hauteur') or 0) > 5], float).reshape(-1, 3)
+    return TREES
+
+
+def filled(B, sel, x0, z0, x1, z1, L, cell=0.25):
+    """Share of the wall's rectangle (its length, from the cut to 90 % of its height) its photomesh
+    triangles fill, seen square on: holes and torn floors lower it."""
+    T = B.P[B.I[sel]]  # (n, 3, 3) real frame
+    u = (T[:, :, 0] - OFF[0] - x0) * (x1 - x0) / L + (T[:, :, 2] - OFF[1] - z0) * (z1 - z0) / L
+    y = T[:, :, 1]
+    y0, y1 = np.percentile(y, 2), np.percentile(y, 90)
+    if y1 - y0 < 1:
+        return 0.0
+    W, H = max(1, int(L / cell)), max(1, int((y1 - y0) / cell))
+    m = np.zeros((H, W), np.uint8)
+    pts = np.stack([u / cell, (y - y0) / cell], -1).round().astype(np.int32)
+    cv2.fillPoly(m, list(pts), 1)
+    return float(m.mean())
+
+
+def shaded(x0, z0, x1, z1, nx, nz, L):
+    """Share of the wall's length that street trees standing in front of it hide."""
+    T = trees()
+    u = (T[:, 0] - x0) * (x1 - x0) / L + (T[:, 1] - z0) * (z1 - z0) / L
+    d = (T[:, 0] - x0) * nx + (T[:, 1] - z0) * nz
+    sel = (d > 0.5) & (d < 14) & (u > -T[:, 2]) & (u < L + T[:, 2])
+    cov = np.zeros(max(1, int(L * 4)), bool)
+    for uu, r in zip(u[sel], T[sel, 2]):
+        cov[max(0, int((uu - r) * 4)):max(0, int((uu + r) * 4))] = True
+    return cov.mean()
 
 
 def main(bid):
@@ -61,13 +102,36 @@ def main(bid):
             continue
         if os.environ.get('WALLS_DEBUG'):
             print('  wall', wi, name, round(float(tot)), 'm2 cover', round(float(B.area[sel & has].sum() / tot), 2))
-        if B.area[sel & has].sum() >= WALL_COVER * tot:
+        L = np.hypot(x1 - x0, z1 - z0)
+        nx, nz = -(z1 - z0) / L, (x1 - x0) / L
+        fill = filled(B, sel, x0, z0, x1, z1, L)
+        shade = shaded(x0, z0, x1, z1, nx, nz, L)
+        cover = B.area[sel & has].sum() / tot
+        if os.environ.get('WALLS_DEBUG'):
+            print('     fill', round(fill, 2), 'trees', round(shade, 2))
+        if cover >= WALL_COVER and fill >= WALL_FILL and shade <= TREE_SHADE:
             sharp_walls.append(wi)
     tri = np.where(best >= 0, np.isin(best, sharp_walls), False)
+    # the rest of a sharp wall's relief (balcony returns, oblique bits) goes with it, or it would
+    # fade to the game up close and leave a hole in the wall (wherever its piece has a picture)
+    keep = np.zeros(len(B.I), bool)
+    pictured = np.isin(B.tri_piece, [k for k in pieces if os.path.exists(f'{OUT}/{bid}-p{k}-m.png')])
+    for wi in sharp_walls:
+        name, x0, z0, x1, z1, *rest = SLICE['walls'][wi]
+        back = rest[0] if rest else 0
+        L = np.hypot(x1 - x0, z1 - z0)
+        tx, tz = (x1 - x0) / L, (z1 - z0) / L
+        u = (cx - x0) * tx + (cz - z0) * tz
+        d = (cx - x0) * -tz + (cz - z0) * tx
+        tri |= side & pictured & (best < 0) & (u > -0.3) & (u < L + 0.3) & (d < 2.0) & (d > -back - 2.5)
+        # set-back attic storeys above it: the game hides its own upper floors there, so the
+        # photomesh stays (far texture) instead of fading out near the camera
+        keep |= side & (u > -0.3) & (u < L + 0.3) & (d < 2.0) & (d > -back - 9.0)
     # street triangles on no plan wall: sharp where a picture covers them
     tri |= (best < 0) & side & has
     quads = [q['j'] for q in (json.load(open(meta_f)).get('quads', []) if os.path.exists(meta_f) else []) if q['cover'] >= QUAD_COVER]
-    json.dump(dict(walls=sharp_walls, tris=tri.astype(int).tolist(), quads=quads), open(f'{OUT}/{bid}-walls.json', 'w'))
+    keep &= ~tri
+    json.dump(dict(walls=sharp_walls, tris=tri.astype(int).tolist(), keep=np.nonzero(keep)[0].tolist(), quads=quads), open(f'{OUT}/{bid}-walls.json', 'w'))
     print(bid, len(sharp_walls), 'of', len(walls), 'walls sharp,', len(quads), 'missed walls painted,', round(float(B.area[tri].sum() / max(1e-9, B.area[side].sum())), 2), 'of the street front')
 
 

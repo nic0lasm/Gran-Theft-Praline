@@ -144,6 +144,7 @@ def main(bid):
     sharp_tri = np.array(json.load(open(wf))['tris'], bool) if os.path.exists(wf) else np.zeros(len(B.I), bool)
     pics = {k: v for k, v in allpics.items() if sharp_tri[B.tri_piece == k].any()}
     quads = json.load(open(wf)).get('quads', []) if os.path.exists(wf) else []
+    keep = json.load(open(wf)).get('keep', []) if os.path.exists(wf) else []
     if not pics and not quads:
         far = B.atlas.copy()
         for k, (p, im) in allpics.items():
@@ -199,11 +200,15 @@ def main(bid):
     write_glb(f'{OUT}/{bid}.glb', bid, [(B.P, B.N, B.UV, B.I, farj)] + ([qfar] if qfar else []), B.win)
     side = np.isin(tp, [p['k'] for p in B.piece if p['side']])
     loin = side & ~on
-    prims = [sub(np.nonzero(~on & ~loin)[0], B.UV) + (farj, 0)]
+    loin[keep] = False  # behind a sharp wall (set-back storeys): photographed near the camera too
+    rest = ~on & ~loin
+    prims = []
+    if rest.any():
+        prims.append(sub(np.nonzero(rest)[0], B.UV) + (farj, 0))
+    if loin.any():  # shares the far atlas, or carries it when nothing else does
+        prims.append(sub(np.nonzero(loin)[0], B.UV) + (0 if prims else farj, 'loin'))
     if on.any():
         prims.append(sub(np.nonzero(on)[0], uvn) + (jpeg(near, 90), 1))
-    if loin.any():
-        prims.append(sub(np.nonzero(loin)[0], B.UV) + (0, 'loin'))
     if qnear:
         prims.append(qnear)
     write_glb(f'{OUT}/{bid}-pres.glb', bid, prims, B.win)

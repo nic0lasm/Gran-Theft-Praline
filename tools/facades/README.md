@@ -20,7 +20,7 @@ node ../landmarks/unpack.mjs ../../assets/geo/processed/photos/presquile-1 "$FAC
 python3 register_all.py &                               # A: registers the pictures round each block
 python3 texture_all.py                                  # B: street texture, walls and models, as A goes
 node ../landmarks/pack.mjs --in "$FACADES_WORK/glb" --out "$FACADES_WORK/packed"
-sh publish.sh                                           # assembles assets/geo/processed/photos/presquile-2
+sh publish.sh                                           # assembles assets/geo/processed/photos/presquile-3
 python3 mark.py                                         # the game's plan: version, blocks with a sharp model
 ```
 
@@ -55,10 +55,16 @@ photomesh's over about a metre, so the sharp front and the far one are the
 same picture.
 
 **Walls** (`walls.py`). Each street triangle of the block goes to the
-game's wall it lies on (the plan's walls, `sliceBaked.json`); a wall whose
-photographed front the pictures cover for three quarters at least is sharp
-(7th field of the plan wall). On the others the game keeps its own floors
-near the camera and their photomesh is shown from afar only.
+game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
+sharp (7th field of the plan wall) when the pictures cover three quarters at
+least of its photographed front, its photomesh fills four fifths at least of
+its rectangle seen square on (holes, torn storeys), and the street trees of
+the inventory (`arbres.json`, over 5 m, crown plus 1.5 m) hide less than a
+third of its length: winter pictures see through bare plane trees but paint
+their branches on the wall. The relief of a sharp wall (balcony returns) goes
+with it; its set-back storeys keep the photomesh near the camera too, since
+the game hides its own upper floors there. On the other walls the game keeps
+its own floors near the camera and their photomesh is shown from afar only.
 
 **Missed walls** (`poorwalls.py`). The street walls the photomesh bake left
 to the game (its flown pictures did not see them well: narrow streets,
