@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
-import { applyGroundDetail, GROUND_FX } from './groundDetail.js';
+import { applyGroundDetail, GROUND_FX, loadGroundPhotos } from './groundDetail.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -240,6 +240,8 @@ export class World {
 
   async load(onProgress = () => {}) {
     onProgress('Chargement de la rue de la République (IGN BD TOPO)…');
+    // (the photographed grain of the ground, in the background)
+    const groundPhotos = loadGroundPhotos(this.renderer);
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
     gltf.scene.updateMatrixWorld(true);
     const buildings = [];
@@ -302,6 +304,8 @@ export class World {
     this.planSliceStreet();
     this.furniture = buildStreetFurniture(this);
     this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
+    // (a slow network leaves the plain grain a little longer, not the title)
+    await Promise.race([groundPhotos, new Promise((r) => setTimeout(r, 8000))]);
     return this;
   }
 

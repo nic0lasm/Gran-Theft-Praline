@@ -1,0 +1,61 @@
+{
+ "slots": [
+  {
+   "name": "asphalt_02",
+   "metres": 1.2158,
+   "rough": 0.769
+  },
+  {
+   "name": "granite_tile_03",
+   "metres": 0.5191,
+   "rough": 0.899
+  },
+  {
+   "name": "red_laterite_soil_stones",
+   "metres": 1.0,
+   "rough": 0.739
+  },
+  {
+   "name": "leafy_grass",
+   "metres": 1.0,
+   "rough": 0.686
+  },
+  {
+   "name": "asphalt_07",
+   "metres": 1.25,
+   "rough": 0.913
+  },
+  {
+   "name": "large_floor_tiles_02",
+   "metres": 0.9082,
+   "rough": 0.825
+  }
+ ],
+ "source": "Poly Haven (polyhaven.com), CC0 1.0",
+ "files": {
+  "asphalt_02_diff_2k.jpg": "28f5ba8690553f192c0e5e1a5ff40f34765b4b93f4cc7059b1a3e9c795b6c28c",
+  "asphalt_02_nor_gl_2k.jpg": "ffe49db71a0fd34c1e259625df66a302a237597d6ef655307987ec4e45bc6f21",
+  "asphalt_02_rough_2k.jpg": "b9a516b61b7040a9245ac206642d5f767ad9589a0169c4a1668221429e8a998c",
+  "asphalt_02_ao_2k.jpg": "5fe1737cbbcd55f2fec3632d6170762e5733f24bbc7a7816afb22a23c710b11f",
+  "granite_tile_03_diff_4k.jpg": "beba3c0bf8a15c99d5e711ab21ce8573527f5e4ef38498a182cc785ce0c20596",
+  "granite_tile_03_nor_gl_4k.jpg": "2d4f250da779592e72e774b862bfa257cfa8dbbc07ee6e7da522a3ef81da4a12",
+  "granite_tile_03_rough_4k.jpg": "270225010cb8d55944412391921de3df423ab380e03fd3f67c480056ac7b3cb1",
+  "granite_tile_03_ao_4k.jpg": "1a1a54d8905e5c77ef7a9fb46f07689f257f4e985a8803cc61a868464a4cb5e2",
+  "red_laterite_soil_stones_diff_2k.jpg": "db3568338ecdf4467ca74f88178a60ebdb5a98f9b644db73b411913e7044fef6",
+  "red_laterite_soil_stones_nor_gl_2k.jpg": "1b2e238e375c31719169428b318916a8c9ba72b5202d2f36eac46b3d861319b6",
+  "red_laterite_soil_stones_rough_2k.jpg": "b273fa011a704f23e293658ab4e06d924253cb07b3b2eff24366d5d87b120c69",
+  "red_laterite_soil_stones_ao_2k.jpg": "9e0e9132df1a8097ff0f953557151ffa98287b9c351919415708e475efa2c35f",
+  "leafy_grass_diff_2k.jpg": "8e1c6d21365d4b89bc5a35ab664da98a78dbc3ab9ba6100474881c8619a5b113",
+  "leafy_grass_nor_gl_2k.jpg": "df0cf0ce96e653f033e5b934d5b12995464bda027aa53bd12e329be889aa9f45",
+  "leafy_grass_rough_2k.jpg": "34e1733bf4064b6950a575ff57e78c8b7ff71b63749eb48a49221bd65de6fb4f",
+  "leafy_grass_ao_2k.jpg": "bcce4368f6a1affe11b4a643e14cfed7dfb46abf6bb9e6a28a3b87c2de2ddb11",
+  "asphalt_07_diff_2k.jpg": "e2180601bd8acc314f2b462904676d65a912f70650b7f35f61f460dfddc7cf6e",
+  "asphalt_07_nor_gl_2k.jpg": "0a440de339fa2d8c29b43cc2146fb96a194908de4bdd51319be19c66f966527b",
+  "asphalt_07_rough_2k.jpg": "dc41e61c78ca0e28c83ffc55042f3f77bd2334ccb543db9deff23fdd5131218b",
+  "asphalt_07_ao_2k.jpg": "a3aa53a2b00626f8724e6467b11c230dc1ace51d48ce7d7a0aab9edefcd84cd9",
+  "large_floor_tiles_02_diff_4k.jpg": "4ead6c1ba231cf273b6a430b29d4e65ed15934126ddffa41346727558c42e3c3",
+  "large_floor_tiles_02_nor_gl_4k.jpg": "c6ae3baffd8fc6b0edcd697293e500003207fa02ddb435af92170978e9fb5b6b",
+  "large_floor_tiles_02_rough_4k.jpg": "38d937629aed10c1df4b4274a298fc0ed788ca658325fc685b3838075bf47214",
+  "large_floor_tiles_02_ao_4k.jpg": "1d8f17bed776577f47705676b29989f8f9074a94b8346ad5316a12cec2433ed8"
+ }
+}

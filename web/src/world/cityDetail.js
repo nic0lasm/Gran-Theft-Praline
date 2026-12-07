@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
+import { applyPaintGrain } from './groundDetail.js';
 import { addGlbDetail } from './glbDetail.js';
 import { fadeNear, fadeDepth } from './sliceBlocks.js';
 import { addStacks, addBlindWalls } from './roofs.js';
@@ -344,6 +345,7 @@ export function buildRoadMarkings(world) {
     for (let k = 0; k < 900; k++) { const v = 150 + Math.floor(rng() * 90); c.fillStyle = `rgb(${v},${v},${v - 4})`; c.fillRect(rng() * w, rng() * h, 1 + rng() * 3, 1 + rng() * 2); }
   });
   const mat = new THREE.MeshStandardMaterial({ map: worn, color: 0xd2d2cc, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  applyPaintGrain(mat);
   const m = acc.mesh(mat);
   m.receiveShadow = true;
   m.userData.noAO = true;

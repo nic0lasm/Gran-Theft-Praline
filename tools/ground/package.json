@@ -1,0 +1,10 @@
+{
+  "name": "gtp-ground",
+  "private": true,
+  "type": "module",
+  "description": "Encodes the web game's ground detail atlases (bake.py) to KTX2 (encode.mjs)",
+  "dependencies": {
+    "ktx2-encoder": "0.6.0",
+    "sharp": "0.35.6"
+  }
+}
