@@ -146,6 +146,20 @@ also writes per-wall measures to the block's json
 (`metrics`: run, length, cover, lumps, windows per 100 m², wall ends) for
 tuning.
 
+**Vieux Lyon** (across the Saône, from Saint-Paul to Saint-Georges) is baked
+the same way into blocks of its own, `vieux-NNN`, beside the Presqu'île's in
+the plan: the tiles of its bbox (`select.mjs --name vieux --bbox
+-650,-470,-330,900`, some 3 GB), the buildings standing on its land
+(`web_zone.py` `quarter()`), then
+
+```sh
+node blocks.cjs --tiles <…>/photomesh/vieux/tiles --zone <presqu-ile> \
+    --names <JSON list of its buildings> --prefix vieux --merge 1
+```
+
+`--names` bakes only those buildings, `--prefix` names the blocks, `--merge`
+adds them to the plan and keeps the other quarters' blocks as they are.
+
 The block models are in Git LFS under `assets/geo/processed/photos/<version>/`
 but not in the game's build: the site serves them from `photos/<version>/`
 beside the game (an image of their own), the development server from that

@@ -26,7 +26,7 @@ import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance, metroLift } from './bellecour.js';
 import { wellPlan, wellHole, reserveWell, buildMetroWells } from './metroWells.js';
-import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y } from './riverScene.js';
+import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y, isWater } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
@@ -318,10 +318,12 @@ export class World {
   // quais' parapet.
   layout() {
     const g = this.grid, G = sliceStreet.ground;
-    const KIND = { r: T.ROAD, w: T.OPEN, g: T.GRASS, p: T.PLAZA, q: T.WATER, x: T.BUILD };
+    const KIND = { r: T.ROAD, w: T.OPEN, g: T.GRASS, p: T.PLAZA, q: T.WATER, x: T.BUILD, d: T.ROAD, f: T.OPEN };
     g.cells.fill(T.BUILD);
     // (off the playable land: the far banks, drawn by farCity.js)
     this.offLand = new Uint8Array(g.w * g.h);
+    // (the decks of the Saône's bridges: riverScene.js draws them, the ground leaves them out)
+    this.deckCells = new Uint8Array(g.w * g.h);
     G.rows.forEach((row, j) => {
       const iz = g.iz(G.z0 + j + 0.5);
       if (iz < 0 || iz >= g.h) return;
@@ -333,6 +335,8 @@ export class World {
           const i = iz * g.w + ix;
           g.cells[i] = t;
           if (code === 'x') this.offLand[i] = 1;
+          // (1 over the water, where the ground opens onto the deck; 2 on the banks)
+          else if (code === 'd' || code === 'f') this.deckCells[i] = isWater(g.minX + ix + 0.5, G.z0 + j + 0.5) ? 1 : 2;
         }
       }
     });
@@ -859,7 +863,7 @@ export class World {
       geo.rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, g.minZ + g.h / 2);
     }
     const holes = new Uint8Array(g.w * g.h);
-    for (let i = 0; i < holes.length; i++) holes[i] = this.offLand[i] || g.cells[i] === T.WATER ? 1 : 0;
+    for (let i = 0; i < holes.length; i++) holes[i] = this.offLand[i] || this.deckCells[i] === 1 || g.cells[i] === T.WATER ? 1 : 0;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
     this.groundHolesMask = holes;
     applyGroundDetail(mat, g, T, [], this.pavingZones, holes);
@@ -892,6 +896,13 @@ export class World {
     if (ix < 0 || iz < 0 || ix >= g.w || iz >= g.h) return false;
     const i = iz * g.w + ix;
     return !this.offLand[i] && g.cells[i] !== T.WATER;
+  }
+
+  // On the deck of a bridge one can walk and drive on (the Saône's).
+  isPlayDeck(x, z) {
+    const g = this.grid, ix = g.ix(x), iz = g.iz(z);
+    if (ix < 0 || iz < 0 || ix >= g.w || iz >= g.h) return false;
+    return !!this.deckCells[iz * g.w + ix];
   }
 
   buildWater() {

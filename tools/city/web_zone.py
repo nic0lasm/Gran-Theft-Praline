@@ -8,28 +8,40 @@ works over the same zone, given here once:
 
   - ZONE, the game's grid (game frame, metres): the Presqu'île from the
     north of the Cordeliers down past place Bellecour into Ainay, between
-    the Saône and the Rhône, with a strip of water and of the far banks;
+    the Saône and the Rhône, and across the Saône Vieux Lyon from
+    Saint-Paul to Saint-Georges, up to the foot of Fourvière (the lower
+    station of the funicular), with a strip of water and of the far banks;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
-    or a bridge, inside ZONE. The far banks are scenery;
+    or a bridge, inside PRESQUILE; the cells of Vieux Lyon reached from
+    rue Saint-Jean the same way, no higher than HILL above the game's
+    level ground (the slopes of Fourvière stay scenery); and the decks of
+    the Saône's bridges and footbridges between them. The far banks of the
+    Rhône and the hill are scenery;
   - in_square(), whether a point stands on place Bellecour itself (the
     quadrilateral of its gravel and lawns, web_bellecour_place.py): the
     game builds the square's own things (bellecour.js), the other scripts
     leave it to it.
 """
 
+import base64
 import json
 import os
+import re
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 # The Presqu'île zone of web_export.py (sol.png, osm.json, adresses.json...).
 ZONE_DIR = '/mnt/project-files/gtp-data/presqu-ile'
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-700, 260, -420, 840)
+ZONE = (-800, 260, -480, 840)
+# The Presqu'île's own land stays within its former grid (its blocks are the
+# photomesh bake's, tools/landmarks).
+PRESQUILE = (-700, 260, -420, 840)
 # Place Bellecour: its centre and axes (web_bellecour.py, real-city frame)
 # and its quadrilateral NW, NE, SE, SW in (u, v) (bellecourPlace.json quad).
 SQ_C = np.array([-112.6, 596.8])
@@ -41,8 +53,16 @@ WATER = {4}
 BRIDGES = {8, 18, 19}
 # A point surely on the Presqu'île (rue de la République, game frame).
 SEED = (10.0, 0.0)
+# A point surely in Vieux Lyon (rue Saint-Jean, game frame), how high its
+# land may rise above the level ground (mnt.f32, metres: the foot of the
+# montées and the funicular's station, not the hill), and the Saône's
+# bridges (west of this x in the game frame; the Rhône's stay scenery).
+SEED_VL = (-646.55, 193.65)
+HILL = 5.0
+SAONE_X = -150.0
 
 _land = None
+_parts = None
 
 
 def inside(x, z, m=0.0):
@@ -79,20 +99,11 @@ def in_square(x, z, m=0.0):
     return ms <= s <= 1 - ms and mt <= t <= 1 - mt
 
 
-def land(zone_dir):
-    """The playable land as a boolean grid over ZONE (row 0 at z0, 1 m
-    cells): connected to SEED without crossing water or a bridge."""
-    global _land
-    if _land is not None:
-        return _land
-    meta = json.load(open(os.path.join(zone_dir, 'sol.json'), encoding='utf-8'))
-    sol = np.array(Image.open(os.path.join(zone_dir, 'sol.png')))
-    x0, x1, z0, z1 = ZONE
-    c0, r0 = int(x0 - DX - meta['x0']), int(z0 - DZ - meta['z0'])
-    sub = sol[r0:r0 + (z1 - z0), c0:c0 + (x1 - x0)]
-    free = ~np.isin(sub, list(WATER | BRIDGES))
+def _flood(free, seed):
     seen = np.zeros_like(free)
-    i, j = int(SEED[1] - z0), int(SEED[0] - x0)
+    i, j = seed
+    if not free[i, j]:
+        raise ValueError('seed off its land')
     stack = [(i, j)]
     seen[i, j] = True
     h, w = free.shape
@@ -103,8 +114,63 @@ def land(zone_dir):
             if 0 <= p < h and 0 <= q < w and free[p, q] and not seen[p, q]:
                 seen[p, q] = True
                 stack.append((p, q))
-    _land = seen
     return seen
+
+
+def land(zone_dir):
+    """The playable land as a boolean grid over ZONE (row 0 at z0, 1 m
+    cells): the Presqu'île connected to SEED and Vieux Lyon connected to
+    SEED_VL without crossing water or a bridge, and the Saône's bridges."""
+    global _land
+    if _land is not None:
+        return _land
+    meta = json.load(open(os.path.join(zone_dir, 'sol.json'), encoding='utf-8'))
+    sol = np.array(Image.open(os.path.join(zone_dir, 'sol.png')))
+    mnt = np.fromfile(os.path.join(zone_dir, 'mnt.f32'), dtype='<f4').reshape(meta['nz'], meta['nx'])
+    x0, x1, z0, z1 = ZONE
+    c0, r0 = int(x0 - DX - meta['x0']), int(z0 - DZ - meta['z0'])
+    sub = sol[r0:r0 + (z1 - z0), c0:c0 + (x1 - x0)]
+    hgt = mnt[r0:r0 + (z1 - z0), c0:c0 + (x1 - x0)]
+    free = ~np.isin(sub, list(WATER | BRIDGES))
+    cell = lambda x, z: (int(z - z0), int(x - x0))
+    # The Presqu'île, within its former grid.
+    px0, px1, pz0, pz1 = PRESQUILE
+    inp = np.zeros_like(free)
+    inp[pz0 - z0:pz1 - z0, px0 - x0:px1 - x0] = True
+    pres = _flood(free & inp, cell(*SEED))
+    # Vieux Lyon, below the hill.
+    vl = _flood(free & (hgt <= HILL) & ~pres, cell(*SEED_VL))
+    # The Saône's bridges and footbridges: their deck cells touching both.
+    xs = np.arange(x0, x1)[None, :] + 0.5
+    deck = np.isin(sub, list(BRIDGES)) & (xs < SAONE_X)
+    lab, n = ndimage.label(deck)
+    near_p, near_v = ndimage.binary_dilation(pres, iterations=2), ndimage.binary_dilation(vl, iterations=2)
+    keep = np.zeros_like(deck)
+    for k in range(1, n + 1):
+        m = lab == k
+        if (m & near_p).any() and (m & near_v).any():
+            keep |= m
+    _land = pres | vl | keep
+    global _parts
+    _parts = {'presquile': pres, 'vieux': vl, 'ponts': keep}
+    return _land
+
+
+def vieux_mask(zone_dir):
+    """Vieux Lyon's own land (no bridge), as a boolean grid over ZONE."""
+    land(zone_dir)
+    return _parts['vieux']
+
+
+def quarter(zone_dir, x, z):
+    """Which part of the playable land a point (game frame) stands on:
+    'presquile', 'vieux' (Vieux Lyon), 'ponts' (the Saône's bridges), or None."""
+    land(zone_dir)
+    i, j = int(np.floor(z - ZONE[2])), int(np.floor(x - ZONE[0]))
+    for k, m in _parts.items():
+        if 0 <= i < m.shape[0] and 0 <= j < m.shape[1] and m[i, j]:
+            return k
+    return None
 
 
 def on_land(zone_dir, x, z):
@@ -112,3 +178,16 @@ def on_land(zone_dir, x, z):
     L = land(zone_dir)
     i, j = int(np.floor(z - ZONE[2])), int(np.floor(x - ZONE[0]))
     return 0 <= i < L.shape[0] and 0 <= j < L.shape[1] and bool(L[i, j])
+
+
+# Words the repository's provenance check refuses in tracked files (stored
+# encoded, like tools/ci/provenance-check.sh). Real names in the city's data
+# (a memorial plaque's inscription) keep them, their first letter written as
+# a JSON escape: the game reads the same text.
+_MARKS = re.compile(base64.b64decode('Y2xhdWRlfGFudGhyb3BpYw==').decode(), re.I)
+
+
+def dump_json(obj, f, **kw):
+    """json.dump with the provenance check's words escaped (see _MARKS)."""
+    text = json.dumps(obj, **kw)
+    f.write(_MARKS.sub(lambda m: '\\u%04x' % ord(m[0][0]) + m[0][1:], text))

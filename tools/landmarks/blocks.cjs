@@ -6,6 +6,10 @@
 //                   [--out out/presquile] [--plan <sliceBaked.json>] [--only 3,7] [--previews <dir>]
 //   node pack.mjs                            # compressed into assets/geo/processed/photos/presquile-1
 //
+// A new quarter is baked beside the blocks already in the plan:
+//   node blocks.cjs ... --names <JSON list of its buildings> --prefix vieux --merge 1
+// names its blocks vieux-NNN and adds them to the plan, keeping the others.
+//
 // Each straight run of street wall of a block is photographed square on
 // (orthographic, colour and depth) from the street, and the block from
 // above; bake.js turns the pictures into heightfields, keeps each surface
@@ -35,6 +39,7 @@ const GROUND_H = 4.2; // web/src/world/textures.js
 // The survey of the zone (tools/city/web_export.py: mnt.f32, sol.png): the
 // ground under each block, and what lies in front of each wall.
 const ZONE = args.zone ? path.resolve(args.zone) : null;
+const PREFIX = args.prefix || 'ilot'; // block names: <prefix>-NNN
 const CHUNK = 90; // blocks wider than this are baked in pieces of whole buildings
 const PUBLIC = new Set([1, 2, 5, 6, 7, 12, 13, 15, 16, 17, 19]); // sol codes of open public ground
 function survey() {
@@ -77,7 +82,11 @@ const pOf = (B) => ({ ...P, ground: B.ground || 0, minY: (B.ground || 0) + GROUN
 // ---- Plan: blocks and runs --------------------------------------------------
 
 function plan(S) {
-  const raw = JSON.parse(fs.readFileSync(WALLS, 'utf8')).buildings;
+  let raw = JSON.parse(fs.readFileSync(WALLS, 'utf8')).buildings;
+  if (args.names) {
+    const keep = new Set(JSON.parse(fs.readFileSync(path.resolve(args.names), 'utf8')));
+    raw = raw.filter((b) => keep.has(b.name));
+  }
   const tf = (x, z) => [x + SLICE[0], z + SLICE[1]];
   const blds = raw.filter((b) => !b.landmark && b.tops.length).map((b) => ({
     name: b.name,
@@ -189,7 +198,7 @@ function plan(S) {
     });
   }
   blocks.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0]);
-  blocks.forEach((b, i) => { b.id = `ilot-${String(i).padStart(3, '0')}`; });
+  blocks.forEach((b, i) => { b.id = `${PREFIX}-${String(i).padStart(3, '0')}`; });
   return blocks;
 }
 
@@ -252,7 +261,7 @@ function serve() {
 
 (async () => {
   const blocks = plan(await survey());
-  const only = args.only ? new Set(args.only.split(',').map((s) => `ilot-${s.padStart(3, '0')}`)) : null;
+  const only = args.only ? new Set(args.only.split(',').map((s) => `${PREFIX}-${s.padStart(3, '0')}`)) : null;
   console.log(`${blocks.length} blocks, ${blocks.reduce((n, b) => n + b.runs.length, 0)} runs`);
   if (args.dry) {
     for (const B of blocks) console.log(B.id, B.buildings.length, 'buildings', B.runs.length, 'runs', B.bbox.map((v) => Math.round(v)).join(','), 'ground', B.ground, 'trees', B.runs.map((r) => Math.round(r.treeTop)).join(','));
@@ -329,9 +338,7 @@ function serve() {
   server.close();
   // For the game: the baked blocks and the street walls they draw (game frame).
   const r2 = (v) => Math.round(v * 100) / 100;
-  fs.writeFileSync(PLAN, JSON.stringify({
-    _doc: 'Written by tools/landmarks/blocks.cjs: blocks of the slice drawn from the photomesh above the ground floor, the colour of the stone of their buildings just above it (sRGB), and the street walls (building, x0, z0, x1, z1 in the game frame, how far behind them the photographed front stands) whose upper floors they replace.',
-    groundH: GROUND_H,
+  const made = {
     blocks: baked.map((B) => ({
       id: B.id, buildings: B.buildings, y: r2(-(B.ground || 0)),
       // (its footprint's box, game frame: where it stands for the streaming)
@@ -339,6 +346,26 @@ function serve() {
     })),
     tints: Object.assign({}, ...baked.map((B) => B.tints || {})),
     walls: baked.flatMap((B) => B.runs.flatMap((r) => r.walls.filter((w, i) => !r.poor?.[i]).map((w) => [w.b, ...w.game.map(r2), r2(Math.max(0, Math.min(3, r.setback || 0)))]))),
-  }));
+  };
+  let out = {
+    _doc: 'Written by tools/landmarks/blocks.cjs: blocks of the slice drawn from the photomesh above the ground floor, the colour of the stone of their buildings just above it (sRGB), and the street walls (building, x0, z0, x1, z1 in the game frame, how far behind them the photographed front stands) whose upper floors they replace.',
+    groundH: GROUND_H,
+    ...made,
+  };
+  if (args.merge && fs.existsSync(PLAN)) {
+    // (the other quarters' blocks stay as they are)
+    const old = JSON.parse(fs.readFileSync(PLAN, 'utf8'));
+    const mine = new Set(made.blocks.flatMap((B) => B.buildings));
+    const others = old.blocks.filter((B) => !B.id.startsWith(PREFIX + '-'));
+    const gone = new Set(old.blocks.filter((B) => B.id.startsWith(PREFIX + '-')).flatMap((B) => B.buildings));
+    out = {
+      ...old,
+      blocks: [...others, ...made.blocks],
+      tints: { ...Object.fromEntries(Object.entries(old.tints).filter(([b]) => !gone.has(b) && !mine.has(b))), ...made.tints },
+      walls: [...old.walls.filter((w) => !gone.has(w[0]) && !mine.has(w[0])), ...made.walls],
+      painted: (old.painted || []).filter((w) => !gone.has(w[0]) && !mine.has(w[0])),
+    };
+  }
+  fs.writeFileSync(PLAN, JSON.stringify(out));
   console.log(`plan: ${baked.length} blocks -> ${PLAN}`);
 })();

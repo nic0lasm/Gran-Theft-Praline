@@ -92,7 +92,8 @@ from PIL import Image
 from web_bellecour_place import delivery_hours
 from web_plates import read_walls, seg_foot
 from web_shops import GLB, ROOFS, read_survey_walls, wall_extent
-from web_zone import DX, DZ, ZONE, in_square, land
+from web_zone import DX, DZ, ZONE, dump_json, in_square, land, vieux_mask
+from scipy import ndimage
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 OUT = '../../web/src/world/sliceStreet.json'
@@ -105,6 +106,7 @@ WALK = {2, 6, 7, 11, 12, 15, 18, 19}  # sidewalk, gravel, pedestrian, courtyard,
 GREEN = {5, 13, 14}            # lawn, park, island
 BUILDING = {3}
 WATER = {4}
+DECKS = {8, 18, 19}            # bridge, footbridge, bridge sidewalk
 
 
 def r2(v):
@@ -144,9 +146,10 @@ def main():
         return 'n'
 
     # Off the playable land (the far banks, the bridges): x, unless water. On place Bellecour: p for its gravel (the square's own
-    # ground in the game), g for its lawns.
+    # ground in the game), g for its lawns. On the bridges of the Saône
+    # (playable since Vieux Lyon is): d, f.
     L = land(args.zone)
-    rows = []
+    grid = []
     for gz in range(Z0, Z1):
         cells = []
         for gx in range(X0, X1):
@@ -155,7 +158,24 @@ def main():
                 c = 'q' if c == 'q' else 'x'
             elif c == 'w' and code(gx + 0.5 - DX, gz + 0.5 - DZ) == 6 and in_square(gx + 0.5, gz + 0.5, -3):
                 c = 'p'
+            elif code(gx + 0.5 - DX, gz + 0.5 - DZ) in DECKS:
+                # (the deck of a bridge of the Saône: d its carriageway, f its
+                # footways and the footbridges; the game draws them over the water)
+                c = 'd' if c == 'r' else 'f'
             cells.append(c)
+        grid.append(cells)
+    # In Vieux Lyon the survey's kerbs have gaps, which leave the edges of
+    # the carriageways ragged (1 m teeth): a 5 m majority between road and
+    # pavement there.
+    G = np.array(grid)
+    vl = vieux_mask(args.zone)
+    soft = (G == 'r') | (G == 'w')
+    road = ndimage.median_filter((G == 'r').astype(np.uint8), size=5).astype(bool)
+    fix = vl & soft
+    G[fix & road] = 'r'
+    G[fix & ~road] = 'w'
+    rows = []
+    for cells in G:
         out, k = [], 0
         while k < len(cells):
             j = k
@@ -588,7 +608,7 @@ def main():
         }, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     with open(args.osm, 'w', encoding='utf-8') as f:
-        json.dump({
+        dump_json({
             'licence': 'ODbL 1.0', 'credit': '© OpenStreetMap contributors',
             'copyright': 'https://www.openstreetmap.org/copyright',
             'source': 'tools/city/web_slice_street.py, from the objets of assets/geo/lyon-reel/presqu-ile/osm.json',

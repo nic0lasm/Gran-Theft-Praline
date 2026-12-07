@@ -609,7 +609,11 @@ export function buildRiverScene(world) {
     const A = ringAxes(b.ring);
     if (!near(A.cx, A.cz)) continue;
     const foot = /^passerelle/.test(b.name);
+    // (a deck one walks on, the Saône's since Vieux Lyon is playable: flush
+    // with the street, a hair under the ground where that runs onto it)
+    const play = b.ring.some(([x, z]) => world.isPlayDeck(x * 0.98 + A.cx * 0.02, z * 0.98 + A.cz * 0.02)) || world.isPlayDeck(A.cx, A.cz);
     const top = (x, z) => {
+      if (play) return -0.03;
       if (isWater(x, z)) return 0.25;
       return world.isPlayLand(x, z) || !terrainAt(x, z) ? 0.25 : Math.max(0.25, terrainAt(x, z) + 0.15);
     };
@@ -624,8 +628,14 @@ export function buildRiverScene(world) {
         const t = (k + 0.5) / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const y = top(x, z), ry = Math.atan2(bx - ax, bz - az);
         if (foot) {
+          // Hand rail, foot rail and thin balusters (one sees through them).
           small.box(M.steel, x, y + 1.05, z, 0.08, 0.08, l / n, ry);
-          small.box(M.steel, x, y + 0.5, z, 0.03, 1.0, l / n, ry);
+          small.box(M.steel, x, y + 0.12, z, 0.05, 0.06, l / n, ry);
+          const bars = Math.max(1, Math.round(l / n / 0.13)), dx = (bx - ax) / n, dz = (bz - az) / n;
+          for (let q = 0; q < bars; q++) {
+            const f = (q + 0.5) / bars - 0.5;
+            small.box(M.steel, x + dx * f, y + 0.58, z + dz * f, 0.02, 0.9, 0.02, ry);
+          }
         } else {
           bag.box(M.bridgeTrim, x, y + 0.5, z, 0.45, 1.0, l / n + 0.02, ry);
         }

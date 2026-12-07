@@ -6,8 +6,10 @@
 import far from './farCity.json';
 
 // The grid: the Presqu'île from the north of the Cordeliers down past place
-// Bellecour into Ainay, between the Saône and the Rhône (whole metres).
-export const ZONE = { minX: -700, maxX: 260, minZ: -420, maxZ: 840 };
+// Bellecour into Ainay, between the Saône and the Rhône, and across the Saône
+// Vieux Lyon from Saint-Paul to Saint-Georges, up to the foot of Fourvière
+// (whole metres).
+export const ZONE = { minX: -800, maxX: 260, minZ: -480, maxZ: 840 };
 // Real-city frame (tools/city) to the game's.
 export const CITY = { x: -166.55, z: -36.35 };
 
