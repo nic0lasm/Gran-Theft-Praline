@@ -22,6 +22,7 @@ import { Hud } from './ui/hud.js';
 import { Phone } from './ui/phone.js';
 import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
+import { canCompress, compressScene } from './render/compress.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
@@ -160,6 +161,11 @@ export class Game {
     });
     this.lastT = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
+    // The big painted textures to BC1, in the background (compress.js).
+    // (?bc1: also on software rendering, to check it)
+    if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
+      compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
+    }
   }
 
   // A new game starts in rue de la République, between the Fnac and the

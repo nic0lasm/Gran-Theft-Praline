@@ -533,6 +533,8 @@ export function buildCar(def, paintMat, opts = {}) {
     headMat.color.set(0xffffff); headMat.map = LT.head; headMat.emissiveMap = LT.headE; headMat.metalness = 0.35; headMat.roughness = 0.1;
     tailMat.color.set(0xffffff); tailMat.map = LT.tail; tailMat.emissiveMap = LT.tailE;
   } else for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
+  // (every car's lamps in two batches, each lamp glowing at its own level)
+  batchLamps(headMat, tailMat, lampUV ? 'drawn' : 'plain');
   const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
   const head = new THREE.Mesh(mergeGeometries(hl), headMat);
   const tail = new THREE.Mesh(mergeGeometries(tl), tailMat);
@@ -758,6 +760,13 @@ function headlightFX() {
 }
 
 // Called once per frame: night pools, and beams that show up in rain or haze.
+// Lamps of all the vehicles drawn together (render/batcher.js): one group
+// per look, the emissive intensity of each car's own material per instance.
+export function batchLamps(headMat, tailMat, look) {
+  headMat.userData.batchGroup = 'lampHead-' + look; headMat.userData.batchEmissive = true;
+  tailMat.userData.batchGroup = 'lampTail-' + look; tailMat.userData.batchEmissive = true;
+}
+
 export function updateHeadlightFX(night, rain, overcast) {
   const fx = headlightFX();
   fx.pool.opacity = night * 0.22;

@@ -394,13 +394,28 @@ function treeShape(seed) {
   return { limbs, clumps, r };
 }
 
-function trunkGeometry(shape) {
+// (far: the same tree for beyond FAR_AT metres, render/chunker.js: four
+// sides to the limbs, no twigs, no end caps; the same random draws, so the
+// limbs stand where the near ones do)
+function trunkGeometry(shape, far = false) {
   const { limbs, clumps, r } = shape;
   const parts = [];
+  const limb = (x0, y0, z0, x1, y1, z1, r0, r1, seg) => {
+    const g = far ? new THREE.CylinderGeometry(r1, r0, 1, 4, 1, true) : null;
+    if (!far) return branch(x0, y0, z0, x1, y1, z1, r0, r1, seg);
+    const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    g.scale(1, len, 1);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0).normalize()));
+    g.translate(x0, y0, z0);
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 1.6);
+    return g;
+  };
   // As thick as Lyon's street trees: their girth at 1.3 m is about 0.078
   // times their height (median of 3,600 trees of the Métropole inventory),
   // 0.94 m for this 12 m model.
-  const trunk = new THREE.CylinderGeometry(0.11, 0.165, 4.6, 12, 6);
+  const trunk = far ? new THREE.CylinderGeometry(0.11, 0.165, 4.6, 6, 2, true) : new THREE.CylinderGeometry(0.11, 0.165, 4.6, 12, 6);
   const pos = trunk.attributes.position, uv = trunk.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i) + 2.3;
@@ -420,15 +435,15 @@ function trunkGeometry(shape) {
   }
   trunk.setAttribute('color', new THREE.BufferAttribute(vc, 3));
   parts.push(trunk);
-  for (const L of limbs) parts.push(branch(Math.cos(L.a) * 0.04 + 0.09, L.h0, Math.sin(L.a) * 0.04, ...L.fork, 0.095, 0.07, 8));
+  for (const L of limbs) parts.push(limb(Math.cos(L.a) * 0.04 + 0.09, L.h0, Math.sin(L.a) * 0.04, ...L.fork, 0.095, 0.07, 8));
   for (const C of clumps) {
     const f = C.from;
     const mid = [(f[0] + C.c.x) / 2 + (r() - 0.5) * 0.6, (f[1] + C.c.y) / 2 + 0.3, (f[2] + C.c.z) / 2 + (r() - 0.5) * 0.6];
-    parts.push(branch(...f, ...mid, 0.07, 0.05));
-    parts.push(branch(...mid, C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, 0.05, 0.025));
+    parts.push(limb(...f, ...mid, 0.07, 0.05, 7));
+    parts.push(limb(...mid, C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, 0.05, 0.025, 7));
     for (let k = 0; k < 3; k++) {
-      const a = r() * Math.PI * 2;
-      parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.55, C.c.y + (r() - 0.3) * C.R * 0.6, C.c.z + Math.sin(a) * C.R * 0.55, 0.025, 0.012, 5));
+      const a = r() * Math.PI * 2, y = (r() - 0.3) * C.R * 0.6;
+      if (!far) parts.push(branch(C.c.x * 0.92, C.c.y - 0.4, C.c.z * 0.92, C.c.x + Math.cos(a) * C.R * 0.55, C.c.y + y, C.c.z + Math.sin(a) * C.R * 0.55, 0.025, 0.012, 5));
     }
   }
   for (const p of parts) if (!p.attributes.color) p.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 3).fill(1), 3));
@@ -615,11 +630,14 @@ export function treeKit() {
   // The barks: 0 plane tree (the default), 1 furrowed, 2 smooth (barkOf).
   const trunkMats = [barkMaps(), furrowedBarkMaps(), smoothBarkMaps()].map((bark, i) =>
     new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: i === 2 ? 0.7 : 0.88, vertexColors: true }));
-  const shapes = [101, 202, 303].map((sd) => treeShape(sd));
+  const seeds = [101, 202, 303], shapes = seeds.map((sd) => treeShape(sd));
+  // (each trunk with its far version, drawn beyond some distance: chunker.js)
+  const trunkGeos = shapes.map((sh) => trunkGeometry(sh));
+  trunkGeos.forEach((g, i) => { g.userData.far = trunkGeometry(treeShape(seeds[i]), true); });
   KIT = {
     wind,
     // Trunk i goes with crown i: the limbs reach into the clumps.
-    trunkGeos: shapes.map((sh) => trunkGeometry(sh)),
+    trunkGeos,
     foliageGeos: shapes.map((sh) => foliageGeometry(sh)),
     twigGeos: shapes.map((sh, i) => twigGeometry(sh, 707 + i)),
     trunkMats,

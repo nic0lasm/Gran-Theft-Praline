@@ -307,8 +307,12 @@ export function buildRealShops(world, doors = [], own = []) {
   const count = {};
   for (const f of fronts) count[f.g] = (count[f.g] || 0) + 1;
   const disp = displayAtlas(Object.entries(count).map(([goods, n]) => ({ goods, n })));
-  // (about 14 px of atlas height per front, signs, flags and cash machines)
-  const sh = new Shelf(2048, Math.max(4096, Math.ceil(fronts.length * 14 / 1024) * 1024));
+  // (about 14 px of atlas height per front at 2048 px wide, signs, flags
+  // and cash machines; the atlas is 8192 wide so that it stays within what
+  // every GPU takes, 8192 high: 2048 wide it ran to 19,456, which three
+  // shrank on the fly, signs blurred, before compress.js could take it)
+  const AW = 8192;
+  const sh = new Shelf(AW, Math.max(1024, Math.ceil(fronts.length * 3.5 / 256) * 256));
   for (const f of fronts) {
     f.L = f.b && BRANDS[f.b] ? { panel: true, brand: true, bg: BRANDS[f.b].color } : lettering(f, f.rng);
     f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
@@ -321,11 +325,11 @@ export function buildRealShops(world, doors = [], own = []) {
     if (rng() < (FLAG_P[f.g] ?? 0.35)) f.flag = paintFlag(sh, f, rng);
   }
   const SH = Math.ceil(sh.used / 64) * 64;
-  const signCanvas = makeCanvas(2048, SH);
+  const signCanvas = makeCanvas(AW, SH);
   signCanvas.getContext('2d').drawImage(sh.c, 0, 0);
   const DW = disp.c.width, DH = disp.c.height;
   // Atlas rectangles to uv (canvas textures are flipped: v = 1 - y / h).
-  const sUV = (x0, y0, x1, y1) => [x0 / 2048, 1 - y1 / SH, x1 / 2048, 1 - y0 / SH];
+  const sUV = (x0, y0, x1, y1) => [x0 / AW, 1 - y1 / SH, x1 / AW, 1 - y0 / SH];
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
 
   const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc(), shut = new Acc(), awn = new Acc();

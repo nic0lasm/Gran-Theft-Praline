@@ -1,0 +1,332 @@
+// Spatial chunks for the meshes that span the whole Presqu'île.
+//
+// Many things in the city are built as one mesh over the whole zone: the
+// shop fronts merged together, the buildings' batch, the trees, lamps and
+// benches as one InstancedMesh per kind. Their bounds cover a kilometre,
+// so the camera never leaves one out: every frame draws all of them, in
+// the main view and again in the sun's shadow map (which only covers the
+// ~200 m round the player), whatever the camera looks at.
+//
+// Such a mesh is drawn here as cells of CELL metres instead, children of
+// the mesh itself (so they move, show and hide with it), each with its own
+// bounds, which three culls per camera and per shadow pass. Nothing is
+// copied that the GPU would hold twice: a plain mesh's cells share its
+// vertex buffers and differ only by a range of one reordered index; an
+// InstancedMesh's cells share its geometry and take their instances.
+//
+// The source keeps everything the game uses (geometry, instances,
+// material, `visible`): it is only hidden from the cameras through its
+// layer mask, as the batcher does. When the game changes it (a geometry
+// rebuilt, instances moved, a different count), its cells are rebuilt; a
+// source that keeps changing (moving things) goes back to drawing itself.
+// userData.noChunk keeps a mesh out.
+//
+// An InstancedMesh whose geometry has a lighter version (geometry.userData.
+// far: the trees' trunks) draws it in the cells beyond FAR_AT metres of the
+// camera.
+
+import * as THREE from 'three';
+
+const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
+// A cell is one more draw call per pass: worth it only for so many
+// triangles (the size picked is the smallest whose cells hold that many on
+// average; none: the mesh stays whole).
+const CELL_TRIS = 8000;
+const MIN_EXTENT = 180; // a mesh narrower than this is culled well enough as it is
+const MIN_INST = 16; // (instanced meshes)
+const SCAN_EVERY = 90; // frames between two scans for new meshes
+const HOT = 3; // changes within a few seconds: a moving thing, left alone
+const FAR_AT = 70, NEAR_AT = 62; // metres to a cell's bounds (hysteresis)
+
+const _box = new THREE.Box3(), _v = new THREE.Vector3(), _s = new THREE.Sphere(), _cam = new THREE.Vector3();
+
+function extent(o) {
+  const g = o.geometry;
+  if (o.isInstancedMesh) {
+    if (o.count < MIN_INST) return 0;
+    _box.makeEmpty();
+    const a = o.instanceMatrix.array;
+    for (let i = 0; i < o.count; i++) _box.expandByPoint(_v.set(a[i * 16 + 12], 0, a[i * 16 + 14]));
+  } else {
+    if (!g.boundingBox) g.computeBoundingBox();
+    _box.copy(g.boundingBox);
+  }
+  if (_box.isEmpty()) return 0;
+  const sx = o.matrixWorld.getMaxScaleOnAxis();
+  return Math.max(_box.max.x - _box.min.x, _box.max.z - _box.min.z) * sx;
+}
+
+function eligible(o) {
+  if (!o.isMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.noChunk || o.userData.chunk || o.userData.batch) return false;
+  if (o.frustumCulled === false || o.layers.mask === 0) return false;
+  const g = o.geometry;
+  if (!g || !g.attributes.position || Object.keys(g.morphAttributes).length || o.morphTargetInfluences) return false;
+  if (g.drawRange.start !== 0 || g.drawRange.count !== Infinity) return false;
+  if (o.isInstancedMesh) {
+    if (o.morphTexture) return false;
+  } else {
+    if ((g.index ? g.index.count : g.attributes.position.count) / 3 < 2 * CELL_TRIS) return false;
+    for (const a of Object.values(g.attributes)) if (a.isInstancedBufferAttribute) return false;
+    if (Array.isArray(o.material) && !g.groups.length) return false;
+  }
+  return extent(o) > MIN_EXTENT;
+}
+
+let CELL = 96;
+const cellOf = (x, z) => (Math.floor(x / CELL) + 512) * 1024 + (Math.floor(z / CELL) + 512);
+
+// The cell side for this mesh (see CELL_TRIS), or 0.
+function cellSize(o) {
+  const g = o.geometry, pos = g.attributes.position;
+  const per = (g.index ? g.index.count : pos.count) / 3;
+  const pts = [];
+  if (o.isInstancedMesh) {
+    const a = o.instanceMatrix.array;
+    for (let i = 0; i < o.count; i++) pts.push(a[i * 16 + 12], a[i * 16 + 14]);
+  } else {
+    // (a sample of the vertices stands for the triangles)
+    const step = Math.max(1, Math.floor(pos.count / 20000));
+    for (let i = 0; i < pos.count; i += step) pts.push(pos.getX(i), pos.getZ(i));
+  }
+  const total = o.isInstancedMesh ? per * o.count : per;
+  const sc = o.matrixWorld.getMaxScaleOnAxis() || 1;
+  for (const s of SIZES) {
+    const set = new Set(), c = s / sc;
+    for (let i = 0; i < pts.length; i += 2) set.add((Math.floor(pts[i] / c) + 512) * 1024 + (Math.floor(pts[i + 1] / c) + 512));
+    if (set.size >= 2 && total / set.size >= CELL_TRIS) return c;
+  }
+  return 0;
+}
+
+// A plain mesh: one index, its triangles sorted by cell (and by material
+// group within a cell), and a geometry per cell over the same attributes.
+function meshCells(src) {
+  const g = src.geometry, pos = g.attributes.position, idx = g.index ? g.index.array : null;
+  const nTri = Math.floor((idx ? g.index.count : pos.count) / 3);
+  const groups = Array.isArray(src.material) ? g.groups : [{ start: 0, count: nTri * 3, materialIndex: 0 }];
+  const triKey = new Int32Array(nTri).fill(-1), triGroup = new Uint16Array(nTri);
+  const p = pos.array, st = pos.isInterleavedBufferAttribute ? pos.data.stride : pos.itemSize, off = pos.isInterleavedBufferAttribute ? pos.offset : 0;
+  const X = (v) => (pos.isInterleavedBufferAttribute || pos.normalized ? pos.getX(v) : p[v * st + off]);
+  const Z = (v) => (pos.isInterleavedBufferAttribute || pos.normalized ? pos.getZ(v) : p[v * st + off + 2]);
+  const ids = new Map();
+  groups.forEach((gr, gi) => {
+    const t0 = Math.floor(gr.start / 3), t1 = Math.min(nTri, Math.floor((gr.start + Math.min(gr.count, nTri * 3 - gr.start)) / 3));
+    for (let t = t0; t < t1; t++) {
+      const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+      const k = cellOf((X(a) + X(b) + X(c)) / 3, (Z(a) + Z(b) + Z(c)) / 3);
+      let id = ids.get(k);
+      if (id === undefined) { id = ids.size; ids.set(k, id); }
+      triKey[t] = id; triGroup[t] = gi;
+    }
+  });
+  const nCells = ids.size;
+  if (nCells < 2) return null;
+  // Counting sort by (cell, group).
+  const G = groups.length, counts = new Uint32Array(nCells * G + 1);
+  for (let t = 0; t < nTri; t++) if (triKey[t] >= 0) counts[triKey[t] * G + triGroup[t] + 1]++;
+  for (let i = 1; i < counts.length; i++) counts[i] += counts[i - 1];
+  const starts = counts.slice();
+  const big = pos.count > 65535;
+  const out = big ? new Uint32Array(counts[counts.length - 1] * 3) : new Uint16Array(counts[counts.length - 1] * 3);
+  for (let t = 0; t < nTri; t++) {
+    if (triKey[t] < 0) continue;
+    const s = starts[triKey[t] * G + triGroup[t]]++ * 3;
+    out[s] = idx ? idx[t * 3] : t * 3; out[s + 1] = idx ? idx[t * 3 + 1] : t * 3 + 1; out[s + 2] = idx ? idx[t * 3 + 2] : t * 3 + 2;
+  }
+  const index = new THREE.BufferAttribute(out, 1);
+  const cells = [];
+  for (let c = 0; c < nCells; c++) {
+    const a = counts[c * G] * 3, b = counts[(c + 1) * G] * 3;
+    if (b <= a) continue;
+    const cg = new THREE.BufferGeometry();
+    for (const [name, at] of Object.entries(g.attributes)) cg.setAttribute(name, at);
+    cg.setIndex(index);
+    if (Array.isArray(src.material)) {
+      for (let k = 0; k < G; k++) {
+        const s = counts[c * G + k] * 3, e = counts[c * G + k + 1] * 3;
+        if (e > s) cg.addGroup(s, e - s, groups[k].materialIndex);
+      }
+    } else cg.setDrawRange(a, b - a);
+    // Bounds of the cell's own vertices.
+    _box.makeEmpty();
+    for (let i = a; i < b; i++) _box.expandByPoint(_v.fromBufferAttribute(pos, out[i]));
+    cg.boundingBox = _box.clone();
+    cg.boundingSphere = _box.getBoundingSphere(new THREE.Sphere());
+    cells.push(cg);
+  }
+  return cells;
+}
+
+// An InstancedMesh: its instances by cell, one InstancedMesh per cell over
+// the same geometry (per-instance attributes of the geometry sliced).
+function instCells(src) {
+  const n = src.count, a = src.instanceMatrix.array;
+  const byCell = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = cellOf(a[i * 16 + 12], a[i * 16 + 14]);
+    let l = byCell.get(k);
+    if (!l) { l = []; byCell.set(k, l); }
+    l.push(i);
+  }
+  if (byCell.size < 2) return null;
+  const g = src.geometry;
+  const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
+  const cells = [];
+  for (const list of byCell.values()) {
+    let geo = g;
+    if (instAttrs.length) {
+      geo = new THREE.BufferGeometry();
+      for (const [name, at] of Object.entries(g.attributes)) {
+        if (!at.isInstancedBufferAttribute) { geo.setAttribute(name, at); continue; }
+        const s = at.itemSize, arr = new at.array.constructor(list.length * s);
+        list.forEach((i, j) => { for (let c = 0; c < s; c++) arr[j * s + c] = at.array[i * s + c]; });
+        geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, s, at.normalized, at.meshPerAttribute));
+      }
+      if (g.index) geo.setIndex(g.index);
+      for (const gr of g.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
+      geo.boundingBox = g.boundingBox; geo.boundingSphere = g.boundingSphere;
+      geo.userData.chunkOwned = true;
+    }
+    const m = new THREE.InstancedMesh(geo, src.material, list.length);
+    const ma = m.instanceMatrix.array;
+    list.forEach((i, j) => { for (let c = 0; c < 16; c++) ma[j * 16 + c] = a[i * 16 + c]; });
+    if (src.instanceColor) {
+      const ca = src.instanceColor.array, s = src.instanceColor.itemSize;
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * s), s);
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) m.instanceColor.array[j * s + c] = ca[i * s + c]; });
+    }
+    m.computeBoundingSphere();
+    m.computeBoundingBox();
+    cells.push(m);
+  }
+  return cells;
+}
+
+export class Chunker {
+  constructor(scene) {
+    this.scene = scene;
+    this.enabled = true;
+    this.entries = new Map(); // source -> entry
+    this.frame = 0;
+    this.onDispose = (ev) => {
+      for (const [o, e] of this.entries) if (e.geo === ev.target) this.drop(o, e, false);
+    };
+  }
+
+  versions(o) {
+    const g = o.geometry;
+    if (o.isInstancedMesh) {
+      let v = o.instanceMatrix.version * 31 + o.count + (o.instanceColor ? o.instanceColor.version * 7 : 0);
+      for (const at of Object.values(g.attributes)) if (at.isInstancedBufferAttribute) v = v * 17 + at.version;
+      return v;
+    }
+    return (g.index ? g.index.version : 0) * 31 + g.attributes.position.version + g.groups.length * 7;
+  }
+
+  build(o, mask) {
+    CELL = cellSize(o);
+    const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
+    if (!cells) { o.userData.noChunk = true; return null; }
+    const kids = cells.map((c) => {
+      const m = c.isInstancedMesh ? c : new THREE.Mesh(c, o.material);
+      m.name = (o.name || 'mesh') + ':cell';
+      m.userData.chunk = true;
+      m.userData.noBatch = true;
+      m.matrixAutoUpdate = false;
+      m.layers.mask = mask;
+      m.raycast = () => {}; // (the source answers rays)
+      this.copyFlags(o, m);
+      o.add(m);
+      m.updateMatrixWorld(true);
+      return m;
+    });
+    return kids;
+  }
+
+  copyFlags(o, m) {
+    m.material = o.material;
+    m.castShadow = o.castShadow;
+    m.receiveShadow = o.receiveShadow;
+    m.renderOrder = o.renderOrder;
+    m.customDepthMaterial = o.customDepthMaterial;
+    m.customDistanceMaterial = o.customDistanceMaterial;
+    if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) m.onBeforeRender = (...a) => o.onBeforeRender(...a);
+  }
+
+  track(o) {
+    const kids = this.build(o, o.layers.mask);
+    if (!kids) return;
+    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [] };
+    this.entries.set(o, e);
+    if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
+    o.layers.mask = 0;
+  }
+
+  clear(o, e) {
+    for (const k of e.kids) {
+      o.remove(k);
+      if (k.isInstancedMesh) { k.dispose(); if (k.geometry.userData.chunkOwned) k.geometry.dispose(); }
+      // (a plain cell's geometry shares the source's buffers: it is let go
+      // without dispose, which would delete them on the GPU)
+    }
+    e.kids = [];
+  }
+
+  drop(o, e, keepOut = true) {
+    this.clear(o, e);
+    o.layers.mask = e.mask;
+    this.entries.delete(o);
+    if (keepOut) o.userData.noChunk = true;
+  }
+
+  scan() {
+    this.scene.traverse((o) => {
+      if (!this.entries.has(o) && eligible(o)) this.track(o);
+    });
+  }
+
+  // Once per frame, after the scene's matrices were updated.
+  sync(camera) {
+    if (!this.enabled) return;
+    if (camera) _cam.setFromMatrixPosition(camera.matrixWorld);
+    if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    const now = this.frame;
+    for (const [o, e] of this.entries) {
+      if (o.geometry !== e.geo) { this.drop(o, e, false); continue; }
+      const v = this.versions(o);
+      if (v !== e.ver) {
+        e.ver = v;
+        e.changes = e.changes.filter((f) => now - f < 300);
+        e.changes.push(now);
+        if (e.changes.length >= HOT) { this.drop(o, e); continue; }
+        this.clear(o, e);
+        const kids = this.build(o, e.mask);
+        if (!kids) { this.drop(o, e); continue; }
+        e.kids = kids;
+      }
+      for (const k of e.kids) if (k.material !== o.material || k.castShadow !== o.castShadow || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
+      // The lighter geometry in the far cells.
+      const far = camera && o.isInstancedMesh && o.geometry.userData.far;
+      if (far) {
+        for (const k of e.kids) {
+          if (k.geometry.userData.chunkOwned) continue; // (its own per-instance attributes)
+          _s.copy(k.boundingSphere).applyMatrix4(k.matrixWorld);
+          const d = _s.center.distanceTo(_cam) - _s.radius, isFar = k.geometry === far;
+          if (!isFar && d > FAR_AT) k.geometry = far;
+          else if (isFar && d < NEAR_AT) k.geometry = o.geometry;
+        }
+      }
+    }
+  }
+
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) for (const [o, e] of [...this.entries]) this.drop(o, e, false);
+  }
+
+  stats() {
+    let cells = 0;
+    for (const e of this.entries.values()) cells += e.kids.length;
+    return { meshes: this.entries.size, cells };
+  }
+}

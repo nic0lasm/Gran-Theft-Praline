@@ -11,7 +11,9 @@
 // material shared by several meshes (no shader patch: a patched shader may
 // read modelMatrix, which a batch does not set). Materials tagged
 // userData.batchGroup share one batch whatever their colour (car paint):
-// each instance takes its own material's colour.
+// each instance takes its own material's colour, or with
+// userData.batchEmissive its own emissive intensity (car lamps: lit,
+// braking or off, one batch for every car).
 //
 // A source is hidden from every camera through its layer mask (its
 // `visible` flag keeps its meaning for the game) and comes back on its own
@@ -24,7 +26,20 @@ import * as THREE from 'three';
 const SCAN_EVERY = 20; // frames between two scans of the scene
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
 const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
-const _m4 = new THREE.Matrix4(), _flip = new THREE.Matrix4().makeScale(-1, 1, 1);
+const _m4 = new THREE.Matrix4(), _flip = new THREE.Matrix4().makeScale(-1, 1, 1), _c = new THREE.Color();
+
+// The batch of an emissive group: the instance colour scales the glow, not
+// the surface (which keeps the material's own colour).
+function emissiveTemplate(mat) {
+  mat.emissiveIntensity = 1;
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_BATCHING_COLOR\n  totalEmissiveRadiance *= vColor.r;\n#endif');
+  };
+  mat.customProgramCacheKey = () => 'batch-emissive';
+  return mat;
+}
 const own = (m, k) => Object.prototype.hasOwnProperty.call(m, k);
 
 // x -> -x, with triangles turned back the right way round.
@@ -183,7 +198,9 @@ export class Batcher {
     if (o.renderOrder !== 0 || o.frustumCulled === false || o.customDepthMaterial || o.customDistanceMaterial) return false;
     if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return false;
     const g = o.geometry;
-    if (!g || !g.attributes.position || g.groups.length > 1 || Object.keys(g.morphAttributes).length) return false;
+    // (geometry groups only matter under an array of materials, which is
+    // never batched: a single material draws the whole geometry anyway)
+    if (!g || !g.attributes.position || Object.keys(g.morphAttributes).length) return false;
     if (g.drawRange.start !== 0 || g.drawRange.count !== Infinity || g.attributes.tangent) return false;
     for (const l of this.excluded) if (l.includes(o) || l.includes(o.parent)) return false;
     return this.plain(o.material);
@@ -199,7 +216,11 @@ export class Batcher {
       let mat = m;
       if (group) {
         mat = this.templates.get(group);
-        if (!mat) { mat = m.clone(); mat.color.set(0xffffff); this.templates.set(group, mat); }
+        if (!mat) {
+          mat = m.clone();
+          if (m.userData.batchEmissive) emissiveTemplate(mat); else mat.color.set(0xffffff);
+          this.templates.set(group, mat);
+        }
       }
       b = new Batch(this.scene, mat, geo, mesh.castShadow, mesh.receiveShadow, !!group);
       this.batches.set(key, b);
@@ -298,7 +319,7 @@ export class Batcher {
         m.setMatrixAt(e.inst, e.flip ? _m4.multiplyMatrices(o.matrixWorld, _flip) : o.matrixWorld);
       }
       if (b.colored) {
-        const c = o.material.color;
+        const c = o.material.userData.batchEmissive ? _c.setRGB(o.material.emissiveIntensity, 0, 0) : o.material.color;
         if (c.r !== e.cr || c.g !== e.cg || c.b !== e.cb) { e.cr = c.r; e.cg = c.g; e.cb = c.b; m.setColorAt(e.inst, c); }
       }
       // Dented bodywork: copy the new shape in.

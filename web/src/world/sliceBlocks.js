@@ -276,6 +276,9 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   if (!blocks.length) return { group: null, meshes: [] };
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   if (world.renderer) ktx2.detectSupport(world.renderer);
+  // The photographs are ETC1S: BC1 holds them as well as BC7 does, in half
+  // the GPU memory (three would pick BC7 first).
+  if (ktx2.workerConfig && ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
   const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const group = new THREE.Group();
   group.name = 'sliceBlocks';

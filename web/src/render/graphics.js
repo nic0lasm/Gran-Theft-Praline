@@ -18,6 +18,7 @@ import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
 import { Batcher } from './batcher.js';
+import { Chunker } from './chunker.js';
 import { avatarFrame } from '../entities/avatar.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
@@ -153,6 +154,9 @@ export class Graphics {
     // render call (mirrors, main pass).
     this.batcher = new Batcher(scene);
     this.batcher.enabled = !this.software; // the title screen stays light without a GPU
+    // What spans the whole Presqu'île in one mesh is drawn in cells the
+    // cameras can leave out (see chunker.js).
+    this.chunker = new Chunker(scene);
     scene.matrixWorldAutoUpdate = false;
     // The renderer's counters add up over the whole frame (every pass).
     renderer.info.autoReset = false;
@@ -405,6 +409,7 @@ export class Graphics {
     avatarFrame(this.camera, this.quality);
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld(); // (the post passes read it before the renderer does)
+    this.chunker.sync(this.camera);
     this.batcher.sync();
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;

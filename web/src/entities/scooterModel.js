@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CAR_MAT, plateMaterial } from './carModels.js';
+import { CAR_MAT, plateMaterial, batchLamps } from './carModels.js';
 
 const R = 0.24; // wheel radius
 const ZF = 0.64, ZR = -0.64; // axles
@@ -253,6 +253,7 @@ export function buildScooter(paintMat) {
   };
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
+  batchLamps(headMat, tailMat, 'plain');
   const parts = [
     mk(paint, paintMat, chassis), mk([...dark, ...trim], MAT.seat, chassis), mk(metal, MAT.metal, chassis), mk(chrome, CAR_MAT.chrome, chassis),
     mk(tl, tailMat, chassis, false), mk(amber, MAT.amber, chassis, false),
