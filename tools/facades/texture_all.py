@@ -7,7 +7,7 @@ PIC = wpath('out')
 while True:
     left = 0
     K, NW = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (0, 1)
-    for j, bid in enumerate(order()):
+    for j, bid in (list(enumerate(order()))[::-1] if os.environ.get('REVERSE') else enumerate(order())):
         if j % NW != K:
             continue
         if os.path.exists(f'{OUT}/{bid}.glb') or os.path.exists(f'{PIC}/{bid}.skip'):

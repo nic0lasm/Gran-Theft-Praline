@@ -50,14 +50,26 @@ class Ctx:
         self.Xall = np.concatenate([p[3] for p in parts]).astype(np.float64)
 
 
-def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False):
+def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False, walk=False, near=None):
     q0 = P.q0.copy()
     box = BOX.copy()
+    sig = SIG.copy()
+    if near is not None:
+        # from a pose already close (refine_walk.py): a narrow search round it, no height shift
+        q0 = np.array(near, float)
+        box = np.array([1.2, 1.2, 0.5, 3.0, 3.0, 3.0]); sig = np.array([1.5, 1.5, 0.6, 4.0, 3.0, 3.0])
+    if walk:
+        # on foot (hand-held 360° rigs): heading unknown, GPS looser, the camera lower
+        sweep = True
+        q0[2] -= 0.8
+        box[:2] = 5.0; box[2] = 0.8
+        sig[:2] = 4.0
     if back:
         # GoPro Max rigs: the picture's centre looks backwards, the heading is noisy
         q0[3] = (q0[3] + 180) % 360
         box[3] = 15.0
-    q0[2] += 0.2  # (q0: ground + 2.6; Grand Lyon's car rig stands about 2.8 m)
+    if near is None:
+        q0[2] += 0.2  # (q0: ground + 2.6; Grand Lyon's car rig stands about 2.8 m)
     C0 = np.array([q0[0], q0[2], q0[1]])
     near = np.abs(ctx.X - C0).max(1) < 58
     X, A, NN = ctx.X[near], ctx.A[near], ctx.N[near]
@@ -87,7 +99,7 @@ def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False)
             zz[3] = 0  # (no prior on an unknown heading)
         elif back:
             zz[3] /= 2.5
-        return s - LAM * float(((zz / SIG) ** 2).sum())
+        return s - LAM * float(((zz / sig) ** 2).sum())
     rng = np.random.default_rng(seed)
     starts = [np.zeros(6)]
     if sweep:
@@ -95,7 +107,7 @@ def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False)
         ys = []
         for yaw in np.arange(-180, 180, 2.0):
             z = np.zeros(6); z[3] = yaw
-            ys.append((f(z, 4.0) + LAM * (yaw / SIG[3]) ** 2, yaw))
+            ys.append((f(z, 4.0) + LAM * (yaw / sig[3]) ** 2, yaw))
         ys.sort(key=lambda c: -c[0])
         starts = []
         for s_, yaw in ys:
@@ -113,7 +125,7 @@ def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False)
     res = []
     picked = []
     for s0, z0 in cand:
-        if any(np.abs((z0 - p) / BOX).max() < 0.15 for p in picked):
+        if any(np.abs((z0 - p) / box).max() < 0.15 for p in picked):
             continue
         picked.append(z0)
         if len(picked) > 1:
@@ -125,7 +137,7 @@ def register(P, ctx, seed=1, n_rand=150, verbose=False, sweep=False, back=False)
         res.append((-r.fun, z))
     res.sort(key=lambda c: -c[0])
     s, z = res[0]
-    margin = s - res[1][0] if len(res) > 1 and np.abs((res[1][1] - z) / BOX).max() > 0.1 else 1
+    margin = s - res[1][0] if len(res) > 1 and np.abs((res[1][1] - z) / box).max() > 0.1 else 1
     if verbose:
         print('   ', [(round(a, 3), np.round(b, 2).tolist()) for a, b in res[:3]])
     return dict(q=(q0 + z).tolist(), score=float(s), margin=float(margin), n=int(use.sum()))

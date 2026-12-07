@@ -13,6 +13,7 @@ from pano import Pano, project, sample, rot
 from register import neighbours, PLAN
 from conf import wpath, SLICE as SLICE_PATH
 from poorwalls import poor_walls
+from fronts import fronts as make_fronts
 
 TARGET = 0.025
 AGREE = 0.5  # share of the weight of a texel's views that agree, over ~1 m, to trust them
@@ -89,17 +90,39 @@ def main(bid, regs_min=0.3):
     regs = []
     for f in glob.glob(os.path.join(wpath('reg'), '*.json')):
         r = json.load(open(f))
-        if r['reg'] and r['meta']['prov'].startswith('grand') and r['reg']['score'] >= regs_min and r['reg']['margin'] > 0.01:
+        # (pictures on foot: only once refine_walk.py has brought them onto the painted fronts, v 5,
+        # or for the first painting it starts from, WALK_FIRST)
+        walk = r['meta'].get('walk') and (r.get('v') == 5 or (os.environ.get('WALK_FIRST') and r.get('v') == 4))
+        if r['reg'] and (r['meta']['prov'].startswith('grand') or walk) and r['reg']['score'] >= regs_min and r['reg']['margin'] > 0.01:
             regs.append(r)
+    # the street walls rebuilt on the game's wall lines (fronts.py): the photomesh triangles they
+    # replace are left out of the pieces
+    names = set(PLAN[bid]['buildings'])
+    fr = make_fronts(B, PLAN[bid], SLICE, TARGET, [i for i, w in enumerate(SLICE['walls']) if w[0] in names])
+    dropped = np.zeros(len(B.I), bool)
+    for f in fr:
+        dropped[f['drop']] = True
     pieces = [p for p in B.piece if p['side'] and p['rect'][2] - p['rect'][0] >= 8 and p['rect'][3] - p['rect'][1] >= 8]
-    if not pieces:
-        print(bid, 'no street piece'); sys.exit(3)
     texels = []
+    uvp = B.UV * [B.W, B.H]
     for p in pieces:
+        tris = p['tris'][~dropped[p['tris']]]
+        if not len(tris):
+            continue
+        # (the piece's rectangle cut down to what is left of it)
+        u = uvp[B.I[tris].ravel()]
+        x0, y0 = max(p['rect'][0], int(np.floor(u[:, 0].min()))), max(p['rect'][1], int(np.floor(u[:, 1].min())))
+        x1, y1 = min(p['rect'][2], int(np.ceil(u[:, 0].max()))), min(p['rect'][3], int(np.ceil(u[:, 1].max())))
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        p = dict(p, rect=[x0, y0, x1, y1], tris=tris)
         k = p['mpp'] / TARGET
-        x0, y0, x1, y1 = p['rect']
         pos, nor = B.raster(p['tris'], x0, y0, x1 - x0, y1 - y0, k)
         texels.append(dict(p=p, k=k, pos=pos, nor=nor))
+    for j, f in enumerate(fr):
+        texels.append(dict(p=dict(k=2000 + j, rect=None), k=1.0, pos=f['pos'], nor=f['nor'], front=f))
+    if not texels:
+        print(bid, 'no street piece'); sys.exit(3)
     # the street walls the photomesh missed: flat fronts on the game's wall line (poorwalls.py)
     for j, q in enumerate(poor_walls(bid, PLAN[bid], SLICE, TARGET, SLICE['groundH'])):
         texels.append(dict(p=dict(k=1000 + j, rect=None), k=1.0, pos=q['pos'], nor=q['nor'], quad=q))
@@ -122,7 +145,7 @@ def main(bid, regs_min=0.3):
     NT = 10
     for t in texels:
         h, w = t['pos'].shape[:2]
-        t['cols'] = np.zeros((NT, h, w, 3), np.float32)
+        t['cols'] = np.zeros((NT, h, w, 3), np.float16)
         t['wts'] = np.zeros((NT, h, w), np.float32)
         t['wall'] = np.zeros((h, w), np.float32)  # weight of every view that sees the texel
         t['wveg'] = np.zeros((h, w), np.float32)  # of those that see a tree (or sky) there
@@ -187,6 +210,8 @@ def main(bid, regs_min=0.3):
             good = idx[wgt[idx] > 0.05 * season]
             if len(good) and t['ax'] is not None:
                 refs.append(atlas_lin[t['ay'][good], t['ax'][good]]); smp.append(col[good])
+            elif len(good) and 'front' in t:
+                refs.append(t['front']['base'][t['iy'][good], t['ix'][good]]); smp.append(col[good])
         if refs:
             R = np.concatenate(refs); S = np.concatenate(smp)
             g = np.median(R, 0) / np.maximum(np.median(S, 0), 1e-3)
@@ -211,11 +236,9 @@ def main(bid, regs_min=0.3):
     print('  block gain', np.round(G, 2))
     G = np.ones(3)  # (the photomesh's colours are kept: the far model is the same picture)
     out = []
-    for t in texels:
-        cols, wts = t['cols'] / G, t['wts']
+    def blend(cols, wts):
+        """Weighted median by luminance, then the mean of the samples near it -> (mean, tot, tot2)."""
         tot = wts.sum(0)
-        has = tot > 1e-6
-        # weighted median by luminance, then the mean of the samples near it
         lum = cols.mean(-1)
         order = np.argsort(lum, 0)
         ws = np.take_along_axis(wts, order, 0)
@@ -226,6 +249,16 @@ def main(bid, regs_min=0.3):
         w2 = wts * (dev < 0.07)
         tot2 = w2.sum(0)
         mean = np.where((tot2 > 1e-6)[..., None], (cols * w2[..., None]).sum(0) / np.maximum(tot2, 1e-6)[..., None], med)
+        return mean, tot, tot2
+    for t in texels:
+        # (by bands of rows: the samples of a big piece in float would not fit in memory at once)
+        h, w = t['wts'].shape[1:]
+        mean = np.zeros((h, w, 3), np.float32); tot = np.zeros((h, w), np.float32); tot2 = np.zeros((h, w), np.float32)
+        for r0 in range(0, h, 128):
+            m_, a_, b_ = blend(t['cols'][:, r0:r0 + 128].astype(np.float32) / G, t['wts'][:, r0:r0 + 128])
+            mean[r0:r0 + 128], tot[r0:r0 + 128], tot2[r0:r0 + 128] = m_, a_, b_
+        t['cols'] = None
+        has = tot > 1e-6
         # hidden by trees in most views (or barely seen once they are out): filled from the
         # facade's own bays (inpaint below)
         # (where the views disagree, glass mostly, the weighted median stands)
@@ -241,7 +274,7 @@ def main(bid, regs_min=0.3):
         print('  piece', t['p']['k'], t['img'].shape, 'cover', round(t['cover'], 2))
         out.append(t)
     # save: each piece's picture (the far atlas where no panorama sees it) and how it maps
-    meta = dict(id=bid, target=TARGET, pieces=[], quads=[])
+    meta = dict(id=bid, target=TARGET, pieces=[], quads=[], fronts=[])
     for t in out:
         img = t['img'].astype(np.float32)
         if 'quad' in t:
@@ -265,8 +298,11 @@ def main(bid, regs_min=0.3):
             meta['quads'].append(dict(j=j, name=q['name'], wall=q['wall'], top=q['top'], n=[float(q['nor'][0, 0, 0]), float(q['nor'][0, 0, 2])], ground=-PLAN[bid]['y'], cut=SLICE['groundH'],
                                       size=[im.shape[1], im.shape[0]], cover=float(good.mean()), file=f))
             continue
-        x0, y0, x1, y1 = t['p']['rect']
-        base = cv2.resize(B.atlas[y0:y1, x0:x1], (img.shape[1], img.shape[0]), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255
+        if 'front' in t:
+            base = t['front']['base']
+        else:
+            x0, y0, x1, y1 = t['p']['rect']
+            base = cv2.resize(B.atlas[y0:y1, x0:x1], (img.shape[1], img.shape[0]), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255
         good = t['has'].astype(np.float32)
         # the street pictures brought to the photomesh's tone, smoothly (a gain over ~1 m)
         sg = 1.0 / TARGET
@@ -277,6 +313,16 @@ def main(bid, regs_min=0.3):
         img = np.clip(img * gain, 0, 1)
         has = cv2.GaussianBlur(good, (0, 0), 3.0)[..., None]
         im = ((img * has + base * (1 - has)) * 255).astype(np.uint8)
+        if 'front' in t:
+            fr_ = t['front']; j = t['p']['k'] - 2000
+            f = f'{OUT}/{bid}-f{j}.png'
+            cv2.imwrite(f, im[:, :, ::-1])
+            cv2.imwrite(f'{OUT}/{bid}-f{j}-m.png', (t['has'] * 255).astype(np.uint8))
+            np.savez_compressed(f'{OUT}/{bid}-f{j}.npz', relief=fr_['relief'].astype(np.float16), top=fr_['top'], ok=fr_['ok'], drop=fr_['drop'])
+            okm = fr_['ok']
+            meta['fronts'].append(dict(j=j, wi=int(fr_['wi']), name=fr_['name'], wall=fr_['wall'], n=fr_['n'], back=fr_['back'], y_top=fr_['y_top'], y_cut=fr_['y_cut'],
+                                       size=[im.shape[1], im.shape[0]], cover=float(t['has'][okm].mean()) if okm.any() else 0.0, hole=fr_['hole'], file=f))
+            continue
         f = f'{OUT}/{bid}-p{t["p"]["k"]}.png'
         cv2.imwrite(f, im[:, :, ::-1])
         cv2.imwrite(f'{OUT}/{bid}-p{t["p"]["k"]}-m.png', (t['has'] * 255).astype(np.uint8))

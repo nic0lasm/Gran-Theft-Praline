@@ -20,7 +20,7 @@ node ../landmarks/unpack.mjs ../../assets/geo/processed/photos/presquile-1 "$FAC
 python3 register_all.py &                               # A: registers the pictures round each block
 python3 texture_all.py                                  # B: street texture, walls and models, as A goes
 node ../landmarks/pack.mjs --in "$FACADES_WORK/glb" --out "$FACADES_WORK/packed"
-sh publish.sh                                           # assembles assets/geo/processed/photos/presquile-3
+sh publish.sh                                           # assembles assets/geo/processed/photos/presquile-4
 python3 mark.py                                         # the game's plan: version, blocks with a sharp model
 ```
 
@@ -54,7 +54,7 @@ it well, the photomesh stays. The colour of the pictures is brought to the
 photomesh's over about a metre, so the sharp front and the far one are the
 same picture.
 
-**Walls** (`walls.py`). Each street triangle of the block goes to the
+**Walls** (`walls.py`). Fronts first (above). Each street triangle of the block goes to the
 game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
 sharp (7th field of the plan wall) when the pictures cover three quarters at
 least of its photographed front, its photomesh fills four fifths at least of
@@ -65,6 +65,22 @@ their branches on the wall. The relief of a sharp wall (balcony returns) goes
 with it; its set-back storeys keep the photomesh near the camera too, since
 the game hides its own upper floors there. On the other walls the game keeps
 its own floors near the camera and their photomesh is shown from afar only.
+
+**Fronts** (`fronts.py`). The photomesh blocks are orthographic heightfields
+simplified to a few thousand triangles: from the pavement their fronts fold
+round the windows (zigzags) and, where the aircraft saw nothing, they are torn
+(holes onto the sky, shreds of storeys). So every plan wall of a block is
+rebuilt as a sheet on the game's wall line, from the top of the ground floor
+to its eaves (the highest wall face of each 25 cm column, no higher than the
+gutter the Métropole's roof survey gives the building behind it), keeping
+only the photomesh's broad relief (half-metre cells, -0.4 to +0.6 m). Its
+texels are painted where the photomesh says the stone is (window recesses and
+all, so that the pictures agree) but shown on the flat sheet, a straight
+picture of the front; where no picture sees it, the photomesh's own
+orthographic picture, unfolded. A front the pictures cover for 55 % at least
+(trees aside) is sharp: the photomesh triangles under its eaves leave the
+sharp model, the sheet takes their place (`-fronts`), and the night window
+quads are moved onto it.
 
 **Missed walls** (`poorwalls.py`). The street walls the photomesh bake left
 to the game (its flown pictures did not see them well: narrow streets,
@@ -83,6 +99,16 @@ px wide), the others apart (`-loin` material), which the game shows within
 some 110 m of the camera (`PRES_R` in web/src/world/sliceBlocks.js) instead
 of its own procedural floors. The
 game's ground floor (shops, doors, numbers) stays below the cut.
+
+**Pedestrian streets** (not in the bake yet). The Métropole's cars do not
+drive down them, but 360° pictures taken on foot are on Panoramax (Licence
+Ouverte sets only). The photomesh blocks lack those streets' walls, so there
+is nothing to correlate them with: `register_walk.py` fetches them and places
+them by their skyline against the roof survey (`skyline.py`, `walk_seq.py`:
+the heading is the published azimuth or its reverse), which fixes a picture
+across the street but hardly along it; `refine_walk.py` would then bring each
+onto the fronts painted from all of them. Along-street positions need more
+(matching the pictures with one another) before they are good enough to paint.
 
 ## Hosting
 

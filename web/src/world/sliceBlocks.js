@@ -28,8 +28,10 @@
 // Where the street photographs of a block's fronts are known (the open
 // 360° street pictures of the Métropole, tools/facades), the block has a
 // second, sharp model (`pres`: the same mesh, its street fronts on a
-// texture of about 2.5 cm a pixel): such a block stays photographed up
-// close, the sharp model taking over from the far one within PRES_R metres.
+// texture of about 2.5 cm a pixel, the fronts the pictures cover well
+// rebuilt as straight sheets on the wall lines, `-fronts`, where the
+// photomesh folds and tears): such a block stays photographed up close, the
+// sharp model taking over from the far one within PRES_R metres.
 // The fronts no street picture covered well (pedestrian streets, trees:
 // `-loin` in the sharp model, walls without `sharp` in the plan) keep the
 // plain rule above on a second slot of the block (N + its number,
