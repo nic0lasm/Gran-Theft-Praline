@@ -90,3 +90,16 @@ already had one from the car pictures (quais, avenue Adolphe Max) were not redon
 would have to be registered again with the walking ones (`WALK_MIX=1` in `texture.py` gives such a
 mixed block the walk treatment).
 
+## Mixed blocks (lyon-9)
+
+`lyon-9` does it for the 15 lane blocks the car pictures had painted: the same walks again (442
+pictures, 407 registered in 13 models, 9 kept, 242 poses within 0.7 m of the rig's height), the car
+pictures registered round the same blocks (`REG_WORKERS=2 python3 ../register.py vieux-011 …`: 28 of
+226 above 0.3, the quais' plane trees hide most fronts), then
+`WALK_MIX=1 PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py vieux-012`. Contact sheets of
+every sharp front and painted wall again (about a third turned down); a block whose sharp walls came out
+shorter than its `lyon-8` ones keeps its `lyon-8` model (move its `out/` and `glb/` files aside before
+`mark.py`, which takes every `out/<id>-walls.json` for redone). Kept: vieux-012, 015, 018, 022, 026,
+035, 038 (the cathedral's south side), 039; 011, 051, 052, 053 had no picture left after the filters,
+029, 045, 054 came out worse.
+

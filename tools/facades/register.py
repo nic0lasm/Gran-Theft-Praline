@@ -86,6 +86,6 @@ if __name__ == '__main__':
         cs = candidates(meta, bid)
         print(bid, len(nb), 'neighbours', len(cs), 'panoramas', flush=True)
         jobs += [(p, nb) for p in cs]
-    with Pool(4) as pool:
+    with Pool(int(os.environ.get('REG_WORKERS', 4))) as pool:
         for _ in pool.imap_unordered(work, jobs, chunksize=4):
             pass

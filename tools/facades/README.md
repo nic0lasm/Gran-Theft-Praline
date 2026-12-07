@@ -121,7 +121,24 @@ unpacked too, for the registration's z-buffer). Its pedestrian lanes (rue Saint-
 are seen by no car: `lyon-8` paints 14 of their blocks from the pictures taken there on foot (`walk/`,
 its README), the other lane fronts stay the photomesh's from afar and the game's up close. `lyon-7` is `presquile-6`, the Vieux Lyon
 blocks' photomesh models (tools/landmarks `pack.mjs`) and, over them, their street-picture models
-(`$FACADES_WORK/packed`); then `PHOTOS_VERSION=lyon-7 MARK_KEEP=1 python3 mark.py`.
+(`$FACADES_WORK/packed`); then `PHOTOS_VERSION=lyon-7 MARK_KEEP=1 python3 mark.py`. `lyon-9` repaints
+the lane blocks the car pictures had already painted (quai Romain Rolland, quai Fulchiron, avenue Adolphe
+Max, the cathedral) with both the car and the walking pictures (`WALK_MIX=1`, walk/README): 8 of 15 came
+out better and replace their `lyon-8` model, the other 7 keep it.
+
+**Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
+the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand
+out over the street: from below they hang as dark torn steps against the sky. `eaves.mjs` drops, from
+the photomesh primitives of the packed models (not the fronts, painted walls or windows), the level
+pieces more than 0.6 m out of every surveyed building (`batiments.json`) and the steep ones more than
+0.5 m out that face the building they hang from, where the ground map (`sol.png`) has a street under
+them and another building stands within 9 m across it. The fronts of squares keep what stands out of
+them (a church's galleries and pinnacles). It runs on a version once assembled:
+
+```sh
+node ../landmarks/eaves.mjs --in ../../assets/geo/processed/photos/lyon-9 --out /tmp/trimmed --zone "$PRESQUILE_DATA" --only vieux-
+cp /tmp/trimmed/*.glb ../../assets/geo/processed/photos/lyon-9/
+```
 
 ## Hosting
 
