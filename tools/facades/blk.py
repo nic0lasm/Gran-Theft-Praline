@@ -7,6 +7,36 @@ ROOT = wpath('blocks')
 MNT = None
 
 
+VL = None
+
+
+def vieux_ground():
+    """Vieux Lyon's street level from its photomesh blocks. mnt.f32 is interpolated from the
+    Métropole's spot heights, too few at the foot of Fourvière: there it climbs the hill across the
+    lanes (up to 20 m above rue Saint-Jean). Each vieux block of the plan stands on the ground its
+    photomesh gives (its cut, groundH, above it): points along its walls at that height."""
+    global VL
+    if VL is None:
+        from scipy.spatial import cKDTree
+        from conf import SLICE
+        plan = json.load(open(SLICE))
+        own = {}
+        for b in plan['blocks']:
+            if b['id'].startswith('vieux'):
+                for k in b['buildings']:
+                    own[k] = -float(b['y'])
+        P, H = [], []
+        for w in plan['walls']:
+            if w[0] not in own:
+                continue
+            x0, z0, x1, z1 = w[1:5]
+            n = max(2, int(np.hypot(x1 - x0, z1 - z0) / 2) + 1)
+            for t in np.linspace(0, 1, n):
+                P.append((x0 + (x1 - x0) * t + 166.55, z0 + (z1 - z0) * t + 36.35)); H.append(own[w[0]])
+        VL = (cKDTree(np.array(P)), np.array(H))
+    return VL
+
+
 def ground(x, z):
     global MNT
     if MNT is None:
@@ -14,7 +44,17 @@ def ground(x, z):
         MNT = a
     i = np.clip(np.floor(np.asarray(x) + 760).astype(int), 0, 1659)
     j = np.clip(np.floor(np.asarray(z) + 900).astype(int), 0, 2649)
-    return MNT[j, i]
+    g = MNT[j, i]
+    if os.environ.get('VIEUX_GROUND', '1') == '1':
+        # (in Vieux Lyon, west of the Saône's middle, within 60 m of its blocks: their street level,
+        # inverse distance weighted)
+        kd, H = vieux_ground()
+        X = np.stack(np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float)), -1)
+        d, k = kd.query(X.reshape(-1, 2), k=8)
+        w = 1.0 / np.maximum(d, 1.0) ** 2
+        v = ((w * H[k]).sum(1) / w.sum(1)).reshape(X.shape[:-1])
+        g = np.where((d[:, 0].reshape(X.shape[:-1]) < 60) & (X[..., 0] < -320), v, g)
+    return g
 
 
 class Block:

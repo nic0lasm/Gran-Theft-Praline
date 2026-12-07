@@ -230,7 +230,10 @@ def main(bid, regs_min=0.3):
         if f > 0.05:
             use.append((f * (2.0 if int(r['meta']['t'][5:7]) in (12, 1, 2) else 1.0), r))
     use = [r for _, r in sorted(use, key=lambda c: -c[0])]
-    if use and all(r['meta'].get('walk') for r in use):
+    # (WALK_MIX=1: blocks of narrow lanes seen on foot and of streets seen from the car, as in the
+    # Vieux Lyon: the walk treatment as soon as one picture on foot sees the block)
+    mix = os.environ.get('WALK_MIX') == '1' and any(r['meta'].get('walk') for r in use)
+    if use and (mix or all(r['meta'].get('walk') for r in use)):
         use = spread(use, texels)
         on_stone(texels)
     else:
@@ -351,7 +354,7 @@ def main(bid, regs_min=0.3):
         tot2 = w2.sum(0)
         mean = np.where((tot2 > 1e-6)[..., None], (cols * w2[..., None]).sum(0) / np.maximum(tot2, 1e-6)[..., None], med)
         return mean, tot, tot2
-    walk = all(r['meta'].get('walk') for r in use)
+    walk = mix or all(r['meta'].get('walk') for r in use)
     for t in texels:
         # (by bands of rows: the samples of a big piece in float would not fit in memory at once)
         h, w = t['wts'].shape[1:]

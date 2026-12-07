@@ -3,7 +3,7 @@
 Poly Haven (https://polyhaven.com, CC0 1.0) scans of real asphalt, granite,
 gravel and grass are cut to clean pieces (no big crack, no joint), flattened
 (the scan's own uneven light divided out), turned into a modulator round
-mid grey and packed in two atlases of 3 x 2 slots:
+mid grey and packed in two atlases of 4 x 2 slots:
 
   colour : linear albedo / its local mean, x 0.5 (0.5 = no change), AO in
   relief : R, G = the surface normal's tangent x, y (y along the image rows,
@@ -13,6 +13,9 @@ Slots (left to right, top row first) and the metres one slot covers:
   0 road asphalt (asphalt_02)       1 granite (granite_tile_03)
   2 red gravel (red_laterite)       3 grass (leafy_grass)
   4 pavement asphalt (asphalt_07)    5 slab stone (large_floor_tiles_02)
+  6, 7 granite setts (cobblestone_floor_08, cobblestone_floor_03): the
+       lanes of Vieux Lyon; whole scans (they tile), their stones' own
+       shades kept
 The game reads SLOT_METRES from ground.json written beside the atlases.
 
 Run from the repository root:
@@ -36,10 +39,16 @@ SLOTS = [
     ('leafy_grass', '2k', 2.0, (300, 700, 1024)),
     ('asphalt_07', '2k', 2.5, (512, 512, 1024)),
     ('large_floor_tiles_02', '4k', 3.0, (1430, 1430, 1240)),
+    ('cobblestone_floor_08', '2k', 2.0, (0, 0, 2048)),
+    ('cobblestone_floor_03', '2k', 2.4, (0, 0, 2048)),
 ]
+COLS = 4
 MAPS = {'diff': 'diff', 'nor_gl': 'nor_gl', 'rough': 'rough', 'ao': 'ao'}
-CHROMA = [0.55, 0.35, 0.8, 0.9, 0.5, 0.45]  # local colour variation kept
-AO_K = [0.6, 0.5, 0.7, 0.6, 0.5, 0.5]
+CHROMA = [0.55, 0.35, 0.8, 0.9, 0.5, 0.45, 0.6, 0.7]  # local colour variation kept
+AO_K = [0.6, 0.5, 0.7, 0.6, 0.5, 0.5, 0.6, 0.6]
+# radius of the blur whose light is divided out (pixels of a slot): the
+# setts keep each stone's own shade, only the scan's broad light goes
+FLAT = [S // 32] * 6 + [S // 4] * 2
 
 
 def fetch(name, res, m):
@@ -82,15 +91,15 @@ def load(name, res, m, box_):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    col = np.zeros((2 * S, 3 * S, 3), np.uint8)
-    rel = np.zeros((2 * S, 3 * S, 3), np.uint8)
+    col = np.zeros((2 * S, COLS * S, 3), np.uint8)
+    rel = np.zeros((2 * S, COLS * S, 3), np.uint8)
     meta = {'slots': [], 'source': 'Poly Haven (polyhaven.com), CC0 1.0', 'files': {}}
     for i, (name, res, size, bx) in enumerate(SLOTS):
         d = s2l(load(name, res, 'diff', bx))
         ao = load(name, res, 'ao', bx) / 255.0
         d *= (ao ** AO_K[i])[..., None]
         # The scan's own light and big blotches out: what is left is the grain.
-        low = blur(d, S // 32)
+        low = blur(d, FLAT[i])
         mod = d / np.maximum(low, 1e-4)
         lum = mod @ np.array([0.2126, 0.7152, 0.0722])
         mod = lum[..., None] + (mod - lum[..., None]) * CHROMA[i]
@@ -99,7 +108,7 @@ def main():
         n = load(name, res, 'nor_gl', bx) / 255.0 * 2 - 1
         rough = load(name, res, 'rough', bx)
         r = np.stack([n[..., 0] * 0.5 + 0.5, 0.5 - n[..., 1] * 0.5, rough / 255.0], -1)
-        ry, rx = divmod(i, 3)
+        ry, rx = divmod(i, COLS)
         col[ry * S:(ry + 1) * S, rx * S:(rx + 1) * S] = c
         rel[ry * S:(ry + 1) * S, rx * S:(rx + 1) * S] = np.clip(r * 255 + 0.5, 0, 255).astype(np.uint8)
         metres = size * bx[2] / {'2k': 2048, '4k': 4096}[res]

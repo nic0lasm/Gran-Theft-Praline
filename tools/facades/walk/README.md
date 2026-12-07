@@ -53,3 +53,40 @@ looked over and the bad ones (doubled windows, the street painted on a wall seen
 in `out/<id>-check.json` (`reject`, `reject_quads`), as aligncheck.py would: the photomesh's own picture
 of these narrow streets is too poor for it to judge. Textures painted from CC BY-SA pictures carry that
 licence (THIRD_PARTY_NOTICES).
+
+## Vieux Lyon's lanes (lyon-8)
+
+Rue Saint-Jean, rue du Bœuf, rue Juiverie, rue Saint-Georges and the other lanes are seen by no car;
+four walks of benoitdd (2025-07, CC BY-SA 4.0) go down nearly all of them, a picture every 5 to 9 m,
+and one of ecartip (2025-05) round Saint-Georges. What it took:
+
+- **Whole sequences.** Keeping only the pictures on pedestrian cells cut the walks into pieces where
+  they crossed a street: the chains broke (278 of 474 registered). The whole sequences within the
+  quarter: 423 of 446.
+- **Sharper features**: `MAXSZ=4096 NFEAT=12000` (some 3.5 s a picture on 4 CPUs, ~10 GB): consecutive
+  pictures of a narrow lane share few matches at 3200 px.
+- **The ground.** mnt.f32 is interpolated from too few spot heights at the foot of Fourvière: it climbs
+  the hill across the lanes (up to 20 m above rue Saint-Jean), so the camera height priors bent the
+  models. `blk.ground` now takes Vieux Lyon's street level from its photomesh blocks (each block's
+  cut, the plan's `y`, along its walls, inverse distance weighted; `VIEUX_GROUND=0` for the old one).
+- **No relaxed registration.** `RELAX=1` (fewer inliers, 2D-2D fallback) registers more pictures but
+  some land metres off (cameras 10 to 100 m under the street): not used. `export.py` `HTOL=0.7`
+  leaves out the cameras whose height above the street is off by more than 0.7 m. Incremental models
+  may share pictures: the last exported wins.
+
+```sh
+SIGMA_benoitdd=4 SIGMA_ecartip=9 MAXSZ=4096 NFEAT=12000 python3 sfm.py vl2 feat && python3 sfm.py vl2 match
+MAPPER=inc PRIORS=1 python3 sfm.py vl2 map                # 13 models, ~5 min
+for i in ...; do python3 prior_align.py vl2 $i > align$i.log; IDX=$i python3 icp.py vl2; done
+LOCAL=0 LIFT=0 HTOL=0.7 IDX=$i python3 export.py vl2      # the models whose cameras stand in the lanes
+PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py vieux-023
+```
+
+The photomesh's own walls of these lanes are poor (wall fits of 0.3 to 0.6 m median): `trust.py` and
+`aligncheck.py` cannot judge them. Every sharp front and painted wall was looked at in contact sheets;
+about half were turned down (smeared upper storeys, doubled windows, a scaffold, the street painted on a
+wall) in `out/<id>-check.json`. 14 lane blocks got a sharp model (62 sharp walls). The lane blocks that
+already had one from the car pictures (quais, avenue Adolphe Max) were not redone: their car pictures
+would have to be registered again with the walking ones (`WALK_MIX=1` in `texture.py` gives such a
+mixed block the walk treatment).
+

@@ -118,8 +118,8 @@ Romain Rolland, quai Fulchiron, quai Pierre Scize, avenue Adolphe Max, rue de la
 the same Grand Lyon campaigns. The same passes run on its blocks alone (`register.py vieux-000 …`,
 then `texture.py`, `walls.py`, `build_glb.py` per block; the Presqu'île blocks within 70 m must be
 unpacked too, for the registration's z-buffer). Its pedestrian lanes (rue Saint-Jean, rue du Bœuf)
-are seen by no car: their fronts stay the photomesh's from afar and the game's up close, until the
-walking pictures (`walk/`) are registered there too. `lyon-7` is `presquile-6`, the Vieux Lyon
+are seen by no car: `lyon-8` paints 14 of their blocks from the pictures taken there on foot (`walk/`,
+its README), the other lane fronts stay the photomesh's from afar and the game's up close. `lyon-7` is `presquile-6`, the Vieux Lyon
 blocks' photomesh models (tools/landmarks `pack.mjs`) and, over them, their street-picture models
 (`$FACADES_WORK/packed`); then `PHOTOS_VERSION=lyon-7 MARK_KEEP=1 python3 mark.py`.
 

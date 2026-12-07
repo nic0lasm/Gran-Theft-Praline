@@ -13,6 +13,11 @@
 // hexagonal patches, each shifted and turned at random and blended into its
 // neighbours (hex-tiling, Mikkelsen 2022): no tile repeats. The slabs'
 // joints, the curbs and the wear are drawn by the shader.
+//
+// The lanes of Vieux Lyon (vieuxPaving.json, tools/city/web_paving.py) are
+// granite setts, as the pictures taken there on foot show: two scans of
+// setts, each hexagonal patch turned square to the nearest wall (the rows
+// run along the lane), a band of slabs along the walls.
 
 import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -20,10 +25,13 @@ import { groundCells } from './textures.js';
 import colourUrl from '../../../assets/textures/ground/sol-couleur.ktx2?url';
 import reliefUrl from '../../../assets/textures/ground/sol-relief.ktx2?url';
 import groundMeta from '../../../assets/textures/ground/ground.json';
+import vieuxPaving from './vieuxPaving.json';
 
-// Slots of the atlases (tools/ground/bake.py): 0 road asphalt, 1 granite,
-// 2 red gravel, 3 grass, 4 pavement asphalt, 5 slab stone; the metres one
-// slot covers on the ground, the mean roughness of its scan.
+// Slots of the atlases (tools/ground/bake.py, 4 x 2): 0 road asphalt,
+// 1 granite, 2 red gravel, 3 grass, 4 pavement asphalt, 5 slab stone, 6 and
+// 7 granite setts; the metres one slot covers on the ground, the mean
+// roughness of its scan.
+const SLOTS_X = 4, SLOTS_Y = 2;
 const SLOT_M = groundMeta.slots.map((s) => s.metres);
 const SLOT_R = groundMeta.slots.map((s) => s.rough);
 
@@ -50,8 +58,9 @@ const PHOTO = {
 const PHOTO_GLSL = `
       float gpHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       // The photographed slots: metres each covers, mean roughness of its scan.
-      const float GP_M[6] = float[6](${SLOT_M.map((v) => v.toFixed(4)).join(', ')});
-      const float GP_R[6] = float[6](${SLOT_R.map((v) => v.toFixed(3)).join(', ')});
+      const float GP_M[${SLOT_M.length}] = float[${SLOT_M.length}](${SLOT_M.map((v) => v.toFixed(4)).join(', ')});
+      const float GP_R[${SLOT_R.length}] = float[${SLOT_R.length}](${SLOT_R.map((v) => v.toFixed(3)).join(', ')});
+      const vec2 GP_N = vec2(${SLOTS_X.toFixed(1)}, ${SLOTS_Y.toFixed(1)});
       vec2 gpRot(vec2 v, float c, float s) { return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
       // Slot k of the atlases at the world point w, hex-tiled: a triangle grid
       // (edges of 0.3 slot), each vertex a patch of the slot shifted and turned
@@ -73,7 +82,7 @@ const PHOTO_GLSL = `
         else { wt = vec3(-z, 1.0 - f.y, 1.0 - f.x); vv[0] = b + 1.0; vv[1] = b + vec2(1.0, 0.0); vv[2] = b + vec2(0.0, 1.0); }
         wt = wt * wt; wt = wt * wt * wt; // (^6: one patch at a time, narrow blends)
         wt /= wt.x + wt.y + wt.z;
-        vec2 slot = vec2(mod(k, 3.0), floor(k / 3.0));
+        vec2 slot = vec2(mod(k, GP_N.x), floor(k / GP_N.x));
         col = vec3(0.0); rel = vec3(0.0);
         for (int i = 0; i < 3; i++) {
           vec2 v = vv[i];
@@ -81,8 +90,8 @@ const PHOTO_GLSL = `
           vec2 c = vec2(v.x + 0.5 * v.y, v.y * 0.8660254) * 0.3;
           float a = gpHash(v + 0.37) * 6.2831853, ca = cos(a), sa = sin(a);
           vec2 t = 0.5 + (vec2(gpHash(v + 1.91), gpHash(v + 3.13)) - 0.5) * 0.36 + gpRot(st - c, ca, sa);
-          vec2 uv = (slot + t) / vec2(3.0, 2.0);
-          vec2 gx = gpRot(dx, ca, sa) / vec2(3.0, 2.0), gy = gpRot(dy, ca, sa) / vec2(3.0, 2.0);
+          vec2 uv = (slot + t) / GP_N;
+          vec2 gx = gpRot(dx, ca, sa) / GP_N, gy = gpRot(dy, ca, sa) / GP_N;
           col += textureGrad(tPhoto, uv, gx, gy).rgb * wi;
           vec3 r = textureGrad(tPhotoN, uv, gx, gy).rgb;
           rel += vec3(gpRot(r.xy * 2.0 - 1.0, ca, -sa), r.z) * wi;
@@ -125,6 +134,18 @@ function typeTexture(grid, T, cells, zones = [], holes = null) {
     if (holes && holes[i]) data[i * 4 + 2] = 255;
     data[i * 4 + 3] = 255;
   }
+  // (alpha 128: the setts of Vieux Lyon's lanes, on its paving cells)
+  const P = vieuxPaving;
+  P.rows.forEach((row, j) => {
+    const iz = grid.iz(P.z0 + j + 0.5);
+    if (iz < 0 || iz >= grid.h) return;
+    for (const [s, n] of row) {
+      for (let x = s; x < s + n; x++) {
+        const ix = grid.ix(P.x0 + x + 0.5);
+        if (ix >= 0 && ix < grid.w && data[(iz * grid.w + ix) * 4] === 60) data[(iz * grid.w + ix) * 4 + 3] = 128;
+      }
+    }
+  });
   for (const zn of zones) {
     if (!zn.asphalt) continue;
     for (let iz = Math.max(0, grid.iz(zn.z0)); iz <= Math.min(grid.h - 1, grid.iz(zn.z1)); iz++) {
@@ -325,6 +346,47 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(gdHash(i), gdHash(i + vec2(1.0, 0.0)), f.x), mix(gdHash(i + vec2(0.0, 1.0)), gdHash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      // Granite setts (slots 6 and 7) at the world point w, hex-tiled as in
+      // gpHex, but each patch turned so that its courses run square to the
+      // nearest wall (across the lane: the gradient of the wall distance at
+      // the patch's centre), or the other way round; which scan by broad
+      // stretches (relaid ones). col, rel as gpHex's.
+      void gdSetts(vec2 w, out vec3 col, out vec3 rel) {
+        float M = GP_M[6];
+        vec2 st = w / M;
+        vec2 dx = dFdx(st), dy = dFdy(st);
+        dx *= min(1.0, 0.04 / max(length(dx), 1e-6)); dy *= min(1.0, 0.04 / max(length(dy), 1e-6));
+        vec2 g = st / 0.3;
+        vec2 sk = vec2(g.x - g.y * 0.57735027, g.y * 1.15470054);
+        vec2 b = floor(sk), f = fract(sk);
+        float z = 1.0 - f.x - f.y;
+        vec3 wt; vec2 vv[3];
+        if (z > 0.0) { wt = vec3(z, f.y, f.x); vv[0] = b; vv[1] = b + vec2(0.0, 1.0); vv[2] = b + vec2(1.0, 0.0); }
+        else { wt = vec3(-z, 1.0 - f.y, 1.0 - f.x); vv[0] = b + 1.0; vv[1] = b + vec2(1.0, 0.0); vv[2] = b + vec2(0.0, 1.0); }
+        wt = wt * wt; wt = wt * wt * wt;
+        wt /= wt.x + wt.y + wt.z;
+        col = vec3(0.0); rel = vec3(0.0);
+        for (int i = 0; i < 3; i++) {
+          vec2 v = vv[i];
+          float wi = wt[i];
+          vec2 c = vec2(v.x + 0.5 * v.y, v.y * 0.8660254) * 0.3;
+          vec2 cw = c * M;
+          vec2 gw = vec2(gdDistAt(cw + vec2(0.7, 0.0)).x - gdDistAt(cw - vec2(0.7, 0.0)).x,
+                         gdDistAt(cw + vec2(0.0, 0.7)).x - gdDistAt(cw - vec2(0.0, 0.7)).x);
+          float a = (length(gw) > 0.05 ? -atan(gw.y, gw.x) : 0.0) + floor(gpHash(v + 0.37) * 2.0) * 3.1415927;
+          float ca = cos(a), sa = sin(a);
+          float k = gdNoise(cw * 0.09 + 41.0) > 0.58 ? 7.0 : 6.0;
+          float sc = M / GP_M[int(k)];
+          vec2 slot = vec2(mod(k, GP_N.x), floor(k / GP_N.x));
+          vec2 t = 0.5 + (vec2(gpHash(v + 1.91), gpHash(v + 3.13)) - 0.5) * 0.36 + gpRot(st - c, ca, sa) * sc;
+          vec2 uv = (slot + t) / GP_N;
+          vec2 gx = gpRot(dx, ca, sa) * sc / GP_N, gy = gpRot(dy, ca, sa) * sc / GP_N;
+          col += textureGrad(tPhoto, uv, gx, gy).rgb * wi;
+          vec3 r = textureGrad(tPhotoN, uv, gx, gy).rgb;
+          rel += vec3(gpRot(r.xy * 2.0 - 1.0, ca, -sa), r.z) * wi;
+        }
+        col *= 2.0;
+      }
       // Fallen leaves, density k: far, a brown cast; near (fine), leaf by
       // leaf on two staggered grids of 20 cm cells, lobed like the plane's,
       // tan, brown, pale or rotting dark; damp and darker in the grass (dry
@@ -441,6 +503,10 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           // (and the wider ones the road data gives as asphalt)
           float gdAsphZ = step(0.5, texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).g);
           gdAsph = max(1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y), gdAsphZ) * step(-0.3, gdD.x);
+          // The lanes of Vieux Lyon: setts, a band of slabs along the walls.
+          float gdCob = step(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).a, 0.75);
+          gdAsph *= 1.0 - gdCob;
+          gdCob *= smoothstep(0.8, 0.87, gdD.x);
           // The curb stands about 13 cm above the road. Seen from the road,
           // its face hides the first strip of pavement behind the curb line:
           // that strip is the face (lit as a wall turned to the road), and
@@ -489,10 +555,17 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
               float worn = (1.0 - smoothstep(0.004, 0.018 + fw, ed)) * 0.015 / (0.015 + fw);
               slab *= 1.0 - 0.12 * worn;
               slab = mix(slab, vec3(0.42, 0.4, 0.37), joint);
+              if (gdCob > 0.0) {
+                vec3 cc = vec3(1.0), cr = vec3(0.0, 0.0, GP_R[6]);
+                if (gdFade > 0.0) gdSetts(vGWorld.xz, cc, cr);
+                // (granite of the Alps and the Lyonnais, beige and grey, warmer than the slabs)
+                slab = mix(slab, mix(vec3(1.0), cc, gdFade) * vec3(1.05, 1.0, 0.92), gdCob);
+                sc = mix(sc, cc, gdCob); sr = mix(sr, cr, gdCob); srm = mix(srm, GP_R[6], gdCob);
+              }
               diffuseColor.rgb *= mix(vec3(1.0), slab, 1.0 - gdAsph);
               vec2 out2 = e.x < e.y ? vec2(fx < 0.5 ? -1.0 : 1.0, 0.0) : vec2(0.0, fy < 0.5 ? 1.0 : -1.0);
               float bev = (1.0 - smoothstep(0.0, 0.007 + fw, ed)) * 0.007 / (0.007 + fw);
-              gdTilt = ((vec2(gdHash(sid + 3.3), gdHash(sid + 4.4)) - 0.5) * 0.06 + out2 * 0.7 * bev) * (1.0 - gdAsph);
+              gdTilt = ((vec2(gdHash(sid + 3.3), gdHash(sid + 4.4)) - 0.5) * 0.06 + out2 * 0.7 * bev) * (1.0 - gdAsph) * (1.0 - gdCob);
               gdRough += (sh - 0.5) * 0.08 * (1.0 - gdAsph) + 0.1 * joint;
             }
           }

@@ -51,7 +51,7 @@ if stage in ('all', 'match', 'spatial'):
     pycolmap.match_spatial(db, pairing_options=sp, matching_options=mo)
     print('spatial', time.time() - t, flush=True)
 if stage in ('all', 'map'):
-    out = root / 'sparse'; out.mkdir(exist_ok=True)
+    out = root / os.environ.get('OUT', 'sparse'); out.mkdir(exist_ok=True)
     if os.environ.get('MAPPER', 'global') == 'global':
         o = pycolmap.GlobalPipelineOptions(num_threads=4)
         # (the panoramas are levelled: their gravity holds the model straight, GRAVITY=0 to leave it free)
@@ -62,6 +62,14 @@ if stage in ('all', 'map'):
         # (PRIORS=1: the positions held near their GPS, by their own covariance; see fix_priors)
         o.use_prior_position = os.environ.get('PRIORS') == '1'
         o.use_robust_loss_on_prior_position = True
+        if os.environ.get('RELAX') == '1':
+            # (pictures on foot every 5-9 m down narrow lanes: few matches between neighbours; register
+            # with fewer inliers, from 2D-2D matches when the 3D points are too few)
+            o.mapper.abs_pose_min_num_inliers = 15
+            o.mapper.abs_pose_min_inlier_ratio = 0.15
+            o.mapper.init_min_num_inliers = 50
+            o.structure_less_registration_fallback = True
+            o.min_model_size = 5
         recs = pycolmap.incremental_mapping(db, root / 'images', out, o)
     for k, r in recs.items():
         print(k, r.summary())

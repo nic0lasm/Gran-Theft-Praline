@@ -54,8 +54,14 @@ SIG = 12.0
 LIFT = float(os.environ.get('LIFT', 0.4))
 os.makedirs(_os.path.join(WORK, 'reg'), exist_ok=True)
 out = []
+# (HTOL: cameras whose height above the street is that far off the rig's are left out, registered
+# wrongly: a few in models of narrow lanes, where neighbours share few matches)
+HTOL = float(os.environ.get('HTOL', 'inf'))
+hk = hres(wg, C, cen0) if np.isfinite(HTOL) else np.zeros(len(Cw))
 for k, im in enumerate(IM):
     c = Cw[k]
+    if abs(hk[k]) > HTOL:
+        continue
     d = np.hypot(A[:, 0] - c[0], A[:, 2] - c[2])
     wt = np.exp(-0.5 * (d / SIG) ** 2) * np.minimum(conf / 1000.0, 1.0)
     wsum = wt.sum() + 0.05  # (towards no correction where nothing is seen)
@@ -76,7 +82,7 @@ for k, im in enumerate(IM):
     o = dict(meta=meta[pid], reg=dict(q=q, score=0.5, margin=1.0, sfm=NAME, local=float(np.linalg.norm(disp)), anchors=float(wt.sum())), v=5)
     json.dump(o, open(f'{WORK}/reg/{pid}.json', 'w'))
     out.append(np.linalg.norm(disp))
-print(len(IM), 'poses written; local correction median', np.median(out).round(3), 'p90', np.percentile(out, 90).round(3))
+print(len(out), 'of', len(IM), 'poses written; local correction median', np.median(out).round(3), 'p90', np.percentile(out, 90).round(3))
 # the model's points in the same frame (global fit + the same local field), for the walls' depth
 P = Xw[(np.array([q.track.length() for q in pts]) >= 3)]
 Wt = np.exp(-0.5 * ((np.hypot(P[:, None, 0] - A[None, :, 0], P[:, None, 2] - A[None, :, 2])) / SIG) ** 2) * np.minimum(conf / 1000.0, 1.0)[None]
