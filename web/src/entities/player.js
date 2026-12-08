@@ -381,6 +381,18 @@ export class Player {
     // each gear change and races when the wheels spin.
     const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
     g.audio.engine(true, rpm01, Math.abs(controls.throttle));
+    // Squealing tyres: sliding sideways, spinning or locked on the road.
+    let slip = 0;
+    if (v.dyn && v.dyn.wheels) {
+      for (const o of v.dyn.wheels) {
+        if (!o.contact) continue;
+        slip = Math.max(slip, (o.lat - 0.1) * 4, (Math.abs(o.lon) - 0.45) * 1.5);
+      }
+    } else if (!v.isBoat) {
+      const vS = Math.abs(v.vx * Math.cos(v.heading) - v.vz * Math.sin(v.heading));
+      slip = (vS - 2) * 0.3 + (v.handbrakeOn ? 0.4 : 0);
+    }
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1), Math.min(1, v.speed / 30));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
     // On its side or its roof: rock it back onto its wheels.
