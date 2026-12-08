@@ -941,7 +941,10 @@ export class Ped {
         const D = this.door;
         this.heading = dampAngle(this.heading, Math.atan2(D.x - this.x, D.z - this.z), 8, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
-        if (dist(this.x, this.z, D.x, D.z) < 0.6) this.remove();
+        const dd = dist(this.x, this.z, D.x, D.z);
+        // (the rear door on the kerb side opens as the fare reaches it)
+        if (dd < 1.6 && !this.cabDoor && v.doors) { this.cabDoor = true; v.openDoor(-1, false, 1.4); }
+        if (dd < 0.6) this.remove();
         break;
       }
       case 'board': {

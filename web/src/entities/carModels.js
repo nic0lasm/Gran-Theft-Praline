@@ -258,6 +258,9 @@ function buildBody(def) {
   let wzR = wz; // rear axle (a bus has a longer rear overhang)
   let C = null; // lofted car shape
   const hl = [], tl = [];
+  const doorSpec = []; // doors that open (cars only)
+  const mirrorL = { paint: [], chrome: [], dark: [], trim: [] }, mirrorR = { paint: [], chrome: [], dark: [], trim: [] };
+  const cards = { 1: [], '-1': [] }; // the inside of the doors, by side
   const bottom = 0.3;
 
   let beltY, cab = null;
@@ -421,21 +424,30 @@ function buildBody(def) {
     paint.push(gh.paint);
     trim.push(gh.black);
     const T = gh.top;
+    // Doors (cut out of the shell below, see splitDoors): front ones from
+    // the shut line behind the front wheel to the B pillar, rear ones to the
+    // seam over the rear wheel.
+    const rearSeam = rwZ + (hatch ? 0.18 : 0.12);
+    for (const s of [1, -1]) {
+      if (coupe) doorSpec.push({ s, z0: wsZ - 1.25, z1: wsZ - 0.06, front: true });
+      else doorSpec.push({ s, z0: bZ - 0.04, z1: wsZ - 0.06, front: true }, { s, z0: rearSeam, z1: bZ - 0.04, front: false });
+    }
     for (const s of [1, -1]) {
       // Waist trim under the side windows.
       (hatch ? trim : chrome).push(flankLine(C, SH.belt - 0.06, rwZ + 0.08, wsZ - 0.04, 0.016, 0.004, s));
       // Door shut lines and handles (at the back of each door).
       const seams = coupe ? [wsZ - 0.06, wsZ - 1.25] : [wsZ - 0.06, bZ - 0.04, rwZ + (hatch ? 0.18 : 0.12)];
       for (const z of seams) trim.push(flankSeam(C, z, 0.38, SH.belt - 0.06, 0.007, 0.003, s));
-      const handles = coupe ? [wsZ - 1.12] : [bZ - 0.12, rwZ + (hatch ? 0.32 : 0.28)];
+      const handles = coupe ? [wsZ - 1.12] : [bZ + 0.01, rwZ + (hatch ? 0.32 : 0.28)];
       for (const z of handles) chrome.push(flankLine(C, SH.belt - 0.14, z, z + 0.14, 0.026, 0.008, s, 3));
       // Mirrors: a rounded housing on a short arm at the base of the A
       // pillar, its glass on the back, a black plastic base.
-      const mz = wsZ - 0.12, mb = T(mz), mx = s * (mb.xB + 0.15), my = SH.belt + 0.11;
-      paint.push(rbox(0.21, 0.12, 0.095, 0.04, mx, my, mz));
-      chrome.push(boxAt(0.17, 0.085, 0.006, mx, my, mz - 0.049));
-      dark.push(boxAt(0.2, 0.02, 0.085, mx, my - 0.055, mz));
-      trim.push(boxAt(0.1, 0.03, 0.06, s * (mb.xB + 0.04), SH.belt + 0.05, mz + 0.01));
+      // (on the front door: it swings with it)
+      const mz = wsZ - 0.12, mb = T(mz), mx = s * (mb.xB + 0.15), my = SH.belt + 0.11, mi = s > 0 ? mirrorL : mirrorR;
+      mi.paint.push(rbox(0.21, 0.12, 0.095, 0.04, mx, my, mz));
+      mi.chrome.push(boxAt(0.17, 0.085, 0.006, mx, my, mz - 0.049));
+      mi.dark.push(boxAt(0.2, 0.02, 0.085, mx, my - 0.055, mz));
+      mi.trim.push(boxAt(0.1, 0.03, 0.06, s * (mb.xB + 0.04), SH.belt + 0.05, mz + 0.01));
       // Black liners in the wheel arches.
       for (const z of [wz, -wz]) dark.push(archLiner(C, z, s * (W / 2 - 0.2), 0.34));
     // Sills and the lower edge of the flank in black.
@@ -490,10 +502,12 @@ function buildBody(def) {
     const xi = half - 0.05, cw = 2 * xi;
     dark.push(boxAt(cw, 0.02, zA - zB, 0, fy, (zA + zB) / 2));
     for (const s of [1, -1]) {
-      cabin.push(boxAt(0.04, belt - fy, zA - zB, s * xi, (fy + belt) / 2, (zA + zB) / 2));
+      // (with the doors when they open: see splitDoors)
+      const cd = doorSpec.length ? cards[s] : cabin, dk = doorSpec.length ? cards[s] : dark;
+      cd.push(boxAt(0.04, belt - fy, zA - zB, s * xi, (fy + belt) / 2, (zA + zB) / 2));
       // Window ledge and armrest.
-      dark.push(boxAt(0.09, 0.03, zA - zB, s * (xi - 0.03), belt + 0.035, (zA + zB) / 2));
-      dark.push(boxAt(0.08, 0.06, 0.5, s * (xi - 0.06), hip + 0.18, fz - 0.05));
+      dk.push(boxAt(0.09, 0.03, zA - zB, s * (xi - 0.03), belt + 0.035, (zA + zB) / 2));
+      dk.push(boxAt(0.08, 0.06, 0.5, s * (xi - 0.06), hip + 0.18, fz - 0.05));
     }
     // Dashboard: a padded top tucked under the windscreen, the instrument
     // hood in front of the driver, the centre stack and its screen.
@@ -538,12 +552,120 @@ function buildBody(def) {
   // keep plain lenses.
   const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
   if (!lampUV) for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
-  return {
+  const out = {
     R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV, steerAt,
     glass: merge(glass), paint: merge(paint, def.bus ? 0.5 : 0.28), dark: merge(dark), trim: merge(trim), chrome: merge(chrome),
     red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
-    head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)),
+    head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)), doors: null,
   };
+  if (doorSpec.length) {
+    // The doors: every outward face of the shell between a door's shut
+    // lines (clipped on them) and above the sill goes onto the door, with
+    // its mirror and the trim inside it.
+    // (up to the roof rail: the roof stays on the car)
+    const roofAt = (d) => { let y = Infinity; for (let k = 0; k <= 10; k++) y = Math.min(y, C.yRoof(d.z0 + ((d.z1 - d.z0) * k) / 10)); return y - 0.05; };
+    const doors = doorSpec.map((d) => ({ ...d, y0: 0.38, y1: roofAt(d), hinge: { x: d.s * C.sideX(d.z1, beltY - 0.1), y: beltY - 0.1, z: d.z1 }, geos: {} }));
+    for (const key of ['paint', 'glass', 'trim', 'chrome']) {
+      if (!out[key]) continue;
+      const r = splitDoors(out[key], doors, true);
+      out[key] = share(r.body);
+      doors.forEach((d, i) => { if (r.doors[i]) d.geos[key] = r.doors[i]; });
+    }
+    const rest = [];
+    for (const s of [1, -1]) {
+      const own = doors.filter((d) => d.s === s);
+      const r = splitDoors(merge(cards[s]), own, false);
+      if (r.body) rest.push(r.body);
+      own.forEach((d, i) => { if (r.doors[i]) d.geos.cabin = r.doors[i]; });
+      const front = own.find((d) => d.front), mi = s > 0 ? mirrorL : mirrorR;
+      for (const key of ['paint', 'chrome', 'dark', 'trim']) {
+        const add = merge(mi[key]);
+        if (add) front.geos[key] = front.geos[key] ? mergeGeometries([front.geos[key], add]) : add;
+      }
+    }
+    if (rest.length) out.cabin = share(mergeGeometries([out.cabin, ...rest].filter(Boolean).map((x) => (x.index ? x.toNonIndexed() : x))));
+    for (const d of doors) for (const k of Object.keys(d.geos)) share(d.geos[k]);
+    out.doors = doors;
+  } else {
+    // (vans, buses: the mirrors stay on the body)
+    for (const mi of [mirrorL, mirrorR]) for (const key of ['paint', 'chrome', 'dark', 'trim']) if (mi[key].length) out[key] = share(mergeGeometries([out[key], merge(mi[key])].filter(Boolean)));
+  }
+  return out;
+}
+
+// Cuts doors out of a non-indexed shell geometry. Each door is
+// { s (side, +1 = left), z0 .. z1, y0 }: triangles on that side (outward
+// facing when skin is set) are clipped on the door's planes; what lies
+// inside goes to the door, the rest stays on the body.
+export function splitDoors(geo, doors, skin) {
+  const out = { body: null, doors: doors.map(() => null) };
+  if (!geo) return out;
+  const names = Object.keys(geo.attributes), A = names.map((k) => geo.attributes[k]);
+  const sizes = A.map((a) => a.itemSize), stride = sizes.reduce((a, b) => a + b, 0);
+  const pa = geo.attributes.position.array, na = geo.attributes.normal ? geo.attributes.normal.array : null;
+  const vert = (i) => { const v = new Float32Array(stride); let o = 0; for (let k = 0; k < A.length; k++) { const s = sizes[k], arr = A[k].array; for (let c = 0; c < s; c++) v[o++] = arr[i * s + c]; } return v; };
+  const lerp = (a, b, t) => { const v = new Float32Array(stride); for (let k = 0; k < stride; k++) v[k] = a[k] + (b[k] - a[k]) * t; return v; };
+  // (position is attribute `pi` in the vertex record)
+  let pi = 0;
+  for (let k = 0; k < names.indexOf('position'); k++) pi += sizes[k];
+  // Splits a polygon on axis (0 x, 1 y, 2 z) at value: [above, below].
+  const clip = (poly, ax, val) => {
+    const up = [], dn = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const da = a[pi + ax] - val, db = b[pi + ax] - val;
+      if (da >= 0) up.push(a); else dn.push(a);
+      if ((da >= 0) !== (db >= 0)) { const m = lerp(a, b, da / (da - db)); up.push(m); dn.push(m); }
+    }
+    return [up.length >= 3 ? up : null, dn.length >= 3 ? dn : null];
+  };
+  const bodyT = [], doorT = doors.map(() => []);
+  const emit = (list, poly) => { for (let i = 1; i < poly.length - 1; i++) list.push(poly[0], poly[i], poly[i + 1]); };
+  const n = geo.attributes.position.count;
+  for (let t = 0; t < n; t += 3) {
+    const tri = [vert(t), vert(t + 1), vert(t + 2)];
+    const cx = (pa[t * 3] + pa[t * 3 + 3] + pa[t * 3 + 6]) / 3;
+    let nx = 0;
+    if (na) nx = (na[t * 3] + na[t * 3 + 3] + na[t * 3 + 6]) / 3;
+    let pieces = [tri];
+    doors.forEach((d, di) => {
+      if (cx * d.s <= 0 || (skin && nx * d.s < 0.3)) return;
+      const next = [];
+      for (const p of pieces) {
+        // z0 <= z <= z1, y >= y0
+        const [a, b] = clip(p, 2, d.z0);
+        if (b) next.push(b);
+        if (!a) continue;
+        const [c, e] = clip(a, 2, d.z1);
+        if (c) next.push(c);
+        if (!e) continue;
+        const [f, h] = clip(e, 1, d.y0);
+        if (h) next.push(h);
+        if (!f) continue;
+        if (d.y1 === undefined) { emit(doorT[di], f); continue; }
+        const [hi, lo] = clip(f, 1, d.y1);
+        if (hi) next.push(hi);
+        if (lo) emit(doorT[di], lo);
+      }
+      pieces = next;
+    });
+    for (const p of pieces) emit(bodyT, p);
+  }
+  const build = (tris) => {
+    if (!tris.length) return null;
+    const g = new THREE.BufferGeometry();
+    let o = 0;
+    names.forEach((name, k) => {
+      const s = sizes[k], arr = new Float32Array(tris.length * s);
+      for (let i = 0; i < tris.length; i++) for (let c = 0; c < s; c++) arr[i * s + c] = tris[i][o + c];
+      g.setAttribute(name, new THREE.BufferAttribute(arr, s));
+      o += s;
+    });
+    return g;
+  };
+  out.body = build(bodyT);
+  out.doors = doorT.map(build);
+  return out;
 }
 
 export function buildCar(def, paintMat, opts = {}) {
@@ -567,6 +689,31 @@ export function buildCar(def, paintMat, opts = {}) {
   const parts = [mk(B.paint, paintMat), glassMesh, mk(B.dark, CAR_MAT.dark), mk(B.trim, CAR_MAT.trim), mk(B.chrome, CAR_MAT.chrome),
     mk(B.red, BUS_MAT.red), mk(B.skirt, BUS_MAT.skirt), mk(B.seat, BUS_MAT.seat, false), mk(B.pole, BUS_MAT.pole, false), mk(B.cabin, CAR_MAT.cabin, false),
     mk(B.grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false)].filter(Boolean);
+
+  // Doors on hinges at their front edge: the meshes keep the body's
+  // coordinates inside a holder set back from the hinge (dents and shared
+  // geometry work as for the rest of the shell).
+  const doors = [];
+  if (B.doors) {
+    const mats = { paint: paintMat, glass: glassMesh.material, trim: CAR_MAT.trim, chrome: CAR_MAT.chrome, dark: CAR_MAT.dark, cabin: CAR_MAT.cabin };
+    for (const d of B.doors) {
+      const pivot = new THREE.Group(), holder = new THREE.Group();
+      pivot.position.set(d.hinge.x, d.hinge.y, d.hinge.z);
+      holder.position.set(-d.hinge.x, -d.hinge.y, -d.hinge.z);
+      pivot.add(holder);
+      chassis.add(pivot);
+      let glassM = null;
+      for (const [k, geo] of Object.entries(d.geos)) {
+        const m = new THREE.Mesh(geo, mats[k]);
+        m.castShadow = k !== 'cabin';
+        m.receiveShadow = true;
+        holder.add(m);
+        parts.push(m);
+        if (k === 'glass') glassM = m;
+      }
+      doors.push({ pivot, holder, s: d.s, front: d.front, a: 0, w: 0, hold: null, holdT: 0, max: d.front ? 1.1 : 1.0, glass: glassM });
+    }
+  }
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
@@ -674,8 +821,20 @@ export function buildCar(def, paintMat, opts = {}) {
       // Between the wheel arches (across them the strip would float in the gap).
       const z0 = C ? -wzR + C.arch + 0.05 : -L * 0.43, z1 = C ? wz - C.arch - 0.05 : L * 0.43;
       // (The lettering is part of the band's texture on a lofted body.)
-      const band = new THREE.Mesh(C ? flankLine(C, 0.6, z0, z1, 0.2, 0.005, s, 40, true, 5) : new THREE.PlaneGeometry(L * 0.86, 0.2), C ? blueBand : blue);
-      const band2 = new THREE.Mesh(C ? flankLine(C, 0.465, z0, z1, 0.05, 0.005, s, 40, false, 2) : new THREE.PlaneGeometry(L * 0.86, 0.05), red);
+      let bandGeo = C ? flankLine(C, 0.6, z0, z1, 0.2, 0.005, s, 40, true, 5) : new THREE.PlaneGeometry(L * 0.86, 0.2);
+      let band2Geo = C ? flankLine(C, 0.465, z0, z1, 0.05, 0.005, s, 40, false, 2) : new THREE.PlaneGeometry(L * 0.86, 0.05);
+      if (doors.length) {
+        // (the bands' pieces on the doors go with them)
+        const own = doors.filter((d) => d.s === s), spec = own.map((d) => B.doors[doors.indexOf(d)]);
+        const cut = (geo, mat) => {
+          const r = splitDoors(geo.index ? geo.toNonIndexed() : geo, spec.map((d) => ({ ...d, y0: 0 })), false);
+          own.forEach((d, i) => { if (r.doors[i]) { const m = new THREE.Mesh(r.doors[i], mat); d.holder.add(m); parts.push(m); } });
+          return r.body || new THREE.BufferGeometry();
+        };
+        bandGeo = cut(bandGeo, blueBand); band2Geo = cut(band2Geo, red);
+      }
+      const band = new THREE.Mesh(bandGeo, C ? blueBand : blue);
+      const band2 = new THREE.Mesh(band2Geo, red);
       const txt = C ? new THREE.Group() : new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.2), word);
       if (!C) {
         band.position.set(s * (W / 2 + 0.052), 0.62, 0); band.rotation.y = s * Math.PI / 2;
@@ -772,7 +931,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, headMesh: head, cab };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, headMesh: head, cab, doors };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.

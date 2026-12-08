@@ -215,6 +215,8 @@ export class PoliceSystem {
       if (c.dead) continue;
       c.inVehicle = null;
       const p = v.doorPoint(side);
+      // (doors left wide open, as in every chase)
+      if (v.doors) v.flingDoor(side, v.crew.indexOf(c) < 2, 3 + rand());
       side = -side;
       if (!this.game.grid.blocked(p.x, p.z)) { c.x = p.x; c.z = p.z; }
       c.state = 'chase';
@@ -231,7 +233,7 @@ export class PoliceSystem {
     // Cops climb back in and drive on.
     v.crew = this.cops.filter((c) => c.unit === v && !c.dead && dist(c.x, c.z, v.x, v.z) < 4);
     for (const c of v.crew) { c.inVehicle = v; this.cops.splice(this.cops.indexOf(c), 1); }
-    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; }
+    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; if (v.doors) v.closeDoors(); }
   }
 
   // Cop on foot.

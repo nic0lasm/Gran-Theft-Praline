@@ -433,7 +433,7 @@ export class Player {
       else if (!w && (d < 0.1 || b.t > 4)) {
         b.t = 0;
         if (v.doorLock && !v.glassBroken) b.phase = 'smash';
-        else { b.phase = 'open'; g.audio.door(); }
+        else { b.phase = 'open'; g.audio.door(); v.openDoor(b.side, true, 5); }
       }
       else {
         const sp = w ? 3.6 : d > 2.2 ? 5.2 : Math.max(2.4, d * 3);
@@ -457,7 +457,7 @@ export class Player {
         g.startAlarm(v, 1, 22);
         g.peds.spectate(v.x, v.z, 30, 2, 5);
       }
-      if (b.t > 0.7) { b.phase = 'open'; b.t = 0; g.audio.door(); }
+      if (b.t > 0.7) { b.phase = 'open'; b.t = 0; g.audio.door(); v.openDoor(b.side, true, 5); }
     }
     if (b.phase === 'open') {
       // Hand on the handle, the door swings: a driver gets yanked out.
@@ -484,6 +484,7 @@ export class Player {
       if (k >= 1) {
         this.boarding = null;
         this.enterVehicle(v);
+        v.openDoor(b.side, true, 0.15); // (pulled shut once seated)
         if (v.ai) v.ai = null;
         return true;
       }
@@ -565,13 +566,16 @@ export class Player {
     const bail = !force && !v.def.bike && v.speed > 3.5;
     const seated = !force && !bail && !v.def.bike && v.seats && v.seats.length && this.h.root.parent === v.chassis;
     if (seated) this.h.root.getWorldPosition(_seat);
+    let outSide = 1;
     for (const side of [1, -1]) {
       const p = v.doorPoint(side);
       if (!g.grid.blocked(p.x, p.z) || side === -1) {
-        this.x = p.x; this.z = p.z;
+        this.x = p.x; this.z = p.z; outSide = side;
         break;
       }
     }
+    // The door: opened and pushed shut behind, or flung open by a dive out.
+    if (!v.def.bike && !v.isBoat) { if (bail) v.flingDoor(outSide, true, 4); else v.openDoor(outSide, true, 0.7); }
     if (g.grid.blocked(this.x, this.z)) {
       const f = g.grid.findNearest(this.x, this.z, (t) => !Grid.blocks(t), 10);
       if (f) { this.x = f.x; this.z = f.z; }

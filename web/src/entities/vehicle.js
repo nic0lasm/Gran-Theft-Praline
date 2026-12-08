@@ -47,10 +47,10 @@ const sharedMat = {
 
 let nextId = 1;
 
-export const REST_KEY = 16;
+export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null };
+export const DENTS = { on: null, slam: null };
 
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
@@ -108,6 +108,8 @@ export class Vehicle {
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
+    // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
+    this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
     this.dentCd = 0;
     this.rev = 0; // bodywork changes (dents, repairs)
@@ -134,10 +136,13 @@ export class Vehicle {
     let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     k[15] = f;
+    let da = 0;
+    for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
+    k[16] = da;
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink; }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy; }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -297,7 +302,7 @@ export class Vehicle {
     let glass = false, lamp = 0;
     if (this.glassMesh && !this.glassBroken && k > 9) {
       this.glassBroken = true;
-      this.glassMesh.material = CAR_MAT.glassBroken;
+      this.setGlassMat(CAR_MAT.glassBroken);
       this.cracked = true;
       glass = true;
     }
@@ -326,7 +331,7 @@ export class Vehicle {
       g.computeBoundingSphere();
     }
     this.rev++;
-    if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
+    if (this.glassBroken) { this.glassBroken = false; this.setGlassMat(this.glassMat0); }
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
@@ -355,8 +360,72 @@ export class Vehicle {
   crackGlass() {
     if (!this.glassMesh || this.glassBroken) return;
     this.glassBroken = true;
-    this.glassMesh.material = CAR_MAT.glassBroken;
+    this.setGlassMat(CAR_MAT.glassBroken);
     this.cracked = true;
+  }
+
+  setGlassMat(m) {
+    this.glassMesh.material = m;
+    for (const d of this.doors) if (d.glass) d.glass.material = m;
+  }
+
+  // ---- Doors ---------------------------------------------------------------
+  // side 1 = left (the driver's), -1 = right; front or rear door.
+  door(side, front = true) { return this.doors.find((d) => d.s === side && d.front === front) || this.doors.find((d) => d.s === side) || null; }
+
+  // Opened by a hand and held open for `hold` seconds, then pushed shut.
+  openDoor(side, front = true, hold = 1) {
+    const d = this.door(side, front);
+    if (!d) return null;
+    d.hold = d.max; d.holdT = hold;
+    this.doorBusy = true;
+    return d;
+  }
+
+  // Shoved open and let go (a dive out, people running away): it stays
+  // open, swings as the car moves and slams when the car drives off.
+  flingDoor(side, front = true, w = 3) {
+    const d = this.door(side, front);
+    if (!d) return null;
+    d.hold = null; d.w = Math.max(d.w, w); d.a = Math.max(d.a, 0.05);
+    this.doorBusy = true;
+    return d;
+  }
+
+  // Every open door pushed shut.
+  closeDoors() {
+    for (const d of this.doors) if (d.a > 0 || d.hold) { d.hold = 0; d.holdT = 0; this.doorBusy = true; }
+  }
+
+  updateDoors(dt) {
+    if (!this.doors.length || dt <= 0) return false;
+    const vF = this.forwardSpeed, aF = (vF - (this.doorVF ?? vF)) / dt;
+    this.doorVF = vF;
+    let busy = false;
+    for (const d of this.doors) {
+      if (d.hold !== null) {
+        // Held: a firm hand towards the angle wanted.
+        if ((d.holdT -= dt) <= 0 && d.hold > 0) d.hold = 0;
+        d.w += ((d.hold - d.a) * 60 - d.w * 13) * dt;
+      } else if (d.a > 0 || d.w !== 0) {
+        // Swinging free on its hinge: the car's speeding up and the wind
+        // push it shut, braking swings it open.
+        d.w += (-clamp(aF, -12, 12) * 0.55 - vF * Math.abs(vF) * 0.01 - d.w * 1.2) * dt;
+      }
+      d.a += d.w * dt;
+      if (d.a > d.max) { d.a = d.max; d.w = -Math.abs(d.w) * 0.3; }
+      if (d.a <= 0) {
+        // Shut: a slam when it comes in hard.
+        if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
+        d.a = 0; d.w = 0;
+        if (d.hold === 0) d.hold = null;
+      }
+      if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
+      d.pivot.rotation.y = -d.s * d.a;
+      if (d.hold !== null || d.w !== 0) busy = true;
+    }
+    this.doorBusy = busy;
+    return busy;
   }
 
   // Which tyre (0-3) a world point is on, or -1.
@@ -480,7 +549,8 @@ export class Vehicle {
     const still = !dyn && !this.driver && !this.siren && !(this.alarmT > 0) && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
-    if (still && this.restKey === key) return;
+    const doorsMoving = this.doors.length ? this.updateDoors(dt) : false;
+    if (still && !doorsMoving && this.restKey === key) return;
     this.restKey = still ? key : null;
     if (dyn) {
       // Wheels on their springs, turning as the engine turns them (a
