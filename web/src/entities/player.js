@@ -1013,6 +1013,8 @@ export class Player {
     if (this.shield) this.holdShield(dt);
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
+    if (this.punchT <= 0) this.stomp = false;
+    g.weapons.tickPending(dt);
     // Weapons (or throw what you are carrying).
     if (g.props.held) {
       this.h.gun.visible = false;
@@ -1085,7 +1087,7 @@ export class Player {
     // Reloading: the gun comes down, the left hand fetches a magazine.
     const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
     if (rl >= 0) anim = 'reload';
-    if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
+    if (this.punchT > 0) anim = this.stomp ? 'stomp' : w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (this.gestT > 0 && this.speed < 0.8 && anim !== 'aim' && anim !== 'guard' && this.punchT <= 0 && rl < 0) { anim = this.gest; this.h.gun.visible = false; }
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.air = this.y > 0.03;

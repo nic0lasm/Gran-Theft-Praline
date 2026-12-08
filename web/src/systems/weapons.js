@@ -245,6 +245,13 @@ export class WeaponSystem {
   }
 
   // Player shooting from the camera crosshair.
+  // Blows timed to land partway through their move (stomp).
+  tickPending(dt) {
+    const P = this.pending;
+    if (!P || !P.length) return;
+    for (let i = P.length - 1; i >= 0; i--) if ((P[i].t -= dt) <= 0) { const f = P[i].fn; P.splice(i, 1); f(); }
+  }
+
   playerFire(dt) {
     const g = this.game, pl = g.player, input = g.input;
     this.cd -= dt;
@@ -343,6 +350,28 @@ export class WeaponSystem {
     inv.clip += take; inv.reserve -= take;
   }
 
+  stomp(target, fx, fz, d) {
+    const g = this.game, pl = g.player;
+    pl.punchDur = pl.punchT = 0.55; pl.stomp = true;
+    this.combo = 0;
+    // (in kicking range of the body, beside it)
+    if (d > 0.6) { const step = Math.min(1.2, d - 0.55); if (g.grid.walkable(pl.x + fx * step, pl.z + fz * step)) { pl.x += fx * step; pl.z += fz * step; } }
+    const hit = () => {
+      if (target.removed || target.dead && !target.rag) return;
+      g.audio.punch(); g.audio.noiseBurst(0.12, 180, 0.3);
+      if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.06);
+      target.hitDir = { x: fx, z: fz }; target.hitY = 0.5; target.hitDmg = 26;
+      target.damage(24 * (1 + ((g.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
+      // (pressed into the ground, a little forward)
+      if (target.rag && target.rag.physical) target.rag.hit(1, fx * 22, -55, fz * 22);
+      if (target.ko > 0) target.ko += 2;
+      if (!g.interior) g.peds.spectate(target.x, target.z, 24, 3, 3, true);
+    };
+    // (the boot comes down a moment after the knee comes up)
+    this.pending = this.pending || [];
+    this.pending.push({ t: 0.24, fn: hit });
+  }
+
   punch(w = WEAPONS.fists) {
     const g = this.game, pl = g.player;
     pl.punchDur = w.dur || 0.3;
@@ -366,6 +395,11 @@ export class WeaponSystem {
     const dx = target.x - pl.x, dz = target.z - pl.z, d = Math.hypot(dx, dz) || 1;
     pl.heading = Math.atan2(dx, dz);
     fx = dx / d; fz = dz / d;
+    // Someone on the ground: a kick, stamped down (bare-handed).
+    if (w.id === 'fists' && (target.rag || target.fly || target.getup || target.wounded || target.ko > 0)) {
+      this.stomp(target, fx, fz, d);
+      return;
+    }
     // From behind, unseen: a takedown (a choke hold bare-handed, a blow
     // that knocks out with a bat, the knife for good).
     const th = target.vh ?? target.heading;
