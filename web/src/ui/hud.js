@@ -379,6 +379,7 @@ export class Hud {
     for (const v of g.police.units) if (!v.dead) dot(v.x, v.z, 4, flash ? '#ff3030' : '#3060ff', null);
     for (const c of g.police.cops) if (!c.dead) dot(c.x, c.z, 2.5, flash ? '#3060ff' : '#ff3030', null);
     if (g.police.heli) dot(g.police.heli.x, g.police.heli.z, 5, '#ffffff', '#3060ff');
+    if (g.encounters) g.encounters.drawMinimap(dot, flash);
     ctx.restore();
     // Waypoint and objective blips, clamped to the edge.
     if (wp) {

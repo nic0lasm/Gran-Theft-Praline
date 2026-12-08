@@ -33,6 +33,7 @@ import { SpeechSystem } from './systems/speech.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
 import { DogSystem } from './systems/dogs.js';
+import { Encounters } from './systems/encounters.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
@@ -163,6 +164,7 @@ export class Game {
     this.checkpoints = new Checkpoints(this);
     this.pigeons = new PigeonSystem(this);
     this.dogs = new DogSystem(this);
+    this.encounters = new Encounters(this);
     this.radio = new Radio(this);
     this.hud = new Hud(this);
     this.phone = new Phone(this);
@@ -387,6 +389,7 @@ export class Game {
         pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
         this.police.reset();
+        this.encounters.end();
         this.combat.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
@@ -661,6 +664,7 @@ export class Game {
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
+    this.encounters.update(dt);
     this.radio.update();
     this.weather.update(dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);

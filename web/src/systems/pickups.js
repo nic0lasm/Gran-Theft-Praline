@@ -29,6 +29,14 @@ function itemMesh(kind) {
   switch (kind) {
     case 'praline': return pralineMesh(false);
     case 'golden': { const m = pralineMesh(true); m.scale.setScalar(1.6); return m; }
+    case 'bag': {
+      // A snatched handbag: leather, a strap.
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.12), new THREE.MeshStandardMaterial({ color: 0x6b3a1e, roughness: 0.55, emissive: 0x3a1a08, emissiveIntensity: 0.4 })));
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.012, 6, 16, Math.PI), new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.6 }));
+      strap.position.y = 0.12; g.add(strap);
+      return g;
+    }
     case 'cash': {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.25), new THREE.MeshStandardMaterial({ color: 0x3d8a3d, emissive: 0x1d5a1d, emissiveIntensity: 0.6 }));
       return m;
@@ -175,6 +183,7 @@ export class PickupSystem {
         break;
       }
       case 'cash': g.addMoney(it.data.amount); g.audio.cash(); break;
+      case 'bag': g.audio.pickup(); if (g.encounters) g.encounters.gotBag(it); break;
       case 'health': if (pl.health >= 100) return false; pl.health = Math.min(100, pl.health + 50); g.hud.toast('+50 santé'); break;
       case 'armor': if (pl.armor >= 100) return false; pl.armor = 100; g.hud.toast('Gilet pare-balles'); break;
       case 'pistol': case 'smg': case 'shotgun':

@@ -137,7 +137,8 @@ export class Ped {
         this.shove = { x: nx * (0.8 + 1.5 * k), z: nz * (0.8 + 1.5 * k) };
       }
     }
-    if (from === 'player') {
+    // (no one calls the police for a thief being stopped with bare fists)
+    if (from === 'player' && !(this.criminal && kind === 'assault')) {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
     }
     // Badly hit but alive: down on the ground, curled up, bleeding, and
