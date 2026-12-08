@@ -721,8 +721,10 @@ export class InteriorSystem {
   }
 
   // The marker ring on the pavement before a generic door (hidden until near).
+  // (Flat, so drawn in one pass: three draws a see-through two-sided material
+  // twice, picking its program again each time.)
   genericRing(room, ringMat, door) {
-    if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true });
     const ring = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.75, 0.95, 32)), ringMat[room.def.brand]);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(door.x, 0.04, door.z);
@@ -1187,7 +1189,7 @@ export class InteriorSystem {
   doorRing(def, p, nx, nz, label) {
     // Nothing of the street furniture stands in front of a door.
     if (this.game.world.furniture) this.game.world.furniture.clearAround(p.x + nx * 1.5, p.z + nz * 1.5, 3.2);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: BRANDS[def.brand].color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: BRANDS[def.brand].color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, forceSinglePass: true }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(p.x, 0.04, p.z);
     this.game.scene.add(ring);

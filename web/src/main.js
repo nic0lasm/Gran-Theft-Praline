@@ -1,6 +1,8 @@
 import './style.css';
 // (first: it patches three's shader chunks before any material is built)
 import './world/relief.js';
+// (before any object is made: it puts an accessor on three's Object3D)
+import './render/shadowDepth.js';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
 

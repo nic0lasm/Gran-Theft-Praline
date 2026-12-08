@@ -1294,6 +1294,34 @@ export function tessellate(geo, maxEdge) {
   return out;
 }
 
+// The vertices sharing a position, for each vertex: the faces whose
+// normals are averaged when a dent moves it.
+function groupsOf(o, count) {
+  const adj = new Map();
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(o[i * 3] * 500)},${Math.round(o[i * 3 + 1] * 500)},${Math.round(o[i * 3 + 2] * 500)}`;
+    let l = adj.get(key);
+    if (!l) adj.set(key, (l = []));
+    l.push(i);
+  }
+  const vkey = new Array(count);
+  for (const l of adj.values()) for (const i of l) vkey[i] = l;
+  return vkey;
+}
+function vertexGroups(geo) {
+  const pos = geo.attributes.position;
+  return geo.userData.vkey || (geo.userData.vkey = groupsOf(pos.array, pos.count));
+}
+
+// Those of a car's shared shapes worked out now (render/warmup.js): the
+// first dent of a type took up to 100 ms.
+export function crumpleReady(meshes) {
+  for (const m of meshes) {
+    const geo = m.geometry;
+    if (geo && geo.userData.shared && geo.attributes.position && geo.attributes.normal && !geo.index) vertexGroups(geo);
+  }
+}
+
 // Crumple a car's bodywork: every vertex near the point of impact (local
 // px, py, pz) is pushed along (dx, dz) with a smooth falloff and a little
 // noise, never more than maxD from where it was built; the dented faces
@@ -1342,18 +1370,11 @@ export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) 
     touched = true;
     // Smooth normals for the moved vertices: average the faces around each
     // position, keeping hard edges (faces far from the original normal).
-    let adj = geo.userData.adj;
-    if (!adj) {
-      adj = new Map();
-      for (let i = 0; i < pos.count; i++) {
-        const key = `${Math.round(o[i * 3] * 500)},${Math.round(o[i * 3 + 1] * 500)},${Math.round(o[i * 3 + 2] * 500)}`;
-        let l = adj.get(key);
-        if (!l) adj.set(key, (l = []));
-        l.push(i);
-      }
-      geo.userData.vkey = new Array(pos.count);
-      for (const l of adj.values()) for (const i of l) geo.userData.vkey[i] = l;
-      geo.userData.adj = adj;
+    if (!geo.userData.vkey) {
+      // (the same for every car of the type: worked out once on the shared
+      // shape, ahead by crumpleReady)
+      const from = geo.userData.sharedFrom;
+      geo.userData.vkey = from && from.attributes.position.count === pos.count ? vertexGroups(from) : groupsOf(o, pos.count);
     }
     const vkey = geo.userData.vkey;
     const fn = (t) => {

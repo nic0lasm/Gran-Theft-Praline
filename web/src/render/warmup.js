@@ -3,7 +3,8 @@
 // (a freeze of a tenth of a second to several seconds on a fast PC).
 //
 // - The bodies of every kind of vehicle (built once per kind, then shared:
-//   the first police car or bus built in the street took 100-150 ms).
+//   the first police car or bus built in the street took 100-150 ms), and
+//   what their first dent needs.
 // - The shader programs of every material in the scene, the city's rooms
 //   and the vehicles above included, compiled in the background by the
 //   driver (KHR_parallel_shader_compile, through compileAsync) instead of
@@ -21,6 +22,7 @@ import * as THREE from 'three';
 import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
 import { AVATAR_WARM } from '../entities/avatar.js';
 import { Humanoid, randomOutfit } from '../entities/humanoid.js';
+import { crumpleReady } from '../entities/carModels.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -144,6 +146,8 @@ export class Warmup {
         const v = new Vehicle(type, 0, -2000, 0);
         holder.add(v.mesh);
         built.push(v);
+        // (and what its first dent needs)
+        if (v.parts) crumpleReady(v.parts);
       } catch (e) { /* a kind that cannot be built alone: met in the street */ }
       await pause();
     }

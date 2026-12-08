@@ -34,16 +34,74 @@ export function lodFrame(camera, heightPx) {
 let ready = false;
 MeshoptSimplifier.ready.then(() => { ready = true; }).catch(() => { /* no simplifier: everything keeps its full shape */ });
 
-// Geometries waiting for their simplified versions, worked out a few
-// milliseconds a frame (lodWork) so that a street filling with cars does
-// not stall a frame: until then they are drawn whole.
+// Geometries waiting for their simplified versions, worked out in a
+// worker (lodWorker.js) and written into their batches a few milliseconds
+// a frame (lodWork) so that a street filling with cars does not stall a
+// frame: until then they are drawn whole.
 const queue = [];
 export function lodWork(budgetMs = 3) {
   if (!ready || !queue.length) return;
   const t0 = performance.now();
-  while (queue.length && performance.now() - t0 < budgetMs) {
-    const [mesh, gid, geo] = queue.shift();
-    if (mesh.userData.lodSrc[gid] === geo && mesh._geometryInfo[gid].active) build(mesh, gid, geo);
+  for (let n = queue.length; n > 0 && queue.length && performance.now() - t0 < budgetMs; n--) {
+    const item = queue.shift(), [mesh, gid, geo] = item;
+    if (mesh.userData.lodSrc[gid] !== geo || !mesh._geometryInfo[gid].active) continue;
+    const c = cache.get(geo);
+    if ((c && c.v === geo.attributes.position.version) || !request(geo)) build(mesh, gid, geo);
+    else queue.push(item); // (its shapes are on their way)
+  }
+}
+
+// The worker: asked once per geometry (and version); false when it cannot
+// help (no workers, attributes it cannot take), then the work is done here.
+let worker = null, broken = false, nextId = 1;
+const asked = new Map(); // job id -> { geo, v }
+const askedGeo = new WeakMap(); // geometry -> version asked
+const failed = new WeakSet();
+function request(geo) {
+  if (broken || typeof Worker === 'undefined' || failed.has(geo)) return false;
+  const pa = geo.attributes.position, v = pa.version;
+  if (askedGeo.get(geo) === v) return true;
+  const attrs = {};
+  for (const name in geo.attributes) {
+    const a = geo.attributes[name];
+    if (a.isInterleavedBufferAttribute || !a.array) return false;
+    attrs[name] = { array: a.array.slice(), itemSize: a.itemSize, normalized: a.normalized };
+  }
+  if (Object.keys(geo.morphAttributes).length) return false;
+  try {
+    if (!worker) {
+      worker = new Worker(new URL('./lodWorker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = (e) => {
+        const job = asked.get(e.data.id);
+        if (!job) return;
+        asked.delete(e.data.id);
+        const { geo: g, v: jv } = job;
+        if (askedGeo.get(g) === jv) askedGeo.delete(g);
+        if (e.data.error) { failed.add(g); return; } // (then worked out here)
+        if (g.attributes.position.version !== jv) return; // (asked again by lodWork if still wanted)
+        let src = g;
+        if (e.data.welded) {
+          src = { attributes: {} };
+          for (const name in e.data.welded) {
+            const a = e.data.welded[name];
+            src.attributes[name] = new THREE.BufferAttribute(a.array, a.itemSize, a.normalized);
+          }
+        }
+        cache.set(g, { v: jv, src, lods: e.data.lods });
+      };
+      worker.onerror = () => { broken = true; worker = null; asked.clear(); };
+    }
+    const id = nextId++;
+    const transfer = Object.values(attrs).map((a) => a.array.buffer);
+    const index = geo.index ? geo.index.array.slice() : null;
+    if (index) transfer.push(index.buffer);
+    asked.set(id, { geo, v });
+    askedGeo.set(geo, v);
+    worker.postMessage({ id, attrs, index, errors: ERRORS }, transfer);
+    return true;
+  } catch (e) {
+    broken = true;
+    return false;
   }
 }
 

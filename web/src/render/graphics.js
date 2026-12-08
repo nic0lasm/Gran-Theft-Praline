@@ -18,6 +18,7 @@ import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
 import { Batcher } from './batcher.js';
+import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
 import { avatarFrame } from '../entities/avatar.js';
@@ -198,6 +199,7 @@ export class Graphics {
     // Integrated graphics start one level lower in automatic mode.
     this.modest = !this.software && /intel|mali|adreno|powervr|apple gpu|uhd|iris/i.test(gpu) && !/arc/i.test(gpu);
     renderer.shadowMap.type = THREE.PCFShadowMap; // (PCFSoft is gone from three: switching later recompiles nothing)
+    installShadowDepth(renderer);
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // A scene holding a copy of the sky dome (same uniforms) for the probe.
     this.envScene = new THREE.Scene();

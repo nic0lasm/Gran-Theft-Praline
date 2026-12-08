@@ -32,6 +32,20 @@ function signalsNear(furniture, x, z) {
 }
 
 // Reactive road driver shared by traffic, police and mission vehicles.
+// The nearest car or person in a driver's way (drive()): in a shared
+// object, not a closure with its variables, which made garbage on every
+// call for every car on the move.
+const AHEAD = { d: Infinity, o: null, v: null, fx: 0, fz: 0, skip: null };
+function aheadCheck(x, z, w, obj, ext) {
+  const A = AHEAD;
+  if (obj === A.skip) return;
+  const dx = x - A.v.x, dz = z - A.v.z;
+  const along = dx * A.fx + dz * A.fz;
+  if (along < 0 || along > 16 + ext) return;
+  const lat = Math.abs(dx * A.fz - dz * A.fx);
+  if (lat < w && along < A.d) { A.d = along; A.o = obj; }
+}
+
 export class Driver {
   constructor(vehicle, opts = {}) {
     this.v = vehicle;
@@ -239,7 +253,10 @@ export class Driver {
       this.pathT -= dt;
       const tx = this.target.x, tz = this.target.z;
       const dT = dist(v.x, v.z, tx, tz);
-      if (this.pathT <= 0) {
+      // One search a frame for all of them (a few ms each: police units
+      // sent at once all searched in the same frame); the others wait.
+      if (this.pathT <= 0 && game.pathAt !== game.time) {
+        game.pathAt = game.time;
         this.pathT = dT > 60 ? 1.5 : 0.8;
         this.path = grid.findPath(v.x, v.z, tx, tz, 25000, 1.3);
       }
@@ -263,20 +280,15 @@ export class Driver {
       const free = grid.rayDistance(v.x, v.z, fx, fz, 20, 1);
       if (free < 10) target = Math.min(target, free * 0.6);
       if (this.mode !== 'panic' && this.mode !== 'flee') {
-        let blockD = Infinity, blocker = null;
-        const check = (x, z, w, obj, ext = 0) => {
-          if (obj === this.passing) return;
-          const dx = x - v.x, dz = z - v.z;
-          const along = dx * fx + dz * fz;
-          if (along < 0 || along > 16 + ext) return;
-          const lat = Math.abs(dx * fz - dz * fx);
-          if (lat < w && along < blockD) { blockD = along; blocker = obj; }
-        };
+        const A = AHEAD;
+        A.d = Infinity; A.o = null; A.v = v; A.fx = fx; A.fz = fz; A.skip = this.passing;
         // (a box test first: most of the city's cars and people are far off)
         const x0 = v.x - 30, x1 = v.x + 30, z0 = v.z - 30, z1 = v.z + 30;
-        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
-        for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
-        if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
+        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
+        for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) aheadCheck(p.x, p.z, 1.4, p, 0);
+        if (!game.player.vehicle) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
+        let blockD = A.d, blocker = A.o;
+        A.v = A.o = A.skip = null;
         // Bus stops: pull up at the shelter, doors open a few seconds.
         if (v.def.bus && this.mode === 'cruise') {
           if (this.dwellT > 0) {
@@ -541,8 +553,10 @@ export class TrafficSystem {
     return v;
   }
 
-  // Parked cars along wide streets, across the whole map (once).
-  placeParked() {
+  // Parked cars along wide streets, across the whole map (once). One car
+  // at a time (a generator): update() places a few milliseconds' worth a
+  // frame, the sixty of them froze the first frame of a game.
+  *placeParked() {
     const g = this.game, grid = g.grid;
     const rngSpots = [];
     for (let iz = 4; iz < grid.h - 4; iz += 3) {
@@ -590,6 +604,7 @@ export class TrafficSystem {
         if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
         v.parked = true;
         g.addVehicle(v);
+        yield;
       }
     }
     // The real delivery bays (round place Bellecour, world/publicKit.js):
@@ -606,6 +621,7 @@ export class TrafficSystem {
       if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
       v.parked = true;
       g.addVehicle(v);
+      yield;
     }
     let placed = 0;
     for (let k = 0; k < 400 && placed < 34; k++) {
@@ -624,12 +640,17 @@ export class TrafficSystem {
       v.parked = true;
       g.addVehicle(v);
       placed++;
+      yield;
     }
   }
 
   update(dt) {
     const g = this.game, pl = g.player;
-    if (!this.parkedDone) { this.placeParked(); this.parkedDone = true; }
+    if (!this.parkedDone) {
+      const t0 = performance.now();
+      if (!this.parking) this.parking = this.placeParked();
+      while (performance.now() - t0 < 4) if (this.parking.next().done) { this.parkedDone = true; this.parking = null; break; }
+    }
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const target = Math.round(this.target * (1 - night * 0.4));

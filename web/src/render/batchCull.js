@@ -17,9 +17,38 @@ import { writeLods, lodRange } from './batchLod.js';
 
 const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _temp = new THREE.Vector3();
-const sortOpaque = (a, b) => a.z - b.z;
-const sortTransparent = (a, b) => b.z - a.z;
-const pool = [], list = [], _range = { start: 0, count: 0 };
+const _range = { start: 0, count: 0 };
+
+// The visible instances of a draw, in typed arrays (sorting objects with
+// Array.sort made garbage on every draw: half a megabyte a frame, and the
+// collector's pauses with it). The sort is a stable merge sort on the
+// distance, so the order is the one Array.sort gave.
+let cap = 0, zs, starts, counts, items, ord, tmp;
+const room = (k) => {
+  if (k <= cap) return;
+  cap = Math.max(k, cap * 2, 1024);
+  const z = new Float64Array(cap), s = new Int32Array(cap), c = new Int32Array(cap), it = new Int32Array(cap);
+  zs = z; starts = s; counts = c; items = it; ord = new Int32Array(cap); tmp = new Int32Array(cap);
+};
+function sortByZ(n, far) {
+  let a = ord, b = tmp;
+  for (let k = 0; k < n; k++) a[k] = k;
+  for (let w = 1; w < n; w *= 2) {
+    for (let lo = 0; lo < n; lo += 2 * w) {
+      const mid = Math.min(lo + w, n), hi = Math.min(lo + 2 * w, n);
+      let i = lo, j = mid, k = lo;
+      while (i < mid && j < hi) {
+        const zi = zs[a[i]], zj = zs[a[j]];
+        // (the right one first only when strictly before: stable)
+        if (far ? zj > zi : zj < zi) b[k++] = a[j++]; else b[k++] = a[i++];
+      }
+      while (i < mid) b[k++] = a[i++];
+      while (j < hi) b[k++] = a[j++];
+    }
+    const t = a; a = b; b = t;
+  }
+  return a;
+}
 
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
@@ -86,6 +115,7 @@ export function fastCulling(mesh) {
       _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
       _forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_matrix);
       let used = 0;
+      room(instanceInfo.length);
       for (let i = 0, l = instanceInfo.length; i < l; i++) {
         const info = instanceInfo[i];
         if (!info.visible || !info.active) continue;
@@ -94,23 +124,19 @@ export function fastCulling(mesh) {
         if (perObjectFrustumCulled && !inside(o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
-        const z = _temp.sub(_cameraPosition).dot(_forward);
-        let item = pool[used];
-        if (!item) item = pool[used] = { start: -1, count: -1, z: -1, index: -1 };
-        used++;
+        zs[used] = _temp.sub(_cameraPosition).dot(_forward);
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
-        item.start = _range.start; item.count = _range.count; item.z = z; item.index = i;
-        list.push(item);
+        starts[used] = _range.start; counts[used] = _range.count; items[used] = i;
+        used++;
       }
-      list.sort(material.transparent ? sortTransparent : sortOpaque);
-      for (let i = 0, l = list.length; i < l; i++) {
-        const item = list[i];
-        multiDrawStarts[multiDrawCount] = item.start * bytesPerElement;
-        multiDrawCounts[multiDrawCount] = item.count;
-        indirectArray[multiDrawCount] = item.index;
+      const sorted = sortByZ(used, material.transparent);
+      for (let k = 0; k < used; k++) {
+        const q = sorted[k];
+        multiDrawStarts[multiDrawCount] = starts[q] * bytesPerElement;
+        multiDrawCounts[multiDrawCount] = counts[q];
+        indirectArray[multiDrawCount] = items[q];
         multiDrawCount++;
       }
-      list.length = 0;
     } else {
       for (let i = 0, l = instanceInfo.length; i < l; i++) {
         const info = instanceInfo[i];

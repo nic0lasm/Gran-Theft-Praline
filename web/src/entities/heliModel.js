@@ -130,7 +130,7 @@ export function buildHeli() {
     b.rotation.y = k * Math.PI / 2;
     rotor.add(b);
   }
-  const disc = new THREE.Mesh(new THREE.RingGeometry(0.3, 5.1, 48), new THREE.MeshBasicMaterial({ color: 0x15161a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
+  const disc = new THREE.Mesh(new THREE.RingGeometry(0.3, 5.1, 48), new THREE.MeshBasicMaterial({ color: 0x15161a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   disc.rotation.x = -Math.PI / 2;
   disc.position.set(0, 1.86, -0.2);
   body.add(disc);

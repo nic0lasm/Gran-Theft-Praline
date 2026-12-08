@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeRagdoll } from './ragdoll.js';
 import { GetUp } from './getup.js';
-import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
+import { Humanoid, randomOutfit, COP_OUTFIT, disposeSome } from '../entities/humanoid.js';
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { rageBrain } from './roadRage.js';
@@ -18,6 +18,7 @@ export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 't
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
 const CROWD = { ultra: 120, haute: 95, basse: 60 };
+const SPAWN_MS = 4; // time for new passers-by per frame
 
 // Pedestrian crossings at the traffic lights (world/streetFurniture.js), in
 // 32 m buckets, built once.
@@ -1848,6 +1849,7 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     this.updateReplies(dt);
     this.updateCallers();
+    disposeSome();
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
@@ -1862,6 +1864,9 @@ export class PedSystem {
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     this.alive = alive; this.lastTarget = target; // (the checkpoints' visitors keep within it)
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
+      // A body takes a couple of ms to build: an empty street fills over a
+      // few frames (the round goes on next frame when the time is up).
+      const t0 = performance.now();
       this.spawnCd = 0.1;
       // The crowd lives where it can be seen: from just round the corner
       // (never in plain sight under 80 m) out to 95 m. A street seen for the
@@ -1878,6 +1883,7 @@ export class PedSystem {
         }
       }
       for (let k = alive < target * 0.6 ? 3 : 1; k > 0; k--) {
+        if (performance.now() - t0 > SPAWN_MS) { this.spawnCd = 0; break; }
         const s = this.findSpawn(px, pz, 20, 95);
         if (!s) continue;
         const p = this.spawnCiv(s.x, s.z);

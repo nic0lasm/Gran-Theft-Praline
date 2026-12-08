@@ -289,6 +289,8 @@ export class Game {
   addVehicle(v) {
     this.vehicles.push(v);
     this.scene.add(v.mesh);
+    // (into the batches at once: render/batcher.js)
+    if (this.state === 'play') this.gfx.batcher.adopt(v.mesh);
   }
 
   updateHeadSpot() {

@@ -27,6 +27,12 @@ BODY_MAT.customProgramCacheKey = () => 'human-rough';
 let ROUGH = new Map();
 
 let DELIVERY_GEO = null;
+const GONE = []; // geometries of removed people, disposed a few per frame
+
+export function disposeSome(budgetMs = 1.5) {
+  const t0 = performance.now();
+  while (GONE.length && performance.now() - t0 < budgetMs) GONE.pop().dispose();
+}
 let PARCEL_GEO = null, PARCEL_MAT = null;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -538,9 +544,12 @@ export class Humanoid {
     for (const m of this.procMeshes) m.visible = on;
   }
 
+  // The geometries go a few per frame (disposeSome): a whole street of
+  // people leaving at once (a door into a shop) freed hundreds of buffers in
+  // one frame.
   dispose() {
     releaseAvatar(this);
-    this.root.traverse((m) => { if (m.isMesh && m.geometry !== GUN_GEO && !m.userData.shared) m.geometry.dispose(); });
+    this.root.traverse((m) => { if (m.isMesh && m.geometry !== GUN_GEO && !m.userData.shared) GONE.push(m.geometry); });
   }
 
   // A food-delivery rider's insulated box on the back (no brand).
