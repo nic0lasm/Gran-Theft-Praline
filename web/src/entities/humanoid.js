@@ -52,9 +52,20 @@ function lathe(points, segs = 16, phiStart = 0, phiLength = Math.PI * 2) {
 
 // A part: base geometry, colour, position, rotation, scale. Indexed and
 // non-indexed parts are normalised so they can be merged.
+// (The flat copy of each shape is made once: cloning a SphereGeometry
+// rebuilds a default sphere before copying, and every person has a hundred
+// parts, so people walking into view cost a frame a hitch.)
+const flatCache = new WeakMap();
+function flatCopy(geo) {
+  let f = flatCache.get(geo);
+  if (!f) { f = geo.index ? geo.toNonIndexed() : geo.clone(); flatCache.set(geo, f); }
+  const g = new THREE.BufferGeometry();
+  for (const k of Object.keys(f.attributes)) g.setAttribute(k, f.attributes[k].clone());
+  return g;
+}
+
 function part(geo, color, px = 0, py = 0, pz = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  let g = geo.clone();
-  if (g.index) g = g.toNonIndexed();
+  const g = flatCopy(geo);
   _e.set(rx, ry, rz);
   _q.setFromEuler(_e);
   _m.compose(_p.set(px, py, pz), _q, _s.set(sx, sy, sz));

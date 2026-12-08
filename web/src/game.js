@@ -6,7 +6,7 @@ import { Sky, dateKey } from './world/sky.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
-import { collideVehicles } from './entities/vehicle.js';
+import { collideVehicles, REST_KEY } from './entities/vehicle.js';
 import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
@@ -113,6 +113,7 @@ export class Game {
     this.gfx.batcher.exclude(this.gfx.reflHidden);
     this.gfx.batcher.exclude(this.gfx.waterHidden);
     // The rivers' mirror must not see the water itself (nor the rain).
+    this.gfx.waterMeshes = wo.waterMeshes || null;
     this.gfx.waterHidden.push(...(wo.waterMeshes || []), ...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // The city probe sees the streets, not the rain nor the people and cars
     // (moving, and too close to the camera: a car would reflect itself).
@@ -266,7 +267,31 @@ export class Game {
     s.target.position.set(v.x + fx * 22, 0, v.z + fz * 22);
   }
 
+  // Parked cars nobody touches go to sleep (Batcher.sleep): some 300 cars
+  // and scooters of thirty meshes each leave the frame's work. One wakes as
+  // soon as anything it shows would change: someone at the wheel, a push, a
+  // dent, a shot, a new coat of paint.
+  restVehicles() {
+    const b = this.gfx.batcher, pl = this.player;
+    for (const v of this.vehicles) {
+      let r = v.rest;
+      if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
+      v.sleepKey(r.t);
+      const k = r.k, t = r.t;
+      let same = true;
+      for (let i = 0; i < REST_KEY; i++) if (t[i] !== k[i]) { same = false; break; }
+      if (!same) k.set(t);
+      const still = b.sleepOn && same && v.resting && v !== pl.vehicle && v.mesh.parent === this.scene && !(v.crew && v.crew.length);
+      if (r.on) {
+        if (!still) { b.wake(v.mesh); r.on = false; r.n = 0; }
+      } else if (!still) r.n = 0;
+      // (after a second at rest; a car that cannot sleep tries again later)
+      else if (++r.n >= 60) { r.on = b.sleep(v.mesh); r.n = r.on ? 0 : -240; }
+    }
+  }
+
   removeVehicle(v) {
+    if (v.rest && v.rest.on) { this.gfx.batcher.wake(v.mesh); v.rest.on = false; }
     const i = this.vehicles.indexOf(v);
     if (i >= 0) this.vehicles.splice(i, 1);
     this.scene.remove(v.mesh);
@@ -378,7 +403,7 @@ export class Game {
       } else if (v.dead && Math.random() < dt * 2 && dist(v.x, v.z, pl.x, pl.z) < 60) {
         this.effects.smoke(new THREE.Vector3(v.x, 1, v.z), 0.1, 0.8);
       }
-      v.visuals(dt, this.sky.night, this.time);
+      if (!v.rest || !v.rest.on) v.visuals(dt, this.sky.night, this.time);
       // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
       let marking = false;
       if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
@@ -559,6 +584,7 @@ export class Game {
     this.world.backdrop.update(st.night);
     this.hud.update(dt);
     this.phone.update(dt);
+    if (!this.interior) this.restVehicles();
     void MISSIONS;
   }
 }

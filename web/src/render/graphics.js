@@ -86,6 +86,47 @@ const EXPO_REF = { day: -1.6, night: -3.05, room: -2.45 };
 
 const _v2 = new THREE.Vector2(), _cp = new THREE.Vector3(), _look = new THREE.Vector3(), _rot = new THREE.Matrix4();
 const _plane = new THREE.Plane(), _up = new THREE.Vector3(0, 1, 0), _clip = new THREE.Vector4(), _q4 = new THREE.Vector4();
+const _mv = new THREE.Matrix4(), _tri = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _pv = new THREE.Vector4(), _box = new THREE.Vector4();
+
+// Where some meshes (the rivers) can show on screen: the box, in normalised
+// device coordinates, of their triangles cut at the camera's near plane
+// (null when none is in front of the camera). What hides them is not taken
+// into account.
+function screenBox(meshes, cam, out) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const near = cam.near, pm = cam.projectionMatrix;
+  const add = (v) => {
+    _pv.set(v.x, v.y, v.z, 1).applyMatrix4(pm);
+    const x = _pv.x / _pv.w, y = _pv.y / _pv.w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  };
+  for (const m of meshes) {
+    if (!m.visible) continue;
+    _mv.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld);
+    const pos = m.geometry.attributes.position, idx = m.geometry.index;
+    const n = idx ? idx.count : pos.count;
+    for (let i = 0; i < n; i += 3) {
+      let behind = 0;
+      for (let k = 0; k < 3; k++) {
+        _tri[k].fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(_mv);
+        if (_tri[k].z > -near) behind++;
+      }
+      if (behind === 3) continue;
+      if (behind === 0) { add(_tri[0]); add(_tri[1]); add(_tri[2]); continue; }
+      // (cut at the near plane: the corners in front, and where the edges cross it)
+      for (let k = 0; k < 3; k++) {
+        const a = _tri[k], b = _tri[(k + 1) % 3];
+        const ia = a.z <= -near, ib = b.z <= -near;
+        if (ia) add(a);
+        if (ia !== ib) add(_cp.copy(a).lerp(b, (-near - a.z) / (b.z - a.z)));
+      }
+    }
+  }
+  return x0 > x1 ? null : out.set(x0, y0, x1, y1);
+}
 
 // Colour grade in linear HDR, before tone mapping: saturation, a gentle
 // S-curve, warm highlights over cool shadows (split toning), a touch of
@@ -443,8 +484,16 @@ export class Graphics {
   // river is in sight (the river system says so each frame).
   renderWaterReflection() {
     if (!this.waterRT) this.waterRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    // (Near a river but with none in sight, no mirror: its triangles, cut
+    // at the near plane, all lie off the same side of the screen.)
+    if (this.waterMeshes) {
+      this.camera.updateMatrixWorld();
+      const b = screenBox(this.waterMeshes, this.camera, _box);
+      if (!b || b.x > 1 || b.z < -1 || b.y > 1 || b.w < -1) return false;
+    }
     this.renderMirror(this.waterRT, WATER_Y + 0.02, WATER_FX.uWReflMat.value, this.quality === 'ultra' ? 2 : 2.6, this.waterHidden);
     WATER_FX.tWRefl.value = this.waterRT.texture;
+    return true;
   }
 
   render(dt, night = 0, interior = false) {
@@ -461,8 +510,8 @@ export class Graphics {
     WATER_FX.uWReflOn.value = 0;
     // (By night the city is lit by its lamps, not by bounce: the sky probe stays.)
     this.updateProbe(dt, this.quality === 'ultra' && !interior && !this.software && night < 0.6);
-    if (wrefl) this.renderWaterReflection();
-    WATER_FX.uWReflOn.value = wrefl ? 1 : 0;
+    const wdrawn = wrefl && this.renderWaterReflection();
+    WATER_FX.uWReflOn.value = wdrawn ? 1 : 0;
     if (refl) this.renderReflection();
     GROUND_FX.uReflOn.value = refl ? 1 : 0;
     // Outdoors the sky's share of the light matches a clear day (the sun

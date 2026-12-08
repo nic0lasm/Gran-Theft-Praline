@@ -861,7 +861,6 @@ export class World {
 
   buildGround() {
     const g = this.grid;
-    const tex = makeGroundTexture(g, T, 3);
     // The whole grid; its shader leaves out the rivers and what lies off
     // the playable land (applyGroundDetail's holes): the water, the quai
     // walls and the far ground show there.
@@ -881,9 +880,10 @@ export class World {
     }
     const holes = new Uint8Array(g.w * g.h);
     for (let i = 0; i < holes.length; i++) holes[i] = this.offLand[i] || this.deckCells[i] === 1 || g.cells[i] === T.WATER ? 1 : 0;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+    // (its paint and detail maps are made once the square has changed the
+    // grid: buildBellecour)
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
     this.groundHolesMask = holes;
-    applyGroundDetail(mat, g, T, [], this.pavingZones, holes);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
@@ -1246,12 +1246,13 @@ export class World {
     const b = buildBellecour(this);
     this.bellecour = b;
     this.animated = (this.animated || []).concat(b.animated);
-    // Repaint the ground (lawns changed the grid).
-    this.groundMaterial.map.dispose();
+    // Paint the ground (lawns changed the grid).
+    this.groundMaterial.map?.dispose();
     this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
+    this.groundMaterial.needsUpdate = true;
   }
 
   // Metro lines A and D: Bellecour on the square, Cordeliers and

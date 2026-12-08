@@ -38,6 +38,8 @@ const sharedMat = {
 
 let nextId = 1;
 
+export const REST_KEY = 16;
+
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
     const def = VEHICLE_TYPES[type];
@@ -91,6 +93,7 @@ export class Vehicle {
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
     this.headMesh = m.headMesh || null;
     this.dentCd = 0;
+    this.rev = 0; // bodywork changes (dents, repairs)
     this.glassBroken = false;
     this.headBroken = false;
     this.wipeT = 0;
@@ -101,6 +104,23 @@ export class Vehicle {
     this.spin = 0; // extra yaw rate from impacts
     this.smokeT = 0;
   }
+
+  // What a car shows, as numbers (k: a Float64Array(REST_KEY)): while none
+  // of them changes and nobody drives it, its meshes stand still and it can
+  // sleep (Batcher.sleep, Game.restVehicles).
+  sleepKey(k) {
+    const c = this.bodyMat.color, ch = this.chassis;
+    k[0] = this.x; k[1] = this.z; k[2] = this.heading; k[3] = this.health;
+    k[4] = c.r; k[5] = c.g; k[6] = c.b;
+    k[7] = ch.position.y; k[8] = ch.rotation.x; k[9] = ch.rotation.z; k[10] = this.mesh.rotation.z;
+    k[11] = this.wipeT; k[12] = this.steerAngle; k[13] = this.rev; k[14] = this.y || 0;
+    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0);
+    if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
+    k[15] = f;
+  }
+
+  // (a car the physics engine drives, carDynamics.js, never sleeps)
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren; }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -238,6 +258,7 @@ export class Vehicle {
   dent(wx, wz, k, force = false) {
     if (this.def.bike || k < 3 || (!force && this.dentCd > 0)) return;
     this.dentCd = 0.25;
+    this.rev++;
     const dx = wx - this.x, dz = wz - this.z;
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -273,6 +294,7 @@ export class Vehicle {
       if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
       g.computeBoundingSphere();
     }
+    this.rev++;
     if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);

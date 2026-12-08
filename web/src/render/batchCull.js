@@ -1,0 +1,128 @@
+// Faster per-instance culling for the batches (batcher.js).
+//
+// three's BatchedMesh tests each of its instances against the camera before
+// every draw (main view, shadow map, mirrors, probe): for each it reads the
+// instance's matrix back out of its texture data, moves the geometry's
+// bounding sphere by it, then sorts the visible ones front to back. With
+// some 8 000 instances (people, car parts) that is done tens of thousands of
+// times a frame, though most instances (parked cars, people standing) have
+// not moved. Here each instance's sphere in the world is kept from one test
+// to the next and only worked out again when its matrix or geometry
+// changes; the test, the sort and the lists handed to the draw are three's
+// own (same code, same order), so the same instances are drawn in the same
+// order.
+
+import * as THREE from 'three';
+
+const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
+const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _temp = new THREE.Vector3();
+const sortOpaque = (a, b) => a.z - b.z;
+const sortTransparent = (a, b) => b.z - a.z;
+const pool = [], list = [];
+
+export function fastCulling(mesh) {
+  const proto = THREE.BatchedMesh.prototype;
+  let n = 0, spheres = new Float64Array(0), valid = new Uint8Array(0);
+  const fit = (count) => {
+    if (count <= n) return;
+    const s = new Float64Array(count * 4), v = new Uint8Array(count);
+    s.set(spheres); v.set(valid);
+    spheres = s; valid = v; n = count;
+  };
+  const forget = (id) => { if (id < n) valid[id] = 0; };
+  const forgetGeometry = (gid) => {
+    const info = mesh._instanceInfo;
+    for (let i = 0; i < info.length && i < n; i++) if (info[i].geometryIndex === gid) valid[i] = 0;
+  };
+  mesh.setMatrixAt = function (id, m) { forget(id); return proto.setMatrixAt.call(this, id, m); };
+  mesh.setGeometryIdAt = function (id, gid) { forget(id); return proto.setGeometryIdAt.call(this, id, gid); };
+  mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); return proto.setGeometryAt.call(this, gid, geo); };
+  mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); valid[id] = 0; return id; };
+  mesh.deleteInstance = function (id) { forget(id); return proto.deleteInstance.call(this, id); };
+  mesh.setInstanceCount = function (c) { valid.fill(0); return proto.setInstanceCount.call(this, c); };
+  mesh.setGeometrySize = function (v, i) { valid.fill(0); return proto.setGeometrySize.call(this, v, i); };
+
+  // The instance's bounding sphere in the batch's frame, as three works it out.
+  const sphereOf = (i, geometryId) => {
+    fit(i + 1);
+    const o = i * 4;
+    if (!valid[i]) {
+      mesh.getMatrixAt(i, _matrix);
+      mesh.getBoundingSphereAt(geometryId, _sphere).applyMatrix4(_matrix);
+      spheres[o] = _sphere.center.x; spheres[o + 1] = _sphere.center.y; spheres[o + 2] = _sphere.center.z; spheres[o + 3] = _sphere.radius;
+      valid[i] = 1;
+    }
+    return o;
+  };
+  const inside = (o) => {
+    const planes = _frustum.planes, x = spheres[o], y = spheres[o + 1], z = spheres[o + 2], neg = -spheres[o + 3];
+    for (let k = 0; k < 6; k++) {
+      const p = planes[k], nm = p.normal;
+      if (nm.x * x + nm.y * y + nm.z * z + p.constant < neg) return false;
+    }
+    return true;
+  };
+
+  mesh._updateDrawParameters = function (camera, geometry, material, drawFormat = 'multiDraw') {
+    if (camera.isArrayCamera || drawFormat !== 'multiDraw' || material.wireframe) return proto._updateDrawParameters.call(this, camera, geometry, material, drawFormat);
+    if (!this._visibilityChanged && !this.perObjectFrustumCulled && !this.sortObjects) return;
+    const index = geometry.getIndex();
+    const bytesPerElement = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
+    const instanceInfo = this._instanceInfo, geometryInfoList = this._geometryInfo;
+    const multiDrawStarts = this._multiDrawStarts, multiDrawCounts = this._multiDrawCounts;
+    const perObjectFrustumCulled = this.perObjectFrustumCulled;
+    const indirectTexture = this._indirectTexture, indirectArray = indirectTexture.image.data;
+    if (perObjectFrustumCulled) {
+      _matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
+      _frustum.setFromProjectionMatrix(_matrix, camera.coordinateSystem, camera.reversedDepth);
+    }
+    let multiDrawCount = 0;
+    if (this.sortObjects) {
+      _matrix.copy(this.matrixWorld).invert();
+      _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
+      _forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_matrix);
+      let used = 0;
+      for (let i = 0, l = instanceInfo.length; i < l; i++) {
+        const info = instanceInfo[i];
+        if (!info.visible || !info.active) continue;
+        const geometryId = info.geometryIndex;
+        const o = sphereOf(i, geometryId);
+        if (perObjectFrustumCulled && !inside(o)) continue;
+        const geometryInfo = geometryInfoList[geometryId];
+        _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
+        const z = _temp.sub(_cameraPosition).dot(_forward);
+        let item = pool[used];
+        if (!item) item = pool[used] = { start: -1, count: -1, z: -1, index: -1 };
+        used++;
+        item.start = geometryInfo.start; item.count = geometryInfo.count; item.z = z; item.index = i;
+        list.push(item);
+      }
+      list.sort(material.transparent ? sortTransparent : sortOpaque);
+      for (let i = 0, l = list.length; i < l; i++) {
+        const item = list[i];
+        multiDrawStarts[multiDrawCount] = item.start * bytesPerElement;
+        multiDrawCounts[multiDrawCount] = item.count;
+        indirectArray[multiDrawCount] = item.index;
+        multiDrawCount++;
+      }
+      list.length = 0;
+    } else {
+      for (let i = 0, l = instanceInfo.length; i < l; i++) {
+        const info = instanceInfo[i];
+        if (!info.visible || !info.active) continue;
+        const geometryId = info.geometryIndex;
+        if (perObjectFrustumCulled && !inside(sphereOf(i, geometryId))) continue;
+        const geometryInfo = geometryInfoList[geometryId];
+        multiDrawStarts[multiDrawCount] = geometryInfo.start * bytesPerElement;
+        multiDrawCounts[multiDrawCount] = geometryInfo.count;
+        indirectArray[multiDrawCount] = i;
+        multiDrawCount++;
+      }
+    }
+    indirectTexture.needsUpdate = true;
+    this._multiDrawCount = multiDrawCount;
+    this._mergedDrawCount = 0;
+    this._multiDrawBytesPerElement = bytesPerElement;
+    this._visibilityChanged = false;
+  };
+}
