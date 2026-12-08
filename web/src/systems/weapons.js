@@ -96,6 +96,7 @@ export class WeaponSystem {
     let hit = best ? { ...best, target: null } : null;
     for (const p of g.peds.list) {
       if (p === ignore || p.inVehicle) continue;
+      if (p.hostage && ignore === g.player) continue; // (held right in front of the muzzle)
       if (Math.abs(p.x - o.x) > bestD + 1 && Math.abs(p.z - o.z) > bestD + 1) continue;
       const t = this.rayPerson(o, d, p, bestD);
       if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'ped', target: p }; }

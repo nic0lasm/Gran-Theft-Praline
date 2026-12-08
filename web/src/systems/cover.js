@@ -143,7 +143,7 @@ export class CoverSystem {
         const armed = pl.weapon !== 'fists' || g.police.wanted > 0;
         this.offer = armed && pl.y < 0.05 ? this.find(pl.x, pl.z, g.cam.yaw + Math.PI) : null;
       }
-      if (input.hit('KeyQ') && pl.y < 0.05) {
+      if (input.hit('KeyQ') && pl.y < 0.05 && !pl.shield) {
         const c = this.find(pl.x, pl.z, g.cam.yaw + Math.PI);
         if (c) { this.enter(c); return true; }
       }

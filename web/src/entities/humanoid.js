@@ -563,6 +563,7 @@ export class Humanoid {
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
+    if (state === 'aim' && this.shield) { al = -1.15; alz = 0.95; el = -1.25; } // the left arm locked round a hostage's chest
     else if (state === 'guard') {
       // Fists up before the face, elbows in, chin down.
       al = -1.0; ar = -1.0; el = er = -2.05; alz = 0.6; arz = -0.6;

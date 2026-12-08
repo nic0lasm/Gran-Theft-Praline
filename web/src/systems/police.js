@@ -266,11 +266,15 @@ export class PoliceSystem {
       if (pl.cuffed.cop !== c) c.heading = dampAngle(c.heading, Math.atan2(tx - c.x, tz - c.z), 8, dt);
       return;
     }
-    const shoot = !yielding && this.wanted >= 2 && los && d < 38;
+    // A hostage in front of him: they hold fire (the marksmen from 4 stars
+    // still try), keep their distance and shout at him to let go.
+    const held = !!(pl.shield && !pl.shield.ped.dead);
+    if (held && los && d < 30 && g.speech && rand() < dt * 0.5) g.speech.say(c, 'copHostage', { cd: 4 });
+    const shoot = !yielding && this.wanted >= 2 && los && d < 38 && (!held || this.wanted >= 4);
     // Lost sight: comb the search zone instead of homing in on the player.
     const hunt = !this.seen && !los && this.lastSeen;
     const sp = hunt ? this.searchPoint(c) : null;
-    const want = hunt ? 0 : yielding ? 1.2 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
+    const want = hunt ? 0 : yielding ? 1.2 : held ? 8 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
     const face = hunt ? Math.atan2(sp.x - c.x, sp.z - c.z) : Math.atan2(tx - c.x, tz - c.z);
     // A gunfight on foot: behind a car when one is near (duck, pop up and
     // shoot), every third one working round the side; they shout to each other.
@@ -318,25 +322,26 @@ export class PoliceSystem {
       if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
     } else if (d > want) {
       c.speed = d > 12 ? 5.6 : 3.5;
-      c.anim = shoot && d < 20 ? 'aim' : 'run';
+      c.anim = (shoot || held) && d < 20 ? 'aim' : 'run';
+      if (held && d < 14) c.speed = 1.6;
       const h = c.steerFree(face, true, 2);
       c.heading = dampAngle(c.heading, h, 8, dt);
       if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
     } else {
       c.speed = 0;
       c.heading = dampAngle(c.heading, face, 10, dt);
-      c.anim = shoot ? 'aim' : 'idle';
+      c.anim = shoot || held ? 'aim' : 'idle';
     }
     if (shoot) {
       c.shootCd -= dt;
       if (c.shootCd <= 0) {
         c.shootCd = c.swat ? rand.range(0.25, 0.55) : rand.range(0.7, 1.4);
         c.heading = face;
-        g.weapons.npcShoot(c, pl, (COP_ACC[this.wanted] + (c.swat ? 0.08 : 0)) * (pl.vehicle ? 0.7 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
+        g.weapons.npcShoot(c, pl, (COP_ACC[this.wanted] + (c.swat ? 0.08 : 0)) * (pl.vehicle ? 0.7 : 1) * (held ? 0.45 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
       }
     }
     // Arrest when close.
-    if (d < 1.9 && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
+    if (d < 1.9 && !held && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
       this.arrest += dt * (yielding ? 1.6 : 1);
       this.arrestBy = c;
     }
@@ -680,7 +685,7 @@ const VEH_NAMES = {
 const NO_COLOUR = new Set(['police', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
 const CRIME_NAMES = {
   murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
-  carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent',
+  carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage',
 };
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 

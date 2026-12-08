@@ -357,6 +357,19 @@ export class Ped {
       this.sync();
       return;
     }
+    if (this.hostage) {
+      // Held as a shield: the player carries us (entities/player.js).
+      const sh = g.player.shield;
+      if (sh && sh.ped === this && !g.player.dead && !g.player.rag) {
+        this.speed = 0; this.vh = this.heading;
+        this.h.animate(dt, g.player.speed, 'hands');
+        if (rand() < dt * 0.25 && g.speech) g.speech.say(this, 'hostage', { cd: 5 });
+        this.sync();
+        return;
+      }
+      if (sh && sh.ped === this) g.player.releaseShield(false);
+      this.hostage = false; this.state = 'flee'; this.threat = { x: g.player.x, z: g.player.z }; this.timer = 10;
+    }
     if (this.stunT > 0) {
       // Dazed by a blow: a moment before running or hitting back.
       this.stunT -= dt;
@@ -1195,7 +1208,7 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     const near = [];
     for (const p of this.list) {
-      if (p.removed || p.dead || p.inVehicle || p.rag || p.getup || p.managed || p.state === 'sit' || p.bench) continue;
+      if (p.removed || p.dead || p.inVehicle || p.rag || p.getup || p.managed || p.state === 'sit' || p.bench || p.hostage) continue;
       if (Math.abs(p.x - pl.x) > 30 || Math.abs(p.z - pl.z) > 30) continue;
       near.push(p);
     }

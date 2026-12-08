@@ -103,6 +103,63 @@ export class Player {
     if (this.health <= 0) { this.health = 0; this.game.wasted(); }
   }
 
+  // ---- Human shield --------------------------------------------------------
+  canShield(p) {
+    const w = WEAPONS[this.weapon];
+    return !!p && !p.dead && !p.rag && !p.fly && !p.getup && !p.inVehicle && !p.managed && !p.persistent && !p.bench &&
+      !w.melee && !w.gun && !this.vehicle && !this.roll && !this.game.cover.active && dist(p.x, p.z, this.x, this.z) < 2.2;
+  }
+
+  // The one aimed at, or (too close for the crosshair, which is off the
+  // shoulder) the nearest within reach in front.
+  shieldCandidate() {
+    const t = this.aimTarget;
+    if (t && t.kind === 'ped' && this.canShield(t.target)) return t.target;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    let best = null, bd = 1.9;
+    for (const p of this.game.peds.list) {
+      if (Math.abs(p.x - this.x) > 2 || Math.abs(p.z - this.z) > 2) continue;
+      const d = dist(p.x, p.z, this.x, this.z);
+      if (d >= bd || ((p.x - this.x) * fx + (p.z - this.z) * fz) < d * 0.6 || !this.canShield(p)) continue;
+      bd = d; best = p;
+    }
+    return best;
+  }
+
+  takeShield(p) {
+    const g = this.game;
+    this.shield = { ped: p, t: 0 };
+    p.hostage = true; p.releaseActivity && p.releaseActivity();
+    p.state = 'hostage'; p.brain = null; p.speed = 0;
+    g.audio.punch && g.audio.punch();
+    if (g.speech) g.speech.say(p, 'hostage', { cd: 3 });
+    g.police.crime(2, this.x, this.z, 'hostage');
+  }
+
+  releaseShield(shove = true) {
+    const sh = this.shield; if (!sh) return;
+    this.shield = null; this.h.shield = false;
+    const p = sh.ped;
+    p.hostage = false;
+    if (p.dead || p.removed) return;
+    p.state = 'flee'; p.threat = { x: this.x, z: this.z }; p.timer = 10;
+    if (shove) p.shove = { x: Math.sin(this.heading) * 2.2, z: Math.cos(this.heading) * 2.2 };
+  }
+
+  // The hostage kept tight in front, facing the same way, carried along.
+  holdShield(dt) {
+    const g = this.game, sh = this.shield, p = sh.ped;
+    const w = WEAPONS[this.weapon];
+    if (p.dead || p.removed || p.rag || p.fly || this.vehicle || this.rag || this.dead || g.interior || w.melee || w.gun || this.swim) { this.releaseShield(false); return; }
+    sh.t += dt;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    // (eased in over the grab, from where they stood)
+    const k = Math.min(1, sh.t * 6);
+    p.x += (this.x + fx * 0.42 - p.x) * k; p.z += (this.z + fz * 0.42 - p.z) * k;
+    p.heading = p.vh = this.heading;
+    this.h.shield = true;
+  }
+
   muzzlePoint() {
     const v = this.vehicle;
     if (v && this.driveAim !== null) {
@@ -899,14 +956,15 @@ export class Player {
     const limp = Math.max(clamp((32 - this.health) / 20, 0, 1), this.legT > 0 ? 0.75 : 0);
     this.h.limp = limp;
     if (limp > 0 && ml > 0.1) target = Math.min(target, (aiming || photo ? 2.2 : 4.0) - 1.6 * limp);
-    const strafe = aiming || photo || this.shotT > 0;
+    if (this.shield) target = Math.min(target, 1.5);
+    const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
     // stepMotion only sets the velocity: the body still has to travel.
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     // Jump.
-    if (input.hit('Space') && this.y <= 0.001) {
+    if (input.hit('Space') && this.y <= 0.001 && !this.shield) {
       // Aiming and moving: a combat roll that way instead of a jump.
       if (aiming && ml > 0.1 && !g.cover.active) {
         this.roll = { t: 0, dur: 0.7, dx: mx, dz: mz };
@@ -939,6 +997,7 @@ export class Player {
       }
     }
     if (inCover) this.lean = null;
+    if (this.shield) this.holdShield(dt);
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
     // Weapons (or throw what you are carrying).
@@ -969,7 +1028,13 @@ export class Player {
     const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
     // A Vélo'v in its dock, within reach.
     const dock = !v && !g.interior && !this.dead && g.debris ? g.debris.nearest(this.x, this.z, 1.7, 'velov') : null;
-    if (input.hit('KeyF') || input.hit('Enter')) {
+    // Aiming close at someone: F grabs them as a human shield (F lets go).
+    const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
+    if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
+    if (this.shield && !g.hud.helpLocked) g.hud.help('F : relâcher l’otage');
+    if ((input.hit('KeyF') || input.hit('Enter')) && (grab || this.shield)) {
+      if (this.shield) this.releaseShield(); else this.takeShield(grab);
+    } else if (input.hit('KeyF') || input.hit('Enter')) {
       if (cab) g.taxi.ride();
       else if (v) this.boardVehicle(v);
       else if (dock) this.takeVelov(dock);
@@ -1000,6 +1065,7 @@ export class Player {
     this.h.gun.visible = !w.melee || !!w.gun;
     this.h.setGun(w.gun || 'pistol');
     if (inCover) anim = this.crouch ? 'cover' : 'idle';
+    if (this.shield) anim = 'aim';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
     if (this.guard) anim = 'guard';
