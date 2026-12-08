@@ -620,6 +620,14 @@ export class Humanoid {
       this.torso.rotation.y = -0.35 * k;
     }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'smoke') {
+      // A cigarette: the hand up to the lips now and then (smokeK 0..1), the
+      // other arm folded under the elbow.
+      const k = this.smokeK || 0;
+      ar = -0.3 - 0.75 * k; arz = 0.05 - 1.15 * k; er = -1.2 - 1.3 * k;
+      al = -0.3; alz = 0.4; el = -1.45;
+      this.head.rotation.x = -0.12 * k;
+    }
     else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {
@@ -879,6 +887,15 @@ export class Humanoid {
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;
     this.elbowL.rotation.x = el; this.elbowR.rotation.x = er;
+    const cigOn = state === 'smoke';
+    if (cigOn && !this.cigMesh) {
+      this.cigMesh = cigMesh();
+      this.cigMesh.position.set(0.012, -0.3, 0.03);
+      this.cigMesh.rotation.x = Math.PI / 2;
+      this.elbowR.add(this.cigMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.cigMesh) this.cigMesh.visible = cigOn;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie';
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
@@ -914,6 +931,18 @@ function umbrellaGeo(color) {
 
 // Smartphone in the right hand (calls, photos, selfies), made on first use.
 let PHONE_GEO = null;
+// A lit cigarette: white paper, a glowing tip.
+let CIG_GEO = null;
+const CIG_TIP = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a1a, emissiveIntensity: 2.2, roughness: 0.8 });
+function cigMesh() {
+  if (!CIG_GEO) CIG_GEO = mergeGeometries([part(BASE.cyl, 0xf2efe6, 0, 0, 0, 0.0045, 0.07, 0.0045), part(BASE.cyl, 0xc08a50, 0, -0.03, 0, 0.0047, 0.018, 0.0047)]);
+  const m = new THREE.Mesh(CIG_GEO, BODY_MAT);
+  const tip = new THREE.Mesh(BASE.cyl, CIG_TIP);
+  tip.scale.set(0.0046, 0.006, 0.0046); tip.position.y = 0.037;
+  m.add(tip);
+  return m;
+}
+
 function phoneMesh() {
   if (!PHONE_GEO) {
     PHONE_GEO = mergeGeometries([

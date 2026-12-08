@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -520,6 +520,18 @@ export class Ped {
           const a = (k / 16) * Math.PI * 2;
           if (g.grid.type(this.x + Math.sin(a) * (db + 0.7), this.z + Math.cos(a) * (db + 0.7)) === T.BUILD) {
             this.heading = a; this.state = 'window'; this.timer = rand.range(4, 11);
+            return true;
+          }
+        }
+      }
+    } else if (r < 0.46 && WEATHER.rain < 0.05 && !this.followers) {
+      // A cigarette break, back to a wall.
+      const db = g.grid.distB(this.x, this.z);
+      if (db < 3) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          if (g.grid.type(this.x + Math.sin(a) * (db + 0.7), this.z + Math.cos(a) * (db + 0.7)) === T.BUILD) {
+            this.heading = a + Math.PI; this.state = 'smoke'; this.timer = rand.range(18, 40); this.smokeT = rand.range(0, 5);
             return true;
           }
         }
@@ -1034,6 +1046,21 @@ export class Ped {
         }
         break;
       }
+      case 'smoke': {
+        // A drag every six seconds or so, then the smoke breathed out.
+        this.speed = 0;
+        this.anim = 'smoke';
+        const t0 = this.smokeT || 0;
+        this.smokeT = t0 + dt;
+        const ph = this.smokeT % 6.5, k = ph < 0.5 ? ph / 0.5 : ph < 1.6 ? 1 : ph < 2.1 ? 1 - (ph - 1.6) / 0.5 : 0;
+        this.h.smokeK = k * k * (3 - 2 * k);
+        if (t0 % 6.5 < 2.4 && ph >= 2.4 && dist(this.x, this.z, g.player.x, g.player.z) < 30) {
+          const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+          for (let i = 0; i < 2; i++) g.effects.smoke(new THREE.Vector3(this.x + fx * (0.25 + i * 0.12), 1.62 * (this.h.root.scale.y || 1), this.z + fz * (0.25 + i * 0.12)), 0.82, 0.09);
+        }
+        if (this.timer <= 0) { this.state = 'wander'; this.h.smokeK = 0; this.timer = rand.range(3, 8); }
+        break;
+      }
       case 'window': {
         this.speed = 0;
         this.anim = 'look';
@@ -1184,7 +1211,7 @@ export class PedSystem {
     for (const p of this.list) {
       if (took >= n) break;
       if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.getup) continue;
-      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone') continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone' && p.state !== 'smoke') continue;
       const d = dist(p.x, p.z, x, z);
       if (d > r || d < minD || rand() < 0.35) continue;
       if (!g.grid.lineOfSight(p.x, p.z, x, z)) continue;
