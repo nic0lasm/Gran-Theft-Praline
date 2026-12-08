@@ -1079,7 +1079,7 @@ export class Player {
     const w = WEAPONS[this.weapon];
     this.h.gun.visible = !w.melee || !!w.gun;
     this.h.setGun(w.gun || 'pistol');
-    if (inCover) anim = this.crouch ? 'cover' : 'idle';
+    if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';

@@ -125,6 +125,7 @@ export class CoverSystem {
 
   leave(restore = true) {
     const pl = this.game.player;
+    this.dash = null; this.next = null;
     if (restore && this.active && this.base) { pl.x = this.base.x; pl.z = this.base.z; }
     this.active = null;
     this.blindT = 0;
@@ -151,10 +152,16 @@ export class CoverSystem {
       if (!this.active) return false;
     }
     const c = this.active;
+    if (this.dash) return this.updateDash(dt);
     // Moved by something else (a door, a cutscene, a blast): no longer in cover.
     if (Math.hypot(pl.x - this.base.x, pl.z - this.base.z) > 1.6 || pl.y > 0.3) { this.leave(false); return false; }
     // The car drove off, burns, or we were pushed away: out of cover.
     if (c.kind === 'car' && (c.v.dead || c.v.speed > 2 || c.v.removed || !g.vehicles.includes(c.v))) { this.leave(); return false; }
+    // The next cover where the camera looks: Space runs to it, low.
+    this.nextT = (this.nextT || 0) - dt;
+    if (this.nextT <= 0) { this.nextT = 0.2; this.next = this.nextCover(); }
+    if (this.next && !g.hud.helpLocked) g.hud.help('Espace : courir au couvert suivant');
+    if (input.hit('Space') && this.next) { this.startDash(this.next); return true; }
     if (input.hit('KeyQ') || input.hit('Space') || (input.sprint() && Math.hypot(input.axis().x, input.axis().y) > 0.1)) { this.leave(); return false; }
     const tx = -c.nz, tz = c.nx; // along the cover
     // Camera-relative stick, split along and away from the cover.
@@ -207,6 +214,56 @@ export class CoverSystem {
     else pl.heading = dampAngle(pl.heading, Math.atan2(-c.nx, -c.nz), 10, dt);
     // Standing over low cover: shots go over it, both ways.
     g.weapons.coverSkip = pl.crouch ? null : { v: c.v, x: this.base.x - c.nx * GAP, z: this.base.z - c.nz * GAP, r: 1.3 };
+    return true;
+  }
+
+  // Cover to cover: the nearest cover 3 to 12 m out along the camera,
+  // with a clear straight run to it.
+  nextCover() {
+    const g = this.game, grid = g.grid, b = this.base, yaw = g.cam.yaw;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const clear = (x0, z0, x1, z1) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / 0.4);
+      for (let i = 1; i < n; i++) { const t = grid.type(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n); if (t === T.BUILD || t === T.OBST || t === T.WATER) return false; }
+      return true;
+    };
+    for (let s = 3; s <= 12; s += 1) {
+      const x = b.x + fx * s, z = b.z + fz * s;
+      const t = grid.type(x, z);
+      if (t === T.BUILD || t === T.WATER) break;
+      const c = this.find(x, z, Math.atan2(fx, fz), null);
+      if (!c) continue;
+      const tx = c.x + c.nx * GAP, tz = c.z + c.nz * GAP;
+      if (Math.hypot(tx - b.x, tz - b.z) < 2.5) continue;
+      if (c.kind === 'car' && this.active && c.v === this.active.v) continue;
+      if (grid.type(tx, tz) === T.BUILD || !clear(b.x, b.z, tx, tz)) continue;
+      return { c, x: tx, z: tz };
+    }
+    return null;
+  }
+
+  startDash(n) {
+    const pl = this.game.player, b = this.base;
+    this.dash = { x0: b.x, z0: b.z, x1: n.x, z1: n.z, c: n.c, t: 0, dur: Math.max(0.35, Math.hypot(n.x - b.x, n.z - b.z) / 5.6) };
+    this.next = null; this.lean = 0; this.blindT = 0;
+    pl.crouch = false;
+    this.game.weapons.coverSkip = null;
+  }
+
+  updateDash(dt) {
+    const g = this.game, pl = g.player, D = this.dash;
+    D.t += dt;
+    const k = Math.min(1, D.t / D.dur);
+    pl.x = D.x0 + (D.x1 - D.x0) * k; pl.z = D.z0 + (D.z1 - D.z0) * k;
+    pl.vx = (D.x1 - D.x0) / D.dur; pl.vz = (D.z1 - D.z0) / D.dur;
+    pl.speed = 5.6; pl.crouch = false;
+    pl.heading = dampAngle(pl.heading, Math.atan2(D.x1 - D.x0, D.z1 - D.z0), 14, dt);
+    if (k >= 1) {
+      this.dash = null;
+      // (a car that has driven off in the meantime: just stand there)
+      if (D.c.kind === 'car' && (D.c.v.dead || D.c.v.speed > 2 || D.c.v.removed)) { this.active = null; pl.crouch = false; return false; }
+      this.enter(D.c);
+    }
     return true;
   }
 
