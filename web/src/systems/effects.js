@@ -7,6 +7,7 @@ import { rand } from '../util.js';
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 const _ember = new THREE.Color(0x7a2a08);
 const _q2 = new THREE.Quaternion(), _fwd = new THREE.Vector3(0, 0, 1);
+const _e = new THREE.Euler(), _c1 = new THREE.Color(), _c2 = new THREE.Color();
 
 // Soft round sprite textures: a glow for flames, a lumpy puff for smoke.
 function softTexture(puff) {
@@ -215,6 +216,107 @@ export class Effects {
     });
   }
 
+  // Crash debris: paint flakes and black plastic off the struck corner,
+  // glass crumbs when a window goes, lamp lens bits. They fly, tumble,
+  // bounce and settle on the road, and stay there a couple of minutes
+  // (one instanced mesh for the bits, one for the glass, oldest reused).
+  carDebris(v, x, y, z, ox, oz, k, glass, lamp) {
+    if (!this.frag) this.initDebris();
+    const n = Math.min(16, Math.round((k - 5) * 0.8));
+    const paint = _c1.setHex(v.paint ?? 0x777777);
+    const bvx = (v.vx || 0) * 0.55, bvz = (v.vz || 0) * 0.55;
+    for (let i = 0; i < n; i++) {
+      const plastic = rand() < 0.4;
+      this.piece(this.frag, x, y, z, ox, oz, bvx, bvz, k, plastic ? _c2.setHex(0x161616) : paint,
+        plastic ? rand.range(0.05, 0.16) : rand.range(0.04, 0.12), plastic ? rand.range(0.02, 0.04) : 0.006);
+    }
+    if (lamp) for (let i = 0; i < 6; i++) {
+      this.piece(this.frag, x, y + 0.1, z, ox, oz, bvx, bvz, k, _c2.setHex(lamp > 0 ? 0xe8eef2 : 0xc01810), rand.range(0.025, 0.06), 0.006);
+    }
+    if (glass) {
+      // A windscreen gives way in a shower of little cubes.
+      const gy = (v.y || 0) + v.def.hgt * 0.75;
+      for (let i = 0; i < 26; i++) this.piece(this.glassFrag, x, gy, z, ox * 0.6, oz * 0.6, bvx, bvz, k * 0.7, null, rand.range(0.012, 0.03), 0);
+    }
+  }
+
+  initDebris() {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    this.frag = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.35 }), 320);
+    this.frag.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(320 * 3).fill(1), 3);
+    this.glassFrag = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xa8c4c8, roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.75 }), 480);
+    for (const M of [this.frag, this.glassFrag]) {
+      M.count = 0; M.frustumCulled = false; M.userData.pieces = []; M.userData.n = 0;
+      M.userData.cap = M === this.frag ? 320 : 480;
+      M.userData.noLod = true;
+      this.scene.add(M);
+    }
+    this.flying = [];
+    this.debrisSweep = 0;
+  }
+
+  piece(M, x, y, z, ox, oz, bvx, bvz, k, color, size, thick) {
+    const U = M.userData, i = U.n % U.cap;
+    U.n++;
+    M.count = Math.min(U.cap, U.n);
+    const old = U.pieces[i];
+    if (old && old.fly) this.flying.splice(this.flying.indexOf(old), 1);
+    const out = rand.range(0.6, 1.6) + k * 0.06;
+    const p = {
+      M, i, fly: true, age: 0,
+      p: new THREE.Vector3(x + rand.range(-0.25, 0.25), y + rand.range(-0.15, 0.15), z + rand.range(-0.25, 0.25)),
+      v: new THREE.Vector3(bvx + ox * out + rand.range(-1.2, 1.2), rand.range(0.8, 2.6) + k * 0.03, bvz + oz * out + rand.range(-1.2, 1.2)),
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rand() * 6.3, rand() * 6.3, rand() * 6.3)),
+      w: new THREE.Vector3(rand.range(-14, 14), rand.range(-14, 14), rand.range(-14, 14)),
+      s: thick ? new THREE.Vector3(size, thick, size * rand.range(0.5, 1.2)) : new THREE.Vector3(size, size * 0.8, size),
+    };
+    U.pieces[i] = p;
+    if (color) M.setColorAt(i, color), M.instanceColor.needsUpdate = true;
+    this.flying.push(p);
+    M.setMatrixAt(i, _m.compose(p.p, p.q, p.s));
+    M.instanceMatrix.needsUpdate = true;
+  }
+
+  updateDebris(dt) {
+    if (!this.frag) return;
+    const F = this.flying;
+    for (let j = F.length - 1; j >= 0; j--) {
+      const p = F[j];
+      p.age += dt;
+      p.v.y -= 9.8 * dt;
+      p.p.addScaledVector(p.v, dt);
+      _q2.setFromEuler(_e.set(p.w.x * dt, p.w.y * dt, p.w.z * dt));
+      p.q.multiply(_q2);
+      const floor = Math.min(p.s.x, p.s.y, p.s.z) * 0.5 + 0.004;
+      if (p.p.y < floor) {
+        p.p.y = floor;
+        if (p.v.y < -0.8) { p.v.y *= -0.3; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.5); }
+        else {
+          // Settled: lying flat on the road, turned at random about the vertical.
+          p.v.set(0, 0, 0); p.fly = false; F.splice(j, 1);
+          const e = _e.setFromQuaternion(p.q, 'YXZ');
+          p.q.setFromEuler(_e.set(rand() < 0.15 ? 0.25 : 0, e.y, 0, 'YXZ'));
+        }
+      }
+      p.M.setMatrixAt(p.i, _m.compose(p.p, p.q, p.s));
+      p.M.instanceMatrix.needsUpdate = true;
+    }
+    // Swept away after a couple of minutes.
+    this.debrisSweep -= dt;
+    if (this.debrisSweep <= 0) {
+      this.debrisSweep = 3;
+      for (const M of [this.frag, this.glassFrag]) {
+        let any = false;
+        for (const p of M.userData.pieces) {
+          if (!p || p.gone) continue;
+          p.age += 3;
+          if (!p.fly && p.age > 150) { p.gone = true; M.setMatrixAt(p.i, _m.makeScale(0, 0, 0)); any = true; }
+        }
+        if (any) M.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
   smoke(pos, dark = 0.4, size = 1) {
     const m = this.sprite(new THREE.Color(dark, dark, dark), 0.6, false, true), mat = m.material;
     m.position.copy(pos);
@@ -281,6 +383,7 @@ export class Effects {
   }
 
   update(dt) {
+    this.updateDebris(dt);
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.life -= dt;

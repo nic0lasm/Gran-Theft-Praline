@@ -813,8 +813,11 @@ export class Player {
       o.y -= g.cam.reliefY || 0; // (back to the level world: relief.js)
       const hit = g.weapons.trace(o.addScaledVector(d, 2.5), d, 25, this);
       if (hit && hit.kind === 'ped') {
-        g.peds.aimedAt(hit.target);
+        g.peds.aimedAt(hit.target, dt);
         g.events.emit('aimPed', hit.target);
+      } else if (hit && hit.kind === 'vehicle' && this.weapon !== 'fists' && !g.interior) {
+        const dv = dist(hit.target.x, hit.target.z, this.x, this.z);
+        if (dv < 14) g.traffic.holdUp(hit.target, dv);
       }
       this.aimTarget = hit;
     } else this.aimTarget = null;

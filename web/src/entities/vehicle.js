@@ -42,6 +42,9 @@ let nextId = 1;
 
 export const REST_KEY = 16;
 
+// Who hears about each dent (the crash debris: set by the game).
+export const DENTS = { on: null };
+
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
     const def = VEHICLE_TYPES[type];
@@ -273,14 +276,22 @@ export class Vehicle {
     const radius = 0.45 + Math.min(0.75, k * 0.04), depth = Math.min(0.3, (k - 3) * 0.024);
     const py = 0.45 + Math.random() * 0.35;
     crumple(this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken), px, py, pz, nx, nz, radius, depth);
+    let glass = false, lamp = 0;
     if (this.glassMesh && !this.glassBroken && k > 9) {
       this.glassBroken = true;
       this.glassMesh.material = CAR_MAT.glassBroken;
       this.cracked = true;
+      glass = true;
     }
     if (this.headMesh && !this.headBroken && !side && pz > 0 && k > 7) {
       this.headBroken = true;
       this.headMesh.material = CAR_MAT.lampBroken;
+      lamp = 1;
+    } else if (!side && pz < 0 && k > 8) lamp = -1;
+    // Bits of it on the road: paint flakes, plastic, glass, lamp lenses.
+    if (DENTS.on && k > 6) {
+      const wx = this.x + px * c + pz * s, wz = this.z - px * s + pz * c;
+      DENTS.on(this, wx, (this.y || 0) + py, wz, -(nx * c + nz * s), -(-nx * s + nz * c), k, glass, lamp);
     }
   }
 

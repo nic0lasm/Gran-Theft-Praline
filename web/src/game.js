@@ -6,7 +6,7 @@ import { Sky, dateKey } from './world/sky.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
-import { collideVehicles, REST_KEY } from './entities/vehicle.js';
+import { collideVehicles, REST_KEY, DENTS } from './entities/vehicle.js';
 import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
@@ -109,6 +109,10 @@ export class Game {
     progress('Calcul des itinéraires…');
     this.grid.buildNav();
     this.effects = new Effects(this.scene);
+    DENTS.on = (v, x, y, z, ox, oz, k, glass, lamp) => {
+      if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
+      this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
+    };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
     const w = this.weather, wo = this.world;
@@ -520,6 +524,13 @@ export class Game {
     }
     const p = new THREE.Vector3(v.x, 1, v.z);
     this.effects.explosion(p);
+    if (!this.interior && !v.isBoat && !v.def.bike) {
+      // Panels, plastic and glass thrown all round.
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.random();
+        this.effects.carDebris(v, v.x + Math.sin(a) * v.halfW, (v.y || 0) + 0.8, v.z + Math.cos(a) * v.halfL * 0.8, Math.sin(a) * 2.2, Math.cos(a) * 2.2, 22, i === 0, 0);
+      }
+    }
     if (!this.interior && !v.isBoat) v.wreckFire = rand.range(50, 80);
     const dp = dist(v.x, v.z, pl.x, pl.z);
     this.audio.explosion();

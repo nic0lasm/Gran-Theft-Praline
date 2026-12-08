@@ -86,6 +86,8 @@ export class Ped {
     if (this.inVehicle) {
       const v = this.inVehicle;
       const crew = v.crew ? v.crew.indexOf(this) : -1;
+      // A gun at the window: hands up off the wheel.
+      this.h.handsUp = !!(v.ai && v.ai.mode === 'holdup' && v.ai.holdT > 0.25);
       v.seat(this.h, v.driver === this ? 0 : crew > 0 ? crew : 1);
       if (this.dead) {
         // Slumped in the seat, head forward, arms fallen.
@@ -767,6 +769,7 @@ export class Ped {
       case 'hands': {
         this.speed = 0;
         this.anim = 'hands';
+        if (this.mugged && this.muggedT > 0) { this.muggedT -= dt; if (this.muggedT <= 0) this.timer = 0; }
         if (this.timer <= 0) { this.state = 'flee'; this.threat = { x: g.player.x, z: g.player.z }; this.timer = 8; }
         break;
       }
@@ -1134,16 +1137,32 @@ export class PedSystem {
     }
   }
 
-  // Threaten: pedestrians the player aims at raise their hands.
-  aimedAt(p) {
-    if (p.dead || p.cop) return;
+  // Threaten: pedestrians the player aims at raise their hands; kept in
+  // the sights a couple of seconds at close range, they throw him their
+  // wallet and run (a mugging: someone calls the police).
+  aimedAt(p, dt = 0) {
+    if (p.dead || p.cop || p.inVehicle) return;
+    if (p.mugged && p.state !== 'hands') return;
+    const g = this.game, pl = g.player;
     if (p.state !== 'hands') {
       p.releaseActivity();
       if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
-      p.state = 'hands'; p.timer = 5;
-      if (this.game.speech) this.game.speech.say(p, 'aimed', { cd: 6 });
+      p.state = 'hands'; p.timer = 5; p.heldT = 0;
+      if (g.speech) g.speech.say(p, 'aimed', { cd: 6 });
     }
     else p.timer = Math.max(p.timer, 2);
+    if (p.mugged || p.persistent || p.brain || p.rag || g.interior) return;
+    const d = dist(p.x, p.z, pl.x, pl.z);
+    p.heldT = (p.heldT || 0) + (d < 8 ? dt : dt * 0.3);
+    if (p.heldT > 2 && d < 8) {
+      p.mugged = true; p.muggedT = rand.range(0.7, 1.1);
+      const l = d || 1;
+      g.pickups.dropCash(p.x + (pl.x - p.x) / l * Math.min(1.4, d * 0.5), p.z + (pl.z - p.z) / l * Math.min(1.4, d * 0.5), rand.int(12, 90));
+      p.h.flinch((pl.x - p.x) / l, (pl.z - p.z) / l, 0.5, 'chest', p.vh ?? p.heading);
+      if (g.speech) g.speech.say(p, 'mugged', { cd: 4, force: true });
+      g.events.emit('mugging', p);
+      g.police.crime(1, p.x, p.z, 'mugging');
+    }
   }
 
   update(dt) {
