@@ -116,6 +116,11 @@ export class Game {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
       this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
     };
+    DENTS.shatter = (v, x, y, z, ox, oz) => {
+      if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
+      this.effects.windowShatter(v, x, y, z, ox, oz);
+      this.audio.glass();
+    };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);

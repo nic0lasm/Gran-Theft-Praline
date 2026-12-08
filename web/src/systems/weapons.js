@@ -191,7 +191,7 @@ export class WeaponSystem {
       if (!v.isBoat) {
         const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
         if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
-        else if (v.crackGlass && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.5) v.crackGlass();
+        else if (v.breakGlassAt && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.8) v.breakGlassAt(hit.point.x, hit.point.z);
         g.startAlarm(v, 0.6);
         // Through the glass: whoever sits behind it is hit.
         if (hit.point.y - (v.y || 0) > v.def.hgt * 0.5 && v.seats && v.chassis && !v.def.bike) {

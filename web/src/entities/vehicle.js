@@ -50,7 +50,7 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null };
+export const DENTS = { on: null, slam: null, shatter: null };
 
 // Doors torn off, tumbling to the road and lying there for a while.
 const LOOSE = [];
@@ -144,6 +144,8 @@ export class Vehicle {
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
+    this.screenMesh = m.screenMesh || null; // the windscreen (cracks on its own)
+    this.screenBroken = false;
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
@@ -169,8 +171,9 @@ export class Vehicle {
     k[4] = c.r; k[5] = c.g; k[6] = c.b;
     k[7] = ch.position.y; k[8] = ch.rotation.x; k[9] = ch.rotation.z; k[10] = this.mesh.rotation.z;
     k[11] = this.wipeT; k[12] = this.steerAngle; k[13] = this.rev; k[14] = this.y || 0;
-    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0);
+    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0) + (this.screenBroken ? 128 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
+    for (let i = 0; i < this.doors.length; i++) if (this.doors[i].glassGone) f += 256 << i;
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
@@ -356,12 +359,22 @@ export class Vehicle {
       this.doorBusy = true;
       if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
     }
+    // Glass by the pane: a blow on the nose stars the windscreen, one on a
+    // flank bursts the side windows there, one from behind the rear glass;
+    // a big crash takes the windscreen as well.
     let glass = false, lamp = 0;
-    if (this.glassMesh && !this.glassBroken && k > 9) {
-      this.glassBroken = true;
-      this.setGlassMat(CAR_MAT.glassBroken);
-      this.cracked = true;
-      glass = true;
+    if (k > 9) {
+      if (side) {
+        let any = false;
+        for (const d of this.doors) {
+          if (d.hood || d.s !== Math.sign(px) || !(k > 14 || (pz > d.z0 - 0.4 && pz < d.z1 + 0.4))) continue;
+          any = true;
+          if (this.smashWindow(d, false)) glass = true;
+        }
+        if (!any && this.crackBody()) glass = true;
+      } else if (pz > 0) { if (this.crackScreen()) glass = true; }
+      else if (this.crackBody()) glass = true;
+      if (k > 18 && this.crackScreen()) glass = true;
     }
     if (this.headMesh && !this.headBroken && !side && pz > 0 && k > 7) {
       this.headBroken = true;
@@ -388,7 +401,8 @@ export class Vehicle {
       g.computeBoundingSphere();
     }
     this.rev++;
-    if (this.glassBroken) { this.glassBroken = false; this.setGlassMat(this.glassMat0); }
+    if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }
+    for (const d of this.doors.concat(this.torn || [])) if (d.glassGone) { d.glassGone = false; if (d.glass) d.glass.visible = true; }
     // (new doors for the ones torn off)
     for (const d of this.torn || []) {
       const i = LOOSE.indexOf(d.loose);
@@ -427,15 +441,63 @@ export class Vehicle {
     return true;
   }
 
-  crackGlass() {
-    if (!this.glassMesh || this.glassBroken) return;
-    this.glassBroken = true;
-    this.setGlassMat(CAR_MAT.glassBroken);
-    this.cracked = true;
+  // Glass by the pane. The windscreen (laminated) stars and holds; a side
+  // window (toughened) bursts into little cubes and is gone; the rest of the
+  // glass cracks. Each returns whether anything broke.
+  crackGlass() { return this.crackScreen(); }
+
+  crackScreen() {
+    const m = this.screenMesh;
+    if (!m) return this.crackBody();
+    if (this.screenBroken) return false;
+    this.screenBroken = true; this.cracked = true; this.rev++;
+    m.material = CAR_MAT.glassBroken;
+    return true;
+  }
+
+  crackBody() {
+    if (!this.glassMesh || this.glassBroken) return false;
+    this.glassBroken = true; this.cracked = true; this.rev++;
+    this.glassMesh.material = CAR_MAT.glassBroken;
+    return true;
+  }
+
+  // A side window gone (shards: the cubes fly and fall, a crash throws its
+  // own).
+  smashWindow(d, shards = true) {
+    if (!d || !d.glass) return this.crackBody();
+    if (d.glassGone) return false;
+    d.glassGone = true; d.glass.visible = false; this.rev++;
+    if (shards && DENTS.shatter) {
+      const c = Math.cos(this.heading), s = Math.sin(this.heading);
+      const lx = d.s * this.halfW * 0.92, lz = (d.z0 + d.z1) / 2;
+      DENTS.shatter(this, this.x + lx * c + lz * s, (this.y || 0) + this.def.hgt * 0.72, this.z - lx * s + lz * c, d.s * c, -d.s * s);
+    }
+    return true;
+  }
+
+  // Is the window on that side open to the air (gone, or no doors)?
+  windowGone(side) {
+    const d = this.doors.find((x) => x.s === side && x.front) || null;
+    return d ? !!d.glassGone : this.glassBroken;
+  }
+
+  // A shot or a blow on the glass at a world point: which pane it is.
+  breakGlassAt(wx, wz) {
+    const dx = wx - this.x, dz = wz - this.z;
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) > this.halfW * 0.6) {
+      const d = this.doors.find((x) => !x.hood && x.s === Math.sign(lx) && lz > x.z0 - 0.05 && lz < x.z1 + 0.05);
+      if (d) return this.smashWindow(d);
+    }
+    if (lz > 0 && Math.abs(lx) < this.halfW * 0.8) return this.crackScreen();
+    return this.crackBody();
   }
 
   setGlassMat(m) {
     this.glassMesh.material = m;
+    if (this.screenMesh) this.screenMesh.material = m;
     for (const d of this.doors) if (d.glass) d.glass.material = m;
   }
 

@@ -432,7 +432,7 @@ export class Player {
       if (w && d < 0.35) b.wps.shift();
       else if (!w && (d < 0.1 || b.t > 4)) {
         b.t = 0;
-        if (v.doorLock && !v.glassBroken) b.phase = 'smash';
+        if (v.doorLock && !v.windowGone(b.side)) b.phase = 'smash';
         else { b.phase = 'open'; g.audio.door(); v.openDoor(b.side, true, 5); }
       }
       else {
@@ -451,8 +451,9 @@ export class Player {
       h.animate(dt, 0, 'punch', clamp(b.t / 0.5, 0, 1));
       if (b.t > 0.28 && !b.broke) {
         b.broke = true;
-        v.crackGlass(); v.doorLock = false;
-        g.audio.glass();
+        // (the shatter sounds and throws the cubes; vans without doors crack)
+        if (!v.smashWindow(v.door(b.side, true)) || !v.doors.length) g.audio.glass();
+        v.doorLock = false;
         g.effects.sparks(new THREE.Vector3(dx - rx * b.side * 0.3, (v.y || 0) + v.def.hgt * 0.75, dz - rz * b.side * 0.3), 0xd8ecff, 12);
         g.startAlarm(v, 1, 22);
         g.peds.spectate(v.x, v.z, 30, 2, 5);

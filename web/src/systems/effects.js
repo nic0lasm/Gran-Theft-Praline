@@ -240,6 +240,14 @@ export class Effects {
     }
   }
 
+  // A side window bursting: a shower of little cubes out of the frame, most
+  // of them falling straight down by the door.
+  windowShatter(v, x, y, z, ox, oz) {
+    if (!this.frag) this.initDebris();
+    const bvx = (v.vx || 0) * 0.6, bvz = (v.vz || 0) * 0.6;
+    for (let i = 0; i < 34; i++) this.piece(this.glassFrag, x + rand.range(-0.35, 0.35), y + rand.range(-0.12, 0.15), z + rand.range(-0.35, 0.35), ox * 0.5, oz * 0.5, bvx, bvz, rand.range(2, 5), null, rand.range(0.01, 0.025), 0);
+  }
+
   initDebris() {
     const box = new THREE.BoxGeometry(1, 1, 1);
     this.frag = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.35 }), 320);

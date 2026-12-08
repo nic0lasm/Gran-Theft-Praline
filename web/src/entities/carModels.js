@@ -608,6 +608,27 @@ function buildBody(def) {
     // (vans, buses: the mirrors stay on the body)
     for (const mi of [mirrorL, mirrorR]) for (const key of ['paint', 'chrome', 'dark', 'trim']) if (mi[key].length) out[key] = share(mergeGeometries([out[key], merge(mi[key])].filter(Boolean)));
   }
+  // The windscreen on its own (it stars and cracks by itself): the glass
+  // in front of the cabin that faces forward.
+  if (C && !def.bus && out.glass) {
+    const g = out.glass, pa = g.attributes.position.array, na = g.attributes.normal.array, n = pa.length / 9;
+    const front = [], rest = [];
+    for (let t = 0; t < n; t++) {
+      const nz = (na[t * 9 + 2] + na[t * 9 + 5] + na[t * 9 + 8]) / 3, cz = (pa[t * 9 + 2] + pa[t * 9 + 5] + pa[t * 9 + 8]) / 3;
+      (nz > 0.3 && cz > 0 ? front : rest).push(t);
+    }
+    const pick = (ts) => {
+      if (!ts.length) return null;
+      const r = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(g.attributes)) {
+        const s = a.itemSize * 3, arr = new Float32Array(ts.length * s);
+        ts.forEach((t, i) => arr.set(a.array.subarray(t * s, t * s + s), i * s));
+        r.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
+      }
+      return share(r);
+    };
+    if (front.length && rest.length) { out.screen = pick(front); out.glass = pick(rest); }
+  }
   return out;
 }
 
@@ -767,7 +788,8 @@ export function buildCar(def, paintMat, opts = {}) {
     return m;
   };
   const glassMesh = mk(B.glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
-  const parts = [mk(B.paint, paintMat), glassMesh, mk(B.dark, CAR_MAT.dark), mk(B.trim, CAR_MAT.trim), mk(B.chrome, CAR_MAT.chrome),
+  const screenMesh = B.screen ? mk(B.screen, glassMesh.material) : null;
+  const parts = [mk(B.paint, paintMat), glassMesh, screenMesh, mk(B.dark, CAR_MAT.dark), mk(B.trim, CAR_MAT.trim), mk(B.chrome, CAR_MAT.chrome),
     mk(B.red, BUS_MAT.red), mk(B.skirt, BUS_MAT.skirt), mk(B.seat, BUS_MAT.seat, false), mk(B.pole, BUS_MAT.pole, false), mk(B.cabin, CAR_MAT.cabin, false),
     mk(B.grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false)].filter(Boolean);
 
@@ -1012,7 +1034,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, headMesh: head, cab, doors };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, cab, doors };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.
