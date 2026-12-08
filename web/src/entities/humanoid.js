@@ -644,6 +644,15 @@ export class Humanoid {
       ar = -0.95 + tap; er = -1.2 - tap; arz = 0.12; al = -0.3; el = -0.7; alz = 0.08;
     }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
+    else if (state === 'pick') {
+      // Bent down for something on the ground, one hand reaching it.
+      this.hips.position.y = 0.66; this.hips.rotation.x = 0.2;
+      this.legL.rotation.x = -0.95; this.kneeL.rotation.x = 1.55;
+      this.legR.rotation.x = -0.6; this.kneeR.rotation.x = 1.3;
+      this.torso.rotation.x = 0.75;
+      ar = -0.95; arz = -0.1; er = -0.15; al = -0.35; alz = 0.25; el = -0.9;
+      this.head.rotation.x = 0.2;
+    }
     else if (state === 'stomp') {
       // A kick stamped down on someone on the ground: the knee comes up,
       // the boot drives down, then back; arms out for balance.

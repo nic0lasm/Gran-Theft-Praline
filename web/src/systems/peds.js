@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -590,6 +590,51 @@ export class Ped {
     return false;
   }
 
+  // Notes lying on the pavement: someone nearby hurries over and pockets
+  // them, unless the player is standing right there.
+  cashCheck(dt) {
+    const g = this.game, P = g.pickups;
+    this.cashT2 = (this.cashT2 ?? rand()) - dt;
+    if (this.cashT2 > 0) return false;
+    this.cashT2 = 1;
+    if (!P || g.interior || this.followers || this.leader) return false;
+    const pl = g.player;
+    for (const it of P.items) {
+      if (it.kind !== 'cash' || !it.active) continue;
+      const d = dist(this.x, this.z, it.x, it.z);
+      if (d > 12 || dist(pl.x, pl.z, it.x, it.z) < 3) continue;
+      const q = it.grabber;
+      if (q && !q.removed && !q.dead && q.state === 'grab' && q.grabIt === it) continue;
+      if (rand() > (this.bold ? 0.6 : 0.3) || !g.grid.lineOfSight(this.x, this.z, it.x, it.z)) continue;
+      this.releaseActivity();
+      this.state = 'grab'; this.grabIt = it; it.grabber = this; this.timer = 12; this.pickT = 0;
+      if (g.speech) g.speech.say(this, 'cashSeen', { cd: 4 });
+      return true;
+    }
+    return false;
+  }
+
+  grabUpdate(dt) {
+    const g = this.game, it = this.grabIt, pl = g.player;
+    if (!it || !it.active || it.grabber !== this || this.timer <= 0) { this.grabIt = null; this.state = 'wander'; this.timer = rand.range(2, 5); return; }
+    const d = dist(this.x, this.z, it.x, it.z);
+    if (d > 0.45 && !this.pickT) {
+      this.speed = 2.7; this.anim = 'walk';
+      this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(it.x - this.x, it.z - this.z), true, 1), 9, dt);
+      if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + 0.8, true);
+      return;
+    }
+    // Down to pick it up, then off, quickly.
+    this.speed = 0; this.anim = 'pick';
+    this.pickT += dt;
+    if (this.pickT > 0.8) {
+      g.pickups.remove(it);
+      this.grabIt = null; this.pickT = 0;
+      if (g.speech) g.speech.say(this, 'cashGot', { cd: 4 });
+      this.state = 'flee'; this.threat = { x: pl.x, z: pl.z }; this.timer = rand.range(4, 7);
+    }
+  }
+
   aidUpdate(dt) {
     const g = this.game, b = this.aidOf, R = g.rescue;
     const gone = !b || b.removed || !(b.dead || b.wounded) || b.helper !== this;
@@ -920,6 +965,7 @@ export class Ped {
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
         if (!this.jogger && this.bodyCheck(dt)) break;
+        if (this.cashCheck(dt)) break;
         // A downpour without an umbrella: run for cover.
         if (WEATHER.rain > 0.45 && !g.interior && !this.leader && !(this.h.umbrella && this.h.umbrella.visible)) {
           this.dryT = (this.dryT ?? rand() * 2) - dt;
@@ -1241,6 +1287,7 @@ export class Ped {
         break;
       }
       case 'toBody': case 'aid': this.aidUpdate(dt); break;
+      case 'grab': this.grabUpdate(dt); break;
       case 'toShelter': {
         const s = this.dryAt;
         if (!s || s.user !== this || this.timer <= 0 || (s.f && s.f.closed) || WEATHER.rain < 0.25) {
