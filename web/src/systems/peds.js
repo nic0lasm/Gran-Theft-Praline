@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -622,6 +622,7 @@ export class Ped {
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
     if (this.atm) { if (this.state === 'atm') this.cashT = 90; if (this.atm.user === this) this.atm.user = null; this.atm = null; }
     if (this.aidOf) { if (this.aidOf.helper === this) this.aidOf.helper = null; this.aidOf = null; }
+    if (this.dryAt) { if (this.dryAt.user === this) this.dryAt.user = null; this.dryAt = null; }
   }
 
   // Free-time choices while strolling: sit on a bench, chat with someone,
@@ -909,6 +910,15 @@ export class Ped {
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
         if (!this.jogger && this.bodyCheck(dt)) break;
+        // A downpour without an umbrella: run for cover.
+        if (WEATHER.rain > 0.45 && !g.interior && !this.leader && !(this.h.umbrella && this.h.umbrella.visible)) {
+          this.dryT = (this.dryT ?? rand() * 2) - dt;
+          if (this.dryT <= 0) {
+            this.dryT = rand.range(1.5, 3);
+            const s = g.peds.shelterSpots(this.x, this.z);
+            if (s) { this.releaseActivity(); s.user = this; this.dryAt = s; this.state = 'toShelter'; this.timer = 15; break; }
+          }
+        }
         if (this.timer <= 0 && this.pickActivity()) break;
         if (this.timer <= 0) {
           this.timer = rand.range(3, 9);
@@ -1212,6 +1222,33 @@ export class Ped {
         break;
       }
       case 'toBody': case 'aid': this.aidUpdate(dt); break;
+      case 'toShelter': {
+        const s = this.dryAt;
+        if (!s || s.user !== this || this.timer <= 0 || (s.f && s.f.closed) || WEATHER.rain < 0.25) {
+          // (out of reach, across a road: left alone for a while)
+          if (s && this.timer <= 0) s.skipT = g.time + 60;
+          if (s && s.user === this) s.user = null;
+          this.state = 'wander'; this.dryAt = null; this.dryT = 1; break;
+        }
+        this.speed = WEATHER.rain > 0.3 ? 3.0 : 1.4;
+        const dd = dist(this.x, this.z, s.x, s.z);
+        if (dd < 0.3) { this.state = 'shelter'; this.timer = rand.range(90, 240); this.waitAnim = rand() < 0.35 ? 'phone' : 'idle'; break; }
+        this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(s.x - this.x, s.z - this.z), dd < 3, 1), 9, dt);
+        if (!this.move(dt, dd < 3)) this.heading = this.steerFree(this.heading + 0.8, false);
+        break;
+      }
+      case 'shelter': {
+        // Waiting, looking out at the rain; off again once it eases.
+        const s = this.dryAt;
+        this.speed = 0; this.anim = this.waitAnim || 'idle';
+        if (s) this.heading = dampAngle(this.heading, s.h, 4, dt);
+        if (WEATHER.rain < 0.2) this.timer = Math.min(this.timer, rand.range(1, 5));
+        if (!s || this.timer <= 0 || (s.f && s.f.closed)) {
+          if (s && s.user === this) s.user = null;
+          this.dryAt = null; this.state = 'wander'; this.timer = rand.range(3, 8); this.dryT = 30;
+        }
+        break;
+      }
       case 'toAtm': {
         const a = this.atm;
         if (!a) { this.state = 'wander'; break; }
@@ -1307,6 +1344,55 @@ export class PedSystem {
 
   // The carriageways inside the Fête des Lumières perimeter while it is up
   // (world/fetePerimeter.js): no cars, people walk all over them.
+  // Dry spots to wait out a shower: under the open shops' awnings, in the
+  // bus shelters, in building doorways. A 16 m cell index, made once.
+  shelterSpots(x, z) {
+    const g = this.game, W = g.world;
+    if (!this.dry) {
+      const cells = new Map(), put = (s) => {
+        if (g.grid.blocked(s.x, s.z)) return;
+        const k = Math.floor(s.x / 16) * 65536 + Math.floor(s.z / 16);
+        let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(s);
+      };
+      for (const s of W.awnSpots || []) put({ x: s.x, z: s.z, h: Math.atan2(s.nx, s.nz), f: s.f, user: null });
+      for (const s of (W.furniture && W.furniture.shelters) || []) {
+        const fx = Math.sin(s.ry), fz = Math.cos(s.ry), rx = fz, rz = -fx;
+        for (const o of [-0.9, 0, 0.9]) put({ x: s.x + fx * 0.25 + rx * o, z: s.z + fz * 0.25 + rz * o, h: s.ry, user: null });
+      }
+      for (const d of W.streetDoors || []) {
+        // (just out of the door, under the lintel, facing the street)
+        let sx = d.x + d.nx * 0.3, sz = d.z + d.nz * 0.3, h = Math.atan2(d.nx, d.nz);
+        if (g.grid.blocked(sx, sz)) { sx = d.x - d.nx * 0.3; sz = d.z - d.nz * 0.3; h += Math.PI; }
+        put({ x: sx, z: sz, h, user: null });
+      }
+      this.dry = cells;
+    }
+    const cand = [];
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      const c = this.dry.get((cx + i) * 65536 + cz + j);
+      if (c) for (const s of c) {
+        if ((s.f && s.f.closed) || s.skipT > g.time) continue;
+        const u = s.user;
+        if (u && !u.removed && !u.dead && u.dryAt === s && (u.state === 'toShelter' || u.state === 'shelter')) continue;
+        const d = Math.abs(s.x - x) + Math.abs(s.z - z);
+        if (d < 26) cand.push([d, s]);
+      }
+    }
+    // The nearest few on this side of the street (no road on the way).
+    cand.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(5, cand.length); k++) {
+      const s = cand[k][1], L = Math.hypot(s.x - x, s.z - z), n = Math.ceil(L / 1.2);
+      let ok = true;
+      for (let i = 1; i < n && ok; i++) {
+        const t = g.grid.type(x + (s.x - x) * i / n, z + (s.z - z) * i / n), a = L * i / n;
+        if (g.grid.constructor.blocks(t) || (t === T.ROAD && a > 3 && L - a > 2)) ok = false;
+      }
+      if (ok) return s;
+    }
+    return null;
+  }
+
   carFree(x, z) {
     const per = this.game.world.bellecour && this.game.world.bellecour.perimeter;
     return !!(per && per.active && per.inside(x, z));

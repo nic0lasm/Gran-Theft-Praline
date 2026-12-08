@@ -293,6 +293,7 @@ export function buildShutters(world, fronts, acc, awnAcc, awnMat) {
       const shut = [], out = [];
       for (const s of list) {
         s.down = !isTrading(s.week, wd, hour);
+        s.f.closed = s.down; // (awning rolled up: no shelter under it)
         if (s.down) shut.push(s.f.shut);
         else if (s.f.awn) out.push(s.f.awn);
       }
