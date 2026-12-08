@@ -390,6 +390,16 @@ export class Ped {
         g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
         if (!this.dead) this.damage(sp * 9, fromPlayer ? 'player' : null, 'runover');
         g.peds.spectate(this.x, this.z, 30, 2);
+        // The body marks the car: the bonnet dented where it struck and,
+        // above city speeds, the head stars the windscreen.
+        if (!v.def.bike && !v.isBoat && v.dent) {
+          const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+          const along = (this.x - v.x) * fx + (this.z - v.z) * fz;
+          if (along > v.halfL * 0.3) {
+            v.dent(this.x, this.z, Math.min(6.5, 2 + sp * 0.25));
+            if (sp > 9 && v.crackScreen && !v.screenBroken) v.crackScreen();
+          }
+        }
         v.vx *= 0.9; v.vz *= 0.9;
         v.bump = Math.min(1, sp * 0.03);
         break;
