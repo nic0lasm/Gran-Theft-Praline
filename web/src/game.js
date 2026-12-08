@@ -416,6 +416,7 @@ export class Game {
         pl.rag = null;
         pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
+        pl.stains.clear(); // (cleaned up at the hospital, changed at the station)
         this.police.reset();
         this.news.reset();
         this.buskers.reset();

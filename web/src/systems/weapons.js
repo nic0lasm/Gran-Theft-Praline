@@ -165,6 +165,8 @@ export class WeaponSystem {
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
+      // (point-blank: a fine spray back onto the shooter)
+      if (from === 'player' && rand() < 0.6 && dist(hit.point.x, hit.point.z, g.player.x, g.player.z) < 2.3) g.player.stains.spatter('front', 0.8);
       // Spatter: on the wall just behind, or on the ground.
       if (dir && !g.interior && rand() < 0.7) {
         const w = this.rayWorld(hit.point.clone().addScaledVector(dir, 0.4), dir, 2.2);
@@ -197,7 +199,7 @@ export class WeaponSystem {
       g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {
       g.effects.blood(hit.point);
-      g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0);
+      g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0); g.player.hitPoint = hit.point;
       g.player.hurt(dmg);
     } else if (hit.kind === 'vehicle') {
       const v = hit.target;
@@ -393,6 +395,7 @@ export class WeaponSystem {
       if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.06);
       target.hitDir = { x: fx, z: fz }; target.hitY = 0.5; target.hitDmg = 26;
       target.damage(24 * (1 + ((g.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
+      if (rand() < 0.6) pl.stains.spatter('feet', 1);
       // (pressed into the ground, a little forward)
       if (target.rag && target.rag.physical) target.rag.hit(1, fx * 22, -55, fz * 22);
       if (target.ko > 0) target.ko += 2;
@@ -451,6 +454,9 @@ export class WeaponSystem {
     if (!g.interior) g.peds.spectate(target.x, target.z, 24, w.id === 'fists' ? 4 : 2, 3, w.id === 'fists');
     g.audio.punch();
     if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
+    // (some of it ends up on him: the knife hand and sleeve, the knuckles)
+    if (w.swing === 'stab') { g.player.stains.spatter('hands', 1); if (rand() < 0.5) g.player.stains.spatter('front', 0.7); }
+    else if (w.swing === 'bat' ? rand() < 0.3 : w.id === 'fists' && (finisher || rand() < 0.2)) g.player.stains.spatter('hands', 0.6);
     // Where it lands: jabs to the head, a bat to the body, low kicks aside.
     target.hitDir = { x: fx, z: fz };
     target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
@@ -501,6 +507,7 @@ export class WeaponSystem {
     if (w.swing === 'stab') {
       g.effects.blood(new THREE.Vector3(p.x, 1.35, p.z));
       p.hitDir = { x: fx, z: fz }; p.hitY = 1.35; p.hitDmg = 60;
+      pl.stains.spatter('hands', 1); pl.stains.spatter('front', 0.6);
       p.damage(999, 'player', 'stealth');
       g.audio.noiseBurst(0.12, 700, 0.12);
       return;

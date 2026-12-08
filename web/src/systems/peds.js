@@ -1682,6 +1682,37 @@ export class PedSystem {
     }
   }
 
+  // A man walking about covered in blood: those who see him stare, step
+  // back or hurry off; a policeman asks where it comes from.
+  bloodLook(dt) {
+    const g = this.game, pl = g.player;
+    if ((this.bloodT = (this.bloodT || 0) - dt) > 0) return;
+    this.bloodT = 0.6;
+    if (pl.vehicle || pl.dead || pl.rag || g.interior || pl.swim) return;
+    const amt = pl.stains.amount;
+    if (amt < 0.35) return;
+    let said = false;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.fly || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'chat' && p.state !== 'smoke' && p.state !== 'phone' && p.state !== 'sit') continue;
+      const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 7 || d < 0.5 || (p.bloodSeenT || 0) > g.time) continue;
+      if ((Math.sin(p.heading) * dx + Math.cos(p.heading) * dz) / d < 0.3) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      p.bloodSeenT = g.time + 45;
+      if (rand() > Math.min(0.85, 0.35 + amt * 0.25)) continue;
+      if (p.cop) {
+        if (g.police.wanted === 0 && g.speech) g.speech.say(p, 'bloodCop', { cd: 20 });
+        continue;
+      }
+      if (p.state === 'sit') { if (!said && g.speech) { said = true; g.speech.say(p, 'bloodSeen', { cd: 6 }); } continue; }
+      p.releaseActivity();
+      if (!p.bold && rand() < Math.min(0.55, 0.3 + amt * 0.08)) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(2, 4); }
+      else { p.state = 'watch'; p.timer = rand.range(1.5, 3.5); p.faceP = pl; p.speed = 0; }
+      if (!said && g.speech) { said = true; g.speech.say(p, 'bloodSeen', { cd: 6 }); }
+    }
+  }
+
   witness(severity, x, z, brawl = false) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
@@ -1911,6 +1942,7 @@ export class PedSystem {
     this.updateCallers();
     disposeSome();
     this.maskLook(dt);
+    this.bloodLook(dt);
     for (let i = this.dropped.length - 1; i >= 0; i--) {
       const d = this.dropped[i];
       if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }

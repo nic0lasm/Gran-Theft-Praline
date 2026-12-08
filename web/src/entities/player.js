@@ -13,6 +13,7 @@ import { GetUp } from '../systems/getup.js';
 import { reliefAt } from '../world/relief.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
+import { Stains } from './stains.js';
 
 const _seat = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
@@ -22,6 +23,7 @@ export class Player {
     this.game = game;
     this.h = new Humanoid(PLAYER_OUTFIT);
     game.scene.add(this.h.root);
+    this.stains = new Stains(this);
     this.x = x; this.z = z; this.y = 0; this.vy = 0;
     this.heading = 0;
     this.speed = 0;
@@ -82,6 +84,7 @@ export class Player {
       }
     }
     this.hitDir = { x: this.x - from.x, z: this.z - from.z };
+    this.hitY = 1.2 + Math.random() * 0.45; // (the face or the chest)
     this.hurt(amount);
     return true;
   }
@@ -99,6 +102,14 @@ export class Player {
     this.sinceHurt = 0;
     // The body takes the blow.
     const d = this.hitDir;
+    // (and the clothes show it: where it struck, or a cut on the forehead
+    // after a bad crash or fall)
+    if (this.hitPoint) this.stains.wound(this.hitPoint, amount);
+    else if (d && this.hitY > 0 && amount > 8) {
+      const l = Math.hypot(d.x, d.z) || 1;
+      this.stains.wound(new THREE.Vector3(this.x - d.x / l * 0.14, (this.y || 0) + this.hitY, this.z - d.z / l * 0.14), amount);
+    } else if (!d && amount >= 18 && !this.burnT) this.stains.headCut();
+    this.hitPoint = null;
     if (d && this.hitY < 0.85 && amount > 4) this.legT = 18 + Math.random() * 12;
     if (d) { const l = Math.hypot(d.x, d.z) || 1; this.h.flinch(d.x / l, d.z / l, Math.min(1, 0.3 + amount / 25), this.hitY > 1.55 ? 'head' : 'chest', this.heading); }
     this.hitDir = null;
@@ -852,6 +863,7 @@ export class Player {
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.stains.update(dt);
     if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // (off the bike and back on his feet: the helmet comes off)
     if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
@@ -1120,6 +1132,7 @@ export class Player {
 
   // Change clothes (fitting room, staff uniform): rebuild the body.
   setOutfit(outfit) {
+    this.stains.clear(); // (clean clothes)
     const old = this.h;
     this.h = new Humanoid(outfit);
     this.h.hero = true; // always in full detail

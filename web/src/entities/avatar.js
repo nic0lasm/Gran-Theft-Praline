@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { stainMaterial } from './stains.js';
 
 const FILES = import.meta.glob('../../../assets/avatars/*.glb', { query: '?url', import: 'default', eager: true });
 const URLS = {};
@@ -260,6 +261,8 @@ function buildTemplate(name, gltf) {
     if (!o.isSkinnedMesh) return;
     o.castShadow = !(o.material.alphaTest > 0); // hair cards and lashes: no shadow draw
     o.receiveShadow = true;
+    // (the hero's own: blood and water on his clothes, entities/stains.js)
+    if (name === 'Male_Adult_08') stainMaterial(o.material);
   });
   return tpl;
 }

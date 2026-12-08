@@ -16,6 +16,8 @@ export const LINES = {
   buskThanks: ['Merci, c’est gentil !', 'Merci beaucoup, bonne journée !', 'Oh, merci ! Une demande ?', 'Merci, ça fait plaisir !'],
   maskCop: ['Hé, vous ! Retirez cette cagoule !', 'Police ! Enlevez votre cagoule, tout de suite !', 'Monsieur, la cagoule. On l’enlève.', 'Visage découvert, s’il vous plaît !'],
   maskSeen: ['Il fait peur, lui…', 'Pourquoi il porte une cagoule ?', 'Euh… on change de trottoir.', 'Il va braquer quelqu’un ou quoi ?', 'Ne le regarde pas…', 'C’est pas carnaval, si ?'],
+  bloodSeen: ['Oh mon Dieu, vous saignez !', 'C’est du sang, ça ?!', 'Il est couvert de sang…', 'Monsieur, ça va ? Vous êtes blessé ?', 'Qu’est-ce qu’il a fait, lui ?', 'Faut appeler quelqu’un, non ?'],
+  bloodCop: ['Monsieur, vous êtes blessé ? Qu’est-ce qui s’est passé ?', 'Tout va bien ? C’est votre sang, ça ?', 'Hé, vous ! D’où vient ce sang ?', 'Allez vous faire soigner, monsieur.'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],
