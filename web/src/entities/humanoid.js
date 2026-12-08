@@ -216,6 +216,9 @@ export function randomOutfit() {
     jacket: rand() < 0.4 ? rand.pick(JACKETS) : null,
     legs,
     bag: rand() < 0.2 ? rand.pick(JACKETS) : null,
+    // (a handbag on the shoulder, a shop's paper bag in the left hand)
+    handbag: female && rand() < 0.38 ? rand.pick([0x141414, 0x5a3a22, 0x8a5a34, 0x5a1a22, 0xc8b8a0, 0x2a2a3a]) : null,
+    shopping: rand() < 0.11 ? rand.pick([0xb08a5a, 0xf2f0ea, 0x161616, 0xc8b090, 0x9a2a2a]) : null,
     build: rand.range(0.94, 1.06),
   };
 }
@@ -236,7 +239,7 @@ export class Humanoid {
     // The avatar this person wears up close; from afar the simple body
     // takes its colours so the swap goes unnoticed.
     const avatarName = pickAvatar(o, rand());
-    if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName]);
+    if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName], { bag: outfit.bag ?? null });
     const F = !!o.female;
     const root = new THREE.Group();
     const body = new THREE.Group(); // tilts when falling
@@ -500,6 +503,20 @@ export class Humanoid {
     this.hero = o.role === 'player';
     this.procMeshes = [];
     root.traverse((m) => { if (m.userData.procBody) this.procMeshes.push(m); });
+    // What they carry, as meshes of their own that the avatar moves onto
+    // its bones (the backpack is in the rig's torso already: the avatar
+    // only gets a copy).
+    this.carry = [];
+    if (o.bag) this.carry.push(carryItem('back', o.bag, null));
+    if (o.handbag) this.carry.push(carryItem('side', o.handbag, torso));
+    if (o.shopping) this.carry.push(carryItem('handL', o.shopping, this.elbowL));
+  }
+
+  // Bags out of sight (in a car's seat), or back.
+  hideCarry(on) {
+    if (!!this.carryHidden === on) return;
+    this.carryHidden = on;
+    for (const c of this.carry) c.mesh.visible = !on && !!c.mesh.parent;
   }
 
   // A blow: the upper body is jolted the way the force goes (nx, nz world
@@ -532,12 +549,56 @@ export class Humanoid {
       shell.castShadow = true;
       g.add(shell, visor);
       g.position.set(0, 0.085, 0.01);
+      // (over a cap: a size up, so that the cap stays inside)
+      if (this.outfit && (this.outfit.hat || this.outfit.cop)) g.scale.set(1.12, 1.18, 1.12);
       this.head.add(g);
       this.helmet = g;
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.helmet) this.helmet.visible = on;
     this.helmetOn = on;
+  }
+
+  // Guns carried on the body, not in the hand: a long gun slung across the
+  // back ('long' | 'sniper' | null) and a pistol in a holster on the right
+  // hip (true/false). Shared geometries; the avatar moves them onto its own
+  // bones (AvatarRig.hold).
+  setSlung(long, side) {
+    if (long && !this.slung) {
+      const m = new THREE.Mesh(gunGeo('long'), BODY_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      this.slung = m;
+      this.torso.add(m);
+      m.position.set(0, 0.3, -0.13); m.rotation.set(Math.PI, 0, 0.62);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (side && !this.holster) {
+      const m = new THREE.Mesh(holsterGeo(), BODY_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      this.holster = m;
+      this.hips.add(m);
+      m.position.set(0.19, -0.02, -0.02);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.slung) {
+      this.slung.visible = !!long;
+      if (long && this.slungKind !== long) { this.slung.geometry = gunGeo(long); this.slungKind = long; }
+    }
+    if (this.holster) this.holster.visible = !!side;
+  }
+
+  // A black knit balaclava with an eye slit (the player's, K).
+  setMask(on) {
+    if (on && !this.mask) {
+      const m = new THREE.Mesh(maskGeo(), MASK_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      m.position.set(0, 0.085, 0.01);
+      this.head.add(m);
+      this.mask = m;
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.mask) this.mask.visible = on;
+    this.maskOn = on;
   }
 
   showBody(on) {
@@ -1059,6 +1120,85 @@ function helmetGeo() {
   return HELMET;
 }
 
+// The balaclava: a knit sock over the head down to the neck, open on the
+// eyes only (a band left out in front).
+let MASK = null;
+const MASK_MAT = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.97 });
+function maskGeo() {
+  if (MASK) return MASK;
+  // Pieces of a unit sphere: the crown, the band round the eyes (open in
+  // front), the lower face; then pulled in below the jaw into a neck.
+  const top = new THREE.SphereGeometry(1, 22, 8, 0, Math.PI * 2, 0, Math.PI * 0.43);
+  const band = new THREE.SphereGeometry(1, 18, 2, Math.PI * 0.68, Math.PI * 1.64, Math.PI * 0.43, Math.PI * 0.055);
+  const low = new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, Math.PI * 0.485, Math.PI * 0.5);
+  for (const g of [top, band, low]) {
+    const P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      const k = Math.min(1, Math.max(0, (-y - 0.25) / 0.75));
+      const t = k * k * (3 - 2 * k);
+      // (the neck: narrower and a little behind the chin, carried down)
+      // (deeper in front, over the nose and chin; taller over the hair)
+      const zz = z * (z > 0 ? 0.152 : 0.13) * (1 - 0.3 * t) - 0.07 * t * 0.13;
+      P.setXYZ(i, x * 0.12 * (1 - 0.4 * t), (y - 0.45 * t) * (y > 0 ? 0.158 : 0.14), zz);
+    }
+    g.computeVertexNormals();
+  }
+  MASK = mergeGeometries([top, band, low]);
+  MASK.userData.shared = true;
+  return MASK;
+}
+
+// Carried bags. Rig positions: 'side' on the torso (handbag under the left
+// arm, strap to the right shoulder), 'handL' on the left forearm (a paper
+// bag by its handles), 'back' only on an avatar.
+const CARRY_GEOS = new Map();
+function carryGeo(kind, col) {
+  const key = kind + col;
+  if (CARRY_GEOS.has(key)) return CARRY_GEOS.get(key);
+  const B = BASE, d = shade(col, 0.8);
+  let g;
+  if (kind === 'back') {
+    g = mergeParts([
+      part(B.box, col, 0, 0, 0, 0.26, 0.34, 0.13),
+      part(B.sphereLo, col, 0, 0.165, 0, 0.13, 0.045, 0.065),
+      part(B.box, d, 0, -0.07, -0.07, 0.19, 0.14, 0.03),
+      part(B.box, shade(col, 0.6), 0, 0.2, 0.02, 0.05, 0.03, 0.012),
+    ]);
+  } else if (kind === 'side') {
+    g = mergeParts([
+      part(B.box, col, 0, 0, 0, 0.075, 0.19, 0.25),
+      part(B.box, d, 0.04, 0.04, 0, 0.006, 0.07, 0.23),
+      part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
+      part(B.box, d, 0.012, 0.3, 0, 0.008, 0.42, 0.024, 0, 0, -0.12),
+    ]);
+  } else {
+    // (paper bag: body, folded top edge, two cord handles up to the fist)
+    g = mergeParts([
+      part(B.box, col, 0, -0.2, 0, 0.11, 0.3, 0.28),
+      part(B.box, shade(col, 0.9), 0, -0.052, 0, 0.112, 0.012, 0.282),
+      part(B.box, 0x2a2a2a, 0, 0.0, 0.05, 0.008, 0.11, 0.008, 0.45, 0, 0),
+      part(B.box, 0x2a2a2a, 0, 0.0, -0.05, 0.008, 0.11, 0.008, -0.45, 0, 0),
+    ]);
+  }
+  g.userData.shared = true;
+  CARRY_GEOS.set(key, g);
+  return g;
+}
+// Where each sits in the rig, and (y on the chest bone, so lower) on an avatar.
+const CARRY_AT = {
+  back: { rig: null, av: [0, -0.1, -0.19] },
+  side: { rig: [-0.21, 0.08, 0.03], av: [-0.21, -0.34, 0.02] },
+  handL: { rig: [0, -0.33, 0.0], av: [0, -0.33, 0.0] },
+};
+function carryItem(slot, col, rigParent) {
+  const m = new THREE.Mesh(carryGeo(slot, col), BODY_MAT);
+  m.castShadow = true; m.userData.shared = true;
+  const at = CARRY_AT[slot];
+  if (rigParent && at.rig) { rigParent.add(m); m.position.fromArray(at.rig); }
+  return { slot, mesh: m, rigParent, at };
+}
+
 function cigMesh() {
   if (!CIG_GEO) CIG_GEO = mergeParts([part(BASE.cyl, 0xf2efe6, 0, 0, 0, 0.0045, 0.07, 0.0045), part(BASE.cyl, 0xc08a50, 0, -0.03, 0, 0.0047, 0.018, 0.0047)]);
   const m = new THREE.Mesh(CIG_GEO, BODY_MAT);
@@ -1143,6 +1283,22 @@ function gunGeo(kind) {
     GUN_GEOS[kind] = GUN_GEO;
   }
   return GUN_GEOS[kind];
+}
+
+// A leather hip holster, the pistol's grip and the back of its slide
+// standing out of it (barrel down, slide forwards, grip to the back).
+let HOLSTER_GEO = null;
+function holsterGeo() {
+  if (!HOLSTER_GEO) {
+    const B = BASE;
+    HOLSTER_GEO = mergeParts([
+      part(B.box, 0x24170f, 0, -0.1, 0.035, 0.044, 0.17, 0.062),
+      part(B.box, 0x1c120c, 0, 0.0, 0.0, 0.05, 0.045, 0.03),
+      part(B.box, 0x232323, 0, 0.02, 0.04, 0.03, 0.05, 0.046),
+      part(B.box, 0x1a1a1a, 0, 0.03, -0.015, 0.028, 0.045, 0.08, -0.35, 0, 0),
+    ]);
+  }
+  return HOLSTER_GEO;
 }
 
 let GUN_GEO = null;

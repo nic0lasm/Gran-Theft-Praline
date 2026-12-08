@@ -192,3 +192,9 @@
   @keyframes phflash { from { opacity: .92; } to { opacity: 0; } }
   #hud.ph-cam-on > :not(#phone-cam):not(#toast) { visibility: hidden; }
   #phone.open ~ #phone-notif, #phone.open ~ #phone-badge { visibility: hidden; }
+  #news { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: none; pointer-events: none; z-index: 8;
+    font: 600 13px/1.25 system-ui, sans-serif; color: #fff; background: linear-gradient(90deg, rgba(170,18,24,.92), rgba(120,10,16,.88)); padding: 5px 12px 6px; border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.35); letter-spacing: .02em; }
+  #news .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; margin-right: 6px; vertical-align: 1px; animation: newsblink 1s steps(2) infinite; }
+  #news .ch { opacity: .8; margin-left: 6px; font-weight: 500; }
+  #news .t { font-weight: 500; font-size: 12px; opacity: .95; margin-top: 1px; }
+  @keyframes newsblink { 50% { opacity: 0; } }

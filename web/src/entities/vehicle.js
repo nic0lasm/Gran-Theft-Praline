@@ -22,6 +22,7 @@ export const VEHICLE_TYPES = {
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
   moto: { name: 'Moto', len: 2.1, wid: 0.8, hgt: 1.3, maxSpeed: 52, accel: 13, grip: 12, steer: 0.6, health: 340, bike: true, moto: true },
+  motoPolice: { name: 'Moto de police', len: 2.1, wid: 0.8, hgt: 1.3, maxSpeed: 55, accel: 13.5, grip: 12.5, steer: 0.6, health: 420, bike: true, moto: true, police: true },
   // Bicycles: pedalled (no engine), gentle brakes, they roll a long way.
   velov: { name: 'Vélo’v', len: 1.8, wid: 0.62, hgt: 1.1, maxSpeed: 7.2, accel: 2.3, grip: 10, steer: 0.8, health: 120, bike: true, cycle: true, velov: true, brake: 6, rev: 0.12, coast: true },
   velo: { name: 'Vélo', len: 1.78, wid: 0.6, hgt: 1.05, maxSpeed: 8, accel: 2.6, grip: 10, steer: 0.8, health: 110, bike: true, cycle: true, brake: 6.5, rev: 0.12, coast: true },
@@ -127,7 +128,7 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
-    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat, !!d.police) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.crank = m.crank || null; this.pedals = m.pedals || null;
     if (d.cycle) this.lean = 0.1;
     this.mesh = m.group;
@@ -735,10 +736,11 @@ export class Vehicle {
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
+    if (h.carry && h.carry.length && !h.carryHidden && !this.def.bike) h.hideCarry(true);
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
     h.grip = null;
     // (on two wheels, a helmet: the law here)
-    if (this.def.bike && !h.helmetOn && h.setHelmet) h.setHelmet(true, Math.random() < 0.35 ? this.paint : Math.random() < 0.6 ? 0x111214 : 0xe8e8e6);
+    if (this.def.bike && !h.helmetOn && h.setHelmet) h.setHelmet(true, this.def.police ? 0xf2f2f0 : Math.random() < 0.35 ? this.paint : Math.random() < 0.6 ? 0x111214 : 0xe8e8e6);
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
     // (only where it shows: the realistic body near the camera)
     if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
@@ -952,7 +954,7 @@ export class Vehicle {
         if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
         // A wheelie: the whole bike turns about the rear tyre's contact.
         if (this.rearZ !== null && !this.q) {
-          if (this.wA && this.driver !== 'player') this.wA = 0;
+          if (this.wA && this.driver !== 'player' && !this.aiWheelie) this.wA = 0;
           const a = this.wA || 0;
           this.mesh.rotation.order = 'YXZ';
           this.mesh.rotation.x = -a;

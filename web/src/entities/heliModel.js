@@ -39,23 +39,26 @@ function loft(stations, n = 18, p = 2.6) {
   return g;
 }
 
-function nameTexture() {
+function nameTexture(text = 'GENDARMERIE', color = '#ffffff') {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 64;
   const x = c.getContext('2d');
   x.font = 'bold 40px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = '#ffffff'; x.fillText('GENDARMERIE', 256, 33);
+  x.fillStyle = color; x.fillText(text, 256, 33);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-export function buildHeli() {
+// opts: paint and stripe colours, name on the boom (the television's
+// machine: white with a red stripe). Same kinds of material either way, so
+// no new shader.
+export function buildHeli(opts = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const blue = new THREE.MeshStandardMaterial({ color: 0x1d3d7a, roughness: 0.35, metalness: 0.45 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.4, metalness: 0.2 });
+  const blue = new THREE.MeshStandardMaterial({ color: opts.paint ?? 0x1d3d7a, roughness: 0.35, metalness: 0.45 });
+  const white = new THREE.MeshStandardMaterial({ color: opts.stripe ?? 0xf0f0f0, roughness: 0.4, metalness: 0.2 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.6, metalness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.05, metalness: 0.85, transparent: true, opacity: 0.88 });
   const add = (geo, mat, x = 0, y = 0, z = 0, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
@@ -82,7 +85,7 @@ export function buildHeli() {
   const boom = add(new THREE.CylinderGeometry(0.13, 0.27, 4.4, 14), blue, 0, 0.62, -4.25);
   boom.rotation.x = -Math.PI / 2 - 0.05;
   // The name on both sides of the boom.
-  const nameMat = new THREE.MeshBasicMaterial({ map: nameTexture(), transparent: true, depthWrite: false });
+  const nameMat = new THREE.MeshBasicMaterial({ map: nameTexture(opts.name, opts.nameColor), transparent: true, depthWrite: false });
   for (const s of [1, -1]) {
     const p = add(new THREE.PlaneGeometry(2.6, 0.32), nameMat, s * 0.235, 0.64, -3.55);
     p.rotation.y = s * Math.PI / 2;

@@ -131,6 +131,8 @@ export class PoliceSystem {
 
   setWanted(level, x, z) {
     level = clamp(Math.round(level), 0, 5);
+    // (wanted from nothing while masked: nobody has seen the face)
+    if (level > 0 && this.wanted === 0) this.faceless = !!this.game.player.h.maskOn;
     if (level > this.wanted) {
       this.game.audio.star();
       this.lastSeen = { x: x ?? this.game.player.x, z: z ?? this.game.player.z };
@@ -149,9 +151,37 @@ export class PoliceSystem {
     for (const c of this.cops) c.leaving = true;
   }
 
+  // A policeman on foot who sees a man in a balaclava near him tells him
+  // to take it off; still on after a few seconds, he is taken in.
+  maskWatch(dt) {
+    const g = this.game, pl = g.player;
+    if (!pl.h.maskOn || pl.vehicle || pl.dead || g.interior) { this.maskT = 0; this.maskCop = null; return; }
+    if ((this.maskScan = (this.maskScan || 0) - dt) <= 0) {
+      this.maskScan = 0.4;
+      let best = null, bd = 11;
+      for (const c of g.peds.list) {
+        if (!c.cop || c.dead || c.inVehicle || c.rag || c.fly) continue;
+        const d = dist(c.x, c.z, pl.x, pl.z);
+        if (d < bd && g.grid.lineOfSight(c.x, c.z, pl.x, pl.z)) { bd = d; best = c; }
+      }
+      this.maskCop = best;
+    }
+    const c = this.maskCop;
+    if (!c) { this.maskT = Math.max(0, (this.maskT || 0) - dt); return; }
+    if (!(this.maskT > 0) && g.speech) g.speech.say(c, 'maskCop', { force: true });
+    this.maskT = (this.maskT || 0) + dt;
+    if (!g.hud.helpLocked) g.hud.help('Un policier vous ordonne de retirer la cagoule (K)');
+    if (this.maskT > 6) {
+      this.maskT = 0;
+      g.hud.toast('Vous avez refusé d’ôter la cagoule : la police intervient.');
+      this.setWanted(1, pl.x, pl.z);
+    }
+  }
+
   // A crime happened. Police nearby see it directly; otherwise a witness calls.
   crime(severity, x, z, kind = '') {
     const g = this.game;
+    if (!g.player.h.maskOn) this.faceless = false;
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';
@@ -191,7 +221,10 @@ export class PoliceSystem {
       if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 8)) continue;
       const h = Math.atan2(pl.x - x, pl.z - z);
       const swat = this.wanted >= 5 && rand() < 0.5;
-      const v = new Vehicle(swat ? 'utilitaire' : 'police', x, z, h, swat ? 0x1c2433 : null);
+      // (up to three stars, now and then a motorcycle officer: quick
+      // through the traffic, alone)
+      const moto = !swat && this.wanted <= 3 && rand() < 0.3 && !this.units.some((u) => u.def.moto && !u.dead && !u.removed);
+      const v = new Vehicle(swat ? 'utilitaire' : moto ? 'motoPolice' : 'police', x, z, h, swat ? 0x1c2433 : null);
       if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
       v.police = true;
       v.swat = swat;
@@ -199,7 +232,7 @@ export class PoliceSystem {
       v.ai = new Driver(v, { mode: 'follow', cruise: 18 + this.wanted * 4 });
       v.ai.target = this.lastSeen || { x: pl.x, z: pl.z };
       v.crew = [];
-      for (let k = 0; k < (swat ? 4 : 2); k++) {
+      for (let k = 0; k < (swat ? 4 : moto ? 1 : 2); k++) {
         const c = new Ped(g, x, z, { cop: true, outfit: swat ? SWAT_OUTFIT : undefined });
         if (swat) { c.swat = true; c.health = 220; c.gunSound = 'rifle'; c.h.setGun('long'); }
         c.inVehicle = v;
@@ -591,22 +624,27 @@ export class PoliceSystem {
     this.updateTorches();
     // Line of sight to the player.
     this.seen = false;
+    // Masked when wanted, now bare-faced: they look for a balaclava, and
+    // only know him when close (and then they do).
+    const disg = this.wanted > 0 && this.faceless && !pl.h.maskOn ? 0.3 : 1;
     if (this.wanted > 0 && !pl.hidden) {
       for (const c of this.cops) {
-        if (!c.dead && this.sees(c, c.vh ?? c.heading, 45, 0.4, 32)) { this.seen = true; break; }
+        if (!c.dead && this.sees(c, c.vh ?? c.heading, 45 * disg, 0.4, 32 * disg)) { this.seen = true; break; }
       }
       if (!this.seen) {
         for (const v of this.units) {
-          if (!v.dead && v.driver && this.sees(v, v.heading, 55, 0.35, 45)) { this.seen = true; break; }
+          if (!v.dead && v.driver && this.sees(v, v.heading, 55 * disg, 0.35, 45 * disg)) { this.seen = true; break; }
         }
       }
-      if (!this.seen && this.heli && dist(this.heli.x, this.heli.z, pl.x, pl.z) < 75 && g.grid.type(pl.x, pl.z) !== T.BUILD) this.seen = true;
+      if (!this.seen && this.heli && dist(this.heli.x, this.heli.z, pl.x, pl.z) < 75 * disg && g.grid.type(pl.x, pl.z) !== T.BUILD) this.seen = true;
       if (!this.seen && g.river && g.river.policeSees()) this.seen = true;
     }
     if (this.wanted > 0) {
-      if (this.seen) { this.lastSeen = { x: pl.x, z: pl.z }; this.evade = 0; }
-      else {
-        this.evade += dt * (pl.traboule > 0 ? 2.5 : 1);
+      if (this.seen) {
+        this.lastSeen = { x: pl.x, z: pl.z }; this.evade = 0;
+        if (disg < 1) { this.faceless = false; g.hud.toast('Repéré : la police vous a reconnu !'); }
+      } else {
+        this.evade += dt * (pl.traboule > 0 ? 2.5 : 1) * (disg < 1 ? 2 : 1);
         if (this.evade > this.evadeNeeded) {
           this.setWanted(0);
           g.hud.toast('Vous avez semé la police.');
@@ -614,6 +652,7 @@ export class PoliceSystem {
         }
       }
     }
+    if (this.wanted === 0) this.maskWatch(dt);
     // Spawn / manage units.
     const want = UNITS[this.wanted];
     const active = this.units.filter((v) => !v.dead && !v.leaving && (v.driver || v.dismounted) && !(v.block && v.dismounted)).length;
@@ -632,7 +671,7 @@ export class PoliceSystem {
       if (!v.driver || v.dead) continue;
       if (v.leaving) { v.ai.mode = 'cruise'; v.ai.drive(dt, g); continue; }
       v.ai.mode = 'follow';
-      v.ai.cruise = 16 + this.wanted * 4;
+      v.ai.cruise = 16 + this.wanted * 4 + (v.def.moto ? 4 : 0);
       v.ai.target = this.seen ? { x: pl.x, z: pl.z } : this.searchPoint(v);
       const pv = pl.vehicle;
       // A chase: aim where the player's car will be, not where it is, and
@@ -641,7 +680,7 @@ export class PoliceSystem {
       if (this.seen && pv && !pv.isBoat && pv.speed > 4 && d < 60) {
         const lead = Math.min(1.6, d / Math.max(6, v.speed));
         let tx = pl.x + pv.vx * lead, tz = pl.z + pv.vz * lead;
-        if (this.wanted >= 3 && d < 16) {
+        if (this.wanted >= 3 && d < 16 && !v.def.bike) {
           const fx = Math.sin(pv.heading), fz = Math.cos(pv.heading), sx = Math.cos(pv.heading), sz = -Math.sin(pv.heading);
           const side = (v.x - pl.x) * sx + (v.z - pl.z) * sz >= 0 ? 1 : -1;
           const along = (v.x - pl.x) * fx + (v.z - pl.z) * fz;
@@ -717,9 +756,9 @@ export class PoliceSystem {
 const VEH_NAMES = {
   berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
-  scooter: 'un scooter', moto: 'une moto', velo: 'un vélo', velov: 'un Vélo’v',
+  scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v',
 };
-const NO_COLOUR = new Set(['police', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
+const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
 const CRIME_NAMES = {
   murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
   carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage',

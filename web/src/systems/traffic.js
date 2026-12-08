@@ -160,6 +160,16 @@ export class Driver {
     this.biasT -= dt;
     if (this.biasT <= 0) { this.biasT = rand.range(2, 6); this.turnBias = rand.pick([-1, 0, 0, 1]); }
     this.hornCd -= dt;
+    // A wheelie off the lights: the front springs up, holds, and comes down.
+    if (this.wheelieT > 0 || v.wA > 0) {
+      if ((this.wheelieT -= dt) > 0 && v.speed > 0.8) v.wA = (v.wA || 0) + (0.38 + 0.05 * Math.sin(this.wheelieT * 5) - (v.wA || 0)) * Math.min(1, dt * 5);
+      else {
+        this.wheelieT = 0;
+        v.wA = Math.max(0, (v.wA || 0) - dt * 1.4);
+        if (v.wA === 0) { v.bump = 0.6; const dp = dist(v.x, v.z, game.player.x, game.player.z); if (dp < 40) game.audio.noiseBurst(0.12, 160, 0.25 * (1 - dp / 40)); }
+      }
+      v.aiWheelie = v.wA > 0;
+    }
     let desired;
     let target = this.cruise, walled = false;
     // On its roof or on fire: the driver climbs out and runs.
@@ -284,7 +294,9 @@ export class Driver {
         A.d = Infinity; A.o = null; A.v = v; A.fx = fx; A.fz = fz; A.skip = this.passing;
         // (a box test first: most of the city's cars and people are far off)
         const x0 = v.x - 30, x1 = v.x + 30, z0 = v.z - 30, z1 = v.z + 30;
-        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
+        // (a two-wheeler squeezes by closer: what is beside it does not hold it up)
+        const narrow = v.def.bike && !v.def.cycle;
+        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, narrow ? o.halfW + (this.passFilter ? 0.5 : 0.75) : o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
         for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) aheadCheck(p.x, p.z, 1.4, p, 0);
         if (!game.player.vehicle) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
         let blockD = A.d, blocker = A.o;
@@ -314,7 +326,11 @@ export class Driver {
           // Green again: a moment to react, then go.
           this.goT -= dt;
           if (this.goT > 0 && v.speed < 1) target = 0;
-          else this.redT = 0;
+          else {
+            this.redT = 0;
+            // (a motorbike off the line with the front up, for the show)
+            if (v.def.moto && !v.def.police && !blocker && rand() < 0.35 && dist(v.x, v.z, game.player.x, game.player.z) < 70) this.wheelieT = rand.range(1.3, 2.3);
+          }
         }
         // Nose to nose with a car coming the other way (pushed round in a
         // crash, or a one-way street taken wrong): after a while, back off.
@@ -364,6 +380,16 @@ export class Driver {
         // the left when the lane beside is road and clear.
         // A cyclist ahead, slower than this car: overtake when the other
         // lane is clear, well out to the left.
+        // A scooter or motorbike held up behind stopped cars (a queue at the
+        // lights, a jam) filters up their left flank to the front, at a
+        // little more than walking pace, car after car.
+        const twoW = v.def.bike && !v.def.cycle && this.mode === 'cruise' && !v.mission && !v.police;
+        if (twoW && blocker && blocker.halfL !== undefined && blocker.def && !blocker.def.bike && !this.passing && blocker.speed < 1.5 && blockD < 12) {
+          this.filterWait = (this.filterWait || 0) + dt;
+          // (already filtering down the queue: straight on to the next car)
+          const wait = this.filterEnd > game.time - 1.5 ? 0 : 0.5 + (v.id % 3) * 0.3;
+          if (this.filterWait >= wait && game.traffic.roomToFilter(v, blocker, fx, fz)) { this.passing = blocker; this.passT = 0; this.passFilter = true; this.filterWait = 0; }
+        } else if (!this.passing) this.filterWait = 0;
         const slowBike = blocker && blocker.def && blocker.def.cycle && !v.def.cycle && !blocker.dead && blocker.speed < this.cruise - 2 && blockD < 13;
         if (blocker && blocker.halfL !== undefined && !this.passing && this.mode === 'cruise' && !v.def.bus && red === Infinity && (slowBike || (v.speed < 1.5 && blockD < 14 && game.traffic.stuckAhead(blocker)))) {
           this.waitT = (this.waitT || 0) + dt;
@@ -379,9 +405,17 @@ export class Driver {
           const ax = dirOk ? bf : fx, az = dirOk ? bz : fz;
           const along = (v.x - b.x) * ax + (v.z - b.z) * az;
           this.passT += dt;
-          const bike = !!b.def.cycle;
-          if (along > b.halfL + v.halfL + (bike ? 4 : 2.5) || this.passT > 14 || b.removed) { this.passing = null; }
-          else {
+          const bike = !!b.def.cycle, filt = !!this.passFilter;
+          if (along > b.halfL + v.halfL + (filt ? 0.6 : bike ? 4 : 2.5) || this.passT > (filt ? 8 : 14) || b.removed || (filt && b.speed > 3)) { if (filt) this.filterEnd = game.time; this.passing = null; this.passFilter = false; }
+          else if (filt) {
+            // (filtering: close along the car's flank, then back in ahead of it)
+            const side = b.halfW + 0.72, lat = (v.x - b.x) * az - (v.z - b.z) * ax;
+            const ahead = along + 3;
+            const tx = b.x + ax * ahead + az * side, tz = b.z + az * ahead - ax * side;
+            desired = Math.atan2(tx - v.x, tz - v.z);
+            target = Math.min(target, lat < side - 0.35 ? 2.2 : 4.2);
+            blocker = null;
+          } else {
             // Aim a little ahead along the stopped car's flank, 3 m to its
             // left (a moving cyclist: 2.6 m, a little faster than him).
             const lat = (v.x - b.x) * az - (v.z - b.z) * ax, side = bike ? 2.6 : 3;
@@ -790,6 +824,36 @@ export class TrafficSystem {
     if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed' || ai.mode === 'deliver') return true;
     if (ai.mode === 'stop' && !(ai.departT > 0)) return true;
     return ai.dwellT > 0;
+  }
+
+  // A two-wheeler's way up the left flank of a stopped car: road under
+  // it, and nobody in that narrow corridor (nor coming the other way).
+  roomToFilter(v, b, fx, fz) {
+    const game = this.game, grid = game.grid;
+    const lx = fz, lz = -fx;
+    const side = b.halfW + 0.72;
+    const a0 = (b.x - v.x) * fx + (b.z - v.z) * fz, span = a0 + b.halfL + v.halfL + 2;
+    // (the corridor's line, from the bike's own lateral place)
+    const l0 = (b.x - v.x) * lx + (b.z - v.z) * lz + side;
+    for (let a = 1; a <= span; a += 1.5) {
+      const x = v.x + fx * a + lx * l0, z = v.z + fz * a + lz * l0;
+      if (grid.type(x, z) !== T.ROAD) return false;
+    }
+    for (const o of game.vehicles) {
+      if (o === v || o === b || o.isBoat) continue;
+      const dx = o.x - v.x, dz = o.z - v.z;
+      if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue;
+      const al = dx * fx + dz * fz, lat = dx * lx + dz * lz;
+      if (Math.abs(lat - l0) > o.halfW + 0.55) continue;
+      const oncoming = Math.sin(o.heading) * fx + Math.cos(o.heading) * fz < -0.5;
+      if (al > -1 && al < span + (oncoming ? 18 + o.speed * 2 : 2)) return false;
+    }
+    for (const p of game.peds.list) {
+      if (p.dead || p.inVehicle) continue;
+      const dx = p.x - v.x, dz = p.z - v.z, al = dx * fx + dz * fz;
+      if (al > 0 && al < span && Math.abs(dx * lx + dz * lz - l0) < 0.9) return false;
+    }
+    return true;
   }
 
   // A clear road lane on the left of the stopped car, from here to past it.
