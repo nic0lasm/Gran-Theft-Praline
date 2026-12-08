@@ -1001,6 +1001,8 @@ export class Player {
     if (v.wA > (this.wheelieD ? 0.03 : 0.12)) {
       controls.steer *= 0.3;
       this.wheelieD = (this.wheelieD || 0) + Math.abs(fv) * dt;
+      // (a long one gets the phones out, like a burnout)
+      if (this.wheelieD > 25 && !g.interior && !g.police.wanted) g.peds.spectate(v.x, v.z, 30, 3, 6);
     } else if (this.wheelieD) {
       if (this.wheelieD > 15) {
         const m = Math.round(this.wheelieD);
