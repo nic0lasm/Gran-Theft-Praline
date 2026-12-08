@@ -13,12 +13,13 @@
 // order.
 
 import * as THREE from 'three';
+import { writeLods, lodRange } from './batchLod.js';
 
 const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _temp = new THREE.Vector3();
 const sortOpaque = (a, b) => a.z - b.z;
 const sortTransparent = (a, b) => b.z - a.z;
-const pool = [], list = [];
+const pool = [], list = [], _range = { start: 0, count: 0 };
 
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
@@ -36,7 +37,9 @@ export function fastCulling(mesh) {
   };
   mesh.setMatrixAt = function (id, m) { forget(id); return proto.setMatrixAt.call(this, id, m); };
   mesh.setGeometryIdAt = function (id, gid) { forget(id); return proto.setGeometryIdAt.call(this, id, gid); };
-  mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); return proto.setGeometryAt.call(this, gid, geo); };
+  // (each geometry written in, addGeometry included, is followed by its
+  // simplified versions, batchLod.js)
+  mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); const r = proto.setGeometryAt.call(this, gid, geo); writeLods(this, gid, geo); return r; };
   mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); valid[id] = 0; return id; };
   mesh.deleteInstance = function (id) { forget(id); return proto.deleteInstance.call(this, id); };
   mesh.setInstanceCount = function (c) { valid.fill(0); return proto.setInstanceCount.call(this, c); };
@@ -94,7 +97,8 @@ export function fastCulling(mesh) {
         let item = pool[used];
         if (!item) item = pool[used] = { start: -1, count: -1, z: -1, index: -1 };
         used++;
-        item.start = geometryInfo.start; item.count = geometryInfo.count; item.z = z; item.index = i;
+        lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
+        item.start = _range.start; item.count = _range.count; item.z = z; item.index = i;
         list.push(item);
       }
       list.sort(material.transparent ? sortTransparent : sortOpaque);
@@ -111,10 +115,12 @@ export function fastCulling(mesh) {
         const info = instanceInfo[i];
         if (!info.visible || !info.active) continue;
         const geometryId = info.geometryIndex;
-        if (perObjectFrustumCulled && !inside(sphereOf(i, geometryId))) continue;
+        const o = sphereOf(i, geometryId);
+        if (perObjectFrustumCulled && !inside(o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
-        multiDrawStarts[multiDrawCount] = geometryInfo.start * bytesPerElement;
-        multiDrawCounts[multiDrawCount] = geometryInfo.count;
+        lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
+        multiDrawStarts[multiDrawCount] = _range.start * bytesPerElement;
+        multiDrawCounts[multiDrawCount] = _range.count;
         indirectArray[multiDrawCount] = i;
         multiDrawCount++;
       }
