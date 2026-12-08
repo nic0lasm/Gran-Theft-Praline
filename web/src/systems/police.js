@@ -190,7 +190,47 @@ export class PoliceSystem {
     const sp = hunt ? this.searchPoint(c) : null;
     const want = hunt ? 0 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
     const face = hunt ? Math.atan2(sp.x - c.x, sp.z - c.z) : Math.atan2(tx - c.x, tz - c.z);
-    if (hunt) {
+    // A gunfight on foot: behind a car when one is near (duck, pop up and
+    // shoot), every third one working round the side; they shout to each other.
+    const fight = shoot && d > 6 && (!pl.vehicle || pl.vehicle.speed < 3);
+    if (fight && !c.shouted) { c.shouted = true; if (g.speech) g.speech.say(c, 'copShout', { cd: 4 }); }
+    if (!fight && c.cover) { c.cover = null; c.crouch = false; }
+    // (every third one goes round first, without stopping in cover)
+    const flanker = fight && c.id % 3 === 0 && !c.flanked && d > 11 && d < 34;
+    if (fight) {
+      const cs = flanker ? null : g.cover.aiUpdate(c, dt, tx, tz);
+      if (cs === 'move' || cs === 'duck') {
+        if (cs === 'duck' && rand() < dt * 0.08 && g.speech) g.speech.say(c, 'copShout', { cd: 6 });
+        c.shootCd = Math.max(c.shootCd, 0.25);
+        return;
+      }
+      if (flanker) {
+        // Flanking: to a point off to the side of the player (in the open,
+        // in sight of him), then in.
+        if (!c.flank || g.time > c.flank.t) {
+          const side = c.id % 2 ? 1 : -1, ux = (c.x - tx) / d, uz = (c.z - tz) / d;
+          c.flank = { t: g.time + 4, x: 0, z: 0, ok: false };
+          for (const a of [1.3, 0.9, -1.3, -0.9].map((k) => k * side)) {
+            const fx = tx + (ux * Math.cos(a) - uz * Math.sin(a)) * 12, fz = tz + (ux * Math.sin(a) + uz * Math.cos(a)) * 12;
+            if (!g.grid.blocked(fx, fz) && g.grid.lineOfSight(fx, fz, tx, tz)) { c.flank = { t: g.time + 4, x: fx, z: fz, ok: true }; break; }
+          }
+          if (!c.flank.ok) c.flanked = true;
+        }
+        const fx = c.flank.x, fz = c.flank.z;
+        if (c.flank.ok && dist(c.x, c.z, fx, fz) < 2.5) c.flanked = true;
+        if (c.flank.ok && !c.flanked) {
+          c.speed = 5.2; c.anim = d < 20 ? 'aim' : 'run';
+          c.heading = dampAngle(c.heading, c.steerFree(Math.atan2(fx - c.x, fz - c.z), true, 2), 8, dt);
+          if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+          if (c.anim === 'run') { c.shootCd = Math.max(c.shootCd, 0.3); return; }
+        }
+      } else if (cs === 'shoot') {
+        c.anim = 'aim';
+      }
+    }
+    if (fight && (c.cover || c.anim === 'aim' && c.speed > 0)) {
+      // (already placed: in cover popping up, or flanking with the gun up)
+    } else if (hunt) {
       c.speed = 3.2; c.anim = 'run';
       c.heading = dampAngle(c.heading, c.steerFree(face, true, 2), 6, dt);
       if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);

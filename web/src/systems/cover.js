@@ -212,12 +212,20 @@ export class CoverSystem {
       const tries = [[ux / ul, uz / ul], [ax, az], [-ax, -az]];
       const dv = dist(v.x, v.z, tx, tz);
       for (const [dx, dz] of tries) {
-        const q = carPoint(v, v.x + dx * 4, v.z + dz * 4);
-        const sx = q.x + q.nx * GAP, sz = q.z + q.nz * GAP;
-        if (g.grid.blocked(sx, sz) || dist(sx, sz, tx, tz) < dv + 0.3) continue;
-        const d = dist(sx, sz, p.x, p.z);
-        if (d < bd) { bd = d; best = { v, x: sx, z: sz, nx: q.nx, nz: q.nz }; }
-        break;
+        const q0 = carPoint(v, v.x + dx * 4, v.z + dz * 4);
+        let ok = false;
+        // (along the flank too: several can share one car, a step apart)
+        for (const sl of [0, 1.3, -1.3]) {
+          const q = sl ? carPoint(v, q0.x + q0.nx * 2 - q0.nz * sl, q0.z + q0.nz * 2 + q0.nx * sl) : q0;
+          const sx = q.x + q.nx * GAP, sz = q.z + q.nz * GAP;
+          if (g.grid.blocked(sx, sz) || dist(sx, sz, tx, tz) < dv + 0.3) continue;
+          ok = true;
+          if (g.peds.list.some((o) => o !== p && o.cover && !o.dead && dist(o.cover.x, o.cover.z, sx, sz) < 1)) continue;
+          const d = dist(sx, sz, p.x, p.z);
+          if (d < bd) { bd = d; best = { v, x: sx, z: sz, nx: q.nx, nz: q.nz }; }
+          break;
+        }
+        if (ok) break;
       }
     }
     return best;
@@ -231,13 +239,17 @@ export class CoverSystem {
     if (p.cover && (p.cover.v.dead || p.cover.v.speed > 1.5 || !g.vehicles.includes(p.cover.v))) p.cover = null;
     if (!p.cover && p.coverT <= 0) {
       p.coverT = 3;
+      const was = p.cover;
       p.cover = this.aiSpot(p, tx, tz);
       p.coverPhase = 0;
+      if (!p.cover || !was || dist(was.x, was.z, p.cover.x, p.cover.z) > 0.5) { p.coverBest = 99; p.coverStall = 0; }
     }
     const c = p.cover;
     if (!c) { p.crouch = false; return null; }
     const d = dist(p.x, p.z, c.x, c.z);
-    if (d > 0.35) {
+    // (held off the spot by the car or by someone else: near enough will do)
+    if (d < (p.coverBest ?? 99) - 0.05) { p.coverBest = d; p.coverStall = 0; } else p.coverStall = (p.coverStall || 0) + dt;
+    if (d > 0.35 && !(d < 1.3 && p.coverStall > 0.5)) {
       p.crouch = false;
       p.speed = 4.6; p.anim = 'run';
       const want = Math.atan2(c.x - p.x, c.z - p.z);
