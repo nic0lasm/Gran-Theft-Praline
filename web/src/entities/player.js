@@ -523,6 +523,13 @@ export class Player {
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
     if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
+    // A head-on crash at speed, no seat belt: out through the windscreen.
+    if (!v.def.bike && !v.isBoat && impact > 17 && Math.random() < 0.6) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      // (the change of velocity: the engine's own for a simulated car)
+      const dv = v.dyn && v.joltDv ? v.joltDv : { x: v.vx - pvx, z: v.vz - pvz };
+      if (-(dv.x * fx + dv.z * fz) > impact * 0.6) { this.throughWindscreen(v, v.vx - dv.x, v.vz - dv.z, impact); return; }
+    }
     if (impact > 4) {
       v.damage((impact - 4) * 30);
       g.audio.crash(impact);
@@ -575,6 +582,23 @@ export class Player {
       v.seat(this.h, 0, dt);
       this.h.gun.visible = this.driveAim !== null;
     }
+  }
+
+  // Through the windscreen: over the bonnet and onto the road, with the
+  // speed the car had.
+  throughWindscreen(v, vx, vz, k) {
+    const g = this.game, fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    v.crackGlass && v.crackGlass();
+    this.exitVehicle(true);
+    this.x = v.x + fx * v.halfL * 0.45; this.z = v.z + fz * v.halfL * 0.45;
+    this.heading = v.heading;
+    this.y = (v.y || 0) + v.def.hgt * 0.75;
+    this.h.root.position.set(this.x, this.y, this.z);
+    g.audio.glass();
+    g.effects.sparks(new THREE.Vector3(this.x, this.y + 0.3, this.z), 0xd8ecff, 14);
+    if (this.knockDown({ x: vx * 0.8, y: 2.2 + k * 0.05, z: vz * 0.8 }, 4 + k * 0.1)) this.hurt(Math.min(60, (k - 12) * 2.2));
+    this.y = 0;
+    g.cam.shake = 0.6;
   }
 
   // Thrown off a two-wheeler: out of the seat and through the air, still
