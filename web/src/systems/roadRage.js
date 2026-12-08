@@ -54,7 +54,7 @@ export function rageBrain(p, dt) {
   const car = pl.vehicle;
   const goal = car ? car.doorPoint(1) : pl;
   const d = dist(p.x, p.z, goal.x, goal.z);
-  const armed = !car && g.input.aiming() && dist(p.x, p.z, pl.x, pl.z) < 25;
+  const armed = !car && g.input.aiming() && !pl.guard && dist(p.x, p.z, pl.x, pl.z) < 25;
   if (pl.dead || armed || p.health < 25 || (car && car.speed > 7) || p.rageT > 30 || d > 45) {
     calmDown(p, armed || p.health < 25);
     return;
@@ -82,8 +82,7 @@ export function rageBrain(p, dt) {
     if (rand() < 0.3) g.speech.say(p, 'rage', { cd: 3 });
   } else {
     p.rageCd = rand.range(0.8, 1.2);
-    pl.hurt(7);
-    g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
+    if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
   }
 }
 
