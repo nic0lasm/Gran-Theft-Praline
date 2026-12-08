@@ -26,6 +26,7 @@ BODY_MAT.customProgramCacheKey = () => 'human-rough';
 // Roughness by colour while a person is being built (default: cloth).
 let ROUGH = new Map();
 
+let DELIVERY_GEO = null;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _c = new THREE.Color();
 
@@ -476,6 +477,20 @@ export class Humanoid {
   dispose() {
     releaseAvatar(this);
     this.root.traverse((m) => { if (m.isMesh && m.geometry !== GUN_GEO && !m.userData.shared) m.geometry.dispose(); });
+  }
+
+  // A food-delivery rider's insulated box on the back (no brand).
+  setDeliveryBag(color) {
+    if (!this.delivery) {
+      const g = DELIVERY_GEO || (DELIVERY_GEO = (() => { const b = new THREE.BoxGeometry(0.4, 0.42, 0.27); b.userData.shared = true; return b; })());
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+      m.userData.shared = true;
+      m.castShadow = true;
+      m.position.set(0, 0.36, -0.26);
+      this.torso.add(m);
+      this.delivery = m;
+    }
+    this.delivery.visible = true;
   }
 
   // Umbrella held in the left hand, canopy kept level over the head.

@@ -303,6 +303,22 @@ export class Driver {
             this.hornCd = rand.range(3, 6);
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
           }
+          // The light is green and the one in front does not move: a toot.
+          // A cyclist rings at someone walking in the road.
+          const dp = dist(v.x, v.z, game.player.x, game.player.z);
+          if (blocker.ai && red === Infinity && v.speed < 0.5 && blocker.speed < 0.3 && !game.traffic.stuckAhead(blocker) && !(blocker.ai.redT > 0) && !v.def.cycle && !v.def.bus) {
+            this.queueT = (this.queueT || 0) + dt;
+            if (this.queueT > 3 && this.hornCd <= 0 && dp < 45) {
+              this.hornCd = rand.range(5, 9); this.queueT = 0;
+              const k = 0.08 * (1 - dp / 45), f = v.def.van ? 0.8 : 1;
+              game.audio.tone(392 * f, 0.18, k, 'square'); game.audio.tone(330 * f, 0.18, k * 0.75, 'square');
+            }
+          } else this.queueT = 0;
+          if (v.def.cycle && blocker.halfL === undefined && blocker !== game.player && blockD < 7 && this.hornCd <= 0 && dp < 30) {
+            this.hornCd = rand.range(4, 7);
+            const k = 0.05 * (1 - dp / 30);
+            for (const t of [0, 0.16]) game.audio.tone(2350, 0.4, k, 'sine', t);
+          }
         }
         // Something stopped for good ahead (an abandoned or wrecked car, a
         // driver held up, a bus at its stop): after a moment, round it on
@@ -454,6 +470,8 @@ export class TrafficSystem {
     const driver = new Ped(g, v.x, v.z);
     driver.inVehicle = v;
     v.driver = driver;
+    // A third of the town bikes are food deliveries, in a hurry.
+    if (kind === 'velo' && rand() < 0.35) { driver.h.setDeliveryBag(rand.pick([0x1f2326, 0x2f6b3a, 0xd9661f, 0x3a3f8f, 0x8a1c1c])); v.ai.cruise = rand.range(5.6, 7); }
     driver.sync();
     g.peds.list.push(driver);
     g.addVehicle(v);
