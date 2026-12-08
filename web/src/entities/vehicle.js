@@ -400,7 +400,8 @@ export class Vehicle {
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
     h.grip = null;
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
-    if (idx === 0 && this.steerWheel && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
+    // (only where it shows: the realistic body near the camera)
+    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
   }
 
   // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and
