@@ -963,11 +963,19 @@ export class InteriorSystem {
   // Distance from a pavement point to the visible facade behind it (rays at
   // three heights across the width): nearest and farthest surface.
   facadeDistance(x, z, nx, nz, half) {
-    const targets = this.nearFacade(x, z);
     const rc = new THREE.Raycaster();
     rc.far = 5;
     // Rays start a metre out in the street, in case the wall steps forward.
     const o = new THREE.Vector3(), d = new THREE.Vector3(-nx, 0, -nz);
+    // (only what the nine rays' box meets: the same hits, far fewer tests)
+    const box = new THREE.Box3();
+    for (const s of [-half, half]) {
+      for (const y of [0.8, 3.4]) {
+        o.set(x + nx - nz * s, y, z + nz + nx * s);
+        box.expandByPoint(o).expandByPoint(o.addScaledVector(d, rc.far));
+      }
+    }
+    const targets = this.raysNear(this.nearFacade(x, z), box.expandByScalar(0.01));
     let min = Infinity, max = 0, hits = 0;
     for (const s of [-half, 0, half]) {
       for (const y of [0.8, 2.0, 3.4]) {
@@ -977,6 +985,38 @@ export class InteriorSystem {
       }
     }
     return hits ? { min, max: Math.min(max, min + 0.8), spread: max - min, hits } : null;
+  }
+
+  // Of the targets round a point, those a box meets: small meshes by their
+  // world box, the cut-out triangles of the big ones (world space) one by one.
+  raysNear(targets, box) {
+    const out = [], bb = new THREE.Box3();
+    for (const m of targets) {
+      if (m.isInstancedMesh) { out.push(m); continue; }
+      const P = this.facadeCuts.get(m);
+      if (!P) {
+        let wb = this.facadeBoxes.get(m);
+        if (!wb) {
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          this.facadeBoxes.set(m, (wb = bb.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).clone()));
+        }
+        if (wb.intersectsBox(box)) out.push(m);
+        continue;
+      }
+      const keep = [];
+      const x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y, z0 = box.min.z, z1 = box.max.z;
+      for (let o = 0; o < P.length; o += 9) {
+        if (Math.max(P[o], P[o + 3], P[o + 6]) < x0 || Math.min(P[o], P[o + 3], P[o + 6]) > x1) continue;
+        if (Math.max(P[o + 2], P[o + 5], P[o + 8]) < z0 || Math.min(P[o + 2], P[o + 5], P[o + 8]) > z1) continue;
+        if (Math.max(P[o + 1], P[o + 4], P[o + 7]) < y0 || Math.min(P[o + 1], P[o + 4], P[o + 7]) > y1) continue;
+        for (let k = 0; k < 9; k++) keep.push(P[o + k]);
+      }
+      if (!keep.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+      out.push(new THREE.Mesh(g, m.material));
+    }
+    return out;
   }
 
   // Everything solid in the city around (x, z): small meshes as they are,
@@ -989,6 +1029,8 @@ export class InteriorSystem {
       this.game.scene.traverse((o) => { if (o.isMesh && !o.isSprite && o.material && !o.material.transparent) this.facadeMeshes.push(o); });
       this.facadeCache = new Map();
       this.facadeTris = new Map();
+      this.facadeCuts = new WeakMap(); // (cut-out mesh -> its world triangles)
+      this.facadeBoxes = new WeakMap();
       this.facadeMat = new THREE.MeshBasicMaterial();
     }
     const key = `${Math.round(x / 8)},${Math.round(z / 8)}`;
@@ -1012,11 +1054,21 @@ export class InteriorSystem {
       let T = this.facadeTris.get(m);
       if (!T) {
         const P = new Float32Array(n * 9), cells = new Map(), C = 32;
+        // (plain float positions read straight from the array, with
+        // Vector3.applyMatrix4's own arithmetic)
+        const raw = pos.isBufferAttribute && !pos.normalized && pos.itemSize === 3 ? pos.array : null;
+        const I = idx && idx.isBufferAttribute ? idx.array : null, e = m.matrixWorld.elements;
+        const put = (v, i, o) => {
+          if (!raw) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).toArray(P, o); return; }
+          const x = raw[i * 3], y = raw[i * 3 + 1], z = raw[i * 3 + 2];
+          const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+          P[o] = v.x = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+          P[o + 1] = v.y = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+          P[o + 2] = v.z = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+        };
         for (let t = 0; t < n; t++) {
-          const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-          a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld).toArray(P, t * 9);
-          b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld).toArray(P, t * 9 + 3);
-          c.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld).toArray(P, t * 9 + 6);
+          const i0 = idx ? (I ? I[t * 3] : idx.getX(t * 3)) : t * 3, i1 = idx ? (I ? I[t * 3 + 1] : idx.getX(t * 3 + 1)) : t * 3 + 1, i2 = idx ? (I ? I[t * 3 + 2] : idx.getX(t * 3 + 2)) : t * 3 + 2;
+          put(a, i0, t * 9); put(b, i1, t * 9 + 3); put(c, i2, t * 9 + 6);
           const i0x = Math.floor(Math.min(a.x, b.x, c.x) / C), i1x = Math.floor(Math.max(a.x, b.x, c.x) / C);
           const j0 = Math.floor(Math.min(a.z, b.z, c.z) / C), j1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
           if ((i1x - i0x + 1) * (j1 - j0 + 1) > 64) { (cells.get('big') || cells.set('big', []).get('big')).push(t); continue; }
@@ -1046,8 +1098,11 @@ export class InteriorSystem {
       }
       if (!keep.length) continue;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
-      out.push(new THREE.Mesh(g, m.material.side === THREE.DoubleSide ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }) : this.facadeMat));
+      const kept = new THREE.Float32BufferAttribute(keep, 3);
+      g.setAttribute('position', kept);
+      const cut = new THREE.Mesh(g, m.material.side === THREE.DoubleSide ? new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }) : this.facadeMat);
+      this.facadeCuts.set(cut, kept.array);
+      out.push(cut);
     }
     this.facadeCache.set(key, out);
     return out;
