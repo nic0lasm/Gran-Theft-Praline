@@ -64,6 +64,26 @@ export class Player {
     this.game.weapons.reloadT = 0;
   }
 
+  // A punch or a club thrown at him: the guard, facing it, takes most of
+  // it, staggers the attacker and opens a counter (the next blow floors).
+  takeBlow(amount, from) {
+    const g = this.game;
+    if (this.guard && from && !this.vehicle) {
+      const a = Math.atan2(from.x - this.x, from.z - this.z);
+      if (Math.abs(wrapAngle(a - this.heading)) < 1.2) {
+        this.hurt(amount * 0.2);
+        from.stunT = 0.7;
+        g.audio.punch(); g.audio.noiseBurst(0.05, 1800, 0.2);
+        g.weapons.combo = 2; g.weapons.comboT = g.time;
+        this.h.flinch(Math.sin(a + Math.PI), Math.cos(a + Math.PI), 0.3, 'chest', this.heading);
+        return false;
+      }
+    }
+    this.hitDir = { x: this.x - from.x, z: this.z - from.z };
+    this.hurt(amount);
+    return true;
+  }
+
   hurt(amount) {
     if (this.dead || this.game.god) return;
     if (this.armor > 0) {
@@ -653,6 +673,14 @@ export class Player {
     }
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
+    // Right button with fists or a club: the guard, turned to whoever is
+    // squaring up close by.
+    this.guard = input.aiming() && WEAPONS[this.weapon].melee && !this.busy;
+    if (this.guard) {
+      let foe = null, fd = 3.5;
+      for (const p of g.peds.list) { if (p.dead || p.inVehicle || !(p.brain || p.state === 'chase')) continue; const d = dist(p.x, p.z, this.x, this.z); if (d < fd) { fd = d; foe = p; } }
+      if (foe) this.heading = dampAngle(this.heading, Math.atan2(foe.x - this.x, foe.z - this.z), 10, dt);
+    }
     const photo = g.phone && g.phone.camera ? g.phone : null; // phone camera in hand
     const camYaw = g.cam.yaw;
     // In cover the cover system moves the player (slide, stand up, lean out).
@@ -734,12 +762,17 @@ export class Player {
     // Interactions.
     const v = g.interior ? null : this.nearestVehicle();
     const tr = g.interior ? null : this.nearTraboule();
+    const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
     if (input.hit('KeyF') || input.hit('Enter')) {
-      if (v) this.boardVehicle(v);
+      if (cab) g.taxi.ride();
+      else if (v) this.boardVehicle(v);
+    } else if (input.hit('KeyH') && !g.interior && !this.dead) {
+      g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
     }
-    if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
+    if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
+    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
     else if (tr) g.hud.help('E : prendre la traboule');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
@@ -748,6 +781,7 @@ export class Player {
     this.h.setGun(w.gun || 'pistol');
     if (inCover) anim = this.crouch ? 'cover' : 'idle';
     if (aiming) anim = 'aim';
+    if (this.guard) anim = 'guard';
     // Reloading: the gun comes down, the left hand fetches a magazine.
     const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
     if (rl >= 0) anim = 'reload';

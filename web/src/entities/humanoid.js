@@ -131,6 +131,9 @@ function mesh(parts) {
   m.castShadow = true;
   m.receiveShadow = true;
   m.userData.procBody = true;
+  // (one shape per passer-by, built and dropped as the crowd moves: not
+  // worth simplifying for the far view, see render/batchLod.js)
+  m.geometry.userData.noLod = true;
   for (const p of parts) p && p.dispose();
   return m;
 }
@@ -530,6 +533,12 @@ export class Humanoid {
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
+    else if (state === 'guard') {
+      // Fists up before the face, elbows in, chin down.
+      al = -1.0; ar = -1.0; el = er = -2.05; alz = 0.6; arz = -0.6;
+      this.head.rotation.x = 0.12;
+      this.legL.rotation.x += -0.15; this.legR.rotation.x += 0.12; this.kneeL.rotation.x += 0.15; this.kneeR.rotation.x += 0.15;
+    }
     else if (state === 'reload') {
       // Gun held low in front, the left hand down to the belt for a fresh
       // magazine, up into the grip, a slap; eyes on the gun.

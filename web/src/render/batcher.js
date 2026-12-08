@@ -23,6 +23,7 @@
 
 import * as THREE from 'three';
 import { fastCulling } from './batchCull.js';
+import { lodRoom } from './batchLod.js';
 
 const SCAN_EVERY = 20; // frames between two scans of the scene
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
@@ -132,7 +133,9 @@ class Batch {
       this.mesh.setGeometryAt(f.id, geo);
       rec = { id: f.id, reserved: f.reserved, reservedIdx: f.reservedIdx };
     } else {
-      const reserved = bucket(n), reservedIdx = ni ? bucket(ni) : 0;
+      // (with room for its simplified versions after it, batchLod.js)
+      const [rn, rni] = lodRoom(n, ni);
+      const reserved = bucket(rn), reservedIdx = ni ? bucket(rni) : 0;
       this.grow(reserved, reservedIdx);
       const id = this.mesh.addGeometry(geo, reserved, ni ? reservedIdx : -1);
       this.used += reserved; this.usedIdx += reservedIdx;

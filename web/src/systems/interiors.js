@@ -1495,7 +1495,7 @@ export class InteriorSystem {
               p.speed = 0;
               p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 12, dt);
               n.punchCd = (n.punchCd || 0) - dt;
-              if (n.punchCd <= 0 && !pl.dead) { n.punchCd = 0.9; p.punchT = 0.3; pl.hurt(9); g.audio.punch(); g.cam.shake = 0.15; }
+              if (n.punchCd <= 0 && !pl.dead) { n.punchCd = 0.9; p.punchT = 0.3; if (pl.takeBlow(9, p)) { g.audio.punch(); g.cam.shake = 0.15; } }
               anim = 'punch';
             }
           }
