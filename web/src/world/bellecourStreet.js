@@ -49,6 +49,19 @@ export function planVelov(world, at, stations = [], clear = () => false) {
 // along the pavement, the stop's name, the game's time and the waits of
 // the lines the game's buses run, repainted each game minute, glowing by
 // day and by night. One mesh, one material.
+// The dark lines between the LEDs of an information board's display.
+let LED_GRID = null;
+function ledGrid(W, H) {
+  if (LED_GRID) return LED_GRID;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(0,0,0,0.5)';
+  for (let yy = 0; yy < H; yy += 4) c.fillRect(0, yy, W, 1);
+  for (let xx = 0; xx < W; xx += 4) c.fillRect(xx, 0, 1, H);
+  return (LED_GRID = cv);
+}
+
 export function buildBoard(world, x, z, ry, name = 'Bellecour') {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
@@ -78,10 +91,8 @@ export function buildBoard(world, x, z, ry, name = 'Bellecour') {
       c.textAlign = 'left'; c.fillText(no, 14, y); c.fillText(dest, 86, y, 300);
       c.textAlign = 'right'; c.fillText(`${wait} min`, W - 14, y);
     });
-    // The LEDs' dots.
-    c.fillStyle = 'rgba(0,0,0,0.5)';
-    for (let yy = 0; yy < DH; yy += 4) c.fillRect(0, yy, W, 1);
-    for (let xx = 0; xx < W; xx += 4) c.fillRect(xx, 0, 1, DH);
+    // The LEDs' dots (one grid drawn once for every board).
+    c.drawImage(ledGrid(W, DH), 0, 0);
     e2.drawImage(cv, 0, 0, W, DH, 0, 0, W, DH);
   };
   // The housing's grey and the post's darker grey below the display.
@@ -122,12 +133,18 @@ export function buildBoard(world, x, z, ry, name = 'Bellecour') {
   group.add(mesh);
   world.scene.add(group);
   let last = -1;
+  const wp = new THREE.Vector3();
   return {
     group,
-    update() {
+    // (repainted each game minute, only where it can be read)
+    update(dt, time, night, cam) {
       const t = world.sky ? world.sky.time : 12;
       const m = Math.floor(t * 60);
       if (m === last) return;
+      if (cam) {
+        group.getWorldPosition(wp);
+        if (wp.distanceToSquared(cam.position) > 70 * 70) return;
+      }
       last = m;
       paint(t);
       tex.needsUpdate = glow.needsUpdate = true;
