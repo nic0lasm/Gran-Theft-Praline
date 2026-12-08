@@ -41,6 +41,7 @@ export const LINES = {
   cuffs: ['Les mains sur la tête ! Doucement…', 'Vous êtes en état d’arrestation.', 'À genoux. Voilà, comme ça.', 'C’est fini, mon gars.'],
   copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Je le contourne par la droite !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
+  fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],
   film: ['Oh la vache !', 'Je filme, je filme !', 'Ça va finir sur les réseaux…', 'T’as vu ça ?!', 'Mais il est malade !'],
   gunSeen: ['Il est armé !', 'Attention, il a une arme !', 'Oh non… il a un flingue.', 'On s’en va, vite !', 'Range ça, t’es fou ?'],
   hurt: ['Aidez-moi…', 'J’ai mal…', 'Appelez une ambulance !', 'Je saigne…', 'Pitié… aidez-moi…'],

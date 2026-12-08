@@ -379,7 +379,7 @@ export class WeaponSystem {
     const finisher = this.combo >= 3;
     if (finisher) this.combo = 0;
     // A fight in the street draws a few onlookers, phones out.
-    if (!g.interior) g.peds.spectate(target.x, target.z, 20, 2, 3);
+    if (!g.interior) g.peds.spectate(target.x, target.z, 24, w.id === 'fists' ? 4 : 2, 3, w.id === 'fists');
     g.audio.punch();
     if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
     // Where it lands: jabs to the head, a bat to the body, low kicks aside.

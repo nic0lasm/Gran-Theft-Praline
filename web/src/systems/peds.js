@@ -872,8 +872,23 @@ export class Ped {
         this.speed = 0;
         this.anim = 'photo';
         const F = this.filmAt;
+        if (F && this.ring) {
+          // Round a fight: to a place in the ring first, then filming or
+          // shouting at it.
+          const R = this.ring, sx = F.x + Math.sin(R.a) * R.r, sz = F.z + Math.cos(R.a) * R.r;
+          if (dist(this.x, this.z, sx, sz) > 0.7 && !g.grid.blocked(sx, sz)) {
+            this.speed = this.walkSpeed || 1.3; this.anim = 'walk';
+            this.heading = dampAngle(this.heading, Math.atan2(sx - this.x, sz - this.z), 6, dt);
+            if (!this.move(dt, true)) R.a += dt * 0.8; // (round whatever is in the way)
+            break;
+          }
+          if (R.cheer) {
+            this.anim = 'talk';
+            if (rand() < dt * 0.3 && g.speech) g.speech.say(this, 'fightCheer', { cd: 3 });
+          }
+        }
         if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
-        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.timer = rand.range(2, 5); }
         break;
       }
       case 'choked': {
@@ -1153,8 +1168,16 @@ export class PedSystem {
   // Witnesses: civilians who see a crime call the police after a delay.
   // Something to see (a crash, a wreck burning, someone run over): a few
   // people nearby stop and film it on their phone.
-  spectate(x, z, r = 35, n = 3, minD = 6) {
+  spectate(x, z, r = 35, n = 3, minD = 6, ring = false) {
     const g = this.game;
+    if (ring) {
+      // Those already round this fight follow it as it moves, and stay on.
+      for (const p of this.list) {
+        if (p.state !== 'film' || !p.ring || !p.filmAt || p.dead) continue;
+        if (dist(p.filmAt.x, p.filmAt.z, x, z) > 8) continue;
+        p.filmAt.x = x; p.filmAt.z = z; p.timer = Math.max(p.timer, 7);
+      }
+    }
     if ((this.specT || 0) > g.time) return;
     this.specT = g.time + 1.5;
     let took = 0;
@@ -1167,12 +1190,14 @@ export class PedSystem {
       if (!g.grid.lineOfSight(p.x, p.z, x, z)) continue;
       p.releaseActivity();
       p.state = 'film'; p.filmAt = { x, z }; p.timer = rand.range(6, 14);
-      if (took === 0 && g.speech) g.speech.say(p, 'film', { cd: 5, gap: 0.3 });
+      // A fistfight: a loose ring round it, some filming, some egging on.
+      p.ring = ring ? { a: Math.atan2(p.x - x, p.z - z) + rand.range(-0.5, 0.5), r: rand.range(3.4, 5), cheer: rand() < 0.5 } : null;
+      if (took === 0 && g.speech) g.speech.say(p, ring ? 'fightCheer' : 'film', { cd: 5, gap: 0.3 });
       took++;
     }
   }
 
-  witness(severity, x, z) {
+  witness(severity, x, z, brawl = false) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
@@ -1180,8 +1205,8 @@ export class PedSystem {
       const d = dist(p.x, p.z, x, z);
       if (d > 40) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
-      // Everyone nearby panics.
-      if (CALM.has(p.state)) {
+      // Everyone nearby panics (a fistfight draws them in instead: spectate).
+      if (CALM.has(p.state) && !brawl) {
         p.releaseActivity();
         if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);

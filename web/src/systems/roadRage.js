@@ -87,6 +87,7 @@ export function rageBrain(p, dt) {
     p.rageCd = rand.range(0.8, 1.2);
     p.swungAt = true; // (hitting back is self-defence now)
     if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
+    if (!g.interior) g.peds.spectate((p.x + pl.x) / 2, (p.z + pl.z) / 2, 24, 4, 3, true);
   }
 }
 

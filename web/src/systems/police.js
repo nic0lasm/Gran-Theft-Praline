@@ -143,7 +143,9 @@ export class PoliceSystem {
   crime(severity, x, z, kind = '') {
     const g = this.game;
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
-    g.traffic.panic(x, z, 35);
+    // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
+    const brawl = kind === 'assault' && g.player.weapon === 'fists';
+    if (!brawl) g.traffic.panic(x, z, 35);
     if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : 30);
     if (kind === 'shot') {
       // Gunfire alone: panic around, a witness may call it in.
@@ -159,7 +161,7 @@ export class PoliceSystem {
       this.lastSeen = { x, z };
       this.evade = 0;
     } else if (kind !== 'shot') {
-      g.peds.witness(target, x, z);
+      g.peds.witness(target, x, z, brawl);
     }
   }
 
