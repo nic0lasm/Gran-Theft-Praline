@@ -22,6 +22,7 @@ import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
 import { AVATAR_WARM } from '../entities/avatar.js';
 import { Humanoid, randomOutfit } from '../entities/humanoid.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
+import { buildHeli } from '../entities/heliModel.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -150,6 +151,8 @@ export class Warmup {
     // (and a passer-by, whose body goes into a batch of its own)
     // (wearing a rider's helmet: its shell and visor; and a balaclava)
     try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); hm.setMask(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
+    // (and the helicopters, police and television: same materials)
+    try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;

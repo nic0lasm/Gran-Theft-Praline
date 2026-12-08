@@ -397,6 +397,7 @@ export class Hud {
     // (witnesses on the phone to the police)
     for (const p of g.peds.callers || []) if (p.state === 'phone') dot(p.x, p.z, 3.5, flash ? '#ffffff' : '#ff8a1a', '#000');
     if (g.police.heli) dot(g.police.heli.x, g.police.heli.z, 5, '#ffffff', '#3060ff');
+    if (g.news && g.news.heli) dot(g.news.heli.x, g.news.heli.z, 4, '#ffffff', '#d02020');
     if (g.encounters) g.encounters.drawMinimap(dot, flash);
     ctx.restore();
     // Waypoint and objective blips, clamped to the edge.
