@@ -114,6 +114,9 @@ export function buildStreetFurniture(world) {
     return true;
   };
   const solids = new Set();
+  // Cells of low furniture the player can vault (benches, blocks, bins, hydrants).
+  const lowCells = g.low || (g.low = new Set());
+  const low = (x, z) => { if (g.type(x, z) === T.OBST) lowCells.add(key(g.ix(x), g.iz(z))); };
   const take = (x, z, r = 0, solid = false) => {
     const i0 = g.ix(x), j0 = g.iz(z), R = Math.ceil(r);
     for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) taken.add(key(i, j));
@@ -134,7 +137,7 @@ export function buildStreetFurniture(world) {
   const across = (ry) => [Math.cos(ry), -Math.sin(ry)];
   const put = {
     bollard: (x, z, ry) => { add(L.bollard, x, z, ry); take(x, z); },
-    bin: (x, z, ry) => { add(L.bin, x, z, ry); take(x, z, 1, true); },
+    bin: (x, z, ry) => { add(L.bin, x, z, ry); take(x, z, 1, true); low(x, z); },
     meter: (x, z, ry) => { add(L.meter, x, z, ry); take(x, z, 1, true); },
     rack: (x, z, ry, n = 5) => {
       // A row of bike hoops across the curb line, some bikes.
@@ -163,7 +166,7 @@ export function buildStreetFurniture(world) {
     column: (x, z) => { add(L.column, x, z, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
     silo: (x, z) => { add(L.silo, x, z, rng() * 6.28); take(x, z, 0, true); },
     sign: (x, z, ry, kind = rng() < 0.7 ? 0 : 1) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
-    bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); },
+    bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); low(x, z); },
     signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
     // A bus shelter, its open side to the road; a stop's pole alone; a taxi
@@ -171,10 +174,10 @@ export function buildStreetFurniture(world) {
     shelter: (x, z, ry) => { add(L.shelter, x, z, ry, { cx: x + Math.sin(ry) * 1.4, cz: z + Math.cos(ry) * 1.4, poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
     stop: (x, z, ry) => { add(L.stop, x, z, ry); take(x, z, 1, true); },
     taxi: (x, z, ry) => { add(L.taxi, x, z, ry); take(x, z, 1, true); },
-    hydrant: (x, z, ry) => { add(L.hydrant, x, z, ry); take(x, z, 0, true); },
+    hydrant: (x, z, ry) => { add(L.hydrant, x, z, ry); take(x, z, 0, true); low(x, z); },
     cabinet: (x, z, ry) => { add(L.cabinet, x, z, ry); take(x, z, 1, true); },
     books: (x, z, ry) => { add(L.books, x, z, ry); take(x, z, 1, true); },
-    block: (x, z, ry, concrete = false) => { add(L.block, x, z, ry, { concrete }); take(x, z, 1, true); },
+    block: (x, z, ry, concrete = false) => { add(L.block, x, z, ry, { concrete }); take(x, z, 1, true); low(x, z); },
     fountain: (x, z, ry) => { add(L.fountain, x, z, ry); take(x, z, 1, true); },
     // A video surveillance camera: on the wall of a building (wallY, its
     // height there, facing ry), clamped to its lamp post under the lantern

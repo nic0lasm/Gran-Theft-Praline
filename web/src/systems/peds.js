@@ -1175,7 +1175,7 @@ export class PedSystem {
         if ((dx * cfx + dz * cfz) < 0.45 * Math.hypot(dx, dz)) tooFar = true;
         else if (los > 0) { los--; tooFar = !g.grid.lineOfSight(cam.x, cam.z, p.x, p.z); }
       }
-      const oldBody = p.dead && p.deadTime > 40 && d > 30;
+      const oldBody = p.dead && p.deadTime > 40 && d > 30 && !p.rescue;
       if (tooFar || oldBody) { p.remove(); this.list.splice(i, 1); continue; }
       if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
       p.update(dt);

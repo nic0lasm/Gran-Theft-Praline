@@ -14,6 +14,8 @@ export const VEHICLE_TYPES = {
   utilitaire: { name: 'Utilitaire', len: 5.1, wid: 2.0, hgt: 2.3, maxSpeed: 33, accel: 7, grip: 7, steer: 0.5, health: 1300, cabin: [0.8, 0.0], van: true },
   police: { name: 'Police', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 52, accel: 12.5, grip: 9.5, steer: 0.58, health: 1200, cabin: [0.5, 0.05], police: true, profile: 'sedan' },
   taxi: { name: 'Taxi', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 44, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], taxi: true, profile: 'sedan' },
+  ambulance: { name: 'Ambulance du SAMU', len: 5.1, wid: 2.0, hgt: 2.4, maxSpeed: 40, accel: 8, grip: 7.5, steer: 0.5, health: 1300, cabin: [0.8, 0.0], van: true, ambulance: true },
+  pompiers: { name: 'Fourgon des pompiers', len: 5.4, wid: 2.1, hgt: 2.5, maxSpeed: 38, accel: 7.5, grip: 7.5, steer: 0.48, health: 1600, cabin: [0.8, 0.0], van: true, fire: true },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
@@ -421,7 +423,7 @@ export class Vehicle {
       this.lightA.emissiveIntensity = on ? (ph ? 4 : 0.1) : 0.15;
       this.lightB.emissiveIntensity = on ? (ph ? 0.1 : 4) : 0.15;
       this.lightA.emissive.setHex(0x2050ff);
-      this.lightB.emissive.setHex(on ? 0xff2030 : 0x2050ff);
+      this.lightB.emissive.setHex(on && this.def.police ? 0xff2030 : 0x2050ff);
     }
     this.sync();
     // Suspension: the body pitches under braking and acceleration, rolls in
@@ -458,9 +460,15 @@ export class Vehicle {
         this.chassis.position.y = Math.sin(time * 37 + this.id) * vib;
       } else {
         this.chassis.rotation.x = this.pitch;
-        this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
+        // A two-wheeler leans into the turn, the way the forces balance
+        // (tan lean = lateral acceleration / g), a little less at walking pace.
+        if (this.def.bike) {
+          const want = Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
+        }
+        this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
-        if (this.def.bike && !this.q) this.mesh.rotation.z = this.chassis.rotation.z;
+        if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
       }
     }
   }

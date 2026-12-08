@@ -113,6 +113,63 @@ export class Player {
     return new THREE.Vector3(this.x + fx * 0.75 + rx * 0.3, this.y + 1.45, this.z + fz * 0.75 + rz * 0.3);
   }
 
+  // Space while running at a bench, a bin, a concrete block or a parked
+  // car's bonnet: over it in one move (a hand on it, legs swung across).
+  tryVault() {
+    const g = this.game, grid = g.grid;
+    if (g.interior || this.speed < 1.5 || this.props) return false;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    let over = null, top = 0;
+    // A low piece of furniture right ahead.
+    for (let s = 0.5; s <= 1.3 && !over; s += 0.2) {
+      const x = this.x + fx * s, z = this.z + fz * s;
+      if (grid.type(x, z) !== T.OBST) continue;
+      if (!grid.low || !grid.low.has(grid.iz(z) * grid.w + grid.ix(x))) return false; // a trunk, a pedestal
+      over = { x, z }; top = 0.75;
+    }
+    // A standing car or scooter, across its width.
+    if (!over) for (const v of g.vehicles) {
+      if (v.isBoat || v.speed > 1 || v.def.hgt > 1.65 || v.def.bus || Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
+      if (![0.6, 1.0, 1.4].some((s) => v.contains(this.x + fx * s, this.z + fz * s, 0.05))) continue;
+      over = { x: v.x, z: v.z, v }; top = v.def.bike ? 0.85 : v.def.hgt * 0.66;
+      break;
+    }
+    if (!over) return false;
+    // Land on the far side, on free ground.
+    let land = null;
+    for (const d of [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]) {
+      const x = this.x + fx * d, z = this.z + fz * d;
+      if (Grid.blocks(grid.type(x, z)) || Grid.blocks(grid.type(x - fx * 0.45, z - fz * 0.45)) || Grid.blocks(grid.type(x + fx * 0.3, z + fz * 0.3))) continue;
+      if (over.v && over.v.contains(x, z, this.radius + 0.1)) continue;
+      if (g.vehicles.some((o) => o !== over.v && Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && o.contains(x, z, this.radius))) continue;
+      land = { x, z }; break;
+    }
+    if (!land) return false;
+    const d = Math.hypot(land.x - this.x, land.z - this.z);
+    this.vault = { t: 0, dur: clamp(d / Math.max(4, this.speed) + 0.18, 0.4, 0.75), x0: this.x, z0: this.z, x1: land.x, z1: land.z, top: top + 0.25, speed: this.speed, car: over.v || null };
+    if (over.v && !over.v.def.bike) g.audio.tone(140, 0.08, 0.05, 'triangle'); // a hand slapped on the metal
+    return true;
+  }
+
+  updateVault(dt) {
+    const V = this.vault;
+    V.t += dt;
+    const k = Math.min(1, V.t / V.dur), e = k * k * (3 - 2 * k);
+    this.x = V.x0 + (V.x1 - V.x0) * e;
+    this.z = V.z0 + (V.z1 - V.z0) * e;
+    this.y = Math.sin(Math.PI * Math.min(1, k * 1.1)) * V.top;
+    this.h.gun.visible = false;
+    this.h.animate(dt, V.speed, 'vault', k);
+    this.h.root.position.set(this.x, this.y, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (k < 1) return;
+    // Down on the other side, still running.
+    this.vault = null; this.y = 0; this.vy = 0;
+    this.speed = V.speed * 0.85;
+    this.vx = Math.sin(this.heading) * this.speed; this.vz = Math.cos(this.heading) * this.speed;
+    this.h.land = { t: 0, k: 0.45 };
+  }
+
   // Circle vs grid cells and vehicles.
   collide() {
     const g = this.game.grid, r = this.radius;
@@ -671,6 +728,7 @@ export class Player {
       leanPose(this.h.root, this.heading, null);
       return;
     }
+    if (this.vault) { this.updateVault(dt); return; }
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
     // Right button with fists or a club: the guard, turned to whoever is
@@ -715,6 +773,7 @@ export class Player {
     if (input.hit('Space') && this.y <= 0.001) {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
       if (dv && !dv.blocked) { g.river.startDive(this, dv); return; }
+      if (this.tryVault()) return;
       this.vy = 5.2;
     }
     this.vy -= 15 * dt;
