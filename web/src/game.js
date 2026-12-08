@@ -122,6 +122,7 @@ export class Game {
       this.effects.windowShatter(v, x, y, z, ox, oz);
       this.audio.glass();
     };
+    DENTS.bag = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 40) { this.audio.noiseBurst(0.09, 600, 0.45); this.audio.noiseBurst(0.5, 2200, 0.08, 0.6, 'highpass'); } };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
