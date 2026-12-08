@@ -126,6 +126,17 @@ the lane blocks the car pictures had already painted (quai Romain Rolland, quai 
 Max, the cathedral) with both the car and the walking pictures (`WALK_MIX=1`, walk/README): 8 of 15 came
 out better and replace their `lyon-8` model, the other 7 keep it.
 
+**The Croix-Rousse slopes** (blocks `pentes-NNN`, drawn at their real height less the relief's lift,
+`web/src/world/relief.js`). The car pictures alone register badly on streets that climb 5 to 15 %:
+`lyon-12` kept 150 of their fronts and turned down 205. `lyon-13` registers the car pictures and the
+pictures taken on foot up the montées (Grande Côte, Tables Claudiennes, Annonciade...) together, in one
+structure-from-motion survey (`walk/`, its README), and paints with both (`WALK_MIX=1`); a block whose
+sharp walls come out shorter than in `lyon-12` keeps its `lyon-12` model. These blocks are cut level at
+the top of the game's ground floor at their lowest street, while the game's ground floor climbs with
+the street: `fronts.py` starts each column of a front on a block over the relief at the top of the
+game's ground floor in front of it (`relief.json`, 0.3 m under it), so the front fills the gap the cut
+left instead of floating up to 4 m over the game's floor with the sky under it.
+
 **Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
 the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand
 out over the street: from below they hang as dark torn steps against the sky. `eaves.mjs` drops, from

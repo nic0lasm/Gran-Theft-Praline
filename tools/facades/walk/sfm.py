@@ -62,6 +62,10 @@ if stage in ('all', 'map'):
         # (PRIORS=1: the positions held near their GPS, by their own covariance; see fix_priors)
         o.use_prior_position = os.environ.get('PRIORS') == '1'
         o.use_robust_loss_on_prior_position = True
+        # (SUBSET=<json list of names>: map only these pictures of a shared database, one district of a
+        # survey too large to map at once; see the README, the Croix-Rousse slopes)
+        if os.environ.get('SUBSET'):
+            o.image_names = json.load(open(os.environ['SUBSET']))
         if os.environ.get('RELAX') == '1':
             # (pictures on foot every 5-9 m down narrow lanes: few matches between neighbours; register
             # with fewer inliers, from 2D-2D matches when the 3D points are too few)

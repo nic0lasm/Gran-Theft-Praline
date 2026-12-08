@@ -20,6 +20,29 @@ COARSE = 0.5  # cell of the broad relief (m)
 RELIEF = (-0.4, 0.6)  # broad relief kept, from the plane (m)
 
 
+def _slope():
+    """The game's relief (web/src/world/relief.js): its height over the level ground at a point of the game
+    frame, and what real heights lose where it rises fully (the blocks on the slopes are drawn at their
+    real height less that, unbent)."""
+    import base64, json, os
+    R = json.load(open(os.path.join(os.path.dirname(__file__), '..', '..', 'web', 'src', 'world', 'relief.json')))
+    H = np.frombuffer(base64.b64decode(R['cm']), '<u2').astype(np.float32).reshape(R['nz'], R['nx']) / 100
+
+    def at(x, z):
+        gx, gz = (np.asarray(x, np.float64) - R['x0']) / R['step'], (np.asarray(z, np.float64) - R['z0']) / R['step']
+        i, j = np.floor(gx).astype(int), np.floor(gz).astype(int)
+        inside = (i >= 0) & (j >= 0) & (i < R['nx'] - 1) & (j < R['nz'] - 1)
+        i, j = np.clip(i, 0, R['nx'] - 2), np.clip(j, 0, R['nz'] - 2)
+        fx, fz = gx - i, gz - j
+        a = H[j, i] + (H[j, i + 1] - H[j, i]) * fx
+        b = H[j + 1, i] + (H[j + 1, i + 1] - H[j + 1, i]) * fx
+        return np.where(inside, a + (b - a) * fz, 0.0)
+    return at, R['y0'] + R['w'] / 2
+
+
+SLOPE = None
+
+
 def raster(T3, vals, w, h, T, y_top):
     """Rasterises triangles given in wall coordinates T3 (n, 3, [u, y, d]) on a texel grid (row 0 at y_top),
     keeping the front-most (largest d). vals (n, 3, k): per-vertex values interpolated. -> (d, vals, tri)"""
@@ -109,6 +132,11 @@ def fronts(B, block, plan, target, walls_of_block, atlas=None):
     ground = -block['y']  # real height of the game's level ground of the block
     y_cut = ground + cut
     atlas = B.atlas if atlas is None else atlas
+    global SLOPE
+    if SLOPE is None:
+        SLOPE = _slope()
+    bx = block['box']
+    steep = float(SLOPE[0]((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)) > 0.5  # (as web/src/world/sliceBlocks.js)
     P = B.P
     U, Vv = B.UV[:, 0] * B.W, B.UV[:, 1] * B.H
     out = []
@@ -137,6 +165,14 @@ def fronts(B, block, plan, target, walls_of_block, atlas=None):
         w, h = int(np.ceil(L / target)), int(np.ceil((y_top - y_cut) / target))
         if h < 40:
             continue
+        # On the slopes the game's ground floor climbs with the street while the block is cut level:
+        # the front starts at the top of the game's ground floor in front of each column (a little
+        # under it), down into the gap the cut left or up out of the game's floor.
+        ybot = None
+        if steep:
+            ug = (np.arange(w) + 0.5) * target
+            ybot = SLOPE[0](x0 + tx * ug, z0 + tz * ug) + SLOPE[1] + cut - 0.3
+            h = int(np.ceil((y_top - min(y_cut, float(ybot.min()))) / target))
         vals = np.stack([U[I[sel]], Vv[I[sel]], np.repeat(np.abs(B.fn[sel, 1])[:, None], 3, 1)], -1)
         D, VAL, TRI = raster(T3, vals, w, h, target, y_top)
         cov = np.isfinite(D)
@@ -165,6 +201,8 @@ def fronts(B, block, plan, target, walls_of_block, atlas=None):
         top_m = np.maximum(top_m, y_cut + 2.0)
         colt = np.repeat(top_m, k)[:w]
         ok = (y_top - (rows + 0.5) * target) <= colt[None, :] + 0.25
+        if ybot is not None:
+            ok &= (y_top - (rows + 0.5) * target) >= ybot[None, :]
         # broad relief: median depth of the wall face per COARSE cell, filled, clamped, smoothed
         kc = max(1, int(round(COARSE / target)))
         hc, wc = int(np.ceil(h / kc)), int(np.ceil(w / kc))
@@ -233,12 +271,16 @@ def mesh(f, target, step=0.5):
     top = f['top']
     relief = f['relief']
     nrow = int(np.ceil(h / k)) + 1
+    # (the bottom of each column: its last texel in, the front following the street on the slopes)
+    okc = f['ok'].any(0)
+    bot = np.where(okc, h - np.argmax(f['ok'][::-1], 0), h)
     P, UV = [], []
     for c in cols:
         # the edge's eaves: the lower of the two columns of 25 cm it parts
         ta = top[min(len(top) - 1, max(0, c - 1) // ktop)]; tb = top[min(len(top) - 1, min(c, w - 1) // ktop)]
         r0 = max(0.0, (f['y_top'] - (min(ta, tb) + 0.25)) / target)
-        for r in np.linspace(r0, h, nrow):
+        r1 = float(max(bot[max(0, c - 1)], bot[min(c, w - 1)]))
+        for r in np.linspace(r0, r1, nrow):
             ri = int(np.clip(round(r), 0, h - 1)); cc = int(np.clip(c, 0, w - 1))
             off = relief[ri, cc] - f['back']
             uu = c * target

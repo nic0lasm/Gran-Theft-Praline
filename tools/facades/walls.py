@@ -7,6 +7,8 @@ import sys, os, json, numpy as np, cv2
 from blk import Block
 from register import PLAN, OFF
 from conf import wpath, DATA, SLICE as SLICE_PATH
+from fronts import _slope
+slope_at, lift = _slope()
 
 OUT = wpath('out')
 SLICE = json.load(open(SLICE_PATH))
@@ -15,6 +17,7 @@ QUAD_COVER = 0.65  # share of a missed wall's flat front (texture.py quads), the
 WALL_FILL = 0.8  # share of the wall's rectangle its photomesh fills, seen square on (holes, shards)
 FRONT_COVER = 0.55  # share of a rebuilt front (fronts.py) the pictures must cover
 TREE_SHADE = 0.3  # share of the wall's length behind street trees (bare in winter pictures: branches)
+GAP = 0.6  # how far (m) the level cut of a block on the slopes may stand over the game's ground floor (walls without a front)
 TREES = None
 
 
@@ -107,6 +110,17 @@ def main(bid):
         dd = np.abs(d + back)
         upd = ok & (dd < bestd)
         best[upd] = wi; bestd[upd] = dd[upd]
+    # On the slopes the block is cut level and the game's ground floor climbs with the street: a wall
+    # painted on the photomesh (no front of its own, fronts.py) whose cut stands over the game's floor
+    # would show the sky under it up close; it stays the game's there.
+    bx = PLAN[bid]['box']
+    steep = float(slope_at((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2)) > 0.5
+
+    def gap(x0, z0, x1, z1):
+        if not steep:
+            return 0.0
+        t = np.linspace(0, 1, 8)
+        return float((-PLAN[bid]['y'] - lift - slope_at(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)).max())
     sharp_walls, sharp_fronts = [], []
     front_of = {f['wi']: f for f in fronts}
     for wi, (name, x0, z0, x1, z1, *rest) in walls:
@@ -133,7 +147,7 @@ def main(bid):
         cover = B.area[sel & has].sum() / tot
         if os.environ.get('WALLS_DEBUG'):
             print('     fill', round(fill, 2), 'trees', round(shade, 2))
-        if cover >= WALL_COVER and fill >= WALL_FILL and shade <= TREE_SHADE:
+        if cover >= WALL_COVER and fill >= WALL_FILL and shade <= TREE_SHADE and gap(x0, z0, x1, z1) <= GAP:
             sharp_walls.append(wi)
     drop = np.zeros(len(B.I), bool)
     for j in sharp_fronts:
@@ -161,6 +175,7 @@ def main(bid):
     quads = [q['j'] for q in (json.load(open(meta_f)).get('quads', []) if os.path.exists(meta_f) else []) if q['cover'] >= QUAD_COVER]
     # (missed walls looked over and turned down: painted from grazing views, the street on them)
     quads = [j for j in quads if j not in set(json.load(open(cf)).get('reject_quads', []) if os.path.exists(cf) else [])]
+    quads = [q['j'] for q in meta.get('quads', []) if q['j'] in quads and gap(*q['wall']) <= GAP]
     # above a sharp front (mansards, dormers, set-back storeys): the photomesh stays near the camera
     for wi in sharp_walls:
         if wi not in front_of:

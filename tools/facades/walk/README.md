@@ -103,3 +103,39 @@ shorter than its `lyon-8` ones keeps its `lyon-8` model (move its `out/` and `gl
 035, 038 (the cathedral's south side), 039; 011, 051, 052, 053 had no picture left after the filters,
 029, 045, 054 came out worse.
 
+## The Croix-Rousse slopes (lyon-13)
+
+The montées of the Croix-Rousse (Grande Côte, Tables Claudiennes, Annonciade, Capucins, Pierre-Blanc,
+the passages and stairs between them) are seen by no car, and the car pictures of the streets that climb
+registered badly one by one. Here the car pictures and the walks are mapped together: 1,708 pictures
+within 22 m of the slopes' walls (the car ones every 7 m, the walks every 2.5 m), from the Panoramax
+search by tiles of the slopes' box (a search returns at most 1,000 items). Licence Ouverte walks are
+painted; the CC BY-SA ones (luppano, bpeel) only help the others register (`PAINT_LICENCES` left to
+etalab).
+
+- **One database, mapped by district.** The pictures are of mixed sizes: `PER_IMAGE` cameras. Features
+  and matches (sequential, then spatial on the GPS) for all of them at once; then the incremental
+  mapper on three overlapping districts of the same database, `SUBSET=<json list of picture names>`
+  (a model over the whole slope drifts and takes hours). Rig sigmas: Grand Lyon cars 2 m, IGN 3 m,
+  luppano 4 m, bpeel 5 m, ecartip 9 m.
+- **Kept**: the models whose wall fit after `prior_align.py` and `icp.py` is under 0.5 m median
+  (five, 0.13 to 0.20 m): 1,472 poses.
+- **Height.** `aligncheck.py` found the painted fronts 0.4 to 0.5 m low: `export.py` with `LIFT=0.45
+  HTOL=1.0`. Its shift along the wall is no judge here (a soft photomesh at the foot of the walls, bays
+  repeating every 2 m): every sharp front was looked at in contact sheets instead, about 60 % turned
+  down (arcs where a picture's coverage ends on a wall seen at a grazing angle in a narrow street,
+  smears, the street painted on a wall, ghosts).
+
+```sh
+SIGMA_grandlyon=2 SIGMA_ign=3 SIGMA_luppano=4 SIGMA_bpeel=5 SIGMA_ecartip=9 MAXSZ=4096 NFEAT=10000 python3 sfm.py pentes feat
+python3 sfm.py pentes match                                   # sequential, then NEIGH=20 MAXD=25 spatial
+SUBSET=districtA.json MAPPER=inc PRIORS=1 python3 sfm.py pentes map
+LIFT=0.45 HTOL=1.0 IDX=$i python3 export.py pentes
+WALK_MIX=1 python3 ../texture.py pentes-010
+```
+
+43 blocks came out better than with the car pictures alone, and 11 more whose `lyon-12` fronts stood
+over the gap of the level cut were painted again the same way (`fronts.py`, ../README): 54 blocks
+replaced, the sharp walls of the slopes from 1,484 m to 2,656 m (none left over a gap of more than
+0.5 m: `walls.py` leaves to the game the walls painted on the photomesh, without a front of their own,
+whose cut stands more than `GAP` over the game's ground floor).
