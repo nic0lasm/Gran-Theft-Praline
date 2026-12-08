@@ -720,12 +720,15 @@ export class Player {
     this.h.setGun(w.gun || 'pistol');
     if (inCover) anim = this.crouch ? 'cover' : 'idle';
     if (aiming) anim = 'aim';
+    // Reloading: the gun comes down, the left hand fetches a magazine.
+    const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
+    if (rl >= 0) anim = 'reload';
     if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.air = this.y > 0.03;
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
     this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
-    this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
+    this.h.animate(dt, this.speed, anim, anim === 'reload' ? rl : this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
     this.h.root.position.set(this.x, this.y, this.z);
     leanPose(this.h.root, this.heading, this.lean);
   }

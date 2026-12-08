@@ -258,7 +258,7 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
+    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
     this.game.audio.door();
   }
 
