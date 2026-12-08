@@ -26,6 +26,7 @@ export function fastCulling(mesh) {
   let n = 0, spheres = new Float64Array(0), valid = new Uint8Array(0);
   const fit = (count) => {
     if (count <= n) return;
+    count = Math.max(count, n * 2, 64); // (by doubling: one instance at a time was quadratic)
     const s = new Float64Array(count * 4), v = new Uint8Array(count);
     s.set(spheres); v.set(valid);
     spheres = s; valid = v; n = count;

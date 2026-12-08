@@ -143,7 +143,10 @@ export class Sky {
     const fy = reliefAt(fx, fz);
     this.sun.position.set(fx + dir.x * 200, fy + Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
     this.sun.target.position.set(fx, fy, fz);
-    this.sun.castShadow = day > 0.05;
+    // (The sun keeps casting: switching castShadow would make every
+    // material recompile its shaders. Once it gives no light its map is
+    // no longer redrawn: it no longer shows.)
+    this.sun.shadow.autoUpdate = this.sun.intensity > 0;
 
     this.moon.intensity = 0.34 * this.night;
     this.moon.position.set(fx - 80, 160, fz + 60);

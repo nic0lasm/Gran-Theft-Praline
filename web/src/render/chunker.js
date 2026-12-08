@@ -157,6 +157,49 @@ function meshCells(src) {
   return cells;
 }
 
+// An InstancedMesh whose instances changed (moved, shown, recoloured) but
+// all stayed in their cells: copied into the cells it has, in place.
+// Rebuilding them (new meshes, the old ones disposed) cost tens of
+// milliseconds each time, for terraces set out or taken in.
+function refreshInstCells(src, kids, cell) {
+  if (!kids.length || kids.some((k) => !k.isInstancedMesh || !k.userData.srcIdx)) return false;
+  const a = src.instanceMatrix.array, n = src.count;
+  let total = 0;
+  const prev = CELL;
+  CELL = cell;
+  try {
+    for (const k of kids) {
+      const list = k.userData.srcIdx, key = k.userData.cellKey;
+      total += list.length;
+      for (const i of list) if (i >= n || cellOf(a[i * 16 + 12], a[i * 16 + 14]) !== key) return false;
+    }
+  } finally { CELL = prev; }
+  if (total !== n) return false;
+  const g = src.geometry;
+  const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
+  for (const k of kids) {
+    const list = k.userData.srcIdx, ma = k.instanceMatrix.array;
+    list.forEach((i, j) => { for (let c = 0; c < 16; c++) ma[j * 16 + c] = a[i * 16 + c]; });
+    k.instanceMatrix.needsUpdate = true;
+    if (src.instanceColor) {
+      if (!k.instanceColor) return false;
+      const ca = src.instanceColor.array, s = src.instanceColor.itemSize, ka = k.instanceColor.array;
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) ka[j * s + c] = ca[i * s + c]; });
+      k.instanceColor.needsUpdate = true;
+    }
+    for (const [name, at] of instAttrs) {
+      const ka = k.geometry.attributes[name];
+      if (!ka || k.geometry === g) return false;
+      const s = at.itemSize;
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) ka.array[j * s + c] = at.array[i * s + c]; });
+      ka.needsUpdate = true;
+    }
+    k.computeBoundingSphere();
+    k.computeBoundingBox();
+  }
+  return true;
+}
+
 // An InstancedMesh: its instances by cell, one InstancedMesh per cell over
 // the same geometry (per-instance attributes of the geometry sliced).
 function instCells(src) {
@@ -172,7 +215,7 @@ function instCells(src) {
   const g = src.geometry;
   const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   const cells = [];
-  for (const list of byCell.values()) {
+  for (const [key, list] of byCell) {
     let geo = g;
     if (instAttrs.length) {
       geo = new THREE.BufferGeometry();
@@ -197,6 +240,8 @@ function instCells(src) {
     }
     m.computeBoundingSphere();
     m.computeBoundingBox();
+    m.userData.cellKey = key;
+    m.userData.srcIdx = list;
     cells.push(m);
   }
   return cells;
@@ -225,6 +270,7 @@ export class Chunker {
 
   build(o, mask) {
     CELL = cellSize(o);
+    this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
     if (!cells) { o.userData.noChunk = true; return null; }
     const kids = cells.map((c) => {
@@ -256,7 +302,7 @@ export class Chunker {
   track(o) {
     const kids = this.build(o, o.layers.mask);
     if (!kids) return;
-    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [] };
+    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [], cell: this.lastCell };
     this.entries.set(o, e);
     if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
     o.layers.mask = 0;
@@ -294,7 +340,7 @@ export class Chunker {
     for (const [o, e] of this.entries) {
       if (o.geometry !== e.geo) { this.drop(o, e, false); continue; }
       const v = this.versions(o);
-      if (v !== e.ver) {
+      if (v !== e.ver && !(o.isInstancedMesh && refreshInstCells(o, e.kids, e.cell))) {
         e.ver = v;
         e.changes = e.changes.filter((f) => now - f < 300);
         e.changes.push(now);
@@ -303,7 +349,8 @@ export class Chunker {
         const kids = this.build(o, e.mask);
         if (!kids) { this.drop(o, e); continue; }
         e.kids = kids;
-      }
+        e.cell = this.lastCell;
+      } else e.ver = v;
       for (const k of e.kids) if (k.material !== o.material || k.castShadow !== o.castShadow || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
       // The lighter geometry in the far cells.
       const far = camera && o.isInstancedMesh && o.geometry.userData.far;

@@ -241,11 +241,21 @@ function buildTemplate(name, gltf) {
   return tpl;
 }
 
+// Made ready before first shown (set by render/warmup.js).
+export const AVATAR_WARM = { fn: null };
+
 export function loadAvatar(name) {
   if (templates.has(name)) return templates.get(name);
   const url = URLS[name];
   if (!url) return null;
-  const p = loader.loadAsync(url).then((g) => { const t = buildTemplate(name, g); templates.set(name, t); return t; }).catch(() => { templates.set(name, null); return null; });
+  const p = loader.loadAsync(url).then(async (g) => {
+    const t = buildTemplate(name, g);
+    // (its shaders compiled and its textures sent before anyone wears it:
+    // render/warmup.js)
+    if (AVATAR_WARM.fn) { try { await AVATAR_WARM.fn(t.scene); } catch (e) { /* drawn as before */ } }
+    templates.set(name, t);
+    return t;
+  }).catch(() => { templates.set(name, null); return null; });
   templates.set(name, p);
   return p;
 }

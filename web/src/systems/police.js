@@ -32,6 +32,16 @@ export class PoliceSystem {
     this.spawnCd = 0;
     this.arrest = 0;
     this.heli = null;
+    // The helicopter's searchlight, made once and kept in the scene: a
+    // light appearing later would make every material recompile its
+    // shaders (a freeze of seconds on Windows).
+    this.heliSpot = new THREE.SpotLight(0xffffff, 0, 140, 0.22, 0.5, 1);
+    this.heliSpot.position.set(0, -50, 0);
+    game.scene.add(this.heliSpot, this.heliSpot.target);
+    // The torch of the cops at night (same: there from the start).
+    this.torchLight = new THREE.SpotLight(0xfff1d0, 0, 30, 0.38, 0.5, 1.2);
+    this.torchLight.position.set(0, -50, 0);
+    game.scene.add(this.torchLight, this.torchLight.target);
     this.sirenLevel = 0;
     this.crimeCd = 0;
   }
@@ -374,10 +384,9 @@ export class PoliceSystem {
     this.heliCd = Math.max(0, (this.heliCd || 0) - dt);
     if (this.wanted >= 4 && !this.heli && this.heliCd <= 0) {
       const m = buildHeli();
-      const spot = new THREE.SpotLight(0xffffff, 0, 140, 0.22, 0.5, 1);
-      spot.position.copy(m.lampPos);
-      m.body.add(spot);
-      g.scene.add(spot.target, m.root, m.beam);
+      const spot = this.heliSpot;
+      spot.intensity = 0;
+      g.scene.add(m.root, m.beam);
       const a = rand() * Math.PI * 2;
       this.heli = { ...m, grp: m.root, spot, x: pl.x + Math.sin(a) * 220, z: pl.z + Math.cos(a) * 220, y: 60, vx: 0, vz: 0, yaw: a + Math.PI, health: 600, orbit: rand() < 0.5 ? 1 : -1 };
     }
@@ -433,6 +442,7 @@ export class PoliceSystem {
     h.spot.target.position.set(pl.x, 0, pl.z);
     h.grp.updateMatrixWorld();
     const lp = h.body.localToWorld(_hl.copy(h.lampPos));
+    h.spot.position.copy(lp);
     const bl = _hb.set(pl.x - lp.x, -lp.y, pl.z - lp.z), bd = bl.length();
     h.beam.visible = night > 0.05;
     if (h.beam.visible) {
@@ -446,7 +456,7 @@ export class PoliceSystem {
     const hd = dist(h.x, h.z, pl.x, pl.z);
     g.audio.heli && g.audio.heli(clamp(1 - (Math.hypot(hd, h.y) - 30) / 280, 0, 1), sp / 30);
     if (leaving && hd > 320) {
-      g.scene.remove(h.grp, h.spot.target, h.beam);
+      g.scene.remove(h.grp, h.beam); h.spot.intensity = 0;
       g.audio.heli && g.audio.heli(0, 0);
       this.heli = null;
       return;
@@ -500,7 +510,7 @@ export class PoliceSystem {
       const p = new THREE.Vector3(h.x, Math.max(roof, 0) + 0.8, h.z);
       g.effects.explosion(p);
       if (g.combat) g.combat.blast(p, { radius: 9, dmg: 260, from: 'player' });
-      g.scene.remove(h.grp, h.spot.target, h.beam);
+      g.scene.remove(h.grp, h.beam); h.spot.intensity = 0;
       g.audio.heli && g.audio.heli(0, 0);
       h.gone = true;
       this.heli = null;
@@ -553,12 +563,7 @@ export class PoliceSystem {
     for (const [c, t] of map) {
       if (!on || c.dead || c.removed || c.inVehicle || !this.cops.includes(c)) { t.removeFromParent(); t.material.dispose(); map.delete(c); }
     }
-    if (!this.torchLight) {
-      // (made once: a light appearing later would recompile every material)
-      this.torchLight = new THREE.SpotLight(0xfff1d0, 0, 30, 0.38, 0.5, 1.2);
-      g.scene.add(this.torchLight, this.torchLight.target);
-    }
-    if (this.torchLight) {
+    {
       const L = this.torchLight;
       if (best) {
         const h = best.c.vh ?? best.c.heading;
@@ -695,7 +700,7 @@ export class PoliceSystem {
     for (const v of this.units) for (const c of v.crew || []) c.remove();
     for (const c of this.cops) c.remove();
     this.units = []; this.cops = [];
-    if (this.heli) { g.scene.remove(this.heli.grp, this.heli.spot.target, this.heli.beam); g.audio.heli && g.audio.heli(0, 0); this.heli = null; }
+    if (this.heli) { g.scene.remove(this.heli.grp, this.heli.beam); this.heli.spot.intensity = 0; g.audio.heli && g.audio.heli(0, 0); this.heli = null; }
   }
 }
 

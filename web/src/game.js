@@ -23,6 +23,7 @@ import { Phone } from './ui/phone.js';
 import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
 import { canCompress, compressScene } from './render/compress.js';
+import { Warmup } from './render/warmup.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
@@ -190,8 +191,11 @@ export class Game {
     // The big painted textures to BC1, in the background (compress.js).
     // (?bc1: also on software rendering, to check it)
     if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
-      compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
+      this.texturesReady = compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
     }
+    // Shaders, vehicle bodies and textures made ready while the title
+    // shows (warmup.js). (?warm: also on software rendering, to check it)
+    if (!this.gfx.software || /[?&]warm\b/.test(location.search)) this.warmup = new Warmup(this);
   }
 
   // A new game starts in rue de la République, between the Fnac and the

@@ -1,0 +1,196 @@
+// Work done ahead, while the title screen shows, so that it does not land
+// on a frame of play: what was paid the first time something showed up
+// (a freeze of a tenth of a second to several seconds on a fast PC).
+//
+// - The bodies of every kind of vehicle (built once per kind, then shared:
+//   the first police car or bus built in the street took 100-150 ms).
+// - The shader programs of every material in the scene, the city's rooms
+//   and the vehicles above included, compiled in the background by the
+//   driver (KHR_parallel_shader_compile, through compileAsync) instead of
+//   one after the other the first time each is drawn; and those each
+//   object is drawn with into the sun's shadow map. So are the people's
+//   avatars and the photographed blocks streamed in during play, before
+//   they show.
+// - The textures sent to the GPU a few at a time, once the big ones are
+//   compressed (compress.js), instead of all those of a new street at once.
+//
+// Nothing here changes what is drawn. Skipped on software rendering (no
+// GPU to warm, and the title screen there must stay free).
+
+import * as THREE from 'three';
+import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
+import { AVATAR_WARM } from '../entities/avatar.js';
+import { Humanoid, randomOutfit } from '../entities/humanoid.js';
+import { BLOCK_WARM } from '../world/sliceBlocks.js';
+
+const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+// The material an object is drawn with into a shadow map, as three's
+// WebGLShadowMap (getDepthMaterial) dresses it, for the program it will
+// need: its own depth material, else a plain one per set of settings (kept,
+// so that the programs compiled for them stay).
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+const plainDepth = new Map();
+function depthOf(o, m) {
+  const side = m.shadowSide !== null ? m.shadowSide : SHADOW_SIDE[m.side];
+  const alphaTest = m.alphaToCoverage === true ? 0.5 : m.alphaTest;
+  let d = o.customDepthMaterial;
+  if (!d) {
+    const key = `${side}|${!!m.map}|${!!m.alphaMap}|${alphaTest > 0}|${!!m.displacementMap}|${m.wireframe}`;
+    d = plainDepth.get(key);
+    if (!d) plainDepth.set(key, d = new THREE.MeshDepthMaterial());
+  }
+  d.side = side;
+  d.alphaMap = m.alphaMap; d.alphaTest = alphaTest; d.map = m.map;
+  d.clipShadows = m.clipShadows; d.clippingPlanes = m.clippingPlanes; d.clipIntersection = m.clipIntersection;
+  d.displacementMap = m.displacementMap; d.displacementScale = m.displacementScale; d.displacementBias = m.displacementBias;
+  d.wireframe = m.wireframe;
+  return d;
+}
+const TEX_BUDGET = 24e6; // bytes sent per slice (a slice per frame or so)
+
+function texturesOf(scene) {
+  const out = new Set();
+  scene.traverse((o) => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      for (const k in m) {
+        const t = m[k];
+        if (t && t.isTexture && !t.isRenderTargetTexture && !t.isVideoTexture) out.add(t);
+      }
+      const u = m.uniforms;
+      if (u) for (const k in u) { const t = u[k] && u[k].value; if (t && t.isTexture && !t.isRenderTargetTexture) out.add(t); }
+    }
+  });
+  return out;
+}
+
+function bytesOf(t) {
+  const im = t.image;
+  if (t.isCompressedTexture) return (t.mipmaps || []).reduce((s, m) => s + (m.data ? m.data.byteLength : 0), 0);
+  if (!im) return 0;
+  return (im.width || 0) * (im.height || 0) * (im.depth || 1) * 4;
+}
+
+export class Warmup {
+  constructor(game) {
+    this.game = game;
+    this.done = false;
+    this.stage = '';
+    this.run().catch((e) => console.warn('Préchauffage interrompu :', e && e.message ? e.message : e)).finally(() => { this.done = true; });
+  }
+
+  // Compiles the programs of an object's materials as they will be drawn:
+  // into the composer's targets when there is one (linear colour, tone
+  // mapping left to the last pass), else to the screen.
+  compile(root) {
+    const g = this.game, r = g.renderer, prev = r.getRenderTarget();
+    const rt = g.gfx.composer ? g.gfx.composer.readBuffer : null;
+    r.setRenderTarget(rt);
+    let p;
+    try { p = r.compileAsync(root, g.camera, g.scene); } finally { r.setRenderTarget(prev); }
+    return p;
+  }
+
+  // The same for the shadow map: every object that casts a shadow given,
+  // for the time of the call, the material it is drawn with there.
+  compileShadows(root) {
+    const g = this.game;
+    if (!g.renderer.shadowMap.enabled) return Promise.resolve();
+    const swapped = [];
+    root.traverse((o) => {
+      if (!o.castShadow || !(o.isMesh || o.isLine || o.isPoints) || !o.material) return;
+      swapped.push([o, o.material]);
+      o.material = Array.isArray(o.material) ? o.material.map((m) => depthOf(o, m)) : depthOf(o, o.material);
+    });
+    if (!swapped.length) return Promise.resolve();
+    // (drawn there without the scene's fog, as three does; only those
+    // objects, the others would be compiled without their fog)
+    const fog = g.scene.fog;
+    g.scene.fog = null;
+    const only = { traverse: (f) => { for (const [o] of swapped) f(o); }, traverseVisible() {} };
+    try { return this.compile(only); } finally { g.scene.fog = fog; for (const [o, m] of swapped) o.material = m; }
+  }
+
+  // Both, then the textures (an object about to show).
+  async ready(root) {
+    root.updateMatrixWorld(true);
+    await Promise.all([this.compile(root), this.compileShadows(root)]);
+    this.upload(root);
+  }
+
+  // The textures of an object not yet uploaded, sent now.
+  upload(root) {
+    const r = this.game.renderer, props = r.properties;
+    for (const t of texturesOf(root)) if (t.image && props.get(t).__version !== t.version) { try { r.initTexture(t); } catch (e) { /* at its first draw */ } }
+  }
+
+  async run() {
+    const g = this.game, r = g.renderer;
+    // People's avatars, loaded while playing: their shaders and textures
+    // made ready before the first one walks into view.
+    AVATAR_WARM.fn = BLOCK_WARM.fn = (root) => this.ready(root);
+    await pause(300);
+    // 1. A vehicle of every kind, built out of sight (shared bodies,
+    // liveries), kept in the scene, hidden, while the shaders compile.
+    this.stage = 'vehicles';
+    const holder = new THREE.Group();
+    holder.name = 'warmup';
+    holder.visible = false;
+    g.scene.add(holder);
+    const built = [];
+    for (const type of Object.keys(VEHICLE_TYPES)) {
+      try {
+        const v = new Vehicle(type, 0, -2000, 0);
+        holder.add(v.mesh);
+        built.push(v);
+      } catch (e) { /* a kind that cannot be built alone: met in the street */ }
+      await pause();
+    }
+    // (and a passer-by, whose body goes into a batch of its own)
+    try { holder.add(new Humanoid(randomOutfit()).root); } catch (e) { /* met in the street */ }
+    // Their batches (render/batcher.js) made too, so that their batched
+    // shaders compile below with the rest.
+    const B = g.gfx.batcher;
+    holder.updateMatrixWorld(true);
+    // (and those of the people and the hero, built but not yet shown)
+    g.scene.updateMatrixWorld();
+    // (a vehicle's own materials get their batch from the first car in the
+    // street that shares them: the one built here counts as such)
+    const made = B && B.enabled ? [...B.prepare(g.scene), ...B.prepare(holder, 1)] : [];
+    // 2. Every material's program, compiled by the driver in the
+    // background, a part of the scene at a time (the shader text is made
+    // on this thread).
+    this.stage = 'shaders';
+    holder.updateMatrixWorld(true);
+    // (a part holding lights would count them twice: those parts go in
+    // one call over the whole scene)
+    let withLights = false;
+    for (const c of [...g.scene.children]) {
+      if (!c.parent) continue;
+      let lit = false;
+      c.traverse((o) => { if (o.isLight) lit = true; });
+      if (lit) { withLights = true; continue; }
+      try { await Promise.all([this.compile(c), this.compileShadows(c)]); } catch (e) { /* drawn as before */ }
+      await pause();
+    }
+    if (withLights) { try { await Promise.all([this.compile(g.scene), this.compileShadows(g.scene)]); } catch (e) { /* drawn as before */ } }
+    g.scene.remove(holder);
+    built.length = 0;
+    if (made.length) B.dropEmpty(made);
+    // 3. The textures, once the big ones are compressed (they would be
+    // sent twice otherwise).
+    this.stage = 'textures';
+    if (g.texturesReady) await g.texturesReady;
+    const props = r.properties;
+    const list = [...texturesOf(g.scene)].filter((t) => t.image && props.get(t).__version !== t.version);
+    let sent = 0;
+    for (const t of list) {
+      if (props.get(t).__version === t.version || !t.image) continue;
+      try { r.initTexture(t); } catch (e) { /* left to its first draw */ }
+      sent += bytesOf(t);
+      if (sent > TEX_BUDGET) { sent = 0; await pause(16); }
+    }
+    this.stage = 'done';
+  }
+}

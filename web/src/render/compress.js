@@ -76,17 +76,37 @@ function candidates(scene, maxSize) {
   return out;
 }
 
-function swap(scene, from, to) {
+// The materials using each texture in a colour slot, found in one walk
+// through the scene (a walk for each texture swapped made a hitch each).
+function users(scene) {
+  const by = new Map(), seen = new Set();
   scene.traverse((o) => {
     const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of ms) for (const k of COLOR_SLOTS) if (m[k] === from) m[k] = to;
+    for (const m of ms) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      for (const k of COLOR_SLOTS) {
+        const t = m[k];
+        if (!t || !t.isTexture) continue;
+        let l = by.get(t);
+        if (!l) by.set(t, l = []);
+        l.push([m, k]);
+      }
+    }
   });
+  return by;
+}
+
+function swap(by, from, to) {
+  for (const [m, k] of by.get(from) || []) if (m[k] === from) m[k] = to;
 }
 
 // Compresses them one after the other in the background; resolves with
 // the bytes saved (estimated) once all are swapped in.
 export async function compressScene(scene, renderer) {
   const list = candidates(scene, renderer.capabilities.maxTextureSize);
+  const by = users(scene);
+  const swapped = new Map();
   let saved = 0;
   for (const { t, cut } of list) {
     // (BC1 wants sides in whole blocks: a photograph 1825 px high is
@@ -109,12 +129,20 @@ export async function compressScene(scene, renderer) {
       ct.name = t.name;
       ct.userData = { ...t.userData, bc1: true };
       ct.needsUpdate = true;
-      swap(scene, t, ct);
+      swap(by, t, ct);
+      swapped.set(t, ct);
       t.dispose();
       saved += im.width * im.height * 4 * 4 / 3 - mips.reduce((s, m) => s + m.data.byteLength, 0);
     } catch (e) {
       console.warn('Compression de texture abandonnée :', e && e.message ? e.message : e);
     }
+  }
+  // (materials made since the first walk: one more walk for them all)
+  if (swapped.size) {
+    scene.traverse((o) => {
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) for (const k of COLOR_SLOTS) { const to = m[k] && swapped.get(m[k]); if (to) m[k] = to; }
+    });
   }
   return saved;
 }

@@ -291,11 +291,17 @@ export function buildShutters(world, fronts, acc, awnAcc, awnMat) {
       if (k === key) return;
       key = k;
       const shut = [], out = [];
+      let changed = !this.filled;
       for (const s of list) {
-        s.down = !isTrading(s.week, wd, hour);
+        const down = !isTrading(s.week, wd, hour);
+        if (down !== s.down) changed = true;
+        s.down = down;
         if (s.down) shut.push(s.f.shut);
         else if (s.f.awn) out.push(s.f.awn);
       }
+      // (same shops shut as five minutes ago: nothing to upload again)
+      if (!changed) return;
+      this.filled = true;
       fill(mesh, shut);
       fill(awnings, out);
       this.down = shut.length;
