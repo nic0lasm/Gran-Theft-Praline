@@ -83,6 +83,7 @@ export function rageBrain(p, dt) {
     if (rand() < 0.3) g.speech.say(p, 'rage', { cd: 3 });
   } else {
     p.rageCd = rand.range(0.8, 1.2);
+    p.swungAt = true; // (hitting back is self-defence now)
     if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
   }
 }

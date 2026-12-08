@@ -945,7 +945,19 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
+    } else if ((input.hit('KeyV') || input.hit('KeyB')) && !g.interior && !this.dead && !aiming && !photo) {
+      // Talking to passers-by: V greets (a wave), B provokes (a gesture).
+      const kind = input.hit('KeyV') ? 'greet' : 'taunt';
+      const p = g.peds.address(kind);
+      if (p) this.heading = Math.atan2(p.x - this.x, p.z - this.z);
+      this.gest = kind === 'greet' ? 'hail' : 'talk'; this.gestT = kind === 'greet' ? 1.1 : 1.6;
     }
+    if (this.gestT > 0) this.gestT -= dt;
+    // (the hint when standing next to someone)
+    if (this.speed < 0.3 && !g.interior && !aiming && !v && !tr && !dock && !g.hud.helpLocked) {
+      if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
+      if (this.talkTo && !g.police.wanted && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4) g.hud.help('V : saluer · B : provoquer');
+    } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
@@ -962,6 +974,7 @@ export class Player {
     const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
     if (rl >= 0) anim = 'reload';
     if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
+    if (this.gestT > 0 && this.speed < 0.8 && anim !== 'aim' && anim !== 'guard' && this.punchT <= 0 && rl < 0) { anim = this.gest; this.h.gun.visible = false; }
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.air = this.y > 0.03;
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';

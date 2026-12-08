@@ -138,7 +138,7 @@ export class Ped {
       }
     }
     // (no one calls the police for a thief being stopped with bare fists)
-    if (from === 'player' && !(this.criminal && kind === 'assault')) {
+    if (from === 'player' && !((this.criminal || this.swungAt) && kind === 'assault')) {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
     }
     // Badly hit but alive: down on the ground, curled up, bleeding, and
@@ -792,7 +792,10 @@ export class Ped {
       }
       case 'watch': {
         this.speed = 0;
-        this.anim = 'idle';
+        this.anim = this.replyT > 0 ? 'talk' : 'idle';
+        if (this.replyT > 0) this.replyT -= dt;
+        if (this.faceP) { const f = this.faceP; this.heading = dampAngle(this.heading, Math.atan2(f.x - this.x, f.z - this.z), 6, dt); }
+        if (this.timer <= 0) this.faceP = null;
         if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(2, 5); }
         break;
       }
@@ -1176,6 +1179,86 @@ export class PedSystem {
     }
   }
 
+  // The passer-by the player would be talking to: the nearest calm one
+  // in front of him within a few metres (or right beside him).
+  addressee() {
+    const pl = this.game.player;
+    let best = null, bs = 1e9;
+    const hx = Math.sin(pl.heading), hz = Math.cos(pl.heading);
+    for (const p of this.list) {
+      if (p.dead || p.removed || p.inVehicle || p.rag || p.fly || p.brain || p.wounded || p.ko) continue;
+      if (!p.cop && (p.persistent || !CALM.has(p.state) && p.state !== 'watch')) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+      if (d > 7 || d < 0.01) continue;
+      const front = (dx * hx + dz * hz) / d;
+      if (front < 0.45 && d > 2.2) continue;
+      const score = d * (1.6 - front);
+      if (score < bs) { bs = score; best = p; }
+    }
+    return best;
+  }
+
+  // V greets, B provokes. The answer comes a moment later: a greeting back
+  // (cold if you were rude before), or for a taunt a retort, a scared run,
+  // or a fist fight from the touchy ones, more likely each time you insist.
+  // Cops warn you, then book you for contempt on the third.
+  address(kind) {
+    const g = this.game, pl = g.player, sp = g.speech;
+    const p = this.addressee();
+    const night = g.sky.night > 0.5;
+    if (sp) sp.say(pl, kind === 'greet' ? (night ? 'playerGreetNight' : 'playerGreetDay') : 'playerTaunt', { force: true, cd: 0 });
+    if (!p) return null;
+    if (!this.replies) this.replies = [];
+    if (this.replies.some((r) => r.p === p)) return p;
+    p.releaseActivity && p.releaseActivity();
+    if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
+    if (!p.cop) { p.state = 'watch'; p.timer = 3.5; p.faceP = pl; p.speed = 0; }
+    if (g.time - (p.tauntAt ?? -99) > 25) p.tauntN = 0;
+    if (kind === 'taunt') { p.tauntN = (p.tauntN || 0) + 1; p.tauntAt = g.time; }
+    this.replies.push({ p, kind, t: rand.range(0.6, 0.9) });
+    return p;
+  }
+
+  updateReplies(dt) {
+    const L = this.replies;
+    if (!L || !L.length) return;
+    const g = this.game, pl = g.player, sp = g.speech;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const r = L[i];
+      if ((r.t -= dt) > 0) continue;
+      L.splice(i, 1);
+      const p = r.p;
+      if (p.dead || p.removed || p.inVehicle || p.rag || p.brain) continue;
+      const say = (k) => sp && sp.say(p, k, { force: true, cd: 0 });
+      if (p.cop) {
+        if (r.kind === 'greet') { say('greetCop'); continue; }
+        if (p.tauntN >= 3 && g.police.wanted === 0) { say('copOutrage'); g.police.crime(1, pl.x, pl.z, 'outrage'); }
+        else say('tauntCop');
+        continue;
+      }
+      if (r.kind === 'greet') {
+        say(p.tauntN > 0 ? 'greetCold' : g.sky.night > 0.5 ? 'greetNight' : 'greetBack');
+        p.replyT = 1.2;
+        continue;
+      }
+      const female = !!(p.outfit && p.outfit.female);
+      const fight = (female ? 0.06 : 0.22) + 0.22 * (p.tauntN - 1);
+      const scared = female ? 0.24 : 0.12;
+      const x = rand();
+      if (x < fight && p.health > 25 && !pl.vehicle && !g.interior) {
+        p.state = 'wander'; p.faceP = null;
+        p.brain = rageBrain; p.rageT = 0; p.rageCd = 0.9;
+        say('tauntFight');
+      } else if (x < fight + scared) {
+        p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(4, 7); p.faceP = null;
+        say('tauntScared');
+      } else {
+        say('tauntBack');
+        p.replyT = 1.4; p.timer = 1.8;
+      }
+    }
+  }
+
   // Threaten: pedestrians the player aims at raise their hands; kept in
   // the sights a couple of seconds at close range, they throw him their
   // wallet and run (a mugging: someone calls the police).
@@ -1206,6 +1289,7 @@ export class PedSystem {
 
   update(dt) {
     const g = this.game, pl = g.player;
+    this.updateReplies(dt);
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
