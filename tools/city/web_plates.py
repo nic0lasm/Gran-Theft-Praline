@@ -146,6 +146,8 @@ def main():
         x, z = a['x'] + DX, a['z'] + DZ
         if not on_land(ZONE_DIR, x, z) or in_square(x, z, 2.0):
             continue
+        if not (a.get('voie') or '').strip():
+            continue  # (a number without its street: no plate)
         d, px, pz = seg_foot(walls, x, z)
         name = a['voie'].strip()
         pick = None

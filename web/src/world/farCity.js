@@ -11,6 +11,7 @@ import { makeRng } from '../util.js';
 import far from './farCity.json';
 import { terrainAt } from './zone.js';
 import { WATER_Y } from './riverScene.js';
+import { reliefAt } from './relief.js';
 
 const TER = far.terrain;
 const TX0 = TER.x0, TZ0 = TER.z0, TX1 = TER.x0 + (TER.nx - 1) * TER.step, TZ1 = TER.z0 + (TER.nz - 1) * TER.step;
@@ -39,13 +40,18 @@ export function outerHeight(x, z) {
 }
 
 // How far the far ground comes down (metres, per vertex of the 8 m grid):
-// the real height of the nearest playable vertex (which the game levels to
-// 0), fading out over SETTLE metres from it.
+// the real height of the nearest playable vertex less the height the game
+// draws it at (0 on the level land, the relief on the slopes: relief.js),
+// fading out over SETTLE metres from it.
 const SETTLE = 90;
 function settleField(play, H, nx, nz) {
   const N = nx * nz, d = new Float32Array(N).fill(Infinity), val = new Float32Array(N);
   const queue = [];
-  for (let v = 0; v < N; v++) if (play[v]) { d[v] = 0; val[v] = Math.max(0, H[v] / 10); queue.push(v); }
+  for (let v = 0; v < N; v++) {
+    if (!play[v]) continue;
+    const x = TX0 + (v % nx) * TER.step, z = TZ0 + Math.floor(v / nx) * TER.step;
+    d[v] = 0; val[v] = Math.max(0, H[v] / 10 - reliefAt(x, z)); queue.push(v);
+  }
   const step = TER.step, diag = step * Math.SQRT2;
   // (Dial-like relaxation by rounds: a few hundred metres, a dozen cells)
   for (let round = 0; round < 16 && queue.length; round++) {
@@ -148,7 +154,7 @@ export function buildFarCity(world, batch) {
       let h = H[v] / 10;
       if (K[v] === 3) h = WATER_Y - 1.2;
       else h = Math.max(h, WATER_Y + 0.6);
-      if (play[v]) h = -0.6; // (under the street)
+      if (play[v]) h = reliefAt(x, z) - 0.6; // (under the street)
       pos[v * 3] = x; pos[v * 3 + 1] = h; pos[v * 3 + 2] = z;
       col.copy(K_COL[K[v]]);
       const w = woods(x, z);
@@ -164,6 +170,9 @@ export function buildFarCity(world, batch) {
   // game's streets instead of from a bank.
   const settle = settleField(play, H, n, TER.nz);
   for (let v = 0; v < play.length; v++) if (!play[v] && K[v] !== 3) pos[v * 3 + 1] = Math.max(WATER_Y + 0.6, pos[v * 3 + 1] - settle[v]);
+  // The game draws every vertex raised by the relief under it (relief.js):
+  // what stands at its own height is given less by as much.
+  for (let v = 0; v < play.length; v++) pos[v * 3 + 1] -= reliefAt(pos[v * 3], pos[v * 3 + 2]);
   const settleAt = (x, z) => {
     const fx = Math.min(n - 1.001, Math.max(0, (x - TX0) / TER.step)), fz = Math.min(TER.nz - 1.001, Math.max(0, (z - TZ0) / TER.step));
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, a = j * n + i;
@@ -197,7 +206,7 @@ export function buildFarCity(world, batch) {
     const x = op.getX(i), z = op.getZ(i);
     const inside = x > TX0 + S && x < TX1 - S && z > TZ0 + S && z < TZ1 - S;
     const h = outerHeight(x, z) - (inside || (x >= TX0 && x <= TX1 && z >= TZ0 && z <= TZ1) ? 1.5 : 0);
-    op.setY(i, inside ? -30 : h);
+    op.setY(i, (inside ? -30 : h) - reliefAt(x, z));
     const w = woods(x, z), slope = Math.abs(outerHeight(x - 20, z) - outerHeight(x + 20, z)) / 40;
     const wood = Math.min(1, Math.max(0, w * 0.6 + slope * 1.4));
     col.setHSL(0.25 + w * 0.015, 0.3 + wood * 0.08, 0.13 + (1 - wood) * 0.07);
@@ -236,7 +245,7 @@ export function buildFarCity(world, batch) {
   // (the survey's green: parks and the wooded balmes)
   for (let v = 0; v < K.length && nt < MAX_TREES * 0.6; v++) {
     if (K[v] !== 2 || play[v] || rng() > 0.35) continue;
-    plant(pos[v * 3] + rng.range(-3, 3), pos[v * 3 + 2] + rng.range(-3, 3), pos[v * 3 + 1]);
+    plant(pos[v * 3] + rng.range(-3, 3), pos[v * 3 + 2] + rng.range(-3, 3), pos[v * 3 + 1]); // (pos: relief taken off)
   }
   for (let i = 0; i < 30000 && nt < MAX_TREES; i++) {
     const x = rng.range(-2200, TX0 + 40), z = rng.range(-1400, 2400);
@@ -244,7 +253,7 @@ export function buildFarCity(world, batch) {
     if (h < 15) continue;
     const slope = Math.abs(outerHeight(x - 6, z) - outerHeight(x + 6, z)) / 12;
     if (rng() > woods(x, z) * 0.6 + slope * 1.4 + 0.1) continue;
-    plant(x, z, h);
+    plant(x, z, h - reliefAt(x, z));
   }
   trees.count = nt;
   scene.add(trees);
@@ -284,10 +293,12 @@ export function buildFarCity(world, batch) {
       const r = makeRng(root + 11);
       infos.set(root, { style: r() < 0.45 ? 0 : 1, tint: r.pick(TINTS), roof: r.pick(ROOFS), uOff: r() * 20, y0: rows[root][0] / 10, far: true });
     }
-    const down = settleAt(pts[0][0] / 10, pts[0][1] / 10);
+    // (less the relief the game raises them by, relief.js, vertex by vertex)
+    const down = settleAt(pts[0][0] / 10, pts[0][1] / 10) + reliefAt(pts[0][0] / 10, pts[0][1] / 10);
     const info = { ...infos.get(root), y0: rows[i][0] / 10 - down };
     const g = info.y0 - 0.6;
-    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10 - down, z / 10));
+    const r0 = reliefAt(pts[0][0] / 10, pts[0][1] / 10);
+    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10 - down + r0 - reliefAt(x / 10, z / 10), z / 10));
     // Roof: triangulated in plan, facing up.
     const p2 = P3.map((p) => new THREE.Vector2(p.x, p.z));
     const ccw = !THREE.ShapeUtils.isClockWise(p2);
@@ -309,7 +320,7 @@ export function buildFarCity(world, batch) {
       let nx = ez / l, nz = -ex / l;
       if (!ccw) { nx = -nx; nz = -nz; }
       const n3 = new THREE.Vector3(nx, 0, nz);
-      const a0 = V(A.x, g, A.z), b0 = V(B.x, g, B.z);
+      const a0 = V(A.x, g + r0 - reliefAt(A.x, A.z), A.z), b0 = V(B.x, g + r0 - reliefAt(B.x, B.z), B.z);
       const quad = [a0, b0, B, A];
       // winding: counter-clockwise seen from outside
       nn.crossVectors(e1.subVectors(quad[1], quad[0]), e2.subVectors(quad[2], quad[0]));

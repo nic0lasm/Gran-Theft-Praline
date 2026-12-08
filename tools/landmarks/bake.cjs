@@ -80,6 +80,18 @@ function serve() {
   for (const id of ids) {
     const L = { id, ground: 0, maxJump: 4, overlap: 0.12, smooth: 2, planeTol: 0.35, planeR: 10, clutterY: 8, ...all[id] };
     if (L.osm) L.footprint = footprint(L.osm);
+    // A fountain's footprint is its basin (`basin`: superellipse half axes
+    // and power along the landmark's east and north axes): poles, masts and
+    // their skirts standing round it stay out.
+    if (!L.footprint && L.basin) {
+      const [a, b] = L.basin.half, p = L.basin.power, n = L.north, e = [-n[1], n[0]], ring = [];
+      for (let k = 0; k < 96; k++) {
+        const t = (k / 96) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t);
+        const u = a * Math.sign(c) * Math.abs(c) ** (2 / p), v = b * Math.sign(s) * Math.abs(s) ** (2 / p);
+        ring.push([L.centre[0] + u * e[0] + v * n[0], L.centre[1] + u * e[1] + v * n[1]]);
+      }
+      L.footprint = ring;
+    }
     const r = Math.hypot(L.half[0], L.half[1]) + L.margin + L.front + 2;
     const tiles = tilesAround(L.centre[0] - r, L.centre[0] + r, L.centre[1] - r, L.centre[1] + r);
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });

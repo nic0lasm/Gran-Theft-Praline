@@ -1,5 +1,5 @@
 {
-  "_doc": "Landmarks rebuilt from the Métropole de Lyon 2023 photomesh (Licence Ouverte 2.0). Frame of tools/city: x = E - 842498, z = -(N - 6519809), y = NGF - 167.8. centre/north/half: the building's rectangle (north = unit vector of its long axis toward the north, half = [half width across north, half length along north]). ground: the real ground in front (y, metres): the game, whose ground is level, lowers the landmark by it.",
+  "_doc": "Landmarks rebuilt from the Métropole de Lyon 2023 photomesh (Licence Ouverte 2.0). Frame of tools/city: x = E - 842498, z = -(N - 6519809), y = NGF - 167.8. centre/north/half: the building's rectangle (north = unit vector of its long axis toward the north, half = [half width across north, half length along north]). ground: the real ground in front (y, metres): the game, whose ground is level, lowers the landmark by it. solid: rectangles [[e0, e1], [n0, n1]] along the east (-north.z, north.x) and north axes from the centre that the game takes as obstacles (terraces, balustrades the replaced buildings did not cover). back: depth of the side views behind the rectangle's side; deep enough to reach the far wall of a courtyard seen over a low wing. topSkirts: from above, nothing steeper than this rise over run is kept (walls: stretched ribbons where the side views already see them; mansard roofs stay).",
   "palais-bourse": {
     "name": "Palais de la Bourse (Palais du Commerce)",
     "centre": [
@@ -136,7 +136,7 @@
     "margin": 2.0,
     "keep": 0.8,
     "front": 1.5,
-    "back": 30.0,
+    "back": 112.0,
     "topMinY": 7.3,
     "px": 0.04,
     "pxTop": 0.05,
@@ -173,7 +173,20 @@
       "S_T14313",
       "S_T14512",
       "S_T16333"
-    ]
+    ],
+    "solid": [
+      [
+        [
+          56.0,
+          60.8
+        ],
+        [
+          -22.4,
+          22.0
+        ]
+      ]
+    ],
+    "topSkirts": 3.5
   },
   "opera": {
     "name": "Opéra de Lyon",
@@ -226,14 +239,14 @@
       10.6
     ],
     "margin": 1.0,
-    "keep": 0.5,
+    "keep": 0.15,
     "front": 1.5,
     "back": 12.0,
     "topMinY": 2.7,
-    "px": 0.04,
-    "pxTop": 0.05,
-    "step": 0.2,
-    "error": 0.02,
+    "px": 0.02,
+    "pxTop": 0.025,
+    "step": 0.06,
+    "error": 0.012,
     "recess": 1.5,
     "height": [
       2.7,
@@ -250,6 +263,8 @@
       ],
       "power": 2.6,
       "rim": 0.7
-    }
+    },
+    "smooth": 1,
+    "planeTol": 0.0
   }
 }

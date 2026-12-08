@@ -48,6 +48,7 @@ import { ZONE, inSquare } from './zone.js';
 import { buildFarCity } from './farCity.js';
 import { buildJacobins, BASIN_R } from './jacobins.js';
 import { buildSliceMonuments } from './sliceMonuments.js';
+import { bendFlatMeshes } from './relief.js';
 
 export const WORLD = ZONE;
 // The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
@@ -317,6 +318,9 @@ export class World {
     this.planSliceStreet();
     this.furniture = buildStreetFurniture(this);
     this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
+    // On the slopes the city is drawn bent over the relief (relief.js): the
+    // flat meshes there are cut fine enough to follow it.
+    this.reliefCut = bendFlatMeshes(this.scene);
     // (a slow network leaves the plain grain a little longer, not the title)
     await Promise.race([groundPhotos, new Promise((r) => setTimeout(r, 8000))]);
     return this;
@@ -587,6 +591,23 @@ export class World {
       const [a, b] = BF.basin.half, cx = BF.centre[0] - 166.55, cz = BF.centre[1] - 36.35;
       for (let z = Math.floor(cz - b - 1); z <= cz + b + 1; z++) {
         for (let x = Math.floor(cx - a - 1); x <= cx + a + 1; x++) if (this.bartholdi.inside(x + 0.5, z + 0.5, 0.2)) g.fillRect(x, z, x + 1, z + 1, T.OBST);
+      }
+    }
+    // What a landmark stands on beyond the surveyed buildings it replaces
+    // (landmarks.json `solid`: rectangles [[e0, e1], [n0, n1]] along its
+    // east and north axes, e.g. the Hôtel de Ville's terrace and balustrade on
+    // place de la Comédie): no one walks into the photographed stone.
+    for (const L of Object.values(landmarkDefs)) {
+      if (!L?.solid || !L.centre) continue;
+      const nl = Math.hypot(L.north[0], L.north[1]), nx = L.north[0] / nl, nz = L.north[1] / nl, ex = -nz, ez = nx;
+      const cx = L.centre[0] - 166.55, cz = L.centre[1] - 36.35;
+      if (!this.inSlice(cx, cz)) continue;
+      const r = Math.hypot(L.half[0], L.half[1]) + 4;
+      for (let z = Math.floor(cz - r); z <= cz + r; z++) {
+        for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+          const dx = x + 0.5 - cx, dz = z + 0.5 - cz, e = dx * ex + dz * ez, n = dx * nx + dz * nz;
+          if (L.solid.some(([[e0, e1], [n0, n1]]) => e >= e0 && e <= e1 && n >= n0 && n <= n1)) g.fillRect(x, z, x + 1, z + 1, T.OBST);
+        }
       }
     }
     // The metro's stair wells (metroWells.js): their boxes taken, their

@@ -9,15 +9,16 @@ works over the same zone, given here once:
   - ZONE, the game's grid (game frame, metres): the Presqu'île from the
     north of the Cordeliers down past place Bellecour into Ainay, between
     the Saône and the Rhône, north of it place des Terreaux, the Hôtel de
-    Ville, the Opéra and the quais at the foot of the Croix-Rousse slopes,
-    and across the Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
+    Ville, the Opéra, the quais and the lower half of the Croix-Rousse
+    slopes (as far north as the survey goes), and across the Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
     the foot of Fourvière (the lower station of the funicular), with a strip
     of water and of the far banks;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
     or a bridge, inside PRESQUILE; north of it, the cells reached from
-    place des Terreaux the same way, no higher than HILL_N above the game's
-    level ground (the slopes of the Croix-Rousse stay scenery); the cells
+    place des Terreaux the same way, up the slopes of the Croix-Rousse no
+    higher than HILL_PENTES (above HILL_N the game draws them raised by the
+    relief, web_relief.py); the cells
     of Vieux Lyon reached from rue Saint-Jean the same way, no higher than
     HILL (the slopes of Fourvière stay scenery); and the decks of the
     Saône's bridges and footbridges between the banks. The far banks of the
@@ -42,7 +43,7 @@ ZONE_DIR = '/mnt/project-files/gtp-data/presqu-ile'
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-800, 260, -760, 840)
+ZONE = (-800, 260, -930, 840)
 # The Presqu'île's own land stays within its former grid (its blocks are the
 # photomesh bake's, tools/landmarks).
 PRESQUILE = (-700, 260, -420, 840)
@@ -64,10 +65,14 @@ SEED = (10.0, 0.0)
 SEED_VL = (-646.55, 193.65)
 HILL = 5.0
 # A point surely north of the Presqu'île's former grid (place des Terreaux,
-# game frame), and how high its land may rise (the quais and rue d'Algérie
-# at the foot of the Croix-Rousse slopes, place Sathonay; not the slopes).
+# game frame), and how high its land is level (the quais and rue d'Algérie
+# at the foot of the Croix-Rousse slopes, place Sathonay): above HILL_N the
+# game draws the slopes raised by the relief (web_relief.py), up to
+# HILL_PENTES (the lower half of the slopes, as far north as the survey
+# goes: the montée de la Grande Côte to rue Burdeau, place Colbert).
 SEED_N = (-170.0, -536.0)
 HILL_N = 6.0
+HILL_PENTES = 60.0
 SAONE_X = -150.0
 
 _land = None
@@ -152,7 +157,7 @@ def land(zone_dir):
     # North of the former grid: the Terreaux and the foot of the slopes.
     north = np.zeros_like(free)
     north[:pz0 - z0, :] = True
-    nord = _flood(free & north & (hgt <= HILL_N) & ~vl, cell(*SEED_N))
+    nord = _flood(free & north & (hgt <= HILL_PENTES) & ~vl, cell(*SEED_N))
     # The Saône's bridges and footbridges: their deck cells touching both.
     xs = np.arange(x0, x1)[None, :] + 0.5
     deck = np.isin(sub, list(BRIDGES)) & (xs < SAONE_X)

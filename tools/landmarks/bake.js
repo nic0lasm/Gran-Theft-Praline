@@ -381,6 +381,10 @@ export function piece(L, v, shot, all, shots, keep, inside) {
     // other view sees that surface: it fills what every view hides, but its
     // picture is stretched.
     const skirt = jump > 1.2 * lateral;
+    // (L.topSkirts: from above, no skirt steeper than that ratio of rise to
+    // run, the walls; the side views, reaching deep enough (`back`), see the
+    // walls of the courtyards. Mansard roofs stay.)
+    if (!v.side && L.topSkirts != null && jump > L.topSkirts * lateral) return;
     const mine = -n.dot(v.fwd);
     if (!skirt && mine <= 0.05) return;
     mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);

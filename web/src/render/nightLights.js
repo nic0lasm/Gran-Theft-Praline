@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { GROUND_FX } from '../world/groundDetail.js';
+import { reliefAt } from '../world/relief.js';
 
 const N = 4; // must match uLive[4] in the ground shader
 const HEAD_Y = 5.5; // just under the lantern glass
@@ -73,8 +74,9 @@ export class NightLights {
       const free = this.slots.find((s) => !s.lamp);
       if (!free) break;
       free.lamp = l; free.w = 0;
-      free.light.position.set(l.x, l.y != null ? l.y - 0.3 : HEAD_Y, l.z); // (l.y: a wall lantern's glass)
-      free.light.target.position.set(l.x, 0, l.z);
+      const r = reliefAt(l.x, l.z); // (on the slopes the city is drawn raised: relief.js)
+      free.light.position.set(l.x, (l.y != null ? l.y - 0.3 : HEAD_Y) + r, l.z); // (l.y: a wall lantern's glass)
+      free.light.target.position.set(l.x, r, l.z);
     }
     const live = GROUND_FX.uLive.value;
     this.slots.forEach((s, i) => {

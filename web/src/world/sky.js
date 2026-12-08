@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, lerp } from '../util.js';
+import { reliefAt } from './relief.js';
 
 const LAT = (45.76 * Math.PI) / 180;
 
@@ -138,8 +139,10 @@ export class Sky {
     // Clouds turn the sun into a soft, even light.
     this.sun.intensity = 3.3 * day * (1 - 0.85 * oc);
     const fx = focus.x, fz = focus.z;
-    this.sun.position.set(fx + dir.x * 200, Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
-    this.sun.target.position.set(fx, 0, fz);
+    // (on the slopes the city is drawn raised: relief.js)
+    const fy = reliefAt(fx, fz);
+    this.sun.position.set(fx + dir.x * 200, fy + Math.max(dir.y, 0.05) * 200, fz + dir.z * 200);
+    this.sun.target.position.set(fx, fy, fz);
     this.sun.castShadow = day > 0.05;
 
     this.moon.intensity = 0.34 * this.night;

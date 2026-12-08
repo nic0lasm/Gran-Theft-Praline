@@ -53,6 +53,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
 import { ROOM_FX } from './windowRooms.js';
+import { RELIEF, reliefAt, noBend } from './relief.js';
 
 const BASE = `${import.meta.env.BASE_URL}photos/${plan.photos}/`;
 
@@ -307,7 +308,12 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   const setUp = (sc, i, b) => {
     sc.name = b.id;
     sc.position.set(-166.55, b.y || 0, -36.35); // (tools/city frame -> the game's)
+    // On the slopes (relief.js) the game draws the ground raised by the relief,
+    // its real height less RELIEF.lift: so is the block, unbent.
+    const steep = reliefAt((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2) > 0.5;
+    if (steep) sc.position.y = -RELIEF.lift;
     const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
+    if (steep) { noBend(winMat); noBend(depth); }
     world.nightMaterials.push(winMat);
     sc.userData.night = winMat;
     sc.traverse((m) => {
@@ -326,6 +332,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       const loin = m.material.name.endsWith('-loin');
       m.customDepthMaterial = loin ? fadeDepth('far', N + i) : depth;
       const mat = fadeNear(m.material, 'far', loin ? N + i : i);
+      if (steep) { noBend(mat); noBend(m.customDepthMaterial); }
       mat.roughness = 0.92;
       mat.metalness = 0;
       // (seen from the pavement, looking up under set-back storeys and cornices, the photomesh
