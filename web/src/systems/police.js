@@ -366,6 +366,8 @@ export class PoliceSystem {
     let near = Infinity;
     for (const v of this.units) if (v.siren && !v.dead && v.driver) near = Math.min(near, dist(v.x, v.z, pl.x, pl.z));
     if (g.river) near = Math.min(near, g.river.sirenNear());
+    const amb = g.rescue && g.rescue.unit && g.rescue.unit.v;
+    if (amb && amb.siren && amb.driver) near = Math.min(near, dist(amb.x, amb.z, pl.x, pl.z));
     this.sirenLevel = near < 150 ? 1 - near / 150 : 0;
     g.audio.siren(this.sirenLevel, g.time);
     void wrapAngle;

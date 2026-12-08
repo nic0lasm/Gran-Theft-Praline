@@ -154,7 +154,22 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null;
+// The French ambulance flank: a band of blue and yellow squares
+// (retroreflective), SAMU in its middle.
+function samuBand() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 64;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 32; i++) for (let j = 0; j < 2; j++) { x.fillStyle = (i + j) % 2 ? '#f2d21b' : '#1d4fb8'; x.fillRect(i * 32, j * 32, 32, 32); }
+  x.fillStyle = '#ffffff'; x.fillRect(352, 0, 320, 64);
+  x.fillStyle = '#1d4fb8'; x.font = 'bold 52px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('S A M U', 512, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
 export const BUS_SIGNS = ['C3  GARE ST-PAUL', 'C5  BELLECOUR', '27  PERRACHE', 'C9  HÔTEL DE VILLE', '31  CORDELIERS'];
 const BUS_SIGN_TEX = new Map();
 // Orange LED destination sign.
@@ -681,6 +696,23 @@ export function buildCar(def, paintMat, opts = {}) {
     const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.36, 0.006, s, 24))), new THREE.MeshStandardMaterial({ color: 0xe0559a, roughness: 0.45 }));
     chassis.add(band);
     parts.push(band);
+  }
+
+  if (def.ambulance) {
+    if (!SAMU_BAND) SAMU_BAND = samuBand();
+    const zB = C.zOf(C.S.wsL + 0.42) - 0.12, y = (H + C.S.belt) / 2 - 0.1;
+    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.3, 0.006, s, 24, true, 1))), new THREE.MeshStandardMaterial({ map: SAMU_BAND, roughness: 0.4 }));
+    chassis.add(band);
+    parts.push(band);
+    // Blue lights at the front corners of the roof.
+    lightA = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
+    lightB = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
+    const zr = C.zOf(C.S.wsL + 0.42) - 0.3;
+    for (const [sx, m] of [[-1, lightA], [1, lightB]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), m);
+      b.position.set(sx * (W / 2 - 0.34), H + 0.07, zr);
+      chassis.add(b);
+    }
   }
 
   // Wheels.

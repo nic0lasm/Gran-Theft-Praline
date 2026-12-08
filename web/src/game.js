@@ -43,6 +43,7 @@ import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, formatMoney } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { TaxiService } from './systems/taxi.js';
+import { RescueService } from './systems/rescue.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
 
@@ -87,6 +88,7 @@ export class Game {
     this.alarms = new Set(); // cars whose alarm is going off
     this.debris = new StreetDebris(this);
     this.taxi = new TaxiService(this);
+    this.rescue = new RescueService(this);
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
@@ -399,7 +401,7 @@ export class Game {
     // A violent crash: a driver without a belt goes through the windscreen.
     if (k > 18) for (const v of [a, b]) {
       const d = v.driver;
-      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || Math.random() > 0.4) continue;
+      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || v.rescue || Math.random() > 0.4) continue;
       if (!leaveCar(this, v, 'flee')) continue;
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       d.x = v.x + fx * (v.halfL + 0.4); d.z = v.z + fz * (v.halfL + 0.4);
@@ -425,7 +427,7 @@ export class Game {
           rider.fly = { vx: pv.vx * 0.7 + mine.vx * 0.5, vz: pv.vz * 0.7 + mine.vz * 0.5, vy: 1.4 + sp * 0.12, spin: 3 + sp * 0.2 };
           rider.damage(k * 7, 'player', 'runover');
         }
-      } else if (mine.ai && mine.driver && !mine.police && !mine.ai.reacted) {
+      } else if (mine.ai && mine.driver && !mine.police && !mine.rescue && !mine.ai.reacted) {
         // Some get out to have it out with him, the others floor it.
         const ai = mine.ai;
         ai.reacted = true;
@@ -615,6 +617,7 @@ export class Game {
     if (!this.interior) this.updateVehicles(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
+    this.rescue.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;

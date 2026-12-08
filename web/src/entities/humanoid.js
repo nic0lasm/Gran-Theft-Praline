@@ -700,6 +700,17 @@ export class Humanoid {
       ar = -0.95; arz = -0.05; er = -1.15;
       al = -0.85; alz = 0.5; el = -1.35;
       this.head.rotation.x = -0.1;
+    } else if (state === 'kneel') {
+      // On one knee by someone lying there, hands on the chest, pressing.
+      const pump = Math.max(0, Math.sin(performance.now() * 0.011)) * 0.14;
+      this.hips.position.y = 0.5;
+      this.hips.rotation.x = 0.15; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.legL.rotation.x = -1.45; this.kneeL.rotation.x = 1.5;
+      this.legR.rotation.x = -0.05; this.kneeR.rotation.x = 1.55;
+      this.legL.rotation.z = this.legR.rotation.z = 0;
+      this.torso.rotation.x = 0.55 + pump;
+      al = ar = -0.7 + pump * 0.5; alz = 0.12; arz = -0.12; el = er = -0.08;
+      this.head.rotation.x = 0.25;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;
