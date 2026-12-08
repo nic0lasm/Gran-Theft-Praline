@@ -38,16 +38,20 @@ export class CarDynamics {
   // Which cars Jolt should drive: the player's, then the nearest others.
   manage() {
     const g = this.game, pl = g.player, mine = pl.vehicle;
+    // On the low setting (or once the automatic quality has dropped to it)
+    // a smaller ring of cars is simulated.
+    const lo = g.gfx && g.gfx.quality === 'basse' ? 0.6 : 1;
+    const rIn = R_IN * lo, rOut = R_OUT * lo, max = Math.round(MAX_CARS * lo * lo);
     const want = [];
     for (const v of g.vehicles) {
       if (v.isBoat || v.removed || v.def.bike) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       const has = this.cars.has(v);
-      if (v === mine || d < (has ? R_OUT : R_IN)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
+      if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
     }
     want.sort((a, b) => a.k - b.k);
     const keep = new Set();
-    for (let i = 0; i < want.length && keep.size < MAX_CARS; i++) keep.add(want[i].v);
+    for (let i = 0; i < want.length && keep.size < max; i++) keep.add(want[i].v);
     for (const v of [...this.cars.keys()]) if (!keep.has(v) || v.removed || !g.vehicles.includes(v)) this.demote(v);
     for (const v of keep) if (!this.cars.has(v)) this.promote(v);
     // Parked scooters nearby: loose bodies on their stand, knocked over by
