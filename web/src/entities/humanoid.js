@@ -697,6 +697,16 @@ export class Humanoid {
       } else {
         al = ar = 0.25; alz = 0.3; arz = -0.3; el = er = -0.2;
       }
+    } else if (state === 'cuffed') {
+      // On both knees, hands laced behind the head (punchT: how far down).
+      const k = punchT || 0;
+      this.hips.position.y = 0.95 - 0.44 * k; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = 0.05;
+      this.legL.rotation.x = this.legR.rotation.x = -0.05 * k;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 1.5 * k;
+      this.legL.rotation.z = -0.06; this.legR.rotation.z = 0.06;
+      al = ar = 2.95; alz = 0.45; arz = -0.45; el = er = -2.25;
+      this.head.rotation.x = 0.2;
     } else if (state === 'pedal') {
       // On a bicycle: legs set by the bike (Vehicle.pedalPose), the body
       // leant over the bars, hands on the grips.

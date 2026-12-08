@@ -260,6 +260,33 @@ export class Player {
     return best;
   }
 
+  // Caught: on the knees, hands on the head, a cop behind with the cuffs.
+  startCuffs(cop) {
+    this.surrender = false;
+    this.cuffed = { t: 0, cop, done: false };
+    if (this.game.cover.active) this.game.cover.leave();
+    if (cop && this.game.speech) this.game.speech.say(cop, 'cuffs', { force: true });
+  }
+
+  updateCuffed(dt) {
+    const g = this.game, c = this.cuffed, cop = c.cop;
+    c.t += dt;
+    this.vx = this.vz = 0; this.speed = 0;
+    this.h.gun.visible = false;
+    if (cop && !cop.dead && !cop.removed) {
+      // (the cop walks round behind and kneels on the job)
+      const bx = this.x - Math.sin(this.heading) * 0.7, bz = this.z - Math.cos(this.heading) * 0.7;
+      const k = Math.min(1, dt * 3);
+      cop.x += (bx - cop.x) * k; cop.z += (bz - cop.z) * k;
+      cop.heading = cop.vh = Math.atan2(this.x - cop.x, this.z - cop.z);
+      cop.speed = 0;
+    }
+    this.h.animate(dt, 0, 'cuffed', Math.min(1, c.t / 0.6));
+    this.h.root.position.set(this.x, 0, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (c.t > 2.4 && !c.done) { c.done = true; g.busted(); }
+  }
+
   // Take a Vélo'v out of its dock: it rolls back onto the pavement, front
   // to the road, and the player gets on.
   takeVelov(it) {
@@ -783,6 +810,28 @@ export class Player {
     }
     if (this.vault) { this.updateVault(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
+    if (this.cuffed) { this.updateCuffed(dt); return; }
+    // Giving yourself up (X while wanted): hands up, the police come and
+    // cuff you instead of shooting. Moving off or X again calls it off.
+    const wanted = g.police.wanted > 0 && !g.interior;
+    if (this.surrender) {
+      this.surrenderT += dt;
+      const a = input.axis();
+      if (!wanted || input.hit('KeyX') || (this.surrenderT > 0.6 && Math.hypot(a.x, a.y) > 0.5)) this.surrender = false;
+      else {
+        this.vx = this.vz = 0; this.speed = 0;
+        this.h.gun.visible = false;
+        if (!g.hud.helpLocked) g.hud.help('Vous vous rendez : la police vient vous arrêter (X ou déplacement pour reprendre)');
+        this.h.animate(dt, 0, 'hands');
+        this.h.root.position.set(this.x, this.y || 0, this.z);
+        leanPose(this.h.root, this.heading, null);
+        return;
+      }
+    } else if (wanted && input.hit('KeyX') && !this.dead) {
+      this.surrender = true; this.surrenderT = 0;
+      if (g.cover.active) g.cover.leave();
+      return;
+    }
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
     // Right button with fists or a club: the guard, turned to whoever is

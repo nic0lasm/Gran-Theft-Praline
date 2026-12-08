@@ -379,6 +379,7 @@ export class Game {
         pl.swim = false; pl.dive = null; pl.climb = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
+        pl.surrender = false; pl.cuffed = null;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
         if (pl.rag) pl.rag.dispose();

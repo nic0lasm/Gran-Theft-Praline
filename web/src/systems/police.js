@@ -184,11 +184,19 @@ export class PoliceSystem {
       if (dist(c.x, c.z, c.unit.x, c.unit.z) < 3) this.remount(c.unit);
       return;
     }
-    const shoot = this.wanted >= 2 && los && d < 38;
+    // Given up: nobody shoots, the nearest one comes for the cuffs.
+    const yielding = !!(pl.surrender || pl.cuffed);
+    if (pl.cuffed) {
+      c.cover = null; c.crouch = false; c.speed = 0;
+      c.anim = pl.cuffed.cop === c ? 'idle' : 'aim';
+      if (pl.cuffed.cop !== c) c.heading = dampAngle(c.heading, Math.atan2(tx - c.x, tz - c.z), 8, dt);
+      return;
+    }
+    const shoot = !yielding && this.wanted >= 2 && los && d < 38;
     // Lost sight: comb the search zone instead of homing in on the player.
     const hunt = !this.seen && !los && this.lastSeen;
     const sp = hunt ? this.searchPoint(c) : null;
-    const want = hunt ? 0 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
+    const want = hunt ? 0 : yielding ? 1.2 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
     const face = hunt ? Math.atan2(sp.x - c.x, sp.z - c.z) : Math.atan2(tx - c.x, tz - c.z);
     // A gunfight on foot: behind a car when one is near (duck, pop up and
     // shoot), every third one working round the side; they shout to each other.
@@ -254,8 +262,9 @@ export class PoliceSystem {
       }
     }
     // Arrest when close.
-    if (d < 1.9 && this.wanted <= 2 && (!pl.vehicle || pl.vehicle.speed < 1)) {
-      this.arrest += dt;
+    if (d < 1.9 && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
+      this.arrest += dt * (yielding ? 1.6 : 1);
+      this.arrestBy = c;
     }
   }
 
@@ -342,7 +351,7 @@ export class PoliceSystem {
       return;
     }
     // Marksman at 5 stars.
-    if (this.wanted >= 5 && this.seen && dist(h.x, h.z, pl.x, pl.z) < 70) {
+    if (this.wanted >= 5 && this.seen && !pl.surrender && !pl.cuffed && dist(h.x, h.z, pl.x, pl.z) < 70) {
       h.cd = (h.cd ?? 2) - dt;
       if (h.cd <= 0) {
         h.cd = rand.range(1.5, 3);
@@ -469,7 +478,7 @@ export class PoliceSystem {
       // From three stars the partner leans out of the window and fires.
       const gun = v.crew && v.crew[1];
       if (gun && gun.inVehicle === v && !gun.dead) {
-        const shoot = this.wanted >= 3 && this.seen && d < 38 && d > 4;
+        const shoot = this.wanted >= 3 && this.seen && d < 38 && d > 4 && !pl.surrender && !pl.cuffed;
         gun.h.driveAim = shoot ? wrapAngle(Math.atan2(pl.x - v.x, pl.z - v.z) - v.heading) : null;
         if (shoot) {
           const gn = v.gunner || (v.gunner = { x: 0, z: 0, y: 1.3, inVehicle: v, gunSound: v.swat ? 'rifle' : 'pistol', cd: rand.range(0.8, 1.6) });
@@ -495,7 +504,12 @@ export class PoliceSystem {
       if ((c.dead && c.deadTime > 30) || (d > 110 && (c.leaving || this.wanted === 0))) { c.remove(); this.cops.splice(i, 1); }
     }
     if (!this.cops.some((c) => !c.dead && dist(c.x, c.z, pl.x, pl.z) < 2.2)) this.arrest = Math.max(0, this.arrest - dt * 2);
-    if (this.arrest > 1.6 && !pl.dead) { this.arrest = 0; g.busted(); }
+    if (this.arrest > 1.6 && !pl.dead && !pl.cuffed) {
+      this.arrest = 0;
+      // On foot: down on the knees and cuffed first; in a car, straight out.
+      if (!pl.vehicle && !pl.rag && !pl.swim && this.arrestBy && !this.arrestBy.dead) pl.startCuffs(this.arrestBy);
+      else g.busted();
+    }
     this.updateHeli(dt);
     // Siren volume: nearest unit with siren on.
     let near = Infinity;
