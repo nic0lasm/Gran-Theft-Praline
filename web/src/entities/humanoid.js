@@ -646,6 +646,11 @@ export class Humanoid {
         this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
         this.head.rotation.x = -0.05 * rv;
       }
+      if (this.handsUp) {
+        // Held up at gunpoint: both hands up by the head, under the roof.
+        al = ar = -2.15; alz = -0.5; arz = 0.5; el = er = -1.05;
+        this.head.rotation.y = 0.35;
+      }
       if (this.driveAim != null) {
         // Shooting from the seat: the body turns to the window, the gun arm out.
         // (the arms hang from the hips: raised level, the arm's own z turn

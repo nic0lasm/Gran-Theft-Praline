@@ -163,6 +163,20 @@ export class Driver {
       if (this.deadT < 10 && this.hornCd <= 0 && dist(v.x, v.z, game.player.x, game.player.z) < 35) { this.hornCd = 0.33; game.audio.tone(330, 0.36, 0.05, 'square'); game.audio.tone(392, 0.36, 0.04, 'square'); }
       return;
     }
+    if (this.mode === 'holdup') {
+      // A gun at the window: brake, hands up, get out and leave the car.
+      this.holdT += dt;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -1 : v.forwardSpeed < -0.5 ? 1 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      v.brakeLight = 1;
+      if (this.holdT > this.holdDur && v.speed < 1.2) {
+        const pl = game.player, d = leaveCar(game, v, 'flee', { x: pl.x, z: pl.z });
+        if (d) {
+          d.state = 'hands'; d.timer = rand.range(1.2, 2.2); d.heldT = 0;
+          game.speech.say(d, 'carjacked', { force: true, cd: 3 });
+        }
+      }
+      return;
+    }
     if (this.mode === 'stop' && this.departT > 0) {
       // Just got in a parked car: a moment, then off.
       this.departT -= dt;
@@ -552,10 +566,30 @@ export class TrafficSystem {
     return g.grid.lineOfSight(cam.x, cam.z, v.x, v.z);
   }
 
+  // The player points a gun at a driver: a slow car stops and its driver
+  // gets out with his hands up; one at speed (or a bold one) floors it.
+  holdUp(v, d) {
+    const g = this.game, ai = v.ai, dr = v.driver;
+    if (!ai || ai.held || !dr || dr === 'player' || dr.dead || dr.inVehicle !== v) return false;
+    if (v.police || v.mission || v.rescue || v.isBoat || v.def.bus || ai.mode === 'dead') return false;
+    ai.held = true;
+    const bold = v.speed > 4 ? 0.7 : d < 5 ? 0.08 : 0.25;
+    if (rand() < bold) {
+      ai.mode = 'panic'; ai.cruise = Math.max(ai.cruise, 15);
+      if (g.speech) g.speech.say(dr, 'panic', { cd: 3 });
+      return false;
+    }
+    ai.mode = 'holdup'; ai.holdT = 0; ai.holdDur = rand.range(0.7, 1.4);
+    if (g.speech) g.speech.say(dr, 'aimed', { cd: 3, force: true });
+    g.events.emit('holdUp', v);
+    g.police.crime(1, v.x, v.z, 'carjack');
+    return true;
+  }
+
   // Shots fired: nearby drivers floor it.
   panic(x, z, r = 40) {
     for (const v of this.game.vehicles) {
-      if (!v.ai || v.police || !v.driver || v.mission) continue;
+      if (!v.ai || v.police || !v.driver || v.mission || v.ai.mode === 'holdup' || v.ai.mode === 'dead') continue;
       if (dist(v.x, v.z, x, z) < r) { v.ai.mode = 'panic'; v.ai.cruise = Math.max(v.ai.cruise, 14); }
     }
   }
