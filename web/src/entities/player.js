@@ -321,8 +321,12 @@ export class Player {
     const v = this.vehicle;
     if (!v) return;
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
-    if (!force && v.speed > 9) return;
     const g = this.game;
+    // Out of a moving car: a dive out of the door and a tumble on the
+    // road, the car rolling on without anyone.
+    const bail = !force && !v.def.bike && v.speed > 3.5;
+    const seated = !force && !bail && !v.def.bike && v.seats && v.seats.length && this.h.root.parent === v.chassis;
+    if (seated) this.h.root.getWorldPosition(_seat);
     for (const side of [1, -1]) {
       const p = v.doorPoint(side);
       if (!g.grid.blocked(p.x, p.z) || side === -1) {
@@ -340,9 +344,37 @@ export class Player {
     this.driveAim = null; this.h.driveAim = null;
     g.scene.add(this.h.root);
     this.h.root.rotation.set(0, this.heading, 0);
+    this.h.root.position.set(this.x, 0, this.z);
     this.h.root.visible = true;
     g.audio.door();
     g.events.emit('exitVehicle', v);
+    if (bail) {
+      const side = (this.x - v.x) * Math.cos(v.heading) - (this.z - v.z) * Math.sin(v.heading) >= 0 ? 1 : -1;
+      const rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;
+      v.coastT = 5;
+      if (this.knockDown({ x: v.vx * 0.85 + rx * 1.6, y: 0.7, z: v.vz * 0.85 + rz * 1.6 }, 2 + v.speed * 0.1)) {
+        g.audio.punch();
+        if (v.speed > 8) this.hurt((v.speed - 8) * 1.8);
+      }
+    } else if (seated) {
+      // Climbing out: from the seat to standing by the door.
+      this.alight = { t: 0, x: _seat.x, y: _seat.y, z: _seat.z, h0: v.heading };
+    }
+  }
+
+  // The few frames of getting out of a car.
+  updateAlight(dt) {
+    const a = this.alight, h = this.h, input = this.game.input;
+    a.t += dt;
+    const k = clamp(a.t / 0.42, 0, 1), e = k * k * (3 - 2 * k);
+    const ax = input.axis();
+    if (k >= 1 || (k > 0.6 && Math.abs(ax.x) + Math.abs(ax.y) > 0.3) || this.rag) { this.alight = null; return false; }
+    this.vx = this.vz = this.speed = 0;
+    this.game.audio.engine(false, 0, 0);
+    h.root.position.set(lerp(a.x, this.x, e), lerp(a.y, 0, e), lerp(a.z, this.z, e));
+    h.root.rotation.set(0, a.h0 + wrapAngle(this.heading - a.h0) * e, 0);
+    h.animate(dt, 0, e < 0.45 ? 'drive' : 'idle');
+    return true;
   }
 
   // Through a traboule door: fade out, cross the building, fade in.
@@ -442,6 +474,7 @@ export class Player {
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
     if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
+    if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
     if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
     else if (this.vehicle) this.updateDriving(dt);
     else if (!g.interior && g.river && g.river.updatePlayer(this, dt)) g.audio.engine(false, 0, 0);

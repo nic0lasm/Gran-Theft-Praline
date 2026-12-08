@@ -426,7 +426,9 @@ export class Game {
     for (const v of this.vehicles) {
       if (!v.driver && !v.ai && v !== pl.vehicle) {
         // Unattended cars roll to a stop.
-        if (v.speed > 0.05) v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, this.grid);
+        // (one the player bailed out of coasts on for a while)
+        if (v.coastT > 0) v.coastT -= dt;
+        if (v.speed > 0.05) v.physics(dt, { throttle: 0, steer: 0, handbrake: !(v.coastT > 0) }, this.grid);
       }
       if (v.burnTimer > 0 && !v.dead) {
         v.burnTimer -= dt;
