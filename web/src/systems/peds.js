@@ -402,6 +402,20 @@ export class Ped {
       return;
     }
     if (d < 0.8 && pl.speed > 2.5 && !pl.dead) { sp.say(this, 'bump', { cd: 5 }); return; }
+    // A weapon out in the street: those close by notice it and back off,
+    // the nearest one keeps an eye on it while hurrying away.
+    if (pl.weapon !== 'fists' && !pl.dead && !this.persistent && d < 9 && this.state !== 'sit' && !g.interior && !pl.hidden) {
+      this.gunT = (this.gunT || 0) + dt * (1.3 - d / 9);
+      if (this.gunT > 0.6) {
+        this.gunT = 0;
+        if (rand() < 0.55) {
+          this.releaseActivity();
+          this.state = 'flee'; this.threat = { x: pl.x, z: pl.z }; this.timer = rand.range(4, 8);
+          sp.say(this, 'gunSeen', { cd: 6 });
+          return;
+        }
+      }
+    } else this.gunT = 0;
     // Standing close to someone for a moment: they greet you.
     if (d < 2.6 && pl.speed < 0.3) {
       this.nearT = (this.nearT || 0) + dt;
