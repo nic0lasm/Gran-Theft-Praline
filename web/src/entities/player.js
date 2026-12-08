@@ -72,6 +72,7 @@ export class Player {
     }
     this.health -= amount;
     this.hurtFlash = 0.35;
+    this.sinceHurt = 0;
     // The body takes the blow.
     const d = this.hitDir;
     if (d) { const l = Math.hypot(d.x, d.z) || 1; this.h.flinch(d.x / l, d.z / l, Math.min(1, 0.3 + amount / 25), this.hitY > 1.55 ? 'head' : 'chest', this.heading); }
@@ -423,6 +424,9 @@ export class Player {
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    // Left alone for a while, the body recovers, up to half its health.
+    this.sinceHurt = (this.sinceHurt || 0) + dt;
+    if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);
     this.carHitT = Math.max(0, (this.carHitT || 0) - dt);
     if (!this.dead && this.rag) {
       // Down: the body is the ragdoll's until it settles, then the player gets up.

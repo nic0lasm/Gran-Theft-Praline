@@ -130,6 +130,15 @@ export class WeaponSystem {
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
+      // Spatter: on the wall just behind, or on the ground.
+      if (dir && !g.interior && rand() < 0.7) {
+        const w = this.rayWorld(hit.point.clone().addScaledVector(dir, 0.4), dir, 2.2);
+        if (w && w.normal && w.kind === 'wall') g.effects.splat(w.point, w.normal, rand.range(0.25, 0.5));
+        else {
+          const l = Math.hypot(dir.x, dir.z) || 1, k = rand.range(0.3, 1.4);
+          g.effects.splat(new THREE.Vector3(hit.point.x + dir.x / l * k, 0, hit.point.z + dir.z / l * k), _upN, rand.range(0.2, 0.45));
+        }
+      }
       const head = hit.point.y > 1.55;
       const was = hit.target.dead;
       // Where and which way the bullet struck (hit reactions, the fall).
