@@ -6,7 +6,7 @@ import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
-import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
+import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
@@ -15,6 +15,7 @@ import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 
 const _seat = new THREE.Vector3();
+const _upY = new THREE.Vector3(0, 1, 0);
 
 export class Player {
   constructor(game, x, z) {
@@ -309,6 +310,7 @@ export class Player {
         }
       }
     }
+    this.collidePeds();
     for (const v of this.game.vehicles) {
       if (Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (!v.contains(this.x, this.z, r)) continue;
@@ -330,6 +332,117 @@ export class Player {
         this.game.audio.punch();
       }
     }
+  }
+
+  // People are solid: the player shoulders through a crowd (they give way
+  // more than he does), and running into someone staggers them or, at a
+  // sprint, knocks them down (peds.bumpedBy).
+  collidePeds() {
+    const g = this.game;
+    if (this.y > 0.9 || this.rag || this.dead) return;
+    const R = this.radius + 0.3;
+    for (const p of g.peds.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.wounded || p.ko > 0 || p.state === 'sit') continue;
+      const dx = p.x - this.x, dz = p.z - this.z;
+      if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+      const d = Math.hypot(dx, dz);
+      if (d >= R || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d;
+      const o = R - d;
+      // Walking into them: they step aside more than back, so he slides by
+      // (the side they were already on).
+      const sp = Math.hypot(this.vx || 0, this.vz || 0);
+      let ex = nx, ez = nz, tx = 0, tz = 0;
+      if (sp > 0.5) {
+        const ux = this.vx / sp, uz = this.vz / sp, side = Math.sign(nx * uz - nz * ux) || 1;
+        tx = uz * side; tz = -ux * side; // (the way they step: he goes round the other way)
+        ex = nx * 0.5 + tx * 0.85; ez = nz * 0.5 + tz * 0.85;
+        const el = Math.hypot(ex, ez); ex /= el; ez /= el;
+      }
+      const px = p.x + ex * o * 0.7, pz = p.z + ez * o * 0.7;
+      const free = !g.grid.blocked(px, pz);
+      if (free) { p.x = px; p.z = pz; }
+      const kb = free ? 0.3 : 1;
+      this.x -= (nx * kb + tx * 0.8) * o; this.z -= (nz * kb + tz * 0.8) * o;
+      // Running into them.
+      const into = (this.vx || 0) * nx + (this.vz || 0) * nz;
+      if (into > 2.5 && p.bumpedBy) {
+        const down = p.bumpedBy(this, into, nx, nz);
+        if (down !== null) {
+          const k = down ? 0.55 : 0.7;
+          this.speed *= k; this.vx *= k; this.vz *= k;
+          if (into > 4.5 && g.audio.punch) g.audio.punch();
+        }
+      }
+    }
+  }
+
+  // The nearest dead body lying within reach (its upper body).
+  bodyNear() {
+    const g = this.game;
+    if (!g.bodies || !g.bodies.ready) return null;
+    let best = null, bd = 1.7;
+    for (const p of g.peds.list) {
+      if (!p.dead || p.removed || p.inVehicle || !p.rag || p.dragBy) continue;
+      const h = p.rag.headP, c = h ? { x: (p.x + h.x) / 2, z: (p.z + h.z) / 2 } : p;
+      const d = dist(c.x, c.z, this.x, this.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  // Dragging a body by the arms (RDR-style): walking backwards, slowly,
+  // the body sliding after him; E, aiming, a blow or being hit lets go.
+  startDrag(p) {
+    if (!p.grabBody || !p.grabBody(this)) return;
+    this.drag = { p, moved: 0, lx: p.x, lz: p.z };
+    this.heading = Math.atan2(p.x - this.x, p.z - this.z);
+    this.game.audio.tone && this.game.audio.tone(90, 0.12, 0.04, 'triangle');
+  }
+
+  stopDrag() {
+    const D = this.drag;
+    if (!D) return;
+    this.drag = null;
+    if (D.p && D.p.dropBody) D.p.dropBody();
+  }
+
+  updateDrag(dt) {
+    const g = this.game, input = g.input, D = this.drag, p = D.p;
+    if (!p || p.removed || !p.dead || !p.rag || !p.rag.rag || input.hit('KeyE') || input.aiming() || input.hit('KeyF') || this.rag || this.vehicle) {
+      this.stopDrag();
+      return;
+    }
+    // Walking backwards (or sideways), face to the body.
+    const ax = input.axis(), camYaw = g.cam.yaw;
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = -fz, rz = fx;
+    let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
+    const ml = Math.hypot(mx, mz);
+    const target = ml > 0.1 ? 1.35 : 0;
+    if (ml > 0.1) { mx /= ml; mz /= ml; }
+    this.speed = lerp(this.speed, target, Math.min(1, dt * 5));
+    this.vx = mx * this.speed; this.vz = mz * this.speed;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.collide();
+    const hp = p.rag.headP || p;
+    const bx = (p.x + hp.x) / 2, bz = (p.z + hp.z) / 2;
+    this.heading = dampAngle(this.heading, Math.atan2(bx - this.x, bz - this.z), 8, dt);
+    // The hands: low in front of him.
+    const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+    p.pullBody(this.x + hx * 0.55, 0.6, this.z + hz * 0.55, this.heading, this.vx, this.vz);
+    // Too far behind (caught on something): he lets go.
+    if (dist(hp.x, hp.z, this.x, this.z) > 2.6) { this.stopDrag(); return; }
+    // A smear of blood behind a body that bled.
+    D.moved += dist(p.x, p.z, D.lx, D.lz); D.lx = p.x; D.lz = p.z;
+    if (p.pooled && p.bled !== false && D.moved > 0.7) {
+      D.moved = 0;
+      g.effects.splat(new THREE.Vector3(p.x, 0, p.z), _upY, rand.range(0.22, 0.38), rand.range(2, 4));
+    }
+    if (!g.hud.helpLocked) g.hud.help('E : lâcher le corps');
+    this.h.gun.visible = false;
+    this.h.animate(dt, this.speed, this.speed > 0.2 ? 'drag' : 'dragIdle');
+    this.h.root.position.set(this.x, this.y || 0, this.z);
+    leanPose(this.h.root, this.heading, null);
   }
 
   nearestVehicle(maxD = 3.2) {
@@ -666,6 +779,7 @@ export class Player {
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // Left alone for a while, the body recovers, up to half its health.
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);
@@ -761,7 +875,13 @@ export class Player {
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
+    // (W and Space together while stopped: a burnout, see carDynamics)
+    controls.burnout = !v.def.bike && !v.isBoat && controls.handbrake && controls.throttle > 0.5 && v.speed < 6;
+    // A long burnout or a smoky drift draws a crowd of phones.
+    this.showT = v.smoking ? (this.showT || 0) + dt : Math.max(0, (this.showT || 0) - dt * 2);
+    if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
+    if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
     if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
@@ -814,7 +934,10 @@ export class Player {
       const vS = Math.abs(v.vx * Math.cos(v.heading) - v.vz * Math.sin(v.heading));
       slip = (vS - 2) * 0.3 + (v.handbrakeOn ? 0.4 : 0);
     }
-    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1), Math.min(1, v.speed / 30));
+    // (a burnout squeals standing still: the tread speed counts, not the car's)
+    let tread = v.speed;
+    if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) tread = Math.max(tread, Math.abs(o.av * v.wheelR));
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((tread - 2) / 6, 0, 1), Math.min(1, tread / 30));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
     // On its side or its roof: rock it back onto its wheels.
@@ -849,6 +972,53 @@ export class Player {
 
   // Thrown off a two-wheeler: out of the seat and through the air, still
   // carrying the speed it had; the machine slides on without him.
+  // On a motorbike, Shift with the throttle open lifts the front wheel: it
+  // rises to a balance point and wavers there, more the longer it is held;
+  // let it climb too far and the bike loops over. With the front up the
+  // bars hardly steer. Lands with a thump; a long one is counted.
+  wheelie(v, controls, dt) {
+    const g = this.game, fv = v.forwardSpeed || 0;
+    const want = controls.sprint && controls.throttle > 0.5 && fv > 1.5 && fv < 40;
+    v.wA = v.wA || 0; v.wV = v.wV || 0;
+    if (want) {
+      this.wheelieT = (this.wheelieT || 0) + dt;
+      const amp = Math.min(0.42, 0.12 + 0.07 * this.wheelieT);
+      const target = 0.5 + amp * Math.sin(this.wheelieT * 1.7 + (v.id % 5));
+      v.wV += ((target - v.wA) * 16 - v.wV * 3.6) * dt;
+    } else {
+      this.wheelieT = 0;
+      // (falling back: gravity about the rear tyre, faster as it drops)
+      v.wV -= (3 + 9 * Math.cos(v.wA)) * dt * (v.wA > 0 ? 1 : 0);
+    }
+    const was = v.wA;
+    v.wA = Math.max(0, v.wA + v.wV * dt);
+    if (v.wA === 0) {
+      if (was > 0 && v.wV < -1.1) { v.bump = Math.min(2, -v.wV * 0.4); g.audio.noiseBurst(0.12, 160, Math.min(0.4, -v.wV * 0.08)); if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.05); }
+      v.wV = Math.max(0, v.wV);
+    }
+    if (v.wA > (this.wheelieD ? 0.03 : 0.12)) {
+      controls.steer *= 0.3;
+      this.wheelieD = (this.wheelieD || 0) + Math.abs(fv) * dt;
+    } else if (this.wheelieD) {
+      if (this.wheelieD > 15) {
+        const m = Math.round(this.wheelieD);
+        g.stats.bestWheelie = Math.max(g.stats.bestWheelie || 0, m);
+        g.hud.toast(`Wheelie : ${m} m` + (m >= g.stats.bestWheelie ? ' (record)' : ''));
+      }
+      this.wheelieD = 0;
+    }
+    // Over the top: the bike goes over backwards and so does the rider.
+    if (v.wA > 1.05) {
+      const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
+      v.wA = 0; v.wV = 0; this.wheelieD = 0;
+      v.vx *= 0.4; v.vz *= 0.4; v.speed *= 0.4;
+      g.audio.crash(9);
+      this.throwOff(v, v.vx * 0.5 - hx * 2.5, v.vz * 0.5 - hz * 2.5, 9);
+      return true;
+    }
+    return false;
+  }
+
   throwOff(v, vx, vz, k) {
     const g = this.game;
     const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
@@ -899,6 +1069,7 @@ export class Player {
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
+    if (this.drag) { this.updateDrag(dt); return; }
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1005,6 +1176,8 @@ export class Player {
     if (this.shield) this.holdShield(dt);
     this.shotT = Math.max(0, this.shotT - dt);
     this.punchT = Math.max(0, this.punchT - dt);
+    if (this.punchT <= 0) this.stomp = false;
+    g.weapons.tickPending(dt);
     // Weapons (or throw what you are carrying).
     if (g.props.held) {
       this.h.gun.visible = false;
@@ -1033,6 +1206,12 @@ export class Player {
     const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
     // A Vélo'v in its dock, within reach.
     const dock = !v && !g.interior && !this.dead && g.debris ? g.debris.nearest(this.x, this.z, 1.7, 'velov') : null;
+    // A body on the ground within reach: E drags it away by the arms.
+    if ((this.bodyScan = (this.bodyScan || 0) - dt) <= 0) {
+      this.bodyScan = 0.25;
+      this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
+    }
+    const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
@@ -1047,6 +1226,9 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
+    } else if (input.hit('KeyE') && body) {
+      this.startDrag(body);
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
@@ -1064,12 +1246,13 @@ export class Player {
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
+    else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
     this.h.gun.visible = !w.melee || !!w.gun;
     this.h.setGun(w.gun || 'pistol');
-    if (inCover) anim = this.crouch ? 'cover' : 'idle';
+    if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
@@ -1077,7 +1260,7 @@ export class Player {
     // Reloading: the gun comes down, the left hand fetches a magazine.
     const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
     if (rl >= 0) anim = 'reload';
-    if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
+    if (this.punchT > 0) anim = this.stomp ? 'stomp' : w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (this.gestT > 0 && this.speed < 0.8 && anim !== 'aim' && anim !== 'guard' && this.punchT <= 0 && rl < 0) { anim = this.gest; this.h.gun.visible = false; }
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.air = this.y > 0.03;

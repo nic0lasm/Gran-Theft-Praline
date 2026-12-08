@@ -37,8 +37,15 @@ const MIN_INST = 16; // (instanced meshes)
 const SCAN_EVERY = 90; // frames between two scans for new meshes
 const HOT = 3; // changes within a few seconds: a moving thing, left alone
 const FAR_AT = 70, NEAR_AT = 62; // metres to a cell's bounds (hysteresis)
+// A plain mesh's far cells leave out their small triangles (every edge
+// under SMALL m: mouldings, handles, stickers, the goods in a shop) beyond
+// LOD_AT m, where such a triangle covers two or three pixels at most. The
+// cell's index holds its large triangles first, so the far version is
+// only a shorter draw range over the same buffers.
+let SMALL = 0.3, LOD_AT = 85, LOD_NEAR = 76;
+export const chunkLod = { on: true };
 
-const _box = new THREE.Box3(), _v = new THREE.Vector3(), _s = new THREE.Sphere(), _cam = new THREE.Vector3();
+const _box = new THREE.Box3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _s = new THREE.Sphere(), _cam = new THREE.Vector3();
 
 function extent(o) {
   const g = o.geometry;
@@ -103,8 +110,12 @@ function cellSize(o) {
 function meshCells(src) {
   const g = src.geometry, pos = g.attributes.position, idx = g.index ? g.index.array : null;
   const nTri = Math.floor((idx ? g.index.count : pos.count) / 3);
-  const groups = Array.isArray(src.material) ? g.groups : [{ start: 0, count: nTri * 3, materialIndex: 0 }];
+  const multi = Array.isArray(src.material);
+  const groups = multi ? g.groups : [{ start: 0, count: nTri * 3, materialIndex: 0 }];
   const triKey = new Int32Array(nTri).fill(-1), triGroup = new Uint16Array(nTri);
+  // (one material: a second "group" per cell for the small triangles, see SMALL)
+  const lod = !multi && !src.userData.noLod;
+  const s2 = lod ? (SMALL / (src.matrixWorld.getMaxScaleOnAxis() || 1)) ** 2 : 0;
   const p = pos.array, st = pos.isInterleavedBufferAttribute ? pos.data.stride : pos.itemSize, off = pos.isInterleavedBufferAttribute ? pos.offset : 0;
   const X = (v) => (pos.isInterleavedBufferAttribute || pos.normalized ? pos.getX(v) : p[v * st + off]);
   const Z = (v) => (pos.isInterleavedBufferAttribute || pos.normalized ? pos.getZ(v) : p[v * st + off + 2]);
@@ -117,12 +128,16 @@ function meshCells(src) {
       let id = ids.get(k);
       if (id === undefined) { id = ids.size; ids.set(k, id); }
       triKey[t] = id; triGroup[t] = gi;
+      if (lod) {
+        _v.fromBufferAttribute(pos, a); _w.fromBufferAttribute(pos, b); _u.fromBufferAttribute(pos, c);
+        if (_v.distanceToSquared(_w) < s2 && _w.distanceToSquared(_u) < s2 && _u.distanceToSquared(_v) < s2) triGroup[t] = 1;
+      }
     }
   });
   const nCells = ids.size;
   if (nCells < 2) return null;
   // Counting sort by (cell, group).
-  const G = groups.length, counts = new Uint32Array(nCells * G + 1);
+  const G = lod ? 2 : groups.length, counts = new Uint32Array(nCells * G + 1);
   for (let t = 0; t < nTri; t++) if (triKey[t] >= 0) counts[triKey[t] * G + triGroup[t] + 1]++;
   for (let i = 1; i < counts.length; i++) counts[i] += counts[i - 1];
   const starts = counts.slice();
@@ -141,12 +156,20 @@ function meshCells(src) {
     const cg = new THREE.BufferGeometry();
     for (const [name, at] of Object.entries(g.attributes)) cg.setAttribute(name, at);
     cg.setIndex(index);
-    if (Array.isArray(src.material)) {
+    if (multi) {
       for (let k = 0; k < G; k++) {
         const s = counts[c * G + k] * 3, e = counts[c * G + k + 1] * 3;
         if (e > s) cg.addGroup(s, e - s, groups[k].materialIndex);
       }
-    } else cg.setDrawRange(a, b - a);
+    } else {
+      cg.setDrawRange(a, b - a);
+      // (the large triangles alone, for the far cell)
+      if (lod) {
+        // (worth it, and not a mesh of fine triangles that would fall apart)
+        const big = counts[c * G + 1] * 3 - a;
+        if (big < (b - a) * 0.9 && big > (b - a) * 0.3) cg.userData.lod = { full: b - a, far: big };
+      }
+    }
     // Bounds of the cell's own vertices.
     _box.makeEmpty();
     for (let i = a; i < b; i++) _box.expandByPoint(_v.fromBufferAttribute(pos, out[i]));
@@ -155,6 +178,49 @@ function meshCells(src) {
     cells.push(cg);
   }
   return cells;
+}
+
+// An InstancedMesh whose instances changed (moved, shown, recoloured) but
+// all stayed in their cells: copied into the cells it has, in place.
+// Rebuilding them (new meshes, the old ones disposed) cost tens of
+// milliseconds each time, for terraces set out or taken in.
+function refreshInstCells(src, kids, cell) {
+  if (!kids.length || kids.some((k) => !k.isInstancedMesh || !k.userData.srcIdx)) return false;
+  const a = src.instanceMatrix.array, n = src.count;
+  let total = 0;
+  const prev = CELL;
+  CELL = cell;
+  try {
+    for (const k of kids) {
+      const list = k.userData.srcIdx, key = k.userData.cellKey;
+      total += list.length;
+      for (const i of list) if (i >= n || cellOf(a[i * 16 + 12], a[i * 16 + 14]) !== key) return false;
+    }
+  } finally { CELL = prev; }
+  if (total !== n) return false;
+  const g = src.geometry;
+  const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
+  for (const k of kids) {
+    const list = k.userData.srcIdx, ma = k.instanceMatrix.array;
+    list.forEach((i, j) => { for (let c = 0; c < 16; c++) ma[j * 16 + c] = a[i * 16 + c]; });
+    k.instanceMatrix.needsUpdate = true;
+    if (src.instanceColor) {
+      if (!k.instanceColor) return false;
+      const ca = src.instanceColor.array, s = src.instanceColor.itemSize, ka = k.instanceColor.array;
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) ka[j * s + c] = ca[i * s + c]; });
+      k.instanceColor.needsUpdate = true;
+    }
+    for (const [name, at] of instAttrs) {
+      const ka = k.geometry.attributes[name];
+      if (!ka || k.geometry === g) return false;
+      const s = at.itemSize;
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) ka.array[j * s + c] = at.array[i * s + c]; });
+      ka.needsUpdate = true;
+    }
+    k.computeBoundingSphere();
+    k.computeBoundingBox();
+  }
+  return true;
 }
 
 // An InstancedMesh: its instances by cell, one InstancedMesh per cell over
@@ -172,7 +238,7 @@ function instCells(src) {
   const g = src.geometry;
   const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   const cells = [];
-  for (const list of byCell.values()) {
+  for (const [key, list] of byCell) {
     let geo = g;
     if (instAttrs.length) {
       geo = new THREE.BufferGeometry();
@@ -197,6 +263,8 @@ function instCells(src) {
     }
     m.computeBoundingSphere();
     m.computeBoundingBox();
+    m.userData.cellKey = key;
+    m.userData.srcIdx = list;
     cells.push(m);
   }
   return cells;
@@ -207,6 +275,7 @@ export class Chunker {
     this.scene = scene;
     this.enabled = true;
     this.entries = new Map(); // source -> entry
+    this.lod = chunkLod; // (tests and benches switch the far LOD off)
     this.frame = 0;
     this.onDispose = (ev) => {
       for (const [o, e] of this.entries) if (e.geo === ev.target) this.drop(o, e, false);
@@ -225,6 +294,7 @@ export class Chunker {
 
   build(o, mask) {
     CELL = cellSize(o);
+    this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
     if (!cells) { o.userData.noChunk = true; return null; }
     const kids = cells.map((c) => {
@@ -256,7 +326,7 @@ export class Chunker {
   track(o) {
     const kids = this.build(o, o.layers.mask);
     if (!kids) return;
-    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [] };
+    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [], cell: this.lastCell };
     this.entries.set(o, e);
     if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
     o.layers.mask = 0;
@@ -294,7 +364,7 @@ export class Chunker {
     for (const [o, e] of this.entries) {
       if (o.geometry !== e.geo) { this.drop(o, e, false); continue; }
       const v = this.versions(o);
-      if (v !== e.ver) {
+      if (v !== e.ver && !(o.isInstancedMesh && refreshInstCells(o, e.kids, e.cell))) {
         e.ver = v;
         e.changes = e.changes.filter((f) => now - f < 300);
         e.changes.push(now);
@@ -303,8 +373,21 @@ export class Chunker {
         const kids = this.build(o, e.mask);
         if (!kids) { this.drop(o, e); continue; }
         e.kids = kids;
-      }
+        e.cell = this.lastCell;
+      } else e.ver = v;
       for (const k of e.kids) if (k.material !== o.material || k.castShadow !== o.castShadow || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
+      // Far plain cells: their large triangles only.
+      if (camera && !o.isInstancedMesh) {
+        const lodOn = chunkLod.on;
+        for (const k of e.kids) {
+          const L = k.geometry.userData.lod;
+          if (!L) continue;
+          _box.copy(k.geometry.boundingBox).applyMatrix4(k.matrixWorld);
+          const d = _box.distanceToPoint(_cam), dr = k.geometry.drawRange, isFar = dr.count === L.far;
+          if (!isFar && d > LOD_AT && lodOn) dr.count = L.far;
+          else if (isFar && (d < LOD_NEAR || !lodOn)) dr.count = L.full;
+        }
+      }
       // The lighter geometry in the far cells.
       const far = camera && o.isInstancedMesh && o.geometry.userData.far;
       if (far) {

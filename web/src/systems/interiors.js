@@ -530,8 +530,10 @@ export class InteriorSystem {
     this.streetTex = streetViewTexture();
     this.lightPool = [];
     for (let i = 0; i < 3; i++) {
+      // (always in the scene and visible, unlit outdoors: a light that
+      // shows or hides makes every material recompile its shaders)
       const l = new THREE.PointLight(0xffffff, 0, 30, 1.2);
-      l.visible = false;
+      l.position.set(0, -50, 0);
       game.scene.add(l);
       this.lightPool.push(l);
     }
@@ -1243,7 +1245,6 @@ export class InteriorSystem {
     this.lightPool.forEach((l, i) => {
       const L = list[i];
       if (!L) { l.intensity = 0; return; }
-      l.visible = true;
       l.position.set(B.ox + L.x, B.H - 0.5, B.oz + L.z);
       l.color.set(L.color);
       l.intensity = L.intensity * 0.3 * (B.lightsOff ? 0.04 : 1);
@@ -1319,7 +1320,7 @@ export class InteriorSystem {
       this.cancelAction();
       this.removeNpcs();
       shop.B.group.visible = false;
-      for (const l of this.lightPool) { l.visible = false; l.intensity = 0; }
+      for (const l of this.lightPool) { l.intensity = 0; l.position.set(0, -50, 0); }
       g.grid = this.cityGrid;
       g.interior = null;
       this.current = null;

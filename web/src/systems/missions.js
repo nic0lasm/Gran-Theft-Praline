@@ -158,6 +158,8 @@ function gunman(m, opts = {}) {
       if (cs === 'move' || cs === 'duck') return;
       p.anim = 'aim';
       p.heading = dampAngle(p.heading, face, 10, dt);
+      // Pinned by the player's fire in the open: a crouch, no shot.
+      if (!cs && p.suppT > 0.7) { p.anim = 'cover'; p.shootCd = Math.max(p.shootCd, 0.3); }
       if (!cs && d < 8) {
         // Too close: sidestep while shooting.
         const h0 = p.heading;

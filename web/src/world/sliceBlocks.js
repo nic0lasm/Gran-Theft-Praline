@@ -70,6 +70,8 @@ export const BAKED = new Set(blockOf.keys());
 export const bakedBlock = (name) => blockOf.get(name) || 0;
 // Whether anything is photographed (the game's materials then fade).
 export const PHOTOS = blocks.length > 0;
+// Set by render/warmup.js: makes a block's shaders before it shows.
+export const BLOCK_WARM = { fn: null };
 
 // Vieux Lyon (its blocks, vieux-NNN): its houses are rendered in ochres and
 // pinks, not dressed stone. The colour photographed just above the ground
@@ -366,8 +368,15 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       if (mat.map) mat.map.anisotropy = 8;
       meshes.push(m);
     });
+  };
+  // In the scene, its shaders made first (render/warmup.js: the first block
+  // of a kind froze the frame it showed in). False when let go meanwhile.
+  const show = async (sc, still) => {
+    if (BLOCK_WARM.fn) { try { await BLOCK_WARM.fn(sc); } catch (e) { /* made at its first draw */ } }
+    if (!still()) { release(sc); return false; }
     group.add(sc);
     sc.updateMatrixWorld(true);
+    return true;
   };
   const release = (sc) => {
     group.remove(sc);
@@ -391,6 +400,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       const gltf = await loader.loadAsync(b.url);
       if (state[i] !== 1) return; // (let go meanwhile)
       setUp(gltf.scene, i, b);
+      if (!await show(gltf.scene, () => state[i] === 1)) return;
       scenes[i] = gltf.scene;
       if (sharpScenes[i]) gltf.scene.visible = false;
       state[i] = 2;
@@ -413,6 +423,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       const gltf = await loader.loadAsync(b.pres);
       if (sharpState[i] !== 1) return;
       setUp(gltf.scene, i, b);
+      if (!await show(gltf.scene, () => sharpState[i] === 1)) return;
       sharpScenes[i] = gltf.scene;
       if (scenes[i]) scenes[i].visible = false;
       sharpState[i] = 2;

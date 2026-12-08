@@ -259,7 +259,8 @@ function buildBody(def) {
   let C = null; // lofted car shape
   const hl = [], tl = [];
   const doorSpec = []; // doors that open (cars only)
-  let hoodSpec = null;
+  let hoodSpec = null, bootSpec = null;
+  const bootCarpet = []; // (into the cabin's fabric once that list is made)
   const mirrorL = { paint: [], chrome: [], dark: [], trim: [] }, mirrorR = { paint: [], chrome: [], dark: [], trim: [] };
   const cards = { 1: [], '-1': [] }; // the inside of the doors, by side
   const bottom = 0.3;
@@ -438,6 +439,14 @@ function buildBody(def) {
     const hx = Math.min(C.hw(wsZ + 0.3), C.hw(L / 2 - 0.3)) - 0.16;
     hoodSpec = { hood: true, s: 0, z0: wsZ + 0.05, z1: L / 2 + 0.2, x0: -hx, x1: hx, y0: SH.nose - 0.12 };
     engineBay(C, wsZ + 0.03, L / 2 - 0.16, hx + 0.03, wz, dark, trim, chrome);
+    // The boot lid of a saloon or coupé (a hatchback's tailgate holds the
+    // rear window: it stays shut), hinged under the rear window; the boot
+    // under it, carpeted, the spare wheel in its well.
+    if (!hatch) {
+      const bx = Math.min(C.hw(rwZ - 0.25), C.hw(-L / 2 + 0.3)) - 0.16;
+      bootSpec = { hood: true, boot: true, s: 0, z0: -L / 2 - 0.2, z1: rwZ - 0.06, x0: -bx, x1: bx, y0: SH.boot - 0.14 };
+      bootWell(C, -L / 2 + 0.16, rwZ - 0.08, bx + 0.03, dark, bootCarpet, chrome);
+    }
     for (const s of [1, -1]) {
       // Waist trim under the side windows.
       (hatch ? trim : chrome).push(flankLine(C, SH.belt - 0.06, rwZ + 0.08, wsZ - 0.04, 0.016, 0.004, s));
@@ -497,7 +506,7 @@ function buildBody(def) {
   // instrument hood and centre stack, a console, padded seats (cushion,
   // back with side bolsters, headrest), a rear bench and the parcel shelf.
   let seats = null;
-  const cabin = [];
+  const cabin = [...bootCarpet];
   if (cab && cab.front !== undefined) {
     const hip = cab.hipY, belt = cab.belt, fz = cab.front - 0.95, sx = W * 0.22;
     const fy = bottom + 0.1; // floor
@@ -564,6 +573,23 @@ function buildBody(def) {
     red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
     head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)), doors: null,
   };
+  // (each headlamp on its own too: one can be smashed and the other shine)
+  {
+    const g = out.head.index ? out.head.toNonIndexed() : out.head, pa = g.attributes.position.array, n = pa.length / 9;
+    const sides = [[], []];
+    for (let t = 0; t < n; t++) sides[pa[t * 9] + pa[t * 9 + 3] + pa[t * 9 + 6] >= 0 ? 0 : 1].push(t);
+    if (sides[0].length && sides[1].length) {
+      out.headSide = sides.map((ts) => {
+        const r = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(g.attributes)) {
+          const s = a.itemSize * 3, arr = new Float32Array(ts.length * s);
+          ts.forEach((t, i) => arr.set(a.array.subarray(t * s, t * s + s), i * s));
+          r.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
+        }
+        return share(r);
+      });
+    }
+  }
   if (doorSpec.length) {
     // The doors: every outward face of the shell between a door's shut
     // lines (clipped on them) and above the sill goes onto the door, with
@@ -589,9 +615,12 @@ function buildBody(def) {
         if (add) front.geos[key] = front.geos[key] ? mergeGeometries([front.geos[key], add]) : add;
       }
     }
-    if (hoodSpec) {
-      // (paint only: lamps, grille and wipers stay on the car)
-      const h = { ...hoodSpec, hinge: { x: 0, y: topY(C, 0, hoodSpec.z0) + 0.01, z: hoodSpec.z0 }, geos: {} };
+    for (const spec of [hoodSpec, bootSpec]) {
+      if (!spec) continue;
+      // (paint only: lamps, grille and wipers stay on the car; the hinge on
+      // the edge by the glass)
+      const hz = spec.boot ? spec.z1 : spec.z0;
+      const h = { ...spec, hinge: { x: 0, y: topY(C, 0, hz) + 0.01, z: hz }, geos: {} };
       const r = splitDoors(out.paint, [h], true);
       if (r.doors[0]) {
         out.paint = share(r.body); h.geos.paint = share(r.doors[0]);
@@ -682,6 +711,30 @@ function engineBay(C, z0, z1, hx, wz, dark, trim, chrome) {
   dark.push(boxAt(hx * 2, 0.06, 0.08, 0, top - 0.06, z1 - 0.05));
   chrome.push(boxAt(0.06, 0.03, 0.04, 0, top - 0.02, z1 - 0.05));
 }
+
+// The boot under its lid: a carpeted tub, the spare wheel in its well, the
+// lock on the rear panel.
+function bootWell(C, z0, z1, hx, dark, carpet, chrome) {
+  let top = Infinity;
+  for (let k = 0; k <= 8; k++) top = Math.min(top, topY(C, hx * 0.9, z0 + ((z1 - z0) * k) / 8));
+  const yf = 0.5, yt = top + 0.02;
+  const P = [], N = [];
+  const quad = (a, b, c, d, n) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) N.push(...n); };
+  quad([-hx, yf, z0], [-hx, yf, z1], [hx, yf, z1], [hx, yf, z0], [0, 1, 0]);
+  quad([hx, yf, z1], [hx, yt, z1], [-hx, yt, z1], [-hx, yf, z1], [0, 0, -1]);
+  quad([-hx, yf, z0], [-hx, yt, z0], [hx, yt, z0], [hx, yf, z0], [0, 0, 1]);
+  quad([hx, yf, z0], [hx, yt, z0], [hx, yt, z1], [hx, yf, z1], [-1, 0, 0]);
+  quad([-hx, yf, z1], [-hx, yt, z1], [-hx, yt, z0], [-hx, yf, z0], [1, 0, 0]);
+  const tub = new THREE.BufferGeometry();
+  tub.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  tub.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  carpet.push(tub);
+  const zm = (z0 + z1) / 2;
+  dark.push(placed(new THREE.CylinderGeometry(0.27, 0.27, 0.12, 18), 0, yf + 0.06, zm));
+  chrome.push(placed(new THREE.CylinderGeometry(0.11, 0.11, 0.125, 12), 0, yf + 0.06, zm));
+  chrome.push(boxAt(0.05, 0.025, 0.04, 0, top - 0.03, z0 + 0.03));
+}
+
 
 // Cuts doors out of a non-indexed shell geometry. Each door is
 // { s (side, +1 = left), z0 .. z1, y0 }: triangles on that side (outward
@@ -814,7 +867,7 @@ export function buildCar(def, paintMat, opts = {}) {
         parts.push(m);
         if (k === 'glass') glassM = m;
       }
-      doors.push({ pivot, holder, s: d.s, front: d.front, hood: !!d.hood, z0: d.z0, z1: d.z1, a: 0, w: 0, hold: null, holdT: 0, max: d.hood ? 1.2 : d.front ? 1.1 : 1.0, glass: glassM, broken: false, home: pivot.position.clone() });
+      doors.push({ pivot, holder, s: d.s, front: d.front, hood: !!d.hood, boot: !!d.boot, z0: d.z0, z1: d.z1, a: 0, w: 0, hold: null, holdT: 0, max: d.boot ? 1.35 : d.hood ? 1.2 : d.front ? 1.1 : 1.0, glass: glassM, broken: false, home: pivot.position.clone() });
     }
   }
 
@@ -829,10 +882,12 @@ export function buildCar(def, paintMat, opts = {}) {
   // (every car's lamps in two batches, each lamp glowing at its own level)
   batchLamps(headMat, tailMat, lampUV ? 'drawn' : 'plain');
   const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
-  const head = new THREE.Mesh(B.head, headMat);
+  // (left and right headlamps apart when the body has them so)
+  const heads = B.headSide ? B.headSide.map((geo) => new THREE.Mesh(geo, headMat)) : [new THREE.Mesh(B.head, headMat)];
+  const head = heads[0];
   const tail = new THREE.Mesh(B.tail, tailMat);
-  chassis.add(head, tail);
-  parts.push(head, tail);
+  chassis.add(...heads, tail);
+  parts.push(...heads, tail);
   // Indicators: an amber lens on each corner, by the outer edge of the
   // lamps (left and right blink on their own material).
   const indMats = [indicatorMat(), indicatorMat()];
@@ -895,7 +950,8 @@ export function buildCar(def, paintMat, opts = {}) {
     beams.renderOrder = 6;
     lamps.add(pool);
     chassis.add(beams);
-    lamps.userData.beams = beams;
+    lamps.userData.beams = beams; lamps.userData.pool = pool;
+    lamps.userData.beamGeo = fx.beamGeo; lamps.userData.beamSide = fx.beamSide;
     lamps.visible = beams.visible = false;
     g.add(lamps);
   }
@@ -1034,7 +1090,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, cab, doors };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.
@@ -1098,6 +1154,8 @@ function headlightFX() {
     return gg;
   };
   const beamGeo = mergeGeometries([cone(1), cone(-1)]);
+  // (one beam alone, when a lamp is broken: left, right)
+  const beamSide = [cone(1), cone(-1)];
   const beam = new THREE.ShaderMaterial({
     uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xfff2da) } },
     vertexShader: `varying float vL; varying vec3 vN; varying vec3 vV;
@@ -1115,7 +1173,7 @@ function headlightFX() {
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
-  HEAD_FX = { pool, poolGeo, beam, beamGeo };
+  HEAD_FX = { pool, poolGeo, beam, beamGeo, beamSide };
   return HEAD_FX;
 }
 

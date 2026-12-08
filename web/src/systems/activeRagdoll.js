@@ -306,6 +306,30 @@ export class ActiveRagdoll {
     this.asleep = false; this.still = 0;
   }
 
+  // Dragged by the forearms towards a point (hands at x, y, z, across the
+  // heading): their bodies are steered there, the rest follows by the joints.
+  pull(x, y, z, heading, vx, vz) {
+    if (!this.rag) return;
+    const Jl = J(), bi = this.bi;
+    this.held = true; this.asleep = false; this.posed = false;
+    const sx = Math.cos(heading), sz = -Math.sin(heading);
+    const lv = new Jl.Vec3(0, 0, 0);
+    for (const [i, side, k] of [[FAL, 1, 1], [FAR, -1, 1], [CHE, 0, 0.35]]) {
+      const id = this.ids[i];
+      const p = bi.GetPosition(id);
+      const tx = x + sx * 0.17 * side, ty = i === CHE ? y - 0.15 : y, tz = z + sz * 0.17 * side;
+      let ux = (tx - p.GetX()) * 9 * k + vx, uy = (ty - p.GetY()) * 9 * k, uz = (tz - p.GetZ()) * 9 * k + vz;
+      const m = Math.hypot(ux, uy, uz);
+      if (m > 5) { ux *= 5 / m; uy *= 5 / m; uz *= 5 / m; }
+      if (i === CHE) { const o = bi.GetLinearVelocity(id); ux = o.GetX() * 0.5 + ux * 0.5; uy = o.GetY() * 0.5 + uy * 0.5; uz = o.GetZ() * 0.5 + uz * 0.5; }
+      lv.Set(ux, uy, uz);
+      bi.SetLinearVelocity(id, lv);
+      bi.ActivateBody(id);
+    }
+    Jl.destroy(lv);
+    this.still = 0;
+  }
+
   centre(out) {
     // (Jolt hands back the same temporary for each call: read it at once.)
     const a = this.bi.GetPosition(this.ids[PEL]);
@@ -382,6 +406,7 @@ export class ActiveRagdoll {
 
   update(dt) {
     this.t += dt;
+    if (this.held) { this.still = 0; this.t = Math.min(this.t, 1); }
     if (this.asleep && this.posed) return;
     this.read();
     // Tone: the conscious keep fighting; the dying fade within a second.

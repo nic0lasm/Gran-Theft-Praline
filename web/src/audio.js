@@ -53,6 +53,19 @@ export class Audio {
     this.washGain = this.ctx.createGain(); this.washGain.gain.value = 0;
     wash.connect(this.washFilter).connect(this.washGain).connect(this.master);
     wash.start();
+    // A bare rim grinding on the road: harsh noise high up, a metallic ring
+    // at the wheel's turning rate.
+    const sc = this.ctx.createBufferSource();
+    sc.buffer = this.noise; sc.loop = true;
+    this.scFilter = this.ctx.createBiquadFilter(); this.scFilter.type = 'bandpass'; this.scFilter.frequency.value = 2600; this.scFilter.Q.value = 1.6;
+    this.scGain = this.ctx.createGain(); this.scGain.gain.value = 0;
+    this.scAm = this.ctx.createGain(); this.scAm.gain.value = 0.7;
+    const scLfo = this.ctx.createOscillator(); scLfo.frequency.value = 9;
+    const scLfoK = this.ctx.createGain(); scLfoK.gain.value = 0.3;
+    scLfo.connect(scLfoK).connect(this.scAm.gain);
+    this.scLfo = scLfo;
+    sc.connect(this.scFilter).connect(this.scAm).connect(this.scGain).connect(this.master);
+    sc.start(); scLfo.start();
     // Tyre squeal: noise through two narrow bands that wobble a little
     // (the rubber stick-slipping on the road).
     const sq = this.ctx.createBufferSource();
@@ -80,6 +93,17 @@ export class Audio {
     this.sqLevel = level;
     this.sqBands[0].frequency.setTargetAtTime(1000 + speed01 * 350, t, 0.1);
     this.sqBands[1].frequency.setTargetAtTime(1600 + speed01 * 450, t, 0.1);
+  }
+
+  // A rim on the road (0..1), its rate with the speed (m/s).
+  scrape(level, speed = 10) {
+    if (!this.ctx || !this.scGain) return;
+    const t = this.ctx.currentTime;
+    if (level < 0.001 && !(this.scLevel > 0.001)) return;
+    this.scGain.gain.setTargetAtTime(level * 0.22, t, 0.05);
+    this.scLevel = level;
+    this.scFilter.frequency.setTargetAtTime(1900 + Math.min(40, speed) * 45, t, 0.1);
+    this.scLfo.frequency.setTargetAtTime(Math.max(2, speed / 2), t, 0.1);
   }
 
   // Hull wash (0..1) and its brightness (speed).
@@ -221,6 +245,32 @@ export class Audio {
     else if (kind === 'rifle') { this.noiseBurst(0.13, 2100, v * 0.9); this.tone(90, 0.08, v * 0.35, 'sine', 0, -40); }
     else if (kind === 'sniper') { this.noiseBurst(0.55, 1500, v * 1.5); this.tone(55, 0.35, v * 0.6, 'sine', 0, -30); this.noiseBurst(1.2, 400, v * 0.35, 0.15); }
     else { this.noiseBurst(0.18, 1800, v); this.tone(110, 0.1, v * 0.4, 'sine', 0, -60); }
+  }
+  // A bullet going past the ear: a torn-air hiss that drops in pitch
+  // (Doppler) and a supersonic snap, on the side it passed (k: 0..1 near).
+  whiz(k = 1, pan = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, d = 0.16 + 0.08 * (1 - k);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3.5;
+    f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(900, t + d);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32 * k + 0.06, t + d * 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    const pn = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+    if (pn) pn.pan.value = Math.max(-1, Math.min(1, pan));
+    src.connect(f).connect(g);
+    (pn ? g.connect(pn) : g).connect(this.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + d + 0.05);
+    if (k > 0.45) this.noiseBurst(0.025, 5200, 0.22 * k, 0.7, 'highpass');
+  }
+  // A bullet glancing off stone or steel: the falling whine of a ricochet.
+  ricochet(vol = 1) {
+    if (!this.ctx || vol < 0.03) return;
+    const f0 = 2600 + Math.random() * 1400;
+    this.tone(f0, 0.42, 0.05 * vol, 'sine', 0.01, -f0 * 0.62);
+    this.tone(f0 * 1.51, 0.3, 0.018 * vol, 'sine', 0.01, -f0 * 0.9);
+    this.noiseBurst(0.04, 3000, 0.18 * vol, 0.6, 'highpass');
   }
   punch() { this.noiseBurst(0.08, 300, 0.35); }
   crash(k) { this.noiseBurst(0.3, 500, Math.min(0.6, 0.1 + k * 0.03)); this.noiseBurst(0.15, 3000, Math.min(0.3, k * 0.015), 0.5, 'highpass'); }

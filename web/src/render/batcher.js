@@ -28,6 +28,11 @@ import { lodRoom } from './batchLod.js';
 const SCAN_EVERY = 20; // frames between two scans of the scene
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
 const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
+// A batch grows by doubling, each time copying and sending all it holds
+// again: past this size the next meshes of its kind open another batch, so
+// no growth costs more than a few milliseconds in play (people's bodies
+// alone reached a million vertices, and each doubling froze the frame).
+const CAP_VERTS = 1 << 18, CAP_INDICES = 1 << 21;
 const _m4 = new THREE.Matrix4(), _flip = new THREE.Matrix4().makeScale(-1, 1, 1), _c = new THREE.Color();
 
 // The batch of an emissive group: the instance colour scales the glow, not
@@ -72,6 +77,13 @@ function bucket(n) {
   return b;
 }
 
+// (vertices and indices a slot keeps: room for the simplified versions
+// after it, unless it never gets any)
+function room(geo) {
+  const n = geo.attributes.position.count, ni = geo.index ? geo.index.count : 0;
+  return geo.userData.noLod ? [n, ni] : lodRoom(n, ni);
+}
+
 function signature(geo) {
   const names = Object.keys(geo.attributes).sort();
   return names.map((n) => {
@@ -88,6 +100,9 @@ class Batch {
     this.indices = geo.index ? 8192 : 0;
     this.instances = 32;
     this.mesh = new THREE.BatchedMesh(this.instances, this.verts, this.indices || undefined, material);
+    // Colour texture from the start (white), not at the first setColorAt:
+    // the shader a batch is compiled with ahead of time stays its own.
+    if (colored) this.mesh._initColorsTexture();
     fastCulling(this.mesh);
     this.mesh.frustumCulled = false; // its own bounds go stale as people walk: cull per instance
     this.mesh.perObjectFrustumCulled = true;
@@ -117,6 +132,15 @@ class Batch {
     }
   }
 
+  // Room left for this geometry here (see CAP_VERTS)?
+  fits(geo) {
+    if (!this.used || this.geos.has(geo)) return true;
+    const n = geo.attributes.position.count, ni = geo.index ? geo.index.count : 0;
+    for (const f of this.free) if (f.reserved >= n && f.reservedIdx >= ni) return true;
+    const [rn, rni] = room(geo);
+    return this.used + bucket(rn) <= CAP_VERTS && (!ni || this.usedIdx + bucket(rni) <= CAP_INDICES);
+  }
+
   // A slot for this geometry: a shared one already in, a free one big
   // enough, or a new one.
   acquire(geo) {
@@ -134,7 +158,7 @@ class Batch {
       rec = { id: f.id, reserved: f.reserved, reservedIdx: f.reservedIdx };
     } else {
       // (with room for its simplified versions after it, batchLod.js)
-      const [rn, rni] = lodRoom(n, ni);
+      const [rn, rni] = room(geo);
       const reserved = bucket(rn), reservedIdx = ni ? bucket(rni) : 0;
       this.grow(reserved, reservedIdx);
       const id = this.mesh.addGeometry(geo, reserved, ni ? reservedIdx : -1);
@@ -179,6 +203,7 @@ export class Batcher {
     this.excluded = []; // lists of objects that must keep drawing themselves
     this.batches = new Map();
     this.entries = new Map(); // source mesh -> entry
+    this.bySrc = new Map(); // source geometry -> its entries (for dispose)
     this.list = []; // the same entries, for a fast loop
     this.templates = new Map(); // batchGroup -> white copy of the material
     this.mirrors = new WeakMap(); // geometry -> mirrored copy
@@ -217,8 +242,9 @@ export class Batcher {
 
   batchFor(mesh, geo) {
     const m = mesh.material, group = this.groupOf(m);
-    const key = `${group || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
-    let b = this.batches.get(key);
+    const base = `${group || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
+    let key = base, b = this.batches.get(key);
+    for (let k = 2; b && !b.fits(geo); k++) b = this.batches.get(key = base + '#' + k);
     if (!b) {
       let mat = m;
       if (group) {
@@ -255,6 +281,45 @@ export class Batcher {
     }
   }
 
+  // The batches the meshes under root would get once shown (as scan()
+  // would pick them, shown or not; with min 1, even alone), made now and
+  // empty: their shaders can then be compiled ahead (warmup.js). Returns
+  // the keys made.
+  prepare(root, min = AUTO_MIN) {
+    const made = [], count = new Map(), found = [];
+    root.traverse((o) => {
+      if (o.isBatchedMesh || !this.meshOk(o) || o.matrixWorld.determinant() < 0) return;
+      found.push(o);
+      const k = this.groupOf(o.material) || o.material;
+      count.set(k, (count.get(k) || 0) + 1);
+    });
+    for (const o of found) {
+      const m = o.material;
+      if (!(this.materials.has(m) || (count.get(this.groupOf(m) || m) || 0) >= min)) continue;
+      const n = this.batches.size;
+      let b;
+      try { b = this.batchFor(o, o.geometry); } catch (e) { continue; }
+      if (this.batches.size === n) continue;
+      made.push([...this.batches.keys()].pop());
+      // (its attributes laid out now, as by its first mesh: the shader of a
+      // batch without them would be another one, flat shaded)
+      if (!b.mesh._geometryInitialized) b.mesh._initializeGeometry(o.geometry);
+    }
+    return made;
+  }
+
+  // Those of them still empty, let go (their compiled shaders stay with
+  // their materials).
+  dropEmpty(keys) {
+    for (const k of keys) {
+      const b = this.batches.get(k);
+      if (!b || b.live > 0 || b.geos.size) continue;
+      this.batches.delete(k);
+      b.mesh.removeFromParent();
+      b.mesh.dispose();
+    }
+  }
+
   track(o) {
     const src = o.geometry;
     const flip = o.matrixWorld.determinant() < 0;
@@ -275,6 +340,9 @@ export class Batcher {
     };
     this.entries.set(o, e);
     this.list.push(e);
+    let set = this.bySrc.get(src);
+    if (!set) this.bySrc.set(src, set = new Set());
+    set.add(e);
     o.layers.mask = 0; // drawn by the batch now
   }
 
@@ -283,13 +351,22 @@ export class Batcher {
     e.batch.release(e.geo);
     if (restore) o.layers.mask = e.mask;
     this.entries.delete(o);
+    const set = this.bySrc.get(e.src);
+    if (set) { set.delete(e); if (!set.size) this.bySrc.delete(e.src); }
     const l = this.list, last = l.pop();
     if (last !== e) { l[e.at] = last; last.at = e.at; }
   }
 
+  // (by its own entries, not a walk through all of them: people leaving
+  // dispose a dozen geometries each, and a walk through thousands of
+  // entries for each made a hitch)
   dropGeometry(geo) {
-    for (const e of this.entries.values()) if (e.src === geo && e.asleep) this.wake(e.asleep);
-    for (const e of this.list.slice()) if (e.src === geo) this.untrack(e.o, e);
+    const set = this.bySrc.get(geo);
+    if (set) {
+      const es = [...set];
+      for (const e of es) if (e.asleep) this.wake(e.asleep);
+      for (const e of es) if (this.entries.get(e.o) === e) this.untrack(e.o, e);
+    }
     geo.removeEventListener('dispose', this.onDispose);
     const mg = this.mirrors.get(geo);
     if (mg) { mg.dispose(); this.mirrors.delete(geo); }

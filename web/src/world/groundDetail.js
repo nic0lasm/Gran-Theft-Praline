@@ -249,6 +249,10 @@ export const GROUND_FX = {
   uLampK: { value: 1.6 },
   uShopK: { value: 0.9 },
   uLive: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1e6, 1e6, 0)) },
+  // Lamps shot out (systems/lampShots.js): their pools and wet reflections
+  // taken out too (x, z, 1), the uDeadN nearest the camera.
+  uDead: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3(1e6, 1e6, 0)) },
+  uDeadN: { value: 0 },
   // Planar mirror of the street (rendered by the graphics when wet).
   tRefl: { value: null },
   uReflMat: { value: new THREE.Matrix4() },
@@ -332,7 +336,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
       uniform vec2 uGridMin; uniform vec2 uGridSize; varying vec3 vGWorld;
       uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight;
       uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
-      uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4];
+      uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4]; uniform vec3 uDead[8]; uniform int uDeadN;
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
@@ -877,6 +881,11 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             float k = max(0.0, 1.0 - distance(vGWorld.xz, uLive[i].xy) / 10.0);
             gdPool -= uLive[i].z * k * k;
           }
+          for (int i = 0; i < 8; i++) {
+            if (i >= uDeadN) break;
+            float k = max(0.0, 1.0 - distance(vGWorld.xz, uDead[i].xy) / 10.0);
+            gdPool -= uDead[i].z * k * k;
+          }
           totalEmissiveRadiance += diffuseColor.rgb * max(gdPool, 0.0) * uNight * gdLamp * uLampK;
           // Lit shop windows spill onto the pavement in front of them (some
           // shops are closed: soft gaps along the street).
@@ -893,7 +902,13 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             for (int k = 0; k < 8; k++) {
               float hk = 5.8 * exp(spread * (float(k) - 3.5) / 3.5);
               vec2 hit = vGWorld.xz + r.xz * (hk / r.y);
-              refl += texture2D(tLamps, (hit - uLampMin) / uLampSize, 1.5).g;
+              float rg = texture2D(tLamps, (hit - uLampMin) / uLampSize, 1.5).g;
+              for (int j = 0; j < 8; j++) {
+                if (j >= uDeadN) break;
+                vec2 dd = hit - uDead[j].xy;
+                rg -= uDead[j].z * exp(-dot(dd, dd) / 1.1);
+              }
+              refl += max(rg, 0.0);
             }
             float fres = 0.35 + 0.65 * pow(1.0 - r.y, 4.0);
             totalEmissiveRadiance += gdLamp * refl * 0.15 * fres * uNight * gdW * mix(1.4, 3.2, gdPud);

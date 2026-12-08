@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
-import { buildScooter } from './scooterModel.js';
+import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
 import { WEATHER } from '../systems/weather.js';
 
@@ -21,6 +21,7 @@ export const VEHICLE_TYPES = {
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
+  moto: { name: 'Moto', len: 2.1, wid: 0.8, hgt: 1.3, maxSpeed: 52, accel: 13, grip: 12, steer: 0.6, health: 340, bike: true, moto: true },
   // Bicycles: pedalled (no engine), gentle brakes, they roll a long way.
   velov: { name: 'Vélo’v', len: 1.8, wid: 0.62, hgt: 1.1, maxSpeed: 7.2, accel: 2.3, grip: 10, steer: 0.8, health: 120, bike: true, cycle: true, velov: true, brake: 6, rev: 0.12, coast: true },
   velo: { name: 'Vélo', len: 1.78, wid: 0.6, hgt: 1.05, maxSpeed: 8, accel: 2.6, grip: 10, steer: 0.8, health: 110, bike: true, cycle: true, brake: 6.5, rev: 0.12, coast: true },
@@ -50,7 +51,10 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null };
+// Airbags: a cushion of pale nylon, shared.
+const BAG_GEO = new THREE.SphereGeometry(0.21, 18, 12);
+const BAG_MAT = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.95 });
 
 // Doors torn off, tumbling to the road and lying there for a while.
 const LOOSE = [];
@@ -123,7 +127,7 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
-    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.crank = m.crank || null; this.pedals = m.pedals || null;
     if (d.cycle) this.lean = 0.1;
     this.mesh = m.group;
@@ -138,6 +142,7 @@ export class Vehicle {
     this.wheels = m.wheels;
     this.wheelR = m.wheelR || (d.bus ? 0.5 : d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
+    this.rearZ = m.rearZ ?? null; // (a wheelie pivots on the rear tyre)
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
     this.steerWheel = m.steerWheel || null;
@@ -149,6 +154,8 @@ export class Vehicle {
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
+    this.headMeshes = m.headMeshes || (m.headMesh ? [m.headMesh] : []);
+    this.headOut = this.headMeshes.map(() => false); // smashed lamps (left, right)
     this.dentCd = 0;
     this.rev = 0; // bodywork changes (dents, repairs)
     this.glassBroken = false;
@@ -174,6 +181,7 @@ export class Vehicle {
     let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0) + (this.screenBroken ? 128 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     for (let i = 0; i < this.doors.length; i++) if (this.doors[i].glassGone) f += 256 << i;
+    for (let i = 0; i < this.headOut.length; i++) if (this.headOut[i]) f += 16384 << i;
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
@@ -181,7 +189,7 @@ export class Vehicle {
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy; }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy && !(this.bags && this.bags.t < 3); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -350,6 +358,8 @@ export class Vehicle {
       const d = hit && Math.random() < 0.6 ? hit : k > 16 && Math.random() < 0.3 ? this.doors[Math.floor(Math.random() * this.doors.length)] : null;
       if (d && !d.hood && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
     }
+    // A hard frontal blow fires the airbags.
+    if (!side && pz > 0 && k > 12) this.deployAirbags();
     // A blow on the nose buckles the bonnet's catch: it springs up and
     // flaps from then on (a very hard one throws it off).
     const hood = this.hood;
@@ -358,6 +368,13 @@ export class Vehicle {
       hood.w = Math.max(hood.w, 2 + k * 0.12 + Math.random() * 2); hood.a = Math.max(hood.a, 0.05);
       this.doorBusy = true;
       if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
+    }
+    // Rammed from behind: the boot's catch gives and the lid flies up.
+    const boot = this.boot;
+    if (boot && !side && pz < 0 && k > 10 && (boot.broken || Math.random() < (k > 14 ? 0.8 : 0.4))) {
+      boot.broken = true; boot.hold = null;
+      boot.w = Math.max(boot.w, 2.5 + k * 0.15 + Math.random() * 2); boot.a = Math.max(boot.a, 0.05);
+      this.doorBusy = true;
     }
     // Glass by the pane: a blow on the nose stars the windscreen, one on a
     // flank bursts the side windows there, one from behind the rear glass;
@@ -376,10 +393,11 @@ export class Vehicle {
       else if (this.crackBody()) glass = true;
       if (k > 18 && this.crackScreen()) glass = true;
     }
-    if (this.headMesh && !this.headBroken && !side && pz > 0 && k > 7) {
-      this.headBroken = true;
-      this.headMesh.material = CAR_MAT.lampBroken;
-      lamp = 1;
+    if (this.headMeshes.length && !side && pz > 0 && k > 7) {
+      // (the lamp on the side struck; a blow square on the nose, both)
+      const n = this.headMeshes.length, i = n < 2 ? 0 : px > 0 ? 0 : 1;
+      if (this.breakLamp(i)) lamp = 1;
+      if (n > 1 && (Math.abs(px) < this.halfW * 0.3 || k > 14) && this.breakLamp(1 - i)) lamp = 1;
     } else if (!side && pz < 0 && k > 8) lamp = -1;
     // Bits of it on the road: paint flakes, plastic, glass, lamp lenses.
     if (DENTS.on && k > 6) {
@@ -389,7 +407,32 @@ export class Vehicle {
   }
 
   // Body shop: panels beaten back into shape, new glass and lamps.
+  // The driver's from the wheel hub, the passenger's from the dashboard:
+  // out in a few hundredths of a second, then sagging as the gas escapes.
+  deployAirbags() {
+    if (this.bags || !this.steerWheel || this.def.bike || !this.chassis) return;
+    const pv = this.steerWheel.parent.position;
+    const mk = (x, y, z, s) => {
+      const m = new THREE.Mesh(BAG_GEO, BAG_MAT);
+      m.position.set(x, y, z); m.scale.setScalar(0.001); m.userData.noBatch = true; m.userData.size = s;
+      this.chassis.add(m);
+      return m;
+    };
+    this.bags = { t: 0, list: [mk(pv.x, pv.y + 0.03, pv.z - 0.16, [1, 1.05, 0.6]), mk(-pv.x, pv.y + 0.1, pv.z + 0.03, [1.2, 1, 0.75])] };
+    this.rev++;
+    if (DENTS.bag) DENTS.bag(this);
+  }
+
+  updateBags(dt) {
+    const B = this.bags;
+    if (!B || B.t >= 3) return;
+    B.t += dt;
+    const t = B.t, f = t < 0.045 ? t / 0.045 : t < 0.6 ? 1 : Math.max(0.58, 1 - (t - 0.6) * 0.3);
+    for (const m of B.list) { const s = m.userData.size; m.scale.set(s[0] * f, s[1] * f, s[2] * f * (t < 0.6 ? 1 : 0.85)); }
+  }
+
   repairBody() {
+    if (this.bags) { for (const m of this.bags.list) m.removeFromParent(); this.bags = null; }
     for (const p of this.parts) {
       const g = p.geometry;
       // (back to the shape shared by its type)
@@ -414,9 +457,10 @@ export class Vehicle {
       for (const m of d.holder.children) this.parts.push(m);
     }
     this.torn = null;
+    this.holeGen = (this.holeGen || 0) + 1; // (the bullet holes go, effects.carHole)
     for (const d of this.doors) { d.broken = false; d.bangs = 0; }
     if (this.doors.length) this.closeDoors();
-    if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
+    if (this.headOut.some(Boolean)) { this.headOut.fill(false); this.headBroken = false; for (const m of this.headMeshes) m.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
   }
@@ -476,6 +520,26 @@ export class Vehicle {
     return true;
   }
 
+  // A headlamp smashed (0 left, 1 right): dark, and its beam gone.
+  breakLamp(i) {
+    const m = this.headMeshes[i];
+    if (!m || this.headOut[i]) return false;
+    this.headOut[i] = true; this.rev++;
+    m.material = CAR_MAT.lampBroken;
+    this.headBroken = this.headOut.every(Boolean);
+    return true;
+  }
+
+  // A shot at the nose: a lamp if it hit near one.
+  lampAt(wx, wy, wz) {
+    if (!this.headMeshes.length || wy - (this.y || 0) > this.def.hgt * 0.62) return false;
+    const dx = wx - this.x, dz = wz - this.z;
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (lz < this.halfL * 0.72 || Math.abs(lx) < this.halfW * 0.3) return false;
+    return this.breakLamp(this.headMeshes.length < 2 || lx > 0 ? 0 : 1);
+  }
+
   // Is the window on that side open to the air (gone, or no doors)?
   windowGone(side) {
     const d = this.doors.find((x) => x.s === side && x.front) || null;
@@ -506,7 +570,8 @@ export class Vehicle {
   door(side, front = true) { return this.doors.find((d) => d.s === side && d.front === front) || this.doors.find((d) => d.s === side) || null; }
 
   // The bonnet (on the doors list, hinged at the windscreen), or null.
-  get hood() { return this.doors.find((d) => d.hood) || null; }
+  get hood() { return this.doors.find((d) => d.hood && !d.boot) || null; }
+  get boot() { return this.doors.find((d) => d.boot) || null; }
 
   // Opened by a hand and held open for `hold` seconds, then pushed shut.
   openDoor(side, front = true, hold = 1) {
@@ -534,7 +599,7 @@ export class Vehicle {
 
   // Ripped off its hinges (struck wide open, or banging at speed): the door
   // flies off with the car's speed and lies in the road.
-  tearDoor(d, kick = 2) {
+  tearDoor(d, kick = 2, lift = 0) {
     const scene = this.mesh.parent;
     if (!scene || !d) return;
     d.pivot.updateWorldMatrix(true, false);
@@ -556,7 +621,7 @@ export class Vehicle {
     const air = d.hood ? 0.45 : 0.7, up = d.hood ? 2.5 + Math.abs(this.forwardSpeed) * 0.12 : 1.2;
     LOOSE.push(d.loose = {
       obj: d.pivot, s: d.s, t: 0, floor: Math.min(d.hood ? 0.5 : 0.4, lo) + 0.02,
-      vx: this.vx * air + c * out, vy: up + Math.random() * 1.5, vz: this.vz * air - sn * out,
+      vx: this.vx * air + c * out, vy: up + lift + Math.random() * 1.5, vz: this.vz * air - sn * out,
       wx: (Math.random() - 0.5) * 8, wy: (Math.random() - 0.5) * 6, wz: (Math.random() - 0.5) * 8,
       x: d.pivot.position.x, z: d.pivot.position.z,
     });
@@ -581,7 +646,11 @@ export class Vehicle {
         if (d.broken) {
           const v = Math.max(0, vF), t = (d.ft = (d.ft || 0) + dt * (4 + v * 0.6));
           const gust = 1 + 0.4 * Math.sin(t * 2.3) * Math.sin(t * 0.71 + 1);
-          const F = v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
+          // (a boot lid gets no wind under it: the road's bumps bounce it,
+          // braking throws it up, speeding up slams it)
+          const F = d.boot
+            ? Math.abs(vF) * 0.35 * gust * (Math.sin(t * 7.3) + 0.4) - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.5
+            : v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
           if (d.a <= 0.031 && d.w <= 0.05 && F <= 0) { d.a = 0.03; d.w = 0; }
           else d.w += (F - d.w * 1.4) * dt;
         }
@@ -610,7 +679,7 @@ export class Vehicle {
         }
       }
       if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
-      if (d.hood) d.pivot.rotation.x = -d.a;
+      if (d.hood) d.pivot.rotation.x = d.boot ? d.a : -d.a;
       else d.pivot.rotation.y = -d.s * d.a;
       if (d.hold !== null || d.w !== 0) busy = true;
     }
@@ -640,6 +709,16 @@ export class Vehicle {
     for (const p of this.parts) p.material = sharedMat.burnt;
     for (const w of this.wheels) w.traverse((o) => { if (o.isMesh) o.material = sharedMat.burnt; });
     this.bodyMat = sharedMat.burnt;
+    // The blast throws the panels: the bonnet always, the boot often, a door
+    // now and then (high and wide); the others hang open, sprung; no window
+    // is left.
+    for (const d of this.doors.slice()) {
+      if (d.glass) { d.glassGone = true; d.glass.visible = false; }
+      const p = d.boot ? 0.7 : d.hood ? 1 : 0.35;
+      if (Math.random() < p) this.tearDoor(d, d.hood ? 2 : 4 + Math.random() * 3, 3 + Math.random() * 4);
+      else { d.broken = true; d.hold = null; d.w = Math.max(d.w, 3 + Math.random() * 3); d.a = Math.max(d.a, 0.05); }
+    }
+    this.doorBusy = this.doors.length > 0;
   }
 
   // Occupants sit in the seats as children of the chassis, so they follow
@@ -740,6 +819,7 @@ export class Vehicle {
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
     const doorsMoving = this.doors.length ? this.updateDoors(dt) : false;
+    if (this.bags) this.updateBags(dt);
     if (still && !doorsMoving && this.restKey === key) return;
     this.restKey = still ? key : null;
     if (dyn) {
@@ -795,7 +875,17 @@ export class Vehicle {
       this.indMats[0].emissiveIntensity = b === 1 || b === 2 ? ph : 0;
       this.indMats[1].emissiveIntensity = b === -1 || b === 2 ? ph : 0;
     }
-    if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15 && !this.headBroken;
+    if (this.lamps) {
+      const L = this.lamps, U = L.userData;
+      L.visible = U.beams.visible = on && night > 0.15 && !this.headBroken;
+      // (one lamp left: its beam alone, the pool narrower on its side)
+      const one = this.headOut.length > 1 && this.headOut[0] !== this.headOut[1] ? (this.headOut[0] ? 1 : 0) : -1;
+      if (U.one !== one && U.beamSide) {
+        U.one = one;
+        U.beams.geometry = one < 0 ? U.beamGeo : U.beamSide[one];
+        if (U.pool) { U.pool.scale.x = one < 0 ? 1 : 0.6; U.pool.position.x = one < 0 ? 0 : (one === 0 ? 1 : -1) * this.halfW * 0.45; }
+      }
+    }
     if (this.wipers.length) {
       // Sweep while it rains, then finish the stroke and park.
       const raining = WEATHER.rain > 0.08 && on;
@@ -858,6 +948,18 @@ export class Vehicle {
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
         if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
+        // A wheelie: the whole bike turns about the rear tyre's contact.
+        if (this.rearZ !== null && !this.q) {
+          if (this.wA && this.driver !== 'player') this.wA = 0;
+          const a = this.wA || 0;
+          this.mesh.rotation.order = 'YXZ';
+          this.mesh.rotation.x = -a;
+          if (a > 0) {
+            const zl = this.rearZ * (1 - Math.cos(a));
+            this.mesh.position.y += -this.rearZ * Math.sin(a);
+            this.mesh.position.x += Math.sin(this.heading) * zl; this.mesh.position.z += Math.cos(this.heading) * zl;
+          }
+        }
       }
     }
   }

@@ -13,6 +13,8 @@ import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
+import { FuelLeaks } from './systems/fuel.js';
+import { LampShots } from './systems/lampShots.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
@@ -23,6 +25,7 @@ import { Phone } from './ui/phone.js';
 import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
 import { canCompress, compressScene } from './render/compress.js';
+import { Warmup } from './render/warmup.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
@@ -121,6 +124,7 @@ export class Game {
       this.effects.windowShatter(v, x, y, z, ox, oz);
       this.audio.glass();
     };
+    DENTS.bag = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 40) { this.audio.noiseBurst(0.09, 600, 0.45); this.audio.noiseBurst(0.5, 2200, 0.08, 0.6, 'highpass'); } };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
@@ -159,6 +163,8 @@ export class Game {
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
+    this.fuel = new FuelLeaks(this);
+    this.lampShots = new LampShots(this);
     this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
@@ -190,8 +196,11 @@ export class Game {
     // The big painted textures to BC1, in the background (compress.js).
     // (?bc1: also on software rendering, to check it)
     if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
-      compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
+      this.texturesReady = compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
     }
+    // Shaders, vehicle bodies and textures made ready while the title
+    // shows (warmup.js). (?warm: also on software rendering, to check it)
+    if (!this.gfx.software || /[?&]warm\b/.test(location.search)) this.warmup = new Warmup(this);
   }
 
   // A new game starts in rue de la République, between the Fnac and the
@@ -285,11 +294,13 @@ export class Game {
   updateHeadSpot() {
     const v = this.player.vehicle, s = this.headSpot;
     const on = v && !v.isBoat && !v.dead && !v.def.bike && !v.headBroken && !this.interior && this.sky.night > 0.15;
-    s.intensity = on ? 90 * this.sky.night : 0;
+    // (one lamp smashed: half the light, from its side)
+    const one = v && v.headOut && v.headOut.length > 1 && v.headOut[0] !== v.headOut[1] ? (v.headOut[0] ? -1 : 1) : 0;
+    s.intensity = on ? 90 * this.sky.night * (one ? 0.55 : 1) : 0;
     if (!on) return;
-    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-    s.position.set(v.x + fx * (v.halfL + 0.2), 0.75, v.z + fz * (v.halfL + 0.2));
-    s.target.position.set(v.x + fx * 22, 0, v.z + fz * 22);
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading) * one * v.halfW * 0.6, sz = -Math.sin(v.heading) * one * v.halfW * 0.6;
+    s.position.set(v.x + fx * (v.halfL + 0.2) + sx, 0.75, v.z + fz * (v.halfL + 0.2) + sz);
+    s.target.position.set(v.x + fx * 22 + sx, 0, v.z + fz * 22 + sz);
   }
 
   // Parked cars nobody touches go to sleep (Batcher.sleep): some 300 cars
@@ -402,6 +413,8 @@ export class Game {
         this.police.reset();
         this.encounters.end();
         this.combat.reset();
+        this.fuel.reset();
+        this.lampShots.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
@@ -498,6 +511,9 @@ export class Game {
         this.effects.smoke(new THREE.Vector3(v.x, 1, v.z), 0.1, 0.8);
       }
       if (!v.rest || !v.rest.on) v.visuals(dt, this.sky.night, this.time);
+      // Tyre smoke off each simulated wheel that spins or slides on the
+      // road: a burnout fills the street, a drift leaves a trail.
+      if (v.dyn && v.dyn.wheels && !v.def.bike && !v.dead && !v.isBoat && Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z) < 110) this.wheelSmoke(v, dt);
       // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
       let marking = false;
       if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
@@ -522,14 +538,43 @@ export class Game {
               pts.forEach((q, i) => this.effects.skid(v.skidLast[i][0], v.skidLast[i][1], q[0], q[1], k));
             }
             v.skidLast = pts;
-            if (((slide && Math.abs(vS) > 4) || wheelspin) && Math.random() < 0.55) {
-              this.effects.tyreSmoke(new THREE.Vector3(v.x - fx * bz + (Math.random() - 0.5) * 1.4, 0.35, v.z - fz * bz + (Math.random() - 0.5) * 1.4));
+            if (!v.dyn && ((slide && Math.abs(vS) > 4) || wheelspin) && Math.random() < 0.55) {
+              this.effects.tyreCloud(v.x - fx * bz + (Math.random() - 0.5) * 1.4, 0.4, v.z - fz * bz + (Math.random() - 0.5) * 1.4, v.vx * 0.3, v.vz * 0.3, Math.min(1, Math.abs(vS) / 8));
             }
           }
         }
       }
       if (!marking) v.skidLast = null;
     }
+  }
+
+  wheelSmoke(v, dt) {
+    const r = v.dyn, fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+    const vF = v.vx * fx + v.vz * fz, vS = v.vx * sx + v.vz * sz;
+    let any = false;
+    v.smokeAcc = v.smokeAcc || [0, 0, 0, 0];
+    for (let i = 0; i < 4; i++) {
+      const o = r.wheels[i], w = v.wheels[i];
+      if (!o || !o.contact || !w) continue;
+      // (how fast the tread rubs on the road: spinning, locked or sideways)
+      const spin = Math.abs(o.av * v.wheelR - vF);
+      const side = i >= 2 ? Math.abs(vS) : Math.abs(vS) * 0.6;
+      const rub = Math.max(spin - 4.5, side - 3.5);
+      if (rub <= 0) { v.smokeAcc[i] = Math.min(v.smokeAcc[i], 0.5); continue; }
+      any = true;
+      const k = Math.min(1, rub / 9);
+      v.smokeAcc[i] += dt * (6 + 30 * k) * (WEATHER.wet > 0.3 ? 0.35 : 1);
+      if (v.smokeAcc[i] < 1) continue;
+      const h = w.parent.position;
+      const px = v.x + fx * h.z + sx * h.x, pz = v.z + fz * h.z + sz * h.x;
+      // (thrown back by the spinning tread, outward a little)
+      const back = Math.min(6, spin * 0.25) * Math.sign(o.av || 1);
+      for (; v.smokeAcc[i] >= 1; v.smokeAcc[i]--) {
+        this.effects.tyreCloud(px + sx * Math.sign(h.x) * 0.15 + rand.range(-0.2, 0.2), 0.35 + (v.y || 0), pz + sz * Math.sign(h.x) * 0.15 + rand.range(-0.2, 0.2),
+          v.vx * 0.45 - fx * back + sx * Math.sign(h.x) * 0.6, v.vz * 0.45 - fz * back + sz * Math.sign(h.x) * 0.6, k);
+      }
+    }
+    v.smoking = any;
   }
 
   explodeVehicle(v) {
@@ -671,12 +716,15 @@ export class Game {
     this.props.update(dt);
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
-    this.effects.update(dt);
+    this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
+    this.effects.rimSparks(this, dt);
+    if (!this.interior) this.fuel.update(dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
     if (!this.interior) this.shotGlass.update(dt);
+    this.lampShots.update(dt);
     this.encounters.update(dt);
     this.radio.update();
     this.weather.update(dt);

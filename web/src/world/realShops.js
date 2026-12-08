@@ -345,6 +345,8 @@ export function buildRealShops(world, doors = [], own = []) {
   buildSliceGround(world, [...fronts, ...plan.doors, ...wins]);
   const entrances = buildEntrances(world, plan, frames);
   world.streetDoors = plan.doors; // (people come out of them and go in: peds.js)
+  world.atms = fronts.filter((f) => f.atmAt).map((f) => f.atmAt); // (cash machines people use)
+  world.awnSpots = fronts.filter((f) => f.awnSpots).flatMap((f) => f.awnSpots.map(([x, z]) => ({ x, z, nx: f.nx, nz: f.nz, f }))); // (shelter from the rain)
   world.memorials = plan.memorials;
   const windows = buildGroundWindows(wins, frames, glass);
   world.groundWindows = wins.length;
@@ -761,6 +763,9 @@ function buildFront(f, frames, rooms, glass, signs, A) {
       // Hood over the screen, ledge under the keypad.
       box(frames, F, u - 0.3, u + 0.3, 1.68, 1.71, gd + 0.07, gd + 0.17, steel);
       box(frames, F, u - 0.3, u + 0.3, 1.07, 1.095, gd + 0.07, gd + 0.14, steel);
+      // (where someone stands to use it: peds.js)
+      const at = F.P(u, 0, gd + 0.55);
+      f.atmAt = { x: at[0], z: at[2], nx: f.nx, nz: f.nz };
     }
   }
   const bx = de + dw * 0.3;
@@ -785,7 +790,13 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     }
     // Side arms.
     for (const a of [g0 - 0.1, g1 + 0.1]) box(aw, F, a - 0.015, a + 0.015, yLow - 0.02, yLow + 0.02, dFront, dFront + out, C('#2b2b2b'));
-    if (!f.own) f.awn = [start, aw.p.length / 3];
+    if (!f.own) {
+      f.awn = [start, aw.p.length / 3];
+      // (where people wait out a shower under it: peds.js)
+      f.awnSpots = [];
+      const ns = Math.max(1, Math.min(4, Math.floor((g1 - g0) / 1.1)));
+      for (let k = 0; k < ns; k++) { const p = P(g0 + ((g1 - g0) * (k + 0.5)) / ns, 0, dFront + out * 0.45); f.awnSpots.push([p[0], p[2]]); }
+    }
     // The box it rolls into, over the cloth's root.
     box(frames, F, g0 - 0.12, g1 + 0.12, yTop - 0.12, yTop + 0.04, 0, dFront + 0.12, c1.map((v) => v * 0.8));
   }

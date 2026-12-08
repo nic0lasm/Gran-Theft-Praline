@@ -2,6 +2,7 @@
 // to have it out with him (or bangs on his window), the one whose car lies
 // on its roof or is about to burn climbs out and runs.
 
+import * as THREE from 'three';
 import { rand, dist, dampAngle } from '../util.js';
 import { Driver } from './traffic.js';
 
@@ -41,6 +42,8 @@ export function leaveCar(g, v, mood, from) {
 function calmDown(p, flee) {
   const g = p.game, pl = g.player;
   p.brain = null;
+  p.fighting = false; p.swingT = 0; p.blockT = 0;
+  if (p.knife) { p.knife = false; p.h.gun.visible = false; }
   p.anim = 'walk';
   if (flee) {
     p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = 10;
@@ -66,8 +69,28 @@ export function rageBrain(p, dt) {
     return;
   }
   const face = Math.atan2((car ? car.x : pl.x) - p.x, (car ? car.z : pl.z) - p.z);
-  const reach = car ? 0.9 : 1.15;
+  const reach = car ? 0.9 : p.knife ? 1.25 : 1.15;
   p.rageCd -= dt;
+  p.fighting = !car;
+  // Hurt, a bold man may pull a knife (once): the fight turns ugly.
+  if (!car && !p.knifeCheck && p.health < 45 && p.bold && !(p.outfit && p.outfit.female)) {
+    p.knifeCheck = true;
+    if (rand() < 0.3) {
+      p.knife = true;
+      p.h.setGun('knife'); p.h.gun.visible = true;
+      p.rageCd = Math.max(p.rageCd, 0.6);
+      g.speech.say(p, 'knifeOut', { cd: 3, force: true });
+    }
+  }
+  // A swing under way: it lands at full stretch, if he is still there.
+  if (p.swingT > 0) {
+    p.swingT -= dt;
+    p.anim = p.knife ? 'stab' : 'punch';
+    p.heading = dampAngle(p.heading, face, 6, dt);
+    if (p.swingT <= 0) land(p, g, pl, car, reach);
+    return;
+  }
+  if (p.blockT > 0) { p.blockT -= dt; p.anim = 'guard'; p.heading = dampAngle(p.heading, face, 12, dt); return; }
   if (d > reach) {
     const run = d > 3.5;
     p.speed = run ? 4.4 : 1.9;
@@ -78,20 +101,42 @@ export function rageBrain(p, dt) {
     return;
   }
   p.heading = dampAngle(p.heading, face, 12, dt);
+  // Squared up between blows: fists up (or the blade out), shifting.
+  p.anim = car ? 'idle' : 'guard';
   if (p.rageCd > 0) return;
+  // The blow: the arm goes out over a third of a second and lands at full
+  // stretch (stepping back out of reach makes it miss).
   p.punchT = 0.3;
-  g.audio.punch();
+  p.swingT = 0.15;
+  p.anim = p.knife ? 'stab' : 'punch';
+  p.swungAt = true; // (hitting back is self-defence now)
+}
+
+function land(p, g, pl, car, reach) {
   if (car) {
     // Fists on the glass.
+    g.audio.punch();
     p.rageCd = rand.range(0.7, 1.1);
     g.cam.shake = Math.max(g.cam.shake || 0, 0.05);
     if (rand() < 0.3) g.speech.say(p, 'rage', { cd: 3 });
-  } else {
-    p.rageCd = rand.range(0.8, 1.2);
-    p.swungAt = true; // (hitting back is self-defence now)
-    if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
-    if (!g.interior) g.peds.spectate((p.x + pl.x) / 2, (p.z + pl.z) / 2, 24, 4, 3, true);
+    return;
   }
+  p.rageCd = p.knife ? rand.range(1.0, 1.5) : rand.range(0.8, 1.2);
+  const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz) || 1;
+  const front = (dx * Math.sin(p.heading) + dz * Math.cos(p.heading)) / d;
+  if (d > reach + 0.45 || front < 0.4 || pl.vehicle || pl.dead) {
+    // Into thin air.
+    g.audio.noiseBurst && g.audio.noiseBurst(0.12, 700, 0.12);
+    return;
+  }
+  g.audio.punch();
+  if (p.knife) {
+    if (pl.takeBlow(16, p)) {
+      g.effects.blood(new THREE.Vector3(pl.x - dx / d * 0.15, 1.15, pl.z - dz / d * 0.15));
+      g.cam.shake = Math.max(g.cam.shake || 0, 0.2);
+    }
+  } else if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
+  if (!g.interior) g.peds.spectate((p.x + pl.x) / 2, (p.z + pl.z) / 2, 24, 4, 3, true);
 }
 
 // A passer-by who owns a parked car: walks to its door, gets in, and after

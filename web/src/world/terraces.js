@@ -20,7 +20,6 @@ const TRADES = new Set(['cafe', 'bouchon', 'fastfood']); // (without a terrace i
 const WEAVES = ['#a8322d', '#2f5d46', '#2a4a7a', '#c9b48a', '#2a2a2a', '#e2d6b8', '#7a1f2b'];
 const CANOPIES = ['#efe6d2', '#efe6d2', '#7a1f2b', '#2e5a3a', '#1f3550', '#2b2b2b'];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _y = new THREE.Vector3(0, 1, 0);
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // ---- Geometry ------------------------------------------------------------------
 // A part placed and coloured (vertex colours, linear), without its uvs
@@ -252,7 +251,9 @@ export function buildTerraces(world, fronts) {
   }
   const shown = new Map();
   const place = (mesh, i, o, show, sx = 1) => {
-    if (!show) { mesh.setMatrixAt(i, ZERO); return; }
+    // (hidden in place, shrunk to nothing: the instance stays in its
+    // render cell, see chunker.js)
+    if (!show) { mesh.setMatrixAt(i, _m.makeScale(0, 0, 0).setPosition(o.x, 0, o.z)); return; }
     shown.set(mesh, (shown.get(mesh) || 0) + 1);
     mesh.setMatrixAt(i, _m.compose(_p.set(o.x, 0, o.z), _q.setFromAxisAngle(_y, o.ry), _s.set(sx, 1, 1)));
   };
@@ -269,6 +270,15 @@ export function buildTerraces(world, fronts) {
       if (k === key) return;
       key = k;
       const night = hour < 7.5 || hour >= 20.5;
+      // (Nothing set out or taken in since the last check: nothing to
+      // redo. Rewriting the instances re-cut them all into cells, a hitch
+      // every five minutes of game time.)
+      let changed = false;
+      for (const t of terraces) {
+        const st = isTrading(t.week, wd, hour) ? (night ? 2 : 1) : 0;
+        if (st !== t.state) { t.state = st; changed = true; }
+      }
+      if (!changed) return;
       this.out = 0;
       shown.clear();
       for (const t of terraces) {
