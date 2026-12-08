@@ -133,6 +133,18 @@ export class WeaponSystem {
         if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'heli', target: hl }; }
       }
     }
+    // Police dogs: a small ball each.
+    if (g.dogs) for (const dg of g.dogs.list) {
+      if (!dg.k9 || dg.loose) continue;
+      const cx = dg.x - o.x, cy = 0.5 - o.y, cz = dg.z - o.z;
+      const tc = cx * d.x + cy * d.y + cz * d.z, r = 0.36;
+      if (tc < 0 || tc > bestD + r) continue;
+      const m2 = cx * cx + cy * cy + cz * cz - tc * tc;
+      if (m2 < r * r) {
+        const t = tc - Math.sqrt(r * r - m2);
+        if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'dog', target: dg }; }
+      }
+    }
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
     return hit;
@@ -158,6 +170,8 @@ export class WeaponSystem {
       hit.target.hitDir = dir; hit.target.hitY = hit.point.y - (hit.target.y || 0); hit.target.hitDmg = dmg;
       hit.target.damage(dmg * (head ? 2.5 : 1), from);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
+    } else if (hit.kind === 'dog') {
+      g.dogs.shot(hit.target, from);
     } else if (hit.kind === 'heli') {
       g.effects.sparks(hit.point, 0xffe0a0, 5);
       g.police.heliHit(dmg, from);

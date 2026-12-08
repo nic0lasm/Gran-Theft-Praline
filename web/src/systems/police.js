@@ -149,6 +149,9 @@ export class PoliceSystem {
       c.state = 'chase';
       this.cops.push(c);
     }
+    // From two stars a crew may bring its dog.
+    const first = this.cops.find((c) => c.unit === v && !c.dead && !c.swat);
+    if (first && this.wanted >= 2 && !v.boat && !this.game.interior && rand() < 0.45 && this.game.dogs) this.game.dogs.addK9(first);
     v.crew = [];
     v.driver = null;
   }

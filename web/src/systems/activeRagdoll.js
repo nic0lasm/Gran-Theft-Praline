@@ -314,6 +314,12 @@ export class ActiveRagdoll {
     return out.set((ax + b.GetX()) / 2, (ay + b.GetY()) / 2, (az + b.GetZ()) / 2);
   }
 
+  // Pelvis and chest positions (the body's axis on the ground).
+  axis(outP, outC) {
+    const a = this.bi.GetPosition(this.ids[PEL]); outP.set(a.GetX(), a.GetY(), a.GetZ());
+    const b = this.bi.GetPosition(this.ids[CHE]); outC.set(b.GetX(), b.GetY(), b.GetZ());
+  }
+
   // Motors: drive towards a behaviour pose with a strength (0..1).
   preStep() {
     if (this.asleep) return;

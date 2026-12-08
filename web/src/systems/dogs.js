@@ -16,7 +16,9 @@ const COATS = [
   { body: 0xc89c5f, belly: 0xe8d2a6, ear: 0xb0844c }, // golden
   { body: 0x55585e, belly: 0x9a9da2, ear: 0x3d4045 }, // grey
   { body: 0x4a2f1c, belly: 0x8a6a4a, ear: 0x3a2414 }, // chocolate
+  { body: 0x9c6a34, belly: 0xc4955a, ear: 0x1d1712, collar: 0x1b2a4a }, // police Malinois
 ];
+const K9 = 6;
 const SIZES = [0.55, 0.75, 0.95, 1.08];
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
@@ -56,7 +58,7 @@ function geos(ci) {
     part(sph, C.ear, 0.075, 0.03, 0.01, 0.02, 0.075, 0.045, 0.1),
     part(sph, C.ear, -0.075, 0.03, 0.01, 0.02, 0.075, 0.045, 0.1),
     // collar
-    part(new THREE.TorusGeometry(1, 0.18, 6, 14), 0xb3261e, 0, -0.06, -0.06, 0.075, 0.075, 0.075, Math.PI / 2 + 0.5),
+    part(new THREE.TorusGeometry(1, 0.18, 6, 14), C.collar ?? 0xb3261e, 0, -0.06, -0.06, 0.075, 0.075, 0.075, Math.PI / 2 + 0.5),
   ]);
   const upper = mergeGeometries([part(cyl, C.body, 0, -0.11, 0, 0.045, 0.22, 0.05), part(sph, C.body, 0, 0, 0, 0.055, 0.06, 0.06)]);
   const lower = mergeGeometries([part(cyl, C.body, 0, -0.12, 0, 0.028, 0.24, 0.03), part(sph, C.belly, 0, -0.235, 0.02, 0.035, 0.022, 0.05)]);
@@ -110,8 +112,11 @@ export class DogSystem {
   pickOwner() {
     const g = this.game, pl = g.player;
     const max = g.gfx && g.gfx.quality === 'basse' ? 3 : 6;
-    if (this.list.length >= max || g.interior) return null;
+    if (g.interior) return null;
     const c = [];
+    let pets = 0;
+    for (const d of this.list) if (!d.k9) pets++;
+    if (pets >= max) return null;
     for (const p of g.peds.list) {
       if (p.dog || p.cop || p.jogger || p.persistent || p.brain || p.inVehicle || p.dead || p.rag || p.state !== 'wander') continue;
       const d = dist(p.x, p.z, pl.x, pl.z);
@@ -122,7 +127,7 @@ export class DogSystem {
 
   add(owner) {
     const g = this.game;
-    const m = buildDog(rand.int(0, COATS.length - 1), rand.pick(SIZES));
+    const m = buildDog(rand.int(0, K9 - 1), rand.pick(SIZES));
     const side = rand() < 0.5 ? 1 : -1;
     const dog = {
       ...m, owner, side, x: owner.x - Math.sin(owner.heading) * 0.8, z: owner.z - Math.cos(owner.heading) * 0.8, heading: owner.heading, speed: 0, phase: 0,
@@ -137,6 +142,124 @@ export class DogSystem {
     g.scene.add(m.root, dog.lead);
     this.list.push(dog);
     return dog;
+  }
+
+  // A police dog with a cop off the van, from two stars: off the lead,
+  // it runs the player down by scent (no sight needed under 35 m), bites
+  // and drags him to the ground, then holds him barking until the cops
+  // arrive. A car outruns it; a punch in the face sends it back a moment.
+  addK9(cop) {
+    const g = this.game;
+    if (this.list.filter((d) => d.k9).length >= 2) return null;
+    const m = buildDog(K9, 1.08);
+    const dog = {
+      ...m, owner: cop, k9: true, side: 1, x: cop.x, z: cop.z, heading: cop.heading, speed: 0, phase: 0,
+      sniffT: 1e9, sniff: 0, barkT: 0, barkCd: 0, loose: false, fleeT: 0, wag: 0, lookT: 0, size: 1.08, biteCd: 0, holdT: 0, backT: 0,
+    };
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+    dog.lead = new THREE.Line(geo, LEAD); dog.lead.visible = false;
+    cop.dog = dog;
+    g.scene.add(m.root, dog.lead);
+    this.list.push(dog);
+    this.bark(dog, 3);
+    return dog;
+  }
+
+  // Hit by a bullet: a yelp, and it bolts, limping, out of the fight.
+  shot(dog, from) {
+    const g = this.game;
+    if (dog.loose) return;
+    dog.loose = true; dog.fleeT = 12; dog.holdT = 0; dog.limp = true;
+    g.audio.tone(1500, 0.45, 0.12, 'sine', 0, 600);
+    g.effects.blood(new THREE.Vector3(dog.x, 0.5, dog.z));
+    if (from === 'player') g.police.crime(2, dog.x, dog.z, 'cop');
+  }
+
+  k9(dog, dt) {
+    const g = this.game, pl = g.player, pol = g.police, o = dog.owner;
+    const handler = o && !o.dead && !o.removed && !o.inVehicle ? o : null;
+    const hunt = pol.wanted > 0 && !pl.dead && !g.interior && !pl.hidden;
+    const dp = dist(dog.x, dog.z, pl.x, pl.z);
+    dog.biteCd -= dt; dog.backT -= dt;
+    let tx, tz, want = 0;
+    if (dog.loose) {
+      dog.fleeT -= dt;
+      const a = Math.atan2(dog.x - pl.x, dog.z - pl.z);
+      tx = dog.x + Math.sin(a) * 5; tz = dog.z + Math.cos(a) * 5; want = dog.limp ? 3.2 : 5;
+    } else if (handler === null && o && o.inVehicle && dist(dog.x, dog.z, o.inVehicle.x, o.inVehicle.z) < 4) {
+      // Back in the van.
+      this.remove(dog);
+      return;
+    } else if (!hunt || (!handler && dp > 40)) {
+      // Back to the handler (or away, with no one to go back to).
+      const van = o && !o.dead && o.inVehicle;
+      if (van) { tx = van.x; tz = van.z; want = 5; }
+      else if (handler) { tx = handler.x; tz = handler.z; const e = dist(dog.x, dog.z, tx, tz); want = e > 1.5 ? clamp(e * 1.5, 1.5, 5) : 0; }
+      else { const a = Math.atan2(dog.x - pl.x, dog.z - pl.z); tx = dog.x + Math.sin(a) * 5; tz = dog.z + Math.cos(a) * 5; want = 3; dog.loose = true; dog.fleeT = 1; }
+    } else if (dog.holdT > 0) {
+      // On him: worrying at the arm, pinning him down.
+      dog.holdT -= dt;
+      // (at his arm, wherever the fall left him)
+      // (beside his chest, on its side of him, gripping the arm)
+      const T = _a, Pv = _b;
+      let px = 0, pz = 1;
+      if (pl.rag && pl.rag.axis) { pl.rag.axis(Pv, T); const l = Math.hypot(T.x - Pv.x, T.z - Pv.z); if (l > 0.05) { px = -(T.z - Pv.z) / l; pz = (T.x - Pv.x) / l; } }
+      else T.set(pl.x, 0, pl.z);
+      if ((dog.x - T.x) * px + (dog.z - T.z) * pz < 0) { px = -px; pz = -pz; }
+      tx = T.x; tz = T.z; want = 0;
+      const gx = T.x + px * 0.6, gz = T.z + pz * 0.6;
+      dog.x += (gx - dog.x) * Math.min(1, dt * 5);
+      dog.z += (gz - dog.z) * Math.min(1, dt * 5);
+      dog.heading = dampAngle(dog.heading, Math.atan2(T.x - dog.x, T.z - dog.z), 6, dt);
+      if (rand() < dt * 4) this.bark(dog, 1);
+      if (pl.rag && pl.rag.alive && rand() < dt * 0.8) pl.hurt(2);
+    } else {
+      // The punch that lands on its nose.
+      if (pl.punchT > 0 && dp < 1.7 && !pl.vehicle && Math.abs(wrapAngle(Math.atan2(dog.x - pl.x, dog.z - pl.z) - pl.heading)) < 0.9 && dog.backT <= 0) {
+        dog.backT = 2.5; dog.biteCd = 3.5;
+        g.audio.tone(1300, 0.3, 0.1, 'sine', 0, 650);
+      }
+      const near = dp < 35 || pol.seen;
+      const goal = pl.vehicle ? pl.vehicle : near ? pl : pol.lastSeen || pl;
+      tx = goal.x; tz = goal.z;
+      const e = dist(dog.x, dog.z, tx, tz);
+      if (dog.backT > 0) { const a = Math.atan2(dog.x - pl.x, dog.z - pl.z); tx = dog.x + Math.sin(a) * 4; tz = dog.z + Math.cos(a) * 4; want = 3.5; }
+      else if (dog.biteCd > 0 || pl.vehicle || pl.rag || pl.getup || pl.cuffed || pl.surrender) {
+        // Circling just out of reach, barking.
+        want = e > 2.4 ? clamp(e * 1.4, 2, 8) : 0;
+        if (e < 6 && rand() < dt * 2) this.bark(dog, rand.int(1, 3));
+      } else {
+        want = e > 1.1 ? 8.4 : 0;
+        if (rand() < dt * 0.6) this.bark(dog, 2);
+        if (dp < 1.05 && !pl.swim && !pl.climb) {
+          // The bite.
+          const hx = Math.sin(dog.heading), hz = Math.cos(dog.heading);
+          pl.hurt(9);
+          g.audio.tone(240, 0.25, 0.14, 'sawtooth', 0, -90);
+          if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.25);
+          if (pl.knockDown({ x: hx * 2.4, y: 0.6, z: hz * 2.4 }, 0.6)) dog.holdT = rand.range(2.2, 3.2);
+          dog.biteCd = rand.range(4, 6);
+          g.events.emit('k9Bite', dog);
+        }
+      }
+    }
+    // Run there, round walls and parked cars.
+    const tgt = Math.atan2(tx - dog.x, tz - dog.z);
+    if (want > 0.05) dog.heading = dampAngle(dog.heading, tgt, want > 4 ? 9 : 5, dt);
+    dog.speed += (want - dog.speed) * Math.min(1, dt * (want > dog.speed ? 3 : 7));
+    const step = dog.speed * dt;
+    if (step > 0) {
+      let moved = false;
+      for (const off of [0, 0.6, -0.6, 1.2, -1.2]) {
+        const hh = dog.heading + off, nx = dog.x + Math.sin(hh) * step, nz = dog.z + Math.cos(hh) * step;
+        if (!g.grid.blocked(nx, nz)) { dog.x = nx; dog.z = nz; if (off) dog.heading = dampAngle(dog.heading, hh, 6, dt); moved = true; break; }
+      }
+      if (!moved) dog.speed *= 0.5;
+    }
+    dog.barkCd -= dt; dog.barkT = Math.max(0, dog.barkT - dt);
+    this.pose(dog, dt, tgt);
+    if (dog.holdT > 0) dog.head.rotation.x = 0.35 + Math.sin(g.time * 22) * 0.12;
   }
 
   remove(dog) {
@@ -173,6 +296,7 @@ export class DogSystem {
       const dog = this.list[i], o = dog.owner;
       const dp = dist(dog.x, dog.z, pl.x, pl.z);
       if (dp > 120 || (dog.loose && dog.fleeT <= 0 && dp > 45)) { this.remove(dog); continue; }
+      if (dog.k9) { dog.root.visible = !g.interior; this.k9(dog, dt); continue; }
       dog.root.visible = dog.lead.visible = !g.interior;
       dog.barkCd -= dt; dog.barkT = Math.max(0, dog.barkT - dt);
       // Off the lead: the owner is gone, down, in a car, or panicking far off.
