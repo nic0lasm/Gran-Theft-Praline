@@ -296,7 +296,12 @@ export class Ped {
       this.sync();
       return;
     }
-    if (this.brain) {
+    if (this.stunT > 0) {
+      // Dazed by a blow: a moment before running or hitting back.
+      this.stunT -= dt;
+      this.vs = Math.max(0, (this.vs || 0) - dt * 10);
+      anim = 'idle';
+    } else if (this.brain) {
       // Scripted people (mission gunmen, a boss giving up): their own logic.
       this.brain(this, dt);
       anim = this.anim || 'idle';

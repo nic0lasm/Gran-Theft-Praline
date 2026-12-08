@@ -346,7 +346,10 @@ export class Game {
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (mine && k > 5) {
-      if (mine.police || mine.crew?.length) this.police.crime(2, mine.x, mine.z, 'cop');
+      // Whoever drove into whom: a cop ramming the player is no crime of his.
+      const pv = pl.vehicle, nx = mine.x - pv.x, nz = mine.z - pv.z, nl = Math.hypot(nx, nz) || 1;
+      const mineIn = (pv.vx * nx + pv.vz * nz) / nl >= -(mine.vx * nx + mine.vz * nz) / nl;
+      if ((mine.police || mine.crew?.length) && mineIn) this.police.crime(2, mine.x, mine.z, 'cop');
       if (mine.ai && mine.driver && !mine.police) { mine.ai.mode = 'panic'; }
       this.events.emit('vehicleShot', mine);
       this.cam.shake = Math.min(0.5, k * 0.03);

@@ -311,12 +311,30 @@ export class PoliceSystem {
       v.ai.mode = 'follow';
       v.ai.cruise = 16 + this.wanted * 4;
       v.ai.target = this.seen ? { x: pl.x, z: pl.z } : this.searchPoint(v);
-      // Close and the player is on foot or stopped: get out.
       const pv = pl.vehicle;
+      // A chase: aim where the player's car will be, not where it is, and
+      // from three stars, close in on its rear quarter and shove it round
+      // (the PIT manoeuvre of real pursuits).
+      if (this.seen && pv && !pv.isBoat && pv.speed > 4 && d < 60) {
+        const lead = Math.min(1.6, d / Math.max(6, v.speed));
+        let tx = pl.x + pv.vx * lead, tz = pl.z + pv.vz * lead;
+        if (this.wanted >= 3 && d < 16) {
+          const fx = Math.sin(pv.heading), fz = Math.cos(pv.heading), sx = Math.cos(pv.heading), sz = -Math.sin(pv.heading);
+          const side = (v.x - pl.x) * sx + (v.z - pl.z) * sz >= 0 ? 1 : -1;
+          const along = (v.x - pl.x) * fx + (v.z - pl.z) * fz;
+          // Level with the rear wheel: steer into it; behind: draw alongside.
+          const aim = along > -pv.halfL ? -pv.halfL * 0.6 : -pv.halfL * 0.2;
+          const lat = along > -pv.halfL ? pv.halfW * 0.2 : pv.halfW + 1.2;
+          tx = pl.x + pv.vx * 0.35 + fx * aim + sx * lat * side;
+          tz = pl.z + pv.vz * 0.35 + fz * aim + sz * lat * side;
+          v.ai.cruise = Math.max(v.ai.cruise, pv.speed + 5);
+        } else v.ai.cruise = Math.max(v.ai.cruise, pv.speed + 3);
+        v.ai.target = { x: tx, z: tz };
+      }
+      // Close and the player is on foot or stopped: get out.
       const stuck = (v.ai.stuckCount || 0) >= 2 && d < 45;
       if ((d < 22 && (!pv || pv.speed < 2)) || (d < 8 && v.speed < 1) || (stuck && (!pv || pv.speed < 4))) this.dismount(v);
       else v.ai.drive(dt, g);
-      // Ramming the player.
     }
     for (let i = this.cops.length - 1; i >= 0; i--) {
       const c = this.cops[i];
