@@ -550,6 +550,7 @@ export class Humanoid {
       this.head.rotation.x = 0.35; this.torso.rotation.y = -0.15;
     }
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
+    else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {
       // Two-handed swing (bat, stick): wind up over the shoulder, sweep across.

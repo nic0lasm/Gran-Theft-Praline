@@ -285,7 +285,7 @@ const _P = { thigh: new THREE.Vector3(), calf: new THREE.Vector3(), foot: new TH
 const _R = { thigh: new THREE.Quaternion(), calf: new THREE.Quaternion(), foot: new THREE.Quaternion(), par: new THREE.Quaternion() };
 // Motion sources standing on both feet (foot IK on).
 const PROC_FEET = new Set(['guard', 'reload', 'punch', 'swing', 'stab', 'work', 'photo', 'selfie', 'look', 'hands', 'crouch', 'cover', 'lift', 'box', 'idle', 'walk', 'run', 'aim', 'phone']);
-const FEET_MODES = new Set(['loco', 'idle', 'loco/upper', 'idle/upper', 'loco/armL', 'loco/armR', 'umbrella', 'phone', 'talk', 'proc']);
+const FEET_MODES = new Set(['loco', 'idle', 'loco/upper', 'idle/upper', 'idle/armR', 'loco/armL', 'loco/armR', 'umbrella', 'phone', 'talk', 'proc']);
 const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -377,6 +377,7 @@ export class AvatarRig {
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
       case 'aim': case 'reload': case 'guard': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
+      case 'hail': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
     }

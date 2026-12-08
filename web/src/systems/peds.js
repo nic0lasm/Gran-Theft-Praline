@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -800,6 +800,32 @@ export class Ped {
         const F = this.filmAt;
         if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
         if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
+        break;
+      }
+      case 'hail': {
+        // An arm up for a taxi; once it waits at the kerb, round to its rear door.
+        const v = this.cab;
+        if (!v || v.removed || v.dead || this.timer <= 0) { this.state = 'wander'; this.cab = null; this.timer = 3; break; }
+        this.speed = 0;
+        this.anim = 'hail';
+        this.heading = dampAngle(this.heading, Math.atan2(v.x - this.x, v.z - this.z), 6, dt);
+        if (v.ai && v.ai.mode === 'stop' && v.speed < 1 && dist(this.x, this.z, v.x, v.z) < 11) {
+          const c = Math.cos(v.heading), s = Math.sin(v.heading);
+          // (right rear door: 0.4 m behind the middle, a metre out)
+          const lx = -(v.halfW + 0.55), lz = -0.4;
+          this.door = { x: v.x + lx * c + lz * s, z: v.z - lx * s + lz * c };
+          this.state = 'cab'; this.timer = 12;
+        }
+        break;
+      }
+      case 'cab': {
+        const v = this.cab;
+        if (!v || v.removed || v.dead || !v.ai || v.ai.mode !== 'stop' || this.timer <= 0) { this.state = 'wander'; this.cab = null; this.timer = 3; break; }
+        this.speed = Math.max(this.walkSpeed || 1.3, 1.4);
+        const D = this.door;
+        this.heading = dampAngle(this.heading, Math.atan2(D.x - this.x, D.z - this.z), 8, dt);
+        if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
+        if (dist(this.x, this.z, D.x, D.z) < 0.6) this.remove();
         break;
       }
       case 'board': {

@@ -42,6 +42,7 @@ export class TaxiService {
   }
 
   update(dt) {
+    this.updateFare(dt);
     const g = this.game, pl = g.player, v = this.taxi;
     if (!v) return;
     this.waitT -= dt;
@@ -53,6 +54,76 @@ export class TaxiService {
       if ((this.kerbT -= dt) <= 0) { this.kerbT = 1; v.ai.target = this.kerb() || v.ai.target; }
       if (d < 5 + v.speed * 0.9 || (d < 12 && v.speed < 0.5)) { v.ai.mode = 'stop'; v.brakeLight = 1; }
     } else if (v.ai.mode === 'stop' && d > 20) { v.ai.mode = 'follow'; }
+  }
+
+  // Now and then a passer-by ahead of a free taxi raises an arm: it pulls
+  // up at the kerb by them (hazards on), they walk round to the rear door
+  // and get in, and it drives off (left indicator).
+  updateFare(dt) {
+    const g = this.game, f = this.fare;
+    if (!f) {
+      this.fareCd = (this.fareCd ?? rand.range(4, 8)) - dt;
+      if (this.fareCd <= 0 && !g.interior) { this.fareCd = rand.range(12, 25); this.startFare(); }
+      return;
+    }
+    const { v, p } = f;
+    f.t += dt;
+    const lost = v.removed || v.dead || !v.ai || !v.driver || v.driver === 'player' || v.driver.dead || this.taxi === v;
+    if (p.removed && !lost) {
+      // In: off again after a moment.
+      v.ai.mode = 'stop'; v.ai.departT = rand.range(1.2, 2);
+      this.endFare(); return;
+    }
+    if (lost || p.dead || p.removed || (p.state !== 'hail' && p.state !== 'cab') || f.t > 45) {
+      if (!p.removed && !p.dead && (p.state === 'hail' || p.state === 'cab')) { p.state = 'wander'; p.timer = 3; }
+      p.cab = null;
+      if (!lost) { v.ai.mode = 'cruise'; v.ai.target = null; }
+      this.endFare(); return;
+    }
+    const d = dist(v.x, v.z, p.x, p.z);
+    if (v.ai.mode === 'follow') {
+      if ((f.kerbT -= dt) <= 0) { f.kerbT = 1; v.ai.target = this.kerbOf(p.x, p.z) || v.ai.target; }
+      if (d < 4.5 + v.speed * 0.9 || (d < 10 && v.speed < 0.5 && f.t > 4)) { v.ai.mode = 'stop'; v.ai.departT = 0; }
+    }
+  }
+
+  startFare() {
+    const g = this.game, pl = g.player;
+    for (const v of g.vehicles) {
+      if (!v.def.taxi || !v.ai || v.ai.mode !== 'cruise' || !v.driver || v.driver === 'player' || v.driver.dead || v.hailed || v === this.taxi || v.dead || v.mission) continue;
+      const dp = dist(v.x, v.z, pl.x, pl.z);
+      if (dp < 15 || dp > 110) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      let best = null, bd = Infinity;
+      for (const p of g.peds.list) {
+        if (p.dead || p.inVehicle || p.cop || p.persistent || p.brain || p.rag || p.getup || p.wounded) continue;
+        if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch') continue;
+        const dx = p.x - v.x, dz = p.z - v.z, al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+        if (al < 20 || al > 60 || lat > 9) continue;
+        if (g.grid.type(p.x, p.z) === T.ROAD || !g.grid.lineOfSight(p.x, p.z, v.x, v.z)) continue;
+        if (al < bd) { bd = al; best = p; }
+      }
+      if (!best) continue;
+      const k = this.kerbOf(best.x, best.z);
+      if (!k) continue;
+      best.releaseActivity();
+      best.state = 'hail'; best.cab = v; best.timer = 40;
+      v.hailed = true;
+      v.ai.mode = 'follow'; v.ai.target = k; v.ai.pathT = 0;
+      this.fare = { v, p: best, t: 0, kerbT: 1 };
+      return;
+    }
+  }
+
+  endFare() {
+    const f = this.fare;
+    this.fare = null;
+    if (f) { f.v.hailed = false; f.p.cab = null; }
+  }
+
+  kerbOf(x, z) {
+    const r = this.game.grid.findNearest(x, z, (t) => t === T.ROAD, 10);
+    return r ? { x: r.x, z: r.z } : null;
   }
 
   // The road cell nearest the player.
