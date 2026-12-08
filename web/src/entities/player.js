@@ -750,6 +750,44 @@ export class CameraRig {
 
 
   // A shot's kick: the view climbs (pitch down is up here) and wanders.
+  // Gamepad aiming (left trigger): the sights settle on the nearest person
+  // in front, threats first, and follow them while the trigger is held; a
+  // hard flick of the stick lets go. (The mouse aims freely.)
+  lockOn(dt, look) {
+    const g = this.game, pl = g.player, input = g.input, pad = input.pad;
+    const on = pad && pad.buttons[6]?.pressed && !pl.vehicle && !pl.dead && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped);
+    if (!on) { this.lock = null; this.lockTried = false; return; }
+    if (Math.abs(look.dx) > 0.09 || Math.abs(look.dy) > 0.09) { this.lock = null; this.lockCd = 0.5; }
+    this.lockCd = Math.max(0, (this.lockCd || 0) - dt);
+    let t = this.lock;
+    if (t && (t.dead || t.removed || t.inVehicle || dist(t.x, t.z, pl.x, pl.z) > 40 || !g.grid.lineOfSight(pl.x, pl.z, t.x, t.z))) t = this.lock = null;
+    if (!t && this.lockCd <= 0 && !this.lockTried) {
+      // Picked once per pull of the trigger.
+      this.lockTried = true;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      let best = null, bs = Infinity;
+      for (const p of g.peds.list) {
+        if (p.dead || p.removed || p.inVehicle || p.rag) continue;
+        const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+        if (d > 32 || d < 0.8) continue;
+        const ang = Math.acos(clamp((dx * fx + dz * fz) / d, -1, 1));
+        if (ang > 0.4) continue;
+        if (!g.grid.lineOfSight(pl.x, pl.z, p.x, p.z)) continue;
+        const threat = p.brain || p.state === 'chase' || (p.cop && g.police.wanted > 0) || p.gunman ? 0.35 : 0;
+        const sc = ang + d * 0.008 - threat;
+        if (sc < bs) { bs = sc; best = p; }
+      }
+      t = this.lock = best;
+    }
+    if (!t) return;
+    // Aim at the chest: the camera looks along -(sin yaw, cos yaw).
+    // (from the shoulder the camera looks over)
+    const ox = pl.x + Math.cos(this.yaw) * 0.75, oz = pl.z - Math.sin(this.yaw) * 0.75;
+    const dx = t.x - ox, dz = t.z - oz, d = Math.hypot(dx, dz) || 1;
+    this.yaw = dampAngle(this.yaw, Math.atan2(-dx, -dz), 14, dt);
+    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
+  }
+
   kick(up, side) {
     this.pitch = clamp(this.pitch - up, -0.6, 1.2);
     this.yaw += side;
@@ -764,6 +802,7 @@ export class CameraRig {
     this.lookTimer -= dt;
     this.yaw -= look.dx * sens;
     this.pitch = clamp(this.pitch + look.dy * sens, -0.6, 1.2);
+    this.lockOn(dt, look);
     // Recoil comes back down most of the way, quickly.
     if (this.recoil) {
       const back = this.recoil * (1 - Math.exp(-9 * dt));
