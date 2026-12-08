@@ -7,6 +7,7 @@ import { GetUp } from './getup.js';
 import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
+import { rageBrain } from './roadRage.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
@@ -133,7 +134,12 @@ export class Ped {
     if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
     if (this.health <= 0) this.die(from);
     else if (this.brain) this.hurtBy = from;
-    else if (!this.cop) {
+    else if (!this.cop && kind === 'assault' && from === 'player' && g.player.weapon === 'fists' && !this.persistent && this.health > 25 && rand() < 0.35) {
+      // Punched by an unarmed man: some hit back.
+      this.releaseActivity();
+      this.brain = rageBrain; this.rageT = 0; this.rageCd = 0.9;
+      if (g.speech) g.speech.say(this, 'rage', { cd: 3, force: true });
+    } else if (!this.cop) {
       this.state = 'flee';
       this.threat = { x: g.player.x, z: g.player.z };
       this.timer = 12;
