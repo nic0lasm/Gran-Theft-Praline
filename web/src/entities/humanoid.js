@@ -27,6 +27,7 @@ BODY_MAT.customProgramCacheKey = () => 'human-rough';
 let ROUGH = new Map();
 
 let DELIVERY_GEO = null;
+let PARCEL_GEO = null, PARCEL_MAT = null;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _c = new THREE.Color();
 
@@ -493,6 +494,20 @@ export class Humanoid {
     this.delivery.visible = true;
   }
 
+  // A cardboard parcel held in front in both hands (state 'carry').
+  setParcel(on) {
+    if (!this.parcel && on) {
+      const g = PARCEL_GEO || (PARCEL_GEO = (() => { const b = new THREE.BoxGeometry(0.44, 0.3, 0.34); b.userData.shared = true; return b; })());
+      const m = new THREE.Mesh(g, PARCEL_MAT || (PARCEL_MAT = new THREE.MeshStandardMaterial({ color: 0xa47d52, roughness: 0.9 })));
+      m.userData.shared = true;
+      m.castShadow = true;
+      m.position.set(0, 0.12, 0.36);
+      this.torso.add(m);
+      this.parcel = m;
+    }
+    if (this.parcel) this.parcel.visible = !!on;
+  }
+
   // Umbrella held in the left hand, canopy kept level over the head.
   setUmbrella(on) {
     if (!on) { if (this.umbrella) this.umbrella.visible = false; return; }
@@ -576,6 +591,7 @@ export class Humanoid {
       this.torso.rotation.x = -0.15 - 0.1 * k; this.head.rotation.x = -0.3;
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
+    else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {

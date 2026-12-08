@@ -19,7 +19,9 @@ export function leaveCar(g, v, mood, from) {
   v.ai = null;
   v.blink = 0;
   v.brakeLight = 0;
-  if (mood === 'rage') {
+  if (mood === 'calm') {
+    d.brain = null; d.state = 'wander';
+  } else if (mood === 'rage') {
     d.brain = rageBrain;
     d.rageT = 0; d.rageCd = 0.6;
     g.speech.say(d, 'rage', { force: true, cd: 3 });
@@ -110,6 +112,67 @@ export function ownerBrain(p, dt) {
   v.ai = new Driver(v, { mode: 'stop' });
   v.ai.departT = rand.range(1.2, 2.5);
   g.audio.door && dist(v.x, v.z, g.player.x, g.player.z) < 25 && g.audio.door();
+  p.sync();
+}
+
+// A van double-parked with its hazards on: the driver takes a parcel from
+// the back to a door on the pavement, waits there a moment (a signature),
+// walks back and drives off. Trouble, or the van gone, ends the round.
+export function courierBrain(p, dt) {
+  const g = p.game, c = p.courier, v = c.car, pl = g.player;
+  c.t += dt;
+  const threat = (g.input.aiming() && !pl.vehicle && dist(p.x, p.z, pl.x, pl.z) < 25) || p.hurtBy || p.health < 60;
+  if (threat || v.removed || v.dead || (v.driver && v.driver !== p) || c.t > 90) {
+    p.courier = null; p.h.setParcel(false);
+    if (!v.removed && !v.driver) { v.blink = 0; v.delivery = null; }
+    calmDown(p, threat);
+    return;
+  }
+  const go = (tx, tz, carry) => {
+    const d = dist(p.x, p.z, tx, tz);
+    if (d < 0.6) return true;
+    p.speed = 1.45; p.anim = carry ? 'carry' : 'walk';
+    p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(tx - p.x, tz - p.z), true, 1.5), 8, dt);
+    if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+    if (c.t > 40 && d < 2.5) return true;
+    return false;
+  };
+  if (c.phase === 'back') {
+    // To the back doors for the parcel.
+    const bx = v.x - Math.sin(v.heading) * (v.halfL + 0.7), bz = v.z - Math.cos(v.heading) * (v.halfL + 0.7);
+    if (go(bx, bz, false)) { c.phase = 'load'; c.w = rand.range(1.2, 2.2); }
+    return;
+  }
+  if (c.phase === 'load') {
+    p.speed = 0; p.anim = 'idle';
+    p.heading = dampAngle(p.heading, v.heading, 6, dt);
+    if ((c.w -= dt) <= 0) { c.phase = 'out'; p.h.setParcel(true); }
+    return;
+  }
+  if (c.phase === 'out') {
+    if (go(c.door.x + c.door.nx * 0.7, c.door.z + c.door.nz * 0.7, true)) { c.phase = 'wait'; c.w = rand.range(5, 10); }
+    return;
+  }
+  if (c.phase === 'wait') {
+    // At the door: the parcel handed over, a signature on the scanner.
+    p.speed = 0;
+    p.heading = dampAngle(p.heading, Math.atan2(-c.door.nx, -c.door.nz), 6, dt);
+    c.w -= dt;
+    p.anim = c.w > 2.5 ? 'carry' : 'phone';
+    if (c.w < 2.5) p.h.setParcel(false);
+    if (c.w <= 0) c.phase = 'return';
+    return;
+  }
+  // Back in, and off.
+  const door = v.doorPoint(1);
+  if (!go(door.x, door.z, false)) return;
+  p.brain = null; p.courier = null;
+  p.inVehicle = v; v.driver = p; v.delivery = null;
+  v.parked = false;
+  v.ai = new Driver(v, { mode: 'stop' });
+  v.ai.departT = rand.range(1.2, 2.2);
+  v.ai.reacted = true;
+  v.blink = 1; // (indicator out into the traffic)
   p.sync();
 }
 

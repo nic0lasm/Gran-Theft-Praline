@@ -8,7 +8,7 @@ import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
-import { leaveCar, ownerBrain, argueBrain } from './roadRage.js';
+import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'velo', 'velov'];
 
@@ -162,6 +162,21 @@ export class Driver {
       v.brakeLight = 0;
       this.hornCd -= dt;
       if (this.deadT < 10 && this.hornCd <= 0 && dist(v.x, v.z, game.player.x, game.player.z) < 35) { this.hornCd = 0.33; game.audio.tone(330, 0.36, 0.05, 'square'); game.audio.tone(392, 0.36, 0.04, 'square'); }
+      return;
+    }
+    if (this.mode === 'deliver') {
+      // Double-parked for a delivery: brake in the lane, hazards on, out.
+      this.delivT = (this.delivT || 0) + dt;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -0.45 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      v.blink = 2;
+      if (v.speed < 0.6 && this.delivT > 1.2) {
+        const door = this.door, d = leaveCar(game, v, 'calm');
+        if (d) {
+          v.blink = 2; v.delivery = d;
+          d.brain = courierBrain;
+          d.courier = { car: v, door, t: 0, phase: 'back' };
+        }
+      }
       return;
     }
     if (this.mode === 'bender') {
@@ -611,6 +626,7 @@ export class TrafficSystem {
       v.ai.drive(dt, g);
     }
     this.unparkTick(dt);
+    this.deliveryTick(dt);
     // Parked and abandoned cars far away disappear (not the player's last car).
     for (const v of g.vehicles) {
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police) continue;
@@ -623,6 +639,43 @@ export class TrafficSystem {
 
   // Now and then a passer-by walks to a parked car near the player, gets in
   // and drives off.
+  // Now and then a van stops in its lane to drop a parcel at a door on
+  // the right-hand pavement (double-parked, hazards on); traffic behind
+  // waits or goes round it.
+  deliveryTick(dt) {
+    const g = this.game, pl = g.player;
+    this.delivCd = (this.delivCd ?? rand.range(10, 20)) - dt;
+    if (this.delivCd > 0) return;
+    this.delivCd = rand.range(25, 50);
+    if (g.interior || g.police.wanted > 0 || this.vehicles?.length === 0) return;
+    const doors = g.world.streetDoors;
+    if (!doors || !doors.length) return;
+    let busy = 0;
+    for (const v of g.vehicles) if (v.delivery || (v.ai && v.ai.mode === 'deliver')) busy++;
+    if (busy >= 2) return;
+    const vans = g.vehicles.filter((v) => v.ai && v.ai.mode === 'cruise' && v.type === 'utilitaire' && v.driver && v.driver !== 'player' && !v.driver.dead &&
+      !v.police && !v.mission && !v.rescue && !v.hailed && !v.ai.passing && v.speed > 2);
+    for (const v of vans) {
+      const d = dist(v.x, v.z, pl.x, pl.z);
+      if (d < 30 || d > 120) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), rx = -fz, rz = fx;
+      // A door ahead on the right, within a few metres of the kerb.
+      let best = null, bs = 1e9;
+      for (const dr of doors) {
+        const dx = dr.x - v.x, dz = dr.z - v.z;
+        if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
+        const ahead = dx * fx + dz * fz, side = dx * rx + dz * rz;
+        if (ahead < 4 || ahead > 14 || side < 1.5 || side > 9) continue;
+        if (!g.grid.lineOfSight(v.x + rx * 1.4, v.z + rz * 1.4, dr.x + dr.nx * 0.7, dr.z + dr.nz * 0.7)) continue;
+        if (ahead < bs) { bs = ahead; best = dr; }
+      }
+      if (!best) continue;
+      v.ai.mode = 'deliver'; v.ai.door = best; v.ai.delivT = 0;
+      return v;
+    }
+    return null;
+  }
+
   unparkTick(dt) {
     const g = this.game, pl = g.player;
     this.unparkCd = (this.unparkCd ?? rand.range(8, 15)) - dt;
@@ -668,7 +721,7 @@ export class TrafficSystem {
     if (b.dead || !b.driver) return true;
     const ai = b.ai;
     if (!ai) return b.driver !== 'player';
-    if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed') return true;
+    if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed' || ai.mode === 'deliver') return true;
     if (ai.mode === 'stop' && !(ai.departT > 0)) return true;
     return ai.dwellT > 0;
   }
