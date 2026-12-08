@@ -503,6 +503,38 @@ export class Ped {
     turnLean(this, dt, dt > 0 ? step / dt : 0, this.vs);
   }
 
+  // The player running into someone (player.collide): a stagger and a word;
+  // at a sprint, a fair chance of knocking them flat; a few square up.
+  bumpedBy(pl, sp, nx, nz) {
+    const g = this.game, S = g.speech;
+    if (g.time - (this.bumpAt ?? -9) < 1.2) return null;
+    this.bumpAt = g.time;
+    if (this.cop || this.persistent || this.hostage || this.brain) {
+      if (S) S.say(this, 'bump', { cd: 4 });
+      return false;
+    }
+    const female = !!(this.outfit && this.outfit.female);
+    this.releaseActivity && this.releaseActivity();
+    if (sp > 5.2 && rand() < (female ? 0.5 : 0.38)) {
+      this.fly = { vx: nx * rand.range(2.2, 3), vz: nz * rand.range(2.2, 3), vy: 0.35, spin: rand.range(1.2, 2) };
+      this.state = 'flee'; this.threat = { x: pl.x, z: pl.z }; this.timer = rand.range(3, 5);
+      if (S) S.say(this, 'bumpDown', { cd: 3, force: true });
+      return true;
+    }
+    const k = Math.min(1, sp / 6);
+    this.h.flinch(nx, nz, 0.4 + 0.5 * k, 'chest', this.vh ?? this.heading);
+    this.shove = { x: nx * (0.7 + 1.4 * k), z: nz * (0.7 + 1.4 * k) };
+    if (sp > 4.5 && !female && this.bold && this.health > 40 && !g.interior && rand() < 0.18) {
+      // Shoved by a man running: he squares up.
+      this.brain = rageBrain; this.rageT = 0; this.rageCd = 1.2;
+      if (S) S.say(this, 'rage', { cd: 3, force: true });
+      return false;
+    }
+    if (this.state !== 'sit') { this.state = 'watch'; this.timer = 2; this.faceP = pl; this.speed = 0; }
+    if (S) S.say(this, 'bump', { cd: 4, force: true });
+    return false;
+  }
+
   // Reactions to the player: bumps, near misses, greetings, the weather.
   react(dt) {
     const g = this.game, pl = g.player, sp = g.speech;
@@ -524,7 +556,6 @@ export class Ped {
       }
       return;
     }
-    if (d < 0.8 && pl.speed > 2.5 && !pl.dead) { sp.say(this, 'bump', { cd: 5 }); return; }
     // A weapon out in the street: those close by notice it and back off,
     // the nearest one keeps an eye on it while hurrying away.
     if (pl.weapon !== 'fists' && !pl.dead && !this.persistent && d < 9 && this.state !== 'sit' && !g.interior && !pl.hidden) {

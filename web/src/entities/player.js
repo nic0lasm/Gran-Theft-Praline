@@ -309,6 +309,7 @@ export class Player {
         }
       }
     }
+    this.collidePeds();
     for (const v of this.game.vehicles) {
       if (Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (!v.contains(this.x, this.z, r)) continue;
@@ -328,6 +329,49 @@ export class Player {
         this.hurt(v.speed * 2.2);
         this.x += v.vx * 0.06; this.z += v.vz * 0.06;
         this.game.audio.punch();
+      }
+    }
+  }
+
+  // People are solid: the player shoulders through a crowd (they give way
+  // more than he does), and running into someone staggers them or, at a
+  // sprint, knocks them down (peds.bumpedBy).
+  collidePeds() {
+    const g = this.game;
+    if (this.y > 0.9 || this.rag || this.dead) return;
+    const R = this.radius + 0.3;
+    for (const p of g.peds.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.wounded || p.ko > 0 || p.state === 'sit') continue;
+      const dx = p.x - this.x, dz = p.z - this.z;
+      if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+      const d = Math.hypot(dx, dz);
+      if (d >= R || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d;
+      const o = R - d;
+      // Walking into them: they step aside more than back, so he slides by
+      // (the side they were already on).
+      const sp = Math.hypot(this.vx || 0, this.vz || 0);
+      let ex = nx, ez = nz, tx = 0, tz = 0;
+      if (sp > 0.5) {
+        const ux = this.vx / sp, uz = this.vz / sp, side = Math.sign(nx * uz - nz * ux) || 1;
+        tx = uz * side; tz = -ux * side; // (the way they step: he goes round the other way)
+        ex = nx * 0.5 + tx * 0.85; ez = nz * 0.5 + tz * 0.85;
+        const el = Math.hypot(ex, ez); ex /= el; ez /= el;
+      }
+      const px = p.x + ex * o * 0.7, pz = p.z + ez * o * 0.7;
+      const free = !g.grid.blocked(px, pz);
+      if (free) { p.x = px; p.z = pz; }
+      const kb = free ? 0.3 : 1;
+      this.x -= (nx * kb + tx * 0.8) * o; this.z -= (nz * kb + tz * 0.8) * o;
+      // Running into them.
+      const into = (this.vx || 0) * nx + (this.vz || 0) * nz;
+      if (into > 2.5 && p.bumpedBy) {
+        const down = p.bumpedBy(this, into, nx, nz);
+        if (down !== null) {
+          const k = down ? 0.55 : 0.7;
+          this.speed *= k; this.vx *= k; this.vz *= k;
+          if (into > 4.5 && g.audio.punch) g.audio.punch();
+        }
       }
     }
   }
