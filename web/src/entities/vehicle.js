@@ -359,6 +359,13 @@ export class Vehicle {
       this.doorBusy = true;
       if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
     }
+    // Rammed from behind: the boot's catch gives and the lid flies up.
+    const boot = this.boot;
+    if (boot && !side && pz < 0 && k > 10 && (boot.broken || Math.random() < (k > 14 ? 0.8 : 0.4))) {
+      boot.broken = true; boot.hold = null;
+      boot.w = Math.max(boot.w, 2.5 + k * 0.15 + Math.random() * 2); boot.a = Math.max(boot.a, 0.05);
+      this.doorBusy = true;
+    }
     // Glass by the pane: a blow on the nose stars the windscreen, one on a
     // flank bursts the side windows there, one from behind the rear glass;
     // a big crash takes the windscreen as well.
@@ -507,7 +514,8 @@ export class Vehicle {
   door(side, front = true) { return this.doors.find((d) => d.s === side && d.front === front) || this.doors.find((d) => d.s === side) || null; }
 
   // The bonnet (on the doors list, hinged at the windscreen), or null.
-  get hood() { return this.doors.find((d) => d.hood) || null; }
+  get hood() { return this.doors.find((d) => d.hood && !d.boot) || null; }
+  get boot() { return this.doors.find((d) => d.boot) || null; }
 
   // Opened by a hand and held open for `hold` seconds, then pushed shut.
   openDoor(side, front = true, hold = 1) {
@@ -582,7 +590,11 @@ export class Vehicle {
         if (d.broken) {
           const v = Math.max(0, vF), t = (d.ft = (d.ft || 0) + dt * (4 + v * 0.6));
           const gust = 1 + 0.4 * Math.sin(t * 2.3) * Math.sin(t * 0.71 + 1);
-          const F = v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
+          // (a boot lid gets no wind under it: the road's bumps bounce it,
+          // braking throws it up, speeding up slams it)
+          const F = d.boot
+            ? Math.abs(vF) * 0.35 * gust * (Math.sin(t * 7.3) + 0.4) - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.5
+            : v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
           if (d.a <= 0.031 && d.w <= 0.05 && F <= 0) { d.a = 0.03; d.w = 0; }
           else d.w += (F - d.w * 1.4) * dt;
         }
@@ -611,7 +623,7 @@ export class Vehicle {
         }
       }
       if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
-      if (d.hood) d.pivot.rotation.x = -d.a;
+      if (d.hood) d.pivot.rotation.x = d.boot ? d.a : -d.a;
       else d.pivot.rotation.y = -d.s * d.a;
       if (d.hold !== null || d.w !== 0) busy = true;
     }
