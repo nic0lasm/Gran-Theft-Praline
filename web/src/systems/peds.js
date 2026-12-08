@@ -87,6 +87,12 @@ export class Ped {
       const v = this.inVehicle;
       const crew = v.crew ? v.crew.indexOf(this) : -1;
       v.seat(this.h, v.driver === this ? 0 : crew > 0 ? crew : 1);
+      if (this.dead) {
+        // Slumped in the seat, head forward, arms fallen.
+        const h = this.h;
+        h.torso.rotation.x = 0.45; h.torso.rotation.z = 0.15; h.head.rotation.x = 0.55; h.head.rotation.y = 0.3;
+        h.armL.rotation.x = h.armR.rotation.x = -0.35; h.elbowL.rotation.x = h.elbowR.rotation.x = -0.2;
+      }
       return;
     }
     if (r.parent !== this.game.scene) this.game.scene.add(r);

@@ -269,6 +269,7 @@ export class Player {
     d.heading = Math.atan2(-rx * side, -rz * side);
     d.sync();
     d.fly = { vx: rx * side * 2.6 - Math.sin(v.heading) * 0.6, vz: rz * side * 2.6 - Math.cos(v.heading) * 0.6, vy: 0.5, spin: 2.5 };
+    if (d.dead) { g.audio.punch(); return; } // (a body, dragged out and dropped)
     if (d.cop) { d.state = 'chase'; g.police.cops.push(d); }
     else if (!v.mission && !d.persistent && Math.random() < 0.3) {
       d.brain = rageBrain; d.rageT = 0; d.rageCd = 1.2;
