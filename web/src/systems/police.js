@@ -51,6 +51,74 @@ export class PoliceSystem {
     return o.search;
   }
 
+  // The police radio, heard as GTA's scanner: the crime and where, the
+  // suspect's car, contact lost and found again, the end of the search.
+  radio(text, cd = 9) {
+    const g = this.game;
+    if (cd && (this.radioAt || -99) > g.time - cd) return false;
+    this.radioAt = g.time;
+    g.hud.toast(`Radio police : « ${text} »`);
+    if (g.audio.radio) g.audio.radio();
+    return true;
+  }
+
+  where(x, z) {
+    const n = this.game.world.zoneName(x, z);
+    if (/^(Rue|Place|Quai|Cours|Avenue|Pont|Passage|Montée|Impasse|Boulevard|Allée)\b/.test(n)) return n[0].toLowerCase() + n.slice(1);
+    if (n === 'Le Rhône' || n === 'La Saône') return 'sur ' + n[0].toLowerCase() + n.slice(1);
+    return 'secteur ' + n;
+  }
+
+  suspect() {
+    const v = this.game.player.vehicle;
+    if (!v) return 'un homme à pied';
+    const name = VEH_NAMES[v.type] || 'un véhicule';
+    if (NO_COLOUR.has(v.type) || !v.bodyMat) return name;
+    return name + ' ' + colourName(v.bodyMat.color.getHex(), name.startsWith('une'));
+  }
+
+  heading() {
+    const pl = this.game.player, v = pl.vehicle || pl;
+    const vx = v.vx || 0, vz = v.vz || 0;
+    if (Math.hypot(vx, vz) < 2) return '';
+    const a = Math.atan2(vx, -vz);
+    return ', direction ' + ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
+  }
+
+  // Each frame (from update): what changed since the last call.
+  radioTick(dt) {
+    const g = this.game, pl = g.player, w = this.wanted;
+    const was = this.radioWanted || 0;
+    this.radioWanted = w;
+    if (g.interior) return;
+    if (w === 0) {
+      if (was > 0) this.radio('Fin des recherches, on lève le dispositif.', 0);
+      this.radioSeen = false; this.lostT = 0;
+      return;
+    }
+    if (was === 0) {
+      const what = CRIME_NAMES[this.lastCrime] || 'Incident';
+      this.radio(`${what} signalé ${this.where(pl.x, pl.z)}. Suspect : ${this.suspect()}.`, 0);
+      this.radioSeen = this.seen; this.lostT = 0; this.radioVeh = pl.vehicle;
+      return;
+    }
+    if (w > was) {
+      this.radio(w >= 4 ? 'Suspect extrêmement dangereux, envoyez l’hélicoptère !' : w === 3 ? 'Le suspect est armé et dangereux, demande de renforts !' : 'Ça dégénère, toutes les unités du secteur !', 3);
+    }
+    if (this.seen) {
+      if (!this.radioSeen && this.lostT > 6) this.radio(`Contact visuel ! ${cap(this.suspect())}, ${this.where(pl.x, pl.z)}${this.heading()}.`, 4);
+      else if (pl.vehicle && pl.vehicle !== this.radioVeh) this.radio(`Il change de véhicule : ${this.suspect()} !`, 4);
+      this.radioSeen = true; this.lostT = 0; this.radioVeh = pl.vehicle;
+    } else {
+      this.lostT += dt;
+      if (this.radioSeen && this.lostT > 5) {
+        this.radioSeen = false;
+        const ls = this.lastSeen || pl;
+        this.radio(`Contact perdu ${this.where(ls.x, ls.z)}. On ratisse le secteur.`, 4);
+      }
+    }
+  }
+
   setWanted(level, x, z) {
     level = clamp(Math.round(level), 0, 5);
     if (level > this.wanted) {
@@ -74,6 +142,7 @@ export class PoliceSystem {
   // A crime happened. Police nearby see it directly; otherwise a witness calls.
   crime(severity, x, z, kind = '') {
     const g = this.game;
+    if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     g.traffic.panic(x, z, 35);
     if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : 30);
     if (kind === 'shot') {
@@ -476,6 +545,7 @@ export class PoliceSystem {
   update(dt) {
     const g = this.game, pl = g.player;
     this.crimeCd -= dt;
+    this.radioTick(dt);
     this.updateTorches();
     // Line of sight to the player.
     this.seen = false;
@@ -600,4 +670,35 @@ export class PoliceSystem {
     this.units = []; this.cops = [];
     if (this.heli) { g.scene.remove(this.heli.grp, this.heli.spot.target, this.heli.beam); g.audio.heli && g.audio.heli(0, 0); this.heli = null; }
   }
+}
+
+const VEH_NAMES = {
+  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
+  taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
+  scooter: 'un scooter', velo: 'un vélo', velov: 'un Vélo’v',
+};
+const NO_COLOUR = new Set(['police', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
+const CRIME_NAMES = {
+  murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
+  carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent',
+};
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+
+// A car's colour as a witness would say it.
+function colourName(hex, fem) {
+  const r = ((hex >> 16) & 255) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  const F = (m, f) => (fem ? f : m);
+  if (l < 0.16) return F('noir', 'noire');
+  if (s < 0.18) return l > 0.78 ? F('blanc', 'blanche') : F('gris', 'grise');
+  if (h < 18 || h >= 340) return l < 0.3 ? 'bordeaux' : 'rouge';
+  if (h < 45) return l < 0.35 ? 'marron' : s < 0.45 ? 'beige' : 'orange';
+  if (h < 70) return 'jaune';
+  if (h < 165) return F('vert', 'verte');
+  if (h < 260) return F('bleu', 'bleue');
+  return 'violet' + (fem ? 'te' : '');
 }

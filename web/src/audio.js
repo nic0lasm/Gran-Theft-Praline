@@ -231,6 +231,9 @@ export class Audio {
   pickup() { this.tone(880, 0.12, 0.08, 'triangle'); this.tone(1320, 0.18, 0.08, 'triangle', 0.08); }
   cash() { this.tone(1500, 0.06, 0.06, 'square'); this.tone(2000, 0.12, 0.05, 'square', 0.06); }
   door() { this.noiseBurst(0.12, 700, 0.25); }
+  // Police radio: a squelch, a click.
+  radio() { this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17); }
+
   star() { this.tone(660, 0.15, 0.07, 'square'); this.tone(520, 0.2, 0.07, 'square', 0.12); }
   pass() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 0.09, 'triangle', i * 0.13)); }
   fail() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.4, 0.09, 'sawtooth', i * 0.18)); }
