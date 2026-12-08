@@ -19,11 +19,12 @@ export class RescueService {
     this.calls = []; // bodies waiting for it
     this.cd = 15;
     game.events.on('pedDied', (p) => this.report(p));
+    game.events.on('pedWounded', (p) => this.report(p));
   }
 
   report(p) {
     const g = this.game;
-    if (g.interior || p.cop || p.persistent || p.managed || p.medic || p.inVehicle) return;
+    if (g.interior || p.cop || p.persistent || p.managed || p.medic || p.inVehicle || this.calls.includes(p)) return;
     if (dist(p.x, p.z, g.player.x, g.player.z) > 110) return;
     p.rescue = true; // keeps the body until help comes
     this.calls.push(p);
@@ -31,7 +32,7 @@ export class RescueService {
 
   update(dt) {
     const g = this.game;
-    this.calls = this.calls.filter((p) => !p.removed && p.dead && dist(p.x, p.z, g.player.x, g.player.z) < 160);
+    this.calls = this.calls.filter((p) => !p.removed && (p.dead || p.wounded) && dist(p.x, p.z, g.player.x, g.player.z) < 160);
     this.cd -= dt;
     if (!this.unit) {
       // A few seconds after the first call (somebody phones), one ambulance.
@@ -68,7 +69,7 @@ export class RescueService {
     if (u.phase === 'drive') {
       if (v.driver === 'player' || !v.ai) { this.why = 'stolen'; this.abandon(u); return; } // stolen
       const b = u.body;
-      if (b.removed || !b.dead) u.body = b = this.calls.find((p) => p !== b) || null;
+      if (b.removed || !(b.dead || b.wounded)) u.body = b = this.calls.find((p) => p !== b) || null;
       if (!b) { this.leave(u); return; }
       const d = dist(v.x, v.z, b.x, b.z);
       if ((v.ai.pathT || 0) <= 0) v.ai.target = this.kerb(b) || { x: b.x, z: b.z };
@@ -76,8 +77,7 @@ export class RescueService {
       if (u.t > 75 && dist(v.x, v.z, pl.x, pl.z) > 120) { this.why = 'far'; this.abandon(u); return; }
       // Held up out of sight (a jam, a dead end): it finds another way,
       // which the player never sees.
-      u.stuckT = v.speed < 0.5 ? (u.stuckT || 0) + dt : 0;
-      if (u.stuckT > 6 && d > 30 && dist(v.x, v.z, pl.x, pl.z) > 45 && !g.traffic.inView(v, dist(v.x, v.z, pl.x, pl.z))) { u.stuckT = 0; this.reroute(u, b); }
+      if (noProgress(u, d, dt) && d > 30 && dist(v.x, v.z, pl.x, pl.z) > 45 && !g.traffic.inView(v, dist(v.x, v.z, pl.x, pl.z))) this.reroute(u, b);
       // Slowing down on the way in, to pull up beside the body.
       v.ai.cruise = d < 45 ? Math.max(5, d * 0.35) : 17;
       if (d < 8 + v.speed * 0.5 || (d < 24 && v.speed < 0.6 && u.t > 20)) {
@@ -176,15 +176,27 @@ function medicBrain(p, dt) {
   if (j.phase === 'care') {
     p.speed = 0; p.anim = 'kneel';
     if (b && !b.removed) p.heading = dampAngle(p.heading, Math.atan2(b.x - p.x, b.z - p.z), 6, dt);
+    if (b && b.wounded) b.bleedT = Math.max(b.bleedT, 12); // the bleeding is held
     if (j.t < j.dur) return;
     j.done = true; p.anim = 'idle';
     // The first medic to finish decides: brought back, or taken away.
-    if (b && !b.removed && b.dead && !b.cared) {
+    if (b && !b.removed && (b.dead || b.wounded) && !b.cared) {
       b.cared = true;
-      if (rand() < 0.45 && b.rag) revive(b);
+      if (b.wounded ? rand() < 0.9 : rand() < 0.45 && b.rag) revive(b);
+      else if (b.wounded) { b.wounded = false; b.die(null); b.rescue = false; b.remove(); }
       else { b.rescue = false; b.remove(); g.hud && dist(b.x, b.z, g.player.x, g.player.z) < 25 && g.hud.toast('Les secours emportent le corps.'); }
     }
   }
+}
+
+// No metre gained toward the scene for a while (stuck, lost or going
+// round in circles): true once, then it starts counting again.
+function noProgress(u, d, dt) {
+  if (u.best === undefined || d < u.best - 4) { u.best = d; u.since = 0; return false; }
+  u.since += dt;
+  if (u.since < 9) return false;
+  u.since = 0; u.best = undefined;
+  return true;
 }
 
 // The road beside a point.
@@ -265,7 +277,7 @@ function walkTo(p, x, z, dt, near, speed = 1.9) {
 // Back from the dead: the ragdoll comes alive and gets up by itself.
 function revive(b) {
   const g = b.game;
-  b.dead = false; b.health = 35; b.state = 'flee'; b.rescue = false;
+  b.dead = false; b.wounded = false; b.health = 40; b.state = 'flee'; b.rescue = false;
   b.threat = { x: b.x + 1, z: b.z }; b.timer = 8;
   if (dist(b.x, b.z, g.player.x, g.player.z) < 30) g.hud.toast('Les secours l’ont ranimé.');
 }
@@ -309,16 +321,18 @@ export class FireBrigade {
     }
     const u = this.unit, v = u.v, pl = g.player;
     u.t += dt;
-    if (v.removed || v.dead || u.crew.some((m) => m.dead || m.removed || m.rag) || (u.phase === 'drive' && (v.driver === 'player' || !v.ai))) { this.abandon(u); return; }
+    if (v.removed || v.dead || u.crew.some((m) => m.dead || m.removed || m.rag) || (u.phase === 'drive' && (v.driver === 'player' || !v.ai))) {
+      this.why = [v.removed, v.dead, u.crew.map((m) => [m.dead, m.removed, !!m.rag]), v.driver === 'player', !v.ai];
+      this.abandon(u); return;
+    }
     if (u.phase === 'drive') {
       let w = u.wreck;
       if (w.removed || !(w.wreckFire > 0)) u.wreck = w = this.calls.find((o) => o !== w) || null;
       if (!w) { this.leave(u); return; }
       const d = dist(v.x, v.z, w.x, w.z);
       if ((v.ai.pathT || 0) <= 0) v.ai.target = kerbOf(g, w) || { x: w.x, z: w.z };
-      u.stuckT = v.speed < 0.5 ? (u.stuckT || 0) + dt : 0;
       const dp = dist(v.x, v.z, pl.x, pl.z);
-      if (u.stuckT > 6 && d > 30 && dp > 45 && !g.traffic.inView(v, dp)) { u.stuckT = 0; rerouteUnit(g, v, w); }
+      if (noProgress(u, d, dt) && d > 30 && dp > 45 && !g.traffic.inView(v, dp)) rerouteUnit(g, v, w);
       if (u.t > 75 && dp > 120) { this.abandon(u); return; }
       v.ai.cruise = d < 45 ? Math.max(5, d * 0.35) : 17;
       // Stops short of the flames.
