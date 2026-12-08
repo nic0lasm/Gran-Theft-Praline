@@ -763,6 +763,9 @@ export class Player {
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
     // (W and Space together while stopped: a burnout, see carDynamics)
     controls.burnout = !v.def.bike && !v.isBoat && controls.handbrake && controls.throttle > 0.5 && v.speed < 6;
+    // A long burnout or a smoky drift draws a crowd of phones.
+    this.showT = v.smoking ? (this.showT || 0) + dt : Math.max(0, (this.showT || 0) - dt * 2);
+    if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
