@@ -987,6 +987,13 @@ export class Ped {
         const away = Math.atan2(this.x - this.threat.x, this.z - this.threat.z);
         this.heading = dampAngle(this.heading, this.steerFree(away, true, 2), 8, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + Math.PI / 2, true);
+        if (this.callAfter != null && (this.callAfter -= dt) <= 0) {
+          this.callAfter = null;
+          this.state = 'phone'; this.timer = rand.range(7, 10);
+          if (g.speech) g.speech.say(this, 'copCall', { cd: 2, force: true });
+          if (dist(this.x, this.z, g.player.x, g.player.z) < 70) g.hud.toast('Un témoin appelle la police');
+          break;
+        }
         if (this.timer <= 0) { this.state = 'wander'; this.timer = 4; }
         break;
       }
@@ -1001,8 +1008,10 @@ export class Ped {
         // Calling the police after witnessing a crime.
         this.speed = 0;
         this.anim = 'phone';
+        if (this.witnessCall && g.speech && rand() < dt * 0.35) g.speech.say(this, 'copCall', { cd: 3 });
         if (this.timer <= 0) {
           g.police.report(this.crimeSeverity || 1, this.crimeX, this.crimeZ);
+          this.witnessCall = false;
           this.state = 'flee';
           this.threat = { x: this.crimeX, z: this.crimeZ };
           this.timer = 10;
@@ -1302,9 +1311,23 @@ export class Ped {
   }
 }
 
+// A red disc with a white handset: a witness calling the police.
+function phoneIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#d62828'; x.beginPath(); x.arc(32, 32, 29, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
+  x.fillStyle = '#fff'; x.translate(32, 32); x.rotate(-Math.PI / 4);
+  const r = (px, py, w, h, rr) => { x.beginPath(); x.roundRect(px, py, w, h, rr); x.fill(); };
+  r(-5, -15, 10, 30, 4); r(-11, -18, 13, 10, 4); r(-11, 8, 13, 10, 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class PedSystem {
   constructor(game) {
     this.game = game;
+    this.callers = []; // witnesses phoning the police
     this.list = [];
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
@@ -1504,11 +1527,16 @@ export class PedSystem {
       }
       if (d < best && p.state !== 'hands') { best = d; caller = p; }
     }
-    if (caller && this.game.police.wanted < severity) {
-      caller.state = 'phone';
-      caller.timer = 2.5;
+    if (caller && this.game.police.wanted < severity && !caller.witnessCall) {
+      // The witness gets clear first, then phones: a few seconds in which
+      // the player can still stop the call (a gun pointed at them, a blow).
+      caller.releaseActivity();
+      caller.state = 'flee'; caller.threat = { x, z }; caller.timer = 14;
+      caller.callAfter = best < 15 ? rand.range(1.5, 3) : rand.range(0.3, 1);
       caller.crimeSeverity = severity;
       caller.crimeX = x; caller.crimeZ = z;
+      caller.witnessCall = true;
+      this.callers.push(caller);
       return caller;
     }
     return null;
@@ -1676,9 +1704,37 @@ export class PedSystem {
     }
   }
 
+  // Witnesses on the phone to the police: an icon over their heads (and a
+  // blip on the minimap, hud.js) until the call goes through or is stopped.
+  updateCallers() {
+    if (!this.callers.length) return;
+    for (let i = this.callers.length - 1; i >= 0; i--) {
+      const p = this.callers[i];
+      const on = !p.removed && !p.dead && p.witnessCall && (p.state === 'phone' || (p.state === 'flee' && p.callAfter != null));
+      if (!on) {
+        // (stopped before it went through)
+        if (p.witnessCall && !p.removed && dist(p.x, p.z, this.game.player.x, this.game.player.z) < 70) this.game.hud.toast('Appel du témoin interrompu');
+        p.witnessCall = false; p.callAfter = null;
+        if (p.callIcon) { p.callIcon.removeFromParent(); p.callIcon = null; }
+        this.callers.splice(i, 1);
+        continue;
+      }
+      if (p.state === 'phone' && !p.callIcon) {
+        if (!this.callMat) this.callMat = new THREE.SpriteMaterial({ map: phoneIcon(), depthTest: false, transparent: true });
+        const s = new THREE.Sprite(this.callMat);
+        s.scale.set(0.32, 0.32, 1); s.renderOrder = 5; s.userData.noBatch = true;
+        p.callIcon = s; this.game.scene.add(s);
+      }
+      if (p.callIcon) {
+        p.callIcon.position.set(p.x, 2.25 + Math.sin(this.game.time * 6) * 0.04, p.z);
+      }
+    }
+  }
+
   update(dt) {
     const g = this.game, pl = g.player;
     this.updateReplies(dt);
+    this.updateCallers();
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
