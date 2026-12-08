@@ -131,6 +131,9 @@ function mesh(parts) {
   m.castShadow = true;
   m.receiveShadow = true;
   m.userData.procBody = true;
+  // (one shape per passer-by, built and dropped as the crowd moves: not
+  // worth simplifying for the far view, see render/batchLod.js)
+  m.geometry.userData.noLod = true;
   for (const p of parts) p && p.dispose();
   return m;
 }

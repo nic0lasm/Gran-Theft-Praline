@@ -18,6 +18,7 @@ import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
 import { Batcher } from './batcher.js';
+import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
 import { avatarFrame } from '../entities/avatar.js';
 
@@ -224,6 +225,7 @@ export class Graphics {
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
     this.chunker = new Chunker(scene);
+    this.lodPending = lodPending;
     scene.matrixWorldAutoUpdate = false;
     // The renderer's counters add up over the whole frame (every pass).
     renderer.info.autoReset = false;
@@ -554,6 +556,8 @@ export class Graphics {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld(); // (the post passes read it before the renderer does)
     this.chunker.sync(this.camera);
+    // (far cars and people drawn simplified, under half a pixel of error)
+    if (this.lodOn !== false) { lodFrame(this.camera, this.renderer.getDrawingBufferSize(_v2).y); lodWork(); } else LOD.k = 0;
     this.batcher.sync();
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
