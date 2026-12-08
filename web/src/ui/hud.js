@@ -459,7 +459,7 @@ export class Hud {
       d.style.opacity = Math.min(1, t.life);
     });
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.style.display = 'none'; }
-    el.crosshair.style.display = !pl.vehicle && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none';
+    el.crosshair.style.display = (!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none';
     el.crosshair.classList.toggle('target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
     if (pl.vehicle) {
       el.speed.style.display = 'block';
