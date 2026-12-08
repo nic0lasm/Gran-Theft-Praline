@@ -761,6 +761,8 @@ export class Player {
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
+    // (W and Space together while stopped: a burnout, see carDynamics)
+    controls.burnout = !v.def.bike && !v.isBoat && controls.handbrake && controls.throttle > 0.5 && v.speed < 6;
     const pvx = v.vx, pvz = v.vz;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
@@ -814,7 +816,10 @@ export class Player {
       const vS = Math.abs(v.vx * Math.cos(v.heading) - v.vz * Math.sin(v.heading));
       slip = (vS - 2) * 0.3 + (v.handbrakeOn ? 0.4 : 0);
     }
-    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1), Math.min(1, v.speed / 30));
+    // (a burnout squeals standing still: the tread speed counts, not the car's)
+    let tread = v.speed;
+    if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) tread = Math.max(tread, Math.abs(o.av * v.wheelR));
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((tread - 2) / 6, 0, 1), Math.min(1, tread / 30));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
     // On its side or its roof: rock it back onto its wheels.
