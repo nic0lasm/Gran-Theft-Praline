@@ -266,7 +266,7 @@ export class Ped {
     if ((this.dead || this.fly) && (this.bench || this.partner)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
-      for (const v of g.vehicles) {
+      for (const v of g.peds.fast || g.vehicles) {
         if (v.speed < (this.dead ? 6 : 3.5)) continue;
         // A physical body is made just before the bumper arrives, so the car
         // itself throws it (onto the bonnet); the old body waits for contact.
@@ -1034,6 +1034,11 @@ export class PedSystem {
     // crowd is not spent on people far behind or frozen out of reach.
     const cam = g.camera.position, cfx = -Math.sin(g.cam.yaw), cfz = -Math.cos(g.cam.yaw);
     let los = 4;
+    // The vehicles fast enough to knock someone over, once for everybody
+    // (most of the city's are parked).
+    const fast = this.fast || (this.fast = []);
+    fast.length = 0;
+    for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }
