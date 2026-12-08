@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -87,6 +87,12 @@ export class Ped {
       const v = this.inVehicle;
       const crew = v.crew ? v.crew.indexOf(this) : -1;
       v.seat(this.h, v.driver === this ? 0 : crew > 0 ? crew : 1);
+      if (this.dead) {
+        // Slumped in the seat, head forward, arms fallen.
+        const h = this.h;
+        h.torso.rotation.x = 0.45; h.torso.rotation.z = 0.15; h.head.rotation.x = 0.55; h.head.rotation.y = 0.3;
+        h.armL.rotation.x = h.armR.rotation.x = -0.35; h.elbowL.rotation.x = h.elbowR.rotation.x = -0.2;
+      }
       return;
     }
     if (r.parent !== this.game.scene) this.game.scene.add(r);
@@ -668,12 +674,36 @@ export class Ped {
           this.xingT = rand.range(2, 4);
           if (this.tryCross()) break;
         }
+        // Home, or an errand: a door close by, and in they go.
+        this.doorCd = (this.doorCd ?? rand.range(5, 15)) - dt;
+        if (this.doorCd <= 0 && !this.jogger && !this.persistent && !this.leader && !(this.followers && this.followers.length)) {
+          this.doorCd = rand.range(6, 14);
+          if (rand() < 0.25) {
+            const pl = g.player;
+            let best = null, bd = 7;
+            for (const d of g.peds.doorsNear(pl.x, pl.z)) { const dd = dist(d.x, d.z, this.x, this.z); if (dd < bd) { bd = dd; best = d; } }
+            if (best) { this.state = 'enter'; this.door = best; this.timer = 15; break; }
+          }
+        }
         this.steerCourse(dt);
         if (!this.move(dt, free)) this.heading = this.steerFree(this.heading + rand.range(-0.5, 0.5), free);
         if (this.jogger) this.anim = 'run';
         // Avoid the player a little.
         const dp = dist(this.x, this.z, g.player.x, g.player.z);
         if (dp < 1.2 && !g.player.vehicle) this.heading = Math.atan2(this.x - g.player.x, this.z - g.player.z);
+        break;
+      }
+      case 'enter': {
+        // Up to the door and through it (gone).
+        const d = this.door;
+        this.speed = this.walkSpeed || 1.3;
+        const tx = d.x + d.nx * 0.15, tz = d.z + d.nz * 0.15, dd = dist(this.x, this.z, tx, tz);
+        if (dd < 0.4 || this.timer <= 0) {
+          if (dd < 1.5) { this.remove(); return; }
+          this.state = 'wander'; this.door = null; break;
+        }
+        this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(tx - this.x, tz - this.z), false, 1.2), 8, dt);
+        if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + 0.8, false);
         break;
       }
       case 'flee': {
@@ -940,6 +970,18 @@ export class PedSystem {
     return null;
   }
 
+  // The buildings' street doors within reach of the player (refreshed every
+  // couple of seconds).
+  doorsNear(px, pz) {
+    const g = this.game, all = g.world.streetDoors;
+    if (!all) return [];
+    if (!this.nearDoors || g.time > this.nearDoorsT) {
+      this.nearDoorsT = g.time + 2;
+      this.nearDoors = all.filter((d) => Math.abs(d.x - px) < 45 && Math.abs(d.z - pz) < 45);
+    }
+    return this.nearDoors;
+  }
+
   // The player honks: people in front step aside and grumble, others turn.
   honk(v) {
     const sp = this.game.speech, ch = Math.sin(v.heading), cz = Math.cos(v.heading);
@@ -1018,7 +1060,7 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     const near = [];
     for (const p of this.list) {
-      if (p.dead || p.inVehicle || p.rag || p.getup || p.managed || p.state === 'sit' || p.bench) continue;
+      if (p.removed || p.dead || p.inVehicle || p.rag || p.getup || p.managed || p.state === 'sit' || p.bench) continue;
       if (Math.abs(p.x - pl.x) > 30 || Math.abs(p.z - pl.z) > 30) continue;
       near.push(p);
     }
@@ -1094,6 +1136,17 @@ export class PedSystem {
       // The crowd lives where it can be seen: from just round the corner
       // (never in plain sight under 80 m) out to 95 m. A street seen for the
       // first time (the start, a long drive, out of a door) fills at once.
+      // Now and then someone comes out of a building's door near by.
+      const doors = this.doorsNear(px, pz);
+      if (doors.length && rand() < 0.3) {
+        const d = doors[Math.floor(rand() * doors.length)];
+        const r = dist(d.x, d.z, px, pz);
+        if (r > 10 && !this.list.some((q) => !q.dead && dist(q.x, q.z, d.x, d.z) < 1.2)) {
+          const p = this.spawnCiv(d.x + d.nx * 0.4, d.z + d.nz * 0.4);
+          p.heading = p.vh = Math.atan2(d.nx, d.nz) + rand.range(-0.5, 0.5);
+          p.state = 'wander'; p.timer = rand.range(2, 5); p.doorCd = 20; p.fromDoor = true;
+        }
+      }
       for (let k = alive < target * 0.6 ? 3 : 1; k > 0; k--) {
         const s = this.findSpawn(px, pz, 20, 95);
         if (!s) continue;

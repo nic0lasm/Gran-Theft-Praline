@@ -344,6 +344,7 @@ export function buildRealShops(world, doors = [], own = []) {
   plan.fronts = [...plan.fronts, ...wins];
   buildSliceGround(world, [...fronts, ...plan.doors, ...wins]);
   const entrances = buildEntrances(world, plan, frames);
+  world.streetDoors = plan.doors; // (people come out of them and go in: peds.js)
   world.memorials = plan.memorials;
   const windows = buildGroundWindows(wins, frames, glass);
   world.groundWindows = wins.length;

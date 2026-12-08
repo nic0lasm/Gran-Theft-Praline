@@ -63,6 +63,26 @@ export class Player {
     this.game.weapons.reloadT = 0;
   }
 
+  // A punch or a club thrown at him: the guard, facing it, takes most of
+  // it, staggers the attacker and opens a counter (the next blow floors).
+  takeBlow(amount, from) {
+    const g = this.game;
+    if (this.guard && from && !this.vehicle) {
+      const a = Math.atan2(from.x - this.x, from.z - this.z);
+      if (Math.abs(wrapAngle(a - this.heading)) < 1.2) {
+        this.hurt(amount * 0.2);
+        from.stunT = 0.7;
+        g.audio.punch(); g.audio.noiseBurst(0.05, 1800, 0.2);
+        g.weapons.combo = 2; g.weapons.comboT = g.time;
+        this.h.flinch(Math.sin(a + Math.PI), Math.cos(a + Math.PI), 0.3, 'chest', this.heading);
+        return false;
+      }
+    }
+    this.hitDir = { x: this.x - from.x, z: this.z - from.z };
+    this.hurt(amount);
+    return true;
+  }
+
   hurt(amount) {
     if (this.dead || this.game.god) return;
     if (this.armor > 0) {
@@ -269,6 +289,7 @@ export class Player {
     d.heading = Math.atan2(-rx * side, -rz * side);
     d.sync();
     d.fly = { vx: rx * side * 2.6 - Math.sin(v.heading) * 0.6, vz: rz * side * 2.6 - Math.cos(v.heading) * 0.6, vy: 0.5, spin: 2.5 };
+    if (d.dead) { g.audio.punch(); return; } // (a body, dragged out and dropped)
     if (d.cop) { d.state = 'chase'; g.police.cops.push(d); }
     else if (!v.mission && !d.persistent && Math.random() < 0.3) {
       d.brain = rageBrain; d.rageT = 0; d.rageCd = 1.2;
@@ -523,6 +544,13 @@ export class Player {
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
     if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
+    // A head-on crash at speed, no seat belt: out through the windscreen.
+    if (!v.def.bike && !v.isBoat && impact > 17 && Math.random() < 0.6) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      // (the change of velocity: the engine's own for a simulated car)
+      const dv = v.dyn && v.joltDv ? v.joltDv : { x: v.vx - pvx, z: v.vz - pvz };
+      if (-(dv.x * fx + dv.z * fz) > impact * 0.6) { this.throughWindscreen(v, v.vx - dv.x, v.vz - dv.z, impact); return; }
+    }
     if (impact > 4) {
       v.damage((impact - 4) * 30);
       g.audio.crash(impact);
@@ -577,6 +605,23 @@ export class Player {
     }
   }
 
+  // Through the windscreen: over the bonnet and onto the road, with the
+  // speed the car had.
+  throughWindscreen(v, vx, vz, k) {
+    const g = this.game, fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    v.crackGlass && v.crackGlass();
+    this.exitVehicle(true);
+    this.x = v.x + fx * v.halfL * 0.45; this.z = v.z + fz * v.halfL * 0.45;
+    this.heading = v.heading;
+    this.y = (v.y || 0) + v.def.hgt * 0.75;
+    this.h.root.position.set(this.x, this.y, this.z);
+    g.audio.glass();
+    g.effects.sparks(new THREE.Vector3(this.x, this.y + 0.3, this.z), 0xd8ecff, 14);
+    if (this.knockDown({ x: vx * 0.8, y: 2.2 + k * 0.05, z: vz * 0.8 }, 4 + k * 0.1)) this.hurt(Math.min(60, (k - 12) * 2.2));
+    this.y = 0;
+    g.cam.shake = 0.6;
+  }
+
   // Thrown off a two-wheeler: out of the seat and through the air, still
   // carrying the speed it had; the machine slides on without him.
   throwOff(v, vx, vz, k) {
@@ -627,6 +672,14 @@ export class Player {
     }
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
+    // Right button with fists or a club: the guard, turned to whoever is
+    // squaring up close by.
+    this.guard = input.aiming() && WEAPONS[this.weapon].melee && !this.busy;
+    if (this.guard) {
+      let foe = null, fd = 3.5;
+      for (const p of g.peds.list) { if (p.dead || p.inVehicle || !(p.brain || p.state === 'chase')) continue; const d = dist(p.x, p.z, this.x, this.z); if (d < fd) { fd = d; foe = p; } }
+      if (foe) this.heading = dampAngle(this.heading, Math.atan2(foe.x - this.x, foe.z - this.z), 10, dt);
+    }
     const photo = g.phone && g.phone.camera ? g.phone : null; // phone camera in hand
     const camYaw = g.cam.yaw;
     // In cover the cover system moves the player (slide, stand up, lean out).
@@ -720,12 +773,16 @@ export class Player {
     this.h.setGun(w.gun || 'pistol');
     if (inCover) anim = this.crouch ? 'cover' : 'idle';
     if (aiming) anim = 'aim';
+    if (this.guard) anim = 'guard';
+    // Reloading: the gun comes down, the left hand fetches a magazine.
+    const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
+    if (rl >= 0) anim = 'reload';
     if (this.punchT > 0) anim = w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
     this.h.air = this.y > 0.03;
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
     this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
-    this.h.animate(dt, this.speed, anim, this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
+    this.h.animate(dt, this.speed, anim, anim === 'reload' ? rl : this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
     this.h.root.position.set(this.x, this.y, this.z);
     leanPose(this.h.root, this.heading, this.lean);
   }
@@ -747,6 +804,44 @@ export class CameraRig {
 
 
   // A shot's kick: the view climbs (pitch down is up here) and wanders.
+  // Gamepad aiming (left trigger): the sights settle on the nearest person
+  // in front, threats first, and follow them while the trigger is held; a
+  // hard flick of the stick lets go. (The mouse aims freely.)
+  lockOn(dt, look) {
+    const g = this.game, pl = g.player, input = g.input, pad = input.pad;
+    const on = pad && pad.buttons[6]?.pressed && !pl.vehicle && !pl.dead && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped);
+    if (!on) { this.lock = null; this.lockTried = false; return; }
+    if (Math.abs(look.dx) > 0.09 || Math.abs(look.dy) > 0.09) { this.lock = null; this.lockCd = 0.5; }
+    this.lockCd = Math.max(0, (this.lockCd || 0) - dt);
+    let t = this.lock;
+    if (t && (t.dead || t.removed || t.inVehicle || dist(t.x, t.z, pl.x, pl.z) > 40 || !g.grid.lineOfSight(pl.x, pl.z, t.x, t.z))) t = this.lock = null;
+    if (!t && this.lockCd <= 0 && !this.lockTried) {
+      // Picked once per pull of the trigger.
+      this.lockTried = true;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      let best = null, bs = Infinity;
+      for (const p of g.peds.list) {
+        if (p.dead || p.removed || p.inVehicle || p.rag) continue;
+        const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+        if (d > 32 || d < 0.8) continue;
+        const ang = Math.acos(clamp((dx * fx + dz * fz) / d, -1, 1));
+        if (ang > 0.4) continue;
+        if (!g.grid.lineOfSight(pl.x, pl.z, p.x, p.z)) continue;
+        const threat = p.brain || p.state === 'chase' || (p.cop && g.police.wanted > 0) || p.gunman ? 0.35 : 0;
+        const sc = ang + d * 0.008 - threat;
+        if (sc < bs) { bs = sc; best = p; }
+      }
+      t = this.lock = best;
+    }
+    if (!t) return;
+    // Aim at the chest: the camera looks along -(sin yaw, cos yaw).
+    // (from the shoulder the camera looks over)
+    const ox = pl.x + Math.cos(this.yaw) * 0.75, oz = pl.z - Math.sin(this.yaw) * 0.75;
+    const dx = t.x - ox, dz = t.z - oz, d = Math.hypot(dx, dz) || 1;
+    this.yaw = dampAngle(this.yaw, Math.atan2(-dx, -dz), 14, dt);
+    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
+  }
+
   kick(up, side) {
     this.pitch = clamp(this.pitch - up, -0.6, 1.2);
     this.yaw += side;
@@ -761,6 +856,7 @@ export class CameraRig {
     this.lookTimer -= dt;
     this.yaw -= look.dx * sens;
     this.pitch = clamp(this.pitch + look.dy * sens, -0.6, 1.2);
+    this.lockOn(dt, look);
     // Recoil comes back down most of the way, quickly.
     if (this.recoil) {
       const back = this.recoil * (1 - Math.exp(-9 * dt));

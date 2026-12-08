@@ -394,6 +394,19 @@ export class Game {
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
     if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
     if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
+    // A violent crash: a driver without a belt goes through the windscreen.
+    if (k > 18) for (const v of [a, b]) {
+      const d = v.driver;
+      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || Math.random() > 0.4) continue;
+      if (!leaveCar(this, v, 'flee')) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      d.x = v.x + fx * (v.halfL + 0.4); d.z = v.z + fz * (v.halfL + 0.4);
+      if (this.grid.blocked(d.x, d.z)) { d.x = v.x + fx * v.halfL * 0.4; d.z = v.z + fz * v.halfL * 0.4; }
+      d.fly = { vx: fx * k * 0.5, vz: fz * k * 0.5, vy: 2.2, spin: 4 };
+      d.damage(Math.min(80, (k - 12) * 4), null, 'crash');
+      v.crackGlass && v.crackGlass();
+      if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass();
+    }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.

@@ -533,6 +533,22 @@ export class Humanoid {
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
+    else if (state === 'guard') {
+      // Fists up before the face, elbows in, chin down.
+      al = -1.0; ar = -1.0; el = er = -2.05; alz = 0.6; arz = -0.6;
+      this.head.rotation.x = 0.12;
+      this.legL.rotation.x += -0.15; this.legR.rotation.x += 0.12; this.kneeL.rotation.x += 0.15; this.kneeR.rotation.x += 0.15;
+    }
+    else if (state === 'reload') {
+      // Gun held low in front, the left hand down to the belt for a fresh
+      // magazine, up into the grip, a slap; eyes on the gun.
+      const k = Math.min(1, Math.max(0, punchT));
+      ar = -0.55; er = -1.0; arz = 0.05;
+      if (k < 0.3) { const u = k / 0.3; al = -0.6 + 0.8 * u; el = -1.3 + 1.0 * u; alz = 0.35 - 0.25 * u; }
+      else if (k < 0.7) { const u = (k - 0.3) / 0.4, e = u * u * (3 - 2 * u); al = 0.2 - 0.85 * e; el = -0.3 - 0.95 * e; alz = 0.1 + 0.45 * e; }
+      else { const u = (k - 0.7) / 0.3; al = -0.65 + Math.sin(u * Math.PI) * 0.15; el = -1.25; alz = 0.55; }
+      this.head.rotation.x = 0.35; this.torso.rotation.y = -0.15;
+    }
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {
@@ -623,6 +639,13 @@ export class Humanoid {
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
       this.head.rotation.y = st * 0.4;
+      const rv = this.revK || 0;
+      if (rv > 0.01) {
+        // Reversing: torso and head turned round over the right shoulder.
+        this.torso.rotation.y = -0.45 * rv;
+        this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
+        this.head.rotation.x = -0.05 * rv;
+      }
       if (this.driveAim != null) {
         // Shooting from the seat: the body turns to the window, the gun arm out.
         // (the arms hang from the hips: raised level, the arm's own z turn

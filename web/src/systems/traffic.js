@@ -152,6 +152,17 @@ export class Driver {
       this.flipT = (this.flipT || 0) + dt;
       if (this.flipT > (v.burnTimer > 0 ? 0.6 : 1.5)) { if (leaveCar(game, v, 'flee')) return; }
     } else this.flipT = 0;
+    if (this.mode === 'dead') {
+      // The driver slumped at the wheel: the car rolls on, drifting, the
+      // horn going under his weight.
+      this.deadT += dt;
+      if (this.deadSteer === undefined) this.deadSteer = rand.range(-0.3, 0.3);
+      v.physics(dt, { throttle: 0, steer: this.deadSteer, handbrake: false }, grid);
+      v.brakeLight = 0;
+      this.hornCd -= dt;
+      if (this.deadT < 10 && this.hornCd <= 0 && dist(v.x, v.z, game.player.x, game.player.z) < 35) { this.hornCd = 0.33; game.audio.tone(330, 0.36, 0.05, 'square'); game.audio.tone(392, 0.36, 0.04, 'square'); }
+      return;
+    }
     if (this.mode === 'stop' && this.departT > 0) {
       // Just got in a parked car: a moment, then off.
       this.departT -= dt;
@@ -474,7 +485,7 @@ export class TrafficSystem {
     }
     for (const v of g.vehicles) {
       if (!v.ai || v.police || v.isPolice) continue;
-      if (v.driver && v.driver.dead) { v.ai.mode = 'stop'; }
+      if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
       if (d > 170 && !v.mission) { g.removeVehicle(v); continue; }

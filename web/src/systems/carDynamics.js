@@ -482,6 +482,7 @@ export class CarDynamics {
     // The push points away from what was hit.
     const hx = v.x - (dvx / l) * (v.radius + 0.3), hz = v.z - (dvz / l) * (v.radius + 0.3);
     v.hitAt = { x: hx, z: hz };
+    if (k > (v.joltImpact || 0)) v.joltDv = { x: dvx, z: dvz };
     v.joltImpact = Math.max(v.joltImpact || 0, k);
     v.bump = Math.min(1.2, k * 0.08);
     if (k > 3.5) v.dent(hx, hz, k);
