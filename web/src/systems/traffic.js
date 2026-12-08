@@ -267,10 +267,10 @@ export class Driver {
       }
     }
     // A siren coming up behind: ease off and pull over to the right.
-    const amb = game.rescue && game.rescue.unit && game.rescue.unit.v;
-    if (!v.police && !v.rescue && this.mode === 'cruise' && (game.police.wanted > 0 || amb)) {
+    const amb = game.rescue && game.rescue.unit && game.rescue.unit.v, fire = game.fireBrigade && game.fireBrigade.unit && game.fireBrigade.unit.v;
+    if (!v.police && !v.rescue && this.mode === 'cruise' && (game.police.wanted > 0 || amb || fire)) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      for (const u of amb ? [...game.police.units, amb] : game.police.units) {
+      for (const u of amb || fire ? [...game.police.units, amb, fire].filter(Boolean) : game.police.units) {
         if (!u.siren || u.dead || !u.driver || u.speed < 4) continue;
         const dx = u.x - v.x, dz = u.z - v.z, along = dx * fx + dz * fz;
         if (along > -3 || along < -40 || Math.abs(dx * fz - dz * fx) > 5) continue;

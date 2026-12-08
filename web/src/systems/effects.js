@@ -228,6 +228,22 @@ export class Effects {
     });
   }
 
+  // A drop of a fire hose's jet: thrown forward along (fx, fz) to land
+  // about `reach` metres away, falling apart into spray.
+  jet(pos, fx, fz, reach) {
+    const m = this.sprite(new THREE.Color(0.92, 0.95, 1), 0.55, false, true), mat = m.material;
+    m.position.copy(pos);
+    const t = 0.55, sp = reach / t;
+    const v = new THREE.Vector3(fx * sp + rand.range(-0.4, 0.4), 9.8 * t / 2 - pos.y / t + 0.6 + rand.range(-0.3, 0.3), fz * sp + rand.range(-0.4, 0.4));
+    this.add(m, t + 0.25, (it, k, dt) => {
+      v.y -= 9.8 * dt;
+      m.position.addScaledVector(v, dt);
+      if (m.position.y < 0.1) { m.position.y = 0.1; v.multiplyScalar(0.2); v.y = 0; }
+      m.scale.setScalar(0.18 + (1 - k) * 0.9);
+      mat.opacity = 0.55 * Math.min(1, k * 2.5);
+    });
+  }
+
   // A tongue of flame: additive glow that rises, shrinks and darkens to embers.
   fire(pos) {
     const m = this.sprite(rand() < 0.5 ? 0xff6a12 : 0xffaa2a, 0.95, true), mat = m.material;

@@ -154,7 +154,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null;
 // The French ambulance flank: a band of blue and yellow squares
 // (retroreflective), SAMU in its middle.
 function samuBand() {
@@ -698,10 +698,11 @@ export function buildCar(def, paintMat, opts = {}) {
     parts.push(band);
   }
 
-  if (def.ambulance) {
-    if (!SAMU_BAND) SAMU_BAND = samuBand();
+  if (def.ambulance || def.fire) {
+    if (!SAMU_BAND && def.ambulance) SAMU_BAND = samuBand();
+    if (!FIRE_BAND && def.fire) FIRE_BAND = textTexture('SAPEURS-POMPIERS', '#f4f4f4', '#b3121b', 1024, 64, 'bold 44px Arial, sans-serif');
     const zB = C.zOf(C.S.wsL + 0.42) - 0.12, y = (H + C.S.belt) / 2 - 0.1;
-    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.3, 0.006, s, 24, true, 1))), new THREE.MeshStandardMaterial({ map: SAMU_BAND, roughness: 0.4 }));
+    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.3, 0.006, s, 24, true, 1))), new THREE.MeshStandardMaterial({ map: def.fire ? FIRE_BAND : SAMU_BAND, roughness: 0.4 }));
     chassis.add(band);
     parts.push(band);
     // Blue lights at the front corners of the roof.
