@@ -6,7 +6,7 @@ import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
-import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
+import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
@@ -15,6 +15,7 @@ import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 
 const _seat = new THREE.Vector3();
+const _upY = new THREE.Vector3(0, 1, 0);
 
 export class Player {
   constructor(game, x, z) {
@@ -374,6 +375,74 @@ export class Player {
         }
       }
     }
+  }
+
+  // The nearest dead body lying within reach (its upper body).
+  bodyNear() {
+    const g = this.game;
+    if (!g.bodies || !g.bodies.ready) return null;
+    let best = null, bd = 1.7;
+    for (const p of g.peds.list) {
+      if (!p.dead || p.removed || p.inVehicle || !p.rag || p.dragBy) continue;
+      const h = p.rag.headP, c = h ? { x: (p.x + h.x) / 2, z: (p.z + h.z) / 2 } : p;
+      const d = dist(c.x, c.z, this.x, this.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  // Dragging a body by the arms (RDR-style): walking backwards, slowly,
+  // the body sliding after him; E, aiming, a blow or being hit lets go.
+  startDrag(p) {
+    if (!p.grabBody || !p.grabBody(this)) return;
+    this.drag = { p, moved: 0, lx: p.x, lz: p.z };
+    this.heading = Math.atan2(p.x - this.x, p.z - this.z);
+    this.game.audio.tone && this.game.audio.tone(90, 0.12, 0.04, 'triangle');
+  }
+
+  stopDrag() {
+    const D = this.drag;
+    if (!D) return;
+    this.drag = null;
+    if (D.p && D.p.dropBody) D.p.dropBody();
+  }
+
+  updateDrag(dt) {
+    const g = this.game, input = g.input, D = this.drag, p = D.p;
+    if (!p || p.removed || !p.dead || !p.rag || !p.rag.rag || input.hit('KeyE') || input.aiming() || input.hit('KeyF') || this.rag || this.vehicle) {
+      this.stopDrag();
+      return;
+    }
+    // Walking backwards (or sideways), face to the body.
+    const ax = input.axis(), camYaw = g.cam.yaw;
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = -fz, rz = fx;
+    let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
+    const ml = Math.hypot(mx, mz);
+    const target = ml > 0.1 ? 1.35 : 0;
+    if (ml > 0.1) { mx /= ml; mz /= ml; }
+    this.speed = lerp(this.speed, target, Math.min(1, dt * 5));
+    this.vx = mx * this.speed; this.vz = mz * this.speed;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.collide();
+    const hp = p.rag.headP || p;
+    const bx = (p.x + hp.x) / 2, bz = (p.z + hp.z) / 2;
+    this.heading = dampAngle(this.heading, Math.atan2(bx - this.x, bz - this.z), 8, dt);
+    // The hands: low in front of him.
+    const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+    p.pullBody(this.x + hx * 0.55, 0.6, this.z + hz * 0.55, this.heading, this.vx, this.vz);
+    // Too far behind (caught on something): he lets go.
+    if (dist(hp.x, hp.z, this.x, this.z) > 2.6) { this.stopDrag(); return; }
+    // A smear of blood behind a body that bled.
+    D.moved += dist(p.x, p.z, D.lx, D.lz); D.lx = p.x; D.lz = p.z;
+    if (p.pooled && p.bled !== false && D.moved > 0.7) {
+      D.moved = 0;
+      g.effects.splat(new THREE.Vector3(p.x, 0, p.z), _upY, rand.range(0.22, 0.38), rand.range(2, 4));
+    }
+    if (!g.hud.helpLocked) g.hud.help('E : lâcher le corps');
+    this.h.gun.visible = false;
+    this.h.animate(dt, this.speed, this.speed > 0.2 ? 'drag' : 'dragIdle');
+    this.h.root.position.set(this.x, this.y || 0, this.z);
+    leanPose(this.h.root, this.heading, null);
   }
 
   nearestVehicle(maxD = 3.2) {
@@ -951,6 +1020,7 @@ export class Player {
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
+    if (this.drag) { this.updateDrag(dt); return; }
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1087,6 +1157,12 @@ export class Player {
     const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
     // A Vélo'v in its dock, within reach.
     const dock = !v && !g.interior && !this.dead && g.debris ? g.debris.nearest(this.x, this.z, 1.7, 'velov') : null;
+    // A body on the ground within reach: E drags it away by the arms.
+    if ((this.bodyScan = (this.bodyScan || 0) - dt) <= 0) {
+      this.bodyScan = 0.25;
+      this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
+    }
+    const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
@@ -1101,6 +1177,9 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
+    } else if (input.hit('KeyE') && body) {
+      this.startDrag(body);
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
@@ -1118,6 +1197,7 @@ export class Player {
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
+    else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];

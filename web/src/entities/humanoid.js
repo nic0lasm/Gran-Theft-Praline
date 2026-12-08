@@ -637,6 +637,15 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
+    else if (state === 'drag' || state === 'dragIdle') {
+      // Hauling a body by the arms, walking backwards: bent over it, knees
+      // bent, both hands low in front; the stride runs the other way.
+      this.legL.rotation.x = -s * amp * 0.7 - 0.25; this.legR.rotation.x = s * amp * 0.7 - 0.25;
+      this.kneeL.rotation.x += 0.4; this.kneeR.rotation.x += 0.4;
+      this.hips.position.y = 0.84; this.hips.rotation.x = 0.15;
+      this.torso.rotation.x = 0.6; this.head.rotation.x = -0.35;
+      al = ar = -0.2; el = er = -0.25; alz = 0.16; arz = -0.16;
+    }
     else if (state === 'atm') {
       // At a cash machine: the right hand on the keypad, tapping; the left
       // low, holding the card or the wallet.

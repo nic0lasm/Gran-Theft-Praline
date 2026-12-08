@@ -255,6 +255,30 @@ export class Ped {
     this.rag = makeRagdoll(this.game, this.h, { x: vx, y: vy, z: vz }, spin, 0, { alive: !this.dead });
   }
 
+  // A body taken by the arms (player.startDrag): back into the physics if
+  // it had come to rest (its pose held as it lay).
+  grabBody(by) {
+    if (!this.dead || !this.rag) return false;
+    if (!this.rag.rag) {
+      const r = makeRagdoll(this.game, this.h, { x: 0, y: 0, z: 0 }, 0, 0, { alive: false });
+      if (!r.physical || !r.rag) { if (r.dispose) r.dispose(); return false; }
+      if (this.rag.dispose) this.rag.dispose();
+      this.rag = r;
+      r.tone = 0;
+    }
+    this.dragBy = by;
+    return true;
+  }
+
+  pullBody(x, y, z, heading, vx, vz) {
+    if (this.rag && this.rag.pull) this.rag.pull(x, y, z, heading, vx, vz);
+  }
+
+  dropBody() {
+    this.dragBy = null;
+    if (this.rag) this.rag.held = false;
+  }
+
   // Ragdoll: thrown, fallen, lying. The living get up once it settles.
   updateRag(dt) {
     const f = this.fly;
