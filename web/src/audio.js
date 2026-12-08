@@ -53,6 +53,19 @@ export class Audio {
     this.washGain = this.ctx.createGain(); this.washGain.gain.value = 0;
     wash.connect(this.washFilter).connect(this.washGain).connect(this.master);
     wash.start();
+    // A bare rim grinding on the road: harsh noise high up, a metallic ring
+    // at the wheel's turning rate.
+    const sc = this.ctx.createBufferSource();
+    sc.buffer = this.noise; sc.loop = true;
+    this.scFilter = this.ctx.createBiquadFilter(); this.scFilter.type = 'bandpass'; this.scFilter.frequency.value = 2600; this.scFilter.Q.value = 1.6;
+    this.scGain = this.ctx.createGain(); this.scGain.gain.value = 0;
+    this.scAm = this.ctx.createGain(); this.scAm.gain.value = 0.7;
+    const scLfo = this.ctx.createOscillator(); scLfo.frequency.value = 9;
+    const scLfoK = this.ctx.createGain(); scLfoK.gain.value = 0.3;
+    scLfo.connect(scLfoK).connect(this.scAm.gain);
+    this.scLfo = scLfo;
+    sc.connect(this.scFilter).connect(this.scAm).connect(this.scGain).connect(this.master);
+    sc.start(); scLfo.start();
     // Tyre squeal: noise through two narrow bands that wobble a little
     // (the rubber stick-slipping on the road).
     const sq = this.ctx.createBufferSource();
@@ -80,6 +93,17 @@ export class Audio {
     this.sqLevel = level;
     this.sqBands[0].frequency.setTargetAtTime(1000 + speed01 * 350, t, 0.1);
     this.sqBands[1].frequency.setTargetAtTime(1600 + speed01 * 450, t, 0.1);
+  }
+
+  // A rim on the road (0..1), its rate with the speed (m/s).
+  scrape(level, speed = 10) {
+    if (!this.ctx || !this.scGain) return;
+    const t = this.ctx.currentTime;
+    if (level < 0.001 && !(this.scLevel > 0.001)) return;
+    this.scGain.gain.setTargetAtTime(level * 0.22, t, 0.05);
+    this.scLevel = level;
+    this.scFilter.frequency.setTargetAtTime(1900 + Math.min(40, speed) * 45, t, 0.1);
+    this.scLfo.frequency.setTargetAtTime(Math.max(2, speed / 2), t, 0.1);
   }
 
   // Hull wash (0..1) and its brightness (speed).

@@ -374,6 +374,81 @@ export class Effects {
     S.geometry.attributes.color.needsUpdate = true;
   }
 
+  // Sparks off a bare rim grinding on the road: short glowing streaks shot
+  // back from each burst tyre's contact patch; they fall and skip on the
+  // road. Returns how hard the nearest rim (to the player) grinds, for the
+  // sound.
+  rimSparks(g, dt) {
+    const pl = g.player;
+    let loud = 0, loudV = 0;
+    if (!g.interior) for (const v of g.vehicles) {
+      if (!v.flatW || v.dead || v.isBoat || v.def.bike) continue;
+      const sp = v.speed;
+      if (sp < 4) continue;
+      const d = Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z);
+      if (d > 110) continue;
+      const lvl = Math.min(1, (sp - 4) / 14) * Math.max(0, 1 - d / 80);
+      if (lvl > loud) { loud = lvl; loudV = sp; }
+      if (!this.rimPts) this.initRimSparks();
+      const U = this.rimPts.userData, pos = U.pos, vel = U.vel, life = U.life;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+      for (let w = 0; w < 4; w++) {
+        if (!v.flatW[w] || !v.wheels[w]) continue;
+        v.rimAcc = v.rimAcc || [0, 0, 0, 0];
+        v.rimAcc[w] += dt * (sp - 3) * 11;
+        if (v.rimAcc[w] < 1) continue;
+        const h = v.wheels[w].parent.position;
+        const cx = v.x + fx * h.z + sx * h.x, cz = v.z + fz * h.z + sz * h.x;
+        for (; v.rimAcc[w] >= 1; v.rimAcc[w]--) {
+          const i = U.n % U.cap; U.n++;
+          pos[i * 6] = cx + rand.range(-0.12, 0.12); pos[i * 6 + 1] = (v.y || 0) + 0.04; pos[i * 6 + 2] = cz + rand.range(-0.12, 0.12);
+          // (thrown back off the turning rim, fanned out)
+          const back = rand.range(0.3, 0.75), out = rand.range(-2.5, 2.5);
+          vel[i * 3] = v.vx * back + sx * out; vel[i * 3 + 1] = rand.range(0.6, 2.6); vel[i * 3 + 2] = v.vz * back + sz * out;
+          life[i] = rand.range(0.18, 0.5);
+        }
+      }
+    }
+    if (g.audio.scrape) g.audio.scrape(loud, loudV);
+    const P = this.rimPts;
+    if (!P || !P.visible && !loud) return loud;
+    const U = P.userData, pos = U.pos, vel = U.vel, life = U.life, col = U.col;
+    let alive = 0;
+    for (let i = 0; i < U.cap; i++) {
+      if (life[i] <= 0) continue;
+      life[i] -= dt;
+      const o = i * 6;
+      vel[i * 3 + 1] -= 9.8 * dt;
+      let x = pos[o] + vel[i * 3] * dt, y = pos[o + 1] + vel[i * 3 + 1] * dt, z = pos[o + 2] + vel[i * 3 + 2] * dt;
+      if (y < 0.02) { y = 0.02; vel[i * 3 + 1] *= -0.35; vel[i * 3] *= 0.7; vel[i * 3 + 2] *= 0.7; }
+      pos[o] = x; pos[o + 1] = y; pos[o + 2] = z;
+      // (the tail: where it was a moment ago)
+      pos[o + 3] = x - vel[i * 3] * 0.035; pos[o + 4] = y - vel[i * 3 + 1] * 0.035; pos[o + 5] = z - vel[i * 3 + 2] * 0.035;
+      const k = Math.min(1, Math.max(0, life[i]) * 4);
+      for (const e of [0, 3]) { col[o + e] = k * 3; col[o + e + 1] = k * 1.6; col[o + e + 2] = k * 0.45; }
+      if (life[i] > 0) alive++;
+      else for (let e = 0; e < 6; e++) col[o + e] = 0;
+    }
+    P.visible = alive > 0;
+    P.geometry.attributes.position.needsUpdate = true;
+    P.geometry.attributes.color.needsUpdate = true;
+    return loud;
+  }
+
+  initRimSparks() {
+    const cap = 700;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(cap * 6), col = new Float32Array(cap * 6);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const seg = new THREE.LineSegments(geo, mat);
+    seg.frustumCulled = false;
+    seg.userData = { pos, col, vel: new Float32Array(cap * 3), life: new Float32Array(cap), n: 0, cap, noLod: true };
+    this.rimPts = seg;
+    this.scene.add(seg);
+  }
+
   initSpray() {
     const cap = 1600;
     const geo = new THREE.BufferGeometry();

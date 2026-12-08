@@ -673,6 +673,7 @@ export class Game {
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
+    this.effects.rimSparks(this, dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
