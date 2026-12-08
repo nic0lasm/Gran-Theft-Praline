@@ -350,7 +350,13 @@ export class Game {
       const pv = pl.vehicle, nx = mine.x - pv.x, nz = mine.z - pv.z, nl = Math.hypot(nx, nz) || 1;
       const mineIn = (pv.vx * nx + pv.vz * nz) / nl >= -(mine.vx * nx + mine.vz * nz) / nl;
       if ((mine.police || mine.crew?.length) && mineIn) this.police.crime(2, mine.x, mine.z, 'cop');
-      if (mine.ai && mine.driver && !mine.police) { mine.ai.mode = 'panic'; }
+      if (mine.ai && mine.driver && !mine.police && !mine.ai.reacted) {
+        // Some get out to have it out with him, the others floor it.
+        const ai = mine.ai;
+        ai.reacted = true;
+        if (!mine.mission && !mine.def.bus && !mine.def.bike && ai.mode !== 'follow' && k < 14 && rand() < 0.45) { ai.mode = 'rammed'; ai.rammedT = 0; }
+        else ai.mode = 'panic';
+      }
       this.events.emit('vehicleShot', mine);
       this.cam.shake = Math.min(0.5, k * 0.03);
     }
