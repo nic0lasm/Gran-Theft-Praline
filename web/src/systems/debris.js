@@ -75,6 +75,7 @@ export class StreetDebris {
         const d = this.down[i];
         if (dist(d.it.x, d.it.z, g.player.x, g.player.z) < 140 || (d.piece && d.piece.parent && dist(d.piece.position.x, d.piece.position.z, g.player.x, g.player.z) < 140)) continue;
         this.drop(d);
+        d.rest = true;
         f.setDown(d.it, false);
         if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(d.it.x, d.it.z);
         this.down.splice(i, 1);
@@ -130,7 +131,7 @@ export class StreetDebris {
   step(dt) {
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const d = this.loose[i];
-      if (d.rest) { this.loose.splice(i, 1); continue; }
+      if (d.rest || !d.piece) { this.loose.splice(i, 1); continue; }
       const p = d.piece;
       d.t += dt;
       d.vel.y -= 9.8 * dt;
