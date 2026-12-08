@@ -573,6 +573,23 @@ function buildBody(def) {
     red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
     head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)), doors: null,
   };
+  // (each headlamp on its own too: one can be smashed and the other shine)
+  {
+    const g = out.head.index ? out.head.toNonIndexed() : out.head, pa = g.attributes.position.array, n = pa.length / 9;
+    const sides = [[], []];
+    for (let t = 0; t < n; t++) sides[pa[t * 9] + pa[t * 9 + 3] + pa[t * 9 + 6] >= 0 ? 0 : 1].push(t);
+    if (sides[0].length && sides[1].length) {
+      out.headSide = sides.map((ts) => {
+        const r = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(g.attributes)) {
+          const s = a.itemSize * 3, arr = new Float32Array(ts.length * s);
+          ts.forEach((t, i) => arr.set(a.array.subarray(t * s, t * s + s), i * s));
+          r.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
+        }
+        return share(r);
+      });
+    }
+  }
   if (doorSpec.length) {
     // The doors: every outward face of the shell between a door's shut
     // lines (clipped on them) and above the sill goes onto the door, with
@@ -865,10 +882,12 @@ export function buildCar(def, paintMat, opts = {}) {
   // (every car's lamps in two batches, each lamp glowing at its own level)
   batchLamps(headMat, tailMat, lampUV ? 'drawn' : 'plain');
   const lightY = def.bus ? 0.61 : def.van ? C.S.nose - 0.1 : SH.nose - 0.08;
-  const head = new THREE.Mesh(B.head, headMat);
+  // (left and right headlamps apart when the body has them so)
+  const heads = B.headSide ? B.headSide.map((geo) => new THREE.Mesh(geo, headMat)) : [new THREE.Mesh(B.head, headMat)];
+  const head = heads[0];
   const tail = new THREE.Mesh(B.tail, tailMat);
-  chassis.add(head, tail);
-  parts.push(head, tail);
+  chassis.add(...heads, tail);
+  parts.push(...heads, tail);
   // Indicators: an amber lens on each corner, by the outer edge of the
   // lamps (left and right blink on their own material).
   const indMats = [indicatorMat(), indicatorMat()];
@@ -931,7 +950,8 @@ export function buildCar(def, paintMat, opts = {}) {
     beams.renderOrder = 6;
     lamps.add(pool);
     chassis.add(beams);
-    lamps.userData.beams = beams;
+    lamps.userData.beams = beams; lamps.userData.pool = pool;
+    lamps.userData.beamGeo = fx.beamGeo; lamps.userData.beamSide = fx.beamSide;
     lamps.visible = beams.visible = false;
     g.add(lamps);
   }
@@ -1070,7 +1090,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, cab, doors };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.
@@ -1134,6 +1154,8 @@ function headlightFX() {
     return gg;
   };
   const beamGeo = mergeGeometries([cone(1), cone(-1)]);
+  // (one beam alone, when a lamp is broken: left, right)
+  const beamSide = [cone(1), cone(-1)];
   const beam = new THREE.ShaderMaterial({
     uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xfff2da) } },
     vertexShader: `varying float vL; varying vec3 vN; varying vec3 vV;
@@ -1151,7 +1173,7 @@ function headlightFX() {
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
-  HEAD_FX = { pool, poolGeo, beam, beamGeo };
+  HEAD_FX = { pool, poolGeo, beam, beamGeo, beamSide };
   return HEAD_FX;
 }
 

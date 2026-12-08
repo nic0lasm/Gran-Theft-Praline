@@ -285,11 +285,13 @@ export class Game {
   updateHeadSpot() {
     const v = this.player.vehicle, s = this.headSpot;
     const on = v && !v.isBoat && !v.dead && !v.def.bike && !v.headBroken && !this.interior && this.sky.night > 0.15;
-    s.intensity = on ? 90 * this.sky.night : 0;
+    // (one lamp smashed: half the light, from its side)
+    const one = v && v.headOut && v.headOut.length > 1 && v.headOut[0] !== v.headOut[1] ? (v.headOut[0] ? -1 : 1) : 0;
+    s.intensity = on ? 90 * this.sky.night * (one ? 0.55 : 1) : 0;
     if (!on) return;
-    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-    s.position.set(v.x + fx * (v.halfL + 0.2), 0.75, v.z + fz * (v.halfL + 0.2));
-    s.target.position.set(v.x + fx * 22, 0, v.z + fz * 22);
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading) * one * v.halfW * 0.6, sz = -Math.sin(v.heading) * one * v.halfW * 0.6;
+    s.position.set(v.x + fx * (v.halfL + 0.2) + sx, 0.75, v.z + fz * (v.halfL + 0.2) + sz);
+    s.target.position.set(v.x + fx * 22 + sx, 0, v.z + fz * 22 + sz);
   }
 
   // Parked cars nobody touches go to sleep (Batcher.sleep): some 300 cars

@@ -185,7 +185,10 @@ export class WeaponSystem {
     } else if (hit.kind === 'vehicle') {
       const v = hit.target;
       if (dir && g.effects.metalSparks) g.effects.metalSparks(hit.point, dir); else g.effects.sparks(hit.point, 0xffe0a0, 4);
-      if (dir && !v.isBoat && hit.point.y - (v.y || 0) <= v.def.hgt * 0.62) g.effects.carHole(v, hit.point, dir);
+      if (dir && !v.isBoat && hit.point.y - (v.y || 0) <= v.def.hgt * 0.62) {
+        if (v.lampAt && v.lampAt(hit.point.x, hit.point.y, hit.point.z)) { g.audio.glass(); if (g.effects.carDebris) g.effects.carDebris(v, hit.point.x, hit.point.y, hit.point.z, -dir.x, -dir.z, 7, false, 1); }
+        else g.effects.carHole(v, hit.point, dir);
+      }
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
       // Tyres burst under fire, windows star, and the body takes the blow.

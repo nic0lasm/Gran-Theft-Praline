@@ -149,6 +149,8 @@ export class Vehicle {
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
+    this.headMeshes = m.headMeshes || (m.headMesh ? [m.headMesh] : []);
+    this.headOut = this.headMeshes.map(() => false); // smashed lamps (left, right)
     this.dentCd = 0;
     this.rev = 0; // bodywork changes (dents, repairs)
     this.glassBroken = false;
@@ -174,6 +176,7 @@ export class Vehicle {
     let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0) + (this.screenBroken ? 128 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     for (let i = 0; i < this.doors.length; i++) if (this.doors[i].glassGone) f += 256 << i;
+    for (let i = 0; i < this.headOut.length; i++) if (this.headOut[i]) f += 16384 << i;
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
@@ -383,10 +386,11 @@ export class Vehicle {
       else if (this.crackBody()) glass = true;
       if (k > 18 && this.crackScreen()) glass = true;
     }
-    if (this.headMesh && !this.headBroken && !side && pz > 0 && k > 7) {
-      this.headBroken = true;
-      this.headMesh.material = CAR_MAT.lampBroken;
-      lamp = 1;
+    if (this.headMeshes.length && !side && pz > 0 && k > 7) {
+      // (the lamp on the side struck; a blow square on the nose, both)
+      const n = this.headMeshes.length, i = n < 2 ? 0 : px > 0 ? 0 : 1;
+      if (this.breakLamp(i)) lamp = 1;
+      if (n > 1 && (Math.abs(px) < this.halfW * 0.3 || k > 14) && this.breakLamp(1 - i)) lamp = 1;
     } else if (!side && pz < 0 && k > 8) lamp = -1;
     // Bits of it on the road: paint flakes, plastic, glass, lamp lenses.
     if (DENTS.on && k > 6) {
@@ -424,7 +428,7 @@ export class Vehicle {
     this.holeGen = (this.holeGen || 0) + 1; // (the bullet holes go, effects.carHole)
     for (const d of this.doors) { d.broken = false; d.bangs = 0; }
     if (this.doors.length) this.closeDoors();
-    if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
+    if (this.headOut.some(Boolean)) { this.headOut.fill(false); this.headBroken = false; for (const m of this.headMeshes) m.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
   }
@@ -482,6 +486,26 @@ export class Vehicle {
       DENTS.shatter(this, this.x + lx * c + lz * s, (this.y || 0) + this.def.hgt * 0.72, this.z - lx * s + lz * c, d.s * c, -d.s * s);
     }
     return true;
+  }
+
+  // A headlamp smashed (0 left, 1 right): dark, and its beam gone.
+  breakLamp(i) {
+    const m = this.headMeshes[i];
+    if (!m || this.headOut[i]) return false;
+    this.headOut[i] = true; this.rev++;
+    m.material = CAR_MAT.lampBroken;
+    this.headBroken = this.headOut.every(Boolean);
+    return true;
+  }
+
+  // A shot at the nose: a lamp if it hit near one.
+  lampAt(wx, wy, wz) {
+    if (!this.headMeshes.length || wy - (this.y || 0) > this.def.hgt * 0.62) return false;
+    const dx = wx - this.x, dz = wz - this.z;
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (lz < this.halfL * 0.72 || Math.abs(lx) < this.halfW * 0.3) return false;
+    return this.breakLamp(this.headMeshes.length < 2 || lx > 0 ? 0 : 1);
   }
 
   // Is the window on that side open to the air (gone, or no doors)?
@@ -808,7 +832,17 @@ export class Vehicle {
       this.indMats[0].emissiveIntensity = b === 1 || b === 2 ? ph : 0;
       this.indMats[1].emissiveIntensity = b === -1 || b === 2 ? ph : 0;
     }
-    if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15 && !this.headBroken;
+    if (this.lamps) {
+      const L = this.lamps, U = L.userData;
+      L.visible = U.beams.visible = on && night > 0.15 && !this.headBroken;
+      // (one lamp left: its beam alone, the pool narrower on its side)
+      const one = this.headOut.length > 1 && this.headOut[0] !== this.headOut[1] ? (this.headOut[0] ? 1 : 0) : -1;
+      if (U.one !== one && U.beamSide) {
+        U.one = one;
+        U.beams.geometry = one < 0 ? U.beamGeo : U.beamSide[one];
+        if (U.pool) { U.pool.scale.x = one < 0 ? 1 : 0.6; U.pool.position.x = one < 0 ? 0 : (one === 0 ? 1 : -1) * this.halfW * 0.45; }
+      }
+    }
     if (this.wipers.length) {
       // Sweep while it rains, then finish the stroke and park.
       const raining = WEATHER.rain > 0.08 && on;
