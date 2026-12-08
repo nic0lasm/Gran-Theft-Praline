@@ -49,6 +49,7 @@ import { buildFarCity } from './farCity.js';
 import { buildJacobins, BASIN_R } from './jacobins.js';
 import { buildSliceMonuments } from './sliceMonuments.js';
 import { bendFlatMeshes } from './relief.js';
+import { buildSteps } from './steps.js';
 
 export const WORLD = ZONE;
 // The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
@@ -318,6 +319,7 @@ export class World {
     this.planSliceStreet();
     this.furniture = buildStreetFurniture(this);
     this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
+    this.steps = buildSteps(this.scene); // the real steps of the montées
     // On the slopes the city is drawn bent over the relief (relief.js): the
     // flat meshes there are cut fine enough to follow it.
     const tCut = performance.now();
