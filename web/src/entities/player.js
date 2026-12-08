@@ -96,6 +96,7 @@ export class Player {
     this.sinceHurt = 0;
     // The body takes the blow.
     const d = this.hitDir;
+    if (d && this.hitY < 0.85 && amount > 4) this.legT = 18 + Math.random() * 12;
     if (d) { const l = Math.hypot(d.x, d.z) || 1; this.h.flinch(d.x / l, d.z / l, Math.min(1, 0.3 + amount / 25), this.hitY > 1.55 ? 'head' : 'chest', this.heading); }
     this.hitDir = null;
     if (this.health <= 0) { this.health = 0; this.game.wasted(); }
@@ -763,6 +764,11 @@ export class Player {
     // Running shoes bought at Courir: a little faster everywhere.
     if (g.stats.sneakers && ml > 0.1 && !aiming && !photo) target += sprint ? 0.6 : 0.25;
     this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) : dt * 0.2), 0, 1);
+    // Badly hurt, or shot in the leg: a limp, and no sprinting.
+    this.legT = Math.max(0, (this.legT || 0) - dt);
+    const limp = Math.max(clamp((32 - this.health) / 20, 0, 1), this.legT > 0 ? 0.75 : 0);
+    this.h.limp = limp;
+    if (limp > 0 && ml > 0.1) target = Math.min(target, (aiming || photo ? 2.2 : 4.0) - 1.6 * limp);
     const strafe = aiming || photo || this.shotT > 0;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);

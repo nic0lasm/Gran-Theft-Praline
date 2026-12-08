@@ -404,7 +404,10 @@ export class Ped {
   // Pace and facing follow the wanted ones with some inertia; the body
   // leans into turns.
   gait(dt) {
-    const want = this.moved ? this.speed : 0;
+    // Hurt but on their feet: a limp, and no more than a hobbling run.
+    const limp = !this.dead && !this.wounded && this.health < 40 && !this.inVehicle ? 0.85 : 0;
+    this.h.limp = limp;
+    const want = this.moved ? (limp ? Math.min(this.speed, 2.6) : this.speed) : 0;
     this.moved = false;
     const up = want > this.vs;
     const a = up ? (want > 3 ? 7 : 4.5) : (this.vs > 3 ? 9 : 7);

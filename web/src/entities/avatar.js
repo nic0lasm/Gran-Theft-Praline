@@ -439,6 +439,28 @@ export class AvatarRig {
         bones[i].quaternion.premultiply(_q5);
       }
     }
+    // A limp: the hips drop and the body tips over the bad leg as it takes
+    // the weight.
+    if (h.limp > 0.01 && this.locoOn && key.startsWith('loco') && (h.animSpeed || 0) > 0.3) {
+      const st = Math.max(0, Math.sin(this.phase * Math.PI * 2));
+      if (!tpl.down) {
+        const m3 = new THREE.Matrix3().setFromMatrix4(tpl.rootParentInv);
+        tpl.down = new THREE.Vector3(0, -1, 0).applyMatrix3(m3);
+      }
+      bones[tpl.rootIndex].position.addScaledVector(tpl.down, (h.limp * 0.07 * st) / this.k);
+      const sp = tpl.spineIdx || (tpl.spineIdx = ['Bip01_Spine1', 'Bip01_Spine2', 'Bip01_Neck', 'Bip01_Head'].map((n) => info.findIndex((i) => i.name === n)));
+      const i = sp[0];
+      if (i >= 0) {
+        _q3.copy(tpl.rootParentQ);
+        const path = [];
+        for (let p = info[i].parent; p >= 0; p = info[p].parent) path.unshift(p);
+        for (const p of path) _q3.multiply(bones[p].quaternion);
+        _w3.set(0, 0, tpl.flip ? -1 : 1);
+        _q4.setFromAxisAngle(_w3, h.limp * 0.24 * st);
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+      }
+    }
     const L = h.land;
     if (L && FEET_MODES.has(key)) {
       const t = L.t, k = L.k * (t < 0.08 ? t / 0.08 : Math.max(0, 1 - (t - 0.08) / 0.37) ** 2);
@@ -579,7 +601,9 @@ export class AvatarRig {
       const sA = gA[S] * cA.duration, sB = gB[S] * cB.duration;
       // Walking backwards (strafing while aiming): the cycle runs in reverse.
       const back = Math.abs(h.strafeYaw || 0) > 1.92 ? -1 : 1;
-      this.phase = (this.phase + back * (dt * sp) / (sA + (sB - sA) * w) + 1) % 1;
+      // (a limp: quick off the bad leg, long on the good one)
+      const lk = h.limp ? (this.phase < 0.5 ? 1 + 0.7 * h.limp : 1 - 0.35 * h.limp) : 1;
+      this.phase = (this.phase + back * lk * (dt * sp) / (sA + (sB - sA) * w) + 1) % 1;
       for (const g of GAITS) {
         const c = clipFor(tpl, `${S}_${g.name}`);
         if (!c) continue;
