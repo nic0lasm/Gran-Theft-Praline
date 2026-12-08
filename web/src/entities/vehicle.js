@@ -299,6 +299,13 @@ export class Vehicle {
     const radius = 0.45 + Math.min(0.75, k * 0.04), depth = Math.min(0.3, (k - 3) * 0.024);
     const py = 0.45 + Math.random() * 0.35;
     crumple(this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken), px, py, pz, nx, nz, radius, depth);
+    // A hard blow on a door (or a big crash) springs its lock: it swings
+    // free from then on, banging as the car moves.
+    if (this.doors.length && k > 12) {
+      const hit = side ? this.doors.find((d) => d.s === Math.sign(px) && pz > d.z0 - 0.3 && pz < d.z1 + 0.3) : null;
+      const d = hit && Math.random() < 0.6 ? hit : k > 16 && Math.random() < 0.3 ? this.doors[Math.floor(Math.random() * this.doors.length)] : null;
+      if (d && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
+    }
     let glass = false, lamp = 0;
     if (this.glassMesh && !this.glassBroken && k > 9) {
       this.glassBroken = true;
@@ -332,6 +339,8 @@ export class Vehicle {
     }
     this.rev++;
     if (this.glassBroken) { this.glassBroken = false; this.setGlassMat(this.glassMat0); }
+    for (const d of this.doors) d.broken = false;
+    if (this.doors.length) this.closeDoors();
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
@@ -415,10 +424,16 @@ export class Vehicle {
       d.a += d.w * dt;
       if (d.a > d.max) { d.a = d.max; d.w = -Math.abs(d.w) * 0.3; }
       if (d.a <= 0) {
-        // Shut: a slam when it comes in hard.
-        if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
-        d.a = 0; d.w = 0;
-        if (d.hold === 0) d.hold = null;
+        if (d.broken && d.hold === null) {
+          // The lock is gone: it bangs on the frame and swings back out.
+          if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
+          d.a = 0.03; d.w = Math.abs(d.w) * 0.45;
+        } else {
+          // Shut: a slam when it comes in hard.
+          if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
+          d.a = 0; d.w = 0;
+          if (d.hold === 0) d.hold = null;
+        }
       }
       if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
       d.pivot.rotation.y = -d.s * d.a;

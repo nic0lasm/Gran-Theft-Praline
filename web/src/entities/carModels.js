@@ -711,7 +711,7 @@ export function buildCar(def, paintMat, opts = {}) {
         parts.push(m);
         if (k === 'glass') glassM = m;
       }
-      doors.push({ pivot, holder, s: d.s, front: d.front, a: 0, w: 0, hold: null, holdT: 0, max: d.front ? 1.1 : 1.0, glass: glassM });
+      doors.push({ pivot, holder, s: d.s, front: d.front, z0: d.z0, z1: d.z1, a: 0, w: 0, hold: null, holdT: 0, max: d.front ? 1.1 : 1.0, glass: glassM, broken: false });
     }
   }
 
