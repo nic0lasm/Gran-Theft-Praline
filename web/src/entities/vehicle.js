@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
-import { buildScooter } from './scooterModel.js';
+import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
 import { WEATHER } from '../systems/weather.js';
 
@@ -21,6 +21,7 @@ export const VEHICLE_TYPES = {
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
+  moto: { name: 'Moto', len: 2.1, wid: 0.8, hgt: 1.3, maxSpeed: 52, accel: 13, grip: 12, steer: 0.6, health: 340, bike: true, moto: true },
   // Bicycles: pedalled (no engine), gentle brakes, they roll a long way.
   velov: { name: 'Vélo’v', len: 1.8, wid: 0.62, hgt: 1.1, maxSpeed: 7.2, accel: 2.3, grip: 10, steer: 0.8, health: 120, bike: true, cycle: true, velov: true, brake: 6, rev: 0.12, coast: true },
   velo: { name: 'Vélo', len: 1.78, wid: 0.6, hgt: 1.05, maxSpeed: 8, accel: 2.6, grip: 10, steer: 0.8, health: 110, bike: true, cycle: true, brake: 6.5, rev: 0.12, coast: true },
@@ -126,7 +127,7 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
-    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.crank = m.crank || null; this.pedals = m.pedals || null;
     if (d.cycle) this.lean = 0.1;
     this.mesh = m.group;
@@ -141,6 +142,7 @@ export class Vehicle {
     this.wheels = m.wheels;
     this.wheelR = m.wheelR || (d.bus ? 0.5 : d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
+    this.rearZ = m.rearZ ?? null; // (a wheelie pivots on the rear tyre)
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
     this.steerWheel = m.steerWheel || null;
@@ -946,6 +948,18 @@ export class Vehicle {
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
         if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
+        // A wheelie: the whole bike turns about the rear tyre's contact.
+        if (this.rearZ !== null && !this.q) {
+          if (this.wA && this.driver !== 'player') this.wA = 0;
+          const a = this.wA || 0;
+          this.mesh.rotation.order = 'YXZ';
+          this.mesh.rotation.x = -a;
+          if (a > 0) {
+            const zl = this.rearZ * (1 - Math.cos(a));
+            this.mesh.position.y += -this.rearZ * Math.sin(a);
+            this.mesh.position.x += Math.sin(this.heading) * zl; this.mesh.position.z += Math.cos(this.heading) * zl;
+          }
+        }
       }
     }
   }

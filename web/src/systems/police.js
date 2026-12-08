@@ -712,7 +712,7 @@ export class PoliceSystem {
 const VEH_NAMES = {
   berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
-  scooter: 'un scooter', velo: 'un vélo', velov: 'un Vélo’v',
+  scooter: 'un scooter', moto: 'une moto', velo: 'un vélo', velov: 'un Vélo’v',
 };
 const NO_COLOUR = new Set(['police', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
 const CRIME_NAMES = {

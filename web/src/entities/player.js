@@ -881,6 +881,7 @@ export class Player {
     this.showT = v.smoking ? (this.showT || 0) + dt : Math.max(0, (this.showT || 0) - dt * 2);
     if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
+    if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
     if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
@@ -971,6 +972,53 @@ export class Player {
 
   // Thrown off a two-wheeler: out of the seat and through the air, still
   // carrying the speed it had; the machine slides on without him.
+  // On a motorbike, Shift with the throttle open lifts the front wheel: it
+  // rises to a balance point and wavers there, more the longer it is held;
+  // let it climb too far and the bike loops over. With the front up the
+  // bars hardly steer. Lands with a thump; a long one is counted.
+  wheelie(v, controls, dt) {
+    const g = this.game, fv = v.forwardSpeed || 0;
+    const want = controls.sprint && controls.throttle > 0.5 && fv > 1.5 && fv < 40;
+    v.wA = v.wA || 0; v.wV = v.wV || 0;
+    if (want) {
+      this.wheelieT = (this.wheelieT || 0) + dt;
+      const amp = Math.min(0.42, 0.12 + 0.07 * this.wheelieT);
+      const target = 0.5 + amp * Math.sin(this.wheelieT * 1.7 + (v.id % 5));
+      v.wV += ((target - v.wA) * 16 - v.wV * 3.6) * dt;
+    } else {
+      this.wheelieT = 0;
+      // (falling back: gravity about the rear tyre, faster as it drops)
+      v.wV -= (3 + 9 * Math.cos(v.wA)) * dt * (v.wA > 0 ? 1 : 0);
+    }
+    const was = v.wA;
+    v.wA = Math.max(0, v.wA + v.wV * dt);
+    if (v.wA === 0) {
+      if (was > 0 && v.wV < -1.1) { v.bump = Math.min(2, -v.wV * 0.4); g.audio.noiseBurst(0.12, 160, Math.min(0.4, -v.wV * 0.08)); if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.05); }
+      v.wV = Math.max(0, v.wV);
+    }
+    if (v.wA > (this.wheelieD ? 0.03 : 0.12)) {
+      controls.steer *= 0.3;
+      this.wheelieD = (this.wheelieD || 0) + Math.abs(fv) * dt;
+    } else if (this.wheelieD) {
+      if (this.wheelieD > 15) {
+        const m = Math.round(this.wheelieD);
+        g.stats.bestWheelie = Math.max(g.stats.bestWheelie || 0, m);
+        g.hud.toast(`Wheelie : ${m} m` + (m >= g.stats.bestWheelie ? ' (record)' : ''));
+      }
+      this.wheelieD = 0;
+    }
+    // Over the top: the bike goes over backwards and so does the rider.
+    if (v.wA > 1.05) {
+      const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
+      v.wA = 0; v.wV = 0; this.wheelieD = 0;
+      v.vx *= 0.4; v.vz *= 0.4; v.speed *= 0.4;
+      g.audio.crash(9);
+      this.throwOff(v, v.vx * 0.5 - hx * 2.5, v.vz * 0.5 - hz * 2.5, 9);
+      return true;
+    }
+    return false;
+  }
+
   throwOff(v, vx, vz, k) {
     const g = this.game;
     const hx = Math.sin(v.heading), hz = Math.cos(v.heading);

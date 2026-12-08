@@ -296,3 +296,193 @@ export function buildScooter(paintMat) {
   }
   return { group: g, chassis, parts, headMat, tailMat, lightA: null, lightB: null, wheels, frontWheels, wheelR: R };
 }
+
+// ---- Motorbike: a mid-size naked roadster (the 700 cm³ twins one sees in
+// the city). Teardrop tank over a steel trellis, a stepped seat and a
+// kicked-up tail, the twin's block and its exhaust tucked under, a round
+// headlamp, wide bars, 17-inch wheels on a long swinging arm.
+const MR = 0.31; // wheel radius
+const MZF = 0.74, MZR = -0.68;
+const MSTEER_Z = 0.56;
+
+let MWHEEL = null;
+function motoWheels() {
+  if (MWHEEL) return MWHEEL;
+  const mk = (w) => {
+    const ri = MR * 0.6;
+    const prof = [[ri, -w / 2], [MR - 0.05, -w / 2], [MR - 0.012, -w / 2 + 0.025], [MR, 0], [MR - 0.012, w / 2 - 0.025], [MR - 0.05, w / 2], [ri, w / 2]];
+    const tyre = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 30);
+    tyre.rotateZ(Math.PI / 2);
+    const parts = [placed(new THREE.CylinderGeometry(ri, ri, w * 0.7, 24, 1, true), 0, 0, 0, 0, 0, Math.PI / 2)];
+    // Six thin spokes in pairs, the hub, a disc.
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + (k % 2) * 0.12;
+      parts.push(placed(new THREE.BoxGeometry(0.018, ri * 0.92, 0.03), 0, Math.cos(a) * ri * 0.5, Math.sin(a) * ri * 0.5, a, 0, 0));
+    }
+    parts.push(placed(cyl(0.05, 0.05, w * 0.8, 12), 0, 0, 0, 0, 0, Math.PI / 2));
+    parts.push(placed(cyl(MR * 0.52, MR * 0.52, 0.006, 26), -w * 0.4, 0, 0, 0, 0, Math.PI / 2));
+    return { tyre, rim: mergeGeometries(parts) };
+  };
+  MWHEEL = { f: mk(0.12), r: mk(0.17) };
+  return MWHEEL;
+}
+
+let MSHAPE = null;
+function motoShape() {
+  if (MSHAPE) return MSHAPE;
+  const paint = [], dark = [], metal = [], chrome = [], tl = [], amber = [];
+  // Tank: a teardrop over the frame, knee cut-outs at the back.
+  paint.push(loftZ([
+    { z: -0.12, y: 0.9, w: 0.1, h: 0.05, e: 2.4 },
+    { z: 0.02, y: 0.95, w: 0.16, h: 0.1, e: 2.6 },
+    { z: 0.2, y: 0.98, w: 0.175, h: 0.12, e: 2.8 },
+    { z: 0.38, y: 0.97, w: 0.15, h: 0.11, e: 2.6 },
+    { z: 0.48, y: 0.94, w: 0.09, h: 0.07, e: 2.4 },
+  ], 0, 20, 22));
+  // Side scoops under the tank, in black.
+  for (const s of [1, -1]) dark.push(placed(new THREE.BoxGeometry(0.03, 0.12, 0.22), s * 0.15, 0.8, 0.34, 0.35, s * 0.15, 0));
+  // Seat, stepped for the passenger, then the tail kicked up.
+  dark.push(loftZ([
+    { z: -0.7, y: 0.98, w: 0.07, h: 0.03, e: 2.6 },
+    { z: -0.5, y: 0.97, w: 0.12, h: 0.04, e: 2.8 },
+    { z: -0.36, y: 0.93, w: 0.13, h: 0.04, e: 2.8 },
+    { z: -0.22, y: 0.88, w: 0.15, h: 0.045, e: 3 },
+    { z: -0.08, y: 0.89, w: 0.12, h: 0.04, e: 2.6 },
+  ], 0, 16, 20));
+  paint.push(loftZ([
+    { z: -0.98, y: 1.0, w: 0.03, h: 0.02, e: 2.2 },
+    { z: -0.88, y: 0.98, w: 0.07, h: 0.04, e: 2.4 },
+    { z: -0.66, y: 0.93, w: 0.11, h: 0.06, e: 2.6 },
+    { z: -0.42, y: 0.86, w: 0.13, h: 0.06, e: 2.6 },
+  ], 0, 14, 18));
+  // Trellis frame: two rails from the steering head down to the swing-arm
+  // pivot, braced, in red-brown or black (metal).
+  const head = [0, 1.0, 0.5], piv = 0.48, pz = -0.18;
+  for (const s of [1, -1]) {
+    metal.push(tube(0.016, head, [s * 0.12, 0.88, 0.05], 8));
+    metal.push(tube(0.016, [s * 0.12, 0.88, 0.05], [s * 0.12, piv, pz], 8));
+    metal.push(tube(0.014, head, [s * 0.12, 0.6, 0.3], 8));
+    metal.push(tube(0.014, [s * 0.12, 0.6, 0.3], [s * 0.12, piv, pz], 8));
+    metal.push(tube(0.013, [s * 0.12, 0.88, 0.05], [s * 0.12, 0.6, 0.3], 8));
+    // Sub-frame under the seat.
+    metal.push(tube(0.012, [s * 0.11, 0.86, -0.05], [s * 0.09, 0.92, -0.62], 8));
+    metal.push(tube(0.012, [s * 0.12, piv + 0.05, pz], [s * 0.09, 0.9, -0.5], 8));
+    // Swinging arm to the rear axle.
+    metal.push(loftZ([
+      { z: pz, y: piv, w: 0.016, h: 0.035, e: 2.4 },
+      { z: MZR, y: MR, w: 0.014, h: 0.025, e: 2.4 },
+    ], s * 0.11, 4, 10));
+    // Foot pegs, rider and passenger.
+    chrome.push(placed(cyl(0.012, 0.012, 0.09, 8), s * 0.2, 0.36, -0.12, 0, 0, Math.PI / 2));
+    chrome.push(placed(cyl(0.011, 0.011, 0.08, 8), s * 0.19, 0.48, -0.48, 0, 0, Math.PI / 2));
+  }
+  // Rear shock, steep under the seat.
+  chrome.push(tube(0.022, [0, 0.48, -0.32], [0, 0.82, -0.12], 10));
+  // Parallel twin: crankcase, the block leaning forward, head, sump.
+  metal.push(loftZ([
+    { z: -0.14, y: 0.4, w: 0.13, h: 0.11, e: 3.2 },
+    { z: 0.06, y: 0.38, w: 0.15, h: 0.13, e: 3.6 },
+    { z: 0.26, y: 0.4, w: 0.13, h: 0.1, e: 3.2 },
+  ], 0, 8, 18));
+  metal.push(placed(new THREE.BoxGeometry(0.3, 0.2, 0.18), 0, 0.6, 0.24, -0.35, 0, 0));
+  dark.push(placed(new THREE.BoxGeometry(0.32, 0.07, 0.2), 0, 0.73, 0.3, -0.35, 0, 0)); // cam cover
+  for (let k = 0; k < 4; k++) dark.push(placed(new THREE.BoxGeometry(0.31, 0.006, 0.17), 0, 0.53 + k * 0.035, 0.23 + k * 0.012, -0.35, 0, 0)); // fins
+  // Radiator in front of the block.
+  dark.push(placed(new THREE.BoxGeometry(0.34, 0.22, 0.04), 0, 0.62, 0.43, -0.25, 0, 0));
+  // Exhaust: headers down round the sump, the box under the engine, a
+  // short can on the right.
+  for (const s of [1, -1]) {
+    chrome.push(tube(0.02, [s * 0.07, 0.56, 0.36], [s * 0.06, 0.3, 0.38], 8));
+    chrome.push(tube(0.02, [s * 0.06, 0.3, 0.38], [s * 0.03, 0.22, 0.18], 8));
+  }
+  metal.push(loftZ([
+    { z: -0.2, y: 0.22, w: 0.09, h: 0.06, e: 3 },
+    { z: 0.18, y: 0.21, w: 0.1, h: 0.06, e: 3 },
+  ], 0, 4, 14));
+  metal.push(loftZ([
+    { z: -0.62, y: 0.42, w: 0.06, h: 0.055, e: 2.4 },
+    { z: -0.36, y: 0.33, w: 0.065, h: 0.06, e: 2.6 },
+    { z: -0.18, y: 0.26, w: 0.05, h: 0.045, e: 2.4 },
+  ], 0.17, 8, 14));
+  dark.push(placed(cyl(0.032, 0.032, 0.02, 12), 0.17, 0.43, -0.63, Math.PI / 2 - 0.35, 0, 0));
+  // Rear hugger and the tail-tidy with the plate.
+  dark.push(placed(new THREE.TorusGeometry(MR + 0.04, 0.03, 6, 14, 1.2), 0, MR, MZR, 0, Math.PI / 2, 1.2, 1, 1, 2.2));
+  dark.push(placed(new THREE.BoxGeometry(0.16, 0.012, 0.2), 0, 0.8, -1.0, -0.75, 0, 0));
+  tl.push(placed(new THREE.SphereGeometry(1, 14, 8), 0, 0.98, -0.97, 0, 0, 0, 0.06, 0.025, 0.025));
+  for (const s of [1, -1]) {
+    amber.push(placed(new THREE.SphereGeometry(1, 10, 6), s * 0.1, 0.86, -0.98, 0, 0, 0, 0.025, 0.018, 0.03));
+    amber.push(placed(new THREE.SphereGeometry(1, 10, 6), s * 0.13, 0.95, 0.66, 0, 0, 0, 0.025, 0.018, 0.03));
+  }
+  // Steering: fork, wide flat bars on risers, a round lamp, the clocks,
+  // the front mudguard.
+  const bPaint = [], bDark = [], bChrome = [], bHead = [];
+  const o = -MSTEER_Z;
+  for (const s of [1, -1]) {
+    bChrome.push(tube(0.024, [s * 0.085, MR + 0.12, MZF - 0.06 + o], [s * 0.085, 1.0, 0.5 + o], 10)); // stanchions
+    bDark.push(tube(0.03, [s * 0.085, MR, MZF + o], [s * 0.085, MR + 0.2, MZF - 0.07 + o], 10)); // fork feet
+    bDark.push(placed(cyl(0.017, 0.017, 0.13, 10), s * 0.36, 1.14, 0.42 + o, 0, 0, Math.PI / 2)); // grips
+    bChrome.push(placed(new THREE.BoxGeometry(0.14, 0.008, 0.02), s * 0.33, 1.15, 0.47 + o, 0, s * 0.25, 0));
+    bDark.push(tube(0.007, [s * 0.24, 1.15, 0.43 + o], [s * 0.3, 1.3, 0.4 + o], 6));
+    bDark.push(placed(new THREE.SphereGeometry(1, 12, 8), s * 0.31, 1.32, 0.4 + o, 0, s * 0.2, 0, 0.06, 0.04, 0.016));
+  }
+  bChrome.push(placed(cyl(0.012, 0.012, 0.66, 10), 0, 1.12, 0.43 + o, 0, 0, Math.PI / 2)); // bar
+  bDark.push(placed(new THREE.BoxGeometry(0.2, 0.03, 0.08), 0, 1.04, 0.5 + o)); // top yoke
+  bDark.push(placed(new THREE.BoxGeometry(0.12, 0.07, 0.04), 0, 1.13, 0.5 + o, -0.6, 0, 0)); // clocks
+  bDark.push(placed(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.98, 0.6 + o, -Math.PI / 2, 0, 0, 0.09, 0.09, 0.08)); // lamp shell
+  bHead.push(placed(new THREE.CircleGeometry(0.085, 20), 0, 0.98, 0.605 + o, 0, 0, 0));
+  bPaint.push(placed(new THREE.TorusGeometry(MR + 0.035, 0.035, 6, 16, 1.4), 0, MR, MZF + o, 0, Math.PI / 2, 0.95, 1, 1, 1.6));
+  const merge = (list) => (list.length ? mergeGeometries(list.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })) : null);
+  MSHAPE = {
+    paint: merge(paint), dark: merge(dark), metal: merge(metal), chrome: merge(chrome), tl: merge(tl), amber: merge(amber),
+    bPaint: merge(bPaint), bDark: merge(bDark), bChrome: merge(bChrome), bHead: merge(bHead), plate: new THREE.PlaneGeometry(0.18, 0.12),
+  };
+  return MSHAPE;
+}
+
+export function buildMoto(paintMat) {
+  const g = new THREE.Group();
+  const chassis = new THREE.Group();
+  g.add(chassis);
+  const S = motoShape();
+  const bars = new THREE.Group();
+  bars.position.set(0, 0, MSTEER_Z);
+  const mk = (geo, mat, parent, cast = true) => {
+    if (!geo) return null;
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = cast; m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x8c0612, emissive: 0xff1010, emissiveIntensity: 0.3, roughness: 0.15 });
+  batchLamps(headMat, tailMat, 'plain');
+  const parts = [
+    mk(S.paint, paintMat, chassis), mk(S.dark, MAT.seat, chassis), mk(S.metal, MAT.metal, chassis), mk(S.chrome, CAR_MAT.chrome, chassis),
+    mk(S.tl, tailMat, chassis, false), mk(S.amber, MAT.amber, chassis, false),
+    mk(S.bPaint, paintMat, bars), mk(S.bDark, MAT.seat, bars), mk(S.bChrome, CAR_MAT.chrome, bars), mk(S.bHead, headMat, bars, false),
+  ].filter(Boolean);
+  chassis.add(bars);
+  const plate = new THREE.Mesh(S.plate, plateMaterial());
+  plate.position.set(0, 0.79, -1.02); plate.rotation.set(-0.75, Math.PI, 0);
+  chassis.add(plate);
+  const W = motoWheels();
+  const wheels = [], frontWheels = [bars];
+  for (const z of [MZF, MZR]) {
+    const ww = z > 0 ? W.f : W.r;
+    const holder = new THREE.Group();
+    holder.position.set(0, MR, z > 0 ? MSTEER_Z : z);
+    const spin = new THREE.Group();
+    if (z > 0) spin.position.z = MZF - MSTEER_Z;
+    const tyre = new THREE.Mesh(ww.tyre, CAR_MAT.tyre), rim = new THREE.Mesh(ww.rim, MAT.metal);
+    tyre.castShadow = true;
+    spin.add(tyre, rim);
+    holder.add(spin);
+    g.add(holder);
+    wheels.push(spin);
+    if (z > 0) frontWheels.push(holder);
+  }
+  return {
+    group: g, chassis, parts, headMat, tailMat, lightA: null, lightB: null, wheels, frontWheels, wheelR: MR, rearZ: MZR,
+    seats: [{ x: 0, y: 0.98, z: -0.24 }, { x: 0, y: 1.06, z: -0.62 }],
+  };
+}
