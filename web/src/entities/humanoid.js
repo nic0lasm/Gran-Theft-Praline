@@ -637,6 +637,12 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
+    else if (state === 'atm') {
+      // At a cash machine: the right hand on the keypad, tapping; the left
+      // low, holding the card or the wallet.
+      const tap = Math.max(0, Math.sin(performance.now() * 0.012)) * 0.07;
+      ar = -0.95 + tap; er = -1.2 - tap; arz = 0.12; al = -0.3; el = -0.7; alz = 0.08;
+    }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {

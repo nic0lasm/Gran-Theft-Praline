@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -369,7 +369,7 @@ export class Ped {
     }
     const g = this.game;
     let anim = 'walk';
-    if ((this.dead || this.fly) && (this.bench || this.partner)) this.releaseActivity();
+    if ((this.dead || this.fly) && (this.bench || this.partner || this.atm)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
       for (const v of g.peds.fast || g.vehicles) {
@@ -541,6 +541,7 @@ export class Ped {
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
+    if (this.atm) { if (this.state === 'atm') this.cashT = 90; if (this.atm.user === this) this.atm.user = null; this.atm = null; }
   }
 
   // Free-time choices while strolling: sit on a bench, chat with someone,
@@ -591,6 +592,15 @@ export class Ped {
           }
         }
       }
+    } else if (r < 0.57 && !this.followers && !this.leader) {
+      // Cash from a machine: the nearest free one within 30 m.
+      let best = null, bd = 30;
+      for (const a of g.world.atms || []) {
+        const d = dist(this.x, this.z, a.x, a.z);
+        if (d >= bd || (a.user && !a.user.removed && (a.user.state === 'toAtm' || a.user.state === 'atm'))) continue;
+        best = a; bd = d;
+      }
+      if (best) { best.user = this; this.atm = best; this.state = 'toAtm'; this.timer = 40; return true; }
     } else if (r < 0.5) {
       this.state = 'call'; this.timer = rand.range(8, 20);
       if (dist(this.x, this.z, g.player.x, g.player.z) < 15) g.speech.say(this, 'phone', { cd: 20 });
@@ -808,6 +818,7 @@ export class Ped {
   civilianUpdate(dt) {
     const g = this.game;
     this.timer -= dt;
+    if (this.cashT > 0) this.cashT -= dt;
     this.anim = 'walk';
     switch (this.state) {
       case 'wander': {
@@ -1117,6 +1128,30 @@ export class Ped {
           for (let i = 0; i < 2; i++) g.effects.smoke(new THREE.Vector3(this.x + fx * (0.25 + i * 0.12), 1.62 * (this.h.root.scale.y || 1), this.z + fz * (0.25 + i * 0.12)), 0.82, 0.09);
         }
         if (this.timer <= 0) { this.state = 'wander'; this.h.smokeK = 0; this.timer = rand.range(3, 8); }
+        break;
+      }
+      case 'toAtm': {
+        const a = this.atm;
+        if (!a) { this.state = 'wander'; break; }
+        this.speed = this.walkSpeed || 1.3;
+        const dd = dist(this.x, this.z, a.x, a.z);
+        if (dd < 0.35) { this.state = 'atm'; this.timer = rand.range(12, 24); this.heading = Math.atan2(-a.nx, -a.nz); break; }
+        if (this.timer <= 0) { this.state = 'wander'; this.atm = null; break; }
+        this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(a.x - this.x, a.z - this.z), false, 1.2), 8, dt);
+        if (!this.move(dt, false)) this.heading = this.steerFree(this.heading + 0.8, false);
+        break;
+      }
+      case 'atm': {
+        // Card in, code, notes out.
+        const a = this.atm;
+        if (!a) { this.state = 'wander'; break; }
+        this.speed = 0;
+        this.anim = 'atm';
+        this.heading = Math.atan2(-a.nx, -a.nz);
+        if (this.timer <= 0) {
+          this.cashT = 90; // (notes in the pocket for a while: worth mugging)
+          this.state = 'wander'; this.atm = null; this.heading += Math.PI; this.timer = rand.range(3, 8);
+        }
         break;
       }
       case 'window': {
@@ -1462,7 +1497,10 @@ export class PedSystem {
     if (p.heldT > 2 && d < 8) {
       p.mugged = true; p.muggedT = rand.range(0.7, 1.1);
       const l = d || 1;
-      g.pickups.dropCash(p.x + (pl.x - p.x) / l * Math.min(1.4, d * 0.5), p.z + (pl.z - p.z) / l * Math.min(1.4, d * 0.5), rand.int(12, 90));
+      // (fresh from the cash machine, or at it: a fat wad)
+      const rich = p.state === 'atm' || p.cashT > 0;
+      g.pickups.dropCash(p.x + (pl.x - p.x) / l * Math.min(1.4, d * 0.5), p.z + (pl.z - p.z) / l * Math.min(1.4, d * 0.5), rich ? rand.int(80, 260) : rand.int(12, 90));
+      p.cashT = 0;
       p.h.flinch((pl.x - p.x) / l, (pl.z - p.z) / l, 0.5, 'chest', p.vh ?? p.heading);
       if (g.speech) g.speech.say(p, 'mugged', { cd: 4, force: true });
       g.events.emit('mugging', p);

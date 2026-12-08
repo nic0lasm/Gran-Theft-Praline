@@ -345,6 +345,7 @@ export function buildRealShops(world, doors = [], own = []) {
   buildSliceGround(world, [...fronts, ...plan.doors, ...wins]);
   const entrances = buildEntrances(world, plan, frames);
   world.streetDoors = plan.doors; // (people come out of them and go in: peds.js)
+  world.atms = fronts.filter((f) => f.atmAt).map((f) => f.atmAt); // (cash machines people use)
   world.memorials = plan.memorials;
   const windows = buildGroundWindows(wins, frames, glass);
   world.groundWindows = wins.length;
@@ -761,6 +762,9 @@ function buildFront(f, frames, rooms, glass, signs, A) {
       // Hood over the screen, ledge under the keypad.
       box(frames, F, u - 0.3, u + 0.3, 1.68, 1.71, gd + 0.07, gd + 0.17, steel);
       box(frames, F, u - 0.3, u + 0.3, 1.07, 1.095, gd + 0.07, gd + 0.14, steel);
+      // (where someone stands to use it: peds.js)
+      const at = F.P(u, 0, gd + 0.55);
+      f.atmAt = { x: at[0], z: at[2], nx: f.nx, nz: f.nz };
     }
   }
   const bx = de + dw * 0.3;
