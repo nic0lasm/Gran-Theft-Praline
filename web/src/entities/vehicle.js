@@ -363,6 +363,7 @@ export class Vehicle {
     r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
     r.rotation.set(0, 0, 0);
     h.steer = idx === 0 ? this.steerAngle : 0;
+    h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
   }
 
@@ -424,6 +425,13 @@ export class Vehicle {
       const yawRate = this.def.bike ? 0 : (vF / (this.def.len * 0.62)) * Math.tan(this.steerAngle);
       const aS = clamp(vF * yawRate + (vS - this.prevVS) / dt, -25, 25);
       this.prevVF = vF; this.prevVS = vS;
+      // (felt by whoever sits inside: smoothed g-forces for their bodies)
+      const kk = Math.min(1, dt * 6);
+      const yaw = this.prevH === undefined ? 0 : wrapAngle(this.heading - this.prevH) / dt;
+      this.prevH = this.heading;
+      const lat = clamp(vF * yaw, -15, 15);
+      this.latG = (this.latG || 0) + (lat - (this.latG || 0)) * kk;
+      this.lonG = (this.lonG || 0) + (aF - (this.lonG || 0)) * kk;
       const k = this.def.bike ? 0 : this.def.van ? 1.4 : 1;
       const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
       const tr = clamp(aS * 0.006 * k, -0.08, 0.08);
