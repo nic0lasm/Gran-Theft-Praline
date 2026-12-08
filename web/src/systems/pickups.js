@@ -257,7 +257,7 @@ export class PickupSystem {
     } else if (id === 'garage') {
       const v = pl.vehicle;
       if (!v || v.isBoat) { hud.toast('Le garage rachète les voitures… venez avec une voiture.'); return; }
-      const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, police: 900, taxi: 500, scooter: 150, fourgon: 2000 };
+      const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, police: 900, taxi: 500, scooter: 150, fourgon: 2000, velo: 60, velov: 40 };
       const price = Math.round((prices[v.type] || 300) * (0.3 + 0.7 * v.health / v.maxHealth));
       hud.shop('Garage Gerland', 'On rachète, on ne pose pas de questions.', [
         { label: `Vendre ${v.def.name} (${Math.round((100 * v.health) / v.maxHealth)} %)`, price: -price, action: () => {

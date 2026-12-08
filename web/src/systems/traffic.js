@@ -10,7 +10,7 @@ import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 import { leaveCar, ownerBrain, argueBrain } from './roadRage.js';
 
-const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
+const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'velo', 'velov'];
 
 // Traffic lights in 32 m buckets, built once from the street furniture.
 const SIG_CELL = 32;
@@ -118,14 +118,15 @@ export class Driver {
     const lane = lanes ? laneFor(lanes, v.x, v.z, Math.sin(v.heading), Math.cos(v.heading), bus, this.lanePick) : null;
     if (lane) {
       // Towards the middle of the lane (e is how far it lies to the right).
-      const e = (lane.c - lane.cur) * lane.right;
+      // (a cyclist keeps to the right of it)
+      const e = (lane.c - lane.cur) * lane.right + (v.def.cycle ? 1.1 : 0);
       best -= clamp(e * 0.08, -0.22, 0.22);
     } else if (right) {
-      // Keep about 2.4 m from the right edge.
+      // Keep about 2.4 m from the right edge (a cyclist 1 m).
       const rx = -Math.cos(v.heading), rz = Math.sin(v.heading);
       const rd = grid.rayDistance(v.x, v.z, rx, rz, 10, 0.5, onRoad);
       const ld = grid.rayDistance(v.x, v.z, -rx, -rz, 10, 0.5, onRoad);
-      if (rd + ld > 5) best -= clamp((rd - 2.4) * 0.07, -0.2, 0.2);
+      if (rd + ld > 5) best -= clamp((rd - (v.def.cycle ? 1 : 2.4)) * 0.07, -0.2, 0.2);
     }
     return best;
   }
@@ -306,12 +307,15 @@ export class Driver {
         // Something stopped for good ahead (an abandoned or wrecked car, a
         // driver held up, a bus at its stop): after a moment, round it on
         // the left when the lane beside is road and clear.
-        if (blocker && blocker.halfL !== undefined && !this.passing && this.mode === 'cruise' && !v.def.bus && red === Infinity && v.speed < 1.5 && blockD < 14 && game.traffic.stuckAhead(blocker)) {
+        // A cyclist ahead, slower than this car: overtake when the other
+        // lane is clear, well out to the left.
+        const slowBike = blocker && blocker.def && blocker.def.cycle && !v.def.cycle && !blocker.dead && blocker.speed < this.cruise - 2 && blockD < 13;
+        if (blocker && blocker.halfL !== undefined && !this.passing && this.mode === 'cruise' && !v.def.bus && red === Infinity && (slowBike || (v.speed < 1.5 && blockD < 14 && game.traffic.stuckAhead(blocker)))) {
           this.waitT = (this.waitT || 0) + dt;
-          if (this.waitT > 2.5 + (v.id % 4) * 0.6 && game.traffic.roomToPass(v, blocker, fx, fz)) {
+          if (this.waitT > (slowBike ? 1 + (v.id % 3) * 0.5 : 2.5 + (v.id % 4) * 0.6) && game.traffic.roomToPass(v, blocker, fx, fz, slowBike ? blocker.speed * 4 : 0)) {
             this.passing = blocker; this.passT = 0; this.waitT = 0;
             // (too close to swing out: back up a little first)
-            this.passBack = blockD - v.halfL - blocker.halfL < 4.5;
+            this.passBack = !slowBike && blockD - v.halfL - blocker.halfL < 4.5;
           }
         } else if (!this.passing) this.waitT = 0;
         if (this.passing) {
@@ -320,14 +324,16 @@ export class Driver {
           const ax = dirOk ? bf : fx, az = dirOk ? bz : fz;
           const along = (v.x - b.x) * ax + (v.z - b.z) * az;
           this.passT += dt;
-          if (along > b.halfL + v.halfL + 2.5 || this.passT > 14 || b.removed) { this.passing = null; }
+          const bike = !!b.def.cycle;
+          if (along > b.halfL + v.halfL + (bike ? 4 : 2.5) || this.passT > 14 || b.removed) { this.passing = null; }
           else {
-            // Aim a little ahead along the stopped car's flank, 2.7 m to its left.
-            const lat = (v.x - b.x) * az - (v.z - b.z) * ax;
-            const ahead = along + (lat < 2.4 ? 4 : 7);
-            const tx = b.x + ax * ahead + az * 3, tz = b.z + az * ahead - ax * 3;
+            // Aim a little ahead along the stopped car's flank, 3 m to its
+            // left (a moving cyclist: 2.6 m, a little faster than him).
+            const lat = (v.x - b.x) * az - (v.z - b.z) * ax, side = bike ? 2.6 : 3;
+            const ahead = along + (lat < side - 0.6 ? 4 : 7);
+            const tx = b.x + ax * ahead + az * side, tz = b.z + az * ahead - ax * side;
             desired = Math.atan2(tx - v.x, tz - v.z);
-            target = Math.min(this.cruise, lat < 2.4 ? 3 : 6);
+            target = bike ? Math.min(this.cruise, b.speed + (lat < side - 0.6 ? 1.5 : 5)) : Math.min(this.cruise, lat < 2.4 ? 3 : 6);
             // (backing up straight first, angling out, until there is room)
             if (this.passBack) {
               if (-along - b.halfL - v.halfL > 4.2 || this.passT > 3) this.passBack = false;
@@ -443,7 +449,7 @@ export class TrafficSystem {
     }
     if (v.samplePoints().some((p) => g.grid.blocked(p.x, p.z))) return null;
     if (g.vehicles.some((o) => dist(o.x, o.z, v.x, v.z) < (v.def.bus || o.def.bus ? 13 : 7))) return null;
-    v.ai = new Driver(v, v.def.bus ? { cruise: rand.range(8, 10) } : {});
+    v.ai = new Driver(v, v.def.bus ? { cruise: rand.range(8, 10) } : v.def.cycle ? { cruise: rand.range(4.2, 5.8) } : {});
     v.ai.lanePick = pick;
     const driver = new Ped(g, v.x, v.z);
     driver.inVehicle = v;
@@ -650,10 +656,10 @@ export class TrafficSystem {
   }
 
   // A clear road lane on the left of the stopped car, from here to past it.
-  roomToPass(v, b, fx, fz) {
+  roomToPass(v, b, fx, fz, extra = 0) {
     const game = this.game, grid = game.grid;
     const lx = fz, lz = -fx;
-    const span = (b.x - v.x) * fx + (b.z - v.z) * fz + b.halfL + v.halfL + 4;
+    const span = (b.x - v.x) * fx + (b.z - v.z) * fz + b.halfL + v.halfL + 4 + extra;
     for (let a = 0; a <= span; a += 2) {
       for (const off of [2.2, 3.4]) {
         const x = v.x + fx * a + lx * off, z = v.z + fz * a + lz * off;

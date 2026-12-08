@@ -225,6 +225,8 @@ export class Audio {
   punch() { this.noiseBurst(0.08, 300, 0.35); }
   crash(k) { this.noiseBurst(0.3, 500, Math.min(0.6, 0.1 + k * 0.03)); this.noiseBurst(0.15, 3000, Math.min(0.3, k * 0.015), 0.5, 'highpass'); }
   explosion() { this.noiseBurst(1.4, 200, 0.9); this.noiseBurst(0.5, 900, 0.5); }
+  // A bicycle bell: two rings.
+  bell() { for (const t of [0, 0.16]) { this.tone(2350, 0.45, 0.05, 'sine', t); this.tone(2890, 0.35, 0.025, 'sine', t); this.tone(4700, 0.12, 0.012, 'sine', t); } }
   horn() { this.tone(392, 0.35, 0.08, 'square'); this.tone(330, 0.35, 0.06, 'square'); }
   pickup() { this.tone(880, 0.12, 0.08, 'triangle'); this.tone(1320, 0.18, 0.08, 'triangle', 0.08); }
   cash() { this.tone(1500, 0.06, 0.06, 'square'); this.tone(2000, 0.12, 0.05, 'square', 0.06); }

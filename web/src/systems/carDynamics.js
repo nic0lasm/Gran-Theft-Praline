@@ -58,7 +58,7 @@ export class CarDynamics {
     // a car, a blast or a falling body. Ridden ones go back to the game.
     const near = new Set();
     for (const v of g.vehicles) {
-      if (!v.def.bike || v.removed || v.driver || v === mine || v.isBoat) continue;
+      if (!v.def.bike || v.def.cycle || v.removed || v.driver || v === mine || v.isBoat) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       if (d < (this.props.has(v) ? 45 : 35)) near.add(v);
     }

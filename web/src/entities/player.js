@@ -12,6 +12,7 @@ import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
 import { reliefAt } from '../world/relief.js';
 import { rageBrain } from '../systems/roadRage.js';
+import { Vehicle } from './vehicle.js';
 
 const _seat = new THREE.Vector3();
 
@@ -257,6 +258,28 @@ export class Player {
       if (d < bd && v.contains(this.x, this.z, 1.6)) { bd = d; best = v; }
     }
     return best;
+  }
+
+  // Take a Vélo'v out of its dock: it rolls back onto the pavement, front
+  // to the road, and the player gets on.
+  takeVelov(it) {
+    const g = this.game;
+    // (towards the nearest road, off the row of docks)
+    const r = g.grid.findNearest(it.x, it.z, (t) => t === T.ROAD, 14);
+    const h = r ? Math.atan2(r.x - it.x, r.z - it.z) : it.ry;
+    let x = it.x + Math.sin(h) * 1.3, z = it.z + Math.cos(h) * 1.3;
+    const v = new Vehicle('velov', x, z, h);
+    if (v.samplePoints().some((p) => g.grid.blocked(p.x, p.z))) {
+      const f = g.grid.findNearest(x, z, (t) => !Grid.blocks(t), 4);
+      if (!f) { g.hud.toast('Pas la place de sortir le vélo.'); return; }
+      v.x = f.x; v.z = f.z;
+    }
+    g.debris.takeAway(it);
+    v.sync();
+    g.addVehicle(v);
+    this.enterVehicle(v);
+    g.audio.tone(1760, 0.08, 0.05, 'square'); g.audio.tone(2350, 0.1, 0.05, 'square', 0.1);
+    g.hud.toast('Vélo’v décroché. Maj : pédaler en danseuse, H : sonnette.');
   }
 
   // F next to a car, as in GTA: walk to the door, open it, pull the driver
@@ -623,7 +646,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
-    const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space') };
+    const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
     const pvx = v.vx, pvz = v.vz;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
@@ -657,11 +680,15 @@ export class Player {
       if (canShoot && input.firing() && (input.clicked & 1)) g.hud.help('Clic droit pour viser par la fenêtre');
     }
     if (input.hit('KeyN')) g.radio.next();
-    if (input.hit('KeyH')) { g.audio.horn(); g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, 22); }
+    if (input.hit('KeyH')) {
+      if (v.def.cycle) g.audio.bell(); else g.audio.horn();
+      g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
+    }
     // The real engine speed when the car is simulated: the note drops at
     // each gear change and races when the wheels spin.
     const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
-    g.audio.engine(true, rpm01, Math.abs(controls.throttle));
+    if (v.def.cycle) g.audio.engine(false, 0, 0);
+    else g.audio.engine(true, rpm01, Math.abs(controls.throttle));
     // Squealing tyres: sliding sideways, spinning or locked on the road.
     let slip = 0;
     if (v.dyn && v.dyn.wheels) {
@@ -857,9 +884,12 @@ export class Player {
     const v = g.interior ? null : this.nearestVehicle();
     const tr = g.interior ? null : this.nearTraboule();
     const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
+    // A Vélo'v in its dock, within reach.
+    const dock = !v && !g.interior && !this.dead && g.debris ? g.debris.nearest(this.x, this.z, 1.7, 'velov') : null;
     if (input.hit('KeyF') || input.hit('Enter')) {
       if (cab) g.taxi.ride();
       else if (v) this.boardVehicle(v);
+      else if (dock) this.takeVelov(dock);
     } else if (input.hit('KeyH') && !g.interior && !this.dead) {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
@@ -867,6 +897,7 @@ export class Player {
     }
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
+    else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';

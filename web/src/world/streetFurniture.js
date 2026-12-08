@@ -101,7 +101,7 @@ function signTex() {
 }
 
 // Items a car knocks over, with the height of their middle.
-const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4 };
+const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4 };
 
 export function buildStreetFurniture(world) {
   const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
@@ -946,7 +946,7 @@ export function buildStreetFurniture(world) {
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
     // What a car can send flying (systems/debris.js): light items, with the
     // height of their middle (cy) and their instances.
-    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, kind, cy, parts: partsOf.get(it), down: false }))),
+    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, ry: it.ry || 0, kind, cy, parts: partsOf.get(it), down: false }))),
     // Hide an item that was knocked over (its spot no longer blocks), or put it back.
     setDown(item, down) {
       if (item.down === down) return;

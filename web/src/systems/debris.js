@@ -83,6 +83,28 @@ export class StreetDebris {
     }
   }
 
+  // The nearest standing item of a kind within r (a Vélo'v in its dock).
+  nearest(x, z, r, kind) {
+    const f = this.game.world && this.game.world.furniture;
+    if (!f || !f.knockables) return null;
+    if (this.built !== f) this.build(f);
+    let best = null, bd = r;
+    for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
+      const l = this.hash.get(cx + ',' + cz);
+      if (l) for (const it of l) if (!it.down && it.kind === kind) { const d = dist(it.x, it.z, x, z); if (d < bd) { bd = d; best = it; } }
+    }
+    return best;
+  }
+
+  // Taken away whole (a hired bike): gone from its spot until the player
+  // is far off, then back.
+  takeAway(it) {
+    const f = this.game.world.furniture;
+    f.setDown(it, true);
+    if (this.game.bodies && this.game.bodies.dropStaticsAt) this.game.bodies.dropStaticsAt(it.x, it.z);
+    this.down.push({ it, piece: null, rest: true, t: 0 });
+  }
+
   knock(it, v, lat) {
     const g = this.game, f = g.world.furniture;
     // A loose copy of the item, pivoting about its middle.

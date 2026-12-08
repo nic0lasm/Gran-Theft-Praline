@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter } from './scooterModel.js';
+import { buildBicycle, BIKE } from './bicycleModel.js';
 import { WEATHER } from '../systems/weather.js';
 
 export const VEHICLE_TYPES = {
@@ -19,7 +20,12 @@ export const VEHICLE_TYPES = {
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
+  // Bicycles: pedalled (no engine), gentle brakes, they roll a long way.
+  velov: { name: 'Vélo’v', len: 1.8, wid: 0.62, hgt: 1.1, maxSpeed: 7.2, accel: 2.3, grip: 10, steer: 0.8, health: 120, bike: true, cycle: true, velov: true, brake: 6, rev: 0.12, coast: true },
+  velo: { name: 'Vélo', len: 1.78, wid: 0.6, hgt: 1.05, maxSpeed: 8, accel: 2.6, grip: 10, steer: 0.8, health: 110, bike: true, cycle: true, brake: 6.5, rev: 0.12, coast: true },
 };
+// The colours of the town bikes going by.
+const BIKE_PAINTS = [0x1d2a44, 0x1b1b1d, 0xe8e6df, 0x2f5d3a, 0x7a1c22, 0x8a9096, 0x3c6e9a, 0xb9a37a];
 
 const PAINTS = [0xb71c1c, 0x1565c0, 0xeeeeee, 0x212121, 0x9e9e9e, 0x2e7d32, 0xf9a825, 0x6a1b9a, 0x37474f, 0xd84315, 0x0097a7, 0x5d4037, 0xc0c0c0, 0x880e4f];
 
@@ -65,7 +71,7 @@ export class Vehicle {
     this.throttle = 0; this.brakeLight = 0;
     this.halfL = def.len / 2; this.halfW = def.wid / 2;
     this.radius = Math.max(def.len, def.wid) / 2;
-    this.paint = paint ?? (def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : rand.pick(PAINTS));
+    this.paint = paint ?? (def.velov ? 0xc3c8cd : def.cycle ? rand.pick(BIKE_PAINTS) : def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : rand.pick(PAINTS));
     this.buildModel();
     this.sync();
   }
@@ -80,7 +86,9 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
-    const m = d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    this.crank = m.crank || null; this.pedals = m.pedals || null;
+    if (d.cycle) this.lean = 0.1;
     this.mesh = m.group;
     this.chassis = m.chassis;
     this.parts = m.parts;
@@ -178,17 +186,23 @@ export class Vehicle {
     let vS = this.vx * sx + this.vz * sz;
     // Burst tyres (spike strip): slower, slippery, pulls to the side.
     const flat = this.flat ? 1 : 0;
-    const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1);
+    // (a cyclist sprinting out of the saddle goes a little faster)
+    const spr = d.cycle && controls.sprint && controls.throttle > 0 ? 1 : 0;
+    const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1) * (1 + 0.3 * spr);
     const thr = controls.throttle;
+    this.sprint = spr;
     // Wet roads: tyres hold less and brakes bite later.
     const wetK = 1 - 0.3 * WEATHER.wet, brakeK = 1 - 0.25 * WEATHER.wet;
     this.brakeLight = 0;
     if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
-      else vF += thr * d.accel * Math.max(0, 1 - vF / max) * dt * 1.4;
+      else vF += thr * d.accel * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
     } else if (thr < 0) {
-      if (vF > 0.5) { vF -= 24 * brakeK * dt * -thr; this.brakeLight = 1; }
-      else vF = Math.max(-max * 0.3, vF + thr * d.accel * 0.7 * dt);
+      if (vF > 0.5) { vF -= (d.brake || 24) * brakeK * dt * -thr; this.brakeLight = 1; }
+      else vF = Math.max(-max * (d.rev || 0.3), vF + thr * d.accel * 0.7 * dt);
+    } else if (d.coast) {
+      // Freewheeling: a bicycle rolls on.
+      vF -= vF * 0.03 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 0.18 * dt);
     } else {
       vF -= vF * 0.35 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
     }
@@ -381,7 +395,37 @@ export class Vehicle {
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
+    if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
+  }
+
+  // On a bicycle: the feet on the pedals (two-bone leg in the side plane,
+  // thigh 0.43 and shin 0.39 of the rig), the body over the bars; stopped,
+  // off the saddle with the left foot on the road.
+  pedalPose(h, r) {
+    const sc = r.scale.y || 1, down = this.footDown || 0;
+    r.position.y -= 0.08 * down; r.position.z += 0.1 * down;
+    const lean = 0.36 + 0.2 * (this.sprintK || 0);
+    const hipY = r.position.y + sc * 0.46, hipZ = r.position.z + sc * 0.03;
+    const L1 = 0.43, L2 = 0.39, P = h.pedal || (h.pedal = { lean: 0, l: [0, 0], r: [0, 0], down: 0 });
+    const th = this.crank ? this.crank.rotation.x : 0;
+    for (const side of [-1, 1]) {
+      const a = th + (side > 0 ? Math.PI : 0);
+      // (the ankle a little above and behind the pedal axle)
+      const ay = BIKE.BB.y - BIKE.CRANK * Math.cos(a) + 0.075, az = BIKE.BB.z - BIKE.CRANK * Math.sin(a) - 0.05;
+      const dy = (ay - hipY) / sc, dz = (az - hipZ) / sc;
+      const D = clamp(Math.hypot(dy, dz), 0.2, L1 + L2 - 0.004);
+      const ad = Math.atan2(-dz, -dy);
+      const knee = Math.acos(clamp((D * D - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1));
+      const b = Math.acos(clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1));
+      const o = side < 0 ? P.l : P.r;
+      o[0] = ad - b - lean; o[1] = knee;
+    }
+    if (down > 0) {
+      // The left leg (+x) straight down beside the bike.
+      P.r[0] += (-0.05 - lean - P.r[0]) * down; P.r[1] += (0.1 - P.r[1]) * down;
+    }
+    P.lean = lean; P.down = down;
   }
 
   // Visual update: wheels, lights, wipers.
@@ -409,6 +453,16 @@ export class Vehicle {
     } else {
       for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
       for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    }
+    if (this.crank && dt > 0) {
+      // Pedalling (about 5 m a turn of the cranks) while the rider pushes,
+      // still when freewheeling; stopped, a foot comes down to the road.
+      const push = this.driver && !this.dead && this.throttle > 0.05;
+      if (push) this.crank.rotation.x += Math.max(vF, 1.2) * 1.26 * dt * (this.sprint ? 1.15 : 1);
+      for (const p of this.pedals) p.rotation.x = -this.crank.rotation.x;
+      const stop = this.driver && Math.abs(vF) < 0.6 && !push ? 1 : 0;
+      this.footDown = (this.footDown || 0) + (stop - (this.footDown || 0)) * Math.min(1, dt * 5);
+      this.sprintK = (this.sprintK || 0) + ((this.sprint ? 1 : 0) - (this.sprintK || 0)) * Math.min(1, dt * 4);
     }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
@@ -482,7 +536,9 @@ export class Vehicle {
         // A two-wheeler leans into the turn, the way the forces balance
         // (tan lean = lateral acceleration / g), a little less at walking pace.
         if (this.def.bike) {
-          const want = Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          // (a bicycle left standing leans on its stand; a rider stopped
+          // tips it onto the foot put down)
+          const want = this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
           this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
         }
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;

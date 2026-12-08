@@ -697,6 +697,23 @@ export class Humanoid {
       } else {
         al = ar = 0.25; alz = 0.3; arz = -0.3; el = er = -0.2;
       }
+    } else if (state === 'pedal') {
+      // On a bicycle: legs set by the bike (Vehicle.pedalPose), the body
+      // leant over the bars, hands on the grips.
+      const P = this.pedal || { lean: 0.36, l: [-1.2, 1.2], r: [-1.2, 1.2], down: 0 }, st = this.steer || 0, lean = P.lean;
+      this.hips.position.y = 0.5; this.hips.rotation.x = lean; this.hips.rotation.y = 0; this.torso.rotation.y = 0; this.torso.rotation.x = 0;
+      this.legL.rotation.x = P.l[0]; this.kneeL.rotation.x = P.l[1];
+      this.legR.rotation.x = P.r[0]; this.kneeR.rotation.x = P.r[1];
+      this.legL.rotation.z = -0.05; this.legR.rotation.z = 0.05 + 0.22 * P.down;
+      al = -1.0 - st * 0.3; ar = -1.0 + st * 0.3; alz = 0.22; arz = -0.22; el = er = -0.4;
+      this.head.rotation.y = st * 0.3 + P.down * 0.25;
+      this.head.rotation.x = -lean * 0.8;
+      if (this.driveAim != null) {
+        const a = this.driveAim;
+        this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+        this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+        ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
+      }
     } else if (state === 'sit') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
