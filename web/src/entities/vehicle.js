@@ -459,9 +459,15 @@ export class Vehicle {
         this.chassis.position.y = Math.sin(time * 37 + this.id) * vib;
       } else {
         this.chassis.rotation.x = this.pitch;
-        this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
+        // A two-wheeler leans into the turn, the way the forces balance
+        // (tan lean = lateral acceleration / g), a little less at walking pace.
+        if (this.def.bike) {
+          const want = Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
+        }
+        this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
-        if (this.def.bike && !this.q) this.mesh.rotation.z = this.chassis.rotation.z;
+        if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
       }
     }
   }
