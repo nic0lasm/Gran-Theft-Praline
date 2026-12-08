@@ -245,6 +245,7 @@
     "topMinY": 2.7,
     "px": 0.02,
     "pxTop": 0.025,
+    "topSkirts": 1.2,
     "step": 0.06,
     "error": 0.012,
     "recess": 1.5,
