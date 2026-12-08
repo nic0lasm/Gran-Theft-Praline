@@ -222,6 +222,7 @@ export class Driver {
       if (this.mode !== 'panic' && this.mode !== 'flee') {
         let blockD = Infinity, blocker = null;
         const check = (x, z, w, obj, ext = 0) => {
+          if (obj === this.passing) return;
           const dx = x - v.x, dz = z - v.z;
           const along = dx * fx + dz * fz;
           if (along < 0 || along > 16 + ext) return;
@@ -275,6 +276,39 @@ export class Driver {
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
           }
         }
+        // Something stopped for good ahead (an abandoned or wrecked car, a
+        // driver held up, a bus at its stop): after a moment, round it on
+        // the left when the lane beside is road and clear.
+        if (blocker && blocker.halfL !== undefined && !this.passing && this.mode === 'cruise' && !v.def.bus && red === Infinity && v.speed < 1.5 && blockD < 14 && game.traffic.stuckAhead(blocker)) {
+          this.waitT = (this.waitT || 0) + dt;
+          if (this.waitT > 2.5 + (v.id % 4) * 0.6 && game.traffic.roomToPass(v, blocker, fx, fz)) {
+            this.passing = blocker; this.passT = 0; this.waitT = 0;
+            // (too close to swing out: back up a little first)
+            this.passBack = blockD - v.halfL - blocker.halfL < 4.5;
+          }
+        } else if (!this.passing) this.waitT = 0;
+        if (this.passing) {
+          const b = this.passing, bf = Math.sin(b.heading), bz = Math.cos(b.heading);
+          const dirOk = Math.abs(wrapAngle(b.heading - v.heading)) < 1.2;
+          const ax = dirOk ? bf : fx, az = dirOk ? bz : fz;
+          const along = (v.x - b.x) * ax + (v.z - b.z) * az;
+          this.passT += dt;
+          if (along > b.halfL + v.halfL + 2.5 || this.passT > 14 || b.removed) { this.passing = null; }
+          else {
+            // Aim a little ahead along the stopped car's flank, 2.7 m to its left.
+            const lat = (v.x - b.x) * az - (v.z - b.z) * ax;
+            const ahead = along + (lat < 2.4 ? 4 : 7);
+            const tx = b.x + ax * ahead + az * 3, tz = b.z + az * ahead - ax * 3;
+            desired = Math.atan2(tx - v.x, tz - v.z);
+            target = Math.min(this.cruise, lat < 2.4 ? 3 : 6);
+            // (backing up straight first, angling out, until there is room)
+            if (this.passBack) {
+              if (-along - b.halfL - v.halfL > 4.2 || this.passT > 3) this.passBack = false;
+              else this.reverseT = Math.max(this.reverseT, 0.05);
+            }
+            blocker = null;
+          }
+        }
         // Nose against a kerb or a wall with nothing else holding it (a
         // turn missed into a one-way street's mouth): see below.
         walled = free < 4 && red === Infinity && !blocker && !(this.dwellT > 0);
@@ -305,7 +339,7 @@ export class Driver {
     // Stuck: reverse a moment.
     if (this.reverseT > 0) {
       this.reverseT -= dt;
-      throttle = -1; steer = -steer;
+      throttle = this.passBack ? (vF < -2 ? 0.2 : -0.6) : -1; steer = -steer;
     } else if (target > 2) {
       // No progress for a while (wall, tree, parked car): back up.
       this.stuckT += dt;
@@ -564,6 +598,44 @@ export class TrafficSystem {
     const dx = v.x - cam.x, dz = v.z - cam.z;
     if (-Math.sin(g.cam.yaw) * dx - Math.cos(g.cam.yaw) * dz < 0.35 * Math.hypot(dx, dz)) return false;
     return g.grid.lineOfSight(cam.x, cam.z, v.x, v.z);
+  }
+
+  // Is the car ahead stopped for good (not just queueing in traffic)?
+  stuckAhead(b) {
+    if (b.dead || !b.driver) return true;
+    const ai = b.ai;
+    if (!ai) return b.driver !== 'player';
+    if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed') return true;
+    if (ai.mode === 'stop' && !(ai.departT > 0)) return true;
+    return ai.dwellT > 0;
+  }
+
+  // A clear road lane on the left of the stopped car, from here to past it.
+  roomToPass(v, b, fx, fz) {
+    const game = this.game, grid = game.grid;
+    const lx = fz, lz = -fx;
+    const span = (b.x - v.x) * fx + (b.z - v.z) * fz + b.halfL + v.halfL + 4;
+    for (let a = 0; a <= span; a += 2) {
+      for (const off of [2.2, 3.4]) {
+        const x = v.x + fx * a + lx * off, z = v.z + fz * a + lz * off;
+        if (grid.type(x, z) !== T.ROAD) return false;
+      }
+    }
+    for (const o of game.vehicles) {
+      if (o === v || o === b || o.isBoat) continue;
+      const dx = o.x - v.x, dz = o.z - v.z;
+      if (Math.abs(dx) > 50 || Math.abs(dz) > 50) continue;
+      const al = dx * fx + dz * fz, lat = dx * lx + dz * lz;
+      if (lat < 0.8 || lat > 4.8) continue;
+      // (oncoming traffic further off counts too)
+      const oncoming = Math.sin(o.heading) * fx + Math.cos(o.heading) * fz < -0.5;
+      if (al > -6 && al < span + (oncoming ? 25 + o.speed * 2 : 4)) return false;
+    }
+    if (!game.player.vehicle) {
+      const dx = game.player.x - v.x, dz = game.player.z - v.z, al = dx * fx + dz * fz, lat = dx * lx + dz * lz;
+      if (lat > 0.5 && lat < 4.8 && al > -2 && al < span) return false;
+    }
+    return true;
   }
 
   // The player points a gun at a driver: a slow car stops and its driver
