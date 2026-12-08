@@ -130,6 +130,7 @@ export class Vehicle {
 
   // controls: {throttle -1..1, steer -1..1, handbrake bool}
   physics(dt, controls, grid) {
+    if (this.dyn && this.dyn.prop) return 0; // (a parked scooter lying loose)
     if (this.dyn) {
       // Driven by the physics engine (carDynamics.js): the controls wait
       // for its next step, the blows it measured come back.
@@ -281,7 +282,39 @@ export class Vehicle {
   setFlat(on) {
     this.flat = !!on;
     this.flatPull = on ? (Math.random() < 0.5 ? -0.25 : 0.25) : 0;
+    this.flatW = on ? [true, true, true, true] : null;
     for (const w of this.wheels || []) w.scale.set(1, on ? 0.72 : 1, on ? 0.72 : 1);
+  }
+
+  // One tyre shot out: the car pulls to that side and that wheel slides.
+  burstTyre(i) {
+    if (this.def.bike || !this.wheels[i] || (this.flatW && this.flatW[i])) return false;
+    this.flatW = this.flatW || [false, false, false, false];
+    this.flatW[i] = true;
+    this.wheels[i].scale.set(1, 0.78, 0.78);
+    // (the rim sits lower: pull towards the burst side)
+    this.flatPull = (this.flatPull || 0) + (i % 2 ? -0.12 : 0.12);
+    if (this.flatW.every(Boolean)) this.flat = true;
+    return true;
+  }
+
+  crackGlass() {
+    if (!this.glassMesh || this.glassBroken) return;
+    this.glassBroken = true;
+    this.glassMesh.material = CAR_MAT.glassBroken;
+    this.cracked = true;
+  }
+
+  // Which tyre (0-3) a world point is on, or -1.
+  tyreAt(px, py, pz) {
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const dx = px - this.x, dz = pz - this.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c, ly = py - (this.y || 0);
+    for (let i = 0; i < this.wheels.length; i++) {
+      const h = this.wheels[i].parent.position;
+      if (Math.hypot(lx - h.x, lz - h.z, ly - this.wheelR) < this.wheelR + 0.14 && Math.abs(lx) > this.halfW - 0.45) return i;
+    }
+    return -1;
   }
 
   explode() {
@@ -313,7 +346,7 @@ export class Vehicle {
   // Visual update: wheels, lights, wipers.
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
-    const dyn = this.dyn;
+    const dyn = this.dyn && this.dyn.wheels ? this.dyn : null;
     if (dyn) {
       // Wheels on their springs, turning as the engine turns them (a
       // spinning or locked wheel shows it).
@@ -321,7 +354,7 @@ export class Vehicle {
         const o = dyn.wheels[i], s = this.wheels[i];
         if (!o) continue;
         s.rotation.x = o.rot;
-        s.parent.position.y = dyn.attach - o.len;
+        s.parent.position.y = dyn.attach - o.len - (this.flatW && this.flatW[i] ? this.wheelR * 0.22 : 0);
         if (i < 2) s.parent.rotation.y = o.steer;
       }
     } else {
@@ -381,7 +414,7 @@ export class Vehicle {
         this.chassis.rotation.x = this.pitch;
         this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
-        if (this.def.bike) this.mesh.rotation.z = this.chassis.rotation.z;
+        if (this.def.bike && !this.q) this.mesh.rotation.z = this.chassis.rotation.z;
       }
     }
   }

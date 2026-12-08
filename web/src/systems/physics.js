@@ -267,7 +267,7 @@ export class BodyWorld {
       this.broken = true;
       this.ready = false;
       for (const u of [...this.users]) { u.rag = null; u.asleep = u.posed = true; }
-      if (this.dyn) for (const v of this.dyn.cars.keys()) { v.dyn = null; v.q = null; v.y = 0; v.chassis.position.set(0, 0, 0); v.sync(); }
+      if (this.dyn) for (const v of [...this.dyn.cars.keys(), ...this.dyn.props.keys()]) { v.dyn = null; v.q = null; v.y = 0; v.chassis.position.set(0, 0, 0); v.sync(); }
       this.users.clear();
       console.error('Physique désactivée :', e && e.message ? e.message : e);
     }
@@ -280,8 +280,8 @@ export class BodyWorld {
     }
     this.clock += dt;
     const dyn = this.dyn, pv = this.game.player.vehicle;
-    if ((this.manageT -= dt) <= 0 || (pv && !pv.dyn && !pv.isBoat && !pv.def.bike)) { this.manageT = 0.25; dyn.manage(); }
-    if (!this.users.size && !dyn.cars.size) {
+    if ((this.manageT -= dt) <= 0 || (pv && !pv.isBoat && (pv.def.bike ? pv.dyn : !pv.dyn))) { this.manageT = 0.25; dyn.manage(); }
+    if (!this.users.size && !dyn.cars.size && !dyn.props.size) {
       if (this.cars.size) for (const v of [...this.cars.keys()]) this.dropCar(v);
       // Nobody falling: the walls built round the last ones go too (they
       // would pile up over the city otherwise).

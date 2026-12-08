@@ -138,6 +138,16 @@ export class WeaponSystem {
       const v = hit.target;
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
+      // Tyres burst under fire, windows star, and the body takes the blow.
+      if (!v.isBoat) {
+        const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
+        if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
+        else if (v.crackGlass && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.5) v.crackGlass();
+        if (v.dyn && dir && g.bodies.dyn) {
+          const k = Math.min(400, dmg * 6);
+          g.bodies.dyn.push(v, dir.x * k, dir.y * k, dir.z * k, hit.point.x, hit.point.y, hit.point.z);
+        }
+      }
       if (from === 'player') {
         if (v.police) g.police.crime(3, v.x, v.z, 'cop');
         else if (v.driver && !v.driver.dead) {

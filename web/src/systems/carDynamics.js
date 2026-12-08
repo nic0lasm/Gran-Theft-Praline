@@ -30,7 +30,7 @@ export class CarDynamics {
   constructor(world) {
     this.world = world;
     this.cars = new Map(); // vehicle → record
-    this.manageT = 0;
+    this.props = new Map(); // parked scooter → record (a body without wheels)
   }
 
   get game() { return this.world.game; }
@@ -50,6 +50,50 @@ export class CarDynamics {
     for (let i = 0; i < want.length && keep.size < MAX_CARS; i++) keep.add(want[i].v);
     for (const v of [...this.cars.keys()]) if (!keep.has(v) || v.removed || !g.vehicles.includes(v)) this.demote(v);
     for (const v of keep) if (!this.cars.has(v)) this.promote(v);
+    // Parked scooters nearby: loose bodies on their stand, knocked over by
+    // a car, a blast or a falling body. Ridden ones go back to the game.
+    const near = new Set();
+    for (const v of g.vehicles) {
+      if (!v.def.bike || v.removed || v.driver || v === mine || v.isBoat) continue;
+      const d = Math.hypot(v.x - pl.x, v.z - pl.z);
+      if (d < (this.props.has(v) ? 45 : 35)) near.add(v);
+    }
+    for (const v of [...this.props.keys()]) if (!near.has(v) || !g.vehicles.includes(v)) this.dropProp(v);
+    for (const v of near) if (!this.props.has(v) && this.props.size < 60) this.addProp(v);
+  }
+
+  addProp(v) {
+    const Jl = J(), w = this.world;
+    const hh = v.heading / 2;
+    const at = new Jl.RVec3(v.x, 0.01, v.z), rot = new Jl.Quat(0, Math.sin(hh), 0, Math.cos(hh));
+    const bs = new Jl.BodyCreationSettings(carShape(v, true), at, rot, Jl.EMotionType_Dynamic, L_MOVING);
+    bs.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
+    bs.mMassPropertiesOverride.mMass = 115;
+    bs.mFriction = 0.7;
+    bs.mRestitution = 0.1;
+    bs.mAngularDamping = 0.3;
+    const body = w.bi.CreateBody(bs);
+    Jl.destroy(bs); Jl.destroy(at); Jl.destroy(rot);
+    if (!body || !Jl.getPointer(body)) return;
+    const id = new Jl.BodyID(body.GetID().GetIndexAndSequenceNumber());
+    w.bi.AddBody(id, Jl.EActivation_DontActivate);
+    const q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading);
+    const rec = { prop: true, body, id, mass: 115, q, prevQ: q.clone(), cur: new THREE.Vector3(v.x, 0, v.z), prev: new THREE.Vector3(v.x, 0, v.z), vel: new THREE.Vector3(), seen: { x: v.x, z: v.z, h: v.heading, vx: 0, vz: 0 } };
+    this.props.set(v, rec);
+    v.dyn = rec; v.q = q.clone(); v.y = 0;
+  }
+
+  dropProp(v) {
+    const rec = this.props.get(v);
+    if (!rec) return;
+    const w = this.world;
+    w.bi.RemoveBody(rec.id);
+    w.bi.DestroyBody(rec.id);
+    J().destroy(rec.id);
+    this.props.delete(v);
+    v.dyn = null; v.q = null; v.y = 0;
+    v.vx = v.vz = 0;
+    v.sync();
   }
 
   promote(v) {
@@ -175,11 +219,12 @@ export class CarDynamics {
     if (v.vx || v.vz) { w.tmpV.Set(v.vx, 0, v.vz); w.bi.SetLinearVelocity(id, w.tmpV); }
     this.cars.set(v, rec);
     v.dyn = rec;
-    v.q = rec.q;
+    v.q = rec.q.clone(); // (the shown pose: between the last two steps)
     v.y = v.y || 0;
   }
 
   demote(v) {
+    if (this.props.has(v)) { this.dropProp(v); return; }
     const rec = this.cars.get(v);
     if (!rec) return;
     const Jl = J(), w = this.world;
@@ -253,12 +298,14 @@ export class CarDynamics {
     const cb = new Jl.WheeledVehicleControllerCallbacksJS();
     cb.OnTireMaxImpulseCallback = (wi, res, susp, lonF, latF, lonS) => {
       res = Jl.wrapPointer(res, Jl.TireMaxImpulseCallbackResult);
-      let lat = latF;
-      if (wi >= 2) {
+      let lat = latF, lon = lonF;
+      if (wi >= 2 && r.cyl) {
         if (r.hb) lat *= 0.5;
         else if (lonS > 0.2) lat *= Math.max(0.6, 1 - (lonS - 0.2) * 0.5);
       }
-      res.mLongitudinalImpulse = lonF * susp;
+      // A flat tyre: the rim on the road.
+      if (r.flatW && r.flatW[wi]) { lat *= 0.45; lon *= 0.55; }
+      res.mLongitudinalImpulse = lon * susp;
       res.mLateralImpulse = lat * susp;
     };
     cb.SetWheeledVehicleController(r.ctl);
@@ -289,12 +336,33 @@ export class CarDynamics {
     if (brake && speed > 3) for (const o of r.wheels) if (o.contact && Math.abs(o.av) * v.wheelR < 0.75 * speed) lock++;
     r.abs = Math.max(0.35, Math.min(1, r.abs + (lock ? -0.2 : 0.1) * n));
     if (brake && !hb) brake *= r.abs;
-    if (v.flat) brake = Math.max(brake, 0.08);
+    if (!v.flatW) r.flatW = null;
+    else {
+      // Flat tyres: callbacks on this car's tyres, drag, a pull.
+      r.flatW = v.flatW;
+      this.tyres(r);
+      brake = Math.max(brake, v.flat ? 0.08 : 0.03);
+    }
     // Steering eases in, and its range narrows with speed (a keyboard is all
     // or nothing; at 100 km/h full lock would spin any car).
-    const target = -c.steer * (1 - 0.55 * Math.min(1, speed / 38)) * (hb ? 1.15 : 1);
+    let target = -c.steer * (1 - 0.55 * Math.min(1, speed / 38)) * (hb ? 1.15 : 1);
+    // (a burst tyre pulls the car towards its side)
+    if (v.flatW && v.flatPull) target -= v.flatPull * 0.7 * Math.min(1, speed / 8);
     r.steer += (target - r.steer) * Math.min(1, STEP * n * (Math.abs(target) > Math.abs(r.steer) ? 7 : 11));
-    if (v.flat) r.steer += (v.flatPull || 0) * 0.25;
+    if (v.flatW && speed > 0.5) {
+      // The rim drags on the road where the tyre burst: the car slows and
+      // pulls to that side.
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+      const sgn = vF >= 0 ? 1 : -1;
+      for (let i = 0; i < 4; i++) {
+        if (!v.flatW[i]) continue;
+        const h = v.wheels[i].parent.position;
+        const F = 0.3 * r.mass * 9.81 / 4 * Math.min(1, speed / 3);
+        w.tmpV.Set(-fx * F * sgn, 0, -fz * F * sgn);
+        w.tmpR.Set(v.x + fx * h.z + sx * h.x, 0.3, v.z + fz * h.z + sz * h.x);
+        bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
+      }
+    }
     r.ctl.SetDriverInput(fwd, Math.max(-1, Math.min(1, r.steer)), brake, hb);
     if (fwd || brake || Math.abs(r.steer) > 0.01 || speed > 0.05) bi.ActivateBody(r.id);
     // A sliding car straightens up by itself unless the handbrake holds
@@ -321,6 +389,15 @@ export class CarDynamics {
   // impacts, wheels.
   post(n) {
     const Jl = J();
+    for (const [v, r] of this.props) {
+      if (!r.body.IsActive()) continue;
+      const p = r.body.GetPosition(), q = r.body.GetRotation(), lv = r.body.GetLinearVelocity();
+      r.prev.copy(r.cur); r.prevQ.copy(r.q);
+      r.cur.set(p.GetX(), p.GetY(), p.GetZ());
+      r.q.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+      r.vel.set(lv.GetX(), lv.GetY(), lv.GetZ());
+      r.moved = 2;
+    }
     for (const [v, r] of this.cars) {
       const b = r.body;
       const p = b.GetPosition();
@@ -353,6 +430,16 @@ export class CarDynamics {
 
   // Interpolated pose for this frame (alpha: how far into the next step).
   apply(alpha, n) {
+    for (const [v, r] of this.props) {
+      if (!r.moved) continue;
+      if (n > 0) r.moved--;
+      v.x = r.cur.x; v.y = r.cur.y; v.z = r.cur.z;
+      v.q.copy(r.q);
+      _v.set(0, 0, 1).applyQuaternion(r.q);
+      v.heading = Math.atan2(_v.x, _v.z);
+      v.vx = r.vel.x; v.vz = r.vel.z;
+      r.seen.x = v.x; r.seen.z = v.z; r.seen.h = v.heading; r.seen.vx = v.vx; r.seen.vz = v.vz;
+    }
     for (const [v, r] of this.cars) {
       const k = n > 0 ? (1 - alpha) / n : 0;
       _v.copy(r.cur).lerp(r.prev, k);
@@ -397,7 +484,7 @@ export class CarDynamics {
 
   // Impulse on a simulated car (blasts): (ix, iy, iz) in N·s at a world point.
   push(v, ix, iy, iz, px, py, pz) {
-    const r = this.cars.get(v);
+    const r = this.cars.get(v) || this.props.get(v);
     if (!r) return false;
     const w = this.world;
     w.tmpV.Set(ix, iy, iz);
@@ -431,5 +518,8 @@ export class CarDynamics {
     }
   }
 
-  clear() { for (const v of [...this.cars.keys()]) this.demote(v); }
+  clear() {
+    for (const v of [...this.cars.keys()]) this.demote(v);
+    for (const v of [...this.props.keys()]) this.dropProp(v);
+  }
 }
