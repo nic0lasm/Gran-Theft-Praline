@@ -736,6 +736,7 @@ export class Vehicle {
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
+    if (h.carry && h.carry.length && !h.carryHidden && !this.def.bike) h.hideCarry(true);
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
     h.grip = null;
     // (on two wheels, a helmet: the law here)

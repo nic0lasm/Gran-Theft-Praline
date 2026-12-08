@@ -392,6 +392,7 @@ export class Ped {
       this.sync();
       return;
     }
+    if (this.h.carryHidden) this.h.hideCarry(false);
     const g = this.game;
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();

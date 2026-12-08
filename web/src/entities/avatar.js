@@ -195,6 +195,9 @@ function buildTemplate(name, gltf) {
   const hand = byName.Bip01_R_Hand;
   const handIndex = hand ? index.get(hand) : -1;
   const handQ = hand ? info[handIndex].align.clone().multiply(info[handIndex].rest).invert() : null;
+  const handL = byName.Bip01_L_Hand;
+  const handLIndex = handL ? index.get(handL) : -1;
+  const handLQ = handL ? info[handLIndex].align.clone().multiply(info[handLIndex].rest).invert() : null;
   // A frame at the middle of the skull, axes as the character's (a helmet).
   const headB = byName.Bip01_Head, headIdx = headB ? index.get(headB) : -1;
   let headQ = null, headOff = null;
@@ -250,7 +253,7 @@ function buildTemplate(name, gltf) {
   const tpl = {
     name, scene, flip, mirror, info, masks, legIK, armIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
-    handIndex, handQ, headIdx, headQ, headOff, backF, hipF, boneScale: rootParentM.getMaxScaleOnAxis(),
+    handIndex, handQ, handLIndex, handLQ, headIdx, headQ, headOff, backF, hipF, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
   container.remove(scene);
   scene.traverse((o) => {
@@ -372,6 +375,14 @@ export class AvatarRig {
       this.holder.scale.setScalar(s);
       bones[tpl.handIndex].add(this.holder);
     }
+    if (tpl.handLIndex >= 0) {
+      const s = 1 / (k * tpl.boneScale);
+      this.leftHolder = new THREE.Group();
+      this.leftHolder.quaternion.copy(tpl.handLQ);
+      this.leftHolder.position.set(0, 0.28 * s, 0).applyQuaternion(tpl.handLQ);
+      this.leftHolder.scale.setScalar(s);
+      bones[tpl.handLIndex].add(this.leftHolder);
+    }
     if (tpl.headIdx >= 0) {
       const s = 1 / (k * tpl.boneScale);
       this.headHolder = new THREE.Group();
@@ -419,6 +430,18 @@ export class AvatarRig {
     if (h.mask) {
       const hm = on && this.headHolder ? this.headHolder : h.head;
       if (h.mask.parent !== hm) { hm.add(h.mask); h.mask.position.set(0, hm === h.head ? 0.085 : -0.012, hm === h.head ? 0.01 : 0); }
+    }
+    // Bags: on the avatar's back, chest or left hand, or back on the rig.
+    for (const c of h.carry || []) {
+      const to4 = on ? (c.slot === 'handL' ? this.leftHolder : this.backHolder) : c.rigParent;
+      const m = c.mesh;
+      if (!to4) { if (m.parent) m.parent.remove(m); continue; }
+      if (m.parent !== to4) {
+        to4.add(m);
+        const P = on ? c.at.av : c.at.rig;
+        m.position.set(P[0] * (on && this.tpl.mirror ? -1 : 1), P[1], P[2]);
+      }
+      m.visible = !h.carryHidden;
     }
     // (rig: on the torso and hips; avatar: on its back and right hip)
     if (h.slung) {
