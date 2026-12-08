@@ -324,6 +324,12 @@ export class PoliceSystem {
       c.speed = 3.2; c.anim = 'run';
       c.heading = dampAngle(c.heading, c.steerFree(face, true, 2), 6, dt);
       if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+    } else if (c.suppT > 0.7 && !c.swat && !held && !pl.vehicle) {
+      // Pinned by the player's fire in the open: down on one knee where he
+      // stands, until the shots stop cracking past.
+      c.speed = 0; c.anim = 'cover';
+      c.heading = dampAngle(c.heading, face, 8, dt);
+      c.shootCd = Math.max(c.shootCd, 0.3);
     } else if (d > want) {
       // (after someone running away on foot: flat out, not a jog)
       const runner = !pl.vehicle && pl.speed > 2.6 && !shoot && !held;
@@ -337,6 +343,8 @@ export class PoliceSystem {
       c.speed = 0;
       c.heading = dampAngle(c.heading, face, 10, dt);
       c.anim = shoot || held ? 'aim' : 'idle';
+      // Pinned by the player's fire: a crouch, head down, no shot.
+      if (shoot && c.suppT > 0.7 && !c.swat) { c.anim = 'cover'; c.shootCd = Math.max(c.shootCd, 0.3); }
     }
     if (shoot) {
       c.shootCd -= dt;

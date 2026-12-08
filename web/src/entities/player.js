@@ -779,6 +779,7 @@ export class Player {
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // Left alone for a while, the body recovers, up to half its health.
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);

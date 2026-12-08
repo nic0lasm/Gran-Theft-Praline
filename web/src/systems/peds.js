@@ -386,6 +386,7 @@ export class Ped {
   }
 
   update(dt) {
+    if (this.suppT > 0) this.suppT -= dt;
     if (this.inVehicle) {
       this.x = this.inVehicle.x; this.z = this.inVehicle.z;
       this.sync();

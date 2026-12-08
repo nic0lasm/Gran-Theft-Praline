@@ -356,6 +356,8 @@ export class CoverSystem {
     // Duck 1.2-2.4 s, then up for 1-1.6 s.
     p.coverPhase -= dt;
     if (p.coverPhase <= 0) { p.coverUp = !p.coverUp; p.coverPhase = p.coverUp ? 1 + (p.id % 5) * 0.15 : 1.2 + (p.id % 7) * 0.18; }
+    // (bullets cracking past: back down at once, and stay there a while)
+    if (p.suppT > 0.6 && p.coverUp) { p.coverUp = false; p.coverPhase = Math.max(p.coverPhase, p.suppT); }
     p.crouch = !p.coverUp;
     if (p.coverUp) { p.anim = 'aim'; p.heading = dampAngle(p.heading, Math.atan2(tx - p.x, tz - p.z), 12, dt); return 'shoot'; }
     p.anim = 'cover';
