@@ -404,7 +404,15 @@ export class Ped {
         (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
-    this.h.animate(dt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    // Far from the camera the simple body is posed at 30 or 20 Hz (its
+    // limbs are a few pixels; the root still moves every frame).
+    const cam = g.camera.position, cd2 = (this.x - cam.x) ** 2 + (this.z - cam.z) ** 2;
+    const every = this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
+    this.animAcc = (this.animAcc || 0) + dt;
+    if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
+    const adt = this.animAcc;
+    this.animN = 0; this.animAcc = 0;
+    this.h.animate(adt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);
@@ -412,7 +420,7 @@ export class Ped {
     if (dp < 7 && CALM.has(this.state) && this.state !== 'sit' || (this.state === 'sit' && dp < 5)) {
       look = clamp(wrapAngle(Math.atan2(pl.x - this.x, pl.z - this.z) - this.heading), -1.1, 1.1);
     }
-    this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, dt * 4);
+    this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, adt * 4);
     this.h.head.rotation.y += this.lookY;
     this.h.lookY = this.lookY; // the avatar turns its head too (motion capture modes)
     this.sync();

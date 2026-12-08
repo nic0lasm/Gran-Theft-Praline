@@ -86,6 +86,7 @@ class Foam {
     this.items = [];
     this.next = 0;
     for (let i = 0; i < n; i++) this.items.push({ life: 0 });
+    this.dirty = true;
     this.mesh.count = n;
     scene.add(this.mesh);
   }
@@ -93,6 +94,7 @@ class Foam {
   emit(x, z, o) {
     const it = this.items[this.next];
     this.next = (this.next + 1) % this.n;
+    this.dirty = true; it.zero = false;
     it.x = x; it.z = z; it.vx = o.vx || 0; it.vz = o.vz || 0;
     it.s0 = o.size || 1; it.grow = o.grow ?? 0.6; it.life = it.max = o.life || 4;
     it.a0 = o.alpha ?? 0.7; it.rot = rand() * Math.PI * 2; it.src = o.src || null; it.wake = !!o.wake; it.str = o.str || 1;
@@ -101,9 +103,17 @@ class Foam {
 
   update(dt, light) {
     const m = this.mesh, col = m.instanceColor.array;
+    this.mat.color.setScalar(light);
+    // Most of the time nothing floats: skip the loop and the buffer uploads.
+    if (!this.dirty) return;
+    let live = 0;
     for (let i = 0; i < this.n; i++) {
       const it = this.items[i];
-      if (it.life <= 0) { col[i * 3] = 0; _s.set(0, 0, 0); m.setMatrixAt(i, _m.makeScale(0, 0, 0)); continue; }
+      if (it.life <= 0) {
+        if (!it.zero) { it.zero = true; col[i * 3] = 0; m.setMatrixAt(i, _m.makeScale(0, 0, 0)); }
+        continue;
+      }
+      live++;
       it.life -= dt;
       const age = it.max - it.life, k = Math.max(0, it.life / it.max);
       it.x += it.vx * dt; it.z += it.vz * dt;
@@ -115,7 +125,7 @@ class Foam {
     }
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;
-    this.mat.color.setScalar(light);
+    this.dirty = live > 0;
   }
 }
 
@@ -1001,7 +1011,11 @@ export class RiverSystem {
           b.pitch = (this.wave(b.x, b.z + b.halfL) - this.wave(b.x, b.z - b.halfL)) / b.def.len;
           b.roll = Math.sin(g.time * 0.9 + b.z) * 0.02;
           b.sync();
-        } else this.updateAI(b, dt);
+        } else if (dp > 320 && b.ai && b.ai.kind !== 'police') {
+          // Far boats: steered ten times a second, which nobody can see.
+          b.farT = (b.farT || 0) + dt;
+          if (b.farT >= 0.1) { this.updateAI(b, b.farT); b.farT = 0; }
+        } else { b.farT = 0; this.updateAI(b, dt); }
       }
       // Crew on board.
       if (b.crewH) b.crewH.forEach((h, k) => { if (dp < 220) b.seat(h, k + (b.driver === 'player' ? 1 : 0), dt); else h.root.visible = false; });
