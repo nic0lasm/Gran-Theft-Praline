@@ -53,7 +53,7 @@ export function buildSteps(scene) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeBoundingSphere();
-  const m = new THREE.MeshStandardMaterial({ color: 0xa39d92, roughness: 0.88, vertexColors: true });
+  const m = new THREE.MeshStandardMaterial({ color: 0xb8b3a9, roughness: 0.86, vertexColors: true });
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'steps';
   mesh.castShadow = mesh.receiveShadow = true;
