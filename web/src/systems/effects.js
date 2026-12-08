@@ -6,6 +6,7 @@ import { rand } from '../util.js';
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 const _ember = new THREE.Color(0x7a2a08);
+const _q2 = new THREE.Quaternion(), _fwd = new THREE.Vector3(0, 0, 1);
 
 // Soft round sprite textures: a glow for flames, a lumpy puff for smoke.
 function softTexture(puff) {
@@ -119,6 +120,61 @@ export class Effects {
 
   blood(pos) { this.sparks(pos, 0x8a1010, 5); }
 
+  // Bullet holes on walls and the ground: one instanced mesh, the oldest
+  // hole reused once there are too many.
+  hole(pos, n) {
+    if (!this.holes) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const x = c.getContext('2d');
+      const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(10,9,8,1)'); gr.addColorStop(0.35, 'rgba(25,22,20,0.95)');
+      gr.addColorStop(0.6, 'rgba(70,64,58,0.5)'); gr.addColorStop(1, 'rgba(90,84,78,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.11, 0.11), mat, 300);
+      this.holes.count = 0;
+      this.holes.frustumCulled = false;
+      this.holes.renderOrder = 2;
+      this.holeN = 0;
+      this.scene.add(this.holes);
+    }
+    const H = this.holes, i = this.holeN % 300;
+    this.holeN++;
+    _p.copy(pos).addScaledVector(n, 0.012);
+    _q.setFromUnitVectors(_fwd, n);
+    _q2.setFromAxisAngle(_fwd, rand() * 6.28);
+    _q.multiply(_q2);
+    _s.setScalar(rand.range(0.7, 1.3));
+    H.setMatrixAt(i, _m.compose(_p, _q, _s));
+    H.count = Math.min(300, this.holeN);
+    H.instanceMatrix.needsUpdate = true;
+    // (a puff of dust off the wall)
+    this.smoke(pos.clone().addScaledVector(n, 0.15), 0.75, 0.25);
+  }
+
+  // A spent case thrown out of the gun to the right, bouncing once.
+  shell(pos, rx, rz) {
+    if (!this.shellGeo) {
+      this.shellGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.024, 6);
+      this.shellMat = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.9, roughness: 0.35 });
+    }
+    const m = new THREE.Mesh(this.shellGeo, this.shellMat);
+    m.userData.shared = true;
+    m.position.copy(pos);
+    const v = new THREE.Vector3(rx * rand.range(1.4, 2.4), rand.range(1.6, 2.6), rz * rand.range(1.4, 2.4));
+    const spin = new THREE.Vector3(rand.range(-20, 20), rand.range(-20, 20), rand.range(-20, 20));
+    const floor = Math.max(0, pos.y - 1.7);
+    this.add(m, 1.4, (it, k, dt) => {
+      v.y -= 9.8 * dt;
+      m.position.addScaledVector(v, dt);
+      if (m.position.y < floor + 0.01 && v.y < 0) { m.position.y = floor + 0.01; v.y *= -0.35; v.x *= 0.5; v.z *= 0.5; spin.multiplyScalar(0.5); }
+      m.rotation.x += spin.x * dt; m.rotation.y += spin.y * dt; m.rotation.z += spin.z * dt;
+    });
+  }
+
   smoke(pos, dark = 0.4, size = 1) {
     const m = this.sprite(new THREE.Color(dark, dark, dark), 0.6, false, true), mat = m.material;
     m.position.copy(pos);
@@ -174,8 +230,10 @@ export class Effects {
       it.life -= dt;
       if (it.life <= 0) {
         this.scene.remove(it.obj);
-        if (it.obj.geometry && !it.obj.isSprite && it.obj.geometry !== this.puffGeo && it.obj.geometry !== this.sparkGeo) it.obj.geometry.dispose();
-        if (it.obj.material) it.obj.material.dispose();
+        if (!it.obj.userData.shared) {
+          if (it.obj.geometry && !it.obj.isSprite && it.obj.geometry !== this.puffGeo && it.obj.geometry !== this.sparkGeo) it.obj.geometry.dispose();
+          if (it.obj.material) it.obj.material.dispose();
+        }
         this.items.splice(i, 1);
         continue;
       }

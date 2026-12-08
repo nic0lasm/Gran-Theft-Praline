@@ -7,11 +7,12 @@ import { GetUp } from './getup.js';
 import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
+import { rageBrain } from './roadRage.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'watch', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+export const CALM = new Set(['wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -133,7 +134,12 @@ export class Ped {
     if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
     if (this.health <= 0) this.die(from);
     else if (this.brain) this.hurtBy = from;
-    else if (!this.cop) {
+    else if (!this.cop && kind === 'assault' && from === 'player' && g.player.weapon === 'fists' && !this.persistent && this.health > 25 && rand() < 0.35) {
+      // Punched by an unarmed man: some hit back.
+      this.releaseActivity();
+      this.brain = rageBrain; this.rageT = 0; this.rageCd = 0.9;
+      if (g.speech) g.speech.say(this, 'rage', { cd: 3, force: true });
+    } else if (!this.cop) {
       this.state = 'flee';
       this.threat = { x: g.player.x, z: g.player.z };
       this.timer = 12;
@@ -266,7 +272,7 @@ export class Ped {
     if ((this.dead || this.fly) && (this.bench || this.partner)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
-      for (const v of g.vehicles) {
+      for (const v of g.peds.fast || g.vehicles) {
         if (v.speed < (this.dead ? 6 : 3.5)) continue;
         // A physical body is made just before the bumper arrives, so the car
         // itself throws it (onto the bonnet); the old body waits for contact.
@@ -283,6 +289,7 @@ export class Ped {
         g.audio.punch();
         g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
         if (!this.dead) this.damage(sp * 9, fromPlayer ? 'player' : null, 'runover');
+        g.peds.spectate(this.x, this.z, 30, 2);
         v.vx *= 0.9; v.vz *= 0.9;
         v.bump = Math.min(1, sp * 0.03);
         break;
@@ -652,6 +659,13 @@ export class Ped {
         if (this.timer <= 0) { this.state = 'wander'; this.timer = 4; }
         break;
       }
+      case 'duck': {
+        // Down on their heels, hands over the head, until it seems to stop.
+        this.speed = 0;
+        this.anim = 'crouch';
+        if (this.timer <= 0) { this.state = 'flee'; this.timer = rand.range(6, 10); }
+        break;
+      }
       case 'phone': {
         // Calling the police after witnessing a crime.
         this.speed = 0;
@@ -685,6 +699,15 @@ export class Ped {
         this.speed = 0;
         this.anim = 'idle';
         if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(2, 5); }
+        break;
+      }
+      case 'film': {
+        // Phone up, filming what just happened.
+        this.speed = 0;
+        this.anim = 'photo';
+        const F = this.filmAt;
+        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
         break;
       }
       case 'board': {
@@ -912,6 +935,27 @@ export class PedSystem {
   }
 
   // Witnesses: civilians who see a crime call the police after a delay.
+  // Something to see (a crash, a wreck burning, someone run over): a few
+  // people nearby stop and film it on their phone.
+  spectate(x, z, r = 35, n = 3, minD = 6) {
+    const g = this.game;
+    if ((this.specT || 0) > g.time) return;
+    this.specT = g.time + 1.5;
+    let took = 0;
+    for (const p of this.list) {
+      if (took >= n) break;
+      if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone') continue;
+      const d = dist(p.x, p.z, x, z);
+      if (d > r || d < minD || rand() < 0.35) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, x, z)) continue;
+      p.releaseActivity();
+      p.state = 'film'; p.filmAt = { x, z }; p.timer = rand.range(6, 14);
+      if (took === 0 && g.speech) g.speech.say(p, 'film', { cd: 5, gap: 0.3 });
+      took++;
+    }
+  }
+
   witness(severity, x, z) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
@@ -925,6 +969,8 @@ export class PedSystem {
         p.releaseActivity();
         if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);
+        // Caught close to it: some drop and cover their head before running.
+        if (d < 9 && rand() < 0.45) { p.state = 'duck'; p.timer = rand.range(2.5, 5); }
         if (d < 15 && rand() < 0.35 && this.game.speech) this.game.speech.say(p, 'panic', { cd: 6, gap: 0.3 });
       }
       if (d < best && p.state !== 'hands') { best = d; caller = p; }
@@ -1034,6 +1080,11 @@ export class PedSystem {
     // crowd is not spent on people far behind or frozen out of reach.
     const cam = g.camera.position, cfx = -Math.sin(g.cam.yaw), cfz = -Math.cos(g.cam.yaw);
     let los = 4;
+    // The vehicles fast enough to knock someone over, once for everybody
+    // (most of the city's are parked).
+    const fast = this.fast || (this.fast = []);
+    fast.length = 0;
+    for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }

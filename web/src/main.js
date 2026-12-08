@@ -2,10 +2,14 @@ import './style.css';
 // (first: it patches three's shader chunks before any material is built)
 import './world/relief.js';
 import { Game } from './game.js';
+import { installMatrixUpdate } from './render/matrices.js';
+
+installMatrixUpdate();
 
 const loading = document.getElementById('loading-text');
 const game = new Game(document.getElementById('app'));
 window.__gtp = game; // handy for debugging from the console
+game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)
 
 game.init((msg) => { loading.textContent = msg; }).then(() => {
   document.getElementById('loading').style.display = 'none';

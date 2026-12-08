@@ -6,7 +6,7 @@ import { Sky, dateKey } from './world/sky.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
-import { collideVehicles } from './entities/vehicle.js';
+import { collideVehicles, REST_KEY } from './entities/vehicle.js';
 import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
@@ -82,6 +82,7 @@ export class Game {
     this.state = 'loading';
     this.paused = false;
     this.pauseReason = null;
+    this.alarms = new Set(); // cars whose alarm is going off
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
@@ -114,6 +115,7 @@ export class Game {
     this.gfx.batcher.exclude(this.gfx.reflHidden);
     this.gfx.batcher.exclude(this.gfx.waterHidden);
     // The rivers' mirror must not see the water itself (nor the rain).
+    this.gfx.waterMeshes = wo.waterMeshes || null;
     this.gfx.waterHidden.push(...(wo.waterMeshes || []), ...[w.rainMesh, w.splashes, w.spray].filter(Boolean));
     // The city probe sees the streets, not the rain nor the people and cars
     // (moving, and too close to the camera: a car would reflect itself).
@@ -267,7 +269,50 @@ export class Game {
     s.target.position.set(v.x + fx * 22, 0, v.z + fz * 22);
   }
 
+  // Parked cars nobody touches go to sleep (Batcher.sleep): some 300 cars
+  // and scooters of thirty meshes each leave the frame's work. One wakes as
+  // soon as anything it shows would change: someone at the wheel, a push, a
+  // dent, a shot, a new coat of paint.
+  restVehicles() {
+    const b = this.gfx.batcher, pl = this.player;
+    for (const v of this.vehicles) {
+      let r = v.rest;
+      if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
+      v.sleepKey(r.t);
+      const k = r.k, t = r.t;
+      let same = true;
+      for (let i = 0; i < REST_KEY; i++) if (t[i] !== k[i]) { same = false; break; }
+      if (!same) k.set(t);
+      const still = b.sleepOn && same && v.resting && v !== pl.vehicle && v.mesh.parent === this.scene && !(v.crew && v.crew.length);
+      if (r.on) {
+        if (!still) { b.wake(v.mesh); r.on = false; r.n = 0; }
+      } else if (!still) r.n = 0;
+      // (after a second at rest; a car that cannot sleep tries again later)
+      else if (++r.n >= 60) { r.on = b.sleep(v.mesh); r.n = r.on ? 0 : -240; }
+    }
+  }
+
+  // A parked car knocked or shot at: its alarm may go off.
+  startAlarm(v, chance = 1, t = 20) {
+    if (!v.parked || v.def.bike || v.isBoat || v.dead || v.alarmT > 0 || v.noAlarm) return;
+    if (Math.random() > chance) { v.noAlarm = true; return; } // this one has none
+    v.alarmT = t; this.alarms.add(v);
+  }
+
+  // Car alarms: they wail for a while, loudest for the nearest.
+  updateAlarms(dt) {
+    let lvl = 0;
+    for (const v of this.alarms) {
+      v.alarmT -= dt;
+      if (v.alarmT <= 0 || v.removed || v.dead) { v.alarmT = 0; this.alarms.delete(v); continue; }
+      lvl = Math.max(lvl, 1 - Math.min(1, dist(v.x, v.z, this.player.x, this.player.z) / 70));
+    }
+    this.alarmOn = this.alarms.size > 0;
+    this.audio.carAlarm(this.interior ? lvl * 0.2 : lvl, this.time);
+  }
+
   removeVehicle(v) {
+    if (v.rest && v.rest.on) { this.gfx.batcher.wake(v.mesh); v.rest.on = false; }
     const i = this.vehicles.indexOf(v);
     if (i >= 0) this.vehicles.splice(i, 1);
     this.scene.remove(v.mesh);
@@ -283,7 +328,7 @@ export class Game {
     const menu = document.getElementById('pause');
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
-    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); }
+    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
 
@@ -345,6 +390,8 @@ export class Game {
     a.damage(dmg); b.damage(dmg);
     if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
+    if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
+    if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.
@@ -379,7 +426,9 @@ export class Game {
     for (const v of this.vehicles) {
       if (!v.driver && !v.ai && v !== pl.vehicle) {
         // Unattended cars roll to a stop.
-        if (v.speed > 0.05) v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, this.grid);
+        // (one the player bailed out of coasts on for a while)
+        if (v.coastT > 0) v.coastT -= dt;
+        if (v.speed > 0.05) v.physics(dt, { throttle: 0, steer: 0, handbrake: !(v.coastT > 0) }, this.grid);
       }
       if (v.burnTimer > 0 && !v.dead) {
         v.burnTimer -= dt;
@@ -395,7 +444,7 @@ export class Game {
       } else if (v.dead && Math.random() < dt * 2 && dist(v.x, v.z, pl.x, pl.z) < 60) {
         this.effects.smoke(new THREE.Vector3(v.x, 1, v.z), 0.1, 0.8);
       }
-      v.visuals(dt, this.sky.night, this.time);
+      if (!v.rest || !v.rest.on) v.visuals(dt, this.sky.night, this.time);
       // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
       let marking = false;
       if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
@@ -463,6 +512,7 @@ export class Game {
         else { o.vx += ((o.x - v.x) / (d || 1)) * k; o.vz += ((o.z - v.z) / (d || 1)) * k; }
       }
     }
+    this.peds.spectate(v.x, v.z, 55, 4, 25);
     if (v.lastHitBy === 'player' || v.playerOwned) this.police.crime(v.police ? 3 : 2, v.x, v.z, 'explosion');
     this.events.emit('vehicleExploded', v);
   }
@@ -546,6 +596,7 @@ export class Game {
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
+    if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;
     this.combat.update(dt);
@@ -576,6 +627,7 @@ export class Game {
     this.world.backdrop.update(st.night);
     this.hud.update(dt);
     this.phone.update(dt);
+    if (!this.interior) this.restVehicles();
     void MISSIONS;
   }
 }

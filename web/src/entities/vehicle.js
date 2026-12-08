@@ -38,6 +38,8 @@ const sharedMat = {
 
 let nextId = 1;
 
+export const REST_KEY = 16;
+
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
     const def = VEHICLE_TYPES[type];
@@ -91,6 +93,7 @@ export class Vehicle {
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
     this.headMesh = m.headMesh || null;
     this.dentCd = 0;
+    this.rev = 0; // bodywork changes (dents, repairs)
     this.glassBroken = false;
     this.headBroken = false;
     this.wipeT = 0;
@@ -101,6 +104,23 @@ export class Vehicle {
     this.spin = 0; // extra yaw rate from impacts
     this.smokeT = 0;
   }
+
+  // What a car shows, as numbers (k: a Float64Array(REST_KEY)): while none
+  // of them changes and nobody drives it, its meshes stand still and it can
+  // sleep (Batcher.sleep, Game.restVehicles).
+  sleepKey(k) {
+    const c = this.bodyMat.color, ch = this.chassis;
+    k[0] = this.x; k[1] = this.z; k[2] = this.heading; k[3] = this.health;
+    k[4] = c.r; k[5] = c.g; k[6] = c.b;
+    k[7] = ch.position.y; k[8] = ch.rotation.x; k[9] = ch.rotation.z; k[10] = this.mesh.rotation.z;
+    k[11] = this.wipeT; k[12] = this.steerAngle; k[13] = this.rev; k[14] = this.y || 0;
+    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0);
+    if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
+    k[15] = f;
+  }
+
+  // (a car the physics engine drives, carDynamics.js, never sleeps)
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -238,6 +258,7 @@ export class Vehicle {
   dent(wx, wz, k, force = false) {
     if (this.def.bike || k < 3 || (!force && this.dentCd > 0)) return;
     this.dentCd = 0.25;
+    this.rev++;
     const dx = wx - this.x, dz = wz - this.z;
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -273,9 +294,11 @@ export class Vehicle {
       if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
       g.computeBoundingSphere();
     }
+    this.rev++;
     if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);
+    this.align = 0;
   }
 
   // Tyres burst by a spike strip (or put back on by a mechanic).
@@ -340,6 +363,7 @@ export class Vehicle {
     r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
     r.rotation.set(0, 0, 0);
     h.steer = idx === 0 ? this.steerAngle : 0;
+    h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
   }
 
@@ -350,7 +374,7 @@ export class Vehicle {
     // Nothing to redraw for a car left standing (most of them are parked
     // scooters): skip it until it moves, someone gets in or night falls.
     const q = this.q, key = this.x + this.z * 1.3e-3 + this.heading * 7.1 + (this.y || 0) * 3.3 + (q ? q.x + q.z * 2 + q.w * 3 : 0) + (night > 0.15 ? 0.5 : 0);
-    const still = !dyn && !this.driver && !this.siren && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
+    const still = !dyn && !this.driver && !this.siren && !(this.alarmT > 0) && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
     if (still && this.restKey === key) return;
@@ -371,7 +395,12 @@ export class Vehicle {
     }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
-    if (this.headMat) {
+    if (this.headMat && this.alarmT > 0 && !this.dead) {
+      // Alarm going off: every lamp flashes.
+      const ph = Math.floor(time * 2.6) % 2;
+      this.headMat.emissiveIntensity = ph ? 2.2 : 0.05;
+      this.tailMat.emissiveIntensity = ph ? 2.0 : 0.05;
+    } else if (this.headMat) {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
     }
@@ -401,6 +430,13 @@ export class Vehicle {
       const yawRate = this.def.bike ? 0 : (vF / (this.def.len * 0.62)) * Math.tan(this.steerAngle);
       const aS = clamp(vF * yawRate + (vS - this.prevVS) / dt, -25, 25);
       this.prevVF = vF; this.prevVS = vS;
+      // (felt by whoever sits inside: smoothed g-forces for their bodies)
+      const kk = Math.min(1, dt * 6);
+      const yaw = this.prevH === undefined ? 0 : wrapAngle(this.heading - this.prevH) / dt;
+      this.prevH = this.heading;
+      const lat = clamp(vF * yaw, -15, 15);
+      this.latG = (this.latG || 0) + (lat - (this.latG || 0)) * kk;
+      this.lonG = (this.lonG || 0) + (aF - (this.lonG || 0)) * kk;
       const k = this.def.bike ? 0 : this.def.van ? 1.4 : 1;
       const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
       const tr = clamp(aS * 0.006 * k, -0.08, 0.08);

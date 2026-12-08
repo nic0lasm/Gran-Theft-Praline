@@ -331,6 +331,23 @@ export class PoliceSystem {
         } else v.ai.cruise = Math.max(v.ai.cruise, pv.speed + 3);
         v.ai.target = { x: tx, z: tz };
       }
+      // From three stars the partner leans out of the window and fires.
+      const gun = v.crew && v.crew[1];
+      if (gun && gun.inVehicle === v && !gun.dead) {
+        const shoot = this.wanted >= 3 && this.seen && d < 38 && d > 4;
+        gun.h.driveAim = shoot ? wrapAngle(Math.atan2(pl.x - v.x, pl.z - v.z) - v.heading) : null;
+        if (shoot) {
+          const gn = v.gunner || (v.gunner = { x: 0, z: 0, y: 1.3, inVehicle: v, gunSound: v.swat ? 'rifle' : 'pistol', cd: rand.range(0.8, 1.6) });
+          const a = v.heading + gun.h.driveAim, r = v.halfW + 0.3;
+          gn.x = v.x + Math.sin(a) * r; gn.z = v.z + Math.cos(a) * r; gn.y = (v.y || 0) + 1.3;
+          gn.cd -= dt;
+          if (gn.cd <= 0 && g.grid.lineOfSight(v.x, v.z, pl.x, pl.z)) {
+            gn.cd = rand.range(0.45, 1.1) * (v.swat ? 0.6 : 1);
+            const jolt = Math.min(1, v.speed / 25);
+            g.weapons.npcShoot(gn, pl, COP_ACC[this.wanted] * (0.75 - 0.35 * jolt) * clamp(1.3 - d / 40, 0.3, 1));
+          }
+        }
+      }
       // Close and the player is on foot or stopped: get out.
       const stuck = (v.ai.stuckCount || 0) >= 2 && d < 45;
       if ((d < 22 && (!pv || pv.speed < 2)) || (d < 8 && v.speed < 1) || (stuck && (!pv || pv.speed < 4))) this.dismount(v);

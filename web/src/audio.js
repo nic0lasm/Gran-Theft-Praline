@@ -5,6 +5,7 @@ export class Audio {
     this.ctx = null;
     this.master = null;
     this.volume = 0.6;
+    this.sqLevel = 0;
   }
 
   start() {
@@ -52,6 +53,33 @@ export class Audio {
     this.washGain = this.ctx.createGain(); this.washGain.gain.value = 0;
     wash.connect(this.washFilter).connect(this.washGain).connect(this.master);
     wash.start();
+    // Tyre squeal: noise through two narrow bands that wobble a little
+    // (the rubber stick-slipping on the road).
+    const sq = this.ctx.createBufferSource();
+    sq.buffer = this.noise; sq.loop = true;
+    this.sqGain = this.ctx.createGain(); this.sqGain.gain.value = 0;
+    this.sqBands = [1150, 1780].map((f) => {
+      const b = this.ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 9;
+      sq.connect(b).connect(this.sqGain);
+      return b;
+    });
+    const wob = this.ctx.createOscillator(); wob.frequency.value = 11;
+    const wobK = this.ctx.createGain(); wobK.gain.value = 70;
+    wob.connect(wobK);
+    for (const b of this.sqBands) wobK.connect(b.frequency);
+    wob.start();
+    this.sqGain.connect(this.master);
+    sq.start();
+  }
+
+  // Tyres sliding (0..1), pitch rising with the speed (0..1).
+  tyres(level, speed01 = 0.5) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.sqGain.gain.setTargetAtTime(level * 0.5, t, level > this.sqLevel ? 0.03 : 0.08);
+    this.sqLevel = level;
+    this.sqBands[0].frequency.setTargetAtTime(1000 + speed01 * 350, t, 0.1);
+    this.sqBands[1].frequency.setTargetAtTime(1600 + speed01 * 450, t, 0.1);
   }
 
   // Hull wash (0..1) and its brightness (speed).
@@ -97,6 +125,7 @@ export class Audio {
   engine(on, rpm01, load) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    if (!on && this.sqLevel) this.tyres(0);
     this.engGain.gain.setTargetAtTime(on ? 0.06 + load * 0.05 : 0, t, 0.1);
     const f = 38 + rpm01 * 110;
     this.engOsc[0].frequency.setTargetAtTime(f, t, 0.05);
@@ -111,6 +140,25 @@ export class Audio {
     // French two-tone (deux-tons): alternate every 0.6 s.
     this.sirenOsc.frequency.setTargetAtTime(Math.floor(time / 0.6) % 2 ? 435 : 580, t, 0.01);
   }
+
+  // A car alarm (0..1): whoops up, then a fast warble, in 4 s cycles.
+  carAlarm(level, time) {
+    if (!this.ctx) return;
+    if (!this.alarmOsc) {
+      if (!level) return;
+      const o = this.ctx.createOscillator(); o.type = 'square';
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
+      this.alarmGain = this.ctx.createGain(); this.alarmGain.gain.value = 0;
+      o.connect(f).connect(this.alarmGain).connect(this.master);
+      o.start();
+      this.alarmOsc = o;
+    }
+    const t = this.ctx.currentTime, c = time % 4;
+    this.alarmGain.gain.setTargetAtTime(level * 0.05, t, 0.08);
+    this.alarmOsc.frequency.setTargetAtTime(c < 2 ? 650 + ((c % 0.5) / 0.5) * 750 : Math.floor(time * 8) % 2 ? 1250 : 900, t, 0.01);
+  }
+
+  glass() { this.noiseBurst(0.35, 3800, 0.35, 0.6, 'highpass'); this.noiseBurst(0.12, 900, 0.25); }
 
   noiseBurst(dur, freq, vol, q = 0.8, type = 'lowpass') {
     if (!this.ctx) return;

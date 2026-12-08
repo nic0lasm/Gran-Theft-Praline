@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rand } from '../util.js';
+import { rand, clamp } from '../util.js';
 import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
 
 // One material for everybody: colours live in the vertices.
@@ -52,9 +52,20 @@ function lathe(points, segs = 16, phiStart = 0, phiLength = Math.PI * 2) {
 
 // A part: base geometry, colour, position, rotation, scale. Indexed and
 // non-indexed parts are normalised so they can be merged.
+// (The flat copy of each shape is made once: cloning a SphereGeometry
+// rebuilds a default sphere before copying, and every person has a hundred
+// parts, so people walking into view cost a frame a hitch.)
+const flatCache = new WeakMap();
+function flatCopy(geo) {
+  let f = flatCache.get(geo);
+  if (!f) { f = geo.index ? geo.toNonIndexed() : geo.clone(); flatCache.set(geo, f); }
+  const g = new THREE.BufferGeometry();
+  for (const k of Object.keys(f.attributes)) g.setAttribute(k, f.attributes[k].clone());
+  return g;
+}
+
 function part(geo, color, px = 0, py = 0, pz = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  let g = geo.clone();
-  if (g.index) g = g.toNonIndexed();
+  const g = flatCopy(geo);
   _e.set(rx, ry, rz);
   _q.setFromEuler(_e);
   _m.compose(_p.set(px, py, pz), _q, _s.set(sx, sy, sz));
@@ -602,11 +613,22 @@ export class Humanoid {
       // Seated at the wheel: legs forward, hands on the rim, turning with it.
       const st = this.steer || 0;
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
-      this.torso.rotation.x = -0.12;
+      // Thrown forward under braking, back when it pulls, out of the turn.
+      this.torso.rotation.x = -0.12 - clamp((this.lonG || 0) * 0.008, -0.12, 0.14);
+      this.torso.rotation.z = clamp(-(this.latG || 0) * 0.016, -0.16, 0.16);
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
       this.head.rotation.y = st * 0.4;
+      if (this.driveAim != null) {
+        // Shooting from the seat: the body turns to the window, the gun arm out.
+        // (the arms hang from the hips: raised level, the arm's own z turn
+        // swings it round to the aim)
+        const a = this.driveAim;
+        this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+        this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+        ar = -Math.PI / 2; arz = clamp(-a, -1.7, 1.7); er = 0;
+      }
     } else if (state === 'ride' || state === 'pillion') {
       // Astride a scooter: feet on the floor, hands on the grips (the
       // passenger holds the grab rail behind).
@@ -623,6 +645,12 @@ export class Humanoid {
         al = -1.1 - st * 0.3; ar = -1.1 + st * 0.3; alz = 0.18; arz = -0.18; el = er = -0.25;
         this.head.rotation.y = st * 0.35;
         this.head.rotation.x = -lean;
+        if (this.driveAim != null) {
+          const a = this.driveAim;
+          this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+          this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+          ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
+        }
       } else {
         al = ar = 0.25; alz = 0.3; arz = -0.3; el = er = -0.2;
       }

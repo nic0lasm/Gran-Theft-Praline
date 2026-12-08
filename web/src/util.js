@@ -125,15 +125,21 @@ export class Buckets {
 // Geometry built this way does not leave big arrays of doubles behind.
 export class Grow {
   constructor(n = 1024) { this.a = new Float32Array(n); this.length = 0; }
-  push() {
+  grow(k) {
+    const b = new Float32Array(Math.max(this.a.length * 2, this.length + k));
+    b.set(this.a.subarray(0, this.length));
+    this.a = b;
+  }
+  // (one, two or three values at a time, the usual case, without a loop)
+  push(x, y, z) {
     const k = arguments.length;
-    if (this.length + k > this.a.length) {
-      const b = new Float32Array(Math.max(this.a.length * 2, this.length + k));
-      b.set(this.a.subarray(0, this.length));
-      this.a = b;
-    }
-    for (let i = 0; i < k; i++) this.a[this.length++] = arguments[i];
-    return this.length;
+    if (this.length + k > this.a.length) this.grow(k);
+    const a = this.a;
+    let n = this.length;
+    if (k === 3) { a[n] = x; a[n + 1] = y; a[n + 2] = z; n += 3; } else if (k === 2) { a[n] = x; a[n + 1] = y; n += 2; } else if (k === 1) a[n++] = x;
+    else for (let i = 0; i < k; i++) a[n++] = arguments[i];
+    this.length = n;
+    return n;
   }
   view() { return this.a.subarray(0, this.length); }
   take() { return this.a.slice(0, this.length); }

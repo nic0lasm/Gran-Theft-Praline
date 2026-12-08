@@ -22,6 +22,7 @@
 // geometry, since a batch cannot flip triangle winding per instance.
 
 import * as THREE from 'three';
+import { fastCulling } from './batchCull.js';
 
 const SCAN_EVERY = 20; // frames between two scans of the scene
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
@@ -86,6 +87,7 @@ class Batch {
     this.indices = geo.index ? 8192 : 0;
     this.instances = 32;
     this.mesh = new THREE.BatchedMesh(this.instances, this.verts, this.indices || undefined, material);
+    fastCulling(this.mesh);
     this.mesh.frustumCulled = false; // its own bounds go stale as people walk: cull per instance
     this.mesh.perObjectFrustumCulled = true;
     this.mesh.castShadow = castShadow;
@@ -179,6 +181,8 @@ export class Batcher {
     this.mirrors = new WeakMap(); // geometry -> mirrored copy
     this.frame = 0;
     this.enabled = true;
+    this.sleeping = new Set(); // groups asleep (see sleep)
+    this.sleepOn = true;
     this.onDispose = (e) => this.dropGeometry(e.target);
   }
 
@@ -238,7 +242,7 @@ export class Batcher {
       const k = this.groupOf(o.material) || o.material;
       count.set(k, (count.get(k) || 0) + 1);
     });
-    for (const e of this.list) {
+    for (const e of this.entries.values()) {
       const k = this.groupOf(e.mat) || e.mat;
       count.set(k, (count.get(k) || 0) + 1);
     }
@@ -281,10 +285,51 @@ export class Batcher {
   }
 
   dropGeometry(geo) {
+    for (const e of this.entries.values()) if (e.src === geo && e.asleep) this.wake(e.asleep);
     for (const e of this.list.slice()) if (e.src === geo) this.untrack(e.o, e);
     geo.removeEventListener('dispose', this.onDispose);
     const mg = this.mirrors.get(geo);
     if (mg) { mg.dispose(); this.mirrors.delete(geo); }
+  }
+
+  // A group whose batched meshes stand still (a parked car: some thirty
+  // meshes) can be put to sleep: its instances keep drawing where they are,
+  // but the group leaves the frame's work (matrix updates, the renderer's
+  // walk through the scene, this sync). Only if everything it shows is
+  // drawn by batches. Its owner wakes it before anything in it changes.
+  sleep(root) {
+    if (!this.enabled || !this.sleepOn || this.sleeping.has(root) || !root.visible) return false;
+    const es = [];
+    let ok = true;
+    root.traverseVisible((o) => {
+      if (!ok || o === root) return;
+      const e = this.entries.get(o);
+      if (e) { if (!e.vis || e.asleep) ok = false; else es.push(e); } else if ((o.isMesh || o.isLine || o.isPoints || o.isSprite || o.isLight) && o.layers.mask !== 0) ok = false;
+    });
+    if (!ok || !es.length) return false;
+    for (const e of es) {
+      const l = this.list, last = l.pop();
+      if (last !== e) { l[e.at] = last; last.at = e.at; }
+      e.asleep = root;
+    }
+    root.userData.sleepEntries = es;
+    root.visible = false;
+    root.matrixFrozen = true;
+    this.sleeping.add(root);
+    return true;
+  }
+
+  wake(root) {
+    if (!this.sleeping.delete(root)) return;
+    root.visible = true;
+    root.matrixFrozen = false;
+    for (const e of root.userData.sleepEntries) {
+      e.asleep = null;
+      if (this.entries.get(e.o) !== e) continue;
+      e.at = this.list.length;
+      this.list.push(e);
+    }
+    root.userData.sleepEntries = null;
   }
 
   // Once per frame, after the scene's matrices were updated.
@@ -292,6 +337,12 @@ export class Batcher {
     if (!this.enabled) return;
     if (this.frame++ % SCAN_EVERY === 0) this.scan();
     const scene = this.scene, list = this.list;
+    // (a sleeper taken out of the scene stops drawing)
+    for (const r of this.sleeping) {
+      let q = r.parent;
+      while (q && q !== scene) q = q.parent;
+      if (!q) this.wake(r);
+    }
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i], o = e.o, b = e.batch, m = b.mesh;
       // Changed material, geometry or shadow flag: let it draw itself.
@@ -334,8 +385,15 @@ export class Batcher {
     }
   }
 
+  // Everything awake, and nothing falls asleep (comparisons).
+  setSleep(on) {
+    this.sleepOn = on;
+    if (!on) for (const r of [...this.sleeping]) this.wake(r);
+  }
+
   // Back to one draw per mesh (debug / comparison).
   setEnabled(on) {
+    for (const r of [...this.sleeping]) this.wake(r);
     this.enabled = on;
     if (!on) for (const e of this.list.slice()) this.untrack(e.o, e);
     for (const b of this.batches.values()) b.mesh.visible = on;

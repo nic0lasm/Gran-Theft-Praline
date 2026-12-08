@@ -20,6 +20,8 @@ export const LINES = {
   ],
   aimed: ['Ne tirez pas !', 'Pitié !', 'Prenez tout !', 'Je n’ai rien vu !'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
+  film: ['Oh la vache !', 'Je filme, je filme !', 'Ça va finir sur les réseaux…', 'T’as vu ça ?!', 'Mais il est malade !'],
+  jacked: ['Hé ! Ma voiture !', 'Au voleur !', 'Lâchez-moi !', 'Rendez-moi ma voiture !', 'Non, non, prenez-la !'],
   rage: ['T’as vu ce que t’as fait à ma voiture ?!', 'Descends de là !', 'Espèce de chauffard !', 'Viens là, toi !', 'Tu vas me la payer !', 'Elle avait trois mois, cette voiture !'],
   phone: ['Allô ? Oui, j’arrive…', 'Allô maman ?', 'Je te rappelle !', 'Non, je suis rue de la Ré.'],
 };

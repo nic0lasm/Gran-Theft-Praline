@@ -250,6 +250,18 @@ export class Driver {
         walled = free < 4 && red === Infinity && !blocker && !(this.dwellT > 0);
       }
     }
+    // A siren coming up behind: ease off and pull over to the right.
+    if (!v.police && this.mode === 'cruise' && game.police.wanted > 0) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      for (const u of game.police.units) {
+        if (!u.siren || u.dead || !u.driver || u.speed < 4) continue;
+        const dx = u.x - v.x, dz = u.z - v.z, along = dx * fx + dz * fz;
+        if (along > -3 || along < -40 || Math.abs(dx * fz - dz * fx) > 5) continue;
+        target = Math.min(target, 2.5);
+        if (grid.rayDistance(v.x, v.z, -fz, fx, 4, 0.5) > 2.2) desired -= 0.35;
+        break;
+      }
+    }
     let steer = clamp(wrapAngle(desired - v.heading) * 2.2, -1, 1);
     let throttle;
     const vF = v.forwardSpeed;

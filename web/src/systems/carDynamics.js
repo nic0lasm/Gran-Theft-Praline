@@ -38,16 +38,20 @@ export class CarDynamics {
   // Which cars Jolt should drive: the player's, then the nearest others.
   manage() {
     const g = this.game, pl = g.player, mine = pl.vehicle;
+    // On the low setting (or once the automatic quality has dropped to it)
+    // a smaller ring of cars is simulated.
+    const lo = g.gfx && g.gfx.quality === 'basse' ? 0.6 : 1;
+    const rIn = R_IN * lo, rOut = R_OUT * lo, max = Math.round(MAX_CARS * lo * lo);
     const want = [];
     for (const v of g.vehicles) {
       if (v.isBoat || v.removed || v.def.bike) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       const has = this.cars.has(v);
-      if (v === mine || d < (has ? R_OUT : R_IN)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
+      if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
     }
     want.sort((a, b) => a.k - b.k);
     const keep = new Set();
-    for (let i = 0; i < want.length && keep.size < MAX_CARS; i++) keep.add(want[i].v);
+    for (let i = 0; i < want.length && keep.size < max; i++) keep.add(want[i].v);
     for (const v of [...this.cars.keys()]) if (!keep.has(v) || v.removed || !g.vehicles.includes(v)) this.demote(v);
     for (const v of keep) if (!this.cars.has(v)) this.promote(v);
     // Parked scooters nearby: loose bodies on their stand, knocked over by
@@ -339,6 +343,9 @@ export class CarDynamics {
     if (brake && v.ai && v !== this.game.player.vehicle) brake = Math.min(1, brake * 1.8);
     if (hb) fwd = Math.min(fwd, 0) * 0; // (the handbrake declutches)
     if (v.dead) { fwd = 0; brake = 0.3; }
+    // A battered engine: less pull, and below a fifth it misfires.
+    const hr = v.health / v.maxHealth;
+    if (fwd > 0 && hr < 0.35) fwd *= (0.45 + 0.55 * hr / 0.35) * (hr < 0.2 && Math.random() < 0.12 ? 0 : 1);
     // ABS, as on any modern car: the brakes ease off when the wheels lock
     // (the handbrake is left alone: it is there to lock them).
     let lock = 0;
@@ -357,6 +364,8 @@ export class CarDynamics {
     let target = -c.steer * (1 - 0.55 * Math.min(1, speed / 38)) * (hb ? 1.15 : 1);
     // (a burst tyre pulls the car towards its side)
     if (v.flatW && v.flatPull) target -= v.flatPull * 0.7 * Math.min(1, speed / 8);
+    // (and bent steering towards its side)
+    if (v.align) target -= v.align * Math.min(1, speed / 8);
     r.steer += (target - r.steer) * Math.min(1, STEP * n * (Math.abs(target) > Math.abs(r.steer) ? 7 : 11));
     if (v.flatW && speed > 0.5) {
       // The rim drags on the road where the tyre burst: the car slows and
@@ -476,6 +485,13 @@ export class CarDynamics {
     v.joltImpact = Math.max(v.joltImpact || 0, k);
     v.bump = Math.min(1.2, k * 0.08);
     if (k > 3.5) v.dent(hx, hz, k);
+    if (k > 7) {
+      // A hard knock on a front corner bends the steering: the car pulls
+      // towards that side until it is repaired.
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      const along = (hx - v.x) * fx + (hz - v.z) * fz, lat = (hx - v.x) * fz - (hz - v.z) * fx;
+      if (along > v.halfL * 0.3 && Math.abs(lat) > 0.2) v.align = Math.max(-0.08, Math.min(0.08, (v.align || 0) + Math.sign(lat) * Math.min(0.05, (k - 7) * 0.01)));
+    }
     let other = null, best = 1e9;
     for (const o of this.cars.keys()) {
       if (o === v) continue;
