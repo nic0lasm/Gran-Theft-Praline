@@ -520,6 +520,11 @@ export class Vehicle {
       const ph = Math.floor(time * 2.6) % 2;
       this.headMat.emissiveIntensity = ph ? 2.2 : 0.05;
       this.tailMat.emissiveIntensity = ph ? 2.0 : 0.05;
+    } else if (this.headMat && this.flashT > 0) {
+      // Flashing the headlights at someone (a near miss).
+      this.flashT -= dt;
+      this.headMat.emissiveIntensity = (this.flashT * 7) % 2 < 1 ? 3 : 0.2 + night * 2.5;
+      this.tailMat.emissiveIntensity = this.brakeLight ? 2.5 : 0.3 + night * 0.9;
     } else if (this.headMat) {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);

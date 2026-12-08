@@ -9,6 +9,7 @@ export const LINES = {
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],
   copHostage: ['Relâchez l’otage !', 'Lâchez-le, tout de suite !', 'Posez votre arme !', 'Ne faites pas de bêtise !', 'Ne tirez pas, il a un otage !'],
+  nearMiss: ['Mais t’es malade !', 'Regarde devant toi !', 'Chauffard !', 'Tu te crois où, là ?', 'Non mais oh !', 'Espèce de fou !', 'Le permis, tu l’as eu dans un paquet de bonbons ?'],
   honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],
   greetDay: ['Bonjour !', 'Belle journée, hein ?', 'Salut !', 'Bonjour, ça va ?', 'Vous cherchez quelque chose ?'],
   greetNight: ['Bonsoir.', 'Bonne soirée !', 'Il se fait tard…', 'Salut, bonne nuit !'],
