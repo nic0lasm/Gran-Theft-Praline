@@ -276,6 +276,7 @@ export class Vehicle {
     if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);
+    this.align = 0;
   }
 
   // Tyres burst by a spike strip (or put back on by a mechanic).
