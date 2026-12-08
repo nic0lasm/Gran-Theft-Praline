@@ -759,12 +759,17 @@ export class Player {
     // Interactions.
     const v = g.interior ? null : this.nearestVehicle();
     const tr = g.interior ? null : this.nearTraboule();
+    const cab = v && g.taxi.waiting(v) && dist(v.x, v.z, this.x, this.z) < 5 ? v : null;
     if (input.hit('KeyF') || input.hit('Enter')) {
-      if (v) this.boardVehicle(v);
+      if (cab) g.taxi.ride();
+      else if (v) this.boardVehicle(v);
+    } else if (input.hit('KeyH') && !g.interior && !this.dead) {
+      g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
     }
-    if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
+    if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
+    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
     else if (tr) g.hud.help('E : prendre la traboule');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
