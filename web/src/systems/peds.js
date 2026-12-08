@@ -12,6 +12,7 @@ import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
+const UP = new THREE.Vector3(0, 1, 0);
 export const CALM = new Set(['wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
@@ -201,7 +202,18 @@ export class Ped {
     this.x = r.x; this.z = r.z; this.y = 0;
     this.h.animState = 'ragdoll';
     this.h.touch();
-    if (this.dead) { this.deadTime += dt; return; }
+    if (this.dead) {
+      this.deadTime += dt;
+      // Once the body lies still, a pool spreads under it (not for the
+      // ones run over in a crowd far away, nor indoors).
+      if (r.asleep && !this.pooled && !this.game.interior && this.y < 0.3) {
+        this.pooled = true;
+        if (this.bled !== false && Math.hypot(this.x - this.game.player.x, this.z - this.game.player.z) < 80) {
+          this.game.effects.splat(new THREE.Vector3(this.x, 0, this.z), UP, rand.range(1.0, 1.6), rand.range(6, 10));
+        }
+      }
+      return;
+    }
     if (r.asleep) {
       // Get up, from the way the body lies.
       const u = r.getUp();

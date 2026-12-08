@@ -120,6 +120,46 @@ export class Effects {
 
   blood(pos) { this.sparks(pos, 0x8a1010, 5); }
 
+  // Blood on the ground and on walls: spatter behind a hit, a pool that
+  // spreads under a body. One instanced mesh, the oldest reused.
+  splat(pos, n, size, grow = 0) {
+    if (!this.splats) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const x = c.getContext('2d');
+      const blob = (cx, cy, r, a) => {
+        const gr = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+        gr.addColorStop(0, `rgba(70,4,6,${a})`); gr.addColorStop(0.7, `rgba(80,6,8,${a * 0.9})`); gr.addColorStop(1, 'rgba(90,8,10,0)');
+        x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+      };
+      blob(64, 64, 40, 0.95);
+      for (let i = 0; i < 14; i++) { const a = rand() * 6.28, r = 22 + rand() * 30; blob(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 4 + rand() * 12, 0.9); }
+      for (let i = 0; i < 24; i++) { const a = rand() * 6.28, r = 40 + rand() * 22; blob(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 1.5 + rand() * 3, 0.9); }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, 160);
+      this.splats.count = 0;
+      this.splats.frustumCulled = false;
+      this.splats.renderOrder = 2;
+      this.splatN = 0;
+      this.pools = [];
+      this.scene.add(this.splats);
+    }
+    const S = this.splats, i = this.splatN % 160;
+    this.splatN++;
+    _p.copy(pos).addScaledVector(n, 0.012);
+    _q.setFromUnitVectors(_fwd, n);
+    _q2.setFromAxisAngle(_fwd, rand() * 6.28);
+    _q.multiply(_q2);
+    this.pools = this.pools.filter((o) => o.i !== i);
+    if (grow > 0) this.pools.push({ i, p: _p.clone(), q: _q.clone(), s0: size * 0.15, s1: size, t: 0, dur: grow });
+    _s.setScalar(grow > 0 ? size * 0.15 : size);
+    S.setMatrixAt(i, _m.compose(_p, _q, _s));
+    S.count = Math.min(160, this.splatN);
+    S.instanceMatrix.needsUpdate = true;
+  }
+
   // Bullet holes on walls and the ground: one instanced mesh, the oldest
   // hole reused once there are too many.
   hole(pos, n) {
@@ -238,6 +278,17 @@ export class Effects {
         continue;
       }
       it.update(it, it.life / it.max, dt);
+    }
+    if (this.pools && this.pools.length) {
+      for (let i = this.pools.length - 1; i >= 0; i--) {
+        const o = this.pools[i];
+        o.t += dt;
+        const k = Math.min(1, o.t / o.dur), e = 1 - (1 - k) * (1 - k);
+        _s.setScalar(o.s0 + (o.s1 - o.s0) * e);
+        this.splats.setMatrixAt(o.i, _m.compose(o.p, o.q, _s));
+        if (k >= 1) this.pools.splice(i, 1);
+      }
+      this.splats.instanceMatrix.needsUpdate = true;
     }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.intensity = 0; }
     if (this.boomT > 0) { this.boomT -= dt; this.boom.intensity = Math.max(0, this.boomT / 0.6) * 400; }
