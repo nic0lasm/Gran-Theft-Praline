@@ -232,6 +232,8 @@ export class WeaponSystem {
         g.effects.add(m, 0.5, (it, kk, dt) => { v.y -= 9.8 * dt; m.position.addScaledVector(v, dt); m.scale.setScalar(0.25 + (1 - kk) * 0.3); mat.opacity = 0.7 * kk; });
       }
     } else {
+      // A shop window takes it (shotGlass.js), or the stone does.
+      if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
     }

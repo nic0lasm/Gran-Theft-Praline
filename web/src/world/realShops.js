@@ -388,6 +388,7 @@ export function buildRealShops(world, doors = [], own = []) {
     const m = new THREE.Mesh(acc.geometry(), mat);
     m.castShadow = shadow; m.receiveShadow = true;
     if (mat === glassMat) {
+      world.shopGlass = { mesh: m, fronts };
       m.onBeforeRender = (r, scene) => {
         glassMat.envMap = scene.environment;
         glassMat.envMapIntensity = Math.min(1.4, scene.environmentIntensity * 2.4);
@@ -725,9 +726,10 @@ function buildFront(f, frames, rooms, glass, signs, A) {
   }
   // Glass: panes no wider than 2.4 m, then the door; it only adds reflections.
   // (Each pane is kept in f.panes for what goes on the glass, windowDecor.js.)
-  f.panes = [];
+  f.panes = []; f.paneVi = [];
   f.dGlass = dGlass;
-  const pane = (a, b, v0, v1) => { face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]); f.panes.push([a, b, v0, v1]); };
+  // (paneVi: each pane's first vertex in the glass mesh, for shotGlass.js)
+  const pane = (a, b, v0, v1) => { f.paneVi.push(glass.p.length / 3); face(glass, F, a, b, v0, v1, dGlass, [0, 0, 1, 1]); f.panes.push([a, b, v0, v1]); };
   const runs = [[g0, d0], [d1, g1]].filter(([a, b]) => b - a > 0.3);
   const mull = wood ? 0.07 : 0.05;
   for (const [a, b] of runs) {

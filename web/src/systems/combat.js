@@ -458,6 +458,8 @@ export class CombatSystem {
     const dp = dist(pos.x, pos.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
     if (!isWater(pos.x, pos.z)) this.scorch(pos.x, pos.z, radius * 0.42);
+    // Shop windows round it.
+    if (g.shotGlass && !g.interior) g.shotGlass.blast(pos.x, pos.z, radius * 1.3, from);
     // The player.
     if (dp < radius) {
       const k = 1 - dp / radius;

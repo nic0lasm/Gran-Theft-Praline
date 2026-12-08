@@ -33,6 +33,7 @@ import { SpeechSystem } from './systems/speech.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
 import { DogSystem } from './systems/dogs.js';
+import { ShotGlass } from './systems/shotGlass.js';
 import { Encounters } from './systems/encounters.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
@@ -164,6 +165,7 @@ export class Game {
     this.checkpoints = new Checkpoints(this);
     this.pigeons = new PigeonSystem(this);
     this.dogs = new DogSystem(this);
+    this.shotGlass = new ShotGlass(this);
     this.encounters = new Encounters(this);
     this.radio = new Radio(this);
     this.hud = new Hud(this);
@@ -664,6 +666,7 @@ export class Game {
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
+    if (!this.interior) this.shotGlass.update(dt);
     this.encounters.update(dt);
     this.radio.update();
     this.weather.update(dt);
