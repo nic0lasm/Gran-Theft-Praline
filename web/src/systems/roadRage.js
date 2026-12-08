@@ -17,6 +17,7 @@ export function leaveCar(g, v, mood, from) {
   d.heading = d.vh = v.heading;
   v.driver = null;
   v.ai = null;
+  v.blink = 0;
   v.brakeLight = 0;
   if (mood === 'rage') {
     d.brain = rageBrain;

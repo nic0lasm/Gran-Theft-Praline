@@ -182,7 +182,12 @@ export class Driver {
       this.departT -= dt;
       if (this.departT <= 0) this.mode = 'cruise';
     }
-    if (this.mode === 'stop') { v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, grid); return; }
+    if (this.mode === 'stop') {
+      // Pulling out of a parking space: left indicator; waiting (a taxi
+      // for its fare): hazards.
+      v.blink = this.departT > 0 ? 1 : 2;
+      v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, grid); return;
+    }
     // Rammed by the player: stop, then get out to have it out with him.
     if (this.mode === 'rammed') {
       this.rammedT += dt;
@@ -355,6 +360,18 @@ export class Driver {
     // Walled in for 2.5 s: back up and try the other way.
     this.wallT = walled && vF < 0.5 && this.reverseT <= 0 ? (this.wallT || 0) + dt : 0;
     if (this.wallT > 2.5) { this.wallT = 0; this.reverseT = 1.6; this.turnBias = rand.pick([-1, 1]); }
+    // Indicators: through a turn and a moment after; left to pull out round
+    // a stopped car, right to pull back in. None in a panic.
+    let sig = 0;
+    if (this.passing) {
+      const b = this.passing, al = (v.x - b.x) * Math.sin(b.heading) + (v.z - b.z) * Math.cos(b.heading);
+      sig = al < 0 ? 1 : -1;
+    } else if (this.mode !== 'panic' && this.mode !== 'flee' && v.speed > 0.8 && !(this.reverseT > 0)) {
+      const td = wrapAngle(desired - v.heading);
+      if (Math.abs(td) > 0.45) sig = td > 0 ? 1 : -1;
+    }
+    if (sig) { v.blink = sig; this.blinkT = 1.2; }
+    else if ((this.blinkT = (this.blinkT || 0) - dt) <= 0) v.blink = 0;
     v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 && !(this.reverseT > 0) }, grid);
     if (hold) v.brakeLight = 1;
   }

@@ -86,6 +86,8 @@ export class Vehicle {
     this.parts = m.parts;
     this.headMat = m.headMat;
     this.tailMat = m.tailMat;
+    this.indMats = m.indMats || null;
+    this.blink = 0; // indicators: 1 left, -1 right, 2 hazards
     this.lightA = m.lightA;
     this.lightB = m.lightB;
     this.wheels = m.wheels;
@@ -418,6 +420,12 @@ export class Vehicle {
     } else if (this.headMat) {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
+    }
+    if (this.indMats) {
+      // Indicators: about 1.5 flashes a second.
+      const b = this.dead ? 0 : this.blink, ph = (time * 1.5 + (this.id || 0) * 0.37) % 1 < 0.5 ? 2.6 : 0;
+      this.indMats[0].emissiveIntensity = b === 1 || b === 2 ? ph : 0;
+      this.indMats[1].emissiveIntensity = b === -1 || b === 2 ? ph : 0;
     }
     if (this.lamps) this.lamps.visible = this.lamps.userData.beams.visible = on && night > 0.15 && !this.headBroken;
     if (this.wipers.length) {

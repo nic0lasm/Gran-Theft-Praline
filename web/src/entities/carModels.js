@@ -581,6 +581,16 @@ export function buildCar(def, paintMat, opts = {}) {
   const tail = new THREE.Mesh(B.tail, tailMat);
   chassis.add(head, tail);
   parts.push(head, tail);
+  // Indicators: an amber lens on each corner, by the outer edge of the
+  // lamps (left and right blink on their own material).
+  const indMats = [indicatorMat(), indicatorMat()];
+  if (!B.ind) B.ind = indicatorSpots(B.head, B.tail);
+  for (const s of B.ind) {
+    const m = new THREE.Mesh(INDICATOR_GEO, indMats[s.x > 0 ? 0 : 1]);
+    m.position.set(s.x, s.y, s.z);
+    m.castShadow = false;
+    chassis.add(m);
+  }
 
   // Wipers: two blades on pivots at the base of the windscreen, sweeping in
   // the plane of the glass.
@@ -747,7 +757,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head, cab };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head, cab };
 }
 
 const WIPER_GEO = new Map();
@@ -821,6 +831,30 @@ function headlightFX() {
 // Called once per frame: night pools, and beams that show up in rain or haze.
 // Lamps of all the vehicles drawn together (render/batcher.js): one group
 // per look, the emissive intensity of each car's own material per instance.
+// Indicator lenses: amber, dark until they blink (one batch for all).
+const INDICATOR_GEO = new THREE.BoxGeometry(0.05, 0.045, 0.09);
+INDICATOR_GEO.userData.shared = true;
+function indicatorMat() {
+  const m = new THREE.MeshStandardMaterial({ color: 0x6a3a0a, emissive: 0xff8a14, emissiveIntensity: 0, roughness: 0.2 });
+  m.userData.batchGroup = 'lampInd'; m.userData.batchEmissive = true;
+  return m;
+}
+// Where they go: at the outermost point of the head and tail lamps (+x is
+// the car's left, +z its front).
+function indicatorSpots(head, tail) {
+  const out = [];
+  for (const [geo, front] of [[head, true], [tail, false]]) {
+    const a = geo && geo.attributes.position && geo.attributes.position.array;
+    if (!a) continue;
+    let best = -1, bx = 0;
+    for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i]) > bx) { bx = Math.abs(a[i]); best = i; }
+    if (best < 0) continue;
+    const y = a[best + 1], z = a[best + 2] + (front ? -0.03 : 0.03);
+    out.push({ x: bx - 0.015, y, z }, { x: -(bx - 0.015), y, z });
+  }
+  return out;
+}
+
 export function batchLamps(headMat, tailMat, look) {
   headMat.userData.batchGroup = 'lampHead-' + look; headMat.userData.batchEmissive = true;
   tailMat.userData.batchGroup = 'lampTail-' + look; tailMat.userData.batchEmissive = true;
