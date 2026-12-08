@@ -394,6 +394,9 @@ export class Ped {
     }
     if (this.h.carryHidden) this.h.hideCarry(false);
     const g = this.game;
+    // Running for their life (not just hurrying off): a shopping bag is let go.
+    if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
+    this.lastSt = this.state;
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
@@ -727,6 +730,22 @@ export class Ped {
       this.anim = 'kneel';
       if (g.speech && rand() < dt * 0.12) g.speech.say(this, 'bodyAid', { cd: 7 });
     }
+  }
+
+  dropBag() {
+    const C = this.h.carry, i = C.findIndex((c) => c.slot === 'handL');
+    if (i < 0 || rand() < 0.3) return;
+    const c = C[i], m = c.mesh;
+    C.splice(i, 1);
+    m.updateWorldMatrix(true, false);
+    const x = m.matrixWorld.elements[12], z = m.matrixWorld.elements[14];
+    this.game.scene.add(m);
+    // (on its side on the ground, where the hand was)
+    m.position.set(x, (this.y || 0) + 0.056, z);
+    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    m.scale.setScalar(1);
+    m.visible = true;
+    this.game.peds.dropped.push({ m, t: this.game.time });
   }
 
   releaseActivity() {
@@ -1443,6 +1462,7 @@ export class PedSystem {
     this.game = game;
     this.callers = []; // witnesses phoning the police
     this.list = [];
+    this.dropped = []; // bags let go in a panic, on the ground a while
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
   }
@@ -1875,6 +1895,10 @@ export class PedSystem {
     this.updateReplies(dt);
     this.updateCallers();
     this.maskLook(dt);
+    for (let i = this.dropped.length - 1; i >= 0; i--) {
+      const d = this.dropped[i];
+      if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }
+    }
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
