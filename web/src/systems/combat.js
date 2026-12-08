@@ -452,6 +452,7 @@ export class CombatSystem {
 
   // ---- Explosions --------------------------------------------------------
   blast(pos, { radius = 7.5, dmg = 230, from = 'player' } = {}) {
+    if (this.game.fuel && !this.game.interior) this.game.fuel.igniteAt(pos.x, pos.z, radius * 0.7, from);
     const g = this.game, pl = g.player;
     g.effects.explosion(pos);
     g.audio.explosion();

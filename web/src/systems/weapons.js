@@ -191,6 +191,8 @@ export class WeaponSystem {
       }
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
+      // (low in the back: the tank, perhaps)
+      if (g.fuel && !g.interior) g.fuel.shot(v, hit.point);
       // Tyres burst under fire, windows star, and the body takes the blow.
       if (!v.isBoat) {
         const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
@@ -241,6 +243,7 @@ export class WeaponSystem {
       if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
+      if (g.fuel && !g.interior) g.fuel.spark(hit.point, from);
     }
   }
 

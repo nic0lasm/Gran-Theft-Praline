@@ -13,6 +13,7 @@ import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
+import { FuelLeaks } from './systems/fuel.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
@@ -159,6 +160,7 @@ export class Game {
     this.police = new PoliceSystem(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
+    this.fuel = new FuelLeaks(this);
     this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
@@ -404,6 +406,7 @@ export class Game {
         this.police.reset();
         this.encounters.end();
         this.combat.reset();
+        this.fuel.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
@@ -708,6 +711,7 @@ export class Game {
     this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
+    if (!this.interior) this.fuel.update(dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
