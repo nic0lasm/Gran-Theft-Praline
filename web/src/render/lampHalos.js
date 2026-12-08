@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { WEATHER } from '../systems/weather.js';
+import { reliefAt } from '../world/relief.js';
 
 const GLASS_Y = 5.8; // centre of the lantern glass (world/bellecour.js)
 
@@ -47,7 +48,8 @@ export class LampHalos {
     });
     const mesh = new THREE.InstancedMesh(geo, mat, lamps.length);
     const m = new THREE.Matrix4();
-    lamps.forEach((l, i) => mesh.setMatrixAt(i, m.makeTranslation(l.x, l.y ?? GLASS_Y, l.z)));
+    // (raised with the city on the slopes: relief.js)
+    lamps.forEach((l, i) => mesh.setMatrixAt(i, m.makeTranslation(l.x, (l.y ?? GLASS_Y) + reliefAt(l.x, l.z), l.z)));
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     mesh.userData.noBatch = true;

@@ -1,4 +1,6 @@
 import './style.css';
+// (first: it patches three's shader chunks before any material is built)
+import './world/relief.js';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
 

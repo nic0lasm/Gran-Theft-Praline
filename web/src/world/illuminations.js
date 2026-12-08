@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { T } from './grid.js';
 import { hashString, makeRng } from '../util.js';
 import { buildSapins, treeSeason } from './sapins.js';
+import { reliefAt } from './relief.js';
 
 const HANG_Y = 7.3; // the string course over the first floor
 const SPACING = 12; // one string every 12 m along a street
@@ -80,6 +81,8 @@ export function pointsMaterial(size, twinkle, flicker, glow) {
 
 const size2 = new THREE.Vector2();
 export function points(pos, col, seed, mat, size = null) {
+  // (world positions; raised with the city on the slopes: relief.js)
+  for (let i = 0; i + 2 < pos.length; i += 3) pos[i + 1] += reliefAt(pos[i], pos[i + 2]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));

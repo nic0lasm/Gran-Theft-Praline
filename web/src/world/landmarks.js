@@ -15,8 +15,15 @@ import defs from '../../../tools/landmarks/landmarks.json';
 import palaisBourse from '../../../assets/geo/processed/landmarks/palais-bourse.glb?url';
 import saintNizier from '../../../assets/geo/processed/landmarks/saint-nizier.glb?url';
 import saintBonaventure from '../../../assets/geo/processed/landmarks/saint-bonaventure.glb?url';
+import hotelDeVille from '../../../assets/geo/processed/landmarks/hotel-de-ville.glb?url';
+import opera from '../../../assets/geo/processed/landmarks/opera.glb?url';
+import fontaineBartholdi from '../../../assets/geo/processed/landmarks/fontaine-bartholdi.glb?url';
 
-const URLS = { 'palais-bourse': palaisBourse, 'saint-nizier': saintNizier, 'saint-bonaventure': saintBonaventure };
+const URLS = {
+  'palais-bourse': palaisBourse, 'saint-nizier': saintNizier, 'saint-bonaventure': saintBonaventure,
+  // (place des Terreaux and place de la Comédie)
+  'hotel-de-ville': hotelDeVille, opera, 'fontaine-bartholdi': fontaineBartholdi,
+};
 
 // tools/city frame -> slice frame (see gtp facades notes: x - 166.55, z - 36.35).
 const SLICE = { x: -166.55, z: -36.35 };
@@ -33,9 +40,13 @@ export async function buildLandmarks(world) {
   group.name = 'landmarks';
   group.position.set(SLICE.x, 0, SLICE.z);
   const meshes = [];
-  for (const [id, url] of Object.entries(URLS)) {
-    const gltf = await loader.loadAsync(url);
+  // (loaded together, added in their order)
+  const loaded = await Promise.all(Object.entries(URLS).map(([id, url]) => loader.loadAsync(url).then((gltf) => [id, gltf])));
+  for (const [id, gltf] of loaded) {
     gltf.scene.name = id;
+    // (baked at its real height: the game's ground is level, so down by the
+    // ground in front of it)
+    gltf.scene.position.y = -(defs[id].ground || 0);
     gltf.scene.traverse((m) => {
       if (!m.isMesh) return;
       m.castShadow = true;

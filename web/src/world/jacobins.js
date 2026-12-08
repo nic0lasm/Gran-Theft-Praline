@@ -278,7 +278,7 @@ function architecture() {
 }
 
 // A tileable ripple normal map for the basin's water.
-function rippleNormals() {
+export function rippleNormals() {
   const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const x = c.getContext('2d'), img = x.createImageData(S, S);

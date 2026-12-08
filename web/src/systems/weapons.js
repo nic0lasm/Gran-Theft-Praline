@@ -241,8 +241,11 @@ export class WeaponSystem {
     const camDir = new THREE.Vector3();
     cam.getWorldDirection(camDir);
     const muzzle = pl.muzzlePoint();
-    const aimHit = this.trace(cam.position.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
-    const aimPoint = aimHit ? aimHit.point : cam.position.clone().addScaledVector(camDir, w.range);
+    // (the camera is drawn raised on the slopes, relief.js: the aim is traced in the level world)
+    const camAt = cam.position.clone();
+    camAt.y -= g.cam.reliefY || 0;
+    const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
+    const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
     const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom);
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {

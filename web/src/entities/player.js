@@ -10,6 +10,7 @@ import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
+import { reliefAt } from '../world/relief.js';
 import { rageBrain } from '../systems/roadRage.js';
 
 const _seat = new THREE.Vector3();
@@ -749,7 +750,9 @@ export class Player {
       const cam = g.camera;
       const d = new THREE.Vector3();
       cam.getWorldDirection(d);
-      const hit = g.weapons.trace(cam.position.clone().addScaledVector(d, 2.5), d, 25, this);
+      const o = cam.position.clone();
+      o.y -= g.cam.reliefY || 0; // (back to the level world: relief.js)
+      const hit = g.weapons.trace(o.addScaledVector(d, 2.5), d, 25, this);
       if (hit && hit.kind === 'ped') {
         g.peds.aimedAt(hit.target);
         g.events.emit('aimPed', hit.target);
@@ -934,8 +937,13 @@ export class CameraRig {
       cam.position.y += (Math.random() - 0.5) * this.shake;
     }
     if (g.interior) cam.position.y = Math.min(cam.position.y, g.interior.B.H - 0.35);
+    // On the slopes (relief.js) the city is drawn raised: so is the camera,
+    // by the relief under the player, or under itself where that is higher.
+    const hp = g.interior ? 0 : reliefAt(target.x, target.z);
+    this.reliefY = g.interior ? 0 : Math.max(hp, reliefAt(cam.position.x, cam.position.z));
+    cam.position.y += this.reliefY;
     if (scoped) cam.lookAt(ox - dirX * 30, cam.position.y - sp * 30, oz - dirZ * 30);
-    else cam.lookAt(ox, target.y + (pl.vehicle ? 0.4 : 0.1), oz);
+    else cam.lookAt(ox, target.y + hp + (pl.vehicle ? 0.4 : 0.1), oz);
     // Through the scope, the rifle breathes (hold Shift to steady it).
     if (scoped) {
       const k = input.sprint() ? 0.15 : 1;

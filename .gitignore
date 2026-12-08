@@ -120,5 +120,6 @@ assets/geo/processed/*/ground_far/
 
 # Ground atlases of the web game: downloaded scans and baked PNGs (tools/ground)
 /tools/ground/cache/
+/tools/city/cache/
 /tools/ground/out/
 /tools/ground/node_modules

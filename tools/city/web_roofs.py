@@ -41,6 +41,7 @@ import struct
 
 import numpy as np
 
+from web_relief import drop, field
 from web_zone import DX, DZ, ZONE, ZONE_DIR, in_square, on_land
 
 GLB = 'assets/geo/processed/rue-republique/rue-republique.glb'
@@ -187,6 +188,7 @@ def main():
                 near += bool(ok and close[j, i])
         return n, (hit / n if n else 1.0), (near / n if n else 1.0)
 
+    relief, lift = field()
     roofs = []
     own = 0
     for t in json.load(open(args.toits)):
@@ -213,11 +215,19 @@ def main():
             owner = len(names)
             names.append('S_' + t['id'])
             own += 1
+        # On the slopes the game raises everything by the relief (web_relief.py):
+        # each point of the roof comes down by as much as the relief there
+        # and the real ground below the slopes' level, so the roof stays level
+        # at its real height less LIFT; walls rise from the street.
+        dr = [drop(relief, lift, q[0], q[1], DY) for q in ring]
+        ring = [(q[0], q[1], q[2] - d) for q, d in zip(ring, dr)]
+        n = len(ring)
+        edge = [(dr[i] + dr[(i + 1) % n]) / 2 for i in range(n)]
         roofs.append({
             'b': owner, 'p': 1 if t['plat'] else 0,
-            'e': r2(t['egout'] + DY), 'f': r2(t['faite'] + DY),
+            'e': r2(t['egout'] + DY - max(dr)), 'f': r2(t['faite'] + DY - min(dr)),
             'r': [r2(v) for q in ring for v in q],
-            'm': [0 if w == 'sol' else (None if w is None else r2(w + DY)) for w in t['murs']],
+            'm': [0 if w == 'sol' else (None if w is None else r2(w + DY - edge[i])) for i, w in enumerate(t['murs'])],
         })
     out = {
         'licence': 'Licence Ouverte 2.0',
