@@ -9,13 +9,17 @@ from register import PLAN, neighbours, candidates, work
 DONE = wpath('done')
 os.makedirs(DONE, exist_ok=True)
 START = (-110, 528)  # game frame: Bellecour's NE corner, by the start
+# (BLOCKS=nord: only the blocks of one quarter, from FROM=x,z outwards)
+ONLY = os.environ.get('BLOCKS')
+if os.environ.get('FROM'):
+    START = tuple(float(v) for v in os.environ['FROM'].split(','))
 
 
 def order():
     def d(b):
         x0, z0, x1, z1 = PLAN[b]['box']
         return np.hypot(max(x0 - START[0], 0, START[0] - x1), max(z0 - START[1], 0, START[1] - z1))
-    return sorted(PLAN, key=d)
+    return sorted((b for b in PLAN if not ONLY or b.startswith(ONLY + '-')), key=d)
 
 
 if __name__ == '__main__':

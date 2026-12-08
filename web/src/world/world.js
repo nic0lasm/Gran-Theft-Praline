@@ -33,6 +33,8 @@ import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
+import landmarkDefs from '../../../tools/landmarks/landmarks.json';
+import { buildBartholdi } from './bartholdi.js';
 import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
@@ -577,6 +579,16 @@ export class World {
     this.sliceCrossings = (osmSliceStreet.crossings || []).filter((c) => this.inSlice(c.a[0], c.a[1]) && this.inSlice(c.b[0], c.b[1]));
     // The Jacobins' basin: no one walks or drives through it.
     if (this.inSlice(JACOBINS.x, JACOBINS.z)) g.fillCircle(JACOBINS.x, JACOBINS.z, BASIN_R + 0.1, T.OBST);
+    // Bartholdi's fountain on place des Terreaux (landmarks.js, bartholdi.js):
+    // its basin and rim, the same.
+    const BF = landmarkDefs['fontaine-bartholdi'];
+    if (BF?.basin && this.inSlice(BF.centre[0] - 166.55, BF.centre[1] - 36.35)) {
+      this.bartholdi = buildBartholdi(BF);
+      const [a, b] = BF.basin.half, cx = BF.centre[0] - 166.55, cz = BF.centre[1] - 36.35;
+      for (let z = Math.floor(cz - b - 1); z <= cz + b + 1; z++) {
+        for (let x = Math.floor(cx - a - 1); x <= cx + a + 1; x++) if (this.bartholdi.inside(x + 0.5, z + 0.5, 0.2)) g.fillRect(x, z, x + 1, z + 1, T.OBST);
+      }
+    }
     // The metro's stair wells (metroWells.js): their boxes taken, their
     // openings cut out of the ground (buildGround).
     this.metroWells = (sliceStreet.metro || []).filter((w) => this.inSlice(w.x, w.z)).map(wellPlan);
@@ -585,6 +597,10 @@ export class World {
   }
 
   buildJacobins() {
+    if (this.bartholdi) {
+      this.scene.add(this.bartholdi.group);
+      this.animated = (this.animated || []).concat([this.bartholdi]);
+    }
     if (!this.inSlice(JACOBINS.x, JACOBINS.z)) return;
     const f = buildJacobins(JACOBINS.x, JACOBINS.z, JACOBINS.ry);
     this.scene.add(f.group);
@@ -1254,15 +1270,16 @@ export class World {
     applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
   }
 
-  // Metro lines A and D: Bellecour on the square, Cordeliers and
+  // Metro lines A, C and D: Bellecour on the square, Cordeliers and
   // Hôtel de Ville – Louis Pradel up the Presqu'île.
   buildMetro() {
     const g = this.grid;
     const stations = [];
     const b = this.bellecour.metro;
     stations.push({ name: 'Bellecour', lines: 'A · D', entrances: b });
-    // Cordeliers: its real stair wells in the slice (metroWells.js) and its
-    // TCL lift, the doors to the more open pavement.
+    // Cordeliers and Hôtel de Ville – Louis Pradel: their real stair wells
+    // (metroWells.js) and TCL lifts, the doors to the more open pavement.
+    const real = new Set();
     if (this.metroWells?.length) {
       const mw = buildMetroWells(this, this.metroWells);
       this.metroWellsMesh = mw.group;
@@ -1271,10 +1288,16 @@ export class World {
         const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2].reduce((b, a) => (room(a) > room(b) ? a : b));
         metroLift(this, lf.x, lf.z, ry);
       }
-      stations.push({ name: 'Cordeliers', lines: 'A', entrances: mw.entrances });
+      const NAMES = { Cordeliers: ['Cordeliers', 'A'], 'Hôtel de Ville L. Pradel': ['Hôtel de Ville – Louis Pradel', 'A · C'] };
+      for (const [key, [name, lines]] of Object.entries(NAMES)) {
+        const entrances = mw.entrances.filter((e) => e.name === key);
+        if (!entrances.length) continue;
+        stations.push({ name, lines, entrances });
+        real.add(name);
+      }
     }
     for (const [name, x, z] of [['Cordeliers', 60, -150], ['Hôtel de Ville – Louis Pradel', -20, -370]]) {
-      if (name === 'Cordeliers' && this.metroWells?.length) continue;
+      if (real.has(name)) continue;
       const p = g.findNearest(x, z, (t, ix, iz) => {
         if (t !== T.OPEN) return false;
         for (let oz = -3; oz <= 3; oz++) for (let ox = -3; ox <= 3; ox++) if (g.typeI(ix + ox, iz + oz) !== T.OPEN) return false;

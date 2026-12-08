@@ -8,16 +8,20 @@ works over the same zone, given here once:
 
   - ZONE, the game's grid (game frame, metres): the Presqu'île from the
     north of the Cordeliers down past place Bellecour into Ainay, between
-    the Saône and the Rhône, and across the Saône Vieux Lyon from
-    Saint-Paul to Saint-Georges, up to the foot of Fourvière (the lower
-    station of the funicular), with a strip of water and of the far banks;
+    the Saône and the Rhône, north of it place des Terreaux, the Hôtel de
+    Ville, the Opéra and the quais at the foot of the Croix-Rousse slopes,
+    and across the Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
+    the foot of Fourvière (the lower station of the funicular), with a strip
+    of water and of the far banks;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
-    or a bridge, inside PRESQUILE; the cells of Vieux Lyon reached from
-    rue Saint-Jean the same way, no higher than HILL above the game's
-    level ground (the slopes of Fourvière stay scenery); and the decks of
-    the Saône's bridges and footbridges between them. The far banks of the
-    Rhône and the hill are scenery;
+    or a bridge, inside PRESQUILE; north of it, the cells reached from
+    place des Terreaux the same way, no higher than HILL_N above the game's
+    level ground (the slopes of the Croix-Rousse stay scenery); the cells
+    of Vieux Lyon reached from rue Saint-Jean the same way, no higher than
+    HILL (the slopes of Fourvière stay scenery); and the decks of the
+    Saône's bridges and footbridges between the banks. The far banks of the
+    Rhône and the hills are scenery;
   - in_square(), whether a point stands on place Bellecour itself (the
     quadrilateral of its gravel and lawns, web_bellecour_place.py): the
     game builds the square's own things (bellecour.js), the other scripts
@@ -38,7 +42,7 @@ ZONE_DIR = '/mnt/project-files/gtp-data/presqu-ile'
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-800, 260, -480, 840)
+ZONE = (-800, 260, -760, 840)
 # The Presqu'île's own land stays within its former grid (its blocks are the
 # photomesh bake's, tools/landmarks).
 PRESQUILE = (-700, 260, -420, 840)
@@ -59,6 +63,11 @@ SEED = (10.0, 0.0)
 # bridges (west of this x in the game frame; the Rhône's stay scenery).
 SEED_VL = (-646.55, 193.65)
 HILL = 5.0
+# A point surely north of the Presqu'île's former grid (place des Terreaux,
+# game frame), and how high its land may rise (the quais and rue d'Algérie
+# at the foot of the Croix-Rousse slopes, place Sathonay; not the slopes).
+SEED_N = (-170.0, -536.0)
+HILL_N = 6.0
 SAONE_X = -150.0
 
 _land = None
@@ -140,20 +149,30 @@ def land(zone_dir):
     pres = _flood(free & inp, cell(*SEED))
     # Vieux Lyon, below the hill.
     vl = _flood(free & (hgt <= HILL) & ~pres, cell(*SEED_VL))
+    # North of the former grid: the Terreaux and the foot of the slopes.
+    north = np.zeros_like(free)
+    north[:pz0 - z0, :] = True
+    nord = _flood(free & north & (hgt <= HILL_N) & ~vl, cell(*SEED_N))
     # The Saône's bridges and footbridges: their deck cells touching both.
     xs = np.arange(x0, x1)[None, :] + 0.5
     deck = np.isin(sub, list(BRIDGES)) & (xs < SAONE_X)
     lab, n = ndimage.label(deck)
-    near_p, near_v = ndimage.binary_dilation(pres, iterations=2), ndimage.binary_dilation(vl, iterations=2)
+    near_p, near_v = ndimage.binary_dilation(pres | nord, iterations=2), ndimage.binary_dilation(vl, iterations=2)
     keep = np.zeros_like(deck)
     for k in range(1, n + 1):
         m = lab == k
         if (m & near_p).any() and (m & near_v).any():
             keep |= m
-    _land = pres | vl | keep
+    _land = pres | nord | vl | keep
     global _parts
-    _parts = {'presquile': pres, 'vieux': vl, 'ponts': keep}
+    _parts = {'presquile': pres, 'nord': nord, 'vieux': vl, 'ponts': keep}
     return _land
+
+
+def nord_mask(zone_dir):
+    """The land north of the Presqu'île's former grid, as a boolean grid over ZONE."""
+    land(zone_dir)
+    return _parts['nord']
 
 
 def vieux_mask(zone_dir):
@@ -164,7 +183,8 @@ def vieux_mask(zone_dir):
 
 def quarter(zone_dir, x, z):
     """Which part of the playable land a point (game frame) stands on:
-    'presquile', 'vieux' (Vieux Lyon), 'ponts' (the Saône's bridges), or None."""
+    'presquile', 'nord' (the Terreaux and the foot of the Croix-Rousse
+    slopes), 'vieux' (Vieux Lyon), 'ponts' (the Saône's bridges), or None."""
     land(zone_dir)
     i, j = int(np.floor(z - ZONE[2])), int(np.floor(x - ZONE[0]))
     for k, m in _parts.items():

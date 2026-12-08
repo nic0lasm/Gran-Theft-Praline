@@ -38,6 +38,36 @@ export function outerHeight(x, z) {
   return h + n * smooth(0, 200, Math.max(TX0 - x, TZ0 - z, x - TX1, z - TZ1));
 }
 
+// How far the far ground comes down (metres, per vertex of the 8 m grid):
+// the real height of the nearest playable vertex (which the game levels to
+// 0), fading out over SETTLE metres from it.
+const SETTLE = 90;
+function settleField(play, H, nx, nz) {
+  const N = nx * nz, d = new Float32Array(N).fill(Infinity), val = new Float32Array(N);
+  const queue = [];
+  for (let v = 0; v < N; v++) if (play[v]) { d[v] = 0; val[v] = Math.max(0, H[v] / 10); queue.push(v); }
+  const step = TER.step, diag = step * Math.SQRT2;
+  // (Dial-like relaxation by rounds: a few hundred metres, a dozen cells)
+  for (let round = 0; round < 16 && queue.length; round++) {
+    const next = [];
+    for (const v of queue) {
+      const i = v % nx, j = (v - i) / nx;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+        const w = jj * nx + ii, nd = d[v] + (di && dj ? diag : step);
+        if (nd < d[w] && nd < SETTLE) { d[w] = nd; val[w] = val[v]; next.push(w); }
+      }
+    }
+    queue.length = 0;
+    for (const w of next) queue.push(w);
+  }
+  const out = new Float32Array(N);
+  for (let v = 0; v < N; v++) if (!play[v] && d[v] < SETTLE) out[v] = val[v] * smooth(SETTLE, 0, d[v]);
+  return out;
+}
+
 function P(geo, x, y, z, ry = 0, rx = 0, rz = 0) {
   const g = (geo.index ? geo.toNonIndexed() : geo.clone());
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
@@ -127,6 +157,18 @@ export function buildFarCity(world, batch) {
       cols[v * 3] = col.r; cols[v * 3 + 1] = col.g; cols[v * 3 + 2] = col.b;
     }
   }
+  // The game's land is level: where it was raised (the foot of the slopes of
+  // Fourvière and the Croix-Rousse, a few metres up), the ground round it
+  // comes down by as much and climbs back to its real height over SETTLE
+  // metres, and so do the far buildings on it: the slopes rise from the
+  // game's streets instead of from a bank.
+  const settle = settleField(play, H, n, TER.nz);
+  for (let v = 0; v < play.length; v++) if (!play[v] && K[v] !== 3) pos[v * 3 + 1] = Math.max(WATER_Y + 0.6, pos[v * 3 + 1] - settle[v]);
+  const settleAt = (x, z) => {
+    const fx = Math.min(n - 1.001, Math.max(0, (x - TX0) / TER.step)), fz = Math.min(TER.nz - 1.001, Math.max(0, (z - TZ0) / TER.step));
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, a = j * n + i;
+    return (settle[a] * (1 - tx) + settle[a + 1] * tx) * (1 - tz) + (settle[a + n] * (1 - tx) + settle[a + n + 1] * tx) * tz;
+  };
   const idx = [];
   for (let j = 0; j + 1 < TER.nz; j++) {
     for (let i = 0; i + 1 < n; i++) {
@@ -242,9 +284,10 @@ export function buildFarCity(world, batch) {
       const r = makeRng(root + 11);
       infos.set(root, { style: r() < 0.45 ? 0 : 1, tint: r.pick(TINTS), roof: r.pick(ROOFS), uOff: r() * 20, y0: rows[root][0] / 10, far: true });
     }
-    const info = { ...infos.get(root), y0: rows[i][0] / 10 };
+    const down = settleAt(pts[0][0] / 10, pts[0][1] / 10);
+    const info = { ...infos.get(root), y0: rows[i][0] / 10 - down };
     const g = info.y0 - 0.6;
-    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10, z / 10));
+    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10 - down, z / 10));
     // Roof: triangulated in plan, facing up.
     const p2 = P3.map((p) => new THREE.Vector2(p.x, p.z));
     const ccw = !THREE.ShapeUtils.isClockWise(p2);
