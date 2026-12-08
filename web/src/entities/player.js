@@ -780,6 +780,8 @@ export class Player {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
+    // (off the bike and back on his feet: the helmet comes off)
+    if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
     // Left alone for a while, the body recovers, up to half its health.
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);

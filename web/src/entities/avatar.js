@@ -195,6 +195,15 @@ function buildTemplate(name, gltf) {
   const hand = byName.Bip01_R_Hand;
   const handIndex = hand ? index.get(hand) : -1;
   const handQ = hand ? info[handIndex].align.clone().multiply(info[handIndex].rest).invert() : null;
+  // A frame at the middle of the skull, axes as the character's (a helmet).
+  const headB = byName.Bip01_Head, headIdx = headB ? index.get(headB) : -1;
+  let headQ = null, headOff = null;
+  if (headB) {
+    headQ = info[headIdx].align.clone().multiply(info[headIdx].rest).invert();
+    const nub = byName.Bip01_HeadNub;
+    const c = nub ? cp(headB).add(cp(nub)).multiplyScalar(0.5) : cp(headB).add(new THREE.Vector3(0, 0.09, 0.01));
+    headOff = c.sub(cp(headB)).applyQuaternion(info[headIdx].rest.clone().invert());
+  }
   // Body parts, for mixing motion capture with the procedural pose. In a
   // biped the thighs may hang from the spine: parts are cut by name.
   const kids = bones.map(() => []);
@@ -230,7 +239,7 @@ function buildTemplate(name, gltf) {
   const tpl = {
     name, scene, flip, mirror, info, masks, legIK, armIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
-    handIndex, handQ, boneScale: rootParentM.getMaxScaleOnAxis(),
+    handIndex, handQ, headIdx, headQ, headOff, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
   container.remove(scene);
   scene.traverse((o) => {
@@ -352,6 +361,14 @@ export class AvatarRig {
       this.holder.scale.setScalar(s);
       bones[tpl.handIndex].add(this.holder);
     }
+    if (tpl.headIdx >= 0) {
+      const s = 1 / (k * tpl.boneScale);
+      this.headHolder = new THREE.Group();
+      this.headHolder.quaternion.copy(tpl.headQ);
+      this.headHolder.position.copy(tpl.headOff).divideScalar(tpl.boneScale);
+      this.headHolder.scale.setScalar(s);
+      bones[tpl.headIdx].add(this.headHolder);
+    }
     this.h = h;
     // Motion capture.
     this.sex = /Female/.test(tpl.name) ? 'f' : 'm';
@@ -375,6 +392,10 @@ export class AvatarRig {
     const h = this.h, to = on && this.holder ? this.holder : h.elbowR;
     for (const m of [h.gun, h.phoneMesh, h.cigMesh]) if (m && m.parent !== to) to.add(m);
     if (h.umbrella) h.umbrella.position.x = on && this.tpl.mirror ? 0.17 : -0.17;
+    if (h.helmet) {
+      const hh = on && this.headHolder ? this.headHolder : h.head;
+      if (h.helmet.parent !== hh) { hh.add(h.helmet); h.helmet.position.set(0, hh === h.head ? 0.085 : -0.012, hh === h.head ? 0.01 : 0); }
+    }
   }
 
   dispose() {

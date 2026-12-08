@@ -515,6 +515,25 @@ export class Humanoid {
   touch() { if (this.avatarName) updateAvatar(this); }
 
   // The simple body, hidden while the avatar is worn.
+  // A full-face helmet (scooter and motorbike riders): a painted shell and a
+  // dark visor, on the head (or the realistic body's skull, avatar.js hold).
+  setHelmet(on, color = 0x111214) {
+    if (on && !this.helmet) {
+      const H = helmetGeo();
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.25 });
+      const g = new THREE.Group();
+      const shell = new THREE.Mesh(H.shell, mat), visor = new THREE.Mesh(H.visor, HELMET_VISOR);
+      shell.castShadow = true;
+      g.add(shell, visor);
+      g.position.set(0, 0.085, 0.01);
+      this.head.add(g);
+      this.helmet = g;
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.helmet) this.helmet.visible = on;
+    this.helmetOn = on;
+  }
+
   showBody(on) {
     for (const m of this.procMeshes) m.visible = on;
   }
@@ -1016,6 +1035,21 @@ let PHONE_GEO = null;
 // A lit cigarette: white paper, a glowing tip.
 let CIG_GEO = null;
 const CIG_TIP = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a1a, emissiveIntensity: 2.2, roughness: 0.8 });
+let HELMET = null;
+const HELMET_VISOR = new THREE.MeshStandardMaterial({ color: 0x0c0f13, roughness: 0.04, metalness: 0.85 });
+function helmetGeo() {
+  if (HELMET) return HELMET;
+  // Shell: a sphere drawn down past the chin, a little longer than wide.
+  const shell = new THREE.SphereGeometry(1, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.86);
+  shell.scale(0.132, 0.15, 0.152);
+  // The visor: a band of a slightly larger sphere across the face.
+  const visor = new THREE.SphereGeometry(1, 18, 6, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.42, Math.PI * 0.2);
+  visor.scale(0.136, 0.154, 0.156);
+  for (const gg of [shell, visor]) gg.userData.shared = true;
+  HELMET = { shell, visor };
+  return HELMET;
+}
+
 function cigMesh() {
   if (!CIG_GEO) CIG_GEO = mergeParts([part(BASE.cyl, 0xf2efe6, 0, 0, 0, 0.0045, 0.07, 0.0045), part(BASE.cyl, 0xc08a50, 0, -0.03, 0, 0.0047, 0.018, 0.0047)]);
   const m = new THREE.Mesh(CIG_GEO, BODY_MAT);
