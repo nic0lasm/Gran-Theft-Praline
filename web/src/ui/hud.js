@@ -377,6 +377,18 @@ export class Hud {
       ctx.fillRect(bx - 5 * zoom, bz - 1.5 * zoom, 10 * zoom, 3 * zoom);
     }
     for (const v of g.police.units) if (!v.dead) dot(v.x, v.z, 4, flash ? '#ff3030' : '#3060ff', null);
+    // While they search: what each cop on foot can see, as a cone.
+    if (pol.wanted > 0 && !pol.seen) {
+      const night = Math.max(0, Math.min(1, (g.sky.night - 0.35) / 0.5)), r = 45 * (1 - 0.6 * night) * (g.player.sneak ? 0.6 : 1);
+      ctx.fillStyle = 'rgba(255,220,120,0.16)';
+      for (const c of g.police.cops) {
+        if (c.dead || c.inVehicle || Math.abs(c.x - g.player.x) > 90 || Math.abs(c.z - g.player.z) > 90) continue;
+        const h = c.vh ?? c.heading, [cx, cz] = P(c.x, c.z);
+        ctx.beginPath(); ctx.moveTo(cx, cz);
+        for (let k = -6; k <= 6; k++) { const a = h + k * 0.29, [qx, qz] = P(c.x + Math.sin(a) * r, c.z + Math.cos(a) * r); ctx.lineTo(qx, qz); }
+        ctx.closePath(); ctx.fill();
+      }
+    }
     for (const c of g.police.cops) if (!c.dead) dot(c.x, c.z, 2.5, flash ? '#3060ff' : '#ff3030', null);
     if (g.police.heli) dot(g.police.heli.x, g.police.heli.z, 5, '#ffffff', '#3060ff');
     if (g.encounters) g.encounters.drawMinimap(dot, flash);

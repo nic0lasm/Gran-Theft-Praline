@@ -11,6 +11,8 @@ import { rand, dist, clamp, wrapAngle, dampAngle, lerp } from '../util.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { WEATHER } from './weather.js';
 
+let TORCH_GEO = null;
+
 const _hl = new THREE.Vector3(), _hb = new THREE.Vector3(), _hd = new THREE.Vector3(0, -1, 0);
 
 const UNITS = [0, 1, 2, 3, 4, 5];
@@ -407,18 +409,80 @@ export class PoliceSystem {
     }
   }
 
+  // Can this cop (or car) see the player? Full range by day or when the
+  // player draws attention (a car, a shot, running); at night much less,
+  // except in a torch or headlight beam; sneaking (C) less again; behind a
+  // cop on foot only what he hears.
+  sees(o, heading, range, beam, beamRange) {
+    const g = this.game, pl = g.player;
+    const d = dist(o.x, o.z, pl.x, pl.z);
+    if (d > range || !g.grid.lineOfSight(o.x, o.z, pl.x, pl.z)) return false;
+    const loud = !!pl.vehicle || pl.speed > 5 || (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 2) || pl.punchT > 0;
+    if (loud) return true;
+    const a = Math.abs(wrapAngle(Math.atan2(pl.x - o.x, pl.z - o.z) - heading));
+    const night = clamp((g.sky.night - 0.35) / 0.5, 0, 1);
+    let r = range * (1 - 0.6 * night) * (pl.sneak ? 0.6 : 1);
+    if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
+    if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
+    return d < r;
+  }
+
+  // Torches at night: a beam ahead of each cop on foot, one real light for
+  // the nearest.
+  updateTorches() {
+    const g = this.game, pl = g.player, night = g.sky.night;
+    const map = this.torches || (this.torches = new Map());
+    const on = night > 0.4 && this.wanted > 0 && !g.interior;
+    let best = null, bd = 40;
+    for (const c of this.cops) {
+      if (c.dead || c.removed || c.inVehicle || !on) continue;
+      let t = map.get(c);
+      if (!t) {
+        if (!TORCH_GEO) { TORCH_GEO = new THREE.CylinderGeometry(0.04, 4.2, 22, 18, 1, true); TORCH_GEO.translate(0, -11, 0); TORCH_GEO.rotateX(-Math.PI / 2); }
+        t = new THREE.Mesh(TORCH_GEO, new THREE.MeshBasicMaterial({ color: 0xfff1d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+        t.frustumCulled = false; t.rotation.order = 'YXZ';
+        g.scene.add(t); map.set(c, t);
+      }
+      const h = c.vh ?? c.heading;
+      t.position.set(c.x + Math.sin(h) * 0.35 - Math.cos(h) * 0.2, 1.3, c.z + Math.cos(h) * 0.35 + Math.sin(h) * 0.2);
+      t.rotation.set(0.12, h, 0);
+      t.material.opacity = 0.05 * night * (1 + WEATHER.rain);
+      t.visible = true;
+      const d = dist(c.x, c.z, pl.x, pl.z);
+      if (d < bd) { bd = d; best = { c, t }; }
+    }
+    for (const [c, t] of map) {
+      if (!on || c.dead || c.removed || c.inVehicle || !this.cops.includes(c)) { t.removeFromParent(); t.material.dispose(); map.delete(c); }
+    }
+    if (!this.torchLight) {
+      // (made once: a light appearing later would recompile every material)
+      this.torchLight = new THREE.SpotLight(0xfff1d0, 0, 30, 0.38, 0.5, 1.2);
+      g.scene.add(this.torchLight, this.torchLight.target);
+    }
+    if (this.torchLight) {
+      const L = this.torchLight;
+      if (best) {
+        const h = best.c.vh ?? best.c.heading;
+        L.position.copy(best.t.position);
+        L.target.position.set(best.t.position.x + Math.sin(h) * 10, 0, best.t.position.z + Math.cos(h) * 10);
+        L.intensity = 110 * night;
+      } else L.intensity = 0;
+    }
+  }
+
   update(dt) {
     const g = this.game, pl = g.player;
     this.crimeCd -= dt;
+    this.updateTorches();
     // Line of sight to the player.
     this.seen = false;
     if (this.wanted > 0 && !pl.hidden) {
       for (const c of this.cops) {
-        if (!c.dead && dist(c.x, c.z, pl.x, pl.z) < 45 && g.grid.lineOfSight(c.x, c.z, pl.x, pl.z)) { this.seen = true; break; }
+        if (!c.dead && this.sees(c, c.vh ?? c.heading, 45, 0.4, 32)) { this.seen = true; break; }
       }
       if (!this.seen) {
         for (const v of this.units) {
-          if (!v.dead && v.driver && dist(v.x, v.z, pl.x, pl.z) < 55 && g.grid.lineOfSight(v.x, v.z, pl.x, pl.z)) { this.seen = true; break; }
+          if (!v.dead && v.driver && this.sees(v, v.heading, 55, 0.35, 45)) { this.seen = true; break; }
         }
       }
       if (!this.seen && this.heli && dist(this.heli.x, this.heli.z, pl.x, pl.z) < 75 && g.grid.type(pl.x, pl.z) !== T.BUILD) this.seen = true;

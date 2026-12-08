@@ -855,10 +855,12 @@ export class Player {
     const ml = Math.hypot(mx, mz);
     let target = 0;
     const sprint = input.sprint() && this.stamina > 0.05 && !aiming && !photo;
+    // (C: stealthy walk, harder for the police to notice)
+    this.sneak = input.key('AltLeft') || input.key('KeyC');
     if (ml > 0.1) {
       mx /= ml; mz /= ml;
       target = aiming || photo ? 2.2 : sprint ? 7.0 : 4.0;
-      if (input.key('AltLeft') || input.key('KeyC')) target = 1.6;
+      if (this.sneak) target = 1.6;
     }
     // Fitness (gym sessions, 0-100) makes sprints last longer and a little faster.
     const fit = (g.stats.fitness || 0) / 100;
