@@ -567,7 +567,7 @@ export class Vehicle {
 
   // Ripped off its hinges (struck wide open, or banging at speed): the door
   // flies off with the car's speed and lies in the road.
-  tearDoor(d, kick = 2) {
+  tearDoor(d, kick = 2, lift = 0) {
     const scene = this.mesh.parent;
     if (!scene || !d) return;
     d.pivot.updateWorldMatrix(true, false);
@@ -589,7 +589,7 @@ export class Vehicle {
     const air = d.hood ? 0.45 : 0.7, up = d.hood ? 2.5 + Math.abs(this.forwardSpeed) * 0.12 : 1.2;
     LOOSE.push(d.loose = {
       obj: d.pivot, s: d.s, t: 0, floor: Math.min(d.hood ? 0.5 : 0.4, lo) + 0.02,
-      vx: this.vx * air + c * out, vy: up + Math.random() * 1.5, vz: this.vz * air - sn * out,
+      vx: this.vx * air + c * out, vy: up + lift + Math.random() * 1.5, vz: this.vz * air - sn * out,
       wx: (Math.random() - 0.5) * 8, wy: (Math.random() - 0.5) * 6, wz: (Math.random() - 0.5) * 8,
       x: d.pivot.position.x, z: d.pivot.position.z,
     });
@@ -677,6 +677,16 @@ export class Vehicle {
     for (const p of this.parts) p.material = sharedMat.burnt;
     for (const w of this.wheels) w.traverse((o) => { if (o.isMesh) o.material = sharedMat.burnt; });
     this.bodyMat = sharedMat.burnt;
+    // The blast throws the panels: the bonnet always, the boot often, a door
+    // now and then (high and wide); the others hang open, sprung; no window
+    // is left.
+    for (const d of this.doors.slice()) {
+      if (d.glass) { d.glassGone = true; d.glass.visible = false; }
+      const p = d.boot ? 0.7 : d.hood ? 1 : 0.35;
+      if (Math.random() < p) this.tearDoor(d, d.hood ? 2 : 4 + Math.random() * 3, 3 + Math.random() * 4);
+      else { d.broken = true; d.hold = null; d.w = Math.max(d.w, 3 + Math.random() * 3); d.a = Math.max(d.a, 0.05); }
+    }
+    this.doorBusy = this.doors.length > 0;
   }
 
   // Occupants sit in the seats as children of the chassis, so they follow
