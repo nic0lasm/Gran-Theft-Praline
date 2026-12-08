@@ -251,6 +251,7 @@ export class WeaponSystem {
     }
     inv.clip--;
     pl.shotT = 0.15;
+    this.lastShotT = g.time;
     // Aim ray from the camera, then from the muzzle to that point.
     const cam = g.camera;
     const camDir = new THREE.Vector3();

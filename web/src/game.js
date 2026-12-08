@@ -32,6 +32,7 @@ import { WeatherSystem, WEATHER } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
+import { DogSystem } from './systems/dogs.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
@@ -161,6 +162,7 @@ export class Game {
     this.attractions = new Attractions(this);
     this.checkpoints = new Checkpoints(this);
     this.pigeons = new PigeonSystem(this);
+    this.dogs = new DogSystem(this);
     this.radio = new Radio(this);
     this.hud = new Hud(this);
     this.phone = new Phone(this);
@@ -657,6 +659,7 @@ export class Game {
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.speech.update(dt);
     this.pigeons.update(dt);
+    this.dogs.update(dt);
     this.radio.update();
     this.weather.update(dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
