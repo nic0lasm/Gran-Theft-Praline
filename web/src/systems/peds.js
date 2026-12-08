@@ -653,6 +653,13 @@ export class Ped {
         if (this.timer <= 0) { this.state = 'wander'; this.timer = 4; }
         break;
       }
+      case 'duck': {
+        // Down on their heels, hands over the head, until it seems to stop.
+        this.speed = 0;
+        this.anim = 'crouch';
+        if (this.timer <= 0) { this.state = 'flee'; this.timer = rand.range(6, 10); }
+        break;
+      }
       case 'phone': {
         // Calling the police after witnessing a crime.
         this.speed = 0;
@@ -956,6 +963,8 @@ export class PedSystem {
         p.releaseActivity();
         if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);
+        // Caught close to it: some drop and cover their head before running.
+        if (d < 9 && rand() < 0.45) { p.state = 'duck'; p.timer = rand.range(2.5, 5); }
         if (d < 15 && rand() < 0.35 && this.game.speech) this.game.speech.say(p, 'panic', { cd: 6, gap: 0.3 });
       }
       if (d < best && p.state !== 'hands') { best = d; caller = p; }
