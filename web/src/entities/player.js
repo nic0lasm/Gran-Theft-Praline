@@ -446,6 +446,17 @@ export class Player {
     leanPose(this.h.root, this.heading, null);
   }
 
+  // The balaclava (K): witnesses and cameras do not see the face. Off and
+  // out of sight, the police are looking for a masked man.
+  toggleMask() {
+    const g = this.game, P = g.police, on = !this.h.maskOn;
+    this.h.setMask(on);
+    if (on) { g.hud.toast('Cagoule enfilée : personne ne verra votre visage.'); return; }
+    if (P.wanted > 0 && P.faceless && P.seen) { P.faceless = false; g.hud.toast('Cagoule retirée… sous les yeux de la police : ils ont vu votre visage !'); }
+    else if (P.wanted > 0 && P.faceless) g.hud.toast('Cagoule retirée : la police cherche un homme cagoulé, à visage découvert on ne vous reconnaît que de près.');
+    else g.hud.toast('Cagoule retirée.');
+  }
+
   // What he owns and does not hold shows on him: the best long gun slung
   // across the back, the pistol in its holster (hidden in a car's seat).
   slungGear() {
@@ -845,6 +856,7 @@ export class Player {
     // (off the bike and back on his feet: the helmet comes off)
     if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
     this.slungGear();
+    if (input.hit('KeyK') && !this.dead && !this.rag && !this.cuffed) this.toggleMask();
     // Left alone for a while, the body recovers, up to half its health.
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);

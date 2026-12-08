@@ -148,8 +148,8 @@ export class Warmup {
       await pause();
     }
     // (and a passer-by, whose body goes into a batch of its own)
-    // (wearing a rider's helmet: its shell and visor)
-    try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
+    // (wearing a rider's helmet: its shell and visor; and a balaclava)
+    try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); hm.setMask(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;

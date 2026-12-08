@@ -564,6 +564,20 @@ export class Humanoid {
     if (this.holster) this.holster.visible = !!side;
   }
 
+  // A black knit balaclava with an eye slit (the player's, K).
+  setMask(on) {
+    if (on && !this.mask) {
+      const m = new THREE.Mesh(maskGeo(), MASK_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      m.position.set(0, 0.085, 0.01);
+      this.head.add(m);
+      this.mask = m;
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.mask) this.mask.visible = on;
+    this.maskOn = on;
+  }
+
   showBody(on) {
     for (const m of this.procMeshes) m.visible = on;
   }
@@ -1078,6 +1092,35 @@ function helmetGeo() {
   for (const gg of [shell, visor]) gg.userData.shared = true;
   HELMET = { shell, visor };
   return HELMET;
+}
+
+// The balaclava: a knit sock over the head down to the neck, open on the
+// eyes only (a band left out in front).
+let MASK = null;
+const MASK_MAT = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.97 });
+function maskGeo() {
+  if (MASK) return MASK;
+  // Pieces of a unit sphere: the crown, the band round the eyes (open in
+  // front), the lower face; then pulled in below the jaw into a neck.
+  const top = new THREE.SphereGeometry(1, 22, 8, 0, Math.PI * 2, 0, Math.PI * 0.43);
+  const band = new THREE.SphereGeometry(1, 18, 2, Math.PI * 0.68, Math.PI * 1.64, Math.PI * 0.43, Math.PI * 0.055);
+  const low = new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, Math.PI * 0.485, Math.PI * 0.5);
+  for (const g of [top, band, low]) {
+    const P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      const k = Math.min(1, Math.max(0, (-y - 0.25) / 0.75));
+      const t = k * k * (3 - 2 * k);
+      // (the neck: narrower and a little behind the chin, carried down)
+      // (deeper in front, over the nose and chin; taller over the hair)
+      const zz = z * (z > 0 ? 0.152 : 0.13) * (1 - 0.3 * t) - 0.07 * t * 0.13;
+      P.setXYZ(i, x * 0.12 * (1 - 0.4 * t), (y - 0.45 * t) * (y > 0 ? 0.158 : 0.14), zz);
+    }
+    g.computeVertexNormals();
+  }
+  MASK = mergeGeometries([top, band, low]);
+  MASK.userData.shared = true;
+  return MASK;
 }
 
 function cigMesh() {

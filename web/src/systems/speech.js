@@ -13,6 +13,8 @@ export const LINES = {
   bodyAid: ['Restez avec moi…', 'Les secours arrivent, tenez bon.', 'Vous m’entendez ? Serrez-moi la main.', 'Respirez… doucement.'],
   knifeOut: ['Tu vas voir ce que tu vas prendre !', 'Approche, si t’es un homme !', 'Allez, viens !', 'Je vais te planter !'],
   bumpDown: ['Aïe ! Mais t’es malade ?', 'Hé ! Espèce de brute !', 'Au secours, il m’a renversé !', 'Non mais ça va pas ?!'],
+  maskCop: ['Hé, vous ! Retirez cette cagoule !', 'Police ! Enlevez votre cagoule, tout de suite !', 'Monsieur, la cagoule. On l’enlève.', 'Visage découvert, s’il vous plaît !'],
+  maskSeen: ['Il fait peur, lui…', 'Pourquoi il porte une cagoule ?', 'Euh… on change de trottoir.', 'Il va braquer quelqu’un ou quoi ?', 'Ne le regarde pas…', 'C’est pas carnaval, si ?'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],

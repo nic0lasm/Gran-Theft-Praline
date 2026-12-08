@@ -416,6 +416,10 @@ export class AvatarRig {
       const hh = on && this.headHolder ? this.headHolder : h.head;
       if (h.helmet.parent !== hh) { hh.add(h.helmet); h.helmet.position.set(0, hh === h.head ? 0.085 : -0.012, hh === h.head ? 0.01 : 0); }
     }
+    if (h.mask) {
+      const hm = on && this.headHolder ? this.headHolder : h.head;
+      if (h.mask.parent !== hm) { hm.add(h.mask); h.mask.position.set(0, hm === h.head ? 0.085 : -0.012, hm === h.head ? 0.01 : 0); }
+    }
     // (rig: on the torso and hips; avatar: on its back and right hip)
     if (h.slung) {
       const to2 = on && this.backHolder ? this.backHolder : h.torso;

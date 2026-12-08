@@ -1621,6 +1621,31 @@ export class PedSystem {
     }
   }
 
+  // A man in a balaclava walking by: those who see him coming stop and
+  // stare, some say so, the timid hurry off the other way.
+  maskLook(dt) {
+    const g = this.game, pl = g.player;
+    if (!pl.h.maskOn || pl.vehicle || pl.dead || g.interior) return;
+    if ((this.maskT = (this.maskT || 0) - dt) > 0) return;
+    this.maskT = 0.5;
+    let said = false;
+    for (const p of this.list) {
+      if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.fly || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'chat' && p.state !== 'smoke' && p.state !== 'window' && p.state !== 'phone') continue;
+      const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 9 || d < 0.5 || (p.maskSeenT || 0) > g.time) continue;
+      // (facing him, more or less)
+      if ((Math.sin(p.heading) * dx + Math.cos(p.heading) * dz) / d < 0.2) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      p.maskSeenT = g.time + 40;
+      if (rand() < 0.45) continue;
+      p.releaseActivity();
+      if (!p.bold && rand() < 0.4) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(2, 3.5); }
+      else { p.state = 'watch'; p.timer = rand.range(1.5, 3); p.faceP = pl; p.speed = 0; }
+      if (!said && g.speech) { said = true; g.speech.say(p, 'maskSeen', { cd: 6 }); }
+    }
+  }
+
   witness(severity, x, z, brawl = false) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
@@ -1848,6 +1873,7 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     this.updateReplies(dt);
     this.updateCallers();
+    this.maskLook(dt);
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
