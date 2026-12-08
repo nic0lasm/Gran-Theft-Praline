@@ -317,6 +317,69 @@ export class Effects {
     }
   }
 
+  // Spray off the wheels on a wet road: a fine mist thrown up behind the
+  // tyres of every fast vehicle near the camera, one pool of soft points.
+  wheelSpray(g, dt, wet) {
+    const P = this.sprayPts;
+    if (!P && wet < 0.15) return;
+    if (!P) this.initSpray();
+    const S = this.sprayPts, U = S.userData, pos = U.pos, col = U.col, vel = U.vel, life = U.life;
+    const day = 0.3 + 0.7 * (1 - g.sky.night);
+    if (wet >= 0.15 && !g.interior) {
+      const pl = g.player;
+      for (const v of g.vehicles) {
+        const sp = v.speed;
+        if (sp < 7 || v.isBoat || v.dead || Math.abs(v.x - pl.x) > 70 || Math.abs(v.z - pl.z) > 70) continue;
+        v.sprayAcc = (v.sprayAcc || 0) + dt * (sp - 6) * wet * (v.def.bike ? 7 : 18);
+        if (v.sprayAcc < 1) continue;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        const back = v.halfL * 0.62, side = v.def.bike ? 0 : v.halfW * 0.8;
+        for (; v.sprayAcc >= 1; v.sprayAcc--) {
+          const i = U.n % U.cap; U.n++;
+          const sd = v.def.bike ? 0 : (U.n & 1 ? side : -side);
+          pos[i * 3] = v.x - fx * back + fz * sd + rand.range(-0.15, 0.15);
+          pos[i * 3 + 1] = 0.12 + (v.y || 0);
+          pos[i * 3 + 2] = v.z - fz * back - fx * sd + rand.range(-0.15, 0.15);
+          vel[i * 3] = v.vx * 0.35 - fx * rand.range(0.5, 2) + rand.range(-0.6, 0.6);
+          vel[i * 3 + 1] = rand.range(0.5, 1.5) + sp * 0.03;
+          vel[i * 3 + 2] = v.vz * 0.35 - fz * rand.range(0.5, 2) + rand.range(-0.6, 0.6);
+          life[i] = rand.range(0.45, 0.85);
+        }
+      }
+    }
+    let alive = 0;
+    for (let i = 0; i < U.cap; i++) {
+      if (life[i] <= 0) continue;
+      life[i] -= dt;
+      const k = Math.max(0, life[i]);
+      vel[i * 3 + 1] -= 1.6 * dt;
+      const drag = 1 - 1.8 * dt;
+      vel[i * 3] *= drag; vel[i * 3 + 2] *= drag;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] = Math.max(0.05, pos[i * 3 + 1] + vel[i * 3 + 1] * dt); pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      const c = Math.min(1, k * 2) * 0.032 * day;
+      col[i * 3] = c; col[i * 3 + 1] = c * 1.03; col[i * 3 + 2] = c * 1.08;
+      if (life[i] > 0) alive++;
+      else col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0;
+    }
+    S.visible = alive > 0;
+    S.geometry.attributes.position.needsUpdate = true;
+    S.geometry.attributes.color.needsUpdate = true;
+  }
+
+  initSpray() {
+    const cap = 1600;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(cap * 3), col = new Float32Array(cap * 3);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.PointsMaterial({ map: this.glowTex, size: 1.35, sizeAttenuation: true, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.userData = { pos, col, vel: new Float32Array(cap * 3), life: new Float32Array(cap), n: 0, cap, noLod: true };
+    this.sprayPts = pts;
+    this.scene.add(pts);
+  }
+
   smoke(pos, dark = 0.4, size = 1) {
     const m = this.sprite(new THREE.Color(dark, dark, dark), 0.6, false, true), mat = m.material;
     m.position.copy(pos);

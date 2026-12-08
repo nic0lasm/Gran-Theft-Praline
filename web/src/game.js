@@ -28,7 +28,7 @@ import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
 import { Checkpoints } from './systems/checkpoints.js';
-import { WeatherSystem } from './systems/weather.js';
+import { WeatherSystem, WEATHER } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
@@ -653,6 +653,7 @@ export class Game {
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
     this.effects.update(dt);
+    this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.radio.update();
