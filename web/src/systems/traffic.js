@@ -146,6 +146,16 @@ export class Driver {
     this.biasT -= dt;
     if (this.biasT <= 0) { this.biasT = rand.range(2, 6); this.turnBias = rand.pick([-1, 0, 0, 1]); }
     this.hornCd -= dt;
+    // A wheelie off the lights: the front springs up, holds, and comes down.
+    if (this.wheelieT > 0 || v.wA > 0) {
+      if ((this.wheelieT -= dt) > 0 && v.speed > 0.8) v.wA = (v.wA || 0) + (0.38 + 0.05 * Math.sin(this.wheelieT * 5) - (v.wA || 0)) * Math.min(1, dt * 5);
+      else {
+        this.wheelieT = 0;
+        v.wA = Math.max(0, (v.wA || 0) - dt * 1.4);
+        if (v.wA === 0) { v.bump = 0.6; const dp = dist(v.x, v.z, game.player.x, game.player.z); if (dp < 40) game.audio.noiseBurst(0.12, 160, 0.25 * (1 - dp / 40)); }
+      }
+      v.aiWheelie = v.wA > 0;
+    }
     let desired;
     let target = this.cruise, walled = false;
     // On its roof or on fire: the driver climbs out and runs.
@@ -304,7 +314,11 @@ export class Driver {
           // Green again: a moment to react, then go.
           this.goT -= dt;
           if (this.goT > 0 && v.speed < 1) target = 0;
-          else this.redT = 0;
+          else {
+            this.redT = 0;
+            // (a motorbike off the line with the front up, for the show)
+            if (v.def.moto && !v.def.police && !blocker && rand() < 0.35 && dist(v.x, v.z, game.player.x, game.player.z) < 70) this.wheelieT = rand.range(1.3, 2.3);
+          }
         }
         // Nose to nose with a car coming the other way (pushed round in a
         // crash, or a one-way street taken wrong): after a while, back off.

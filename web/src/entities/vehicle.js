@@ -954,7 +954,7 @@ export class Vehicle {
         if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
         // A wheelie: the whole bike turns about the rear tyre's contact.
         if (this.rearZ !== null && !this.q) {
-          if (this.wA && this.driver !== 'player') this.wA = 0;
+          if (this.wA && this.driver !== 'player' && !this.aiWheelie) this.wA = 0;
           const a = this.wA || 0;
           this.mesh.rotation.order = 'YXZ';
           this.mesh.rotation.x = -a;
