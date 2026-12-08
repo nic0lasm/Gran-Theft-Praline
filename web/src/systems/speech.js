@@ -20,6 +20,7 @@ export const LINES = {
   ],
   aimed: ['Ne tirez pas !', 'Pitié !', 'Prenez tout !', 'Je n’ai rien vu !'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
+  rage: ['T’as vu ce que t’as fait à ma voiture ?!', 'Descends de là !', 'Espèce de chauffard !', 'Viens là, toi !', 'Tu vas me la payer !', 'Elle avait trois mois, cette voiture !'],
   phone: ['Allô ? Oui, j’arrive…', 'Allô maman ?', 'Je te rappelle !', 'Non, je suis rue de la Ré.'],
 };
 

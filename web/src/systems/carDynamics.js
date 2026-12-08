@@ -12,7 +12,7 @@
 // over to the body.
 
 import * as THREE from 'three';
-import { J, L_MOVING, carShape } from './physics.js';
+import { J, L_MOVING, L_CAR, carShape } from './physics.js';
 import { WEATHER } from './weather.js';
 
 const STEP = 1 / 60;
@@ -76,9 +76,18 @@ export class CarDynamics {
     Jl.destroy(bs); Jl.destroy(at); Jl.destroy(rot);
     if (!body || !Jl.getPointer(body)) return;
     const id = new Jl.BodyID(body.GetID().GetIndexAndSequenceNumber());
-    w.bi.AddBody(id, Jl.EActivation_DontActivate);
+    // Still sliding, or knocked over in a crash (v.knock = side it falls to).
+    const moving = v.speed > 0.3 || v.knock;
+    w.bi.AddBody(id, moving ? Jl.EActivation_Activate : Jl.EActivation_DontActivate);
+    if (moving) {
+      const lv = new Jl.Vec3(v.vx, 0, v.vz);
+      w.bi.SetLinearVelocity(id, lv);
+      if (v.knock) lv.Set(Math.sin(v.heading) * v.knock * 3, 0, Math.cos(v.heading) * v.knock * 3), w.bi.SetAngularVelocity(id, lv);
+      Jl.destroy(lv);
+      v.knock = 0;
+    }
     const q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading);
-    const rec = { prop: true, body, id, mass: 115, q, prevQ: q.clone(), cur: new THREE.Vector3(v.x, 0, v.z), prev: new THREE.Vector3(v.x, 0, v.z), vel: new THREE.Vector3(), seen: { x: v.x, z: v.z, h: v.heading, vx: 0, vz: 0 } };
+    const rec = { prop: true, body, id, mass: 115, q, prevQ: q.clone(), cur: new THREE.Vector3(v.x, 0, v.z), prev: new THREE.Vector3(v.x, 0, v.z), vel: new THREE.Vector3(), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz } };
     this.props.set(v, rec);
     v.dyn = rec; v.q = q.clone(); v.y = 0;
   }
@@ -103,7 +112,7 @@ export class CarDynamics {
     const mass = MASS[v.type] || 1400;
     const hh = v.heading / 2;
     const at = new Jl.RVec3(v.x, (v.y || 0) + 0.02, v.z), rot = new Jl.Quat(0, Math.sin(hh), 0, Math.cos(hh));
-    const bs = new Jl.BodyCreationSettings(carShape(v, true), at, rot, Jl.EMotionType_Dynamic, L_MOVING);
+    const bs = new Jl.BodyCreationSettings(carShape(v, true), at, rot, Jl.EMotionType_Dynamic, L_CAR);
     bs.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
     bs.mMassPropertiesOverride.mMass = mass;
     bs.mFriction = 0.45;

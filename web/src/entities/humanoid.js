@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rand } from '../util.js';
+import { rand, clamp } from '../util.js';
 import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
 
 // One material for everybody: colours live in the vertices.
@@ -618,6 +618,15 @@ export class Humanoid {
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
       this.head.rotation.y = st * 0.4;
+      if (this.driveAim != null) {
+        // Shooting from the seat: the body turns to the window, the gun arm out.
+        // (the arms hang from the hips: raised level, the arm's own z turn
+        // swings it round to the aim)
+        const a = this.driveAim;
+        this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+        this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+        ar = -Math.PI / 2; arz = clamp(-a, -1.7, 1.7); er = 0;
+      }
     } else if (state === 'ride' || state === 'pillion') {
       // Astride a scooter: feet on the floor, hands on the grips (the
       // passenger holds the grab rail behind).
@@ -634,6 +643,12 @@ export class Humanoid {
         al = -1.1 - st * 0.3; ar = -1.1 + st * 0.3; alz = 0.18; arz = -0.18; el = er = -0.25;
         this.head.rotation.y = st * 0.35;
         this.head.rotation.x = -lean;
+        if (this.driveAim != null) {
+          const a = this.driveAim;
+          this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+          this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+          ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
+        }
       } else {
         al = ar = 0.25; alz = 0.3; arz = -0.3; el = er = -0.2;
       }

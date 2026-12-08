@@ -8,6 +8,7 @@ import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
+import { leaveCar } from './roadRage.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
 
@@ -146,7 +147,21 @@ export class Driver {
     this.hornCd -= dt;
     let desired;
     let target = this.cruise, walled = false;
+    // On its roof or on fire: the driver climbs out and runs.
+    if (!v.mission && !v.police && !v.def.bike && ((v.upY !== undefined && v.upY < 0.4) || v.burnTimer > 0)) {
+      this.flipT = (this.flipT || 0) + dt;
+      if (this.flipT > (v.burnTimer > 0 ? 0.6 : 1.5)) { if (leaveCar(game, v, 'flee')) return; }
+    } else this.flipT = 0;
     if (this.mode === 'stop') { v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, grid); return; }
+    // Rammed by the player: stop, then get out to have it out with him.
+    if (this.mode === 'rammed') {
+      this.rammedT += dt;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -0.8 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      v.brakeLight = 1;
+      if (v.speed < 1.2 && this.rammedT > 0.9) leaveCar(game, v, 'rage');
+      else if (this.rammedT > 5) this.mode = 'panic';
+      return;
+    }
     if (this.mode === 'follow' && this.target) {
       this.pathT -= dt;
       const tx = this.target.x, tz = this.target.z;
@@ -183,8 +198,10 @@ export class Driver {
           const lat = Math.abs(dx * fz - dz * fx);
           if (lat < w && along < blockD) { blockD = along; blocker = obj; }
         };
-        for (const o of game.vehicles) if (o !== v) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
-        for (const p of game.peds.list) if (!p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
+        // (a box test first: most of the city's cars and people are far off)
+        const x0 = v.x - 30, x1 = v.x + 30, z0 = v.z - 30, z1 = v.z + 30;
+        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
+        for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
         if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
         // Bus stops: pull up at the shelter, doors open a few seconds.
         if (v.def.bus && this.mode === 'cruise') {
@@ -448,12 +465,18 @@ export class TrafficSystem {
       // nobody sees it.
       if (closed && !v.mission && v !== pl.vehicle && (closed.inside(v.x, v.z) || closed.near(v.x, v.z, 25)) && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       if (d > 130 && !v.mission) continue;
+      // Hopelessly stuck (backed up three times without getting free):
+      // gone as soon as nobody sees it, the way traffic thins out anyway.
+      if (!v.mission && v !== pl.vehicle && v.ai.stuckCount >= 3 && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       v.ai.drive(dt, g);
     }
     // Parked and abandoned cars far away disappear (not the player's last car).
     for (const v of g.vehicles) {
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police) continue;
-      if (!v.parked && dist(v.x, v.z, px, pz) > 200) g.removeVehicle(v);
+      const d = dist(v.x, v.z, px, pz);
+      if (!v.parked && d > 200) g.removeVehicle(v);
+      // Wrecks left on their roof: cleared once out of sight.
+      else if (!v.parked && v.upY < 0.4 && d > 50 && !this.inView(v, d)) g.removeVehicle(v);
     }
   }
 

@@ -323,6 +323,9 @@ export class WeaponSystem {
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);
       hit.target.damage(14);
+      // A shot low on the car may find a tyre.
+      const tyre = hit.target.tyreAt ? hit.target.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
+      if (tyre >= 0 && rand() < 0.5) hit.target.burstTyre(tyre);
       if (rand() < 0.25) g.player.hurt(6);
     } else if (hit) {
       if (hit.kind === 'ped' && hit.target.cop) return; // no friendly fire among cops

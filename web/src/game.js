@@ -30,6 +30,7 @@ import { Attractions } from './systems/attractions.js';
 import { Checkpoints } from './systems/checkpoints.js';
 import { WeatherSystem } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
+import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
 import { Radio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
@@ -375,7 +376,23 @@ export class Game {
       const pv = pl.vehicle, nx = mine.x - pv.x, nz = mine.z - pv.z, nl = Math.hypot(nx, nz) || 1;
       const mineIn = (pv.vx * nx + pv.vz * nz) / nl >= -(mine.vx * nx + mine.vz * nz) / nl;
       if ((mine.police || mine.crew?.length) && mineIn) this.police.crime(2, mine.x, mine.z, 'cop');
-      if (mine.ai && mine.driver && !mine.police) { mine.ai.mode = 'panic'; }
+      if (mine.def.bike && mine.driver && mine.driver !== 'player' && !mine.isBoat) {
+        // A rider knocked off: over the bars, the scooter on its side.
+        const rider = leaveCar(this, mine, 'flee', { x: pv.x, z: pv.z });
+        mine.knock = rand() < 0.5 ? -1 : 1;
+        if (rider) {
+          rider.sync();
+          const sp = Math.max(4, Math.hypot(pv.vx, pv.vz));
+          rider.fly = { vx: pv.vx * 0.7 + mine.vx * 0.5, vz: pv.vz * 0.7 + mine.vz * 0.5, vy: 1.4 + sp * 0.12, spin: 3 + sp * 0.2 };
+          rider.damage(k * 7, 'player', 'runover');
+        }
+      } else if (mine.ai && mine.driver && !mine.police && !mine.ai.reacted) {
+        // Some get out to have it out with him, the others floor it.
+        const ai = mine.ai;
+        ai.reacted = true;
+        if (!mine.mission && !mine.def.bus && !mine.def.bike && ai.mode !== 'follow' && k < 14 && rand() < 0.45) { ai.mode = 'rammed'; ai.rammedT = 0; }
+        else ai.mode = 'panic';
+      }
       this.events.emit('vehicleShot', mine);
       this.cam.shake = Math.min(0.5, k * 0.03);
     }

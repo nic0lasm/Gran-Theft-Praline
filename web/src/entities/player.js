@@ -31,6 +31,7 @@ export class Player {
     this.dead = false;
     this.rag = null; // ragdoll while wasted
     this.punchT = 0;
+    this.driveAim = null; // aim angle from the vehicle's heading while shooting from it
     this.shotT = 0;
     this.hidden = false;
     this.traboule = 0;
@@ -76,6 +77,12 @@ export class Player {
   }
 
   muzzlePoint() {
+    const v = this.vehicle;
+    if (v && this.driveAim !== null) {
+      // Out of the window (or over the bars) on the side he aims.
+      const a = v.heading + this.driveAim, r = v.halfW + 0.3;
+      return new THREE.Vector3(v.x + Math.sin(a) * r, (v.y || 0) + (v.def.bike ? 1.35 : 1.2), v.z + Math.cos(a) * r);
+    }
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = -Math.cos(this.heading), rz = Math.sin(this.heading);
     return new THREE.Vector3(this.x + fx * 0.75 + rx * 0.3, this.y + 1.45, this.z + fz * 0.75 + rz * 0.3);
@@ -200,6 +207,7 @@ export class Player {
     this.heading = v.heading;
     v.driver = null;
     this.vehicle = null;
+    this.driveAim = null; this.h.driveAim = null;
     g.scene.add(this.h.root);
     this.h.root.rotation.set(0, this.heading, 0);
     this.h.root.visible = true;
@@ -342,7 +350,10 @@ export class Player {
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space') };
+    const pvx = v.vx, pvz = v.vz;
     const impact = v.physics(dt, controls, g.grid);
+    // A scooter that hits something hard: the rider goes over the bars.
+    if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
     if (impact > 4) {
       v.damage((impact - 4) * 30);
       g.audio.crash(impact);
@@ -352,6 +363,18 @@ export class Player {
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
     if (input.hit('KeyF') || input.hit('Enter')) this.exitVehicle();
+    if (!this.vehicle) { this.driveAim = null; return; }
+    // Drive-by: a one-handed gun out of the window while still steering.
+    const w = WEAPONS[this.weapon];
+    const canShoot = !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
+    if (canShoot && input.aiming()) {
+      this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
+      this.h.setGun(w.gun || 'pistol');
+      g.weapons.playerFire(dt);
+    } else {
+      this.driveAim = null;
+      if (canShoot && input.firing() && (input.clicked & 1)) g.hud.help('Clic droit pour viser par la fenêtre');
+    }
     if (input.hit('KeyN')) g.radio.next();
     if (input.hit('KeyH')) { g.audio.horn(); g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, 22); }
     // The real engine speed when the car is simulated: the note drops at
@@ -367,9 +390,32 @@ export class Player {
       if (controls.steer && this.rockT <= 0) { this.rockT = 0.6; g.bodies.dyn.rock(v, controls.steer); }
     }
     if (this.vehicle) {
+      this.h.driveAim = this.driveAim;
       v.seat(this.h, 0, dt);
-      this.h.gun.visible = false;
+      this.h.gun.visible = this.driveAim !== null;
     }
+  }
+
+  // Thrown off a two-wheeler: out of the seat and through the air, still
+  // carrying the speed it had; the machine slides on without him.
+  throwOff(v, vx, vz, k) {
+    const g = this.game;
+    const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
+    this.exitVehicle(true);
+    const x = v.x + hx * 0.5, z = v.z + hz * 0.5;
+    if (!g.grid.blocked(x, z)) { this.x = x; this.z = z; }
+    else if (!g.grid.blocked(v.x, v.z)) { this.x = v.x; this.z = v.z; }
+    this.heading = v.heading;
+    this.h.root.position.set(this.x, (this.y || 0) + 0.35, this.z);
+    this.h.root.updateMatrixWorld(true);
+    const up = 1.6 + Math.min(3.5, k * 0.2);
+    this.knockDown({ x: vx * 0.8, y: up, z: vz * 0.8 }, 3 + Math.min(6, k * 0.3));
+    this.hurt(Math.min(45, (k - 5) * 3.5));
+    g.audio.crash(k);
+    g.cam.shake = Math.min(0.6, k * 0.04);
+    v.vx *= 0.35; v.vz *= 0.35;
+    v.throttle = 0;
+    v.knock = Math.random() < 0.5 ? -1 : 1;
   }
 
   // Change clothes (fitting room, staff uniform): rebuild the body.
@@ -540,6 +586,11 @@ export class CameraRig {
       height = (v.isBoat ? v.y + 0.6 : 0) + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
+      if (pl.driveAim !== null) {
+        // Shooting from it: the view stays where he aims, closer, over the shoulder.
+        this.lookTimer = Math.max(this.lookTimer, 0.5);
+        d *= 0.7; side = 0.6; fov -= 10;
+      }
     } else {
       const aiming = input.aiming() && pl.weapon !== 'fists' && !pl.dead;
       const ph = g.phone && g.phone.camera ? g.phone : null;
