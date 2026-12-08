@@ -320,7 +320,9 @@ export class World {
     this.grassTufts = buildGrassTufts(this, this.groundMaterial.userData.detail);
     // On the slopes the city is drawn bent over the relief (relief.js): the
     // flat meshes there are cut fine enough to follow it.
+    const tCut = performance.now();
     this.reliefCut = bendFlatMeshes(this.scene);
+    this.reliefCut.ms = Math.round(performance.now() - tCut);
     // (a slow network leaves the plain grain a little longer, not the title)
     await Promise.race([groundPhotos, new Promise((r) => setTimeout(r, 8000))]);
     return this;
