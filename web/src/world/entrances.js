@@ -188,12 +188,37 @@ export function buildEntrances(world, plan, frames) {
   const stone = lin(STONE), light = lin('#e2dacb');
   // Is [a, b] along door d's wall taken by a shop, another door, or what was
   // put by one already?
-  const taken = (d, a, b, high = false) => [...plan.fronts, ...plan.doors, ...plan.extras].some((o) => {
+  // (fronts, doors and what was put, in 16 m cells: a candidate lies within
+  // the reach asked plus half the widest of them, its wall 0.3 m off)
+  const C = 16, cells = new Map();
+  let halfW = 0;
+  const index = (o) => {
+    if (Number.isFinite(o.w)) halfW = Math.max(halfW, o.w / 2);
+    const k = Math.floor(o.x / C) * 65536 + Math.floor(o.z / C);
+    if (!Number.isFinite(k)) return;
+    let l = cells.get(k);
+    if (!l) cells.set(k, (l = []));
+    l.push(o);
+  };
+  for (const o of plan.fronts) index(o);
+  for (const o of plan.doors) index(o);
+  for (const o of plan.extras) index(o);
+  const takenBy = (o, d, a, b, high) => {
     if (o === d || o.nx * d.nx + o.nz * d.nz < 0.99 || Math.abs((o.x - d.x) * d.nx + (o.z - d.z) * d.nz) > 0.3) return false;
     if (high && o.d === d) return false; // (its own meter boxes stand lower)
     const ou = (o.x - d.x) * d.nz - (o.z - d.z) * d.nx;
     return ou + o.w / 2 > a && ou - o.w / 2 < b;
-  });
+  };
+  const taken = (d, a, b, high = false) => {
+    const R = Math.max(Math.abs(a), Math.abs(b)) + halfW + 1.5;
+    for (let i = Math.floor((d.x - R) / C); i <= Math.floor((d.x + R) / C); i++) {
+      for (let j = Math.floor((d.z - R) / C); j <= Math.floor((d.z + R) / C); j++) {
+        const l = cells.get(i * 65536 + j);
+        if (l) for (const o of l) if (takenBy(o, d, a, b, high)) return true;
+      }
+    }
+    return false;
+  };
   for (const d of plan.doors) {
     const F = frameOf(d), h = d.dw / 2, top = DOOR_TOP, rng = d.rng;
     // Reveals, soffit, threshold.
@@ -213,7 +238,7 @@ export function buildEntrances(world, plan, frames) {
     // boxes set in the wall, where the wall is free.
     const xr = makeRng(hashString('coffret' + d.x.toFixed(2) + d.z.toFixed(2)));
     const free = (a, b) => a > d.wall[0] + 0.15 && b < d.wall[1] - 0.15 && !taken(d, a, b);
-    const put = (a, b) => plan.extras.push({ x: d.x + F.T[0] * (a + b) / 2, z: d.z + F.T[2] * (a + b) / 2, nx: d.nx, nz: d.nz, w: b - a, d });
+    const put = (a, b) => { const o = { x: d.x + F.T[0] * (a + b) / 2, z: d.z + F.T[2] * (a + b) / 2, nx: d.nx, nz: d.nz, w: b - a, d }; plan.extras.push(o); index(o); };
     let side = xr() < 0.6 ? 1 : -1, ph = null;
     for (const sd of [side, -side]) {
       const c = sd * (h + 0.42);

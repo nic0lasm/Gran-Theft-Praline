@@ -30,7 +30,7 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
-import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
+import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import landmarkDefs from '../../../tools/landmarks/landmarks.json';
 import { buildBartholdi } from './bartholdi.js';
@@ -518,12 +518,12 @@ export class World {
       return g.inside(ix, iz) && dr[iz * g.w + ix] < 14;
     };
     const built = (x, z) => g.type(x, z) === T.BUILD;
-    const all = this.roofBuildings.flatMap((b) => b.pans);
+    const all = roofHeightIndex(this.roofBuildings.flatMap((b) => b.pans));
     this.roofStacks = [];
     this.blindWalls = [];
     this.dormers = 0;
     for (const b of this.roofBuildings) {
-      const ctx = { roofAt: (x, z) => roofHeightAt(all, x, z), own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
+      const ctx = { roofAt: all, own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
       const nb = this.blindWalls.length, ns = this.roofStacks.length;
       emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info));
       this.dormers += emitDormers(batch, b.pans, b.info, b.tint, wallTint(b.info), street);

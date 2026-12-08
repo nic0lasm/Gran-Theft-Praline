@@ -18,7 +18,7 @@
 
 import * as THREE from 'three';
 import { T } from './grid.js';
-import { hashString, makeRng } from '../util.js';
+import { hashString, makeRng, Buckets } from '../util.js';
 import { buildSapins, treeSeason } from './sapins.js';
 import { reliefAt } from './relief.js';
 
@@ -110,9 +110,20 @@ function planSpans(world, walls) {
   const runs = walls.filter((w) => w.info.glb);
   const len = (w) => w.segs[w.segs.length - 1].s1;
   const topOf = (w, s) => { const q = w.segs.find((sg) => sg.s0 <= s && sg.s1 >= s); return q ? q.top : 0; };
+  // (the runs by the cells their wall crosses, 1 m round, in their order;
+  // all of them if one has no finite extent)
+  const runCells = new Buckets(16);
+  let loose = false;
+  for (const w of runs) {
+    const L = len(w), x1 = w.x0 + w.nz * L, z1 = w.z0 - w.nx * L;
+    const i0 = Math.floor((Math.min(w.x0, x1) - 1) / 16), i1 = Math.floor((Math.max(w.x0, x1) + 1) / 16);
+    const j0 = Math.floor((Math.min(w.z0, z1) - 1) / 16), j1 = Math.floor((Math.max(w.z0, z1) + 1) / 16);
+    if (!Number.isFinite(i0 + i1 + j0 + j1)) { loose = true; break; }
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) runCells.add(w, i * 16 + 8, j * 16 + 8);
+  }
   // The run facing back at (x, z), whose wall the point lies on.
   const facing = (x, z, nx, nz) => {
-    for (const w of runs) {
+    for (const w of loose ? runs : runCells.near(x, z, x, z)) {
       if (w.nx * nx + w.nz * nz > -0.94) continue;
       const dx = x - w.x0, dz = z - w.z0;
       if (Math.abs(dx * w.nx + dz * w.nz) > 0.6) continue;
@@ -123,6 +134,8 @@ function planSpans(world, walls) {
     }
     return null;
   };
+  const treeCells = new Buckets(16);
+  for (const tr of trees) treeCells.add(tr, tr.x, tr.z);
   const cands = [];
   for (const w of runs) {
     const tx = w.nz, tz = -w.nx, L = len(w), a0 = w.x0 * tx + w.z0 * tz;
@@ -152,7 +165,7 @@ function planSpans(world, walls) {
       const ax = x + w.nx * 0.05, az = z + w.nz * 0.05, bx = o.x - w.nx * 0.05, bz = o.z - w.nz * 0.05;
       const l = Math.hypot(bx - ax, bz - az);
       // Clear of the crowns (4 m round a trunk).
-      const crown = trees.some((tr) => {
+      const crown = treeCells.near(Math.min(ax, bx) - 4, Math.min(az, bz) - 4, Math.max(ax, bx) + 4, Math.max(az, bz) + 4).some((tr) => {
         const t = Math.max(0, Math.min(1, ((tr.x - ax) * (bx - ax) + (tr.z - az) * (bz - az)) / (l * l)));
         return Math.hypot(ax + (bx - ax) * t - tr.x, az + (bz - az) * t - tr.z) < 4;
       });
@@ -172,7 +185,15 @@ function planSpans(world, walls) {
   };
   cands.sort((a, b) => a.l - b.l);
   const spans = [];
-  for (const c of cands) if (!spans.some((o) => close(c, o))) spans.push(c);
+  // (the strings kept, by the cells their ends' box covers)
+  const kept = new Buckets(16);
+  for (const c of cands) {
+    if (kept.near(Math.min(c.ax, c.bx) - 5, Math.min(c.az, c.bz) - 5, Math.max(c.ax, c.bx) + 5, Math.max(c.az, c.bz) + 5).some((o) => close(c, o))) continue;
+    spans.push(c);
+    for (let i = Math.floor(Math.min(c.ax, c.bx) / 16); i <= Math.floor(Math.max(c.ax, c.bx) / 16); i++) {
+      for (let j = Math.floor(Math.min(c.az, c.bz) / 16); j <= Math.floor(Math.max(c.az, c.bz) / 16); j++) kept.add(c, i * 16 + 8, j * 16 + 8);
+    }
+  }
   return spans;
 }
 

@@ -117,6 +117,24 @@ export function roofHeightAt(pans, x, z) {
   return h;
 }
 
+// roofHeightAt over many pans (a city's), by 16 m cells of their boxes.
+export function roofHeightIndex(pans) {
+  const C = 16, cells = new Map();
+  for (const p of pans) {
+    const i0 = Math.floor(p.x0 / C), i1 = Math.floor(p.x1 / C), j0 = Math.floor(p.z0 / C), j1 = Math.floor(p.z1 / C);
+    if (!((i1 - i0 + 1) * (j1 - j0 + 1) <= 4096)) return (x, z) => roofHeightAt(pans, x, z); // (a box beyond reason)
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const k = i * 65536 + j;
+        let l = cells.get(k);
+        if (!l) cells.set(k, (l = []));
+        l.push(p);
+      }
+    }
+  }
+  return (x, z) => roofHeightAt(cells.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) || [], x, z);
+}
+
 // The height a wall of the building is cut to: the lowest roof along it,
 // a little inside. tri: the wall's triangle, n its outward normal.
 export function wallCut(pans, tri, n, top) {

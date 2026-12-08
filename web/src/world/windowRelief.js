@@ -22,6 +22,9 @@ const MAT = [1, 2, 4]; // building material of each facade style
 const CHUNK = 96;
 const RANGE = { ultra: 110, haute: 75 }; // metres: a 10 cm sill is under a pixel beyond
 const PXU = BAY_W / 160, PXV = FLOOR_H / 160; // metres per texture pixel
+// (a quad's corners in the world, and its two triangles either way round)
+const QX = new Float64Array(4), QY = new Float64Array(4), QZ = new Float64Array(4);
+const QUAD = [0, 1, 2, 0, 2, 3], QUAD_R = [0, 2, 1, 0, 3, 2], TRI = [0, 1, 2], TRI_R = [0, 2, 1];
 
 // walls: [{ x0, z0, nx, nz, info, tint, segs: [{ s0, s1, top }] }], each a
 // straight run of wall along t = (nz, -nx) from (x0, z0), the segments
@@ -190,21 +193,27 @@ class Builder {
 
   // Three or four corners [u, y, d], their texture points [u, y], an outward hint.
   quad(c, t, hint) {
-    const p = c.map(([u, y, d]) => this.P(u, y, d));
-    const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
-    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    const l = Math.hypot(n[0], n[1], n[2]);
+    const w = this.w, m = c.length;
+    for (let k = 0; k < m; k++) {
+      const u = c[k][0], d = c[k][2];
+      QX[k] = w.x0 + this.tx * u + w.nx * d; QY[k] = c[k][1]; QZ[k] = w.z0 + this.tz * u + w.nz * d;
+    }
+    const e1x = QX[1] - QX[0], e1y = QY[1] - QY[0], e1z = QZ[1] - QZ[0];
+    const e2x = QX[2] - QX[0], e2y = QY[2] - QY[0], e2z = QZ[2] - QZ[0];
+    let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+    const l = Math.hypot(nx, ny, nz);
     if (l < 1e-9) return;
-    n = n.map((v) => v / l);
-    let order = p.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2];
-    if (n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) { order = p.length === 4 ? [0, 2, 1, 0, 3, 2] : [0, 2, 1]; n = n.map((v) => -v); }
-    const G = this.G;
-    for (const i of order) {
-      G.pos.push(p[i][0], p[i][1], p[i][2]);
-      G.nor.push(n[0], n[1], n[2]);
-      G.uv.push((this.a0 + t[i][0]) / PERIOD, (t[i][1] - GROUND_H) / TILE);
-      G.col.push(this.tint[0], this.tint[1], this.tint[2]);
-      G.nr.push((this.w.info && this.w.info.near) || 0);
+    nx /= l; ny /= l; nz /= l;
+    let order = m === 4 ? QUAD : TRI;
+    if (nx * hint[0] + ny * hint[1] + nz * hint[2] < 0) { order = m === 4 ? QUAD_R : TRI_R; nx = -nx; ny = -ny; nz = -nz; }
+    const G = this.G, a0 = this.a0, tint = this.tint, near = (w.info && w.info.near) || 0;
+    for (let j = 0; j < order.length; j++) {
+      const i = order[j];
+      G.pos.push(QX[i], QY[i], QZ[i]);
+      G.nor.push(nx, ny, nz);
+      G.uv.push((a0 + t[i][0]) / PERIOD, (t[i][1] - GROUND_H) / TILE);
+      G.col.push(tint[0], tint[1], tint[2]);
+      G.nr.push(near);
     }
   }
 
