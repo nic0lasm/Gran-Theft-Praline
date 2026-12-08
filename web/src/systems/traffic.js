@@ -403,6 +403,39 @@ export class Driver {
         break;
       }
     }
+    // The player's car coming straight at us (the wrong way down the lane,
+    // or cutting across): swerve away if there is room, stand on the brake,
+    // lean on the horn and flash the headlights.
+    const pv = game.player.vehicle;
+    if (pv && pv !== v && this.mode === 'cruise' && !v.police && !v.def.cycle && !pv.isBoat && pv.speed > 6 && !(this.evadeT > 0)) {
+      const rx = pv.x - v.x, rz = pv.z - v.z;
+      if (rx * rx + rz * rz < 3600) {
+        const wx = pv.vx - v.vx, wz = pv.vz - v.vz, w2 = wx * wx + wz * wz;
+        const t = w2 > 4 ? -(rx * wx + rz * wz) / w2 : -1;
+        if (t > 0 && t < 2.2) {
+          const cx = rx + wx * t, cz = rz + wz * t; // where it will be, from us
+          if (Math.hypot(cx, cz) < v.halfW + pv.halfW + 0.5) {
+            const lat = cx * Math.cos(v.heading) - cz * Math.sin(v.heading); // > 0: on our left
+            this.evadeT = 1.1; this.evadeSide = lat > -0.4 ? -1 : 1; // (head on: to the right) this.evaded = pv;
+            v.flashT = 0.9;
+            const dp = Math.hypot(rx, rz);
+            if (this.hornCd <= 0) {
+              this.hornCd = 2;
+              const k = clamp(1.3 - dp / 45, 0.2, 1);
+              game.audio.tone(392, 0.95, 0.08 * k, 'square'); game.audio.tone(330, 0.95, 0.06 * k, 'square');
+            }
+            if (game.speech && v.driver && v.driver !== 'player' && rand() < 0.7) game.speech.say(v.driver, 'nearMiss', { cd: 5 });
+          }
+        }
+      }
+    }
+    if (this.evadeT > 0) {
+      this.evadeT -= dt;
+      const sd = this.evadeSide, c = Math.cos(v.heading), sn = Math.sin(v.heading);
+      // (towards the kerb on our right, or the other way if it comes from there)
+      if (grid.rayDistance(v.x, v.z, sd * c, -sd * sn, 3.5, 0.5) > 1.8) desired = v.heading + sd * 0.7;
+      target = Math.min(target, Math.max(0, v.speed - 6));
+    }
     let steer = clamp(wrapAngle(desired - v.heading) * 2.2, -1, 1);
     let throttle;
     const vF = v.forwardSpeed;

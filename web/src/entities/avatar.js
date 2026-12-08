@@ -219,8 +219,16 @@ function buildTemplate(name, gltf) {
     const th = byName[`Bip01_${side}_Thigh`], ca = byName[`Bip01_${side}_Calf`], fo = byName[`Bip01_${side}_Foot`];
     if (th && ca && fo) legIK.push({ side, path: pathTo(fo), thigh: index.get(th), calf: index.get(ca), foot: index.get(fo), ankleY: cp(fo).y });
   }
+  // Arms the same way (hands on a steering wheel), named like the legs for reach().
+  const armIK = [];
+  for (const side of ['L', 'R']) {
+    const ua = byName[`Bip01_${side}_UpperArm`], fa = byName[`Bip01_${side}_Forearm`], ha = byName[`Bip01_${side}_Hand`];
+    const fingers = [];
+    for (const f of [1, 2, 3, 4]) for (const j of ['', '1', '2']) { const b = byName[`Bip01_${side}_Finger${f}${j}`]; if (b) fingers.push(index.get(b)); }
+    if (ua && fa && ha) armIK.push({ side, path: pathTo(ha), thigh: index.get(ua), calf: index.get(fa), foot: index.get(ha), fingers });
+  }
   const tpl = {
-    name, scene, flip, mirror, info, masks, legIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
+    name, scene, flip, mirror, info, masks, legIK, armIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
     handIndex, handQ, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
@@ -280,6 +288,9 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.
 const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _d3 = new THREE.Vector3(), _w3 = new THREE.Vector3(), _s3 = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
+const _gA = new THREE.Vector3(), _gB = new THREE.Vector3();
+const GRIP_CURL = 1.1; // each finger joint, closed round a steering wheel rim
+const _gQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), GRIP_CURL);
 const _M = new THREE.Matrix4(), _CW = new THREE.Matrix4(), _CWi = new THREE.Matrix4(), _Mc = new THREE.Matrix4(), _Ml = new THREE.Matrix4();
 const _P = { thigh: new THREE.Vector3(), calf: new THREE.Vector3(), foot: new THREE.Vector3() };
 const _R = { thigh: new THREE.Quaternion(), calf: new THREE.Quaternion(), foot: new THREE.Quaternion(), par: new THREE.Quaternion() };
@@ -352,7 +363,7 @@ export class AvatarRig {
   // Gun and phone: into the avatar's hand, or back to the rig's forearm.
   hold(on) {
     const h = this.h, to = on && this.holder ? this.holder : h.elbowR;
-    for (const m of [h.gun, h.phoneMesh]) if (m && m.parent !== to) to.add(m);
+    for (const m of [h.gun, h.phoneMesh, h.cigMesh]) if (m && m.parent !== to) to.add(m);
     if (h.umbrella) h.umbrella.position.x = on && this.tpl.mirror ? 0.17 : -0.17;
   }
 
@@ -377,7 +388,7 @@ export class AvatarRig {
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
       case 'aim': case 'reload': case 'guard': case 'carry': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
-      case 'hail': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
+      case 'hail': case 'smoke': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
     }
@@ -412,6 +423,29 @@ export class AvatarRig {
     }
     this.additive(h, key);
     this.feet(h, key, dt);
+    if (h.grip) this.hands(h);
+  }
+
+  // Hands to given world points (h.grip: the steering wheel rim), each arm
+  // to the nearer one; the hand keeps the animation's orientation.
+  hands(h) {
+    const tpl = this.tpl;
+    if (tpl.armIK.length !== 2) return;
+    h.root.updateWorldMatrix(true, false);
+    this.container.updateMatrix();
+    _CW.multiplyMatrices(h.root.matrixWorld, this.container.matrix);
+    _CWi.copy(_CW).invert();
+    const tA = _gA.copy(h.grip[0]).applyMatrix4(_CWi), tB = _gB.copy(h.grip[1]).applyMatrix4(_CWi);
+    this.chain(tpl.armIK[0]);
+    const nearA = _P.thigh.distanceToSquared(tA) <= _P.thigh.distanceToSquared(tB);
+    for (let k = 0; k < 2; k++) {
+      const L = tpl.armIK[k], t = (k === 0) === nearA ? tA : tB;
+      if (k) this.chain(L);
+      this.reach(L, t);
+      // A straight wrist, fingers closed round the rim.
+      this.bones[L.foot].quaternion.copy(tpl.info[L.foot].restLocal);
+      for (const i of L.fingers) this.bones[i].quaternion.copy(tpl.info[i].restLocal).multiply(_gQ);
+    }
   }
 
   // Layers on top of whatever plays: a flinch bends the spine and snaps the

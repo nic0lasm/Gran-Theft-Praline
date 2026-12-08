@@ -6,7 +6,7 @@ import { Sky, dateKey } from './world/sky.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Player, CameraRig } from './entities/player.js';
-import { collideVehicles, REST_KEY, DENTS } from './entities/vehicle.js';
+import { collideVehicles, REST_KEY, DENTS, updateLooseDoors } from './entities/vehicle.js';
 import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
@@ -116,6 +116,7 @@ export class Game {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
       this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
     };
+    DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
     const w = this.weather, wo = this.world;
@@ -456,6 +457,7 @@ export class Game {
   updateVehicles(dt) {
     const pl = this.player;
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
+    updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
       if (!v.driver && !v.ai && v !== pl.vehicle) {
         // Unattended cars roll to a stop.

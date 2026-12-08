@@ -10,10 +10,13 @@ export function leaveCar(g, v, mood, from) {
   const d = v.driver;
   if (!d || d === 'player' || d.dead || d.inVehicle !== v) return null;
   d.inVehicle = null;
+  let out = 1;
   for (const side of [1, -1]) {
     const p = v.doorPoint(side);
-    if (!g.grid.blocked(p.x, p.z)) { d.x = p.x; d.z = p.z; break; }
+    if (!g.grid.blocked(p.x, p.z)) { d.x = p.x; d.z = p.z; out = side; break; }
   }
+  // Running away, people leave the door wide open; otherwise they shut it.
+  if (v.doors) { if (mood === 'calm' || mood === 'argue') v.openDoor(out, true, 1.1); else v.flingDoor(out, true, 3.5); }
   d.heading = d.vh = v.heading;
   v.driver = null;
   v.ai = null;
@@ -87,6 +90,7 @@ export function rageBrain(p, dt) {
     p.rageCd = rand.range(0.8, 1.2);
     p.swungAt = true; // (hitting back is self-defence now)
     if (pl.takeBlow(7, p)) g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
+    if (!g.interior) g.peds.spectate((p.x + pl.x) / 2, (p.z + pl.z) / 2, 24, 4, 3, true);
   }
 }
 
@@ -108,6 +112,7 @@ export function ownerBrain(p, dt) {
   // In.
   p.brain = null; p.ownCar = null;
   p.inVehicle = v; v.driver = p;
+  if (v.doors) v.openDoor(1, true, 0.5);
   v.parked = false;
   v.ai = new Driver(v, { mode: 'stop' });
   v.ai.departT = rand.range(1.2, 2.5);
@@ -168,6 +173,7 @@ export function courierBrain(p, dt) {
   if (!go(door.x, door.z, false)) return;
   p.brain = null; p.courier = null;
   p.inVehicle = v; v.driver = p; v.delivery = null;
+  if (v.doors) v.openDoor(1, true, 0.5);
   v.parked = false;
   v.ai = new Driver(v, { mode: 'stop' });
   v.ai.departT = rand.range(1.2, 2.2);
@@ -215,6 +221,7 @@ export function argueBrain(p, dt) {
   }
   p.brain = null; p.argue = null;
   p.inVehicle = car; car.driver = p;
+  if (car.doors) car.openDoor(1, true, 0.5);
   car.parked = false;
   car.ai = new Driver(car, { mode: 'stop' });
   car.ai.departT = rand.range(1.5, 3);

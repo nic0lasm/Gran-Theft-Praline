@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
+const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
@@ -46,10 +47,46 @@ const sharedMat = {
 
 let nextId = 1;
 
-export const REST_KEY = 16;
+export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null };
+export const DENTS = { on: null, slam: null };
+
+// Doors torn off, tumbling to the road and lying there for a while.
+const LOOSE = [];
+const _lq = new THREE.Quaternion(), _lm = new THREE.Matrix4(), _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _lz = new THREE.Vector3(), _le = new THREE.Euler();
+export function updateLooseDoors(dt, px, pz) {
+  for (let i = LOOSE.length - 1; i >= 0; i--) {
+    const L = LOOSE[i], o = L.obj;
+    L.t += dt;
+    if ((L.t > 90 && Math.hypot(o.position.x - px, o.position.z - pz) > 60) || L.t > 300) { o.removeFromParent(); LOOSE.splice(i, 1); continue; }
+    if (L.rest) continue;
+    L.vy -= 9.8 * dt;
+    o.position.x += L.vx * dt; o.position.y += L.vy * dt; o.position.z += L.vz * dt;
+    if (!L.down) {
+      _le.set(L.wx * dt, L.wy * dt, L.wz * dt);
+      o.quaternion.multiply(_lq.setFromEuler(_le));
+    } else o.quaternion.slerp(L.flat, Math.min(1, dt * 9));
+    if (o.position.y < L.floor) {
+      // On the road: it bangs down, slides and comes to lie flat.
+      o.position.y = L.floor;
+      if (!L.down) {
+        L.down = true;
+        const r = Math.random() * Math.PI * 2, s = L.s;
+        if (s === 0) L.flat = new THREE.Quaternion().setFromAxisAngle(_ly.set(0, 1, 0), r);
+        else {
+          _lx.set(0, s, 0); _ly.set(Math.cos(r), 0, Math.sin(r)); _lz.crossVectors(_lx, _ly);
+          L.flat = new THREE.Quaternion().setFromRotationMatrix(_lm.makeBasis(_lx, _ly, _lz));
+        }
+        if (DENTS.slam && Math.abs(L.vy) > 2) DENTS.slam(L);
+      }
+      L.vy = Math.abs(L.vy) > 1.5 ? -L.vy * 0.2 : 0;
+      const f = Math.exp(-dt * 3.5);
+      L.vx *= f; L.vz *= f;
+      if (Math.hypot(L.vx, L.vz) < 0.05 && L.vy === 0 && o.quaternion.angleTo(L.flat) < 0.01) { o.quaternion.copy(L.flat); L.rest = true; }
+    }
+  }
+}
 
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
@@ -103,9 +140,12 @@ export class Vehicle {
     this.frontWheels = m.frontWheels;
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
+    this.steerWheel = m.steerWheel || null;
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
+    // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
+    this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
     this.dentCd = 0;
     this.rev = 0; // bodywork changes (dents, repairs)
@@ -132,10 +172,13 @@ export class Vehicle {
     let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     k[15] = f;
+    let da = 0;
+    for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
+    k[16] = da;
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink; }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy; }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -292,10 +335,31 @@ export class Vehicle {
     const radius = 0.45 + Math.min(0.75, k * 0.04), depth = Math.min(0.3, (k - 3) * 0.024);
     const py = 0.45 + Math.random() * 0.35;
     crumple(this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken), px, py, pz, nx, nz, radius, depth);
+    // A hard blow on a door (or a big crash) springs its lock: it swings
+    // free from then on, banging as the car moves.
+    // A door standing open and struck from that side comes off.
+    if (this.doors.length && side && k > 7) {
+      const open = this.doors.find((d) => d.s === Math.sign(px) && d.a > 0.35);
+      if (open) this.tearDoor(open, 1.5 + k * 0.1);
+    }
+    if (this.doors.length && k > 12) {
+      const hit = side ? this.doors.find((d) => d.s === Math.sign(px) && pz > d.z0 - 0.3 && pz < d.z1 + 0.3) : null;
+      const d = hit && Math.random() < 0.6 ? hit : k > 16 && Math.random() < 0.3 ? this.doors[Math.floor(Math.random() * this.doors.length)] : null;
+      if (d && !d.hood && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
+    }
+    // A blow on the nose buckles the bonnet's catch: it springs up and
+    // flaps from then on (a very hard one throws it off).
+    const hood = this.hood;
+    if (hood && !side && pz > 0 && k > 10 && (hood.broken || Math.random() < (k > 14 ? 0.85 : 0.45))) {
+      hood.broken = true; hood.hold = null;
+      hood.w = Math.max(hood.w, 2 + k * 0.12 + Math.random() * 2); hood.a = Math.max(hood.a, 0.05);
+      this.doorBusy = true;
+      if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
+    }
     let glass = false, lamp = 0;
     if (this.glassMesh && !this.glassBroken && k > 9) {
       this.glassBroken = true;
-      this.glassMesh.material = CAR_MAT.glassBroken;
+      this.setGlassMat(CAR_MAT.glassBroken);
       this.cracked = true;
       glass = true;
     }
@@ -324,7 +388,20 @@ export class Vehicle {
       g.computeBoundingSphere();
     }
     this.rev++;
-    if (this.glassBroken) { this.glassBroken = false; this.glassMesh.material = this.glassMat0; }
+    if (this.glassBroken) { this.glassBroken = false; this.setGlassMat(this.glassMat0); }
+    // (new doors for the ones torn off)
+    for (const d of this.torn || []) {
+      const i = LOOSE.indexOf(d.loose);
+      if (i >= 0) LOOSE.splice(i, 1);
+      this.chassis.add(d.pivot);
+      d.pivot.position.copy(d.home); d.pivot.quaternion.identity();
+      d.a = 0; d.w = 0; d.hold = null; d.bangs = 0; d.loose = null;
+      this.doors.push(d);
+      for (const m of d.holder.children) this.parts.push(m);
+    }
+    this.torn = null;
+    for (const d of this.doors) { d.broken = false; d.bangs = 0; }
+    if (this.doors.length) this.closeDoors();
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
@@ -353,8 +430,130 @@ export class Vehicle {
   crackGlass() {
     if (!this.glassMesh || this.glassBroken) return;
     this.glassBroken = true;
-    this.glassMesh.material = CAR_MAT.glassBroken;
+    this.setGlassMat(CAR_MAT.glassBroken);
     this.cracked = true;
+  }
+
+  setGlassMat(m) {
+    this.glassMesh.material = m;
+    for (const d of this.doors) if (d.glass) d.glass.material = m;
+  }
+
+  // ---- Doors ---------------------------------------------------------------
+  // side 1 = left (the driver's), -1 = right; front or rear door.
+  door(side, front = true) { return this.doors.find((d) => d.s === side && d.front === front) || this.doors.find((d) => d.s === side) || null; }
+
+  // The bonnet (on the doors list, hinged at the windscreen), or null.
+  get hood() { return this.doors.find((d) => d.hood) || null; }
+
+  // Opened by a hand and held open for `hold` seconds, then pushed shut.
+  openDoor(side, front = true, hold = 1) {
+    const d = this.door(side, front);
+    if (!d) return null;
+    d.hold = d.max; d.holdT = hold;
+    this.doorBusy = true;
+    return d;
+  }
+
+  // Shoved open and let go (a dive out, people running away): it stays
+  // open, swings as the car moves and slams when the car drives off.
+  flingDoor(side, front = true, w = 3) {
+    const d = this.door(side, front);
+    if (!d) return null;
+    d.hold = null; d.w = Math.max(d.w, w); d.a = Math.max(d.a, 0.05);
+    this.doorBusy = true;
+    return d;
+  }
+
+  // Every open door pushed shut.
+  closeDoors() {
+    for (const d of this.doors) if ((d.a > 0 || d.hold) && !(d.hood && d.broken)) { d.hold = 0; d.holdT = 0; this.doorBusy = true; }
+  }
+
+  // Ripped off its hinges (struck wide open, or banging at speed): the door
+  // flies off with the car's speed and lies in the road.
+  tearDoor(d, kick = 2) {
+    const scene = this.mesh.parent;
+    if (!scene || !d) return;
+    d.pivot.updateWorldMatrix(true, false);
+    scene.attach(d.pivot);
+    this.doors.splice(this.doors.indexOf(d), 1);
+    for (const m of d.holder.children) { const i = this.parts.indexOf(m); if (i >= 0) this.parts.splice(i, 1); }
+    const c = Math.cos(this.heading), sn = Math.sin(this.heading), out = d.s * kick;
+    // (how high the hinge lies once the door is flat, outer face up: the
+    // flank's curve and the glass hang below it; the bonnet lies as it sat,
+    // its nose lower than its hinge)
+    let lo = 0;
+    for (const m of d.holder.children) {
+      const g = m.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      lo = Math.max(lo, d.hood ? d.home.y - g.boundingBox.min.y : d.s > 0 ? d.home.x - g.boundingBox.min.x : g.boundingBox.max.x - d.home.x);
+    }
+    (this.torn || (this.torn = [])).push(d);
+    // (a bonnet torn off by the wind sails up and back over the roof)
+    const air = d.hood ? 0.45 : 0.7, up = d.hood ? 2.5 + Math.abs(this.forwardSpeed) * 0.12 : 1.2;
+    LOOSE.push(d.loose = {
+      obj: d.pivot, s: d.s, t: 0, floor: Math.min(d.hood ? 0.5 : 0.4, lo) + 0.02,
+      vx: this.vx * air + c * out, vy: up + Math.random() * 1.5, vz: this.vz * air - sn * out,
+      wx: (Math.random() - 0.5) * 8, wy: (Math.random() - 0.5) * 6, wz: (Math.random() - 0.5) * 8,
+      x: d.pivot.position.x, z: d.pivot.position.z,
+    });
+    this.rev++;
+    if (DENTS.slam) DENTS.slam(this, d);
+  }
+
+  updateDoors(dt) {
+    if (!this.doors.length || dt <= 0) return false;
+    const vF = this.forwardSpeed, aF = (vF - (this.doorVF ?? vF)) / dt;
+    this.doorVF = vF;
+    let busy = false;
+    for (const d of this.doors) {
+      if (d.hold !== null) {
+        // Held: a firm hand towards the angle wanted.
+        if ((d.holdT -= dt) <= 0 && d.hold > 0) d.hold = 0;
+        d.w += ((d.hold - d.a) * 60 - d.w * 13) * dt;
+      } else if (d.hood) {
+        // A sprung bonnet: its weight holds it down on the safety catch, the
+        // wind under its nose lifts it at speed, flapping, then throws it
+        // against the windscreen.
+        if (d.broken) {
+          const v = Math.max(0, vF), t = (d.ft = (d.ft || 0) + dt * (4 + v * 0.6));
+          const gust = 1 + 0.4 * Math.sin(t * 2.3) * Math.sin(t * 0.71 + 1);
+          const F = v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
+          if (d.a <= 0.031 && d.w <= 0.05 && F <= 0) { d.a = 0.03; d.w = 0; }
+          else d.w += (F - d.w * 1.4) * dt;
+        }
+      } else if (d.a > 0 || d.w !== 0) {
+        // Swinging free on its hinge: the car's speeding up and the wind
+        // push it shut, braking swings it open.
+        d.w += (-clamp(aF, -12, 12) * 0.55 - vF * Math.abs(vF) * 0.01 - d.w * 1.2) * dt;
+      }
+      d.a += d.w * dt;
+      if (d.a > d.max) {
+        // Against its stop: banged hard enough, often enough, it gives.
+        if (d.w > 3 && d.hold === null && (d.bangs = (d.bangs || 0) + 1) >= (d.hood ? 4 : 3)) { this.tearDoor(d, 1); busy = true; continue; }
+        if (d.hood && d.w > 1.5 && DENTS.slam) DENTS.slam(this, d);
+        d.a = d.max; d.w = -Math.abs(d.w) * 0.3;
+      }
+      if (d.a <= 0) {
+        if (d.broken && d.hold === null) {
+          // The lock is gone: it bangs on the frame and swings back out.
+          if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
+          d.a = 0.03; d.w = Math.abs(d.w) * 0.45;
+        } else {
+          // Shut: a slam when it comes in hard.
+          if (d.w < -1.2 && DENTS.slam) DENTS.slam(this, d);
+          d.a = 0; d.w = 0;
+          if (d.hold === 0) d.hold = null;
+        }
+      }
+      if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
+      if (d.hood) d.pivot.rotation.x = -d.a;
+      else d.pivot.rotation.y = -d.s * d.a;
+      if (d.hold !== null || d.w !== 0) busy = true;
+    }
+    this.doorBusy = busy;
+    return busy;
   }
 
   // Which tyre (0-3) a world point is on, or -1.
@@ -391,12 +590,52 @@ export class Vehicle {
     r.visible = true;
     r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
     r.rotation.set(0, 0, 0);
-    h.steer = idx === 0 ? this.steerAngle : 0;
+    h.steer = idx === 0 ? (this.steerK ?? this.steerAngle) : 0;
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
+    h.grip = null;
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
+    // (only where it shows: the realistic body near the camera)
+    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
+  }
+
+  // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and
+  // forearm to the grip 0.3 of the rig), carried round as it turns up to
+  // about a quarter turn, then sliding on the rim.
+  gripWheel(h) {
+    const w = this.steerWheel, pv = w.parent;
+    _gm.identity();
+    for (let o = h.hips; o && o !== this.chassis; o = o.parent) { o.updateMatrix(); _gm.premultiply(o.matrix); }
+    _gi.copy(_gm).invert(); // chassis → hips
+    pv.updateMatrix();
+    const th = clamp(w.rotation.z, -1.1, 1.1), R = 0.165, L1 = 0.28, L2 = 0.3;
+    // (world points too, for the realistic avatar's own arms: avatar.js hands())
+    pv.updateWorldMatrix(true, false);
+    const grip = h.grip || (h.gripPts = h.gripPts || [new THREE.Vector3(), new THREE.Vector3()]);
+    h.grip = grip;
+    let gi = 0;
+    for (const [arm, elbow] of [[h.armL, h.elbowL], [h.armR, h.elbowR]]) {
+      const sgn = Math.sign(arm.position.x) || 1;
+      const phi = (sgn > 0 ? 0.55 : Math.PI - 0.55) + th;
+      // (the wrist short of the rim towards the shoulder: the palm on it)
+      const gp = grip[gi++].set(R * Math.cos(phi), R * Math.sin(phi), -0.03).applyMatrix4(pv.matrixWorld);
+      arm.updateWorldMatrix(true, false);
+      _gs.setFromMatrixPosition(arm.matrixWorld);
+      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075);
+      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      const dx = _gv.x - arm.position.x, dy = _gv.y - arm.position.y, dz = _gv.z - arm.position.z;
+      const D = clamp(Math.hypot(dx, dy, dz), 0.12, L1 + L2 - 0.002);
+      const bend = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1));
+      const a = -L1 - L2 * Math.cos(bend), b = L2 * Math.sin(bend);
+      const rz = Math.asin(clamp(-dx / a, -1, 1));
+      const y1 = Math.cos(rz) * a;
+      const rx = Math.atan2(dz, dy) - Math.atan2(b, y1);
+      arm.rotation.set(rx, 0, rz);
+      elbow.rotation.set(-bend, 0, 0);
+    }
+    h.touch();
   }
 
   // On a bicycle: the feet on the pedals (two-bone leg in the side plane,
@@ -438,7 +677,8 @@ export class Vehicle {
     const still = !dyn && !this.driver && !this.siren && !(this.alarmT > 0) && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
-    if (still && this.restKey === key) return;
+    const doorsMoving = this.doors.length ? this.updateDoors(dt) : false;
+    if (still && !doorsMoving && this.restKey === key) return;
     this.restKey = still ? key : null;
     if (dyn) {
       // Wheels on their springs, turning as the engine turns them (a
@@ -453,6 +693,13 @@ export class Vehicle {
     } else {
       for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
       for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    }
+    // The steering wheel: about five times the road wheels' angle (dyn cars
+    // read their own steer, as the wheels above).
+    if (this.steerWheel) {
+      const st = dyn && dyn.wheels[0] ? dyn.wheels[0].steer : this.steerAngle;
+      this.steerWheel.rotation.z = -st * 5.2;
+      this.steerK = st;
     }
     if (this.crank && dt > 0) {
       // Pedalling (about 5 m a turn of the cranks) while the rider pushes,
@@ -471,6 +718,11 @@ export class Vehicle {
       const ph = Math.floor(time * 2.6) % 2;
       this.headMat.emissiveIntensity = ph ? 2.2 : 0.05;
       this.tailMat.emissiveIntensity = ph ? 2.0 : 0.05;
+    } else if (this.headMat && this.flashT > 0) {
+      // Flashing the headlights at someone (a near miss).
+      this.flashT -= dt;
+      this.headMat.emissiveIntensity = (this.flashT * 7) % 2 < 1 ? 3 : 0.2 + night * 2.5;
+      this.tailMat.emissiveIntensity = this.brakeLight ? 2.5 : 0.3 + night * 0.9;
     } else if (this.headMat) {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);

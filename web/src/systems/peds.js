@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -201,6 +201,52 @@ export class Ped {
     this.game.events.emit('pedDied', this);
   }
 
+  // A fast car coming straight at us: a moment to take it in, then a run
+  // aside if there is time, else a dive (the body flies, lands and gets up).
+  dodgeCars(dt) {
+    const g = this.game;
+    let threat = null, tti = 0, lat = 0, ux = 0, uz = 0;
+    for (const v of g.peds.fast) {
+      const dx = this.x - v.x, dz = this.z - v.z;
+      if (dx > 45 || dx < -45 || dz > 45 || dz < -45) continue;
+      const sp = v.speed;
+      if (sp < 7 || v.def.cycle || v.isBoat) continue;
+      const vx = v.vx / sp, vz = v.vz / sp, along = dx * vx + dz * vz;
+      if (along < v.halfL * 0.5 || along > v.halfL + sp * 1.5) continue;
+      const l = dx * vz - dz * vx;
+      if (Math.abs(l) > v.halfW + 0.75) continue;
+      const t = (along - v.halfL) / sp;
+      if (!threat || t < tti) { threat = v; tti = t; lat = l; ux = vx; uz = vz; }
+    }
+    if (!threat) { this.diveT = 0; return; }
+    // (how long it takes to see it coming: the bold and the young are quicker)
+    if (!(this.diveT > 0)) { this.diveT = (this.bold ? 0.18 : 0.3) + rand() * 0.3; return; }
+    if ((this.diveT -= dt) > 0) return;
+    this.diveT = 0;
+    const side = Math.sign(lat) || (rand() < 0.5 ? -1 : 1), ax = uz * side, az = -ux * side;
+    const sp = g.speech;
+    if (tti > 0.75 && this.state !== 'sit') {
+      // Time enough: a sprint out of its way.
+      this.releaseActivity();
+      this.state = 'dodge'; this.timer = 0.9;
+      this.heading = Math.atan2(ax + ux * 0.3, az + uz * 0.3);
+      if (sp) sp.say(this, 'nearMiss', { cd: 3 });
+      return;
+    }
+    // A dive: off the feet, sideways and a little forward, arms out.
+    this.releaseActivity();
+    this.heading = this.vh = Math.atan2(ax, az);
+    const h = this.h;
+    leanPose(h.root, this.vh, 0);
+    h.armL.rotation.x = h.armR.rotation.x = -2.7; h.elbowL.rotation.x = h.elbowR.rotation.x = -0.2;
+    h.root.updateMatrixWorld(true);
+    // (the spin pitches the head over towards where the body flies: flat out)
+    this.fly = { vx: ax * rand.range(4, 5) - ux * 0.6, vy: rand.range(2.2, 2.8), vz: az * rand.range(4, 5) - uz * 0.6, spin: rand.range(3.2, 3.8) };
+    this.state = 'flee'; this.threat = { x: threat.x, z: threat.z }; this.timer = rand.range(3, 6);
+    if (sp) sp.say(this, 'nearMiss', { cd: 3 });
+    if (threat === g.player.vehicle && g.peds.spectate) g.peds.spectate(this.x, this.z, 20, 1);
+  }
+
   startRag(vx, vy, vz, spin) {
     this.h.setUmbrella(false);
     this.h.gun.visible = false;
@@ -349,6 +395,7 @@ export class Ped {
         break;
       }
     }
+    if (!this.fly && !this.rag && !this.dead && !this.hostage && !this.persistent && g.peds.fast && g.peds.fast.length) this.dodgeCars(dt);
     if (this.fly || this.rag) { this.updateRag(dt); return; }
     if (this.getup) { this.updateGetUp(dt); return; }
     if (this.dead) {
@@ -404,7 +451,15 @@ export class Ped {
         (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
-    this.h.animate(dt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    // Far from the camera the simple body is posed at 30 or 20 Hz (its
+    // limbs are a few pixels; the root still moves every frame).
+    const cam = g.camera.position, cd2 = (this.x - cam.x) ** 2 + (this.z - cam.z) ** 2;
+    const every = this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
+    this.animAcc = (this.animAcc || 0) + dt;
+    if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
+    const adt = this.animAcc;
+    this.animN = 0; this.animAcc = 0;
+    this.h.animate(adt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);
@@ -412,7 +467,7 @@ export class Ped {
     if (dp < 7 && CALM.has(this.state) && this.state !== 'sit' || (this.state === 'sit' && dp < 5)) {
       look = clamp(wrapAngle(Math.atan2(pl.x - this.x, pl.z - this.z) - this.heading), -1.1, 1.1);
     }
-    this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, dt * 4);
+    this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, adt * 4);
     this.h.head.rotation.y += this.lookY;
     this.h.lookY = this.lookY; // the avatar turns its head too (motion capture modes)
     this.sync();
@@ -520,6 +575,18 @@ export class Ped {
           const a = (k / 16) * Math.PI * 2;
           if (g.grid.type(this.x + Math.sin(a) * (db + 0.7), this.z + Math.cos(a) * (db + 0.7)) === T.BUILD) {
             this.heading = a; this.state = 'window'; this.timer = rand.range(4, 11);
+            return true;
+          }
+        }
+      }
+    } else if (r < 0.46 && WEATHER.rain < 0.05 && !this.followers) {
+      // A cigarette break, back to a wall.
+      const db = g.grid.distB(this.x, this.z);
+      if (db < 3) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          if (g.grid.type(this.x + Math.sin(a) * (db + 0.7), this.z + Math.cos(a) * (db + 0.7)) === T.BUILD) {
+            this.heading = a + Math.PI; this.state = 'smoke'; this.timer = rand.range(18, 40); this.smokeT = rand.range(0, 5);
             return true;
           }
         }
@@ -872,8 +939,23 @@ export class Ped {
         this.speed = 0;
         this.anim = 'photo';
         const F = this.filmAt;
+        if (F && this.ring) {
+          // Round a fight: to a place in the ring first, then filming or
+          // shouting at it.
+          const R = this.ring, sx = F.x + Math.sin(R.a) * R.r, sz = F.z + Math.cos(R.a) * R.r;
+          if (dist(this.x, this.z, sx, sz) > 0.7 && !g.grid.blocked(sx, sz)) {
+            this.speed = this.walkSpeed || 1.3; this.anim = 'walk';
+            this.heading = dampAngle(this.heading, Math.atan2(sx - this.x, sz - this.z), 6, dt);
+            if (!this.move(dt, true)) R.a += dt * 0.8; // (round whatever is in the way)
+            break;
+          }
+          if (R.cheer) {
+            this.anim = 'talk';
+            if (rand() < dt * 0.3 && g.speech) g.speech.say(this, 'fightCheer', { cd: 3 });
+          }
+        }
         if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
-        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.timer = rand.range(2, 5); }
         break;
       }
       case 'choked': {
@@ -906,7 +988,10 @@ export class Ped {
         const D = this.door;
         this.heading = dampAngle(this.heading, Math.atan2(D.x - this.x, D.z - this.z), 8, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
-        if (dist(this.x, this.z, D.x, D.z) < 0.6) this.remove();
+        const dd = dist(this.x, this.z, D.x, D.z);
+        // (the rear door on the kerb side opens as the fare reaches it)
+        if (dd < 1.6 && !this.cabDoor && v.doors) { this.cabDoor = true; v.openDoor(-1, false, 1.4); }
+        if (dd < 0.6) this.remove();
         break;
       }
       case 'board': {
@@ -1017,6 +1102,21 @@ export class Ped {
           this.chatT = rand.range(3, 6);
           if (dist(this.x, this.z, g.player.x, g.player.z) < 18) g.speech.say(this, 'chat', { cd: 2, gap: 0.2 });
         }
+        break;
+      }
+      case 'smoke': {
+        // A drag every six seconds or so, then the smoke breathed out.
+        this.speed = 0;
+        this.anim = 'smoke';
+        const t0 = this.smokeT || 0;
+        this.smokeT = t0 + dt;
+        const ph = this.smokeT % 6.5, k = ph < 0.5 ? ph / 0.5 : ph < 1.6 ? 1 : ph < 2.1 ? 1 - (ph - 1.6) / 0.5 : 0;
+        this.h.smokeK = k * k * (3 - 2 * k);
+        if (t0 % 6.5 < 2.4 && ph >= 2.4 && dist(this.x, this.z, g.player.x, g.player.z) < 30) {
+          const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+          for (let i = 0; i < 2; i++) g.effects.smoke(new THREE.Vector3(this.x + fx * (0.25 + i * 0.12), 1.62 * (this.h.root.scale.y || 1), this.z + fz * (0.25 + i * 0.12)), 0.82, 0.09);
+        }
+        if (this.timer <= 0) { this.state = 'wander'; this.h.smokeK = 0; this.timer = rand.range(3, 8); }
         break;
       }
       case 'window': {
@@ -1153,26 +1253,36 @@ export class PedSystem {
   // Witnesses: civilians who see a crime call the police after a delay.
   // Something to see (a crash, a wreck burning, someone run over): a few
   // people nearby stop and film it on their phone.
-  spectate(x, z, r = 35, n = 3, minD = 6) {
+  spectate(x, z, r = 35, n = 3, minD = 6, ring = false) {
     const g = this.game;
+    if (ring) {
+      // Those already round this fight follow it as it moves, and stay on.
+      for (const p of this.list) {
+        if (p.state !== 'film' || !p.ring || !p.filmAt || p.dead) continue;
+        if (dist(p.filmAt.x, p.filmAt.z, x, z) > 8) continue;
+        p.filmAt.x = x; p.filmAt.z = z; p.timer = Math.max(p.timer, 7);
+      }
+    }
     if ((this.specT || 0) > g.time) return;
     this.specT = g.time + 1.5;
     let took = 0;
     for (const p of this.list) {
       if (took >= n) break;
       if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.getup) continue;
-      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone') continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone' && p.state !== 'smoke') continue;
       const d = dist(p.x, p.z, x, z);
       if (d > r || d < minD || rand() < 0.35) continue;
       if (!g.grid.lineOfSight(p.x, p.z, x, z)) continue;
       p.releaseActivity();
       p.state = 'film'; p.filmAt = { x, z }; p.timer = rand.range(6, 14);
-      if (took === 0 && g.speech) g.speech.say(p, 'film', { cd: 5, gap: 0.3 });
+      // A fistfight: a loose ring round it, some filming, some egging on.
+      p.ring = ring ? { a: Math.atan2(p.x - x, p.z - z) + rand.range(-0.5, 0.5), r: rand.range(3.4, 5), cheer: rand() < 0.5 } : null;
+      if (took === 0 && g.speech) g.speech.say(p, ring ? 'fightCheer' : 'film', { cd: 5, gap: 0.3 });
       took++;
     }
   }
 
-  witness(severity, x, z) {
+  witness(severity, x, z, brawl = false) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
@@ -1180,8 +1290,8 @@ export class PedSystem {
       const d = dist(p.x, p.z, x, z);
       if (d > 40) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
-      // Everyone nearby panics.
-      if (CALM.has(p.state)) {
+      // Everyone nearby panics (a fistfight draws them in instead: spectate).
+      if (CALM.has(p.state) && !brawl) {
         p.releaseActivity();
         if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
         p.state = 'flee'; p.threat = { x, z }; p.timer = rand.range(6, 12);

@@ -143,7 +143,9 @@ export class PoliceSystem {
   crime(severity, x, z, kind = '') {
     const g = this.game;
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
-    g.traffic.panic(x, z, 35);
+    // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
+    const brawl = kind === 'assault' && g.player.weapon === 'fists';
+    if (!brawl) g.traffic.panic(x, z, 35);
     if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : 30);
     if (kind === 'shot') {
       // Gunfire alone: panic around, a witness may call it in.
@@ -159,7 +161,7 @@ export class PoliceSystem {
       this.lastSeen = { x, z };
       this.evade = 0;
     } else if (kind !== 'shot') {
-      g.peds.witness(target, x, z);
+      g.peds.witness(target, x, z, brawl);
     }
   }
 
@@ -213,6 +215,8 @@ export class PoliceSystem {
       if (c.dead) continue;
       c.inVehicle = null;
       const p = v.doorPoint(side);
+      // (doors left wide open, as in every chase)
+      if (v.doors) v.flingDoor(side, v.crew.indexOf(c) < 2, 3 + rand());
       side = -side;
       if (!this.game.grid.blocked(p.x, p.z)) { c.x = p.x; c.z = p.z; }
       c.state = 'chase';
@@ -229,7 +233,7 @@ export class PoliceSystem {
     // Cops climb back in and drive on.
     v.crew = this.cops.filter((c) => c.unit === v && !c.dead && dist(c.x, c.z, v.x, v.z) < 4);
     for (const c of v.crew) { c.inVehicle = v; this.cops.splice(this.cops.indexOf(c), 1); }
-    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; }
+    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; if (v.doors) v.closeDoors(); }
   }
 
   // Cop on foot.
@@ -321,7 +325,9 @@ export class PoliceSystem {
       c.heading = dampAngle(c.heading, c.steerFree(face, true, 2), 6, dt);
       if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
     } else if (d > want) {
-      c.speed = d > 12 ? 5.6 : 3.5;
+      // (after someone running away on foot: flat out, not a jog)
+      const runner = !pl.vehicle && pl.speed > 2.6 && !shoot && !held;
+      c.speed = d > 12 ? 5.6 : runner ? 6.4 : 3.5;
       c.anim = (shoot || held) && d < 20 ? 'aim' : 'run';
       if (held && d < 14) c.speed = 1.6;
       const h = c.steerFree(face, true, 2);
@@ -340,6 +346,22 @@ export class PoliceSystem {
         g.weapons.npcShoot(c, pl, (COP_ACC[this.wanted] + (c.swat ? 0.08 : 0)) * (pl.vehicle ? 0.7 : 1) * (held ? 0.45 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
       }
     }
+    // Running away on foot from one or two stars: a dive at his legs.
+    if (this.wanted <= 2 && !held && !yielding && !pl.vehicle && !pl.rag && !pl.dead && !pl.getup && pl.speed > 2.2 && d < 2.3 && d > 0.5 && g.time > (c.tackleCd || 0)) {
+      const ux = (pl.x - c.x) / d, uz = (pl.z - c.z) / d;
+      if (pl.vx * ux + pl.vz * uz > 1) { // (he is getting away from this one)
+        c.tackleCd = g.time + rand.range(5, 8);
+        c.fly = { vx: ux * 5.5 + pl.vx * 0.3, vz: uz * 5.5 + pl.vz * 0.3, vy: 1.1, spin: 0.4 };
+        g.audio.punch();
+        if (rand() < 0.75 && pl.knockDown({ x: ux * 2.6 + pl.vx * 0.5, y: 0.5, z: uz * 2.6 + pl.vz * 0.5 }, 0.8)) {
+          pl.hurt(4);
+          if (g.speech) g.speech.say(c, 'copShout', { cd: 2 });
+        }
+        return;
+      }
+    }
+    // On the ground with a cop over him: the cuffs come quickly.
+    if (pl.rag && d < 2.4 && this.wanted <= 2) { this.arrest += dt * 1.2; this.arrestBy = c; }
     // Arrest when close.
     if (d < 1.9 && !held && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
       this.arrest += dt * (yielding ? 1.6 : 1);

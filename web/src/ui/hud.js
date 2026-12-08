@@ -10,6 +10,10 @@ import { BRANDS } from '../world/brands.js';
 import { T } from '../world/grid.js';
 
 const $ = (id) => document.getElementById(id);
+// DOM writes only when the value changes: an unchanged textContent or style
+// write still costs a style recalc (and textContent a new text node).
+const setText = (n, v) => { if (n._t !== v) { n._t = v; n.textContent = v; } };
+const setStyle = (n, k, v) => { const c = n._s || (n._s = {}); if (c[k] !== v) { c[k] = v; n.style[k] = v; } };
 
 export class Hud {
   constructor(game) {
@@ -444,21 +448,29 @@ export class Hud {
     // Stars.
     const w = g.police.wanted;
     const blink = w > 0 && !g.police.seen && Math.floor(g.time * 3) % 2 === 0;
-    let s = '';
-    for (let i = 0; i < 5; i++) s += `<span class="${i < w ? (blink ? 'on blink' : 'on') : ''}">★</span>`;
-    el.stars.innerHTML = s;
+    const sk = w * 2 + (blink ? 1 : 0);
+    if (sk !== this.starKey) {
+      this.starKey = sk;
+      let s = '';
+      for (let i = 0; i < 5; i++) s += `<span class="${i < w ? (blink ? 'on blink' : 'on') : ''}">★</span>`;
+      el.stars.innerHTML = s;
+    }
     const wd = WEAPONS[pl.weapon];
-    el.weapon.textContent = wd.name;
+    setText(el.weapon, wd.name);
     const inv = pl.ammo[pl.weapon];
-    el.ammo.textContent = wd.melee ? '' : !inv ? '' : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`;
-    el.health.style.width = `${Math.max(0, pl.health)}%`;
-    el.armor.style.width = `${Math.max(0, pl.armor)}%`;
-    el.armor.parentElement.style.display = pl.armor > 0 ? 'block' : 'none';
-    el.zone.textContent = g.interior ? BRANDS[g.interior.def.brand].name : g.world.zoneName(pl.x, pl.z);
-    el.clock.textContent = g.sky.label() + (g.weather ? '  ' + { soleil: '☀', nuageux: '☁', pluie: '🌧', orage: '⛈' }[g.weather.state] : '');
+    setText(el.ammo, wd.melee ? '' : !inv ? '' : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`);
+    setStyle(el.health, 'width', `${Math.max(0, pl.health).toFixed(1)}%`);
+    setStyle(el.armor, 'width', `${Math.max(0, pl.armor).toFixed(1)}%`);
+    setStyle(el.armor.parentElement, 'display', pl.armor > 0 ? 'block' : 'none');
+    this.zoneT = (this.zoneT || 0) - dt;
+    if (this.zoneT <= 0 || g.interior !== this.zoneIn) {
+      this.zoneT = 0.25; this.zoneIn = g.interior;
+      setText(el.zone, g.interior ? BRANDS[g.interior.def.brand].name : g.world.zoneName(pl.x, pl.z));
+    }
+    setText(el.clock, g.sky.label() + (g.weather ? '  ' + { soleil: '☀', nuageux: '☁', pluie: '🌧', orage: '⛈' }[g.weather.state] : ''));
     // Help text (set by systems each frame).
-    el.help.style.display = this.helpSet && this.helpText ? 'block' : 'none';
-    el.help.textContent = this.helpText;
+    setStyle(el.help, 'display', this.helpSet && this.helpText ? 'block' : 'none');
+    setText(el.help, this.helpText);
     this.helpSet = false;
     // Toasts.
     for (const t of this.toasts) t.life -= dt;
@@ -469,25 +481,25 @@ export class Hud {
       let d = el.toast.children[i];
       if (!d) { d = document.createElement('div'); el.toast.appendChild(d); }
       if (d.textContent !== t.t) d.textContent = t.t;
-      d.style.opacity = Math.min(1, t.life);
+      setStyle(d, 'opacity', Math.min(1, t.life).toFixed(2));
     });
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.style.display = 'none'; }
-    el.crosshair.style.display = (!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none';
+    setStyle(el.crosshair, 'display', (!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none');
     const bl = g.weapons.bloom || 0;
     if (Math.abs(bl - (this.bloomShown || 0)) > 0.02) { this.bloomShown = bl; el.crosshair.style.transform = `scale(${(1 + bl * 0.5).toFixed(2)})`; }
     el.crosshair.classList.toggle('target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
     if (pl.vehicle) {
-      el.speed.style.display = 'block';
+      setStyle(el.speed, 'display', 'block');
       if (!this.speedNum) {
         el.speed.innerHTML = '<span></span> <small>km/h</small><div class="vh"><div></div></div>';
         this.speedNum = el.speed.querySelector('span');
         this.speedBar = el.speed.querySelector('.vh div');
       }
-      this.speedNum.textContent = Math.round(pl.vehicle.speed * 3.6);
-      this.speedBar.style.width = `${(100 * pl.vehicle.health) / pl.vehicle.maxHealth}%`;
-    } else el.speed.style.display = 'none';
-    el.hurt.style.opacity = Math.min(0.6, pl.hurtFlash * 2 + (pl.health < 25 ? 0.25 + Math.sin(g.time * 5) * 0.1 : 0));
-    el.arrest.style.display = g.police.arrest > 0.1 ? 'block' : 'none';
+      setText(this.speedNum, String(Math.round(pl.vehicle.speed * 3.6)));
+      setStyle(this.speedBar, 'width', `${((100 * pl.vehicle.health) / pl.vehicle.maxHealth).toFixed(1)}%`);
+    } else setStyle(el.speed, 'display', 'none');
+    setStyle(el.hurt, 'opacity', Math.min(0.6, pl.hurtFlash * 2 + (pl.health < 25 ? 0.25 + Math.sin(g.time * 5) * 0.1 : 0)).toFixed(2));
+    setStyle(el.arrest, 'display', g.police.arrest > 0.1 ? 'block' : 'none');
     this.drawMinimap(dt);
   }
 }

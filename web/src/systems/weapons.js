@@ -379,15 +379,29 @@ export class WeaponSystem {
     const finisher = this.combo >= 3;
     if (finisher) this.combo = 0;
     // A fight in the street draws a few onlookers, phones out.
-    if (!g.interior) g.peds.spectate(target.x, target.z, 20, 2, 3);
+    if (!g.interior) g.peds.spectate(target.x, target.z, 24, w.id === 'fists' ? 4 : 2, 3, w.id === 'fists');
     g.audio.punch();
     if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
     // Where it lands: jabs to the head, a bat to the body, low kicks aside.
     target.hitDir = { x: fx, z: fz };
     target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
     target.hitDmg = finisher ? 40 : w.dmg;
-    const dmg = w.dmg * (finisher ? 1.6 : 1) * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6);
+    let dmg = w.dmg * (finisher ? 1.6 : 1) * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6);
+    // Bare fists floor someone on their feet rather than kill them: knocked
+    // out for a while (hitting them on the ground can still finish them).
+    let ko = false;
+    if (w.id === 'fists' && !target.cop && !target.persistent && !target.rag && !target.fly && !target.getup && target.health - dmg <= 0) {
+      dmg = Math.max(0, target.health - 1); ko = true;
+    }
     target.damage(dmg, 'player', 'assault');
+    if (ko && !target.dead) {
+      target.brain = null; target.state = 'flee'; target.threat = { x: pl.x, z: pl.z }; target.timer = 12;
+      target.ko = rand.range(8, 20);
+      target.fly = { vx: fx * 2.6, vz: fz * 2.6, vy: 1.2, spin: 3 + Math.random() * 2 };
+      target.heading = pl.heading + Math.PI;
+      if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.14);
+      if (!g.interior) g.peds.spectate(target.x, target.z, 24, 3, 3, true);
+    }
     if (!target.dead) target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65;
     if (!target.fly && !target.rag && ((w.knock && (target.dead || Math.random() < w.knock)) || (finisher && !target.dead))) {
       // A bat blow, or the last punch of a combo, knocks people over

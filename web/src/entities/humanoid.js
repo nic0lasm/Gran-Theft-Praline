@@ -52,32 +52,76 @@ function lathe(points, segs = 16, phiStart = 0, phiLength = Math.PI * 2) {
   return g;
 }
 
-// A part: base geometry, colour, position, rotation, scale. Indexed and
-// non-indexed parts are normalised so they can be merged.
-// (The flat copy of each shape is made once: cloning a SphereGeometry
-// rebuilds a default sphere before copying, and every person has a hundred
-// parts, so people walking into view cost a frame a hitch.)
-const flatCache = new WeakMap();
-function flatCopy(geo) {
-  let f = flatCache.get(geo);
-  if (!f) { f = geo.index ? geo.toNonIndexed() : geo.clone(); flatCache.set(geo, f); }
-  const g = new THREE.BufferGeometry();
-  for (const k of Object.keys(f.attributes)) g.setAttribute(k, f.attributes[k].clone());
-  return g;
-}
+// A part: base geometry, colour, position, rotation, scale. Parts keep the
+// shape's index (a sphere is 221 shared vertices, not 1,152 flat ones), and
+// mergeParts joins them with the indices offset.
 
+const _nm = new THREE.Matrix3();
 function part(geo, color, px = 0, py = 0, pz = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  const g = flatCopy(geo);
+  // Transformed straight into new arrays (cloning the attributes, then
+  // applyMatrix4 went through every vertex three times: a hundred parts per
+  // person made each passer-by walking into view cost several ms).
+  const f = geo;
   _e.set(rx, ry, rz);
   _q.setFromEuler(_e);
   _m.compose(_p.set(px, py, pz), _q, _s.set(sx, sy, sz));
-  g.applyMatrix4(_m);
+  _nm.getNormalMatrix(_m);
+  const e = _m.elements, ne = _nm.elements;
+  const sp = f.attributes.position.array, n = f.attributes.position.count;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i += 3) {
+    const x = sp[i], y = sp[i + 1], z = sp[i + 2];
+    pos[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
+    pos[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+    pos[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (f.attributes.normal) {
+    const sn = f.attributes.normal.array, nor = new Float32Array(n * 3);
+    for (let i = 0; i < n * 3; i += 3) {
+      const x = sn[i], y = sn[i + 1], z = sn[i + 2];
+      const ox = ne[0] * x + ne[3] * y + ne[6] * z, oy = ne[1] * x + ne[4] * y + ne[7] * z, oz = ne[2] * x + ne[5] * y + ne[8] * z;
+      const l = Math.hypot(ox, oy, oz) || 1;
+      nor[i] = ox / l; nor[i + 1] = oy / l; nor[i + 2] = oz / l;
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  }
   _c.set(color);
-  const n = g.attributes.position.count, col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b; }
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i += 3) { col[i] = _c.r; col[i + 1] = _c.g; col[i + 2] = _c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aRough', new THREE.BufferAttribute(new Float32Array(n).fill(ROUGH.get(color) ?? 0.84), 1));
+  if (f.index) g.setIndex(new THREE.BufferAttribute(f.index.array, 1)); // (shared, read only: mergeParts copies it)
   return g;
+}
+
+// Concatenates non-indexed parts that share the same plain Float32 attributes
+// (mergeGeometries copies component by component, a fifth of a spawn).
+function mergeParts(parts) {
+  const names = Object.keys(parts[0].attributes);
+  const fast = parts.every((p) => Object.keys(p.attributes).length === names.length &&
+    names.every((k) => p.attributes[k] && p.attributes[k].array instanceof Float32Array && !p.attributes[k].isInterleavedBufferAttribute && p.attributes[k].itemSize === parts[0].attributes[k].itemSize && !p.attributes[k].normalized));
+  if (!fast) return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  const out = new THREE.BufferGeometry();
+  let verts = 0, idx = 0;
+  for (const p of parts) { const n = p.attributes.position.count; verts += n; idx += p.index ? p.index.count : n; }
+  for (const k of names) {
+    const arr = new Float32Array(verts * parts[0].attributes[k].itemSize);
+    let o = 0;
+    for (const p of parts) { arr.set(p.attributes[k].array, o); o += p.attributes[k].array.length; }
+    out.setAttribute(k, new THREE.BufferAttribute(arr, parts[0].attributes[k].itemSize));
+  }
+  const index = verts > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
+  let o = 0, base = 0;
+  for (const p of parts) {
+    const n = p.attributes.position.count;
+    if (p.index) { const a = p.index.array; for (let i = 0; i < a.length; i++) index[o++] = a[i] + base; }
+    else for (let i = 0; i < n; i++) index[o++] = base + i;
+    base += n;
+  }
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  return out;
 }
 
 // Tapered limb from y=0 down to y=-len with rounded ends. prof: [[t, r]]
@@ -129,7 +173,7 @@ function limbPart(len, r, color, flatZ = 1) {
 }
 
 function mesh(parts) {
-  const m = new THREE.Mesh(mergeGeometries(parts.filter(Boolean)), BODY_MAT);
+  const m = new THREE.Mesh(mergeParts(parts.filter(Boolean)), BODY_MAT);
   m.castShadow = true;
   m.receiveShadow = true;
   m.userData.procBody = true;
@@ -620,6 +664,14 @@ export class Humanoid {
       this.torso.rotation.y = -0.35 * k;
     }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'smoke') {
+      // A cigarette: the hand up to the lips now and then (smokeK 0..1), the
+      // other arm folded under the elbow.
+      const k = this.smokeK || 0;
+      ar = -0.3 - 0.75 * k; arz = 0.05 - 1.15 * k; er = -1.2 - 1.3 * k;
+      al = -0.3; alz = 0.4; el = -1.45;
+      this.head.rotation.x = -0.12 * k;
+    }
     else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {
@@ -681,7 +733,17 @@ export class Humanoid {
       this.torso.rotation.z = clamp(-(this.latG || 0) * 0.016, -0.16, 0.16);
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
-      al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
+      // Hands at ten to two on the rim, carried round as the wheel turns
+      // (it turns ~5× the road wheels; + is left, anticlockwise to the driver).
+      {
+        const th = clamp(st * 5.2, -1.1, 1.1), R = 0.17, k = 1 / 0.55;
+        const dL = 2.7, dR = 0.44; // rim angles from the driver's right, anticlockwise
+        const uL = R * (Math.cos(dL + th) - Math.cos(dL)), vL = R * (Math.sin(dL + th) - Math.sin(dL));
+        const uR = R * (Math.cos(dR + th) - Math.cos(dR)), vR = R * (Math.sin(dR + th) - Math.sin(dR));
+        al = -1.05 - vL * k; alz = -0.18 + uL * k;
+        ar = -1.05 - vR * k; arz = 0.18 + uR * k;
+        el = er = -0.55;
+      }
       this.head.rotation.y = st * 0.4;
       const rv = this.revK || 0;
       if (rv > 0.01) {
@@ -869,6 +931,15 @@ export class Humanoid {
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;
     this.elbowL.rotation.x = el; this.elbowR.rotation.x = er;
+    const cigOn = state === 'smoke';
+    if (cigOn && !this.cigMesh) {
+      this.cigMesh = cigMesh();
+      this.cigMesh.position.set(0.012, -0.3, 0.03);
+      this.cigMesh.rotation.x = Math.PI / 2;
+      this.elbowR.add(this.cigMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.cigMesh) this.cigMesh.visible = cigOn;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie';
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
@@ -897,16 +968,28 @@ function umbrellaGeo(color) {
     part(BASE.cyl, 0x9a9a9a, 0, 1.0, 0, 0.008, 0.06, 0.008),
   ];
   canopy.dispose();
-  UMB_GEO[color] = mergeGeometries(parts);
+  UMB_GEO[color] = mergeParts(parts);
   for (const p of parts) p.dispose();
   return UMB_GEO[color];
 }
 
 // Smartphone in the right hand (calls, photos, selfies), made on first use.
 let PHONE_GEO = null;
+// A lit cigarette: white paper, a glowing tip.
+let CIG_GEO = null;
+const CIG_TIP = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a1a, emissiveIntensity: 2.2, roughness: 0.8 });
+function cigMesh() {
+  if (!CIG_GEO) CIG_GEO = mergeParts([part(BASE.cyl, 0xf2efe6, 0, 0, 0, 0.0045, 0.07, 0.0045), part(BASE.cyl, 0xc08a50, 0, -0.03, 0, 0.0047, 0.018, 0.0047)]);
+  const m = new THREE.Mesh(CIG_GEO, BODY_MAT);
+  const tip = new THREE.Mesh(BASE.cyl, CIG_TIP);
+  tip.scale.set(0.0046, 0.006, 0.0046); tip.position.y = 0.037;
+  m.add(tip);
+  return m;
+}
+
 function phoneMesh() {
   if (!PHONE_GEO) {
-    PHONE_GEO = mergeGeometries([
+    PHONE_GEO = mergeParts([
       part(BASE.box, 0x17171c, 0, -0.06, 0.035, 0.07, 0.145, 0.011),
       part(BASE.box, 0x3d6fc4, 0, -0.06, 0.0415, 0.062, 0.13, 0.002),
       part(BASE.box, 0x050505, 0.018, -0.115, 0.0285, 0.016, 0.016, 0.003),
@@ -922,7 +1005,7 @@ const GUN_GEOS = {};
 function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
   const B = BASE, k = 0x1b1b1b, k2 = 0x2a2a2a;
-  const long = (len, extra = []) => mergeGeometries([
+  const long = (len, extra = []) => mergeParts([
     part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),
     part(B.box, k, 0, 0.1, 0.035, 0.035, 0.2, 0.075),
     part(B.box, k2, 0, -0.14, 0.05, 0.045, 0.3, 0.07),
@@ -931,7 +1014,7 @@ function gunGeo(kind) {
     ...extra,
   ]);
   if (kind === 'smg') {
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),
       part(B.box, k2, 0, -0.1, 0.045, 0.04, 0.24, 0.06),
       part(B.box, k, 0, -0.06, -0.04, 0.025, 0.045, 0.13),
@@ -945,31 +1028,31 @@ function gunGeo(kind) {
     ]);
   } else if (kind === 'bat') {
     // Wooden bat: grip in the fist, barrel thickening beyond it.
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.cyl, 0x2a2420, 0, 0.02, 0.0, 0.019, 0.08, 0.019),
       part(B.cyl, 0x9c7248, 0, -0.17, 0.0, 0.017, 0.3, 0.017),
       part(B.cyl, 0xa77a4c, 0, -0.5, 0.0, 0.03, 0.38, 0.03),
       part(B.sphereLo, 0xa77a4c, 0, -0.69, 0.0, 0.03, 0.02, 0.03),
     ]);
   } else if (kind === 'knife') {
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.box, 0x3a2418, 0, -0.01, 0.0, 0.018, 0.11, 0.024),
       part(B.box, 0xb8bcc2, 0, -0.06, 0.0, 0.02, 0.012, 0.03),
       part(B.box, 0xd4d8dc, 0, -0.15, 0.004, 0.004, 0.17, 0.024),
     ]);
   } else if (kind === 'baton') {
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.cyl, 0x141414, 0, 0.02, 0.0, 0.02, 0.1, 0.02),
       part(B.cyl, 0x1e1e1e, 0, -0.26, 0.0, 0.016, 0.52, 0.016),
     ]);
   } else if (kind === 'grenade') {
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.sphereLo, 0x4a5a2a, 0, -0.06, 0.03, 0.045, 0.055, 0.045),
       part(B.box, 0x8a8a8a, 0, -0.01, 0.06, 0.012, 0.05, 0.012),
       part(B.cyl, 0xb0b0b0, 0.025, -0.0, 0.055, 0.012, 0.004, 0.012, 0, 0, Math.PI / 2),
     ]);
   } else if (kind === 'molotov') {
-    GUN_GEOS[kind] = mergeGeometries([
+    GUN_GEOS[kind] = mergeParts([
       part(B.cyl, 0x2f5a2a, 0, -0.08, 0.03, 0.035, 0.17, 0.035),
       part(B.cyl, 0x2f5a2a, 0, -0.2, 0.03, 0.014, 0.07, 0.014),
       part(B.sphereLo, 0xff8a2a, 0, -0.25, 0.03, 0.022, 0.035, 0.022),
@@ -986,7 +1069,7 @@ function gunMesh() {
   if (!GUN_GEO) {
     // Grip in the hand, slide and barrel along the forearm (−y), so the
     // pistol points forward when the arm is raised.
-    GUN_GEO = mergeGeometries([
+    GUN_GEO = mergeParts([
       part(BASE.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),
       part(BASE.box, 0x232323, 0, -0.1, 0.04, 0.032, 0.2, 0.045),
       part(BASE.cyl, 0x0d0d0d, 0, -0.21, 0.045, 0.008, 0.02, 0.008),

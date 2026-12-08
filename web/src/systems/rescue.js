@@ -68,7 +68,7 @@ export class RescueService {
     const pl = g.player;
     if (u.phase === 'drive') {
       if (v.driver === 'player' || !v.ai) { this.why = 'stolen'; this.abandon(u); return; } // stolen
-      const b = u.body;
+      let b = u.body;
       if (b.removed || !(b.dead || b.wounded)) u.body = b = this.calls.find((p) => p !== b) || null;
       if (!b) { this.leave(u); return; }
       const d = dist(v.x, v.z, b.x, b.z);
