@@ -347,6 +347,14 @@ export class Vehicle {
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
     const dyn = this.dyn && this.dyn.wheels ? this.dyn : null;
+    // Nothing to redraw for a car left standing (most of them are parked
+    // scooters): skip it until it moves, someone gets in or night falls.
+    const q = this.q, key = this.x + this.z * 1.3e-3 + this.heading * 7.1 + (this.y || 0) * 3.3 + (q ? q.x + q.z * 2 + q.w * 3 : 0) + (night > 0.15 ? 0.5 : 0);
+    const still = !dyn && !this.driver && !this.siren && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
+      Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
+      (!this.wipers.length || this.wipeT % 1 <= 0.02);
+    if (still && this.restKey === key) return;
+    this.restKey = still ? key : null;
     if (dyn) {
       // Wheels on their springs, turning as the engine turns them (a
       // spinning or locked wheel shows it).
@@ -462,46 +470,74 @@ export function collideVehicles(list, onImpact) {
     const off = Math.max(0, v.halfL - r);
     return [{ x: v.x + fx * off, z: v.z + fz * off, r }, { x: v.x - fx * off, z: v.z - fz * off, r }];
   };
+  // Only pairs where one of the two moves: a spatial hash of 16 m cells,
+  // each moving car checked against its own and the neighbouring cells.
+  const cells = _cells;
+  cells.clear();
+  const moving = _moving;
+  moving.length = 0;
   for (let i = 0; i < list.length; i++) {
-    const a = list[i];
-    for (let j = i + 1; j < list.length; j++) {
-      const b = list[j];
-      // (two cars in the physics engine meet there)
-      if (a.dyn && b.dyn) continue;
-      const dx0 = b.x - a.x, dz0 = b.z - a.z;
-      const rr = a.radius + b.radius;
-      if (dx0 * dx0 + dz0 * dz0 > rr * rr) continue;
-      const ca = circ(a), cb = circ(b);
-      for (const p of ca) {
-        for (const q of cb) {
-          const dx = q.x - p.x, dz = q.z - p.z;
-          const d2 = dx * dx + dz * dz, R = p.r + q.r;
-          if (d2 >= R * R || d2 < 1e-8) continue;
-          const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
-          const pen = R - dd;
-          // A car in the physics engine meeting one outside it: the engine's
-          // keeps its course (its own step answers for it).
-          const ma = a.dyn ? 1e3 : a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.dyn ? 1e3 : b.def.armored ? 4 : b.def.van ? 1.6 : 1;
-          const ta = mb / (ma + mb), tb = ma / (ma + mb);
-          a.x -= nx * pen * ta; a.z -= nz * pen * ta;
-          b.x += nx * pen * tb; b.z += nz * pen * tb;
-          const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
-          if (rv < 0) {
-            const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
-            a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
-            b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
-            // Off-centre hits make the cars spin.
-            const cx = p.x + nx * p.r, cz = p.z + nz * p.r;
-            const ia = ma * (a.def.len * a.def.len + a.def.wid * a.def.wid) / 12;
-            const ib = mb * (b.def.len * b.def.len + b.def.wid * b.def.wid) / 12;
-            const ta2 = (cx - a.x) * (-jimp * nz) - (cz - a.z) * (-jimp * nx);
-            const tb2 = (cx - b.x) * (jimp * nz) - (cz - b.z) * (jimp * nx);
-            a.spin = clamp((a.spin || 0) - ta2 / ia * 0.9, -4, 4);
-            b.spin = clamp((b.spin || 0) - tb2 / ib * 0.9, -4, 4);
-            a.bump = Math.min(1.2, -rv * 0.06); b.bump = Math.min(1.2, -rv * 0.06);
-            onImpact(a, b, -rv);
-          }
-        }
+    const v = list[i];
+    v._ci = i;
+    v._mv = false;
+    const k = (Math.floor(v.x / 16) + 4096) * 8192 + Math.floor(v.z / 16) + 4096;
+    let c = cells.get(k);
+    if (!c) cells.set(k, (c = []));
+    c.push(v);
+    if (v.dyn || v.driver || Math.abs(v.vx) + Math.abs(v.vz) > 0.02) { v._mv = true; moving.push(v); }
+  }
+  for (const m of moving) {
+    const cx = Math.floor(m.x / 16) + 4096, cz = Math.floor(m.z / 16) + 4096;
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const c = cells.get((cx + ox) * 8192 + cz + oz);
+      if (c) for (const o of c) {
+        if (o === m) continue;
+        // A pair of moving cars once, from the first in the list.
+        if (o._ci < m._ci && o._mv) continue;
+        const a = o._ci < m._ci ? o : m, b = a === m ? o : m;
+        collidePair(a, b, circ, onImpact);
+      }
+    }
+  }
+}
+
+const _cells = new Map(), _moving = [];
+
+function collidePair(a, b, circ, onImpact) {
+  // (two cars in the physics engine meet there)
+  if (a.dyn && b.dyn) return;
+  const dx0 = b.x - a.x, dz0 = b.z - a.z;
+  const rr = a.radius + b.radius;
+  if (dx0 * dx0 + dz0 * dz0 > rr * rr) return;
+  const ca = circ(a), cb = circ(b);
+  for (const p of ca) {
+    for (const q of cb) {
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const d2 = dx * dx + dz * dz, R = p.r + q.r;
+      if (d2 >= R * R || d2 < 1e-8) continue;
+      const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
+      const pen = R - dd;
+      // A car in the physics engine meeting one outside it: the engine's
+      // keeps its course (its own step answers for it).
+      const ma = a.dyn ? 1e3 : a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.dyn ? 1e3 : b.def.armored ? 4 : b.def.van ? 1.6 : 1;
+      const ta = mb / (ma + mb), tb = ma / (ma + mb);
+      a.x -= nx * pen * ta; a.z -= nz * pen * ta;
+      b.x += nx * pen * tb; b.z += nz * pen * tb;
+      const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
+      if (rv < 0) {
+        const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
+        a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
+        b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
+        // Off-centre hits make the cars spin.
+        const cx = p.x + nx * p.r, cz = p.z + nz * p.r;
+        const ia = ma * (a.def.len * a.def.len + a.def.wid * a.def.wid) / 12;
+        const ib = mb * (b.def.len * b.def.len + b.def.wid * b.def.wid) / 12;
+        const ta2 = (cx - a.x) * (-jimp * nz) - (cz - a.z) * (-jimp * nx);
+        const tb2 = (cx - b.x) * (jimp * nz) - (cz - b.z) * (jimp * nx);
+        a.spin = clamp((a.spin || 0) - ta2 / ia * 0.9, -4, 4);
+        b.spin = clamp((b.spin || 0) - tb2 / ib * 0.9, -4, 4);
+        a.bump = Math.min(1.2, -rv * 0.06); b.bump = Math.min(1.2, -rv * 0.06);
+        onImpact(a, b, -rv);
       }
     }
   }

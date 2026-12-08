@@ -198,8 +198,10 @@ export class Driver {
           const lat = Math.abs(dx * fz - dz * fx);
           if (lat < w && along < blockD) { blockD = along; blocker = obj; }
         };
-        for (const o of game.vehicles) if (o !== v) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
-        for (const p of game.peds.list) if (!p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
+        // (a box test first: most of the city's cars and people are far off)
+        const x0 = v.x - 30, x1 = v.x + 30, z0 = v.z - 30, z1 = v.z + 30;
+        for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) check(o.x, o.z, o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
+        for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) check(p.x, p.z, 1.4, p);
         if (!game.player.vehicle) check(game.player.x, game.player.z, 1.4, game.player);
         // Bus stops: pull up at the shelter, doors open a few seconds.
         if (v.def.bus && this.mode === 'cruise') {
