@@ -512,6 +512,14 @@ export class Humanoid {
     if (o.shopping) this.carry.push(carryItem('handL', o.shopping, this.elbowL));
   }
 
+  // Something more to carry (a busker's guitar), on the torso.
+  addCarry(slot, col) {
+    const c = carryItem(slot, col, this.torso);
+    this.carry.push(c);
+    if (this.avatar) this.avatar.hold(true);
+    return c;
+  }
+
   // Bags out of sight (in a car's seat), or back.
   hideCarry(on) {
     if (!!this.carryHidden === on) return;
@@ -800,6 +808,14 @@ export class Humanoid {
       this.head.rotation.x = -0.12 * k;
     }
     else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
+    else if (state === 'guitar') {
+      // Playing: the left hand up the neck out to the side, the right
+      // strumming over the sound hole; a nod to the beat.
+      const st = Math.sin(this.animClock * 13);
+      al = -0.75; alz = -0.5; el = -0.65;
+      ar = -0.05 + 0.08 * st; arz = -0.3; er = -1.25 - 0.15 * st;
+      this.head.rotation.x = 0.18 + 0.05 * Math.sin(this.animClock * 6.5);
+    }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {
       // Conversation: hands move with the words, a nod now and then.
@@ -1172,6 +1188,19 @@ function carryGeo(kind, col) {
       part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
       part(B.box, d, 0.012, 0.3, 0, 0.008, 0.42, 0.024, 0, 0, -0.12),
     ]);
+  } else if (kind === 'guitar') {
+    // An acoustic guitar, flat in xy, the neck along -x, tilted up.
+    g = mergeParts([
+      part(B.sphere, col, 0.1, 0, 0, 0.19, 0.19, 0.05),
+      part(B.sphere, col, -0.12, 0, 0, 0.15, 0.145, 0.05),
+      part(B.sphere, 0xd9a865, 0.1, 0, 0.004, 0.185, 0.185, 0.05),
+      part(B.sphere, 0xd9a865, -0.12, 0, 0.004, 0.145, 0.14, 0.05),
+      part(B.cyl, 0x1a120c, -0.04, 0, 0.05, 0.045, 0.004, 0.045, Math.PI / 2, 0, 0),
+      part(B.box, 0x3a2414, 0.16, 0, 0.053, 0.03, 0.12, 0.012),
+      part(B.box, 0x5a3820, -0.52, 0, 0.03, 0.56, 0.05, 0.03),
+      part(B.box, 0x2a1a10, -0.86, 0, 0.025, 0.15, 0.065, 0.02),
+    ]);
+    g.rotateZ(-0.45);
   } else {
     // (paper bag: body, folded top edge, two cord handles up to the fist)
     g = mergeParts([
@@ -1190,6 +1219,7 @@ const CARRY_AT = {
   back: { rig: null, av: [0, -0.1, -0.19] },
   side: { rig: [-0.21, 0.08, 0.03], av: [-0.21, -0.34, 0.02] },
   handL: { rig: [0, -0.33, 0.0], av: [0, -0.33, 0.0] },
+  guitar: { rig: [0.0, 0.12, 0.17], av: [0.0, -0.31, 0.17] },
 };
 function carryItem(slot, col, rigParent) {
   const m = new THREE.Mesh(carryGeo(slot, col), BODY_MAT);

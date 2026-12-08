@@ -182,6 +182,7 @@ export class PoliceSystem {
   crime(severity, x, z, kind = '') {
     const g = this.game;
     if (!g.player.h.maskOn) this.faceless = false;
+    if (g.buskers) g.buskers.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';

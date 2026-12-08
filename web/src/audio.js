@@ -209,6 +209,33 @@ export class Audio {
     this.alarmOsc.frequency.setTargetAtTime(c < 2 ? 650 + ((c % 0.5) / 0.5) * 750 : Math.floor(time * 8) % 2 ? 1250 : 900, t, 0.01);
   }
 
+  // A plucked string (Karplus-Strong, rendered once per pitch and kept):
+  // the busker's guitar. when: seconds from now, pan -1..1.
+  pluck(freq, vol, when = 0, pan = 0) {
+    if (!this.ctx) return;
+    const key = Math.round(freq);
+    this.plucks = this.plucks || new Map();
+    let buf = this.plucks.get(key);
+    if (!buf) {
+      const sr = this.ctx.sampleRate, n = Math.floor(sr * 1.6), N = Math.max(2, Math.round(sr / freq));
+      buf = this.ctx.createBuffer(1, n, sr);
+      const d = buf.getChannelData(0), ring = new Float32Array(N);
+      for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+      let j = 0;
+      for (let i = 0; i < n; i++) {
+        const nx = (j + 1) % N, v = 0.4985 * (ring[j] + ring[nx]);
+        d[i] = ring[j]; ring[j] = v; j = nx;
+      }
+      this.plucks.set(key, buf);
+    }
+    const t = this.ctx.currentTime + when;
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g = this.ctx.createGain(); g.gain.value = vol;
+    const p = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+    if (p) { p.pan.value = Math.max(-1, Math.min(1, pan)); src.connect(g).connect(p).connect(this.master); } else src.connect(g).connect(this.master);
+    src.start(t); src.stop(t + 1.6);
+  }
+
   glass() { this.noiseBurst(0.35, 3800, 0.35, 0.6, 'highpass'); this.noiseBurst(0.12, 900, 0.25); }
 
   noiseBurst(dur, freq, vol, q = 0.8, type = 'lowpass') {

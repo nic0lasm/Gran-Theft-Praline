@@ -440,6 +440,7 @@ export class AvatarRig {
         to4.add(m);
         const P = on ? c.at.av : c.at.rig;
         m.position.set(P[0] * (on && this.tpl.mirror ? -1 : 1), P[1], P[2]);
+        m.scale.x = on && this.tpl.mirror ? -1 : 1;
       }
       m.visible = !h.carryHidden;
     }
@@ -474,7 +475,7 @@ export class AvatarRig {
       case 'idle': case 'walk': case 'run':
         if (umb) return moving ? { key: 'loco/armL', base: 'loco', proc: 'armL' } : { key: 'umbrella', base: 'umbrella_idle_01' };
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
-      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
+      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'guitar': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
       case 'hail': case 'smoke': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'talk': return { key: 'talk', base: 'talk' };

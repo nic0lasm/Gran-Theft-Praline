@@ -12,6 +12,7 @@ import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { NewsHeli } from './systems/news.js';
+import { Buskers } from './systems/buskers.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
@@ -163,6 +164,7 @@ export class Game {
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
+    this.buskers = new Buskers(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -416,6 +418,7 @@ export class Game {
         pl.burnT = 0;
         this.police.reset();
         this.news.reset();
+        this.buskers.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
@@ -703,6 +706,7 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
       this.news.update(dt);
+      this.buskers.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);
