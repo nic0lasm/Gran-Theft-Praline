@@ -201,6 +201,52 @@ export class Ped {
     this.game.events.emit('pedDied', this);
   }
 
+  // A fast car coming straight at us: a moment to take it in, then a run
+  // aside if there is time, else a dive (the body flies, lands and gets up).
+  dodgeCars(dt) {
+    const g = this.game;
+    let threat = null, tti = 0, lat = 0, ux = 0, uz = 0;
+    for (const v of g.peds.fast) {
+      const dx = this.x - v.x, dz = this.z - v.z;
+      if (dx > 45 || dx < -45 || dz > 45 || dz < -45) continue;
+      const sp = v.speed;
+      if (sp < 7 || v.def.cycle || v.isBoat) continue;
+      const vx = v.vx / sp, vz = v.vz / sp, along = dx * vx + dz * vz;
+      if (along < v.halfL * 0.5 || along > v.halfL + sp * 1.5) continue;
+      const l = dx * vz - dz * vx;
+      if (Math.abs(l) > v.halfW + 0.75) continue;
+      const t = (along - v.halfL) / sp;
+      if (!threat || t < tti) { threat = v; tti = t; lat = l; ux = vx; uz = vz; }
+    }
+    if (!threat) { this.diveT = 0; return; }
+    // (how long it takes to see it coming: the bold and the young are quicker)
+    if (!(this.diveT > 0)) { this.diveT = (this.bold ? 0.18 : 0.3) + rand() * 0.3; return; }
+    if ((this.diveT -= dt) > 0) return;
+    this.diveT = 0;
+    const side = Math.sign(lat) || (rand() < 0.5 ? -1 : 1), ax = uz * side, az = -ux * side;
+    const sp = g.speech;
+    if (tti > 0.75 && this.state !== 'sit') {
+      // Time enough: a sprint out of its way.
+      this.releaseActivity();
+      this.state = 'dodge'; this.timer = 0.9;
+      this.heading = Math.atan2(ax + ux * 0.3, az + uz * 0.3);
+      if (sp) sp.say(this, 'nearMiss', { cd: 3 });
+      return;
+    }
+    // A dive: off the feet, sideways and a little forward, arms out.
+    this.releaseActivity();
+    this.heading = this.vh = Math.atan2(ax, az);
+    const h = this.h;
+    leanPose(h.root, this.vh, 0);
+    h.armL.rotation.x = h.armR.rotation.x = -2.7; h.elbowL.rotation.x = h.elbowR.rotation.x = -0.2;
+    h.root.updateMatrixWorld(true);
+    // (the spin pitches the head over towards where the body flies: flat out)
+    this.fly = { vx: ax * rand.range(4, 5) - ux * 0.6, vy: rand.range(2.2, 2.8), vz: az * rand.range(4, 5) - uz * 0.6, spin: rand.range(3.2, 3.8) };
+    this.state = 'flee'; this.threat = { x: threat.x, z: threat.z }; this.timer = rand.range(3, 6);
+    if (sp) sp.say(this, 'nearMiss', { cd: 3 });
+    if (threat === g.player.vehicle && g.peds.spectate) g.peds.spectate(this.x, this.z, 20, 1);
+  }
+
   startRag(vx, vy, vz, spin) {
     this.h.setUmbrella(false);
     this.h.gun.visible = false;
@@ -349,6 +395,7 @@ export class Ped {
         break;
       }
     }
+    if (!this.fly && !this.rag && !this.dead && !this.hostage && !this.persistent && g.peds.fast && g.peds.fast.length) this.dodgeCars(dt);
     if (this.fly || this.rag) { this.updateRag(dt); return; }
     if (this.getup) { this.updateGetUp(dt); return; }
     if (this.dead) {
