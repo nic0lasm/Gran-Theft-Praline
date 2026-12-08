@@ -100,6 +100,9 @@ function signTex() {
   });
 }
 
+// Items a car knocks over, with the height of their middle.
+const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4 };
+
 export function buildStreetFurniture(world) {
   const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
   const scene = world.scene;
@@ -500,13 +503,17 @@ export function buildStreetFurniture(world) {
   const rubber = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.8 });
   const white = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.5 });
   const meshes = [], entries = [];
+  const partsOf = new Map(); // item → its instances (one per mesh it is drawn with)
   const inst = (geo, mat, list, opts = {}) => {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => {
       _m.compose(_p.set(it.x, (opts.y || 0) + (it.lift || 0), it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.setScalar(it.k || 1));
       im.setMatrixAt(i, _m);
-      entries.push({ x: it.x, z: it.z, im, i, high: !!opts.high });
+      const e = { x: it.x, z: it.z, im, i, high: !!opts.high };
+      entries.push(e);
+      const ps = partsOf.get(it);
+      if (ps) ps.push(e); else partsOf.set(it, [e]);
       if (opts.color) im.setColorAt(i, opts.color(it));
     });
     im.castShadow = opts.shadow !== false;
@@ -934,6 +941,23 @@ export function buildStreetFurniture(world) {
       return u < 22 ? 22 - u : u < 26 ? 26 - u : SIG_CYC - u;
     },
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
+    // What a car can send flying (systems/debris.js): light items, with the
+    // height of their middle (cy) and their instances.
+    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, kind, cy, parts: partsOf.get(it), down: false }))),
+    // Hide an item that was knocked over (its spot no longer blocks), or put it back.
+    setDown(item, down) {
+      if (item.down === down) return;
+      item.down = down;
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (const e of item.parts) {
+        if (down) { e.m0 = new THREE.Matrix4(); e.im.getMatrixAt(e.i, e.m0); e.im.setMatrixAt(e.i, zero); }
+        else if (e.m0) e.im.setMatrixAt(e.i, e.m0);
+        e.im.instanceMatrix.needsUpdate = true;
+      }
+      const ix = g.ix(item.x), iz = g.iz(item.z), k = key(ix, iz);
+      if (down && solids.has(k)) { g.set(ix, iz, T.OPEN); solids.delete(k); item.solid = true; }
+      else if (!down && item.solid && g.type(item.x, item.z) === T.OPEN) { g.set(ix, iz, T.OBST); solids.add(k); item.solid = false; }
+    },
     // A door placed later (interiors) clears the furniture in front of it.
     clearAround(x, z, r = 3) {
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);

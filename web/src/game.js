@@ -41,6 +41,7 @@ import { T } from './world/grid.js';
 import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, formatMoney } from './util.js';
+import { StreetDebris } from './systems/debris.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
 
@@ -83,6 +84,7 @@ export class Game {
     this.paused = false;
     this.pauseReason = null;
     this.alarms = new Set(); // cars whose alarm is going off
+    this.debris = new StreetDebris(this);
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
@@ -596,6 +598,7 @@ export class Game {
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
+    if (!this.interior) this.debris.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;
