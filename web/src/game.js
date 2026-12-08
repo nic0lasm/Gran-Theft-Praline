@@ -43,6 +43,7 @@ import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, formatMoney } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { TaxiService } from './systems/taxi.js';
+import { RescueService, FireBrigade } from './systems/rescue.js';
 
 const SAVE_KEY = 'gran-theft-praline-save-v1';
 
@@ -87,6 +88,8 @@ export class Game {
     this.alarms = new Set(); // cars whose alarm is going off
     this.debris = new StreetDebris(this);
     this.taxi = new TaxiService(this);
+    this.rescue = new RescueService(this);
+    this.fireBrigade = new FireBrigade(this);
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
@@ -399,7 +402,7 @@ export class Game {
     // A violent crash: a driver without a belt goes through the windscreen.
     if (k > 18) for (const v of [a, b]) {
       const d = v.driver;
-      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || Math.random() > 0.4) continue;
+      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || v.rescue || Math.random() > 0.4) continue;
       if (!leaveCar(this, v, 'flee')) continue;
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       d.x = v.x + fx * (v.halfL + 0.4); d.z = v.z + fz * (v.halfL + 0.4);
@@ -425,7 +428,7 @@ export class Game {
           rider.fly = { vx: pv.vx * 0.7 + mine.vx * 0.5, vz: pv.vz * 0.7 + mine.vz * 0.5, vy: 1.4 + sp * 0.12, spin: 3 + sp * 0.2 };
           rider.damage(k * 7, 'player', 'runover');
         }
-      } else if (mine.ai && mine.driver && !mine.police && !mine.ai.reacted) {
+      } else if (mine.ai && mine.driver && !mine.police && !mine.rescue && !mine.ai.reacted) {
         // Some get out to have it out with him, the others floor it.
         const ai = mine.ai;
         ai.reacted = true;
@@ -458,6 +461,16 @@ export class Game {
           const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
           this.effects.smoke(new THREE.Vector3(v.x + fx * v.halfL * 0.8, 1.1, v.z + fz * v.halfL * 0.8), v.health < v.maxHealth * 0.2 ? 0.15 : 0.6, 0.6);
         }
+      } else if (v.dead && v.wreckFire > 0) {
+        // The wreck burns on until it burns out or the firefighters come.
+        v.wreckFire -= dt;
+        const d = dist(v.x, v.z, pl.x, pl.z);
+        if (d < 110) {
+          const k = Math.min(1, v.wreckFire / 15);
+          if (Math.random() < dt * 22 * k) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.9, 0.9), 0.9 + rand() * 0.5, v.z + rand.range(-0.9, 0.9)));
+          if (Math.random() < dt * 5) this.effects.smoke(new THREE.Vector3(v.x, 2, v.z), 0.08, 1.3);
+        }
+        if (d < 2.4 && !pl.vehicle) pl.hurt(dt * 14);
       } else if (v.dead && Math.random() < dt * 2 && dist(v.x, v.z, pl.x, pl.z) < 60) {
         this.effects.smoke(new THREE.Vector3(v.x, 1, v.z), 0.1, 0.8);
       }
@@ -507,6 +520,7 @@ export class Game {
     }
     const p = new THREE.Vector3(v.x, 1, v.z);
     this.effects.explosion(p);
+    if (!this.interior && !v.isBoat) v.wreckFire = rand.range(50, 80);
     const dp = dist(v.x, v.z, pl.x, pl.z);
     this.audio.explosion();
     this.cam.shake = Math.max(this.cam.shake, Math.max(0, 1 - dp / 40));
@@ -615,6 +629,8 @@ export class Game {
     if (!this.interior) this.updateVehicles(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
+    this.rescue.update(dt);
+    this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;

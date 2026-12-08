@@ -6,6 +6,13 @@ import * as THREE from 'three';
 import { makeRng } from '../util.js';
 
 export function canvas(w, h) {
+  // (in a worker, painted.js: an offscreen one, kept in memory: they are
+  // read back, and sent as bitmaps)
+  if (typeof document === 'undefined') {
+    const c = new OffscreenCanvas(w, h), get = c.getContext.bind(c);
+    c.getContext = (type, o) => get(type, { willReadFrequently: true, ...o });
+    return c;
+  }
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   return c;
@@ -135,21 +142,21 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
   };
   const gw = grid.w;
   const cells = groundCells(grid, T);
+  // (the base colours by cell type, flat)
+  const base = new Float64Array(256 * 3);
+  for (let t = 0; t < 256; t++) { const c = colors[t] || colors[0]; if (c) base.set(c, t * 3); }
+  const dist = grid.distEdge;
   for (let py = 0; py < H; py++) {
     const iz = Math.floor(py / pxPerM);
-    const fz = (py % pxPerM) / pxPerM;
     for (let px = 0; px < W; px++) {
       const ix = Math.floor(px / pxPerM);
-      const fx = (px % pxPerM) / pxPerM;
       const t = cells[iz * gw + ix];
-      let [r, g, b] = colors[t] || colors[0];
+      let r = base[t * 3], g = base[t * 3 + 1], b = base[t * 3 + 2];
       const n = (rng() - 0.5) * (t === T.ROAD ? 14 : 12);
       r += n; g += n; b += n;
       if (t === T.ROAD) {
-        // Curb: darker strip along the edge, white edge line inside.
-        const de = grid.distEdge[iz * gw + ix];
-        if (de <= 1.01) { r = g = b = 58; }
-        else if (de <= 2.01 && fx > 0.2 && fx < 0.5) { /* nothing */ }
+        // Curb: darker strip along the edge.
+        if (dist[iz * gw + ix] <= 1.01) { r = g = b = 58; }
         // (Centre lines are painted geometry: see buildRoadMarkings.)
       } else if (t === T.OPEN || t === T.OBST) {
         // Granite slabs, each its own shade (some stained), joints, and a

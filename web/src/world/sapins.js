@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { T } from './grid.js';
-import { hashString, makeRng } from '../util.js';
+import { hashString, makeRng, Buckets } from '../util.js';
 import { canvas, toTexture } from './textures.js';
 
 const TREE_P = {
@@ -166,7 +166,14 @@ function foot(A, x, z, tx, tz, nx, nz, rng) {
 export function buildSapins(world, fronts, others) {
   const g = world.grid, A = new Acc(), C = new Acc(), bulbs = { p: [], c: [], s: [], z: [] }, trees = [];
   const walk = (x, z) => { const t = g.type(x, z); return t === T.OPEN || t === T.PLAZA; };
-  const near = (list, x, z, r) => (list || []).some((o) => Math.hypot(o.x - x, o.z - z) < r);
+  // (each list by 16 m cells: what is within r lies in the box round)
+  const cells = new Map();
+  const bucketsOf = (list) => {
+    let b = cells.get(list);
+    if (!b) { b = new Buckets(16); for (const o of list) b.add(o, o.x, o.z); cells.set(list, b); }
+    return b;
+  };
+  const near = (list, x, z, r) => !!list && bucketsOf(list).near(x - r, z - r, x + r, z + r).some((o) => Math.hypot(o.x - x, o.z - z) < r);
   const pipes = world.downpipes || [], doors = world.entranceDoors || [];
   const rngB = makeRng(hashString('sapin-ampoules'));
   const bulb = (p, col, size = 0.75) => { bulbs.p.push(...p); bulbs.c.push(...col); bulbs.s.push(rngB()); bulbs.z.push(size); };
@@ -190,6 +197,7 @@ export function buildSapins(world, fronts, others) {
         const fh = foot(A, x, z, tx, tz, f.nx, f.nz, trng);
         const R = fir(A, C, x, fh - 0.04, z, h, trng);
         trees.push({ x, z });
+        bucketsOf(trees).add(trees[trees.length - 1], x, z);
         if (lit) {
           // A spiral of bulbs round the tree, 1.5 turns a metre.
           const n = Math.round(h * 38);

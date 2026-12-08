@@ -267,9 +267,10 @@ export class Driver {
       }
     }
     // A siren coming up behind: ease off and pull over to the right.
-    if (!v.police && this.mode === 'cruise' && game.police.wanted > 0) {
+    const amb = game.rescue && game.rescue.unit && game.rescue.unit.v, fire = game.fireBrigade && game.fireBrigade.unit && game.fireBrigade.unit.v;
+    if (!v.police && !v.rescue && this.mode === 'cruise' && (game.police.wanted > 0 || amb || fire)) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      for (const u of game.police.units) {
+      for (const u of amb || fire ? [...game.police.units, amb, fire].filter(Boolean) : game.police.units) {
         if (!u.siren || u.dead || !u.driver || u.speed < 4) continue;
         const dx = u.x - v.x, dz = u.z - v.z, along = dx * fx + dz * fz;
         if (along > -3 || along < -40 || Math.abs(dx * fz - dz * fx) > 5) continue;
@@ -488,14 +489,14 @@ export class TrafficSystem {
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
-      if (d > 170 && !v.mission) { g.removeVehicle(v); continue; }
+      if (d > 170 && !v.mission && !v.rescue) { g.removeVehicle(v); continue; }
       // Inside the perimeter, or held up at a checkpoint: gone as soon as
       // nobody sees it.
       if (closed && !v.mission && v !== pl.vehicle && (closed.inside(v.x, v.z) || closed.near(v.x, v.z, 25)) && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       if (d > 130 && !v.mission) continue;
       // Hopelessly stuck (backed up three times without getting free):
       // gone as soon as nobody sees it, the way traffic thins out anyway.
-      if (!v.mission && v !== pl.vehicle && v.ai.stuckCount >= 3 && !this.inView(v, d)) { g.removeVehicle(v); continue; }
+      if (!v.mission && !v.rescue && v !== pl.vehicle && v.ai.stuckCount >= 3 && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       v.ai.drive(dt, g);
     }
     this.unparkTick(dt);

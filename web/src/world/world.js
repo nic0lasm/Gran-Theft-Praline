@@ -15,12 +15,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Grid, T } from './grid.js';
 import {
-  makeRoof, makeGroundTexture, makeSignTexture, deriveNormalMap,
+  makeGroundTexture, makeSignTexture, deriveNormalMap,
   BAY_W, FLOOR_H, BAYS, FLOORS, GROUND_H, SHOP_BAYS,
 } from './textures.js';
 import { makeShopfront } from './shopfronts.js';
-import { makePlinth } from './plinth.js';
-import { makeFacade } from './facades.js';
+import { paintOffThread } from './painted.js';
 import { buildStreetFurniture } from './streetFurniture.js';
 import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
@@ -31,7 +30,7 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
-import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, surveyMeshes } from './roofs.js';
+import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import landmarkDefs from '../../../tools/landmarks/landmarks.json';
 import { buildBartholdi } from './bartholdi.js';
@@ -257,6 +256,9 @@ export class World {
     onProgress('Chargement de la rue de la République (IGN BD TOPO)…');
     // (the photographed grain of the ground, in the background)
     const groundPhotos = loadGroundPhotos(this.renderer);
+    // (the facades, plinth and roof tiles, painted in workers meanwhile;
+    // dealt round in this order: the plinth is the longest)
+    const painted = paintOffThread({ plain: ['plinth', 4242], fa: ['facade', 0, 11], fb: ['facade', 1, 23], roof: ['roof', 5], fc: ['facade', 2, 37] });
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
     gltf.scene.updateMatrixWorld(true);
     const buildings = [];
@@ -281,7 +283,9 @@ export class World {
     this.addRoofDetail(batch);
 
     onProgress('Façades lyonnaises…');
-    this.buildMaterials();
+    // (the shopfronts here meanwhile: they follow the calendar)
+    const shops = [makeShopfront(7, ['bouchon', 'grocery']), makeShopfront(1312, ['cafe', 'flowers'])];
+    this.buildMaterials(await painted, shops);
     this.buildingMesh = batch.build(this.materials);
     // Near the camera the game's own upper floors and roofs, further out
     // the photographed blocks (sliceBlocks.js).
@@ -516,12 +520,12 @@ export class World {
       return g.inside(ix, iz) && dr[iz * g.w + ix] < 14;
     };
     const built = (x, z) => g.type(x, z) === T.BUILD;
-    const all = this.roofBuildings.flatMap((b) => b.pans);
+    const all = roofHeightIndex(this.roofBuildings.flatMap((b) => b.pans));
     this.roofStacks = [];
     this.blindWalls = [];
     this.dormers = 0;
     for (const b of this.roofBuildings) {
-      const ctx = { roofAt: (x, z) => roofHeightAt(all, x, z), own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
+      const ctx = { roofAt: all, own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
       const nb = this.blindWalls.length, ns = this.roofStacks.length;
       emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info));
       this.dormers += emitDormers(batch, b.pans, b.info, b.tint, wallTint(b.info), street);
@@ -866,14 +870,11 @@ export class World {
   }
 
   // ---- Rendering --------------------------------------------------------
-  buildMaterials() {
-    const shop = makeShopfront(7, ['bouchon', 'grocery']), shop2 = makeShopfront(1312, ['cafe', 'flowers']);
+  // p: the textures painted in workers (painted.js); the two shopfronts.
+  buildMaterials(p, [shop, shop2]) {
     this.shopLayouts = [shop.layout, shop2.layout];
-    const fa = makeFacade(0, 11);
-    const fb = makeFacade(1, 23);
-    const fc = makeFacade(2, 37);
+    const { fa, fb, fc, roof, plain } = p;
     this.facadeWindows = [fa.windows, fb.windows, fc.windows];
-    const roof = makeRoof(5);
     const mk = (t, rough = 0.85) => {
       const m = new THREE.MeshStandardMaterial({
         map: t.map || t, vertexColors: true, roughness: rough, metalness: 0,
@@ -889,7 +890,6 @@ export class World {
       }
       return m;
     };
-    const plain = makePlinth(4242);
     // (the plinth's mean colour, linear: what a ground floor under a
     // photographed block is tinted by to show the photographed stone, realShops.js)
     this.plinthMean = meanColour((plain.map || plain).image);

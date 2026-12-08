@@ -138,6 +138,16 @@ export class Ped {
     if (from === 'player') {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
     }
+    // Badly hit but alive: down on the ground, curled up, bleeding, and
+    // gone in half a minute unless the SAMU gets there first.
+    if (this.health > 0 && this.health < 30 && kind === 'bullet' && !this.cop && !this.persistent && !this.inVehicle && !this.wounded && !this.brain && !g.interior && rand() < 0.55) {
+      this.wounded = true; this.bleedT = rand.range(50, 80); this.moanT = rand.range(0.8, 2);
+      if (!this.rag && !this.fly) {
+        const l = d ? Math.hypot(d.x, d.z) || 1 : 1;
+        this.fly = { vx: d ? d.x / l * 1.6 : 0, vz: d ? d.z / l * 1.6 : 0, vy: 0.2, spin: 1.5 };
+      }
+      g.events.emit('pedWounded', this);
+    }
     if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
     if (this.health <= 0) this.die(from);
     else if (this.brain) this.hurtBy = from;
@@ -155,6 +165,7 @@ export class Ped {
 
   die(from) {
     this.dead = true;
+    this.wounded = false;
     this.health = 0;
     this.state = 'dead';
     this.speed = 0;
@@ -220,6 +231,7 @@ export class Ped {
       }
       return;
     }
+    if (this.wounded) { this.writhe(dt); return; }
     if (r.asleep) {
       // Get up, from the way the body lies.
       const u = r.getUp();
@@ -230,6 +242,24 @@ export class Ped {
       this.heading = this.vh = this.getup.heading;
       this.vs = 0;
     }
+  }
+
+  // Wounded on the ground: moans, a hand moving now and then, blood
+  // spreading; dies when the time runs out.
+  writhe(dt) {
+    const g = this.game, r = this.rag;
+    this.bleedT -= dt;
+    const near = Math.hypot(this.x - g.player.x, this.z - g.player.z) < 60;
+    if (r.asleep && !this.bledW && !g.interior && near) {
+      this.bledW = true;
+      g.effects.splat(new THREE.Vector3(this.x, 0, this.z), UP, rand.range(0.7, 1.1), rand.range(14, 22));
+    }
+    if ((this.moanT -= dt) <= 0) {
+      this.moanT = rand.range(2.5, 5.5);
+      if (near && r.physical) r.hit(rand() < 0.5 ? 4 : 6, rand.range(-6, 6), 10, rand.range(-6, 6));
+      if (near && g.speech && rand() < 0.6) g.speech.say(this, 'hurt', { cd: 4 });
+    }
+    if (this.bleedT <= 0) { this.wounded = false; this.die(null); }
   }
 
   updateGetUp(dt) {
@@ -1175,7 +1205,7 @@ export class PedSystem {
         if ((dx * cfx + dz * cfz) < 0.45 * Math.hypot(dx, dz)) tooFar = true;
         else if (los > 0) { los--; tooFar = !g.grid.lineOfSight(cam.x, cam.z, p.x, p.z); }
       }
-      const oldBody = p.dead && p.deadTime > 40 && d > 30;
+      const oldBody = p.dead && p.deadTime > 40 && d > 30 && !p.rescue;
       if (tooFar || oldBody) { p.remove(); this.list.splice(i, 1); continue; }
       if (d > 120 && !p.cop && !p.persistent) { if (p.inVehicle) p.sync(); continue; } // freeze far ones
       p.update(dt);

@@ -22,6 +22,7 @@ export const LINES = {
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   film: ['Oh la vache !', 'Je filme, je filme !', 'Ça va finir sur les réseaux…', 'T’as vu ça ?!', 'Mais il est malade !'],
   gunSeen: ['Il est armé !', 'Attention, il a une arme !', 'Oh non… il a un flingue.', 'On s’en va, vite !', 'Range ça, t’es fou ?'],
+  hurt: ['Aidez-moi…', 'J’ai mal…', 'Appelez une ambulance !', 'Je saigne…', 'Pitié… aidez-moi…'],
   jacked: ['Hé ! Ma voiture !', 'Au voleur !', 'Lâchez-moi !', 'Rendez-moi ma voiture !', 'Non, non, prenez-la !'],
   rage: ['T’as vu ce que t’as fait à ma voiture ?!', 'Descends de là !', 'Espèce de chauffard !', 'Viens là, toi !', 'Tu vas me la payer !', 'Elle avait trois mois, cette voiture !'],
   phone: ['Allô ? Oui, j’arrive…', 'Allô maman ?', 'Je te rappelle !', 'Non, je suis rue de la Ré.'],

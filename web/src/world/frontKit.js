@@ -13,19 +13,24 @@ export const STONE = '#d6cdbd';
 export const lin = (hex) => new THREE.Color(hex).toArray();
 
 // ---- Geometry ------------------------------------------------------------------
+// (a quad's two triangles, either way round)
+const QUAD = [0, 1, 2, 0, 2, 3], QUAD_R = [0, 2, 1, 0, 3, 2];
 export class Acc {
   constructor() { this.p = new Grow(); this.n = new Grow(); this.uv = new Grow(); this.c = new Grow(); }
   // Four corners (any winding), the face's normal, their uvs, a colour.
   quad(q, n, uvs, col) {
-    const e1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
-    const e2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
-    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
-    const order = cx * n[0] + cy * n[1] + cz * n[2] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-    for (const i of order) {
-      this.p.push(q[i][0], q[i][1], q[i][2]);
-      this.n.push(n[0], n[1], n[2]);
-      this.uv.push(uvs[i][0], uvs[i][1]);
-      this.c.push(col[0], col[1], col[2]);
+    const q0 = q[0], q1 = q[1], q2 = q[2];
+    const e1x = q1[0] - q0[0], e1y = q1[1] - q0[1], e1z = q1[2] - q0[2];
+    const e2x = q2[0] - q0[0], e2y = q2[1] - q0[1], e2z = q2[2] - q0[2];
+    const cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+    const order = cx * n[0] + cy * n[1] + cz * n[2] >= 0 ? QUAD : QUAD_R;
+    const n0 = n[0], n1 = n[1], n2 = n[2], c0 = col[0], c1 = col[1], c2 = col[2];
+    for (let j = 0; j < 6; j++) {
+      const i = order[j], p = q[i], t = uvs[i];
+      this.p.push(p[0], p[1], p[2]);
+      this.n.push(n0, n1, n2);
+      this.uv.push(t[0], t[1]);
+      this.c.push(c0, c1, c2);
     }
   }
   // Convex polygon, fanned.
