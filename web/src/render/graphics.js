@@ -35,21 +35,23 @@ function drawKey(it) { return (it.groupOrder * 4096 + it.renderOrder) * 1e7 + it
 // between this face's cuts (taken from its first slice), and the
 // transparent draws in the last slice, after every opaque one, as in a
 // single full draw.
-function probeSlice(list, k, cuts) {
+function probeSlice(list, k, cuts, slices = PROBE_SLICES) {
   const op = list.opaque;
   if (k === 0) {
     cuts.length = 0;
     // (a transmissive draw reads every opaque one: such a face in one go)
     cuts.whole = list.transmissive.length > 0;
     if (cuts.whole) return;
-    for (let j = 1; j < PROBE_SLICES; j++) cuts.push(op.length ? drawKey(op[Math.floor(op.length * j / PROBE_SLICES)]) : Infinity);
+    for (let j = 1; j < slices; j++) cuts.push(op.length ? drawKey(op[Math.floor(op.length * j / slices)]) : Infinity);
   } else if (cuts.whole) { op.length = list.transmissive.length = list.transparent.length = 0; return; }
-  const lo = k === 0 ? -Infinity : cuts[k - 1], hi = k === PROBE_SLICES - 1 ? Infinity : cuts[k];
+  const lo = k === 0 ? -Infinity : cuts[k - 1], hi = k === slices - 1 ? Infinity : cuts[k];
   let n = 0;
   for (let i = 0; i < op.length; i++) { const key = drawKey(op[i]); if (key >= lo && key < hi) op[n++] = op[i]; }
   op.length = n;
-  if (k < PROBE_SLICES - 1) { list.transmissive.length = 0; list.transparent.length = 0; }
+  if (k < slices - 1) { list.transmissive.length = 0; list.transparent.length = 0; }
 }
+// Frames the river mirror is drawn over (see renderWaterReflection).
+const WATER_SLICES = 2;
 const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57, MIN_SCALE = 0.6;
 
 // Ground-truth ambient occlusion at half resolution, computed from the depth
@@ -437,7 +439,14 @@ export class Graphics {
   // oblique near plane so nothing below the plane shows up, rendered at a
   // fraction of the resolution (mipmaps blur the wet street).
   renderMirror(rt, planeY, texMat, div, hidden) {
-    const r = this.renderer, cam = this.camera, rc = this.reflCam;
+    this.mirrorPose(this.reflCam, rt, planeY, texMat, div);
+    this.mirrorDraw(this.reflCam, rt, hidden, -1);
+  }
+
+  // The mirrored camera for the plane at planeY (and the matrix that maps
+  // a point of the plane into the mirror's image).
+  mirrorPose(rc, rt, planeY, texMat, div) {
+    const r = this.renderer, cam = this.camera;
     const db = r.getDrawingBufferSize(_v2);
     const w = Math.max(64, Math.round(db.x / div)), h = Math.max(64, Math.round(db.y / div));
     if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
@@ -463,13 +472,30 @@ export class Graphics {
     _q4.set((Math.sign(_clip.x) + pm[8]) / pm[0], (Math.sign(_clip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
     _clip.multiplyScalar(2 / _clip.dot(_q4));
     pm[2] = _clip.x; pm[6] = _clip.y; pm[10] = _clip.z + 1 - 0.003; pm[14] = _clip.w;
+  }
+
+  // Draws the scene into the mirror: whole (k < 0), or slice k of its
+  // sorted draw list (slice 0 clears, the next ones draw over it).
+  mirrorDraw(rc, rt, hidden, k, cuts) {
+    const r = this.renderer;
     for (const o of hidden) { o.userData.wasVisible = o.visible; o.visible = false; }
-    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate;
+    const prevRT = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate, prevClear = r.autoClear;
     r.shadowMap.autoUpdate = false;
     r.setRenderTarget(rt);
-    r.state.buffers.depth.setMask(true);
-    r.clear();
+    let list = null, sort = null;
+    if (k > 0) r.autoClear = false;
+    else {
+      r.state.buffers.depth.setMask(true);
+      r.clear();
+    }
+    if (k >= 0) {
+      list = r.renderLists.get(this.scene, 0);
+      sort = list.sort;
+      list.sort = (a, b) => { sort(a, b); probeSlice(list, k, cuts, WATER_SLICES); };
+    }
     r.render(this.scene, rc);
+    if (list) list.sort = sort;
+    r.autoClear = prevClear;
     r.setRenderTarget(prevRT);
     r.shadowMap.autoUpdate = prevShadow;
     for (const o of hidden) o.visible = o.userData.wasVisible;
@@ -482,17 +508,43 @@ export class Graphics {
 
   // The river mirror: sharper (half resolution, no blur), only while a
   // river is in sight (the river system says so each frame).
+  // The mirror is drawn over WATER_SLICES frames into a second target, from
+  // one pose, then shown with the matrix of that pose (the image stays true
+  // to the water it lies on, one frame late). After a jump or a quick turn
+  // of the camera, or when the river comes back into sight, it is drawn
+  // whole at once.
   renderWaterReflection() {
-    if (!this.waterRT) this.waterRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    const w = this.water || (this.water = {
+      rt: [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType })),
+      mat: [new THREE.Matrix4(), new THREE.Matrix4()],
+      pos: [new THREE.Vector3(), new THREE.Vector3()], dir: [new THREE.Vector3(), new THREE.Vector3()],
+      cam: new THREE.PerspectiveCamera(), back: 0, slice: 0, ready: false, cuts: [],
+    });
     // (Near a river but with none in sight, no mirror: its triangles, cut
     // at the near plane, all lie off the same side of the screen.)
     if (this.waterMeshes) {
       this.camera.updateMatrixWorld();
       const b = screenBox(this.waterMeshes, this.camera, _box);
-      if (!b || b.x > 1 || b.z < -1 || b.y > 1 || b.w < -1) return false;
+      if (!b || b.x > 1 || b.z < -1 || b.y > 1 || b.w < -1) { w.ready = false; w.slice = 0; return false; }
     }
-    this.renderMirror(this.waterRT, WATER_Y + 0.02, WATER_FX.uWReflMat.value, this.quality === 'ultra' ? 2 : 2.6, this.waterHidden);
-    WATER_FX.tWRefl.value = this.waterRT.texture;
+    const b = w.back, f = 1 - b, rt = w.rt[b];
+    if (w.slice === 0) {
+      this.mirrorPose(w.cam, rt, WATER_Y + 0.02, w.mat[b], this.quality === 'ultra' ? 2 : 2.6);
+      const cp = w.pos[b].setFromMatrixPosition(this.camera.matrixWorld);
+      const dir = w.dir[b].set(0, 0, -1).transformDirection(this.camera.matrixWorld);
+      const whole = !w.ready || this.waterWhole || cp.distanceToSquared(w.pos[f]) > 0.36 || dir.dot(w.dir[f]) < 0.9975;
+      this.mirrorDraw(w.cam, rt, this.waterHidden, whole ? -1 : 0, w.cuts);
+      if (!whole) { w.slice = 1; return true; }
+    } else {
+      this.mirrorDraw(w.cam, rt, this.waterHidden, w.slice, w.cuts);
+      if (++w.slice < WATER_SLICES) return true;
+      w.slice = 0;
+    }
+    // (the finished image goes up)
+    w.back = f;
+    w.ready = true;
+    WATER_FX.tWRefl.value = rt.texture;
+    WATER_FX.uWReflMat.value.copy(w.mat[b]);
     return true;
   }
 
