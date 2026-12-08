@@ -148,7 +148,29 @@ const fadeTex = new THREE.DataTexture(fadeBytes, 2 * N, 1, THREE.RedFormat, THRE
 fadeTex.minFilter = fadeTex.magFilter = THREE.NearestFilter;
 fadeTex.generateMipmaps = false;
 fadeTex.needsUpdate = true;
-export const NEAR = { fade: { value: new Float32Array(2 * N) }, tex: { value: fadeTex } };
+// On the slopes a block is cut level (the top of the game's ground floor
+// where its photomesh begins, tools/landmarks), while the game's ground floor
+// climbs with the street: downhill of that level the photomesh holds nothing
+// above the game's floor. There the game's own walls stay drawn under the
+// cut whatever the distance (NEAR.cut: per slot, the height of the cut in
+// the game frame, -1e4 where nothing is kept): a slot shows a level cut while
+// the block's far model stands, and its second slot (walls the pictures did
+// not cover) in the sharp model too; the sharp fronts follow the street.
+const cutBytes = new Float32Array(2 * N).fill(-1e4);
+const cutTex = new THREE.DataTexture(cutBytes, 2 * N, 1, THREE.RedFormat, THREE.FloatType);
+cutTex.minFilter = cutTex.magFilter = THREE.NearestFilter;
+cutTex.generateMipmaps = false;
+cutTex.needsUpdate = true;
+const steepOf = (b) => reliefAt((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2) > 0.5;
+const levelCut = blocks.map((b) => (steepOf(b) ? -(b.y || 0) + plan.groundH - RELIEF.lift : -1e4));
+function setCut(i, sharpIn) {
+  const a = sharpIn ? -1e4 : levelCut[i], b = levelCut[i];
+  if (cutBytes[i] === a && cutBytes[N + i] === b) return;
+  cutBytes[i] = a; cutBytes[N + i] = b;
+  cutTex.needsUpdate = true;
+}
+blocks.forEach((b, i) => setCut(i, false));
+export const NEAR = { fade: { value: new Float32Array(2 * N) }, tex: { value: fadeTex }, cut: { value: cutTex } };
 const boxes = [], far = new Uint8Array(2 * N);
 let stream = null; // (buildSliceBlocks)
 export function updateNear(pos, dt = Infinity) {
@@ -195,14 +217,17 @@ export function fadeNear(mat, mode, i = 0) {
     shader.uniforms.uNearI = index;
     const near = mode === 'near';
     if (near) {
+      shader.uniforms.uNearCut = NEAR.cut;
+      // (vNearY: the height of the point in the game frame, bent by the relief: view space back to world)
       shader.vertexShader = shader.vertexShader
-        .replace('void main() {', 'attribute float aNear;\nvarying float vNear;\nvoid main() {\n  vNear = aNear;');
+        .replace('void main() {', 'attribute float aNear;\nvarying float vNear;\nvarying float vNearY;\nvoid main() {\n  vNear = aNear;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n  vNearY = (transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz)).y;');
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D uNearTex;\nuniform int uNearI;\n${near ? 'varying float vNear;\n' : ''}void main() {
+      .replace('void main() {', `uniform sampler2D uNearTex;\nuniform int uNearI;\n${near ? 'uniform sampler2D uNearCut;\nvarying float vNear;\nvarying float vNearY;\n' : ''}void main() {
         {
           float nd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && texelFetch(uNearTex, ivec2(nb, 0), 0).r > nd) discard;' : 'if (texelFetch(uNearTex, ivec2(uNearI, 0), 0).r <= nd) discard;'}
+          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && texelFetch(uNearTex, ivec2(nb, 0), 0).r > nd && vNearY > texelFetch(uNearCut, ivec2(nb, 0), 0).r) discard;' : 'if (texelFetch(uNearTex, ivec2(uNearI, 0), 0).r <= nd) discard;'}
         }`);
   };
   mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + `|near-${mode}`; };
@@ -391,6 +416,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       sharpScenes[i] = gltf.scene;
       if (scenes[i]) scenes[i].visible = false;
       sharpState[i] = 2;
+      setCut(i, true);
     } catch (e) {
       sharpState[i] = 3;
       console.warn(`Îlot ${b.id} (photos de rue) non chargé :`, e && e.message ? e.message : e);
@@ -400,6 +426,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   };
   const dropSharp = (i) => {
     sharpState[i] = 0;
+    setCut(i, false);
     const sc = sharpScenes[i];
     if (!sc) return;
     release(sc);
