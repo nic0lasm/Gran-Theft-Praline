@@ -439,7 +439,23 @@ function motoShape() {
   return MSHAPE;
 }
 
-export function buildMoto(paintMat) {
+// Police kit: blue flashers on the bars and the tail, blue tank panels.
+const POLICE_BLUE = new THREE.MeshStandardMaterial({ color: 0x14306e, roughness: 0.35, metalness: 0.3 });
+let MPOL = null;
+function motoPoliceShape() {
+  if (MPOL) return MPOL;
+  const panels = [], front = [], rear = [];
+  for (const s of [1, -1]) {
+    panels.push(placed(new THREE.BoxGeometry(0.012, 0.07, 0.3), s * 0.168, 0.97, 0.2, 0, s * 0.05, 0));
+    front.push(placed(new THREE.BoxGeometry(0.05, 0.035, 0.03), s * 0.13, 1.05, 0.62 - MSTEER_Z));
+    rear.push(placed(new THREE.BoxGeometry(0.04, 0.035, 0.03), s * 0.07, 1.03, -0.96));
+  }
+  const m = (l) => mergeGeometries(l.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; }));
+  MPOL = { panels: m(panels), front: m(front), rear: m(rear) };
+  return MPOL;
+}
+
+export function buildMoto(paintMat, police = false) {
   const g = new THREE.Group();
   const chassis = new THREE.Group();
   g.add(chassis);
@@ -462,6 +478,13 @@ export function buildMoto(paintMat) {
     mk(S.bPaint, paintMat, bars), mk(S.bDark, MAT.seat, bars), mk(S.bChrome, CAR_MAT.chrome, bars), mk(S.bHead, headMat, bars, false),
   ].filter(Boolean);
   chassis.add(bars);
+  let lightA = null, lightB = null;
+  if (police) {
+    const P = motoPoliceShape();
+    lightA = new THREE.MeshStandardMaterial({ color: 0x1030a0, emissive: 0x2050ff, emissiveIntensity: 0.15, roughness: 0.2 });
+    lightB = new THREE.MeshStandardMaterial({ color: 0x1030a0, emissive: 0x2050ff, emissiveIntensity: 0.15, roughness: 0.2 });
+    parts.push(mk(P.panels, POLICE_BLUE, chassis), mk(P.front, lightA, bars, false), mk(P.rear, lightB, chassis, false));
+  }
   const plate = new THREE.Mesh(S.plate, plateMaterial());
   plate.position.set(0, 0.79, -1.02); plate.rotation.set(-0.75, Math.PI, 0);
   chassis.add(plate);
@@ -482,7 +505,7 @@ export function buildMoto(paintMat) {
     if (z > 0) frontWheels.push(holder);
   }
   return {
-    group: g, chassis, parts, headMat, tailMat, lightA: null, lightB: null, wheels, frontWheels, wheelR: MR, rearZ: MZR,
+    group: g, chassis, parts, headMat, tailMat, lightA, lightB, wheels, frontWheels, wheelR: MR, rearZ: MZR,
     seats: [{ x: 0, y: 0.98, z: -0.24 }, { x: 0, y: 1.06, z: -0.62 }],
   };
 }

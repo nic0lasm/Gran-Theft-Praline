@@ -191,7 +191,10 @@ export class PoliceSystem {
       if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 8)) continue;
       const h = Math.atan2(pl.x - x, pl.z - z);
       const swat = this.wanted >= 5 && rand() < 0.5;
-      const v = new Vehicle(swat ? 'utilitaire' : 'police', x, z, h, swat ? 0x1c2433 : null);
+      // (up to three stars, now and then a motorcycle officer: quick
+      // through the traffic, alone)
+      const moto = !swat && this.wanted <= 3 && rand() < 0.3 && !this.units.some((u) => u.def.moto && !u.dead && !u.removed);
+      const v = new Vehicle(swat ? 'utilitaire' : moto ? 'motoPolice' : 'police', x, z, h, swat ? 0x1c2433 : null);
       if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
       v.police = true;
       v.swat = swat;
@@ -199,7 +202,7 @@ export class PoliceSystem {
       v.ai = new Driver(v, { mode: 'follow', cruise: 18 + this.wanted * 4 });
       v.ai.target = this.lastSeen || { x: pl.x, z: pl.z };
       v.crew = [];
-      for (let k = 0; k < (swat ? 4 : 2); k++) {
+      for (let k = 0; k < (swat ? 4 : moto ? 1 : 2); k++) {
         const c = new Ped(g, x, z, { cop: true, outfit: swat ? SWAT_OUTFIT : undefined });
         if (swat) { c.swat = true; c.health = 220; c.gunSound = 'rifle'; c.h.setGun('long'); }
         c.inVehicle = v;
@@ -632,7 +635,7 @@ export class PoliceSystem {
       if (!v.driver || v.dead) continue;
       if (v.leaving) { v.ai.mode = 'cruise'; v.ai.drive(dt, g); continue; }
       v.ai.mode = 'follow';
-      v.ai.cruise = 16 + this.wanted * 4;
+      v.ai.cruise = 16 + this.wanted * 4 + (v.def.moto ? 4 : 0);
       v.ai.target = this.seen ? { x: pl.x, z: pl.z } : this.searchPoint(v);
       const pv = pl.vehicle;
       // A chase: aim where the player's car will be, not where it is, and
@@ -641,7 +644,7 @@ export class PoliceSystem {
       if (this.seen && pv && !pv.isBoat && pv.speed > 4 && d < 60) {
         const lead = Math.min(1.6, d / Math.max(6, v.speed));
         let tx = pl.x + pv.vx * lead, tz = pl.z + pv.vz * lead;
-        if (this.wanted >= 3 && d < 16) {
+        if (this.wanted >= 3 && d < 16 && !v.def.bike) {
           const fx = Math.sin(pv.heading), fz = Math.cos(pv.heading), sx = Math.cos(pv.heading), sz = -Math.sin(pv.heading);
           const side = (v.x - pl.x) * sx + (v.z - pl.z) * sz >= 0 ? 1 : -1;
           const along = (v.x - pl.x) * fx + (v.z - pl.z) * fz;
@@ -717,9 +720,9 @@ export class PoliceSystem {
 const VEH_NAMES = {
   berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
-  scooter: 'un scooter', moto: 'une moto', velo: 'un vélo', velov: 'un Vélo’v',
+  scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v',
 };
-const NO_COLOUR = new Set(['police', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
+const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
 const CRIME_NAMES = {
   murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
   carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage',

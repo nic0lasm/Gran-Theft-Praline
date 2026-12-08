@@ -526,6 +526,8 @@ export class Humanoid {
       shell.castShadow = true;
       g.add(shell, visor);
       g.position.set(0, 0.085, 0.01);
+      // (over a cap: a size up, so that the cap stays inside)
+      if (this.outfit && (this.outfit.hat || this.outfit.cop)) g.scale.set(1.12, 1.18, 1.12);
       this.head.add(g);
       this.helmet = g;
       if (this.avatar) this.avatar.hold(true);
