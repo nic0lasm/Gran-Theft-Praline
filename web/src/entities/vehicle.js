@@ -108,8 +108,13 @@ export class Vehicle {
   get forwardSpeed() { return this.vx * this.fwdX + this.vz * this.fwdZ; }
 
   sync() {
+    if (this.q) {
+      this.mesh.position.set(this.x, this.y, this.z);
+      this.mesh.quaternion.copy(this.q);
+      return;
+    }
     this.mesh.position.set(this.x, 0, this.z);
-    this.mesh.rotation.y = this.heading;
+    this.mesh.rotation.set(0, this.heading, 0);
   }
 
   // Corner and edge sample points (world space).
@@ -125,6 +130,19 @@ export class Vehicle {
 
   // controls: {throttle -1..1, steer -1..1, handbrake bool}
   physics(dt, controls, grid) {
+    if (this.dyn && this.dyn.prop) return 0; // (a parked scooter lying loose)
+    if (this.dyn) {
+      // Driven by the physics engine (carDynamics.js): the controls wait
+      // for its next step, the blows it measured come back.
+      this.dyn.ctrl = controls;
+      this.throttle = controls.throttle;
+      this.handbrakeOn = !!controls.handbrake;
+      const fv = this.forwardSpeed;
+      this.brakeLight = this.dead ? 0 : (controls.throttle < 0 && fv > 0.5) || (controls.throttle > 0 && fv < -0.5) || controls.handbrake ? 1 : 0;
+      const k = this.joltImpact || 0;
+      this.joltImpact = 0;
+      return k;
+    }
     const d = this.def;
     if (this.dead) controls = { throttle: 0, steer: 0, handbrake: true };
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -264,7 +282,39 @@ export class Vehicle {
   setFlat(on) {
     this.flat = !!on;
     this.flatPull = on ? (Math.random() < 0.5 ? -0.25 : 0.25) : 0;
+    this.flatW = on ? [true, true, true, true] : null;
     for (const w of this.wheels || []) w.scale.set(1, on ? 0.72 : 1, on ? 0.72 : 1);
+  }
+
+  // One tyre shot out: the car pulls to that side and that wheel slides.
+  burstTyre(i) {
+    if (this.def.bike || !this.wheels[i] || (this.flatW && this.flatW[i])) return false;
+    this.flatW = this.flatW || [false, false, false, false];
+    this.flatW[i] = true;
+    this.wheels[i].scale.set(1, 0.78, 0.78);
+    // (the rim sits lower: pull towards the burst side)
+    this.flatPull = (this.flatPull || 0) + (i % 2 ? -0.12 : 0.12);
+    if (this.flatW.every(Boolean)) this.flat = true;
+    return true;
+  }
+
+  crackGlass() {
+    if (!this.glassMesh || this.glassBroken) return;
+    this.glassBroken = true;
+    this.glassMesh.material = CAR_MAT.glassBroken;
+    this.cracked = true;
+  }
+
+  // Which tyre (0-3) a world point is on, or -1.
+  tyreAt(px, py, pz) {
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const dx = px - this.x, dz = pz - this.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c, ly = py - (this.y || 0);
+    for (let i = 0; i < this.wheels.length; i++) {
+      const h = this.wheels[i].parent.position;
+      if (Math.hypot(lx - h.x, lz - h.z, ly - this.wheelR) < this.wheelR + 0.14 && Math.abs(lx) > this.halfW - 0.45) return i;
+    }
+    return -1;
   }
 
   explode() {
@@ -296,8 +346,29 @@ export class Vehicle {
   // Visual update: wheels, lights, wipers.
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
-    for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
-    for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    const dyn = this.dyn && this.dyn.wheels ? this.dyn : null;
+    // Nothing to redraw for a car left standing (most of them are parked
+    // scooters): skip it until it moves, someone gets in or night falls.
+    const q = this.q, key = this.x + this.z * 1.3e-3 + this.heading * 7.1 + (this.y || 0) * 3.3 + (q ? q.x + q.z * 2 + q.w * 3 : 0) + (night > 0.15 ? 0.5 : 0);
+    const still = !dyn && !this.driver && !this.siren && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
+      Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
+      (!this.wipers.length || this.wipeT % 1 <= 0.02);
+    if (still && this.restKey === key) return;
+    this.restKey = still ? key : null;
+    if (dyn) {
+      // Wheels on their springs, turning as the engine turns them (a
+      // spinning or locked wheel shows it).
+      for (let i = 0; i < this.wheels.length; i++) {
+        const o = dyn.wheels[i], s = this.wheels[i];
+        if (!o) continue;
+        s.rotation.x = o.rot;
+        s.parent.position.y = dyn.attach - o.len - (this.flatW && this.flatW[i] ? this.wheelR * 0.22 : 0);
+        if (i < 2) s.parent.rotation.y = o.steer;
+      }
+    } else {
+      for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
+      for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
     if (this.headMat) {
@@ -343,10 +414,16 @@ export class Vehicle {
       if (this.bump) { this.heaveV += this.bump; this.pitchV += (rand() - 0.5) * this.bump * 2; this.rollV += (rand() - 0.5) * this.bump * 2; this.bump = 0; }
       // Small road vibration at speed.
       const vib = Math.min(1, Math.abs(vF) / 30) * 0.004;
-      this.chassis.rotation.x = this.pitch;
-      this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
-      this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
-      if (this.def.bike) this.mesh.rotation.z = this.chassis.rotation.z;
+      if (dyn) {
+        // The body already pitches and rolls on its real springs.
+        this.chassis.rotation.set(0, 0, 0);
+        this.chassis.position.y = Math.sin(time * 37 + this.id) * vib;
+      } else {
+        this.chassis.rotation.x = this.pitch;
+        this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
+        this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
+        if (this.def.bike && !this.q) this.mesh.rotation.z = this.chassis.rotation.z;
+      }
     }
   }
 
@@ -393,42 +470,74 @@ export function collideVehicles(list, onImpact) {
     const off = Math.max(0, v.halfL - r);
     return [{ x: v.x + fx * off, z: v.z + fz * off, r }, { x: v.x - fx * off, z: v.z - fz * off, r }];
   };
+  // Only pairs where one of the two moves: a spatial hash of 16 m cells,
+  // each moving car checked against its own and the neighbouring cells.
+  const cells = _cells;
+  cells.clear();
+  const moving = _moving;
+  moving.length = 0;
   for (let i = 0; i < list.length; i++) {
-    const a = list[i];
-    for (let j = i + 1; j < list.length; j++) {
-      const b = list[j];
-      const dx0 = b.x - a.x, dz0 = b.z - a.z;
-      const rr = a.radius + b.radius;
-      if (dx0 * dx0 + dz0 * dz0 > rr * rr) continue;
-      const ca = circ(a), cb = circ(b);
-      for (const p of ca) {
-        for (const q of cb) {
-          const dx = q.x - p.x, dz = q.z - p.z;
-          const d2 = dx * dx + dz * dz, R = p.r + q.r;
-          if (d2 >= R * R || d2 < 1e-8) continue;
-          const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
-          const pen = R - dd;
-          const ma = a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.def.armored ? 4 : b.def.van ? 1.6 : 1;
-          const ta = mb / (ma + mb), tb = ma / (ma + mb);
-          a.x -= nx * pen * ta; a.z -= nz * pen * ta;
-          b.x += nx * pen * tb; b.z += nz * pen * tb;
-          const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
-          if (rv < 0) {
-            const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
-            a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
-            b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
-            // Off-centre hits make the cars spin.
-            const cx = p.x + nx * p.r, cz = p.z + nz * p.r;
-            const ia = ma * (a.def.len * a.def.len + a.def.wid * a.def.wid) / 12;
-            const ib = mb * (b.def.len * b.def.len + b.def.wid * b.def.wid) / 12;
-            const ta2 = (cx - a.x) * (-jimp * nz) - (cz - a.z) * (-jimp * nx);
-            const tb2 = (cx - b.x) * (jimp * nz) - (cz - b.z) * (jimp * nx);
-            a.spin = clamp((a.spin || 0) - ta2 / ia * 0.9, -4, 4);
-            b.spin = clamp((b.spin || 0) - tb2 / ib * 0.9, -4, 4);
-            a.bump = Math.min(1.2, -rv * 0.06); b.bump = Math.min(1.2, -rv * 0.06);
-            onImpact(a, b, -rv);
-          }
-        }
+    const v = list[i];
+    v._ci = i;
+    v._mv = false;
+    const k = (Math.floor(v.x / 16) + 4096) * 8192 + Math.floor(v.z / 16) + 4096;
+    let c = cells.get(k);
+    if (!c) cells.set(k, (c = []));
+    c.push(v);
+    if (v.dyn || v.driver || Math.abs(v.vx) + Math.abs(v.vz) > 0.02) { v._mv = true; moving.push(v); }
+  }
+  for (const m of moving) {
+    const cx = Math.floor(m.x / 16) + 4096, cz = Math.floor(m.z / 16) + 4096;
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const c = cells.get((cx + ox) * 8192 + cz + oz);
+      if (c) for (const o of c) {
+        if (o === m) continue;
+        // A pair of moving cars once, from the first in the list.
+        if (o._ci < m._ci && o._mv) continue;
+        const a = o._ci < m._ci ? o : m, b = a === m ? o : m;
+        collidePair(a, b, circ, onImpact);
+      }
+    }
+  }
+}
+
+const _cells = new Map(), _moving = [];
+
+function collidePair(a, b, circ, onImpact) {
+  // (two cars in the physics engine meet there)
+  if (a.dyn && b.dyn) return;
+  const dx0 = b.x - a.x, dz0 = b.z - a.z;
+  const rr = a.radius + b.radius;
+  if (dx0 * dx0 + dz0 * dz0 > rr * rr) return;
+  const ca = circ(a), cb = circ(b);
+  for (const p of ca) {
+    for (const q of cb) {
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const d2 = dx * dx + dz * dz, R = p.r + q.r;
+      if (d2 >= R * R || d2 < 1e-8) continue;
+      const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
+      const pen = R - dd;
+      // A car in the physics engine meeting one outside it: the engine's
+      // keeps its course (its own step answers for it).
+      const ma = a.dyn ? 1e3 : a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.dyn ? 1e3 : b.def.armored ? 4 : b.def.van ? 1.6 : 1;
+      const ta = mb / (ma + mb), tb = ma / (ma + mb);
+      a.x -= nx * pen * ta; a.z -= nz * pen * ta;
+      b.x += nx * pen * tb; b.z += nz * pen * tb;
+      const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
+      if (rv < 0) {
+        const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
+        a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
+        b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
+        // Off-centre hits make the cars spin.
+        const cx = p.x + nx * p.r, cz = p.z + nz * p.r;
+        const ia = ma * (a.def.len * a.def.len + a.def.wid * a.def.wid) / 12;
+        const ib = mb * (b.def.len * b.def.len + b.def.wid * b.def.wid) / 12;
+        const ta2 = (cx - a.x) * (-jimp * nz) - (cz - a.z) * (-jimp * nx);
+        const tb2 = (cx - b.x) * (jimp * nz) - (cz - b.z) * (jimp * nx);
+        a.spin = clamp((a.spin || 0) - ta2 / ia * 0.9, -4, 4);
+        b.spin = clamp((b.spin || 0) - tb2 / ib * 0.9, -4, 4);
+        a.bump = Math.min(1.2, -rv * 0.06); b.bump = Math.min(1.2, -rv * 0.06);
+        onImpact(a, b, -rv);
       }
     }
   }

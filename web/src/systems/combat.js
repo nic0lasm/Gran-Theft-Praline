@@ -486,15 +486,25 @@ export class CombatSystem {
     }
     // Cars: dented, pushed, set alight (chain reactions).
     for (const v of g.vehicles) {
-      if (v.dead || v.removed) continue;
+      if (v.removed) continue;
       const dx = v.x - pos.x, dz = v.z - pos.z, d = Math.hypot(dx, dz);
       if (d > radius + 2) continue;
       const k = clamp(1 - (d - 1) / (radius + 1), 0, 1);
+      // A car in the physics engine is thrown: up and away, turning about
+      // the side nearest the blast (wrecks too).
+      if (v.dyn && g.bodies.dyn) {
+        const m = v.dyn.mass, l = d || 1;
+        const lift = Math.max(0, 1 - Math.abs(pos.y - 0.5) / 3);
+        g.bodies.dyn.push(v, (dx / l) * 6 * k * m, 4.5 * k * lift * m, (dz / l) * 6 * k * m, v.x - (dx / l) * v.halfW * 0.8, 0.25, v.z - (dz / l) * v.halfW * 0.8);
+      }
+      if (v.dead) continue;
       if (from === 'player') v.lastHitBy = 'player';
       v.damage(1100 * k);
       v.dent(pos.x, pos.z, 6 + 14 * k, true);
-      v.vx += (dx / (d || 1)) * 7 * k; v.vz += (dz / (d || 1)) * 7 * k;
-      v.spin += rand.range(-2, 2) * k;
+      if (!v.dyn) {
+        v.vx += (dx / (d || 1)) * 7 * k; v.vz += (dz / (d || 1)) * 7 * k;
+        v.spin += rand.range(-2, 2) * k;
+      }
       if (k > 0.6 && !v.burnTimer && v !== pl.vehicle) v.burnTimer = rand.range(1.2, 3);
       if (v.ai && v.driver && !v.police) v.ai.mode = 'panic';
     }

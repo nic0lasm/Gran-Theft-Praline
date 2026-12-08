@@ -138,6 +138,16 @@ export class WeaponSystem {
       const v = hit.target;
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
+      // Tyres burst under fire, windows star, and the body takes the blow.
+      if (!v.isBoat) {
+        const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
+        if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
+        else if (v.crackGlass && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.5) v.crackGlass();
+        if (v.dyn && dir && g.bodies.dyn) {
+          const k = Math.min(400, dmg * 6);
+          g.bodies.dyn.push(v, dir.x * k, dir.y * k, dir.z * k, hit.point.x, hit.point.y, hit.point.z);
+        }
+      }
       if (from === 'player') {
         if (v.police) g.police.crime(3, v.x, v.z, 'cop');
         else if (v.driver && !v.driver.dead) {
@@ -235,23 +245,50 @@ export class WeaponSystem {
     const g = this.game, pl = g.player;
     pl.punchDur = w.dur || 0.3;
     pl.punchT = pl.punchDur;
-    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
-    let target = null, bd = (w.range || 1.6) + 0.2;
+    // Soft lock: the nearest person in a wide arc in front (or just behind
+    // the shoulder) draws the blow; the player turns to face them and
+    // steps in, as in the big open-world games.
+    let fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let target = null, best = Infinity;
+    const reach = (w.range || 1.6) + 0.2;
     for (const p of g.peds.list) {
       if (p.dead || p.inVehicle) continue;
       const dx = p.x - pl.x, dz = p.z - pl.z;
       const d = Math.hypot(dx, dz);
-      if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.4) { bd = d; target = p; }
+      const front = (dx * fx + dz * fz) / (d || 1);
+      if (d > reach + 0.9 || front < -0.2) continue;
+      const score = d - front * 0.8;
+      if (score < best) { best = score; target = p; }
     }
-    if (!target) { g.props.punch(pl, fx, fz); return; }
+    if (!target) { g.props.punch(pl, fx, fz); this.combo = 0; return; }
+    const dx = target.x - pl.x, dz = target.z - pl.z, d = Math.hypot(dx, dz) || 1;
+    pl.heading = Math.atan2(dx, dz);
+    fx = dx / d; fz = dz / d;
+    if (d > reach) { const step = Math.min(0.9, d - reach + 0.3); if (g.grid.walkable(pl.x + fx * step, pl.z + fz * step)) { pl.x += fx * step; pl.z += fz * step; } }
+    // Combos: hits landed in quick succession build up; the third one is
+    // a haymaker that floors the target.
+    const now = g.time;
+    this.combo = now - (this.comboT || -9) < 1.1 ? (this.combo || 0) + 1 : 1;
+    this.comboT = now;
+    const finisher = this.combo >= 3;
+    if (finisher) this.combo = 0;
     g.audio.punch();
     if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
-    target.damage(w.dmg * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
-    if (w.knock && !target.fly && (target.dead || Math.random() < w.knock)) {
-      // A bat blow knocks people over (they get up again if alive).
-      target.fly = { vx: fx * 3.2, vz: fz * 3.2, vy: 2.2, spin: 3 + Math.random() * 2 };
+    // Where it lands: jabs to the head, a bat to the body, low kicks aside.
+    target.hitDir = { x: fx, z: fz };
+    target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
+    target.hitDmg = finisher ? 40 : w.dmg;
+    const dmg = w.dmg * (finisher ? 1.6 : 1) * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6);
+    target.damage(dmg, 'player', 'assault');
+    if (!target.dead) target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65;
+    if (!target.fly && !target.rag && ((w.knock && (target.dead || Math.random() < w.knock)) || (finisher && !target.dead))) {
+      // A bat blow, or the last punch of a combo, knocks people over
+      // (they get up again if alive).
+      const k = finisher && !w.knock ? 2.6 : 3.2;
+      target.fly = { vx: fx * k, vz: fz * k, vy: finisher ? 1.2 : 2.2, spin: 3 + Math.random() * 2 };
       target.heading = pl.heading + Math.PI;
-    } else { target.x += fx * 0.4; target.z += fz * 0.4; }
+      if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.12);
+    }
     if (!target.dead && target.cop) target.state = 'chase';
   }
 

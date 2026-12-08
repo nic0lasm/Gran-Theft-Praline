@@ -9,8 +9,13 @@
 
 import wasmUrl from 'jolt-physics/jolt-physics.wasm.wasm?url';
 import { Grid, T } from '../world/grid.js';
+import { CarDynamics } from './carDynamics.js';
 
-export const L_STATIC = 0, L_MOVING = 1;
+// Layers: the city; bodies (ragdolls, knocked props); cars in the vehicle
+// simulation; cars the arcade model moves (kinematic). The last two never
+// meet in the engine: collideVehicles settles them, so a simulated car is
+// not stopped dead by a scooter it cannot push.
+export const L_STATIC = 0, L_MOVING = 1, L_CAR = 2, L_KIN = 3;
 const BLOCK = 8; // grid cells per static block side
 const STEP = 1 / 60;
 
@@ -27,12 +32,64 @@ export function loadJolt() {
 }
 export const J = () => Jolt;
 
+// One collision shape per vehicle type, built once and kept (a reference
+// is held so bodies coming and going never free it).
+const SHAPES = new Map();
+export function carShape(v, dynamic = false) {
+  const J = Jolt, d = v.def;
+  let sh = SHAPES.get(v.type);
+  if (sh) return dynamic ? sh.dyn : sh.kin;
+  const hw = v.halfW, hl = v.halfL, H = d.hgt;
+  const cs = new J.StaticCompoundShapeSettings();
+  const q0 = J.Quat.prototype.sIdentity();
+  // (the Jolt values made here are copied in, then freed)
+  const tmp = [];
+  const V = (x, y, z) => { const v = new J.Vec3(x, y, z); tmp.push(v); return v; };
+  const Q = (x, y, z, w) => { const q = new J.Quat(x, y, z, w); tmp.push(q); return q; };
+  if (d.bike) {
+    cs.AddShape(V(0, 0.55, 0), q0, new J.BoxShapeSettings(V(Math.max(0.2, hw * 0.6), 0.35, hl * 0.9), 0.05), 0);
+  } else if (d.van) {
+    cs.AddShape(V(0, (0.3 + H) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (H - 0.3) / 2, hl), 0.08), 0);
+  } else {
+    const waist = H * 0.55, lo = 0.28;
+    cs.AddShape(V(0, (lo + waist) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (waist - lo) / 2, hl), 0.08), 0);
+    // Cabin behind a raked windscreen: a body on the bonnet slides up it.
+    const cab = (d.cabin ? d.cabin[0] : 0.5) * hl, off = (d.cabin ? d.cabin[1] : 0) * hl;
+    const zf = -off + cab, a = 0.62, L = (H - waist) / Math.sin(a), zt = zf - L * Math.cos(a), zb = -off - cab;
+    if (zt - zb > 0.2) cs.AddShape(V(0, (waist + H) / 2, (zt + zb) / 2), q0, new J.BoxShapeSettings(V(hw * 0.9, (H - waist) / 2, (zt - zb) / 2), 0.08), 0);
+    const qw = Q(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
+    cs.AddShape(V(0, waist + (L / 2) * Math.sin(a) - 0.04, zf - (L / 2) * Math.cos(a)), qw, new J.BoxShapeSettings(V(hw * 0.9, 0.06, L / 2), 0.03), 0);
+    // The bonnet's leading edge, tipped back: legs are swept, the body folds over.
+    const ab = -0.55, qa = Q(Math.sin(ab / 2), 0, 0, Math.cos(ab / 2));
+    cs.AddShape(V(0, waist - 0.12, hl - 0.22), qa, new J.BoxShapeSettings(V(hw * 0.98, 0.14, 0.3), 0.05), 0);
+  }
+  cs.AddRef();
+  const kin = cs.Create().Get();
+  kin.AddRef();
+  // Driven by Jolt, the weight sits low (engine, floor pan, axles): the
+  // same shape with its centre of mass moved down and a little forward.
+  const com = kin.GetCenterOfMass();
+  const comY = d.bus ? 1.0 : d.van ? 0.85 : 0.5;
+  const os = new J.OffsetCenterOfMassShapeSettings(V(-com.GetX(), comY - com.GetY(), 0.06 * hl - com.GetZ()), cs);
+  const dyn = os.Create().Get();
+  dyn.AddRef();
+  J.destroy(os);
+  cs.Release();
+  for (const t of tmp) J.destroy(t);
+  SHAPES.set(v.type, { kin, dyn });
+  return dynamic ? dyn : kin;
+}
+
 export class BodyWorld {
   constructor(game) {
     this.game = game;
     this.ready = false;
     this.users = new Set(); // active ragdolls (things that need stepping)
-    this.blocks = new Map(); // "bx,bz" → [body ids]
+    this.blocks = new Map(); // "bx,bz" → { ids: [body ids], t: last used }
+    this.clock = 0;
+    this.lastN = 1;
+    this.dyn = null; // cars driven by the engine (carDynamics.js)
+    this.manageT = 0;
     this.cars = new Map(); // vehicle → { body, seen }
     this.acc = 0;
     this.grid = null;
@@ -41,18 +98,24 @@ export class BodyWorld {
 
   init(J) {
     const settings = new J.JoltSettings();
-    settings.mMaxBodies = 4096;
-    settings.mMaxBodyPairs = 8192;
-    settings.mMaxContactConstraints = 4096;
-    const objectFilter = new J.ObjectLayerPairFilterTable(2);
+    settings.mMaxBodies = 8192;
+    settings.mMaxBodyPairs = 16384;
+    settings.mMaxContactConstraints = 8192;
+    const objectFilter = new J.ObjectLayerPairFilterTable(4);
     objectFilter.EnableCollision(L_STATIC, L_MOVING);
+    objectFilter.EnableCollision(L_STATIC, L_CAR);
     objectFilter.EnableCollision(L_MOVING, L_MOVING);
-    const bp = new J.BroadPhaseLayerInterfaceTable(2, 2);
+    objectFilter.EnableCollision(L_MOVING, L_CAR);
+    objectFilter.EnableCollision(L_MOVING, L_KIN);
+    objectFilter.EnableCollision(L_CAR, L_CAR);
+    const bp = new J.BroadPhaseLayerInterfaceTable(4, 2);
     bp.MapObjectToBroadPhaseLayer(L_STATIC, new J.BroadPhaseLayer(0));
     bp.MapObjectToBroadPhaseLayer(L_MOVING, new J.BroadPhaseLayer(1));
+    bp.MapObjectToBroadPhaseLayer(L_CAR, new J.BroadPhaseLayer(1));
+    bp.MapObjectToBroadPhaseLayer(L_KIN, new J.BroadPhaseLayer(1));
     settings.mObjectLayerPairFilter = objectFilter;
     settings.mBroadPhaseLayerInterface = bp;
-    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 2);
+    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 4);
     this.jolt = new J.JoltInterface(settings);
     J.destroy(settings);
     this.system = this.jolt.GetPhysicsSystem();
@@ -62,7 +125,8 @@ export class BodyWorld {
     this.tmpR = new J.RVec3(0, 0, 0);
     this.tmpQ = new J.Quat(0, 0, 0, 1);
     // The ground: one wide slab under the whole city.
-    this.addStaticBox(0, -0.5, 0, 2000, 0.5, 2000, 0.9);
+    this.groundId = this.addStaticBox(0, -0.5, 0, 2000, 0.5, 2000, 0.9);
+    this.dyn = new CarDynamics(this);
     this.ready = true;
   }
 
@@ -81,7 +145,10 @@ export class BodyWorld {
     return new J.BodyID(id.GetIndexAndSequenceNumber());
   }
 
-  // Walls and obstacles of the grid within r of (x, z), built once per block.
+  // Walls and obstacles of the grid within r of (x, z), built once per
+  // block: runs of cells along x, merged with the same run in the rows
+  // below into rectangles (fewer bodies). Blocks nobody has come near for a
+  // few seconds are taken down again (evictStatics).
   ensureStatics(x, z, r = 6) {
     if (!this.ready) return;
     const g = this.game.grid;
@@ -91,32 +158,50 @@ export class BodyWorld {
     for (let bz = b0z; bz <= b1z; bz++) {
       for (let bx = b0x; bx <= b1x; bx++) {
         const key = bx + ',' + bz;
-        if (this.blocks.has(key)) continue;
+        const had = this.blocks.get(key);
+        if (had) { had.t = this.clock; continue; }
         const ids = [];
-        for (let iz = bz * BLOCK; iz < bz * BLOCK + BLOCK; iz++) {
-          let run = -1, runT = -1;
-          for (let ix = bx * BLOCK; ix <= bx * BLOCK + BLOCK; ix++) {
-            const t = ix < bx * BLOCK + BLOCK ? g.typeI(ix, iz) : -1;
-            const wall = Grid.blocks(t) ? t : -1;
-            if (wall !== runT) {
-              if (runT >= 0) {
-                // Buildings and the river edge: tall. Trunks, parapets: waist high.
-                const hgt = runT === T.OBST ? 1.0 : 24;
-                const x0 = g.minX + run, x1 = g.minX + ix;
-                const id = this.addStaticBox((x0 + x1) / 2, hgt / 2, g.minZ + iz + 0.5, (x1 - x0) / 2, hgt / 2, 0.5, 0.6);
-                if (id) ids.push(id);
+        let open = new Map(); // "x0,x1,type" → { z0 } rectangles still growing
+        const emit = (k, rect, z1) => {
+          const [x0, x1, t] = k.split(',').map(Number);
+          const hgt = t === T.OBST ? 1.4 : 24; // trunks, parapets, bollards: chest high
+          const id = this.addStaticBox(g.minX + (x0 + x1) / 2, hgt / 2, g.minZ + (rect.z0 + z1) / 2, (x1 - x0) / 2, hgt / 2, (z1 - rect.z0) / 2, 0.6);
+          if (id) ids.push(id);
+        };
+        for (let iz = bz * BLOCK; iz <= bz * BLOCK + BLOCK; iz++) {
+          const row = new Map();
+          if (iz < bz * BLOCK + BLOCK) {
+            let run = -1, runT = -1;
+            for (let ix = bx * BLOCK; ix <= bx * BLOCK + BLOCK; ix++) {
+              const t = ix < bx * BLOCK + BLOCK ? g.typeI(ix, iz) : -1;
+              const wall = Grid.blocks(t) ? t : -1;
+              if (wall !== runT) {
+                if (runT >= 0) {
+                  const k = run + ',' + ix + ',' + runT;
+                  row.set(k, open.get(k) || { z0: iz });
+                }
+                run = ix; runT = wall;
               }
-              run = ix; runT = wall;
             }
           }
+          for (const [k, rect] of open) if (!row.has(k)) emit(k, rect, iz);
+          open = row;
         }
-        this.blocks.set(key, ids);
+        this.blocks.set(key, { ids, t: this.clock });
       }
     }
   }
 
+  evictStatics() {
+    for (const [key, b] of this.blocks) {
+      if (this.clock - b.t < 4) continue;
+      for (const id of b.ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); Jolt.destroy(id); }
+      this.blocks.delete(key);
+    }
+  }
+
   resetStatics(g) {
-    for (const ids of this.blocks.values()) for (const id of ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); Jolt.destroy(id); }
+    for (const b of this.blocks.values()) for (const id of b.ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); Jolt.destroy(id); }
     this.blocks.clear();
     this.grid = g;
   }
@@ -128,7 +213,7 @@ export class BodyWorld {
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
     for (const v of g.vehicles) {
-      if (v.isBoat || v.removed) continue;
+      if (v.isBoat || v.removed || v.dyn) continue;
       let close = false;
       for (let i = 0; i < near.length; i += 2) {
         if (Math.abs(v.x - near[i]) < 14 && Math.abs(v.z - near[i + 1]) < 14) { close = true; break; }
@@ -149,47 +234,23 @@ export class BodyWorld {
       }
       c.ttl = 90;
     }
-    for (const v of this.cars.keys()) if (v.removed || !g.vehicles.includes(v)) this.dropCar(v);
+    for (const v of this.cars.keys()) if (v.removed || v.dyn || !g.vehicles.includes(v)) this.dropCar(v);
   }
 
   // A car: the body up to the waistline, the cabin above, rounded off by
-  // a sloping bonnet so that what it hits goes up and over.
+  // a sloping bonnet so that what it hits goes up and over. The same shape
+  // serves the cars that follow the game (kinematic, here) and the ones
+  // Jolt drives itself (carDynamics.js).
   carBody(v) {
-    const J = Jolt, d = v.def;
-    const hw = v.halfW, hl = v.halfL, H = d.hgt;
-    const cs = new J.StaticCompoundShapeSettings();
-    const q0 = J.Quat.prototype.sIdentity();
-    // (the Jolt values made here are copied in, then freed)
-    const tmp = [];
-    const V = (x, y, z) => { const v = new J.Vec3(x, y, z); tmp.push(v); return v; };
-    const Q = (x, y, z, w) => { const q = new J.Quat(x, y, z, w); tmp.push(q); return q; };
-    if (d.bike) {
-      cs.AddShape(V(0, 0.55, 0), q0, new J.BoxShapeSettings(V(Math.max(0.2, hw * 0.6), 0.35, hl * 0.9), 0.05), 0);
-    } else if (d.van) {
-      cs.AddShape(V(0, (0.25 + H) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (H - 0.25) / 2, hl), 0.08), 0);
-    } else {
-      const waist = H * 0.55, lo = 0.25;
-      cs.AddShape(V(0, (lo + waist) / 2, 0), q0, new J.BoxShapeSettings(V(hw, (waist - lo) / 2, hl), 0.08), 0);
-      // Cabin behind a raked windscreen: a body on the bonnet slides up it.
-      const cab = (d.cabin ? d.cabin[0] : 0.5) * hl, off = (d.cabin ? d.cabin[1] : 0) * hl;
-      const zf = -off + cab, a = 0.62, L = (H - waist) / Math.sin(a), zt = zf - L * Math.cos(a), zb = -off - cab;
-      if (zt - zb > 0.2) cs.AddShape(V(0, (waist + H) / 2, (zt + zb) / 2), q0, new J.BoxShapeSettings(V(hw * 0.9, (H - waist) / 2, (zt - zb) / 2), 0.08), 0);
-      const qw = Q(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
-      cs.AddShape(V(0, waist + (L / 2) * Math.sin(a) - 0.04, zf - (L / 2) * Math.cos(a)), qw, new J.BoxShapeSettings(V(hw * 0.9, 0.06, L / 2), 0.03), 0);
-      // The bonnet's leading edge, tipped back: legs are swept, the body folds over.
-      const ab = -0.55, qa = Q(Math.sin(ab / 2), 0, 0, Math.cos(ab / 2));
-      cs.AddShape(V(0, waist - 0.12, hl - 0.22), qa, new J.BoxShapeSettings(V(hw * 0.98, 0.14, 0.3), 0.05), 0);
-    }
-    const shape = cs.Create().Get();
-    J.destroy(cs);
+    const J = Jolt;
+    const shape = carShape(v);
     const hh = v.heading / 2;
-    const at = new J.RVec3(v.x, v.y || 0, v.z), rot = Q(0, Math.sin(hh), 0, Math.cos(hh));
-    const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_MOVING);
+    const at = new J.RVec3(v.x, v.y || 0, v.z), rot = new J.Quat(0, Math.sin(hh), 0, Math.cos(hh));
+    const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_KIN);
     s.mFriction = 0.2;
     s.mRestitution = 0.15;
     const body = this.bi.CreateBody(s);
-    J.destroy(s); J.destroy(at);
-    for (const t of tmp) J.destroy(t);
+    J.destroy(s); J.destroy(at); J.destroy(rot);
     if (!body || !J.getPointer(body)) return null;
     const id = body.GetID();
     this.bi.AddBody(id, J.EActivation_Activate);
@@ -216,6 +277,7 @@ export class BodyWorld {
       this.broken = true;
       this.ready = false;
       for (const u of [...this.users]) { u.rag = null; u.asleep = u.posed = true; }
+      if (this.dyn) for (const v of [...this.dyn.cars.keys(), ...this.dyn.props.keys()]) { v.dyn = null; v.q = null; v.y = 0; v.chassis.position.set(0, 0, 0); v.sync(); }
       this.users.clear();
       console.error('Physique désactivée :', e && e.message ? e.message : e);
     }
@@ -226,7 +288,10 @@ export class BodyWorld {
       if (this.wait > 0 && (this.wait -= dt) <= 0) loadJolt().then((J) => { if (J && !this.broken) this.init(J); });
       return;
     }
-    if (!this.users.size) {
+    this.clock += dt;
+    const dyn = this.dyn, pv = this.game.player.vehicle;
+    if ((this.manageT -= dt) <= 0 || (pv && !pv.isBoat && (pv.def.bike ? pv.dyn : !pv.dyn))) { this.manageT = 0.25; dyn.manage(); }
+    if (!this.users.size && !dyn.cars.size && !dyn.props.size) {
       if (this.cars.size) for (const v of [...this.cars.keys()]) this.dropCar(v);
       // Nobody falling: the walls built round the last ones go too (they
       // would pile up over the city otherwise).
@@ -235,15 +300,25 @@ export class BodyWorld {
       return;
     }
     for (const u of this.users) this.ensureStatics(u.x, u.z);
+    for (const v of dyn.cars.keys()) this.ensureStatics(v.x, v.z, 4 + Math.min(25, v.speed * 0.4));
+    if ((this.evictT = (this.evictT || 0) - dt) <= 0) { this.evictT = 1; this.evictStatics(); }
     this.acc = Math.min(this.acc + dt, STEP * 4);
     let n = 0;
     while (this.acc >= STEP) { this.acc -= STEP; n++; }
-    if (!n) return;
+    if (!n) { dyn.apply(this.acc / STEP, this.lastN); return; }
     this.syncCars(STEP * n);
     for (const u of this.users) u.preStep && u.preStep(STEP * n);
+    dyn.weather();
+    dyn.pre(n);
     // Fast cars: more collision passes, so nothing passes through a limb.
     let vmax = 0;
     for (const v of this.cars.keys()) vmax = Math.max(vmax, v.speed || 0);
-    this.jolt.Step(STEP * n, Math.min(8, Math.max(n, Math.ceil((vmax * STEP * n) / 0.12))));
+    if (this.users.size) for (const v of dyn.cars.keys()) vmax = Math.max(vmax, v.speed || 0);
+    // (cars on wheels want two passes a step: the clutch, wheels and tyres
+    // form a stiff system that judders at one)
+    this.jolt.Step(STEP * n, Math.min(8, Math.max(dyn.cars.size ? 2 * n : n, Math.ceil((vmax * STEP * n) / 0.12))));
+    dyn.post(n);
+    this.lastN = n;
+    dyn.apply(this.acc / STEP, n);
   }
 }
