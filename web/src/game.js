@@ -82,6 +82,7 @@ export class Game {
     this.state = 'loading';
     this.paused = false;
     this.pauseReason = null;
+    this.alarms = new Set(); // cars whose alarm is going off
     this.stats = { kills: 0, copKills: 0, cars: 0, carjacks: 0, shots: 0, traboules: 0 };
     this.save = { pralines: [], outfits: [] };
     this.stash = 0; // money in the hideout's safe (kept on death or arrest)
@@ -291,6 +292,25 @@ export class Game {
     }
   }
 
+  // A parked car knocked or shot at: its alarm may go off.
+  startAlarm(v, chance = 1, t = 20) {
+    if (!v.parked || v.def.bike || v.isBoat || v.dead || v.alarmT > 0 || v.noAlarm) return;
+    if (Math.random() > chance) { v.noAlarm = true; return; } // this one has none
+    v.alarmT = t; this.alarms.add(v);
+  }
+
+  // Car alarms: they wail for a while, loudest for the nearest.
+  updateAlarms(dt) {
+    let lvl = 0;
+    for (const v of this.alarms) {
+      v.alarmT -= dt;
+      if (v.alarmT <= 0 || v.removed || v.dead) { v.alarmT = 0; this.alarms.delete(v); continue; }
+      lvl = Math.max(lvl, 1 - Math.min(1, dist(v.x, v.z, this.player.x, this.player.z) / 70));
+    }
+    this.alarmOn = this.alarms.size > 0;
+    this.audio.carAlarm(this.interior ? lvl * 0.2 : lvl, this.time);
+  }
+
   removeVehicle(v) {
     if (v.rest && v.rest.on) { this.gfx.batcher.wake(v.mesh); v.rest.on = false; }
     const i = this.vehicles.indexOf(v);
@@ -308,7 +328,7 @@ export class Game {
     const menu = document.getElementById('pause');
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
-    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); }
+    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
 
@@ -371,6 +391,7 @@ export class Game {
     if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
     if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
+    if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.
@@ -573,6 +594,7 @@ export class Game {
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) this.updateVehicles(dt);
+    if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;
     this.combat.update(dt);

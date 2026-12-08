@@ -170,6 +170,8 @@ export class Player {
     const lat = (this.x - v.x) * rx + (this.z - v.z) * rz, along = (this.x - v.x) * fx + (this.z - v.z) * fz;
     const wps = [], off = v.halfW + 0.45, end = (along >= 0 ? 1 : -1) * (v.halfL + 0.6);
     if (lat * side < 0 && Math.abs(lat) > v.halfW * 0.5) wps.push({ lat: Math.sign(lat) * off, along: end }, { lat: side * off, along: end });
+    // Parked cars are often locked: the window goes, the alarm with it.
+    if (v.doorLock === undefined) v.doorLock = v.parked && !v.playerOwned && Math.random() < 0.4;
     this.boarding = { v, t: 0, phase: 'walk', side, pulled: false, wps };
   }
 
@@ -191,7 +193,11 @@ export class Player {
       // The car drives off (or is pushed away): give up.
       if (v.speed > 5 || d > 12) return cancel();
       if (w && d < 0.35) b.wps.shift();
-      else if (!w && (d < 0.1 || b.t > 4)) { b.phase = 'open'; b.t = 0; g.audio.door(); }
+      else if (!w && (d < 0.1 || b.t > 4)) {
+        b.t = 0;
+        if (v.doorLock && !v.glassBroken) b.phase = 'smash';
+        else { b.phase = 'open'; g.audio.door(); }
+      }
       else {
         const sp = w ? 3.6 : d > 2.2 ? 5.2 : Math.max(2.4, d * 3);
         this.heading = dampAngle(this.heading, Math.atan2(ex, ez), 14, dt);
@@ -201,6 +207,20 @@ export class Player {
       }
     } else {
       this.x = dx; this.z = dz; this.speed = 0;
+    }
+    if (b.phase === 'smash') {
+      // Locked: an elbow through the side window, then the door from inside.
+      this.heading = dampAngle(this.heading, faceCar, 14, dt);
+      h.animate(dt, 0, 'punch', clamp(b.t / 0.5, 0, 1));
+      if (b.t > 0.28 && !b.broke) {
+        b.broke = true;
+        v.crackGlass(); v.doorLock = false;
+        g.audio.glass();
+        g.effects.sparks(new THREE.Vector3(dx - rx * b.side * 0.3, (v.y || 0) + v.def.hgt * 0.75, dz - rz * b.side * 0.3), 0xd8ecff, 12);
+        g.startAlarm(v, 1, 22);
+        g.peds.spectate(v.x, v.z, 30, 2, 5);
+      }
+      if (b.t > 0.7) { b.phase = 'open'; b.t = 0; g.audio.door(); }
     }
     if (b.phase === 'open') {
       // Hand on the handle, the door swings: a driver gets yanked out.

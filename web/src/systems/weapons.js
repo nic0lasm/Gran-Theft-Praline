@@ -152,6 +152,7 @@ export class WeaponSystem {
         const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
         if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
         else if (v.crackGlass && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.5) v.crackGlass();
+        g.startAlarm(v, 0.6);
         if (v.dyn && dir && g.bodies.dyn) {
           const k = Math.min(400, dmg * 6);
           g.bodies.dyn.push(v, dir.x * k, dir.y * k, dir.z * k, hit.point.x, hit.point.y, hit.point.z);

@@ -120,7 +120,7 @@ export class Vehicle {
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren; }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -374,7 +374,7 @@ export class Vehicle {
     // Nothing to redraw for a car left standing (most of them are parked
     // scooters): skip it until it moves, someone gets in or night falls.
     const q = this.q, key = this.x + this.z * 1.3e-3 + this.heading * 7.1 + (this.y || 0) * 3.3 + (q ? q.x + q.z * 2 + q.w * 3 : 0) + (night > 0.15 ? 0.5 : 0);
-    const still = !dyn && !this.driver && !this.siren && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
+    const still = !dyn && !this.driver && !this.siren && !(this.alarmT > 0) && !this.bump && !this.dead && !(this.burnTimer > 0) && Math.abs(vF) < 0.01 &&
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
     if (still && this.restKey === key) return;
@@ -395,7 +395,12 @@ export class Vehicle {
     }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
-    if (this.headMat) {
+    if (this.headMat && this.alarmT > 0 && !this.dead) {
+      // Alarm going off: every lamp flashes.
+      const ph = Math.floor(time * 2.6) % 2;
+      this.headMat.emissiveIntensity = ph ? 2.2 : 0.05;
+      this.tailMat.emissiveIntensity = ph ? 2.0 : 0.05;
+    } else if (this.headMat) {
       this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
     }
