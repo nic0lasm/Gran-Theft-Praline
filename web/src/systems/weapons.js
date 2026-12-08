@@ -433,6 +433,17 @@ export class WeaponSystem {
     target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
     target.hitDmg = finisher ? 40 : w.dmg;
     let dmg = w.dmg * (finisher ? 1.6 : 1) * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6);
+    // Someone squaring up to him and facing the blow may take it on the
+    // forearms (bare fists only): little harm, and he hits back at once.
+    if (w.id === 'fists' && target.fighting && !finisher && !(target.stunT > 0) && !(target.swingT > 0) && away < -0.5 && rand() < 0.3) {
+      target.blockT = 0.4;
+      target.rageCd = Math.min(target.rageCd || 0, 0.3);
+      target.h.flinch(fx, fz, 0.25, 'chest', th);
+      target.damage(dmg * 0.2, 'player', 'assault');
+      g.audio.noiseBurst && g.audio.noiseBurst(0.05, 1800, 0.2);
+      this.combo = 0;
+      return;
+    }
     // Bare fists floor someone on their feet rather than kill them: knocked
     // out for a while (hitting them on the ground can still finish them).
     let ko = false;
@@ -448,7 +459,7 @@ export class WeaponSystem {
       if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.14);
       if (!g.interior) g.peds.spectate(target.x, target.z, 24, 3, 3, true);
     }
-    if (!target.dead) target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65;
+    if (!target.dead) { target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65; target.swingT = 0; }
     if (!target.fly && !target.rag && ((w.knock && (target.dead || Math.random() < w.knock)) || (finisher && !target.dead))) {
       // A bat blow, or the last punch of a combo, knocks people over
       // (they get up again if alive).
