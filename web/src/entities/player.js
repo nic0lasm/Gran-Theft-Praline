@@ -87,6 +87,7 @@ export class Player {
   }
 
   hurt(amount) {
+    if (this.sit) this.stopSit();
     if (this.dead || this.game.god) return;
     if (this.armor > 0) {
       const a = Math.min(this.armor, amount * 0.7);
@@ -441,6 +442,56 @@ export class Player {
     if (!g.hud.helpLocked) g.hud.help('E : lâcher le corps');
     this.h.gun.visible = false;
     this.h.animate(dt, this.speed, this.speed > 0.2 ? 'drag' : 'dragIdle');
+    this.h.root.position.set(this.x, this.y || 0, this.z);
+    leanPose(this.h.root, this.heading, null);
+  }
+
+  // A free place on a bench or a café chair within reach (world.benches,
+  // the same seats the passers-by take).
+  benchNear() {
+    const list = this.game.world.benches || [];
+    let best = null, bd = 1.6;
+    for (const b of list) {
+      if (b.closed || Math.abs(b.x - this.x) > 3 || Math.abs(b.z - this.z) > 3) continue;
+      for (let slot = 0; slot < (b.slots ? b.slots.length : 2); slot++) {
+        if (b.seats && b.seats[slot]) continue;
+        const s = seatOf(b, slot);
+        const d = dist(s.x, s.z, this.x, this.z);
+        if (d < bd) { bd = d; best = { b, slot, ...s }; }
+      }
+    }
+    return best;
+  }
+
+  // Sitting down: on the seat facing out; resting there brings the
+  // breath (and some health) back. E or a move gets up.
+  startSit(s) {
+    if (!s.b.seats) s.b.seats = s.b.slots ? s.b.slots.map(() => null) : [null, null];
+    s.b.seats[s.slot] = this;
+    this.sit = s;
+    this.speed = 0; this.vx = this.vz = 0;
+    this.x = s.x; this.z = s.z; this.heading = s.h;
+  }
+
+  stopSit() {
+    const s = this.sit;
+    if (!s) return;
+    if (s.b.seats && s.b.seats[s.slot] === this) s.b.seats[s.slot] = null;
+    this.sit = null;
+    if (!this.game.grid.blocked(s.ax, s.az)) { this.x = s.ax; this.z = s.az; }
+  }
+
+  updateSit(dt) {
+    const g = this.game, input = g.input, s = this.sit;
+    const ax = input.axis();
+    if (input.hit('KeyE') || Math.hypot(ax.x, ax.y) > 0.3 || input.aiming() || this.rag || this.vehicle || s.b.closed || this.dead) { this.stopSit(); return; }
+    this.x = s.x; this.z = s.z; this.speed = 0; this.vx = this.vz = 0;
+    this.heading = dampAngle(this.heading, s.h, 10, dt);
+    // (a rest on a bench: the health comes back, up to three quarters)
+    if (this.health < 75 && this.sinceHurt > 2) this.health = Math.min(75, this.health + 2.5 * dt);
+    if (!g.hud.helpLocked) g.hud.help('E : se lever');
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0, 'sit');
     this.h.root.position.set(this.x, this.y || 0, this.z);
     leanPose(this.h.root, this.heading, null);
   }
@@ -1074,6 +1125,7 @@ export class Player {
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
+    if (this.sit) { this.updateSit(dt); return; }
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1214,7 +1266,9 @@ export class Player {
     if ((this.bodyScan = (this.bodyScan || 0) - dt) <= 0) {
       this.bodyScan = 0.25;
       this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
+      this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
     }
+    const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
@@ -1232,6 +1286,9 @@ export class Player {
       this.useTraboule(tr.t, tr.fromA);
     } else if (input.hit('KeyE') && body) {
       this.startDrag(body);
+      return;
+    } else if (input.hit('KeyE') && bench) {
+      this.startSit(bench);
       return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
@@ -1251,6 +1308,7 @@ export class Player {
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
+    else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
@@ -1274,6 +1332,16 @@ export class Player {
     this.h.root.position.set(this.x, this.y, this.z);
     leanPose(this.h.root, this.heading, this.lean);
   }
+}
+
+// Where one sits on a bench (two places, 0.45 m either side of its middle)
+// or a café chair (its slot), and the spot beside it to get up to: as
+// peds.findBench does for the passers-by.
+function seatOf(b, slot) {
+  if (b.slots) { const q = b.slots[slot]; return { x: q.x, z: q.z, h: q.h, ax: q.ax, az: q.az }; }
+  const ry = b.ry || 0, ox = slot ? 0.45 : -0.45;
+  const x = b.x + ox * Math.cos(ry) - 0.02 * Math.sin(ry), z = b.z - ox * Math.sin(ry) - 0.02 * Math.cos(ry);
+  return { x, z, h: ry, ax: x + Math.sin(ry) * 0.7, az: z + Math.cos(ry) * 0.7 };
 }
 
 const _eye = new THREE.Vector3();
