@@ -536,6 +536,34 @@ export class Humanoid {
     this.helmetOn = on;
   }
 
+  // Guns carried on the body, not in the hand: a long gun slung across the
+  // back ('long' | 'sniper' | null) and a pistol in a holster on the right
+  // hip (true/false). Shared geometries; the avatar moves them onto its own
+  // bones (AvatarRig.hold).
+  setSlung(long, side) {
+    if (long && !this.slung) {
+      const m = new THREE.Mesh(gunGeo('long'), BODY_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      this.slung = m;
+      this.torso.add(m);
+      m.position.set(0, 0.3, -0.13); m.rotation.set(Math.PI, 0, 0.62);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (side && !this.holster) {
+      const m = new THREE.Mesh(holsterGeo(), BODY_MAT);
+      m.castShadow = true; m.userData.shared = true;
+      this.holster = m;
+      this.hips.add(m);
+      m.position.set(0.19, -0.02, -0.02);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.slung) {
+      this.slung.visible = !!long;
+      if (long && this.slungKind !== long) { this.slung.geometry = gunGeo(long); this.slungKind = long; }
+    }
+    if (this.holster) this.holster.visible = !!side;
+  }
+
   showBody(on) {
     for (const m of this.procMeshes) m.visible = on;
   }
@@ -1136,6 +1164,22 @@ function gunGeo(kind) {
     GUN_GEOS[kind] = GUN_GEO;
   }
   return GUN_GEOS[kind];
+}
+
+// A leather hip holster, the pistol's grip and the back of its slide
+// standing out of it (barrel down, slide forwards, grip to the back).
+let HOLSTER_GEO = null;
+function holsterGeo() {
+  if (!HOLSTER_GEO) {
+    const B = BASE;
+    HOLSTER_GEO = mergeParts([
+      part(B.box, 0x24170f, 0, -0.1, 0.035, 0.044, 0.17, 0.062),
+      part(B.box, 0x1c120c, 0, 0.0, 0.0, 0.05, 0.045, 0.03),
+      part(B.box, 0x232323, 0, 0.02, 0.04, 0.03, 0.05, 0.046),
+      part(B.box, 0x1a1a1a, 0, 0.03, -0.015, 0.028, 0.045, 0.08, -0.35, 0, 0),
+    ]);
+  }
+  return HOLSTER_GEO;
 }
 
 let GUN_GEO = null;

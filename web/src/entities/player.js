@@ -446,6 +446,17 @@ export class Player {
     leanPose(this.h.root, this.heading, null);
   }
 
+  // What he owns and does not hold shows on him: the best long gun slung
+  // across the back, the pistol in its holster (hidden in a car's seat).
+  slungGear() {
+    const v = this.vehicle;
+    if (v && !v.def.bike) { this.h.setSlung(null, false); return; }
+    const held = this.h.gun.visible ? this.weapon : null;
+    let long = null;
+    for (const id of ['sniper', 'rifle', 'shotgun']) if (id !== held && this.ammo[id]) { long = id === 'sniper' ? 'sniper' : 'long'; break; }
+    this.h.setSlung(long, held !== 'pistol' && !!this.ammo.pistol);
+  }
+
   // A free place on a bench or a café chair within reach (world.benches,
   // the same seats the passers-by take).
   benchNear() {
@@ -833,6 +844,7 @@ export class Player {
     if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // (off the bike and back on his feet: the helmet comes off)
     if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
+    this.slungGear();
     // Left alone for a while, the body recovers, up to half its health.
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);
