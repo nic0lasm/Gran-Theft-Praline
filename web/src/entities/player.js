@@ -1182,7 +1182,10 @@ export class CameraRig {
     h.head.getWorldPosition(e);
     // (eyes in front of the head bone; in a car, the head held steadier)
     const hf = v ? Math.sin(v.heading) : fx, hz = v ? Math.cos(v.heading) : fz;
-    e.x += hf * 0.13; e.z += hz * 0.13; e.y += 0.07;
+    // (in a car a little higher and further back: the bonnet in view over
+    // the wheel, as a driver sits up to see the road)
+    const ef = 0.13;
+    e.x += hf * ef; e.z += hz * ef; e.y += v ? 0.11 : 0.07;
     if (!this.eye) this.eye = e.clone();
     else {
       const k = Math.min(1, dt * (v ? 30 : 22));

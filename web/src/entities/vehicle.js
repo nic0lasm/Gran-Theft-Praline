@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
+const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
@@ -103,6 +104,7 @@ export class Vehicle {
     this.frontWheels = m.frontWheels;
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
+    this.steerWheel = m.steerWheel || null;
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
@@ -391,12 +393,51 @@ export class Vehicle {
     r.visible = true;
     r.position.set(s.x, s.y - 0.5 * r.scale.y, s.z);
     r.rotation.set(0, 0, 0);
-    h.steer = idx === 0 ? this.steerAngle : 0;
+    h.steer = idx === 0 ? (this.steerK ?? this.steerAngle) : 0;
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
+    h.grip = null;
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
+    if (idx === 0 && this.steerWheel && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
+  }
+
+  // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and
+  // forearm to the grip 0.3 of the rig), carried round as it turns up to
+  // about a quarter turn, then sliding on the rim.
+  gripWheel(h) {
+    const w = this.steerWheel, pv = w.parent;
+    _gm.identity();
+    for (let o = h.hips; o && o !== this.chassis; o = o.parent) { o.updateMatrix(); _gm.premultiply(o.matrix); }
+    _gi.copy(_gm).invert(); // chassis → hips
+    pv.updateMatrix();
+    const th = clamp(w.rotation.z, -1.1, 1.1), R = 0.165, L1 = 0.28, L2 = 0.3;
+    // (world points too, for the realistic avatar's own arms: avatar.js hands())
+    pv.updateWorldMatrix(true, false);
+    const grip = h.grip || (h.gripPts = h.gripPts || [new THREE.Vector3(), new THREE.Vector3()]);
+    h.grip = grip;
+    let gi = 0;
+    for (const [arm, elbow] of [[h.armL, h.elbowL], [h.armR, h.elbowR]]) {
+      const sgn = Math.sign(arm.position.x) || 1;
+      const phi = (sgn > 0 ? 0.55 : Math.PI - 0.55) + th;
+      // (the wrist short of the rim towards the shoulder: the palm on it)
+      const gp = grip[gi++].set(R * Math.cos(phi), R * Math.sin(phi), -0.03).applyMatrix4(pv.matrixWorld);
+      arm.updateWorldMatrix(true, false);
+      _gs.setFromMatrixPosition(arm.matrixWorld);
+      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075);
+      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      const dx = _gv.x - arm.position.x, dy = _gv.y - arm.position.y, dz = _gv.z - arm.position.z;
+      const D = clamp(Math.hypot(dx, dy, dz), 0.12, L1 + L2 - 0.002);
+      const bend = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1));
+      const a = -L1 - L2 * Math.cos(bend), b = L2 * Math.sin(bend);
+      const rz = Math.asin(clamp(-dx / a, -1, 1));
+      const y1 = Math.cos(rz) * a;
+      const rx = Math.atan2(dz, dy) - Math.atan2(b, y1);
+      arm.rotation.set(rx, 0, rz);
+      elbow.rotation.set(-bend, 0, 0);
+    }
+    h.touch();
   }
 
   // On a bicycle: the feet on the pedals (two-bone leg in the side plane,
@@ -453,6 +494,13 @@ export class Vehicle {
     } else {
       for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
       for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    }
+    // The steering wheel: about five times the road wheels' angle (dyn cars
+    // read their own steer, as the wheels above).
+    if (this.steerWheel) {
+      const st = dyn && dyn.wheels[0] ? dyn.wheels[0].steer : this.steerAngle;
+      this.steerWheel.rotation.z = -st * 5.2;
+      this.steerK = st;
     }
     if (this.crank && dt > 0) {
       // Pedalling (about 5 m a turn of the cranks) while the rider pushes,

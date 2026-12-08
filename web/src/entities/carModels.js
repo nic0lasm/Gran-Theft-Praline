@@ -247,6 +247,7 @@ const BODIES = new Map();
 function share(geo) { geo.userData.shared = true; return geo; }
 
 function buildBody(def) {
+  let steerAt = null; // where the steering wheel goes (its own mesh: it turns)
   const L = def.len, W = def.wid, H = def.hgt;
   const paint = [], glass = [], dark = [], trim = [], chrome = [], grille = [];
   const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
@@ -503,8 +504,9 @@ function buildBody(def) {
     dark.push(boxAt(0.26, 0.42, 0.22, 0, belt - 0.26, zd - 0.56));
     trim.push(boxAt(0.2, 0.12, 0.01, 0, belt + 0.02, zd - 0.51, -0.25));
     dark.push(boxAt(0.22, 0.2, 0.8, 0, fy + 0.15, fz + 0.05));
-    dark.push(placed(new THREE.TorusGeometry(0.17, 0.022, 6, 18), sx, belt + 0.08, zd - 0.58, 0.41, 0, 0));
-    dark.push(boxAt(0.05, 0.05, 0.22, sx, belt + 0.05, zd - 0.48, 0.4));
+    // (just out of the dashboard, its top over the instrument hood's edge)
+    steerAt = { x: sx, y: belt + 0.03, z: zd - 0.56, tilt: 0.45 };
+    dark.push(boxAt(0.05, 0.05, 0.22, sx, belt + 0.0, zd - 0.46, 0.45));
     dark.push(boxAt(0.2, 0.06, 0.025, 0, H - 0.14, cab.rf - 0.06));
     const chair = (x, z, w, rake, rest) => {
       cabin.push(boxAt(w, 0.14, 0.5, x, hip - 0.04, z + 0.02));
@@ -513,7 +515,7 @@ function buildBody(def) {
       for (const hx of rest) cabin.push(rbox(0.25, 0.17, 0.11, 0.05, hx, hip + 0.7, z - 0.34, -rake));
     };
     for (const s of [1, -1]) chair(s * sx, fz, 0.5, 0.17, [s * sx]);
-    seats = [{ x: sx, y: hip, z: fz }, { x: -sx, y: hip, z: fz }];
+    seats = [{ x: sx, y: hip, z: fz - 0.08 }, { x: -sx, y: hip, z: fz }]; // (the driver sat back from the wheel)
     // Rear bench where the roof leaves head room (not in a coupé).
     const rz = Math.max(fz - 0.92, zB + 0.62);
     let shelf = fz - 0.42;
@@ -537,7 +539,7 @@ function buildBody(def) {
   const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
   if (!lampUV) for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
   return {
-    R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV,
+    R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV, steerAt,
     glass: merge(glass), paint: merge(paint, def.bus ? 0.5 : 0.28), dark: merge(dark), trim: merge(trim), chrome: merge(chrome),
     red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
     head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)),
@@ -612,6 +614,19 @@ export function buildCar(def, paintMat, opts = {}) {
       chassis.add(pivot);
       wipers.push(arm);
     }
+  }
+
+  // The steering wheel, on a pivot tilted like the column: it turns with
+  // the front wheels (its spokes show it).
+  let steerWheel = null;
+  if (B.steerAt) {
+    const s = B.steerAt, pivot = new THREE.Group();
+    pivot.position.set(s.x, s.y, s.z);
+    pivot.rotation.x = s.tilt;
+    steerWheel = new THREE.Mesh(steerGeo(), CAR_MAT.dark);
+    steerWheel.castShadow = false;
+    pivot.add(steerWheel);
+    chassis.add(pivot);
   }
 
   // Headlights at night: a pool of light on the road (on the body group,
@@ -757,7 +772,21 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, lamps, glassMesh, headMesh: head, cab };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, headMesh: head, cab };
+}
+
+// A three-spoke steering wheel in its own plane (x y), the hub at the origin.
+let STEER_GEO = null;
+function steerGeo() {
+  if (STEER_GEO) return STEER_GEO;
+  const parts = [placed(new THREE.TorusGeometry(0.17, 0.022, 6, 18), 0, 0, 0), placed(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), 0, 0, 0, Math.PI / 2)];
+  for (const a of [Math.PI / 2, -Math.PI / 6, Math.PI + Math.PI / 6]) {
+    // (spokes from the hub to the rim: down, and out to either side)
+    const c = Math.cos(-a), s = Math.sin(-a);
+    parts.push(placed(UNIT_BOX, c * 0.09, s * 0.09, 0, 0, 0, -a, 0.13, 0.03, 0.015));
+  }
+  STEER_GEO = share(mergeGeometries(parts));
+  return STEER_GEO;
 }
 
 const WIPER_GEO = new Map();

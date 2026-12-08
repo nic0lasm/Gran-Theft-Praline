@@ -681,7 +681,17 @@ export class Humanoid {
       this.torso.rotation.z = clamp(-(this.latG || 0) * 0.016, -0.16, 0.16);
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
-      al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
+      // Hands at ten to two on the rim, carried round as the wheel turns
+      // (it turns ~5× the road wheels; + is left, anticlockwise to the driver).
+      {
+        const th = clamp(st * 5.2, -1.1, 1.1), R = 0.17, k = 1 / 0.55;
+        const dL = 2.7, dR = 0.44; // rim angles from the driver's right, anticlockwise
+        const uL = R * (Math.cos(dL + th) - Math.cos(dL)), vL = R * (Math.sin(dL + th) - Math.sin(dL));
+        const uR = R * (Math.cos(dR + th) - Math.cos(dR)), vR = R * (Math.sin(dR + th) - Math.sin(dR));
+        al = -1.05 - vL * k; alz = -0.18 + uL * k;
+        ar = -1.05 - vR * k; arz = 0.18 + uR * k;
+        el = er = -0.55;
+      }
       this.head.rotation.y = st * 0.4;
       const rv = this.revK || 0;
       if (rv > 0.01) {
