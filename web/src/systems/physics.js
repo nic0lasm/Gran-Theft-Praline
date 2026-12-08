@@ -11,7 +11,11 @@ import wasmUrl from 'jolt-physics/jolt-physics.wasm.wasm?url';
 import { Grid, T } from '../world/grid.js';
 import { CarDynamics } from './carDynamics.js';
 
-export const L_STATIC = 0, L_MOVING = 1;
+// Layers: the city; bodies (ragdolls, knocked props); cars in the vehicle
+// simulation; cars the arcade model moves (kinematic). The last two never
+// meet in the engine: collideVehicles settles them, so a simulated car is
+// not stopped dead by a scooter it cannot push.
+export const L_STATIC = 0, L_MOVING = 1, L_CAR = 2, L_KIN = 3;
 const BLOCK = 8; // grid cells per static block side
 const STEP = 1 / 60;
 
@@ -97,15 +101,21 @@ export class BodyWorld {
     settings.mMaxBodies = 8192;
     settings.mMaxBodyPairs = 16384;
     settings.mMaxContactConstraints = 8192;
-    const objectFilter = new J.ObjectLayerPairFilterTable(2);
+    const objectFilter = new J.ObjectLayerPairFilterTable(4);
     objectFilter.EnableCollision(L_STATIC, L_MOVING);
+    objectFilter.EnableCollision(L_STATIC, L_CAR);
     objectFilter.EnableCollision(L_MOVING, L_MOVING);
-    const bp = new J.BroadPhaseLayerInterfaceTable(2, 2);
+    objectFilter.EnableCollision(L_MOVING, L_CAR);
+    objectFilter.EnableCollision(L_MOVING, L_KIN);
+    objectFilter.EnableCollision(L_CAR, L_CAR);
+    const bp = new J.BroadPhaseLayerInterfaceTable(4, 2);
     bp.MapObjectToBroadPhaseLayer(L_STATIC, new J.BroadPhaseLayer(0));
     bp.MapObjectToBroadPhaseLayer(L_MOVING, new J.BroadPhaseLayer(1));
+    bp.MapObjectToBroadPhaseLayer(L_CAR, new J.BroadPhaseLayer(1));
+    bp.MapObjectToBroadPhaseLayer(L_KIN, new J.BroadPhaseLayer(1));
     settings.mObjectLayerPairFilter = objectFilter;
     settings.mBroadPhaseLayerInterface = bp;
-    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 2);
+    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 4);
     this.jolt = new J.JoltInterface(settings);
     J.destroy(settings);
     this.system = this.jolt.GetPhysicsSystem();
@@ -236,7 +246,7 @@ export class BodyWorld {
     const shape = carShape(v);
     const hh = v.heading / 2;
     const at = new J.RVec3(v.x, v.y || 0, v.z), rot = new J.Quat(0, Math.sin(hh), 0, Math.cos(hh));
-    const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_MOVING);
+    const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_KIN);
     s.mFriction = 0.2;
     s.mRestitution = 0.15;
     const body = this.bi.CreateBody(s);

@@ -342,7 +342,10 @@ export class Player {
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space') };
+    const pvx = v.vx, pvz = v.vz;
     const impact = v.physics(dt, controls, g.grid);
+    // A scooter that hits something hard: the rider goes over the bars.
+    if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
     if (impact > 4) {
       v.damage((impact - 4) * 30);
       g.audio.crash(impact);
@@ -370,6 +373,28 @@ export class Player {
       v.seat(this.h, 0, dt);
       this.h.gun.visible = false;
     }
+  }
+
+  // Thrown off a two-wheeler: out of the seat and through the air, still
+  // carrying the speed it had; the machine slides on without him.
+  throwOff(v, vx, vz, k) {
+    const g = this.game;
+    const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
+    this.exitVehicle(true);
+    const x = v.x + hx * 0.5, z = v.z + hz * 0.5;
+    if (!g.grid.blocked(x, z)) { this.x = x; this.z = z; }
+    else if (!g.grid.blocked(v.x, v.z)) { this.x = v.x; this.z = v.z; }
+    this.heading = v.heading;
+    this.h.root.position.set(this.x, (this.y || 0) + 0.35, this.z);
+    this.h.root.updateMatrixWorld(true);
+    const up = 1.6 + Math.min(3.5, k * 0.2);
+    this.knockDown({ x: vx * 0.8, y: up, z: vz * 0.8 }, 3 + Math.min(6, k * 0.3));
+    this.hurt(Math.min(45, (k - 5) * 3.5));
+    g.audio.crash(k);
+    g.cam.shake = Math.min(0.6, k * 0.04);
+    v.vx *= 0.35; v.vz *= 0.35;
+    v.throttle = 0;
+    v.knock = Math.random() < 0.5 ? -1 : 1;
   }
 
   // Change clothes (fitting room, staff uniform): rebuild the body.
