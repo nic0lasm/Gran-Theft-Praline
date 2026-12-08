@@ -523,7 +523,7 @@ export class Humanoid {
     this.kneeR.rotation.x = amp ? 0.08 + Math.max(0, c) * amp * kf : 0.03;
     this.legL.rotation.z = this.legR.rotation.z = 0;
     this.hips.position.y = 0.95 + Math.abs(c) * amp * 0.05 - (amp ? 0.02 : 0);
-    this.hips.rotation.x = run ? 0.14 : 0;
+    this.hips.rotation.x = run ? 0.14 : 0; this.hips.rotation.z = 0;
     this.hips.rotation.y = s * amp * 0.12;
     this.torso.rotation.y = -s * amp * 0.1;
     this.head.rotation.y = s * amp * 0.06;
@@ -700,6 +700,17 @@ export class Humanoid {
       ar = -0.95; arz = -0.05; er = -1.15;
       al = -0.85; alz = 0.5; el = -1.35;
       this.head.rotation.x = -0.1;
+    } else if (state === 'vault') {
+      // Over an obstacle: the left hand on it, the legs swung across together,
+      // the body tipped sideways (punchT = progress).
+      const k = Math.sin(Math.PI * Math.min(1, punchT || 0));
+      this.hips.rotation.z = 0.5 * k; this.torso.rotation.z = -0.25 * k;
+      this.hips.rotation.x = 0.1; this.torso.rotation.x = 0.35 * k;
+      this.legL.rotation.x = this.legR.rotation.x = -1.25 * k - 0.1;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 0.5 + 0.6 * k;
+      this.legL.rotation.z = this.legR.rotation.z = -0.25 * k;
+      al = -0.4; alz = 0.15 + 0.5 * k; el = -0.05;
+      ar = -0.9; arz = -0.9 * k - 0.1; er = -0.3;
     } else if (state === 'kneel') {
       // On one knee by someone lying there, hands on the chest, pressing.
       const pump = Math.max(0, Math.sin(performance.now() * 0.011)) * 0.14;
