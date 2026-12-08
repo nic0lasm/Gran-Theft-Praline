@@ -613,7 +613,9 @@ export class Humanoid {
       // Seated at the wheel: legs forward, hands on the rim, turning with it.
       const st = this.steer || 0;
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
-      this.torso.rotation.x = -0.12;
+      // Thrown forward under braking, back when it pulls, out of the turn.
+      this.torso.rotation.x = -0.12 - clamp((this.lonG || 0) * 0.008, -0.12, 0.14);
+      this.torso.rotation.z = clamp(-(this.latG || 0) * 0.016, -0.16, 0.16);
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;

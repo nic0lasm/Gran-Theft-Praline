@@ -141,6 +141,25 @@ export class Audio {
     this.sirenOsc.frequency.setTargetAtTime(Math.floor(time / 0.6) % 2 ? 435 : 580, t, 0.01);
   }
 
+  // A car alarm (0..1): whoops up, then a fast warble, in 4 s cycles.
+  carAlarm(level, time) {
+    if (!this.ctx) return;
+    if (!this.alarmOsc) {
+      if (!level) return;
+      const o = this.ctx.createOscillator(); o.type = 'square';
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
+      this.alarmGain = this.ctx.createGain(); this.alarmGain.gain.value = 0;
+      o.connect(f).connect(this.alarmGain).connect(this.master);
+      o.start();
+      this.alarmOsc = o;
+    }
+    const t = this.ctx.currentTime, c = time % 4;
+    this.alarmGain.gain.setTargetAtTime(level * 0.05, t, 0.08);
+    this.alarmOsc.frequency.setTargetAtTime(c < 2 ? 650 + ((c % 0.5) / 0.5) * 750 : Math.floor(time * 8) % 2 ? 1250 : 900, t, 0.01);
+  }
+
+  glass() { this.noiseBurst(0.35, 3800, 0.35, 0.6, 'highpass'); this.noiseBurst(0.12, 900, 0.25); }
+
   noiseBurst(dur, freq, vol, q = 0.8, type = 'lowpass') {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

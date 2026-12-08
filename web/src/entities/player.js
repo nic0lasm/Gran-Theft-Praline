@@ -10,6 +10,9 @@ import { clamp, dampAngle, wrapAngle, dist, lerp } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
+import { rageBrain } from '../systems/roadRage.js';
+
+const _seat = new THREE.Vector3();
 
 export class Player {
   constructor(game, x, z) {
@@ -151,6 +154,133 @@ export class Player {
     return best;
   }
 
+  // F next to a car, as in GTA: walk to the door, open it, pull the driver
+  // out if there is one, slide into the seat. enterVehicle() stays the
+  // instant version (missions, tests).
+  boardVehicle(v) {
+    const g = this.game;
+    if (this.boarding) return;
+    if (v.locked || v.dead || v.isBoat || v.def.bike || (v.def.armored && !v.dead) || !v.seats || !v.seats.length) { this.enterVehicle(v); return; }
+    if (g.cover.active) g.cover.leave();
+    // The driver's door (left) unless a wall stands there.
+    const a = v.doorPoint(1), b = v.doorPoint(-1);
+    const side = g.grid.blocked(a.x, a.z) && !g.grid.blocked(b.x, b.z) ? -1 : 1;
+    // On the other side of the car: round the nearer bumper, not through it.
+    const rx = Math.cos(v.heading), rz = -Math.sin(v.heading), fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    const lat = (this.x - v.x) * rx + (this.z - v.z) * rz, along = (this.x - v.x) * fx + (this.z - v.z) * fz;
+    const wps = [], off = v.halfW + 0.45, end = (along >= 0 ? 1 : -1) * (v.halfL + 0.6);
+    if (lat * side < 0 && Math.abs(lat) > v.halfW * 0.5) wps.push({ lat: Math.sign(lat) * off, along: end }, { lat: side * off, along: end });
+    // Parked cars are often locked: the window goes, the alarm with it.
+    if (v.doorLock === undefined) v.doorLock = v.parked && !v.playerOwned && Math.random() < 0.4;
+    this.boarding = { v, t: 0, phase: 'walk', side, pulled: false, wps };
+  }
+
+  updateBoarding(dt) {
+    const g = this.game, input = g.input, b = this.boarding, v = b.v, h = this.h;
+    b.t += dt;
+    g.audio.engine(false, 0, 0);
+    this.vx = this.vz = 0;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
+    const s = v.seats[0], off = v.halfW + 0.38, fw = s.z;
+    const dx = v.x + rx * off * b.side + fx * fw, dz = v.z + rz * off * b.side + fz * fw;
+    const faceCar = Math.atan2(-rx * b.side, -rz * b.side);
+    const cancel = () => { this.boarding = null; h.root.position.set(this.x, 0, this.z); leanPose(h.root, this.heading, null); return false; };
+    if (v.dead || (input.hit('KeyF') && b.t > 0.15) || (input.aiming() && b.phase === 'walk')) return cancel();
+    if (b.phase === 'walk') {
+      const w = b.wps[0];
+      const tx = w ? v.x + rx * w.lat + fx * w.along : dx, tz = w ? v.z + rz * w.lat + fz * w.along : dz;
+      const ex = tx - this.x, ez = tz - this.z, d = Math.hypot(ex, ez);
+      // The car drives off (or is pushed away): give up.
+      if (v.speed > 5 || d > 12) return cancel();
+      if (w && d < 0.35) b.wps.shift();
+      else if (!w && (d < 0.1 || b.t > 4)) {
+        b.t = 0;
+        if (v.doorLock && !v.glassBroken) b.phase = 'smash';
+        else { b.phase = 'open'; g.audio.door(); }
+      }
+      else {
+        const sp = w ? 3.6 : d > 2.2 ? 5.2 : Math.max(2.4, d * 3);
+        this.heading = dampAngle(this.heading, Math.atan2(ex, ez), 14, dt);
+        const st = Math.min(d, sp * dt);
+        this.x += ex / d * st; this.z += ez / d * st; this.speed = sp;
+        h.animate(dt, sp, sp > 4.5 ? 'run' : 'walk');
+      }
+    } else {
+      this.x = dx; this.z = dz; this.speed = 0;
+    }
+    if (b.phase === 'smash') {
+      // Locked: an elbow through the side window, then the door from inside.
+      this.heading = dampAngle(this.heading, faceCar, 14, dt);
+      h.animate(dt, 0, 'punch', clamp(b.t / 0.5, 0, 1));
+      if (b.t > 0.28 && !b.broke) {
+        b.broke = true;
+        v.crackGlass(); v.doorLock = false;
+        g.audio.glass();
+        g.effects.sparks(new THREE.Vector3(dx - rx * b.side * 0.3, (v.y || 0) + v.def.hgt * 0.75, dz - rz * b.side * 0.3), 0xd8ecff, 12);
+        g.startAlarm(v, 1, 22);
+        g.peds.spectate(v.x, v.z, 30, 2, 5);
+      }
+      if (b.t > 0.7) { b.phase = 'open'; b.t = 0; g.audio.door(); }
+    }
+    if (b.phase === 'open') {
+      // Hand on the handle, the door swings: a driver gets yanked out.
+      this.heading = dampAngle(this.heading, faceCar, 14, dt);
+      h.animate(dt, 0, 'idle');
+      if (b.t > 0.3) { b.phase = v.driver && v.driver !== 'player' ? 'pull' : 'in'; b.t = 0; }
+    }
+    if (b.phase === 'pull') {
+      this.heading = dampAngle(this.heading, faceCar, 14, dt);
+      h.animate(dt, 0, 'punch', clamp(b.t / 0.55, 0, 1));
+      if (b.t > 0.22 && !b.pulled) { b.pulled = true; this.pullDriver(v, b.side); }
+      if (b.t > 0.6) { b.phase = 'in'; b.t = 0; }
+    }
+    if (b.phase === 'in') {
+      // Duck in and sit: from the door to the seat, turning to face the road.
+      const k = clamp(b.t / 0.45, 0, 1), e = k * k * (3 - 2 * k);
+      v.chassis.updateWorldMatrix(true, false);
+      v.chassis.localToWorld(_seat.set(s.x, s.y - 0.5 * h.root.scale.y, s.z));
+      if (h.root.parent !== g.scene) g.scene.add(h.root);
+      h.root.position.set(lerp(dx, _seat.x, e), lerp(0, _seat.y, e), lerp(dz, _seat.z, e));
+      h.root.rotation.set(0, lerp(faceCar, faceCar + wrapAngle(v.heading - faceCar), e), 0);
+      h.steer = 0; h.latG = h.lonG = 0; h.driveAim = null;
+      h.animate(dt, 0, e > 0.35 ? 'drive' : 'idle');
+      if (k >= 1) {
+        this.boarding = null;
+        this.enterVehicle(v);
+        if (v.ai) v.ai = null;
+        return true;
+      }
+      return true;
+    }
+    h.root.position.set(this.x, 0, this.z);
+    leanPose(h.root, this.heading, null);
+    return true;
+  }
+
+  // Carjacking: the driver is dragged out by the collar and thrown down.
+  pullDriver(v, side) {
+    const g = this.game, d = v.driver;
+    const rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
+    v.driver = null; v.ai = null;
+    d.inVehicle = null;
+    const p = v.doorPoint(side);
+    d.x = p.x - rx * side * 0.35; d.z = p.z - rz * side * 0.35;
+    d.heading = Math.atan2(-rx * side, -rz * side);
+    d.sync();
+    d.fly = { vx: rx * side * 2.6 - Math.sin(v.heading) * 0.6, vz: rz * side * 2.6 - Math.cos(v.heading) * 0.6, vy: 0.5, spin: 2.5 };
+    if (d.cop) { d.state = 'chase'; g.police.cops.push(d); }
+    else if (!v.mission && !d.persistent && Math.random() < 0.3) {
+      d.brain = rageBrain; d.rageT = 0; d.rageCd = 1.2;
+      if (g.speech) g.speech.say(d, 'rage', { cd: 3, force: true });
+    } else {
+      d.state = 'flee'; d.threat = { x: this.x, z: this.z }; d.timer = 12;
+      if (g.speech) g.speech.say(d, 'jacked', { cd: 3, force: true });
+    }
+    g.police.crime(v.police ? 3 : 1, this.x, this.z, 'carjack');
+    g.stats.carjacks++;
+    g.audio.punch();
+  }
+
   enterVehicle(v) {
     const g = this.game;
     if (g.cover.active) g.cover.leave();
@@ -191,8 +321,12 @@ export class Player {
     const v = this.vehicle;
     if (!v) return;
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
-    if (!force && v.speed > 9) return;
     const g = this.game;
+    // Out of a moving car: a dive out of the door and a tumble on the
+    // road, the car rolling on without anyone.
+    const bail = !force && !v.def.bike && v.speed > 3.5;
+    const seated = !force && !bail && !v.def.bike && v.seats && v.seats.length && this.h.root.parent === v.chassis;
+    if (seated) this.h.root.getWorldPosition(_seat);
     for (const side of [1, -1]) {
       const p = v.doorPoint(side);
       if (!g.grid.blocked(p.x, p.z) || side === -1) {
@@ -210,9 +344,37 @@ export class Player {
     this.driveAim = null; this.h.driveAim = null;
     g.scene.add(this.h.root);
     this.h.root.rotation.set(0, this.heading, 0);
+    this.h.root.position.set(this.x, 0, this.z);
     this.h.root.visible = true;
     g.audio.door();
     g.events.emit('exitVehicle', v);
+    if (bail) {
+      const side = (this.x - v.x) * Math.cos(v.heading) - (this.z - v.z) * Math.sin(v.heading) >= 0 ? 1 : -1;
+      const rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;
+      v.coastT = 5;
+      if (this.knockDown({ x: v.vx * 0.85 + rx * 1.6, y: 0.7, z: v.vz * 0.85 + rz * 1.6 }, 2 + v.speed * 0.1)) {
+        g.audio.punch();
+        if (v.speed > 8) this.hurt((v.speed - 8) * 1.8);
+      }
+    } else if (seated) {
+      // Climbing out: from the seat to standing by the door.
+      this.alight = { t: 0, x: _seat.x, y: _seat.y, z: _seat.z, h0: v.heading };
+    }
+  }
+
+  // The few frames of getting out of a car.
+  updateAlight(dt) {
+    const a = this.alight, h = this.h, input = this.game.input;
+    a.t += dt;
+    const k = clamp(a.t / 0.42, 0, 1), e = k * k * (3 - 2 * k);
+    const ax = input.axis();
+    if (k >= 1 || (k > 0.6 && Math.abs(ax.x) + Math.abs(ax.y) > 0.3) || this.rag) { this.alight = null; return false; }
+    this.vx = this.vz = this.speed = 0;
+    this.game.audio.engine(false, 0, 0);
+    h.root.position.set(lerp(a.x, this.x, e), lerp(a.y, 0, e), lerp(a.z, this.z, e));
+    h.root.rotation.set(0, a.h0 + wrapAngle(this.heading - a.h0) * e, 0);
+    h.animate(dt, 0, e < 0.45 ? 'drive' : 'idle');
+    return true;
   }
 
   // Through a traboule door: fade out, cross the building, fade in.
@@ -240,6 +402,7 @@ export class Player {
 
   // Killed on foot: a ragdoll from the current pose, carried on by the run.
   startRag() {
+    this.boarding = null;
     if (this.rag) { this.rag.alive = false; return; }
     this.getup = null;
     if (this.swim || this.dive || this.climb || this.vehicle) return;
@@ -251,7 +414,7 @@ export class Player {
   knockDown(v, spin = 1, car = null) {
     if (this.rag || this.vehicle || this.swim || this.dive || this.climb || !(this.game.bodies && this.game.bodies.ready)) return false;
     if (this.game.cover.active) this.game.cover.leave();
-    this.getup = null;
+    this.getup = null; this.boarding = null;
     this.rag = makeRagdoll(this.game, this.h, v, spin, this.y || 0, { alive: true });
     if (car && this.rag.struck) this.rag.struck(car.vx, car.vz);
     return true;
@@ -310,6 +473,8 @@ export class Player {
     }
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
+    if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
+    if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
     if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
     else if (this.vehicle) this.updateDriving(dt);
     else if (!g.interior && g.river && g.river.updatePlayer(this, dt)) g.audio.engine(false, 0, 0);
@@ -538,7 +703,7 @@ export class Player {
     const v = g.interior ? null : this.nearestVehicle();
     const tr = g.interior ? null : this.nearTraboule();
     if (input.hit('KeyF') || input.hit('Enter')) {
-      if (v) this.enterVehicle(v);
+      if (v) this.boardVehicle(v);
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
     }
