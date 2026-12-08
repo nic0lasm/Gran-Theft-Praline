@@ -99,7 +99,7 @@ export function buildWindowRelief(world, walls, windows) {
     c.groups.forEach((G, i) => {
       const n = G.pos.length / 3;
       if (!n) return;
-      pos.set(G.pos.view(), start * 3); nor.set(G.nor.view(), start * 3); uv.set(G.uv.view(), start * 2); col.set(G.col.view(), start * 3); nr.set(G.nr.view(), start);
+      G.pos.copyTo(pos, start * 3); G.nor.copyTo(nor, start * 3); G.uv.copyTo(uv, start * 2); G.col.copyTo(col, start * 3); G.nr.copyTo(nr, start);
       geo.addGroup(start, n, MAT[i]);
       start += n;
     });

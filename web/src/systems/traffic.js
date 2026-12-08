@@ -8,7 +8,7 @@ import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
-import { leaveCar } from './roadRage.js';
+import { leaveCar, ownerBrain } from './roadRage.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
 
@@ -152,6 +152,22 @@ export class Driver {
       this.flipT = (this.flipT || 0) + dt;
       if (this.flipT > (v.burnTimer > 0 ? 0.6 : 1.5)) { if (leaveCar(game, v, 'flee')) return; }
     } else this.flipT = 0;
+    if (this.mode === 'dead') {
+      // The driver slumped at the wheel: the car rolls on, drifting, the
+      // horn going under his weight.
+      this.deadT += dt;
+      if (this.deadSteer === undefined) this.deadSteer = rand.range(-0.3, 0.3);
+      v.physics(dt, { throttle: 0, steer: this.deadSteer, handbrake: false }, grid);
+      v.brakeLight = 0;
+      this.hornCd -= dt;
+      if (this.deadT < 10 && this.hornCd <= 0 && dist(v.x, v.z, game.player.x, game.player.z) < 35) { this.hornCd = 0.33; game.audio.tone(330, 0.36, 0.05, 'square'); game.audio.tone(392, 0.36, 0.04, 'square'); }
+      return;
+    }
+    if (this.mode === 'stop' && this.departT > 0) {
+      // Just got in a parked car: a moment, then off.
+      this.departT -= dt;
+      if (this.departT <= 0) this.mode = 'cruise';
+    }
     if (this.mode === 'stop') { v.physics(dt, { throttle: 0, steer: 0, handbrake: true }, grid); return; }
     // Rammed by the player: stop, then get out to have it out with him.
     if (this.mode === 'rammed') {
@@ -469,7 +485,7 @@ export class TrafficSystem {
     }
     for (const v of g.vehicles) {
       if (!v.ai || v.police || v.isPolice) continue;
-      if (v.driver && v.driver.dead) { v.ai.mode = 'stop'; }
+      if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
       if (d > 170 && !v.mission) { g.removeVehicle(v); continue; }
@@ -482,6 +498,7 @@ export class TrafficSystem {
       if (!v.mission && v !== pl.vehicle && v.ai.stuckCount >= 3 && !this.inView(v, d)) { g.removeVehicle(v); continue; }
       v.ai.drive(dt, g);
     }
+    this.unparkTick(dt);
     // Parked and abandoned cars far away disappear (not the player's last car).
     for (const v of g.vehicles) {
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police) continue;
@@ -489,6 +506,39 @@ export class TrafficSystem {
       if (!v.parked && d > 200) g.removeVehicle(v);
       // Wrecks left on their roof: cleared once out of sight.
       else if (!v.parked && v.upY < 0.4 && d > 50 && !this.inView(v, d)) g.removeVehicle(v);
+    }
+  }
+
+  // Now and then a passer-by walks to a parked car near the player, gets in
+  // and drives off.
+  unparkTick(dt) {
+    const g = this.game, pl = g.player;
+    this.unparkCd = (this.unparkCd ?? rand.range(8, 15)) - dt;
+    if (this.unparkCd > 0) return;
+    this.unparkCd = rand.range(12, 30);
+    if (g.interior || g.police.wanted >= 3) return;
+    const per = g.world.bellecour && g.world.bellecour.perimeter;
+    const cars = g.vehicles.filter((v) => v.parked && !v.isBoat && !v.def.bike && !v.def.bus && !v.def.armored && !v.dead && !v.mission && !v.playerOwned && !v.glassBroken && !(v.alarmT > 0) &&
+      v !== pl.lastVehicle && (v.upY === undefined || v.upY > 0.9) && !(per && per.active && per.inside(v.x, v.z)) &&
+      dist(v.x, v.z, pl.x, pl.z) > 15 && dist(v.x, v.z, pl.x, pl.z) < 90);
+    for (let k = 0; k < 6 && cars.length; k++) {
+      const v = cars.splice(Math.floor(rand() * cars.length), 1)[0];
+      const door = v.doorPoint(1);
+      if (g.grid.blocked(door.x, door.z)) continue;
+      // Room to pull out: road ahead or behind.
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      if (g.grid.rayDistance(v.x, v.z, fx, fz, 10, 0.4) < 6) continue;
+      // (and no other car right in front of it)
+      if (g.vehicles.some((o) => { if (o === v) return false; const dx = o.x - v.x, dz = o.z - v.z, al = dx * fx + dz * fz; return al > 0 && al < 9 && Math.abs(dx * fz - dz * fx) < 2.2; })) continue;
+      let best = null, bd = 35;
+      for (const p of g.peds.list) {
+        if (p.state !== 'wander' || p.brain || p.inVehicle || p.cop || p.persistent || p.dead || p.rag || p.bench || p.partner) continue;
+        const d = dist(p.x, p.z, door.x, door.z);
+        if (d < bd && d > 3) { bd = d; best = p; }
+      }
+      if (!best) continue;
+      best.brain = ownerBrain; best.ownCar = v; best.ownT = 0;
+      return;
     }
   }
 

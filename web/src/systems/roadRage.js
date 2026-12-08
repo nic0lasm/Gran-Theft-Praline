@@ -3,6 +3,7 @@
 // on its roof or is about to burn climbs out and runs.
 
 import { rand, dist, dampAngle } from '../util.js';
+import { Driver } from './traffic.js';
 
 // The driver gets out by the door; the car is left where it stands.
 export function leaveCar(g, v, mood, from) {
@@ -84,4 +85,29 @@ export function rageBrain(p, dt) {
     pl.hurt(7);
     g.cam.shake = Math.max(g.cam.shake || 0, 0.15);
   }
+}
+
+// A passer-by who owns a parked car: walks to its door, gets in, and after
+// a moment (seat belt, mirror) pulls out into the traffic.
+export function ownerBrain(p, dt) {
+  const g = p.game, v = p.ownCar;
+  p.ownT = (p.ownT || 0) + dt;
+  const gone = !v || v.removed || v.dead || v.driver || !v.parked || v === g.player.lastVehicle && g.player.vehicle === v;
+  if (gone || p.state !== 'wander' || p.ownT > 40) { p.brain = null; p.ownCar = null; p.anim = 'walk'; return; }
+  const door = v.doorPoint(1);
+  const d = dist(p.x, p.z, door.x, door.z);
+  if (d > 0.6 && !(d < 2 && p.ownT > 20)) {
+    p.speed = 1.6; p.anim = 'walk';
+    p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(door.x - p.x, door.z - p.z), true, 1.5), 8, dt);
+    if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+    return;
+  }
+  // In.
+  p.brain = null; p.ownCar = null;
+  p.inVehicle = v; v.driver = p;
+  v.parked = false;
+  v.ai = new Driver(v, { mode: 'stop' });
+  v.ai.departT = rand.range(1.2, 2.5);
+  g.audio.door && dist(v.x, v.z, g.player.x, g.player.z) < 25 && g.audio.door();
+  p.sync();
 }

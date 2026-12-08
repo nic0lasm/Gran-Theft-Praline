@@ -9,6 +9,7 @@ import { rand, dist } from '../util.js';
 // Muzzle climb per shot (radians of view).
 const RECOIL = { pistol: 0.012, smg: 0.006, shotgun: 0.035, rifle: 0.008, sniper: 0.05 };
 const _upN = new THREE.Vector3(0, 1, 0);
+const _seatW = new THREE.Vector3();
 
 export const WEAPONS = {
   fists: { id: 'fists', name: 'Poings', melee: true, dmg: 18, rate: 0.45, range: 1.6 },
@@ -130,6 +131,15 @@ export class WeaponSystem {
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
+      // Spatter: on the wall just behind, or on the ground.
+      if (dir && !g.interior && rand() < 0.7) {
+        const w = this.rayWorld(hit.point.clone().addScaledVector(dir, 0.4), dir, 2.2);
+        if (w && w.normal && w.kind === 'wall') g.effects.splat(w.point, w.normal, rand.range(0.25, 0.5));
+        else {
+          const l = Math.hypot(dir.x, dir.z) || 1, k = rand.range(0.3, 1.4);
+          g.effects.splat(new THREE.Vector3(hit.point.x + dir.x / l * k, 0, hit.point.z + dir.z / l * k), _upN, rand.range(0.2, 0.45));
+        }
+      }
       const head = hit.point.y > 1.55;
       const was = hit.target.dead;
       // Where and which way the bullet struck (hit reactions, the fall).
@@ -153,6 +163,24 @@ export class WeaponSystem {
         if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
         else if (v.crackGlass && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.5) v.crackGlass();
         g.startAlarm(v, 0.6);
+        // Through the glass: whoever sits behind it is hit.
+        if (hit.point.y - (v.y || 0) > v.def.hgt * 0.5 && v.seats && v.chassis && !v.def.bike) {
+          const inside = [v.driver, ...(v.crew || [])].filter((p) => p && p !== 'player' && !p.dead && p.inVehicle === v);
+          let who = null, bd = 1.1;
+          v.chassis.updateWorldMatrix(true, false);
+          for (const p of inside) {
+            const idx = v.driver === p ? 0 : Math.max(1, (v.crew || []).indexOf(p));
+            const s = v.seats[Math.min(idx, v.seats.length - 1)];
+            const w = v.chassis.localToWorld(_seatW.set(s.x, s.y + 0.55, s.z));
+            const dd = w.distanceTo(hit.point);
+            if (dd < bd) { bd = dd; who = p; }
+          }
+          if (who) {
+            g.effects.blood(hit.point);
+            who.damage(dmg * 1.6, from, 'bullet');
+            if (from === 'player') g.combat.hitMarker(who.dead, false);
+          }
+        }
         if (v.dyn && dir && g.bodies.dyn) {
           const k = Math.min(400, dmg * 6);
           g.bodies.dyn.push(v, dir.x * k, dir.y * k, dir.z * k, hit.point.x, hit.point.y, hit.point.z);
@@ -252,7 +280,7 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
+    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
     this.game.audio.door();
   }
 

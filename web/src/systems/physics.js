@@ -192,6 +192,18 @@ export class BodyWorld {
     }
   }
 
+  // The grid changed at (x, z) (an obstacle knocked away): the block is
+  // built again from the grid the next time someone comes near.
+  dropStaticsAt(x, z) {
+    const g = this.game.grid;
+    if (!this.ready || g !== this.grid) return;
+    const key = Math.floor((x - g.minX) / BLOCK) + ',' + Math.floor((z - g.minZ) / BLOCK);
+    const b = this.blocks.get(key);
+    if (!b) return;
+    for (const id of b.ids) { this.bi.RemoveBody(id); this.bi.DestroyBody(id); Jolt.destroy(id); }
+    this.blocks.delete(key);
+  }
+
   evictStatics() {
     for (const [key, b] of this.blocks) {
       if (this.clock - b.t < 4) continue;

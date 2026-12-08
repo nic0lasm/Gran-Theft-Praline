@@ -120,28 +120,62 @@ export class Buckets {
   }
 }
 
-// A growing list of floats kept in a Float32Array: push(...values) like an
-// array, length, view() (no copy) and take() (a copy of the exact size).
-// Geometry built this way does not leave big arrays of doubles behind.
+// A growing list of floats kept in Float32Arrays: push(...values) like an
+// array, length, view() (one array of the exact size, no copy when it fits
+// in one) and take() (a copy of the exact size). The values go into chunks
+// that double up to GROW_CHUNK floats and are never copied while growing:
+// only take() or view() joins them, once. Geometry built this way does not
+// leave big arrays of doubles behind.
+const GROW_CHUNK = 1 << 18;
 export class Grow {
-  constructor(n = 1024) { this.a = new Float32Array(n); this.length = 0; }
-  grow(k) {
-    const b = new Float32Array(Math.max(this.a.length * 2, this.length + k));
-    b.set(this.a.subarray(0, this.length));
-    this.a = b;
+  constructor(n = 1024) { this.a = new Float32Array(n); this.n = 0; this.full = []; this.length = 0; }
+  // (the current chunk is full: the next one, twice as big up to the cap)
+  next() {
+    this.full.push(this.a);
+    this.a = new Float32Array(Math.min(Math.max(this.a.length * 2, 1024), GROW_CHUNK));
+    this.n = 0;
   }
   // (one, two or three values at a time, the usual case, without a loop)
   push(x, y, z) {
     const k = arguments.length;
-    if (this.length + k > this.a.length) this.grow(k);
-    const a = this.a;
-    let n = this.length;
+    let a = this.a, n = this.n;
+    if (n + k > a.length) {
+      // (filled to the brim, value by value, then on in the next chunk)
+      for (let i = 0; i < k; i++) {
+        if (this.n === this.a.length) this.next();
+        this.a[this.n++] = arguments[i];
+      }
+      this.length += k;
+      return this.length;
+    }
     if (k === 3) { a[n] = x; a[n + 1] = y; a[n + 2] = z; n += 3; } else if (k === 2) { a[n] = x; a[n + 1] = y; n += 2; } else if (k === 1) a[n++] = x;
     else for (let i = 0; i < k; i++) a[n++] = arguments[i];
-    this.length = n;
-    return n;
+    this.n = n;
+    this.length += k;
+    return this.length;
   }
-  view() { return this.a.subarray(0, this.length); }
-  take() { return this.a.slice(0, this.length); }
+  // The values in one array: the chunks joined (and kept so from then on).
+  view() {
+    if (this.full.length) {
+      const b = this.take();
+      this.full.length = 0;
+      this.a = b;
+      this.n = b.length;
+    }
+    return this.a.subarray(0, this.n);
+  }
+  // The values written into dst from offset o (no array in between).
+  copyTo(dst, o = 0) {
+    for (const c of this.full) { dst.set(c, o); o += c.length; }
+    dst.set(this.a.subarray(0, this.n), o);
+    return dst;
+  }
+  take() {
+    const b = new Float32Array(this.length);
+    let o = 0;
+    for (const c of this.full) { b.set(c, o); o += c.length; }
+    b.set(this.a.subarray(0, this.n), o);
+    return b;
+  }
   [Symbol.iterator]() { return this.view()[Symbol.iterator](); }
 }

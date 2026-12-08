@@ -995,11 +995,13 @@ export class InteriorSystem {
     if (this.facadeCache.has(key)) return this.facadeCache.get(key);
     const area = new THREE.Box3(new THREE.Vector3(x - R, -1, z - R), new THREE.Vector3(x + R, 40, z + R));
     const bb = new THREE.Box3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    // (instances: those within twice the reach, more than any ray goes)
+    const wide = area.clone().expandByVector(new THREE.Vector3(R, 0, R));
     const out = [];
     for (const m of this.facadeMeshes) {
       const geo = m.geometry;
       if (!geo || !geo.attributes.position) continue;
-      if (m.isInstancedMesh) { out.push(m); continue; }
+      if (m.isInstancedMesh) { const px = this.instancesNear(m, wide); if (px) out.push(px); continue; }
       if (!geo.boundingBox) geo.computeBoundingBox();
       if (!bb.copy(geo.boundingBox).applyMatrix4(m.matrixWorld).intersectsBox(area)) continue;
       const pos = geo.attributes.position, idx = geo.index;
@@ -1049,6 +1051,38 @@ export class InteriorSystem {
     }
     this.facadeCache.set(key, out);
     return out;
+  }
+
+  // The instances of an instanced mesh (trees, street furniture: the whole
+  // city in one mesh) whose boxes meet the area, as a mesh of their own,
+  // so that a ray tests a few instead of thousands (same hits).
+  instancesNear(m, area) {
+    let B = this.facadeTris.get(m);
+    if (!B) {
+      const geo = m.geometry, n = m.count, box = new THREE.Box3(), M = new THREE.Matrix4();
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      B = new Float32Array(n * 6);
+      for (let i = 0; i < n; i++) {
+        m.getMatrixAt(i, M);
+        box.copy(geo.boundingBox).applyMatrix4(M.premultiply(m.matrixWorld));
+        box.min.toArray(B, i * 6); box.max.toArray(B, i * 6 + 3);
+      }
+      this.facadeTris.set(m, B);
+    }
+    const keep = [];
+    for (let i = 0, n = B.length / 6; i < n; i++) {
+      const o = i * 6;
+      if (B[o + 3] < area.min.x || B[o] > area.max.x || B[o + 4] < area.min.y || B[o + 1] > area.max.y || B[o + 5] < area.min.z || B[o + 2] > area.max.z) continue;
+      keep.push(i);
+    }
+    if (!keep.length) return null;
+    if (keep.length === m.count) return m;
+    const px = new THREE.InstancedMesh(m.geometry, m.material, keep.length), M = new THREE.Matrix4();
+    keep.forEach((i, k) => { m.getMatrixAt(i, M); px.setMatrixAt(k, M); });
+    px.matrixAutoUpdate = false;
+    px.matrix.copy(m.matrixWorld);
+    px.matrixWorld.copy(m.matrixWorld);
+    return px;
   }
 
   // The returns and cornice of a shopfront standing out from the wall.
