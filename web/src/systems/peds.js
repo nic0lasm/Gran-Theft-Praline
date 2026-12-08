@@ -54,6 +54,7 @@ export class Ped {
     this.id = nextId++;
     this.game = game;
     this.cop = !!opts.cop;
+    this.bold = !this.cop && (this.id * 7919) % 10 < 3; // crosses on red when it is clear
     this.outfit = opts.outfit || (this.cop ? COP_OUTFIT : randomOutfit());
     this.h = new Humanoid(this.outfit);
     this.x = x; this.z = z;
@@ -537,6 +538,55 @@ export class Ped {
     return false;
   }
 
+  // Across the road away from any zebra, when nothing is coming: straight
+  // over, the shortest way, at a brisk pace (Lyon walks on red too).
+  tryJaywalk() {
+    const g = this.game, grid = g.grid;
+    if (g.interior || g.police.wanted >= 3) return false;
+    let best = null;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+      let s0 = -1;
+      for (let s = 0.5; s <= 2.5; s += 0.5) if (grid.type(this.x + dx * s, this.z + dz * s) === T.ROAD) { s0 = s; break; }
+      if (s0 < 0) continue;
+      let s1 = -1;
+      for (let s = s0; s <= s0 + 16; s += 0.4) {
+        const t = grid.type(this.x + dx * s, this.z + dz * s);
+        if (t === T.ROAD) continue;
+        if (t === T.OPEN || t === T.PLAZA) s1 = s;
+        break;
+      }
+      if (s1 < 0 || s1 - s0 < 3.5) continue;
+      if (!best || s1 - s0 < best.w) best = { w: s1 - s0, sx: this.x, sz: this.z, ex: this.x + dx * (s1 + 0.8), ez: this.z + dz * (s1 + 0.8) };
+    }
+    if (!best || best.w > 13) return false;
+    // Not next to a zebra (that is what it is for).
+    for (const c of crossingsNear(g, this.x, this.z)) if (dist(this.x, this.z, (c.ax + c.bx) / 2, (c.az + c.bz) / 2) < 14) return false;
+    if (!this.roadClear(best.sx, best.sz, best.ex, best.ez)) return false;
+    this.xing = { jay: true, i: -1, w: best.w, sx: best.sx, sz: best.sz, ex: best.ex, ez: best.ez };
+    this.state = 'crossing'; this.timer = 20;
+    return true;
+  }
+
+  // Nothing moving towards that line across the road that would get there
+  // before the walker is over.
+  roadClear(sx, sz, ex, ez) {
+    const g = this.game, mx = (sx + ex) / 2, mz = (sz + ez) / 2;
+    const over = Math.hypot(ex - sx, ez - sz) / 1.9 + 1.5;
+    for (const v of g.vehicles) {
+      if (v.boat || Math.abs(v.x - mx) > 70 || Math.abs(v.z - mz) > 70) continue;
+      const d = dist(v.x, v.z, mx, mz);
+      if (d < 7) return false; // parked across it, or right there
+      if (v.speed < 1) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      const along = (mx - v.x) * fx + (mz - v.z) * fz;
+      if (along < -3) continue;
+      if (Math.abs((mx - v.x) * fz - (mz - v.z) * fx) > 10) continue;
+      if (along < 8 + v.speed * over) return false;
+    }
+    return true;
+  }
+
   findBench() {
     const list = this.game.world.benches || [];
     let best = null, bd = 30;
@@ -712,6 +762,11 @@ export class Ped {
           this.xingT = rand.range(2, 4);
           if (this.tryCross()) break;
         }
+        this.jayT = (this.jayT ?? rand.range(5, 30)) - dt;
+        if (this.jayT <= 0 && !this.jogger && !free && !this.leader && !(this.followers && this.followers.length)) {
+          this.jayT = rand.range(4, 9);
+          if (rand() < (this.bold ? 0.35 : 0.1) && this.tryJaywalk()) break;
+        }
         // Home, or an errand: a door close by, and in they go.
         this.doorCd = (this.doorCd ?? rand.range(5, 15)) - dt;
         if (this.doorCd <= 0 && !this.jogger && !this.persistent && !this.leader && !(this.followers && this.followers.length)) {
@@ -872,12 +927,17 @@ export class Ped {
         this.heading = dampAngle(this.heading, Math.atan2(X.ex - X.sx, X.ez - X.sz), 6, dt);
         const st = fur.signalState(X.i), left = fur.signalLeft(X.i);
         if (st === 0 && left > (X.w + 2) / 1.2 + 1) { this.state = 'crossing'; this.timer = 40; } else if (this.timer <= 0) { this.state = 'wander'; this.xing = null; this.xingT = 20; }
+        // Red, but nothing coming: the bold ones go anyway, briskly.
+        else if (this.bold && this.timer < 42 && (this.redLook = (this.redLook || 0) - dt) <= 0) {
+          this.redLook = 0.7;
+          if (this.roadClear(X.sx, X.sz, X.ex, X.ez)) { X.jay = true; this.state = 'crossing'; this.timer = 30; }
+        }
         break;
       }
       case 'crossing': {
         const X = this.xing;
         if (!X) { this.state = 'wander'; break; }
-        this.speed = Math.max(this.walkSpeed || 1.3, 1.3);
+        this.speed = (this.hurryT || 0) > g.time ? 3.4 : X.jay ? Math.max(this.walkSpeed || 1.3, 1.75) : Math.max(this.walkSpeed || 1.3, 1.3);
         this.heading = dampAngle(this.heading, Math.atan2(X.ex - this.x, X.ez - this.z), 6, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading, true);
         const onRoad = g.grid.type(this.x, this.z) === T.ROAD;

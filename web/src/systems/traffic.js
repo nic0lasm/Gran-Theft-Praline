@@ -318,6 +318,18 @@ export class Driver {
             this.hornCd = rand.range(3, 6);
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
           }
+          // Someone crossing where they should not: a blast of the horn, and
+          // they hurry (with a word back).
+          if (blocker.xing && blocker.xing.jay && blocker.state === 'crossing' && blockD < 16 && this.hornCd <= 0 && !v.def.cycle && v !== game.player.vehicle) {
+            this.hornCd = rand.range(4, 8);
+            const dp0 = dist(v.x, v.z, game.player.x, game.player.z);
+            if (dp0 < 50) {
+              const k = 0.1 * (1 - dp0 / 50), f = v.def.van || v.def.bus ? 0.8 : 1;
+              game.audio.tone(415 * f, 0.35, k, 'square'); game.audio.tone(349 * f, 0.35, k * 0.75, 'square');
+            }
+            blocker.hurryT = game.time + 1.4;
+            if (game.speech && rand() < 0.6) game.speech.say(blocker, 'honk', { cd: 6 });
+          }
           // The light is green and the one in front does not move: a toot.
           // A cyclist rings at someone walking in the road.
           const dp = dist(v.x, v.z, game.player.x, game.player.z);
