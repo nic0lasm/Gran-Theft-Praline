@@ -576,6 +576,13 @@ export class CameraRig {
     this.pos = new THREE.Vector3();
   }
 
+
+  // A shot's kick: the view climbs (pitch down is up here) and wanders.
+  kick(up, side) {
+    this.pitch = clamp(this.pitch - up, -0.6, 1.2);
+    this.yaw += side;
+    this.recoil = (this.recoil || 0) + up;
+  }
   update(dt) {
     const g = this.game, pl = g.player, input = g.input;
     const look = input.look();
@@ -585,6 +592,13 @@ export class CameraRig {
     this.lookTimer -= dt;
     this.yaw -= look.dx * sens;
     this.pitch = clamp(this.pitch + look.dy * sens, -0.6, 1.2);
+    // Recoil comes back down most of the way, quickly.
+    if (this.recoil) {
+      const back = this.recoil * (1 - Math.exp(-9 * dt));
+      this.recoil -= back;
+      this.pitch += back * 0.75;
+      if (Math.abs(this.recoil) < 1e-4) this.recoil = 0;
+    }
     let target, d, height, side = 0, fov = 62;
     if (pl.vehicle) {
       const v = pl.vehicle;

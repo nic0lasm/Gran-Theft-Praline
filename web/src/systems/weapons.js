@@ -6,6 +6,10 @@ import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
 import { rand, dist } from '../util.js';
 
+// Muzzle climb per shot (radians of view).
+const RECOIL = { pistol: 0.012, smg: 0.006, shotgun: 0.035, rifle: 0.008, sniper: 0.05 };
+const _upN = new THREE.Vector3(0, 1, 0);
+
 export const WEAPONS = {
   fists: { id: 'fists', name: 'Poings', melee: true, dmg: 18, rate: 0.45, range: 1.6 },
   // Melee: a baseball bat named after the old stadium, a knife for the
@@ -46,9 +50,14 @@ export class WeaponSystem {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
       // Over the rivers the floor is the water, well below the street.
       const floor = isWater(x, z) ? WATER_Y : 0;
-      if (y <= floor) return { dist: s, point: new THREE.Vector3(x, floor, z), kind: floor < 0 ? 'water' : 'ground' };
+      if (y <= floor) return { dist: s, point: new THREE.Vector3(x, floor, z), kind: floor < 0 ? 'water' : 'ground', normal: floor < 0 ? null : _upN };
       const t = g.type(x, z);
-      if (t === T.BUILD) return { dist: s, point: new THREE.Vector3(x - d.x * step, y, z - d.z * step), kind: 'wall' };
+      if (t === T.BUILD) {
+        // The face crossed: along x if stepping back in x alone leaves the building.
+        const px = x - d.x * step, pz = z - d.z * step;
+        const normal = g.type(px, z) !== T.BUILD ? new THREE.Vector3(-Math.sign(d.x), 0, 0) : new THREE.Vector3(0, 0, -Math.sign(d.z));
+        return { dist: s, point: new THREE.Vector3(px, y, pz), kind: 'wall', normal };
+      }
       if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) {
         const cs = this.coverSkip;
         if (cs && Math.abs(x - cs.x) < cs.r && Math.abs(z - cs.z) < cs.r) continue;
@@ -166,6 +175,7 @@ export class WeaponSystem {
       }
     } else {
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
+      if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
     }
   }
 
@@ -173,6 +183,7 @@ export class WeaponSystem {
   playerFire(dt) {
     const g = this.game, pl = g.player, input = g.input;
     this.cd -= dt;
+    this.bloom = Math.max(0, (this.bloom || 0) - dt * 1.5);
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) this.finishReload();
@@ -203,7 +214,7 @@ export class WeaponSystem {
     const muzzle = pl.muzzlePoint();
     const aimHit = this.trace(cam.position.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : cam.position.clone().addScaledVector(camDir, w.range);
-    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1);
+    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom);
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = aimPoint.clone().sub(muzzle).normalize();
@@ -217,6 +228,15 @@ export class WeaponSystem {
       this.applyHit(hit, w.dmg, 'player', dir);
     }
     g.effects.muzzle(muzzle);
+    // Kick: the muzzle climbs and wanders a little, the spread blooms with
+    // each shot of a burst (both settle back between shots).
+    const kick = RECOIL[w.id] || 0.01;
+    g.cam.kick(kick * (g.combat && g.combat.scoped ? 0.6 : 1), rand.range(-0.35, 0.35) * kick);
+    this.bloom = Math.min(2.5, this.bloom + kick * 30);
+    if (!pl.vehicle) {
+      const rx = -Math.cos(pl.heading), rz = Math.sin(pl.heading);
+      g.effects.shell(muzzle.clone().addScaledVector(new THREE.Vector3(Math.sin(pl.heading), 0, Math.cos(pl.heading)), -0.25), rx, rz);
+    }
     g.audio.gunshot(w.sound);
     g.stats.shots++;
     // Shots are a crime when someone hears them.
