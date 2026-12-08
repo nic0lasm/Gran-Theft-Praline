@@ -111,3 +111,50 @@ export function ownerBrain(p, dt) {
   g.audio.door && dist(v.x, v.z, g.player.x, g.player.z) < 25 && g.audio.door();
   p.sync();
 }
+
+// Two drivers after a fender-bender: out of their cars, they meet between
+// them, argue (one photographs the damage for the « constat »), then go
+// back, get in and drive off. A gun, a blow or a stolen car ends it.
+export function argueBrain(p, dt) {
+  const g = p.game, a = p.argue, pl = g.player;
+  a.t += dt;
+  const car = a.car;
+  const threat = (g.input.aiming() && !pl.vehicle && dist(p.x, p.z, pl.x, pl.z) < 25) || p.hurtBy || p.health < 60;
+  if (threat || car.removed || car.dead || (car.driver && car.driver !== p) || a.t > 70) {
+    p.argue = null;
+    calmDown(p, true);
+    return;
+  }
+  if (a.t < a.dur) {
+    const d = dist(p.x, p.z, a.spot.x, a.spot.z);
+    if (d > 0.5 && a.t < 9) {
+      p.speed = 1.5; p.anim = 'walk';
+      p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(a.spot.x - p.x, a.spot.z - p.z), true, 1.5), 8, dt);
+      if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+      return;
+    }
+    p.speed = 0;
+    const o = a.other && !a.other.removed && !a.other.dead && a.other.argue ? a.other : a.otherCar;
+    p.heading = dampAngle(p.heading, Math.atan2(o.x - p.x, o.z - p.z), 6, dt);
+    p.anim = a.photo && a.t > a.dur * 0.55 ? 'photo' : 'talk';
+    if ((a.sayT -= dt) <= 0) { a.sayT = rand.range(2.5, 4.5); g.speech.say(p, 'argue', { cd: 2 }); }
+    return;
+  }
+  // Back to the car, and off.
+  const door = car.doorPoint(1);
+  const d = dist(p.x, p.z, door.x, door.z);
+  if (d > 0.6 && a.t < a.dur + 15) {
+    p.speed = 1.6; p.anim = 'walk';
+    p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(door.x - p.x, door.z - p.z), true, 1.5), 8, dt);
+    if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+    return;
+  }
+  p.brain = null; p.argue = null;
+  p.inVehicle = car; car.driver = p;
+  car.parked = false;
+  car.ai = new Driver(car, { mode: 'stop' });
+  car.ai.departT = rand.range(1.5, 3);
+  car.ai.reacted = true;
+  p.sync();
+}
+

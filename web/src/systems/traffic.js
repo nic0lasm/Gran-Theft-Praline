@@ -8,7 +8,7 @@ import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
-import { leaveCar, ownerBrain } from './roadRage.js';
+import { leaveCar, ownerBrain, argueBrain } from './roadRage.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter'];
 
@@ -161,6 +161,28 @@ export class Driver {
       v.brakeLight = 0;
       this.hornCd -= dt;
       if (this.deadT < 10 && this.hornCd <= 0 && dist(v.x, v.z, game.player.x, game.player.z) < 35) { this.hornCd = 0.33; game.audio.tone(330, 0.36, 0.05, 'square'); game.audio.tone(392, 0.36, 0.04, 'square'); }
+      return;
+    }
+    if (this.mode === 'bender') {
+      // Bumped into another car: stop, hazards on, and get out to see.
+      this.benderT += dt;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -1 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      v.blink = 2;
+      if (this.benderT > this.benderDur && v.speed < 1) {
+        const other = this.bender, d = leaveCar(game, v, 'argue');
+        if (d) {
+          v.exDriver = d;
+          const od = other.exDriver && other.exDriver.argue ? other.exDriver : null;
+          // Meet half-way between the two driver doors.
+          const A = v.doorPoint(1), B = other.doorPoint(1);
+          const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2, dx = A.x - mx, dz = A.z - mz, l = Math.hypot(dx, dz) || 1;
+          let spot = { x: mx + (dx / l) * Math.min(0.85, l), z: mz + (dz / l) * Math.min(0.85, l) };
+          if (game.grid.blocked(spot.x, spot.z)) spot = A;
+          d.brain = argueBrain; d.state = 'wander';
+          d.argue = { car: v, otherCar: other, other: od, spot, t: 0, dur: rand.range(14, 24), sayT: rand.range(0.5, 2), photo: !od && rand() < 0.6 };
+          if (od) od.argue.other = d;
+        }
+      }
       return;
     }
     if (this.mode === 'holdup') {
@@ -675,10 +697,28 @@ export class TrafficSystem {
     return true;
   }
 
+  // Two cars of the traffic bump into each other, gently: both stop, and
+  // the drivers get out to argue it over.
+  fenderBender(a, b) {
+    const pl = this.game.player;
+    for (const v of [a, b]) {
+      const ai = v.ai, d = v.driver;
+      if (!ai || ai.reacted || !d || d === 'player' || d.dead || d.inVehicle !== v) return false;
+      if (v.police || v.mission || v.rescue || v.isBoat || v.def.bus || v.def.bike || v.hailed || v.crew?.length) return false;
+      if (ai.mode !== 'cruise' && ai.mode !== 'stop') return false;
+    }
+    if (dist(a.x, a.z, pl.x, pl.z) > 100 || rand() > 0.7) return false;
+    for (const [v, o] of [[a, b], [b, a]]) {
+      v.ai.reacted = true; v.ai.mode = 'bender'; v.ai.bender = o;
+      v.ai.benderT = 0; v.ai.benderDur = rand.range(1.2, 2.6);
+    }
+    return true;
+  }
+
   // Shots fired: nearby drivers floor it.
   panic(x, z, r = 40) {
     for (const v of this.game.vehicles) {
-      if (!v.ai || v.police || !v.driver || v.mission || v.ai.mode === 'holdup' || v.ai.mode === 'dead') continue;
+      if (!v.ai || v.police || !v.driver || v.mission || v.ai.mode === 'holdup' || v.ai.mode === 'dead' || v.ai.mode === 'bender') continue;
       if (dist(v.x, v.z, x, z) < r) { v.ai.mode = 'panic'; v.ai.cruise = Math.max(v.ai.cruise, 14); }
     }
   }

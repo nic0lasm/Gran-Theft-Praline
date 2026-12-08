@@ -21,6 +21,7 @@ export const LINES = {
   aimed: ['Ne tirez pas !', 'Pitié !', 'Prenez tout !', 'Je n’ai rien vu !'],
   mugged: ['Tenez, prenez tout !', 'C’est tout ce que j’ai !', 'Mon portefeuille, tenez !', 'Voilà, voilà, ne tirez pas !'],
   carjacked: ['Prenez-la, prenez-la !', 'C’est bon, je sors !', 'Les clés sont dessus !', 'Ne tirez pas, je descends !'],
+  argue: ['Vous pouviez pas freiner ?', 'C’est vous qui m’êtes rentré dedans !', 'Regardez-moi ce pare-chocs !', 'On fait un constat, oui ou non ?', 'Vous avez votre assurance ?', 'Mais vous regardiez où ?', 'J’avais la priorité !', 'Ça va vous coûter cher, ça !'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   film: ['Oh la vache !', 'Je filme, je filme !', 'Ça va finir sur les réseaux…', 'T’as vu ça ?!', 'Mais il est malade !'],
   gunSeen: ['Il est armé !', 'Attention, il a une arme !', 'Oh non… il a un flingue.', 'On s’en va, vite !', 'Range ça, t’es fou ?'],

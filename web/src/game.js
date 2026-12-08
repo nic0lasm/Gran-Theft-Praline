@@ -417,6 +417,7 @@ export class Game {
       if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass();
     }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
+    if (!mine && k > 4.5 && k < 15) this.traffic.fenderBender(a, b);
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.
       const pv = pl.vehicle, nx = mine.x - pv.x, nz = mine.z - pv.z, nl = Math.hypot(nx, nz) || 1;
