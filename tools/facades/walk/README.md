@@ -127,7 +127,7 @@ etalab).
   smears, the street painted on a wall, ghosts).
 
 ```sh
-SIGMA_grandlyon=2 SIGMA_ign=3 SIGMA_luppano=4 SIGMA_bpeel=5 SIGMA_ecartip=9 MAXSZ=4096 NFEAT=10000 python3 sfm.py pentes feat
+CAMERA_MODE=PER_IMAGE SIGMA_grandlyon=2 SIGMA_ign=3 SIGMA_luppano=4 SIGMA_bpeel=5 SIGMA_ecartip=9 MAXSZ=4096 NFEAT=10000 python3 sfm.py pentes feat
 python3 sfm.py pentes match                                   # sequential, then NEIGH=20 MAXD=25 spatial
 SUBSET=districtA.json MAPPER=inc PRIORS=1 python3 sfm.py pentes map
 LIFT=0.45 HTOL=1.0 IDX=$i python3 export.py pentes

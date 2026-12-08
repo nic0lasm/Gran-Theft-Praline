@@ -316,7 +316,7 @@ def main(bid, regs_min=0.3):
         print(bid, 'no panorama sees it'); sys.exit(3)
     print(bid, len(pieces), 'pieces', sum(t['pos'].shape[0] * t['pos'].shape[1] for t in texels) / 1e6, 'Mtexels', len(use), 'panoramas', flush=True)
     # per texel: the NT best samples (colour, weight, luminance), kept as the panoramas come
-    NT = 10
+    NT = int(os.environ.get('TEX_NT', 10))  # (6 is enough with SHARP and halves the memory of big blocks)
     for t in texels:
         h, w = t['pos'].shape[:2]
         t['cols'] = np.zeros((NT, h, w, 3), np.float16)

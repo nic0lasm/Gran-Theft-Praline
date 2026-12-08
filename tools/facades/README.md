@@ -54,6 +54,17 @@ it well, the photomesh stays. The colour of the pictures is brought to the
 photomesh's over about a metre, so the sharp front and the far one are the
 same picture.
 
+With `SHARP=1` the median is only a guide: pictures registered a few centimetres
+apart from one another spread every edge over several texels when blended, and
+the wall looks soft from a few metres. Each cell of about 40 cm takes its texels
+from one picture, the one whose samples there agree most with the median
+(weighted as above); the choice is smoothed from cell to cell, the seams fade over
+a few texels, and where the chosen picture strays from the median (a passer-by, a
+car), the median stays. The colour noise of the pictures is softened (chroma
+only). `TEX_TARGET=0.016` paints at 1.6 cm per texel (the pictures resolve about
+half a centimetre at 5 to 8 m), within the atlas's 12 Mpx; `TEX_NT` keeps fewer
+samples per texel (6 is enough with `SHARP`, and halves the memory of a big block).
+
 **Walls** (`walls.py`). Fronts first (above). Each street triangle of the block goes to the
 game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
 sharp (7th field of the plan wall) when the pictures cover three quarters at
