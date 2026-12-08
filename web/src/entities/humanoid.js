@@ -797,6 +797,14 @@ export class Humanoid {
       this.torso.rotation.x = 0.55 + pump;
       al = ar = -0.7 + pump * 0.5; alz = 0.12; arz = -0.12; el = er = -0.08;
       this.head.rotation.x = 0.25;
+    } else if (state === 'tuck') {
+      // Balled up for a roll: knees to the chest, head down, arms in.
+      this.hips.position.y = 0.5; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.legL.rotation.x = this.legR.rotation.x = -1.95;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 2.35;
+      this.legL.rotation.z = -0.08; this.legR.rotation.z = 0.08;
+      this.hips.rotation.x = 0.55; this.torso.rotation.x = 0.55; this.head.rotation.x = 0.55;
+      al = ar = -0.7; el = er = -1.7; alz = 0.25; arz = -0.25;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;

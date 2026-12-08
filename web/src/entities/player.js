@@ -172,6 +172,31 @@ export class Player {
     this.h.land = { t: 0, k: 0.45 };
   }
 
+  // The combat roll: low and fast across the ground, the body turning a
+  // full somersault round its middle, still facing where it aims.
+  updateRoll(dt) {
+    const R = this.roll, g = this.game;
+    R.t += dt;
+    const k = Math.min(1, R.t / R.dur);
+    const v = 5.8 * (1 - k * 0.55);
+    this.vx = R.dx * v; this.vz = R.dz * v; this.speed = v;
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.collide();
+    this.heading = dampAngle(this.heading, g.cam.yaw + Math.PI, 12, dt);
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0, 'tuck');
+    // Round the body's middle, low down.
+    const c = 0.45, u = clamp((k - 0.15) / 0.75, 0, 1), th = Math.PI * 2 * u * u * (3 - 2 * u);
+    leanPose(this.h.root, this.heading, null);
+    _rollQ.setFromAxisAngle(_rollA.set(R.dz, 0, -R.dx), th);
+    this.h.root.quaternion.premultiply(_rollQ);
+    _rollP.set(0, c, 0).applyQuaternion(_rollQ);
+    this.h.root.position.set(this.x - _rollP.x, (this.y || 0) + c - _rollP.y, this.z - _rollP.z);
+    if (k < 1) return;
+    this.roll = null;
+    this.h.land = { t: 0, k: 0.35 };
+  }
+
   // A choke hold from behind: both stand still, the victim struggles in
   // front of him, then goes limp and drops (out for a minute).
   updateChoke(dt) {
@@ -809,6 +834,7 @@ export class Player {
       return;
     }
     if (this.vault) { this.updateVault(dt); return; }
+    if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
     // Giving yourself up (X while wanted): hands up, the police come and
@@ -881,6 +907,12 @@ export class Player {
     this.z += this.vz * dt;
     // Jump.
     if (input.hit('Space') && this.y <= 0.001) {
+      // Aiming and moving: a combat roll that way instead of a jump.
+      if (aiming && ml > 0.1 && !g.cover.active) {
+        this.roll = { t: 0, dur: 0.7, dx: mx, dz: mz };
+        g.audio.tone && g.audio.tone(140, 0.12, 0.05, 'triangle', 0.35);
+        return;
+      }
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
       if (dv && !dv.blocked) { g.river.startDive(this, dv); return; }
       if (this.tryVault()) return;
@@ -986,6 +1018,7 @@ export class Player {
 }
 
 const _eye = new THREE.Vector3();
+const _rollQ = new THREE.Quaternion(), _rollA = new THREE.Vector3(), _rollP = new THREE.Vector3();
 
 // Third-person camera: orbit on foot, chase behind cars, collision with facades.
 export class CameraRig {
@@ -1157,7 +1190,7 @@ export class CameraRig {
     // V: first-person view (on foot and at the wheel).
     if (input.hit('KeyV') && !pl.dead) { this.fp = !this.fp; g.hud.toast(this.fp ? 'Vue subjective (V pour revenir)' : 'Vue à la troisième personne'); }
     const ph0 = g.phone && g.phone.camera;
-    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
+    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.roll && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
       this.firstPerson(dt);
       return;
     }
