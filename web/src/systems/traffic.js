@@ -10,7 +10,7 @@ import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
 
-const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'velo', 'velov'];
+const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov'];
 
 // Traffic lights in 32 m buckets, built once from the street furniture.
 const SIG_CELL = 32;
@@ -586,7 +586,7 @@ export class TrafficSystem {
         const x = best.x - nz * k * 0.95, z = best.z + nx * k * 0.95;
         // (The colours of the scooters parked in Lyon: mostly black, white
         // and greys.)
-        const v = new Vehicle('scooter', x, z, Math.atan2(nx, nz) + rand.range(-0.1, 0.1), rand.pick([0x161618, 0x161618, 0xe9e9e6, 0xe9e9e6, 0x8c9196, 0x3a3f45, 0x22314d, 0x7d1c1c]));
+        const v = new Vehicle(rand() < 0.25 ? 'moto' : 'scooter', x, z, Math.atan2(nx, nz) + rand.range(-0.1, 0.1), rand.pick([0x161618, 0x161618, 0xe9e9e6, 0xe9e9e6, 0x8c9196, 0x3a3f45, 0x22314d, 0x7d1c1c]));
         if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
         v.parked = true;
         g.addVehicle(v);

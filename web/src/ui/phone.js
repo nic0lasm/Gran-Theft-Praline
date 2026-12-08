@@ -38,7 +38,7 @@ const CONTACTS = [
 ];
 
 const CARS = [
-  { type: 'scooter', label: 'un scooter', price: 80 }, { type: 'citadine', label: 'une citadine', price: 150 },
+  { type: 'scooter', label: 'un scooter', price: 80 }, { type: 'moto', label: 'une moto', price: 180 }, { type: 'citadine', label: 'une citadine', price: 150 },
   { type: 'utilitaire', label: 'un utilitaire', price: 220 }, { type: 'berline', label: 'une berline', price: 260 },
   { type: 'sportive', label: 'une sportive', price: 600 },
 ];

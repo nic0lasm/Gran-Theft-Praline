@@ -246,6 +246,32 @@ export class Audio {
     else if (kind === 'sniper') { this.noiseBurst(0.55, 1500, v * 1.5); this.tone(55, 0.35, v * 0.6, 'sine', 0, -30); this.noiseBurst(1.2, 400, v * 0.35, 0.15); }
     else { this.noiseBurst(0.18, 1800, v); this.tone(110, 0.1, v * 0.4, 'sine', 0, -60); }
   }
+  // A bullet going past the ear: a torn-air hiss that drops in pitch
+  // (Doppler) and a supersonic snap, on the side it passed (k: 0..1 near).
+  whiz(k = 1, pan = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, d = 0.16 + 0.08 * (1 - k);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3.5;
+    f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(900, t + d);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32 * k + 0.06, t + d * 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    const pn = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+    if (pn) pn.pan.value = Math.max(-1, Math.min(1, pan));
+    src.connect(f).connect(g);
+    (pn ? g.connect(pn) : g).connect(this.master);
+    src.start(t, Math.random() * 0.5); src.stop(t + d + 0.05);
+    if (k > 0.45) this.noiseBurst(0.025, 5200, 0.22 * k, 0.7, 'highpass');
+  }
+  // A bullet glancing off stone or steel: the falling whine of a ricochet.
+  ricochet(vol = 1) {
+    if (!this.ctx || vol < 0.03) return;
+    const f0 = 2600 + Math.random() * 1400;
+    this.tone(f0, 0.42, 0.05 * vol, 'sine', 0.01, -f0 * 0.62);
+    this.tone(f0 * 1.51, 0.3, 0.018 * vol, 'sine', 0.01, -f0 * 0.9);
+    this.noiseBurst(0.04, 3000, 0.18 * vol, 0.6, 'highpass');
+  }
   punch() { this.noiseBurst(0.08, 300, 0.35); }
   crash(k) { this.noiseBurst(0.3, 500, Math.min(0.6, 0.1 + k * 0.03)); this.noiseBurst(0.15, 3000, Math.min(0.3, k * 0.015), 0.5, 'highpass'); }
   explosion() { this.noiseBurst(1.4, 200, 0.9); this.noiseBurst(0.5, 900, 0.5); }

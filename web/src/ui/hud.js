@@ -22,7 +22,7 @@ export class Hud {
       root: $('hud'), money: $('money'), stock: $('stock'), stars: $('stars'), weapon: $('weapon'), ammo: $('ammo'),
       health: $('health-bar'), armor: $('armor-bar'), zone: $('zone'), clock: $('clock'), help: $('help'),
       objective: $('objective'), subtitle: $('subtitle'), big: $('big'), bigTitle: $('big-title'), bigSub: $('big-sub'),
-      toast: $('toast'), crosshair: $('crosshair'), speed: $('speed'), fade: $('fade'), hurt: $('hurt'),
+      toast: $('toast'), crosshair: $('crosshair'), speed: $('speed'), fade: $('fade'), hurt: $('hurt'), suppress: $('suppress'),
       progress: $('progress'), progressBar: $('progress-bar'), progressLabel: $('progress-label'), timer: $('timer'),
       shop: $('shop'), fullmap: $('fullmap'), mapCanvas: $('map-canvas'), arrest: $('arrest'),
     };
@@ -500,6 +500,8 @@ export class Hud {
       setText(this.speedNum, String(Math.round(pl.vehicle.speed * 3.6)));
       setStyle(this.speedBar, 'width', `${((100 * pl.vehicle.health) / pl.vehicle.maxHealth).toFixed(1)}%`);
     } else setStyle(el.speed, 'display', 'none');
+    // (bullets cracking past: the edges of the view darken a moment)
+    setStyle(el.suppress, 'opacity', Math.min(0.7, (pl.suppress || 0) * 0.75).toFixed(2));
     setStyle(el.hurt, 'opacity', Math.min(0.6, pl.hurtFlash * 2 + (pl.health < 25 ? 0.25 + Math.sin(g.time * 5) * 0.1 : 0)).toFixed(2));
     setStyle(el.arrest, 'display', g.police.arrest > 0.1 ? 'block' : 'none');
     // (the minimap at 30 images a second: a rotated map is costly to draw)
