@@ -11,6 +11,7 @@ import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
+import { NewsHeli } from './systems/news.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
@@ -161,6 +162,7 @@ export class Game {
     this.bodies = new BodyWorld(this);
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
+    this.news = new NewsHeli(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -289,6 +291,8 @@ export class Game {
   addVehicle(v) {
     this.vehicles.push(v);
     this.scene.add(v.mesh);
+    // (into the batches at once: render/batcher.js)
+    if (this.state === 'play') this.gfx.batcher.adopt(v.mesh);
   }
 
   updateHeadSpot() {
@@ -411,6 +415,7 @@ export class Game {
         pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
         this.police.reset();
+        this.news.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
@@ -697,7 +702,8 @@ export class Game {
     if (!this.interior) {
       this.traffic.update(dt);
       this.police.update(dt);
-    }
+      this.news.update(dt);
+    } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);
     this.peds.update(dt);

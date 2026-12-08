@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeRagdoll } from './ragdoll.js';
 import { GetUp } from './getup.js';
-import { Humanoid, randomOutfit, COP_OUTFIT } from '../entities/humanoid.js';
+import { Humanoid, randomOutfit, COP_OUTFIT, disposeSome } from '../entities/humanoid.js';
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { rageBrain } from './roadRage.js';
@@ -18,6 +18,7 @@ export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 't
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
 const CROWD = { ultra: 120, haute: 95, basse: 60 };
+const SPAWN_MS = 4; // time for new passers-by per frame
 
 // Pedestrian crossings at the traffic lights (world/streetFurniture.js), in
 // 32 m buckets, built once.
@@ -392,7 +393,11 @@ export class Ped {
       this.sync();
       return;
     }
+    if (this.h.carryHidden) this.h.hideCarry(false);
     const g = this.game;
+    // Running for their life (not just hurrying off): a shopping bag is let go.
+    if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
+    this.lastSt = this.state;
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
@@ -728,6 +733,22 @@ export class Ped {
     }
   }
 
+  dropBag() {
+    const C = this.h.carry, i = C.findIndex((c) => c.slot === 'handL');
+    if (i < 0 || rand() < 0.3) return;
+    const c = C[i], m = c.mesh;
+    C.splice(i, 1);
+    m.updateWorldMatrix(true, false);
+    const x = m.matrixWorld.elements[12], z = m.matrixWorld.elements[14];
+    this.game.scene.add(m);
+    // (on its side on the ground, where the hand was)
+    m.position.set(x, (this.y || 0) + 0.056, z);
+    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    m.scale.setScalar(1);
+    m.visible = true;
+    this.game.peds.dropped.push({ m, t: this.game.time });
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
@@ -741,6 +762,18 @@ export class Ped {
   pickActivity() {
     const g = this.game, r = rand();
     if (this.jogger || WEATHER.rain > 0.3) return false;
+    // Near a sight (Louis XIV, the big wheel, the Jacobins fountain): a
+    // photo of it, or a selfie with it behind.
+    const S = g.world.sights;
+    if (S && r > 0.62 && r < 0.8 && !this.followers) {
+      for (const sg of S) {
+        const d = dist(sg.x, sg.z, this.x, this.z);
+        if (d > sg.r || d < sg.min || !g.grid.lineOfSight(this.x, this.z, sg.x, sg.z)) continue;
+        this.state = 'film'; this.filmAt = { x: sg.x, z: sg.z }; this.ring = null;
+        this.selfie = rand() < 0.45; this.timer = rand.range(4, 9);
+        return true;
+      }
+    }
     const mates = this.followers ? this.followers.filter((f) => f.leader === this && f.state === 'follow' && !f.removed && dist(f.x, f.z, this.x, this.z) < 3) : [];
     if (mates.length && r < 0.32) {
       // A group stops to talk among themselves.
@@ -1177,8 +1210,10 @@ export class Ped {
             if (rand() < dt * 0.3 && g.speech) g.speech.say(this, 'fightCheer', { cd: 3 });
           }
         }
-        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
-        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.timer = rand.range(2, 5); }
+        // (a selfie: the back to the sight, the phone held out in front)
+        if (this.selfie) this.anim = 'selfie';
+        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z) + (this.selfie ? Math.PI : 0), 5, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.selfie = false; this.timer = rand.range(2, 5); }
         break;
       }
       case 'choked': {
@@ -1442,6 +1477,7 @@ export class PedSystem {
     this.game = game;
     this.callers = []; // witnesses phoning the police
     this.list = [];
+    this.dropped = []; // bags let go in a panic, on the ground a while
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
   }
@@ -1618,6 +1654,31 @@ export class PedSystem {
       p.ring = ring ? { a: Math.atan2(p.x - x, p.z - z) + rand.range(-0.5, 0.5), r: rand.range(3.4, 5), cheer: rand() < 0.5 } : null;
       if (took === 0 && g.speech) g.speech.say(p, ring ? 'fightCheer' : 'film', { cd: 5, gap: 0.3 });
       took++;
+    }
+  }
+
+  // A man in a balaclava walking by: those who see him coming stop and
+  // stare, some say so, the timid hurry off the other way.
+  maskLook(dt) {
+    const g = this.game, pl = g.player;
+    if (!pl.h.maskOn || pl.vehicle || pl.dead || g.interior) return;
+    if ((this.maskT = (this.maskT || 0) - dt) > 0) return;
+    this.maskT = 0.5;
+    let said = false;
+    for (const p of this.list) {
+      if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.fly || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'chat' && p.state !== 'smoke' && p.state !== 'window' && p.state !== 'phone') continue;
+      const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 9 || d < 0.5 || (p.maskSeenT || 0) > g.time) continue;
+      // (facing him, more or less)
+      if ((Math.sin(p.heading) * dx + Math.cos(p.heading) * dz) / d < 0.2) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      p.maskSeenT = g.time + 40;
+      if (rand() < 0.45) continue;
+      p.releaseActivity();
+      if (!p.bold && rand() < 0.4) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(2, 3.5); }
+      else { p.state = 'watch'; p.timer = rand.range(1.5, 3); p.faceP = pl; p.speed = 0; }
+      if (!said && g.speech) { said = true; g.speech.say(p, 'maskSeen', { cd: 6 }); }
     }
   }
 
@@ -1848,6 +1909,12 @@ export class PedSystem {
     const g = this.game, pl = g.player;
     this.updateReplies(dt);
     this.updateCallers();
+    disposeSome();
+    this.maskLook(dt);
+    for (let i = this.dropped.length - 1; i >= 0; i--) {
+      const d = this.dropped[i];
+      if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }
+    }
     const px = pl.x, pz = pl.z;
     const night = g.sky.night;
     const base = this.target ?? (CROWD[g.gfx && g.gfx.quality] || 90);
@@ -1862,6 +1929,9 @@ export class PedSystem {
     const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
     this.alive = alive; this.lastTarget = target; // (the checkpoints' visitors keep within it)
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
+      // A body takes a couple of ms to build: an empty street fills over a
+      // few frames (the round goes on next frame when the time is up).
+      const t0 = performance.now();
       this.spawnCd = 0.1;
       // The crowd lives where it can be seen: from just round the corner
       // (never in plain sight under 80 m) out to 95 m. A street seen for the
@@ -1878,6 +1948,7 @@ export class PedSystem {
         }
       }
       for (let k = alive < target * 0.6 ? 3 : 1; k > 0; k--) {
+        if (performance.now() - t0 > SPAWN_MS) { this.spawnCd = 0; break; }
         const s = this.findSpawn(px, pz, 20, 95);
         if (!s) continue;
         const p = this.spawnCiv(s.x, s.z);

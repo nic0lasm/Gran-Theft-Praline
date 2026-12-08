@@ -26,6 +26,7 @@ import { fastCulling } from './batchCull.js';
 import { lodRoom } from './batchLod.js';
 
 const SCAN_EVERY = 20; // frames between two scans of the scene
+const TRACK_MS = 3; // milliseconds a frame for taking in what a scan found
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
 const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
 // A batch grows by doubling, each time copying and sending all it holds
@@ -208,6 +209,7 @@ export class Batcher {
     this.templates = new Map(); // batchGroup -> white copy of the material
     this.mirrors = new WeakMap(); // geometry -> mirrored copy
     this.frame = 0;
+    this.todo = []; // meshes a scan found, taken in a few at a time
     this.enabled = true;
     this.sleeping = new Set(); // groups asleep (see sleep)
     this.sleepOn = true;
@@ -240,9 +242,14 @@ export class Batcher {
 
   groupOf(m) { return m.userData.batchGroup || null; }
 
+  keyOf(mesh, geo) {
+    const m = mesh.material;
+    return `${this.groupOf(m) || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
+  }
+
   batchFor(mesh, geo) {
     const m = mesh.material, group = this.groupOf(m);
-    const base = `${group || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
+    const base = this.keyOf(mesh, geo);
     let key = base, b = this.batches.get(key);
     for (let k = 2; b && !b.fits(geo); k++) b = this.batches.get(key = base + '#' + k);
     if (!b) {
@@ -275,9 +282,33 @@ export class Batcher {
       const k = this.groupOf(e.mat) || e.mat;
       count.set(k, (count.get(k) || 0) + 1);
     }
-    for (const o of found) {
-      const m = o.material;
-      if (this.materials.has(m) || (count.get(this.groupOf(m) || m) || 0) >= AUTO_MIN) this.track(o);
+    this.todo = found.filter((o) => this.materials.has(o.material) || (count.get(this.groupOf(o.material) || o.material) || 0) >= AUTO_MIN);
+  }
+
+  // A new object (a car just built): its meshes go straight into the
+  // batches already made for their kind, before it is first drawn. Drawn by
+  // itself until the next scan, a car sent its whole shapes to the GPU for
+  // a few frames (20 MB and more, a hitch of 100 ms).
+  adopt(root) {
+    if (!this.enabled) return;
+    root.updateMatrixWorld(true);
+    root.traverseVisible((o) => {
+      if (this.entries.has(o) || o.layers.mask === 0 || !this.meshOk(o)) return;
+      if (this.materials.has(o.material) || this.batches.has(this.keyOf(o, o.geometry))) this.track(o);
+    });
+  }
+
+  // A few milliseconds' worth of them a frame: a new game or a street of
+  // parked cars brings a thousand meshes at once (100 ms and more in one
+  // frame); until taken in, they draw themselves.
+  trackSome() {
+    const todo = this.todo, t0 = performance.now();
+    while (todo.length && performance.now() - t0 < TRACK_MS) {
+      const o = todo.pop();
+      if (this.entries.has(o) || o.layers.mask === 0 || !this.meshOk(o)) continue;
+      let q = o.parent;
+      while (q && q !== this.scene) q = q.parent;
+      if (q) this.track(o);
     }
   }
 
@@ -416,6 +447,7 @@ export class Batcher {
   sync() {
     if (!this.enabled) return;
     if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    if (this.todo.length) this.trackSome();
     const scene = this.scene, list = this.list;
     // (a sleeper taken out of the scene stops drawing)
     for (const r of this.sleeping) {
@@ -475,7 +507,7 @@ export class Batcher {
   setEnabled(on) {
     for (const r of [...this.sleeping]) this.wake(r);
     this.enabled = on;
-    if (!on) for (const e of this.list.slice()) this.untrack(e.o, e);
+    if (!on) { this.todo = []; for (const e of this.list.slice()) this.untrack(e.o, e); }
     for (const b of this.batches.values()) b.mesh.visible = on;
   }
 

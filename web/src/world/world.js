@@ -634,6 +634,7 @@ export class World {
     const f = buildJacobins(JACOBINS.x, JACOBINS.z, JACOBINS.ry);
     this.scene.add(f.group);
     this.jacobins = f;
+    this.sights = (this.sights || []).concat([{ x: JACOBINS.x, z: JACOBINS.z, r: 26, min: 9 }]);
     this.animated = (this.animated || []).concat([f]);
   }
 

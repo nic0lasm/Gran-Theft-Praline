@@ -3,7 +3,8 @@
 // (a freeze of a tenth of a second to several seconds on a fast PC).
 //
 // - The bodies of every kind of vehicle (built once per kind, then shared:
-//   the first police car or bus built in the street took 100-150 ms).
+//   the first police car or bus built in the street took 100-150 ms), and
+//   what their first dent needs.
 // - The shader programs of every material in the scene, the city's rooms
 //   and the vehicles above included, compiled in the background by the
 //   driver (KHR_parallel_shader_compile, through compileAsync) instead of
@@ -21,7 +22,9 @@ import * as THREE from 'three';
 import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
 import { AVATAR_WARM } from '../entities/avatar.js';
 import { Humanoid, randomOutfit } from '../entities/humanoid.js';
+import { crumpleReady } from '../entities/carModels.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
+import { buildHeli } from '../entities/heliModel.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -144,11 +147,16 @@ export class Warmup {
         const v = new Vehicle(type, 0, -2000, 0);
         holder.add(v.mesh);
         built.push(v);
+        // (and what its first dent needs)
+        if (v.parts) crumpleReady(v.parts);
       } catch (e) { /* a kind that cannot be built alone: met in the street */ }
       await pause();
     }
     // (and a passer-by, whose body goes into a batch of its own)
-    try { holder.add(new Humanoid(randomOutfit()).root); } catch (e) { /* met in the street */ }
+    // (wearing a rider's helmet: its shell and visor; and a balaclava)
+    try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); hm.setMask(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
+    // (and the helicopters, police and television: same materials)
+    try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;

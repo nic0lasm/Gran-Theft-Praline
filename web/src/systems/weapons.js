@@ -135,6 +135,11 @@ export class WeaponSystem {
         if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'heli', target: hl }; }
       }
     }
+    // The television's helicopter, the same way.
+    if (g.news && g.news.heli) {
+      const t = g.news.hitTest(o, d);
+      if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'newsHeli', target: g.news.heli }; }
+    }
     // Police dogs: a small ball each.
     if (g.dogs) for (const dg of g.dogs.list) {
       if (!dg.k9 || dg.loose) continue;
@@ -173,12 +178,18 @@ export class WeaponSystem {
       const was = hit.target.dead;
       // Where and which way the bullet struck (hit reactions, the fall).
       hit.target.hitDir = dir; hit.target.hitY = hit.point.y - (hit.target.y || 0); hit.target.hitDmg = dmg;
-      hit.target.damage(dmg * (head ? 2.5 : 1), from);
+      // A helmet takes a head shot once, and is knocked off.
+      const helm = head && hit.target.h && hit.target.h.helmetOn;
+      if (helm) { hit.target.h.setHelmet(false); g.effects.sparks(hit.point, 0xffe0a0, 5); g.audio.noiseBurst(0.06, 2600, 0.25, 0.8, 'highpass'); }
+      hit.target.damage(dmg * (head && !helm ? 2.5 : 1), from);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'dog') {
       g.dogs.shot(hit.target, from);
     } else if (hit.kind === 'lamp') {
       g.lampShots.shot(hit.target, hit.point, dir, from);
+    } else if (hit.kind === 'newsHeli') {
+      g.effects.sparks(hit.point, 0xffe0a0, 5);
+      if (from === 'player') g.news.hit(dmg);
     } else if (hit.kind === 'heli') {
       g.effects.sparks(hit.point, 0xffe0a0, 5);
       g.police.heliHit(dmg, from);
