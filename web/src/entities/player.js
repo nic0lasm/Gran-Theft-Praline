@@ -945,9 +945,9 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
-    } else if ((input.hit('KeyV') || input.hit('KeyB')) && !g.interior && !this.dead && !aiming && !photo) {
-      // Talking to passers-by: V greets (a wave), B provokes (a gesture).
-      const kind = input.hit('KeyV') ? 'greet' : 'taunt';
+    } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
+      // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
+      const kind = input.hit('KeyB') ? 'greet' : 'taunt';
       const p = g.peds.address(kind);
       if (p) this.heading = Math.atan2(p.x - this.x, p.z - this.z);
       this.gest = kind === 'greet' ? 'hail' : 'talk'; this.gestT = kind === 'greet' ? 1.1 : 1.6;
@@ -956,7 +956,7 @@ export class Player {
     // (the hint when standing next to someone)
     if (this.speed < 0.3 && !g.interior && !aiming && !v && !tr && !dock && !g.hud.helpLocked) {
       if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
-      if (this.talkTo && !g.police.wanted && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4) g.hud.help('V : saluer · B : provoquer');
+      if (this.talkTo && !g.police.wanted && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4) g.hud.help('B : saluer · G : provoquer');
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
@@ -984,6 +984,8 @@ export class Player {
     leanPose(this.h.root, this.heading, this.lean);
   }
 }
+
+const _eye = new THREE.Vector3();
 
 // Third-person camera: orbit on foot, chase behind cars, collision with facades.
 export class CameraRig {
@@ -1039,6 +1041,97 @@ export class CameraRig {
     this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
   }
 
+  // Through his eyes: from the head of the rig (so the walk and the car's
+  // sway move the view), a little in front of the face so the head itself
+  // stays behind the lens; arms, gun and the car's cabin are in view.
+  firstPerson(dt) {
+    const g = this.game, pl = g.player, input = g.input, cam = this.camera, v = pl.vehicle;
+    if (!this.fpOn) {
+      this.fpOn = true; cam.near = 0.04; cam.updateProjectionMatrix();
+      this.eye = null;
+      if (this.hidPlayer) { pl.h.root.visible = true; this.hidPlayer = false; }
+    }
+    // The car's own shell from inside: its faces point out, so draw both sides.
+    const shell = v ? this.shellOf(v) : null;
+    if (shell !== this.fpShell) {
+      if (this.fpShell) for (const m of this.fpShell) m.side = THREE.FrontSide;
+      if (shell) for (const m of shell) m.side = THREE.DoubleSide;
+      this.fpShell = shell || null;
+    }
+    if (!v) this.fpCar = null;
+    const aiming = input.aiming() && pl.weapon !== 'fists' && !v;
+    let fov = aiming ? 52 : 72;
+    if (v) {
+      // Looking ahead unless the mouse looks about.
+      const sp = v.speed;
+      if (this.lookTimer <= 0) {
+        const back = v.forwardSpeed < -1 ? v.heading : v.heading + Math.PI;
+        this.yaw = dampAngle(this.yaw, back, 4, dt);
+        this.pitch = lerp(this.pitch, 0.08, dt * 3);
+      }
+      fov = 70 + Math.min(sp, 50) * 0.18;
+    } else if (!pl.busy && !pl.vault && !pl.choke && !pl.cuffed && !pl.surrender) {
+      // The body turns with the view.
+      pl.heading = dampAngle(pl.heading, this.yaw + Math.PI, pl.speed > 0.5 ? 14 : 8, dt);
+    }
+    this.pitch = clamp(this.pitch, -1.1, 1.1);
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const h = pl.h, e = _eye;
+    h.head.updateWorldMatrix(true, false);
+    h.head.getWorldPosition(e);
+    // (eyes in front of the head bone; in a car, the head held steadier)
+    const hf = v ? Math.sin(v.heading) : fx, hz = v ? Math.cos(v.heading) : fz;
+    e.x += hf * 0.13; e.z += hz * 0.13; e.y += 0.07;
+    if (!this.eye) this.eye = e.clone();
+    else {
+      const k = Math.min(1, dt * (v ? 30 : 22));
+      this.eye.x = e.x; this.eye.z = e.z; this.eye.y += (e.y - this.eye.y) * k;
+    }
+    cam.position.copy(this.eye);
+    const hp = reliefAt(pl.x, pl.z);
+    this.reliefY = hp;
+    cam.position.y += hp;
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 1.5);
+      cam.position.x += (Math.random() - 0.5) * this.shake * 0.3;
+      cam.position.y += (Math.random() - 0.5) * this.shake * 0.3;
+    }
+    cam.lookAt(cam.position.x + fx * cp * 10, cam.position.y - sp * 10, cam.position.z + fz * cp * 10);
+    if (this.drunk > 0) {
+      this.drunk -= dt;
+      const k = Math.min(1, this.drunk / 10);
+      cam.rotation.z += Math.sin(g.time * 1.1) * 0.07 * k;
+    }
+    this.fov = lerp(this.fov, fov, Math.min(1, dt * 6));
+    this.dist = 0.1;
+    if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+  }
+
+  // Every opaque material of the car (and the batch copies that draw them).
+  shellOf(v) {
+    if (this.fpCar === v) return this.fpShell;
+    this.fpCar = v;
+    const set = new Set(), B = this.game.gfx && this.game.gfx.batcher;
+    v.mesh.traverse((o) => {
+      const m = o.isMesh && o.material;
+      if (!m || Array.isArray(m) || m.transparent) return;
+      set.add(m);
+      const t = B && m.userData.batchGroup && B.templates.get(m.userData.batchGroup);
+      if (t) set.add(t);
+    });
+    return [...set];
+  }
+
+  leaveFp() {
+    this.fpOn = false;
+    const cam = this.camera;
+    cam.near = 0.1; cam.updateProjectionMatrix();
+    if (this.fpShell) { for (const m of this.fpShell) m.side = THREE.FrontSide; this.fpShell = null; }
+    this.fpCar = null;
+    this.dist = 3;
+  }
+
   kick(up, side) {
     this.pitch = clamp(this.pitch - up, -0.6, 1.2);
     this.yaw += side;
@@ -1061,6 +1154,14 @@ export class CameraRig {
       this.pitch += back * 0.75;
       if (Math.abs(this.recoil) < 1e-4) this.recoil = 0;
     }
+    // V: first-person view (on foot and at the wheel).
+    if (input.hit('KeyV') && !pl.dead) { this.fp = !this.fp; g.hud.toast(this.fp ? 'Vue subjective (V pour revenir)' : 'Vue à la troisième personne'); }
+    const ph0 = g.phone && g.phone.camera;
+    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
+      this.firstPerson(dt);
+      return;
+    }
+    if (this.fpOn) this.leaveFp();
     let target, d, height, side = 0, fov = 62;
     if (pl.vehicle) {
       const v = pl.vehicle;
