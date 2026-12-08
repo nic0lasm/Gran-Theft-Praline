@@ -345,6 +345,7 @@ export class Game {
     a.damage(dmg); b.damage(dmg);
     if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
+    if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.
@@ -463,6 +464,7 @@ export class Game {
         else { o.vx += ((o.x - v.x) / (d || 1)) * k; o.vz += ((o.z - v.z) / (d || 1)) * k; }
       }
     }
+    this.peds.spectate(v.x, v.z, 55, 4, 25);
     if (v.lastHitBy === 'player' || v.playerOwned) this.police.crime(v.police ? 3 : 2, v.x, v.z, 'explosion');
     this.events.emit('vehicleExploded', v);
   }

@@ -11,7 +11,7 @@ import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
-export const CALM = new Set(['wander', 'idle', 'watch', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
+export const CALM = new Set(['wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -283,6 +283,7 @@ export class Ped {
         g.audio.punch();
         g.effects.blood(new THREE.Vector3(this.x, 1, this.z));
         if (!this.dead) this.damage(sp * 9, fromPlayer ? 'player' : null, 'runover');
+        g.peds.spectate(this.x, this.z, 30, 2);
         v.vx *= 0.9; v.vz *= 0.9;
         v.bump = Math.min(1, sp * 0.03);
         break;
@@ -687,6 +688,15 @@ export class Ped {
         if (this.timer <= 0) { this.state = 'wander'; this.timer = rand.range(2, 5); }
         break;
       }
+      case 'film': {
+        // Phone up, filming what just happened.
+        this.speed = 0;
+        this.anim = 'photo';
+        const F = this.filmAt;
+        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
+        break;
+      }
       case 'board': {
         // Getting on a bus at its stop.
         const v = this.bus;
@@ -912,6 +922,27 @@ export class PedSystem {
   }
 
   // Witnesses: civilians who see a crime call the police after a delay.
+  // Something to see (a crash, a wreck burning, someone run over): a few
+  // people nearby stop and film it on their phone.
+  spectate(x, z, r = 35, n = 3, minD = 6) {
+    const g = this.game;
+    if ((this.specT || 0) > g.time) return;
+    this.specT = g.time + 1.5;
+    let took = 0;
+    for (const p of this.list) {
+      if (took >= n) break;
+      if (p.dead || p.cop || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'watch' && p.state !== 'chat' && p.state !== 'phone') continue;
+      const d = dist(p.x, p.z, x, z);
+      if (d > r || d < minD || rand() < 0.35) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, x, z)) continue;
+      p.releaseActivity();
+      p.state = 'film'; p.filmAt = { x, z }; p.timer = rand.range(6, 14);
+      if (took === 0 && g.speech) g.speech.say(p, 'film', { cd: 5, gap: 0.3 });
+      took++;
+    }
+  }
+
   witness(severity, x, z) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
