@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import { rand } from '../util.js';
 
 export const LINES = {
+  bodyFound: ['Oh mon Dieu !', 'Monsieur ? Vous m’entendez ?', 'Il y a quelqu’un par terre !', 'Appelez les secours !', 'Ne bougez pas, j’arrive !'],
+  samu: ['Allô, le SAMU ? Il y a quelqu’un par terre…', 'Allô le 15 ? Venez vite, il ne bouge plus !', 'Je ne sais pas, il est tombé ! Venez vite !', 'Oui, il respire… je crois. Dépêchez-vous !'],
+  bodyAid: ['Restez avec moi…', 'Les secours arrivent, tenez bon.', 'Vous m’entendez ? Serrez-moi la main.', 'Respirez… doucement.'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],

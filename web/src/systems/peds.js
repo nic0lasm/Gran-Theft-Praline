@@ -13,7 +13,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -369,7 +369,7 @@ export class Ped {
     }
     const g = this.game;
     let anim = 'walk';
-    if ((this.dead || this.fly) && (this.bench || this.partner || this.atm)) this.releaseActivity();
+    if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
       for (const v of g.peds.fast || g.vehicles) {
@@ -538,10 +538,90 @@ export class Ped {
   }
 
   // Leave a bench or a conversation cleanly.
+  // Someone lying in the street (shot, run over, fallen): a passer-by who
+  // sees it runs over, phones the SAMU, then kneels by them until the
+  // ambulance comes; a few others stop to look or film; a few hurry away.
+  bodyCheck(dt) {
+    const g = this.game;
+    this.bodyT = (this.bodyT ?? rand() * 0.6) - dt;
+    if (this.bodyT > 0) return false;
+    this.bodyT = 0.6;
+    const R = g.rescue;
+    if (!R || !R.calls.length || g.interior || this.followers || this.leader) return false;
+    for (const b of R.calls) {
+      if (b.removed || !(b.dead || b.wounded) || b.medic) continue;
+      const d = dist(this.x, this.z, b.x, b.z);
+      if (d > 16 || d < 0.6) continue;
+      if (R.unit && R.unit.body === b && R.unit.phase === 'care') continue; // (the medics have it)
+      if (!g.grid.lineOfSight(this.x, this.z, b.x, b.z)) continue;
+      // (not with gunfire about)
+      if (g.police.wanted >= 2 && dist(g.player.x, g.player.z, b.x, b.z) < 30) return false;
+      const h = b.helper;
+      const busy = h && !h.removed && !h.dead && h.aidOf === b && (h.state === 'toBody' || h.state === 'aid');
+      if (!busy && rand() < (this.bold ? 0.85 : 0.55)) {
+        this.releaseActivity();
+        b.helper = this; this.aidOf = b;
+        this.state = 'toBody'; this.timer = 25;
+        if (g.speech) g.speech.say(this, 'bodyFound', { cd: 3, force: true });
+        return true;
+      }
+      if ((b.gawk || 0) < 3 && rand() < 0.6) {
+        b.gawk = (b.gawk || 0) + 1;
+        this.releaseActivity();
+        if (rand() < 0.25 && !this.bold) {
+          this.state = 'flee'; this.threat = { x: b.x, z: b.z }; this.timer = 5;
+        } else {
+          this.state = 'film'; this.filmAt = { x: b.x, z: b.z }; this.ring = null; this.timer = rand.range(8, 16);
+        }
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  aidUpdate(dt) {
+    const g = this.game, b = this.aidOf, R = g.rescue;
+    const gone = !b || b.removed || !(b.dead || b.wounded) || b.helper !== this;
+    const medics = R && R.unit && R.unit.body === b && R.unit.medics.some((m) => dist(m.x, m.z, b.x, b.z) < 4);
+    if (gone || medics || this.timer <= 0) {
+      // (the professionals take over, or it is over: step back)
+      if (b && b.helper === this) b.helper = null;
+      this.aidOf = null;
+      this.state = 'wander'; this.timer = rand.range(4, 9);
+      if (b && !b.removed) this.heading = Math.atan2(this.x - b.x, this.z - b.z);
+      return;
+    }
+    // (beside the body's chest, kneeling side on)
+    const bx = b.x, bz = b.z;
+    if (this.state === 'toBody') {
+      this.speed = 3.1; this.anim = 'walk';
+      const dd = dist(this.x, this.z, bx, bz);
+      if (dd < 0.95) { this.state = 'aid'; this.aidT = 0; this.timer = 70; return; }
+      // (straight out into the road if that is where they lie)
+      this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(bx - this.x, bz - this.z), true, 1), 9, dt);
+      if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + 0.8, true);
+      return;
+    }
+    this.speed = 0;
+    this.aidT += dt;
+    this.heading = dampAngle(this.heading, Math.atan2(bx - this.x, bz - this.z), 6, dt);
+    if (this.aidT < 6) {
+      // On the phone to the 15.
+      this.anim = 'phone';
+      if (this.aidT - dt < 0.6 && this.aidT >= 0.6 && g.speech) g.speech.say(this, 'samu', { cd: 2, force: true });
+      if (this.aidT >= 5.5) b.called = true;
+    } else {
+      this.anim = 'kneel';
+      if (g.speech && rand() < dt * 0.12) g.speech.say(this, 'bodyAid', { cd: 7 });
+    }
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
     if (this.atm) { if (this.state === 'atm') this.cashT = 90; if (this.atm.user === this) this.atm.user = null; this.atm = null; }
+    if (this.aidOf) { if (this.aidOf.helper === this) this.aidOf.helper = null; this.aidOf = null; }
   }
 
   // Free-time choices while strolling: sit on a bench, chat with someone,
@@ -828,6 +908,7 @@ export class Ped {
         // Back with their friends after a fright.
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
+        if (!this.jogger && this.bodyCheck(dt)) break;
         if (this.timer <= 0 && this.pickActivity()) break;
         if (this.timer <= 0) {
           this.timer = rand.range(3, 9);
@@ -1130,6 +1211,7 @@ export class Ped {
         if (this.timer <= 0) { this.state = 'wander'; this.h.smokeK = 0; this.timer = rand.range(3, 8); }
         break;
       }
+      case 'toBody': case 'aid': this.aidUpdate(dt); break;
       case 'toAtm': {
         const a = this.atm;
         if (!a) { this.state = 'wander'; break; }
