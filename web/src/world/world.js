@@ -1176,6 +1176,7 @@ export class World {
       poles.setMatrixAt(i, m);
       heads.setMatrixAt(i, m);
       g.set(g.ix(l.x), g.iz(l.z), T.OBST);
+      l.hm = heads; l.hi = i; // (its glass, put out by a bullet: lampShots.js)
       this.lamps.push(l);
     });
     poles.castShadow = true;
@@ -1228,7 +1229,7 @@ export class World {
       m.makeRotationY(l.ry).setPosition(l.x, 0, l.z);
       ironM.setMatrixAt(i, m);
       glassM.setMatrixAt(i, m);
-      this.lamps.push({ x: l.x + Math.sin(l.ry) * (ARM - 0.02), z: l.z + Math.cos(l.ry) * (ARM - 0.02), y: GLASS, wall: true });
+      this.lamps.push({ x: l.x + Math.sin(l.ry) * (ARM - 0.02), z: l.z + Math.cos(l.ry) * (ARM - 0.02), y: GLASS, wall: true, hm: glassM, hi: i });
     });
     ironM.castShadow = true;
     this.scene.add(ironM, glassM);

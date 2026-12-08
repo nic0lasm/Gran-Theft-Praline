@@ -49,7 +49,11 @@ export class LampHalos {
     const mesh = new THREE.InstancedMesh(geo, mat, lamps.length);
     const m = new THREE.Matrix4();
     // (raised with the city on the slopes: relief.js)
-    lamps.forEach((l, i) => mesh.setMatrixAt(i, m.makeTranslation(l.x, (l.y ?? GLASS_Y) + reliefAt(l.x, l.z), l.z)));
+    lamps.forEach((l, i) => {
+      m.makeTranslation(l.x, (l.y ?? GLASS_Y) + reliefAt(l.x, l.z), l.z);
+      if (l.out) { l.haloY = m.elements[13]; m.elements[13] = -1e4; } // (shot out: lampShots.js)
+      mesh.setMatrixAt(i, m);
+    });
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     mesh.userData.noBatch = true;

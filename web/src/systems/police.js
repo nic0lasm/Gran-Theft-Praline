@@ -520,7 +520,9 @@ export class PoliceSystem {
     if (loud) return true;
     const a = Math.abs(wrapAngle(Math.atan2(pl.x - o.x, pl.z - o.z) - heading));
     const night = clamp((g.sky.night - 0.35) / 0.5, 0, 1);
-    let r = range * (1 - 0.6 * night) * (pl.sneak ? 0.6 : 1);
+    // (a street whose lamps the player shot out is darker still)
+    const dark = g.lampShots ? g.lampShots.dark : 0;
+    let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1);
     if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
     if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
     return d < r;
