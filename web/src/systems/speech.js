@@ -5,6 +5,14 @@ import * as THREE from 'three';
 import { rand } from '../util.js';
 
 export const LINES = {
+  cashSeen: ['Oh, des billets !', 'C’est mon jour de chance…', 'Personne ? Bon…', 'Ça, c’est pour moi !'],
+  cashGot: ['Hop, dans la poche.', 'Merci bien !', 'Trop facile.'],
+  copCall: ['Allô, la police ? Venez vite !', 'Il y a un fou, là, dans la rue !', 'Oui, je le vois encore… il est là !', 'Police ? Il y a eu des coups de feu !', 'Dépêchez-vous, il est dangereux !'],
+  bodyFound: ['Oh mon Dieu !', 'Monsieur ? Vous m’entendez ?', 'Il y a quelqu’un par terre !', 'Appelez les secours !', 'Ne bougez pas, j’arrive !'],
+  samu: ['Allô, le SAMU ? Il y a quelqu’un par terre…', 'Allô le 15 ? Venez vite, il ne bouge plus !', 'Je ne sais pas, il est tombé ! Venez vite !', 'Oui, il respire… je crois. Dépêchez-vous !'],
+  bodyAid: ['Restez avec moi…', 'Les secours arrivent, tenez bon.', 'Vous m’entendez ? Serrez-moi la main.', 'Respirez… doucement.'],
+  knifeOut: ['Tu vas voir ce que tu vas prendre !', 'Approche, si t’es un homme !', 'Allez, viens !', 'Je vais te planter !'],
+  bumpDown: ['Aïe ! Mais t’es malade ?', 'Hé ! Espèce de brute !', 'Au secours, il m’a renversé !', 'Non mais ça va pas ?!'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],

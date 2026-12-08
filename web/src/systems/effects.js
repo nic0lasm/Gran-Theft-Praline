@@ -94,6 +94,104 @@ export class Effects {
     });
   }
 
+  // Thick tyre smoke (burnouts, drifts, wheelspin): one instanced mesh of
+  // camera-facing puffs that swell to a few metres, rise a little, drift
+  // with the wind and linger for seconds, as in the big open-world games.
+  // Live puffs are kept packed at the front of the arrays.
+  initCloud() {
+    const cap = 640;
+    const base = new THREE.PlaneGeometry(1, 1);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = base.index;
+    geo.setAttribute('position', base.attributes.position);
+    geo.setAttribute('uv', base.attributes.uv);
+    const iPos = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    const iDat = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('iPos', iPos); geo.setAttribute('iDat', iDat);
+    geo.instanceCount = 0;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: this.puffTex }, uColor: { value: new THREE.Color(0.7, 0.7, 0.7) } },
+      vertexShader: `attribute vec3 iPos; attribute vec3 iDat; varying vec2 vUv; varying float vA;
+        void main() { vUv = uv; vA = iDat.y;
+          vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+          float c = cos(iDat.z), s = sin(iDat.z);
+          mv.xy += mat2(c, s, -s, c) * position.xy * iDat.x;
+          gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D map; uniform vec3 uColor; varying vec2 vUv; varying float vA;
+        void main() { float a = texture2D(map, vUv).a * vA; if (a < 0.004) discard;
+          gl_FragColor = vec4(uColor, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false; m.renderOrder = 2; m.userData.noBatch = true; m.userData.shared = true;
+    m.visible = false;
+    this.scene.add(m);
+    this.cloud = { m, cap, n: 0, pos: iPos.array, dat: iDat.array, iPos, iDat,
+      vel: new Float32Array(cap * 3), age: new Float32Array(cap), life: new Float32Array(cap),
+      s0: new Float32Array(cap), s1: new Float32Array(cap), a0: new Float32Array(cap), rv: new Float32Array(cap) };
+  }
+
+  // One puff at (x, y, z) thrown with (vx, vz); k 0..1 how thick.
+  tyreCloud(x, y, z, vx, vz, k = 1) {
+    if (!this.cloud) this.initCloud();
+    const C = this.cloud;
+    let i = C.n;
+    if (i >= C.cap) { // (full: the oldest-looking slot goes)
+      let best = 0, ba = -1;
+      for (let j = 0; j < C.cap; j += 7) { const a = C.age[j] / C.life[j]; if (a > ba) { ba = a; best = j; } }
+      i = best;
+    } else C.n++;
+    C.pos[i * 3] = x; C.pos[i * 3 + 1] = y; C.pos[i * 3 + 2] = z;
+    C.vel[i * 3] = vx + rand.range(-0.6, 0.6); C.vel[i * 3 + 1] = rand.range(0.25, 0.7); C.vel[i * 3 + 2] = vz + rand.range(-0.6, 0.6);
+    C.age[i] = 0; C.life[i] = rand.range(2.8, 5.2) * (0.6 + 0.4 * k);
+    C.s0[i] = rand.range(0.5, 0.8); C.s1[i] = rand.range(2.6, 4.6) * (0.7 + 0.3 * k);
+    C.a0[i] = rand.range(0.22, 0.34) * (0.5 + 0.5 * k);
+    C.rv[i] = rand.range(-0.5, 0.5);
+    C.dat[i * 3 + 2] = rand() * 6.28;
+  }
+
+  updateCloud(dt, g) {
+    const C = this.cloud;
+    if (!C || (!C.n && !C.m.visible)) return;
+    const W = g.weather, wind = W ? (W.state === 'orage' ? 3.5 : 1.2) : 1.2, wa = W ? W.windA || 0 : 0;
+    const wx = Math.cos(wa) * wind, wz = Math.sin(wa) * wind;
+    const drag = Math.exp(-1.6 * dt);
+    const { pos, dat, vel, age, life, s0, s1, a0, rv } = C;
+    for (let i = 0; i < C.n; i++) {
+      age[i] += dt;
+      if (age[i] >= life[i]) {
+        // (swap the last live puff into this slot)
+        const j = --C.n;
+        if (j !== i) {
+          for (let c = 0; c < 3; c++) { pos[i * 3 + c] = pos[j * 3 + c]; vel[i * 3 + c] = vel[j * 3 + c]; dat[i * 3 + c] = dat[j * 3 + c]; }
+          age[i] = age[j]; life[i] = life[j]; s0[i] = s0[j]; s1[i] = s1[j]; a0[i] = a0[j]; rv[i] = rv[j];
+          i--;
+        }
+        continue;
+      }
+      const t = age[i] / life[i];
+      vel[i * 3] = wx + (vel[i * 3] - wx) * drag; vel[i * 3 + 2] = wz + (vel[i * 3 + 2] - wz) * drag;
+      vel[i * 3 + 1] = vel[i * 3 + 1] * drag + 0.12 * dt;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      const size = s0[i] + (s1[i] - s0[i]) * (1 - (1 - t) * (1 - t));
+      // (the puff's centre stays high enough not to cut a line in the road)
+      pos[i * 3 + 1] = Math.max(pos[i * 3 + 1] + vel[i * 3 + 1] * dt, size * 0.38);
+      dat[i * 3] = size;
+      dat[i * 3 + 1] = a0[i] * Math.min(1, age[i] * 6) * Math.pow(1 - t, 1.6);
+      dat[i * 3 + 2] += rv[i] * dt * (1 - t);
+    }
+    C.m.visible = C.n > 0;
+    C.m.geometry.instanceCount = C.n;
+    if (!C.n) return;
+    C.iPos.needsUpdate = true; C.iDat.needsUpdate = true;
+    // Lit like the street: grey-white by day, dim and warm under the lamps.
+    const night = g.sky.night || 0, day = 1 - night;
+    C.m.material.uniforms.uColor.value.setRGB(0.6 * day + 0.075 * night, 0.6 * day + 0.062 * night, 0.62 * day + 0.05 * night);
+  }
+
   add(obj, life, update) {
     this.scene.add(obj);
     this.items.push({ obj, life, max: life, update });
@@ -618,8 +716,9 @@ export class Effects {
     this.boomT = 0.6;
   }
 
-  update(dt) {
+  update(dt, g) {
     this.updateDebris(dt);
+    if (g) this.updateCloud(dt, g);
     this.updateCarHoles();
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];

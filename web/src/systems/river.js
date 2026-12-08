@@ -508,6 +508,7 @@ export class RiverSystem {
     for (const b of this.boats) {
       if (b.removed || (b.dead && b.sink > 0.4) || b.driver === 'player') continue;
       const d = dist(b.x, b.z, pl.x, pl.z);
+      if (d > b.halfL + 14) continue; // (too far to board: no need to project it on the river)
       if (pl.swim) {
         if (!b.contains(pl.x, pl.z, 1.4)) continue;
       } else {

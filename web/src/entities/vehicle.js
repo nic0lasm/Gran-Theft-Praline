@@ -50,7 +50,10 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null };
+// Airbags: a cushion of pale nylon, shared.
+const BAG_GEO = new THREE.SphereGeometry(0.21, 18, 12);
+const BAG_MAT = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.95 });
 
 // Doors torn off, tumbling to the road and lying there for a while.
 const LOOSE = [];
@@ -184,7 +187,7 @@ export class Vehicle {
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy; }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy && !(this.bags && this.bags.t < 3); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwdX() { return Math.sin(this.heading); }
@@ -353,6 +356,8 @@ export class Vehicle {
       const d = hit && Math.random() < 0.6 ? hit : k > 16 && Math.random() < 0.3 ? this.doors[Math.floor(Math.random() * this.doors.length)] : null;
       if (d && !d.hood && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
     }
+    // A hard frontal blow fires the airbags.
+    if (!side && pz > 0 && k > 12) this.deployAirbags();
     // A blow on the nose buckles the bonnet's catch: it springs up and
     // flaps from then on (a very hard one throws it off).
     const hood = this.hood;
@@ -400,7 +405,32 @@ export class Vehicle {
   }
 
   // Body shop: panels beaten back into shape, new glass and lamps.
+  // The driver's from the wheel hub, the passenger's from the dashboard:
+  // out in a few hundredths of a second, then sagging as the gas escapes.
+  deployAirbags() {
+    if (this.bags || !this.steerWheel || this.def.bike || !this.chassis) return;
+    const pv = this.steerWheel.parent.position;
+    const mk = (x, y, z, s) => {
+      const m = new THREE.Mesh(BAG_GEO, BAG_MAT);
+      m.position.set(x, y, z); m.scale.setScalar(0.001); m.userData.noBatch = true; m.userData.size = s;
+      this.chassis.add(m);
+      return m;
+    };
+    this.bags = { t: 0, list: [mk(pv.x, pv.y + 0.03, pv.z - 0.16, [1, 1.05, 0.6]), mk(-pv.x, pv.y + 0.1, pv.z + 0.03, [1.2, 1, 0.75])] };
+    this.rev++;
+    if (DENTS.bag) DENTS.bag(this);
+  }
+
+  updateBags(dt) {
+    const B = this.bags;
+    if (!B || B.t >= 3) return;
+    B.t += dt;
+    const t = B.t, f = t < 0.045 ? t / 0.045 : t < 0.6 ? 1 : Math.max(0.58, 1 - (t - 0.6) * 0.3);
+    for (const m of B.list) { const s = m.userData.size; m.scale.set(s[0] * f, s[1] * f, s[2] * f * (t < 0.6 ? 1 : 0.85)); }
+  }
+
   repairBody() {
+    if (this.bags) { for (const m of this.bags.list) m.removeFromParent(); this.bags = null; }
     for (const p of this.parts) {
       const g = p.geometry;
       // (back to the shape shared by its type)
@@ -787,6 +817,7 @@ export class Vehicle {
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
     const doorsMoving = this.doors.length ? this.updateDoors(dt) : false;
+    if (this.bags) this.updateBags(dt);
     if (still && !doorsMoving && this.restKey === key) return;
     this.restKey = still ? key : null;
     if (dyn) {

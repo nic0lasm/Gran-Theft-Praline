@@ -148,6 +148,9 @@ export class WeaponSystem {
     }
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
+    // The lanterns of the street lamps, up on their posts.
+    const lh = g.lampShots && g.lampShots.rayHit(o, d, bestD);
+    if (lh) { bestD = lh.dist; hit = lh; }
     return hit;
   }
 
@@ -173,6 +176,8 @@ export class WeaponSystem {
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'dog') {
       g.dogs.shot(hit.target, from);
+    } else if (hit.kind === 'lamp') {
+      g.lampShots.shot(hit.target, hit.point, dir, from);
     } else if (hit.kind === 'heli') {
       g.effects.sparks(hit.point, 0xffe0a0, 5);
       g.police.heliHit(dmg, from);
@@ -191,6 +196,8 @@ export class WeaponSystem {
       }
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
+      // (low in the back: the tank, perhaps)
+      if (g.fuel && !g.interior) g.fuel.shot(v, hit.point);
       // Tyres burst under fire, windows star, and the body takes the blow.
       if (!v.isBoat) {
         const ti = v.tyreAt ? v.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
@@ -241,10 +248,18 @@ export class WeaponSystem {
       if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
+      if (g.fuel && !g.interior) g.fuel.spark(hit.point, from);
     }
   }
 
   // Player shooting from the camera crosshair.
+  // Blows timed to land partway through their move (stomp).
+  tickPending(dt) {
+    const P = this.pending;
+    if (!P || !P.length) return;
+    for (let i = P.length - 1; i >= 0; i--) if ((P[i].t -= dt) <= 0) { const f = P[i].fn; P.splice(i, 1); f(); }
+  }
+
   playerFire(dt) {
     const g = this.game, pl = g.player, input = g.input;
     this.cd -= dt;
@@ -343,6 +358,28 @@ export class WeaponSystem {
     inv.clip += take; inv.reserve -= take;
   }
 
+  stomp(target, fx, fz, d) {
+    const g = this.game, pl = g.player;
+    pl.punchDur = pl.punchT = 0.55; pl.stomp = true;
+    this.combo = 0;
+    // (in kicking range of the body, beside it)
+    if (d > 0.6) { const step = Math.min(1.2, d - 0.55); if (g.grid.walkable(pl.x + fx * step, pl.z + fz * step)) { pl.x += fx * step; pl.z += fz * step; } }
+    const hit = () => {
+      if (target.removed || target.dead && !target.rag) return;
+      g.audio.punch(); g.audio.noiseBurst(0.12, 180, 0.3);
+      if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.06);
+      target.hitDir = { x: fx, z: fz }; target.hitY = 0.5; target.hitDmg = 26;
+      target.damage(24 * (1 + ((g.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
+      // (pressed into the ground, a little forward)
+      if (target.rag && target.rag.physical) target.rag.hit(1, fx * 22, -55, fz * 22);
+      if (target.ko > 0) target.ko += 2;
+      if (!g.interior) g.peds.spectate(target.x, target.z, 24, 3, 3, true);
+    };
+    // (the boot comes down a moment after the knee comes up)
+    this.pending = this.pending || [];
+    this.pending.push({ t: 0.24, fn: hit });
+  }
+
   punch(w = WEAPONS.fists) {
     const g = this.game, pl = g.player;
     pl.punchDur = w.dur || 0.3;
@@ -366,6 +403,11 @@ export class WeaponSystem {
     const dx = target.x - pl.x, dz = target.z - pl.z, d = Math.hypot(dx, dz) || 1;
     pl.heading = Math.atan2(dx, dz);
     fx = dx / d; fz = dz / d;
+    // Someone on the ground: a kick, stamped down (bare-handed).
+    if (w.id === 'fists' && (target.rag || target.fly || target.getup || target.wounded || target.ko > 0)) {
+      this.stomp(target, fx, fz, d);
+      return;
+    }
     // From behind, unseen: a takedown (a choke hold bare-handed, a blow
     // that knocks out with a bat, the knife for good).
     const th = target.vh ?? target.heading;
@@ -391,6 +433,17 @@ export class WeaponSystem {
     target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
     target.hitDmg = finisher ? 40 : w.dmg;
     let dmg = w.dmg * (finisher ? 1.6 : 1) * (1 + ((this.game.stats.fitness || 0) / 100) * 0.6);
+    // Someone squaring up to him and facing the blow may take it on the
+    // forearms (bare fists only): little harm, and he hits back at once.
+    if (w.id === 'fists' && target.fighting && !finisher && !(target.stunT > 0) && !(target.swingT > 0) && away < -0.5 && rand() < 0.3) {
+      target.blockT = 0.4;
+      target.rageCd = Math.min(target.rageCd || 0, 0.3);
+      target.h.flinch(fx, fz, 0.25, 'chest', th);
+      target.damage(dmg * 0.2, 'player', 'assault');
+      g.audio.noiseBurst && g.audio.noiseBurst(0.05, 1800, 0.2);
+      this.combo = 0;
+      return;
+    }
     // Bare fists floor someone on their feet rather than kill them: knocked
     // out for a while (hitting them on the ground can still finish them).
     let ko = false;
@@ -406,7 +459,7 @@ export class WeaponSystem {
       if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.14);
       if (!g.interior) g.peds.spectate(target.x, target.z, 24, 3, 3, true);
     }
-    if (!target.dead) target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65;
+    if (!target.dead) { target.stunT = finisher ? 0 : w.swing === 'bat' ? 0.9 : 0.65; target.swingT = 0; }
     if (!target.fly && !target.rag && ((w.knock && (target.dead || Math.random() < w.knock)) || (finisher && !target.dead))) {
       // A bat blow, or the last punch of a combo, knocks people over
       // (they get up again if alive).

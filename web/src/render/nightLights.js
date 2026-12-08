@@ -43,6 +43,7 @@ export class NightLights {
     const fx = cam.position.x + (this._f.x / fl) * 12, fz = cam.position.z + (this._f.z / fl) * 12;
     const best = [];
     for (const l of g.world.lamps) {
+      if (l.out) continue; // (shot out: lampShots.js)
       const dc = Math.hypot(l.x - cam.position.x, l.z - cam.position.z);
       if (dc > REACH) continue;
       const d = Math.hypot(l.x - fx, l.z - fz);
@@ -53,6 +54,12 @@ export class NightLights {
       }
     }
     this.want = best.map((b) => b.l);
+  }
+
+  // A lamp shot out: its light goes at once.
+  drop(l) {
+    for (const s of this.slots) if (s.lamp === l) { s.lamp = null; s.w = 0; }
+    this.want = this.want.filter((w) => w !== l);
   }
 
   update(dt) {

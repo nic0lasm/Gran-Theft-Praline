@@ -6,7 +6,7 @@
 // real places. Seen from the Presqu'île, it is the city round it.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from '../util.js';
 import far from './farCity.json';
 import { terrainAt } from './zone.js';
@@ -220,27 +220,42 @@ export function buildFarCity(world, batch) {
   scene.add(outer);
 
   // ---- Trees on the slopes and in the far gardens ------------------------
-  const treeGeo = new THREE.IcosahedronGeometry(5, 1);
-  const tp = treeGeo.attributes.position, tr = makeRng(7), seen = new Map();
-  for (let i = 0; i < tp.count; i++) {
-    const key = `${tp.getX(i).toFixed(2)},${tp.getY(i).toFixed(2)},${tp.getZ(i).toFixed(2)}`;
-    if (!seen.has(key)) seen.set(key, 0.82 + tr() * 0.32);
-    const k = seen.get(key);
-    tp.setXYZ(i, tp.getX(i) * k, tp.getY(i) * k * (tp.getY(i) < 0 ? 0.6 : 1), tp.getZ(i) * k);
-  }
-  treeGeo.deleteAttribute('normal'); treeGeo.deleteAttribute('uv');
-  const crown = mergeGeometries([treeGeo], false);
-  crown.computeVertexNormals();
+  // (two crowns: the rounder one for the few trees within reach of the
+  // streets one can walk, a 20-facet one for the thousands beyond, where a
+  // crown is a few pixels: 320k triangles a frame down to under 100k)
+  const crownGeo = (detail) => {
+    const treeGeo = new THREE.IcosahedronGeometry(5, detail);
+    const tp = treeGeo.attributes.position, tr = makeRng(7), seen = new Map();
+    for (let i = 0; i < tp.count; i++) {
+      const key = `${tp.getX(i).toFixed(2)},${tp.getY(i).toFixed(2)},${tp.getZ(i).toFixed(2)}`;
+      if (!seen.has(key)) seen.set(key, 0.82 + tr() * 0.32);
+      const k = seen.get(key);
+      tp.setXYZ(i, tp.getX(i) * k, tp.getY(i) * k * (tp.getY(i) < 0 ? 0.6 : 1), tp.getZ(i) * k);
+    }
+    treeGeo.deleteAttribute('normal'); treeGeo.deleteAttribute('uv');
+    // (shaded smooth: twenty flat facets read as a rock)
+    const crown = mergeVertices(treeGeo);
+    crown.computeVertexNormals();
+    return crown;
+  };
   const MAX_TREES = 4000;
-  const trees = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), MAX_TREES);
+  const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+  const trees = new THREE.InstancedMesh(crownGeo(1), treeMat, MAX_TREES);
+  const treesFar = new THREE.InstancedMesh(crownGeo(0), treeMat, MAX_TREES);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  let nt = 0;
+  let nt = 0, nNear = 0, nf = 0;
+  const nearPlay = (x, z) => {
+    for (const r of [40, 80, 130, 190]) for (let a = 0; a < 8; a++) if (world.isPlayLand(x + Math.sin(a * 0.785) * r, z + Math.cos(a * 0.785) * r)) return true;
+    return false;
+  };
   const plant = (x, z, h) => {
     const k = rng.range(0.6, 1.5);
     q.setFromAxisAngle(up, rng() * Math.PI * 2);
     m.compose(new THREE.Vector3(x, h + 2.5 * k, z), q, new THREE.Vector3(k, k * rng.range(0.75, 1.05), k));
-    trees.setMatrixAt(nt, m);
-    trees.setColorAt(nt++, col.setHSL(0.21 + rng() * 0.09, 0.3 + rng() * 0.15, 0.16 + rng() * 0.1));
+    col.setHSL(0.21 + rng() * 0.09, 0.3 + rng() * 0.15, 0.16 + rng() * 0.1);
+    nt++;
+    if (nearPlay(x, z)) { trees.setMatrixAt(nNear, m); trees.setColorAt(nNear++, col); }
+    else { treesFar.setMatrixAt(nf, m); treesFar.setColorAt(nf++, col); }
   };
   // (the survey's green: parks and the wooded balmes)
   for (let v = 0; v < K.length && nt < MAX_TREES * 0.6; v++) {
@@ -255,8 +270,8 @@ export function buildFarCity(world, batch) {
     if (rng() > woods(x, z) * 0.6 + slope * 1.4 + 0.1) continue;
     plant(x, z, h - reliefAt(x, z));
   }
-  trees.count = nt;
-  scene.add(trees);
+  trees.count = nNear; treesFar.count = nf;
+  scene.add(trees, treesFar);
 
   // ---- The far buildings, from their surveyed roofs ----------------------
   // Facets sharing an edge are one building (one tint); walls only where a

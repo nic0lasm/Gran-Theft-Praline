@@ -39,7 +39,8 @@ export class RescueService {
       if (this.calls.length && this.cd <= 0 && !g.interior) {
         const first = this.calls[0];
         first.callT = (first.callT || 0) + dt;
-        if (first.callT > 6) this.dispatch(first);
+        // (once a passer-by has phoned; else someone out of sight did)
+        if (first.callT > (first.called ? 3 : first.helper ? 40 : 14)) this.dispatch(first);
       }
       return;
     }

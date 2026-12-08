@@ -312,7 +312,8 @@ export class CarDynamics {
     cb.OnTireMaxImpulseCallback = (wi, res, susp, lonF, latF, lonS) => {
       res = Jl.wrapPointer(res, Jl.TireMaxImpulseCallbackResult);
       let lat = latF, lon = lonF;
-      if (wi >= 2 && r.cyl) {
+      if (r.burn) { lon *= wi >= 2 ? 0.06 : 0.035; if (wi >= 2) lat *= 0.35; }
+      else if (wi >= 2 && r.cyl) {
         if (r.hb) lat *= 0.5;
         else if (lonS > 0.2) lat *= Math.max(0.6, 1 - (lonS - 0.2) * 0.5);
       }
@@ -334,6 +335,12 @@ export class CarDynamics {
     const vF = r.vel.x * Math.sin(v.heading) + r.vel.z * Math.cos(v.heading);
     const speed = Math.hypot(r.vel.x, r.vel.z);
     let fwd = c.throttle, brake = 0, hb = c.handbrake ? 1 : 0;
+    // Burnout: throttle and handbrake together, nearly stopped. The tyres
+    // lose their bite (callbacks below), the engine races, the wheels spin
+    // in their smoke and the car creeps; steering swings the tail round.
+    // Letting go of the handbrake launches it.
+    r.burn = !!(c.burnout && fwd > 0.5 && speed < 6 && !v.dead && r.cyl);
+    if (r.burn) { hb = 0; this.tyres(r); }
     r.hb = hb;
     // S brakes until stopped, then reverses (and W the other way round).
     if (fwd > 0 && vF < -0.8) { brake = fwd; fwd = 0; }
@@ -383,6 +390,12 @@ export class CarDynamics {
     }
     r.ctl.SetDriverInput(fwd, Math.max(-1, Math.min(1, r.steer)), brake, hb);
     if (fwd || brake || Math.abs(r.steer) > 0.01 || speed > 0.05) bi.ActivateBody(r.id);
+    if (r.burn && c.steer) {
+      // (the spinning rear swings round the front: a donut)
+      const av = r.body.GetAngularVelocity().GetY();
+      w.tmpV.Set(0, (c.steer * 1.8 - av) * r.iyaw * Math.min(1, STEP * n * 7), 0);
+      bi.AddAngularImpulse(r.id, w.tmpV);
+    }
     // A sliding car straightens up by itself unless the handbrake holds
     // it sideways (the player keeps the car, not the physics).
     if (!hb && speed > 6 && r.cyl) {

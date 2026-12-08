@@ -637,6 +637,15 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
+    else if (state === 'drag' || state === 'dragIdle') {
+      // Hauling a body by the arms, walking backwards: bent over it, knees
+      // bent, both hands low in front; the stride runs the other way.
+      this.legL.rotation.x = -s * amp * 0.7 - 0.25; this.legR.rotation.x = s * amp * 0.7 - 0.25;
+      this.kneeL.rotation.x += 0.4; this.kneeR.rotation.x += 0.4;
+      this.hips.position.y = 0.84; this.hips.rotation.x = 0.15;
+      this.torso.rotation.x = 0.6; this.head.rotation.x = -0.35;
+      al = ar = -0.2; el = er = -0.25; alz = 0.16; arz = -0.16;
+    }
     else if (state === 'atm') {
       // At a cash machine: the right hand on the keypad, tapping; the left
       // low, holding the card or the wallet.
@@ -644,6 +653,29 @@ export class Humanoid {
       ar = -0.95 + tap; er = -1.2 - tap; arz = 0.12; al = -0.3; el = -0.7; alz = 0.08;
     }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
+    else if (state === 'pick') {
+      // Bent down for something on the ground, one hand reaching it.
+      this.hips.position.y = 0.66; this.hips.rotation.x = 0.2;
+      this.legL.rotation.x = -0.95; this.kneeL.rotation.x = 1.55;
+      this.legR.rotation.x = -0.6; this.kneeR.rotation.x = 1.3;
+      this.torso.rotation.x = 0.75;
+      ar = -0.95; arz = -0.1; er = -0.15; al = -0.35; alz = 0.25; el = -0.9;
+      this.head.rotation.x = 0.2;
+    }
+    else if (state === 'stomp') {
+      // A kick stamped down on someone on the ground: the knee comes up,
+      // the boot drives down, then back; arms out for balance.
+      const k = Math.min(1, punchT);
+      const up = k < 0.42 ? Math.sin((k / 0.42) * Math.PI / 2) : k < 0.6 ? 1 - (k - 0.42) / 0.18 : 0;
+      const back = k < 0.6 ? 0 : (k - 0.6) / 0.4;
+      this.legR.rotation.x = -1.25 * up - 0.45 * (1 - up) * (1 - back);
+      this.kneeR.rotation.x = 1.7 * up + 0.15;
+      this.legL.rotation.x = 0.12; this.kneeL.rotation.x = 0.2 + 0.15 * up;
+      this.hips.position.y = 0.93 - 0.05 * (1 - up) * (1 - back);
+      this.torso.rotation.x = -0.18 * up + 0.22 * (1 - up) * (1 - back);
+      al = -0.45; alz = 0.55 + 0.2 * up; el = -0.5; ar = -0.35; arz = -0.6 - 0.2 * up; er = -0.5;
+      this.head.rotation.x = 0.45;
+    }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {
       // Two-handed swing (bat, stick): wind up over the shoulder, sweep across.
