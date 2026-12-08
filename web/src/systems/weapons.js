@@ -121,6 +121,17 @@ export class WeaponSystem {
         if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: b }; }
       }
     }
+    // The police helicopter: its cabin and engines as one ball.
+    const hl = g.police && g.police.heli;
+    if (hl && !hl.gone) {
+      const cx = hl.x - o.x, cy = hl.y + 0.3 - o.y, cz = hl.z - o.z;
+      const tc = cx * d.x + cy * d.y + cz * d.z, r = 2.1;
+      const m2 = cx * cx + cy * cy + cz * cz - tc * tc;
+      if (tc > 0 && m2 < r * r) {
+        const t = tc - Math.sqrt(r * r - m2);
+        if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'heli', target: hl }; }
+      }
+    }
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
     return hit;
@@ -146,6 +157,9 @@ export class WeaponSystem {
       hit.target.hitDir = dir; hit.target.hitY = hit.point.y - (hit.target.y || 0); hit.target.hitDmg = dmg;
       hit.target.damage(dmg * (head ? 2.5 : 1), from);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
+    } else if (hit.kind === 'heli') {
+      g.effects.sparks(hit.point, 0xffe0a0, 5);
+      g.police.heliHit(dmg, from);
     } else if (hit.kind === 'prop' || hit.kind === 'product' || hit.kind === 'camera') {
       g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {

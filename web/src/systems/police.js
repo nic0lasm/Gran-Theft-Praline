@@ -221,7 +221,8 @@ export class PoliceSystem {
 
   updateHeli(dt) {
     const g = this.game, pl = g.player;
-    if (this.wanted >= 4 && !this.heli) {
+    this.heliCd = Math.max(0, (this.heliCd || 0) - dt);
+    if (this.wanted >= 4 && !this.heli && this.heliCd <= 0) {
       const m = buildHeli();
       const spot = new THREE.SpotLight(0xffffff, 0, 140, 0.22, 0.5, 1);
       spot.position.copy(m.lampPos);
@@ -232,6 +233,16 @@ export class PoliceSystem {
     }
     if (!this.heli) return;
     const h = this.heli;
+    if (h.down) { this.heliFall(h, dt); return; }
+    // Hit hard: black smoke from the engines.
+    if (h.health < 320) {
+      h.smokeT = (h.smokeT || 0) - dt;
+      if (h.smokeT <= 0) {
+        h.smokeT = h.health < 160 ? 0.08 : 0.18;
+        h.root.updateMatrixWorld();
+        g.effects.smoke(h.body.localToWorld(_hl.set(0, 1.3, -0.9)), h.health < 160 ? 0.12 : 0.35, 1.2);
+      }
+    }
     const leaving = this.wanted < 4;
     // Flying: it circles the last sighting at 35 m and 40-ish metres up,
     // accelerating and braking like a machine of two tonnes, nose down to
@@ -297,6 +308,53 @@ export class PoliceSystem {
         h.cd = rand.range(1.5, 3);
         g.weapons.npcShoot({ x: h.x, z: h.z, y: h.y, heli: true }, pl, 0.2);
       }
+    }
+  }
+
+  // Bullets on the helicopter: smoke under 320, down at 0.
+  heliHit(dmg, from) {
+    const g = this.game, h = this.heli;
+    if (!h || h.down || h.gone) return;
+    h.health -= dmg;
+    if (from === 'player') g.combat.hitMarker(h.health <= 0, false);
+    if (h.health > 0) return;
+    // Tail rotor gone: it spins round and falls.
+    h.down = { t: 0, vy: 0, spin: 0.6 * h.orbit };
+    g.audio.noiseBurst(0.8, 500, 0.5);
+    g.effects.explosion(_hl.set(h.x, h.y, h.z).clone());
+    if (from === 'player') { g.stats.kills++; this.setWanted(5, g.player.x, g.player.z); }
+  }
+
+  heliFall(h, dt) {
+    const g = this.game, D = h.down;
+    D.t += dt;
+    D.vy -= 5 * dt;
+    D.spin = Math.min(7, D.spin * (1 + dt * 1.6) + Math.sign(D.spin) * dt * 0.8);
+    h.vx *= 1 - dt * 0.3; h.vz *= 1 - dt * 0.3;
+    h.x += h.vx * dt; h.z += h.vz * dt; h.y += D.vy * dt;
+    h.yaw += D.spin * dt;
+    h.pitch = lerp(h.pitch, 0.25 + Math.sin(D.t * 3) * 0.12, dt * 2);
+    h.roll = lerp(h.roll, Math.sin(D.t * 2.3) * 0.35, dt * 2);
+    h.grp.position.set(h.x, h.y, h.z);
+    h.grp.rotation.set(0, h.yaw, 0);
+    h.body.rotation.set(h.pitch, 0, h.roll, 'YXZ');
+    h.rotor.rotation.y += dt * Math.max(8, 42 - D.t * 8);
+    h.spot.intensity = 0; h.beam.visible = false;
+    h.smokeT = (h.smokeT || 0) - dt;
+    if (h.smokeT <= 0) { h.smokeT = 0.05; h.root.updateMatrixWorld(); g.effects.smoke(h.body.localToWorld(_hl.set(0, 1.2, -1)), 0.1, 1.6); g.effects.fire && g.effects.fire(_hl.clone()); }
+    const pl = g.player;
+    g.audio.heli && g.audio.heli(clamp(1 - (Math.hypot(dist(h.x, h.z, pl.x, pl.z), h.y) - 30) / 280, 0, 1) * 0.8, 1);
+    // Down on a roof or in the street.
+    const roof = g.grid.type(h.x, h.z) === T.BUILD ? 14 : 0;
+    if (h.y <= roof + 1.2 || D.t > 14) {
+      const p = new THREE.Vector3(h.x, Math.max(roof, 0) + 0.8, h.z);
+      g.effects.explosion(p);
+      if (g.combat) g.combat.blast(p, { radius: 9, dmg: 260, from: 'player' });
+      g.scene.remove(h.grp, h.spot.target, h.beam);
+      g.audio.heli && g.audio.heli(0, 0);
+      h.gone = true;
+      this.heli = null;
+      this.heliCd = 45;
     }
   }
 
