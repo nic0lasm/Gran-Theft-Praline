@@ -761,6 +761,18 @@ export class Ped {
   pickActivity() {
     const g = this.game, r = rand();
     if (this.jogger || WEATHER.rain > 0.3) return false;
+    // Near a sight (Louis XIV, the big wheel, the Jacobins fountain): a
+    // photo of it, or a selfie with it behind.
+    const S = g.world.sights;
+    if (S && r > 0.62 && r < 0.8 && !this.followers) {
+      for (const sg of S) {
+        const d = dist(sg.x, sg.z, this.x, this.z);
+        if (d > sg.r || d < sg.min || !g.grid.lineOfSight(this.x, this.z, sg.x, sg.z)) continue;
+        this.state = 'film'; this.filmAt = { x: sg.x, z: sg.z }; this.ring = null;
+        this.selfie = rand() < 0.45; this.timer = rand.range(4, 9);
+        return true;
+      }
+    }
     const mates = this.followers ? this.followers.filter((f) => f.leader === this && f.state === 'follow' && !f.removed && dist(f.x, f.z, this.x, this.z) < 3) : [];
     if (mates.length && r < 0.32) {
       // A group stops to talk among themselves.
@@ -1197,8 +1209,10 @@ export class Ped {
             if (rand() < dt * 0.3 && g.speech) g.speech.say(this, 'fightCheer', { cd: 3 });
           }
         }
-        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
-        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.timer = rand.range(2, 5); }
+        // (a selfie: the back to the sight, the phone held out in front)
+        if (this.selfie) this.anim = 'selfie';
+        if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z) + (this.selfie ? Math.PI : 0), 5, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.ring = null; this.selfie = false; this.timer = rand.range(2, 5); }
         break;
       }
       case 'choked': {

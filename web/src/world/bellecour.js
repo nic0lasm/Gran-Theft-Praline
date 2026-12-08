@@ -355,6 +355,8 @@ export function buildBellecour(world) {
   const st = at(osmPlace.statue);
   const cx = st.x, cz = st.z;
   world.bellecourCenter = { x: cx, z: cz };
+  // Sights the passers-by stop to photograph (peds pickActivity).
+  world.sights = (world.sights || []).concat([{ x: cx, z: cz, r: 38, min: 7 }]);
   const out = { animated: [] };
   // (the lawns and the gravel are the survey's ground: world.js layout)
   // Monuments and buildings, then what keeps clear of them.
@@ -370,6 +372,7 @@ export function buildBellecour(world) {
   const wheelAt = at({ s: 0.917, t: 0.23 });
   // The winter big wheel (bellecourWheel.js), in its season and hours.
   out.wheel = buildWheel(world, wheelAt.x, wheelAt.z, T);
+  world.sights.push({ x: wheelAt.x, z: wheelAt.z, r: 70, min: 18 });
   out.animated.push(out.wheel);
   // The Fête des Lumières on the square, 5 to 8 December (feteLumieres.js):
   // Twist & Shine west of the statue, Mission Lumignons in the east half,
