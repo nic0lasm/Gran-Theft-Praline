@@ -73,8 +73,11 @@ export function updateLooseDoors(dt, px, pz) {
       if (!L.down) {
         L.down = true;
         const r = Math.random() * Math.PI * 2, s = L.s;
-        _lx.set(0, s, 0); _ly.set(Math.cos(r), 0, Math.sin(r)); _lz.crossVectors(_lx, _ly);
-        L.flat = new THREE.Quaternion().setFromRotationMatrix(_lm.makeBasis(_lx, _ly, _lz));
+        if (s === 0) L.flat = new THREE.Quaternion().setFromAxisAngle(_ly.set(0, 1, 0), r);
+        else {
+          _lx.set(0, s, 0); _ly.set(Math.cos(r), 0, Math.sin(r)); _lz.crossVectors(_lx, _ly);
+          L.flat = new THREE.Quaternion().setFromRotationMatrix(_lm.makeBasis(_lx, _ly, _lz));
+        }
         if (DENTS.slam && Math.abs(L.vy) > 2) DENTS.slam(L);
       }
       L.vy = Math.abs(L.vy) > 1.5 ? -L.vy * 0.2 : 0;
@@ -342,7 +345,16 @@ export class Vehicle {
     if (this.doors.length && k > 12) {
       const hit = side ? this.doors.find((d) => d.s === Math.sign(px) && pz > d.z0 - 0.3 && pz < d.z1 + 0.3) : null;
       const d = hit && Math.random() < 0.6 ? hit : k > 16 && Math.random() < 0.3 ? this.doors[Math.floor(Math.random() * this.doors.length)] : null;
-      if (d && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
+      if (d && !d.hood && !d.broken) { d.broken = true; this.flingDoor(d.s, d.front, 1 + Math.random() * 2); }
+    }
+    // A blow on the nose buckles the bonnet's catch: it springs up and
+    // flaps from then on (a very hard one throws it off).
+    const hood = this.hood;
+    if (hood && !side && pz > 0 && k > 10 && (hood.broken || Math.random() < (k > 14 ? 0.85 : 0.45))) {
+      hood.broken = true; hood.hold = null;
+      hood.w = Math.max(hood.w, 2 + k * 0.12 + Math.random() * 2); hood.a = Math.max(hood.a, 0.05);
+      this.doorBusy = true;
+      if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
     }
     let glass = false, lamp = 0;
     if (this.glassMesh && !this.glassBroken && k > 9) {
@@ -431,6 +443,9 @@ export class Vehicle {
   // side 1 = left (the driver's), -1 = right; front or rear door.
   door(side, front = true) { return this.doors.find((d) => d.s === side && d.front === front) || this.doors.find((d) => d.s === side) || null; }
 
+  // The bonnet (on the doors list, hinged at the windscreen), or null.
+  get hood() { return this.doors.find((d) => d.hood) || null; }
+
   // Opened by a hand and held open for `hold` seconds, then pushed shut.
   openDoor(side, front = true, hold = 1) {
     const d = this.door(side, front);
@@ -452,7 +467,7 @@ export class Vehicle {
 
   // Every open door pushed shut.
   closeDoors() {
-    for (const d of this.doors) if (d.a > 0 || d.hold) { d.hold = 0; d.holdT = 0; this.doorBusy = true; }
+    for (const d of this.doors) if ((d.a > 0 || d.hold) && !(d.hood && d.broken)) { d.hold = 0; d.holdT = 0; this.doorBusy = true; }
   }
 
   // Ripped off its hinges (struck wide open, or banging at speed): the door
@@ -466,17 +481,20 @@ export class Vehicle {
     for (const m of d.holder.children) { const i = this.parts.indexOf(m); if (i >= 0) this.parts.splice(i, 1); }
     const c = Math.cos(this.heading), sn = Math.sin(this.heading), out = d.s * kick;
     // (how high the hinge lies once the door is flat, outer face up: the
-    // flank's curve and the glass hang below it)
+    // flank's curve and the glass hang below it; the bonnet lies as it sat,
+    // its nose lower than its hinge)
     let lo = 0;
     for (const m of d.holder.children) {
       const g = m.geometry;
       if (!g.boundingBox) g.computeBoundingBox();
-      lo = Math.max(lo, d.s > 0 ? d.home.x - g.boundingBox.min.x : g.boundingBox.max.x - d.home.x);
+      lo = Math.max(lo, d.hood ? d.home.y - g.boundingBox.min.y : d.s > 0 ? d.home.x - g.boundingBox.min.x : g.boundingBox.max.x - d.home.x);
     }
     (this.torn || (this.torn = [])).push(d);
+    // (a bonnet torn off by the wind sails up and back over the roof)
+    const air = d.hood ? 0.45 : 0.7, up = d.hood ? 2.5 + Math.abs(this.forwardSpeed) * 0.12 : 1.2;
     LOOSE.push(d.loose = {
-      obj: d.pivot, s: d.s, t: 0, floor: Math.min(0.4, lo) + 0.02,
-      vx: this.vx * 0.7 + c * out, vy: 1.2 + Math.random() * 1.5, vz: this.vz * 0.7 - sn * out,
+      obj: d.pivot, s: d.s, t: 0, floor: Math.min(d.hood ? 0.5 : 0.4, lo) + 0.02,
+      vx: this.vx * air + c * out, vy: up + Math.random() * 1.5, vz: this.vz * air - sn * out,
       wx: (Math.random() - 0.5) * 8, wy: (Math.random() - 0.5) * 6, wz: (Math.random() - 0.5) * 8,
       x: d.pivot.position.x, z: d.pivot.position.z,
     });
@@ -494,6 +512,17 @@ export class Vehicle {
         // Held: a firm hand towards the angle wanted.
         if ((d.holdT -= dt) <= 0 && d.hold > 0) d.hold = 0;
         d.w += ((d.hold - d.a) * 60 - d.w * 13) * dt;
+      } else if (d.hood) {
+        // A sprung bonnet: its weight holds it down on the safety catch, the
+        // wind under its nose lifts it at speed, flapping, then throws it
+        // against the windscreen.
+        if (d.broken) {
+          const v = Math.max(0, vF), t = (d.ft = (d.ft || 0) + dt * (4 + v * 0.6));
+          const gust = 1 + 0.4 * Math.sin(t * 2.3) * Math.sin(t * 0.71 + 1);
+          const F = v * v * (0.0105 + Math.sin(d.a) * 0.02) * gust - 5.5 * Math.cos(d.a) - clamp(aF, -12, 12) * 0.15;
+          if (d.a <= 0.031 && d.w <= 0.05 && F <= 0) { d.a = 0.03; d.w = 0; }
+          else d.w += (F - d.w * 1.4) * dt;
+        }
       } else if (d.a > 0 || d.w !== 0) {
         // Swinging free on its hinge: the car's speeding up and the wind
         // push it shut, braking swings it open.
@@ -502,7 +531,8 @@ export class Vehicle {
       d.a += d.w * dt;
       if (d.a > d.max) {
         // Against its stop: banged hard enough, often enough, it gives.
-        if (d.w > 3 && d.hold === null && (d.bangs = (d.bangs || 0) + 1) >= 3) { this.tearDoor(d, 1); busy = true; continue; }
+        if (d.w > 3 && d.hold === null && (d.bangs = (d.bangs || 0) + 1) >= (d.hood ? 4 : 3)) { this.tearDoor(d, 1); busy = true; continue; }
+        if (d.hood && d.w > 1.5 && DENTS.slam) DENTS.slam(this, d);
         d.a = d.max; d.w = -Math.abs(d.w) * 0.3;
       }
       if (d.a <= 0) {
@@ -518,7 +548,8 @@ export class Vehicle {
         }
       }
       if (Math.abs(d.w) < 0.02 && d.hold === null) d.w = 0;
-      d.pivot.rotation.y = -d.s * d.a;
+      if (d.hood) d.pivot.rotation.x = -d.a;
+      else d.pivot.rotation.y = -d.s * d.a;
       if (d.hold !== null || d.w !== 0) busy = true;
     }
     this.doorBusy = busy;

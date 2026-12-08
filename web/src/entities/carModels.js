@@ -259,6 +259,7 @@ function buildBody(def) {
   let C = null; // lofted car shape
   const hl = [], tl = [];
   const doorSpec = []; // doors that open (cars only)
+  let hoodSpec = null;
   const mirrorL = { paint: [], chrome: [], dark: [], trim: [] }, mirrorR = { paint: [], chrome: [], dark: [], trim: [] };
   const cards = { 1: [], '-1': [] }; // the inside of the doors, by side
   const bottom = 0.3;
@@ -432,6 +433,11 @@ function buildBody(def) {
       if (coupe) doorSpec.push({ s, z0: wsZ - 1.25, z1: wsZ - 0.06, front: true });
       else doorSpec.push({ s, z0: bZ - 0.04, z1: wsZ - 0.06, front: true }, { s, z0: rearSeam, z1: bZ - 0.04, front: false });
     }
+    // The bonnet: the top of the front between the wings, hinged at the
+    // base of the windscreen.
+    const hx = Math.min(C.hw(wsZ + 0.3), C.hw(L / 2 - 0.3)) - 0.16;
+    hoodSpec = { hood: true, s: 0, z0: wsZ + 0.05, z1: L / 2 + 0.2, x0: -hx, x1: hx, y0: SH.nose - 0.12 };
+    engineBay(C, wsZ + 0.03, L / 2 - 0.16, hx + 0.03, wz, dark, trim, chrome);
     for (const s of [1, -1]) {
       // Waist trim under the side windows.
       (hatch ? trim : chrome).push(flankLine(C, SH.belt - 0.06, rwZ + 0.08, wsZ - 0.04, 0.016, 0.004, s));
@@ -583,6 +589,18 @@ function buildBody(def) {
         if (add) front.geos[key] = front.geos[key] ? mergeGeometries([front.geos[key], add]) : add;
       }
     }
+    if (hoodSpec) {
+      // (paint only: lamps, grille and wipers stay on the car)
+      const h = { ...hoodSpec, hinge: { x: 0, y: topY(C, 0, hoodSpec.z0) + 0.01, z: hoodSpec.z0 }, geos: {} };
+      const r = splitDoors(out.paint, [h], true);
+      if (r.doors[0]) {
+        out.paint = share(r.body); h.geos.paint = share(r.doors[0]);
+        // (its underside: the skin turned over a little lower, in the black
+        // of the sound-deadening pad)
+        h.geos.dark = underside(h.geos.paint, 0.014);
+        doors.push(h);
+      }
+    }
     if (rest.length) out.cabin = share(mergeGeometries([out.cabin, ...rest].filter(Boolean).map((x) => (x.index ? x.toNonIndexed() : x))));
     for (const d of doors) for (const k of Object.keys(d.geos)) share(d.geos[k]);
     out.doors = doors;
@@ -591,6 +609,57 @@ function buildBody(def) {
     for (const mi of [mirrorL, mirrorR]) for (const key of ['paint', 'chrome', 'dark', 'trim']) if (mi[key].length) out[key] = share(mergeGeometries([out[key], merge(mi[key])].filter(Boolean)));
   }
   return out;
+}
+
+// A skin turned over (winding and normals reversed), dropped by `drop`.
+function underside(geo, drop) {
+  const u = new THREE.BufferGeometry(), p = geo.attributes.position.array.slice(), n = geo.attributes.normal.array.slice();
+  for (let i = 0; i < p.length; i += 9) for (let c = 0; c < 3; c++) { const t = p[i + 3 + c]; p[i + 3 + c] = p[i + 6 + c]; p[i + 6 + c] = t; const m = n[i + 3 + c]; n[i + 3 + c] = n[i + 6 + c]; n[i + 6 + c] = m; }
+  for (let i = 0; i < n.length; i++) n[i] = -n[i];
+  for (let i = 1; i < p.length; i += 3) p[i] -= drop;
+  u.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  u.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  return u;
+}
+
+// What the open bonnet shows: the bay (inner wings, bulkhead, front panel,
+// floor; faces looking in), the engine with its plastic cover, the
+// suspension turrets, the battery and the fluid bottles. z0 .. z1 between
+// the windscreen and the grille, half width hx; under the bonnet's skin.
+function engineBay(C, z0, z1, hx, wz, dark, trim, chrome) {
+  let top = Infinity;
+  for (let k = 0; k <= 8; k++) top = Math.min(top, topY(C, hx * 0.9, z0 + ((z1 - z0) * k) / 8));
+  const yf = 0.42, yt = top + 0.02;
+  // (open-topped box seen from inside)
+  const P = [], N = [];
+  const quad = (a, b, c, d, n) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) N.push(...n); };
+  quad([-hx, yf, z0], [hx, yf, z0], [hx, yf, z1], [-hx, yf, z1], [0, 1, 0]);
+  quad([-hx, yf, z0], [-hx, yt, z0], [hx, yt, z0], [hx, yf, z0], [0, 0, 1]);
+  quad([hx, yf, z1], [hx, yt, z1], [-hx, yt, z1], [-hx, yf, z1], [0, 0, -1]);
+  quad([hx, yf, z0], [hx, yt, z0], [hx, yt, z1], [hx, yf, z1], [-1, 0, 0]);
+  quad([-hx, yf, z1], [-hx, yt, z1], [-hx, yt, z0], [-hx, yf, z0], [1, 0, 0]);
+  const tub = new THREE.BufferGeometry();
+  tub.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  tub.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  dark.push(tub);
+  // The engine, its cover, the turrets, the battery, the bottles.
+  const zm = (z0 + z1) / 2, len = Math.min(0.5, (z1 - z0) * 0.5), ew = Math.min(0.62, hx * 1.05);
+  const eTop = top - 0.07, eh = Math.max(0.12, eTop - 0.08 - yf);
+  dark.push(boxAt(ew, eh, len, 0, yf + eh / 2, zm + 0.04));
+  trim.push(rbox(ew * 0.82, 0.07, len * 0.8, 0.025, 0, yf + eh + 0.02, zm + 0.04));
+  chrome.push(boxAt(0.05, 0.05, len * 0.7, -ew * 0.3, yf + eh * 0.82, zm + 0.04));
+  for (const s of [1, -1]) {
+    const tx = s * (hx - 0.12);
+    dark.push(boxAt(0.18, Math.max(0.05, top - 0.1 - yf), 0.18, tx, (top - 0.1 + yf) / 2, Math.min(z1 - 0.12, Math.max(z0 + 0.12, wz))));
+    chrome.push(boxAt(0.05, 0.03, 0.05, tx, top - 0.09, Math.min(z1 - 0.12, Math.max(z0 + 0.12, wz))));
+  }
+  const bh = Math.min(0.19, top - 0.1 - yf);
+  dark.push(boxAt(0.26, bh, 0.17, hx - 0.2, yf + bh / 2, z0 + 0.13));
+  trim.push(boxAt(0.05, 0.02, 0.05, hx - 0.13, yf + bh + 0.01, z0 + 0.13));
+  trim.push(boxAt(0.14, Math.min(0.14, top - 0.12 - yf), 0.12, -hx + 0.16, yf + Math.min(0.07, (top - 0.12 - yf) / 2), z0 + 0.14));
+  // (the slam panel across the front, the catch on it)
+  dark.push(boxAt(hx * 2, 0.06, 0.08, 0, top - 0.06, z1 - 0.05));
+  chrome.push(boxAt(0.06, 0.03, 0.04, 0, top - 0.02, z1 - 0.05));
 }
 
 // Cuts doors out of a non-indexed shell geometry. Each door is
@@ -628,10 +697,22 @@ export function splitDoors(geo, doors, skin) {
     let nx = 0;
     if (na) nx = (na[t * 3] + na[t * 3 + 3] + na[t * 3 + 6]) / 3;
     let pieces = [tri];
+    let ny = 1;
+    if (na) ny = (na[t * 3 + 1] + na[t * 3 + 4] + na[t * 3 + 7]) / 3;
     doors.forEach((d, di) => {
-      if (cx * d.s <= 0 || (skin && nx * d.s < 0.3)) return;
+      if (d.hood ? skin && ny < 0.5 : cx * d.s <= 0 || (skin && nx * d.s < 0.3)) return;
       const next = [];
-      for (const p of pieces) {
+      for (let p of pieces) {
+        if (d.x0 !== undefined) {
+          // (the bonnet: between its two side shut lines as well)
+          const [r, l] = clip(p, 0, d.x0);
+          if (l) next.push(l);
+          if (!r) continue;
+          const [rr, m] = clip(r, 0, d.x1);
+          if (rr) next.push(rr);
+          if (!m) continue;
+          p = m;
+        }
         // z0 <= z <= z1, y >= y0
         const [a, b] = clip(p, 2, d.z0);
         if (b) next.push(b);
@@ -711,7 +792,7 @@ export function buildCar(def, paintMat, opts = {}) {
         parts.push(m);
         if (k === 'glass') glassM = m;
       }
-      doors.push({ pivot, holder, s: d.s, front: d.front, z0: d.z0, z1: d.z1, a: 0, w: 0, hold: null, holdT: 0, max: d.front ? 1.1 : 1.0, glass: glassM, broken: false, home: pivot.position.clone() });
+      doors.push({ pivot, holder, s: d.s, front: d.front, hood: !!d.hood, z0: d.z0, z1: d.z1, a: 0, w: 0, hold: null, holdT: 0, max: d.hood ? 1.2 : d.front ? 1.1 : 1.0, glass: glassM, broken: false, home: pivot.position.clone() });
     }
   }
 
