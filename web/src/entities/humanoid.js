@@ -630,6 +630,13 @@ export class Humanoid {
       this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
       al = -1.05 - st * 0.5; ar = -1.05 + st * 0.5; alz = -0.18; arz = 0.18; el = er = -0.55;
       this.head.rotation.y = st * 0.4;
+      const rv = this.revK || 0;
+      if (rv > 0.01) {
+        // Reversing: torso and head turned round over the right shoulder.
+        this.torso.rotation.y = -0.45 * rv;
+        this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
+        this.head.rotation.x = -0.05 * rv;
+      }
       if (this.driveAim != null) {
         // Shooting from the seat: the body turns to the window, the gun arm out.
         // (the arms hang from the hips: raised level, the arm's own z turn
