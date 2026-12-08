@@ -116,6 +116,11 @@ export class Game {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
       this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
     };
+    DENTS.shatter = (v, x, y, z, ox, oz) => {
+      if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
+      this.effects.windowShatter(v, x, y, z, ox, oz);
+      this.audio.glass();
+    };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
@@ -293,9 +298,12 @@ export class Game {
   // dent, a shot, a new coat of paint.
   restVehicles() {
     const b = this.gfx.batcher, pl = this.player;
+    this.restTick = ((this.restTick || 0) + 1) & 3;
     for (const v of this.vehicles) {
       let r = v.rest;
       if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
+      // (asleep and still: the full look is compared one frame in four)
+      if (r.on && ((v.id + this.restTick) & 3) && v.resting && v !== pl.vehicle) continue;
       v.sleepKey(r.t);
       const k = r.k, t = r.t;
       let same = true;

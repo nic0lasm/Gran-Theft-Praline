@@ -500,6 +500,8 @@ export class Hud {
     } else setStyle(el.speed, 'display', 'none');
     setStyle(el.hurt, 'opacity', Math.min(0.6, pl.hurtFlash * 2 + (pl.health < 25 ? 0.25 + Math.sin(g.time * 5) * 0.1 : 0)).toFixed(2));
     setStyle(el.arrest, 'display', g.police.arrest > 0.1 ? 'block' : 'none');
-    this.drawMinimap(dt);
+    // (the minimap at 30 images a second: a rotated map is costly to draw)
+    this.miniAcc = (this.miniAcc || 0) + dt;
+    if (this.miniAcc >= 1 / 31) { this.drawMinimap(this.miniAcc); this.miniAcc = 0; }
   }
 }
