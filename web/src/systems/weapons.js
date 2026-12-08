@@ -272,25 +272,38 @@ export class WeaponSystem {
     const cam = g.camera;
     const camDir = new THREE.Vector3();
     cam.getWorldDirection(camDir);
-    const muzzle = pl.muzzlePoint();
+    // In cover without aiming: blind fire, the gun held over or round the
+    // cover while the body stays down (wild, but safe).
+    const blind = g.cover.active && !input.aiming() && !g.combat?.scoped ? g.cover.blindMuzzle() : null;
+    const muzzle = blind ? new THREE.Vector3(blind.x, (pl.y || 0) + blind.y, blind.z) : pl.muzzlePoint();
     // (the camera is drawn raised on the slopes, relief.js: the aim is traced in the level world)
     const camAt = cam.position.clone();
     camAt.y -= g.cam.reliefY || 0;
+    // (a blind shot ignores the cover it comes over, for the aim too)
+    const skip0 = this.coverSkip;
+    if (blind) this.coverSkip = blind.skip;
     const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
-    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom);
+    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1);
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = aimPoint.clone().sub(muzzle).normalize();
       dir.x += rand.range(-1, 1) * w.spread * spreadK;
       dir.y += rand.range(-1, 1) * w.spread * spreadK;
       dir.z += rand.range(-1, 1) * w.spread * spreadK;
+      if (blind) {
+        // Unseen hands: a wide, mostly level error, and never back over the shooter.
+        dir.x += rand.range(-0.07, 0.07); dir.y += rand.range(-0.02, 0.05); dir.z += rand.range(-0.07, 0.07);
+        const back = dir.x * blind.nx + dir.z * blind.nz;
+        if (back > -0.2) { dir.x -= blind.nx * (back + 0.2); dir.z -= blind.nz * (back + 0.2); }
+      }
       dir.normalize();
       const hit = this.trace(muzzle, dir, w.range, pl);
       const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, w.range);
       g.effects.tracer(muzzle, end);
       this.applyHit(hit, w.dmg, 'player', dir);
     }
+    this.coverSkip = skip0;
     g.effects.muzzle(muzzle);
     // Kick: the muzzle climbs and wanders a little, the spread blooms with
     // each shot of a burst (both settle back between shots).

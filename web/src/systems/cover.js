@@ -42,6 +42,8 @@ export class CoverSystem {
     this.scanT = 0;
     this.stand = 0; // 0 crouched → 1 standing / leaning out
     this.lean = 0;
+    this.blindT = 0; // blind fire: the gun over the top / round the edge, the body down
+    this.side = 0;
     this.keyLabel = 'Q';
     try {
       // Physical key Q is A on a French keyboard.
@@ -125,6 +127,7 @@ export class CoverSystem {
     const pl = this.game.player;
     if (restore && this.active && this.base) { pl.x = this.base.x; pl.z = this.base.z; }
     this.active = null;
+    this.blindT = 0;
     pl.crouch = false;
     this.game.weapons.coverSkip = null;
   }
@@ -176,9 +179,21 @@ export class CoverSystem {
     // Where the cover ends on each side (for leaning out of tall cover).
     const endR = !this.covered(c, this.base.x + tx * 0.45, this.base.z + tz * 0.45);
     const endL = !this.covered(c, this.base.x - tx * 0.45, this.base.z - tz * 0.45);
-    const side = endR && !endL ? 1 : endL && !endR ? -1 : 0;
+    let side = endR && !endL ? 1 : endL && !endR ? -1 : 0;
+    if (c.kind === 'car' && !side) {
+      // A car's outline runs on round its corners, so its ends are found
+      // from its size: near one, the gun (or the body) can go round it.
+      const v = c.v, ca = Math.cos(v.heading), sa = Math.sin(v.heading);
+      const ext = v.halfW * Math.abs(tx * ca - tz * sa) + v.halfL * Math.abs(tx * sa + tz * ca);
+      const o = (this.base.x - v.x) * tx + (this.base.z - v.z) * tz;
+      if (Math.abs(o) > ext - 0.6) side = Math.sign(o);
+    }
+    this.side = side;
+    this.blindT = Math.max(0, this.blindT - dt);
     // Aiming: stand up over low cover, lean out past the edge of tall cover.
-    const up = aiming || pl.shotT > 0;
+    // Firing without aiming is blind fire (the body stays down), except in
+    // the middle of a tall wall where there is nowhere to put the gun.
+    const up = aiming || (pl.shotT > 0 && !this.canBlind());
     this.stand = clamp(this.stand + (up ? 6 : -5) * dt, 0, 1);
     const wantLean = up && !c.low && side ? side : 0;
     this.lean += (wantLean - this.lean) * Math.min(1, dt * 9);
@@ -193,6 +208,29 @@ export class CoverSystem {
     // Standing over low cover: shots go over it, both ways.
     g.weapons.coverSkip = pl.crouch ? null : { v: c.v, x: this.base.x - c.nx * GAP, z: this.base.z - c.nz * GAP, r: 1.3 };
     return true;
+  }
+
+  // Blind fire is possible over low cover, or round the end of tall cover.
+  canBlind() { const c = this.active; return !!c && (c.low || !!this.side); }
+
+  // Where the gun pokes out for a blind shot, and the cover the shot must
+  // ignore (it starts over or past it). Null: no blind fire from here.
+  blindMuzzle() {
+    const c = this.active;
+    if (!c || !this.canBlind() || this.stand > 0.3) return null;
+    const tx = -c.nz, tz = c.nx;
+    const bx = this.base.x, bz = this.base.z;
+    let x, y, z;
+    if (c.low) {
+      // Over the top, an arm's length up from the crouch.
+      const top = c.kind === 'car' ? (c.v.def.hgt || 1.4) : 1.1;
+      x = bx - c.nx * 0.45; z = bz - c.nz * 0.45; y = Math.max(1.2, top + 0.12);
+    } else {
+      // Round the end of the wall or van, at chest height.
+      x = bx + tx * this.side * 0.7 - c.nx * 0.35; z = bz + tz * this.side * 0.7 - c.nz * 0.35; y = 1.15;
+    }
+    this.blindT = 0.45;
+    return { x, y, z, nx: c.nx, nz: c.nz, skip: { v: c.v, x: bx - c.nx * GAP, z: bz - c.nz * GAP, r: 1.4 } };
   }
 
   // ---- Mission gunmen -----------------------------------------------------

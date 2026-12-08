@@ -1000,6 +1000,7 @@ export class Player {
     this.h.gun.visible = !w.melee || !!w.gun;
     this.h.setGun(w.gun || 'pistol');
     if (inCover) anim = this.crouch ? 'cover' : 'idle';
+    this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
     if (this.guard) anim = 'guard';
     // Reloading: the gun comes down, the left hand fetches a magazine.

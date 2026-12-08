@@ -775,6 +775,14 @@ export class Humanoid {
       ar = -0.95; arz = -0.05; er = -1.15;
       al = -0.85; alz = 0.5; el = -1.35;
       this.head.rotation.x = -0.1;
+      if (this.blind != null) {
+        // Blind fire: the gun arm up over the cover (0) or out round its end
+        // (±1, +1 = to the left), the head kept down.
+        if (this.blind === 0) { ar = -2.45; arz = 0; er = -0.2; this.torso.rotation.x = 0.3; }
+        else { ar = -Math.PI / 2; arz = -this.blind * 0.95; er = 0; this.torso.rotation.y = this.blind * 0.25; }
+        this.head.rotation.x = 0.3;
+        this.head.rotation.y = -(this.blind || 0) * 0.3;
+      }
     } else if (state === 'vault') {
       // Over an obstacle: the left hand on it, the legs swung across together,
       // the body tipped sideways (punchT = progress).
