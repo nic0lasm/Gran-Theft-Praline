@@ -171,6 +171,31 @@ export class Player {
     this.h.land = { t: 0, k: 0.45 };
   }
 
+  // A choke hold from behind: both stand still, the victim struggles in
+  // front of him, then goes limp and drops (out for a minute).
+  updateChoke(dt) {
+    const g = this.game, C = this.choke, p = C.p;
+    C.t += dt;
+    this.speed = 0; this.vx = this.vz = 0;
+    if (p.dead || p.removed || p.rag || p.state !== 'choked' || this.dead) { this.choke = null; return; }
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    p.x = this.x + fx * 0.42; p.z = this.z + fz * 0.42;
+    p.heading = p.vh = this.heading;
+    const k = Math.min(1, C.t / C.dur);
+    p.h.chokeK = k; this.h.chokeK = k;
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0, 'choke', k);
+    this.h.root.position.set(this.x, this.y, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (C.t > 0.3 && !C.said) { C.said = true; g.audio.noiseBurst(0.5, 300, 0.08); }
+    if (k < 1) return;
+    this.choke = null;
+    p.state = 'wander';
+    p.ko = 45 + Math.random() * 30;
+    p.fly = { vx: fx * 0.4, vz: fz * 0.4, vy: 0, spin: 0.3 };
+    g.police.crime(1, p.x, p.z, 'assault');
+  }
+
   // Circle vs grid cells and vehicles.
   collide() {
     const g = this.game.grid, r = this.radius;
@@ -730,6 +755,7 @@ export class Player {
       return;
     }
     if (this.vault) { this.updateVault(dt); return; }
+    if (this.choke) { this.updateChoke(dt); return; }
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
     // Right button with fists or a club: the guard, turned to whoever is

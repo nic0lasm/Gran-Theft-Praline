@@ -234,6 +234,8 @@ export class Ped {
       return;
     }
     if (this.wounded) { this.writhe(dt); return; }
+    // Knocked out: lies there a while before coming round.
+    if (this.ko > 0) { this.ko -= dt; if (this.ko > 0) return; }
     if (r.asleep) {
       // Get up, from the way the body lies.
       const u = r.getUp();
@@ -800,6 +802,13 @@ export class Ped {
         const F = this.filmAt;
         if (F) this.heading = dampAngle(this.heading, Math.atan2(F.x - this.x, F.z - this.z), 5, dt);
         if (this.timer <= 0) { this.state = 'wander'; this.filmAt = null; this.timer = rand.range(2, 5); }
+        break;
+      }
+      case 'choked': {
+        // Held from behind (the player places the body).
+        this.speed = 0;
+        this.anim = 'choked';
+        if (!this.game.player.choke || this.game.player.choke.p !== this) { this.state = 'flee'; this.threat = { x: this.game.player.x, z: this.game.player.z }; this.timer = 10; }
         break;
       }
       case 'hail': {

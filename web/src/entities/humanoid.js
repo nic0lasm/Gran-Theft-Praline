@@ -550,6 +550,17 @@ export class Humanoid {
       this.head.rotation.x = 0.35; this.torso.rotation.y = -0.15;
     }
     else if (state === 'hands') { al = ar = Math.PI * 0.92; alz = 0.3; arz = -0.3; el = er = -0.5; }
+    else if (state === 'choke') {
+      // Arm round the neck in front, the other hand locking it.
+      al = -1.2; ar = -1.5; alz = -0.35; arz = 0.55; el = -1.1; er = -0.7;
+      this.torso.rotation.x = 0.12; this.head.rotation.x = 0.15;
+    } else if (state === 'choked') {
+      // Clawing at the arm round the neck, sagging as it goes on.
+      const k = this.chokeK || 0, w = Math.sin((this.animClock || 0) * 14) * 0.2 * (1 - k);
+      al = -1.05 + w; ar = -1.05 - w; alz = -0.2; arz = 0.2; el = er = -2.35;
+      this.torso.rotation.x = -0.15 - 0.1 * k; this.head.rotation.x = -0.3;
+      if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
+    }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
     else if (state === 'swing') {

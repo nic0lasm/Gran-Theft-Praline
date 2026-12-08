@@ -2,6 +2,7 @@
 // and vehicles. Fictional names, no real brands.
 
 import * as THREE from 'three';
+import { CALM } from './peds.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
 import { rand, dist } from '../util.js';
@@ -330,6 +331,14 @@ export class WeaponSystem {
     const dx = target.x - pl.x, dz = target.z - pl.z, d = Math.hypot(dx, dz) || 1;
     pl.heading = Math.atan2(dx, dz);
     fx = dx / d; fz = dz / d;
+    // From behind, unseen: a takedown (a choke hold bare-handed, a blow
+    // that knocks out with a bat, the knife for good).
+    const th = target.vh ?? target.heading;
+    const away = Math.sin(th) * fx + Math.cos(th) * fz;
+    if (away > 0.55 && d < reach + 0.4 && CALM.has(target.state) && !target.brain && !target.cop && !target.persistent && !target.rag && !target.fly && !target.getup && pl.speed < 3.6 && !pl.choke) {
+      this.takedown(target, w, fx, fz);
+      return;
+    }
     if (d > reach) { const step = Math.min(0.9, d - reach + 0.3); if (g.grid.walkable(pl.x + fx * step, pl.z + fz * step)) { pl.x += fx * step; pl.z += fz * step; } }
     // Combos: hits landed in quick succession build up; the third one is
     // a haymaker that floors the target.
@@ -358,6 +367,30 @@ export class WeaponSystem {
       if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.12);
     }
     if (!target.dead && target.cop) target.state = 'chase';
+  }
+
+  takedown(p, w, fx, fz) {
+    const g = this.game, pl = g.player;
+    this.combo = 0;
+    p.releaseActivity();
+    if (w.swing === 'stab') {
+      g.effects.blood(new THREE.Vector3(p.x, 1.35, p.z));
+      p.hitDir = { x: fx, z: fz }; p.hitY = 1.35; p.hitDmg = 60;
+      p.damage(999, 'player', 'stealth');
+      g.audio.noiseBurst(0.12, 700, 0.12);
+      return;
+    }
+    if (w.swing === 'bat') {
+      // One blow to the back of the head: out cold.
+      g.audio.punch();
+      p.hitDir = { x: fx, z: fz }; p.hitY = 1.62; p.hitDmg = 20;
+      p.damage(Math.min(20, p.health - 5), 'player', 'assault');
+      if (!p.dead) { p.ko = rand.range(45, 75); p.fly = { vx: fx * 1.5, vz: fz * 1.5, vy: 0.3, spin: 1.5 }; }
+      return;
+    }
+    // Bare hands: an arm round the neck, held until they go limp.
+    pl.choke = { p, t: 0, dur: rand.range(1.6, 2.2) };
+    p.state = 'choked'; p.speed = 0;
   }
 
   // NPC shooting at the player (or anything) with a hit chance.
