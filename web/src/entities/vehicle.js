@@ -108,8 +108,13 @@ export class Vehicle {
   get forwardSpeed() { return this.vx * this.fwdX + this.vz * this.fwdZ; }
 
   sync() {
+    if (this.q) {
+      this.mesh.position.set(this.x, this.y, this.z);
+      this.mesh.quaternion.copy(this.q);
+      return;
+    }
     this.mesh.position.set(this.x, 0, this.z);
-    this.mesh.rotation.y = this.heading;
+    this.mesh.rotation.set(0, this.heading, 0);
   }
 
   // Corner and edge sample points (world space).
@@ -125,6 +130,18 @@ export class Vehicle {
 
   // controls: {throttle -1..1, steer -1..1, handbrake bool}
   physics(dt, controls, grid) {
+    if (this.dyn) {
+      // Driven by the physics engine (carDynamics.js): the controls wait
+      // for its next step, the blows it measured come back.
+      this.dyn.ctrl = controls;
+      this.throttle = controls.throttle;
+      this.handbrakeOn = !!controls.handbrake;
+      const fv = this.forwardSpeed;
+      this.brakeLight = this.dead ? 0 : (controls.throttle < 0 && fv > 0.5) || (controls.throttle > 0 && fv < -0.5) || controls.handbrake ? 1 : 0;
+      const k = this.joltImpact || 0;
+      this.joltImpact = 0;
+      return k;
+    }
     const d = this.def;
     if (this.dead) controls = { throttle: 0, steer: 0, handbrake: true };
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -296,8 +313,21 @@ export class Vehicle {
   // Visual update: wheels, lights, wipers.
   visuals(dt, night, time) {
     const vF = this.forwardSpeed;
-    for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
-    for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    const dyn = this.dyn;
+    if (dyn) {
+      // Wheels on their springs, turning as the engine turns them (a
+      // spinning or locked wheel shows it).
+      for (let i = 0; i < this.wheels.length; i++) {
+        const o = dyn.wheels[i], s = this.wheels[i];
+        if (!o) continue;
+        s.rotation.x = o.rot;
+        s.parent.position.y = dyn.attach - o.len;
+        if (i < 2) s.parent.rotation.y = o.steer;
+      }
+    } else {
+      for (const w of this.wheels) w.rotation.x += (vF / this.wheelR) * dt;
+      for (const fw of this.frontWheels) fw.rotation.y = this.steerAngle;
+    }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
     if (this.headMat) {
@@ -343,10 +373,16 @@ export class Vehicle {
       if (this.bump) { this.heaveV += this.bump; this.pitchV += (rand() - 0.5) * this.bump * 2; this.rollV += (rand() - 0.5) * this.bump * 2; this.bump = 0; }
       // Small road vibration at speed.
       const vib = Math.min(1, Math.abs(vF) / 30) * 0.004;
-      this.chassis.rotation.x = this.pitch;
-      this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
-      this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
-      if (this.def.bike) this.mesh.rotation.z = this.chassis.rotation.z;
+      if (dyn) {
+        // The body already pitches and rolls on its real springs.
+        this.chassis.rotation.set(0, 0, 0);
+        this.chassis.position.y = Math.sin(time * 37 + this.id) * vib;
+      } else {
+        this.chassis.rotation.x = this.pitch;
+        this.chassis.rotation.z = this.def.bike ? clamp(-yawRate * vF * 0.02, -0.4, 0.4) : this.roll;
+        this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
+        if (this.def.bike) this.mesh.rotation.z = this.chassis.rotation.z;
+      }
     }
   }
 
@@ -397,6 +433,8 @@ export function collideVehicles(list, onImpact) {
     const a = list[i];
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
+      // (two cars in the physics engine meet there)
+      if (a.dyn && b.dyn) continue;
       const dx0 = b.x - a.x, dz0 = b.z - a.z;
       const rr = a.radius + b.radius;
       if (dx0 * dx0 + dz0 * dz0 > rr * rr) continue;
@@ -408,7 +446,9 @@ export function collideVehicles(list, onImpact) {
           if (d2 >= R * R || d2 < 1e-8) continue;
           const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
           const pen = R - dd;
-          const ma = a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.def.armored ? 4 : b.def.van ? 1.6 : 1;
+          // A car in the physics engine meeting one outside it: the engine's
+          // keeps its course (its own step answers for it).
+          const ma = a.dyn ? 1e3 : a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.dyn ? 1e3 : b.def.armored ? 4 : b.def.van ? 1.6 : 1;
           const ta = mb / (ma + mb), tb = ma / (ma + mb);
           a.x -= nx * pen * ta; a.z -= nz * pen * ta;
           b.x += nx * pen * tb; b.z += nz * pen * tb;

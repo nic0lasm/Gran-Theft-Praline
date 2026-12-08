@@ -337,21 +337,25 @@ export class Game {
   }
 
   // ---- Vehicles: fire and explosions -----------------------------------
+  // Two cars struck each other at k m/s (planar model or physics engine).
+  onCarImpact(a, b, k) {
+    const pl = this.player;
+    const dmg = Math.max(0, k - 3) * 22;
+    a.damage(dmg); b.damage(dmg);
+    if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
+    if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
+    const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
+    if (mine && k > 5) {
+      if (mine.police || mine.crew?.length) this.police.crime(2, mine.x, mine.z, 'cop');
+      if (mine.ai && mine.driver && !mine.police) { mine.ai.mode = 'panic'; }
+      this.events.emit('vehicleShot', mine);
+      this.cam.shake = Math.min(0.5, k * 0.03);
+    }
+  }
+
   updateVehicles(dt) {
     const pl = this.player;
-    collideVehicles(this.vehicles, (a, b, k) => {
-      const dmg = Math.max(0, k - 3) * 22;
-      a.damage(dmg); b.damage(dmg);
-      if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
-      if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
-      const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
-      if (mine && k > 5) {
-        if (mine.police || mine.crew?.length) this.police.crime(2, mine.x, mine.z, 'cop');
-        if (mine.ai && mine.driver && !mine.police) { mine.ai.mode = 'panic'; }
-        this.events.emit('vehicleShot', mine);
-        this.cam.shake = Math.min(0.5, k * 0.03);
-      }
-    });
+    collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     for (const v of this.vehicles) {
       if (!v.driver && !v.ai && v !== pl.vehicle) {
         // Unattended cars roll to a stop.
@@ -409,6 +413,12 @@ export class Game {
   explodeVehicle(v) {
     const pl = this.player;
     v.explode();
+    // The wreck jumps on its own blast, tipping over a little.
+    const dyn = this.bodies.dyn;
+    if (dyn && v.dyn) {
+      const m = v.dyn.mass, a = Math.random() * Math.PI * 2;
+      dyn.push(v, 0, m * 6.5, 0, v.x + Math.cos(a) * 0.6, 0.3, v.z + Math.sin(a) * 0.9);
+    }
     const p = new THREE.Vector3(v.x, 1, v.z);
     this.effects.explosion(p);
     const dp = dist(v.x, v.z, pl.x, pl.z);
@@ -429,7 +439,8 @@ export class Game {
       if (d < 7) {
         o.damage(500 * (1 - d / 7));
         const k = (7 - d) * 1.5;
-        o.vx += ((o.x - v.x) / (d || 1)) * k; o.vz += ((o.z - v.z) / (d || 1)) * k;
+        if (o.dyn) dyn.push(o, ((o.x - v.x) / (d || 1)) * k * o.dyn.mass, k * 0.5 * o.dyn.mass, ((o.z - v.z) / (d || 1)) * k * o.dyn.mass, v.x + (o.x - v.x) * 0.8, 0.4, v.z + (o.z - v.z) * 0.8);
+        else { o.vx += ((o.x - v.x) / (d || 1)) * k; o.vz += ((o.z - v.z) / (d || 1)) * k; }
       }
     }
     if (v.lastHitBy === 'player' || v.playerOwned) this.police.crime(v.police ? 3 : 2, v.x, v.z, 'explosion');

@@ -354,9 +354,18 @@ export class Player {
     if (input.hit('KeyF') || input.hit('Enter')) this.exitVehicle();
     if (input.hit('KeyN')) g.radio.next();
     if (input.hit('KeyH')) { g.audio.horn(); g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, 22); }
-    g.audio.engine(true, Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed), Math.abs(controls.throttle));
+    // The real engine speed when the car is simulated: the note drops at
+    // each gear change and races when the wheels spin.
+    const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
+    g.audio.engine(true, rpm01, Math.abs(controls.throttle));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
+    // On its side or its roof: rock it back onto its wheels.
+    else if (v.dyn && v.upY < 0.55 && v.speed < 2.5 && !v.dead) {
+      if (!g.hud.helpLocked) g.hud.help('Q / D : balancer la voiture pour la remettre sur ses roues');
+      this.rockT = (this.rockT || 0) - dt;
+      if (controls.steer && this.rockT <= 0) { this.rockT = 0.6; g.bodies.dyn.rock(v, controls.steer); }
+    }
     if (this.vehicle) {
       v.seat(this.h, 0, dt);
       this.h.gun.visible = false;

@@ -213,6 +213,12 @@ export class Driver {
           if (this.goT > 0 && v.speed < 1) target = 0;
           else this.redT = 0;
         }
+        // Nose to nose with a car coming the other way (pushed round in a
+        // crash, or a one-way street taken wrong): after a while, back off.
+        if (blocker && blocker.heading !== undefined && Math.abs(wrapAngle(blocker.heading - v.heading)) > 2.4 && v.speed < 0.5) {
+          this.faceT = (this.faceT || 0) + dt;
+          if (this.faceT > 3 + (v.id % 3)) { this.faceT = 0; this.reverseT = 1.8; this.turnBias = rand.pick([-1, 1]); }
+        } else this.faceT = 0;
         if (blocker) {
           // (Measured to the blocker's end: a bus ahead is 12 m long.)
           const gap = blocker.halfL !== undefined ? blocker.halfL + 1.2 : 3;
@@ -255,7 +261,7 @@ export class Driver {
     // Walled in for 2.5 s: back up and try the other way.
     this.wallT = walled && vF < 0.5 && this.reverseT <= 0 ? (this.wallT || 0) + dt : 0;
     if (this.wallT > 2.5) { this.wallT = 0; this.reverseT = 1.6; this.turnBias = rand.pick([-1, 1]); }
-    v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 }, grid);
+    v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 && !(this.reverseT > 0) }, grid);
     if (hold) v.brakeLight = 1;
   }
 }
