@@ -141,6 +141,33 @@ export class Audio {
     this.sirenOsc.frequency.setTargetAtTime(Math.floor(time / 0.6) % 2 ? 435 : 580, t, 0.01);
   }
 
+  // A helicopter overhead (level 0..1, speed 0..1): the blades' thud, a
+  // low noise chopped about 19 times a second, over the turbines' whine.
+  heli(level, speed01 = 0) {
+    if (!this.ctx) return;
+    if (!this.heliGain) {
+      if (!level) return;
+      const c = this.ctx;
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 1.2;
+      const chop = c.createGain(); chop.gain.value = 0.35;
+      const lfo = c.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 19;
+      const depth = c.createGain(); depth.gain.value = 0.65;
+      lfo.connect(depth).connect(chop.gain);
+      this.heliGain = c.createGain(); this.heliGain.gain.value = 0;
+      src.connect(lp).connect(chop).connect(this.heliGain);
+      const whine = c.createOscillator(); whine.type = 'triangle'; whine.frequency.value = 1450;
+      const wg = c.createGain(); wg.gain.value = 0.04;
+      whine.connect(wg).connect(this.heliGain);
+      this.heliGain.connect(this.master);
+      src.start(); lfo.start(); whine.start();
+      this.heliLfo = lfo;
+    }
+    const t = this.ctx.currentTime;
+    this.heliGain.gain.setTargetAtTime(level * level * 0.5, t, 0.3);
+    this.heliLfo.frequency.setTargetAtTime(18.5 + speed01 * 2, t, 0.5);
+  }
+
   // A car alarm (0..1): whoops up, then a fast warble, in 4 s cycles.
   carAlarm(level, time) {
     if (!this.ctx) return;

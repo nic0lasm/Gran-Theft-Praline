@@ -7,7 +7,11 @@ import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
 import { COP_OUTFIT } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
-import { rand, dist, clamp, wrapAngle, dampAngle } from '../util.js';
+import { rand, dist, clamp, wrapAngle, dampAngle, lerp } from '../util.js';
+import { buildHeli } from '../entities/heliModel.js';
+import { WEATHER } from './weather.js';
+
+const _hl = new THREE.Vector3(), _hb = new THREE.Vector3(), _hd = new THREE.Vector3(0, -1, 0);
 
 const UNITS = [0, 1, 2, 3, 4, 5];
 const COP_ACC = [0, 0, 0.18, 0.26, 0.34, 0.42];
@@ -218,39 +222,72 @@ export class PoliceSystem {
   updateHeli(dt) {
     const g = this.game, pl = g.player;
     if (this.wanted >= 4 && !this.heli) {
-      const grp = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color: 0x1d2d5c, roughness: 0.5, metalness: 0.3 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2, 5), mat);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 5), mat);
-      tail.position.set(0, 0.4, -4.5);
-      const rotor = new THREE.Mesh(new THREE.BoxGeometry(11, 0.08, 0.4), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-      rotor.position.y = 1.3;
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(2, 1.2, 1.4), new THREE.MeshStandardMaterial({ color: 0x223344, metalness: 0.6, roughness: 0.1 }));
-      glass.position.set(0, 0.2, 2.6);
-      grp.add(body, tail, rotor, glass);
-      grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      const spot = new THREE.SpotLight(0xffffff, 0, 120, 0.25, 0.5, 1);
-      spot.position.set(0, -1, 0);
-      grp.add(spot);
-      g.scene.add(spot.target);
-      this.heli = { grp, rotor, spot, x: pl.x + 120, z: pl.z + 120, y: 45, health: 600 };
-      g.scene.add(grp);
+      const m = buildHeli();
+      const spot = new THREE.SpotLight(0xffffff, 0, 140, 0.22, 0.5, 1);
+      spot.position.copy(m.lampPos);
+      m.body.add(spot);
+      g.scene.add(spot.target, m.root, m.beam);
+      const a = rand() * Math.PI * 2;
+      this.heli = { ...m, grp: m.root, spot, x: pl.x + Math.sin(a) * 220, z: pl.z + Math.cos(a) * 220, y: 60, vx: 0, vz: 0, yaw: a + Math.PI, health: 600, orbit: rand() < 0.5 ? 1 : -1 };
     }
     if (!this.heli) return;
     const h = this.heli;
     const leaving = this.wanted < 4;
-    const tx = leaving ? pl.x + 400 : (this.lastSeen?.x ?? pl.x) + Math.sin(g.time * 0.3) * 18;
-    const tz = leaving ? pl.z + 400 : (this.lastSeen?.z ?? pl.z) + Math.cos(g.time * 0.3) * 18;
-    const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz);
-    const sp = Math.min(d, 22) * dt;
-    if (d > 0.1) { h.x += (dx / d) * sp; h.z += (dz / d) * sp; }
-    h.grp.position.set(h.x, h.y + Math.sin(g.time) * 0.5, h.z);
-    h.grp.rotation.y = Math.atan2(dx, dz);
-    h.rotor.rotation.y += dt * 40;
-    h.spot.intensity = g.sky.night * 160;
+    // Flying: it circles the last sighting at 35 m and 40-ish metres up,
+    // accelerating and braking like a machine of two tonnes, nose down to
+    // speed up, banking into the turns.
+    const cx = this.lastSeen?.x ?? pl.x, cz = this.lastSeen?.z ?? pl.z;
+    let tx, tz;
+    if (leaving) { tx = h.x + Math.sin(h.yaw) * 400; tz = h.z + Math.cos(h.yaw) * 400; }
+    else {
+      const ang = Math.atan2(h.x - cx, h.z - cz) + h.orbit * 0.35;
+      tx = cx + Math.sin(ang) * 35; tz = cz + Math.cos(ang) * 35;
+    }
+    const dx = tx - h.x, dz = tz - h.z, d = Math.hypot(dx, dz) || 1;
+    const vmax = leaving ? 30 : Math.min(26, 6 + d * 0.35);
+    const wx = (dx / d) * vmax - h.vx, wz = (dz / d) * vmax - h.vz;
+    const wl = Math.hypot(wx, wz) || 1, acc = Math.min(wl * 1.2, 5.5);
+    const ax = (wx / wl) * acc, az = (wz / wl) * acc;
+    h.vx += ax * dt; h.vz += az * dt;
+    h.x += h.vx * dt; h.z += h.vz * dt;
+    const sp = Math.hypot(h.vx, h.vz);
+    // Facing: along its path when fast, else towards the player (the light).
+    const faceYaw = sp > 9 ? Math.atan2(h.vx, h.vz) : Math.atan2(pl.x - h.x, pl.z - h.z);
+    h.yaw = dampAngle(h.yaw, faceYaw, 1.2, dt);
+    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    const aF = ax * fx + az * fz, aL = ax * fz - az * fx; // forward, and to its left
+    const vF = h.vx * fx + h.vz * fz;
+    h.pitch = lerp(h.pitch || 0, clamp(aF / 9.81 * 1.2 + vF * 0.006, -0.3, 0.32), Math.min(1, dt * 2));
+    h.roll = lerp(h.roll || 0, clamp(-Math.atan2(aL, 9.81) * 1.1, -0.4, 0.4), Math.min(1, dt * 2));
+    const alt = (leaving ? 70 : 40) + Math.sin(g.time * 0.21) * 3;
+    h.y += (alt - h.y) * Math.min(1, dt * 0.6);
+    h.grp.position.set(h.x, h.y + Math.sin(g.time * 0.9) * 0.25, h.z);
+    h.grp.rotation.set(0, h.yaw, 0);
+    h.body.rotation.set(h.pitch, 0, h.roll, 'YXZ');
+    h.rotor.rotation.y += dt * 42;
+    h.strobeMat.emissiveIntensity = (g.time % 1.1) < 0.07 ? 6 : 0;
+    // The searchlight: on at dusk and at night, held on the player.
+    const night = g.sky.night;
+    h.spot.intensity = night * 220;
     h.spot.target.position.set(pl.x, 0, pl.z);
-    if (leaving && dist(h.x, h.z, pl.x, pl.z) > 300) {
-      g.scene.remove(h.grp); g.scene.remove(h.spot.target); this.heli = null;
+    h.grp.updateMatrixWorld();
+    const lp = h.body.localToWorld(_hl.copy(h.lampPos));
+    const bl = _hb.set(pl.x - lp.x, -lp.y, pl.z - lp.z), bd = bl.length();
+    h.beam.visible = night > 0.05;
+    if (h.beam.visible) {
+      h.beam.position.copy(lp);
+      h.beam.quaternion.setFromUnitVectors(_hd, bl.multiplyScalar(1 / bd));
+      h.beam.scale.set(1, bd, 1);
+      h.beam.material.opacity = night * (0.025 + 0.04 * WEATHER.rain);
+      h.beam.userData.core.material.opacity = night * (0.045 + 0.06 * WEATHER.rain);
+    }
+    // The beat of the blades.
+    const hd = dist(h.x, h.z, pl.x, pl.z);
+    g.audio.heli && g.audio.heli(clamp(1 - (Math.hypot(hd, h.y) - 30) / 280, 0, 1), sp / 30);
+    if (leaving && hd > 320) {
+      g.scene.remove(h.grp, h.spot.target, h.beam);
+      g.audio.heli && g.audio.heli(0, 0);
+      this.heli = null;
       return;
     }
     // Marksman at 5 stars.
@@ -382,6 +419,6 @@ export class PoliceSystem {
     for (const v of this.units) for (const c of v.crew || []) c.remove();
     for (const c of this.cops) c.remove();
     this.units = []; this.cops = [];
-    if (this.heli) { g.scene.remove(this.heli.grp); this.heli = null; }
+    if (this.heli) { g.scene.remove(this.heli.grp, this.heli.spot.target, this.heli.beam); g.audio.heli && g.audio.heli(0, 0); this.heli = null; }
   }
 }
