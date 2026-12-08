@@ -183,8 +183,9 @@ export class WeaponSystem {
       g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0);
       g.player.hurt(dmg);
     } else if (hit.kind === 'vehicle') {
-      g.effects.sparks(hit.point, 0xffe0a0, 4);
       const v = hit.target;
+      if (dir && g.effects.metalSparks) g.effects.metalSparks(hit.point, dir); else g.effects.sparks(hit.point, 0xffe0a0, 4);
+      if (dir && !v.isBoat && hit.point.y - (v.y || 0) <= v.def.hgt * 0.62) g.effects.carHole(v, hit.point, dir);
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
       v.damage(dmg * 1.2);
       // Tyres burst under fire, windows star, and the body takes the blow.

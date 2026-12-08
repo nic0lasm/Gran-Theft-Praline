@@ -8,6 +8,8 @@ const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 const _ember = new THREE.Color(0x7a2a08);
 const _q2 = new THREE.Quaternion(), _fwd = new THREE.Vector3(0, 0, 1);
 const _e = new THREE.Euler(), _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const _rc = new THREE.Raycaster(), _nm = new THREE.Matrix3(), _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _n = new THREE.Vector3();
+const CAR_HOLES = 140;
 
 // Soft round sprite textures: a glow for flames, a lumpy puff for smoke.
 function softTexture(puff) {
@@ -194,6 +196,79 @@ export class Effects {
     H.instanceMatrix.needsUpdate = true;
     // (a puff of dust off the wall)
     this.smoke(pos.clone().addScaledVector(n, 0.15), 0.75, 0.25);
+  }
+
+  // Bullet holes in a car's bodywork: the shot's ray is found on the paint
+  // itself (the car's box only says it was hit), a small hole with bare
+  // metal round it, carried with the panel (doors and bonnet too). Holes
+  // go when the car is repaired or removed.
+  carHole(v, point, dir) {
+    if (!v.parts || !v.bodyMat || v.isBoat) return false;
+    _o.copy(point).addScaledVector(dir, -1.2);
+    _rc.set(_o, dir); _rc.far = 3;
+    const hits = [];
+    for (const m of v.parts) if (m.isMesh && m.material === v.bodyMat) { m.updateWorldMatrix(true, false); m.raycast(_rc, hits); }
+    if (!hits.length) return false;
+    let h = hits[0];
+    for (const x of hits) if (x.distance < h.distance) h = x;
+    if (!h.face) return false;
+    if (!this.carHoles) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const x = c.getContext('2d');
+      const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(4,4,4,1)'); gr.addColorStop(0.3, 'rgba(10,10,10,1)');
+      gr.addColorStop(0.42, 'rgba(190,192,196,1)'); gr.addColorStop(0.62, 'rgba(120,122,126,0.85)');
+      gr.addColorStop(0.8, 'rgba(60,58,56,0.35)'); gr.addColorStop(1, 'rgba(60,58,56,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.4, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const M = this.carHoles = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.06, 0.06), mat, CAR_HOLES);
+      M.count = 0; M.frustumCulled = false; M.renderOrder = 2; M.userData.noBatch = true;
+      M.userData.list = []; M.userData.n = 0;
+      this.scene.add(M);
+    }
+    const M = this.carHoles, U = M.userData;
+    _n.copy(h.face.normal).applyMatrix3(_nm.getNormalMatrix(h.object.matrixWorld)).normalize();
+    if (_n.dot(dir) > 0) _n.negate();
+    _p.copy(h.point).addScaledVector(_n, 0.003);
+    _q.setFromUnitVectors(_fwd, _n);
+    _q2.setFromAxisAngle(_fwd, rand() * 6.28);
+    _q.multiply(_q2);
+    _s.setScalar(rand.range(0.75, 1.2));
+    _m.compose(_p, _q, _s);
+    const local = _inv.copy(h.object.matrixWorld).invert().multiply(_m).clone();
+    const i = U.n % CAR_HOLES;
+    U.n++;
+    U.list[i] = { v, obj: h.object, local, gen: v.holeGen || 0 };
+    M.count = Math.min(CAR_HOLES, U.n);
+    this.placeCarHole(i);
+    M.instanceMatrix.needsUpdate = true;
+    return true;
+  }
+
+  placeCarHole(i) {
+    const M = this.carHoles, it = M.userData.list[i];
+    if (!it) return;
+    if (it.v.removed || (it.v.holeGen || 0) !== it.gen) { M.userData.list[i] = null; M.setMatrixAt(i, _m.makeScale(0, 0, 0)); return; }
+    M.setMatrixAt(i, _m.multiplyMatrices(it.obj.matrixWorld, it.local));
+  }
+
+  // (the holes follow their cars; still cars' ones stay put)
+  updateCarHoles() {
+    const M = this.carHoles;
+    if (!M) return;
+    const L = M.userData.list;
+    let moved = false;
+    for (let i = 0; i < L.length; i++) {
+      const it = L[i];
+      if (!it) continue;
+      if (it.v.resting && !it.v.removed && (it.v.holeGen || 0) === it.gen) continue;
+      this.placeCarHole(i);
+      moved = true;
+    }
+    if (moved) M.instanceMatrix.needsUpdate = true;
   }
 
   // A spent case thrown out of the gun to the right, bouncing once.
@@ -407,11 +482,12 @@ export class Effects {
           vel[i * 3] = v.vx * back + sx * out; vel[i * 3 + 1] = rand.range(0.6, 2.6); vel[i * 3 + 2] = v.vz * back + sz * out;
           life[i] = rand.range(0.18, 0.5);
         }
+        this.rimPts.visible = true;
       }
     }
     if (g.audio.scrape) g.audio.scrape(loud, loudV);
     const P = this.rimPts;
-    if (!P || !P.visible && !loud) return loud;
+    if (!P || !P.visible) return loud;
     const U = P.userData, pos = U.pos, vel = U.vel, life = U.life, col = U.col;
     let alive = 0;
     for (let i = 0; i < U.cap; i++) {
@@ -433,6 +509,20 @@ export class Effects {
     P.geometry.attributes.position.needsUpdate = true;
     P.geometry.attributes.color.needsUpdate = true;
     return loud;
+  }
+
+  // Metal struck by a bullet: a few hot streaks bounced off the panel.
+  metalSparks(pos, dir, n = 7) {
+    if (!this.rimPts) this.initRimSparks();
+    const U = this.rimPts.userData, p = U.pos, vel = U.vel, life = U.life;
+    for (let k = 0; k < n; k++) {
+      const i = U.n % U.cap; U.n++;
+      p[i * 6] = pos.x; p[i * 6 + 1] = pos.y; p[i * 6 + 2] = pos.z;
+      const sp = rand.range(3, 7);
+      vel[i * 3] = -dir.x * sp * 0.6 + rand.range(-2.5, 2.5); vel[i * 3 + 1] = rand.range(0.5, 3); vel[i * 3 + 2] = -dir.z * sp * 0.6 + rand.range(-2.5, 2.5);
+      life[i] = rand.range(0.1, 0.3);
+    }
+    this.rimPts.visible = true;
   }
 
   initRimSparks() {
@@ -530,6 +620,7 @@ export class Effects {
 
   update(dt) {
     this.updateDebris(dt);
+    this.updateCarHoles();
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.life -= dt;

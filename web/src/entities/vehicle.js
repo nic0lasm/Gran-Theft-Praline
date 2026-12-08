@@ -414,6 +414,7 @@ export class Vehicle {
       for (const m of d.holder.children) this.parts.push(m);
     }
     this.torn = null;
+    this.holeGen = (this.holeGen || 0) + 1; // (the bullet holes go, effects.carHole)
     for (const d of this.doors) { d.broken = false; d.bangs = 0; }
     if (this.doors.length) this.closeDoors();
     if (this.headBroken) { this.headBroken = false; this.headMesh.material = this.headMat; }
