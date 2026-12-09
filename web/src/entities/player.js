@@ -864,6 +864,7 @@ export class Player {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.stains.update(dt);
+    this.h.lookY = 0; // (set again by gaze() when he is free to look about)
     if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // (off the bike and back on his feet: the helmet comes off)
     if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
@@ -1374,8 +1375,37 @@ export class Player {
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
     this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
     this.h.animate(dt, this.speed, anim, anim === 'reload' ? rl : this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
+    this.gaze(dt, anim);
     this.h.root.position.set(this.x, this.y, this.z);
     leanPose(this.h.root, this.heading, this.lean);
+  }
+
+  glanceAt(x, z, t = 1.6) {
+    if (Math.abs(wrapAngle(Math.atan2(x - this.x, z - this.z) - this.heading)) > 2) return; // (not right behind him)
+    this.glance = { x, z, t };
+  }
+
+  // Where he looks (GTA style): where the camera looks, turned with it;
+  // brought round in front of him, at the camera; at someone he talks to.
+  // Not while aiming, fighting or in a pose of his own.
+  gaze(dt, anim) {
+    const g = this.game, cam = g.camera.position;
+    let want = 0;
+    if ((anim === 'idle' || anim === 'walk' || anim === 'run' || anim === 'hail' || anim === 'talk') && !g.cam.fp) {
+      // (a voice or a horn close by draws the eyes for a moment)
+      if (this.glance && (this.glance.t -= dt) <= 0) this.glance = null;
+      const t = this.glance || (this.talkTo && this.speed < 0.5 && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4 ? this.talkTo : null);
+      let rel;
+      if (t) rel = wrapAngle(Math.atan2(t.x - this.x, t.z - this.z) - this.heading);
+      else {
+        rel = wrapAngle(Math.atan2(this.x - cam.x, this.z - cam.z) - this.heading);
+        if (Math.abs(rel) > 1.75) rel = wrapAngle(rel + Math.PI);
+      }
+      want = clamp(rel, -1.05, 1.05) * (this.speed > 4.5 ? 0.5 : 1);
+    }
+    this.gazeY = (this.gazeY || 0) + (want - (this.gazeY || 0)) * Math.min(1, dt * 5);
+    this.h.head.rotation.y += this.gazeY * 0.8;
+    this.h.lookY = this.gazeY; // (the avatar's head and neck, motion capture modes)
   }
 }
 

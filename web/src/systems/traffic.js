@@ -344,7 +344,7 @@ export class Driver {
           target = Math.min(target, Math.max(0, (blockD - v.halfL - gap) * 0.8));
           if ((blocker === game.player || blocker === game.player.vehicle) && blockD < 8 && this.hornCd <= 0 && v.speed < 1) {
             this.hornCd = rand.range(3, 6);
-            if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
+            if (dist(v.x, v.z, game.player.x, game.player.z) < 30) { game.audio.horn(); game.player.glanceAt(v.x, v.z, 1.4); }
           }
           // Someone crossing where they should not: a blast of the horn, and
           // they hurry (with a word back).

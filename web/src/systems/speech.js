@@ -134,6 +134,7 @@ export class SpeechSystem {
     this.game.scene.add(s);
     this.items.push({ who, s, mat, tex, life: opts.dur ?? Math.min(4.5, 1.8 + text.length * 0.05) });
     this.game.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
+    if (d < 7 && who !== pl) pl.glanceAt(who.x, who.z, 1.8);
     return true;
   }
 
