@@ -15,7 +15,8 @@ from conf import wpath, SLICE as SLICE_PATH
 from poorwalls import poor_walls
 from fronts import fronts as make_fronts
 
-TARGET = 0.025
+TARGET = float(os.environ.get('TEX_TARGET', 0.025))  # texel (m); 0.016 for the sharper slopes (SHARP)
+SHARP = os.environ.get('SHARP') == '1'  # each texel from one picture (pick), not the blend
 AGREE = 0.5  # share of the weight of a texel's views that agree, over ~1 m, to trust them
 SLICE = json.load(open(SLICE_PATH))
 OUT = wpath('out')
@@ -131,6 +132,79 @@ def relight(t, mean, n, F=8, sigma=0.6):
             t['cols'][j][m] = np.clip(c, 0, 1).astype(np.float16)
 
 
+def nblur(img, m, s):
+    """Gaussian blur of img over the mask m only (normalised)."""
+    mf = m.astype(np.float32)
+    den = cv2.GaussianBlur(mf, (0, 0), s)
+    num = cv2.GaussianBlur(img * mf[..., None], (0, 0), s)
+    return num / np.maximum(den, 1e-6)[..., None], den
+
+
+def pick(t, mean, lam=0.8, dev_ok=0.10, dev_far=0.08, feather=2.0):
+    """SHARP=1: each texel from ONE picture rather than the blend of up to ten (whose small misplacements
+    against one another blur every edge), the picture chosen by cells of C texels (~40 cm), the one whose
+    samples weigh most among those that agree with the consensus, kept over neighbouring cells where it
+    can (labels smoothed, seams feathered over a few texels). The consensus (`mean`, the weighted median)
+    still rules where the chosen picture does not agree with it over some 10 cm (a passer-by, a car, a
+    branch in that picture), and where no picture is chosen."""
+    cols, wts, ids = t['cols'], t['wts'], t['ids']
+    C = max(4, int(round(0.4 / TARGET)))
+    sb = 0.1 / TARGET
+    h, w = mean.shape[:2]
+    NT = ids.shape[0]
+    n = int(ids.max()) + 1
+    if n <= 0:
+        return mean
+    hc, wc = (h + C - 1) // C, (w + C - 1) // C
+    cy = np.arange(h) // C; cx = np.arange(w) // C
+    cell = cy[:, None] * wc + cx[None, :]
+    S = np.zeros(hc * wc * n, np.float64)
+    for j in range(NT):
+        m = (ids[j] >= 0) & (wts[j] > 0)
+        if not m.any():
+            continue
+        dev = np.abs(cols[j].astype(np.float32) - mean).max(-1)
+        ok = m & (dev < dev_ok)
+        S += np.bincount((cell * n + ids[j])[ok], weights=wts[j][ok], minlength=len(S))
+    S = S.reshape(hc, wc, n)
+    top = S.max(-1)
+    Sn = S / np.maximum(top, 1e-12)[..., None]
+    lab = np.where(top > 0, S.argmax(-1), -1)
+    eye = np.vstack([np.eye(n, dtype=np.float32), np.zeros((1, n), np.float32)])
+    for _ in range(5):
+        V = np.zeros_like(Sn)
+        pad = np.pad(lab, 1, constant_values=-1)
+        for dy, dx in ((0, 1), (2, 1), (1, 0), (1, 2)):
+            V += eye[pad[dy:dy + hc, dx:dx + wc]]
+        lab = np.where(top > 0, (Sn + lam * V / 4 * (Sn > 0.2)).argmax(-1), -1)
+    labt = lab[cy[:, None], cx[None, :]]
+    out = np.zeros((h, w, 3), np.float32); W = np.zeros((h, w), np.float32)
+    mb, _ = nblur(mean, np.ones((h, w), bool), sb)
+    for L in np.unique(labt[labt >= 0]):
+        col = np.zeros((h, w, 3), np.float32); has = np.zeros((h, w), bool)
+        for j in range(NT):
+            m = (ids[j] == L) & (wts[j] > 0)
+            col[m] = cols[j][m]; has |= m
+        if not has.any():
+            continue
+        # (agreement over ~10 cm: the sharp picture's own edges against the blurred consensus do not count)
+        cb, den = nblur(col, has, sb)
+        bad = (np.abs(cb - mb).max(-1) > dev_far) | (den < 0.3)
+        good = has & ~cv2.dilate(bad.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        oh = cv2.GaussianBlur((labt == L).astype(np.float32), (0, 0), feather)
+        wgt = oh * good
+        out += wgt[..., None] * col; W += wgt
+    a = np.clip(W / 0.6, 0, 1)[..., None]
+    res = np.where(W[..., None] > 1e-4, out / np.maximum(W, 1e-4)[..., None], mean)
+    t['picked'] = float((W > 0.3).mean())
+    out = np.clip(res * a + mean * (1 - a), 0, 1).astype(np.float32)
+    # (the pictures' colour fringes along sharp edges, red and cyan teeth: the colour is softened over a
+    # texel or so, the luminance kept as it is)
+    ycc = cv2.cvtColor(out, cv2.COLOR_RGB2YCrCb)
+    ycc[..., 1] = cv2.GaussianBlur(ycc[..., 1], (0, 0), 1.2); ycc[..., 2] = cv2.GaussianBlur(ycc[..., 2], (0, 0), 1.2)
+    return np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0, 1)
+
+
 def on_stone(texels):
     """Pictures on foot: the fronts and missed walls are painted where the pictures' own points say the
     stone stands (walkdepth.py), not at the photomesh's depth, which these streets' fronts lack."""
@@ -242,7 +316,7 @@ def main(bid, regs_min=0.3):
         print(bid, 'no panorama sees it'); sys.exit(3)
     print(bid, len(pieces), 'pieces', sum(t['pos'].shape[0] * t['pos'].shape[1] for t in texels) / 1e6, 'Mtexels', len(use), 'panoramas', flush=True)
     # per texel: the NT best samples (colour, weight, luminance), kept as the panoramas come
-    NT = 10
+    NT = int(os.environ.get('TEX_NT', 10))  # (6 is enough with SHARP and halves the memory of big blocks)
     for t in texels:
         h, w = t['pos'].shape[:2]
         t['cols'] = np.zeros((NT, h, w, 3), np.float16)
@@ -293,7 +367,7 @@ def main(bid, regs_min=0.3):
             cos = (dvec * t['N']).sum(1) / np.maximum(dist, 1e-6)
             px_per_m = (full.shape[1] / (2 * np.pi)) / np.maximum(dist, 1) * np.maximum(cos, 0.2)
             # (seen squarely enough to hold some 8 cm a pixel: grazing views only smear)
-            idx = np.nonzero((cos > 0.2) & (dist < 50) & (px_per_m * TARGET >= 0.3))[0]
+            idx = np.nonzero((cos > 0.2) & (dist < 50) & (px_per_m * 0.025 >= 0.3))[0]
             if not len(idx):
                 continue
             u, v, d = project(X[idx].astype(np.float64), q)
@@ -365,11 +439,15 @@ def main(bid, regs_min=0.3):
                 mean[r0:r0 + 128], tot[r0:r0 + 128], tot2[r0:r0 + 128] = m_, a_, b_
             return mean, tot, tot2
         mean, tot, tot2 = blended()
-        if walk:
+        if walk or SHARP:
             # pictures on foot are taken on different days and hours: a front lit in one is in the shade
             # in another. Each picture is brought to the consensus by a gain map over ~1 m, then blended again
+            # (SHARP: so are the car pictures, whose texels then come from one picture each: no seams of light)
             relight(t, mean, len(use))
             mean, tot, tot2 = blended()
+        if SHARP and t['ids'].max() >= 0:
+            mean = pick(t, mean)
+            print('    picked', round(t['picked'], 2), flush=True)
         t.pop('ids', None)
         t['cols'] = None
         has = tot > 1e-6

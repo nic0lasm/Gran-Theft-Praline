@@ -38,7 +38,9 @@ if stage in ('all', 'feat'):
     ex.max_image_size = int(os.environ.get('MAXSZ', 3200))
     ex.sift.max_num_features = int(os.environ.get('NFEAT', 8192))
     pycolmap.extract_features(db, root / 'images', reader_options=pycolmap.ImageReaderOptions(camera_model='EQUIRECTANGULAR', mask_path=str(root / 'masks')),
-                              camera_mode=pycolmap.CameraMode.SINGLE, extraction_options=ex)
+                              camera_mode=getattr(pycolmap.CameraMode, os.environ.get('CAMERA_MODE', 'SINGLE')), extraction_options=ex)
+    # (CAMERA_MODE=PER_IMAGE for pictures of mixed sizes, car and walk together: with one camera the
+    # pictures of another size are left out; KEEP=1 adds the missing ones to a database)
     fix_priors()
     print('features', time.time() - t, flush=True)
 if stage in ('all', 'match', 'spatial'):

@@ -54,6 +54,17 @@ it well, the photomesh stays. The colour of the pictures is brought to the
 photomesh's over about a metre, so the sharp front and the far one are the
 same picture.
 
+With `SHARP=1` the median is only a guide: pictures registered a few centimetres
+apart from one another spread every edge over several texels when blended, and
+the wall looks soft from a few metres. Each cell of about 40 cm takes its texels
+from one picture, the one whose samples there agree most with the median
+(weighted as above); the choice is smoothed from cell to cell, the seams fade over
+a few texels, and where the chosen picture strays from the median (a passer-by, a
+car), the median stays. The colour noise of the pictures is softened (chroma
+only). `TEX_TARGET=0.016` paints at 1.6 cm per texel (the pictures resolve about
+half a centimetre at 5 to 8 m), within the atlas's 12 Mpx; `TEX_NT` keeps fewer
+samples per texel (6 is enough with `SHARP`, and halves the memory of a big block).
+
 **Walls** (`walls.py`). Fronts first (above). Each street triangle of the block goes to the
 game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
 sharp (7th field of the plan wall) when the pictures cover three quarters at
@@ -136,6 +147,13 @@ the top of the game's ground floor at their lowest street, while the game's grou
 the street: `fronts.py` starts each column of a front on a block over the relief at the top of the
 game's ground floor in front of it (`relief.json`, 0.3 m under it), so the front fills the gap the cut
 left instead of floating up to 4 m over the game's floor with the sky under it.
+`lyon-14` paints the slopes again with `SHARP=1 TEX_TARGET=0.016 TEX_NT=6` (above), from the same
+survey mapped again (car and walk pictures together, `CAMERA_MODE=PER_IMAGE`): 57 blocks replaced, the 17
+whose sharp walls came out shorter keep their `lyon-13` model; the slopes' sharp walls go from 2,656 m to
+3,275 m. A big block takes up to 7.7 GB while painted: one at a time. Further than the near models, the
+photomesh of a slope block was still cut level, up to 15 m over the street downhill: the game now keeps its
+own walls under that cut at any distance (`web/src/world/sliceBlocks.js`, `NEAR.cut`), except where the
+block's sharp model is in.
 
 **Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
 the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand
