@@ -18,6 +18,8 @@ export const LINES = {
   chestnutCall: ['Chauds, les marrons, chauds !', 'Marrons chauds ! Trois euros le cornet !', 'Ils sont bien chauds, mes marrons !', 'Allez, un petit cornet pour se réchauffer !'],
   chestnutServe: ['Bonjour ! Un cornet ?', 'Et voilà, attention, ça brûle.', 'Un petit ou un grand ?', 'Merci, bonne soirée !'],
   chestnutSell: ['Attention, ils sont brûlants !', 'Voilà, trois euros. Bonne dégustation !', 'Merci ! Soufflez dessus, hein.', 'Tout juste sortis du feu !'],
+  wardenWrite: ['Stationnement gênant… allez, hop.', 'Encore un sur la livraison.', 'Ticket expiré depuis une heure…', 'Bon, ça fera trente-cinq euros.'],
+  wardenYou: ['C’est votre véhicule ? Stationnement gênant, trente-cinq euros.', 'Monsieur, c’est à vous ? Trop tard, c’est fait.', 'Vous êtes garé n’importe comment, monsieur.', 'Il fallait prendre un ticket, monsieur.'],
   buskThanks: ['Merci, c’est gentil !', 'Merci beaucoup, bonne journée !', 'Oh, merci ! Une demande ?', 'Merci, ça fait plaisir !'],
   maskCop: ['Hé, vous ! Retirez cette cagoule !', 'Police ! Enlevez votre cagoule, tout de suite !', 'Monsieur, la cagoule. On l’enlève.', 'Visage découvert, s’il vous plaît !'],
   maskSeen: ['Il fait peur, lui…', 'Pourquoi il porte une cagoule ?', 'Euh… on change de trottoir.', 'Il va braquer quelqu’un ou quoi ?', 'Ne le regarde pas…', 'C’est pas carnaval, si ?'],
