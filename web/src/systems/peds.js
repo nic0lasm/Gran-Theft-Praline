@@ -23,7 +23,7 @@ function splashSide(v, fx, fz, x, z) {
   return lat > 0 ? 1 : -1;
 }
 
-export const CALM = new Set(['peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['feed', 'peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -1447,7 +1447,7 @@ export class Ped {
       }
       case 'sit': {
         this.speed = 0;
-        this.anim = 'sit';
+        this.anim = this.feeding ? 'sitFeed' : 'sit';
         // Nobody stays on a bench in the rain.
         if (WEATHER.rain > 0.4 && this.timer > 1.5) this.timer = rand.range(0.3, 1.5);
         if (this.timer <= 0 || !this.bench || this.bench.closed) {
@@ -1455,6 +1455,15 @@ export class Ped {
           this.x = this.seatAX; this.z = this.seatAZ;
           this.state = 'wander'; this.timer = rand.range(4, 9);
         }
+        break;
+      }
+      case 'feed': {
+        // Throwing bread to the pigeons (the pigeon system keeps the rhythm
+        // and ends it).
+        this.speed = 0;
+        this.anim = 'feed';
+        if (WEATHER.rain > 0.4) this.timer = 0;
+        if (this.timer <= 0 || !this.feeding) { this.feeding = null; this.state = 'wander'; this.timer = rand.range(3, 7); }
         break;
       }
       case 'chat': {

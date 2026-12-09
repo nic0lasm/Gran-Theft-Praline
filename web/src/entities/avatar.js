@@ -234,7 +234,8 @@ function buildTemplate(name, gltf) {
   const lower = legs.slice();
   lower[index.get(root)] = 1;
   if (pelvis) lower[index.get(pelvis)] = 1;
-  const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR: sub(['Bip01_R_Clavicle']) };
+  const armR = sub(['Bip01_R_Clavicle']);
+  const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR, lowerArmR: lower.map((v, i) => v | armR[i]) };
   // Legs for the foot IK: the bone path from the root to each foot, and the
   // ankle's height when standing.
   const pathTo = (b) => { const p = []; for (let o = b; o && o.isBone; o = o.parent) p.unshift(index.get(o)); return p; };
@@ -485,6 +486,8 @@ export class AvatarRig {
       case 'bise': return { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
+      case 'sitFeed': return { key: 'sit/feed', base: 'sit_chair_idle_neutral_01', proc: 'lowerArmR' };
+      case 'feed': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
     }
     return null;
   }

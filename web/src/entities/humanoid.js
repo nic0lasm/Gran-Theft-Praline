@@ -232,6 +232,20 @@ function shade(hex, k) {
   return _c.getHex();
 }
 
+// The right arm of someone feeding birds, over one throw (t in [0, 2.6) s):
+// a hand in the bag at the belly, a little wind-up, a flick out and down.
+const _feed = { a: 0, z: 0, e: 0, lean: 0 };
+function feedArm(t) {
+  const smooth = (k) => k * k * (3 - 2 * k);
+  let a = -0.2, z = -0.2, e = -1.3, lean = 0;
+  if (t > 1.7 && t < 2.08) { const k = smooth((t - 1.7) / 0.38); a = -0.2 + 0.1 * k; z = -0.2 - 0.15 * k; e = -1.3 - 0.2 * k; }
+  else if (t >= 2.08 && t < 2.28) { const k = smooth((t - 2.08) / 0.2); a = -0.1 - 0.85 * k; z = -0.35 + 0.65 * k; e = -1.5 + 1.25 * k; lean = 0.08 * k; }
+  else if (t >= 2.28) { const k = smooth((t - 2.28) / 0.32); a = -0.95 + 0.75 * k; z = 0.3 - 0.5 * k; e = -0.25 - 1.05 * k; lean = 0.08 * (1 - k); }
+  else a += Math.sin(t * 9) * 0.04; // rummaging in the bag
+  _feed.a = a; _feed.z = z; _feed.e = e; _feed.lean = lean;
+  return _feed;
+}
+
 export class Humanoid {
   constructor(outfit, scale = 1) {
     const o = { hairStyle: 'short', sleeves: 'long', legs: 'pants', ...outfit };
@@ -993,11 +1007,24 @@ export class Humanoid {
         this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
         ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
       }
-    } else if (state === 'sit') {
+    } else if (state === 'sit' || state === 'sitFeed') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
       this.kneeL.rotation.x = this.kneeR.rotation.x = Math.PI / 2 - 0.1;
       al = ar = -0.5; alz = 0.12; arz = -0.12; el = er = -0.9;
+      if (state === 'sitFeed') {
+        const f = feedArm(this.feedC || 0);
+        ar = f.a; arz = f.z; er = f.e;
+        al = -0.35; alz = 0.2; el = -1.0; // the bag held in the lap
+        this.torso.rotation.x = 0.1 + f.lean; this.head.rotation.x = 0.28;
+      }
+    } else if (state === 'feed') {
+      // Standing, throwing bread: the left hand holds the bag at the belly,
+      // the right one dips into it and flicks the crumbs out.
+      const f = feedArm(this.feedC || 0);
+      ar = f.a; arz = f.z; er = f.e;
+      al = -0.2; alz = 0.25; el = -1.35;
+      this.torso.rotation.x = 0.08 + f.lean; this.head.rotation.x = 0.3;
     } else if (state === 'work') {
       const w = Math.sin(this.phase * 0.7 + performance.now() * 0.006) * 0.25;
       al = -0.6 + w; ar = -0.6 - w; alz = 0.2; arz = -0.2; el = er = -0.9;
