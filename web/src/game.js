@@ -16,6 +16,7 @@ import { Buskers } from './systems/buskers.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
+import { Protest } from './systems/protest.js';
 import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
@@ -173,6 +174,7 @@ export class Game {
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
+    this.protest = new Protest(this);
     this.towing = new Towing(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
@@ -436,6 +438,7 @@ export class Game {
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
+        this.protest.reset();
         this.towing.reset();
         this.encounters.end();
         this.combat.reset();
@@ -729,6 +732,7 @@ export class Game {
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);
+      this.protest.update(dt);
       this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);

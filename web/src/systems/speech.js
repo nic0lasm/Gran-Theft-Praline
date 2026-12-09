@@ -24,6 +24,8 @@ export const LINES = {
   stopGiveUp: ['D’accord, d’accord ! Je me rends…', 'C’est bon, c’est bon… Lâchez-moi.', 'Aïe ! Doucement !'],
   stopGotYou: ['C’est fini, on ne bouge plus !', 'Les mains dans le dos !', 'Ne bougez plus ! Vous êtes en état d’arrestation.'],
   stopFlee: ['Hé ! Arrêtez-vous !', 'Police ! Arrêtez-vous !', 'Il se sauve ! Halte !'],
+  protestChant: ['Tous ensemble, tous ensemble, ouais !', 'Lyon, Lyon, solidarité !', 'On lâche rien, on lâche rien !', 'Ce n’est qu’un début, continuons le combat !', 'Des sous, il y en a, dans les poches du patronat !', 'Et on ira, jusqu’au retrait !'],
+  protestScatter: ['Ils tirent ! Courez !', 'Dégagez, dégagez !', 'Au secours !'],
   chaseGo: ['Accroche-toi !', 'Pas question qu’ils me chopent !', 'Merde, les flics !'],
   pickCaught: ['Hé ! Au voleur !', 'Ma poche ! Il me fait les poches !', 'Lâchez ça, voleur !', 'Au voleur ! Arrêtez-le !', 'Mais qu’est-ce que vous faites ?!'],
   pickWitness: ['Attention, il vous fait les poches !', 'Hé, monsieur ! Votre portefeuille !', 'Au voleur ! Là, derrière vous !'],

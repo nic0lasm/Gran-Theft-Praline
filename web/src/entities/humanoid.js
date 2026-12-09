@@ -778,6 +778,7 @@ export class Humanoid {
       this.torso.rotation.x = 0.16; this.head.rotation.x = 0.3;
       ar = -0.62 + f; er = -0.45 - f; arz = 0.22; al = 0.05; el = -0.25; alz = 0.08;
     }
+    else if (state === 'fist') { const f = Math.max(0, Math.sin((this.animClock || 0) * 6.3)); ar = -2.5 - 0.35 * f; arz = 0.18; er = -0.55 + 0.4 * f; this.head.rotation.x = -0.12; } // a fist raised, punched up with the chant
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'pick') {
       // Bent down for something on the ground, one hand reaching it.
