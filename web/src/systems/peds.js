@@ -114,7 +114,7 @@ export class Ped {
     r.rotation.order = 'YXZ';
     if (this.rag || this.getup) return; // the ragdoll (or getting up) places the body
     leanPose(r, this.vh ?? this.heading, this.lean);
-    r.position.set(this.x, this.metroY || 0, this.z);
+    r.position.set(this.x, (this.metroY || 0) + (this.liftY || 0), this.z);
   }
 
   remove() {

@@ -17,6 +17,7 @@ import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
 import { Protest } from './systems/protest.js';
+import { Garbage } from './systems/garbage.js';
 import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
@@ -175,6 +176,7 @@ export class Game {
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
     this.protest = new Protest(this);
+    this.garbage = new Garbage(this);
     this.towing = new Towing(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
@@ -439,6 +441,7 @@ export class Game {
         this.trafficStop.reset();
         this.footPatrol.reset();
         this.protest.reset();
+        this.garbage.reset();
         this.towing.reset();
         this.encounters.end();
         this.combat.reset();
@@ -733,12 +736,13 @@ export class Game {
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);
       this.protest.update(dt);
+      this.garbage.update(dt);
       this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
-    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); }
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); }
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

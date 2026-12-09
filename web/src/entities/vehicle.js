@@ -19,6 +19,7 @@ export const VEHICLE_TYPES = {
   ambulance: { name: 'Ambulance du SAMU', len: 5.1, wid: 2.0, hgt: 2.4, maxSpeed: 40, accel: 8, grip: 7.5, steer: 0.5, health: 1300, cabin: [0.8, 0.0], van: true, ambulance: true },
   pompiers: { name: 'Fourgon des pompiers', len: 5.4, wid: 2.1, hgt: 2.5, maxSpeed: 38, accel: 7.5, grip: 7.5, steer: 0.48, health: 1600, cabin: [0.8, 0.0], van: true, fire: true },
   depanneuse: { name: 'Dépanneuse', len: 5.4, wid: 2.0, hgt: 2.35, maxSpeed: 34, accel: 7, grip: 7.2, steer: 0.48, health: 1500, cabin: [0.8, 0.0], van: true, tow: true },
+  benne: { name: 'Benne à ordures', len: 8.2, wid: 2.5, hgt: 3.2, maxSpeed: 24, accel: 4.6, grip: 6.8, steer: 0.45, health: 4200, cabin: [0.9, 0.0], van: true, garbage: true },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
@@ -114,7 +115,7 @@ export class Vehicle {
     this.throttle = 0; this.brakeLight = 0;
     this.halfL = def.len / 2; this.halfW = def.wid / 2;
     this.radius = Math.max(def.len, def.wid) / 2;
-    this.paint = paint ?? (def.velov ? 0xc3c8cd : def.cycle ? rand.pick(BIKE_PAINTS) : def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : rand.pick(PAINTS));
+    this.paint = paint ?? (def.velov ? 0xc3c8cd : def.cycle ? rand.pick(BIKE_PAINTS) : def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : def.garbage ? 0xf0f0ec : rand.pick(PAINTS));
     this.buildModel();
     this.sync();
   }
@@ -1007,7 +1008,7 @@ export class Vehicle {
       const ph = Math.floor(time * 6) % 2;
       this.lightA.emissiveIntensity = on ? (ph ? 4 : 0.1) : 0.15;
       this.lightB.emissiveIntensity = on ? (ph ? 0.1 : 4) : 0.15;
-      if (this.def.tow) {
+      if (this.def.tow || this.def.garbage) {
         // (amber, turning: the two lamps out of step, faster)
         const ph2 = Math.floor(time * 8) % 2;
         this.lightA.emissiveIntensity = on ? (ph2 ? 3.2 : 0.3) : 0.15;

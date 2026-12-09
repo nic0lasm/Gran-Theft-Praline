@@ -28,6 +28,7 @@ import { buildHeli } from '../entities/heliModel.js';
 import { cashMat } from '../systems/pickups.js';
 import { ARC_MAT, projectileMeshes } from '../systems/combat.js';
 import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
+import { BIN_MAT, binGeo } from '../systems/garbage.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -162,6 +163,8 @@ export class Warmup {
     try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
     // (and banknotes dropped in the street)
     try { holder.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.002, 0.07), cashMat())); } catch (e) { /* when it comes */ }
+    // (and a wheelie bin)
+    try { holder.add(new THREE.Mesh(binGeo(0x4b5056), BIN_MAT)); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)
     try { holder.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), bannerMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), POLE_MAT)); } catch (e) { /* when it comes */ }
     // (and the throw arc's dots: an instanced mesh, and its landing ring)

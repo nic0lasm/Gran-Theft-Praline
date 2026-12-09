@@ -349,6 +349,9 @@ export class Driver {
             }
           }
         }
+        // A dustcart by the bins its crew is emptying (systems/garbage.js).
+        if (this.garbHold) target = 0;
+        else if (this.garbAhead != null) target = Math.min(target, this.garbAhead < 0.3 ? 0 : Math.sqrt(3 * this.garbAhead));
         // Traffic lights: stop at the line, before the zebra behind the light.
         const red = this.mode === 'cruise' && !v.mission ? this.redLightAhead(game, fx, fz) : Infinity;
         if (red < Infinity) {
@@ -885,7 +888,7 @@ export class TrafficSystem {
     if (!ai) return b.driver !== 'player';
     if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed' || ai.mode === 'deliver') return true;
     if (ai.mode === 'stop' && !(ai.departT > 0)) return true;
-    return ai.dwellT > 0;
+    return ai.dwellT > 0 || !!ai.garbHold;
   }
 
   // A two-wheeler's way up the left flank of a stopped car: road under
