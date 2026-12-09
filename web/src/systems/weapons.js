@@ -374,7 +374,12 @@ export class WeaponSystem {
     const w = WEAPONS[pl.weapon];
     const wantFire = w.auto ? input.firing() : (input.clicked & 1) !== 0;
     if (w.throw) {
-      if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.throwHeld(w); }
+      if (input.aiming() && !pl.vehicle) g.combat.showArc();
+      if (w.throw === 'grenade') {
+        // (pressed: the pin out, the fuse burning; let go: thrown)
+        if (g.combat.cook) g.combat.cookGrenade(w, dt, input.firing());
+        else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.cookGrenade(w, dt, true); }
+      } else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.throwHeld(w); }
       return;
     }
     if (input.hit('KeyR') && !w.melee) this.reload();
