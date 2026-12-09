@@ -411,6 +411,7 @@ export class Ped {
     const g = this.game;
     // Running for their life (not just hurrying off): a shopping bag is let go.
     if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
+    if (this.cup && (this.state === 'flee' || this.state === 'dodge' || this.fly || this.dead || this.inVehicle) && this.lastSt !== this.state) this.dropCup();
     this.lastSt = this.state;
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
@@ -763,6 +764,33 @@ export class Ped {
     this.game.peds.dropped.push({ m, t: this.game.time });
   }
 
+  // Walking with a coffee: a sip every 9 s or so; the empty cup goes in a
+  // bin (or on the pavement).
+  sip(dt) {
+    const c = this.cup;
+    c.t += dt; c.left -= dt;
+    const ph = c.t % 9, k = ph < 0.45 ? ph / 0.45 : ph < 1.3 ? 1 : ph < 1.75 ? 1 - (ph - 1.3) / 0.45 : 0;
+    this.h.sipK = k * k * (3 - 2 * k);
+    this.anim = 'cup';
+    if (c.left <= 0 && k === 0) { if (rand() < 0.2) this.dropCup(); else this.cup = null; }
+  }
+
+  dropCup() {
+    const m0 = this.h.cupMesh;
+    this.cup = null;
+    if (!m0 || !m0.visible) return;
+    m0.updateWorldMatrix(true, false);
+    const x = m0.matrixWorld.elements[12], z = m0.matrixWorld.elements[14];
+    const m = new THREE.Mesh(m0.geometry, m0.material);
+    m.userData.shared = true;
+    m.castShadow = true;
+    m.position.set(x, (this.y || 0) + 0.04, z);
+    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    this.game.scene.add(m);
+    this.game.peds.dropped.push({ m, t: this.game.time });
+    m0.visible = false;
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
@@ -1064,6 +1092,7 @@ export class Ped {
         this.speed = this.walkSpeed || (this.walkSpeed = rand.range(1.1, 1.6));
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.jogger) this.speed = 3.4;
+        else if (this.cup) this.sip(dt);
         // Back with their friends after a fright.
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
@@ -1524,6 +1553,9 @@ export class PedSystem {
     }
     const p = new Ped(this.game, x, z, opts);
     p.jogger = jog;
+    // A coffee to go (mornings most), finished on the way.
+    const hr = g.sky.time ?? 12;
+    if (!jog && !opts && hr > 6.5 && hr < 18 && WEATHER.rain < 0.3 && rand() < (hr < 11 ? 0.2 : 0.09)) p.cup = { left: rand.range(50, 180), t: rand.range(0, 8) };
     this.list.push(p);
     return p;
   }

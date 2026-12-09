@@ -806,6 +806,13 @@ export class Humanoid {
       this.torso.rotation.y = -0.35 * k;
     }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'cup') {
+      // A coffee carried along, the forearm level, up to the lips for a sip
+      // now and then (sipK 0..1).
+      const k = this.sipK || 0;
+      ar = -0.2 - 0.85 * k; arz = -0.05 - 1.1 * k; er = -1.35 - 1.15 * k;
+      this.head.rotation.x = -0.15 * k;
+    }
     else if (state === 'smoke') {
       // A cigarette: the hand up to the lips now and then (smokeK 0..1), the
       // other arm folded under the elbow.
@@ -1110,6 +1117,16 @@ export class Humanoid {
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.cigMesh) this.cigMesh.visible = cigOn;
+    const cupOn = state === 'cup';
+    if (cupOn && !this.cupMesh) {
+      this.cupMesh = new THREE.Mesh(cupGeo(), BODY_MAT);
+      this.cupMesh.userData.shared = true;
+      this.cupMesh.position.set(0, -0.3, 0.035);
+      this.cupMesh.rotation.x = -Math.PI / 2; // (upright with the forearm level)
+      this.elbowR.add(this.cupMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.cupMesh) this.cupMesh.visible = cupOn;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie';
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
@@ -1254,6 +1271,21 @@ function carryItem(slot, col, rigParent) {
   const at = CARRY_AT[slot];
   if (rigParent && at.rig) { rigParent.add(m); m.position.fromArray(at.rig); }
   return { slot, mesh: m, rigParent, at };
+}
+
+// A takeaway coffee: paper cup, brown sleeve, white lid (shared, batched).
+let CUP_GEO = null;
+export function cupGeo() {
+  if (!CUP_GEO) {
+    CUP_GEO = mergeParts([
+      part(BASE.cyl, 0xf1ede4, 0, 0, 0, 0.036, 0.12, 0.036),
+      part(BASE.cyl, 0x8a5a33, 0, -0.005, 0, 0.038, 0.05, 0.038),
+      part(BASE.cyl, 0xfafafa, 0, 0.064, 0, 0.039, 0.012, 0.039),
+      part(BASE.cyl, 0xfafafa, 0, 0.074, 0.012, 0.012, 0.012, 0.012),
+    ]);
+    CUP_GEO.userData.shared = true;
+  }
+  return CUP_GEO;
 }
 
 function cigMesh() {
