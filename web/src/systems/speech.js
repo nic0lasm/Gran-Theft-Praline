@@ -41,6 +41,8 @@ export const LINES = {
   legShot: ['Ma jambe !', 'Aïe, je suis touché !', 'Je peux plus courir…', 'Argh, ma jambe !'],
   clerkGun: ['Dégage de ma boutique !', 'Pas chez moi !', 'Tu vas le regretter !', 'Lâche ça ou je tire !'],
   clerkGiveUp: ['D’accord, d’accord !', 'Ne tirez pas !', 'C’est bon, je le pose !'],
+  drunk: ['On est les champions !', 'Allez l’OL, allez !', '♪ Et un, et deux, et trois zéro ! ♪', 'T’es mon meilleur pote, toi…', 'Où j’ai garé ma… ah non, j’ai pas d’voiture.', 'Hic !', 'Encore une petite, allez !', '♪ Les Gones, les Gones ! ♪', 'Il est où, mon tram ?'],
+  drunkFall: ['Oups…', 'Ça va, ça va !', 'Qui a bougé le trottoir ?', 'J’suis tombé…'],
   grabbed: ['Lâche ça !', 'Hé ! Lâche !', 'Touche pas !', 'T’es malade ?!'],
   grabFail: ['Bien essayé !', 'Recule !', 'Tu veux mourir ?', 'Pas touche !'],
   copGas: ['Lacrymo !', 'Grenade lacrymogène !', 'On l’enfume !', 'Gaz ! Gaz !', 'On va le faire sortir de là !'],

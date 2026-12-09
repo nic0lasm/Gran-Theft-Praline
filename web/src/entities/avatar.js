@@ -593,6 +593,26 @@ export class AvatarRig {
         bones[i].quaternion.premultiply(_q5);
       }
     }
+    // Drunk: the upper body rolls side to side and slumps forward.
+    if (h.drunkK > 0.01 && (key.startsWith('loco') || key === 'idle')) {
+      const sp = tpl.spineIdx || (tpl.spineIdx = ['Bip01_Spine1', 'Bip01_Spine2', 'Bip01_Neck', 'Bip01_Head'].map((n) => info.findIndex((i) => i.name === n)));
+      const i = sp[0];
+      if (i >= 0) {
+        _q3.copy(tpl.rootParentQ);
+        const path = [];
+        for (let p = info[i].parent; p >= 0; p = info[p].parent) path.unshift(p);
+        for (const p of path) _q3.multiply(bones[p].quaternion);
+        const ph = (h.animClock || 0) * 1.55 + (h.drunkPh || 0);
+        _w3.set(0, 0, tpl.flip ? -1 : 1);
+        _q4.setFromAxisAngle(_w3, h.drunkK * 0.16 * Math.sin(ph));
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+        _w3.set(1, 0, 0);
+        _q4.setFromAxisAngle(_w3, h.drunkK * (0.1 + 0.05 * Math.sin(ph * 0.5)));
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+      }
+    }
     const L = h.land;
     if (L && FEET_MODES.has(key)) {
       const t = L.t, k = L.k * (t < 0.08 ? t / 0.08 : Math.max(0, 1 - (t - 0.08) / 0.37) ** 2);

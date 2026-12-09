@@ -396,7 +396,9 @@ export class Ped {
     if (!done) return;
     this.getup = null;
     this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
-    this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10;
+    // (a drunk who fell over by himself just carries on)
+    if (this.drunk && this.drunk.fell) { this.drunk.fell = false; this.state = 'wander'; this.timer = rand.range(2, 5); }
+    else { this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10; }
     this.sync();
   }
 
@@ -837,6 +839,40 @@ export class Ped {
     m0.visible = false;
   }
 
+  // Drunk on the way home: the course wanders, the pace comes and goes, a
+  // stumble now and then (sometimes all the way down), a song or a hiccup.
+  // True when this frame is taken (down on the ground).
+  reel(dt) {
+    const D = this.drunk, g = this.game, k = D.k, t = g.time;
+    this.heading += (Math.sin(t * 0.83 + this.h.drunkPh) * 0.9 + Math.sin(t * 2.1 + this.h.drunkPh * 2) * 0.5) * k * dt;
+    this.speed *= 0.75 + 0.3 * Math.sin(t * 1.27 + this.h.drunkPh);
+    D.stumbleT -= dt;
+    if (D.stumbleT <= 0) {
+      D.stumbleT = rand.range(6, 16) / k;
+      const side = rand() < 0.5 ? -1 : 1, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const sx = fz * side, sz = -fx * side;
+      if (rand() < 0.12 * k) {
+        // Over he goes (and gets up again, by himself).
+        this.fly = { vx: fx * 1.4 + sx * 0.8, vz: fz * 1.4 + sz * 0.8, vy: 0.2, spin: rand.range(0.6, 1.1) };
+        D.fell = true;
+        if (g.speech && rand() < 0.6) g.speech.say(this, 'drunkFall', { cd: 4 });
+        return true;
+      }
+      this.h.flinch(fx * 0.5 + sx, fz * 0.5 + sz, 0.6, 'legs', this.vh ?? this.heading);
+      this.shove = { x: sx * 1.3 + fx * 0.6, z: sz * 1.3 + fz * 0.6 };
+    }
+    D.singT -= dt;
+    if (D.singT <= 0) {
+      D.singT = rand.range(7, 18);
+      const pl = g.player;
+      if (Math.abs(pl.x - this.x) + Math.abs(pl.z - this.z) < 35 && g.speech) {
+        if (rand() < 0.35) g.audio.tone(rand.range(220, 300), 0.07, 0.05, 'sine');
+        else g.speech.say(this, 'drunk', { cd: 6 });
+      }
+    }
+    return false;
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
@@ -1144,6 +1180,7 @@ export class Ped {
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.jogger) this.speed = 3.4;
         else if (this.cup) this.sip(dt);
+        if (this.drunk && this.reel(dt)) break;
         // Back with their friends after a fright.
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
@@ -1669,6 +1706,13 @@ export class PedSystem {
     // A coffee to go (mornings most), finished on the way.
     const hr = g.sky.time ?? 12;
     if (!jog && !opts && hr > 6.5 && hr < 18 && WEATHER.rain < 0.3 && rand() < (hr < 11 ? 0.2 : 0.09)) p.cup = { left: rand.range(50, 180), t: rand.range(0, 8) };
+    // Late at night, some are coming home from the bars the worse for wear.
+    if (!jog && !opts && (hr > 22 || hr < 3.5) && rand() < (g.sky.weekday === 4 || g.sky.weekday === 5 ? 0.2 : 0.11)) {
+      p.drunk = { k: rand.range(0.55, 1), stumbleT: rand.range(5, 14), singT: rand.range(2, 9) };
+      p.walkSpeed = rand.range(0.75, 1.05);
+      p.h.drunkK = p.drunk.k; p.h.drunkPh = rand() * 6.28;
+      if (!(p.outfit && p.outfit.female) && rand() < 0.5) p.bold = true;
+    }
     this.list.push(p);
     return p;
   }
