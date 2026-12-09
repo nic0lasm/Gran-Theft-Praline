@@ -182,6 +182,7 @@ export class PoliceSystem {
   crime(severity, x, z, kind = '') {
     const g = this.game;
     if (!g.player.h.maskOn) this.faceless = false;
+    if (g.buskers) g.buskers.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';
@@ -733,6 +734,7 @@ export class PoliceSystem {
     let near = Infinity;
     for (const v of this.units) if (v.siren && !v.dead && v.driver) near = Math.min(near, dist(v.x, v.z, pl.x, pl.z));
     if (g.river) near = Math.min(near, g.river.sirenNear());
+    if (pl.vehicle && pl.vehicle.siren && !pl.vehicle.dead) near = Math.min(near, 12); // (his own, from the cab)
     for (const s of [g.rescue, g.fireBrigade]) {
       const e = s && s.unit && s.unit.v;
       if (e && e.siren && e.driver) near = Math.min(near, dist(e.x, e.z, pl.x, pl.z));

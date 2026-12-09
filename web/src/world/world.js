@@ -1176,8 +1176,10 @@ export class World {
       m.makeTranslation(l.x, 0, l.z);
       poles.setMatrixAt(i, m);
       heads.setMatrixAt(i, m);
+      l.cell0 = g.type(l.x, l.z); // (what was under it: back when a car flattens it)
       g.set(g.ix(l.x), g.iz(l.z), T.OBST);
       l.hm = heads; l.hi = i; // (its glass, put out by a bullet: lampShots.js)
+      l.pm = poles; // (its post, bent over by a car)
       this.lamps.push(l);
     });
     poles.castShadow = true;

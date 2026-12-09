@@ -13,13 +13,35 @@ export const LINES = {
   bodyAid: ['Restez avec moi…', 'Les secours arrivent, tenez bon.', 'Vous m’entendez ? Serrez-moi la main.', 'Respirez… doucement.'],
   knifeOut: ['Tu vas voir ce que tu vas prendre !', 'Approche, si t’es un homme !', 'Allez, viens !', 'Je vais te planter !'],
   bumpDown: ['Aïe ! Mais t’es malade ?', 'Hé ! Espèce de brute !', 'Au secours, il m’a renversé !', 'Non mais ça va pas ?!'],
+  buskThanks: ['Merci, c’est gentil !', 'Merci beaucoup, bonne journée !', 'Oh, merci ! Une demande ?', 'Merci, ça fait plaisir !'],
   maskCop: ['Hé, vous ! Retirez cette cagoule !', 'Police ! Enlevez votre cagoule, tout de suite !', 'Monsieur, la cagoule. On l’enlève.', 'Visage découvert, s’il vous plaît !'],
   maskSeen: ['Il fait peur, lui…', 'Pourquoi il porte une cagoule ?', 'Euh… on change de trottoir.', 'Il va braquer quelqu’un ou quoi ?', 'Ne le regarde pas…', 'C’est pas carnaval, si ?'],
+  stopHello: ['Bonjour, contrôle de police. Papiers du véhicule, s’il vous plaît.', 'Bonjour monsieur. Permis et carte grise, s’il vous plaît.', 'Police nationale, bonjour. Vos papiers, s’il vous plaît.'],
+  stopDriver: ['Il y a un problème, monsieur l’agent ?', 'Je n’ai rien fait, pourtant…', 'Attendez, je les cherche… ils sont là quelque part.', 'J’étais pressé, excusez-moi.'],
+  stopAsk: ['Vous savez à quelle vitesse vous rouliez ?', 'Le feu était rouge, vous l’avez vu ?', 'Vous avez bu quelque chose ce soir ?', 'Votre feu arrière ne marche pas.', 'Le téléphone au volant, c’est interdit.'],
+  stopFine: ['Ce sera une amende. Bonne journée quand même.', 'Je vous verbalise. Soyez prudent.', 'Trois points en moins. Bonne route.'],
+  stopBye: ['C’est bon pour cette fois. Bonne route.', 'Tout est en règle. Bonne journée.', 'Allez-y, et doucement.'],
+  stopGiveUp: ['D’accord, d’accord ! Je me rends…', 'C’est bon, c’est bon… Lâchez-moi.', 'Aïe ! Doucement !'],
+  stopGotYou: ['C’est fini, on ne bouge plus !', 'Les mains dans le dos !', 'Ne bougez plus ! Vous êtes en état d’arrestation.'],
+  stopFlee: ['Hé ! Arrêtez-vous !', 'Police ! Arrêtez-vous !', 'Il se sauve ! Halte !'],
+  pickCaught: ['Hé ! Au voleur !', 'Ma poche ! Il me fait les poches !', 'Lâchez ça, voleur !', 'Au voleur ! Arrêtez-le !', 'Mais qu’est-ce que vous faites ?!'],
+  pickWitness: ['Attention, il vous fait les poches !', 'Hé, monsieur ! Votre portefeuille !', 'Au voleur ! Là, derrière vous !'],
+  pickCop: ['Police ! Les mains hors de ses poches !', 'Pris la main dans le sac ! Ne bougez pas !'],
+  pickLater: ['Mon portefeuille ?! On m’a volé !', 'Attends… où est mon portefeuille ?', 'Non, non, non… ma carte bleue !', 'On m’a fait les poches !'],
+  bloodSeen: ['Oh mon Dieu, vous saignez !', 'C’est du sang, ça ?!', 'Il est couvert de sang…', 'Monsieur, ça va ? Vous êtes blessé ?', 'Qu’est-ce qu’il a fait, lui ?', 'Faut appeler quelqu’un, non ?'],
+  bloodCop: ['Monsieur, vous êtes blessé ? Qu’est-ce qui s’est passé ?', 'Tout va bien ? C’est votre sang, ça ?', 'Hé, vous ! D’où vient ce sang ?', 'Allez vous faire soigner, monsieur.'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],
   copHostage: ['Relâchez l’otage !', 'Lâchez-le, tout de suite !', 'Posez votre arme !', 'Ne faites pas de bêtise !', 'Ne tirez pas, il a un otage !'],
   nearMiss: ['Mais t’es malade !', 'Regarde devant toi !', 'Chauffard !', 'Tu te crois où, là ?', 'Non mais oh !', 'Espèce de fou !', 'Le permis, tu l’as eu dans un paquet de bonbons ?'],
+  splashed: ['Hé ! Je suis trempé !', 'Mais regarde où tu roules !', 'Merci, hein !', 'Mon manteau !', 'Espèce de chauffard !', 'Non mais je rêve !'],
+  splashedAny: ['Ah non !', 'Super…', 'Trempé…', 'Il l’a fait exprès !', 'Beurk !'],
+  refuge: ['Vite, à l’intérieur !', 'Rentrez, rentrez !', 'Ouvrez-moi !', 'Ils tirent !', 'Cachez-vous !'],
+  peekOut: ['C’est fini ?', 'Ils sont partis ?', 'Quelle horreur…', 'Tu as vu ça ?', 'J’appelle ma mère…', 'On peut sortir ?'],
+  shoved: ['Hé ! Ne me touche pas !', 'Ça va pas, non ?', 'Mais t’es malade !', 'Lâche-moi !', 'Il est fou, lui !'],
+  roofDriver: ['Descends de ma voiture !', 'Mais il est fou !', 'Dégage de là !', 'Ma carrosserie !', 'Tu vas voir, toi !'],
+  hootBack: ['Ça va, ça va !', 'Tu veux que je vole ?', 'Doucement, toi !', 'Et le respect ?', 'Klaxonne encore pour voir !', 'Il est pressé, lui…', 'Passe-moi dessus, tant que tu y es !'],
   honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],
   greetDay: ['Bonjour !', 'Belle journée, hein ?', 'Salut !', 'Bonjour, ça va ?', 'Vous cherchez quelque chose ?'],
   greetNight: ['Bonsoir.', 'Bonne soirée !', 'Il se fait tard…', 'Salut, bonne nuit !'],
@@ -119,6 +141,7 @@ export class SpeechSystem {
     this.game.scene.add(s);
     this.items.push({ who, s, mat, tex, life: opts.dur ?? Math.min(4.5, 1.8 + text.length * 0.05) });
     this.game.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
+    if (d < 7 && who !== pl) pl.glanceAt(who.x, who.z, 1.8);
     return true;
   }
 

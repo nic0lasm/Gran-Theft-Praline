@@ -11,8 +11,10 @@ import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
 import { reliefAt } from '../world/relief.js';
+import { leaveCar } from '../systems/roadRage.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
+import { Stains } from './stains.js';
 
 const _seat = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
@@ -22,6 +24,7 @@ export class Player {
     this.game = game;
     this.h = new Humanoid(PLAYER_OUTFIT);
     game.scene.add(this.h.root);
+    this.stains = new Stains(this);
     this.x = x; this.z = z; this.y = 0; this.vy = 0;
     this.heading = 0;
     this.speed = 0;
@@ -82,6 +85,7 @@ export class Player {
       }
     }
     this.hitDir = { x: this.x - from.x, z: this.z - from.z };
+    this.hitY = 1.2 + Math.random() * 0.45; // (the face or the chest)
     this.hurt(amount);
     return true;
   }
@@ -99,6 +103,14 @@ export class Player {
     this.sinceHurt = 0;
     // The body takes the blow.
     const d = this.hitDir;
+    // (and the clothes show it: where it struck, or a cut on the forehead
+    // after a bad crash or fall)
+    if (this.hitPoint) this.stains.wound(this.hitPoint, amount);
+    else if (d && this.hitY > 0 && amount > 8) {
+      const l = Math.hypot(d.x, d.z) || 1;
+      this.stains.wound(new THREE.Vector3(this.x - d.x / l * 0.14, (this.y || 0) + this.hitY, this.z - d.z / l * 0.14), amount);
+    } else if (!d && amount >= 18 && !this.burnT) this.stains.headCut();
+    this.hitPoint = null;
     if (d && this.hitY < 0.85 && amount > 4) this.legT = 18 + Math.random() * 12;
     if (d) { const l = Math.hypot(d.x, d.z) || 1; this.h.flinch(d.x / l, d.z / l, Math.min(1, 0.3 + amount / 25), this.hitY > 1.55 ? 'head' : 'chest', this.heading); }
     this.hitDir = null;
@@ -176,6 +188,101 @@ export class Player {
 
   // Space while running at a bench, a bin, a concrete block or a parked
   // car's bonnet: over it in one move (a hand on it, legs swung across).
+  // The top of a car under (x, z): the roof over the cabin, the bonnet and
+  // boot lower; vans and buses flat. Null when no car is there.
+  carTopAt(x, z, pad = -0.05) {
+    for (const v of this.game.vehicles) {
+      if (v.isBoat || v.def.bike || v.burnTimer > 0 || v === this.vehicle || Math.abs(v.x - x) > 7 || Math.abs(v.z - z) > 7) continue;
+      if (!v.contains(x, z, pad)) continue;
+      const lz = (x - v.x) * v.fwdX + (z - v.z) * v.fwdZ;
+      const top = v.def.van || v.def.bus || Math.abs(lz) < v.halfL * 0.3 ? v.def.hgt : v.def.hgt * 0.7;
+      return { v, y: (v.y || 0) + top - 0.02 };
+    }
+    return null;
+  }
+
+  // Walking into a car and jumping: up onto it (hands on, a knee up),
+  // to stand on the bonnet or the roof. Held in the car's own frame, so it
+  // works on one that moves.
+  tryClimbCar() {
+    const g = this.game;
+    if (g.interior || this.speed > 3.3 || this.props || this.onCar) return false;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    for (const v of g.vehicles) {
+      if (v.isBoat || v.def.bike || v.def.bus || v.burnTimer > 0 || v.def.hgt > 2.6 || Math.abs(v.x - this.x) > 5 || Math.abs(v.z - this.z) > 5) continue;
+      if (![0.45, 0.75, 1.05].some((s) => v.contains(this.x + fx * s, this.z + fz * s, 0.05))) continue;
+      let at = null;
+      for (const s of [1.0, 1.25, 0.8, 1.5]) { const t = this.carTopAt(this.x + fx * s, this.z + fz * s, -0.25); if (t && t.v === v) { at = { x: this.x + fx * s, z: this.z + fz * s, y: t.y }; break; } }
+      if (!at || at.y - (v.y || 0) > (v.def.van ? 2.4 : 1.7)) return false;
+      const c = Math.cos(v.heading), s = Math.sin(v.heading);
+      const loc = (x, z) => ({ x: (x - v.x) * c - (z - v.z) * s, z: (x - v.x) * s + (z - v.z) * c });
+      this.climbCar = { v, t: 0, dur: v.def.van ? 1.0 : 0.75, a: loc(this.x, this.z), b: loc(at.x, at.z), top: at.y - (v.y || 0), h0: this.heading - v.heading };
+      this.vx = this.vz = 0; this.speed = 0;
+      g.audio.tone(140, 0.08, 0.05, 'triangle'); // (hands on the metal)
+      return true;
+    }
+    return false;
+  }
+
+  updateClimbCar(dt) {
+    const C = this.climbCar, v = C.v;
+    if (v.removed) { this.climbCar = null; return; }
+    C.t += dt;
+    const k = Math.min(1, C.t / C.dur), e = k * k * (3 - 2 * k);
+    const lx = C.a.x + (C.b.x - C.a.x) * e, lz = C.a.z + (C.b.z - C.a.z) * e;
+    const c = Math.cos(v.heading), s = Math.sin(v.heading);
+    this.x = v.x + lx * c + lz * s; this.z = v.z - lx * s + lz * c;
+    this.y = (v.y || 0) + C.top * Math.min(1, k * 1.5) + Math.sin(Math.PI * k) * 0.12;
+    this.heading = v.heading + C.h0;
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0.5, 'vault', k * 0.6);
+    this.h.root.position.set(this.x, this.y, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (k < 1) return;
+    this.climbCar = null; this.vy = 0;
+    this.h.land = { t: 0, k: 0.3 };
+    this.mountCar(v);
+  }
+
+  // Standing on a car: carried with it (turns too), bounced off by hard
+  // driving. The one at the wheel takes it badly.
+  mountCar(v) {
+    const g = this.game;
+    this.onCar = v; this.onCarH = v.heading; this.onCarT = 0;
+    if (v.ai && v.driver && v.driver !== 'player' && !v.driver.dead && !v.ai.roofed) {
+      v.ai.roofed = true;
+      const d = v.driver;
+      if (v.police) g.police.crime(1, v.x, v.z, 'vandalism');
+      else if (v.speed < 1 && d.bold && !(d.outfit && d.outfit.female) && !v.crew?.length && rand() < 0.5) { if (leaveCar(g, v, 'rage')) v.parked = true; }
+      else { v.ai.mode = 'panic'; v.ai.cruise = Math.max(v.ai.cruise, 13); if (g.speech) { d.x = v.x; d.z = v.z; g.speech.say(d, 'roofDriver', { force: true, cd: 3 }); } }
+    } else if (!v.driver && !v.ai && rand() < 0.5) g.startAlarm(v, 0.7);
+    g.peds.spectate(v.x, v.z, 30, 3, 5); // (a man up on a car: phones out)
+  }
+
+  rideCar(dt) {
+    const v = this.onCar;
+    if (!v || v.removed) { this.onCar = null; return; }
+    // Carried: the car's travel, and its turn about its centre.
+    const dh = wrapAngle(v.heading - this.onCarH);
+    this.onCarH = v.heading;
+    if (dh) {
+      const c = Math.cos(dh), s = Math.sin(dh), lx = this.x - v.x, lz = this.z - v.z;
+      this.x = v.x + lx * c + lz * s; this.z = v.z - lx * s + lz * c;
+      this.heading += dh;
+    }
+    this.x += (v.vx || 0) * dt; this.z += (v.vz || 0) * dt;
+    // Too hard a turn, brake or start, or just too fast: off he goes.
+    const lat = Math.abs(v.latG || 0), lon = Math.abs(v.lonG || 0), sp = v.speed;
+    const risk = Math.max(0, lat - 4) * 0.5 + Math.max(0, lon - 7) * 0.3 + Math.max(0, sp - 11) * 0.12;
+    this.onCarT += dt;
+    if (risk > 0 && this.onCarT > 0.8 && rand() < risk * dt * 3) {
+      this.onCar = null;
+      const side = (v.latG || 0) > 0 ? -1 : 1, rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;
+      this.knockDown({ x: v.vx * 0.8 + rx * 1.8, y: 1.2, z: v.vz * 0.8 + rz * 1.8 }, 2 + sp * 0.1);
+      this.hurt(Math.min(30, 4 + sp * 0.9));
+    }
+  }
+
   tryVault() {
     const g = this.game, grid = g.grid;
     if (g.interior || this.speed < 1.5 || this.props) return false;
@@ -190,7 +297,7 @@ export class Player {
     }
     // A standing car or scooter, across its width.
     if (!over) for (const v of g.vehicles) {
-      if (v.isBoat || v.speed > 1 || v.def.hgt > 1.65 || v.def.bus || Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
+      if (v.isBoat || v.speed > 1 || v.def.hgt > 1.65 || v.def.bus || this.speed < 3.3 || Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (![0.6, 1.0, 1.4].some((s) => v.contains(this.x + fx * s, this.z + fz * s, 0.05))) continue;
       over = { x: v.x, z: v.z, v }; top = v.def.bike ? 0.85 : v.def.hgt * 0.66;
       break;
@@ -315,7 +422,7 @@ export class Player {
     for (const v of this.game.vehicles) {
       if (Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (!v.contains(this.x, this.z, r)) continue;
-      if (this.y > v.def.hgt - 0.2) continue; // standing on the roof
+      if (this.y > (v.y || 0) + v.def.hgt * 0.65 || v === this.onCar) continue; // up on it
       // Push out along the shallowest local axis.
       const c = Math.cos(-v.heading), s = Math.sin(-v.heading);
       const lx = this.x - v.x, lz = this.z - v.z;
@@ -736,7 +843,7 @@ export class Player {
     v.ai = null;
     v.playerOwned = true;
     if (v.police) { const i = g.police.units.indexOf(v); if (i >= 0) g.police.units.splice(i, 1); v.police = false; v.siren = false; }
-    this.vehicle = v;
+    this.vehicle = v; this.onCar = null; this.climbCar = null;
     this.lastVehicle = v;
     g.audio.door();
     g.stats.cars++;
@@ -748,6 +855,7 @@ export class Player {
     if (!v) return;
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
+    if (v.siren && v.driver === 'player') v.siren = false;
     // Out of a moving car: a dive out of the door and a tumble on the
     // road, the car rolling on without anyone.
     const bail = !force && !v.def.bike && v.speed > 3.5;
@@ -831,7 +939,7 @@ export class Player {
 
   // Killed on foot: a ragdoll from the current pose, carried on by the run.
   startRag() {
-    this.boarding = null;
+    this.boarding = null; this.onCar = null; this.climbCar = null;
     if (this.rag) { this.rag.alive = false; return; }
     this.getup = null;
     if (this.swim || this.dive || this.climb || this.vehicle) return;
@@ -843,7 +951,7 @@ export class Player {
   knockDown(v, spin = 1, car = null) {
     if (this.rag || this.vehicle || this.swim || this.dive || this.climb || !(this.game.bodies && this.game.bodies.ready)) return false;
     if (this.game.cover.active) this.game.cover.leave();
-    this.getup = null; this.boarding = null;
+    this.getup = null; this.boarding = null; this.onCar = null; this.climbCar = null;
     this.rag = makeRagdoll(this.game, this.h, v, spin, this.y || 0, { alive: true });
     if (car && this.rag.struck) this.rag.struck(car.vx, car.vz);
     return true;
@@ -852,6 +960,8 @@ export class Player {
   update(dt) {
     const g = this.game, input = g.input;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    this.stains.update(dt);
+    this.h.lookY = 0; // (set again by gaze() when he is free to look about)
     if (this.suppress > 0) this.suppress = Math.max(0, this.suppress - dt * 1.4);
     // (off the bike and back on his feet: the helmet comes off)
     if (this.h.helmetOn && !this.vehicle && !this.rag && !this.getup) this.h.setHelmet(false);
@@ -949,6 +1059,36 @@ export class Player {
     }
   }
 
+  // About to hit something hard: the driver braces, arms locked on the
+  // wheel, pressed back in the seat, chin down (h.braceK for the 'drive'
+  // pose). A wall or a car within ~0.6 s at the speed he is going.
+  braceCheck(v, dt) {
+    const h = this.h, sp = v.forwardSpeed;
+    let want = 0;
+    if (!v.def.bike && !v.isBoat && sp > 9) {
+      this.braceScan = (this.braceScan || 0) - dt;
+      if (this.braceScan <= 0) {
+        this.braceScan = 0.08;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), reach = v.halfL + sp * 0.6;
+        let hit = this.game.grid.rayDistance(v.x, v.z, fx, fz, reach, 0.5) < reach - 0.3;
+        if (!hit) {
+          const list = this.game.vehicles;
+          for (let i = 0; i < list.length && !hit; i++) {
+            const o = list[i];
+            if (o === v || o.isBoat || Math.abs(o.x - v.x) > reach + 4 || Math.abs(o.z - v.z) > reach + 4) continue;
+            const dx = o.x - v.x, dz = o.z - v.z, al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+            // (closing on it: its speed along our way well under ours)
+            const ov = (o.vx || 0) * fx + (o.vz || 0) * fz;
+            if (al > 0 && al < reach + o.halfL && lat < v.halfW + o.halfW * 0.8 && (al - v.halfL - o.halfL) / Math.max(0.5, sp - ov) < 0.6) hit = true;
+          }
+        }
+        this.braceHit = hit;
+      }
+      want = this.braceHit ? 1 : 0;
+    } else this.braceHit = false;
+    h.braceK = (h.braceK || 0) + (want - (h.braceK || 0)) * Math.min(1, dt * (want ? 14 : 3));
+  }
+
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
@@ -958,6 +1098,8 @@ export class Player {
     this.showT = v.smoking ? (this.showT || 0) + dt : Math.max(0, (this.showT || 0) - dt * 2);
     if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
+    this.braceCheck(v, dt);
+    if (v.knocked) { g.audio.tone(62, 0.06, 0.05 + v.knocked * 0.35, 'triangle'); v.knocked = 0; }
     if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
@@ -991,9 +1133,13 @@ export class Player {
       if (canShoot && input.firing() && (input.clicked & 1)) g.hud.help('Clic droit pour viser par la fenêtre');
     }
     if (input.hit('KeyN')) g.radio.next();
-    if (input.hit('KeyH')) {
+    if (input.hit('KeyH') && (v.def.police || v.def.ambulance || v.def.fire) && !v.def.bike) {
+      // A police car or an ambulance: the siren and the lights instead.
+      v.siren = !v.siren;
+      g.hud.toast(v.siren ? 'Sirène et gyrophares : la circulation s’écarte' : 'Sirène coupée');
+    } else if (input.hit('KeyH')) {
       if (v.def.cycle) g.audio.bell(); else g.audio.horn();
-      g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
+      g.peds.honk(v); if (!v.def.cycle) g.traffic.honked(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
     }
     // The real engine speed when the car is simulated: the note drops at
     // each gear change and races when the wheels spin.
@@ -1120,6 +1266,7 @@ export class Player {
 
   // Change clothes (fitting room, staff uniform): rebuild the body.
   setOutfit(outfit) {
+    this.stains.clear(); // (clean clothes)
     const old = this.h;
     this.h = new Humanoid(outfit);
     this.h.hero = true; // always in full detail
@@ -1145,11 +1292,14 @@ export class Player {
       return;
     }
     if (this.vault) { this.updateVault(dt); return; }
+    if (this.climbCar) { this.updateClimbCar(dt); return; }
+    if (this.onCar) { this.rideCar(dt); if (this.rag) return; }
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }
+    if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1230,13 +1380,21 @@ export class Player {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
       if (dv && !dv.blocked) { g.river.startDive(this, dv); return; }
       if (this.tryVault()) return;
+      if (this.tryClimbCar()) return;
       this.vy = 5.2;
     }
+    // The floor: the ground, or the top of a car he is up on.
+    const top = this.y > 0.3 || this.onCar ? this.carTopAt(this.x, this.z) : null;
+    const floor = top && this.y >= top.y - 0.35 ? top.y : 0;
+    if (top && floor && top.v !== this.onCar && this.y <= floor + 0.05 && !this.rag) this.mountCar(top.v);
+    if (this.onCar && (!top || top.v !== this.onCar || !floor)) this.onCar = null; // (stepped off the edge)
     this.vy -= 15 * dt;
-    this.y = Math.max(0, this.y + this.vy * dt);
-    if (this.y <= 0) {
+    this.y = Math.max(floor, this.y + this.vy * dt);
+    if (this.y <= floor) {
       // Touchdown: the legs absorb it.
       if (this.vy < -2) this.h.land = { t: 0, k: clamp(-this.vy / 7, 0.35, 1) };
+      if (this.vy < -3 && floor > 0) this.game.audio.tone(95, 0.12, 0.06, 'triangle'); // (a boom on the roof)
+      if (this.onCar && floor) this.y = floor; // (the car's own bounce)
       this.vy = 0;
     }
     }
@@ -1291,9 +1449,12 @@ export class Player {
       this.bodyScan = 0.25;
       this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
       this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
+      // (someone's back within reach: a pocket to go through)
+      this.pocketTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
     }
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
+    const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
@@ -1302,7 +1463,7 @@ export class Player {
       if (this.shield) this.releaseShield(); else this.takeShield(grab);
     } else if (input.hit('KeyF') || input.hit('Enter')) {
       if (cab) g.taxi.ride();
-      else if (v) this.boardVehicle(v);
+      else if (v && !this.onCar && this.y < 0.3) this.boardVehicle(v);
       else if (dock) this.takeVelov(dock);
     } else if (input.hit('KeyH') && !g.interior && !this.dead) {
       g.taxi.hail();
@@ -1314,9 +1475,15 @@ export class Player {
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
       return;
+    } else if (input.hit('KeyE') && pocket) {
+      g.pickpocket.start(pocket);
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
+      // G right up against someone in front: a shove with both hands.
+      const sv = kind === 'taunt' ? g.peds.shoveTarget(this) : null;
+      if (sv) { this.heading = Math.atan2(sv.x - this.x, sv.z - this.z); this.gest = 'shove'; this.gestT = 0.5; this.speed = 0; this.vx = this.vz = 0; g.peds.shoved(sv, this); return; }
       const p = g.peds.address(kind);
       if (p) this.heading = Math.atan2(p.x - this.x, p.z - this.z);
       this.gest = kind === 'greet' ? 'hail' : 'talk'; this.gestT = kind === 'greet' ? 1.1 : 1.6;
@@ -1325,7 +1492,7 @@ export class Player {
     // (the hint when standing next to someone)
     if (this.speed < 0.3 && !g.interior && !aiming && !v && !tr && !dock && !g.hud.helpLocked) {
       if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
-      if (this.talkTo && !g.police.wanted && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4) g.hud.help('B : saluer · G : provoquer');
+      if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
@@ -1333,6 +1500,7 @@ export class Player {
     else if (tr) g.hud.help('E : prendre la traboule');
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
+    else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
@@ -1349,12 +1517,45 @@ export class Player {
     if (this.punchT > 0) anim = this.stomp ? 'stomp' : w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (this.gestT > 0 && this.speed < 0.8 && anim !== 'aim' && anim !== 'guard' && this.punchT <= 0 && rl < 0) { anim = this.gest; this.h.gun.visible = false; }
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
-    this.h.air = this.y > 0.03;
+    this.h.air = this.y > 0.03 && !(this.onCar && this.vy === 0);
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
+    // (up on a car that moves: legs braced, arms out)
+    if (this.onCar && this.onCar.speed > 1.2 && (anim === 'walk' || anim === 'run' || anim === 'idle')) {
+      anim = 'surf'; this.h.surfLat = this.onCar.latG || 0; this.h.surfLon = this.onCar.lonG || 0;
+    }
     this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
     this.h.animate(dt, this.speed, anim, anim === 'reload' ? rl : this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
+    this.gaze(dt, anim);
     this.h.root.position.set(this.x, this.y, this.z);
     leanPose(this.h.root, this.heading, this.lean);
+  }
+
+  glanceAt(x, z, t = 1.6) {
+    if (Math.abs(wrapAngle(Math.atan2(x - this.x, z - this.z) - this.heading)) > 2) return; // (not right behind him)
+    this.glance = { x, z, t };
+  }
+
+  // Where he looks (GTA style): where the camera looks, turned with it;
+  // brought round in front of him, at the camera; at someone he talks to.
+  // Not while aiming, fighting or in a pose of his own.
+  gaze(dt, anim) {
+    const g = this.game, cam = g.camera.position;
+    let want = 0;
+    if ((anim === 'idle' || anim === 'walk' || anim === 'run' || anim === 'hail' || anim === 'talk') && !g.cam.fp) {
+      // (a voice or a horn close by draws the eyes for a moment)
+      if (this.glance && (this.glance.t -= dt) <= 0) this.glance = null;
+      const t = this.glance || (this.talkTo && this.speed < 0.5 && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4 ? this.talkTo : null);
+      let rel;
+      if (t) rel = wrapAngle(Math.atan2(t.x - this.x, t.z - this.z) - this.heading);
+      else {
+        rel = wrapAngle(Math.atan2(this.x - cam.x, this.z - cam.z) - this.heading);
+        if (Math.abs(rel) > 1.75) rel = wrapAngle(rel + Math.PI);
+      }
+      want = clamp(rel, -1.05, 1.05) * (this.speed > 4.5 ? 0.5 : 1);
+    }
+    this.gazeY = (this.gazeY || 0) + (want - (this.gazeY || 0)) * Math.min(1, dt * 5);
+    this.h.head.rotation.y += this.gazeY * 0.8;
+    this.h.lookY = this.gazeY; // (the avatar's head and neck, motion capture modes)
   }
 }
 

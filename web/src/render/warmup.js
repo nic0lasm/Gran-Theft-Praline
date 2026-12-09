@@ -25,6 +25,7 @@ import { Humanoid, randomOutfit } from '../entities/humanoid.js';
 import { crumpleReady } from '../entities/carModels.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
 import { buildHeli } from '../entities/heliModel.js';
+import { cashMat } from '../systems/pickups.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -157,6 +158,8 @@ export class Warmup {
     try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); hm.setMask(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
     // (and the helicopters, police and television: same materials)
     try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
+    // (and banknotes dropped in the street)
+    try { holder.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.002, 0.07), cashMat())); } catch (e) { /* when it comes */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;

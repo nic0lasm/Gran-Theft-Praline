@@ -248,6 +248,7 @@ function share(geo) { geo.userData.shared = true; return geo; }
 
 function buildBody(def) {
   let steerAt = null; // where the steering wheel goes (its own mesh: it turns)
+  let leverAt = null; // the gear knob (chassis space)
   const L = def.len, W = def.wid, H = def.hgt;
   const paint = [], glass = [], dark = [], trim = [], chrome = [], grille = [];
   const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
@@ -533,6 +534,14 @@ function buildBody(def) {
     dark.push(boxAt(0.26, 0.42, 0.22, 0, belt - 0.26, zd - 0.56));
     trim.push(boxAt(0.2, 0.12, 0.01, 0, belt + 0.02, zd - 0.51, -0.25));
     dark.push(boxAt(0.22, 0.2, 0.8, 0, fy + 0.15, fz + 0.05));
+    // The gear lever on the console, by the driver's right knee: a short
+    // stick and a knob (the driver's hand goes to it on a gear change).
+    {
+      const ly = Math.max(fy + 0.33, hip + 0.16), lz = fz + 0.2, lx = sx * 0.12;
+      dark.push(placed(new THREE.CylinderGeometry(0.009, 0.012, ly - fy - 0.25, 6), lx, (ly + fy + 0.25) / 2, lz, 0, 0, 0));
+      dark.push(placed(new THREE.SphereGeometry(0.026, 8, 6), lx, ly + 0.012, lz, 0, 0, 0));
+      leverAt = { x: lx, y: ly + 0.012, z: lz };
+    }
     // (just out of the dashboard, its top over the instrument hood's edge)
     steerAt = { x: sx, y: belt + 0.03, z: zd - 0.56, tilt: 0.45 };
     dark.push(boxAt(0.05, 0.05, 0.22, sx, belt + 0.0, zd - 0.46, 0.45));
@@ -568,7 +577,7 @@ function buildBody(def) {
   const lampUV = !!SH && hl.concat(tl).every((x) => x.attributes.uv);
   if (!lampUV) for (const x of hl.concat(tl)) if (x.attributes.uv) x.deleteAttribute('uv');
   const out = {
-    R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV, steerAt,
+    R, SH, wz, wzR, C, beltY, cab, busSign, seats, lampUV, steerAt, leverAt,
     glass: merge(glass), paint: merge(paint, def.bus ? 0.5 : 0.28), dark: merge(dark), trim: merge(trim), chrome: merge(chrome),
     red: merge(red), skirt: merge(skirt), seat: merge(seat), pole: merge(pole), cabin: merge(cabin), grille: merge(grille, 0, true),
     head: share(mergeGeometries(hl)), tail: share(mergeGeometries(tl)), doors: null,
@@ -1090,7 +1099,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, leverAt: B.leverAt || null, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.

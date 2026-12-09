@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
-const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
+const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
@@ -147,6 +147,7 @@ export class Vehicle {
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
     this.steerWheel = m.steerWheel || null;
+    this.leverAt = m.leverAt || null;
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
@@ -464,6 +465,55 @@ export class Vehicle {
     if (this.headOut.some(Boolean)) { this.headOut.fill(false); this.headBroken = false; for (const m of this.headMeshes) m.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
+    if (this.bent) {
+      for (const w of this.wheels) { w.parent.rotation.z = 0; if (!this.frontWheels.includes(w.parent)) w.parent.rotation.y = 0; }
+      this.bent = null;
+    }
+  }
+
+  // A hard knock square on a corner bends that wheel: it leans, wobbles as
+  // it turns, knocks, and the car pulls (a front one bends the steering
+  // too: the wheel held off centre to go straight). Until it is repaired.
+  bendWheel(hx, hz, k) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    // (where the blow came from, in the car's frame: +x left, +z ahead)
+    const dx = hx - this.x, dz = hz - this.z, l = Math.hypot(dx, dz) || 1;
+    const ax = (dx * fz - dz * fx) / l, az = (dx * fx + dz * fz) / l;
+    let best = -1, bd = 0.82;
+    for (let i = 0; i < 4; i++) {
+      const p = this.wheels[i].parent.position, pl = Math.hypot(p.x, p.z) || 1;
+      const d = (p.x * ax + p.z * az) / pl;
+      if (d > bd) { bd = d; best = i; }
+    }
+    if (best < 0) return;
+    const b = this.bent || (this.bent = [0, 0, 0, 0]);
+    const add = Math.min(0.12, (k - 6.5) * 0.018);
+    if (b[best] >= 0.2) return;
+    b[best] = Math.min(0.2, b[best] + add);
+    const side = Math.sign(this.wheels[best].parent.position.x) || 1;
+    // (the pull: towards the bent side, a rear wheel half as much)
+    this.align = Math.max(-0.1, Math.min(0.1, (this.align || 0) + side * add * (best < 2 ? 0.35 : 0.18)));
+    this.restKey = null;
+  }
+
+  // The bent wheels' lean and wobble (with the spin), and their knock.
+  bentWheels(dt) {
+    const b = this.bent, spd = Math.abs(this.forwardSpeed);
+    let knock = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!b[i]) continue;
+      const s = this.wheels[i], h = s.parent, side = Math.sign(h.position.x) || 1;
+      // (the top of the wheel tucked in, swaying once a turn)
+      h.rotation.z = -side * (b[i] * 0.8 + b[i] * 0.45 * Math.sin(s.rotation.x));
+      const toe = side * b[i] * 0.35 + b[i] * 0.25 * Math.cos(s.rotation.x);
+      if (i < 2) h.rotation.y += toe; else h.rotation.y = toe;
+      if (b[i] > knock) knock = b[i];
+    }
+    // A knock each turn of the worst wheel, near the player only.
+    if (knock > 0.07 && spd > 1 && spd < 18 && this.driver === 'player') {
+      this.knockPh = (this.knockPh || 0) + (spd / (2 * Math.PI * this.wheelR)) * dt;
+      if (this.knockPh >= 1) { this.knockPh -= 1; this.knocked = knock; } // (player.updateDriving plays it)
+    }
   }
 
   // Tyres burst by a spike strip (or put back on by a mechanic).
@@ -743,33 +793,78 @@ export class Vehicle {
     if (this.def.bike && !h.helmetOn && h.setHelmet) h.setHelmet(true, this.def.police ? 0xf2f2f0 : Math.random() < 0.35 ? this.paint : Math.random() < 0.6 ? 0x111214 : 0xe8e8e6);
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
     // (only where it shows: the realistic body near the camera)
-    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && h.driveAim == null && !this.dead) this.gripWheel(h);
+    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && !(h.gestT > 0) && !h.drivePhone && h.driveAim == null && !this.dead) this.gripWheel(h, dt || 1 / 30);
   }
 
   // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and
   // forearm to the grip 0.3 of the rig), carried round as it turns up to
   // about a quarter turn, then sliding on the rim.
-  gripWheel(h) {
+  gripWheel(h, dt = 1 / 30) {
     const w = this.steerWheel, pv = w.parent;
     _gm.identity();
     for (let o = h.hips; o && o !== this.chassis; o = o.parent) { o.updateMatrix(); _gm.premultiply(o.matrix); }
     _gi.copy(_gm).invert(); // chassis → hips
     pv.updateMatrix();
-    const th = clamp(w.rotation.z, -1.1, 1.1), R = 0.165, L1 = 0.28, L2 = 0.3;
+    const tw = w.rotation.z, R = 0.165, L1 = 0.28, L2 = 0.3;
+    // Push-pull steering: each hand holds a point of the rim and is carried
+    // round with it; past about 60° it lets go and takes the rim again
+    // further back (one hand at a time, the other holding on), and with the
+    // wheel back near straight the hands return to ten to two. H.a: the rim
+    // point each hand holds (wheel frame), H.t: time left re-gripping.
+    let H = h.hoh;
+    if (!H) H = h.hoh = { a: [0.55, Math.PI - 0.55], t: [0, 0], from: [0, 0], wheel: null, gear: 0, shiftT: 0, shiftCd: 0 };
+    if (H.wheel !== this) { H.wheel = this; H.a[0] = 0.55 - tw; H.a[1] = Math.PI - 0.55 - tw; H.t[0] = H.t[1] = 0; H.gear = 0; H.shiftT = 0; }
+    // A gear change: the right hand drops to the lever and back (the engine's
+    // own gearbox on the simulated cars; by speed for the others).
+    let gear = this.dyn && this.dyn.gear != null ? this.dyn.gear : 0;
+    if (!this.dyn) {
+      const sp = this.forwardSpeed;
+      gear = sp < -0.5 ? -1 : sp < 0.5 ? H.gear || 1 : sp < 5.5 ? 1 : sp < 10 ? 2 : sp < 15 ? 3 : sp < 21 ? 4 : 5;
+    }
+    H.shiftCd -= dt;
+    if (gear !== H.gear) {
+      if (H.gear !== 0 && gear !== 0 && this.leverAt && H.shiftCd <= 0 && Math.abs(tw) < 1.2) { H.shiftT = 0.5; H.shiftCd = 1.1; }
+      H.gear = gear;
+    }
+    const shiftK = H.shiftT > 0 ? (H.shiftT -= dt, H.shiftT > 0.36 ? (0.5 - H.shiftT) / 0.14 : H.shiftT < 0.15 ? Math.max(0, H.shiftT) / 0.15 : 1) : 0;
+    const LIM = 1.05, REL = 0.24;
+    for (let i = 0; i < 2; i++) {
+      const base = i === 0 ? 0.55 : Math.PI - 0.55, disp = H.a[i] + tw - base, o = 1 - i;
+      if (H.t[i] > 0) H.t[i] -= dt;
+      else if (Math.abs(disp) > LIM && !(H.t[o] > 0) && shiftK === 0) {
+        H.from[i] = H.a[i] + tw; H.a[i] = base - Math.sign(disp) * 0.45 - tw; H.t[i] = REL;
+      } else if (Math.abs(disp) > LIM + 0.2) H.a[i] = base + Math.sign(disp) * (LIM + 0.2) - tw; // (sliding on the rim)
+      else if (Math.abs(tw) < 0.25 && Math.abs(disp) > 0.4 && !(H.t[o] > 0)) {
+        H.from[i] = H.a[i] + tw; H.a[i] = base - tw; H.t[i] = REL;
+      }
+    }
     // (world points too, for the realistic avatar's own arms: avatar.js hands())
     pv.updateWorldMatrix(true, false);
     const grip = h.grip || (h.gripPts = h.gripPts || [new THREE.Vector3(), new THREE.Vector3()]);
     h.grip = grip;
     let gi = 0;
     for (const [arm, elbow] of [[h.armL, h.elbowL], [h.armR, h.elbowR]]) {
-      const sgn = Math.sign(arm.position.x) || 1;
-      const phi = (sgn > 0 ? 0.55 : Math.PI - 0.55) + th;
+      const sgn = Math.sign(arm.position.x) || 1, i = sgn > 0 ? 0 : 1;
+      let phi = H.a[i] + tw, lift = 0;
+      if (H.t[i] > 0) {
+        const k = 1 - H.t[i] / REL, e = k * k * (3 - 2 * k);
+        phi = H.from[i] + (phi - H.from[i]) * e;
+        lift = Math.sin(Math.PI * k) * 0.07;
+      }
       // (the wrist short of the rim towards the shoulder: the palm on it)
       const gp = grip[gi++].set(R * Math.cos(phi), R * Math.sin(phi), -0.03).applyMatrix4(pv.matrixWorld);
       arm.updateWorldMatrix(true, false);
       _gs.setFromMatrixPosition(arm.matrixWorld);
-      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075);
-      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075 + lift);
+      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025 - lift).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      if (i === 1 && shiftK > 0) {
+        // (the knob, palm on top of it)
+        const L = this.leverAt, e = shiftK * shiftK * (3 - 2 * shiftK);
+        _gs.set(L.x, L.y + 0.04, L.z);
+        _gl.copy(_gs).applyMatrix4(this.chassis.matrixWorld);
+        gp.lerp(_gl, e);
+        _gv.lerp(_gs.applyMatrix4(_gi), e);
+      }
       const dx = _gv.x - arm.position.x, dy = _gv.y - arm.position.y, dz = _gv.z - arm.position.z;
       const D = clamp(Math.hypot(dx, dy, dz), 0.12, L1 + L2 - 0.002);
       const bend = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1));
@@ -842,10 +937,16 @@ export class Vehicle {
     }
     // The steering wheel: about five times the road wheels' angle (dyn cars
     // read their own steer, as the wheels above).
+    if (this.bent) this.bentWheels(dt);
     if (this.steerWheel) {
       const st = dyn && dyn.wheels[0] ? dyn.wheels[0].steer : this.steerAngle;
-      this.steerWheel.rotation.z = -st * 5.2;
-      this.steerK = st;
+      // (bent steering: the rim stays turned when the wheels point ahead, and
+      // a bent front wheel shakes it at speed)
+      let off = 0;
+      if (this.align) off = this.align * Math.min(1, Math.abs(vF) / 8);
+      if (this.bent && (this.bent[0] || this.bent[1]) && Math.abs(vF) > 4) off += Math.sin(this.wheels[0].rotation.x) * Math.max(this.bent[0], this.bent[1]) * Math.min(1, Math.abs(vF) / 20) * 0.04;
+      this.steerWheel.rotation.z = -(st + off) * 5.2;
+      this.steerK = st + off;
     }
     if (this.crank && dt > 0) {
       // Pedalling (about 5 m a turn of the cranks) while the rider pushes,

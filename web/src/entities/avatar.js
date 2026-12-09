@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { stainMaterial } from './stains.js';
 
 const FILES = import.meta.glob('../../../assets/avatars/*.glb', { query: '?url', import: 'default', eager: true });
 const URLS = {};
@@ -260,6 +261,8 @@ function buildTemplate(name, gltf) {
     if (!o.isSkinnedMesh) return;
     o.castShadow = !(o.material.alphaTest > 0); // hair cards and lashes: no shadow draw
     o.receiveShadow = true;
+    // (the hero's own: blood and water on his clothes, entities/stains.js)
+    if (name === 'Male_Adult_08') stainMaterial(o.material);
   });
   return tpl;
 }
@@ -328,7 +331,7 @@ const _M = new THREE.Matrix4(), _CW = new THREE.Matrix4(), _CWi = new THREE.Matr
 const _P = { thigh: new THREE.Vector3(), calf: new THREE.Vector3(), foot: new THREE.Vector3() };
 const _R = { thigh: new THREE.Quaternion(), calf: new THREE.Quaternion(), foot: new THREE.Quaternion(), par: new THREE.Quaternion() };
 // Motion sources standing on both feet (foot IK on).
-const PROC_FEET = new Set(['atm', 'carry', 'guard', 'reload', 'punch', 'swing', 'stab', 'work', 'photo', 'selfie', 'look', 'hands', 'crouch', 'cover', 'lift', 'box', 'idle', 'walk', 'run', 'aim', 'phone']);
+const PROC_FEET = new Set(['atm', 'pocket', 'carry', 'guard', 'reload', 'punch', 'swing', 'stab', 'work', 'photo', 'selfie', 'look', 'hands', 'crouch', 'cover', 'lift', 'box', 'idle', 'walk', 'run', 'aim', 'phone']);
 const FEET_MODES = new Set(['loco', 'idle', 'loco/upper', 'idle/upper', 'idle/armR', 'loco/armL', 'loco/armR', 'umbrella', 'phone', 'talk', 'proc']);
 const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -421,7 +424,7 @@ export class AvatarRig {
   // Gun and phone: into the avatar's hand, or back to the rig's forearm.
   hold(on) {
     const h = this.h, to = on && this.holder ? this.holder : h.elbowR;
-    for (const m of [h.gun, h.phoneMesh, h.cigMesh]) if (m && m.parent !== to) to.add(m);
+    for (const m of [h.gun, h.phoneMesh, h.cigMesh, h.cupMesh]) if (m && m.parent !== to) to.add(m);
     if (h.umbrella) h.umbrella.position.x = on && this.tpl.mirror ? 0.17 : -0.17;
     if (h.helmet) {
       const hh = on && this.headHolder ? this.headHolder : h.head;
@@ -440,6 +443,7 @@ export class AvatarRig {
         to4.add(m);
         const P = on ? c.at.av : c.at.rig;
         m.position.set(P[0] * (on && this.tpl.mirror ? -1 : 1), P[1], P[2]);
+        m.scale.x = on && this.tpl.mirror ? -1 : 1;
       }
       m.visible = !h.carryHidden;
     }
@@ -474,8 +478,9 @@ export class AvatarRig {
       case 'idle': case 'walk': case 'run':
         if (umb) return moving ? { key: 'loco/armL', base: 'loco', proc: 'armL' } : { key: 'umbrella', base: 'umbrella_idle_01' };
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
-      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
+      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'guitar': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
+      case 'cup': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'hail': case 'smoke': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };

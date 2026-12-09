@@ -12,6 +12,9 @@ import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { NewsHeli } from './systems/news.js';
+import { Buskers } from './systems/buskers.js';
+import { Pickpocket } from './systems/pickpocket.js';
+import { TrafficStop } from './systems/trafficStop.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
@@ -163,6 +166,9 @@ export class Game {
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
+    this.buskers = new Buskers(this);
+    this.pickpocket = new Pickpocket(this);
+    this.trafficStop = new TrafficStop(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -404,7 +410,7 @@ export class Game {
         }
         pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
         pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
-        pl.swim = false; pl.dive = null; pl.climb = null;
+        pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
         pl.surrender = false; pl.cuffed = null;
@@ -414,8 +420,12 @@ export class Game {
         pl.rag = null;
         pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
         pl.burnT = 0;
+        pl.stains.clear(); // (cleaned up at the hospital, changed at the station)
         this.police.reset();
         this.news.reset();
+        this.buskers.reset();
+        this.pickpocket.reset();
+        this.trafficStop.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
@@ -703,6 +713,9 @@ export class Game {
       this.traffic.update(dt);
       this.police.update(dt);
       this.news.update(dt);
+      this.buskers.update(dt);
+      this.pickpocket.update(dt);
+      this.trafficStop.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);

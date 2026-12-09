@@ -590,7 +590,7 @@ function planque() {
       B.act({ x: 2.5, z: 2.35, r: 0.9, label: 'Taper dans le sac de frappe', act: (s) => punchBag(s, B) });
       B.plane(-4, 1.05, 0.03, 0.9, 2.1, 0, B.mat(0x546e7a, { roughness: 0.5 }));
       B.plane(-4, 1.75, 0.04, 0.35, 0.2, 0, new THREE.MeshStandardMaterial({ map: canvasTex(64, 36, (c, w, h) => { c.fillStyle = '#eceff1'; c.fillRect(0, 0, w, h); c.fillStyle = '#263238'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center'; c.fillText('DOUCHE', w / 2, 24); }) }));
-      B.act({ x: -4, z: 0.9, r: 0.8, label: 'Prendre une douche', act: (s) => s.doAction('Une douche brûlante…', 4, () => { s.flags.washed = true; s.game.cam.drunk = 0; s.heal(10, 'Propre comme un sou neuf (+10 santé).'); }, { anim: 'idle', heading: Math.PI, sound: () => s.game.audio.noiseBurst(3.5, 1800, 0.12) }) });
+      B.act({ x: -4, z: 0.9, r: 0.8, label: 'Prendre une douche', act: (s) => s.doAction('Une douche brûlante…', 4, () => { s.flags.washed = true; s.game.player.stains.clear(); s.game.cam.drunk = 0; s.heal(10, 'Propre comme un sou neuf (+10 santé).'); }, { anim: 'idle', heading: Math.PI, sound: () => s.game.audio.noiseBurst(3.5, 1800, 0.12) }) });
       for (let k = 0; k < 3; k++) {
         B.box(1.6 + k * 0.4, 0.02, 1.64 + k * 0.4, 0.1, 1.7, 1.74, steel, null, false);
         if (k < 2) hangGarment(B, 1.62 + k * 0.4, 1.68, 0.12, 0, [0x212121, 0x795548][k], k === 1);

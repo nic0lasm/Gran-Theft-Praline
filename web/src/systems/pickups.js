@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
 import { WEAPONS } from './weapons.js';
+import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { makeRng, dist, rand, formatMoney } from '../util.js';
 
 const PRALINE_COUNT = 20;
@@ -66,6 +67,63 @@ function itemMesh(kind) {
       return new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.55), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0x444444, emissiveIntensity: 0.4 }));
     }
   }
+}
+
+// What falls in the street lies in the street (GTA style rather than a
+// spinning box): banknotes on the pavement, the gun itself on its side,
+// the bag on its flank. They drop from the hand, bounce once and settle.
+let CASH_MAT = null, NOTE_GEO = null, WAD_GEO = null;
+export function cashMat() {
+  if (CASH_MAT) return CASH_MAT;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const x = c.getContext('2d');
+  // (a fifty: orange-brown, a darker band, a window and the figure)
+  x.fillStyle = '#c4884a'; x.fillRect(0, 0, 128, 64);
+  x.fillStyle = '#b06a28'; x.fillRect(0, 0, 34, 64);
+  x.fillStyle = '#e9b46e'; x.beginPath(); x.arc(64, 32, 17, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#8a4e1c'; x.lineWidth = 3; x.strokeRect(2, 2, 124, 60);
+  x.fillStyle = '#6a3a12'; x.font = 'bold 22px sans-serif'; x.fillText('50', 92, 26); x.fillText('50', 6, 58);
+  x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(100, 34, 8, 26);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  CASH_MAT = new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.05 });
+  NOTE_GEO = new THREE.BoxGeometry(0.14, 0.0015, 0.07);
+  WAD_GEO = new THREE.BoxGeometry(0.14, 0.014, 0.07);
+  return CASH_MAT;
+}
+
+function groundMesh(kind, data) {
+  if (kind === 'cash') {
+    const mat = cashMat(), g = new THREE.Group();
+    const n = data.amount >= 60 ? 3 : data.amount >= 30 ? 1 : 0;
+    const wad = new THREE.Mesh(data.amount >= 60 ? WAD_GEO : NOTE_GEO, mat);
+    wad.position.y = data.amount >= 60 ? 0.007 : 0.001;
+    g.add(wad);
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(NOTE_GEO, mat);
+      const a = rand() * Math.PI * 2, r = rand.range(0.06, 0.2);
+      m.position.set(Math.cos(a) * r, 0.002 + i * 0.0015, Math.sin(a) * r);
+      m.rotation.set(rand.range(-0.08, 0.08), rand() * Math.PI * 2, rand.range(-0.08, 0.08));
+      g.add(m);
+    }
+    g.userData.rest = 0;
+    return g;
+  }
+  if (data.weapon) {
+    // (on its side: the gun's +x up, its barrel along the ground)
+    const m = new THREE.Mesh(gunGeo(WEAPONS[data.weapon].gun || 'pistol'), BODY_MAT);
+    const g = new THREE.Group();
+    const a = rand() * Math.PI * 2;
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), new THREE.Vector3(Math.sin(a), 0, -Math.cos(a))));
+    m.scale.setScalar(1.12);
+    g.add(m);
+    g.userData.rest = 0.03;
+    return g;
+  }
+  return null;
 }
 
 function markerMesh(color) {
@@ -140,8 +198,8 @@ export class PickupSystem {
   }
 
   spawn(kind, x, z, data = {}) {
-    const mesh = itemMesh(kind);
-    mesh.position.set(x, 0.8, z);
+    const mesh = (data.ground && groundMesh(kind, data)) || itemMesh(kind);
+    mesh.position.set(x, data.ground ? (data.y0 ?? 0) + 1 : 0.8, z);
     mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.game.scene.add(mesh);
     const it = { kind, x, z, mesh, data, t: rand() * 6, active: true };
@@ -157,9 +215,38 @@ export class PickupSystem {
     if (i >= 0) this.items.splice(i, 1);
   }
 
-  dropCash(x, z, amount, weapon) {
-    if (amount > 0) this.spawn('cash', x + rand.range(-0.5, 0.5), z + rand.range(-0.5, 0.5), { amount, ttl: 45 });
-    if (weapon) this.spawn(weapon, x + rand.range(-0.6, 0.6), z + rand.range(-0.6, 0.6), { weapon, rounds: 12, ttl: 45 });
+  // Dropped where someone stood (y their floor): it falls from the hand.
+  dropCash(x, z, amount, weapon, y = 0, rounds = 12) {
+    if (amount > 0) this.fall(this.spawn('cash', x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { amount, ttl: 60, ground: true, y0: y }), y);
+    if (weapon) this.fall(this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y }), y);
+  }
+
+  fall(it, y) {
+    const a = rand() * Math.PI * 2, s = rand.range(0.6, 1.6);
+    it.fall = { vx: Math.cos(a) * s, vz: Math.sin(a) * s, vy: rand.range(0.5, 1.5), y: y + 1, floor: y, spin: rand.range(-7, 7), bounced: false };
+    it.mesh.position.y = y + 1;
+  }
+
+  // (each frame until it settles)
+  updateFall(it, dt) {
+    const f = it.fall, m = it.mesh, g = this.game;
+    f.vy -= 9.8 * dt;
+    let nx = m.position.x + f.vx * dt, nz = m.position.z + f.vz * dt;
+    if (g.grid.blocked(nx, nz)) { f.vx *= -0.3; f.vz *= -0.3; nx = m.position.x; nz = m.position.z; }
+    m.position.x = nx; m.position.z = nz; it.x = nx; it.z = nz;
+    f.y += f.vy * dt;
+    m.rotation.y += f.spin * dt;
+    // (cash flutters down slower)
+    if (it.kind === 'cash' && f.vy < -1.6) f.vy = -1.6;
+    const rest = f.floor + (m.userData.rest || 0);
+    if (f.y <= rest) {
+      f.y = rest;
+      if (!f.bounced && it.kind !== 'cash' && f.vy < -2) {
+        f.bounced = true; f.vy = -f.vy * 0.3; f.vx *= 0.4; f.vz *= 0.4; f.spin *= 0.4;
+        if (dist(nx, nz, g.player.x, g.player.z) < 25) g.audio.noiseBurst(0.05, 1400, 0.12, 2, 'bandpass');
+      } else it.fall = null;
+    }
+    m.position.y = f.y;
   }
 
   collect(it) {
@@ -182,7 +269,7 @@ export class PickupSystem {
         g.persist();
         break;
       }
-      case 'cash': g.addMoney(it.data.amount); g.audio.cash(); break;
+      case 'cash': g.addMoney(it.data.amount); g.audio.cash(); if (it.data.ground) g.hud.toast(`+${it.data.amount} €`); break;
       case 'bag': g.audio.pickup(); if (g.encounters) g.encounters.gotBag(it); break;
       case 'health': if (pl.health >= 100) return false; pl.health = Math.min(100, pl.health + 50); g.hud.toast('+50 santé'); break;
       case 'armor': if (pl.armor >= 100) return false; pl.armor = 100; g.hud.toast('Gilet pare-balles'); break;
@@ -190,7 +277,13 @@ export class PickupSystem {
         pl.giveWeapon(it.data.weapon || it.kind, it.data.rounds || 12);
         g.hud.toast(`${WEAPONS[it.data.weapon || it.kind].name} récupéré`);
         break;
-      default: break; // mission items handled by missions
+      default:
+        // (a weapon dropped by someone: rifle, knife…)
+        if (it.data.weapon && WEAPONS[it.data.weapon]) {
+          pl.giveWeapon(it.data.weapon, it.data.rounds || 12);
+          g.hud.toast(`${WEAPONS[it.data.weapon].name} récupéré`);
+        }
+        break; // mission items handled by missions
     }
     g.audio.pickup();
     g.events.emit('pickup', it);
@@ -286,8 +379,11 @@ export class PickupSystem {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.t += dt;
-      it.mesh.rotation.y += dt * 1.8;
-      it.mesh.position.y = 0.8 + Math.sin(it.t * 2.5) * 0.15;
+      if (it.fall) this.updateFall(it, dt);
+      else if (!it.data.ground) {
+        it.mesh.rotation.y += dt * 1.8;
+        it.mesh.position.y = 0.8 + Math.sin(it.t * 2.5) * 0.15;
+      }
       if (it.data.ttl !== undefined) {
         it.data.ttl -= dt;
         if (it.data.ttl <= 0) { this.remove(it); continue; }
@@ -295,7 +391,7 @@ export class PickupSystem {
       const d = dist(pl.x, pl.z, it.x, it.z);
       const reach = pl.vehicle ? 2.4 : 1.3;
       const allowCar = it.kind === 'praline' || it.kind === 'cash' || it.kind === 'health' || it.kind === 'armor';
-      if (!pl.dead && d < reach && (allowCar || !pl.vehicle)) {
+      if (!pl.dead && !it.fall && d < reach && (allowCar || !pl.vehicle)) {
         if (this.collect(it) !== false) this.remove(it);
       }
     }

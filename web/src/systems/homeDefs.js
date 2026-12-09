@@ -496,7 +496,7 @@ function apartment(v) {
         const pl = s.game.player;
         pl.x = B.ox + 6.2; pl.z = B.oz + 21.8;
         s.game.audio.noiseBurst(5, 3000, 0.1, 0.4);
-        s.doAction('Douche bien chaude…', 5, () => { s.flags.washed = true; s.game.audio.melody(); s.game.hud.toast('Tout propre ! Vous chantez faux, mais avec conviction.'); }, {
+        s.doAction('Douche bien chaude…', 5, () => { s.flags.washed = true; s.game.player.stains.clear(); s.game.audio.melody(); s.game.hud.toast('Tout propre ! Vous chantez faux, mais avec conviction.'); }, {
           anim: 'idle', heading: -Math.PI / 2,
           tick: (dt) => { if (rand() < dt * 6) s.game.effects.tyreSmoke(new THREE.Vector3(B.ox + 6.2 + rand.range(-0.4, 0.4), 1.6 + rand(), B.oz + 21.8 + rand.range(-0.4, 0.4))); },
         });

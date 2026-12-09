@@ -67,6 +67,34 @@ export class Driver {
     this.lanePick = rand(); // which lane, where a street has several
   }
 
+  // The player's horn behind this car (see TrafficSystem.honked).
+  hooted(game, n) {
+    const v = this.v, red = this.redT > 0;
+    if (this.mode !== 'cruise') return;
+    if (red && this.goT > 0 && !(this.redLightAhead(game, Math.sin(v.heading), Math.cos(v.heading)) < Infinity)) { this.goT = 0; this.hurryT = 3; } // (green, dozing: off it goes)
+    else if (v.speed > 2.5) this.hurryT = 4;
+    if (!(this.replyT > 0) && rand() < (n >= 2 ? 0.7 : 0.4)) { this.replyT = rand.range(0.4, 0.9); this.replyN = n; }
+  }
+
+  answerHoot(game) {
+    const v = this.v, d = v.driver, pl = game.player;
+    if (!d || d === 'player' || d.dead || d.inVehicle !== v) return;
+    const dp = dist(v.x, v.z, pl.x, pl.z);
+    if (dp > 45) return;
+    // Hooted three times, stopped nose to tail: a hothead gets out.
+    if (this.replyN >= 3 && v.speed < 0.5 && pl.vehicle && pl.vehicle.speed < 1 && dp < 14 && d.bold && !(d.outfit && d.outfit.female) && !v.def.bike && !v.def.bus && !v.crew?.length && rand() < 0.55) {
+      const p = leaveCar(game, v, 'rage');
+      if (p) { v.parked = true; v.blink = 0; return; }
+    }
+    const k = 0.1 * (1 - dp / 45), f = v.def.van || v.def.bus ? 0.8 : v.def.bike ? 1.3 : 1;
+    game.audio.tone(392 * f, 0.22, k, 'square'); game.audio.tone(311 * f, 0.22, k * 0.8, 'square');
+    if (this.replyN >= 2 || rand() < 0.5) game.audio.tone(392 * f, 0.5, k, 'square', 0.3);
+    d.h.gestT = rand.range(1.6, 2.4); d.h.gestK = rand() < 0.5 ? 'fist' : 'wave';
+    d.x = v.x; d.z = v.z;
+    if (game.speech) game.speech.say(d, 'hootBack', { cd: 4, force: this.replyN >= 2 });
+    pl.glanceAt(v.x, v.z, 1.6);
+  }
+
   // Bus: the next shelter on the right within 30 m, and how far the bus can
   // still roll to bring its front door level with it.
   busStopAhead(game, fx, fz) {
@@ -172,6 +200,10 @@ export class Driver {
     }
     let desired;
     let target = this.cruise, walled = false;
+    // Hooted at from behind: a little quicker for a while, and maybe a
+    // hoot back with a hand out of the window.
+    if (this.hurryT > 0) { this.hurryT -= dt; target = this.cruise * 1.3; }
+    if (this.replyT > 0 && (this.replyT -= dt) <= 0) this.answerHoot(game);
     // On its roof or on fire: the driver climbs out and runs.
     if (!v.mission && !v.police && !v.def.bike && ((v.upY !== undefined && v.upY < 0.4) || v.burnTimer > 0)) {
       this.flipT = (this.flipT || 0) + dt;
@@ -298,7 +330,7 @@ export class Driver {
         const narrow = v.def.bike && !v.def.cycle;
         for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, narrow ? o.halfW + (this.passFilter ? 0.5 : 0.75) : o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
         for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) aheadCheck(p.x, p.z, 1.4, p, 0);
-        if (!game.player.vehicle) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
+        if (!game.player.vehicle && game.player.onCar !== v) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
         let blockD = A.d, blocker = A.o;
         A.v = A.o = A.skip = null;
         // Bus stops: pull up at the shelter, doors open a few seconds.
@@ -322,12 +354,21 @@ export class Driver {
           target = Math.min(target, room < 0.4 ? 0 : Math.sqrt(7 * room));
           this.redT += dt;
           this.goT = rand.range(0.3, 1.2);
+          // A long red: some get their phone out (and miss the green).
+          if (this.phoneAt === undefined && this.redT > 2) {
+            this.phoneAt = !v.def.bike && !v.def.bus && !v.police && rand() < 0.22;
+            const h = this.phoneAt && v.driver && v.driver !== 'player' && v.driver.h;
+            if (h) h.drivePhone = rand() < 0.45 ? 'ear' : 'text';
+          }
         } else if (this.redT > 0) {
-          // Green again: a moment to react, then go.
+          // Green again: a moment to react, then go (on the phone: late).
+          if (this.phoneAt === true) { this.phoneAt = 'late'; this.goT += rand.range(1.5, 4); }
           this.goT -= dt;
           if (this.goT > 0 && v.speed < 1) target = 0;
           else {
             this.redT = 0;
+            this.phoneAt = undefined;
+            if (v.driver && v.driver.h && v.driver.h.drivePhone) v.driver.h.drivePhone = null; // (put away)
             // (a motorbike off the line with the front up, for the show)
             if (v.def.moto && !v.def.police && !blocker && rand() < 0.35 && dist(v.x, v.z, game.player.x, game.player.z) < 70) this.wheelieT = rand.range(1.3, 2.3);
           }
@@ -344,7 +385,7 @@ export class Driver {
           target = Math.min(target, Math.max(0, (blockD - v.halfL - gap) * 0.8));
           if ((blocker === game.player || blocker === game.player.vehicle) && blockD < 8 && this.hornCd <= 0 && v.speed < 1) {
             this.hornCd = rand.range(3, 6);
-            if (dist(v.x, v.z, game.player.x, game.player.z) < 30) game.audio.horn();
+            if (dist(v.x, v.z, game.player.x, game.player.z) < 30) { game.audio.horn(); game.player.glanceAt(v.x, v.z, 1.4); }
           }
           // Someone crossing where they should not: a blast of the horn, and
           // they hurry (with a word back).
@@ -437,17 +478,28 @@ export class Driver {
       }
     }
     // A siren coming up behind: ease off and pull over to the right.
-    const amb = game.rescue && game.rescue.unit && game.rescue.unit.v, fire = game.fireBrigade && game.fireBrigade.unit && game.fireBrigade.unit.v;
-    if (!v.police && !v.rescue && this.mode === 'cruise' && (game.police.wanted > 0 || amb || fire)) {
+    const SR = game.traffic.sirens;
+    if (!v.police && !v.rescue && this.mode === 'cruise' && SR && SR.length) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      for (const u of amb || fire ? [...game.police.units, amb, fire].filter(Boolean) : game.police.units) {
-        if (!u.siren || u.dead || !u.driver || u.speed < 4) continue;
+      for (let si = 0; si < SR.length; si++) {
+        const u = SR[si];
+        if (u === v || u.speed < 4) continue;
         const dx = u.x - v.x, dz = u.z - v.z, along = dx * fx + dz * fz;
         if (along > -3 || along < -40 || Math.abs(dx * fz - dz * fx) > 5) continue;
         target = Math.min(target, 2.5);
         if (grid.rayDistance(v.x, v.z, -fz, fx, 4, 0.5) > 2.2) desired -= 0.35;
         break;
       }
+    }
+    // Pulled over by a police car behind (a roadside check): right
+    // indicator, easing off towards the kerb, then stopped, hazards on.
+    if (this.pullOver && this.mode === 'cruise') {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      target = Math.min(target, this.pullOver.v);
+      this.pullOver.v = Math.max(0, this.pullOver.v - dt * 2.2);
+      if (v.speed > 2.5 && grid.rayDistance(v.x, v.z, -fz, fx, 4, 0.5) > 1.9) desired -= 0.3;
+      v.blink = -1;
+      if (v.speed < 0.4 && this.pullOver.v < 0.5) { this.mode = 'stop'; this.departT = 0; this.pulled = true; }
     }
     // The player's car coming straight at us (the wrong way down the lane,
     // or cutting across): swerve away if there is room, stand on the brake,
@@ -710,6 +762,12 @@ export class TrafficSystem {
         if (this.spawnTraffic(x, z, wantBus ? 'bus' : null)) break;
       }
     }
+    // Sirens on the road this frame (police units, ambulance, fire engine,
+    // a stolen police car or ambulance the player drives), for the yield.
+    const S = this.sirens || (this.sirens = []);
+    S.length = 0;
+    for (const u of g.police.units) if (u.siren && !u.dead && u.driver) S.push(u);
+    for (const e of [g.rescue && g.rescue.unit && g.rescue.unit.v, g.fireBrigade && g.fireBrigade.unit && g.fireBrigade.unit.v, pl.vehicle]) if (e && e.siren && !e.dead && e.driver) S.push(e);
     for (const v of g.vehicles) {
       if (!v.ai || v.police || v.isPolice) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
@@ -902,6 +960,29 @@ export class TrafficSystem {
     g.events.emit('holdUp', v);
     g.police.crime(1, v.x, v.z, 'carjack');
     return true;
+  }
+
+  // The player sounds the horn: the car right ahead of him in his lane
+  // reacts (hoots of the last 10 s count up).
+  honked(pv) {
+    const ch = Math.sin(pv.heading), cz = Math.cos(pv.heading);
+    let best = null, bd = 24;
+    for (const v of this.game.vehicles) {
+      const ai = v.ai;
+      if (v === pv || !ai || !ai.hooted || v.police || v.mission || v.rescue || v.dead || v.isBoat) continue;
+      const dx = v.x - pv.x, dz = v.z - pv.z;
+      if (Math.abs(dx) > bd || Math.abs(dz) > bd) continue;
+      const along = dx * ch + dz * cz, side = dx * cz - dz * ch;
+      if (along < pv.halfL || along - v.halfL - pv.halfL > bd || Math.abs(side) > 2.2) continue;
+      if (Math.cos(v.heading - pv.heading) < 0.75) continue;
+      bd = along - v.halfL - pv.halfL; best = v;
+    }
+    if (!best) return null;
+    const ai = best.ai, now = this.game.time;
+    ai.hoots = now - (ai.hootAt || -99) < 10 ? (ai.hoots || 0) + 1 : 1;
+    ai.hootAt = now;
+    ai.hooted(this.game, ai.hoots);
+    return best;
   }
 
   // Two cars of the traffic bump into each other, gently: both stop, and

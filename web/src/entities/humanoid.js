@@ -512,6 +512,14 @@ export class Humanoid {
     if (o.shopping) this.carry.push(carryItem('handL', o.shopping, this.elbowL));
   }
 
+  // Something more to carry (a busker's guitar), on the torso.
+  addCarry(slot, col) {
+    const c = carryItem(slot, col, this.torso);
+    this.carry.push(c);
+    if (this.avatar) this.avatar.hold(true);
+    return c;
+  }
+
   // Bags out of sight (in a car's seat), or back.
   hideCarry(on) {
     if (!!this.carryHidden === on) return;
@@ -741,6 +749,13 @@ export class Humanoid {
       const tap = Math.max(0, Math.sin(performance.now() * 0.012)) * 0.07;
       ar = -0.95 + tap; er = -1.2 - tap; arz = 0.12; al = -0.3; el = -0.7; alz = 0.08;
     }
+    else if (state === 'pocket') {
+      // A hand slipped into someone's pocket from behind: leaning in a
+      // little, the right hand low and forward, fingers working.
+      const f = Math.sin(performance.now() * 0.009) * 0.05;
+      this.torso.rotation.x = 0.16; this.head.rotation.x = 0.3;
+      ar = -0.62 + f; er = -0.45 - f; arz = 0.22; al = 0.05; el = -0.25; alz = 0.08;
+    }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'pick') {
       // Bent down for something on the ground, one hand reaching it.
@@ -791,6 +806,13 @@ export class Humanoid {
       this.torso.rotation.y = -0.35 * k;
     }
     else if (state === 'phone') { ar = -0.35; arz = -0.35; er = -2.4; }
+    else if (state === 'cup') {
+      // A coffee carried along, the forearm level, up to the lips for a sip
+      // now and then (sipK 0..1).
+      const k = this.sipK || 0;
+      ar = -0.2 - 0.85 * k; arz = -0.05 - 1.1 * k; er = -1.35 - 1.15 * k;
+      this.head.rotation.x = -0.15 * k;
+    }
     else if (state === 'smoke') {
       // A cigarette: the hand up to the lips now and then (smokeK 0..1), the
       // other arm folded under the elbow.
@@ -800,6 +822,14 @@ export class Humanoid {
       this.head.rotation.x = -0.12 * k;
     }
     else if (state === 'photo') { ar = -1.25; arz = 0.12; er = -0.55; al = -0.9; alz = -0.25; el = -1.3; this.head.rotation.x = 0.08; }
+    else if (state === 'guitar') {
+      // Playing: the left hand up the neck out to the side, the right
+      // strumming over the sound hole; a nod to the beat.
+      const st = Math.sin(this.animClock * 13);
+      al = -0.75; alz = -0.5; el = -0.65;
+      ar = -0.05 + 0.08 * st; arz = -0.3; er = -1.25 - 0.15 * st;
+      this.head.rotation.x = 0.18 + 0.05 * Math.sin(this.animClock * 6.5);
+    }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {
       // Conversation: hands move with the words, a nod now and then.
@@ -878,6 +908,24 @@ export class Humanoid {
         this.torso.rotation.y = -0.45 * rv;
         this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
         this.head.rotation.x = -0.05 * rv;
+      }
+      if (this.braceK > 0.01) {
+        // Bracing for a crash: pressed back into the seat, head against the
+        // rest, chin tucked, the face turned a little away.
+        const b = this.braceK;
+        this.torso.rotation.x += (0.08 - this.torso.rotation.x) * b;
+        this.head.rotation.y *= 1 - b; this.head.rotation.y -= 0.3 * b;
+        this.head.rotation.x = 0.12 * b;
+      }
+      if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
+      else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
+      if (this.gestT > 0) {
+        // Hooted at: a fist shaken out of the window, or the right hand
+        // thrown up off the wheel, a look back over the shoulder.
+        this.gestT -= dt;
+        const e = Math.min(1, this.gestT * 3), w = Math.sin(this.animClock * 17) * 0.18 * e;
+        if (this.gestK === 'fist') { al = -1.65 * e + al * (1 - e); alz = -0.95 * e + alz * (1 - e); el = -1.3 * e + w; this.head.rotation.y = 0.55 * e; }
+        else { ar = -1.45 * e + ar * (1 - e); arz = 0.35 * e + arz * (1 - e); er = -1.2 * e + w; this.head.rotation.y = 0.35 * e; }
       }
       if (this.handsUp) {
         // Held up at gunpoint: both hands up by the head, under the roof.
@@ -1003,6 +1051,24 @@ export class Humanoid {
       this.legL.rotation.z = -0.08; this.legR.rotation.z = 0.08;
       this.hips.rotation.x = 0.55; this.torso.rotation.x = 0.55; this.head.rotation.x = 0.55;
       al = ar = -0.7; el = er = -1.7; alz = 0.25; arz = -0.25;
+    } else if (state === 'shove') {
+      // Both hands thrust out from the chest, the body behind them.
+      const k = Math.min(1, (this.shoveK = (this.lastState === 'shove' ? (this.shoveK || 0) + dt * 5 : 0))), e = Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5);
+      al = ar = -0.9 - 0.65 * e; alz = 0.15; arz = -0.15; el = er = -1.4 * (1 - e) - 0.1;
+      this.torso.rotation.x = 0.1 + 0.2 * e;
+      this.legL.rotation.x = -0.35 * e; this.kneeL.rotation.x = 0.2 * e; this.legR.rotation.x = 0.25 * e;
+    } else if (state === 'surf') {
+      // Riding on a car's roof: feet apart, knees bent, arms out for
+      // balance, the body leaning into the pulls of the car.
+      const la = clamp((this.surfLat || 0) * 0.05, -0.35, 0.35), lo = clamp((this.surfLon || 0) * 0.04, -0.3, 0.3);
+      const sw = Math.sin(this.animClock * 2.3) * 0.05;
+      this.hips.position.y = 0.8;
+      this.hips.rotation.x = 0.2 - lo; this.hips.rotation.z = la + sw;
+      this.torso.rotation.x = 0.15 - lo * 0.5; this.torso.rotation.z = la * 0.6 - sw;
+      this.legL.rotation.x = this.legR.rotation.x = -0.55;
+      this.legL.rotation.z = 0.28; this.legR.rotation.z = -0.28;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 1.0;
+      al = -0.25 + sw; ar = -0.25 - sw; alz = 1.25 + la; arz = -1.25 + la; el = er = -0.25;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;
@@ -1067,7 +1133,17 @@ export class Humanoid {
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.cigMesh) this.cigMesh.visible = cigOn;
-    const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie';
+    const cupOn = state === 'cup';
+    if (cupOn && !this.cupMesh) {
+      this.cupMesh = new THREE.Mesh(cupGeo(), BODY_MAT);
+      this.cupMesh.userData.shared = true;
+      this.cupMesh.position.set(0, -0.3, 0.035);
+      this.cupMesh.rotation.x = -Math.PI / 2; // (upright with the forearm level)
+      this.elbowR.add(this.cupMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.cupMesh) this.cupMesh.visible = cupOn;
+    const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie' || (state === 'drive' && !!this.drivePhone);
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
       this.phoneMesh.position.set(0, -0.27, 0);
@@ -1077,6 +1153,7 @@ export class Humanoid {
       this.phoneMesh.visible = phoneOn;
       this.phoneMesh.rotation.y = state === 'selfie' ? Math.PI : 0; // screen towards the face
     }
+    this.lastState = state;
     if (this.avatarName) updateAvatar(this);
   }
 }
@@ -1172,6 +1249,19 @@ function carryGeo(kind, col) {
       part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
       part(B.box, d, 0.012, 0.3, 0, 0.008, 0.42, 0.024, 0, 0, -0.12),
     ]);
+  } else if (kind === 'guitar') {
+    // An acoustic guitar, flat in xy, the neck along -x, tilted up.
+    g = mergeParts([
+      part(B.sphere, col, 0.1, 0, 0, 0.19, 0.19, 0.05),
+      part(B.sphere, col, -0.12, 0, 0, 0.15, 0.145, 0.05),
+      part(B.sphere, 0xd9a865, 0.1, 0, 0.004, 0.185, 0.185, 0.05),
+      part(B.sphere, 0xd9a865, -0.12, 0, 0.004, 0.145, 0.14, 0.05),
+      part(B.cyl, 0x1a120c, -0.04, 0, 0.05, 0.045, 0.004, 0.045, Math.PI / 2, 0, 0),
+      part(B.box, 0x3a2414, 0.16, 0, 0.053, 0.03, 0.12, 0.012),
+      part(B.box, 0x5a3820, -0.52, 0, 0.03, 0.56, 0.05, 0.03),
+      part(B.box, 0x2a1a10, -0.86, 0, 0.025, 0.15, 0.065, 0.02),
+    ]);
+    g.rotateZ(-0.45);
   } else {
     // (paper bag: body, folded top edge, two cord handles up to the fist)
     g = mergeParts([
@@ -1190,6 +1280,7 @@ const CARRY_AT = {
   back: { rig: null, av: [0, -0.1, -0.19] },
   side: { rig: [-0.21, 0.08, 0.03], av: [-0.21, -0.34, 0.02] },
   handL: { rig: [0, -0.33, 0.0], av: [0, -0.33, 0.0] },
+  guitar: { rig: [0.0, 0.12, 0.17], av: [0.0, -0.31, 0.17] },
 };
 function carryItem(slot, col, rigParent) {
   const m = new THREE.Mesh(carryGeo(slot, col), BODY_MAT);
@@ -1197,6 +1288,21 @@ function carryItem(slot, col, rigParent) {
   const at = CARRY_AT[slot];
   if (rigParent && at.rig) { rigParent.add(m); m.position.fromArray(at.rig); }
   return { slot, mesh: m, rigParent, at };
+}
+
+// A takeaway coffee: paper cup, brown sleeve, white lid (shared, batched).
+let CUP_GEO = null;
+export function cupGeo() {
+  if (!CUP_GEO) {
+    CUP_GEO = mergeParts([
+      part(BASE.cyl, 0xf1ede4, 0, 0, 0, 0.036, 0.12, 0.036),
+      part(BASE.cyl, 0x8a5a33, 0, -0.005, 0, 0.038, 0.05, 0.038),
+      part(BASE.cyl, 0xfafafa, 0, 0.064, 0, 0.039, 0.012, 0.039),
+      part(BASE.cyl, 0xfafafa, 0, 0.074, 0.012, 0.012, 0.012, 0.012),
+    ]);
+    CUP_GEO.userData.shared = true;
+  }
+  return CUP_GEO;
 }
 
 function cigMesh() {
@@ -1223,7 +1329,7 @@ function phoneMesh() {
 
 // Other weapons in the hand, same axes as the pistol (barrel along −y, top +z).
 const GUN_GEOS = {};
-function gunGeo(kind) {
+export function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
   const B = BASE, k = 0x1b1b1b, k2 = 0x2a2a2a;
   const long = (len, extra = []) => mergeParts([

@@ -8,12 +8,22 @@ import { Humanoid, randomOutfit, COP_OUTFIT, disposeSome } from '../entities/hum
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { rageBrain } from './roadRage.js';
+import { WEAPONS } from './weapons.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
-export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+// Beside a car (±1, the side), within the sheet its wheels throw up.
+function splashSide(v, fx, fz, x, z) {
+  const dx = x - v.x, dz = z - v.z;
+  if (Math.abs(dx) > 6 || Math.abs(dz) > 6) return 0;
+  const along = dx * fx + dz * fz, lat = dx * fz - dz * fx, al = Math.abs(lat);
+  if (Math.abs(along) > v.halfL || al < v.halfW + 0.1 || al > v.halfW + 1.7) return 0;
+  return lat > 0 ? 1 : -1;
+}
+
+export const CALM = new Set(['peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -181,7 +191,11 @@ export class Ped {
       g.stats.kills++;
       if (this.cop) g.stats.copKills++;
       g.police.crime(this.cop ? 4 : 2, this.x, this.z, this.cop ? 'copkill' : 'murder');
-      if (rand() < (this.cop ? 0.7 : 0.45)) g.pickups.dropCash(this.x, this.z, this.cop ? 0 : rand.int(10, 80), this.cop ? 'pistol' : null);
+      // (what he had on him falls: a cop's or a gunman's gun, the knife of
+      // a street fighter, some cash)
+      const armed = this.cop || this.swat || this.gunSound || this.knife;
+      const wpn = this.knife ? 'knife' : this.swat ? 'rifle' : armed ? (WEAPONS[this.gunSound] && !WEAPONS[this.gunSound].melee ? this.gunSound : 'pistol') : null;
+      if (armed || rand() < 0.45) g.pickups.dropCash(this.x, this.z, this.cop || this.swat ? 0 : rand() < 0.7 ? rand.int(10, 80) : 0, armed && rand() < 0.85 ? wpn : null, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
     }
     // The body falls for real: pushed away from the shooter, tipping over.
     if (this.rag) this.rag.alive = false;
@@ -397,6 +411,7 @@ export class Ped {
     const g = this.game;
     // Running for their life (not just hurrying off): a shopping bag is let go.
     if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
+    if (this.cup && (this.state === 'flee' || this.state === 'dodge' || this.fly || this.dead || this.inVehicle) && this.lastSt !== this.state) this.dropCup();
     this.lastSt = this.state;
     let anim = 'walk';
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
@@ -749,6 +764,33 @@ export class Ped {
     this.game.peds.dropped.push({ m, t: this.game.time });
   }
 
+  // Walking with a coffee: a sip every 9 s or so; the empty cup goes in a
+  // bin (or on the pavement).
+  sip(dt) {
+    const c = this.cup;
+    c.t += dt; c.left -= dt;
+    const ph = c.t % 9, k = ph < 0.45 ? ph / 0.45 : ph < 1.3 ? 1 : ph < 1.75 ? 1 - (ph - 1.3) / 0.45 : 0;
+    this.h.sipK = k * k * (3 - 2 * k);
+    this.anim = 'cup';
+    if (c.left <= 0 && k === 0) { if (rand() < 0.2) this.dropCup(); else this.cup = null; }
+  }
+
+  dropCup() {
+    const m0 = this.h.cupMesh;
+    this.cup = null;
+    if (!m0 || !m0.visible) return;
+    m0.updateWorldMatrix(true, false);
+    const x = m0.matrixWorld.elements[12], z = m0.matrixWorld.elements[14];
+    const m = new THREE.Mesh(m0.geometry, m0.material);
+    m.userData.shared = true;
+    m.castShadow = true;
+    m.position.set(x, (this.y || 0) + 0.04, z);
+    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    this.game.scene.add(m);
+    this.game.peds.dropped.push({ m, t: this.game.time });
+    m0.visible = false;
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
@@ -1050,6 +1092,7 @@ export class Ped {
         this.speed = this.walkSpeed || (this.walkSpeed = rand.range(1.1, 1.6));
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.jogger) this.speed = 3.4;
+        else if (this.cup) this.sip(dt);
         // Back with their friends after a fright.
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
@@ -1129,6 +1172,17 @@ export class Ped {
       case 'flee': {
         this.speed = 5.2;
         this.anim = 'run';
+        // A building's door near by, not towards the danger: in they run.
+        if (this.callAfter == null && !this.persistent && !this.brain && !this.cop && !this.leader && !this.partner && this.threat &&
+          (this.refugeCd = (this.refugeCd ?? rand.range(0.2, 0.8)) - dt) <= 0) {
+          this.refugeCd = 0.6;
+          const d = rand() < 0.4 ? g.peds.refugeDoor(this) : null;
+          if (d) {
+            this.state = 'refuge'; this.door = d; this.timer = 8; this.refugeFrom = { x: this.threat.x, z: this.threat.z };
+            if (g.speech && rand() < 0.5) g.speech.say(this, 'refuge', { cd: 4 });
+            break;
+          }
+        }
         const away = Math.atan2(this.x - this.threat.x, this.z - this.threat.z);
         this.heading = dampAngle(this.heading, this.steerFree(away, true, 2), 8, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + Math.PI / 2, true);
@@ -1140,6 +1194,27 @@ export class Ped {
           break;
         }
         if (this.timer <= 0) { this.state = 'wander'; this.timer = 4; }
+        break;
+      }
+      case 'refuge': {
+        // Running for the door; through it, and gone until it calms down
+        // (PedSystem.hidden brings them back out).
+        const d = this.door;
+        this.speed = 5; this.anim = 'run';
+        const tx = d.x + d.nx * 0.15, tz = d.z + d.nz * 0.15, dd = dist(this.x, this.z, tx, tz);
+        if (dd < 0.5) { g.peds.hideIn(this, d); return; }
+        if (this.timer <= 0) { this.state = 'flee'; this.timer = rand.range(4, 7); this.door = null; break; }
+        this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(tx - this.x, tz - this.z), true, 1.2), 10, dt);
+        if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + 0.8, true);
+        break;
+      }
+      case 'peek': {
+        // Back out once it is over: a look round from the doorway first.
+        this.speed = 0; this.anim = this.replyT > 0 ? 'talk' : 'idle';
+        if (this.replyT > 0) this.replyT -= dt;
+        const f = this.faceP;
+        if (f) this.heading = dampAngle(this.heading, Math.atan2(f.x - this.x, f.z - this.z), 3, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.faceP = null; this.timer = rand.range(2, 5); this.doorCd = 30; }
         break;
       }
       case 'duck': {
@@ -1478,6 +1553,7 @@ export class PedSystem {
     this.callers = []; // witnesses phoning the police
     this.list = [];
     this.dropped = []; // bags let go in a panic, on the ground a while
+    this.hidden = []; // people who ran indoors from danger (unhide)
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
   }
@@ -1510,6 +1586,9 @@ export class PedSystem {
     }
     const p = new Ped(this.game, x, z, opts);
     p.jogger = jog;
+    // A coffee to go (mornings most), finished on the way.
+    const hr = g.sky.time ?? 12;
+    if (!jog && !opts && hr > 6.5 && hr < 18 && WEATHER.rain < 0.3 && rand() < (hr < 11 ? 0.2 : 0.09)) p.cup = { left: rand.range(50, 180), t: rand.range(0, 8) };
     this.list.push(p);
     return p;
   }
@@ -1605,6 +1684,122 @@ export class PedSystem {
     return this.nearDoors;
   }
 
+  // A door to hide behind for someone fleeing: the nearest within 14 m that
+  // is not towards the danger, with nothing built in the way.
+  refugeDoor(p) {
+    const g = this.game, pl = g.player, T = p.threat;
+    if (g.interior || this.hidden.length >= 14) return null;
+    const doors = this.doorsNear(pl.x, pl.z), dp = dist(p.x, p.z, T.x, T.z);
+    let best = null, bd = 14;
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      const dd = dist(p.x, p.z, d.x, d.z);
+      if (dd >= bd) continue;
+      const dt = dist(d.x, d.z, T.x, T.z);
+      if (dt < 6 || dt < dp - 2.5) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, d.x + d.nx * 0.5, d.z + d.nz * 0.5)) continue;
+      bd = dd; best = d;
+    }
+    return best;
+  }
+
+  // Through the door: kept aside (looks and where the danger was) to come
+  // back out of the same door a while after it calms down.
+  hideIn(p, d) {
+    const g = this.game, F = p.refugeFrom || p.threat || { x: p.x, z: p.z };
+    this.hidden.push({ d, outfit: p.outfit, fx: F.x, fz: F.z, back: g.time + rand.range(18, 45) });
+    g.stats.hid = (g.stats.hid || 0) + 1;
+    p.remove();
+  }
+
+  // Those who hid come back out when the shooting has stopped and the
+  // police are not after the player near by (one at a time per door).
+  unhide() {
+    const g = this.game, pl = g.player, H = this.hidden;
+    const quiet = g.weapons.lastShotT === undefined || g.time - g.weapons.lastShotT > 12;
+    for (let i = H.length - 1; i >= 0; i--) {
+      const o = H[i], d = o.d, dp = dist(d.x, d.z, pl.x, pl.z);
+      // (far from the player: forgotten, the crowd fills itself)
+      if (dp > 110 || g.time > o.back + 240) { H.splice(i, 1); continue; }
+      if (g.time < o.back) continue;
+      if (!quiet || (g.police.wanted > 0 && dp < 45) || dp < 4) { o.back = g.time + rand.range(6, 12); continue; }
+      let busy = false;
+      for (let j = 0; j < this.list.length && !busy; j++) { const q = this.list[j]; busy = !q.dead && Math.abs(q.x - d.x) < 1.2 && Math.abs(q.z - d.z) < 1.2; }
+      if (busy) { o.back = g.time + 2; continue; }
+      H.splice(i, 1);
+      const p = this.spawnCiv(d.x + d.nx * 0.4, d.z + d.nz * 0.4, { outfit: o.outfit });
+      p.heading = p.vh = Math.atan2(d.nx, d.nz);
+      p.state = 'peek'; p.timer = rand.range(3, 6); p.faceP = { x: o.fx, z: o.fz }; p.fromDoor = true; p.doorCd = 30;
+      if (g.speech && rand() < 0.6) { g.speech.say(p, 'peekOut', { cd: 3 }); p.replyT = 1.2; }
+      return; // (one a round)
+    }
+  }
+
+  // Wet roads: a car going fast close along the kerb throws a sheet of
+  // water over whoever stands there (the player too).
+  splashes() {
+    const g = this.game, pl = g.player, S = g.speech, fast = this.fast;
+    for (let i = 0; i < fast.length; i++) {
+      const v = fast[i];
+      if (v.isBoat || v.def.bike || v.speed < 8.5 || v.dead) continue;
+      if (Math.abs(v.x - pl.x) > 60 || Math.abs(v.z - pl.z) > 60) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      let sheet = 0;
+      for (let j = 0; j < this.list.length; j++) {
+        const p = this.list[j];
+        if (p.dead || p.inVehicle || p.fly || p.rag || (p.splashAt ?? -99) > g.time - 12) continue;
+        const s = splashSide(v, fx, fz, p.x, p.z);
+        if (!s) continue;
+        p.splashAt = g.time; sheet = s;
+        p.h.flinch(fz * s, -fx * s, 0.7, 'chest', p.vh ?? p.heading);
+        if (!p.cop && !p.persistent && !p.brain && CALM.has(p.state) && p.state !== 'sit') {
+          p.releaseActivity();
+          p.state = 'watch'; p.timer = rand.range(2, 3.5); p.faceP = { x: v.x + v.vx * 0.6, z: v.z + v.vz * 0.6 }; p.speed = 0;
+        }
+        if (S) S.say(p, v === pl.vehicle ? 'splashed' : 'splashedAny', { cd: 5, force: v === pl.vehicle });
+      }
+      if (!pl.vehicle && !pl.dead && (pl.splashAt ?? -99) < g.time - 6) {
+        const s = splashSide(v, fx, fz, pl.x, pl.z);
+        if (s) {
+          pl.splashAt = g.time; sheet = s;
+          pl.stains.wet = 1;
+          pl.h.flinch(fz * s, -fx * s, 0.6, 'chest', pl.heading);
+          pl.glanceAt(v.x, v.z, 1.5);
+        }
+      }
+      if (sheet) {
+        g.effects.splashSheet(v, sheet, Math.min(1.4, v.speed / 12));
+        const dp = dist(v.x, v.z, pl.x, pl.z);
+        if (dp < 40) g.audio.noiseBurst(0.35, 1400, 0.35 * (1 - dp / 40));
+      }
+    }
+  }
+
+  // A siren going by: heads turn and follow it, a few stop to watch;
+  // those crossing in front of it hurry over.
+  sirenLook() {
+    const g = this.game, pl = g.player, S = g.traffic.sirens;
+    for (let i = 0; i < S.length; i++) {
+      const v = S[i];
+      if (v.speed < 3 || Math.abs(v.x - pl.x) > 70 || Math.abs(v.z - pl.z) > 70) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      for (let j = 0; j < this.list.length; j++) {
+        const p = this.list[j];
+        if (p.dead || p.inVehicle || p.cop || p.persistent || p.brain) continue;
+        const dx = p.x - v.x, dz = p.z - v.z;
+        if (Math.abs(dx) > 22 || Math.abs(dz) > 22) continue;
+        if (p.state === 'crossing') {
+          const along = dx * fx + dz * fz;
+          if (along > 0 && along < 25 && Math.abs(dx * fz - dz * fx) < 4) p.hurryT = g.time + 2;
+          continue;
+        }
+        if ((p.state !== 'wander' && p.state !== 'idle') || (p.sirenAt ?? -99) > g.time - 25 || dx * dx + dz * dz > 14 * 14) continue;
+        p.sirenAt = g.time;
+        if (rand() < 0.45) { p.state = 'watch'; p.timer = rand.range(1.8, 3.5); p.faceP = v; p.speed = 0; }
+      }
+    }
+  }
+
   // The player honks: people in front step aside and grumble, others turn.
   honk(v) {
     const sp = this.game.speech, ch = Math.sin(v.heading), cz = Math.cos(v.heading);
@@ -1679,6 +1874,37 @@ export class PedSystem {
       if (!p.bold && rand() < 0.4) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(2, 3.5); }
       else { p.state = 'watch'; p.timer = rand.range(1.5, 3); p.faceP = pl; p.speed = 0; }
       if (!said && g.speech) { said = true; g.speech.say(p, 'maskSeen', { cd: 6 }); }
+    }
+  }
+
+  // A man walking about covered in blood: those who see him stare, step
+  // back or hurry off; a policeman asks where it comes from.
+  bloodLook(dt) {
+    const g = this.game, pl = g.player;
+    if ((this.bloodT = (this.bloodT || 0) - dt) > 0) return;
+    this.bloodT = 0.6;
+    if (pl.vehicle || pl.dead || pl.rag || g.interior || pl.swim) return;
+    const amt = pl.stains.amount;
+    if (amt < 0.35) return;
+    let said = false;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.persistent || p.brain || p.managed || p.rag || p.fly || p.getup) continue;
+      if (p.state !== 'wander' && p.state !== 'idle' && p.state !== 'chat' && p.state !== 'smoke' && p.state !== 'phone' && p.state !== 'sit') continue;
+      const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 7 || d < 0.5 || (p.bloodSeenT || 0) > g.time) continue;
+      if ((Math.sin(p.heading) * dx + Math.cos(p.heading) * dz) / d < 0.3) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      p.bloodSeenT = g.time + 45;
+      if (rand() > Math.min(0.85, 0.35 + amt * 0.25)) continue;
+      if (p.cop) {
+        if (g.police.wanted === 0 && g.speech) g.speech.say(p, 'bloodCop', { cd: 20 });
+        continue;
+      }
+      if (p.state === 'sit') { if (!said && g.speech) { said = true; g.speech.say(p, 'bloodSeen', { cd: 6 }); } continue; }
+      p.releaseActivity();
+      if (!p.bold && rand() < Math.min(0.55, 0.3 + amt * 0.08)) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(2, 4); }
+      else { p.state = 'watch'; p.timer = rand.range(1.5, 3.5); p.faceP = pl; p.speed = 0; }
+      if (!said && g.speech) { said = true; g.speech.say(p, 'bloodSeen', { cd: 6 }); }
     }
   }
 
@@ -1790,6 +2016,50 @@ export class PedSystem {
   // (cold if you were rude before), or for a taunt a retort, a scared run,
   // or a fist fight from the touchy ones, more likely each time you insist.
   // Cops warn you, then book you for contempt on the third.
+  // Whoever stands right in front of the player, within arm's reach.
+  shoveTarget(pl) {
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let best = null, bd = 1.45;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.state === 'sit' || p.persistent && !p.cop) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+      if (d > bd || (dx * fx + dz * fz) < d * 0.5) continue;
+      bd = d; best = p;
+    }
+    return best;
+  }
+
+  // Shoved by the player: back a step or two, or over; then the reckoning.
+  shoved(p, pl) {
+    const g = this.game, S = g.speech, l = Math.hypot(p.x - pl.x, p.z - pl.z) || 1;
+    const nx = (p.x - pl.x) / l, nz = (p.z - pl.z) / l;
+    const female = !!(p.outfit && p.outfit.female);
+    g.audio.punch && g.audio.noiseBurst(0.08, 500, 0.25);
+    p.releaseActivity && p.releaseActivity();
+    if (!p.cop && !p.brain && rand() < (female ? 0.35 : 0.22)) {
+      p.fly = { vx: nx * rand.range(2.4, 3.2), vz: nz * rand.range(2.4, 3.2), vy: 0.4, spin: rand.range(1.2, 2) };
+      p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(3, 5);
+      if (S) S.say(p, 'bumpDown', { cd: 2, force: true });
+      return;
+    }
+    p.h.flinch(nx, nz, 0.9, 'chest', p.vh ?? p.heading);
+    p.shove = { x: nx * 2.6, z: nz * 2.6 };
+    if (p.cop) {
+      if (S) S.say(p, 'copOutrage', { force: true, cd: 0 });
+      g.police.crime(1, pl.x, pl.z, 'assault');
+      return;
+    }
+    if (p.brain) return;
+    if (!female && p.bold && p.health > 40 && rand() < 0.5) {
+      p.brain = rageBrain; p.rageT = 0; p.rageCd = 0.9;
+      if (S) S.say(p, 'rage', { cd: 2, force: true });
+      return;
+    }
+    if (rand() < 0.5) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(3, 6); }
+    else { p.state = 'watch'; p.timer = 2.5; p.faceP = pl; p.speed = 0; }
+    if (S) S.say(p, 'shoved', { cd: 2, force: true });
+  }
+
   address(kind) {
     const g = this.game, pl = g.player, sp = g.speech;
     const p = this.addressee();
@@ -1911,6 +2181,7 @@ export class PedSystem {
     this.updateCallers();
     disposeSome();
     this.maskLook(dt);
+    this.bloodLook(dt);
     for (let i = this.dropped.length - 1; i >= 0; i--) {
       const d = this.dropped[i];
       if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }
@@ -1965,6 +2236,9 @@ export class PedSystem {
     const fast = this.fast || (this.fast = []);
     fast.length = 0;
     for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
+    if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
+    if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
+    if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }

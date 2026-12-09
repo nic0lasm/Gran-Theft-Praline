@@ -12,6 +12,10 @@ const RECOIL = { pistol: 0.012, smg: 0.006, shotgun: 0.035, rifle: 0.008, sniper
 const _ric = new THREE.Vector3();
 const _upN = new THREE.Vector3(0, 1, 0);
 const _seatW = new THREE.Vector3();
+// How much of a round gets through a car's sheet metal (glass stops
+// nothing, the engine block everything).
+const PEN = { pistol: 0.5, smg: 0.4, shotgun: 0.12, rifle: 0.8, sniper: 0.95 };
+const _pv = new THREE.Vector3(), _po = new THREE.Vector3();
 
 export const WEAPONS = {
   fists: { id: 'fists', name: 'Poings', melee: true, dmg: 18, rate: 0.45, range: 1.6 },
@@ -160,11 +164,13 @@ export class WeaponSystem {
     return hit;
   }
 
-  applyHit(hit, dmg, from, dir = null) {
+  applyHit(hit, dmg, from, dir = null, pen = 0.5) {
     const g = this.game;
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
+      // (point-blank: a fine spray back onto the shooter)
+      if (from === 'player' && rand() < 0.6 && dist(hit.point.x, hit.point.z, g.player.x, g.player.z) < 2.3) g.player.stains.spatter('front', 0.8);
       // Spatter: on the wall just behind, or on the ground.
       if (dir && !g.interior && rand() < 0.7) {
         const w = this.rayWorld(hit.point.clone().addScaledVector(dir, 0.4), dir, 2.2);
@@ -197,7 +203,7 @@ export class WeaponSystem {
       g.props.shot(hit, dir || new THREE.Vector3(0, 0, 1), dmg);
     } else if (hit.kind === 'player') {
       g.effects.blood(hit.point);
-      g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0);
+      g.player.hitDir = dir; g.player.hitY = hit.point.y - (g.player.y || 0); g.player.hitPoint = hit.point;
       g.player.hurt(dmg);
     } else if (hit.kind === 'vehicle') {
       const v = hit.target;
@@ -216,24 +222,7 @@ export class WeaponSystem {
         if (ti >= 0 && v.burstTyre(ti)) { g.audio.noiseBurst && g.audio.noiseBurst(0.25, 900, 0.5); g.effects.smoke(hit.point.clone(), 0.2, 0.5); }
         else if (v.breakGlassAt && hit.point.y - (v.y || 0) > v.def.hgt * 0.62 && rand() < 0.8) v.breakGlassAt(hit.point.x, hit.point.z);
         g.startAlarm(v, 0.6);
-        // Through the glass: whoever sits behind it is hit.
-        if (hit.point.y - (v.y || 0) > v.def.hgt * 0.5 && v.seats && v.chassis && !v.def.bike) {
-          const inside = [v.driver, ...(v.crew || [])].filter((p) => p && p !== 'player' && !p.dead && p.inVehicle === v);
-          let who = null, bd = 1.1;
-          v.chassis.updateWorldMatrix(true, false);
-          for (const p of inside) {
-            const idx = v.driver === p ? 0 : Math.max(1, (v.crew || []).indexOf(p));
-            const s = v.seats[Math.min(idx, v.seats.length - 1)];
-            const w = v.chassis.localToWorld(_seatW.set(s.x, s.y + 0.55, s.z));
-            const dd = w.distanceTo(hit.point);
-            if (dd < bd) { bd = dd; who = p; }
-          }
-          if (who) {
-            g.effects.blood(hit.point);
-            who.damage(dmg * 1.6, from, 'bullet');
-            if (from === 'player') g.combat.hitMarker(who.dead, false);
-          }
-        }
+        if (dir) this.pierceCar(v, hit, dmg, from, dir, pen);
         if (v.dyn && dir && g.bodies.dyn) {
           const k = Math.min(400, dmg * 6);
           g.bodies.dyn.push(v, dir.x * k, dir.y * k, dir.z * k, hit.point.x, hit.point.y, hit.point.z);
@@ -272,6 +261,64 @@ export class WeaponSystem {
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
       if (g.fuel && !g.interior) g.fuel.spark(hit.point, from);
     }
+  }
+
+  // A round into a car: through the glass whole, through the panels
+  // weakened (pen), never through the engine block. Whoever sits on its
+  // line takes it (the player too, at the wheel); a rifle round of the
+  // player's that meets nobody may carry on out of the far side.
+  pierceCar(v, hit, dmg, from, dir, pen) {
+    const g = this.game, pl = g.player;
+    if (v.isBoat || v.def.bike || !v.seats || !v.chassis || this.piercing) return;
+    const P = hit.point, up = P.y - (v.y || 0);
+    const lz = (P.x - v.x) * v.fwdX + (P.z - v.z) * v.fwdZ;
+    const glass = up > v.def.hgt * 0.62;
+    const engine = !glass && lz > v.halfL * 0.45 && !v.def.bus;
+    const k = glass ? 1 : engine ? 0 : pen;
+    if (k <= 0) return;
+    v.chassis.updateWorldMatrix(true, false);
+    let who = null, bt = 3, at = null;
+    const n = 1 + (v.crew ? v.crew.length : 0);
+    for (let i = 0; i < n; i++) {
+      const p = i === 0 ? v.driver : v.crew[i - 1];
+      const isPl = p === 'player' || p === pl;
+      if (!p || (isPl ? (pl.vehicle !== v || from === 'player' || pl.dead) : (p.dead || p.inVehicle !== v))) continue;
+      const s = v.seats[Math.min(i, v.seats.length - 1)];
+      // (head and chest, then the belly: two balls on the seat)
+      for (const yo of [0.55, 0.25]) {
+        const w = v.chassis.localToWorld(_seatW.set(s.x, s.y + yo, s.z));
+        _pv.copy(w).sub(P);
+        const t = _pv.dot(dir);
+        if (t < -0.15 || t > bt) continue;
+        if (_pv.addScaledVector(dir, -t).lengthSq() > 0.38 * 0.38) continue;
+        bt = t; who = isPl ? pl : p; at = _po.copy(P).addScaledVector(dir, Math.max(0, t));
+      }
+    }
+    if (who === pl) {
+      g.effects.blood(at);
+      pl.hitDir = dir; pl.hitY = at.y - (v.y || 0); pl.hitPoint = at.clone();
+      pl.hurt(dmg * k * (glass ? 0.8 : 1)); // (he ducks behind the door)
+      return;
+    }
+    if (who) {
+      g.effects.blood(at);
+      who.hitDir = dir; who.hitY = 1.1;
+      who.damage(dmg * k * (glass ? 1.6 : 1.2), from, 'bullet');
+      if (from === 'player') g.combat.hitMarker(who.dead, false);
+      return;
+    }
+    // Out of the far side (the player's rifle rounds): whoever hides behind.
+    if (from !== 'player' || pen < 0.8 || glass) return;
+    const skip0 = this.coverSkip;
+    this.coverSkip = { v };
+    this.piercing = true;
+    const h2 = this.trace(_po.copy(P).addScaledVector(dir, 0.05), dir, 50, pl);
+    if (h2 && h2.kind !== 'vehicle') {
+      g.effects.tracer(P, h2.point);
+      this.applyHit(h2, dmg * k * 0.6, from, dir, 0);
+    }
+    this.piercing = false;
+    this.coverSkip = skip0;
   }
 
   // Player shooting from the camera crosshair.
@@ -344,7 +391,7 @@ export class WeaponSystem {
       const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, w.range);
       g.effects.tracer(muzzle, end);
       this.whizPeds(muzzle, end, hit && hit.target);
-      this.applyHit(hit, w.dmg, 'player', dir);
+      this.applyHit(hit, w.dmg, 'player', dir, PEN[w.id] || 0.5);
     }
     this.coverSkip = skip0;
     g.effects.muzzle(muzzle);
@@ -393,6 +440,7 @@ export class WeaponSystem {
       if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.06);
       target.hitDir = { x: fx, z: fz }; target.hitY = 0.5; target.hitDmg = 26;
       target.damage(24 * (1 + ((g.stats.fitness || 0) / 100) * 0.6), 'player', 'assault');
+      if (rand() < 0.6) pl.stains.spatter('feet', 1);
       // (pressed into the ground, a little forward)
       if (target.rag && target.rag.physical) target.rag.hit(1, fx * 22, -55, fz * 22);
       if (target.ko > 0) target.ko += 2;
@@ -451,6 +499,9 @@ export class WeaponSystem {
     if (!g.interior) g.peds.spectate(target.x, target.z, 24, w.id === 'fists' ? 4 : 2, 3, w.id === 'fists');
     g.audio.punch();
     if (w.swing === 'stab' || w.swing === 'bat') g.effects.blood(new THREE.Vector3(target.x - fx * 0.2, 1.3, target.z - fz * 0.2));
+    // (some of it ends up on him: the knife hand and sleeve, the knuckles)
+    if (w.swing === 'stab') { g.player.stains.spatter('hands', 1); if (rand() < 0.5) g.player.stains.spatter('front', 0.7); }
+    else if (w.swing === 'bat' ? rand() < 0.3 : w.id === 'fists' && (finisher || rand() < 0.2)) g.player.stains.spatter('hands', 0.6);
     // Where it lands: jabs to the head, a bat to the body, low kicks aside.
     target.hitDir = { x: fx, z: fz };
     target.hitY = w.swing === 'bat' ? 1.25 : w.swing === 'stab' ? 1.15 : finisher ? 1.62 : (this.combo % 2 ? 1.6 : 1.3);
@@ -501,6 +552,7 @@ export class WeaponSystem {
     if (w.swing === 'stab') {
       g.effects.blood(new THREE.Vector3(p.x, 1.35, p.z));
       p.hitDir = { x: fx, z: fz }; p.hitY = 1.35; p.hitDmg = 60;
+      pl.stains.spatter('hands', 1); pl.stains.spatter('front', 0.6);
       p.damage(999, 'player', 'stealth');
       g.audio.noiseBurst(0.12, 700, 0.12);
       return;
@@ -603,7 +655,7 @@ export class WeaponSystem {
       // A shot low on the car may find a tyre.
       const tyre = hit.target.tyreAt ? hit.target.tyreAt(hit.point.x, hit.point.y, hit.point.z) : -1;
       if (tyre >= 0 && rand() < 0.5) hit.target.burstTyre(tyre);
-      if (rand() < 0.25) g.player.hurt(6);
+      this.pierceCar(hit.target, hit, 9, 'npc', dir, shooter.gunSound === 'rifle' ? 0.8 : 0.5);
     } else if (hit) {
       if (hit.kind === 'ped' && hit.target.cop) return; // no friendly fire among cops
       this.applyHit(hit, 9, 'npc', dir);
