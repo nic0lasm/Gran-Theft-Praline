@@ -256,6 +256,7 @@ export class Player {
       else if (v.speed < 1 && d.bold && !(d.outfit && d.outfit.female) && !v.crew?.length && rand() < 0.5) { if (leaveCar(g, v, 'rage')) v.parked = true; }
       else { v.ai.mode = 'panic'; v.ai.cruise = Math.max(v.ai.cruise, 13); if (g.speech) { d.x = v.x; d.z = v.z; g.speech.say(d, 'roofDriver', { force: true, cd: 3 }); } }
     } else if (!v.driver && !v.ai && rand() < 0.5) g.startAlarm(v, 0.7);
+    g.peds.spectate(v.x, v.z, 30, 3, 5); // (a man up on a car: phones out)
   }
 
   rideCar(dt) {

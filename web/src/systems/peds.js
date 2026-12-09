@@ -14,6 +14,15 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
+// Beside a car (±1, the side), within the sheet its wheels throw up.
+function splashSide(v, fx, fz, x, z) {
+  const dx = x - v.x, dz = z - v.z;
+  if (Math.abs(dx) > 6 || Math.abs(dz) > 6) return 0;
+  const along = dx * fx + dz * fz, lat = dx * fz - dz * fx, al = Math.abs(lat);
+  if (Math.abs(along) > v.halfL || al < v.halfW + 0.1 || al > v.halfW + 1.7) return 0;
+  return lat > 0 ? 1 : -1;
+}
+
 export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
@@ -1610,6 +1619,46 @@ export class PedSystem {
     return this.nearDoors;
   }
 
+  // Wet roads: a car going fast close along the kerb throws a sheet of
+  // water over whoever stands there (the player too).
+  splashes() {
+    const g = this.game, pl = g.player, S = g.speech, fast = this.fast;
+    for (let i = 0; i < fast.length; i++) {
+      const v = fast[i];
+      if (v.isBoat || v.def.bike || v.speed < 8.5 || v.dead) continue;
+      if (Math.abs(v.x - pl.x) > 60 || Math.abs(v.z - pl.z) > 60) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      let sheet = 0;
+      for (let j = 0; j < this.list.length; j++) {
+        const p = this.list[j];
+        if (p.dead || p.inVehicle || p.fly || p.rag || (p.splashAt ?? -99) > g.time - 12) continue;
+        const s = splashSide(v, fx, fz, p.x, p.z);
+        if (!s) continue;
+        p.splashAt = g.time; sheet = s;
+        p.h.flinch(fz * s, -fx * s, 0.7, 'chest', p.vh ?? p.heading);
+        if (!p.cop && !p.persistent && !p.brain && CALM.has(p.state) && p.state !== 'sit') {
+          p.releaseActivity();
+          p.state = 'watch'; p.timer = rand.range(2, 3.5); p.faceP = { x: v.x + v.vx * 0.6, z: v.z + v.vz * 0.6 }; p.speed = 0;
+        }
+        if (S) S.say(p, v === pl.vehicle ? 'splashed' : 'splashedAny', { cd: 5, force: v === pl.vehicle });
+      }
+      if (!pl.vehicle && !pl.dead && (pl.splashAt ?? -99) < g.time - 6) {
+        const s = splashSide(v, fx, fz, pl.x, pl.z);
+        if (s) {
+          pl.splashAt = g.time; sheet = s;
+          pl.stains.wet = 1;
+          pl.h.flinch(fz * s, -fx * s, 0.6, 'chest', pl.heading);
+          pl.glanceAt(v.x, v.z, 1.5);
+        }
+      }
+      if (sheet) {
+        g.effects.splashSheet(v, sheet, Math.min(1.4, v.speed / 12));
+        const dp = dist(v.x, v.z, pl.x, pl.z);
+        if (dp < 40) g.audio.noiseBurst(0.35, 1400, 0.35 * (1 - dp / 40));
+      }
+    }
+  }
+
   // The player honks: people in front step aside and grumble, others turn.
   honk(v) {
     const sp = this.game.speech, ch = Math.sin(v.heading), cz = Math.cos(v.heading);
@@ -2002,6 +2051,7 @@ export class PedSystem {
     const fast = this.fast || (this.fast = []);
     fast.length = 0;
     for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
+    if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }
