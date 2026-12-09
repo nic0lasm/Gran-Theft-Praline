@@ -1211,7 +1211,7 @@ export class Player {
       g.hud.toast(v.siren ? 'Sirène et gyrophares : la circulation s’écarte' : 'Sirène coupée');
     } else if (input.hit('KeyH')) {
       if (v.def.cycle) g.audio.bell(); else g.audio.horn();
-      g.peds.honk(v); if (!v.def.cycle) g.traffic.honked(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
+      g.peds.honk(v); if (!v.def.cycle) { g.traffic.honked(v); if (g.streetRace) g.streetRace.horn(); } if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
     }
     // The real engine speed when the car is simulated: the note drops at
     // each gear change and races when the wheels spin.
