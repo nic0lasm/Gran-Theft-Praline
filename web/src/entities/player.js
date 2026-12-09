@@ -11,6 +11,7 @@ import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
 import { reliefAt } from '../world/relief.js';
+import { leaveCar } from '../systems/roadRage.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 import { Stains } from './stains.js';
@@ -187,6 +188,100 @@ export class Player {
 
   // Space while running at a bench, a bin, a concrete block or a parked
   // car's bonnet: over it in one move (a hand on it, legs swung across).
+  // The top of a car under (x, z): the roof over the cabin, the bonnet and
+  // boot lower; vans and buses flat. Null when no car is there.
+  carTopAt(x, z, pad = -0.05) {
+    for (const v of this.game.vehicles) {
+      if (v.isBoat || v.def.bike || v.burnTimer > 0 || v === this.vehicle || Math.abs(v.x - x) > 7 || Math.abs(v.z - z) > 7) continue;
+      if (!v.contains(x, z, pad)) continue;
+      const lz = (x - v.x) * v.fwdX + (z - v.z) * v.fwdZ;
+      const top = v.def.van || v.def.bus || Math.abs(lz) < v.halfL * 0.3 ? v.def.hgt : v.def.hgt * 0.7;
+      return { v, y: (v.y || 0) + top - 0.02 };
+    }
+    return null;
+  }
+
+  // Walking into a car and jumping: up onto it (hands on, a knee up),
+  // to stand on the bonnet or the roof. Held in the car's own frame, so it
+  // works on one that moves.
+  tryClimbCar() {
+    const g = this.game;
+    if (g.interior || this.speed > 3.3 || this.props || this.onCar) return false;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    for (const v of g.vehicles) {
+      if (v.isBoat || v.def.bike || v.def.bus || v.burnTimer > 0 || v.def.hgt > 2.6 || Math.abs(v.x - this.x) > 5 || Math.abs(v.z - this.z) > 5) continue;
+      if (![0.45, 0.75, 1.05].some((s) => v.contains(this.x + fx * s, this.z + fz * s, 0.05))) continue;
+      let at = null;
+      for (const s of [1.0, 1.25, 0.8, 1.5]) { const t = this.carTopAt(this.x + fx * s, this.z + fz * s, -0.25); if (t && t.v === v) { at = { x: this.x + fx * s, z: this.z + fz * s, y: t.y }; break; } }
+      if (!at || at.y - (v.y || 0) > (v.def.van ? 2.4 : 1.7)) return false;
+      const c = Math.cos(v.heading), s = Math.sin(v.heading);
+      const loc = (x, z) => ({ x: (x - v.x) * c - (z - v.z) * s, z: (x - v.x) * s + (z - v.z) * c });
+      this.climbCar = { v, t: 0, dur: v.def.van ? 1.0 : 0.75, a: loc(this.x, this.z), b: loc(at.x, at.z), top: at.y - (v.y || 0), h0: this.heading - v.heading };
+      this.vx = this.vz = 0; this.speed = 0;
+      g.audio.tone(140, 0.08, 0.05, 'triangle'); // (hands on the metal)
+      return true;
+    }
+    return false;
+  }
+
+  updateClimbCar(dt) {
+    const C = this.climbCar, v = C.v;
+    if (v.removed) { this.climbCar = null; return; }
+    C.t += dt;
+    const k = Math.min(1, C.t / C.dur), e = k * k * (3 - 2 * k);
+    const lx = C.a.x + (C.b.x - C.a.x) * e, lz = C.a.z + (C.b.z - C.a.z) * e;
+    const c = Math.cos(v.heading), s = Math.sin(v.heading);
+    this.x = v.x + lx * c + lz * s; this.z = v.z - lx * s + lz * c;
+    this.y = (v.y || 0) + C.top * Math.min(1, k * 1.5) + Math.sin(Math.PI * k) * 0.12;
+    this.heading = v.heading + C.h0;
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0.5, 'vault', k * 0.6);
+    this.h.root.position.set(this.x, this.y, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (k < 1) return;
+    this.climbCar = null; this.vy = 0;
+    this.h.land = { t: 0, k: 0.3 };
+    this.mountCar(v);
+  }
+
+  // Standing on a car: carried with it (turns too), bounced off by hard
+  // driving. The one at the wheel takes it badly.
+  mountCar(v) {
+    const g = this.game;
+    this.onCar = v; this.onCarH = v.heading; this.onCarT = 0;
+    if (v.ai && v.driver && v.driver !== 'player' && !v.driver.dead && !v.ai.roofed) {
+      v.ai.roofed = true;
+      const d = v.driver;
+      if (v.police) g.police.crime(1, v.x, v.z, 'vandalism');
+      else if (v.speed < 1 && d.bold && !(d.outfit && d.outfit.female) && !v.crew?.length && rand() < 0.5) { if (leaveCar(g, v, 'rage')) v.parked = true; }
+      else { v.ai.mode = 'panic'; v.ai.cruise = Math.max(v.ai.cruise, 13); if (g.speech) { d.x = v.x; d.z = v.z; g.speech.say(d, 'roofDriver', { force: true, cd: 3 }); } }
+    } else if (!v.driver && !v.ai && rand() < 0.5) g.startAlarm(v, 0.7);
+  }
+
+  rideCar(dt) {
+    const v = this.onCar;
+    if (!v || v.removed) { this.onCar = null; return; }
+    // Carried: the car's travel, and its turn about its centre.
+    const dh = wrapAngle(v.heading - this.onCarH);
+    this.onCarH = v.heading;
+    if (dh) {
+      const c = Math.cos(dh), s = Math.sin(dh), lx = this.x - v.x, lz = this.z - v.z;
+      this.x = v.x + lx * c + lz * s; this.z = v.z - lx * s + lz * c;
+      this.heading += dh;
+    }
+    this.x += (v.vx || 0) * dt; this.z += (v.vz || 0) * dt;
+    // Too hard a turn, brake or start, or just too fast: off he goes.
+    const lat = Math.abs(v.latG || 0), lon = Math.abs(v.lonG || 0), sp = v.speed;
+    const risk = Math.max(0, lat - 4) * 0.5 + Math.max(0, lon - 7) * 0.3 + Math.max(0, sp - 11) * 0.12;
+    this.onCarT += dt;
+    if (risk > 0 && this.onCarT > 0.8 && rand() < risk * dt * 3) {
+      this.onCar = null;
+      const side = (v.latG || 0) > 0 ? -1 : 1, rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;
+      this.knockDown({ x: v.vx * 0.8 + rx * 1.8, y: 1.2, z: v.vz * 0.8 + rz * 1.8 }, 2 + sp * 0.1);
+      this.hurt(Math.min(30, 4 + sp * 0.9));
+    }
+  }
+
   tryVault() {
     const g = this.game, grid = g.grid;
     if (g.interior || this.speed < 1.5 || this.props) return false;
@@ -201,7 +296,7 @@ export class Player {
     }
     // A standing car or scooter, across its width.
     if (!over) for (const v of g.vehicles) {
-      if (v.isBoat || v.speed > 1 || v.def.hgt > 1.65 || v.def.bus || Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
+      if (v.isBoat || v.speed > 1 || v.def.hgt > 1.65 || v.def.bus || this.speed < 3.3 || Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (![0.6, 1.0, 1.4].some((s) => v.contains(this.x + fx * s, this.z + fz * s, 0.05))) continue;
       over = { x: v.x, z: v.z, v }; top = v.def.bike ? 0.85 : v.def.hgt * 0.66;
       break;
@@ -326,7 +421,7 @@ export class Player {
     for (const v of this.game.vehicles) {
       if (Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;
       if (!v.contains(this.x, this.z, r)) continue;
-      if (this.y > v.def.hgt - 0.2) continue; // standing on the roof
+      if (this.y > (v.y || 0) + v.def.hgt * 0.65 || v === this.onCar) continue; // up on it
       // Push out along the shallowest local axis.
       const c = Math.cos(-v.heading), s = Math.sin(-v.heading);
       const lx = this.x - v.x, lz = this.z - v.z;
@@ -747,7 +842,7 @@ export class Player {
     v.ai = null;
     v.playerOwned = true;
     if (v.police) { const i = g.police.units.indexOf(v); if (i >= 0) g.police.units.splice(i, 1); v.police = false; v.siren = false; }
-    this.vehicle = v;
+    this.vehicle = v; this.onCar = null; this.climbCar = null;
     this.lastVehicle = v;
     g.audio.door();
     g.stats.cars++;
@@ -842,7 +937,7 @@ export class Player {
 
   // Killed on foot: a ragdoll from the current pose, carried on by the run.
   startRag() {
-    this.boarding = null;
+    this.boarding = null; this.onCar = null; this.climbCar = null;
     if (this.rag) { this.rag.alive = false; return; }
     this.getup = null;
     if (this.swim || this.dive || this.climb || this.vehicle) return;
@@ -854,7 +949,7 @@ export class Player {
   knockDown(v, spin = 1, car = null) {
     if (this.rag || this.vehicle || this.swim || this.dive || this.climb || !(this.game.bodies && this.game.bodies.ready)) return false;
     if (this.game.cover.active) this.game.cover.leave();
-    this.getup = null; this.boarding = null;
+    this.getup = null; this.boarding = null; this.onCar = null; this.climbCar = null;
     this.rag = makeRagdoll(this.game, this.h, v, spin, this.y || 0, { alive: true });
     if (car && this.rag.struck) this.rag.struck(car.vx, car.vz);
     return true;
@@ -1159,6 +1254,8 @@ export class Player {
       return;
     }
     if (this.vault) { this.updateVault(dt); return; }
+    if (this.climbCar) { this.updateClimbCar(dt); return; }
+    if (this.onCar) { this.rideCar(dt); if (this.rag) return; }
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
@@ -1245,13 +1342,21 @@ export class Player {
       const dv = !g.interior && g.river ? g.river.canDive(this) : null;
       if (dv && !dv.blocked) { g.river.startDive(this, dv); return; }
       if (this.tryVault()) return;
+      if (this.tryClimbCar()) return;
       this.vy = 5.2;
     }
+    // The floor: the ground, or the top of a car he is up on.
+    const top = this.y > 0.3 || this.onCar ? this.carTopAt(this.x, this.z) : null;
+    const floor = top && this.y >= top.y - 0.35 ? top.y : 0;
+    if (top && floor && top.v !== this.onCar && this.y <= floor + 0.05 && !this.rag) this.mountCar(top.v);
+    if (this.onCar && (!top || top.v !== this.onCar || !floor)) this.onCar = null; // (stepped off the edge)
     this.vy -= 15 * dt;
-    this.y = Math.max(0, this.y + this.vy * dt);
-    if (this.y <= 0) {
+    this.y = Math.max(floor, this.y + this.vy * dt);
+    if (this.y <= floor) {
       // Touchdown: the legs absorb it.
       if (this.vy < -2) this.h.land = { t: 0, k: clamp(-this.vy / 7, 0.35, 1) };
+      if (this.vy < -3 && floor > 0) this.game.audio.tone(95, 0.12, 0.06, 'triangle'); // (a boom on the roof)
+      if (this.onCar && floor) this.y = floor; // (the car's own bounce)
       this.vy = 0;
     }
     }
@@ -1320,7 +1425,7 @@ export class Player {
       if (this.shield) this.releaseShield(); else this.takeShield(grab);
     } else if (input.hit('KeyF') || input.hit('Enter')) {
       if (cab) g.taxi.ride();
-      else if (v) this.boardVehicle(v);
+      else if (v && !this.onCar && this.y < 0.3) this.boardVehicle(v);
       else if (dock) this.takeVelov(dock);
     } else if (input.hit('KeyH') && !g.interior && !this.dead) {
       g.taxi.hail();

@@ -35,6 +35,7 @@ export const LINES = {
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],
   copHostage: ['Relâchez l’otage !', 'Lâchez-le, tout de suite !', 'Posez votre arme !', 'Ne faites pas de bêtise !', 'Ne tirez pas, il a un otage !'],
   nearMiss: ['Mais t’es malade !', 'Regarde devant toi !', 'Chauffard !', 'Tu te crois où, là ?', 'Non mais oh !', 'Espèce de fou !', 'Le permis, tu l’as eu dans un paquet de bonbons ?'],
+  roofDriver: ['Descends de ma voiture !', 'Mais il est fou !', 'Dégage de là !', 'Ma carrosserie !', 'Tu vas voir, toi !'],
   hootBack: ['Ça va, ça va !', 'Tu veux que je vole ?', 'Doucement, toi !', 'Et le respect ?', 'Klaxonne encore pour voir !', 'Il est pressé, lui…', 'Passe-moi dessus, tant que tu y es !'],
   honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],
   greetDay: ['Bonjour !', 'Belle journée, hein ?', 'Salut !', 'Bonjour, ça va ?', 'Vous cherchez quelque chose ?'],

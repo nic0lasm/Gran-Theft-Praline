@@ -410,7 +410,7 @@ export class Game {
         }
         pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
         pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
-        pl.swim = false; pl.dive = null; pl.climb = null;
+        pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
         pl.surrender = false; pl.cuffed = null;

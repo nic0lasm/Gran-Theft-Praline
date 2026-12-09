@@ -330,7 +330,7 @@ export class Driver {
         const narrow = v.def.bike && !v.def.cycle;
         for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, narrow ? o.halfW + (this.passFilter ? 0.5 : 0.75) : o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
         for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) aheadCheck(p.x, p.z, 1.4, p, 0);
-        if (!game.player.vehicle) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
+        if (!game.player.vehicle && game.player.onCar !== v) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
         let blockD = A.d, blocker = A.o;
         A.v = A.o = A.skip = null;
         // Bus stops: pull up at the shelter, doors open a few seconds.
