@@ -584,8 +584,70 @@ export class Player {
     if (D.p && D.p.dropBody) D.p.dropBody();
   }
 
+  // A car whose boot is right behind him (a body can go in it): parked or
+  // empty, stopped, a boot that opens (not a bike, a van, a bus).
+  bootCar() {
+    const g = this.game;
+    let best = null, bd = 1.5;
+    for (const v of g.vehicles) {
+      if (v.isBoat || v.dead || v.def.bike || v.def.van || v.def.bus || v.speed > 0.3 || !v.boot || v.boot.torn) continue;
+      if (v.driver && v.driver !== 'player') continue;
+      const dx = v.x - this.x, dz = v.z - this.z;
+      if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      const bx = v.x - fx * (v.halfL + 0.45), bz = v.z - fz * (v.halfL + 0.45);
+      const d = dist(bx, bz, this.x, this.z);
+      if (d < bd) { bd = d; best = v; }
+    }
+    return best;
+  }
+
+  // The body heaved into the boot: lid up, the body pulled up to the sill
+  // and gone, the lid slammed. Seen doing it, it is murder.
+  startStow(v) {
+    const g = this.game, D = this.drag;
+    const b = v.boot;
+    if (b) { b.hold = b.max; b.holdT = 1.6; v.doorBusy = true; }
+    this.stow = { v, p: D.p, t: 0, in: false };
+    this.speed = 0; this.vx = this.vz = 0;
+    if (g.audio.door) g.audio.door();
+  }
+
+  updateStow(dt) {
+    const g = this.game, S = this.stow, v = S.v, p = S.p;
+    S.t += dt;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    const bx = v.x - fx * (v.halfL - 0.25), bz = v.z - fz * (v.halfL - 0.25);
+    this.heading = dampAngle(this.heading, Math.atan2(bx - this.x, bz - this.z), 8, dt);
+    if (!S.in) {
+      if (p.removed || v.removed || this.rag || this.dead) { this.stow = null; this.stopDrag(); return; }
+      // (lifted to the sill)
+      const k = Math.min(1, S.t / 0.6);
+      p.pullBody(this.x + (bx - this.x) * k * 0.8, 0.6 + 0.5 * k, this.z + (bz - this.z) * k * 0.8, this.heading, 0, 0);
+      if (S.t > 0.6) {
+        S.in = true;
+        this.drag = null;
+        p.dropBody(); p.remove();
+        v.bootBodies = (v.bootBodies || 0) + 1;
+        g.audio.noiseBurst(0.18, 120, 0.4);
+        g.stats.bodiesHidden = (g.stats.bodiesHidden || 0) + 1;
+        g.hud.toast(v.bootBodies > 1 ? `Le corps rejoint les autres dans le coffre (${v.bootBodies}).` : 'Le corps est dans le coffre.');
+        g.peds.bootSeen(this, v);
+      }
+    }
+    if (S.t > 1.1 && v.boot && v.boot.hold) { v.boot.hold = 0; v.boot.holdT = 0; v.doorBusy = true; }
+    if (S.t > 1.4) { this.stow = null; if (g.audio.door) g.audio.door(); }
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0, 'lift');
+    this.h.root.position.set(this.x, this.y || 0, this.z);
+    leanPose(this.h.root, this.heading, null);
+  }
+
   updateDrag(dt) {
     const g = this.game, input = g.input, D = this.drag, p = D.p;
+    // (a boot right behind him: E puts the body in it)
+    if ((D.bootScan = (D.bootScan || 0) - dt) <= 0) { D.bootScan = 0.2; D.boot = this.bootCar(); }
+    if (D.boot && !D.boot.removed && input.hit('KeyE') && p && !p.removed && p.rag) { this.startStow(D.boot); return; }
     if (!p || p.removed || !p.dead || !p.rag || !p.rag.rag || input.hit('KeyE') || input.aiming() || input.hit('KeyF') || this.rag || this.vehicle) {
       this.stopDrag();
       return;
@@ -615,7 +677,7 @@ export class Player {
       D.moved = 0;
       g.effects.splat(new THREE.Vector3(p.x, 0, p.z), _upY, rand.range(0.22, 0.38), rand.range(2, 4));
     }
-    if (!g.hud.helpLocked) g.hud.help('E : lâcher le corps');
+    if (!g.hud.helpLocked) g.hud.help(D.boot ? 'E : mettre le corps dans le coffre' : 'E : lâcher le corps');
     this.h.gun.visible = false;
     this.h.animate(dt, this.speed, this.speed > 0.2 ? 'drag' : 'dragIdle');
     this.h.root.position.set(this.x, this.y || 0, this.z);
@@ -1369,6 +1431,7 @@ export class Player {
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
+    if (this.stow) { this.updateStow(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }
     if (this.wrest) { this.updateWrest(dt); return; }

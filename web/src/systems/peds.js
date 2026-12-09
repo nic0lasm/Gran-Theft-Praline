@@ -2086,6 +2086,30 @@ export class PedSystem {
     }
   }
 
+  // A body put in a boot (entities/player.js): those who saw it run or
+  // stare, a cop who saw it starts the chase; any witness is a call.
+  bootSeen(pl, v) {
+    const g = this.game;
+    let seen = 0, cop = false;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.rag || p.fly || p.removed) continue;
+      const dx = pl.x - p.x, dz = pl.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 22 || d < 0.5) continue;
+      if ((Math.sin(p.heading) * dx + Math.cos(p.heading) * dz) / d < 0.2 && d > 5) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      seen++;
+      if (p.cop) { cop = true; continue; }
+      if (p.persistent || p.brain || p.managed) continue;
+      p.releaseActivity();
+      if (p.bold && rand() < 0.4) { p.state = 'watch'; p.timer = rand.range(2, 4); p.faceP = pl; p.speed = 0; }
+      else { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(5, 9); }
+      if (seen === 1 && g.speech) g.speech.say(p, 'bootSeen', { force: true });
+    }
+    if (cop) g.police.setWanted(Math.max(g.police.wanted, 3));
+    else if (seen) g.police.crime(3, pl.x, pl.z, 'murder');
+    return seen;
+  }
+
   witness(severity, x, z, brawl = false) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
