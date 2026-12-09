@@ -64,6 +64,8 @@ export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
 export const DENTS = { on: null, slam: null, shatter: null, bag: null };
+// Bodies in the boot (systems/bootBodies.js): a popped lid lets one fall.
+export const BOOT_HOOK = { spill: null };
 // Airbags: a cushion of pale nylon, shared.
 const BAG_GEO = new THREE.SphereGeometry(0.21, 18, 12);
 const BAG_MAT = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.95 });
@@ -395,6 +397,7 @@ export class Vehicle {
       boot.broken = true; boot.hold = null;
       boot.w = Math.max(boot.w, 2.5 + k * 0.15 + Math.random() * 2); boot.a = Math.max(boot.a, 0.05);
       this.doorBusy = true;
+      if (this.bootBodies > 0 && k > 12 && BOOT_HOOK.spill) BOOT_HOOK.spill(this, k > 20 ? 2 : 1);
     }
     // Glass by the pane: a blow on the nose stars the windscreen, one on a
     // flank bursts the side windows there, one from behind the rear glass;

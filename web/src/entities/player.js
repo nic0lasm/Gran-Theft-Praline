@@ -627,8 +627,9 @@ export class Player {
       if (S.t > 0.6) {
         S.in = true;
         this.drag = null;
-        p.dropBody(); p.remove();
-        v.bootBodies = (v.bootBodies || 0) + 1;
+        p.dropBody();
+        g.bootBodies.stow(v, p);
+        p.remove();
         g.audio.noiseBurst(0.18, 120, 0.4);
         g.stats.bodiesHidden = (g.stats.bodiesHidden || 0) + 1;
         g.hud.toast(v.bootBodies > 1 ? `Le corps rejoint les autres dans le coffre (${v.bootBodies}).` : 'Le corps est dans le coffre.');
@@ -1589,7 +1590,11 @@ export class Player {
       this.pocketTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
       // (an armed man right in front, bare hands or a blade: G wrests the gun)
       this.gunTo = !g.interior && !this.dead && !photo && !this.shield && WEAPONS[this.weapon].melee ? g.peds.grabGunTarget(this) : null;
+      // (the back of a car with someone in the boot: E pulls one out)
+      const bc = g.bootBodies.cars.size && !g.interior && !this.dead && !aiming && !photo && !this.shield && !this.bodyTo ? this.bootCar() : null;
+      this.bootTo = bc && g.bootBodies.count(bc) ? bc : null;
     }
+    const bootTo = this.bootTo && !this.bootTo.removed && g.bootBodies.count(this.bootTo) ? this.bootTo : null;
     const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
@@ -1610,6 +1615,10 @@ export class Player {
       this.useTraboule(tr.t, tr.fromA);
     } else if (input.hit('KeyE') && body) {
       this.startDrag(body);
+      return;
+    } else if (input.hit('KeyE') && bootTo) {
+      this.bootTo = null;
+      g.bootBodies.unload(bootTo);
       return;
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
@@ -1637,10 +1646,11 @@ export class Player {
       if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
-    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
+    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : ''}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
+    else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
     if (gunTo && !g.hud.helpLocked) g.hud.help('G : lui arracher son arme');

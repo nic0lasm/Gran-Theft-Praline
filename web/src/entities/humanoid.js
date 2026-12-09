@@ -252,7 +252,7 @@ export class Humanoid {
     this.outfit = outfit;
     // The avatar this person wears up close; from afar the simple body
     // takes its colours so the swap goes unnoticed.
-    const avatarName = pickAvatar(o, rand());
+    const avatarName = o.avatar !== undefined ? o.avatar : pickAvatar(o, rand()); // (a set one: someone coming back, systems/bootBodies.js)
     if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName], { bag: outfit.bag ?? null });
     const F = !!o.female;
     const root = new THREE.Group();
