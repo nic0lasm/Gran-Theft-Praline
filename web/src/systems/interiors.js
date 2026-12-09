@@ -1521,6 +1521,28 @@ export class InteriorSystem {
           p.speed = 0; anim = 'crouch';
           break;
         }
+        case 'armed': {
+          // Behind the counter with the pump gun: shoots while he sees the
+          // player; a gun held on him for a moment makes him drop it.
+          p.speed = 0; anim = 'aim';
+          p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 8, dt);
+          if (p.disarmT > 0) { p.disarmT = 0; n.state = 'cower'; p.h.gun.visible = false; p.armedClerk = false; break; }
+          const held = g.input.aiming() && pl.weapon !== 'fists' && pl.aimTarget && pl.aimTarget.target === p;
+          n.giveT = held ? (n.giveT || 0) + dt : Math.max(0, (n.giveT || 0) - dt * 0.5);
+          if (n.giveT > 1.3) {
+            p.h.gun.visible = false;
+            g.pickups.dropCash(p.x, p.z, 0, 'shotgun', 0, 6);
+            p.state = 'hands'; p.timer = 4; n.state = 'hands'; p.armedClerk = false;
+            if (g.speech) g.speech.say(p, 'clerkGiveUp', { cd: 2, force: true });
+            break;
+          }
+          n.shootCd -= dt;
+          if (n.shootCd <= 0 && !pl.dead && dp < 12 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) {
+            n.shootCd = rand.range(1.1, 1.7);
+            g.weapons.npcShoot(p, pl, 0.4);
+          }
+          break;
+        }
         case 'hostile': {
           // The player went to another floor: they take the escalator too.
           const pz = B.zones.length ? B.zoneAt(pl.z - B.oz) : null;
@@ -1681,15 +1703,26 @@ export class InteriorSystem {
       const fl = Math.hypot(fwd.x, fwd.z) || 1;
       for (const t of B.tills) {
         const c = t.cashier;
-        if (t.robbed || !c || c.ped.dead || c.ped.removed) continue;
+        if (t.robbed || t.armed || !c || c.ped.dead || c.ped.removed) continue;
         const dx = c.ped.x - pl.x, dz = c.ped.z - pl.z, d = Math.hypot(dx, dz);
         if (d > 7) continue;
         const cos = (dx * fwd.x + dz * fwd.z) / (d * fl);
         if (cos > 0.97 || (pl.aimTarget && pl.aimTarget.target === c.ped)) { robbing = t; break; }
       }
     }
+    // Some cashiers keep a pump gun under the counter: the moment the gun
+    // is off them, mid hold-up or just after, they come up with it.
+    for (const t of B.tills) {
+      const c = t.cashier;
+      if (!t.bold || t.armed || !c || c.ped.dead || c.ped.removed) continue;
+      const hot = (this.robTill === t && this.robT > 0.3) || (t.robbedAt !== undefined && g.time - t.robbedAt < 8);
+      if (hot && robbing !== t && dist(c.ped.x, c.ped.z, pl.x, pl.z) < 10) {
+        if ((t.lapse = (t.lapse || 0) + dt) > 0.7) this.armClerk(t);
+      } else t.lapse = 0;
+    }
     if (robbing) {
       const t = robbing;
+      if (this.robTill !== t) { this.robTill = t; if (t.bold === undefined) t.bold = rand() < 0.25; }
       this.robT += dt;
       t.cashier.ped.state = 'hands';
       t.cashier.ped.timer = 3;
@@ -1713,6 +1746,16 @@ export class InteriorSystem {
       if (this.robT === 0) g.hud.progress(null);
       else g.hud.progress('Braquage interrompu…', this.robT / 4);
     }
+  }
+
+  armClerk(t) {
+    const g = this.game, n = t.cashier, p = n.ped;
+    t.armed = true;
+    p.state = 'post'; n.state = 'armed'; n.shootCd = 0.7; n.giveT = 0;
+    p.gunSound = 'shotgun'; p.h.setGun('long'); p.h.gun.visible = true; p.armedClerk = true;
+    if (g.speech) g.speech.say(p, 'clerkGun', { cd: 2, force: true });
+    g.hud.toast(`${n.name || 'Le caissier'} sort un fusil de sous le comptoir !`);
+    g.audio.noiseBurst(0.08, 900, 0.2); // (the pump racked)
   }
 
   // ---- Frame ----------------------------------------------------------
