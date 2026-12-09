@@ -361,12 +361,15 @@ export class PickupSystem {
     } else if (id === 'garage') {
       const v = pl.vehicle;
       if (!v || v.isBoat) { hud.toast('Le garage rachète les voitures… venez avec une voiture.'); return; }
-      const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, depanneuse: 550, police: 900, taxi: 500, scooter: 150, fourgon: 2000, velo: 60, velov: 40 };
-      const price = Math.round((prices[v.type] || 300) * (0.3 + 0.7 * v.health / v.maxHealth));
-      hud.shop('Garage Gerland', 'On rachète, on ne pose pas de questions.', [
-        { label: `Vendre ${v.def.name} (${Math.round((100 * v.health) / v.maxHealth)} %)`, price: -price, action: () => {
+      const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, depanneuse: 550, benne: 700, police: 900, taxi: 500, scooter: 150, fourgon: 2000, velo: 60, velov: 40, trottinette: 25, skate: 15 };
+      // (someone in the boot: Sami makes them disappear, at a price)
+      const nb = g.bootBodies ? g.bootBodies.count(v) : 0, fee = g.bootBodies ? g.bootBodies.fee : 0;
+      const price = Math.max(0, Math.round((prices[v.type] || 300) * (0.3 + 0.7 * v.health / v.maxHealth)) - nb * fee);
+      hud.shop('Garage Gerland', nb ? `Ce qu’il y a dans ton coffre, on n’en parle pas. ${fee} € par client pour le faire disparaître.` : 'On rachète, on ne pose pas de questions.', [
+        { label: `Vendre ${v.def.name} (${Math.round((100 * v.health) / v.maxHealth)} %)${nb ? ` et vider le coffre (${nb})` : ''}`, price: -price, action: () => {
           if (v.mission) { hud.toast('Ce véhicule est attendu ailleurs.'); return false; }
           pl.exitVehicle(true);
+          if (nb) { g.stats.bodiesGone = (g.stats.bodiesGone || 0) + nb; v.bootList = null; v.bootBodies = 0; }
           g.removeVehicle(v);
           g.addMoney(price);
           g.audio.cash();

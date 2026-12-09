@@ -27,6 +27,15 @@ import { BLOCK_WARM } from '../world/sliceBlocks.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { cashMat } from '../systems/pickups.js';
 import { ARC_MAT, projectileMeshes } from '../systems/combat.js';
+import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
+import { BIN_MAT, binGeo } from '../systems/garbage.js';
+import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js';
+import { buildCart } from '../systems/chestnuts.js';
+import { boxMesh } from '../systems/pizza.js';
+import { BOULE_MATS, JACK_MAT, RING_MAT } from '../systems/petanque.js';
+import { SKATE_MATS } from '../entities/skateModel.js';
+import { sceneMaterials } from '../systems/crimeScene.js';
+import { ticketMesh } from '../systems/wardens.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -161,6 +170,24 @@ export class Warmup {
     try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
     // (and banknotes dropped in the street)
     try { holder.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.002, 0.07), cashMat())); } catch (e) { /* when it comes */ }
+    // (and a wheelie bin)
+    try { holder.add(new THREE.Mesh(binGeo(0x4b5056), BIN_MAT)); } catch (e) { /* when it comes */ }
+    // (and a beggar's cardboard, cup, bag and sign)
+    try { const gb = new THREE.BoxGeometry(0.2, 0.02, 0.2); holder.add(new THREE.Mesh(gb, CARD_MAT), new THREE.Mesh(gb, CUP_MAT), new THREE.Mesh(gb, BAG_MAT), new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3), signMaterials()[0])); } catch (e) { /* when it comes */ }
+    // (and a chestnut seller's cart)
+    try { holder.add(buildCart()); } catch (e) { /* when it comes */ }
+    // (and a pizza box)
+    try { holder.add(boxMesh()); } catch (e) { /* when it comes */ }
+    // (and a crime scene's tape, posts, markers and blanket)
+    try { const M = sceneMaterials(), sg = new THREE.BoxGeometry(0.1, 0.1, 0.1); for (const m of [M.tape, M.post, M.base, M.sheet, ...M.marks]) holder.add(new THREE.Mesh(sg, m)); } catch (e) { /* when it comes */ }
+    // (and skateboards)
+    try { const sg = new THREE.BoxGeometry(0.1, 0.01, 0.1); for (const m of Object.values(SKATE_MATS)) holder.add(new THREE.Mesh(sg, m)); } catch (e) { /* when it comes */ }
+    // (and pétanque boules and the jack)
+    try { const sg = new THREE.SphereGeometry(0.04, 8, 6); holder.add(new THREE.Mesh(sg, BOULE_MATS[0]), new THREE.Mesh(sg, BOULE_MATS[1]), new THREE.Mesh(sg, JACK_MAT), new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 8), RING_MAT)); } catch (e) { /* when it comes */ }
+    // (and a parking ticket)
+    try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
+    // (and a march's banner on its poles)
+    try { holder.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), bannerMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), POLE_MAT)); } catch (e) { /* when it comes */ }
     // (and the throw arc's dots: an instanced mesh, and its landing ring)
     try { const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 6, 4), ARC_MAT, 1); im.setMatrixAt(0, new THREE.Matrix4()); holder.add(im, new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 8), ARC_MAT)); } catch (e) { /* when it comes */ }
     // (and what is thrown: grenade, bottle, tear gas canister; and the

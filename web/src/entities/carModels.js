@@ -154,7 +154,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null, GB_BAND = null;
 // The tow truck's wheel-lift: one shared set of parts.
 let TOW_ARM = null;
 function towArmGeo() {
@@ -264,9 +264,9 @@ function buildBody(def) {
   const paint = [], glass = [], dark = [], trim = [], chrome = [], grille = [];
   const red = [], skirt = [], seat = [], pole = []; // bus livery and inside
   let busSign = null;
-  const R = def.bus ? 0.5 : def.van ? 0.38 : 0.34;
+  const R = def.bus || def.garbage ? 0.5 : def.van ? 0.38 : 0.34;
   const SH = def.van ? null : SHAPES[def.profile] || SHAPES.sedan;
-  const wz = L / 2 - (def.bus ? 2.8 : def.van ? 0.95 : SH.wheelIn);
+  const wz = L / 2 - (def.bus ? 2.8 : def.garbage ? 1.45 : def.van ? 0.95 : SH.wheelIn);
   let wzR = wz; // rear axle (a bus has a longer rear overhang)
   let C = null; // lofted car shape
   const hl = [], tl = [];
@@ -366,8 +366,12 @@ function buildBody(def) {
     const ys = H - 0.5, fS = V.hoodL + (ys - V.hood) * (V.wsL - V.hoodL) / (H - V.hood);
     busSign = { y: ys, z: z(fS) + 0.022, tilt: Math.atan2(V.wsL - V.hoodL, H - V.hood) };
   } else if (def.van) {
-    C = vanShape(L, W, H, R, def.armored ? { nose: 1.05, hood: 1.26, hoodL: 0.66, wsL: 1.62, belt: 1.26 } : {});
-    const V = C.S, z = C.zOf, armored = !!def.armored;
+    // (a dustcart: a flat cab-over front, the axles far apart, a long rear
+    // overhang under the hopper)
+    const gb = !!def.garbage;
+    C = vanShape(L, W, H, R, def.armored ? { nose: 1.05, hood: 1.26, hoodL: 0.66, wsL: 1.62, belt: 1.26 } : gb ? { wheelIn: 1.45, wheelInR: 2.35, nose: 1.18, hood: 1.32, hoodL: 0.05, wsL: 0.4, belt: 1.72, cornerF: 0.34, insetF: 0.12, cornerR: 0.12, insetR: 0.04 } : {});
+    if (gb) wzR = C.wzR;
+    const V = C.S, z = C.zOf, armored = !!def.armored || gb;
     beltY = V.belt;
     paint.push(...loftBody(C, 64, 10));
     // Windscreen, laid on the nose between the A pillars.
@@ -375,7 +379,7 @@ function buildBody(def) {
     glass.push(topPatch(C, wsB, wsA, (zz) => C.hw(zz) - 0.1));
     cab = { wsBase: [wsA, topY(C, 0, wsA)], wsTop: [wsB, topY(C, 0, wsB)] };
     // Cab side windows: from the A pillar back to the B pillar.
-    const zB = z(V.wsL + 0.42), zA = z(V.hoodL + 0.24), winTop = H - 0.3;
+    const zB = z(V.wsL + (gb ? 1.55 : 0.42)), zA = z(V.hoodL + 0.24), winTop = gb ? 2.72 : H - 0.3;
     const top = (zz) => Math.min(winTop, C.yTop(zz) - 0.1);
     for (const s of [1, -1]) {
       glass.push(flankPatch(C, zB, zA, () => V.belt, top, 0.006, s, 28, 8));
@@ -392,9 +396,9 @@ function buildBody(def) {
       }
       trim.push(flankLine(C, 1.02, zB + 0.12, zB + 0.28, 0.028, 0.01, s, 3));
       // Black plastic: rubbing strip, sill, arch flares.
-      dark.push(flankLine(C, 0.62, -wz + C.arch + 0.03, wz - C.arch - 0.03, 0.09, 0.01, s, 20));
-      dark.push(flankLine(C, 0.4, -wz + C.arch + 0.03, wz - C.arch - 0.03, 0.1, 0.004, s, 20));
-      for (const zz of [wz, -wz]) dark.push(archLiner(C, zz, s * (W / 2 - 0.2), 0.38));
+      dark.push(flankLine(C, 0.62, -wzR + C.arch + 0.03, wz - C.arch - 0.03, 0.09, 0.01, s, 20));
+      dark.push(flankLine(C, 0.4, -wzR + C.arch + 0.03, wz - C.arch - 0.03, 0.1, 0.004, s, 20));
+      for (const zz of [wz, -wzR]) dark.push(archLiner(C, zz, s * (W / 2 - 0.2), 0.38));
       // Big van mirrors on two arms.
       const mz = z(V.hoodL + 0.2), mx = C.sideX(mz, V.belt + 0.05);
       dark.push(boxAt(0.07, 0.34, 0.12, s * (mx + 0.2), V.belt + 0.2, mz - 0.02));
@@ -414,8 +418,27 @@ function buildBody(def) {
     hl.push(cornerStack(C, true, xh - 0.37, xh + 0.16, 0.71, V.nose - 0.13, 0.007, 3));
     // Rear: two doors, their windows, tall lamps on the corners, bumper with a step.
     const yr = C.yTop(-L / 2), yb0 = C.yBot(-L / 2) + 0.02, xr = C.sideX(-L / 2, 0.9);
-    trim.push(facePatch(C, false, -0.005, 0.005, yb0 + 0.12, yr - 0.08, 0.004, 1));
-    for (const s of [1, -1]) {
+    if (!gb) trim.push(facePatch(C, false, -0.005, 0.005, yb0 + 0.12, yr - 0.08, 0.004, 1));
+    if (gb) {
+      // A dustcart's back: the hopper's mouth (dark, the packer blade in
+      // it), the tailgate seam above, the bin lifter's rails and comb, two
+      // steps and grab rails for the crew.
+      const zr = -L / 2;
+      dark.push(boxAt(W * 0.74, 0.78, 0.5, 0, 1.38, zr + 0.2));
+      trim.push(boxAt(W * 0.7, 0.05, 0.1, 0, 1.12, zr - 0.04, -0.3));
+      trim.push(facePatch(C, false, -W / 2 + 0.12, W / 2 - 0.12, 1.84, 1.87, 0.006, 2));
+      for (const s of [1, -1]) {
+        dark.push(boxAt(0.07, 0.95, 0.08, s * 0.42, 0.78, zr - 0.06));
+        dark.push(boxAt(0.42, 0.05, 0.34, s * (W / 2 - 0.3), 0.42, zr - 0.2));
+        dark.push(boxAt(0.04, 0.16, 0.3, s * (W / 2 - 0.12), 0.48, zr - 0.18));
+        chrome.push(boxAt(0.035, 0.75, 0.035, s * (W / 2 - 0.16), 1.55, zr - 0.08));
+        chrome.push(boxAt(0.035, 0.035, 0.12, s * (W / 2 - 0.16), 1.92, zr - 0.04));
+        chrome.push(boxAt(0.035, 0.035, 0.12, s * (W / 2 - 0.16), 1.18, zr - 0.04));
+      }
+      dark.push(boxAt(1.0, 0.09, 0.1, 0, 0.98, zr - 0.08));
+      dark.push(boxAt(1.0, 0.05, 0.12, 0, 0.62, zr - 0.08));
+    }
+    for (const s of gb ? [] : [1, -1]) {
       trim.push(facePatch(C, false, s * (xr - 0.09) - 0.004, s * (xr - 0.09) + 0.004, yb0 + 0.12, yr - 0.08, 0.004, 1));
       if (!armored) glass.push(facePatch(C, false, s > 0 ? 0.07 : -(xr - 0.2), s > 0 ? xr - 0.2 : -0.07, yr - 0.75, yr - 0.22, 0.006, 3));
       trim.push(facePatch(C, false, s > 0 ? 0.03 : -0.25, s > 0 ? 0.25 : -0.03, 1.02, 1.05, 0.012, 2));
@@ -1107,6 +1130,27 @@ export function buildCar(def, paintMat, opts = {}) {
     chassis.add(towArm);
   }
 
+  // A dustcart: « PROPRETÉ » in green down the white flanks, amber
+  // beacons on the cab roof and on the tailgate.
+  if (def.garbage) {
+    if (!GB_BAND) GB_BAND = textTexture('PROPRETÉ  ·  COLLECTE DES DÉCHETS', '#f4f4f0', '#2e7d32', 1024, 64, 'bold 40px Arial, sans-serif');
+    const zB = C.zOf(C.S.wsL + 1.55) - 0.12;
+    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, 2.05, -L / 2 + 0.15, zB, 0.42, 0.006, s, 32, true, 1))), new THREE.MeshStandardMaterial({ map: GB_BAND, roughness: 0.4 }));
+    chassis.add(band);
+    parts.push(band);
+    const low = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, 0.95, -L / 2 + 0.15, C.zOf(0.3), 0.16, 0.006, s, 32))), new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.45 }));
+    chassis.add(low);
+    parts.push(low);
+    lightA = new THREE.MeshStandardMaterial({ color: 0xb06000, emissive: 0xff9a10, emissiveIntensity: 0.2 });
+    lightB = new THREE.MeshStandardMaterial({ color: 0xb06000, emissive: 0xff9a10, emissiveIntensity: 0.2 });
+    const zc = C.zOf(C.S.wsL + 1.3);
+    for (const [sx, z, m] of [[-1, zc, lightA], [1, zc, lightB], [-1, -L / 2 + 0.12, lightB], [1, -L / 2 + 0.12, lightA]]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.16, 10), m);
+      b.position.set(sx * (W / 2 - 0.3), C.yTop(z) + 0.08, z);
+      chassis.add(b);
+    }
+  }
+
   // Wheels.
   const wheels = [], frontWheels = [];
   // Alloys with five spokes or ten thin ones, or steel wheels under a
@@ -1114,7 +1158,7 @@ export function buildCar(def, paintMat, opts = {}) {
   const alloy = def.profile === 'coupe' || def.police;
   const style = opts.wheelStyle ?? (def.van || def.bus ? 2 : Math.floor(Math.random() * (alloy ? 2 : 3)));
   const wg = wheelGeos(R, style);
-  const wx = W / 2 - (def.bus ? 0.3 : 0.16);
+  const wx = W / 2 - (def.bus || def.garbage ? 0.3 : 0.16);
   for (const [x, z] of [[wx, wz], [-wx, wz], [wx, -wzR], [-wx, -wzR]]) {
     const holder = new THREE.Group();
     holder.position.set(x, R, z);

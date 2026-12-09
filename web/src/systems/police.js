@@ -183,6 +183,15 @@ export class PoliceSystem {
     const g = this.game;
     if (!g.player.h.maskOn) this.faceless = false;
     if (g.buskers) g.buskers.scare(x, z);
+    if (g.beggars) g.beggars.scare(x, z);
+    if (g.chestnuts) g.chestnuts.scare(x, z);
+    if (g.wardens) g.wardens.scare(x, z);
+    if (g.waiters) g.waiters.scare(x, z);
+    if (g.parking) g.parking.scare(x, z);
+    if (g.pizza) g.pizza.scare(x, z);
+    if (g.cashTransit) g.cashTransit.scare(x, z);
+    if (g.petanque) g.petanque.scare(x, z);
+    if (g.skaters) g.skaters.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';
@@ -771,9 +780,9 @@ export class PoliceSystem {
 }
 
 const VEH_NAMES = {
-  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', depanneuse: 'une dépanneuse', police: 'une voiture de police',
+  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', depanneuse: 'une dépanneuse', benne: 'une benne à ordures', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
-  scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v',
+  scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v', trottinette: 'une trottinette', skate: 'un skateboard',
 };
 const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
 const CRIME_NAMES = {

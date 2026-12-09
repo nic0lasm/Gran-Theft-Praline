@@ -18,7 +18,7 @@ import { WEATHER } from './weather.js';
 const STEP = 1 / 60;
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
 const MAX_CARS = 26;
-const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, depanneuse: 2700, police: 1600, taxi: 1450, fourgon: 6500, bus: 12500 };
+const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, depanneuse: 2700, benne: 14000, police: 1600, taxi: 1450, fourgon: 6500, bus: 12500 };
 // Cars: four-wheel drive leaning to the rear (they launch hard and the
 // tail can be steered on the throttle); vans and buses: rear-wheel drive.
 const GEARS = [2.66, 1.78, 1.3, 1.0, 0.74];
@@ -44,7 +44,7 @@ export class CarDynamics {
     const rIn = R_IN * lo, rOut = R_OUT * lo, max = Math.round(MAX_CARS * lo * lo);
     const want = [];
     for (const v of g.vehicles) {
-      if (v.isBoat || v.removed || v.def.bike || v.towBy || v.towMove) continue;
+      if (v.isBoat || v.removed || v.def.bike || v.towBy || v.towMove || v.parkMove) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       const has = this.cars.has(v);
       if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });

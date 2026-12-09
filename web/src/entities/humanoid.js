@@ -252,7 +252,7 @@ export class Humanoid {
     this.outfit = outfit;
     // The avatar this person wears up close; from afar the simple body
     // takes its colours so the swap goes unnoticed.
-    const avatarName = pickAvatar(o, rand());
+    const avatarName = o.avatar !== undefined ? o.avatar : pickAvatar(o, rand()); // (a set one: someone coming back, systems/bootBodies.js)
     if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName], { bag: outfit.bag ?? null });
     const F = !!o.female;
     const root = new THREE.Group();
@@ -526,9 +526,10 @@ export class Humanoid {
     if (o.shopping) this.carry.push(carryItem('handL', o.shopping, this.elbowL));
   }
 
-  // Something more to carry (a busker's guitar), on the torso.
+  // Something more to carry (a busker's guitar on the torso, a case in
+  // the left hand).
   addCarry(slot, col) {
-    const c = carryItem(slot, col, this.torso);
+    const c = carryItem(slot, col, slot === 'handL' ? this.elbowL : this.torso);
     this.carry.push(c);
     if (this.avatar) this.avatar.hold(true);
     return c;
@@ -778,6 +779,7 @@ export class Humanoid {
       this.torso.rotation.x = 0.16; this.head.rotation.x = 0.3;
       ar = -0.62 + f; er = -0.45 - f; arz = 0.22; al = 0.05; el = -0.25; alz = 0.08;
     }
+    else if (state === 'fist') { const f = Math.max(0, Math.sin((this.animClock || 0) * 6.3)); ar = -2.5 - 0.35 * f; arz = 0.18; er = -0.55 + 0.4 * f; this.head.rotation.x = -0.12; } // a fist raised, punched up with the chant
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'pick') {
       // Bent down for something on the ground, one hand reaching it.
@@ -1004,6 +1006,46 @@ export class Humanoid {
       this.legL.rotation.z = -0.06; this.legR.rotation.z = 0.06;
       al = ar = 2.95; alz = 0.45; arz = -0.45; el = er = -2.25;
       this.head.rotation.x = 0.2;
+    } else if (state === 'skate') {
+      // Across a skateboard, left foot forward: hips turned side-on to the
+      // way it goes, knees soft, arms out a little, the head looking ahead.
+      // Pushing (skatePush), the body turns to face the way, the back foot
+      // comes off and pushes along the road (skatePh); stopped, it stays
+      // down (scootDown); an ollie (ollieK) tucks the knees up.
+      const st = this.steer || 0, d = this.scootDown || 0, pk = Math.max(this.skatePush || 0, d), ph = (this.skatePh || 0) * Math.PI * 2, ok = this.ollieK || 0;
+      const side = -1.35 * (1 - pk) - 0.3 * pk;
+      this.hips.rotation.y = side; this.torso.rotation.y = 0.15 * (1 - pk);
+      this.head.rotation.y = -side * 0.85 - 0.12; this.head.rotation.x = 0.08;
+      this.hips.position.y = 0.87 - 0.05 * pk - 0.08 * ok;
+      this.hips.rotation.x = 0.05 + 0.1 * pk; this.torso.rotation.x = 0.08 + 0.12 * pk;
+      this.torso.rotation.z = -st * 0.3 * (1 - pk);
+      // (side-on: the feet apart along the board)
+      const swing = (1 - d) * Math.sin(ph), lift = (1 - d) * Math.max(0, -Math.cos(ph));
+      // (the rig's legL hangs at −x: turned side-on it is the back foot,
+      // the one that pushes)
+      this.legL.rotation.z = -0.2 * (1 - pk) + 0.1 * pk; this.legR.rotation.z = 0.2 * (1 - pk) - 0.02 * pk;
+      this.legR.rotation.x = -0.3 * (1 - pk) - 0.15 * pk - 0.5 * ok; this.kneeR.rotation.x = 0.55 * (1 - pk) + 0.5 * pk + 1.0 * ok;
+      this.legL.rotation.x = -0.3 * (1 - pk) + pk * (0.05 + 0.32 * swing) - 0.5 * ok; this.kneeL.rotation.x = 0.55 * (1 - pk) + pk * (0.1 + 0.35 * lift) + 1.0 * ok;
+      al = -0.15 - 0.25 * pk * swing; ar = 0.1 + 0.25 * pk * swing; alz = 0.55 * (1 - pk) + 0.15; arz = -0.55 * (1 - pk) - 0.15; el = er = -0.3;
+      if (ok > 0) { alz += 0.4 * ok; arz -= 0.4 * ok; }
+    } else if (state === 'scoot') {
+      // Standing on a kick scooter's deck: the left foot ahead of the right,
+      // knees soft, leaning a little into the bars, hands on the grips;
+      // stopped, the right foot comes down to the road (scootDown).
+      const st = this.steer || 0, d = this.scootDown || 0;
+      this.hips.position.y = 0.9 - 0.06 * d; this.hips.rotation.x = 0.06; this.hips.rotation.y = 0.12 * (1 - d); this.torso.rotation.y = -0.12 * (1 - d);
+      this.torso.rotation.x = 0.06;
+      this.legL.rotation.x = -0.16 - 0.1 * d; this.kneeL.rotation.x = 0.2 + 0.12 * d;
+      this.legR.rotation.x = 0.16 - 0.1 * d; this.kneeR.rotation.x = 0.2 - 0.12 * d;
+      this.legL.rotation.z = 0.02; this.legR.rotation.z = -0.02 - 0.3 * d;
+      al = -0.72 - st * 0.3; ar = -0.72 + st * 0.3; alz = 0.3; arz = -0.3; el = er = -0.5;
+      this.head.rotation.y = st * 0.3; this.head.rotation.x = -0.05;
+      if (this.driveAim != null) {
+        const a = this.driveAim;
+        this.torso.rotation.y = clamp(a * 0.4, -0.5, 0.5);
+        this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
+        ar = -Math.PI / 2; arz = clamp(-a, -1.7, 1.7); er = 0;
+      }
     } else if (state === 'pedal') {
       // On a bicycle: legs set by the bike (Vehicle.pedalPose), the body
       // leant over the bars, hands on the grips.
@@ -1021,6 +1063,18 @@ export class Humanoid {
         this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
         ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
       }
+    } else if (state === 'sitGround') {
+      // Sat on the pavement against a wall: one leg out, the other knee up
+      // with an arm on it, the head low; asking (askK), a hand held out.
+      const k = this.askK || 0;
+      this.hips.position.y = 0.13; this.hips.rotation.x = -0.05; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = -0.14 + 0.12 * k;
+      this.legL.rotation.x = -1.42; this.kneeL.rotation.x = 0.12;
+      this.legR.rotation.x = -2.2; this.kneeR.rotation.x = 2.25;
+      this.legL.rotation.z = 0.08; this.legR.rotation.z = -0.12;
+      ar = -0.5; arz = -0.15; er = -1.15;
+      al = -0.15 - 1.0 * k; alz = 0.2 - 0.05 * k; el = -0.35 - 0.2 * k;
+      this.head.rotation.x = 0.32 - 0.35 * k;
     } else if (state === 'sit' || state === 'sitFeed') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
@@ -1073,6 +1127,24 @@ export class Humanoid {
       this.legL.rotation.z = this.legR.rotation.z = -0.25 * k;
       al = -0.4; alz = 0.15 + 0.5 * k; el = -0.05;
       ar = -0.9; arz = -0.9 * k - 0.1; er = -0.3;
+    } else if (state === 'mourn') {
+      // On both knees by someone who lies there: bent over them, a hand on
+      // them, the other at the face, the shoulders heaving.
+      const t = this.animClock || 0, sob = Math.max(0, Math.sin(t * 7.5)) * (0.5 + 0.5 * Math.sin(t * 0.9));
+      this.hips.position.y = 0.44;
+      this.hips.rotation.x = 0.1; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.legL.rotation.x = this.legR.rotation.x = -0.25; this.kneeL.rotation.x = this.kneeR.rotation.x = 1.85;
+      this.legL.rotation.z = this.legR.rotation.z = 0;
+      this.torso.rotation.x = 0.6 + sob * 0.06;
+      this.head.rotation.x = 0.45 + sob * 0.08;
+      al = -0.95; alz = 0.1; el = -0.1;
+      ar = -1.75 - sob * 0.06; arz = 0.35; er = -2.2;
+    } else if (state === 'kiss') {
+      // A kiss: leaning in, the head tilted, the arms round the other.
+      const k = Math.min(1, (this.kissK = this.lastState === 'kiss' ? (this.kissK || 0) + dt * 2.5 : 0)), e = k * k * (3 - 2 * k);
+      this.torso.rotation.x = 0.16 * e; this.head.rotation.x = (this.kissUp ? 0.02 : 0.22) * e; this.head.rotation.z = 0.22 * e;
+      if (this.kissUp) { al = ar = -1.55 * e; alz = 0.08 + 0.1 * e; arz = -0.08 - 0.1 * e; el = er = -0.25 - 1.25 * e; } // (arms round the neck)
+      else { al = ar = -0.5 * e; alz = 0.08 + 0.22 * e; arz = -0.08 - 0.22 * e; el = er = -0.25 - 0.95 * e; } // (hands at the waist)
     } else if (state === 'kneel') {
       // On one knee by someone lying there, hands on the chest, pressing.
       const pump = Math.max(0, Math.sin(performance.now() * 0.011)) * 0.14;
@@ -1143,6 +1215,39 @@ export class Humanoid {
       this.legL.rotation.z = 0.28; this.legR.rotation.z = -0.28;
       this.kneeL.rotation.x = this.kneeR.rotation.x = 1.0;
       al = -0.25 + sw; ar = -0.25 - sw; alz = 1.25 + la; arz = -1.25 + la; el = er = -0.25;
+    } else if (state === 'bouleAim' || state === 'boule') {
+      // Pétanque: feet together in the circle, knees bent, the boule held
+      // low in front; then swung back and lobbed underarm, palm down, the
+      // arm following through, and up again.
+      const t = (this.bouleC = this.lastState === 'boule' ? (this.bouleC || 0) + dt : 0);
+      const sway = state === 'bouleAim' ? Math.sin(this.animClock * 1.7) * 0.04 : 0;
+      let arm = -0.55 + sway, bend = 1, ex = -0.15;
+      if (state === 'boule') {
+        if (t < 0.3) arm = -0.55 + 1.3 * smooth(t / 0.3);
+        else if (t < 0.55) { const k = smooth((t - 0.3) / 0.25); arm = 0.75 - 2.25 * k; ex = -0.15 + 0.1 * k; }
+        else { const k = smooth(Math.min(1, (t - 0.55) / 0.6)); arm = -1.5 + 0.9 * k; ex = -0.05 - 0.15 * k; bend = 1 - 0.7 * smooth(Math.min(1, (t - 0.6) / 0.7)); }
+      }
+      this.hips.position.y = 0.95 - 0.2 * bend;
+      this.legL.rotation.x = this.legR.rotation.x = -0.75 * bend;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 1.35 * bend;
+      this.legL.rotation.z = 0.04; this.legR.rotation.z = -0.04;
+      this.hips.rotation.x = 0.3 * bend; this.torso.rotation.x = 0.25 * bend + (state === 'boule' && t > 0.3 && t < 0.8 ? 0.1 : 0);
+      this.hips.rotation.y = 0; this.torso.rotation.y = state === 'boule' && t < 0.4 ? -0.12 * smooth(t / 0.3) : 0;
+      this.head.rotation.x = -0.15 * bend;
+      ar = arm; arz = -0.06; er = ex;
+      al = -0.35; alz = 0.35; el = -0.6;
+    } else if (state === 'measure') {
+      // Crouched over the jack: the right hand reaching down to the
+      // boules (measuring, picking one up), the left forearm on the knee.
+      const t = this.animClock;
+      this.hips.position.y = 0.55;
+      this.legL.rotation.x = -1.35; this.legR.rotation.x = -1.1;
+      this.kneeL.rotation.x = 2.1; this.kneeR.rotation.x = 1.9;
+      this.legL.rotation.z = 0.12; this.legR.rotation.z = -0.12;
+      this.hips.rotation.x = 0.5; this.torso.rotation.x = 0.45; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.head.rotation.x = 0.35;
+      ar = -0.75 + Math.sin(t * 2.3) * 0.08; arz = -0.1; er = -0.15 + Math.sin(t * 3.1) * 0.08;
+      al = -0.9; alz = 0.25; el = -1.0;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;
@@ -1189,6 +1294,18 @@ export class Humanoid {
         this.umbrella.rotation.x = -this.hips.rotation.x;
       } else this.umbrella.visible = false;
     }
+    // Hand in hand: that arm a little out towards the other, the hands
+    // swinging together.
+    // (the rig's arm on that side of the body: an avatar plays the rig
+    // mirrored, entities/avatar.js, so it takes the other one)
+    const hw = this.holdHand && (state === 'walk' || state === 'idle') ? this.holdHand * (this.avatar && this.avatar.tpl.mirror ? -1 : 1) : 0;
+    if (hw && hw !== this.holdSide) { this.holdSide = hw; this.holdK = 0; }
+    this.holdK = (this.holdK || 0) + ((hw ? 1 : 0) - (this.holdK || 0)) * Math.min(1, dt * 6);
+    if (this.holdK > 0.01) {
+      const k = this.holdK, sw = s * amp * 0.18;
+      if (this.holdSide < 0) { al += (-0.12 + sw - al) * k; alz += (-0.2 - alz) * k; el += (-0.22 - el) * k; }
+      else { ar += (-0.12 - sw - ar) * k; arz += (0.2 - arz) * k; er += (-0.22 - er) * k; }
+    }
     const fk = this.hitAmount();
     if (fk > 0.001) {
       // The simple body takes the flinch on the torso and head.
@@ -1207,7 +1324,7 @@ export class Humanoid {
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.cigMesh) this.cigMesh.visible = cigOn;
-    const cupOn = state === 'cup';
+    const cupOn = state === 'cup' || ((state === 'boule' || state === 'bouleAim') && !!this.cupMesh);
     if (cupOn && !this.cupMesh) {
       this.cupMesh = new THREE.Mesh(cupGeo(), BODY_MAT);
       this.cupMesh.userData.shared = true;
@@ -1216,7 +1333,7 @@ export class Humanoid {
       this.elbowR.add(this.cupMesh);
       if (this.avatar) this.avatar.hold(true);
     }
-    if (this.cupMesh) this.cupMesh.visible = cupOn;
+    if (this.cupMesh) this.cupMesh.visible = cupOn && !this.bouleGone;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie' || (state === 'drive' && !!this.drivePhone);
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
