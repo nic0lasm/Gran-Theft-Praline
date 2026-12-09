@@ -18,6 +18,7 @@ import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
 import { Protest } from './systems/protest.js';
 import { Garbage } from './systems/garbage.js';
+import { Scooters } from './systems/scooters.js';
 import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
@@ -177,6 +178,7 @@ export class Game {
     this.footPatrol = new FootPatrol(this);
     this.protest = new Protest(this);
     this.garbage = new Garbage(this);
+    this.scooters = new Scooters(this);
     this.towing = new Towing(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
@@ -442,6 +444,7 @@ export class Game {
         this.footPatrol.reset();
         this.protest.reset();
         this.garbage.reset();
+        this.scooters.reset();
         this.towing.reset();
         this.encounters.end();
         this.combat.reset();
@@ -737,6 +740,7 @@ export class Game {
       this.footPatrol.update(dt);
       this.protest.update(dt);
       this.garbage.update(dt);
+      this.scooters.update(dt);
       this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);

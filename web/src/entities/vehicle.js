@@ -7,6 +7,9 @@ const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vect
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
+import { buildKickScooter } from './kickScooterModel.js';
+// The hire scooters' colours (no names).
+const SCOOT_PAINTS = [0x14a38b, 0x5bbf2e, 0x1f5fc8, 0xe8407a, 0x14a38b, 0x5bbf2e];
 import { WEATHER } from '../systems/weather.js';
 
 export const VEHICLE_TYPES = {
@@ -27,6 +30,7 @@ export const VEHICLE_TYPES = {
   motoPolice: { name: 'Moto de police', len: 2.1, wid: 0.8, hgt: 1.3, maxSpeed: 55, accel: 13.5, grip: 12.5, steer: 0.6, health: 420, bike: true, moto: true, police: true },
   // Bicycles: pedalled (no engine), gentle brakes, they roll a long way.
   velov: { name: 'Vélo’v', len: 1.8, wid: 0.62, hgt: 1.1, maxSpeed: 7.2, accel: 2.3, grip: 10, steer: 0.8, health: 120, bike: true, cycle: true, velov: true, brake: 6, rev: 0.12, coast: true },
+  trottinette: { name: 'Trottinette', len: 1.15, wid: 0.55, hgt: 1.2, maxSpeed: 7, accel: 2.4, grip: 9, steer: 0.85, health: 70, bike: true, cycle: true, scoot: true, brake: 5, rev: 0.1, coast: true },
   velo: { name: 'Vélo', len: 1.78, wid: 0.6, hgt: 1.05, maxSpeed: 8, accel: 2.6, grip: 10, steer: 0.8, health: 110, bike: true, cycle: true, brake: 6.5, rev: 0.12, coast: true },
 };
 // The colours of the town bikes going by.
@@ -115,7 +119,7 @@ export class Vehicle {
     this.throttle = 0; this.brakeLight = 0;
     this.halfL = def.len / 2; this.halfW = def.wid / 2;
     this.radius = Math.max(def.len, def.wid) / 2;
-    this.paint = paint ?? (def.velov ? 0xc3c8cd : def.cycle ? rand.pick(BIKE_PAINTS) : def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : def.garbage ? 0xf0f0ec : rand.pick(PAINTS));
+    this.paint = paint ?? (def.velov ? 0xc3c8cd : def.scoot ? rand.pick(SCOOT_PAINTS) : def.cycle ? rand.pick(BIKE_PAINTS) : def.police ? 0xf4f4f4 : def.taxi ? 0xf2f2f2 : def.bus ? 0xeeeeea : def.armored ? 0x8a8f94 : def.garbage ? 0xf0f0ec : rand.pick(PAINTS));
     this.buildModel();
     this.sync();
   }
@@ -130,7 +134,7 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
-    const m = d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat, !!d.police) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
+    const m = d.scoot ? buildKickScooter(this.bodyMat) : d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat, !!d.police) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.crank = m.crank || null; this.pedals = m.pedals || null;
     if (d.cycle) this.lean = 0.1;
     this.mesh = m.group;
@@ -246,7 +250,7 @@ export class Vehicle {
     // Burst tyres (spike strip): slower, slippery, pulls to the side.
     const flat = this.flat ? 1 : 0;
     // (a cyclist sprinting out of the saddle goes a little faster)
-    const spr = d.cycle && controls.sprint && controls.throttle > 0 ? 1 : 0;
+    const spr = d.cycle && !d.scoot && controls.sprint && controls.throttle > 0 ? 1 : 0;
     const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1) * (1 + 0.3 * spr);
     const thr = controls.throttle;
     this.sprint = spr;
@@ -790,6 +794,7 @@ export class Vehicle {
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);
     if (h.carry && h.carry.length && !h.carryHidden && !this.def.bike) h.hideCarry(true);
+    if (this.def.scoot) { h.scootDown = this.footDown || 0; h.animate(dt, 0, 'scoot'); return; }
     if (this.def.cycle) { this.pedalPose(h, r); h.animate(dt, 0, 'pedal'); return; }
     h.grip = null;
     // (on two wheels, a helmet: the law here)
@@ -961,6 +966,11 @@ export class Vehicle {
       this.footDown = (this.footDown || 0) + (stop - (this.footDown || 0)) * Math.min(1, dt * 5);
       this.sprintK = (this.sprintK || 0) + ((this.sprint ? 1 : 0) - (this.sprintK || 0)) * Math.min(1, dt * 4);
     }
+    if (this.def.scoot && dt > 0) {
+      // (stopped, a foot down on the road)
+      const stop = this.driver && Math.abs(vF) < 0.6 && !(this.throttle > 0.05) ? 1 : 0;
+      this.footDown = (this.footDown || 0) + (stop - (this.footDown || 0)) * Math.min(1, dt * 5);
+    }
     // Lights only on cars with someone at the wheel.
     const on = !this.dead && !!this.driver;
     if (this.headMat && this.alarmT > 0 && !this.dead) {
@@ -1058,7 +1068,7 @@ export class Vehicle {
         if (this.def.bike) {
           // (a bicycle left standing leans on its stand; a rider stopped
           // tips it onto the foot put down)
-          const want = this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          const want = this.dumpLean && !this.driver ? this.dumpLean : this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
           this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
         }
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;

@@ -11,7 +11,7 @@ import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 import { WEATHER } from './weather.js';
 import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
 
-const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov'];
+const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov', 'trottinette'];
 
 // Traffic lights in 32 m buckets, built once from the street furniture.
 const SIG_CELL = 32;
