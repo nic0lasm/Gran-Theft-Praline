@@ -24,6 +24,7 @@ export const LINES = {
   stopGiveUp: ['D’accord, d’accord ! Je me rends…', 'C’est bon, c’est bon… Lâchez-moi.', 'Aïe ! Doucement !'],
   stopGotYou: ['C’est fini, on ne bouge plus !', 'Les mains dans le dos !', 'Ne bougez plus ! Vous êtes en état d’arrestation.'],
   stopFlee: ['Hé ! Arrêtez-vous !', 'Police ! Arrêtez-vous !', 'Il se sauve ! Halte !'],
+  chaseGo: ['Accroche-toi !', 'Pas question qu’ils me chopent !', 'Merde, les flics !'],
   pickCaught: ['Hé ! Au voleur !', 'Ma poche ! Il me fait les poches !', 'Lâchez ça, voleur !', 'Au voleur ! Arrêtez-le !', 'Mais qu’est-ce que vous faites ?!'],
   pickWitness: ['Attention, il vous fait les poches !', 'Hé, monsieur ! Votre portefeuille !', 'Au voleur ! Là, derrière vous !'],
   pickCop: ['Police ! Les mains hors de ses poches !', 'Pris la main dans le sac ! Ne bougez pas !'],

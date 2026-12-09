@@ -247,6 +247,8 @@ export class Encounters {
     v.ai = new Driver(v, { mode: 'panic', cruise: 11 });
     th.sync();
     ev.phase = 'drive'; ev.t = 0;
+    // (half the time someone has called the police: a car comes after him)
+    ev.copT = rand() < 0.5 ? rand.range(6, 12) : -1;
   }
 
   carUpdate(ev, dt) {
@@ -264,7 +266,8 @@ export class Encounters {
       // Out of the car (dragged out, fled the wreck) or dead at the wheel.
       const out = th.dead || th.removed || th.inVehicle !== v;
       // (a car that has stopped for good, the player close: he bolts)
-      if (!out && v.speed < 0.6 && dist(v.x, v.z, pl.x, pl.z) < 12) ev.stopT += dt; else ev.stopT = 0;
+      const chased = g.trafficStop && g.trafficStop.s && g.trafficStop.s.car === v;
+      if (!out && !chased && v.speed < 0.6 && dist(v.x, v.z, pl.x, pl.z) < 12) ev.stopT += dt; else ev.stopT = 0;
       if (!out && ev.stopT > 3 && v.driver === th) {
         v.driver = null; th.inVehicle = null;
         const dp = v.doorPoint(1);
@@ -272,6 +275,12 @@ export class Encounters {
         v.openDoor(1, true, 0.8); v.ai = null;
         th.state = 'flee'; th.threat = { x: pl.x, z: pl.z }; th.timer = 12;
         th.sync();
+      }
+      if (ev.copT > 0 && (ev.copT -= dt) <= 0 && g.police.wanted === 0 && !out && g.trafficStop) g.trafficStop.chase(v);
+      if (out && g.trafficStop && g.trafficStop.s && g.trafficStop.s.car === v) {
+        // (the police have him: the car stays with them)
+        this.end();
+        return;
       }
       if (out || ev.stopT > 3) {
         th.persistent = false; th.criminal = true;
@@ -341,7 +350,7 @@ export class Encounters {
     if (!ev) return;
     if (ev.kind === 'car') {
       const th = ev.thief, o = ev.owner;
-      if (th && !th.removed) {
+      if (th && !th.removed && !th.stopRunner) {
         if (th.brain === carThiefBrain) th.brain = null;
         th.persistent = false; th.ev = null;
         if (!th.dead && !th.inVehicle) { th.state = 'flee'; th.threat = { x: th.x + 1, z: th.z }; th.timer = 6; }
