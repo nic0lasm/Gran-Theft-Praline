@@ -24,6 +24,7 @@ import { StreetRace } from './systems/streetRace.js';
 import { CashTransit } from './systems/cashTransit.js';
 import { Petanque } from './systems/petanque.js';
 import { Skaters } from './systems/skaters.js';
+import { CrimeScenes } from './systems/crimeScene.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -195,6 +196,7 @@ export class Game {
     this.cashTransit = new CashTransit(this);
     this.petanque = new Petanque(this);
     this.skaters = new Skaters(this);
+    this.crimeScenes = new CrimeScenes(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -471,6 +473,7 @@ export class Game {
         this.cashTransit.reset();
         this.petanque.reset();
         this.skaters.reset();
+        this.crimeScenes.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -777,6 +780,7 @@ export class Game {
       this.cashTransit.update(dt);
       this.petanque.update(dt);
       this.skaters.update(dt);
+      this.crimeScenes.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);
