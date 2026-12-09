@@ -8,13 +8,14 @@
 
 import * as THREE from 'three';
 import { GROUND_FX } from '../world/groundDetail.js';
-import { rand, dist } from '../util.js';
+import { rand, dist, clamp } from '../util.js';
+import { T } from '../world/grid.js';
 
 const CELL = 16;
 const HEAD_Y = 5.8; // centre of a post lantern's glass (bellecour.js lampGeometries)
 const R_POST = 0.42, R_WALL = 0.26;
 const N_DEAD = 8; // must match uDead[8] in the ground shader
-const _m = new THREE.Matrix4(), _v = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _ax = new THREE.Vector3();
 
 export class LampShots {
   constructor(game) {
@@ -26,6 +27,94 @@ export class LampShots {
     this.deadT = 0;
     this.darkT = 0;
     this.dark = 0;
+    this.bent = [];
+  }
+
+  // Cars into lamp posts: above ~30 km/h the post folds over, the lantern
+  // bursts and the car takes the blow and carries on, slowed.
+  carHits() {
+    const g = this.game, fast = g.peds.fast;
+    if (!fast || !fast.length) return;
+    for (let i = 0; i < fast.length; i++) {
+      const v = fast[i];
+      if (v.isBoat || v.def.bike || v.dead) continue;
+      const sp = v.speed;
+      if (sp < 8.5) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      const lead = sp * 0.05 + 0.4, hl = v.halfL + 0.2, hw = v.halfW + 0.2;
+      this.ensure();
+      const r = hl + lead + 1;
+      const x0 = Math.floor((v.x - r) / CELL), x1 = Math.floor((v.x + r) / CELL);
+      const z0 = Math.floor((v.z - r) / CELL), z1 = Math.floor((v.z + r) / CELL);
+      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+        const c = this.cells.get(this.key(cx, cz));
+        if (!c) continue;
+        for (let j = 0; j < c.length; j++) {
+          const l = c[j];
+          if (!l.pm || l.wall || l.bend) continue;
+          const dx = l.x - v.x, dz = l.z - v.z;
+          const along = dx * fx + dz * fz, lat = dx * fz - dz * fx;
+          if (along < 0 || along > hl + lead || Math.abs(lat) > hw) continue;
+          this.knock(l, v, fx, fz, lat);
+        }
+      }
+    }
+  }
+
+  knock(l, v, fx, fz, lat) {
+    const g = this.game, sp = v.speed, grid = g.grid;
+    // Over it goes, the way the car was going (and a little aside).
+    const side = lat >= 0 ? -1 : 1;
+    let ax = fx + fz * side * 0.35, az = fz - fx * side * 0.35;
+    const n = Math.hypot(ax, az); ax /= n; az /= n;
+    l.bend = { a: 0, w: Math.min(3.5, sp * 0.18), ax, az, to: rand.range(1.4, 1.5), done: false };
+    this.bent.push(l);
+    if (!l.pmOrig) { l.pm.getMatrixAt(l.hi, _m); l.pmOrig = _m.clone(); }
+    if (l.cell0 !== undefined) {
+      grid.set(grid.ix(l.x), grid.iz(l.z), l.cell0);
+      if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(l.x, l.z);
+    }
+    this.shot(l, null, _v.set(ax, 0, az).clone(), null);
+    // The car: a dent in the nose, and slowed hard.
+    v.dent(l.x, l.z, Math.min(16, 6 + sp * 0.45), true);
+    const k = clamp(1 - 4.5 / sp, 0.45, 0.8);
+    const m = v.def.bus ? 11000 : v.def.van ? 2200 : 1400;
+    if (!(v.dyn && g.bodies && g.bodies.dyn && g.bodies.dyn.push(v, -v.vx * (1 - k) * m, 0, -v.vz * (1 - k) * m, v.x + fx * v.halfL * 0.8, 0.5, v.z + fz * v.halfL * 0.8))) { v.vx *= k; v.vz *= k; }
+    v.lastHitBy = v.driver === 'player' ? 'player' : v.lastHitBy;
+    const E = g.effects;
+    if (E.metalSparks) E.metalSparks(_v.set(l.x, 0.6, l.z), _ax.set(-fx, 0.3, -fz), 14);
+    const dp = dist(l.x, l.z, g.player.x, g.player.z);
+    if (dp < 80) {
+      const q = 1 - dp / 80;
+      g.audio.noiseBurst(0.3, 700, 0.5 * q);
+      g.audio.tone(210, 0.6, 0.08 * q, 'triangle', 0, -60);
+      g.audio.tone(330, 0.4, 0.05 * q, 'triangle', 0.02, -80);
+    }
+    if (v === g.player.vehicle) g.cam.shake = Math.max(g.cam.shake || 0, 0.35);
+    g.events.emit('lampDown', l);
+  }
+
+  // Posts falling: about their foot, faster as they go, a bounce on the
+  // road at the end.
+  fall(dt) {
+    for (let i = 0; i < this.bent.length; i++) {
+      const l = this.bent[i], b = l.bend;
+      if (!b || b.done) continue;
+      b.w += (2 + Math.sin(b.a) * 9) * dt;
+      b.a += b.w * dt;
+      if (b.a >= b.to) {
+        b.a = b.to;
+        if (b.w > 1.2) {
+          b.w *= -0.25;
+          const g = this.game, dp = dist(l.x, l.z, g.player.x, g.player.z);
+          if (dp < 70) g.audio.tone(160, 0.35, 0.07 * (1 - dp / 70), 'triangle', 0, -50);
+        } else b.done = true;
+      }
+      _ax.set(b.az, 0, -b.ax);
+      _m.makeRotationAxis(_ax, b.a).setPosition(l.x, 0, l.z);
+      l.pm.setMatrixAt(l.hi, _m);
+      l.pm.instanceMatrix.needsUpdate = true;
+    }
   }
 
   index() {
@@ -154,6 +243,15 @@ export class LampShots {
 
   restore(l) {
     l.out = false;
+    if (l.bend) {
+      l.bend = null;
+      if (l.pmOrig) { l.pm.setMatrixAt(l.hi, l.pmOrig); l.pm.instanceMatrix.needsUpdate = true; }
+      const g = this.game, grid = g.grid;
+      grid.set(grid.ix(l.x), grid.iz(l.z), T.OBST);
+      if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(l.x, l.z);
+      const i = this.bent.indexOf(l);
+      if (i >= 0) this.bent.splice(i, 1);
+    }
     if (l.hm && l.hmOrig) { l.hm.setMatrixAt(l.hi, l.hmOrig); l.hm.instanceMatrix.needsUpdate = true; }
     this.halo(l, true);
   }
@@ -174,6 +272,8 @@ export class LampShots {
 
   update(dt) {
     const g = this.game;
+    if (!g.interior) this.carHits();
+    if (this.bent.length) this.fall(dt);
     if (!this.out.length) {
       if (this.deadOn) this.clearDead();
       this.dark = 0;
