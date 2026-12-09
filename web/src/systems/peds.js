@@ -114,7 +114,7 @@ export class Ped {
     r.rotation.order = 'YXZ';
     if (this.rag || this.getup) return; // the ragdoll (or getting up) places the body
     leanPose(r, this.vh ?? this.heading, this.lean);
-    r.position.set(this.x, 0, this.z);
+    r.position.set(this.x, this.metroY || 0, this.z);
   }
 
   remove() {
@@ -446,6 +446,12 @@ export class Ped {
     }
     if (this.h.carryHidden) this.h.hideCarry(false);
     const g = this.game;
+    // Pulled out of the metro stairs by something else (a blast, a fright):
+    // gone down below, or back on the pavement.
+    if (this.metroY && this.state !== 'metroDown' && this.state !== 'metroUp') {
+      if (this.metroY < -0.8 && !this.dead) { this.remove(); return; }
+      this.metroY = 0;
+    }
     // Running for their life (not just hurrying off): a shopping bag is let go.
     if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
     if (this.cup && (this.state === 'flee' || this.state === 'dodge' || this.fly || this.dead || this.inVehicle) && this.lastSt !== this.state) this.dropCup();
@@ -839,6 +845,17 @@ export class Ped {
     m0.visible = false;
   }
 
+  // Off down the nearest metro entrance (world.metroWells): a lane of the
+  // stairs or an escalator.
+  goMetro(p) {
+    const ln = p.lanes.length ? p.lanes[Math.floor(rand() * p.lanes.length)] : null;
+    const esc = !!(ln && ln.esc);
+    const x = ln ? (ln.x0 + ln.x1) / 2 + rand.range(-0.15, 0.15) : (p.x0 + p.x1) / 2;
+    this.releaseActivity();
+    this.well = { p, x, esc, end: Math.max(7.5, 0.7 + 7.36) + 2.5 };
+    this.state = 'toMetro'; this.timer = 25;
+  }
+
   // Drunk on the way home: the course wanders, the pace comes and goes, a
   // stumble now and then (sometimes all the way down), a song or a hiccup.
   // True when this frame is taken (down on the ground).
@@ -1229,6 +1246,9 @@ export class Ped {
         this.doorCd = (this.doorCd ?? rand.range(5, 15)) - dt;
         if (this.doorCd <= 0 && !this.jogger && !this.persistent && !this.leader && !(this.followers && this.followers.length)) {
           this.doorCd = rand.range(6, 14);
+          // (a metro entrance close by: down the stairs)
+          const mw = rand() < 0.4 ? g.peds.metroNear(this.x, this.z, 22) : null;
+          if (mw) { this.goMetro(mw); break; }
           if (rand() < 0.25) {
             const pl = g.player;
             let best = null, bd = 7;
@@ -1242,6 +1262,40 @@ export class Ped {
         // Avoid the player a little.
         const dp = dist(this.x, this.z, g.player.x, g.player.z);
         if (dp < 1.2 && !g.player.vehicle) this.heading = Math.atan2(this.x - g.player.x, this.z - g.player.z);
+        break;
+      }
+      case 'toMetro': {
+        // To the top of the stairs.
+        const W = this.well, T0 = W.p.at(W.x, -0.7);
+        this.speed = this.walkSpeed || 1.3;
+        const d = dist(this.x, this.z, T0.x, T0.z);
+        this.heading = dampAngle(this.heading, Math.atan2(T0.x - this.x, T0.z - this.z), 6, dt);
+        if (d < 0.45) { this.state = 'metroDown'; this.metroZ = -0.7; break; }
+        if (this.timer <= 0) { this.well = null; this.state = 'wander'; this.timer = 3; break; }
+        // (the last steps straight in: the well's own cells are blocked)
+        if (d < 3) { const k = Math.min(1, (this.speed * dt) / d); this.x += (T0.x - this.x) * k; this.z += (T0.z - this.z) * k; this.moved = true; }
+        else if (!this.move(dt, false)) this.heading = this.steerFree(this.heading, false);
+        break;
+      }
+      case 'metroDown': case 'metroUp': {
+        // On the stairs (walking) or the escalator (standing, carried).
+        const W = this.well, up = this.state === 'metroUp';
+        const sp = W.esc ? 0.55 : (this.walkSpeed || 1.3) * 0.7;
+        this.metroZ += (up ? -sp : sp) * dt;
+        const at = W.p.at(W.x, this.metroZ);
+        this.x = at.x; this.z = at.z;
+        this.heading = this.vh = W.p.r + (up ? Math.PI : 0);
+        const zz = W.esc ? (this.metroZ - 0.7) / 7.36 : this.metroZ / 7.5;
+        this.metroY = -4.25 * Math.max(0, Math.min(1, zz));
+        this.speed = W.esc ? 0 : sp;
+        this.moved = !W.esc;
+        this.anim = W.esc ? 'idle' : 'walk';
+        if (!up && this.metroZ > W.end) { this.remove(); return; }
+        if (up && this.metroZ < -0.7) {
+          this.metroY = 0; this.well = null;
+          this.state = 'wander'; this.timer = rand.range(3, 8);
+          this.heading += rand.range(-0.6, 0.6);
+        }
         break;
       }
       case 'enter': {
@@ -2153,6 +2207,42 @@ export class PedSystem {
     return best;
   }
 
+  // The nearest metro entrance whose top is within r (null if none).
+  metroNear(x, z, r) {
+    const ws = this.game.world.metroWells;
+    if (!ws || !ws.length) return null;
+    let best = null, bd = r;
+    for (let i = 0; i < ws.length; i++) {
+      const p = ws[i], t = p.at((p.x0 + p.x1) / 2, -0.7), d = Math.abs(t.x - x) + Math.abs(t.z - z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  // People coming up out of the metro, now and then, near the player.
+  metroOut(dt) {
+    const g = this.game, pl = g.player;
+    if ((this.metroT = (this.metroT ?? 4) - dt) > 0) return;
+    this.metroT = rand.range(5, 11) * (1 + g.sky.night * 1.5);
+    if (g.interior || (g.sky.time > 1 && g.sky.time < 5.5)) return;
+    const p = this.metroNear(pl.x, pl.z, 80);
+    if (!p || this.alive > (this.lastTarget || 90)) return;
+    const n = rand() < 0.3 ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const ln = p.lanes.length ? p.lanes[Math.floor(rand() * p.lanes.length)] : null;
+      const esc = !!(ln && ln.esc);
+      const x = ln ? (ln.x0 + ln.x1) / 2 + rand.range(-0.15, 0.15) : (p.x0 + p.x1) / 2;
+      const z0 = 8.6 + k * 1.1, at = p.at(x, z0);
+      const q = this.spawnCiv(at.x, at.z);
+      if (!q) return;
+      q.x = at.x; q.z = at.z;
+      q.well = { p, x, esc, end: 10 };
+      q.metroZ = z0; q.metroY = -4.25;
+      q.state = 'metroUp'; q.timer = 30;
+      q.heading = q.vh = p.r + Math.PI;
+    }
+  }
+
   // An armed man (gun out) right in front of the player, within reach.
   grabGunTarget(pl) {
     const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
@@ -2322,6 +2412,7 @@ export class PedSystem {
     disposeSome();
     this.maskLook(dt);
     this.bloodLook(dt);
+    this.metroOut(dt);
     for (let i = this.dropped.length - 1; i >= 0; i--) {
       const d = this.dropped[i];
       if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }
