@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
-const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3();
+const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
 import { buildCar, CAR_MAT, crumple } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
@@ -147,6 +147,7 @@ export class Vehicle {
     this.seats = m.seats || (d.bike ? [{ x: 0, y: 0.9, z: -0.22 }, { x: 0, y: 0.95, z: -0.66 }] : null);
     this.wipers = m.wipers || [];
     this.steerWheel = m.steerWheel || null;
+    this.leverAt = m.leverAt || null;
     this.lamps = m.lamps || null;
     this.glassMesh = m.glassMesh || null;
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
@@ -743,33 +744,78 @@ export class Vehicle {
     if (this.def.bike && !h.helmetOn && h.setHelmet) h.setHelmet(true, this.def.police ? 0xf2f2f0 : Math.random() < 0.35 ? this.paint : Math.random() < 0.6 ? 0x111214 : 0xe8e8e6);
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
     // (only where it shows: the realistic body near the camera)
-    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && !(h.gestT > 0) && !h.drivePhone && h.driveAim == null && !this.dead) this.gripWheel(h);
+    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && !(h.gestT > 0) && !h.drivePhone && h.driveAim == null && !this.dead) this.gripWheel(h, dt || 1 / 30);
   }
 
   // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and
   // forearm to the grip 0.3 of the rig), carried round as it turns up to
   // about a quarter turn, then sliding on the rim.
-  gripWheel(h) {
+  gripWheel(h, dt = 1 / 30) {
     const w = this.steerWheel, pv = w.parent;
     _gm.identity();
     for (let o = h.hips; o && o !== this.chassis; o = o.parent) { o.updateMatrix(); _gm.premultiply(o.matrix); }
     _gi.copy(_gm).invert(); // chassis → hips
     pv.updateMatrix();
-    const th = clamp(w.rotation.z, -1.1, 1.1), R = 0.165, L1 = 0.28, L2 = 0.3;
+    const tw = w.rotation.z, R = 0.165, L1 = 0.28, L2 = 0.3;
+    // Push-pull steering: each hand holds a point of the rim and is carried
+    // round with it; past about 60° it lets go and takes the rim again
+    // further back (one hand at a time, the other holding on), and with the
+    // wheel back near straight the hands return to ten to two. H.a: the rim
+    // point each hand holds (wheel frame), H.t: time left re-gripping.
+    let H = h.hoh;
+    if (!H) H = h.hoh = { a: [0.55, Math.PI - 0.55], t: [0, 0], from: [0, 0], wheel: null, gear: 0, shiftT: 0, shiftCd: 0 };
+    if (H.wheel !== this) { H.wheel = this; H.a[0] = 0.55 - tw; H.a[1] = Math.PI - 0.55 - tw; H.t[0] = H.t[1] = 0; H.gear = 0; H.shiftT = 0; }
+    // A gear change: the right hand drops to the lever and back (the engine's
+    // own gearbox on the simulated cars; by speed for the others).
+    let gear = this.dyn && this.dyn.gear != null ? this.dyn.gear : 0;
+    if (!this.dyn) {
+      const sp = this.forwardSpeed;
+      gear = sp < -0.5 ? -1 : sp < 0.5 ? H.gear || 1 : sp < 5.5 ? 1 : sp < 10 ? 2 : sp < 15 ? 3 : sp < 21 ? 4 : 5;
+    }
+    H.shiftCd -= dt;
+    if (gear !== H.gear) {
+      if (H.gear !== 0 && gear !== 0 && this.leverAt && H.shiftCd <= 0 && Math.abs(tw) < 1.2) { H.shiftT = 0.5; H.shiftCd = 1.1; }
+      H.gear = gear;
+    }
+    const shiftK = H.shiftT > 0 ? (H.shiftT -= dt, H.shiftT > 0.36 ? (0.5 - H.shiftT) / 0.14 : H.shiftT < 0.15 ? Math.max(0, H.shiftT) / 0.15 : 1) : 0;
+    const LIM = 1.05, REL = 0.24;
+    for (let i = 0; i < 2; i++) {
+      const base = i === 0 ? 0.55 : Math.PI - 0.55, disp = H.a[i] + tw - base, o = 1 - i;
+      if (H.t[i] > 0) H.t[i] -= dt;
+      else if (Math.abs(disp) > LIM && !(H.t[o] > 0) && shiftK === 0) {
+        H.from[i] = H.a[i] + tw; H.a[i] = base - Math.sign(disp) * 0.45 - tw; H.t[i] = REL;
+      } else if (Math.abs(disp) > LIM + 0.2) H.a[i] = base + Math.sign(disp) * (LIM + 0.2) - tw; // (sliding on the rim)
+      else if (Math.abs(tw) < 0.25 && Math.abs(disp) > 0.4 && !(H.t[o] > 0)) {
+        H.from[i] = H.a[i] + tw; H.a[i] = base - tw; H.t[i] = REL;
+      }
+    }
     // (world points too, for the realistic avatar's own arms: avatar.js hands())
     pv.updateWorldMatrix(true, false);
     const grip = h.grip || (h.gripPts = h.gripPts || [new THREE.Vector3(), new THREE.Vector3()]);
     h.grip = grip;
     let gi = 0;
     for (const [arm, elbow] of [[h.armL, h.elbowL], [h.armR, h.elbowR]]) {
-      const sgn = Math.sign(arm.position.x) || 1;
-      const phi = (sgn > 0 ? 0.55 : Math.PI - 0.55) + th;
+      const sgn = Math.sign(arm.position.x) || 1, i = sgn > 0 ? 0 : 1;
+      let phi = H.a[i] + tw, lift = 0;
+      if (H.t[i] > 0) {
+        const k = 1 - H.t[i] / REL, e = k * k * (3 - 2 * k);
+        phi = H.from[i] + (phi - H.from[i]) * e;
+        lift = Math.sin(Math.PI * k) * 0.07;
+      }
       // (the wrist short of the rim towards the shoulder: the palm on it)
       const gp = grip[gi++].set(R * Math.cos(phi), R * Math.sin(phi), -0.03).applyMatrix4(pv.matrixWorld);
       arm.updateWorldMatrix(true, false);
       _gs.setFromMatrixPosition(arm.matrixWorld);
-      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075);
-      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      gp.addScaledVector(_gs.sub(gp).normalize(), 0.075 + lift);
+      _gv.set(R * Math.cos(phi), R * Math.sin(phi), -0.025 - lift).applyMatrix4(pv.matrix).applyMatrix4(_gi);
+      if (i === 1 && shiftK > 0) {
+        // (the knob, palm on top of it)
+        const L = this.leverAt, e = shiftK * shiftK * (3 - 2 * shiftK);
+        _gs.set(L.x, L.y + 0.04, L.z);
+        _gl.copy(_gs).applyMatrix4(this.chassis.matrixWorld);
+        gp.lerp(_gl, e);
+        _gv.lerp(_gs.applyMatrix4(_gi), e);
+      }
       const dx = _gv.x - arm.position.x, dy = _gv.y - arm.position.y, dz = _gv.z - arm.position.z;
       const D = clamp(Math.hypot(dx, dy, dz), 0.12, L1 + L2 - 0.002);
       const bend = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1));

@@ -909,6 +909,14 @@ export class Humanoid {
         this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
         this.head.rotation.x = -0.05 * rv;
       }
+      if (this.braceK > 0.01) {
+        // Bracing for a crash: pressed back into the seat, head against the
+        // rest, chin tucked, the face turned a little away.
+        const b = this.braceK;
+        this.torso.rotation.x += (0.08 - this.torso.rotation.x) * b;
+        this.head.rotation.y *= 1 - b; this.head.rotation.y -= 0.3 * b;
+        this.head.rotation.x = 0.12 * b;
+      }
       if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
       else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
       if (this.gestT > 0) {

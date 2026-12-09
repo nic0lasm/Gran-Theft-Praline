@@ -1059,6 +1059,36 @@ export class Player {
     }
   }
 
+  // About to hit something hard: the driver braces, arms locked on the
+  // wheel, pressed back in the seat, chin down (h.braceK for the 'drive'
+  // pose). A wall or a car within ~0.6 s at the speed he is going.
+  braceCheck(v, dt) {
+    const h = this.h, sp = v.forwardSpeed;
+    let want = 0;
+    if (!v.def.bike && !v.isBoat && sp > 9) {
+      this.braceScan = (this.braceScan || 0) - dt;
+      if (this.braceScan <= 0) {
+        this.braceScan = 0.08;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), reach = v.halfL + sp * 0.6;
+        let hit = this.game.grid.rayDistance(v.x, v.z, fx, fz, reach, 0.5) < reach - 0.3;
+        if (!hit) {
+          const list = this.game.vehicles;
+          for (let i = 0; i < list.length && !hit; i++) {
+            const o = list[i];
+            if (o === v || o.isBoat || Math.abs(o.x - v.x) > reach + 4 || Math.abs(o.z - v.z) > reach + 4) continue;
+            const dx = o.x - v.x, dz = o.z - v.z, al = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+            // (closing on it: its speed along our way well under ours)
+            const ov = (o.vx || 0) * fx + (o.vz || 0) * fz;
+            if (al > 0 && al < reach + o.halfL && lat < v.halfW + o.halfW * 0.8 && (al - v.halfL - o.halfL) / Math.max(0.5, sp - ov) < 0.6) hit = true;
+          }
+        }
+        this.braceHit = hit;
+      }
+      want = this.braceHit ? 1 : 0;
+    } else this.braceHit = false;
+    h.braceK = (h.braceK || 0) + (want - (h.braceK || 0)) * Math.min(1, dt * (want ? 14 : 3));
+  }
+
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
@@ -1068,6 +1098,7 @@ export class Player {
     this.showT = v.smoking ? (this.showT || 0) + dt : Math.max(0, (this.showT || 0) - dt * 2);
     if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
+    this.braceCheck(v, dt);
     if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.
