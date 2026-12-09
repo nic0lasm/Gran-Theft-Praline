@@ -23,7 +23,7 @@ function splashSide(v, fx, fz, x, z) {
   return lat > 0 ? 1 : -1;
 }
 
-export const CALM = new Set(['grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -1172,6 +1172,17 @@ export class Ped {
       case 'flee': {
         this.speed = 5.2;
         this.anim = 'run';
+        // A building's door near by, not towards the danger: in they run.
+        if (this.callAfter == null && !this.persistent && !this.brain && !this.cop && !this.leader && !this.partner && this.threat &&
+          (this.refugeCd = (this.refugeCd ?? rand.range(0.2, 0.8)) - dt) <= 0) {
+          this.refugeCd = 0.6;
+          const d = rand() < 0.4 ? g.peds.refugeDoor(this) : null;
+          if (d) {
+            this.state = 'refuge'; this.door = d; this.timer = 8; this.refugeFrom = { x: this.threat.x, z: this.threat.z };
+            if (g.speech && rand() < 0.5) g.speech.say(this, 'refuge', { cd: 4 });
+            break;
+          }
+        }
         const away = Math.atan2(this.x - this.threat.x, this.z - this.threat.z);
         this.heading = dampAngle(this.heading, this.steerFree(away, true, 2), 8, dt);
         if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + Math.PI / 2, true);
@@ -1183,6 +1194,27 @@ export class Ped {
           break;
         }
         if (this.timer <= 0) { this.state = 'wander'; this.timer = 4; }
+        break;
+      }
+      case 'refuge': {
+        // Running for the door; through it, and gone until it calms down
+        // (PedSystem.hidden brings them back out).
+        const d = this.door;
+        this.speed = 5; this.anim = 'run';
+        const tx = d.x + d.nx * 0.15, tz = d.z + d.nz * 0.15, dd = dist(this.x, this.z, tx, tz);
+        if (dd < 0.5) { g.peds.hideIn(this, d); return; }
+        if (this.timer <= 0) { this.state = 'flee'; this.timer = rand.range(4, 7); this.door = null; break; }
+        this.heading = dampAngle(this.heading, this.steerFree(Math.atan2(tx - this.x, tz - this.z), true, 1.2), 10, dt);
+        if (!this.move(dt, true)) this.heading = this.steerFree(this.heading + 0.8, true);
+        break;
+      }
+      case 'peek': {
+        // Back out once it is over: a look round from the doorway first.
+        this.speed = 0; this.anim = this.replyT > 0 ? 'talk' : 'idle';
+        if (this.replyT > 0) this.replyT -= dt;
+        const f = this.faceP;
+        if (f) this.heading = dampAngle(this.heading, Math.atan2(f.x - this.x, f.z - this.z), 3, dt);
+        if (this.timer <= 0) { this.state = 'wander'; this.faceP = null; this.timer = rand.range(2, 5); this.doorCd = 30; }
         break;
       }
       case 'duck': {
@@ -1521,6 +1553,7 @@ export class PedSystem {
     this.callers = []; // witnesses phoning the police
     this.list = [];
     this.dropped = []; // bags let go in a panic, on the ground a while
+    this.hidden = []; // people who ran indoors from danger (unhide)
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
   }
@@ -1649,6 +1682,57 @@ export class PedSystem {
       this.nearDoors = all.filter((d) => Math.abs(d.x - px) < 45 && Math.abs(d.z - pz) < 45);
     }
     return this.nearDoors;
+  }
+
+  // A door to hide behind for someone fleeing: the nearest within 14 m that
+  // is not towards the danger, with nothing built in the way.
+  refugeDoor(p) {
+    const g = this.game, pl = g.player, T = p.threat;
+    if (g.interior || this.hidden.length >= 14) return null;
+    const doors = this.doorsNear(pl.x, pl.z), dp = dist(p.x, p.z, T.x, T.z);
+    let best = null, bd = 14;
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      const dd = dist(p.x, p.z, d.x, d.z);
+      if (dd >= bd) continue;
+      const dt = dist(d.x, d.z, T.x, T.z);
+      if (dt < 6 || dt < dp - 2.5) continue;
+      if (!g.grid.lineOfSight(p.x, p.z, d.x + d.nx * 0.5, d.z + d.nz * 0.5)) continue;
+      bd = dd; best = d;
+    }
+    return best;
+  }
+
+  // Through the door: kept aside (looks and where the danger was) to come
+  // back out of the same door a while after it calms down.
+  hideIn(p, d) {
+    const g = this.game, F = p.refugeFrom || p.threat || { x: p.x, z: p.z };
+    this.hidden.push({ d, outfit: p.outfit, fx: F.x, fz: F.z, back: g.time + rand.range(18, 45) });
+    g.stats.hid = (g.stats.hid || 0) + 1;
+    p.remove();
+  }
+
+  // Those who hid come back out when the shooting has stopped and the
+  // police are not after the player near by (one at a time per door).
+  unhide() {
+    const g = this.game, pl = g.player, H = this.hidden;
+    const quiet = g.weapons.lastShotT === undefined || g.time - g.weapons.lastShotT > 12;
+    for (let i = H.length - 1; i >= 0; i--) {
+      const o = H[i], d = o.d, dp = dist(d.x, d.z, pl.x, pl.z);
+      // (far from the player: forgotten, the crowd fills itself)
+      if (dp > 110 || g.time > o.back + 240) { H.splice(i, 1); continue; }
+      if (g.time < o.back) continue;
+      if (!quiet || (g.police.wanted > 0 && dp < 45) || dp < 4) { o.back = g.time + rand.range(6, 12); continue; }
+      let busy = false;
+      for (let j = 0; j < this.list.length && !busy; j++) { const q = this.list[j]; busy = !q.dead && Math.abs(q.x - d.x) < 1.2 && Math.abs(q.z - d.z) < 1.2; }
+      if (busy) { o.back = g.time + 2; continue; }
+      H.splice(i, 1);
+      const p = this.spawnCiv(d.x + d.nx * 0.4, d.z + d.nz * 0.4, { outfit: o.outfit });
+      p.heading = p.vh = Math.atan2(d.nx, d.nz);
+      p.state = 'peek'; p.timer = rand.range(3, 6); p.faceP = { x: o.fx, z: o.fz }; p.fromDoor = true; p.doorCd = 30;
+      if (g.speech && rand() < 0.6) { g.speech.say(p, 'peekOut', { cd: 3 }); p.replyT = 1.2; }
+      return; // (one a round)
+    }
   }
 
   // Wet roads: a car going fast close along the kerb throws a sheet of
@@ -2153,6 +2237,7 @@ export class PedSystem {
     fast.length = 0;
     for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
+    if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
