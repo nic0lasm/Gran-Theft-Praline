@@ -24,6 +24,7 @@ export const LINES = {
   stopGiveUp: ['D’accord, d’accord ! Je me rends…', 'C’est bon, c’est bon… Lâchez-moi.', 'Aïe ! Doucement !'],
   stopGotYou: ['C’est fini, on ne bouge plus !', 'Les mains dans le dos !', 'Ne bougez plus ! Vous êtes en état d’arrestation.'],
   stopFlee: ['Hé ! Arrêtez-vous !', 'Police ! Arrêtez-vous !', 'Il se sauve ! Halte !'],
+  medicDone: ['Voilà, c’est pansé. Doucement, maintenant.', 'Rien de cassé. Vous avez eu de la chance.', 'Ça va tenir. Et on évite de recommencer, d’accord ?'],
   binmenGo: ['C’est bon, on y va !', 'Allez, roule !', 'Suivant !'],
   binmenHey: ['Eh ! C’est notre camion !', 'Mais il est fou, lui ! Rends-nous la benne !', 'Arrête-toi ! Le camion !'],
   protestChant: ['Tous ensemble, tous ensemble, ouais !', 'Lyon, Lyon, solidarité !', 'On lâche rien, on lâche rien !', 'Ce n’est qu’un début, continuons le combat !', 'Des sous, il y en a, dans les poches du patronat !', 'Et on ira, jusqu’au retrait !'],

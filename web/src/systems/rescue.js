@@ -56,6 +56,20 @@ export class RescueService {
     this.unit = { v, body, phase: 'drive', t: 0, medics: v.crew.slice() };
   }
 
+  // The player phones the 15 for himself: an ambulance comes to where he
+  // is, the medics see to him there (and he is back on his feet).
+  callPlayer() {
+    const g = this.game, pl = g.player;
+    if (this.unit) return 'busy';
+    if (pl.health >= 95) return 'fine';
+    const v = spawnUnit(g, 'ambulance', 0xf4f4f4, pl, kerbOf(g, pl), () => ({ ...MEDIC, female: rand() < 0.4 }), 2);
+    if (!v) return null;
+    v.rescue = true;
+    for (const c of v.crew) c.medic = true;
+    this.unit = { v, body: pl, phase: 'drive', t: 0, medics: v.crew.slice(), forPlayer: true };
+    return 'coming';
+  }
+
   reroute(u, b) { return rerouteUnit(this.game, u.v, b); }
 
   // The road beside the body.
@@ -70,7 +84,8 @@ export class RescueService {
     if (u.phase === 'drive') {
       if (v.driver === 'player' || !v.ai) { this.why = 'stolen'; this.abandon(u); return; } // stolen
       let b = u.body;
-      if (b.removed || !(b.dead || b.wounded)) u.body = b = this.calls.find((p) => p !== b) || null;
+      if (b === pl && (pl.health <= 0 || g.interior)) { this.abandon(u); return; }
+      if (b !== pl && (b.removed || !(b.dead || b.wounded))) u.body = b = this.calls.find((p) => p !== b) || null;
       if (!b) { this.leave(u); return; }
       const d = dist(v.x, v.z, b.x, b.z);
       if ((v.ai.pathT || 0) <= 0) v.ai.target = this.kerb(b) || { x: b.x, z: b.z };
@@ -170,8 +185,26 @@ function medicBrain(p, dt) {
       }
       if (!j.spot) j.spot = { x: b.x, z: b.z + 0.8 * j.side };
     }
+    // (the player walks about: the spot follows him)
+    if (b === g.player && dist(j.spot.x, j.spot.z, b.x, b.z) > 1.6) { const a = Math.atan2(p.x - b.x, p.z - b.z); j.spot = { x: b.x + Math.sin(a) * 0.8, z: b.z + Math.cos(a) * 0.8 }; }
     const tx = j.spot.x, tz = j.spot.z;
-    if (walkTo(p, tx, tz, dt, 0.35, 2.6) || j.t > 30) { j.phase = 'care'; j.t = 0; j.dur = rand.range(7, 10); }
+    if (walkTo(p, tx, tz, dt, 0.35, 2.6) || j.t > 30) { j.phase = 'care'; j.t = 0; j.dur = b === g.player ? rand.range(5, 7) : rand.range(7, 10); }
+    return;
+  }
+  if (j.phase === 'care' && b === g.player) {
+    // On his feet: dressings, a look in his eyes, a pat on the arm.
+    if (dist(p.x, p.z, b.x, b.z) > 2.4 || g.player.vehicle) { j.phase = 'go'; j.spot = null; return; }
+    p.speed = 0; p.anim = j.t % 3 < 2 ? 'atm' : 'talk';
+    p.heading = dampAngle(p.heading, Math.atan2(b.x - p.x, b.z - p.z), 6, dt);
+    if (j.t < j.dur) return;
+    j.done = true; p.anim = 'idle';
+    const u = g.rescue.unit;
+    if (u && u.forPlayer && !u.healed) {
+      u.healed = true;
+      g.player.health = 100;
+      g.hud.toast('Le SAMU vous a soigné. « Et évitez les ennuis, hein. »');
+      if (g.speech) g.speech.say(p, 'medicDone', { force: true });
+    }
     return;
   }
   if (j.phase === 'care') {

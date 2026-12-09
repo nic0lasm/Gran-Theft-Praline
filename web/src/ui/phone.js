@@ -34,6 +34,7 @@ const CONTACTS = [
   { id: 'pizza', name: 'Pizza Gone', sub: 'Livrée en 30 secondes', initial: 'P', color: 'c-red' },
   { id: 'leo', name: 'Léo (coloc)', sub: 'Studio sous les toits', initial: 'L', color: 'c-teal' },
   { id: 'madame', name: 'Madame de Bellecour', sub: 'Appartement haussmannien', initial: 'M', color: 'c-purple' },
+  { id: 'samu', name: 'SAMU (15)', sub: 'Urgences médicales', initial: '15', color: 'c-red' },
   { id: 'police', name: 'Police secours (17)', sub: 'Urgences', initial: '17', color: 'c-blue' },
 ];
 
@@ -394,6 +395,15 @@ export class Phone {
         ]));
         const st = this.nearestShop((s) => s.def.id === 'haussmann');
         if (st) this.row('Itinéraire vers chez Madame', `${Math.round(dist(pl.x, pl.z, st.door.x, st.door.z))} m`, '➤', () => { this.route(st.door, 'Chez Madame de Bellecour'); this.close(); });
+        break;
+      }
+      case 'samu': {
+        if (g.interior) { say('SAMU, j’écoute… Vous êtes à l’intérieur ? Sortez dans la rue, l’équipe vous trouvera plus vite.'); break; }
+        const r = g.rescue.callPlayer();
+        if (r === 'busy') say('SAMU, j’écoute… Toutes nos équipes du secteur sont déjà sur une intervention. Rappelez dans quelques minutes.');
+        else if (r === 'fine') say('Vous avez l’air en pleine forme, monsieur. Ne bloquez pas la ligne, d’autres attendent. Clic.');
+        else if (r === 'coming') { say('SAMU, j’écoute. Restez où vous êtes, une ambulance arrive.'); g.hud.toast('Une ambulance est en route : restez sur place.'); }
+        else say('Nous n’arrivons pas à vous localiser. Rappelez.');
         break;
       }
       case 'police': {
