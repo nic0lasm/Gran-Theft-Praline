@@ -13,7 +13,8 @@ export const TICKET_MAT = new THREE.MeshStandardMaterial({ color: 0xf1ead2, roug
 const TICKET_GEO = new THREE.PlaneGeometry(0.09, 0.15).rotateX(-Math.PI / 2);
 export function ticketMesh() { return new THREE.Mesh(TICKET_GEO, TICKET_MAT); }
 const FINE = 35;
-const OUTFIT = { role: 'asvp', skin: 0xd9a585, hair: 0x2b1d14, top: 0x9db8d8, bottom: 0x1b2433, shoes: 0x111111, hat: 0x1e2a44, hairStyle: 'short', sleeves: 'long', jacket: 0x1e2a44, legs: 'pants', hood: false };
+// (a uniform with a cap: the security wardrobe)
+const OUTFIT = { role: 'guard', skin: 0xd9a585, hair: 0x2b1d14, top: 0x9db8d8, bottom: 0x1b2433, shoes: 0x111111, hat: 0x1e2a44, hairStyle: 'short', sleeves: 'long', jacket: 0x1e2a44, legs: 'pants', hood: false };
 
 function walkTo(p, x, z, dt, near, speed = 1.25) {
   const d = dist(p.x, p.z, x, z);

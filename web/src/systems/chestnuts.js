@@ -181,7 +181,7 @@ export class Chestnuts {
     if (!s) return false;
     const o = { ...randomOutfit(), handbag: null, shopping: null, bag: null };
     o.hat = rand.pick([0x2a2a2a, 0x5a2020, 0x3a4a5a, 0x4a3a28]); o.sleeves = 'long'; o.legs = 'pants';
-    o.jacket = rand.pick([0x2b2b2b, 0x3a3226, 0x26303c]);
+    o.jacket = rand.pick([0x2b2b2b, 0x3a3226, 0x26303c]); o.matchLook = true;
     const p = new Ped(g, s.vx, s.vz, { outfit: o, persistent: true, name: 'Marchand de marrons' });
     p.heading = p.vh = s.h; p.brain = sellerBrain;
     p.sell = { ...s, scared: false, fled: false, serving: null, giveT: 0, callT: 0 };

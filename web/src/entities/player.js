@@ -666,7 +666,7 @@ export class Player {
   startSit(s) {
     if (!s.b.seats) s.b.seats = s.b.slots ? s.b.slots.map(() => null) : [null, null];
     s.b.seats[s.slot] = this;
-    this.sit = s;
+    this.sit = s; this.sitT = 0;
     this.speed = 0; this.vx = this.vz = 0;
     this.x = s.x; this.z = s.z; this.heading = s.h;
   }
@@ -685,8 +685,11 @@ export class Player {
     if (input.hit('KeyE') || Math.hypot(ax.x, ax.y) > 0.3 || input.aiming() || this.rag || this.vehicle || s.b.closed || this.dead) { this.stopSit(); return; }
     this.x = s.x; this.z = s.z; this.speed = 0; this.vx = this.vz = 0;
     this.heading = dampAngle(this.heading, s.h, 10, dt);
-    // (a rest on a bench: the health comes back, up to three quarters)
-    if (this.health < 75 && this.sinceHurt > 2) this.health = Math.min(75, this.health + 2.5 * dt);
+    // (a rest on a bench: the health comes back, up to three quarters; to
+    // the full with a coffee brought to the terrace, systems/waiters.js)
+    this.sitT = (this.sitT || 0) + dt;
+    const cap = this.coffeeT > 0 ? 100 : 75;
+    if (this.health < cap && this.sinceHurt > 2) this.health = Math.min(cap, this.health + (this.coffeeT > 0 ? 4 : 2.5) * dt);
     if (!g.hud.helpLocked) g.hud.help('E : se lever');
     this.h.gun.visible = false;
     this.h.animate(dt, 0, 'sit');

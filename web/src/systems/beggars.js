@@ -120,6 +120,7 @@ export class Beggars {
     // (layers, dull colours, a beanie now and then)
     o.jacket = rand.pick([0x2f3a2c, 0x3b3226, 0x2a2d33, 0x4a3b2e]); o.legs = 'pants'; o.sleeves = 'long'; o.bottom = rand.pick([0x2b3340, 0x3a3a36, 0x45392c, 0x262a30]);
     if (rand() < 0.5) o.hat = rand.pick([0x2a2a2a, 0x5a2020, 0x3a4a5a]);
+    o.matchLook = true;
     const p = new Ped(g, s.x, s.z, { outfit: o, persistent: true, name: 'Sans-abri' });
     p.heading = p.vh = s.h; p.brain = beggarBrain;
     const grp = new THREE.Group();
