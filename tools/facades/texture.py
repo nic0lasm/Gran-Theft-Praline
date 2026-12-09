@@ -326,20 +326,26 @@ def main(bid, regs_min=0.3):
         t['wveg'] = np.zeros((h, w), np.float32)  # of those that see a tree (or sky) there
     atlas_lin = B.atlas.astype(np.float32) / 255
     gains = []
-    for i, r in enumerate(use):
-        t0 = time.time()
-        P = Pano(r['meta'], full=True)
+    def load(r):
+        # (the picture, its trees and its z-buffer: read ahead in a thread while the one before paints)
         q = np.array(r['reg']['q'])
-        full = P.full
-        veg = vegetation(P.full)
-        month = int(r['meta']['t'][5:7])
-        season = 1.0 if month in (12, 1, 2) else 0.5 if month in (3, 11) else 0.25
+        full = Pano(r['meta'], full=True).full
         C0 = np.array([q[0], q[2], q[1]])
         lo, hi = np.searchsorted(Xall[:, 0], [C0[0] - 60, C0[0] + 60])
         Xw = Xall[lo:hi]
+        return full, vegetation(full), zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q)
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(1)
+    ahead = pool.submit(load, use[0]) if use else None
+    for i, r in enumerate(use):
+        t0 = time.time()
+        full, veg, zb = ahead.result()
+        ahead = pool.submit(load, use[i + 1]) if i + 1 < len(use) else None
+        q = np.array(r['reg']['q'])
+        month = int(r['meta']['t'][5:7])
+        season = 1.0 if month in (12, 1, 2) else 0.5 if month in (3, 11) else 0.25
         # (pictures on foot paint the stone behind the photomesh's own wall: a looser depth test)
         ZTOL = 1.0 if r['meta'].get('walk') else 0.6
-        zb = zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q)
         refs, smp, per = [], [], []
         C = np.array([q[0], q[2], q[1]])
         for t in texels:
