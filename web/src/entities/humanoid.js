@@ -1034,6 +1034,18 @@ export class Humanoid {
       this.legL.rotation.z = -0.08; this.legR.rotation.z = 0.08;
       this.hips.rotation.x = 0.55; this.torso.rotation.x = 0.55; this.head.rotation.x = 0.55;
       al = ar = -0.7; el = er = -1.7; alz = 0.25; arz = -0.25;
+    } else if (state === 'surf') {
+      // Riding on a car's roof: feet apart, knees bent, arms out for
+      // balance, the body leaning into the pulls of the car.
+      const la = clamp((this.surfLat || 0) * 0.05, -0.35, 0.35), lo = clamp((this.surfLon || 0) * 0.04, -0.3, 0.3);
+      const sw = Math.sin(this.animClock * 2.3) * 0.05;
+      this.hips.position.y = 0.8;
+      this.hips.rotation.x = 0.2 - lo; this.hips.rotation.z = la + sw;
+      this.torso.rotation.x = 0.15 - lo * 0.5; this.torso.rotation.z = la * 0.6 - sw;
+      this.legL.rotation.x = this.legR.rotation.x = -0.55;
+      this.legL.rotation.z = 0.28; this.legR.rotation.z = -0.28;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 1.0;
+      al = -0.25 + sw; ar = -0.25 - sw; alz = 1.25 + la; arz = -1.25 + la; el = er = -0.25;
     } else if (state === 'crouch') {
       this.hips.position.y = 0.55;
       this.legL.rotation.x = this.legR.rotation.x = -1.3;

@@ -1476,8 +1476,12 @@ export class Player {
     if (this.punchT > 0) anim = this.stomp ? 'stomp' : w.swing === 'bat' ? 'swing' : w.swing === 'stab' ? 'stab' : 'punch';
     if (this.gestT > 0 && this.speed < 0.8 && anim !== 'aim' && anim !== 'guard' && this.punchT <= 0 && rl < 0) { anim = this.gest; this.h.gun.visible = false; }
     if (photo) { anim = photo.selfie ? 'selfie' : 'photo'; this.h.gun.visible = false; }
-    this.h.air = this.y > 0.03;
+    this.h.air = this.y > 0.03 && !(this.onCar && this.vy === 0);
     if (this.h.air && !aiming && this.punchT <= 0) anim = 'jump';
+    // (up on a car that moves: legs braced, arms out)
+    if (this.onCar && this.onCar.speed > 1.2 && (anim === 'walk' || anim === 'run' || anim === 'idle')) {
+      anim = 'surf'; this.h.surfLat = this.onCar.latG || 0; this.h.surfLon = this.onCar.lonG || 0;
+    }
     this.h.strafeYaw = inCover ? 0 : this.strafeYaw || 0;
     this.h.animate(dt, this.speed, anim, anim === 'reload' ? rl : this.punchT > 0 ? 1 - this.punchT / (this.punchDur || 0.3) : 0);
     this.gaze(dt, anim);
