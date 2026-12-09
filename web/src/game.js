@@ -22,6 +22,7 @@ import { Parking } from './systems/parking.js';
 import { PizzaDelivery } from './systems/pizza.js';
 import { StreetRace } from './systems/streetRace.js';
 import { CashTransit } from './systems/cashTransit.js';
+import { Petanque } from './systems/petanque.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -191,6 +192,7 @@ export class Game {
     this.pizza = new PizzaDelivery(this);
     this.streetRace = new StreetRace(this);
     this.cashTransit = new CashTransit(this);
+    this.petanque = new Petanque(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -465,6 +467,7 @@ export class Game {
         this.pizza.reset();
         this.streetRace.reset();
         this.cashTransit.reset();
+        this.petanque.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -769,6 +772,7 @@ export class Game {
       this.parking.update(dt);
       this.streetRace.update(dt);
       this.cashTransit.update(dt);
+      this.petanque.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);

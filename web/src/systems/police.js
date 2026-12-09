@@ -190,6 +190,7 @@ export class PoliceSystem {
     if (g.parking) g.parking.scare(x, z);
     if (g.pizza) g.pizza.scare(x, z);
     if (g.cashTransit) g.cashTransit.scare(x, z);
+    if (g.petanque) g.petanque.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';
