@@ -577,6 +577,8 @@ export class PoliceSystem {
   sees(o, heading, range, beam, beamRange) {
     const g = this.game, pl = g.player;
     const d = dist(o.x, o.z, pl.x, pl.z);
+    // (in the fog they see no farther than anyone else)
+    if (WEATHER.fog > 0 && !g.interior) range *= 1 - 0.6 * WEATHER.fog;
     if (d > range || !g.grid.lineOfSight(o.x, o.z, pl.x, pl.z)) return false;
     const loud = !!pl.vehicle || pl.speed > 5 || (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 2) || pl.punchT > 0;
     if (loud) return true;

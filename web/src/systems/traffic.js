@@ -8,6 +8,7 @@ import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
+import { WEATHER } from './weather.js';
 import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov'];
@@ -199,7 +200,8 @@ export class Driver {
       v.aiWheelie = v.wA > 0;
     }
     let desired;
-    let target = this.cruise, walled = false;
+    // (in the fog they drive slower)
+    let target = this.cruise * (this.mode === 'cruise' ? 1 - 0.3 * WEATHER.fog : 1), walled = false;
     // Hooted at from behind: a little quicker for a while, and maybe a
     // hoot back with a hand out of the window.
     if (this.hurryT > 0) { this.hurryT -= dt; target = this.cruise * 1.3; }

@@ -973,7 +973,8 @@ export class Vehicle {
       this.headMat.emissiveIntensity = (this.flashT * 7) % 2 < 1 ? 3 : 0.2 + night * 2.5;
       this.tailMat.emissiveIntensity = this.brakeLight ? 2.5 : 0.3 + night * 0.9;
     } else if (this.headMat) {
-      this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
+      // (dipped beams on in the fog, day or night)
+      this.headMat.emissiveIntensity = on ? 0.2 + Math.max(night, WEATHER.fog * 0.7) * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
     }
     if (this.indMats) {
@@ -984,7 +985,7 @@ export class Vehicle {
     }
     if (this.lamps) {
       const L = this.lamps, U = L.userData;
-      L.visible = U.beams.visible = on && night > 0.15 && !this.headBroken;
+      L.visible = U.beams.visible = on && (night > 0.15 || WEATHER.fog > 0.3) && !this.headBroken;
       // (one lamp left: its beam alone, the pool narrower on its side)
       const one = this.headOut.length > 1 && this.headOut[0] !== this.headOut[1] ? (this.headOut[0] ? 1 : 0) : -1;
       if (U.one !== one && U.beamSide) {

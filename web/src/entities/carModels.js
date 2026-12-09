@@ -1257,10 +1257,12 @@ export function batchLamps(headMat, tailMat, look) {
   tailMat.userData.batchGroup = 'lampTail-' + look; tailMat.userData.batchEmissive = true;
 }
 
-export function updateHeadlightFX(night, rain, overcast) {
+export function updateHeadlightFX(night, rain, overcast, fog = 0) {
   const fx = headlightFX();
-  fx.pool.opacity = night * 0.22;
-  fx.beam.uniforms.uOpacity.value = night * (0.035 + 0.12 * Math.max(rain, overcast * 0.4));
+  // (in the fog the beams show by day too, as shafts in the grey)
+  const k = Math.max(night, fog * 0.55);
+  fx.pool.opacity = k * 0.22;
+  fx.beam.uniforms.uOpacity.value = k * (0.035 + 0.12 * Math.max(rain, overcast * 0.4, fog * 1.6));
 }
 
 // Glass is see-through when looked at straight on and turns into a mirror

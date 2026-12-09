@@ -762,7 +762,7 @@ export class Game {
     this.radio.update();
     this.streetRadio.update(dt);
     this.weather.update(dt);
-    updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
+    updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast, this.interior ? 0 : this.weather.fog);
     this.updateHeadSpot();
     this.nightLights.update(dt);
     this.lampHalos.update(dt);
