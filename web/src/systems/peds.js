@@ -1691,6 +1691,31 @@ export class PedSystem {
     }
   }
 
+  // A siren going by: heads turn and follow it, a few stop to watch;
+  // those crossing in front of it hurry over.
+  sirenLook() {
+    const g = this.game, pl = g.player, S = g.traffic.sirens;
+    for (let i = 0; i < S.length; i++) {
+      const v = S[i];
+      if (v.speed < 3 || Math.abs(v.x - pl.x) > 70 || Math.abs(v.z - pl.z) > 70) continue;
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      for (let j = 0; j < this.list.length; j++) {
+        const p = this.list[j];
+        if (p.dead || p.inVehicle || p.cop || p.persistent || p.brain) continue;
+        const dx = p.x - v.x, dz = p.z - v.z;
+        if (Math.abs(dx) > 22 || Math.abs(dz) > 22) continue;
+        if (p.state === 'crossing') {
+          const along = dx * fx + dz * fz;
+          if (along > 0 && along < 25 && Math.abs(dx * fz - dz * fx) < 4) p.hurryT = g.time + 2;
+          continue;
+        }
+        if ((p.state !== 'wander' && p.state !== 'idle') || (p.sirenAt ?? -99) > g.time - 25 || dx * dx + dz * dz > 14 * 14) continue;
+        p.sirenAt = g.time;
+        if (rand() < 0.45) { p.state = 'watch'; p.timer = rand.range(1.8, 3.5); p.faceP = v; p.speed = 0; }
+      }
+    }
+  }
+
   // The player honks: people in front step aside and grumble, others turn.
   honk(v) {
     const sp = this.game.speech, ch = Math.sin(v.heading), cz = Math.cos(v.heading);
@@ -2128,6 +2153,7 @@ export class PedSystem {
     fast.length = 0;
     for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
+    if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       if (p.removed) { this.list.splice(i, 1); continue; }
