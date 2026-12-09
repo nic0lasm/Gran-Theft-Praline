@@ -14,6 +14,7 @@ import { PoliceSystem } from './systems/police.js';
 import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
 import { Pickpocket } from './systems/pickpocket.js';
+import { TrafficStop } from './systems/trafficStop.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
@@ -167,6 +168,7 @@ export class Game {
     this.news = new NewsHeli(this);
     this.buskers = new Buskers(this);
     this.pickpocket = new Pickpocket(this);
+    this.trafficStop = new TrafficStop(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -423,6 +425,7 @@ export class Game {
         this.news.reset();
         this.buskers.reset();
         this.pickpocket.reset();
+        this.trafficStop.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
@@ -712,6 +715,7 @@ export class Game {
       this.news.update(dt);
       this.buskers.update(dt);
       this.pickpocket.update(dt);
+      this.trafficStop.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);

@@ -449,6 +449,16 @@ export class Driver {
         break;
       }
     }
+    // Pulled over by a police car behind (a roadside check): right
+    // indicator, easing off towards the kerb, then stopped, hazards on.
+    if (this.pullOver && this.mode === 'cruise') {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      target = Math.min(target, this.pullOver.v);
+      this.pullOver.v = Math.max(0, this.pullOver.v - dt * 2.2);
+      if (v.speed > 2.5 && grid.rayDistance(v.x, v.z, -fz, fx, 4, 0.5) > 1.9) desired -= 0.3;
+      v.blink = -1;
+      if (v.speed < 0.4 && this.pullOver.v < 0.5) { this.mode = 'stop'; this.departT = 0; this.pulled = true; }
+    }
     // The player's car coming straight at us (the wrong way down the lane,
     // or cutting across): swerve away if there is room, stand on the brake,
     // lean on the horn and flash the headlights.
