@@ -1260,7 +1260,7 @@ function phoneMesh() {
 
 // Other weapons in the hand, same axes as the pistol (barrel along −y, top +z).
 const GUN_GEOS = {};
-function gunGeo(kind) {
+export function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
   const B = BASE, k = 0x1b1b1b, k2 = 0x2a2a2a;
   const long = (len, extra = []) => mergeParts([

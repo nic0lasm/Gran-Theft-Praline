@@ -8,6 +8,7 @@ import { Humanoid, randomOutfit, COP_OUTFIT, disposeSome } from '../entities/hum
 import { T, Grid } from '../world/grid.js';
 import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { rageBrain } from './roadRage.js';
+import { WEAPONS } from './weapons.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 
@@ -181,7 +182,11 @@ export class Ped {
       g.stats.kills++;
       if (this.cop) g.stats.copKills++;
       g.police.crime(this.cop ? 4 : 2, this.x, this.z, this.cop ? 'copkill' : 'murder');
-      if (rand() < (this.cop ? 0.7 : 0.45)) g.pickups.dropCash(this.x, this.z, this.cop ? 0 : rand.int(10, 80), this.cop ? 'pistol' : null);
+      // (what he had on him falls: a cop's or a gunman's gun, the knife of
+      // a street fighter, some cash)
+      const armed = this.cop || this.swat || this.gunSound || this.knife;
+      const wpn = this.knife ? 'knife' : this.swat ? 'rifle' : armed ? (WEAPONS[this.gunSound] && !WEAPONS[this.gunSound].melee ? this.gunSound : 'pistol') : null;
+      if (armed || rand() < 0.45) g.pickups.dropCash(this.x, this.z, this.cop || this.swat ? 0 : rand() < 0.7 ? rand.int(10, 80) : 0, armed && rand() < 0.85 ? wpn : null, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
     }
     // The body falls for real: pushed away from the shooter, tipping over.
     if (this.rag) this.rag.alive = false;
