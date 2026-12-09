@@ -716,8 +716,17 @@ export class World {
       if (it.name) f.name = it.name;
       out.push(f);
     }
-    const velov = planVelov(this, (s) => s, sliceStreet.velov.filter((s) => this.inSlice(s.x, s.z)),
-      (x, z, r) => clear(x, z, r) || out.some((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (r + 0.6) ** 2));
+    // (the furniture by 8 m cells, for the stations' thousands of tries)
+    const cells = new Map();
+    for (const f of out) { const k = Math.floor(f.x / 8) * 65536 + Math.floor(f.z / 8); const l = cells.get(k); if (l) l.push(f); else cells.set(k, [f]); }
+    const taken = (x, z, r) => {
+      const R = r + 0.6;
+      for (let a = Math.floor((x - R) / 8); a <= Math.floor((x + R) / 8); a++) {
+        for (let b = Math.floor((z - R) / 8); b <= Math.floor((z + R) / 8); b++) for (const f of cells.get(a * 65536 + b) || []) if ((f.x - x) ** 2 + (f.z - z) ** 2 < R ** 2) return true;
+      }
+      return false;
+    };
+    const velov = planVelov(this, (s) => s, sliceStreet.velov.filter((s) => this.inSlice(s.x, s.z)), (x, z, r) => clear(x, z, r) || taken(x, z, r));
     this.extraFurniture = (this.extraFurniture || []).concat(out, velov);
     this.extraSignals = (this.extraSignals || []).concat(this.planSliceSignals());
   }
@@ -885,7 +894,28 @@ export class World {
   // heading and its height.
   wallAt(x, z, r) {
     let best = null;
-    for (const e of this.glbBottoms || []) {
+    // (the walls by 16 m cells of their extent, made at the first call and
+    // again if the list grew; those near (x, z) in the list's order)
+    const B = this.glbBottoms || [];
+    let W = this.wallCells;
+    if (!W || W.n !== B.length) {
+      W = this.wallCells = { n: B.length, cells: new Map() };
+      B.forEach((e, i) => {
+        for (let a = Math.floor(Math.min(e.x0, e.x1) / 16); a <= Math.floor(Math.max(e.x0, e.x1) / 16); a++) {
+          for (let b = Math.floor(Math.min(e.z0, e.z1) / 16); b <= Math.floor(Math.max(e.z0, e.z1) / 16); b++) {
+            const k = a * 65536 + b;
+            const l = W.cells.get(k);
+            if (l) l.push(i); else W.cells.set(k, [i]);
+          }
+        }
+      });
+    }
+    const near = new Set();
+    for (let a = Math.floor((x - r) / 16); a <= Math.floor((x + r) / 16); a++) {
+      for (let b = Math.floor((z - r) / 16); b <= Math.floor((z + r) / 16); b++) for (const i of W.cells.get(a * 65536 + b) || []) near.add(i);
+    }
+    for (const i of [...near].sort((p, q) => p - q)) {
+      const e = B[i];
       const ex = e.x1 - e.x0, ez = e.z1 - e.z0, l2 = ex * ex + ez * ez;
       if (l2 < 0.25) continue;
       const u = Math.max(0.05, Math.min(0.95, ((x - e.x0) * ex + (z - e.z0) * ez) / l2));

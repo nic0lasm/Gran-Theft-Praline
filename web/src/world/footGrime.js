@@ -71,11 +71,29 @@ export function buildFootGrime(world, walls, fronts, doors) {
   };
   // The bare wall: each street run, less the shops and the door openings.
   const covers = [...fronts.map((f) => ({ x: f.x, z: f.z, nx: f.nx, nz: f.nz, w: f.w })), ...doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw }))];
+  // (by 16 m cells: thousands of walls, each looking only at the covers
+  // along its own run, in the list's order)
+  const cells = new Map();
+  let reach = 0.5;
+  covers.forEach((o, i) => {
+    reach = Math.max(reach, o.w / 2 + 0.5);
+    const k = Math.floor(o.x / 16) * 65536 + Math.floor(o.z / 16);
+    const l = cells.get(k);
+    if (l) l.push(i); else cells.set(k, [i]);
+  });
+  const along = (w, S, L) => {
+    const tx = w.nz, tz = -w.nx, xs = [w.x0 + tx * (S - reach), w.x0 + tx * (L + reach)], zs = [w.z0 + tz * (S - reach), w.z0 + tz * (L + reach)];
+    const out = [];
+    for (let a = Math.floor((Math.min(...xs) - 1) / 16); a <= Math.floor((Math.max(...xs) + 1) / 16); a++) {
+      for (let b = Math.floor((Math.min(...zs) - 1) / 16); b <= Math.floor((Math.max(...zs) + 1) / 16); b++) { const l = cells.get(a * 65536 + b); if (l) for (const i of l) out.push(i); }
+    }
+    return out.sort((p, q) => p - q).map((i) => covers[i]);
+  };
   for (const w of walls) {
     if (!w.info.glb) continue;
     const tx = w.nz, tz = -w.nx, L = w.segs[w.segs.length - 1].s1, S = w.segs[0].s0;
     const cut = [];
-    for (const o of covers) {
+    for (const o of along(w, S, L)) {
       if (o.nx * w.nx + o.nz * w.nz < 0.99) continue;
       const dx = o.x - w.x0, dz = o.z - w.z0;
       if (Math.abs(dx * w.nx + dz * w.nz) > 0.4) continue;
