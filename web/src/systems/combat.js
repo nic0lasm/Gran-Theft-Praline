@@ -28,6 +28,10 @@ const ICONS = {
 };
 
 const GRAV = 13;
+// The throw arc's dots and landing ring (warmed in render/warmup.js).
+export const ARC_MAT = new THREE.MeshBasicMaterial({ color: 0xfff4d6, transparent: true, opacity: 0.75, depthWrite: false });
+const ARC_N = 64;
+const _td = new THREE.Vector3(), _tp = new THREE.Vector3(), _tv = new THREE.Vector3(), _tm = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 
 // Shared meshes for what flies through the air.
@@ -250,28 +254,98 @@ export class CombatSystem {
   }
 
   // ---- Thrown weapons ----------------------------------------------------
-  throwHeld(w) {
+  // Where a throw leaves the hand and how fast (the camera's aim, a little
+  // lofted; harder when aiming).
+  throwStart(start, vel) {
+    const g = this.game, pl = g.player;
+    g.camera.getWorldDirection(_td);
+    const hl = Math.hypot(_td.x, _td.z) || 1;
+    const pitch = clamp(Math.atan2(_td.y, hl) + 0.3, -0.4, 1.1);
+    const sp = g.input.aiming() ? 17 : 14;
+    vel.set((_td.x / hl) * Math.cos(pitch) * sp + pl.vx * 0.6, Math.sin(pitch) * sp, (_td.z / hl) * Math.cos(pitch) * sp + pl.vz * 0.6);
+    start.copy(pl.muzzlePoint());
+    start.y = pl.y + 1.65;
+    // Not through a wall right in front of us.
+    if (g.grid.blocked(start.x, start.z)) start.set(pl.x, pl.y + 1.65, pl.z);
+  }
+
+  // Aiming with something to throw: its path drawn as a dotted arc, and a
+  // ring where it first comes down (a wall, a car, the ground).
+  showArc() {
+    const g = this.game, grid = g.grid;
+    if (!this.arc) {
+      const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.035, 6, 4), ARC_MAT, ARC_N);
+      dots.frustumCulled = false; dots.castShadow = false;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 24).rotateX(-Math.PI / 2), ARC_MAT);
+      ring.castShadow = false;
+      this.arc = { dots, ring };
+      g.scene.add(dots, ring);
+    }
+    const A = this.arc, P = _tp, V = _tv;
+    this.throwStart(P, V);
+    const floor = g.player.y || 0, step = 1 / 30;
+    let n = 0, land = false;
+    for (let i = 0; i < 90 && n < ARC_N; i++) {
+      V.y -= GRAV * step;
+      const nx = P.x + V.x * step, ny = P.y + V.y * step, nz = P.z + V.z * step;
+      const t = grid.type(nx, nz);
+      if (t === T.BUILD || (t === T.OBST && ny < (g.interior ? 0.9 : 1.6))) { land = true; P.y = floor; break; }
+      let car = false;
+      for (let k = 0; k < g.vehicles.length; k++) {
+        const v = g.vehicles[k];
+        if (Math.abs(v.x - nx) < 4 && Math.abs(v.z - nz) < 4 && ny < v.def.hgt && v.contains(nx, nz, 0.05)) { car = true; P.set(nx, v.def.hgt, nz); break; }
+      }
+      if (car) { land = true; break; }
+      P.set(nx, ny, nz);
+      if (ny <= floor) { P.y = floor; land = true; break; }
+      if (i > 0) { _tm.makeTranslation(P.x, P.y, P.z); A.dots.setMatrixAt(n++, _tm); }
+    }
+    A.dots.count = n; A.dots.instanceMatrix.needsUpdate = true;
+    A.dots.visible = true;
+    A.ring.visible = land;
+    if (land) A.ring.position.set(P.x, P.y + 0.03, P.z);
+    this.arcT = g.time;
+  }
+
+  // A grenade held with the pin out: the fuse burns in the hand (a tick a
+  // half second), let go to throw it with what is left; held too long, it
+  // goes off there.
+  cookGrenade(w, dt, held) {
+    const g = this.game, pl = g.player;
+    const C = this.cook;
+    if (!C) {
+      const inv = pl.ammo[w.id];
+      if (!inv || inv.clip + inv.reserve <= 0) { g.audio.click(); return; }
+      this.cook = { t: 0, tick: 0 };
+      g.audio.tone(2400, 0.03, 0.05, 'square'); // (the pin)
+      return;
+    }
+    C.t += dt;
+    if ((C.tick -= dt) <= 0) { C.tick = 0.5; g.audio.tone(C.t > 1.8 ? 1500 : 1100, 0.03, 0.04, 'square'); }
+    if (C.t >= 2.5) {
+      this.cook = null;
+      const inv = pl.ammo[w.id];
+      if (inv) { if (inv.clip > 0) inv.clip--; else inv.reserve--; if (inv.clip + inv.reserve <= 0) { delete pl.ammo[w.id]; pl.weapon = 'fists'; } }
+      this.blast(new THREE.Vector3(pl.x, (pl.y || 0) + 0.9, pl.z), { from: 'player' });
+      return;
+    }
+    if (!held) { const left = 2.5 - C.t; this.cook = null; this.throwHeld(w, Math.max(0.15, left)); }
+  }
+
+  throwHeld(w, fuse = 2.5) {
     const g = this.game, pl = g.player, inv = pl.ammo[w.id];
     if (!inv || inv.clip + inv.reserve <= 0) { g.audio.click(); return; }
     if (inv.clip > 0) inv.clip--; else inv.reserve--;
     if (inv.clip === 0 && inv.reserve > 0) { inv.clip = 1; inv.reserve--; }
     pl.punchT = 0.3;
-    const d = new THREE.Vector3();
-    g.camera.getWorldDirection(d);
-    const hl = Math.hypot(d.x, d.z) || 1;
-    const pitch = clamp(Math.atan2(d.y, hl) + 0.3, -0.4, 1.1);
-    const sp = g.input.aiming() ? 17 : 14;
-    const vel = new THREE.Vector3((d.x / hl) * Math.cos(pitch) * sp + pl.vx * 0.6, Math.sin(pitch) * sp, (d.z / hl) * Math.cos(pitch) * sp + pl.vz * 0.6);
-    const start = pl.muzzlePoint();
-    start.y = pl.y + 1.65;
-    // Not through a wall right in front of us.
-    if (g.grid.blocked(start.x, start.z)) start.set(pl.x, pl.y + 1.65, pl.z);
+    const start = new THREE.Vector3(), vel = new THREE.Vector3();
+    this.throwStart(start, vel);
     const M = projectileMeshes();
     const mesh = (w.throw === 'grenade' ? M.grenade : M.bottle).clone();
     mesh.position.copy(start);
     mesh.castShadow = true;
     g.scene.add(mesh);
-    this.projectiles.push({ kind: w.throw, mesh, pos: start, vel, t: 0, fuse: 2.5, spin: rand.range(6, 12), from: 'player', ignore: pl });
+    this.projectiles.push({ kind: w.throw, mesh, pos: start, vel, t: 0, fuse, spin: rand.range(6, 12), from: 'player', ignore: pl });
     g.audio.noiseBurst(0.12, 700, 0.12);
     if (inv.clip + inv.reserve <= 0) { delete pl.ammo[w.id]; pl.weapon = 'fists'; }
   }
@@ -677,6 +751,8 @@ export class CombatSystem {
     const g = this.game;
     if (this.hitT > 0) { this.hitT -= dt / Math.max(0.2, this.timeScale); if (this.hitT <= 0 && this.el.hit) this.el.hit.style.display = 'none'; }
     this.updateProjectiles(dt);
+    if (this.arc && this.arc.dots.visible && g.time - this.arcT > 0.05) { this.arc.dots.visible = false; this.arc.ring.visible = false; }
+    if (this.cook && WEAPONS[g.player.weapon].throw !== 'grenade') this.cook = null;
     this.updateFires(dt);
     this.updateScorches(dt);
     if (!g.interior) { this.updateRoadblocks(dt); this.updateFlats(dt); }

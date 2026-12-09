@@ -218,7 +218,9 @@ export class PickupSystem {
   // Dropped where someone stood (y their floor): it falls from the hand.
   dropCash(x, z, amount, weapon, y = 0, rounds = 12) {
     if (amount > 0) this.fall(this.spawn('cash', x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { amount, ttl: 60, ground: true, y0: y }), y);
-    if (weapon) this.fall(this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y }), y);
+    let w = null;
+    if (weapon) this.fall(w = this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y }), y);
+    return w; // (the weapon's item, if any)
   }
 
   fall(it, y) {

@@ -26,6 +26,7 @@ import { crumpleReady } from '../entities/carModels.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { cashMat } from '../systems/pickups.js';
+import { ARC_MAT } from '../systems/combat.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -160,6 +161,8 @@ export class Warmup {
     try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
     // (and banknotes dropped in the street)
     try { holder.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.002, 0.07), cashMat())); } catch (e) { /* when it comes */ }
+    // (and the throw arc's dots: an instanced mesh, and its landing ring)
+    try { const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 6, 4), ARC_MAT, 1); im.setMatrixAt(0, new THREE.Matrix4()); holder.add(im, new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 8), ARC_MAT)); } catch (e) { /* when it comes */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;
