@@ -506,6 +506,7 @@ export class CarDynamics {
       const along = (hx - v.x) * fx + (hz - v.z) * fz, lat = (hx - v.x) * fz - (hz - v.z) * fx;
       if (along > v.halfL * 0.3 && Math.abs(lat) > 0.2) v.align = Math.max(-0.08, Math.min(0.08, (v.align || 0) + Math.sign(lat) * Math.min(0.05, (k - 7) * 0.01)));
     }
+    if (k > 6.5 && v.wheels.length === 4 && !v.def.bike) v.bendWheel(hx, hz, k);
     let other = null, best = 1e9;
     for (const o of this.cars.keys()) {
       if (o === v) continue;

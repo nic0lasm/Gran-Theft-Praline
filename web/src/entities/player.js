@@ -1099,6 +1099,7 @@ export class Player {
     if (this.showT > 1.4 && !g.interior && !g.police.wanted) { g.peds.spectate(v.x, v.z, 32, 3, 7); }
     const pvx = v.vx, pvz = v.vz;
     this.braceCheck(v, dt);
+    if (v.knocked) { g.audio.tone(62, 0.06, 0.05 + v.knocked * 0.35, 'triangle'); v.knocked = 0; }
     if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars.

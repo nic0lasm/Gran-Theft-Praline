@@ -465,6 +465,55 @@ export class Vehicle {
     if (this.headOut.some(Boolean)) { this.headOut.fill(false); this.headBroken = false; for (const m of this.headMeshes) m.material = this.headMat; }
     this.setFlat(false);
     this.align = 0;
+    if (this.bent) {
+      for (const w of this.wheels) { w.parent.rotation.z = 0; if (!this.frontWheels.includes(w.parent)) w.parent.rotation.y = 0; }
+      this.bent = null;
+    }
+  }
+
+  // A hard knock square on a corner bends that wheel: it leans, wobbles as
+  // it turns, knocks, and the car pulls (a front one bends the steering
+  // too: the wheel held off centre to go straight). Until it is repaired.
+  bendWheel(hx, hz, k) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    // (where the blow came from, in the car's frame: +x left, +z ahead)
+    const dx = hx - this.x, dz = hz - this.z, l = Math.hypot(dx, dz) || 1;
+    const ax = (dx * fz - dz * fx) / l, az = (dx * fx + dz * fz) / l;
+    let best = -1, bd = 0.82;
+    for (let i = 0; i < 4; i++) {
+      const p = this.wheels[i].parent.position, pl = Math.hypot(p.x, p.z) || 1;
+      const d = (p.x * ax + p.z * az) / pl;
+      if (d > bd) { bd = d; best = i; }
+    }
+    if (best < 0) return;
+    const b = this.bent || (this.bent = [0, 0, 0, 0]);
+    const add = Math.min(0.12, (k - 6.5) * 0.018);
+    if (b[best] >= 0.2) return;
+    b[best] = Math.min(0.2, b[best] + add);
+    const side = Math.sign(this.wheels[best].parent.position.x) || 1;
+    // (the pull: towards the bent side, a rear wheel half as much)
+    this.align = Math.max(-0.1, Math.min(0.1, (this.align || 0) + side * add * (best < 2 ? 0.35 : 0.18)));
+    this.restKey = null;
+  }
+
+  // The bent wheels' lean and wobble (with the spin), and their knock.
+  bentWheels(dt) {
+    const b = this.bent, spd = Math.abs(this.forwardSpeed);
+    let knock = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!b[i]) continue;
+      const s = this.wheels[i], h = s.parent, side = Math.sign(h.position.x) || 1;
+      // (the top of the wheel tucked in, swaying once a turn)
+      h.rotation.z = -side * (b[i] * 0.8 + b[i] * 0.45 * Math.sin(s.rotation.x));
+      const toe = side * b[i] * 0.35 + b[i] * 0.25 * Math.cos(s.rotation.x);
+      if (i < 2) h.rotation.y += toe; else h.rotation.y = toe;
+      if (b[i] > knock) knock = b[i];
+    }
+    // A knock each turn of the worst wheel, near the player only.
+    if (knock > 0.07 && spd > 1 && spd < 18 && this.driver === 'player') {
+      this.knockPh = (this.knockPh || 0) + (spd / (2 * Math.PI * this.wheelR)) * dt;
+      if (this.knockPh >= 1) { this.knockPh -= 1; this.knocked = knock; } // (player.updateDriving plays it)
+    }
   }
 
   // Tyres burst by a spike strip (or put back on by a mechanic).
@@ -888,10 +937,16 @@ export class Vehicle {
     }
     // The steering wheel: about five times the road wheels' angle (dyn cars
     // read their own steer, as the wheels above).
+    if (this.bent) this.bentWheels(dt);
     if (this.steerWheel) {
       const st = dyn && dyn.wheels[0] ? dyn.wheels[0].steer : this.steerAngle;
-      this.steerWheel.rotation.z = -st * 5.2;
-      this.steerK = st;
+      // (bent steering: the rim stays turned when the wheels point ahead, and
+      // a bent front wheel shakes it at speed)
+      let off = 0;
+      if (this.align) off = this.align * Math.min(1, Math.abs(vF) / 8);
+      if (this.bent && (this.bent[0] || this.bent[1]) && Math.abs(vF) > 4) off += Math.sin(this.wheels[0].rotation.x) * Math.max(this.bent[0], this.bent[1]) * Math.min(1, Math.abs(vF) / 20) * 0.04;
+      this.steerWheel.rotation.z = -(st + off) * 5.2;
+      this.steerK = st + off;
     }
     if (this.crank && dt > 0) {
       // Pedalling (about 5 m a turn of the cranks) while the rider pushes,
