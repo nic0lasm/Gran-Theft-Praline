@@ -23,7 +23,7 @@ function splashSide(v, fx, fz, x, z) {
   return lat > 0 ? 1 : -1;
 }
 
-export const CALM = new Set(['peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['feed', 'peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -114,7 +114,7 @@ export class Ped {
     r.rotation.order = 'YXZ';
     if (this.rag || this.getup) return; // the ragdoll (or getting up) places the body
     leanPose(r, this.vh ?? this.heading, this.lean);
-    r.position.set(this.x, 0, this.z);
+    r.position.set(this.x, this.metroY || 0, this.z);
   }
 
   remove() {
@@ -396,7 +396,9 @@ export class Ped {
     if (!done) return;
     this.getup = null;
     this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
-    this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10;
+    // (a drunk who fell over by himself just carries on)
+    if (this.drunk && this.drunk.fell) { this.drunk.fell = false; this.state = 'wander'; this.timer = rand.range(2, 5); }
+    else { this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10; }
     this.sync();
   }
 
@@ -444,6 +446,12 @@ export class Ped {
     }
     if (this.h.carryHidden) this.h.hideCarry(false);
     const g = this.game;
+    // Pulled out of the metro stairs by something else (a blast, a fright):
+    // gone down below, or back on the pavement.
+    if (this.metroY && this.state !== 'metroDown' && this.state !== 'metroUp') {
+      if (this.metroY < -0.8 && !this.dead) { this.remove(); return; }
+      this.metroY = 0;
+    }
     // Running for their life (not just hurrying off): a shopping bag is let go.
     if (this.state === 'flee' && this.lastSt !== 'flee' && this.timer > 3.8 && this.h.carry.length) this.dropBag();
     if (this.cup && (this.state === 'flee' || this.state === 'dodge' || this.fly || this.dead || this.inVehicle) && this.lastSt !== this.state) this.dropCup();
@@ -507,7 +515,12 @@ export class Ped {
       if (sh && sh.ped === this) g.player.releaseShield(false);
       this.hostage = false; this.state = 'flee'; this.threat = { x: g.player.x, z: g.player.z }; this.timer = 10;
     }
-    if (this.stunT > 0) {
+    if (this.wrestT > 0) {
+      // Fighting the player for his gun (player.updateWrest leads it).
+      this.wrestT -= dt;
+      this.speed = 0; this.vs = 0;
+      anim = 'wrest';
+    } else if (this.stunT > 0) {
       // Dazed by a blow: a moment before running or hitting back.
       this.stunT -= dt;
       this.vs = Math.max(0, (this.vs || 0) - dt * 10);
@@ -832,6 +845,51 @@ export class Ped {
     m0.visible = false;
   }
 
+  // Off down the nearest metro entrance (world.metroWells): a lane of the
+  // stairs or an escalator.
+  goMetro(p) {
+    const ln = p.lanes.length ? p.lanes[Math.floor(rand() * p.lanes.length)] : null;
+    const esc = !!(ln && ln.esc);
+    const x = ln ? (ln.x0 + ln.x1) / 2 + rand.range(-0.15, 0.15) : (p.x0 + p.x1) / 2;
+    this.releaseActivity();
+    this.well = { p, x, esc, end: Math.max(7.5, 0.7 + 7.36) + 2.5 };
+    this.state = 'toMetro'; this.timer = 25;
+  }
+
+  // Drunk on the way home: the course wanders, the pace comes and goes, a
+  // stumble now and then (sometimes all the way down), a song or a hiccup.
+  // True when this frame is taken (down on the ground).
+  reel(dt) {
+    const D = this.drunk, g = this.game, k = D.k, t = g.time;
+    this.heading += (Math.sin(t * 0.83 + this.h.drunkPh) * 0.9 + Math.sin(t * 2.1 + this.h.drunkPh * 2) * 0.5) * k * dt;
+    this.speed *= 0.75 + 0.3 * Math.sin(t * 1.27 + this.h.drunkPh);
+    D.stumbleT -= dt;
+    if (D.stumbleT <= 0) {
+      D.stumbleT = rand.range(6, 16) / k;
+      const side = rand() < 0.5 ? -1 : 1, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const sx = fz * side, sz = -fx * side;
+      if (rand() < 0.12 * k) {
+        // Over he goes (and gets up again, by himself).
+        this.fly = { vx: fx * 1.4 + sx * 0.8, vz: fz * 1.4 + sz * 0.8, vy: 0.2, spin: rand.range(0.6, 1.1) };
+        D.fell = true;
+        if (g.speech && rand() < 0.6) g.speech.say(this, 'drunkFall', { cd: 4 });
+        return true;
+      }
+      this.h.flinch(fx * 0.5 + sx, fz * 0.5 + sz, 0.6, 'legs', this.vh ?? this.heading);
+      this.shove = { x: sx * 1.3 + fx * 0.6, z: sz * 1.3 + fz * 0.6 };
+    }
+    D.singT -= dt;
+    if (D.singT <= 0) {
+      D.singT = rand.range(7, 18);
+      const pl = g.player;
+      if (Math.abs(pl.x - this.x) + Math.abs(pl.z - this.z) < 35 && g.speech) {
+        if (rand() < 0.35) g.audio.tone(rand.range(220, 300), 0.07, 0.05, 'sine');
+        else g.speech.say(this, 'drunk', { cd: 6 });
+      }
+    }
+    return false;
+  }
+
   releaseActivity() {
     if (this.bench) { this.bench.seats[this.benchSlot] = null; this.bench = null; }
     if (this.partner) { const q = this.partner; this.partner = null; if (q.partner === this) q.partner = null; }
@@ -875,6 +933,11 @@ export class Ped {
         const t = rand.range(9, 22);
         this.state = q.state = 'chat'; this.timer = t; q.timer = t + 0.5;
         this.partner = q; q.partner = this; this.chatT = rand.range(0.5, 2); q.chatT = this.chatT + 1.8;
+        // Friends meeting in the street: la bise (between two men, more
+        // often a handshake) once they are face to face.
+        const men = !(this.outfit && this.outfit.female) && !(q.outfit && q.outfit.female);
+        this.greetK = q.greetK = rand() < (men ? 0.25 : 0.8) ? 'bise' : 'shake';
+        this.greetT = q.greetT = -1;
         return true;
       }
     } else if (r < 0.42) {
@@ -1134,6 +1197,7 @@ export class Ped {
         if (WEATHER.rain > 0.2 && !(this.h.umbrella && this.h.umbrella.visible)) this.speed *= 1 + 0.5 * WEATHER.rain;
         if (this.jogger) this.speed = 3.4;
         else if (this.cup) this.sip(dt);
+        if (this.drunk && this.reel(dt)) break;
         // Back with their friends after a fright.
         const L = this.leader;
         if (L && !L.removed && !L.dead && CALM.has(L.state) && dist(L.x, L.z, this.x, this.z) < 10) { this.state = 'follow'; break; }
@@ -1182,6 +1246,9 @@ export class Ped {
         this.doorCd = (this.doorCd ?? rand.range(5, 15)) - dt;
         if (this.doorCd <= 0 && !this.jogger && !this.persistent && !this.leader && !(this.followers && this.followers.length)) {
           this.doorCd = rand.range(6, 14);
+          // (a metro entrance close by: down the stairs)
+          const mw = rand() < 0.4 ? g.peds.metroNear(this.x, this.z, 22) : null;
+          if (mw) { this.goMetro(mw); break; }
           if (rand() < 0.25) {
             const pl = g.player;
             let best = null, bd = 7;
@@ -1195,6 +1262,40 @@ export class Ped {
         // Avoid the player a little.
         const dp = dist(this.x, this.z, g.player.x, g.player.z);
         if (dp < 1.2 && !g.player.vehicle) this.heading = Math.atan2(this.x - g.player.x, this.z - g.player.z);
+        break;
+      }
+      case 'toMetro': {
+        // To the top of the stairs.
+        const W = this.well, T0 = W.p.at(W.x, -0.7);
+        this.speed = this.walkSpeed || 1.3;
+        const d = dist(this.x, this.z, T0.x, T0.z);
+        this.heading = dampAngle(this.heading, Math.atan2(T0.x - this.x, T0.z - this.z), 6, dt);
+        if (d < 0.45) { this.state = 'metroDown'; this.metroZ = -0.7; break; }
+        if (this.timer <= 0) { this.well = null; this.state = 'wander'; this.timer = 3; break; }
+        // (the last steps straight in: the well's own cells are blocked)
+        if (d < 3) { const k = Math.min(1, (this.speed * dt) / d); this.x += (T0.x - this.x) * k; this.z += (T0.z - this.z) * k; this.moved = true; }
+        else if (!this.move(dt, false)) this.heading = this.steerFree(this.heading, false);
+        break;
+      }
+      case 'metroDown': case 'metroUp': {
+        // On the stairs (walking) or the escalator (standing, carried).
+        const W = this.well, up = this.state === 'metroUp';
+        const sp = W.esc ? 0.55 : (this.walkSpeed || 1.3) * 0.7;
+        this.metroZ += (up ? -sp : sp) * dt;
+        const at = W.p.at(W.x, this.metroZ);
+        this.x = at.x; this.z = at.z;
+        this.heading = this.vh = W.p.r + (up ? Math.PI : 0);
+        const zz = W.esc ? (this.metroZ - 0.7) / 7.36 : this.metroZ / 7.5;
+        this.metroY = -4.25 * Math.max(0, Math.min(1, zz));
+        this.speed = W.esc ? 0 : sp;
+        this.moved = !W.esc;
+        this.anim = W.esc ? 'idle' : 'walk';
+        if (!up && this.metroZ > W.end) { this.remove(); return; }
+        if (up && this.metroZ < -0.7) {
+          this.metroY = 0; this.well = null;
+          this.state = 'wander'; this.timer = rand.range(3, 8);
+          this.heading += rand.range(-0.6, 0.6);
+        }
         break;
       }
       case 'enter': {
@@ -1442,7 +1543,7 @@ export class Ped {
       }
       case 'sit': {
         this.speed = 0;
-        this.anim = 'sit';
+        this.anim = this.feeding ? 'sitFeed' : 'sit';
         // Nobody stays on a bench in the rain.
         if (WEATHER.rain > 0.4 && this.timer > 1.5) this.timer = rand.range(0.3, 1.5);
         if (this.timer <= 0 || !this.bench || this.bench.closed) {
@@ -1452,12 +1553,22 @@ export class Ped {
         }
         break;
       }
+      case 'feed': {
+        // Throwing bread to the pigeons (the pigeon system keeps the rhythm
+        // and ends it).
+        this.speed = 0;
+        this.anim = 'feed';
+        if (WEATHER.rain > 0.4) this.timer = 0;
+        if (this.timer <= 0 || !this.feeding) { this.feeding = null; this.state = 'wander'; this.timer = rand.range(3, 7); }
+        break;
+      }
       case 'chat': {
         const q = this.partner;
         this.speed = 0;
         this.anim = 'talk';
         if (WEATHER.rain > 0.4 && this.timer > 4 && !(this.h.umbrella && this.h.umbrella.visible)) this.timer = rand.range(1, 4);
         if (!q || q.removed || q.dead || q.state !== 'chat' || this.timer <= 0) {
+          this.greetT = 0;
           this.releaseActivity();
           this.state = 'wander'; this.timer = rand.range(3, 8);
           if (this.leader) this.state = 'follow';
@@ -1470,6 +1581,25 @@ export class Ped {
           this.speed = 1.1;
           if (this.move(dt, true)) { this.anim = 'walk'; this.timer += dt; break; }
           this.speed = 0;
+        }
+        if (this.greetT === -1) {
+          this.greetT = 2.1; this.timer += 2.1;
+          if (q.greetT !== 2.1 && g.speech && dist(this.x, this.z, g.player.x, g.player.z) < 18) g.speech.say(this, 'greetFriend', { cd: 2 });
+        }
+        if (this.greetT > 0) {
+          // (close in for it: cheek to cheek, or an arm's length)
+          const dq = dist(this.x, this.z, q.x, q.z), want = this.greetK === 'bise' ? 0.6 : 0.85;
+          this.greetT -= dt; this.anim = this.greetK; if (this.greetT <= 0) this.greetT = 0;
+          if (dq > want + 0.04 && this.greetT > 1.3) { this.speed = 0.7; if (this.move(dt, true)) this.anim = 'walk'; else this.speed = 0; }
+          break;
+        }
+        {
+          // (then a step back to talk)
+          const dq = dist(this.x, this.z, q.x, q.z);
+          if (dq < 1.0 && dq > 0.01) {
+            const ux = (this.x - q.x) / dq, uz = (this.z - q.z) / dq, nx = this.x + ux * 0.5 * dt, nz = this.z + uz * 0.5 * dt;
+            if (!g.grid.blocked(nx, nz)) { this.x = nx; this.z = nz; }
+          }
         }
         this.chatT -= dt;
         if (this.chatT <= 0) {
@@ -1630,6 +1760,13 @@ export class PedSystem {
     // A coffee to go (mornings most), finished on the way.
     const hr = g.sky.time ?? 12;
     if (!jog && !opts && hr > 6.5 && hr < 18 && WEATHER.rain < 0.3 && rand() < (hr < 11 ? 0.2 : 0.09)) p.cup = { left: rand.range(50, 180), t: rand.range(0, 8) };
+    // Late at night, some are coming home from the bars the worse for wear.
+    if (!jog && !opts && (hr > 22 || hr < 3.5) && rand() < (g.sky.weekday === 4 || g.sky.weekday === 5 ? 0.2 : 0.11)) {
+      p.drunk = { k: rand.range(0.55, 1), stumbleT: rand.range(5, 14), singT: rand.range(2, 9) };
+      p.walkSpeed = rand.range(0.75, 1.05);
+      p.h.drunkK = p.drunk.k; p.h.drunkPh = rand() * 6.28;
+      if (!(p.outfit && p.outfit.female) && rand() < 0.5) p.bold = true;
+    }
     this.list.push(p);
     return p;
   }
@@ -2070,6 +2207,58 @@ export class PedSystem {
     return best;
   }
 
+  // The nearest metro entrance whose top is within r (null if none).
+  metroNear(x, z, r) {
+    const ws = this.game.world.metroWells;
+    if (!ws || !ws.length) return null;
+    let best = null, bd = r;
+    for (let i = 0; i < ws.length; i++) {
+      const p = ws[i], t = p.at((p.x0 + p.x1) / 2, -0.7), d = Math.abs(t.x - x) + Math.abs(t.z - z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  // People coming up out of the metro, now and then, near the player.
+  metroOut(dt) {
+    const g = this.game, pl = g.player;
+    if ((this.metroT = (this.metroT ?? 4) - dt) > 0) return;
+    this.metroT = rand.range(5, 11) * (1 + g.sky.night * 1.5);
+    if (g.interior || (g.sky.time > 1 && g.sky.time < 5.5)) return;
+    const p = this.metroNear(pl.x, pl.z, 80);
+    if (!p || this.alive > (this.lastTarget || 90)) return;
+    const n = rand() < 0.3 ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const ln = p.lanes.length ? p.lanes[Math.floor(rand() * p.lanes.length)] : null;
+      const esc = !!(ln && ln.esc);
+      const x = ln ? (ln.x0 + ln.x1) / 2 + rand.range(-0.15, 0.15) : (p.x0 + p.x1) / 2;
+      const z0 = 8.6 + k * 1.1, at = p.at(x, z0);
+      const q = this.spawnCiv(at.x, at.z);
+      if (!q) return;
+      q.x = at.x; q.z = at.z;
+      q.well = { p, x, esc, end: 10 };
+      q.metroZ = z0; q.metroY = -4.25;
+      q.state = 'metroUp'; q.timer = 30;
+      q.heading = q.vh = p.r + Math.PI;
+    }
+  }
+
+  // An armed man (gun out) right in front of the player, within reach.
+  grabGunTarget(pl) {
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let best = null, bd = 1.5;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.knife || p.wrestT > 0 || p.disarmT > 0) continue;
+      if (!(p.cop || p.swat || p.gunSound) || !p.h.gun.visible) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z;
+      if (Math.abs(dx) > bd || Math.abs(dz) > bd) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > bd || (dx * fx + dz * fz) < d * 0.6) continue;
+      bd = d; best = p;
+    }
+    return best;
+  }
+
   // Shoved by the player: back a step or two, or over; then the reckoning.
   shoved(p, pl) {
     const g = this.game, S = g.speech, l = Math.hypot(p.x - pl.x, p.z - pl.z) || 1;
@@ -2223,6 +2412,7 @@ export class PedSystem {
     disposeSome();
     this.maskLook(dt);
     this.bloodLook(dt);
+    this.metroOut(dt);
     for (let i = this.dropped.length - 1; i >= 0; i--) {
       const d = this.dropped[i];
       if (g.time - d.t > 120 || Math.abs(d.m.position.x - pl.x) + Math.abs(d.m.position.z - pl.z) > 220) { g.scene.remove(d.m); this.dropped.splice(i, 1); }

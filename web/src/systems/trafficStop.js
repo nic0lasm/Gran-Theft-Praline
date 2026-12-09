@@ -5,6 +5,10 @@
 // route », sometimes a fine, now and then the driver floors it and the
 // police car gives chase, siren wailing. Any crime of the player's on the
 // way hands the crew over to the police proper.
+// Some stops turn into a chase: the car floors it instead of pulling
+// over (or a car thief is spotted driving off), the siren wails, the
+// police car stays on its tail; once it stops (crashed, boxed in) the
+// driver bails out and is run down on foot.
 
 import { Vehicle } from '../entities/vehicle.js';
 import { Driver } from './traffic.js';
@@ -110,9 +114,9 @@ function roomAhead(g, v) {
 function runnerBrain(p, dt) {
   const g = p.game, S = g.trafficStop.s;
   if (!S || S.runner !== p) { p.brain = null; return; }
-  if (S.phase === 'foot') {
-    // Running for it, away from the officer, tiring.
-    const c = S.cop;
+  if (S.phase === 'foot' || S.phase === 'bail') {
+    // Running for it, away from the officer (or the police car), tiring.
+    const c = S.cop || S.v;
     p.speed = Math.max(3.7, 4.9 - S.t * 0.09); p.anim = 'run';
     const away = Math.atan2(p.x - c.x, p.z - c.z);
     p.heading = dampAngle(p.heading, p.steerFree(away, true, 2), 8, dt);
@@ -165,9 +169,22 @@ export class TrafficStop {
     }
     // (the ones the player can see first)
     cars.sort((a, b) => (g.traffic.inView(b, dist(b.x, b.z, pl.x, pl.z)) ? 1 : 0) - (g.traffic.inView(a, dist(a.x, a.z, pl.x, pl.z)) ? 1 : 0));
-    for (const car of cars.slice(0, 6)) {
+    for (let i = 0; i < cars.length && i < 6; i++) if (this.spawnBehind(cars[i], false)) return true;
+    return false;
+  }
+
+  // A car thief driving off (encounters.js): a police car comes after him.
+  chase(car) {
+    if (this.s || !car || car.removed || car.dead || !car.ai || !car.driver || car.driver === 'player') return false;
+    if (!this.spawnBehind(car, true, [34, 44, 54])) return false;
+    return true;
+  }
+
+  spawnBehind(car, chase, backs = [26, 34, 42]) {
+    const g = this.game, pl = g.player, grid = g.grid;
+    {
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-      for (const back of [26, 34, 42]) {
+      for (const back of backs) {
         const x = car.x - fx * back, z = car.z - fz * back;
         if (grid.type(x, z) !== T.ROAD || grid.distE(x, z) < 1.5) continue;
         // (it must not pop up in plain sight)
@@ -190,11 +207,57 @@ export class TrafficStop {
         }
         v.driver = v.crew[0];
         g.addVehicle(v);
-        this.s = { v, car, driver: car.driver, phase: 'tail', t: 0, cop: null, outcome: null };
+        this.s = { v, car, driver: car.driver, phase: 'tail', t: 0, cop: null, outcome: null, chase: false, stillT: 0 };
+        // (now and then a car that has something to hide floors it)
+        if (chase || rand() < 0.14) this.s.goChase = chase ? 0.01 : rand.range(4, 9);
         return true;
       }
     }
     return false;
+  }
+
+  // The chase is on: siren, the car fleeing, the police car on its tail.
+  startChase(S) {
+    const g = this.game, car = S.car, v = S.v;
+    S.chase = true; S.t = 0; S.goChase = 0;
+    v.stopChase = true; v.siren = true;
+    if (car.ai) { car.ai.pullOver = null; car.ai.pulled = false; car.ai.mode = 'panic'; car.ai.cruise = Math.max(car.ai.cruise || 0, 12); car.ai.departT = 0; }
+    if (g.speech) g.speech.say(S.driver, 'chaseGo', { cd: 2 });
+    const pl = g.player;
+    if (dist(car.x, car.z, pl.x, pl.z) < 90) g.hud.toast('Course-poursuite : la police prend une voiture en chasse.');
+  }
+
+  chaseTick(S, dt) {
+    const g = this.game, pl = g.player, v = S.v, car = S.car;
+    const d = dist(v.x, v.z, car.x, car.z);
+    // Bailing out: stopped for good (crashed, boxed in), or out already.
+    const dr = S.driver;
+    const out = !dr || dr.dead || dr.removed || dr.inVehicle !== car;
+    if (!out && car.speed < 1 && d < 30) S.stillT += dt; else S.stillT = 0;
+    if (out || S.stillT > 2.2 || car.dead) {
+      let r = null;
+      if (!out) r = leaveCar(g, car, 'flee', { x: v.x, z: v.z });
+      else if (dr && !dr.dead && !dr.removed && !dr.inVehicle) r = dr;
+      car.parked = true;
+      if (!r) { this.end(S); return; }
+      r.persistent = true; r.stopRunner = true; r.brain = runnerBrain; r.state = 'wander';
+      S.runner = r; S.ran = true; S.phase = 'bail'; S.t = 0;
+      v.ai.mode = 'stop'; v.ai.departT = 0;
+      return;
+    }
+    // On its tail: a little ahead of where it is going, as fast as it
+    // takes, but not into the back of the traffic.
+    const lead = Math.min(1, d / 25);
+    v.ai.mode = 'follow';
+    v.ai.target = { x: car.x + car.vx * 0.6 * lead, z: car.z + car.vz * 0.6 * lead };
+    v.ai.cruise = Math.max(4, Math.min(car.speed + 7, 24, car.speed + (d - 8) * 0.8));
+    v.ai.cruise = Math.min(v.ai.cruise, roomAhead(g, v) + 5);
+    v.ai.drive(dt, g);
+    // (lost: too far from the player for the traffic to be driven)
+    if (S.t > 150 || dist(car.x, car.z, pl.x, pl.z) > 140 || d > 120) {
+      if (g.speech && d > 60) g.hud.toast('La voiture en fuite a semé la police.');
+      this.end(S);
+    }
   }
 
   tick(S, dt) {
@@ -204,6 +267,30 @@ export class TrafficStop {
     // police proper take over, or the scene just ends.
     const crewHurt = [...v.crew, S.cop].some((c) => c && (c.dead || c.rag || c.removed));
     if (g.police.wanted > 0 || crewHurt) { this.handOver(S); return; }
+    if (S.chase && S.phase === 'tail') {
+      if (v.removed || v.dead || v.driver === 'player') { this.end(S); return; }
+      if (car.removed) { this.end(S); return; }
+      this.chaseTick(S, dt);
+      return;
+    }
+    if (S.phase === 'bail') {
+      // The police car pulls up; an officer out after him.
+      if (v.removed || v.dead || v.driver === 'player') { this.end(S); return; }
+      v.ai.drive(dt, g);
+      if (v.speed > 0.6 && S.t < 3) return;
+      const c = v.crew.shift();
+      v.driver = v.crew[0] || null;
+      const p = v.doorPoint(1);
+      c.inVehicle = null;
+      if (!g.grid.blocked(p.x, p.z)) { c.x = p.x; c.z = p.z; }
+      c.heading = c.vh = v.heading;
+      if (v.doors) v.openDoor(1, true, 1.1);
+      c.state = 'wander'; c.brain = stopBrain;
+      S.cop = c; S.phase = 'foot'; S.t = 0.6;
+      if (g.speech) g.speech.say(c, 'stopFlee', { force: true });
+      return;
+    }
+    if (S.goChase > 0 && S.phase === 'tail' && (S.goChase -= dt) <= 0) { this.startChase(S); return; }
     if (v.removed || v.dead || v.driver === 'player' || (!S.ran && (car.removed || car.dead || car.driver === 'player' || !car.driver || car.driver.dead))) { this.end(S); return; }
     if (S.runner && (S.runner.removed || S.runner.dead)) { S.runner = null; S.phase = 'back'; S.t = 0; }
     const fx = Math.sin(car.heading), fz = Math.cos(car.heading);

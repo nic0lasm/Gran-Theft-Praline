@@ -70,6 +70,7 @@
   #speed .vh div { height: 100%; background: #ffb74d; }
   #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 15; }
   #suppress { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 220px 70px rgba(10,12,16,.95); z-index: 9; }
+  #gas { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 9; background: radial-gradient(ellipse at center, rgba(236,238,236,.3) 0%, rgba(240,240,232,.62) 62%, rgba(196,84,70,.7) 100%); }
   #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 160px 40px rgba(200,0,0,.9); z-index: 9; }
   #progress { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); width: 260px; display: none; text-align: center; font-size: 14px; font-weight: 700; }
   #progress .bar { height: 10px; }

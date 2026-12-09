@@ -411,7 +411,7 @@ export class WeaponSystem {
     if (blind) this.coverSkip = blind.skip;
     const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
-    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1);
+    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1) * (1 + (pl.gas || 0) * 2.5);
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = aimPoint.clone().sub(muzzle).normalize();

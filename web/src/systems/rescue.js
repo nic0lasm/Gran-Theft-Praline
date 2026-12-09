@@ -192,7 +192,7 @@ function medicBrain(p, dt) {
 
 // No metre gained toward the scene for a while (stuck, lost or going
 // round in circles): true once, then it starts counting again.
-function noProgress(u, d, dt) {
+export function noProgress(u, d, dt) {
   if (u.best === undefined || d < u.best - 4) { u.best = d; u.since = 0; return false; }
   u.since += dt;
   if (u.since < 9) return false;
@@ -201,14 +201,14 @@ function noProgress(u, d, dt) {
 }
 
 // The road beside a point.
-function kerbOf(g, p) {
+export function kerbOf(g, p) {
   const r = g.grid.findNearest(p.x, p.z, (t) => t === T.ROAD, 18);
   return r ? { x: r.x, z: r.z } : null;
 }
 
 // An emergency vehicle and its crew, 90-150 m from the scene on a road
 // that leads there, siren on, driving to the kerb by it.
-function spawnUnit(g, type, paint, scene, kb, outfit, n) {
+export function spawnUnit(g, type, paint, scene, kb, outfit, n) {
   const grid = g.grid, pl = g.player;
   let paths = 0;
   for (let tries = 0; tries < 25; tries++) {
@@ -243,7 +243,7 @@ function spawnUnit(g, type, paint, scene, kb, outfit, n) {
 }
 
 // Put a unit back on a road 25-50 m from the scene, unseen.
-function rerouteUnit(g, v, b) {
+export function rerouteUnit(g, v, b) {
   const grid = g.grid, pl = g.player;
   for (let tries = 0; tries < 20; tries++) {
     const a = rand() * Math.PI * 2, r = rand.range(25, 50);

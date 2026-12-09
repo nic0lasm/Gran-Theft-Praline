@@ -298,6 +298,16 @@ export class PoliceSystem {
       c.move(dt, true);
       return;
     }
+    // Lobbing tear gas (tearGas.js picks the thrower): an overarm throw.
+    if (c.throwT > 0) {
+      const t0 = c.throwT;
+      c.throwT -= dt;
+      c.speed = 0; c.anim = 'throwG'; c.cover = null; c.crouch = false;
+      c.vs = Math.max(0, (c.vs || 0) - dt * 20); // (planted for the throw)
+      if (t0 > 0.38 && c.throwT <= 0.38 && c.throwAt) { g.combat.npcThrowGas(c, c.throwAt.x, c.throwAt.z); c.throwAt = null; }
+      c.shootCd = Math.max(c.shootCd || 0, 0.6);
+      return;
+    }
     // Back in the car when the player drives away.
     if (pl.vehicle && d > 25 && c.unit && !c.unit.dead && !c.unit.driver && dist(c.x, c.z, c.unit.x, c.unit.z) < 25) {
       c.speed = 5.5; c.anim = 'run';
@@ -567,6 +577,8 @@ export class PoliceSystem {
   sees(o, heading, range, beam, beamRange) {
     const g = this.game, pl = g.player;
     const d = dist(o.x, o.z, pl.x, pl.z);
+    // (in the fog they see no farther than anyone else)
+    if (WEATHER.fog > 0 && !g.interior) range *= 1 - 0.6 * WEATHER.fog;
     if (d > range || !g.grid.lineOfSight(o.x, o.z, pl.x, pl.z)) return false;
     const loud = !!pl.vehicle || pl.speed > 5 || (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 2) || pl.punchT > 0;
     if (loud) return true;
@@ -739,6 +751,9 @@ export class PoliceSystem {
       const e = s && s.unit && s.unit.v;
       if (e && e.siren && e.driver) near = Math.min(near, dist(e.x, e.z, pl.x, pl.z));
     }
+    // (a police car chasing someone else's car)
+    const ts = g.trafficStop && g.trafficStop.s;
+    if (ts && ts.chase && ts.v.siren && ts.v.driver && !ts.v.dead) near = Math.min(near, dist(ts.v.x, ts.v.z, pl.x, pl.z));
     this.sirenLevel = near < 150 ? 1 - near / 150 : 0;
     g.audio.siren(this.sirenLevel, g.time);
     void wrapAngle;
@@ -756,7 +771,7 @@ export class PoliceSystem {
 }
 
 const VEH_NAMES = {
-  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
+  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', depanneuse: 'une dépanneuse', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
   scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v',
 };

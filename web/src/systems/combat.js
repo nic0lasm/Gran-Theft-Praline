@@ -36,7 +36,7 @@ const _v = new THREE.Vector3();
 
 // Shared meshes for what flies through the air.
 let PROJ = null;
-function projectileMeshes() {
+export function projectileMeshes() {
   if (PROJ) return PROJ;
   const grenade = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshStandardMaterial({ color: 0x4a5a2a, roughness: 0.6 }));
   grenade.scale.set(1, 1.2, 1);
@@ -48,7 +48,9 @@ function projectileMeshes() {
   const rag = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
   rag.position.y = 0.2;
   bottle.add(rag);
-  PROJ = { grenade, bottle };
+  // (a police tear gas canister: same paint, another shape)
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.15, 10).rotateZ(Math.PI / 2), grenade.material);
+  PROJ = { grenade, bottle, can };
   return PROJ;
 }
 
@@ -350,6 +352,21 @@ export class CombatSystem {
     if (inv.clip + inv.reserve <= 0) { delete pl.ammo[w.id]; pl.weapon = 'fists'; }
   }
 
+  // A cop lobs a tear gas canister at (tx, tz).
+  npcThrowGas(c, tx, tz) {
+    const g = this.game;
+    const sx = c.x + Math.sin(c.heading) * 0.3, sz = c.z + Math.cos(c.heading) * 0.3, sy = 1.75;
+    const d = Math.hypot(tx - sx, tz - sz), T = clamp(d / 13, 0.7, 1.6);
+    const vel = new THREE.Vector3((tx - sx) / T, (0.1 - sy) / T + 0.5 * GRAV * T, (tz - sz) / T);
+    const pos = new THREE.Vector3(sx, sy, sz);
+    const mesh = projectileMeshes().can.clone();
+    mesh.position.copy(pos);
+    mesh.castShadow = true;
+    g.scene.add(mesh);
+    this.projectiles.push({ kind: 'gas', mesh, pos, vel, t: 0, fuse: T + 0.5, spin: rand.range(6, 12), from: 'police', ignore: c });
+    g.audio.noiseBurst(0.08, 900, 0.1);
+  }
+
   updateProjectiles(dt) {
     const g = this.game, grid = g.grid;
     const ceil = g.interior ? g.interior.B.H - 0.1 : 60;
@@ -435,7 +452,11 @@ export class CombatSystem {
       } else {
         if (hit && Math.abs(p.vel.y) + Math.abs(p.vel.x) > 2.5 && (p.clinkT || 0) < p.t) { p.clinkT = p.t + 0.12; g.audio.noiseBurst(0.04, 3200, 0.1); }
         p.fuse -= dt;
-        if (p.fuse <= 0) {
+        if (p.fuse <= 0 && p.kind === 'gas') {
+          // (no blast: the canister stays where it lies and hisses)
+          this.projectiles.splice(i, 1);
+          g.tearGas.start(p.pos.x, p.pos.y, p.pos.z, p.mesh);
+        } else if (p.fuse <= 0) {
           p.mesh.removeFromParent();
           this.projectiles.splice(i, 1);
           this.blast(p.pos.clone().setY(Math.max(isWater(p.pos.x, p.pos.z) ? WATER_Y + 0.4 : 0.4, p.pos.y)), { from: p.from });

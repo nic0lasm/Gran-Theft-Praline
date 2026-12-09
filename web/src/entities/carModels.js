@@ -154,7 +154,18 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null;
+// The tow truck's wheel-lift: one shared set of parts.
+let TOW_ARM = null;
+function towArmGeo() {
+  if (TOW_ARM) return TOW_ARM;
+  // (from the pivot under the back bumper, reaching back: a boom, a cross
+  // bar and two forks that take the wheels; z negative is behind)
+  const parts = [boxAt(0.16, 0.13, 1.2, 0, 0, -0.6), boxAt(1.5, 0.1, 0.12, 0, -0.02, -1.18), boxAt(0.22, 0.2, 0.3, 0, 0.02, -0.05)];
+  for (const s of [1, -1]) parts.push(boxAt(0.08, 0.07, 0.5, s * 0.6, -0.03, -1.45), boxAt(0.08, 0.07, 0.22, s * 0.44, -0.03, -1.7));
+  TOW_ARM = share(mergeGeometries(parts.map((x) => (x.index ? x.toNonIndexed() : x))));
+  return TOW_ARM;
+}
 // The French ambulance flank: a band of blue and yellow squares
 // (retroreflective), SAMU in its middle.
 function samuBand() {
@@ -1068,6 +1079,34 @@ export function buildCar(def, paintMat, opts = {}) {
     }
   }
 
+  // A tow truck: amber beacons on a roof bar, « DÉPANNAGE » down the
+  // flanks and the wheel-lift folded up under the back doors.
+  let towArm = null;
+  if (def.tow) {
+    if (!TOW_BAND) TOW_BAND = textTexture('DÉPANNAGE  24 h / 24', '#f08a00', '#141414', 1024, 64, 'bold 42px Arial, sans-serif');
+    const zB = C.zOf(C.S.wsL + 0.42) - 0.12, y = (H + C.S.belt) / 2 - 0.1;
+    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.3, 0.006, s, 24, true, 1))), new THREE.MeshStandardMaterial({ map: TOW_BAND, roughness: 0.4 }));
+    chassis.add(band);
+    parts.push(band);
+    lightA = new THREE.MeshStandardMaterial({ color: 0xb06000, emissive: 0xff9a10, emissiveIntensity: 0.2 });
+    lightB = new THREE.MeshStandardMaterial({ color: 0xb06000, emissive: 0xff9a10, emissiveIntensity: 0.2 });
+    const zr = C.zOf(C.S.wsL + 0.42) - 0.3;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.26), CAR_MAT.dark);
+    base.position.set(0, H + 0.03, zr);
+    chassis.add(base);
+    for (const [sx, m] of [[-1, lightA], [1, lightB]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.22), m);
+      b.position.set(sx * 0.4, H + 0.12, zr);
+      chassis.add(b);
+    }
+    towArm = new THREE.Group();
+    towArm.position.set(0, 0.42, -L / 2 + 0.05);
+    towArm.rotation.x = 0.55;
+    const arm = new THREE.Mesh(towArmGeo(), CAR_MAT.dark);
+    towArm.add(arm);
+    chassis.add(towArm);
+  }
+
   // Wheels.
   const wheels = [], frontWheels = [];
   // Alloys with five spokes or ten thin ones, or steel wheels under a
@@ -1099,7 +1138,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, leverAt: B.leverAt || null, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, leverAt: B.leverAt || null, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors, towArm };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.
@@ -1218,10 +1257,12 @@ export function batchLamps(headMat, tailMat, look) {
   tailMat.userData.batchGroup = 'lampTail-' + look; tailMat.userData.batchEmissive = true;
 }
 
-export function updateHeadlightFX(night, rain, overcast) {
+export function updateHeadlightFX(night, rain, overcast, fog = 0) {
   const fx = headlightFX();
-  fx.pool.opacity = night * 0.22;
-  fx.beam.uniforms.uOpacity.value = night * (0.035 + 0.12 * Math.max(rain, overcast * 0.4));
+  // (in the fog the beams show by day too, as shafts in the grey)
+  const k = Math.max(night, fog * 0.55);
+  fx.pool.opacity = k * 0.22;
+  fx.beam.uniforms.uOpacity.value = k * (0.035 + 0.12 * Math.max(rain, overcast * 0.4, fog * 1.6));
 }
 
 // Glass is see-through when looked at straight on and turns into a mirror

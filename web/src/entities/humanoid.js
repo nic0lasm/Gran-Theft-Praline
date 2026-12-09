@@ -232,6 +232,20 @@ function shade(hex, k) {
   return _c.getHex();
 }
 
+// The right arm of someone feeding birds, over one throw (t in [0, 2.6) s):
+// a hand in the bag at the belly, a little wind-up, a flick out and down.
+const _feed = { a: 0, z: 0, e: 0, lean: 0 };
+const smooth = (k) => { k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k); };
+function feedArm(t) {
+  let a = -0.2, z = -0.2, e = -1.3, lean = 0;
+  if (t > 1.7 && t < 2.08) { const k = smooth((t - 1.7) / 0.38); a = -0.2 + 0.1 * k; z = -0.2 - 0.15 * k; e = -1.3 - 0.2 * k; }
+  else if (t >= 2.08 && t < 2.28) { const k = smooth((t - 2.08) / 0.2); a = -0.1 - 0.85 * k; z = -0.35 + 0.65 * k; e = -1.5 + 1.25 * k; lean = 0.08 * k; }
+  else if (t >= 2.28) { const k = smooth((t - 2.28) / 0.32); a = -0.95 + 0.75 * k; z = 0.3 - 0.5 * k; e = -0.25 - 1.05 * k; lean = 0.08 * (1 - k); }
+  else a += Math.sin(t * 9) * 0.04; // rummaging in the bag
+  _feed.a = a; _feed.z = z; _feed.e = e; _feed.lean = lean;
+  return _feed;
+}
+
 export class Humanoid {
   constructor(outfit, scale = 1) {
     const o = { hairStyle: 'short', sleeves: 'long', legs: 'pants', ...outfit };
@@ -703,6 +717,14 @@ export class Humanoid {
     this.torso.rotation.x = 0; this.torso.rotation.z = 0;
     let al = -s * amp * 0.75, ar = s * amp * 0.75, alz = 0.08, arz = -0.08;
     let el = -(0.18 + (run ? 0.95 : 0.25) * (amp ? 1 : 0.4)), er = el;
+    if (this.drunkK > 0.01 && (state === 'walk' || state === 'idle')) {
+      // Drunk: rolling, slumped, arms loose.
+      const ph = this.animClock * 1.55 + (this.drunkPh || 0), k = this.drunkK;
+      this.torso.rotation.z = 0.16 * k * Math.sin(ph); this.torso.rotation.x = 0.1 * k;
+      this.head.rotation.z = -0.1 * k * Math.sin(ph + 0.6); this.head.rotation.x = 0.12 * k;
+      alz += 0.15 * k; arz -= 0.15 * k;
+    }
+    if (state === 'escorted') { al = ar = 0.45; alz = 0.32; arz = -0.32; el = er = -0.75; this.head.rotation.x = 0.18; } // cuffed behind the back, walked off
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
     if (state === 'aim' && this.shield) { al = -1.15; alz = 0.95; el = -1.25; } // the left arm locked round a hostage's chest
     else if (state === 'guard') {
@@ -917,6 +939,12 @@ export class Humanoid {
         this.head.rotation.y *= 1 - b; this.head.rotation.y -= 0.3 * b;
         this.head.rotation.x = 0.12 * b;
       }
+      if (this.boomBpm > 0 && !this.drivePhone) {
+        // Music on loud: the head nods on the beat, the shoulders with it.
+        const b = Math.sin(this.animClock * Math.PI * this.boomBpm / 60);
+        this.head.rotation.x += 0.12 * b * b - 0.03;
+        this.torso.rotation.x += 0.02 * b;
+      }
       if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
       else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
       if (this.gestT > 0) {
@@ -993,11 +1021,24 @@ export class Humanoid {
         this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
         ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
       }
-    } else if (state === 'sit') {
+    } else if (state === 'sit' || state === 'sitFeed') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;
       this.kneeL.rotation.x = this.kneeR.rotation.x = Math.PI / 2 - 0.1;
       al = ar = -0.5; alz = 0.12; arz = -0.12; el = er = -0.9;
+      if (state === 'sitFeed') {
+        const f = feedArm(this.feedC || 0);
+        ar = f.a; arz = f.z; er = f.e;
+        al = -0.35; alz = 0.2; el = -1.0; // the bag held in the lap
+        this.torso.rotation.x = 0.1 + f.lean; this.head.rotation.x = 0.28;
+      }
+    } else if (state === 'feed') {
+      // Standing, throwing bread: the left hand holds the bag at the belly,
+      // the right one dips into it and flicks the crumbs out.
+      const f = feedArm(this.feedC || 0);
+      ar = f.a; arz = f.z; er = f.e;
+      al = -0.2; alz = 0.25; el = -1.35;
+      this.torso.rotation.x = 0.08 + f.lean; this.head.rotation.x = 0.3;
     } else if (state === 'work') {
       const w = Math.sin(this.phase * 0.7 + performance.now() * 0.006) * 0.25;
       al = -0.6 + w; ar = -0.6 - w; alz = 0.2; arz = -0.2; el = er = -0.9;
@@ -1057,6 +1098,39 @@ export class Humanoid {
       al = ar = -0.9 - 0.65 * e; alz = 0.15; arz = -0.15; el = er = -1.4 * (1 - e) - 0.1;
       this.torso.rotation.x = 0.1 + 0.2 * e;
       this.legL.rotation.x = -0.35 * e; this.kneeL.rotation.x = 0.2 * e; this.legR.rotation.x = 0.25 * e;
+    } else if (state === 'bise') {
+      // La bise: leaning in, cheek to one cheek then the other, a hand on
+      // the other's arm.
+      const t = (this.greetC = this.lastState === 'bise' ? (this.greetC || 0) + dt : 0);
+      const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4)); // (cut short by the end of the greeting)
+      const side = t < 0.8 ? 1 : -1, sw = Math.min(1, Math.abs(t - 0.8) * 6);
+      this.torso.rotation.x = 0.2 * env;
+      this.head.rotation.y = side * 0.75 * env * sw;
+      this.head.rotation.x = 0.12 * env;
+      ar = -0.55 * env; arz = 0.25 * env; er = -0.6 * env;
+    } else if (state === 'shake') {
+      // A handshake: the right hand out, pumped twice.
+      const t = (this.greetC = this.lastState === 'shake' ? (this.greetC || 0) + dt : 0);
+      const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4));
+      ar = -0.8 * env + (t > 0.3 && t < 1.1 ? Math.sin(t * 15) * 0.1 : 0); arz = 0.12 * env; er = -0.45 * env;
+      this.torso.rotation.x = 0.06 * env;
+    } else if (state === 'wrest') {
+      // Two people fighting over a gun: both hands on it at chest height,
+      // pulled this way and that.
+      const t = (this.wrestC = this.lastState === 'wrest' ? (this.wrestC || 0) + dt : 0);
+      const yank = Math.sin(t * 13), pull = Math.sin(t * 7.3);
+      ar = al = -1.25 + pull * 0.12; er = el = -0.55 - yank * 0.15; arz = 0.32; alz = -0.32;
+      this.torso.rotation.y = yank * 0.28; this.torso.rotation.x = -0.08 + pull * 0.06;
+      this.hips.rotation.y = -yank * 0.1;
+      this.legL.rotation.x += -0.2; this.legR.rotation.x += 0.25; this.kneeL.rotation.x += 0.2; this.kneeR.rotation.x += 0.15;
+    } else if (state === 'throwG') {
+      // An overarm lob (a cop's tear gas canister): cocked behind the head,
+      // whipped over, the other arm out in front.
+      const t = (this.throwC = this.lastState === 'throwG' ? (this.throwC || 0) + dt : 0);
+      if (t < 0.5) { const k = smooth(t / 0.4); ar = -3.3 * k; er = -1.5 * k; this.torso.rotation.y = -0.4 * k; }
+      else if (t < 0.64) { const k = smooth((t - 0.5) / 0.14); ar = -3.3 + 2.1 * k; er = -1.5 + 1.4 * k; this.torso.rotation.y = -0.4 + 0.7 * k; this.torso.rotation.x = 0.15 * k; }
+      else { const k = smooth((t - 0.64) / 0.25); ar = -1.2 + 0.8 * k; er = -0.1 - 0.2 * k; this.torso.rotation.y = 0.3 * (1 - k); this.torso.rotation.x = 0.15 * (1 - k); }
+      arz = -0.15; al = -1.0; alz = 0.15; el = -0.3;
     } else if (state === 'surf') {
       // Riding on a car's roof: feet apart, knees bent, arms out for
       // balance, the body leaning into the pulls of the car.

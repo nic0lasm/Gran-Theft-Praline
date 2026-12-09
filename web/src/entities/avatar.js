@@ -234,7 +234,8 @@ function buildTemplate(name, gltf) {
   const lower = legs.slice();
   lower[index.get(root)] = 1;
   if (pelvis) lower[index.get(pelvis)] = 1;
-  const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR: sub(['Bip01_R_Clavicle']) };
+  const armR = sub(['Bip01_R_Clavicle']);
+  const masks = { upper, lower, armL: sub(['Bip01_L_Clavicle']), armR, lowerArmR: lower.map((v, i) => v | armR[i]) };
   // Legs for the foot IK: the bone path from the root to each foot, and the
   // ankle's height when standing.
   const pathTo = (b) => { const p = []; for (let o = b; o && o.isBone; o = o.parent) p.unshift(index.get(o)); return p; };
@@ -478,12 +479,15 @@ export class AvatarRig {
       case 'idle': case 'walk': case 'run':
         if (umb) return moving ? { key: 'loco/armL', base: 'loco', proc: 'armL' } : { key: 'umbrella', base: 'umbrella_idle_01' };
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
-      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'guitar': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
+      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'guitar': case 'escorted': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
       case 'cup': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'idle/armR', base: 'idle', proc: 'armR' };
-      case 'hail': case 'smoke': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
+      case 'hail': case 'smoke': case 'shake': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
+      case 'bise': case 'throwG': case 'wrest': return { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
+      case 'sitFeed': return { key: 'sit/feed', base: 'sit_chair_idle_neutral_01', proc: 'lowerArmR' };
+      case 'feed': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
     }
     return null;
   }
@@ -585,6 +589,26 @@ export class AvatarRig {
         for (const p of path) _q3.multiply(bones[p].quaternion);
         _w3.set(0, 0, tpl.flip ? -1 : 1);
         _q4.setFromAxisAngle(_w3, h.limp * 0.24 * st);
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+      }
+    }
+    // Drunk: the upper body rolls side to side and slumps forward.
+    if (h.drunkK > 0.01 && (key.startsWith('loco') || key === 'idle')) {
+      const sp = tpl.spineIdx || (tpl.spineIdx = ['Bip01_Spine1', 'Bip01_Spine2', 'Bip01_Neck', 'Bip01_Head'].map((n) => info.findIndex((i) => i.name === n)));
+      const i = sp[0];
+      if (i >= 0) {
+        _q3.copy(tpl.rootParentQ);
+        const path = [];
+        for (let p = info[i].parent; p >= 0; p = info[p].parent) path.unshift(p);
+        for (const p of path) _q3.multiply(bones[p].quaternion);
+        const ph = (h.animClock || 0) * 1.55 + (h.drunkPh || 0);
+        _w3.set(0, 0, tpl.flip ? -1 : 1);
+        _q4.setFromAxisAngle(_w3, h.drunkK * 0.16 * Math.sin(ph));
+        _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
+        bones[i].quaternion.premultiply(_q5);
+        _w3.set(1, 0, 0);
+        _q4.setFromAxisAngle(_w3, h.drunkK * (0.1 + 0.05 * Math.sin(ph * 0.5)));
         _q5.copy(_q3).invert().multiply(_q4).multiply(_q3);
         bones[i].quaternion.premultiply(_q5);
       }

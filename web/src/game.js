@@ -15,9 +15,12 @@ import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
+import { FootPatrol } from './systems/footPatrol.js';
+import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
+import { TearGas } from './systems/tearGas.js';
 import { LampShots } from './systems/lampShots.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
@@ -42,7 +45,7 @@ import { PigeonSystem } from './systems/pigeons.js';
 import { DogSystem } from './systems/dogs.js';
 import { ShotGlass } from './systems/shotGlass.js';
 import { Encounters } from './systems/encounters.js';
-import { Radio } from './systems/radio.js';
+import { Radio, StreetRadio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
 import { useNeutralToneMapping } from './render/toneMap.js';
@@ -169,9 +172,12 @@ export class Game {
     this.buskers = new Buskers(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
+    this.footPatrol = new FootPatrol(this);
+    this.towing = new Towing(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
+    this.tearGas = new TearGas(this);
     this.lampShots = new LampShots(this);
     this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
@@ -188,6 +194,7 @@ export class Game {
     this.shotGlass = new ShotGlass(this);
     this.encounters = new Encounters(this);
     this.radio = new Radio(this);
+    this.streetRadio = new StreetRadio(this);
     this.hud = new Hud(this);
     this.phone = new Phone(this);
     this.perf = new PerfOverlay(this);
@@ -376,6 +383,7 @@ export class Game {
     const menu = document.getElementById('pause');
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
+    if (this.streetRadio) this.streetRadio.mute(on);
     if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
@@ -427,9 +435,12 @@ export class Game {
         this.buskers.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
+        this.footPatrol.reset();
+        this.towing.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
+        this.tearGas.reset();
         this.lampShots.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
@@ -496,7 +507,7 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
-      if (!v.driver && !v.ai && v !== pl.vehicle) {
+      if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
         // Unattended cars roll to a stop.
         // (one the player bailed out of coasts on for a while)
         if (v.coastT > 0) v.coastT -= dt;
@@ -532,7 +543,7 @@ export class Game {
       if (v.dyn && v.dyn.wheels && !v.def.bike && !v.dead && !v.isBoat && Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z) < 110) this.wheelSmoke(v, dt);
       // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
       let marking = false;
-      if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
+      if (!v.def.bike && !v.dead && !v.towBy && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
         const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
         const vS = v.vx * sx + v.vz * sz;
         const slide = Math.abs(vS) > 2.2;
@@ -717,11 +728,13 @@ export class Game {
       this.buskers.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
+      this.footPatrol.update(dt);
+      this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
-    if (!this.interior) this.updateVehicles(dt);
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); }
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);
@@ -740,6 +753,7 @@ export class Game {
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
     if (!this.interior) this.fuel.update(dt);
+    this.tearGas.update(dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);
@@ -747,8 +761,9 @@ export class Game {
     this.lampShots.update(dt);
     this.encounters.update(dt);
     this.radio.update();
+    this.streetRadio.update(dt);
     this.weather.update(dt);
-    updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
+    updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast, this.interior ? 0 : this.weather.fog);
     this.updateHeadSpot();
     this.nightLights.update(dt);
     this.lampHalos.update(dt);

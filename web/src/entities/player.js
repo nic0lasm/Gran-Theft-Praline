@@ -117,6 +117,75 @@ export class Player {
     if (this.health <= 0) { this.health = 0; this.game.wasted(); }
   }
 
+  // ---- Wresting a gun away -------------------------------------------------
+  // Up against an armed man with bare hands (or a blade): both hands on his
+  // gun, a short struggle (a shot may go off), then the gun is his, or the
+  // other one tears free and hits back. Odds: better from the side or
+  // behind, worse against a cop, worse still against the SWAT.
+  startWrest(p) {
+    const g = this.game;
+    const ux = this.x - p.x, uz = this.z - p.z, l = Math.hypot(ux, uz) || 1;
+    const facing = Math.sin(p.heading) * ux / l + Math.cos(p.heading) * uz / l;
+    const fit = (g.stats.fitness || 0) / 100;
+    let odds = 0.58 + 0.25 * fit;
+    odds *= facing > 0.5 ? 0.78 : 1.3;
+    if (p.swat) odds *= 0.55; else if (p.cop) odds *= 0.82;
+    if (p.disarmT > 0 || p.stunT > 0) odds = 0.95;
+    this.wrest = { p, t: 0, dur: 0.95, ok: rand() < Math.min(0.92, odds), bang: rand() < 0.35 };
+    p.wrestT = 1.05; p.wrestBy = this;
+    this.speed = 0; this.vx = this.vz = 0;
+    if (g.speech) g.speech.say(p, p.cop ? 'copShout' : 'grabbed', { cd: 1, force: true });
+    g.audio.noiseBurst(0.1, 600, 0.25);
+    if (p.cop) g.police.crime(2, this.x, this.z, 'assault');
+  }
+
+  updateWrest(dt) {
+    const g = this.game, W = this.wrest, p = W.p;
+    if (p.removed || p.dead || p.rag || p.fly || this.rag || this.dead || this.vehicle) { p.wrestT = 0; this.wrest = null; return; }
+    W.t += dt;
+    // Face to face, an arm's length apart, swaying as they pull.
+    const ux = this.x - p.x, uz = this.z - p.z, l = Math.hypot(ux, uz) || 1;
+    const sway = Math.sin(W.t * 13) * 0.05;
+    const k = Math.min(1, dt * 10);
+    const tx = p.x + (ux / l) * 0.72 + (-uz / l) * sway, tz = p.z + (uz / l) * 0.72 + (ux / l) * sway;
+    if (g.grid.walkable(tx, tz)) { this.x += (tx - this.x) * k; this.z += (tz - this.z) * k; }
+    this.heading = Math.atan2(p.x - this.x, p.z - this.z);
+    p.heading = Math.atan2(this.x - p.x, this.z - p.z);
+    this.speed = 0; this.vx = this.vz = 0;
+    this.h.gun.visible = false;
+    this.h.animate(dt, 0, 'wrest', 0);
+    // (the gun goes off between them)
+    if (W.bang && W.t > 0.45) { W.bang = false; g.weapons.npcShoot(p, this, 0); if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.15); }
+    if (W.t < W.dur) return;
+    this.wrest = null;
+    p.wrestT = 0; p.wrestBy = null;
+    const nx = (p.x - this.x) / l, nz = (p.z - this.z) / l; // from him to the other
+    if (W.ok) {
+      const wpn = p.swat ? 'rifle' : p.gunSound && WEAPONS[p.gunSound] && !WEAPONS[p.gunSound].melee ? p.gunSound : 'pistol';
+      const prev = this.weapon;
+      this.giveWeapon(wpn, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : wpn === 'smg' ? 32 : 12);
+      this.weapon = wpn;
+      if (prev !== wpn) this.h.setGun(WEAPONS[wpn].gun || 'pistol');
+      p.h.gun.visible = false;
+      p.droppedGun = null;
+      p.disarmT = p.cop ? rand.range(10, 15) : rand.range(20, 30);
+      p.shove = { x: nx * 3, z: nz * 3 };
+      p.h.flinch(nx, nz, 0.9, 'chest', p.vh ?? p.heading);
+      if (g.speech) g.speech.say(p, 'disarmed', { cd: 1, force: true });
+      if (!p.cop && !p.brain) { p.state = 'flee'; p.threat = { x: this.x, z: this.z }; p.timer = rand.range(6, 10); }
+      g.hud.toast(`Arme arrachée : ${WEAPONS[wpn].name}`);
+      g.audio.tone(700, 0.06, 0.06, 'square');
+      g.stats.gunGrabs = (g.stats.gunGrabs || 0) + 1;
+    } else {
+      // He tears free: a blow with the gun, or a shove to the ground.
+      p.shootCd = 0.25;
+      if (rand() < 0.4 && this.knockDown({ x: -nx * 2.4, y: 0.4, z: -nz * 2.4 }, 0.6)) this.hurt(4);
+      else { this.hitDir = { x: -nx, z: -nz }; this.hitY = 1.6; this.hurt(9); }
+      g.audio.punch && g.audio.punch();
+      if (g.speech) g.speech.say(p, p.cop ? 'copShout' : 'grabFail', { cd: 1, force: true });
+    }
+  }
+
   // ---- Human shield --------------------------------------------------------
   canShield(p) {
     const w = WEAPONS[this.weapon];
@@ -1299,6 +1368,7 @@ export class Player {
     if (this.cuffed) { this.updateCuffed(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }
+    if (this.wrest) { this.updateWrest(dt); return; }
     if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
@@ -1451,7 +1521,10 @@ export class Player {
       this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
       // (someone's back within reach: a pocket to go through)
       this.pocketTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
+      // (an armed man right in front, bare hands or a blade: G wrests the gun)
+      this.gunTo = !g.interior && !this.dead && !photo && !this.shield && WEAPONS[this.weapon].melee ? g.peds.grabGunTarget(this) : null;
     }
+    const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
     const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
@@ -1478,6 +1551,9 @@ export class Player {
     } else if (input.hit('KeyE') && pocket) {
       g.pickpocket.start(pocket);
       return;
+    } else if (input.hit('KeyG') && gunTo) {
+      this.startWrest(gunTo);
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
@@ -1501,6 +1577,7 @@ export class Player {
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
+    if (gunTo && !g.hud.helpLocked) g.hud.help('G : lui arracher son arme');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];

@@ -18,6 +18,7 @@ export const VEHICLE_TYPES = {
   taxi: { name: 'Taxi', len: 4.6, wid: 1.85, hgt: 1.5, maxSpeed: 44, accel: 10, grip: 8.5, steer: 0.55, health: 900, cabin: [0.5, 0.05], taxi: true, profile: 'sedan' },
   ambulance: { name: 'Ambulance du SAMU', len: 5.1, wid: 2.0, hgt: 2.4, maxSpeed: 40, accel: 8, grip: 7.5, steer: 0.5, health: 1300, cabin: [0.8, 0.0], van: true, ambulance: true },
   pompiers: { name: 'Fourgon des pompiers', len: 5.4, wid: 2.1, hgt: 2.5, maxSpeed: 38, accel: 7.5, grip: 7.5, steer: 0.48, health: 1600, cabin: [0.8, 0.0], van: true, fire: true },
+  depanneuse: { name: 'Dépanneuse', len: 5.4, wid: 2.0, hgt: 2.35, maxSpeed: 34, accel: 7, grip: 7.2, steer: 0.48, health: 1500, cabin: [0.8, 0.0], van: true, tow: true },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
@@ -140,6 +141,7 @@ export class Vehicle {
     this.blink = 0; // indicators: 1 left, -1 right, 2 hazards
     this.lightA = m.lightA;
     this.lightB = m.lightB;
+    this.towArm = m.towArm || null; // (a tow truck's wheel-lift)
     this.wheels = m.wheels;
     this.wheelR = m.wheelR || (d.bus ? 0.5 : d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
@@ -187,7 +189,7 @@ export class Vehicle {
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
-    k[16] = da;
+    k[16] = da + (this.towArm ? this.towArm.rotation.x * 1e3 : 0);
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
@@ -971,7 +973,8 @@ export class Vehicle {
       this.headMat.emissiveIntensity = (this.flashT * 7) % 2 < 1 ? 3 : 0.2 + night * 2.5;
       this.tailMat.emissiveIntensity = this.brakeLight ? 2.5 : 0.3 + night * 0.9;
     } else if (this.headMat) {
-      this.headMat.emissiveIntensity = on ? 0.2 + night * 2.5 : 0.05;
+      // (dipped beams on in the fog, day or night)
+      this.headMat.emissiveIntensity = on ? 0.2 + Math.max(night, WEATHER.fog * 0.7) * 2.5 : 0.05;
       this.tailMat.emissiveIntensity = !on ? 0.05 : (this.brakeLight ? 2.5 : 0.3 + night * 0.9);
     }
     if (this.indMats) {
@@ -982,7 +985,7 @@ export class Vehicle {
     }
     if (this.lamps) {
       const L = this.lamps, U = L.userData;
-      L.visible = U.beams.visible = on && night > 0.15 && !this.headBroken;
+      L.visible = U.beams.visible = on && (night > 0.15 || WEATHER.fog > 0.3) && !this.headBroken;
       // (one lamp left: its beam alone, the pool narrower on its side)
       const one = this.headOut.length > 1 && this.headOut[0] !== this.headOut[1] ? (this.headOut[0] ? 1 : 0) : -1;
       if (U.one !== one && U.beamSide) {
@@ -1004,8 +1007,15 @@ export class Vehicle {
       const ph = Math.floor(time * 6) % 2;
       this.lightA.emissiveIntensity = on ? (ph ? 4 : 0.1) : 0.15;
       this.lightB.emissiveIntensity = on ? (ph ? 0.1 : 4) : 0.15;
-      this.lightA.emissive.setHex(0x2050ff);
-      this.lightB.emissive.setHex(on && this.def.police ? 0xff2030 : 0x2050ff);
+      if (this.def.tow) {
+        // (amber, turning: the two lamps out of step, faster)
+        const ph2 = Math.floor(time * 8) % 2;
+        this.lightA.emissiveIntensity = on ? (ph2 ? 3.2 : 0.3) : 0.15;
+        this.lightB.emissiveIntensity = on ? (ph2 ? 0.3 : 3.2) : 0.15;
+      } else {
+        this.lightA.emissive.setHex(0x2050ff);
+        this.lightB.emissive.setHex(on && this.def.police ? 0xff2030 : 0x2050ff);
+      }
     }
     this.sync();
     // Suspension: the body pitches under braking and acceleration, rolls in
@@ -1136,6 +1146,8 @@ export function collideVehicles(list, onImpact) {
         if (o === m) continue;
         // A pair of moving cars once, from the first in the list.
         if (o._ci < m._ci && o._mv) continue;
+        // (a car on a tow truck's lift and the truck)
+        if (o.towBy === m || m.towBy === o) continue;
         const a = o._ci < m._ci ? o : m, b = a === m ? o : m;
         collidePair(a, b, circ, onImpact);
       }

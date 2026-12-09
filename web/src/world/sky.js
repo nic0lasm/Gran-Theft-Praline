@@ -101,6 +101,7 @@ export class Sky {
     this.overcast = 0;
     this.rain = 0;
     this.flash = 0;
+    this.fogK = 0; // Lyon's river fog, 0..1 (weather.js)
   }
 
   get hours() { return this.time; }
@@ -137,7 +138,8 @@ export class Sky {
     this.sun.color.copy(sunCol);
     const oc = this.overcast;
     // Clouds turn the sun into a soft, even light.
-    this.sun.intensity = 3.3 * day * (1 - 0.85 * oc);
+    // (and fog drowns it: a white disc at most, no shadows to speak of)
+    this.sun.intensity = 3.3 * day * (1 - 0.85 * oc) * (1 - 0.85 * this.fogK);
     const fx = focus.x, fz = focus.z;
     // (on the slopes the city is drawn raised: relief.js)
     const fy = reliefAt(fx, fz);
@@ -164,15 +166,24 @@ export class Sky {
     // than a clear night sky, most of all towards the horizon.)
     top.lerp(new THREE.Color(0x221b16).lerp(new THREE.Color(0x737b85), day), oc * 0.92);
     hor.lerp(new THREE.Color(0x4a3727).lerp(new THREE.Color(0x9ea4ab), day), oc * 0.85);
+    // Fog: one milky grey from the street to the zenith (sodium-brown at
+    // night, lit from inside by the lamps).
+    const fk = this.fogK;
+    if (fk > 0) {
+      const fogCol = new THREE.Color(0x3b342d).lerp(new THREE.Color(0xb4b8bb), day);
+      hor.lerp(fogCol, fk);
+      top.lerp(fogCol.clone().multiplyScalar(0.92), fk * 0.9);
+    }
     this.uniforms.top.value.copy(top);
     this.uniforms.horizon.value.copy(hor);
     this.uniforms.sunDir.value.copy(dir);
-    this.uniforms.sunColor.value.copy(sunCol).multiplyScalar(day * (1 - 0.9 * oc));
+    this.uniforms.sunColor.value.copy(sunCol).multiplyScalar(day * (1 - 0.9 * oc) * (1 - fk));
     this.uniforms.night.value = this.night;
     this.uniforms.time.value += dt * 60;
     this.uniforms.ground.value.copy(new THREE.Color(0x0c0c10).lerp(new THREE.Color(0x5a554c), day));
     this.uniforms.cloudCol.value.copy(new THREE.Color(0x272320).lerp(new THREE.Color(0xf4f2ee), day)).lerp(new THREE.Color(0xffb27a), golden * 0.5 * (1 - oc));
     this.uniforms.cloudCol.value.lerp(new THREE.Color(0x231d19).lerp(new THREE.Color(0x8e939a), day), oc * 0.8);
+    if (fk > 0) this.uniforms.cloudCol.value.lerp(hor, fk * 0.85);
     this.uniforms.overcast.value = oc;
     this.uniforms.flash.value = this.flash;
     this.dome.position.set(fx, 0, fz);
@@ -194,6 +205,14 @@ export class Sky {
     // The same air for the post pass (render/atmosphere.js): extinction per
     // metre at street level; a little thicker by night, much in the rain.
     this.hazeBeta = lerp(lerp(0.0008, 0.00055, day), 0.0026, this.rain * 0.85);
+    if (this.fogK > 0) {
+      // In the fog the far side of a square is a grey ghost, and beyond
+      // a hundred metres nothing at all.
+      const k = this.fogK;
+      this.fog.near = lerp(this.fog.near, 2, k);
+      this.fog.far = lerp(this.fog.far, 115, k);
+      this.hazeBeta = lerp(this.hazeBeta, 0.017, k);
+    }
     this.day = day;
     return { day, night: this.night, golden };
   }

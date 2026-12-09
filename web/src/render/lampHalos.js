@@ -70,7 +70,8 @@ export class LampHalos {
       this.build();
       if (!this.mesh) return;
     }
-    const night = g.sky.night, wet = Math.max(WEATHER.rain, 0.6 * (g.sky.overcast || 0) * WEATHER.wet);
+    // (fog: the thickest glow of all, wide balls of light round each lantern)
+    const night = g.sky.night, wet = Math.max(WEATHER.rain, 0.6 * (g.sky.overcast || 0) * WEATHER.wet, 1.25 * WEATHER.fog);
     const on = night > 0.04 && !g.interior;
     this.mesh.visible = on;
     if (!on) return;

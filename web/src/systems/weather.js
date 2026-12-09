@@ -9,21 +9,25 @@ import { clamp, dist, lerp, rand } from '../util.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 
 // Shared, read by the vehicles and the pedestrians.
-export const WEATHER = { rain: 0, wet: 0, overcast: 0 };
+export const WEATHER = { rain: 0, wet: 0, overcast: 0, fog: 0 };
 
 const STATES = {
   soleil: { cloud: 0, rain: 0, dur: [150, 360] },
   nuageux: { cloud: 0.6, rain: 0, dur: [80, 200] },
   pluie: { cloud: 0.92, rain: 0.6, dur: [100, 240] },
   orage: { cloud: 1, rain: 1, dur: [70, 160] },
+  // Lyon's fog, off the two rivers: no rain, a low grey lid and fifty
+  // metres of sight.
+  brouillard: { cloud: 0.8, rain: 0, fog: 1, dur: [120, 260] },
 };
 const NEXT = {
   soleil: [['nuageux', 1]],
-  nuageux: [['soleil', 0.4], ['pluie', 0.45], ['orage', 0.15]],
+  nuageux: [['soleil', 0.35], ['pluie', 0.4], ['orage', 0.13], ['brouillard', 0.12]],
+  brouillard: [['nuageux', 0.7], ['soleil', 0.3]],
   pluie: [['nuageux', 0.65], ['orage', 0.2], ['pluie', 0.15]],
   orage: [['pluie', 0.75], ['nuageux', 0.25]],
 };
-export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage']];
+export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage'], ['brouillard', 'Brouillard']];
 const MODE_KEY = 'gran-theft-praline-weather';
 
 const RAIN_DROPS = 22000, RAIN_BOX = 40, RAIN_H = 24;
@@ -227,7 +231,7 @@ export class WeatherSystem {
     this.game = game;
     this.state = 'soleil';
     this.timer = rand.range(120, 240);
-    this.overcast = 0; this.rain = 0; this.wet = 0; this.flash = 0;
+    this.overcast = 0; this.rain = 0; this.wet = 0; this.flash = 0; this.fog = 0;
     this.windA = rand() * Math.PI * 2;
     this.boltT = rand.range(5, 12);
     this.thunderT = -1; this.thunderNear = 0;
@@ -261,8 +265,13 @@ export class WeatherSystem {
 
   pickNext() {
     const opts = NEXT[this.state];
-    let r = rand() * opts.reduce((a, o) => a + o[1], 0);
-    for (const [s, w] of opts) { r -= w; if (r <= 0) return s; }
+    // Fog mostly in the morning and from dusk on, rarely at midday.
+    const h = this.game.sky ? this.game.sky.time : 12;
+    const fogW = h >= 5 && h < 11 ? 2.5 : h >= 17 || h < 5 ? 1.6 : 0.35;
+    let sum = 0;
+    for (const [s, w] of opts) sum += w * (s === 'brouillard' ? fogW : 1);
+    let r = rand() * sum;
+    for (const [s, w] of opts) { r -= w * (s === 'brouillard' ? fogW : 1); if (r <= 0) return s; }
     return opts[0][0];
   }
 
@@ -286,7 +295,13 @@ export class WeatherSystem {
     this.rain = toward(this.rain, rainTarget, 0.02 * fast);
     if (this.rain > 0.05) this.wet = Math.min(1, this.wet + dt * (0.02 + 0.05 * this.rain) * (fast > 1 ? 2.5 : 1));
     else this.wet = Math.max(0, this.wet - dt * 0.004 * (1 + 2 * (1 - this.overcast) * (sky.day ?? 1)));
-    WEATHER.rain = this.rain; WEATHER.wet = this.wet; WEATHER.overcast = this.overcast;
+    // (fog rolls in slowly and lifts slowly)
+    this.fog = toward(this.fog, st.fog || 0, 0.012 * fast);
+    if (this.fog > 0.05 && this.wet < 0.25) this.wet = Math.min(0.25, this.wet + dt * 0.002); // (damp streets)
+    WEATHER.rain = this.rain; WEATHER.wet = this.wet; WEATHER.overcast = this.overcast; WEATHER.fog = this.fog;
+    const foggy = this.fog > 0.5;
+    if (foggy !== this.wasFoggy && g.hud && g.state === 'play') g.hud.toast(foggy ? 'Brouillard sur Lyon : on n’y voit pas à cinquante mètres.' : 'Le brouillard se lève.');
+    this.wasFoggy = foggy;
 
     const raining = this.rain > 0.15;
     if (raining !== this.wasRaining && g.hud && g.state === 'play') {
@@ -311,6 +326,7 @@ export class WeatherSystem {
     if (this.thunderT > 0) { this.thunderT -= dt; if (this.thunderT <= 0) g.audio.thunder(this.thunderNear); }
 
     sky.overcast = this.overcast; sky.rain = this.rain; sky.flash = g.interior ? 0 : this.flash;
+    sky.fogK = g.interior ? 0 : this.fog;
 
     // Ground and facades.
     GROUND_FX.uWet.value = this.wet;
