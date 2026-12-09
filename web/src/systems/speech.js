@@ -90,6 +90,8 @@ export const LINES = {
   carjacked: ['Prenez-la, prenez-la !', 'C’est bon, je sors !', 'Les clés sont dessus !', 'Ne tirez pas, je descends !'],
   argue: ['Vous pouviez pas freiner ?', 'C’est vous qui m’êtes rentré dedans !', 'Regardez-moi ce pare-chocs !', 'On fait un constat, oui ou non ?', 'Vous avez votre assurance ?', 'Mais vous regardiez où ?', 'J’avais la priorité !', 'Ça va vous coûter cher, ça !'],
   snatched: ['Au voleur ! Mon sac !', 'Arrêtez-le ! Il a pris mon sac !', 'Au secours, au voleur !'],
+  carOwner: ['Hé ! Ma voiture ! Arrêtez-le !', 'Non non non, c’est ma bagnole !', 'Au voleur ! Il prend ma voiture !'],
+  carBack: ['Ma voiture ! Merci, vraiment merci !', 'Vous êtes un ange. Tenez, pour vous.', 'Je n’y croyais plus. Merci !'],
   thanks: ['Oh merci ! Merci infiniment !', 'Vous êtes un ange, merci !', 'Mon sac ! Merci, monsieur !'],
   caught: ['Lâche-moi !', 'C’est bon, c’est bon, prends-le !', 'Aïe ! Ok, ok !'],
   cuffs: ['Les mains sur la tête ! Doucement…', 'Vous êtes en état d’arrestation.', 'À genoux. Voilà, comme ça.', 'C’est fini, mon gars.'],
