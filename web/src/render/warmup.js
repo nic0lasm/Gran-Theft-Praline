@@ -33,6 +33,7 @@ import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js
 import { buildCart } from '../systems/chestnuts.js';
 import { boxMesh } from '../systems/pizza.js';
 import { BOULE_MATS, JACK_MAT } from '../systems/petanque.js';
+import { SKATE_MATS } from '../entities/skateModel.js';
 import { ticketMesh } from '../systems/wardens.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -176,6 +177,8 @@ export class Warmup {
     try { holder.add(buildCart()); } catch (e) { /* when it comes */ }
     // (and a pizza box)
     try { holder.add(boxMesh()); } catch (e) { /* when it comes */ }
+    // (and skateboards)
+    try { const sg = new THREE.BoxGeometry(0.1, 0.01, 0.1); for (const m of Object.values(SKATE_MATS)) holder.add(new THREE.Mesh(sg, m)); } catch (e) { /* when it comes */ }
     // (and pétanque boules and the jack)
     try { const sg = new THREE.SphereGeometry(0.04, 8, 6); holder.add(new THREE.Mesh(sg, BOULE_MATS[0]), new THREE.Mesh(sg, BOULE_MATS[1]), new THREE.Mesh(sg, JACK_MAT)); } catch (e) { /* when it comes */ }
     // (and a parking ticket)

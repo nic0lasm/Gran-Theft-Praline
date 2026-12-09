@@ -1006,6 +1006,28 @@ export class Humanoid {
       this.legL.rotation.z = -0.06; this.legR.rotation.z = 0.06;
       al = ar = 2.95; alz = 0.45; arz = -0.45; el = er = -2.25;
       this.head.rotation.x = 0.2;
+    } else if (state === 'skate') {
+      // Across a skateboard, left foot forward: hips turned side-on to the
+      // way it goes, knees soft, arms out a little, the head looking ahead.
+      // Pushing (skatePush), the body turns to face the way, the back foot
+      // comes off and pushes along the road (skatePh); stopped, it stays
+      // down (scootDown); an ollie (ollieK) tucks the knees up.
+      const st = this.steer || 0, d = this.scootDown || 0, pk = Math.max(this.skatePush || 0, d), ph = (this.skatePh || 0) * Math.PI * 2, ok = this.ollieK || 0;
+      const side = -1.35 * (1 - pk) - 0.3 * pk;
+      this.hips.rotation.y = side; this.torso.rotation.y = 0.15 * (1 - pk);
+      this.head.rotation.y = -side * 0.85 - 0.12; this.head.rotation.x = 0.08;
+      this.hips.position.y = 0.87 - 0.05 * pk - 0.08 * ok;
+      this.hips.rotation.x = 0.05 + 0.1 * pk; this.torso.rotation.x = 0.08 + 0.12 * pk;
+      this.torso.rotation.z = -st * 0.3 * (1 - pk);
+      // (side-on: the feet apart along the board)
+      const swing = (1 - d) * Math.sin(ph), lift = (1 - d) * Math.max(0, -Math.cos(ph));
+      // (the rig's legL hangs at −x: turned side-on it is the back foot,
+      // the one that pushes)
+      this.legL.rotation.z = -0.2 * (1 - pk) + 0.1 * pk; this.legR.rotation.z = 0.2 * (1 - pk) - 0.02 * pk;
+      this.legR.rotation.x = -0.3 * (1 - pk) - 0.15 * pk - 0.5 * ok; this.kneeR.rotation.x = 0.55 * (1 - pk) + 0.5 * pk + 1.0 * ok;
+      this.legL.rotation.x = -0.3 * (1 - pk) + pk * (0.05 + 0.32 * swing) - 0.5 * ok; this.kneeL.rotation.x = 0.55 * (1 - pk) + pk * (0.1 + 0.35 * lift) + 1.0 * ok;
+      al = -0.15 - 0.25 * pk * swing; ar = 0.1 + 0.25 * pk * swing; alz = 0.55 * (1 - pk) + 0.15; arz = -0.55 * (1 - pk) - 0.15; el = er = -0.3;
+      if (ok > 0) { alz += 0.4 * ok; arz -= 0.4 * ok; }
     } else if (state === 'scoot') {
       // Standing on a kick scooter's deck: the left foot ahead of the right,
       // knees soft, leaning a little into the bars, hands on the grips;
