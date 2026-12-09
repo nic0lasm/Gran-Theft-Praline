@@ -67,6 +67,34 @@ export class Driver {
     this.lanePick = rand(); // which lane, where a street has several
   }
 
+  // The player's horn behind this car (see TrafficSystem.honked).
+  hooted(game, n) {
+    const v = this.v, red = this.redT > 0;
+    if (this.mode !== 'cruise') return;
+    if (red && this.goT > 0 && !(this.redLightAhead(game, Math.sin(v.heading), Math.cos(v.heading)) < Infinity)) { this.goT = 0; this.hurryT = 3; } // (green, dozing: off it goes)
+    else if (v.speed > 2.5) this.hurryT = 4;
+    if (!(this.replyT > 0) && rand() < (n >= 2 ? 0.7 : 0.4)) { this.replyT = rand.range(0.4, 0.9); this.replyN = n; }
+  }
+
+  answerHoot(game) {
+    const v = this.v, d = v.driver, pl = game.player;
+    if (!d || d === 'player' || d.dead || d.inVehicle !== v) return;
+    const dp = dist(v.x, v.z, pl.x, pl.z);
+    if (dp > 45) return;
+    // Hooted three times, stopped nose to tail: a hothead gets out.
+    if (this.replyN >= 3 && v.speed < 0.5 && pl.vehicle && pl.vehicle.speed < 1 && dp < 14 && d.bold && !(d.outfit && d.outfit.female) && !v.def.bike && !v.def.bus && !v.crew?.length && rand() < 0.55) {
+      const p = leaveCar(game, v, 'rage');
+      if (p) { v.parked = true; v.blink = 0; return; }
+    }
+    const k = 0.1 * (1 - dp / 45), f = v.def.van || v.def.bus ? 0.8 : v.def.bike ? 1.3 : 1;
+    game.audio.tone(392 * f, 0.22, k, 'square'); game.audio.tone(311 * f, 0.22, k * 0.8, 'square');
+    if (this.replyN >= 2 || rand() < 0.5) game.audio.tone(392 * f, 0.5, k, 'square', 0.3);
+    d.h.gestT = rand.range(1.6, 2.4); d.h.gestK = rand() < 0.5 ? 'fist' : 'wave';
+    d.x = v.x; d.z = v.z;
+    if (game.speech) game.speech.say(d, 'hootBack', { cd: 4, force: this.replyN >= 2 });
+    pl.glanceAt(v.x, v.z, 1.6);
+  }
+
   // Bus: the next shelter on the right within 30 m, and how far the bus can
   // still roll to bring its front door level with it.
   busStopAhead(game, fx, fz) {
@@ -172,6 +200,10 @@ export class Driver {
     }
     let desired;
     let target = this.cruise, walled = false;
+    // Hooted at from behind: a little quicker for a while, and maybe a
+    // hoot back with a hand out of the window.
+    if (this.hurryT > 0) { this.hurryT -= dt; target = this.cruise * 1.3; }
+    if (this.replyT > 0 && (this.replyT -= dt) <= 0) this.answerHoot(game);
     // On its roof or on fire: the driver climbs out and runs.
     if (!v.mission && !v.police && !v.def.bike && ((v.upY !== undefined && v.upY < 0.4) || v.burnTimer > 0)) {
       this.flipT = (this.flipT || 0) + dt;
@@ -912,6 +944,29 @@ export class TrafficSystem {
     g.events.emit('holdUp', v);
     g.police.crime(1, v.x, v.z, 'carjack');
     return true;
+  }
+
+  // The player sounds the horn: the car right ahead of him in his lane
+  // reacts (hoots of the last 10 s count up).
+  honked(pv) {
+    const ch = Math.sin(pv.heading), cz = Math.cos(pv.heading);
+    let best = null, bd = 24;
+    for (const v of this.game.vehicles) {
+      const ai = v.ai;
+      if (v === pv || !ai || !ai.hooted || v.police || v.mission || v.rescue || v.dead || v.isBoat) continue;
+      const dx = v.x - pv.x, dz = v.z - pv.z;
+      if (Math.abs(dx) > bd || Math.abs(dz) > bd) continue;
+      const along = dx * ch + dz * cz, side = dx * cz - dz * ch;
+      if (along < pv.halfL || along - v.halfL - pv.halfL > bd || Math.abs(side) > 2.2) continue;
+      if (Math.cos(v.heading - pv.heading) < 0.75) continue;
+      bd = along - v.halfL - pv.halfL; best = v;
+    }
+    if (!best) return null;
+    const ai = best.ai, now = this.game.time;
+    ai.hoots = now - (ai.hootAt || -99) < 10 ? (ai.hoots || 0) + 1 : 1;
+    ai.hootAt = now;
+    ai.hooted(this.game, ai.hoots);
+    return best;
   }
 
   // Two cars of the traffic bump into each other, gently: both stop, and

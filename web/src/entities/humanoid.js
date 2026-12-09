@@ -902,6 +902,14 @@ export class Humanoid {
         this.head.rotation.y = st * 0.4 * (1 - rv) - 1.05 * rv;
         this.head.rotation.x = -0.05 * rv;
       }
+      if (this.gestT > 0) {
+        // Hooted at: a fist shaken out of the window, or the right hand
+        // thrown up off the wheel, a look back over the shoulder.
+        this.gestT -= dt;
+        const e = Math.min(1, this.gestT * 3), w = Math.sin(this.animClock * 17) * 0.18 * e;
+        if (this.gestK === 'fist') { al = -1.65 * e + al * (1 - e); alz = -0.95 * e + alz * (1 - e); el = -1.3 * e + w; this.head.rotation.y = 0.55 * e; }
+        else { ar = -1.45 * e + ar * (1 - e); arz = 0.35 * e + arz * (1 - e); er = -1.2 * e + w; this.head.rotation.y = 0.35 * e; }
+      }
       if (this.handsUp) {
         // Held up at gunpoint: both hands up by the head, under the roof.
         al = ar = -2.15; alz = -0.5; arz = 0.5; el = er = -1.05;

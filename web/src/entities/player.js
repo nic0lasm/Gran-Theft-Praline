@@ -1006,7 +1006,7 @@ export class Player {
     if (input.hit('KeyN')) g.radio.next();
     if (input.hit('KeyH')) {
       if (v.def.cycle) g.audio.bell(); else g.audio.horn();
-      g.peds.honk(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
+      g.peds.honk(v); if (!v.def.cycle) g.traffic.honked(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
     }
     // The real engine speed when the car is simulated: the note drops at
     // each gear change and races when the wheels spin.
