@@ -18,6 +18,7 @@ import { TrafficStop } from './systems/trafficStop.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
+import { TearGas } from './systems/tearGas.js';
 import { LampShots } from './systems/lampShots.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
@@ -172,6 +173,7 @@ export class Game {
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
+    this.tearGas = new TearGas(this);
     this.lampShots = new LampShots(this);
     this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
@@ -429,6 +431,7 @@ export class Game {
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
+        this.tearGas.reset();
         this.lampShots.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
@@ -739,6 +742,7 @@ export class Game {
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
     if (!this.interior) this.fuel.update(dt);
+    this.tearGas.update(dt);
     this.speech.update(dt);
     this.pigeons.update(dt);
     this.dogs.update(dt);

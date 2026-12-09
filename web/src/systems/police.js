@@ -298,6 +298,16 @@ export class PoliceSystem {
       c.move(dt, true);
       return;
     }
+    // Lobbing tear gas (tearGas.js picks the thrower): an overarm throw.
+    if (c.throwT > 0) {
+      const t0 = c.throwT;
+      c.throwT -= dt;
+      c.speed = 0; c.anim = 'throwG'; c.cover = null; c.crouch = false;
+      c.vs = Math.max(0, (c.vs || 0) - dt * 20); // (planted for the throw)
+      if (t0 > 0.38 && c.throwT <= 0.38 && c.throwAt) { g.combat.npcThrowGas(c, c.throwAt.x, c.throwAt.z); c.throwAt = null; }
+      c.shootCd = Math.max(c.shootCd || 0, 0.6);
+      return;
+    }
     // Back in the car when the player drives away.
     if (pl.vehicle && d > 25 && c.unit && !c.unit.dead && !c.unit.driver && dist(c.x, c.z, c.unit.x, c.unit.z) < 25) {
       c.speed = 5.5; c.anim = 'run';

@@ -41,6 +41,8 @@ export const LINES = {
   legShot: ['Ma jambe !', 'Aïe, je suis touché !', 'Je peux plus courir…', 'Argh, ma jambe !'],
   clerkGun: ['Dégage de ma boutique !', 'Pas chez moi !', 'Tu vas le regretter !', 'Lâche ça ou je tire !'],
   clerkGiveUp: ['D’accord, d’accord !', 'Ne tirez pas !', 'C’est bon, je le pose !'],
+  copGas: ['Lacrymo !', 'Grenade lacrymogène !', 'On l’enfume !', 'Gaz ! Gaz !', 'On va le faire sortir de là !'],
+  gasCough: ['Ça pique !', 'J’y vois plus rien !', 'Mes yeux !', 'Du gaz, du gaz !', '*tousse*', 'Ça brûle !'],
   pigeonFeed: ['Petits, petits, petits…', 'Venez, mes mignons.', 'Allez, y en a pour tout le monde.', 'Doucement, pas de bagarre !', 'Tiens, le boiteux, pour toi.'],
   pigeonScared: ['Ah bah bravo !', 'Vous m’avez fait fuir mes pigeons !', 'Il pouvait pas faire le tour, lui ?', 'Mais quel malpoli !'],
   greetFriend: ['Salut !', 'Coucou !', 'Ah, t’es là !', 'Ça va ?', 'Bonjour, toi !', 'Ça fait longtemps !'],

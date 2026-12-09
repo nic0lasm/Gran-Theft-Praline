@@ -235,8 +235,8 @@ function shade(hex, k) {
 // The right arm of someone feeding birds, over one throw (t in [0, 2.6) s):
 // a hand in the bag at the belly, a little wind-up, a flick out and down.
 const _feed = { a: 0, z: 0, e: 0, lean: 0 };
+const smooth = (k) => { k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k); };
 function feedArm(t) {
-  const smooth = (k) => k * k * (3 - 2 * k);
   let a = -0.2, z = -0.2, e = -1.3, lean = 0;
   if (t > 1.7 && t < 2.08) { const k = smooth((t - 1.7) / 0.38); a = -0.2 + 0.1 * k; z = -0.2 - 0.15 * k; e = -1.3 - 0.2 * k; }
   else if (t >= 2.08 && t < 2.28) { const k = smooth((t - 2.08) / 0.2); a = -0.1 - 0.85 * k; z = -0.35 + 0.65 * k; e = -1.5 + 1.25 * k; lean = 0.08 * k; }
@@ -1100,6 +1100,14 @@ export class Humanoid {
       const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4));
       ar = -0.8 * env + (t > 0.3 && t < 1.1 ? Math.sin(t * 15) * 0.1 : 0); arz = 0.12 * env; er = -0.45 * env;
       this.torso.rotation.x = 0.06 * env;
+    } else if (state === 'throwG') {
+      // An overarm lob (a cop's tear gas canister): cocked behind the head,
+      // whipped over, the other arm out in front.
+      const t = (this.throwC = this.lastState === 'throwG' ? (this.throwC || 0) + dt : 0);
+      if (t < 0.5) { const k = smooth(t / 0.4); ar = -3.3 * k; er = -1.5 * k; this.torso.rotation.y = -0.4 * k; }
+      else if (t < 0.64) { const k = smooth((t - 0.5) / 0.14); ar = -3.3 + 2.1 * k; er = -1.5 + 1.4 * k; this.torso.rotation.y = -0.4 + 0.7 * k; this.torso.rotation.x = 0.15 * k; }
+      else { const k = smooth((t - 0.64) / 0.25); ar = -1.2 + 0.8 * k; er = -0.1 - 0.2 * k; this.torso.rotation.y = 0.3 * (1 - k); this.torso.rotation.x = 0.15 * (1 - k); }
+      arz = -0.15; al = -1.0; alz = 0.15; el = -0.3;
     } else if (state === 'surf') {
       // Riding on a car's roof: feet apart, knees bent, arms out for
       // balance, the body leaning into the pulls of the car.
