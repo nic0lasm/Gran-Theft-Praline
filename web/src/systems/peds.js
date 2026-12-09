@@ -2162,7 +2162,7 @@ export class PedSystem {
   // the sights a couple of seconds at close range, they throw him their
   // wallet and run (a mugging: someone calls the police).
   aimedAt(p, dt = 0) {
-    if (p.dead || p.cop || p.inVehicle) return;
+    if (p.dead || p.cop || p.inVehicle || p.armedClerk) return; // (a cashier with his pump gun: interiors.js)
     if (p.mugged && p.state !== 'hands') return;
     const g = this.game, pl = g.player;
     if (p.state !== 'hands') {
