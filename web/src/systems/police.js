@@ -734,6 +734,7 @@ export class PoliceSystem {
     let near = Infinity;
     for (const v of this.units) if (v.siren && !v.dead && v.driver) near = Math.min(near, dist(v.x, v.z, pl.x, pl.z));
     if (g.river) near = Math.min(near, g.river.sirenNear());
+    if (pl.vehicle && pl.vehicle.siren && !pl.vehicle.dead) near = Math.min(near, 12); // (his own, from the cab)
     for (const s of [g.rescue, g.fireBrigade]) {
       const e = s && s.unit && s.unit.v;
       if (e && e.siren && e.driver) near = Math.min(near, dist(e.x, e.z, pl.x, pl.z));

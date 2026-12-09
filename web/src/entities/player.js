@@ -855,6 +855,7 @@ export class Player {
     if (!v) return;
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
+    if (v.siren && v.driver === 'player') v.siren = false;
     // Out of a moving car: a dive out of the door and a tumble on the
     // road, the car rolling on without anyone.
     const bail = !force && !v.def.bike && v.speed > 3.5;
@@ -1100,7 +1101,11 @@ export class Player {
       if (canShoot && input.firing() && (input.clicked & 1)) g.hud.help('Clic droit pour viser par la fenêtre');
     }
     if (input.hit('KeyN')) g.radio.next();
-    if (input.hit('KeyH')) {
+    if (input.hit('KeyH') && (v.def.police || v.def.ambulance || v.def.fire) && !v.def.bike) {
+      // A police car or an ambulance: the siren and the lights instead.
+      v.siren = !v.siren;
+      g.hud.toast(v.siren ? 'Sirène et gyrophares : la circulation s’écarte' : 'Sirène coupée');
+    } else if (input.hit('KeyH')) {
       if (v.def.cycle) g.audio.bell(); else g.audio.horn();
       g.peds.honk(v); if (!v.def.cycle) g.traffic.honked(v); if (g.pigeons) g.pigeons.scare(v.x, v.z, v.def.cycle ? 10 : 22);
     }

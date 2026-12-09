@@ -469,11 +469,12 @@ export class Driver {
       }
     }
     // A siren coming up behind: ease off and pull over to the right.
-    const amb = game.rescue && game.rescue.unit && game.rescue.unit.v, fire = game.fireBrigade && game.fireBrigade.unit && game.fireBrigade.unit.v;
-    if (!v.police && !v.rescue && this.mode === 'cruise' && (game.police.wanted > 0 || amb || fire)) {
+    const SR = game.traffic.sirens;
+    if (!v.police && !v.rescue && this.mode === 'cruise' && SR && SR.length) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      for (const u of amb || fire ? [...game.police.units, amb, fire].filter(Boolean) : game.police.units) {
-        if (!u.siren || u.dead || !u.driver || u.speed < 4) continue;
+      for (let si = 0; si < SR.length; si++) {
+        const u = SR[si];
+        if (u === v || u.speed < 4) continue;
         const dx = u.x - v.x, dz = u.z - v.z, along = dx * fx + dz * fz;
         if (along > -3 || along < -40 || Math.abs(dx * fz - dz * fx) > 5) continue;
         target = Math.min(target, 2.5);
@@ -752,6 +753,12 @@ export class TrafficSystem {
         if (this.spawnTraffic(x, z, wantBus ? 'bus' : null)) break;
       }
     }
+    // Sirens on the road this frame (police units, ambulance, fire engine,
+    // a stolen police car or ambulance the player drives), for the yield.
+    const S = this.sirens || (this.sirens = []);
+    S.length = 0;
+    for (const u of g.police.units) if (u.siren && !u.dead && u.driver) S.push(u);
+    for (const e of [g.rescue && g.rescue.unit && g.rescue.unit.v, g.fireBrigade && g.fireBrigade.unit && g.fireBrigade.unit.v, pl.vehicle]) if (e && e.siren && !e.dead && e.driver) S.push(e);
     for (const v of g.vehicles) {
       if (!v.ai || v.police || v.isPolice) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
