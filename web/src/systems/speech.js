@@ -41,6 +41,7 @@ export const LINES = {
   legShot: ['Ma jambe !', 'Aïe, je suis touché !', 'Je peux plus courir…', 'Argh, ma jambe !'],
   clerkGun: ['Dégage de ma boutique !', 'Pas chez moi !', 'Tu vas le regretter !', 'Lâche ça ou je tire !'],
   clerkGiveUp: ['D’accord, d’accord !', 'Ne tirez pas !', 'C’est bon, je le pose !'],
+  greetFriend: ['Salut !', 'Coucou !', 'Ah, t’es là !', 'Ça va ?', 'Bonjour, toi !', 'Ça fait longtemps !'],
   refuge: ['Vite, à l’intérieur !', 'Rentrez, rentrez !', 'Ouvrez-moi !', 'Ils tirent !', 'Cachez-vous !'],
   peekOut: ['C’est fini ?', 'Ils sont partis ?', 'Quelle horreur…', 'Tu as vu ça ?', 'J’appelle ma mère…', 'On peut sortir ?'],
   shoved: ['Hé ! Ne me touche pas !', 'Ça va pas, non ?', 'Mais t’es malade !', 'Lâche-moi !', 'Il est fou, lui !'],

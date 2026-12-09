@@ -1057,6 +1057,22 @@ export class Humanoid {
       al = ar = -0.9 - 0.65 * e; alz = 0.15; arz = -0.15; el = er = -1.4 * (1 - e) - 0.1;
       this.torso.rotation.x = 0.1 + 0.2 * e;
       this.legL.rotation.x = -0.35 * e; this.kneeL.rotation.x = 0.2 * e; this.legR.rotation.x = 0.25 * e;
+    } else if (state === 'bise') {
+      // La bise: leaning in, cheek to one cheek then the other, a hand on
+      // the other's arm.
+      const t = (this.greetC = this.lastState === 'bise' ? (this.greetC || 0) + dt : 0);
+      const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4)); // (cut short by the end of the greeting)
+      const side = t < 0.8 ? 1 : -1, sw = Math.min(1, Math.abs(t - 0.8) * 6);
+      this.torso.rotation.x = 0.2 * env;
+      this.head.rotation.y = side * 0.75 * env * sw;
+      this.head.rotation.x = 0.12 * env;
+      ar = -0.55 * env; arz = 0.25 * env; er = -0.6 * env;
+    } else if (state === 'shake') {
+      // A handshake: the right hand out, pumped twice.
+      const t = (this.greetC = this.lastState === 'shake' ? (this.greetC || 0) + dt : 0);
+      const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4));
+      ar = -0.8 * env + (t > 0.3 && t < 1.1 ? Math.sin(t * 15) * 0.1 : 0); arz = 0.12 * env; er = -0.45 * env;
+      this.torso.rotation.x = 0.06 * env;
     } else if (state === 'surf') {
       // Riding on a car's roof: feet apart, knees bent, arms out for
       // balance, the body leaning into the pulls of the car.

@@ -481,7 +481,8 @@ export class AvatarRig {
       case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'guitar': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
       case 'cup': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'idle/armR', base: 'idle', proc: 'armR' };
-      case 'hail': case 'smoke': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
+      case 'hail': case 'smoke': case 'shake': return { key: 'idle/armR', base: 'idle', proc: 'armR' };
+      case 'bise': return { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'talk': return { key: 'talk', base: 'talk' };
       case 'sit': return { key: 'sit', base: 'sit_chair_idle_neutral_01', proc: 'lower' };
     }

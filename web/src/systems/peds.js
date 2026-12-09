@@ -875,6 +875,11 @@ export class Ped {
         const t = rand.range(9, 22);
         this.state = q.state = 'chat'; this.timer = t; q.timer = t + 0.5;
         this.partner = q; q.partner = this; this.chatT = rand.range(0.5, 2); q.chatT = this.chatT + 1.8;
+        // Friends meeting in the street: la bise (between two men, more
+        // often a handshake) once they are face to face.
+        const men = !(this.outfit && this.outfit.female) && !(q.outfit && q.outfit.female);
+        this.greetK = q.greetK = rand() < (men ? 0.25 : 0.8) ? 'bise' : 'shake';
+        this.greetT = q.greetT = -1;
         return true;
       }
     } else if (r < 0.42) {
@@ -1458,6 +1463,7 @@ export class Ped {
         this.anim = 'talk';
         if (WEATHER.rain > 0.4 && this.timer > 4 && !(this.h.umbrella && this.h.umbrella.visible)) this.timer = rand.range(1, 4);
         if (!q || q.removed || q.dead || q.state !== 'chat' || this.timer <= 0) {
+          this.greetT = 0;
           this.releaseActivity();
           this.state = 'wander'; this.timer = rand.range(3, 8);
           if (this.leader) this.state = 'follow';
@@ -1470,6 +1476,25 @@ export class Ped {
           this.speed = 1.1;
           if (this.move(dt, true)) { this.anim = 'walk'; this.timer += dt; break; }
           this.speed = 0;
+        }
+        if (this.greetT === -1) {
+          this.greetT = 2.1; this.timer += 2.1;
+          if (q.greetT !== 2.1 && g.speech && dist(this.x, this.z, g.player.x, g.player.z) < 18) g.speech.say(this, 'greetFriend', { cd: 2 });
+        }
+        if (this.greetT > 0) {
+          // (close in for it: cheek to cheek, or an arm's length)
+          const dq = dist(this.x, this.z, q.x, q.z), want = this.greetK === 'bise' ? 0.6 : 0.85;
+          this.greetT -= dt; this.anim = this.greetK; if (this.greetT <= 0) this.greetT = 0;
+          if (dq > want + 0.04 && this.greetT > 1.3) { this.speed = 0.7; if (this.move(dt, true)) this.anim = 'walk'; else this.speed = 0; }
+          break;
+        }
+        {
+          // (then a step back to talk)
+          const dq = dist(this.x, this.z, q.x, q.z);
+          if (dq < 1.0 && dq > 0.01) {
+            const ux = (this.x - q.x) / dq, uz = (this.z - q.z) / dq, nx = this.x + ux * 0.5 * dt, nz = this.z + uz * 0.5 * dt;
+            if (!g.grid.blocked(nx, nz)) { this.x = nx; this.z = nz; }
+          }
         }
         this.chatT -= dt;
         if (this.chatT <= 0) {
