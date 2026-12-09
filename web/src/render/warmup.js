@@ -32,7 +32,7 @@ import { BIN_MAT, binGeo } from '../systems/garbage.js';
 import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js';
 import { buildCart } from '../systems/chestnuts.js';
 import { boxMesh } from '../systems/pizza.js';
-import { BOULE_MATS, JACK_MAT } from '../systems/petanque.js';
+import { BOULE_MATS, JACK_MAT, RING_MAT } from '../systems/petanque.js';
 import { SKATE_MATS } from '../entities/skateModel.js';
 import { ticketMesh } from '../systems/wardens.js';
 
@@ -180,7 +180,7 @@ export class Warmup {
     // (and skateboards)
     try { const sg = new THREE.BoxGeometry(0.1, 0.01, 0.1); for (const m of Object.values(SKATE_MATS)) holder.add(new THREE.Mesh(sg, m)); } catch (e) { /* when it comes */ }
     // (and pétanque boules and the jack)
-    try { const sg = new THREE.SphereGeometry(0.04, 8, 6); holder.add(new THREE.Mesh(sg, BOULE_MATS[0]), new THREE.Mesh(sg, BOULE_MATS[1]), new THREE.Mesh(sg, JACK_MAT)); } catch (e) { /* when it comes */ }
+    try { const sg = new THREE.SphereGeometry(0.04, 8, 6); holder.add(new THREE.Mesh(sg, BOULE_MATS[0]), new THREE.Mesh(sg, BOULE_MATS[1]), new THREE.Mesh(sg, JACK_MAT), new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 8), RING_MAT)); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)

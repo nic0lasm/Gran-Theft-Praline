@@ -15,6 +15,7 @@ import { randomOutfit } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
 import { dist, rand, dampAngle } from '../util.js';
 import { WEATHER } from './weather.js';
+import { ARC_MAT } from './combat.js';
 
 const R = 0.037, RJ = 0.016, G = 9.81;
 const ROLL = 2.0; // rolling deceleration on gravel (m/s²)
@@ -30,6 +31,13 @@ export const BOULE_MATS = [
 ];
 export const JACK_MAT = new THREE.MeshStandardMaterial({ color: 0xd8a032, roughness: 0.55 });
 const _ax = new THREE.Vector3();
+// The circle drawn in the gravel, and the player's aim (where it lands,
+// where it should stop).
+export const RING_MAT = new THREE.MeshBasicMaterial({ color: 0x3a2418, transparent: true, opacity: 0.55, depthWrite: false });
+const RING_GEO = new THREE.RingGeometry(0.235, 0.26, 28).rotateX(-Math.PI / 2);
+const AIM_GEO = new THREE.RingGeometry(0.12, 0.16, 20).rotateX(-Math.PI / 2);
+const DOT_GEO = new THREE.CircleGeometry(0.06, 12).rotateX(-Math.PI / 2);
+const TARGET = 13, TARGET_HUMAN = 7, STAKE = 20;
 
 function walkTo(p, x, z, dt, near, speed = 1.3) {
   const d = dist(p.x, p.z, x, z);
@@ -117,6 +125,10 @@ export class Petanque {
       g.scene.add(m);
       balls.push({ m, team: t, owner: (i / 3) | 0, r: R, mass: M, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, air: false, live: false, out: false, landV: 0, hitR: 0 });
     }
+    const ring = new THREE.Mesh(RING_GEO, RING_MAT), aim = new THREE.Mesh(AIM_GEO, ARC_MAT), dot = new THREE.Mesh(DOT_GEO, ARC_MAT);
+    ring.renderOrder = aim.renderOrder = dot.renderOrder = 2;
+    aim.visible = dot.visible = false;
+    g.scene.add(ring, aim, dot);
     const jm = new THREE.Mesh(JACK_GEO, JACK_MAT);
     jm.visible = false; g.scene.add(jm);
     const jack = { m: jm, team: -1, r: RJ, mass: MJ, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, air: false, live: false, out: false, landV: 0, hitR: 0 };
@@ -124,6 +136,7 @@ export class Petanque {
       S, balls, jack, players: [], score: [0, 0], end: 0, side: 0, phase: 'setup', T: 0,
       thrower: null, shot: null, jackTeam: rand.int(0, 1), turn: 0, fled: false, over: false,
       cx: 0, cz: 0, ux: 0, uz: 0, specT: 3, kickT: 0, lineT: 0, holder: -1,
+      ring, aim, dot, human: null, target: TARGET,
     };
     this.G = Gm;
     this.place(Gm);
@@ -154,11 +167,14 @@ export class Petanque {
     const S = Gm.S, f = Gm.side ? LEN : 0, sg = Gm.side ? -1 : 1, j = rand.range(-0.4, 0.4);
     Gm.cx = S.x + S.ux * f + S.wx * j; Gm.cz = S.z + S.uz * f + S.wz * j;
     Gm.ux = S.ux * sg; Gm.uz = S.uz * sg;
+    if (Gm.ring) Gm.ring.position.set(Gm.cx, 0.012, Gm.cz);
   }
 
   // Where player i waits: behind the circle, a little to the side.
   slot(Gm, i) {
-    const back = i < 2 ? 1.5 : 2.4, lat = (i & 1 ? 1 : -1) * (i < 2 ? 0.9 : 1.6);
+    // (wider apart with the player in, off his camera's line)
+    const wide = Gm.human ? 1.5 : 1;
+    const back = i < 2 ? 1.5 : 2.4, lat = (i & 1 ? 1 : -1) * (i < 2 ? 0.9 : 1.6) * wide;
     const wx = Gm.uz, wz = -Gm.ux;
     return { x: Gm.cx - Gm.ux * back + wx * lat, z: Gm.cz - Gm.uz * back + wz * lat };
   }
@@ -167,8 +183,10 @@ export class Petanque {
     const g = this.game, Gm = this.G;
     if (!Gm) return;
     for (const b of Gm.balls) g.scene.remove(b.m);
-    g.scene.remove(Gm.jack.m);
+    g.scene.remove(Gm.jack.m, Gm.ring, Gm.aim, Gm.dot);
+    this.unhuman();
     for (const p of Gm.players) {
+      if (p === g.player) continue;
       if (p.h.cupMesh) { p.h.cupMesh.removeFromParent(); p.h.cupMesh = null; }
       if (p.brain === playerBrain && !p.removed) { p.remove(); const i = g.peds.list.indexOf(p); if (i >= 0) g.peds.list.splice(i, 1); }
     }
@@ -183,23 +201,27 @@ export class Petanque {
   scatter() {
     const g = this.game, Gm = this.G, pl = g.player;
     Gm.fled = true;
+    this.unhuman();
     for (const p of Gm.players) {
+      if (p === pl) continue;
       if (p.h.cupMesh) p.h.cupMesh.visible = false;
       if (p.brain !== playerBrain || p.dead) continue;
       p.brain = null; p.persistent = false; p.pet = null;
       p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(8, 12);
     }
-    const p0 = Gm.players.find((p) => !p.dead && !p.removed);
-    if (p0 && g.speech) g.speech.say(p0, 'petanqueRun', { force: true });
+    const p0 = Gm.players.find((p) => p !== pl && !p.dead && !p.removed);
+    if (p0 && g.speech) this.say(p0, 'petanqueRun', { force: true });
   }
 
   // Leaving at the end of the game or of the afternoon: the boules in the
   // bags, a wander off.
   breakUp() {
-    const Gm = this.G;
+    const Gm = this.G, pl = this.game.player;
     for (const b of Gm.balls) b.m.visible = false;
-    Gm.jack.m.visible = false;
+    Gm.jack.m.visible = false; Gm.ring.visible = false;
+    this.unhuman();
     for (const p of Gm.players) {
+      if (p === pl) continue;
       if (p.h.cupMesh) p.h.cupMesh.visible = false;
       if (p.brain !== playerBrain || p.dead) continue;
       p.brain = null; p.persistent = false; p.pet = null;
@@ -228,12 +250,19 @@ export class Petanque {
     if (d > 170) { this.remove(); this.cd = rand.range(40, 90); return; }
     // Hurt, knocked over, aimed at, a shot near: the game is off.
     for (const p of Gm.players) {
+      if (p === pl) continue;
       if (p.removed || p.dead || p.rag || p.fly || p.brain !== playerBrain || p.state === 'hands' || p.health < p.pet.h0 - 1) { this.scatter(); return; }
     }
     if (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 0.3 && d < 45) { this.scatter(); return; }
     if (g.police.wanted > 0 && d < 30) { this.scatter(); return; }
     this.physics(dt);
-    this.kicks(dt);
+    if (Gm.human) {
+      // Walked off, drove off, down: the game is forfeit.
+      if (pl.dead || pl.vehicle || d > 22) { this.say(Gm.players[0], 'petanqueQuit', { force: true }); this.unhuman(true); }
+    } else {
+      this.kicks(dt);
+      this.offer(d);
+    }
     this.watchers(dt);
     this.play(dt);
     if (g.speech && (Gm.lineT -= dt) < 0) Gm.lineT = 0;
@@ -343,6 +372,14 @@ export class Petanque {
     if (g.effects && g.effects.puff && d < 40) for (let i = 0; i < 2; i++) g.effects.puff(x, 0.04, z, rand.range(-0.3, 0.3), 0.15, rand.range(-0.3, 0.3), 0.05, 0.22, 0.8, 0.25);
   }
 
+  // A line from a player (the human's teammate when it is his turn).
+  say(p, kind, opts) {
+    const g = this.game, Gm = this.G;
+    if (!g.speech || !p) return false;
+    if (p === g.player && Gm) p = Gm.players[(p.pet ? p.pet.i : 2) ^ 2];
+    return g.speech.say(p, kind, opts);
+  }
+
   // Who holds the point: the team of the live boule nearest the jack.
   nearest(Gm) {
     let best = null, bd = 1e9;
@@ -394,6 +431,7 @@ export class Petanque {
       case 'jack': case 'turn': {
         const p = Gm.thrower, O = p.pet;
         if (Gm.T < 0) return;
+        if (p === pl) { this.humanTurn(dt); return; }
         O.tx = Gm.cx; O.tz = Gm.cz; O.fast = false;
         const tx = Gm.phase === 'jack' ? fx : J.x, tz = Gm.phase === 'jack' ? fz : J.z;
         O.fx = tx; O.fz = tz;
@@ -403,7 +441,8 @@ export class Petanque {
           const rx = pl.x - Gm.cx, rz = pl.z - Gm.cz, al = rx * Gm.ux + rz * Gm.uz, la = Math.abs(rx * Gm.uz - rz * Gm.ux);
           if (al > 0.8 && al < 11 && la < 1.4 && !pl.vehicle) {
             O.anim = 'idle';
-            if (g.speech && (Gm.lineT || 0) <= 0) { g.speech.say(p, 'petanqueMove', { cd: 5 }); Gm.lineT = 6; }
+            if (g.speech && (Gm.lineT || 0) <= 0) { this.say(p, 'petanqueMove', { cd: 5 }); Gm.lineT = 6; }
+            if (Gm.human && !g.hud.helpLocked) g.hud.help('Écartez-vous : vous êtes dans le jeu');
             return;
           }
           O.anim = 'bouleAim';
@@ -439,6 +478,11 @@ export class Petanque {
       case 'done': {
         // Handshakes all round, then off.
         for (let i = 0; i < 4; i++) { const O = P[i].pet; O.anim = Gm.T < 3 ? 'shake' : 'idle'; const q = P[i ^ 1]; O.fx = q.x; O.fz = q.z; }
+        if (Gm.human && !Gm.paid) {
+          Gm.paid = true;
+          if (Gm.score[0] >= Gm.target) { g.addMoney(STAKE * 2); g.hud.toast(`Partie gagnée ${Gm.score[0]} à ${Gm.score[1]} : +${STAKE * 2} €`); g.stats.petanqueWins = (g.stats.petanqueWins || 0) + 1; }
+          else g.hud.toast(`Partie perdue ${Gm.score[0]} à ${Gm.score[1]}. La mise est pour eux.`);
+        }
         if (Gm.T > 6) this.breakUp();
         return;
       }
@@ -485,16 +529,16 @@ export class Petanque {
     const g = this.game, Gm = this.G, b = Gm.lastBall, P = Gm.players, J = Gm.jack;
     if (!g.speech || !b) return;
     const thr = Gm.thrower, mate = P[thr.pet.i ^ 2], opp = P[(thr.pet.i + 1) & 3];
-    if (b === J) { if (rand() < 0.5) g.speech.say(mate, 'petanqueJack', { cd: 3 }); return; }
+    if (b === J) { if (rand() < 0.5) this.say(mate, 'petanqueJack', { cd: 3 }); return; }
     const n = this.nearest(Gm);
-    if (b.carreau) { g.speech.say(mate, 'petanqueCarreau', { force: true }); return; }
-    if (b.hit) { g.speech.say(mate, 'petanqueHit', { cd: 2 }); return; }
-    if (b.out) { g.speech.say(opp, 'petanqueOut', { cd: 3 }); return; }
-    if (n === b) { g.speech.say(rand() < 0.5 ? mate : thr, 'petanqueGood', { cd: 3 }); return; }
+    if (b.carreau) { this.say(mate, 'petanqueCarreau', { force: true }); return; }
+    if (b.hit) { this.say(mate, 'petanqueHit', { cd: 2 }); return; }
+    if (b.out) { this.say(opp, 'petanqueOut', { cd: 3 }); return; }
+    if (n === b) { this.say(rand() < 0.5 ? mate : thr, 'petanqueGood', { cd: 3 }); return; }
     const d = dist(b.x, b.z, J.x, J.z);
     if (d > 0.7 && rand() < 0.6) {
       const D0 = dist(Gm.cx, Gm.cz, J.x, J.z), Db = dist(Gm.cx, Gm.cz, b.x, b.z);
-      g.speech.say(rand() < 0.5 ? opp : thr, Db < D0 ? 'petanqueShort' : 'petanqueLong', { cd: 3 });
+      this.say(rand() < 0.5 ? opp : thr, Db < D0 ? 'petanqueShort' : 'petanqueLong', { cd: 3 });
     }
   }
 
@@ -517,11 +561,11 @@ export class Petanque {
       const t = left[0] && !left[1] ? 0 : left[1] && !left[0] ? 1 : -1;
       if (t >= 0) {
         Gm.score[t] += left[t];
-        if (this.game.speech) this.game.speech.say(P[t], `Le bouchon est mort ! ${left[t]} pour nous.`, { force: true });
+        if (this.game.speech) this.say(P[t], `Le bouchon est mort ! ${left[t]} pour nous.`, { force: true });
         Gm.lastTeam = t;
       } else {
         Gm.void = true;
-        if (this.game.speech) this.game.speech.say(P[Gm.thrower.pet.team ^ 1], 'petanqueJackOut', { force: true });
+        if (this.game.speech) this.say(P[Gm.thrower.pet.team ^ 1], 'petanqueJackOut', { force: true });
       }
       Gm.phase = 'gather'; Gm.T = 0;
       return;
@@ -555,7 +599,8 @@ export class Petanque {
         for (const b of live) { if (b.team !== team) break; pts++; }
       }
       const close = live.length > 1 && live[1].team !== team && dist(live[1].x, live[1].z, J.x, J.z) - dist(live[0].x, live[0].z, J.x, J.z) < 0.08;
-      const who = team >= 0 ? P[team + (rand() < 0.5 ? 0 : 2)] : P[0];
+      let who = team >= 0 ? P[team + (rand() < 0.5 ? 0 : 2)] : P[0];
+      if (who === g.player) who = P[who.pet.i ^ 2];
       const wx = Gm.uz, wz = -Gm.ux, side = rand() < 0.5 ? 1 : -1;
       Gm.cnt = { team, pts, close, who, x: J.x - Gm.ux * 0.35 + wx * side * 0.25, z: J.z - Gm.uz * 0.35 + wz * side * 0.25, t: 0, said: false };
       who.pet.job = true; who.pet.fast = false;
@@ -565,13 +610,13 @@ export class Petanque {
     if (!O.there) { O.anim = 'idle'; return; }
     C.t += dt;
     O.anim = C.t < (C.close ? 3.2 : 1.4) ? 'measure' : 'idle';
-    if (C.close && C.t > 0.4 && !C.said0 && g.speech) { C.said0 = true; g.speech.say(C.who, 'petanqueMeasure', { force: true }); }
+    if (C.close && C.t > 0.4 && !C.said0 && g.speech) { C.said0 = true; this.say(C.who, 'petanqueMeasure', { force: true }); }
     if (C.t > (C.close ? 3.6 : 1.8) && !C.said) {
       C.said = true;
       if (C.team >= 0) Gm.score[C.team] += C.pts;
       if (g.speech) {
         const s = Gm.score, a = s[C.team >= 0 ? C.team : 0], b = s[C.team >= 0 ? C.team ^ 1 : 1];
-        g.speech.say(C.who, C.pts > 1 ? `${C.pts} pour nous ! ${a} à ${b}.` : C.pts === 1 ? `Un point. ${a} à ${b}.` : 'Personne ne marque.', { force: true });
+        this.say(C.who, C.pts > 1 ? `${C.pts} pour nous ! ${a} à ${b}.` : C.pts === 1 ? `Un point. ${a} à ${b}.` : 'Personne ne marque.', { force: true });
       }
     }
     if (C.t > (C.close ? 5.5 : 3.6)) { O.job = false; Gm.phase = 'gather'; Gm.T = 0; Gm.lastTeam = C.team; }
@@ -580,14 +625,15 @@ export class Petanque {
   // Everyone picks up his boules, then the next end from the jack's side.
   gather(dt) {
     const Gm = this.G, P = Gm.players, B = Gm.balls;
+    const pl = this.game.player;
     if (!Gm.pick) {
       Gm.pick = [];
       for (let i = 0; i < 4; i++) {
         const list = [];
-        for (const b of B) if (b.live && b.team === (i & 1) && b.owner === (i >> 1) && dist(b.x, b.z, Gm.cx, Gm.cz) < 18) list.push(b);
+        for (const b of B) if (b.live && b.team === (i & 1) && (b.owner === (i >> 1) || P[i ^ 2] === pl) && dist(b.x, b.z, Gm.cx, Gm.cz) < 18) list.push(b);
         if (i === 0 && Gm.jack.live) list.push(Gm.jack);
-        Gm.pick.push({ list, t: 0 });
-        P[i].pet.job = true;
+        Gm.pick.push({ list: P[i] === pl ? [] : list, t: 0 });
+        P[i].pet.job = P[i] !== pl;
       }
     }
     let busy = false;
@@ -609,10 +655,10 @@ export class Petanque {
     Gm.pick = null;
     for (const p of P) { p.pet.job = false; p.pet.left = 3; }
     // Thirteen: the game is won.
-    const w = Gm.score[0] >= 13 ? 0 : Gm.score[1] >= 13 ? 1 : -1;
+    const w = Gm.score[0] >= Gm.target ? 0 : Gm.score[1] >= Gm.target ? 1 : -1;
     if (w >= 0) {
       const g = this.game;
-      if (g.speech) g.speech.say(P[w], 'petanqueWin', { force: true });
+      this.say(P[w], 'petanqueWin', { force: true });
       Gm.phase = 'done'; Gm.T = 0;
       return;
     }
@@ -622,8 +668,12 @@ export class Petanque {
     this.place(Gm);
     Gm.phase = 'jack'; Gm.T = -2;
     Gm.thrower = P[Gm.jackTeam + (Gm.end & 1 ? 2 : 0)];
-    // Late, or rain coming: that was the last end.
-    if (!this.season()) { this.breakUp(); }
+    // Late, or rain coming: that was the last end (with the player in,
+    // only a real downpour stops it, and the stake is given back).
+    if (Gm.human ? WEATHER.rain > 0.35 : !this.season()) {
+      if (Gm.human) { this.game.addMoney(STAKE); this.game.hud.toast(`La pluie arrête la partie (${Gm.score[0]} à ${Gm.score[1]}) : mise rendue.`); }
+      this.breakUp();
+    }
   }
 
   // Walking through the game: the boules get kicked.
@@ -637,9 +687,119 @@ export class Petanque {
       Gm.kickT = 4;
       let best = null, bd = 1e9;
       for (const p of Gm.players) { const d = dist(p.x, p.z, pl.x, pl.z); if (d < bd) { bd = d; best = p; } }
-      if (best) g.speech.say(best, 'petanqueKick', { force: true });
+      if (best) this.say(best, 'petanqueKick', { force: true });
       g.stats.boulesKicked = (g.stats.boulesKicked || 0) + 1;
     }
+  }
+
+  // --- The player joins in: in place of one of them, in his team, a
+  // quick game to 7 for a 20 € stake.
+  offer(d) {
+    const g = this.game, pl = g.player, Gm = this.G;
+    if (d > 3.2 || pl.vehicle || pl.dead || g.police.wanted > 0 || Gm.phase === 'done' || Gm.phase === 'count') return;
+    if (!g.hud.helpLocked) g.hud.help(`E : demander à jouer (mise ${STAKE} €)`);
+    if (!g.input.hit('KeyE')) return;
+    if (g.money < STAKE) { g.hud.toast(`Il faut ${STAKE} € pour la mise.`); return; }
+    this.join();
+  }
+
+  join() {
+    const g = this.game, pl = g.player, Gm = this.G, P = Gm.players;
+    // (the one who leaves: off on his own)
+    const out = P[2];
+    if (out.h.cupMesh) { out.h.cupMesh.removeFromParent(); out.h.cupMesh = null; }
+    out.brain = null; out.persistent = false; out.pet = null; out.state = 'wander'; out.timer = rand.range(3, 6);
+    this.say(out, 'petanqueGive', { force: true });
+    P[2] = pl;
+    pl.pet = { G: Gm, i: 2, team: 0, left: 3, skill: 1, tx: pl.x, tz: pl.z, fx: 0, fz: 0, anim: 'idle', there: true, h0: 0, charge: 0, throwT: 0 };
+    // (a boule in his hand while he aims)
+    Gm.oldCup = pl.h.cupMesh || null;
+    const hm = new THREE.Mesh(BALL_GEO, BOULE_MATS[0]);
+    hm.position.set(0, -0.33, 0.02);
+    (pl.h.avatar && pl.h.avatar.holder ? pl.h.avatar.holder : pl.h.elbowR).add(hm);
+    pl.h.cupMesh = hm;
+    g.addMoney(-STAKE);
+    Gm.human = pl; Gm.target = TARGET_HUMAN; Gm.paid = false;
+    // A new game from nothing.
+    for (const b of Gm.balls) { b.live = false; b.m.visible = false; b.vx = b.vz = 0; b.out = false; }
+    Gm.jack.live = false; Gm.jack.m.visible = false; Gm.pick = null; Gm.cnt = null;
+    for (const p of P) { p.pet.left = 3; p.pet.job = false; p.pet.throwT = 0; }
+    Gm.score = [0, 0]; Gm.end = 0; Gm.void = false; Gm.shot = null;
+    this.place(Gm);
+    Gm.jackTeam = 0; Gm.thrower = P[0]; Gm.phase = 'jack'; Gm.T = -2;
+    this.say(P[0], 'petanqueJoin', { force: true });
+    g.hud.toast(`Partie en ${TARGET_HUMAN} points, mise ${STAKE} €. À votre tour, dans le rond : visez avec la caméra, maintenez E pour doser, relâchez pour lancer (Maj : tirer).`);
+  }
+
+  // The player out of the game (it ended, or he left it).
+  unhuman(forfeit = false) {
+    const g = this.game, pl = g.player, Gm = this.G;
+    if (!Gm || !Gm.human) return;
+    if (pl.h.cupMesh && pl.h.cupMesh !== Gm.oldCup) { pl.h.cupMesh.removeFromParent(); pl.h.cupMesh = Gm.oldCup; }
+    pl.h.bouleGone = false;
+    pl.pet = null;
+    Gm.aim.visible = Gm.dot.visible = false;
+    Gm.human = null;
+    if (forfeit) {
+      g.hud.toast('Partie abandonnée : la mise est perdue.');
+      this.breakUp();
+    }
+  }
+
+  // The player's turn: in the circle, aimed with the camera, the strength
+  // set by holding E (it swings up and down), thrown on release; Shift
+  // for a shot (straight onto a boule).
+  humanTurn(dt) {
+    const g = this.game, pl = g.player, Gm = this.G, O = pl.pet, inp = g.input, J = Gm.jack;
+    const jk = Gm.phase === 'jack';
+    if (O.throwT > 0) {
+      O.throwT += dt;
+      pl.gest = 'boule'; pl.gestT = 0.1;
+      if (!O.released && O.throwT >= RELEASE) { O.released = true; pl.h.bouleGone = true; this.releaseHuman(); }
+      if (O.throwT >= THROW_T) { O.throwT = 0; Gm.phase = 'rolling'; Gm.T = 0; }
+      return;
+    }
+    if (dist(pl.x, pl.z, Gm.cx, Gm.cz) > 0.6) {
+      Gm.aim.visible = Gm.dot.visible = false; O.charge = 0;
+      if (!g.hud.helpLocked) g.hud.help(jk ? 'À vous de lancer le cochonnet : entrez dans le rond' : 'À vous de jouer : entrez dans le rond');
+      return;
+    }
+    const yaw = g.cam.yaw, ax = -Math.sin(yaw), az = -Math.cos(yaw);
+    pl.heading = Math.atan2(ax, az);
+    pl.gest = 'bouleAim'; pl.gestT = 0.12; pl.h.bouleGone = false;
+    if (pl.h.cupMesh) { pl.h.cupMesh.geometry = jk ? JACK_GEO : BALL_GEO; pl.h.cupMesh.material = jk ? JACK_MAT : BOULE_MATS[0]; }
+    const held = inp.down.has('KeyE');
+    if (held) O.charge += dt;
+    const k = 0.5 - 0.5 * Math.cos(O.charge * 2.4);
+    const tir = !jk && (inp.down.has('ShiftLeft') || inp.down.has('ShiftRight'));
+    const D = jk ? 6 + 3 * k : 1.5 + 10.5 * k, L = tir ? D : D * 0.65;
+    Gm.aim.visible = Gm.dot.visible = true;
+    Gm.aim.position.set(pl.x + ax * L, 0.015, pl.z + az * L);
+    Gm.dot.position.set(pl.x + ax * D, 0.015, pl.z + az * D);
+    Gm.dot.visible = !tir;
+    if (!g.hud.helpLocked) g.hud.help(`Force ${Math.round(k * 100)} % (${D.toFixed(1)} m) · E maintenu : doser, relâcher : lancer${jk ? '' : ' · Maj : tirer'}`);
+    if (!held && O.wasHeld && O.charge > 0.08) {
+      O.aimD = D; O.tir = tir; O.ax = ax; O.az = az;
+      O.throwT = 0.001; O.released = false; O.charge = 0;
+      Gm.aim.visible = Gm.dot.visible = false;
+    }
+    O.wasHeld = held;
+  }
+
+  releaseHuman() {
+    const pl = this.game.player, Gm = this.G, O = pl.pet;
+    // (a hand is never quite steady)
+    const D = O.aimD * (1 + rand.range(-0.05, 0.05)), da = rand.range(-0.035, 0.035);
+    const c = Math.cos(da), s = Math.sin(da), ax = O.ax * c + O.az * s, az = -O.ax * s + O.az * c;
+    const tx = pl.x + ax * D, tz = pl.z + az * D;
+    if (Gm.phase === 'jack') { this.launch(pl, Gm.jack, tx, tz, 0.3, 1.1); return; }
+    let b = null;
+    for (const x of Gm.balls) if (x.team === 0 && x.owner === 1 && !x.live) { b = x; break; }
+    if (!b) for (const x of Gm.balls) if (x.team === 0 && !x.live) { b = x; break; }
+    if (!b) return;
+    O.left--;
+    if (O.tir) { this.launch(pl, b, tx, tz, 0, 2.1); b.landV = 0.9 + rand.range(0, 1.2); }
+    else this.launch(pl, b, tx, tz, 0.35, 1.6);
   }
 
   kick(b, pl) {
