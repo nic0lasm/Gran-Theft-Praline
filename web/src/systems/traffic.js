@@ -776,7 +776,7 @@ export class TrafficSystem {
     const ts = g.trafficStop && g.trafficStop.s;
     if (ts && ts.chase && ts.v.siren && !ts.v.dead && ts.v.driver) S.push(ts.v);
     for (const v of g.vehicles) {
-      if (!v.ai || v.police || v.isPolice || v.towMove) continue;
+      if (!v.ai || v.police || v.isPolice || v.towMove || v.parkMove) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
@@ -849,7 +849,7 @@ export class TrafficSystem {
     if (g.interior || g.police.wanted >= 3) return;
     const per = g.world.bellecour && g.world.bellecour.perimeter;
     const cars = g.vehicles.filter((v) => v.parked && !v.isBoat && !v.def.bike && !v.def.bus && !v.def.armored && !v.dead && !v.mission && !v.playerOwned && !v.glassBroken && !(v.alarmT > 0) &&
-      v !== pl.lastVehicle && (v.upY === undefined || v.upY > 0.9) && !(per && per.active && per.inside(v.x, v.z)) &&
+      v !== pl.lastVehicle && !(g.time - v.parkedT < 90) && (v.upY === undefined || v.upY > 0.9) && !(per && per.active && per.inside(v.x, v.z)) &&
       dist(v.x, v.z, pl.x, pl.z) > 15 && dist(v.x, v.z, pl.x, pl.z) < 90);
     for (let k = 0; k < 6 && cars.length; k++) {
       const v = cars.splice(Math.floor(rand() * cars.length), 1)[0];
@@ -886,7 +886,7 @@ export class TrafficSystem {
     if (b.dead || !b.driver) return true;
     const ai = b.ai;
     if (!ai) return b.driver !== 'player';
-    if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed' || ai.mode === 'deliver') return true;
+    if (ai.mode === 'holdup' || ai.mode === 'dead' || ai.mode === 'rammed' || ai.mode === 'deliver' || ai.mode === 'park') return true;
     if (ai.mode === 'stop' && !(ai.departT > 0)) return true;
     return ai.dwellT > 0 || !!ai.garbHold;
   }

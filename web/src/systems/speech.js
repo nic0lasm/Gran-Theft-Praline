@@ -78,6 +78,7 @@ export const LINES = {
   peekOut: ['C’est fini ?', 'Ils sont partis ?', 'Quelle horreur…', 'Tu as vu ça ?', 'J’appelle ma mère…', 'On peut sortir ?'],
   shoved: ['Hé ! Ne me touche pas !', 'Ça va pas, non ?', 'Mais t’es malade !', 'Lâche-moi !', 'Il est fou, lui !'],
   roofDriver: ['Descends de ma voiture !', 'Mais il est fou !', 'Dégage de là !', 'Ma carrosserie !', 'Tu vas voir, toi !'],
+  parkHoot: ['Vous pouvez vous pousser ? Je me gare !', 'Pardon, je me gare là !', 'Oh, je manœuvre, là !', 'Vous voyez pas que je me gare ?'],
   hootBack: ['Ça va, ça va !', 'Tu veux que je vole ?', 'Doucement, toi !', 'Et le respect ?', 'Klaxonne encore pour voir !', 'Il est pressé, lui…', 'Passe-moi dessus, tant que tu y es !'],
   honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],
   greetDay: ['Bonjour !', 'Belle journée, hein ?', 'Salut !', 'Bonjour, ça va ?', 'Vous cherchez quelque chose ?'],

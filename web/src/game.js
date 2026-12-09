@@ -18,6 +18,7 @@ import { Chestnuts } from './systems/chestnuts.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
+import { Parking } from './systems/parking.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -183,6 +184,7 @@ export class Game {
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
+    this.parking = new Parking(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -453,6 +455,7 @@ export class Game {
         this.chestnuts.reset();
         this.wardens.reset();
         this.waiters.reset();
+        this.parking.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -754,6 +757,7 @@ export class Game {
       this.wardens.update(dt);
       this.breath.update(dt);
       this.waiters.update(dt);
+      this.parking.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);

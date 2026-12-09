@@ -44,7 +44,7 @@ export class CarDynamics {
     const rIn = R_IN * lo, rOut = R_OUT * lo, max = Math.round(MAX_CARS * lo * lo);
     const want = [];
     for (const v of g.vehicles) {
-      if (v.isBoat || v.removed || v.def.bike || v.towBy || v.towMove) continue;
+      if (v.isBoat || v.removed || v.def.bike || v.towBy || v.towMove || v.parkMove) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       const has = this.cars.has(v);
       if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
