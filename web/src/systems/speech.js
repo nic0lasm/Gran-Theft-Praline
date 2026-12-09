@@ -80,6 +80,7 @@ export const LINES = {
   roofDriver: ['Descends de ma voiture !', 'Mais il est fou !', 'Dégage de là !', 'Ma carrosserie !', 'Tu vas voir, toi !'],
   pizzaHere: ['Pizza Gone ! Votre pizza, bien chaude.', 'Livraison Pizza Gone ! Bon appétit !', 'Voilà votre pizza, monsieur !', 'Pizza Gone, c’est pour vous !'],
   pizzaBye: ['Bonne soirée !', 'Bon appétit !', 'Merci, à la prochaine !'],
+  guardAlarm: ['Lâche ça ! Tout de suite !', 'Braquage ! Couvre-moi !', 'Pas un geste !', 'On est attaqués !'],
   raceDare: ['Alors, on fait la course ?', 'T’as quoi sous le capot, toi ?', 'Jusqu’au bout de la rue, si t’es cap !', 'Ça te dit, une petite course ?'],
   raceGo: ['C’est parti, accroche-toi !', 'Le premier au point, il empoche tout !', 'Prépare ton fric !'],
   raceNo: ['Bof, pas ici. Une autre fois.', 'Laisse tomber, y a trop de bouchons.'],

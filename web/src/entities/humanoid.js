@@ -526,9 +526,10 @@ export class Humanoid {
     if (o.shopping) this.carry.push(carryItem('handL', o.shopping, this.elbowL));
   }
 
-  // Something more to carry (a busker's guitar), on the torso.
+  // Something more to carry (a busker's guitar on the torso, a case in
+  // the left hand).
   addCarry(slot, col) {
-    const c = carryItem(slot, col, this.torso);
+    const c = carryItem(slot, col, slot === 'handL' ? this.elbowL : this.torso);
     this.carry.push(c);
     if (this.avatar) this.avatar.hold(true);
     return c;
