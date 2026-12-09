@@ -10,8 +10,9 @@ import * as THREE from 'three';
 import { makeFacade } from './facades.js';
 import { makePlinth } from './plinth.js';
 import { makeRoof } from './textures.js';
+import { paintDisplays } from './shopDisplays.js';
 
-export const PAINTERS = { facade: makeFacade, plinth: makePlinth, roof: makeRoof };
+export const PAINTERS = { facade: makeFacade, plinth: makePlinth, roof: makeRoof, displays: paintDisplays };
 
 const TEX_KEYS = ['wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace', 'flipY', 'generateMipmaps', 'premultiplyAlpha', 'unpackAlignment', 'rotation', 'name'];
 

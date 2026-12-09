@@ -9,16 +9,18 @@ works over the same zone, given here once:
   - ZONE, the game's grid (game frame, metres): the Presqu'île from the
     north of the Cordeliers down past place Bellecour into Ainay, between
     the Saône and the Rhône, north of it place des Terreaux, the Hôtel de
-    Ville, the Opéra, the quais and the lower half of the Croix-Rousse
-    slopes (as far north as the survey goes), and across the Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
+    Ville, the Opéra, the quais, the slopes of the Croix-Rousse and on top
+    of them the plateau (boulevard de la Croix-Rousse from the Gros Caillou
+    to place de la Croix-Rousse and the streets round it), and across the
+    Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
     the foot of Fourvière (the lower station of the funicular), with a strip
     of water and of the far banks;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
     or a bridge, inside PRESQUILE; north of it, the cells reached from
-    place des Terreaux the same way, up the slopes of the Croix-Rousse no
-    higher than HILL_PENTES (above HILL_N the game draws them raised by the
-    relief, web_relief.py); the cells
+    place des Terreaux the same way, up the slopes of the Croix-Rousse and
+    over the plateau no higher than HILL_PENTES (above HILL_N the game draws
+    them raised by the relief, web_relief.py); the cells
     of Vieux Lyon reached from rue Saint-Jean the same way, no higher than
     HILL (the slopes of Fourvière stay scenery); and the decks of the
     Saône's bridges and footbridges between the banks. The far banks of the
@@ -38,12 +40,13 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-# The Presqu'île zone of web_export.py (sol.png, osm.json, adresses.json...).
-ZONE_DIR = '/mnt/project-files/gtp-data/presqu-ile'
+# The Presqu'île zone of web_export.py (sol.png, osm.json, adresses.json...),
+# north over the Croix-Rousse plateau (gtp-data/README.md).
+ZONE_DIR = os.environ.get('PRESQUILE_DATA', '/mnt/project-files/gtp-data/presqu-ile-2')
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-800, 260, -930, 840)
+ZONE = (-980, 340, -1590, 840)
 # The Presqu'île's own land stays within its former grid (its blocks are the
 # photomesh bake's, tools/landmarks).
 PRESQUILE = (-700, 260, -420, 840)
@@ -64,6 +67,9 @@ SEED = (10.0, 0.0)
 # bridges (west of this x in the game frame; the Rhône's stay scenery).
 SEED_VL = (-646.55, 193.65)
 HILL = 5.0
+# (Vieux Lyon's land stays east of this x, the grid's former edge: the zone
+# reaches further west only for the Croix-Rousse plateau's sake)
+VL_X0 = -800.0
 # A point surely north of the Presqu'île's former grid (place des Terreaux,
 # game frame), and how high its land is level (the quais and rue d'Algérie
 # at the foot of the Croix-Rousse slopes, place Sathonay): above HILL_N the
@@ -72,7 +78,7 @@ HILL = 5.0
 # goes: the montée de la Grande Côte to rue Burdeau, place Colbert).
 SEED_N = (-170.0, -536.0)
 HILL_N = 6.0
-HILL_PENTES = 60.0
+HILL_PENTES = 100.0
 SAONE_X = -150.0
 
 _land = None
@@ -153,13 +159,13 @@ def land(zone_dir):
     inp[pz0 - z0:pz1 - z0, px0 - x0:px1 - x0] = True
     pres = _flood(free & inp, cell(*SEED))
     # Vieux Lyon, below the hill.
-    vl = _flood(free & (hgt <= HILL) & ~pres, cell(*SEED_VL))
+    xs = np.arange(x0, x1)[None, :] + 0.5
+    vl = _flood(free & (hgt <= HILL) & ~pres & (xs >= VL_X0), cell(*SEED_VL))
     # North of the former grid: the Terreaux and the foot of the slopes.
     north = np.zeros_like(free)
     north[:pz0 - z0, :] = True
     nord = _flood(free & north & (hgt <= HILL_PENTES) & ~vl, cell(*SEED_N))
     # The Saône's bridges and footbridges: their deck cells touching both.
-    xs = np.arange(x0, x1)[None, :] + 0.5
     deck = np.isin(sub, list(BRIDGES)) & (xs < SAONE_X)
     lab, n = ndimage.label(deck)
     near_p, near_v = ndimage.binary_dilation(pres | nord, iterations=2), ndimage.binary_dilation(vl, iterations=2)

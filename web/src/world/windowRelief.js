@@ -21,6 +21,7 @@ const PERIOD = BAY_W * BAYS, TILE = FLOOR_H * FLOORS;
 const MAT = [1, 2, 4]; // building material of each facade style
 const CHUNK = 96;
 const RANGE = { ultra: 110, haute: 75 }; // metres: a 10 cm sill is under a pixel beyond
+const AHEAD = 120, BUILD_MS = 2; // built that far ahead of the reach, that long a frame
 const PXU = BAY_W / 160, PXV = FLOOR_H / 160; // metres per texture pixel
 // (a quad's corners in the world, and its two triangles either way round)
 const QX = new Float64Array(4), QY = new Float64Array(4), QZ = new Float64Array(4);
@@ -38,7 +39,7 @@ export function buildWindowRelief(world, walls, windows) {
   const chunkAt = (x, z, near) => {
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), k = `${cx},${cz},${near}`;
     let c = chunks.get(k);
-    if (!c) { c = { cx, cz, near, groups: MAT.map(() => ({ pos: new Grow(), nor: new Grow(), uv: new Grow(), col: new Grow(), nr: new Grow() })) }; chunks.set(k, c); }
+    if (!c) { c = { cx, cz, near, tasks: [], mesh: null }; chunks.set(k, c); }
     return c;
   };
   let count = 0;
@@ -73,15 +74,12 @@ export function buildWindowRelief(world, walls, windows) {
         const ext = win.leaves && win.leaves.kind === 'bois' ? 0.9 : 0.32;
         const topNear = topOver(ua - 0.32, ub + 0.32), topWide = topOver(ua - ext, ub + ext);
         if (!topNear) continue;
-        let G = null;
+        let c = null;
         for (let j = 0; ; j++) {
           const ya = GROUND_H + j * TILE + win.y0, yb = GROUND_H + j * TILE + win.y1;
           if (yb + 0.45 + 0.55 > topNear) break;
-          if (!G) {
-            const c = chunkAt(w.x0 + tx * sm, w.z0 + tz * sm, w.info.near || 0);
-            G = new Builder(c.groups[style], w, a0, w.tint);
-          }
-          addWindow(G, win, ua, ub, ya, yb, topWide && yb + 0.6 < topWide);
+          if (!c) c = chunkAt(w.x0 + tx * sm, w.z0 + tz * sm, w.info.near || 0);
+          c.tasks.push([style, w, a0, win, ua, ub, ya, yb, !!(topWide && yb + 0.6 < topWide)]);
           if (!(win.style !== 1 && win.balcony)) sills.push({ x: w.x0 + tx * sm, z: w.z0 + tz * sm, nx: w.nx, nz: w.nz, tx, tz, y: ya, w: ub - ua });
           count++;
         }
@@ -91,12 +89,33 @@ export function buildWindowRelief(world, walls, windows) {
 
   const group = new THREE.Group();
   group.name = 'windowRelief';
-  const list = [];
-  let tris = 0;
-  for (const c of chunks.values()) {
+  // The chunks are built when the camera first comes near (most of the
+  // city is never seen this close in a game): the first frame builds those
+  // in reach at once, then those coming into reach are built ahead, a few
+  // milliseconds a frame (BUILD_MS), nearest first.
+  const list = [...chunks.values()].filter((c) => c.tasks.length).map((c) => ({ ...c, x0: c.cx * CHUNK, z0: c.cz * CHUNK, at: 0, groups: null, builders: null }));
+  chunks.clear();
+  const out = { group, windows: count, tris: 0, sills, built: 0, chunks: list.length };
+  // (some of a chunk's windows, until `until` (ms clock); true once all are in)
+  const work = (c, until) => {
+    if (!c.groups) {
+      c.groups = MAT.map(() => ({ pos: new Grow(), nor: new Grow(), uv: new Grow(), col: new Grow(), nr: new Grow() }));
+      c.builders = new Map();
+    }
+    const T = c.tasks;
+    while (c.at < T.length) {
+      const [style, w, a0, win, ua, ub, ya, yb, wide] = T[c.at++];
+      let G = c.builders.get(w);
+      if (!G || G.G !== c.groups[style]) c.builders.set(w, G = new Builder(c.groups[style], w, a0, w.tint));
+      addWindow(G, win, ua, ub, ya, yb, wide);
+      if ((c.at & 15) === 0 && performance.now() > until) return false;
+    }
+    finish(c);
+    return true;
+  };
+  const finish = (c) => {
     const geo = new THREE.BufferGeometry();
     const total = c.groups.reduce((s, G) => s + G.pos.length / 3, 0);
-    if (!total) continue;
     const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2), col = new Float32Array(total * 3), nr = new Float32Array(total);
     let start = 0;
     c.groups.forEach((G, i) => {
@@ -117,25 +136,35 @@ export function buildWindowRelief(world, walls, windows) {
     mesh.castShadow = true; mesh.receiveShadow = true;
     if (geo.attributes.aNear) mesh.customDepthMaterial = world.buildingMesh.customDepthMaterial;
     mesh.matrixAutoUpdate = false;
+    mesh.visible = false;
     group.add(mesh);
-    list.push({ mesh, x0: c.cx * CHUNK, z0: c.cz * CHUNK, near: c.near });
-    tris += total / 3;
-  }
-  // (the update below shares this function's scope: without this the
-  // building lists, hundreds of megabytes over the Presqu'île, would stay)
-  chunks.clear();
-  world.scene.add(group);
-  return {
-    group, windows: count, tris, sills,
-    // Chunks within reach of the camera (distance to the chunk's square).
-    update(cam, quality) {
-      const r = RANGE[quality] || 0, fade = NEAR.fade.value;
-      for (const c of list) {
-        const dx = Math.max(c.x0 - cam.x, 0, cam.x - c.x0 - CHUNK), dz = Math.max(c.z0 - cam.z, 0, cam.z - c.z0 - CHUNK);
-        c.mesh.visible = dx * dx + dz * dz < r * r && !(c.near && fade[c.near - 1] >= 1);
-      }
-    },
+    c.mesh = mesh;
+    c.tasks = c.groups = c.builders = null; // (the building lists let go)
+    out.tris += total / 3;
+    out.built++;
   };
+  let first = true;
+  world.scene.add(group);
+  // Chunks within reach of the camera (distance to the chunk's square).
+  out.update = (cam, quality) => {
+    const r = RANGE[quality] || 0, fade = NEAR.fade.value;
+    if (!r) { for (const c of list) if (c.mesh) c.mesh.visible = false; return; }
+    const ahead = r + AHEAD, until = performance.now() + (first ? 1e9 : BUILD_MS);
+    let next = null, nextD = Infinity;
+    for (const c of list) {
+      const dx = Math.max(c.x0 - cam.x, 0, cam.x - c.x0 - CHUNK), dz = Math.max(c.z0 - cam.z, 0, cam.z - c.z0 - CHUNK);
+      const d2 = dx * dx + dz * dz;
+      if (!c.mesh) {
+        // (in reach unbuilt, the camera having jumped: built now, whole)
+        if (d2 < r * r) work(c, Infinity);
+        else if (d2 < ahead * ahead && d2 < nextD) { next = c; nextD = d2; }
+      }
+      if (c.mesh) c.mesh.visible = d2 < r * r && !(c.near && fade[c.near - 1] >= 1);
+    }
+    first = false;
+    if (next) work(next, until);
+  };
+  return out;
 }
 
 // The pieces round one window: its glass spans [ua, ub] along the wall and

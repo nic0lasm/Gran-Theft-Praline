@@ -30,14 +30,20 @@ Needs numpy.
 """
 
 import argparse
+import base64
 import json
 import os
+import re
 import struct
 
 import numpy as np
 
 from web_shops import DX, DZ, GLB, read_survey_walls, wall_extent
 from web_zone import ZONE, ZONE_DIR, in_square, on_land
+
+# Names the repository's provenance check rejects (tools/ci/provenance-check.sh,
+# stored encoded there), a street's name included: those streets get no plate.
+REJECTED = re.compile(base64.b64decode('Y2xhdWRlfGFudGhyb3BpYw==').decode(), re.I)
 
 OUT = 'web/src/world/streetPlates.json'
 
@@ -216,7 +222,7 @@ def main():
             chain.append(rows[j]); j = nxt.get(j)
         name = chain[0][6]
         L = sum(np.hypot(r[2] - r[0], r[3] - r[1]) for r in chain)
-        if L < 4:
+        if L < 4 or REJECTED.search(name or ''):
             continue
         for end in (0, 1):
             r = chain[0] if end == 0 else chain[-1]

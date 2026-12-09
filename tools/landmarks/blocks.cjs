@@ -214,7 +214,7 @@ function viewsOf(B) {
       d += ((w.x0 + w.x1) / 2 * r.nx + (w.z0 + w.z1) / 2 * r.nz) * l; L += l;
     }
     d /= L;
-    const um = (u0 + u1) / 2, y0 = P.minY - 0.6, y1 = r.top + 8;
+    const um = (u0 + u1) / 2, y0 = P.minY - 0.6, y1 = Math.max(r.top + 8, y0 + 1); // (a low shed under the cut: an empty view)
     const cx = r.nx * d + rx * um, cz = r.nz * d + rz * um;
     const w = u1 - u0 + 2 * P.margin, h = y1 - y0;
     out.push({ name: `R${k}`, fwd: [-r.nx, 0, -r.nz], up: [0, 1, 0], origin: [cx + r.nx * D, (y0 + y1) / 2, cz + r.nz * D],

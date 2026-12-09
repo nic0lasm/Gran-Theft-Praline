@@ -27,7 +27,6 @@
 import * as THREE from 'three';
 import data from './osmShops.json';
 import { makeRng, hashString } from '../util.js';
-import { paintDisplay } from './shopfronts.js';
 import { BRANDS } from './brands.js';
 import { T } from './grid.js';
 import { GROUND_H } from './textures.js';
@@ -38,6 +37,7 @@ import { planEntrances, buildEntrances } from './entrances.js';
 import { addDownpipes } from './downpipes.js';
 import { buildFootGrime } from './footGrime.js';
 import { furnish, FABRIC, PROP } from './shopFurniture.js';
+import { displayAtlas, displayGoods, TILE_W, TILE_H } from './shopDisplays.js';
 import { buildStreetBoards } from './streetBoards.js';
 import { buildIlluminations } from './illuminations.js';
 import { buildWindowDecor } from './windowDecor.js';
@@ -228,69 +228,6 @@ function paintBlade(sh, kind) {
   return r;
 }
 
-// Window displays: one 512 x 256 tile per trade (two for the common ones),
-// painted at twice the scale of the shopfront textures (4.8 x 2.4 m), and a
-// last tile of plain colours for the rooms' floors, walls and ceilings.
-const TILE_W = 512, TILE_H = 256;
-const SWATCHES = {
-  floor: ['#b5ada1', '#8a6446', '#5a534c', '#c9c5be', '#9d968b'],
-  wall: ['#f2efe8', '#e8e0d0', '#d9d4cc', '#cfc6b8', '#efe6d6', '#c9b89a', '#dfe3e2'],
-  ceiling: ['#e9e7e2'],
-  fabric: FABRIC, // the furniture's (shopFurniture.js)
-  prop: PROP,
-};
-function displayAtlas(goodsList) {
-  const variants = [];
-  for (const g of goodsList) for (let v = 0; v < (g.n > 20 ? 2 : 1); v++) variants.push([g.goods, v]);
-  const cols = 4, rows = Math.ceil((variants.length + 1) / cols);
-  const c = makeCanvas(TILE_W * cols, TILE_H * rows), g = c.getContext('2d');
-  const tiles = {};
-  variants.forEach(([goods, v], i) => {
-    const x = (i % cols) * TILE_W, y = Math.floor(i / cols) * TILE_H;
-    paintDisplay(g, goods, x, y, TILE_W, TILE_H, makeRng(hashString(goods) + v * 7919), 2);
-    (tiles[goods] = tiles[goods] || []).push({ x, y });
-  });
-  // Swatches: 64 px squares, each with the light the room's corners keep
-  // from it painted in (the room has no occlusion pass of its own, see the
-  // glass): a wall darkens towards the back and along the floor and ceiling
-  // (the canvas' left is the window, its top the ceiling), a floor or a
-  // ceiling towards the back (top) and the side walls. `flat` is a plain
-  // spot in the middle for shelves and counters.
-  const i0 = variants.length, sx = (i0 % cols) * TILE_W, sy = Math.floor(i0 / cols) * TILE_H;
-  const sw = {};
-  let k = 0;
-  const shadeBand = (x0, y0, x1, y1, a) => {
-    const gr = g.createLinearGradient(x0, y0, x1, y1);
-    gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr;
-  };
-  for (const [kind, cs] of Object.entries(SWATCHES)) {
-    sw[kind] = cs.map((col) => {
-      const x = sx + (k % 8) * 64, y = sy + Math.floor(k / 8) * 64;
-      k++;
-      g.fillStyle = col; g.fillRect(x, y, 64, 64);
-      if (kind === 'fabric') {
-        // Folds running down the cloth.
-        for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(0,0,0,${0.05 + ((i * 5) % 7) * 0.012})`; g.fillRect(x + 3 + i * 6.5 + ((i * 3) % 4), y, 2 + (i % 3), 64); }
-        g.fillStyle = 'rgba(255,255,255,0.05)'; for (let i = 0; i < 5; i++) g.fillRect(x + 6 + i * 12, y, 2, 64);
-        return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 30, y: y + 30, w: 4, h: 4 } };
-      }
-      if (kind === 'prop') return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 28, y: y + 28, w: 8, h: 8 } };
-      if (kind === 'wall') {
-        shadeBand(x + 64, 0, x, 0, 0.42); g.fillRect(x, y, 64, 64);
-        shadeBand(0, y, 0, y + 12, 0.28); g.fillRect(x, y, 64, 12);
-        shadeBand(0, y + 64, 0, y + 50, 0.32); g.fillRect(x, y + 50, 64, 14);
-      } else {
-        shadeBand(0, y, 0, y + 64, 0.4); g.fillRect(x, y, 64, 64);
-        shadeBand(x, 0, x + 12, 0, 0.26); g.fillRect(x, y, 12, 64);
-        shadeBand(x + 64, 0, x + 52, 0, 0.26); g.fillRect(x + 52, y, 12, 64);
-      }
-      return { x: x + 2, y: y + 2, w: 60, h: 60, flat: { x: x + 30, y: y + 44, w: 4, h: 4 } };
-    });
-  }
-  return { c, tiles, sw };
-}
-
 // ---- Fronts --------------------------------------------------------------------
 // `own`: the fronts of the game's own shops on the slice (see sliceWallAt),
 // built the same way, with their brand's sign.
@@ -304,36 +241,44 @@ export function buildRealShops(world, doors = [], own = []) {
   });
 
   // Atlases.
-  const count = {};
-  for (const f of fronts) count[f.g] = (count[f.g] || 0) + 1;
-  const disp = displayAtlas(Object.entries(count).map(([goods, n]) => ({ goods, n })));
+  // (painted in a worker while the city loaded, world.displays: the trades
+  // counted on all the real fronts, see shopDisplays.js)
+  const disp = world.displays || displayAtlas(displayGoods(fronts));
   // (about 14 px of atlas height per front at 2048 px wide, signs, flags
   // and cash machines; the atlas is 8192 wide so that it stays within what
   // every GPU takes, 8192 high: 2048 wide it ran to 19,456, which three
-  // shrank on the fly, signs blurred, before compress.js could take it)
-  const AW = 8192;
-  const sh = new Shelf(AW, Math.max(1024, Math.ceil(fronts.length * 3.5 / 256) * 256));
-  for (const f of fronts) {
-    f.L = f.b && BRANDS[f.b] ? { panel: true, brand: true, bg: BRANDS[f.b].color } : lettering(f, f.rng);
-    f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
-  }
-  const blades = { croix: paintBlade(sh, 'croix'), carotte: paintBlade(sh, 'carotte'), hotel: paintBlade(sh, 'hotel') };
-  for (const f of fronts) if (f.g === 'bank' && !f.own) f.atm = paintATM(sh, f.L.bg && f.L.bg !== '#ffffff' ? f.L.bg : f.L.fg && f.L.fg !== '#ffffff' ? f.L.fg : '#1f3550');
-  for (const f of fronts) {
-    const rng = makeRng(hashString('drapeau' + f.n + f.x.toFixed(1)));
-    if (f.g === 'pharma' || f.g === 'press' || f.k === 'hotel' || f.w < 3.2) continue;
-    if (rng() < (FLAG_P[f.g] ?? 0.35)) f.flag = paintFlag(sh, f, rng);
-  }
-  const SH = Math.ceil(sh.used / 64) * 64;
-  const signCanvas = makeCanvas(AW, SH);
-  signCanvas.getContext('2d').drawImage(sh.c, 0, 0);
+  // shrank on the fly, signs blurred, before compress.js could take it.
+  // Past ~2,300 fronts (the Croix-Rousse) it takes more than one page,
+  // each its own texture and mesh)
+  const AW = 8192, PAGE = 1800;
   const DW = disp.c.width, DH = disp.c.height;
   // Atlas rectangles to uv (canvas textures are flipped: v = 1 - y / h).
-  const sUV = (x0, y0, x1, y1) => [x0 / AW, 1 - y1 / SH, x1 / AW, 1 - y0 / SH];
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
-
-  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), signs = new Acc(), shut = new Acc(), awn = new Acc();
-  for (const f of fronts) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
+  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), shut = new Acc(), awn = new Acc();
+  const pages = [], nPages = Math.max(1, Math.ceil(fronts.length / PAGE)), per = Math.ceil(fronts.length / nPages);
+  for (let p0 = 0; p0 < fronts.length; p0 += per) {
+    const list = fronts.slice(p0, p0 + per);
+    // (high enough from the start: each growth copies the whole page twice)
+    const sh = new Shelf(AW, Math.max(1024, Math.ceil(list.length * 4.2 / 256) * 256));
+    for (const f of list) {
+      f.L = f.b && BRANDS[f.b] ? { panel: true, brand: true, bg: BRANDS[f.b].color } : lettering(f, f.rng);
+      f.sign = f.L.brand ? paintBrand(sh, f.b) : paintName(sh, f, f.L);
+    }
+    const blades = { croix: paintBlade(sh, 'croix'), carotte: paintBlade(sh, 'carotte'), hotel: paintBlade(sh, 'hotel') };
+    for (const f of list) if (f.g === 'bank' && !f.own) f.atm = paintATM(sh, f.L.bg && f.L.bg !== '#ffffff' ? f.L.bg : f.L.fg && f.L.fg !== '#ffffff' ? f.L.fg : '#1f3550');
+    for (const f of list) {
+      const rng = makeRng(hashString('drapeau' + f.n + f.x.toFixed(1)));
+      if (f.g === 'pharma' || f.g === 'press' || f.k === 'hotel' || f.w < 3.2) continue;
+      if (rng() < (FLAG_P[f.g] ?? 0.35)) f.flag = paintFlag(sh, f, rng);
+    }
+    const SH = Math.ceil(sh.used / 64) * 64;
+    const canvas = makeCanvas(AW, SH);
+    canvas.getContext('2d').drawImage(sh.c, 0, 0);
+    const sUV = (x0, y0, x1, y1) => [x0 / AW, 1 - y1 / SH, x1 / AW, 1 - y0 / SH];
+    const signs = new Acc();
+    for (const f of list) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
+    pages.push({ canvas, signs });
+  }
   // The buildings' own doors, numbers and street plates (entrances.js).
   // (the memorial plaques of the slice too, world.slicePlaques)
   const plan = planEntrances(fronts, doors, { memorials: world.slicePlaques || [] });
@@ -362,7 +307,7 @@ export function buildRealShops(world, doors = [], own = []) {
   // Materials.
   const grain = stoneGrain();
   const frameMat = new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.72, metalness: 0 });
-  const dispTex = new THREE.CanvasTexture(disp.c);
+  const dispTex = disp.tex || new THREE.CanvasTexture(disp.c);
   dispTex.colorSpace = THREE.SRGBColorSpace; dispTex.anisotropy = 8;
   // The shop is lit inside, day and night (dayGlow, see World.setNight).
   // Little of the daylight reaches the back of a shop and its own lights are
@@ -378,15 +323,18 @@ export function buildRealShops(world, doors = [], own = []) {
   // environmentIntensity, tuned for the diffuse fill, and a pane would show
   // a tenth of the street it faces.
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, transparent: true, blending: THREE.AdditiveBlending });
-  const signTex = new THREE.CanvasTexture(signCanvas);
-  signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
-  const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
-  signMat.userData.nightK = 0.7;
-  world.nightMaterials.push(roomMat, signMat);
+  const signMats = pages.map((pg) => {
+    const signTex = new THREE.CanvasTexture(pg.canvas);
+    signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8;
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0, alphaTest: 0.5, side: THREE.DoubleSide });
+    signMat.userData.nightK = 0.7;
+    return signMat;
+  });
+  world.nightMaterials.push(roomMat, ...signMats);
 
   const group = new THREE.Group();
   group.name = 'realShops';
-  for (const [acc, mat, shadow] of [[frames, frameMat, true], [rooms, roomMat, false], [glass, glassMat, false], [signs, signMat, false]]) {
+  for (const [acc, mat, shadow] of [[frames, frameMat, true], [rooms, roomMat, false], [glass, glassMat, false], ...pages.map((pg, i) => [pg.signs, signMats[i], false])]) {
     const m = new THREE.Mesh(acc.geometry(), mat);
     m.castShadow = shadow; m.receiveShadow = true;
     if (mat === glassMat) {

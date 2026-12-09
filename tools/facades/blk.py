@@ -40,11 +40,13 @@ def vieux_ground():
 def ground(x, z):
     global MNT
     if MNT is None:
-        a = np.fromfile(os.path.join(DATA, 'mnt.f32'), dtype='<f4').reshape(2650, 1660)
-        MNT = a
-    i = np.clip(np.floor(np.asarray(x) + 760).astype(int), 0, 1659)
-    j = np.clip(np.floor(np.asarray(z) + 900).astype(int), 0, 2649)
-    g = MNT[j, i]
+        m = json.load(open(os.path.join(DATA, 'mnt.json')))
+        a = np.fromfile(os.path.join(DATA, 'mnt.f32'), dtype='<f4').reshape(m['nz'], m['nx'])
+        MNT = (a, m['x0'], m['z0'])
+    a, gx0, gz0 = MNT
+    i = np.clip(np.floor(np.asarray(x) - gx0).astype(int), 0, a.shape[1] - 1)
+    j = np.clip(np.floor(np.asarray(z) - gz0).astype(int), 0, a.shape[0] - 1)
+    g = a[j, i]
     if os.environ.get('VIEUX_GROUND', '1') == '1':
         # (in Vieux Lyon, west of the Saône's middle, within 60 m of its blocks: their street level,
         # inverse distance weighted)

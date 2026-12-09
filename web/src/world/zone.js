@@ -9,7 +9,7 @@ import far from './farCity.json';
 // Bellecour into Ainay, between the Saône and the Rhône, and across the Saône
 // Vieux Lyon from Saint-Paul to Saint-Georges, up to the foot of Fourvière
 // (whole metres).
-export const ZONE = { minX: -800, maxX: 260, minZ: -930, maxZ: 840 };
+export const ZONE = { minX: -980, maxX: 340, minZ: -1590, maxZ: 840 };
 // Real-city frame (tools/city) to the game's.
 export const CITY = { x: -166.55, z: -36.35 };
 

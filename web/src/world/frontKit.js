@@ -84,6 +84,8 @@ export function face(acc, F, u0, u1, v0, v1, d, r, col = [1, 1, 1], n = F.N) {
 
 // ---- Atlases -------------------------------------------------------------------
 export function makeCanvas(w, h) {
+  // (in a worker, painted.js: an offscreen one)
+  if (typeof document === 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   return c;

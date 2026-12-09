@@ -125,11 +125,18 @@ export function groundCells(grid, T) {
 }
 
 export function makeGroundTexture(grid, T, pxPerM = 3) {
+  const { data, W, H } = paintGround(grid, T, pxPerM);
+  return groundTexture(data, W, H);
+}
+
+// The ground map's pixels (also in a worker, groundWorker.js: `grid` is
+// then { cells, distEdge, w, h, paintAs }), straight into the texture's
+// bytes, no canvas: 3 px a metre over the whole playable zone is tens of
+// millions of pixels; rows bottom up, as a canvas texture flipped on upload
+// would have them.
+export function paintGround(grid, T, pxPerM = 3) {
   const W = grid.w * pxPerM, H = grid.h * pxPerM;
-  const c = canvas(W, H);
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(W, H);
-  const d = img.data;
+  const d = new Uint8ClampedArray(W * H * 4);
   const rng = makeRng(42);
   const colors = {
     [T.OPEN]: [156, 151, 144],
@@ -147,16 +154,16 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
   for (let t = 0; t < 256; t++) { const c = colors[t] || colors[0]; if (c) base.set(c, t * 3); }
   const dist = grid.distEdge;
   for (let py = 0; py < H; py++) {
-    const iz = Math.floor(py / pxPerM);
-    for (let px = 0; px < W; px++) {
-      const ix = Math.floor(px / pxPerM);
-      const t = cells[iz * gw + ix];
-      let r = base[t * 3], g = base[t * 3 + 1], b = base[t * 3 + 2];
-      const n = (rng() - 0.5) * (t === T.ROAD ? 14 : 12);
-      r += n; g += n; b += n;
+    const iz = Math.floor(py / pxPerM), row = iz * gw;
+    let o = (H - 1 - py) * W * 4;
+    // (cell by cell, its pixels in a row: a noise of their own each)
+    for (let ix = 0; ix < gw; ix++) {
+      const t = cells[row + ix];
+      let r0 = base[t * 3], g0 = base[t * 3 + 1], b0 = base[t * 3 + 2], mode = 0;
+      const amp = t === T.ROAD ? 14 : 12;
       if (t === T.ROAD) {
         // Curb: darker strip along the edge.
-        if (dist[iz * gw + ix] <= 1.01) { r = g = b = 58; }
+        if (dist[row + ix] <= 1.01) mode = 1;
         // (Centre lines are painted geometry: see buildRoadMarkings.)
       } else if (t === T.OPEN || t === T.OBST) {
         // Granite slabs, each its own shade (some stained), joints, and a
@@ -166,23 +173,31 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
         // no 1 m joints that would not match them.)
         const sh = ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0) % 1000 / 1000;
         const k = (sh - 0.5) * 6;
-        r += k; g += k; b += k * 0.95;
+        r0 += k; g0 += k; b0 += k * 0.95;
         // (The granite curb is drawn by the ground shader: groundDetail.js.)
-      } else if (t === T.PLAZA) {
-        // Gravel.
-        const k = (rng() - 0.5) * 24;
-        r += k; g += k * 0.75; b += k * 0.65;
-      } else if (t === T.GRASS) {
-        const k = (rng() - 0.5) * 25;
-        g += k;
+      } else if (t === T.PLAZA) mode = 2; // gravel
+      else if (t === T.GRASS) mode = 3;
+      for (let s = 0; s < pxPerM; s++, o += 4) {
+        const n = (rng() - 0.5) * amp;
+        let r = r0 + n, g = g0 + n, b = b0 + n;
+        if (mode === 1) r = g = b = 58;
+        else if (mode === 2) { const k = (rng() - 0.5) * 24; r += k; g += k * 0.75; b += k * 0.65; } else if (mode === 3) g += (rng() - 0.5) * 25;
+        d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
       }
-      const o = (py * W + px) * 4;
-      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
-  const t = toTexture(c, false);
+  return { data: d, W, H };
+}
+
+export function groundTexture(d, W, H) {
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.userData.bc1 = 'ok'; // (compressed like the canvases, render/compress.js)
+  t.needsUpdate = true;
   return t;
 }
 

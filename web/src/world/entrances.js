@@ -48,15 +48,47 @@ function spansOn(p, fronts, gameDoors) {
   return out;
 }
 
+// A list (kept as given, pushed to through push) and its items by 16 m
+// cells of their (x, z): those within a box, in the list's order.
+class Cells {
+  constructor(list) { this.list = list; this.cells = new Map(); this.idx = new Map(); for (let i = 0; i < list.length; i++) this.add(list[i], i); }
+  key(i, j) { return i * 65536 + j; }
+  add(o, i) {
+    const k = this.key(Math.floor(o.x / 16), Math.floor(o.z / 16));
+    let l = this.cells.get(k);
+    if (!l) this.cells.set(k, (l = []));
+    l.push(o);
+    this.idx.set(o, i);
+  }
+  push(o) { this.list.push(o); this.add(o, this.list.length - 1); }
+  within(x0, z0, x1, z1) {
+    const out = [];
+    for (let i = Math.floor(x0 / 16); i <= Math.floor(x1 / 16); i++) {
+      for (let j = Math.floor(z0 / 16); j <= Math.floor(z1 / 16); j++) { const l = this.cells.get(this.key(i, j)); if (l) for (const o of l) out.push(o); }
+    }
+    if (out.length > 1) out.sort((a, b) => this.idx.get(a) - this.idx.get(b));
+    return out;
+  }
+}
+
 // Where each number, door and plate goes, given the fronts (with their
 // piers, see buildFront), the game's doors and `extra` numbers and plates
 // (those of place Bellecour, bellecourFronts.js). Doors come back with
 // their opening (`open`) for buildSliceGround to cut.
 export function planEntrances(fronts, gameDoors, extra = {}) {
   const doors = [], numbers = [];
+  // (the fronts, game doors, doors and numbers by 16 m cells: thousands of
+  // numbers, each looking only at what stands on its own run of wall, in
+  // the lists' order; a span further along than its half width beyond the
+  // run's ends changes nothing)
+  const frontCells = new Cells(fronts), gameCells = new Cells(gameDoors), doorCells = new Cells(doors), numCells = new Cells(numbers);
+  let reach = 3;
+  for (const f of fronts) reach = Math.max(reach, f.w / 2 + 0.5);
   for (const p of [...data.numbers, ...(extra.numbers || [])]) {
-    const spans = [...spansOn(p, fronts, gameDoors), ...spansOn(p, doors, [])];
     const tx = p.nz, tz = -p.nx;
+    const u0 = Math.min(p.r0, 0) - reach, u1 = Math.max(p.r1, 0) + reach;
+    const box = [Math.min(p.x + tx * u0, p.x + tx * u1) - 4, Math.min(p.z + tz * u0, p.z + tz * u1) - 4, Math.max(p.x + tx * u0, p.x + tx * u1) + 4, Math.max(p.z + tz * u0, p.z + tz * u1) + 4];
+    const spans = [...spansOn(p, frontCells.within(...box), gameCells.within(...box)), ...spansOn(p, doorCells.within(...box), [])];
     const at = (u, y, d) => ({ x: p.x + tx * u, z: p.z + tz * u, nx: p.nx, nz: p.nz, y, d });
     const inside = spans.find((s) => s.a <= 0 && s.b >= 0);
     if (inside) {
@@ -64,8 +96,9 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
       const f = inside.f;
       if (!f || !f.pier) continue;
       const u = -inside.a < inside.b ? inside.a + f.pier / 2 : inside.b - f.pier / 2;
-      if (numbers.some((o) => Math.hypot(o.x - (p.x + tx * u), o.z - (p.z + tz * u)) < 0.25)) continue;
-      numbers.push({ ...at(u, NUM_Y, f.dFront + 0.012), n: p.n });
+      const nx = p.x + tx * u, nz = p.z + tz * u;
+      if (numCells.within(nx - 1, nz - 1, nx + 1, nz + 1).some((o) => Math.hypot(o.x - nx, o.z - nz) < 0.25)) continue;
+      numCells.push({ ...at(u, NUM_Y, f.dFront + 0.012), n: p.n });
       continue;
     }
     // The free stretch of wall round the point.
@@ -81,10 +114,10 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
       const c = Math.max(lo + half, Math.min(hi - half, 0));
       const d = { ...at(c, 0, 0), w: dw + 0.6, dw, rng, wall: [p.r0 - c, p.r1 - c], num: p.n };
       d.open = { g0: -dw / 2, g1: dw / 2, top: DOOR_TOP, back: -RECESS };
-      doors.push(d);
-      numbers.push({ ...at(c, DOOR_TOP + 0.17, 0.106), n: p.n });
+      doorCells.push(d);
+      numCells.push({ ...at(c, DOOR_TOP + 0.17, 0.106), n: p.n });
     } else if (hi - lo >= 0.3) {
-      numbers.push({ ...at(Math.max(lo + 0.15, Math.min(hi - 0.15, 0)), NUM_Y, 0.012), n: p.n });
+      numCells.push({ ...at(Math.max(lo + 0.15, Math.min(hi - 0.15, 0)), NUM_Y, 0.012), n: p.n });
     }
   }
   // The memorial plaques (place Bellecour and the slice): at eye level on
@@ -124,7 +157,12 @@ export function planEntrances(fronts, gameDoors, extra = {}) {
 
 // Geometry: the stone into `frames` (the shopfronts' stone), the rest here.
 export function buildEntrances(world, plan, frames) {
-  const sh = new Shelf(2048, 2048, 4);
+  // (4096 wide: 2048 ran past 8192 high with the Croix-Rousse, more than
+  // some GPUs take)
+  const AW = 4096;
+  // (about 3,000 px² a number or plate, and room to spare from the start:
+  // each growth of the shelf copies the whole canvas twice)
+  const sh = new Shelf(AW, Math.max(2048, Math.ceil((plan.numbers.length + plan.plates.length) * 3000 * 1.15 / AW / 1024) * 1024), 4);
   const g = sh.g;
   // Doors: eight designs, 128 x 280 px for the opening (dw x 3.5 m).
   const designs = [
@@ -180,9 +218,9 @@ export function buildEntrances(world, plan, frames) {
     return r;
   });
   const H = Math.ceil(sh.used / 64) * 64;
-  const atlas = makeCanvas(2048, H);
+  const atlas = makeCanvas(AW, H);
   atlas.getContext('2d').drawImage(sh.c, 0, 0);
-  const uv = (r) => [r.x / 2048, 1 - (r.y + r.h) / H, (r.x + r.w) / 2048, 1 - r.y / H];
+  const uv = (r) => [r.x / AW, 1 - (r.y + r.h) / H, (r.x + r.w) / AW, 1 - r.y / H];
 
   const acc = new Acc();
   const stone = lin(STONE), light = lin('#e2dacb');

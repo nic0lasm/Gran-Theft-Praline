@@ -20,7 +20,7 @@ def heights():
     global _H
     if _H is None:
         bs = json.load(open(os.path.join(DATA, 'batiments.json')))
-        x0, z0, x1, z1 = -900, -600, 700, 1100
+        x0, z0, x1, z1 = -900, -1500, 700, 1100
         W, Hh = int((x1 - x0) / CELL), int((z1 - z0) / CELL)
         E = np.zeros((Hh, W), np.float32); M = np.zeros((Hh, W), np.float32)
         for b in sorted(bs, key=lambda b: b.get('y1') or 0):

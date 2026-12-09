@@ -11,7 +11,29 @@ import { BUS_SIGNS } from '../entities/carModels.js';
 export function planVelov(world, at, stations = [], clear = () => false) {
   const g = world.grid;
   const ground = (x, z) => { const t = g.type(x, z); return t === T.OPEN || t === T.PLAZA; };
-  const near = (list, x, z, r) => (list || []).some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < r * r);
+  // (trees, lamps and benches by 4 m cell: the whole zone's lists are long)
+  const index = new Map();
+  const cells = (list) => {
+    if (!index.has(list)) {
+      const m = new Map();
+      for (const o of list || []) {
+        const k = Math.floor(o.x / 4) * 65536 + Math.floor(o.z / 4);
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(o);
+      }
+      index.set(list, m);
+    }
+    return index.get(list);
+  };
+  const near = (list, x, z, r) => {
+    const m = cells(list), i = Math.floor(x / 4), j = Math.floor(z / 4);
+    for (let a = i - 1; a <= i + 1; a++) {
+      for (let b = j - 1; b <= j + 1; b++) {
+        for (const o of m.get(a * 65536 + b) || []) if ((o.x - x) ** 2 + (o.z - z) ** 2 < r * r) return true;
+      }
+    }
+    return false;
+  };
   const out = [];
   for (const st of stations) {
     const p = at(st);

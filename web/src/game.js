@@ -204,7 +204,8 @@ export class Game {
     // The big painted textures to BC1, in the background (compress.js).
     // (?bc1: also on software rendering, to check it)
     if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
-      this.texturesReady = compressScene(this.scene, this.renderer).then((b) => { this.texSaved = b; });
+      // (once the full ground map is in, painted in a worker: World.buildBellecour)
+      this.texturesReady = Promise.resolve(this.world.groundMap).then(() => compressScene(this.scene, this.renderer)).then((b) => { this.texSaved = b; });
     }
     // Shaders, vehicle bodies and textures made ready while the title
     // shows (warmup.js). (?warm: also on software rendering, to check it)

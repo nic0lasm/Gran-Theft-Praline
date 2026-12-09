@@ -34,7 +34,7 @@ if stage == 'priors':
     fix_priors()
 if stage in ('all', 'feat'):
     if db.exists() and not os.environ.get('KEEP'): db.unlink()
-    ex = pycolmap.FeatureExtractionOptions(use_gpu=False, num_threads=4)
+    ex = pycolmap.FeatureExtractionOptions(use_gpu=False, num_threads=int(os.environ.get('NTHREADS', 4)))
     ex.max_image_size = int(os.environ.get('MAXSZ', 3200))
     ex.sift.max_num_features = int(os.environ.get('NFEAT', 8192))
     pycolmap.extract_features(db, root / 'images', reader_options=pycolmap.ImageReaderOptions(camera_model='EQUIRECTANGULAR', mask_path=str(root / 'masks')),

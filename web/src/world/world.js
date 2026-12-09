@@ -15,11 +15,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Grid, T } from './grid.js';
 import {
-  makeGroundTexture, makeSignTexture, deriveNormalMap,
+  makeGroundTexture, groundTexture, makeSignTexture, deriveNormalMap,
   BAY_W, FLOOR_H, BAYS, FLOORS, GROUND_H, SHOP_BAYS,
 } from './textures.js';
 import { makeShopfront } from './shopfronts.js';
 import { paintOffThread } from './painted.js';
+import { displayGoods } from './shopDisplays.js';
+import osmShops from './osmShops.json';
 import { buildStreetFurniture } from './streetFurniture.js';
 import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
@@ -239,6 +241,23 @@ function clipPoly(poly, h, keepBelow) {
   return out;
 }
 
+// The ground map (textures.js makeGroundTexture) painted in a worker: a
+// promise of the texture; painted in place if workers are missing or fail.
+// (`w`: the worker, started early so that its code is loaded by then)
+function groundMapOffThread(grid, px, w) {
+  if (!w) return Promise.resolve(makeGroundTexture(grid, T, px));
+  const g = { cells: grid.cells.slice(), distEdge: grid.distEdge.slice(), w: grid.w, h: grid.h, paintAs: grid.paintAs || null };
+  return new Promise((resolve) => {
+    const done = (tex) => { w.terminate(); resolve(tex); };
+    w.onmessage = (e) => {
+      if (e.data.error) { console.warn('ground map in place:', e.data.error); done(makeGroundTexture(grid, T, px)); return; }
+      done(groundTexture(e.data.data, e.data.W, e.data.H));
+    };
+    w.onerror = (e) => { console.warn('ground map in place:', e.message); done(makeGroundTexture(grid, T, px)); };
+    w.postMessage({ grid: g, T: { ...T }, px }, [g.cells.buffer, g.distEdge.buffer]);
+  });
+}
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -259,6 +278,10 @@ export class World {
     // (the facades, plinth and roof tiles, painted in workers meanwhile;
     // dealt round in this order: the plinth is the longest)
     const painted = paintOffThread({ plain: ['plinth', 4242], fa: ['facade', 0, 11], fb: ['facade', 1, 23], roof: ['roof', 5], fc: ['facade', 2, 37] });
+    // (and the real shops' window displays, wanted last, by the interiors)
+    const displays = paintOffThread({ d: ['displays', displayGoods(osmShops.fronts)] });
+    // (and the ground map's worker, given its work once the grid is done)
+    this.groundWorker = typeof Worker === 'undefined' ? null : new Worker(new URL('./groundWorker.js', import.meta.url), { type: 'module' });
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
     gltf.scene.updateMatrixWorld(true);
     const buildings = [];
@@ -331,6 +354,8 @@ export class World {
     this.reliefCut.ms = Math.round(performance.now() - tCut);
     // (a slow network leaves the plain grain a little longer, not the title)
     await Promise.race([groundPhotos, new Promise((r) => setTimeout(r, 8000))]);
+    const disp = (await displays).d;
+    this.displays = { ...disp, c: disp.tex.image };
     return this;
   }
 
@@ -1293,7 +1318,18 @@ export class World {
     this.animated = (this.animated || []).concat(b.animated);
     // Paint the ground (lawns changed the grid).
     this.groundMaterial.map?.dispose();
-    this.groundMaterial.map = makeGroundTexture(this.grid, T, 3);
+    // (a rough one at once, a pixel a metre; the full one, 3 px a metre,
+    // painted in a worker from the grid as it stands now and swapped in
+    // when it comes: groundMap, a promise of that)
+    const rough = makeGroundTexture(this.grid, T, 1);
+    rough.userData.noCompress = true;
+    this.groundMaterial.map = rough;
+    this.groundMap = groundMapOffThread(this.grid, 3, this.groundWorker).then((tex) => {
+      if (this.groundMaterial.map !== rough) { tex.dispose(); return; }
+      this.groundMaterial.map = tex;
+      rough.dispose();
+    });
+    this.groundWorker = null;
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);

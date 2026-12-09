@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache')
 OUT = os.path.join(HERE, '..', '..', 'web', 'src', 'world', 'relief.json')
 # Lambert-93 box of the LiDAR read (E0, N0, E1, N1), 1 m pixels.
-BOX = (841598, 6520259, 842998, 6521059)
+BOX = (841500, 6520259, 843098, 6521420)
 LAYER = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
 WMS = 'https://data.geopf.fr/wms-r/wms'
 # web_export.py's real frame: x = E - E0, z = -(N - N0), y = NGF - Y_NGF.

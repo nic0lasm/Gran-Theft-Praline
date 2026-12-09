@@ -66,6 +66,12 @@ function candidates(scene, maxSize) {
   const out = [];
   for (const [t, e] of found) {
     const im = t.image;
+    // (a data texture painted once, opting in: the ground map, textures.js)
+    const data = t.isDataTexture && t.userData.bc1 === 'ok' && im && (im.data instanceof Uint8Array || im.data instanceof Uint8ClampedArray) && t.format === THREE.RGBAFormat && !t.flipY;
+    if (data) {
+      if (!e.bad && !t.userData.noCompress && im.width * im.height >= MIN_PIXELS && im.width <= maxSize && im.height <= maxSize) out.push({ t, cut: e.cut });
+      continue;
+    }
     if (e.bad || t.isCompressedTexture || t.isDataTexture || t.isRenderTargetTexture || t.isVideoTexture || t.isCubeTexture || t.isData3DTexture || t.isDataArrayTexture) continue;
     if (!im || !(im instanceof HTMLCanvasElement || (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) || im instanceof HTMLImageElement)) continue;
     const w = im.width, h = im.height;
@@ -113,7 +119,9 @@ export async function compressScene(scene, renderer) {
     // resampled to 1824, which nothing can see; the canvases already are)
     const im = t.image, w = Math.max(4, Math.round(im.width / 4) * 4), h = Math.max(4, Math.round(im.height / 4) * 4), v = t.version;
     try {
-      const bitmap = await createImageBitmap(im, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      // (a data texture's rows run bottom up already: no flip)
+      const src = t.isDataTexture ? new ImageData(im.data instanceof Uint8ClampedArray ? im.data : new Uint8ClampedArray(im.data.buffer, im.data.byteOffset, im.data.byteLength), im.width, im.height) : im;
+      const bitmap = await createImageBitmap(src, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       const srgb = t.colorSpace === THREE.SRGBColorSpace;
       const mips = await post({ bitmap, width: w, height: h, srgb, cutAlpha: cut, flip: t.flipY }, [bitmap]);
       if (t.version !== v) continue; // (redrawn meanwhile: it lives, leave it)
