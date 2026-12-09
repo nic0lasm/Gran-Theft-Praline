@@ -39,6 +39,37 @@ export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fi
 export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw);
 
 
+// Which part of a person a round struck: 'legs' under the hips, 'arm' when
+// the shot's line passes along either arm of the rig (shoulder → elbow →
+// hand: an arm held out in front takes it before the chest), else 'chest'.
+const _la = new THREE.Vector3(), _lb = new THREE.Vector3(), _lc = new THREE.Vector3();
+// Closest distance between the line P + t·D (|D| = 1) and the segment AB.
+function lineSeg(P, D, A, B) {
+  const ux = B.x - A.x, uy = B.y - A.y, uz = B.z - A.z;
+  const wx = A.x - P.x, wy = A.y - P.y, wz = A.z - P.z;
+  const a = ux * ux + uy * uy + uz * uz, b = ux * D.x + uy * D.y + uz * D.z;
+  const d = ux * wx + uy * wy + uz * wz, e = D.x * wx + D.y * wy + D.z * wz;
+  const den = a - b * b;
+  let s = den > 1e-9 ? (b * e - d) / den : 0;
+  s = Math.max(0, Math.min(1, s));
+  const qx = A.x + ux * s - P.x, qy = A.y + uy * s - P.y, qz = A.z + uz * s - P.z;
+  const t = qx * D.x + qy * D.y + qz * D.z;
+  return Math.hypot(qx - D.x * t, qy - D.y * t, qz - D.z * t);
+}
+function limbAt(p, P, D) {
+  const y = P.y - (p.y || 0);
+  if (y < 0.85) return 'legs';
+  const h = p.h;
+  if (!h || p.rag || !h.armR || !D) return 'chest';
+  for (const [arm, elbow] of [[h.armR, h.elbowR], [h.armL, h.elbowL]]) {
+    elbow.updateWorldMatrix(true, false);
+    arm.getWorldPosition(_la); elbow.getWorldPosition(_lb);
+    _lc.set(0, -0.3, 0); elbow.localToWorld(_lc);
+    if (lineSeg(P, D, _la, _lb) < 0.07 || lineSeg(P, D, _lb, _lc) < 0.065) return 'arm';
+  }
+  return 'chest';
+}
+
 export class WeaponSystem {
   constructor(game) {
     this.game = game;
@@ -182,8 +213,10 @@ export class WeaponSystem {
       }
       const head = hit.point.y > 1.55;
       const was = hit.target.dead;
-      // Where and which way the bullet struck (hit reactions, the fall).
+      // Where and which way the bullet struck (hit reactions, the fall);
+      // a leg or an arm counts (a limp; the gun knocked out of the hand).
       hit.target.hitDir = dir; hit.target.hitY = hit.point.y - (hit.target.y || 0); hit.target.hitDmg = dmg;
+      hit.target.hitPart = head ? 'head' : limbAt(hit.target, hit.point, dir);
       // A helmet takes a head shot once, and is knocked off.
       const helm = head && hit.target.h && hit.target.h.helmetOn;
       if (helm) { hit.target.h.setHelmet(false); g.effects.sparks(hit.point, 0xffe0a0, 5); g.audio.noiseBurst(0.06, 2600, 0.25, 0.8, 'highpass'); }
@@ -620,6 +653,7 @@ export class WeaponSystem {
   // NPC shooting at the player (or anything) with a hit chance.
   npcShoot(shooter, target, acc) {
     const g = this.game;
+    if (shooter.disarmT > 0) return; // (shot in the arm: nothing in the hand)
     const sy = shooter.h ? (shooter.y || 0) + 1.4 : shooter.y ?? 1.4; // people: from the chest
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;

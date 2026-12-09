@@ -139,7 +139,7 @@ export class Ped {
       // Hit reaction: the blow jolts the body and pushes it back a step;
       // a heavy one (or a leg shot at a run) knocks the person over.
       const l = Math.hypot(d.x, d.z) || 1, nx = d.x / l, nz = d.z / l;
-      const y = this.hitY ?? 1.2, part = y > 1.55 ? 'head' : y < 0.85 ? 'legs' : 'chest';
+      const y = this.hitY ?? 1.2, part = this.hitPart === 'arm' ? 'chest' : y > 1.55 ? 'head' : y < 0.85 ? 'legs' : 'chest';
       const k = Math.min(1, (this.hitDmg || amount) / 30);
       if (!this.rag && !this.getup && !this.inVehicle && (k > 0.85 && rand() < 0.6 || part === 'legs' && this.vs > 3 && rand() < 0.5)) {
         this.fly = { vx: nx * (1.5 + 2 * k), vz: nz * (1.5 + 2 * k), vy: 0.3, spin: part === 'legs' ? 4 : 1 };
@@ -149,6 +149,13 @@ export class Ped {
         this.shove = { x: nx * (0.8 + 1.5 * k), z: nz * (0.8 + 1.5 * k) };
       }
     }
+    // A round in the leg: a limp for a while. In the arm: the gun (or the
+    // knife) knocked out of the hand.
+    if (this.health > 0 && kind === 'bullet' && this.hitPart) {
+      if (this.hitPart === 'legs') { this.legT = rand.range(20, 40); if (g.speech && rand() < 0.5) g.speech.say(this, 'legShot', { cd: 3 }); }
+      else if (this.hitPart === 'arm') this.disarm();
+    }
+    this.hitPart = null;
     // (no one calls the police for a thief being stopped with bare fists)
     if (from === 'player' && !((this.criminal || this.swungAt) && kind === 'assault')) {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
@@ -176,6 +183,34 @@ export class Ped {
       this.threat = { x: g.player.x, z: g.player.z };
       this.timer = 12;
     }
+  }
+
+  // Shot in the arm while armed: the weapon flies out of the hand. A gun
+  // is picked up again (or another drawn) after a few seconds ducked; a
+  // knife is gone.
+  disarm() {
+    const g = this.game;
+    if (!this.h.gun.visible || this.disarmT > 0 || this.inVehicle) return;
+    const knife = !!this.knife;
+    const armed = this.cop || this.swat || this.gunSound || knife;
+    if (!armed) return;
+    const wpn = knife ? 'knife' : this.swat ? 'rifle' : WEAPONS[this.gunSound] && !WEAPONS[this.gunSound].melee ? this.gunSound : 'pistol';
+    this.h.gun.visible = false;
+    this.droppedGun = g.pickups.dropCash(this.x, this.z, 0, wpn, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
+    if (knife) { this.knife = false; this.disarmT = 0; }
+    else this.disarmT = rand.range(5, 8);
+    g.audio.tone(900, 0.05, 0.05, 'square');
+    if (g.speech) g.speech.say(this, 'disarmed', { cd: 2, force: true });
+    if (g.stats) g.stats.disarms = (g.stats.disarms || 0) + 1;
+  }
+
+  rearm() {
+    const g = this.game, it = this.droppedGun;
+    this.droppedGun = null;
+    if (this.dead || this.rag || this.inVehicle) return;
+    // (back to the gun if it is still lying there: picked up)
+    if (it && it.active && dist(it.x, it.z, this.x, this.z) < 10) g.pickups.remove(it);
+    this.h.gun.visible = true;
   }
 
   die(from) {
@@ -514,6 +549,11 @@ export class Ped {
     if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
     const adt = this.animAcc;
     this.animN = 0; this.animAcc = 0;
+    if (this.disarmT > 0) {
+      // Empty-handed: ducked, the hurt arm held, until the gun is back.
+      if ((this.disarmT -= adt) <= 0) { this.disarmT = 0; this.rearm(); }
+      else if (anim === 'aim' || anim === 'idle' || anim === 'cover') anim = 'crouch';
+    }
     this.h.animate(adt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
@@ -532,7 +572,8 @@ export class Ped {
   // leans into turns.
   gait(dt) {
     // Hurt but on their feet: a limp, and no more than a hobbling run.
-    const limp = !this.dead && !this.wounded && this.health < 40 && !this.inVehicle ? 0.85 : 0;
+    if (this.legT > 0) this.legT -= dt;
+    const limp = !this.dead && !this.wounded && (this.health < 40 || this.legT > 0) && !this.inVehicle ? 0.85 : 0;
     this.h.limp = limp;
     const want = this.moved ? (limp ? Math.min(this.speed, 2.6) : this.speed) : 0;
     this.moved = false;
