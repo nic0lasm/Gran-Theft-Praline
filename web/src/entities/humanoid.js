@@ -1100,6 +1100,15 @@ export class Humanoid {
       const env = Math.min(1, t * 4, Math.max(0, (1.65 - t) * 4));
       ar = -0.8 * env + (t > 0.3 && t < 1.1 ? Math.sin(t * 15) * 0.1 : 0); arz = 0.12 * env; er = -0.45 * env;
       this.torso.rotation.x = 0.06 * env;
+    } else if (state === 'wrest') {
+      // Two people fighting over a gun: both hands on it at chest height,
+      // pulled this way and that.
+      const t = (this.wrestC = this.lastState === 'wrest' ? (this.wrestC || 0) + dt : 0);
+      const yank = Math.sin(t * 13), pull = Math.sin(t * 7.3);
+      ar = al = -1.25 + pull * 0.12; er = el = -0.55 - yank * 0.15; arz = 0.32; alz = -0.32;
+      this.torso.rotation.y = yank * 0.28; this.torso.rotation.x = -0.08 + pull * 0.06;
+      this.hips.rotation.y = -yank * 0.1;
+      this.legL.rotation.x += -0.2; this.legR.rotation.x += 0.25; this.kneeL.rotation.x += 0.2; this.kneeR.rotation.x += 0.15;
     } else if (state === 'throwG') {
       // An overarm lob (a cop's tear gas canister): cocked behind the head,
       // whipped over, the other arm out in front.

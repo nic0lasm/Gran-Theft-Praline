@@ -507,7 +507,12 @@ export class Ped {
       if (sh && sh.ped === this) g.player.releaseShield(false);
       this.hostage = false; this.state = 'flee'; this.threat = { x: g.player.x, z: g.player.z }; this.timer = 10;
     }
-    if (this.stunT > 0) {
+    if (this.wrestT > 0) {
+      // Fighting the player for his gun (player.updateWrest leads it).
+      this.wrestT -= dt;
+      this.speed = 0; this.vs = 0;
+      anim = 'wrest';
+    } else if (this.stunT > 0) {
       // Dazed by a blow: a moment before running or hitting back.
       this.stunT -= dt;
       this.vs = Math.max(0, (this.vs || 0) - dt * 10);
@@ -2099,6 +2104,22 @@ export class PedSystem {
       if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.state === 'sit' || p.persistent && !p.cop) continue;
       const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
       if (d > bd || (dx * fx + dz * fz) < d * 0.5) continue;
+      bd = d; best = p;
+    }
+    return best;
+  }
+
+  // An armed man (gun out) right in front of the player, within reach.
+  grabGunTarget(pl) {
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let best = null, bd = 1.5;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.knife || p.wrestT > 0 || p.disarmT > 0) continue;
+      if (!(p.cop || p.swat || p.gunSound) || !p.h.gun.visible) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z;
+      if (Math.abs(dx) > bd || Math.abs(dz) > bd) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > bd || (dx * fx + dz * fz) < d * 0.6) continue;
       bd = d; best = p;
     }
     return best;
