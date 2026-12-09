@@ -1163,6 +1163,7 @@ export class Player {
     if (this.cuffed) { this.updateCuffed(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }
+    if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
     // Giving yourself up (X while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1304,9 +1305,12 @@ export class Player {
       this.bodyScan = 0.25;
       this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
       this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
+      // (someone's back within reach: a pocket to go through)
+      this.pocketTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
     }
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
+    const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
@@ -1327,6 +1331,9 @@ export class Player {
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
       return;
+    } else if (input.hit('KeyE') && pocket) {
+      g.pickpocket.start(pocket);
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
@@ -1346,6 +1353,7 @@ export class Player {
     else if (tr) g.hud.help('E : prendre la traboule');
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
+    else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];

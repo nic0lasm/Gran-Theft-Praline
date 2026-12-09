@@ -749,6 +749,13 @@ export class Humanoid {
       const tap = Math.max(0, Math.sin(performance.now() * 0.012)) * 0.07;
       ar = -0.95 + tap; er = -1.2 - tap; arz = 0.12; al = -0.3; el = -0.7; alz = 0.08;
     }
+    else if (state === 'pocket') {
+      // A hand slipped into someone's pocket from behind: leaning in a
+      // little, the right hand low and forward, fingers working.
+      const f = Math.sin(performance.now() * 0.009) * 0.05;
+      this.torso.rotation.x = 0.16; this.head.rotation.x = 0.3;
+      ar = -0.62 + f; er = -0.45 - f; arz = 0.22; al = 0.05; el = -0.25; alz = 0.08;
+    }
     else if (state === 'hail') { ar = -2.65 + Math.sin((this.animClock || 0) * 7) * 0.12; arz = 0.3; er = -0.3; }
     else if (state === 'pick') {
       // Bent down for something on the ground, one hand reaching it.
