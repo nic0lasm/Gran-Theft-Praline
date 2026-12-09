@@ -153,6 +153,21 @@ export class Effects {
     C.dat[i * 3 + 2] = rand() * 6.28;
   }
 
+  // A small puff in the same pool (breath in the cold): own sizes, life
+  // and speed, no drift added.
+  puff(x, y, z, vx, vy, vz, s0, s1, life, a0) {
+    if (!this.cloud) this.initCloud();
+    const C = this.cloud;
+    if (C.n >= C.cap) return;
+    const i = C.n++;
+    C.pos[i * 3] = x; C.pos[i * 3 + 1] = y; C.pos[i * 3 + 2] = z;
+    C.vel[i * 3] = vx; C.vel[i * 3 + 1] = vy; C.vel[i * 3 + 2] = vz;
+    C.age[i] = 0; C.life[i] = life;
+    C.s0[i] = s0; C.s1[i] = s1; C.a0[i] = a0;
+    C.rv[i] = rand.range(-0.8, 0.8);
+    C.dat[i * 3 + 2] = rand() * 6.28;
+  }
+
   updateCloud(dt, g) {
     const C = this.cloud;
     if (!C || (!C.n && !C.m.visible)) return;
