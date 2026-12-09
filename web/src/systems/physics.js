@@ -225,7 +225,7 @@ export class BodyWorld {
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
     for (const v of g.vehicles) {
-      if (v.isBoat || v.removed || v.dyn) continue;
+      if (v.isBoat || v.removed || v.dyn || v.towBy) continue;
       let close = false;
       for (let i = 0; i < near.length; i += 2) {
         if (Math.abs(v.x - near[i]) < 14 && Math.abs(v.z - near[i + 1]) < 14) { close = true; break; }

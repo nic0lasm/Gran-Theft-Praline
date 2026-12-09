@@ -16,6 +16,7 @@ import { Buskers } from './systems/buskers.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
+import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
@@ -172,6 +173,7 @@ export class Game {
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
+    this.towing = new Towing(this);
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -433,6 +435,7 @@ export class Game {
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
+        this.towing.reset();
         this.encounters.end();
         this.combat.reset();
         this.fuel.reset();
@@ -503,7 +506,7 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
-      if (!v.driver && !v.ai && v !== pl.vehicle) {
+      if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
         // Unattended cars roll to a stop.
         // (one the player bailed out of coasts on for a while)
         if (v.coastT > 0) v.coastT -= dt;
@@ -539,7 +542,7 @@ export class Game {
       if (v.dyn && v.dyn.wheels && !v.def.bike && !v.dead && !v.isBoat && Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z) < 110) this.wheelSmoke(v, dt);
       // Tyre marks and smoke when the car slides, spins its wheels or brakes hard.
       let marking = false;
-      if (!v.def.bike && !v.dead && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
+      if (!v.def.bike && !v.dead && !v.towBy && v.speed > 3 && dist(v.x, v.z, pl.x, pl.z) < 90) {
         const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
         const vS = v.vx * sx + v.vz * sz;
         const slide = Math.abs(vS) > 2.2;
@@ -725,11 +728,12 @@ export class Game {
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);
+      this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
-    if (!this.interior) this.updateVehicles(dt);
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); }
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

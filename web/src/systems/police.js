@@ -766,7 +766,7 @@ export class PoliceSystem {
 }
 
 const VEH_NAMES = {
-  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', police: 'une voiture de police',
+  berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', depanneuse: 'une dépanneuse', police: 'une voiture de police',
   taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
   scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v',
 };

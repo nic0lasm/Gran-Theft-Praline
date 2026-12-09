@@ -769,7 +769,7 @@ export class TrafficSystem {
     for (const u of g.police.units) if (u.siren && !u.dead && u.driver) S.push(u);
     for (const e of [g.rescue && g.rescue.unit && g.rescue.unit.v, g.fireBrigade && g.fireBrigade.unit && g.fireBrigade.unit.v, pl.vehicle]) if (e && e.siren && !e.dead && e.driver) S.push(e);
     for (const v of g.vehicles) {
-      if (!v.ai || v.police || v.isPolice) continue;
+      if (!v.ai || v.police || v.isPolice || v.towMove) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
