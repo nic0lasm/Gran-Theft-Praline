@@ -147,6 +147,13 @@ the top of the game's ground floor at their lowest street, while the game's grou
 the street: `fronts.py` starts each column of a front on a block over the relief at the top of the
 game's ground floor in front of it (`relief.json`, 0.3 m under it), so the front fills the gap the cut
 left instead of floating up to 4 m over the game's floor with the sky under it.
+`lyon-14` paints the slopes again with `SHARP=1 TEX_TARGET=0.016 TEX_NT=6` (above), from the same
+survey mapped again (car and walk pictures together, `CAMERA_MODE=PER_IMAGE`): 57 blocks replaced, the 17
+whose sharp walls came out shorter keep their `lyon-13` model; the slopes' sharp walls go from 2,656 m to
+3,275 m. A big block takes up to 7.7 GB while painted: one at a time. Further than the near models, the
+photomesh of a slope block was still cut level, up to 15 m over the street downhill: the game now keeps its
+own walls under that cut at any distance (`web/src/world/sliceBlocks.js`, `NEAR.cut`), except where the
+block's sharp model is in.
 
 **Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
 the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand

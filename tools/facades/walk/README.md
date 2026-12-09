@@ -139,3 +139,6 @@ over the gap of the level cut were painted again the same way (`fronts.py`, ../R
 replaced, the sharp walls of the slopes from 1,484 m to 2,656 m (none left over a gap of more than
 0.5 m: `walls.py` leaves to the game the walls painted on the photomesh, without a front of their own,
 whose cut stands more than `GAP` over the game's ground floor).
+
+`lyon-14` maps the same pictures again (1,474 poses) and paints each texel from one picture
+(`SHARP=1`, ../README): sharp from a few metres, 3,275 m of sharp walls on the slopes.
