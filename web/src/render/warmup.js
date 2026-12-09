@@ -31,6 +31,7 @@ import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
 import { BIN_MAT, binGeo } from '../systems/garbage.js';
 import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js';
 import { buildCart } from '../systems/chestnuts.js';
+import { boxMesh } from '../systems/pizza.js';
 import { ticketMesh } from '../systems/wardens.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -172,6 +173,8 @@ export class Warmup {
     try { const gb = new THREE.BoxGeometry(0.2, 0.02, 0.2); holder.add(new THREE.Mesh(gb, CARD_MAT), new THREE.Mesh(gb, CUP_MAT), new THREE.Mesh(gb, BAG_MAT), new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3), signMaterials()[0])); } catch (e) { /* when it comes */ }
     // (and a chestnut seller's cart)
     try { holder.add(buildCart()); } catch (e) { /* when it comes */ }
+    // (and a pizza box)
+    try { holder.add(boxMesh()); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)

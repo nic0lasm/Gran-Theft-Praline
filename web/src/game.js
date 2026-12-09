@@ -19,6 +19,7 @@ import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
 import { Parking } from './systems/parking.js';
+import { PizzaDelivery } from './systems/pizza.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -185,6 +186,7 @@ export class Game {
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
     this.parking = new Parking(this);
+    this.pizza = new PizzaDelivery(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -456,6 +458,7 @@ export class Game {
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
+        this.pizza.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -773,6 +776,7 @@ export class Game {
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);
+    this.pizza.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);

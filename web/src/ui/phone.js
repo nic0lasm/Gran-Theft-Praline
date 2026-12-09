@@ -364,9 +364,13 @@ export class Phone {
         for (const [name, price, heal] of [['Margherita', 9, 30], ['Quatre-fromages lyonnaise (saint-marcellin)', 12, 45], ['La Gone : quenelle, sauce Nantua', 15, 60]]) {
           this.row(name, `+${heal} santé`, formatMoney(price), () => {
             if (g.money < price) { g.audio.fail(); g.hud.toast('Pas assez d’argent.'); return; }
+            if (g.pizza && g.pizza.busy) { g.audio.fail(); g.hud.toast('Pizza Gone : « Votre livreur est déjà en route ! »'); return; }
             g.addMoney(-price);
             this.close();
             g.hud.toast('Pizza Gone : « C’est parti, le livreur arrive ! »');
+            // (a rider on his scooter brings it: systems/pizza.js; where
+            // none can come, the old way)
+            if (g.pizza && g.pizza.order(name, price, heal)) return;
             this.later(25, () => {
               pl.health = Math.min(100, pl.health + heal);
               g.audio.chime();
