@@ -155,6 +155,18 @@ photomesh of a slope block was still cut level, up to 15 m over the street downh
 own walls under that cut at any distance (`web/src/world/sliceBlocks.js`, `NEAR.cut`), except where the
 block's sharp model is in.
 
+**The Croix-Rousse plateau** (blocks `plateau-NNN`: boulevard de la Croix-Rousse, place de la Croix-Rousse,
+Gros Caillou, and the tops of the slopes). `lyon-16` paints them as the slopes were (`SHARP=1 TEX_TARGET=0.016
+TEX_NT=6 WALK_MIX=1`), from one structure-from-motion survey of 4,324 pictures (car and walk together,
+`CAMERA_MODE=PER_IMAGE MAXSZ=3200 NFEAT=8192`), mapped in four districts by the game's x (`SUBSET`, overlapping
+by some 80 m) with the GPS as priors; `prior_align.py` and `icp.py` need the blocks' points (`ctx/`, built by
+`regist.block_points`) first. The boulevard's plane trees spoil the wall-distance measure (a quarter of the
+facade points are leaves), so the models were judged on their fronts. The blocks with at least 25 poses within
+60 m were painted; every sharp candidate front was then looked over by eye and about a third turned down
+(`out/<id>-check.json`). `texture.py` reads each picture (and its trees and z-buffer) in a thread while the one
+before paints: same textures, about twice as fast. A block whose atlas is big takes 6-7 GB while painted:
+paint those one at a time.
+
 **Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
 the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand
 out over the street: from below they hang as dark torn steps against the sky. `eaves.mjs` drops, from
