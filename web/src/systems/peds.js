@@ -23,7 +23,7 @@ function splashSide(v, fx, fz, x, z) {
   return lat > 0 ? 1 : -1;
 }
 
-export const CALM = new Set(['feed', 'peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab']);
+export const CALM = new Set(['feed', 'peek', 'grab', 'toShelter', 'shelter', 'toBody', 'aid', 'toAtm', 'atm', 'enter', 'wander', 'idle', 'watch', 'film', 'toBench', 'sit', 'chat', 'window', 'smoke', 'call', 'dodge', 'toCross', 'waitCross', 'crossing', 'board', 'follow', 'hail', 'cab', 'kiss']);
 
 // Daytime crowd around the player by quality level (fewer by night and in
 // the rain). Far ones are frozen and drawn by the batched simple body.
@@ -214,6 +214,7 @@ export class Ped {
   }
 
   die(from) {
+    this.killer = from;
     this.dead = true;
     this.wounded = false;
     this.health = 0;
@@ -567,12 +568,19 @@ export class Ped {
       if ((this.disarmT -= adt) <= 0) { this.disarmT = 0; this.rearm(); }
       else if (anim === 'aim' || anim === 'idle' || anim === 'cover') anim = 'crouch';
     }
+    if (this.couple) {
+      // Hand in hand (the side the other walks on says which hand: armL
+      // is the one towards a partner on the follower's side +1).
+      const q = this.couple, F = q.leader === this ? q : this.leader === q ? this : null;
+      const on = F && F.coupleHold && F.state === 'follow' && !q.removed && !q.dead && (anim === 'walk' || anim === 'idle');
+      this.h.holdHand = on ? (this === F ? (F.side > 0 ? -1 : 1) : (F.side > 0 ? 1 : -1)) : 0;
+    }
     this.h.animate(adt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);
     let look = 0;
-    if (dp < 7 && CALM.has(this.state) && this.state !== 'sit' || (this.state === 'sit' && dp < 5)) {
+    if (dp < 7 && CALM.has(this.state) && this.state !== 'sit' && this.state !== 'kiss' || (this.state === 'sit' && dp < 5)) {
       look = clamp(wrapAngle(Math.atan2(pl.x - this.x, pl.z - this.z) - this.heading), -1.1, 1.1);
     }
     this.lookY = (this.lookY || 0) + (look - (this.lookY || 0)) * Math.min(1, adt * 4);
@@ -916,6 +924,14 @@ export class Ped {
       }
     }
     const mates = this.followers ? this.followers.filter((f) => f.leader === this && f.state === 'follow' && !f.removed && dist(f.x, f.z, this.x, this.z) < 3) : [];
+    if (this.couple && mates[0] === this.couple && r < 0.32 && !g.grid.isRoad(this.x, this.z) && dist(this.x, this.z, this.couple.x, this.couple.z) < 1 && !this.outfit.shopping && !this.couple.outfit.shopping) {
+      // A couple stops for a kiss (or just walks on).
+      if (r > 0.12) return false;
+      const q = this.couple, t = rand.range(2.6, 3.8);
+      this.state = q.state = 'kiss'; this.timer = t; q.timer = t;
+      this.partner = q; q.partner = this;
+      return true;
+    }
     if (mates.length && r < 0.32) {
       // A group stops to talk among themselves.
       if (r < 0.22) return false;
@@ -1160,9 +1176,20 @@ export class Ped {
     const fx = Math.sin(L.heading), fz = Math.cos(L.heading);
     const road = L.state === 'toCross' || L.state === 'waitCross' || L.state === 'crossing' || L.state === 'board' ||
       g.grid.type(L.x, L.z) === T.ROAD || g.grid.type(this.x, this.z) === T.ROAD;
-    let tx = L.x + fz * this.side * 0.72 - fx * this.back, tz = L.z - fx * this.side * 0.72 - fz * this.back;
+    const gap = this.gap || 0.72;
+    let tx = L.x + fz * this.side * gap - fx * this.back, tz = L.z - fx * this.side * gap - fz * this.back;
     const tt = g.grid.type(tx, tz);
-    if (Grid.blocks(tt) || (!road && tt === T.ROAD)) { tx = L.x - fx * (0.95 + this.back); tz = L.z - fz * (0.95 + this.back); }
+    let file = false;
+    if (Grid.blocks(tt) || (!road && tt === T.ROAD)) { tx = L.x - fx * (0.95 + this.back); tz = L.z - fz * (0.95 + this.back); file = true; }
+    // A couple hand in hand while side by side (not in single file, not
+    // under an umbrella or with a coffee on the way, not let go of).
+    if (this.couple === L) {
+      const lat = (this.x - L.x) * fz - (this.z - L.z) * fx;
+      const umb = (q) => q.h.umbrella && q.h.umbrella.visible;
+      this.coupleHold = !file && !(this.splitT > g.time) && Math.abs(lat) > 0.4 && Math.abs(lat) < 0.85 &&
+        Math.abs((this.x - L.x) * fx + (this.z - L.z) * fz) < 0.45 && !umb(this) && !umb(L) &&
+        !L.cup && !this.cup && !L.outfit.shopping && (L.state === 'wander' || L.state === 'idle' || L.state === 'waitCross' || L.state === 'crossing' || L.state === 'toCross');
+    }
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
     const ls = L.speed || 0;
     this.anim = 'walk';
@@ -1694,6 +1721,24 @@ export class Ped {
         this.followUpdate(dt);
         break;
       }
+      case 'kiss': {
+        // A kiss on the pavement: up close, face to face, a few seconds.
+        const q = this.partner;
+        this.speed = 0; this.anim = 'kiss'; this.h.kissUp = !!this.leader;
+        if (!q || q.removed || q.dead || q.state !== 'kiss' || this.timer <= 0) {
+          this.releaseActivity();
+          this.state = this.leader ? 'follow' : 'wander'; this.timer = rand.range(3, 8);
+          break;
+        }
+        const dq = dist(this.x, this.z, q.x, q.z);
+        if (dq > 3) { this.timer = 0; break; }
+        this.heading = dampAngle(this.heading, Math.atan2(q.x - this.x, q.z - this.z), 6, dt);
+        if (dq > 0.42) {
+          this.speed = 0.6;
+          if (this.move(dt, true)) { this.anim = dq > 0.8 ? 'walk' : 'kiss'; if (dq > 0.8) this.timer += dt; } else this.speed = 0;
+        }
+        break;
+      }
       case 'dodge': {
         this.speed = 4.5;
         this.anim = 'run';
@@ -1732,6 +1777,9 @@ export class PedSystem {
   // Friends and couples walking together (one or two with the leader).
   spawnGroup(L) {
     const g = this.game.grid, n = rand() < 0.75 ? 1 : 2;
+    // Two of them, half the time a couple: closer, hand in hand, the odd
+    // kiss on the way (systems/couples.js: when one of them falls).
+    const couple = n === 1 && rand() < 0.5;
     L.followers = [];
     L.walkSpeed = rand.range(0.95, 1.25);
     const fx = Math.sin(L.heading), fz = Math.cos(L.heading);
@@ -1740,11 +1788,31 @@ export class PedSystem {
       let x = L.x + fz * side * 0.72, z = L.z - fx * side * 0.72;
       if (g.blocked(x, z)) { x = L.x - fx * 0.95; z = L.z - fz * 0.95; }
       if (g.blocked(x, z)) { x = L.x; z = L.z; }
-      const f = this.spawnCiv(x, z, {});
+      let f = this.spawnCiv(x, z, couple ? { outfit: this.partnerOutfit(L) } : {});
+      if (couple && f.h.avatarName && f.h.avatarName === L.h.avatarName) {
+        // (not two of the same person)
+        f.remove(); this.list.splice(this.list.indexOf(f), 1);
+        f = this.spawnCiv(x, z, { outfit: this.partnerOutfit(L) });
+      }
       f.leader = L; f.side = side; f.back = rand.range(0, 0.25);
       f.state = 'follow'; f.heading = L.heading;
       L.followers.push(f);
     }
+    if (couple) {
+      const f = L.followers[0];
+      L.couple = f; f.couple = L; f.back = 0; f.gap = 0.58;
+      f.walkSpeed = L.walkSpeed = rand.range(0.9, 1.15);
+      if (this.game.couples) this.game.couples.add(L, f);
+    }
+  }
+
+  // Clothes for the other half of a couple: mostly the other sex.
+  partnerOutfit(L) {
+    const want = rand() < 0.8 ? !(L.outfit && L.outfit.female) : !!(L.outfit && L.outfit.female);
+    let o = randomOutfit();
+    for (let k = 0; k < 12 && o.female !== want; k++) o = randomOutfit();
+    o.shopping = null; // (a hand free for the other's)
+    return o;
   }
 
   spawnCiv(x, z, opts) {
@@ -2161,8 +2229,10 @@ export class PedSystem {
       for (let j = i + 1; j < near.length; j++) {
         const b = near[j];
         const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
-        if (d2 >= R * R || d2 < 1e-8) continue;
-        const d = Math.sqrt(d2), push = (R - d) * 0.5 * Math.min(1, dt * 12) / d;
+        // (a couple walks closer than strangers do: hand in hand, kissing)
+        const r = a.couple === b ? 0.36 : R;
+        if (d2 >= r * r || d2 < 1e-8) continue;
+        const d = Math.sqrt(d2), push = (r - d) * 0.5 * Math.min(1, dt * 12) / d;
         a.x -= dx * push; a.z -= dz * push; b.x += dx * push; b.z += dz * push;
       }
     }
@@ -2545,8 +2615,9 @@ export class PedSystem {
       for (let j = i + 1; j < near.length; j++) {
         const a = near[i], b = near[j];
         const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
-        if (d2 > 0.49 || d2 < 1e-6) continue;
-        const d = Math.sqrt(d2), push = (0.7 - d) / 2;
+        const r = a.couple === b ? 0.36 : 0.7; // (a couple: hand in hand, kissing)
+        if (d2 > r * r || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2), push = (r - d) / 2;
         const nx = dx / d, nz = dz / d;
         if (!g.grid.blocked(a.x - nx * push, a.z - nz * push)) { a.x -= nx * push; a.z -= nz * push; }
         if (!g.grid.blocked(b.x + nx * push, b.z + nz * push)) { b.x += nx * push; b.z += nz * push; }

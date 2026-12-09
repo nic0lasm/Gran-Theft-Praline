@@ -1127,6 +1127,24 @@ export class Humanoid {
       this.legL.rotation.z = this.legR.rotation.z = -0.25 * k;
       al = -0.4; alz = 0.15 + 0.5 * k; el = -0.05;
       ar = -0.9; arz = -0.9 * k - 0.1; er = -0.3;
+    } else if (state === 'mourn') {
+      // On both knees by someone who lies there: bent over them, a hand on
+      // them, the other at the face, the shoulders heaving.
+      const t = this.animClock || 0, sob = Math.max(0, Math.sin(t * 7.5)) * (0.5 + 0.5 * Math.sin(t * 0.9));
+      this.hips.position.y = 0.44;
+      this.hips.rotation.x = 0.1; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.legL.rotation.x = this.legR.rotation.x = -0.25; this.kneeL.rotation.x = this.kneeR.rotation.x = 1.85;
+      this.legL.rotation.z = this.legR.rotation.z = 0;
+      this.torso.rotation.x = 0.6 + sob * 0.06;
+      this.head.rotation.x = 0.45 + sob * 0.08;
+      al = -0.95; alz = 0.1; el = -0.1;
+      ar = -1.75 - sob * 0.06; arz = 0.35; er = -2.2;
+    } else if (state === 'kiss') {
+      // A kiss: leaning in, the head tilted, the arms round the other.
+      const k = Math.min(1, (this.kissK = this.lastState === 'kiss' ? (this.kissK || 0) + dt * 2.5 : 0)), e = k * k * (3 - 2 * k);
+      this.torso.rotation.x = 0.16 * e; this.head.rotation.x = (this.kissUp ? 0.02 : 0.22) * e; this.head.rotation.z = 0.22 * e;
+      if (this.kissUp) { al = ar = -1.55 * e; alz = 0.08 + 0.1 * e; arz = -0.08 - 0.1 * e; el = er = -0.25 - 1.25 * e; } // (arms round the neck)
+      else { al = ar = -0.5 * e; alz = 0.08 + 0.22 * e; arz = -0.08 - 0.22 * e; el = er = -0.25 - 0.95 * e; } // (hands at the waist)
     } else if (state === 'kneel') {
       // On one knee by someone lying there, hands on the chest, pressing.
       const pump = Math.max(0, Math.sin(performance.now() * 0.011)) * 0.14;
@@ -1275,6 +1293,18 @@ export class Humanoid {
         al = -0.3; alz = 0.1; el = -1.0;
         this.umbrella.rotation.x = -this.hips.rotation.x;
       } else this.umbrella.visible = false;
+    }
+    // Hand in hand: that arm a little out towards the other, the hands
+    // swinging together.
+    // (the rig's arm on that side of the body: an avatar plays the rig
+    // mirrored, entities/avatar.js, so it takes the other one)
+    const hw = this.holdHand && (state === 'walk' || state === 'idle') ? this.holdHand * (this.avatar && this.avatar.tpl.mirror ? -1 : 1) : 0;
+    if (hw && hw !== this.holdSide) { this.holdSide = hw; this.holdK = 0; }
+    this.holdK = (this.holdK || 0) + ((hw ? 1 : 0) - (this.holdK || 0)) * Math.min(1, dt * 6);
+    if (this.holdK > 0.01) {
+      const k = this.holdK, sw = s * amp * 0.18;
+      if (this.holdSide < 0) { al += (-0.12 + sw - al) * k; alz += (-0.2 - alz) * k; el += (-0.22 - el) * k; }
+      else { ar += (-0.12 - sw - ar) * k; arz += (0.2 - arz) * k; er += (-0.22 - er) * k; }
     }
     const fk = this.hitAmount();
     if (fk > 0.001) {
