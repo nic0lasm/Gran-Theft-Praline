@@ -1040,6 +1040,18 @@ export class Humanoid {
         this.head.rotation.y = clamp(a - this.torso.rotation.y, -0.9, 0.9);
         ar = -Math.PI / 2 - lean; arz = clamp(-a, -1.7, 1.7); er = 0;
       }
+    } else if (state === 'sitGround') {
+      // Sat on the pavement against a wall: one leg out, the other knee up
+      // with an arm on it, the head low; asking (askK), a hand held out.
+      const k = this.askK || 0;
+      this.hips.position.y = 0.13; this.hips.rotation.x = -0.05; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
+      this.torso.rotation.x = -0.14 + 0.12 * k;
+      this.legL.rotation.x = -1.42; this.kneeL.rotation.x = 0.12;
+      this.legR.rotation.x = -2.2; this.kneeR.rotation.x = 2.25;
+      this.legL.rotation.z = 0.08; this.legR.rotation.z = -0.12;
+      ar = -0.5; arz = -0.15; er = -1.15;
+      al = -0.15 - 1.0 * k; alz = 0.2 - 0.05 * k; el = -0.35 - 0.2 * k;
+      this.head.rotation.x = 0.32 - 0.35 * k;
     } else if (state === 'sit' || state === 'sitFeed') {
       this.hips.position.y = 0.5; this.hips.rotation.x = 0; this.hips.rotation.y = 0; this.torso.rotation.y = 0;
       this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.1;

@@ -13,6 +13,7 @@ import { TrafficSystem } from './systems/traffic.js';
 import { PoliceSystem } from './systems/police.js';
 import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
+import { Beggars } from './systems/beggars.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -173,6 +174,7 @@ export class Game {
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
     this.buskers = new Buskers(this);
+    this.beggars = new Beggars(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -439,6 +441,7 @@ export class Game {
         this.police.reset();
         this.news.reset();
         this.buskers.reset();
+        this.beggars.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -735,6 +738,7 @@ export class Game {
       this.police.update(dt);
       this.news.update(dt);
       this.buskers.update(dt);
+      this.beggars.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
       this.footPatrol.update(dt);
