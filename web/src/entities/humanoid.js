@@ -724,6 +724,7 @@ export class Humanoid {
       this.head.rotation.z = -0.1 * k * Math.sin(ph + 0.6); this.head.rotation.x = 0.12 * k;
       alz += 0.15 * k; arz -= 0.15 * k;
     }
+    if (state === 'escorted') { al = ar = 0.45; alz = 0.32; arz = -0.32; el = er = -0.75; this.head.rotation.x = 0.18; } // cuffed behind the back, walked off
     if (state === 'aim') { ar = -Math.PI / 2; arz = 0; er = 0; al = -Math.PI / 2.15; alz = 0.62; el = -0.3; } // two-handed grip: the left hand comes under the right
     if (state === 'aim' && this.shield) { al = -1.15; alz = 0.95; el = -1.25; } // the left arm locked round a hostage's chest
     else if (state === 'guard') {
