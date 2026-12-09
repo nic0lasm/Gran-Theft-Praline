@@ -1041,6 +1041,12 @@ export class Humanoid {
       this.legL.rotation.z = -0.08; this.legR.rotation.z = 0.08;
       this.hips.rotation.x = 0.55; this.torso.rotation.x = 0.55; this.head.rotation.x = 0.55;
       al = ar = -0.7; el = er = -1.7; alz = 0.25; arz = -0.25;
+    } else if (state === 'shove') {
+      // Both hands thrust out from the chest, the body behind them.
+      const k = Math.min(1, (this.shoveK = (this.lastState === 'shove' ? (this.shoveK || 0) + dt * 5 : 0))), e = Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5);
+      al = ar = -0.9 - 0.65 * e; alz = 0.15; arz = -0.15; el = er = -1.4 * (1 - e) - 0.1;
+      this.torso.rotation.x = 0.1 + 0.2 * e;
+      this.legL.rotation.x = -0.35 * e; this.kneeL.rotation.x = 0.2 * e; this.legR.rotation.x = 0.25 * e;
     } else if (state === 'surf') {
       // Riding on a car's roof: feet apart, knees bent, arms out for
       // balance, the body leaning into the pulls of the car.
@@ -1137,6 +1143,7 @@ export class Humanoid {
       this.phoneMesh.visible = phoneOn;
       this.phoneMesh.rotation.y = state === 'selfie' ? Math.PI : 0; // screen towards the face
     }
+    this.lastState = state;
     if (this.avatarName) updateAvatar(this);
   }
 }

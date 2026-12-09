@@ -37,6 +37,7 @@ export const LINES = {
   nearMiss: ['Mais t’es malade !', 'Regarde devant toi !', 'Chauffard !', 'Tu te crois où, là ?', 'Non mais oh !', 'Espèce de fou !', 'Le permis, tu l’as eu dans un paquet de bonbons ?'],
   splashed: ['Hé ! Je suis trempé !', 'Mais regarde où tu roules !', 'Merci, hein !', 'Mon manteau !', 'Espèce de chauffard !', 'Non mais je rêve !'],
   splashedAny: ['Ah non !', 'Super…', 'Trempé…', 'Il l’a fait exprès !', 'Beurk !'],
+  shoved: ['Hé ! Ne me touche pas !', 'Ça va pas, non ?', 'Mais t’es malade !', 'Lâche-moi !', 'Il est fou, lui !'],
   roofDriver: ['Descends de ma voiture !', 'Mais il est fou !', 'Dégage de là !', 'Ma carrosserie !', 'Tu vas voir, toi !'],
   hootBack: ['Ça va, ça va !', 'Tu veux que je vole ?', 'Doucement, toi !', 'Et le respect ?', 'Klaxonne encore pour voir !', 'Il est pressé, lui…', 'Passe-moi dessus, tant que tu y es !'],
   honk: ['Oh là !', 'C’est bon, c’est bon…', 'Du calme !', 'Pas la peine de klaxonner !', 'Oui oui, je passe !'],

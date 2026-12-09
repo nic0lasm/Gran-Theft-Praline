@@ -1907,6 +1907,50 @@ export class PedSystem {
   // (cold if you were rude before), or for a taunt a retort, a scared run,
   // or a fist fight from the touchy ones, more likely each time you insist.
   // Cops warn you, then book you for contempt on the third.
+  // Whoever stands right in front of the player, within arm's reach.
+  shoveTarget(pl) {
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let best = null, bd = 1.45;
+    for (const p of this.list) {
+      if (p.dead || p.inVehicle || p.fly || p.rag || p.getup || p.hostage || p.state === 'sit' || p.persistent && !p.cop) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+      if (d > bd || (dx * fx + dz * fz) < d * 0.5) continue;
+      bd = d; best = p;
+    }
+    return best;
+  }
+
+  // Shoved by the player: back a step or two, or over; then the reckoning.
+  shoved(p, pl) {
+    const g = this.game, S = g.speech, l = Math.hypot(p.x - pl.x, p.z - pl.z) || 1;
+    const nx = (p.x - pl.x) / l, nz = (p.z - pl.z) / l;
+    const female = !!(p.outfit && p.outfit.female);
+    g.audio.punch && g.audio.noiseBurst(0.08, 500, 0.25);
+    p.releaseActivity && p.releaseActivity();
+    if (!p.cop && !p.brain && rand() < (female ? 0.35 : 0.22)) {
+      p.fly = { vx: nx * rand.range(2.4, 3.2), vz: nz * rand.range(2.4, 3.2), vy: 0.4, spin: rand.range(1.2, 2) };
+      p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(3, 5);
+      if (S) S.say(p, 'bumpDown', { cd: 2, force: true });
+      return;
+    }
+    p.h.flinch(nx, nz, 0.9, 'chest', p.vh ?? p.heading);
+    p.shove = { x: nx * 2.6, z: nz * 2.6 };
+    if (p.cop) {
+      if (S) S.say(p, 'copOutrage', { force: true, cd: 0 });
+      g.police.crime(1, pl.x, pl.z, 'assault');
+      return;
+    }
+    if (p.brain) return;
+    if (!female && p.bold && p.health > 40 && rand() < 0.5) {
+      p.brain = rageBrain; p.rageT = 0; p.rageCd = 0.9;
+      if (S) S.say(p, 'rage', { cd: 2, force: true });
+      return;
+    }
+    if (rand() < 0.5) { p.state = 'flee'; p.threat = { x: pl.x, z: pl.z }; p.timer = rand.range(3, 6); }
+    else { p.state = 'watch'; p.timer = 2.5; p.faceP = pl; p.speed = 0; }
+    if (S) S.say(p, 'shoved', { cd: 2, force: true });
+  }
+
   address(kind) {
     const g = this.game, pl = g.player, sp = g.speech;
     const p = this.addressee();

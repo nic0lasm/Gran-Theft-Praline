@@ -1449,6 +1449,9 @@ export class Player {
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
+      // G right up against someone in front: a shove with both hands.
+      const sv = kind === 'taunt' ? g.peds.shoveTarget(this) : null;
+      if (sv) { this.heading = Math.atan2(sv.x - this.x, sv.z - this.z); this.gest = 'shove'; this.gestT = 0.5; this.speed = 0; this.vx = this.vz = 0; g.peds.shoved(sv, this); return; }
       const p = g.peds.address(kind);
       if (p) this.heading = Math.atan2(p.x - this.x, p.z - this.z);
       this.gest = kind === 'greet' ? 'hail' : 'talk'; this.gestT = kind === 'greet' ? 1.1 : 1.6;
@@ -1457,7 +1460,7 @@ export class Player {
     // (the hint when standing next to someone)
     if (this.speed < 0.3 && !g.interior && !aiming && !v && !tr && !dock && !g.hud.helpLocked) {
       if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
-      if (this.talkTo && !g.police.wanted && dist(this.talkTo.x, this.talkTo.z, this.x, this.z) < 4) g.hud.help('B : saluer · G : provoquer');
+      if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}`);
