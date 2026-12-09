@@ -1237,8 +1237,24 @@ export class Player {
     if (v.knocked) { g.audio.tone(62, 0.06, 0.05 + v.knocked * 0.35, 'triangle'); v.knocked = 0; }
     if (v.def.moto && this.wheelie(v, controls, dt)) return;
     const impact = v.physics(dt, controls, g.grid);
-    // A scooter that hits something hard: the rider goes over the bars.
-    if (v.def.bike && impact > 6.5 && !v.isBoat) { this.throwOff(v, pvx, pvz, impact); return; }
+    // A scooter that hits something hard: the rider goes over the bars
+    // (off a skateboard, much less does it).
+    if (v.def.bike && impact > (v.def.skate ? 3 : 6.5) && !v.isBoat) { this.throwOff(v, pvx, pvz, Math.max(impact, v.def.skate ? 7 : 0)); return; }
+    // A skateboard rolled straight into a kerb: the wheels stop dead, the
+    // rider does not (an ollie, Space, hops it).
+    if (v.def.skate) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), ft = g.grid.type(v.x + fx * 0.45, v.z + fz * 0.45);
+      if (this.skBoard !== v || v.speed < 0.3) { this.skBoard = v; this.skPrev = -1; }
+      if (this.skPrev === T.ROAD && ft === T.OPEN && !(v.ollieT > 0) && v.forwardSpeed > 2.2) {
+        this.skPrev = ft;
+        if (!this.kerbTold) { this.kerbTold = true; g.hud.toast('Le trottoir pris de face, ça ne pardonne pas : sautez-le (Espace) !'); }
+        g.stats.skateBails = (g.stats.skateBails || 0) + 1;
+        this.throwOff(v, pvx, pvz, 6 + v.forwardSpeed * 0.5);
+        v.vx = pvx * 0.1; v.vz = pvz * 0.1;
+        return;
+      }
+      this.skPrev = v.ollieT > 0 ? -1 : ft;
+    }
     // A head-on crash at speed, no seat belt: out through the windscreen.
     if (!v.def.bike && !v.isBoat && impact > 17 && Math.random() < 0.6) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
