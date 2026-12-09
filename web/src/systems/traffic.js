@@ -354,12 +354,21 @@ export class Driver {
           target = Math.min(target, room < 0.4 ? 0 : Math.sqrt(7 * room));
           this.redT += dt;
           this.goT = rand.range(0.3, 1.2);
+          // A long red: some get their phone out (and miss the green).
+          if (this.phoneAt === undefined && this.redT > 2) {
+            this.phoneAt = !v.def.bike && !v.def.bus && !v.police && rand() < 0.22;
+            const h = this.phoneAt && v.driver && v.driver !== 'player' && v.driver.h;
+            if (h) h.drivePhone = rand() < 0.45 ? 'ear' : 'text';
+          }
         } else if (this.redT > 0) {
-          // Green again: a moment to react, then go.
+          // Green again: a moment to react, then go (on the phone: late).
+          if (this.phoneAt === true) { this.phoneAt = 'late'; this.goT += rand.range(1.5, 4); }
           this.goT -= dt;
           if (this.goT > 0 && v.speed < 1) target = 0;
           else {
             this.redT = 0;
+            this.phoneAt = undefined;
+            if (v.driver && v.driver.h && v.driver.h.drivePhone) v.driver.h.drivePhone = null; // (put away)
             // (a motorbike off the line with the front up, for the show)
             if (v.def.moto && !v.def.police && !blocker && rand() < 0.35 && dist(v.x, v.z, game.player.x, game.player.z) < 70) this.wheelieT = rand.range(1.3, 2.3);
           }
