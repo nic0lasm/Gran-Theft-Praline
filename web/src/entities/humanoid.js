@@ -931,6 +931,12 @@ export class Humanoid {
         this.head.rotation.y *= 1 - b; this.head.rotation.y -= 0.3 * b;
         this.head.rotation.x = 0.12 * b;
       }
+      if (this.boomBpm > 0 && !this.drivePhone) {
+        // Music on loud: the head nods on the beat, the shoulders with it.
+        const b = Math.sin(this.animClock * Math.PI * this.boomBpm / 60);
+        this.head.rotation.x += 0.12 * b * b - 0.03;
+        this.torso.rotation.x += 0.02 * b;
+      }
       if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
       else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
       if (this.gestT > 0) {

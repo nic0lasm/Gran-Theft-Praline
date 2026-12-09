@@ -29,10 +29,11 @@ export const STATIONS = [
 ];
 
 export class Radio {
-  constructor(game) {
+  constructor(game, street = false) {
     this.game = game;
     this.station = -1; // -1: off
     this.song = null;
+    if (street) return;
     game.events.on('enterVehicle', (v) => this.enter(v));
     game.events.on('exitVehicle', () => this.exit());
   }
@@ -236,3 +237,95 @@ export class Radio {
     }
   }
 }
+
+// Music from other cars: now and then a car stopped or crawling near the
+// player plays its radio loud, windows down. Only the bass and the kick
+// get through the bodywork (a low-pass that opens when he is close), placed
+// left or right; the driver nods along. One at a time, composed like the
+// car radio.
+const STREET_STYLES = [1, 1, 1, 0, 0, 2, 3]; // electro mostly, then pop
+export class StreetRadio extends Radio {
+  constructor(game) {
+    super(game, true);
+    this.car = null;
+    this.scanT = 8;
+  }
+
+  ensureBus() {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    if (!this.bus) {
+      this.bus = ctx.createGain();
+      this.bus.gain.value = 0;
+      this.tone = ctx.createBiquadFilter();
+      this.tone.type = 'lowpass';
+      this.tone.frequency.value = 500;
+      this.tone.Q.value = 0.9;
+      this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      if (this.pan) this.bus.connect(this.tone).connect(this.pan).connect(this.game.audio.master);
+      else this.bus.connect(this.tone).connect(this.game.audio.master);
+    }
+    return true;
+  }
+
+  stop() {
+    if (this.dr && this.dr.h) this.dr.h.boomBpm = 0;
+    if (this.car) this.car.boom = false;
+    this.car = null; this.dr = null;
+    this.station = -1; this.song = null;
+    if (this.bus) { const t = this.ctx.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0, t, 0.15); }
+  }
+
+  pick() {
+    const g = this.game, pl = g.player;
+    let best = null, bd = 26;
+    for (const v of g.vehicles) {
+      if (!v.ai || v.police || v.mission || v.parked || v.dead || v.def.bike || v.def.bus || v.def.cycle || v === pl.vehicle) continue;
+      const dr = v.driver;
+      if (!dr || dr === 'player' || dr.dead || !dr.h || v.ai.mode !== 'cruise' || v.speed > 9) continue;
+      const d = Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z);
+      if (d < bd && d > 4) { bd = d; best = v; }
+    }
+    return best;
+  }
+
+  update(dt) {
+    const g = this.game, pl = g.player, ctx = this.ctx;
+    if (!ctx) return;
+    if (g.interior || g.paused) { if (this.car) this.stop(); return; }
+    if (!this.car) {
+      this.scanT -= dt;
+      if (this.scanT > 0) return;
+      this.scanT = rand.range(5, 10);
+      if (rand() > 0.3 || (g.sky && g.sky.time > 1 && g.sky.time < 7)) return;
+      const v = this.pick();
+      if (!v || !this.ensureBus()) return;
+      this.car = v; v.boom = true; this.dr = v.driver;
+      this.station = rand.pick(STREET_STYLES);
+      this.newSong(ctx.currentTime + 0.1, false);
+      this.song.maxBars = 999;
+      this.left = rand.range(40, 90);
+      return;
+    }
+    const v = this.car;
+    const d = Math.hypot(v.x - pl.x, v.z - pl.z);
+    this.left -= dt;
+    if (v.removed || v.dead || v.driver !== this.dr || this.dr.dead || d > 45 || this.left <= 0 || v.ai && v.ai.mode === 'panic') { this.stop(); this.scanT = rand.range(10, 20); return; }
+    // Loud and muffled: louder, brighter as he comes close; dimmer from
+    // inside a car (and under his own radio).
+    const inCar = !!pl.vehicle;
+    let vol = Math.min(1, Math.max(0, 1 - (d - 3) / 38)) ** 1.6 * 1.1 * STATIONS[this.station].gain;
+    if (inCar) vol *= g.radio && g.radio.station >= 0 ? 0.35 : 0.6;
+    const t = ctx.currentTime;
+    this.bus.gain.setTargetAtTime(vol, t, 0.2);
+    this.tone.frequency.setTargetAtTime((inCar ? 260 : 380) + Math.max(0, 1 - d / 12) * 900, t, 0.2);
+    if (this.pan) {
+      const yaw = g.cam ? g.cam.yaw : 0, dx = v.x - pl.x, dz = v.z - pl.z;
+      this.pan.pan.setTargetAtTime(d > 1 ? Math.max(-0.8, Math.min(0.8, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d * 0.8)) : 0, t, 0.1);
+    }
+    // The driver nods to the beat.
+    this.dr.h.boomBpm = STATIONS[this.station].bpm;
+    super.update();
+  }
+}
+

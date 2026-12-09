@@ -43,7 +43,7 @@ import { PigeonSystem } from './systems/pigeons.js';
 import { DogSystem } from './systems/dogs.js';
 import { ShotGlass } from './systems/shotGlass.js';
 import { Encounters } from './systems/encounters.js';
-import { Radio } from './systems/radio.js';
+import { Radio, StreetRadio } from './systems/radio.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
 import { useNeutralToneMapping } from './render/toneMap.js';
@@ -190,6 +190,7 @@ export class Game {
     this.shotGlass = new ShotGlass(this);
     this.encounters = new Encounters(this);
     this.radio = new Radio(this);
+    this.streetRadio = new StreetRadio(this);
     this.hud = new Hud(this);
     this.phone = new Phone(this);
     this.perf = new PerfOverlay(this);
@@ -377,6 +378,7 @@ export class Game {
     const menu = document.getElementById('pause');
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
+    if (this.streetRadio) this.streetRadio.mute(on);
     if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
@@ -750,6 +752,7 @@ export class Game {
     this.lampShots.update(dt);
     this.encounters.update(dt);
     this.radio.update();
+    this.streetRadio.update(dt);
     this.weather.update(dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast);
     this.updateHeadSpot();
