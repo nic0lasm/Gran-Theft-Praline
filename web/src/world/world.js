@@ -32,11 +32,11 @@ import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
-import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes } from './roofs.js';
+import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes, podiumTower, PODIUM_H } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import landmarkDefs from '../../../tools/landmarks/landmarks.json';
 import { buildBartholdi } from './bartholdi.js';
-import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, roofNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, roofNear, holeSplit, windowedWall, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -552,13 +552,20 @@ export class World {
     this.blindWalls = [];
     this.dormers = 0;
     for (const b of this.roofBuildings) {
-      const ctx = { roofAt: all, own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built };
+      // (walls over a lower neighbour that have windows all the same)
+      const seen = b.info.near ? windowedWall(b.info.name) : null, tower = podiumTower(b.pans);
+      const front = seen || tower ? (poly, n, base) => (tower && base <= PODIUM_H) || (!!seen && seen(poly, n)) : null;
+      const ctx = { roofAt: all, own: (x, z) => roofHeightAt(b.pans, x, z) > -Infinity, built, front };
       const nb = this.blindWalls.length, ns = this.roofStacks.length;
-      emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info));
+      // (on a photographed block, the pieces of these walls that stand over a
+      // hole of its photograph stay drawn at any distance: holeSplit)
+      const split = b.info.near ? holeSplit(b.info, wallTint(b.info)) : null;
+      emitSurveyWalls(batch, b.specs, b.info, b.walls, b.cap, ctx, this.blindWalls, wallTint(b.info), split);
       this.dormers += emitDormers(batch, b.pans, b.info, b.tint, wallTint(b.info), street);
       findStacks(b.pans, b.walls, b.info, built, this.roofStacks);
+      for (const o of this.blindWalls.slice(nb)) o.name = b.info.name;
       // (on a photographed block, they too give way to it further out)
-      if (b.info.near) for (const o of [...this.blindWalls.slice(nb), ...this.roofStacks.slice(ns)]) o.near = b.info.near;
+      if (b.info.near) for (const o of [...this.blindWalls.slice(nb), ...this.roofStacks.slice(ns)]) if (!o.fill) o.near = b.info.near;
     }
   }
 

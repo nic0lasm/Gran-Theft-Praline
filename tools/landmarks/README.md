@@ -167,3 +167,37 @@ folder (`tools/facades/fetch.sh` pulls the version the game names,
 `sliceBaked.json`, `photos`). `presquile-1` is this photomesh bake alone; the
 street pictures of `tools/facades` make the later versions, which also carry a
 sharp model (`-pres`) of the blocks the street panoramas see.
+
+### Holes
+
+The aircraft did not see every side of every building, and the bake keeps
+the walls the street runs see and the roofs seen from above: where a tall
+building rises over a low neighbour or a narrow courtyard, its side can be
+missing from the block, open onto the sky and the inside of the building (the
+tall building at the corner of place de la Croix-Rousse). The game raises its
+own walls over the cut of each building (`roofs.js` `emitSurveyWalls`: the
+sides of its real roof, blind party walls over a lower neighbour) but hides
+them where the block is photographed. `holes.mjs` looks through each of those
+walls in the models every 25 cm along and 50 cm up: a point is open when
+nothing photographed stands from 1.5 m out to 6 m in, the sky is above the
+point just out of the wall (not a wall inside a photographed neighbour) and
+the building's photographed roof, as high as the wall, is above the point
+just in (not a gallery or a porch in front of a front the photograph has
+further back). Stretches mostly open, 50 cm wide and 3 m² at least, go to the
+plan (`holes`: building, x0, z0, x1, z1 in the game frame, and 1 for a hole
+only the sharp model has up close); the game keeps its wall drawn there
+(`sliceBlocks.js` `holeSplit`), in its own colour where it draws that
+building and in the hue of the stone photographed on it where the
+photograph does (`tintFar`). The same run lists the walls the game takes
+for blind party walls (plain render) on which the windows found in the
+street pictures stand, at least 4 and 2.5 per 100 m² (plan `windowed`): the
+game gives them the windows of its fronts. `?sanstrous` leaves both as
+before.
+
+```sh
+node dump-upper.cjs --url 'http://127.0.0.1:5173/?sanstrous' --out upper-walls.json   # the game's dev server running, holes left open
+node holes.mjs --walls upper-walls.json --models ../../assets/geo/processed/photos/<version> [--only plateau-] --write 1
+```
+
+The models must be pulled from LFS first (`git lfs pull -I "assets/geo/processed/photos/<version>/*"`).
+Run it again after any new bake of the blocks.

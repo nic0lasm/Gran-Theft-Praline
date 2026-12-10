@@ -10,7 +10,7 @@ import { FLOOR_H, GROUND_H } from './textures.js';
 import { makeRng } from '../util.js';
 import { applyPaintGrain } from './groundDetail.js';
 import { addGlbDetail } from './glbDetail.js';
-import { fadeNear, fadeDepth } from './sliceBlocks.js';
+import { fadeNear, fadeDepth, tintFar } from './sliceBlocks.js';
 import { addStacks, addBlindWalls } from './roofs.js';
 import { laneLines, stopSpan } from './bellecourLanes.js';
 
@@ -58,12 +58,16 @@ export function addRoofs(batch, blocks) {
 class Acc {
   // near: set while adding the parts that give way to a photographed block
   // when it is far: its number (sliceBlocks.js).
-  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.nr = []; this.near = 0; }
+  // tinted: each vertex also carries `far`, [r, g, b, slot] (0 0 0 0 when
+  // null): the colour it takes as the block of that slot fades to its
+  // photograph (sliceBlocks.js tintFar).
+  constructor(tinted = false) { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.nr = []; this.tf = []; this.near = 0; this.far = null; this.tinted = tinted; }
   quad(a, b, c, d, n, uvs, col) {
     for (const [p, t] of [[a, uvs[0]], [b, uvs[1]], [c, uvs[2]], [a, uvs[0]], [c, uvs[2]], [d, uvs[3]]]) {
       this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(t[0], t[1]);
       if (col) this.col.push(col[0], col[1], col[2]);
       this.nr.push(this.near);
+      if (this.tinted) { const f = this.far || [0, 0, 0, 0]; this.tf.push(f[0], f[1], f[2], f[3]); }
     }
   }
   // Axis-aligned box, uv in metres (u along x or z, v up).
@@ -86,6 +90,7 @@ class Acc {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     if (this.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.nr.some((v) => v)) g.setAttribute('aNear', new THREE.Float32BufferAttribute(this.nr, 1));
+    if (this.tinted && this.tf.length) g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.tf, 4));
     g.computeBoundingSphere();
     return new THREE.Mesh(g, mat);
   }
@@ -230,8 +235,13 @@ export function buildFacadeDetail(world) {
   if (world.glbBottoms) addGlbDetail(world, stone, iron, world.glbBottoms.filter((e) => !e.info.landmark), world.glbTops.filter((e) => !e.info.landmark));
   // Chimney stacks on the real roofs of the slice.
   if (world.roofStacks) addStacks(stone, world.roofStacks);
-  // Blind party walls rising over a lower neighbour.
-  if (world.blindWalls) addBlindWalls(stone, world.blindWalls);
+  // Blind party walls rising over a lower neighbour (those over a hole of a
+  // photographed block apart: their colour fades to the photograph's).
+  const fills = new Acc(true);
+  if (world.blindWalls) {
+    addBlindWalls(stone, world.blindWalls.filter((b) => !b.far));
+    addBlindWalls(fills, world.blindWalls.filter((b) => b.far));
+  }
   const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTexture(), vertexColors: true, roughness: 0.88 });
   const s = stone.mesh(stoneMat);
   s.castShadow = true; s.receiveShadow = true;
@@ -243,6 +253,14 @@ export function buildFacadeDetail(world) {
   if (i.geometry.attributes.aNear) fadeNear(ironMat, 'near');
   i.castShadow = true;
   world.scene.add(s, i);
+  if (fills.pos.length) {
+    const fillMat = new THREE.MeshStandardMaterial({ map: stoneMat.map, vertexColors: true, roughness: 0.88 });
+    const f = fills.mesh(fillMat);
+    f.castShadow = true; f.receiveShadow = true;
+    if (f.geometry.attributes.aNear) { fadeNear(fillMat, 'near'); f.customDepthMaterial = fadeDepth('near'); }
+    tintFar(fillMat);
+    world.scene.add(f);
+  }
   return { stone: s, iron: i };
 }
 

@@ -45,7 +45,8 @@
 // assets/geo/processed/photos/<version>/ (tools/facades/fetch.sh).
 //
 // ?sansilots: none of it (the game's own buildings everywhere, for comparison);
-// ?sansphotos: no sharp models (the photomesh beyond ~50 m only, as before).
+// ?sansphotos: no sharp models (the photomesh beyond ~50 m only, as before);
+// ?sanstrous: the holes of the photographs left open (holeSplit).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -102,6 +103,115 @@ for (const [name, x0, z0, x1, z1] of plan.painted || []) {
   if (!BAKED.has(name) || !blocks[blockOf.get(name) - 1].pres) continue;
   if (!wallsOf.has(name)) wallsOf.set(name, []);
   wallsOf.get(name).push({ x0, z0, x1, z1, back: 0, sharp: true });
+}
+
+// The holes of the photographs: where the aircraft did not see a wall that
+// rises over a lower neighbour or a courtyard (the side of a tall building
+// over a low one), the photomesh is open onto the sky. The game's own wall
+// there (roofs.js emitSurveyWalls: the walls over the building's cut) stays
+// drawn at any distance over such a hole, in the hue of the stone
+// photographed on that building (tools/landmarks/holes.mjs: plan `holes`,
+// [building, x0, z0, x1, z1]: the stretch of its wall line, game frame).
+// A hole only the sharp model has up close (`near` 1: what it shows from
+// afar only covers it) is filled only up close, on the block's second slot.
+// ?sanstrous: none filled (for comparison).
+const holesOf = new Map();
+for (const [name, x0, z0, x1, z1, near = 0] of query.has('sanstrous') ? [] : plan.holes || []) {
+  if (!BAKED.has(name)) continue;
+  if (!holesOf.has(name)) holesOf.set(name, []);
+  holesOf.get(name).push({ x0, z0, x1, z1, near });
+}
+// The colour of a wall filling a hole: the hue of the stone photographed on
+// its building, as light as the game's own walls (their textures darken it).
+function fillTint(name) {
+  const t = plan.tints[name];
+  if (!t) return null;
+  const c = new THREE.Color().setRGB(t[0] / 255, t[1] / 255, t[2] / 255, THREE.SRGBColorSpace);
+  const hsl = c.getHSL({}, THREE.SRGBColorSpace);
+  c.setHSL(hsl.h, Math.min(0.35, Math.max(0.06, hsl.s * 1.5)), 0.74, THREE.SRGBColorSpace);
+  return c.toArray();
+}
+// The blind walls (roofs.js) on which the street pictures show windows:
+// fronts after all, with the windows of the game's fronts (holes.mjs: plan
+// `windowed`, [building, x0, z0, x1, z1]). A function telling whether a wall
+// polygon (outward normal n) of building `name` is one; null when none is.
+const windowedOf = new Map();
+for (const [name, x0, z0, x1, z1] of query.has('sanstrous') ? [] : plan.windowed || []) {
+  if (!BAKED.has(name)) continue;
+  if (!windowedOf.has(name)) windowedOf.set(name, []);
+  windowedOf.get(name).push({ x0, z0, x1, z1 });
+}
+export function windowedWall(name) {
+  const ws = windowedOf.get(name);
+  if (!ws) return null;
+  return (poly, n) => {
+    const l = Math.hypot(n.x, n.z) || 1, nx = n.x / l, nz = n.z / l, tx = nz, tz = -nx;
+    const d = poly[0].x * nx + poly[0].z * nz;
+    let lo = Infinity, hi = -Infinity;
+    for (const v of poly) { const u = v.x * tx + v.z * tz; lo = Math.min(lo, u); hi = Math.max(hi, u); }
+    return ws.some((h) => {
+      if (Math.abs(h.x0 * nx + h.z0 * nz - d) > 0.6 || Math.abs(h.x1 * nx + h.z1 * nz - d) > 0.6) return false;
+      const a = h.x0 * tx + h.z0 * tz, b = h.x1 * tx + h.z1 * tz;
+      return Math.min(hi, Math.max(a, b)) - Math.max(lo, Math.min(a, b)) > 0.5 * (hi - lo);
+    });
+  };
+}
+// The part of a polygon whose abscissa along (tx, tz) lies in [lo, hi].
+function clipAlong(poly, tx, tz, lo, hi) {
+  let p = poly;
+  for (const [s, k] of [[1, lo], [-1, -hi]]) {
+    const q = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length];
+      const da = s * (a.x * tx + a.z * tz) - k, db = s * (b.x * tx + b.z * tz) - k;
+      if (da >= 0) q.push(a);
+      if ((da >= 0) !== (db >= 0)) q.push(a.clone().lerp(b, da / (da - db)));
+    }
+    p = q;
+    if (p.length < 3) return null;
+  }
+  return p;
+}
+// For the walls of building info.name over its cut: a function cutting a
+// wall polygon (outward normal n) into the pieces over a hole ({ fill: {
+// col, near, info } }: drawn at any distance, or up close only) and the
+// others; null when the building has no hole.
+export function holeSplit(info, col) {
+  const hs = holesOf.get(info.name);
+  if (!hs) return null;
+  // (its colour: the game's where the game draws that building, the hue of
+  // the photographed stone where the photograph does: tintFar on the slot of
+  // its roof)
+  const nb = bakedBlock(info.name), far = fillTint(info.name), slot = roofNear(info.name);
+  const fills = [0, 1].map((k) => {
+    const near = k ? N + nb : 0;
+    return { col, far: far ? [...far, slot] : null, near, info: { ...info, near } };
+  });
+  return (poly, n) => {
+    const l = Math.hypot(n.x, n.z) || 1, nx = n.x / l, nz = n.z / l, tx = nz, tz = -nx;
+    const d = poly[0].x * nx + poly[0].z * nz;
+    const spans = [];
+    for (const h of hs) {
+      const ex = h.x1 - h.x0, ez = h.z1 - h.z0, hl = Math.hypot(ex, ez) || 1;
+      if (Math.abs((ex / hl) * tx + (ez / hl) * tz) < 0.97) continue;
+      if (Math.abs(h.x0 * nx + h.z0 * nz - d) > 0.6) continue;
+      const a = h.x0 * tx + h.z0 * tz, b = h.x1 * tx + h.z1 * tz;
+      spans.push([Math.min(a, b), Math.max(a, b), fills[h.near ? 1 : 0]]);
+    }
+    if (!spans.length) return null;
+    spans.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    let at = -Infinity;
+    for (const [lo, hi, fill] of spans) {
+      if (lo > at) { const k = clipAlong(poly, tx, tz, at, lo); if (k) out.push({ poly: k }); }
+      const f = hi > Math.max(lo, at) ? clipAlong(poly, tx, tz, Math.max(lo, at), hi) : null;
+      if (f) out.push({ poly: f, fill });
+      at = Math.max(at, hi);
+    }
+    const k = clipAlong(poly, tx, tz, at, Infinity);
+    if (k) out.push({ poly: k });
+    return out;
+  };
 }
 
 // The photographed street wall of its building this wall triangle (outward
@@ -290,6 +400,29 @@ function windowMaterial() {
             * step(1.0 - 0.45 * uRoomLit, (wk + 0.5) / 8.0);
         }`);
   };
+  return mat;
+}
+
+// The walls that fill the holes of the photographs (holeSplit) take the
+// colour of the stone photographed on their building as it fades to its
+// photograph: aTint, that colour and the crossfade slot (from 1, 0: none).
+// For the stone of cityDetail.js.
+export function tintFar(mat) {
+  const prev = mat.onBeforeCompile, prevSrc = prev ? prev.toString() : '';
+  const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  mat.onBeforeCompile = function (shader, renderer) {
+    if (prev) prev.call(this, shader, renderer);
+    shader.uniforms.uNearTex = NEAR.tex;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'attribute vec4 aTint;\nuniform sampler2D uNearTex;\nvoid main() {')
+      .replace('#include <color_vertex>', `#include <color_vertex>
+        {
+          int nb = int(aTint.w + 0.5) - 1;
+          if (nb >= 0) vColor.rgb = mix(vColor.rgb, aTint.rgb, texelFetch(uNearTex, ivec2(nb, 0), 0).r);
+        }`);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + '|tint-far'; };
+  mat.needsUpdate = true;
   return mat;
 }
 

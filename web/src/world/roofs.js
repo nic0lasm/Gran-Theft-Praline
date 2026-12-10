@@ -182,7 +182,7 @@ export function emitRoofs(batch, pans, info, roofTint) {
       if (w == null) continue;
       const a = r[i], b = r[(i + 1) % r.length];
       const ex = b.x - a.x, ez = b.z - a.z, el = Math.hypot(ex, ez);
-      if (el < 0.2) continue;
+      if (el < 0.03) continue; // (short ones too: a jog in a wall left a slit onto the sky)
       specs.push({ a, b, w, nx: (ez / el) * s, nz: (-ex / el) * s, ya: p.flat ? p.f : heightAt(p, a.x, a.z), yb: p.flat ? p.f : heightAt(p, b.x, b.z) });
     }
   }
@@ -194,11 +194,16 @@ export function emitRoofs(batch, pans, info, roofTint) {
 // the building's cut, cap, where that roof is not in the slice). walls: the
 // building's cut IGN walls [{x0, z0, x1, z1, nx, nz, h}]. ctx: roofAt(x, z)
 // the highest roof of the slice there, own(x, z) under this building's
-// roofs, built(x, z) on a building. A wall standing over another building is
+// roofs, built(x, z) on a building, front(poly, n, base) (optional) a wall
+// that has windows all the same (the street pictures show them, or a tower
+// rises over its podium: podiumTower). A wall standing over another building is
 // a blind party wall: pushed to `blind` for plain render (addBlindWalls);
 // the others, over a street, a courtyard or the building's own lower roof,
-// get the windows of its fronts.
-export function emitSurveyWalls(batch, specs, info, walls, cap, ctx, blind, col) {
+// get the windows of its fronts. split(poly, n), if given, cuts a wall into
+// [{ poly, fill }] pieces: a `fill` piece stands where a photographed block
+// has a hole (sliceBlocks.js holeSplit) and is pushed with `fill: true` and
+// its own crossfade slot (fill.near), or drawn with fill.info.
+export function emitSurveyWalls(batch, specs, info, walls, cap, ctx, blind, col, split = null) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   for (const { a, b, w, nx, nz, ya, yb } of specs) {
     const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, ox = mx + nx * 0.6, oz = mz + nz * 0.6;
@@ -219,16 +224,43 @@ export function emitSurveyWalls(batch, specs, info, walls, cap, ctx, blind, col)
       .filter((v, k, arr) => k === 0 || v.distanceToSquared(arr[k - 1]) > 1e-6);
     if (poly.length < 3) continue;
     const n = V(nx, 0, nz);
-    if (!ctx.own(ox, oz) && ctx.built(ox, oz)) blind.push({ poly, n, col });
-    else batch.addWall(poly, n, info);
+    const isBlind = !ctx.own(ox, oz) && ctx.built(ox, oz) && !(ctx.front && ctx.front(poly, n, base));
+    for (const { poly: p, fill } of (split && split(poly, n)) || [{ poly }]) {
+      if (isBlind) blind.push(fill ? { poly: p, n, col: fill.col || col, far: fill.far, fill: true, near: fill.near } : { poly: p, n, col });
+      else batch.addWall(p, n, fill ? fill.info : info);
+    }
   }
 }
 
+// Whether a building is a tower on a podium (the one on place de la
+// Croix-Rousse): tall, most of its outline standing on a low roof (a wall
+// coming down to PODIUM_H at most) rather than on the ground. Its walls over
+// that roof are fronts with windows, not blind party walls.
+export const PODIUM_H = 6.5;
+export function podiumTower(pans) {
+  let all = 0, ground = 0, low = 0, top = 0;
+  for (const p of pans) {
+    top = Math.max(top, p.f);
+    const r = p.ring;
+    for (let i = 0; i < r.length; i++) {
+      const w = p.m[i];
+      if (w == null) continue;
+      const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b.x - a.x, b.z - a.z);
+      all += l;
+      if (w === 0) ground += l;
+      else if (w <= PODIUM_H) low += l;
+    }
+  }
+  return top >= 15 && all >= 40 && ground < 0.4 * all && low > 0.4 * all;
+}
+
 // Blind party walls into a stone accumulator (cityDetail.js), as plain
-// render in the building's colour.
+// render in the building's colour (those over a hole of a photographed
+// block: `far`, the colour they take as it fades to its photograph).
 export function addBlindWalls(acc, list) {
-  for (const { poly, n, col, near } of list) {
+  for (const { poly, n, col, near, far } of list) {
     acc.near = near || 0;
+    acc.far = far || null;
     const tx = n.z, tz = -n.x;
     let P = poly.map((v) => [v.x, v.y, v.z]);
     const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
@@ -237,6 +269,7 @@ export function addBlindWalls(acc, list) {
     for (let i = 1; i + 1 < P.length; i++) acc.quad(P[0], P[i], P[i + 1], P[i + 1], [n.x, 0, n.z], [uv(P[0]), uv(P[i]), uv(P[i + 1]), uv(P[i + 1])], col);
   }
   acc.near = 0;
+  acc.far = null;
 }
 
 // Polygon into the building batch, wound to face n.
