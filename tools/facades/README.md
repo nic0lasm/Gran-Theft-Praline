@@ -167,6 +167,24 @@ facade points are leaves), so the models were judged on their fronts. The blocks
 before paints: same textures, about twice as fast. A block whose atlas is big takes 6-7 GB while painted:
 paint those one at a time.
 
+**Roofs of the buildings left to the game** (`tools/landmarks/loinroofs.mjs`). Up close a sharp model
+shows the fronts the pictures cover well and leaves the block's other walls to the game's own floors
+(`-loin`); its roofs, courtyard backs and the photomesh's torn roof edges stayed in the main part, so
+over a building whose walls were all the game's the photographed roof floated a storey above them,
+its edges hanging down as torn sheets (wide views of the place de la Croix-Rousse). Now a building is
+the game's or the photograph's as a whole: the main part's triangles over a building with no sharp
+wall (its roof facets, `sliceRoofs.json`, or within 3 m) go to `<block>-toits-loin`, and its night
+windows to `fenetres-loin`, shown from afar only; the game draws that building's roof near the camera
+(`roofNear`, web/src/world/sliceBlocks.js). A steep triangle between two buildings (the gable of a
+taller one over a lower neighbour) is the taller one's. It runs on a version once assembled; `lyon-18`
+is `lyon-17` through it:
+
+```sh
+node ../landmarks/loinroofs.mjs --in ../../assets/geo/processed/photos/lyon-17 --out /tmp/loin
+cp -al ../../assets/geo/processed/photos/lyon-17 ../../assets/geo/processed/photos/lyon-18
+cp --remove-destination /tmp/loin/*.glb ../../assets/geo/processed/photos/lyon-18/
+```
+
 **Eaves over the lanes** (`tools/landmarks/eaves.mjs`). Over a lane a few metres wide the aircraft saw
 the eaves of both sides nearly touch, and the simplified heightfield keeps shelves and steps that stand
 out over the street: from below they hang as dark torn steps against the sky. `eaves.mjs` drops, from

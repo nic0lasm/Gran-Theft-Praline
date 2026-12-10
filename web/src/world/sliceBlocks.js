@@ -135,6 +135,18 @@ export function wallNear(name, wall) {
   return nb && wall && !wall.sharp && blocks[nb - 1].pres ? N + nb : nb;
 }
 
+// The crossfade slot of the roof of a baked building (its flat top, real
+// roof, dormers, stacks): its block's; on a block with a sharp model, a
+// building none of whose walls is sharp is the game's near the camera as a
+// whole, roof included, like its walls (second slot): the sharp model keeps
+// the photomesh over it for afar only (tools/landmarks/loinroofs.mjs), else
+// its roof floated over the game's walls with torn edges hanging down them.
+export function roofNear(name) {
+  const nb = bakedBlock(name);
+  if (!nb || !blocks[nb - 1].pres) return nb;
+  return (wallsOf.get(name) || []).some((w) => w.sharp) ? nb : N + nb;
+}
+
 // Where the game's buildings hand over to the photographed blocks: a block
 // whose nearest point is within NEAR_AT metres of the camera is the game's,
 // beyond FAR_AT the photograph's, in between it stays what it was (no
@@ -343,8 +355,21 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     if (steep) { noBend(winMat); noBend(depth); }
     world.nightMaterials.push(winMat);
     sc.userData.night = winMat;
+    // (the windows of the buildings a sharp model leaves to the game up close, loinroofs.mjs: with them)
+    let winLoin = null;
     sc.traverse((m) => {
       if (!m.isMesh) return;
+      if (m.material.name === 'fenetres-loin') {
+        if (!winLoin) {
+          winLoin = fadeNear(windowMaterial(), 'far', N + i);
+          if (steep) noBend(winLoin);
+          world.nightMaterials.push(winLoin);
+          sc.userData.nightLoin = winLoin;
+        }
+        m.material = winLoin;
+        m.renderOrder = 2;
+        return;
+      }
       if (m.name === 'fenetres' || m.material.name === 'fenetres') {
         m.material = winMat;
         m.renderOrder = 2;
@@ -388,10 +413,12 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       if (m.material.map) m.material.map.dispose();
       m.material.dispose();
     });
-    const night = sc.userData.night;
-    const k = world.nightMaterials.indexOf(night);
-    if (k >= 0) world.nightMaterials.splice(k, 1);
-    night.dispose();
+    for (const night of [sc.userData.night, sc.userData.nightLoin]) {
+      if (!night) continue;
+      const k = world.nightMaterials.indexOf(night);
+      if (k >= 0) world.nightMaterials.splice(k, 1);
+      night.dispose();
+    }
   };
   const one = async (i) => {
     const b = blocks[i];

@@ -36,7 +36,7 @@ import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findS
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import landmarkDefs from '../../../tools/landmarks/landmarks.json';
 import { buildBartholdi } from './bartholdi.js';
-import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
+import { BAKED, PHOTOS, bakedBlock, bakedWall, wallNear, roofNear, buildSliceBlocks, fadeNear, fadeDepth, updateNear, vieuxColour } from './sliceBlocks.js';
 import { buildWindowRelief } from './windowRelief.js';
 import { buildGrassTufts } from './grassTufts.js';
 import { graniteMaterial, graniteUV } from './granite.js';
@@ -485,6 +485,8 @@ export class World {
       // (its walls the street pictures did not cover, on a block with a sharp model: wallNear)
       const loinNear = baked ? wallNear(m.name, { sharp: false }) : 0;
       const infoLoin = loinNear && loinNear !== infoNear.near ? { ...info, near: loinNear } : infoNear;
+      // (its roof: the block's, or with its walls on a sharp block where none of them is sharp)
+      const infoRoof = baked && roofNear(m.name) !== infoNear.near ? infoLoin : infoNear;
       // Under a real roof the walls stop at the roof that stands on them
       // and the flat top goes down under it; elsewhere the prism stays.
       let cap = maxY;
@@ -512,7 +514,7 @@ export class World {
       for (const t of tris) {
         if (t.n.y > 0.35) {
           g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
-          add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked);
+          add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked ? infoRoof : false);
           continue;
         }
         const wall = baked && Math.abs(t.n.y) <= 0.35 ? bakedWall(m.name, t.tri, t.n) : null;
@@ -526,9 +528,9 @@ export class World {
         // Zinc where the roof is a mansard (steep pans), else the tiles of Lyon.
         const steep = pans.some((p) => Math.hypot(p.a, p.b) > 0.8);
         const tint = steep ? [0.62, 0.64, 0.66] : ROOF_TINTS[1 + (Math.floor(info.uOff * 3) % 2)];
-        const specs = emitRoofs(batch, pans, infoNear, tint);
+        const specs = emitRoofs(batch, pans, infoRoof, tint);
         this.roofPans += pans.length;
-        this.roofBuildings.push({ pans, walls, info: infoNear, tint, specs, cap });
+        this.roofBuildings.push({ pans, walls, info: infoRoof, tint, specs, cap });
         maxY = Math.max(cap, ...pans.map((p) => p.f));
       }
       this.buildingHeights.push(maxY);
