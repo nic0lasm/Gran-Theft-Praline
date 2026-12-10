@@ -201,3 +201,27 @@ node holes.mjs --walls upper-walls.json --models ../../assets/geo/processed/phot
 
 The models must be pulled from LFS first (`git lfs pull -I "assets/geo/processed/photos/<version>/*"`).
 Run it again after any new bake of the blocks.
+
+**Curtains.** A wall none of the street views saw (the side of a tall
+building over a lower neighbour, the attic storey set back behind a cornice,
+the edge of a roof over the slopes down to the Rhône) is still in the model,
+but painted from the view from above: seen from the side, its few pixels
+hang down it as a curtain of streaks a storey or two deep. With
+`--curtains <folder>`, the near upright triangles whose picture holds fewer
+than `--stretch` pixels a square metre (the street views give some 200, the
+view from above about 90 on a level roof and a few on a wall) count as no
+wall: where they stand in front of one of the game's walls over the cut, the
+stretch is a hole like the others, those triangles leave the models (within
+2.5 m of the wall's line, over its stretch and its heights) and the models
+are written to that folder. In this mode a level line of sight only stops on
+upright triangles (not on a roof coming down to its eaves further in), the
+sky is looked for `--sky` metres out of the wall (the photographed eaves
+overhang the survey's wall line) and walls down to `--minh` metres high are
+looked through.
+
+```sh
+node holes.mjs --walls upper-walls.json --models ../../assets/geo/processed/photos/<version> \
+    --curtains <out folder> --stretch 40 --sky 1.0 --minh 1.5 --write 1
+```
+
+The new version of the models is the old one with the written ones in place.
