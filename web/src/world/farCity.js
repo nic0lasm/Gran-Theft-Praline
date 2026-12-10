@@ -310,10 +310,13 @@ export function buildFarCity(world, batch) {
     }
     // (less the relief the game raises them by, relief.js, vertex by vertex)
     const down = settleAt(pts[0][0] / 10, pts[0][1] / 10) + reliefAt(pts[0][0] / 10, pts[0][1] / 10);
-    const info = { ...infos.get(root), y0: rows[i][0] / 10 - down };
-    const g = info.y0 - 0.6;
+    // (the relief taken off vertex by vertex is added when the triangles are
+    // written, info.bend: the facade's storeys are laid out on the upright
+    // building, else on a slope its shopfront ran down tens of metres)
     const r0 = reliefAt(pts[0][0] / 10, pts[0][1] / 10);
-    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10 - down + r0 - reliefAt(x / 10, z / 10), z / 10));
+    const info = { ...infos.get(root), y0: rows[i][0] / 10 - down, bend: (x, z) => r0 - reliefAt(x, z) };
+    const g = info.y0 - 0.6;
+    const P3 = pts.map(([x, z, y]) => V(x / 10, y / 10 - down, z / 10));
     // Roof: triangulated in plan, facing up.
     const p2 = P3.map((p) => new THREE.Vector2(p.x, p.z));
     const ccw = !THREE.ShapeUtils.isClockWise(p2);
@@ -335,7 +338,7 @@ export function buildFarCity(world, batch) {
       let nx = ez / l, nz = -ex / l;
       if (!ccw) { nx = -nx; nz = -nz; }
       const n3 = new THREE.Vector3(nx, 0, nz);
-      const a0 = V(A.x, g + r0 - reliefAt(A.x, A.z), A.z), b0 = V(B.x, g + r0 - reliefAt(B.x, B.z), B.z);
+      const a0 = V(A.x, g, A.z), b0 = V(B.x, g, B.z);
       const quad = [a0, b0, B, A];
       // winding: counter-clockwise seen from outside
       nn.crossVectors(e1.subVectors(quad[1], quad[0]), e2.subVectors(quad[2], quad[0]));

@@ -161,7 +161,7 @@ export class BuildingBatch {
   emit(g, tri, n, info, uvFn, col) {
     const G = this.groups[g];
     for (const v of tri) {
-      G.pos.push(v.x, v.y + ((info && info.y0) || 0), v.z);
+      G.pos.push(v.x, v.y + ((info && info.y0) || 0) + (info && info.bend ? info.bend(v.x, v.z) : 0), v.z);
       G.nor.push(n.x, n.y, n.z);
       const uv = uvFn(v);
       G.uv.push(uv[0], uv[1]);
