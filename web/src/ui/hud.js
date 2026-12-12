@@ -367,6 +367,8 @@ export class Hud {
     for (const h of g.pickups.hints) dot(h.x, h.z, 4, '#e0559a', '#ffd34d');
     const flash = Math.floor(g.time * 4) % 2;
     if (g.river) g.river.drawMinimap(ctx, P, zoom, dot, flash);
+    // (the helicopter on its pad, or wherever he left it)
+    if (g.helis) for (const hh of g.helis.list) if (!hh.dead && pl.vehicle !== hh) dot(hh.x, hh.z, 4.5, '#f1f1ec', '#1f6fb8');
     // Search zone: where the police are combing the streets for you.
     const pol = g.police;
     if (pol.wanted > 0 && !pol.seen && pol.lastSeen) {
