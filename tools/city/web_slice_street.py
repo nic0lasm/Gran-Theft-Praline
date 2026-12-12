@@ -277,6 +277,12 @@ def main():
             if len(have) and np.hypot(have[:, 0] - gx, have[:, 1] - gz).min() < 4:
                 continue
             trees.append({'x': r2(gx), 'z': r2(gz), 'h': h, 'c': c})
+        # (w: a tree of the hill, the game draws those in wide cells: seen
+        # from the Saône, a thousand of them in a few draws)
+        for t in trees:
+            i, j = int(np.floor(t['z'] - Z0)), int(np.floor(t['x'] - X0))
+            if 0 <= i < fv.shape[0] and 0 <= j < fv.shape[1] and fv[i, j]:
+                t['w'] = 1
     trees.sort(key=lambda t: (t['z'], t['x']))
     pit_list = sorted(({'x': r2(game(a)[0]), 'z': r2(game(a)[1])} for a in pits), key=lambda t: (t['z'], t['x']))
 

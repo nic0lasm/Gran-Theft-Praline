@@ -454,7 +454,7 @@ function trunkGeometry(shape, far = false) {
 // point out of the crown, so it lights like a soft volume, and their LENGTH
 // carries how deep in the crown the card sits (the shader turns it into
 // ambient occlusion; plain geometries keep unit normals and full light).
-function foliageGeometry(shape, perClump = 21) {
+function foliageGeometry(shape, perClump = 21, grow = 1) {
   const { clumps, r } = shape;
   const positions = [], normals = [], uvs = [];
   const q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -481,7 +481,7 @@ function foliageGeometry(shape, perClump = 21) {
       const up = (p.y - yMin) / (yMax - yMin);
       const ao = Math.min(1, (0.5 + 0.5 * Math.pow(outer, 1.3)) * (0.78 + 0.22 * up) + 0.08);
       n.multiplyScalar(ao);
-      const s = 1.6 + r() * 1.2;
+      const s = (1.6 + r() * 1.2) * grow;
       e.set(r() * Math.PI, r() * Math.PI, r() * Math.PI);
       q.setFromEuler(e);
       for (const i of [0, 1, 2, 0, 2, 3]) {
@@ -506,7 +506,7 @@ function foliageGeometry(shape, perClump = 21) {
 // branches reach) and their sprays rising outward, each turned a random
 // way about its own axis, so the crown reads as brooms of shoots, not as
 // asterisks floating round the limbs. Normals as in foliageGeometry.
-function twigGeometry(shape, seed, perClump = 18) {
+function twigGeometry(shape, seed, perClump = 18, grow = 1) {
   const { clumps } = shape, r = makeRng(seed);
   const positions = [], normals = [], uvs = [];
   const corners = [[-0.5, 0, 0, 0], [0.5, 0, 1, 0], [0.5, 1, 1, 1], [-0.5, 1, 0, 1]];
@@ -526,7 +526,7 @@ function twigGeometry(shape, seed, perClump = 18) {
       d.normalize();
       d.y = d.y * 0.7 + 0.45;
       d.normalize();
-      const s = 1.3 + r() * 0.9;
+      const s = (1.3 + r() * 0.9) * grow;
       const base = hub.clone().addScaledVector(d, C.R * (0.1 + 0.4 * r()));
       const p = base.clone().addScaledVector(d, s * 0.5);
       any.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
@@ -567,6 +567,8 @@ export function barkOf(genus) {
 }
 
 let KIT = null;
+const withFar = (g, far) => { g.userData.far = far; return g; };
+
 export function treeKit() {
   if (KIT) return KIT;
   const wind = { value: 0 };
@@ -638,8 +640,10 @@ export function treeKit() {
     wind,
     // Trunk i goes with crown i: the limbs reach into the clumps.
     trunkGeos,
-    foliageGeos: shapes.map((sh) => foliageGeometry(sh)),
-    twigGeos: shapes.map((sh, i) => twigGeometry(sh, 707 + i)),
+    // (and each crown too: beyond FAR_AT m, a third of the cards, half as
+    // large again, the same cover in a few pixels)
+    foliageGeos: shapes.map((sh) => withFar(foliageGeometry(sh), foliageGeometry(sh, 8, 1.5))),
+    twigGeos: shapes.map((sh, i) => withFar(twigGeometry(sh, 707 + i), twigGeometry(sh, 707 + i, 7, 1.5))),
     trunkMats,
     foliageMat,
     twigMat,

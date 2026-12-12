@@ -75,6 +75,9 @@ HILL = 5.0
 # (Vieux Lyon's land stays east of this x, the grid's former edge: the zone
 # reaches further west only for the Croix-Rousse plateau's sake)
 VL_X0 = -800.0
+# (nor does the land north of the Presqu'île: the grid reaches west of this
+# only for Fourvière's sake)
+NORD_X0 = -980.0
 # A point surely north of the Presqu'île's former grid (place des Terreaux,
 # game frame), and how high its land is level (the quais and rue d'Algérie
 # at the foot of the Croix-Rousse slopes, place Sathonay): above HILL_N the
@@ -195,7 +198,7 @@ def land(zone_dir):
     # North of the former grid: the Terreaux and the foot of the slopes.
     north = np.zeros_like(free)
     north[:pz0 - z0, :] = True
-    nord = _flood(free & north & (hgt <= HILL_PENTES) & ~vl, cell(*SEED_N))
+    nord = _flood(free & north & (hgt <= HILL_PENTES) & ~vl & (xs >= NORD_X0), cell(*SEED_N))
     # The hill of Fourvière, down its montées to Vieux Lyon's land.
     fx0, fx1, fz0, fz1 = FOURVIERE
     inf = np.zeros_like(free)

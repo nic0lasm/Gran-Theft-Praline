@@ -81,7 +81,7 @@ HILL_BOX = (841100, 6519240, 841950, 6520040)
 MNH = 'IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
 WMS = 'https://data.geopf.fr/wms-r/wms'
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache')
-TREE_H, MIN_GAP = 5.0, 4.0
+TREE_H, MIN_GAP, SMOOTH = 5.0, 7.0, 2.0
 
 
 def canopy_trees():
@@ -103,12 +103,12 @@ def canopy_trees():
     a = np.where((a > 0) & (a < 60), a, 0)
     # (row 0 north: pixel (i, j) is x = E0b - E0 + j + 0.5, z = -(N1b - N0) + i + 0.5)
     x0, z0 = E0b - E0, -(N1b - N0)
-    s = ndimage.gaussian_filter(a, 1.2)
+    s = ndimage.gaussian_filter(a, SMOOTH)
     top = (s == ndimage.maximum_filter(s, size=2 * int(MIN_GAP) - 1)) & (s >= TREE_H)
     out = []
     for i, j in zip(*np.nonzero(top)):
         hgt = float(a[max(0, i - 1):i + 2, max(0, j - 1):j + 2].max())
-        out.append([round(x0 + j + 0.5, 2), round(z0 + i + 0.5, 2), round(hgt, 1), round(min(14.0, max(3.0, 0.45 * hgt)), 1)])
+        out.append([round(x0 + j + 0.5, 2), round(z0 + i + 0.5, 2), round(hgt, 1), round(min(15.0, max(3.0, 0.55 * hgt)), 1)])
     return out
 
 
