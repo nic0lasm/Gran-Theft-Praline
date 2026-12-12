@@ -21,6 +21,7 @@ import { Batcher } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
+import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
 import { avatarFrame } from '../entities/avatar.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
@@ -249,6 +250,10 @@ export class Graphics {
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
     this.chunker = new Chunker(scene);
+    // (the far city hidden behind the blocks, in the main view)
+    installOcclusion(renderer);
+    this.occlusion = occlusion;
+    this.occlusionProbe = occlusionProbe;
     this.lodPending = lodPending;
     scene.matrixWorldAutoUpdate = false;
     // The renderer's counters add up over the whole frame (every pass).
@@ -613,6 +618,7 @@ export class Graphics {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld(); // (the post passes read it before the renderer does)
     this.chunker.sync(this.camera);
+    occlusionFrame(this.camera);
     // (far cars and people drawn simplified, under half a pixel of error)
     if (this.lodOn !== false) { lodFrame(this.camera, this.renderer.getDrawingBufferSize(_v2).y); lodWork(); } else LOD.k = 0;
     this.batcher.sync();

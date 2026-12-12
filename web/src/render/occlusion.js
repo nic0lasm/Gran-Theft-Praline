@@ -1,0 +1,237 @@
+// The far city hidden behind the buildings, for the main view.
+//
+// From a street the camera sees a few dozen metres of facades and the sky
+// above them; three's frustum test still lets through everything in front
+// of it up to the far plane: the shop fronts, terraces, lamps and parked
+// cars of every street behind, more than a thousand draws a frame (and
+// millions of triangles) that the buildings then cover. Here the buildings
+// are a height map (cells of CELL m, the lowest roof edge of the block,
+// eroded by a cell so that every gap between blocks shows wider than it is)
+// and, from the camera, the horizon they make is worked out along rays
+// round it: for each ray the steepest rise seen so far at each distance.
+// An object whose top stays under the horizon of every ray across it, at a
+// distance nearer than itself, cannot be seen and is left out of the main
+// view. Shadows, mirrors and the probe draw as before (their cameras see
+// other things), so does anything near (NEAR m) or not of the city.
+//
+// The test sits in three's frustum test (Frustum.intersectsObject), only
+// while the renderer draws the main camera's view; the shadow pass that
+// three runs inside that render is let through untouched.
+
+import * as THREE from 'three';
+import { reliefAt } from '../world/relief.js';
+
+const CELL = 2; // occluder cells, metres
+const RAYS = 2048; // rays round the camera (0.18° apart)
+const NEAR = 24; // nothing nearer is left out
+const MARGIN = 0.5; // m: the horizon must clear an object's top by this
+const SHRINK = 0.9; // of the height of a block above its ground (the photographed roofs differ from the plan's a little)
+
+export const occlusion = { on: true, camera: null, tested: 0, hidden: 0 };
+
+let H = null, X0 = 0, Z0 = 0, W = 0, D = 0; // occluder tops (world heights, relief included)
+const STEPS = (() => {
+  const s = [];
+  for (let d = 3; d < 1600; d += Math.max(2, d * 0.015)) s.push(d);
+  return new Float32Array(s);
+})();
+const K = STEPS.length;
+const COS = new Float32Array(RAYS + 1), SIN = new Float32Array(RAYS + 1);
+for (let i = 0; i <= RAYS; i++) { const a = (i / RAYS) * Math.PI * 2; COS[i] = Math.cos(a); SIN[i] = Math.sin(a); }
+const HOR = new Float32Array(RAYS * K); // per ray, the steepest rise up to each step
+const stamp = new Int32Array(RAYS).fill(-1);
+let frame = 0, cx = 0, cy = 0, cz = 0, live = false;
+
+// The blocks: top triangles [x0, z0, x1, z1, x2, z2, h] (h: the lowest
+// roof edge above the block's ground, game frame, before the relief).
+export function setOccluders(tris) {
+  const t0 = performance.now();
+  if (!tris.length) { H = null; return; }
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const t of tris) for (let k = 0; k < 6; k += 2) { x0 = Math.min(x0, t[k]); x1 = Math.max(x1, t[k]); z0 = Math.min(z0, t[k + 1]); z1 = Math.max(z1, t[k + 1]); }
+  X0 = Math.floor(x0 / CELL) * CELL - CELL; Z0 = Math.floor(z0 / CELL) * CELL - CELL;
+  W = Math.ceil((x1 - X0) / CELL) + 2; D = Math.ceil((z1 - Z0) / CELL) + 2;
+  // Roofs (cell centres inside a triangle).
+  const blk = new Float32Array(W * D);
+  for (const t of tris) {
+    const [ax, az, bx, bz, qx, qz, h] = t;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, qx) - X0) / CELL)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, qx) - X0) / CELL));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz, qz) - Z0) / CELL)), j1 = Math.min(D - 1, Math.floor((Math.max(az, bz, qz) - Z0) / CELL));
+    const area = (bx - ax) * (qz - az) - (qx - ax) * (bz - az);
+    if (Math.abs(area) < 1e-6) continue;
+    for (let j = j0; j <= j1; j++) {
+      const pz = Z0 + (j + 0.5) * CELL;
+      for (let i = i0; i <= i1; i++) {
+        const px = X0 + (i + 0.5) * CELL;
+        const w0 = ((bx - px) * (qz - pz) - (qx - px) * (bz - pz)) / area;
+        const w1 = ((qx - px) * (az - pz) - (ax - px) * (qz - pz)) / area;
+        if (w0 < -1e-9 || w1 < -1e-9 || w0 + w1 > 1 + 1e-9) continue;
+        const k = j * W + i;
+        if (h > blk[k]) blk[k] = h;
+      }
+    }
+  }
+  // Eroded by a cell (every gap shows wider than it is), then set on the
+  // relief (its lowest point in the cell).
+  H = new Float32Array(W * D);
+  const R = new Float32Array((W + 1) * (D + 1));
+  for (let j = 0; j <= D; j++) for (let i = 0; i <= W; i++) R[j * (W + 1) + i] = reliefAt(X0 + i * CELL, Z0 + j * CELL);
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
+    let m = blk[j * W + i];
+    if (m > 0) {
+      for (let b = -1; b <= 1 && m > 0; b++) for (let a = -1; a <= 1; a++) {
+        const ii = i + a, jj = j + b;
+        m = Math.min(m, ii < 0 || jj < 0 || ii >= W || jj >= D ? 0 : blk[jj * W + ii]);
+      }
+    }
+    const r = j * (W + 1) + i, g = Math.min(R[r], R[r + 1], R[r + W + 1], R[r + W + 2]);
+    H[j * W + i] = g + (m > 0 ? Math.max(0, m * SHRINK - 1) : 0);
+  }
+  occlusion.buildMs = Math.round(performance.now() - t0);
+  occlusion.cells = W * D;
+}
+
+// The ray's horizon, worked out the first time a frame asks for it.
+function ray(e) {
+  if (stamp[e] === frame) return e * K;
+  stamp[e] = frame;
+  const dx = COS[e], dz = SIN[e], o = e * K;
+  let m = -Infinity;
+  for (let k = 0; k < K; k++) {
+    const s = STEPS[k];
+    const i = Math.floor((cx + dx * s - X0) / CELL), j = Math.floor((cz + dz * s - Z0) / CELL);
+    if (i >= 0 && j >= 0 && i < W && j < D) {
+      const v = (H[j * W + i] - cy) / s;
+      if (v > m) m = v;
+    }
+    HOR[o + k] = m;
+  }
+  return o;
+}
+
+// Once per frame, before the main view is drawn.
+export function occlusionFrame(camera) {
+  frame++;
+  occlusion.camera = camera;
+  occlusion.tested = occlusion.hidden = 0;
+  live = false;
+  if (!occlusion.on || !H) return;
+  cx = camera.matrixWorld.elements[12]; cy = camera.matrixWorld.elements[13]; cz = camera.matrixWorld.elements[14];
+  const i = Math.floor((cx - X0) / CELL), j = Math.floor((cz - Z0) / CELL);
+  if (i < 0 || j < 0 || i >= W || j >= D) return; // (off the city: a room, the title's sky)
+  // (a camera pushed into a block would see through its walls)
+  if (H[j * W + i] > cy - 0.3) return;
+  live = true;
+}
+
+const TAU = Math.PI * 2, PER = RAYS / TAU;
+
+// Hidden behind the blocks: the box x0..x1, z0..z1 up to `top` (world).
+export function occluded(x0, z0, x1, z1, top) {
+  // Nearest and furthest distances on the ground plan.
+  const nx = Math.max(x0 - cx, 0, cx - x1), nz = Math.max(z0 - cz, 0, cz - z1);
+  const dmin = Math.hypot(nx, nz);
+  if (dmin < NEAR) return false;
+  const fx = Math.max(Math.abs(x0 - cx), Math.abs(x1 - cx)), fz = Math.max(Math.abs(z0 - cz), Math.abs(z1 - cz));
+  const dmax = Math.hypot(fx, fz);
+  const rise = top - cy;
+  const slope = rise > 0 ? rise / dmin : rise / dmax;
+  // The last step clear of the box (and of the cell it falls in).
+  const lim = dmin - CELL * 1.5;
+  let k = -1, lo = 0, hi = K - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (STEPS[m] < lim) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k < 0) return false;
+  // The rays across the box: from the angles of its corners.
+  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = Math.atan2(mz, mx);
+  let spread = 0;
+  for (let c = 0; c < 4; c++) {
+    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
+    let da = Math.atan2(pz, px) - a0;
+    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    spread = Math.max(spread, Math.abs(da));
+  }
+  if (spread > 1.2) return false;
+  const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
+  const need = slope + MARGIN / dmin;
+  for (let e = e0; e <= e1; e++) {
+    const r = ((e % RAYS) + RAYS) % RAYS;
+    if (HOR[ray(r) + k] <= need) return false;
+  }
+  return true;
+}
+
+// An object of the scene: its world bounds (kept while its matrix stays),
+// raised by the relief unless its material stands at its real height.
+const _box = new THREE.Box3(), _s = new THREE.Sphere();
+function bentTop(o, x0, z0, x1, z1, y1) {
+  const m = o.material, flat = Array.isArray(m) ? m[0] && m[0].defines && 'NO_BEND' in m[0].defines : m && m.defines && 'NO_BEND' in m.defines;
+  if (flat) return y1;
+  return y1 + Math.max(reliefAt(x0, z0), reliefAt(x1, z0), reliefAt(x0, z1), reliefAt(x1, z1), reliefAt((x0 + x1) / 2, (z0 + z1) / 2)) + 0.5;
+}
+function objectHidden(o) {
+  if (o.userData.noOcclude) return false;
+  const mw = o.matrixWorld.elements;
+  let c = o._occ;
+  if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) {
+    return occluded(c.x0, c.z0, c.x1, c.z1, c.top);
+  }
+  // Boxes for what has them (cells, instanced meshes), else the sphere.
+  const geo = o.geometry;
+  const bb = o.isInstancedMesh ? (o.boundingBox || (o.computeBoundingBox(), o.boundingBox)) : geo.boundingBox;
+  if (bb && !bb.isEmpty()) _box.copy(bb).applyMatrix4(o.matrixWorld);
+  else {
+    if (o.boundingSphere !== undefined && o.boundingSphere) _s.copy(o.boundingSphere); else { if (!geo.boundingSphere) geo.computeBoundingSphere(); _s.copy(geo.boundingSphere); }
+    _s.applyMatrix4(o.matrixWorld);
+    _box.min.set(_s.center.x - _s.radius, _s.center.y - _s.radius, _s.center.z - _s.radius);
+    _box.max.set(_s.center.x + _s.radius, _s.center.y + _s.radius, _s.center.z + _s.radius);
+  }
+  const b = _box;
+  c = o._occ || (o._occ = { m: new Float64Array(16) });
+  c.m.set(mw);
+  c.v = o.isInstancedMesh ? o.instanceMatrix.version : -1;
+  c.x0 = b.min.x; c.z0 = b.min.z; c.x1 = b.max.x; c.z1 = b.max.z;
+  c.top = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
+  return occluded(c.x0, c.z0, c.x1, c.z1, c.top);
+}
+
+let installed = false;
+export function installOcclusion(renderer) {
+  if (installed) return;
+  installed = true;
+  let active = false;
+  const F = THREE.Frustum.prototype, orig = F.intersectsObject;
+  F.intersectsObject = function (object) {
+    if (!orig.call(this, object)) return false;
+    if (!active || object.isBatchedMesh || object.isSkinnedMesh) return true;
+    occlusion.tested++;
+    if (objectHidden(object)) { occlusion.hidden++; return false; }
+    return true;
+  };
+  const render = renderer.render;
+  renderer.render = function (scene, camera) {
+    const was = active;
+    active = live && camera === occlusion.camera;
+    try { return render.call(this, scene, camera); } finally { active = was; }
+  };
+  const sm = renderer.shadowMap, shadows = sm.render;
+  sm.render = function (...a) {
+    const was = active;
+    active = false;
+    try { return shadows.apply(this, a); } finally { active = was; }
+  };
+}
+
+// For the batches' own per-instance test (batchCull.js): is the main view
+// being drawn, with the horizon worked out?
+export function occlusionLive(camera) { return live && camera === occlusion.camera; }
+
+// (benches: the occluders along a ray from the camera)
+export function occlusionProbe(angle, n = 40) {
+  const out = [];
+  const dx = Math.cos(angle), dz = Math.sin(angle);
+  for (let k = 0; k < Math.min(n, K); k++) {
+    const s = STEPS[k], i = Math.floor((cx + dx * s - X0) / CELL), j = Math.floor((cz + dz * s - Z0) / CELL);
+    out.push([+s.toFixed(1), i >= 0 && j >= 0 && i < W && j < D ? +H[j * W + i].toFixed(1) : null]);
+  }
+  return { live, cx, cy, cz, out };
+}
