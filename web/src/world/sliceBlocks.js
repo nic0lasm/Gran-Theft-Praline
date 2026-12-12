@@ -76,6 +76,16 @@ export const PHOTOS = blocks.length > 0;
 export const BLOCK_WARM = { fn: null };
 // The loader of the photographs (KTX2 workers, meshopt), shared with farMesh.js.
 export const PHOTO_LOADER = { gltf: null };
+export function photoLoader(renderer) {
+  if (PHOTO_LOADER.gltf) return PHOTO_LOADER.gltf;
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  if (renderer) ktx2.detectSupport(renderer);
+  // The photographs are ETC1S: BC1 holds them as well as BC7 does, in half
+  // the GPU memory (three would pick BC7 first).
+  if (ktx2.workerConfig && ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
+  PHOTO_LOADER.gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  return PHOTO_LOADER.gltf;
+}
 
 // Vieux Lyon (its blocks, vieux-NNN): its houses are rendered in ochres and
 // pinks, not dressed stone. The colour photographed just above the ground
@@ -462,13 +472,7 @@ const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3, PRES_R = 110, PRES_DROP = 160;
 // (onPart: the share of the start's blocks in, for the loading bar)
 export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }, onPart = null) {
   if (!blocks.length) return { group: null, meshes: [] };
-  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
-  if (world.renderer) ktx2.detectSupport(world.renderer);
-  // The photographs are ETC1S: BC1 holds them as well as BC7 does, in half
-  // the GPU memory (three would pick BC7 first).
-  if (ktx2.workerConfig && ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
-  const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-  PHOTO_LOADER.gltf = loader;
+  const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'sliceBlocks';
   world.scene.add(group);
