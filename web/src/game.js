@@ -711,7 +711,8 @@ export class Game {
     let dt = (now - this.lastT) / 1000;
     this.lastT = now;
     if (this.perf) this.perf.frame(dt);
-    if (this.state === 'play' && !this.paused) this.gfx.adapt(dt);
+    // (with the main thread's time of the frame before: see Graphics.adapt)
+    if (this.state === 'play' && !this.paused) this.gfx.adapt(dt, this.cpuT || 0);
     dt = Math.min(dt, 0.05);
     const input = this.input;
     input.pollPad();
@@ -759,6 +760,7 @@ export class Game {
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
     input.endFrame();
+    this.cpuT = (performance.now() - now) / 1000;
   }
 
   logError(e) {

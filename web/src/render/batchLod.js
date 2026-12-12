@@ -15,7 +15,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 
 // Errors (metres) of the simplified versions, finest first.
-const ERRORS = [0.01, 0.04];
+const ERRORS = [0.01, 0.04, 0.1, 0.3];
 // Below this many triangles a geometry keeps its single shape.
 const MIN_TRIS = 200;
 // Pixels of error allowed on the screen.
@@ -110,7 +110,7 @@ function request(geo) {
 export function lodRoom(n, ni) {
   const tris = (ni || n) / 3;
   if (tris < MIN_TRIS) return [n, ni];
-  return ni ? [n, Math.ceil(ni * 1.6)] : [Math.ceil(n * 1.6), ni];
+  return ni ? [n, Math.ceil(ni * 1.9)] : [Math.ceil(n * 1.9), ni];
 }
 
 // (simplified index lists of a geometry, by its shape: shared geometries

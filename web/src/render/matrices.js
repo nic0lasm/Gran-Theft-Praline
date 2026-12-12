@@ -19,6 +19,14 @@ import { Object3D } from 'three';
 function updateMatrixWorld(force) {
   // (A sleeping group, see Batcher.sleep: nothing in it moves.)
   if (this.matrixFrozen === true) return;
+  // A group marked freezeHidden (an interior nobody is in: thousands of
+  // objects) is brought up to date once after it is hidden, then left as
+  // it is until it shows again or its parent moves.
+  if (this.freezeHidden === true) {
+    if (this.visible) this._hiddenDone = false;
+    else if (this._hiddenDone === true && !force) return;
+    else { this._hiddenDone = true; force = true; }
+  }
   if (this.matrixAutoUpdate) {
     const p = this.position, q = this.quaternion, s = this.scale;
     let c = this._lastTRS;
