@@ -247,7 +247,7 @@ export class Graphics {
     // matrices are updated once per frame here rather than by every
     // render call (mirrors, main pass).
     this.batcher = new Batcher(scene);
-    this.batcher.enabled = !this.software; // the title screen stays light without a GPU
+    this.batcher.enabled = !this.software || /[?&]warm\b/.test(location.search); // the title screen stays light without a GPU (?warm: as with one)
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
     this.chunker = new Chunker(scene);

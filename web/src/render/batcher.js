@@ -340,6 +340,24 @@ export class Batcher {
     return made;
   }
 
+  // The batches of every kind of mesh under root that could one day be
+  // batched (a material with fewer than AUTO_MIN users today gets a batch
+  // when more come: people, parked cars, what the player drops), one per
+  // compiled program, geometry layout and shadow flags: its program is the
+  // batched one of all of them. Made now, empty, for warmup.js to compile.
+  // Returns the keys made.
+  prepareKinds(root, programOf) {
+    const reps = new Map();
+    root.traverse((o) => {
+      if (o.isBatchedMesh || !this.meshOk(o) || o.matrixWorld.determinant() < 0) return;
+      if (this.batches.has(this.keyOf(o, o.geometry))) return;
+      const pr = programOf(o.material);
+      const k = `${pr || o.material.uuid}|${this.groupOf(o.material) || ''}|${signature(o.geometry)}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}`;
+      if (!reps.has(k)) reps.set(k, o);
+    });
+    return this.prepare({ traverse: (f) => { for (const o of reps.values()) f(o); } }, 1);
+  }
+
   // Those of them still empty, let go (their compiled shaders stay with
   // their materials).
   dropEmpty(keys) {
