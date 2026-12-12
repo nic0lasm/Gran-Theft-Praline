@@ -63,11 +63,52 @@ const SLOW_FRAME = 1 / 55, FAST_FRAME = 1 / 58, LATE_FRAME = 1 / 45, LATE_SHARE 
 // What automatic mode settled on, by GPU, so the next visit starts there
 // instead of climbing down from the top again (each level change rebuilds
 // the post passes and compiles their shaders: a hitch).
-const AUTO_KEY = 'gran-theft-praline-auto-v1';
+const AUTO_KEY = 'gran-theft-praline-auto-v2'; // (v2: the lower pixel budget of 12 Dec; v1's scales were cut from 2.2 Mpx)
 // Pixels drawn per frame (millions) on integrated graphics: past this the
 // pixel ratio of a sharp screen (Retina, 4K laptops) is lowered. A 13" Mac
-// at 1.75× draws 4.3 Mpx a frame; 2.2 Mpx is about 1.25× there.
-const MODEST_MPX = 2.2;
+// at 1.75× draws 4.3 Mpx a frame; 1.5 Mpx is about 1.1× there (2.2 Mpx was
+// still too much for a MacBook Air M4: smooth once lowered by hand). The
+// picture is then brought up to the screen's own pixels by a sharpening
+// pass (SharpenShader), not stretched by the browser.
+const MODEST_MPX = 1.5;
+// The canvas itself (the last pass only): up to 2× the CSS pixels.
+const OUT_MAX = 2;
+
+// Upscaling to the canvas with contrast-adaptive sharpening (after AMD's
+// CAS): the four neighbours one source texel away pull the centre apart
+// where the local contrast leaves room, never past their own range. The
+// input is the finished picture (sRGB, 0-1).
+const SharpenShader = {
+  name: 'SharpenShader',
+  uniforms: { tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0.6 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 texel;
+    uniform float sharp;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb;
+      vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
+      vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+      vec3 mn = min(c, min(min(n, s), min(e, w)));
+      vec3 mx = max(c, max(max(n, s), max(e, w)));
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+      vec3 k = -amp * mix(0.125, 0.2, sharp);
+      gl_FragColor = vec4(clamp((c + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0, 1.0), 1.0);
+    }`,
+};
+class SharpenPass extends ShaderPass {
+  constructor() { super(SharpenShader); }
+  render(renderer, writeBuffer, readBuffer, dt, mask) {
+    this.uniforms.texel.value.set(1 / readBuffer.width, 1 / readBuffer.height);
+    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+  }
+}
 // GPU classes from the renderer string (WEBGL_debug_renderer_info). Chrome
 // on a Mac names the chip ("ANGLE Metal Renderer: Apple M4"), Safari says
 // "Apple GPU". The base M chips are integrated graphics of a laptop's
@@ -303,6 +344,26 @@ export class Graphics {
     try { localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu: this.gpu, level: this.quality, scale: this.scale })); } catch (e) { /* private mode */ }
   }
 
+  // The canvas's pixel ratio: the screen's (up to OUT_MAX) where the post
+  // passes run, the picture brought up to it by the sharpening pass; the
+  // drawing's own otherwise.
+  outRatio(pr) {
+    return this.quality !== 'basse' ? Math.max(pr, Math.min(devicePixelRatio, OUT_MAX)) : pr;
+  }
+
+  // Both ratios applied (the drawing's: the composer's targets).
+  applyRatios() {
+    const r = this.renderer, pr = this.pixelRatio(), out = this.outRatio(pr);
+    this.renderPR = pr;
+    if (out !== r.getPixelRatio()) r.setPixelRatio(out);
+    if (this.composer) this.composer.setPixelRatio(pr);
+    if (this.sharpen) this.sharpen.enabled = out > pr * 1.02;
+  }
+
+  // The drawing's size in pixels (not the canvas's).
+  renderSize(v) { const pr = this.renderPR || this.renderer.getPixelRatio(); return v.set(Math.floor(innerWidth * pr), Math.floor(innerHeight * pr)); }
+
+  // The drawing's pixel ratio.
   pixelRatio() {
     let cap = this.quality === 'basse' ? 1 : 1.75;
     // (integrated graphics: a pixel budget, never under the screen's 1×)
@@ -314,7 +375,8 @@ export class Graphics {
     this.quality = level;
     const r = this.renderer;
     const high = this.quality !== 'basse';
-    r.setPixelRatio(this.pixelRatio());
+    this.renderPR = this.pixelRatio();
+    r.setPixelRatio(this.outRatio(this.renderPR));
     const size = high ? 4096 : 2048;
     const sun = this.sky.sun;
     if (sun.shadow.mapSize.x !== size) {
@@ -327,19 +389,20 @@ export class Graphics {
     sc.updateProjectionMatrix();
     if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.atmos.dispose(); this.blur.dispose(); this.composer = null; this.atmos = null; this.blur = null; }
     if (high) this.buildComposer();
+    this.applyRatios();
   }
 
   buildComposer() {
     const r = this.renderer;
     const w = innerWidth, h = innerHeight;
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
-    const target = new THREE.WebGLRenderTarget(w * r.getPixelRatio(), h * r.getPixelRatio(), { type: THREE.HalfFloatType, samples: 4, depthTexture });
+    const pr = this.renderPR;
+    const target = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4, depthTexture });
     const composer = new EffectComposer(r, target);
     const scenePass = new ScenePass(this.scene, this.camera);
     composer.addPass(scenePass);
     this.ao = null;
     if (this.quality === 'ultra') {
-      const pr = r.getPixelRatio();
       const ao = new CityAOPass(this.scene, this.camera, Math.ceil(w * pr / 2), Math.ceil(h * pr / 2), { depthTexture });
       ao.output = GTAOPass.OUTPUT.Default;
       ao.blendIntensity = 1;
@@ -363,6 +426,9 @@ export class Graphics {
     this.expo.out = this.grade.uniforms.tExpo;
     composer.addPass(this.grade);
     composer.addPass(new OutputPass());
+    // (last: up to the canvas's pixels, when the drawing has fewer)
+    this.sharpen = new SharpenPass();
+    composer.addPass(this.sharpen);
     this.composer = composer;
   }
 
@@ -407,17 +473,14 @@ export class Graphics {
 
   setScale(s) {
     this.scale = Math.min(1, Math.max(MIN_SCALE, Math.round(s * 10) / 10));
-    const pr = this.pixelRatio();
-    this.renderer.setPixelRatio(pr);
-    if (this.composer) this.composer.setPixelRatio(pr);
+    this.applyRatios();
     this.resize();
   }
 
   resize() {
     const r = this.renderer;
     // (the pixel budget depends on the window's size)
-    const pr = this.pixelRatio();
-    if (pr !== r.getPixelRatio()) { r.setPixelRatio(pr); if (this.composer) this.composer.setPixelRatio(pr); }
+    this.applyRatios();
     r.setSize(innerWidth, innerHeight);
     if (this.composer) this.composer.setSize(innerWidth, innerHeight);
   }
@@ -522,7 +585,7 @@ export class Graphics {
   // a point of the plane into the mirror's image).
   mirrorPose(rc, rt, planeY, texMat, div) {
     const r = this.renderer, cam = this.camera;
-    const db = r.getDrawingBufferSize(_v2);
+    const db = this.renderSize(_v2);
     const w = Math.max(64, Math.round(db.x / div)), h = Math.max(64, Math.round(db.y / div));
     if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
     cam.updateMatrixWorld();
@@ -633,7 +696,7 @@ export class Graphics {
     occlusionFrame(this.camera);
     shadowCullFrame(this.camera, this.sky.sun);
     // (far cars and people drawn simplified, under half a pixel of error)
-    if (this.lodOn !== false) { lodFrame(this.camera, this.renderer.getDrawingBufferSize(_v2).y); lodWork(); } else LOD.k = 0;
+    if (this.lodOn !== false) { lodFrame(this.camera, this.renderSize(_v2).y); lodWork(); } else LOD.k = 0;
     this.batcher.sync();
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
