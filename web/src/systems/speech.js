@@ -159,6 +159,7 @@ export const LINES = {
   caught: ['Lâche-moi !', 'C’est bon, c’est bon, prends-le !', 'Aïe ! Ok, ok !'],
   cuffs: ['Les mains sur la tête ! Doucement…', 'Vous êtes en état d’arrestation.', 'À genoux. Voilà, comme ça.', 'C’est fini, mon gars.'],
   copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Je le contourne par la droite !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
+  quietHuh: ['C’était quoi, ça ?', 'Hein ? Vous avez entendu ?', 'Bizarre, ce bruit…', 'Qu’est-ce qui se passe là-bas ?'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],
   film: ['Oh la vache !', 'Je filme, je filme !', 'Ça va finir sur les réseaux…', 'T’as vu ça ?!', 'Mais il est malade !'],

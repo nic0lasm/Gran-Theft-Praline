@@ -273,6 +273,14 @@ export class Audio {
     else if (kind === 'sniper') { this.noiseBurst(0.55, 1500, v * 1.5); this.tone(55, 0.35, v * 0.6, 'sine', 0, -30); this.noiseBurst(1.2, 400, v * 0.35, 0.15); }
     else { this.noiseBurst(0.18, 1800, v); this.tone(110, 0.1, v * 0.4, 'sine', 0, -60); }
   }
+  // Through a suppressor: no crack, a dull cough and the action clacking
+  // (a rifle round still snaps a little).
+  suppressed(kind, distK = 1) {
+    const v = 0.5 * distK;
+    this.noiseBurst(kind === 'sniper' ? 0.12 : 0.07, kind === 'sniper' ? 1100 : 750, v * (kind === 'rifle' || kind === 'sniper' ? 0.42 : 0.3));
+    this.noiseBurst(0.02, 3800, v * 0.12, 0.9, 'highpass');
+    this.tone(kind === 'smg' ? 1500 : 1150, 0.018, v * 0.06, 'square');
+  }
   // A bullet going past the ear: a torn-air hiss that drops in pitch
   // (Doppler) and a supersonic snap, on the side it passed (k: 0..1 near).
   whiz(k = 1, pan = 0) {

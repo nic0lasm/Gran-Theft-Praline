@@ -8,6 +8,7 @@ import { WATER_Y, isWater } from '../world/riverScene.js';
 import { rand, dist } from '../util.js';
 
 // Muzzle climb per shot (radians of view).
+const QUIET_R = 14, QUIET_RUN = 5, QUIET_SEE = 10, QUIET_COP = 14;
 const RECOIL = { pistol: 0.012, smg: 0.006, shotgun: 0.035, rifle: 0.008, sniper: 0.05 };
 const _ric = new THREE.Vector3();
 const _upN = new THREE.Vector3(0, 1, 0);
@@ -38,6 +39,14 @@ export const WEAPONS = {
 };
 WEAPONS.smg.gun = 'smg';
 export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'jerrycan'];
+
+// Guns that take a suppressor (sold at the Arsenal, kept on the gun in
+// its ammo record: saved with it, lost with it).
+export const SUPPRESSIBLE = new Set(['pistol', 'smg', 'rifle', 'sniper']);
+export function gunKind(pl, w) {
+  const k = w.gun || 'pistol';
+  return SUPPRESSIBLE.has(w.id) && pl.ammo[w.id] && pl.ammo[w.id].sup ? k + 'S' : k;
+}
 export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
 export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw && !WEAPONS[id].pour);
@@ -399,7 +408,11 @@ export class WeaponSystem {
     }
     inv.clip--;
     pl.shotT = 0.15;
-    this.lastShotT = g.time;
+    // Suppressed: a dull cough heard a few metres off, no flash; only who
+    // is close or sees it reacts (the gunshot's crime and panic are not raised).
+    const quiet = !!inv.sup && SUPPRESSIBLE.has(w.id);
+    if (quiet) this.quietShotT = g.time;
+    else this.lastShotT = g.time;
     // Aim ray from the camera, then from the muzzle to that point.
     const cam = g.camera;
     const camDir = new THREE.Vector3();
@@ -430,28 +443,63 @@ export class WeaponSystem {
         if (back > -0.2) { dir.x -= blind.nx * (back + 0.2); dir.z -= blind.nz * (back + 0.2); }
       }
       dir.normalize();
-      const hit = this.trace(muzzle, dir, w.range, pl);
-      const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, w.range);
+      const range = quiet ? w.range * 0.85 : w.range;
+      const hit = this.trace(muzzle, dir, range, pl);
+      const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, range);
       g.effects.tracer(muzzle, end);
       this.whizPeds(muzzle, end, hit && hit.target);
       this.applyHit(hit, w.dmg, 'player', dir, PEN[w.id] || 0.5);
     }
     this.coverSkip = skip0;
-    g.effects.muzzle(muzzle);
+    if (quiet) g.effects.muzzle(muzzle, 3);
+    else g.effects.muzzle(muzzle);
     // Kick: the muzzle climbs and wanders a little, the spread blooms with
     // each shot of a burst (both settle back between shots).
-    const kick = RECOIL[w.id] || 0.01;
+    const kick = (RECOIL[w.id] || 0.01) * (quiet ? 0.8 : 1);
     g.cam.kick(kick * (g.combat && g.combat.scoped ? 0.6 : 1), rand.range(-0.35, 0.35) * kick);
     this.bloom = Math.min(2.5, this.bloom + kick * 30);
     if (!pl.vehicle) {
       const rx = -Math.cos(pl.heading), rz = Math.sin(pl.heading);
       g.effects.shell(muzzle.clone().addScaledVector(new THREE.Vector3(Math.sin(pl.heading), 0, Math.cos(pl.heading)), -0.25), rx, rz);
     }
-    g.audio.gunshot(w.sound);
     g.stats.shots++;
-    // Shots are a crime when someone hears them.
-    g.police.crime(1, pl.x, pl.z, 'shot');
+    if (quiet) { g.audio.suppressed(w.sound); this.quietShot(pl); }
+    else {
+      g.audio.gunshot(w.sound);
+      // Shots are a crime when someone hears them.
+      g.police.crime(1, pl.x, pl.z, 'shot');
+    }
     if (inv.clip <= 0 && inv.reserve > 0) this.reload();
+  }
+
+  // Who hears a suppressed shot: the close ones run (or drop), those a few
+  // metres further turn round wondering what that was; a cop who hears or
+  // sees it calls it a shot like any other.
+  quietShot(pl) {
+    const g = this.game, grid = g.grid;
+    let cop = false, said = false;
+    for (const p of g.peds.list) {
+      if (p.dead || p.inVehicle || p.removed || p.rag || p.fly) continue;
+      const dx = p.x - pl.x, dz = p.z - pl.z;
+      if (Math.abs(dx) > QUIET_R || Math.abs(dz) > QUIET_R) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > QUIET_R || !grid.lineOfSight(p.x, p.z, pl.x, pl.z)) continue;
+      if (p.cop) { if (d < QUIET_COP) cop = true; continue; }
+      if (p.persistent || p.brain || p.managed || p.hostage || !CALM.has(p.state)) continue;
+      // (facing him, they see the gun as well as hear it)
+      const facing = (Math.sin(p.heading) * -dx + Math.cos(p.heading) * -dz) / Math.max(d, 0.01) > 0.3;
+      p.releaseActivity();
+      if (p.state === 'sit' && p.seatAX !== undefined) { p.x = p.seatAX; p.z = p.seatAZ; }
+      if (d < QUIET_RUN || (facing && d < QUIET_SEE)) {
+        p.state = d < 4 && rand() < 0.4 ? 'duck' : 'flee';
+        p.threat = { x: pl.x, z: pl.z }; p.timer = p.state === 'duck' ? rand.range(2, 4) : rand.range(6, 10);
+        if (!said && g.speech) said = !!g.speech.say(p, 'panic', { cd: 6, gap: 0.3 });
+      } else {
+        p.state = 'watch'; p.timer = rand.range(1.5, 3); p.faceP = pl; p.speed = 0;
+        if (!said && g.speech && rand() < 0.5) said = !!g.speech.say(p, 'quietHuh', { cd: 8 });
+      }
+    }
+    if (cop) g.police.crime(1, pl.x, pl.z, 'shot');
   }
 
   reload() {

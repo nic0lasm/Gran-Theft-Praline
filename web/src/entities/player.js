@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
-import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
+import { WEAPONS, WEAPON_ORDER, gunKind } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
@@ -165,7 +165,7 @@ export class Player {
       const prev = this.weapon;
       this.giveWeapon(wpn, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : wpn === 'smg' ? 32 : 12);
       this.weapon = wpn;
-      if (prev !== wpn) this.h.setGun(WEAPONS[wpn].gun || 'pistol');
+      if (prev !== wpn) this.h.setGun(gunKind(this, WEAPONS[wpn]));
       p.h.gun.visible = false;
       p.droppedGun = null;
       p.disarmT = p.cop ? rand.range(10, 15) : rand.range(20, 30);
@@ -1277,7 +1277,7 @@ export class Player {
     const canShoot = !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
     if (canShoot && input.aiming()) {
       this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
-      this.h.setGun(w.gun || 'pistol');
+      this.h.setGun(gunKind(this, w));
       g.weapons.playerFire(dt);
     } else {
       this.driveAim = null;
@@ -1686,7 +1686,7 @@ export class Player {
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
     this.h.gun.visible = !w.melee || !!w.gun;
-    this.h.setGun(w.gun || 'pistol');
+    this.h.setGun(gunKind(this, w));
     if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;

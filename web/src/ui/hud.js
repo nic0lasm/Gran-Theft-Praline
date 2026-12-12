@@ -459,8 +459,8 @@ export class Hud {
       el.stars.innerHTML = s;
     }
     const wd = WEAPONS[pl.weapon];
-    setText(el.weapon, wd.name);
     const inv = pl.ammo[pl.weapon];
+    setText(el.weapon, inv && inv.sup ? `${wd.name} · silencieux` : wd.name);
     setText(el.ammo, wd.melee ? '' : !inv ? '' : wd.pour ? `${Math.ceil(inv.clip)} %${g.fuel.pouring ? ' · verse…' : ''}` : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`);
     setStyle(el.health, 'width', `${Math.max(0, pl.health).toFixed(1)}%`);
     setStyle(el.armor, 'width', `${Math.max(0, pl.armor).toFixed(1)}%`);

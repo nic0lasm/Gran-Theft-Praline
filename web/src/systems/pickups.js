@@ -3,9 +3,11 @@
 
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, SUPPRESSIBLE } from './weapons.js';
 import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { makeRng, dist, rand, formatMoney } from '../util.js';
+
+const SUP_PRICE = { pistol: 250, smg: 450, rifle: 600, sniper: 700 };
 
 const PRALINE_COUNT = 20;
 
@@ -332,6 +334,17 @@ export class PickupSystem {
       for (const w of [WEAPONS.pistol, WEAPONS.smg, WEAPONS.shotgun, WEAPONS.rifle, WEAPONS.sniper]) {
         if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, w.clip * 2)) });
         else items.push({ label: `Munitions : ${w.name} (+${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => { pl.ammo[w.id].reserve += w.ammoPack; }) });
+      }
+      // (a suppressor for each gun he has that takes one)
+      for (const id of SUPPRESSIBLE) {
+        const a = pl.ammo[id];
+        if (!pl.hasWeapon(id) || !a || a.sup) continue;
+        const price = SUP_PRICE[id];
+        const fit = buy(price, () => {
+          a.sup = true; g.stats.suppressors = (g.stats.suppressors || 0) + 1;
+          if (!this.supToast) { this.supToast = true; hud.toast('Silencieux vissé : un tir étouffé, entendu de près seulement. Un flic qui l’entend réagit quand même.'); }
+        });
+        items.push({ label: `Silencieux : ${WEAPONS[id].name}`, price, action: () => (a.sup ? (hud.toast('Ce silencieux est déjà vissé.'), false) : fit()) });
       }
       for (const w of [WEAPONS.bat, WEAPONS.knife, WEAPONS.baton]) {
         if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, 0)) });
