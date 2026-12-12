@@ -28,6 +28,7 @@ import { Bed, Track } from './stream.js';
 import { STATIONS, onAir, musicUrl } from '../systems/radio.js';
 import { reliefAt } from '../world/relief.js';
 import { inSquare } from '../world/zone.js';
+import { arand } from './arand.js';
 
 const BEDS = import.meta.glob('../../../assets/audio/beds/*.ogg', { query: '?url', import: 'default', eager: true });
 const bedUrl = (n) => BEDS[`../../../assets/audio/beds/${n}.ogg`];
@@ -183,9 +184,9 @@ export class Soundscape {
         } else p._fleeHeard = false;
       }
     }
-    if (newFlee && this.screamT <= 0 && !g.interior && Math.random() < 0.5) {
-      this.screamT = 0.8 + Math.random() * 1.6;
-      a.vocal(Math.random() < 0.7 ? 'scream' : 'oh', newFlee.outfit && newFlee.outfit.female, newFlee.x, newFlee.z, 0.85, newFlee);
+    if (newFlee && this.screamT <= 0 && !g.interior && arand() < 0.5) {
+      this.screamT = 0.8 + arand() * 1.6;
+      a.vocal(arand() < 0.7 ? 'scream' : 'oh', newFlee.outfit && newFlee.outfit.female, newFlee.x, newFlee.z, 0.85, newFlee);
     }
     e.crowd = clamp(cr / 6, 0, 1);
     e.flee = flee;
@@ -390,7 +391,7 @@ export class Soundscape {
   critters(dt, night, h) {
     const g = this.game, a = this.audio;
     if ((this.cooT -= dt) <= 0) {
-      this.cooT = 1.5 + Math.random() * 4;
+      this.cooT = 1.5 + arand() * 4;
       const fl = g.pigeons && g.pigeons.flocks;
       if (fl && night < 0.7) {
         let best = null, bd = 400;
@@ -399,13 +400,13 @@ export class Soundscape {
           const b = f.birds[0], d = (b.x - a.lx) ** 2 + (b.z - a.lz) ** 2;
           if (d < bd) { bd = d; best = b; }
         }
-        if (best) a.play('pigeon', { x: best.x + (Math.random() - 0.5) * 3, z: best.z + (Math.random() - 0.5) * 3, vol: 0.4, ref: 2, max: 30, vary: 0.08, bus: 'amb' });
+        if (best) a.play('pigeon', { x: best.x + (arand() - 0.5) * 3, z: best.z + (arand() - 0.5) * 3, vol: 0.4, ref: 2, max: 30, vary: 0.08, bus: 'amb' });
       }
     }
     if ((this.dogT -= dt) <= 0) {
-      this.dogT = 12 + Math.random() * 30;
+      this.dogT = 12 + arand() * 30;
       if (night > 0.6 || h < 7) {
-        const ang = Math.random() * Math.PI * 2, r = 120 + Math.random() * 200;
+        const ang = arand() * Math.PI * 2, r = 120 + arand() * 200;
         a.play('dog-far', { x: a.lx + Math.cos(ang) * r, z: a.lz + Math.sin(ang) * r, vol: 1.6, ref: 30, max: 500, bus: 'amb', rev: 2 });
       }
     }
@@ -417,7 +418,7 @@ export class Soundscape {
     this.panicT -= dt;
     if (e.flee >= 4 && e.flee > this.lastFlee + 2 && this.panicT <= 0) {
       this.panicT = 12;
-      const ang = Math.random() * Math.PI * 2;
+      const ang = arand() * Math.PI * 2;
       a.play('panic', { x: a.lx + Math.cos(ang) * 10, z: a.lz + Math.sin(ang) * 10, vol: clamp(e.flee / 10, 0.3, 0.8), ref: 8, max: 80 });
     }
     this.lastFlee = e.flee;
@@ -436,7 +437,7 @@ export class Soundscape {
     const run = speed > 3.2;
     const surf = floor || this.surface(x, z);
     const wet = (this.game.weather && this.game.weather.wet) || 0;
-    const grp = surf === 'stone' && wet > 0.5 && Math.random() < 0.35 ? 'step-wet' : `step-${surf}`;
+    const grp = surf === 'stone' && wet > 0.5 && arand() < 0.35 ? 'step-wet' : `step-${surf}`;
     a.play(a.bank.has(grp) ? grp : 'step-stone', {
       vol: (run ? 0.42 : 0.26) * (surf === 'grass' ? 0.8 : 1), bus: 'own', rate: run ? 1.05 : 0.95, vary: 0.07, rev: 0,
     });

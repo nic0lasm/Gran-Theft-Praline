@@ -6,6 +6,7 @@
 import MUSIC from './music.json';
 import { Track } from './stream.js';
 import { musicUrl } from '../systems/radio.js';
+import { arand } from './arand.js';
 
 const T = Object.fromEntries(MUSIC.score.tracks.map((t) => [t.title, t]));
 const TITLE = 'Deadly Roulette';
@@ -17,7 +18,7 @@ export class Score {
     this.game = game;
     this.mode = null; // 'title' | 'chase' | 'tension' | null
     this.calmT = 0;
-    this.chaseI = Math.floor(Math.random() * CHASE.length);
+    this.chaseI = Math.floor(arand() * CHASE.length);
     this.tensionI = 0;
   }
 
@@ -40,7 +41,7 @@ export class Score {
     if (!url) return;
     this.track.vol = mode === 'tension' ? 0.45 : mode === 'title' ? 0.85 : 0.75;
     // (a chase drops in a little way into its track, where it already runs)
-    const offset = mode === 'chase' ? 6 + Math.random() * 20 : 0;
+    const offset = mode === 'chase' ? 6 + arand() * 20 : 0;
     this.track.play(url, offset, mode === 'chase' ? 1.5 : 2.5, () => { const m = this.mode; this.mode = null; this.start(m); });
   }
 

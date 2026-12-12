@@ -11,6 +11,7 @@ import { rageBrain } from './roadRage.js';
 import { WEAPONS } from './weapons.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
+import { arand } from '../audio/arand.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
@@ -216,7 +217,7 @@ export class Ped {
   }
 
   die(from) {
-    if (!this.dead && !this.inVehicle && !this.game.interior && rand() < 0.7) this.game.audio.vocal(rand() < 0.45 ? 'scream' : 'hurt', this.outfit && this.outfit.female, this.x, this.z, 1, this);
+    if (!this.dead && !this.inVehicle && !this.game.interior && arand() < 0.7) this.game.audio.vocal(arand() < 0.45 ? 'scream' : 'hurt', this.outfit && this.outfit.female, this.x, this.z, 1, this);
     this.killer = from;
     this.dead = true;
     this.wounded = false;

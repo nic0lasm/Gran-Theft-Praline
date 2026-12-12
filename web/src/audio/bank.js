@@ -13,6 +13,7 @@
 // sound.
 
 import SPRITE from './sprite.json';
+import { arand } from './arand.js';
 
 const URL_ = new URL('../../../assets/audio/sprite/sfx.ogg', import.meta.url).href;
 const RATE = 32000;
@@ -63,7 +64,7 @@ export class Bank {
     if (ok.length === 1) return ok[0].buf;
     const last = this.last.get(group);
     let v;
-    do v = ok[Math.floor(Math.random() * ok.length)]; while (v.buf === last);
+    do v = ok[Math.floor(arand() * ok.length)]; while (v.buf === last);
     this.last.set(group, v.buf);
     return v.buf;
   }
