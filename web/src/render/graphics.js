@@ -508,6 +508,7 @@ export class Graphics {
   // fraction of the resolution (mipmaps blur the wet street).
   renderMirror(rt, planeY, texMat, div, hidden) {
     this.mirrorPose(this.reflCam, rt, planeY, texMat, div);
+    occlusion.mirrors.add(this.reflCam);
     this.mirrorDraw(this.reflCam, rt, hidden, -1);
   }
 
@@ -598,6 +599,7 @@ export class Graphics {
     const b = w.back, f = 1 - b, rt = w.rt[b];
     if (w.slice === 0) {
       this.mirrorPose(w.cam, rt, WATER_Y + 0.02, w.mat[b], this.quality === 'ultra' ? 2 : 2.6);
+      occlusion.mirrors.add(w.cam);
       const cp = w.pos[b].setFromMatrixPosition(this.camera.matrixWorld);
       const dir = w.dir[b].set(0, 0, -1).transformDirection(this.camera.matrixWorld);
       const whole = !w.ready || this.waterWhole || cp.distanceToSquared(w.pos[f]) > 0.36 || dir.dot(w.dir[f]) < 0.9975;

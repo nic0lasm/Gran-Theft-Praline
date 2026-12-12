@@ -38,6 +38,10 @@ export function shadowCullFrame(camera, sun) {
   live = true;
 }
 
+// (the same with the sphere in S: x, y, z, r; see occlusion.js Q)
+export const S = new Float64Array(4);
+export function shadowOutS() { return shadowOut(S[0], S[1], S[2], S[3]); }
+
 // The capsule from (x, y, z) radius r down the light: out of the view?
 export function shadowOut(x, y, z, r) {
   // (down to y 0 under the relief's lowest: the ground the shadow may reach)
@@ -59,6 +63,24 @@ function bent(m) {
 // For the batches (batchCull.js): is the sun's map being drawn now?
 export function shadowCullLive() { return active; }
 
+// An object's sphere in the world, the relief under it added and grown by
+// its rise across it (kept while the object's matrix stays).
+function casterOut(o) {
+  const mw = o.matrixWorld.elements, v = o.isInstancedMesh ? o.instanceMatrix.version : -1;
+  let c = o._sc;
+  if (!c || c.v !== v || c.m[0] !== mw[0] || c.m[12] !== mw[12] || c.m[13] !== mw[13] || c.m[14] !== mw[14] || c.m[2] !== mw[2] || c.m[10] !== mw[10]) {
+    const geo = o.geometry;
+    if (o.boundingSphere !== undefined) { if (!o.boundingSphere) o.computeBoundingSphere(); _s.copy(o.boundingSphere); } else { if (!geo.boundingSphere) geo.computeBoundingSphere(); _s.copy(geo.boundingSphere); }
+    _s.applyMatrix4(o.matrixWorld);
+    const p = _s.center;
+    c = o._sc || (o._sc = { m: new Float64Array(16), s: new Float64Array(4), v: 0 });
+    c.m.set(mw); c.v = v;
+    c.s[0] = p.x; c.s[1] = bent(o.material) ? p.y + reliefAt(p.x, p.z) : p.y; c.s[2] = p.z; c.s[3] = _s.radius * 1.2 + 1;
+  }
+  S.set(c.s);
+  return shadowOutS();
+}
+
 let installed = false;
 export function installShadowCull(renderer) {
   if (installed) return;
@@ -67,14 +89,8 @@ export function installShadowCull(renderer) {
   F.intersectsObject = function (object) {
     if (!orig.call(this, object)) return false;
     if (!active || object.isBatchedMesh || object.isSkinnedMesh || object.userData.noOcclude) return true;
-    const geo = object.geometry;
-    if (object.boundingSphere !== undefined) { if (!object.boundingSphere) object.computeBoundingSphere(); _s.copy(object.boundingSphere); } else { if (!geo.boundingSphere) geo.computeBoundingSphere(); _s.copy(geo.boundingSphere); }
-    _s.applyMatrix4(object.matrixWorld);
-    const c = _s.center;
-    const y = bent(object.material) ? c.y + reliefAt(c.x, c.z) : c.y;
     shadowCull.tested++;
-    // (the sphere grown by the relief's rise across it)
-    if (shadowOut(c.x, y, c.z, _s.radius * 1.2 + 1)) { shadowCull.hidden++; return false; }
+    if (casterOut(object)) { shadowCull.hidden++; return false; }
     return true;
   };
   const sm = renderer.shadowMap, render = sm.render;
