@@ -45,6 +45,62 @@ const FAR_AT = 70, NEAR_AT = 62; // metres to a cell's bounds (hysteresis)
 // only a shorter draw range over the same buffers.
 let SMALL = 0.3, LOD_AT = 85, LOD_NEAR = 76;
 export const chunkLod = { on: true };
+// Small things far off: an instanced cell of things under CULL_SIZE m
+// (largest side of the geometry times the largest instance scale: bins,
+// bollards, terrace tables and chairs, planters) is not drawn in the main
+// view beyond CULL_K times that size (userData.cullAt, tested in
+// occlusion.js; 1 m: 200 m, where it covers five pixels of a 1080p
+// screen). Not what glows (lamps, signs: their lights carry far at
+// night), nor a source with userData.noCull. A plain source may give its
+// cells a distance of its own (userData.cullAt).
+const CULL_SIZE = 5, CULL_K = 200, CULL_MIN = 60;
+export const chunkCull = { on: true };
+function glows(mat) {
+  for (const m of Array.isArray(mat) ? mat : [mat]) {
+    if (!m) continue;
+    if (m.emissiveMap || (m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0) || m.blending === THREE.AdditiveBlending || m.userData.nightK !== undefined) return true;
+  }
+  return false;
+}
+// The same for a small mesh on its own (a car's glass, a kiosk, a sign on a
+// pole far across the river): tagged once, at the scan, never under
+// CULL_LONE m; not what hangs on a skeleton (a passer-by's bag), nor what
+// glows.
+const CULL_LONE = 150;
+function tagSmall(o) {
+  if (o._chTag) return;
+  o._chTag = true;
+  if (!chunkCull.on || !o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.chunk || o.userData.cullAt !== undefined || o.userData.noCull || o.frustumCulled === false) return;
+  for (let q = o.parent; q; q = q.parent) if (q.isBone || q.isSkinnedMesh) return;
+  const g = o.geometry;
+  if (!g || !g.attributes.position) return;
+  if (!g.boundingBox) {
+    if (!g.attributes.position.array.length) return; // (arrays let go)
+    g.computeBoundingBox();
+  }
+  const bb = g.boundingBox;
+  if (bb.isEmpty()) return;
+  const side = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) * o.matrixWorld.getMaxScaleOnAxis();
+  if (!(side > 0) || side >= CULL_SIZE || glows(o.material)) return;
+  o.userData.cullAt = Math.max(CULL_LONE, CULL_K * side);
+}
+function cullAtOf(src, a, list) {
+  if (!chunkCull.on || src.userData.noCull) return 0;
+  if (src.userData.cullAt) return src.userData.cullAt;
+  if (!src.isInstancedMesh || glows(src.material)) return 0;
+  const g = src.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const bb = g.boundingBox;
+  const side = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
+  let sc = 0;
+  for (const i of list) {
+    const o = i * 16;
+    sc = Math.max(sc, a[o] * a[o] + a[o + 1] * a[o + 1] + a[o + 2] * a[o + 2], a[o + 4] * a[o + 4] + a[o + 5] * a[o + 5] + a[o + 6] * a[o + 6], a[o + 8] * a[o + 8] + a[o + 9] * a[o + 9] + a[o + 10] * a[o + 10]);
+  }
+  const size = side * Math.sqrt(sc);
+  if (!(size > 0) || size >= CULL_SIZE) return 0;
+  return Math.max(CULL_MIN, CULL_K * size);
+}
 
 const _box = new THREE.Box3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _s = new THREE.Sphere(), _cam = new THREE.Vector3();
 
@@ -282,6 +338,8 @@ export class Chunker {
     this.entries = new Map(); // source -> entry
     this.lod = chunkLod; // (tests and benches switch the far LOD off)
     this.frame = 0;
+    this.scanAt = 0;
+    this.visit = (o) => this.visitOne(o);
     this.onDispose = (ev) => {
       for (const [o, e] of this.entries) if (e.geo === ev.target) { e.frozen = false; this.drop(o, e, false); }
     };
@@ -310,6 +368,8 @@ export class Chunker {
       m.matrixAutoUpdate = false;
       m.layers.mask = mask;
       m.raycast = () => {}; // (the source answers rays)
+      const at = cullAtOf(o, o.isInstancedMesh ? o.instanceMatrix.array : null, m.userData.srcIdx);
+      if (at) m.userData.cullAt = at;
       this.copyFlags(o, m);
       o.add(m);
       m.updateMatrixWorld(true);
@@ -371,17 +431,36 @@ export class Chunker {
     if (keepOut) o.userData.noChunk = true;
   }
 
-  scan() {
-    this.scene.traverse((o) => {
-      if (!this.entries.has(o) && eligible(o)) this.track(o);
-    });
+  // (a mesh found not eligible is looked at again only once its geometry,
+  // instances or layers change: the scan walks some 35,000 objects every
+  // second and a half, 14 ms at once when each was weighed again)
+  scan() { this.scene.traverse(this.visit); }
+
+  // A slice of the scene each frame (its top-level children in turn: all
+  // of them every SCAN_EVERY frames), instead of the whole at once.
+  scanSome() {
+    const ch = this.scene.children;
+    const per = Math.ceil(ch.length / SCAN_EVERY);
+    for (let k = 0; k < per && ch.length; k++) {
+      if (this.scanAt >= ch.length) this.scanAt = 0;
+      ch[this.scanAt++].traverse(this.visit);
+    }
+  }
+
+  visitOne(o) {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    const key = (g && g.attributes.position ? g.attributes.position.version : -1) + (o.isInstancedMesh ? o.instanceMatrix.version * 7 + o.count * 131 : 0) + o.layers.mask * 3 + (o.userData.noChunk ? 1e9 : 0);
+    if (o._chGeo === g && o._chKey === key) return;
+    if (!this.entries.has(o) && eligible(o)) this.track(o);
+    else { tagSmall(o); o._chGeo = g; o._chKey = key; }
   }
 
   // Once per frame, after the scene's matrices were updated.
   sync(camera) {
     if (!this.enabled) return;
     if (camera) _cam.setFromMatrixPosition(camera.matrixWorld);
-    if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    if (this.frame++ === 0) this.scan(); else this.scanSome();
     const now = this.frame;
     for (const [o, e] of this.entries) {
       if (o.geometry !== e.geo) { e.frozen = false; this.drop(o, e, false); continue; }

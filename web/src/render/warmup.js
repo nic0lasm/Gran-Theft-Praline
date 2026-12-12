@@ -67,6 +67,7 @@ function depthOf(o, m) {
   return d;
 }
 const TEX_BUDGET = 24e6; // bytes sent per slice (a slice per frame or so)
+const UP_BUDGET = 12e6; // the same while playing
 
 function texturesOf(scene) {
   const out = new Set();
@@ -135,13 +136,23 @@ export class Warmup {
   async ready(root) {
     root.updateMatrixWorld(true);
     await Promise.all([this.compile(root), this.compileShadows(root)]);
-    this.upload(root);
+    await this.upload(root);
   }
 
-  // The textures of an object not yet uploaded, sent now.
+  // The textures of an object not yet uploaded, sent now: a few megabytes a
+  // frame, in turn with every other object being made ready (an avatar has
+  // two dozen 1024 px textures; several often come in on the same frame).
   upload(root) {
-    const r = this.game.renderer, props = r.properties;
-    for (const t of texturesOf(root)) if (t.image && props.get(t).__version !== t.version) { try { r.initTexture(t); } catch (e) { /* at its first draw */ } }
+    const go = async () => {
+      const r = this.game.renderer, props = r.properties;
+      for (const t of texturesOf(root)) {
+        if (!t.image || props.get(t).__version === t.version) continue;
+        try { r.initTexture(t); } catch (e) { /* at its first draw */ }
+        this.upSent = (this.upSent || 0) + bytesOf(t);
+        if (this.upSent > UP_BUDGET) { this.upSent = 0; await pause(16); }
+      }
+    };
+    return (this.upQueue = (this.upQueue || Promise.resolve()).then(go, go));
   }
 
   async run() {
