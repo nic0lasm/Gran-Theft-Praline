@@ -219,9 +219,9 @@ export class Effects {
     this.add(line, 0.07, (it, k) => { mat.opacity = k * 0.9; });
   }
 
-  muzzle(pos) {
+  muzzle(pos, intensity = 30) {
     this.flash.position.copy(pos);
-    this.flash.intensity = 30;
+    this.flash.intensity = intensity;
     this.flashT = 0.05;
   }
 

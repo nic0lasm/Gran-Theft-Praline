@@ -2178,13 +2178,13 @@ export class PedSystem {
     return seen;
   }
 
-  witness(severity, x, z, brawl = false) {
+  witness(severity, x, z, brawl = false, range = 40) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
       if (p.dead || p.cop || p.inVehicle) continue;
       const d = dist(p.x, p.z, x, z);
-      if (d > 40) continue;
+      if (d > range) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
       // Everyone nearby panics (a fistfight draws them in instead: spectate).
       if (CALM.has(p.state) && !brawl) {
