@@ -1767,8 +1767,37 @@ export class CameraRig {
     this.shake = 0;
     this.fov = 62;
     this.pos = new THREE.Vector3();
+    // Which shoulder the view looks over (1 right, −1 left), chosen with
+    // the middle button or Z/W; sideK eases between the two, and a wall
+    // right against the chosen shoulder while aiming swaps it for a moment.
+    this.shoulder = 1; this.sideK = 1; this.wallSwap = false; this.wallT = 0;
   }
 
+
+  // The shoulder the view looks over: swapped by hand, and on foot while
+  // aiming swapped for the time a wall stands right against it (checked
+  // every 0.15 s along the grid).
+  shoulderSide(dt, target, rx, rz, side) {
+    const g = this.game, pl = g.player, input = g.input;
+    const ph = g.phone && g.phone.camera;
+    if (!ph && !pl.dead && ((input.clicked & 2) || input.hit('KeyZ'))) {
+      this.shoulder = -this.shoulder; this.wallSwap = false;
+      if (!this.shoulderTold) { this.shoulderTold = true; g.hud.toast('Épaule changée (clic molette ou W)'); }
+    }
+    const aiming = input.aiming() && !pl.vehicle && pl.weapon !== 'fists' && !ph;
+    if ((this.wallT -= dt) <= 0) {
+      this.wallT = 0.15;
+      if (aiming && Math.abs(side) > 0.3) {
+        const s = this.shoulder;
+        const near = g.grid.rayDistance(target.x, target.z, -rx * s, -rz * s, 1.2, 0.15, (t) => t === T.BUILD);
+        const far = near < 0.9 ? g.grid.rayDistance(target.x, target.z, rx * s, rz * s, 1.2, 0.15, (t) => t === T.BUILD) : 0;
+        this.wallSwap = near < 0.9 && far > 1.1;
+      } else this.wallSwap = false;
+    }
+    const want = this.wallSwap ? -this.shoulder : this.shoulder;
+    this.sideK += (want - this.sideK) * Math.min(1, dt * 7);
+    return this.sideK;
+  }
 
   // A shot's kick: the view climbs (pitch down is up here) and wanders.
   // Gamepad aiming (left trigger): the sights settle on the nearest person
@@ -1803,7 +1832,7 @@ export class CameraRig {
     if (!t) return;
     // Aim at the chest: the camera looks along -(sin yaw, cos yaw).
     // (from the shoulder the camera looks over)
-    const ox = pl.x + Math.cos(this.yaw) * 0.75, oz = pl.z - Math.sin(this.yaw) * 0.75;
+    const ox = pl.x + Math.cos(this.yaw) * 0.75 * this.sideK, oz = pl.z - Math.sin(this.yaw) * 0.75 * this.sideK;
     const dx = t.x - ox, dz = t.z - oz, d = Math.hypot(dx, dz) || 1;
     this.yaw = dampAngle(this.yaw, Math.atan2(-dx, -dz), 14, dt);
     this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
@@ -1972,8 +2001,9 @@ export class CameraRig {
     this.fov = lerp(this.fov, fov, Math.min(1, dt * 5));
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dirX = Math.sin(this.yaw) * cp, dirZ = Math.cos(this.yaw) * cp;
-    // Shoulder offset (to the right of the view direction).
+    // Shoulder offset (to the right of the view direction, or the left).
     const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);
+    side *= this.shoulderSide(dt, target, rx, rz, side);
     const ox = target.x - rx * side, oz = target.z - rz * side;
     // Pull in when a facade is between the player and the camera.
     let dd = this.dist;

@@ -1,0 +1,19 @@
+{
+  "name": "gtp-farmesh",
+  "private": true,
+  "type": "module",
+  "description": "Cuts the Métropole de Lyon 2023 photomesh into the web game's far city (build.mjs, cover.mjs, merge.mjs)",
+  "scripts": {
+    "build": "node build.mjs",
+    "cover": "node cover.mjs",
+    "merge": "node merge.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "1.3.0",
+    "proj4": "2.15.0",
+    "sharp": "0.35.6"
+  }
+}
