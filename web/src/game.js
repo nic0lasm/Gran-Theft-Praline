@@ -29,6 +29,7 @@ import { Couples } from './systems/couples.js';
 import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
+import { MyCar } from './systems/myCar.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
@@ -208,6 +209,7 @@ export class Game {
     this.prams = new Prams(this);
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
+    this.myCar = new MyCar(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
@@ -300,6 +302,7 @@ export class Game {
       this.save.pralines = data.pralines || [];
       this.save.outfits = data.outfits || [];
       this.save.boatRace = data.boatRace || null;
+      this.myCar.load(data.myCar);
       this.stash = data.stash || 0;
       this.stock.count = data.stock || 0;
       this.confiscated = data.confiscated || {};
@@ -337,7 +340,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -867,6 +870,7 @@ export class Game {
     this.hud.update(dt);
     this.phone.update(dt);
     this.viral.update(dt);
+    this.myCar.update(dt);
     if (!this.interior) this.restVehicles();
     void MISSIONS;
   }
