@@ -6,10 +6,13 @@ import './render/shadowDepth.js';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
 import { LoadProgress } from './ui/loadProgress.js';
+import { preload as preloadSounds } from './audio/bank.js';
 
 installMatrixUpdate();
 
 const progress = new LoadProgress();
+// (the short sounds fetched and decoded while the city loads)
+preloadSounds();
 const game = new Game(document.getElementById('app'));
 window.__gtp = game; // handy for debugging from the console
 game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)

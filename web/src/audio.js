@@ -148,10 +148,9 @@ export class Audio {
     for (const b of this.sqBands) wobK.connect(b.frequency);
     wob.start();
     sq.start();
-    // Recorded sounds: loaded in the background, weapons and steps first.
+    // Recorded sounds: the sprite decoded while the city loaded (preload).
     this.bank = new Bank(c);
-    const load = () => this.bank.loadAll(['step', 'gun', 'hit', 'punch', 'door', 'glass', 'crash', 'blast']).then(() => { this.bankReady = true; });
-    if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 1500 }); else setTimeout(load, 300);
+    this.bank.load().then(() => { this.bankReady = true; });
     if (this.onStart) this.onStart(c);
   }
 
