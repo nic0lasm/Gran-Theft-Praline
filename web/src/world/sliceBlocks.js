@@ -73,6 +73,8 @@ export const bakedBlock = (name) => blockOf.get(name) || 0;
 export const PHOTOS = blocks.length > 0;
 // Set by render/warmup.js: makes a block's shaders before it shows.
 export const BLOCK_WARM = { fn: null };
+// The loader of the photographs (KTX2 workers, meshopt), shared with farMesh.js.
+export const PHOTO_LOADER = { gltf: null };
 
 // Vieux Lyon (its blocks, vieux-NNN): its houses are rendered in ochres and
 // pinks, not dressed stone. The colour photographed just above the ground
@@ -465,6 +467,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   // the GPU memory (three would pick BC7 first).
   if (ktx2.workerConfig && ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
   const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  PHOTO_LOADER.gltf = loader;
   const group = new THREE.Group();
   group.name = 'sliceBlocks';
   world.scene.add(group);
