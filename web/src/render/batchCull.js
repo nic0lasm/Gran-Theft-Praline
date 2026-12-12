@@ -14,8 +14,8 @@
 
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
-import { occlusionLive, occluded } from './occlusion.js';
-import { shadowCullLive, shadowOut } from './shadowCull.js';
+import { occlusionLive, occludedQ, Q } from './occlusion.js';
+import { shadowCullLive, shadowOutS, S } from './shadowCull.js';
 import { reliefAt } from '../world/relief.js';
 
 const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
@@ -106,6 +106,14 @@ export function fastCulling(mesh) {
   };
 
   let sent = new Uint32Array(0), sentN = -1, sentTex = null, changed = true;
+  // (in the sun's map: its shadow falls out of view; in the main view:
+  // behind the blocks. The numbers go through Q and S, not as arguments.)
+  const hidden = (sh, i, o) => {
+    const r = spheres[o + 3];
+    if (sh) { S[0] = spheres[o]; S[1] = tops[i] - r; S[2] = spheres[o + 2]; S[3] = r * 1.2 + 1; return shadowOutS(); }
+    Q[0] = spheres[o] - r; Q[1] = spheres[o + 2] - r; Q[2] = spheres[o] + r; Q[3] = spheres[o + 2] + r; Q[4] = tops[i];
+    return occludedQ();
+  };
   mesh._updateDrawParameters = function (camera, geometry, material, drawFormat = 'multiDraw') {
     if (camera.isArrayCamera || drawFormat !== 'multiDraw' || material.wireframe) return proto._updateDrawParameters.call(this, camera, geometry, material, drawFormat);
     if (!this._visibilityChanged && !this.perObjectFrustumCulled && !this.sortObjects) return;
@@ -128,7 +136,7 @@ export function fastCulling(mesh) {
     const occ = !small && occlusionLive(camera) && this.matrixWorld.equals(_identity);
     // (in the sun's map: those whose shadow falls out of view, shadowCull.js)
     const sh = !small && !occ && shadowCullLive() && this.matrixWorld.equals(_identity);
-    const hidden = (i, o) => sh ? shadowOut(spheres[o], tops[i] - spheres[o + 3], spheres[o + 2], spheres[o + 3] * 1.2 + 1) : occ && occluded(spheres[o] - spheres[o + 3], spheres[o + 2] - spheres[o + 3], spheres[o] + spheres[o + 3], spheres[o + 2] + spheres[o + 3], tops[i]);
+    const test = sh || occ;
     if (sortObjects) {
       _matrix.copy(this.matrixWorld).invert();
       _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
@@ -141,7 +149,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !inside(o)) continue;
-        if (hidden(i, o)) continue;
+        if (test && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
         zs[used] = _temp.sub(_cameraPosition).dot(_forward);
@@ -164,7 +172,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !inside(o)) continue;
-        if (hidden(i, o)) continue;
+        if (test && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
         multiDrawStarts[multiDrawCount] = _range.start * bytesPerElement;

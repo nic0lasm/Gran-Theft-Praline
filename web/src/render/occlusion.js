@@ -130,13 +130,19 @@ export function occlusionFrame(camera) {
 const TAU = Math.PI * 2, PER = RAYS / TAU;
 
 // Hidden behind the blocks: the box x0..x1, z0..z1 up to `top` (world).
+// (the same with the box in Q: x0, z0, x1, z1, top. Called thousands of
+// times a frame, with numbers passed in a typed array rather than as
+// arguments, which the engine would box one by one)
+export const Q = new Float64Array(5);
+export function occludedQ() { return occluded(Q[0], Q[1], Q[2], Q[3], Q[4]); }
+
 export function occluded(x0, z0, x1, z1, top) {
   // Nearest and furthest distances on the ground plan.
   const nx = Math.max(x0 - cx, 0, cx - x1), nz = Math.max(z0 - cz, 0, cz - z1);
-  const dmin = Math.hypot(nx, nz);
+  const dmin = Math.sqrt(nx * nx + nz * nz);
   if (dmin < NEAR) return false;
   const fx = Math.max(Math.abs(x0 - cx), Math.abs(x1 - cx)), fz = Math.max(Math.abs(z0 - cz), Math.abs(z1 - cz));
-  const dmax = Math.hypot(fx, fz);
+  const dmax = Math.sqrt(fx * fx + fz * fz);
   const rise = top - cy;
   const slope = rise > 0 ? rise / dmin : rise / dmax;
   // The last step clear of the box (and of the cell it falls in).
@@ -177,7 +183,8 @@ function objectHidden(o) {
   const mw = o.matrixWorld.elements;
   let c = o._occ;
   if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) {
-    return occluded(c.x0, c.z0, c.x1, c.z1, c.top);
+    Q.set(c.b);
+    return occludedQ();
   }
   // Boxes for what has them (cells, instanced meshes), else the sphere.
   const geo = o.geometry;
@@ -190,12 +197,14 @@ function objectHidden(o) {
     _box.max.set(_s.center.x + _s.radius, _s.center.y + _s.radius, _s.center.z + _s.radius);
   }
   const b = _box;
-  c = o._occ || (o._occ = { m: new Float64Array(16) });
+  c = o._occ || (o._occ = { m: new Float64Array(16), b: new Float64Array(5), v: 0 });
   c.m.set(mw);
   c.v = o.isInstancedMesh ? o.instanceMatrix.version : -1;
-  c.x0 = b.min.x; c.z0 = b.min.z; c.x1 = b.max.x; c.z1 = b.max.z;
-  c.top = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
-  return occluded(c.x0, c.z0, c.x1, c.z1, c.top);
+  const q = c.b;
+  q[0] = b.min.x; q[1] = b.min.z; q[2] = b.max.x; q[3] = b.max.z;
+  q[4] = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
+  Q.set(q);
+  return occludedQ();
 }
 
 let installed = false;
