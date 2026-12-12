@@ -794,7 +794,7 @@ export class TrafficSystem {
     this.deliveryTick(dt);
     // Parked and abandoned cars far away disappear (not the player's last car).
     for (const v of g.vehicles) {
-      if (v.driver || v.mission || v === g.player.lastVehicle || v.police) continue;
+      if (v.driver || v.mission || v === g.player.lastVehicle || v.police || v.personal) continue;
       const d = dist(v.x, v.z, px, pz);
       if (!v.parked && d > 200) g.removeVehicle(v);
       // Wrecks left on their roof: cleared once out of sight.

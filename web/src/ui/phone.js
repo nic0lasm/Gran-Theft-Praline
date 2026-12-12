@@ -7,7 +7,7 @@
 
 import { formatMoney, dist, rand } from '../util.js';
 import { T } from '../world/grid.js';
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
 import { STATIONS } from '../systems/radio.js';
 import { PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
@@ -346,6 +346,12 @@ export class Phone {
       case 'garage': {
         if (g.interior) { say('Je ne livre pas dans les salons. Sors dans la rue.'); break; }
         say('Sami, garage de Gerland. Je te livre ce que tu veux, où tu veux, en deux minutes. Les papiers, c’est en option.');
+        const mq = g.myCar && g.myCar.quote();
+        if (mq) {
+          const r = g.myCar.rec, name = (VEHICLE_TYPES[r.type] ? VEHICLE_TYPES[r.type].name : r.type).toLowerCase();
+          const sub = mq.near ? 'Elle est tout près : le GPS vous y mène' : r.wrecked ? 'Détruite : une identique, assurance comprise' : g.myCar.v ? 'Ramenée de l’autre bout de la ville' : 'Sortie du garage, couleur et pièces comprises';
+          this.row(`Ma voiture (${name})`, sub, mq.price ? formatMoney(mq.price) : 'gratuit', () => this.orderMine(mq));
+        }
         for (const car of CARS) this.row(`Livrer ${car.label}`, 'Au coin de la rue, clés sur le contact', formatMoney(car.price), () => this.orderCar(car));
         const v = pl.vehicle || pl.lastVehicle;
         if (v && !v.isBoat && !v.dead && !v.removed && !v.police) this.row('Réparer ma dernière voiture', `${Math.round((100 * v.health) / v.maxHealth)} % · carrosserie, vitres, phares`, formatMoney(120), () => this.repair(v));
@@ -505,6 +511,31 @@ export class Phone {
       g.audio.horn();
       g.hud.waypoint = { x: v.x, z: v.z }; g.hud.wpRoute = null;
       g.hud.toast(`Sami : « Elle t’attend au coin de la rue (${v.def.name.toLowerCase()}, marquée sur le GPS), les clés sont dessus. »`);
+      v.playerOwned = true;
+      if (g.myCar) g.myCar.adopt(v);
+    });
+  }
+
+  // His own car brought to the kerb (see systems/myCar.js).
+  orderMine(q) {
+    const g = this.game, M = g.myCar;
+    if (q.near) {
+      const v = M.v;
+      g.hud.waypoint = { x: v.x, z: v.z }; g.hud.wpRoute = null;
+      this.close();
+      g.hud.toast('Sami : « Elle est juste à côté de toi, regarde ton GPS. »');
+      return;
+    }
+    if (g.money < q.price) { g.audio.fail(); g.hud.toast('Sami : « Pas de sous, pas de voiture. »'); return; }
+    g.addMoney(-q.price);
+    this.close();
+    g.hud.toast(q.price ? 'Sami : « Je te l’amène, deux minutes. »' : 'Sami : « Ta voiture ? Je te la sors du garage. »');
+    this.later(10, () => {
+      const v = M.deliver((type, paint) => this.spawnNear(type, paint));
+      if (!v) { g.addMoney(q.price); g.hud.toast('Sami : « Impossible de me garer près de toi, je te rembourse. »'); return; }
+      g.audio.horn();
+      g.hud.waypoint = { x: v.x, z: v.z }; g.hud.wpRoute = null;
+      g.hud.toast('Sami : « Ta voiture t’attend au coin de la rue, marquée sur le GPS. Je n’ai touché à rien. »');
     });
   }
 

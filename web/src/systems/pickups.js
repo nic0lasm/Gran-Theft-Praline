@@ -418,6 +418,8 @@ export class PickupSystem {
     const pay = (price, fn) => () => {
       if (g.money < price) { hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
       g.addMoney(-price); fn(); g.audio.cash(); g.stats.tuned = (g.stats.tuned || 0) + 1;
+      // (prepared here: his own car from now on)
+      if (g.myCar) g.myCar.adopt(v);
       return true;
     };
     const render = () => {

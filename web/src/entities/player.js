@@ -969,7 +969,7 @@ export class Player {
       g.police.crime(v.police ? 3 : 1, this.x, this.z, 'carjack');
       g.stats.carjacks++;
     } else if (v.parked || (!v.driver && !v.playerOwned)) {
-      if (v.parked) g.police.crime(1, this.x, this.z, 'theft');
+      if (v.parked && !v.playerOwned) g.police.crime(1, this.x, this.z, 'theft');
       // A parked car, no keys: the wires under the steering column first.
       if (v.parked && !v.playerOwned && !v.def.bike && !v.def.cycle && !v.isBoat && !v.mission && !v.def.armored && v.needsWire === undefined) v.needsWire = true;
     }

@@ -380,6 +380,9 @@ export class Hud {
       ctx.fillStyle = flash ? '#ff3030' : '#ffffff';
       ctx.fillRect(bx - 5 * zoom, bz - 1.5 * zoom, 10 * zoom, 3 * zoom);
     }
+    // (his own car, when he is not in it)
+    const mine = g.myCar && g.myCar.v;
+    if (mine && !mine.removed && !mine.dead && mine !== g.player.vehicle) dot(mine.x, mine.z, 4.5, '#2ec4ff', '#ffffff');
     for (const v of g.police.units) if (!v.dead) dot(v.x, v.z, 4, flash ? '#ff3030' : '#3060ff', null);
     // While they search: what each cop on foot can see, as a cone.
     if (pol.wanted > 0 && !pol.seen) {
