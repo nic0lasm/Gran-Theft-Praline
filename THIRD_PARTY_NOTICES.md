@@ -70,6 +70,7 @@ The full list is kept in `assets/SOURCES.md`.
 | Sound effects, ambiences, voices of passers-by, radio | Generated procedurally by `tools/audio` (no recording, no real voice) | MIT (original) |
 | Street ambience recording (`SW_Amb_Street_Day`), if kept | See `assets/SOURCES.md` | As listed there |
 | Fonts | Engine default fonts (Roboto) | Apache 2.0 |
+| Fonts of the web version's interface (`web/src/ui/fonts/`) | Barlow Condensed (The Barlow Project Authors) and Inter (The Inter Project Authors), latin subsets in WOFF2 via Google Fonts | SIL Open Font License 1.1 (`web/src/ui/fonts/OFL.txt`) |
 
 ## Brands, people and other games
 

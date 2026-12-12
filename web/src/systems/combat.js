@@ -12,8 +12,8 @@ import { Driver } from './traffic.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { rand, dist, clamp } from '../util.js';
 
-// Weapon silhouettes for the wheel (viewBox 0 0 48 24, filled).
-const ICONS = {
+// Weapon silhouettes for the wheel and the HUD (viewBox 0 0 48 24, filled).
+export const WEAPON_ICONS = {
   fists: 'M13 9h20a4 4 0 0 1 4 4v5a5 5 0 0 1-5 5H17a6 6 0 0 1-6-6v-6a2 2 0 0 1 2-2zM14 8V5a2 2 0 0 1 4 0v3zM19 8V4a2 2 0 0 1 4 0v4zM24 8V4a2 2 0 0 1 4 0v4zM29 8V5a2 2 0 0 1 4 0v3z',
   pistol: 'M8 6h28v5H22l-2 10h-7l2-10H8z',
   smg: 'M4 6h34v5h-9v3h-4v-3h-6l-2 9h-7l2-9H4zM20 11h4v9h-4z',
@@ -143,7 +143,7 @@ export class CombatSystem {
       svg.setAttribute('width', '48'); svg.setAttribute('height', '24');
       svg.setAttribute('class', 'ic');
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', ICONS[id] || ICONS.pistol);
+      path.setAttribute('d', WEAPON_ICONS[id] || WEAPON_ICONS.pistol);
       path.setAttribute('fill', 'currentColor');
       svg.appendChild(path);
       const label = document.createElement('div');

@@ -86,7 +86,7 @@ export class Radio {
     if (i >= 0) this.lastStation = i;
     this.bus.gain.cancelScheduledValues(t);
     this.bus.gain.setTargetAtTime(this.level(), t, i >= 0 ? 0.05 : 0.12);
-    if (i < 0) { if (announce) this.game.hud.toast('Radio éteinte'); return; }
+    if (i < 0) { if (announce) this.game.hud.radio('Radio éteinte', ''); return; }
     // Static between stations.
     this.noise(t, 0.18, 0.08, 'bandpass', 2400, 0.5, this.game.audio.master);
     this.newSong(t + 0.2, announce);
@@ -114,7 +114,7 @@ export class Radio {
     this.song = { root, scale, chords, tune, bar: 0, step: 0, next: t, bars: 0, maxBars: 40 + Math.floor(rand() * 24), style: st.style, swing: st.style === 'jazz' ? 0.33 : 0 };
     if (announce) {
       const title = rand.pick(TITLES[st.style]), artist = rand.pick(ARTISTS[st.style]);
-      this.game.hud.toast(`${st.name} — ${artist}, « ${title} »`);
+      this.game.hud.radio(st.name, `${artist} · « ${title} »`);
     }
   }
 

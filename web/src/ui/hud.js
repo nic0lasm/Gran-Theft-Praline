@@ -1,48 +1,105 @@
 // HUD: money, stars, weapon, health/armour, minimap with GPS, objective,
-// subtitles, big messages, shops, full map, menus.
+// dialogue subtitles, big messages, notification feed, shops, full map.
 
 import { WEAPONS } from '../systems/weapons.js';
+import { WEAPON_ICONS } from '../systems/combat.js';
 import { RIVERS } from '../world/riverScene.js';
 import { SHOP_ICONS, PRALINE_COUNT } from '../systems/pickups.js';
 import { MISSIONS } from '../systems/missions.js';
 import { formatMoney, dist } from '../util.js';
 import { BRANDS } from '../world/brands.js';
 import { T } from '../world/grid.js';
+import { SPEAKER_COLORS, CROWD_COLOR, COP_COLOR } from './speakers.js';
 
 const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
 // DOM writes only when the value changes: an unchanged textContent or style
 // write still costs a style recalc (and textContent a new text node).
 const setText = (n, v) => { if (n._t !== v) { n._t = v; n.textContent = v; } };
 const setStyle = (n, k, v) => { const c = n._s || (n._s = {}); if (c[k] !== v) { c[k] = v; n.style[k] = v; } };
+const setCls = (n, k, on) => { const c = n._c || (n._c = {}); if (c[k] !== on) { c[k] = on; n.classList.toggle(k, on); } };
+const div = (cls, text) => { const d = document.createElement('div'); if (cls) d.className = cls; if (text != null) d.textContent = text; return d; };
+const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+
+// Keys named in help lines, drawn as key caps.
+const KEYS = /(^|[\s(«])(Espace|Entrée|Échap|Maj|Tab|Ctrl|Clic droit|Clic gauche|[B-HJ-NP-Z])(?=$|[\s,.:;)»])/g;
+// « Name : « line » rest »: a line spoken by someone (phone calls, radio).
+const SPOKEN = /^([A-ZÉÀ][^:«»]{1,38}?) : « (.+?) »(.*)$/;
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// Weather pictograms (24 × 24, stroked).
+const WEATHER = {
+  soleil: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  nuageux: '<path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.2 4.4 4.4 0 0 0 7 18z"/>',
+  pluie: '<path d="M7 14h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 5.2 4.4 4.4 0 0 0 7 14z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
+  orage: '<path d="M7 13h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 4.2 4.4 4.4 0 0 0 7 13z"/><path d="M12.5 13l-2.5 4.5h3l-2 4.5"/>',
+};
+const STAR = 'M12 1.8l3.05 6.6 7.15.8-5.3 4.9 1.45 7.1L12 17.6l-6.35 3.6 1.45-7.1-5.3-4.9 7.15-.8z';
+
+// Minimap: a rounded rectangle, the player a little below the middle (more
+// of the road ahead is shown).
+const MINI_W = 284, MINI_H = 184, MINI_CY = 0.6;
+const GAUGE_C = 2 * Math.PI * 52, GAUGE_ARC = 0.75;
 
 export class Hud {
   constructor(game) {
     this.game = game;
     this.el = {
-      root: $('hud'), money: $('money'), stock: $('stock'), stars: $('stars'), weapon: $('weapon'), ammo: $('ammo'),
-      health: $('health-bar'), armor: $('armor-bar'), zone: $('zone'), clock: $('clock'), help: $('help'),
-      objective: $('objective'), subtitle: $('subtitle'), big: $('big'), bigTitle: $('big-title'), bigSub: $('big-sub'),
+      root: $('hud'), money: $('money'), moneyDelta: $('money-delta'), stock: $('stock'), stars: $('stars'), weapon: $('weapon'), ammo: $('ammo'), weaponBox: $('weaponbox'),
+      health: $('health-bar'), armor: $('armor-bar'), zone: $('zone'), clock: $('clock'), weatherIc: $('weather-ic'), help: $('help'),
+      objective: $('objective'), subs: $('subs'), subtitle: $('subtitle'), big: $('big'), bigTitle: $('big-title'), bigSub: $('big-sub'),
       toast: $('toast'), crosshair: $('crosshair'), speed: $('speed'), fade: $('fade'), hurt: $('hurt'), suppress: $('suppress'), gas: $('gas'),
       progress: $('progress'), progressBar: $('progress-bar'), progressLabel: $('progress-label'), timer: $('timer'),
-      shop: $('shop'), fullmap: $('fullmap'), mapCanvas: $('map-canvas'), arrest: $('arrest'),
+      radio: $('radio'), shop: $('shop'), fullmap: $('fullmap'), mapCanvas: $('map-canvas'), arrest: $('arrest'),
     };
     this.mini = $('minimap');
     this.mctx = this.mini.getContext('2d');
+    this.miniSize();
+    addEventListener('resize', () => { this.miniDirty = true; });
     this.helpText = '';
     this.helpSet = false;
     this.toasts = [];
+    this.lines = [];
+    this.missionLine = false;
     this.bigT = 0;
     this.route = null;
     this.routeT = 0;
     this.shopOpen = false;
     this.mapOpen = false;
     this.lastMoney = -1;
+    this.deltaT = 0;
+    this.deltaSum = 0;
+    // Wanted stars: five drawn once, then only their classes change.
+    this.starEls = [];
+    for (let i = 0; i < 5; i++) {
+      const s = svgEl('svg', { viewBox: '0 0 24 24', class: 'star' });
+      s.appendChild(svgEl('path', { d: STAR }));
+      this.el.stars.appendChild(s);
+      this.starEls.push(s);
+    }
+    // Weapon silhouette.
+    const wi = svgEl('svg', { viewBox: '0 0 48 24', class: 'wic' });
+    this.weaponPath = svgEl('path', { d: WEAPON_ICONS.fists, fill: 'currentColor' });
+    wi.appendChild(this.weaponPath);
+    this.el.weaponBox.prepend(wi);
     // Waypoint set by clicking on the big map (right click clears it).
     this.waypoint = null;
     this.wpRoute = null;
     this.wpT = 0;
     this.el.mapCanvas.addEventListener('click', (e) => this.mapClick(e, false));
     this.el.mapCanvas.addEventListener('contextmenu', (e) => { e.preventDefault(); this.mapClick(e, true); });
+  }
+
+  // The minimap's canvas at the screen's pixel density (sharp on a Mac),
+  // drawn in CSS pixels.
+  miniSize() {
+    const small = innerWidth <= 720;
+    this.mW = small ? 196 : MINI_W; this.mH = small ? 128 : MINI_H;
+    this.dpr = Math.min(2, devicePixelRatio || 1);
+    this.mini.width = Math.round(this.mW * this.dpr); this.mini.height = Math.round(this.mH * this.dpr);
+    this.mini.style.width = `${this.mW}px`; this.mini.style.height = `${this.mH}px`;
+    this.miniDirty = false;
   }
 
   mapClick(e, clear) {
@@ -61,35 +118,89 @@ export class Hud {
   }
 
   help(t) { this.helpText = t; this.helpSet = true; }
-  objective(t) { this.el.objective.textContent = t || ''; this.el.objective.style.display = t ? 'block' : 'none'; }
+  objective(t) {
+    const o = this.el.objective;
+    if (o._t === (t || '')) return;
+    o._t = t || '';
+    o.replaceChildren();
+    if (t) { o.append(div('tag', 'Objectif'), div('txt', t)); o.classList.remove('pop'); void o.offsetWidth; o.classList.add('pop'); }
+    o.style.display = t ? 'flex' : 'none';
+  }
+  // The story's dialogue: one line held at the bottom of the screen until
+  // the next one (missions.js dialog steps).
   subtitle(who, text) {
     const s = this.el.subtitle;
-    if (!who) { s.style.display = 'none'; return; }
-    s.innerHTML = `<b>${who} :</b> ${text}`;
+    if (!who) { s.style.display = 'none'; this.missionLine = false; return; }
+    s.replaceChildren(this.speaker(who, SPEAKER_COLORS[who] || CROWD_COLOR), document.createTextNode(text));
     s.style.display = 'block';
+    s.classList.remove('in'); void s.offsetWidth; s.classList.add('in');
+    this.missionLine = true;
   }
+  speaker(name, color) {
+    const b = document.createElement('b');
+    b.textContent = `${name} : `;
+    b.style.color = color;
+    return b;
+  }
+  // What people round him say (systems/speech.js): captions under the story
+  // line, the newest at the bottom, two at most.
+  line(name, text, color, life, far) {
+    // (a speaker's new line replaces his last one; under the story's
+    // dialogue, one line of the street at most)
+    for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].name === name) { this.lines[i].el.remove(); this.lines.splice(i, 1); }
+    const d = div(far || this.missionLine ? 'line far' : 'line');
+    d.append(this.speaker(name, color), document.createTextNode(text));
+    this.el.subs.insertBefore(d, this.el.subtitle);
+    this.lines.push({ el: d, life, name });
+    while (this.lines.length > (this.missionLine ? 1 : 2)) this.lines.shift().el.remove();
+  }
+  // Notifications go to the feed over the minimap; a spoken line in one
+  // (« Sami : « … » », the police radio) becomes a subtitle instead, what
+  // follows it stays a notification.
   toast(t) {
-    this.toasts.push({ t, life: 3.5 });
-    if (this.toasts.length > 4) this.toasts.shift();
+    const m = SPOKEN.exec(t);
+    if (m && m[1].split(' ').length <= 4) {
+      const who = m[1];
+      const color = who.startsWith('Radio police') ? COP_COLOR : SPEAKER_COLORS[who] || CROWD_COLOR;
+      this.line(who, m[2], color, Math.min(6, 2.4 + m[2].length * 0.055), false);
+      const rest = m[3].trim().replace(/^\((.*)\)$/, '$1').replace(/^[.,·—–-]\s*/, '');
+      if (rest) this.toast(rest);
+      return;
+    }
+    const d = div('note', t);
+    this.el.toast.appendChild(d);
+    this.toasts.push({ t, el: d, life: 4.5 });
+    while (this.toasts.length > 3) this.toasts.shift().el.remove();
+  }
+  // The car radio's station and song, top centre for a few seconds.
+  radio(station, song) {
+    const r = this.el.radio;
+    r.replaceChildren(div('st', station), ...(song ? [div('song', song)] : []));
+    r.style.display = 'block';
+    r.classList.remove('in'); void r.offsetWidth; r.classList.add('in');
+    this.radioT = 3.2;
   }
   big(title, sub = '', dur = 3) {
     this.el.bigTitle.textContent = title;
     this.el.bigSub.textContent = sub;
-    this.el.big.style.display = 'flex';
+    this.el.bigSub.style.display = sub ? 'block' : 'none';
+    const b = this.el.big;
+    b.style.display = 'flex';
+    b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
     this.bigT = dur;
   }
   progress(label, k) {
-    if (label === null) { this.el.progress.style.display = 'none'; return; }
-    this.el.progress.style.display = 'block';
-    this.el.progressLabel.textContent = label;
-    this.el.progressBar.style.width = `${Math.max(0, Math.min(1, k)) * 100}%`;
+    if (label === null) { setStyle(this.el.progress, 'display', 'none'); return; }
+    setStyle(this.el.progress, 'display', 'block');
+    setText(this.el.progressLabel, label);
+    setStyle(this.el.progressBar, 'width', `${(Math.max(0, Math.min(1, k)) * 100).toFixed(1)}%`);
   }
   // Timing mini-game: a cursor sweeping a bar with a green zone.
   meter(label, k, zone) {
     if (!this.meterEl) {
       const el = document.createElement('div');
       el.id = 'meter';
-      el.innerHTML = '<div class="label"></div><div class="track"><div class="zone"></div><div class="cursor"></div></div><div class="hint">E au bon moment</div>';
+      el.innerHTML = '<div class="label"></div><div class="track"><div class="zone"></div><div class="cursor"></div></div><div class="hint"><kbd>E</kbd> au bon moment</div>';
       this.el.root.appendChild(el);
       this.meterEl = el;
       this.meterLabel = el.querySelector('.label');
@@ -104,11 +215,11 @@ export class Hud {
     this.meterCursor.style.left = `${Math.min(1, k) * 100}%`;
   }
   timer(sec) {
-    if (sec === null) { this.el.timer.style.display = 'none'; return; }
-    this.el.timer.style.display = 'block';
+    if (sec === null) { setStyle(this.el.timer, 'display', 'none'); return; }
+    setStyle(this.el.timer, 'display', 'block');
     const s = Math.max(0, Math.ceil(sec));
-    this.el.timer.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    this.el.timer.classList.toggle('urgent', s < 30);
+    setText(this.el.timer, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    setCls(this.el.timer, 'urgent', s < 30);
   }
   fade(dur, mid) {
     const f = this.el.fade;
@@ -123,13 +234,20 @@ export class Hud {
     g.setPaused(true, 'shop');
     const el = this.el.shop;
     const render = () => {
-      el.innerHTML = `<h2>${title}</h2><p class="desc">${desc}</p><p class="cash">Votre argent : <b>${formatMoney(g.money)}</b></p>`;
-      const list = document.createElement('div');
-      list.className = 'items';
+      el.replaceChildren();
+      const head = div('head');
+      const h = document.createElement('h2'); h.textContent = title;
+      const cash = div('cash'); cash.append(document.createTextNode('Votre argent '), Object.assign(document.createElement('b'), { textContent: formatMoney(g.money) }));
+      head.append(h, cash);
+      const p = document.createElement('p'); p.className = 'desc'; p.textContent = desc;
+      el.append(head, p);
+      const list = div('items');
       items.forEach((it) => {
         const b = document.createElement('button');
         const price = it.price > 0 ? formatMoney(it.price) : it.price < 0 ? `+${formatMoney(-it.price)}` : 'gratuit';
-        b.innerHTML = `<span>${it.label}</span><span class="price">${price}</span>`;
+        const a = document.createElement('span'); a.textContent = it.label;
+        const pr = document.createElement('span'); pr.className = 'price'; pr.textContent = price;
+        b.append(a, pr);
         b.onclick = () => { if (it.action() !== false) render(); };
         list.appendChild(b);
       });
@@ -174,7 +292,7 @@ export class Hud {
     ctx.drawImage(w.mapImage, 0, 0, c.width, c.height);
     const P = (x, z) => [(x - grid.minX) * scale, (z - grid.minZ) * scale];
     this.mapScale = g.interior ? 0 : scale;
-    ctx.font = `bold ${Math.max(10, 13 * scale)}px system-ui, sans-serif`;
+    ctx.font = `600 ${Math.max(11, 14 * scale)}px "Barlow Condensed", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     const label = (x, z, t, color) => {
       const [px, py] = P(x, z);
@@ -210,7 +328,7 @@ export class Hud {
       ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
       if (!b.noLabel) label(d.x, d.z + 12, b.short, '#ffe9a8');
-      else { ctx.save(); ctx.fillStyle = b.iconColor; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(b.icon, px, py + 3); ctx.restore(); }
+      else { ctx.save(); ctx.fillStyle = b.iconColor; ctx.font = '700 9px Inter, system-ui'; ctx.textAlign = 'center'; ctx.fillText(b.icon, px, py + 3); ctx.restore(); }
     }
     for (const st of w.metroStations || []) for (const e of st.entrances) {
       const [px, py] = P(e.x, e.z);
@@ -268,40 +386,46 @@ export class Hud {
   // ---- Minimap ----------------------------------------------------------
   drawMinimap(dt) {
     const g = this.game, pl = g.player, grid = g.grid;
-    const ctx = this.mctx, W = this.mini.width, H = this.mini.height;
+    if (this.miniDirty) this.miniSize();
+    const ctx = this.mctx, W = this.mW, H = this.mH, dpr = this.dpr;
+    const cx = W / 2, cy = H * MINI_CY;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(0, 0, W, H, 14); ctx.clip();
     if (g.interior) {
       const b = BRANDS[g.interior.def.brand];
-      ctx.save();
-      ctx.clearRect(0, 0, W, H);
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); ctx.clip();
-      ctx.fillStyle = '#1b1d24'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = b.color; ctx.fillRect(0, H / 2 - 30, W, 60);
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 20px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(b.short, W / 2, H / 2 - 6);
-      ctx.font = '12px system-ui'; ctx.fillText('intérieur · E pour sortir', W / 2, H / 2 + 16);
+      ctx.fillStyle = '#12151c'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = b.color; ctx.globalAlpha = 0.85; ctx.fillRect(0, H / 2 - 30, W, 60); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fff'; ctx.font = '700 22px "Barlow Condensed", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.short.toUpperCase(), W / 2, H / 2 - 7);
+      ctx.font = '500 12px Inter, system-ui'; ctx.fillText('Intérieur · E pour sortir', W / 2, H / 2 + 15);
       ctx.restore();
       return;
     }
     const zoom = pl.vehicle ? 1.1 + Math.min(pl.vehicle.speed, 40) * 0.012 : 1.0; // metres per pixel
     const yaw = g.cam.yaw;
-    ctx.save();
-    ctx.clearRect(0, 0, W, H);
-    ctx.beginPath(); ctx.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#3f5f78';
+    ctx.fillStyle = '#2c4a63';
     ctx.fillRect(0, 0, W, H);
-    ctx.translate(W / 2, H / 2);
+    ctx.translate(cx, cy);
     // Up on the minimap = camera forward.
     ctx.rotate(yaw);
     ctx.scale(1 / zoom, 1 / zoom);
     ctx.translate(-(pl.x - grid.minX), -(pl.z - grid.minZ));
     ctx.imageSmoothingEnabled = false;
-    // (only the part of the city map round him: the circle shows R metres
-    // each way; markers further off are skipped too)
-    const R = (W / 2) * zoom + 12, img = g.world.mapImage;
+    // (only the part of the city map round him: the frame shows R metres
+    // at most each way; markers further off are skipped too)
+    const R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * zoom + 12, img = g.world.mapImage;
     {
       const x0 = Math.max(0, Math.floor(pl.x - grid.minX - R)), y0 = Math.max(0, Math.floor(pl.z - grid.minZ - R));
       const x1 = Math.min(img.width, Math.ceil(pl.x - grid.minX + R)), y1 = Math.min(img.height, Math.ceil(pl.z - grid.minZ + R));
       if (x1 > x0 && y1 > y0) ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+      // (the map in the night-blue tones of the HUD, the markers on top
+      // left bright)
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = '#8b9ab3';
+      ctx.fillRect(pl.x - grid.minX - R, pl.z - grid.minZ - R, 2 * R, 2 * R);
+      ctx.globalCompositeOperation = 'source-over';
     }
     const off = (x, z) => Math.abs(x - pl.x) > R || Math.abs(z - pl.z) > R;
     const P = (x, z) => [x - grid.minX, z - grid.minZ];
@@ -320,24 +444,16 @@ export class Hud {
       this.wpT = 1.2;
       this.wpRoute = grid.findPath(pl.x, pl.z, wp.x, wp.z, 30000, 1.0);
     }
-    if (wp && this.wpRoute) {
-      ctx.strokeStyle = '#ffd34d';
-      ctx.lineWidth = 4 * zoom;
-      ctx.lineJoin = 'round';
+    const path = (pts, color) => {
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(...P(pl.x, pl.z));
-      for (const p of this.wpRoute) ctx.lineTo(...P(p.x, p.z));
-      ctx.stroke();
-    }
-    if (this.route) {
-      ctx.strokeStyle = '#ff4fa3';
-      ctx.lineWidth = 4 * zoom;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(...P(pl.x, pl.z));
-      for (const p of this.route) ctx.lineTo(...P(p.x, p.z));
-      ctx.stroke();
-    }
+      for (const p of pts) ctx.lineTo(...P(p.x, p.z));
+      ctx.strokeStyle = 'rgba(8,10,16,0.55)'; ctx.lineWidth = 6.5 * zoom; ctx.stroke();
+      ctx.strokeStyle = color; ctx.lineWidth = 4 * zoom; ctx.stroke();
+    };
+    if (wp && this.wpRoute) path(this.wpRoute, '#ffd34d');
+    if (this.route) path(this.route, '#ff4fa3');
     const dot = (x, z, r, color, stroke = '#fff') => {
       if (off(x, z)) return;
       const [px, py] = P(x, z);
@@ -364,7 +480,7 @@ export class Hud {
       dot(d.x, d.z, 6, b.color);
       const [px, py] = P(d.x, d.z);
       ctx.save(); ctx.translate(px, py); ctx.rotate(-yaw); ctx.scale(zoom, zoom);
-      ctx.fillStyle = b.iconColor; ctx.font = 'bold 8px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = b.iconColor; ctx.font = '700 8px Inter, system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(b.icon, 0, 0.5);
       ctx.restore();
     }
@@ -404,8 +520,8 @@ export class Hud {
       ctx.fillStyle = 'rgba(255,220,120,0.16)';
       for (const c of g.police.cops) {
         if (c.dead || c.inVehicle || Math.abs(c.x - g.player.x) > 90 || Math.abs(c.z - g.player.z) > 90) continue;
-        const h = c.vh ?? c.heading, [cx, cz] = P(c.x, c.z);
-        ctx.beginPath(); ctx.moveTo(cx, cz);
+        const h = c.vh ?? c.heading, [cx2, cz2] = P(c.x, c.z);
+        ctx.beginPath(); ctx.moveTo(cx2, cz2);
         for (let k = -6; k <= 6; k++) { const a = h + k * 0.29, [qx, qz] = P(c.x + Math.sin(a) * r, c.z + Math.cos(a) * r); ctx.lineTo(qx, qz); }
         ctx.closePath(); ctx.fill();
       }
@@ -417,42 +533,67 @@ export class Hud {
     if (g.news && g.news.heli) dot(g.news.heli.x, g.news.heli.z, 4, '#ffffff', '#d02020');
     if (g.encounters) g.encounters.drawMinimap(dot, flash);
     ctx.restore();
-    // Waypoint and objective blips, clamped to the edge.
-    if (wp) {
-      const dx = wp.x - pl.x, dz = wp.z - pl.z;
+    // A soft shade at the frame's edges (one gradient fill).
+    if (!this.miniShade || this.miniShade.w !== W) {
+      const gr = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.35, cx, cy, Math.hypot(W, H) * 0.6);
+      gr.addColorStop(0, 'rgba(6,8,14,0)'); gr.addColorStop(1, 'rgba(6,8,14,0.55)');
+      this.miniShade = { w: W, gr };
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(0, 0, W, H, 14); ctx.clip();
+    ctx.fillStyle = this.miniShade.gr; ctx.fillRect(0, 0, W, H);
+    // Waypoint and objective blips, held inside the frame when far.
+    const edge = (dx, dz, inset) => {
       let sx = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / zoom;
       let sy = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / zoom;
-      const r = Math.hypot(sx, sy), maxR = W / 2 - 10;
-      if (r > maxR) { sx *= maxR / r; sy *= maxR / r; }
-      ctx.beginPath(); ctx.arc(W / 2 + sx, H / 2 + sy, 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffd34d'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke();
+      const kx = sx > 0 ? (W - cx - inset) / sx : sx < 0 ? (inset - cx) / sx : Infinity;
+      const ky = sy > 0 ? (H - cy - inset) / sy : sy < 0 ? (inset - cy) / sy : Infinity;
+      const k = Math.min(1, kx, ky);
+      return [cx + sx * k, cy + sy * k];
+    };
+    if (wp) {
+      const [qx, qy] = edge(wp.x - pl.x, wp.z - pl.z, 10);
+      ctx.beginPath(); ctx.arc(qx, qy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd34d'; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.stroke();
     }
     if (b) {
-      const dx = b.x - pl.x, dz = b.z - pl.z;
-      const a = yaw;
-      let sx = (dx * Math.cos(a) - dz * Math.sin(a)) / zoom;
-      let sy = (dx * Math.sin(a) + dz * Math.cos(a)) / zoom;
-      const r = Math.hypot(sx, sy), maxR = W / 2 - 10;
-      if (r > maxR) { sx *= maxR / r; sy *= maxR / r; }
-      ctx.beginPath(); ctx.arc(W / 2 + sx, H / 2 + sy, 7, 0, Math.PI * 2);
+      const [qx, qy] = edge(b.x - pl.x, b.z - pl.z, 10);
+      ctx.beginPath(); ctx.arc(qx, qy, 7, 0, Math.PI * 2);
       ctx.fillStyle = '#ff4fa3'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     }
     // Player arrow.
     ctx.save();
-    ctx.translate(W / 2, H / 2);
+    ctx.translate(cx, cy);
     ctx.rotate(-(pl.heading - yaw + Math.PI));
     ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
-    // North marker.
-    const nx = W / 2 + Math.sin(yaw) * (W / 2 - 12), ny = H / 2 - Math.cos(yaw) * (H / 2 - 12);
+    // North marker, on the frame's edge.
+    const [nx, ny] = edge(0, -1e4, 13);
+    ctx.beginPath(); ctx.arc(nx, ny, 8, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,12,18,0.8)'; ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 12px system-ui';
+    ctx.font = '700 11px "Barlow Condensed", system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('N', nx, ny);
+    ctx.fillText('N', nx, ny + 0.5);
+    ctx.restore();
+  }
+
+  // The speedometer: an arc gauge built once.
+  buildSpeed() {
+    const el = this.el.speed;
+    const s = svgEl('svg', { viewBox: '0 0 120 120', class: 'gauge' });
+    const arc = (cls) => svgEl('circle', { cx: 60, cy: 60, r: 52, class: cls, 'stroke-dasharray': `${(GAUGE_C * GAUGE_ARC).toFixed(1)} ${GAUGE_C.toFixed(1)}`, transform: 'rotate(135 60 60)' });
+    this.gaugeVal = arc('val');
+    s.append(arc('trk'), this.gaugeVal);
+    const num = div('num');
+    this.speedNum = document.createElement('span');
+    const unit = document.createElement('small'); unit.textContent = 'km/h';
+    num.append(this.speedNum, unit);
+    const vh = div('vh'); this.speedBar = div(); vh.appendChild(this.speedBar);
+    el.append(s, num, vh);
   }
 
   update(dt) {
@@ -462,61 +603,89 @@ export class Hud {
       g.audio.chime();
       this.toast('Vous êtes arrivé.');
     }
-    if (g.money !== this.lastMoney) { el.money.textContent = formatMoney(g.money); this.lastMoney = g.money; }
+    // Money, and what was just won or spent beside it for a moment.
+    if (g.money !== this.lastMoney) {
+      if (this.lastMoney >= 0 && Math.abs(g.money - this.lastMoney) >= 1) {
+        this.deltaSum = this.deltaT > 0 ? this.deltaSum + (g.money - this.lastMoney) : g.money - this.lastMoney;
+        this.deltaT = 2.6;
+        const d = el.moneyDelta;
+        d.textContent = `${this.deltaSum > 0 ? '+' : '−'}${formatMoney(Math.abs(this.deltaSum))}`;
+        d.className = this.deltaSum > 0 ? 'gain' : 'loss';
+        d.style.display = 'block';
+      }
+      setText(el.money, formatMoney(g.money));
+      this.lastMoney = g.money;
+    }
+    if (this.deltaT > 0) { this.deltaT -= dt; if (this.deltaT <= 0) el.moneyDelta.style.display = 'none'; }
     const sc = g.stock ? g.stock.count : 0;
-    if (sc !== this.lastStock && el.stock) { el.stock.textContent = sc ? `${sc} boîte${sc > 1 ? 's' : ''} de pralines` : ''; this.lastStock = sc; }
-    // Stars.
-    const w = g.police.wanted;
-    const blink = w > 0 && !g.police.seen && Math.floor(g.time * 3) % 2 === 0;
-    const sk = w * 2 + (blink ? 1 : 0);
+    if (sc !== this.lastStock && el.stock) {
+      el.stock.textContent = sc ? `${sc} boîte${sc > 1 ? 's' : ''} de pralines` : '';
+      el.stock.style.display = sc ? 'block' : 'none';
+      this.lastStock = sc;
+    }
+    // Stars: lit while seen, blinking while they search (CSS animation).
+    const w = g.police.wanted, hunt = w > 0 && !g.police.seen;
+    const sk = w * 2 + (hunt ? 1 : 0);
     if (sk !== this.starKey) {
       this.starKey = sk;
-      let s = '';
-      for (let i = 0; i < 5; i++) s += `<span class="${i < w ? (blink ? 'on blink' : 'on') : ''}">★</span>`;
-      el.stars.innerHTML = s;
+      this.starEls.forEach((s, i) => { s.classList.toggle('on', i < w); s.classList.toggle('hunt', i < w && hunt); });
+      setCls(el.stars, 'wanted', w > 0);
     }
     const wd = WEAPONS[pl.weapon];
     const inv = pl.ammo[pl.weapon];
+    if (this.weaponId !== pl.weapon) { this.weaponId = pl.weapon; this.weaponPath.setAttribute('d', WEAPON_ICONS[pl.weapon] || WEAPON_ICONS.pistol); }
     setText(el.weapon, inv && inv.sup ? `${wd.name} · silencieux` : wd.name);
     setText(el.ammo, wd.melee ? '' : !inv ? '' : wd.pour ? `${Math.ceil(inv.clip)} %${g.fuel.pouring ? ' · verse…' : ''}` : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`);
-    setStyle(el.health, 'width', `${Math.max(0, pl.health).toFixed(1)}%`);
-    setStyle(el.armor, 'width', `${Math.max(0, pl.armor).toFixed(1)}%`);
-    setStyle(el.armor.parentElement, 'display', pl.armor > 0 ? 'block' : 'none');
+    setCls(el.weaponBox, 'low', !!(inv && !wd.melee && !wd.throw && !wd.pour && wd.clip > 1 && inv.clip <= Math.max(1, Math.floor(wd.clip / 4))));
+    setStyle(el.health, 'width', `${Math.max(0, Math.min(100, pl.health)).toFixed(1)}%`);
+    setCls(el.health, 'low', pl.health < 25);
+    setStyle(el.armor, 'width', `${Math.max(0, Math.min(100, pl.armor)).toFixed(1)}%`);
     this.zoneT = (this.zoneT || 0) - dt;
     if (this.zoneT <= 0 || g.interior !== this.zoneIn) {
       this.zoneT = 0.25; this.zoneIn = g.interior;
       setText(el.zone, g.interior ? BRANDS[g.interior.def.brand].name : g.world.zoneName(pl.x, pl.z));
     }
-    setText(el.clock, g.sky.label() + (g.weather ? '  ' + { soleil: '☀', nuageux: '☁', pluie: '🌧', orage: '⛈' }[g.weather.state] : ''));
-    // Help text (set by systems each frame).
-    setStyle(el.help, 'display', this.helpSet && this.helpText ? 'block' : 'none');
-    setText(el.help, this.helpText);
+    setText(el.clock, g.sky.label());
+    const ws = g.weather ? g.weather.state : 'soleil';
+    if (ws !== this.weatherShown) { this.weatherShown = ws; el.weatherIc.innerHTML = WEATHER[ws] || WEATHER.soleil; }
+    // Help text (set by systems each frame), keys as key caps.
+    const hs = this.helpSet && this.helpText ? this.helpText : '';
+    if (hs !== this.helpShown) {
+      this.helpShown = hs;
+      if (hs) el.help.innerHTML = esc(hs).replace(KEYS, '$1<kbd>$2</kbd>');
+      setStyle(el.help, 'display', hs ? 'block' : 'none');
+    }
     this.helpSet = false;
-    // Toasts.
-    for (const t of this.toasts) t.life -= dt;
-    this.toasts = this.toasts.filter((t) => t.life > 0);
-    // DOM nodes, not markup: the page must run under a CSP without 'unsafe-inline'.
-    while (el.toast.children.length > this.toasts.length) el.toast.lastChild.remove();
-    this.toasts.forEach((t, i) => {
-      let d = el.toast.children[i];
-      if (!d) { d = document.createElement('div'); el.toast.appendChild(d); }
-      if (d.textContent !== t.t) d.textContent = t.t;
-      setStyle(d, 'opacity', Math.min(1, t.life).toFixed(2));
-    });
+    // Notification feed.
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i];
+      t.life -= dt;
+      if (t.life <= 0) { t.el.remove(); this.toasts.splice(i, 1); } else if (t.life < 0.45) setCls(t.el, 'out', true);
+    }
+    // Spoken lines (the story's line hides the objective under it).
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      l.life -= dt;
+      if (l.life <= 0) { l.el.remove(); this.lines.splice(i, 1); } else if (l.life < 0.35) setCls(l.el, 'out', true);
+    }
+    setStyle(el.objective, 'visibility', this.missionLine || this.lines.length ? 'hidden' : 'visible');
+    if (this.radioT > 0) { this.radioT -= dt; if (this.radioT <= 0) el.radio.style.display = 'none'; }
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.style.display = 'none'; }
     setStyle(el.crosshair, 'display', (!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none');
     const bl = g.weapons.bloom || 0;
     if (Math.abs(bl - (this.bloomShown || 0)) > 0.02) { this.bloomShown = bl; el.crosshair.style.transform = `scale(${(1 + bl * 0.5).toFixed(2)})`; }
-    el.crosshair.classList.toggle('target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
+    setCls(el.crosshair, 'target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
     if (pl.vehicle) {
       setStyle(el.speed, 'display', 'block');
-      if (!this.speedNum) {
-        el.speed.innerHTML = '<span></span> <small>km/h</small><div class="vh"><div></div></div>';
-        this.speedNum = el.speed.querySelector('span');
-        this.speedBar = el.speed.querySelector('.vh div');
-      }
-      setText(this.speedNum, String(Math.round(pl.vehicle.speed * 3.6)));
-      setStyle(this.speedBar, 'width', `${((100 * pl.vehicle.health) / pl.vehicle.maxHealth).toFixed(1)}%`);
+      if (!this.speedNum) this.buildSpeed();
+      const kmh = Math.round(Math.abs(pl.vehicle.speed) * 3.6);
+      setText(this.speedNum, String(kmh));
+      const k = Math.min(1, kmh / 180);
+      const dash = `${(GAUGE_C * GAUGE_ARC * k).toFixed(1)} ${GAUGE_C.toFixed(1)}`;
+      if (dash !== this.gaugeDash) { this.gaugeDash = dash; this.gaugeVal.setAttribute('stroke-dasharray', dash); }
+      const vh = pl.vehicle.health / pl.vehicle.maxHealth;
+      setStyle(this.speedBar, 'width', `${(100 * Math.max(0, vh)).toFixed(1)}%`);
+      setCls(this.speedBar, 'low', vh < 0.3);
     } else setStyle(el.speed, 'display', 'none');
     // (bullets cracking past: the edges of the view darken a moment)
     setStyle(el.suppress, 'opacity', Math.min(0.7, (pl.suppress || 0) * 0.75).toFixed(2));

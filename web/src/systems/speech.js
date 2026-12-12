@@ -1,8 +1,9 @@
-// Speech bubbles over people's heads: what passers-by say when you bump
-// into them, honk, miss them by a hair, greet them, or while they chat.
+// What people say when you bump into them, honk, miss them by a hair,
+// greet them, or while they chat: captions at the bottom of the screen, the
+// speaker's name first (ui/hud.js line()), as in the films' subtitles.
 
-import * as THREE from 'three';
 import { rand } from '../util.js';
+import { SPEAKER_COLORS, COP_COLOR, CROWD_COLOR } from '../ui/speakers.js';
 
 export const LINES = {
   cashSeen: ['Oh, des billets !', 'C’est mon jour de chance…', 'Personne ? Bon…', 'Ça, c’est pour moi !'],
@@ -175,31 +176,29 @@ export const LINES = {
   phone: ['Allô ? Oui, j’arrive…', 'Allô maman ?', 'Je te rappelle !', 'Non, je suis rue de la Ré.'],
 };
 
-const MAX = 8;
+// Who is speaking, named by what they say ([man, woman]); anyone else is a
+// passer-by, a driver when the line is a driver's.
+const ROLES = [
+  [/^beggar/, ['Mendiant', 'Mendiante']], [/^chestnut/, ['Marchand de marrons', 'Marchande de marrons']],
+  [/^warden/, ['Agent de stationnement', 'Agente de stationnement']], [/^waiter/, ['Serveur', 'Serveuse']],
+  [/^busk/, ['Musicien', 'Musicienne']], [/^medic/, ['Secouriste', 'Secouriste']], [/^binmen/, ['Éboueur', 'Éboueuse']],
+  [/^protest/, ['Manifestant', 'Manifestante']], [/^pizza/, ['Livreur', 'Livreuse']], [/^tow/, ['Dépanneur', 'Dépanneuse']],
+  [/^drunk/, ['Fêtard', 'Fêtarde']], [/^race/, ['Pilote', 'Pilote']], [/^skate(Bail)$/, ['Skateur', 'Skateuse']],
+  [/^petanque/, ['Joueur de pétanque', 'Joueuse de pétanque']], [/^clerk/, ['Commerçant', 'Commerçante']],
+  [/^guard/, ['Vigile', 'Vigile']], [/^pigeonFeed|^pigeonScared/, ['Ami des pigeons', 'Amie des pigeons']],
+  [/^pram(Thanks|Bump|Hit|Ok)$/, ['Papa', 'Maman']], [/^couple/, ['Amoureux', 'Amoureuse']],
+  [/^(stopDriver|stopGiveUp|rage|jacked|carOwner|carBack|roofDriver|argue|parkHoot|hootBack|honk|carjacked)$/, ['Conducteur', 'Conductrice']],
+  [/^hostage$/, ['Otage', 'Otage']],
+];
+const MAX = 3;
 
-function bubbleTexture(text) {
-  const c = document.createElement('canvas');
-  const x = c.getContext('2d');
-  const font = '600 30px Inter, Arial, sans-serif';
-  x.font = font;
-  const w = Math.ceil(x.measureText(text).width) + 36, h = 54;
-  c.width = w; c.height = h + 12;
-  x.font = font;
-  x.fillStyle = 'rgba(255,255,255,0.93)';
-  x.strokeStyle = 'rgba(20,20,30,0.35)';
-  x.lineWidth = 2;
-  const r = 18;
-  x.beginPath();
-  x.moveTo(r, 1); x.lineTo(w - r, 1); x.quadraticCurveTo(w - 1, 1, w - 1, r); x.lineTo(w - 1, h - r);
-  x.quadraticCurveTo(w - 1, h - 1, w - r, h - 1); x.lineTo(w / 2 + 9, h - 1); x.lineTo(w / 2, h + 10); x.lineTo(w / 2 - 9, h - 1);
-  x.lineTo(r, h - 1); x.quadraticCurveTo(1, h - 1, 1, h - r); x.lineTo(1, r); x.quadraticCurveTo(1, 1, r, 1);
-  x.closePath(); x.fill(); x.stroke();
-  x.fillStyle = '#1b1b22'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(text, w / 2, h / 2 + 1);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return { tex: t, aspect: c.width / c.height };
+export function speakerOf(game, who, kind) {
+  if (who === game.player) return ['Nicolito', SPEAKER_COLORS.Nicolito];
+  const f = !!(who.outfit && who.outfit.female);
+  if (who.cop || who.swat) return [who.swat ? 'GIGN' : f ? 'Policière' : 'Policier', COP_COLOR];
+  if (who.speaker) return [who.speaker, SPEAKER_COLORS[who.speaker] || CROWD_COLOR];
+  if (typeof kind === 'string') for (const [re, names] of ROLES) if (re.test(kind)) return [names[f ? 1 : 0], CROWD_COLOR];
+  return [f ? 'Passante' : 'Passant', CROWD_COLOR];
 }
 
 export class SpeechSystem {
@@ -209,50 +208,34 @@ export class SpeechSystem {
     this.globalCd = 0;
   }
 
-  // who: a ped (has x, z, h.root). kind: a key of LINES, or text.
+  // who: a ped (has x, z). kind: a key of LINES, or text.
   say(who, kind, opts = {}) {
     if (!who || who.dead || who.removed) return false;
-    const now = this.game.time, pl = this.game.player;
+    const g = this.game, now = g.time, pl = g.player;
     const d = Math.hypot(who.x - pl.x, who.z - pl.z);
-    if (d > 40 || this.game.interior) return false;
+    if (d > 40 || g.interior) return false;
     if (!opts.force && ((who.sayAt || -99) > now - (opts.cd ?? 7) || this.globalCd > 0)) return false;
     const pool = LINES[kind];
     const text = pool ? rand.pick(pool) : kind;
     who.sayAt = now;
     this.globalCd = opts.gap ?? 0.6;
-    const old = this.items.find((i) => i.who === who);
-    if (old) this.drop(old);
-    if (this.items.length >= MAX) this.drop(this.items[0]);
-    const { tex, aspect } = bubbleTexture(text);
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false });
-    const s = new THREE.Sprite(mat);
-    const H = 0.34;
-    s.scale.set(H * aspect, H, 1);
-    s.center.set(0.5, 0);
-    s.renderOrder = 10;
-    this.game.scene.add(s);
-    this.items.push({ who, s, mat, tex, life: opts.dur ?? Math.min(4.5, 1.8 + text.length * 0.05) });
-    this.game.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
+    const life = opts.dur ?? Math.min(5, 2.2 + text.length * 0.055);
+    // (heard from afar: only what is shouted at him or near him gets a
+    // caption; the chatter of the crowd further off is a murmur)
+    const shown = d < 22 || (opts.force && d < 34);
+    if (shown && g.hud) {
+      const [name, color] = speakerOf(g, who, pool ? kind : null);
+      g.hud.line(name, text, color, life, d > 14);
+    }
+    this.items.push({ who, life });
+    if (this.items.length > MAX * 4) this.items.shift();
+    g.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
     if (d < 7 && who !== pl) pl.glanceAt(who.x, who.z, 1.8);
     return true;
   }
 
-  drop(it) {
-    this.game.scene.remove(it.s);
-    it.mat.dispose(); it.tex.dispose();
-    this.items.splice(this.items.indexOf(it), 1);
-  }
-
   update(dt) {
     this.globalCd -= dt;
-    for (let i = this.items.length - 1; i >= 0; i--) {
-      const it = this.items[i];
-      it.life -= dt;
-      const w = it.who;
-      if (it.life <= 0 || w.removed || w.dead || !w.h || !w.h.root.visible) { this.drop(it); continue; }
-      w.h.head.getWorldPosition(it.s.position);
-      it.s.position.y += 0.32;
-      it.mat.opacity = Math.min(1, it.life * 3);
-    }
+    for (let i = this.items.length - 1; i >= 0; i--) if ((this.items[i].life -= dt) <= 0) this.items.splice(i, 1);
   }
 }

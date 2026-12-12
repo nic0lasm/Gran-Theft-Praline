@@ -82,31 +82,32 @@
 
 <div id="hud">
   <div id="scope"><div class="lens"></div></div>
-  <div id="help"></div>
+  <div id="topleft">
+    <div id="help"></div>
+  </div>
   <div id="topright">
-    <div id="clock"></div>
-    <div id="weapon"></div>
-    <div id="ammo"></div>
+    <div id="weaponbox"><div class="wtxt"><div id="weapon"></div><div id="ammo"></div></div></div>
     <div id="money"></div>
+    <div id="money-delta"></div>
     <div id="stock"></div>
     <div id="stars"></div>
   </div>
+  <div id="radio"></div>
   <div id="timer"></div>
   <div id="progress"><div id="progress-label"></div><div class="bar"><div id="progress-bar"></div></div></div>
-  <div id="toast"></div>
   <div id="crosshair"></div>
   <div id="hitmark"></div>
   <div id="wheel"><div class="hub"><div class="name"></div><div class="ammo"></div></div></div>
   <div id="arrest">Arrestation en cours… éloignez-vous !</div>
-  <div id="subtitle"></div>
+  <div id="subs"><div id="subtitle"></div></div>
   <div id="objective"></div>
-  <div id="big"><div id="big-title"></div><div id="big-sub"></div></div>
+  <div id="big"><div class="band"><div id="big-title"></div><div id="big-sub"></div></div></div>
   <div id="speed"></div>
   <div id="bottomleft">
-    <canvas id="minimap" width="220" height="220"></canvas>
-    <div class="bar"><div id="health-bar"></div></div>
-    <div class="bar"><div id="armor-bar"></div></div>
-    <div id="zone"></div>
+    <div id="toast"></div>
+    <div id="where"><span id="zone"></span><span class="when"><svg id="weather-ic" viewBox="0 0 24 24"></svg><span id="clock"></span></span></div>
+    <div class="radar"><canvas id="minimap"></canvas></div>
+    <div class="vitals"><div class="bar hp"><div id="health-bar"></div></div><div class="bar ar"><div id="armor-bar"></div></div></div>
   </div>
 </div>
 

@@ -70,6 +70,7 @@ La liste complète est dans `assets/SOURCES.md`.
 | Effets, ambiances, voix de passants, radio | Générés par `tools/audio` (aucun enregistrement, aucune voix réelle) | MIT (original) |
 | Enregistrement d'ambiance de rue (`SW_Amb_Street_Day`), s'il est gardé | Voir `assets/SOURCES.md` | Comme indiqué là |
 | Polices | Polices par défaut du moteur (Roboto) | Apache 2.0 |
+| Polices de l'interface de la version web (`web/src/ui/fonts/`) | Barlow Condensed (The Barlow Project Authors) et Inter (The Inter Project Authors), sous-ensembles latins en WOFF2 via Google Fonts | SIL Open Font License 1.1 (`web/src/ui/fonts/OFL.txt`) |
 
 ## Marques, personnes et autres jeux
 
