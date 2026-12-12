@@ -251,7 +251,7 @@ export class Hud {
         <li><i class="c-planque"></i>Planque (sauvegarde)</li>
         <li><i class="c-arme"></i>Armurerie</li>
         <li><i class="c-boul"></i>Boulangerie (soins)</li>
-        <li><i class="c-peint"></i>Peinture Express (efface la recherche)</li>
+        <li><i class="c-peint"></i>Peinture Express (préparation, efface la recherche)</li>
         <li><i class="c-garage"></i>Garage (revente de voitures)</li>
         <li><i class="c-trab"></i>Traboules</li>
         <li><i class="c-shop"></i>Boutiques à visiter (McDo, Starbucks, Fnac, H&amp;M, Monoprix, office du tourisme)</li>

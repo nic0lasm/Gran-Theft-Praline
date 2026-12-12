@@ -8,6 +8,12 @@ import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { makeRng, dist, rand, formatMoney } from '../util.js';
 
 const SUP_PRICE = { pistol: 250, smg: 450, rifle: 600, sniper: 700 };
+// (the body shop's colours, by name)
+const PAINTS = [
+  { name: 'noir profond', hex: 0x0e0f11 }, { name: 'blanc nacré', hex: 0xe9e8e3 }, { name: 'gris métal', hex: 0x6d7276 },
+  { name: 'rouge Lyon', hex: 0x9c1219 }, { name: 'bleu nuit', hex: 0x14213d }, { name: 'vert anglais', hex: 0x1c3b2a },
+  { name: 'orange vif', hex: 0xd2561a }, { name: 'rose praline', hex: 0xc2557a },
+];
 
 const PRALINE_COUNT = 20;
 
@@ -370,20 +376,10 @@ export class PickupSystem {
       ]);
     } else if (id === 'peinture') {
       const v = pl.vehicle;
-      if (!v || v.isBoat) { hud.toast('Venez en voiture pour la repeindre.'); return; }
-      const cost = g.police.wanted > 0 ? 300 : 120;
+      if (!v || v.isBoat) { hud.toast('Venez avec le véhicule à préparer.'); return; }
       if (g.police.wanted > 0 && g.police.seen) { hud.toast('Les policiers vous voient : semez-les d’abord !'); return; }
-      if (money() < cost) { hud.toast(`Il faut ${formatMoney(cost)}.`); return; }
-      g.addMoney(-cost);
-      g.hud.fade(0.6, () => {
-        const c = new THREE.Color().setHSL(rand(), 0.6, 0.45);
-        v.bodyMat.color.copy(c);
-        if (g.police.wanted > 0) { g.police.setWanted(0); g.hud.toast('Nouvelle couleur, nouvelle plaque : la police perd votre trace.'); }
-        else g.hud.toast('Voiture repeinte.');
-        v.health = Math.max(v.health, v.maxHealth * 0.8);
-        v.repairBody();
-      });
-    } else if (id === 'garage') {
+      this.customShop(v);
+    } else if (id === 'garage') {    } else if (id === 'garage') {
       const v = pl.vehicle;
       if (!v || v.isBoat) { hud.toast('Le garage rachète les voitures… venez avec une voiture.'); return; }
       const prices = { citadine: 300, berline: 600, sportive: 1600, utilitaire: 500, depanneuse: 550, benne: 700, police: 900, taxi: 500, scooter: 150, fourgon: 2000, velo: 60, velov: 40, trottinette: 25, skate: 15 };
@@ -402,6 +398,60 @@ export class PickupSystem {
         } },
       ]);
     }
+  }
+
+  // Peinture Express, now a full body shop: paint by name (a new plate
+  // with it), engine, brakes, armour, run-flat tyres, repairs. What is
+  // fitted stays on that car (v.tune), read by both physics models.
+  customShop(v) {
+    const g = this.game, hud = g.hud;
+    const T = v.tune || (v.tune = { engine: 0, brakes: 0, armor: 0, runFlat: false, acc: 1, top: 1, brake: 1, base: v.maxHealth });
+    const car = !v.def.bike;
+    const refit = () => {
+      T.acc = 1 + 0.14 * T.engine; T.top = 1 + 0.07 * T.engine; T.brake = 1 + 0.3 * T.brakes;
+      const mh = Math.round(T.base * (1 + 0.3 * T.armor));
+      if (mh !== v.maxHealth) { v.health = Math.min(mh, v.health + (mh - v.maxHealth)); v.maxHealth = mh; }
+      // (the Jolt car is rebuilt with the new parts at the next step)
+      if (v.dyn && g.bodies && g.bodies.dyn) g.bodies.dyn.demote(v);
+      g.audio.tone(140, 0.25, 0.06, 'sawtooth'); g.audio.noiseBurst(0.18, 2600, 0.12, 1, 'highpass');
+    };
+    const pay = (price, fn) => () => {
+      if (g.money < price) { hud.toast('Pas assez d’argent.'); g.audio.fail(); return false; }
+      g.addMoney(-price); fn(); g.audio.cash(); g.stats.tuned = (g.stats.tuned || 0) + 1;
+      return true;
+    };
+    const render = () => {
+      const items = [];
+      const paint = g.police.wanted > 0 ? 300 : 150;
+      for (const c of PAINTS) {
+        items.push({ label: `Peinture : ${c.name}${g.police.wanted > 0 ? ' (+ plaques neuves)' : ''}`, price: paint, action: pay(paint, () => {
+          v.bodyMat.color.setHex(c.hex); v.paint = c.hex;
+          v.health = Math.max(v.health, v.maxHealth * 0.8); v.repairBody();
+          if (g.police.wanted > 0) { g.police.setWanted(0); hud.toast('Nouvelle couleur, nouvelles plaques : la police perd votre trace.'); }
+        }) });
+      }
+      if (v.health < v.maxHealth || v.flat || v.flatW) {
+        const rp = Math.max(40, Math.round((1 - v.health / v.maxHealth) * 400 + (v.flatW ? 80 : 0)));
+        items.push({ label: 'Réparation complète', price: rp, action: pay(rp, () => { v.health = v.maxHealth; v.repairBody(); v.setFlat(false); }) });
+      }
+      if (car) {
+        const eng = [450, 900, 1600][T.engine];
+        if (eng) items.push({ label: `Moteur niveau ${T.engine + 1} (+${14 * (T.engine + 1)} % de couple)`, price: eng, action: pay(eng, () => { T.engine++; refit(); }) });
+        const brk = [300, 700][T.brakes];
+        if (brk) items.push({ label: `Freins niveau ${T.brakes + 1}`, price: brk, action: pay(brk, () => { T.brakes++; refit(); }) });
+        const arm = [600, 1200, 2000][T.armor];
+        if (arm) items.push({ label: `Blindage niveau ${T.armor + 1} (+${30 * (T.armor + 1)} % de résistance)`, price: arm, action: pay(arm, () => { T.armor++; refit(); v.health = v.maxHealth; }) });
+        if (!T.runFlat) items.push({ label: 'Pneus increvables (herses, balles)', price: 500, action: pay(500, () => { T.runFlat = true; v.setFlat(false); refit(); }) });
+      }
+      return items;
+    };
+    // (the list changes with what is fitted: rebuilt after each purchase)
+    const items = render();
+    hud.shop('Peinture Express', `${v.def.name} · moteur ${T.engine}/3 · freins ${T.brakes}/2 · blindage ${T.armor}/3${T.runFlat ? ' · pneus increvables' : ''}`, items.map((it) => ({ ...it, action: () => {
+      const ok = it.action();
+      if (ok !== false) { hud.closeShop(); this.customShop(v); }
+      return false;
+    } })));
   }
 
   update(dt) {
