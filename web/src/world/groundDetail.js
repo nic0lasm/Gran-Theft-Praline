@@ -82,11 +82,16 @@ const PHOTO_GLSL = `
         else { wt = vec3(-z, 1.0 - f.y, 1.0 - f.x); vv[0] = b + 1.0; vv[1] = b + vec2(1.0, 0.0); vv[2] = b + vec2(0.0, 1.0); }
         wt = wt * wt; wt = wt * wt * wt; // (^6: one patch at a time, narrow blends)
         wt /= wt.x + wt.y + wt.z;
+        // (most of the ground lies inside one patch: the others, under 2 %,
+        // are not read, a third of the texture reads where nothing shows)
+        wt *= step(0.02, wt);
+        wt /= wt.x + wt.y + wt.z;
         vec2 slot = vec2(mod(k, GP_N.x), floor(k / GP_N.x));
         col = vec3(0.0); rel = vec3(0.0);
         for (int i = 0; i < 3; i++) {
           vec2 v = vv[i];
           float wi = wt[i];
+          if (wi == 0.0) continue;
           vec2 c = vec2(v.x + 0.5 * v.y, v.y * 0.8660254) * 0.3;
           float a = gpHash(v + 0.37) * 6.2831853, ca = cos(a), sa = sin(a);
           vec2 t = 0.5 + (vec2(gpHash(v + 1.91), gpHash(v + 3.13)) - 0.5) * 0.36 + gpRot(st - c, ca, sa);
@@ -373,6 +378,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         for (int i = 0; i < 3; i++) {
           vec2 v = vv[i];
           float wi = wt[i];
+          if (wi == 0.0) continue;
           vec2 c = vec2(v.x + 0.5 * v.y, v.y * 0.8660254) * 0.3;
           vec2 cw = c * M;
           vec2 gw = vec2(gdDistAt(cw + vec2(0.7, 0.0)).x - gdDistAt(cw - vec2(0.7, 0.0)).x,

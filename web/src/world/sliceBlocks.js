@@ -501,6 +501,9 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     let winLoin = null;
     sc.traverse((m) => {
       if (!m.isMesh) return;
+      // (a block is small and culled on its own: not cut into cells by the
+      // chunker, which cost 10 to 18 ms on the frame a block came in)
+      m.userData.noChunk = true;
       if (m.material.name === 'fenetres-loin') {
         if (!winLoin) {
           winLoin = fadeNear(windowMaterial(), 'far', N + i);
