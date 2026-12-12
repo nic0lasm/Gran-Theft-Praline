@@ -988,7 +988,8 @@ export class Player {
     this.vehicle = v; this.onCar = null; this.climbCar = null;
     this.lastVehicle = v;
     this.hotwire = v.needsWire ? { t: v.wireT || 0, dur: v.wireDur || (v.wireDur = 2.2 + Math.random() * 1.4), sparkT: 0.4, tick: 0 } : null;
-    g.audio.door();
+    // (cars: their own door sounds, on 'enterVehicle')
+    if (v.isBoat || v.isHeli) g.audio.door();
     g.stats.cars++;
     g.events.emit('enterVehicle', v);
   }
@@ -1067,7 +1068,7 @@ export class Player {
     this.h.root.rotation.set(0, this.heading, 0);
     this.h.root.position.set(this.x, 0, this.z);
     this.h.root.visible = true;
-    g.audio.door();
+    if (v.isBoat || v.isHeli) g.audio.door();
     g.events.emit('exitVehicle', v);
     if (bail) {
       const side = (this.x - v.x) * Math.cos(v.heading) - (this.z - v.z) * Math.sin(v.heading) >= 0 ? 1 : -1;

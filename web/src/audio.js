@@ -18,6 +18,9 @@
 import { Bank } from './audio/bank.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// What play() returns for a loaded sound nobody would hear (too far, too
+// many voices): truthy, so callers skip their synthesised stand-in.
+const SILENT = Object.freeze({ src: null, g: null, pan: null, lp: null, send: null, vol: 0, dead: true, stop() {} });
 
 // A street-like impulse response: two walls throwing slaps back, then a
 // diffuse tail (built once, stereo, decorrelated).
@@ -195,8 +198,9 @@ export class Audio {
     return { d, g, pan, front };
   }
 
-  // Play a recorded one-shot. Returns a handle or null (not loaded: the
-  // caller falls back to synthesis). Options:
+  // Play a recorded one-shot. Returns a handle, SILENT (loaded but out of
+  // earshot or crowded out: nothing to play, no fallback either) or null
+  // (not loaded: the caller falls back to synthesis). Options:
   //   x, z      position (none: plain stereo, centred)
   //   vol       level; rate, vary: playback rate and its random spread
   //   ref, max  distance law; delay: true to wait for the sound to travel
@@ -209,15 +213,15 @@ export class Audio {
     let p = null, vol = o.vol ?? 1;
     if (o.x !== undefined) {
       p = this.place(o.x, o.z, o.ref ?? 3, o.max ?? 150);
-      if (!p) return null;
+      if (!p) return SILENT;
       vol *= p.g;
-      if (vol < 0.004 && !o.loop) return null;
+      if (vol < 0.004 && !o.loop) return SILENT;
     }
     // Voice cap: drop the quietest of the old ones.
     if (this.voices.length >= this.maxVoices) {
       let qi = 0;
       for (let i = 1; i < this.voices.length; i++) if (this.voices[i].vol < this.voices[qi].vol) qi = i;
-      if (this.voices[qi].vol > vol && !o.force) return null;
+      if (this.voices[qi].vol > vol && !o.force && !o.loop) return SILENT;
       this.voices[qi].stop();
     }
     const c = this.ctx, t = c.currentTime + (o.at || 0) + (o.delay && p ? p.d / 343 : 0);
@@ -618,7 +622,7 @@ export class Audio {
   pickup() { this.uiDo(() => { this.tone(880, 0.12, 0.08, 'triangle'); this.tone(1320, 0.18, 0.08, 'triangle', 0.08); }); }
   cash() { if (!this.play('cash', { vol: 0.45, bus: 'ui', vary: 0.02 })) this.uiDo(() => { this.tone(1500, 0.06, 0.06, 'square'); this.tone(2000, 0.12, 0.05, 'square', 0.06); }); }
   door(x, z) { if (!this.play('door', { x, z, vol: 0.6, ref: 3, max: 40 })) this.noiseBurst(0.12, 700, 0.25); }
-  carDoor(open, x, z) { if (!this.play(open ? 'cardoor-open' : 'cardoor-close', { x, z, vol: 0.7, ref: 3, max: 45 })) this.door(); }
+  carDoor(open, x, z) { if (!this.play(open ? 'cardoor-open' : 'cardoor-close', { x, z, vol: 0.7, ref: 3, max: 45 })) this.door(x, z); }
   shopBell(x, z) { this.play('shopbell', { x, z, vol: 0.5, ref: 3, max: 20 }); }
   // Police radio: a squelch, a click.
   radio() { this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17); }
