@@ -1627,6 +1627,15 @@ export function gunGeo(kind) {
       part(B.cyl, 0x6d120c, 0, -0.04, 0.12, 0.022, 0.06, 0.022, 0.7, 0, 0),
       part(B.cyl, 0x1a1a1a, 0, -0.02, 0.14, 0.024, 0.02, 0.024, 0.7, 0, 0),
     ]);
+  } else if (kind === 'taser') {
+    // An electric pulse pistol: black grip, yellow body, the black dart
+    // cartridge at the front.
+    GUN_GEOS[kind] = mergeParts([
+      part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.032, 0.05, 0.1),
+      part(B.box, 0xd9c21c, 0, -0.1, 0.045, 0.04, 0.17, 0.06),
+      part(B.box, 0x151515, 0, -0.2, 0.045, 0.046, 0.04, 0.066),
+      part(B.box, 0x2a2a2a, 0, -0.06, -0.02, 0.012, 0.04, 0.04),
+    ]);
   } else if (kind === 'molotov') {
     GUN_GEOS[kind] = mergeParts([
       part(B.cyl, 0x2f5a2a, 0, -0.08, 0.03, 0.035, 0.17, 0.035),

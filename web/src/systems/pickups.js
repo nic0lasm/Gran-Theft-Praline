@@ -341,6 +341,13 @@ export class PickupSystem {
         if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, w.clip * 2)) });
         else items.push({ label: `Munitions : ${w.name} (+${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => { pl.ammo[w.id].reserve += w.ammoPack; }) });
       }
+      // (the taser: drops someone for five seconds without killing them)
+      const tz = WEAPONS.taser;
+      if (!pl.hasWeapon('taser')) items.push({ label: `${tz.name} (non létal, 9 m)`, price: tz.price, action: buy(tz.price, () => {
+        pl.giveWeapon('taser', 4);
+        if (!this.taserToast) { this.taserToast = true; hud.toast('Taser : deux dards à moins de 9 m, cinq secondes de courant, la cible tombe sans mourir. Une cartouche par tir.'); }
+      }) });
+      else items.push({ label: `Cartouches : ${tz.name} (+${tz.ammoPack})`, price: tz.ammoPrice, action: buy(tz.ammoPrice, () => { pl.ammo.taser.reserve += tz.ammoPack; }) });
       // (a suppressor for each gun he has that takes one)
       for (const id of SUPPRESSIBLE) {
         const a = pl.ammo[id];

@@ -25,6 +25,7 @@ const ICONS = {
   bat: 'M5 19l2 2l23-12c4-2 7-4 6-6s-4-1-8 2z',
   knife: 'M4 13h12v5H4zM16 12h4v7h-4zM20 13h14c6 0 10-3 10-3s-4 8-12 8H20z',
   baton: 'M4 13h36v4H4zM10 11h3v8h-3z',
+  taser: 'M8 6h24l4 2v3H22l-2 10h-7l2-10H8zM36 7h4v3h-4z',
   jerrycan: 'M15 7h16l4 4v12H13V9zM18 2h8v3h-8zM31 4l5 3l-2 2l-4-3z',
 };
 

@@ -29,6 +29,7 @@ import { Couples } from './systems/couples.js';
 import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
+import { Taser } from './systems/taser.js';
 import { MyCar } from './systems/myCar.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
@@ -209,6 +210,7 @@ export class Game {
     this.prams = new Prams(this);
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
+    this.taser = new Taser(this);
     this.myCar = new MyCar(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
@@ -496,6 +498,7 @@ export class Game {
         this.prams.reset();
         this.suitcases.reset();
         this.viral.reset();
+        this.taser.reset();
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
@@ -870,6 +873,7 @@ export class Game {
     this.hud.update(dt);
     this.phone.update(dt);
     this.viral.update(dt);
+    this.taser.update(dt);
     this.myCar.update(dt);
     if (!this.interior) this.restVehicles();
     void MISSIONS;

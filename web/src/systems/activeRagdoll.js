@@ -150,6 +150,8 @@ const POSES = {
   // Down and hurting: knees drawn up, arms round the belly.
   curl: { torso: [0.45, 0], head: [0.45, 0], armL: [-0.75, 0.15], elbowL: [-1.9, 0], armR: [-0.7, -0.15], elbowR: [-1.9, 0], legL: [-1.05, 0.05], kneeL: [1.6, 0], legR: [-0.8, -0.05], kneeR: [1.35, 0] },
   // Neutral tone (dying).
+  // Current through the body: every muscle locked, fists to the chest, legs straight.
+  stiff: { torso: [-0.15, 0], head: [-0.35, 0], armL: [-0.2, 0.12], elbowL: [-2.4, 0], armR: [-0.2, -0.12], elbowR: [-2.4, 0], legL: [0.05, 0.08], kneeL: [0.05, 0], legR: [0.05, -0.08], kneeR: [0.05, 0] },
   slack: { torso: [0.05, 0], head: [0.1, 0], armL: [-0.15, 0.1], elbowL: [-0.4, 0], armR: [-0.15, -0.1], elbowR: [-0.4, 0], legL: [-0.15, 0], kneeL: [0.25, 0], legR: [-0.1, 0], kneeR: [0.2, 0] },
 };
 
@@ -374,6 +376,7 @@ export class ActiveRagdoll {
 
   // What the body tries to do now.
   behaviour() {
+    if (this.stiff) return 'stiff';
     if (this.down) return this.alive ? 'curl' : 'slack';
     // Falling: which way, seen from the chest?
     const vx = this.vel.x, vz = this.vel.z;
@@ -411,6 +414,7 @@ export class ActiveRagdoll {
     this.read();
     // Tone: the conscious keep fighting; the dying fade within a second.
     if (!this.alive) this.tone = Math.max(0, this.tone - dt * 0.9);
+    else if (this.stiff) this.tone = 1;
     else if (this.down) this.tone = Math.max(0.35, this.tone - dt * 0.4);
     // Down: the body rests on the ground (pelvis or chest low, slow).
     const sp = Math.hypot(this.vel.x, this.vel.y, this.vel.z);

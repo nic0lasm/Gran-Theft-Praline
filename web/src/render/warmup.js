@@ -38,6 +38,7 @@ import { SKATE_MATS } from '../entities/skateModel.js';
 import { sceneMaterials } from '../systems/crimeScene.js';
 import { ticketMesh } from '../systems/wardens.js';
 import { FUEL_MAT, STREAM_MAT } from '../systems/fuel.js';
+import { wireMesh } from '../systems/taser.js';
 import { PRAM_MAT, pramGeo } from '../systems/prams.js';
 import { CASE_MAT, caseGeo } from '../systems/suitcases.js';
 
@@ -196,6 +197,8 @@ export class Warmup {
     try { const m = new THREE.Mesh(pramGeo(0, 0), PRAM_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
+    // (the taser's wires)
+    try { holder.add(wireMesh()); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)
     try { holder.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), bannerMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), POLE_MAT)); } catch (e) { /* when it comes */ }
     // (and the throw arc's dots: an instanced mesh, and its landing ring)

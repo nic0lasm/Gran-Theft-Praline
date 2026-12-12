@@ -10,6 +10,7 @@ import { T } from '../world/grid.js';
 import { rand, dist, clamp, wrapAngle, dampAngle, lerp } from '../util.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { WEATHER } from './weather.js';
+import { LETHAL } from './weapons.js';
 
 let TORCH_GEO = null;
 
@@ -348,11 +349,33 @@ export class PoliceSystem {
     // still try), keep their distance and shout at him to let go.
     const held = !!(pl.shield && !pl.shield.ped.dead);
     if (held && los && d < 30 && g.speech && rand() < dt * 0.5) g.speech.say(c, 'copHostage', { cd: 4 });
-    const shoot = !yielding && this.wanted >= 2 && los && d < 38 && (!held || this.wanted >= 4);
+    // One star (two against a man with no gun in his hand): the taser
+    // rather than the pistol. A shout, a second's aim, the darts.
+    const lethal = LETHAL(pl.weapon);
+    const taserOk = !c.swat && !yielding && !held && !pl.vehicle && !pl.dead && !pl.swim && !pl.rag && !pl.getup && !g.interior &&
+      (this.wanted === 1 || (this.wanted === 2 && !lethal));
+    c.nearT = los && d < 9 ? (c.nearT || 0) + dt : 0;
+    if (c.taserAim) {
+      c.speed = 0; c.anim = 'aim'; c.cover = null; c.crouch = false;
+      c.heading = dampAngle(c.heading, Math.atan2(tx - c.x, tz - c.z), 12, dt);
+      if (!taserOk || !los || d > 11) { c.taserAim = 0; c.taserHold = g.time + 0.5; }
+      else if (g.time >= c.taserAim) { c.taserAim = 0; c.taserCd = g.time + rand.range(6, 9); this.taserShot(c, pl, d); return; }
+      else return;
+    }
+    if (taserOk && los && d > 2.4 && d < 9 && (pl.speed > 1.5 || c.nearT > 5) && g.time > (c.taserCd || 0)) {
+      c.taserAim = g.time + rand.range(0.7, 1.1);
+      c.h.setGun('taser'); c.h.gun.visible = true;
+      if (g.speech) g.speech.say(c, 'copTaser', { cd: 2, force: true });
+      return;
+    }
+    if (c.taserHold && g.time > c.taserHold) { c.taserHold = 0; c.h.setGun(c.swat ? 'long' : 'pistol'); }
+    const shoot = !yielding && this.wanted >= 2 && !(this.wanted === 2 && !lethal && !pl.vehicle) && los && d < 38 && (!held || this.wanted >= 4);
     // Lost sight: comb the search zone instead of homing in on the player.
     const hunt = !this.seen && !los && this.lastSeen;
     const sp = hunt ? this.searchPoint(c) : null;
-    const want = hunt ? 0 : yielding ? 1.2 : held ? 8 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
+    // (a man down, or one with no gun at two stars: they come for the cuffs)
+    const closeIn = yielding || (pl.rag && this.wanted <= 2) || (this.wanted === 2 && !lethal && !pl.vehicle);
+    const want = hunt ? 0 : closeIn ? 1.2 : held ? 8 : this.wanted >= 2 ? (los ? (c.swat ? 14 : 9) : 1.5) : 1.2;
     const face = hunt ? Math.atan2(sp.x - c.x, sp.z - c.z) : Math.atan2(tx - c.x, tz - c.z);
     // A gunfight on foot: behind a car when one is near (duck, pop up and
     // shoot), every third one working round the side; they shout to each other.
@@ -449,6 +472,21 @@ export class PoliceSystem {
       this.arrest += dt * (yielding ? 1.6 : 1);
       this.arrestBy = c;
     }
+  }
+
+  // A cop's taser shot at the player: from the chest, wide of a man who
+  // runs, rolls or is far.
+  taserShot(c, pl, d) {
+    const g = this.game, fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+    const o = new THREE.Vector3(c.x + fx * 0.45, (c.y || 0) + 1.35, c.z + fz * 0.45);
+    const dir = new THREE.Vector3(pl.x - o.x, (pl.y || 0) + (pl.crouch ? 0.7 : 1.05) - o.y, pl.z - o.z).normalize();
+    const chance = clamp(0.88 - pl.speed * 0.05 - (pl.roll ? 0.6 : 0) - d * 0.02, 0.2, 0.88);
+    if (rand() > chance) {
+      dir.x += rand.range(-0.14, 0.14); dir.y += rand.range(-0.06, 0.02); dir.z += rand.range(-0.14, 0.14);
+      dir.normalize();
+    }
+    g.taser.fire(c, o, dir, g.weapons.trace(o, dir, 10, c), 10);
+    c.taserHold = g.time + 6;
   }
 
   updateHeli(dt) {

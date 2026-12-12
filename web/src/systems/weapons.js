@@ -36,9 +36,13 @@ export const WEAPONS = {
   // fuel.js); the right button tosses a lit match. Its ammo is how full it
   // is, in per cent.
   jerrycan: { id: 'jerrycan', name: 'Jerrican d’essence', pour: true, rate: 0, clip: 100, ammoPrice: 60, ammoPack: 100, gun: 'jerrycan' },
+  // An electric pulse pistol (systems/taser.js): two darts on wires, five
+  // seconds of current, whoever is hit drops stiff and shaking, then gets
+  // up. One cartridge at a time.
+  taser: { id: 'taser', name: 'Pistolet à impulsion « Canut »', stun: true, dmg: 0, rate: 1.0, clip: 1, spread: 0.02, range: 9, price: 300, ammoPrice: 45, ammoPack: 6, gun: 'taser' },
 };
 WEAPONS.smg.gun = 'smg';
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'jerrycan'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'taser', 'jerrycan'];
 
 // Guns that take a suppressor (sold at the Arsenal, kept on the gun in
 // its ammo record: saved with it, lost with it).
@@ -50,6 +54,8 @@ export function gunKind(pl, w) {
 export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
 export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw && !WEAPONS[id].pour);
+// What makes the police reach for their guns rather than the taser.
+export const LETHAL = (id) => { const w = WEAPONS[id]; return !!w && !w.melee && !w.pour && !w.stun; };
 
 
 // Which part of a person a round struck: 'legs' under the hips, 'arm' when
@@ -412,7 +418,7 @@ export class WeaponSystem {
     // is close or sees it reacts (the gunshot's crime and panic are not raised).
     const quiet = !!inv.sup && SUPPRESSIBLE.has(w.id);
     if (quiet) this.quietShotT = g.time;
-    else this.lastShotT = g.time;
+    else if (!w.stun) this.lastShotT = g.time;
     // Aim ray from the camera, then from the muzzle to that point.
     const cam = g.camera;
     const camDir = new THREE.Vector3();
@@ -430,6 +436,20 @@ export class WeaponSystem {
     const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
     const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1) * (1 + (pl.gas || 0) * 2.5);
+    if (w.stun) {
+      // The taser: two darts and their wires (systems/taser.js); no bang,
+      // no flash, a small kick.
+      const dir = aimPoint.clone().sub(muzzle).normalize();
+      dir.x += rand.range(-1, 1) * w.spread * spreadK; dir.y += rand.range(-1, 1) * w.spread * spreadK * 0.5; dir.z += rand.range(-1, 1) * w.spread * spreadK;
+      dir.normalize();
+      const hit = this.trace(muzzle, dir, w.range, pl);
+      this.coverSkip = skip0;
+      g.taser.fire(pl, muzzle, dir, hit, w.range);
+      g.cam.kick(0.006, 0);
+      g.stats.shots++;
+      if (inv.clip <= 0 && inv.reserve > 0) this.reload();
+      return;
+    }
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = aimPoint.clone().sub(muzzle).normalize();
@@ -506,7 +526,7 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
+    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1;
     this.game.audio.door();
   }
 
