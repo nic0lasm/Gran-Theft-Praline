@@ -1347,7 +1347,7 @@ export class Player {
     // each gear change and races when the wheels spin.
     const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
     if (v.def.cycle) g.audio.engine(false, 0, 0);
-    else g.audio.engine(true, rpm01, Math.abs(controls.throttle));
+    else g.audio.engine(true, rpm01, Math.abs(controls.throttle), v.def.bike ? 'bike' : v.def.bus ? 'bus' : 'car');
     // Squealing tyres: sliding sideways, spinning or locked on the road.
     let slip = 0;
     if (v.dyn && v.dyn.wheels) {

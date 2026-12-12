@@ -63,12 +63,22 @@ Intérieur de référence du fast-food. Sous licence CC BY 4.0 (https://creative
 
 La liste complète est dans `assets/SOURCES.md`.
 
+### Son du jeu web (assets/audio)
+
+Musique de Kevin MacLeod (incompetech.com), sous licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), seulement réencodée et égalisée en volume : "Apero Hour", "Basic Implosion", "Brain Dance", "Canon in D for Two Harps", "Chillin Hard", "Dance of the Sugar Plum Fairy", "Deadly Roulette", "Deuces", "Disco Medusae", "Disco con Tutti", "Divertimento K131", "Duet Musette", "Feelin Good", "Funkorama", "Funky Chunk", "George Street Shuffle", "Gymnopedie No. 1", "Gymnopedie No. 3", "Hot Pursuit", "I Can Feel it Coming", "Jet Fueled Vixen", "Laser Groove", "Late Night Radio", "Lewis and Dekalb", "Miami Nights - Extended Theme", "Modern Jazz Samba", "Mystery Sax", "Night in Venice", "Nouvelle Noel", "Outfoxing the Fox", "Overcast", "Parisian", "Prelude in C (BWV 846)", "Pyro Flow", "Realizer", "Sancho Panza gets a Latte", "Slow Jam", "Spy Glass", "Suave Standpipe", "Tango de Manzana", "Valse Gymnopedie", "Vicious", "Voltaic".
+
+- « riviere-river.ogg » par Glaneur de sons (https://freesound.org/people/Glaneur%20de%20sons/sounds/24511/), CC BY 4.0, découpé et bouclé (ambiance de rivière)
+- « Vespa Driveby Tunnel » par qubodup (https://freesound.org/people/qubodup/sounds/861358/), CC BY 4.0, découpé (passage de scooter)
+
+Tous les autres sons enregistrés du jeu web viennent de Freesound sous CC0 1.0 ; la liste fichier par fichier (auteur, titre, lien) est `assets/audio/credits.json`.
+
 ## Son et polices
 
 | Élément | Source | Licence |
 | ---- | ---- | ---- |
 | Effets, ambiances, voix de passants, radio | Générés par `tools/audio` (aucun enregistrement, aucune voix réelle) | MIT (original) |
 | Enregistrement d'ambiance de rue (`SW_Amb_Street_Day`), s'il est gardé | Voir `assets/SOURCES.md` | Comme indiqué là |
+| Musique, effets et ambiances du jeu web (`assets/audio`) | Musique de Kevin MacLeod et enregistrements Freesound, voir les attributions ci-dessus et `assets/audio/credits.json` | CC BY 4.0 (crédités ci-dessus) et CC0 1.0 |
 | Polices | Polices par défaut du moteur (Roboto) | Apache 2.0 |
 
 ## Marques, personnes et autres jeux

@@ -817,7 +817,7 @@ export class RiverSystem {
     const p = new THREE.Vector3(b.x, b.y + 1, b.z);
     g.effects.explosion(p);
     this.splash(b.x, b.z, 2.5);
-    g.audio.explosion();
+    g.audio.explosion(b.x, b.z);
     const dp = dist(b.x, b.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, Math.max(0, 1 - dp / 40));
     if (pl.vehicle === b) { this.leaveBoat(pl, true); pl.hurt(150); }

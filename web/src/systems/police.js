@@ -803,19 +803,20 @@ export class PoliceSystem {
     }
     this.updateHeli(dt);
     // Siren volume: nearest unit with siren on.
-    let near = Infinity;
-    for (const v of this.units) if (v.siren && !v.dead && v.driver) near = Math.min(near, dist(v.x, v.z, pl.x, pl.z));
+    let near = Infinity, sx, sz;
+    for (const v of this.units) if (v.siren && !v.dead && v.driver) { const d = dist(v.x, v.z, pl.x, pl.z); if (d < near) { near = d; sx = v.x; sz = v.z; } }
     if (g.river) near = Math.min(near, g.river.sirenNear());
     if (pl.vehicle && pl.vehicle.siren && !pl.vehicle.dead) near = Math.min(near, 12); // (his own, from the cab)
     for (const s of [g.rescue, g.fireBrigade]) {
       const e = s && s.unit && s.unit.v;
-      if (e && e.siren && e.driver) near = Math.min(near, dist(e.x, e.z, pl.x, pl.z));
+      if (e && e.siren && e.driver) { const d = dist(e.x, e.z, pl.x, pl.z); if (d < near) { near = d; sx = e.x; sz = e.z; } }
     }
     // (a police car chasing someone else's car)
     const ts = g.trafficStop && g.trafficStop.s;
-    if (ts && ts.chase && ts.v.siren && ts.v.driver && !ts.v.dead) near = Math.min(near, dist(ts.v.x, ts.v.z, pl.x, pl.z));
+    if (ts && ts.chase && ts.v.siren && ts.v.driver && !ts.v.dead) { const d = dist(ts.v.x, ts.v.z, pl.x, pl.z); if (d < near) { near = d; sx = ts.v.x; sz = ts.v.z; } }
+    if (pl.vehicle && pl.vehicle.siren && !pl.vehicle.dead) sx = undefined;
     this.sirenLevel = near < 150 ? 1 - near / 150 : 0;
-    g.audio.siren(this.sirenLevel, g.time);
+    g.audio.siren(this.sirenLevel, g.time, sx, sz);
     void wrapAngle;
   }
 

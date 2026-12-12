@@ -553,7 +553,7 @@ export class CombatSystem {
     if (this.game.fuel && !this.game.interior) this.game.fuel.igniteAt(pos.x, pos.z, radius * 0.7, from);
     const g = this.game, pl = g.player;
     g.effects.explosion(pos);
-    g.audio.explosion();
+    g.audio.explosion(pos.x, pos.z);
     const dp = dist(pos.x, pos.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
     if (!isWater(pos.x, pos.z)) this.scorch(pos.x, pos.z, radius * 0.42);

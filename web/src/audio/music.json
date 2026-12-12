@@ -1,0 +1,316 @@
+{
+ "stations": [
+  {
+   "id": "fourviere",
+   "name": "Radio Fourvière",
+   "style": "pop, funk et disco",
+   "gain": 1,
+   "tracks": [
+    {
+     "file": "fourviere/funky-chunk.ogg",
+     "title": "Funky Chunk",
+     "dur": 239.02,
+     "bpm": 115
+    },
+    {
+     "file": "fourviere/disco-con-tutti.ogg",
+     "title": "Disco con Tutti",
+     "dur": 236.35,
+     "bpm": 115
+    },
+    {
+     "file": "fourviere/overcast.ogg",
+     "title": "Overcast",
+     "dur": 228.08,
+     "bpm": 120
+    },
+    {
+     "file": "fourviere/feelin-good.ogg",
+     "title": "Feelin Good",
+     "dur": 225.41,
+     "bpm": 131
+    },
+    {
+     "file": "fourviere/funkorama.ogg",
+     "title": "Funkorama",
+     "dur": 201.46,
+     "bpm": 101
+    },
+    {
+     "file": "fourviere/nouvelle-noel.ogg",
+     "title": "Nouvelle Noel",
+     "dur": 191.16,
+     "bpm": 135
+    }
+   ]
+  },
+  {
+   "id": "canut",
+   "name": "Canut FM",
+   "style": "électro",
+   "gain": 0.95,
+   "tracks": [
+    {
+     "file": "canut/brain-dance.ogg",
+     "title": "Brain Dance",
+     "dur": 214.91,
+     "bpm": 124
+    },
+    {
+     "file": "canut/voltaic.ogg",
+     "title": "Voltaic",
+     "dur": 196.08,
+     "bpm": 120
+    },
+    {
+     "file": "canut/realizer.ogg",
+     "title": "Realizer",
+     "dur": 310.15,
+     "bpm": 125
+    },
+    {
+     "file": "canut/laser-groove.ogg",
+     "title": "Laser Groove",
+     "dur": 168.07,
+     "bpm": 140
+    },
+    {
+     "file": "canut/disco-medusae.ogg",
+     "title": "Disco Medusae",
+     "dur": 221.28,
+     "bpm": 115
+    },
+    {
+     "file": "canut/late-night-radio.ogg",
+     "title": "Late Night Radio",
+     "dur": 263.6,
+     "bpm": 72
+    }
+   ]
+  },
+  {
+   "id": "gones",
+   "name": "Gones FM",
+   "style": "hip-hop",
+   "gain": 0.95,
+   "tracks": [
+    {
+     "file": "gones/basic-implosion.ogg",
+     "title": "Basic Implosion",
+     "dur": 189.54,
+     "bpm": 95
+    },
+    {
+     "file": "gones/vicious.ogg",
+     "title": "Vicious",
+     "dur": 225.07,
+     "bpm": 80
+    },
+    {
+     "file": "gones/lewis-and-dekalb.ogg",
+     "title": "Lewis and Dekalb",
+     "dur": 196.73,
+     "bpm": 72
+    },
+    {
+     "file": "gones/chillin-hard.ogg",
+     "title": "Chillin Hard",
+     "dur": 234.06,
+     "bpm": 80
+    },
+    {
+     "file": "gones/slow-jam.ogg",
+     "title": "Slow Jam",
+     "dur": 265.67,
+     "bpm": 75
+    },
+    {
+     "file": "gones/pyro-flow.ogg",
+     "title": "Pyro Flow",
+     "dur": 234.34,
+     "bpm": 84
+    }
+   ]
+  },
+  {
+   "id": "jazz",
+   "name": "Jazz à Vienne",
+   "style": "jazz",
+   "gain": 1.05,
+   "tracks": [
+    {
+     "file": "jazz/night-in-venice.ogg",
+     "title": "Night in Venice",
+     "dur": 218.15,
+     "bpm": 114
+    },
+    {
+     "file": "jazz/deuces.ogg",
+     "title": "Deuces",
+     "dur": 190.8,
+     "bpm": 190
+    },
+    {
+     "file": "jazz/apero-hour.ogg",
+     "title": "Apero Hour",
+     "dur": 283.04,
+     "bpm": 140
+    },
+    {
+     "file": "jazz/spy-glass.ogg",
+     "title": "Spy Glass",
+     "dur": 226.98,
+     "bpm": 110
+    },
+    {
+     "file": "jazz/george-street-shuffle.ogg",
+     "title": "George Street Shuffle",
+     "dur": 268.3,
+     "bpm": 153
+    },
+    {
+     "file": "jazz/modern-jazz-samba.ogg",
+     "title": "Modern Jazz Samba",
+     "dur": 248.53,
+     "bpm": 85
+    }
+   ]
+  },
+  {
+   "id": "musette",
+   "name": "Musette Bouchon",
+   "style": "musette, valse et tango",
+   "gain": 1.05,
+   "tracks": [
+    {
+     "file": "musette/duet-musette.ogg",
+     "title": "Duet Musette",
+     "dur": 140.06,
+     "bpm": 60
+    },
+    {
+     "file": "musette/tango-de-manzana.ogg",
+     "title": "Tango de Manzana",
+     "dur": 182.44,
+     "bpm": 127
+    },
+    {
+     "file": "musette/suave-standpipe.ogg",
+     "title": "Suave Standpipe",
+     "dur": 219.27,
+     "bpm": 75
+    },
+    {
+     "file": "musette/parisian.ogg",
+     "title": "Parisian",
+     "dur": 41.45,
+     "bpm": 52
+    },
+    {
+     "file": "musette/valse-gymnopedie.ogg",
+     "title": "Valse Gymnopedie",
+     "dur": 191.76,
+     "bpm": 77
+    },
+    {
+     "file": "musette/sancho-panza-gets-a-latte.ogg",
+     "title": "Sancho Panza gets a Latte",
+     "dur": 193.2,
+     "bpm": 84
+    }
+   ]
+  },
+  {
+   "id": "classique",
+   "name": "Radio Saint-Jean",
+   "style": "classique",
+   "gain": 1.1,
+   "tracks": [
+    {
+     "file": "classique/gymnopedie-no-1.ogg",
+     "title": "Gymnopedie No. 1",
+     "dur": 187.09,
+     "bpm": 77
+    },
+    {
+     "file": "classique/gymnopedie-no-3.ogg",
+     "title": "Gymnopedie No. 3",
+     "dur": 145.01,
+     "bpm": 77
+    },
+    {
+     "file": "classique/prelude-in-c-bwv-846.ogg",
+     "title": "Prelude in C (BWV 846)",
+     "dur": 178.7,
+     "bpm": 49
+    },
+    {
+     "file": "classique/canon-in-d-for-two-harps.ogg",
+     "title": "Canon in D for Two Harps",
+     "dur": 339.62,
+     "bpm": 83
+    },
+    {
+     "file": "classique/divertimento-k131.ogg",
+     "title": "Divertimento K131",
+     "dur": 122.44,
+     "bpm": 138
+    },
+    {
+     "file": "classique/dance-of-the-sugar-plum-fairy.ogg",
+     "title": "Dance of the Sugar Plum Fairy",
+     "dur": 119.9,
+     "bpm": 53
+    }
+   ]
+  }
+ ],
+ "score": {
+  "id": "score",
+  "name": "Musique du jeu",
+  "tracks": [
+   {
+    "file": "score/deadly-roulette.ogg",
+    "title": "Deadly Roulette",
+    "dur": 159.29,
+    "bpm": 104
+   },
+   {
+    "file": "score/hot-pursuit.ogg",
+    "title": "Hot Pursuit",
+    "dur": 169.25,
+    "bpm": 122
+   },
+   {
+    "file": "score/outfoxing-the-fox.ogg",
+    "title": "Outfoxing the Fox",
+    "dur": 175.46,
+    "bpm": 160
+   },
+   {
+    "file": "score/jet-fueled-vixen.ogg",
+    "title": "Jet Fueled Vixen",
+    "dur": 159.66,
+    "bpm": 100
+   },
+   {
+    "file": "score/miami-nights-extended-theme.ogg",
+    "title": "Miami Nights - Extended Theme",
+    "dur": 201.2,
+    "bpm": 105
+   },
+   {
+    "file": "score/i-can-feel-it-coming.ogg",
+    "title": "I Can Feel it Coming",
+    "dur": 215.17,
+    "bpm": 94
+   },
+   {
+    "file": "score/mystery-sax.ogg",
+    "title": "Mystery Sax",
+    "dur": 275.36,
+    "bpm": 60
+   }
+  ]
+ }
+}

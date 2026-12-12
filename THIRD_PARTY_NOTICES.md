@@ -63,12 +63,22 @@ Fast-food reference interior. Licensed under CC BY 4.0 (https://creativecommons.
 
 The full list is kept in `assets/SOURCES.md`.
 
+### Web game sound (assets/audio)
+
+Music by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), re-encoded and loudness-matched only: "Apero Hour", "Basic Implosion", "Brain Dance", "Canon in D for Two Harps", "Chillin Hard", "Dance of the Sugar Plum Fairy", "Deadly Roulette", "Deuces", "Disco Medusae", "Disco con Tutti", "Divertimento K131", "Duet Musette", "Feelin Good", "Funkorama", "Funky Chunk", "George Street Shuffle", "Gymnopedie No. 1", "Gymnopedie No. 3", "Hot Pursuit", "I Can Feel it Coming", "Jet Fueled Vixen", "Laser Groove", "Late Night Radio", "Lewis and Dekalb", "Miami Nights - Extended Theme", "Modern Jazz Samba", "Mystery Sax", "Night in Venice", "Nouvelle Noel", "Outfoxing the Fox", "Overcast", "Parisian", "Prelude in C (BWV 846)", "Pyro Flow", "Realizer", "Sancho Panza gets a Latte", "Slow Jam", "Spy Glass", "Suave Standpipe", "Tango de Manzana", "Valse Gymnopedie", "Vicious", "Voltaic".
+
+- "riviere-river.ogg" by Glaneur de sons (https://freesound.org/people/Glaneur%20de%20sons/sounds/24511/), CC BY 4.0, cut and looped (river bed)
+- "Vespa Driveby Tunnel" by qubodup (https://freesound.org/people/qubodup/sounds/861358/), CC BY 4.0, cut (scooter pass-by)
+
+Every other recorded sound of the web game comes from Freesound under CC0 1.0; the per-file list (author, title, link) is `assets/audio/credits.json`.
+
 ## Sound and fonts
 
 | Item | Source | Licence |
 | ---- | ---- | ---- |
 | Sound effects, ambiences, voices of passers-by, radio | Generated procedurally by `tools/audio` (no recording, no real voice) | MIT (original) |
 | Street ambience recording (`SW_Amb_Street_Day`), if kept | See `assets/SOURCES.md` | As listed there |
+| Web game music, sound effects, city ambiences (`assets/audio`) | Kevin MacLeod music and Freesound recordings, see the attributions above and `assets/audio/credits.json` | CC BY 4.0 (credited above) and CC0 1.0 |
 | Fonts | Engine default fonts (Roboto) | Apache 2.0 |
 
 ## Brands, people and other games

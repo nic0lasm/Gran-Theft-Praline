@@ -1,0 +1,109 @@
+{
+ "_doc": "Car radio stations and the score of the web game: tracks by Kevin MacLeod (incompetech.com), CC BY 4.0, chosen by title in incompetech's catalogue (pieces.json). prep.py encodes them into assets/audio/music and writes web/src/audio/music.json.",
+ "stations": [
+  {
+   "id": "fourviere",
+   "name": "Radio Fourvière",
+   "style": "pop, funk et disco",
+   "gain": 1,
+   "tracks": [
+    "Funky Chunk",
+    "Disco con Tutti",
+    "Overcast",
+    "Feelin Good",
+    "Funkorama",
+    "Nouvelle Noel"
+   ],
+   "kbps": 36
+  },
+  {
+   "id": "canut",
+   "name": "Canut FM",
+   "style": "électro",
+   "gain": 0.95,
+   "tracks": [
+    "Brain Dance",
+    "Voltaic",
+    "Realizer",
+    "Laser Groove",
+    "Disco Medusae",
+    "Late Night Radio"
+   ],
+   "kbps": 36
+  },
+  {
+   "id": "gones",
+   "name": "Gones FM",
+   "style": "hip-hop",
+   "gain": 0.95,
+   "tracks": [
+    "Basic Implosion",
+    "Vicious",
+    "Lewis and Dekalb",
+    "Chillin Hard",
+    "Slow Jam",
+    "Pyro Flow"
+   ],
+   "kbps": 36
+  },
+  {
+   "id": "jazz",
+   "name": "Jazz à Vienne",
+   "style": "jazz",
+   "gain": 1.05,
+   "tracks": [
+    "Night in Venice",
+    "Deuces",
+    "Apero Hour",
+    "Spy Glass",
+    "George Street Shuffle",
+    "Modern Jazz Samba"
+   ],
+   "kbps": 36
+  },
+  {
+   "id": "musette",
+   "name": "Musette Bouchon",
+   "style": "musette, valse et tango",
+   "gain": 1.05,
+   "tracks": [
+    "Duet Musette",
+    "Tango de Manzana",
+    "Suave Standpipe",
+    "Parisian",
+    "Valse Gymnopedie",
+    "Sancho Panza gets a Latte"
+   ],
+   "kbps": 36
+  },
+  {
+   "id": "classique",
+   "name": "Radio Saint-Jean",
+   "style": "classique",
+   "gain": 1.1,
+   "tracks": [
+    "Gymnopedie No. 1",
+    "Gymnopedie No. 3",
+    "Prelude in C (BWV 846)",
+    "Canon in D for Two Harps",
+    "Divertimento K131",
+    "Dance of the Sugar Plum Fairy"
+   ],
+   "kbps": 36
+  }
+ ],
+ "score": {
+  "id": "score",
+  "name": "Musique du jeu",
+  "kbps": 56,
+  "tracks": [
+   "Deadly Roulette",
+   "Hot Pursuit",
+   "Outfoxing the Fox",
+   "Jet Fueled Vixen",
+   "Miami Nights - Extended Theme",
+   "I Can Feel it Coming",
+   "Mystery Sax"
+  ]
+ }
+}

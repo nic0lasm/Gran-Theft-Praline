@@ -247,6 +247,7 @@ export class WeaponSystem {
       const helm = head && hit.target.h && hit.target.h.helmetOn;
       if (helm) { hit.target.h.setHelmet(false); g.effects.sparks(hit.point, 0xffe0a0, 5); g.audio.noiseBurst(0.06, 2600, 0.25, 0.8, 'highpass'); }
       hit.target.damage(dmg * (head && !helm ? 2.5 : 1), from);
+      g.audio.impact('flesh', hit.point.x, hit.point.z, 0.7);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'dog') {
       g.dogs.shot(hit.target, from);
@@ -267,8 +268,9 @@ export class WeaponSystem {
     } else if (hit.kind === 'vehicle') {
       const v = hit.target;
       if (dir && g.effects.metalSparks) g.effects.metalSparks(hit.point, dir); else g.effects.sparks(hit.point, 0xffe0a0, 4);
+      g.audio.impact('metal', hit.point.x, hit.point.z);
       if (dir && !v.isBoat && hit.point.y - (v.y || 0) <= v.def.hgt * 0.62) {
-        if (v.lampAt && v.lampAt(hit.point.x, hit.point.y, hit.point.z)) { g.audio.glass(); if (g.effects.carDebris) g.effects.carDebris(v, hit.point.x, hit.point.y, hit.point.z, -dir.x, -dir.z, 7, false, 1); }
+        if (v.lampAt && v.lampAt(hit.point.x, hit.point.y, hit.point.z)) { g.audio.glass(hit.point.x, hit.point.z); if (g.effects.carDebris) g.effects.carDebris(v, hit.point.x, hit.point.y, hit.point.z, -dir.x, -dir.z, 7, false, 1); }
         else g.effects.carHole(v, hit.point, dir);
       }
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
@@ -307,6 +309,7 @@ export class WeaponSystem {
       // A shop window takes it (shotGlass.js), or the stone does.
       if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
+      if (!g.interior) g.audio.impact('stone', hit.point.x, hit.point.z, 0.8);
       // A glancing shot skips off the stone with a whine.
       if (dir && hit.normal && !g.interior) {
         const dn = dir.x * hit.normal.x + dir.y * hit.normal.y + dir.z * hit.normal.z;
@@ -314,7 +317,7 @@ export class WeaponSystem {
           _ric.copy(dir).addScaledVector(hit.normal, -2 * dn).negate();
           g.effects.metalSparks(hit.point, _ric, 5);
           const dp = dist(hit.point.x, hit.point.z, g.player.x, g.player.z);
-          g.audio.ricochet(Math.max(0, 1 - dp / 45));
+          g.audio.ricochet(Math.max(0, 1 - dp / 45) > 0 ? 1 : 0, hit.point.x, hit.point.z);
         }
       }
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
@@ -416,7 +419,7 @@ export class WeaponSystem {
     const inv = pl.ammo[w.id];
     if (!inv || inv.clip <= 0) {
       if (inv && inv.reserve > 0) this.reload();
-      else { g.audio.click(); this.cd = 0.3; }
+      else { g.audio.dryFire(); this.cd = 0.3; }
       return;
     }
     inv.clip--;
@@ -493,6 +496,7 @@ export class WeaponSystem {
     if (quiet) { g.audio.suppressed(w.sound); this.quietShot(pl); }
     else {
       g.audio.gunshot(w.sound);
+      g.audio.casing(w.sound);
       // Shots are a crime when someone hears them.
       g.police.crime(1, pl.x, pl.z, 'shot');
     }
@@ -534,7 +538,7 @@ export class WeaponSystem {
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
     this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1;
-    this.game.audio.door();
+    this.game.audio.reload();
   }
 
   finishReload() {
@@ -766,7 +770,7 @@ export class WeaponSystem {
       g.effects.tracer(m, end, 0xfff0c0);
     } else g.effects.tracer(o, end, 0xfff0c0);
     const dp = dist(shooter.x, shooter.z, g.player.x, g.player.z);
-    g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80));
+    g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80), shooter.x, shooter.z);
     if (target === g.player && !target.vehicle && !(hit && hit.kind === 'player')) this.whizPlayer(o, end);
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);
