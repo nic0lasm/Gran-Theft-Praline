@@ -1035,6 +1035,7 @@ export class Player {
     const v = this.vehicle;
     if (!v) return;
     if (this.hotwire) { this.hotwire = null; this.h.hotwireK = 0; }
+    if (v.isHeli) { this.game.helis.leave(this, force); return; }
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
     if (v.siren && v.driver === 'player') v.siren = false;
@@ -1213,6 +1214,7 @@ export class Player {
   // At the helm of a boat: the river system does the physics.
   updateBoating(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (v.isHeli) { g.helis.drive(this, dt); return; }
     const controls = { throttle: input.throttle(), steer: input.steer() };
     const impact = g.river.driveBoat(v, dt, controls);
     if (impact > 4) {
@@ -2020,6 +2022,7 @@ export class CameraRig {
         this.pitch = lerp(this.pitch, 0.22, dt * 2);
       }
       d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
+      if (v.isHeli) { d += 3 + Math.min(10, v.alt * 0.08); if (this.lookTimer <= 0 && sp <= 2) this.pitch = lerp(this.pitch, 0.3, dt * 1.5); }
       height = (v.isBoat ? v.y + 0.6 : 0) + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
@@ -2056,11 +2059,12 @@ export class CameraRig {
     // Pull in when a facade is between the player and the camera.
     let dd = this.dist;
     const hor = Math.hypot(dirX, dirZ) || 1;
-    const free = g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
+    // (a helicopter over the roofs looks down past them)
+    const free = pl.vehicle && pl.vehicle.isHeli && target.y > 22 ? dd + 1 : g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
     dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
     const cam = this.camera;
     // On the river the camera may go down to the water; it stays off the quai walls.
-    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat));
+    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli));
     cam.position.set(ox + dirX * dd, Math.max(wet ? WATER_Y + 0.45 : 0.35, target.y + sp * dd), oz + dirZ * dd);
     if (wet && cam.position.y < 0.6 && !riverAt(cam.position.x, cam.position.z, 0.35)) {
       // (drawn back towards the player until over the water)
