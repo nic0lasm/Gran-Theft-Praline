@@ -557,8 +557,11 @@ export class Ped {
     }
     // Far from the camera the simple body is posed at 30 or 20 Hz (its
     // limbs are a few pixels; the root still moves every frame).
-    const cam = g.camera.position, cd2 = (this.x - cam.x) ** 2 + (this.z - cam.z) ** 2;
-    const every = this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
+    // Out of the view (behind or well to the side of the camera, a few
+    // metres off) the pose only feeds the shadows: 15 Hz.
+    const cam = g.camera.position, cdx = this.x - cam.x, cdz = this.z - cam.z, cd2 = cdx * cdx + cdz * cdz;
+    const yaw = g.cam.yaw, out = cd2 > 25 && -(cdx * Math.sin(yaw) + cdz * Math.cos(yaw)) < 0.3 * Math.sqrt(cd2);
+    const every = out ? 4 : this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
     this.animAcc = (this.animAcc || 0) + dt;
     if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
     const adt = this.animAcc;

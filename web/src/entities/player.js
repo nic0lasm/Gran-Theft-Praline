@@ -22,6 +22,7 @@ const _upY = new THREE.Vector3(0, 1, 0);
 // (hotwiring: brakes on, nothing else)
 const HOLD = { throttle: 0, steer: 0, handbrake: true, sprint: false, burnout: false };
 const _hw = new THREE.Vector3();
+const SEAT0 = { x: -0.37, y: 0.55, z: -0.1 }; // (a car built without seat points: about the driver's place)
 
 export class Player {
   constructor(game, x, z) {
@@ -1016,7 +1017,7 @@ export class Player {
     if ((H.sparkT -= dt) <= 0) {
       H.sparkT = 0.25 + Math.random() * 0.5;
       // (a spark at the column, a crackle; the last ones make the dash lights flicker)
-      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), s = v.seats[0];
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), s = (v.seats && v.seats[0]) || SEAT0;
       const rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
       _hw.set(v.x + fx * (s.z + 0.42) + rx * s.x, (v.y || 0) + s.y + 0.12, v.z + fz * (s.z + 0.42) + rz * s.x);
       g.effects.sparks(_hw, 0xffb060, 2, 0.2, 0.35);

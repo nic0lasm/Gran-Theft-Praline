@@ -3,7 +3,7 @@
 // some dumped on their side), free to take: F, and 1 € to unlock it.
 // Passers-by ride them in the traffic too (traffic.js TRAFFIC_TYPES).
 
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { T } from '../world/grid.js';
 import { dist, rand } from '../util.js';
 
@@ -72,8 +72,9 @@ export class Scooters {
       let put = 0;
       for (let i = 0; i < n; i++) {
         const o = (i - (n - 1) / 2) * 0.62;
-        const v = new Vehicle('trottinette', x + nx * o, z + nz * o, h + rand.range(-0.12, 0.12));
-        if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        const sh = h + rand.range(-0.12, 0.12);
+        if (!fitsAt('trottinette', x + nx * o, z + nz * o, sh, grid)) continue;
+        const v = new Vehicle('trottinette', x + nx * o, z + nz * o, sh);
         v.parked = true; v.rental = true;
         // (one in four dumped on its side)
         if (rand() < 0.25) { v.lean = v.dumpLean = 1.38 * (rand() < 0.5 ? 1 : -1); }

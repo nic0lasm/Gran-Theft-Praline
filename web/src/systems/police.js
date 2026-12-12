@@ -2,7 +2,7 @@
 // helicopter, evasion, arrest.
 
 import * as THREE from 'three';
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
 import { COP_OUTFIT } from '../entities/humanoid.js';
@@ -240,8 +240,9 @@ export class PoliceSystem {
       // (up to three stars, now and then a motorcycle officer: quick
       // through the traffic, alone)
       const moto = !swat && this.wanted <= 3 && rand() < 0.3 && !this.units.some((u) => u.def.moto && !u.dead && !u.removed);
-      const v = new Vehicle(swat ? 'utilitaire' : moto ? 'motoPolice' : 'police', x, z, h, swat ? 0x1c2433 : null);
-      if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+      const kind = swat ? 'utilitaire' : moto ? 'motoPolice' : 'police';
+      if (!fitsAt(kind, x, z, h, grid)) continue; // (before building it: a few ms each)
+      const v = new Vehicle(kind, x, z, h, swat ? 0x1c2433 : null);
       v.police = true;
       v.swat = swat;
       v.siren = true;

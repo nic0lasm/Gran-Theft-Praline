@@ -386,12 +386,14 @@ export class Game {
   // dent, a shot, a new coat of paint.
   restVehicles() {
     const b = this.gfx.batcher, pl = this.player;
-    this.restTick = ((this.restTick || 0) + 1) & 3;
+    this.restTick = ((this.restTick || 0) + 1) & 15;
+    const px = pl.x, pz = pl.z;
     for (const v of this.vehicles) {
       let r = v.rest;
       if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
-      // (asleep and still: the full look is compared one frame in four)
-      if (r.on && ((v.id + this.restTick) & 3) && v.resting && v !== pl.vehicle) continue;
+      // (asleep and still: the full look is compared one frame in four,
+      // one in sixteen past 150 m)
+      if (r.on && ((v.id + this.restTick) & (Math.abs(v.x - px) + Math.abs(v.z - pz) > 150 ? 15 : 3)) && v !== pl.vehicle && v.resting) continue;
       v.sleepKey(r.t);
       const k = r.k, t = r.t;
       let same = true;
@@ -586,6 +588,8 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
+      // (a car asleep, still and sound: nothing below applies to it)
+      if (v.rest && v.rest.on && v.vx === 0 && v.vz === 0 && !v.dead && !(v.burnTimer > 0) && v.health >= v.maxHealth * 0.4 && v !== pl.vehicle) continue;
       if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
         // Unattended cars roll to a stop.
         // (one the player bailed out of coasts on for a while)
