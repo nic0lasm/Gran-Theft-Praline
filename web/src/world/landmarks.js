@@ -18,15 +18,31 @@ import saintBonaventure from '../../../assets/geo/processed/landmarks/saint-bona
 import hotelDeVille from '../../../assets/geo/processed/landmarks/hotel-de-ville.glb?url';
 import opera from '../../../assets/geo/processed/landmarks/opera.glb?url';
 import fontaineBartholdi from '../../../assets/geo/processed/landmarks/fontaine-bartholdi.glb?url';
+import basiliqueFourviere from '../../../assets/geo/processed/landmarks/basilique-fourviere.glb?url';
+import theatreRomain from '../../../assets/geo/processed/landmarks/theatre-romain.glb?url';
+import odeon from '../../../assets/geo/processed/landmarks/odeon.glb?url';
+import { RELIEF, reliefAt, noBend } from './relief.js';
 
 const URLS = {
   'palais-bourse': palaisBourse, 'saint-nizier': saintNizier, 'saint-bonaventure': saintBonaventure,
   // (place des Terreaux and place de la Comédie)
   'hotel-de-ville': hotelDeVille, opera, 'fontaine-bartholdi': fontaineBartholdi,
+  // (on the hill of Fourvière)
+  'basilique-fourviere': basiliqueFourviere, 'theatre-romain': theatreRomain, odeon,
 };
+
+// (loaded after the title: far from the start)
+const LATER = new Set(['basilique-fourviere', 'theatre-romain', 'odeon']);
 
 // tools/city frame -> slice frame (see gtp facades notes: x - 166.55, z - 36.35).
 const SLICE = { x: -166.55, z: -36.35 };
+
+// The rectangles of the landmarks in the game frame (centre x, z, unit
+// north nx, nz, half widths across and along it): the far photomesh
+// (farMesh.js) leaves them to the landmark.
+export const LANDMARK_RECTS = Object.entries(defs).filter(([k, d]) => !k.startsWith('_') && URLS[k] && d.centre).map(([, d]) => ({
+  x: d.centre[0] + SLICE.x, z: d.centre[1] + SLICE.z, nx: d.north[0], nz: d.north[1], he: d.half[0] + (d.margin || 0), hn: d.half[1] + (d.margin || 0),
+}));
 
 // IGN buildings of the slice drawn by a landmark instead.
 export const LANDMARK_GLB = new Set(
@@ -40,15 +56,23 @@ export async function buildLandmarks(world) {
   group.name = 'landmarks';
   group.position.set(SLICE.x, 0, SLICE.z);
   const meshes = [];
-  // (loaded together, added in their order)
-  const loaded = await Promise.all(Object.entries(URLS).map(([id, url]) => loader.loadAsync(url).then((gltf) => [id, gltf])));
-  for (const [id, gltf] of loaded) {
+  const setUp = (id, gltf) => {
     gltf.scene.name = id;
     // (baked at its real height: the game's ground is level, so down by the
     // ground in front of it)
     gltf.scene.position.y = -(defs[id].ground || 0);
+    // (on the slopes the game draws the ground raised by the relief, its real
+    // height less RELIEF.lift: so is the landmark, unbent)
+    const [cx, cz] = defs[id].centre;
+    const steep = reliefAt(cx + SLICE.x, cz + SLICE.z) > 0.5;
+    if (steep) gltf.scene.position.y = -RELIEF.lift;
     gltf.scene.traverse((m) => {
       if (!m.isMesh) return;
+      if (steep) {
+        noBend(m.material);
+        m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        noBend(m.customDepthMaterial);
+      }
       m.castShadow = true;
       m.receiveShadow = true;
       const mat = m.material;
@@ -65,6 +89,15 @@ export async function buildLandmarks(world) {
       meshes.push(m);
     });
     group.add(gltf.scene);
+    gltf.scene.updateMatrixWorld(true);
+  };
+  // (loaded together, added in their order; those of the hill of Fourvière,
+  // far from the start, after the title, without holding it)
+  const all = Object.entries(URLS);
+  const loaded = await Promise.all(all.filter(([id]) => !LATER.has(id)).map(([id, url]) => loader.loadAsync(url).then((gltf) => [id, gltf])));
+  for (const [id, gltf] of loaded) setUp(id, gltf);
+  for (const [id, url] of all.filter(([k]) => LATER.has(k))) {
+    loader.loadAsync(url).then((gltf) => setUp(id, gltf), (e) => console.warn('monument non chargé :', id, e.message));
   }
   group.updateMatrixWorld(true);
   world.scene.add(group);

@@ -267,5 +267,117 @@
     },
     "smooth": 1,
     "planeTol": 0.0
+  },
+  "basilique-fourviere": {
+    "name": "Basilique Notre-Dame de Fourvière",
+    "centre": [
+      -849.58,
+      96.96
+    ],
+    "north": [
+      0.0836,
+      -0.9965
+    ],
+    "half": [
+      40.65,
+      18.56
+    ],
+    "margin": 2.0,
+    "keep": 0.8,
+    "height": [
+      110.0,
+      176.0
+    ],
+    "ground": 121.5,
+    "front": 2.0,
+    "back": 85.0,
+    "topMinY": 128.0,
+    "clutterY": 130.0,
+    "px": 0.04,
+    "pxTop": 0.05,
+    "step": 0.2,
+    "error": 0.02,
+    "flat": 0,
+    "recess": 1.5,
+    "hide": [
+      "S_T31210",
+      "S_T31338",
+      "S_T32077",
+      "S_T32267",
+      "S_T32861",
+      "S_T33376",
+      "S_T33656",
+      "S_T33816",
+      "S_T33862",
+      "S_T33959",
+      "S_T34000",
+      "S_T34195"
+    ]
+  },
+  "theatre-romain": {
+    "name": "Grand théâtre romain de Lyon",
+    "centre": [
+      -1060.5,
+      384.5
+    ],
+    "north": [
+      0.0,
+      -1.0
+    ],
+    "half": [
+      44.5,
+      57.5
+    ],
+    "height": [
+      86.0,
+      126.0
+    ],
+    "ground": 85.0,
+    "topMinY": 84.0,
+    "clutterY": 84.0,
+    "margin": 2.0,
+    "keep": 0.8,
+    "front": 2.0,
+    "back": 120.0,
+    "px": 0.05,
+    "pxTop": 0.04,
+    "step": 0.2,
+    "error": 0.02,
+    "flat": 0,
+    "recess": 1.5,
+    "hide": []
+  },
+  "odeon": {
+    "name": "Odéon de Lyon",
+    "centre": [
+      -1147.0,
+      403.5
+    ],
+    "north": [
+      0.0,
+      -1.0
+    ],
+    "half": [
+      47.0,
+      36.5
+    ],
+    "height": [
+      103.0,
+      131.0
+    ],
+    "ground": 102.0,
+    "topMinY": 101.0,
+    "clutterY": 101.0,
+    "margin": 2.0,
+    "keep": 0.8,
+    "front": 2.0,
+    "back": 120.0,
+    "px": 0.05,
+    "pxTop": 0.04,
+    "step": 0.2,
+    "error": 0.02,
+    "flat": 0,
+    "recess": 1.5,
+    "hide": []
   }
 }

@@ -12,9 +12,10 @@ works over the same zone, given here once:
     Ville, the Opéra, the quais, the slopes of the Croix-Rousse and on top
     of them the plateau (boulevard de la Croix-Rousse from the Gros Caillou
     to place de la Croix-Rousse and the streets round it), and across the
-    Saône Vieux Lyon from Saint-Paul to Saint-Georges, up to
-    the foot of Fourvière (the lower station of the funicular), with a strip
-    of water and of the far banks;
+    Saône Vieux Lyon from Saint-Paul to Saint-Georges and above it the hill
+    of Fourvière (the montées, the basilica and its esplanade, the
+    Antiquaille, the Roman theatres, the Minimes), with a strip of water and
+    of the far banks;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
     or a bridge, inside PRESQUILE; north of it, the cells reached from
@@ -22,7 +23,10 @@ works over the same zone, given here once:
     over the plateau no higher than HILL_PENTES (above HILL_N the game draws
     them raised by the relief, web_relief.py); the cells
     of Vieux Lyon reached from rue Saint-Jean the same way, no higher than
-    HILL (the slopes of Fourvière stay scenery); and the decks of the
+    HILL; the cells of Fourvière reached from place de Fourvière the same
+    way within FOURVIERE (above HILL_N drawn raised by the relief, like the
+    Croix-Rousse), but for the Roman theatres away from their paths
+    (web_hill_ground.py: monuments of tools/landmarks); and the decks of the
     Saône's bridges and footbridges between the banks. The far banks of the
     Rhône and the hills are scenery;
   - in_square(), whether a point stands on place Bellecour itself (the
@@ -37,16 +41,17 @@ import os
 import re
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage
 
 # The Presqu'île zone of web_export.py (sol.png, osm.json, adresses.json...),
 # north over the Croix-Rousse plateau (gtp-data/README.md).
-ZONE_DIR = os.environ.get('PRESQUILE_DATA', '/mnt/project-files/gtp-data/presqu-ile-2')
+# west over the hill of Fourvière (presqu-ile-3).
+ZONE_DIR = os.environ.get('PRESQUILE_DATA', '/mnt/project-files/gtp-data/presqu-ile-3')
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-980, 340, -1590, 840)
+ZONE = (-1360, 340, -1590, 840)
 # The Presqu'île's own land stays within its former grid (its blocks are the
 # photomesh bake's, tools/landmarks).
 PRESQUILE = (-700, 260, -420, 840)
@@ -80,6 +85,13 @@ SEED_N = (-170.0, -536.0)
 HILL_N = 6.0
 HILL_PENTES = 100.0
 SAONE_X = -150.0
+# A point surely on the hill of Fourvière (place de Fourvière, before the
+# basilica, game frame), and the box its land stays in (x0, x1, z0, z1, game
+# frame: from the Saône's west bank up the montées to the Antiquaille, the
+# Roman theatres and the Minimes; Saint-Just, Loyasse and Pierre Scize
+# stay scenery).
+SEED_F = (-1000.0, 128.0)
+FOURVIERE = (-1350, -560, -200, 560)
 
 _land = None
 _parts = None
@@ -137,6 +149,25 @@ def _flood(free, seed):
     return seen
 
 
+def _hill_scenery(zone_dir, shape):
+    """The Roman theatres of the hill (verdure.json of web_hill_ground.py)
+    less a band along their footways, paths and steps, as a boolean grid
+    over ZONE."""
+    path = os.path.join(zone_dir, 'verdure.json')
+    if not os.path.exists(path):
+        return np.zeros(shape, bool)
+    ver = json.load(open(path, encoding='utf-8'))
+    x0, z0 = ZONE[0], ZONE[2]
+    to = lambda pts: [(x + DX - x0, z + DZ - z0) for x, z in pts]
+    im = Image.new('L', (shape[1], shape[0]), 0)
+    d = ImageDraw.Draw(im)
+    for ring in ver.get('sites', []):
+        d.polygon(to(ring), fill=1)
+    for w, pts in ver.get('paths', []):
+        d.line(to(pts), fill=0, width=max(2, int(round(w + 2))))
+    return np.array(im, bool)
+
+
 def land(zone_dir):
     """The playable land as a boolean grid over ZONE (row 0 at z0, 1 m
     cells): the Presqu'île connected to SEED and Vieux Lyon connected to
@@ -165,18 +196,23 @@ def land(zone_dir):
     north = np.zeros_like(free)
     north[:pz0 - z0, :] = True
     nord = _flood(free & north & (hgt <= HILL_PENTES) & ~vl, cell(*SEED_N))
+    # The hill of Fourvière, down its montées to Vieux Lyon's land.
+    fx0, fx1, fz0, fz1 = FOURVIERE
+    inf = np.zeros_like(free)
+    inf[fz0 - z0:fz1 - z0, fx0 - x0:fx1 - x0] = True
+    fv = _flood(free & inf & ~pres & ~vl & ~nord & ~_hill_scenery(zone_dir, free.shape), cell(*SEED_F))
     # The Saône's bridges and footbridges: their deck cells touching both.
     deck = np.isin(sub, list(BRIDGES)) & (xs < SAONE_X)
     lab, n = ndimage.label(deck)
-    near_p, near_v = ndimage.binary_dilation(pres | nord, iterations=2), ndimage.binary_dilation(vl, iterations=2)
+    near_p, near_v = ndimage.binary_dilation(pres | nord, iterations=2), ndimage.binary_dilation(vl | fv, iterations=2)
     keep = np.zeros_like(deck)
     for k in range(1, n + 1):
         m = lab == k
         if (m & near_p).any() and (m & near_v).any():
             keep |= m
-    _land = pres | nord | vl | keep
+    _land = pres | nord | vl | fv | keep
     global _parts
-    _parts = {'presquile': pres, 'nord': nord, 'vieux': vl, 'ponts': keep}
+    _parts = {'presquile': pres, 'nord': nord, 'vieux': vl, 'fourviere': fv, 'ponts': keep}
     return _land
 
 
@@ -184,6 +220,12 @@ def nord_mask(zone_dir):
     """The land north of the Presqu'île's former grid, as a boolean grid over ZONE."""
     land(zone_dir)
     return _parts['nord']
+
+
+def fourviere_mask(zone_dir):
+    """The hill of Fourvière's own land, as a boolean grid over ZONE."""
+    land(zone_dir)
+    return _parts['fourviere']
 
 
 def vieux_mask(zone_dir):
@@ -195,7 +237,8 @@ def vieux_mask(zone_dir):
 def quarter(zone_dir, x, z):
     """Which part of the playable land a point (game frame) stands on:
     'presquile', 'nord' (the Terreaux and the foot of the Croix-Rousse
-    slopes), 'vieux' (Vieux Lyon), 'ponts' (the Saône's bridges), or None."""
+    slopes), 'vieux' (Vieux Lyon), 'fourviere' (the hill above it), 'ponts'
+    (the Saône's bridges), or None."""
     land(zone_dir)
     i, j = int(np.floor(z - ZONE[2])), int(np.floor(x - ZONE[0]))
     for k, m in _parts.items():

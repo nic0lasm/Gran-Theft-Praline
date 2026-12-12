@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The relief of the web game: how far the slopes of the Croix-Rousse rise
-above the game's level ground.
+"""The relief of the web game: how far the slopes of the Croix-Rousse and
+the hill of Fourvière rise above the game's level ground.
 
 The game's ground is level (y 0): the Presqu'île, the Terreaux and Vieux Lyon
 are drawn flat, their real few metres of rise left out. The slopes of the
@@ -17,10 +17,10 @@ y = NGF - 167.8 (web_export.py), a cell rises by
     h = (g - Y0)^2 / (2 W)      Y0 < g < Y0 + W
     h = g - Y0 - W / 2          g >= Y0 + W
 
-(g the ground, smoothed over SMOOTH m), only on the land between the Saône
-and the Rhône reached from the slopes (SEED) without crossing a river: the
-Presqu'île, Vieux Lyon and Fourvière stay level (the far city, farCity.js,
-draws its own heights). Y0 is HILL_N of web_zone.py: the land kept level
+(g the ground, smoothed over SMOOTH m), only on the land reached from the
+slopes (SEEDS: the Croix-Rousse, between the Saône and the Rhône, and
+Fourvière across the Saône) without crossing a river: the Presqu'île and
+Vieux Lyon stay level. Y0 is HILL_N of web_zone.py: the land kept level
 north of the Presqu'île rises no higher, so nothing of it moves. It fades to
 0 over the last FADE m of the grid.
 
@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache')
 OUT = os.path.join(HERE, '..', '..', 'web', 'src', 'world', 'relief.json')
 # Lambert-93 box of the LiDAR read (E0, N0, E1, N1), 1 m pixels.
-BOX = (841500, 6520259, 843098, 6521420)
+BOX = (841100, 6519200, 843098, 6521420)
 LAYER = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
 WMS = 'https://data.geopf.fr/wms-r/wms'
 # web_export.py's real frame: x = E - E0, z = -(N - N0), y = NGF - Y_NGF.
@@ -56,8 +56,9 @@ Y0, W = HILL_N, 2.0
 SMOOTH = 3.0
 FADE = 40.0
 STEP = 2
-# A point surely on the slopes (montée de la Grande Côte, game frame).
-SEED = (-150.0, -900.0)
+# Points surely on the slopes (montée de la Grande Côte; place de
+# Fourvière, across the Saône), game frame.
+SEEDS = ((-150.0, -900.0), (-1000.0, 128.0))
 # Below this the ground is a river's water (y, metres).
 WATER_Y = -3.5
 
@@ -88,12 +89,15 @@ def main():
     # Game frame of the cell centres.
     gx0 = BOX[0] - E0 + 0.5 + DX
     gz0 = -(BOX[3] - N0) + 0.5 + DZ
-    i, j = int(round(SEED[1] - gz0)), int(round(SEED[0] - gx0))
     land = ndimage.binary_erosion(g > WATER_Y, iterations=2)
     lab, _ = ndimage.label(land)
-    if not lab[i, j]:
-        raise SystemExit('seed off the land')
-    mask = ndimage.binary_dilation(lab == lab[i, j], iterations=3).astype(np.float32)
+    keep = np.zeros_like(land)
+    for sx, sz in SEEDS:
+        i, j = int(round(sz - gz0)), int(round(sx - gx0))
+        if not lab[i, j]:
+            raise SystemExit('seed off the land')
+        keep |= lab == lab[i, j]
+    mask = ndimage.binary_dilation(keep, iterations=3).astype(np.float32)
     mask = ndimage.gaussian_filter(mask, 2.0)
     t = g - Y0
     hgt = np.where(t <= 0, 0.0, np.where(t < W, t * t / (2 * W), t - W / 2))

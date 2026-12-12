@@ -28,6 +28,7 @@ import plan from './sliceBaked.json';
 import index from './farMesh.json';
 import { noBend } from './relief.js';
 import far from './farCity.json';
+import { LANDMARK_RECTS } from './landmarks.js';
 import { BLOCK_WARM, PHOTO_LOADER } from './sliceBlocks.js';
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -101,8 +102,14 @@ export function buildFarMesh(world, settleAt) {
     const i = Math.floor((x - W.x0) / W.PX), j = Math.floor((z - W.z0) / W.PX);
     return i >= 0 && j >= 0 && i < W.w && j < W.h && W.bits[j * W.w + i] === 1;
   };
+  // (the landmarks off the land, the Roman theatres: baked from the finest
+  // tiles, tools/landmarks, and drawn by landmarks.js)
+  const landmark = (x, z) => LANDMARK_RECTS.some((r) => {
+    const dx = x - r.x, dz = z - r.z, n = dx * r.nx + dz * r.nz, e = -dx * r.nz + dz * r.nx;
+    return Math.abs(e) <= r.he && Math.abs(n) <= r.hn;
+  });
   const gameOwns = (x, z) => {
-    if (water(x, z)) return true;
+    if (water(x, z) || landmark(x, z)) return true;
     const ix = g.ix(x), iz = g.iz(z);
     if (ix < 0 || iz < 0 || ix >= g.w || iz >= g.h) return false;
     return !world.offLand[iz * g.w + ix];
