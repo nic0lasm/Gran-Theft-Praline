@@ -207,6 +207,21 @@ const ROLES = [
 ];
 const MAX = 3;
 
+// What kind of voice a line is said in (the rest: plain talk).
+const MOODS = [
+  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail)$/, 'hurt'],
+  [/^(gasCough)$/, 'cough'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
+  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage)$/, 'hey'],
+  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau)$/, 'laugh'],
+];
+const moodCache = new Map();
+function moodOf(kind) {
+  let m = moodCache.get(kind);
+  if (!m) { m = 'talk'; for (const [re, k] of MOODS) if (re.test(kind)) { m = k; break; } moodCache.set(kind, m); }
+  return m;
+}
+
 export function speakerOf(game, who, kind) {
   if (who === game.player) return ['Nicolito', SPEAKER_COLORS.Nicolito];
   const f = !!(who.outfit && who.outfit.female);
@@ -244,7 +259,12 @@ export class SpeechSystem {
     }
     this.items.push({ who, life });
     if (this.items.length > MAX * 4) this.items.shift();
-    g.audio.babble(who.outfit && who.outfit.female, 1 - d / 30);
+    // The voice: a cry, a laugh, a cough by what is said, else a murmur of
+    // French under the caption (the player's own lines stay silent).
+    if (who !== pl) {
+      const fem = who.outfit && who.outfit.female, mood = pool ? moodOf(kind) : 'talk';
+      if (!g.audio.vocal(mood, fem, who.x, who.z, 1, who) && mood === 'talk') g.audio.babble(fem, 1 - d / 30);
+    }
     if (d < 7 && who !== pl) pl.glanceAt(who.x, who.z, 1.8);
     return true;
   }

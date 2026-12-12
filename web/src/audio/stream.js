@@ -4,6 +4,8 @@
 // MediaElementAudioSourceNode; an element is only created and playing while
 // its level is above zero.
 
+import { arand } from './arand.js';
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 function makeEl(url) {
@@ -44,7 +46,7 @@ export class Bed {
     this.a = 0;
     const p = this.players[0];
     // (start somewhere in the recording, not always at its beginning)
-    const start = () => { if (p.el.duration) p.el.currentTime = Math.random() * Math.max(0, p.el.duration - this.xfade * 3); };
+    const start = () => { if (p.el.duration) p.el.currentTime = arand() * Math.max(0, p.el.duration - this.xfade * 3); };
     p.el.addEventListener('loadedmetadata', start, { once: true });
     p.on = true; p.g.gain.value = 1;
     p.el.play().catch(() => {});

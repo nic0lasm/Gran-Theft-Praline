@@ -398,6 +398,164 @@
     0.0,
     6.0
    ]
+  },
+  "scream-m": {
+   "src": 221544,
+   "events": 1,
+   "maxlen": 2.2,
+   "tail": 30
+  },
+  "scream-m2": {
+   "src": 460036,
+   "events": 1,
+   "maxlen": 2.4,
+   "tail": 30
+  },
+  "scream-f": {
+   "src": 319258,
+   "events": 3,
+   "gap": 0.3,
+   "maxlen": 2.2,
+   "tail": 30
+  },
+  "scream-f2": {
+   "src": 845164,
+   "events": 1,
+   "maxlen": 2.6,
+   "tail": 30
+  },
+  "hurt-m": {
+   "src": 256603,
+   "events": 6,
+   "gap": 0.15,
+   "maxlen": 1.2,
+   "tail": 30
+  },
+  "hurt-m2": {
+   "src": 466087,
+   "events": 5,
+   "gap": 0.25,
+   "maxlen": 1.2,
+   "tail": 30
+  },
+  "hurt-f": {
+   "src": 592988,
+   "events": 4,
+   "gap": 0.25,
+   "maxlen": 1.4,
+   "tail": 28
+  },
+  "oh-m": {
+   "src": 466086,
+   "events": 7,
+   "gap": 0.25,
+   "maxlen": 1.2,
+   "tail": 30
+  },
+  "cough": {
+   "src": 154766,
+   "events": 2,
+   "gap": 0.4,
+   "maxlen": 2.5,
+   "tail": 30
+  },
+  "cough2": {
+   "src": 401334,
+   "events": 1,
+   "gap": 0.5,
+   "maxlen": 3.0,
+   "tail": 30
+  },
+  "laugh-m": {
+   "src": 670839,
+   "events": 1,
+   "gap": 0.5,
+   "maxlen": 2.0,
+   "tail": 30
+  },
+  "laugh-m2": {
+   "src": 670840,
+   "events": 1,
+   "gap": 0.5,
+   "maxlen": 2.0,
+   "tail": 30
+  },
+  "laugh-f": {
+   "src": 857107,
+   "events": 1,
+   "gap": 0.5,
+   "maxlen": 2.2,
+   "tail": 30
+  },
+  "laugh-f2": {
+   "src": 468514,
+   "events": 1,
+   "gap": 0.5,
+   "maxlen": 2.4,
+   "tail": 30
+  },
+  "whistle": {
+   "src": 846254,
+   "events": 2,
+   "gap": 0.3,
+   "maxlen": 1.6,
+   "tail": 30
+  },
+  "whistle2": {
+   "src": 451464,
+   "events": 1,
+   "gap": 0.3,
+   "maxlen": 2.0,
+   "tail": 30
+  },
+  "copradio": {
+   "src": 648463,
+   "events": 1,
+   "gap": 0.8,
+   "maxlen": 3.5,
+   "tail": 40
+  },
+  "copradio2": {
+   "src": 536801,
+   "events": 1,
+   "gap": 0.8,
+   "maxlen": 2.0,
+   "tail": 40
+  },
+  "copradio3": {
+   "src": 638265,
+   "events": 3,
+   "gap": 0.6,
+   "maxlen": 4.0,
+   "tail": 40
+  },
+  "hey-m": {
+   "src": 859347,
+   "events": 2,
+   "gap": 0.4,
+   "maxlen": 1.2,
+   "tail": 30
+  },
+  "talk-m": {
+   "src": 492013,
+   "events": 4,
+   "gap": 0.3,
+   "maxlen": 2.6,
+   "tail": 30
+  },
+  "talk-f": {
+   "src": 421745,
+   "events": 3,
+   "gap": 0.25,
+   "maxlen": 2.6,
+   "tail": 30
+  },
+  "talk-f2": {
+   "src": 421743,
+   "events": 2,
+   "gap": 0.25,
+   "maxlen": 2.0,
+   "tail": 30
   }
  },
  "beds": {
@@ -546,6 +704,48 @@
    "bed": [
     10,
     120
+   ]
+  },
+  "supermarket": {
+   "src": 617520,
+   "bed": [
+    0,
+    50
+   ]
+  },
+  "hospital": {
+   "src": 733585,
+   "bed": [
+    20,
+    80
+   ]
+  },
+  "office": {
+   "src": 577495,
+   "bed": [
+    30,
+    90
+   ]
+  },
+  "gym": {
+   "src": 360629,
+   "bed": [
+    20,
+    80
+   ]
+  },
+  "warehouse": {
+   "src": 690009,
+   "bed": [
+    10,
+    70
+   ]
+  },
+  "metro": {
+   "src": 243051,
+   "bed": [
+    20,
+    80
    ]
   }
  }

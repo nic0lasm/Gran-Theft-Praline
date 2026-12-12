@@ -96,6 +96,19 @@ export class PoliceSystem {
     return ', direction ' + ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
   }
 
+  // A cop on foot nearby blows the whistle (the chase begins).
+  whistle() {
+    const g = this.game, pl = g.player, peds = g.peds && g.peds.list;
+    if (!peds) return;
+    let best = null, bd = 2500;
+    for (const p of peds) {
+      if (!p.cop || p.dead || p.inVehicle) continue;
+      const d = (p.x - pl.x) ** 2 + (p.z - pl.z) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) g.audio.play('whistle', { x: best.x, z: best.z, vol: 0.9, ref: 5, max: 120, vary: 0.04 });
+  }
+
   // Each frame (from update): what changed since the last call.
   radioTick(dt) {
     const g = this.game, pl = g.player, w = this.wanted;
@@ -108,6 +121,7 @@ export class PoliceSystem {
       return;
     }
     if (was === 0) {
+      this.whistle();
       const what = CRIME_NAMES[this.lastCrime] || 'Incident';
       this.radio(`${what} signalé ${this.where(pl.x, pl.z)}. Suspect : ${this.suspect()}.`, 0);
       this.radioSeen = this.seen; this.lostT = 0; this.radioVeh = pl.vehicle;

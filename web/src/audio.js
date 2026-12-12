@@ -16,6 +16,7 @@
 // absorption, sound delay at 343 m/s for far shots and blasts.
 
 import { Bank } from './audio/bank.js';
+import { arand } from './audio/arand.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // What play() returns for a loaded sound nobody would hear (too far, too
@@ -31,7 +32,7 @@ function streetIR(ctx, secs = 1.6, slap = 0.028) {
     const d = ir.getChannelData(ch);
     // Early reflections: a few taps between the fronts.
     for (let k = 1; k <= 7; k++) {
-      const t = Math.floor(sr * (slap * k * (1 + (ch ? 0.07 : -0.05) + Math.random() * 0.04)));
+      const t = Math.floor(sr * (slap * k * (1 + (ch ? 0.07 : -0.05) + arand() * 0.04)));
       if (t < n) d[t] += (ch === k % 2 ? 0.55 : 0.4) * Math.pow(0.72, k);
     }
     // Late tail: noise under an exponential decay, darker with time.
@@ -39,7 +40,7 @@ function streetIR(ctx, secs = 1.6, slap = 0.028) {
     for (let i = 0; i < n; i++) {
       const t = i / sr, env = Math.exp(-6.9 * t / secs) * Math.min(1, t / 0.02);
       const k = 0.35 + 0.6 * Math.exp(-t * 3);
-      lp += k * ((Math.random() * 2 - 1) - lp);
+      lp += k * ((arand() * 2 - 1) - lp);
       d[i] += lp * env * 0.32;
     }
   }
@@ -85,16 +86,24 @@ export class Audio {
     this.amb = gain(1, this.world);
     this.master = this.sfx;
     // Reverb.
+    // Two rooms for the echo, mixed by where he stands: the street between
+    // its fronts, and the tight one (a lane two metres wide, a covered
+    // passage, a stair well) with quick flutter between close walls.
     this.rev = c.createConvolver();
     this.rev.buffer = streetIR(c);
-    this.revIn = gain(1, this.rev);
+    this.revTight = c.createConvolver();
+    this.revTight.buffer = streetIR(c, 0.75, 0.0075);
+    this.revIn = gain(1, null);
+    this.revWide = gain(1, this.rev);
+    this.revNarrow = gain(0, this.revTight);
+    this.revIn.connect(this.revWide); this.revIn.connect(this.revNarrow);
     this.revOut = gain(0.55, this.world);
-    this.rev.connect(this.revOut);
+    this.rev.connect(this.revOut); this.revTight.connect(this.revOut);
     // Noise buffer.
     const len = c.sampleRate * 1;
     this.noise = c.createBuffer(1, len, c.sampleRate);
     const d = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    for (let i = 0; i < len; i++) d[i] = arand() * 2 - 1;
     // Engine: two detuned saws through a low-pass (until the recorded
     // engine loops are in: vehicles.js).
     this.engGain = gain(0, this.own);
@@ -148,10 +157,9 @@ export class Audio {
     for (const b of this.sqBands) wobK.connect(b.frequency);
     wob.start();
     sq.start();
-    // Recorded sounds: loaded in the background, weapons and steps first.
+    // Recorded sounds: the sprite decoded while the city loaded (preload).
     this.bank = new Bank(c);
-    const load = () => this.bank.loadAll(['step', 'gun', 'hit', 'punch', 'door', 'glass', 'crash', 'blast']).then(() => { this.bankReady = true; });
-    if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 1500 }); else setTimeout(load, 300);
+    this.bank.load().then(() => { this.bankReady = true; });
     if (this.onStart) this.onStart(c);
   }
 
@@ -178,10 +186,15 @@ export class Audio {
     g.setTargetAtTime(1, t + 0.06, secs / 3);
   }
 
-  setReverb(send, ret) {
+  // send: how much of each sound goes to the echo; ret: its level; tight:
+  // 0 (street) .. 1 (narrow lane, passage).
+  setReverb(send, ret, tight = 0) {
     if (!this.ctx) return;
     this.revSend = send;
-    if (ret !== undefined) this.revOut.gain.setTargetAtTime(ret, this.ctx.currentTime, 0.5);
+    const t = this.ctx.currentTime;
+    if (ret !== undefined) this.revOut.gain.setTargetAtTime(ret, t, 0.5);
+    this.revWide.gain.setTargetAtTime(1 - 0.7 * tight, t, 0.4);
+    this.revNarrow.gain.setTargetAtTime(tight * 1.3, t, 0.4);
   }
 
   // Where a sound at (x, z) lands: gain by distance (ref m at full level,
@@ -206,6 +219,8 @@ export class Audio {
   //   ref, max  distance law; delay: true to wait for the sound to travel
   //   bus       'sfx' | 'amb' | 'own' | 'ui'; rev: reverb send multiplier
   //   loop      keep looping (stop it with handle.stop())
+  //   offset    where to start (0..1 of the sound); dur: how long to play
+  //   lp        lowpass cutoff (Hz)
   play(group, o = {}) {
     if (!this.ctx || !this.bank) return null;
     const buf = this.bank.get(group);
@@ -228,16 +243,17 @@ export class Audio {
     const src = c.createBufferSource();
     src.buffer = buf;
     src.loop = !!o.loop;
-    const rate = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? 0.05));
+    const rate = (o.rate ?? 1) * (1 + (arand() * 2 - 1) * (o.vary ?? 0.05));
     src.playbackRate.value = rate;
     const g = c.createGain();
     g.gain.value = vol;
     let node = src;
     let lp = null;
     // Air absorption and behind-the-head darkening (only when it shows).
-    if (p && (p.d > 25 || p.front < -0.3 || o.lp)) {
+    if ((p && (p.d > 25 || p.front < -0.3)) || o.lp) {
       lp = c.createBiquadFilter(); lp.type = 'lowpass';
-      lp.frequency.value = o.lp || clamp(16000 * Math.pow(0.5, Math.max(0, p.d - 25) / 70) * (p.front < -0.3 ? 0.6 : 1), 900, 16000);
+      const air = p ? clamp(16000 * Math.pow(0.5, Math.max(0, p.d - 25) / 70) * (p.front < -0.3 ? 0.6 : 1), 900, 16000) : 16000;
+      lp.frequency.value = o.lp ? Math.min(o.lp, air) : air;
       node.connect(lp); node = lp;
     }
     node.connect(g);
@@ -248,7 +264,8 @@ export class Audio {
     let send = null;
     const rs = (o.rev ?? 1) * this.revSend * (p ? Math.min(1, 0.4 + p.d / 40) : 0.5);
     if (rs > 0.01 && bus !== this.ui && bus !== this.own) { send = c.createGain(); send.gain.value = rs; (pan || g).connect(send).connect(this.revIn); }
-    src.start(t, o.offset ? o.offset * buf.duration : 0);
+    if (o.dur) src.start(t, o.offset ? o.offset * buf.duration : 0, o.dur);
+    else src.start(t, o.offset ? o.offset * buf.duration : 0);
     const v = { src, g, pan, lp, send, vol, x: o.x, z: o.z, ref: o.ref ?? 3, max: o.max ?? 150, base: o.vol ?? 1, dead: false };
     v.stop = (fade = 0.03) => {
       if (v.dead) return;
@@ -467,7 +484,7 @@ export class Audio {
       const sr = this.ctx.sampleRate, n = Math.floor(sr * 1.6), N = Math.max(2, Math.round(sr / freq));
       buf = this.ctx.createBuffer(1, n, sr);
       const d = buf.getChannelData(0), ring = new Float32Array(N);
-      for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+      for (let i = 0; i < N; i++) ring[i] = arand() * 2 - 1;
       let j = 0;
       for (let i = 0; i < n; i++) {
         const nx = (j + 1) % N, v = 0.4985 * (ring[j] + ring[nx]);
@@ -501,7 +518,7 @@ export class Audio {
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f).connect(g).connect(this.out || this.sfx);
-    src.start(t, Math.random() * 0.5);
+    src.start(t, arand() * 0.5);
     src.stop(t + dur + 0.05);
   }
 
@@ -557,8 +574,8 @@ export class Audio {
   }
   // A spent case ringing on the ground, a moment after the shot.
   casing(kind) {
-    if (kind === 'shotgun') this.play('shell-shotgun', { vol: 0.25, at: 0.35 + Math.random() * 0.2 });
-    else this.play('shell', { vol: 0.18, at: 0.3 + Math.random() * 0.25, rate: kind === 'rifle' || kind === 'sniper' ? 0.85 : 1.1 });
+    if (kind === 'shotgun') this.play('shell-shotgun', { vol: 0.25, at: 0.35 + arand() * 0.2 });
+    else this.play('shell', { vol: 0.18, at: 0.3 + arand() * 0.25, rate: kind === 'rifle' || kind === 'sniper' ? 0.85 : 1.1 });
   }
   reload() { if (!this.play('reload', { vol: 0.45, bus: 'own' })) this.door(); }
   dryFire() { if (!this.play('dryfire', { vol: 0.4, bus: 'own' })) this.tone(1200, 0.02, 0.05, 'square'); }
@@ -577,14 +594,14 @@ export class Audio {
     if (pn) pn.pan.value = Math.max(-1, Math.min(1, pan));
     src.connect(f).connect(g);
     (pn ? g.connect(pn) : g).connect(this.own);
-    src.start(t, Math.random() * 0.5); src.stop(t + d + 0.05);
+    src.start(t, arand() * 0.5); src.stop(t + d + 0.05);
     if (k > 0.45) this.noiseBurst(0.025, 5200, 0.22 * k, 0.7, 'highpass');
   }
   // A bullet glancing off stone or steel: the falling whine of a ricochet.
   ricochet(vol = 1, x, z) {
     if (!this.ctx || vol < 0.03) return;
     if (this.play('ricochet', { x, z, vol: 0.55 * vol, ref: 5, vary: 0.12 })) return;
-    const f0 = 2600 + Math.random() * 1400;
+    const f0 = 2600 + arand() * 1400;
     this.tone(f0, 0.42, 0.05 * vol, 'sine', 0.01, -f0 * 0.62);
     this.tone(f0 * 1.51, 0.3, 0.018 * vol, 'sine', 0.01, -f0 * 0.9);
     this.noiseBurst(0.04, 3000, 0.18 * vol, 0.6, 'highpass');
@@ -592,7 +609,7 @@ export class Audio {
   // A bullet hitting something: 'stone' | 'metal' | 'glass' | 'flesh' | 'wood'.
   impact(kind, x, z, vol = 1) {
     if (this.play(`hit-${kind}`, { x, z, vol: 0.6 * vol, ref: 3, max: 90, vary: 0.1 })) return true;
-    if (kind === 'metal') this.tone(1800 + Math.random() * 900, 0.12, 0.04 * vol, 'triangle');
+    if (kind === 'metal') this.tone(1800 + arand() * 900, 0.12, 0.04 * vol, 'triangle');
     else if (kind === 'glass') this.glass(x, z);
     else if (kind === 'flesh') this.noiseBurst(0.06, 420, 0.18 * vol);
     else this.noiseBurst(0.05, 1600, 0.12 * vol, 0.7);
@@ -624,8 +641,11 @@ export class Audio {
   door(x, z) { if (!this.play('door', { x, z, vol: 0.6, ref: 3, max: 40 })) this.noiseBurst(0.12, 700, 0.25); }
   carDoor(open, x, z) { if (!this.play(open ? 'cardoor-open' : 'cardoor-close', { x, z, vol: 0.7, ref: 3, max: 45 })) this.door(x, z); }
   shopBell(x, z) { this.play('shopbell', { x, z, vol: 0.5, ref: 3, max: 20 }); }
-  // Police radio: a squelch, a click.
-  radio() { this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17); }
+  // Police radio: a squelch, a click, a scrap of the scanner.
+  radio() {
+    this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17);
+    this.play('copradio', { vol: 0.32, bus: 'own', at: 0.12, vary: 0.02, lp: 3200, rev: 0 });
+  }
 
   star() { this.uiDo(() => { this.tone(660, 0.15, 0.07, 'square'); this.tone(520, 0.2, 0.07, 'square', 0.12); }); }
   pass() { this.uiDo(() => [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 0.09, 'triangle', i * 0.13))); }
@@ -642,14 +662,43 @@ export class Audio {
   melody() { this.uiDo(() => [523, 659, 784, 659, 880, 784, 659, 587, 523].forEach((f, i) => this.tone(f, 0.22, 0.07, 'triangle', i * 0.2))); }
   fart() { this.tone(90, 0.5, 0.12, 'sawtooth', 0, -40); }
   // A few murmured syllables under a speech bubble (k: 0..1 loudness by distance).
+  // A person's voice at (x, z): 'hurt' (a blow, a moan), 'scream', 'oh'
+  // (surprise, fear), 'hey' (anger, a call), 'laugh', 'cough', 'talk' (a
+  // murmur of French under a caption). who (optional) keeps its own pitch
+  // and is not heard twice at once. Returns false when nothing could play.
+  vocal(kind, female, x, z, vol = 1, who = null) {
+    if (!this.ctx || !this.bank) return false;
+    const now = this.ctx.currentTime;
+    if (who) {
+      if ((who._vocT || 0) > now) return true;
+      if (!who._vocR) who._vocR = 0.93 + arand() * 0.14;
+    }
+    const f = !!female;
+    const grp = {
+      hurt: f ? 'hurt-f' : 'hurt-m', scream: f ? 'scream-f' : 'scream-m', oh: f ? 'hurt-f' : 'oh-m',
+      hey: f ? 'talk-f' : 'hey-m', laugh: f ? 'laugh-f' : 'laugh-m', cough: 'cough', talk: f ? 'talk-f' : 'talk-m',
+    }[kind];
+    if (!grp || !this.bank.has(grp)) return false;
+    const rate = (who ? who._vocR : 1) * (kind === 'cough' && f ? 1.15 : 1);
+    const o = { x, z, vol: vol * (kind === 'scream' ? 0.9 : kind === 'talk' ? 0.4 : 0.6), rate, vary: 0.03, ref: kind === 'scream' ? 6 : 3, max: kind === 'scream' ? 120 : 45 };
+    if (kind === 'talk') {
+      // (a piece of a phrase, never the same words twice: a murmur)
+      o.offset = arand() * 0.5; o.dur = 0.5 + arand() * 0.7; o.lp = 2600;
+    }
+    if (kind === 'hey' && f) { o.offset = 0; o.dur = 0.45; }
+    const v = this.play(grp, o);
+    if (v && who) who._vocT = now + (o.dur || (v.src && v.src.buffer ? v.src.buffer.duration / rate : 0.5));
+    return !!v;
+  }
+
   babble(female, k = 1) {
     if (!this.ctx || k < 0.05) return;
-    const base = female ? 210 : 125, n = 3 + Math.floor(Math.random() * 4);
+    const base = female ? 210 : 125, n = 3 + Math.floor(arand() * 4);
     let w = 0;
     for (let i = 0; i < n; i++) {
-      const f = base * (0.85 + Math.random() * 0.45), d = 0.07 + Math.random() * 0.09;
-      this.tone(f, d, 0.035 * k, 'triangle', w, (Math.random() - 0.4) * f * 0.35);
-      w += d + 0.02 + Math.random() * 0.05;
+      const f = base * (0.85 + arand() * 0.45), d = 0.07 + arand() * 0.09;
+      this.tone(f, d, 0.035 * k, 'triangle', w, (arand() - 0.4) * f * 0.35);
+      w += d + 0.02 + arand() * 0.05;
     }
   }
 }

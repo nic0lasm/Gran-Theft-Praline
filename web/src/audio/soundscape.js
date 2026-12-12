@@ -24,9 +24,11 @@
 // Cost: the beds stream (an <audio> element each, paused when silent), the
 // sampling is a few dozen grid reads, the pass-bys check the awake cars.
 
-import { Bed } from './stream.js';
+import { Bed, Track } from './stream.js';
+import { STATIONS, onAir, musicUrl } from '../systems/radio.js';
 import { reliefAt } from '../world/relief.js';
 import { inSquare } from '../world/zone.js';
+import { arand } from './arand.js';
 
 const BEDS = import.meta.glob('../../../assets/audio/beds/*.ogg', { query: '?url', import: 'default', eager: true });
 const bedUrl = (n) => BEDS[`../../../assets/audio/beds/${n}.ogg`];
@@ -50,20 +52,33 @@ const BED_GAIN = {
   'city-day': 0.55, 'city-night': 0.6, traffic: 0.7, 'street-calm': 0.75, square: 0.65, crowd: 0.7,
   'night-life': 0.55, birds: 0.6, park: 0.45, river: 0.8, quay: 0.7, wind: 0.55, 'wind-strong': 0.6,
   rain: 0.8, 'rain-roof': 0.75, 'fourviere-night': 0.75, 'fourviere-day': 0.7, terrace: 0.6, fastfood: 0.6, mall: 0.5,
+  supermarket: 0.55, hospital: 0.6, office: 0.55, gym: 0.6, warehouse: 0.7,
 };
+
+// Inside: the room's bed and the music its speakers play (a station of the
+// radio, quiet, through the ceiling speakers), by interior id.
+const ROOMS = [
+  [/mcdo/, 'fastfood', 'fourviere'], [/starbucks/, 'terrace', 'jazz'],
+  [/bouchon|comptoir/, 'terrace', 'musette'], [/tabac/, 'terrace', null],
+  [/monoprix/, 'supermarket', 'fourviere'], [/hm|courir|sephora|orange|fnac/, 'mall', 'gones'],
+  [/fitness/, 'gym', 'canut'], [/hopital/, 'hospital', null], [/commissariat/, 'office', null],
+  [/entrepot/, 'warehouse', null], [/planque|loft|haussmann|studio|arsenal|boulange|pharmacie|pralus|tourisme/, 'none', null],
+];
+// (the H&M plays pop, not hip-hop)
+const SHOP_STATION = { hm: 'fourviere', sephora: 'fourviere' };
 
 export class Soundscape {
   constructor(game) {
     this.game = game;
     this.beds = null;
     this.senseT = 0;
-    this.env = { closed: 0, water: 0, green: 0, plaza: 0, road: 0, traffic: 0, crowd: 0, elev: 0, flee: 0 };
+    this.env = { closed: 0, water: 0, green: 0, plaza: 0, road: 0, traffic: 0, crowd: 0, elev: 0, flee: 0, narrow: 0, metroD: 1e9, metroX: 0, metroZ: 0 };
     this.lastHour = -1;
     this.strikes = [];
     this.pass = new Map(); // car -> voice of its pass-by
     this.cooT = 3; this.dogT = 20;
     this.stepPhase = 0;
-    this.lastFlee = 0; this.panicT = 0;
+    this.lastFlee = 0; this.panicT = 0; this.screamT = 0;
   }
 
   get audio() { return this.game.audio; }
@@ -84,6 +99,13 @@ export class Soundscape {
       if (this.pealPan) this.pealPan.connect(this.audio.amb);
       this.peal = new Bed(this.audio, pu, out, { gain: 1, xfade: 4 });
       this.pealLeft = 0;
+    }
+    const mu = bedUrl('metro');
+    if (mu) {
+      const c = this.audio.ctx;
+      this.metroPan = c.createStereoPanner ? c.createStereoPanner() : null;
+      if (this.metroPan) this.metroPan.connect(this.audio.amb);
+      this.metro = new Bed(this.audio, mu, this.metroPan || this.audio.amb, { gain: 0.8 });
     }
     this.audio.rainRecorded = !!this.beds.rain;
     return true;
@@ -109,6 +131,27 @@ export class Soundscape {
       }
       e.closed = closed / nc; e.water = water;
       e.green = green / n; e.plaza = plaza / n; e.road = road / n;
+      // How narrow: the walls each way along four axes (1 m steps to 10 m);
+      // the tightest axis with walls on both sides gives the width.
+      let width = 99;
+      for (let k = 0; k < 4; k++) {
+        const ang = k * Math.PI / 4, cx = Math.cos(ang), cz = Math.sin(ang);
+        let d1 = 99, d2 = 99;
+        for (let r = 1; r <= 10; r++) {
+          if (d1 === 99 && grid.type(x + cx * r, z + cz * r) === 2) d1 = r;
+          if (d2 === 99 && grid.type(x - cx * r, z - cz * r) === 2) d2 = r;
+          if (d1 < 99 && d2 < 99) break;
+        }
+        width = Math.min(width, d1 + d2);
+      }
+      e.narrow = smooth(13, 5, width);
+    }
+    // The nearest metro mouth (its breath comes up the stairs).
+    const st = g.world && g.world.metroStations;
+    e.metroD = 1e9;
+    if (st) for (const s of st) for (const m of s.entrances) {
+      const d = Math.hypot(m.x - x, m.z - z);
+      if (d < e.metroD) { e.metroD = d; e.metroX = m.x; e.metroZ = m.z; }
     }
     // Cars moving nearby.
     let tr = 0;
@@ -125,7 +168,7 @@ export class Soundscape {
     }
     e.traffic = clamp(tr / 2.2, 0, 1);
     // People around, and how many run away.
-    let cr = 0, flee = 0;
+    let cr = 0, flee = 0, newFlee = null, newD = 1e9;
     const peds = g.peds && g.peds.list;
     if (peds) {
       for (let i = 0; i < peds.length; i++) {
@@ -134,8 +177,16 @@ export class Soundscape {
         const dx = p.x - x, dz = p.z - z, d2 = dx * dx + dz * dz;
         if (d2 > 900) continue;
         cr += 1 / (1 + d2 / 120);
-        if (p.state === 'flee') flee++;
+        if (p.state === 'flee') {
+          flee++;
+          // (someone who has just started running away: a cry, now and then)
+          if (!p._fleeHeard) { p._fleeHeard = true; if (d2 < 625 && (!newFlee || d2 < newD)) { newFlee = p; newD = d2; } }
+        } else p._fleeHeard = false;
       }
+    }
+    if (newFlee && this.screamT <= 0 && !g.interior && arand() < 0.5) {
+      this.screamT = 0.8 + arand() * 1.6;
+      a.vocal(arand() < 0.7 ? 'scream' : 'oh', newFlee.outfit && newFlee.outfit.female, newFlee.x, newFlee.z, 0.85, newFlee);
     }
     e.crowd = clamp(cr / 6, 0, 1);
     e.flee = flee;
@@ -146,9 +197,10 @@ export class Soundscape {
 
   update(dt) {
     const g = this.game, a = this.audio;
-    if (!a.ctx || g.state !== 'play') { if (this.beds) for (const b of Object.values(this.beds)) { b.level(0); b.update(dt); } return; }
+    if (!a.ctx || g.state !== 'play') { if (this.beds) for (const b of Object.values(this.beds)) { b.level(0); b.update(dt); } if (this.shopId) this.shopMusic(null); return; }
     if (!this.ensure()) return;
     const pl = g.player;
+    this.screamT -= dt;
     if ((this.senseT -= dt) <= 0) { this.senseT = 0.25; this.sense(); }
     const e = this.env, sky = g.sky, w = g.weather || {};
     const night = sky ? sky.night : 0, h = sky ? sky.time : 12;
@@ -159,13 +211,14 @@ export class Soundscape {
     const set = (n, v) => { if (B[n]) B[n].level(v); };
     if (indoor) {
       // Inside: the room's own sound; the street comes through the walls.
-      const kind = this.roomKind();
+      const room = this.room(), kind = room.bed;
       for (const n of Object.keys(B)) set(n, 0);
       if (kind !== 'none') set(kind, kind === 'terrace' ? 0.9 : 0.8);
+      this.shopMusic(room.music);
       set(night > 0.5 ? 'city-night' : 'city-day', 0.25);
       set('rain-roof', rain * 0.9);
       a.muffle(0.8);
-      a.setReverb(0.12, 0.25);
+      a.setReverb(0.12, 0.25, 0.4);
     } else {
       const day = 1 - night;
       const lateNight = h >= 1 && h < 6;
@@ -199,11 +252,12 @@ export class Soundscape {
       set('rain-roof', car ? rain : 0);
       set('fourviere-day', hill * day);
       set('fourviere-night', hill * night);
-      for (const n of ['terrace', 'fastfood', 'mall']) set(n, 0);
+      for (const n of ['terrace', 'fastfood', 'mall', 'supermarket', 'hospital', 'office', 'gym', 'warehouse']) set(n, 0);
+      if (this.shopId) this.shopMusic(null);
       // In a closed car the city comes muffled.
       a.muffle(car ? 0.55 : 0);
       // The street's echo: more between close fronts, little in the open.
-      a.setReverb(0.12 + 0.4 * e.closed, 0.35 + 0.35 * e.closed);
+      a.setReverb(0.12 + 0.4 * e.closed + 0.25 * e.narrow, 0.35 + 0.35 * e.closed + 0.15 * e.narrow, e.narrow);
       this.passBys(dt, car);
       this.bells(dt, h);
       this.critters(dt, night, h);
@@ -211,16 +265,46 @@ export class Soundscape {
     }
     for (const b of Object.values(B)) b.update(dt);
     if (this.peal) this.updatePeal(dt);
+    if (this.metro) {
+      const p = !g.interior && e.metroD < 30 && a.place(e.metroX, e.metroZ, 3, 30);
+      this.metro.level(p ? p.g * smooth(26, 6, e.metroD) : 0);
+      if (this.metroPan && p) this.metroPan.pan.setTargetAtTime(p.pan, a.ctx.currentTime, 0.3);
+      this.metro.update(dt);
+    }
   }
 
   roomId() { const i = this.game.interior; return String((i && i.def && i.def.id) || '').toLowerCase(); }
 
-  roomKind() {
+  room() {
     const id = this.roomId();
-    if (/mcdo|starbucks/.test(id)) return 'fastfood';
-    if (/comptoir|tabac|bouchon/.test(id)) return 'terrace';
-    if (/planque|loft|haussmann|studio|arsenal|entrepot/.test(id)) return 'none';
-    return 'mall';
+    for (const [re, bed, music] of ROOMS) if (re.test(id)) return { bed, music: SHOP_STATION[id] || music };
+    return { bed: 'mall', music: null };
+  }
+
+  // The shop's music: what that station has on the air now, low and dull.
+  shopMusic(want) {
+    const a = this.audio, c = a.ctx;
+    const radioOn = this.game.radio && this.game.radio.station >= 0;
+    const id = want && !radioOn ? want : null;
+    if (id === this.shopId) return;
+    this.shopId = id;
+    if (!this.shopTrack) {
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+      hp.connect(lp).connect(a.amb);
+      this.shopTrack = new Track(a, hp);
+      this.shopTrack.vol = 0.2;
+    }
+    if (!id) { this.shopTrack.stop(0.6); return; }
+    const st = STATIONS.find((x) => x.id === id);
+    if (!st) return;
+    const play = () => {
+      if (this.shopId !== id) return;
+      const { track, offset } = onAir(st, performance.now() / 1000);
+      const url = musicUrl(track.file);
+      if (url) this.shopTrack.play(url, offset, 1.2, play);
+    };
+    play();
   }
 
   // Cars passing close: the recorded drive-by, started so that its loudest
@@ -307,7 +391,7 @@ export class Soundscape {
   critters(dt, night, h) {
     const g = this.game, a = this.audio;
     if ((this.cooT -= dt) <= 0) {
-      this.cooT = 1.5 + Math.random() * 4;
+      this.cooT = 1.5 + arand() * 4;
       const fl = g.pigeons && g.pigeons.flocks;
       if (fl && night < 0.7) {
         let best = null, bd = 400;
@@ -316,13 +400,13 @@ export class Soundscape {
           const b = f.birds[0], d = (b.x - a.lx) ** 2 + (b.z - a.lz) ** 2;
           if (d < bd) { bd = d; best = b; }
         }
-        if (best) a.play('pigeon', { x: best.x + (Math.random() - 0.5) * 3, z: best.z + (Math.random() - 0.5) * 3, vol: 0.4, ref: 2, max: 30, vary: 0.08, bus: 'amb' });
+        if (best) a.play('pigeon', { x: best.x + (arand() - 0.5) * 3, z: best.z + (arand() - 0.5) * 3, vol: 0.4, ref: 2, max: 30, vary: 0.08, bus: 'amb' });
       }
     }
     if ((this.dogT -= dt) <= 0) {
-      this.dogT = 12 + Math.random() * 30;
+      this.dogT = 12 + arand() * 30;
       if (night > 0.6 || h < 7) {
-        const ang = Math.random() * Math.PI * 2, r = 120 + Math.random() * 200;
+        const ang = arand() * Math.PI * 2, r = 120 + arand() * 200;
         a.play('dog-far', { x: a.lx + Math.cos(ang) * r, z: a.lz + Math.sin(ang) * r, vol: 1.6, ref: 30, max: 500, bus: 'amb', rev: 2 });
       }
     }
@@ -334,7 +418,7 @@ export class Soundscape {
     this.panicT -= dt;
     if (e.flee >= 4 && e.flee > this.lastFlee + 2 && this.panicT <= 0) {
       this.panicT = 12;
-      const ang = Math.random() * Math.PI * 2;
+      const ang = arand() * Math.PI * 2;
       a.play('panic', { x: a.lx + Math.cos(ang) * 10, z: a.lz + Math.sin(ang) * 10, vol: clamp(e.flee / 10, 0.3, 0.8), ref: 8, max: 80 });
     }
     this.lastFlee = e.flee;
@@ -353,7 +437,7 @@ export class Soundscape {
     const run = speed > 3.2;
     const surf = floor || this.surface(x, z);
     const wet = (this.game.weather && this.game.weather.wet) || 0;
-    const grp = surf === 'stone' && wet > 0.5 && Math.random() < 0.35 ? 'step-wet' : `step-${surf}`;
+    const grp = surf === 'stone' && wet > 0.5 && arand() < 0.35 ? 'step-wet' : `step-${surf}`;
     a.play(a.bank.has(grp) ? grp : 'step-stone', {
       vol: (run ? 0.42 : 0.26) * (surf === 'grass' ? 0.8 : 1), bus: 'own', rate: run ? 1.05 : 0.95, vary: 0.07, rev: 0,
     });
