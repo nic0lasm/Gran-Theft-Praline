@@ -105,6 +105,7 @@ export class Player {
     }
     this.health -= amount;
     this.hurtFlash = 0.35;
+    if (amount >= 5) this.game.audio.vocal(this.health <= 0 ? 'scream' : 'hurt', false, this.x, this.z, 0.8, this);
     this.sinceHurt = 0;
     // The body takes the blow.
     const d = this.hitDir;

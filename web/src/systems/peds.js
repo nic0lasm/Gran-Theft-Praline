@@ -135,6 +135,8 @@ export class Ped {
     }
     this.health -= amount;
     const g = this.game;
+    // (the voice: a grunt, a cry when it is bad)
+    if (this.health > 0 && amount >= 4 && !this.inVehicle && !g.interior) g.audio.vocal(this.health < 30 ? 'scream' : 'hurt', this.outfit && this.outfit.female, this.x, this.z, 1, this);
     if (d && this.health > 0) {
       // Hit reaction: the blow jolts the body and pushes it back a step;
       // a heavy one (or a leg shot at a run) knocks the person over.
@@ -214,6 +216,7 @@ export class Ped {
   }
 
   die(from) {
+    if (!this.dead && !this.inVehicle && !this.game.interior && rand() < 0.7) this.game.audio.vocal(rand() < 0.45 ? 'scream' : 'hurt', this.outfit && this.outfit.female, this.x, this.z, 1, this);
     this.killer = from;
     this.dead = true;
     this.wounded = false;

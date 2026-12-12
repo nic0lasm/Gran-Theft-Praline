@@ -55,6 +55,22 @@
   "url": "https://freesound.org/people/bruno.auzet/sounds/718580/",
   "key": "fourviere-night"
  },
+ "beds/gym.ogg": {
+  "id": 360629,
+  "title": "Fitness studio / Gym ambience. Weights and equipment.",
+  "author": "Pfannkuchn",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/360629/",
+  "key": "gym"
+ },
+ "beds/hospital.ogg": {
+  "id": 733585,
+  "title": "Hospital reception, seating area ambience",
+  "author": "misperpodcast",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/733585/",
+  "key": "hospital"
+ },
  "beds/mall.ogg": {
   "id": 677703,
   "title": "Ambience - Mall - Ventilation - Big - Reverberation - Industrial - Air.wav",
@@ -63,6 +79,14 @@
   "url": "https://freesound.org/people/ValentinPetiteau/sounds/677703/",
   "key": "mall"
  },
+ "beds/metro.ogg": {
+  "id": 243051,
+  "title": "Waiting on the platform Paris.MP3",
+  "author": "Phinster",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/243051/",
+  "key": "metro"
+ },
  "beds/night-life.ogg": {
   "id": 649075,
   "title": "Ambient - night - city - far away party walla - crowd - insects - air.wav",
@@ -70,6 +94,14 @@
   "licence": "CC0 1.0",
   "url": "https://freesound.org/people/ValentinPetiteau/sounds/649075/",
   "key": "night-life"
+ },
+ "beds/office.ogg": {
+  "id": 577495,
+  "title": "121116 Bank, interior ambience, office, doors, footstaps, printer, typing, voices.flac",
+  "author": "TRP",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/577495/",
+  "key": "office"
  },
  "beds/park.ogg": {
   "id": 632202,
@@ -135,6 +167,14 @@
   "url": "https://freesound.org/people/xkeril/sounds/689548/",
   "key": "street-calm"
  },
+ "beds/supermarket.ogg": {
+  "id": 617520,
+  "title": "Supermarket Ambience",
+  "author": "neilraouf",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/617520/",
+  "key": "supermarket"
+ },
  "beds/terrace.ogg": {
   "id": 148852,
   "title": "paris cafe ambient with bells short.wav",
@@ -150,6 +190,14 @@
   "licence": "CC0 1.0",
   "url": "https://freesound.org/people/szegvari/sounds/608158/",
   "key": "traffic"
+ },
+ "beds/warehouse.ogg": {
+  "id": 690009,
+  "title": "Warehouse Ambience (Wind and such).mp3",
+  "author": "matth3wc04",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/690009/",
+  "key": "warehouse"
  },
  "beds/wind-strong.ogg": {
   "id": 459981,
@@ -524,6 +572,54 @@
   "url": "https://freesound.org/people/Zott820/sounds/209578/",
   "key": "cash"
  },
+ "sfx/copradio-1.ogg": {
+  "id": 648463,
+  "title": "Police Chatter",
+  "author": "-Andreas",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/648463/",
+  "key": "copradio"
+ },
+ "sfx/copradio-2.ogg": {
+  "id": 536801,
+  "title": "Scanner.ogg",
+  "author": "egomassive",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/536801/",
+  "key": "copradio2"
+ },
+ "sfx/copradio-3.ogg": {
+  "id": 638265,
+  "title": "TwoFortySixBase.wav",
+  "author": "monti334",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/638265/",
+  "key": "copradio3"
+ },
+ "sfx/copradio-4.ogg": {
+  "id": 638265,
+  "title": "TwoFortySixBase.wav",
+  "author": "monti334",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/638265/",
+  "key": "copradio3"
+ },
+ "sfx/cough-1.ogg": {
+  "id": 154766,
+  "title": "Man Coughing.wav",
+  "author": "jpkweli",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/154766/",
+  "key": "cough"
+ },
+ "sfx/cough-2.ogg": {
+  "id": 401334,
+  "title": "Man Coughing",
+  "author": "ckvoiceover",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/401334/",
+  "key": "cough2"
+ },
  "sfx/crash-1.ogg": {
   "id": 151624,
   "title": "Clank Car Crash Collision",
@@ -748,6 +844,14 @@
   "url": "https://freesound.org/people/bzamecnik/sounds/348991/",
   "key": "heli-loop"
  },
+ "sfx/hey-m-1.ogg": {
+  "id": 859347,
+  "title": "Yelling Eyoh in Empty Parking Garage",
+  "author": "qubodup",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/859347/",
+  "key": "hey-m"
+ },
  "sfx/horn-1.ogg": {
   "id": 423990,
   "title": "Car horn beep beep two beeps honk honk",
@@ -763,6 +867,182 @@
   "licence": "CC0 1.0",
   "url": "https://freesound.org/people/DuranBurrus/sounds/547667/",
   "key": "horn2"
+ },
+ "sfx/hurt-f-1.ogg": {
+  "id": 592988,
+  "title": "Moaning And Groaning.m4a",
+  "author": "JalynCatbtg",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/592988/",
+  "key": "hurt-f"
+ },
+ "sfx/hurt-f-2.ogg": {
+  "id": 592988,
+  "title": "Moaning And Groaning.m4a",
+  "author": "JalynCatbtg",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/592988/",
+  "key": "hurt-f"
+ },
+ "sfx/hurt-f-3.ogg": {
+  "id": 592988,
+  "title": "Moaning And Groaning.m4a",
+  "author": "JalynCatbtg",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/592988/",
+  "key": "hurt-f"
+ },
+ "sfx/hurt-m-1.ogg": {
+  "id": 256603,
+  "title": "Male Grunts",
+  "author": "Kodack",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/256603/",
+  "key": "hurt-m"
+ },
+ "sfx/hurt-m-2.ogg": {
+  "id": 256603,
+  "title": "Male Grunts",
+  "author": "Kodack",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/256603/",
+  "key": "hurt-m"
+ },
+ "sfx/hurt-m-3.ogg": {
+  "id": 256603,
+  "title": "Male Grunts",
+  "author": "Kodack",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/256603/",
+  "key": "hurt-m"
+ },
+ "sfx/hurt-m-4.ogg": {
+  "id": 466087,
+  "title": "aie x5.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466087/",
+  "key": "hurt-m2"
+ },
+ "sfx/hurt-m-5.ogg": {
+  "id": 466087,
+  "title": "aie x5.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466087/",
+  "key": "hurt-m2"
+ },
+ "sfx/hurt-m-6.ogg": {
+  "id": 466087,
+  "title": "aie x5.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466087/",
+  "key": "hurt-m2"
+ },
+ "sfx/hurt-m-7.ogg": {
+  "id": 466087,
+  "title": "aie x5.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466087/",
+  "key": "hurt-m2"
+ },
+ "sfx/hurt-m-8.ogg": {
+  "id": 466087,
+  "title": "aie x5.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466087/",
+  "key": "hurt-m2"
+ },
+ "sfx/laugh-f-1.ogg": {
+  "id": 857107,
+  "title": "woman laughing, iMac mic",
+  "author": "sammyj23",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/857107/",
+  "key": "laugh-f"
+ },
+ "sfx/laugh-f-2.ogg": {
+  "id": 468514,
+  "title": "WOMAN LAUGH",
+  "author": "SamuelGremaud",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/468514/",
+  "key": "laugh-f2"
+ },
+ "sfx/laugh-m-1.ogg": {
+  "id": 670839,
+  "title": "Man's laugh",
+  "author": "quavosh",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/670839/",
+  "key": "laugh-m"
+ },
+ "sfx/laugh-m-2.ogg": {
+  "id": 670840,
+  "title": "Crazy man's laugh",
+  "author": "quavosh",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/670840/",
+  "key": "laugh-m2"
+ },
+ "sfx/oh-m-1.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-2.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-3.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-4.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-5.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-6.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
+ },
+ "sfx/oh-m-7.ogg": {
+  "id": 466086,
+  "title": "Oh x7.wav",
+  "author": "laurent3.0",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/466086/",
+  "key": "oh-m"
  },
  "sfx/panic-1.ogg": {
   "id": 459101,
@@ -1283,5 +1563,53 @@
   "licence": "CC0 1.0",
   "url": "https://freesound.org/people/Nox_Sound/sounds/543685/",
   "key": "step-wood"
+ },
+ "sfx/talk-f-1.ogg": {
+  "id": 421745,
+  "title": "FRENCH FEMALE VOICE -  IL EST PLUS DIFFICILE.wav",
+  "author": "yiipyip",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/421745/",
+  "key": "talk-f"
+ },
+ "sfx/talk-f-2.ogg": {
+  "id": 421745,
+  "title": "FRENCH FEMALE VOICE -  IL EST PLUS DIFFICILE.wav",
+  "author": "yiipyip",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/421745/",
+  "key": "talk-f"
+ },
+ "sfx/talk-f-3.ogg": {
+  "id": 421743,
+  "title": "FRENCH FEMALE VOICE - TU VAS MOURIR MAIS LUI SERA SAUF.wav",
+  "author": "yiipyip",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/421743/",
+  "key": "talk-f2"
+ },
+ "sfx/talk-m-1.ogg": {
+  "id": 492013,
+  "title": "11-ConversacionFrances.wav",
+  "author": "juan.mira1",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/492013/",
+  "key": "talk-m"
+ },
+ "sfx/whistle-1.ogg": {
+  "id": 846254,
+  "title": "Police in traffic whistle",
+  "author": "erosax",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/846254/",
+  "key": "whistle"
+ },
+ "sfx/whistle-2.ogg": {
+  "id": 451464,
+  "title": "police whistle nearby good detail and echo India.flac",
+  "author": "kyles",
+  "licence": "CC0 1.0",
+  "url": "https://freesound.org/s/451464/",
+  "key": "whistle2"
  }
 }

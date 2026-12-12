@@ -85,11 +85,19 @@ export class Audio {
     this.amb = gain(1, this.world);
     this.master = this.sfx;
     // Reverb.
+    // Two rooms for the echo, mixed by where he stands: the street between
+    // its fronts, and the tight one (a lane two metres wide, a covered
+    // passage, a stair well) with quick flutter between close walls.
     this.rev = c.createConvolver();
     this.rev.buffer = streetIR(c);
-    this.revIn = gain(1, this.rev);
+    this.revTight = c.createConvolver();
+    this.revTight.buffer = streetIR(c, 0.75, 0.0075);
+    this.revIn = gain(1, null);
+    this.revWide = gain(1, this.rev);
+    this.revNarrow = gain(0, this.revTight);
+    this.revIn.connect(this.revWide); this.revIn.connect(this.revNarrow);
     this.revOut = gain(0.55, this.world);
-    this.rev.connect(this.revOut);
+    this.rev.connect(this.revOut); this.revTight.connect(this.revOut);
     // Noise buffer.
     const len = c.sampleRate * 1;
     this.noise = c.createBuffer(1, len, c.sampleRate);
@@ -177,10 +185,15 @@ export class Audio {
     g.setTargetAtTime(1, t + 0.06, secs / 3);
   }
 
-  setReverb(send, ret) {
+  // send: how much of each sound goes to the echo; ret: its level; tight:
+  // 0 (street) .. 1 (narrow lane, passage).
+  setReverb(send, ret, tight = 0) {
     if (!this.ctx) return;
     this.revSend = send;
-    if (ret !== undefined) this.revOut.gain.setTargetAtTime(ret, this.ctx.currentTime, 0.5);
+    const t = this.ctx.currentTime;
+    if (ret !== undefined) this.revOut.gain.setTargetAtTime(ret, t, 0.5);
+    this.revWide.gain.setTargetAtTime(1 - 0.7 * tight, t, 0.4);
+    this.revNarrow.gain.setTargetAtTime(tight * 1.3, t, 0.4);
   }
 
   // Where a sound at (x, z) lands: gain by distance (ref m at full level,
@@ -205,6 +218,8 @@ export class Audio {
   //   ref, max  distance law; delay: true to wait for the sound to travel
   //   bus       'sfx' | 'amb' | 'own' | 'ui'; rev: reverb send multiplier
   //   loop      keep looping (stop it with handle.stop())
+  //   offset    where to start (0..1 of the sound); dur: how long to play
+  //   lp        lowpass cutoff (Hz)
   play(group, o = {}) {
     if (!this.ctx || !this.bank) return null;
     const buf = this.bank.get(group);
@@ -234,9 +249,10 @@ export class Audio {
     let node = src;
     let lp = null;
     // Air absorption and behind-the-head darkening (only when it shows).
-    if (p && (p.d > 25 || p.front < -0.3 || o.lp)) {
+    if ((p && (p.d > 25 || p.front < -0.3)) || o.lp) {
       lp = c.createBiquadFilter(); lp.type = 'lowpass';
-      lp.frequency.value = o.lp || clamp(16000 * Math.pow(0.5, Math.max(0, p.d - 25) / 70) * (p.front < -0.3 ? 0.6 : 1), 900, 16000);
+      const air = p ? clamp(16000 * Math.pow(0.5, Math.max(0, p.d - 25) / 70) * (p.front < -0.3 ? 0.6 : 1), 900, 16000) : 16000;
+      lp.frequency.value = o.lp ? Math.min(o.lp, air) : air;
       node.connect(lp); node = lp;
     }
     node.connect(g);
@@ -247,7 +263,8 @@ export class Audio {
     let send = null;
     const rs = (o.rev ?? 1) * this.revSend * (p ? Math.min(1, 0.4 + p.d / 40) : 0.5);
     if (rs > 0.01 && bus !== this.ui && bus !== this.own) { send = c.createGain(); send.gain.value = rs; (pan || g).connect(send).connect(this.revIn); }
-    src.start(t, o.offset ? o.offset * buf.duration : 0);
+    if (o.dur) src.start(t, o.offset ? o.offset * buf.duration : 0, o.dur);
+    else src.start(t, o.offset ? o.offset * buf.duration : 0);
     const v = { src, g, pan, lp, send, vol, x: o.x, z: o.z, ref: o.ref ?? 3, max: o.max ?? 150, base: o.vol ?? 1, dead: false };
     v.stop = (fade = 0.03) => {
       if (v.dead) return;
@@ -623,8 +640,11 @@ export class Audio {
   door(x, z) { if (!this.play('door', { x, z, vol: 0.6, ref: 3, max: 40 })) this.noiseBurst(0.12, 700, 0.25); }
   carDoor(open, x, z) { if (!this.play(open ? 'cardoor-open' : 'cardoor-close', { x, z, vol: 0.7, ref: 3, max: 45 })) this.door(x, z); }
   shopBell(x, z) { this.play('shopbell', { x, z, vol: 0.5, ref: 3, max: 20 }); }
-  // Police radio: a squelch, a click.
-  radio() { this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17); }
+  // Police radio: a squelch, a click, a scrap of the scanner.
+  radio() {
+    this.noiseBurst(0.16, 2100, 0.06, 2.5, 'bandpass'); this.tone(1250, 0.05, 0.03, 'square', 0.17);
+    this.play('copradio', { vol: 0.32, bus: 'own', at: 0.12, vary: 0.02, lp: 3200, rev: 0 });
+  }
 
   star() { this.uiDo(() => { this.tone(660, 0.15, 0.07, 'square'); this.tone(520, 0.2, 0.07, 'square', 0.12); }); }
   pass() { this.uiDo(() => [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 0.09, 'triangle', i * 0.13))); }
@@ -641,6 +661,35 @@ export class Audio {
   melody() { this.uiDo(() => [523, 659, 784, 659, 880, 784, 659, 587, 523].forEach((f, i) => this.tone(f, 0.22, 0.07, 'triangle', i * 0.2))); }
   fart() { this.tone(90, 0.5, 0.12, 'sawtooth', 0, -40); }
   // A few murmured syllables under a speech bubble (k: 0..1 loudness by distance).
+  // A person's voice at (x, z): 'hurt' (a blow, a moan), 'scream', 'oh'
+  // (surprise, fear), 'hey' (anger, a call), 'laugh', 'cough', 'talk' (a
+  // murmur of French under a caption). who (optional) keeps its own pitch
+  // and is not heard twice at once. Returns false when nothing could play.
+  vocal(kind, female, x, z, vol = 1, who = null) {
+    if (!this.ctx || !this.bank) return false;
+    const now = this.ctx.currentTime;
+    if (who) {
+      if ((who._vocT || 0) > now) return true;
+      if (!who._vocR) who._vocR = 0.93 + Math.random() * 0.14;
+    }
+    const f = !!female;
+    const grp = {
+      hurt: f ? 'hurt-f' : 'hurt-m', scream: f ? 'scream-f' : 'scream-m', oh: f ? 'hurt-f' : 'oh-m',
+      hey: f ? 'talk-f' : 'hey-m', laugh: f ? 'laugh-f' : 'laugh-m', cough: 'cough', talk: f ? 'talk-f' : 'talk-m',
+    }[kind];
+    if (!grp || !this.bank.has(grp)) return false;
+    const rate = (who ? who._vocR : 1) * (kind === 'cough' && f ? 1.15 : 1);
+    const o = { x, z, vol: vol * (kind === 'scream' ? 0.9 : kind === 'talk' ? 0.4 : 0.6), rate, vary: 0.03, ref: kind === 'scream' ? 6 : 3, max: kind === 'scream' ? 120 : 45 };
+    if (kind === 'talk') {
+      // (a piece of a phrase, never the same words twice: a murmur)
+      o.offset = Math.random() * 0.5; o.dur = 0.5 + Math.random() * 0.7; o.lp = 2600;
+    }
+    if (kind === 'hey' && f) { o.offset = 0; o.dur = 0.45; }
+    const v = this.play(grp, o);
+    if (v && who) who._vocT = now + (o.dur || (v.src && v.src.buffer ? v.src.buffer.duration / rate : 0.5));
+    return !!v;
+  }
+
   babble(female, k = 1) {
     if (!this.ctx || k < 0.05) return;
     const base = female ? 210 : 125, n = 3 + Math.floor(Math.random() * 4);

@@ -8,6 +8,7 @@ into a cache folder, cuts, normalises and encodes everything to Opus in Ogg:
   assets/audio/sfx/<name>-<n>.ogg     decoded in memory (mono, 64 kbit/s)
   assets/audio/beds/<name>.ogg        streamed ambience loops (stereo)
   assets/audio/music/<station>/*.ogg  streamed music (stereo, 36-56 kbit/s)
+  assets/audio/sprite/sfx.ogg         all of sfx/ in one file (sprite.py)
   assets/audio/credits.json           who made each file, its licence
   web/src/audio/music.json            stations, tracks, lengths, tempo
 
@@ -25,6 +26,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 
 import numpy as np
@@ -38,10 +40,13 @@ SR = 48000
 
 def curl(url, dest=None):
     args = ['curl', '-sfL', '-m', '900', '-A', 'Mozilla/5.0', url]
-    if dest:
-        subprocess.run(args + ['-o', dest], check=True)
-        return None
-    return subprocess.run(args, check=True, capture_output=True).stdout.decode('utf8', 'replace')
+    # (Freesound turns away quick series of requests for a while: wait, retry)
+    for k in range(6):
+        r = subprocess.run(args + (['-o', dest] if dest else []), capture_output=True)
+        if r.returncode == 0:
+            return None if dest else r.stdout.decode('utf8', 'replace')
+        time.sleep(20 * (k + 1))
+    raise SystemExit(f'cannot fetch {url}')
 
 
 def freesound(sid, cache):
@@ -227,6 +232,10 @@ def main():
         encode(y, os.path.join(OUT, rel), False, 64)
         credits[rel] = dict(meta, key=name)
         print(rel, f'{len(y) / SR:.1f}s', meta['author'], meta['licence'])
+
+    # (the short sounds packed into the one file the game loads)
+    import sprite
+    sprite.build()
 
     if not a.no_music and not only:
         music(a.cache, credits)
