@@ -258,6 +258,9 @@ function groundMapOffThread(grid, px, w) {
   });
 }
 
+// (no loading bar: tools and tests)
+const NO_PROGRESS = { step: () => Promise.resolve(), setPart() {} };
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -271,8 +274,8 @@ export class World {
     this.nightMaterials = [];
   }
 
-  async load(onProgress = () => {}) {
-    onProgress('Chargement de la rue de la République (IGN BD TOPO)…');
+  // progress: the loading bar (ui/loadProgress.js): each step drawn before it runs.
+  async load(progress = NO_PROGRESS) {
     // (the photographed grain of the ground, in the background)
     const groundPhotos = loadGroundPhotos(this.renderer);
     // (the facades, plinth and roof tiles, painted in workers meanwhile;
@@ -282,6 +285,7 @@ export class World {
     const displays = paintOffThread({ d: ['displays', displayGoods(osmShops.fronts)] });
     // (and the ground map's worker, given its work once the grid is done)
     this.groundWorker = typeof Worker === 'undefined' ? null : new Worker(new URL('./groundWorker.js', import.meta.url), { type: 'module' });
+    await progress.step('glb');
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
     gltf.scene.updateMatrixWorld(true);
     const buildings = [];
@@ -298,14 +302,14 @@ export class World {
     this.core = { x0: gb.min.x, x1: gb.max.x, z0: gb.min.z, z1: gb.max.z };
     this.buildingCount = buildings.length;
 
-    onProgress('Rasterisation de la ville…');
+    await progress.step('ville');
     const batch = new BuildingBatch();
     this.layout();
     this.addGlbBuildings(buildings, batch);
     this.finishGrid();
     this.addRoofDetail(batch);
 
-    onProgress('Façades lyonnaises…');
+    await progress.step('facades');
     // (the shopfronts here meanwhile: they follow the calendar)
     const shops = [makeShopfront(7, ['bouchon', 'grocery']), makeShopfront(1312, ['cafe', 'flowers'])];
     this.buildMaterials(await painted, shops);
@@ -318,28 +322,33 @@ export class World {
     }
     this.scene.add(this.buildingMesh);
     // The Palais de la Bourse and the other great buildings, from the photomesh.
+    await progress.step('monuments');
     this.landmarks = await buildLandmarks(this);
     // The upper floors and roofs of the Presqu'île's blocks, from the
     // photomesh, streamed round the camera (first round the title's fly-over).
-    this.sliceBlocks = await buildSliceBlocks(this, 4000, { x: 10, z: 0 });
+    await progress.step('photos');
+    this.sliceBlocks = await buildSliceBlocks(this, 4000, { x: 10, z: 0 }, (f) => progress.setPart(f));
     this.sliceGround = batch.sliceGround;
     buildSliceGround(this, []);
 
+    await progress.step('corniches');
     this.facadeDetail = buildFacadeDetail(this);
     this.windowRelief = buildWindowRelief(this, this.reliefWalls(), this.facadeWindows);
 
-    onProgress('Sol, quais et fleuves…');
+    await progress.step('sol');
     this.buildGround();
     this.buildWater();
     this.buildBackdrop();
 
-    onProgress('Platanes et lampadaires…');
+    await progress.step('arbres');
     this.buildProps();
     this.buildJacobins();
     this.sliceMonuments = buildSliceMonuments(this); // busts, the red slab, heritage panels
     this.sliceKit = this.planSliceKit(); // built with the square's (publicKit.js)
+    await progress.step('bellecour');
     this.buildBellecour();
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
+    await progress.step('rues');
     this.buildMetro();
     this.findTraboules();
     this.placePois();
@@ -349,10 +358,12 @@ export class World {
     this.steps = buildSteps(this.scene); // the real steps of the montées
     // On the slopes the city is drawn bent over the relief (relief.js): the
     // flat meshes there are cut fine enough to follow it.
+    await progress.step('pentes');
     const tCut = performance.now();
     this.reliefCut = bendFlatMeshes(this.scene);
     this.reliefCut.ms = Math.round(performance.now() - tCut);
     // (a slow network leaves the plain grain a little longer, not the title)
+    await progress.step('textures');
     await Promise.race([groundPhotos, new Promise((r) => setTimeout(r, 8000))]);
     const disp = (await displays).d;
     this.displays = { ...disp, c: disp.tex.image };

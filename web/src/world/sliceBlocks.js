@@ -456,7 +456,8 @@ export function groundFar(mat) {
 // game's own buildings there. The world waits at most `wait` ms for the
 // blocks round `from` (the start).
 const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3, PRES_R = 110, PRES_DROP = 160;
-export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }) {
+// (onPart: the share of the start's blocks in, for the loading bar)
+export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }, onPart = null) {
   if (!blocks.length) return { group: null, meshes: [] };
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   if (world.renderer) ktx2.detectSupport(world.renderer);
@@ -647,6 +648,9 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   const first = [];
   for (let i = 0; i < N; i++) if (dist2(blocks[i], from) < 250 * 250) first.push(i);
   const t0 = performance.now();
-  while (performance.now() - t0 < wait && first.some((i) => state[i] < 2)) await new Promise((r) => setTimeout(r, 100));
+  while (performance.now() - t0 < wait && first.some((i) => state[i] < 2)) {
+    if (onPart) onPart(Math.max(first.filter((i) => state[i] >= 2).length / first.length, (performance.now() - t0) / wait));
+    await new Promise((r) => setTimeout(r, 100));
+  }
   return { group, meshes, loaded: () => state.reduce((n, s) => n + (s === 2), 0), sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0), count: N };
 }
