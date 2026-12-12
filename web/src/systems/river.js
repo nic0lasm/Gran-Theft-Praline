@@ -431,7 +431,7 @@ export class RiverSystem {
       const along = dx * b.fwdX + dz * b.fwdZ, side = Math.abs(dx * b.fwdZ - dz * b.fwdX);
       return along > 0 && along < range && side < b.halfW + 4;
     };
-    if ((pl.swim || (pl.vehicle && pl.vehicle.isBoat)) && check(pl.x, pl.z)) return pl;
+    if ((pl.swim || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli)) && check(pl.x, pl.z)) return pl;
     for (const o of this.boats) if (o !== b && !o.removed && check(o.x, o.z)) return o;
     return null;
   }
@@ -465,14 +465,14 @@ export class RiverSystem {
       if (this.blockedAhead(b, 25)) c.steer = clamp(c.steer + 0.8, -1, 1);
     } else if (ai.kind === 'police') {
       const wanted = g.police.wanted;
-      const onWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat);
+      const onWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli);
       if (wanted === 0 || b.leaving) {
         b.leaving = true; b.siren = false;
         const r = riverOf(b.x, b.z), bu = r.frame.project(b.x, b.z).u, pu = r.frame.project(pl.x, pl.z).u;
         const t = pt(r, bu > pu ? r.u1 : r.u0, midD(r, bu > pu ? r.u1 : r.u0));
         c = this.helm(b, t.x, t.z, 14);
       } else {
-        const pv = pl.vehicle && pl.vehicle.isBoat ? pl.vehicle : null;
+        const pv = pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli ? pl.vehicle : null;
         const lead = pv ? 0.9 : 0;
         let tx = pl.x + (pv ? pv.vx * lead : 0), tz = pl.z + (pv ? pv.vz * lead : 0);
         const d = dist(b.x, b.z, pl.x, pl.z);
@@ -845,7 +845,7 @@ export class RiverSystem {
     const pl = this.game.player;
     for (const b of this.boats) {
       if (!b.copBoat || b.dead || !b.driver || b.leaving) continue;
-      if (dist(b.x, b.z, pl.x, pl.z) < 150 && (pl.swim || (pl.vehicle && pl.vehicle.isBoat) || this.nearWater(pl.x, pl.z, 30))) return true;
+      if (dist(b.x, b.z, pl.x, pl.z) < 150 && (pl.swim || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli) || this.nearWater(pl.x, pl.z, 30))) return true;
     }
     return false;
   }
@@ -929,7 +929,7 @@ export class RiverSystem {
 
   updateRace(dt) {
     const g = this.game, pl = g.player, R = this.race, M = this.raceMarks;
-    const boat = pl.vehicle && pl.vehicle.isBoat ? pl.vehicle : null;
+    const boat = pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli ? pl.vehicle : null;
     if (!R) {
       M.grp.visible = false;
       if (boat && !g.missions.active && dist(boat.x, boat.z, this.raceStart.x, this.raceStart.z) < 16 && boat.speed < 4) {
@@ -990,11 +990,11 @@ export class RiverSystem {
     this.limitSaid -= dt;
     const light = clamp(0.25 + (1 - g.sky.night) * 0.85, 0.25, 1);
     // The river mirror is worth rendering only when a river can be seen.
-    g.gfx.waterInView = !g.interior && (this.nearWater(cam.position.x, cam.position.z, 70) || cam.position.y < 0.2 || !!pl.swim || !!(pl.vehicle && pl.vehicle.isBoat));
+    g.gfx.waterInView = !g.interior && (this.nearWater(cam.position.x, cam.position.z, 70) || cam.position.y < 0.2 || !!pl.swim || !!(pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli));
     WATER_FX.uWRain.value = WEATHER.rain;
     // Police on the water.
     const wanted = g.police.wanted;
-    const nearWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat) || this.nearWater(pl.x, pl.z, 25);
+    const nearWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli) || this.nearWater(pl.x, pl.z, 25);
     const cops = this.boats.filter((b) => b.copBoat && !b.dead && !b.leaving && b.driver);
     this.spawnCd -= dt;
     if (wanted > 0 && nearWater && !g.interior && cops.length < POLICE_WANT[wanted] && this.spawnCd <= 0) { this.spawnCd = 5; this.addPoliceBoat(); }
@@ -1062,7 +1062,7 @@ export class RiverSystem {
       }
     }
     // The player's boat jumps the wakes of others.
-    const pb = pl.vehicle && pl.vehicle.isBoat ? pl.vehicle : null;
+    const pb = pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli ? pl.vehicle : null;
     if (pb && pb.speed > 9 && !pb.air) {
       for (const it of this.foam.items) {
         if (it.life <= 0 || !it.wake || it.src === pb || it.max - it.life < 0.6 || it.str < 0.35) continue;

@@ -178,6 +178,13 @@ export class WeaponSystem {
         if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: b }; }
       }
     }
+    // The player's helicopter (systems/heli.js).
+    if (g.helis) for (const hh of g.helis.list) {
+      if (hh.dead || (ignore && (ignore === hh || (ignore === pl && pl.vehicle === hh)))) continue;
+      if (dist(hh.x, hh.z, o.x, o.z) > bestD + 6) continue;
+      const t = hh.rayHit(o, d, bestD);
+      if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: hh }; }
+    }
     // The police helicopter: its cabin and engines as one ball.
     const hl = g.police && g.police.heli;
     if (hl && !hl.gone) {
