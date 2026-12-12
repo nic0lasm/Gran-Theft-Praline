@@ -28,7 +28,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from web_relief import field  # noqa: E402
-from web_zone import DX, DZ, ZONE, ZONE_DIR, dump_json  # noqa: E402
+from web_zone import DX, DZ, ZONE, ZONE_DIR, dump_json, on_land  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'web', 'src', 'world', 'steps.json')
 # where the relief rises less, the steps stay as the level ground draws them
@@ -51,6 +51,8 @@ def main():
             p = p[:-1]
         c = p.mean(0)
         if not (x0 < c[0] < x1 and z0 < c[1] < z1) or min(h(x, z) for x, z in p) < MIN_RISE:
+            continue
+        if not on_land(ZONE_DIR, *c):  # (off the land the photomesh draws them)
             continue
         (lines if len(p) == 2 else polys).append(p)
     # Most steps are drawn as their nosing, a line: the tread runs from it up

@@ -87,12 +87,12 @@ import json
 import os
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from web_bellecour_place import delivery_hours
 from web_plates import read_walls, seg_foot
 from web_shops import GLB, ROOFS, read_survey_walls, wall_extent
-from web_zone import DX, DZ, ZONE, dump_json, in_square, land, vieux_mask
+from web_zone import DX, DZ, ZONE, dump_json, fourviere_mask, in_square, land, vieux_mask
 from scipy import ndimage
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
@@ -107,10 +107,49 @@ GREEN = {5, 13, 14}            # lawn, park, island
 BUILDING = {3}
 WATER = {4}
 DECKS = {8, 18, 19}            # bridge, footbridge, bridge sidewalk
+HILL_WALK = 4.0                # (hill_ground)
 
 
 def r2(v):
     return round(float(v), 2)
+
+
+def hill_ground(G, zone_dir, sol, sx0, sz0):
+    """The hill of Fourvière's open ground (web_hill_ground.py, verdure.json):
+    its pavement and courtyard cells more than HILL_WALK m from a
+    carriageway, a pedestrian street or steps of the survey become green
+    unless a paved area of OpenStreetMap holds them (squares, the
+    esplanade, car parks, the Roman theatres), and its footways, paths and
+    steps are laid across the green."""
+    path = os.path.join(zone_dir, 'verdure.json')
+    if not os.path.exists(path):
+        return
+    ver = json.load(open(path, encoding='utf-8'))
+    fv = fourviere_mask(zone_dir)
+    h, w = G.shape
+
+    def raster(rings=(), lines=()):
+        im = Image.new('L', (w, h), 0)
+        d = ImageDraw.Draw(im)
+        for ring in rings:
+            d.polygon([(x + DX - X0, z + DZ - Z0) for x, z in ring], fill=1)
+        for width, pts in lines:
+            d.line([(x + DX - X0, z + DZ - Z0) for x, z in pts], fill=1, width=max(1, int(round(width))))
+        return np.array(im, bool)
+
+    # The survey's own ways on the hill: carriageways, pedestrian streets, steps.
+    codes = np.zeros(G.shape, np.uint8)
+    zz, xx = np.mgrid[Z0:Z1, X0:X1]
+    c, r = np.floor(xx + 0.5 - DX - sx0).astype(int), np.floor(zz + 0.5 - DZ - sz0).astype(int)
+    ok = (r >= 0) & (r < sol.shape[0]) & (c >= 0) & (c < sol.shape[1])
+    codes[ok] = sol[r[ok], c[ok]]
+    ways = (G == 'r') | np.isin(codes, [7, 15])
+    far = ndimage.distance_transform_edt(~ways) > HILL_WALK
+    soft = fv & far & np.isin(codes, [2, 11]) & (G == 'w')
+    paved = raster(ver['paved'])
+    G[soft & ~paved] = 'g'
+    paths = raster(lines=ver['paths'])
+    G[fv & paths & (G == 'g')] = 'w'
 
 
 def main():
@@ -174,6 +213,7 @@ def main():
     fix = vl & soft
     G[fix & road] = 'r'
     G[fix & ~road] = 'w'
+    hill_ground(G, args.zone, sol, sx0, sz0)
     rows = []
     for cells in G:
         out, k = [], 0
@@ -223,6 +263,26 @@ def main():
         if j in used or ground_at(*c) in ('b', 'x'):
             continue
         trees.append({'x': r2(c[0]), 'z': r2(c[1])})
+    # The hill of Fourvière's gardens and woods: the tops of the LiDAR canopy
+    # (web_hill_ground.py) on its green ground, away from the trees above.
+    vpath = z('verdure.json')
+    if os.path.exists(vpath):
+        fv = fourviere_mask(args.zone)
+        have = np.array([(t['x'], t['z']) for t in trees]) if trees else np.zeros((0, 2))
+        for x, zz, h, c in json.load(open(vpath, encoding='utf-8')).get('trees', []):
+            gx, gz = x + DX, zz + DZ
+            i, j = int(np.floor(gz - Z0)), int(np.floor(gx - X0))
+            if not (0 <= i < fv.shape[0] and 0 <= j < fv.shape[1]) or not fv[i, j] or G[i, j] != 'g':
+                continue
+            if len(have) and np.hypot(have[:, 0] - gx, have[:, 1] - gz).min() < 4:
+                continue
+            trees.append({'x': r2(gx), 'z': r2(gz), 'h': h, 'c': c})
+        # (w: a tree of the hill, the game draws those in wide cells: seen
+        # from the Saône, a thousand of them in a few draws)
+        for t in trees:
+            i, j = int(np.floor(t['z'] - Z0)), int(np.floor(t['x'] - X0))
+            if 0 <= i < fv.shape[0] and 0 <= j < fv.shape[1] and fv[i, j]:
+                t['w'] = 1
     trees.sort(key=lambda t: (t['z'], t['x']))
     pit_list = sorted(({'x': r2(game(a)[0]), 'z': r2(game(a)[1])} for a in pits), key=lambda t: (t['z'], t['x']))
 

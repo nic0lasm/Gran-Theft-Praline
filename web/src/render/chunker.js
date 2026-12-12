@@ -97,10 +97,14 @@ function cellSize(o) {
   }
   const total = o.isInstancedMesh ? per * o.count : per;
   const sc = o.matrixWorld.getMaxScaleOnAxis() || 1;
+  // (userData.cellMin: no smaller cells, and cut at that size whatever the
+  // count: many like things spread wide, the trees of the woods)
+  const min = o.userData.cellMin || 0;
   for (const s of SIZES) {
+    if (s < min) continue;
     const set = new Set(), c = s / sc;
     for (let i = 0; i < pts.length; i += 2) set.add((Math.floor(pts[i] / c) + 512) * 1024 + (Math.floor(pts[i + 1] / c) + 512));
-    if (set.size >= 2 && total / set.size >= CELL_TRIS) return c;
+    if (set.size >= 2 && (min || total / set.size >= CELL_TRIS)) return c;
   }
   return 0;
 }
