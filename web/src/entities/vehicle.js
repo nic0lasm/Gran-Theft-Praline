@@ -1177,6 +1177,7 @@ export class Vehicle {
 }
 
 // Pairwise car collisions using two circles per car.
+let _cellsAge = 0;
 export function collideVehicles(list, onImpact) {
   const circ = (v) => {
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -1187,7 +1188,9 @@ export function collideVehicles(list, onImpact) {
   // Only pairs where one of the two moves: a spatial hash of 16 m cells,
   // each moving car checked against its own and the neighbouring cells.
   const cells = _cells;
-  cells.clear();
+  // (the cells' lists kept from frame to frame, emptied: no new arrays;
+  // the map is cleared now and then so cells long left do not pile up)
+  if (++_cellsAge > 600) { _cellsAge = 0; cells.clear(); } else for (const c of cells.values()) c.length = 0;
   const moving = _moving;
   moving.length = 0;
   for (let i = 0; i < list.length; i++) {

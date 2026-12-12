@@ -566,7 +566,8 @@ export class Ped {
     const yaw = g.cam.yaw, out = cd2 > 25 && -(cdx * Math.sin(yaw) + cdz * Math.cos(yaw)) < 0.3 * Math.sqrt(cd2);
     const every = out ? 4 : this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
     this.animAcc = (this.animAcc || 0) + dt;
-    if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
+    // (out of the view the body is placed with the pose, 15 times a second)
+    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); return; }
     const adt = this.animAcc;
     this.animN = 0; this.animAcc = 0;
     if (this.disarmT > 0) {
