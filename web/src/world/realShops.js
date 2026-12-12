@@ -230,8 +230,9 @@ function paintBlade(sh, kind) {
 
 // ---- Fronts --------------------------------------------------------------------
 // `own`: the fronts of the game's own shops on the slice (see sliceWallAt),
-// built the same way, with their brand's sign.
-export function buildRealShops(world, doors = [], own = []) {
+// built the same way, with their brand's sign. `step`: the loading bar's
+// next step (ui/loadProgress.js), awaited between the long stretches.
+export async function buildRealShops(world, doors = [], own = [], step = () => Promise.resolve()) {
   const clear = (f) => !doors.some((d) => Math.abs((d.x - f.x) * f.nz - (d.z - f.z) * f.nx) < f.w / 2 + 3.5 && Math.abs((d.x - f.x) * f.nx + (d.z - f.z) * f.nz) < 4)
     && !own.some((o) => Math.abs((o.x - f.x) * f.nz - (o.z - f.z) * f.nx) < (f.w + o.w) / 2 + 0.1 && Math.abs((o.x - f.x) * f.nx + (o.z - f.z) * f.nz) < 1.5);
   const fronts = data.fronts.filter(clear).concat(own.map((o) => ({ ...o, own: true }))).map((f) => {
@@ -281,6 +282,7 @@ export function buildRealShops(world, doors = [], own = []) {
   }
   // The buildings' own doors, numbers and street plates (entrances.js).
   // (the memorial plaques of the slice too, world.slicePlaques)
+  await step('portes');
   const plan = planEntrances(fronts, doors, { memorials: world.slicePlaques || [] });
   // Windows in the rest of the ground floor (groundWindows.js); the doors'
   // entry phones and meter boxes keep clear of them.
@@ -304,6 +306,7 @@ export function buildRealShops(world, doors = [], own = []) {
   // The pharmacies' LED crosses (ledSigns.js).
   world.ledSigns = buildLedSigns(fronts);
 
+  await step('terrasses');
   // Materials.
   const grain = stoneGrain();
   const frameMat = new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.72, metalness: 0 });

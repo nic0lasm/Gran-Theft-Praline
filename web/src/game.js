@@ -133,10 +133,11 @@ export class Game {
     });
   }
 
+  // progress: the loading bar (ui/loadProgress.js), given each step.
   async init(progress) {
     await this.world.load(progress);
     this.grid = this.world.grid;
-    progress('Calcul des itinéraires…');
+    await progress.step('itineraires');
     this.grid.buildNav();
     this.effects = new Effects(this.scene);
     DENTS.on = (v, x, y, z, ox, oz, k, glass, lamp) => {
@@ -177,6 +178,7 @@ export class Game {
     const bc = this.world.bellecourCenter;
     this.bellecourSpot = { x: bc.x + 16, z: bc.z + 20 };
     this.spawnPoint = { ...this.bellecourSpot };
+    await progress.step('habitants');
     this.player = new Player(this, this.spawnPoint.x, this.spawnPoint.z);
     this.cam = new CameraRig(this, this.camera);
     this.cam.yaw = Math.atan2(this.spawnPoint.x - bc.x, this.spawnPoint.z - bc.z);
@@ -208,6 +210,7 @@ export class Game {
     this.garbage = new Garbage(this);
     this.scooters = new Scooters(this);
     this.towing = new Towing(this);
+    await progress.step('interieurs');
     this.weapons = new WeaponSystem(this);
     this.combat = new CombatSystem(this);
     this.fuel = new FuelLeaks(this);
@@ -219,7 +222,9 @@ export class Game {
     this.interior = null;
     this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
+    await this.interiors.buildStreets(progress);
     this.placeSpawn();
+    await progress.step('derniers');
     this.river = new RiverSystem(this);
     this.attractions = new Attractions(this);
     this.checkpoints = new Checkpoints(this);

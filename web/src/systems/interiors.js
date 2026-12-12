@@ -546,6 +546,7 @@ export class InteriorSystem {
     // Brand shops, then the places of the story (one door each).
     this.lieux = new Set(); // POIs whose shop is now inside
     const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE];
+    this.ownCount = own.length;
     this.ownFronts = []; // brand shops on the real walls of the slice, built in 3D (realShops.js)
     // Where they will stand, for the real shops round Bellecour to make room
     // (bellecourFronts.js).
@@ -569,16 +570,24 @@ export class InteriorSystem {
         this.moveSign(def.street.poi, def.street.facade === 'door' ? 4.6 : 5.05);
       }
     });
+  }
+
+  // The rest, after the shops of the game (Game.init, the loading bar's
+  // steps between its long stretches).
+  async buildStreets(progress) {
+    const game = this.game, world = game.world, nOwn = this.ownCount;
+    await progress.step('vitrines');
     // The real shops of the République, except where a shop of the game
     // already has its door (they stand on the same walls).
-    world.realShops = buildRealShops(world, this.shops.map((s) => s.door), this.ownFronts);
+    world.realShops = await buildRealShops(world, this.shops.map((s) => s.door), this.ownFronts, (id) => progress.step(id));
+    await progress.step('appartements');
     // Ordinary buildings: many street doors share a few interiors.
     const rooms = [...GENERIC, ...QUARTIER, ...APPARTS].map((def, k) => {
-      const B = new RoomBuilder(this, def, own.length + k);
+      const B = new RoomBuilder(this, def, nOwn + k);
       def.build(B, this);
       B.dress();
       game.scene.add(B.group);
-      return { def, B, index: own.length + k };
+      return { def, B, index: nOwn + k };
     });
     this.placeGenericDoors(rooms);
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));

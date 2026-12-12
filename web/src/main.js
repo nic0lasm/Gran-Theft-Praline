@@ -5,15 +5,17 @@ import './world/relief.js';
 import './render/shadowDepth.js';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
+import { LoadProgress } from './ui/loadProgress.js';
 
 installMatrixUpdate();
 
-const loading = document.getElementById('loading-text');
+const progress = new LoadProgress();
 const game = new Game(document.getElementById('app'));
 window.__gtp = game; // handy for debugging from the console
 game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)
 
-game.init((msg) => { loading.textContent = msg; }).then(() => {
+game.init(progress).then(() => {
+  window.__loadTimes = progress.finish(); // (ms by step, for the curious)
   document.getElementById('loading').style.display = 'none';
   const title = document.getElementById('title');
   title.style.display = 'flex';
@@ -43,6 +45,6 @@ game.init((msg) => { loading.textContent = msg; }).then(() => {
   weather.onchange = () => game.weather.setMode(weather.value);
   window.__ready = true;
 }).catch((e) => {
-  loading.textContent = 'Erreur de chargement : ' + e.message;
+  progress.fail('Erreur de chargement : ' + e.message);
   console.error(e);
 });
