@@ -27,7 +27,12 @@ const NEAR = 24; // nothing nearer is left out
 const MARGIN = 0.5; // m: the horizon must clear an object's top by this
 const SHRINK = 0.9; // of the height of a block above its ground (the photographed roofs differ from the plan's a little)
 
-export const occlusion = { on: true, camera: null, tested: 0, hidden: 0 };
+// mirrors: the cameras of the planar mirrors (river, wet ground). Whatever
+// shows in such a mirror is seen from the camera too: the ray to the water
+// and on to the object lies below the straight ray to the object, so a
+// block that stands in the one's way stands in the other's. The same test
+// holds for them.
+export const occlusion = { on: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
 
 let H = null, X0 = 0, Z0 = 0, W = 0, D = 0; // occluder tops (world heights, relief included)
 // Steps along a ray: every cell near, then further apart (a cell skipped
@@ -223,7 +228,7 @@ export function installOcclusion(renderer) {
   const render = renderer.render;
   renderer.render = function (scene, camera) {
     const was = active;
-    active = live && camera === occlusion.camera;
+    active = live && (camera === occlusion.camera || occlusion.mirrors.has(camera));
     try { return render.call(this, scene, camera); } finally { active = was; }
   };
   const sm = renderer.shadowMap, shadows = sm.render;
@@ -236,7 +241,7 @@ export function installOcclusion(renderer) {
 
 // For the batches' own per-instance test (batchCull.js): is the main view
 // being drawn, with the horizon worked out?
-export function occlusionLive(camera) { return live && camera === occlusion.camera; }
+export function occlusionLive(camera) { return live && (camera === occlusion.camera || occlusion.mirrors.has(camera)); }
 
 // (benches: the occluders along a ray from the camera)
 export function occlusionProbe(angle, n = 40) {
