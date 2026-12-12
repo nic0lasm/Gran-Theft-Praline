@@ -566,7 +566,8 @@ export class Ped {
     const yaw = g.cam.yaw, out = cd2 > 25 && -(cdx * Math.sin(yaw) + cdz * Math.cos(yaw)) < 0.3 * Math.sqrt(cd2);
     const every = out ? 4 : this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
     this.animAcc = (this.animAcc || 0) + dt;
-    if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
+    // (out of the view the body is placed with the pose, 15 times a second)
+    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); return; }
     const adt = this.animAcc;
     this.animN = 0; this.animAcc = 0;
     if (this.disarmT > 0) {
@@ -2569,7 +2570,8 @@ export class PedSystem {
     // (most of the city's are parked).
     const fast = this.fast || (this.fast = []);
     fast.length = 0;
-    for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
+    // (asleep cars stand still: only the awake ones, as of last frame)
+    for (const v of g.awake || g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25 && !v.removed) fast.push(v);
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }

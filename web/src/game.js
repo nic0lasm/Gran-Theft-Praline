@@ -388,6 +388,10 @@ export class Game {
     const b = this.gfx.batcher, pl = this.player;
     this.restTick = ((this.restTick || 0) + 1) & 15;
     const px = pl.x, pz = pl.z;
+    // (the cars not asleep, for next frame's loops that only care about
+    // cars that drive or move: traffic, the passers-by dodging)
+    const awake = this.awake || (this.awake = []);
+    awake.length = 0;
     for (const v of this.vehicles) {
       let r = v.rest;
       if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
@@ -405,6 +409,7 @@ export class Game {
       } else if (!still) r.n = 0;
       // (after a second at rest; a car that cannot sleep tries again later)
       else if (++r.n >= 60) { r.on = b.sleep(v.mesh); r.n = r.on ? 0 : -240; }
+      if (!r.on) awake.push(v);
     }
   }
 

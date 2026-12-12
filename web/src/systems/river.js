@@ -1004,6 +1004,14 @@ export class RiverSystem {
       const b = this.boats[i];
       if (b.removed) continue;
       const dp = dist(b.x, b.z, pl.x, pl.z);
+      // Far off (past 300 m) a boat is moved, bobbed and drawn anew ten
+      // times a second: nobody makes out more at that range.
+      let bdt = dt;
+      if (dp > 300 && b !== pl.vehicle && !b.dead && !(b.burnTimer > 0) && !b.landed) {
+        b.lodT = (b.lodT || 0) + dt;
+        if (b.lodT < 0.1) continue;
+        bdt = b.lodT; b.lodT = 0;
+      }
       if (b !== pl.vehicle) {
         if (b.moored && !b.dead) {
           // Bobbing at the pontoon.
@@ -1012,27 +1020,23 @@ export class RiverSystem {
           b.pitch = (this.wave(b.x, b.z + b.halfL) - this.wave(b.x, b.z - b.halfL)) / b.def.len;
           b.roll = Math.sin(g.time * 0.9 + b.z) * 0.02;
           b.sync();
-        } else if (dp > 320 && b.ai && b.ai.kind !== 'police') {
-          // Far boats: steered ten times a second, which nobody can see.
-          b.farT = (b.farT || 0) + dt;
-          if (b.farT >= 0.1) { this.updateAI(b, b.farT); b.farT = 0; }
-        } else { b.farT = 0; this.updateAI(b, dt); }
+        } else this.updateAI(b, bdt);
       }
       // Crew on board.
-      if (b.crewH) b.crewH.forEach((h, k) => { if (dp < 220) b.seat(h, k + (b.driver === 'player' ? 1 : 0), dt); else h.root.visible = false; });
-      b.visuals(dt, g.sky.night, g.time);
+      if (b.crewH) b.crewH.forEach((h, k) => { if (dp < 220) b.seat(h, k + (b.driver === 'player' ? 1 : 0), bdt); else h.root.visible = false; });
+      b.visuals(bdt, g.sky.night, g.time);
       // Fire, explosion, sinking.
       if (b.burnTimer > 0 && !b.dead) {
-        b.burnTimer -= dt;
-        if (Math.random() < dt * 20) g.effects.fire(new THREE.Vector3(b.x + rand.range(-0.6, 0.6), b.y + 1, b.z + rand.range(-0.6, 0.6)));
+        b.burnTimer -= bdt;
+        if (Math.random() < bdt * 20) g.effects.fire(new THREE.Vector3(b.x + rand.range(-0.6, 0.6), b.y + 1, b.z + rand.range(-0.6, 0.6)));
         if (b.burnTimer <= 0) this.explodeBoat(b);
-      } else if (!b.dead && b.health < b.maxHealth * 0.35 && dp < 90 && Math.random() < dt * 5) {
+      } else if (!b.dead && b.health < b.maxHealth * 0.35 && dp < 90 && Math.random() < bdt * 5) {
         g.effects.smoke(new THREE.Vector3(b.x - b.fwdX * b.halfL * 0.7, b.y + 1, b.z - b.fwdZ * b.halfL * 0.7), 0.25, 0.6);
       }
       if (b.dead) {
-        b.sink += dt * 0.35;
+        b.sink += bdt * 0.35;
         b.pitch = Math.min(0.5, b.sink * 0.2);
-        if (Math.random() < dt * 3 && b.sink < 2) this.foam.emit(b.x + rand.range(-1, 1), b.z + rand.range(-1, 1), { size: 1.5, grow: 0.8, life: 3, alpha: 0.6 });
+        if (Math.random() < bdt * 3 && b.sink < 2) this.foam.emit(b.x + rand.range(-1, 1), b.z + rand.range(-1, 1), { size: 1.5, grow: 0.8, life: 3, alpha: 0.6 });
         if (b.sink > 4) { this.removeBoat(b); continue; }
       }
       // Police boats that gave up, or strays far from everything.
@@ -1040,7 +1044,7 @@ export class RiverSystem {
       // Wakes and spray.
       const sp = b.speed;
       if (sp > 1.2 && dp < 450 && !b.dead) {
-        b.wakeT = (b.wakeT || 0) - dt;
+        b.wakeT = (b.wakeT || 0) - bdt;
         if (b.wakeT <= 0) {
           b.wakeT = sp > 10 ? 0.045 : 0.09;
           const k = Math.min(1, sp / 15);
@@ -1053,7 +1057,7 @@ export class RiverSystem {
             this.foam.emit(bx, bz, { vx: rx * s * (0.6 + k * 1.8), vz: rz * s * (0.6 + k * 1.8), size: 0.6 + k * 0.5, grow: 0.5 + k * 0.6, life: 2.5 + k * 4, alpha: 0.35 + k * 0.4, src: b, wake: true, str: k, heading: b.heading });
           }
         }
-        if (dp < 140 && sp > b.def.maxSpeed * 0.45 && Math.random() < dt * (b.def.bike ? 30 : 14)) this.spray(b, Math.min(1.4, sp / 18));
+        if (dp < 140 && sp > b.def.maxSpeed * 0.45 && Math.random() < bdt * (b.def.bike ? 30 : 14)) this.spray(b, Math.min(1.4, sp / 18));
       }
       // Landing after a jump.
       if (b.landed) {
