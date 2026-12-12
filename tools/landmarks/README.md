@@ -37,6 +37,9 @@ node select.mjs --name monuments --bbox -60,-240,300,40
 node reproject.mjs --name monuments
 # 2. bake (web/node_modules must be installed: three, its exporter and simplifier)
 node bake.cjs --tiles <…>/photomesh/monuments/tiles --osm <presqu-ile/osm.json> [--only saint-nizier] [--previews /tmp/prev]
+# 3. KTX2 pictures and meshopt geometry (a JPEG view decoded takes up to
+#    30 MB of video memory, its KTX2 a tenth of that; the game loads both)
+node pack.mjs --in ../../assets/geo/processed/landmarks --out /tmp/lmk --only saint-nizier && cp /tmp/lmk/*.glb ../../assets/geo/processed/landmarks/
 ```
 
 `--osm` is the Presqu'île export of tools/city: a landmark with an `osm`

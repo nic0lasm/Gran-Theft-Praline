@@ -32,9 +32,9 @@ const SHRINK = 0.9; // of the height of a block above its ground (the photograph
 // and on to the object lies below the straight ray to the object, so a
 // block that stands in the one's way stands in the other's. The same test
 // holds for them.
-export const occlusion = { on: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
+export const occlusion = { on: true, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
 
-let H = null, X0 = 0, Z0 = 0, W = 0, D = 0; // occluder tops (world heights, relief included)
+let H = null, X0 = 0, Z0 = 0, W = 0, D = 0, cullLive = false; // occluder tops (world heights, relief included)
 // Steps along a ray: every cell near, then further apart (a cell skipped
 // only lowers the horizon). Past the last one the horizon stays as it is
 // there: the blocks further out hide nothing more.
@@ -123,8 +123,10 @@ export function occlusionFrame(camera) {
   occlusion.camera = camera;
   occlusion.tested = occlusion.hidden = occlusion.rays = 0;
   live = false;
-  if (!occlusion.on || !H) return;
   cx = camera.matrixWorld.elements[12]; cy = camera.matrixWorld.elements[13]; cz = camera.matrixWorld.elements[14];
+  // (the distance cut, userData.cullAt, holds even where the horizon is off)
+  cullLive = occlusion.cullAt;
+  if (!occlusion.on || !H) return;
   const i = Math.floor((cx - X0) / CELL), j = Math.floor((cz - Z0) / CELL);
   if (i < 0 || j < 0 || i >= W || j >= D) return; // (off the city: a room, the title's sky)
   // (a camera pushed into a block would see through its walls)
@@ -183,13 +185,23 @@ function bentTop(o, x0, z0, x1, z1, y1) {
   if (flat) return y1;
   return y1 + Math.max(reliefAt(x0, z0), reliefAt(x1, z0), reliefAt(x0, z1), reliefAt(x1, z1), reliefAt((x0 + x1) / 2, (z0 + z1) / 2)) + 0.5;
 }
+// userData.cullAt (metres): not drawn in the main view beyond that distance
+// of its box (small things far off: chunker.js sets it on their cells).
+// Only here, in the views: in the sun's map they stay as they are (the
+// shadow cache, shadowCull.js, would redraw itself at each change).
+function tooFar(o) {
+  const d = o.userData.cullAt;
+  if (!d || !cullLive) return false;
+  const dx = Math.max(Q[0] - cx, 0, cx - Q[2]), dz = Math.max(Q[1] - cz, 0, cz - Q[3]);
+  return dx * dx + dz * dz > d * d;
+}
 function objectHidden(o) {
   if (o.userData.noOcclude) return false;
   const mw = o.matrixWorld.elements;
   let c = o._occ;
   if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) {
     Q.set(c.b);
-    return occludedQ();
+    return tooFar(o) || (live && occludedQ());
   }
   // Boxes for what has them (cells, instanced meshes), else the sphere.
   const geo = o.geometry;
@@ -209,7 +221,7 @@ function objectHidden(o) {
   q[0] = b.min.x; q[1] = b.min.z; q[2] = b.max.x; q[3] = b.max.z;
   q[4] = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
   Q.set(q);
-  return occludedQ();
+  return tooFar(o) || (live && occludedQ());
 }
 
 let installed = false;
@@ -228,7 +240,7 @@ export function installOcclusion(renderer) {
   const render = renderer.render;
   renderer.render = function (scene, camera) {
     const was = active;
-    active = live && (camera === occlusion.camera || occlusion.mirrors.has(camera));
+    active = (live || cullLive) && (camera === occlusion.camera || occlusion.mirrors.has(camera));
     try { return render.call(this, scene, camera); } finally { active = was; }
   };
   const sm = renderer.shadowMap, shadows = sm.render;
@@ -253,3 +265,6 @@ export function occlusionProbe(angle, n = 40) {
   }
   return { live, cx, cy, cz, out };
 }
+
+// (benches: the test set up for any camera)
+occlusion.frameFor = occlusionFrame;

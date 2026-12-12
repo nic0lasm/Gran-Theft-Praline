@@ -3,7 +3,7 @@
 // kneel by the body, try to bring it back (sometimes they do: the person
 // gets up, shaken) or lift it away, then drive off.
 
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { Driver } from './traffic.js';
 import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
@@ -251,8 +251,8 @@ export function spawnUnit(g, type, paint, scene, kb, outfit, n) {
     const dp = dist(x, z, pl.x, pl.z);
     if (dp < 60 || dp > 160) continue;
     if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 9)) continue;
+    if (!fitsAt(type, x, z, Math.atan2(scene.x - x, scene.z - z), grid)) continue;
     const v = new Vehicle(type, x, z, Math.atan2(scene.x - x, scene.z - z), paint);
-    if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
     // A road that really leads there (not across the river or a dead end).
     if (kb && ++paths <= 5) {
       const path = grid.findPath(x, z, kb.x, kb.z, 25000, 1.3);

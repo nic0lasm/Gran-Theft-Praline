@@ -10,7 +10,6 @@
 // over the whole front (world.nightMaterials).
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import defs from '../../../tools/landmarks/landmarks.json';
 import palaisBourse from '../../../assets/geo/processed/landmarks/palais-bourse.glb?url';
 import saintNizier from '../../../assets/geo/processed/landmarks/saint-nizier.glb?url';
@@ -22,6 +21,8 @@ import basiliqueFourviere from '../../../assets/geo/processed/landmarks/basiliqu
 import theatreRomain from '../../../assets/geo/processed/landmarks/theatre-romain.glb?url';
 import odeon from '../../../assets/geo/processed/landmarks/odeon.glb?url';
 import { RELIEF, reliefAt, noBend } from './relief.js';
+import { photoLoader } from './sliceBlocks.js';
+import { releaseAfterUpload } from '../render/release.js';
 
 const URLS = {
   'palais-bourse': palaisBourse, 'saint-nizier': saintNizier, 'saint-bonaventure': saintBonaventure,
@@ -51,7 +52,9 @@ export const LANDMARK_GLB = new Set(
 
 export async function buildLandmarks(world) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('sansmonuments')) return { group: null, meshes: [] };
-  const loader = new GLTFLoader();
+  // (KTX2 pictures, which stay compressed on the GPU: some 60 MB for the
+  // nine against 500 as JPEG; meshopt geometry: tools/landmarks/pack.mjs)
+  const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'landmarks';
   group.position.set(SLICE.x, 0, SLICE.z);
@@ -81,6 +84,7 @@ export async function buildLandmarks(world) {
       if (mat.map) {
         mat.map.anisotropy = 8;
         mat.emissiveMap = mat.map;
+        releaseAfterUpload(mat.map);
       }
       mat.emissive = new THREE.Color(1, 0.8, 0.58);
       mat.emissiveIntensity = 0;
@@ -94,8 +98,11 @@ export async function buildLandmarks(world) {
   // (loaded together, added in their order; those of the hill of Fourvière,
   // far from the start, after the title, without holding it)
   const all = Object.entries(URLS);
-  const loaded = await Promise.all(all.filter(([id]) => !LATER.has(id)).map(([id, url]) => loader.loadAsync(url).then((gltf) => [id, gltf])));
-  for (const [id, gltf] of loaded) setUp(id, gltf);
+  const loaded = await Promise.all(all.filter(([id]) => !LATER.has(id)).map(([id, url]) => loader.loadAsync(url).then((gltf) => [id, gltf], (e) => {
+    console.warn('monument non chargé :', id, e.message);
+    return null;
+  })));
+  for (const l of loaded) if (l) setUp(...l);
   for (const [id, url] of all.filter(([k]) => LATER.has(k))) {
     loader.loadAsync(url).then((gltf) => setUp(id, gltf), (e) => console.warn('monument non chargé :', id, e.message));
   }

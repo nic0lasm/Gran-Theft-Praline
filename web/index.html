@@ -45,7 +45,7 @@
     <div><b>P / Échap</b> pause</div>
     <div><b>Manette</b> prise en charge</div>
   </div>
-  <div class="credits">Rue de la République : bâtiments et voies IGN BD TOPO (Licence Ouverte Etalab 2.0), commerces, feux, lampadaires, bancs et mobilier © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D, sol des rues, bassin de la fontaine des Jacobins, arbres et mobilier de la Métropole de Lyon (Licence Ouverte 2.0), Palais de la Bourse, églises Saint-Nizier et Saint-Bonaventure tirés du photomaillage 2023 de la Métropole de Lyon (Licence Ouverte 2.0). Immeubles de la Presqu'île tirés du photomaillage 2023 et des photos 360° des rues de la Métropole de Lyon (Licence Ouverte 2.0, via Panoramax). Place Bellecour : commerces, monuments, lampadaires, bancs, corbeilles, fontaines et bouches de métro © les contributeurs OpenStreetMap (ODbL), numéros Base Adresse Nationale, arbres, pelouses et pavillon de la Métropole de Lyon (Licence Ouverte 2.0). Tout le reste est généré par le code. Personnages fictifs ; les noms des commerces réels appartiennent à leurs propriétaires.</div>
+  <div class="credits">Rue de la République : bâtiments et voies IGN BD TOPO (Licence Ouverte Etalab 2.0), commerces, feux, lampadaires, bancs et mobilier © les contributeurs OpenStreetMap (ODbL), numéros et noms de rues Base Adresse Nationale et Métropole de Lyon, toits relevés en 3D, sol des rues, bassin de la fontaine des Jacobins, arbres et mobilier de la Métropole de Lyon (Licence Ouverte 2.0), Palais de la Bourse, églises Saint-Nizier et Saint-Bonaventure tirés du photomaillage 2023 de la Métropole de Lyon (Licence Ouverte 2.0). Immeubles de la Presqu'île tirés du photomaillage 2023 et des photos 360° des rues de la Métropole de Lyon (Licence Ouverte 2.0, via Panoramax). Place Bellecour : commerces, monuments, lampadaires, bancs, corbeilles, fontaines et bouches de métro © les contributeurs OpenStreetMap (ODbL), numéros Base Adresse Nationale, arbres, pelouses et pavillon de la Métropole de Lyon (Licence Ouverte 2.0). Musique de Kevin MacLeod (incompetech.com, CC BY 4.0) ; sons enregistrés de Freesound (CC0, sauf « riviere-river » par Glaneur de sons et « Vespa Driveby Tunnel » par qubodup, CC BY 4.0). Tout le reste est généré par le code. Personnages fictifs ; les noms des commerces réels appartiennent à leurs propriétaires.</div>
 </div>
 
 <div id="pause" class="overlay">
@@ -53,6 +53,7 @@
   <button class="btn" id="btn-resume">Reprendre</button>
   <button class="btn alt" id="btn-save">Comment sauvegarder ?</button>
   <label>Volume <input id="vol" type="range" min="0" max="100" value="60"></label>
+  <label>Musique <input id="vol-music" type="range" min="0" max="100" value="70"></label>
   <label>Sensibilité souris <input id="sens" type="range" min="10" max="150" value="50"></label>
   <label>Graphismes <select id="quality"><option value="auto">Auto (s'adapte à la machine)</option><option value="ultra">Ultra (occlusion ambiante)</option><option value="haute">Haute (bloom, ombres 4K)</option><option value="basse">Basse (rapide)</option></select></label>
   <label>Météo <select id="weather"><option value="auto">Automatique</option><option value="soleil">Soleil</option><option value="nuageux">Nuageux</option><option value="pluie">Pluie</option><option value="orage">Orage</option></select></label>
@@ -82,31 +83,32 @@
 
 <div id="hud">
   <div id="scope"><div class="lens"></div></div>
-  <div id="help"></div>
+  <div id="topleft">
+    <div id="help"></div>
+  </div>
   <div id="topright">
-    <div id="clock"></div>
-    <div id="weapon"></div>
-    <div id="ammo"></div>
+    <div id="weaponbox"><div class="wtxt"><div id="weapon"></div><div id="ammo"></div></div></div>
     <div id="money"></div>
+    <div id="money-delta"></div>
     <div id="stock"></div>
     <div id="stars"></div>
   </div>
+  <div id="radio"></div>
   <div id="timer"></div>
   <div id="progress"><div id="progress-label"></div><div class="bar"><div id="progress-bar"></div></div></div>
-  <div id="toast"></div>
   <div id="crosshair"></div>
   <div id="hitmark"></div>
   <div id="wheel"><div class="hub"><div class="name"></div><div class="ammo"></div></div></div>
   <div id="arrest">Arrestation en cours… éloignez-vous !</div>
-  <div id="subtitle"></div>
+  <div id="subs"><div id="subtitle"></div></div>
   <div id="objective"></div>
-  <div id="big"><div id="big-title"></div><div id="big-sub"></div></div>
+  <div id="big"><div class="band"><div id="big-title"></div><div id="big-sub"></div></div></div>
   <div id="speed"></div>
   <div id="bottomleft">
-    <canvas id="minimap" width="220" height="220"></canvas>
-    <div class="bar"><div id="health-bar"></div></div>
-    <div class="bar"><div id="armor-bar"></div></div>
-    <div id="zone"></div>
+    <div id="toast"></div>
+    <div id="where"><span id="zone"></span><span class="when"><svg id="weather-ic" viewBox="0 0 24 24"></svg><span id="clock"></span></span></div>
+    <div class="radar"><canvas id="minimap"></canvas></div>
+    <div class="vitals"><div class="bar hp"><div id="health-bar"></div></div><div class="bar ar"><div id="armor-bar"></div></div></div>
   </div>
 </div>
 

@@ -6,14 +6,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { rand, dist, clamp } from '../util.js';
 
-// Weapon silhouettes for the wheel (viewBox 0 0 48 24, filled).
-const ICONS = {
+// Weapon silhouettes for the wheel and the HUD (viewBox 0 0 48 24, filled).
+export const WEAPON_ICONS = {
   fists: 'M13 9h20a4 4 0 0 1 4 4v5a5 5 0 0 1-5 5H17a6 6 0 0 1-6-6v-6a2 2 0 0 1 2-2zM14 8V5a2 2 0 0 1 4 0v3zM19 8V4a2 2 0 0 1 4 0v4zM24 8V4a2 2 0 0 1 4 0v4zM29 8V5a2 2 0 0 1 4 0v3z',
   pistol: 'M8 6h28v5H22l-2 10h-7l2-10H8z',
   smg: 'M4 6h34v5h-9v3h-4v-3h-6l-2 9h-7l2-9H4zM20 11h4v9h-4z',
@@ -25,6 +25,7 @@ const ICONS = {
   bat: 'M5 19l2 2l23-12c4-2 7-4 6-6s-4-1-8 2z',
   knife: 'M4 13h12v5H4zM16 12h4v7h-4zM20 13h14c6 0 10-3 10-3s-4 8-12 8H20z',
   baton: 'M4 13h36v4H4zM10 11h3v8h-3z',
+  taser: 'M8 6h24l4 2v3H22l-2 10h-7l2-10H8zM36 7h4v3h-4z',
   jerrycan: 'M15 7h16l4 4v12H13V9zM18 2h8v3h-8zM31 4l5 3l-2 2l-4-3z',
 };
 
@@ -142,7 +143,7 @@ export class CombatSystem {
       svg.setAttribute('width', '48'); svg.setAttribute('height', '24');
       svg.setAttribute('class', 'ic');
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', ICONS[id] || ICONS.pistol);
+      path.setAttribute('d', WEAPON_ICONS[id] || WEAPON_ICONS.pistol);
       path.setAttribute('fill', 'currentColor');
       svg.appendChild(path);
       const label = document.createElement('div');
@@ -552,7 +553,7 @@ export class CombatSystem {
     if (this.game.fuel && !this.game.interior) this.game.fuel.igniteAt(pos.x, pos.z, radius * 0.7, from);
     const g = this.game, pl = g.player;
     g.effects.explosion(pos);
-    g.audio.explosion();
+    g.audio.explosion(pos.x, pos.z);
     const dp = dist(pos.x, pos.z, pl.x, pl.z);
     g.cam.shake = Math.max(g.cam.shake, clamp(1.3 - dp / 28, 0, 1));
     if (!isWater(pos.x, pos.z)) this.scorch(pos.x, pos.z, radius * 0.42);
@@ -684,8 +685,9 @@ export class CombatSystem {
       for (const k of [-1, 1]) {
         const cx = x + sx * 2.7 * k, cz = z + sz * 2.7 * k;
         if (grid.type(cx, cz) !== T.ROAD) continue;
-        const car = new Vehicle('police', cx, cz, a + (Math.PI / 2) * k + rand.range(-0.35, 0.35));
-        if (car.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        const ch = a + (Math.PI / 2) * k + rand.range(-0.35, 0.35);
+        if (!fitsAt('police', cx, cz, ch, grid)) continue;
+        const car = new Vehicle('police', cx, cz, ch);
         cars.push(car);
       }
       if (!cars.length) continue;

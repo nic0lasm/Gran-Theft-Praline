@@ -15,6 +15,7 @@ import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
 import { Beggars } from './systems/beggars.js';
 import { Chestnuts } from './systems/chestnuts.js';
+import { Market } from './systems/market.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
@@ -29,6 +30,8 @@ import { Couples } from './systems/couples.js';
 import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
+import { Taser } from './systems/taser.js';
+import { Helis } from './systems/heli.js';
 import { MyCar } from './systems/myCar.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
@@ -54,6 +57,7 @@ import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
 import { canCompress, compressScene } from './render/compress.js';
 import { Warmup } from './render/warmup.js';
+import { releaseAfterUpload } from './render/release.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
@@ -67,6 +71,8 @@ import { DogSystem } from './systems/dogs.js';
 import { ShotGlass } from './systems/shotGlass.js';
 import { Encounters } from './systems/encounters.js';
 import { Radio, StreetRadio } from './systems/radio.js';
+import { Soundscape } from './audio/soundscape.js';
+import { Score } from './audio/score.js';
 import { buildLampMap } from './world/groundDetail.js';
 import { NightLights } from './render/nightLights.js';
 import { useNeutralToneMapping } from './render/toneMap.js';
@@ -151,10 +157,10 @@ export class Game {
     DENTS.shatter = (v, x, y, z, ox, oz) => {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
       this.effects.windowShatter(v, x, y, z, ox, oz);
-      this.audio.glass();
+      this.audio.glass(x, z);
     };
     DENTS.bag = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 40) { this.audio.noiseBurst(0.09, 600, 0.45); this.audio.noiseBurst(0.5, 2200, 0.08, 0.6, 'highpass'); } };
-    DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.door(); };
+    DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.carDoor(false, v.x, v.z); };
     this.weather = new WeatherSystem(this);
     buildLampMap(this.world);
     const w = this.weather, wo = this.world;
@@ -195,6 +201,7 @@ export class Game {
     this.buskers = new Buskers(this);
     this.beggars = new Beggars(this);
     this.chestnuts = new Chestnuts(this);
+    this.market = new Market(this);
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
@@ -209,6 +216,8 @@ export class Game {
     this.prams = new Prams(this);
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
+    this.taser = new Taser(this);
+    this.helis = new Helis(this);
     this.myCar = new MyCar(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
@@ -242,6 +251,12 @@ export class Game {
     this.encounters = new Encounters(this);
     this.radio = new Radio(this);
     this.streetRadio = new StreetRadio(this);
+    this.soundscape = new Soundscape(this);
+    this.score = new Score(this);
+    // Doors of the cars he gets in and out of (not bikes, boats).
+    const doorOf = (v) => v && !v.isBoat && !v.isHeli && v.def && !v.def.bike;
+    this.events.on('enterVehicle', (v) => { if (doorOf(v)) { this.audio.carDoor(true, v.x, v.z); setTimeout(() => this.audio.carDoor(false, v.x, v.z), 650); } });
+    this.events.on('exitVehicle', (v) => { if (doorOf(v)) { this.audio.carDoor(true, v.x, v.z); setTimeout(() => this.audio.carDoor(false, v.x, v.z), 550); } });
     this.hud = new Hud(this);
     this.phone = new Phone(this);
     this.perf = new PerfOverlay(this);
@@ -260,6 +275,9 @@ export class Game {
     if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
       // (once the full ground map is in, painted in a worker: World.buildBellecour)
       this.texturesReady = Promise.resolve(this.world.groundMap).then(() => compressScene(this.scene, this.renderer)).then((b) => { this.texSaved = b; });
+    } else {
+      // (left uncompressed: its copy in the page let go once it is sent, render/release.js)
+      Promise.resolve(this.world.groundMap).then(() => { const t = this.world.groundMaterial && this.world.groundMaterial.map; if (t && t.isDataTexture && t.userData.bc1 === 'ok') { releaseAfterUpload(t, this.renderer); this.renderer.initTexture(t); } });
     }
     // Shaders, vehicle bodies and textures made ready while the title
     // shows (warmup.js). (?warm: also on software rendering, to check it)
@@ -292,6 +310,9 @@ export class Game {
 
   newGame(load) {
     this.gfx.batcher.enabled = true;
+    // (no frame drawn yet, tests: the meshes built once in cells now, their
+    // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
+    if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
     let data = null;
     if (load) {
       try { data = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { data = null; }
@@ -375,12 +396,18 @@ export class Game {
   // dent, a shot, a new coat of paint.
   restVehicles() {
     const b = this.gfx.batcher, pl = this.player;
-    this.restTick = ((this.restTick || 0) + 1) & 3;
+    this.restTick = ((this.restTick || 0) + 1) & 15;
+    const px = pl.x, pz = pl.z;
+    // (the cars not asleep, for next frame's loops that only care about
+    // cars that drive or move: traffic, the passers-by dodging)
+    const awake = this.awake || (this.awake = []);
+    awake.length = 0;
     for (const v of this.vehicles) {
       let r = v.rest;
       if (!r) r = v.rest = { k: new Float64Array(REST_KEY).fill(NaN), t: new Float64Array(REST_KEY), n: 0, on: false };
-      // (asleep and still: the full look is compared one frame in four)
-      if (r.on && ((v.id + this.restTick) & 3) && v.resting && v !== pl.vehicle) continue;
+      // (asleep and still: the full look is compared one frame in four,
+      // one in sixteen past 150 m)
+      if (r.on && ((v.id + this.restTick) & (Math.abs(v.x - px) + Math.abs(v.z - pz) > 150 ? 15 : 3)) && v !== pl.vehicle && v.resting) continue;
       v.sleepKey(r.t);
       const k = r.k, t = r.t;
       let same = true;
@@ -392,6 +419,7 @@ export class Game {
       } else if (!still) r.n = 0;
       // (after a second at rest; a car that cannot sleep tries again later)
       else if (++r.n >= 60) { r.on = b.sleep(v.mesh); r.n = r.on ? 0 : -240; }
+      if (!r.on) awake.push(v);
     }
   }
 
@@ -432,7 +460,8 @@ export class Game {
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
     if (this.streetRadio) this.streetRadio.mute(on);
-    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); }
+    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); this.audio.heli(0, 0); }
+    if (this.audio.ctx) this.audio.muffle(on ? 1 : 0, 0.1);
     else if (this.state === 'play') this.input.lock();
   }
 
@@ -483,6 +512,7 @@ export class Game {
         this.buskers.reset();
         this.beggars.reset();
         this.chestnuts.reset();
+        this.market.reset();
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
@@ -496,6 +526,7 @@ export class Game {
         this.prams.reset();
         this.suitcases.reset();
         this.viral.reset();
+        this.taser.reset();
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
@@ -524,7 +555,7 @@ export class Game {
     const dmg = Math.max(0, k - 3) * 22;
     a.damage(dmg); b.damage(dmg);
     if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
-    if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 50) this.audio.crash(k);
+    if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 120) this.audio.crash(k, (a.x + b.x) / 2, (a.z + b.z) / 2);
     if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
     if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
     // A violent crash: a driver without a belt goes through the windscreen.
@@ -538,7 +569,7 @@ export class Game {
       d.fly = { vx: fx * k * 0.5, vz: fz * k * 0.5, vy: 2.2, spin: 4 };
       d.damage(Math.min(80, (k - 12) * 4), null, 'crash');
       v.crackGlass && v.crackGlass();
-      if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass();
+      if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass(v.x, v.z);
     }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (!mine && k > 4.5 && k < 15) this.traffic.fenderBender(a, b);
@@ -574,6 +605,8 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
+      // (a car asleep, still and sound: nothing below applies to it)
+      if (v.rest && v.rest.on && v.vx === 0 && v.vz === 0 && !v.dead && !(v.burnTimer > 0) && v.health >= v.maxHealth * 0.4 && v !== pl.vehicle) continue;
       if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
         // Unattended cars roll to a stop.
         // (one the player bailed out of coasts on for a while)
@@ -691,7 +724,7 @@ export class Game {
     }
     if (!this.interior && !v.isBoat) v.wreckFire = rand.range(50, 80);
     const dp = dist(v.x, v.z, pl.x, pl.z);
-    this.audio.explosion();
+    this.audio.explosion(pl.vehicle === v ? undefined : v.x, v.z);
     this.cam.shake = Math.max(this.cam.shake, Math.max(0, 1 - dp / 40));
     if (v.driver && v.driver !== 'player' && v.driver.die) { v.driver.inVehicle = null; v.driver.x = v.x + 1; v.driver.die(null); }
     if (pl.vehicle === v) { pl.exitVehicle(true); pl.hurt(200); }
@@ -768,6 +801,7 @@ export class Game {
       // (None while aiming or taking a photo: the eye has to stay on target.)
       this.gfx.blurK = this.input.aiming() || (this.phone && this.phone.camera) ? 0 : 1;
     }
+    this.sound(dt);
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
@@ -775,6 +809,23 @@ export class Game {
     if (this.viral && this.viral.snapWant) this.viral.capture(this.renderer.domElement);
     input.endFrame();
     this.cpuT = (performance.now() - now) / 1000;
+  }
+
+  // Sound: the listener where the player is (his car), facing the camera;
+  // city ambience, footsteps, music. (An error here never stops the frame.)
+  sound(dt) {
+    const pl = this.player;
+    try {
+      if (pl && this.audio.ctx) {
+        const v = pl.vehicle, lx = v ? v.x : pl.x, lz = v ? v.z : pl.z;
+        this.audio.listen(lx, (pl.y || 0) + 1.6, lz, this.cam ? this.cam.yaw : 0);
+        if (this.state === 'play' && !this.paused) {
+          this.soundscape.update(dt);
+          if (!v && pl.h && !pl.swim && !pl.dead && !pl.rag && !pl.vy) this.soundscape.steps(pl.h.phase, pl.speed, pl.x, pl.z, this.interior ? this.soundscape.floorOf() : null);
+        }
+      }
+      if (this.score) this.score.update(dt);
+    } catch (e) { this.logError(e); }
   }
 
   logError(e) {
@@ -799,6 +850,7 @@ export class Game {
       this.buskers.update(dt);
       this.beggars.update(dt);
       this.chestnuts.update(dt);
+      this.market.update(dt);
       this.wardens.update(dt);
       this.breath.update(dt);
       this.waiters.update(dt);
@@ -870,6 +922,8 @@ export class Game {
     this.hud.update(dt);
     this.phone.update(dt);
     this.viral.update(dt);
+    this.taser.update(dt);
+    if (!this.interior) this.helis.update(dt);
     this.myCar.update(dt);
     if (!this.interior) this.restVehicles();
     void MISSIONS;

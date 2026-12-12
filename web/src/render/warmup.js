@@ -32,12 +32,14 @@ import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
 import { BIN_MAT, binGeo } from '../systems/garbage.js';
 import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js';
 import { buildCart } from '../systems/chestnuts.js';
+import { marketWarmMesh } from '../systems/market.js';
 import { boxMesh } from '../systems/pizza.js';
 import { BOULE_MATS, JACK_MAT, RING_MAT } from '../systems/petanque.js';
 import { SKATE_MATS } from '../entities/skateModel.js';
 import { sceneMaterials } from '../systems/crimeScene.js';
 import { ticketMesh } from '../systems/wardens.js';
 import { FUEL_MAT, STREAM_MAT } from '../systems/fuel.js';
+import { wireMesh } from '../systems/taser.js';
 import { PRAM_MAT, pramGeo } from '../systems/prams.js';
 import { CASE_MAT, caseGeo } from '../systems/suitcases.js';
 
@@ -66,6 +68,7 @@ function depthOf(o, m) {
   return d;
 }
 const TEX_BUDGET = 24e6; // bytes sent per slice (a slice per frame or so)
+const UP_BUDGET = 12e6; // the same while playing
 
 function texturesOf(scene) {
   const out = new Set();
@@ -134,13 +137,23 @@ export class Warmup {
   async ready(root) {
     root.updateMatrixWorld(true);
     await Promise.all([this.compile(root), this.compileShadows(root)]);
-    this.upload(root);
+    await this.upload(root);
   }
 
-  // The textures of an object not yet uploaded, sent now.
+  // The textures of an object not yet uploaded, sent now: a few megabytes a
+  // frame, in turn with every other object being made ready (an avatar has
+  // two dozen 1024 px textures; several often come in on the same frame).
   upload(root) {
-    const r = this.game.renderer, props = r.properties;
-    for (const t of texturesOf(root)) if (t.image && props.get(t).__version !== t.version) { try { r.initTexture(t); } catch (e) { /* at its first draw */ } }
+    const go = async () => {
+      const r = this.game.renderer, props = r.properties;
+      for (const t of texturesOf(root)) {
+        if (!t.image || props.get(t).__version === t.version) continue;
+        try { r.initTexture(t); } catch (e) { /* at its first draw */ }
+        this.upSent = (this.upSent || 0) + bytesOf(t);
+        if (this.upSent > UP_BUDGET) { this.upSent = 0; await pause(16); }
+      }
+    };
+    return (this.upQueue = (this.upQueue || Promise.resolve()).then(go, go));
   }
 
   async run() {
@@ -180,6 +193,8 @@ export class Warmup {
     try { const gb = new THREE.BoxGeometry(0.2, 0.02, 0.2); holder.add(new THREE.Mesh(gb, CARD_MAT), new THREE.Mesh(gb, CUP_MAT), new THREE.Mesh(gb, BAG_MAT), new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3), signMaterials()[0])); } catch (e) { /* when it comes */ }
     // (and a chestnut seller's cart)
     try { holder.add(buildCart()); } catch (e) { /* when it comes */ }
+    // (and the market stalls: one vertex-coloured material)
+    try { holder.add(marketWarmMesh()); } catch (e) { /* when it comes */ }
     // (and a pizza box)
     try { holder.add(boxMesh()); } catch (e) { /* when it comes */ }
     // (and a crime scene's tape, posts, markers and blanket)
@@ -196,6 +211,8 @@ export class Warmup {
     try { const m = new THREE.Mesh(pramGeo(0, 0), PRAM_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
+    // (the taser's wires)
+    try { holder.add(wireMesh()); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)
     try { holder.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), bannerMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6), POLE_MAT)); } catch (e) { /* when it comes */ }
     // (and the throw arc's dots: an instanced mesh, and its landing ring)

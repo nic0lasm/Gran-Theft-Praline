@@ -131,10 +131,11 @@ export class Phone {
     root.appendChild(this.el);
     this.notif = el('div', 'ph-notif');
     this.notif.id = 'phone-notif';
-    root.appendChild(this.notif);
+    // (the card in the HUD's feed over the minimap, the badge under the stars)
+    (document.getElementById('bottomleft') || root).prepend(this.notif);
     this.badge = el('div', 'ph-badge');
     this.badge.id = 'phone-badge';
-    root.appendChild(this.badge);
+    (document.getElementById('topright') || root).appendChild(this.badge);
     // Camera viewfinder.
     this.cam = el('div', 'ph-cam');
     this.cam.id = 'phone-cam';
@@ -751,7 +752,7 @@ export class Phone {
   scr_music() {
     const g = this.game, r = g.radio;
     this.title('Musique', g.player.vehicle ? 'Autoradio' : 'Dans les écouteurs');
-    STATIONS.forEach((st, i) => this.row(st.name, { pop: 'Pop', electro: 'Électro', jazz: 'Jazz', musette: 'Musette' }[st.style], r.station === i ? '▶' : '', () => {
+    STATIONS.forEach((st, i) => this.row(st.name, st.style ? st.style[0].toUpperCase() + st.style.slice(1) : '', r.station === i ? '▶' : '', () => {
       r.headphones = !g.player.vehicle;
       r.tune(i, false);
       this.render();

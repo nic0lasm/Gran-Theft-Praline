@@ -36,9 +36,13 @@ export const WEAPONS = {
   // fuel.js); the right button tosses a lit match. Its ammo is how full it
   // is, in per cent.
   jerrycan: { id: 'jerrycan', name: 'Jerrican d’essence', pour: true, rate: 0, clip: 100, ammoPrice: 60, ammoPack: 100, gun: 'jerrycan' },
+  // An electric pulse pistol (systems/taser.js): two darts on wires, five
+  // seconds of current, whoever is hit drops stiff and shaking, then gets
+  // up. One cartridge at a time.
+  taser: { id: 'taser', name: 'Pistolet à impulsion « Canut »', stun: true, dmg: 0, rate: 1.0, clip: 1, spread: 0.02, range: 9, price: 300, ammoPrice: 45, ammoPack: 6, gun: 'taser' },
 };
 WEAPONS.smg.gun = 'smg';
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'jerrycan'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'taser', 'jerrycan'];
 
 // Guns that take a suppressor (sold at the Arsenal, kept on the gun in
 // its ammo record: saved with it, lost with it).
@@ -50,6 +54,8 @@ export function gunKind(pl, w) {
 export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
 export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw && !WEAPONS[id].pour);
+// What makes the police reach for their guns rather than the taser.
+export const LETHAL = (id) => { const w = WEAPONS[id]; return !!w && !w.melee && !w.pour && !w.stun; };
 
 
 // Which part of a person a round struck: 'legs' under the hips, 'arm' when
@@ -172,6 +178,13 @@ export class WeaponSystem {
         if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: b }; }
       }
     }
+    // The player's helicopter (systems/heli.js).
+    if (g.helis) for (const hh of g.helis.list) {
+      if (hh.dead || (ignore && (ignore === hh || (ignore === pl && pl.vehicle === hh)))) continue;
+      if (dist(hh.x, hh.z, o.x, o.z) > bestD + 6) continue;
+      const t = hh.rayHit(o, d, bestD);
+      if (t >= 0 && t < bestD) { bestD = t; hit = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'vehicle', target: hh }; }
+    }
     // The police helicopter: its cabin and engines as one ball.
     const hl = g.police && g.police.heli;
     if (hl && !hl.gone) {
@@ -234,6 +247,7 @@ export class WeaponSystem {
       const helm = head && hit.target.h && hit.target.h.helmetOn;
       if (helm) { hit.target.h.setHelmet(false); g.effects.sparks(hit.point, 0xffe0a0, 5); g.audio.noiseBurst(0.06, 2600, 0.25, 0.8, 'highpass'); }
       hit.target.damage(dmg * (head && !helm ? 2.5 : 1), from);
+      g.audio.impact('flesh', hit.point.x, hit.point.z, 0.7);
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'dog') {
       g.dogs.shot(hit.target, from);
@@ -254,8 +268,9 @@ export class WeaponSystem {
     } else if (hit.kind === 'vehicle') {
       const v = hit.target;
       if (dir && g.effects.metalSparks) g.effects.metalSparks(hit.point, dir); else g.effects.sparks(hit.point, 0xffe0a0, 4);
+      g.audio.impact('metal', hit.point.x, hit.point.z);
       if (dir && !v.isBoat && hit.point.y - (v.y || 0) <= v.def.hgt * 0.62) {
-        if (v.lampAt && v.lampAt(hit.point.x, hit.point.y, hit.point.z)) { g.audio.glass(); if (g.effects.carDebris) g.effects.carDebris(v, hit.point.x, hit.point.y, hit.point.z, -dir.x, -dir.z, 7, false, 1); }
+        if (v.lampAt && v.lampAt(hit.point.x, hit.point.y, hit.point.z)) { g.audio.glass(hit.point.x, hit.point.z); if (g.effects.carDebris) g.effects.carDebris(v, hit.point.x, hit.point.y, hit.point.z, -dir.x, -dir.z, 7, false, 1); }
         else g.effects.carHole(v, hit.point, dir);
       }
       if (from === 'player') { v.lastHitBy = 'player'; g.combat.hitMarker(false, false); }
@@ -294,6 +309,7 @@ export class WeaponSystem {
       // A shop window takes it (shotGlass.js), or the stone does.
       if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
+      if (!g.interior) g.audio.impact('stone', hit.point.x, hit.point.z, 0.8);
       // A glancing shot skips off the stone with a whine.
       if (dir && hit.normal && !g.interior) {
         const dn = dir.x * hit.normal.x + dir.y * hit.normal.y + dir.z * hit.normal.z;
@@ -301,7 +317,7 @@ export class WeaponSystem {
           _ric.copy(dir).addScaledVector(hit.normal, -2 * dn).negate();
           g.effects.metalSparks(hit.point, _ric, 5);
           const dp = dist(hit.point.x, hit.point.z, g.player.x, g.player.z);
-          g.audio.ricochet(Math.max(0, 1 - dp / 45));
+          g.audio.ricochet(Math.max(0, 1 - dp / 45) > 0 ? 1 : 0, hit.point.x, hit.point.z);
         }
       }
       if (hit.normal && !g.interior) g.effects.hole(hit.point, hit.normal);
@@ -403,7 +419,7 @@ export class WeaponSystem {
     const inv = pl.ammo[w.id];
     if (!inv || inv.clip <= 0) {
       if (inv && inv.reserve > 0) this.reload();
-      else { g.audio.click(); this.cd = 0.3; }
+      else { g.audio.dryFire(); this.cd = 0.3; }
       return;
     }
     inv.clip--;
@@ -412,7 +428,7 @@ export class WeaponSystem {
     // is close or sees it reacts (the gunshot's crime and panic are not raised).
     const quiet = !!inv.sup && SUPPRESSIBLE.has(w.id);
     if (quiet) this.quietShotT = g.time;
-    else this.lastShotT = g.time;
+    else if (!w.stun) this.lastShotT = g.time;
     // Aim ray from the camera, then from the muzzle to that point.
     const cam = g.camera;
     const camDir = new THREE.Vector3();
@@ -430,6 +446,20 @@ export class WeaponSystem {
     const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
     const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1) * (1 + (pl.gas || 0) * 2.5);
+    if (w.stun) {
+      // The taser: two darts and their wires (systems/taser.js); no bang,
+      // no flash, a small kick.
+      const dir = aimPoint.clone().sub(muzzle).normalize();
+      dir.x += rand.range(-1, 1) * w.spread * spreadK; dir.y += rand.range(-1, 1) * w.spread * spreadK * 0.5; dir.z += rand.range(-1, 1) * w.spread * spreadK;
+      dir.normalize();
+      const hit = this.trace(muzzle, dir, w.range, pl);
+      this.coverSkip = skip0;
+      g.taser.fire(pl, muzzle, dir, hit, w.range);
+      g.cam.kick(0.006, 0);
+      g.stats.shots++;
+      if (inv.clip <= 0 && inv.reserve > 0) this.reload();
+      return;
+    }
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const dir = aimPoint.clone().sub(muzzle).normalize();
@@ -466,6 +496,7 @@ export class WeaponSystem {
     if (quiet) { g.audio.suppressed(w.sound); this.quietShot(pl); }
     else {
       g.audio.gunshot(w.sound);
+      g.audio.casing(w.sound);
       // Shots are a crime when someone hears them.
       g.police.crime(1, pl.x, pl.z, 'shot');
     }
@@ -506,8 +537,8 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : 1.1;
-    this.game.audio.door();
+    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1;
+    this.game.audio.reload();
   }
 
   finishReload() {
@@ -739,7 +770,7 @@ export class WeaponSystem {
       g.effects.tracer(m, end, 0xfff0c0);
     } else g.effects.tracer(o, end, 0xfff0c0);
     const dp = dist(shooter.x, shooter.z, g.player.x, g.player.z);
-    g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80));
+    g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80), shooter.x, shooter.z);
     if (target === g.player && !target.vehicle && !(hit && hit.kind === 'player')) this.whizPlayer(o, end);
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);

@@ -14,6 +14,12 @@ const game = new Game(document.getElementById('app'));
 window.__gtp = game; // handy for debugging from the console
 game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)
 
+// Sound needs a first click or key press: on the title screen it starts
+// the audio and its theme (audio/score.js).
+const wake = () => { game.audio.start(); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); };
+addEventListener('pointerdown', wake);
+addEventListener('keydown', wake);
+
 game.init(progress).then(() => {
   window.__loadTimes = progress.finish(); // (ms by step, for the curious)
   document.getElementById('loading').style.display = 'none';
@@ -35,6 +41,8 @@ game.init(progress).then(() => {
   };
   const vol = document.getElementById('vol');
   vol.oninput = () => game.audio.setVolume(vol.value / 100);
+  const mus = document.getElementById('vol-music');
+  if (mus) mus.oninput = () => game.audio.setMusicVolume(mus.value / 100);
   const sens = document.getElementById('sens');
   sens.oninput = () => { game.input.sensitivity = sens.value / 50; };
   const quality = document.getElementById('quality');

@@ -12,6 +12,7 @@
 // s3tc_srgb extensions) and not on software rendering.
 
 import * as THREE from 'three';
+import { releaseAfterUpload } from './release.js';
 
 const MIN_PIXELS = 1 << 20; // under a megapixel the gain is small
 const COLOR_SLOTS = ['map', 'emissiveMap'];
@@ -137,10 +138,11 @@ export async function compressScene(scene, renderer) {
       ct.name = t.name;
       ct.userData = { ...t.userData, bc1: true };
       ct.needsUpdate = true;
+      releaseAfterUpload(ct); // (its blocks, once on the GPU: render/release.js)
       swap(by, t, ct);
       swapped.set(t, ct);
       t.dispose();
-      saved += im.width * im.height * 4 * 4 / 3 - mips.reduce((s, m) => s + m.data.byteLength, 0);
+      saved += im.width * im.height * 4 * 4 / 3 - mips.reduce((s, m) => s + (m.data ? m.data.byteLength : 0), 0);
     } catch (e) {
       console.warn('Compression de texture abandonnée :', e && e.message ? e.message : e);
     }

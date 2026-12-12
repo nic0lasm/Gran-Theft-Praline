@@ -106,6 +106,21 @@ export function updateLooseDoors(dt, px, pz) {
   }
 }
 
+// Whether a vehicle of a type would stand clear of walls there: asked
+// before building one (a car takes a few milliseconds to build, and the
+// spawners try several spots in a frame).
+export function fitsAt(type, x, z, h, grid) {
+  const d = VEHICLE_TYPES[type];
+  const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h), L = d.len / 2, W = d.wid / 2;
+  for (let i = 0; i < FIT_PTS.length; i += 2) {
+    const a = FIT_PTS[i] * L, b = FIT_PTS[i + 1] * W;
+    if (grid.blocked(x + fx * a + rx * b, z + fz * a + rz * b)) return false;
+  }
+  return true;
+}
+// (the corners and edge points of samplePoints, as fractions of the half sizes)
+const FIT_PTS = [1, 1, 1, -1, -1, 1, -1, -1, 1, 0, -1, 0, 0, 1, 0, -1, 0.5, 1, 0.5, -1, -0.5, 1, -0.5, -1];
+
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
     const def = VEHICLE_TYPES[type];
@@ -465,7 +480,7 @@ export class Vehicle {
       g.attributes.position.array.set(g.userData.orig);
       g.attributes.position.needsUpdate = true;
       if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
-      g.computeBoundingSphere();
+      g.computeBoundingSphere(); g.userData.grown = false;
     }
     this.rev++;
     if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }
@@ -1162,6 +1177,7 @@ export class Vehicle {
 }
 
 // Pairwise car collisions using two circles per car.
+let _cellsAge = 0;
 export function collideVehicles(list, onImpact) {
   const circ = (v) => {
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -1172,7 +1188,9 @@ export function collideVehicles(list, onImpact) {
   // Only pairs where one of the two moves: a spatial hash of 16 m cells,
   // each moving car checked against its own and the neighbouring cells.
   const cells = _cells;
-  cells.clear();
+  // (the cells' lists kept from frame to frame, emptied: no new arrays;
+  // the map is cleared now and then so cells long left do not pile up)
+  if (++_cellsAge > 600) { _cellsAge = 0; cells.clear(); } else for (const c of cells.values()) c.length = 0;
   const moving = _moving;
   moving.length = 0;
   for (let i = 0; i < list.length; i++) {

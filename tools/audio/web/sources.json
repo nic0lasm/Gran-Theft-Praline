@@ -1,0 +1,552 @@
+{
+ "_doc": "Recorded sounds of the web game. Each entry: source (Freesound id), what to cut from it (events: the n loudest separate hits; seg: [start, end] seconds; bed: [start, length] for a streamed loop; loop: [start, length] for a seamless decoded loop), mono or stereo, and an optional gain in dB. prep.py downloads the Freesound previews, cuts, normalises and encodes them to Opus in assets/audio. Licences are checked on the sound's page; only CC0 and CC BY are used.",
+ "sfx": {
+  "step-stone": {
+   "src": 813622,
+   "events": 6,
+   "tail": 30
+  },
+  "step-stone2": {
+   "src": 459964,
+   "events": 8,
+   "thr": -24,
+   "tail": 30
+  },
+  "step-gravel": {
+   "src": 521588,
+   "events": 4,
+   "tail": 30
+  },
+  "step-gravel2": {
+   "src": 384880,
+   "events": 1
+  },
+  "step-grass": {
+   "src": 521587,
+   "events": 6,
+   "tail": 30
+  },
+  "step-wood": {
+   "src": 543685,
+   "events": 8,
+   "thr": -24,
+   "tail": 30
+  },
+  "step-metal": {
+   "src": 398554,
+   "events": 1
+  },
+  "step-wet": {
+   "src": 790038,
+   "events": 2,
+   "thr": -20
+  },
+  "gun-pistol": {
+   "src": 803497,
+   "seg": [
+    0.03,
+    1.3
+   ]
+  },
+  "gun-pistol2": {
+   "src": 392229,
+   "seg": [
+    0.0,
+    1.6
+   ]
+  },
+  "gun-smg": {
+   "src": 482122,
+   "seg": [
+    1.425,
+    1.62
+   ]
+  },
+  "gun-rifle": {
+   "src": 710084,
+   "seg": [
+    0.8,
+    3.2
+   ]
+  },
+  "gun-rifle2": {
+   "src": 876002,
+   "seg": [
+    0.08,
+    3.1
+   ]
+  },
+  "gun-shotgun": {
+   "src": 473846,
+   "seg": [
+    0.0,
+    1.9
+   ]
+  },
+  "gun-shotgun2": {
+   "src": 405504,
+   "seg": [
+    0.04,
+    2.3
+   ]
+  },
+  "gun-sniper": {
+   "src": 563015,
+   "seg": [
+    0.64,
+    3.3
+   ]
+  },
+  "gun-far": {
+   "src": 595048,
+   "seg": [
+    0.0,
+    1.55
+   ]
+  },
+  "gun-far2": {
+   "src": 876004,
+   "seg": [
+    0.02,
+    3.5
+   ]
+  },
+  "ricochet": {
+   "src": 30932,
+   "events": 4,
+   "thr": -40,
+   "gap": 0.3,
+   "tail": 42,
+   "maxlen": 0.6
+  },
+  "flyby": {
+   "src": 855248,
+   "seg": [
+    0.0,
+    0.12
+   ]
+  },
+  "shell": {
+   "src": 347603,
+   "events": 2,
+   "thr": -30
+  },
+  "shell-shotgun": {
+   "src": 620929,
+   "seg": [
+    0.05,
+    1.0
+   ]
+  },
+  "reload": {
+   "src": 363168,
+   "seg": [
+    0.05,
+    2.0
+   ]
+  },
+  "punch": {
+   "src": 348242,
+   "seg": [
+    0.0,
+    0.5
+   ]
+  },
+  "punch2": {
+   "src": 490769,
+   "seg": [
+    0.02,
+    0.3
+   ]
+  },
+  "punch3": {
+   "src": 773739,
+   "seg": [
+    0.0,
+    0.2
+   ]
+  },
+  "bodyfall": {
+   "src": 417994,
+   "seg": [
+    0.22,
+    1.2
+   ]
+  },
+  "bodyfall2": {
+   "src": 504626,
+   "seg": [
+    0.08,
+    1.4
+   ]
+  },
+  "blast": {
+   "src": 366091,
+   "seg": [
+    0.04,
+    2.9
+   ]
+  },
+  "glass": {
+   "src": 199906,
+   "seg": [
+    0.0,
+    1.4
+   ]
+  },
+  "glass2": {
+   "src": 784151,
+   "seg": [
+    0.0,
+    1.0
+   ]
+  },
+  "glass3": {
+   "src": 861043,
+   "seg": [
+    0.04,
+    1.0
+   ]
+  },
+  "crash-big": {
+   "src": 592388,
+   "seg": [
+    0.0,
+    2.4
+   ]
+  },
+  "crash-big2": {
+   "src": 237375,
+   "seg": [
+    0.0,
+    2.9
+   ]
+  },
+  "crash": {
+   "src": 151624,
+   "seg": [
+    0.0,
+    0.5
+   ]
+  },
+  "door": {
+   "src": 125958,
+   "events": 2,
+   "thr": -26,
+   "gap": 0.6,
+   "maxlen": 0.8
+  },
+  "cardoor-close": {
+   "src": 778421,
+   "seg": [
+    0.0,
+    0.4
+   ]
+  },
+  "cardoor-open": {
+   "src": 465610,
+   "seg": [
+    0.08,
+    0.6
+   ]
+  },
+  "shopbell": {
+   "src": 192761,
+   "seg": [
+    0.0,
+    0.9
+   ]
+  },
+  "cash": {
+   "src": 209578,
+   "seg": [
+    0.05,
+    1.6
+   ]
+  },
+  "horn": {
+   "src": 423990,
+   "seg": [
+    0.08,
+    0.6
+   ]
+  },
+  "horn2": {
+   "src": 547667,
+   "seg": [
+    0.3,
+    0.75
+   ]
+  },
+  "skid": {
+   "src": 536769,
+   "seg": [
+    0.1,
+    1.7
+   ]
+  },
+  "splash": {
+   "src": 532888,
+   "seg": [
+    0.88,
+    2.4
+   ]
+  },
+  "splash2": {
+   "src": 189499,
+   "seg": [
+    0.0,
+    0.2
+   ]
+  },
+  "pass-car": {
+   "src": 171447,
+   "seg": [
+    0.0,
+    5.0
+   ]
+  },
+  "pass-car2": {
+   "src": 462862,
+   "seg": [
+    0.1,
+    5.6
+   ]
+  },
+  "pass-scooter": {
+   "src": 509522,
+   "seg": [
+    0.5,
+    12.0
+   ]
+  },
+  "pass-scooter2": {
+   "src": 861358,
+   "seg": [
+    0.0,
+    12.0
+   ]
+  },
+  "engine-idle": {
+   "src": 522225,
+   "loop": [
+    6.0,
+    4.0
+   ]
+  },
+  "engine-high": {
+   "src": 320096,
+   "loop": [
+    9.0,
+    2.5
+   ],
+   "find": "loudest"
+  },
+  "engine-bus": {
+   "src": 540398,
+   "loop": [
+    4.0,
+    4.0
+   ]
+  },
+  "heli-loop": {
+   "src": 348991,
+   "loop": [
+    20.0,
+    4.0
+   ]
+  },
+  "fire-loop": {
+   "src": 181563,
+   "loop": [
+    6.0,
+    8.0
+   ],
+   "gain": 8
+  },
+  "bell": {
+   "src": 378799,
+   "seg": [
+    0.1,
+    4.5
+   ]
+  },
+  "pigeon": {
+   "src": 701282,
+   "events": 4,
+   "thr": -18,
+   "gap": 0.25,
+   "maxlen": 1.4,
+   "tail": 34
+  },
+  "sparrow": {
+   "src": 670176,
+   "events": 5,
+   "thr": -18,
+   "tail": 34
+  },
+  "dog-far": {
+   "src": 820267,
+   "events": 4,
+   "thr": -16,
+   "maxlen": 1.2,
+   "tail": 30
+  },
+  "panic": {
+   "src": 459101,
+   "seg": [
+    0.0,
+    6.0
+   ]
+  }
+ },
+ "beds": {
+  "city-day": {
+   "src": 798835,
+   "bed": [
+    60,
+    90
+   ]
+  },
+  "city-night": {
+   "src": 427841,
+   "bed": [
+    20,
+    90
+   ]
+  },
+  "traffic": {
+   "src": 608158,
+   "bed": [
+    10,
+    90
+   ]
+  },
+  "street-calm": {
+   "src": 689548,
+   "bed": [
+    30,
+    90
+   ]
+  },
+  "crowd": {
+   "src": 741283,
+   "bed": [
+    2,
+    66
+   ]
+  },
+  "square": {
+   "src": 721482,
+   "bed": [
+    20,
+    90
+   ]
+  },
+  "birds": {
+   "src": 455820,
+   "bed": [
+    20,
+    90
+   ]
+  },
+  "park": {
+   "src": 632202,
+   "bed": [
+    10,
+    90
+   ]
+  },
+  "river": {
+   "src": 24511,
+   "bed": [
+    0,
+    60
+   ]
+  },
+  "quay": {
+   "src": 747202,
+   "bed": [
+    0,
+    60
+   ]
+  },
+  "wind": {
+   "src": 621783,
+   "bed": [
+    30,
+    90
+   ]
+  },
+  "wind-strong": {
+   "src": 459981,
+   "bed": [
+    0,
+    43
+   ]
+  },
+  "rain": {
+   "src": 238431,
+   "bed": [
+    0,
+    50
+   ]
+  },
+  "rain-roof": {
+   "src": 242889,
+   "bed": [
+    0,
+    48
+   ]
+  },
+  "night-life": {
+   "src": 649075,
+   "bed": [
+    30,
+    90
+   ]
+  },
+  "fourviere-night": {
+   "src": 718580,
+   "bed": [
+    30,
+    90
+   ]
+  },
+  "fourviere-day": {
+   "src": 760340,
+   "bed": [
+    60,
+    90
+   ]
+  },
+  "terrace": {
+   "src": 148852,
+   "bed": [
+    10,
+    90
+   ]
+  },
+  "fastfood": {
+   "src": 656615,
+   "bed": [
+    20,
+    90
+   ]
+  },
+  "mall": {
+   "src": 677703,
+   "bed": [
+    0,
+    60
+   ]
+  },
+  "peal": {
+   "src": 426642,
+   "bed": [
+    10,
+    120
+   ]
+  }
+ }
+}

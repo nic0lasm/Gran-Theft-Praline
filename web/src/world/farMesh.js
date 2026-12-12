@@ -21,15 +21,12 @@
 // sliceBaked.json `photos`). ?sansloin: the far city as before.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
 import index from './farMesh.json';
 import { noBend } from './relief.js';
 import far from './farCity.json';
 import { LANDMARK_RECTS } from './landmarks.js';
-import { BLOCK_WARM, PHOTO_LOADER } from './sliceBlocks.js';
+import { BLOCK_WARM, photoLoader } from './sliceBlocks.js';
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const FAR_PHOTOS = !query.has('sansloin') && (index.tops.length > 0 || (index.far || []).length > 0);
@@ -62,13 +59,7 @@ const AT_ONCE = 2;
 
 export function buildFarMesh(world, settleAt) {
   if (!FAR_PHOTOS) return null;
-  let loader = PHOTO_LOADER.gltf;
-  if (!loader) {
-    const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
-    if (world.renderer) ktx2.detectSupport(world.renderer);
-    if (ktx2.workerConfig && ktx2.workerConfig.dxtSupported) ktx2.workerConfig.bptcSupported = false;
-    loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-  }
+  const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'farPhotos';
   world.scene.add(group);

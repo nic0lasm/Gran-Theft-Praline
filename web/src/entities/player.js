@@ -22,6 +22,7 @@ const _upY = new THREE.Vector3(0, 1, 0);
 // (hotwiring: brakes on, nothing else)
 const HOLD = { throttle: 0, steer: 0, handbrake: true, sprint: false, burnout: false };
 const _hw = new THREE.Vector3();
+const SEAT0 = { x: -0.37, y: 0.55, z: -0.1 }; // (a car built without seat points: about the driver's place)
 
 export class Player {
   constructor(game, x, z) {
@@ -987,7 +988,8 @@ export class Player {
     this.vehicle = v; this.onCar = null; this.climbCar = null;
     this.lastVehicle = v;
     this.hotwire = v.needsWire ? { t: v.wireT || 0, dur: v.wireDur || (v.wireDur = 2.2 + Math.random() * 1.4), sparkT: 0.4, tick: 0 } : null;
-    g.audio.door();
+    // (cars: their own door sounds, on 'enterVehicle')
+    if (v.isBoat || v.isHeli) g.audio.door();
     g.stats.cars++;
     g.events.emit('enterVehicle', v);
   }
@@ -1016,7 +1018,7 @@ export class Player {
     if ((H.sparkT -= dt) <= 0) {
       H.sparkT = 0.25 + Math.random() * 0.5;
       // (a spark at the column, a crackle; the last ones make the dash lights flicker)
-      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), s = v.seats[0];
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), s = (v.seats && v.seats[0]) || SEAT0;
       const rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
       _hw.set(v.x + fx * (s.z + 0.42) + rx * s.x, (v.y || 0) + s.y + 0.12, v.z + fz * (s.z + 0.42) + rz * s.x);
       g.effects.sparks(_hw, 0xffb060, 2, 0.2, 0.35);
@@ -1035,6 +1037,7 @@ export class Player {
     const v = this.vehicle;
     if (!v) return;
     if (this.hotwire) { this.hotwire = null; this.h.hotwireK = 0; }
+    if (v.isHeli) { this.game.helis.leave(this, force); return; }
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
     if (v.siren && v.driver === 'player') v.siren = false;
@@ -1065,7 +1068,7 @@ export class Player {
     this.h.root.rotation.set(0, this.heading, 0);
     this.h.root.position.set(this.x, 0, this.z);
     this.h.root.visible = true;
-    g.audio.door();
+    if (v.isBoat || v.isHeli) g.audio.door();
     g.events.emit('exitVehicle', v);
     if (bail) {
       const side = (this.x - v.x) * Math.cos(v.heading) - (this.z - v.z) * Math.sin(v.heading) >= 0 ? 1 : -1;
@@ -1213,6 +1216,7 @@ export class Player {
   // At the helm of a boat: the river system does the physics.
   updateBoating(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (v.isHeli) { g.helis.drive(this, dt); return; }
     const controls = { throttle: input.throttle(), steer: input.steer() };
     const impact = g.river.driveBoat(v, dt, controls);
     if (impact > 4) {
@@ -1344,7 +1348,7 @@ export class Player {
     // each gear change and races when the wheels spin.
     const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
     if (v.def.cycle) g.audio.engine(false, 0, 0);
-    else g.audio.engine(true, rpm01, Math.abs(controls.throttle));
+    else g.audio.engine(true, rpm01, Math.abs(controls.throttle), v.def.bike ? 'bike' : v.def.bus ? 'bus' : 'car');
     // Squealing tyres: sliding sideways, spinning or locked on the road.
     let slip = 0;
     if (v.dyn && v.dyn.wheels) {
@@ -2020,6 +2024,7 @@ export class CameraRig {
         this.pitch = lerp(this.pitch, 0.22, dt * 2);
       }
       d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
+      if (v.isHeli) { d += 3 + Math.min(10, v.alt * 0.08); if (this.lookTimer <= 0 && sp <= 2) this.pitch = lerp(this.pitch, 0.3, dt * 1.5); }
       height = (v.isBoat ? v.y + 0.6 : 0) + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
@@ -2056,11 +2061,12 @@ export class CameraRig {
     // Pull in when a facade is between the player and the camera.
     let dd = this.dist;
     const hor = Math.hypot(dirX, dirZ) || 1;
-    const free = g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
+    // (a helicopter over the roofs looks down past them)
+    const free = pl.vehicle && pl.vehicle.isHeli && target.y > 22 ? dd + 1 : g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
     dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
     const cam = this.camera;
     // On the river the camera may go down to the water; it stays off the quai walls.
-    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat));
+    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli));
     cam.position.set(ox + dirX * dd, Math.max(wet ? WATER_Y + 0.45 : 0.35, target.y + sp * dd), oz + dirZ * dd);
     if (wet && cam.position.y < 0.6 && !riverAt(cam.position.x, cam.position.z, 0.35)) {
       // (drawn back towards the player until over the water)

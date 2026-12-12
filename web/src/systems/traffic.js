@@ -3,7 +3,7 @@
 // panic under fire.
 // Parked cars line the wider streets, ready to be stolen.
 
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, VEHICLE_TYPES, fitsAt } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { T } from '../world/grid.js';
 import { rand, wrapAngle, clamp, dist } from '../util.js';
@@ -615,19 +615,20 @@ export class TrafficSystem {
       if (!wayAllowed(g.world, x, z, Math.sin(h), Math.cos(h), bus)) return null;
     }
     const lane = laneFor(g.world, x, z, Math.sin(h), Math.cos(h), bus, pick);
-    const v = new Vehicle(kind, x, z, h);
     if (lane) {
       h = lane.S.axis === 'x' ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
-      v.heading = h;
-      if (lane.S.axis === 'x') v.z = lane.c; else v.x = lane.c;
+      if (lane.S.axis === 'x') z = lane.c; else x = lane.c;
     } else {
       // Shift onto the right half of the road.
       const rx = -Math.cos(h), rz = Math.sin(h);
       const rd = g.grid.rayDistance(x, z, rx, rz, 8, 0.5, (t) => t !== T.ROAD);
-      if (rd > 2.5) { v.x += rx * (rd - 2.2); v.z += rz * (rd - 2.2); }
+      if (rd > 2.5) { x += rx * (rd - 2.2); z += rz * (rd - 2.2); }
     }
-    if (v.samplePoints().some((p) => g.grid.blocked(p.x, p.z))) return null;
-    if (g.vehicles.some((o) => dist(o.x, o.z, v.x, v.z) < (v.def.bus || o.def.bus ? 13 : 7))) return null;
+    // (the spot checked before the car is built: a build is a few ms)
+    if (!fitsAt(kind, x, z, h, g.grid)) return null;
+    const gap = VEHICLE_TYPES[kind].bus ? 13 : 7;
+    for (const o of g.vehicles) if (Math.abs(o.x - x) < 13 && Math.abs(o.z - z) < 13 && dist(o.x, o.z, x, z) < (o.def.bus ? 13 : gap)) return null;
+    const v = new Vehicle(kind, x, z, h);
     v.ai = new Driver(v, v.def.bus ? { cruise: rand.range(8, 10) } : v.def.cycle ? { cruise: rand.range(4.2, 5.8) } : {});
     v.ai.lanePick = pick;
     const driver = new Ped(g, v.x, v.z);
@@ -691,8 +692,9 @@ export class TrafficSystem {
         const x = best.x - nz * k * 0.95, z = best.z + nx * k * 0.95;
         // (The colours of the scooters parked in Lyon: mostly black, white
         // and greys.)
-        const v = new Vehicle(rand() < 0.25 ? 'moto' : 'scooter', x, z, Math.atan2(nx, nz) + rand.range(-0.1, 0.1), rand.pick([0x161618, 0x161618, 0xe9e9e6, 0xe9e9e6, 0x8c9196, 0x3a3f45, 0x22314d, 0x7d1c1c]));
-        if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        const kind = rand() < 0.25 ? 'moto' : 'scooter', hh = Math.atan2(nx, nz) + rand.range(-0.1, 0.1);
+        if (!fitsAt(kind, x, z, hh, grid)) continue;
+        const v = new Vehicle(kind, x, z, hh, rand.pick([0x161618, 0x161618, 0xe9e9e6, 0xe9e9e6, 0x8c9196, 0x3a3f45, 0x22314d, 0x7d1c1c]));
         v.parked = true;
         g.addVehicle(v);
         yield;
@@ -708,8 +710,8 @@ export class TrafficSystem {
       const tx = -Math.cos(b.ry), tz = Math.sin(b.ry); // along the bay, the way the cars drive
       const o = rand.range(-(b.l / 2 - 3), b.l / 2 - 3);
       const kind = open ? 'utilitaire' : 'citadine';
+      if (!fitsAt(kind, b.x + tx * o, b.z + tz * o, Math.atan2(tx, tz), grid)) continue;
       const v = new Vehicle(kind, b.x + tx * o, b.z + tz * o, Math.atan2(tx, tz));
-      if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
       v.parked = true;
       g.addVehicle(v);
       yield;
@@ -726,8 +728,9 @@ export class TrafficSystem {
       const gx = grid.distE(s.x + 1, s.z) - grid.distE(s.x - 1, s.z);
       const gz = grid.distE(s.x, s.z + 1) - grid.distE(s.x, s.z - 1);
       const h = Math.atan2(gz, -gx) + (rand() < 0.5 ? 0 : Math.PI);
-      const v = new Vehicle(rand.pick(['citadine', 'citadine', 'berline', 'utilitaire', 'sportive', 'scooter']), s.x, s.z, h);
-      if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+      const kind = rand.pick(['citadine', 'citadine', 'berline', 'utilitaire', 'sportive', 'scooter']);
+      if (!fitsAt(kind, s.x, s.z, h, grid)) continue;
+      const v = new Vehicle(kind, s.x, s.z, h);
       v.parked = true;
       g.addVehicle(v);
       placed++;
@@ -750,7 +753,9 @@ export class TrafficSystem {
     const per = g.world.bellecour && g.world.bellecour.perimeter;
     const closed = per && per.active ? per : null;
     let count = 0;
-    for (const v of g.vehicles) if (v.ai && !v.police && !v.mission && v.ai.mode !== 'stop') count++;
+    // (a car with a driver never sleeps: the awake ones are enough)
+    const awake = g.awake || g.vehicles;
+    for (const v of awake) if (v.ai && !v.removed && !v.police && !v.mission && v.ai.mode !== 'stop') count++;
     this.spawnCd -= dt;
     if (count < target && this.spawnCd <= 0) {
       this.spawnCd = 0.25;
@@ -775,8 +780,8 @@ export class TrafficSystem {
     for (const e of [g.rescue && g.rescue.unit && g.rescue.unit.v, g.fireBrigade && g.fireBrigade.unit && g.fireBrigade.unit.v, pl.vehicle]) if (e && e.siren && !e.dead && e.driver) S.push(e);
     const ts = g.trafficStop && g.trafficStop.s;
     if (ts && ts.chase && ts.v.siren && !ts.v.dead && ts.v.driver) S.push(ts.v);
-    for (const v of g.vehicles) {
-      if (!v.ai || v.police || v.isPolice || v.towMove || v.parkMove) continue;
+    for (const v of awake) {
+      if (!v.ai || v.removed || v.police || v.isPolice || v.towMove || v.parkMove) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
@@ -793,7 +798,11 @@ export class TrafficSystem {
     this.unparkTick(dt);
     this.deliveryTick(dt);
     // Parked and abandoned cars far away disappear (not the player's last car).
-    for (const v of g.vehicles) {
+    // (four times a second is soon enough)
+    if ((this.sweepT = (this.sweepT || 0) - dt) > 0) return;
+    this.sweepT = 0.25;
+    for (let i = g.vehicles.length - 1; i >= 0; i--) {
+      const v = g.vehicles[i];
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police || v.personal) continue;
       const d = dist(v.x, v.z, px, pz);
       if (!v.parked && d > 200) g.removeVehicle(v);
