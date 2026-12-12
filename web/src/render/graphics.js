@@ -55,6 +55,26 @@ function probeSlice(list, k, cuts, slices = PROBE_SLICES) {
 // Frames the river mirror is drawn over (see renderWaterReflection).
 const WATER_SLICES = 2;
 const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57, MIN_SCALE = 0.6;
+// What automatic mode settled on, by GPU, so the next visit starts there
+// instead of climbing down from the top again (each level change rebuilds
+// the post passes and compiles their shaders: a hitch).
+const AUTO_KEY = 'gran-theft-praline-auto-v1';
+// Pixels drawn per frame (millions) on integrated graphics: past this the
+// pixel ratio of a sharp screen (Retina, 4K laptops) is lowered. A 13" Mac
+// at 1.75× draws 4.3 Mpx a frame; 2.2 Mpx is about 1.25× there.
+const MODEST_MPX = 2.2;
+// GPU classes from the renderer string (WEBGL_debug_renderer_info). Chrome
+// on a Mac names the chip ("ANGLE Metal Renderer: Apple M4"), Safari says
+// "Apple GPU". The base M chips are integrated graphics of a laptop's
+// class; Pro, Max and Ultra carry two to eight times their GPU cores.
+export function gpuClass(gpu) {
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu)) return 'software';
+  const m = /apple m(\d+)\s*(pro|max|ultra)?/i.exec(gpu);
+  if (m) return m[2] && /max|ultra/i.test(m[2]) ? 'high' : 'modest';
+  if (/apple gpu/i.test(gpu)) return 'modest';
+  if (/intel|mali|adreno|powervr|uhd|iris/i.test(gpu) && !/arc/i.test(gpu)) return 'modest';
+  return 'high';
+}
 
 // Ground-truth ambient occlusion at half resolution, computed from the depth
 // the main pass already wrote (normals rebuilt from it): no second drawing
@@ -195,9 +215,11 @@ export class Graphics {
       gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     } catch (e) { /* unavailable */ }
     this.gpu = gpu;
-    this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
-    // Integrated graphics start one level lower in automatic mode.
-    this.modest = !this.software && /intel|mali|adreno|powervr|apple gpu|uhd|iris/i.test(gpu) && !/arc/i.test(gpu);
+    const cls = gpuClass(gpu);
+    this.software = cls === 'software';
+    // Integrated graphics start one level lower in automatic mode, and draw
+    // at most MODEST_MPX of pixels a frame.
+    this.modest = cls === 'modest';
     renderer.shadowMap.type = THREE.PCFShadowMap; // (PCFSoft is gone from three: switching later recompiles nothing)
     installShadowDepth(renderer);
     this.pmrem = new THREE.PMREMGenerator(renderer);
@@ -246,12 +268,31 @@ export class Graphics {
     this.scale = 1;
     this.retries = 0;
     this.top = this.software ? 'basse' : this.modest ? 'haute' : 'ultra'; // where automatic mode starts
-    if (this.mode === 'auto') this.applyLevel(this.top);
-    else this.applyLevel(this.mode);
+    if (this.mode === 'auto') {
+      // (where it settled last time on this GPU: one try above, later)
+      const last = this.software ? null : this.learned();
+      if (last) { this.scale = last.scale; this.retries = last.level !== this.top || last.scale < 1 ? 1 : 0; this.applyLevel(last.level); } else this.applyLevel(this.top);
+    } else this.applyLevel(this.mode);
+  }
+
+  learned() {
+    try {
+      const v = JSON.parse(localStorage.getItem(AUTO_KEY) || 'null');
+      if (!v || v.gpu !== this.gpu || !LEVELS.includes(v.level)) return null;
+      // (never above where this GPU starts)
+      if (LEVELS.indexOf(v.level) < LEVELS.indexOf(this.top)) return null;
+      return { level: v.level, scale: Math.min(1, Math.max(MIN_SCALE, +v.scale || 1)) };
+    } catch (e) { return null; }
+  }
+
+  remember() {
+    try { localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu: this.gpu, level: this.quality, scale: this.scale })); } catch (e) { /* private mode */ }
   }
 
   pixelRatio() {
-    const cap = this.quality === 'basse' ? 1 : 1.75;
+    let cap = this.quality === 'basse' ? 1 : 1.75;
+    // (integrated graphics: a pixel budget, never under the screen's 1×)
+    if (this.modest) cap = Math.min(cap, Math.max(1, Math.sqrt(MODEST_MPX * 1e6 / Math.max(1, innerWidth * innerHeight))));
     return Math.max(0.5, Math.min(devicePixelRatio, cap) * this.scale);
   }
 
@@ -313,22 +354,33 @@ export class Graphics {
 
   // Automatic mode, once per frame with the real frame time: too slow for a
   // while, lower the resolution then the level; fast again, raise it back.
-  adapt(dt) {
+  // cpu: the main thread's own time for that frame (update and render
+  // calls): when it fills the frame, the processor is what holds the frame
+  // rate back and a lower resolution would only blur the picture.
+  adapt(dt, cpu = 0) {
     if (this.mode !== 'auto' || this.software || dt > 0.25 || document.hidden) return;
     this.adaptCd -= dt;
-    this.sampleT += dt; this.sampleN++;
+    this.sampleT += dt; this.sampleN++; this.sampleC = (this.sampleC || 0) + cpu;
     if (this.sampleT < 1.5) return;
-    const avg = this.sampleT / this.sampleN;
-    this.sampleT = 0; this.sampleN = 0;
+    const avg = this.sampleT / this.sampleN, cpuShare = this.sampleC / this.sampleT;
+    this.sampleT = 0; this.sampleN = 0; this.sampleC = 0;
     if (avg > SLOW_FRAME) { this.slowT += 1.5; this.fastT = 0; } else if (avg < FAST_FRAME) { this.fastT += 1.5; this.slowT = 0; } else { this.slowT = 0; this.fastT = 0; }
     if (this.adaptCd > 0) return;
     if (this.slowT >= 3) {
       this.slowT = 0; this.adaptCd = 3;
-      if (this.scale > MIN_SCALE + 0.01) this.setScale(this.scale - 0.1);
-      else if (this.quality !== 'basse') { this.scale = 0.9; this.applyLevel(this.quality === 'ultra' ? 'haute' : 'basse'); }
+      const cpuBound = cpuShare > 0.85;
+      if (this.scale > MIN_SCALE + 0.01 && !cpuBound) {
+        // Straight to the resolution that should hold the frame rate (the
+        // drawing time goes with the pixels, the square of the scale),
+        // rather than a tenth at a time: each change reallocates the targets.
+        const want = Math.floor(this.scale * Math.sqrt(FAST_FRAME / avg) * 20) / 20;
+        this.setScale(Math.max(MIN_SCALE, Math.min(this.scale - 0.1, want)));
+      } else if (this.quality !== 'basse') { this.scale = cpuBound ? this.scale : 0.9; this.applyLevel(this.quality === 'ultra' ? 'haute' : 'basse'); }
+      this.remember();
     } else if (this.fastT >= 8 && this.scale < 1) {
       this.fastT = 0; this.adaptCd = 4;
       this.setScale(this.scale + 0.1);
+      this.remember();
     } else if (this.fastT >= 30 && this.quality !== this.top && this.retries < 2) {
       // Smooth for half a minute at full resolution: try the level above
       // again (twice at most, so it does not keep going back and forth).
@@ -348,6 +400,9 @@ export class Graphics {
 
   resize() {
     const r = this.renderer;
+    // (the pixel budget depends on the window's size)
+    const pr = this.pixelRatio();
+    if (pr !== r.getPixelRatio()) { r.setPixelRatio(pr); if (this.composer) this.composer.setPixelRatio(pr); }
     r.setSize(innerWidth, innerHeight);
     if (this.composer) this.composer.setSize(innerWidth, innerHeight);
   }

@@ -39,6 +39,8 @@ class RoomBuilder {
     this.group = new THREE.Group();
     this.group.position.set(this.ox, 0, this.oz);
     this.group.visible = false;
+    // (shut, its matrices are worked out once and left: see matrices.js)
+    this.group.freezeHidden = true;
     this.grid = new Grid(this.ox - this.W / 2 - 2, this.oz - 3, this.W + 4, this.D + 5);
     this.grid.cells.fill(T.BUILD);
     this.grid.fillRect(this.ox - this.W / 2, this.oz, this.ox + this.W / 2, this.oz + this.D, T.OPEN);

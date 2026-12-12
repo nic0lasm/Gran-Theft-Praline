@@ -212,6 +212,7 @@ export class Batcher {
     this.todo = []; // meshes a scan found, taken in a few at a time
     this.enabled = true;
     this.sleeping = new Set(); // groups asleep (see sleep)
+    this.sleepShown = true; // (false: only groups drawn wholly by batches sleep, as before: comparisons)
     this.sleepOn = true;
     this.onDispose = (e) => this.dropGeometry(e.target);
   }
@@ -406,16 +407,20 @@ export class Batcher {
   // A group whose batched meshes stand still (a parked car: some thirty
   // meshes) can be put to sleep: its instances keep drawing where they are,
   // but the group leaves the frame's work (matrix updates, the renderer's
-  // walk through the scene, this sync). Only if everything it shows is
-  // drawn by batches. Its owner wakes it before anything in it changes.
+  // walk through the scene, this sync). When everything it shows is drawn
+  // by batches the group is hidden; when a few meshes still draw themselves
+  // (a car's contact shadow and tinted glass, transparent) it stays shown
+  // for them, frozen where it stands. Its owner wakes it before anything in
+  // it changes.
   sleep(root) {
     if (!this.enabled || !this.sleepOn || this.sleeping.has(root) || !root.visible) return false;
     const es = [];
-    let ok = true;
+    let ok = true, loose = 0;
     root.traverseVisible((o) => {
       if (!ok || o === root) return;
       const e = this.entries.get(o);
-      if (e) { if (!e.vis || e.asleep) ok = false; else es.push(e); } else if ((o.isMesh || o.isLine || o.isPoints || o.isSprite || o.isLight) && o.layers.mask !== 0) ok = false;
+      if (e) { if (!e.vis || e.asleep) ok = false; else es.push(e); } else if ((o.isLine || o.isPoints || o.isSprite || o.isLight) && o.layers.mask !== 0) ok = false;
+      else if (o.isMesh && o.layers.mask !== 0) { if (this.sleepShown) loose++; else ok = false; }
     });
     if (!ok || !es.length) return false;
     for (const e of es) {
@@ -424,7 +429,8 @@ export class Batcher {
       e.asleep = root;
     }
     root.userData.sleepEntries = es;
-    root.visible = false;
+    root.userData.sleepShown = loose > 0;
+    if (!loose) root.visible = false;
     root.matrixFrozen = true;
     this.sleeping.add(root);
     return true;
@@ -433,6 +439,7 @@ export class Batcher {
   wake(root) {
     if (!this.sleeping.delete(root)) return;
     root.visible = true;
+    root.userData.sleepShown = false;
     root.matrixFrozen = false;
     for (const e of root.userData.sleepEntries) {
       e.asleep = null;
