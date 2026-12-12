@@ -16,6 +16,7 @@
 // isHeli to tell it apart where the river would mistake it for one.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { T } from '../world/grid.js';
 import { rand, dist, clamp, lerp } from '../util.js';
@@ -29,6 +30,34 @@ const SPIN_UP = 0.32; // per second (about three seconds to lift)
 const DEF = { name: 'Hélicoptère « Lyon vu du ciel »', the: 'l’hélicoptère', len: 11, wid: 2.4, hgt: 2.6, maxSpeed: 38, health: 900 };
 
 const _v = new THREE.Vector3();
+
+// The body's parts merged by material (the police model is drawn as
+// thirty-odd pieces; this one sits in view of the square for long): one
+// draw per paint, the rotor and the transparent ones left alone.
+function mergeParts(body) {
+  const by = new Map();
+  for (const o of body.children) {
+    if (!o.isMesh || o.material.transparent || o.material.emissive && o.material.emissive.getHex() !== 0 && o.material.emissiveIntensity > 0) continue;
+    if (!by.has(o.material)) by.set(o.material, []);
+    by.get(o.material).push(o);
+  }
+  for (const [mat, list] of by) {
+    if (list.length < 2) continue;
+    const geos = list.map((o) => {
+      o.updateMatrix();
+      const gg = (o.geometry.index ? o.geometry : o.geometry).clone().applyMatrix4(o.matrix);
+      for (const k of Object.keys(gg.attributes)) if (k !== 'position' && k !== 'normal') gg.deleteAttribute(k);
+      return gg.index ? gg : gg;
+    });
+    const indexed = geos.every((gg) => gg.index);
+    const merged = mergeGeometries(indexed ? geos : geos.map((gg) => (gg.index ? gg.toNonIndexed() : gg)));
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, mat);
+    m.castShadow = true;
+    for (const o of list) body.remove(o);
+    body.add(m);
+  }
+}
 
 export class Heli {
   constructor(x, z, heading) {
@@ -48,8 +77,7 @@ export class Heli {
     const m = buildHeli({ paint: 0xf1f1ec, stripe: 0x1f6fb8, name: 'LYON VU DU CIEL', nameColor: '#1f6fb8' });
     this.m = m; this.mesh = m.root; this.chassis = m.body;
     m.beam.visible = false;
-    // (only the big parts cast a shadow: the small ones cost draws for nothing)
-    m.body.traverse((o) => { if (o.isMesh && o.geometry && (o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)).radius < 0.9) o.castShadow = false; });
+    mergeParts(m.body);
     // The right-hand seat (the pilot's on these machines), then the left.
     this.seats = [{ x: -0.36, y: -0.2, z: 0.95 }, { x: 0.36, y: -0.2, z: 0.95 }];
     this.sync();
