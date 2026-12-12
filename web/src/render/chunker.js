@@ -26,6 +26,7 @@
 // camera.
 
 import * as THREE from 'three';
+import { freeAfterUpload } from './release.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -282,7 +283,7 @@ export class Chunker {
     this.lod = chunkLod; // (tests and benches switch the far LOD off)
     this.frame = 0;
     this.onDispose = (ev) => {
-      for (const [o, e] of this.entries) if (e.geo === ev.target) this.drop(o, e, false);
+      for (const [o, e] of this.entries) if (e.geo === ev.target) { e.frozen = false; this.drop(o, e, false); }
     };
   }
 
@@ -332,8 +333,24 @@ export class Chunker {
     if (!kids) return;
     const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [], cell: this.lastCell };
     this.entries.set(o, e);
+    if (o.userData.freeCpu && !o.isInstancedMesh) this.freeCpu(o, e);
     if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
     o.layers.mask = 0;
+  }
+
+  // userData.freeCpu: a mesh built once and never changed, read by nothing
+  // on the CPU (the shop fronts, the buildings): its vertex arrays go once
+  // they are on the GPU (sent now, uploader), hundreds of megabytes the
+  // page would keep for nothing. Its cells can no longer be rebuilt: the
+  // entry stays as it is (no drop, setEnabled leaves it).
+  freeCpu(o, e) {
+    const g = o.geometry, cellIndex = e.kids[0].geometry.index;
+    for (const a of Object.values(g.attributes)) freeAfterUpload(a);
+    freeAfterUpload(cellIndex);
+    // (the source's own index is never drawn: the cells have theirs)
+    if (g.index && g.index !== cellIndex) g.index.array = new g.index.array.constructor(0);
+    e.frozen = true;
+    if (this.uploader) this.uploader(e.kids[0].geometry);
   }
 
   clear(o, e) {
@@ -347,6 +364,7 @@ export class Chunker {
   }
 
   drop(o, e, keepOut = true) {
+    if (e.frozen) return;
     this.clear(o, e);
     o.layers.mask = e.mask;
     this.entries.delete(o);
@@ -366,9 +384,9 @@ export class Chunker {
     if (this.frame++ % SCAN_EVERY === 0) this.scan();
     const now = this.frame;
     for (const [o, e] of this.entries) {
-      if (o.geometry !== e.geo) { this.drop(o, e, false); continue; }
+      if (o.geometry !== e.geo) { e.frozen = false; this.drop(o, e, false); continue; }
       const v = this.versions(o);
-      if (v !== e.ver && !(o.isInstancedMesh && refreshInstCells(o, e.kids, e.cell))) {
+      if (v !== e.ver && !e.frozen && !(o.isInstancedMesh && refreshInstCells(o, e.kids, e.cell))) {
         e.ver = v;
         e.changes = e.changes.filter((f) => now - f < 300);
         e.changes.push(now);
@@ -408,7 +426,7 @@ export class Chunker {
 
   setEnabled(on) {
     this.enabled = on;
-    if (!on) for (const [o, e] of [...this.entries]) this.drop(o, e, false);
+    if (!on) for (const [o, e] of [...this.entries]) this.drop(o, e, false); // (frozen ones stay: freeCpu)
   }
 
   stats() {

@@ -255,7 +255,7 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
   const DW = disp.c.width, DH = disp.c.height;
   // Atlas rectangles to uv (canvas textures are flipped: v = 1 - y / h).
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
-  const frames = new Acc(), rooms = new Acc(), glass = new Acc(), shut = new Acc(), awn = new Acc();
+  const frames = new Acc(true), rooms = new Acc(true), glass = new Acc(), shut = new Acc(), awn = new Acc();
   const pages = [], nPages = Math.max(1, Math.ceil(fronts.length / PAGE)), per = Math.ceil(fronts.length / nPages);
   for (let p0 = 0; p0 < fronts.length; p0 += per) {
     const list = fronts.slice(p0, p0 + per);
@@ -340,6 +340,8 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
   for (const [acc, mat, shadow] of [[frames, frameMat, true], [rooms, roomMat, false], [glass, glassMat, false], ...pages.map((pg, i) => [pg.signs, signMats[i], false])]) {
     const m = new THREE.Mesh(acc.geometry(), mat);
     m.castShadow = shadow; m.receiveShadow = true;
+    // (built once, read by nothing on the CPU: its arrays go once on the GPU, chunker.js)
+    if (mat !== glassMat) m.userData.freeCpu = true;
     if (mat === glassMat) {
       world.shopGlass = { mesh: m, fronts };
       m.onBeforeRender = (r, scene) => {

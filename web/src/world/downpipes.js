@@ -40,12 +40,7 @@ function tube(acc, F, a, b, r, col, sides = 8) {
     // Wound to face out (as Acc.quad does).
     const p1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], p2 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
     const out = (p1[1] * p2[2] - p1[2] * p2[1]) * (d0[0] + d1[0]) + (p1[2] * p2[0] - p1[0] * p2[2]) * (d0[1] + d1[1]) + (p1[0] * p2[1] - p1[1] * p2[0]) * (d0[2] + d1[2]);
-    for (const i of out >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
-      acc.p.push(q[i][0], q[i][1], q[i][2]);
-      acc.n.push(n[i][0], n[i][1], n[i][2]);
-      acc.uv.push(uv[i][0], uv[i][1]);
-      acc.c.push(col[0], col[1], col[2]);
-    }
+    acc.tris(q, n, uv, col, out >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
   }
 }
 

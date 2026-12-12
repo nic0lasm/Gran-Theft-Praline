@@ -16,7 +16,37 @@ export const lin = (hex) => new THREE.Color(hex).toArray();
 // (a quad's two triangles, either way round)
 const QUAD = [0, 1, 2, 0, 2, 3], QUAD_R = [0, 2, 1, 0, 3, 2];
 export class Acc {
-  constructor() { this.p = new Grow(); this.n = new Grow(); this.uv = new Grow(); this.c = new Grow(); }
+  // indexed: four corners per quad and an index (a third less memory for
+  // the big meshes, realShops' frames and rooms); else six corners a quad,
+  // what the callers that count vertices (panes, shutters, plinths) expect.
+  constructor(indexed = false) {
+    this.p = new Grow(); this.n = new Grow(); this.uv = new Grow(); this.c = new Grow();
+    this.ix = indexed ? new Grow() : null;
+  }
+  // Corners of q (normal per corner ns, uvs, colour) in the triangle order
+  // `order` (six indices into q, two triangles).
+  tris(q, ns, uvs, col, order) {
+    const c0 = col[0], c1 = col[1], c2 = col[2];
+    if (this.ix) {
+      const base = this.p.length / 3;
+      for (let i = 0; i < 4; i++) {
+        const p = q[i], n = ns[i], t = uvs[i];
+        this.p.push(p[0], p[1], p[2]);
+        this.n.push(n[0], n[1], n[2]);
+        this.uv.push(t[0], t[1]);
+        this.c.push(c0, c1, c2);
+      }
+      for (let j = 0; j < 6; j++) this.ix.push(base + order[j]);
+      return;
+    }
+    for (let j = 0; j < 6; j++) {
+      const i = order[j], p = q[i], n = ns[i], t = uvs[i];
+      this.p.push(p[0], p[1], p[2]);
+      this.n.push(n[0], n[1], n[2]);
+      this.uv.push(t[0], t[1]);
+      this.c.push(c0, c1, c2);
+    }
+  }
   // Four corners (any winding), the face's normal, their uvs, a colour.
   quad(q, n, uvs, col) {
     const q0 = q[0], q1 = q[1], q2 = q[2];
@@ -24,17 +54,21 @@ export class Acc {
     const e2x = q2[0] - q0[0], e2y = q2[1] - q0[1], e2z = q2[2] - q0[2];
     const cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
     const order = cx * n[0] + cy * n[1] + cz * n[2] >= 0 ? QUAD : QUAD_R;
-    const n0 = n[0], n1 = n[1], n2 = n[2], c0 = col[0], c1 = col[1], c2 = col[2];
-    for (let j = 0; j < 6; j++) {
-      const i = order[j], p = q[i], t = uvs[i];
-      this.p.push(p[0], p[1], p[2]);
-      this.n.push(n0, n1, n2);
-      this.uv.push(t[0], t[1]);
-      this.c.push(c0, c1, c2);
-    }
+    this.tris(q, [n, n, n, n], uvs, col, order);
   }
   // Convex polygon, fanned.
   poly(pts, n, uvs, col) {
+    if (this.ix) {
+      const base = this.p.length / 3;
+      for (let k = 0; k < pts.length; k++) {
+        this.p.push(pts[k].x, pts[k].y, pts[k].z);
+        this.n.push(n.x, n.y, n.z);
+        this.uv.push(uvs[k][0], uvs[k][1]);
+        this.c.push(col[0], col[1], col[2]);
+      }
+      for (let i = 1; i + 1 < pts.length; i++) this.ix.push(base, base + i, base + i + 1);
+      return;
+    }
     for (let i = 1; i + 1 < pts.length; i++) {
       for (const k of [0, i, i + 1]) {
         this.p.push(pts[k].x, pts[k].y, pts[k].z);
@@ -50,6 +84,10 @@ export class Acc {
     g.setAttribute('normal', new THREE.BufferAttribute(this.n.take(), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
     g.setAttribute('color', new THREE.BufferAttribute(this.c.take(), 3));
+    if (this.ix) {
+      const f = this.ix.take(), big = this.p.length / 3 > 65535;
+      g.setIndex(new THREE.BufferAttribute(big ? Uint32Array.from(f) : Uint16Array.from(f), 1));
+    }
     g.computeBoundingSphere();
     return g;
   }

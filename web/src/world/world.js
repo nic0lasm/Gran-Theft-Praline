@@ -322,6 +322,7 @@ export class World {
       for (const i of [1, 2, 3, 4]) fadeNear(this.materials[i], 'near');
       this.buildingMesh.customDepthMaterial = fadeDepth('near');
     }
+    this.buildingMesh.userData.freeCpu = true; // (its arrays go once on the GPU, chunker.js)
     this.scene.add(this.buildingMesh);
     // The Palais de la Bourse and the other great buildings, from the photomesh.
     await progress.step('monuments');
@@ -1088,6 +1089,7 @@ export class World {
     const out = buildFarCity(this, batch);
     const mesh = batch.build(this.materials);
     mesh.castShadow = false;
+    mesh.userData.freeCpu = true;
     this.scene.add(mesh);
     this.farMesh = mesh;
     this.backdrop = out;

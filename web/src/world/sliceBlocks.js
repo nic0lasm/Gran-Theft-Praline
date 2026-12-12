@@ -51,6 +51,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { releaseAfterUpload } from '../render/release.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
 import { ROOM_FX } from './windowRooms.js';
@@ -527,7 +528,8 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       // (seen from the pavement, looking up under set-back storeys and cornices, the photomesh
       // shows its back faces: drawn, they close what would be holes onto the sky)
       mat.side = THREE.DoubleSide;
-      if (mat.map) mat.map.anisotropy = 8;
+      // (sent now, its copy let go: render/release.js)
+      if (mat.map) { mat.map.anisotropy = 8; releaseAfterUpload(mat.map); if (world.renderer) world.renderer.initTexture(mat.map); }
       meshes.push(m);
     });
   };

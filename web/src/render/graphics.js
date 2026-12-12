@@ -21,6 +21,7 @@ import { Batcher } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
+import { uploadNow } from './release.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
 import { installShadowCull, shadowCullFrame, shadowCull } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
@@ -251,6 +252,7 @@ export class Graphics {
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
     this.chunker = new Chunker(scene);
+    this.chunker.uploader = (geo) => uploadNow(renderer, THREE, geo);
     // (the far city hidden behind the blocks, in the main view)
     installOcclusion(renderer);
     // (and the shadow casters whose shadow cannot fall in view)
