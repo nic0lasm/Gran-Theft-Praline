@@ -229,33 +229,53 @@ function pavilion(world, x, z, w, d) {
 }
 
 // Metro entrance: stair well, glass canopy, red "M" totem (lines A and D).
+// (one set of materials for all of them, the six steps in one mesh: the
+// batcher then draws the entrances' like parts together)
+let METRO_MATS = null;
+function metroMats() {
+  if (METRO_MATS) return METRO_MATS;
+  const totem = new THREE.MeshStandardMaterial({
+    map: makeSignTexture('M', '#d6001c', '#ffffff', 128, 128, 'bold 96px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.4,
+  });
+  totem.emissiveMap = totem.map;
+  METRO_MATS = {
+    iron: MAT.iron(), glass: MAT.glass(), totem, labels: new Map(),
+    hole: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 1 }),
+    step: new THREE.MeshStandardMaterial({ color: 0x55585c }),
+  };
+  return METRO_MATS;
+}
+function metroLabel(name) {
+  const L = metroMats().labels;
+  if (!L.has(name)) L.set(name, new THREE.MeshStandardMaterial({ map: makeSignTexture(name.toUpperCase() + '  A · D', '#1b1b1b', '#ffffff', 512, 96, 'bold 52px system-ui, sans-serif') }));
+  return L.get(name);
+}
+
 export function metroEntrance(world, x, z, rotY, name) {
   const grp = new THREE.Group();
-  const iron = MAT.iron();
+  const MM = metroMats();
+  const iron = MM.iron;
   const geos = [];
   geos.push(placed(new THREE.BoxGeometry(3.4, 1.0, 0.15), 0, 0.5, -2.6), placed(new THREE.BoxGeometry(0.15, 1.0, 5.2), -1.7, 0.5, 0), placed(new THREE.BoxGeometry(0.15, 1.0, 5.2), 1.7, 0.5, 0));
   for (const sx of [-1.6, 1.6]) for (const sz of [-2.5, 0, 2.5]) geos.push(placed(new THREE.BoxGeometry(0.1, 2.6, 0.1), sx, 1.3, sz));
   grp.add(meshOf(geos, iron));
-  const hole = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 1 }));
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 5), MM.hole);
   hole.rotation.x = -Math.PI / 2;
   hole.position.y = 0.02;
   grp.add(hole);
-  for (let k = 0; k < 6; k++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.06, 0.3), new THREE.MeshStandardMaterial({ color: 0x55585c }));
-    st.position.set(0, 0.03, -2 + k * 0.75);
-    grp.add(st);
-  }
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 5.4), MAT.glass());
+  const steps = [];
+  for (let k = 0; k < 6; k++) steps.push(placed(new THREE.BoxGeometry(3.1, 0.06, 0.3), 0, 0.03, -2 + k * 0.75));
+  const st = meshOf(steps, MM.step);
+  st.receiveShadow = false; // (as the six steps were)
+  grp.add(st);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 5.4), MM.glass);
   canopy.position.y = 2.65;
   grp.add(canopy);
-  const totem = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.12), new THREE.MeshStandardMaterial({
-    map: makeSignTexture('M', '#d6001c', '#ffffff', 128, 128, 'bold 96px system-ui, sans-serif'), emissive: 0xffffff, emissiveIntensity: 0.4,
-  }));
-  totem.material.emissiveMap = totem.material.map;
+  const totem = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.12), MM.totem);
   totem.position.set(1.9, 3.1, 2.7);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.7, 6), iron);
   pole.position.set(1.9, 1.35, 2.7);
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), new THREE.MeshStandardMaterial({ map: makeSignTexture(name.toUpperCase() + '  A · D', '#1b1b1b', '#ffffff', 512, 96, 'bold 52px system-ui, sans-serif') }));
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.4), metroLabel(name));
   label.position.set(0, 2.85, 2.72);
   grp.add(totem, pole, label);
   grp.position.set(x, 0, z);
