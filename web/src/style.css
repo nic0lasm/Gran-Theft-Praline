@@ -6,7 +6,21 @@
   .logo { font-family: Georgia, "Times New Roman", serif; font-weight: 900; font-style: italic; letter-spacing: 1px; text-align: center; line-height: .9; text-shadow: 0 4px 0 #000, 0 0 30px rgba(224,85,154,.6); }
   .logo .a { font-size: clamp(36px, 7vw, 84px); color: #fff; display: block; }
   .logo .b { font-size: clamp(48px, 10vw, 120px); color: var(--pink); display: block; }
-  #loading-text { margin-top: 24px; opacity: .8; }
+  /* The loading bar (ui/loadProgress.js). Before the game's code runs, a
+     sliding glint; then the bar's share, with a glint that keeps moving
+     while the page is busy (a compositor animation). */
+  .load-box { margin-top: 34px; width: min(440px, 72vw); font-size: 13px; }
+  .load-track { position: relative; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+  #load-fill { position: absolute; inset: 0; background: var(--pink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .35s ease-out; }
+  .load-track::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation: load-glint 1.6s linear infinite; will-change: transform; }
+  @keyframes load-glint { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .load-line { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; }
+  #loading-text { opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #load-pct { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--pink2); }
+  #load-bytes { margin-top: 4px; font-size: 11px; opacity: .45; font-variant-numeric: tabular-nums; min-height: 14px; }
+  #loading.failed .load-track::after { display: none; }
+  #loading.failed #load-fill { background: #b33; }
+  #loading.failed #loading-text { white-space: normal; opacity: 1; }
   #title { background: linear-gradient(180deg, rgba(10,10,20,.25), rgba(10,10,20,.85)); }
   #title .tag { margin: 14px 0 28px; font-size: 18px; opacity: .9; text-align: center; max-width: 640px; padding: 0 16px; text-shadow: var(--shadow); }
   .btn { background: var(--pink); color: #fff; border: 0; padding: 14px 34px; font-size: 20px; font-weight: 800; border-radius: 4px; cursor: pointer; margin: 6px; min-width: 260px; box-shadow: 0 4px 0 #8a1f55; text-transform: uppercase; letter-spacing: 1px; }
