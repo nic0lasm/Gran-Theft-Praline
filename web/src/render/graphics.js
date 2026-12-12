@@ -23,7 +23,7 @@ import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
 import { uploadNow } from './release.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
-import { installShadowCull, shadowCullFrame, shadowCull } from './shadowCull.js';
+import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
@@ -258,6 +258,7 @@ export class Graphics {
     // (and the shadow casters whose shadow cannot fall in view)
     installShadowCull(renderer);
     this.shadowCull = shadowCull;
+    this.shadowCache = shadowCache;
     this.occlusion = occlusion;
     this.occlusionProbe = occlusionProbe;
     this.lodPending = lodPending;
