@@ -1475,7 +1475,7 @@ export class Player {
       return;
     }
     const ax = input.axis();
-    const aiming = input.aiming() && !WEAPONS[this.weapon].melee;
+    const aiming = input.aiming() && !WEAPONS[this.weapon].melee && !WEAPONS[this.weapon].pour;
     // Right button with fists or a club: the guard, turned to whoever is
     // squaring up close by.
     this.guard = input.aiming() && WEAPONS[this.weapon].melee && !this.busy;
@@ -1680,6 +1680,8 @@ export class Player {
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
     if (this.guard) anim = 'guard';
+    // (the jerrycan tipped, petrol running from the spout)
+    if (w.pour && g.fuel.pouring && !inCover) anim = 'pour';
     // Reloading: the gun comes down, the left hand fetches a magazine.
     const rl = g.weapons.reloadT > 0 && !w.melee && !inCover ? 1 - g.weapons.reloadT / (g.weapons.reloadDur || 1.1) : -1;
     if (rl >= 0) anim = 'reload';

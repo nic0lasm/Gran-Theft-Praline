@@ -12,6 +12,12 @@ const STEP = 0.34; // metres between two drops of the trail
 const RUN = 0.8; // how far the flame jumps from a burning drop
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+const _h = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const POUR_RATE = 5; // per cent of the can a second (20 s of pouring)
+// The petrol on the ground and the thin stream from a jerrycan's spout
+// (made once, warmed in render/warmup.js).
+export const FUEL_MAT = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+export const STREAM_MAT = new THREE.MeshBasicMaterial({ color: 0xc9a65a, transparent: true, opacity: 0.45, depthWrite: false });
 
 export class FuelLeaks {
   constructor(game) {
@@ -20,12 +26,124 @@ export class FuelLeaks {
     this.slot = 0;
     this.mesh = null;
     this.leaking = new Set();
+    this.pouring = false; // the player tipping a jerrycan this frame
+    this.pourLast = null;
+    this.matches = []; // lit matches in the air { x, y, z, vx, vy, vz }
+    this.stream = null;
+    this.smellT = 0; this.glugT = 0;
+  }
+
+  // The player's jerrycan, each frame he holds it: held fire pours a trail
+  // ahead of his feet (a pool where he stands), the right button tosses a
+  // lit match a few metres ahead. Passers-by smell it; a cop who sees it
+  // takes him in.
+  pourTick(dt, want, match) {
+    const g = this.game, pl = g.player, inv = pl.ammo.jerrycan;
+    if (match && !this.matchCd) this.toss();
+    if (this.matchCd) this.matchCd = Math.max(0, this.matchCd - dt);
+    const can = want && inv && inv.clip > 0 && !pl.dead && !pl.swim;
+    if (want && inv && inv.clip <= 0 && !this.emptyTold) { this.emptyTold = true; g.hud.toast('Jerrican vide'); }
+    if (!can) { this.stopPour(); return; }
+    this.pouring = true; this.pourAt = g.time;
+    inv.clip = Math.max(0, inv.clip - dt * POUR_RATE);
+    if (inv.clip <= 0) this.emptyTold = false;
+    // (where the stream lands: half a metre ahead of him)
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    const x = pl.x + fx * 0.62, z = pl.z + fz * 0.62;
+    const L = this.pourLast;
+    if (!L || L.burnt || L.burn > 0) this.pourLast = this.put(x, z, rand.range(0.2, 0.26), null);
+    else {
+      const d = dist(L.x, L.z, x, z);
+      if (d >= STEP) this.pourLast = this.put(x, z, rand.range(0.18, 0.25), null);
+      else if (d < 0.3 && L.r < 0.95) { L.r = Math.min(0.95, L.r + dt * 0.12); this.place(L); }
+    }
+    // (someone he pours it on: soaked, they run)
+    for (const q of g.peds.list) {
+      if (q.dead || q.inVehicle || q.removed || Math.abs(q.x - x) > 0.7 || Math.abs(q.z - z) > 0.7) continue;
+      if (!(q.soaked > g.time)) {
+        q.soaked = g.time + 40;
+        if (!q.persistent && !q.brain && !q.managed && !q.cop) { q.releaseActivity(); q.state = 'flee'; q.threat = { x: pl.x, z: pl.z }; q.timer = rand.range(6, 10); }
+        if (g.speech) g.speech.say(q, 'jerrySoaked', { force: true });
+        g.police.crime(1, pl.x, pl.z, 'assault');
+      }
+    }
+    // The stream from the spout to the ground.
+    this.showStream(x, z);
+    if ((this.glugT -= dt) <= 0) { this.glugT = rand.range(0.18, 0.3); g.audio.noiseBurst(0.16, rand.range(380, 520), 0.05, 2.5); }
+    if ((this.smellT -= dt) <= 0) { this.smellT = 0.8; this.smell(pl); }
+  }
+
+  stopPour() {
+    this.pouring = false;
+    if (this.stream && this.stream.visible) this.stream.visible = false;
+  }
+
+  showStream(x, z) {
+    const g = this.game, pl = g.player;
+    if (!this.stream) {
+      this.stream = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 1, 5, 1, true), STREAM_MAT);
+      this.stream.frustumCulled = false; this.stream.userData.noBatch = true; this.stream.userData.noChunk = true;
+      g.scene.add(this.stream);
+    }
+    // (the spout: the front top corner of the can in his hand)
+    const gun = pl.h.gun;
+    gun.updateWorldMatrix(true, false);
+    _h.set(0, -0.04, 0.15).applyMatrix4(gun.matrixWorld);
+    const top = _h.y, bot = (pl.y || 0) + 0.01;
+    const len = Math.max(0.05, top - bot);
+    const s = this.stream;
+    s.position.set((_h.x + x) * 0.5, (top + bot) * 0.5, (_h.z + z) * 0.5);
+    _p.set(x - _h.x, bot - top, z - _h.z).normalize();
+    s.quaternion.setFromUnitVectors(_up, _p.negate());
+    s.scale.set(1, Math.hypot(x - _h.x, len, z - _h.z), 1);
+    s.visible = true;
+  }
+
+  // Passers-by within 7 m smell the petrol; a cop who sees him at it
+  // wants to know why.
+  smell(pl) {
+    const g = this.game;
+    for (const q of g.peds.list) {
+      if (q.dead || q.inVehicle || q.removed || q.rag || q.fly || q.smelt) continue;
+      const d = Math.abs(q.x - pl.x) + Math.abs(q.z - pl.z);
+      if (d > 9) continue;
+      q.smelt = true;
+      if (q.cop) { if (g.grid.lineOfSight(q.x, q.z, pl.x, pl.z)) g.police.crime(2, pl.x, pl.z, 'arson'); continue; }
+      if (q.persistent || q.brain || q.managed) continue;
+      if (g.speech) g.speech.say(q, 'jerrySmell', { cd: 4 });
+      if (rand() < 0.5) { q.releaseActivity(); q.state = 'flee'; q.threat = { x: pl.x, z: pl.z }; q.timer = rand.range(4, 7); }
+      return;
+    }
+  }
+
+  // A lit match tossed underarm ahead of him: wherever it lands on petrol,
+  // the petrol goes up.
+  toss() {
+    const g = this.game, pl = g.player;
+    this.matchCd = 0.9;
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    this.matches.push({ x: pl.x + fx * 0.4, y: (pl.y || 0) + 1.2, z: pl.z + fz * 0.4, vx: fx * 5.2, vy: 2.8, vz: fz * 5.2, t: 0 });
+    pl.gest = 'boule'; pl.gestT = 0.5;
+    g.audio.noiseBurst(0.12, 2400, 0.08, 1.5, 'highpass');
+    if (g.hud && !this.matchTold) { this.matchTold = true; g.hud.toast('Une allumette : l’essence au sol s’enflamme (reculez d’abord)'); }
+  }
+
+  tickMatches(dt) {
+    const g = this.game;
+    for (let i = this.matches.length - 1; i >= 0; i--) {
+      const m = this.matches[i];
+      m.t += dt; m.vy -= 9.8 * dt;
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      if ((m.fx = (m.fx || 0) - dt) <= 0) { m.fx = 0.05; g.effects.sparks(_p.set(m.x, m.y, m.z), 0xffb040, 1); }
+      if (m.y > 0.02 && m.t < 3) continue;
+      this.matches.splice(i, 1);
+      if (!this.igniteAt(m.x, m.z, 0.45, 'player')) g.effects.sparks(_p.set(m.x, 0.05, m.z), 0xffa030, 3);
+    }
   }
 
   init() {
     const geo = new THREE.CircleGeometry(0.5, 14);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-    const m = new THREE.InstancedMesh(geo, mat, CAP);
+    const m = new THREE.InstancedMesh(geo, FUEL_MAT, CAP);
     m.count = 0; m.frustumCulled = false; m.receiveShadow = true;
     m.userData.noBatch = true; m.userData.noChunk = true;
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
@@ -100,6 +218,8 @@ export class FuelLeaks {
 
   update(dt) {
     const g = this.game;
+    if (this.matches.length) this.tickMatches(dt);
+    if (this.pouring && g.time - this.pourAt > 0.12) this.stopPour();
     if (!this.leaking.size && !this.pts.length) return;
     // Leaking cars: a drop every STEP metres, a growing pool when stopped.
     for (const v of this.leaking) {
@@ -139,11 +259,13 @@ export class FuelLeaks {
         if (v.contains(p.x, p.z, 0.6 + p.r)) { v.burnTimer = rand.range(2, 3.5); if (p.from === 'player') v.lastHitBy = 'player'; }
       }
       for (const q of g.peds.list) {
-        if (q.dead || q.inVehicle || q.removed || near(q.x - p.x) > p.r + 0.3 || near(q.z - p.z) > p.r + 0.3) continue;
+        // (someone soaked in petrol goes up from further off)
+        const rq = p.r + (q.soaked > g.time ? 1.1 : 0.3);
+        if (q.dead || q.inVehicle || q.removed || near(q.x - p.x) > rq || near(q.z - p.z) > rq) continue;
         if (!q.burnT) q.burnFrom = p.from;
         q.burnT = Math.max(q.burnT || 0, 3);
       }
-      if (!pl.vehicle && near(pl.x - p.x) < p.r + 0.25 && near(pl.z - p.z) < p.r + 0.25) pl.burnT = Math.max(pl.burnT || 0, 1.2);
+      if (!pl.vehicle && near(pl.x - p.x) < p.r + 0.25 && near(pl.z - p.z) < p.r + 0.25 && dist(pl.x, pl.z, p.x, p.z) < p.r + 0.25) pl.burnT = Math.max(pl.burnT || 0, 1.2);
     }
     // Fires and blazes nearby light the fuel.
     if (g.combat && g.combat.fires.length) for (const f of g.combat.fires) this.igniteAt(f.x, f.z, f.r * 0.8, f.from);
@@ -161,6 +283,7 @@ export class FuelLeaks {
 
   reset() {
     this.pts = []; this.leaking.clear(); this.slot = 0;
+    this.matches = []; this.pourLast = null; this.stopPour();
     if (this.mesh) this.mesh.count = 0;
   }
 }

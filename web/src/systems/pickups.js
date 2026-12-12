@@ -330,6 +330,9 @@ export class PickupSystem {
       for (const w of [WEAPONS.grenade, WEAPONS.molotov]) {
         items.push({ label: `${w.name} (× ${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => pl.giveWeapon(w.id, w.ammoPack)) });
       }
+      // (a jerrycan of petrol, or a full one for the one he has)
+      const jc = WEAPONS.jerrycan;
+      items.push({ label: pl.hasWeapon('jerrycan') ? `${jc.name} : le remplir` : `${jc.name} (10 L)`, price: jc.ammoPrice, action: buy(jc.ammoPrice, () => { if (pl.hasWeapon('jerrycan')) pl.ammo.jerrycan.clip = 100; else pl.giveWeapon('jerrycan', 100); }) });
       items.push({ label: 'Gilet pare-balles', price: 350, action: buy(350, () => { pl.armor = 100; }) });
       hud.shop("L'Arsenal du Rhône", 'Armes de marques fictives, paiement comptant, aucune question.', items);
     } else if (id === 'boulangerie') {

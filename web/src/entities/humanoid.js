@@ -837,6 +837,13 @@ export class Humanoid {
       ar = -0.2 - 0.85 * k; arz = -0.05 - 1.1 * k; er = -1.35 - 1.15 * k;
       this.head.rotation.x = -0.15 * k;
     }
+    else if (state === 'pour') {
+      // Petrol from a jerrycan: the arm out and down, the can tipped forward
+      // (the gun mesh turned in the hand), the left hand steadying its base.
+      ar = -0.55; arz = -0.1; er = -0.15;
+      al = -0.5; alz = 0.45; el = -0.55;
+      this.torso.rotation.x = 0.16; this.head.rotation.x = 0.32;
+    }
     else if (state === 'smoke') {
       // A cigarette: the hand up to the lips now and then (smokeK 0..1), the
       // other arm folded under the elbow.
@@ -1306,6 +1313,11 @@ export class Humanoid {
       if (this.holdSide < 0) { al += (-0.12 + sw - al) * k; alz += (-0.2 - alz) * k; el += (-0.22 - el) * k; }
       else { ar += (-0.12 - sw - ar) * k; arz += (0.2 - arz) * k; er += (-0.22 - er) * k; }
     }
+    // Pushing a pram: both hands forward on the bar, a slight lean.
+    if (this.pushPram && state !== 'dead' && state !== 'hands' && state !== 'measure' && state !== 'jump') {
+      al = ar = -0.55; el = er = -0.5; alz = 0.06; arz = -0.06;
+      this.torso.rotation.x = run ? 0.18 : 0.07;
+    }
     const fk = this.hitAmount();
     if (fk > 0.001) {
       // The simple body takes the flinch on the torso and head.
@@ -1315,6 +1327,9 @@ export class Humanoid {
     this.armL.rotation.x = al; this.armR.rotation.x = ar;
     this.armL.rotation.z = alz; this.armR.rotation.z = arz;
     this.elbowL.rotation.x = el; this.elbowR.rotation.x = er;
+    // (a jerrycan tips forward in the hand to pour)
+    const tilt = state === 'pour' ? 1.75 : 0;
+    if (this.gun.rotation.x !== tilt) this.gun.rotation.x = tilt;
     const cigOn = state === 'smoke';
     if (cigOn && !this.cigMesh) {
       this.cigMesh = cigMesh();
@@ -1568,6 +1583,19 @@ export function gunGeo(kind) {
       part(B.sphereLo, 0x4a5a2a, 0, -0.06, 0.03, 0.045, 0.055, 0.045),
       part(B.box, 0x8a8a8a, 0, -0.01, 0.06, 0.012, 0.05, 0.012),
       part(B.cyl, 0xb0b0b0, 0.025, -0.0, 0.055, 0.012, 0.004, 0.012, 0, 0, Math.PI / 2),
+    ]);
+  } else if (kind === 'jerrycan') {
+    // A red 10 L petrol can held by its top handle (body hanging below the
+    // hand, spout at the front top corner, stamped X on the sides).
+    GUN_GEOS[kind] = mergeParts([
+      part(B.box, 0x9e1b12, 0, -0.2, 0.0, 0.11, 0.33, 0.25),
+      part(B.box, 0x8a170f, 0, -0.2, 0.0, 0.118, 0.012, 0.23, 0.95, 0, 0),
+      part(B.box, 0x8a170f, 0, -0.2, 0.0, 0.118, 0.012, 0.23, -0.95, 0, 0),
+      part(B.box, 0x7c140d, 0, -0.012, -0.02, 0.03, 0.022, 0.16),
+      part(B.box, 0x7c140d, 0, -0.03, -0.09, 0.03, 0.04, 0.02),
+      part(B.box, 0x7c140d, 0, -0.03, 0.05, 0.03, 0.04, 0.02),
+      part(B.cyl, 0x6d120c, 0, -0.04, 0.12, 0.022, 0.06, 0.022, 0.7, 0, 0),
+      part(B.cyl, 0x1a1a1a, 0, -0.02, 0.14, 0.024, 0.02, 0.024, 0.7, 0, 0),
     ]);
   } else if (kind === 'molotov') {
     GUN_GEOS[kind] = mergeParts([
