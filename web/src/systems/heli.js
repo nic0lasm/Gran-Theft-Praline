@@ -48,6 +48,8 @@ export class Heli {
     const m = buildHeli({ paint: 0xf1f1ec, stripe: 0x1f6fb8, name: 'LYON VU DU CIEL', nameColor: '#1f6fb8' });
     this.m = m; this.mesh = m.root; this.chassis = m.body;
     m.beam.visible = false;
+    // (only the big parts cast a shadow: the small ones cost draws for nothing)
+    m.body.traverse((o) => { if (o.isMesh && o.geometry && (o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)).radius < 0.9) o.castShadow = false; });
     // The right-hand seat (the pilot's on these machines), then the left.
     this.seats = [{ x: -0.36, y: -0.2, z: 0.95 }, { x: 0.36, y: -0.2, z: 0.95 }];
     this.sync();
@@ -328,6 +330,9 @@ export class Helis {
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const h = this.list[i];
+      // (out of sight beyond 220 m, unless it is the one he flies)
+      const far = h.driver !== 'player' && Math.abs(h.x - pl.x) + Math.abs(h.z - pl.z) > 300 && dist(h.x, h.z, pl.x, pl.z) > 220;
+      if (h.mesh.visible === far) h.mesh.visible = !far;
       if (h.driver !== 'player') {
         // Nobody at the controls: it winds down and settles (or falls).
         if (h.rotorK > 0 || !h.landed || h.dead) this.fly(h, dt, { pitch: 0, yaw: 0, coll: h.landed ? 0 : -1 });
