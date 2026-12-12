@@ -31,12 +31,16 @@ export const WEAPONS = {
   sniper: { id: 'sniper', name: 'Fusil de précision « Crayon »', dmg: 120, rate: 1.15, clip: 5, spread: 0.0008, range: 240, sound: 'sniper', scope: true, price: 4800, ammoPrice: 150, ammoPack: 15, gun: 'sniper' },
   grenade: { id: 'grenade', name: 'Grenade « Marron chaud »', throw: 'grenade', rate: 0.9, clip: 1, ammoPrice: 300, ammoPack: 5, gun: 'grenade' },
   molotov: { id: 'molotov', name: 'Cocktail « Beaujolais »', throw: 'molotov', rate: 0.9, clip: 1, ammoPrice: 200, ammoPack: 5, gun: 'molotov' },
+  // A can of petrol: held down, it pours a trail on the ground (systems/
+  // fuel.js); the right button tosses a lit match. Its ammo is how full it
+  // is, in per cent.
+  jerrycan: { id: 'jerrycan', name: 'Jerrican d’essence', pour: true, rate: 0, clip: 100, ammoPrice: 60, ammoPack: 100, gun: 'jerrycan' },
 };
 WEAPONS.smg.gun = 'smg';
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'jerrycan'];
 export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
-export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw);
+export const GUNS = WEAPON_ORDER.filter((id) => !WEAPONS[id].melee && !WEAPONS[id].throw && !WEAPONS[id].pour);
 
 
 // Which part of a person a round struck: 'legs' under the hips, 'arm' when
@@ -373,6 +377,7 @@ export class WeaponSystem {
     }
     const w = WEAPONS[pl.weapon];
     const wantFire = w.auto ? input.firing() : (input.clicked & 1) !== 0;
+    if (w.pour) { g.fuel.pourTick(dt, input.firing() && !pl.vehicle && !g.interior, (input.clicked & 4) !== 0 && !pl.vehicle && !g.interior); return; }
     if (w.throw) {
       if (input.aiming() && !pl.vehicle) g.combat.showArc();
       if (w.throw === 'grenade') {

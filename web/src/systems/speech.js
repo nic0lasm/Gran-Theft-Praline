@@ -97,6 +97,8 @@ export const LINES = {
   petanqueCarreau: ['Carreau ! Carreau !', 'Oh le carreau ! Au fer !', 'Quel tir ! Carreau sur place !', 'Ça, c’est du tir !'],
   petanqueJackOut: ['Le bouchon est mort ! On rejoue la mène.', 'Plus de bouchon… on recommence.', 'Il est parti, le bouchon !'],
   skateBail: ['Aïe… ça pique.', 'Oh la gamelle !', 'Raté… je la retente.', 'Ma cheville…', 'Bon. On recommence.'],
+  jerrySmell: ['Ça sent l’essence, là !', 'Mais il fait quoi avec son bidon ?', 'Oh, ça pue l’essence !', 'Attention, il verse de l’essence !'],
+  jerrySoaked: ['Vous êtes malade ! De l’essence !', 'Arrêtez ! J’en ai partout !', 'Au secours, il m’arrose d’essence !'],
   skateLaugh: ['Ha ! La boîte !', 'Oh, la gamelle !', 'Ça va, champion ?', 'Belle chute !'],
   skateHit: ['Aïe ! Regarde devant toi !', 'Hé ! Le skate, c’est pas sur les gens !', 'Mais t’es malade !'],
   coupleNo: ['Non ! Non, non, non !', 'Mon amour ! Réponds-moi !', 'Oh mon Dieu, non ! Pas toi !', 'Non… Non, pas ça !'],
