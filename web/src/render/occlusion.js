@@ -22,7 +22,7 @@ import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
 
 const CELL = 2; // occluder cells, metres
-const RAYS = 2048; // rays round the camera (0.18° apart)
+const RAYS = 1024; // rays round the camera (0.35° apart)
 const NEAR = 24; // nothing nearer is left out
 const MARGIN = 0.5; // m: the horizon must clear an object's top by this
 const SHRINK = 0.9; // of the height of a block above its ground (the photographed roofs differ from the plan's a little)
@@ -30,12 +30,15 @@ const SHRINK = 0.9; // of the height of a block above its ground (the photograph
 export const occlusion = { on: true, camera: null, tested: 0, hidden: 0 };
 
 let H = null, X0 = 0, Z0 = 0, W = 0, D = 0; // occluder tops (world heights, relief included)
+// Steps along a ray: every cell near, then further apart (a cell skipped
+// only lowers the horizon). Past the last one the horizon stays as it is
+// there: the blocks further out hide nothing more.
 const STEPS = (() => {
   const s = [];
-  for (let d = 3; d < 1600; d += Math.max(2, d * 0.015)) s.push(d);
+  for (let d = 3; d < 500; d += Math.max(2, d * 0.03)) s.push(d);
   return new Float32Array(s);
 })();
-const K = STEPS.length;
+const K = STEPS.length, INV = STEPS.map((d) => 1 / d);
 const COS = new Float32Array(RAYS + 1), SIN = new Float32Array(RAYS + 1);
 for (let i = 0; i <= RAYS; i++) { const a = (i / RAYS) * Math.PI * 2; COS[i] = Math.cos(a); SIN[i] = Math.sin(a); }
 const HOR = new Float32Array(RAYS * K); // per ray, the steepest rise up to each step
@@ -95,13 +98,13 @@ export function setOccluders(tris) {
 function ray(e) {
   if (stamp[e] === frame) return e * K;
   stamp[e] = frame;
-  const dx = COS[e], dz = SIN[e], o = e * K;
+  occlusion.rays++;
+  const dx = COS[e] / CELL, dz = SIN[e] / CELL, o = e * K, gx = (cx - X0) / CELL, gz = (cz - Z0) / CELL;
   let m = -Infinity;
   for (let k = 0; k < K; k++) {
-    const s = STEPS[k];
-    const i = Math.floor((cx + dx * s - X0) / CELL), j = Math.floor((cz + dz * s - Z0) / CELL);
-    if (i >= 0 && j >= 0 && i < W && j < D) {
-      const v = (H[j * W + i] - cy) / s;
+    const s = STEPS[k], fx = gx + dx * s, fz = gz + dz * s;
+    if (fx >= 0 && fz >= 0 && fx < W && fz < D) {
+      const v = (H[(fz | 0) * W + (fx | 0)] - cy) * INV[k];
       if (v > m) m = v;
     }
     HOR[o + k] = m;
@@ -113,7 +116,7 @@ function ray(e) {
 export function occlusionFrame(camera) {
   frame++;
   occlusion.camera = camera;
-  occlusion.tested = occlusion.hidden = 0;
+  occlusion.tested = occlusion.hidden = occlusion.rays = 0;
   live = false;
   if (!occlusion.on || !H) return;
   cx = camera.matrixWorld.elements[12]; cy = camera.matrixWorld.elements[13]; cz = camera.matrixWorld.elements[14];
@@ -139,6 +142,7 @@ export function occluded(x0, z0, x1, z1, top) {
   // The last step clear of the box (and of the cell it falls in).
   const lim = dmin - CELL * 1.5;
   let k = -1, lo = 0, hi = K - 1;
+  if (lim > STEPS[K - 1]) k = K - 1, lo = K;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (STEPS[m] < lim) { k = m; lo = m + 1; } else hi = m - 1; }
   if (k < 0) return false;
   // The rays across the box: from the angles of its corners.
