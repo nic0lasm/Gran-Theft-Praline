@@ -9,16 +9,25 @@ import { makeRng, dist, rand, formatMoney } from '../util.js';
 
 const PRALINE_COUNT = 20;
 
+// (one material and one pair of shapes for every praline: twenty bags each
+// with its own material were twenty batches, twenty draws a pass)
+const PRALINE_MATS = new Map();
+let pralineGeos = null;
 function pralineMesh(gold = false) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({
-    color: gold ? 0xffd34d : 0xe0559a, roughness: gold ? 0.25 : 0.6, metalness: gold ? 0.8 : 0,
-    emissive: gold ? 0x8a6a10 : 0x6a1040, emissiveIntensity: 0.6, flatShading: true,
-  });
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), mat);
+  let mat = PRALINE_MATS.get(gold);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: gold ? 0xffd34d : 0xe0559a, roughness: gold ? 0.25 : 0.6, metalness: gold ? 0.8 : 0,
+      emissive: gold ? 0x8a6a10 : 0x6a1040, emissiveIntensity: 0.6, flatShading: true,
+    });
+    PRALINE_MATS.set(gold, mat);
+  }
+  if (!pralineGeos) pralineGeos = { core: new THREE.IcosahedronGeometry(0.28, 1), bob: new THREE.IcosahedronGeometry(0.08, 0) };
+  const core = new THREE.Mesh(pralineGeos.core, mat);
   g.add(core);
   for (let i = 0; i < 10; i++) {
-    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.08, 0), mat);
+    const b = new THREE.Mesh(pralineGeos.bob, mat);
     const a = i * 2.4, e = (i / 10) * Math.PI - Math.PI / 2;
     b.position.set(Math.cos(a) * Math.cos(e) * 0.28, Math.sin(e) * 0.28, Math.sin(a) * Math.cos(e) * 0.28);
     g.add(b);
