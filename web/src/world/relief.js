@@ -42,6 +42,30 @@ const H = (() => {
 // relief rises fully (h = g - y0 - w / 2, web_relief.py).
 export const RELIEF = { x0: X0, z0: Z0, step: STEP, nx: NX, nz: NZ, max: data.max, y0: data.y0, lift: data.y0 + data.w / 2 };
 
+// The highest relief in coarse cells (C × C samples), for quick tests.
+const C = 16, CX = Math.ceil(NX / C), CZ = Math.ceil(NZ / C);
+const CMAX = (() => {
+  const m = new Float32Array(CX * CZ);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    const k = ((j / C) | 0) * CX + ((i / C) | 0);
+    if (H[j * NX + i] > m[k]) m[k] = H[j * NX + i];
+  }
+  return m;
+})();
+// The highest relief over a box of the ground (cells touching it, one more
+// sample round for the bilinear reading; the whole grid's when large).
+function coarseMax(x0, z0, x1, z1) {
+  const s = STEP * C;
+  let i0 = Math.floor((x0 - X0 - STEP) / s), i1 = Math.floor((x1 - X0 + STEP) / s);
+  let j0 = Math.floor((z0 - Z0 - STEP) / s), j1 = Math.floor((z1 - Z0 + STEP) / s);
+  if (i1 < 0 || j1 < 0 || i0 >= CX || j0 >= CZ) return 0;
+  i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(CX - 1, i1); j1 = Math.min(CZ - 1, j1);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 64) return data.max;
+  let m = 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (CMAX[j * CX + i] > m) m = CMAX[j * CX + i];
+  return m;
+}
+
 // The relief under a point of the game frame, metres (0 off the grid).
 export function reliefAt(x, z) {
   const gx = (x - X0) / STEP, gz = (z - Z0) / STEP;
@@ -62,6 +86,10 @@ const tex = new THREE.DataTexture(H, NX, NZ, THREE.RedFormat, THREE.FloatType);
 tex.minFilter = tex.magFilter = THREE.NearestFilter;
 tex.generateMipmaps = false;
 tex.needsUpdate = true;
+// (every built-in material clones its uniforms, and a texture's clone marks
+// the source changed: the 4 MB map went to the GPU again for each new
+// material. Read-only here: the clones are the texture itself)
+tex.clone = function () { return this; };
 
 // Shared by the custom shaders that bend themselves.
 export const reliefUniforms = {
@@ -109,8 +137,7 @@ function patch() {
 	#ifndef NO_BEND
 	worldPosition.y += reliefY(worldPosition.xz);
 	#endif`);
-  // Every built-in material gets the texture (a clone per material shares
-  // the one upload: same source).
+  // Every built-in material gets the texture (the same one: see tex.clone).
   for (const lib of Object.values(THREE.ShaderLib)) {
     if (!lib.uniforms) continue;
     lib.uniforms.reliefMap = { value: tex };
@@ -123,6 +150,11 @@ function patch() {
   F.intersectsSphere = function (sphere) {
     if (orig.call(this, sphere)) return true;
     const c = sphere.center, r = sphere.radius;
+    // (most culled things stand where the relief is nil, or lie far out of
+    // view whatever it lifts them by: the highest relief round them first)
+    const top = coarseMax(c.x - r, c.z - r, c.x + r, c.z + r);
+    if (top < 0.05) return false;
+    for (const pl of this.planes) if (pl.distanceToPoint(c) + (pl.normal.y + 1) * top * 0.5 + r + 1 < 0) return false;
     const h = Math.max(reliefAt(c.x, c.z), reliefAt(c.x + r, c.z), reliefAt(c.x - r, c.z), reliefAt(c.x, c.z + r), reliefAt(c.x, c.z - r));
     if (h < 0.05) return false;
     s2.center.set(c.x, c.y + h * 0.5, c.z);

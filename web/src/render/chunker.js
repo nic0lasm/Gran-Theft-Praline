@@ -67,10 +67,9 @@ function glows(mat) {
 // CULL_LONE m; not what hangs on a skeleton (a passer-by's bag), nor what
 // glows.
 const CULL_LONE = 150;
-const tagged = new WeakSet();
 function tagSmall(o) {
-  if (tagged.has(o)) return;
-  tagged.add(o);
+  if (o._chTag) return;
+  o._chTag = true;
   if (!chunkCull.on || !o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || o.userData.chunk || o.userData.cullAt !== undefined || o.userData.noCull || o.frustumCulled === false) return;
   for (let q = o.parent; q; q = q.parent) if (q.isBone || q.isSkinnedMesh) return;
   const g = o.geometry;
@@ -339,6 +338,8 @@ export class Chunker {
     this.entries = new Map(); // source -> entry
     this.lod = chunkLod; // (tests and benches switch the far LOD off)
     this.frame = 0;
+    this.scanAt = 0;
+    this.visit = (o) => this.visitOne(o);
     this.onDispose = (ev) => {
       for (const [o, e] of this.entries) if (e.geo === ev.target) { e.frozen = false; this.drop(o, e, false); }
     };
@@ -430,18 +431,36 @@ export class Chunker {
     if (keepOut) o.userData.noChunk = true;
   }
 
-  scan() {
-    this.scene.traverse((o) => {
-      if (!this.entries.has(o) && eligible(o)) this.track(o);
-      else if (o.isMesh) tagSmall(o);
-    });
+  // (a mesh found not eligible is looked at again only once its geometry,
+  // instances or layers change: the scan walks some 35,000 objects every
+  // second and a half, 14 ms at once when each was weighed again)
+  scan() { this.scene.traverse(this.visit); }
+
+  // A slice of the scene each frame (its top-level children in turn: all
+  // of them every SCAN_EVERY frames), instead of the whole at once.
+  scanSome() {
+    const ch = this.scene.children;
+    const per = Math.ceil(ch.length / SCAN_EVERY);
+    for (let k = 0; k < per && ch.length; k++) {
+      if (this.scanAt >= ch.length) this.scanAt = 0;
+      ch[this.scanAt++].traverse(this.visit);
+    }
+  }
+
+  visitOne(o) {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    const key = (g && g.attributes.position ? g.attributes.position.version : -1) + (o.isInstancedMesh ? o.instanceMatrix.version * 7 + o.count * 131 : 0) + o.layers.mask * 3 + (o.userData.noChunk ? 1e9 : 0);
+    if (o._chGeo === g && o._chKey === key) return;
+    if (!this.entries.has(o) && eligible(o)) this.track(o);
+    else { tagSmall(o); o._chGeo = g; o._chKey = key; }
   }
 
   // Once per frame, after the scene's matrices were updated.
   sync(camera) {
     if (!this.enabled) return;
     if (camera) _cam.setFromMatrixPosition(camera.matrixWorld);
-    if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    if (this.frame++ === 0) this.scan(); else this.scanSome();
     const now = this.frame;
     for (const [o, e] of this.entries) {
       if (o.geometry !== e.geo) { e.frozen = false; this.drop(o, e, false); continue; }
