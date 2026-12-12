@@ -51,6 +51,7 @@ import { buildJacobins, BASIN_R } from './jacobins.js';
 import { buildSliceMonuments } from './sliceMonuments.js';
 import { bendFlatMeshes } from './relief.js';
 import { buildSteps } from './steps.js';
+import { setOccluders } from '../render/occlusion.js';
 
 export const WORLD = ZONE;
 // The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
@@ -432,6 +433,8 @@ export class World {
     // Footprint triangles by building (x0, z0, x1, z1, x2, z2): for the
     // photomesh bake of the slice (tools/landmarks/dump-slice.cjs).
     this.buildingTops = new Map();
+    // Their roofs' lowest edges, for the occlusion of the far city (occlusion.js).
+    const occ = [];
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -525,6 +528,7 @@ export class World {
       for (const t of tris) {
         if (t.n.y > 0.35) {
           g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
+          occ.push([t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, pans ? cap : Math.min(t.tri[0].y, t.tri[1].y, t.tri[2].y)]);
           add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked ? infoRoof : false);
           continue;
         }
@@ -546,6 +550,7 @@ export class World {
       }
       this.buildingHeights.push(maxY);
     }
+    setOccluders(occ);
   }
 
   // Dormers and chimney stacks on the real roofs (roofs.js), once the grid

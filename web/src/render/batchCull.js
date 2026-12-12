@@ -14,10 +14,13 @@
 
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
+import { occlusionLive, occluded } from './occlusion.js';
+import { reliefAt } from '../world/relief.js';
 
 const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _temp = new THREE.Vector3();
 const _range = { start: 0, count: 0 };
+const _identity = new THREE.Matrix4();
 
 // The visible instances of a draw, in typed arrays (sorting objects with
 // Array.sort made garbage on every draw: half a megabyte a frame, and the
@@ -52,13 +55,15 @@ function sortByZ(n, far) {
 
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
-  let n = 0, spheres = new Float64Array(0), valid = new Uint8Array(0);
+  // (tops: the sphere's top in the world, the relief under it added, for
+  // the occlusion of the main view, occlusion.js)
+  let n = 0, spheres = new Float64Array(0), valid = new Uint8Array(0), tops = new Float64Array(0);
   const fit = (count) => {
     if (count <= n) return;
     count = Math.max(count, n * 2, 64); // (by doubling: one instance at a time was quadratic)
-    const s = new Float64Array(count * 4), v = new Uint8Array(count);
-    s.set(spheres); v.set(valid);
-    spheres = s; valid = v; n = count;
+    const s = new Float64Array(count * 4), v = new Uint8Array(count), t = new Float64Array(count);
+    s.set(spheres); v.set(valid); t.set(tops);
+    spheres = s; valid = v; tops = t; n = count;
   };
   const forget = (id) => { if (id < n) valid[id] = 0; };
   const forgetGeometry = (gid) => {
@@ -82,7 +87,9 @@ export function fastCulling(mesh) {
     if (!valid[i]) {
       mesh.getMatrixAt(i, _matrix);
       mesh.getBoundingSphereAt(geometryId, _sphere).applyMatrix4(_matrix);
-      spheres[o] = _sphere.center.x; spheres[o + 1] = _sphere.center.y; spheres[o + 2] = _sphere.center.z; spheres[o + 3] = _sphere.radius;
+      const c = _sphere.center, r = _sphere.radius;
+      spheres[o] = c.x; spheres[o + 1] = c.y; spheres[o + 2] = c.z; spheres[o + 3] = r;
+      tops[i] = c.y + r + 0.5 + Math.max(reliefAt(c.x, c.z), reliefAt(c.x + r, c.z), reliefAt(c.x - r, c.z), reliefAt(c.x, c.z + r), reliefAt(c.x, c.z - r));
       valid[i] = 1;
     }
     return o;
@@ -110,6 +117,9 @@ export function fastCulling(mesh) {
       _frustum.setFromProjectionMatrix(_matrix, camera.coordinateSystem, camera.reversedDepth);
     }
     let multiDrawCount = 0;
+    // (behind the blocks, in the main view: the batch stands in the world's frame)
+    const occ = occlusionLive(camera) && this.matrixWorld.equals(_identity);
+    const hidden = (i, o) => occ && occluded(spheres[o] - spheres[o + 3], spheres[o + 2] - spheres[o + 3], spheres[o] + spheres[o + 3], spheres[o + 2] + spheres[o + 3], tops[i]);
     if (this.sortObjects) {
       _matrix.copy(this.matrixWorld).invert();
       _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
@@ -122,6 +132,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !inside(o)) continue;
+        if (hidden(i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
         zs[used] = _temp.sub(_cameraPosition).dot(_forward);
@@ -144,6 +155,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !inside(o)) continue;
+        if (hidden(i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
         multiDrawStarts[multiDrawCount] = _range.start * bytesPerElement;
