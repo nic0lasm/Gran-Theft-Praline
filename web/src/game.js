@@ -28,6 +28,7 @@ import { CrimeScenes } from './systems/crimeScene.js';
 import { Couples } from './systems/couples.js';
 import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
+import { Viral } from './systems/viral.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
@@ -206,6 +207,7 @@ export class Game {
     this.couples = new Couples(this);
     this.prams = new Prams(this);
     this.suitcases = new Suitcases(this);
+    this.viral = new Viral(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
@@ -490,6 +492,7 @@ export class Game {
         this.couples.reset();
         this.prams.reset();
         this.suitcases.reset();
+        this.viral.reset();
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
@@ -765,6 +768,8 @@ export class Game {
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
+    // (a passer-by filming him: the still of the clip)
+    if (this.viral && this.viral.snapWant) this.viral.capture(this.renderer.domElement);
     input.endFrame();
     this.cpuT = (performance.now() - now) / 1000;
   }
@@ -861,6 +866,7 @@ export class Game {
     this.world.backdrop.update(st.night);
     this.hud.update(dt);
     this.phone.update(dt);
+    this.viral.update(dt);
     if (!this.interior) this.restVehicles();
     void MISSIONS;
   }

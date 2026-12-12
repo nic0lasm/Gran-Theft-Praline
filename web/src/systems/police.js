@@ -216,6 +216,8 @@ export class PoliceSystem {
     } else if (kind !== 'shot') {
       g.peds.witness(target, x, z, brawl, hush ? 18 : 40);
     }
+    // (a passer-by in sight films it)
+    if (!hush && g.viral) g.viral.crime(kind, x, z);
   }
 
   // A witness got through to the police.
@@ -289,7 +291,13 @@ export class PoliceSystem {
     // Cops climb back in and drive on.
     v.crew = this.cops.filter((c) => c.unit === v && !c.dead && dist(c.x, c.z, v.x, v.z) < 4);
     for (const c of v.crew) { c.inVehicle = v; this.cops.splice(this.cops.indexOf(c), 1); }
-    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; if (v.doors) v.closeDoors(); }
+    if (v.crew.length && !v.dead) {
+      v.driver = v.crew[0];
+      // (a crime-scene car handed over to the chase has no driver AI left)
+      if (v.ai) v.ai.mode = 'follow'; else v.ai = new Driver(v, { mode: 'follow', cruise: 18 });
+      v.dismounted = false;
+      if (v.doors) v.closeDoors();
+    }
   }
 
   // Cop on foot.

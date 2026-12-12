@@ -2096,6 +2096,8 @@ export class PedSystem {
       if (took === 0 && g.speech) g.speech.say(p, ring ? 'fightCheer' : 'film', { cd: 5, gap: 0.3 });
       took++;
     }
+    // (and one of them will post it, if the player is in it)
+    if (took && g.viral) g.viral.filmed(ring ? 'fight' : null, x, z);
   }
 
   // A man in a balaclava walking by: those who see him coming stop and
