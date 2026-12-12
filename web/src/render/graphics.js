@@ -57,7 +57,9 @@ function probeSlice(list, k, cuts, slices = PROBE_SLICES) {
 }
 // Frames the river mirror is drawn over (see renderWaterReflection).
 const WATER_SLICES = 2;
-const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57, MIN_SCALE = 0.6;
+// (slow: under 55 images a second on average, or more than one frame in ten
+// missing the screen's refresh, a jerk you feel even at a good average)
+const SLOW_FRAME = 1 / 55, FAST_FRAME = 1 / 58, LATE_FRAME = 1 / 45, LATE_SHARE = 0.1, MIN_SCALE = 0.6;
 // What automatic mode settled on, by GPU, so the next visit starts there
 // instead of climbing down from the top again (each level change rebuilds
 // the post passes and compiles their shaders: a hitch).
@@ -373,10 +375,11 @@ export class Graphics {
     if (this.mode !== 'auto' || this.software || dt > 0.25 || document.hidden) return;
     this.adaptCd -= dt;
     this.sampleT += dt; this.sampleN++; this.sampleC = (this.sampleC || 0) + cpu;
+    if (dt > LATE_FRAME) this.sampleL = (this.sampleL || 0) + 1;
     if (this.sampleT < 1.5) return;
-    const avg = this.sampleT / this.sampleN, cpuShare = this.sampleC / this.sampleT;
-    this.sampleT = 0; this.sampleN = 0; this.sampleC = 0;
-    if (avg > SLOW_FRAME) { this.slowT += 1.5; this.fastT = 0; } else if (avg < FAST_FRAME) { this.fastT += 1.5; this.slowT = 0; } else { this.slowT = 0; this.fastT = 0; }
+    const avg = this.sampleT / this.sampleN, cpuShare = this.sampleC / this.sampleT, late = (this.sampleL || 0) / this.sampleN;
+    this.sampleT = 0; this.sampleN = 0; this.sampleC = 0; this.sampleL = 0;
+    if (avg > SLOW_FRAME || late > LATE_SHARE) { this.slowT += 1.5; this.fastT = 0; } else if (avg < FAST_FRAME) { this.fastT += 1.5; this.slowT = 0; } else { this.slowT = 0; this.fastT = 0; }
     if (this.adaptCd > 0) return;
     if (this.slowT >= 3) {
       this.slowT = 0; this.adaptCd = 3;
