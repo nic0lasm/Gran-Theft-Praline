@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
-import { WEAPONS, WEAPON_ORDER } from '../systems/weapons.js';
+import { WEAPONS, WEAPON_ORDER, gunKind } from '../systems/weapons.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
@@ -18,6 +18,10 @@ import { Stains } from './stains.js';
 
 const _seat = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
+
+// (hotwiring: brakes on, nothing else)
+const HOLD = { throttle: 0, steer: 0, handbrake: true, sprint: false, burnout: false };
+const _hw = new THREE.Vector3();
 
 export class Player {
   constructor(game, x, z) {
@@ -165,7 +169,7 @@ export class Player {
       const prev = this.weapon;
       this.giveWeapon(wpn, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : wpn === 'smg' ? 32 : 12);
       this.weapon = wpn;
-      if (prev !== wpn) this.h.setGun(WEAPONS[wpn].gun || 'pistol');
+      if (prev !== wpn) this.h.setGun(gunKind(this, WEAPONS[wpn]));
       p.h.gun.visible = false;
       p.droppedGun = null;
       p.disarmT = p.cop ? rand.range(10, 15) : rand.range(20, 30);
@@ -966,6 +970,8 @@ export class Player {
       g.stats.carjacks++;
     } else if (v.parked || (!v.driver && !v.playerOwned)) {
       if (v.parked) g.police.crime(1, this.x, this.z, 'theft');
+      // A parked car, no keys: the wires under the steering column first.
+      if (v.parked && !v.playerOwned && !v.def.bike && !v.def.cycle && !v.isBoat && !v.mission && !v.def.armored && v.needsWire === undefined) v.needsWire = true;
     }
     if (v.crew) {
       for (const c of v.crew) {
@@ -980,14 +986,55 @@ export class Player {
     if (v.police) { const i = g.police.units.indexOf(v); if (i >= 0) g.police.units.splice(i, 1); v.police = false; v.siren = false; }
     this.vehicle = v; this.onCar = null; this.climbCar = null;
     this.lastVehicle = v;
+    this.hotwire = v.needsWire ? { t: v.wireT || 0, dur: v.wireDur || (v.wireDur = 2.2 + Math.random() * 1.4), sparkT: 0.4, tick: 0 } : null;
     g.audio.door();
     g.stats.cars++;
     g.events.emit('enterVehicle', v);
   }
 
+  // Under the steering column: the panel off, two wires touched together
+  // until the starter catches. The car stays put meanwhile (F gets out; the
+  // work done is kept for next time).
+  updateHotwire(v, dt) {
+    const g = this.game, H = this.hotwire, h = this.h;
+    H.t += dt;
+    v.wireT = H.t;
+    const done = H.t >= H.dur;
+    h.hotwireK = done ? Math.max(0, (h.hotwireK || 0) - dt * 4) : Math.min(1, (h.hotwireK || 0) + dt * 5);
+    if (done) {
+      this.hotwire = null; v.needsWire = false;
+      // (the starter cranks, the engine catches)
+      g.audio.noiseBurst(0.35, 320, 0.22, 1.5); g.audio.tone(55, 0.45, 0.08, 'sawtooth', 0, 25);
+      g.stats.hotwired = (g.stats.hotwired || 0) + 1;
+      if (!this.wireTold) { this.wireTold = true; g.hud.toast('Contact établi aux fils : une voiture garée ne démarre pas sans ça.'); }
+      return false;
+    }
+    if (g.input.hit('KeyF') || g.input.hit('Enter')) { this.exitVehicle(); return true; }
+    // Nothing moves: brakes on, no throttle, the physics still running.
+    v.physics(dt, HOLD, g.grid);
+    g.audio.engine(false, 0, 0);
+    if ((H.sparkT -= dt) <= 0) {
+      H.sparkT = 0.25 + Math.random() * 0.5;
+      // (a spark at the column, a crackle; the last ones make the dash lights flicker)
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), s = v.seats[0];
+      const rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
+      _hw.set(v.x + fx * (s.z + 0.42) + rx * s.x, (v.y || 0) + s.y + 0.12, v.z + fz * (s.z + 0.42) + rz * s.x);
+      g.effects.sparks(_hw, 0xffb060, 2, 0.2, 0.35);
+      g.audio.noiseBurst(0.03, 5200, 0.1, 1.2, 'highpass');
+      if (H.t > H.dur * 0.55 && (H.tick++ & 1)) g.audio.noiseBurst(0.12, 300, 0.12, 1.2);
+    }
+    if (!g.hud.helpLocked) g.hud.help(`Démarrage aux fils… ${Math.min(99, Math.round((H.t / H.dur) * 100))} %   (F : sortir)`);
+    this.x = v.x; this.z = v.z; this.y = v.y; this.heading = v.heading; this.speed = v.speed;
+    h.driveAim = null;
+    v.seat(h, 0, dt);
+    h.gun.visible = false;
+    return true;
+  }
+
   exitVehicle(force = false) {
     const v = this.vehicle;
     if (!v) return;
+    if (this.hotwire) { this.hotwire = null; this.h.hotwireK = 0; }
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
     if (v.siren && v.driver === 'player') v.siren = false;
@@ -1226,6 +1273,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (this.hotwire && this.updateHotwire(v, dt)) return;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
     // (W and Space together while stopped: a burnout, see carDynamics)
     controls.burnout = !v.def.bike && !v.isBoat && controls.handbrake && controls.throttle > 0.5 && v.speed < 6;
@@ -1277,7 +1325,7 @@ export class Player {
     const canShoot = !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
     if (canShoot && input.aiming()) {
       this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
-      this.h.setGun(w.gun || 'pistol');
+      this.h.setGun(gunKind(this, w));
       g.weapons.playerFire(dt);
     } else {
       this.driveAim = null;
@@ -1686,7 +1734,7 @@ export class Player {
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
     this.h.gun.visible = !w.melee || !!w.gun;
-    this.h.setGun(w.gun || 'pistol');
+    this.h.setGun(gunKind(this, w));
     if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;

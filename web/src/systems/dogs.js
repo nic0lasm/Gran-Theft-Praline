@@ -22,7 +22,7 @@ const K9 = 6;
 const SIZES = [0.55, 0.75, 0.95, 1.08];
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-const LEAD = new THREE.LineBasicMaterial({ color: 0x1a1a1a });
+export const LEAD = new THREE.LineBasicMaterial({ color: 0x1a1a1a });
 
 const sph = new THREE.SphereGeometry(1, 12, 9);
 function part(geo, hex, x, y, z, sx, sy, sz, rx = 0) {

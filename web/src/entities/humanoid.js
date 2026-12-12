@@ -954,6 +954,15 @@ export class Humanoid {
         this.head.rotation.x += 0.12 * b * b - 0.03;
         this.torso.rotation.x += 0.02 * b;
       }
+      if (this.hotwireK > 0.01) {
+        // Hotwiring: bent down under the steering column, both hands at the
+        // wires, the head down to see them (a twitch as they touch).
+        const k = this.hotwireK, w = Math.sin(this.animClock * 11) * 0.07;
+        this.torso.rotation.x += 0.42 * k; this.torso.rotation.z *= 1 - k;
+        this.head.rotation.x = 0.5 * k; this.head.rotation.y *= 1 - k;
+        al += (-0.62 - al) * k; alz += (-0.06 - alz) * k; el += (-1.4 + w - el) * k;
+        ar += (-0.66 - ar) * k; arz += (0.08 - arz) * k; er += (-1.3 - w - er) * k;
+      }
       if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
       else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
       if (this.gestT > 0) {
@@ -1542,8 +1551,22 @@ function phoneMesh() {
 
 // Other weapons in the hand, same axes as the pistol (barrel along −y, top +z).
 const GUN_GEOS = {};
+// Where each gun's barrel ends (y along the forearm, z above it), for the
+// suppressor screwed on it: [tip y, z, suppressor length, radius].
+const SUP_AT = { pistol: [-0.22, 0.045, 0.15, 0.016], smg: [-0.3, 0.05, 0.17, 0.018], long: [-0.56, 0.06, 0.2, 0.019], sniper: [-0.72, 0.06, 0.22, 0.02] };
+
 export function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
+  if (kind.endsWith('S') && SUP_AT[kind.slice(0, -1)]) {
+    const base = kind.slice(0, -1), [y, z, len, r] = SUP_AT[base];
+    GUN_GEOS[kind] = mergeParts([
+      gunGeo(base),
+      part(BASE.cyl, 0x151515, 0, y - len / 2, z, r, len, r),
+      part(BASE.cyl, 0x262626, 0, y - 0.012, z, r * 1.12, 0.022, r * 1.12),
+      part(BASE.cyl, 0x262626, 0, y - len + 0.008, z, r * 1.06, 0.016, r * 1.06),
+    ]);
+    return GUN_GEOS[kind];
+  }
   const B = BASE, k = 0x1b1b1b, k2 = 0x2a2a2a;
   const long = (len, extra = []) => mergeParts([
     part(B.box, 0x1a1a1a, 0, -0.02, 0.0, 0.03, 0.05, 0.1),

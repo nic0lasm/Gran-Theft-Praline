@@ -816,7 +816,7 @@ export class Vehicle {
     if (this.def.bike && !h.helmetOn && h.setHelmet) h.setHelmet(true, this.def.police ? 0xf2f2f0 : Math.random() < 0.35 ? this.paint : Math.random() < 0.6 ? 0x111214 : 0xe8e8e6);
     h.animate(dt, 0, this.def.bike ? (idx === 0 ? 'ride' : 'pillion') : 'drive');
     // (only where it shows: the realistic body near the camera)
-    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !h.handsUp && !(h.gestT > 0) && !h.drivePhone && h.driveAim == null && !this.dead) this.gripWheel(h, dt || 1 / 30);
+    if (idx === 0 && this.steerWheel && (h.avatar || h.hero) && !this.def.bike && !(h.hotwireK > 0.05) && !h.handsUp && !(h.gestT > 0) && !h.drivePhone && h.driveAim == null && !this.dead) this.gripWheel(h, dt || 1 / 30);
   }
 
   // Both hands on the steering wheel rim (two-bone arm, upper arm 0.28 and

@@ -22,7 +22,8 @@ import * as THREE from 'three';
 import { Vehicle, VEHICLE_TYPES } from '../entities/vehicle.js';
 import { AVATAR_WARM } from '../entities/avatar.js';
 import { Humanoid, randomOutfit } from '../entities/humanoid.js';
-import { crumpleReady } from '../entities/carModels.js';
+import { crumpleReady, CAR_MAT } from '../entities/carModels.js';
+import { LEAD } from '../systems/dogs.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { cashMat } from '../systems/pickups.js';
@@ -203,6 +204,21 @@ export class Warmup {
     // smoke puffs of burnouts and tear gas)
     try { const P = projectileMeshes(); holder.add(P.grenade.clone(), P.bottle.clone(), P.can.clone()); } catch (e) { /* when it comes */ }
     try { if (!g.effects.cloud) g.effects.initCloud(); const C = g.effects.cloud.m; holder.add(new THREE.Mesh(C.geometry, C.material)); } catch (e) { /* when it comes */ }
+    // (and the cars' broken glass and lamps, put on at their first crash)
+    try { const bg = new THREE.BoxGeometry(0.1, 0.1, 0.1); for (const m of Object.values(CAR_MAT)) if (m && m.isMaterial) { const o = new THREE.Mesh(bg, m); o.castShadow = o.receiveShadow = true; holder.add(o); } } catch (e) { /* when it comes */ }
+    // (and a dog's lead; the sprites of speech bubbles (no fog) and of
+    // phone calls and smoke (fog); the splats on the ground: blood, paint)
+    try {
+      const tex = new THREE.CanvasTexture(document.createElement('canvas'));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]);
+      const splat = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.25, metalness: 0 }), 1);
+      splat.setMatrixAt(0, new THREE.Matrix4());
+      holder.add(new THREE.Line(lg, LEAD), new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false })), new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true })), splat);
+    } catch (e) { /* when it comes */ }
+    // (and the sky's reflection probe filter, first run in play)
+    // (run once on a blank cube like the probe's, the result let go)
+    try { const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }); g.gfx.pmrem.fromCubemap(cube.texture).dispose(); cube.dispose(); } catch (e) { /* at its first run */ }
     // Their batches (render/batcher.js) made too, so that their batched
     // shaders compile below with the rest.
     const B = g.gfx.batcher;
@@ -229,6 +245,19 @@ export class Warmup {
       await pause();
     }
     if (withLights) { try { await Promise.all([this.compile(g.scene), this.compileShadows(g.scene)]); } catch (e) { /* drawn as before */ } }
+    // 2b. The batched program of every kind of mesh that could be batched
+    // later (a material shared by fewer than a few meshes today: the
+    // people's clothes, things dropped, cars in a street), else compiled on
+    // the frame its batch first draws (a dozen at the start of a game).
+    if (B && B.enabled) {
+      try {
+        const props = r.properties;
+        const kinds = B.prepareKinds(g.scene, (m) => { const p = props.get(m).currentProgram; return p ? p.cacheKey : null; });
+        made.push(...kinds);
+        const batches = { traverse: (f) => { for (const k of kinds) { const b = B.batches.get(k); if (b) f(b.mesh); } }, traverseVisible() {} };
+        await Promise.all([this.compile(batches), this.compileShadows(batches)]);
+      } catch (e) { /* drawn as before */ }
+    }
     g.scene.remove(holder);
     built.length = 0;
     if (made.length) B.dropEmpty(made);

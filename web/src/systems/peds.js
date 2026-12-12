@@ -2096,6 +2096,8 @@ export class PedSystem {
       if (took === 0 && g.speech) g.speech.say(p, ring ? 'fightCheer' : 'film', { cd: 5, gap: 0.3 });
       took++;
     }
+    // (and one of them will post it, if the player is in it)
+    if (took && g.viral) g.viral.filmed(ring ? 'fight' : null, x, z);
   }
 
   // A man in a balaclava walking by: those who see him coming stop and
@@ -2178,13 +2180,13 @@ export class PedSystem {
     return seen;
   }
 
-  witness(severity, x, z, brawl = false) {
+  witness(severity, x, z, brawl = false, range = 40) {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
       if (p.dead || p.cop || p.inVehicle) continue;
       const d = dist(p.x, p.z, x, z);
-      if (d > 40) continue;
+      if (d > range) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
       // Everyone nearby panics (a fistfight draws them in instead: spectate).
       if (CALM.has(p.state) && !brawl) {

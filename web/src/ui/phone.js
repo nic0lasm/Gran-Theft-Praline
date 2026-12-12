@@ -24,7 +24,11 @@ const APPS = [
   { id: 'bank', name: 'Banque', icon: '€', color: 'c-teal' },
   { id: 'music', name: 'Musique', icon: '♫', color: 'c-pink' },
   { id: 'weather', name: 'Météo', icon: '☀', color: 'c-sky' },
+  { id: 'feed', name: 'Pralinegram', icon: '♥', color: 'c-red' },
 ];
+
+const HANDLE_C = ['@mamie_fourviere :', '@jules.brotteaux :', '@nina_gerland :', '@rayan.villeurbanne :'];
+const fmtViews = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')} k` : String(Math.round(n)));
 
 const CONTACTS = [
   { id: 'lulu', name: 'Lulu', sub: 'Le Comptoir du Palais', initial: 'L', color: 'c-pink' },
@@ -162,6 +166,8 @@ export class Phone {
     if (g.player.dead || g.attractions.riding) return;
     this.open = true;
     this.stack = [{ id: 'home' }];
+    // (a fresh Pralinegram notification: straight to the feed)
+    if (this.notifFeed && this.notifT > 0) this.stack.push({ id: 'feed' });
     this.sel = 0;
     g.setPaused(true, 'phone');
     g.audio.tone(1320, 0.05, 0.04, 'sine');
@@ -269,6 +275,7 @@ export class Phone {
       const ic = el('span', `ic ${a.color}`, a.icon);
       if (a.id === 'messages' && this.unread) ic.appendChild(el('em', '', String(this.unread)));
       if (a.id === 'jobs' && this.job) ic.appendChild(el('em', '', '!'));
+      if (a.id === 'feed' && this.game.viral && this.game.viral.unread) ic.appendChild(el('em', '', String(this.game.viral.unread)));
       b.append(ic, el('span', 'n', a.name));
       grid.appendChild(b);
       this.items.push({ act: () => (a.id === 'camera' ? this.startCamera() : this.push(a.id)) });
@@ -543,6 +550,40 @@ export class Phone {
     return null;
   }
 
+  // A notification card alone (no message kept): Pralinegram posts.
+  notify(from, body) {
+    const g = this.game;
+    g.audio.tone(880, 0.08, 0.04, 'sine'); g.audio.tone(1320, 0.1, 0.035, 'sine', 0.1);
+    this.notif.replaceChildren(el('b', '', from), el('span', '', body.length > 90 ? body.slice(0, 88) + '…' : body), el('small', '', 'T : Pralinegram'));
+    this.notif.classList.add('show');
+    this.notifT = 6;
+    this.notifFeed = true;
+    if (this.open) this.render();
+  }
+
+  // Pralinegram: the clips of him that passers-by posted.
+  scr_feed() {
+    const V = this.game.viral;
+    const posts = V ? V.posts : [];
+    if (V) V.unread = 0;
+    this.title('Pralinegram', posts.length ? `${posts.length} vidéo(s) de vous` : 'Fil d’actualité');
+    if (V && V.knownT > this.game.time) this.para('Votre visage circule : on peut vous reconnaître dans la rue.', 'ph-stats');
+    if (!posts.length) { this.para('Personne ne vous a encore filmé. Les passants sortent leur téléphone quand il se passe quelque chose…'); return; }
+    for (const r of posts) {
+      const b = this.row(r.handle, r.text, fmtViews(r.views), () => this.push('post', r), 'feed');
+      if (r.thumb) { const img = el('img', 'ph-feedthumb'); img.src = r.thumb; img.alt = ''; b.prepend(img); }
+    }
+  }
+
+  scr_post(r) {
+    this.title(r.handle, `${r.place} · ${r.at}`);
+    if (r.thumb) { const img = el('img', 'ph-big'); img.src = r.thumb; img.alt = r.place; this.screen.appendChild(img); }
+    this.para(r.text, 'ph-bubble');
+    this.para(`▶ ${fmtViews(r.views)} vues · ♥ ${fmtViews(r.likes)}`, 'ph-stats');
+    for (let i = 0; i < r.comments.length; i++) this.para(`${HANDLE_C[(i + r.handle.length) % HANDLE_C.length]} ${r.comments[i]}`, 'ph-para');
+    this.row('Retour', '', '', () => this.back(), 'hang');
+  }
+
   // Messages.
   text(from, body, action = null) {
     const g = this.game;
@@ -551,6 +592,7 @@ export class Phone {
     // Vibration, then the notification slides in.
     g.audio.tone(170, 0.18, 0.05, 'square'); g.audio.tone(170, 0.18, 0.05, 'square', 0.3);
     this.notif.replaceChildren(el('b', '', from), el('span', '', body.length > 90 ? body.slice(0, 88) + '…' : body), el('small', '', 'T : lire'));
+    this.notifFeed = false;
     this.notif.classList.add('show');
     this.notifT = 6;
     if (this.open) this.render();

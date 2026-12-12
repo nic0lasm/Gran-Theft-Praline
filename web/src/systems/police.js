@@ -193,16 +193,19 @@ export class PoliceSystem {
     if (g.petanque) g.petanque.scare(x, z);
     if (g.skaters) g.skaters.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
+    // (someone dropping to a suppressed shot: only the people close by notice)
+    const hush = kind !== 'shot' && g.weapons.quietShotT === g.time;
     // (a fistfight in the street: a crowd gathers, nobody runs, cars drive on)
     const brawl = kind === 'assault' && g.player.weapon === 'fists';
-    if (!brawl) g.traffic.panic(x, z, 35);
-    if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : 30);
+    if (!brawl) g.traffic.panic(x, z, hush ? 10 : 35);
+    if (g.pigeons) g.pigeons.scare(x, z, kind === 'shot' ? 60 : hush ? 10 : 30);
     if (kind === 'shot') {
       // Gunfire alone: panic around, a witness may call it in.
       g.peds.witness(1, x, z);
     }
-    const copSees = this.cops.some((c) => !c.dead && dist(c.x, c.z, x, z) < 45 && g.grid.lineOfSight(c.x, c.z, x, z)) ||
-      this.units.some((v) => !v.dead && dist(v.x, v.z, x, z) < 50 && g.grid.lineOfSight(v.x, v.z, x, z));
+    const copR = hush ? 22 : 45;
+    const copSees = this.cops.some((c) => !c.dead && dist(c.x, c.z, x, z) < copR && g.grid.lineOfSight(c.x, c.z, x, z)) ||
+      this.units.some((v) => !v.dead && dist(v.x, v.z, x, z) < copR + 5 && g.grid.lineOfSight(v.x, v.z, x, z));
     let target = severity;
     if (this.wanted > 0 && severity >= 2) target = Math.max(this.wanted + (severity >= 3 ? 1 : 0), severity);
     if (copSees || (this.wanted > 0 && this.seen)) {
@@ -211,8 +214,10 @@ export class PoliceSystem {
       this.lastSeen = { x, z };
       this.evade = 0;
     } else if (kind !== 'shot') {
-      g.peds.witness(target, x, z, brawl);
+      g.peds.witness(target, x, z, brawl, hush ? 18 : 40);
     }
+    // (a passer-by in sight films it)
+    if (!hush && g.viral) g.viral.crime(kind, x, z);
   }
 
   // A witness got through to the police.
@@ -286,7 +291,13 @@ export class PoliceSystem {
     // Cops climb back in and drive on.
     v.crew = this.cops.filter((c) => c.unit === v && !c.dead && dist(c.x, c.z, v.x, v.z) < 4);
     for (const c of v.crew) { c.inVehicle = v; this.cops.splice(this.cops.indexOf(c), 1); }
-    if (v.crew.length && !v.dead) { v.driver = v.crew[0]; v.ai.mode = 'follow'; v.dismounted = false; if (v.doors) v.closeDoors(); }
+    if (v.crew.length && !v.dead) {
+      v.driver = v.crew[0];
+      // (a crime-scene car handed over to the chase has no driver AI left)
+      if (v.ai) v.ai.mode = 'follow'; else v.ai = new Driver(v, { mode: 'follow', cruise: 18 });
+      v.dismounted = false;
+      if (v.doors) v.closeDoors();
+    }
   }
 
   // Cop on foot.
@@ -589,7 +600,8 @@ export class PoliceSystem {
     // (in the fog they see no farther than anyone else)
     if (WEATHER.fog > 0 && !g.interior) range *= 1 - 0.6 * WEATHER.fog;
     if (d > range || !g.grid.lineOfSight(o.x, o.z, pl.x, pl.z)) return false;
-    const loud = !!pl.vehicle || pl.speed > 5 || (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 2) || pl.punchT > 0;
+    const loud = !!pl.vehicle || pl.speed > 5 || (g.weapons.lastShotT !== undefined && g.time - g.weapons.lastShotT < 2) || pl.punchT > 0 ||
+      (d < 14 && g.weapons.quietShotT !== undefined && g.time - g.weapons.quietShotT < 2);
     if (loud) return true;
     const a = Math.abs(wrapAngle(Math.atan2(pl.x - o.x, pl.z - o.z) - heading));
     const night = clamp((g.sky.night - 0.35) / 0.5, 0, 1);
