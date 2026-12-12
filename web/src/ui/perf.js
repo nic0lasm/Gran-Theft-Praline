@@ -29,7 +29,7 @@ export class PerfOverlay {
     const mode = gfx.mode === 'auto' ? `auto → ${gfx.quality} ${Math.round(gfx.scale * 100)} %` : gfx.quality;
     this.el.textContent = `${fps.toFixed(0)} i/s  ${ms.toFixed(1)} ms (pire ${(this.worst * 1000).toFixed(0)} ms)  processeur ${(this.cpu / this.n * 1000).toFixed(1)} ms\n` +
       `${info.render.calls} appels  ${fmt(info.render.triangles)} triangles\n` +
-      `qualité ${mode}  ×${g.renderer.getPixelRatio().toFixed(2)}\n` +
+      `qualité ${mode}  ×${(g.gfx.renderPR || g.renderer.getPixelRatio()).toFixed(2)}${g.gfx.sharpen && g.gfx.sharpen.enabled ? ` → écran ×${g.renderer.getPixelRatio().toFixed(2)}` : ''}\n` +
       `lots ${b.batches} (${b.instances} objets)  textures ${info.memory.textures}  géométries ${info.memory.geometries}\n` +
       gfx.gpu.replace(/^ANGLE \(|\)$/g, '').slice(0, 70);
     this.t = 0; this.n = 0; this.worst = 0; this.cpu = 0;
