@@ -253,6 +253,10 @@ export function buildFacadeDetail(world) {
   if (i.geometry.attributes.aNear) fadeNear(ironMat, 'near');
   i.castShadow = true;
   s.userData.freeCpu = i.userData.freeCpu = true; // (chunker.js)
+  // (beyond these a cornice or a sill is a pixel, a railing less: not drawn
+  // in the view, chunker.js)
+  s.userData.cullAt = 500;
+  i.userData.cullAt = 300;
   world.scene.add(s, i);
   if (fills.pos.length) {
     const fillMat = new THREE.MeshStandardMaterial({ map: stoneMat.map, vertexColors: true, roughness: 0.88 });

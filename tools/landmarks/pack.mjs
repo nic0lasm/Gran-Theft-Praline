@@ -27,8 +27,15 @@ const only = args.only ? new Set(args.only.split(',').map((s) => (/^\d+$/.test(s
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
+// (block-compressed textures need sides in multiples of 4 on the GPU, or
+// WebGL refuses them and the model draws black: the landmarks' views are
+// of any size, so stretched to the next multiple; the UVs do not move)
 const imageDecoder = async (buf) => {
-  const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const meta = await sharp(buf).metadata();
+  const w4 = Math.ceil(meta.width / 4) * 4, h4 = Math.ceil(meta.height / 4) * 4;
+  let img = sharp(buf);
+  if (w4 !== meta.width || h4 !== meta.height) img = img.resize(w4, h4, { fit: 'fill', kernel: 'lanczos3' });
+  const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { data: new Uint8Array(data), width: info.width, height: info.height };
 };
 fs.mkdirSync(OUT, { recursive: true });

@@ -342,6 +342,9 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
     m.castShadow = shadow; m.receiveShadow = true;
     // (built once, read by nothing on the CPU: its arrays go once on the GPU, chunker.js)
     if (mat !== glassMat) m.userData.freeCpu = true;
+    // (the frames' mouldings, sills and mullions are under a pixel beyond
+    // 450 m: not drawn there, chunker.js; the rooms stay, lit at night)
+    if (mat === frameMat) m.userData.cullAt = 450;
     if (mat === glassMat) {
       world.shopGlass = { mesh: m, fronts };
       m.onBeforeRender = (r, scene) => {
