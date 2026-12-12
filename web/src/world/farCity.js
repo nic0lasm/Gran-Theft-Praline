@@ -12,13 +12,16 @@ import far from './farCity.json';
 import { terrainAt } from './zone.js';
 import { WATER_Y } from './riverScene.js';
 import { reliefAt } from './relief.js';
+import { farCovered } from './farMesh.js';
 
 const TER = far.terrain;
 const TX0 = TER.x0, TZ0 = TER.z0, TX1 = TER.x0 + (TER.nx - 1) * TER.step, TZ1 = TER.z0 + (TER.nz - 1) * TER.step;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Real places (game frame, from their Lambert-93 coordinates).
-const BASILICA = { x: -1016.1, z: 61.8 }, TOWER = { x: -1112.5, z: 26.3 };
+export const BASILICA = { x: -1016.1, z: 61.8 }, TOWER = { x: -1112.5, z: 26.3 };
+// (their ground, from the photomesh: where it stands in for the guessed hill)
+const BASILICA_Y = 122.5, TOWER_Y = 116.4;
 
 // The ground beyond the survey: its edge carried out, rising west to the
 // plateau of Fourvière and Saint-Just (~118 m above the Presqu'île) and
@@ -184,6 +187,9 @@ export function buildFarCity(world, batch) {
       const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
       if (play[a] && play[b] && play[c] && play[d]) continue;
       if (K[a] === 3 && K[b] === 3 && K[c] === 3 && K[d] === 3) continue;
+      // (under the far photographs, farMesh.js: theirs)
+      if (farCovered(pos[a * 3], pos[a * 3 + 2]) && farCovered(pos[d * 3], pos[d * 3 + 2])
+        && farCovered(pos[b * 3], pos[b * 3 + 2]) && farCovered(pos[c * 3], pos[c * 3 + 2])) continue;
       idx.push(a, c, b, b, c, d);
     }
   }
@@ -215,6 +221,15 @@ export function buildFarCity(world, batch) {
   }
   og.setAttribute('color', new THREE.BufferAttribute(oc, 3));
   og.computeVertexNormals();
+  {
+    // (under the far photographs, farMesh.js: theirs)
+    const oi = og.index.array, keep = [];
+    for (let k = 0; k < oi.length; k += 3) {
+      if ([oi[k], oi[k + 1], oi[k + 2]].every((v) => farCovered(op.getX(v), op.getZ(v)))) continue;
+      keep.push(oi[k], oi[k + 1], oi[k + 2]);
+    }
+    og.setIndex(keep);
+  }
   const outer = new THREE.Mesh(og, groundMat);
   outer.receiveShadow = true;
   scene.add(outer);
@@ -249,6 +264,7 @@ export function buildFarCity(world, batch) {
     return false;
   };
   const plant = (x, z, h) => {
+    if (farCovered(x, z, 6)) return; // (the photographed hill has its own)
     const k = rng.range(0.6, 1.5);
     q.setFromAxisAngle(up, rng() * Math.PI * 2);
     m.compose(new THREE.Vector3(x, h + 2.5 * k, z), q, new THREE.Vector3(k, k * rng.range(0.75, 1.05), k));
@@ -303,6 +319,8 @@ export function buildFarCity(world, batch) {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nn = new THREE.Vector3();
   rings.forEach((pts, i) => {
+    // (under the far photographs, farMesh.js: theirs)
+    if (farCovered(pts[0][0] / 10, pts[0][1] / 10, 2)) return;
     const root = find(i);
     if (!infos.has(root)) {
       const r = makeRng(root + 11);
@@ -355,21 +373,24 @@ export function buildFarCity(world, batch) {
   gold.userData.nightK = 1.6;
   world.nightMaterials.push(gold);
   const bas = basilica(white, grey, gold);
-  bas.position.set(BASILICA.x, outerHeight(BASILICA.x, BASILICA.z) - 1, BASILICA.z);
+  const photoHill = farCovered(BASILICA.x, BASILICA.z, 40);
+  bas.position.set(BASILICA.x, photoHill ? BASILICA_Y : outerHeight(BASILICA.x, BASILICA.z) - 1, BASILICA.z);
   bas.rotation.y = -0.25;
-  scene.add(bas);
+  if (!photoHill) scene.add(bas); // (photographed: the real one, farMesh.js)
   // Floodlit at night, as every evening in Lyon.
   const flood = new THREE.SpotLight(0xfff0d8, 0, 320, 0.35, 0.6, 1.2);
   flood.position.set(BASILICA.x + 180, bas.position.y + 40, BASILICA.z + 60);
   flood.target.position.set(BASILICA.x, bas.position.y + 25, BASILICA.z);
   scene.add(flood, flood.target);
   const tower = metalTower(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.4 }));
-  tower.position.set(TOWER.x, outerHeight(TOWER.x, TOWER.z) - 1, TOWER.z);
+  // (its lattice is too fine for the photomesh, farMesh.js leaves it to this one)
+  tower.position.set(TOWER.x, farCovered(TOWER.x, TOWER.z, 20) ? TOWER_Y : outerHeight(TOWER.x, TOWER.z) - 1, TOWER.z);
   scene.add(tower);
   const towerLight = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
   towerLight.position.set(tower.position.x, tower.position.y + 98, tower.position.z);
   scene.add(towerLight);
   return {
     update(night) { flood.intensity = night * 2400; towerLight.visible = night > 0.3; },
+    settleAt,
   };
 }

@@ -47,6 +47,7 @@ import osmSliceStreet from './osmSliceStreet.json';
 import { planVelov } from './bellecourStreet.js';
 import { ZONE, inSquare } from './zone.js';
 import { buildFarCity } from './farCity.js';
+import { buildFarMesh } from './farMesh.js';
 import { buildJacobins, BASIN_R } from './jacobins.js';
 import { buildSliceMonuments } from './sliceMonuments.js';
 import { bendFlatMeshes } from './relief.js';
@@ -1085,6 +1086,8 @@ export class World {
     this.scene.add(mesh);
     this.farMesh = mesh;
     this.backdrop = out;
+    // The hill of Fourvière as photographed (farMesh.js), streamed round the camera.
+    this.farPhotos = buildFarMesh(this, out.settleAt);
   }
 
   buildProps() {
@@ -1428,6 +1431,7 @@ export class World {
 
   update(dt, time, night, cam, quality) {
     if (cam) updateNear(cam.position, dt);
+    if (this.farPhotos && cam) this.farPhotos.update(cam.position, dt);
     if (this.windowRelief && cam) this.windowRelief.update(cam.position, quality);
     if (this.grassTufts && cam) this.grassTufts.update(cam.position, quality);
     if (this.shopHours && this.sky) this.shopHours.update(this.sky.time, this.sky.weekday);
