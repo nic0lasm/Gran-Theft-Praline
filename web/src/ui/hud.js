@@ -295,7 +295,15 @@ export class Hud {
     ctx.scale(1 / zoom, 1 / zoom);
     ctx.translate(-(pl.x - grid.minX), -(pl.z - grid.minZ));
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(g.world.mapImage, 0, 0);
+    // (only the part of the city map round him: the circle shows R metres
+    // each way; markers further off are skipped too)
+    const R = (W / 2) * zoom + 12, img = g.world.mapImage;
+    {
+      const x0 = Math.max(0, Math.floor(pl.x - grid.minX - R)), y0 = Math.max(0, Math.floor(pl.z - grid.minZ - R));
+      const x1 = Math.min(img.width, Math.ceil(pl.x - grid.minX + R)), y1 = Math.min(img.height, Math.ceil(pl.z - grid.minZ + R));
+      if (x1 > x0 && y1 > y0) ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+    }
+    const off = (x, z) => Math.abs(x - pl.x) > R || Math.abs(z - pl.z) > R;
     const P = (x, z) => [x - grid.minX, z - grid.minZ];
     // GPS route.
     this.routeT -= dt;
@@ -331,6 +339,7 @@ export class Hud {
       ctx.stroke();
     }
     const dot = (x, z, r, color, stroke = '#fff') => {
+      if (off(x, z)) return;
       const [px, py] = P(x, z);
       ctx.beginPath(); ctx.arc(px, py, r * zoom, 0, Math.PI * 2);
       ctx.fillStyle = color; ctx.fill();
@@ -342,6 +351,7 @@ export class Hud {
     }
     for (const t of g.world.traboules) {
       for (const d of [t.a, t.b]) {
+        if (off(d.x, d.z)) continue;
         const [px, py] = P(d.x, d.z);
         ctx.fillStyle = '#8fd3ff';
         ctx.fillRect(px - 2.5 * zoom, py - 2.5 * zoom, 5 * zoom, 5 * zoom);
@@ -349,6 +359,7 @@ export class Hud {
     }
     // Shops with interiors, metro stations, revealed pralines.
     for (const d of g.world.shopDoors || []) {
+      if (off(d.x, d.z)) continue;
       const b = BRANDS[d.brand];
       dot(d.x, d.z, 6, b.color);
       const [px, py] = P(d.x, d.z);
@@ -359,6 +370,7 @@ export class Hud {
     }
     for (const st of g.world.metroStations || []) {
       for (const e of st.entrances) {
+        if (off(e.x, e.z)) continue;
         const [px, py] = P(e.x, e.z);
         ctx.fillStyle = '#d6001c';
         ctx.fillRect(px - 4 * zoom, py - 4 * zoom, 8 * zoom, 8 * zoom);
