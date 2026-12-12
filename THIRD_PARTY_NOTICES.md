@@ -80,6 +80,7 @@ Every other recorded sound of the web game comes from Freesound under CC0 1.0; t
 | Street ambience recording (`SW_Amb_Street_Day`), if kept | See `assets/SOURCES.md` | As listed there |
 | Web game music, sound effects, city ambiences (`assets/audio`) | Kevin MacLeod music and Freesound recordings, see the attributions above and `assets/audio/credits.json` | CC BY 4.0 (credited above) and CC0 1.0 |
 | Fonts | Engine default fonts (Roboto) | Apache 2.0 |
+| Fonts of the web version's interface (`web/src/ui/fonts/`) | Barlow Condensed (The Barlow Project Authors) and Inter (The Inter Project Authors), latin subsets in WOFF2 via Google Fonts | SIL Open Font License 1.1 (`web/src/ui/fonts/OFL.txt`) |
 
 ## Brands, people and other games
 

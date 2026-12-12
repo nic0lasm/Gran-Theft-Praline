@@ -80,6 +80,7 @@ Tous les autres sons enregistrés du jeu web viennent de Freesound sous CC0 1.0 
 | Enregistrement d'ambiance de rue (`SW_Amb_Street_Day`), s'il est gardé | Voir `assets/SOURCES.md` | Comme indiqué là |
 | Musique, effets et ambiances du jeu web (`assets/audio`) | Musique de Kevin MacLeod et enregistrements Freesound, voir les attributions ci-dessus et `assets/audio/credits.json` | CC BY 4.0 (crédités ci-dessus) et CC0 1.0 |
 | Polices | Polices par défaut du moteur (Roboto) | Apache 2.0 |
+| Polices de l'interface de la version web (`web/src/ui/fonts/`) | Barlow Condensed (The Barlow Project Authors) et Inter (The Inter Project Authors), sous-ensembles latins en WOFF2 via Google Fonts | SIL Open Font License 1.1 (`web/src/ui/fonts/OFL.txt`) |
 
 ## Marques, personnes et autres jeux
 

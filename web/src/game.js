@@ -15,6 +15,7 @@ import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
 import { Beggars } from './systems/beggars.js';
 import { Chestnuts } from './systems/chestnuts.js';
+import { Market } from './systems/market.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
@@ -200,6 +201,7 @@ export class Game {
     this.buskers = new Buskers(this);
     this.beggars = new Beggars(this);
     this.chestnuts = new Chestnuts(this);
+    this.market = new Market(this);
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
@@ -510,6 +512,7 @@ export class Game {
         this.buskers.reset();
         this.beggars.reset();
         this.chestnuts.reset();
+        this.market.reset();
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
@@ -847,6 +850,7 @@ export class Game {
       this.buskers.update(dt);
       this.beggars.update(dt);
       this.chestnuts.update(dt);
+      this.market.update(dt);
       this.wardens.update(dt);
       this.breath.update(dt);
       this.waiters.update(dt);

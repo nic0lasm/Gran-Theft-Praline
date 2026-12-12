@@ -186,6 +186,7 @@ export class PoliceSystem {
     if (g.buskers) g.buskers.scare(x, z);
     if (g.beggars) g.beggars.scare(x, z);
     if (g.chestnuts) g.chestnuts.scare(x, z);
+    if (g.market) g.market.scare(x, z);
     if (g.wardens) g.wardens.scare(x, z);
     if (g.waiters) g.waiters.scare(x, z);
     if (g.parking) g.parking.scare(x, z);
