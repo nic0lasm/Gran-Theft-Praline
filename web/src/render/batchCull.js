@@ -15,12 +15,14 @@
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
 import { occlusionLive, occluded } from './occlusion.js';
+import { shadowCullLive, shadowOut } from './shadowCull.js';
 import { reliefAt } from '../world/relief.js';
 
 const _matrix = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _temp = new THREE.Vector3();
 const _range = { start: 0, count: 0 };
 const _identity = new THREE.Matrix4();
+const SMALL = 64; // instances
 
 // The visible instances of a draw, in typed arrays (sorting objects with
 // Array.sort made garbage on every draw: half a megabyte a frame, and the
@@ -103,6 +105,7 @@ export function fastCulling(mesh) {
     return true;
   };
 
+  let sent = new Uint32Array(0), sentN = -1, sentTex = null, changed = true;
   mesh._updateDrawParameters = function (camera, geometry, material, drawFormat = 'multiDraw') {
     if (camera.isArrayCamera || drawFormat !== 'multiDraw' || material.wireframe) return proto._updateDrawParameters.call(this, camera, geometry, material, drawFormat);
     if (!this._visibilityChanged && !this.perObjectFrustumCulled && !this.sortObjects) return;
@@ -110,7 +113,11 @@ export function fastCulling(mesh) {
     const bytesPerElement = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
     const instanceInfo = this._instanceInfo, geometryInfoList = this._geometryInfo;
     const multiDrawStarts = this._multiDrawStarts, multiDrawCounts = this._multiDrawCounts;
-    const perObjectFrustumCulled = this.perObjectFrustumCulled;
+    // (a small batch draws all its instances, unsorted unless see-through:
+    // the same list for every camera then, and its texture is not sent again)
+    const small = instanceInfo.length <= SMALL;
+    const perObjectFrustumCulled = this.perObjectFrustumCulled && !small;
+    const sortObjects = this.sortObjects && (!small || material.transparent);
     const indirectTexture = this._indirectTexture, indirectArray = indirectTexture.image.data;
     if (perObjectFrustumCulled) {
       _matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
@@ -118,9 +125,11 @@ export function fastCulling(mesh) {
     }
     let multiDrawCount = 0;
     // (behind the blocks, in the main view: the batch stands in the world's frame)
-    const occ = occlusionLive(camera) && this.matrixWorld.equals(_identity);
-    const hidden = (i, o) => occ && occluded(spheres[o] - spheres[o + 3], spheres[o + 2] - spheres[o + 3], spheres[o] + spheres[o + 3], spheres[o + 2] + spheres[o + 3], tops[i]);
-    if (this.sortObjects) {
+    const occ = !small && occlusionLive(camera) && this.matrixWorld.equals(_identity);
+    // (in the sun's map: those whose shadow falls out of view, shadowCull.js)
+    const sh = !small && !occ && shadowCullLive() && this.matrixWorld.equals(_identity);
+    const hidden = (i, o) => sh ? shadowOut(spheres[o], tops[i] - spheres[o + 3], spheres[o + 2], spheres[o + 3] * 1.2 + 1) : occ && occluded(spheres[o] - spheres[o + 3], spheres[o + 2] - spheres[o + 3], spheres[o] + spheres[o + 3], spheres[o + 2] + spheres[o + 3], tops[i]);
+    if (sortObjects) {
       _matrix.copy(this.matrixWorld).invert();
       _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
       _forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_matrix);
@@ -164,7 +173,20 @@ export function fastCulling(mesh) {
         multiDrawCount++;
       }
     }
-    indirectTexture.needsUpdate = true;
+    // The list goes up to the GPU only when it differs from the last one
+    // sent (each upload is a call of its own: some ninety a frame went up
+    // unchanged, the small batches' in every pass).
+    if (sentTex !== indirectTexture || sentN !== multiDrawCount) changed = true;
+    else {
+      changed = false;
+      for (let k = 0; k < multiDrawCount; k++) if (sent[k] !== indirectArray[k]) { changed = true; break; }
+    }
+    if (changed) {
+      if (sent.length < indirectArray.length) sent = new Uint32Array(indirectArray.length);
+      sent.set(indirectArray.subarray(0, multiDrawCount));
+      sentTex = indirectTexture; sentN = multiDrawCount;
+      indirectTexture.needsUpdate = true;
+    }
     this._multiDrawCount = multiDrawCount;
     this._mergedDrawCount = 0;
     this._multiDrawBytesPerElement = bytesPerElement;
