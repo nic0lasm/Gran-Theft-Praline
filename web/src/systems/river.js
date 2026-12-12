@@ -150,6 +150,10 @@ export class RiverSystem {
   constructor(game) {
     this.game = game;
     const lay = game.world.river;
+    // No way up a ladder onto a strip of quay shut in from the streets
+    // (grid.computeReach): swim on to the next.
+    const G = game.world.grid;
+    if (G.reach && lay.ladders) lay.ladders = lay.ladders.filter((l) => G.findNearest(l.top.x, l.top.z, (t, ix, iz) => G.standI(ix, iz, 0, true), 3));
     this.layout = lay;
     this.boats = [];
     this.swimmers = []; // boaters thrown overboard, swimming off
@@ -676,7 +680,7 @@ export class RiverSystem {
       }
       pl.h.root.position.set(pl.x, pl.y, pl.z);
       pl.h.root.rotation.set(0, pl.heading, 0);
-      if (k >= 1) { pl.climb = null; pl.swim = false; pl.y = 0; pl.heading = c.out; g.audio.door(); }
+      if (k >= 1) { pl.climb = null; pl.swim = false; pl.y = 0; pl.heading = c.out; g.audio.door(); g.safeGround.land(pl, 'sortie de l’eau'); }
       return true;
     }
     if (!pl.swim) return false;

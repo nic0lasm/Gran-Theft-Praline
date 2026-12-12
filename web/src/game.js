@@ -59,6 +59,7 @@ import { canCompress, compressScene } from './render/compress.js';
 import { Warmup } from './render/warmup.js';
 import { releaseAfterUpload } from './render/release.js';
 import { InteriorSystem } from './systems/interiors.js';
+import { SafeGround } from './systems/safeGround.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
 import { Attractions } from './systems/attractions.js';
@@ -245,6 +246,10 @@ export class Game {
     this.river = new RiverSystem(this);
     this.attractions = new Attractions(this);
     this.checkpoints = new Checkpoints(this);
+    // The town stands: which ground joins its streets, for every place the
+    // player is set down and the watch that takes him out of a dead end.
+    this.safeGround = new SafeGround(this);
+    this.safeGround.refresh();
     this.pigeons = new PigeonSystem(this);
     this.dogs = new DogSystem(this);
     this.shotGlass = new ShotGlass(this);
@@ -344,6 +349,7 @@ export class Game {
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
+    this.safeGround.land(pl, 'départ');
     if (this.spawnYaw !== undefined) { this.cam.yaw = this.spawnYaw; this.cam.pitch = 0.12; pl.heading = this.spawnYaw + Math.PI; }
     this.pickups.init(this.save.pralines);
     this.missions.init(data ? data.mission || 0 : 0);
@@ -496,6 +502,7 @@ export class Game {
         }
         pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
         pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
+        this.safeGround.land(pl, `réapparition ${where}`); // (never in a courtyard shut in by its block)
         pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
@@ -843,6 +850,7 @@ export class Game {
     this.combat.preUpdate();
     // Wanted blip on bodies: subsystems.
     if (!this.attractions.riding) this.player.update(dt);
+    this.safeGround.update(dt);
     if (!this.interior) {
       this.traffic.update(dt);
       this.police.update(dt);

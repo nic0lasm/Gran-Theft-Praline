@@ -49,6 +49,7 @@ const at = (g, where) => (typeof where === 'string' ? g.world.pois[where] : type
 const goto = (where, text, opts = {}) => ({
   type: 'goto',
   text,
+  where, // (safeGround.audit: every place to go to is joined to the streets)
   start(m, g) { m.setBlip(at(g, where), opts.radius ?? 3); },
   update(m, dt, g) {
     const p = at(g, where), pl = g.player;
@@ -79,9 +80,10 @@ const steal = (text, ref = null) => ({
 
 const pickupAt = (kind, where, text, key) => ({
   type: 'pickup',
+  where,
   start(m, g) {
-    const p = at(g, where);
-    const q = g.grid.findNearest(p.x, p.z, (t) => t === T.OPEN || t === T.PLAZA || t === T.ROAD, 12) || p;
+    const p = at(g, where), G = g.grid;
+    const q = G.findNearest(p.x, p.z, (t, ix, iz) => (t === T.OPEN || t === T.PLAZA || t === T.ROAD) && (!G.reach || G.reach[iz * G.w + ix] === 1), 40) || p;
     m.d[key] = g.pickups.spawn(kind, q.x, q.z, { mission: true });
     m.own(m.d[key]);
   },

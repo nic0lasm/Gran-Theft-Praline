@@ -640,10 +640,12 @@ export class InteriorSystem {
     const caps = { boulange: 8, pharmacie: 5, tabac: 7, fitness: 4 };
     const fronts = {};
     const base = this.shops.length;
-    for (let tries = 0; tries < 12000 && this.shops.length < base + 70; tries++) {
+    for (let tries = 0; tries < 20000 && this.shops.length < base + 70; tries++) {
       const a = rng() * Math.PI * 2, r = 20 + Math.sqrt(rng()) * 430;
       const ix = g.ix(bc.x + Math.cos(a) * r), iz = g.iz(bc.z + Math.sin(a) * r);
       if (g.typeI(ix, iz) !== T.OPEN) continue;
+      // Not in a courtyard shut in by its block: the player comes out here.
+      if (g.reach && g.reach[iz * g.w + ix] !== 1) continue;
       const db = g.distBuild[iz * g.w + ix];
       if (db < 1 || db > 1.5) continue;
       let nx = 0, nz = 0;
@@ -678,6 +680,7 @@ export class InteriorSystem {
           if (dd < best && d.nx * nx + d.nz * nz > 0.99) { best = dd; house = d; }
         }
         if (!house) continue;
+        if (!g.reachable(house.x + nx * 3, house.z + nz * 3)) continue; // (its way out, see leave)
         freeDoors.splice(freeDoors.indexOf(house), 1);
         const door = { x: house.x + nx * 1.6, z: house.z + nz * 1.6, nx, nz, label: `Immeuble, n° ${house.num}`, generic: true };
         if (taken.some((d) => dist(d.x, d.z, door.x, door.z) < 24)) continue;
@@ -686,6 +689,7 @@ export class InteriorSystem {
         this.shops.push({ def: room.def, B: room.B, door, index: room.index });
         continue;
       }
+      if (!g.reachable(x + nx * 1.8, z + nz * 1.8)) continue; // (its way out, see leave)
       // Facade dressing: carriage door or bistro front.
       const wallD = Math.max(0.3, g.rayDistance(x, z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
       const fx = x - nx * (wallD - 0.05), fz = z - nz * (wallD - 0.05);
@@ -834,7 +838,8 @@ export class InteriorSystem {
       const fw = def.street.facade === 'door' ? 2.3 : def.street.width || 9;
       const pavement = (t, ix, iz) => {
         const db = g.distBuild[iz * g.w + ix];
-        return t === T.OPEN && db >= 1 && db <= 1.5 && g.typeI(ix + 1, iz) !== T.ROAD && g.typeI(ix - 1, iz) !== T.ROAD;
+        // (joined to the streets: the player comes out here, grid.computeReach)
+        return t === T.OPEN && db >= 1 && db <= 1.5 && g.typeI(ix + 1, iz) !== T.ROAD && g.typeI(ix - 1, iz) !== T.ROAD && (!g.reach || g.reach[iz * g.w + ix] === 1);
       };
       // Outward normal from the building-distance gradient (the real
       // streets run every way), over a few metres to smooth the cells' steps.
@@ -1339,6 +1344,7 @@ export class InteriorSystem {
       this.current = null;
       pl.x = shop.door.x + shop.door.nx * 1.4;
       pl.z = shop.door.z + shop.door.nz * 1.4;
+      g.safeGround.land(pl, 'sortie ' + shop.def.id);
       pl.y = 0; pl.vx = pl.vz = 0;
       pl.heading = Math.atan2(shop.door.nx, shop.door.nz);
       g.cam.yaw = pl.heading + Math.PI;

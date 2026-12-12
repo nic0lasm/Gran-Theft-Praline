@@ -353,6 +353,9 @@ export class World {
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
     await progress.step('rues');
     this.buildMetro();
+    // Which free cells join the streets (grid.computeReach): the doors, the
+    // traboules and the places of the game go only there.
+    this.grid.computeReach([this.bellecourCenter, { x: this.bellecourCenter.x + 16, z: this.bellecourCenter.z + 20 }]);
     this.findTraboules();
     this.placePois();
     this.planSliceStreet();
@@ -1482,6 +1485,8 @@ export class World {
       if (s < 12 || s >= 50) continue;
       const ex = x + dx * (s + 0.5), ez = z + dz * (s + 0.5);
       if (!walk(g.type(ex, ez)) || !walk(g.type(ex + dx, ez + dz))) continue;
+      // Both ends on the streets: never into a courtyard shut in by its block.
+      if (!g.reachable(x - dx, z - dz) || !g.reachable(ex + dx, ez + dz)) continue;
       if (found.some((t) => dist(t.a.x, t.a.z, x, z) < 60 || dist(t.b.x, t.b.z, ex, ez) < 60)) continue;
       // Snap the doors onto the cell edges.
       const a = { x: Math.floor(x) + 0.5 + dx * 0.45, z: Math.floor(z) + 0.5 + dz * 0.45, nx: -dx, nz: -dz };
@@ -1529,11 +1534,20 @@ export class World {
       const u = Math.max(0, Math.min(1, ((x - e.x0) * ex + (z - e.z0) * ez) / l2));
       return Math.hypot(x - e.x0 - u * ex, z - e.z0 - u * ez) < 4;
     });
+    // Two metres out from the wall (where a respawn sets the player down) is
+    // reachable and free too.
+    const outside = (ix, iz) => {
+      const x = g.cx(ix), z = g.cz(iz);
+      const gx = g.distB(x + 1, z) - g.distB(x - 1, z), gz = g.distB(x, z + 1) - g.distB(x, z - 1), l = Math.hypot(gx, gz) || 1;
+      return g.standI(g.ix(x + gx / l * 2), g.iz(z + gz / l * 2), 1, true);
+    };
     for (const [id, d] of Object.entries(defs)) {
       const p = d.exact ? { x: d.x, z: d.z } : g.findNearest(d.x, d.z, (t, ix, iz) => {
         if (d.road) return t === T.ROAD && g.distEdge[iz * g.w + ix] >= 1.5 && g.distEdge[iz * g.w + ix] <= 2.6;
-        return t === T.OPEN && g.distBuild[iz * g.w + ix] <= 1.5 && g.distBuild[iz * g.w + ix] >= 1 && !byMark(g.cx(ix), g.cz(iz));
-      }, 80);
+        // (on a pavement joined to the streets, and with room before it: the
+        // player comes out here after the hospital, the police station)
+        return t === T.OPEN && g.distBuild[iz * g.w + ix] <= 1.5 && g.distBuild[iz * g.w + ix] >= 1 && !byMark(g.cx(ix), g.cz(iz)) && g.reach[iz * g.w + ix] === 1 && g.standI(ix, iz, 0) && outside(ix, iz);
+      }, 160);
       if (!p) continue;
       // Outward direction: up the building-distance gradient.
       const gx = d.exact ? d.nx : g.distB(p.x + 1, p.z) - g.distB(p.x - 1, p.z);
