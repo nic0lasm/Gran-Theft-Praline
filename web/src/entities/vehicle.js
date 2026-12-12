@@ -264,15 +264,16 @@ export class Vehicle {
     const flat = this.flat ? 1 : 0;
     // (a cyclist sprinting out of the saddle goes a little faster)
     const spr = d.cycle && !d.scoot && controls.sprint && controls.throttle > 0 ? 1 : 0;
-    const max = d.maxSpeed * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1) * (1 + 0.3 * spr);
+    const tu = this.tune;
+    const max = d.maxSpeed * (tu ? tu.top : 1) * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1) * (1 + 0.3 * spr);
     const thr = controls.throttle;
     this.sprint = spr;
     // Wet roads: tyres hold less and brakes bite later.
-    const wetK = 1 - 0.3 * WEATHER.wet, brakeK = 1 - 0.25 * WEATHER.wet;
+    const wetK = 1 - 0.3 * WEATHER.wet, brakeK = (1 - 0.25 * WEATHER.wet) * (tu ? tu.brake : 1);
     this.brakeLight = 0;
     if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
-      else vF += thr * d.accel * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
+      else vF += thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
     } else if (thr < 0) {
       if (vF > 0.5) { vF -= (d.brake || 24) * brakeK * dt * -thr; this.brakeLight = 1; }
       else vF = Math.max(-max * (d.rev || 0.3), vF + thr * d.accel * 0.7 * dt);
@@ -539,6 +540,7 @@ export class Vehicle {
 
   // Tyres burst by a spike strip (or put back on by a mechanic).
   setFlat(on) {
+    if (on && this.tune && this.tune.runFlat) return;
     this.flat = !!on;
     this.flatPull = on ? (Math.random() < 0.5 ? -0.25 : 0.25) : 0;
     this.flatW = on ? [true, true, true, true] : null;
@@ -548,6 +550,8 @@ export class Vehicle {
   // One tyre shot out: the car pulls to that side and that wheel slides.
   burstTyre(i) {
     if (this.def.bike || !this.wheels[i] || (this.flatW && this.flatW[i])) return false;
+    // (run-flat tyres from the body shop: a hole, and it rolls on)
+    if (this.tune && this.tune.runFlat) return false;
     this.flatW = this.flatW || [false, false, false, false];
     this.flatW[i] = true;
     this.wheels[i].scale.set(1, 0.78, 0.78);

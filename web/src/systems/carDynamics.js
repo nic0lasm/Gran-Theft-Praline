@@ -155,7 +155,7 @@ export class CarDynamics {
       ws.mSuspensionSpring.mDamping = d.van ? 0.55 : 0.5;
       ws.mMaxSteerAngle = i < 2 ? steerMax : 0;
       // (brakes biased to the front, where the weight goes)
-      ws.mMaxBrakeTorque = (i < 2 ? 2.2 : 1.1) * mass * R / 0.34;
+      ws.mMaxBrakeTorque = (i < 2 ? 2.2 : 1.1) * mass * R / 0.34 * (v.tune ? v.tune.brake : 1);
       ws.mMaxHandBrakeTorque = i < 2 ? 0 : 3.2 * mass;
       ws.mInertia = d.bus ? 6 : d.van ? 1.6 : 0.9;
       // Street tyres: grip peaks at 8 % slip (longitudinal) and 5° (lateral),
@@ -171,7 +171,9 @@ export class CarDynamics {
     // drag (drive()) meets what the engine gives in top gear. (Short final
     // drives make the clutch/wheel system stiff and the wheels judder.)
     const diff = d.bus ? 5.2 : d.van ? 4.1 : 3.6;
-    const torque = (mass * d.accel * 0.86 * R) / (GEARS[0] * diff) / 0.85;
+    // (a tuned engine: more torque, a higher top speed)
+    const tu = v.tune, top = d.maxSpeed * (tu ? tu.top : 1);
+    const torque = (mass * d.accel * (tu ? tu.acc : 1) * 0.86 * R) / (GEARS[0] * diff) / 0.85;
     cs.mEngine.mMaxTorque = torque;
     cs.mEngine.mMaxRPM = MAX_RPM;
     // (a low idle: the engine clamped at its idle speed would drive the
@@ -225,7 +227,7 @@ export class CarDynamics {
       vel: new THREE.Vector3(v.vx, 0, v.vz), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz },
       wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0 })), abs: 1,
       // air drag: what the engine gives in top gear, at the game's top speed
-      drag: (torque * 0.9 * GEARS[GEARS.length - 1] * diff / R) / (d.maxSpeed * d.maxSpeed),
+      drag: (torque * 0.9 * GEARS[GEARS.length - 1] * diff / R) / (top * top),
     };
     rec.q.copy(rec.prevQ);
     if (rec.cyl) this.tyres(rec);
