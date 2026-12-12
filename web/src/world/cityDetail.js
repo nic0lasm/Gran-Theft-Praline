@@ -252,6 +252,7 @@ export function buildFacadeDetail(world) {
   if (s.geometry.attributes.aNear) { fadeNear(stoneMat, 'near'); s.customDepthMaterial = fadeDepth('near'); }
   if (i.geometry.attributes.aNear) fadeNear(ironMat, 'near');
   i.castShadow = true;
+  s.userData.freeCpu = i.userData.freeCpu = true; // (chunker.js)
   world.scene.add(s, i);
   if (fills.pos.length) {
     const fillMat = new THREE.MeshStandardMaterial({ map: stoneMat.map, vertexColors: true, roughness: 0.88 });
@@ -259,6 +260,7 @@ export function buildFacadeDetail(world) {
     f.castShadow = true; f.receiveShadow = true;
     if (f.geometry.attributes.aNear) { fadeNear(fillMat, 'near'); f.customDepthMaterial = fadeDepth('near'); }
     tintFar(fillMat);
+    f.userData.freeCpu = true;
     world.scene.add(f);
   }
   return { stone: s, iron: i };

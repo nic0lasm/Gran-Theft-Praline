@@ -55,6 +55,7 @@ import { PerfOverlay } from './ui/perf.js';
 import { Graphics } from './render/graphics.js';
 import { canCompress, compressScene } from './render/compress.js';
 import { Warmup } from './render/warmup.js';
+import { releaseAfterUpload } from './render/release.js';
 import { InteriorSystem } from './systems/interiors.js';
 import { RiverSystem } from './systems/river.js';
 import { PropSystem } from './systems/props.js';
@@ -262,6 +263,9 @@ export class Game {
     if (canCompress(this.renderer, this.gfx.software && !/[?&]bc1\b/.test(location.search))) {
       // (once the full ground map is in, painted in a worker: World.buildBellecour)
       this.texturesReady = Promise.resolve(this.world.groundMap).then(() => compressScene(this.scene, this.renderer)).then((b) => { this.texSaved = b; });
+    } else {
+      // (left uncompressed: its copy in the page let go once it is sent, render/release.js)
+      Promise.resolve(this.world.groundMap).then(() => { const t = this.world.groundMaterial && this.world.groundMaterial.map; if (t && t.isDataTexture && t.userData.bc1 === 'ok') { releaseAfterUpload(t, this.renderer); this.renderer.initTexture(t); } });
     }
     // Shaders, vehicle bodies and textures made ready while the title
     // shows (warmup.js). (?warm: also on software rendering, to check it)
@@ -294,6 +298,9 @@ export class Game {
 
   newGame(load) {
     this.gfx.batcher.enabled = true;
+    // (no frame drawn yet, tests: the meshes built once in cells now, their
+    // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
+    if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
     let data = null;
     if (load) {
       try { data = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { data = null; }
