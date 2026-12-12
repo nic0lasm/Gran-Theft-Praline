@@ -551,7 +551,7 @@ export class Ped {
     if (!this.cop && !this.persistent && !this.dead) this.react(dt);
     if (!this.cop && !this.persistent) {
       // In the rain, most people open an umbrella; the others hurry.
-      const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior &&
+      const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior && !this.pram &&
         (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
@@ -910,7 +910,7 @@ export class Ped {
   // look at a shop window, take a call.
   pickActivity() {
     const g = this.game, r = rand();
-    if (this.jogger || WEATHER.rain > 0.3) return false;
+    if (this.jogger || this.pram || WEATHER.rain > 0.3) return false;
     // Near a sight (Louis XIV, the big wheel, the Jacobins fountain): a
     // photo of it, or a selfie with it behind.
     const S = g.world.sights;

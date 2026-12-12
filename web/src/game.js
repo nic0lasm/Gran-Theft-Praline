@@ -26,6 +26,7 @@ import { Petanque } from './systems/petanque.js';
 import { Skaters } from './systems/skaters.js';
 import { CrimeScenes } from './systems/crimeScene.js';
 import { Couples } from './systems/couples.js';
+import { Prams } from './systems/prams.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
@@ -202,6 +203,7 @@ export class Game {
     this.skaters = new Skaters(this);
     this.crimeScenes = new CrimeScenes(this);
     this.couples = new Couples(this);
+    this.prams = new Prams(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
@@ -484,6 +486,7 @@ export class Game {
         this.skaters.reset();
         this.crimeScenes.reset();
         this.couples.reset();
+        this.prams.reset();
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
@@ -795,6 +798,7 @@ export class Game {
       this.skaters.update(dt);
       this.crimeScenes.update(dt);
       this.couples.update(dt);
+      this.prams.update(dt);
       this.bootBodies.update(dt);
       this.pickpocket.update(dt);
       this.trafficStop.update(dt);
