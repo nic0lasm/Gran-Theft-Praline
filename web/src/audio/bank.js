@@ -26,6 +26,7 @@ export class Bank {
     this.loaded = 0;
     this.total = Object.keys(URLS).length;
     this.bytes = 0;
+    this.failed = 0;
   }
 
   has(group) { const g = this.groups.get(group); return !!g && g.some((v) => v.buf); }
@@ -65,7 +66,7 @@ export class Bank {
           const ab = await (await fetch(v.url)).arrayBuffer();
           this.bytes += ab.byteLength;
           v.buf = await dec.decodeAudioData(ab);
-        } catch (e) { /* missing or undecodable: the synth stands in */ }
+        } catch (e) { this.failed++; /* missing or undecodable: the synth stands in */ }
         this.loaded++;
       }
     };

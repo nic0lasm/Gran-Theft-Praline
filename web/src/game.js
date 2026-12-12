@@ -798,16 +798,7 @@ export class Game {
       // (None while aiming or taking a photo: the eye has to stay on target.)
       this.gfx.blurK = this.input.aiming() || (this.phone && this.phone.camera) ? 0 : 1;
     }
-    // Sound: the listener where the player is (his car), facing the camera.
-    if (pl && this.audio.ctx) {
-      const v = pl.vehicle, lx = v ? v.x : pl.x, lz = v ? v.z : pl.z;
-      this.audio.listen(lx, (pl.y || 0) + 1.6, lz, this.cam ? this.cam.yaw : 0);
-      if (this.state === 'play') {
-        if (!this.paused) this.soundscape.update(dt);
-        if (!v && !this.paused && pl.h && !pl.swim && !pl.dead && !pl.rag && !pl.vy) this.soundscape.steps(pl.h.phase, pl.speed, pl.x, pl.z, this.interior ? this.soundscape.floorOf() : null);
-      }
-    }
-    if (this.score) this.score.update(dt);
+    this.sound(dt);
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
     if (this.phone && this.phone.snap) this.phone.capture(this.renderer.domElement);
@@ -815,6 +806,23 @@ export class Game {
     if (this.viral && this.viral.snapWant) this.viral.capture(this.renderer.domElement);
     input.endFrame();
     this.cpuT = (performance.now() - now) / 1000;
+  }
+
+  // Sound: the listener where the player is (his car), facing the camera;
+  // city ambience, footsteps, music. (An error here never stops the frame.)
+  sound(dt) {
+    const pl = this.player;
+    try {
+      if (pl && this.audio.ctx) {
+        const v = pl.vehicle, lx = v ? v.x : pl.x, lz = v ? v.z : pl.z;
+        this.audio.listen(lx, (pl.y || 0) + 1.6, lz, this.cam ? this.cam.yaw : 0);
+        if (this.state === 'play' && !this.paused) {
+          this.soundscape.update(dt);
+          if (!v && pl.h && !pl.swim && !pl.dead && !pl.rag && !pl.vy) this.soundscape.steps(pl.h.phase, pl.speed, pl.x, pl.z, this.interior ? this.soundscape.floorOf() : null);
+        }
+      }
+      if (this.score) this.score.update(dt);
+    } catch (e) { this.logError(e); }
   }
 
   logError(e) {

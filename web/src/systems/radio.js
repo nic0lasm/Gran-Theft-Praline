@@ -89,6 +89,13 @@ export class Radio {
     this.tune(n >= STATIONS.length ? -1 : n, true);
   }
 
+  // The station's card (the HUD's radio banner when it has one).
+  announce(station, song) {
+    const hud = this.game.hud;
+    if (hud.radio) hud.radio(station, song);
+    else hud.toast(song ? `${station} — ${song}` : station);
+  }
+
   tune(i, announce) {
     if (!this.ensureBus()) { this.station = i; return; }
     const t = this.ctx.currentTime;
@@ -100,7 +107,7 @@ export class Radio {
     const inCar = !this.headphones;
     this.hp.frequency.setTargetAtTime(inCar ? 110 : 20, t, 0.05);
     this.lp.frequency.setTargetAtTime(inCar ? 9500 : 20000, t, 0.05);
-    if (i < 0) { this.track.stop(0.4); if (announce) this.game.hud.toast('Radio éteinte'); return; }
+    if (i < 0) { this.track.stop(0.4); if (announce) this.announce('Radio éteinte', ''); return; }
     // Static between stations.
     this.audio.uiDo(() => this.audio.noiseBurst(0.22, 2400, 0.06, 0.5, 'bandpass'));
     this.play(announce, 0.35);
@@ -116,7 +123,7 @@ export class Radio {
     const me = this.station;
     this.track.play(url, offset, fade, () => { if (this.station === me) setTimeout(() => { if (this.station === me) this.play(true, 0.05); }, GAP * 1000); });
     this.now = track;
-    if (announce) this.game.hud.toast(`${st.name} — Kevin MacLeod, « ${track.title} »`);
+    if (announce) this.announce(st.name, `Kevin MacLeod · « ${track.title} »`);
   }
 
   update() {}
