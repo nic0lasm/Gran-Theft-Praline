@@ -462,6 +462,9 @@ export class Ped {
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
       for (const v of g.peds.fast || g.vehicles) {
+        // (nowhere near: no square root, no sine, for the forty cars on the move)
+        const r = v.halfL + 1;
+        if (v.x - this.x > r || this.x - v.x > r || v.z - this.z > r || this.z - v.z > r) continue;
         if (v.speed < (this.dead ? 6 : 3.5)) continue;
         // A physical body is made just before the bumper arrives, so the car
         // itself throws it (onto the bonnet); the old body waits for contact.
@@ -557,8 +560,11 @@ export class Ped {
     }
     // Far from the camera the simple body is posed at 30 or 20 Hz (its
     // limbs are a few pixels; the root still moves every frame).
-    const cam = g.camera.position, cd2 = (this.x - cam.x) ** 2 + (this.z - cam.z) ** 2;
-    const every = this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
+    // Out of the view (behind or well to the side of the camera, a few
+    // metres off) the pose only feeds the shadows: 15 Hz.
+    const cam = g.camera.position, cdx = this.x - cam.x, cdz = this.z - cam.z, cd2 = cdx * cdx + cdz * cdz;
+    const yaw = g.cam.yaw, out = cd2 > 25 && -(cdx * Math.sin(yaw) + cdz * Math.cos(yaw)) < 0.3 * Math.sqrt(cd2);
+    const every = out ? 4 : this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
     this.animAcc = (this.animAcc || 0) + dt;
     if ((this.animN = (this.animN || 0) + 1) < every) { this.sync(); return; }
     const adt = this.animAcc;
@@ -2524,7 +2530,8 @@ export class PedSystem {
     const festive = fete && fete.open && ((c && dist(px, pz, c.x, c.z) < 280) || (per && per.active && per.inside(px, pz)));
     const target = Math.round(base * (festive ? 1.25 : 1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
-    const alive = this.list.filter((p) => !p.cop && !p.dead && !p.inVehicle).length;
+    let alive = 0;
+    for (const p of this.list) if (!p.cop && !p.dead && !p.inVehicle) alive++;
     this.alive = alive; this.lastTarget = target; // (the checkpoints' visitors keep within it)
     if (this.spawnCd <= 0 && alive < target && !g.interior) {
       // A body takes a couple of ms to build: an empty street fills over a
@@ -2612,7 +2619,9 @@ export class PedSystem {
       }
     }
     // Keep pedestrians out of each other a bit (cheap pairwise on near ones).
-    const near = this.list.filter((p) => !p.dead && !p.inVehicle && p.state !== 'sit' && Math.abs(p.x - px) < 40 && Math.abs(p.z - pz) < 40);
+    const near = this.nearBuf || (this.nearBuf = []);
+    near.length = 0;
+    for (const p of this.list) if (!p.dead && !p.inVehicle && p.state !== 'sit' && Math.abs(p.x - px) < 40 && Math.abs(p.z - pz) < 40) near.push(p);
     for (let i = 0; i < near.length; i++) {
       for (let j = i + 1; j < near.length; j++) {
         const a = near[i], b = near[j];

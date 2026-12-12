@@ -106,6 +106,21 @@ export function updateLooseDoors(dt, px, pz) {
   }
 }
 
+// Whether a vehicle of a type would stand clear of walls there: asked
+// before building one (a car takes a few milliseconds to build, and the
+// spawners try several spots in a frame).
+export function fitsAt(type, x, z, h, grid) {
+  const d = VEHICLE_TYPES[type];
+  const fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h), L = d.len / 2, W = d.wid / 2;
+  for (let i = 0; i < FIT_PTS.length; i += 2) {
+    const a = FIT_PTS[i] * L, b = FIT_PTS[i + 1] * W;
+    if (grid.blocked(x + fx * a + rx * b, z + fz * a + rz * b)) return false;
+  }
+  return true;
+}
+// (the corners and edge points of samplePoints, as fractions of the half sizes)
+const FIT_PTS = [1, 1, 1, -1, -1, 1, -1, -1, 1, 0, -1, 0, 0, 1, 0, -1, 0.5, 1, 0.5, -1, -0.5, 1, -0.5, -1];
+
 export class Vehicle {
   constructor(type, x, z, heading, paint = null) {
     const def = VEHICLE_TYPES[type];
@@ -465,7 +480,7 @@ export class Vehicle {
       g.attributes.position.array.set(g.userData.orig);
       g.attributes.position.needsUpdate = true;
       if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
-      g.computeBoundingSphere();
+      g.computeBoundingSphere(); g.userData.grown = false;
     }
     this.rev++;
     if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }

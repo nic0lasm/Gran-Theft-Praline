@@ -10,7 +10,7 @@
 // police car stays on its tail; once it stops (crashed, boxed in) the
 // driver bails out and is run down on foot.
 
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { Driver } from './traffic.js';
 import { Ped } from './peds.js';
 import { leaveCar } from './roadRage.js';
@@ -192,8 +192,8 @@ export class TrafficStop {
         if (dp < 25 || (dp < 70 && g.traffic.inView({ x, z }, dp))) continue;
         if (g.vehicles.some((o) => dist(o.x, o.z, x, z) < 8)) continue;
         if (!grid.clearPath(x, z, car.x, car.z, 1.1)) continue;
+        if (!fitsAt('police', x, z, car.heading, grid)) continue;
         const v = new Vehicle('police', x, z, car.heading);
-        if (v.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
         v.police = true; v.stopUnit = true;
         v.siren = true; // (lights only: the siren sound is the chases')
         v.ai = new Driver(v, { mode: 'follow', cruise: car.speed + 6 });

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
-import { Vehicle } from '../entities/vehicle.js';
+import { Vehicle, fitsAt } from '../entities/vehicle.js';
 import { Ped } from './peds.js';
 import { Driver } from './traffic.js';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
@@ -685,8 +685,9 @@ export class CombatSystem {
       for (const k of [-1, 1]) {
         const cx = x + sx * 2.7 * k, cz = z + sz * 2.7 * k;
         if (grid.type(cx, cz) !== T.ROAD) continue;
-        const car = new Vehicle('police', cx, cz, a + (Math.PI / 2) * k + rand.range(-0.35, 0.35));
-        if (car.samplePoints().some((p) => grid.blocked(p.x, p.z))) continue;
+        const ch = a + (Math.PI / 2) * k + rand.range(-0.35, 0.35);
+        if (!fitsAt('police', cx, cz, ch, grid)) continue;
+        const car = new Vehicle('police', cx, cz, ch);
         cars.push(car);
       }
       if (!cars.length) continue;
