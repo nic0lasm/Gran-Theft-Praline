@@ -11,11 +11,26 @@
 //
 // The mirrors and the probe read the same map one frame later: a shadow
 // seen only in a reflection, out of the view itself, may be missing there.
+//
+// The cache (shadowCache): most casters never move (buildings, shop
+// fronts, trees, furniture: nine draws in ten of the map). Their depth is
+// drawn once into a copy of the map, every caster within the map's square
+// (this cull off), and each frame the copy is put back and only the rest
+// drawn on top: people, cars, whatever moved. For that the map stays put:
+// its centre snapped to SNAP metres, the sun's direction kept until it
+// turned by TURN. The static part is drawn again when the centre jumps, the
+// sun turned, a cached caster moved (it is drawn each frame from then on:
+// `hot`), went away or hid, or many new ones came.
 
 import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
 
 export const shadowCull = { on: true, tested: 0, hidden: 0 };
+export const shadowCache = { on: true, statics: 0, refreshes: 0, skipped: 0, why: '' };
+const SNAP = 16; // m
+const TURN = Math.cos((0.25 * Math.PI) / 180);
+const STILL = 45; // frames a new caster must stay put before it is cached
+const GAP = 0.25, NEW_MAX = 40; // s between two redraws for a caster moved; new casters before one
 
 const _frustum = new THREE.Frustum(), _m = new THREE.Matrix4(), _s = new THREE.Sphere();
 let live = false, active = false, dx = 0, dy = -1, dz = 0, sinE = 1;
@@ -25,6 +40,7 @@ const MAX_LEN = 400; // m along the light (past the shadow map anyway)
 export function shadowCullFrame(camera, sun) {
   shadowCull.tested = shadowCull.hidden = 0;
   live = false;
+  if (sun && sun.castShadow) snapSun(sun);
   if (!shadowCull.on || !sun || !sun.castShadow) return;
   const p = sun.position, t = sun.target.position;
   dx = t.x - p.x; dy = t.y - p.y; dz = t.z - p.z;
@@ -81,13 +97,99 @@ function casterOut(o) {
   return shadowOutS();
 }
 
+// ---- The cache of the static casters --------------------------------------
+const C = { sun: null, cx: NaN, cy: 0, cz: NaN, dx: 0, dy: -1, dz: 0, dist: 200, need: true, dirty: false, at: -1e9, rt: null, mode: 0, seen: 0, stillN: 0 };
+const snaps = new Map(); // cached caster -> its matrix (and instances) when drawn
+const hot = new WeakSet(); // moved once: drawn each frame
+// New casters since the last redraw: how long each has stayed put (a car
+// just stopped, a door swinging: not cached at once).
+const still = new Map();
+const now = () => performance.now() / 1000;
+
+// The sun as the sky placed it, its target snapped and its direction kept
+// (both change only with a redraw of the cache).
+function snapSun(sun) {
+  C.sun = sun;
+  if (!shadowCache.on) { C.need = true; return; }
+  const p = sun.position, t = sun.target.position;
+  let dx = p.x - t.x, dy = p.y - t.y, dz = p.z - t.z;
+  const l = Math.hypot(dx, dy, dz);
+  if (!(l > 0)) return;
+  dx /= l; dy /= l; dz /= l;
+  const cx = Math.round(t.x / SNAP) * SNAP, cz = Math.round(t.z / SNAP) * SNAP;
+  const late = now() - C.at > GAP;
+  if (cx !== C.cx || cz !== C.cz || C.need || ((dx * C.dx + dy * C.dy + dz * C.dz < TURN || C.dirty) && late)) {
+    shadowCache.why = cx !== C.cx || cz !== C.cz ? 'centre' : C.need ? 'need' : C.dirty ? C.dirty : 'soleil';
+    C.cx = cx; C.cz = cz; C.cy = reliefAt(cx, cz) + (t.y - reliefAt(t.x, t.z));
+    C.dx = dx; C.dy = dy; C.dz = dz; C.dist = l;
+    C.need = true;
+  }
+  t.set(C.cx, C.cy, C.cz);
+  p.set(C.cx + C.dx * C.dist, C.cy + C.dy * C.dist, C.cz + C.dz * C.dist);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+}
+
+function snapOf(o, r) {
+  const e = o.matrixWorld.elements;
+  r[0] = e[0]; r[1] = e[2]; r[2] = e[5]; r[3] = e[10]; r[4] = e[12]; r[5] = e[13]; r[6] = e[14];
+  r[7] = o.isInstancedMesh ? o.instanceMatrix.version * 65536 + o.count : -1;
+  return r;
+}
+function same(o, r) {
+  const e = o.matrixWorld.elements;
+  return r[4] === e[12] && r[5] === e[13] && r[6] === e[14] && r[0] === e[0] && r[1] === e[2] && r[2] === e[5] && r[3] === e[10] &&
+    r[7] === (o.isInstancedMesh ? o.instanceMatrix.version * 65536 + o.count : -1);
+}
+
+// While the sun's map is drawn: false to leave the object out (cached, or
+// not for the cache), true to go on with the usual tests.
+function cacheTest(object) {
+  if (C.mode === 1) {
+    if (object.isBatchedMesh || object.isSkinnedMesh || hot.has(object)) return false;
+    // (one that came into the map's square with the move: cached; one
+    // seen since the last redraw: once it has stayed put a while)
+    const w = still.get(object);
+    return !w || (w.n >= STILL && same(object, w.r));
+  }
+  const r = snaps.get(object);
+  if (r) {
+    C.seen++;
+    if (same(object, r)) return false;
+    hot.add(object); snaps.delete(object); C.dirty = 'bouge';
+  }
+  return true;
+}
+
+function cacheTarget(renderer, map) {
+  const w = map.width, h = map.height;
+  if (C.rt && (C.rt.width !== w || C.rt.height !== h)) { C.rt.dispose(); C.rt = null; }
+  if (!C.rt) {
+    const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    dt.format = THREE.DepthFormat;
+    C.rt = new THREE.WebGLRenderTarget(w, h, { depthTexture: dt, depthBuffer: true });
+    renderer.initRenderTarget(C.rt);
+  }
+  return C.rt;
+}
+
 let installed = false;
 export function installShadowCull(renderer) {
   if (installed) return;
   installed = true;
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
   F.intersectsObject = function (object) {
+    if (C.mode && !cacheTest(object)) return false;
     if (!orig.call(this, object)) return false;
+    if (C.mode === 1) { snaps.set(object, snapOf(object, new Float64Array(8))); return true; }
+    // (in the map's square and not cached: new since the last redraw?
+    // counted once it has stayed put a while)
+    if (C.mode === 2 && !object.isBatchedMesh && !object.isSkinnedMesh && !hot.has(object)) {
+      let w = still.get(object);
+      if (!w) still.set(object, w = { r: snapOf(object, new Float64Array(8)), n: 0 });
+      else if (same(object, w.r)) w.n++; else { snapOf(object, w.r); w.n = 0; }
+      if (w.n >= STILL) C.stillN++;
+    }
     if (!active || object.isBatchedMesh || object.isSkinnedMesh || object.userData.noOcclude) return true;
     shadowCull.tested++;
     if (casterOut(object)) { shadowCull.hidden++; return false; }
@@ -97,8 +199,39 @@ export function installShadowCull(renderer) {
   sm.render = function (...a) {
     // (a mirror's render leaves the map as it is: only the main view's draws it)
     if (!this.enabled || (!this.autoUpdate && !this.needsUpdate)) return render.apply(this, a);
-    const was = active;
-    active = live;
-    try { return render.apply(this, a); } finally { active = was; live = false; }
+    const was = active, sun = C.sun, lights = a[0];
+    if (!shadowCache.on || !sun || !sun.shadow.autoUpdate || !lights || lights.length !== 1 || lights[0] !== sun) {
+      // (the post passes' quads: no lights, nothing to do with the cache)
+      if (lights && lights.includes(sun)) C.need = true;
+      active = live;
+      try { return render.apply(this, a); } finally { active = was; live = false; }
+    }
+    try {
+      if (C.need || !sun.shadow.map || !C.rt) {
+        // The static casters alone, all of them in the map's square.
+        const scene = a[1], off = [];
+        // (casters drawn without a frustum test, people's and cars' parts
+        // among them, would stay in the copy: out of this pass)
+        scene.traverseVisible((o) => { if (o.castShadow && !o.frustumCulled && (o.isMesh || o.isLine || o.isPoints)) { off.push(o); o.castShadow = false; } });
+        snaps.clear();
+        C.mode = 1; active = false;
+        try { render.apply(this, a); } finally { for (const o of off) o.castShadow = true; C.mode = 0; }
+        renderer.copyTextureToTexture(sun.shadow.map.depthTexture, cacheTarget(renderer, sun.shadow.map).depthTexture);
+        C.need = false; C.dirty = false; C.at = now();
+        still.clear();
+        shadowCache.refreshes++;
+        shadowCache.statics = snaps.size;
+      } else {
+        renderer.copyTextureToTexture(C.rt.depthTexture, sun.shadow.map.depthTexture);
+      }
+      // The rest on top of the copy, the map not cleared.
+      C.mode = 2; C.seen = 0; C.stillN = 0; active = live;
+      this.needsUpdate = true;
+      const clear = renderer.clear;
+      renderer.clear = () => {};
+      try { render.apply(this, a); } finally { renderer.clear = clear; C.mode = 0; }
+      shadowCache.skipped = C.seen;
+      if (C.seen < snaps.size) C.dirty = 'parti'; else if (C.stillN > NEW_MAX) C.dirty = 'nouveaux';
+    } finally { active = was; live = false; }
   };
 }
