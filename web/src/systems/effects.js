@@ -225,12 +225,12 @@ export class Effects {
     this.flashT = 0.05;
   }
 
-  sparks(pos, color = 0xffd27a, n = 6) {
+  sparks(pos, color = 0xffd27a, n = 6, speed = 1, size = 1) {
     for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ color }));
       m.position.copy(pos);
-      const v = new THREE.Vector3(rand.range(-3, 3), rand.range(1, 4), rand.range(-3, 3));
-      this.add(m, 0.35, (it, k, dt) => { v.y -= 12 * dt; m.position.addScaledVector(v, dt); m.scale.setScalar(k); });
+      const v = new THREE.Vector3(rand.range(-3, 3) * speed, rand.range(1, 4) * speed, rand.range(-3, 3) * speed);
+      this.add(m, 0.35, (it, k, dt) => { v.y -= 12 * dt; m.position.addScaledVector(v, dt); m.scale.setScalar(k * size); });
     }
   }
 

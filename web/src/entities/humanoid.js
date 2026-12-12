@@ -954,6 +954,15 @@ export class Humanoid {
         this.head.rotation.x += 0.12 * b * b - 0.03;
         this.torso.rotation.x += 0.02 * b;
       }
+      if (this.hotwireK > 0.01) {
+        // Hotwiring: bent down under the steering column, both hands at the
+        // wires, the head down to see them (a twitch as they touch).
+        const k = this.hotwireK, w = Math.sin(this.animClock * 11) * 0.07;
+        this.torso.rotation.x += 0.42 * k; this.torso.rotation.z *= 1 - k;
+        this.head.rotation.x = 0.5 * k; this.head.rotation.y *= 1 - k;
+        al += (-0.62 - al) * k; alz += (-0.06 - alz) * k; el += (-1.4 + w - el) * k;
+        ar += (-0.66 - ar) * k; arz += (0.08 - arz) * k; er += (-1.3 - w - er) * k;
+      }
       if (this.drivePhone === 'ear') { ar = -0.35; arz = -0.35; er = -2.4; }
       else if (this.drivePhone === 'text') { ar = -0.75; arz = 0.25; er = -1.45; this.head.rotation.x = 0.4; }
       if (this.gestT > 0) {
