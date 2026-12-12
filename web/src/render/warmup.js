@@ -38,6 +38,7 @@ import { sceneMaterials } from '../systems/crimeScene.js';
 import { ticketMesh } from '../systems/wardens.js';
 import { FUEL_MAT, STREAM_MAT } from '../systems/fuel.js';
 import { PRAM_MAT, pramGeo } from '../systems/prams.js';
+import { CASE_MAT, caseGeo } from '../systems/suitcases.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -188,6 +189,8 @@ export class Warmup {
     try { const sg = new THREE.SphereGeometry(0.04, 8, 6); holder.add(new THREE.Mesh(sg, BOULE_MATS[0]), new THREE.Mesh(sg, BOULE_MATS[1]), new THREE.Mesh(sg, JACK_MAT), new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 8), RING_MAT)); } catch (e) { /* when it comes */ }
     // (and petrol on the ground, an instanced mesh with colours, and a jerrycan's stream)
     try { const im = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 6), FUEL_MAT, 1); im.setMatrixAt(0, new THREE.Matrix4()); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3); im.receiveShadow = true; holder.add(im, new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.2, 5), STREAM_MAT)); } catch (e) { /* when it comes */ }
+    // (and a wheeled suitcase)
+    try { const m = new THREE.Mesh(caseGeo(0), CASE_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
     // (and a pram)
     try { const m = new THREE.Mesh(pramGeo(0, 0), PRAM_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
     // (and a parking ticket)

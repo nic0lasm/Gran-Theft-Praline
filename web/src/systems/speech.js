@@ -97,6 +97,7 @@ export const LINES = {
   petanqueCarreau: ['Carreau ! Carreau !', 'Oh le carreau ! Au fer !', 'Quel tir ! Carreau sur place !', 'Ça, c’est du tir !'],
   petanqueJackOut: ['Le bouchon est mort ! On rejoue la mène.', 'Plus de bouchon… on recommence.', 'Il est parti, le bouchon !'],
   skateBail: ['Aïe… ça pique.', 'Oh la gamelle !', 'Raté… je la retente.', 'Ma cheville…', 'Bon. On recommence.'],
+  caseThief: ['Au voleur ! Ma valise !', 'Hé ! Rendez-moi ça !', 'Ma valise ! Arrêtez-le !', 'Au secours, on m’a volé ma valise !'],
   pramCoo: ['Oh, qu’il est mignon !', 'Il a quel âge ?', 'Oh, le petit bout !', 'Qu’elle est belle !'],
   pramThanks: ['Merci !', 'Six mois.', 'Il dort enfin…', 'C’est gentil.'],
   pramBump: ['Attention au bébé !', 'Eh ! Vous voyez pas la poussette ?', 'Regardez où vous allez !'],

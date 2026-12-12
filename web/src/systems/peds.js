@@ -910,7 +910,7 @@ export class Ped {
   // look at a shop window, take a call.
   pickActivity() {
     const g = this.game, r = rand();
-    if (this.jogger || this.pram || WEATHER.rain > 0.3) return false;
+    if (this.jogger || this.pram || this.suitcase || WEATHER.rain > 0.3) return false;
     // Near a sight (Louis XIV, the big wheel, the Jacobins fountain): a
     // photo of it, or a selfie with it behind.
     const S = g.world.sights;
