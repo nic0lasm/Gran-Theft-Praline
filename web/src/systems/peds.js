@@ -2569,7 +2569,8 @@ export class PedSystem {
     // (most of the city's are parked).
     const fast = this.fast || (this.fast = []);
     fast.length = 0;
-    for (const v of g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25) fast.push(v);
+    // (asleep cars stand still: only the awake ones, as of last frame)
+    for (const v of g.awake || g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25 && !v.removed) fast.push(v);
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }

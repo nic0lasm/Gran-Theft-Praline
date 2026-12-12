@@ -753,7 +753,9 @@ export class TrafficSystem {
     const per = g.world.bellecour && g.world.bellecour.perimeter;
     const closed = per && per.active ? per : null;
     let count = 0;
-    for (const v of g.vehicles) if (v.ai && !v.police && !v.mission && v.ai.mode !== 'stop') count++;
+    // (a car with a driver never sleeps: the awake ones are enough)
+    const awake = g.awake || g.vehicles;
+    for (const v of awake) if (v.ai && !v.removed && !v.police && !v.mission && v.ai.mode !== 'stop') count++;
     this.spawnCd -= dt;
     if (count < target && this.spawnCd <= 0) {
       this.spawnCd = 0.25;
@@ -778,8 +780,8 @@ export class TrafficSystem {
     for (const e of [g.rescue && g.rescue.unit && g.rescue.unit.v, g.fireBrigade && g.fireBrigade.unit && g.fireBrigade.unit.v, pl.vehicle]) if (e && e.siren && !e.dead && e.driver) S.push(e);
     const ts = g.trafficStop && g.trafficStop.s;
     if (ts && ts.chase && ts.v.siren && !ts.v.dead && ts.v.driver) S.push(ts.v);
-    for (const v of g.vehicles) {
-      if (!v.ai || v.police || v.isPolice || v.towMove || v.parkMove) continue;
+    for (const v of awake) {
+      if (!v.ai || v.removed || v.police || v.isPolice || v.towMove || v.parkMove) continue;
       if (v.driver && v.driver.dead && v.ai.mode !== 'dead') { v.ai.mode = 'dead'; v.ai.deadT = 0; }
       if (!v.driver) continue;
       const d = dist(v.x, v.z, px, pz);
@@ -796,7 +798,11 @@ export class TrafficSystem {
     this.unparkTick(dt);
     this.deliveryTick(dt);
     // Parked and abandoned cars far away disappear (not the player's last car).
-    for (const v of g.vehicles) {
+    // (four times a second is soon enough)
+    if ((this.sweepT = (this.sweepT || 0) - dt) > 0) return;
+    this.sweepT = 0.25;
+    for (let i = g.vehicles.length - 1; i >= 0; i--) {
+      const v = g.vehicles[i];
       if (v.driver || v.mission || v === g.player.lastVehicle || v.police || v.personal) continue;
       const d = dist(v.x, v.z, px, pz);
       if (!v.parked && d > 200) g.removeVehicle(v);
