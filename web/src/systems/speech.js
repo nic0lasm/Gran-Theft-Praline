@@ -203,7 +203,7 @@ const ROLES = [
   [/^guard/, ['Vigile', 'Vigile']], [/^pigeonFeed|^pigeonScared/, ['Ami des pigeons', 'Amie des pigeons']],
   [/^pram(Thanks|Bump|Hit|Ok)$/, ['Papa', 'Maman']], [/^couple/, ['Amoureux', 'Amoureuse']],
   [/^(stopDriver|stopGiveUp|rage|jacked|carOwner|carBack|roofDriver|argue|parkHoot|hootBack|honk|carjacked)$/, ['Conducteur', 'Conductrice']],
-  [/^hostage$/, ['Otage', 'Otage']],
+  [/^hostage$/, ['Otage', 'Otage']], [/^market/, ['Marchand', 'Marchande']],
 ];
 const MAX = 3;
 
