@@ -483,7 +483,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           // (sRGB 186 128 104 and 86 118 62, as in textures.js)
           if (gdK > 1.5) diffuseColor.rgb = (gdK > 2.5 ? vec3(0.0931, 0.1812, 0.0482) : vec3(0.491, 0.2159, 0.1384)) * diffuse;
         }
-        float gdFade = 1.0 - smoothstep(45.0, 140.0, distance(cameraPosition, vGWorld));
+        float gdFade = 1.0 - smoothstep(35.0, 100.0, distance(cameraPosition, vGWorld));
         // The photographed grain: road asphalt, gravel, grass here (the
         // pavements choose theirs below). gdC: the modulator round 0.5,
         // gdRel: tilt and roughness, gdRM: the mean roughness of the scan.
