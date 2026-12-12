@@ -86,6 +86,10 @@ const tex = new THREE.DataTexture(H, NX, NZ, THREE.RedFormat, THREE.FloatType);
 tex.minFilter = tex.magFilter = THREE.NearestFilter;
 tex.generateMipmaps = false;
 tex.needsUpdate = true;
+// (every built-in material clones its uniforms, and a texture's clone marks
+// the source changed: the 4 MB map went to the GPU again for each new
+// material. Read-only here: the clones are the texture itself)
+tex.clone = function () { return this; };
 
 // Shared by the custom shaders that bend themselves.
 export const reliefUniforms = {
@@ -133,8 +137,7 @@ function patch() {
 	#ifndef NO_BEND
 	worldPosition.y += reliefY(worldPosition.xz);
 	#endif`);
-  // Every built-in material gets the texture (a clone per material shares
-  // the one upload: same source).
+  // Every built-in material gets the texture (the same one: see tex.clone).
   for (const lib of Object.values(THREE.ShaderLib)) {
     if (!lib.uniforms) continue;
     lib.uniforms.reliefMap = { value: tex };
