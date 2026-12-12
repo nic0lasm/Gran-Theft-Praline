@@ -1318,6 +1318,13 @@ export class Humanoid {
       al = ar = -0.55; el = er = -0.5; alz = 0.06; arz = -0.06;
       this.torso.rotation.x = run ? 0.18 : 0.07;
     }
+    // Pulling a wheeled case with the spatial left hand (the rig's armR;
+    // an avatar plays the rig mirrored, so its armL): the arm a little back.
+    if (this.pullCase && (state === 'walk' || state === 'idle' || state === 'run')) {
+      const mv = speed > 0.25 ? 1 : 0;
+      if (this.avatar && this.avatar.tpl.mirror) { al = 0.3 * mv + 0.05; alz = -0.16; el = -0.1 - 0.25 * (1 - mv); }
+      else { ar = 0.3 * mv + 0.05; arz = 0.16; er = -0.1 - 0.25 * (1 - mv); }
+    }
     const fk = this.hitAmount();
     if (fk > 0.001) {
       // The simple body takes the flinch on the torso and head.

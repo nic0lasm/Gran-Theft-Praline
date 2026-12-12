@@ -1603,7 +1603,9 @@ export class Player {
       this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
       this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
       // (someone's back within reach: a pocket to go through)
-      this.pocketTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
+      // (a traveller's wheeled case within reach: E snatches it)
+      this.caseTo = !this.bodyTo && !this.benchTo && !aiming && !photo && !this.shield && !this.caseHeld && g.suitcases.list.length ? g.suitcases.candidate() : null;
+      this.pocketTo = !this.bodyTo && !this.benchTo && !this.caseTo && !aiming && !photo && !this.shield ? g.pickpocket.candidate() : null;
       // (an armed man right in front, bare hands or a blade: G wrests the gun)
       this.gunTo = !g.interior && !this.dead && !photo && !this.shield && WEAPONS[this.weapon].melee ? g.peds.grabGunTarget(this) : null;
       // (the back of a car with someone in the boot: E pulls one out)
@@ -1614,6 +1616,7 @@ export class Player {
     const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
+    const caseTo = this.caseTo && !this.caseTo.removed && !this.caseTo.dead && this.caseTo.suitcase && !this.caseHeld ? this.caseTo : null;
     const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
@@ -1638,6 +1641,13 @@ export class Player {
       return;
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
+      return;
+    } else if (input.hit('KeyE') && this.caseHeld) {
+      g.suitcases.open(this.caseHeld);
+      return;
+    } else if (input.hit('KeyE') && caseTo) {
+      this.caseTo = null;
+      g.suitcases.snatch(caseTo);
       return;
     } else if (input.hit('KeyE') && pocket) {
       g.pickpocket.start(pocket);
@@ -1668,6 +1678,8 @@ export class Player {
     else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
     else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
+    else if (this.caseHeld && !g.hud.helpLocked) g.hud.help('E : ouvrir la valise');
+    else if (caseTo && !g.hud.helpLocked) g.hud.help('E : arracher la valise');
     else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
     if (gunTo && !g.hud.helpLocked) g.hud.help('G : lui arracher son arme');
     // Animation.
