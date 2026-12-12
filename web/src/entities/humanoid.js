@@ -1313,6 +1313,11 @@ export class Humanoid {
       if (this.holdSide < 0) { al += (-0.12 + sw - al) * k; alz += (-0.2 - alz) * k; el += (-0.22 - el) * k; }
       else { ar += (-0.12 - sw - ar) * k; arz += (0.2 - arz) * k; er += (-0.22 - er) * k; }
     }
+    // Pushing a pram: both hands forward on the bar, a slight lean.
+    if (this.pushPram && state !== 'dead' && state !== 'hands' && state !== 'measure' && state !== 'jump') {
+      al = ar = -0.55; el = er = -0.5; alz = 0.06; arz = -0.06;
+      this.torso.rotation.x = run ? 0.18 : 0.07;
+    }
     const fk = this.hitAmount();
     if (fk > 0.001) {
       // The simple body takes the flinch on the torso and head.
