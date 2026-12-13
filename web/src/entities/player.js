@@ -991,13 +991,19 @@ export class Player {
   // Caught: on the knees, hands on the head, a cop behind with the cuffs.
   startCuffs(cop) {
     this.surrender = false;
-    this.cuffed = { t: 0, cop, done: false };
+    // (caught again with the cuffs still on: no kneeling about this time)
+    const again = !!this.cuffs;
+    this.cuffs = null;
+    if (this.prone) this.clearProne();
+    this.cuffed = { t: again ? 1.2 : 0, cop, done: false, again, arrest: false };
     if (this.game.cover.active) this.game.cover.leave();
     if (cop && this.game.speech) this.game.speech.say(cop, 'cuffs', { force: true });
   }
 
   updateCuffed(dt) {
     const g = this.game, c = this.cuffed, cop = c.cop;
+    // Cuffed: walked to the patrol car (systems/arrest.js).
+    if (c.arrest) { g.arrest.updatePlayer(dt); return; }
     c.t += dt;
     this.vx = this.vz = 0; this.speed = 0;
     this.h.gun.visible = false;
@@ -1012,7 +1018,41 @@ export class Player {
     this.h.animate(dt, 0, 'cuffed', Math.min(1, c.t / 0.6));
     this.h.root.position.set(this.x, 0, this.z);
     leanPose(this.h.root, this.heading, null);
-    if (c.t > 2.4 && !c.done) { c.done = true; g.busted(); }
+    // (then to the patrol car; none about: one is called and they wait for it)
+    if (c.t > 2.4 && !c.done && c.t >= (c.tryAt || 0)) {
+      c.tryAt = c.t + 1;
+      if (g.arrest.begin(c)) c.done = true;
+      else if (!g.arrest.wait(c)) { c.done = true; g.busted(); }
+    }
+  }
+
+  // Loose with the cuffs on (systems/arrest.js): the hands behind the back,
+  // no gun, no car, no climbing; a stumbling run. E held still, out of the
+  // police's sight, picks the lock; Jo does it quicker.
+  updateCuffRun(dt) {
+    const g = this.game, input = g.input;
+    const ax = input.axis();
+    const fx = -Math.sin(g.cam.yaw), fz = -Math.cos(g.cam.yaw), rx = -fz, rz = fx;
+    let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
+    const ml = Math.hypot(mx, mz);
+    const sprint = input.sprint() && this.stamina > 0.05;
+    let target = 0;
+    if (ml > 0.1) { mx /= ml; mz /= ml; target = sprint ? 5.3 : 2.7; }
+    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.16 : dt * 0.2), 0, 1);
+    const limp = clamp((32 - this.health) / 20, 0, 1);
+    if (limp > 0 && ml > 0.1) target = Math.min(target, 2.7 - 1.2 * limp);
+    stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, null, false);
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.y = 0; this.vy = 0;
+    this.collide();
+    this.sneak = false;
+    if ((input.hit('KeyF') || input.hit('KeyG')) && g.time > (this.cuffs.told || 0)) { this.cuffs.told = g.time + 3; g.hud.toast('Menotté : impossible de prendre un volant ou une arme.'); }
+    g.arrest.pinUpdate(dt);
+    if (!this.cuffs) return;
+    this.h.gun.visible = false;
+    this.h.animate(dt, this.speed, 'escorted');
+    this.h.root.position.set(this.x, 0, this.z);
+    leanPose(this.h.root, this.heading, null);
   }
 
   // Take a Vélo'v out of its dock: it rolls back onto the pavement, front
@@ -1417,6 +1457,7 @@ export class Player {
     this.traboule = Math.max(0, this.traboule - dt);
     this.hidden = this.traboule > 3;
     if (this.dead) {
+      if (this.cuffed && this.vehicle) { g.arrest.updatePlayer(dt); return; } // (driven off while the screen fades)
       if (this.rag) {
         // Wasted: the body falls for real, the camera follows it.
         this.rag.update(dt);
@@ -1511,6 +1552,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (this.cuffed) { g.arrest.updatePlayer(dt); return; } // (in the back of the patrol car)
     if (v.driver !== 'player') { this.updatePassenger(dt); return; }
     if (this.hotwire && this.updateHotwire(v, dt)) return;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
@@ -1776,6 +1818,7 @@ export class Player {
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
+    if (this.cuffs) { this.updateCuffRun(dt); return; }
     if (this.stow) { this.updateStow(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }

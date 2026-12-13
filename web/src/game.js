@@ -41,6 +41,7 @@ import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
+import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
 import { Protest } from './systems/protest.js';
@@ -234,6 +235,7 @@ export class Game {
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.loot = new Loot(this);
+    this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
     this.protest = new Protest(this);
@@ -331,6 +333,7 @@ export class Game {
     if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
+    if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
     if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
@@ -491,18 +494,23 @@ export class Game {
   wasted() { this.endLife('VOUS ÊTES MORT', 'hopital', 0.1, 'Hôpital : soins facturés'); }
   busted() { this.endLife('ARRÊTÉ', 'commissariat', 0.12, 'Commissariat : armes confisquées, amende payée'); }
 
-  endLife(title, where, fine, sub) {
+  // opts.ride: driven off in the back of the patrol car (systems/arrest.js):
+  // the title is already up, he stays in his seat until the screen is black.
+  endLife(title, where, fine, sub, opts = {}) {
     const pl = this.player;
     if (pl.dead) return;
     pl.dead = true;
     if (title === 'ARRÊTÉ') pl.health = Math.max(pl.health, 1);
-    if (pl.vehicle) pl.exitVehicle(true);
-    else if (title !== 'ARRÊTÉ') pl.startRag();
-    if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
-    this.hud.big(title, '', 4);
-    this.audio.fail();
+    if (!opts.ride) {
+      if (pl.vehicle) pl.exitVehicle(true);
+      else if (title !== 'ARRÊTÉ') pl.startRag();
+      if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
+      this.hud.big(title, '', 4);
+      this.audio.fail();
+    }
     setTimeout(() => {
       this.hud.fade(1.2, () => {
+        if (pl.vehicle) pl.exitVehicle(true);
         if (this.interior) this.interiors.leave(true);
         this.attractions.stop();
         const poi = this.world.pois[where];
@@ -522,7 +530,7 @@ export class Game {
         pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
-        pl.surrender = false; pl.cuffed = null;
+        pl.surrender = false; pl.cuffed = null; pl.cuffs = null;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
         if (pl.rag) pl.rag.dispose();
@@ -558,6 +566,7 @@ export class Game {
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.loot.reset();
+        this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
         this.protest.reset();
@@ -574,7 +583,7 @@ export class Game {
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
         this.persist();
       });
-    }, 3500);
+    }, opts.ride ? 0 : 3500);
   }
 
   // ---- Vehicles: fire and explosions -----------------------------------

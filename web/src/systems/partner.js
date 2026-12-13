@@ -441,6 +441,9 @@ export class Partner {
       return;
     }
     const dP = dist(p.x, p.z, pl.x, pl.z);
+    // Him in cuffs: she floors the officer walking him off, or picks the
+    // lock once they are clear (systems/arrest.js).
+    if ((pl.cuffed || pl.cuffs) && g.arrest && g.arrest.joUpdate(this, p, dt)) return;
     // A car to get into: his (or the one he is getting into).
     const car = pl.vehicle ? (pl.vehicle.driver === 'player' ? pl.vehicle : null) : (pl.boarding && pl.boarding.v) || null;
     const holdFar = this.order === 'hold' && this.hold && car && dist(this.hold.x, this.hold.z, car.x, car.z) > 30;
