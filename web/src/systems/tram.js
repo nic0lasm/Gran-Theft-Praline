@@ -26,7 +26,10 @@ import { buildTram, setDestination, TRAM_MODS, TRAM_LEN, DOORS, TRAM_W, DOOR_Y0,
 import { Ped, CALM } from './peds.js';
 import { randomOutfit } from '../entities/humanoid.js';
 import { ZONE } from '../world/zone.js';
-import { clamp, rand, wrapAngle } from '../util.js';
+import { clamp, makeRng, wrapAngle } from '../util.js';
+
+// (its own draws: the shared seeded one stays as it was for the rest of the town)
+const rand = makeRng(0x7a3e15);
 
 const VMAX = 13.5; // m/s (~49 km/h in the street)
 const ACC = 1.1, BRAKE = 1.25, EMERG = 2.8;
