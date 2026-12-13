@@ -255,7 +255,7 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
   const DW = disp.c.width, DH = disp.c.height;
   // Atlas rectangles to uv (canvas textures are flipped: v = 1 - y / h).
   const dUV = (x0, y0, x1, y1) => [x0 / DW, 1 - y1 / DH, x1 / DW, 1 - y0 / DH];
-  const frames = new Acc(true), rooms = new Acc(true), glass = new Acc(), shut = new Acc(), awn = new Acc();
+  const frames = new Acc(true, true), rooms = new Acc(true, true), glass = new Acc(), shut = new Acc(), awn = new Acc();
   const pages = [], nPages = Math.max(1, Math.ceil(fronts.length / PAGE)), per = Math.ceil(fronts.length / nPages);
   for (let p0 = 0; p0 < fronts.length; p0 += per) {
     const list = fronts.slice(p0, p0 + per);
@@ -276,7 +276,7 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
     const canvas = makeCanvas(AW, SH);
     canvas.getContext('2d').drawImage(sh.c, 0, 0);
     const sUV = (x0, y0, x1, y1) => [x0 / AW, 1 - y1 / SH, x1 / AW, 1 - y0 / SH];
-    const signs = new Acc();
+    const signs = new Acc(false, true);
     for (const f of list) buildFront(f, frames, rooms, glass, signs, { sUV, dUV, disp, blades, grid: world.grid, shut, awn });
     pages.push({ canvas, signs });
   }

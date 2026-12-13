@@ -19,9 +19,12 @@ export class Acc {
   // indexed: four corners per quad and an index (a third less memory for
   // the big meshes, realShops' frames and rooms); else six corners a quad,
   // what the callers that count vertices (panes, shutters, plinths) expect.
-  constructor(indexed = false) {
+  // compact: normals in bytes (and colours too when none passes 1), a third
+  // of the floats' memory, for the big meshes nothing reads on the CPU.
+  constructor(indexed = false, compact = false) {
     this.p = new Grow(); this.n = new Grow(); this.uv = new Grow(); this.c = new Grow();
     this.ix = indexed ? new Grow() : null;
+    this.compact = compact;
   }
   // Corners of q (normal per corner ns, uvs, colour) in the triangle order
   // `order` (six indices into q, two triangles).
@@ -81,9 +84,19 @@ export class Acc {
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.p.take(), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(this.n.take(), 3));
+    const bytes = (gr, T, k) => {
+      const out = new T(gr.length);
+      let o = 0;
+      const put = (c, n) => { for (let i = 0; i < n; i++) out[o++] = Math.round(c[i] * k); };
+      for (const c of gr.full) put(c, c.length);
+      put(gr.a, gr.n);
+      return out;
+    };
+    const max = (gr) => { let m = -Infinity; for (const c of [...gr.full, gr.a.subarray(0, gr.n)]) for (let i = 0; i < c.length; i++) if (c[i] > m) m = c[i]; return m; };
+    g.setAttribute('normal', this.compact ? new THREE.BufferAttribute(bytes(this.n, Int8Array, 127), 3, true) : new THREE.BufferAttribute(this.n.take(), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
-    g.setAttribute('color', new THREE.BufferAttribute(this.c.take(), 3));
+    const lowColour = this.compact && max(this.c) <= 1;
+    g.setAttribute('color', lowColour ? new THREE.BufferAttribute(bytes(this.c, Uint8Array, 255), 3, true) : new THREE.BufferAttribute(this.c.take(), 3));
     if (this.ix) {
       // (written straight into the index array: no float copy in between)
       const n = this.ix.length, big = this.p.length / 3 > 65535;

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { Grid, T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
-import { makeRng } from '../util.js';
+import { makeRng, Grow } from '../util.js';
 import { applyPaintGrain } from './groundDetail.js';
 import { addGlbDetail } from './glbDetail.js';
 import { fadeNear, fadeDepth, tintFar } from './sliceBlocks.js';
@@ -61,12 +61,14 @@ class Acc {
   // tinted: each vertex also carries `far`, [r, g, b, slot] (0 0 0 0 when
   // null): the colour it takes as the block of that slot fades to its
   // photograph (sliceBlocks.js tintFar).
-  constructor(tinted = false) { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.nr = []; this.tf = []; this.near = 0; this.far = null; this.tinted = tinted; }
+  // (floats in Grow chunks, not arrays of doubles: millions of vertices)
+  constructor(tinted = false) { this.pos = new Grow(); this.nor = new Grow(); this.uv = new Grow(); this.col = new Grow(); this.nr = new Grow(); this.tf = new Grow(); this.anyNear = false; this.near = 0; this.far = null; this.tinted = tinted; }
   quad(a, b, c, d, n, uvs, col) {
     for (const [p, t] of [[a, uvs[0]], [b, uvs[1]], [c, uvs[2]], [a, uvs[0]], [c, uvs[2]], [d, uvs[3]]]) {
       this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(t[0], t[1]);
       if (col) this.col.push(col[0], col[1], col[2]);
       this.nr.push(this.near);
+      if (this.near) this.anyNear = true;
       if (this.tinted) { const f = this.far || [0, 0, 0, 0]; this.tf.push(f[0], f[1], f[2], f[3]); }
     }
   }
@@ -85,12 +87,24 @@ class Acc {
   }
   mesh(mat) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    if (this.nr.some((v) => v)) g.setAttribute('aNear', new THREE.Float32BufferAttribute(this.nr, 1));
-    if (this.tinted && this.tf.length) g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.tf, 4));
+    // (normals in bytes, colours too when none passes 1: nothing reads
+    // them on the CPU, a third of the floats' memory)
+    const bytes = (gr, T, k) => {
+      const out = new T(gr.length);
+      let o = 0;
+      const put = (c, n) => { for (let i = 0; i < n; i++) out[o++] = Math.round(c[i] * k); };
+      for (const c of gr.full) put(c, c.length);
+      put(gr.a, gr.n);
+      return out;
+    };
+    const max = (gr) => { let m = -Infinity; for (const c of [...gr.full, gr.a.subarray(0, gr.n)]) for (let i = 0; i < c.length; i++) if (c[i] > m) m = c[i]; return m; };
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos.take(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(bytes(this.nor, Int8Array, 127), 3, true));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
+    if (this.col.length) g.setAttribute('color', max(this.col) <= 1 ? new THREE.BufferAttribute(bytes(this.col, Uint8Array, 255), 3, true) : new THREE.BufferAttribute(this.col.take(), 3));
+    if (this.anyNear) g.setAttribute('aNear', new THREE.BufferAttribute(this.nr.take(), 1));
+    if (this.tinted && this.tf.length) g.setAttribute('aTint', new THREE.BufferAttribute(this.tf.take(), 4));
+    for (const gr of [this.pos, this.nor, this.uv, this.col, this.nr, this.tf]) gr.release();
     g.computeBoundingSphere();
     return new THREE.Mesh(g, mat);
   }
