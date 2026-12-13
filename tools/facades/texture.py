@@ -140,18 +140,27 @@ def nblur(img, m, s):
     return num / np.maximum(den, 1e-6)[..., None], den
 
 
-def pick(t, mean, lam=0.8, dev_ok=0.10, dev_far=0.08, feather=2.0):
+def pick(t, mean, share=None, lam=0.8, dev_ok=0.10, dev_far=0.08, feather=2.0):
     """SHARP=1: each texel from ONE picture rather than the blend of up to ten (whose small misplacements
     against one another blur every edge), the picture chosen by cells of C texels (~40 cm), the one whose
     samples weigh most among those that agree with the consensus, kept over neighbouring cells where it
     can (labels smoothed, seams feathered over a few texels). The consensus (`mean`, the weighted median)
     still rules where the chosen picture does not agree with it over some 10 cm (a passer-by, a car, a
-    branch in that picture), and where no picture is chosen."""
+    branch in that picture), and where no picture is chosen.
+    PICK_SPLIT=s: where the views themselves are split (`share`, the weight of the samples near the median,
+    under s over ~10 cm: window glass, each picture with its own reflection and the recess seen from its own
+    side), the consensus is only a ghost of them all: there the chosen picture stands as it is."""
     cols, wts, ids = t['cols'], t['wts'], t['ids']
     C = max(4, int(round(0.4 / TARGET)))
     sb = 0.1 / TARGET
     h, w = mean.shape[:2]
     NT = ids.shape[0]
+    split = float(os.environ.get('PICK_SPLIT', 0))
+    apart = None
+    if split > 0 and share is not None:
+        apart = cv2.GaussianBlur(share.astype(np.float32), (0, 0), sb) < split
+        if os.environ.get('TEX_DEBUG'):
+            print('    split', round(float(apart.mean()), 3), flush=True)
     n = int(ids.max()) + 1
     if n <= 0:
         return mean
@@ -164,7 +173,7 @@ def pick(t, mean, lam=0.8, dev_ok=0.10, dev_far=0.08, feather=2.0):
         if not m.any():
             continue
         dev = np.abs(cols[j].astype(np.float32) - mean).max(-1)
-        ok = m & (dev < dev_ok)
+        ok = m & ((dev < dev_ok) | apart) if apart is not None else m & (dev < dev_ok)
         S += np.bincount((cell * n + ids[j])[ok], weights=wts[j][ok], minlength=len(S))
     S = S.reshape(hc, wc, n)
     top = S.max(-1)
@@ -189,7 +198,10 @@ def pick(t, mean, lam=0.8, dev_ok=0.10, dev_far=0.08, feather=2.0):
             continue
         # (agreement over ~10 cm: the sharp picture's own edges against the blurred consensus do not count)
         cb, den = nblur(col, has, sb)
-        bad = (np.abs(cb - mb).max(-1) > dev_far) | (den < 0.3)
+        bad = (np.abs(cb - mb).max(-1) > dev_far)
+        if apart is not None:
+            bad &= ~apart
+        bad |= den < 0.3
         good = has & ~cv2.dilate(bad.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
         oh = cv2.GaussianBlur((labt == L).astype(np.float32), (0, 0), feather)
         wgt = oh * good
@@ -452,7 +464,7 @@ def main(bid, regs_min=0.3):
             relight(t, mean, len(use))
             mean, tot, tot2 = blended()
         if SHARP and t['ids'].max() >= 0:
-            mean = pick(t, mean)
+            mean = pick(t, mean, tot2 / np.maximum(tot, 1e-9))
             print('    picked', round(t['picked'], 2), flush=True)
         t.pop('ids', None)
         t['cols'] = None

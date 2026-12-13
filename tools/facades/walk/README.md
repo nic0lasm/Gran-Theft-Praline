@@ -161,3 +161,18 @@ replaced, +53 sharp walls (some 720 m).
 ```sh
 python3 level.py rge d20 write           # before prior_align.py and icp.py
 ```
+
+## Fourvière (lyon-25)
+
+The hill's blocks (`fourviere-NNN`, the streets round the basilica, rue Roger Radisson, montée Saint-Barthélemy,
+the Minimes, Saint-Just's edge) had no street picture at all. 983 pictures within 22 m of their walls (Panoramax
+search by tiles of the hill's box: the Grand Lyon cars of 2022, ecartip's walks, IGN; benoitdd's CC BY-SA walks only
+help registration), mapped together as on the plateau (`CAMERA_MODE=PER_IMAGE MAXSZ=3200 NFEAT=8192`, three
+districts by the game's z, `MAPPER=inc PRIORS=1`, `VIEUX_GROUND=0` with the LiDAR ground model as `mnt.f32`).
+Two districts must not be mapped at once on the same database (SQLite lock). The middle district came out bent
+(cameras 1 to 2 m off the street's height): mapped again in two halves by the game's x, still bent, its poses kept
+only within `HTOL=1.0` of the rig's height. Fits of 0.17 to 0.30 m wall median; 559 poses. Painted with
+`SHARP=1 TEX_TARGET=0.016 TEX_NT=6 WALK_MIX=1`; every front looked at in contact sheets, about a quarter turned
+down (trees, lamp posts and cars painted on the wall, mixed buildings, smears), and the blocks left with no sharp
+wall keep their photomesh model (fourviere-059, the biggest, came out smeared). 32 blocks replaced, 126 sharp
+walls. The hill's many low garden and retaining walls are fronts too: plain, but they are the real stone.

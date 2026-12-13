@@ -65,6 +65,18 @@ only). `TEX_TARGET=0.016` paints at 1.6 cm per texel (the pictures resolve about
 half a centimetre at 5 to 8 m), within the atlas's 12 Mpx; `TEX_NT` keeps fewer
 samples per texel (6 is enough with `SHARP`, and halves the memory of a big block).
 
+`PICK_SPLIT=0.5` (with `SHARP`): window glass reflects another sky in every
+picture, and blinds and shutters stand at other heights from one day to the
+next, so the pictures never agree there and the median is a ghost of them all
+(the windows of a front looked smeared up close). Where under half the weight
+of a texel's samples lies near the median (over ~10 cm), the cell's chosen
+picture is kept as it is: one sky, one blind, crisp frames. Passers-by and
+cars hardly reach the storeys painted (above the game's ground floor), and
+where the pictures do agree the median still rules. It pays on fronts painted
+from pictures on foot (taken on many days: lyon-25 repaints the east of the rive
+gauche with it); on car pictures the windows stay soft for another reason, the
+pictures' own registration, and a repaint changed little.
+
 **Walls** (`walls.py`). Fronts first (above). Each street triangle of the block goes to the
 game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
 sharp (7th field of the plan wall) when the pictures cover three quarters at
