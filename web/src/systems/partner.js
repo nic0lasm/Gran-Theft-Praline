@@ -462,6 +462,8 @@ export class Partner {
       else { this.bestD = Infinity; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt); }
       return;
     }
+    // The shooting over: the bodies nearby gone through (loot.js).
+    if (g.loot && !p.wounded && g.loot.joUpdate(this, p, dt, dP)) return;
     // At his shoulder: a step behind and to the side.
     const s = this.slot(), dS = dist(p.x, p.z, s.x, s.z);
     if (dS > 0.7 && (dP > 1.6 || dS > 2.2)) {
