@@ -1139,6 +1139,8 @@ export class Partner {
     if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
     if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
     if (p.inTram) return; // (riding the tram with him: systems/tram.js carries her)
+    // (in a car going into the river: plunge.js gets her out)
+    if (p.inVehicle && p.inVehicle.plunge) return;
     // Indoors: with him by the door (thinkInside), or waiting out in the
     // street (at the wheel, or by the door) and there when he comes out.
     if (g.interior) {

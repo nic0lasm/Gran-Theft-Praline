@@ -18,6 +18,7 @@ const TEXT = {
   murder: ['Coups de feu à {p}, un homme à terre 😱 #Lyon', 'Il l’a abattu en pleine rue, {p}… je tremble', 'URGENT : tireur à {p}, évitez le secteur'],
   robbery: ['Braquage en direct à {p}', 'Il braque les gens à {p} en plein jour'],
   cop: ['Il s’en prend à la police à {p} 🚨', 'Policier attaqué à {p}, c’est chaud'],
+  river: ['Une voiture vient de plonger dans le fleuve à {p} 😱', 'Il a sauté le parapet en voiture, {p}… elle coule 💀', 'Dans le Rhône ou la Saône, je sais même plus, mais il y est 😂 {p}'],
 };
 const COMMENTS = {
   fight: ['Il est fou lui', 'Le KO 😂', 'Appelez la police svp'],
@@ -27,6 +28,7 @@ const COMMENTS = {
   murder: ['Quelle horreur', 'J’habite à côté, j’ai entendu', 'Partagez pour qu’on le retrouve'],
   robbery: ['Partagez pour qu’on le retrouve', 'Plainte déposée j’espère', 'Les gens filment au lieu d’aider…'],
   cop: ['Partagez au max', 'Il va prendre cher', 'Courage aux collègues'],
+  river: ['Le permis bateau il l’a pas', 'Il est sorti ou pas ??', 'Mon cousin pompier dit qu’ils en sortent une par an 😳'],
 };
 // Crimes worth filming (a passer-by who sees one gets the phone out).
 const CRIMES = { murder: 'murder', copkill: 'cop', cop: 'cop', robbery: 'robbery', mugging: 'robbery', hostage: 'robbery', carjack: 'robbery' };

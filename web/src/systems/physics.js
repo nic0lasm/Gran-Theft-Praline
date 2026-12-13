@@ -227,7 +227,7 @@ export class BodyWorld {
     // (and the trams' modules: systems/tram.js)
     const list = g.tram && g.tram.mods.length ? g.vehicles.concat(g.tram.mods) : g.vehicles;
     for (const v of list) {
-      if (v.isBoat || v.removed || v.dyn || v.towBy) continue;
+      if (v.isBoat || v.removed || v.dyn || v.towBy || v.plunge) continue;
       let close = false;
       for (let i = 0; i < near.length; i += 2) {
         if (Math.abs(v.x - near[i]) < 14 && Math.abs(v.z - near[i + 1]) < 14) { close = true; break; }

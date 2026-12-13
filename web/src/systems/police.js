@@ -746,7 +746,7 @@ export class PoliceSystem {
     if (this.wanted === 0) this.maskWatch(dt);
     // Spawn / manage units.
     const want = UNITS[this.wanted];
-    const active = this.units.filter((v) => !v.dead && !v.leaving && (v.driver || v.dismounted) && !(v.block && v.dismounted)).length;
+    const active = this.units.filter((v) => !v.dead && !v.plunge && !v.leaving && (v.driver || v.dismounted) && !(v.block && v.dismounted)).length;
     this.spawnCd -= dt;
     if (active < want && this.spawnCd <= 0) { this.spawnCd = 3.5; this.spawnUnit(); }
     for (let i = this.units.length - 1; i >= 0; i--) {
@@ -759,7 +759,7 @@ export class PoliceSystem {
         continue;
       }
       if (v === pl.vehicle) { this.units.splice(i, 1); v.police = false; v.ai = null; v.siren = false; continue; }
-      if (!v.driver || v.dead) continue;
+      if (!v.driver || v.dead || v.plunge) continue;
       if (v.leaving) { v.ai.mode = 'cruise'; v.ai.drive(dt, g); continue; }
       v.ai.mode = 'follow';
       v.ai.cruise = 16 + this.wanted * 4 + (v.def.moto ? 4 : 0);
