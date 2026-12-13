@@ -31,6 +31,7 @@ import { Couples } from './systems/couples.js';
 import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
+import { Plunge } from './systems/plunge.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { MyCar } from './systems/myCar.js';
@@ -220,6 +221,7 @@ export class Game {
     this.prams = new Prams(this);
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
+    this.plunge = new Plunge(this);
     this.taser = new Taser(this);
     this.helis = new Helis(this);
     this.myCar = new MyCar(this);
@@ -321,6 +323,7 @@ export class Game {
   newGame(load) {
     this.gfx.batcher.enabled = true;
     if (this.partner) this.partner.reset();
+    if (this.plunge) this.plunge.reset();
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
     if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
@@ -540,6 +543,7 @@ export class Game {
         this.prams.reset();
         this.suitcases.reset();
         this.viral.reset();
+        this.plunge.reset();
         this.taser.reset();
         this.partner.reset();
         this.interiors.lateCall = null;
@@ -621,6 +625,8 @@ export class Game {
     collideVehicles(this.vehicles, (a, b, k) => this.onCarImpact(a, b, k));
     updateLooseDoors(dt, pl.x, pl.z);
     for (const v of this.vehicles) {
+      // (going into the river: plunge.js has it)
+      if (v.plunge) { v.visuals(dt, this.sky.night, this.time); continue; }
       // (a car asleep, still and sound: nothing below applies to it)
       if (v.rest && v.rest.on && v.vx === 0 && v.vz === 0 && !v.dead && !(v.burnTimer > 0) && v.health >= v.maxHealth * 0.4 && v !== pl.vehicle) continue;
       if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
@@ -890,9 +896,10 @@ export class Game {
       this.towing.update(dt);
     } else this.news.banner(null);
     this.checkpoints.update(dt);
+    if (!this.interior) this.plunge.probe();
     this.bodies.update(dt);
     this.peds.update(dt);
-    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); }
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); }
     this.partner.update(dt);
     this.nightlife.update(dt);
     if (!this.interior) this.debris.update(dt);

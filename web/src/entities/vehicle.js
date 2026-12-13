@@ -250,6 +250,7 @@ export class Vehicle {
 
   // controls: {throttle -1..1, steer -1..1, handbrake bool}
   physics(dt, controls, grid) {
+    if (this.plunge) return 0; // (going into the river: systems/plunge.js)
     if (this.dyn && this.dyn.prop) return 0; // (a parked scooter lying loose)
     if (this.dyn) {
       // Driven by the physics engine (carDynamics.js): the controls wait
@@ -1224,8 +1225,8 @@ export function collideVehicles(list, onImpact) {
 const _cells = new Map(), _moving = [];
 
 function collidePair(a, b, circ, onImpact) {
-  // (two cars in the physics engine meet there)
-  if (a.dyn && b.dyn) return;
+  // (two cars in the physics engine meet there; one going into the river)
+  if ((a.dyn && b.dyn) || a.plunge || b.plunge) return;
   const dx0 = b.x - a.x, dz0 = b.z - a.z;
   const rr = a.radius + b.radius;
   if (dx0 * dx0 + dz0 * dz0 > rr * rr) return;
