@@ -142,3 +142,22 @@ whose cut stands more than `GAP` over the game's ground floor).
 
 `lyon-14` maps the same pictures again (1,474 poses) and paints each texel from one picture
 (`SHARP=1`, ../README): sharp from a few metres, 3,275 m of sharp walls on the slopes.
+
+## The east of the rive gauche (lyon-24)
+
+The blocks along the zone's east edge (rivegauche-025 to 085: the streets east of the Guillotière, the
+Préfecture, the 3rd's grid of Haussmann streets) are seen by no Grand Lyon car picture that registers.
+1,240 pictures within 22 m of their walls (Panoramax search by tiles: ecartip's walks of 2026, a
+gyroroue survey of 2023, IGN, the few Grand Lyon cars of 2023; the CC BY-SA sets only help registration),
+mapped as the plateau was (`CAMERA_MODE=PER_IMAGE`, four districts by the game's z, `MAPPER=inc PRIORS=1`).
+On this flat ground a model came out tilted by 6 % (cameras up to 6 m above the street): `level.py`
+rights each model before `prior_align.py` and `icp.py`. Wall fits of 0.13 to 0.30 m; exported worst
+first with `LIFT=0.45 HTOL=1.0`, 1,134 poses. Painted with `SHARP=1 TEX_TARGET=0.016 TEX_NT=6 WALK_MIX=1`,
+one block at a time (the big ones take 7 GB and more: rivegauche-064, 93 Mtexels, does not fit in 16 GB and
+keeps its photomesh). Every sharp front and painted wall looked at in contact sheets: about 40 % turned down
+(trees, lamps and road signs painted on the wall, balconies seen at a slant, ghosts, seams); 15 blocks
+replaced, +53 sharp walls (some 720 m).
+
+```sh
+python3 level.py rge d20 write           # before prior_align.py and icp.py
+```
