@@ -495,6 +495,7 @@ export class Phone {
     const grid = this.game.grid;
     return grid.findNearest(x, z, (t, ix, iz) => {
       if (t !== T.OPEN && t !== T.PLAZA) return false;
+      if (grid.reach && grid.reach[iz * grid.w + ix] !== 1) return false; // (not in a courtyard shut in)
       for (let oz = -2; oz <= 2; oz++) for (let ox = -2; ox <= 2; ox++) if (grid.blockedI(ix + ox, iz + oz)) return false;
       return true;
     }, 40);

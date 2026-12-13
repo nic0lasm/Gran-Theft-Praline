@@ -218,6 +218,7 @@ export class Helis {
     const floor = this.floor(p.x, p.z);
     pl.x = p.x; pl.z = p.z; pl.y = floor > 0 && h.alt < 2.5 && this.floor(h.x, h.z) > 0 ? floor : 0;
     if (g.grid.blocked(pl.x, pl.z) && !(pl.y > 0)) { const q = h.doorPoint(1); pl.x = q.x; pl.z = q.z; }
+    if (!(pl.y > 0) && g.grid.blocked(pl.x, pl.z)) g.safeGround.land(pl, 'hélicoptère');
     g.audio.door();
     g.events.emit('exitVehicle', h);
     // (jumped from a little height: a fall)

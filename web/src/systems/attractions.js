@@ -52,6 +52,7 @@ export class Attractions {
     this.riding = null;
     pl.h.root.visible = true;
     pl.x = b.x; pl.z = b.z + 1;
+    g.safeGround.land(pl, 'grande roue');
     g.cam.yaw = 0;
   }
 

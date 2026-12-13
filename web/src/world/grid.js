@@ -219,6 +219,89 @@ export class Grid {
     return null;
   }
 
+  // ---- Where a walker can get to ------------------------------------------
+  // The free cells joined to the seeds (the square, the start) side to side
+  // through cells that do not block: a corner between two blocked cells is
+  // shut to a body 0.7 m wide. What is left out is shut in: a courtyard
+  // behind its block, a garden walled round. Nothing may put the player
+  // there (respawn, doors, taxis): reachable(), landing().
+  computeReach(seeds) {
+    const w = this.w, n = w * this.h, c = this.cells;
+    const r = this.reach || new Uint8Array(n);
+    r.fill(0);
+    const q = new Int32Array(n);
+    let freeN = 0;
+    for (let i = 0; i < n; i++) if (!Grid.blocks(c[i])) freeN++;
+    // Seed by seed (one may sit in a railed-off ring, the statue's): the
+    // first to join a good share of the town, else the widest.
+    let best = 0, bestSeed = -1;
+    for (const s of seeds) {
+      const p = s && this.findNearest(s.x, s.z, (t) => !Grid.blocks(t), 30);
+      if (!p) continue;
+      const i = this.iz(p.z) * w + this.ix(p.x);
+      const got = this.flood(r, q, i);
+      if (got > best) { best = got; bestSeed = i; }
+      if (got > freeN * 0.3) break;
+      r.fill(0);
+    }
+    if (bestSeed >= 0 && !r[bestSeed]) this.flood(r, q, bestSeed);
+    this.reach = r;
+    this.reachCount = best;
+    return best;
+  }
+
+  // (computeReach's fill from cell i into r, using q; returns the count)
+  flood(r, q, start) {
+    const w = this.w, n = r.length, c = this.cells;
+    let head = 0, tail = 0;
+    r[start] = 1; q[tail++] = start;
+    while (head < tail) {
+      const i = q[head++], x = i % w;
+      let j = i - 1;
+      if (x > 0 && !r[j] && c[j] !== T.BUILD && c[j] !== T.WATER && c[j] !== T.OBST) { r[j] = 1; q[tail++] = j; }
+      j = i + 1;
+      if (x < w - 1 && !r[j] && c[j] !== T.BUILD && c[j] !== T.WATER && c[j] !== T.OBST) { r[j] = 1; q[tail++] = j; }
+      j = i - w;
+      if (j >= 0 && !r[j] && c[j] !== T.BUILD && c[j] !== T.WATER && c[j] !== T.OBST) { r[j] = 1; q[tail++] = j; }
+      j = i + w;
+      if (j < n && !r[j] && c[j] !== T.BUILD && c[j] !== T.WATER && c[j] !== T.OBST) { r[j] = 1; q[tail++] = j; }
+    }
+    return tail;
+  }
+
+  // Joined to the streets and free now (without computeReach, any free cell).
+  reachable(x, z) {
+    const ix = Math.floor(x - this.minX), iz = Math.floor(z - this.minZ);
+    if (!this.inside(ix, iz)) return false;
+    const i = iz * this.w + ix;
+    if (Grid.blocks(this.cells[i])) return false;
+    return !this.reach || this.reach[i] === 1;
+  }
+
+  // A cell to set a body down on: reachable, free, the cells round it free
+  // within `room` (Chebyshev), pavement or square rather than carriageway.
+  standI(ix, iz, room = 1, road = false) {
+    if (!this.inside(ix, iz)) return false;
+    const i = iz * this.w + ix, t = this.cells[i];
+    if (this.reach && this.reach[i] !== 1) return false;
+    if (!(t === T.OPEN || t === T.PLAZA || t === T.GRASS || (road && t === T.ROAD))) return false;
+    for (let oz = -room; oz <= room; oz++) for (let ox = -room; ox <= room; ox++) if (this.blockedI(ix + ox, iz + oz)) return false;
+    return true;
+  }
+
+  // Where to put the player down near (x, z): the point itself if it is fit
+  // (reachable, free round it), else the nearest fit pavement, else the
+  // nearest fit road, else any reachable cell. Null only off any street.
+  landing(x, z, maxR = 150) {
+    const ix = this.ix(x), iz = this.iz(z);
+    if (this.standI(ix, iz, 1, true)) return { x, z, moved: false };
+    for (const [room, road] of [[1, false], [1, true], [0, true]]) {
+      const p = this.findNearest(x, z, (t, jx, jz) => this.standI(jx, jz, room, road), maxR);
+      if (p) return { x: p.x, z: p.z, moved: true };
+    }
+    return null;
+  }
+
   // ---- Coarse navigation grid (2 m) for A* -------------------------------
   buildNav() {
     const S = 2;
