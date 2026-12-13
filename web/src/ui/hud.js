@@ -244,7 +244,7 @@ export class Hud {
       const list = div('items');
       items.forEach((it) => {
         const b = document.createElement('button');
-        const price = it.price > 0 ? formatMoney(it.price) : it.price < 0 ? `+${formatMoney(-it.price)}` : 'gratuit';
+        const price = it.tag ? it.tag : it.price > 0 ? formatMoney(it.price) : it.price < 0 ? `+${formatMoney(-it.price)}` : 'gratuit';
         const a = document.createElement('span'); a.textContent = it.label;
         const pr = document.createElement('span'); pr.className = 'price'; pr.textContent = price;
         b.append(a, pr);

@@ -42,6 +42,7 @@ import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
+import { Armory } from './systems/armory.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -237,6 +238,7 @@ export class Game {
     this.pickpocket = new Pickpocket(this);
     this.loot = new Loot(this);
     this.deals = new Deals(this); // street deals of the stolen pralines
+    this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -353,6 +355,7 @@ export class Game {
       this.stash = data.stash || 0;
       this.stock.count = data.stock || 0;
       this.confiscated = data.confiscated || {};
+      this.armory.load(data.armory);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -367,6 +370,7 @@ export class Game {
       this.stash = 0;
       this.stock.count = 0;
       this.confiscated = {};
+      this.armory.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -388,7 +392,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -569,6 +573,7 @@ export class Game {
         this.pickpocket.reset();
         this.loot.reset();
         this.deals.reset();
+        this.armory.reset();
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -929,6 +934,7 @@ export class Game {
     this.rescue.update(dt);
     this.pizza.update(dt);
     this.deals.update(dt);
+    this.armory.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);

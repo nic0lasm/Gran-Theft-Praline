@@ -53,16 +53,22 @@ export class Player {
     this.hurtFlash = 0;
   }
 
-  giveWeapon(id, rounds) {
-    const w = WEAPONS[id];
+  // (soft: a find that does not fit on him is left, false; otherwise a
+  // full slot pushes another gun out to the boot or the hideout:
+  // systems/armory.js)
+  giveWeapon(id, rounds, soft = false) {
+    const w = WEAPONS[id], A = this.game.armory, fresh = !this.ammo[id];
+    if (fresh && soft && A && !A.room(id)) return false;
     if (!this.ammo[id]) this.ammo[id] = { clip: 0, reserve: 0 };
-    if (w.melee) { if (this.weapon === 'fists') this.weapon = id; return; }
+    if (w.melee) { if (this.weapon === 'fists') this.weapon = id; if (fresh && A) A.added(id); return true; }
     this.ammo[id].reserve += rounds;
     if (this.ammo[id].clip === 0) {
       const take = Math.min(w.clip, this.ammo[id].reserve);
       this.ammo[id].clip += take; this.ammo[id].reserve -= take;
     }
     if (this.weapon === 'fists') this.weapon = id;
+    if (fresh && A) A.added(id);
+    return true;
   }
 
   hasWeapon(id) { return id === 'fists' || !!this.ammo[id]; }
@@ -1829,6 +1835,11 @@ export class Player {
       leanPose(this.h.root, this.heading, null);
       return;
     }
+    if (g.armory.active && g.armory.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
     if (g.loot.active && g.loot.updatePlayer(dt)) {
       this.h.root.position.set(this.x, this.y || 0, this.z);
       leanPose(this.h.root, this.heading, null);
@@ -1999,7 +2010,12 @@ export class Player {
       // (the back of a car with someone in the boot: E pulls one out)
       const bc = g.bootBodies.cars.size && !g.interior && !this.dead && !aiming && !photo && !this.shield && !this.bodyTo ? this.bootCar() : null;
       this.bootTo = bc && g.bootBodies.count(bc) ? bc : null;
+      // (the boot of a car he drove: his guns, E: systems/armory.js)
+      this.armBootTo = !this.bootTo && !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && !this.drag ? g.armory.bootNear(this) : null;
     }
+    const armBoot = this.armBootTo && !this.armBootTo.removed && this.armBootTo.speed < 0.3 ? this.armBootTo : null;
+    // (a gun on the ground and no room for it: E swaps it for his)
+    const swap = g.pickups.swapTo && g.pickups.swapTo.active && !aiming ? g.pickups.swapTo : null;
     const bootTo = this.bootTo && !this.bootTo.removed && g.bootBodies.count(this.bootTo) ? this.bootTo : null;
     const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
@@ -2033,6 +2049,8 @@ export class Player {
       this.useTraboule(tr.t, tr.fromA);
     } else if (input.hit('KeyE') && deal && g.deals.use()) {
       return;
+    } else if (input.hit('KeyE') && swap && g.armory.swapGround(swap)) {
+      return;
     } else if (input.hit('KeyE') && body) {
       // (a tap goes through the pockets, E held drags it away; searched: drag)
       if (g.loot.searched(body)) { this.startDrag(body); return; }
@@ -2043,6 +2061,10 @@ export class Player {
     } else if (input.hit('KeyE') && bootTo) {
       this.bootTo = null;
       g.bootBodies.unload(bootTo);
+      return;
+    } else if (input.hit('KeyE') && armBoot && !body && !frisk) {
+      this.armBootTo = null;
+      g.armory.open(armBoot);
       return;
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
@@ -2077,13 +2099,15 @@ export class Player {
       if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
-    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : ''}`);
+    else if (swap && !g.hud.helpLocked) g.hud.help(g.armory.swapHelp(swap));
+    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : armBoot === v ? ' · E : ouvrir le coffre (armes)' : ''}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
     else if (deal && !g.hud.helpLocked) g.hud.help(deal);
     else if (body && !g.hud.helpLocked) g.hud.help(g.loot.searched(body) ? 'E : traîner le corps (déjà fouillé)' : 'E : fouiller le corps · E maintenu : le traîner');
     else if (frisk && !g.hud.helpLocked) g.hud.help('E : le fouiller');
     else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
+    else if (armBoot && !g.hud.helpLocked) g.hud.help('E : ouvrir le coffre (armes)');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     else if (this.caseHeld && !g.hud.helpLocked) g.hud.help('E : ouvrir la valise');
     else if (caseTo && !g.hud.helpLocked) g.hud.help('E : arracher la valise');

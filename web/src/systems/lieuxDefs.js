@@ -352,7 +352,8 @@ function planque() {
       B.fed -= dt;
       B.fish.position.set(B.bowl.x + Math.cos(B.fishT) * 0.07, B.bowl.y + Math.sin(B.fishT * 2.1) * 0.015, B.bowl.z + Math.sin(B.fishT) * 0.07);
       B.fish.rotation.y = -B.fishT;
-      for (const [id, m] of B.guns) m.visible = pl.hasWeapon(id);
+      // (the rack shows what waits here: armory.js)
+      for (const [id, m] of B.guns) m.visible = !!g.armory.home[id];
       B.vest.visible = !(s.flags.vestAt && g.time - s.flags.vestAt < 600) && pl.armor < 100;
       B.pralinesIM.count = Math.min(PRALINES, g.save.pralines.length);
       B.tvScreen.visible = B.tvOn;
@@ -536,9 +537,9 @@ function planque() {
       B.plane(6.96, 1.9, 7.5, 3.6, 1.8, -Math.PI / 2, new THREE.MeshStandardMaterial({ map: peg, roughness: 0.9 }));
       const metal = B.mat(0x1c1d20, { metalness: 0.7, roughness: 0.35 }), grip = B.mat(0x3e2723, { roughness: 0.6 });
       B.guns = [];
-      for (const [id, y, z] of [['pistol', 2.3, 8.6], ['smg', 2.3, 7.2], ['shotgun', 1.55, 7.6]]) {
-        const gun = gunShape(id, metal, grip);
-        gun.scale.setScalar(id === 'pistol' ? 1.6 : 1.3);
+      for (const [id, y, z] of [['pistol', 2.3, 8.6], ['smg', 2.3, 7.2], ['shotgun', 1.55, 7.6], ['rifle', 1.25, 7.6], ['sniper', 2.62, 7.7], ['taser', 2.3, 9.05]]) {
+        const gun = gunShape(id === 'taser' ? 'pistol' : id, metal, grip);
+        gun.scale.setScalar(id === 'pistol' || id === 'taser' ? 1.6 : 1.3);
         gun.position.set(6.9, y, z);
         gun.rotation.y = Math.PI / 2;
         B.group.add(gun);
@@ -557,6 +558,7 @@ function planque() {
       });
       B.group.add(B.vest);
       B.act({ x: 5.3, z: 6.6, r: 0.8, label: 'Caisse de munitions : recharger', act: (s) => ammoCrate(s) });
+      B.act({ x: 5.35, z: 7.5, r: 0.5, label: (s) => `Râtelier : prendre ou ranger des armes${Object.keys(s.game.armory.home).length ? ` (${Object.keys(s.game.armory.home).length} ici)` : ''}`, act: (s) => s.game.armory.rack() });
       B.act({ x: 5.3, z: 8.4, r: 0.8, label: 'Gilet pare-balles de rechange', act: (s) => spareVest(s) });
 
       // -- Safe, telescope, window (front right).
