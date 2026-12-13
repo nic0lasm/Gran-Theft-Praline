@@ -126,14 +126,32 @@ export class Buckets {
 // that double up to GROW_CHUNK floats and are never copied while growing:
 // only take() or view() joins them, once. Geometry built this way does not
 // leave big arrays of doubles behind.
+//
+// The full-size chunks of a list that is done with (release(), after its
+// take()) go to a pool the next lists fill again: while the town is built,
+// the chunks of one front's geometry carry the next one's, instead of piling
+// up as garbage the browser collects later (drainGrowPool() at the end of
+// the load lets the pool go).
 const GROW_CHUNK = 1 << 18;
+const POOL_MAX = 96; // (chunks of 1 MB)
+let pool = [];
+export function drainGrowPool() { pool = []; }
 export class Grow {
-  constructor(n = 1024) { this.a = new Float32Array(n); this.n = 0; this.full = []; this.length = 0; }
+  constructor(n = 1024) { this.a = new Float32Array(n); this.n = 0; this.full = []; this.length = 0; this.own = false; }
   // (the current chunk is full: the next one, twice as big up to the cap)
   next() {
     this.full.push(this.a);
-    this.a = new Float32Array(Math.min(Math.max(this.a.length * 2, 1024), GROW_CHUNK));
+    const k = Math.min(Math.max(this.a.length * 2, 1024), GROW_CHUNK);
+    this.a = k === GROW_CHUNK && pool.length ? pool.pop() : new Float32Array(k);
+    this.own = true;
     this.n = 0;
+  }
+  // Done with: its chunks to the pool (only those next() made: nothing else
+  // can still see them, take() copies), the list empty again.
+  release() {
+    for (const c of this.full) if (c.length === GROW_CHUNK && pool.length < POOL_MAX) pool.push(c);
+    if (this.own && this.a.length === GROW_CHUNK && pool.length < POOL_MAX) pool.push(this.a);
+    this.a = new Float32Array(1024); this.n = 0; this.full = []; this.length = 0; this.own = false;
   }
   // (one, two or three values at a time, the usual case, without a loop)
   push(x, y, z) {
@@ -159,7 +177,7 @@ export class Grow {
     if (this.full.length) {
       const b = this.take();
       this.full.length = 0;
-      this.a = b;
+      this.a = b; this.own = false;
       this.n = b.length;
     }
     return this.a.subarray(0, this.n);

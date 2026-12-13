@@ -81,7 +81,7 @@ import { LampHalos } from './render/lampHalos.js';
 import { T } from './world/grid.js';
 import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
-import { dist, rand, formatMoney } from './util.js';
+import { dist, rand, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { TaxiService } from './systems/taxi.js';
 import { RescueService, FireBrigade } from './systems/rescue.js';
@@ -243,6 +243,7 @@ export class Game {
     await this.interiors.buildStreets(progress);
     this.placeSpawn();
     await progress.step('derniers');
+    drainGrowPool(); // (the town's geometry is built: its spare chunks go)
     this.river = new RiverSystem(this);
     this.attractions = new Attractions(this);
     this.checkpoints = new Checkpoints(this);

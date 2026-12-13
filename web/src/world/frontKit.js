@@ -85,9 +85,12 @@ export class Acc {
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
     g.setAttribute('color', new THREE.BufferAttribute(this.c.take(), 3));
     if (this.ix) {
-      const f = this.ix.take(), big = this.p.length / 3 > 65535;
-      g.setIndex(new THREE.BufferAttribute(big ? Uint32Array.from(f) : Uint16Array.from(f), 1));
+      // (written straight into the index array: no float copy in between)
+      const n = this.ix.length, big = this.p.length / 3 > 65535;
+      g.setIndex(new THREE.BufferAttribute(this.ix.copyTo(big ? new Uint32Array(n) : new Uint16Array(n)), 1));
+      this.ix.release();
     }
+    this.p.release(); this.n.release(); this.uv.release(); this.c.release();
     g.computeBoundingSphere();
     return g;
   }

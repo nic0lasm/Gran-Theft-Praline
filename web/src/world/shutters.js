@@ -248,7 +248,7 @@ export function addShutter(acc, frames, F, f, o) {
 // shutters of the shops shut, the awnings of those open.
 export function buildShutters(world, fronts, acc, awnAcc, awnMat) {
   const toggled = (a, mat, name) => {
-    const geo = a.geometry(), total = a.p.length / 3;
+    const total = a.p.length / 3, geo = a.geometry();
     const index = new THREE.BufferAttribute(total > 65535 ? new Uint32Array(total) : new Uint16Array(total), 1);
     index.setUsage(THREE.DynamicDrawUsage);
     geo.setIndex(index);

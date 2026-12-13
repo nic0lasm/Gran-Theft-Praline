@@ -1069,52 +1069,60 @@ export class InteriorSystem {
       const pos = geo.attributes.position, idx = geo.index;
       const n = (idx ? idx.count : pos.count) / 3;
       if (n < 3000) { out.push(m); continue; }
-      // (the big meshes' triangles in world space, bucketed once by 32 m
-      // cells: the merged meshes now span the whole Presqu'île)
+      // (the big meshes' triangles bucketed once by 32 m cells: the merged
+      // meshes now span the whole city. Compact: per cell a run of triangle
+      // numbers in one Int32Array, the world positions worked out only for
+      // the triangles a query keeps.)
       let T = this.facadeTris.get(m);
+      const raw = pos.isBufferAttribute && !pos.normalized && pos.itemSize === 3 ? pos.array : null;
+      const I = idx && idx.isBufferAttribute ? idx.array : null, e = m.matrixWorld.elements;
+      const vid = (t, k) => (idx ? (I ? I[t * 3 + k] : idx.getX(t * 3 + k)) : t * 3 + k);
+      const put = (v, i) => {
+        if (!raw) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); return; }
+        const x = raw[i * 3], y = raw[i * 3 + 1], z = raw[i * 3 + 2];
+        const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+        v.x = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+        v.y = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+        v.z = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+      };
+      const tri = (t) => { put(a, vid(t, 0)); put(b, vid(t, 1)); put(c, vid(t, 2)); };
       if (!T) {
-        const P = new Float32Array(n * 9), cells = new Map(), C = 32;
-        // (plain float positions read straight from the array, with
-        // Vector3.applyMatrix4's own arithmetic)
-        const raw = pos.isBufferAttribute && !pos.normalized && pos.itemSize === 3 ? pos.array : null;
-        const I = idx && idx.isBufferAttribute ? idx.array : null, e = m.matrixWorld.elements;
-        const put = (v, i, o) => {
-          if (!raw) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).toArray(P, o); return; }
-          const x = raw[i * 3], y = raw[i * 3 + 1], z = raw[i * 3 + 2];
-          const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
-          P[o] = v.x = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
-          P[o + 1] = v.y = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
-          P[o + 2] = v.z = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
-        };
-        for (let t = 0; t < n; t++) {
-          const i0 = idx ? (I ? I[t * 3] : idx.getX(t * 3)) : t * 3, i1 = idx ? (I ? I[t * 3 + 1] : idx.getX(t * 3 + 1)) : t * 3 + 1, i2 = idx ? (I ? I[t * 3 + 2] : idx.getX(t * 3 + 2)) : t * 3 + 2;
-          put(a, i0, t * 9); put(b, i1, t * 9 + 3); put(c, i2, t * 9 + 6);
-          const i0x = Math.floor(Math.min(a.x, b.x, c.x) / C), i1x = Math.floor(Math.max(a.x, b.x, c.x) / C);
-          const j0 = Math.floor(Math.min(a.z, b.z, c.z) / C), j1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
-          if ((i1x - i0x + 1) * (j1 - j0 + 1) > 64) { (cells.get('big') || cells.set('big', []).get('big')).push(t); continue; }
-          for (let i = i0x; i <= i1x; i++) for (let j = j0; j <= j1; j++) {
-            const k = i * 65536 + j;
-            let l = cells.get(k);
-            if (!l) cells.set(k, (l = []));
-            l.push(t);
+        const C = 32, slot = new Map(), counts = [], big = [];
+        // (two passes: count per cell, then fill)
+        const each = (fn) => {
+          for (let t = 0; t < n; t++) {
+            tri(t);
+            const i0x = Math.floor(Math.min(a.x, b.x, c.x) / C), i1x = Math.floor(Math.max(a.x, b.x, c.x) / C);
+            const j0 = Math.floor(Math.min(a.z, b.z, c.z) / C), j1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
+            if ((i1x - i0x + 1) * (j1 - j0 + 1) > 64) { if (fn === count) big.push(t); continue; }
+            for (let i = i0x; i <= i1x; i++) for (let j = j0; j <= j1; j++) fn(i * 65536 + j, t);
           }
-        }
-        T = { P, cells, C };
+        };
+        const count = (k) => { let s = slot.get(k); if (s === undefined) { s = counts.length; slot.set(k, s); counts.push(0); } counts[s]++; };
+        each(count);
+        const start = new Int32Array(counts.length + 1);
+        for (let s = 0; s < counts.length; s++) start[s + 1] = start[s] + counts[s];
+        const items = new Int32Array(start[counts.length]), fill = start.slice(0, counts.length);
+        each((k, t) => { items[fill[slot.get(k)]++] = t; });
+        T = { slot, start, items, big, C };
         this.facadeTris.set(m, T);
       }
-      const P = T.P, seen = new Set(), keep = [];
-      const cand = [...(T.cells.get('big') || [])];
+      const seen = new Set(), keep = [];
+      const cand = [...T.big];
       for (let i = Math.floor(area.min.x / T.C); i <= Math.floor(area.max.x / T.C); i++) {
-        for (let j = Math.floor(area.min.z / T.C); j <= Math.floor(area.max.z / T.C); j++) for (const t of T.cells.get(i * 65536 + j) || []) cand.push(t);
+        for (let j = Math.floor(area.min.z / T.C); j <= Math.floor(area.max.z / T.C); j++) {
+          const s = T.slot.get(i * 65536 + j);
+          if (s !== undefined) for (let q = T.start[s]; q < T.start[s + 1]; q++) cand.push(T.items[q]);
+        }
       }
       cand.sort((p, q) => p - q);
       for (const t of cand) {
         if (seen.has(t)) continue;
         seen.add(t);
-        const o = t * 9;
-        if (Math.max(P[o], P[o + 3], P[o + 6]) < area.min.x || Math.min(P[o], P[o + 3], P[o + 6]) > area.max.x) continue;
-        if (Math.max(P[o + 2], P[o + 5], P[o + 8]) < area.min.z || Math.min(P[o + 2], P[o + 5], P[o + 8]) > area.max.z) continue;
-        for (let k = 0; k < 9; k++) keep.push(P[o + k]);
+        tri(t);
+        if (Math.max(a.x, b.x, c.x) < area.min.x || Math.min(a.x, b.x, c.x) > area.max.x) continue;
+        if (Math.max(a.z, b.z, c.z) < area.min.z || Math.min(a.z, b.z, c.z) > area.max.z) continue;
+        keep.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
       }
       if (!keep.length) continue;
       const g = new THREE.BufferGeometry();
