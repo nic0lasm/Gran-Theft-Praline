@@ -814,6 +814,8 @@ export class MissionSystem {
   start(i) {
     const def = MISSIONS[i];
     const g = this.game;
+    // (the story is his: back to Nicolito if Jo was played)
+    if (g.partner) g.partner.unswapNow();
     this.active = {
       def, step: -1, d: {}, owned: [],
       setBlip: (p, r = 3) => { this.blip = p ? { x: p.x, z: p.z, r } : null; },

@@ -13,9 +13,12 @@
 // kerb (he gets out of the car near a shop), she slides over to the wheel
 // and keeps the engine running: out with the police on him, she pulls up
 // to him and drives the getaway while he rides beside her.
+// U swaps who is played (GTA 6's duo): the player becomes Jo, at her place,
+// and Nicolito walks at her shoulder with the same brain; U again, back.
 
 import { Ped } from './peds.js';
-import { randomOutfit } from '../entities/humanoid.js';
+import { LINES } from './speech.js';
+import { randomOutfit, PLAYER_OUTFIT } from '../entities/humanoid.js';
 import { rageBrain } from './roadRage.js';
 import { Driver } from './traffic.js';
 import { T } from '../world/grid.js';
@@ -69,14 +72,21 @@ export class Partner {
     this.drv = null; this.swapping = false;
     this.indoor = null; this.post = null; this.heistOn = false; this.covering = null;
     this.wheelTold = false; this.shopTold = false;
+    if (this.as) this.unswapNow();
+    this.as = null; this.swapTold = false;
   }
 
   get active() { return !!this.p && !this.p.removed; }
+  // The one at the shoulder (Nicolito while she is played).
+  get N() { return this.as ? 'Nicolito' : 'Jo'; }
+  get E() { return this.as ? 'il' : 'elle'; }
+  get LA() { return this.as ? 'le' : 'la'; }
 
   // ---- The phone ---------------------------------------------------------
   // What she answers, and the choices offered (phone.js draws them).
   phone() {
     const g = this.game, pl = g.player;
+    if (this.as) return { say: this.active ? 'Nicolito : « Je suis juste derrière toi, Jo. »' : 'Messagerie de Jo… c’est toi qui as son téléphone.', rows: [] };
     if (this.cooldownT > 0) return { say: this.downT ? 'Je suis encore aux urgences, à Édouard-Herriot. Ils me lâchent dans pas longtemps. Rappelle-moi.' : 'Tu m’as tiré dessus, Nicolito. Laisse-moi souffler un peu.', rows: [] };
     if (this.st === 'coming') return { say: 'J’arrive, j’arrive. Deux minutes.', rows: [] };
     if (this.active && this.st !== 'leaving') {
@@ -121,6 +131,8 @@ export class Partner {
 
   say(kind, force = false, cd = 6) {
     const g = this.game;
+    // (Nicolito at her shoulder, she played: his own lines, else nothing)
+    if (this.as) { kind += 'Nico'; if (!LINES[kind]) return; }
     if (this.active && g.speech) g.speech.say(this.p, kind, { cd, force });
   }
 
@@ -152,17 +164,96 @@ export class Partner {
     const g = this.game;
     const s = this.spotNear(rMin, rMax);
     if (!s) return false;
-    const outfit = { ...randomOutfit(), female: true, avatar: 'Female_Adult_08', hat: null, handbag: null, shopping: null, bag: null, legs: 'pants', sleeves: 'long', build: 1 };
-    const p = new Ped(g, s.x, s.z, { persistent: true, outfit, name: 'Jo' });
-    p.speaker = 'Jo'; p.ally = true; p.h.vip = true;
+    if (this.as) {
+      // (she is played: it is Nicolito who comes back)
+      this.make(s.x, s.z, this.heroOutfit, 'Nicolito');
+      this.p.heading = this.p.vh = Math.atan2(g.player.x - s.x, g.player.z - s.z);
+      return true;
+    }
+    this.joOutfit = { ...randomOutfit(), female: true, avatar: 'Female_Adult_08', hat: null, handbag: null, shopping: null, bag: null, legs: 'pants', sleeves: 'long', build: 1 };
+    this.make(s.x, s.z, this.joOutfit, 'Jo');
+    this.p.heading = this.p.vh = Math.atan2(g.player.x - s.x, g.player.z - s.z);
+    return true;
+  }
+
+  // Her body (or his, swapped), with the partner's brain.
+  make(x, z, outfit, name) {
+    const g = this.game;
+    const p = new Ped(g, x, z, { persistent: true, outfit, name });
+    p.speaker = name; p.ally = true; p.h.vip = true;
     p.health = HP; p.maxHealth = HP;
     p.brain = partnerBrain; p.anim = 'idle';
     p.gunSound = 'pistol'; p.h.setGun('pistol'); p.h.gun.visible = false;
-    p.heading = p.vh = Math.atan2(g.player.x - p.x, g.player.z - p.z);
     g.peds.list.push(p);
     this.p = p;
     this.path = null; this.bestD = Infinity; this.stuckT = 0;
-    return true;
+    return p;
+  }
+
+  // ---- Taking turns: U plays the other one ---------------------------------
+  // Why not now (null: go).
+  swapBlock() {
+    const g = this.game, pl = g.player, p = this.p;
+    if (!this.active || this.st !== 'with') return this.as ? null : 'Appelez d’abord Jo (téléphone, T) pour jouer à deux.';
+    if (g.missions.active) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
+    if (g.interior) return 'Pas à l’intérieur.';
+    if (pl.vehicle || p.inVehicle || pl.boarding) return 'Descendez de voiture d’abord.';
+    if (pl.dead || pl.rag || pl.getup || pl.cuffed || pl.swim || pl.busy || pl.shield || pl.climb || pl.onCar) return 'Pas maintenant.';
+    if (p.wounded || p.rag || p.fly || p.getup || p.dead) return this.as ? 'Nicolito est à terre.' : 'Jo est à terre.';
+    if (dist(p.x, p.z, pl.x, pl.z) > 60) return 'Trop loin l’un de l’autre.';
+    return null;
+  }
+
+  trySwap() {
+    const g = this.game;
+    const why = this.swapBlock();
+    if (why) { g.hud.toast(why); return; }
+    // (the partner gone while she was played: back to him where she stands)
+    if (this.as && !this.active) { this.swapping = true; g.hud.fade(0.6, () => { this.swapping = false; this.unswapNow(); }); return; }
+    this.swapping = true;
+    g.hud.fade(0.6, () => {
+      this.swapping = false;
+      if (this.swapBlock()) return;
+      this.swapBodies(true);
+      g.hud.toast(this.as ? 'Vous jouez Jo. Nicolito vous suit (J : attendre / suivre). U : revenir à Nicolito.' : 'Retour à Nicolito.');
+    });
+  }
+
+  // Bodies swapped: the player into the other one (at that one's place when
+  // `move`, else each stays where it stands), the partner into the first.
+  swapBodies(move) {
+    const g = this.game, pl = g.player, p = this.p;
+    const toJo = !this.as;
+    if (toJo) this.heroOutfit = pl.outfit || PLAYER_OUTFIT;
+    const mine = { x: pl.x, z: pl.z, h: pl.heading, k: pl.health / 100 };
+    const hers = { x: p.x, z: p.z, h: p.heading, k: p.health / (p.maxHealth || HP) };
+    // (the one walking beside becomes the other: removed, made again)
+    this.p = null;
+    p.remove();
+    pl.setOutfit(toJo ? this.joOutfit : this.heroOutfit, true);
+    this.as = toJo ? 'nico' : null;
+    const at = move ? mine : hers, me = move ? hers : mine;
+    const q = this.make(at.x, at.z, toJo ? this.heroOutfit : this.joOutfit, toJo ? 'Nicolito' : 'Jo');
+    q.health = Math.max(20, Math.round(hers.k * HP));
+    q.heading = q.vh = at.h;
+    q.sync();
+    pl.x = me.x; pl.z = me.z; pl.heading = me.h; pl.vx = pl.vz = 0; pl.speed = 0;
+    pl.health = Math.max(20, Math.round(mine.k * 100));
+    pl.h.root.position.set(pl.x, 0, pl.z); pl.h.root.rotation.set(0, pl.heading, 0);
+    g.cam.yaw = pl.heading + Math.PI;
+    this.order = 'follow'; this.hold = null; this.target = null; this.armedT = 0;
+    this.farT = 0; this.helloT = -1;
+  }
+
+  // Back to Nicolito at once (a mission starts, a respawn, a new game):
+  // each stays where it stands.
+  unswapNow() {
+    const g = this.game, pl = g.player;
+    if (!this.as) return;
+    if (this.active && !this.p.inVehicle && !this.p.wounded) { this.swapBodies(false); return; }
+    if (this.active) { this.drop(); this.st = 'off'; } // (rather than a Jo in his clothes)
+    this.as = null;
+    pl.setOutfit(this.heroOutfit, true);
   }
 
   // Set her down near the player out of sight (lost behind, back out of a
@@ -208,8 +299,8 @@ export class Partner {
     p.h.gun.visible = false; p.anim = 'idle';
     if (!p.fly) this.fall(p, p.lastHit);
     this.downT = 0; this.revT = 0; this.kickAt = 0;
-    if (g.speech) g.speech.say(p, 'joDown', { force: true });
-    g.hud.toast('Jo est à terre : maintenez E près d’elle pour la relever.');
+    this.say('joDown', true);
+    g.hud.toast(`${this.N} est à terre : maintenez E près ${this.as ? 'de lui' : 'd’elle'} pour ${this.LA} relever.`);
     return true;
   }
 
@@ -725,7 +816,7 @@ export class Partner {
     this.drv = this.newDrv(v);
     this.holdWheel(v, this.drv);
     this.say('joWheelWait', true);
-    if (!this.wheelTold) { this.wheelTold = true; g.hud.toast('Jo passe au volant et laisse tourner le moteur. F près de la voiture : monter côté passager pour la fuite · J : elle descend vous suivre.'); }
+    if (!this.wheelTold) { this.wheelTold = true; g.hud.toast(`${this.N} passe au volant et laisse tourner le moteur. F près de la voiture : monter côté passager pour la fuite · J : ${this.E} descend vous suivre.`); }
   }
 
   // Waiting at the wheel for him (parked, hazards off, engine on).
@@ -820,7 +911,7 @@ export class Partner {
     p.cover = null; p.crouch = false; p.h.gun.visible = false;
     p.path = null; this.path = null; this.bestD = Infinity; this.stuckT = 0;
     p.sync();
-    if (!this.shopTold) { this.shopTold = true; g.hud.toast('Jo entre avec vous et garde la porte. Braquez la caisse : elle tient les clients et le vigile.'); }
+    if (!this.shopTold) { this.shopTold = true; g.hud.toast(`${this.N} entre avec vous et garde la porte. Braquez la caisse : ${this.E} tient les clients et le vigile.`); }
   }
 
   // Out of the door after him (interiors.leave, once he is on the pavement).
@@ -835,7 +926,7 @@ export class Partner {
     if (!this.active) return;
     p.h.root.visible = true;
     if (p.wounded) {
-      g.hud.toast('Jo est restée à terre dans la boutique : les secours l’ont emmenée à Édouard-Herriot.');
+      g.hud.toast(this.as ? 'Nicolito est resté à terre dans la boutique : les secours l’ont emmené à Édouard-Herriot.' : 'Jo est restée à terre dans la boutique : les secours l’ont emmenée à Édouard-Herriot.');
       this.drop(); this.st = 'off'; this.cooldownT = 420; this.downT = 1;
       return;
     }
@@ -950,6 +1041,7 @@ export class Partner {
   // ---- Every frame ---------------------------------------------------------
   update(dt) {
     const g = this.game, pl = g.player;
+    if (g.input.hit('KeyU') && !g.phone.open && !this.swapping && !g.paused) this.trySwap();
     if (this.cooldownT > 0) this.cooldownT -= dt;
     if (this.st === 'off') return;
     if (this.st === 'coming') {
@@ -964,7 +1056,7 @@ export class Partner {
       // Left far behind: she comes back once he is on foot and still for a bit.
       const still = (!pl.vehicle || this.waitingCar()) && !g.interior && pl.speed < 2 && !pl.dead && !pl.swim;
       this.rejoinT = still ? this.rejoinT + dt : 0;
-      if (this.rejoinT > 4 && this.spawn(26, 38)) { this.st = 'with'; this.order = 'follow'; this.hold = null; g.hud.toast('Jo : « Je te rejoins, je suis à deux rues. »'); }
+      if (this.rejoinT > 4 && this.spawn(26, 38)) { this.st = 'with'; this.order = 'follow'; this.hold = null; g.hud.toast(`${this.N} : « Je te rejoins, je suis à deux rues. »`); }
       return;
     }
     const p = this.p;
@@ -987,7 +1079,10 @@ export class Partner {
     if (w > 0 && this.wanted === 0) this.say('joWanted', true);
     else if (w === 0 && this.wanted > 0) this.say('joLost', false, 10);
     this.wanted = w;
-    if (this.helloT >= 0 && this.st === 'with' && dist(p.x, p.z, pl.x, pl.z) < 6) { this.helloT = -1; this.say('joHello', true); }
+    if (this.helloT >= 0 && this.st === 'with' && dist(p.x, p.z, pl.x, pl.z) < 6) {
+      this.helloT = -1; this.say('joHello', true);
+      if (!this.swapTold) { this.swapTold = true; g.hud.toast('U : jouer Jo (et revenir à Nicolito), comme un duo.'); }
+    }
     if (this.kill) { if (this.kill.dead) this.say('joKill', false, 6); this.kill = null; }
     if (p.wounded) { this.updateDown(p, dt); return; }
     this.helpOn = false;
@@ -1041,21 +1136,21 @@ export class Partner {
       if (g.input.key('KeyE')) {
         this.revT += dt;
         pl.speed = 0; pl.vx = pl.vz = 0;
-        if (!g.hud.helpLocked) g.hud.help(`Jo : on la relève… ${Math.min(99, Math.round(this.revT / 1.6 * 100))} %`);
+        if (!g.hud.helpLocked) g.hud.help(`${this.N} : on ${this.LA} relève… ${Math.min(99, Math.round(this.revT / 1.6 * 100))} %`);
         if (this.revT >= 1.6) {
           p.wounded = false; p.bleedT = 0; p.health = 70;
           this.revT = 0; this.downT = 0;
           g.audio.pass && g.audio.pass();
-          if (g.speech) g.speech.say(p, 'joUp', { force: true });
+          this.say('joUp', true);
         }
       } else {
         this.revT = Math.max(0, this.revT - dt);
-        if (!g.hud.helpLocked) g.hud.help('E (maintenu) : relever Jo');
+        if (!g.hud.helpLocked) g.hud.help(`E (maintenu) : relever ${this.N}`);
       }
     } else this.revT = 0;
     // (taken to hospital: when nobody sees, after a minute)
     if (this.downT > 60 && (!this.seen(p.x, p.z) || dist(p.x, p.z, pl.x, pl.z) > 40 || this.downT > 120)) {
-      g.hud.toast('Le SAMU a emmené Jo à l’hôpital Édouard-Herriot. Elle s’en remettra.');
+      g.hud.toast(this.as ? 'Le SAMU a emmené Nicolito à l’hôpital Édouard-Herriot. Il s’en remettra.' : 'Le SAMU a emmené Jo à l’hôpital Édouard-Herriot. Elle s’en remettra.');
       this.drop(); this.st = 'off'; this.cooldownT = 420; this.downT = 1;
     }
   }

@@ -636,7 +636,7 @@ export class Ped {
     const g = this.game, S = g.speech;
     if (g.time - (this.bumpAt ?? -9) < 1.2) return null;
     this.bumpAt = g.time;
-    if (this.ally) { if (S) S.say(this, 'joBump', { cd: 12 }); return false; }
+    if (this.ally) { if (g.partner) g.partner.say('joBump', false, 12); return false; }
     if (this.cop || this.persistent || this.hostage || this.brain) {
       if (S) S.say(this, 'bump', { cd: 4 });
       return false;
@@ -2468,7 +2468,7 @@ export class PedSystem {
   // the sights a couple of seconds at close range, they throw him their
   // wallet and run (a mugging: someone calls the police).
   aimedAt(p, dt = 0) {
-    if (p.ally) { if (this.game.speech && !p.wounded) this.game.speech.say(p, 'joAimed', { cd: 10 }); return; }
+    if (p.ally) { if (this.game.partner && !p.wounded) this.game.partner.say('joAimed', false, 10); return; }
     if (p.dead || p.cop || p.inVehicle || p.armedClerk || p.armedGuard) return; // (a cashier with his pump gun: interiors.js; cash-in-transit guards)
     if (p.mugged && p.state !== 'hands') return;
     const g = this.game, pl = g.player;

@@ -82,7 +82,7 @@ export class PoliceSystem {
 
   suspect() {
     const v = this.game.player.vehicle;
-    if (!v) return 'un homme à pied';
+    if (!v) return this.game.partner && this.game.partner.as ? 'une femme à pied' : 'un homme à pied';
     const name = VEH_NAMES[v.type] || 'un véhicule';
     if (NO_COLOUR.has(v.type) || !v.bodyMat) return name;
     return name + ' ' + colourName(v.bodyMat.color.getHex(), name.startsWith('une'));

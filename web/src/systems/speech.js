@@ -224,6 +224,47 @@ export const LINES = {
   joGetIn: ['Monte ! Monte !', 'Grimpe, vite !', 'Allez, monte, ils arrivent !', 'Dans la voiture, maintenant !'],
   joGetaway: ['Accroche-toi !', 'On décolle !', 'Ceinture ! Enfin, si t’as le temps.', 'C’est parti, je les sème !'],
   joWaiting: ['Tu fais quoi, là-dedans ?', 'Je vais finir par prendre une amende…', 'Le moteur tourne, Nicolito. L’essence aussi.'],
+  // Nicolito at Jo's shoulder, she played (systems/partner.js, U).
+  joFollowNico: ['Je te suis, Jo.', 'Vas-y, je colle.', 'Derrière toi.'],
+  joHoldNico: ['Je bouge pas.', 'J’attends là. Fais pas de bêtise.', 'Ok, je garde la position.'],
+  joInNico: ['Je monte.', 'Roule, Jo.', 'C’est toi qui conduis ? Bon.'],
+  joPillionNico: ['Je monte derrière. Doucement.', 'Accroche-toi, enfin, je m’accroche.'],
+  joWaitNico: ['Hé ! Attends-moi !', 'Jo ! Je suis pas monté !', 'Sympa. Je vais à pied.'],
+  joCombatNico: ['Je te couvre !', 'Baisse la tête, Jo !', 'Ça chauffe ! Je tire !', 'À couvert !'],
+  joKillNico: ['Un de moins.', 'Il bougera plus.', 'Touché.'],
+  joDownNico: ['Je suis touché ! Jo !', 'Aïe… je saigne… aide-moi…', 'Ils m’ont eu… relève-moi…'],
+  joUpNico: ['Merci, Jo. Je te dois une bière.', 'Ça pique. On continue.', 'Pas un mot à Lulu.'],
+  joHitNico: ['Aïe !', 'Je suis touché, ça va !', 'Ils me visent !'],
+  joFFNico: ['Eh ! C’est moi, Jo !', 'Tu vises qui, là ?!', 'Range ça ! Je suis de ton côté !'],
+  joQuitNico: ['Tu me tires dessus ? Je rentre.', 'Débrouille-toi toute seule, Jo.'],
+  joDriveByNico: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Plus près !'],
+  joCrashNico: ['Ma nuque !', 'Doucement, Jo !', 'Regarde devant !'],
+  joBurnNico: ['Ça crame ! Dehors !', 'Sors, ça va péter !'],
+  joChatNico: ['Tu crois que Lulu nous paie assez ?', 'Corbas, plus jamais. Plutôt crever.', 'Le Baron, il va finir par nous trouver.', 'Une Praluline ? Non ? Tant pis.'],
+  joWantedNico: ['Les flics ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.'],
+  joLostNico: ['On les a semés.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier.'],
+  joDriveNico: ['Pousse-toi, je conduis.', 'Change de place, Jo.'],
+  joWheelNico: ['Tiens, il est à toi.', 'Vas-y, conduis.'],
+  joPullNico: ['Attends, je me range.', 'Deux secondes, je me gare.'],
+  joThereNico: ['On y est.', 'Terminus.', 'C’est ici. Je laisse tourner.'],
+  joChaseNico: ['Accroche-toi !', 'Ils nous lâchent pas, tire !', 'Je grille le feu !'],
+  joDrivingNico: ['Lyon le soir, quand même…', 'Mets un peu de musique.'],
+  joNoBikeNico: ['Sur ce truc ? Conduis, toi.'],
+  joStuckNico: ['On est coincés. Prends le volant.'],
+  joStopFirstNico: ['Arrête-toi d’abord !', 'Freine, et on échange.'],
+  joAimedNico: ['Baisse ton flingue, Jo.', 'Pas dans ma direction.'],
+  joBumpNico: ['Doucement, c’est moi.', 'Tu me marches dessus, Jo.'],
+  joShopNico: ['Je garde la porte.', 'Je reste à l’entrée.'],
+  joFloorNico: ['Tout le monde à terre !', 'À genoux ! Les mains sur la tête !', 'Personne ne bouge !'],
+  joGuardNico: ['Toi, le vigile ! Les mains en l’air !', 'Fais pas le héros. À terre !'],
+  joClerkNico: ['Pose ce fusil ! Doucement !', 'Les mains sur le comptoir !'],
+  joCopsComingNico: ['Les flics arrivent ! Faut sortir !', 'J’entends les sirènes, Jo !'],
+  joOutNico: ['Dehors ! Cours !', 'On se casse !'],
+  joWheelWaitNico: ['Je reste au volant. Fais vite, Jo.', 'Moteur chaud. Je bouge pas.'],
+  joPickupNico: ['Bouge pas, j’arrive !', 'Je viens te chercher !'],
+  joGetInNico: ['Monte ! Monte !', 'Grimpe, vite !', 'Dans la voiture, Jo !'],
+  joGetawayNico: ['Accroche-toi !', 'On décolle !', 'C’est parti, je les sème !'],
+  joWaitingNico: ['Tu fais quoi, là-dedans ?', 'Le moteur tourne, Jo.'],
   quietHuh: ['C’était quoi, ça ?', 'Hein ? Vous avez entendu ?', 'Bizarre, ce bruit…', 'Qu’est-ce qui se passe là-bas ?'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],
@@ -253,11 +294,11 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit)$/, 'hurt'],
+  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
-  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase)$/, 'hey'],
-  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost)$/, 'laugh'],
+  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
+  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();
 function moodOf(kind) {
@@ -267,7 +308,7 @@ function moodOf(kind) {
 }
 
 export function speakerOf(game, who, kind) {
-  if (who === game.player) return ['Nicolito', SPEAKER_COLORS.Nicolito];
+  if (who === game.player) return game.partner && game.partner.as ? ['Jo', SPEAKER_COLORS.Jo] : ['Nicolito', SPEAKER_COLORS.Nicolito];
   const f = !!(who.outfit && who.outfit.female);
   if (who.cop || who.swat) return [who.swat ? 'GIGN' : f ? 'Policière' : 'Policier', COP_COLOR];
   if (who.speaker) return [who.speaker, SPEAKER_COLORS[who.speaker] || CROWD_COLOR];
@@ -287,7 +328,8 @@ export class SpeechSystem {
     if (!who || who.dead || who.removed) return false;
     const g = this.game, now = g.time, pl = g.player;
     const d = Math.hypot(who.x - pl.x, who.z - pl.z);
-    if (d > 40 || g.interior) return false;
+    // (indoors: only those in the room with him, not the street outside)
+    if (d > 40 || (g.interior && Math.abs(who.x - g.interior.B.ox) > 80)) return false;
     if (!opts.force && ((who.sayAt || -99) > now - (opts.cd ?? 7) || this.globalCd > 0)) return false;
     const pool = LINES[kind];
     const text = pool ? rand.pick(pool) : kind;

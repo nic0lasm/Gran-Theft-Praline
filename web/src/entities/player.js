@@ -1526,7 +1526,9 @@ export class Player {
   }
 
   // Change clothes (fitting room, staff uniform): rebuild the body.
-  setOutfit(outfit) {
+  setOutfit(outfit, force = false) {
+    // (Jo played: her own clothes stay on; systems/partner.js swaps with force)
+    if (!force && this.game.partner && this.game.partner.as) { this.game.hud.toast('Jo garde ses propres fringues.'); return false; }
     this.stains.clear(); // (clean clothes)
     const old = this.h;
     this.h = new Humanoid(outfit);
