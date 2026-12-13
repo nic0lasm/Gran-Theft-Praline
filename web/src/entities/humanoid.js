@@ -757,7 +757,7 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
-    else if (state === 'drag' || state === 'dragIdle') {
+    else if (state === 'drag' || state === 'dragIdle' || state === 'dragAim') {
       // Hauling a body by the arms, walking backwards: bent over it, knees
       // bent, both hands low in front; the stride runs the other way.
       this.legL.rotation.x = -s * amp * 0.7 - 0.25; this.legR.rotation.x = s * amp * 0.7 - 0.25;
@@ -765,6 +765,8 @@ export class Humanoid {
       this.hips.position.y = 0.84; this.hips.rotation.x = 0.15;
       this.torso.rotation.x = 0.6; this.head.rotation.x = -0.35;
       al = ar = -0.2; el = er = -0.25; alz = 0.16; arz = -0.16;
+      // (a hurt colleague hauled by the collar: the other hand fires one-handed)
+      if (state === 'dragAim') { al = -0.3; alz = 0.08; el = -0.15; ar = -1.45; arz = -0.05; er = 0; this.torso.rotation.x = 0.5; this.head.rotation.x = -0.2; }
     }
     else if (state === 'atm') {
       // At a cash machine: the right hand on the keypad, tapping; the left
@@ -1319,6 +1321,118 @@ export class Humanoid {
       this.hips.rotation.x = 0.45;
       al = ar = Math.PI * 0.9; alz = 0.35; arz = -0.35; el = er = -1.1;
     }
+    if (state === 'prone' || state === 'proneAim' || state === 'proneDown' || state === 'proneDive') {
+      // Down on the belly (entities/player.js, prone): the body laid flat
+      // face down round the belly (the root), the head up to see ahead.
+      // 'prone' crawls (arms reaching in turn, a knee drawn up the side),
+      // 'proneAim' rests on the elbows with the gun out in both hands,
+      // 'proneDown' goes from standing to flat (punchT 0 → 1, played
+      // backwards to get up), 'proneDive' is the dive through the air.
+      const k = state === 'proneDown' || state === 'proneDive' ? Math.min(1, Math.max(0, punchT || 0)) : 1;
+      this.hips.rotation.set(0, 0, 0); this.torso.rotation.set(0, 0, 0); this.head.rotation.y = 0;
+      this.legL.rotation.z = 0.08; this.legR.rotation.z = -0.08;
+      this.legL.rotation.x = this.legR.rotation.x = -0.03; this.kneeL.rotation.x = this.kneeR.rotation.x = 0.04;
+      this.hips.position.y = 0.95;
+      let tilt = Math.PI / 2, lift = 0.11;
+      if (state === 'proneAim') {
+        // Up on the elbows (the chest arched up off the ground), the gun
+        // out level in front.
+        this.torso.rotation.x = -0.28; lift = 0.12;
+        ar = -Math.PI + 0.32; arz = -0.08; er = -0.42;
+        al = -Math.PI + 0.42; alz = 0.42; el = -0.62;
+        this.head.rotation.x = -1.05;
+        this.legL.rotation.z = 0.26; this.legR.rotation.z = -0.2;
+      } else if (state === 'prone') {
+        const cr = speed > 0.05 ? 1 : 0, s2 = Math.sin(this.animClock * 5.2 * Math.min(1.4, speed / 0.7 + 0.3)) * cr;
+        const up = Math.max(0, s2), dn = Math.max(0, -s2);
+        // Forearms flat on the ground ahead, the elbows pulling in turn
+        // (upper arm + elbow = the forearm's angle, kept along the ground);
+        // the leg on the other side drawn up along the ground pushes.
+        al = -2.05 - 0.4 * up; ar = -2.05 - 0.4 * dn; alz = 0.32; arz = -0.32;
+        el = -2.95 - al; er = -2.95 - ar;
+        this.torso.rotation.x = -0.08;
+        this.legL.rotation.z = 0.1 + 0.7 * dn; this.kneeL.rotation.x = 0.1 + 0.55 * dn;
+        this.legR.rotation.z = -0.1 - 0.7 * up; this.kneeR.rotation.x = 0.1 + 0.55 * up;
+        this.hips.rotation.y = 0.08 * s2; this.torso.rotation.y = -0.06 * s2;
+        this.head.rotation.x = -0.95;
+      } else if (state === 'proneDive') {
+        // Thrown forward flat, arms out ahead to take the landing.
+        tilt = 0.6 + (Math.PI / 2 - 0.6) * k; lift = 0.11;
+        al = ar = -2.7; alz = 0.3; arz = -0.3; el = er = -0.5;
+        this.legL.rotation.x = 0.25 * (1 - k); this.legR.rotation.x = -0.15 * (1 - k);
+        this.kneeL.rotation.x = 0.5 * (1 - k); this.kneeR.rotation.x = 0.3 * (1 - k) + 0.1;
+        this.head.rotation.x = -0.8 * k;
+      } else {
+        // Standing → kneeling (first half) → flat (second half).
+        const a = Math.min(1, k * 2), b = Math.max(0, k * 2 - 1);
+        const sa = a * a * (3 - 2 * a), sb = b * b * (3 - 2 * b);
+        tilt = (Math.PI / 2) * sb; lift = 0.11 * sb;
+        this.hips.position.y = 0.95 - 0.4 * sa * (1 - sb);
+        this.legL.rotation.x = -1.2 * sa * (1 - sb); this.legR.rotation.x = -0.3 * sa * (1 - sb);
+        this.kneeL.rotation.x = 1.9 * sa * (1 - sb) + 0.06; this.kneeR.rotation.x = 1.6 * sa * (1 - sb) + 0.06;
+        this.torso.rotation.x = 0.35 * sa * (1 - sb);
+        al = -1.0 - 1.05 * sb; ar = -1.0 - 1.05 * sb; alz = 0.3; arz = -0.3; el = er = -0.9 - 0.0 * sb;
+        this.head.rotation.x = -0.95 * sb;
+      }
+      this.body.rotation.x = tilt;
+      // (the feet back behind the root, so he lies centred on it)
+      this.body.position.y = lift;
+      this.body.position.z = -0.95 * Math.sin(tilt);
+      this.proneBody = true;
+    } else if (this.proneBody) { this.proneBody = false; this.body.position.z = 0; }
+    if (state === 'downed' || state === 'downedAim' || state === 'downedCrawl' || state === 'downedGive' || state === 'downedDrag') {
+      // Shot down but alive (systems/downed.js): on the back, the hips on
+      // the root, the feet towards the heading (the shooter), the chest
+      // propped up on the left elbow. 'downed' presses the wound, 'downedAim'
+      // points the gun between the feet, 'downedCrawl' pushes back with the
+      // heels on both elbows, 'downedGive' holds up an open hand (the gun
+      // let go), 'downedDrag' hangs from the collar of whoever pulls him.
+      const t = this.animClock, br = Math.sin(t * 2.1) * 0.03;
+      this.hips.rotation.set(0, 0, 0); this.hips.position.y = 0.95;
+      this.torso.rotation.y = 0; this.torso.rotation.z = 0; this.head.rotation.y = 0;
+      this.legL.rotation.z = 0.12; this.legR.rotation.z = -0.1;
+      // (the left knee drawn up, the right leg out)
+      this.legL.rotation.x = -0.55 + br; this.kneeL.rotation.x = 1.05 - br;
+      this.legR.rotation.x = -0.08; this.kneeR.rotation.x = 0.12;
+      let up = 0.7;
+      // The propping arm: elbow on the ground behind the shoulder, forearm along it.
+      al = 1.0; alz = 0.28; el = -1.75;
+      if (state === 'downedAim') {
+        ar = -0.62 + br * 0.5; arz = -0.06; er = -0.05;
+        this.head.rotation.x = 0.62;
+      } else if (state === 'downedCrawl') {
+        // Heels dug in, a leg drawn up and pushed out in turn.
+        const s2 = Math.sin(t * 4.4), a = Math.max(0, s2), b = Math.max(0, -s2);
+        up = 0.62;
+        this.legL.rotation.x = -0.25 - 0.75 * a; this.kneeL.rotation.x = 0.3 + 1.3 * a;
+        this.legR.rotation.x = -0.25 - 0.75 * b; this.kneeR.rotation.x = 0.3 + 1.3 * b;
+        ar = 1.0; arz = -0.28; er = -1.75;
+        this.torso.rotation.z = 0.05 * s2;
+        this.head.rotation.x = 0.55;
+      } else if (state === 'downedGive') {
+        // The free hand up, open, towards the gun on him.
+        ar = -2.15 + br; arz = -0.22; er = -0.35;
+        this.head.rotation.x = 0.6;
+      } else if (state === 'downedDrag') {
+        // Taken by the collar: the chest pulled up, arms trailing, legs out.
+        up = 0.5;
+        al = 0.55; alz = 0.4; el = -0.35; ar = 0.55; arz = -0.4; er = -0.35;
+        this.legL.rotation.x = -0.12; this.kneeL.rotation.x = 0.2;
+        this.head.rotation.x = 0.25 + br;
+      } else {
+        // A hand pressed on the belly, the head rolling.
+        up = 0.6 + br;
+        ar = -0.35; arz = 0.55; er = -1.65;
+        this.head.rotation.x = 0.45; this.head.rotation.y = Math.sin(t * 0.7) * 0.25;
+      }
+      // (sat up round the hips: the head and the arms hang from them, the
+      // legs kept along the ground)
+      this.hips.rotation.x = up; this.torso.rotation.x += 0.06;
+      this.legL.rotation.x -= up; this.legR.rotation.x -= up;
+      this.body.rotation.set(-Math.PI / 2, 0, 0);
+      this.body.position.set(0, 0.12, 0.95);
+      this.downBody = true;
+    } else if (this.downBody) { this.downBody = false; this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0); }
     if (state === 'swim' || state === 'tread' || state === 'climb' || state === 'dive') {
       // In the water: front crawl (body flat, arms windmilling, legs
       // fluttering), treading water upright, climbing a ladder, diving.

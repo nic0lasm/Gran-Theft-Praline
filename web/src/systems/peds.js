@@ -12,6 +12,7 @@ import { WEAPONS } from './weapons.js';
 import { WEATHER } from './weather.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 import { arand } from '../audio/arand.js';
+import { canGoDown, goDown, settle as settleDowned, update as updateDowned } from './downed.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const UP = new THREE.Vector3(0, 1, 0);
@@ -127,7 +128,7 @@ export class Ped {
   }
 
   damage(amount, from = null, kind = 'bullet') {
-    const d = this.hitDir;
+    const d = this.hitDir, hitPart = this.hitPart;
     this.hitDir = null;
     if (this.dead) {
       // Shots into a body on the ground still move it.
@@ -177,6 +178,9 @@ export class Ped {
       }
       g.events.emit('pedWounded', this);
     }
+    // An armed man (cop, gunman, guard) badly hit: down on his back, still
+    // fighting from the ground (systems/downed.js).
+    if (canGoDown(this, g, kind, hitPart)) goDown(this, d);
     if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
     // (Jo is not killed: down on the ground, to be got up)
     if (this.health <= 0 && this.ally && g.partner && g.partner.down(this)) return;
@@ -227,6 +231,8 @@ export class Ped {
     this.killer = from;
     this.dead = true;
     this.wounded = false;
+    if (this.downed) { for (const c of [this.downed.drag, this.downed.helper]) if (c && c.dragging === this) c.dragging = null; this.downed = null; }
+    if (this.dragging) { const D = this.dragging.downed; if (D) { D.drag = null; D.helper = null; } this.dragging = null; }
     this.health = 0;
     this.state = 'dead';
     this.speed = 0;
@@ -370,6 +376,13 @@ export class Ped {
       return;
     }
     if (this.wounded) { this.writhe(dt); return; }
+    if (this.downed) {
+      // Shot down: once the body has settled, on his back for the rest.
+      const D = this.downed;
+      if (D.ph !== 'fall') { D.ph = 'fall'; D.ft = 0; }
+      if (r.asleep || (D.ft += dt) > 3.5) settleDowned(this);
+      return;
+    }
     // Knocked out: lies there a while before coming round.
     if (this.ko > 0) { this.ko -= dt; if (this.ko > 0) return; }
     if (r.asleep) {
@@ -510,9 +523,10 @@ export class Ped {
         break;
       }
     }
-    if (!this.fly && !this.rag && !this.dead && !this.hostage && !this.persistent && (g.peds.fastPeople || g.peds.fast) && (g.peds.fastPeople || g.peds.fast).length) this.dodgeCars(dt);
+    if (!this.fly && !this.rag && !this.dead && !this.downed && !this.hostage && !this.persistent && (g.peds.fastPeople || g.peds.fast) && (g.peds.fastPeople || g.peds.fast).length) this.dodgeCars(dt);
     if (this.fly || this.rag) { this.updateRag(dt); return; }
     if (this.getup) { this.updateGetUp(dt); return; }
+    if (this.downed) { updateDowned(this, dt); return; }
     if (this.dead) {
       this.deadTime += dt;
       this.h.animate(dt, 0, 'dead');
@@ -2468,6 +2482,7 @@ export class PedSystem {
   // the sights a couple of seconds at close range, they throw him their
   // wallet and run (a mugging: someone calls the police).
   aimedAt(p, dt = 0) {
+    if (p.downed) { if (this.game.downed) this.game.downed.aimed(p, dt); return; }
     if (p.ally) { if (this.game.partner && !p.wounded) this.game.partner.say('joAimed', false, 10); return; }
     if (p.dead || p.cop || p.inVehicle || p.armedClerk || p.armedGuard) return; // (a cashier with his pump gun: interiors.js; cash-in-transit guards)
     if (p.mugged && p.state !== 'hands') return;

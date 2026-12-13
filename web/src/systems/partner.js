@@ -367,11 +367,11 @@ export class Partner {
       bd = d; best = { o, car, x: x2, z: z2, d };
     };
     if (copsOn) {
-      for (const c of pol.cops) if (!c.dead && !c.removed && !c.inVehicle && !c.wounded) take(c, c.x, c.z, false);
+      for (const c of pol.cops) if (!c.dead && !c.removed && !c.inVehicle && !c.wounded && !(c.downed && !c.downed.gun)) take(c, c.x, c.z, false);
       for (const v of pol.units) if (!v.dead && !v.removed && v.ai) take(v, v.x, v.z, true);
     }
     for (const q of g.peds.list) {
-      if (q === this.p || q.dead || q.removed || q.cop || q.ally || q.wounded) continue;
+      if (q === this.p || q.dead || q.removed || q.cop || q.ally || q.wounded || (q.downed && !q.downed.gun)) continue;
       if (Math.abs(q.x - x) > range || Math.abs(q.z - z) > range) continue;
       // (mission gunmen once alerted, a man storming the player, an armed guard after him)
       const armed = q.brain && q.alerted && q.h.gun.visible;

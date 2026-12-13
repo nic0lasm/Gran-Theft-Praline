@@ -175,6 +175,15 @@ export const LINES = {
   thanks: ['Oh merci ! Merci infiniment !', 'Vous êtes un ange, merci !', 'Mon sac ! Merci, monsieur !'],
   caught: ['Lâche-moi !', 'C’est bon, c’est bon, prends-le !', 'Aïe ! Ok, ok !'],
   cuffs: ['Les mains sur la tête ! Doucement…', 'Vous êtes en état d’arrestation.', 'À genoux. Voilà, comme ça.', 'C’est fini, mon gars.'],
+  copHit: ['Je suis touché ! Je suis touché !', 'Argh ! Agent blessé !', 'Je suis à terre !', 'Il m’a eu… couvrez-moi !'],
+  downedHit: ['Argh ! Il m’a eu !', 'Putain, je suis touché !', 'Aaah ! Ma jambe !', 'Je suis touché, je suis touché !'],
+  copDown: ['Agent à terre ! Agent à terre !', 'Collègue touché !', 'Il a eu Martin ! Couvrez-le !', 'Un des nôtres est à terre !'],
+  downedMoan: ['Je saigne…', 'Argh… j’ai mal…', 'Tiens bon… tiens bon…', 'Je vais crever ici…', 'Une ambulance, vite…', 'J’sens plus mes jambes…'],
+  downedGive: ['C’est bon ! C’est bon, je lâche !', 'Tirez pas ! Tirez pas !', 'Je me rends… pitié…', 'J’ai plus d’arme ! Regardez !'],
+  downedDefy: ['Crève !', 'Tu m’auras pas comme ça !', 'Approche, pour voir !', 'Jamais !'],
+  downedDragged: ['Me lâche pas…', 'Sors-moi de là…', 'Doucement… doucement…'],
+  copDrag: ['Je te tiens ! Je te sors de là !', 'Couvrez-moi, je le récupère !', 'Bouge pas, j’arrive !', 'Accroche-toi, on y va !'],
+  copDragDone: ['C’est bon, t’es à l’abri !', 'Reste là, le SAMU arrive !', 'Appuie sur la plaie, appuie !', 'Tiens bon, ils arrivent !'],
   copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Je le contourne par la droite !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
   viralSeen: ['Eh, c’est le type de la vidéo !', 'Attends… c’est lui sur Pralinegram ?', 'Je te jure, c’est le mec qui tourne partout', 'Regarde, c’est lui !'],
   copViral: ['Vous, là ! On vous a vu sur une vidéo.', 'C’est l’individu de la vidéo, je l’ai !', 'Ne bougez pas, on a votre tête en vidéo.'],
@@ -198,6 +207,8 @@ export const LINES = {
   joDriveBy: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Roule, je m’en occupe !', 'Plus près ! Plus près !', 'Pneu crevé ! Enfin, j’espère.'],
   joCrash: ['Ma nuque !', 'Tu conduis comme un Parisien !', 'Doucement, j’ai mangé une quenelle.', 'Le permis, tu l’as eu dans une pochette-surprise ?', 'Aïe ! Regarde devant !'],
   joBurn: ['Ça crame ! Dehors !', 'Sors, sors, ça va péter !'],
+  joDive: ['Joli plongeon !', 'Tu te crois au cinéma ?', 'Couché ! Bonne idée !', 'T’as vu un sniper ou quoi ?'],
+  proneAsk: ['Ça va, monsieur ? Vous avez fait un malaise ?', 'Monsieur ? Vous voulez que j’appelle quelqu’un ?', 'Il a trop bu, celui-là…', 'Vous cherchez vos clés par terre ?'],
   joRiver: ['Elle est gelée ! Je nage vers le quai, on se retrouve en haut !', 'T’es complètement malade ! Je sors par l’échelle, attends-moi !', 'Mes chaussures… Je te rejoins sur le quai.'],
   plungeSeen: ['Oh non ! Une voiture dans l’eau !', 'Elle est passée par-dessus le parapet !', 'Il a plongé dans le fleuve, le fou !', 'Vous avez vu ça ?! Dans la flotte !'],
   plungeCall: ['Allô, les pompiers ? Une voiture vient de tomber dans le fleuve !', 'Appelez le 18, y a quelqu’un dedans !', 'Elle coule ! Faut faire quelque chose !'],
@@ -244,6 +255,7 @@ export const LINES = {
   joDriveByNico: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Plus près !'],
   joCrashNico: ['Ma nuque !', 'Doucement, Jo !', 'Regarde devant !'],
   joBurnNico: ['Ça crame ! Dehors !', 'Sors, ça va péter !'],
+  joDiveNico: ['Joli plongeon, Jo !', 'Couchée ! Bien vu.'],
   joRiverNico: ['Elle est gelée ! Je nage vers le quai, on se retrouve en haut.', 'T’es malade, Jo ! Je sors par l’échelle.'],
   joChatNico: ['Tu crois que Lulu nous paie assez ?', 'Corbas, plus jamais. Plutôt crever.', 'Le Baron, il va finir par nous trouver.', 'Une Praluline ? Non ? Tant pis.'],
   joWantedNico: ['Les flics ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.'],
@@ -329,10 +341,10 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
+  [/^(copHit|downedHit|downedMoan|downedDragged|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
-  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
+  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();

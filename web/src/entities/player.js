@@ -259,6 +259,8 @@ export class Player {
     }
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = -Math.cos(this.heading), rz = Math.sin(this.heading);
+    // (lying down: the gun out in front of the head, a hand's width off the ground)
+    if (this.prone) return new THREE.Vector3(this.x + fx * 1.35 + rx * 0.08, this.y + 0.42, this.z + fz * 1.35 + rz * 0.08);
     return new THREE.Vector3(this.x + fx * 0.75 + rx * 0.3, this.y + 1.45, this.z + fz * 0.75 + rz * 0.3);
   }
 
@@ -437,6 +439,215 @@ export class Player {
     if (k < 1) return;
     this.roll = null;
     this.h.land = { t: 0, k: 0.35 };
+  }
+
+  // X, tapped or held: 'tap' on the release of a short press (at once
+  // when nothing else waits on the key), 'hold' after 0.55 s while wanted
+  // (hands up, see updateOnFoot). Pad: the right stick pressed.
+  xKey(dt, wanted) {
+    const input = this.game.input, down = input.key('KeyX') || input.key('pad:KeyX');
+    if (this.xBlock) { if (!down) this.xBlock = false; return null; }
+    if (input.hit('KeyX')) {
+      if (!wanted) return 'tap';
+      this.xT = 0; this.xDown = true;
+    }
+    if (!this.xDown) return null;
+    if (down) {
+      this.xT += dt;
+      if (this.xT < 0.55) return null;
+      this.xDown = false; this.xBlock = true;
+      return 'hold';
+    }
+    this.xDown = false;
+    return 'tap';
+  }
+
+  // Down on the belly (GTA 6): X lies him flat, or throws him forward in a
+  // dive when he sprints. Flat, he crawls, turns slowly, rolls aside
+  // (Space with a side key), aims and fires lying down (steadier); he is a
+  // small, low target, the hardest to spot, behind a low wall or a car the
+  // bullets find the cover. X, Space or Shift with a direction: back up.
+  startProne() {
+    const g = this.game;
+    if (this.dead || this.shield || this.y > 0.05 || this.onCar || this.caseHeld || g.props.held || (g.phone && g.phone.camera) || this.busy) return false;
+    if (g.cover.active) g.cover.leave();
+    const inside = !!g.interior;
+    if (this.speed > 5 && !inside) {
+      // Running: a dive, the run carried into the air and along the ground.
+      const sp = Math.max(this.speed, 6.2);
+      this.prone = { st: 'dive', t: 0, inside, vx: Math.sin(this.heading) * sp, vz: Math.cos(this.heading) * sp, vy: 3.1, sp: 0 };
+      this.stamina = Math.max(0, this.stamina - 0.15);
+      g.audio.tone && g.audio.tone(170, 0.1, 0.04, 'triangle');
+      if (g.partner && Math.random() < 0.5) g.partner.say('joDive');
+      g.stats.dives = (g.stats.dives || 0) + 1;
+    } else {
+      this.prone = { st: 'down', t: 0, inside, sp: 0 };
+    }
+    this.vy = 0; this.lean = null;
+    if (!g.hud.helpLocked) g.hud.help('À plat ventre : ramper · clic droit : viser allongé · Espace + Q/D : rouler sur le côté · X : se relever');
+    return true;
+  }
+
+  clearProne() {
+    this.prone = null;
+    this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+    this.h.proneBody = false;
+    leanPose(this.h.root, this.heading, null);
+  }
+
+  // Head or feet into a wall, a car or the water (he lies 1.9 m long).
+  proneBlocked(x, z, h) {
+    const G = this.game.grid, fx = Math.sin(h), fz = Math.cos(h);
+    for (const k of [0.75, -0.85]) {
+      const t = G.type(x + fx * k, z + fz * k);
+      if (Grid.blocks(t)) return true;
+    }
+    if (this.game.interior) return false;
+    for (const v of this.game.vehicles) {
+      if (Math.abs(v.x - x) > 8 || Math.abs(v.z - z) > 8 || v.removed) continue;
+      if (v.contains && v.contains(x + fx * 0.75, z + fz * 0.75, 0.1)) return true;
+    }
+    return false;
+  }
+
+  updateProne(dt, xTap) {
+    const g = this.game, input = g.input, P = this.prone;
+    P.t += dt;
+    this.sneak = true;
+    this.vy = 0;
+    const w = WEAPONS[this.weapon];
+    const gun = !w.melee && !w.pour && !w.throw;
+    const aiming = input.aiming() && gun;
+    this.h.gun.visible = !w.melee || !!w.gun;
+    this.h.setGun(gunKind(this, w));
+    g.weapons.tickPending(dt);
+    let anim = 'prone', k = 0, rollA = 0;
+    const camYaw = g.cam.yaw;
+    if (P.st === 'dive') {
+      // In the air, then the belly takes the ground and slides.
+      if (!P.landed) {
+        P.vy -= 15 * dt;
+        this.y = Math.max(0, this.y + P.vy * dt);
+        this.x += P.vx * dt; this.z += P.vz * dt;
+        k = clamp(P.t / 0.3, 0, 1);
+        if (this.y <= 0 && P.t > 0.1) {
+          P.landed = true; P.t = 0;
+          this.h.land = { t: 0, k: 0.6 };
+          g.cam.shake = Math.max(g.cam.shake || 0, 0.12);
+          g.audio.tone && g.audio.tone(80, 0.16, 0.07, 'triangle');
+          // (a puff of grit off the pavement where the chest hits)
+          if (!P.inside) for (let i = 0; i < 4; i++) g.effects.puff(this.x + Math.sin(this.heading) * 0.4, 0.12, this.z + Math.cos(this.heading) * 0.4, P.vx * 0.15 + (Math.random() - 0.5) * 0.6, 0.35, P.vz * 0.15 + (Math.random() - 0.5) * 0.6, 0.25, 0.9, 0.8, 0.3);
+        }
+      } else {
+        const sp = Math.hypot(P.vx, P.vz), ns = Math.max(0, sp - 9 * dt), f = sp > 0 ? ns / sp : 0;
+        P.vx *= f; P.vz *= f;
+        this.x += P.vx * dt; this.z += P.vz * dt;
+        k = 1;
+        if (ns <= 0.05) { P.st = 'lie'; P.t = 0; }
+      }
+      anim = 'proneDive';
+      this.vx = P.vx; this.vz = P.vz; this.speed = Math.hypot(P.vx, P.vz);
+      const px = this.x, pz = this.z;
+      this.collide();
+      if (Math.abs(this.x - px) + Math.abs(this.z - pz) > 1e-4) { P.vx *= 0.3; P.vz *= 0.3; }
+    } else if (P.st === 'down' || P.st === 'up') {
+      // Going down or getting up: still, the pose played through.
+      this.vx = this.vz = this.speed = 0;
+      const dur = P.st === 'down' ? 0.55 : 0.6;
+      k = clamp(P.t / dur, 0, 1);
+      anim = 'proneDown';
+      if (P.st === 'up') k = 1 - k;
+      if (aiming) this.heading = dampAngle(this.heading, camYaw + Math.PI, 3, dt);
+      if (P.t >= dur) {
+        if (P.st === 'up') { this.clearProne(); this.h.animate(dt, 0, 'idle'); this.h.root.position.set(this.x, this.y, this.z); return; }
+        P.st = 'lie'; P.t = 0;
+      }
+    } else if (P.st === 'roll') {
+      // Over onto the back and onto the belly again, a body width aside.
+      const u = clamp(P.t / 0.55, 0, 1), e = u * u * (3 - 2 * u);
+      const nx = P.x0 + P.dx * 1.05 * e, nz = P.z0 + P.dz * 1.05 * e;
+      if (!this.proneBlocked(nx, nz, this.heading)) { this.x = nx; this.z = nz; } else { P.x0 = this.x - P.dx * 1.05 * e; P.z0 = this.z - P.dz * 1.05 * e; }
+      this.collide();
+      rollA = P.side * Math.PI * 2 * e;
+      this.vx = this.vz = 0; this.speed = 0;
+      if (u >= 1) { P.st = 'lie'; P.t = 0; }
+    } else {
+      const ax = input.axis();
+      const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = -fz, rz = fx;
+      let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
+      const ml = Math.hypot(mx, mz);
+      if (xTap || (input.hit('Space') && Math.abs(ax.x) < 0.5) || (input.sprint() && ml > 0.1) || (input.hit('KeyF') && !aiming)) {
+        P.st = 'up'; P.t = 0;
+      } else if (input.hit('Space')) {
+        // Rolling aside: to the side pressed, seen from the camera.
+        const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+        const sx = -hz, sz = hx; // (his right… on screen?)
+        const s = Math.sign(rx * ax.x * sx + rz * ax.x * sz) || 1;
+        P.st = 'roll'; P.t = 0; P.x0 = this.x; P.z0 = this.z; P.dx = sx * s; P.dz = sz * s; P.side = -s;
+        g.audio.tone && g.audio.tone(110, 0.1, 0.04, 'triangle');
+      }
+      let want = 0;
+      if (aiming) {
+        // Aiming: the body swings round on the elbows, no crawling.
+        const d = wrapAngle(camYaw + Math.PI - this.heading);
+        this.heading += clamp(d, -1.9 * dt, 1.9 * dt);
+        anim = 'proneAim';
+      } else if (ml > 0.1) {
+        mx /= ml; mz /= ml;
+        const dir = Math.atan2(mx, mz), d = wrapAngle(dir - this.heading);
+        if (Math.abs(d) > 2.3) want = -0.42; // (backwards, feet first)
+        else {
+          this.heading += clamp(d, -2.0 * dt, 2.0 * dt);
+          want = 0.85 * Math.max(0, Math.cos(d)) * (this.h.limp > 0.3 ? 0.6 : 1);
+        }
+      }
+      P.sp += (want - P.sp) * Math.min(1, dt * 6);
+      const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+      const nx = this.x + hx * P.sp * dt, nz = this.z + hz * P.sp * dt;
+      if (Math.abs(P.sp) > 0.01 && this.proneBlocked(nx, nz, this.heading)) P.sp = 0;
+      else { this.x = nx; this.z = nz; }
+      this.vx = hx * P.sp; this.vz = hz * P.sp; this.speed = Math.abs(P.sp);
+      this.collide();
+      // A tick of the elbows on the ground, now and then, crawling.
+      if (this.speed > 0.2 && (P.scuff = (P.scuff || 0) - dt) <= 0) { P.scuff = 0.55; g.audio.tone && g.audio.tone(60 + Math.random() * 30, 0.05, 0.015, 'triangle'); }
+      // Guns only: fired lying down when aimed, reloaded with R.
+      if (gun && (aiming || g.weapons.reloadT > 0 || input.hit('KeyR'))) g.weapons.playerFire(dt);
+      if (aiming) {
+        const cam = g.camera, d = new THREE.Vector3();
+        cam.getWorldDirection(d);
+        const o = cam.position.clone();
+        o.y -= g.cam.reliefY || 0;
+        const hit = g.weapons.trace(o.addScaledVector(d, 2.5), d, 25, this);
+        if (hit && hit.kind === 'ped') g.peds.aimedAt(hit.target, dt);
+        this.aimTarget = hit;
+      } else this.aimTarget = null;
+      // Lying still on the pavement a while: a passer-by worries.
+      if (!P.inside && !aiming && this.speed < 0.1 && P.t > 7 && !g.police.wanted && (P.askT = (P.askT ?? 0) - dt) <= 0) {
+        P.askT = 35;
+        let best = null, bd = 7;
+        for (const p of g.peds.list) {
+          if (p.dead || p.removed || p.inVehicle || p.brain || p.cop || p.ally || p.rag) continue;
+          const d = dist(p.x, p.z, this.x, this.z);
+          if (d < bd) { bd = d; best = p; }
+        }
+        if (best && g.speech) g.speech.say(best, 'proneAsk', { cd: 30 });
+      }
+      if (!g.hud.helpLocked && P.t < 4) g.hud.help('À plat ventre : ramper · clic droit : viser allongé · Espace + Q/D : rouler sur le côté · X : se relever');
+    }
+    this.shotT = Math.max(0, this.shotT - dt);
+    this.stamina = clamp(this.stamina + dt * 0.25, 0, 1);
+    this.h.air = false;
+    this.h.animate(dt, this.speed, anim, k);
+    this.h.root.position.set(this.x, this.y, this.z);
+    leanPose(this.h.root, this.heading, null);
+    if (rollA) {
+      // Round the long axis of the body, a little off the ground.
+      const c = 0.18, fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      _rollQ.setFromAxisAngle(_rollA.set(fx, 0, fz), rollA);
+      this.h.root.quaternion.premultiply(_rollQ);
+      _rollP.set(0, c, 0).applyQuaternion(_rollQ);
+      this.h.root.position.set(this.x - _rollP.x, (this.y || 0) + c - _rollP.y, this.z - _rollP.z);
+    }
   }
 
   // A choke hold from behind: both stand still, the victim struggles in
@@ -1174,6 +1385,8 @@ export class Player {
     this.sinceHurt = (this.sinceHurt || 0) + dt;
     if (!this.dead && this.sinceHurt > 6 && this.health < 50) this.health = Math.min(50, this.health + 1.5 * dt);
     this.carHitT = Math.max(0, (this.carHitT || 0) - dt);
+    // (down on the belly: anything that takes the body over ends it)
+    if (this.prone && (this.rag || this.dead || this.vehicle || this.swim || this.dive || this.climb || this.tramRide || this.getup || this.boarding || this.busy || this.cuffed || this.prone.inside !== !!g.interior)) this.clearProne();
     if (!this.dead && this.rag) {
       // Down: the body is the ragdoll's until it settles, then the player gets up.
       this.rag.update(dt);
@@ -1568,13 +1781,13 @@ export class Player {
     if (this.sit) { this.updateSit(dt); return; }
     if (this.wrest) { this.updateWrest(dt); return; }
     if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
-    // Giving yourself up (X while wanted): hands up, the police come and
+    // Giving yourself up (X held while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
     if (this.surrender) {
       this.surrenderT += dt;
       const a = input.axis();
-      if (!wanted || input.hit('KeyX') || (this.surrenderT > 0.6 && Math.hypot(a.x, a.y) > 0.5)) this.surrender = false;
+      if (!wanted || input.hit('KeyX') || (this.surrenderT > 0.6 && Math.hypot(a.x, a.y) > 0.5)) { this.surrender = false; this.xBlock = true; }
       else {
         this.vx = this.vz = 0; this.speed = 0;
         this.h.gun.visible = false;
@@ -1584,11 +1797,17 @@ export class Player {
         leanPose(this.h.root, this.heading, null);
         return;
       }
-    } else if (wanted && input.hit('KeyX') && !this.dead) {
+    }
+    // X: down on the belly (a tap), or hands up when wanted (held).
+    const xs = this.surrender ? null : this.xKey(dt, wanted);
+    if (xs === 'hold' && wanted && !this.dead) {
+      if (this.prone) this.clearProne();
       this.surrender = true; this.surrenderT = 0;
       if (g.cover.active) g.cover.leave();
       return;
     }
+    if (this.prone) { this.updateProne(dt, xs === 'tap'); return; }
+    if (xs === 'tap' && this.startProne()) return;
     const ax = input.axis();
     const aiming = input.aiming() && !WEAPONS[this.weapon].melee && !WEAPONS[this.weapon].pour;
     // Right button with fists or a club: the guard, turned to whoever is
@@ -1950,7 +2169,7 @@ export class CameraRig {
     const ox = pl.x + Math.cos(this.yaw) * 0.75 * this.sideK, oz = pl.z - Math.sin(this.yaw) * 0.75 * this.sideK;
     const dx = t.x - ox, dz = t.z - oz, d = Math.hypot(dx, dz) || 1;
     this.yaw = dampAngle(this.yaw, Math.atan2(-dx, -dz), 14, dt);
-    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
+    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.downed ? 0.35 : t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
   }
 
   // Through his eyes: from the head of the rig (so the walk and the car's
@@ -2072,7 +2291,7 @@ export class CameraRig {
     // V: first-person view (on foot and at the wheel).
     if (input.hit('KeyV') && !pl.dead) { this.fp = !this.fp; g.hud.toast(this.fp ? 'Vue subjective (V pour revenir)' : 'Vue à la troisième personne'); }
     const ph0 = g.phone && g.phone.camera;
-    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.roll && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
+    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.roll && !pl.prone && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
       this.firstPerson(dt);
       return;
     }
@@ -2103,7 +2322,15 @@ export class CameraRig {
       side = aiming ? 0.75 : 0.35;
       height = 1.55;
       fov = aiming ? 50 : 62;
-      if (scoped) { d = 0.1; side = 0.12; height = 1.62; fov = 13; }
+      // Down on the belly: the view comes down low behind him.
+      this.proneK = lerp(this.proneK || 0, pl.prone && pl.prone.st !== 'up' ? 1 : 0, Math.min(1, dt * 4));
+      if (this.proneK > 0.001) {
+        const k = this.proneK;
+        height = lerp(height, aiming ? 0.62 : 0.85, k);
+        d = lerp(d, aiming ? 1.75 : 3.4, k);
+        side = lerp(side, aiming ? 0.42 : 0.3, k);
+      }
+      if (scoped) { d = 0.1; side = 0.12; height = lerp(1.62, 0.5, this.proneK || 0); fov = 13; }
       if (ph && !ph.selfie) { d = 0.12; side = 0; height = 1.66; fov = ph.zoom; }
       else if (ph) { d = 0.95; side = -0.12; height = 1.6; fov = Math.max(ph.zoom, 50); this.pitch = clamp(this.pitch, -0.25, 0.45); }
       target = new THREE.Vector3(pl.x, pl.y + height, pl.z);

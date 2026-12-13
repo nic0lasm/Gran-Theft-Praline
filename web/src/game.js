@@ -33,6 +33,7 @@ import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
 import { Plunge } from './systems/plunge.js';
+import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { MyCar } from './systems/myCar.js';
@@ -224,6 +225,7 @@ export class Game {
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
     this.plunge = new Plunge(this);
+    this.downed = new Downed(this);
     this.taser = new Taser(this);
     this.helis = new Helis(this);
     this.myCar = new MyCar(this);

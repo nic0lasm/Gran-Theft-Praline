@@ -55,7 +55,7 @@ export class Input {
     for (const p of pads) if (p && p.connected) { this.pad = p; break; }
     if (!this.pad) return;
     const b = this.pad.buttons.map((x) => x.pressed);
-    const map = { 0: 'Space', 1: 'KeyF', 2: 'KeyE', 3: 'KeyF', 9: 'Escape', 4: 'KeyQwheel', 5: 'KeyEwheel', 8: 'KeyM', 10: 'ShiftLeft' };
+    const map = { 0: 'Space', 1: 'KeyF', 2: 'KeyE', 3: 'KeyF', 9: 'Escape', 4: 'KeyQwheel', 5: 'KeyEwheel', 8: 'KeyM', 10: 'ShiftLeft', 11: 'KeyX' };
     for (const [i, code] of Object.entries(map)) {
       if (b[i] && !this.padPrev[i]) this.pressed.add(code);
       if (b[i]) this.down.add('pad:' + code); else this.down.delete('pad:' + code);
