@@ -18,6 +18,7 @@
 
 import { Ped } from './peds.js';
 import { LINES } from './speech.js';
+import { DUO_JOB } from './missions.js';
 import { randomOutfit, PLAYER_OUTFIT } from '../entities/humanoid.js';
 import { rageBrain } from './roadRage.js';
 import { Driver } from './traffic.js';
@@ -92,7 +93,10 @@ export class Partner {
     if (this.active && this.st !== 'leaving') {
       return {
         say: rand.pick(['Je suis juste là, derrière toi.', 'Quoi ? Je suis à côté.', 'Tu m’appelles alors que je suis là ? T’es sérieux ?']),
-        rows: [{ label: 'Rentre, Jo', sub: 'Elle rentre chez elle', act: () => this.dismiss() }],
+        rows: [
+          ...(g.missions.active ? [] : [{ label: 'Le coup de Noël chez Pralus', sub: 'Un braquage à deux, elle au volant', act: () => { g.missions.start(-1, DUO_JOB); } }]),
+          { label: 'Rentre, Jo', sub: 'Elle rentre chez elle', act: () => this.dismiss() },
+        ],
       };
     }
     if (g.interior) return { say: 'Je rentre pas là-dedans. Sors dans la rue et rappelle.', rows: [] };
@@ -195,9 +199,10 @@ export class Partner {
   swapBlock() {
     const g = this.game, pl = g.player, p = this.p;
     if (!this.active || this.st !== 'with') return this.as ? null : 'Appelez d’abord Jo (téléphone, T) pour jouer à deux.';
-    if (g.missions.active) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
+    if (g.missions.active && !g.missions.active.def.duo) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
     if (g.interior) return 'Pas à l’intérieur.';
-    if (pl.vehicle || p.inVehicle || pl.boarding) return 'Descendez de voiture d’abord.';
+    if (pl.boarding || pl.alight || pl.hotwire || this.swapping) return 'Pas maintenant.';
+    for (const v of [pl.vehicle, p.inVehicle]) if (v && (v.def.bike || v.isBoat || v.isHeli || v.dead || v.burnTimer > 0)) return 'Pas sur ce véhicule.';
     if (pl.dead || pl.rag || pl.getup || pl.cuffed || pl.swim || pl.busy || pl.shield || pl.climb || pl.onCar) return 'Pas maintenant.';
     if (p.wounded || p.rag || p.fly || p.getup || p.dead) return this.as ? 'Nicolito est à terre.' : 'Jo est à terre.';
     if (dist(p.x, p.z, pl.x, pl.z) > 60) return 'Trop loin l’un de l’autre.';
@@ -225,32 +230,59 @@ export class Partner {
     const g = this.game, pl = g.player, p = this.p;
     const toJo = !this.as;
     if (toJo) this.heroOutfit = pl.outfit || PLAYER_OUTFIT;
-    const mine = { x: pl.x, z: pl.z, h: pl.heading, k: pl.health / 100 };
-    const hers = { x: p.x, z: p.z, h: p.heading, k: p.health / (p.maxHealth || HP) };
-    // (the one walking beside becomes the other: removed, made again)
-    this.p = null;
+    // Where each one is: on foot, at the wheel or beside it.
+    const pv = pl.vehicle, qv = p.inVehicle;
+    const A = { x: pl.x, z: pl.z, h: pl.heading, v: pv, drive: !!pv && pv.driver === 'player' };
+    const B = { x: p.x, z: p.z, h: p.heading, v: qv, drive: !!qv && qv.driver === p };
+    const kA = pl.health / 100, kB = p.health / (p.maxHealth || HP);
+    // (out of the seats without a door: the bodies are only exchanged)
+    if (pv && pv.driver === 'player') pv.driver = null;
+    if (qv && qv.driver === p) qv.driver = null;
+    p.inVehicle = null; this.drv = null; this.p = null;
     p.remove();
+    pl.vehicle = null; pl.seatIdx = 0; pl.driveAim = null; pl.hotwire = null;
     pl.setOutfit(toJo ? this.joOutfit : this.heroOutfit, true);
+    pl.h.driveAim = null;
     this.as = toJo ? 'nico' : null;
-    const at = move ? mine : hers, me = move ? hers : mine;
+    // The player into the other one's place (move), else each stays put;
+    // each character keeps its own health.
+    const me = move ? B : A, at = move ? A : B;
     const q = this.make(at.x, at.z, toJo ? this.heroOutfit : this.joOutfit, toJo ? 'Nicolito' : 'Jo');
-    q.health = Math.max(20, Math.round(hers.k * HP));
+    q.health = Math.max(20, Math.round(kA * HP));
     q.heading = q.vh = at.h;
+    if (at.v) {
+      q.inVehicle = at.v; this.prevSp = at.v.speed;
+      if (at.drive) {
+        at.v.driver = q; this.seatSide = 1;
+        this.drv = this.newDrv(at.v);
+        // (the player on foot now: the car waits for him, engine running)
+        if (me.v !== at.v) this.holdWheel(at.v, this.drv);
+      } else this.seatSide = -1;
+    }
     q.sync();
     pl.x = me.x; pl.z = me.z; pl.heading = me.h; pl.vx = pl.vz = 0; pl.speed = 0;
-    pl.health = Math.max(20, Math.round(mine.k * 100));
-    pl.h.root.position.set(pl.x, 0, pl.z); pl.h.root.rotation.set(0, pl.heading, 0);
-    g.cam.yaw = pl.heading + Math.PI;
+    pl.health = Math.max(20, Math.round(kB * 100));
+    if (me.v) {
+      pl.vehicle = me.v; pl.lastVehicle = me.v; pl.onCar = null;
+      if (me.drive) { me.v.driver = 'player'; me.v.ai = null; pl.seatIdx = 0; } else pl.seatIdx = 1;
+      if (!A.v && g.radio && g.radio.enter) g.radio.enter(me.v);
+    } else {
+      pl.h.root.position.set(pl.x, 0, pl.z); pl.h.root.rotation.set(0, pl.heading, 0);
+      if (A.v && g.radio && g.radio.exit) g.radio.exit();
+    }
+    g.cam.yaw = (me.v ? me.v.heading : pl.heading) + Math.PI;
     this.order = 'follow'; this.hold = null; this.target = null; this.armedT = 0;
-    this.farT = 0; this.helloT = -1;
+    this.farT = 0; this.helloT = -1; this.car = null; this.boardT = 0;
   }
+
 
   // Back to Nicolito at once (a mission starts, a respawn, a new game):
   // each stays where it stands.
   unswapNow() {
     const g = this.game, pl = g.player;
     if (!this.as) return;
-    if (this.active && !this.p.inVehicle && !this.p.wounded) { this.swapBodies(false); return; }
+    const bike = (v) => v && (v.def.bike || v.isBoat || v.isHeli);
+    if (this.active && !this.p.wounded && !bike(this.p.inVehicle) && !bike(pl.vehicle)) { this.swapBodies(false); return; }
     if (this.active) { this.drop(); this.st = 'off'; } // (rather than a Jo in his clothes)
     this.as = null;
     pl.setOutfit(this.heroOutfit, true);
@@ -573,7 +605,7 @@ export class Partner {
   ride(p, v, dt) {
     const g = this.game, pl = g.player;
     // (the player got out, swapped car, or it burns: out she gets)
-    if (pl.vehicle !== v && !pl.vehicle && !v.removed && !v.dead && !(v.burnTimer > 0) && !pl.dead && this.shopNear(v)) { this.takeWheel(v); return; }
+    if (pl.vehicle !== v && !pl.vehicle && !v.removed && !v.dead && !(v.burnTimer > 0) && !pl.dead && (this.shopNear(v) || (this.keepWheel && !v.def.bike))) { this.takeWheel(v); return; }
     if (pl.vehicle !== v || v.removed || v.dead || v.burnTimer > 0 || pl.dead) {
       if (v.burnTimer > 0 || v.dead) this.say('joBurn', true);
       this.getOut(v, false);
@@ -1042,6 +1074,7 @@ export class Partner {
   update(dt) {
     const g = this.game, pl = g.player;
     if (g.input.hit('KeyU') && !g.phone.open && !this.swapping && !g.paused) this.trySwap();
+    if (this.keepWheel && !g.missions.active) this.keepWheel = false;
     if (this.cooldownT > 0) this.cooldownT -= dt;
     if (this.st === 'off') return;
     if (this.st === 'coming') {
@@ -1081,7 +1114,7 @@ export class Partner {
     this.wanted = w;
     if (this.helloT >= 0 && this.st === 'with' && dist(p.x, p.z, pl.x, pl.z) < 6) {
       this.helloT = -1; this.say('joHello', true);
-      if (!this.swapTold) { this.swapTold = true; g.hud.toast('U : jouer Jo (et revenir à Nicolito), comme un duo.'); }
+      if (!this.swapTold) { this.swapTold = true; g.hud.toast('U : jouer Jo (et revenir à Nicolito). Téléphone (T), Jo : elle a un coup à proposer.'); }
     }
     if (this.kill) { if (this.kill.dead) this.say('joKill', false, 6); this.kill = null; }
     if (p.wounded) { this.updateDown(p, dt); return; }

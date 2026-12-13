@@ -788,6 +788,108 @@ export const MISSIONS = [
   },
 ];
 
+// ---- The duo's job (offered by Jo on the phone, outside the story) --------
+// Nicolito and Jo take the Christmas stock of the Pralus shop rue de Brest:
+// she keeps the engine running, he goes in, and on the way out they swap
+// (U): she drives, he fires from the window.
+const JO = 'Jo';
+const pralusShop = (g) => g.interiors.shops.find((s) => s.def.id === 'pralus');
+const duoCar = (g) => { const P = g.partner, v = P.p && P.p.inVehicle; return v && !v.dead ? v : null; };
+export const DUO_JOB = {
+  id: 'duo-pralus', title: 'Noël chez Pralus, à deux', reward: 3000, duo: true,
+  // (Jo gone for good, or the car on fire before the getaway)
+  check(m, g) {
+    const P = g.partner;
+    if (!P.active && !P.as) return 'Jo n’est plus là.';
+    if (P.as && !P.active) return 'Nicolito n’est plus là.';
+    return null;
+  },
+  steps: [
+    custom({
+      start(m, g) {
+        if (!g.player.hasWeapon('pistol')) { g.player.giveWeapon('pistol', 36); g.hud.toast('Jo vous tend un pistolet : « Il est chargé. Évite de t’en servir. »'); }
+        g.partner.keepWheel = true;
+      },
+      update: () => true,
+    }),
+    dialog([
+      [JO, 'Lulu a un acheteur pour les ballotins de Noël. Et devine qui en a une réserve pleine jusqu’au plafond ? Pralus, rue de Brest.'],
+      [JO, 'Le plan : tu trouves une caisse, je monte. Devant la boutique, je passe au volant et je laisse tourner le moteur.'],
+      [JO, 'Toi, tu entres. La caisse, le comptoir, la réserve si t’as le temps. Pas de cadavre, la vendeuse a rien demandé.'],
+      [JO, 'Tu ressors, tu montes côté passager. Et là on échange : je te laisse ma place, enfin la tienne… Bref. U. Tu comprendras.'],
+    ]),
+    custom({
+      start(m) { m.clearBlip(); },
+      update(m, dt, g) {
+        const v = g.player.vehicle, P = g.partner;
+        if (!v || v.def.bike || v.isBoat || v.isHeli || v.def.bus) { g.hud.objective('Trouvez une voiture (F) : Jo monte avec vous.'); return false; }
+        if (!P.p || P.p.inVehicle !== v) { g.hud.objective('Attendez que Jo monte.'); return false; }
+        m.d.car = v;
+        return true;
+      },
+    }),
+    goto('pralus', 'Garez-vous rue de Brest, devant Pralus.', { vehicle: true, radius: 22 }),
+    custom({
+      start(m) { m.clearBlip(); },
+      update(m, dt, g) {
+        const P = g.partner, D = P.drv;
+        g.hud.objective('Descendez (F) : Jo passe au volant.');
+        return !g.player.vehicle && D && D.wait && P.p && P.p.inVehicle;
+      },
+    }),
+    custom({
+      start(m, g) {
+        const s = pralusShop(g);
+        m.setBlip(s.door, 1.5);
+        for (const t of s.B.tills) t.robbed = false;
+        m.d.stock0 = g.stock.count;
+      },
+      update(m, dt, g) {
+        const s = pralusShop(g), robbed = s.B.tills.some((t) => t.robbed);
+        g.hud.objective(robbed ? 'Ressortez : Jo vous attend.' : 'Entrez chez Pralus et braquez la caisse (visez la vendeuse).');
+        if (robbed && !g.interior) {
+          const n = g.stock.count - m.d.stock0;
+          if (n > 0) g.hud.toast(`Vous ressortez avec ${n} boîtes de pralines.`);
+          return true;
+        }
+        return false;
+      },
+    }),
+    custom({
+      start(m) { m.clearBlip(); },
+      update(m, dt, g) {
+        const v = duoCar(g), pl = g.player;
+        if (!v) { g.hud.objective('Rejoignez Jo.'); if (g.partner.p) m.setBlip(g.partner.p, 2); return false; }
+        m.setBlip(v, 2);
+        g.hud.objective('Montez côté passager (F) : Jo vient vous chercher.');
+        if (pl.vehicle === v && v.driver !== 'player') { m.d.car = v; return true; }
+        // (he took the wheel himself: fine too)
+        if (pl.vehicle === v && v.driver === 'player') { m.d.car = v; m.d.drove = true; return true; }
+        return false;
+      },
+    }),
+    custom({
+      start(m, g) { m.clearBlip(); if (!m.d.drove) g.hud.toast('U : changer de personnage. Jo prend le volant, Nicolito tire par la fenêtre.'); },
+      update(m, dt, g) {
+        const pl = g.player, P = g.partner;
+        if (m.d.drove || (P.as && pl.vehicle && pl.vehicle.driver === 'player')) return true;
+        g.hud.objective('Appuyez sur U : jouez Jo au volant.');
+        return false;
+      },
+    }),
+    lose('Semez la police (Nicolito tire par la fenêtre).'),
+    goto('comptoir', 'Ramenez la marchandise au Comptoir du Palais.', { vehicle: true, radius: 8 }),
+    custom({ start(m, g) { g.partner.keepWheel = false; }, update: () => true }),
+    dialog([
+      [LULU, 'Tiens, les deux tourtereaux. Jo au volant, Nicolito à la fenêtre, toute la Presqu’île en parle.'],
+      [JO, 'On t’a pris la caisse et les ballotins. Le reste, c’est de la légende.'],
+      [LULU, 'Trois mille pour vous deux. Partagez comme des grands. Et la vendeuse ?'],
+      [JO, 'Elle a eu peur, c’est tout. Elle racontera ça à Noël.'],
+    ]),
+    stockStep(12, 'Les ballotins de Noël de la réserve'),
+  ],
+};
+
 export class MissionSystem {
   constructor(game) {
     this.game = game;
@@ -811,8 +913,7 @@ export class MissionSystem {
 
   get giver() { return this.game.world.pois.comptoir; }
 
-  start(i) {
-    const def = MISSIONS[i];
+  start(i, def = MISSIONS[i]) {
     const g = this.game;
     // (the story is his: back to Nicolito if Jo was played)
     if (g.partner) g.partner.unswapNow();
@@ -822,7 +923,7 @@ export class MissionSystem {
       clearBlip: () => { this.blip = null; },
       own: (o) => this.active.owned.push(o),
     };
-    g.hud.big(def.title, `Mission ${i + 1} / ${MISSIONS.length}`, 3);
+    g.hud.big(def.title, def.duo ? 'Un coup à deux' : `Mission ${i + 1} / ${MISSIONS.length}`, 3);
     this.next();
   }
 
@@ -860,13 +961,20 @@ export class MissionSystem {
     const m = this.active, g = this.game;
     const def = m.def;
     this.cleanup(true);
-    this.index = Math.max(this.index, MISSIONS.indexOf(def) + 1);
+    if (!def.duo) this.index = Math.max(this.index, MISSIONS.indexOf(def) + 1);
+    else g.stats.duo = (g.stats.duo || 0) + 1;
     g.addMoney(def.reward);
     g.audio.pass();
     g.hud.big('MISSION RÉUSSIE', `${def.title} · +${def.reward.toLocaleString('fr-FR')} €`, 4);
     g.persist();
     g.events.emit('missionComplete', def);
     if (def.finale) setTimeout(() => g.hud.credits(g), 4500);
+  }
+
+  // A dialog is on screen: Enter / Space skip lines, they must not open a door too.
+  talking() {
+    const m = this.active;
+    return !!(m && m.def.steps[m.step] && m.def.steps[m.step].type === 'dialog');
   }
 
   fail(reason) {

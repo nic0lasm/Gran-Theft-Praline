@@ -1028,7 +1028,7 @@ export class Player {
       if (!this.wireTold) { this.wireTold = true; g.hud.toast('Contact établi aux fils : une voiture garée ne démarre pas sans ça.'); }
       return false;
     }
-    if (g.input.hit('KeyF') || g.input.hit('Enter')) { this.exitVehicle(); return true; }
+    if (g.input.hit('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) { this.exitVehicle(); return true; }
     // Nothing moves: brakes on, no throttle, the physics still running.
     v.physics(dt, HOLD, g.grid);
     g.audio.engine(false, 0, 0);
@@ -1245,7 +1245,7 @@ export class Player {
     }
     this.x = v.x; this.z = v.z; this.y = v.y; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) {
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 9) g.hud.toast('Ralentissez avant de sauter à l’eau !');
       else this.exitVehicle();
     }
@@ -1341,7 +1341,7 @@ export class Player {
     }
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) this.exitVehicle();
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
     if (!this.vehicle) { this.driveAim = null; return; }
     // Drive-by: a one-handed gun out of the window while still steering.
     const w = WEAPONS[this.weapon];
@@ -1406,7 +1406,7 @@ export class Player {
     const g = this.game, input = g.input, v = this.vehicle, d = v.driver;
     if (!d || d.dead || d.removed || d.inVehicle !== v) { v.driver = 'player'; this.seatIdx = 0; return; }
     this.x = v.x; this.z = v.z; this.heading = v.heading; this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) {
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 3.5 && !(this.askStopT > g.time - 3) && g.partner && g.partner.pullOver(v)) this.askStopT = g.time;
       else {
         this.exitVehicle();
@@ -1734,9 +1734,9 @@ export class Player {
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
     if (this.shield && !g.hud.helpLocked) g.hud.help('F : relâcher l’otage');
-    if ((input.hit('KeyF') || input.hit('Enter')) && (grab || this.shield)) {
+    if ((input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) && (grab || this.shield)) {
       if (this.shield) this.releaseShield(); else this.takeShield(grab);
-    } else if (input.hit('KeyF') || input.hit('Enter')) {
+    } else if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (cab) g.taxi.ride();
       else if (v && !this.onCar && this.y < 0.3) this.boardVehicle(v);
       else if (dock) this.takeVelov(dock);
