@@ -2205,7 +2205,7 @@ export class PedSystem {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
-      if (p.dead || p.cop || p.inVehicle) continue;
+      if (p.dead || p.cop || p.inVehicle || p.ally) continue; // (Jo neither panics nor calls)
       const d = dist(p.x, p.z, x, z);
       if (d > range) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;

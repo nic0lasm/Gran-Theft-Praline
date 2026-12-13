@@ -539,6 +539,7 @@ export class Game {
         this.viral.reset();
         this.taser.reset();
         this.partner.reset();
+        this.interiors.lateCall = null;
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();

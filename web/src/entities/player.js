@@ -832,6 +832,8 @@ export class Player {
   boardVehicle(v) {
     const g = this.game;
     if (this.boarding) return;
+    // Jo at the wheel waiting (the getaway): in beside her, no carjack.
+    if (v.driver && v.driver.ally && !v.driver.dead && v.driver.inVehicle === v) { this.enterPassenger(v); return; }
     if (v.locked || v.dead || v.isBoat || v.def.bike || (v.def.armored && !v.dead) || !v.seats || !v.seats.length) { this.enterVehicle(v); return; }
     if (g.cover.active) g.cover.leave();
     // The driver's door (left) unless a wall stands there.
@@ -954,6 +956,19 @@ export class Player {
     g.police.crime(v.police ? 3 : 1, this.x, this.z, 'carjack');
     g.stats.carjacks++;
     g.audio.punch();
+  }
+
+  // In the passenger seat, Jo driving (systems/partner.js: the getaway).
+  enterPassenger(v) {
+    const g = this.game;
+    if (g.cover.active) g.cover.leave();
+    if (this.shield) this.releaseShield(false);
+    this.vehicle = v; this.seatIdx = 1;
+    this.onCar = null; this.climbCar = null; this.hotwire = null;
+    this.lastVehicle = v;
+    v.playerOwned = true;
+    if (v.openDoor && !v.def.bike) v.openDoor(-1, true, 0.15);
+    g.events.emit('enterVehicle', v);
   }
 
   enterVehicle(v) {

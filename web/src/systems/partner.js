@@ -7,6 +7,12 @@
 // J at the wheel of a stopped car with her beside him: they swap seats and
 // she drives (to the point on the map, away from the police, or just round
 // the streets) while he rides and shoots out of the window.
+// Hold-ups: through a shop door with him, she takes the door inside, puts
+// the customers on their knees, covers the guard and the cashier, keeps
+// the witnesses off their phones and calls the police coming. Left at the
+// kerb (he gets out of the car near a shop), she slides over to the wheel
+// and keeps the engine running: out with the police on him, she pulls up
+// to him and drives the getaway while he rides beside her.
 
 import { Ped } from './peds.js';
 import { randomOutfit } from '../entities/humanoid.js';
@@ -61,6 +67,8 @@ export class Partner {
     this.wanted = 0; this.inside = false; this.kill = null;
     this.helpOn = false;
     this.drv = null; this.swapping = false;
+    this.indoor = null; this.post = null; this.heistOn = false; this.covering = null;
+    this.wheelTold = false; this.shopTold = false;
   }
 
   get active() { return !!this.p && !this.p.removed; }
@@ -294,7 +302,8 @@ export class Partner {
   think(p, dt) {
     const g = this.game, pl = g.player;
     p.anim = 'idle'; p.speed = 0;
-    if (g.interior || this.st === 'off') return;
+    if (this.st === 'off') return;
+    if (g.interior) { if (this.indoor === g.interior && !p.wounded) this.thinkInside(p, dt); return; }
     if (this.st === 'leaving') {
       // Off down the street, away from him; gone once out of sight.
       this.leaveT += dt;
@@ -473,6 +482,7 @@ export class Partner {
   ride(p, v, dt) {
     const g = this.game, pl = g.player;
     // (the player got out, swapped car, or it burns: out she gets)
+    if (pl.vehicle !== v && !pl.vehicle && !v.removed && !v.dead && !(v.burnTimer > 0) && !pl.dead && this.shopNear(v)) { this.takeWheel(v); return; }
     if (pl.vehicle !== v || v.removed || v.dead || v.burnTimer > 0 || pl.dead) {
       if (v.burnTimer > 0 || v.dead) this.say('joBurn', true);
       this.getOut(v, false);
@@ -526,9 +536,7 @@ export class Partner {
       if (toHer) {
         if (v.driver !== 'player') return;
         v.driver = p; this.seatSide = 1;
-        const ai = new Driver(v, { cruise: 11 });
-        ai.turnBias = 0; ai.biasT = 1e9;
-        this.drv = { v, ai, stop: null, parked: false, chatT: 20, copT: 0, cop: null, minD: Infinity, ax: v.x, az: v.z, stuckT: 0 };
+        this.drv = this.newDrv(v);
         pl.seatIdx = 1; pl.driveAim = null;
         this.say('joDrive', true);
         if (!this.driveTold) { this.driveTold = true; g.hud.toast('Jo conduit. Un point sur la carte (M) : elle vous y emmène. Clic droit : tirer par la fenêtre. J : reprendre le volant. F : descendre.'); }
@@ -619,6 +627,10 @@ export class Partner {
       this.getOut(v, false);
       return;
     }
+    if (D.wait) { this.waitAtWheel(p, v, D, dt); return; }
+    // (stopped at the point, he gets out: she keeps the engine running;
+    // or he got out by a shop: the getaway car waits)
+    if (!D.stop && pl.vehicle !== v && !pl.vehicle && !pl.dead && v.speed < 2 && (D.parked || this.shopNear(v))) { this.holdWheel(v, D); this.say('joWheelWait', false, 20); return; }
     if ((pl.vehicle !== v || pl.dead) && D.stop !== 'out') D.stop = 'out';
     // J: pull up and swap back.
     if (g.input.hit('KeyJ') && pl.vehicle === v && !pl.dead && !g.phone.open && !this.swapping && !D.stop) { D.stop = 'swap'; this.say('joPull', true); }
@@ -685,6 +697,256 @@ export class Partner {
     }
   }
 
+  // ---- The getaway driver ----------------------------------------------------
+  newDrv(v) {
+    const ai = new Driver(v, { cruise: 11 });
+    ai.turnBias = 0; ai.biasT = 1e9;
+    return { v, ai, stop: null, parked: false, wait: false, pick: null, chatT: 20, copT: 0, cop: null, minD: Infinity, ax: v.x, az: v.z, stuckT: 0 };
+  }
+
+  // A shop with a till within reach of the car: a job about to be done.
+  shopNear(v) {
+    const g = this.game, d = v.def;
+    if (d.bike || d.bus || v.isBoat || v.isHeli || v.speed > 2 || !g.interiors) return null;
+    let best = null, bd = 35;
+    for (const s of g.interiors.shops) {
+      if (s.def.home || !s.B.tills.length) continue;
+      const k = dist(s.door.x, s.door.z, v.x, v.z);
+      if (k < bd) { bd = k; best = s; }
+    }
+    return best;
+  }
+
+  // He got out by a shop: she slides across to the wheel, engine running.
+  takeWheel(v) {
+    const g = this.game, p = this.p;
+    p.h.driveAim = null; p.h.gun.visible = false; p.h.passenger = false;
+    v.driver = p; this.seatSide = 1;
+    this.drv = this.newDrv(v);
+    this.holdWheel(v, this.drv);
+    this.say('joWheelWait', true);
+    if (!this.wheelTold) { this.wheelTold = true; g.hud.toast('Jo passe au volant et laisse tourner le moteur. F près de la voiture : monter côté passager pour la fuite · J : elle descend vous suivre.'); }
+  }
+
+  // Waiting at the wheel for him (parked, hazards off, engine on).
+  holdWheel(v, D) {
+    D.wait = true; D.parked = false; D.stop = null; D.pick = null; D.minD = Infinity;
+    D.waitT = 0; D.farT = 0;
+    v.blink = 0;
+  }
+
+  waitAtWheel(p, v, D, dt) {
+    const g = this.game, pl = g.player, ai = D.ai;
+    D.waitT += dt;
+    // He is in beside her: off they go (from the police, to the map's point).
+    if (pl.vehicle === v && !pl.dead) {
+      D.wait = false; D.pick = null; D.minD = Infinity;
+      this.say(g.police.wanted ? 'joGetaway' : 'joDrive', true);
+      return;
+    }
+    const dP = dist(v.x, v.z, pl.x, pl.z), w = g.police.wanted;
+    // J on foot near the car: out she gets, and with him.
+    if (g.input.hit('KeyJ') && !pl.vehicle && !pl.dead && !g.phone.open && dP < 30) {
+      D.wait = false;
+      this.getOut(v, true);
+      this.order = 'follow'; this.hold = null;
+      this.say('joFollow', true);
+      pl.gest = 'hail'; pl.gestT = 0.8;
+      return;
+    }
+    // Gone off without her for good: she leaves the car and catches up.
+    D.farT = !pl.vehicle && dP > 120 ? D.farT + dt : 0;
+    if (D.farT > 8 || (pl.vehicle && pl.vehicle !== v && dP > 40)) {
+      D.wait = false;
+      this.getOut(v, true);
+      this.order = 'follow'; this.hold = null;
+      return;
+    }
+    // The police after him, he is on foot not far: she comes to get him.
+    if (!D.pick && w > 0 && !pl.vehicle && !pl.dead && !pl.swim && dP > 13 && dP < 110) {
+      D.pick = { t: 0, minD: Infinity, routeT: 0, route: null };
+      this.say('joPickup', true);
+    }
+    const Pk = D.pick;
+    if (Pk) {
+      Pk.t += dt;
+      const done = pl.vehicle || pl.dead || dP < 9 || (dP < 45 && dP > Pk.minD + 5) || Pk.t > 45 || (w === 0 && Pk.t > 15);
+      Pk.minD = Math.min(Pk.minD, dP);
+      if (!done) {
+        if ((Pk.routeT -= dt) <= 0) { Pk.routeT = 1.5; Pk.route = this.carRoute(v.x, v.z, pl.x, pl.z); }
+        const q = Pk.route && Pk.route.length > 1 ? Partner.ahead(Pk.route, v.x, v.z, 12) : pl;
+        ai.toward = Math.atan2(q.x - v.x, q.z - v.z);
+        ai.rush = true; ai.cruise = dP < 30 ? 7 : 13; ai.mode = 'cruise';
+        ai.drive(dt, g);
+        // (wedged: she stops where she is and honks)
+        D.stuckT += dt;
+        if (dist(v.x, v.z, D.ax, D.az) > 3 || ai.redT > 0) { D.ax = v.x; D.az = v.z; D.stuckT = 0; }
+        else if (D.stuckT > 6) { D.stuckT = 0; Pk.t = 99; }
+        return;
+      }
+      D.pick = null;
+      if (!pl.vehicle && !pl.dead) { this.say('joGetIn', true); if (g.audio.horn) g.audio.horn(v.x, v.z); }
+    }
+    // Stood at the kerb: brakes on, engine running.
+    const fv = v.forwardSpeed;
+    v.physics(dt, { throttle: fv > 0.5 ? -1 : fv < -0.5 ? 1 : 0, steer: 0, handbrake: v.speed < 1.2 }, g.grid);
+    v.brakeLight = v.speed > 0.5 ? 1 : 0;
+    // (out of a shop with the police on him, near: a honk and a shout)
+    if (w > 0 && !pl.vehicle && dP < 30 && (D.honkT = (D.honkT || 0) - dt) <= 0) {
+      D.honkT = rand.range(3.5, 6);
+      if (g.audio.horn) g.audio.horn(v.x, v.z);
+      this.say('joGetIn', false, 5);
+    } else if (w === 0 && D.waitT > 60 && (D.chatT -= dt) <= 0) { D.chatT = rand.range(40, 80); this.say('joWaiting', false, 30); }
+  }
+
+  // ---- Inside a shop with him ----------------------------------------------
+  // Through the door together (interiors.enter): she takes the door, inside.
+  enterShop(shop) {
+    const g = this.game, p = this.p, B = shop.B;
+    this.indoor = null;
+    if (!this.active || this.st !== 'with' || this.order !== 'follow' || p.inVehicle || p.wounded || p.rag || p.fly || p.dead) return;
+    if (shop.def.home || !B.tills.length || dist(p.x, p.z, shop.door.x, shop.door.z) > 14) return;
+    let post = null;
+    for (const sx of [1.4, -1.4, 1, -1, 2, -2]) {
+      const x = B.ox + sx, z = B.oz + 1.4;
+      if (!B.grid.blocked(x, z) && !B.grid.blocked(x, z + 0.5)) { post = { x, z }; break; }
+    }
+    if (!post) return;
+    this.indoor = shop; this.post = post;
+    this.heistOn = false; this.covering = null; this.coverT = 0; this.warnWave = -1; this.roomT = 0;
+    if (p.getup) p.getup = null;
+    p.x = post.x; p.z = post.z; p.y = 0;
+    p.heading = p.vh = 0;
+    p.cover = null; p.crouch = false; p.h.gun.visible = false;
+    p.path = null; this.path = null; this.bestD = Infinity; this.stuckT = 0;
+    p.sync();
+    if (!this.shopTold) { this.shopTold = true; g.hud.toast('Jo entre avec vous et garde la porte. Braquez la caisse : elle tient les clients et le vigile.'); }
+  }
+
+  // Out of the door after him (interiors.leave, once he is on the pavement).
+  leaveShop(shop) {
+    const g = this.game, p = this.p, pl = g.player;
+    if (this.indoor !== shop) {
+      // (waiting at the wheel: the engine roars, the door is open)
+      if (this.drv && this.drv.wait && g.police.wanted > 0) this.say('joGetIn', true);
+      return;
+    }
+    this.indoor = null; this.covering = null;
+    if (!this.active) return;
+    p.h.root.visible = true;
+    if (p.wounded) {
+      g.hud.toast('Jo est restée à terre dans la boutique : les secours l’ont emmenée à Édouard-Herriot.');
+      this.drop(); this.st = 'off'; this.cooldownT = 420; this.downT = 1;
+      return;
+    }
+    if (p.rag) { p.rag.dispose(); p.rag = null; }
+    p.getup = null; p.fly = null;
+    const h = pl.heading, fx = Math.sin(h), fz = Math.cos(h), lx = Math.cos(h), lz = -Math.sin(h);
+    const L = g.grid.landing(pl.x + lx * 1.1 - fx * 0.5, pl.z + lz * 1.1 - fz * 0.5, 6) || { x: pl.x, z: pl.z };
+    p.x = L.x; p.z = L.z; p.y = 0;
+    p.heading = p.vh = h;
+    p.cover = null; p.crouch = false;
+    p.sync();
+    this.inside = false; this.path = null; this.bestD = Infinity; this.stuckT = 0; this.farT = 0;
+    if (this.heistOn) { this.armedT = 6; if (g.police.wanted) this.say('joOut', true); }
+    this.heistOn = false;
+  }
+
+  // She holds the room: standing, gun out, the job on.
+  holdsRoom() {
+    const g = this.game, p = this.p;
+    return !!this.indoor && this.indoor === g.interiors.current && this.heistOn && this.active && !p.wounded && !p.dead && !p.rag && !p.fly;
+  }
+
+  // Inside, at the door: calm while he shops; once a gun is out, the room
+  // is hers (customers down, the guard and the cashier covered, the police
+  // seen coming, shot at when they come in).
+  thinkInside(p, dt) {
+    const g = this.game, pl = g.player, I = g.interiors, B = this.indoor.B, grid = g.grid;
+    this.roomT += dt;
+    const zone = B.zones.length ? B.zoneAt(p.z - B.oz) : null;
+    if (B.zones.length) p.h.root.visible = zone === I.zoneNow;
+    const armed = g.input.aiming() && pl.weapon !== 'fists';
+    if (!this.heistOn && (I.alarmed || I.robT > 0 || (armed && pl.aimTarget && pl.aimTarget.kind === 'ped'))) {
+      this.heistOn = true;
+      this.say('joFloor', true, 3);
+    }
+    // (back to her post by the door)
+    const dPost = dist(p.x, p.z, this.post.x, this.post.z);
+    if (dPost > 0.3) {
+      const a = Math.atan2(this.post.x - p.x, this.post.z - p.z);
+      p.heading = dampAngle(p.heading, p.steerFree(a, true, 1), 10, dt);
+      p.speed = dPost > 2 ? 4 : 1.6;
+      p.anim = this.heistOn ? 'aim' : 'walk';
+      if (!p.move(dt, true)) p.heading += 1.2;
+    }
+    if (!this.heistOn) {
+      p.h.gun.visible = false;
+      if (dPost <= 0.3) {
+        p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z) * 0.5, 2, dt);
+        if (this.roomT > 1.2 && !this.doorSaid) { this.doorSaid = true; this.say('joShop', false, 60); }
+      }
+      return;
+    }
+    if (!p.h.gun.visible) { p.h.setGun('pistol'); p.h.gun.visible = true; }
+    this.armedT = 6;
+    const sees = (q) => (!zone || B.zoneAt(q.z - B.oz) === zone) && dist(p.x, p.z, q.x, q.z) < 16 && grid.lineOfSight(p.x, p.z, q.x, q.z);
+    // (the cashiers' hands stay where she sees them: no pump gun)
+    for (const t of B.tills) if (t.cashier && !t.cashier.ped.dead && sees(t.cashier.ped)) t.cashier.joAim = g.time;
+    // The room: the customers down on their knees, hands on their heads.
+    let look = null, threat = null, td = Infinity;
+    for (const n of I.npcs) {
+      const q = n.ped;
+      if (q.dead || q.removed) continue;
+      if (n.role === 'customer' && (n.state === 'flee' || n.state === 'browse' || q.state === 'hands') && sees(q)) {
+        n.state = 'floor'; q.state = 'floor'; n.floorK = 0; n.loose = 0; q.speed = 0;
+        if (!look) look = q;
+      }
+      // (the guard squaring up, a cop in the door, the cashier's pump gun)
+      const hostile = (n.role === 'guard' && n.state === 'hostile') || (n.role === 'cop' && n.state === 'hostile') || n.state === 'armed';
+      if (hostile && sees(q)) { const d = dist(p.x, p.z, q.x, q.z); if (d < td) { td = d; threat = n; } }
+    }
+    let face = look ? Math.atan2(look.x - p.x, look.z - p.z) : Math.atan2(pl.x - p.x, pl.z - p.z) * 0.4;
+    if (threat) {
+      const q = threat.ped;
+      face = Math.atan2(q.x - p.x, q.z - p.z);
+      if (threat.role === 'cop') {
+        // The police: she fires.
+        p.shootCd = (p.shootCd || 0) - dt;
+        if (p.shootCd <= 0 && dPost < 1.5) {
+          p.shootCd = rand.range(0.45, 1);
+          p.heading = face;
+          g.weapons.npcShoot(p, q, 0.42 * clamp(1.3 - td / 30, 0.5, 1.1));
+          this.say('joCombat', false, 4);
+        }
+      } else {
+        // The guard, the cashier with the gun: covered until they give up.
+        if (this.covering !== threat) { this.covering = threat; this.coverT = 0; this.say(threat.role === 'guard' ? 'joGuard' : 'joClerk', true, 2); }
+        this.coverT += dt;
+        threat.joAim = g.time;
+        if (threat.role === 'guard' && this.coverT > 0.8) {
+          threat.state = 'floor'; q.state = 'floor'; threat.floorK = 0; threat.loose = 0; q.h.gun.visible = false; q.speed = 0;
+          if (g.speech) g.speech.say(q, 'guardGiveUp', { cd: 2, force: true });
+          this.covering = null;
+        }
+      }
+    } else this.covering = null;
+    // The police are coming: a word before they burst in.
+    if (g.police.wanted > 0 && I.copsT > 12 && I.copWaves < 3 && this.warnWave !== I.copWaves) {
+      this.warnWave = I.copWaves;
+      this.say('joCopsComing', true);
+    }
+    if (dPost <= 0.3) { p.anim = 'aim'; p.heading = dampAngle(p.heading, face, 8, dt); }
+  }
+
+  // A cop inside who sees her may take aim at her instead (interiors.js).
+  indoorTarget(c) {
+    if (!this.holdsRoom()) return null;
+    const p = this.p, d = dist(c.x, c.z, p.x, p.z);
+    if (d > 16 || rand() > 0.4 || !this.game.grid.lineOfSight(c.x, c.z, p.x, p.z)) return null;
+    return p;
+  }
+
   // ---- Every frame ---------------------------------------------------------
   update(dt) {
     const g = this.game, pl = g.player;
@@ -708,8 +970,14 @@ export class Partner {
     const p = this.p;
     if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
     if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
-    // Indoors without her: she waits by the door, and is there when he comes out.
-    if (g.interior) { this.inside = true; return; }
+    // Indoors: with him by the door (thinkInside), or waiting out in the
+    // street (at the wheel, or by the door) and there when he comes out.
+    if (g.interior) {
+      this.inside = true;
+      if (this.indoor === g.interior && p.wounded) this.updateDown(p, dt);
+      else this.helpOn = false;
+      return;
+    }
     if (this.inside) {
       this.inside = false;
       if (!p.wounded && !p.inVehicle && dist(p.x, p.z, pl.x, pl.z) > 4) this.catchUp(2, 5);
