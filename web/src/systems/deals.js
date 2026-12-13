@@ -156,7 +156,7 @@ export class Deals {
   // ---- The job ---------------------------------------------------------------
   updateJob(J, dt) {
     const g = this.game, pl = g.player;
-    J.t += dt;
+    if (J.st !== 'deal') J.t += dt; // (the hand-to-hand keeps its own clock: updatePlayer)
     if (J.st === 'offer') {
       if (g.time > J.expire || !this.ready()) { this.job = null; this.offerT = rnd.range(200, 320); }
       return;
