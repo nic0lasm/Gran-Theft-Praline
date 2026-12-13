@@ -40,6 +40,7 @@ export class Player {
     this.stamina = 1;
     this.vehicle = null;
     this.lastVehicle = null;
+    this.seatIdx = 0; // (1: beside Jo, who drives)
     this.weapon = 'fists';
     this.ammo = {}; // id -> {clip, reserve}
     this.dead = false;
@@ -1048,7 +1049,8 @@ export class Player {
     const seated = !force && !bail && !v.def.bike && v.seats && v.seats.length && this.h.root.parent === v.chassis;
     if (seated) this.h.root.getWorldPosition(_seat);
     let outSide = 1;
-    for (const side of [1, -1]) {
+    // (from the passenger seat: out on that side first)
+    for (const side of this.seatIdx === 1 && v.driver !== 'player' ? [-1, 1] : [1, -1]) {
       const p = v.doorPoint(side);
       if (!g.grid.blocked(p.x, p.z) || side === -1) {
         this.x = p.x; this.z = p.z; outSide = side;
@@ -1062,8 +1064,8 @@ export class Player {
       if (f) { this.x = f.x; this.z = f.z; }
     }
     this.heading = v.heading;
-    v.driver = null;
-    this.vehicle = null;
+    if (v.driver === 'player') v.driver = null;
+    this.vehicle = null; this.seatIdx = 0;
     this.driveAim = null; this.h.driveAim = null;
     g.scene.add(this.h.root);
     this.h.root.rotation.set(0, this.heading, 0);
@@ -1278,6 +1280,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (v.driver !== 'player') { this.updatePassenger(dt); return; }
     if (this.hotwire && this.updateHotwire(v, dt)) return;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
     // (W and Space together while stopped: a burnout, see carDynamics)
@@ -1378,6 +1381,45 @@ export class Player {
       v.seat(this.h, 0, dt);
       this.h.gun.visible = this.driveAim !== null;
     }
+  }
+
+  // In the passenger seat, Jo at the wheel (systems/partner.js): he
+  // rides, fires out of the window, changes the station. F asks her to
+  // pull up (F again at speed: out he jumps). Nobody at the wheel any
+  // more: he slides across to it.
+  updatePassenger(dt) {
+    const g = this.game, input = g.input, v = this.vehicle, d = v.driver;
+    if (!d || d.dead || d.removed || d.inVehicle !== v) { v.driver = 'player'; this.seatIdx = 0; return; }
+    this.x = v.x; this.z = v.z; this.heading = v.heading; this.speed = v.speed;
+    if (input.hit('KeyF') || input.hit('Enter')) {
+      if (v.speed > 3.5 && !(this.askStopT > g.time - 3) && g.partner && g.partner.pullOver(v)) this.askStopT = g.time;
+      else {
+        this.exitVehicle();
+        if (!this.vehicle) { this.driveAim = null; this.seatIdx = 0; return; }
+      }
+    }
+    const w = WEAPONS[this.weapon];
+    const canShoot = !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
+    if (canShoot && input.aiming()) {
+      this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
+      this.h.setGun(gunKind(this, w));
+      g.weapons.playerFire(dt);
+    } else {
+      this.driveAim = null;
+      if (canShoot && input.firing() && (input.clicked & 1)) g.hud.help('Clic droit pour viser par la fenêtre');
+    }
+    if (input.hit('KeyN')) g.radio.next();
+    const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
+    g.audio.engine(true, rpm01, Math.abs(v.throttle || 0), 'car');
+    // (her tyres squeal too)
+    let slip = 0;
+    if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) slip = Math.max(slip, (o.lat - 0.1) * 4, (Math.abs(o.lon) - 0.45) * 1.5);
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1), Math.min(1, v.speed / 30));
+    if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
+    this.seatIdx = 1;
+    this.h.driveAim = this.driveAim;
+    v.seat(this.h, 1, dt);
+    this.h.gun.visible = this.driveAim !== null;
   }
 
   // Through the windscreen: over the bonnet and onto the road, with the

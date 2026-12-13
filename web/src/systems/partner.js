@@ -4,10 +4,15 @@
 // fights from cover on foot, goes down when hurt badly and is got back on
 // her feet with E. J tells her to wait on the spot or to follow again.
 // Shooting her is a bad idea: she warns twice, then goes home.
+// J at the wheel of a stopped car with her beside him: they swap seats and
+// she drives (to the point on the map, away from the police, or just round
+// the streets) while he rides and shoots out of the window.
 
 import { Ped } from './peds.js';
 import { randomOutfit } from '../entities/humanoid.js';
 import { rageBrain } from './roadRage.js';
+import { Driver } from './traffic.js';
+import { T } from '../world/grid.js';
 import { rand, dist, clamp, dampAngle, wrapAngle } from '../util.js';
 
 export const PARTNER_FEE = 150;
@@ -55,6 +60,7 @@ export class Partner {
     this.chatT = 60; // (no draw from the shared random stream while she is not there)
     this.wanted = 0; this.inside = false; this.kill = null;
     this.helpOn = false;
+    this.drv = null; this.swapping = false;
   }
 
   get active() { return !!this.p && !this.p.removed; }
@@ -99,7 +105,8 @@ export class Partner {
   drop() {
     const p = this.p;
     if (!p) return;
-    if (p.inVehicle) p.inVehicle = null;
+    if (p.inVehicle) { if (p.inVehicle.driver === p) p.inVehicle.driver = null; p.inVehicle = null; }
+    this.drv = null;
     if (!p.dead) p.remove();
     this.p = null;
   }
@@ -438,6 +445,8 @@ export class Partner {
     const g = this.game, p = this.p;
     if (!p || p.inVehicle !== v) return;
     p.inVehicle = null;
+    // (at the wheel: the car is left to him, or to roll on)
+    if (v.driver === p) { v.driver = null; this.drv = null; this.seatSide = 1; }
     p.h.driveAim = null; p.h.passenger = false;
     if (p.h.helmetOn && p.h.setHelmet) p.h.setHelmet(false);
     const bail = !force && !v.def.bike && v.speed > 4;
@@ -504,6 +513,178 @@ export class Partner {
     }
   }
 
+  // ---- At the wheel --------------------------------------------------------
+  // Seats swapped behind a short fade: she at the wheel (toHer) or him.
+  swap(toHer) {
+    const g = this.game, pl = g.player, p = this.p, v = pl.vehicle;
+    this.swapping = true;
+    if (g.audio.door) g.audio.door();
+    g.hud.fade(0.7, () => {
+      this.swapping = false;
+      if (!this.active || p.inVehicle !== v || !v || pl.vehicle !== v || v.removed || v.dead || p.wounded) return;
+      p.h.driveAim = null; p.h.gun.visible = false;
+      if (toHer) {
+        if (v.driver !== 'player') return;
+        v.driver = p; this.seatSide = 1;
+        const ai = new Driver(v, { cruise: 11 });
+        ai.turnBias = 0; ai.biasT = 1e9;
+        this.drv = { v, ai, stop: null, parked: false, chatT: 20, copT: 0, cop: null, minD: Infinity, ax: v.x, az: v.z, stuckT: 0 };
+        pl.seatIdx = 1; pl.driveAim = null;
+        this.say('joDrive', true);
+        if (!this.driveTold) { this.driveTold = true; g.hud.toast('Jo conduit. Un point sur la carte (M) : elle vous y emmène. Clic droit : tirer par la fenêtre. J : reprendre le volant. F : descendre.'); }
+      } else {
+        if (v.driver !== p) return;
+        v.driver = 'player'; this.seatSide = -1; this.drv = null;
+        pl.seatIdx = 0; pl.driveAim = null;
+        this.say('joWheel', true);
+      }
+    });
+  }
+
+  // F at speed in the passenger seat: she pulls up (false: not her car).
+  pullOver(v) {
+    const D = this.drv;
+    if (!D || D.v !== v || !this.active) return false;
+    if (!D.stop) { D.stop = 'out'; this.say('joPull', true); }
+    return true;
+  }
+
+  // The nearest police car or officer behind them, to drive away from.
+  chaser(v) {
+    const g = this.game;
+    let best = null, bd = 140;
+    for (const u of g.police.units) {
+      if (u.dead || u.removed || !u.driver) continue;
+      const d = dist(u.x, u.z, v.x, v.z);
+      if (d < bd) { bd = d; best = u; }
+    }
+    if (!best) for (const c of g.police.cops) {
+      if (c.dead || c.removed || c.inVehicle) continue;
+      const d = dist(c.x, c.z, v.x, v.z);
+      if (d < bd * 0.6) { bd = d / 0.6; best = c; }
+    }
+    return best;
+  }
+
+  // The navigation grid's costs for a car: roads cheap, the rest (squares,
+  // quays, pavements) a last resort. Built once, the first time she drives.
+  carRoute(x0, z0, x1, z1) {
+    const G = this.game.grid;
+    if (!G.navCost) return null;
+    let C = Partner.carCost;
+    if (!C || C.length !== G.navCost.length) {
+      C = Partner.carCost = new Float32Array(G.navCost.length);
+      const S = G.navS, nw = G.nw, nh = G.nh, cells = G.cells, w = G.w;
+      for (let z = 0; z < nh; z++) for (let x = 0; x < nw; x++) {
+        const i = z * nw + x, c = G.navCost[i];
+        if (c < 0) { C[i] = -1; continue; }
+        let road = 0;
+        for (let oz = 0; oz < S; oz++) for (let ox = 0; ox < S; ox++) if (cells[(z * S + oz) * w + x * S + ox] === T.ROAD) road++;
+        C[i] = road >= 2 ? 1 : 14;
+      }
+    }
+    const keep = G.navCost;
+    G.navCost = C;
+    try { return G.findPath(x0, z0, x1, z1, 40000, 1.3); } finally { G.navCost = keep; }
+  }
+
+  // A point L metres on along the route from where the car is.
+  static ahead(R, x, z, L) {
+    let bi = 0, bt = 0, bd = Infinity;
+    for (let i = 0; i < R.length - 1; i++) {
+      const a = R[i], b = R[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+      const t = clamp(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
+      const d = Math.hypot(a.x + ex * t - x, a.z + ez * t - z);
+      if (d < bd) { bd = d; bi = i; bt = t; }
+    }
+    if (R.length < 2) return R[0];
+    let i = bi, t = bt, left = L;
+    while (i < R.length - 1) {
+      const a = R[i], b = R[i + 1], sl = Math.hypot(b.x - a.x, b.z - a.z), rest = sl * (1 - t);
+      if (rest >= left) { const k = t + left / (sl || 1); return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }; }
+      left -= rest; i++; t = 0;
+    }
+    return R[R.length - 1];
+  }
+
+  // Driving: to the map's point by the streets (the GPS route), away from
+  // the police when wanted (red lights run, faster), else round the town
+  // keeping to the rules. Pulled up: at the point, when asked, or before
+  // he takes the wheel back.
+  drive(p, v, dt) {
+    const g = this.game, pl = g.player, D = this.drv, ai = D.ai;
+    p.h.driveAim = null; p.h.gun.visible = false; p.h.passenger = false;
+    if (v.removed || v.dead || v.burnTimer > 0 || (v.upY !== undefined && v.upY < 0.4)) {
+      if (v.burnTimer > 0 || v.dead) this.say('joBurn', true);
+      this.getOut(v, false);
+      return;
+    }
+    if ((pl.vehicle !== v || pl.dead) && D.stop !== 'out') D.stop = 'out';
+    // J: pull up and swap back.
+    if (g.input.hit('KeyJ') && pl.vehicle === v && !pl.dead && !g.phone.open && !this.swapping && !D.stop) { D.stop = 'swap'; this.say('joPull', true); }
+    const wp = g.hud.waypoint, w = g.police.wanted;
+    // At the point (or just past it: off the road, it is never reached).
+    const dW = wp ? dist(v.x, v.z, wp.x, wp.z) : Infinity;
+    if (!wp) D.minD = Infinity;
+    else if (!D.stop && !D.parked && (dW < 18 || (dW < 45 && dW > D.minD + 4))) D.stop = 'there';
+    D.minD = Math.min(D.minD, dW);
+    if (D.stop || D.parked) {
+      const fv = v.forwardSpeed;
+      v.physics(dt, { throttle: fv > 0.5 ? -1 : fv < -0.5 ? 1 : 0, steer: 0, handbrake: v.speed < 1.2 }, g.grid);
+      v.brakeLight = 1;
+      if (D.parked) {
+        // At the point: engine running, until a new point, the police, or J.
+        v.blink = 2;
+        if (w > 0 || (wp && dW > 30)) { D.parked = false; v.blink = 0; D.minD = Infinity; }
+        if (g.input.hit('KeyJ') && pl.vehicle === v && !this.swapping) this.swap(false);
+        return;
+      }
+      if (v.speed < 0.9) {
+        const why = D.stop;
+        D.stop = null;
+        if (why === 'out') {
+          // (pulled up for him: he gets out, then she does)
+          if (pl.vehicle === v && !pl.dead) pl.exitVehicle();
+          this.getOut(v, false);
+          return;
+        }
+        if (why === 'swap') { this.swap(false); D.parked = true; return; }
+        if (why === 'there') {
+          this.say('joThere', true);
+          g.hud.waypoint = null; g.hud.wpRoute = null;
+          D.parked = true;
+        }
+      }
+      return;
+    }
+    ai.rush = w > 0;
+    ai.cruise = w > 0 ? 16 : wp ? 13 : 11;
+    let toward = null;
+    if (wp) {
+      // (her own route by the roads, again every 2 s)
+      if ((D.routeT = (D.routeT || 0) - dt) <= 0 || D.routeTo !== wp) { D.routeT = 2; D.routeTo = wp; D.route = this.carRoute(v.x, v.z, wp.x, wp.z); }
+      const R = D.route || g.hud.wpRoute;
+      const q = R && R.length > 1 ? Partner.ahead(R, v.x, v.z, 16) : wp;
+      toward = Math.atan2(q.x - v.x, q.z - v.z);
+    } else if (w > 0) {
+      if ((D.copT -= dt) <= 0) { D.copT = 0.5; D.cop = this.chaser(v); }
+      if (D.cop && !D.cop.removed) toward = Math.atan2(v.x - D.cop.x, v.z - D.cop.z);
+    }
+    ai.toward = toward;
+    ai.mode = 'cruise';
+    ai.drive(dt, g);
+    // Wedged (a post, a kerb, a jam that does not move): she gives up the wheel.
+    D.stuckT += dt;
+    if (dist(v.x, v.z, D.ax, D.az) > 4 || ai.redT > 0) { D.ax = v.x; D.az = v.z; D.stuckT = 0; }
+    else if (D.stuckT > 12) { D.stuckT = 0; D.stop = 'swap'; this.say('joStuck', true); }
+    // A word now and then: the chase, the drive.
+    if ((D.chatT -= dt) <= 0) {
+      D.chatT = rand.range(25, 60);
+      if (w > 0) this.say('joChase', false, 12);
+      else if (v.speed > 5) this.say('joDriving', false, 30);
+    }
+  }
+
   // ---- Every frame ---------------------------------------------------------
   update(dt) {
     const g = this.game, pl = g.player;
@@ -542,7 +723,18 @@ export class Partner {
     if (this.kill) { if (this.kill.dead) this.say('joKill', false, 6); this.kill = null; }
     if (p.wounded) { this.updateDown(p, dt); return; }
     this.helpOn = false;
-    if (p.inVehicle) { this.ride(p, p.inVehicle, dt); return; }
+    if (p.inVehicle && p.inVehicle.driver === p && this.drv) { this.drive(p, p.inVehicle, dt); return; }
+    if (p.inVehicle) {
+      // J at the wheel, stopped: she takes it.
+      const v = p.inVehicle;
+      if (g.input.hit('KeyJ') && pl.vehicle === v && v.driver === 'player' && !pl.dead && !g.phone.open && !this.swapping) {
+        if (v.def.bike || v.isBoat || v.isHeli) this.say('joNoBike', true);
+        else if (v.speed > 2 || pl.hotwire) this.say('joStopFirst', true);
+        else this.swap(true);
+      }
+      this.ride(p, v, dt);
+      return;
+    }
     if (this.st !== 'with') return;
     // Orders: J, on foot.
     if (g.input.hit('KeyJ') && !pl.vehicle && !pl.dead && !g.phone.open) {

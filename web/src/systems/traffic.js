@@ -143,7 +143,8 @@ export class Driver {
     const onRoad = (t) => (roadOnly ? t !== T.ROAD : grid.constructor.blocks(t));
     let best = v.heading, bestScore = -Infinity;
     const right = this.mode === 'cruise' || this.mode === 'follow';
-    const lanes = world && world.lanes && this.mode === 'cruise' ? world : null;
+    const lanes = world && world.lanes && this.mode === 'cruise' && !this.rush ? world : null;
+    const tw = this.toward;
     const bus = !!v.def.bus;
     for (let k = -6; k <= 6; k++) {
       const off = k * 0.2;
@@ -151,6 +152,8 @@ export class Driver {
       const dx = Math.sin(a), dz = Math.cos(a);
       const d = grid.rayDistance(v.x, v.z, dx, dz, 28, 1, onRoad);
       let score = d - Math.abs(off) * 6 + this.turnBias * off * 10;
+      // (a destination: the ray nearest its way wins, see systems/partner.js)
+      if (tw != null) score -= Math.abs(wrapAngle(a - tw)) * 9;
       if (d >= 27 && Math.abs(off) > 0.9) score += this.turnBias !== 0 && Math.sign(off) === Math.sign(this.turnBias) ? 12 : 0;
       if (lanes) {
         const L = clamp(d, 4, 12);
@@ -353,7 +356,7 @@ export class Driver {
         if (this.garbHold) target = 0;
         else if (this.garbAhead != null) target = Math.min(target, this.garbAhead < 0.3 ? 0 : Math.sqrt(3 * this.garbAhead));
         // Traffic lights: stop at the line, before the zebra behind the light.
-        const red = this.mode === 'cruise' && !v.mission ? this.redLightAhead(game, fx, fz) : Infinity;
+        const red = this.mode === 'cruise' && !v.mission && !this.rush ? this.redLightAhead(game, fx, fz) : Infinity;
         if (red < Infinity) {
           const room = red - v.halfL - 5;
           target = Math.min(target, room < 0.4 ? 0 : Math.sqrt(7 * room));
@@ -484,7 +487,7 @@ export class Driver {
     }
     // A siren coming up behind: ease off and pull over to the right.
     const SR = game.traffic.sirens;
-    if (!v.police && !v.rescue && this.mode === 'cruise' && SR && SR.length) {
+    if (!v.police && !v.rescue && this.mode === 'cruise' && !this.rush && SR && SR.length) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       for (let si = 0; si < SR.length; si++) {
         const u = SR[si];
