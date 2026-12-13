@@ -2169,7 +2169,7 @@ export class CameraRig {
     const ox = pl.x + Math.cos(this.yaw) * 0.75 * this.sideK, oz = pl.z - Math.sin(this.yaw) * 0.75 * this.sideK;
     const dx = t.x - ox, dz = t.z - oz, d = Math.hypot(dx, dz) || 1;
     this.yaw = dampAngle(this.yaw, Math.atan2(-dx, -dz), 14, dt);
-    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
+    this.pitch = lerp(this.pitch, clamp(Math.atan2(1.55 - (t.downed ? 0.35 : t.crouch ? 0.9 : 1.25), d) + 0.04, -0.4, 0.6), Math.min(1, dt * 10));
   }
 
   // Through his eyes: from the head of the rig (so the walk and the car's

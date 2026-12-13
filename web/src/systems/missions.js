@@ -138,7 +138,7 @@ function spawnPed(g, m, x, z, outfit, health) {
 // Armed henchman: waits at his post, then hunts the player and shoots.
 function gunman(m, opts = {}) {
   const sight = opts.sight ?? 22, acc = opts.acc ?? 0.2, rate = opts.rate ?? [0.5, 1.1];
-  return (p, dt) => {
+  const brain = (p, dt) => {
     const g = p.game, pl = g.player;
     const d = dist(p.x, p.z, pl.x, pl.z);
     const los = d < 70 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
@@ -183,6 +183,9 @@ function gunman(m, opts = {}) {
       }
     }
   };
+  // (shot down, he fights on from the ground once alerted: systems/downed.js)
+  brain.armed = (p) => !!p.alerted;
+  return brain;
 }
 
 function arm(p, gun, sound) {
@@ -586,7 +589,7 @@ export const MISSIONS = [
       goto((g) => g.missions.active.d.vantage, 'Postez-vous à bonne distance du rendez-vous (repère).', { onFoot: true, radius: 5 }),
       custom({
         update(m, dt, g) {
-          const alive = m.d.guards.filter((p) => !p.dead);
+          const alive = m.d.guards.filter((p) => !p.dead && !p.downed);
           // A guard going down does not go unnoticed for long.
           if (alive.length < 3) { m.d.downT = (m.d.downT || 0) + dt; if (m.d.downT > 1.2) m.d.alarm = true; }
           if (!alive.length || m.d.alarm) return true;
@@ -749,7 +752,7 @@ export const MISSIONS = [
       custom({
         update(m, dt, g) {
           for (const e of m.d.escorts) if (!e.dead && e.ai && dist(e.x, e.z, m.d.boss.x, m.d.boss.z) < 40) bail(g, m, e, m.d.goons);
-          const goons = m.d.goons.filter((p) => !p.dead);
+          const goons = m.d.goons.filter((p) => !p.dead && !p.downed);
           if (!goons.length) return true;
           m.setBlip(goons[0], 1.5);
           g.hud.objective(`Neutralisez les gros bras du Baron (encore ${goons.length}).`);

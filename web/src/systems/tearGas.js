@@ -102,7 +102,7 @@ export class TearGas {
     // A cop on foot who can see him, not too close nor too far.
     let thrower = null, bd = 1e9;
     for (const c of pol.cops) {
-      if (c.dead || c.inVehicle || c.fly || c.rag || c.getup || c.throwT > 0) continue;
+      if (c.dead || c.downed || c.dragging || c.inVehicle || c.fly || c.rag || c.getup || c.throwT > 0) continue;
       const d = dist(c.x, c.z, pl.x, pl.z);
       if (d < 7 || d > 28 || d > bd) continue;
       if (!g.grid.lineOfSight(c.x, c.z, pl.x, pl.z)) continue;

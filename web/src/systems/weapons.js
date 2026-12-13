@@ -127,6 +127,8 @@ export class WeaponSystem {
   // Ray vs a standing person (vertical capsule ~ cylinder r 0.38, h 1.9; lying: low box).
   rayPerson(o, d, p, maxD) {
     if (p.prone) return this.rayProne(o, d, p, maxD);
+    // (shot down, on his back propped up: legs ahead, chest and head behind)
+    if (p.downed && p.downed.ph !== 'fall') return this.rayProne(o, d, p, maxD, 0.62, -0.95, 0.95, 0.34);
     const ox = o.x - p.x, oz = o.z - p.z;
     const a = d.x * d.x + d.z * d.z;
     const b = 2 * (ox * d.x + oz * d.z);
@@ -147,7 +149,7 @@ export class WeaponSystem {
   // The player down on the belly: a body 1.9 m long, 0.45 m high, laid
   // along his heading (entities/player.js updateProne). The ray's pass
   // through a 1 m circle round him, sampled against that slab.
-  rayProne(o, d, p, maxD) {
+  rayProne(o, d, p, maxD, top = 0.45, a0 = -0.95, a1 = 0.85, half = 0.3) {
     const ox = o.x - p.x, oz = o.z - p.z;
     const a = d.x * d.x + d.z * d.z;
     if (a < 1e-9) return -1;
@@ -160,10 +162,10 @@ export class WeaponSystem {
     for (let i = 0; i <= 8; i++) {
       const t = t0 + ((t1 - t0) * i) / 8;
       const y = o.y + d.y * t - y0;
-      if (y < 0 || y > 0.45) continue;
+      if (y < 0 || y > top) continue;
       const rx = o.x + d.x * t - p.x, rz = o.z + d.z * t - p.z;
       const along = rx * hx + rz * hz, across = Math.abs(rx * hz - rz * hx);
-      if (along > -0.95 && along < 0.85 && across < 0.3) return t;
+      if (along > a0 && along < a1 && across < half) return t;
     }
     return -1;
   }
@@ -262,7 +264,10 @@ export class WeaponSystem {
           g.effects.splat(new THREE.Vector3(hit.point.x + dir.x / l * k, 0, hit.point.z + dir.z / l * k), _upN, rand.range(0.2, 0.45));
         }
       }
-      const head = hit.point.y > 1.55;
+      let head = hit.point.y > 1.55;
+      const T = hit.target;
+      // (shot down, propped on an elbow: the head is the end behind the hips)
+      if (T.downed && T.downed.ph !== 'fall') head = hit.point.y - (T.y || 0) > 0.4 && (hit.point.x - T.x) * Math.sin(T.heading) + (hit.point.z - T.z) * Math.cos(T.heading) < -0.42;
       const was = hit.target.dead;
       // Where and which way the bullet struck (hit reactions, the fall);
       // a leg or an arm counts (a limp; the gun knocked out of the hand).
@@ -622,7 +627,7 @@ export class WeaponSystem {
     pl.heading = Math.atan2(dx, dz);
     fx = dx / d; fz = dz / d;
     // Someone on the ground: a kick, stamped down (bare-handed).
-    if (w.id === 'fists' && (target.rag || target.fly || target.getup || target.wounded || target.ko > 0)) {
+    if (w.id === 'fists' && (target.rag || target.fly || target.getup || target.wounded || target.downed || target.ko > 0)) {
       this.stomp(target, fx, fz, d);
       return;
     }
@@ -768,11 +773,11 @@ export class WeaponSystem {
   npcShoot(shooter, target, acc) {
     const g = this.game;
     if (shooter.disarmT > 0) return; // (shot in the arm: nothing in the hand)
-    const sy = shooter.h ? (shooter.y || 0) + 1.4 : shooter.y ?? 1.4; // people: from the chest
+    const sy = shooter.h ? (shooter.y || 0) + (shooter.downed ? 0.55 : 1.4) : shooter.y ?? 1.4; // people: from the chest (shot down: from the ground)
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;
     const base = target.vehicle ? (target.vehicle.y || 0) : (target.y || 0);
-    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : target.prone ? 0.22 : target.crouch ? 0.75 : 1.2);
+    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : target.prone ? 0.22 : target.downed ? 0.35 : target.crouch ? 0.75 : 1.2);
     const dir = new THREE.Vector3(tx - o.x, ty - o.y, tz - o.z);
     const d = dir.length();
     dir.normalize();
