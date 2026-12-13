@@ -933,6 +933,12 @@ export class Humanoid {
         el = er = -0.55;
       }
       this.head.rotation.y = st * 0.4;
+      if (this.passenger) {
+        // The passenger: no wheel to hold, the hands in the lap, the head
+        // turning now and then to the window.
+        al = ar = -0.62; alz = 0.12; arz = -0.12; el = er = -0.95;
+        this.head.rotation.y = 0.35 * Math.sin((this.animClock || 0) * 0.23) * Math.sin((this.animClock || 0) * 0.07);
+      }
       const rv = this.revK || 0;
       if (rv > 0.01) {
         // Reversing: torso and head turned round over the right shoulder.

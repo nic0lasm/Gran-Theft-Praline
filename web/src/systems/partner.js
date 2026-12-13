@@ -1,0 +1,602 @@
+// Jo, the getaway partner (the phone's contact list): she comes when
+// called, walks at the player's shoulder, gets in on the passenger side
+// (behind him on a scooter), leans out of the window to fire on a chase,
+// fights from cover on foot, goes down when hurt badly and is got back on
+// her feet with E. J tells her to wait on the spot or to follow again.
+// Shooting her is a bad idea: she warns twice, then goes home.
+
+import { Ped } from './peds.js';
+import { randomOutfit } from '../entities/humanoid.js';
+import { rageBrain } from './roadRage.js';
+import { rand, dist, clamp, dampAngle, wrapAngle } from '../util.js';
+
+export const PARTNER_FEE = 150;
+const HP = 140;
+const SHOT_RANGE = 34;
+
+function partnerBrain(p, dt) {
+  const P = p.game.partner;
+  if (P && P.p === p) P.think(p, dt);
+  else { p.anim = 'idle'; p.speed = 0; }
+}
+
+// A seat for her in what the player rides: the passenger seat of a car or
+// a van, the pillion of a scooter or a motorbike (not bicycles, kick
+// scooters, boards, boats, the helicopter or a bus).
+function seatFor(v) {
+  if (!v || v.dead || v.removed || v.isBoat || v.isHeli || !v.seats || v.seats.length < 2) return false;
+  const d = v.def;
+  return !(d.cycle || d.skate || d.scoot || d.bus || d.armored);
+}
+
+export class Partner {
+  constructor(game) {
+    this.game = game;
+    this.p = null;
+    this.reset();
+  }
+
+  reset() {
+    if (this.p && !this.p.removed) this.drop();
+    this.p = null;
+    this.st = 'off'; // off, coming, with, leaving, lost
+    this.order = 'follow';
+    this.comeT = 0;
+    this.cooldownT = 0; // (in hospital, or sulking: no answer before)
+    this.ff = 0; this.ffT = 0;
+    this.target = null; this.scanT = 0;
+    this.path = null; this.pathT = 0; this.goal = null; this.wi = 0;
+    this.clearT = 0; this.clear = false;
+    this.bestD = Infinity; this.stuckT = 0;
+    this.farT = 0; this.lostT = 0; this.rejoinT = 0;
+    this.downT = 0; this.revT = 0;
+    this.car = null; this.boardT = 0; this.leftT = 0; this.prevSp = 0;
+    this.gunner = null; this.armedT = 0;
+    this.chatT = 60; // (no draw from the shared random stream while she is not there)
+    this.wanted = 0; this.inside = false; this.kill = null;
+    this.helpOn = false;
+  }
+
+  get active() { return !!this.p && !this.p.removed; }
+
+  // ---- The phone ---------------------------------------------------------
+  // What she answers, and the choices offered (phone.js draws them).
+  phone() {
+    const g = this.game, pl = g.player;
+    if (this.cooldownT > 0) return { say: this.downT ? 'Je suis encore aux urgences, à Édouard-Herriot. Ils me lâchent dans pas longtemps. Rappelle-moi.' : 'Tu m’as tiré dessus, Nicolito. Laisse-moi souffler un peu.', rows: [] };
+    if (this.st === 'coming') return { say: 'J’arrive, j’arrive. Deux minutes.', rows: [] };
+    if (this.active && this.st !== 'leaving') {
+      return {
+        say: rand.pick(['Je suis juste là, derrière toi.', 'Quoi ? Je suis à côté.', 'Tu m’appelles alors que je suis là ? T’es sérieux ?']),
+        rows: [{ label: 'Rentre, Jo', sub: 'Elle rentre chez elle', act: () => this.dismiss() }],
+      };
+    }
+    if (g.interior) return { say: 'Je rentre pas là-dedans. Sors dans la rue et rappelle.', rows: [] };
+    return {
+      say: rand.pick(['Jo. Lulu m’a dit que t’aurais du boulot pour moi.', 'Ouais ? Si c’est pour un coup, je suis dispo.', 'Nicolito ! T’as besoin d’une chauffeuse ou d’une tireuse ?']),
+      rows: [{ label: 'Viens me rejoindre', sub: `Elle prend sa part d’avance`, price: PARTNER_FEE, act: () => this.call() }],
+    };
+  }
+
+  call() {
+    const g = this.game;
+    if (g.money < PARTNER_FEE) { g.audio.fail(); g.hud.toast('Jo : « Pas de fric, pas de Jo. »'); return false; }
+    g.addMoney(-PARTNER_FEE);
+    this.st = 'coming'; this.comeT = rand.range(5, 9);
+    g.hud.toast('Jo : « J’arrive. Bouge pas trop. »');
+    return true;
+  }
+
+  dismiss() {
+    const p = this.p;
+    if (!this.active) return;
+    if (p.inVehicle) this.getOut(p.inVehicle, true);
+    this.st = 'leaving'; this.leaveT = 0;
+    this.say('joBye', true);
+  }
+
+  // Gone from the street: removed (or left to the ragdoll if dead).
+  drop() {
+    const p = this.p;
+    if (!p) return;
+    if (p.inVehicle) p.inVehicle = null;
+    if (!p.dead) p.remove();
+    this.p = null;
+  }
+
+  say(kind, force = false, cd = 6) {
+    const g = this.game;
+    if (this.active && g.speech) g.speech.say(this.p, kind, { cd, force });
+  }
+
+  // ---- Where she can be set down unseen ----------------------------------
+  seen(x, z) {
+    const g = this.game, c = g.camera.position, dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+    if (d < 5) return true;
+    if (d > 150) return false;
+    const fx = -Math.sin(g.cam.yaw), fz = -Math.cos(g.cam.yaw);
+    if (dx * fx + dz * fz < 0.4 * d) return false;
+    return g.grid.lineOfSight(c.x, c.z, x, z);
+  }
+
+  // A reachable pavement spot rMin-rMax from the player, out of the view
+  // when one can be found (behind the camera first).
+  spotNear(rMin, rMax, hidden = true) {
+    const g = this.game, pl = g.player, grid = g.grid, yaw = g.cam.yaw;
+    for (let k = 0; k < 30; k++) {
+      const a = k < 18 ? yaw + rand.range(-1.4, 1.4) : rand() * Math.PI * 2, r = rand.range(rMin, rMax);
+      const L = grid.landing(pl.x + Math.sin(a) * r, pl.z + Math.cos(a) * r, 8);
+      if (!L || !grid.reachable(L.x, L.z) || dist(L.x, L.z, pl.x, pl.z) < rMin * 0.6) continue;
+      if (hidden && this.seen(L.x, L.z)) continue;
+      return L;
+    }
+    return hidden ? this.spotNear(rMin, rMax, false) : null;
+  }
+
+  spawn(rMin, rMax) {
+    const g = this.game;
+    const s = this.spotNear(rMin, rMax);
+    if (!s) return false;
+    const outfit = { ...randomOutfit(), female: true, avatar: 'Female_Adult_08', hat: null, handbag: null, shopping: null, bag: null, legs: 'pants', sleeves: 'long', build: 1 };
+    const p = new Ped(g, s.x, s.z, { persistent: true, outfit, name: 'Jo' });
+    p.speaker = 'Jo'; p.ally = true; p.h.vip = true;
+    p.health = HP; p.maxHealth = HP;
+    p.brain = partnerBrain; p.anim = 'idle';
+    p.gunSound = 'pistol'; p.h.setGun('pistol'); p.h.gun.visible = false;
+    p.heading = p.vh = Math.atan2(g.player.x - p.x, g.player.z - p.z);
+    g.peds.list.push(p);
+    this.p = p;
+    this.path = null; this.bestD = Infinity; this.stuckT = 0;
+    return true;
+  }
+
+  // Set her down near the player out of sight (lost behind, back out of a
+  // building), at once.
+  catchUp(rMin = 6, rMax = 12) {
+    const p = this.p, s = this.spotNear(rMin, rMax);
+    if (!p || !s) return false;
+    if (p.rag) { p.rag.dispose(); p.rag = null; }
+    p.getup = null; p.fly = null;
+    p.x = s.x; p.z = s.z; p.y = 0;
+    p.heading = p.vh = Math.atan2(this.game.player.x - p.x, this.game.player.z - p.z);
+    p.sync();
+    this.path = null; this.bestD = Infinity; this.stuckT = 0; this.farT = 0;
+    return true;
+  }
+
+  // ---- Hits, down, friendly fire (Ped.damage) ----------------------------
+  hurt(p, amount, from) {
+    const g = this.game;
+    this.hurtT = g.time;
+    if (from === 'player' && amount > 0 && this.st === 'with') {
+      if (g.time - this.ffT > 60) this.ff = 0;
+      this.ff++; this.ffT = g.time;
+      if (this.ff >= 3 && p.health > 0) {
+        this.say('joQuit', true);
+        this.cooldownT = 240; this.downT = 0;
+        this.st = 'leaving'; this.leaveT = 0;
+        return;
+      }
+      this.say('joFF', true, 2);
+    } else if (amount >= 8 && p.health > 0) this.say('joHit', false, 5);
+  }
+
+  // Health at zero: on the ground, bleeding, alive until got up or taken
+  // away by the SAMU (true: Ped.damage does not kill her).
+  down(p) {
+    const g = this.game;
+    if (this.st === 'off') return false;
+    p.health = 1;
+    if (p.wounded) return true;
+    if (p.inVehicle) { const v = p.inVehicle; this.getOut(v, true); }
+    p.wounded = true; p.bleedT = 1e9; p.moanT = rand.range(0.8, 2);
+    p.h.gun.visible = false; p.anim = 'idle';
+    if (!p.fly) this.fall(p, p.lastHit);
+    this.downT = 0; this.revT = 0; this.kickAt = 0;
+    if (g.speech) g.speech.say(p, 'joDown', { force: true });
+    g.hud.toast('Jo est à terre : maintenez E près d’elle pour la relever.');
+    return true;
+  }
+
+  // Down she goes (the way the shot pushed her, else any way), and again
+  // if something (a car, a wall) holds her up.
+  fall(p, d) {
+    const a = d && (d.x || d.z) ? Math.atan2(d.x, d.z) : rand() * Math.PI * 2;
+    p.fly = { vx: Math.sin(a) * 2.2, vz: Math.cos(a) * 2.2, vy: 0.35, spin: 2.2 };
+  }
+
+  // Cops aim at her now and then when she is near the fight (police.js).
+  drawFire(c, dPlayer) {
+    const p = this.p;
+    if (!this.active || p.inVehicle || p.wounded || p.dead || this.st !== 'with') return null;
+    const d = dist(c.x, c.z, p.x, p.z);
+    if (d > 36 || d > dPlayer + 8 || rand() > (d < dPlayer ? 0.35 : 0.2)) return null;
+    return this.game.grid.lineOfSight(c.x, c.z, p.x, p.z) ? p : null;
+  }
+
+  // ---- Who she fires at --------------------------------------------------
+  hostiles(x, z, range) {
+    const g = this.game, pol = g.police, pl = g.player, grid = g.grid;
+    const copsOn = pol.wanted >= 2 || (pol.wanted >= 1 && g.time - (g.weapons.lastShotT || -99) < 4);
+    let best = null, bd = range;
+    const take = (o, x2, z2, car) => {
+      const d = dist(x, z, x2, z2);
+      if (d >= bd || !grid.lineOfSight(x, z, x2, z2)) return;
+      bd = d; best = { o, car, x: x2, z: z2, d };
+    };
+    if (copsOn) {
+      for (const c of pol.cops) if (!c.dead && !c.removed && !c.inVehicle && !c.wounded) take(c, c.x, c.z, false);
+      for (const v of pol.units) if (!v.dead && !v.removed && v.ai) take(v, v.x, v.z, true);
+    }
+    for (const q of g.peds.list) {
+      if (q === this.p || q.dead || q.removed || q.cop || q.ally || q.wounded) continue;
+      if (Math.abs(q.x - x) > range || Math.abs(q.z - z) > range) continue;
+      // (mission gunmen once alerted, a man storming the player, an armed guard after him)
+      const armed = q.brain && q.alerted && q.h.gun.visible;
+      const rage = q.brain === rageBrain && dist(q.x, q.z, pl.x, pl.z) < 8;
+      if (armed || rage) take(q, q.x, q.z, false);
+    }
+    // (a henchmen car firing from its window)
+    for (const v of g.vehicles) {
+      if (!v.gunner || !v.mission || v.dead || v.removed || !v.driver || v.driver === 'player' || v.driver.dead) continue;
+      if (Math.abs(v.x - x) > range || Math.abs(v.z - z) > range) continue;
+      take(v, v.x, v.z, true);
+    }
+    return best;
+  }
+
+  fireAt(shooter, T, acc) {
+    const g = this.game, o = T.o;
+    const tgt = T.car ? { x: o.x, z: o.z, y: (o.y || 0) + 0.05 } : o;
+    g.weapons.npcShoot(shooter, tgt, acc);
+    // (her gunfire is heard: the street panics, a cop in sight keeps the heat on)
+    g.police.crime(1, shooter.x, shooter.z, 'shot');
+    if (!T.car && o.dead && !this.kill) this.kill = o;
+  }
+
+  // ---- On foot -----------------------------------------------------------
+  // Toward (tx, tz) at `speed`: straight when the way is clear, along an
+  // A* path round the blocks when not.
+  goTo(p, tx, tz, speed, dt, anim) {
+    const g = this.game, grid = g.grid;
+    if ((this.clearT -= dt) <= 0) { this.clearT = 0.3; this.clear = grid.clearPath(p.x, p.z, tx, tz, 0.3); }
+    let gx = tx, gz = tz;
+    if (!this.clear) {
+      this.pathT -= dt;
+      if (!this.path || this.pathT <= 0 || dist(this.goal.x, this.goal.z, tx, tz) > 4) {
+        this.path = grid.findPath(p.x, p.z, tx, tz, 6000, 0.5);
+        this.goal = { x: tx, z: tz }; this.pathT = 2; this.wi = 1;
+      }
+      const P = this.path;
+      if (P && P.length > 1) {
+        while (this.wi < P.length - 1 && dist(p.x, p.z, P[this.wi].x, P[this.wi].z) < 1.3) this.wi++;
+        gx = P[Math.min(this.wi, P.length - 1)].x; gz = P[Math.min(this.wi, P.length - 1)].z;
+      }
+    } else this.path = null;
+    const face = Math.atan2(gx - p.x, gz - p.z);
+    p.speed = speed; p.anim = anim || (speed > 4 ? 'run' : 'walk');
+    p.heading = dampAngle(p.heading, p.steerFree(face, true, 1.6), 9, dt);
+    if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
+    // (no closer for a while: round again, or set down out of sight)
+    const d = dist(p.x, p.z, tx, tz);
+    if (d < this.bestD - 0.3) { this.bestD = d; this.stuckT = 0; } else this.stuckT += dt;
+    if (this.stuckT > 2.5 && this.path) this.pathT = 0;
+    if (this.stuckT > 5 && (!this.seen(p.x, p.z) || this.stuckT > 12)) this.catchUp(3, 7);
+  }
+
+  think(p, dt) {
+    const g = this.game, pl = g.player;
+    p.anim = 'idle'; p.speed = 0;
+    if (g.interior || this.st === 'off') return;
+    if (this.st === 'leaving') {
+      // Off down the street, away from him; gone once out of sight.
+      this.leaveT += dt;
+      const ax = p.x - pl.x, az = p.z - pl.z, l = Math.hypot(ax, az) || 1;
+      p.h.gun.visible = false;
+      this.goTo(p, p.x + ax / l * 20, p.z + az / l * 20, 1.6, dt, 'walk');
+      if ((l > 25 && !this.seen(p.x, p.z)) || this.leaveT > 40) { this.drop(); this.st = 'off'; }
+      return;
+    }
+    const dP = dist(p.x, p.z, pl.x, pl.z);
+    // A car to get into: his (or the one he is getting into).
+    const car = pl.vehicle ? (pl.vehicle.driver === 'player' ? pl.vehicle : null) : (pl.boarding && pl.boarding.v) || null;
+    const holdFar = this.order === 'hold' && this.hold && car && dist(this.hold.x, this.hold.z, car.x, car.z) > 30;
+    if (car && seatFor(car) && !pl.dead && !holdFar) { this.order = 'follow'; this.hold = null; this.boardCar(p, car, dt, dP); return; }
+    this.car = null;
+    // Gunfire about: the pistol out, at whoever threatens them.
+    if ((this.scanT -= dt) <= 0) { this.scanT = 0.3; this.target = this.hostiles(p.x, p.z, SHOT_RANGE); }
+    const T = this.target && !(this.target.o.dead || this.target.o.removed) ? this.target : null;
+    const hold = this.order === 'hold' && this.hold;
+    if (T) {
+      this.fight(p, T, dt, dP, hold);
+      return;
+    }
+    if ((this.armedT -= dt) <= 0 && p.h.gun.visible) p.h.gun.visible = false;
+    p.crouch = false; p.cover = null;
+    if (hold) {
+      // Waiting where she was told.
+      if (dist(p.x, p.z, this.hold.x, this.hold.z) > 1.2) this.goTo(p, this.hold.x, this.hold.z, 2.4, dt, 'walk');
+      else { this.bestD = Infinity; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt); }
+      return;
+    }
+    // At his shoulder: a step behind and to the side.
+    const s = this.slot(), dS = dist(p.x, p.z, s.x, s.z);
+    if (dS > 0.7 && (dP > 1.6 || dS > 2.2)) {
+      const sp = dP > 9 ? (pl.speed > 5 ? 6.8 : 5.8) : dS > 3 ? Math.max(3.4, pl.speed + 0.9) : clamp(Math.min(pl.speed + 0.5, dS * 1.8), 1.2, 6.5);
+      this.goTo(p, s.x, s.z, sp, dt);
+    } else {
+      this.bestD = Infinity; this.stuckT = 0;
+      p.heading = dampAngle(p.heading, pl.speed > 0.5 ? pl.heading : Math.atan2(pl.x - p.x, pl.z - p.z) + 0.6, 4, dt);
+      if ((this.chatT -= dt) <= 0) { this.chatT = rand.range(50, 110); if (!g.police.wanted && dP < 4) this.say('joChat', false, 30); }
+    }
+  }
+
+  // He sits at the wheel of a stopped car with a seat for her.
+  waitingCar() {
+    const v = this.game.player.vehicle;
+    return !!v && v.driver === 'player' && v.speed < 1 && seatFor(v);
+  }
+
+  slot() {
+    const g = this.game, pl = g.player, h = pl.heading;
+    const fx = Math.sin(h), fz = Math.cos(h), lx = Math.cos(h), lz = -Math.sin(h);
+    const back = pl.speed > 4 ? 2.2 : 1.3;
+    for (const side of [1, -1, 0]) {
+      const x = pl.x - fx * back + lx * 1.0 * side, z = pl.z - fz * back + lz * 1.0 * side;
+      if (!g.grid.blocked(x, z)) return { x, z };
+    }
+    return { x: pl.x - fx * back, z: pl.z - fz * back };
+  }
+
+  fight(p, T, dt, dP, hold) {
+    const g = this.game, pl = g.player;
+    if (!p.h.gun.visible) { p.h.setGun('pistol'); p.h.gun.visible = true; this.say('joCombat', true, 4); }
+    this.armedT = 6;
+    const tx = T.o.x, tz = T.o.z, d = dist(p.x, p.z, tx, tz);
+    const face = Math.atan2(tx - p.x, tz - p.z);
+    let moving = false;
+    // (never far from him: back toward him, gun up)
+    const anchor = hold ? this.hold : pl;
+    if (dist(p.x, p.z, anchor.x, anchor.z) > (hold ? 6 : 13)) {
+      p.cover = null; p.crouch = false;
+      const s = hold ? this.hold : this.slot();
+      this.goTo(p, s.x, s.z, 4.4, dt, 'aim');
+      moving = true;
+    } else if (d > 7 && !pl.vehicle) {
+      const cs = g.cover.aiUpdate(p, dt, tx, tz);
+      if (cs === 'move' || cs === 'duck') { p.shootCd = Math.max(p.shootCd, 0.25); return; }
+    } else { p.cover = null; p.crouch = false; }
+    if (!moving) { p.anim = 'aim'; p.heading = dampAngle(p.heading, face, 10, dt); }
+    if (p.suppT > 0.8 && !p.cover && !moving) { p.anim = 'cover'; p.shootCd = Math.max(p.shootCd, 0.3); return; }
+    p.shootCd -= dt;
+    if (p.shootCd <= 0 && d < SHOT_RANGE) {
+      p.shootCd = rand.range(0.45, 1.05);
+      if (!moving) p.heading = face;
+      this.fireAt(p, T, 0.34 * clamp(1.35 - d / 40, 0.35, 1.1) * (moving ? 0.55 : 1));
+    }
+  }
+
+  // ---- Cars ----------------------------------------------------------------
+  // To the passenger door (round the car), the door opened, in.
+  boardCar(p, v, dt, dP) {
+    const g = this.game;
+    if (this.car !== v) { this.car = v; this.boardT = 0; this.leftT = 0; this.path = null; this.bestD = Infinity; }
+    p.h.gun.visible = false; p.cover = null; p.crouch = false;
+    const bike = !!v.def.bike;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
+    const s = v.seats[1], off = bike ? 0.75 : v.halfW + 0.45;
+    let side = -1;
+    let tx = v.x + rx * off * side + fx * s.z, tz = v.z + rz * off * side + fz * s.z;
+    if (g.grid.blocked(tx, tz)) { side = 1; tx = v.x + rx * off + fx * s.z; tz = v.z + rz * off + fz * s.z; }
+    const d = dist(p.x, p.z, tx, tz);
+    // He drives off without her.
+    if (v.speed > 4 && d > 2.5) {
+      this.leftT += dt;
+      if (this.leftT > 0.6 && !this.leftSaid) { this.leftSaid = true; this.say('joWait', true); }
+      if (dP > 45) { p.speed = 0; p.anim = 'idle'; p.heading = dampAngle(p.heading, Math.atan2(v.x - p.x, v.z - p.z), 4, dt); return; }
+    } else this.leftSaid = false;
+    if (this.boardT > 0) {
+      // At the door: it swings, she gets in.
+      this.boardT += dt;
+      p.speed = 0; p.anim = 'idle';
+      p.heading = dampAngle(p.heading, Math.atan2(-rx * side, -rz * side), 12, dt);
+      if (v.speed > 2.5) { this.boardT = 0; return; }
+      if (this.boardT > 0.45) this.getIn(v, side);
+      return;
+    }
+    if (d < 0.6 || (d < 1.4 && this.stuckT > 0.6)) {
+      if (v.speed > 2.5) { p.speed = 0; return; }
+      this.boardT = 0.001;
+      if (!bike && v.openDoor) { v.openDoor(side, true, 5); g.audio.door && g.audio.door(); }
+      return;
+    }
+    // (round the car's end rather than through it)
+    const lat = (p.x - v.x) * rx + (p.z - v.z) * rz, along = (p.x - v.x) * fx + (p.z - v.z) * fz;
+    let gx = tx, gz = tz;
+    if (!bike && lat * side < 0 && Math.abs(lat) > v.halfW * 0.4 && Math.abs(along) < v.halfL + 0.5 && d < 8) {
+      const end = (along >= 0 ? 1 : -1) * (v.halfL + 0.8);
+      gx = v.x + rx * Math.sign(lat) * off + fx * end; gz = v.z + rz * Math.sign(lat) * off + fz * end;
+    }
+    const sp = d > 6 ? 5.6 : d > 2 ? 4 : 2.4;
+    this.goTo(p, gx, gz, sp, dt);
+  }
+
+  getIn(v, side) {
+    const g = this.game, p = this.p;
+    this.boardT = 0;
+    p.inVehicle = v; p.speed = 0; p.vs = 0;
+    p.cover = null; p.crouch = false;
+    p.h.gun.visible = false;
+    this.seatSide = side;
+    if (!v.def.bike && v.openDoor) v.openDoor(side, true, 0.15);
+    this.prevSp = v.speed;
+    this.say(v.def.bike ? 'joPillion' : 'joIn', false, 20);
+  }
+
+  // Out by her door (a bail at speed: thrown out and rolling).
+  getOut(v, force = false) {
+    const g = this.game, p = this.p;
+    if (!p || p.inVehicle !== v) return;
+    p.inVehicle = null;
+    p.h.driveAim = null; p.h.passenger = false;
+    if (p.h.helmetOn && p.h.setHelmet) p.h.setHelmet(false);
+    const bail = !force && !v.def.bike && v.speed > 4;
+    let pt = null;
+    for (const side of [this.seatSide || -1, -(this.seatSide || -1)]) {
+      const q = v.doorPoint(side);
+      if (!g.grid.blocked(q.x, q.z)) { pt = q; if (!v.def.bike && v.openDoor && !v.dead) bail ? v.flingDoor(side, true, 4) : v.openDoor(side, true, 0.7); break; }
+    }
+    if (!pt) pt = g.grid.landing(v.x, v.z, 10) || { x: v.x, z: v.z };
+    p.x = pt.x; p.z = pt.z; p.y = 0;
+    p.heading = p.vh = v.heading;
+    g.scene.add(p.h.root);
+    p.h.root.rotation.set(0, p.heading, 0);
+    p.sync();
+    this.path = null; this.bestD = Infinity; this.stuckT = 0;
+    if (bail || v.dead || v.burnTimer > 0) {
+      const k = bail ? 0.8 : 0.3, ax = p.x - v.x, az = p.z - v.z, l = Math.hypot(ax, az) || 1;
+      p.fly = { vx: v.vx * k + ax / l * 1.8, vz: v.vz * k + az / l * 1.8, vy: 0.6, spin: 2 + v.speed * 0.1 };
+      if (bail && v.speed > 9) p.damage((v.speed - 9) * 1.5, null, 'fall');
+    }
+  }
+
+  // Riding with him: seated, the gun out of the window at a chase.
+  ride(p, v, dt) {
+    const g = this.game, pl = g.player;
+    // (the player got out, swapped car, or it burns: out she gets)
+    if (pl.vehicle !== v || v.removed || v.dead || v.burnTimer > 0 || pl.dead) {
+      if (v.burnTimer > 0 || v.dead) this.say('joBurn', true);
+      this.getOut(v, false);
+      return;
+    }
+    p.h.passenger = !v.def.bike;
+    // Hard knocks: a word about his driving.
+    const drop = this.prevSp - v.speed;
+    this.prevSp = v.speed;
+    if (drop > 8) this.say('joCrash', false, 8);
+    if ((this.scanT -= dt) <= 0) { this.scanT = 0.3; this.target = g.police.wanted || g.missions.active ? this.hostiles(v.x, v.z, 32) : null; }
+    const T = this.target && !(this.target.o.dead || this.target.o.removed) ? this.target : null;
+    let aim = null;
+    if (T) {
+      const a = wrapAngle(Math.atan2(T.x - v.x, T.z - v.z) - v.heading);
+      // (not through the windscreen, nor back across his face)
+      const passSide = (this.seatSide || -1) < 0;
+      const ok = v.def.bike ? Math.abs(a) > 0.5 : Math.abs(a) > 0.55 && (passSide ? a < 0.4 || Math.abs(a) > 2.4 : a > -0.4 || Math.abs(a) > 2.4);
+      if (ok) aim = a;
+    }
+    p.h.driveAim = aim;
+    p.h.gun.visible = aim !== null;
+    if (aim === null) {
+      if ((this.chatT -= dt) <= 0) { this.chatT = rand.range(45, 100); if (!g.police.wanted && v.speed > 4) this.say('joChat', false, 30); }
+      return;
+    }
+    this.armedT = 4;
+    const gn = this.gunner || (this.gunner = { x: 0, z: 0, y: 1.3, ally: true, gunSound: 'pistol', shootCd: 0.6, h: null });
+    const a = v.heading + aim, r = v.halfW + 0.35;
+    gn.x = v.x + Math.sin(a) * r; gn.z = v.z + Math.cos(a) * r; gn.y = (v.y || 0) + (v.def.bike ? 1.4 : 1.25);
+    gn.inVehicle = v; gn.suppT = p.suppT;
+    gn.shootCd -= dt;
+    if (gn.shootCd <= 0) {
+      gn.shootCd = rand.range(0.35, 0.8);
+      const jolt = Math.min(1, v.speed / 25);
+      this.fireAt(gn, T, 0.28 * (1 - 0.45 * jolt) * clamp(1.3 - T.d / 40, 0.3, 1));
+      if (rand() < 0.15) this.say('joDriveBy', false, 6);
+    }
+  }
+
+  // ---- Every frame ---------------------------------------------------------
+  update(dt) {
+    const g = this.game, pl = g.player;
+    if (this.cooldownT > 0) this.cooldownT -= dt;
+    if (this.st === 'off') return;
+    if (this.st === 'coming') {
+      if (g.interior) return;
+      if ((this.comeT -= dt) > 0) return;
+      if (!this.spawn(28, 42)) { this.comeT = 2; return; }
+      this.st = 'with'; this.order = 'follow'; this.hold = null;
+      this.helloT = 0;
+      return;
+    }
+    if (this.st === 'lost') {
+      // Left far behind: she comes back once he is on foot and still for a bit.
+      const still = (!pl.vehicle || this.waitingCar()) && !g.interior && pl.speed < 2 && !pl.dead && !pl.swim;
+      this.rejoinT = still ? this.rejoinT + dt : 0;
+      if (this.rejoinT > 4 && this.spawn(26, 38)) { this.st = 'with'; this.order = 'follow'; this.hold = null; g.hud.toast('Jo : « Je te rejoins, je suis à deux rues. »'); }
+      return;
+    }
+    const p = this.p;
+    if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
+    if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
+    // Indoors without her: she waits by the door, and is there when he comes out.
+    if (g.interior) { this.inside = true; return; }
+    if (this.inside) {
+      this.inside = false;
+      if (!p.wounded && !p.inVehicle && dist(p.x, p.z, pl.x, pl.z) > 4) this.catchUp(2, 5);
+    }
+    // The wanted level: a word when it starts, and when they are clear.
+    const w = g.police.wanted;
+    if (w > 0 && this.wanted === 0) this.say('joWanted', true);
+    else if (w === 0 && this.wanted > 0) this.say('joLost', false, 10);
+    this.wanted = w;
+    if (this.helloT >= 0 && this.st === 'with' && dist(p.x, p.z, pl.x, pl.z) < 6) { this.helloT = -1; this.say('joHello', true); }
+    if (this.kill) { if (this.kill.dead) this.say('joKill', false, 6); this.kill = null; }
+    if (p.wounded) { this.updateDown(p, dt); return; }
+    this.helpOn = false;
+    if (p.inVehicle) { this.ride(p, p.inVehicle, dt); return; }
+    if (this.st !== 'with') return;
+    // Orders: J, on foot.
+    if (g.input.hit('KeyJ') && !pl.vehicle && !pl.dead && !g.phone.open) {
+      if (this.order === 'follow') { this.order = 'hold'; this.hold = { x: p.x, z: p.z }; this.say('joHold', true); }
+      else { this.order = 'follow'; this.hold = null; this.say('joFollow', true); }
+      pl.gest = 'hail'; pl.gestT = 0.8;
+    }
+    // Far behind (he drove off, took a boat, a taxi, the metro): set down
+    // close by out of sight once he is on foot, else gone for a while.
+    const dP = dist(p.x, p.z, pl.x, pl.z);
+    const away = this.order === 'follow' && dP > 55 && !p.rag && !p.fly;
+    this.farT = away ? this.farT + dt : 0;
+    if (away && this.farT > 4) {
+      if ((!pl.vehicle || this.waitingCar()) && !pl.swim && !this.seen(p.x, p.z)) this.catchUp(8, 14);
+      else if (dP > 160 && this.farT > 25 && !this.seen(p.x, p.z)) { this.drop(); this.st = 'lost'; this.rejoinT = 0; }
+    }
+    // (he is told to leave her: she walks in after a while if he is too far)
+    if (this.order === 'hold' && dP > 250) { this.order = 'follow'; this.hold = null; }
+  }
+
+  // On the ground: E held by her gets her up; else the SAMU takes her.
+  updateDown(p, dt) {
+    const g = this.game, pl = g.player;
+    this.downT += dt;
+    if (p.rag && p.rag.physical && !p.rag.down && this.downT - this.kickAt > 1.6 && this.downT < 12) {
+      // (still on her feet, propped up against something: away from it)
+      this.kickAt = this.downT;
+      const n = g.grid.wallNormal ? g.grid.wallNormal(p.x, p.z) : null;
+      let near = null, nd = 4;
+      for (const v of g.vehicles) { const dv = dist(v.x, v.z, p.x, p.z); if (dv < nd) { nd = dv; near = v; } }
+      this.fall(p, near ? { x: p.x - near.x, z: p.z - near.z } : n);
+    }
+    const near = !pl.vehicle && !pl.dead && dist(p.x, p.z, pl.x, pl.z) < 1.8;
+    if (near) {
+      this.helpOn = true;
+      if (g.input.key('KeyE')) {
+        this.revT += dt;
+        pl.speed = 0; pl.vx = pl.vz = 0;
+        if (!g.hud.helpLocked) g.hud.help(`Jo : on la relève… ${Math.min(99, Math.round(this.revT / 1.6 * 100))} %`);
+        if (this.revT >= 1.6) {
+          p.wounded = false; p.bleedT = 0; p.health = 70;
+          this.revT = 0; this.downT = 0;
+          g.audio.pass && g.audio.pass();
+          if (g.speech) g.speech.say(p, 'joUp', { force: true });
+        }
+      } else {
+        this.revT = Math.max(0, this.revT - dt);
+        if (!g.hud.helpLocked) g.hud.help('E (maintenu) : relever Jo');
+      }
+    } else this.revT = 0;
+    // (taken to hospital: when nobody sees, after a minute)
+    if (this.downT > 60 && (!this.seen(p.x, p.z) || dist(p.x, p.z, pl.x, pl.z) > 40 || this.downT > 120)) {
+      g.hud.toast('Le SAMU a emmené Jo à l’hôpital Édouard-Herriot. Elle s’en remettra.');
+      this.drop(); this.st = 'off'; this.cooldownT = 420; this.downT = 1;
+    }
+  }
+}

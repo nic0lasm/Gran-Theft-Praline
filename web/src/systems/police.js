@@ -464,6 +464,9 @@ export class PoliceSystem {
       if (c.shootCd <= 0) {
         c.shootCd = c.swat ? rand.range(0.25, 0.55) : rand.range(0.7, 1.4);
         c.heading = face;
+        // (Jo by his side draws some of the fire)
+        const jo = g.partner && g.partner.drawFire(c, d);
+        if (jo) { c.heading = Math.atan2(jo.x - c.x, jo.z - c.z); g.weapons.npcShoot(c, jo, COP_ACC[this.wanted] * clamp(1.4 - dist(c.x, c.z, jo.x, jo.z) / 40, 0.3, 1.2)); } else
         g.weapons.npcShoot(c, pl, (COP_ACC[this.wanted] + (c.swat ? 0.08 : 0)) * (pl.vehicle ? 0.7 : 1) * (held ? 0.45 : 1) * clamp(1.4 - d / 40, 0.3, 1.2));
       }
     }

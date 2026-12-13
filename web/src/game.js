@@ -33,6 +33,7 @@ import { Viral } from './systems/viral.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { MyCar } from './systems/myCar.js';
+import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { TrafficStop } from './systems/trafficStop.js';
@@ -220,6 +221,7 @@ export class Game {
     this.taser = new Taser(this);
     this.helis = new Helis(this);
     this.myCar = new MyCar(this);
+    this.partner = new Partner(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.trafficStop = new TrafficStop(this);
@@ -316,6 +318,7 @@ export class Game {
 
   newGame(load) {
     this.gfx.batcher.enabled = true;
+    if (this.partner) this.partner.reset();
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
     if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
@@ -535,6 +538,7 @@ export class Game {
         this.suitcases.reset();
         this.viral.reset();
         this.taser.reset();
+        this.partner.reset();
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.trafficStop.reset();
@@ -885,6 +889,7 @@ export class Game {
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); }
+    this.partner.update(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

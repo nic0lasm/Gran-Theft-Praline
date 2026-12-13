@@ -180,6 +180,29 @@ export const LINES = {
   copTaser: ['Police ! Ne bougez plus ou je tire au taser !', 'Stop ! Taser, taser !', 'À terre, tout de suite ! Taser !', 'Arrêtez-vous ou je vous tase !'],
   taserHit: ['Aaaargh !', 'Aïe aïe aïe !', 'Arrêtez, arrêtez !', 'Aaah ! Ça brûle !'],
   taserUp: ['Ça va pas la tête ?!', 'Vous êtes malade !', 'J’ai encore des fourmis partout…', 'Je porte plainte !'],
+  // Jo, the partner (systems/partner.js).
+  joHello: ['Me voilà. On fait quoi, chef ?', 'Salut, Nicolito. T’as besoin d’une paire de mains ?', 'Lulu m’a dit que t’avais du boulot. Je suis là.', 'Bon. Où est-ce qu’on va casser quelque chose ?'],
+  joFollow: ['Je te suis.', 'Allez, on bouge.', 'Je colle.', 'Ok, derrière toi.'],
+  joHold: ['Je bouge pas d’ici.', 'J’attends là. Fais pas le con sans moi.', 'Ok, je garde la position.', 'Je reste. Siffle si ça chauffe.'],
+  joIn: ['Démarre, démarre !', 'Je monte.', 'Mets la radio, au moins.', 'Roule. Et pas comme un touriste.', 'C’est à qui, cette caisse ? Non, me dis pas.'],
+  joPillion: ['Je monte derrière. Pas de wheelie, hein.', 'Accroche-toi, c’est moi qui m’accroche.', 'T’as un casque pour moi ? Non ? Super.'],
+  joWait: ['Hé ! Attends-moi !', 'Tu m’oublies, là !', 'Nicolito ! Je suis pas montée !', 'Sympa. Je vais à pied, alors.'],
+  joCombat: ['Je te couvre !', 'Baisse la tête !', 'Ça chauffe ! Je tire !', 'À couvert, à couvert !', 'Ils sont là !'],
+  joKill: ['Un de moins.', 'Il bougera plus.', 'Touché.', 'Celui-là, c’est fait.'],
+  joDown: ['Je suis touchée ! Nicolito !', 'Aïe… je saigne… aide-moi…', 'Ils m’ont eue… relève-moi…', 'Ma jambe ! Je peux plus marcher !'],
+  joUp: ['Merci… je te dois une bière.', 'Ça pique. On continue.', 'Ok, ok, je tiens debout.', 'Pas un mot à Lulu.'],
+  joHit: ['Aïe !', 'Je suis touchée, ça va !', 'Putain, ça fait mal !', 'Ils me visent !'],
+  joFF: ['Eh ! C’est moi, abruti !', 'Tu vises qui, là ?!', 'Encore une fois et je me casse !', 'Range ça ! Je suis de ton côté !'],
+  joQuit: ['Ciao. Débrouille-toi tout seul.', 'Tu me tires dessus ? Je rentre.', 'Trouve-toi une autre complice.'],
+  joDriveBy: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Roule, je m’en occupe !', 'Plus près ! Plus près !', 'Pneu crevé ! Enfin, j’espère.'],
+  joCrash: ['Ma nuque !', 'Tu conduis comme un Parisien !', 'Doucement, j’ai mangé une quenelle.', 'Le permis, tu l’as eu dans une pochette-surprise ?', 'Aïe ! Regarde devant !'],
+  joBurn: ['Ça crame ! Dehors !', 'Sors, sors, ça va péter !'],
+  joChat: ['Tu crois que Lulu nous paie assez ?', 'Les Pralulines, j’en mange une sur dix qu’on vole. Faut bien goûter la marchandise.', 'La Croix-Rousse à pied, plus jamais.', 'Le Baron, je l’ai connu quand il vendait des marrons place Bellecour.', 'Il fait un froid de canard sur les quais.', 'Un jour je m’achète un bouchon. Un vrai. Avec des nappes à carreaux.', 'Tu savais que les traboules, c’était pour les soyeux ? Maintenant c’est pour nous.', 'Si les flics te demandent, je suis ta cousine de Villeurbanne.'],
+  joWanted: ['Les bleus ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.', 'Les flics ! Bouge !'],
+  joLost: ['On les a semés. Respire.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier maintenant.'],
+  joBye: ['Ok, je rentre. Appelle si t’as besoin.', 'À plus. Fais pas de bêtises sans moi.', 'Je file. Tu me dois un café.'],
+  joAimed: ['Baisse ton flingue, c’est moi.', 'Tu me vises, là ?', 'Pas dans ma direction, merci.'],
+  joBump: ['Doucement, c’est moi.', 'Tu me marches dessus, là.', 'Oh ! Je suis pas un lampadaire.'],
   quietHuh: ['C’était quoi, ça ?', 'Hein ? Vous avez entendu ?', 'Bizarre, ce bruit…', 'Qu’est-ce qui se passe là-bas ?'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],
@@ -209,11 +232,11 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail)$/, 'hurt'],
+  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
   [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage)$/, 'hey'],
-  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau)$/, 'laugh'],
+  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost)$/, 'laugh'],
 ];
 const moodCache = new Map();
 function moodOf(kind) {

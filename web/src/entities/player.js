@@ -1870,7 +1870,7 @@ export class CameraRig {
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
       let best = null, bs = Infinity;
       for (const p of g.peds.list) {
-        if (p.dead || p.removed || p.inVehicle || p.rag) continue;
+        if (p.dead || p.removed || p.inVehicle || p.rag || p.ally) continue;
         const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
         if (d > 32 || d < 0.8) continue;
         const ang = Math.acos(clamp((dx * fx + dz * fz) / d, -1, 1));

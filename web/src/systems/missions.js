@@ -176,6 +176,9 @@ function gunman(m, opts = {}) {
       if (p.shootCd <= 0) {
         p.shootCd = rand.range(rate[0], rate[1]);
         p.heading = face;
+        // (Jo, his partner, fighting by his side: a target too)
+        const jo = g.partner && g.partner.drawFire(p, d);
+        if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, acc * clamp(1.35 - dist(p.x, p.z, jo.x, jo.z) / 40, 0.3, 1.1)); } else
         g.weapons.npcShoot(p, pl, acc * clamp(1.35 - d / 40, 0.3, 1.1));
       }
     }
