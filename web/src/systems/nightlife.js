@@ -166,9 +166,9 @@ export class Nightlife {
       const cw = new THREE.PlaneGeometry(1.3, 1.9);
       cw.rotateX(-Math.PI / 2); cw.rotateY(Math.atan2(c.nx, c.nz));
       const cp = P(0, 0.95); cw.translate(cp.x, 0.025, cp.z); carpet.push(cw);
-      // A pink neon tube over the door.
+      // A pink neon tube over the door (above the fascia).
       const neon = [];
-      for (const [w, y] of [[2.0, 2.95], [1.4, 3.08]]) {
+      for (const [w, y] of [[2.0, 4.3], [1.4, 4.43]]) {
         const tube = new THREE.CylinderGeometry(0.03, 0.03, w, 8);
         tube.rotateZ(Math.PI / 2); tube.rotateY(Math.atan2(c.nx, c.nz));
         const np = P(0, 0.14); tube.translate(np.x, y, np.z); neon.push(tube);
