@@ -212,7 +212,7 @@ export class Tram {
 
   // What is on the rails ahead within `look` metres of the nose: the
   // nearest distance (along the track), and who.
-  ahead(t, look) {
+  ahead(t, look, near = true) {
     const g = this.game, tr = t.tr, pl = g.player;
     const s0 = Math.max(0, Math.floor(t.s)), s1 = Math.min(tr.len, Math.ceil(t.s + look));
     if (s1 <= s0) return { d: Infinity, o: null };
@@ -228,7 +228,8 @@ export class Tram {
       const d = bs - t.s;
       if (d < best && d > -1) { best = d; who = o; }
     };
-    for (const v of g.vehicles) {
+    // (far from him there is no one about: only the tram ahead counts)
+    if (near) for (const v of g.vehicles) {
       if (v.removed || v.isBoat || v.isHeli || v.x < x0 || v.x > x1 || v.z < z0 || v.z > z1) continue;
       // A car left parked over the rails' edge, out of the player's sight:
       // moved to the kerb (the city's parking map knows nothing of trams).
@@ -247,7 +248,7 @@ export class Tram {
       test(v, v.x, v.z, v.halfW * 0.9);
     }
     // (a body on the rails holds it a while, then it goes round... over it)
-    for (const p of g.peds.list) if (!p.removed && !p.inVehicle && !(p.dead && t.bodyT > 8)) test(p, p.x, p.z, 0.3);
+    if (near) for (const p of g.peds.list) if (!p.removed && !p.inVehicle && !(p.dead && t.bodyT > 8)) test(p, p.x, p.z, 0.3);
     if (!pl.vehicle && !(this.rider) && !pl.dead) test(pl, pl.x, pl.z, 0.3);
     for (const u of this.trams) if (u !== t && u.tr === tr && u.s > t.s) { const d = u.s - TRAM_LEN - t.s; if (d < best) { best = d; who = u; } }
     return { d: best, o: who };
@@ -298,7 +299,7 @@ export class Tram {
       target = Math.min(target, Math.sqrt(2 * BRAKE * Math.max(0, d - 0.3)) + 0.3);
     }
     const look = Math.min(60, t.v * t.v / (2 * BRAKE) + 14);
-    const A = this.ahead(t, look);
+    const m2 = t.mods[2], A = this.ahead(t, look, this.rider || Math.abs(m2.x - pl.x) < 320 && Math.abs(m2.z - pl.z) < 320);
     t.bodyT = A.o && A.o.dead && t.v < 0.5 ? (t.bodyT || 0) + dt : A.o && A.o.dead ? t.bodyT : 0;
     if (A.d < Infinity) {
       const room = A.d - 2.5;
