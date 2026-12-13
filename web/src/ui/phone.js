@@ -32,6 +32,7 @@ const fmtViews = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M
 
 const CONTACTS = [
   { id: 'lulu', name: 'Lulu', sub: 'Le Comptoir du Palais', initial: 'L', color: 'c-pink' },
+  { id: 'jo', name: 'Jo', sub: 'Complice : chauffeuse, tireuse, discrète', initial: 'J', color: 'c-purple' },
   { id: 'taxi', name: 'Taxi Lyonnais', sub: 'Partout dans la ville', initial: 'T', color: 'c-yellow' },
   { id: 'garage', name: 'Sami, Garage Gerland', sub: 'Voitures sans papiers, réparations', initial: 'S', color: 'c-orange' },
   { id: 'avocat', name: 'Maître Berthier', sub: 'Avocat pénaliste', initial: 'A', color: 'c-dark' },
@@ -413,6 +414,13 @@ export class Phone {
         ]));
         const st = this.nearestShop((s) => s.def.id === 'haussmann');
         if (st) this.row('Itinéraire vers chez Madame', `${Math.round(dist(pl.x, pl.z, st.door.x, st.door.z))} m`, '➤', () => { this.route(st.door, 'Chez Madame de Bellecour'); this.close(); });
+        break;
+      }
+      case 'jo': {
+        // Jo, the partner (systems/partner.js): called to his side, or sent home.
+        const P = g.partner, ans = P.phone();
+        say(ans.say);
+        for (const r of ans.rows) this.row(r.label, r.sub, r.price ? formatMoney(r.price) : '', () => { if (r.act() !== false) this.close(); });
         break;
       }
       case 'samu': {

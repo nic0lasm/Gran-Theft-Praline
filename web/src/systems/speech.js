@@ -73,6 +73,7 @@ export const LINES = {
   legShot: ['Ma jambe !', 'Aïe, je suis touché !', 'Je peux plus courir…', 'Argh, ma jambe !'],
   clerkGun: ['Dégage de ma boutique !', 'Pas chez moi !', 'Tu vas le regretter !', 'Lâche ça ou je tire !'],
   clerkGiveUp: ['D’accord, d’accord !', 'Ne tirez pas !', 'C’est bon, je le pose !'],
+  guardGiveUp: ['OK, OK ! Je bouge plus !', 'Tirez pas ! J’ai des gosses !', 'C’est pas mon argent, je m’en fous !'],
   idCheck: ['Bonjour, police nationale. Contrôle d’identité.', 'Bonjour monsieur-dame, vos papiers, s’il vous plaît.', 'Police. Une pièce d’identité, s’il vous plaît.'],
   idPed: ['Voilà…', 'Il y a un problème ?', 'J’ai rien fait, moi.', 'Attendez, je cherche…', 'C’est pour quoi ?'],
   idCop: ['Vous habitez dans le coin ?', 'Vous allez où comme ça ?', 'Vous avez quelque chose sur vous ?', 'C’est bien vous, sur la photo ?'],
@@ -180,6 +181,90 @@ export const LINES = {
   copTaser: ['Police ! Ne bougez plus ou je tire au taser !', 'Stop ! Taser, taser !', 'À terre, tout de suite ! Taser !', 'Arrêtez-vous ou je vous tase !'],
   taserHit: ['Aaaargh !', 'Aïe aïe aïe !', 'Arrêtez, arrêtez !', 'Aaah ! Ça brûle !'],
   taserUp: ['Ça va pas la tête ?!', 'Vous êtes malade !', 'J’ai encore des fourmis partout…', 'Je porte plainte !'],
+  // Jo, the partner (systems/partner.js).
+  joHello: ['Me voilà. On fait quoi, chef ?', 'Salut, Nicolito. T’as besoin d’une paire de mains ?', 'Lulu m’a dit que t’avais du boulot. Je suis là.', 'Bon. Où est-ce qu’on va casser quelque chose ?'],
+  joFollow: ['Je te suis.', 'Allez, on bouge.', 'Je colle.', 'Ok, derrière toi.'],
+  joHold: ['Je bouge pas d’ici.', 'J’attends là. Fais pas le con sans moi.', 'Ok, je garde la position.', 'Je reste. Siffle si ça chauffe.'],
+  joIn: ['Démarre, démarre !', 'Je monte.', 'Mets la radio, au moins.', 'Roule. Et pas comme un touriste.', 'C’est à qui, cette caisse ? Non, me dis pas.'],
+  joPillion: ['Je monte derrière. Pas de wheelie, hein.', 'Accroche-toi, c’est moi qui m’accroche.', 'T’as un casque pour moi ? Non ? Super.'],
+  joWait: ['Hé ! Attends-moi !', 'Tu m’oublies, là !', 'Nicolito ! Je suis pas montée !', 'Sympa. Je vais à pied, alors.'],
+  joCombat: ['Je te couvre !', 'Baisse la tête !', 'Ça chauffe ! Je tire !', 'À couvert, à couvert !', 'Ils sont là !'],
+  joKill: ['Un de moins.', 'Il bougera plus.', 'Touché.', 'Celui-là, c’est fait.'],
+  joDown: ['Je suis touchée ! Nicolito !', 'Aïe… je saigne… aide-moi…', 'Ils m’ont eue… relève-moi…', 'Ma jambe ! Je peux plus marcher !'],
+  joUp: ['Merci… je te dois une bière.', 'Ça pique. On continue.', 'Ok, ok, je tiens debout.', 'Pas un mot à Lulu.'],
+  joHit: ['Aïe !', 'Je suis touchée, ça va !', 'Putain, ça fait mal !', 'Ils me visent !'],
+  joFF: ['Eh ! C’est moi, abruti !', 'Tu vises qui, là ?!', 'Encore une fois et je me casse !', 'Range ça ! Je suis de ton côté !'],
+  joQuit: ['Ciao. Débrouille-toi tout seul.', 'Tu me tires dessus ? Je rentre.', 'Trouve-toi une autre complice.'],
+  joDriveBy: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Roule, je m’en occupe !', 'Plus près ! Plus près !', 'Pneu crevé ! Enfin, j’espère.'],
+  joCrash: ['Ma nuque !', 'Tu conduis comme un Parisien !', 'Doucement, j’ai mangé une quenelle.', 'Le permis, tu l’as eu dans une pochette-surprise ?', 'Aïe ! Regarde devant !'],
+  joBurn: ['Ça crame ! Dehors !', 'Sors, sors, ça va péter !'],
+  joChat: ['Tu crois que Lulu nous paie assez ?', 'Les Pralulines, j’en mange une sur dix qu’on vole. Faut bien goûter la marchandise.', 'La Croix-Rousse à pied, plus jamais.', 'Le Baron, je l’ai connu quand il vendait des marrons place Bellecour.', 'Il fait un froid de canard sur les quais.', 'Un jour je m’achète un bouchon. Un vrai. Avec des nappes à carreaux.', 'Tu savais que les traboules, c’était pour les soyeux ? Maintenant c’est pour nous.', 'Si les flics te demandent, je suis ta cousine de Villeurbanne.'],
+  joWanted: ['Les bleus ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.', 'Les flics ! Bouge !'],
+  joLost: ['On les a semés. Respire.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier maintenant.'],
+  joDrive: ['Pousse-toi, je prends le volant.', 'Donne. Je conduis, toi tu surveilles.', 'Allez, change de place. Je connais les rues mieux que toi.', 'À moi le volant. Accroche-toi.'],
+  joWheel: ['Tiens, il est à toi.', 'Reprends-le, j’ai les bras en compote.', 'Vas-y, conduis. Mais doucement.'],
+  joPull: ['Attends, je me range.', 'Ok, ok, je me gare.', 'Deux secondes, je trouve une place.'],
+  joThere: ['On y est.', 'Terminus, tout le monde descend.', 'Voilà. Livré à domicile.', 'C’est ici. Je laisse tourner le moteur.'],
+  joChase: ['Tiens-toi bien !', 'Ils nous lâchent pas, tire !', 'Je prends à gauche… non, à droite !', 'Accroche-toi, je grille le feu !', 'Vise les pneus !'],
+  joDriving: ['Elle tient bien la route, ta caisse.', 'Mets un peu de musique, non ?', 'Lyon le soir, c’est quand même beau.', 'T’as vu ce bouchon ? Les gens savent pas conduire.', 'Si les flics nous arrêtent, c’est toi qui parles.'],
+  joNoBike: ['Sur ce truc ? Conduis, toi.', 'Non. Je monte derrière, c’est tout.'],
+  joStuck: ['On est coincés. Prends le volant, moi j’y arrive pas.', 'Ça passe pas. À toi de jouer.'],
+  joStopFirst: ['Arrête-toi d’abord, on va pas changer de place en roulant !', 'Freine, et on échange.'],
+  joBye: ['Ok, je rentre. Appelle si t’as besoin.', 'À plus. Fais pas de bêtises sans moi.', 'Je file. Tu me dois un café.'],
+  joAimed: ['Baisse ton flingue, c’est moi.', 'Tu me vises, là ?', 'Pas dans ma direction, merci.'],
+  joBump: ['Doucement, c’est moi.', 'Tu me marches dessus, là.', 'Oh ! Je suis pas un lampadaire.'],
+  joShop: ['Je garde la porte.', 'Je reste là, à l’entrée.', 'Fais tes courses, je surveille.', 'Je bouge pas de la porte.'],
+  joFloor: ['Tout le monde à terre ! Personne ne bouge !', 'À genoux ! Les mains sur la tête !', 'Les téléphones par terre ! On se calme !', 'Personne ne sort ! À terre !'],
+  joGuard: ['Toi, le vigile ! Les mains en l’air !', 'Le vigile, à genoux ! Tout de suite !', 'Fais pas le héros, toi. À terre !'],
+  joClerk: ['Pose ce fusil ! Doucement !', 'Lâche ça ou je t’allume !', 'Les mains sur le comptoir !'],
+  joCopsComing: ['Les flics arrivent ! Faut sortir, maintenant !', 'J’entends les sirènes ! Magne-toi !', 'Ils sont devant ! On se tire !'],
+  joOut: ['Dehors ! Cours !', 'On se casse, vite !', 'Allez, allez, allez !'],
+  joWheelWait: ['Je reste au volant. Fais vite.', 'Je laisse tourner le moteur.', 'Je t’attends là. Pas d’héroïsme.', 'Moteur chaud. Je bouge pas.'],
+  joPickup: ['Bouge pas, j’arrive avec la caisse !', 'Je viens te chercher !', 'J’arrive ! Prépare-toi à monter !'],
+  joGetIn: ['Monte ! Monte !', 'Grimpe, vite !', 'Allez, monte, ils arrivent !', 'Dans la voiture, maintenant !'],
+  joGetaway: ['Accroche-toi !', 'On décolle !', 'Ceinture ! Enfin, si t’as le temps.', 'C’est parti, je les sème !'],
+  joWaiting: ['Tu fais quoi, là-dedans ?', 'Je vais finir par prendre une amende…', 'Le moteur tourne, Nicolito. L’essence aussi.'],
+  // Nicolito at Jo's shoulder, she played (systems/partner.js, U).
+  joFollowNico: ['Je te suis, Jo.', 'Vas-y, je colle.', 'Derrière toi.'],
+  joHoldNico: ['Je bouge pas.', 'J’attends là. Fais pas de bêtise.', 'Ok, je garde la position.'],
+  joInNico: ['Je monte.', 'Roule, Jo.', 'C’est toi qui conduis ? Bon.'],
+  joPillionNico: ['Je monte derrière. Doucement.', 'Accroche-toi, enfin, je m’accroche.'],
+  joWaitNico: ['Hé ! Attends-moi !', 'Jo ! Je suis pas monté !', 'Sympa. Je vais à pied.'],
+  joCombatNico: ['Je te couvre !', 'Baisse la tête, Jo !', 'Ça chauffe ! Je tire !', 'À couvert !'],
+  joKillNico: ['Un de moins.', 'Il bougera plus.', 'Touché.'],
+  joDownNico: ['Je suis touché ! Jo !', 'Aïe… je saigne… aide-moi…', 'Ils m’ont eu… relève-moi…'],
+  joUpNico: ['Merci, Jo. Je te dois une bière.', 'Ça pique. On continue.', 'Pas un mot à Lulu.'],
+  joHitNico: ['Aïe !', 'Je suis touché, ça va !', 'Ils me visent !'],
+  joFFNico: ['Eh ! C’est moi, Jo !', 'Tu vises qui, là ?!', 'Range ça ! Je suis de ton côté !'],
+  joQuitNico: ['Tu me tires dessus ? Je rentre.', 'Débrouille-toi toute seule, Jo.'],
+  joDriveByNico: ['Je les arrose !', 'Tiens-la droite, je tire !', 'Plus près !'],
+  joCrashNico: ['Ma nuque !', 'Doucement, Jo !', 'Regarde devant !'],
+  joBurnNico: ['Ça crame ! Dehors !', 'Sors, ça va péter !'],
+  joChatNico: ['Tu crois que Lulu nous paie assez ?', 'Corbas, plus jamais. Plutôt crever.', 'Le Baron, il va finir par nous trouver.', 'Une Praluline ? Non ? Tant pis.'],
+  joWantedNico: ['Les flics ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.'],
+  joLostNico: ['On les a semés.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier.'],
+  joDriveNico: ['Pousse-toi, je conduis.', 'Change de place, Jo.'],
+  joWheelNico: ['Tiens, il est à toi.', 'Vas-y, conduis.'],
+  joPullNico: ['Attends, je me range.', 'Deux secondes, je me gare.'],
+  joThereNico: ['On y est.', 'Terminus.', 'C’est ici. Je laisse tourner.'],
+  joChaseNico: ['Accroche-toi !', 'Ils nous lâchent pas, tire !', 'Je grille le feu !'],
+  joDrivingNico: ['Lyon le soir, quand même…', 'Mets un peu de musique.'],
+  joNoBikeNico: ['Sur ce truc ? Conduis, toi.'],
+  joStuckNico: ['On est coincés. Prends le volant.'],
+  joStopFirstNico: ['Arrête-toi d’abord !', 'Freine, et on échange.'],
+  joAimedNico: ['Baisse ton flingue, Jo.', 'Pas dans ma direction.'],
+  joBumpNico: ['Doucement, c’est moi.', 'Tu me marches dessus, Jo.'],
+  joShopNico: ['Je garde la porte.', 'Je reste à l’entrée.'],
+  joFloorNico: ['Tout le monde à terre !', 'À genoux ! Les mains sur la tête !', 'Personne ne bouge !'],
+  joGuardNico: ['Toi, le vigile ! Les mains en l’air !', 'Fais pas le héros. À terre !'],
+  joClerkNico: ['Pose ce fusil ! Doucement !', 'Les mains sur le comptoir !'],
+  joCopsComingNico: ['Les flics arrivent ! Faut sortir !', 'J’entends les sirènes, Jo !'],
+  joOutNico: ['Dehors ! Cours !', 'On se casse !'],
+  joWheelWaitNico: ['Je reste au volant. Fais vite, Jo.', 'Moteur chaud. Je bouge pas.'],
+  joPickupNico: ['Bouge pas, j’arrive !', 'Je viens te chercher !'],
+  joGetInNico: ['Monte ! Monte !', 'Grimpe, vite !', 'Dans la voiture, Jo !'],
+  joGetawayNico: ['Accroche-toi !', 'On décolle !', 'C’est parti, je les sème !'],
+  joWaitingNico: ['Tu fais quoi, là-dedans ?', 'Le moteur tourne, Jo.'],
   quietHuh: ['C’était quoi, ça ?', 'Hein ? Vous avez entendu ?', 'Bizarre, ce bruit…', 'Qu’est-ce qui se passe là-bas ?'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],
@@ -209,11 +294,11 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail)$/, 'hurt'],
+  [/^(bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
-  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage)$/, 'hey'],
-  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau)$/, 'laugh'],
+  [/^(knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
+  [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();
 function moodOf(kind) {
@@ -223,7 +308,7 @@ function moodOf(kind) {
 }
 
 export function speakerOf(game, who, kind) {
-  if (who === game.player) return ['Nicolito', SPEAKER_COLORS.Nicolito];
+  if (who === game.player) return game.partner && game.partner.as ? ['Jo', SPEAKER_COLORS.Jo] : ['Nicolito', SPEAKER_COLORS.Nicolito];
   const f = !!(who.outfit && who.outfit.female);
   if (who.cop || who.swat) return [who.swat ? 'GIGN' : f ? 'Policière' : 'Policier', COP_COLOR];
   if (who.speaker) return [who.speaker, SPEAKER_COLORS[who.speaker] || CROWD_COLOR];
@@ -243,7 +328,8 @@ export class SpeechSystem {
     if (!who || who.dead || who.removed) return false;
     const g = this.game, now = g.time, pl = g.player;
     const d = Math.hypot(who.x - pl.x, who.z - pl.z);
-    if (d > 40 || g.interior) return false;
+    // (indoors: only those in the room with him, not the street outside)
+    if (d > 40 || (g.interior && Math.abs(who.x - g.interior.B.ox) > 80)) return false;
     if (!opts.force && ((who.sayAt || -99) > now - (opts.cd ?? 7) || this.globalCd > 0)) return false;
     const pool = LINES[kind];
     const text = pool ? rand.pick(pool) : kind;

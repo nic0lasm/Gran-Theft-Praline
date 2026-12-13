@@ -584,7 +584,7 @@ export class WeaponSystem {
     let target = null, best = Infinity;
     const reach = (w.range || 1.6) + 0.2;
     for (const p of g.peds.list) {
-      if (p.dead || p.inVehicle) continue;
+      if (p.dead || p.inVehicle || p.ally) continue;
       const dx = p.x - pl.x, dz = p.z - pl.z;
       const d = Math.hypot(dx, dz);
       const front = (dx * fx + dz * fz) / (d || 1);
@@ -772,6 +772,13 @@ export class WeaponSystem {
     const dp = dist(shooter.x, shooter.z, g.player.x, g.player.z);
     g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80), shooter.x, shooter.z);
     if (target === g.player && !target.vehicle && !(hit && hit.kind === 'player')) this.whizPlayer(o, end);
+    if (shooter.ally) {
+      // Jo, his partner: never the player, his car or herself; her hits
+      // count as his (the cops included).
+      if (!hit || hit.kind === 'player' || (hit.kind === 'vehicle' && hit.target === g.player.vehicle) || (hit.kind === 'ped' && hit.target.ally)) return;
+      this.applyHit(hit, 11, 'ally', dir);
+      return;
+    }
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);
       hit.target.damage(14);

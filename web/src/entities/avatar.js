@@ -92,7 +92,8 @@ export const LOOK = {
 const POOL = {
   // (Male_Adult_08 is the hero's own: no double of him in the crowd)
   male: ['Male_Adult_01', 'Male_Adult_06', 'Male_Adult_09', 'Male_Adult_11', 'Male_Adult_16', 'Business_Male_02', 'Male_Adult_18'],
-  female: ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_03', 'Female_Adult_08', 'Female_Adult_12', 'Female_Adult_17', 'Business_Female_02'],
+  // (Female_Adult_08 is Jo's, the partner's: systems/partner.js)
+  female: ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_03', 'Female_Adult_12', 'Female_Adult_17', 'Business_Female_02'],
 };
 // Lighter settings keep a smaller wardrobe in memory (textures are ~15 MB a person).
 const POOL_SMALL = { male: POOL.male.slice(0, 4), female: POOL.female.slice(0, 4) };
@@ -904,7 +905,7 @@ export function updateAvatar(h) {
   h.avFrame = CFG.frame;
   const e = h.root.matrixWorld.elements, c = CFG.cam;
   const d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z);
-  const want = h.hero || (h.avatar ? d < CFG.far && CFG.max > 0 : d < CFG.near && live.size < CFG.max);
+  const want = h.hero || h.vip || (h.avatar ? d < CFG.far && CFG.max > 0 : d < CFG.near && live.size < CFG.max);
   if (!want || !h.root.visible) {
     if (h.avatar) releaseAvatar(h);
     return;

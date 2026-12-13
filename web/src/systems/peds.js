@@ -134,8 +134,12 @@ export class Ped {
       if (d && this.rag && this.rag.physical) this.rag.hit(partAt(this.hitY), d.x * 45, 5, d.z * 45);
       return;
     }
+    // (Jo, the partner, wears a vest: other people's bullets hurt her less)
+    if (this.ally && from !== 'player') amount *= 0.6;
     this.health -= amount;
     const g = this.game;
+    // (Jo: her own reactions, see systems/partner.js)
+    if (this.ally && g.partner) g.partner.hurt(this, amount, from);
     // (the voice: a grunt, a cry when it is bad)
     if (this.health > 0 && amount >= 4 && !this.inVehicle && !g.interior) g.audio.vocal(this.health < 30 ? 'scream' : 'hurt', this.outfit && this.outfit.female, this.x, this.z, 1, this);
     if (d && this.health > 0) {
@@ -160,9 +164,9 @@ export class Ped {
     }
     this.hitPart = null;
     // (no one calls the police for a thief being stopped with bare fists)
-    if (from === 'player' && !((this.criminal || this.swungAt) && kind === 'assault')) {
+    if (from === 'player' && !this.ally && !((this.criminal || this.swungAt) && kind === 'assault')) {
       g.police.crime(this.cop ? 3 : 1, this.x, this.z, this.cop ? 'cop' : kind);
-    }
+    } else if (from === 'ally') g.police.crime(this.cop ? 2 : 1, this.x, this.z, this.cop ? 'cop' : 'assault');
     // Badly hit but alive: down on the ground, curled up, bleeding, and
     // gone in half a minute unless the SAMU gets there first.
     if (this.health > 0 && this.health < 30 && kind === 'bullet' && !this.cop && !this.persistent && !this.inVehicle && !this.wounded && !this.brain && !g.interior && rand() < 0.55) {
@@ -174,6 +178,8 @@ export class Ped {
       g.events.emit('pedWounded', this);
     }
     if (d) { this.lastHit = d; this.lastHitY = this.hitY; } else this.lastHit = null;
+    // (Jo is not killed: down on the ground, to be got up)
+    if (this.health <= 0 && this.ally && g.partner && g.partner.down(this)) return;
     if (this.health <= 0) this.die(from);
     else if (this.brain) this.hurtBy = from;
     else if (!this.cop && kind === 'assault' && from === 'player' && g.player.weapon === 'fists' && !this.persistent && this.health > 25 && rand() < 0.35) {
@@ -236,6 +242,9 @@ export class Ped {
       const armed = this.cop || this.swat || this.gunSound || this.knife;
       const wpn = this.knife ? 'knife' : this.swat ? 'rifle' : armed ? (WEAPONS[this.gunSound] && !WEAPONS[this.gunSound].melee ? this.gunSound : 'pistol') : null;
       if (armed || rand() < 0.45) g.pickups.dropCash(this.x, this.z, this.cop || this.swat ? 0 : rand() < 0.7 ? rand.int(10, 80) : 0, armed && rand() < 0.85 ? wpn : null, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
+    } else if (from === 'ally') {
+      // (shot by Jo, his partner: on his account all the same)
+      this.game.police.crime(this.cop ? 3 : 2, this.x, this.z, this.cop ? 'copkill' : 'murder');
     }
     // The body falls for real: pushed away from the shooter, tipping over.
     if (this.rag) this.rag.alive = false;
@@ -627,6 +636,7 @@ export class Ped {
     const g = this.game, S = g.speech;
     if (g.time - (this.bumpAt ?? -9) < 1.2) return null;
     this.bumpAt = g.time;
+    if (this.ally) { if (g.partner) g.partner.say('joBump', false, 12); return false; }
     if (this.cop || this.persistent || this.hostage || this.brain) {
       if (S) S.say(this, 'bump', { cd: 4 });
       return false;
@@ -2195,7 +2205,7 @@ export class PedSystem {
     const g = this.game.grid;
     let caller = null, best = Infinity;
     for (const p of this.list) {
-      if (p.dead || p.cop || p.inVehicle) continue;
+      if (p.dead || p.cop || p.inVehicle || p.ally) continue; // (Jo neither panics nor calls)
       const d = dist(p.x, p.z, x, z);
       if (d > range) continue;
       if (!g.lineOfSight(p.x, p.z, x, z)) continue;
@@ -2458,6 +2468,7 @@ export class PedSystem {
   // the sights a couple of seconds at close range, they throw him their
   // wallet and run (a mugging: someone calls the police).
   aimedAt(p, dt = 0) {
+    if (p.ally) { if (this.game.partner && !p.wounded) this.game.partner.say('joAimed', false, 10); return; }
     if (p.dead || p.cop || p.inVehicle || p.armedClerk || p.armedGuard) return; // (a cashier with his pump gun: interiors.js; cash-in-transit guards)
     if (p.mugged && p.state !== 'hands') return;
     const g = this.game, pl = g.player;

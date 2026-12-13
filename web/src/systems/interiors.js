@@ -1260,6 +1260,8 @@ export class InteriorSystem {
       else this.placeLights(B, B.lights);
       for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
       this.spawnNpcs(shop);
+      // (Jo, his partner, in with him: she takes the door)
+      if (g.partner) g.partner.enterShop(shop);
       if (shop.def.onEnter) shop.def.onEnter(this);
       g.hud.toast(shop.door.label && !shop.def.home ? `${shop.door.label} — ${shop.def.welcome}` : shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
     });
@@ -1356,6 +1358,9 @@ export class InteriorSystem {
       pl.y = 0; pl.vx = pl.vz = 0;
       pl.heading = Math.atan2(shop.door.nx, shop.door.nz);
       g.cam.yaw = pl.heading + Math.PI;
+      if (g.partner) g.partner.leaveShop(shop);
+      // Witnesses Jo kept off their phones call once he is gone.
+      if (this.alarmed && this.witnessT > 0 && g.police.wanted < this.alarmLevel) this.lateCall = { t: rand.range(7, 11), lvl: this.alarmLevel, x: shop.door.x, z: shop.door.z };
       if (g.police.wanted > 0) g.police.lastSeen = { x: pl.x, z: pl.z };
       // Fence what was lifted.
       if (this.stolen.length) {
@@ -1546,13 +1551,25 @@ export class InteriorSystem {
           p.speed = 0; anim = 'crouch';
           break;
         }
+        case 'floor': {
+          // On the knees, hands on the head, while Jo holds the room; up and
+          // away (or back to cowering) a moment after she no longer does.
+          p.speed = 0; anim = 'cuffed';
+          n.floorK = Math.min(1, (n.floorK || 0) + dt / 0.6);
+          if (!(g.partner && g.partner.holdsRoom())) {
+            if (!n.loose) n.loose = rand.range(0.8, 2.5);
+            if ((n.loose -= dt) <= 0) { n.loose = 0; n.state = n.role === 'customer' ? 'flee' : 'cower'; p.state = n.state; }
+          } else n.loose = 0;
+          break;
+        }
         case 'armed': {
           // Behind the counter with the pump gun: shoots while he sees the
           // player; a gun held on him for a moment makes him drop it.
           p.speed = 0; anim = 'aim';
           p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 8, dt);
           if (p.disarmT > 0) { p.disarmT = 0; n.state = 'cower'; p.h.gun.visible = false; p.armedClerk = false; break; }
-          const held = g.input.aiming() && pl.weapon !== 'fists' && pl.aimTarget && pl.aimTarget.target === p;
+          // (Jo's gun on him counts too)
+          const held = (g.input.aiming() && pl.weapon !== 'fists' && pl.aimTarget && pl.aimTarget.target === p) || n.joAim > g.time - 0.2;
           n.giveT = held ? (n.giveT || 0) + dt : Math.max(0, (n.giveT || 0) - dt * 0.5);
           if (n.giveT > 1.3) {
             p.h.gun.visible = false;
@@ -1589,7 +1606,9 @@ export class InteriorSystem {
             n.shootCd -= dt;
             if (see && dp < 16 && n.shootCd <= 0 && !pl.dead) {
               n.shootCd = rand.range(0.8, 1.5);
-              g.weapons.npcShoot({ x: p.x, z: p.z, y: 1.45 }, pl, 0.32);
+              // (Jo at the door draws some of the fire)
+              const jo = g.partner && g.partner.indoorTarget(p);
+              g.weapons.npcShoot({ x: p.x, z: p.z, y: 1.45 }, jo || pl, 0.32);
             }
             if (dp < 1.8 && !g.input.aiming()) { this.arrestT = (this.arrestT || 0) + dt; if (this.arrestT > 1.8 && !pl.dead) { this.arrestT = 0; g.busted(); } }
             if (dp < 1.8 && p.speed === 0) anim = 'aim';
@@ -1609,7 +1628,7 @@ export class InteriorSystem {
         default: anim = 'idle';
       }
       if (p.punchT > 0) { p.punchT = Math.max(0, p.punchT - dt); anim = 'punch'; }
-      p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : 0);
+      p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : anim === 'cuffed' ? n.floorK : 0);
       p.sync();
       // Regulars posed on equipment (a bench, a stool) sit higher than the floor.
       if (n.y && (n.state === 'post' || n.state === 'sit') && p.speed === 0) p.h.root.position.y = n.y;
@@ -1710,7 +1729,7 @@ export class InteriorSystem {
     g.audio.click();
     if (w) {
       g.hud.toast(w.role === 'guard' ? 'Le vigile vous a vu ! Il arrive…' : `${w.name || 'Un vendeur'} vous a vu voler !`);
-      for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
+      for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead && n.state !== 'floor') n.state = 'hostile';
       this.alarm(1, 'vol');
       g.police.setWanted(Math.max(g.police.wanted, 1), this.current.door.x, this.current.door.z);
     } else g.hud.toast(`${item.name} : dans la poche, personne n’a rien vu.`);
@@ -1740,6 +1759,8 @@ export class InteriorSystem {
     for (const t of B.tills) {
       const c = t.cashier;
       if (!t.bold || t.armed || !c || c.ped.dead || c.ped.removed) continue;
+      // (Jo has him covered: his hands stay where she sees them)
+      if (c.joAim > g.time - 0.3) { t.lapse = 0; continue; }
       const hot = (this.robTill === t && this.robT > 0.3) || (t.robbedAt !== undefined && g.time - t.robbedAt < 8);
       if (hot && robbing !== t && dist(c.ped.x, c.ped.z, pl.x, pl.z) < 10) {
         if ((t.lapse = (t.lapse || 0) + dt) > 0.7) this.armClerk(t);
@@ -1787,6 +1808,11 @@ export class InteriorSystem {
   update(dt) {
     const g = this.game, pl = g.player, input = g.input;
     if (!this.current) {
+      const lc = this.lateCall;
+      if (lc && (lc.t -= dt) <= 0) {
+        this.lateCall = null;
+        if (g.police.wanted < lc.lvl && !pl.dead) { g.police.setWanted(lc.lvl, lc.x, lc.z); g.hud.toast('Les clients de la boutique ont appelé la police.'); }
+      }
       if (pl.vehicle || pl.dead) return;
       const s = this.nearDoor();
       if (s) {
@@ -1811,7 +1837,8 @@ export class InteriorSystem {
     if (B.zones.length) this.showZone(B, pl.z - B.oz);
     if (shop.def.update) shop.def.update(this, dt);
     // A witness calls the police a few seconds after trouble.
-    if (this.witnessT > 0) {
+    // (not while Jo holds the room: the phones are on the floor)
+    if (this.witnessT > 0 && !(g.partner && g.partner.holdsRoom())) {
       this.witnessT -= dt;
       if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop') && g.police.wanted < this.alarmLevel) {
         const lvl = Math.max(1, this.alarmLevel - (B.camerasDown ? 1 : 0));
