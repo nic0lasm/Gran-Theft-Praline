@@ -16,6 +16,7 @@ import { Buskers } from './systems/buskers.js';
 import { Beggars } from './systems/beggars.js';
 import { Chestnuts } from './systems/chestnuts.js';
 import { Market } from './systems/market.js';
+import { Nightlife } from './systems/nightlife.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
@@ -204,6 +205,7 @@ export class Game {
     this.beggars = new Beggars(this);
     this.chestnuts = new Chestnuts(this);
     this.market = new Market(this);
+    this.nightlife = new Nightlife(this);
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
@@ -524,6 +526,7 @@ export class Game {
         this.beggars.reset();
         this.chestnuts.reset();
         this.market.reset();
+        this.nightlife.reset();
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
@@ -891,6 +894,7 @@ export class Game {
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); }
     this.partner.update(dt);
+    this.nightlife.update(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

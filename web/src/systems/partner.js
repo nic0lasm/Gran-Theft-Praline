@@ -936,6 +936,7 @@ export class Partner {
     }
     if (!post) return;
     this.indoor = shop; this.post = post;
+    this.clubSaid = false; this.danceSaid = false;
     this.heistOn = false; this.covering = null; this.coverT = 0; this.warnWave = -1; this.roomT = 0;
     if (p.getup) p.getup = null;
     p.x = post.x; p.z = post.z; p.y = 0;
@@ -943,7 +944,7 @@ export class Partner {
     p.cover = null; p.crouch = false; p.h.gun.visible = false;
     p.path = null; this.path = null; this.bestD = Infinity; this.stuckT = 0;
     p.sync();
-    if (!this.shopTold) { this.shopTold = true; g.hud.toast(`${this.N} entre avec vous et garde la porte. Braquez la caisse : ${this.E} tient les clients et le vigile.`); }
+    if (!this.shopTold && !shop.def.club) { this.shopTold = true; g.hud.toast(`${this.N} entre avec vous et garde la porte. Braquez la caisse : ${this.E} tient les clients et le vigile.`); }
   }
 
   // Out of the door after him (interiors.leave, once he is on the pavement).
@@ -975,6 +976,42 @@ export class Partner {
     this.heistOn = false;
   }
 
+  // In a club with him: a step behind him, dancing when he dances (or on
+  // the floor), facing him; a word at the door and when he starts.
+  thinkClub(p, dt) {
+    const g = this.game, pl = g.player, B = this.indoor.B, I = g.interiors;
+    p.h.gun.visible = false;
+    const lx = pl.x - B.ox, lz = pl.z - B.oz;
+    const onFloor = I.current && I.current.def.club && g.nightlife.onFloor(lx, lz);
+    const dancing = pl.busy && pl.busyAnim === 'dance';
+    // Where to stand: facing him a metre off on the floor, else at his shoulder.
+    const side = 1;
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let tx = onFloor ? pl.x + fx * 1.1 : pl.x + fz * 0.8 * side - fx * 0.5, tz = onFloor ? pl.z + fz * 1.1 : pl.z - fx * 0.8 * side - fz * 0.5;
+    if (g.grid.blocked(tx, tz)) { tx = pl.x - fx * 0.9; tz = pl.z - fz * 0.9; }
+    const d = dist(p.x, p.z, tx, tz);
+    if (d > (onFloor ? 0.7 : 0.35) && !(dancing && d < 0.9)) {
+      const a = Math.atan2(tx - p.x, tz - p.z);
+      p.heading = dampAngle(p.heading, p.steerFree(a, true, 1), 10, dt);
+      p.speed = d > 3 ? 3 : 1.3;
+      p.anim = 'walk';
+      if (!p.move(dt, true)) p.heading += 1.2;
+      return;
+    }
+    p.speed = 0;
+    p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt);
+    if (onFloor || dancing) {
+      p.anim = 'dance';
+      p.h.danceStyle = dancing && g.nightlife.hype > 8 ? 1 : 2;
+      p.h.danceBeat = g.nightlife.beat + 0.03;
+      if (dancing && !this.danceSaid) { this.danceSaid = true; this.say('joDance', true, 30); }
+    } else {
+      p.anim = 'idle';
+      this.danceSaid = false;
+      if (this.roomT > 1.5 && !this.clubSaid) { this.clubSaid = true; this.say('joClub', false, 120); }
+    }
+  }
+
   // She holds the room: standing, gun out, the job on.
   holdsRoom() {
     const g = this.game, p = this.p;
@@ -994,6 +1031,8 @@ export class Partner {
       this.heistOn = true;
       this.say('joFloor', true, 3);
     }
+    // (a night club: with him on the floor or at the bar, until a gun is out)
+    if (this.indoor.def.club && !this.heistOn) { this.thinkClub(p, dt); return; }
     // (back to her post by the door)
     const dPost = dist(p.x, p.z, this.post.x, this.post.z);
     if (dPost > 0.3) {

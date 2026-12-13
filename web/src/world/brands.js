@@ -237,6 +237,18 @@ export const BRANDS = {
     },
     window: { frame: '#212121', glow: '#e6f4ff', accent: '#ffc400' },
   },
+  // The real night clubs (nightlife.js): their own names on their fronts.
+  club: {
+    name: 'Boîte de nuit', short: 'Boîte', color: '#d500f9', icon: '♪', iconColor: '#fff', noLabel: true,
+    signBg: '#0b0b0d', signFg: '#ff4fd8', signFont: 'bold 52px Impact, Helvetica, sans-serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#0b0b0d'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ff4fd8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 52px Impact, Helvetica, sans-serif';
+      ctx.fillText('CLUB', w / 2, h / 2);
+    },
+    window: { frame: '#111111', glow: '#ff4fd8', accent: '#00e5ff' },
+  },
   // The places of the story (see lieuxDefs.js).
   planque: {
     name: 'Planque', short: 'Planque', color: '#2e7d32', icon: '⌂', iconColor: '#fff', noLabel: true,

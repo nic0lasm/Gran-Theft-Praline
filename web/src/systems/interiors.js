@@ -19,6 +19,7 @@ import { LIEUX } from './lieuxDefs.js';
 import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
 import { FNAC } from './fnacDefs.js';
 import { VOISINS } from './voisinsDefs.js';
+import { CLUB } from './clubDefs.js';
 import { makeSignTexture } from '../world/textures.js';
 import { buildRealShops, sliceWallAt } from '../world/realShops.js';
 import { BRAND_GOODS } from '../world/shopfronts.js';
@@ -592,6 +593,13 @@ export class InteriorSystem {
       return { def, B, index: nOwn + k };
     });
     this.placeGenericDoors(rooms);
+    // The real night clubs (nightlife.js): one room for them all, a door on
+    // each one's real front.
+    const club = new RoomBuilder(this, CLUB, nOwn + rooms.length);
+    CLUB.build(club, this);
+    club.dress();
+    game.scene.add(club.group);
+    this.placeClubs({ def: CLUB, B: club, index: nOwn + rooms.length });
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
     // The doors are placed: let the city's triangles cut for the rays go
     // (built again if a ray is ever wanted later).
@@ -733,6 +741,31 @@ export class InteriorSystem {
       taken.push(door);
       this.shops.push({ def: room.def, B: room.B, door, index: room.index });
     }
+  }
+
+  // A door on the front of each real night club of the city (OSM, the
+  // fronts of realShops.js), on to the club room; its hours, its bouncer and
+  // its queue are nightlife.js's.
+  placeClubs(room) {
+    const g = this.game.grid, world = this.game.world, list = [];
+    const ringMat = {};
+    for (const f of world.realFronts || []) {
+      if (f.kind !== 'nightclub') continue;
+      const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
+      const wx = f.x + tx * e, wz = f.z + tz * e;
+      const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true, club: true };
+      // Out on the street (leave() sets him down 1.4 m out), clear of the
+      // other doors.
+      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
+      door.ring = this.genericRing(room, ringMat, door);
+      if (world.furniture) world.furniture.clearAround(door.x + f.nx * 1.2, door.z + f.nz * 1.2, 2.2);
+      const shop = { def: room.def, B: room.B, door, index: room.index, club: { name: f.name, hours: f.hours || null, wx, wz, tx, tz, nx: f.nx, nz: f.nz, open: false } };
+      this.shops.push(shop);
+      list.push(shop);
+    }
+    world.clubs = list;
+    if (this.game.nightlife) this.game.nightlife.setup(list);
   }
 
   // The marker ring on the pavement before a generic door (hidden until near).
@@ -1232,6 +1265,8 @@ export class InteriorSystem {
   enter(shop) {
     const g = this.game, pl = g.player;
     if (this.current || this.fading) return;
+    // (a club: the bouncer at the door has his say, nightlife.js)
+    if (shop.club && !g.nightlife.admit(shop)) return;
     this.fading = true;
     g.audio.door();
     g.hud.fade(0.9, () => {
@@ -1384,7 +1419,7 @@ export class InteriorSystem {
     this.npcs = [];
     const night = g.sky.night;
     for (const d of B.npcs) {
-      if (d.role === 'customer' && rand() < night * 0.5) continue;
+      if (d.role === 'customer' && !d.dance && !shop.def.club && rand() < night * 0.5) continue;
       // A given outfit is a uniform: the avatar chosen is the closest in colour.
       const outfit = d.outfit ? { ...randomOutfit(), ...d.outfit, matchLook: true } : randomOutfit();
       if (d.role === 'guard' && !outfit.cop && !outfit.role) outfit.role = 'guard';
@@ -1393,7 +1428,8 @@ export class InteriorSystem {
       const p = new Ped(g, px, pz, { outfit, persistent: true });
       p.managed = true;
       p.heading = d.heading;
-      p.state = d.role === 'customer' ? (d.sit ? 'sit' : 'browse') : 'post';
+      p.state = d.role === 'customer' ? (d.sit ? 'sit' : d.dance ? 'dance' : 'browse') : 'post';
+      if (d.dance || d.anim === 'dance') { p.h.danceStyle = d.style ?? rand.int(0, 3); p.h.danceOff = rand.range(-0.08, 0.08); }
       p.health = d.role === 'guard' ? 110 : 60;
       g.peds.list.push(p);
       const n = { ped: p, role: d.role, home: { x: B.ox + d.x, z: B.oz + d.z, heading: d.heading }, name: d.name, state: p.state, timer: rand.range(2, 6), till: d.till, anim: d.anim, y: d.y || 0, fixed: !!d.y || ['bench', 'sit', 'lift', 'box', 'work', 'pullup'].includes(d.anim), zone: B.zones.length ? B.zoneAt(pz - B.oz) : null, data: d.data };
@@ -1529,6 +1565,18 @@ export class InteriorSystem {
           const arrived = this.moveNpc(n, n.target.x, n.target.z, 1.2, dt);
           anim = p.speed > 0 ? 'walk' : 'idle';
           if (arrived && rand() < dt * 0.2) n.timer = 0;
+          break;
+        }
+        case 'dance': {
+          // On the dance floor: a step or two round their place, on the
+          // beat; facing the DJ, a friend, or the player dancing close by.
+          const a = this.time * 0.35 + (n.ph ??= rand() * 6.28);
+          this.moveNpc(n, n.home.x + Math.sin(a) * 0.3, n.home.z + Math.cos(a * 0.8) * 0.3, 0.5, dt);
+          p.speed = 0;
+          const f = n.face || n.home;
+          const want = n.face ? Math.atan2(f.x - p.x, f.z - p.z) : n.home.heading;
+          p.heading = dampAngle(p.heading, want + Math.sin(a * 1.7) * 0.35, 2.5, dt);
+          anim = 'dance';
           break;
         }
         case 'sit': {
@@ -1816,14 +1864,14 @@ export class InteriorSystem {
       if (pl.vehicle || pl.dead) return;
       const s = this.nearDoor();
       if (s) {
-        g.hud.help(`E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
+        g.hud.help(s.club ? g.nightlife.doorHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;
       const op = 0.35 + Math.sin(g.time * 3) * 0.15;
       for (const sh of this.shops) {
         sh.door.ring.material.opacity = op;
-        if (sh.door.generic) sh.door.ring.visible = Math.abs(pl.x - sh.door.x) < 12 && Math.abs(pl.z - sh.door.z) < 12;
+        if (sh.door.generic) sh.door.ring.visible = Math.abs(pl.x - sh.door.x) < 12 && Math.abs(pl.z - sh.door.z) < 12 && (!sh.club || sh.club.open);
       }
       return;
     }

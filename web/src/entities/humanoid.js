@@ -1167,6 +1167,48 @@ export class Humanoid {
       this.torso.rotation.x = 0.16 * e; this.head.rotation.x = (this.kissUp ? 0.02 : 0.22) * e; this.head.rotation.z = 0.22 * e;
       if (this.kissUp) { al = ar = -1.55 * e; alz = 0.08 + 0.1 * e; arz = -0.08 - 0.1 * e; el = er = -0.25 - 1.25 * e; } // (arms round the neck)
       else { al = ar = -0.5 * e; alz = 0.08 + 0.22 * e; arz = -0.08 - 0.22 * e; el = er = -0.25 - 0.95 * e; } // (hands at the waist)
+    } else if (state === 'dance') {
+      // Dancing on the beat (danceBeat: the music's beat count, set by the
+      // club; else ~124 bpm of its own). Knees and head on every beat, the
+      // hips swaying over two; the arms by style: 0 elbows pumping, 1 hands
+      // up, 2 side steps, 3 twist and point, 4 the DJ (hands on the decks,
+      // one to the headphones now and then).
+      const b = this.danceBeat != null ? this.danceBeat : (this.animClock || 0) * 2.07 + (this.dancePh || 0);
+      const beat = Math.abs(Math.sin(Math.PI * b)), sw = Math.sin(Math.PI * b * 0.5), up = Math.max(0, Math.sin(Math.PI * b));
+      const st = this.danceStyle || 0;
+      this.hips.position.y = 0.95 - 0.055 * beat;
+      this.legL.rotation.x = this.legR.rotation.x = -0.06 - 0.1 * beat;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = 0.1 + 0.2 * beat;
+      this.hips.rotation.z = 0.07 * sw; this.torso.rotation.z = -0.06 * sw;
+      this.hips.rotation.y = 0.12 * sw; this.torso.rotation.y = -0.08 * sw;
+      this.head.rotation.x = 0.04 + 0.13 * beat; this.head.rotation.y = 0;
+      if (st === 1) {
+        // Hands in the air, swaying with the hips.
+        al = ar = Math.PI * 0.86 - 0.12 * beat; alz = 0.28 + 0.12 * sw; arz = -0.28 + 0.12 * sw; el = er = -0.35 - 0.25 * beat;
+        this.head.rotation.x = -0.12 + 0.1 * beat;
+      } else if (st === 2) {
+        // Side steps: a foot out every other beat, the arms loose with it.
+        this.legL.rotation.z = -0.16 * Math.max(0, sw); this.legR.rotation.z = 0.16 * Math.max(0, -sw);
+        al = -0.35 - 0.25 * up; ar = -0.35 - 0.25 * (1 - up); alz = 0.18; arz = -0.18; el = er = -1.25;
+      } else if (st === 3) {
+        // A twist from the waist, a finger up on the strong beats.
+        this.torso.rotation.y = 0.32 * sw;
+        al = -0.6 + 0.2 * sw; alz = 0.2; el = -1.4;
+        const pt = Math.max(0, Math.sin(Math.PI * b * 0.25));
+        ar = -0.6 - 2.1 * pt * pt; arz = -0.15; er = -1.3 + 1.0 * pt * pt;
+      } else if (st === 4) {
+        // At the decks: both hands on them, nodding; one to the headphones
+        // every few bars.
+        this.torso.rotation.x = 0.18; this.head.rotation.x = 0.2 + 0.18 * beat;
+        this.hips.rotation.z *= 0.4; this.torso.rotation.y *= 0.4;
+        const cue = Math.sin(Math.PI * b / 16) > 0.55;
+        al = -0.75 - 0.08 * beat; alz = 0.16; el = -0.75;
+        if (cue) { ar = -2.55; arz = -0.55; er = -2.35; this.head.rotation.z = 0.18; }
+        else { ar = -0.75 + 0.12 * Math.sin(Math.PI * b * 2); arz = -0.16; er = -0.7; }
+      } else {
+        // Elbows bent, pumping in turn on the beat.
+        al = -0.55 - 0.55 * up; ar = -0.55 - 0.55 * (1 - up); alz = 0.22; arz = -0.22; el = er = -1.55;
+      }
     } else if (state === 'kneel') {
       // On one knee by someone lying there, hands on the chest, pressing.
       const pump = Math.max(0, Math.sin(performance.now() * 0.011)) * 0.14;
