@@ -41,6 +41,7 @@ import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
+import { Deals } from './systems/deals.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -235,6 +236,7 @@ export class Game {
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.loot = new Loot(this);
+    this.deals = new Deals(this); // street deals of the stolen pralines
     this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -566,6 +568,7 @@ export class Game {
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.loot.reset();
+        this.deals.reset();
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -925,6 +928,7 @@ export class Game {
     this.taxi.update(dt);
     this.rescue.update(dt);
     this.pizza.update(dt);
+    this.deals.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);

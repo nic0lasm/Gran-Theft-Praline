@@ -182,7 +182,7 @@ export class Loot {
       got.push(...L.things);
     } else {
       // (Jo keeps the trifles, hands over the cash and the pralines)
-      if (L.stock && g.stock) { g.stock.add(L.stock); got.push('une boîte de pralines'); }
+      if (L.stock && g.stock) { g.stock.add(L.stock); got.push(L.stock > 1 ? `${L.stock} boîtes de pralines` : 'une boîte de pralines'); }
     }
     g.stats.looted = (g.stats.looted || 0) + 1;
     if (by === 'player') {

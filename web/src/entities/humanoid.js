@@ -757,6 +757,13 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
+    else if (state === 'give') {
+      // Something handed over at arm's length, chest high (a street deal:
+      // the box one way, the notes the other): the right hand out, a nod
+      // forward, the left hand low by the hip.
+      ar = -1.2; er = -0.42; arz = 0.1; al = -0.12; el = -0.35; alz = 0.08;
+      this.torso.rotation.x = 0.08; this.head.rotation.x = 0.16;
+    }
     else if (state === 'drag' || state === 'dragIdle' || state === 'dragAim') {
       // Hauling a body by the arms, walking backwards: bent over it, knees
       // bent, both hands low in front; the stride runs the other way.
@@ -1544,6 +1551,15 @@ export class Humanoid {
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.cupMesh) this.cupMesh.visible = cupOn && !this.bouleGone;
+    // (a box of pralines in the hand: h.pkg, shown in the 'give' pose)
+    const pkgOn = !!this.pkg && state === 'give';
+    if (pkgOn && !this.pkgMesh) {
+      this.pkgMesh = pkgMesh();
+      this.pkgMesh.position.set(0, -0.31, 0.06);
+      this.elbowR.add(this.pkgMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.pkgMesh) this.pkgMesh.visible = pkgOn;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie' || (state === 'drive' && !!this.drivePhone);
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
@@ -1712,6 +1728,22 @@ function cigMesh() {
   const tip = new THREE.Mesh(BASE.cyl, CIG_TIP);
   tip.scale.set(0.0046, 0.006, 0.0046); tip.position.y = 0.037;
   m.add(tip);
+  return m;
+}
+
+// A box of pralines: cream board, a rose band round it, a gold seal.
+let PKG_GEO = null;
+function pkgMesh() {
+  if (!PKG_GEO) {
+    PKG_GEO = mergeParts([
+      part(BASE.box, 0xe9dfcf, 0, 0, 0, 0.17, 0.11, 0.055),
+      part(BASE.box, 0xc2185b, 0, 0, 0, 0.03, 0.114, 0.059),
+      part(BASE.box, 0xc2185b, 0, 0, 0, 0.174, 0.024, 0.059),
+      part(BASE.box, 0xc9a13b, 0, 0, 0.031, 0.034, 0.028, 0.004),
+    ]);
+  }
+  const m = new THREE.Mesh(PKG_GEO, BODY_MAT);
+  m.castShadow = true;
   return m;
 }
 
