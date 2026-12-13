@@ -1222,6 +1222,23 @@ export class Humanoid {
       this.torso.rotation.x = 0.55 + pump;
       al = ar = -0.7 + pump * 0.5; alz = 0.12; arz = -0.12; el = er = -0.08;
       this.head.rotation.x = 0.25;
+    } else if (state === 'loot') {
+      // Down on one knee by a body, going through its pockets (punchT 0 → 1):
+      // down, the right hand in the jacket then the trousers, the left
+      // braced on the knee, the hand coming up with what it found, up.
+      const k = punchT, a = Math.min(1, k / 0.16), b = Math.max(0, (k - 0.88) / 0.12);
+      const e = a * a * (3 - 2 * a) * (1 - b * b * (3 - 2 * b));
+      const ck = this.animClock || 0, r = Math.sin(ck * 13), r2 = Math.sin(ck * 7.3);
+      this.hips.position.y = 0.95 - 0.45 * e;
+      this.hips.rotation.x = 0.15 * e; this.hips.rotation.y = 0; this.torso.rotation.y = 0.1 * e * r2;
+      this.legL.rotation.x = -1.45 * e; this.kneeL.rotation.x = 0.03 + 1.47 * e;
+      this.legR.rotation.x = -0.05 * e; this.kneeR.rotation.x = 0.03 + 1.52 * e;
+      this.legL.rotation.z = this.legR.rotation.z = 0;
+      this.torso.rotation.x = (0.62 + 0.05 * r2) * e;
+      const low = k > 0.42 ? 1 : 0;
+      if (k > 0.66 && k < 0.88) { ar = -1.15 * e; arz = -0.25; er = -1.75 * e; this.head.rotation.x = 0.1; }
+      else { ar = (-0.85 - 0.3 * low + 0.12 * r) * e; arz = -0.12 + 0.08 * low; er = (-0.45 + 0.2 * low + 0.22 * r) * e - 0.08; this.head.rotation.x = 0.42 * e; }
+      al = -0.6 * e; alz = 0.2; el = -1.2 * e - 0.1;
     } else if (state === 'tuck') {
       // Balled up for a roll: knees to the chest, head down, arms in.
       this.hips.position.y = 0.5; this.hips.rotation.y = 0; this.torso.rotation.y = 0;

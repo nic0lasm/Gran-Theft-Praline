@@ -247,7 +247,10 @@ export class Ped {
       // a street fighter, some cash)
       const armed = this.cop || this.swat || this.gunSound || this.knife;
       const wpn = this.knife ? 'knife' : this.swat ? 'rifle' : armed ? (WEAPONS[this.gunSound] && !WEAPONS[this.gunSound].melee ? this.gunSound : 'pistol') : null;
-      if (armed || rand() < 0.45) g.pickups.dropCash(this.x, this.z, this.cop || this.swat ? 0 : rand() < 0.7 ? rand.int(10, 80) : 0, armed && rand() < 0.85 ? wpn : null, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
+      // (the cash stays in the pockets: crouch and search the body, loot.js;
+      // where a body cannot be searched, the notes still fall)
+      const pocket = g.loot && g.bodies && g.bodies.ready && !this.inVehicle;
+      if (armed || rand() < 0.45) g.pickups.dropCash(this.x, this.z, this.cop || this.swat ? 0 : rand() < 0.7 ? (pocket ? (rand.int(10, 80), 0) : rand.int(10, 80)) : 0, armed && rand() < 0.85 ? wpn : null, this.y || 0, wpn === 'rifle' ? 30 : wpn === 'shotgun' ? 6 : 12);
     } else if (from === 'ally') {
       // (shot by Jo, his partner: on his account all the same)
       this.game.police.crime(this.cop ? 3 : 2, this.x, this.z, this.cop ? 'copkill' : 'murder');
@@ -609,7 +612,7 @@ export class Ped {
       const on = F && F.coupleHold && F.state === 'follow' && !q.removed && !q.dead && (anim === 'walk' || anim === 'idle');
       this.h.holdHand = on ? (this === F ? (F.side > 0 ? -1 : 1) : (F.side > 0 ? 1 : -1)) : 0;
     }
-    this.h.animate(adt, this.vs, anim, this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    this.h.animate(adt, this.vs, anim, anim === 'loot' ? this.lootU || 0 : this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);

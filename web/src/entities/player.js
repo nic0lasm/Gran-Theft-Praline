@@ -1781,6 +1781,11 @@ export class Player {
     if (this.sit) { this.updateSit(dt); return; }
     if (this.wrest) { this.updateWrest(dt); return; }
     if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
+    if (g.loot.active && g.loot.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
     // Giving yourself up (X held while wanted): hands up, the police come and
     // cuff you instead of shooting. Moving off or X again calls it off.
     const wanted = g.police.wanted > 0 && !g.interior;
@@ -1935,6 +1940,7 @@ export class Player {
     if ((this.bodyScan = (this.bodyScan || 0) - dt) <= 0) {
       this.bodyScan = 0.25;
       this.bodyTo = !g.interior && !this.dead && !aiming && !photo && !this.shield ? this.bodyNear() : null;
+      this.friskTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield ? g.loot.frisky(this) : null;
       this.benchTo = !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && this.speed < 2.5 ? this.benchNear() : null;
       // (someone's back within reach: a pocket to go through)
       // (a traveller's wheeled case within reach: E snatches it)
@@ -1950,6 +1956,15 @@ export class Player {
     const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
+    const frisk = this.friskTo && !this.friskTo.removed && !this.friskTo.dead && !this.friskTo.searched && this.friskTo.downed && this.friskTo.downed.give ? this.friskTo : null;
+    // E pressed on a body: let go soon = search it, still held = drag it.
+    if (this.eHold) {
+      const H = this.eHold, hp = H.p;
+      H.t += dt;
+      if (hp.removed || !hp.dead || hp.dragBy || aiming || dist(hp.x, hp.z, this.x, this.z) > 2.6) this.eHold = null;
+      else if (input.key('KeyE') || input.key('pad:KeyE')) { if (H.t > 0.3) { this.eHold = null; this.startDrag(hp); return; } }
+      else { this.eHold = null; if (g.loot.start(hp)) return; }
+    }
     const caseTo = this.caseTo && !this.caseTo.removed && !this.caseTo.dead && this.caseTo.suitcase && !this.caseHeld ? this.caseTo : null;
     const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
@@ -1967,7 +1982,11 @@ export class Player {
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
     } else if (input.hit('KeyE') && body) {
-      this.startDrag(body);
+      // (a tap goes through the pockets, E held drags it away; searched: drag)
+      if (g.loot.searched(body)) { this.startDrag(body); return; }
+      this.eHold = { p: body, t: 0 };
+    } else if (input.hit('KeyE') && frisk) {
+      g.loot.start(frisk);
       return;
     } else if (input.hit('KeyE') && bootTo) {
       this.bootTo = null;
@@ -2009,7 +2028,8 @@ export class Player {
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : ''}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
-    else if (body && !g.hud.helpLocked) g.hud.help('E : traîner le corps');
+    else if (body && !g.hud.helpLocked) g.hud.help(g.loot.searched(body) ? 'E : traîner le corps (déjà fouillé)' : 'E : fouiller le corps · E maintenu : le traîner');
+    else if (frisk && !g.hud.helpLocked) g.hud.help('E : le fouiller');
     else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     else if (this.caseHeld && !g.hud.helpLocked) g.hud.help('E : ouvrir la valise');

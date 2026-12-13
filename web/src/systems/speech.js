@@ -181,6 +181,9 @@ export const LINES = {
   downedMoan: ['Je saigne…', 'Argh… j’ai mal…', 'Tiens bon… tiens bon…', 'Je vais crever ici…', 'Une ambulance, vite…', 'J’sens plus mes jambes…'],
   downedGive: ['C’est bon ! C’est bon, je lâche !', 'Tirez pas ! Tirez pas !', 'Je me rends… pitié…', 'J’ai plus d’arme ! Regardez !'],
   downedDefy: ['Crève !', 'Tu m’auras pas comme ça !', 'Approche, pour voir !', 'Jamais !'],
+  downedLooted: ['Prends… prends tout, laisse-moi…', 'C’est tout ce que j’ai…', 'Me touche pas… aïe…', 'Vas-y, sers-toi, enfoiré…'],
+  lootSeen: ['Il fait les poches d’un mort !', 'Oh mon Dieu… il le dépouille !', 'Mais il le fouille, là ?!', 'Quelqu’un appelle la police ! Il vole un mort !'],
+  lootCopSeen: ['Il fouille le policier !', 'Il dépouille un flic ! Appelez le 17 !', 'Il prend les affaires du policier !'],
   downedDragged: ['Me lâche pas…', 'Sors-moi de là…', 'Doucement… doucement…'],
   copDrag: ['Je te tiens ! Je te sors de là !', 'Couvrez-moi, je le récupère !', 'Bouge pas, j’arrive !', 'Accroche-toi, on y va !'],
   copDragDone: ['C’est bon, t’es à l’abri !', 'Reste là, le SAMU arrive !', 'Appuie sur la plaie, appuie !', 'Tiens bon, ils arrivent !'],
@@ -216,6 +219,10 @@ export const LINES = {
   joChat: ['Tu crois que Lulu nous paie assez ?', 'Les Pralulines, j’en mange une sur dix qu’on vole. Faut bien goûter la marchandise.', 'La Croix-Rousse à pied, plus jamais.', 'Le Baron, je l’ai connu quand il vendait des marrons place Bellecour.', 'Il fait un froid de canard sur les quais.', 'Un jour je m’achète un bouchon. Un vrai. Avec des nappes à carreaux.', 'Tu savais que les traboules, c’était pour les soyeux ? Maintenant c’est pour nous.', 'Si les flics te demandent, je suis ta cousine de Villeurbanne.'],
   joWanted: ['Les bleus ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.', 'Les flics ! Bouge !'],
   joLost: ['On les a semés. Respire.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier maintenant.'],
+  joLoot: ['Attends, je regarde ce qu’il a sur lui.', 'Deux secondes, je le fouille.', 'Il en aura plus besoin, lui.'],
+  joLootGo: ['Je m’occupe de celui-là.', 'Couvre-moi, je fouille.', 'Laisse, je regarde ses poches.'],
+  joLootDone: ['Tiens, c’est pour la caisse.', 'Pas mal. Je te passe ça.', 'Voilà ce qu’il avait. On y va ?'],
+  joLootEmpty: ['Rien. Même pas un ticket de métro.', 'Il était fauché, celui-là.', 'Que dalle.'],
   joDrive: ['Pousse-toi, je prends le volant.', 'Donne. Je conduis, toi tu surveilles.', 'Allez, change de place. Je connais les rues mieux que toi.', 'À moi le volant. Accroche-toi.'],
   joWheel: ['Tiens, il est à toi.', 'Reprends-le, j’ai les bras en compote.', 'Vas-y, conduis. Mais doucement.'],
   joPull: ['Attends, je me range.', 'Ok, ok, je me gare.', 'Deux secondes, je trouve une place.'],
@@ -260,6 +267,10 @@ export const LINES = {
   joChatNico: ['Tu crois que Lulu nous paie assez ?', 'Corbas, plus jamais. Plutôt crever.', 'Le Baron, il va finir par nous trouver.', 'Une Praluline ? Non ? Tant pis.'],
   joWantedNico: ['Les flics ! On se tire !', 'Ça sent les gyrophares.', 'Bravo. On est repérés.'],
   joLostNico: ['On les a semés.', 'C’est bon, plus personne.', 'Ouf. On se fait oublier.'],
+  joLootNico: ['Attends, je regarde ce qu’il a sur lui.', 'Deux secondes, je le fouille.'],
+  joLootGoNico: ['Je m’occupe de celui-là.', 'Couvre-moi, je fouille.'],
+  joLootDoneNico: ['Tiens, pour la caisse.', 'Pas mal. Je te passe ça.'],
+  joLootEmptyNico: ['Rien. Il était fauché.', 'Que dalle.'],
   // Night clubs (nightlife.js): the bouncer, the queue, the floor.
   clubOk: ['C’est bon, entre.', 'Vas-y. Bonne soirée.', 'Le poignet. Voilà, amuse-toi.', 'Entre. Et pas d’embrouille.'],
   clubBack: ['T’as le tampon, rentre.', 'Re. Vas-y.', 'Toi, je te connais. Entre.'],
@@ -341,9 +352,9 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(copHit|downedHit|downedMoan|downedDragged|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
+  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
-  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed)$/, 'oh'],
   [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
