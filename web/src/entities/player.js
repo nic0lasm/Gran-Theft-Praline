@@ -1028,7 +1028,7 @@ export class Player {
       if (!this.wireTold) { this.wireTold = true; g.hud.toast('Contact établi aux fils : une voiture garée ne démarre pas sans ça.'); }
       return false;
     }
-    if (g.input.hit('KeyF') || g.input.hit('Enter')) { this.exitVehicle(); return true; }
+    if (g.input.hit('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) { this.exitVehicle(); return true; }
     // Nothing moves: brakes on, no throttle, the physics still running.
     v.physics(dt, HOLD, g.grid);
     g.audio.engine(false, 0, 0);
@@ -1225,7 +1225,8 @@ export class Player {
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
     if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
     if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
-    if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
+    if (this.vehicle && this.vehicle.plunge) g.plunge.ride(this, dt);
+    else if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
     else if (this.vehicle) this.updateDriving(dt);
     else if (!g.interior && g.river && g.river.updatePlayer(this, dt)) g.audio.engine(false, 0, 0);
     else this.updateOnFoot(dt);
@@ -1245,7 +1246,7 @@ export class Player {
     }
     this.x = v.x; this.z = v.z; this.y = v.y; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) {
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 9) g.hud.toast('Ralentissez avant de sauter à l’eau !');
       else this.exitVehicle();
     }
@@ -1341,7 +1342,7 @@ export class Player {
     }
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) this.exitVehicle();
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
     if (!this.vehicle) { this.driveAim = null; return; }
     // Drive-by: a one-handed gun out of the window while still steering.
     const w = WEAPONS[this.weapon];
@@ -1406,7 +1407,7 @@ export class Player {
     const g = this.game, input = g.input, v = this.vehicle, d = v.driver;
     if (!d || d.dead || d.removed || d.inVehicle !== v) { v.driver = 'player'; this.seatIdx = 0; return; }
     this.x = v.x; this.z = v.z; this.heading = v.heading; this.speed = v.speed;
-    if (input.hit('KeyF') || input.hit('Enter')) {
+    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 3.5 && !(this.askStopT > g.time - 3) && g.partner && g.partner.pullOver(v)) this.askStopT = g.time;
       else {
         this.exitVehicle();
@@ -1734,9 +1735,9 @@ export class Player {
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
     if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
     if (this.shield && !g.hud.helpLocked) g.hud.help('F : relâcher l’otage');
-    if ((input.hit('KeyF') || input.hit('Enter')) && (grab || this.shield)) {
+    if ((input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) && (grab || this.shield)) {
       if (this.shield) this.releaseShield(); else this.takeShield(grab);
-    } else if (input.hit('KeyF') || input.hit('Enter')) {
+    } else if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (cab) g.taxi.ride();
       else if (v && !this.onCar && this.y < 0.3) this.boardVehicle(v);
       else if (dock) this.takeVelov(dock);
@@ -2085,7 +2086,7 @@ export class CameraRig {
       }
       d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
       if (v.isHeli) { d += 3 + Math.min(10, v.alt * 0.08); if (this.lookTimer <= 0 && sp <= 2) this.pitch = lerp(this.pitch, 0.3, dt * 1.5); }
-      height = (v.isBoat ? v.y + 0.6 : 0) + 1.3 + v.def.hgt * 0.5;
+      height = (v.isBoat ? v.y + 0.6 : v.plunge ? v.y : 0) + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
       if (pl.driveAim !== null) {
@@ -2126,7 +2127,7 @@ export class CameraRig {
     dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
     const cam = this.camera;
     // On the river the camera may go down to the water; it stays off the quai walls.
-    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli));
+    const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && ((pl.vehicle.isBoat && !pl.vehicle.isHeli) || pl.vehicle.plunge)));
     cam.position.set(ox + dirX * dd, Math.max(wet ? WATER_Y + 0.45 : 0.35, target.y + sp * dd), oz + dirZ * dd);
     if (wet && cam.position.y < 0.6 && !riverAt(cam.position.x, cam.position.z, 0.35)) {
       // (drawn back towards the player until over the water)

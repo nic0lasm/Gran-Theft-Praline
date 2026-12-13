@@ -58,6 +58,7 @@ const BED_GAIN = {
 // Inside: the room's bed and the music its speakers play (a station of the
 // radio, quiet, through the ceiling speakers), by interior id.
 const ROOMS = [
+  [/^club$/, 'crowd', null], // (its music: nightlife.js)
   [/mcdo/, 'fastfood', 'fourviere'], [/starbucks/, 'terrace', 'jazz'],
   [/bouchon|comptoir/, 'terrace', 'musette'], [/tabac/, 'terrace', null],
   [/monoprix/, 'supermarket', 'fourviere'], [/hm|courir|sephora|orange|fnac/, 'mall', 'gones'],

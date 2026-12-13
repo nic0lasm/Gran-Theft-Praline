@@ -18,6 +18,7 @@
 
 import { Ped } from './peds.js';
 import { LINES } from './speech.js';
+import { DUO_JOB } from './missions.js';
 import { randomOutfit, PLAYER_OUTFIT } from '../entities/humanoid.js';
 import { rageBrain } from './roadRage.js';
 import { Driver } from './traffic.js';
@@ -92,7 +93,10 @@ export class Partner {
     if (this.active && this.st !== 'leaving') {
       return {
         say: rand.pick(['Je suis juste là, derrière toi.', 'Quoi ? Je suis à côté.', 'Tu m’appelles alors que je suis là ? T’es sérieux ?']),
-        rows: [{ label: 'Rentre, Jo', sub: 'Elle rentre chez elle', act: () => this.dismiss() }],
+        rows: [
+          ...(g.missions.active ? [] : [{ label: 'Le coup de Noël chez Pralus', sub: 'Un braquage à deux, elle au volant', act: () => { g.missions.start(-1, DUO_JOB); } }]),
+          { label: 'Rentre, Jo', sub: 'Elle rentre chez elle', act: () => this.dismiss() },
+        ],
       };
     }
     if (g.interior) return { say: 'Je rentre pas là-dedans. Sors dans la rue et rappelle.', rows: [] };
@@ -195,9 +199,10 @@ export class Partner {
   swapBlock() {
     const g = this.game, pl = g.player, p = this.p;
     if (!this.active || this.st !== 'with') return this.as ? null : 'Appelez d’abord Jo (téléphone, T) pour jouer à deux.';
-    if (g.missions.active) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
+    if (g.missions.active && !g.missions.active.def.duo) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
     if (g.interior) return 'Pas à l’intérieur.';
-    if (pl.vehicle || p.inVehicle || pl.boarding) return 'Descendez de voiture d’abord.';
+    if (pl.boarding || pl.alight || pl.hotwire || this.swapping) return 'Pas maintenant.';
+    for (const v of [pl.vehicle, p.inVehicle]) if (v && (v.def.bike || v.isBoat || v.isHeli || v.dead || v.burnTimer > 0)) return 'Pas sur ce véhicule.';
     if (pl.dead || pl.rag || pl.getup || pl.cuffed || pl.swim || pl.busy || pl.shield || pl.climb || pl.onCar) return 'Pas maintenant.';
     if (p.wounded || p.rag || p.fly || p.getup || p.dead) return this.as ? 'Nicolito est à terre.' : 'Jo est à terre.';
     if (dist(p.x, p.z, pl.x, pl.z) > 60) return 'Trop loin l’un de l’autre.';
@@ -225,32 +230,59 @@ export class Partner {
     const g = this.game, pl = g.player, p = this.p;
     const toJo = !this.as;
     if (toJo) this.heroOutfit = pl.outfit || PLAYER_OUTFIT;
-    const mine = { x: pl.x, z: pl.z, h: pl.heading, k: pl.health / 100 };
-    const hers = { x: p.x, z: p.z, h: p.heading, k: p.health / (p.maxHealth || HP) };
-    // (the one walking beside becomes the other: removed, made again)
-    this.p = null;
+    // Where each one is: on foot, at the wheel or beside it.
+    const pv = pl.vehicle, qv = p.inVehicle;
+    const A = { x: pl.x, z: pl.z, h: pl.heading, v: pv, drive: !!pv && pv.driver === 'player' };
+    const B = { x: p.x, z: p.z, h: p.heading, v: qv, drive: !!qv && qv.driver === p };
+    const kA = pl.health / 100, kB = p.health / (p.maxHealth || HP);
+    // (out of the seats without a door: the bodies are only exchanged)
+    if (pv && pv.driver === 'player') pv.driver = null;
+    if (qv && qv.driver === p) qv.driver = null;
+    p.inVehicle = null; this.drv = null; this.p = null;
     p.remove();
+    pl.vehicle = null; pl.seatIdx = 0; pl.driveAim = null; pl.hotwire = null;
     pl.setOutfit(toJo ? this.joOutfit : this.heroOutfit, true);
+    pl.h.driveAim = null;
     this.as = toJo ? 'nico' : null;
-    const at = move ? mine : hers, me = move ? hers : mine;
+    // The player into the other one's place (move), else each stays put;
+    // each character keeps its own health.
+    const me = move ? B : A, at = move ? A : B;
     const q = this.make(at.x, at.z, toJo ? this.heroOutfit : this.joOutfit, toJo ? 'Nicolito' : 'Jo');
-    q.health = Math.max(20, Math.round(hers.k * HP));
+    q.health = Math.max(20, Math.round(kA * HP));
     q.heading = q.vh = at.h;
+    if (at.v) {
+      q.inVehicle = at.v; this.prevSp = at.v.speed;
+      if (at.drive) {
+        at.v.driver = q; this.seatSide = 1;
+        this.drv = this.newDrv(at.v);
+        // (the player on foot now: the car waits for him, engine running)
+        if (me.v !== at.v) this.holdWheel(at.v, this.drv);
+      } else this.seatSide = -1;
+    }
     q.sync();
     pl.x = me.x; pl.z = me.z; pl.heading = me.h; pl.vx = pl.vz = 0; pl.speed = 0;
-    pl.health = Math.max(20, Math.round(mine.k * 100));
-    pl.h.root.position.set(pl.x, 0, pl.z); pl.h.root.rotation.set(0, pl.heading, 0);
-    g.cam.yaw = pl.heading + Math.PI;
+    pl.health = Math.max(20, Math.round(kB * 100));
+    if (me.v) {
+      pl.vehicle = me.v; pl.lastVehicle = me.v; pl.onCar = null;
+      if (me.drive) { me.v.driver = 'player'; me.v.ai = null; pl.seatIdx = 0; } else pl.seatIdx = 1;
+      if (!A.v && g.radio && g.radio.enter) g.radio.enter(me.v);
+    } else {
+      pl.h.root.position.set(pl.x, 0, pl.z); pl.h.root.rotation.set(0, pl.heading, 0);
+      if (A.v && g.radio && g.radio.exit) g.radio.exit();
+    }
+    g.cam.yaw = (me.v ? me.v.heading : pl.heading) + Math.PI;
     this.order = 'follow'; this.hold = null; this.target = null; this.armedT = 0;
-    this.farT = 0; this.helloT = -1;
+    this.farT = 0; this.helloT = -1; this.car = null; this.boardT = 0;
   }
+
 
   // Back to Nicolito at once (a mission starts, a respawn, a new game):
   // each stays where it stands.
   unswapNow() {
     const g = this.game, pl = g.player;
     if (!this.as) return;
-    if (this.active && !this.p.inVehicle && !this.p.wounded) { this.swapBodies(false); return; }
+    const bike = (v) => v && (v.def.bike || v.isBoat || v.isHeli);
+    if (this.active && !this.p.wounded && !bike(this.p.inVehicle) && !bike(pl.vehicle)) { this.swapBodies(false); return; }
     if (this.active) { this.drop(); this.st = 'off'; } // (rather than a Jo in his clothes)
     this.as = null;
     pl.setOutfit(this.heroOutfit, true);
@@ -573,7 +605,7 @@ export class Partner {
   ride(p, v, dt) {
     const g = this.game, pl = g.player;
     // (the player got out, swapped car, or it burns: out she gets)
-    if (pl.vehicle !== v && !pl.vehicle && !v.removed && !v.dead && !(v.burnTimer > 0) && !pl.dead && this.shopNear(v)) { this.takeWheel(v); return; }
+    if (pl.vehicle !== v && !pl.vehicle && !v.removed && !v.dead && !(v.burnTimer > 0) && !pl.dead && (this.shopNear(v) || (this.keepWheel && !v.def.bike))) { this.takeWheel(v); return; }
     if (pl.vehicle !== v || v.removed || v.dead || v.burnTimer > 0 || pl.dead) {
       if (v.burnTimer > 0 || v.dead) this.say('joBurn', true);
       this.getOut(v, false);
@@ -904,6 +936,7 @@ export class Partner {
     }
     if (!post) return;
     this.indoor = shop; this.post = post;
+    this.clubSaid = false; this.danceSaid = false;
     this.heistOn = false; this.covering = null; this.coverT = 0; this.warnWave = -1; this.roomT = 0;
     if (p.getup) p.getup = null;
     p.x = post.x; p.z = post.z; p.y = 0;
@@ -911,7 +944,7 @@ export class Partner {
     p.cover = null; p.crouch = false; p.h.gun.visible = false;
     p.path = null; this.path = null; this.bestD = Infinity; this.stuckT = 0;
     p.sync();
-    if (!this.shopTold) { this.shopTold = true; g.hud.toast(`${this.N} entre avec vous et garde la porte. Braquez la caisse : ${this.E} tient les clients et le vigile.`); }
+    if (!this.shopTold && !shop.def.club) { this.shopTold = true; g.hud.toast(`${this.N} entre avec vous et garde la porte. Braquez la caisse : ${this.E} tient les clients et le vigile.`); }
   }
 
   // Out of the door after him (interiors.leave, once he is on the pavement).
@@ -943,6 +976,42 @@ export class Partner {
     this.heistOn = false;
   }
 
+  // In a club with him: a step behind him, dancing when he dances (or on
+  // the floor), facing him; a word at the door and when he starts.
+  thinkClub(p, dt) {
+    const g = this.game, pl = g.player, B = this.indoor.B, I = g.interiors;
+    p.h.gun.visible = false;
+    const lx = pl.x - B.ox, lz = pl.z - B.oz;
+    const onFloor = I.current && I.current.def.club && g.nightlife.onFloor(lx, lz);
+    const dancing = pl.busy && pl.busyAnim === 'dance';
+    // Where to stand: facing him a metre off on the floor, else at his shoulder.
+    const side = 1;
+    const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
+    let tx = onFloor ? pl.x + fx * 1.1 : pl.x + fz * 0.8 * side - fx * 0.5, tz = onFloor ? pl.z + fz * 1.1 : pl.z - fx * 0.8 * side - fz * 0.5;
+    if (g.grid.blocked(tx, tz)) { tx = pl.x - fx * 0.9; tz = pl.z - fz * 0.9; }
+    const d = dist(p.x, p.z, tx, tz);
+    if (d > (onFloor ? 0.7 : 0.35) && !(dancing && d < 0.9)) {
+      const a = Math.atan2(tx - p.x, tz - p.z);
+      p.heading = dampAngle(p.heading, p.steerFree(a, true, 1), 10, dt);
+      p.speed = d > 3 ? 3 : 1.3;
+      p.anim = 'walk';
+      if (!p.move(dt, true)) p.heading += 1.2;
+      return;
+    }
+    p.speed = 0;
+    p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt);
+    if (onFloor || dancing) {
+      p.anim = 'dance';
+      p.h.danceStyle = dancing && g.nightlife.hype > 8 ? 1 : 2;
+      p.h.danceBeat = g.nightlife.beat + 0.03;
+      if (dancing && !this.danceSaid) { this.danceSaid = true; this.say('joDance', true, 30); }
+    } else {
+      p.anim = 'idle';
+      this.danceSaid = false;
+      if (this.roomT > 1.5 && !this.clubSaid) { this.clubSaid = true; this.say('joClub', false, 120); }
+    }
+  }
+
   // She holds the room: standing, gun out, the job on.
   holdsRoom() {
     const g = this.game, p = this.p;
@@ -962,6 +1031,8 @@ export class Partner {
       this.heistOn = true;
       this.say('joFloor', true, 3);
     }
+    // (a night club: with him on the floor or at the bar, until a gun is out)
+    if (this.indoor.def.club && !this.heistOn) { this.thinkClub(p, dt); return; }
     // (back to her post by the door)
     const dPost = dist(p.x, p.z, this.post.x, this.post.z);
     if (dPost > 0.3) {
@@ -1042,6 +1113,7 @@ export class Partner {
   update(dt) {
     const g = this.game, pl = g.player;
     if (g.input.hit('KeyU') && !g.phone.open && !this.swapping && !g.paused) this.trySwap();
+    if (this.keepWheel && !g.missions.active) this.keepWheel = false;
     if (this.cooldownT > 0) this.cooldownT -= dt;
     if (this.st === 'off') return;
     if (this.st === 'coming') {
@@ -1062,6 +1134,8 @@ export class Partner {
     const p = this.p;
     if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
     if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
+    // (in a car going into the river: plunge.js gets her out)
+    if (p.inVehicle && p.inVehicle.plunge) return;
     // Indoors: with him by the door (thinkInside), or waiting out in the
     // street (at the wheel, or by the door) and there when he comes out.
     if (g.interior) {
@@ -1081,7 +1155,7 @@ export class Partner {
     this.wanted = w;
     if (this.helloT >= 0 && this.st === 'with' && dist(p.x, p.z, pl.x, pl.z) < 6) {
       this.helloT = -1; this.say('joHello', true);
-      if (!this.swapTold) { this.swapTold = true; g.hud.toast('U : jouer Jo (et revenir à Nicolito), comme un duo.'); }
+      if (!this.swapTold) { this.swapTold = true; g.hud.toast('U : jouer Jo (et revenir à Nicolito). Téléphone (T), Jo : elle a un coup à proposer.'); }
     }
     if (this.kill) { if (this.kill.dead) this.say('joKill', false, 6); this.kill = null; }
     if (p.wounded) { this.updateDown(p, dt); return; }
