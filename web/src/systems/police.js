@@ -498,7 +498,7 @@ export class PoliceSystem {
   taserShot(c, pl, d) {
     const g = this.game, fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     const o = new THREE.Vector3(c.x + fx * 0.45, (c.y || 0) + 1.35, c.z + fz * 0.45);
-    const dir = new THREE.Vector3(pl.x - o.x, (pl.y || 0) + (pl.crouch ? 0.7 : 1.05) - o.y, pl.z - o.z).normalize();
+    const dir = new THREE.Vector3(pl.x - o.x, (pl.y || 0) + (pl.prone ? 0.25 : pl.crouch ? 0.7 : 1.05) - o.y, pl.z - o.z).normalize();
     const chance = clamp(0.88 - pl.speed * 0.05 - (pl.roll ? 0.6 : 0) - d * 0.02, 0.2, 0.88);
     if (rand() > chance) {
       dir.x += rand.range(-0.14, 0.14); dir.y += rand.range(-0.06, 0.02); dir.z += rand.range(-0.14, 0.14);
@@ -664,7 +664,7 @@ export class PoliceSystem {
     const night = clamp((g.sky.night - 0.35) / 0.5, 0, 1);
     // (a street whose lamps the player shot out is darker still)
     const dark = g.lampShots ? g.lampShots.dark : 0;
-    let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1);
+    let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1) * (pl.prone ? 0.65 : 1);
     if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
     if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
     return d < r;

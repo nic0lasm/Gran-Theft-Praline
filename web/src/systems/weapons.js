@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CALM } from './peds.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
-import { rand, dist } from '../util.js';
+import { rand, dist, clamp } from '../util.js';
 
 // Muzzle climb per shot (radians of view).
 const QUIET_R = 14, QUIET_RUN = 5, QUIET_SEE = 10, QUIET_COP = 14;
@@ -126,6 +126,7 @@ export class WeaponSystem {
 
   // Ray vs a standing person (vertical capsule ~ cylinder r 0.38, h 1.9; lying: low box).
   rayPerson(o, d, p, maxD) {
+    if (p.prone) return this.rayProne(o, d, p, maxD);
     const ox = o.x - p.x, oz = o.z - p.z;
     const a = d.x * d.x + d.z * d.z;
     const b = 2 * (ox * d.x + oz * d.z);
@@ -139,6 +140,30 @@ export class WeaponSystem {
       const y = o.y + d.y * t;
       if (p.swim) { if (y >= p.y - 0.1 && y <= p.y + 1.3) return t; continue; }
       if (y >= 0 && y <= (p.dead ? 0.4 : p.crouch ? 1.15 : 1.95)) return t;
+    }
+    return -1;
+  }
+
+  // The player down on the belly: a body 1.9 m long, 0.45 m high, laid
+  // along his heading (entities/player.js updateProne). The ray's pass
+  // through a 1 m circle round him, sampled against that slab.
+  rayProne(o, d, p, maxD) {
+    const ox = o.x - p.x, oz = o.z - p.z;
+    const a = d.x * d.x + d.z * d.z;
+    if (a < 1e-9) return -1;
+    const b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - 1.0;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return -1;
+    const sq = Math.sqrt(disc), t0 = Math.max(0, (-b - sq) / (2 * a)), t1 = Math.min(maxD, (-b + sq) / (2 * a));
+    if (t1 < t0) return -1;
+    const hx = Math.sin(p.heading), hz = Math.cos(p.heading), y0 = p.y || 0;
+    for (let i = 0; i <= 8; i++) {
+      const t = t0 + ((t1 - t0) * i) / 8;
+      const y = o.y + d.y * t - y0;
+      if (y < 0 || y > 0.45) continue;
+      const rx = o.x + d.x * t - p.x, rz = o.z + d.z * t - p.z;
+      const along = rx * hx + rz * hz, across = Math.abs(rx * hz - rz * hx);
+      if (along > -0.95 && along < 0.85 && across < 0.3) return t;
     }
     return -1;
   }
@@ -723,7 +748,7 @@ export class WeaponSystem {
   // by, a jolt of the view and a dark edge (hud: pl.suppress).
   whizPlayer(o, e) {
     const g = this.game, pl = g.player;
-    const py = (pl.y || 0) + (pl.crouch ? 0.9 : 1.45);
+    const py = (pl.y || 0) + (pl.prone ? 0.3 : pl.crouch ? 0.9 : 1.45);
     const dx = e.x - o.x, dy = e.y - o.y, dz = e.z - o.z, L2 = dx * dx + dy * dy + dz * dz || 1;
     const t = ((pl.x - o.x) * dx + (py - o.y) * dy + (pl.z - o.z) * dz) / L2;
     if (t <= 0.02 || t >= 1.05) return;
@@ -747,13 +772,15 @@ export class WeaponSystem {
     const o = new THREE.Vector3(shooter.x, sy, shooter.z);
     const tx = target.x, tz = target.z;
     const base = target.vehicle ? (target.vehicle.y || 0) : (target.y || 0);
-    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : target.crouch ? 0.75 : 1.2);
+    const ty = base + (target.vehicle ? 1.0 : target.swim ? 0.25 : target.prone ? 0.22 : target.crouch ? 0.75 : 1.2);
     const dir = new THREE.Vector3(tx - o.x, ty - o.y, tz - o.z);
     const d = dir.length();
     dir.normalize();
     // Under fire (bullets cracking past, whizPeds): the head stays down and
     // the shots go wide.
-    const hitChance = Math.max(0.05, acc) * (shooter.suppT > 0 ? 0.35 : 1);
+    // (a man flat on the ground is a small target past a few metres)
+    const flat = target.prone && !target.vehicle ? clamp(1 - (d - 4) / 25, 0.35, 1) : 1;
+    const hitChance = Math.max(0.05, acc) * (shooter.suppT > 0 ? 0.35 : 1) * flat;
     const miss = rand() > hitChance;
     if (miss) {
       const wide = shooter.suppT > 0 ? 2 : 1;
