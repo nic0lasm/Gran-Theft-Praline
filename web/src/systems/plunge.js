@@ -52,6 +52,8 @@ export class Plunge {
     const grid = g.grid;
     for (let i = 0; i < g.vehicles.length; i++) {
       const v = g.vehicles[i];
+      // (most stand or crawl: the cheap test first, |vx| + |vz| ≥ the speed)
+      if (Math.abs(v.vx) + Math.abs(v.vz) < MIN_SPEED) continue;
       if (v.plunge || v.isBoat || v.isHeli || v.removed || v.def.bike || v.def.bus || v.towBy || v.towMove || v.parkMove || v.dead) continue;
       const sp = v.speed;
       if (sp < MIN_SPEED) continue;
