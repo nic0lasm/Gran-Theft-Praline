@@ -42,6 +42,7 @@ import { FUEL_MAT, STREAM_MAT } from '../systems/fuel.js';
 import { wireMesh } from '../systems/taser.js';
 import { PRAM_MAT, pramGeo } from '../systems/prams.js';
 import { CASE_MAT, caseGeo } from '../systems/suitcases.js';
+import { tramWarmMeshes } from '../systems/tram.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -209,6 +210,8 @@ export class Warmup {
     try { const m = new THREE.Mesh(caseGeo(0), CASE_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
     // (and a pram)
     try { const m = new THREE.Mesh(pramGeo(0, 0), PRAM_MAT); m.castShadow = m.receiveShadow = true; holder.add(m); } catch (e) { /* when it comes */ }
+    // (and a tram: body, glass, lights, door leaves, its destination)
+    try { for (const o of tramWarmMeshes()) holder.add(o); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
     // (the taser's wires)

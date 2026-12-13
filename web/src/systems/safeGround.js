@@ -140,6 +140,13 @@ export class SafeGround {
       add(`traboule ${i} b`, t.b.x + t.b.nx * 1.2, t.b.z + t.b.nz * 1.2, false);
     });
     for (const st of g.world.metroStations || []) st.entrances.forEach((e, i) => add(`métro ${st.name} ${i}`, e.x + (e.nx || 0) * 1.5, e.z + (e.nz || 0) * 1.5, false));
+    // The tram's platforms (where he gets off) and ticket machines.
+    for (const pl of (g.world.tramPlan && g.world.tramPlan.platforms) || []) {
+      const tr = pl.tr, i = pl.st.s, h = tr.H[i], o = 2.5 * pl.side;
+      const x = tr.X[i] + Math.cos(h) * o, z = tr.Z[i] - Math.sin(h) * o;
+      if (g.grid.inside(g.grid.ix(x), g.grid.iz(z))) add(`tram ${pl.st.name} quai ${tr.dir}`, x, z, false);
+    }
+    for (const m of g.world.tramMachines || []) if (g.grid.inside(g.grid.ix(m.x), g.grid.iz(m.z))) add(`tram distributeur ${m.name}`, m.x, m.z, false);
     const wheel = g.world.bellecour && g.world.bellecour.wheel;
     if (wheel && wheel.booth) add('grande roue', wheel.booth.x, wheel.booth.z + 1);
     // The river: pontoon and ladder tops (out of a boat, out of the water).

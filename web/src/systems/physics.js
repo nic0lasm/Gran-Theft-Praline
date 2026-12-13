@@ -224,7 +224,9 @@ export class BodyWorld {
     const near = [];
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
-    for (const v of g.vehicles) {
+    // (and the trams' modules: systems/tram.js)
+    const list = g.tram && g.tram.mods.length ? g.vehicles.concat(g.tram.mods) : g.vehicles;
+    for (const v of list) {
       if (v.isBoat || v.removed || v.dyn || v.towBy) continue;
       let close = false;
       for (let i = 0; i < near.length; i += 2) {
@@ -246,7 +248,7 @@ export class BodyWorld {
       }
       c.ttl = 90;
     }
-    for (const v of this.cars.keys()) if (v.removed || v.dyn || !g.vehicles.includes(v)) this.dropCar(v);
+    for (const v of this.cars.keys()) if (v.removed || v.dyn || (!v.def.tram && !g.vehicles.includes(v))) this.dropCar(v);
   }
 
   // A car: the body up to the waistline, the cabin above, rounded off by

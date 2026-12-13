@@ -270,7 +270,7 @@ export class Ped {
   dodgeCars(dt) {
     const g = this.game;
     let threat = null, tti = 0, lat = 0, ux = 0, uz = 0;
-    for (const v of g.peds.fast) {
+    for (const v of g.peds.fastPeople || g.peds.fast) {
       const dx = this.x - v.x, dz = this.z - v.z;
       if (dx > 45 || dx < -45 || dz > 45 || dz < -45) continue;
       const sp = v.speed;
@@ -474,7 +474,7 @@ export class Ped {
     if ((this.dead || this.fly) && (this.bench || this.partner || this.atm || this.aidOf)) this.releaseActivity();
     // Cars hitting pedestrians: the body is thrown, tumbles, bounces, slides.
     if (!this.fly && !(this.rag && this.rag.physical)) {
-      for (const v of g.peds.fast || g.vehicles) {
+      for (const v of g.peds.fastPeople || g.peds.fast || g.vehicles) {
         // (nowhere near: no square root, no sine, for the forty cars on the move)
         const r = v.halfL + 1;
         if (v.x - this.x > r || this.x - v.x > r || v.z - this.z > r || this.z - v.z > r) continue;
@@ -510,7 +510,7 @@ export class Ped {
         break;
       }
     }
-    if (!this.fly && !this.rag && !this.dead && !this.hostage && !this.persistent && g.peds.fast && g.peds.fast.length) this.dodgeCars(dt);
+    if (!this.fly && !this.rag && !this.dead && !this.hostage && !this.persistent && (g.peds.fastPeople || g.peds.fast) && (g.peds.fastPeople || g.peds.fast).length) this.dodgeCars(dt);
     if (this.fly || this.rag) { this.updateRag(dt); return; }
     if (this.getup) { this.updateGetUp(dt); return; }
     if (this.dead) {
@@ -2587,6 +2587,11 @@ export class PedSystem {
     fast.length = 0;
     // (asleep cars stand still: only the awake ones, as of last frame)
     for (const v of g.awake || g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25 && !v.removed) fast.push(v);
+    // (and for the people themselves, a tram on the move: knocked down by
+    // it, diving out of its way; the other users of the list want cars)
+    let fp = fast;
+    if (g.tram && g.tram.mods.length) { fp = this.fastP || (this.fastP = []); fp.length = 0; for (const v of fast) fp.push(v); g.tram.fastList(fp); }
+    this.fastPeople = fp;
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }

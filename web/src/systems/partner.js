@@ -118,6 +118,7 @@ export class Partner {
   dismiss() {
     const p = this.p;
     if (!this.active) return;
+    if (p.inTram && this.game.tram) this.game.tram.dropRider(p);
     if (p.inVehicle) this.getOut(p.inVehicle, true);
     this.st = 'leaving'; this.leaveT = 0;
     this.say('joBye', true);
@@ -127,6 +128,7 @@ export class Partner {
   drop() {
     const p = this.p;
     if (!p) return;
+    if (p.inTram) { p.inTram = false; p.h.root.removeFromParent(); }
     if (p.inVehicle) { if (p.inVehicle.driver === p) p.inVehicle.driver = null; p.inVehicle = null; }
     this.drv = null;
     if (!p.dead) p.remove();
@@ -202,6 +204,7 @@ export class Partner {
     if (g.missions.active && !g.missions.active.def.duo) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
     if (g.interior) return 'Pas à l’intérieur.';
     if (pl.boarding || pl.alight || pl.hotwire || this.swapping) return 'Pas maintenant.';
+    if (pl.tramRide || p.inTram) return 'Pas dans le tram.';
     for (const v of [pl.vehicle, p.inVehicle]) if (v && (v.def.bike || v.isBoat || v.isHeli || v.dead || v.burnTimer > 0)) return 'Pas sur ce véhicule.';
     if (pl.dead || pl.rag || pl.getup || pl.cuffed || pl.swim || pl.busy || pl.shield || pl.climb || pl.onCar) return 'Pas maintenant.';
     if (p.wounded || p.rag || p.fly || p.getup || p.dead) return this.as ? 'Nicolito est à terre.' : 'Jo est à terre.';
@@ -326,6 +329,7 @@ export class Partner {
     if (this.st === 'off') return false;
     p.health = 1;
     if (p.wounded) return true;
+    if (p.inTram && g.tram) g.tram.dropRider(p);
     if (p.inVehicle) { const v = p.inVehicle; this.getOut(v, true); }
     p.wounded = true; p.bleedT = 1e9; p.moanT = rand.range(0.8, 2);
     p.h.gun.visible = false; p.anim = 'idle';
@@ -1134,6 +1138,7 @@ export class Partner {
     const p = this.p;
     if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
     if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
+    if (p.inTram) return; // (riding the tram with him: systems/tram.js carries her)
     // Indoors: with him by the door (thinkInside), or waiting out in the
     // street (at the wheel, or by the door) and there when he comes out.
     if (g.interior) {

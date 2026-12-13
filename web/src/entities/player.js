@@ -1215,6 +1215,8 @@ export class Player {
       this.h.animate(dt, 0, 'dead');
       return;
     }
+    // On the tram (systems/tram.js): carried, F off at a station.
+    if (this.tramRide && g.tram && g.tram.updateRider(this, dt)) return;
     if (!this.vehicle && this.h.root.parent !== g.scene) {
       // Back on foot without going through the door (respawn, teleport).
       g.scene.add(this.h.root);

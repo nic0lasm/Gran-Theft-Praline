@@ -17,6 +17,7 @@ import { Beggars } from './systems/beggars.js';
 import { Chestnuts } from './systems/chestnuts.js';
 import { Market } from './systems/market.js';
 import { Nightlife } from './systems/nightlife.js';
+import { Tram } from './systems/tram.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
@@ -206,6 +207,7 @@ export class Game {
     this.chestnuts = new Chestnuts(this);
     this.market = new Market(this);
     this.nightlife = new Nightlife(this);
+    this.tram = new Tram(this); // the T1 on the left bank
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
@@ -320,6 +322,7 @@ export class Game {
 
   newGame(load) {
     this.gfx.batcher.enabled = true;
+    if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
@@ -527,6 +530,7 @@ export class Game {
         this.chestnuts.reset();
         this.market.reset();
         this.nightlife.reset();
+        this.tram.reset();
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
@@ -895,6 +899,7 @@ export class Game {
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); }
     this.partner.update(dt);
     this.nightlife.update(dt);
+    this.tram.update(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

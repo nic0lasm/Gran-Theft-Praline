@@ -53,6 +53,7 @@ import { buildSliceMonuments } from './sliceMonuments.js';
 import { bendFlatMeshes } from './relief.js';
 import { buildSteps } from './steps.js';
 import { setOccluders } from '../render/occlusion.js';
+import { planTram, buildTramLine } from './tramLine.js';
 
 export const WORLD = ZONE;
 // The Fontaine des Jacobins: the centre of its basin's wall (the Métropole's
@@ -353,6 +354,7 @@ export class World {
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
     await progress.step('rues');
     this.buildMetro();
+    this.tramLine = buildTramLine(this); // the T1 on the left bank
     // Which free cells join the streets (grid.computeReach): the doors, the
     // traboules and the places of the game go only there.
     this.grid.computeReach([this.bellecourCenter, { x: this.bellecourCenter.x + 16, z: this.bellecourCenter.z + 20 }]);
@@ -627,6 +629,8 @@ export class World {
   finishGrid() {
     const g = this.grid;
     this.realSliceGround();
+    // The T1's platforms (pavement) and the poles of its wire (tramLine.js).
+    planTram(this);
     // Close the world's outer border.
     g.fillRect(WORLD.minX, WORLD.minZ, WORLD.maxX, WORLD.minZ + 1, T.BUILD);
     g.fillRect(WORLD.minX, WORLD.maxZ - 1, WORLD.maxX, WORLD.maxZ, T.BUILD);

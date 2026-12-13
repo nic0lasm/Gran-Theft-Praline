@@ -117,7 +117,7 @@ export class Driver {
   // Infinity. A light is for this car when its lamps face it.
   redLightAhead(game, fx, fz) {
     const v = this.v, fur = game.world.furniture;
-    if (!fur || !fur.signalState) return Infinity;
+    if (!fur || !fur.signalState) return game.tram && game.tram.trams.length ? game.tram.stopLine(v, fx, fz) : Infinity;
     let best = Infinity;
     for (const i of signalsNear(fur, v.x, v.z)) {
       const s = fur.items.signal[i];
@@ -132,6 +132,8 @@ export class Driver {
       if (st === 1 && along - v.halfL < 4 + v.speed * 0.6) continue;
       if (along < best) best = along;
     }
+    // A tram about to cross (systems/tram.js): wait before the rails.
+    if (game.tram && game.tram.trams.length) best = Math.min(best, game.tram.stopLine(v, fx, fz));
     return best;
   }
 
@@ -335,6 +337,7 @@ export class Driver {
         const narrow = v.def.bike && !v.def.cycle;
         for (const o of game.vehicles) if (o !== v && o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1) aheadCheck(o.x, o.z, narrow ? o.halfW + (this.passFilter ? 0.5 : 0.75) : o.def.bus || v.def.bus ? 2.3 : 1.9, o, o.halfL - 2.3 + v.halfL - 2.3);
         for (const p of game.peds.list) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !p.dead && !p.inVehicle) aheadCheck(p.x, p.z, 1.4, p, 0);
+        if (game.tram && game.tram.mods.length && !game.tram.onRails(v.x, v.z)) for (const m of game.tram.mods) if (m.x > x0 - 10 && m.x < x1 + 10 && m.z > z0 - 10 && m.z < z1 + 10) aheadCheck(m.x, m.z, m.halfW + v.halfW + 0.2, m, m.halfL - 2.3 + v.halfL - 2.3);
         if (!game.player.vehicle && game.player.onCar !== v) aheadCheck(game.player.x, game.player.z, 1.4, game.player, 0);
         let blockD = A.d, blocker = A.o;
         A.v = A.o = A.skip = null;
