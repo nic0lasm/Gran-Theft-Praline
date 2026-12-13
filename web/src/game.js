@@ -17,6 +17,7 @@ import { Beggars } from './systems/beggars.js';
 import { Chestnuts } from './systems/chestnuts.js';
 import { Market } from './systems/market.js';
 import { Nightlife } from './systems/nightlife.js';
+import { Tram } from './systems/tram.js';
 import { Wardens } from './systems/wardens.js';
 import { Breath } from './systems/breath.js';
 import { Waiters } from './systems/waiters.js';
@@ -32,12 +33,14 @@ import { Prams } from './systems/prams.js';
 import { Suitcases } from './systems/suitcases.js';
 import { Viral } from './systems/viral.js';
 import { Plunge } from './systems/plunge.js';
+import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { MyCar } from './systems/myCar.js';
 import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
+import { Loot } from './systems/loot.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
 import { Protest } from './systems/protest.js';
@@ -207,6 +210,7 @@ export class Game {
     this.chestnuts = new Chestnuts(this);
     this.market = new Market(this);
     this.nightlife = new Nightlife(this);
+    this.tram = new Tram(this); // the T1 on the left bank
     this.wardens = new Wardens(this);
     this.breath = new Breath(this);
     this.waiters = new Waiters(this);
@@ -222,12 +226,14 @@ export class Game {
     this.suitcases = new Suitcases(this);
     this.viral = new Viral(this);
     this.plunge = new Plunge(this);
+    this.downed = new Downed(this);
     this.taser = new Taser(this);
     this.helis = new Helis(this);
     this.myCar = new MyCar(this);
     this.partner = new Partner(this);
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
+    this.loot = new Loot(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
     this.protest = new Protest(this);
@@ -322,6 +328,7 @@ export class Game {
 
   newGame(load) {
     this.gfx.batcher.enabled = true;
+    if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     // (no frame drawn yet, tests: the meshes built once in cells now, their
@@ -530,6 +537,7 @@ export class Game {
         this.chestnuts.reset();
         this.market.reset();
         this.nightlife.reset();
+        this.tram.reset();
         this.wardens.reset();
         this.waiters.reset();
         this.parking.reset();
@@ -549,6 +557,7 @@ export class Game {
         this.interiors.lateCall = null;
         this.bootBodies.reset();
         this.pickpocket.reset();
+        this.loot.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
         this.protest.reset();
@@ -902,6 +911,7 @@ export class Game {
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); }
     this.partner.update(dt);
     this.nightlife.update(dt);
+    this.tram.update(dt);
     if (!this.interior) this.debris.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);

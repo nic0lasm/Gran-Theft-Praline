@@ -63,6 +63,8 @@ function guardBrain(p, dt) {
   }
 }
 
+guardBrain.armed = (p) => !!p.fightOn;
+
 export class CashTransit {
   constructor(game) {
     this.game = game;

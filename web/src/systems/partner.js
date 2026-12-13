@@ -118,6 +118,7 @@ export class Partner {
   dismiss() {
     const p = this.p;
     if (!this.active) return;
+    if (p.inTram && this.game.tram) this.game.tram.dropRider(p);
     if (p.inVehicle) this.getOut(p.inVehicle, true);
     this.st = 'leaving'; this.leaveT = 0;
     this.say('joBye', true);
@@ -127,6 +128,7 @@ export class Partner {
   drop() {
     const p = this.p;
     if (!p) return;
+    if (p.inTram) { p.inTram = false; p.h.root.removeFromParent(); }
     if (p.inVehicle) { if (p.inVehicle.driver === p) p.inVehicle.driver = null; p.inVehicle = null; }
     this.drv = null;
     if (!p.dead) p.remove();
@@ -202,6 +204,7 @@ export class Partner {
     if (g.missions.active && !g.missions.active.def.duo) return 'Pas pendant une mission : Lulu veut voir Nicolito.';
     if (g.interior) return 'Pas à l’intérieur.';
     if (pl.boarding || pl.alight || pl.hotwire || this.swapping) return 'Pas maintenant.';
+    if (pl.tramRide || p.inTram) return 'Pas dans le tram.';
     for (const v of [pl.vehicle, p.inVehicle]) if (v && (v.def.bike || v.isBoat || v.isHeli || v.dead || v.burnTimer > 0)) return 'Pas sur ce véhicule.';
     if (pl.dead || pl.rag || pl.getup || pl.cuffed || pl.swim || pl.busy || pl.shield || pl.climb || pl.onCar) return 'Pas maintenant.';
     if (p.wounded || p.rag || p.fly || p.getup || p.dead) return this.as ? 'Nicolito est à terre.' : 'Jo est à terre.';
@@ -326,6 +329,7 @@ export class Partner {
     if (this.st === 'off') return false;
     p.health = 1;
     if (p.wounded) return true;
+    if (p.inTram && g.tram) g.tram.dropRider(p);
     if (p.inVehicle) { const v = p.inVehicle; this.getOut(v, true); }
     p.wounded = true; p.bleedT = 1e9; p.moanT = rand.range(0.8, 2);
     p.h.gun.visible = false; p.anim = 'idle';
@@ -363,11 +367,11 @@ export class Partner {
       bd = d; best = { o, car, x: x2, z: z2, d };
     };
     if (copsOn) {
-      for (const c of pol.cops) if (!c.dead && !c.removed && !c.inVehicle && !c.wounded) take(c, c.x, c.z, false);
+      for (const c of pol.cops) if (!c.dead && !c.removed && !c.inVehicle && !c.wounded && !(c.downed && !c.downed.gun)) take(c, c.x, c.z, false);
       for (const v of pol.units) if (!v.dead && !v.removed && v.ai) take(v, v.x, v.z, true);
     }
     for (const q of g.peds.list) {
-      if (q === this.p || q.dead || q.removed || q.cop || q.ally || q.wounded) continue;
+      if (q === this.p || q.dead || q.removed || q.cop || q.ally || q.wounded || (q.downed && !q.downed.gun)) continue;
       if (Math.abs(q.x - x) > range || Math.abs(q.z - z) > range) continue;
       // (mission gunmen once alerted, a man storming the player, an armed guard after him)
       const armed = q.brain && q.alerted && q.h.gun.visible;
@@ -458,6 +462,8 @@ export class Partner {
       else { this.bestD = Infinity; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 3, dt); }
       return;
     }
+    // The shooting over: the bodies nearby gone through (loot.js).
+    if (g.loot && !p.wounded && g.loot.joUpdate(this, p, dt, dP)) return;
     // At his shoulder: a step behind and to the side.
     const s = this.slot(), dS = dist(p.x, p.z, s.x, s.z);
     if (dS > 0.7 && (dP > 1.6 || dS > 2.2)) {
@@ -1134,6 +1140,7 @@ export class Partner {
     const p = this.p;
     if (!p || p.removed) { this.st = 'off'; this.p = null; return; }
     if (p.dead) { this.p = null; this.st = 'off'; this.cooldownT = 600; this.downT = 1; return; }
+    if (p.inTram) return; // (riding the tram with him: systems/tram.js carries her)
     // (in a car going into the river: plunge.js gets her out)
     if (p.inVehicle && p.inVehicle.plunge) return;
     // Indoors: with him by the door (thinkInside), or waiting out in the

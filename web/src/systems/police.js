@@ -8,6 +8,7 @@ import { Driver } from './traffic.js';
 import { COP_OUTFIT } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
 import { rand, dist, clamp, wrapAngle, dampAngle, lerp } from '../util.js';
+import { dragUpdate } from './downed.js';
 import { buildHeli } from '../entities/heliModel.js';
 import { WEATHER } from './weather.js';
 import { LETHAL } from './weapons.js';
@@ -175,7 +176,7 @@ export class PoliceSystem {
       this.maskScan = 0.4;
       let best = null, bd = 11;
       for (const c of g.peds.list) {
-        if (!c.cop || c.dead || c.inVehicle || c.rag || c.fly) continue;
+        if (!c.cop || c.dead || c.downed || c.inVehicle || c.rag || c.fly) continue;
         const d = dist(c.x, c.z, pl.x, pl.z);
         if (d < bd && g.grid.lineOfSight(c.x, c.z, pl.x, pl.z)) { bd = d; best = c; }
       }
@@ -306,7 +307,7 @@ export class PoliceSystem {
 
   remount(v) {
     // Cops climb back in and drive on.
-    v.crew = this.cops.filter((c) => c.unit === v && !c.dead && dist(c.x, c.z, v.x, v.z) < 4);
+    v.crew = this.cops.filter((c) => c.unit === v && !c.dead && !c.downed && dist(c.x, c.z, v.x, v.z) < 4);
     for (const c of v.crew) { c.inVehicle = v; this.cops.splice(this.cops.indexOf(c), 1); }
     if (v.crew.length && !v.dead) {
       v.driver = v.crew[0];
@@ -335,6 +336,8 @@ export class PoliceSystem {
       c.move(dt, true);
       return;
     }
+    // Hauling a colleague shot down to cover (systems/downed.js).
+    if (dragUpdate(c, dt)) return;
     // Lobbing tear gas (tearGas.js picks the thrower): an overarm throw.
     if (c.throwT > 0) {
       const t0 = c.throwT;
@@ -498,7 +501,7 @@ export class PoliceSystem {
   taserShot(c, pl, d) {
     const g = this.game, fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     const o = new THREE.Vector3(c.x + fx * 0.45, (c.y || 0) + 1.35, c.z + fz * 0.45);
-    const dir = new THREE.Vector3(pl.x - o.x, (pl.y || 0) + (pl.crouch ? 0.7 : 1.05) - o.y, pl.z - o.z).normalize();
+    const dir = new THREE.Vector3(pl.x - o.x, (pl.y || 0) + (pl.prone ? 0.25 : pl.crouch ? 0.7 : 1.05) - o.y, pl.z - o.z).normalize();
     const chance = clamp(0.88 - pl.speed * 0.05 - (pl.roll ? 0.6 : 0) - d * 0.02, 0.2, 0.88);
     if (rand() > chance) {
       dir.x += rand.range(-0.14, 0.14); dir.y += rand.range(-0.06, 0.02); dir.z += rand.range(-0.14, 0.14);
@@ -664,7 +667,7 @@ export class PoliceSystem {
     const night = clamp((g.sky.night - 0.35) / 0.5, 0, 1);
     // (a street whose lamps the player shot out is darker still)
     const dark = g.lampShots ? g.lampShots.dark : 0;
-    let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1);
+    let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1) * (pl.prone ? 0.65 : 1);
     if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
     if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
     return d < r;
@@ -678,7 +681,7 @@ export class PoliceSystem {
     const on = night > 0.4 && this.wanted > 0 && !g.interior;
     let best = null, bd = 40;
     for (const c of this.cops) {
-      if (c.dead || c.removed || c.inVehicle || !on) continue;
+      if (c.dead || c.removed || c.inVehicle || c.downed || !on) continue;
       let t = map.get(c);
       if (!t) {
         if (!TORCH_GEO) { TORCH_GEO = new THREE.CylinderGeometry(0.04, 4.2, 22, 18, 1, true); TORCH_GEO.translate(0, -11, 0); TORCH_GEO.rotateX(-Math.PI / 2); }
@@ -695,7 +698,7 @@ export class PoliceSystem {
       if (d < bd) { bd = d; best = { c, t }; }
     }
     for (const [c, t] of map) {
-      if (!on || c.dead || c.removed || c.inVehicle || !this.cops.includes(c)) { t.removeFromParent(); t.material.dispose(); map.delete(c); }
+      if (!on || c.dead || c.removed || c.inVehicle || c.downed || !this.cops.includes(c)) { t.removeFromParent(); t.material.dispose(); map.delete(c); }
     }
     {
       const L = this.torchLight;
