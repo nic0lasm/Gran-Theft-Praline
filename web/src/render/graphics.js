@@ -243,7 +243,10 @@ const GradeShader = {
       // Film grain, stronger in the darks (as on a sensor).
       float n = hash(vUv * vec2(1931.0, 1097.0) + fract(uTime * 7.31)) - 0.5;
       col *= 1.0 + n * grain * (1.4 - min(l, 1.0));
-      gl_FragColor = vec4(max(col, 0.0), c.a);
+      // (opaque: the winter twigs' alpha to coverage leaves their alpha in
+      // the frame, and the browser would see through them: a pale lace in
+      // every screenshot and in the phone's photos)
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`,
 };
 
@@ -742,6 +745,12 @@ export class Graphics {
       if (fog) { fog.near = fn; fog.far = ff; }
     } else {
       this.renderer.render(this.scene, this.camera);
+      // (straight on the canvas: its alpha back to opaque, see GradeShader)
+      const gl = this.renderer.getContext();
+      gl.colorMask(false, false, false, true);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.renderer.state.buffers.color.reset();
     }
   }
 }
