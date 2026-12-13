@@ -224,9 +224,10 @@ export class BodyWorld {
     const near = [];
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
-    // (and the trams' modules: systems/tram.js)
-    const list = g.tram && g.tram.mods.length ? g.vehicles.concat(g.tram.mods) : g.vehicles;
-    for (const v of list) {
+    // (and the trams' modules: systems/tram.js, after the cars)
+    const tm = g.tram && g.tram.mods.length ? g.tram.mods : null, nv = g.vehicles.length, nAll = nv + (tm ? tm.length : 0);
+    for (let k = 0; k < nAll; k++) {
+      const v = k < nv ? g.vehicles[k] : tm[k - nv];
       if (v.isBoat || v.removed || v.dyn || v.towBy || v.plunge) continue;
       let close = false;
       for (let i = 0; i < near.length; i += 2) {

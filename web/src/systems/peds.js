@@ -2590,7 +2590,7 @@ export class PedSystem {
     // (and for the people themselves, a tram on the move: knocked down by
     // it, diving out of its way; the other users of the list want cars)
     let fp = fast;
-    if (g.tram && g.tram.mods.length) { fp = this.fastP || (this.fastP = []); fp.length = 0; for (const v of fast) fp.push(v); g.tram.fastList(fp); }
+    if (g.tram && g.tram.mods.length) { fp = this.fastP || (this.fastP = []); fp.length = 0; for (const v of fast) fp.push(v); g.tram.fastList(fp); if (fp.length === fast.length) fp = fast; }
     this.fastPeople = fp;
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }

@@ -167,7 +167,7 @@ export class Tram {
 
   // Modules along the track from the nose back, each from the points at
   // its two ends (the hung ones follow the chord between their neighbours).
-  place(t) {
+  place(t, doors = true) {
     const a = this._a, b = this._b;
     let off = 0;
     const sp = t.v;
@@ -183,7 +183,7 @@ export class Tram {
       o.rotation.set(0, m.heading + (m.rev ? Math.PI : 0), 0);
       o.updateMatrix();
     }
-    this.placeDoors(t);
+    if (doors) this.placeDoors(t);
   }
 
   // The leaves: closed flush, at the stations plugged out and slid apart on
@@ -442,7 +442,9 @@ export class Tram {
 
   // Modules fast enough to knock someone down (added to peds.fast).
   fastList(out) {
-    for (const m of this.mods) if (m.speed >= 3.5 && !m.removed) out.push(m);
+    // (people live within ~150 m of him: a tram beyond is no one's business)
+    const pl = this.game.player;
+    for (const m of this.mods) if (m.speed >= 3.5 && !m.removed && Math.abs(m.x - pl.x) < 200 && Math.abs(m.z - pl.z) < 200) out.push(m);
   }
 
   // Is (x, z) on the rails (within a tram's sweep)? A coarse set of metre
@@ -853,8 +855,9 @@ export class Tram {
     for (const t of [...this.trams]) {
       this.move(t, dt);
       if (t.s - TRAM_LEN > t.tr.len) { this.despawn(t); continue; }
-      this.place(t);
+      // (the leaves only where they can be seen: the rest is plain matrices)
       const m = t.mods[2], d = Math.hypot(m.x - pl.x, m.z - pl.z);
+      this.place(t, d < 260);
       if (d < 160) this.collide(t, dt);
       // Passengers while near; none far off.
       if (d < 110 && (this.rider ? this.rider.t === t || d < 70 : true)) {
@@ -869,7 +872,7 @@ export class Tram {
       t.doors.visible = show && d < 250;
     }
     // Boarding, the ticket machine.
-    if (!this.rider && !pl.vehicle && !pl.dead && !g.interior && !pl.boarding) {
+    if (!this.rider && !pl.vehicle && !pl.dead && !g.interior && !pl.boarding && nx === pl.x && nz === pl.z) {
       const dn = this.doorNear(pl.x, pl.z);
       const mc = this.machineNear(pl.x, pl.z);
       if (dn && !g.hud.helpLocked) g.hud.help(`F : monter dans le tram (→ ${dn.t.dest})${this.hasTicket() ? '' : ' — sans ticket'}`);
