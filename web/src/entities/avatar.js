@@ -326,6 +326,7 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.
 const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _d3 = new THREE.Vector3(), _w3 = new THREE.Vector3(), _s3 = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
+const _gS = new THREE.Vector3();
 const _gA = new THREE.Vector3(), _gB = new THREE.Vector3();
 const GRIP_CURL = 1.1; // each finger joint, closed round a steering wheel rim
 const _gQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), GRIP_CURL);
@@ -537,8 +538,17 @@ export class AvatarRig {
     _CW.multiplyMatrices(h.root.matrixWorld, this.container.matrix);
     _CWi.copy(_CW).invert();
     const tA = _gA.copy(h.grip[0]).applyMatrix4(_CWi), tB = _gB.copy(h.grip[1]).applyMatrix4(_CWi);
-    this.chain(tpl.armIK[0]);
-    const nearA = _P.thigh.distanceToSquared(tA) <= _P.thigh.distanceToSquared(tB);
+    // (h.gripPair: two different holds, a pool cue's bridge and butt; the
+    // pairing that crosses the arms least, by both shoulders)
+    let nearA;
+    if (h.gripPair) {
+      this.chain(tpl.armIK[1]); _gS.copy(_P.thigh);
+      this.chain(tpl.armIK[0]);
+      nearA = _P.thigh.distanceTo(tA) + _gS.distanceTo(tB) <= _P.thigh.distanceTo(tB) + _gS.distanceTo(tA);
+    } else {
+      this.chain(tpl.armIK[0]);
+      nearA = _P.thigh.distanceToSquared(tA) <= _P.thigh.distanceToSquared(tB);
+    }
     for (let k = 0; k < 2; k++) {
       const L = tpl.armIK[k], t = (k === 0) === nearA ? tA : tB;
       if (k) this.chain(L);

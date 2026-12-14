@@ -1032,6 +1032,8 @@ export class Partner {
   // seen coming, shot at when they come in).
   thinkInside(p, dt) {
     const g = this.game, pl = g.player, I = g.interiors, B = this.indoor.B, grid = g.grid;
+    // (a game of pool with him: the table moves her)
+    if (g.pool && g.pool.holds(p)) { p.h.gun.visible = false; return; }
     this.roomT += dt;
     const zone = B.zones.length ? B.zoneAt(p.z - B.oz) : null;
     if (B.zones.length) p.h.root.visible = zone === I.zoneNow;

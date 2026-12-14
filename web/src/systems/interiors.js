@@ -1610,6 +1610,9 @@ export class InteriorSystem {
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const n = this.npcs[i], p = n.ped;
       if (p.removed) { this.npcs.splice(i, 1); continue; }
+      // (the body faces where they face: no gait runs indoors to turn it,
+      // and Ped.sync places the body by the gait's facing)
+      p.vh = p.heading;
       if (p.dead) {
         p.deadTime += dt;
         p.h.animate(dt, 0, 'dead');
@@ -1765,7 +1768,8 @@ export class InteriorSystem {
         default: anim = (n.think && n.think(this, n, dt)) || 'idle';
       }
       if (p.punchT > 0) { p.punchT = Math.max(0, p.punchT - dt); anim = 'punch'; }
-      p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : anim === 'cuffed' ? n.floorK : 0);
+      p.vh = p.heading;
+      p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : anim === 'cuffed' ? n.floorK : anim === 'cue' ? p.cueK || 0 : 0);
       p.sync();
       // Regulars posed on equipment (a bench, a stool) sit higher than the floor.
       if (n.y && (n.state === 'post' || n.state === 'sit') && p.speed === 0) p.h.root.position.y = n.y;
@@ -1999,7 +2003,7 @@ export class InteriorSystem {
       if (input.hit('KeyE')) this.standUp();
       return;
     }
-    if (busy) return;
+    if (busy || (g.pool && g.pool.on)) return;
     // Interactions: fitted-out spots, then loose objects (E use, G carry).
     const props = g.props;
     let best = null, bd = Infinity;

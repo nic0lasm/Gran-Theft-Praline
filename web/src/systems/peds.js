@@ -612,7 +612,7 @@ export class Ped {
       const on = F && F.coupleHold && F.state === 'follow' && !q.removed && !q.dead && (anim === 'walk' || anim === 'idle');
       this.h.holdHand = on ? (this === F ? (F.side > 0 ? -1 : 1) : (F.side > 0 ? 1 : -1)) : 0;
     }
-    this.h.animate(adt, this.vs, anim, anim === 'loot' ? this.lootU || 0 : this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    this.h.animate(adt, this.vs, anim, anim === 'loot' ? this.lootU || 0 : anim === 'cue' ? this.cueK || 0 : this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);

@@ -247,6 +247,16 @@ function feedArm(t) {
   return _feed;
 }
 
+// The pool stroke (state 'cue'): the forearm's swing from the elbow for a
+// stroke progress k (0..0.75 slow practice strokes, then back, then through).
+// Positive = back. pool.js moves the cue with the same curve.
+export function cueSwing(k) {
+  k = Math.max(0, Math.min(1, k));
+  if (k < 0.75) return 0.16 * Math.sin((k / 0.75) * Math.PI * 4) * Math.min(1, k * 8);
+  if (k < 0.86) { const u = (k - 0.75) / 0.11; return 0.42 * u * u * (3 - 2 * u); }
+  const u = (k - 0.86) / 0.14; return 0.42 - 0.8 * Math.min(1, u * 1.6);
+}
+
 export class Humanoid {
   constructor(outfit, scale = 1) {
     const o = { hairStyle: 'short', sleeves: 'long', legs: 'pants', ...outfit };
@@ -830,6 +840,22 @@ export class Humanoid {
       this.hips.rotation.x = lean * 0.75; this.torso.rotation.x = lean * 0.25; this.head.rotation.x = 0.25 + lean * 0.3;
       // (the legs kept under him: the hips' lean taken back off the thighs)
       this.legL.rotation.x = -0.22 - lean * 0.75; this.kneeL.rotation.x = 0.3; this.legR.rotation.x = 0.12 - lean * 0.75;
+    }
+    else if (state === 'cue') {
+      // Down on a pool shot: bent low over the cue (the lean in the hips,
+      // legs kept under him), the left arm out along the cloth as the
+      // bridge, the right forearm hanging from the elbow and swinging the
+      // cue; punchT: practice strokes up to 0.75, back, then through.
+      const lean = 0.95, sw = cueSwing(punchT);
+      this.hips.rotation.x = lean * 0.75; this.torso.rotation.x = lean * 0.25;
+      this.hips.position.y = 0.91;
+      this.legL.rotation.x = -0.28 - lean * 0.75; this.kneeL.rotation.x = 0.38;
+      this.legR.rotation.x = 0.16 - lean * 0.75; this.kneeR.rotation.x = 0.06;
+      this.legL.rotation.z = 0.06; this.legR.rotation.z = -0.1;
+      al = -1.8; el = -0.14; alz = -0.16;
+      ar = 0.5; arz = -0.2; er = -1.5 + sw;
+      this.torso.rotation.y = -0.12;
+      this.head.rotation.x = -0.78;
     }
     else if (state === 'swing') {
       // Two-handed swing (bat, stick): wind up over the shoulder, sweep across.

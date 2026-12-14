@@ -46,6 +46,7 @@ import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
 import { JewelJob } from './systems/jewelJob.js';
 import { GunLight, GunBench } from './systems/gunGear.js';
+import { PoolGame } from './systems/pool.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -247,6 +248,7 @@ export class Game {
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
     this.gunLight = new GunLight(this); // the tactical light on his gun (L)
     this.gunBench = new GunBench(this); // Marcel's bench: accessories and finishes
+    this.pool = new PoolGame(this); // the pool table at Lulu's bar
     this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -588,6 +590,7 @@ export class Game {
         this.jewelJob.reset();
         this.gunLight.reset();
         this.gunBench.close();
+        this.pool.stop('trouble');
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -965,6 +968,7 @@ export class Game {
     this.props.update(dt);
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
+    this.pool.update(dt); // (after the camera: the table's own views)
     this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
