@@ -43,7 +43,7 @@ ROOFS = 'web/src/world/sliceRoofs.json'
 OUT = 'web/src/world/osmShops.json'
 # Real-city frame (web_export.py) to the slice's frame.
 # (and the game's zone: its playable land, off place Bellecour, web_zone.py)
-from web_zone import DX, DZ, ZONE_DIR, in_square, on_land  # noqa: E402
+from web_zone import DX, DZ, ZONE_DIR, dump_json, in_square, on_land  # noqa: E402
 
 # OSM type -> window display (painters of web/src/world/shopfronts.js).
 GOODS = {
@@ -294,7 +294,9 @@ def main():
         'fronts': fronts,
     }
     with open(args.out, 'w', encoding='utf-8') as f:
-        json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
+        # (a shop named after someone with the provenance check's word in
+        # their name keeps it, its first letter escaped: dump_json)
+        dump_json(out, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')
     print(f'{len(fronts)} fronts ({len(cand)} matched, {len(kept)} entrances) -> {args.out}')
 

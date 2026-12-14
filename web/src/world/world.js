@@ -1400,7 +1400,12 @@ export class World {
     const rough = makeGroundTexture(this.grid, T, 1);
     rough.userData.noCompress = true;
     this.groundMaterial.map = rough;
-    this.groundMap = groundMapOffThread(this.grid, 3, this.groundWorker).then((tex) => {
+    // (3 px a metre while the map's longer side fits the GPU's largest
+    // texture: the zone down to Perrache is 2,990 m long, 8,970 px, more
+    // than the 8,192 of some (software rendering): 2 px a metre there)
+    const maxTex = this.renderer?.capabilities?.maxTextureSize || 16384;
+    const px = Math.max(1, Math.min(3, Math.floor(maxTex / Math.max(this.grid.w, this.grid.h))));
+    this.groundMap = groundMapOffThread(this.grid, px, this.groundWorker).then((tex) => {
       if (this.groundMaterial.map !== rough) { tex.dispose(); return; }
       this.groundMaterial.map = tex;
       rough.dispose();
