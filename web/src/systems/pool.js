@@ -113,9 +113,11 @@ export function poolTable(B, cx, cz) {
   // The lamp over the table: a long green shade, glowing underneath.
   const shade = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.34), B.mat(0x0f4d2a, { roughness: 0.4, metalness: 0.3 }));
   shade.position.set(cx, Y + 0.95, cz); B.group.add(shade);
+  const lamp = [shade];
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.28), new THREE.MeshBasicMaterial({ color: 0xfff1cf }));
   glow.rotation.x = Math.PI / 2; glow.position.set(cx, Y + 0.889, cz); B.group.add(glow);
-  for (const s of [-1, 1]) B.box(cx + s * 0.5 - 0.004, cz - 0.004, cx + s * 0.5 + 0.004, cz + 0.004, Y + 1.01, B.H, chrome, null, false);
+  lamp.push(glow);
+  for (const s of [-1, 1]) lamp.push(B.box(cx + s * 0.5 - 0.004, cz - 0.004, cx + s * 0.5 + 0.004, cz + 0.004, Y + 1.01, B.H, chrome, null, false));
   // A rack of cues on the wall behind.
   const cueMesh = makeCue();
   for (let k = 0; k < 4; k++) {
@@ -137,7 +139,7 @@ export function poolTable(B, cx, cz) {
     new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false }));
   guide.frustumCulled = false; guide.visible = false; guide.renderOrder = 5;
   B.group.add(guide);
-  const tbl = { cx, cz, balls, cues, guide, x: new Float32Array(N), z: new Float32Array(N), on: new Uint8Array(N), sink: new Float32Array(N) };
+  const tbl = { cx, cz, lamp, balls, cues, guide, x: new Float32Array(N), z: new Float32Array(N), on: new Uint8Array(N), sink: new Float32Array(N) };
   rack(tbl, null);
   placeBalls(tbl, B);
   B.pool = tbl;
@@ -259,7 +261,7 @@ export class PoolGame {
     if (m && m.ped && m.ped.h && m.ped.h.gripPool) { m.ped.h.grip = null; m.ped.h.gripPair = false; m.ped.h.gripPool = false; }
     if (m && m.npc) { m.npc.state = 'post'; m.npc.think = null; }
     if (m && m.ped) m.ped.cueK = 0;
-    if (this.T) { for (const c of this.T.cues) c.visible = false; this.T.guide.visible = false; }
+    if (this.T) { for (const c of this.T.cues) c.visible = false; this.T.guide.visible = false; for (const l of this.T.lamp) l.visible = true; }
     this.panel(false);
     g.hud.progress(null);
     // (the camera back behind him, looking where he faced)
@@ -857,6 +859,9 @@ export class PoolGame {
     want.z = clamp(want.z, B.oz + 0.4, B.oz + 7.6);
     this.camP.lerp(want, k); this.camL.lerp(look, k);
     cam.position.copy(this.camP);
+    // (the eye above the lamp: the lamp out of the way)
+    const hide = this.camP.y > Y + 0.85;
+    for (const m of T.lamp) m.visible = !hide;
     cam.up.set(0, 1, 0);
     cam.lookAt(this.camL);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
