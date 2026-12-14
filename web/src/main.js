@@ -1,8 +1,11 @@
 import './style.css';
 // (first: it patches three's shader chunks before any material is built)
 import './world/relief.js';
+// (and before any material: every material's light kept finite, see there)
+import './render/hdrGuard.js';
 // (before any object is made: it puts an accessor on three's Object3D)
 import './render/shadowDepth.js';
+import * as THREE from 'three';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
 import { LoadProgress } from './ui/loadProgress.js';
@@ -15,6 +18,7 @@ const progress = new LoadProgress();
 preloadSounds();
 const game = new Game(document.getElementById('app'));
 window.__gtp = game; // handy for debugging from the console
+window.__THREE = THREE; // (and for the tests: objects of the game's own three)
 game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)
 
 // Sound needs a first click or key press: on the title screen it starts
