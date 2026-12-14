@@ -23,6 +23,7 @@ import { CLUB } from './clubDefs.js';
 import { BANK } from './bankDefs.js';
 import { JEWEL } from './jewelDefs.js';
 import { CLOTHES } from './clothesDefs.js';
+import { FABRIQUE } from './fabriqueDefs.js';
 import { shopKind } from './wardrobe.js';
 import { parseHours, usualHours, isOpen } from '../world/openingHours.js';
 import { makeSignTexture } from '../world/textures.js';
@@ -553,7 +554,7 @@ export class InteriorSystem {
     const world = game.world;
     // Brand shops, then the places of the story (one door each).
     this.lieux = new Set(); // POIs whose shop is now inside
-    const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE];
+    const own = [...INTERIORS, FNAC, ...VOISINS, ...LIEUX, ...LIEUX_VILLE, FABRIQUE];
     this.ownCount = own.length;
     this.ownFronts = []; // brand shops on the real walls of the slice, built in 3D (realShops.js)
     // Where they will stand, for the real shops round Bellecour to make room
@@ -2062,7 +2063,7 @@ export class InteriorSystem {
     // (not while Jo holds the room: the phones are on the floor)
     if (this.witnessT > 0 && !(g.partner && g.partner.holdsRoom())) {
       this.witnessT -= dt;
-      if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop' && !(g.racket && g.racket.silent(n))) && g.police.wanted < this.alarmLevel) {
+      if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop' && !n.fab && !(g.racket && g.racket.silent(n))) && g.police.wanted < this.alarmLevel) {
         const lvl = Math.max(1, this.alarmLevel - (B.camerasDown ? 1 : 0));
         if (g.police.wanted < lvl) g.police.setWanted(lvl, shop.door.x, shop.door.z);
         g.hud.toast(B.camerasDown ? 'Quelqu’un a appelé la police (sans images des caméras).' : 'Quelqu’un a appelé la police.');

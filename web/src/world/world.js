@@ -1535,6 +1535,8 @@ export class World {
       pralus: { x: -186.4, z: -13.8, nx: 1, nz: 0, exact: true, name: 'Pralus', color: '#4e2a1a' },
       entrepot: { x: 215, z: -300, name: 'Entrepôt du quai', color: '#5d4037' },
       garage: { x: -260, z: 180, name: 'Garage Gerland', color: '#ef6c00', road: true },
+      // (an old dragée maker's at the foot of the Croix-Rousse slopes, for sale: fabrique.js)
+      fabrique: { x: -356, z: -622, name: 'Dragées Brachet', color: '#ad1457' },
     };
     // Never against a landmark (the Palais de la Bourse is nobody's flat).
     const marks = (this.glbBottoms || []).filter((e) => e.info.landmark);
