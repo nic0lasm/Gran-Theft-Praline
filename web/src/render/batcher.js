@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { fastCulling } from './batchCull.js';
 import { lodRoom } from './batchLod.js';
 
-const SCAN_EVERY = 20; // frames between two scans of the scene
+const SCAN_OBJECTS = 1500; // objects of the scene walked a frame looking for new meshes (scanSome)
 const TRACK_MS = 3; // milliseconds a frame for taking in what a scan found
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
 const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
@@ -91,6 +91,13 @@ function signature(geo) {
     const a = geo.attributes[n];
     return `${n}${a.itemSize}${a.array.constructor.name}${a.normalized ? 'n' : ''}`;
   }).join(',') + (geo.index ? '|i' : '|n');
+}
+
+// Whether anything under o draws itself (not through a batch), shown or not.
+function drawsItself(o) {
+  if ((o.isMesh || o.isLine || o.isPoints || o.isSprite || o.isLight) && o.layers.mask !== 0) return true;
+  for (const c of o.children) if (drawsItself(c)) return true;
+  return false;
 }
 
 class Batch {
@@ -204,6 +211,8 @@ export class Batcher {
     this.excluded = []; // lists of objects that must keep drawing themselves
     this.batches = new Map();
     this.entries = new Map(); // source mesh -> entry
+    this.counts = new Map(); // batchGroup or material -> entries using it
+    this.scanAt = 0; // (scanSome: next child of the scene to walk)
     this.bySrc = new Map(); // source geometry -> its entries (for dispose)
     this.list = []; // the same entries, for a fast loop
     this.templates = new Map(); // batchGroup -> white copy of the material
@@ -272,18 +281,40 @@ export class Batcher {
   // What is on screen gets picked up; hidden things (interiors) wait until
   // they show.
   scan() {
-    const found = [], count = new Map();
-    this.scene.traverseVisible((o) => {
+    this.scanFrom(0, Infinity);
+    this.scanEnd();
+  }
+
+  // The same walk, spread over the frames between two scans: a slice of
+  // the scene's children a frame, SCAN_OBJECTS objects or so (the whole
+  // walk of some 15 000 objects, with the count of every entry, took up to
+  // 18 ms in one frame, three times a second).
+  scanSome() {
+    const ch = this.scene.children;
+    if (this.scanAt === 0) { this.found = []; this.foundCount = new Map(); }
+    this.scanAt = this.scanFrom(this.scanAt, SCAN_OBJECTS);
+    if (this.scanAt >= ch.length) { this.scanEnd(); this.scanAt = 0; }
+  }
+
+  scanFrom(at, budget) {
+    const ch = this.scene.children, found = this.found || (this.found = []), count = this.foundCount || (this.foundCount = new Map());
+    let n = 0;
+    const visit = (o) => {
+      n++;
       if (this.entries.has(o) || o.layers.mask === 0 || !this.meshOk(o)) return;
       found.push(o);
       const k = this.groupOf(o.material) || o.material;
       count.set(k, (count.get(k) || 0) + 1);
-    });
-    for (const e of this.entries.values()) {
-      const k = this.groupOf(e.mat) || e.mat;
-      count.set(k, (count.get(k) || 0) + 1);
-    }
-    this.todo = found.filter((o) => this.materials.has(o.material) || (count.get(this.groupOf(o.material) || o.material) || 0) >= AUTO_MIN);
+    };
+    while (at < ch.length && n < budget) ch[at++].traverseVisible(visit);
+    return at;
+  }
+
+  scanEnd() {
+    const found = this.found || [], count = this.foundCount || new Map(), had = this.counts;
+    const users = (k) => (count.get(k) || 0) + (had.get(k) || 0);
+    this.todo = found.filter((o) => this.entries.get(o) === undefined && (this.materials.has(o.material) || users(this.groupOf(o.material) || o.material) >= AUTO_MIN));
+    this.found = []; this.foundCount = new Map();
   }
 
   // A new object (a car just built): its meshes go straight into the
@@ -390,6 +421,8 @@ export class Batcher {
     };
     this.entries.set(o, e);
     this.list.push(e);
+    const ck = this.groupOf(e.mat) || e.mat;
+    this.counts.set(ck, (this.counts.get(ck) || 0) + 1);
     let set = this.bySrc.get(src);
     if (!set) this.bySrc.set(src, set = new Set());
     set.add(e);
@@ -401,6 +434,8 @@ export class Batcher {
     e.batch.release(e.geo);
     if (restore) o.layers.mask = e.mask;
     this.entries.delete(o);
+    const ck = this.groupOf(e.mat) || e.mat, cn = (this.counts.get(ck) || 0) - 1;
+    if (cn > 0) this.counts.set(ck, cn); else this.counts.delete(ck);
     const set = this.bySrc.get(e.src);
     if (set) { set.delete(e); if (!set.size) this.bySrc.delete(e.src); }
     const l = this.list, last = l.pop();
@@ -449,6 +484,21 @@ export class Batcher {
     root.userData.sleepEntries = es;
     root.userData.sleepShown = loose > 0;
     if (!loose) root.visible = false;
+    else {
+      // (shown for a few meshes: the branches that only hold batched ones
+      // are hidden, the renderer's walks skip them, some fifty objects a car
+      // in every pass: main view, shadows, probe, mirrors)
+      const hid = [];
+      const walk = (o) => {
+        for (const c of o.children) {
+          if (!c.visible) continue;
+          if (drawsItself(c)) walk(c);
+          else { c.visible = false; c.userData.sleepHid = true; hid.push(c); }
+        }
+      };
+      walk(root);
+      root.userData.sleepHid = hid;
+    }
     root.matrixFrozen = true;
     this.sleeping.add(root);
     return true;
@@ -457,6 +507,11 @@ export class Batcher {
   wake(root) {
     if (!this.sleeping.delete(root)) return;
     root.visible = true;
+    const hid = root.userData.sleepHid;
+    if (hid) {
+      for (const c of hid) if (c.userData.sleepHid) { c.visible = true; c.userData.sleepHid = false; }
+      root.userData.sleepHid = null;
+    }
     root.userData.sleepShown = false;
     root.matrixFrozen = false;
     for (const e of root.userData.sleepEntries) {
@@ -471,7 +526,8 @@ export class Batcher {
   // Once per frame, after the scene's matrices were updated.
   sync() {
     if (!this.enabled) return;
-    if (this.frame++ % SCAN_EVERY === 0) this.scan();
+    // (a full walk on the first frame: a new game's whole street at once)
+    if (this.frame++ === 0) this.scan(); else this.scanSome();
     if (this.todo.length) this.trackSome();
     const scene = this.scene, list = this.list;
     // (a sleeper taken out of the scene stops drawing)
