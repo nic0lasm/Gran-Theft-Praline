@@ -1041,6 +1041,7 @@ function arsenal() {
       const parts = [];
       for (let k = 0; k < 6; k++) parts.push({ x: -6.6 + k * 0.17, y: 0.94, z: 7.45 + (k % 2) * 0.12, sx: 0.12 - (k % 3) * 0.03, sy: 0.02, sz: 0.03, c: 0x1c1d20 });
       inst(B, pastryGeos().box, parts, { metal: 0.8, rough: 0.3 });
+      B.act({ x: -6.0, z: 6.35, r: 0.75, label: 'L’établi de Marcel : accessoires et finitions', act: (s) => s.game.gunBench.open() });
       B.act({ x: -4.5, z: 7.4, r: 0.8, label: 'Nettoyer votre arme à l’établi', act: (s) => {
         const g = s.game, pl = g.player, w = pl.weapon;
         if (!pl.hasWeapon(w) || w === 'fists') { g.hud.toast('Marcel : « Tu nettoies quoi, tes poings ? Sors une arme. »'); return; }

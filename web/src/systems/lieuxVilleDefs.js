@@ -16,6 +16,7 @@ import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos } from './qua
 import { onSeat, cat, walkCat } from './appartDefs.js';
 import { neonTexture, drawNews, gunShape, concreteTexture, brickTexture, stripes } from './lieuxDefs.js';
 import { WEAPONS } from './weapons.js';
+import { copyMods } from './gunMods.js';
 
 // The Baron's colour, as in missions.js (his vans are recognised by it).
 const BARON_GREEN = 0x1f3d2b;
@@ -754,6 +755,7 @@ function evidence(s, B, steal) {
     for (const id of ids) {
       if (pl.ammo[id]) pl.ammo[id].reserve += (conf[id].clip || 0) + (conf[id].reserve || 0);
       else pl.ammo[id] = { clip: conf[id].clip || 0, reserve: conf[id].reserve || 0 };
+      copyMods(conf[id], pl.ammo[id]);
     }
     if (pl.weapon === 'fists') pl.weapon = ids[0];
     g.confiscated = {};

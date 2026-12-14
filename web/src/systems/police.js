@@ -671,6 +671,8 @@ export class PoliceSystem {
     const dark = g.lampShots ? g.lampShots.dark : 0;
     let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1) * (pl.prone ? 0.65 : 1);
     if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
+    // (his own gun light on in the dark: seen from afar, from any side)
+    if (night > 0.3 && g.gunLight && g.gunLight.on && !g.interior) r = Math.max(r, range * 0.9);
     if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
     return d < r;
   }

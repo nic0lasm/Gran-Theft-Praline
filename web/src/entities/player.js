@@ -6,6 +6,7 @@ import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER, gunKind } from '../systems/weapons.js';
+import { clipOf } from '../systems/gunMods.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
@@ -63,7 +64,7 @@ export class Player {
     if (w.melee) { if (this.weapon === 'fists') this.weapon = id; if (fresh && A) A.added(id); return true; }
     this.ammo[id].reserve += rounds;
     if (this.ammo[id].clip === 0) {
-      const take = Math.min(w.clip, this.ammo[id].reserve);
+      const take = Math.min(clipOf(id, this.ammo[id]), this.ammo[id].reserve);
       this.ammo[id].clip += take; this.ammo[id].reserve -= take;
     }
     if (this.weapon === 'fists') this.weapon = id;
@@ -2290,7 +2291,9 @@ export class CameraRig {
     }
     if (!v) this.fpCar = null;
     const aiming = input.aiming() && pl.weapon !== 'fists' && !v;
-    let fov = aiming ? 52 : 72;
+    // (a red dot: the view closes in further)
+    const dot = aiming && pl.ammo[pl.weapon] && pl.ammo[pl.weapon].sight;
+    let fov = aiming ? (dot ? 40 : 52) : 72;
     if (v) {
       // Looking ahead unless the mouse looks about.
       const sp = v.speed;
@@ -2420,7 +2423,7 @@ export class CameraRig {
       d = aiming ? 2.1 : 4.2;
       side = aiming ? 0.75 : 0.35;
       height = 1.55;
-      fov = aiming ? 50 : 62;
+      fov = aiming ? (pl.ammo[pl.weapon] && pl.ammo[pl.weapon].sight ? 39 : 50) : 62;
       // Down on the belly: the view comes down low behind him.
       this.proneK = lerp(this.proneK || 0, pl.prone && pl.prone.st !== 'up' ? 1 : 0, Math.min(1, dt * 4));
       if (this.proneK > 0.001) {

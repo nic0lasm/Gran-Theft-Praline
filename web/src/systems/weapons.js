@@ -6,6 +6,7 @@ import { CALM } from './peds.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
 import { rand, dist, clamp } from '../util.js';
+import { modKey, clipOf } from './gunMods.js';
 
 // Muzzle climb per shot (radians of view).
 const QUIET_R = 14, QUIET_RUN = 5, QUIET_SEE = 10, QUIET_COP = 14;
@@ -49,7 +50,8 @@ export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'snip
 export const SUPPRESSIBLE = new Set(['pistol', 'smg', 'rifle', 'sniper']);
 export function gunKind(pl, w) {
   const k = w.gun || 'pistol';
-  return SUPPRESSIBLE.has(w.id) && pl.ammo[w.id] && pl.ammo[w.id].sup ? k + 'S' : k;
+  const m = modKey(w.id, pl.ammo[w.id]);
+  return m ? `${k}:${m}` : k;
 }
 export const MELEE = WEAPON_ORDER.filter((id) => WEAPONS[id].melee && id !== 'fists');
 // Guns that take magazines (the ammo crate and Marcel refill these).
@@ -475,7 +477,9 @@ export class WeaponSystem {
     if (blind) this.coverSkip = blind.skip;
     const aimHit = this.trace(camAt.clone().addScaledVector(camDir, 2.5), camDir, w.range, pl);
     const aimPoint = aimHit ? aimHit.point : camAt.clone().addScaledVector(camDir, w.range);
-    const spreadK = (g.input.aiming() ? 1 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1) * (1 + (pl.gas || 0) * 2.5);
+    // (a red dot tightens the aimed shot, a front grip the hip shot and the burst)
+    const aimed = g.input.aiming();
+    const spreadK = (aimed ? (inv.sight ? 0.62 : 1) : inv.grip ? 1.9 : 2.2) * (pl.speed > 3 ? 1.6 : 1) * (1 + this.bloom) * (blind ? 3 : 1) * (1 + (pl.gas || 0) * 2.5);
     if (w.stun) {
       // The taser: two darts and their wires (systems/taser.js); no bang,
       // no flash, a small kick.
@@ -515,9 +519,9 @@ export class WeaponSystem {
     else g.effects.muzzle(muzzle);
     // Kick: the muzzle climbs and wanders a little, the spread blooms with
     // each shot of a burst (both settle back between shots).
-    const kick = (RECOIL[w.id] || 0.01) * (quiet ? 0.8 : 1);
+    const kick = (RECOIL[w.id] || 0.01) * (quiet ? 0.8 : 1) * (inv.grip ? 0.68 : 1);
     g.cam.kick(kick * (g.combat && g.combat.scoped ? 0.6 : 1), rand.range(-0.35, 0.35) * kick);
-    this.bloom = Math.min(2.5, this.bloom + kick * 30);
+    this.bloom = Math.min(2.5, this.bloom + kick * 30 * (inv.grip ? 0.7 : 1));
     if (!pl.vehicle) {
       const rx = -Math.cos(pl.heading), rz = Math.sin(pl.heading);
       g.effects.shell(muzzle.clone().addScaledVector(new THREE.Vector3(Math.sin(pl.heading), 0, Math.cos(pl.heading)), -0.25), rx, rz);
@@ -566,8 +570,9 @@ export class WeaponSystem {
   reload() {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
-    if (!inv || inv.reserve <= 0 || inv.clip >= w.clip || this.reloadT > 0) return;
-    this.reloadT = this.reloadDur = w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1;
+    if (!inv || inv.reserve <= 0 || inv.clip >= clipOf(w.id, inv) || this.reloadT > 0) return;
+    // (a long magazine takes a moment more to seat; the pump gun's tube, two more shells)
+    this.reloadT = this.reloadDur = (w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1) + (inv.mag ? (w.id === 'shotgun' ? 0.5 : 0.15) : 0);
     this.game.audio.reload();
   }
 
@@ -575,7 +580,7 @@ export class WeaponSystem {
     const pl = this.game.player, w = WEAPONS[pl.weapon];
     const inv = pl.ammo[w.id];
     if (!inv) return;
-    const need = w.clip - inv.clip;
+    const need = clipOf(w.id, inv) - inv.clip;
     const take = Math.min(need, inv.reserve);
     inv.clip += take; inv.reserve -= take;
   }

@@ -350,6 +350,7 @@ export const LINES = {
   joGetInNico: ['Monte ! Monte !', 'Grimpe, vite !', 'Dans la voiture, Jo !'],
   joGetawayNico: ['Accroche-toi !', 'On décolle !', 'C’est parti, je les sème !'],
   joWaitingNico: ['Tu fais quoi, là-dedans ?', 'Le moteur tourne, Jo.'],
+  torchFace: ['Hé ! Baissez votre lampe !', 'Ça va pas de m’éblouir comme ça ?', 'Oh, dans les yeux, non !', 'Vous cherchez quoi, avec votre lampe ?', 'Éteignez-moi ça, vous allez me rendre aveugle !'],
   quietHuh: ['C’était quoi, ça ?', 'Hein ? Vous avez entendu ?', 'Bizarre, ce bruit…', 'Qu’est-ce qui se passe là-bas ?'],
   panic: ['Au secours !', 'Appelez la police !', 'Il est fou !', 'Courez !'],
   fightCheer: ['Vas-y, frappe !', 'Baston !', 'Oh là là, il l’a allumé !', 'Arrêtez, arrêtez !', 'Quelqu’un appelle les flics !', 'Encore, encore !', 'Séparez-les !'],

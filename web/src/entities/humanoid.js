@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand, clamp } from '../util.js';
 import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
+import { TINTS } from '../systems/gunMods.js';
 
 // One material for everybody: colours live in the vertices.
 // A per-vertex roughness (aRough) lets skin, hair, eyes, leather and cloth
@@ -1779,8 +1780,65 @@ const GUN_GEOS = {};
 // suppressor screwed on it: [tip y, z, suppressor length, radius].
 const SUP_AT = { pistol: [-0.22, 0.045, 0.15, 0.016], smg: [-0.3, 0.05, 0.17, 0.018], long: [-0.56, 0.06, 0.2, 0.019], sniper: [-0.72, 0.06, 0.22, 0.02] };
 
+// Where the accessories go on each gun (systems/gunMods.js), same axes:
+// light under the barrel [y, z], sight on top [y, z], the long magazine's
+// box [y, z, depth], the front grip [y, z].
+const MOD_AT = {
+  pistol: { light: [-0.165, 0.0], mag: [-0.02, -0.075, 0.05] },
+  smg: { light: [-0.19, 0.005], sight: [-0.1, 0.092], mag: [-0.06, -0.13, 0.07], grip: [-0.18, -0.02] },
+  long: { light: [-0.36, 0.022], sight: [-0.13, 0.112], mag: [-0.1, -0.11, 0.07], grip: [-0.3, -0.008] },
+  sniper: { mag: [-0.1, -0.11, 0.06], grip: [-0.33, -0.008] },
+};
+const TINT_LIN = new Map();
+function modGun(kind) {
+  const [base, key] = kind.split(':');
+  const B = BASE, at = MOD_AT[base] || {}, parts = [];
+  let g0 = gunGeo(base);
+  // The finish: the dark metal and polymer take the colour, shade kept.
+  const tint = TINTS[+(key.match(/\d+/) || [0])[0]];
+  if (tint && tint.color) {
+    g0 = g0.clone();
+    if (!TINT_LIN.has(tint.color)) TINT_LIN.set(tint.color, new THREE.Color(tint.color));
+    const c = TINT_LIN.get(tint.color), col = g0.attributes.color.array, ro = g0.attributes.aRough && g0.attributes.aRough.array;
+    for (let i = 0, v = 0; i < col.length; i += 3, v++) {
+      const l = (col[i] + col[i + 1] + col[i + 2]) / 3;
+      if (l > 0.035) continue; // (the blue scope lens, a yellow body: left alone)
+      const k = 0.7 + l * 14;
+      col[i] = c.r * k; col[i + 1] = c.g * k; col[i + 2] = c.b * k;
+      if (ro) ro[v] = tint.rough;
+    }
+  }
+  parts.push(g0);
+  if (key.includes('S') && SUP_AT[base]) {
+    const [y, z, len, r] = SUP_AT[base];
+    parts.push(part(B.cyl, 0x151515, 0, y - len / 2, z, r, len, r), part(B.cyl, 0x262626, 0, y - 0.012, z, r * 1.12, 0.022, r * 1.12), part(B.cyl, 0x262626, 0, y - len + 0.008, z, r * 1.06, 0.016, r * 1.06));
+  }
+  if (key.includes('L') && at.light) {
+    // A tactical light: body on a rail clamp, a pale lens at the front.
+    const [y, z] = at.light;
+    parts.push(part(B.box, 0x1c1c1c, 0, y + 0.01, z + 0.018, 0.016, 0.03, 0.012), part(B.cyl, 0x202020, 0, y, z, 0.016, 0.07, 0.016), part(B.cyl, 0x2a2a2a, 0, y - 0.035, z, 0.019, 0.016, 0.019), part(B.cyl, 0xf2f5ff, 0, y - 0.044, z, 0.015, 0.003, 0.015));
+  }
+  if (key.includes('D') && at.sight) {
+    // A red dot: low mount, a short tube, the glass with its red point.
+    const [y, z] = at.sight;
+    parts.push(part(B.box, 0x1a1a1a, 0, y, z - 0.016, 0.022, 0.05, 0.012), part(B.box, 0x161616, 0, y - 0.005, z + 0.006, 0.03, 0.02, 0.034), part(B.box, 0x161616, 0, y + 0.02, z + 0.006, 0.03, 0.012, 0.034),
+      part(B.box, 0x22313a, 0, y + 0.0075, z + 0.006, 0.024, 0.004, 0.026), part(B.box, 0xff2a1a, 0, y + 0.006, z + 0.006, 0.004, 0.002, 0.004));
+  }
+  if (key.includes('M') && at.mag) {
+    // The long magazine sticking out below the short one.
+    const [y, z, d] = at.mag;
+    parts.push(part(B.box, 0x161616, 0, y, z, base === 'pistol' ? 0.026 : 0.034, base === 'pistol' ? 0.042 : 0.055, d), part(B.box, 0x2a2a2a, 0, y, z - d / 2 - 0.004, base === 'pistol' ? 0.03 : 0.038, base === 'pistol' ? 0.046 : 0.06, 0.01));
+  }
+  if (key.includes('G') && at.grip) {
+    const [y, z] = at.grip;
+    parts.push(part(B.box, 0x1a1a1a, 0, y, z + 0.01, 0.026, 0.05, 0.012), part(B.cyl, 0x1e1e1e, 0, y, z - 0.035, 0.014, 0.065, 0.014, Math.PI / 2, 0, 0));
+  }
+  return mergeParts(parts);
+}
+
 export function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
+  if (kind.includes(':')) return (GUN_GEOS[kind] = modGun(kind));
   if (kind.endsWith('S') && SUP_AT[kind.slice(0, -1)]) {
     const base = kind.slice(0, -1), [y, z, len, r] = SUP_AT[base];
     GUN_GEOS[kind] = mergeParts([

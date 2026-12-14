@@ -3,11 +3,17 @@
 
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
-import { WEAPONS, SUPPRESSIBLE } from './weapons.js';
+import { WEAPONS } from './weapons.js';
+import { copyMods, modKey } from './gunMods.js';
 import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { makeRng, dist, rand, formatMoney } from '../util.js';
 
-const SUP_PRICE = { pistol: 250, smg: 450, rifle: 600, sniper: 700 };
+// A dropped gun keeps what was screwed on it (older saves: data.sup alone).
+function modsFrom(data, rec) {
+  if (!rec) return;
+  if (data.sup) rec.sup = true;
+  copyMods(data.mods, rec);
+}
 // (the body shop's colours, by name)
 const PAINTS = [
   { name: 'noir profond', hex: 0x0e0f11 }, { name: 'blanc nacré', hex: 0xe9e8e3 }, { name: 'gris métal', hex: 0x6d7276 },
@@ -130,7 +136,8 @@ function groundMesh(kind, data) {
   }
   if (data.weapon) {
     // (on its side: the gun's +x up, its barrel along the ground)
-    const m = new THREE.Mesh(gunGeo(WEAPONS[data.weapon].gun || 'pistol'), BODY_MAT);
+    const mk = modKey(data.weapon, data.mods || (data.sup ? { sup: true } : null));
+    const m = new THREE.Mesh(gunGeo((WEAPONS[data.weapon].gun || 'pistol') + (mk ? ':' + mk : '')), BODY_MAT);
     const g = new THREE.Group();
     const a = rand() * Math.PI * 2;
     m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
@@ -233,10 +240,10 @@ export class PickupSystem {
   }
 
   // Dropped where someone stood (y their floor): it falls from the hand.
-  dropCash(x, z, amount, weapon, y = 0, rounds = 12) {
+  dropCash(x, z, amount, weapon, y = 0, rounds = 12, mods = null) {
     if (amount > 0) this.fall(this.spawn('cash', x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { amount, ttl: 60, ground: true, y0: y }), y);
     let w = null;
-    if (weapon) this.fall(w = this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y }), y);
+    if (weapon) this.fall(w = this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y, ...(mods ? { mods } : {}) }), y);
     return w; // (the weapon's item, if any)
   }
 
@@ -294,14 +301,14 @@ export class PickupSystem {
       case 'armor': if (pl.armor >= 100) return false; pl.armor = 100; g.hud.toast('Gilet pare-balles'); break;
       case 'pistol': case 'smg': case 'shotgun':
         pl.giveWeapon(it.data.weapon || it.kind, it.data.rounds || 12);
-        if (it.data.sup && pl.ammo[it.data.weapon || it.kind]) pl.ammo[it.data.weapon || it.kind].sup = true;
+        modsFrom(it.data, pl.ammo[it.data.weapon || it.kind]);
         g.hud.toast(`${WEAPONS[it.data.weapon || it.kind].name} récupéré`);
         break;
       default:
         // (a weapon dropped by someone: rifle, knife…)
         if (it.data.weapon && WEAPONS[it.data.weapon]) {
           pl.giveWeapon(it.data.weapon, it.data.rounds || 12);
-          if (it.data.sup && pl.ammo[it.data.weapon]) pl.ammo[it.data.weapon].sup = true;
+          modsFrom(it.data, pl.ammo[it.data.weapon]);
           g.hud.toast(`${WEAPONS[it.data.weapon].name} récupéré`);
         }
         break; // mission items handled by missions
@@ -351,17 +358,8 @@ export class PickupSystem {
         if (!this.taserToast) { this.taserToast = true; hud.toast('Taser : deux dards à moins de 9 m, cinq secondes de courant, la cible tombe sans mourir. Une cartouche par tir.'); }
       }) });
       else items.push({ label: `Cartouches : ${tz.name} (+${tz.ammoPack})`, price: tz.ammoPrice, action: buy(tz.ammoPrice, () => g.armory.addAmmo('taser', tz.ammoPack)) });
-      // (a suppressor for each gun he has that takes one)
-      for (const id of SUPPRESSIBLE) {
-        const a = pl.ammo[id];
-        if (!pl.hasWeapon(id) || !a || a.sup) continue;
-        const price = SUP_PRICE[id];
-        const fit = buy(price, () => {
-          a.sup = true; g.stats.suppressors = (g.stats.suppressors || 0) + 1;
-          if (!this.supToast) { this.supToast = true; hud.toast('Silencieux vissé : un tir étouffé, entendu de près seulement. Un flic qui l’entend réagit quand même.'); }
-        });
-        items.push({ label: `Silencieux : ${WEAPONS[id].name}`, price, action: () => (a.sup ? (hud.toast('Ce silencieux est déjà vissé.'), false) : fit()) });
-      }
+      // (suppressors, lights, sights, magazines, grips, finishes: at Marcel's bench)
+      if (g.gunBench && g.interior && g.interior.def.id === 'arsenal') items.push({ label: 'Accessoires et finitions : l’établi de Marcel', tag: 'Voir', action: () => { hud.closeShop(); g.gunBench.open(); return false; } });
       for (const w of [WEAPONS.bat, WEAPONS.knife, WEAPONS.baton]) {
         if (!g.armory.owns(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, 0)) });
       }

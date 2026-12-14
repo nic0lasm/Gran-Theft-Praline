@@ -44,6 +44,7 @@ import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
+import { GunLight, GunBench } from './systems/gunGear.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -52,6 +53,7 @@ import { Garbage } from './systems/garbage.js';
 import { Scooters } from './systems/scooters.js';
 import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
+import { copyMods } from './systems/gunMods.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
 import { TearGas } from './systems/tearGas.js';
@@ -241,6 +243,8 @@ export class Game {
     this.deals = new Deals(this); // street deals of the stolen pralines
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
+    this.gunLight = new GunLight(this); // the tactical light on his gun (L)
+    this.gunBench = new GunBench(this); // Marcel's bench: accessories and finishes
     this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -529,7 +533,7 @@ export class Game {
           // Seized: kept in the evidence room, to buy back or steal back.
           for (const [id, a] of Object.entries(pl.ammo)) {
             const c = this.confiscated[id] || { clip: 0, reserve: 0 };
-            this.confiscated[id] = { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) };
+            this.confiscated[id] = copyMods(a, copyMods(c, { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) }));
           }
           pl.ammo = {};
         }
@@ -578,6 +582,8 @@ export class Game {
         this.deals.reset();
         this.armory.reset();
         this.bankJob.reset();
+        this.gunLight.reset();
+        this.gunBench.close();
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -853,6 +859,8 @@ export class Game {
       // (None while aiming or taking a photo: the eye has to stay on target.)
       this.gfx.blurK = this.input.aiming() || (this.phone && this.phone.camera) ? 0 : 1;
     }
+    // (Marcel's bench: the gun on show while the game waits)
+    if (this.gunBench && this.gunBench.view) this.gunBench.frame(dt);
     this.sound(dt);
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
@@ -940,6 +948,7 @@ export class Game {
     this.deals.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
+    this.gunLight.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);

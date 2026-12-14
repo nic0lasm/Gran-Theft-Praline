@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
+import { copyMods, modLabel, modKey } from './gunMods.js';
 import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { dist, dampAngle } from '../util.js';
 
@@ -45,8 +46,9 @@ const carName = (v) => {
 };
 const count = (S) => S ? Object.keys(S).filter((id) => WEAPONS[id]).length : 0;
 const rounds = (r) => (r.clip || 0) + (r.reserve || 0);
-const merge = (a, b) => { a.reserve = (a.reserve || 0) + rounds(b); if (b.sup) a.sup = true; return a; };
-const take = (r) => ({ clip: r.clip || 0, reserve: r.reserve || 0, ...(r.sup ? { sup: true } : {}) });
+// (the same gun twice: one magazine pile, the mods of both)
+const merge = (a, b) => { a.reserve = (a.reserve || 0) + rounds(b); copyMods(b, a); return a; };
+const take = (r) => copyMods(r, { clip: r.clip || 0, reserve: r.reserve || 0 });
 
 export class Armory {
   constructor(game) {
@@ -184,8 +186,7 @@ export class Armory {
     g.pickups.remove(it);
     pl.giveWeapon(id, it.data.rounds || 12);
     pl.weapon = id;
-    const w = g.pickups.dropCash(pl.x + Math.sin(pl.heading) * 0.5, pl.z + Math.cos(pl.heading) * 0.5, 0, old, pl.y || 0, Math.max(1, rounds(r)));
-    if (w) w.data.sup = !!r.sup;
+    g.pickups.dropCash(pl.x + Math.sin(pl.heading) * 0.5, pl.z + Math.cos(pl.heading) * 0.5, 0, old, pl.y || 0, Math.max(1, rounds(r)), copyMods(r));
     g.audio.pickup();
     g.hud.toast(`Vous laissez ${theW(old)} pour ${theW(id)}.`);
     this.swapTo = null;
@@ -264,7 +265,7 @@ export class Armory {
       const w = WEAPONS[id], slot = slotOf(id);
       const out = slot && !this.room(id) ? (SLOTS[slot].ids.includes(pl.weapon) ? pl.weapon : this.victim(slot, id)) : null;
       const n = w.melee || w.pour ? '' : w.throw ? ` × ${rounds(r)}` : ` · ${rounds(r)} cartouches`;
-      items.push({ label: `Prendre ${theW(id)}${n}${r.sup ? ' · silencieux' : ''}${out ? ` (ranger ${theW(out)})` : ''}`, tag: 'Prendre', action: () => {
+      items.push({ label: `Prendre ${theW(id)}${n}${modLabel(id, r) ? ` · ${modLabel(id, r)}` : ''}${out ? ` (ranger ${theW(out)})` : ''}`, tag: 'Prendre', action: () => {
         if (out) this.stow(out, S);
         this.fetch(id, S);
         g.audio.pickup();
@@ -320,13 +321,14 @@ export class Armory {
     const b = v.boot, open = b && !b.torn ? b.a > 0.3 : this.active && this.active.v === v;
     const n = count(v.armory);
     if (!open || !n || !v.mesh || v.removed) { if (v.armoryMesh) v.armoryMesh.visible = false; return; }
-    const key = Object.keys(v.armory).join(',');
+    const key = Object.keys(v.armory).map((id) => id + modKey(id, v.armory[id])).join(',');
     if (!v.armoryMesh || v.armoryMesh.userData.key !== key) {
       if (v.armoryMesh) v.armoryMesh.removeFromParent();
       const grp = new THREE.Group();
       grp.userData.key = key;
       Object.keys(v.armory).filter((id) => WEAPONS[id]).forEach((id, i) => {
-        const m = new THREE.Mesh(gunGeo(WEAPONS[id].gun || 'pistol'), BODY_MAT);
+        const mk = modKey(id, v.armory[id]);
+        const m = new THREE.Mesh(gunGeo((WEAPONS[id].gun || 'pistol') + (mk ? ':' + mk : '')), BODY_MAT);
         // (lying across the boot floor, barrel to the side, sights up, one
         // behind the other: the gun's barrel is its −y, its top +z)
         m.quaternion.setFromRotationMatrix(LIE);
