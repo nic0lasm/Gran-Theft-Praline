@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { HDR_SAFE_GLSL } from './hdrGuard.js';
 
 const GW = 32, GH = 18; // metering grid
 
@@ -17,10 +18,11 @@ const vert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(positi
 // Each cell of the grid: 16 bilinear taps of the frame, log luminance (the
 // sun disc and the sky are capped so they do not decide alone).
 const meterFrag = `uniform sampler2D tDiffuse; uniform vec2 uStep; varying vec2 vUv;
+  ${HDR_SAFE_GLSL}
   void main(){
     float s = 0.0;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-      vec3 c = texture2D(tDiffuse, vUv + (vec2(float(i), float(j)) - 1.5) * uStep).rgb;
+      vec3 c = hdrSafe(texture2D(tDiffuse, vUv + (vec2(float(i), float(j)) - 1.5) * uStep).rgb);
       s += log(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 4.0));
     }
     gl_FragColor = vec4(s / 16.0, 0.0, 0.0, 1.0);
@@ -40,8 +42,11 @@ const adaptFrag = `uniform sampler2D tGrid; uniform sampler2D tPrev; uniform flo
       s += texture2D(tGrid, uv).r * k; w += k;
     }
     float L = s / w;
+    if (!(L > -20.0 && L < 20.0)) L = uRef;
     float target = clamp(uK * (uRef - L), uRange.x, uRange.y);
     float prev = texture2D(tPrev, vec2(0.5)).r;
+    // (never stuck on a NaN: a black frame for good)
+    if (!(prev > -4.0 && prev < 4.0)) prev = 0.0;
     float rate = 1.0 - exp(-uDt * (target > prev ? 0.8 : 1.8));
     gl_FragColor = vec4(mix(prev, target, rate), L, target, 1.0);
   }`;

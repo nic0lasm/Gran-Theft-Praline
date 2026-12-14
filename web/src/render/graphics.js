@@ -13,6 +13,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ExposurePass } from './exposure.js';
 import { AtmospherePass } from './atmosphere.js';
 import { MotionBlurPass } from './motionBlur.js';
+import { HDR_SAFE_GLSL, guardBloom } from './hdrGuard.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -219,6 +220,7 @@ const GradeShader = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tExpo; uniform float uExpoOn; uniform float vignette; uniform float saturation; uniform float contrast; uniform float warm;
     uniform float grain; uniform float aberration; uniform float uTime; varying vec2 vUv;
+    ${HDR_SAFE_GLSL}
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 d = vUv - 0.5;
@@ -229,6 +231,8 @@ const GradeShader = {
       vec2 off = d * aberration * r2 * 4.0;
       col.r = texture2D(tDiffuse, vUv + off).r;
       col.b = texture2D(tDiffuse, vUv - off).b;
+      // (a hot pixel left in the frame: white, not NaN, see hdrGuard.js)
+      col = hdrSafe(col);
       // Eye adaptation (exposure.js), in log units.
       col *= exp(texture2D(tExpo, vec2(0.5)).r * uExpoOn);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -425,6 +429,7 @@ export class Graphics {
     this.expo = new ExposurePass();
     composer.addPass(this.expo);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.35, 0.5, 0.92);
+    guardBloom(this.bloom); // (one pixel past the half floats blurred over the screen: a black frame)
     composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.expo.out = this.grade.uniforms.tExpo;

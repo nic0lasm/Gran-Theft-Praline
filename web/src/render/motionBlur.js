@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { HDR_SAFE_GLSL } from './hdrGuard.js';
 
 const TAPS = 10;
 const EXPOSURE = 1 / 120; // seconds the shutter stays open
@@ -30,6 +31,7 @@ const shader = {
     uniform mat4 uInvProj; uniform mat4 uCamWorld; uniform vec3 uCamPos; uniform mat4 uPrevVP;
     uniform float uScale; uniform float uNear; uniform float uMax; uniform float uAspect;
     varying vec2 vUv;
+    ${HDR_SAFE_GLSL}
     vec3 worldAt(vec2 uv, float z) {
       vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
       return (uCamWorld * vec4(vp.xyz / vp.w, 1.0)).xyz;
@@ -40,6 +42,7 @@ const shader = {
     }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb = hdrSafe(c.rgb); // (hdrGuard.js: one hot pixel smeared would spread)
       float z = texture2D(tDepth, vUv).r;
       vec3 wp = worldAt(vUv, min(z, 0.9999));
       float k = smoothstep(uNear, uNear * 1.6, distance(wp, uCamPos));
@@ -56,7 +59,7 @@ const shader = {
       for (int i = 0; i < ${TAPS}; i++) {
         vec2 uv = vUv + v * ((float(i) + j) / ${TAPS}.0 - 0.5);
         float f = far(uv);
-        s += texture2D(tDiffuse, uv).rgb * f; w += f;
+        s += hdrSafe(texture2D(tDiffuse, uv).rgb) * f; w += f;
       }
       gl_FragColor = vec4(s / w, c.a);
     }`,

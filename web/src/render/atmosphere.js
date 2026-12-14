@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { HDR_SAFE_GLSL } from './hdrGuard.js';
 
 const vert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -37,8 +38,10 @@ const AtmosphereShader = {
     uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uHaze;
     uniform float uBeta; uniform float uH; uniform float uStart; uniform float uMie; uniform float uShaft;
     varying vec2 vUv;
+    ${HDR_SAFE_GLSL}
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb = hdrSafe(c.rgb); // (hdrGuard.js)
       vec3 rays = uShaft > 0.0 ? uSunCol * (texture2D(tRays, vUv).r * uShaft) : vec3(0.0);
       float z = texture2D(tDepth, vUv).r;
       if (z >= 1.0) { gl_FragColor = vec4(c.rgb + rays * 0.5, c.a); return; } // the sky has its own haze
