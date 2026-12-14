@@ -198,6 +198,8 @@ export class Game {
     // Nor do the mirrors and the probe need the stone round the windows.
     if (wo.windowRelief) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden, this.gfx.waterHidden]) l.push(wo.windowRelief.group);
     if (wo.grassTufts) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden, this.gfx.waterHidden]) l.push(wo.grassTufts.group);
+    // The light squares of the photographed blocks far off (sliceBlocks.js): for the main view and the rivers' mirror only.
+    if (wo.sliceBlocks && wo.sliceBlocks.hautGroup) for (const l of [this.gfx.probeHidden, this.gfx.reflHidden]) l.push(wo.sliceBlocks.hautGroup);
     this.gfx.probeActors = () => [this.player.h.root, this.player.vehicle?.mesh].filter(Boolean);
     // Spawn point: first on the square (facing Louis XIV), then moved
     // between the Fnac and the McDo once the shop doors are placed.

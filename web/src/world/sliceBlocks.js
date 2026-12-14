@@ -610,15 +610,15 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   };
   // In the scene, its shaders made first (render/warmup.js: the first block
   // of a kind froze the frame it showed in). False when let go meanwhile.
-  const show = async (sc, still) => {
+  const show = async (sc, still, into = group) => {
     if (BLOCK_WARM.fn) { try { await BLOCK_WARM.fn(sc); } catch (e) { /* made at its first draw */ } }
     if (!still()) { release(sc); return false; }
-    group.add(sc);
+    into.add(sc);
     sc.updateMatrixWorld(true);
     return true;
   };
   const release = (sc) => {
-    group.remove(sc);
+    if (sc.parent) sc.parent.remove(sc);
     sc.traverse((m) => {
       if (!m.isMesh) return;
       m.geometry.dispose();
@@ -699,6 +699,10 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   // A square seen from high up, set up for the game: its vertices in the
   // game frame at their blocks' heights (the relief added where the far
   // models are bent by it), lit like them, its windows lit at night.
+  // (a group of their own: the city probe and the street mirrors leave it out, game.js)
+  const hautGroup = new THREE.Group();
+  hautGroup.name = 'sliceHaut';
+  world.scene.add(hautGroup);
   const hautY = blocks.map((b) => (steepOf(b) ? -RELIEF.lift : b.y || 0));
   const hautSteep = blocks.map((b) => steepOf(b));
   const setUpHaut = (src, k) => {
@@ -762,7 +766,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       const gltf = await loader.loadAsync(c.url);
       if (hautState[k] !== 1) return;
       const sc = setUpHaut(gltf.scene, k);
-      if (!await show(sc, () => hautState[k] === 1)) return;
+      if (!await show(sc, () => hautState[k] === 1, hautGroup)) return;
       hautScenes[k] = sc;
       hautState[k] = 2;
       for (const i of c.blocks) {
@@ -840,7 +844,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   }
   ready = true;
   return {
-    group, meshes, count: N,
+    group, hautGroup, meshes, count: N,
     loaded: () => state.reduce((n, s) => n + (s === 2), 0),
     sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0),
     haut: () => hautState.reduce((n, s) => n + (s === 2), 0),
