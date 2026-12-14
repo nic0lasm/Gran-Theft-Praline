@@ -37,6 +37,7 @@ const CONTACTS = [
   { id: 'garage', name: 'Sami, Garage Gerland', sub: 'Voitures sans papiers, réparations', initial: 'S', color: 'c-orange' },
   { id: 'avocat', name: 'Maître Berthier', sub: 'Avocat pénaliste', initial: 'A', color: 'c-dark' },
   { id: 'pizza', name: 'Pizza Gone', sub: 'Livrée en 30 secondes', initial: 'P', color: 'c-red' },
+  { id: 'raymond', name: 'Raymond Brachet', sub: 'Votre atelier de dragées', initial: 'R', color: 'c-pink', fab: true },
   { id: 'leo', name: 'Léo (coloc)', sub: 'Studio sous les toits', initial: 'L', color: 'c-teal' },
   { id: 'madame', name: 'Madame de Bellecour', sub: 'Appartement haussmannien', initial: 'M', color: 'c-purple' },
   { id: 'samu', name: 'SAMU (15)', sub: 'Urgences médicales', initial: '15', color: 'c-red' },
@@ -64,7 +65,7 @@ const SPAM = [
 const PLACES = [
   ['comptoir', 'Le Comptoir du Palais'], ['pralus', 'Pralus, rue de Brest'], ['planque', 'Planque'], ['garage', 'Garage Gerland'], ['armurerie', 'L’Arsenal du Rhône'],
   ['boulangerie', 'Boulangerie du Bon Pain'], ['peinture', 'Peinture Express'], ['hopital', 'Hôpital'],
-  ['commissariat', 'Commissariat'], ['entrepot', 'Entrepôt du quai'],
+  ['commissariat', 'Commissariat'], ['entrepot', 'Entrepôt du quai'], ['fabrique', 'Dragées Brachet'],
 ];
 
 const NEAREST = [
@@ -289,8 +290,9 @@ export class Phone {
 
   // Contacts and calls.
   scr_contacts() {
-    this.title('Contacts', `${CONTACTS.length} favoris`);
-    for (const c of CONTACTS) {
+    const list = CONTACTS.filter((c) => !c.fab || (this.game.fabrique && this.game.fabrique.owned));
+    this.title('Contacts', `${list.length} favoris`);
+    for (const c of list) {
       const b = this.row(c.name, c.sub, '☎', () => this.call(c));
       const av = el('span', `av ${c.color}`, c.initial);
       b.prepend(av);
@@ -322,6 +324,7 @@ export class Phone {
         if (g.stock.count) say(`T’as ${g.stock.count} boîte${g.stock.count > 1 ? 's' : ''} sur toi ? Je te les prends à ${formatMoney(g.stock.price().each)} pièce, au comptoir.`);
         if (g.stock.count && !m.active && g.deals) this.row('Trouver un client au détail', 'Mieux payé que Lulu, plus risqué', '€', () => { this.close(); g.deals.request(); });
         if (!m.active && g.bounty) this.row('Un mauvais payeur à retrouver ?', 'Une prime : vivant, ou une photo du corps', '⌖', () => { this.close(); g.bounty.request(); });
+        if (!m.active && g.fabrique) g.fabrique.phoneRow(this);
         if (g.racket && g.racket.recs.size) { const R = g.racket, due = R.pending; this.row('La tournée des enveloppes', `${R.recs.size} commerce${R.recs.size > 1 ? 's' : ''} sous protection · ${formatMoney(due)} à ramasser`, '€', () => { this.close(); R.round(); }); }
         if (g.time - this.hintAt > 240) {
           this.row('Demander un tuyau sur le butin de 2009', 'Lulu se souvient de ses planques', '?', () => {
@@ -346,6 +349,11 @@ export class Phone {
         const bc = g.world.bellecourCenter;
         go({ x: bc.x, z: bc.z + 34 }, 'Place Bellecour');
         for (const [id, name] of PLACES) if (g.world.pois[id]) go(g.world.pois[id], name);
+        break;
+      }
+      case 'raymond': {
+        const F = g.fabrique;
+        if (F) F.phoneCall(this, say);
         break;
       }
       case 'garage': {

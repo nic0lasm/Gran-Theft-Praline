@@ -357,6 +357,19 @@ export const BRANDS = {
     },
     window: { frame: '#1a237e', glow: '#e8f0ff', accent: '#ffffff' },
   },
+  // The old dragée maker's of rue de la Martinière, the player's business
+  // once bought (systems/fabrique.js).
+  fabrique: {
+    name: 'Dragées Brachet', short: 'Brachet', color: '#ad1457', icon: '◉', iconColor: '#fff', noLabel: true,
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#f1e6d2'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#7a1238'; ctx.lineWidth = 6; ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#7a1238'; fit(ctx, 'DRAGÉES BRACHET · DEPUIS 1932', w - 90, h * 0.4);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('DRAGÉES BRACHET · DEPUIS 1932', w / 2, h / 2 + 2);
+    },
+    window: { frame: '#4a1426', glow: '#ffe2c4', accent: '#ad1457' },
+  },
   entrepot: {
     name: 'Entrepôt du quai', short: 'Entrepôt', color: '#5d4037', icon: '▦', iconColor: '#fbc02d', noLabel: true,
     sign(ctx, w, h) {
