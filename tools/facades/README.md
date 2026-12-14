@@ -75,7 +75,18 @@ cars hardly reach the storeys painted (above the game's ground floor), and
 where the pictures do agree the median still rules. It pays on fronts painted
 from pictures on foot (taken on many days: lyon-25 repaints the east of the rive
 gauche with it); on car pictures the windows stay soft for another reason, the
-pictures' own registration, and a repaint changed little.
+pictures' own registration, and a repaint changed little (lyon-27 registers them
+by structure from motion instead: walk/README, "Car pictures").
+
+`AGREE` (0.5) and `OCC_CLEAR` (off): a texel is left to the photomesh where the
+tree mask says a crown stands before the wall, or where under `AGREE` of its
+views' weight agree over a metre or so. Pictures of the same street taken in
+other seasons and years (the trees in leaf or bare, other shutters, other light)
+agree less than one day's pictures do: on the rive gauche's car fronts the
+median share was 0.47, and half of every front went back to the soft photomesh
+in blocks. `AGREE=0.3` keeps them. `OCC_CLEAR=2` lifts the tree mask wherever at
+least two pictures see the texel clear of any crown (the mask is the union of all
+pictures' trees, so a plane tree seen from one side hid the wall from all of them).
 
 **Walls** (`walls.py`). Fronts first (above). Each street triangle of the block goes to the
 game's wall it lies on (the plan's walls, `sliceBaked.json`). A wall is
