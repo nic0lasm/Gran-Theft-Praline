@@ -13,6 +13,7 @@ import { inst, hplane, glowMat, repeatTex, glass, menu, pastryGeos } from './qua
 import { flatFront, sleepAt, onSeat } from './appartDefs.js';
 import { MISSIONS } from './missions.js';
 import { WEAPONS, GUNS } from './weapons.js';
+import { poolTable } from './pool.js';
 
 const PRALINES = 20; // as in pickups.js
 
@@ -699,7 +700,7 @@ function comptoir() {
   return {
     id: 'comptoir', brand: 'comptoir', size: [14, 14], height: 3.6,
     street: { poi: 'comptoir', width: 8 },
-    welcome: 'le zinc, les habitués, et derrière la porte « Privé », l’arrière-salle où Lulu fait ses affaires.',
+    welcome: 'le zinc, les habitués, le billard à pièces, et derrière la porte « Privé », l’arrière-salle où Lulu fait ses affaires.',
     onEnter(s) {
       const m = s.game.missions, g = s.game;
       if (!m.active && m.index < MISSIONS.length) setTimeout(() => g.hud.toast(`Lulu vous fait signe depuis le comptoir : mission « ${MISSIONS[m.index].title} » (parlez-lui).`), 2500);
@@ -726,7 +727,7 @@ function comptoir() {
         B.box(sx * W / 2 - (sx > 0 ? 0.08 : 0), 0, sx * W / 2 + (sx > 0 ? 0 : 0.08), 8, 1.23, 1.28, brass, null, false);
       }
       // Globe lamps.
-      for (const [x, z] of [[-1, 3.5], [-5.6, 2.9], [4, 3]]) {
+      for (const [x, z] of [[-1, 3.5], [-5.6, 2.9]]) {
         B.box(x - 0.01, z - 0.01, x + 0.01, z + 0.01, H - 0.6, H, brass, null, false);
         const b = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffc77a, emissiveIntensity: 1.3 }));
         b.position.set(x, H - 0.7, z); B.group.add(b);
@@ -805,8 +806,15 @@ function comptoir() {
       // Horse racing on the TV over the counter.
       B.tv = screenTV(B, 4.9, 2.55, 6.9, 1.1, 0.62);
       B.tvT = 0;
-      for (const [x, z] of [[-2.5, 2.5], [1.5, 2.8], [4.5, 3.5], [-3.5, 4.2], [0, 1.5]]) B.spot(x, z);
+      for (const [x, z] of [[-2.5, 2.5], [1.5, 2.8], [-3.5, 4.2], [0, 1.5]]) B.spot(x, z);
       B.npc('customer', 1.4, 3.6, Math.PI, { outfit: { jacket: 0x37474f, hairStyle: 'short' } });
+
+      // -- The pool table (a coin-op English table, systems/pool.js) and Momo,
+      // the regular who plays it for money.
+      poolTable(B, 4.3, 2.7);
+      B.npc('regular', 6.05, 4.15, -2.3, { name: 'Momo', data: { poolMate: true }, outfit: { female: false, bag: null, shopping: null, legs: 'pants', hairStyle: 'short', hair: 0x2a2018, beard: true, jacket: null, top: 0x7b1f2b, bottom: 0x2b3440, build: 1.05, sleeves: 'long' } });
+      B.act({ x: 2.75, z: 2.7, r: 1.0, cond: (s) => !(s.game.pool && s.game.pool.on), label: 'Jouer au billard (2 € la partie)', act: (s) => s.game.pool.menu(s) });
+      B.act({ x: 5.85, z: 1.6, r: 0.8, cond: (s) => !(s.game.pool && s.game.pool.on), label: 'Jouer au billard (2 € la partie)', act: (s) => s.game.pool.menu(s) });
 
       // -- Partition to the back room.
       B.wallX(8, -W / 2, W / 2, B.mat(0x1d2a22, { roughness: 0.9 }), [[-1, 1]]);
@@ -855,7 +863,7 @@ function comptoir() {
       B.npc('customer', 4.8, 9.45, 0, { sit: true, outfit: { hairStyle: 'buzz', jacket: 0x1f3d2b } });
       B.act({ x: 3.6, z: 10.6, r: 0.8, label: 'Jouer une main de poker (50 €)', act: (s) => poker(s) });
 
-      B.light(-1, 3.8, 0xffe2b8, 26);
+      B.light(0.6, 3.4, 0xffe2b8, 30);
       B.light(0, 11.4, 0xfff0d0, 22);
       B.light(4.8, 10.6, 0xfff3c4, 12);
       void sys;

@@ -338,7 +338,9 @@ export class WeaponSystem {
         g.effects.add(m, 0.5, (it, kk, dt) => { v.y -= 9.8 * dt; m.position.addScaledVector(v, dt); m.scale.setScalar(0.25 + (1 - kk) * 0.3); mat.opacity = 0.7 * kk; });
       }
     } else {
-      // A shop window takes it (shotGlass.js), or the stone does.
+      // A shop window takes it (shotGlass.js), or the stone does; inside,
+      // a jeweller's counter (jewelDefs.js).
+      if (g.interior && g.interior.def.onShot && g.interior.def.onShot(g.interiors, hit.point, from)) return;
       if (g.shotGlass && !g.interior && hit.kind === 'wall' && g.shotGlass.shot(hit.point, dir, from)) return;
       g.effects.sparks(hit.point, 0xd8cdb5, 4);
       if (!g.interior) g.audio.impact('stone', hit.point.x, hit.point.z, 0.8);

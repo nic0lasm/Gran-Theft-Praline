@@ -247,6 +247,16 @@ function feedArm(t) {
   return _feed;
 }
 
+// The pool stroke (state 'cue'): the forearm's swing from the elbow for a
+// stroke progress k (0..0.75 slow practice strokes, then back, then through).
+// Positive = back. pool.js moves the cue with the same curve.
+export function cueSwing(k) {
+  k = Math.max(0, Math.min(1, k));
+  if (k < 0.75) return 0.16 * Math.sin((k / 0.75) * Math.PI * 4) * Math.min(1, k * 8);
+  if (k < 0.86) { const u = (k - 0.75) / 0.11; return 0.42 * u * u * (3 - 2 * u); }
+  const u = (k - 0.86) / 0.14; return 0.42 - 0.8 * Math.min(1, u * 1.6);
+}
+
 export class Humanoid {
   constructor(outfit, scale = 1) {
     const o = { hairStyle: 'short', sleeves: 'long', legs: 'pants', ...outfit };
@@ -815,6 +825,38 @@ export class Humanoid {
       this.head.rotation.x = 0.45;
     }
     else if (state === 'punch') { const k = Math.sin(Math.min(1, punchT) * Math.PI); ar = -Math.PI / 2 * k - 0.2; er = -(1 - k) * 1.6; al = -0.5; el = -1.8; }
+    else if (state === 'smash') {
+      // A blow brought down on a display case (the gun butt, or the fist):
+      // the right arm up high, then down hard with the body behind it, a
+      // moment on the glass, back up; the left arm out for balance.
+      const k = Math.min(1, punchT);
+      let a, e2, lean;
+      if (k < 0.45) { const u = k / 0.45, s = u * u * (3 - 2 * u); a = -0.3 - 2.4 * s; e2 = -0.4 - 0.9 * s; lean = -0.12 * s; }
+      else if (k < 0.58) { const u = (k - 0.45) / 0.13, s = u * u; a = -2.7 + 2.2 * s; e2 = -1.3 + 1.2 * s; lean = -0.12 + 0.52 * s; }
+      else if (k < 0.75) { a = -0.5; e2 = -0.1; lean = 0.4; }
+      else { const u = (k - 0.75) / 0.25, s = u * u * (3 - 2 * u); a = -0.5 + 0.2 * s; e2 = -0.1 - 0.3 * s; lean = 0.4 * (1 - s); }
+      ar = a; er = e2; arz = 0.1; al = -0.35; el = -0.6; alz = 0.4;
+      // (the lean in the hips: an avatar's spine follows them)
+      this.hips.rotation.x = lean * 0.75; this.torso.rotation.x = lean * 0.25; this.head.rotation.x = 0.25 + lean * 0.3;
+      // (the legs kept under him: the hips' lean taken back off the thighs)
+      this.legL.rotation.x = -0.22 - lean * 0.75; this.kneeL.rotation.x = 0.3; this.legR.rotation.x = 0.12 - lean * 0.75;
+    }
+    else if (state === 'cue') {
+      // Down on a pool shot: bent low over the cue (the lean in the hips,
+      // legs kept under him), the left arm out along the cloth as the
+      // bridge, the right forearm hanging from the elbow and swinging the
+      // cue; punchT: practice strokes up to 0.75, back, then through.
+      const lean = 0.95, sw = cueSwing(punchT);
+      this.hips.rotation.x = lean * 0.75; this.torso.rotation.x = lean * 0.25;
+      this.hips.position.y = 0.91;
+      this.legL.rotation.x = -0.28 - lean * 0.75; this.kneeL.rotation.x = 0.38;
+      this.legR.rotation.x = 0.16 - lean * 0.75; this.kneeR.rotation.x = 0.06;
+      this.legL.rotation.z = 0.06; this.legR.rotation.z = -0.1;
+      al = -1.8; el = -0.14; alz = -0.16;
+      ar = 0.5; arz = -0.2; er = -1.5 + sw;
+      this.torso.rotation.y = -0.12;
+      this.head.rotation.x = -0.78;
+    }
     else if (state === 'swing') {
       // Two-handed swing (bat, stick): wind up over the shoulder, sweep across.
       const k = Math.min(1, punchT), wind = k < 0.32, u = wind ? k / 0.32 : (k - 0.32) / 0.68;

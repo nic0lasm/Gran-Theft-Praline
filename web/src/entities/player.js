@@ -1813,8 +1813,11 @@ export class Player {
       // Busy with an action (cooking, toilets, fitting room…): stand still.
       this.vx = this.vz = 0; this.speed = 0;
       if (this.busyHeading !== undefined) this.heading = dampAngle(this.heading, this.busyHeading, 10, dt);
-      this.h.gun.visible = false;
-      this.h.animate(dt, this.busySpeed || 0, this.busyAnim || 'work');
+      // (a blow struck with what is in his hand: the gun stays out)
+      const bw = this.busyGun && WEAPONS[this.weapon];
+      this.h.gun.visible = !!bw && this.weapon !== 'fists' && (!bw.melee || !!bw.gun);
+      if (this.h.gun.visible) this.h.setGun(gunKind(this, bw));
+      this.h.animate(dt, this.busySpeed || 0, this.busyAnim || 'work', this.busyK || 0);
       this.h.root.position.set(this.x, this.busyY || 0, this.z);
       leanPose(this.h.root, this.heading, null);
       return;

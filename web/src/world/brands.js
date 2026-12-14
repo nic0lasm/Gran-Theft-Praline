@@ -261,6 +261,19 @@ export const BRANDS = {
     },
     window: { frame: '#30343a', glow: '#eef4ff', accent: '#1565c0' },
   },
+  // The real jewellers and watchmakers (jewelDefs.js): their own names on
+  // their fronts.
+  bijouterie: {
+    name: 'Bijouterie', short: 'Bijoux', color: '#c9a227', icon: '◆', iconColor: '#fff', noLabel: true,
+    signBg: '#141a26', signFg: '#d9bf78', signFont: 'italic 50px Georgia, serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#141a26'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#d9bf78'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'italic 50px Georgia, serif';
+      ctx.fillText('Joaillerie', w / 2, h / 2);
+    },
+    window: { frame: '#1c1c22', glow: '#fff0d0', accent: '#c9a227' },
+  },
   // The places of the story (see lieuxDefs.js).
   planque: {
     name: 'Planque', short: 'Planque', color: '#2e7d32', icon: '⌂', iconColor: '#fff', noLabel: true,

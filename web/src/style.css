@@ -230,6 +230,19 @@
   #meter .track { position: relative; height: 16px; background: rgba(8,10,16,.65); border-radius: 8px; margin-top: 8px; overflow: hidden; }
   #meter .zone { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, #36b56f, #63e08f); }
   #meter .cursor { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
+  /* Pool at Lulu's (systems/pool.js): the two players, their balls, the stake. */
+  #pool { position: absolute; top: calc(var(--hud-pad) + 4px); left: var(--hud-pad); display: none; min-width: 230px; padding: 10px 14px; border-radius: 10px; background: rgba(8,10,16,.62); font: 600 14px/1.4 var(--f-ui); text-shadow: var(--soft); }
+  #pool .row { display: flex; align-items: center; gap: 10px; padding: 3px 0; opacity: .62; }
+  #pool .row.turn { opacity: 1; }
+  #pool .row.turn .who::before { content: '▸ '; color: #f2c14e; }
+  #pool .who { min-width: 74px; }
+  #pool .balls { display: flex; gap: 4px; font-weight: 400; font-size: 12px; opacity: .85; }
+  #pool .balls i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset -2px -2px 3px rgba(0,0,0,.35); }
+  #pool .balls i.r { background: #c3161f; } #pool .balls i.y { background: #f0bc00; } #pool .balls i.k { background: #0c0c0c; outline: 1px solid #777; }
+  #pool .balls i.in { opacity: .18; }
+  #pool .stake { margin-top: 6px; font-size: 12px; opacity: .8; }
+  #pool .keys { margin-top: 6px; font: 400 11px/1.5 var(--f-ui); opacity: .75; }
+  #pool kbd { font: 600 10px var(--f-ui); padding: 0 4px; border: 1px solid rgba(255,255,255,.4); border-radius: 3px; }
   #meter .hint { font-size: 12px; opacity: .8; margin-top: 4px; }
   #map-legend i.c-shop { background: #ffc72c; }
   #map-legend i.c-metro { background: #d6001c; border-radius: 0; }

@@ -44,7 +44,9 @@ import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
+import { JewelJob } from './systems/jewelJob.js';
 import { GunLight, GunBench } from './systems/gunGear.js';
+import { PoolGame } from './systems/pool.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
@@ -243,8 +245,10 @@ export class Game {
     this.deals = new Deals(this); // street deals of the stolen pralines
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
+    this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
     this.gunLight = new GunLight(this); // the tactical light on his gun (L)
     this.gunBench = new GunBench(this); // Marcel's bench: accessories and finishes
+    this.pool = new PoolGame(this); // the pool table at Lulu's bar
     this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
@@ -344,6 +348,7 @@ export class Game {
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
+    if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
@@ -582,8 +587,10 @@ export class Game {
         this.deals.reset();
         this.armory.reset();
         this.bankJob.reset();
+        this.jewelJob.reset();
         this.gunLight.reset();
         this.gunBench.close();
+        this.pool.stop('trouble');
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -948,6 +955,7 @@ export class Game {
     this.deals.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
+    this.jewelJob.update(dt);
     this.gunLight.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
@@ -960,6 +968,7 @@ export class Game {
     this.props.update(dt);
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
+    this.pool.update(dt); // (after the camera: the table's own views)
     this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
