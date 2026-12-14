@@ -176,3 +176,42 @@ only within `HTOL=1.0` of the rig's height. Fits of 0.17 to 0.30 m wall median; 
 down (trees, lamp posts and cars painted on the wall, mixed buildings, smears), and the blocks left with no sharp
 wall keep their photomesh model (fourviere-059, the biggest, came out smeared). 32 blocks replaced, 126 sharp
 walls. The hill's many low garden and retaining walls are fronts too: plain, but they are the real stone.
+
+## Car pictures (lyon-27)
+
+The rive gauche's blocks painted from the Grand Lyon car pictures (lyon-23) stayed soft up close, and a repaint
+with one picture per window (lyon-26) changed little: the pictures were registered one by one on the photomesh
+from their GPS, and one whole survey (collection 6b8c3b02, January 2020, the one that sees most of the
+rive gauche) has its GPS 20 to 27 m off along the street, so most of its pictures registered wrongly or not at
+all. They are now registered with one another by structure from motion, as the pictures on foot are, and
+anchored on the photomesh the same way.
+
+- `cars.py` gathers the car pictures within 22 m of the target blocks' walls, one every 5 m of each sequence
+  (2,000 pictures for the rive gauche, the summer surveys of 2020 and 2021 included: without them some fronts
+  were seen by too few pictures, a dozen, to be called sharp),
+  flagged `car`: `texture.py` paints them as car pictures (at the photomesh's depth, not on the flat stone of
+  the narrow lanes), only their registration changes.
+- `sfm.py` with `SIGMA_grandlyon=2` (the GPS as loose priors), `MAXSZ=3200 NFEAT=8192`, sequential and spatial
+  matching (`OVERLAP=6 NEIGH=20 MAXD=25`), mapped by districts (`SUBSET`, the game's z, overlapping) with
+  `MAPPER=inc PRIORS=1`; the January 2020 survey falls in place among the others. Then `level.py`,
+  `prior_align.py`, `icp.py` and `export.py` (`LIFT=0.45 HTOL=1.0`) as above; wall fits of 0.12 to 0.16 m.
+  The far north (rivegauche-070 to 091) broke into small models that fit badly: left as they were.
+- Painted with `SHARP=1 TEX_TARGET=0.016 TEX_NT=6 WALK_MIX=1 PICK_SPLIT=0.5 OCC_CLEAR=2 AGREE=0.3` (README,
+  `AGREE` and `OCC_CLEAR`: pictures of several years agree less, and the tree mask hid whole fronts). Every
+  picture now lands on the same stone: the fronts come out sharp to the mouldings. One block at a time when it
+  is big (the biggest take 8 GB).
+- Every front looked at in contact sheets (`out/<id>-check.json`: smears at the roof line, trees and lamp posts
+  on the wall, scaffolding); a block replaces the last version's only where its sharp walls are not shorter
+  than before. 34 blocks replaced, their sharp walls from 2.6 to 4.0 km.
+- Fourvière's two blocks left without a sharp model (lyon-25): 143 Grand Lyon car pictures of January 2022 round
+  them, mapped together (two models, 76 and 34 pictures; only the first fits the walls, 0.17 m). fourviere-059
+  got 6 sharp fronts, but seen in the game its loggias are torn open to the sky in the photomesh's shapes:
+  left to the game's buildings as before. fourviere-097 is seen by none of the registered pictures.
+
+```sh
+python3 cars.py targets.json                 # -> walk.json (fetch_panoramas.py and the pictures first)
+python3 prep.py rg all
+CAMERA_MODE=PER_IMAGE SIGMA_grandlyon=2 MAXSZ=3200 NFEAT=8192 python3 sfm.py rg feat
+OVERLAP=6 NEIGH=20 MAXD=25 python3 sfm.py rg match
+SUBSET=$FACADES_WORK/sfm/rg/d1.json OUT=sp_d1 MAPPER=inc PRIORS=1 SIGMA_grandlyon=2 python3 sfm.py rg map
+```

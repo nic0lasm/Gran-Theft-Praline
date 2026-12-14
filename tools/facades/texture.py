@@ -17,7 +17,7 @@ from fronts import fronts as make_fronts
 
 TARGET = float(os.environ.get('TEX_TARGET', 0.025))  # texel (m); 0.016 for the sharper slopes (SHARP)
 SHARP = os.environ.get('SHARP') == '1'  # each texel from one picture (pick), not the blend
-AGREE = 0.5  # share of the weight of a texel's views that agree, over ~1 m, to trust them
+AGREE = float(os.environ.get('AGREE', 0.5))  # share of the weight of a texel's views that agree, over ~1 m, to trust them
 SLICE = json.load(open(SLICE_PATH))
 OUT = wpath('out')
 os.makedirs(OUT, exist_ok=True)
@@ -268,6 +268,10 @@ def main(bid, regs_min=0.3):
         r = json.load(open(f))
         if r['meta'].get('lic', 'etalab-2.0') not in lics:
             continue
+        # (car pictures placed by structure from motion, walk/README "car pictures": painted as car
+        # pictures, at the photomesh's depth, which their wide streets' fronts have)
+        if r['meta'].get('car'):
+            r['meta']['walk'] = False
         # (pictures on foot: only once refine_walk.py has brought them onto the painted fronts, v 5,
         # or for the first painting it starts from, WALK_FIRST)
         walk = r['meta'].get('walk') and (r.get('v') == 5 or (os.environ.get('WALK_FIRST') and r.get('v') == 4))
@@ -466,6 +470,8 @@ def main(bid, regs_min=0.3):
         if SHARP and t['ids'].max() >= 0:
             mean = pick(t, mean, tot2 / np.maximum(tot, 1e-9))
             print('    picked', round(t['picked'], 2), flush=True)
+        # (how many pictures see the texel clear of trees: OCC_CLEAR, below)
+        nclear = ((t['ids'] >= 0) & (t['wts'] > 0)).sum(0)
         t.pop('ids', None)
         t['cols'] = None
         has = tot > 1e-6
@@ -484,6 +490,10 @@ def main(bid, regs_min=0.3):
         # facade's own bays (inpaint below)
         # (where the views disagree, glass mostly, the weighted median stands)
         occ = t['wveg'] > 0.55 * np.maximum(t['wall'], 1e-9)
+        # (OCC_CLEAR=n: unless n pictures at least see it clear: the car pictures placed by structure from
+        # motion are many, most of them through the quais' plane trees, while a few see the front between them)
+        if int(os.environ.get('OCC_CLEAR', 0)) > 0:
+            occ &= nclear < int(os.environ['OCC_CLEAR'])
         occ &= has
         t['img'] = np.clip(mean, 0, 1)
         # where the views keep disagreeing over a metre or so (not a window: a front seen through
