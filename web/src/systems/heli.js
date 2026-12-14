@@ -201,11 +201,16 @@ export class Helis {
     g.audio.door();
     g.events.emit('enterVehicle', h);
     if (!this.tip) { this.tip = true; g.hud.toast('Hélicoptère : Espace pour monter, Maj pour descendre, Z/S pour piquer et cabrer, Q/D pour tourner. Sans rien toucher, il reste en vol stationnaire. F pour descendre une fois posé.'); }
+    // (a parachute under the seat: parachute.js)
+    if (g.para) g.para.equip();
   }
 
   leave(pl, force = false) {
     const g = this.game, h = pl.vehicle;
     if (!h) return;
+    // In flight: out of the door, a free fall (parachute.js); the machine
+    // left to itself falls.
+    if (h.alt > 2.5 && g.para && !pl.dead && !h.exploded) { this.ditch(pl, h); return; }
     if (!force && h.alt > 2.5) { g.hud.toast('Posez-vous d’abord (Maj pour descendre).'); return; }
     h.driver = null;
     h.engine = false;
@@ -223,6 +228,23 @@ export class Helis {
     g.events.emit('exitVehicle', h);
     // (jumped from a little height: a fall)
     if (h.alt > 1.2 && pl.knockDown) { pl.y = 0; if (pl.knockDown({ x: h.vx * 0.5, y: 0.5, z: h.vz * 0.5 }, 1)) pl.hurt(h.alt * 4); }
+  }
+
+  ditch(pl, h) {
+    const g = this.game;
+    h.driver = null;
+    h.engine = false;
+    h.ditched = h.alt > 15; // (high enough to come down hard)
+    this.leftT = g.time;
+    pl.vehicle = null;
+    g.scene.add(pl.h.root);
+    pl.h.root.rotation.set(0, pl.heading, 0);
+    pl.h.root.visible = true;
+    const p = h.doorPoint(-1);
+    pl.x = p.x; pl.z = p.z; pl.y = h.y - 0.5;
+    g.audio.door();
+    g.events.emit('exitVehicle', h);
+    g.para.bail(pl, { x: h.x, z: h.z, vx: h.vx, vz: h.vz, vy: h.vy, heading: h.heading });
   }
 
   // The player at the controls (player.updateBoating hands over here).
@@ -245,6 +267,7 @@ export class Helis {
       if (h.burnTimer > 0 && !h.dead) g.hud.help('L’hélicoptère est touché ! Posez-vous et sortez (F) !');
       else if (h.rotorK < 0.95 && h.engine && !g.hud.helpLocked) g.hud.help(`Turbine : ${Math.round(h.rotorK * 100)} %`);
       else if (h.landed && !g.hud.helpLocked) g.hud.help('Espace : décoller · F : descendre');
+      else if (h.alt > 30 && pl.chute && !g.hud.helpLocked) g.hud.help('F : sauter en parachute');
     }
     g.audio.engine(false, 0, 0);
   }
@@ -279,12 +302,12 @@ export class Helis {
       h.vx *= Math.exp(-6 * dt); h.vz *= Math.exp(-6 * dt);
     }
     // Up and down: the collective, or a fall without lift.
-    const vyT = h.dead ? -14 : h.burnTimer > 0 ? -2.5 + c.coll * 2 : lift ? c.coll * 7 : air ? -9 * (1 - h.rotorK) : 0;
+    const vyT = h.dead ? -14 : h.ditched && air ? -16 : h.burnTimer > 0 ? -2.5 + c.coll * 2 : lift ? c.coll * 7 : air ? -9 * (1 - h.rotorK) : 0;
     h.vy = lerp(h.vy, vyT, Math.min(1, dt * (h.dead ? 0.8 : 1.8)));
     const ox = h.x, oz = h.z, oy = h.y;
     h.x += h.vx * dt; h.z += h.vz * dt; h.y += h.vy * dt;
     if (h.y > CEIL) { h.y = CEIL; h.vy = Math.min(0, h.vy); }
-    if (h.dead) { h.heading += dt * 3.5; h.roll = Math.sin(g.time * 2.3) * 0.3; }
+    if (h.dead || (h.ditched && air)) { h.heading += dt * 3.5; h.roll = Math.sin(g.time * 2.3) * 0.3; }
     // Walls: the four points of the machine against the buildings below
     // their roofs.
     let impact = 0;
@@ -330,6 +353,8 @@ export class Helis {
       else if (h.burnTimer <= 0) { h.dead = true; h.engine = false; }
     }
     if (h.dead && h.landed && !h.exploded) this.blowUp(h);
+    // (left in the air with nobody at the controls: it comes down hard)
+    if (h.ditched && h.landed && !h.exploded) { if (impact > 3 || h.vy < -6) this.blowUp(h); else h.ditched = false; }
     h.sync();
     // The rotor, the blur of its disc, the strobe.
     h.m.rotor.rotation.y += dt * 42 * h.rotorK;
@@ -348,7 +373,7 @@ export class Helis {
     for (const o of h.chassis.children) if (o.material && o.material.color && !o.material.transparent) o.material.color.multiplyScalar(0.18);
     const pl = g.player;
     if (pl.vehicle === h) { this.leave(pl, true); pl.hurt(200); }
-    this.respawnT = 600;
+    this.respawnT = h.ditched ? 90 : 600; // (ditched: the company sends another one soon)
   }
 
   update(dt) {
@@ -379,7 +404,7 @@ export class Helis {
       g.audio.heli(h.rotorK * clamp(1 - (d - 8) / 260, 0, 1) * (pl.vehicle === h ? 0.75 : 1), Math.min(1, h.speed / 30 + h.rotorK * 0.3));
     }
     // On foot next to one: F to get in. (and not through its cabin)
-    if (!pl.vehicle && !pl.dead && !pl.rag && !g.interior) {
+    if (!pl.vehicle && !pl.dead && !pl.rag && !pl.sky && !g.interior) {
       for (const hh of this.list) {
         if (hh.alt > 2 || !hh.contains(pl.x, pl.z, 0.25)) continue;
         const ux = pl.x - hh.x, uz = pl.z - hh.z, rx = Math.cos(hh.heading), rz = -Math.sin(hh.heading);

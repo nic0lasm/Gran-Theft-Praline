@@ -482,7 +482,7 @@ export class PickupSystem {
       const d = dist(pl.x, pl.z, it.x, it.z);
       const reach = pl.vehicle ? 2.4 : 1.3;
       const allowCar = it.kind === 'praline' || it.kind === 'cash' || it.kind === 'health' || it.kind === 'armor';
-      if (!pl.dead && !it.fall && d < reach && (allowCar || !pl.vehicle)) {
+      if (!pl.dead && !it.fall && d < reach && (allowCar || !pl.vehicle) && !pl.sky && (pl.y || 0) < 3) {
         // (a gun with no room for it on him: left there, E swaps: armory.js)
         if (!allowCar && g.armory.canSwap(it)) { if (!pl.vehicle && (!this.swapTo || d < this.swapD)) { this.swapTo = it; this.swapD = d; } continue; }
         if (this.collect(it) !== false) this.remove(it);
@@ -494,7 +494,7 @@ export class PickupSystem {
       m.mesh.visible = dist(pl.x, pl.z, m.poi.x, m.poi.z) < 160;
     }
     const shop = this.nearShop();
-    if (shop && !pl.dead) {
+    if (shop && !pl.dead && !pl.sky) {
       const label = SHOP_ICONS[shop.id].label;
       g.hud.help(`E : ${label}`);
       if (g.input.hit('KeyE')) this.openShop(shop.id);

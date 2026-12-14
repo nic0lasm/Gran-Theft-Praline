@@ -373,7 +373,7 @@ export class PoliceSystem {
     // One star (two against a man with no gun in his hand): the taser
     // rather than the pistol. A shout, a second's aim, the darts.
     const lethal = LETHAL(pl.weapon) && !pl.cuffs; // (cuffed, on the run: no gun in his hands)
-    const taserOk = !c.swat && !yielding && !held && !pl.vehicle && !pl.dead && !pl.swim && !pl.rag && !pl.getup && !g.interior &&
+    const taserOk = !c.swat && !yielding && !held && !pl.vehicle && !pl.dead && !pl.swim && !pl.sky && !pl.rag && !pl.getup && !g.interior &&
       (this.wanted === 1 || (this.wanted === 2 && !lethal));
     c.nearT = los && d < 9 ? (c.nearT || 0) + dt : 0;
     if (c.taserAim) {
@@ -476,7 +476,7 @@ export class PoliceSystem {
       }
     }
     // Running away on foot from one or two stars: a dive at his legs.
-    if (this.wanted <= 2 && !held && !yielding && !pl.vehicle && !pl.rag && !pl.dead && !pl.getup && pl.speed > 2.2 && d < 2.3 && d > 0.5 && g.time > (c.tackleCd || 0)) {
+    if (this.wanted <= 2 && !held && !yielding && !pl.vehicle && !pl.rag && !pl.dead && !pl.getup && !pl.sky && pl.speed > 2.2 && d < 2.3 && d > 0.5 && g.time > (c.tackleCd || 0)) {
       const ux = (pl.x - c.x) / d, uz = (pl.z - c.z) / d;
       if (pl.vx * ux + pl.vz * uz > 1) { // (he is getting away from this one)
         c.tackleCd = g.time + rand.range(5, 8);
@@ -492,7 +492,7 @@ export class PoliceSystem {
     // On the ground with a cop over him: the cuffs come quickly.
     if (pl.rag && d < 2.4 && this.wanted <= 2) { this.arrest += dt * 1.2; this.arrestBy = c; }
     // Arrest when close.
-    if (d < 1.9 && !held && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
+    if (d < 1.9 && !held && !pl.sky && (this.wanted <= 2 || yielding) && (!pl.vehicle || pl.vehicle.speed < 1)) {
       this.arrest += dt * (yielding ? 1.6 : 1);
       this.arrestBy = c;
     }

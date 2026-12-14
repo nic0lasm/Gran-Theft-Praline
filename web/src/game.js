@@ -36,6 +36,7 @@ import { Plunge } from './systems/plunge.js';
 import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
+import { Parachute } from './systems/parachute.js';
 import { MyCar } from './systems/myCar.js';
 import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
@@ -237,6 +238,7 @@ export class Game {
     this.downed = new Downed(this);
     this.taser = new Taser(this);
     this.helis = new Helis(this);
+    this.para = new Parachute(this); // out of the helicopter in flight: free fall, canopy, landing
     this.myCar = new MyCar(this);
     this.partner = new Partner(this);
     this.bootBodies = new BootBodies(this);
@@ -347,6 +349,7 @@ export class Game {
     if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
+    if (this.para) this.para.reset();
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
     if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
@@ -591,6 +594,7 @@ export class Game {
         this.gunLight.reset();
         this.gunBench.close();
         this.pool.stop('trouble');
+        this.para.reset();
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -969,6 +973,7 @@ export class Game {
     this.attractions.update(dt);
     if (!this.attractions.riding) this.cam.update(dt);
     this.pool.update(dt); // (after the camera: the table's own views)
+    this.para.update(dt); // (the canopy over him, where the body is now)
     this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);

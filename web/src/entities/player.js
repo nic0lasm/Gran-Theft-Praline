@@ -1410,7 +1410,7 @@ export class Player {
 
   // Knocked over alive (a car, a blast): an active fall, then back up.
   knockDown(v, spin = 1, car = null) {
-    if (this.rag || this.vehicle || this.swim || this.dive || this.climb || !(this.game.bodies && this.game.bodies.ready)) return false;
+    if (this.rag || this.vehicle || this.swim || this.dive || this.climb || this.sky || !(this.game.bodies && this.game.bodies.ready)) return false;
     if (this.game.cover.active) this.game.cover.leave();
     this.getup = null; this.boarding = null; this.onCar = null; this.climbCar = null;
     this.rag = makeRagdoll(this.game, this.h, v, spin, this.y || 0, { alive: true });
@@ -1486,6 +1486,8 @@ export class Player {
     }
     if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
+    // In the air out of the helicopter (systems/parachute.js).
+    if (this.sky && !this.vehicle && g.para.updatePlayer(this, dt)) return;
     if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
     if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
     if (this.vehicle && this.vehicle.plunge) g.plunge.ride(this, dt);
@@ -2396,7 +2398,7 @@ export class CameraRig {
     // V: first-person view (on foot and at the wheel).
     if (input.hit('KeyV') && !pl.dead) { this.fp = !this.fp; g.hud.toast(this.fp ? 'Vue subjective (V pour revenir)' : 'Vue à la troisième personne'); }
     const ph0 = g.phone && g.phone.camera;
-    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.roll && !pl.prone && !pl.rag && !pl.getup && !pl.swim && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
+    if (this.fp && !scoped && !ph0 && !pl.dead && !pl.roll && !pl.prone && !pl.rag && !pl.getup && !pl.swim && !pl.sky && !pl.dive && !pl.climb && !(pl.vehicle && (pl.vehicle.isBoat || pl.vehicle.def.bike)) && !g.interior) {
       this.firstPerson(dt);
       return;
     }
@@ -2420,6 +2422,19 @@ export class CameraRig {
         this.lookTimer = Math.max(this.lookTimer, 0.5);
         d *= 0.7; side = 0.6; fov -= 10;
       }
+    } else if (pl.sky) {
+      // Falling (parachute.js): behind and above him, looking down the way
+      // he goes; farther back under the canopy, to see it too.
+      const S = pl.sky, free = S.phase === 'free', sp3 = Math.hypot(S.vx, S.vz, S.vy);
+      if (this.lookTimer <= 0) {
+        this.yaw = dampAngle(this.yaw, pl.heading + Math.PI, free ? 2.2 : 1.6, dt);
+        this.pitch = lerp(this.pitch, free ? 0.5 : 0.12, dt * 1.5);
+      }
+      d = free ? 5.2 + Math.min(sp3, 60) * 0.035 : 9.5;
+      height = free ? 1.0 : 2.6;
+      side = 0;
+      fov = free ? 64 + Math.min(sp3, 60) * 0.22 : 66;
+      target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
     } else {
       const aiming = input.aiming() && pl.weapon !== 'fists' && !pl.dead;
       const ph = g.phone && g.phone.camera ? g.phone : null;
@@ -2457,7 +2472,7 @@ export class CameraRig {
     let dd = this.dist;
     const hor = Math.hypot(dirX, dirZ) || 1;
     // (a helicopter over the roofs looks down past them)
-    const free = pl.vehicle && pl.vehicle.isHeli && target.y > 22 ? dd + 1 : g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
+    const free = ((pl.vehicle && pl.vehicle.isHeli) || pl.sky) && target.y > 22 ? dd + 1 : g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
     dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
     const cam = this.camera;
     // On the river the camera may go down to the water; it stays off the quai walls.

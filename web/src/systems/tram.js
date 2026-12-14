@@ -398,7 +398,7 @@ export class Tram {
         }
       }
       // The player on foot: pushed off; struck by one on the move.
-      if (!pl.vehicle && !pl.dead && !pl.rag && !(this.rider) && m.contains(pl.x, pl.z, 0.35)) {
+      if (!pl.vehicle && !pl.dead && !pl.rag && !pl.sky && !(this.rider) && m.contains(pl.x, pl.z, 0.35)) {
         const c = Math.cos(-m.heading), s = Math.sin(-m.heading), lx = pl.x - m.x, lz = pl.z - m.z;
         let px = lx * c + lz * s, pz = -lx * s + lz * c;
         const ox = m.halfW + 0.35 - Math.abs(px), oz = m.halfL + 0.35 - Math.abs(pz);
