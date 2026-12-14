@@ -190,16 +190,20 @@ def main():
     # The street each wall lines: the named axis met straight out from it,
     # running along it.
     rows = []
+    # (each axis with its box: an axis more than 18 + 4 m out of a wall's
+    # middle cannot be the street it lines, skipped without measuring)
+    boxed = [(name, pts, pts.min(0) - 23, pts.max(0) + 23) for name, lines in axes.items() for pts in lines]
     for w in walls:
         x0, z0, x1, z1, nx, nz = w
         mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
         best = (4.0, None)
-        for name, lines in axes.items():
-            for pts in lines:
-                for s in (3, 6, 9, 13, 18):
-                    d, u = polyline_dist(pts, mx + nx * s, mz + nz * s)
-                    if d < best[0] and abs(u[0] * nz - u[1] * nx) > 0.75:
-                        best = (d, name)
+        for name, pts, lo, hi in boxed:
+            if mx < lo[0] or mx > hi[0] or mz < lo[1] or mz > hi[1]:
+                continue
+            for s in (3, 6, 9, 13, 18):
+                d, u = polyline_dist(pts, mx + nx * s, mz + nz * s)
+                if d < best[0] and abs(u[0] * nz - u[1] * nx) > 0.75:
+                    best = (d, name)
         if best[1]:
             rows.append((x0, z0, x1, z1, nx, nz, best[1]))
     # Runs: walls of one street end to start, turning less than 30 degrees.

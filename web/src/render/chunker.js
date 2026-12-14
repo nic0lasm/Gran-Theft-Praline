@@ -33,6 +33,7 @@ const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // triangles (the size picked is the smallest whose cells hold that many on
 // average; none: the mesh stays whole).
 const CELL_TRIS = 8000;
+const BIG_TRIS = 60000; // (see cellSize)
 const MIN_EXTENT = 180; // a mesh narrower than this is culled well enough as it is
 const MIN_INST = 16; // (instanced meshes)
 const SCAN_EVERY = 90; // frames between two scans for new meshes
@@ -162,6 +163,11 @@ function cellSize(o) {
     const set = new Set(), c = s / sc;
     for (let i = 0; i < pts.length; i += 2) set.add((Math.floor(pts[i] / c) + 512) * 1024 + (Math.floor(pts[i + 1] / c) + 512));
     if (set.size >= 2 && (min || total / set.size >= CELL_TRIS)) return c;
+    // (the largest size: a mesh spread thin over the whole city, the
+    // ground, the kerbs, the Christmas trees at the shop doors, holds
+    // fewer per cell, but drawn whole it costs hundreds of thousands of
+    // triangles in every view)
+    if (s === SIZES[SIZES.length - 1] && set.size >= 2 && total >= BIG_TRIS) return c;
   }
   return 0;
 }

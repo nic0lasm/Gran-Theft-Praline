@@ -8,9 +8,11 @@ import far from './farCity.json';
 // The grid: the Presqu'île from the north of the Cordeliers down past place
 // Bellecour into Ainay, between the Saône and the Rhône, north up the
 // Croix-Rousse, and across the Saône Vieux Lyon from Saint-Paul to
-// Saint-Georges and the hill of Fourvière above it, and across the Rhône its
-// left bank from the pont Lafayette to place Gabriel Péri (whole metres).
-export const ZONE = { minX: -1360, maxX: 730, minZ: -1590, maxZ: 840 };
+// Saint-Georges and the hill of Fourvière above it, across the Rhône its
+// left bank from the pont Lafayette down to the pont Gallieni, and south of Ainay
+// the rest of the Presqu'île down to place Carnot and the front of the
+// station of Perrache (whole metres).
+export const ZONE = { minX: -1360, maxX: 730, minZ: -1590, maxZ: 1400 };
 // Real-city frame (tools/city) to the game's.
 export const CITY = { x: -166.55, z: -36.35 };
 

@@ -163,6 +163,25 @@ node blocks.cjs --tiles <…>/photomesh/vieux/tiles --zone <presqu-ile> \
 `--names` bakes only those buildings, `--prefix` names the blocks, `--merge`
 adds them to the plan and keeps the other quarters' blocks as they are.
 
+**The south of the Presqu'île and the left bank opposite** (lyon-28: Ainay
+south of rue Sainte-Hélène, place Ampère and place Carnot down to the cours
+de Verdun, `sud-NNN`; the quai, the universities and rue de Marseille down to
+the pont Gallieni, `guillotiere-NNN`) are baked the same way, once the zone
+reaches them (`web_zone.py` `SUD`, `RIVEG`). `select.mjs --bbox` takes the
+tools/city frame (game + 166.55, 36.35):
+
+```sh
+node select.mjs --name sud --bbox -760,830,200,1480      # ~3.2 GB
+node select.mjs --name rgsud --bbox 90,860,910,1480      # ~2.4 GB
+node dump-slice.cjs
+# names: the buildings whose footprint's centre web_zone.quarter() puts in
+# 'sud' (and in 'rivegauche' south of z 780), not in a block already
+node blocks.cjs --tiles <…>/photomesh/sud/tiles --zone <presqu-ile-3> --names sud.json --prefix sud --merge 1 --out out/sud
+node blocks.cjs --tiles <…>/photomesh/rgsud/tiles --zone <presqu-ile-3> --names rg.json --prefix guillotiere --merge 1 --out out/guillotiere
+node pack.mjs --in out/sud --out <photos/lyon-28>       # (and out/guillotiere)
+node holes.mjs --walls upper-walls.json --models <photos/lyon-28> --only sud- --write 1   # (and guillotiere-)
+```
+
 The block models are in Git LFS under `assets/geo/processed/photos/<version>/`
 but not in the game's build: the site serves them from `photos/<version>/`
 beside the game (an image of their own), the development server from that

@@ -15,7 +15,9 @@ works over the same zone, given here once:
     Saône Vieux Lyon from Saint-Paul to Saint-Georges and above it the hill
     of Fourvière (the montées, the basilica and its esplanade, the
     Antiquaille, the Roman theatres, the Minimes), and across the Rhône its
-    left bank from the pont Lafayette to place Gabriel Péri;
+    left bank from the pont Lafayette past place Gabriel Péri down to the
+    pont Gallieni, and south of Ainay the rest of the Presqu'île down to
+    place Carnot and the front of the station of Perrache;
   - land(), the playable land: the cells of the road survey's ground map
     (sol.png) reached from rue de la République without crossing the water
     or a bridge, inside PRESQUILE; north of it, the cells reached from
@@ -28,7 +30,8 @@ works over the same zone, given here once:
     Croix-Rousse), but for the Roman theatres away from their paths
     (web_hill_ground.py: monuments of tools/landmarks); the cells of the
     Rhône's left bank reached from the quai by the pont de la Guillotière the same way within
-    RIVEG; and the decks of the bridges and footbridges of both rivers
+    RIVEG; the cells of the south of the Presqu'île reached from place
+    Carnot the same way within SUD; and the decks of the bridges and footbridges of both rivers
     between the banks. The rest of the hills and of the left bank is
     scenery;
   - in_square(), whether a point stands on place Bellecour itself (the
@@ -53,7 +56,7 @@ ZONE_DIR = os.environ.get('PRESQUILE_DATA', '/mnt/project-files/gtp-data/presqu-
 # Real-city frame (web_export.py) to the game's frame.
 DX, DZ = -166.55, -36.35
 # The game's grid, x0, x1, z0, z1 (game frame; whole metres, world.js WORLD).
-ZONE = (-1360, 730, -1590, 840)
+ZONE = (-1360, 730, -1590, 1400)
 # The Presqu'île's own land stays within its former grid (its blocks are the
 # photomesh bake's, tools/landmarks).
 PRESQUILE = (-700, 260, -420, 840)
@@ -77,6 +80,9 @@ HILL = 5.0
 # (Vieux Lyon's land stays east of this x, the grid's former edge: the zone
 # reaches further west only for the Croix-Rousse plateau's sake)
 VL_X0 = -800.0
+# (nor south of this z: the grid reaches further south only for the
+# Presqu'île's sake, quai Fulchiron and la Quarantaine stay scenery)
+VL_Z1 = 840.0
 # (nor does the land north of the Presqu'île: the grid reaches west of this
 # only for Fourvière's sake)
 NORD_X0 = -980.0
@@ -100,11 +106,20 @@ FOURVIERE = (-1350, -560, -200, 560)
 # A point surely on the Rhône's left bank (the quai by the pont
 # de la Guillotière, game frame), and the box its land stays in (x0, x1, z0,
 # z1, game frame: the quais, the berges and the blocks behind them, from the
-# pont Lafayette down to the pont de l'Université and place Gabriel Péri, as
-# far east as the export reaches; the Brotteaux, the Part-Dieu and the rest
-# of the Guillotière stay scenery).
+# pont Lafayette down past the pont de l'Université and place Gabriel Péri
+# to the universities and the pont Gallieni, as far east as the export
+# reaches; the Brotteaux, the Part-Dieu and the rest of the Guillotière stay
+# scenery; west to the quai where the Rhône bends west in the south).
 SEED_RG = (420.0, 200.0)
-RIVEG = (150, 730, -700, 840)
+RIVEG = (-60, 730, -700, 1400)
+# A point surely in the south of the Presqu'île (the north side of place
+# Carnot, game frame), and the box its land stays in (x0, x1, z0, z1, game
+# frame: from the south edge of the former grid in Ainay down to place
+# Carnot and the cours de Verdun before the station of Perrache, quai to
+# quai; the station, its exchange hub, the motorway and the Confluence stay
+# scenery).
+SEED_S = (-500.0, 1250.0)
+SUD = (-900, 0, 840, 1400)
 
 _land = None
 _parts = None
@@ -204,12 +219,18 @@ def land(zone_dir):
     pres = _flood(free & inp, cell(*SEED))
     # Vieux Lyon, below the hill.
     xs = np.arange(x0, x1)[None, :] + 0.5
-    vl = _flood(free & (hgt <= HILL) & ~pres & (xs >= VL_X0), cell(*SEED_VL))
+    zs = np.arange(z0, z1)[:, None] + 0.5
+    vl = _flood(free & (hgt <= HILL) & ~pres & (xs >= VL_X0) & (zs < VL_Z1), cell(*SEED_VL))
     # The Rhône's left bank, within its box.
     rx0, rx1, rz0, rz1 = RIVEG
     inr = np.zeros_like(free)
     inr[rz0 - z0:rz1 - z0, rx0 - x0:rx1 - x0] = True
     rg = _flood(free & inr & ~pres, cell(*SEED_RG))
+    # The south of the Presqu'île, within its box.
+    sx0, sx1, sz0, sz1 = SUD
+    ins = np.zeros_like(free)
+    ins[sz0 - z0:sz1 - z0, sx0 - x0:sx1 - x0] = True
+    sud = _flood(free & ins & ~pres & ~vl & ~rg, cell(*SEED_S))
     # North of the former grid: the Terreaux and the foot of the slopes.
     north = np.zeros_like(free)
     north[:pz0 - z0, :] = True
@@ -222,7 +243,7 @@ def land(zone_dir):
     # The bridges and footbridges: their deck cells touching both banks, the
     # Saône's (Presqu'île to Vieux Lyon) and the Rhône's (Presqu'île to the
     # left bank).
-    near_p = ndimage.binary_dilation(pres | nord, iterations=2)
+    near_p = ndimage.binary_dilation(pres | nord | sud, iterations=2)
     keep = np.zeros_like(free)
     for river, far_bank in (((xs < SAONE_X), vl | fv), ((xs >= SAONE_X), rg)):
         deck = np.isin(sub, list(BRIDGES)) & river
@@ -232,9 +253,9 @@ def land(zone_dir):
             m = lab == k
             if (m & near_p).any() and (m & near_v).any():
                 keep |= m
-    _land = pres | nord | vl | fv | rg | keep
+    _land = pres | nord | vl | fv | rg | sud | keep
     global _parts
-    _parts = {'presquile': pres, 'nord': nord, 'vieux': vl, 'fourviere': fv, 'rivegauche': rg, 'ponts': keep}
+    _parts = {'presquile': pres, 'nord': nord, 'vieux': vl, 'fourviere': fv, 'rivegauche': rg, 'sud': sud, 'ponts': keep}
     return _land
 
 
@@ -266,7 +287,8 @@ def quarter(zone_dir, x, z):
     """Which part of the playable land a point (game frame) stands on:
     'presquile', 'nord' (the Terreaux and the foot of the Croix-Rousse
     slopes), 'vieux' (Vieux Lyon), 'fourviere' (the hill above it),
-    'rivegauche' (the Rhône's left bank), 'ponts' (the bridges), or None."""
+    'rivegauche' (the Rhône's left bank), 'sud' (the south of the
+    Presqu'île, Ainay to place Carnot), 'ponts' (the bridges), or None."""
     land(zone_dir)
     i, j = int(np.floor(z - ZONE[2])), int(np.floor(x - ZONE[0]))
     for k, m in _parts.items():
