@@ -232,7 +232,7 @@ export class DogSystem {
       } else {
         want = e > 1.1 ? 8.4 : 0;
         if (rand() < dt * 0.6) this.bark(dog, 2);
-        if (dp < 1.05 && !pl.swim && !pl.climb) {
+        if (dp < 1.05 && !pl.swim && !pl.climb && !pl.sky) {
           // The bite.
           const hx = Math.sin(dog.heading), hz = Math.cos(dog.heading);
           pl.hurt(9);

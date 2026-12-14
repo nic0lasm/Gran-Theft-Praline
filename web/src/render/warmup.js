@@ -26,6 +26,7 @@ import { crumpleReady, CAR_MAT } from '../entities/carModels.js';
 import { LEAD } from '../systems/dogs.js';
 import { BLOCK_WARM } from '../world/sliceBlocks.js';
 import { buildHeli } from '../entities/heliModel.js';
+import { paraWarmMeshes } from '../systems/parachute.js';
 import { cashMat } from '../systems/pickups.js';
 import { ARC_MAT, projectileMeshes } from '../systems/combat.js';
 import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
@@ -186,6 +187,8 @@ export class Warmup {
     try { const hm = new Humanoid(randomOutfit()); hm.setHelmet(true); hm.setMask(true); holder.add(hm.root); } catch (e) { /* met in the street */ }
     // (and the helicopters, police and television: same materials)
     try { holder.add(buildHeli().root); } catch (e) { /* when it comes */ }
+    // (the canopy, its lines, the landing target and its flare: parachute.js)
+    try { holder.add(...paraWarmMeshes()); } catch (e) { /* when it comes */ }
     // (and banknotes dropped in the street)
     try { holder.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.002, 0.07), cashMat())); } catch (e) { /* when it comes */ }
     // (and a wheelie bin)

@@ -155,6 +155,9 @@ export class SafeGround {
       (lay.docks || []).forEach((d, i) => add(`ponton ${i}`, d.top.x, d.top.z, false));
       (lay.ladders || []).forEach((l, i) => add(`échelle ${i}`, l.top.x, l.top.z, false));
     }
+    // The parachute landing target on Bellecour (where a jump ends).
+    const tg = g.para && g.para.placeTarget();
+    if (tg) add('cible de parachute', tg.x, tg.z);
     // Missions: the places to go to and the things to pick up there.
     MISSIONS.forEach((m, i) => (m.steps || []).forEach((s, k) => {
       if (s.where === undefined) return;

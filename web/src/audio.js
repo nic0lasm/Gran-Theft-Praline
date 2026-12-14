@@ -128,6 +128,18 @@ export class Audio {
     this.washGain = gain(0, this.own);
     wash.connect(this.washFilter).connect(this.washGain);
     wash.start();
+    // Air rushing past a body in free fall, or the canopy's flutter: low
+    // roaring noise, beaten by a fast tremolo under the wing.
+    const wind = c.createBufferSource();
+    wind.buffer = this.noise; wind.loop = true; wind.playbackRate.value = 0.71;
+    this.windFilter = c.createBiquadFilter(); this.windFilter.type = 'lowpass'; this.windFilter.frequency.value = 500; this.windFilter.Q.value = 0.9;
+    this.windAm = gain(1);
+    this.windGain = gain(0, this.own);
+    const windLfo = c.createOscillator(); windLfo.frequency.value = 13;
+    this.windLfoK = gain(0);
+    windLfo.connect(this.windLfoK).connect(this.windAm.gain);
+    wind.connect(this.windFilter).connect(this.windAm).connect(this.windGain);
+    wind.start(); windLfo.start();
     // A bare rim grinding on the road: harsh noise high up, a metallic ring
     // at the wheel's turning rate.
     const sc = c.createBufferSource();
@@ -322,6 +334,17 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.washGain.gain.setTargetAtTime(level * 0.16, t, 0.12);
     this.washFilter.frequency.setTargetAtTime(400 + bright * 1600, t, 0.12);
+  }
+
+  // Wind of a fall (0..1), its brightness (speed), the flutter of a canopy (0..1).
+  wind(level, bright = 0.5, flutter = 0) {
+    if (!this.ctx || !this.windGain) return;
+    if (!level && !this.windOn) return;
+    this.windOn = level > 0;
+    const t = this.ctx.currentTime;
+    this.windGain.gain.setTargetAtTime(level * 0.35, t, 0.15);
+    this.windFilter.frequency.setTargetAtTime(300 + bright * 2400, t, 0.2);
+    this.windLfoK.gain.setTargetAtTime(flutter * 0.45, t, 0.2);
   }
 
   splash(k = 1) {

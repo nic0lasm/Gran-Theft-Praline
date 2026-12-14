@@ -1956,7 +1956,7 @@ export class InteriorSystem {
         this.lateCall = null;
         if (g.police.wanted < lc.lvl && !pl.dead) { g.police.setWanted(lc.lvl, lc.x, lc.z); g.hud.toast('Les clients de la boutique ont appelé la police.'); }
       }
-      if (pl.vehicle || pl.dead) return;
+      if (pl.vehicle || pl.dead || pl.sky) return;
       const s = this.nearDoor();
       if (s) {
         g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);

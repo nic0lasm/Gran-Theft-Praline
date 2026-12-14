@@ -1533,6 +1533,37 @@ export class Humanoid {
         this.legL.rotation.x = this.legR.rotation.x = 0.1; this.kneeL.rotation.x = this.kneeR.rotation.x = 0.05;
       }
     }
+    if (state === 'skyfall' || state === 'canopy') {
+      // Out of the helicopter (systems/parachute.js).
+      const t = performance.now() * 0.001, k = Math.min(1, Math.max(0, punchT));
+      const mix = (a, b, u) => a + (b - a) * u;
+      this.hips.rotation.y = 0; this.torso.rotation.y = 0; this.hips.rotation.x = 0; this.head.rotation.y = 0;
+      this.hips.position.y = 0.95;
+      if (state === 'skyfall') {
+        // Belly to earth, back arched, arms out and up, knees bent; k 0
+        // flat, 1 diving head down with the arms swept back.
+        const fl = Math.sin(t * 9) * 0.035;
+        this.body.rotation.x = mix(1.5, 1.95, k); this.body.position.y = 0;
+        this.torso.rotation.x = -0.25 * (1 - k);
+        this.head.rotation.x = mix(-0.85, -0.4, k);
+        al = mix(0.2, 0.35, k) + fl; ar = mix(0.2, 0.35, k) - fl;
+        alz = mix(1.42, 0.2, k); arz = -alz; el = er = mix(-1.35, -0.1, k);
+        this.legL.rotation.x = mix(0.3, 0.05, k) + fl; this.legR.rotation.x = mix(0.3, 0.05, k) - fl;
+        this.legL.rotation.z = mix(0.2, 0.04, k); this.legR.rotation.z = -this.legL.rotation.z;
+        this.kneeL.rotation.x = this.kneeR.rotation.x = mix(1.15, 0.15, k);
+      } else {
+        // Hanging in the harness: hands up on the toggles (one pulled down
+        // to turn, both for the flare), the legs dangling; k the opening
+        // (from flat to upright).
+        const L = this.paraL || 0, R = this.paraR || 0, sw = Math.sin(t * 1.3) * 0.06;
+        this.body.rotation.x = mix(1.0, 0.04, k); this.body.position.y = 0;
+        al = mix(2.85, 0.1, L); ar = mix(2.85, 0.1, R); alz = mix(0.3, 0.38, L); arz = -mix(0.3, 0.38, R);
+        el = mix(-0.35, -1.2, L); er = mix(-0.35, -1.2, R);
+        this.legL.rotation.x = -0.22 + sw; this.legR.rotation.x = -0.12 - sw;
+        this.kneeL.rotation.x = 0.3; this.kneeR.rotation.x = 0.22;
+        this.head.rotation.x = 0.12;
+      }
+    }
     if (this.umbrella && this.umbrella.visible) {
       if (state === 'walk' || state === 'idle' || state === 'run' || state === 'phone') {
         al = -0.3; alz = 0.1; el = -1.0;

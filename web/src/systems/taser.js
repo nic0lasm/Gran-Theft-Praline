@@ -94,7 +94,7 @@ export class Taser {
     const g = this.game, pl = g.player;
     const l = Math.hypot(dir.x, dir.z) || 1, nx = dir.x / l, nz = dir.z / l;
     if (o === pl) {
-      if (pl.vehicle || pl.swim || pl.dead) return false;
+      if (pl.vehicle || pl.swim || pl.sky || pl.dead) return false;
       if (!pl.rag && !pl.knockDown({ x: nx * 1.4, y: 0.25, z: nz * 1.4 }, 0.5)) return false;
       pl.hurt(3);
       pl.zapT = CYCLE;
