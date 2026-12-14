@@ -819,6 +819,12 @@ export class WeaponSystem {
       this.applyHit(hit, 11, 'ally', dir);
       return;
     }
+    if (shooter.turfMate) {
+      // (his men on a square: their fire never finds him, his car, Jo or each other)
+      if (!hit || hit.kind === 'player' || (hit.kind === 'vehicle' && hit.target === g.player.vehicle) || (hit.kind === 'ped' && (hit.target.ally || hit.target.turfMate))) return;
+      this.applyHit(hit, 9, 'npc', dir);
+      return;
+    }
     if (hit && hit.kind === 'vehicle' && hit.target === g.player.vehicle) {
       g.effects.sparks(hit.point);
       hit.target.damage(14);
