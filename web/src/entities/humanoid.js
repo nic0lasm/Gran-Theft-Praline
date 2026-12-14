@@ -1666,6 +1666,18 @@ function carryGeo(kind, col) {
       part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
       part(B.box, d, 0.012, 0.3, 0, 0.008, 0.42, 0.024, 0, 0, -0.12),
     ]);
+  } else if (kind === 'duffel') {
+    // A black holdall across the back: a long soft body, end caps, a zip
+    // and two strap loops over the shoulders.
+    g = mergeParts([
+      part(B.cyl, col, 0, 0, 0, 0.17, 0.62, 0.15, 0, 0, Math.PI / 2),
+      part(B.sphereLo, col, 0.31, 0, 0, 0.05, 0.16, 0.14),
+      part(B.sphereLo, col, -0.31, 0, 0, 0.05, 0.16, 0.14),
+      part(B.box, shade(col, 0.55), 0, 0.15, 0.04, 0.5, 0.012, 0.012),
+      part(B.box, shade(col, 1.6), 0.24, 0.15, 0.04, 0.03, 0.02, 0.02),
+      part(B.box, d, 0.1, 0.14, -0.1, 0.035, 0.008, 0.3, 0.35, 0, 0),
+      part(B.box, d, -0.1, 0.14, -0.1, 0.035, 0.008, 0.3, 0.35, 0, 0),
+    ]);
   } else if (kind === 'guitar') {
     // An acoustic guitar, flat in xy, the neck along -x, tilted up.
     g = mergeParts([
@@ -1698,6 +1710,7 @@ const CARRY_AT = {
   side: { rig: [-0.21, 0.08, 0.03], av: [-0.21, -0.34, 0.02] },
   handL: { rig: [0, -0.33, 0.0], av: [0, -0.33, 0.0] },
   guitar: { rig: [0.0, 0.12, 0.17], av: [0.0, -0.31, 0.17] },
+  duffel: { rig: [0, 0.36, -0.24], av: [0, -0.06, -0.27] },
 };
 function carryItem(slot, col, rigParent) {
   const m = new THREE.Mesh(carryGeo(slot, col), BODY_MAT);

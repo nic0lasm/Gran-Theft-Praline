@@ -249,6 +249,18 @@ export const BRANDS = {
     },
     window: { frame: '#111111', glow: '#ff4fd8', accent: '#00e5ff' },
   },
+  // The real bank branches (bankDefs.js): their own names on their fronts.
+  banque: {
+    name: 'Agence bancaire', short: 'Banque', color: '#1565c0', icon: '€', iconColor: '#fff', noLabel: true,
+    signBg: '#0b2545', signFg: '#ffffff', signFont: 'bold 50px Helvetica, Arial, sans-serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#0b2545'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 50px Helvetica, Arial, sans-serif';
+      ctx.fillText('AGENCE', w / 2, h / 2);
+    },
+    window: { frame: '#30343a', glow: '#eef4ff', accent: '#1565c0' },
+  },
   // The places of the story (see lieuxDefs.js).
   planque: {
     name: 'Planque', short: 'Planque', color: '#2e7d32', icon: '⌂', iconColor: '#fff', noLabel: true,

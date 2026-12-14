@@ -1914,6 +1914,8 @@ export class Player {
     this.h.limp = limp;
     if (limp > 0 && ml > 0.1) target = Math.min(target, (aiming || photo ? 2.2 : 4.0) - 1.6 * limp);
     if (this.shield) target = Math.min(target, 1.5);
+    // (a bank's holdall full of notes on his back: no full sprint)
+    if (sprint && ml > 0.1 && g.bankJob && g.bankJob.bag) target -= g.bankJob.weight();
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);

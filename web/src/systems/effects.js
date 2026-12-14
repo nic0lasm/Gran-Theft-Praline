@@ -699,6 +699,22 @@ export class Effects {
     });
   }
 
+  // A bank dye pack going off: thick red smoke billowing out (k 0..1 how
+  // much is still coming).
+  dye(pos, k = 1) {
+    const m = this.sprite(new THREE.Color(0.78, 0.05 + rand() * 0.05, 0.09), 0.5, false, true), mat = m.material;
+    m.position.copy(pos);
+    const v = new THREE.Vector3(rand.range(-1.4, 1.4), rand.range(0.4, 1.6), rand.range(-1.4, 1.4)), rot = rand.range(-0.8, 0.8);
+    const size = 0.4 + k * 0.5;
+    this.add(m, 2.2, (it, kk, dt) => {
+      v.multiplyScalar(1 - dt * 1.2);
+      m.position.addScaledVector(v, dt);
+      m.scale.setScalar(size * (0.5 + (1 - kk) * 2.6));
+      mat.opacity = 0.5 * Math.min(1, kk * 1.4);
+      mat.rotation += rot * dt;
+    });
+  }
+
   // A drop of a fire hose's jet: thrown forward along (fx, fz) to land
   // about `reach` metres away, falling apart into spray.
   jet(pos, fx, fz, reach) {
