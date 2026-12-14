@@ -47,13 +47,23 @@
 // ?sansilots: none of it (the game's own buildings everywhere, for comparison);
 // ?sansphotos: no sharp models (the photomesh beyond ~50 m only, as before);
 // ?sanstrous: the holes of the photographs left open (holeSplit).
+//
+// Seen from high up (a helicopter, a parachute) or across a river, the city
+// reaches far beyond LOAD_R: there the blocks come as light copies of their
+// far models (tools/landmarks/haut.mjs: simplified to about a metre, their
+// pictures at a fifth, the windows kept), merged by squares of 400 m, one
+// draw each (sliceHaut.json), streamed round the camera further out the
+// higher it is (hautR). A block's part of a square is hidden while its own
+// far model is in, and the game's buildings of a block hand over to it as to
+// the far model. ?sanshaut: none (the game's buildings beyond LOAD_R).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { releaseAfterUpload } from '../render/release.js';
+import { releaseAfterUpload, freeAfterUpload } from '../render/release.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
+import haut from './sliceHaut.json';
 import { ROOM_FX } from './windowRooms.js';
 import { RELIEF, reliefAt, noBend } from './relief.js';
 
@@ -63,6 +73,9 @@ const query = typeof location !== 'undefined' ? new URLSearchParams(location.sea
 const off = query.has('sansilots');
 const sharp = !query.has('sansphotos'); // (?sansphotos: the far models only, as before the street pictures)
 const blocks = off ? [] : plan.blocks.map((b) => ({ ...b, url: `${BASE}${b.id}.glb`, pres: sharp && b.pres ? `${BASE}${b.id}-pres.glb` : null }));
+
+// (made from this very plan, or none: their vertices know their blocks by their order in it)
+const HAUT = off || query.has('sanshaut') || haut.n !== plan.blocks.length ? [] : haut.cells.map((c) => ({ ...c, url: `${BASE}haut/${c.id}.glb` }));
 
 // Buildings of the baked blocks (the number of their block, from 1), and the
 // street walls they photographed.
@@ -308,6 +321,16 @@ function setCut(i, sharpIn) {
 }
 blocks.forEach((b, i) => setCut(i, false));
 export const NEAR = { fade: { value: new Float32Array(2 * N) }, tex: { value: fadeTex }, cut: { value: cutTex } };
+// The light copies seen from high up (HAUT): per block, whether its part of
+// a square shows (255: the square is in, the block's far model is not).
+const hautBytes = new Uint8Array(N);
+const hautTex = new THREE.DataTexture(hautBytes, N, 1, THREE.RedFormat, THREE.UnsignedByteType);
+hautTex.minFilter = hautTex.magFilter = THREE.NearestFilter;
+hautTex.generateMipmaps = false;
+hautTex.needsUpdate = true;
+const HAUT_SHOW = { tex: { value: hautTex } };
+// (a block whose square is in: its footprint, for the handover in updateNear)
+const hautBoxes = [];
 const boxes = [], far = new Uint8Array(2 * N);
 let stream = null; // (buildSliceBlocks)
 export function updateNear(pos, dt = Infinity) {
@@ -323,7 +346,7 @@ export function updateNear(pos, dt = Infinity) {
     }
   };
   for (let i = 0; i < N; i++) {
-    const b = boxes[i];
+    const b = boxes[i] || hautBoxes[i];
     if (!b) {
       to(i, 0); to(N + i, 0);
       continue;
@@ -375,6 +398,35 @@ export function fadeNear(mat, mode, i = 0) {
 // The same in the shadow maps: what casts a shadow is what is drawn.
 export function fadeDepth(mode, i = 0) {
   return fadeNear(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), mode, i);
+}
+
+// The squares seen from high up (HAUT): each vertex knows its block
+// (_block, from 0); its triangle is thrown out of view (behind the far
+// plane: never rasterised) when the block's part must not show
+// (HAUT_SHOW), and dithered with the block's crossfade like a far model.
+function hautMaterial(mat) {
+  const prev = mat.onBeforeCompile, prevSrc = prev ? prev.toString() : '';
+  const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  mat.onBeforeCompile = function (shader, renderer) {
+    if (prev) prev.call(this, shader, renderer);
+    shader.uniforms.uNearTex = NEAR.tex;
+    shader.uniforms.uHautTex = HAUT_SHOW.tex;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `attribute float _block;\nuniform sampler2D uNearTex;\nuniform sampler2D uHautTex;\nvarying float vHautFade;\nvoid main() {
+        int hb = int(_block + 0.5);
+        float hautOn = texelFetch(uHautTex, ivec2(hb, 0), 0).r;
+        vHautFade = texelFetch(uNearTex, ivec2(hb, 0), 0).r;`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  if (hautOn < 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `varying float vHautFade;\nvoid main() {
+        {
+          float nd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (vHautFade <= nd) discard;
+        }`);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + '|haut'; };
+  mat.needsUpdate = true;
+  return mat;
 }
 
 // The windows: glass by day (black, it only adds the reflections of the sky
@@ -469,6 +521,12 @@ export function groundFar(mat) {
 // game's own buildings there. The world waits at most `wait` ms for the
 // blocks round `from` (the start).
 const LOAD_R = 420, DROP_R = 540, AT_ONCE = 3, PRES_R = 110, PRES_DROP = 160;
+// The squares seen from high up (HAUT) within hautR(h) metres of the camera,
+// h metres above the ground: STREET_R at the height of a walker (across the
+// rivers, down the quays), much further from a helicopter; let go HAUT_DROP
+// further out; one at a time, once the start's blocks are in.
+const STREET_R = 1000, HAUT_MAX = 2800, HAUT_DROP = 400;
+const hautR = (h) => Math.min(HAUT_MAX, STREET_R + Math.max(0, h - 20) * 14);
 // (onPart: the share of the start's blocks in, for the loading bar)
 export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }, onPart = null) {
   if (!blocks.length) return { group: null, meshes: [] };
@@ -479,12 +537,22 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   const meshes = [];
   const state = new Uint8Array(N); // 0 out, 1 loading, 2 in, 3 failed
   const scenes = [];
+  // The squares seen from high up: 0 out, 1 loading, 2 in, 3 failed.
+  const hautState = new Uint8Array(HAUT.length), hautScenes = [];
+  const hautOf = new Int32Array(N).fill(-1);
+  HAUT.forEach((c, k) => c.blocks.forEach((i) => { hautOf[i] = k; }));
+  let hautLoading = 0, ready = false;
+  // Whether block i's part of its square shows: its square in, its far model not.
+  const hautShow = (i) => {
+    const k = hautOf[i], on = k >= 0 && hautState[k] === 2 && state[i] !== 2 ? 255 : 0;
+    if (hautBytes[i] !== on) { hautBytes[i] = on; hautTex.needsUpdate = true; }
+  };
   const dist2 = (b, p) => {
     const [x0, z0, x1, z1] = b.box;
     const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1);
     return dx * dx + dz * dz;
   };
-  let loading = 0, last = { x: from.x, z: from.z }, timer = 0;
+  let loading = 0, last = { x: from.x, z: from.z, y: 0 }, timer = 0;
   // A loaded model of block i, set up for the game (shadows, crossfade, lit windows).
   const setUp = (sc, i, b) => {
     sc.name = b.id;
@@ -577,6 +645,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       scenes[i] = gltf.scene;
       if (sharpScenes[i]) gltf.scene.visible = false;
       state[i] = 2;
+      hautShow(i);
       // Only now may the block take over from the game's buildings (updateNear).
       boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
     } catch (e) {
@@ -621,10 +690,105 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     const sc = scenes[i];
     state[i] = 0;
     boxes[i] = null;
+    hautShow(i);
     dropSharp(i);
     if (!sc) return;
     release(sc);
     scenes[i] = null;
+  };
+  // A square seen from high up, set up for the game: its vertices in the
+  // game frame at their blocks' heights (the relief added where the far
+  // models are bent by it), lit like them, its windows lit at night.
+  const hautY = blocks.map((b) => (steepOf(b) ? -RELIEF.lift : b.y || 0));
+  const hautSteep = blocks.map((b) => steepOf(b));
+  const setUpHaut = (src, k) => {
+    const sc = new THREE.Group();
+    sc.name = HAUT[k].id;
+    src.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), list = [];
+    src.traverse((m) => { if (m.isMesh) list.push(m); });
+    for (const m of list) {
+      const g = m.geometry, p = g.attributes.position, bl = g.attributes._block;
+      const pos = new Float32Array(p.count * 3);
+      for (let q = 0; q < p.count; q++) {
+        v.fromBufferAttribute(p, q).applyMatrix4(m.matrixWorld);
+        const i = Math.round(bl.getX(q)), x = v.x - 166.55, z = v.z - 36.35;
+        pos[q * 3] = x; pos[q * 3 + 2] = z;
+        pos[q * 3 + 1] = v.y + hautY[i] + (hautSteep[i] ? 0 : reliefAt(x, z));
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      for (const name of ['uv', 'color', '_block']) if (g.attributes[name]) geo.setAttribute(name, g.attributes[name]);
+      geo.setIndex(g.index);
+      g.dispose();
+      const win = m.material.name === 'fenetres' || m.name === 'fenetres';
+      let mat;
+      if (win) {
+        m.material.dispose();
+        mat = hautMaterial(windowMaterial());
+        world.nightMaterials.push(mat);
+        sc.userData.night = mat;
+      } else {
+        geo.computeVertexNormals();
+        // (a vertex left only on triangles the simplification flattened has no normal: up, not black)
+        const nm = geo.attributes.normal.array;
+        for (let q = 0; q < nm.length; q += 3) if (!(Math.abs(nm[q]) + Math.abs(nm[q + 1]) + Math.abs(nm[q + 2]) > 1e-6)) { nm[q] = 0; nm[q + 1] = 1; nm[q + 2] = 0; }
+        mat = hautMaterial(m.material);
+        mat.roughness = 0.92;
+        mat.metalness = 0;
+        mat.side = THREE.DoubleSide;
+        // (sent at its first draw: a square behind the camera or out of the fog takes no video memory)
+        if (mat.map) { mat.map.anisotropy = 4; releaseAfterUpload(mat.map); }
+      }
+      noBend(mat);
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      // (its arrays let go once on the GPU: nothing reads them, ~2 MB a square)
+      for (const a of Object.values(geo.attributes)) freeAfterUpload(a);
+      freeAfterUpload(geo.index);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = m.name;
+      mesh.userData.noChunk = true;
+      mesh.userData.noCull = true;
+      if (win) mesh.renderOrder = 2;
+      sc.add(mesh);
+    }
+    return sc;
+  };
+  const oneHaut = async (k) => {
+    const c = HAUT[k];
+    hautState[k] = 1; hautLoading++;
+    try {
+      const gltf = await loader.loadAsync(c.url);
+      if (hautState[k] !== 1) return;
+      const sc = setUpHaut(gltf.scene, k);
+      if (!await show(sc, () => hautState[k] === 1)) return;
+      hautScenes[k] = sc;
+      hautState[k] = 2;
+      for (const i of c.blocks) {
+        const [x0, z0, x1, z1] = blocks[i].box;
+        hautBoxes[i] = new THREE.Box3(new THREE.Vector3(x0, -20, z0), new THREE.Vector3(x1, 120, z1));
+        hautShow(i);
+      }
+    } catch (e) {
+      hautState[k] = 3;
+      console.warn(`Carré ${c.id} non chargé :`, e && e.message ? e.message : e);
+    } finally {
+      hautLoading--;
+    }
+  };
+  const dropHaut = (k) => {
+    hautState[k] = 0;
+    for (const i of HAUT[k].blocks) { hautBoxes[i] = null; hautShow(i); }
+    const sc = hautScenes[k];
+    if (!sc) return;
+    release(sc);
+    hautScenes[k] = null;
+  };
+  const cellD2 = (c, p) => {
+    const [x0, z0, x1, z1] = c.box;
+    const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1);
+    return dx * dx + dz * dz;
   };
   // Starts the nearest blocks in reach; lets go of the far ones.
   const pump = (p) => {
@@ -645,10 +809,20 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       if (loading >= AT_ONCE) break;
       (sharpOne ? oneSharp(i) : one(i)).then(() => pump(last));
     }
+    // The squares seen from high up: after the blocks, one at a time.
+    if (!ready || !HAUT.length) return;
+    const R = hautR((p.y || 0) - reliefAt(p.x, p.z)), RD = R + HAUT_DROP;
+    let best = -1, bestD = Infinity;
+    for (let k = 0; k < HAUT.length; k++) {
+      const d = cellD2(HAUT[k], p);
+      if (hautState[k] === 2 && d > RD * RD) dropHaut(k);
+      else if (hautState[k] === 0 && d < R * R && d < bestD) { best = k; bestD = d; }
+    }
+    if (best >= 0 && hautLoading === 0 && loading < AT_ONCE) oneHaut(best).then(() => pump(last));
   };
   stream = {
     update(pos, dt) {
-      last = { x: pos.x, z: pos.z };
+      last = { x: pos.x, z: pos.z, y: pos.y };
       timer -= Number.isFinite(dt) ? dt : 1;
       if (timer > 0) return;
       timer = 0.5;
@@ -664,5 +838,11 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     if (onPart) onPart(Math.max(first.filter((i) => state[i] >= 2).length / first.length, (performance.now() - t0) / wait));
     await new Promise((r) => setTimeout(r, 100));
   }
-  return { group, meshes, loaded: () => state.reduce((n, s) => n + (s === 2), 0), sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0), count: N };
+  ready = true;
+  return {
+    group, meshes, count: N,
+    loaded: () => state.reduce((n, s) => n + (s === 2), 0),
+    sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0),
+    haut: () => hautState.reduce((n, s) => n + (s === 2), 0),
+  };
 }

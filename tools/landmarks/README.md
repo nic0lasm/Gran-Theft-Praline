@@ -247,3 +247,27 @@ node holes.mjs --walls upper-walls.json --models ../../assets/geo/processed/phot
 ```
 
 The new version of the models is the old one with the written ones in place.
+
+### Seen from high up
+
+The game streams the far model of a block within 420 m of the camera only
+(`sliceBlocks.js` `LOAD_R`): from a helicopter, a parachute or across a river
+the city beyond would be its own buildings. `haut.mjs` makes light copies of
+the far models for that: by squares of 400 m (40 for the whole zone), the far
+model of each block simplified to about a metre (meshopt, the seams of its
+pictures held), its pictures scaled to 0.18 into one atlas (a texel some
+40 cm on the walls, about a screen pixel at 420 m), its lit windows kept,
+all in one model (one draw); each vertex carries the number of
+its block in `sliceBaked.json` (`_BLOCK`), by which the game hides a block's
+part while its own far model is in and sets it at its block's height. The
+game loads the squares within 1 km of the camera on the ground and up to
+2.8 km from the air (`hautR`). The 24 M triangles of the far models make
+0.75 M, 17 MB packed (66 M texels: some 45 MB of video memory for the whole zone). Run it again after any new bake of the blocks: the game
+ignores squares made from another plan (`n`). `?sanshaut` shows the city
+without them.
+
+```sh
+node haut.mjs --photos ../../assets/geo/processed/photos/<version> --out out/haut   # [--only -1_0,0_2] [--err 0.9] [--tex 0.18]
+node pack.mjs --in out/haut --out ../../assets/geo/processed/photos/<new version>/haut --quality 160
+cp out/haut/index.json ../../web/src/world/sliceHaut.json
+```
