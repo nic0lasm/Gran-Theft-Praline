@@ -239,7 +239,7 @@ export class Armory {
       if (A.t > 0.2 && v.boot && v.boot.hold) { v.boot.hold = 0; v.boot.holdT = 0; v.doorBusy = true; }
       if (A.t > 0.55) { this.finish(false); if (g.audio.door) g.audio.door(); }
     }
-    pl.h.animate(dt, 0, A.phase === 'close' && A.t > 0.25 ? 'idle' : 'lift');
+    pl.h.animate(dt, 0, A.phase === 'close' && A.t > 0.25 ? 'idle' : 'work');
     return true;
   }
 
