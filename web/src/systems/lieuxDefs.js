@@ -241,6 +241,9 @@ function safeMenu(s) {
 }
 
 function wardrobeMenu(s) {
+  // (the clothes he bought in the city's shops, systems/wardrobe.js; he
+  // stands before the rail, facing the room)
+  if (s.game.wardrobe) { const B = s.current.B; s.game.wardrobe.openHome(s, { x: B.ox - 5.6, z: B.oz + 10.3, heading: Math.PI / 2 }); return; }
   const g = s.game, pl = g.player, owned = g.save.outfits || [];
   const list = OUTFITS.filter((o) => o.price === 0 || owned.includes(o.id));
   g.hud.shop('Penderie', list.length > 1 ? 'Les tenues achetées en boutique vous attendent ici.' : 'La penderie est presque vide : les tenues achetées chez H&M arriveront ici.', list.map((o) => ({

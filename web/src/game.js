@@ -38,6 +38,7 @@ import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { Parachute } from './systems/parachute.js';
 import { Fishing } from './systems/fishing.js';
+import { Wardrobe } from './systems/wardrobe.js';
 import { MyCar } from './systems/myCar.js';
 import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
@@ -241,6 +242,7 @@ export class Game {
     this.helis = new Helis(this);
     this.para = new Parachute(this); // out of the helicopter in flight: free fall, canopy, landing
     this.fishing = new Fishing(this); // a rod over the parapet of the quais
+    this.wardrobe = new Wardrobe(this); // his clothes: the city's clothes shops, the wardrobe at home
     this.myCar = new MyCar(this);
     this.partner = new Partner(this);
     this.bootBodies = new BootBodies(this);
@@ -283,6 +285,7 @@ export class Game {
     // player is set down and the watch that takes him out of a dead end.
     this.safeGround = new SafeGround(this);
     this.safeGround.refresh();
+    this.interiors.pruneClothes();
     this.pigeons = new PigeonSystem(this);
     this.dogs = new DogSystem(this);
     this.shotGlass = new ShotGlass(this);
@@ -353,6 +356,7 @@ export class Game {
     if (this.plunge) this.plunge.reset();
     if (this.para) this.para.reset();
     if (this.fishing) this.fishing.reset();
+    if (this.wardrobe) this.wardrobe.reset();
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
     if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
@@ -375,6 +379,7 @@ export class Game {
       this.confiscated = data.confiscated || {};
       this.armory.load(data.armory);
       this.fishing.load(data.fishing);
+      this.wardrobe.load(data.wardrobe);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -406,13 +411,16 @@ export class Game {
       this.hud.big('GRAN THEFT PRALINE', 'Lyon, décembre. Trois ans à Corbas, et pas un sou en poche.', 5);
       setTimeout(() => this.hud.toast('Lulu, votre vieux receleur, vous attend au Comptoir du Palais : suivez le marqueur rose sur la minicarte.'), 5000);
     } else this.hud.toast('Partie chargée.');
+    // (the street furniture is all down now: clothes shops whose way out
+    // got hemmed in go, the rest keep their door)
+    this.interiors.pruneClothes();
   }
 
   persist() {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -878,6 +886,8 @@ export class Game {
     }
     // (Marcel's bench: the gun on show while the game waits)
     if (this.gunBench && this.gunBench.view) this.gunBench.frame(dt);
+    // (before the mirror of a clothes shop or at the wardrobe: him on show)
+    if (this.wardrobe && this.wardrobe.view) this.wardrobe.frame(dt);
     this.sound(dt);
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.

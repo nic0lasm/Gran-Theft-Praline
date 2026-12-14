@@ -83,7 +83,13 @@ export class PoliceSystem {
 
   suspect() {
     const v = this.game.player.vehicle;
-    if (!v) return this.game.partner && this.game.partner.as ? 'une femme à pied' : 'un homme à pied';
+    if (!v) {
+      if (this.game.partner && this.game.partner.as) return 'une femme à pied';
+      // (what the witnesses saw him wear, systems/wardrobe.js)
+      const pl = this.game.player, w = this.game.wardrobe ? this.descWords ?? this.game.wardrobe.words() : '';
+      if (pl.h.maskOn) return 'un homme cagoulé, à pied';
+      return w ? `un homme à pied, ${w}` : 'un homme à pied';
+    }
     const name = VEH_NAMES[v.type] || 'un véhicule';
     if (NO_COLOUR.has(v.type) || !v.bodyMat) return name;
     return name + ' ' + colourName(v.bodyMat.color.getHex(), name.startsWith('une'));
@@ -148,7 +154,13 @@ export class PoliceSystem {
   setWanted(level, x, z) {
     level = clamp(Math.round(level), 0, 5);
     // (wanted from nothing while masked: nobody has seen the face)
-    if (level > 0 && this.wanted === 0) this.faceless = !!this.game.player.h.maskOn;
+    if (level > 0 && this.wanted === 0) {
+      this.faceless = !!this.game.player.h.maskOn;
+      // (his clothes as the witnesses describe them: a new look out of
+      // sight, and they only know him up close, systems/wardrobe.js)
+      const W = this.game.wardrobe;
+      this.descKey = W ? W.key() : null; this.descWords = W ? W.words() : null; this.disguised = false;
+    }
     if (level > this.wanted) {
       this.game.audio.star();
       this.lastSeen = { x: x ?? this.game.player.x, z: z ?? this.game.player.z };
@@ -160,6 +172,7 @@ export class PoliceSystem {
 
   clear() {
     this.wanted = 0;
+    this.disguised = false; this.descKey = null; this.descWords = null;
     this.swatSaid = false;
     this.evade = 0;
     this.arrest = 0;
@@ -725,7 +738,8 @@ export class PoliceSystem {
     this.seen = false;
     // Masked when wanted, now bare-faced: they look for a balaclava, and
     // only know him when close (and then they do).
-    const disg = this.wanted > 0 && this.faceless && !pl.h.maskOn ? 0.3 : 1;
+    // In other clothes than those of the description: the same.
+    const disg = this.wanted > 0 && ((this.faceless && !pl.h.maskOn) || this.disguised) ? 0.3 : 1;
     if (this.wanted > 0 && !pl.hidden) {
       for (const c of this.cops) {
         if (!c.dead && this.sees(c, c.vh ?? c.heading, 45 * disg, 0.4, 32 * disg)) { this.seen = true; break; }
@@ -741,7 +755,14 @@ export class PoliceSystem {
     if (this.wanted > 0) {
       if (this.seen) {
         this.lastSeen = { x: pl.x, z: pl.z }; this.evade = 0;
-        if (disg < 1) { this.faceless = false; g.hud.toast('Repéré : la police vous a reconnu !'); }
+        if (disg < 1) {
+          if (this.disguised && g.wardrobe) {
+            this.descKey = g.wardrobe.key(); this.descWords = g.wardrobe.words();
+            if (!g.interior) this.radio(`Il s’est changé ! Le suspect porte maintenant : ${this.descWords}.`, 4);
+          }
+          this.faceless = false; this.disguised = false;
+          g.hud.toast('Repéré : la police vous a reconnu !');
+        }
       } else {
         this.evade += dt * (pl.traboule > 0 ? 2.5 : 1) * (disg < 1 ? 2 : 1);
         if (this.evade > this.evadeNeeded) {

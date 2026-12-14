@@ -274,6 +274,19 @@ export const BRANDS = {
     },
     window: { frame: '#1c1c22', glow: '#fff0d0', accent: '#c9a227' },
   },
+  // The real clothes and shoe shops (clothesDefs.js): their own names on
+  // their fronts.
+  vetements: {
+    name: 'Boutique de vêtements', short: 'Mode', color: '#7e57c2', icon: '♦', iconColor: '#fff', noLabel: true,
+    signBg: '#1d1f22', signFg: '#f3f0ea', signFont: 'bold 50px Helvetica, Arial, sans-serif',
+    sign(ctx, w, h) {
+      ctx.fillStyle = '#1d1f22'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f3f0ea'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 50px Helvetica, Arial, sans-serif';
+      ctx.fillText('MODE', w / 2, h / 2);
+    },
+    window: { frame: '#22252a', glow: '#fff6ea', accent: '#7e57c2' },
+  },
   // The places of the story (see lieuxDefs.js).
   planque: {
     name: 'Planque', short: 'Planque', color: '#2e7d32', icon: '⌂', iconColor: '#fff', noLabel: true,

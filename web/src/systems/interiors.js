@@ -22,6 +22,8 @@ import { VOISINS } from './voisinsDefs.js';
 import { CLUB } from './clubDefs.js';
 import { BANK } from './bankDefs.js';
 import { JEWEL } from './jewelDefs.js';
+import { CLOTHES } from './clothesDefs.js';
+import { shopKind } from './wardrobe.js';
 import { parseHours, usualHours, isOpen } from '../world/openingHours.js';
 import { makeSignTexture } from '../world/textures.js';
 import { buildRealShops, sliceWallAt } from '../world/realShops.js';
@@ -617,7 +619,15 @@ export class InteriorSystem {
     jewelRoom.dress();
     game.scene.add(jewelRoom.group);
     this.placeJewellers({ def: JEWEL, B: jewelRoom, index: nOwn + rooms.length + 2 });
-    world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
+    // The real clothes and shoe shops (clothesDefs.js, wardrobe.js): one
+    // room, a door on each men's or mixed shop's real front, its real hours.
+    const clothesRoom = new RoomBuilder(this, CLOTHES, nOwn + rooms.length + 3);
+    CLOTHES.build(clothesRoom, this);
+    clothesRoom.dress();
+    game.scene.add(clothesRoom.group);
+    this.placeClothes({ def: CLOTHES, B: clothesRoom, index: nOwn + rooms.length + 3 });
+    // (the clothes shops, hundreds: no dot on the maps, a ring at the door)
+    world.shopDoors = this.shops.filter((s) => !s.def.home && !s.clothes).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
     // The doors are placed: let the city's triangles cut for the rays go
     // (built again if a ray is ever wanted later).
     this.facadeMeshes = this.facadeCache = this.facadeTris = null;
@@ -829,15 +839,72 @@ export class InteriorSystem {
     world.jewellers = list;
   }
 
-  // A bank's (or a jeweller's) door: open now (its real hours, the game's
-  // calendar)?
+  // A door on the front of each real clothes or shoe shop where a man finds
+  // something to wear (wardrobe.js shopKind: chain, designer, thrift,
+  // surplus, shoes, hatter), on to the shared shop room; its real hours.
+  placeClothes(room) {
+    const g = this.game.grid, world = this.game.world, list = [];
+    const ringMat = {};
+    for (const f of world.realFronts || []) {
+      if (f.kind !== 'clothes' && f.kind !== 'shoes') continue;
+      const kind = shopKind(f.name, f.kind);
+      if (!kind) continue;
+      const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
+      const wx = f.x + tx * e, wz = f.z + tz * e;
+      const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
+      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
+      door.ring = this.genericRing(room, ringMat, door);
+      const shop = { def: room.def, B: room.B, door, index: room.index, clothes: { name: f.name, kind, week: parseHours(f.hours) || usualHours('clothes') } };
+      this.shops.push(shop);
+      list.push(shop);
+    }
+    world.clothesShops = list;
+  }
+
+  // Once the town stands (stalls, street furniture: game.js), the clothes
+  // shops whose way out is not fit ground (safeGround audit's rule: the
+  // point itself, or fit ground within 3 m) lose their door: there are
+  // hundreds, the street keeps its front.
+  pruneClothes() {
+    const grid = this.game.world.grid, world = this.game.world, T0 = [];
+    // Every terrace table, pavement board and December fir tree out (they
+    // come and go by the shops' hours and the season: the check must hold
+    // at any time), the market's stalls kept off: a door by them goes.
+    const block = (ix, iz) => { const t = grid.typeI(ix, iz); if (t === 0 || t === 5) { T0.push([ix, iz, t]); grid.set(ix, iz, 4); } };
+    for (const t of (world.terraces && world.terraces.terraces) || []) for (const [ix, iz] of t.cells) block(ix, iz);
+    for (const b of (world.streetBoards && world.streetBoards.boards) || []) block(grid.ix(b.x), grid.iz(b.z));
+    const sap = world.illuminations && world.illuminations.sapins;
+    for (const t of (sap && sap.trees) || []) block(grid.ix(t.x), grid.iz(t.z));
+    const mk = this.game.market, stalls = mk && mk.places ? mk.places() : [];
+    const bad = new Set();
+    for (const s of world.clothesShops || []) {
+      const d = s.door, x = d.x + d.nx * 1.4, z = d.z + d.nz * 1.4;
+      let ok = !stalls.some((S) => Math.abs(S.x - x) < 5 && Math.abs(S.z - z) < 5);
+      if (ok && !grid.standI(grid.ix(x), grid.iz(z), 1, true)) {
+        const p = grid.landing(x, z);
+        ok = !!p && Math.hypot(p.x - x, p.z - z) <= 2;
+      }
+      if (ok) continue;
+      bad.add(s);
+      if (d.ring) d.ring.removeFromParent();
+    }
+    for (let i = T0.length - 1; i >= 0; i--) grid.set(T0[i][0], T0[i][1], T0[i][2]);
+    if (!bad.size) return 0;
+    this.shops = this.shops.filter((s) => !bad.has(s));
+    world.clothesShops = world.clothesShops.filter((s) => !bad.has(s));
+    return bad.size;
+  }
+
+  // A bank's (or a jeweller's, or a clothes shop's) door: open now (its
+  // real hours, the game's calendar)?
   bankOpen(shop) {
-    const sky = this.game.sky, h = shop.bank || shop.jewel;
+    const sky = this.game.sky, h = shop.bank || shop.jewel || shop.clothes;
     return isOpen(h.week, sky.weekday, sky.time);
   }
 
   bankHelp(shop) {
-    const h = shop.bank || shop.jewel;
+    const h = shop.bank || shop.jewel || shop.clothes;
     if (this.bankOpen(shop)) return `E : entrer — ${h.name}`;
     const s = this.game.sky, w = h.week;
     const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
@@ -1353,7 +1420,7 @@ export class InteriorSystem {
     // (a club: the bouncer at the door has his say, nightlife.js)
     if (shop.club && !g.nightlife.admit(shop)) return;
     // (a bank: shut outside its hours, the grille down)
-    if ((shop.bank || shop.jewel) && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
+    if ((shop.bank || shop.jewel || shop.clothes) && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
     this.fading = true;
     g.audio.door();
     g.hud.fade(0.9, () => {
@@ -1455,11 +1522,13 @@ export class InteriorSystem {
     if (this.sitting) this.standUp();
     if (g.props.held) g.props.drop();
     if (this.basket && this.basket.length) { this.stolen.push(...this.basket); this.basket = []; }
-    // Anti-theft gates.
-    if (!force && shop.def.gates && this.stolen.length && !this.gatesRang) {
+    // Anti-theft gates (also for clothes worn out with the tags on,
+    // systems/wardrobe.js).
+    const tags = g.wardrobe ? g.wardrobe.unpaid.size : 0;
+    if (!force && shop.def.gates && (this.stolen.length || tags) && !this.gatesRang) {
       this.gatesRang = true;
       g.audio.alarm();
-      g.hud.toast('BIIIP BIIIP ! Les portiques antivol sonnent !');
+      g.hud.toast(tags && !this.stolen.length ? 'BIIIP BIIIP ! Les antivols de vos vêtements font sonner les portiques !' : 'BIIIP BIIIP ! Les portiques antivol sonnent !');
       this.alarm(1, 'antivol');
       for (const n of this.npcs) if (n.role === 'guard' && !n.ped.dead) n.state = 'hostile';
       g.police.setWanted(Math.max(g.police.wanted, 1), shop.door.x, shop.door.z);
@@ -1959,7 +2028,7 @@ export class InteriorSystem {
       if (pl.vehicle || pl.dead || pl.sky) return;
       const s = this.nearDoor();
       if (s) {
-        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
+        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel || s.clothes ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;

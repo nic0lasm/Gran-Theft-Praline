@@ -550,6 +550,7 @@ function sleep(s, x, z) {
 }
 
 function wardrobe(s) {
+  if (s.game.wardrobe) { s.game.wardrobe.openHome(s); return; }
   const g = s.game, pl = g.player;
   g.hud.shop('Garde-robe', 'Chez vous, tout est gratuit. Changer de tenue fait perdre la police de vue.', OUTFITS.map((o) => ({
     label: o.label.replace(/ \(gratuit\)/, ''), price: 0,

@@ -1808,6 +1808,8 @@ export class Player {
     this.game.scene.remove(old.root);
     old.dispose();
     this.game.scene.add(this.h.root);
+    // (his hat and glasses on the new body, entities/clothes.js)
+    if (this.game.wardrobe) this.game.wardrobe.dress();
   }
 
   updateOnFoot(dt) {

@@ -606,6 +606,10 @@ export const INTERIORS = [
   // ---- H&M (rue de la République) ------------------------------------------
   {
     id: 'hm', brand: 'hm', size: [20, 18], height: 4.5, gates: true,
+    // (its fitting rooms: the clothes of systems/wardrobe.js, before the mirror)
+    clothesShop: { name: 'H&M', kind: 'chain' }, fit: { x: 8.2, z: 10, heading: -Math.PI / 2 },
+    onEnter(s) { if (s.game.wardrobe) s.game.wardrobe.enterShop(s); },
+    onLeave(s) { if (s.game.wardrobe) s.game.wardrobe.leaveShop(s); },
     street: { x: 27.2, z: -47.6, nx: 0.091, nz: 0.996, width: 9 }, // 31 rue de la République
     welcome: 'H&M : cabines d’essayage au fond à droite.',
     build(B) {
@@ -804,6 +808,7 @@ function starbucksMenu(s) {
 }
 
 function fittingRoom(s) {
+  if (s.game.wardrobe) { s.game.wardrobe.openShop(s); return; }
   const g = s.game, pl = g.player;
   g.hud.shop('Cabine d’essayage', 'Un nouveau look… et la police ne vous reconnaît plus.', OUTFITS.map((o) => ({
     label: o.label, price: (g.save.outfits || []).includes(o.id) ? 0 : o.price,

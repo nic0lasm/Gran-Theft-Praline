@@ -238,6 +238,8 @@ export class Nightlife {
     if (b && !b.dead && !b.removed && b.brain === bouncerBrain) {
       if (g.police.wanted > 0) return no('clubNoCops', 'Pas ce soir.');
       if (pl.h.maskOn) return no('clubNoMask', 'La cagoule, non.');
+      // (tenue correcte exigée: no tracksuit, no fatigues, systems/wardrobe.js)
+      if (g.wardrobe && g.wardrobe.sloppy()) return no('clubNoDress', 'Tenue correcte exigée.');
       if (pl.weapon !== 'fists' && pl.h.gun.visible) return no('clubNoGun', 'Pas d’arme.');
       if ((pl.stains && pl.stains.amount > 0.6) || pl.health < 35) return no('clubNoBlood', 'Pas dans cet état.');
       if ((g.cam.drunk || 0) > 70) return no('clubNoDrunk', 'Trop bu.');

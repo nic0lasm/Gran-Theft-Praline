@@ -308,6 +308,7 @@ export const LINES = {
   clubOk: ['C’est bon, entre.', 'Vas-y. Bonne soirée.', 'Le poignet. Voilà, amuse-toi.', 'Entre. Et pas d’embrouille.'],
   clubBack: ['T’as le tampon, rentre.', 'Re. Vas-y.', 'Toi, je te connais. Entre.'],
   clubNoCops: ['Pas ce soir. T’as les flics au cul, ça se voit.', 'Non. J’entends les sirènes d’ici, tu vas voir ailleurs.', 'Les gyrophares, c’est pour toi ? Alors c’est non.'],
+  clubNoDress: ['Pas en jogging. Tenue correcte exigée.', 'T’as vu ta tenue ? Reviens habillé.', 'Ce soir c’est chic. Pas comme ça.', 'Le survêt, c’est pour la salle de sport.'],
   clubNoMask: ['Enlève ta cagoule. Ici on voit les visages.', 'Avec ça sur la tête ? Tu rêves.', 'La cagoule, non. Personne rentre masqué.'],
   clubNoGun: ['Range ça tout de suite.', 'Avec un flingue à la main ? Dégage.', 'On rentre pas armé. Range ça et va-t’en.'],
   clubNoBlood: ['T’as vu ta tête ? T’es plein de sang. Rentre chez toi.', 'Pas dans cet état. Va te nettoyer.', 'Non. Tu saignes sur mes chaussures.'],

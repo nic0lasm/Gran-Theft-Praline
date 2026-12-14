@@ -29,6 +29,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { stainMaterial } from './stains.js';
+import { clothMask } from './clothes.js';
 
 const FILES = import.meta.glob('../../../assets/avatars/*.glb', { query: '?url', import: 'default', eager: true });
 const URLS = {};
@@ -264,7 +265,11 @@ function buildTemplate(name, gltf) {
     o.castShadow = !(o.material.alphaTest > 0); // hair cards and lashes: no shadow draw
     o.receiveShadow = true;
     // (the hero's own: blood and water on his clothes, entities/stains.js)
-    if (name === 'Male_Adult_08') stainMaterial(o.material);
+    if (name === 'Male_Adult_08') {
+      stainMaterial(o.material);
+      // (and the garments of his clothes: other colours, clothes.js)
+      if (o.material.map && /body/.test(o.material.name || '')) clothMask(o);
+    }
   });
   return tpl;
 }
@@ -433,9 +438,10 @@ export class AvatarRig {
       const hh = on && this.headHolder ? this.headHolder : h.head;
       if (h.helmet.parent !== hh) { hh.add(h.helmet); h.helmet.position.set(0, hh === h.head ? 0.085 : -0.012, hh === h.head ? 0.01 : 0); }
     }
-    if (h.mask) {
+    for (const m of [h.mask, h.gear]) {
+      if (!m) continue;
       const hm = on && this.headHolder ? this.headHolder : h.head;
-      if (h.mask.parent !== hm) { hm.add(h.mask); h.mask.position.set(0, hm === h.head ? 0.085 : -0.012, hm === h.head ? 0.01 : 0); }
+      if (m.parent !== hm) { hm.add(m); m.position.set(0, hm === h.head ? 0.085 : -0.012, hm === h.head ? 0.01 : 0); }
     }
     // Bags: on the avatar's back, chest or left hand, or back on the rig.
     for (const c of h.carry || []) {

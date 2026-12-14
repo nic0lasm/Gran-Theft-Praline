@@ -591,6 +591,7 @@ export class Humanoid {
     }
     if (this.helmet) this.helmet.visible = on;
     this.helmetOn = on;
+    this.syncGear();
   }
 
   // Guns carried on the body, not in the hand: a long gun slung across the
@@ -633,6 +634,28 @@ export class Humanoid {
     }
     if (this.mask) this.mask.visible = on;
     this.maskOn = on;
+    this.syncGear();
+  }
+
+  // A hat and sunglasses (the hero's, entities/clothes.js gearGroup): on the
+  // skull like the balaclava; off under a helmet, the glasses off under the
+  // balaclava.
+  setGear(group) {
+    if (this.gear) this.gear.removeFromParent();
+    this.gear = group;
+    if (group) {
+      group.position.set(0, 0.085, 0.01);
+      this.head.add(group);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    this.syncGear();
+  }
+
+  syncGear() {
+    const g = this.gear;
+    if (!g) return;
+    g.visible = !this.helmetOn;
+    for (const m of g.children) if (m.userData.slot === 'glasses') m.visible = !this.maskOn;
   }
 
   showBody(on) {

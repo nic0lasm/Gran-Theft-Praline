@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import { rand } from '../util.js';
+import { CLOTH_U, CLOTH_PARS, CLOTH_FRAG, HAIR_PARS, HAIR_FRAG } from './clothes.js';
 
 const N = 16;
 export const STAIN_U = {
@@ -67,17 +68,22 @@ roughnessFactor = mix(roughnessFactor, 0.3, stB * (1.0 - stAge) * 0.85);
 `;
 
 export function stainMaterial(m) {
+  // (the body's texture: its garments can take other colours, clothes.js)
+  const cloth = !!m.map && /body/.test(m.name || '');
+  // (the hair cards: cut under a hat)
+  const hair = !cloth && (m.alphaTest > 0 || /opacity/.test(m.name || ''));
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, STAIN_U);
+    if (cloth || hair) Object.assign(s.uniforms, CLOTH_U);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBind;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_SKINNING\nvBind = (bindMatrix * vec4(position, 1.0)).xyz;\n#else\nvBind = position;\n#endif');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + PARS)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG)
+      .replace('#include <common>', '#include <common>\n' + PARS + (cloth ? CLOTH_PARS : hair ? HAIR_PARS : ''))
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (cloth ? CLOTH_FRAG : hair ? HAIR_FRAG : '') + FRAG)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + ROUGH);
   };
-  m.customProgramCacheKey = () => 'heroStain1';
+  m.customProgramCacheKey = () => (cloth ? 'heroStain1c' : hair ? 'heroStain1h' : 'heroStain1');
   m.needsUpdate = true;
 }
 
