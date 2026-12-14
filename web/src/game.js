@@ -44,6 +44,7 @@ import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
+import { JewelJob } from './systems/jewelJob.js';
 import { GunLight, GunBench } from './systems/gunGear.js';
 import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
@@ -243,6 +244,7 @@ export class Game {
     this.deals = new Deals(this); // street deals of the stolen pralines
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
+    this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
     this.gunLight = new GunLight(this); // the tactical light on his gun (L)
     this.gunBench = new GunBench(this); // Marcel's bench: accessories and finishes
     this.arrest = new Arrest(this);
@@ -344,6 +346,7 @@ export class Game {
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
+    if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
@@ -582,6 +585,7 @@ export class Game {
         this.deals.reset();
         this.armory.reset();
         this.bankJob.reset();
+        this.jewelJob.reset();
         this.gunLight.reset();
         this.gunBench.close();
         this.arrest.reset();
@@ -948,6 +952,7 @@ export class Game {
     this.deals.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
+    this.jewelJob.update(dt);
     this.gunLight.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);

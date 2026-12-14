@@ -21,6 +21,7 @@ import { FNAC } from './fnacDefs.js';
 import { VOISINS } from './voisinsDefs.js';
 import { CLUB } from './clubDefs.js';
 import { BANK } from './bankDefs.js';
+import { JEWEL } from './jewelDefs.js';
 import { parseHours, usualHours, isOpen } from '../world/openingHours.js';
 import { makeSignTexture } from '../world/textures.js';
 import { buildRealShops, sliceWallAt } from '../world/realShops.js';
@@ -609,6 +610,13 @@ export class InteriorSystem {
     bankRoom.dress();
     game.scene.add(bankRoom.group);
     this.placeBanks({ def: BANK, B: bankRoom, index: nOwn + rooms.length + 1 });
+    // The real jewellers and watchmakers (jewelDefs.js): one room, a door
+    // on each one's real front, open at its real hours.
+    const jewelRoom = new RoomBuilder(this, JEWEL, nOwn + rooms.length + 2);
+    JEWEL.build(jewelRoom, this);
+    jewelRoom.dress();
+    game.scene.add(jewelRoom.group);
+    this.placeJewellers({ def: JEWEL, B: jewelRoom, index: nOwn + rooms.length + 2 });
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
     // The doors are placed: let the city's triangles cut for the rays go
     // (built again if a ray is ever wanted later).
@@ -800,15 +808,38 @@ export class InteriorSystem {
     world.banks = list;
   }
 
-  // A bank's door: open now (its real hours, the game's calendar)?
+  // A door on the front of each real jeweller and watchmaker of the city
+  // (OSM fronts of kind jewelry or watches; gold buyers left out), on to the
+  // shared shop room; shut outside its real hours, like the banks.
+  placeJewellers(room) {
+    const g = this.game.grid, world = this.game.world, list = [];
+    const ringMat = {};
+    for (const f of world.realFronts || []) {
+      if (f.goods !== 'jewels' || !/^(jewelry|watches)/.test(f.kind || '')) continue;
+      const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
+      const wx = f.x + tx * e, wz = f.z + tz * e;
+      const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
+      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
+      door.ring = this.genericRing(room, ringMat, door);
+      const shop = { def: room.def, B: room.B, door, index: room.index, jewel: { name: f.name, week: parseHours(f.hours) || usualHours('jewels') } };
+      this.shops.push(shop);
+      list.push(shop);
+    }
+    world.jewellers = list;
+  }
+
+  // A bank's (or a jeweller's) door: open now (its real hours, the game's
+  // calendar)?
   bankOpen(shop) {
-    const sky = this.game.sky;
-    return isOpen(shop.bank.week, sky.weekday, sky.time);
+    const sky = this.game.sky, h = shop.bank || shop.jewel;
+    return isOpen(h.week, sky.weekday, sky.time);
   }
 
   bankHelp(shop) {
-    if (this.bankOpen(shop)) return `E : entrer — ${shop.bank.name}`;
-    const s = this.game.sky, w = shop.bank.week;
+    const h = shop.bank || shop.jewel;
+    if (this.bankOpen(shop)) return `E : entrer — ${h.name}`;
+    const s = this.game.sky, w = h.week;
     const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
     for (let k = 0; k < 8; k++) {
       const d = (s.weekday + k) % 7;
@@ -816,10 +847,10 @@ export class InteriorSystem {
         if (k === 0 && a <= s.time) continue;
         const hh = Math.floor(a), mm = Math.round((a - hh) * 60);
         const at = `${hh} h${mm ? String(mm).padStart(2, '0') : ''}`;
-        return `${shop.bank.name} — agence fermée, ouvre ${k === 0 ? `à ${at}` : k === 1 ? `demain à ${at}` : `${DAYS[d]} à ${at}`}`;
+        return `${h.name} — ${shop.bank ? 'agence fermée' : 'boutique fermée'}, ouvre ${k === 0 ? `à ${at}` : k === 1 ? `demain à ${at}` : `${DAYS[d]} à ${at}`}`;
       }
     }
-    return `${shop.bank.name} — agence fermée`;
+    return `${h.name} — ${shop.bank ? 'agence fermée' : 'boutique fermée'}`;
   }
 
   // The marker ring on the pavement before a generic door (hidden until near).
@@ -1322,7 +1353,7 @@ export class InteriorSystem {
     // (a club: the bouncer at the door has his say, nightlife.js)
     if (shop.club && !g.nightlife.admit(shop)) return;
     // (a bank: shut outside its hours, the grille down)
-    if (shop.bank && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
+    if ((shop.bank || shop.jewel) && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
     this.fading = true;
     g.audio.door();
     g.hud.fade(0.9, () => {
@@ -1781,6 +1812,8 @@ export class InteriorSystem {
     pl.busyHeading = undefined;
     pl.busyY = 0;
     pl.busySpeed = 0;
+    pl.busyK = 0;
+    pl.busyGun = false;
     this.game.hud.progress(null);
     this.game.hud.meter(null);
   }
@@ -1922,7 +1955,7 @@ export class InteriorSystem {
       if (pl.vehicle || pl.dead) return;
       const s = this.nearDoor();
       if (s) {
-        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
+        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;
