@@ -426,7 +426,7 @@ export class AvatarRig {
   // Gun and phone: into the avatar's hand, or back to the rig's forearm.
   hold(on) {
     const h = this.h, to = on && this.holder ? this.holder : h.elbowR;
-    for (const m of [h.gun, h.phoneMesh, h.cigMesh, h.cupMesh]) if (m && m.parent !== to) to.add(m);
+    for (const m of [h.gun, h.phoneMesh, h.cigMesh, h.cupMesh, h.pkgMesh]) if (m && m.parent !== to) to.add(m);
     if (h.umbrella) h.umbrella.position.x = on && this.tpl.mirror ? 0.17 : -0.17;
     if (h.helmet) {
       const hh = on && this.headHolder ? this.headHolder : h.head;
@@ -483,7 +483,7 @@ export class AvatarRig {
         if (h.pushPram) return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
         if (h.holdK > 0.05) return h.holdSide < 0 ? (moving ? { key: 'loco/armL', base: 'loco', proc: 'armL' } : { key: 'idle/armL', base: 'idle', proc: 'armL' }) : (moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'idle/armR', base: 'idle', proc: 'armR' });
         return moving ? { key: 'loco', base: 'loco' } : { key: 'idle', base: 'idle' };
-      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'guitar': case 'escorted': case 'pour': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
+      case 'aim': case 'reload': case 'guard': case 'carry': case 'atm': case 'pocket': case 'give': case 'guitar': case 'escorted': case 'pour': return moving ? { key: 'loco/upper', base: 'loco', proc: 'upper' } : { key: 'idle/upper', base: 'idle', proc: 'upper' };
       case 'phone': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'phone', base: 'phone' };
       case 'cup': case 'fist': return moving ? { key: 'loco/armR', base: 'loco', proc: 'armR' } : { key: 'idle/armR', base: 'idle', proc: 'armR' };
       case 'hail': case 'smoke': case 'shake': return { key: 'idle/armR', base: 'idle', proc: 'armR' };

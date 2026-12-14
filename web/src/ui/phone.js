@@ -320,6 +320,7 @@ export class Phone {
           this.row('Itinéraire vers le Comptoir du Palais', 'Le GPS vous y mène', '➤', () => { this.route(g.world.pois.comptoir, 'Le Comptoir du Palais'); this.close(); });
         } else say('Le Baron au trou, toute la praline de Lyon passe par nous. Ramène-moi des boîtes.');
         if (g.stock.count) say(`T’as ${g.stock.count} boîte${g.stock.count > 1 ? 's' : ''} sur toi ? Je te les prends à ${formatMoney(g.stock.price().each)} pièce, au comptoir.`);
+        if (g.stock.count && !m.active && g.deals) this.row('Trouver un client au détail', 'Mieux payé que Lulu, plus risqué', '€', () => { this.close(); g.deals.request(); });
         if (g.time - this.hintAt > 240) {
           this.row('Demander un tuyau sur le butin de 2009', 'Lulu se souvient de ses planques', '?', () => {
             this.hintAt = g.time;

@@ -39,7 +39,8 @@ export class MyCar {
   store() {
     const v = this.v;
     if (!v) return;
-    this.rec = { type: v.type, paint: v.bodyMat ? v.bodyMat.color.getHex() : (v.paint || null), tune: v.tune ? { ...v.tune } : null, wrecked: false };
+    // (the guns in its boot stay with it: armory.js)
+    this.rec = { type: v.type, paint: v.bodyMat ? v.bodyMat.color.getHex() : (v.paint || null), tune: v.tune ? { ...v.tune } : null, wrecked: false, armory: v.armory || null };
   }
 
   update(dt) {
@@ -49,7 +50,7 @@ export class MyCar {
     if (!v) return;
     if (v.dead) {
       this.v = null; v.personal = false;
-      if (this.rec) this.rec.wrecked = true;
+      if (this.rec) { this.rec.wrecked = true; this.rec.armory = null; }
       this.game.hud.toast(`Votre voiture est détruite. Sami peut vous en livrer une identique (assurance ${MYCAR_INSURANCE} €).`);
     } else if (v.removed) {
       // (towed to the pound, sold to the garage): no longer out there
@@ -84,6 +85,7 @@ export class MyCar {
       v.health = v.maxHealth;
     }
     r.wrecked = false;
+    if (r.armory && Object.keys(r.armory).length) { v.armory = r.armory; g.armory.cars.add(v); }
     this.adopt(v);
     return v;
   }

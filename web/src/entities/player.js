@@ -6,6 +6,7 @@ import { Humanoid, PLAYER_OUTFIT } from './humanoid.js';
 import { Grid, T } from '../world/grid.js';
 import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { WEAPONS, WEAPON_ORDER, gunKind } from '../systems/weapons.js';
+import { clipOf } from '../systems/gunMods.js';
 import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
@@ -53,16 +54,22 @@ export class Player {
     this.hurtFlash = 0;
   }
 
-  giveWeapon(id, rounds) {
-    const w = WEAPONS[id];
+  // (soft: a find that does not fit on him is left, false; otherwise a
+  // full slot pushes another gun out to the boot or the hideout:
+  // systems/armory.js)
+  giveWeapon(id, rounds, soft = false) {
+    const w = WEAPONS[id], A = this.game.armory, fresh = !this.ammo[id];
+    if (fresh && soft && A && !A.room(id)) return false;
     if (!this.ammo[id]) this.ammo[id] = { clip: 0, reserve: 0 };
-    if (w.melee) { if (this.weapon === 'fists') this.weapon = id; return; }
+    if (w.melee) { if (this.weapon === 'fists') this.weapon = id; if (fresh && A) A.added(id); return true; }
     this.ammo[id].reserve += rounds;
     if (this.ammo[id].clip === 0) {
-      const take = Math.min(w.clip, this.ammo[id].reserve);
+      const take = Math.min(clipOf(id, this.ammo[id]), this.ammo[id].reserve);
       this.ammo[id].clip += take; this.ammo[id].reserve -= take;
     }
     if (this.weapon === 'fists') this.weapon = id;
+    if (fresh && A) A.added(id);
+    return true;
   }
 
   hasWeapon(id) { return id === 'fists' || !!this.ammo[id]; }
@@ -991,13 +998,19 @@ export class Player {
   // Caught: on the knees, hands on the head, a cop behind with the cuffs.
   startCuffs(cop) {
     this.surrender = false;
-    this.cuffed = { t: 0, cop, done: false };
+    // (caught again with the cuffs still on: no kneeling about this time)
+    const again = !!this.cuffs;
+    this.cuffs = null;
+    if (this.prone) this.clearProne();
+    this.cuffed = { t: again ? 1.2 : 0, cop, done: false, again, arrest: false };
     if (this.game.cover.active) this.game.cover.leave();
     if (cop && this.game.speech) this.game.speech.say(cop, 'cuffs', { force: true });
   }
 
   updateCuffed(dt) {
     const g = this.game, c = this.cuffed, cop = c.cop;
+    // Cuffed: walked to the patrol car (systems/arrest.js).
+    if (c.arrest) { g.arrest.updatePlayer(dt); return; }
     c.t += dt;
     this.vx = this.vz = 0; this.speed = 0;
     this.h.gun.visible = false;
@@ -1012,7 +1025,41 @@ export class Player {
     this.h.animate(dt, 0, 'cuffed', Math.min(1, c.t / 0.6));
     this.h.root.position.set(this.x, 0, this.z);
     leanPose(this.h.root, this.heading, null);
-    if (c.t > 2.4 && !c.done) { c.done = true; g.busted(); }
+    // (then to the patrol car; none about: one is called and they wait for it)
+    if (c.t > 2.4 && !c.done && c.t >= (c.tryAt || 0)) {
+      c.tryAt = c.t + 1;
+      if (g.arrest.begin(c)) c.done = true;
+      else if (!g.arrest.wait(c)) { c.done = true; g.busted(); }
+    }
+  }
+
+  // Loose with the cuffs on (systems/arrest.js): the hands behind the back,
+  // no gun, no car, no climbing; a stumbling run. E held still, out of the
+  // police's sight, picks the lock; Jo does it quicker.
+  updateCuffRun(dt) {
+    const g = this.game, input = g.input;
+    const ax = input.axis();
+    const fx = -Math.sin(g.cam.yaw), fz = -Math.cos(g.cam.yaw), rx = -fz, rz = fx;
+    let mx = fx * ax.y + rx * ax.x, mz = fz * ax.y + rz * ax.x;
+    const ml = Math.hypot(mx, mz);
+    const sprint = input.sprint() && this.stamina > 0.05;
+    let target = 0;
+    if (ml > 0.1) { mx /= ml; mz /= ml; target = sprint ? 5.3 : 2.7; }
+    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.16 : dt * 0.2), 0, 1);
+    const limp = clamp((32 - this.health) / 20, 0, 1);
+    if (limp > 0 && ml > 0.1) target = Math.min(target, 2.7 - 1.2 * limp);
+    stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, null, false);
+    this.x += this.vx * dt; this.z += this.vz * dt;
+    this.y = 0; this.vy = 0;
+    this.collide();
+    this.sneak = false;
+    if ((input.hit('KeyF') || input.hit('KeyG')) && g.time > (this.cuffs.told || 0)) { this.cuffs.told = g.time + 3; g.hud.toast('Menotté : impossible de prendre un volant ou une arme.'); }
+    g.arrest.pinUpdate(dt);
+    if (!this.cuffs) return;
+    this.h.gun.visible = false;
+    this.h.animate(dt, this.speed, 'escorted');
+    this.h.root.position.set(this.x, 0, this.z);
+    leanPose(this.h.root, this.heading, null);
   }
 
   // Take a Vélo'v out of its dock: it rolls back onto the pavement, front
@@ -1417,6 +1464,7 @@ export class Player {
     this.traboule = Math.max(0, this.traboule - dt);
     this.hidden = this.traboule > 3;
     if (this.dead) {
+      if (this.cuffed && this.vehicle) { g.arrest.updatePlayer(dt); return; } // (driven off while the screen fades)
       if (this.rag) {
         // Wasted: the body falls for real, the camera follows it.
         this.rag.update(dt);
@@ -1511,6 +1559,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (this.cuffed) { g.arrest.updatePlayer(dt); return; } // (in the back of the patrol car)
     if (v.driver !== 'player') { this.updatePassenger(dt); return; }
     if (this.hotwire && this.updateHotwire(v, dt)) return;
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
@@ -1776,11 +1825,22 @@ export class Player {
     if (this.roll) { this.updateRoll(dt); return; }
     if (this.choke) { this.updateChoke(dt); return; }
     if (this.cuffed) { this.updateCuffed(dt); return; }
+    if (this.cuffs) { this.updateCuffRun(dt); return; }
     if (this.stow) { this.updateStow(dt); return; }
     if (this.drag) { this.updateDrag(dt); return; }
     if (this.sit) { this.updateSit(dt); return; }
     if (this.wrest) { this.updateWrest(dt); return; }
     if (g.pickpocket.active && g.pickpocket.updatePlayer(dt)) return;
+    if (g.deals.active && g.deals.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
+    if (g.armory.active && g.armory.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
     if (g.loot.active && g.loot.updatePlayer(dt)) {
       this.h.root.position.set(this.x, this.y || 0, this.z);
       leanPose(this.h.root, this.heading, null);
@@ -1855,6 +1915,8 @@ export class Player {
     this.h.limp = limp;
     if (limp > 0 && ml > 0.1) target = Math.min(target, (aiming || photo ? 2.2 : 4.0) - 1.6 * limp);
     if (this.shield) target = Math.min(target, 1.5);
+    // (a bank's holdall full of notes on his back: no full sprint)
+    if (sprint && ml > 0.1 && g.bankJob && g.bankJob.bag) target -= g.bankJob.weight();
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
@@ -1951,11 +2013,18 @@ export class Player {
       // (the back of a car with someone in the boot: E pulls one out)
       const bc = g.bootBodies.cars.size && !g.interior && !this.dead && !aiming && !photo && !this.shield && !this.bodyTo ? this.bootCar() : null;
       this.bootTo = bc && g.bootBodies.count(bc) ? bc : null;
+      // (the boot of a car he drove: his guns, E: systems/armory.js)
+      this.armBootTo = !this.bootTo && !this.bodyTo && !g.interior && !this.dead && !aiming && !photo && !this.shield && !this.drag ? g.armory.bootNear(this) : null;
     }
+    const armBoot = this.armBootTo && !this.armBootTo.removed && this.armBootTo.speed < 0.3 ? this.armBootTo : null;
+    // (a gun on the ground and no room for it: E swaps it for his)
+    const swap = g.pickups.swapTo && g.pickups.swapTo.active && !aiming ? g.pickups.swapTo : null;
     const bootTo = this.bootTo && !this.bootTo.removed && g.bootBodies.count(this.bootTo) ? this.bootTo : null;
     const gunTo = this.gunTo && !this.gunTo.dead && this.gunTo.h.gun.visible && dist(this.gunTo.x, this.gunTo.z, this.x, this.z) < 1.6 ? this.gunTo : null;
     const bench = this.benchTo && !this.benchTo.b.closed && !this.benchTo.b.seats?.[this.benchTo.slot] ? this.benchTo : null;
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
+    // (a buyer waiting for his pralines, or two guns on him: systems/deals.js)
+    const deal = g.deals.job && !g.interior && !this.dead && !photo && !this.shield ? g.deals.prompt(this) : null;
     const frisk = this.friskTo && !this.friskTo.removed && !this.friskTo.dead && !this.friskTo.searched && this.friskTo.downed && this.friskTo.downed.give ? this.friskTo : null;
     // E pressed on a body: let go soon = search it, still held = drag it.
     if (this.eHold) {
@@ -1981,6 +2050,10 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
+    } else if (input.hit('KeyE') && deal && g.deals.use()) {
+      return;
+    } else if (input.hit('KeyE') && swap && g.armory.swapGround(swap)) {
+      return;
     } else if (input.hit('KeyE') && body) {
       // (a tap goes through the pockets, E held drags it away; searched: drag)
       if (g.loot.searched(body)) { this.startDrag(body); return; }
@@ -1991,6 +2064,10 @@ export class Player {
     } else if (input.hit('KeyE') && bootTo) {
       this.bootTo = null;
       g.bootBodies.unload(bootTo);
+      return;
+    } else if (input.hit('KeyE') && armBoot && !body && !frisk) {
+      this.armBootTo = null;
+      g.armory.open(armBoot);
       return;
     } else if (input.hit('KeyE') && bench) {
       this.startSit(bench);
@@ -2025,12 +2102,15 @@ export class Player {
       if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
     } else this.talkTo = null;
     if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
-    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : ''}`);
+    else if (swap && !g.hud.helpLocked) g.hud.help(g.armory.swapHelp(swap));
+    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : armBoot === v ? ' · E : ouvrir le coffre (armes)' : ''}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
+    else if (deal && !g.hud.helpLocked) g.hud.help(deal);
     else if (body && !g.hud.helpLocked) g.hud.help(g.loot.searched(body) ? 'E : traîner le corps (déjà fouillé)' : 'E : fouiller le corps · E maintenu : le traîner');
     else if (frisk && !g.hud.helpLocked) g.hud.help('E : le fouiller');
     else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
+    else if (armBoot && !g.hud.helpLocked) g.hud.help('E : ouvrir le coffre (armes)');
     else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
     else if (this.caseHeld && !g.hud.helpLocked) g.hud.help('E : ouvrir la valise');
     else if (caseTo && !g.hud.helpLocked) g.hud.help('E : arracher la valise');
@@ -2211,7 +2291,9 @@ export class CameraRig {
     }
     if (!v) this.fpCar = null;
     const aiming = input.aiming() && pl.weapon !== 'fists' && !v;
-    let fov = aiming ? 52 : 72;
+    // (a red dot: the view closes in further)
+    const dot = aiming && pl.ammo[pl.weapon] && pl.ammo[pl.weapon].sight;
+    let fov = aiming ? (dot ? 40 : 52) : 72;
     if (v) {
       // Looking ahead unless the mouse looks about.
       const sp = v.speed;
@@ -2341,7 +2423,7 @@ export class CameraRig {
       d = aiming ? 2.1 : 4.2;
       side = aiming ? 0.75 : 0.35;
       height = 1.55;
-      fov = aiming ? 50 : 62;
+      fov = aiming ? (pl.ammo[pl.weapon] && pl.ammo[pl.weapon].sight ? 39 : 50) : 62;
       // Down on the belly: the view comes down low behind him.
       this.proneK = lerp(this.proneK || 0, pl.prone && pl.prone.st !== 'up' ? 1 : 0, Math.min(1, dt * 4));
       if (this.proneK > 0.001) {

@@ -2488,6 +2488,7 @@ export class PedSystem {
     if (p.downed) { if (this.game.downed) this.game.downed.aimed(p, dt); return; }
     if (p.ally) { if (this.game.partner && !p.wounded) this.game.partner.say('joAimed', false, 10); return; }
     if (p.dead || p.cop || p.inVehicle || p.armedClerk || p.armedGuard) return; // (a cashier with his pump gun: interiors.js; cash-in-transit guards)
+    if (p.heistLead) return; // (the bank manager already walking to his keypad: bankDefs.js)
     if (p.mugged && p.state !== 'hands') return;
     const g = this.game, pl = g.player;
     if (p.state !== 'hands') {

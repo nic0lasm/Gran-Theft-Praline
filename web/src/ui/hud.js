@@ -2,6 +2,7 @@
 // dialogue subtitles, big messages, notification feed, shops, full map.
 
 import { WEAPONS } from '../systems/weapons.js';
+import { modLabel, clipOf } from '../systems/gunMods.js';
 import { WEAPON_ICONS } from '../systems/combat.js';
 import { RIVERS } from '../world/riverScene.js';
 import { SHOP_ICONS, PRALINE_COUNT } from '../systems/pickups.js';
@@ -228,23 +229,29 @@ export class Hud {
     setTimeout(() => { mid && mid(); f.style.opacity = 0; }, (dur / 2) * 1000);
   }
 
-  shop(title, desc, items) {
+  // items: a list, or a function giving it again after each choice;
+  // opts.side: on the right (the scene on the left stays seen), opts.desc a
+  // function for a changing line, opts.onClose.
+  shop(title, desc, items, opts = {}) {
     const g = this.game;
+    if (this.shopOpen && this.shopOpts && this.shopOpts.onClose) this.shopOpts.onClose();
     this.shopOpen = true;
+    this.shopOpts = opts;
     g.setPaused(true, 'shop');
     const el = this.el.shop;
+    el.classList.toggle('side', !!opts.side);
     const render = () => {
       el.replaceChildren();
       const head = div('head');
       const h = document.createElement('h2'); h.textContent = title;
       const cash = div('cash'); cash.append(document.createTextNode('Votre argent '), Object.assign(document.createElement('b'), { textContent: formatMoney(g.money) }));
       head.append(h, cash);
-      const p = document.createElement('p'); p.className = 'desc'; p.textContent = desc;
+      const p = document.createElement('p'); p.className = 'desc'; p.textContent = opts.desc ? opts.desc() : desc;
       el.append(head, p);
       const list = div('items');
-      items.forEach((it) => {
+      (typeof items === 'function' ? items() : items).forEach((it) => {
         const b = document.createElement('button');
-        const price = it.price > 0 ? formatMoney(it.price) : it.price < 0 ? `+${formatMoney(-it.price)}` : 'gratuit';
+        const price = it.tag ? it.tag : it.price > 0 ? formatMoney(it.price) : it.price < 0 ? `+${formatMoney(-it.price)}` : 'gratuit';
         const a = document.createElement('span'); a.textContent = it.label;
         const pr = document.createElement('span'); pr.className = 'price'; pr.textContent = price;
         b.append(a, pr);
@@ -264,6 +271,9 @@ export class Hud {
   closeShop() {
     this.el.shop.style.display = 'none';
     this.shopOpen = false;
+    const o = this.shopOpts;
+    this.shopOpts = null;
+    if (o && o.onClose) o.onClose();
     this.game.setPaused(false);
   }
 
@@ -634,9 +644,10 @@ export class Hud {
     const wd = WEAPONS[pl.weapon];
     const inv = pl.ammo[pl.weapon];
     if (this.weaponId !== pl.weapon) { this.weaponId = pl.weapon; this.weaponPath.setAttribute('d', WEAPON_ICONS[pl.weapon] || WEAPON_ICONS.pistol); }
-    setText(el.weapon, inv && inv.sup ? `${wd.name} · silencieux` : wd.name);
+    const ml = inv ? modLabel(pl.weapon, inv) : '';
+    setText(el.weapon, ml ? `${wd.name} · ${ml}` : wd.name);
     setText(el.ammo, wd.melee ? '' : !inv ? '' : wd.pour ? `${Math.ceil(inv.clip)} %${g.fuel.pouring ? ' · verse…' : ''}` : wd.throw ? `× ${inv.clip + inv.reserve}` : `${inv.clip} / ${inv.reserve}${g.weapons.reloadT > 0 ? ' · recharge…' : ''}`);
-    setCls(el.weaponBox, 'low', !!(inv && !wd.melee && !wd.throw && !wd.pour && wd.clip > 1 && inv.clip <= Math.max(1, Math.floor(wd.clip / 4))));
+    setCls(el.weaponBox, 'low', !!(inv && !wd.melee && !wd.throw && !wd.pour && wd.clip > 1 && inv.clip <= Math.max(1, Math.floor(clipOf(pl.weapon, inv) / 4))));
     setStyle(el.health, 'width', `${Math.max(0, Math.min(100, pl.health)).toFixed(1)}%`);
     setCls(el.health, 'low', pl.health < 25);
     setStyle(el.armor, 'width', `${Math.max(0, Math.min(100, pl.armor)).toFixed(1)}%`);

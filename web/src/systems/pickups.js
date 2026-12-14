@@ -3,11 +3,17 @@
 
 import * as THREE from 'three';
 import { T } from '../world/grid.js';
-import { WEAPONS, SUPPRESSIBLE } from './weapons.js';
+import { WEAPONS } from './weapons.js';
+import { copyMods, modKey } from './gunMods.js';
 import { gunGeo, BODY_MAT } from '../entities/humanoid.js';
 import { makeRng, dist, rand, formatMoney } from '../util.js';
 
-const SUP_PRICE = { pistol: 250, smg: 450, rifle: 600, sniper: 700 };
+// A dropped gun keeps what was screwed on it (older saves: data.sup alone).
+function modsFrom(data, rec) {
+  if (!rec) return;
+  if (data.sup) rec.sup = true;
+  copyMods(data.mods, rec);
+}
 // (the body shop's colours, by name)
 const PAINTS = [
   { name: 'noir profond', hex: 0x0e0f11 }, { name: 'blanc nacré', hex: 0xe9e8e3 }, { name: 'gris métal', hex: 0x6d7276 },
@@ -130,7 +136,8 @@ function groundMesh(kind, data) {
   }
   if (data.weapon) {
     // (on its side: the gun's +x up, its barrel along the ground)
-    const m = new THREE.Mesh(gunGeo(WEAPONS[data.weapon].gun || 'pistol'), BODY_MAT);
+    const mk = modKey(data.weapon, data.mods || (data.sup ? { sup: true } : null));
+    const m = new THREE.Mesh(gunGeo((WEAPONS[data.weapon].gun || 'pistol') + (mk ? ':' + mk : '')), BODY_MAT);
     const g = new THREE.Group();
     const a = rand() * Math.PI * 2;
     m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
@@ -233,10 +240,10 @@ export class PickupSystem {
   }
 
   // Dropped where someone stood (y their floor): it falls from the hand.
-  dropCash(x, z, amount, weapon, y = 0, rounds = 12) {
+  dropCash(x, z, amount, weapon, y = 0, rounds = 12, mods = null) {
     if (amount > 0) this.fall(this.spawn('cash', x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { amount, ttl: 60, ground: true, y0: y }), y);
     let w = null;
-    if (weapon) this.fall(w = this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y }), y);
+    if (weapon) this.fall(w = this.spawn(weapon, x + rand.range(-0.3, 0.3), z + rand.range(-0.3, 0.3), { weapon, rounds, ttl: 60, ground: true, y0: y, ...(mods ? { mods } : {}) }), y);
     return w; // (the weapon's item, if any)
   }
 
@@ -294,12 +301,14 @@ export class PickupSystem {
       case 'armor': if (pl.armor >= 100) return false; pl.armor = 100; g.hud.toast('Gilet pare-balles'); break;
       case 'pistol': case 'smg': case 'shotgun':
         pl.giveWeapon(it.data.weapon || it.kind, it.data.rounds || 12);
+        modsFrom(it.data, pl.ammo[it.data.weapon || it.kind]);
         g.hud.toast(`${WEAPONS[it.data.weapon || it.kind].name} récupéré`);
         break;
       default:
         // (a weapon dropped by someone: rifle, knife…)
         if (it.data.weapon && WEAPONS[it.data.weapon]) {
           pl.giveWeapon(it.data.weapon, it.data.rounds || 12);
+          modsFrom(it.data, pl.ammo[it.data.weapon]);
           g.hud.toast(`${WEAPONS[it.data.weapon].name} récupéré`);
         }
         break; // mission items handled by missions
@@ -338,29 +347,21 @@ export class PickupSystem {
     if (id === 'armurerie') {
       const items = [];
       for (const w of [WEAPONS.pistol, WEAPONS.smg, WEAPONS.shotgun, WEAPONS.rifle, WEAPONS.sniper]) {
-        if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, w.clip * 2)) });
-        else items.push({ label: `Munitions : ${w.name} (+${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => { pl.ammo[w.id].reserve += w.ammoPack; }) });
+        // (one kept in the boot or at the hideout is still his: ammo for it)
+        if (!g.armory.owns(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, w.clip * 2)) });
+        else items.push({ label: `Munitions : ${w.name} (+${w.ammoPack})${pl.hasWeapon(w.id) ? '' : ` · ${g.armory.whereOf(w.id)}`}`, price: w.ammoPrice, action: buy(w.ammoPrice, () => g.armory.addAmmo(w.id, w.ammoPack)) });
       }
       // (the taser: drops someone for five seconds without killing them)
       const tz = WEAPONS.taser;
-      if (!pl.hasWeapon('taser')) items.push({ label: `${tz.name} (non létal, 9 m)`, price: tz.price, action: buy(tz.price, () => {
+      if (!g.armory.owns('taser')) items.push({ label: `${tz.name} (non létal, 9 m)`, price: tz.price, action: buy(tz.price, () => {
         pl.giveWeapon('taser', 4);
         if (!this.taserToast) { this.taserToast = true; hud.toast('Taser : deux dards à moins de 9 m, cinq secondes de courant, la cible tombe sans mourir. Une cartouche par tir.'); }
       }) });
-      else items.push({ label: `Cartouches : ${tz.name} (+${tz.ammoPack})`, price: tz.ammoPrice, action: buy(tz.ammoPrice, () => { pl.ammo.taser.reserve += tz.ammoPack; }) });
-      // (a suppressor for each gun he has that takes one)
-      for (const id of SUPPRESSIBLE) {
-        const a = pl.ammo[id];
-        if (!pl.hasWeapon(id) || !a || a.sup) continue;
-        const price = SUP_PRICE[id];
-        const fit = buy(price, () => {
-          a.sup = true; g.stats.suppressors = (g.stats.suppressors || 0) + 1;
-          if (!this.supToast) { this.supToast = true; hud.toast('Silencieux vissé : un tir étouffé, entendu de près seulement. Un flic qui l’entend réagit quand même.'); }
-        });
-        items.push({ label: `Silencieux : ${WEAPONS[id].name}`, price, action: () => (a.sup ? (hud.toast('Ce silencieux est déjà vissé.'), false) : fit()) });
-      }
+      else items.push({ label: `Cartouches : ${tz.name} (+${tz.ammoPack})`, price: tz.ammoPrice, action: buy(tz.ammoPrice, () => g.armory.addAmmo('taser', tz.ammoPack)) });
+      // (suppressors, lights, sights, magazines, grips, finishes: at Marcel's bench)
+      if (g.gunBench && g.interior && g.interior.def.id === 'arsenal') items.push({ label: 'Accessoires et finitions : l’établi de Marcel', tag: 'Voir', action: () => { hud.closeShop(); g.gunBench.open(); return false; } });
       for (const w of [WEAPONS.bat, WEAPONS.knife, WEAPONS.baton]) {
-        if (!pl.hasWeapon(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, 0)) });
+        if (!g.armory.owns(w.id)) items.push({ label: w.name, price: w.price, action: buy(w.price, () => pl.giveWeapon(w.id, 0)) });
       }
       for (const w of [WEAPONS.grenade, WEAPONS.molotov]) {
         items.push({ label: `${w.name} (× ${w.ammoPack})`, price: w.ammoPrice, action: buy(w.ammoPrice, () => pl.giveWeapon(w.id, w.ammoPack)) });
@@ -465,6 +466,7 @@ export class PickupSystem {
 
   update(dt) {
     const g = this.game, pl = g.player;
+    this.swapTo = null;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.t += dt;
@@ -481,6 +483,8 @@ export class PickupSystem {
       const reach = pl.vehicle ? 2.4 : 1.3;
       const allowCar = it.kind === 'praline' || it.kind === 'cash' || it.kind === 'health' || it.kind === 'armor';
       if (!pl.dead && !it.fall && d < reach && (allowCar || !pl.vehicle)) {
+        // (a gun with no room for it on him: left there, E swaps: armory.js)
+        if (!allowCar && g.armory.canSwap(it)) { if (!pl.vehicle && (!this.swapTo || d < this.swapD)) { this.swapTo = it; this.swapD = d; } continue; }
         if (this.collect(it) !== false) this.remove(it);
       }
     }

@@ -190,6 +190,7 @@
   }
   #shop, #pause, #fullmap { pointer-events: auto; }
   #shop { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(540px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; background: linear-gradient(160deg, rgba(20,22,30,.97), rgba(10,11,16,.97)); padding: 0 0 18px; z-index: 25; display: none; border-radius: 16px; box-sizing: border-box; box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07); font-family: var(--f-ui); scrollbar-width: thin; }
+  #shop.side { left: auto; right: 28px; transform: translateY(-50%); width: min(470px, calc(100vw - 32px)); background: linear-gradient(160deg, rgba(20,22,30,.9), rgba(10,11,16,.9)); }
   #shop .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 18px 24px 14px; background: var(--sunset); border-radius: 16px 16px 0 0; }
   #shop .cash { font: 600 13px/1.2 var(--f-ui); white-space: nowrap; }
   #shop .cash b { display: block; font: 700 24px/1 var(--f-cond); text-align: right; }

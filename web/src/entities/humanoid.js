@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rand, clamp } from '../util.js';
 import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
+import { TINTS } from '../systems/gunMods.js';
 
 // One material for everybody: colours live in the vertices.
 // A per-vertex roughness (aRough) lets skin, hair, eyes, leather and cloth
@@ -757,6 +758,13 @@ export class Humanoid {
       if (k > 0.75) { al = ar = -0.3; el = er = -0.2; }
     }
     else if (state === 'carry') { al = ar = -1.0; el = er = -1.15; alz = 0.14; arz = -0.14; }
+    else if (state === 'give') {
+      // Something handed over at arm's length, chest high (a street deal:
+      // the box one way, the notes the other): the right hand out, a nod
+      // forward, the left hand low by the hip.
+      ar = -1.2; er = -0.42; arz = 0.1; al = -0.12; el = -0.35; alz = 0.08;
+      this.torso.rotation.x = 0.08; this.head.rotation.x = 0.16;
+    }
     else if (state === 'drag' || state === 'dragIdle' || state === 'dragAim') {
       // Hauling a body by the arms, walking backwards: bent over it, knees
       // bent, both hands low in front; the stride runs the other way.
@@ -1544,6 +1552,15 @@ export class Humanoid {
       if (this.avatar) this.avatar.hold(true);
     }
     if (this.cupMesh) this.cupMesh.visible = cupOn && !this.bouleGone;
+    // (a box of pralines in the hand: h.pkg, shown in the 'give' pose)
+    const pkgOn = !!this.pkg && state === 'give';
+    if (pkgOn && !this.pkgMesh) {
+      this.pkgMesh = pkgMesh();
+      this.pkgMesh.position.set(0, -0.31, 0.06);
+      this.elbowR.add(this.pkgMesh);
+      if (this.avatar) this.avatar.hold(true);
+    }
+    if (this.pkgMesh) this.pkgMesh.visible = pkgOn;
     const phoneOn = state === 'phone' || state === 'photo' || state === 'selfie' || (state === 'drive' && !!this.drivePhone);
     if (phoneOn && !this.phoneMesh) {
       this.phoneMesh = phoneMesh();
@@ -1650,6 +1667,18 @@ function carryGeo(kind, col) {
       part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
       part(B.box, d, 0.012, 0.3, 0, 0.008, 0.42, 0.024, 0, 0, -0.12),
     ]);
+  } else if (kind === 'duffel') {
+    // A black holdall across the back: a long soft body, end caps, a zip
+    // and two strap loops over the shoulders.
+    g = mergeParts([
+      part(B.cyl, col, 0, 0, 0, 0.17, 0.62, 0.15, 0, 0, Math.PI / 2),
+      part(B.sphereLo, col, 0.31, 0, 0, 0.05, 0.16, 0.14),
+      part(B.sphereLo, col, -0.31, 0, 0, 0.05, 0.16, 0.14),
+      part(B.box, shade(col, 0.55), 0, 0.15, 0.04, 0.5, 0.012, 0.012),
+      part(B.box, shade(col, 1.6), 0.24, 0.15, 0.04, 0.03, 0.02, 0.02),
+      part(B.box, d, 0.1, 0.14, -0.1, 0.035, 0.008, 0.3, 0.35, 0, 0),
+      part(B.box, d, -0.1, 0.14, -0.1, 0.035, 0.008, 0.3, 0.35, 0, 0),
+    ]);
   } else if (kind === 'guitar') {
     // An acoustic guitar, flat in xy, the neck along -x, tilted up.
     g = mergeParts([
@@ -1682,6 +1711,7 @@ const CARRY_AT = {
   side: { rig: [-0.21, 0.08, 0.03], av: [-0.21, -0.34, 0.02] },
   handL: { rig: [0, -0.33, 0.0], av: [0, -0.33, 0.0] },
   guitar: { rig: [0.0, 0.12, 0.17], av: [0.0, -0.31, 0.17] },
+  duffel: { rig: [0, 0.36, -0.24], av: [0, -0.06, -0.27] },
 };
 function carryItem(slot, col, rigParent) {
   const m = new THREE.Mesh(carryGeo(slot, col), BODY_MAT);
@@ -1715,6 +1745,22 @@ function cigMesh() {
   return m;
 }
 
+// A box of pralines: cream board, a rose band round it, a gold seal.
+let PKG_GEO = null;
+function pkgMesh() {
+  if (!PKG_GEO) {
+    PKG_GEO = mergeParts([
+      part(BASE.box, 0xe9dfcf, 0, 0, 0, 0.17, 0.11, 0.055),
+      part(BASE.box, 0xc2185b, 0, 0, 0, 0.03, 0.114, 0.059),
+      part(BASE.box, 0xc2185b, 0, 0, 0, 0.174, 0.024, 0.059),
+      part(BASE.box, 0xc9a13b, 0, 0, 0.031, 0.034, 0.028, 0.004),
+    ]);
+  }
+  const m = new THREE.Mesh(PKG_GEO, BODY_MAT);
+  m.castShadow = true;
+  return m;
+}
+
 function phoneMesh() {
   if (!PHONE_GEO) {
     PHONE_GEO = mergeParts([
@@ -1734,8 +1780,65 @@ const GUN_GEOS = {};
 // suppressor screwed on it: [tip y, z, suppressor length, radius].
 const SUP_AT = { pistol: [-0.22, 0.045, 0.15, 0.016], smg: [-0.3, 0.05, 0.17, 0.018], long: [-0.56, 0.06, 0.2, 0.019], sniper: [-0.72, 0.06, 0.22, 0.02] };
 
+// Where the accessories go on each gun (systems/gunMods.js), same axes:
+// light under the barrel [y, z], sight on top [y, z], the long magazine's
+// box [y, z, depth], the front grip [y, z].
+const MOD_AT = {
+  pistol: { light: [-0.165, 0.0], mag: [-0.02, -0.075, 0.05] },
+  smg: { light: [-0.19, 0.005], sight: [-0.1, 0.092], mag: [-0.06, -0.13, 0.07], grip: [-0.18, -0.02] },
+  long: { light: [-0.36, 0.022], sight: [-0.13, 0.112], mag: [-0.1, -0.11, 0.07], grip: [-0.3, -0.008] },
+  sniper: { mag: [-0.1, -0.11, 0.06], grip: [-0.33, -0.008] },
+};
+const TINT_LIN = new Map();
+function modGun(kind) {
+  const [base, key] = kind.split(':');
+  const B = BASE, at = MOD_AT[base] || {}, parts = [];
+  let g0 = gunGeo(base);
+  // The finish: the dark metal and polymer take the colour, shade kept.
+  const tint = TINTS[+(key.match(/\d+/) || [0])[0]];
+  if (tint && tint.color) {
+    g0 = g0.clone();
+    if (!TINT_LIN.has(tint.color)) TINT_LIN.set(tint.color, new THREE.Color(tint.color));
+    const c = TINT_LIN.get(tint.color), col = g0.attributes.color.array, ro = g0.attributes.aRough && g0.attributes.aRough.array;
+    for (let i = 0, v = 0; i < col.length; i += 3, v++) {
+      const l = (col[i] + col[i + 1] + col[i + 2]) / 3;
+      if (l > 0.035) continue; // (the blue scope lens, a yellow body: left alone)
+      const k = 0.7 + l * 14;
+      col[i] = c.r * k; col[i + 1] = c.g * k; col[i + 2] = c.b * k;
+      if (ro) ro[v] = tint.rough;
+    }
+  }
+  parts.push(g0);
+  if (key.includes('S') && SUP_AT[base]) {
+    const [y, z, len, r] = SUP_AT[base];
+    parts.push(part(B.cyl, 0x151515, 0, y - len / 2, z, r, len, r), part(B.cyl, 0x262626, 0, y - 0.012, z, r * 1.12, 0.022, r * 1.12), part(B.cyl, 0x262626, 0, y - len + 0.008, z, r * 1.06, 0.016, r * 1.06));
+  }
+  if (key.includes('L') && at.light) {
+    // A tactical light: body on a rail clamp, a pale lens at the front.
+    const [y, z] = at.light;
+    parts.push(part(B.box, 0x1c1c1c, 0, y + 0.01, z + 0.018, 0.016, 0.03, 0.012), part(B.cyl, 0x202020, 0, y, z, 0.016, 0.07, 0.016), part(B.cyl, 0x2a2a2a, 0, y - 0.035, z, 0.019, 0.016, 0.019), part(B.cyl, 0xf2f5ff, 0, y - 0.044, z, 0.015, 0.003, 0.015));
+  }
+  if (key.includes('D') && at.sight) {
+    // A red dot: low mount, a short tube, the glass with its red point.
+    const [y, z] = at.sight;
+    parts.push(part(B.box, 0x1a1a1a, 0, y, z - 0.016, 0.022, 0.05, 0.012), part(B.box, 0x161616, 0, y - 0.005, z + 0.006, 0.03, 0.02, 0.034), part(B.box, 0x161616, 0, y + 0.02, z + 0.006, 0.03, 0.012, 0.034),
+      part(B.box, 0x22313a, 0, y + 0.0075, z + 0.006, 0.024, 0.004, 0.026), part(B.box, 0xff2a1a, 0, y + 0.006, z + 0.006, 0.004, 0.002, 0.004));
+  }
+  if (key.includes('M') && at.mag) {
+    // The long magazine sticking out below the short one.
+    const [y, z, d] = at.mag;
+    parts.push(part(B.box, 0x161616, 0, y, z, base === 'pistol' ? 0.026 : 0.034, base === 'pistol' ? 0.042 : 0.055, d), part(B.box, 0x2a2a2a, 0, y, z - d / 2 - 0.004, base === 'pistol' ? 0.03 : 0.038, base === 'pistol' ? 0.046 : 0.06, 0.01));
+  }
+  if (key.includes('G') && at.grip) {
+    const [y, z] = at.grip;
+    parts.push(part(B.box, 0x1a1a1a, 0, y, z + 0.01, 0.026, 0.05, 0.012), part(B.cyl, 0x1e1e1e, 0, y, z - 0.035, 0.014, 0.065, 0.014, Math.PI / 2, 0, 0));
+  }
+  return mergeParts(parts);
+}
+
 export function gunGeo(kind) {
   if (GUN_GEOS[kind]) return GUN_GEOS[kind];
+  if (kind.includes(':')) return (GUN_GEOS[kind] = modGun(kind));
   if (kind.endsWith('S') && SUP_AT[kind.slice(0, -1)]) {
     const base = kind.slice(0, -1), [y, z, len, r] = SUP_AT[base];
     GUN_GEOS[kind] = mergeParts([

@@ -359,9 +359,11 @@ export class PoliceSystem {
     // Given up: nobody shoots, the nearest one comes for the cuffs.
     const yielding = !!(pl.surrender || pl.cuffed);
     if (pl.cuffed) {
-      c.cover = null; c.crouch = false; c.speed = 0;
-      c.anim = pl.cuffed.cop === c ? 'idle' : 'aim';
-      if (pl.cuffed.cop !== c) c.heading = dampAngle(c.heading, Math.atan2(tx - c.x, tz - c.z), 8, dt);
+      c.cover = null; c.crouch = false;
+      // (the one with him: walked to the car by systems/arrest.js)
+      if (pl.cuffed.cop === c) { if (!pl.cuffed.arrest) { c.speed = 0; c.anim = 'idle'; } return; }
+      c.speed = 0; c.anim = 'aim';
+      c.heading = dampAngle(c.heading, Math.atan2(tx - c.x, tz - c.z), 8, dt);
       return;
     }
     // A hostage in front of him: they hold fire (the marksmen from 4 stars
@@ -370,7 +372,7 @@ export class PoliceSystem {
     if (held && los && d < 30 && g.speech && rand() < dt * 0.5) g.speech.say(c, 'copHostage', { cd: 4 });
     // One star (two against a man with no gun in his hand): the taser
     // rather than the pistol. A shout, a second's aim, the darts.
-    const lethal = LETHAL(pl.weapon);
+    const lethal = LETHAL(pl.weapon) && !pl.cuffs; // (cuffed, on the run: no gun in his hands)
     const taserOk = !c.swat && !yielding && !held && !pl.vehicle && !pl.dead && !pl.swim && !pl.rag && !pl.getup && !g.interior &&
       (this.wanted === 1 || (this.wanted === 2 && !lethal));
     c.nearT = los && d < 9 ? (c.nearT || 0) + dt : 0;
@@ -669,6 +671,8 @@ export class PoliceSystem {
     const dark = g.lampShots ? g.lampShots.dark : 0;
     let r = range * (1 - 0.6 * night) * (1 - 0.4 * night * dark) * (pl.sneak ? 0.6 : 1) * (pl.prone ? 0.65 : 1);
     if (night > 0 && a < beam && d < beamRange) r = Math.max(r, beamRange);
+    // (his own gun light on in the dark: seen from afar, from any side)
+    if (night > 0.3 && g.gunLight && g.gunLight.on && !g.interior) r = Math.max(r, range * 0.9);
     if (o.cop && a > 1.75) r = Math.min(r, pl.sneak ? 2.5 : 7);
     return d < r;
   }
@@ -816,10 +820,22 @@ export class PoliceSystem {
       if ((c.dead && c.deadTime > 30) || (d > 110 && (c.leaving || this.wanted === 0))) { c.remove(); this.cops.splice(i, 1); }
     }
     if (!this.cops.some((c) => !c.dead && dist(c.x, c.z, pl.x, pl.z) < 2.2)) this.arrest = Math.max(0, this.arrest - dt * 2);
-    if (this.arrest > 1.6 && !pl.dead && !pl.cuffed) {
+    // (knocked down with a cop on him: the cuffs once the body has settled)
+    const floored = (pl.rag || pl.getup) && this.arrestBy && !this.arrestBy.dead && !pl.vehicle && !pl.swim && !g.interior;
+    if (this.arrest > 1.6 && floored) this.arrest = 1.65;
+    else if (this.arrest > 1.6 && !pl.dead && !pl.cuffed) {
       this.arrest = 0;
-      // On foot: down on the knees and cuffed first; in a car, straight out.
-      if (!pl.vehicle && !pl.rag && !pl.swim && this.arrestBy && !this.arrestBy.dead) pl.startCuffs(this.arrestBy);
+      // Down on the knees and cuffed (then walked to the car, arrest.js); in
+      // a car, he is pulled out first.
+      const by = this.arrestBy && !this.arrestBy.dead && !this.arrestBy.removed ? this.arrestBy : null;
+      const pv = pl.vehicle;
+      if (pv && by && !pv.isBoat && !pv.isHeli && !pv.plunge && !g.interior) {
+        pl.exitVehicle(true);
+        if (pv.flingDoor && !pv.def.bike && pv.doors) pv.flingDoor(1, true, 2.5);
+        pl.heading = Math.atan2(by.x - pl.x, by.z - pl.z) + Math.PI;
+        if (g.speech) g.speech.say(by, 'pullOut', { force: true, cd: 2 });
+      }
+      if (!pl.vehicle && !pl.rag && !pl.swim && by) pl.startCuffs(by);
       else g.busted();
     }
     this.updateHeli(dt);

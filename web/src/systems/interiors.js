@@ -20,6 +20,8 @@ import { LIEUX_VILLE, shutterTexture } from './lieuxVilleDefs.js';
 import { FNAC } from './fnacDefs.js';
 import { VOISINS } from './voisinsDefs.js';
 import { CLUB } from './clubDefs.js';
+import { BANK } from './bankDefs.js';
+import { parseHours, usualHours, isOpen } from '../world/openingHours.js';
 import { makeSignTexture } from '../world/textures.js';
 import { buildRealShops, sliceWallAt } from '../world/realShops.js';
 import { BRAND_GOODS } from '../world/shopfronts.js';
@@ -600,6 +602,13 @@ export class InteriorSystem {
     club.dress();
     game.scene.add(club.group);
     this.placeClubs({ def: CLUB, B: club, index: nOwn + rooms.length });
+    // The real bank branches (bankDefs.js): one room, a door on each one's
+    // real front, open at its real hours; the strongroom at the back.
+    const bankRoom = new RoomBuilder(this, BANK, nOwn + rooms.length + 1);
+    BANK.build(bankRoom, this);
+    bankRoom.dress();
+    game.scene.add(bankRoom.group);
+    this.placeBanks({ def: BANK, B: bankRoom, index: nOwn + rooms.length + 1 });
     world.shopDoors = this.shops.filter((s) => !s.def.home).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
     // The doors are placed: let the city's triangles cut for the rays go
     // (built again if a ray is ever wanted later).
@@ -766,6 +775,51 @@ export class InteriorSystem {
     }
     world.clubs = list;
     if (this.game.nightlife) this.game.nightlife.setup(list);
+  }
+
+  // A door on the front of each real bank branch of the city (OSM fronts of
+  // kind bank), on to the shared branch room; its real hours keep it shut
+  // at night, on Sundays and Mondays.
+  placeBanks(room) {
+    const g = this.game.grid, world = this.game.world, list = [];
+    const ringMat = {};
+    for (const f of world.realFronts || []) {
+      if (f.kind !== 'bank' || f.goods !== 'bank') continue;
+      const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
+      const wx = f.x + tx * e, wz = f.z + tz * e;
+      const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
+      // Out on the street (leave() sets him down 1.4 m out), clear of the
+      // other doors.
+      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
+      door.ring = this.genericRing(room, ringMat, door);
+      const shop = { def: room.def, B: room.B, door, index: room.index, bank: { name: f.name, week: parseHours(f.hours) || usualHours('bank') } };
+      this.shops.push(shop);
+      list.push(shop);
+    }
+    world.banks = list;
+  }
+
+  // A bank's door: open now (its real hours, the game's calendar)?
+  bankOpen(shop) {
+    const sky = this.game.sky;
+    return isOpen(shop.bank.week, sky.weekday, sky.time);
+  }
+
+  bankHelp(shop) {
+    if (this.bankOpen(shop)) return `E : entrer — ${shop.bank.name}`;
+    const s = this.game.sky, w = shop.bank.week;
+    const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+    for (let k = 0; k < 8; k++) {
+      const d = (s.weekday + k) % 7;
+      for (const [a] of w[d]) {
+        if (k === 0 && a <= s.time) continue;
+        const hh = Math.floor(a), mm = Math.round((a - hh) * 60);
+        const at = `${hh} h${mm ? String(mm).padStart(2, '0') : ''}`;
+        return `${shop.bank.name} — agence fermée, ouvre ${k === 0 ? `à ${at}` : k === 1 ? `demain à ${at}` : `${DAYS[d]} à ${at}`}`;
+      }
+    }
+    return `${shop.bank.name} — agence fermée`;
   }
 
   // The marker ring on the pavement before a generic door (hidden until near).
@@ -1267,6 +1321,8 @@ export class InteriorSystem {
     if (this.current || this.fading) return;
     // (a club: the bouncer at the door has his say, nightlife.js)
     if (shop.club && !g.nightlife.admit(shop)) return;
+    // (a bank: shut outside its hours, the grille down)
+    if (shop.bank && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
     this.fading = true;
     g.audio.door();
     g.hud.fade(0.9, () => {
@@ -1381,6 +1437,7 @@ export class InteriorSystem {
     const finish = () => {
       if (this.current !== shop || this.visit !== visit) return; // already left (forced exit during the fade)
       this.cancelAction();
+      if (shop.def.onLeave) shop.def.onLeave(this);
       this.removeNpcs();
       shop.B.group.visible = false;
       for (const l of this.lightPool) { l.intensity = 0; l.position.set(0, -50, 0); }
@@ -1471,7 +1528,7 @@ export class InteriorSystem {
       this.alarmed = true;
       this.witnessT = 3.5;
       for (const n of this.npcs) {
-        if (n.ped.dead) continue;
+        if (n.ped.dead || n.think) continue;
         if (n.role === 'customer') { n.state = 'flee'; n.ped.state = 'flee'; }
         else if (n.role === 'guard') n.state = 'hostile';
         else if (n.state !== 'hands') { n.state = 'cower'; }
@@ -1673,7 +1730,8 @@ export class InteriorSystem {
           }
           break;
         }
-        default: anim = 'idle';
+        // (led by a part of the room's own: the bank manager to his keypad)
+        default: anim = (n.think && n.think(this, n, dt)) || 'idle';
       }
       if (p.punchT > 0) { p.punchT = Math.max(0, p.punchT - dt); anim = 'punch'; }
       p.h.animate(dt, p.speed, anim, p.punchT > 0 ? 1 - p.punchT / 0.3 : anim === 'cuffed' ? n.floorK : 0);
@@ -1864,7 +1922,7 @@ export class InteriorSystem {
       if (pl.vehicle || pl.dead) return;
       const s = this.nearDoor();
       if (s) {
-        g.hud.help(s.club ? g.nightlife.doorHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
+        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;

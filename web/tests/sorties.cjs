@@ -84,6 +84,8 @@ const base = process.env.BASE || 'http://localhost:5173';
       pl.x = s.door.x; pl.z = s.door.z;
       // (a night club: open, the entry paid, whatever the hour)
       if (s.club) { s.club.open = true; s.club.stamp = g.nightlife.nightKey(); }
+      // (a bank: open whatever the hour)
+      if (s.bank) g.interiors.bankOpen = () => true;
       g.interiors.enter(s);
       if (!g.interior) { fails.push({ test: 'entrée', id: s.def.id, label: s.door.label }); continue; }
       await step(2);

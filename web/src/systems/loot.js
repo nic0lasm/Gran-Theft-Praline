@@ -171,10 +171,14 @@ export class Loot {
     if (L.cash > 0) { g.addMoney(L.cash); got.push(`${L.cash} €`); g.audio.cash(); }
     if (by === 'player') {
       if (L.wpn && L.rounds > 0 && WEAPONS[L.wpn]) {
-        pl.giveWeapon(L.wpn, L.rounds);
-        got.push(`${L.rounds} cartouches (${WEAPONS[L.wpn].name.toLowerCase()})`);
+        // (rounds for a gun of his kept in the boot go with it; a gun he has
+        // no room for on him stays on the body: armory.js)
+        const ok = pl.hasWeapon(L.wpn) ? pl.giveWeapon(L.wpn, L.rounds)
+          : g.armory.owns(L.wpn) ? (g.armory.addAmmo(L.wpn, L.rounds), true)
+          : pl.giveWeapon(L.wpn, L.rounds, true);
+        if (ok) got.push(`${L.rounds} cartouches (${WEAPONS[L.wpn].name.toLowerCase()})`);
       }
-      if (L.knife && WEAPONS.knife) { pl.giveWeapon('knife', 0); got.push('un couteau'); }
+      if (L.knife && WEAPONS.knife && !g.armory.owns('knife') && pl.giveWeapon('knife', 0, true)) got.push('un couteau');
       if (L.armor && pl.armor < 100) pl.armor = Math.min(100, pl.armor + L.armor);
       if (L.heal) pl.health = Math.min(100, pl.health + L.heal);
       if (L.tickets && g.tram) g.tram.tickets += L.tickets;
@@ -182,7 +186,7 @@ export class Loot {
       got.push(...L.things);
     } else {
       // (Jo keeps the trifles, hands over the cash and the pralines)
-      if (L.stock && g.stock) { g.stock.add(L.stock); got.push('une boîte de pralines'); }
+      if (L.stock && g.stock) { g.stock.add(L.stock); got.push(L.stock > 1 ? `${L.stock} boîtes de pralines` : 'une boîte de pralines'); }
     }
     g.stats.looted = (g.stats.looted || 0) + 1;
     if (by === 'player') {

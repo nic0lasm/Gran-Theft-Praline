@@ -41,6 +41,11 @@ import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
+import { Deals } from './systems/deals.js';
+import { Armory } from './systems/armory.js';
+import { BankJob } from './systems/bankJob.js';
+import { GunLight, GunBench } from './systems/gunGear.js';
+import { Arrest } from './systems/arrest.js';
 import { TrafficStop } from './systems/trafficStop.js';
 import { FootPatrol } from './systems/footPatrol.js';
 import { Protest } from './systems/protest.js';
@@ -48,6 +53,7 @@ import { Garbage } from './systems/garbage.js';
 import { Scooters } from './systems/scooters.js';
 import { Towing } from './systems/towing.js';
 import { WeaponSystem } from './systems/weapons.js';
+import { copyMods } from './systems/gunMods.js';
 import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
 import { TearGas } from './systems/tearGas.js';
@@ -234,6 +240,12 @@ export class Game {
     this.bootBodies = new BootBodies(this);
     this.pickpocket = new Pickpocket(this);
     this.loot = new Loot(this);
+    this.deals = new Deals(this); // street deals of the stolen pralines
+    this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
+    this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
+    this.gunLight = new GunLight(this); // the tactical light on his gun (L)
+    this.gunBench = new GunBench(this); // Marcel's bench: accessories and finishes
+    this.arrest = new Arrest(this);
     this.trafficStop = new TrafficStop(this);
     this.footPatrol = new FootPatrol(this);
     this.protest = new Protest(this);
@@ -331,6 +343,8 @@ export class Game {
     if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
+    if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
+    if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
     // (no frame drawn yet, tests: the meshes built once in cells now, their
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
     if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
@@ -348,6 +362,7 @@ export class Game {
       this.stash = data.stash || 0;
       this.stock.count = data.stock || 0;
       this.confiscated = data.confiscated || {};
+      this.armory.load(data.armory);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -362,6 +377,7 @@ export class Game {
       this.stash = 0;
       this.stock.count = 0;
       this.confiscated = {};
+      this.armory.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -383,7 +399,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -491,18 +507,23 @@ export class Game {
   wasted() { this.endLife('VOUS ÊTES MORT', 'hopital', 0.1, 'Hôpital : soins facturés'); }
   busted() { this.endLife('ARRÊTÉ', 'commissariat', 0.12, 'Commissariat : armes confisquées, amende payée'); }
 
-  endLife(title, where, fine, sub) {
+  // opts.ride: driven off in the back of the patrol car (systems/arrest.js):
+  // the title is already up, he stays in his seat until the screen is black.
+  endLife(title, where, fine, sub, opts = {}) {
     const pl = this.player;
     if (pl.dead) return;
     pl.dead = true;
     if (title === 'ARRÊTÉ') pl.health = Math.max(pl.health, 1);
-    if (pl.vehicle) pl.exitVehicle(true);
-    else if (title !== 'ARRÊTÉ') pl.startRag();
-    if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
-    this.hud.big(title, '', 4);
-    this.audio.fail();
+    if (!opts.ride) {
+      if (pl.vehicle) pl.exitVehicle(true);
+      else if (title !== 'ARRÊTÉ') pl.startRag();
+      if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
+      this.hud.big(title, '', 4);
+      this.audio.fail();
+    }
     setTimeout(() => {
       this.hud.fade(1.2, () => {
+        if (pl.vehicle) pl.exitVehicle(true);
         if (this.interior) this.interiors.leave(true);
         this.attractions.stop();
         const poi = this.world.pois[where];
@@ -512,7 +533,7 @@ export class Game {
           // Seized: kept in the evidence room, to buy back or steal back.
           for (const [id, a] of Object.entries(pl.ammo)) {
             const c = this.confiscated[id] || { clip: 0, reserve: 0 };
-            this.confiscated[id] = { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) };
+            this.confiscated[id] = copyMods(a, copyMods(c, { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) }));
           }
           pl.ammo = {};
         }
@@ -522,7 +543,7 @@ export class Game {
         pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
         pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
         pl.dead = false;
-        pl.surrender = false; pl.cuffed = null;
+        pl.surrender = false; pl.cuffed = null; pl.cuffs = null;
         pl.vx = pl.vz = 0;
         pl.h.fall = 0;
         if (pl.rag) pl.rag.dispose();
@@ -558,6 +579,12 @@ export class Game {
         this.bootBodies.reset();
         this.pickpocket.reset();
         this.loot.reset();
+        this.deals.reset();
+        this.armory.reset();
+        this.bankJob.reset();
+        this.gunLight.reset();
+        this.gunBench.close();
+        this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
         this.protest.reset();
@@ -574,7 +601,7 @@ export class Game {
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
         this.persist();
       });
-    }, 3500);
+    }, opts.ride ? 0 : 3500);
   }
 
   // ---- Vehicles: fire and explosions -----------------------------------
@@ -832,6 +859,8 @@ export class Game {
       // (None while aiming or taking a photo: the eye has to stay on target.)
       this.gfx.blurK = this.input.aiming() || (this.phone && this.phone.camera) ? 0 : 1;
     }
+    // (Marcel's bench: the gun on show while the game waits)
+    if (this.gunBench && this.gunBench.view) this.gunBench.frame(dt);
     this.sound(dt);
     if (this.state !== 'loading') this.gfx.render(dt, this.sky.night, this.interior ? (this.interior.B.lightsOff ? 'dark' : true) : false);
     // Phone camera: grab the frame that was just drawn.
@@ -916,6 +945,10 @@ export class Game {
     this.taxi.update(dt);
     this.rescue.update(dt);
     this.pizza.update(dt);
+    this.deals.update(dt);
+    this.armory.update(dt);
+    this.bankJob.update(dt);
+    this.gunLight.update(dt);
     this.fireBrigade.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
