@@ -371,17 +371,44 @@ export class Parachute {
       if (pl.y <= here) this.touch(pl, here);
       return;
     }
+    // The big wheel on Bellecour in its season (the rim in the plane x = its
+    // centre, the A-frame legs): the body, or the wing over him.
+    if (this.wheelHit(nx, ny, nz, S.phase !== 'free')) {
+      const hs = Math.hypot(S.vx, S.vz);
+      S.vx *= -0.3; S.vz *= -0.3;
+      pl.y = ny;
+      g.audio.crash && g.audio.crash(Math.min(12, hs + 2), pl.x, pl.z);
+      g.cam.shake = Math.max(g.cam.shake || 0, 0.3);
+      pl.hurt(4 + hs * 2);
+      if (S.phase !== 'free') this.collapse(pl, 'La voile s’est prise dans la grande roue !');
+      return;
+    }
     pl.x = nx; pl.z = nz; pl.y = ny;
     const fl = this.surface(pl.x, pl.z);
     if (pl.y <= fl) this.touch(pl, fl);
   }
 
+  wheelHit(x, y, z, wing) {
+    const W = this.game.world.bellecour && this.game.world.bellecour.wheel;
+    if (!W || !W.present) return false;
+    const dx = Math.abs(x - W.x);
+    if (dx > 6) return false;
+    const pts = wing ? [[y + 0.9, 0.8], [y + 1.42 + LINE_H, SPAN / 2]] : [[y + 0.9, 0.8]];
+    for (const [py, half] of pts) {
+      if (dx > 4.5 + half * 0.5) continue;
+      const dz = z - W.z, dy = py - W.H;
+      if (Math.hypot(dy, dz) < W.R + 1.4) return true;
+      if (py < W.H && Math.abs(dz) < 12 * (1 - py / W.H) + 1.5) return true;
+    }
+    return false;
+  }
+
   // The wing hit a wall hard: folded, he falls.
-  collapse(pl) {
+  collapse(pl, why = 'La voile s’est repliée contre la façade !') {
     const g = this.game, S = pl.sky;
     S.phase = 'free';
     this.leaveCanopy(pl.x, pl.y, pl.z, true);
-    g.hud.toast('La voile s’est repliée contre la façade !');
+    g.hud.toast(why);
   }
 
   // Down.
@@ -467,8 +494,8 @@ export class Parachute {
   leaveCanopy(x, y, z, folded = false) {
     const r = this.rig;
     r.updateMatrixWorld();
-    this.drop = { t: 0, y0: r.position.y, y1: Math.max(y, 0) + 0.15, folded, sx: r.scale.x, water: y < 0 };
-    if (folded) this.drop.y1 = Math.max(this.surface(x, z), 0) + 0.15;
+    this.drop = { t: 0, y0: r.position.y, y1: y + 0.2, folded, sx: r.scale.x, sy0: r.scale.y, sz0: r.scale.z, rx0: r.rotation.x, water: y < 0 };
+    if (folded) { const s = this.surface(x, z); this.drop.y1 = (s >= ROOF - 0.01 ? s : Math.max(s, s < 0 ? s : 0)) + 0.2; }
   }
 
   score(pl, hard) {
@@ -569,17 +596,19 @@ export class Parachute {
     const D = this.drop;
     if (D) {
       // Let go: it sinks to the ground (or the water), folds and fades.
+      // (it swings down behind him about the risers, the chord flattened
+      // on the ground: a crescent lying there with its lines)
       D.t += dt;
-      const k = clamp(D.t / 1.6, 0, 1), e = k * k;
+      const k = clamp(D.t / 1.8, 0, 1), e = k * k * (3 - 2 * k);
       r.position.y = lerp(D.y0, D.y1, e);
-      r.scale.y = lerp(r.scale.y, 0.06, Math.min(1, dt * 1.6));
-      r.scale.x = lerp(r.scale.x, D.folded ? 0.35 : 0.8, Math.min(1, dt * 1.2));
-      r.rotation.x = lerp(r.rotation.x, D.water ? 0 : -0.06, Math.min(1, dt * 2));
-      // (the lines go slack: hidden once it lies)
-      this.lines.visible = k < 0.6;
-      const fade = clamp((D.t - (D.water ? 2 : 4)) / 2, 0, 1);
+      r.rotation.x = lerp(D.rx0, -Math.PI / 2, k * k);
+      r.scale.z = lerp(D.sz0, 0.12, e);
+      r.scale.y = lerp(D.sy0, D.folded ? 0.45 : 0.92, e);
+      r.scale.x = lerp(D.sx, D.folded ? 0.35 : 0.85, e);
+      const fade = clamp((D.t - (D.water ? 2.5 : 5)) / 2, 0, 1);
       this.wing.material.opacity = 1 - fade;
-      if (fade >= 1) { this.drop = null; r.visible = false; this.lines.visible = true; this.wing.material.opacity = 1; }
+      LINE_MAT.opacity = 0.85 * (1 - fade);
+      if (fade >= 1) { this.drop = null; r.visible = false; this.wing.material.opacity = 1; LINE_MAT.opacity = 0.85; }
       return;
     }
     if (r.visible) r.visible = false;
