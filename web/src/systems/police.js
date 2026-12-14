@@ -199,6 +199,7 @@ export class PoliceSystem {
     const g = this.game;
     if (!g.player.h.maskOn) this.faceless = false;
     if (g.buskers) g.buskers.scare(x, z);
+    if (g.fishing) g.fishing.scare(x, z);
     if (g.beggars) g.beggars.scare(x, z);
     if (g.chestnuts) g.chestnuts.scare(x, z);
     if (g.market) g.market.scare(x, z);

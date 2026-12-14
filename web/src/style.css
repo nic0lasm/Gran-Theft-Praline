@@ -230,6 +230,16 @@
   #meter .track { position: relative; height: 16px; background: rgba(8,10,16,.65); border-radius: 8px; margin-top: 8px; overflow: hidden; }
   #meter .zone { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, #36b56f, #63e08f); }
   #meter .cursor { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
+  /* Fishing (systems/fishing.js): the line's tension, the cast, the catch. */
+  #fishing { position: absolute; bottom: calc(var(--hud-pad) + 150px); left: 50%; transform: translateX(-50%); display: none; width: 340px; padding: 10px 16px 9px; border-radius: 12px; background: var(--plate); text-align: center; font: 600 14px/1.35 var(--f-ui); text-shadow: var(--soft); }
+  #fishing .title { font: 700 20px/1.1 var(--f-cond); letter-spacing: .03em; text-transform: uppercase; }
+  #fishing .track { position: relative; height: 12px; margin: 8px 0 6px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; }
+  #fishing .zone { position: absolute; top: 0; bottom: 0; left: 81%; right: 0; background: rgba(230,50,50,.38); }
+  #fishing .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 6px; background: linear-gradient(90deg, #4fc3f7, #b3e5fc); transition: width .08s linear; }
+  #fishing .fill.cast { background: var(--sunset); }
+  #fishing .fill.danger { background: linear-gradient(90deg, #ff8a3d, #ff3d3d); }
+  #fishing .meta { font-weight: 500; font-size: 13px; opacity: .9; min-height: 1.2em; }
+  #fishing .keys { margin-top: 5px; font: 400 11px/1.6 var(--f-ui); opacity: .8; }
   /* Pool at Lulu's (systems/pool.js): the two players, their balls, the stake. */
   #pool { position: absolute; top: calc(var(--hud-pad) + 4px); left: var(--hud-pad); display: none; min-width: 230px; padding: 10px 14px; border-radius: 10px; background: rgba(8,10,16,.62); font: 600 14px/1.4 var(--f-ui); text-shadow: var(--soft); }
   #pool .row { display: flex; align-items: center; gap: 10px; padding: 3px 0; opacity: .62; }

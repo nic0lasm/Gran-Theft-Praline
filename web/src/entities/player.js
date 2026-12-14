@@ -1488,6 +1488,8 @@ export class Player {
     for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
     // In the air out of the helicopter (systems/parachute.js).
     if (this.sky && !this.vehicle && g.para.updatePlayer(this, dt)) return;
+    // A rod over the parapet (systems/fishing.js).
+    if (this.fish && !this.vehicle && g.fishing.updatePlayer(this, dt)) return;
     if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
     if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
     if (this.vehicle && this.vehicle.plunge) g.plunge.ride(this, dt);
@@ -2434,6 +2436,17 @@ export class CameraRig {
       height = free ? 1.0 : 2.6;
       side = 0;
       fov = free ? 64 + Math.min(sp3, 60) * 0.22 : 66;
+      target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
+    } else if (pl.fish && !(g.phone && g.phone.camera)) {
+      // Fishing (fishing.js): over his shoulder, looking down at the water
+      // and the float; a little farther back in a fight.
+      if (this.lookTimer <= 0) {
+        this.yaw = dampAngle(this.yaw, pl.heading + Math.PI + 0.12, 2, dt);
+        this.pitch = lerp(this.pitch, pl.fish.st === 'landed' ? 0.12 : 0.3, dt * 2);
+      }
+      d = pl.fish.st === 'fight' ? 5.4 : pl.fish.st === 'landed' ? 2.6 : 4.6;
+      height = 1.7; side = pl.fish.st === 'landed' ? 0.3 : 0.6; fov = 58;
+      if (pl.fish.st === 'landed' && this.lookTimer <= 0) this.yaw = dampAngle(this.yaw, pl.heading + 0.9, 2, dt);
       target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
     } else {
       const aiming = input.aiming() && pl.weapon !== 'fists' && !pl.dead;
