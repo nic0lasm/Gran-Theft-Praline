@@ -1447,10 +1447,14 @@ export class InteriorSystem {
       this.zoneNow = null;
       if (B.zones.length) this.showZone(B, pl.z - B.oz);
       else this.placeLights(B, B.lights);
-      for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; }
+      // (the till's room is shared by many doors: the pump gun and the nerve
+      // are the man's of this visit)
+      for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; t.armed = false; t.bold = undefined; }
       this.spawnNpcs(shop);
       // (Jo, his partner, in with him: she takes the door)
       if (g.partner) g.partner.enterShop(shop);
+      // (the racket: the owner who pays, the rivals waiting at the counter)
+      if (g.racket) g.racket.onEnter(shop);
       if (shop.def.onEnter) shop.def.onEnter(this);
       g.hud.toast(shop.door.label && !shop.def.home ? `${shop.door.label} — ${shop.def.welcome}` : shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
     });
@@ -1538,6 +1542,7 @@ export class InteriorSystem {
       if (this.current !== shop || this.visit !== visit) return; // already left (forced exit during the fade)
       this.cancelAction();
       if (shop.def.onLeave) shop.def.onLeave(this);
+      if (g.racket) g.racket.onLeave(shop);
       this.removeNpcs();
       shop.B.group.visible = false;
       for (const l of this.lightPool) { l.intensity = 0; l.position.set(0, -50, 0); }
@@ -1580,6 +1585,7 @@ export class InteriorSystem {
       // A given outfit is a uniform: the avatar chosen is the closest in colour.
       const outfit = d.outfit ? { ...randomOutfit(), ...d.outfit, matchLook: true } : randomOutfit();
       if (d.role === 'guard' && !outfit.cop && !outfit.role) outfit.role = 'guard';
+      if (d.role === 'cashier' && g.racket) g.racket.dressOwner(shop, outfit);
       let px = B.ox + d.x, pz = B.oz + d.z;
       if (B.grid.blocked(px, pz) && B.spots.length) { const sp = rand.pick(B.spots); px = B.ox + sp.x; pz = B.oz + sp.z; }
       const p = new Ped(g, px, pz, { outfit, persistent: true });
@@ -1690,7 +1696,8 @@ export class InteriorSystem {
         continue;
       }
       // Hands up when aimed at (set by the player's aim), or shot at.
-      if (p.state === 'hands' && n.role !== 'guard' && n.role !== 'cop') {
+      // (not the owner the racket's deal is put to, nor a rival's man: racket.js)
+      if (p.state === 'hands' && n.role !== 'guard' && n.role !== 'cop' && !n.pitch && !n.thug) {
         p.timer -= dt;
         if (!this.alarmed) this.alarm(1, 'menace');
         p.speed = 0;
@@ -1959,7 +1966,7 @@ export class InteriorSystem {
       const fl = Math.hypot(fwd.x, fwd.z) || 1;
       for (const t of B.tills) {
         const c = t.cashier;
-        if (t.robbed || t.armed || !c || c.ped.dead || c.ped.removed) continue;
+        if (t.robbed || t.armed || !c || c.ped.dead || c.ped.removed || c.pitch || c.grace > g.time) continue;
         const dx = c.ped.x - pl.x, dz = c.ped.z - pl.z, d = Math.hypot(dx, dz);
         if (d > 7) continue;
         const cos = (dx * fwd.x + dz * fwd.z) / (d * fl);
@@ -1996,6 +2003,7 @@ export class InteriorSystem {
         for (let k = 0; k < 4; k++) g.pickups.spawn('cash', cx + rand.range(-0.6, 0.6), cz + rand.range(-0.3, 0.3), { amount: Math.round(amount / 4), ttl: 60 });
         g.police.setWanted(Math.max(g.police.wanted, 2), this.current.door.x, this.current.door.z);
         g.stats.robberies = (g.stats.robberies || 0) + 1;
+        if (g.racket) g.racket.robbed(this.current);
         g.hud.toast(`Caisse vidée : ${formatMoney(amount)} sur le comptoir. L’alarme silencieuse est partie !`);
         g.audio.cash();
       }
@@ -2046,13 +2054,15 @@ export class InteriorSystem {
     const busy = this.updateAction(dt);
     if (!this.current) return; // an action took us outside (a getaway)
     this.updateTills(dt);
+    if (g.racket) g.racket.indoor(dt);
+    if (!this.current) return;
     if (B.zones.length) this.showZone(B, pl.z - B.oz);
     if (shop.def.update) shop.def.update(this, dt);
     // A witness calls the police a few seconds after trouble.
     // (not while Jo holds the room: the phones are on the floor)
     if (this.witnessT > 0 && !(g.partner && g.partner.holdsRoom())) {
       this.witnessT -= dt;
-      if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop') && g.police.wanted < this.alarmLevel) {
+      if (this.witnessT <= 0 && this.npcs.some((n) => !n.ped.dead && n.role !== 'cop' && !(g.racket && g.racket.silent(n))) && g.police.wanted < this.alarmLevel) {
         const lvl = Math.max(1, this.alarmLevel - (B.camerasDown ? 1 : 0));
         if (g.police.wanted < lvl) g.police.setWanted(lvl, shop.door.x, shop.door.z);
         g.hud.toast(B.camerasDown ? 'Quelqu’un a appelé la police (sans images des caméras).' : 'Quelqu’un a appelé la police.');
@@ -2104,6 +2114,7 @@ export class InteriorSystem {
     } else if (pl.aimTarget && pl.aimTarget.kind === 'ped' && B.tills.some((t) => t.cashier && t.cashier.ped === pl.aimTarget.target && !t.robbed)) {
       g.hud.help('Gardez la cible pour braquer la caisse');
     }
+    if (g.racket) g.racket.showHelp();
     void clamp;
   }
 }

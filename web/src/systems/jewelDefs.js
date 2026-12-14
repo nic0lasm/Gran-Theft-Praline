@@ -367,6 +367,7 @@ function grab(s, L, C) {
   s.doAction('Les bijoux dans la sacoche…', GRAB, () => {
     setCase(L, C, 'empty');
     g.jewelJob.add(C.value, C.kind, s.current);
+    if (g.racket) g.racket.robbed(s.current);
     if (L.cases.every((q) => q.state === 'empty')) {
       g.hud.toast(`Toutes les vitrines sont vides. ${formatMoney(g.jewelJob.pouch.value)} de bijoux dans la sacoche : il reste à sortir… et à semer la police.`);
       if (g.partner) g.partner.say('joJewelGo', true, 3);

@@ -46,6 +46,7 @@ import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
 import { Bounty } from './systems/bounty.js';
+import { Racket } from './systems/racket.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
 import { JewelJob } from './systems/jewelJob.js';
@@ -253,6 +254,7 @@ export class Game {
     this.loot = new Loot(this);
     this.deals = new Deals(this); // street deals of the stolen pralines
     this.bounty = new Bounty(this); // Lulu's bad debts: bounty hunting
+    this.racket = new Racket(this); // protection money from the shopkeepers
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -385,6 +387,7 @@ export class Game {
       this.armory.load(data.armory);
       this.fishing.load(data.fishing);
       this.wardrobe.load(data.wardrobe);
+      this.racket.load(data.racket);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -401,6 +404,7 @@ export class Game {
       this.confiscated = {};
       this.armory.load(null);
       this.fishing.load(null);
+      this.racket.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -425,7 +429,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -607,6 +611,7 @@ export class Game {
         this.loot.reset();
         this.deals.reset();
         this.bounty.reset();
+        this.racket.reset();
         this.armory.reset();
         this.bankJob.reset();
         this.jewelJob.reset();
@@ -980,6 +985,7 @@ export class Game {
     this.pizza.update(dt);
     this.deals.update(dt);
     this.bounty.update(dt);
+    this.racket.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
     this.jewelJob.update(dt);

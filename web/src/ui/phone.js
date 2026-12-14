@@ -322,6 +322,7 @@ export class Phone {
         if (g.stock.count) say(`T’as ${g.stock.count} boîte${g.stock.count > 1 ? 's' : ''} sur toi ? Je te les prends à ${formatMoney(g.stock.price().each)} pièce, au comptoir.`);
         if (g.stock.count && !m.active && g.deals) this.row('Trouver un client au détail', 'Mieux payé que Lulu, plus risqué', '€', () => { this.close(); g.deals.request(); });
         if (!m.active && g.bounty) this.row('Un mauvais payeur à retrouver ?', 'Une prime : vivant, ou une photo du corps', '⌖', () => { this.close(); g.bounty.request(); });
+        if (g.racket && g.racket.recs.size) { const R = g.racket, due = R.pending; this.row('La tournée des enveloppes', `${R.recs.size} commerce${R.recs.size > 1 ? 's' : ''} sous protection · ${formatMoney(due)} à ramasser`, '€', () => { this.close(); R.round(); }); }
         if (g.time - this.hintAt > 240) {
           this.row('Demander un tuyau sur le butin de 2009', 'Lulu se souvient de ses planques', '?', () => {
             this.hintAt = g.time;
