@@ -1845,6 +1845,11 @@ export class Player {
       leanPose(this.h.root, this.heading, null);
       return;
     }
+    if (g.bounty.active && g.bounty.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
     if (g.armory.active && g.armory.updatePlayer(dt)) {
       this.h.root.position.set(this.x, this.y || 0, this.z);
       leanPose(this.h.root, this.heading, null);
@@ -2034,6 +2039,8 @@ export class Player {
     const body = this.bodyTo && !this.bodyTo.removed && this.bodyTo.dead ? this.bodyTo : null;
     // (a buyer waiting for his pralines, or two guns on him: systems/deals.js)
     const deal = g.deals.job && !g.interior && !this.dead && !photo && !this.shield ? g.deals.prompt(this) : null;
+    // (a man to tie up, walk off, hand over or photograph: systems/bounty.js)
+    const bty = g.bounty.job && !g.interior && !this.dead && !photo && !this.shield && !aiming ? g.bounty.prompt(this) : null;
     const frisk = this.friskTo && !this.friskTo.removed && !this.friskTo.dead && !this.friskTo.searched && this.friskTo.downed && this.friskTo.downed.give ? this.friskTo : null;
     // E pressed on a body: let go soon = search it, still held = drag it.
     if (this.eHold) {
@@ -2059,6 +2066,8 @@ export class Player {
       g.taxi.hail();
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
+    } else if (input.hit('KeyE') && bty && g.bounty.use()) {
+      return;
     } else if (input.hit('KeyE') && deal && g.deals.use()) {
       return;
     } else if (input.hit('KeyE') && swap && g.armory.swapGround(swap)) {
@@ -2115,6 +2124,7 @@ export class Player {
     else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : armBoot === v ? ' · E : ouvrir le coffre (armes)' : ''}`);
     else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
     else if (tr) g.hud.help('E : prendre la traboule');
+    else if (bty && !g.hud.helpLocked) g.hud.help(bty);
     else if (deal && !g.hud.helpLocked) g.hud.help(deal);
     else if (body && !g.hud.helpLocked) g.hud.help(g.loot.searched(body) ? 'E : traîner le corps (déjà fouillé)' : 'E : fouiller le corps · E maintenu : le traîner');
     else if (frisk && !g.hud.helpLocked) g.hud.help('E : le fouiller');

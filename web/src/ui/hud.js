@@ -543,6 +543,7 @@ export class Hud {
     if (g.news && g.news.heli) dot(g.news.heli.x, g.news.heli.z, 4, '#ffffff', '#d02020');
     if (g.encounters) g.encounters.drawMinimap(dot, flash);
     if (g.para) g.para.drawMinimap(dot, flash);
+    if (g.bounty) g.bounty.drawMinimap(ctx, P, zoom, dot, flash);
     ctx.restore();
     // A soft shade at the frame's edges (one gradient fill).
     if (!this.miniShade || this.miniShade.w !== W) {

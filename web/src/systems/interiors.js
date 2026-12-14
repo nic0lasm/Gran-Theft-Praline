@@ -2026,7 +2026,7 @@ export class InteriorSystem {
         if (g.police.wanted < lc.lvl && !pl.dead) { g.police.setWanted(lc.lvl, lc.x, lc.z); g.hud.toast('Les clients de la boutique ont appelé la police.'); }
       }
       if (pl.vehicle || pl.dead || pl.sky) return;
-      const s = this.nearDoor();
+      const s = g.bounty && g.bounty.blockDoor() ? null : this.nearDoor();
       if (s) {
         g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel || s.clothes ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);

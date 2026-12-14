@@ -45,6 +45,7 @@ import { BootBodies } from './systems/bootBodies.js';
 import { Pickpocket } from './systems/pickpocket.js';
 import { Loot } from './systems/loot.js';
 import { Deals } from './systems/deals.js';
+import { Bounty } from './systems/bounty.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
 import { JewelJob } from './systems/jewelJob.js';
@@ -251,6 +252,7 @@ export class Game {
     this.pickpocket = new Pickpocket(this);
     this.loot = new Loot(this);
     this.deals = new Deals(this); // street deals of the stolen pralines
+    this.bounty = new Bounty(this); // Lulu's bad debts: bounty hunting
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -359,6 +361,7 @@ export class Game {
     if (this.para) this.para.reset();
     if (this.fishing) this.fishing.reset();
     if (this.wardrobe) this.wardrobe.reset();
+    if (this.bounty) { this.bounty.reset(); this.bounty.told = false; this.bounty.grudge = 0; }
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
     if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
@@ -603,6 +606,7 @@ export class Game {
         this.pickpocket.reset();
         this.loot.reset();
         this.deals.reset();
+        this.bounty.reset();
         this.armory.reset();
         this.bankJob.reset();
         this.jewelJob.reset();
@@ -975,6 +979,7 @@ export class Game {
     this.rescue.update(dt);
     this.pizza.update(dt);
     this.deals.update(dt);
+    this.bounty.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
     this.jewelJob.update(dt);

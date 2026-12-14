@@ -642,7 +642,7 @@ export class WeaponSystem {
     // that knocks out with a bat, the knife for good).
     const th = target.vh ?? target.heading;
     const away = Math.sin(th) * fx + Math.cos(th) * fz;
-    if (away > 0.55 && d < reach + 0.4 && CALM.has(target.state) && !target.brain && !target.cop && !target.persistent && !target.rag && !target.fly && !target.getup && pl.speed < 3.6 && !pl.choke) {
+    if (away > 0.55 && d < reach + 0.4 && CALM.has(target.state) && (!target.brain && !target.persistent || target.bounty === 'mark' && !target.tied && g.bounty.job && g.bounty.job.st === 'loiter') && !target.cop && !target.rag && !target.fly && !target.getup && pl.speed < 3.6 && !pl.choke) {
       this.takedown(target, w, fx, fz);
       return;
     }
@@ -680,12 +680,13 @@ export class WeaponSystem {
     // Bare fists floor someone on their feet rather than kill them: knocked
     // out for a while (hitting them on the ground can still finish them).
     let ko = false;
-    if (w.id === 'fists' && !target.cop && !target.persistent && !target.rag && !target.fly && !target.getup && target.health - dmg <= 0) {
+    if (w.id === 'fists' && !target.cop && (!target.persistent || target.bounty === 'mark') && !target.rag && !target.fly && !target.getup && target.health - dmg <= 0) {
       dmg = Math.max(0, target.health - 1); ko = true;
     }
     target.damage(dmg, 'player', 'assault');
     if (ko && !target.dead) {
-      target.brain = null; target.state = 'flee'; target.threat = { x: pl.x, z: pl.z }; target.timer = 12;
+      if (!target.bounty) target.brain = null;
+      target.state = 'flee'; target.threat = { x: pl.x, z: pl.z }; target.timer = 12;
       target.ko = rand.range(8, 20);
       target.fly = { vx: fx * 2.6, vz: fz * 2.6, vy: 1.2, spin: 3 + Math.random() * 2 };
       target.heading = pl.heading + Math.PI;

@@ -102,7 +102,7 @@ export class Ped {
       const crew = v.crew ? v.crew.indexOf(this) : -1;
       // A gun at the window: hands up off the wheel.
       this.h.handsUp = !!(v.ai && v.ai.mode === 'holdup' && v.ai.holdT > 0.25);
-      v.seat(this.h, v.driver === this ? 0 : crew > 0 ? crew : 1);
+      v.seat(this.h, v.driver === this ? 0 : this.seatIdx ?? (crew > 0 ? crew : 1));
       if (this.dead) {
         // Slumped in the seat, head forward, arms fallen.
         const h = this.h;
@@ -612,7 +612,7 @@ export class Ped {
       const on = F && F.coupleHold && F.state === 'follow' && !q.removed && !q.dead && (anim === 'walk' || anim === 'idle');
       this.h.holdHand = on ? (this === F ? (F.side > 0 ? -1 : 1) : (F.side > 0 ? 1 : -1)) : 0;
     }
-    this.h.animate(adt, this.vs, anim, anim === 'loot' ? this.lootU || 0 : anim === 'cue' ? this.cueK || 0 : this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
+    this.h.animate(adt, this.vs, anim, anim === 'loot' ? this.lootU || 0 : anim === 'cue' ? this.cueK || 0 : anim === 'cuffed' ? this.kneelK ?? 1 : this.punchT > 0 ? 1 - this.punchT / 0.3 : 0);
     // People glance at the player when they are close.
     const pl = this.game.player;
     const dp = dist(this.x, this.z, pl.x, pl.z);
