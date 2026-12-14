@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rand, clamp } from '../util.js';
+import { rand, clamp, lerp } from '../util.js';
 import { pickAvatar, LOOK, updateAvatar, releaseAvatar } from './avatar.js';
 import { TINTS } from '../systems/gunMods.js';
 
@@ -912,6 +912,20 @@ export class Humanoid {
       al = -0.75; alz = -0.5; el = -0.65;
       ar = -0.05 + 0.08 * st; arz = -0.3; er = -1.25 - 0.15 * st;
       this.head.rotation.x = 0.18 + 0.05 * Math.sin(this.animClock * 6.5);
+    }
+    else if (state === 'fish') {
+      // A rod (systems/fishing.js): the right hand on the grip in front of
+      // the belly, the left on the reel; raised against a fish, swung back
+      // over the shoulder to cast, a fish held up in both hands.
+      const P = this.fishPose || {}, up = P.up || 0, k = P.cast || 0;
+      ar = -0.3 - 0.35 * up; er = -0.85 - 0.2 * up; arz = -0.1;
+      al = -0.45 - 0.3 * up; el = -1.05; alz = 0.42;
+      if (P.reel) { const sp = P.spin || 0; el += Math.sin(sp) * 0.22; al += Math.cos(sp) * 0.1; }
+      if (k > 0) { ar = lerp(ar, -2.7, k); er = lerp(er, -0.7, k); al = lerp(al, -1.9, k); el = lerp(el, -1.2, k); alz = lerp(alz, 0.3, k); }
+      if (P.show) { ar = al = -1.1; er = el = -0.6; alz = 0.32; arz = -0.32; }
+      this.torso.rotation.y = (P.lean || 0) * 0.22;
+      this.torso.rotation.x = -0.1 * up + 0.06 * k;
+      this.head.rotation.x = 0.16 - 0.1 * up;
     }
     else if (state === 'selfie') { ar = -1.7; arz = 0.6; er = -0.1; al = 0.05; el = -0.3; this.head.rotation.x = -0.04; }
     else if (state === 'talk') {

@@ -37,6 +37,7 @@ import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { Parachute } from './systems/parachute.js';
+import { Fishing } from './systems/fishing.js';
 import { MyCar } from './systems/myCar.js';
 import { Partner } from './systems/partner.js';
 import { BootBodies } from './systems/bootBodies.js';
@@ -241,6 +242,7 @@ export class Game {
     this.taser = new Taser(this);
     this.helis = new Helis(this);
     this.para = new Parachute(this); // out of the helicopter in flight: free fall, canopy, landing
+    this.fishing = new Fishing(this); // a rod over the parapet of the quais
     this.myCar = new MyCar(this);
     this.partner = new Partner(this);
     this.bootBodies = new BootBodies(this);
@@ -352,6 +354,7 @@ export class Game {
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     if (this.para) this.para.reset();
+    if (this.fishing) this.fishing.reset();
     if (this.bankJob) { this.bankJob.takeOff(); this.bankJob.bag = null; }
     if (this.jewelJob) { this.jewelJob.takeOff(); this.jewelJob.pouch = null; }
     if (this.arrest) { this.arrest.reset(); this.player.cuffs = null; this.player.cuffed = null; }
@@ -373,6 +376,7 @@ export class Game {
       this.stock.count = data.stock || 0;
       this.confiscated = data.confiscated || {};
       this.armory.load(data.armory);
+      this.fishing.load(data.fishing);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -388,6 +392,7 @@ export class Game {
       this.stock.count = 0;
       this.confiscated = {};
       this.armory.load(null);
+      this.fishing.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -409,7 +414,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -597,6 +602,7 @@ export class Game {
         this.gunBench.close();
         this.pool.stop('trouble');
         this.para.reset();
+        this.fishing.reset();
         this.arrest.reset();
         this.trafficStop.reset();
         this.footPatrol.reset();
@@ -976,6 +982,7 @@ export class Game {
     if (!this.attractions.riding) this.cam.update(dt);
     this.pool.update(dt); // (after the camera: the table's own views)
     this.para.update(dt); // (the canopy over him, where the body is now)
+    this.fishing.update(dt);
     this.effects.update(dt, this);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);

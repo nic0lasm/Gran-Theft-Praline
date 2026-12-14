@@ -641,14 +641,25 @@ export class Market {
     const V = S.vendor && S.vendor.vend;
     if (V && !V.fled && !S.vendor.dead) {
       if (this.phase !== 'open') { if (!g.hud.helpLocked) g.hud.help('Le marché remballe.'); return; }
-      if (!g.hud.helpLocked) g.hud.help(`E : acheter ${what} (${price} €${heal && pl.health < 100 ? `, +${heal} santé` : ''})`);
-      if (g.input.hit('KeyE')) {
-        if (g.money < price) { g.hud.toast('Pas assez d’argent.'); return; }
+      // The fishmonger also takes an angler's catch, under the counter
+      // (systems/fishing.js): E opens the choice.
+      const sale = S.kind === 'fish' && g.fishing ? g.fishing.saleOffer() : null;
+      if (!g.hud.helpLocked) g.hud.help(sale ? `E : le poissonnier (acheter, ou lui vendre votre pêche : ${sale.eur} €)` : `E : acheter ${what} (${price} €${heal && pl.health < 100 ? `, +${heal} santé` : ''})`);
+      const buy = () => {
+        if (g.money < price) { g.hud.toast('Pas assez d’argent.'); return false; }
         g.addMoney(-price); V.giveT = 0.9;
         if (heal) pl.health = Math.min(100, pl.health + heal);
         g.hud.toast(`Vous achetez ${what}.${heal ? ` (+${heal} santé)` : ''}`);
         if (g.speech) g.speech.say(S.vendor, 'marketThanks', { force: true });
         g.stats.marketBuys = (g.stats.marketBuys || 0) + 1;
+        return true;
+      };
+      if (g.input.hit('KeyE')) {
+        if (!sale) buy();
+        else g.hud.shop('Le poissonnier', `« Votre pêche ? Je vous la prends, mais vous ne m’avez rien vendu, hein. » ${sale.n} poisson${sale.n > 1 ? 's' : ''}, ${sale.kg.toFixed(1).replace('.', ',')} kg.`, [
+          { label: `Acheter ${what}`, price, action: () => { g.hud.closeShop(); buy(); return true; } },
+          { label: 'Lui vendre votre pêche', price: -sale.eur, action: () => { g.hud.closeShop(); g.fishing.sell(); V.giveT = 0.9; if (g.speech) g.speech.say(S.vendor, 'marketThanks', { force: true }); return true; } },
+        ]);
       }
     } else if (!S.vendor || V.fled) {
       if (S.helped) return;
