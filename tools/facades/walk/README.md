@@ -233,3 +233,34 @@ Guillotière) had only their photomesh models. Painted from the Grand Lyon car p
   wall, scaffolding, buses, smears, torn modern fronts. sud-030 (Saint-Martin d'Ainay's block) dropped whole.
 - 142 blocks get a sharp model (11.8 km of sharp walls); 18 keep their photomesh model (no front left sharp,
   or no picture sees them). The plan has 773 blocks with a sharp model and 3,676 sharp walls.
+
+## The Presqu'île's pedestrian streets (lyon-33)
+
+No car drives rue de la République, rue Victor-Hugo, rue Mercière and the lanes round them: their fronts
+were painted at a slant from the cross streets or flat, and their ground floors stayed the game's own.
+280 street walls (4 km) of the `ilot-*` blocks had no sharp front; 3,058 pictures within 22 m of them
+(one every 3 m on foot, every 6 m by car): ecartip's trike walks of 2025-2026 (Licence Ouverte),
+nuxper_np's and olimago's walks (CC BY-SA 4.0, credited), IGN, and the Grand Lyon cars of the cross streets
+(`car=True`). One database, `CAMERA_MODE=PER_IMAGE`, mapped in districts along the game's z with
+`MAPPER=inc PRIORS=1`, two mappers at once on copies of the database.
+
+- Rue de la République's long run of alike fronts (between the Cordeliers and Bellecour) did not hold: its
+  models drift along the street (ICP stuck at the 0.30 m cut with a 4-5 m shift), with tighter priors too.
+  The district south of Bellecour's first model as well. The others fit at 0.19-0.24 m (wall median).
+- Painted as above, plus `SPREAD_MOST=48` (`texture.py`: at most that many pictures per block on foot;
+  each costs the same time to read and project, and the big blocks ran out of memory with 64). One fronts
+  painter and one ground-floor painter at once (16 GB).
+- Ground floors as in `../README.md` "Ground floors", with the walk rigs masked too: `rig.py SRC=<rig>`
+  makes `rig-<rig>.png` from the rig's own pictures (the trike's front disc, the pole, the walker), with
+  `FLOOR=<v>` taking every row under v (0.655 for the trike, 0.74 for nuxper_np's, 0.66 olimago, 0.68 IGN).
+  `RDC_WALLS=out` paints the ground floors under this bake's own sharp walls (`out/<id>-walls.json`, before
+  `mark.py` writes them in the plan); without it, under the plan's, for the blocks whose new fronts were
+  not kept.
+- A block's new model is kept when it does not lose sharp length (some 0.85 of the old one, unless it gains
+  the pedestrian walls); otherwise it keeps its model and only gets its ground floors.
+
+```sh
+SRC=ecartip FLOOR=0.655 python3 ../rig.py      # rig-ecartip.png, for the trike's pictures
+RDC_WALLS=out RDC=1 SPREAD_MOST=40 SHARP=1 TEX_TARGET=0.016 TEX_NT=6 AGREE=0.25 PICK_SPLIT=0.5 WALK_MIX=1 \
+  PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py ilot-018
+```

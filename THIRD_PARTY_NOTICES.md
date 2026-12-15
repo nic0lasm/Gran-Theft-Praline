@@ -15,7 +15,7 @@ asset's exact origin is in [assets/SOURCES.md](assets/SOURCES.md).
 | Street trees, kerbs, street furniture, 3D roofs, 2023 photomesh, administrative data | Métropole de Lyon (data.grandlyon.com) | Licence Ouverte / Etalab Open Licence | Contains data from Métropole de Lyon |
 | Shops, benches, fountains, brand identifiers | OpenStreetMap | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Brand names and colours | Wikidata | CC0 | — |
-| Street pictures taken on foot round the Grand Hôtel-Dieu and in Ainay, painted on those blocks' fronts | Panoramax contributors olimago (2023) and nuxper_np (2025), via api.panoramax.xyz | CC BY-SA 4.0 | Photos: olimago, nuxper_np (Panoramax), CC BY-SA 4.0 |
+| Street pictures taken on foot round the Grand Hôtel-Dieu, in Ainay and in the pedestrian streets of the Presqu'île (rue de la République, rue Victor-Hugo, rue Mercière...), painted on those blocks' fronts and ground floors | Panoramax contributors olimago (2023) and nuxper_np (2025), via api.panoramax.xyz | CC BY-SA 4.0 | Photos: olimago, nuxper_np (Panoramax), CC BY-SA 4.0 |
 | Street pictures taken on foot in the lanes of Vieux Lyon (rue Saint-Jean, rue du Bœuf, rue Juiverie, rue Saint-Georges...), painted on the fronts of the vieux blocks of photos versions lyon-8 and lyon-9 | Panoramax contributor benoitdd (2025), via api.panoramax.xyz | CC BY-SA 4.0 | Photos: benoitdd (Panoramax), CC BY-SA 4.0 |
 | 360° street pictures (cars and on foot) painted on the other fronts | Métropole de Lyon, IGN and Panoramax contributors (Licence Ouverte sets) | Licence Ouverte Etalab 2.0 | Contains data from Métropole de Lyon and IGN |
 

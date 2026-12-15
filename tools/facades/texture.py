@@ -28,6 +28,20 @@ RDC_VEH_H = float(os.environ.get('RDC_VEH_H', 2.4))  # (metres over the pavement
 # folder, 255 where the car's roof, mast and nadir stand; see README "Ground floors")
 _rf = os.path.join(os.environ.get('FACADES_WORK', ''), 'rig.png')
 RIG = (cv2.imread(_rf, cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255) if RDC and os.path.exists(_rf) else None
+# (the pictures taken on foot: each rig's own, rig-<src>.png, rig.py SRC=<src>: the trike, the pole, the walker)
+RIGS = {}
+
+
+def rig_of(meta):
+    src = meta.get('src') or ''
+    if not RDC or not meta.get('walk') or meta.get('car') or src == 'grandlyon':
+        return RIG
+    if src not in RIGS:
+        f = os.path.join(os.environ.get('FACADES_WORK', ''), f'rig-{src}.png')
+        RIGS[src] = cv2.imread(f, cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255 if os.path.exists(f) else None
+        if RIGS[src] is None:
+            print('  no rig mask for', src, '(rig.py SRC=...)')
+    return RIGS[src]
 # (how far under the horizon a picture is used: the ground floors are seen downwards)
 VMAX = float(os.environ.get('VMAX', 0.78 if RDC else 0.6))
 OUT = wpath('out')
@@ -299,7 +313,13 @@ def main(bid, regs_min=0.3):
         dropped[f['drop']] = True
     pieces = [p for p in B.piece if p['side'] and p['rect'][2] - p['rect'][0] >= 8 and p['rect'][3] - p['rect'][1] >= 8]
     if RDC:
-        fr = RDCM.rdc_fronts(PLAN[bid], SLICE, TARGET, fr)
+        plan = SLICE
+        wf = os.path.join(OUT, f'{bid}-walls.json')
+        if os.environ.get('RDC_WALLS') == 'out' and os.path.exists(wf):
+            # (the sharp walls of this bake's own fronts, walls.py, before mark.py writes them in the plan)
+            sharp = set(json.load(open(wf))['walls'])
+            plan = dict(SLICE, walls=[w[:6] + [0] * (6 - len(w[:6])) + ([1] if i in sharp else []) for i, w in enumerate(SLICE['walls'])])
+        fr = RDCM.rdc_fronts(PLAN[bid], plan, TARGET, fr)
         pieces = []
     texels = []
     uvp = B.UV * [B.W, B.H]
@@ -340,7 +360,8 @@ def main(bid, regs_min=0.3):
     # Vieux Lyon: the walk treatment as soon as one picture on foot sees the block)
     mix = os.environ.get('WALK_MIX') == '1' and any(r['meta'].get('walk') for r in use)
     if use and (mix or all(r['meta'].get('walk') for r in use)):
-        use = spread(use, texels)
+        # (SPREAD_MOST: at most that many pictures; each costs the same time to read and project)
+        use = spread(use, texels, most=int(os.environ.get('SPREAD_MOST', 64)))
         on_stone(texels)
     else:
         use = use[:28]
@@ -428,10 +449,11 @@ def main(bid, regs_min=0.3):
             xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
             vis = (d <= zb[yi, xi] + ZTOL + 0.02 * d) & (v < VMAX)
             idx, u, v = idx[vis], u[vis], v[vis]
-            if RDC and RIG is not None:
+            rg = rig_of(r['meta'])
+            if RDC and rg is not None:
                 # (the survey car's own roof, mast and the black nadir, at the bottom of every picture:
-                # never a sample of the wall)
-                keep = sample(RIG, u, v) <= 0.3
+                # never a sample of the wall; on foot the trike or the walker under the camera)
+                keep = sample(rg, u, v) <= 0.3
                 idx, u, v = idx[keep], u[keep], v[keep]
             if not len(idx):
                 continue
