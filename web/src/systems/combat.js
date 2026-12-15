@@ -513,7 +513,7 @@ export class CombatSystem {
           q.burnT = Math.max(q.burnT || 0, 4);
         }
       }
-      if (!pl.vehicle && dp < f.r * 0.9) pl.burnT = Math.max(pl.burnT || 0, 1.5);
+      if (!pl.vehicle && dp < f.r * 0.9 && !(g.hose && g.hose.proof)) pl.burnT = Math.max(pl.burnT || 0, 1.5);
       // Cars parked in the fire end up burning.
       for (const v of g.vehicles) {
         if (v.dead || Math.abs(v.x - f.x) > f.r + 3 || Math.abs(v.z - f.z) > f.r + 3) continue;
@@ -539,7 +539,7 @@ export class CombatSystem {
     }
     if (pl.burnT > 0) {
       pl.burnT -= dt;
-      if (pl.vehicle) pl.burnT = 0;
+      if (pl.vehicle || (g.hose && g.hose.proof)) pl.burnT = 0;
       else {
         if (rand() < dt * 18) g.effects.fire(new THREE.Vector3(pl.x + rand.range(-0.2, 0.2), pl.y + 0.5 + rand() * 1.1, pl.z + rand.range(-0.2, 0.2)));
         pl.hurt(12 * dt);

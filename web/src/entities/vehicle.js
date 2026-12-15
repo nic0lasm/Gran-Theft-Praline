@@ -169,6 +169,7 @@ export class Vehicle {
     this.lightA = m.lightA;
     this.lightB = m.lightB;
     this.towArm = m.towArm || null; // (a tow truck's wheel-lift)
+    this.monitor = m.monitor || null; // (a fire engine's roof monitor, systems/fireHose.js)
     this.wheels = m.wheels;
     this.wheelR = m.wheelR || (d.bus ? 0.5 : d.van ? 0.38 : 0.34);
     this.frontWheels = m.frontWheels;
@@ -216,7 +217,7 @@ export class Vehicle {
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
-    k[16] = da + (this.towArm ? this.towArm.rotation.x * 1e3 : 0);
+    k[16] = da + (this.towArm ? this.towArm.rotation.x * 1e3 : 0) + (this.monitor ? this.monitor.yaw.rotation.y * 1e5 + this.monitor.pitch.rotation.x * 1e7 : 0);
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)

@@ -48,6 +48,7 @@ export class Player {
     this.rag = null; // ragdoll while wasted
     this.punchT = 0;
     this.driveAim = null; // aim angle from the vehicle's heading while shooting from it
+    this.hoseAim = false; // working a fire engine's roof monitor (systems/fireHose.js)
     this.shotT = 0;
     this.hidden = false;
     this.traboule = 0;
@@ -1612,9 +1613,11 @@ export class Player {
     this.speed = v.speed;
     if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
     if (!this.vehicle) { this.driveAim = null; return; }
-    // Drive-by: a one-handed gun out of the window while still steering.
+    // Drive-by: a one-handed gun out of the window while still steering
+    // (a fire engine's roof monitor instead, systems/fireHose.js).
     const w = WEAPONS[this.weapon];
-    const canShoot = !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
+    const hose = v.monitor && g.hose ? g.hose.drive(v, dt) : false;
+    const canShoot = !hose && !v.monitor && !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
     if (canShoot && input.aiming()) {
       this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
       this.h.setGun(gunKind(this, w));
@@ -1683,7 +1686,9 @@ export class Player {
       }
     }
     const w = WEAPONS[this.weapon];
-    const canShoot = !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
+    // (beside Jo at the wheel of a fire engine: the roof monitor is his)
+    const hose = v.monitor && g.hose ? g.hose.drive(v, dt) : false;
+    const canShoot = !hose && !v.monitor && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
     if (canShoot && input.aiming()) {
       this.driveAim = wrapAngle(g.cam.yaw + Math.PI - v.heading);
       this.h.setGun(gunKind(this, w));
@@ -2440,6 +2445,10 @@ export class CameraRig {
         // Shooting from it: the view stays where he aims, closer, over the shoulder.
         this.lookTimer = Math.max(this.lookTimer, 0.5);
         d *= 0.7; side = 0.6; fov -= 10;
+      } else if (pl.hoseAim) {
+        // Working the roof monitor: the view stays where the water goes, a little higher.
+        this.lookTimer = Math.max(this.lookTimer, 0.5);
+        target.y += 0.9; d *= 0.92;
       }
     } else if (pl.sky) {
       // Falling (parachute.js): behind and above him, looking down the way

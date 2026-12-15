@@ -336,6 +336,23 @@ export class Audio {
     this.washFilter.frequency.setTargetAtTime(400 + bright * 1600, t, 0.12);
   }
 
+  // A fire engine's monitor (0..1): the roar of the stream, the hiss where it lands.
+  hose(level) {
+    if (!this.ctx || (!level && !this.hoseOn)) return;
+    if (!this.hoseGain) {
+      const c = this.ctx, src = c.createBufferSource();
+      src.buffer = this.noise; src.loop = true;
+      this.hoseFilter = c.createBiquadFilter(); this.hoseFilter.type = 'bandpass'; this.hoseFilter.frequency.value = 1100; this.hoseFilter.Q.value = 0.55;
+      this.hoseGain = c.createGain(); this.hoseGain.gain.value = 0;
+      src.connect(this.hoseFilter).connect(this.hoseGain).connect(this.own);
+      src.start();
+    }
+    this.hoseOn = level > 0.002;
+    const t = this.ctx.currentTime;
+    this.hoseGain.gain.setTargetAtTime(level * 0.2, t, 0.08);
+    this.hoseFilter.frequency.setTargetAtTime(900 + level * 500, t, 0.1);
+  }
+
   // Wind of a fall (0..1), its brightness (speed), the flutter of a canopy (0..1).
   wind(level, bright = 0.5, flutter = 0) {
     if (!this.ctx || !this.windGain) return;

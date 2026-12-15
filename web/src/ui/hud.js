@@ -550,6 +550,7 @@ export class Hud {
     if (g.burglary) g.burglary.drawMinimap(dot, flash);
     if (g.carExport) g.carExport.drawMinimap(ctx, P, zoom, dot, flash);
     if (g.cctv) g.cctv.drawMinimap(ctx, P, zoom, dot);
+    if (g.hose) g.hose.drawMinimap(dot, flash);
     ctx.restore();
     // A soft shade at the frame's edges (one gradient fill).
     if (!this.miniShade || this.miniShade.w !== W) {
@@ -690,7 +691,7 @@ export class Hud {
     setStyle(el.objective, 'visibility', this.missionLine || this.lines.length ? 'hidden' : 'visible');
     if (this.radioT > 0) { this.radioT -= dt; if (this.radioT <= 0) el.radio.style.display = 'none'; }
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) el.big.style.display = 'none'; }
-    setStyle(el.crosshair, 'display', (!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped) ? 'block' : 'none');
+    setStyle(el.crosshair, 'display', (pl.vehicle && pl.hoseAim) || ((!pl.vehicle || pl.driveAim !== null) && !pl.dead && (g.input.aiming() || g.input.firing()) && pl.weapon !== 'fists' && !(g.combat && g.combat.scoped)) ? 'block' : 'none');
     const bl = g.weapons.bloom || 0;
     if (Math.abs(bl - (this.bloomShown || 0)) > 0.02) { this.bloomShown = bl; el.crosshair.style.transform = `scale(${(1 + bl * 0.5).toFixed(2)})`; }
     setCls(el.crosshair, 'target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));

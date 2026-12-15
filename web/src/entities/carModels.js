@@ -154,7 +154,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null, GB_BAND = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null, GB_BAND = null, MON = null;
 // The tow truck's wheel-lift: one shared set of parts.
 let TOW_ARM = null;
 function towArmGeo() {
@@ -1102,6 +1102,40 @@ export function buildCar(def, paintMat, opts = {}) {
     }
   }
 
+  // A fire engine: the roof monitor (« lance canon ») behind the blue
+  // lights, on a turntable that turns and a head that tilts (fireHose.js).
+  let monitor = null;
+  if (def.fire) {
+    if (!MON) {
+      const red = new THREE.MeshStandardMaterial({ color: 0xa8141a, roughness: 0.42, metalness: 0.35 });
+      const brass = new THREE.MeshStandardMaterial({ color: 0xb08d4a, roughness: 0.3, metalness: 0.9 });
+      MON = {
+        red, brass,
+        plinth: new THREE.CylinderGeometry(0.2, 0.24, 0.14, 14),
+        riser: new THREE.CylinderGeometry(0.055, 0.065, 0.3, 10),
+        elbow: new THREE.TorusGeometry(0.09, 0.05, 8, 12, Math.PI / 2),
+        barrel: new THREE.CylinderGeometry(0.038, 0.06, 0.78, 12).rotateX(Math.PI / 2).translate(0, 0, 0.39),
+        tip: new THREE.CylinderGeometry(0.03, 0.04, 0.12, 10).rotateX(Math.PI / 2).translate(0, 0, 0.84),
+      };
+    }
+    const zM = C ? C.zOf(C.S.wsL + 0.42) - 1.25 : -L * 0.12;
+    const base = new THREE.Mesh(MON.plinth, MON.red);
+    base.position.set(0, H + 0.07, zM);
+    chassis.add(base);
+    const yaw = new THREE.Group();
+    yaw.position.set(0, H + 0.14, zM);
+    const riser = new THREE.Mesh(MON.riser, MON.red);
+    riser.position.y = 0.15;
+    const pitch = new THREE.Group();
+    pitch.position.y = 0.3;
+    const barrel = new THREE.Mesh(MON.barrel, MON.red), tip = new THREE.Mesh(MON.tip, MON.brass);
+    pitch.add(barrel, tip);
+    yaw.add(riser, pitch);
+    chassis.add(yaw);
+    pitch.rotation.x = -0.12;
+    monitor = { yaw, pitch, reach: 0.9 };
+  }
+
   // A tow truck: amber beacons on a roof bar, « DÉPANNAGE » down the
   // flanks and the wheel-lift folded up under the back doors.
   let towArm = null;
@@ -1182,7 +1216,7 @@ export function buildCar(def, paintMat, opts = {}) {
   }
   chassis.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
   g.add(contactShadow(L, W));
-  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, leverAt: B.leverAt || null, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors, towArm };
+  return { group: g, chassis, parts, headMat, tailMat, indMats, lightA, lightB, wheels, frontWheels, beltY, seats, wipers, steerWheel, leverAt: B.leverAt || null, lamps, glassMesh, screenMesh, headMesh: head, headMeshes: heads, cab, doors, towArm, monitor };
 }
 
 // A three-spoke steering wheel in its own plane (x y), the hub at the origin.
