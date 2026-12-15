@@ -102,7 +102,24 @@ export const LINES = {
   pizzaHere: ['Pizza Gone ! Votre pizza, bien chaude.', 'Livraison Pizza Gone ! Bon appétit !', 'Voilà votre pizza, monsieur !', 'Pizza Gone, c’est pour vous !'],
   pizzaBye: ['Bonne soirée !', 'Bon appétit !', 'Merci, à la prochaine !'],
   bootSeen: ['Il met un corps dans le coffre !', 'Oh mon Dieu… il y a un mort !', 'Appelez la police ! Il cache un cadavre !', 'J’ai rien vu… j’ai rien vu…'],
+  bombSeen: ['C’est une bombe, ça ?!', 'Il a collé un truc qui clignote !', 'Attention, une bombe !', 'Tout le monde dehors, il y a une bombe !'],
+  bombOnMe: ['Enlevez-moi ce truc !', 'Qu’est-ce que vous m’avez collé ?!', 'Au secours, ça clignote !', 'Non, non, non, pas ça !'],
   guardAlarm: ['Lâche ça ! Tout de suite !', 'Braquage ! Couvre-moi !', 'Pas un geste !', 'On est attaqués !'],
+  meetOpen: ['Allez, on laisse le cercle libre !', 'Reculez un peu, ça va fumer !', 'Les téléphones prêts, ça commence !'],
+  meetGo: ['Regardez-moi ça.', 'Allez, c’est parti.', 'Poussez-vous, j’envoie !', 'Elle va chanter, la petite.'],
+  meetDone: ['Alors ?', 'Propre, non ?', 'Elle a encore de la gomme, t’inquiète.', 'Qui fait mieux ?'],
+  meetCheer: ['Envoie, envoie !', 'Ouhhh !', 'Encore !', 'Il est fou lui !', 'Plus de fumée !', 'Ça c’est du drift !', 'Wesh, propre !', 'Filme, filme !'],
+  meetBoo: ['Ohhh, il l’a tapée !', 'Aïe, la carrosserie…', 'T’as cru que t’étais où ?', 'Le permis à points…'],
+  meetDodge: ['Oh ! Doucement !', 'Il a failli m’avoir !', 'Recule, recule !', 'Fais gaffe !'],
+  meetWait: ['Attends ton tour, frère, y a quelqu’un dans le cercle.', 'Patience, c’est pas encore à toi.'],
+  meetContest: ['Concours ! Une minute, tout le monde recule !', 'Une minute, frère. Montre-nous ce que t’as.'],
+  meetWin: ['Le roi du rasso, ce soir !', 'Respect. Le pot est à toi.', 'Personne fait mieux, c’est validé.'],
+  meetLose: ['Pas mal, mais pas assez.', 'Reviens t’entraîner, frère.', 'Presque. La prochaine fois.'],
+  meetGood: ['Ça c’est un show !', 'Là tu m’as régalé.', 'T’es invité au prochain, frère.'],
+  meetMeh: ['C’est tout ?', 'Faut plus de fumée que ça.', 'Mouais. On a vu mieux.'],
+  meetCops: ['Les keufs ! Les keufs !', 'La BAC ! Tout le monde se casse !', 'Gyrophares ! On bouge, on bouge !'],
+  meetScatter: ['Il tire ! Cassez-vous !', 'Ça craint, on se tire !', 'Tout le monde dégage !'],
+  meetThief: ['Ma voiture ! Il me vole ma voiture !', 'Hé ! Descends de là !', 'Arrêtez-le, c’est ma caisse !'],
   raceDare: ['Alors, on fait la course ?', 'T’as quoi sous le capot, toi ?', 'Jusqu’au bout de la rue, si t’es cap !', 'Ça te dit, une petite course ?'],
   raceGo: ['C’est parti, accroche-toi !', 'Le premier au point, il empoche tout !', 'Prépare ton fric !'],
   raceNo: ['Bof, pas ici. Une autre fois.', 'Laisse tomber, y a trop de bouchons.'],
@@ -405,6 +422,7 @@ const ROLES = [
   [/^pram(Thanks|Bump|Hit|Ok)$/, ['Papa', 'Maman']], [/^couple/, ['Amoureux', 'Amoureuse']],
   [/^(stopDriver|stopGiveUp|rage|jacked|carOwner|carBack|roofDriver|argue|parkHoot|hootBack|honk|carjacked)$/, ['Conducteur', 'Conductrice']],
   [/^hostage$/, ['Otage', 'Otage']], [/^market/, ['Marchand', 'Marchande']],
+  [/^meet(Go|Done|Thief)$/, ['Pilote', 'Pilote']], [/^meet/, ['Au rasso', 'Au rasso']],
 ];
 const MAX = 3;
 
@@ -412,8 +430,8 @@ const MAX = 3;
 const MOODS = [
   [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
-  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead)$/, 'oh'],
-  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
+  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();

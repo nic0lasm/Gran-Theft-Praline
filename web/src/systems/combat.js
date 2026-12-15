@@ -27,6 +27,7 @@ export const WEAPON_ICONS = {
   baton: 'M4 13h36v4H4zM10 11h3v8h-3z',
   taser: 'M8 6h24l4 2v3H22l-2 10h-7l2-10H8zM36 7h4v3h-4z',
   jerrycan: 'M15 7h16l4 4v12H13V9zM18 2h8v3h-8zM31 4l5 3l-2 2l-4-3z',
+  c4: 'M6 11h30v10H6zM10 9h4v2h-4zM28 9h4v2h-4zM20 6h11v4H20zM29 1h2v5h-2z',
 };
 
 const GRAV = 13;

@@ -214,6 +214,9 @@ function build(B, L) {
   }
   // The drill, when there is nobody left to type the code.
   B.act({ x: 0, z: VZ - 0.7, r: 1.1, cond: (s) => L.phase === 'shut' && !managerUp(s), label: () => `Percer la serrure du coffre (${DRILL} s, perceuse du local technique)`, act: (s) => drill(s, L) });
+  // A block of plastic on the lock (systems/charges.js): G from a safe
+  // distance and the door is torn off its hinge.
+  B.act({ x: 0, z: VZ - 0.7, r: 1.1, cond: (s) => L.phase === 'shut' && !L.charge && s.game.player.hasWeapon('c4'), label: () => 'Coller un pain de plastic sur la serrure du coffre', act: (s) => plantCharge(s, L) });
   // The lights: the hall, the counter, the strongroom.
   B.light(0, 4, 0xfff4e6, 30);
   B.light(0, 10.5, 0xfff4e6, 26);
@@ -247,7 +250,7 @@ function setDoor(L, k) {
 
 function enter(s, L) {
   const g = s.game, shop = s.current, B = shop.B;
-  L.phase = 'shut'; L.held = 0; L.lockT = 0; L.lastSec = -1; L.lead = null; L.drillT = 0; L.hintT = 0;
+  L.phase = 'shut'; L.held = 0; L.lockT = 0; L.lastSec = -1; L.lead = null; L.drillT = 0; L.hintT = 0; L.blown = false; L.charge = null;
   setDoor(L, 0);
   B.solid(-1.15, VZ, 1.15, VZ + 1, 'wall');
   // (emptied not long ago: the strongroom stands open and bare)
@@ -320,6 +323,35 @@ function drill(s, L) {
   });
 }
 
+function plantCharge(s, L) {
+  const g = s.game;
+  s.doAction('Le pain de plastic contre la serrure…', 2.2, () => {
+    const B = s.current.B;
+    if (!g.charges || L.phase !== 'shut') return;
+    L.charge = g.charges.plantAt(B.ox + 0.42, 1.52, B.oz + VZ - 0.05, 0, -1, () => blowVault(s, L));
+    if (L.charge) g.hud.toast('Charge posée sur la serrure. Mettez-vous à l’abri dans le hall, puis G.');
+  }, { anim: 'work', heading: 0 });
+}
+
+// The door blown off its hinge: open at once, the loud alarm, a share of
+// the notes in the first trolley singed.
+function blowVault(s, L) {
+  const g = s.game, shop = s.current;
+  L.charge = null;
+  if (L.phase === 'open' || L.phase === 'opening') return;
+  if (s.action && L.phase === 'drill') s.action = null;
+  L.blown = true;
+  L.phase = 'opening'; L.openT = 1.6;
+  drawKeypad(L.keypad, 'ERREUR', '#ff5252');
+  g.hud.timer(null);
+  silentAlarm(s, shop);
+  s.alarm(3, 'explosion');
+  g.cam.shake = Math.max(g.cam.shake || 0, 0.5);
+  const B = shop.B;
+  g.effects.sparks(new THREE.Vector3(B.ox + 0.6, 1.25, B.oz + VZ), 0xffc46b, 18, 3, 1.4);
+  g.hud.toast('La porte du coffre est arrachée. Les billets du premier chariot ont un peu roussi…');
+}
+
 function openVault(s, L) {
   const g = s.game;
   if (L.phase === 'open' || L.phase === 'opening') return;
@@ -335,7 +367,8 @@ function openVault(s, L) {
 function grab(s, L, t) {
   const g = s.game, B = s.current.B;
   if (!t || t.empty) return;
-  const amount = Math.round(rand.range(6000, 11000) / 50) * 50;
+  // (blown open: the notes nearest the door singed, a fifth lost)
+  const amount = Math.round(rand.range(6000, 11000) * (L.blown && t === L.trolleys[0] ? 0.8 : 1) / 50) * 50;
   const heading = Math.atan2(t.x - (g.player.x - B.ox), t.z - (g.player.z - B.oz));
   g.audio.noiseBurst(0.3, 600, 0.08);
   s.doAction('Les liasses dans le sac…', GRAB, () => {

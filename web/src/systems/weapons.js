@@ -33,6 +33,10 @@ export const WEAPONS = {
   sniper: { id: 'sniper', name: 'Fusil de précision « Crayon »', dmg: 120, rate: 1.15, clip: 5, spread: 0.0008, range: 240, sound: 'sniper', scope: true, price: 4800, ammoPrice: 150, ammoPack: 15, gun: 'sniper' },
   grenade: { id: 'grenade', name: 'Grenade « Marron chaud »', throw: 'grenade', rate: 0.9, clip: 1, ammoPrice: 300, ammoPack: 5, gun: 'grenade' },
   molotov: { id: 'molotov', name: 'Cocktail « Beaujolais »', throw: 'molotov', rate: 0.9, clip: 1, ammoPrice: 200, ammoPack: 5, gun: 'molotov' },
+  // A block of plastic explosive with a radio detonator (systems/charges.js):
+  // thrown, it sticks where it lands (a wall, a car, someone); E puts it
+  // under a car or on a cash machine by hand; G sets them all off.
+  c4: { id: 'c4', name: 'Pain de plastic « Quenelle »', throw: 'c4', rate: 0.7, clip: 1, ammoPrice: 450, ammoPack: 1, gun: 'c4' },
   // A can of petrol: held down, it pours a trail on the ground (systems/
   // fuel.js); the right button tosses a lit match. Its ammo is how full it
   // is, in per cent.
@@ -43,7 +47,7 @@ export const WEAPONS = {
   taser: { id: 'taser', name: 'Pistolet à impulsion « Canut »', stun: true, dmg: 0, rate: 1.0, clip: 1, spread: 0.02, range: 9, price: 300, ammoPrice: 45, ammoPack: 6, gun: 'taser' },
 };
 WEAPONS.smg.gun = 'smg';
-export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'taser', 'jerrycan'];
+export const WEAPON_ORDER = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'grenade', 'molotov', 'bat', 'knife', 'baton', 'taser', 'jerrycan', 'c4'];
 
 // Guns that take a suppressor (sold at the Arsenal, kept on the gun in
 // its ammo record: saved with it, lost with it).
@@ -448,6 +452,8 @@ export class WeaponSystem {
         // (pressed: the pin out, the fuse burning; let go: thrown)
         if (g.combat.cook) g.combat.cookGrenade(w, dt, input.firing());
         else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.cookGrenade(w, dt, true); }
+      } else if (w.throw === 'c4') {
+        if (wantFire && this.cd <= 0 && g.charges) { this.cd = w.rate; g.charges.throwOne(); }
       } else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.throwHeld(w); }
       return;
     }
@@ -518,6 +524,8 @@ export class WeaponSystem {
       const hit = this.trace(muzzle, dir, range, pl);
       const end = hit ? hit.point : muzzle.clone().addScaledVector(dir, range);
       g.effects.tracer(muzzle, end);
+      // (a bullet into a stuck charge sets it off, systems/charges.js)
+      if (g.charges && g.charges.list.length) g.charges.shotThrough(muzzle, dir, muzzle.distanceTo(end));
       this.whizPeds(muzzle, end, hit && hit.target);
       this.applyHit(hit, w.dmg, 'player', dir, PEN[w.id] || 0.5);
     }

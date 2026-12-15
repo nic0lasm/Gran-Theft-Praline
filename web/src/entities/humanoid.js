@@ -2038,6 +2038,17 @@ export function gunGeo(kind) {
       part(B.box, 0x151515, 0, -0.2, 0.045, 0.046, 0.04, 0.066),
       part(B.box, 0x2a2a2a, 0, -0.06, -0.02, 0.012, 0.04, 0.04),
     ]);
+  } else if (kind === 'c4') {
+    // A block of plastic explosive held in the palm: off-white putty wrapped
+    // in grey tape, the detonator box on top with its stub aerial.
+    GUN_GEOS[kind] = mergeParts([
+      part(B.box, 0xe4dcc4, 0, -0.06, 0.03, 0.05, 0.11, 0.075),
+      part(B.box, 0x6b6e72, 0, -0.035, 0.03, 0.054, 0.018, 0.079),
+      part(B.box, 0x6b6e72, 0, -0.09, 0.03, 0.054, 0.018, 0.079),
+      part(B.box, 0x1b1b1b, 0.03, -0.06, 0.03, 0.02, 0.05, 0.045),
+      part(B.cyl, 0x111111, 0.036, -0.005, 0.045, 0.003, 0.06, 0.003),
+      part(B.sphereLo, 0xd01a12, 0.041, -0.05, 0.012, 0.006, 0.006, 0.006),
+    ]);
   } else if (kind === 'molotov') {
     GUN_GEOS[kind] = mergeParts([
       part(B.cyl, 0x2f5a2a, 0, -0.08, 0.03, 0.035, 0.17, 0.035),

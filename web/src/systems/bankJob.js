@@ -17,12 +17,14 @@ export class BankJob {
     this.bag = null; // { cash, dyes: [{ amount, t, done }], name, out, carry, h, smokeT, smokeD }
   }
 
-  // Notes from a trolley in the bag (dye: one pack hidden in them).
-  add(amount, dye, shop) {
+  // Notes from a trolley in the bag (dye: one pack hidden in them). quiet:
+  // no bank's name for the market (a street cash machine, atmRaid.js).
+  add(amount, dye, shop, quiet = false) {
     const g = this.game, pl = g.player;
     if (!this.bag) {
       this.bag = { cash: 0, dyes: [], name: shop && shop.door ? shop.door.label : 'la banque', out: false, carry: null, h: null, smokeT: 0, smokeD: 0 };
       this.wear(pl);
+      if (g.stocks && !quiet) g.stocks.bankHit(this.bag.name);
     }
     const b = this.bag;
     b.cash += amount;

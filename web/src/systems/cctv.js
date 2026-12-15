@@ -457,6 +457,8 @@ export class Cctv {
     phone.row('Couper les caméras du quartier', this.cutCd > 0 ? `Pas tout de suite : ${Math.ceil(this.cutCd / 60)} min, sinon on me grille` : `${CUT_R} m autour de vous, ${Math.round(CUT_T / 60 * 10) / 10} min`, formatMoney(PRICE.cut), () => this.buy('cut'));
     if (!this.plan) phone.row('Le plan des caméras', 'Toutes les caméras et leur champ sur la minicarte', formatMoney(PRICE.plan), () => this.buy('plan'));
     else phone.row('Le plan des caméras', 'Déjà sur votre minicarte', '✓', () => {});
+    // (skimmers to sell, cloned cards to buy back: atmRaid.js)
+    if (g.atmRaid && g.atmRaid.told) g.atmRaid.karimRows(phone);
   }
 
   buy(what) {

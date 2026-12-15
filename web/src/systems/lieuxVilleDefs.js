@@ -886,15 +886,39 @@ function commissariat() {
       // -- Partition, cells (left), the inspectors' desk, the evidence cage (right).
       B.wallX(9, -W / 2, W / 2, wallM, [[-1, 1]]);
       sign(B, 0, 2.75, 9.37, 2.0, 0.3, Math.PI, 'ACCÈS RÉSERVÉ', '#b71c1c', '#fff');
-      // Cells: two, behind bars (z 11), a bench in each, one prisoner.
+      // Cells: two, behind bars (z 11.5), a bench in each, one prisoner. The
+      // right one is his in garde à vue (systems/custody.js): walkable inside
+      // (x -5..-2, z 12..15), its barred door at x -4.95..-4.05 swings out.
       const bars = [];
-      for (let x = -7.9; x < -2; x += 0.16) bars.push({ x, y: H / 2, z: 11.05, sx: 1, sy: H, sz: 1, c: 0x546e7a });
+      for (let x = -7.9; x < -2; x += 0.16) if (x < -4.98 || x > -4.02) bars.push({ x, y: H / 2, z: 11.5, sx: 1, sy: H, sz: 1, c: 0x546e7a });
       inst(B, new THREE.CylinderGeometry(0.018, 0.018, 1, 6), bars, { metal: 0.7, rough: 0.35 });
-      B.box(-8, 10.98, -2, 11.12, 1.05, 1.1, steel, null, false);
-      B.box(-2.1, 11, -1.9, D, 0, H, wallM, null, false);
-      B.box(-5.1, 11, -4.9, D, 0, H, wallM, null, false);
-      B.solid(-8, 11, -2, D);
-      for (const x0 of [-7.9, -4.9]) { B.box(x0, 14.8, x0 + 2.8, 15.4, 0.42, 0.48, grey, null); B.box(x0 + 1.9, 12, x0 + 2.6, 12.6, 0, 0.4, B.mat(0xeeeeee), null, false); }
+      B.box(-8, 11.43, -4.98, 11.57, 1.05, 1.1, steel, null, false);
+      B.box(-4.02, 11.43, -2, 11.57, 1.05, 1.1, steel, null, false);
+      B.box(-2.1, 11.5, -1.9, D, 0, H, wallM, null, false);
+      B.box(-5.1, 11.5, -4.9, D, 0, H, wallM, null, false);
+      B.solid(-8, 11, -2, 12); // (the bars)
+      B.solid(-8, 12, -5, D); // (the other cell, its prisoner)
+      B.solid(-2, 11, -1, D); // (the wall to the inspectors')
+      B.solid(-5, 15, -2, D); // (the bench)
+      B.solid(-3, 12, -2, 13); // (the bowl)
+      {
+        const door = new THREE.Group(), dm = B.mat(0x546e7a, { metalness: 0.7, roughness: 0.35 });
+        door.position.set(-4.95, 0, 11.5);
+        for (let k = 0; k < 6; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, H, 6), dm); b.position.set(0.06 + k * 0.16, H / 2, 0); door.add(b); }
+        for (const y of [0.08, 1.07, H - 0.12]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.05), dm); r.position.set(0.45, y, 0); door.add(r); }
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.08), B.mat(0x37474f, { metalness: 0.6 }));
+        lock.position.set(0.84, 1.07, 0);
+        door.add(lock);
+        B.group.add(door);
+        B.cellDoor = door;
+      }
+      // In garde à vue (systems/custody.js): his rights at the bars, the
+      // bench, the man in the next cell through the wall.
+      const inCell = (s) => !!(s.game.custody && s.game.custody.inCell);
+      B.act({ x: -4.35, z: 12.4, r: 0.75, cond: inCell, label: 'Appeler le brigadier : vos droits', act: (s) => s.game.custody.rights() });
+      B.act({ x: -3.5, z: 14.4, r: 0.8, cond: inCell, label: 'S’allonger sur le banc (attendre l’audition)', act: (s) => s.game.custody.lieDown() });
+      B.act({ x: -4.68, z: 13.7, r: 0.5, cond: inCell, label: 'Parler au voisin à travers le mur', act: (s) => s.game.custody.neighbour() });
+      for (const x0 of [-7.9, -4.9]) { B.box(x0, 14.8, x0 + 2.8, 15.4, 0.42, 0.48, grey, null); B.box(x0 + 2.0, 12.1, x0 + 2.6, 12.7, 0, 0.4, B.mat(0xeeeeee), null, false); }
       B.npc('customer', -6.5, 15.0, Math.PI, { sit: true, name: 'Le détenu', outfit: { beard: true, hairStyle: 'curly', jacket: 0x5d4037, top: 0x8d6e63, hat: 0x3e2723 } });
       B.act({ x: -6.5, z: 10.3, r: 0.9, label: 'Parler au prisonnier', act: (s) => {
         const g = s.game;
@@ -909,6 +933,14 @@ function commissariat() {
       B.box(-0.9, 12.6, 0.9, 13.4, 0.72, 0.76, B.mat(0x795548), null);
       B.solid(-1, 12, 1, 14);
       laptop(B, 0, 13.0, Math.PI, 0.76);
+      // (the hearing: his chair, hers)
+      // (fixed to the floor: nothing to throw)
+      const seatM = B.mat(0x263238, { roughness: 0.6 }), legM = B.mat(0x444a4e, { metalness: 0.6, roughness: 0.4 });
+      for (const [cz, bz] of [[11.72, -1], [14.38, 1]]) {
+        B.box(-0.22, cz - 0.22, 0.22, cz + 0.22, 0.42, 0.47, seatM, null, false);
+        B.box(-0.2, cz + bz * 0.2 - 0.025, 0.2, cz + bz * 0.2 + 0.025, 0.47, 0.9, seatM, null, false);
+        for (const [dx, dz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) B.box(dx - 0.018, cz + dz - 0.018, dx + 0.018, cz + dz + 0.018, 0, 0.42, legM, null, false);
+      }
       inst(B, pastryGeos().box, Array.from({ length: 6 }, (_, k) => ({ x: -0.7 + (k % 2) * 0.25, y: 0.8 + Math.floor(k / 2) * 0.035, z: 12.85, sx: 0.22, sy: 0.03, sz: 0.3, c: [0xf9a825, 0x90caf9, 0xef9a9a][k % 3] })));
       B.act({ x: 0, z: 11.9, r: 0.8, label: 'Fouiller les dossiers des inspecteurs', act: (s) => {
         const g = s.game;

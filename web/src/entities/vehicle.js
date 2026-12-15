@@ -27,6 +27,9 @@ export const VEHICLE_TYPES = {
   pompiers: { name: 'Fourgon des pompiers', len: 5.4, wid: 2.1, hgt: 2.5, maxSpeed: 38, accel: 7.5, grip: 7.5, steer: 0.48, health: 1600, cabin: [0.8, 0.0], van: true, fire: true },
   depanneuse: { name: 'Dépanneuse', len: 5.4, wid: 2.0, hgt: 2.35, maxSpeed: 34, accel: 7, grip: 7.2, steer: 0.48, health: 1500, cabin: [0.8, 0.0], van: true, tow: true },
   benne: { name: 'Benne à ordures', len: 8.2, wid: 2.5, hgt: 3.2, maxSpeed: 24, accel: 4.6, grip: 6.8, steer: 0.45, health: 4200, cabin: [0.9, 0.0], van: true, garbage: true },
+  // The police's prisoner van (« fourgon cellulaire »): a white panel van, the
+  // POLICE band, blue lights, the cells in the box (systems/custody.js).
+  cellulaire: { name: 'Fourgon cellulaire', len: 5.4, wid: 2.05, hgt: 2.55, maxSpeed: 34, accel: 7, grip: 7.2, steer: 0.48, health: 2400, cabin: [0.8, 0.0], van: true, cellulaire: true },
   fourgon: { name: 'Fourgon blindé', len: 5.6, wid: 2.2, hgt: 2.6, maxSpeed: 31, accel: 6.5, grip: 7, steer: 0.45, health: 3200, cabin: [0.85, 0.0], van: true, armored: true },
   bus: { name: 'Bus TCL', len: 12, wid: 2.55, hgt: 3.05, maxSpeed: 22, accel: 4.2, grip: 6.5, steer: 0.42, health: 5000, cabin: [1.0, 0.0], van: true, bus: true },
   scooter: { name: 'Scooter', len: 1.9, wid: 0.7, hgt: 1.2, maxSpeed: 30, accel: 9, grip: 11, steer: 0.7, health: 300, bike: true },
@@ -1028,7 +1031,8 @@ export class Vehicle {
       this.footDown = (this.footDown || 0) + (stop - (this.footDown || 0)) * Math.min(1, dt * 5);
     }
     // Lights only on cars with someone at the wheel.
-    const on = !this.dead && !!this.driver;
+    // (or parked with them left on: a car meet, systems/carMeet.js)
+    const on = !this.dead && (!!this.driver || !!this.lightsOn);
     if (this.headMat && this.alarmT > 0 && !this.dead) {
       // Alarm going off: every lamp flashes.
       const ph = Math.floor(time * 2.6) % 2;

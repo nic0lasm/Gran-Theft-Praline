@@ -76,7 +76,25 @@ const base = process.env.BASE || 'http://localhost:5173';
     };
     const flows = [];
     pl.health = 0; now(() => g.wasted()); await step(30); flows.push(where('mort → hôpital'));
-    g.police.setWanted(2); now(() => g.busted()); await step(30); flows.push(where('arrêté → commissariat'));
+    g.police.setWanted(2); now(() => g.busted()); await step(30);
+    // The garde à vue (custody.js): held inside, then out by each of its ends.
+    const K = g.custody;
+    if (K && K.C) {
+      K.C.ph = 'hearing'; K.C.adj = -200; now(() => K.conclude()); await step(30); flows.push(where('garde à vue → libéré'));
+      g.police.setWanted(3); now(() => g.busted()); await step(30);
+      K.C.ph = 'hearing'; K.C.adj = 200; now(() => K.conclude()); await step(30);
+      if (K.C && K.C.van) { await step(120); K.C.call = { who: 'Lulu', plan: 'lulu' }; now(() => K.outOfVan()); await step(30); flows.push(where('fourgon attaqué → dehors')); }
+      else fails.push({ test: 'fourgon cellulaire absent' });
+      if (K.C) { now(() => K.court()); await step(30); }
+      pl.cuffs = null;
+      g.police.setWanted(3); now(() => g.busted()); await step(30);
+      K.C.ph = 'hearing'; K.C.adj = 200; now(() => K.conclude()); await step(30);
+      if (K.C) { now(() => K.court()); await step(30); }
+      flows.push(where('déféré → sortie du tribunal'));
+      g.police.setWanted(2); now(() => g.busted()); await step(30);
+      if (K.C) { K.C.ph = 'loose'; now(() => g.interiors.leave(true)); await step(30); flows.push(where('évadé du commissariat')); }
+      pl.cuffs = null;
+    } else flows.push(where('arrêté → commissariat'));
     g.police.setWanted(0);
     let doors = 0;
     for (const s of g.interiors.shops) {

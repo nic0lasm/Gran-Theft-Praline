@@ -23,6 +23,7 @@ export class JewelJob {
     if (!this.pouch) {
       this.pouch = { value: 0, kinds: {}, name: shop && shop.door ? shop.door.label : 'la bijouterie', out: false, carry: null, h: null };
       this.wear(pl);
+      if (g.stocks) g.stocks.jewelHit(this.pouch.name);
     }
     const P = this.pouch;
     P.value += value;

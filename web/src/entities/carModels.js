@@ -154,7 +154,7 @@ function textTexture(text, bg, fg, w = 512, h = 96, font = 'bold 64px Arial, san
   t.anisotropy = 4;
   return t;
 }
-let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null, GB_BAND = null, MON = null;
+let POLICE_TEX = null, POLICE_BAND = null, TAXI_TEX = null, TCL_TEX = null, SAMU_BAND = null, FIRE_BAND = null, TOW_BAND = null, GB_BAND = null, CELL_BAND = null, MON = null;
 // The tow truck's wheel-lift: one shared set of parts.
 let TOW_ARM = null;
 function towArmGeo() {
@@ -1098,6 +1098,28 @@ export function buildCar(def, paintMat, opts = {}) {
     for (const [sx, m] of [[-1, lightA], [1, lightB]]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), m);
       b.position.set(sx * (W / 2 - 0.34), H + 0.07, zr);
+      chassis.add(b);
+    }
+  }
+
+  // The prisoner van: POLICE along the flanks over a red line, the box's
+  // windows blanked, the blue lights at the front of the roof.
+  if (def.cellulaire) {
+    if (!CELL_BAND) CELL_BAND = textTexture('POLICE  NATIONALE', '#12338a', '#ffffff', 1024, 64, 'bold 42px Arial, sans-serif');
+    const zB = C.zOf(C.S.wsL + 0.42) - 0.12, y = (H + C.S.belt) / 2;
+    const band = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y, -L / 2 + 0.1, zB, 0.3, 0.006, s, 24, true, 1))), new THREE.MeshStandardMaterial({ map: CELL_BAND, roughness: 0.4 }));
+    const red = new THREE.Mesh(mergeGeometries([1, -1].map((s) => flankLine(C, y - 0.24, -L / 2 + 0.1, zB, 0.07, 0.006, s, 24))), new THREE.MeshStandardMaterial({ color: 0xc01020, roughness: 0.45 }));
+    chassis.add(band, red);
+    parts.push(band, red);
+    lightA = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
+    lightB = new THREE.MeshStandardMaterial({ color: 0x0a2aff, emissive: 0x2050ff, emissiveIntensity: 0.2 });
+    const zr = C.zOf(C.S.wsL + 0.42) - 0.3;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.05, 0.26), CAR_MAT.dark);
+    bar.position.set(0, H + 0.03, zr);
+    chassis.add(bar);
+    for (const [sx, m] of [[-1, lightA], [1, lightB]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.24), m);
+      b.position.set(sx * (W / 2 - 0.4), H + 0.11, zr);
       chassis.add(b);
     }
   }
