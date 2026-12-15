@@ -14,11 +14,16 @@ from register import neighbours, PLAN
 from conf import wpath, SLICE as SLICE_PATH
 from poorwalls import poor_walls
 from fronts import fronts as make_fronts
+import rdc as RDCM
 
 TARGET = float(os.environ.get('TEX_TARGET', 0.025))  # texel (m); 0.016 for the sharper slopes (SHARP)
 SHARP = os.environ.get('SHARP') == '1'  # each texel from one picture (pick), not the blend
 AGREE = float(os.environ.get('AGREE', 0.5))  # share of the weight of a texel's views that agree, over ~1 m, to trust them
 SLICE = json.load(open(SLICE_PATH))
+# (RDC=1: the ground floors under the sharp fronts, rdc.py, instead of the fronts and pieces)
+RDC = os.environ.get('RDC') == '1'
+# (how far under the horizon a picture is used: the ground floors are seen downwards)
+VMAX = float(os.environ.get('VMAX', 0.78 if RDC else 0.6))
 OUT = wpath('out')
 os.makedirs(OUT, exist_ok=True)
 
@@ -259,6 +264,8 @@ def main(bid, regs_min=0.3):
         X_, _, _, Xa_ = block_points(b)
         Xall += [X_, Xa_]
     Xall = np.concatenate(Xall).astype(np.float64)
+    if RDC and os.environ.get('RDC_GROUND', '0') == '1':
+        Xall = np.concatenate([Xall, RDCM.ground_points(SLICE, neighbours(bid, 60))])
     Xall = Xall[np.argsort(Xall[:, 0])]
     # registered panoramas round the block
     regs = []
@@ -285,6 +292,9 @@ def main(bid, regs_min=0.3):
     for f in fr:
         dropped[f['drop']] = True
     pieces = [p for p in B.piece if p['side'] and p['rect'][2] - p['rect'][0] >= 8 and p['rect'][3] - p['rect'][1] >= 8]
+    if RDC:
+        fr = RDCM.rdc_fronts(PLAN[bid], SLICE, TARGET, fr)
+        pieces = []
     texels = []
     uvp = B.UV * [B.W, B.H]
     for p in pieces:
@@ -306,7 +316,7 @@ def main(bid, regs_min=0.3):
     if not texels:
         print(bid, 'no street piece'); sys.exit(3)
     # the street walls the photomesh missed: flat fronts on the game's wall line (poorwalls.py)
-    for j, q in enumerate(poor_walls(bid, PLAN[bid], SLICE, TARGET, SLICE['groundH'])):
+    for j, q in enumerate([] if RDC else poor_walls(bid, PLAN[bid], SLICE, TARGET, SLICE['groundH'])):
         texels.append(dict(p=dict(k=1000 + j, rect=None), k=1.0, pos=q['pos'], nor=q['nor'], quad=q))
     # keep the panoramas that see some of it
     allpos = np.concatenate([t['pos'][~np.isnan(t['pos'][..., 0])][::50] for t in texels])
@@ -349,13 +359,25 @@ def main(bid, regs_min=0.3):
         C0 = np.array([q[0], q[2], q[1]])
         lo, hi = np.searchsorted(Xall[:, 0], [C0[0] - 60, C0[0] + 60])
         Xw = Xall[lo:hi]
-        return full, vegetation(full), zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q)
+        veg = vegetation(full)
+        if RDC:
+            # (the ground floors: cars, vans, bicycles and people hide them too, seg.py)
+            import seg
+            sm = seg.get(r['meta']['id'])
+            if sm is None:
+                sm = seg.mask_of(full)
+                cv2.imwrite(f"{seg.SEG}/{r['meta']['id']}-v{seg.SEG_V}.png", sm)
+            veg = np.maximum(veg, cv2.GaussianBlur((sm >= 200).astype(np.float32), (0, 0), 1.5))
+            pers = cv2.GaussianBlur(((sm >= 100) & (sm < 200)).astype(np.float32), (0, 0), 1.5)
+        else:
+            pers = None
+        return full, veg, zbuf_hi(Xw[(np.abs(Xw[:, 1] - C0[1]) < 60) & (np.abs(Xw[:, 2] - C0[2]) < 60)], q), pers
     from concurrent.futures import ThreadPoolExecutor
     pool = ThreadPoolExecutor(1)
     ahead = pool.submit(load, use[0]) if use else None
     for i, r in enumerate(use):
         t0 = time.time()
-        full, veg, zb = ahead.result()
+        full, veg, zb, pers = ahead.result()
         ahead = pool.submit(load, use[i + 1]) if i + 1 < len(use) else None
         q = np.array(r['reg']['q'])
         month = int(r['meta']['t'][5:7])
@@ -395,7 +417,7 @@ def main(bid, regs_min=0.3):
             u, v, d = project(X[idx].astype(np.float64), q)
             H, W = zb.shape
             xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
-            vis = (d <= zb[yi, xi] + ZTOL + 0.02 * d) & (v < 0.6)
+            vis = (d <= zb[yi, xi] + ZTOL + 0.02 * d) & (v < VMAX)
             idx, u, v = idx[vis], u[vis], v[vis]
             if not len(idx):
                 continue
@@ -406,10 +428,16 @@ def main(bid, regs_min=0.3):
             t['wall'][t['iy'][idx], t['ix'][idx]] += w0
             t['wveg'][t['iy'][idx], t['ix'][idx]] += w0 * vv
             wgt[idx] = w0 * (1 - vv)
+            if RDC:
+                wgt[idx[vv > 0.4]] = 0  # (a car, a van, a bicycle: none of that sample)
+                # (a passer-by: the pictures without one win; a mannequin, in all of them, stays)
+                wgt[idx[np.clip(sample(pers, u, v), 0, 1) > 0.4]] *= 0.02
             good = idx[wgt[idx] > 0.05 * season]
             if len(good) and t['ax'] is not None:
                 refs.append(atlas_lin[t['ay'][good], t['ax'][good]]); smp.append(col[good])
             elif len(good) and 'front' in t:
+                if 'bm' in t['front']:
+                    good = good[t['front']['bm'][t['iy'][good], t['ix'][good]]]
                 refs.append(t['front']['base'][t['iy'][good], t['ix'][good]]); smp.append(col[good])
         if refs:
             R = np.concatenate(refs); S = np.concatenate(smp)
@@ -507,9 +535,13 @@ def main(bid, regs_min=0.3):
         print('  piece', t['p']['k'], t['img'].shape, 'cover', round(t['cover'], 2))
         out.append(t)
     # save: each piece's picture (the far atlas where no panorama sees it) and how it maps
-    meta = dict(id=bid, target=TARGET, pieces=[], quads=[], fronts=[])
+    meta = dict(id=bid, target=TARGET, pieces=[], quads=[], fronts=[], rdc=[])
     for t in out:
         img = t['img'].astype(np.float32)
+        if t.get('front', {}).get('rdc'):
+            meta['rdc'].append(RDCM.save(t, img, t['has'], bid, t['p']['k'] - 2000, OUT, TARGET))
+            print('  rdc', meta['rdc'][-1]['name'], meta['rdc'][-1]['size'], 'cover', round(meta['rdc'][-1]['cover'], 2), 'low', round(meta['rdc'][-1]['cover_low'], 2), flush=True)
+            continue
         if 'quad' in t:
             # (no photomesh under it: the mean colour of what the pictures see, where they do not)
             q = t['quad']; good = t['has']
@@ -560,7 +592,7 @@ def main(bid, regs_min=0.3):
         cv2.imwrite(f, im[:, :, ::-1])
         cv2.imwrite(f'{OUT}/{bid}-p{t["p"]["k"]}-m.png', (t['has'] * 255).astype(np.uint8))
         meta['pieces'].append(dict(k=int(t['p']['k']), rect=[int(v) for v in t['p']['rect']], scale=float(t['k']), size=[im.shape[1], im.shape[0]], cover=t['cover'], file=f))
-    json.dump(meta, open(f'{OUT}/{bid}.json', 'w'))
+    json.dump(meta, open(f'{OUT}/{bid}{"-rdc" if RDC else ""}.json', 'w'))
 
 
 if __name__ == '__main__':

@@ -36,7 +36,9 @@ def block_points(b):
             continue
         X.append(pos[ok]); A.append(g[y0:y1, x0:x1][:pos.shape[0], :pos.shape[1]][ok]); Nn.append(nor[ok])
     X, A, Nn, Xall = np.concatenate(X), np.concatenate(A), np.concatenate(Nn), np.concatenate(Xall)
-    np.savez(f, X=X, A=A, N=Nn, Xall=Xall)
+    tmp = f"{f[:-4]}.{os.getpid()}.npz"  # (written aside then renamed: the other workers never read half a file)
+    np.savez(tmp, X=X, A=A, N=Nn, Xall=Xall)
+    os.replace(tmp, f)
     return X, A, Nn, Xall
 
 
