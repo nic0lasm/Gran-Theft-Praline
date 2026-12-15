@@ -24,6 +24,7 @@ import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker } from './chunker.js';
 import { uploadNow } from './release.js';
+import { batchCells } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
@@ -310,6 +311,7 @@ export class Graphics {
     installShadowCull(renderer);
     this.shadowCull = shadowCull;
     this.shadowCache = shadowCache;
+    this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
     this.occlusionProbe = occlusionProbe;
     this.lodPending = lodPending;

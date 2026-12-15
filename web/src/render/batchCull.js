@@ -11,6 +11,15 @@
 // changes; the test, the sort and the lists handed to the draw are three's
 // own (same code, same order), so the same instances are drawn in the same
 // order.
+//
+// The instances are also filed in squares of the ground (CELL metres) with
+// the box of their spheres: a square wholly out of the view, or wholly
+// behind the blocks, puts aside every instance in it at once, and one
+// wholly in view spares them the test against the view's sides. A batch of
+// two thousand parked-car parts spread over the city then tests some two
+// hundred squares, and only the instances of the few in view. The ones kept
+// are taken in their own order (by number), as before: same list, same
+// order.
 
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
@@ -23,6 +32,7 @@ const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _te
 const _range = { start: 0, count: 0 };
 const _identity = new THREE.Matrix4();
 const SMALL = 64; // instances
+const CELL = 64; // metres (squares of the ground for the instances)
 const RANGES_MAX = 96; // matrices sent one by one, beyond: the whole texture
 
 // The visible instances of a draw, in typed arrays (sorting objects with
@@ -56,6 +66,9 @@ function sortByZ(n, far) {
   return a;
 }
 
+// (batchCells.on = false: every instance tested, as before; comparisons)
+export const batchCells = { on: true };
+
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
   // (tops: the sphere's top in the world, the relief under it added, for
@@ -68,10 +81,19 @@ export function fastCulling(mesh) {
     s.set(spheres); v.set(valid); t.set(tops);
     spheres = s; valid = v; tops = t; n = count;
   };
-  const forget = (id) => { if (id < n) valid[id] = 0; };
+  // The squares: cell of each instance (-1: none), its place in the
+  // square's list; instances moved since (dirty) are filed again before the
+  // next test.
+  let cellOf = new Int32Array(0), slotOf = new Int32Array(0), dirtyMark = new Uint8Array(0);
+  const cells = new Map(), cellList = [];
+  let dirty = [], rebuild = true, fileOn = false;
+  const forget = (id) => {
+    if (id < n) valid[id] = 0;
+    if (fileOn && !rebuild && id < dirtyMark.length && !dirtyMark[id]) { dirtyMark[id] = 1; dirty.push(id); } else if (fileOn && id >= dirtyMark.length) rebuild = true;
+  };
   const forgetGeometry = (gid) => {
     const info = mesh._instanceInfo;
-    for (let i = 0; i < info.length && i < n; i++) if (info[i].geometryIndex === gid) valid[i] = 0;
+    for (let i = 0; i < info.length && i < n; i++) if (info[i].geometryIndex === gid) forget(i);
   };
   // Only the matrices that changed go up to the GPU (three sends the whole
   // texture at each change: 2 MB a frame for a dozen moving cars in batches
@@ -91,10 +113,10 @@ export function fastCulling(mesh) {
   // (each geometry written in, addGeometry included, is followed by its
   // simplified versions, batchLod.js)
   mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); const r = proto.setGeometryAt.call(this, gid, geo); writeLods(this, gid, geo); return r; };
-  mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); valid[id] = 0; range(id); return id; };
+  mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); forget(id); range(id); return id; };
   mesh.deleteInstance = function (id) { forget(id); return proto.deleteInstance.call(this, id); };
-  mesh.setInstanceCount = function (c) { valid.fill(0); return proto.setInstanceCount.call(this, c); };
-  mesh.setGeometrySize = function (v, i) { valid.fill(0); return proto.setGeometrySize.call(this, v, i); };
+  mesh.setInstanceCount = function (c) { valid.fill(0); rebuild = true; return proto.setInstanceCount.call(this, c); };
+  mesh.setGeometrySize = function (v, i) { valid.fill(0); rebuild = true; return proto.setGeometrySize.call(this, v, i); };
 
   // The instance's bounding sphere in the batch's frame, as three works it out.
   const sphereOf = (i, geometryId) => {
@@ -117,6 +139,102 @@ export function fastCulling(mesh) {
       if (nm.x * x + nm.y * y + nm.z * z + p.constant < neg) return false;
     }
     return true;
+  };
+
+  // A square's bounds (b: x0, y0, z0, x1, y1, z1, top) only grow while
+  // instances come in; once some left, they are worked out again from
+  // those still there before the next test.
+  const unfile = (i) => {
+    const k = cellOf[i];
+    if (k === -1) return;
+    const c = cellList[k], ids = c.ids, at = slotOf[i], last = ids.pop();
+    if (last !== i) { ids[at] = last; slotOf[last] = at; }
+    cellOf[i] = -1;
+    c.stale = true;
+  };
+  const grow = (c, i) => {
+    const o = i * 4, x = spheres[o], y = spheres[o + 1], z = spheres[o + 2], r = spheres[o + 3], b = c.b;
+    if (x - r < b[0]) b[0] = x - r;
+    if (y - r < b[1]) b[1] = y - r;
+    if (z - r < b[2]) b[2] = z - r;
+    if (x + r > b[3]) b[3] = x + r;
+    if (y + r > b[4]) b[4] = y + r;
+    if (z + r > b[5]) b[5] = z + r;
+    if (tops[i] > b[6]) b[6] = tops[i];
+  };
+  const file = (i) => {
+    const info = mesh._instanceInfo[i];
+    if (!info || !info.active) return;
+    const o = sphereOf(i, info.geometryIndex);
+    const key = Math.floor(spheres[o] / CELL) * 65536 + Math.floor(spheres[o + 2] / CELL);
+    let c = cells.get(key);
+    if (c === undefined) {
+      c = { ids: [], b: new Float64Array(7), stale: false, k: cellList.length };
+      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity]);
+      cells.set(key, c); cellList.push(c);
+    }
+    cellOf[i] = c.k; slotOf[i] = c.ids.length; c.ids.push(i);
+    grow(c, i);
+  };
+  const refile = () => {
+    const len = mesh._instanceInfo.length;
+    if (rebuild || cellOf.length < len) {
+      rebuild = false; fileOn = true;
+      const cap2 = Math.max(len, 64);
+      if (cellOf.length < cap2) { cellOf = new Int32Array(cap2 * 2); slotOf = new Int32Array(cap2 * 2); dirtyMark = new Uint8Array(cap2 * 2); }
+      cellOf.fill(-1); dirtyMark.fill(0); dirty = [];
+      cells.clear(); cellList.length = 0;
+      for (let i = 0; i < len; i++) file(i);
+      return;
+    }
+    if (dirty.length) {
+      for (let k = 0; k < dirty.length; k++) { const i = dirty[k]; dirtyMark[i] = 0; unfile(i); if (i < len) file(i); }
+      dirty.length = 0;
+    }
+    for (let k = 0; k < cellList.length; k++) {
+      const c = cellList[k];
+      if (!c.stale) continue;
+      c.stale = false;
+      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity]);
+      for (let j = 0; j < c.ids.length; j++) grow(c, c.ids[j]);
+    }
+  };
+  // A square against the view's sides: 0 out, 1 across, 2 wholly in.
+  const EPS = 1e-3;
+  const boxSide = (b) => {
+    const planes = _frustum.planes;
+    let all = 2;
+    for (let k = 0; k < 6; k++) {
+      const p = planes[k], nm = p.normal;
+      const px = nm.x > 0 ? b[3] + EPS : b[0] - EPS, py = nm.y > 0 ? b[4] + EPS : b[1] - EPS, pz = nm.z > 0 ? b[5] + EPS : b[2] - EPS;
+      if (nm.x * px + nm.y * py + nm.z * pz + p.constant < 0) return 0;
+      const qx = nm.x > 0 ? b[0] - EPS : b[3] + EPS, qy = nm.y > 0 ? b[1] - EPS : b[4] + EPS, qz = nm.z > 0 ? b[2] - EPS : b[5] + EPS;
+      if (nm.x * qx + nm.y * qy + nm.z * qz + p.constant < 0) all = 1;
+    }
+    return all;
+  };
+  // The instances worth testing, by number, in `cand` (count returned);
+  // inView[i] set for those of squares wholly in view.
+  let cand = new Int32Array(0), inView = new Uint8Array(0);
+  const gather = (occ) => {
+    refile();
+    const len = mesh._instanceInfo.length;
+    if (cand.length < len) { cand = new Int32Array(len * 2); inView = new Uint8Array(len * 2); }
+    let m = 0;
+    for (let k = 0; k < cellList.length; k++) {
+      const c = cellList[k], ids = c.ids, nI = ids.length;
+      if (nI === 0) continue;
+      const b = c.b, side = boxSide(b);
+      if (side === 0) continue;
+      if (occ) {
+        Q[0] = b[0] - EPS; Q[1] = b[2] - EPS; Q[2] = b[3] + EPS; Q[3] = b[5] + EPS; Q[4] = b[6] + EPS;
+        if (occludedQ()) continue;
+      }
+      const w = side === 2 ? 1 : 0;
+      for (let j = 0; j < nI; j++) { const i = ids[j]; cand[m++] = i; inView[i] = w; }
+    }
+    cand.subarray(0, m).sort();
+    return m;
   };
 
   let sent = new Uint32Array(0), sentN = -1, sentTex = null, changed = true;
@@ -157,12 +275,15 @@ export function fastCulling(mesh) {
       _forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_matrix);
       let used = 0;
       room(instanceInfo.length);
-      for (let i = 0, l = instanceInfo.length; i < l; i++) {
+      const useCells = perObjectFrustumCulled && batchCells.on;
+      const l = useCells ? gather(occ) : instanceInfo.length;
+      for (let q = 0; q < l; q++) {
+        const i = useCells ? cand[q] : q;
         const info = instanceInfo[i];
         if (!info.visible || !info.active) continue;
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
-        if (perObjectFrustumCulled && !inside(o)) continue;
+        if (perObjectFrustumCulled && !(useCells && inView[i] === 1) && !inside(o)) continue;
         if (test && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
@@ -180,12 +301,15 @@ export function fastCulling(mesh) {
         multiDrawCount++;
       }
     } else {
-      for (let i = 0, l = instanceInfo.length; i < l; i++) {
+      const useCells = perObjectFrustumCulled && batchCells.on;
+      const l = useCells ? gather(occ) : instanceInfo.length;
+      for (let q = 0; q < l; q++) {
+        const i = useCells ? cand[q] : q;
         const info = instanceInfo[i];
         if (!info.visible || !info.active) continue;
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
-        if (perObjectFrustumCulled && !inside(o)) continue;
+        if (perObjectFrustumCulled && !(useCells && inView[i] === 1) && !inside(o)) continue;
         if (test && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
