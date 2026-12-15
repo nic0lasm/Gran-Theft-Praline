@@ -178,6 +178,7 @@ export class PoliceSystem {
     this.arrest = 0;
     for (const v of this.units) if (v.ai) { v.ai.mode = 'cruise'; v.siren = false; v.leaving = true; }
     for (const c of this.cops) c.leaving = true;
+    this.dropPending();
   }
 
   // A policeman on foot who sees a man in a balaclava near him tells him
@@ -257,7 +258,10 @@ export class PoliceSystem {
     else { this.lastSeen = { x, z }; }
   }
 
-  spawnUnit() {
+  // staged: the car this frame, one officer a frame after it (spawnStep),
+  // on the road once its crew is aboard: a car and up to four people built
+  // at once made a hitch of some 10 ms at each unit sent.
+  spawnUnit(staged = false) {
     const g = this.game, pl = g.player;
     const grid = g.grid;
     for (let tries = 0; tries < 25; tries++) {
@@ -279,21 +283,46 @@ export class PoliceSystem {
       v.ai = new Driver(v, { mode: 'follow', cruise: 18 + this.wanted * 4 });
       v.ai.target = this.lastSeen || { x: pl.x, z: pl.z };
       v.crew = [];
-      for (let k = 0; k < (swat ? 4 : moto ? 1 : 2); k++) {
-        const c = new Ped(g, x, z, { cop: true, outfit: swat ? SWAT_OUTFIT : undefined });
-        if (swat) { c.swat = true; c.health = 220; c.gunSound = 'rifle'; c.h.setGun('long'); }
-        c.inVehicle = v;
-        c.unit = v;
-        g.peds.list.push(c);
-        v.crew.push(c);
-      }
-      if (swat && !this.swatSaid) { this.swatSaid = true; g.hud.toast('Radio police : « Envoyez le groupe d’intervention ! »'); }
-      v.driver = v.crew[0];
-      g.addVehicle(v);
-      this.units.push(v);
-      return v;
+      const p = { v, n: swat ? 4 : moto ? 1 : 2, x, z, swat };
+      if (staged) { this.pending = p; return null; }
+      while (v.crew.length < p.n) this.boardOfficer(p);
+      return this.sendUnit(p);
     }
     return null;
+  }
+
+  boardOfficer(p) {
+    const g = this.game, v = p.v;
+    const c = new Ped(g, p.x, p.z, { cop: true, outfit: p.swat ? SWAT_OUTFIT : undefined });
+    if (p.swat) { c.swat = true; c.health = 220; c.gunSound = 'rifle'; c.h.setGun('long'); }
+    c.inVehicle = v;
+    c.unit = v;
+    c.h.root.visible = false; // (until the car sets off: then the seat shows him)
+    v.crew.push(c);
+  }
+
+  sendUnit(p) {
+    const g = this.game, v = p.v;
+    for (const c of v.crew) g.peds.list.push(c);
+    if (p.swat && !this.swatSaid) { this.swatSaid = true; g.hud.toast('Radio police : « Envoyez le groupe d’intervention ! »'); }
+    v.driver = v.crew[0];
+    g.addVehicle(v);
+    this.units.push(v);
+    return v;
+  }
+
+  // (the staged unit: one more officer, or off it goes)
+  spawnStep() {
+    const p = this.pending;
+    if (p.v.crew.length < p.n) { this.boardOfficer(p); return; }
+    this.pending = null;
+    this.sendUnit(p);
+  }
+
+  dropPending() {
+    if (!this.pending) return;
+    for (const c of this.pending.v.crew) c.remove();
+    this.pending = null;
   }
 
   dismount(v) {
@@ -777,7 +806,8 @@ export class PoliceSystem {
     const want = UNITS[this.wanted];
     const active = this.units.filter((v) => !v.dead && !v.plunge && !v.leaving && (v.driver || v.dismounted) && !(v.block && v.dismounted)).length;
     this.spawnCd -= dt;
-    if (active < want && this.spawnCd <= 0) { this.spawnCd = 3.5; this.spawnUnit(); }
+    if (this.pending) this.spawnStep();
+    else if (active < want && this.spawnCd <= 0) { this.spawnCd = 3.5; this.spawnUnit(true); }
     for (let i = this.units.length - 1; i >= 0; i--) {
       const v = this.units[i];
       const d = dist(v.x, v.z, pl.x, pl.z);

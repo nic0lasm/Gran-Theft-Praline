@@ -18,6 +18,7 @@ import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
+import { reliefAt } from '../world/relief.js';
 import { Batcher } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
@@ -541,7 +542,11 @@ export class Graphics {
     this.probeT -= dt;
     if (this.probeFace < 0) {
       const cp = _cp.setFromMatrixPosition(this.camera.matrixWorld);
-      if (this.probeEnv && this.probeT > 0 && Math.hypot(cp.x - this.probePos.x, cp.z - this.probePos.z) < 18) return;
+      // (seen from high up, a helicopter, a parachute: the street the probe
+      // sees lies far below and changes little, so it is taken again
+      // further on, not every 18 m at 80 m/s, a refresh every frame)
+      const reach = 18 + 2 * Math.max(0, cp.y - reliefAt(cp.x, cp.z) - 15);
+      if (this.probeEnv && this.probeT > 0 && Math.hypot(cp.x - this.probePos.x, cp.z - this.probePos.z) < reach) return;
       if (pc.coordinateSystem !== r.coordinateSystem) { pc.coordinateSystem = r.coordinateSystem; pc.updateCoordinateSystem(); }
       pc.position.set(cp.x, Math.min(Math.max(cp.y, 1.6), 8), cp.z);
       pc.updateMatrixWorld(true);

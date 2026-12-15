@@ -10,6 +10,7 @@ import { rand, wrapAngle, dist, clamp, dampAngle } from '../util.js';
 import { rageBrain } from './roadRage.js';
 import { WEAPONS } from './weapons.js';
 import { WEATHER } from './weather.js';
+import { reliefAt } from '../world/relief.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 import { arand } from '../audio/arand.js';
 import { canGoDown, goDown, settle as settleDowned, update as updateDowned } from './downed.js';
@@ -1810,6 +1811,7 @@ export class PedSystem {
     this.hidden = []; // people who ran indoors from danger (unhide)
     this.target = null; // a number overrides the crowd size of the quality level
     this.spawnCd = 0;
+    this.groundSpeed = 0; // (m/s, the player's, see update)
   }
 
   // Friends and couples walking together (one or two with the leader).
@@ -2565,6 +2567,9 @@ export class PedSystem {
     const festive = fete && fete.open && ((c && dist(px, pz, c.x, c.z) < 280) || (per && per.active && per.inside(px, pz)));
     const target = Math.round(base * (festive ? 1.25 : 1 - night * 0.55) * (1 - 0.3 * WEATHER.rain));
     this.spawnCd -= dt;
+    // (how fast the ground under him goes by, smoothed over a second)
+    if (this.gsX !== undefined && dt > 0) this.groundSpeed += (Math.min(200, dist(px, pz, this.gsX, this.gsZ) / dt) - this.groundSpeed) * Math.min(1, dt);
+    this.gsX = px; this.gsZ = pz;
     let alive = 0;
     for (const p of this.list) if (!p.cop && !p.dead && !p.inVehicle) alive++;
     this.alive = alive; this.lastTarget = target; // (the checkpoints' visitors keep within it)
@@ -2572,13 +2577,18 @@ export class PedSystem {
       // A body takes a couple of ms to build: an empty street fills over a
       // few frames (the round goes on next frame when the time is up).
       const t0 = performance.now();
-      this.spawnCd = 0.1;
+      // (seen from high up, a helicopter, a parachute: the ground round him
+      // goes by at up to 80 m/s and the crowd was rebuilt as fast, a body or
+      // a group of friends nearly every frame, for people a few pixels tall:
+      // there it fills at a walk, one at a time)
+      const cp = g.camera.position, high = this.groundSpeed > 15 && cp.y - reliefAt(cp.x, cp.z) > 40;
+      this.spawnCd = high ? 0.35 : 0.1;
       // The crowd lives where it can be seen: from just round the corner
       // (never in plain sight under 80 m) out to 95 m. A street seen for the
       // first time (the start, a long drive, out of a door) fills at once.
       // Now and then someone comes out of a building's door near by.
       const doors = this.doorsNear(px, pz);
-      if (doors.length && rand() < 0.3) {
+      if (doors.length && !high && rand() < 0.3) {
         const d = doors[Math.floor(rand() * doors.length)];
         const r = dist(d.x, d.z, px, pz);
         if (r > 10 && !this.list.some((q) => !q.dead && dist(q.x, q.z, d.x, d.z) < 1.2)) {
@@ -2587,12 +2597,12 @@ export class PedSystem {
           p.state = 'wander'; p.timer = rand.range(2, 5); p.doorCd = 20; p.fromDoor = true;
         }
       }
-      for (let k = alive < target * 0.6 ? 3 : 1; k > 0; k--) {
+      for (let k = alive < target * 0.6 && !high ? 3 : 1; k > 0; k--) {
         if (performance.now() - t0 > SPAWN_MS) { this.spawnCd = 0; break; }
         const s = this.findSpawn(px, pz, 20, 95);
         if (!s) continue;
         const p = this.spawnCiv(s.x, s.z);
-        if (!p.jogger && rand() < (night > 0.5 ? 0.4 : 0.3)) this.spawnGroup(p);
+        if (!high && !p.jogger && rand() < (night > 0.5 ? 0.4 : 0.3)) this.spawnGroup(p);
       }
     }
     // Past 100 m a passer-by leaves as soon as nobody can see it go (out of

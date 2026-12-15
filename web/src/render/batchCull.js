@@ -23,6 +23,7 @@ const _cameraPosition = new THREE.Vector3(), _forward = new THREE.Vector3(), _te
 const _range = { start: 0, count: 0 };
 const _identity = new THREE.Matrix4();
 const SMALL = 64; // instances
+const RANGES_MAX = 96; // matrices sent one by one, beyond: the whole texture
 
 // The visible instances of a draw, in typed arrays (sorting objects with
 // Array.sort made garbage on every draw: half a megabyte a frame, and the
@@ -72,12 +73,25 @@ export function fastCulling(mesh) {
     const info = mesh._instanceInfo;
     for (let i = 0; i < info.length && i < n; i++) if (info[i].geometryIndex === gid) valid[i] = 0;
   };
-  mesh.setMatrixAt = function (id, m) { forget(id); return proto.setMatrixAt.call(this, id, m); };
+  // Only the matrices that changed go up to the GPU (three sends the whole
+  // texture at each change: 2 MB a frame for a dozen moving cars in batches
+  // of a thousand parked ones). Ranges are kept only once the texture went
+  // up whole, and dropped for a whole send when too many moved.
+  let mTex = null, mWhole = true, mN = 0;
+  const wentUp = () => { mWhole = false; mN = 0; };
+  const range = (id) => {
+    const t = mesh._matricesTexture;
+    if (t !== mTex) { mTex = t; mWhole = true; mN = 0; t.onUpdate = wentUp; }
+    if (mWhole) return;
+    if (++mN > RANGES_MAX || mN * 4 > mesh._instanceInfo.length) { t.clearUpdateRanges(); mWhole = true; return; }
+    t.addUpdateRange(id * 16, 16);
+  };
+  mesh.setMatrixAt = function (id, m) { forget(id); proto.setMatrixAt.call(this, id, m); range(id); return this; };
   mesh.setGeometryIdAt = function (id, gid) { forget(id); return proto.setGeometryIdAt.call(this, id, gid); };
   // (each geometry written in, addGeometry included, is followed by its
   // simplified versions, batchLod.js)
   mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); const r = proto.setGeometryAt.call(this, gid, geo); writeLods(this, gid, geo); return r; };
-  mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); valid[id] = 0; return id; };
+  mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); valid[id] = 0; range(id); return id; };
   mesh.deleteInstance = function (id) { forget(id); return proto.deleteInstance.call(this, id); };
   mesh.setInstanceCount = function (c) { valid.fill(0); return proto.setInstanceCount.call(this, c); };
   mesh.setGeometrySize = function (v, i) { valid.fill(0); return proto.setGeometrySize.call(this, v, i); };
