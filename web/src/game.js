@@ -753,6 +753,12 @@ export class Game {
       this.events.emit('vehicleShot', mine);
       this.cam.shake = Math.min(0.5, k * 0.03);
     }
+    // The player's own two-wheeler struck hard by (or into) a car: he goes
+    // over the bars too, with the speed he had.
+    const pb = pl.vehicle;
+    if (pb && (pb === a || pb === b) && pb.def.bike && !pb.isBoat && pb.driver === 'player' && k > (pb.def.skate ? 3 : 6.5)) {
+      pl.throwOff(pb, pb.preVx ?? pb.vx, pb.preVz ?? pb.vz, k);
+    }
   }
 
   updateVehicles(dt) {

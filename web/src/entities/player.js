@@ -1581,7 +1581,10 @@ export class Player {
     const impact = v.physics(dt, controls, g.grid);
     // A scooter that hits something hard: the rider goes over the bars
     // (off a skateboard, much less does it).
-    if (v.def.bike && impact > (v.def.skate ? 3 : 6.5) && !v.isBoat) { this.throwOff(v, pvx, pvz, Math.max(impact, v.def.skate ? 7 : 0)); return; }
+    if (v.def.bike && impact > (v.def.skate ? 3 : 6.5) && !v.isBoat) { if (!v.def.skate) v.damage((impact - 6) * 14); this.throwOff(v, pvx, pvz, Math.max(impact, v.def.skate ? 7 : 0)); return; }
+    // The rear wheel locked while leaned over: the bike lowsides, slides
+    // away on its flank and the rider skids down the road beside it.
+    if (v.lowside) { this.lowside(v); return; }
     // A skateboard rolled straight into a kerb: the wheels stop dead, the
     // rider does not (an ollie, Space, hops it).
     if (v.def.skate) {
@@ -1597,6 +1600,12 @@ export class Player {
       }
       this.skPrev = v.ollieT > 0 ? -1 : ft;
     }
+    // (the car takes the blow whether or not its driver stays in)
+    if (impact > 4) {
+      v.damage((impact - 4) * 30);
+      g.audio.crash(impact);
+      g.cam.shake = Math.min(0.6, impact * 0.03);
+    }
     // A head-on crash at speed, no seat belt: out through the windscreen.
     if (!v.def.bike && !v.isBoat && impact > 17 && Math.random() < 0.6) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
@@ -1604,12 +1613,7 @@ export class Player {
       const dv = v.dyn && v.joltDv ? v.joltDv : { x: v.vx - pvx, z: v.vz - pvz };
       if (-(dv.x * fx + dv.z * fz) > impact * 0.6) { this.throughWindscreen(v, v.vx - dv.x, v.vz - dv.z, impact); return; }
     }
-    if (impact > 4) {
-      v.damage((impact - 4) * 30);
-      g.audio.crash(impact);
-      g.cam.shake = Math.min(0.6, impact * 0.03);
-      if (impact > 14) this.hurt((impact - 14) * 1.5);
-    }
+    if (impact > 14) this.hurt((impact - 14) * 1.5);
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
     if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
@@ -1780,7 +1784,19 @@ export class Player {
     return false;
   }
 
-  throwOff(v, vx, vz, k) {
+  lowside(v) {
+    const side = v.lowside, vx = v.vx, vz = v.vz, sp = Math.hypot(vx, vz);
+    v.lowside = 0;
+    // (the rider low and sliding, not launched)
+    this.throwOff(v, vx * 0.95, vz * 0.95, Math.min(8, 4 + sp * 0.15), 0.25);
+    // The bike keeps most of its speed and falls towards its lean.
+    v.vx = vx * 0.85; v.vz = vz * 0.85;
+    v.knock = -side;
+    v.bikeLean = 0;
+    this.game.hud.toast('Roue arrière bloquée en virage : la moto se couche.');
+  }
+
+  throwOff(v, vx, vz, k, upK = 1) {
     const g = this.game;
     const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
     this.exitVehicle(true);
@@ -1790,7 +1806,7 @@ export class Player {
     this.heading = v.heading;
     this.h.root.position.set(this.x, (this.y || 0) + 0.35, this.z);
     this.h.root.updateMatrixWorld(true);
-    const up = 1.6 + Math.min(3.5, k * 0.2);
+    const up = (1.6 + Math.min(3.5, k * 0.2)) * upK;
     this.knockDown({ x: vx * 0.8, y: up, z: vz * 0.8 }, 3 + Math.min(6, k * 0.3));
     this.hurt(Math.min(45, (k - 5) * 3.5));
     g.audio.crash(k);
