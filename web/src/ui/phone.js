@@ -1,6 +1,7 @@
 // The phone (T): contacts to call (Lulu, taxi, mechanic, lawyer, pizza…),
 // text messages, GPS to any shop, a camera with selfies and a
-// gallery, delivery jobs, the bank, music in the earphones and the weather.
+// gallery, delivery jobs, the bank, the stock exchange, music in the
+// earphones and the weather.
 // While it is in hand the game waits; the camera lets you walk around.
 // Keyboard: arrows to choose, Enter or E to open, Backspace or Escape to go
 // back, T to put it away. The mouse works too.
@@ -22,6 +23,7 @@ const APPS = [
   { id: 'gallery', name: 'Galerie', icon: '▦', color: 'c-purple' },
   { id: 'jobs', name: 'Livreur', icon: '🍕', color: 'c-orange' },
   { id: 'bank', name: 'Banque', icon: '€', color: 'c-teal' },
+  { id: 'bourse', name: 'Bourse', icon: '📈', color: 'c-dark' },
   { id: 'music', name: 'Musique', icon: '♫', color: 'c-pink' },
   { id: 'weather', name: 'Météo', icon: '☀', color: 'c-sky' },
   { id: 'feed', name: 'Pralinegram', icon: '♥', color: 'c-red' },
@@ -38,6 +40,7 @@ const CONTACTS = [
   { id: 'avocat', name: 'Maître Berthier', sub: 'Avocat pénaliste', initial: 'A', color: 'c-dark' },
   { id: 'pizza', name: 'Pizza Gone', sub: 'Livrée en 30 secondes', initial: 'P', color: 'c-red' },
   { id: 'raymond', name: 'Raymond Brachet', sub: 'Votre atelier de dragées', initial: 'R', color: 'c-pink', fab: true },
+  { id: 'edouard', name: 'Édouard', sub: 'Gestion de fortune, tuyaux de Bourse', initial: 'É', color: 'c-dark', bourse: true },
   { id: 'karim', name: 'Karim (CSU)', sub: 'Opérateur de vidéoprotection, arrangeant', initial: 'K', color: 'c-teal', csu: true },
   { id: 'leo', name: 'Léo (coloc)', sub: 'Studio sous les toits', initial: 'L', color: 'c-teal' },
   { id: 'madame', name: 'Madame de Bellecour', sub: 'Appartement haussmannien', initial: 'M', color: 'c-purple' },
@@ -101,6 +104,7 @@ export class Phone {
     this.hintAt = -1e9;
     this.snap = false;
     this.zoom = 55;
+    this.el2 = el;
     this.build();
     game.events.on('missionComplete', (def) => {
       const next = MISSIONS[game.missions.index];
@@ -291,7 +295,7 @@ export class Phone {
 
   // Contacts and calls.
   scr_contacts() {
-    const list = CONTACTS.filter((c) => (!c.fab || (this.game.fabrique && this.game.fabrique.owned)) && (!c.csu || (this.game.cctv && this.game.cctv.told)));
+    const list = CONTACTS.filter((c) => (!c.fab || (this.game.fabrique && this.game.fabrique.owned)) && (!c.csu || (this.game.cctv && this.game.cctv.told)) && (!c.bourse || (this.game.stocks && this.game.stocks.told)));
     this.title('Contacts', `${list.length} favoris`);
     for (const c of list) {
       const b = this.row(c.name, c.sub, '☎', () => this.call(c));
@@ -355,6 +359,10 @@ export class Phone {
       }
       case 'karim': {
         if (g.cctv) g.cctv.phoneCall(this, say);
+        break;
+      }
+      case 'edouard': {
+        if (g.stocks) g.stocks.phoneCall(this, say);
         break;
       }
       case 'raymond': {
@@ -669,7 +677,7 @@ export class Phone {
   scr_sms(m) {
     this.title(m.from, m.at);
     this.para(m.body, 'ph-bubble');
-    if (m.action) this.row(m.action.label, '', '➤', () => { m.action.act(); this.close(); });
+    if (m.action) this.row(m.action.label, '', '➤', () => { m.action.act(); if (!m.action.keep) this.close(); });
     this.row('Retour', '', '', () => this.back(), 'hang');
   }
 
@@ -775,6 +783,10 @@ export class Phone {
     this.para(`Pralines : ${g.save.pralines.length} / ${PRALINE_COUNT} · Missions : ${Math.min(g.missions.index, MISSIONS.length)} / ${MISSIONS.length}`, 'ph-stats');
     this.para(`Voitures volées : ${s.cars || 0} · Forme : ${Math.round(s.fitness || 0)} % · Livraisons : ${this.deliveries}`, 'ph-stats');
   }
+
+  // The stock exchange (systems/stocks.js draws it).
+  scr_bourse() { if (this.game.stocks) this.game.stocks.screen(this); }
+  scr_stock(id) { if (this.game.stocks) this.game.stocks.stockScreen(this, id); }
 
   // Music in the earphones (the car radio when driving).
   scr_music() {

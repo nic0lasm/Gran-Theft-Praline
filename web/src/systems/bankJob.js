@@ -23,6 +23,7 @@ export class BankJob {
     if (!this.bag) {
       this.bag = { cash: 0, dyes: [], name: shop && shop.door ? shop.door.label : 'la banque', out: false, carry: null, h: null, smokeT: 0, smokeD: 0 };
       this.wear(pl);
+      if (g.stocks) g.stocks.bankHit(this.bag.name);
     }
     const b = this.bag;
     b.cash += amount;

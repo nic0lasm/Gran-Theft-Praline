@@ -54,6 +54,7 @@ import { CarExport } from './systems/carExport.js';
 import { Cctv } from './systems/cctv.js';
 import { FireHose } from './systems/fireHose.js';
 import { Stunts } from './systems/stunts.js';
+import { Stocks } from './systems/stocks.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
 import { JewelJob } from './systems/jewelJob.js';
@@ -269,6 +270,7 @@ export class Game {
     this.cctv = new Cctv(this); // the city's video surveillance centre: real cameras, faces and plates on file
     this.hose = new FireHose(this); // a fire engine's roof monitor, its tank and hydrants, the CTA's calls
     this.stunts = new Stunts(this); // stunt jumps off the ramps of Lyon, slow motion, stunt bonuses
+    this.stocks = new Stocks(this); // the Paris market on the phone, moved by his jobs, Édouard's tips
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -409,6 +411,7 @@ export class Game {
       this.cctv.load(data.cctv);
       this.hose.load(data.hose);
       this.stunts.load(data.stunts);
+      this.stocks.load(data.stocks);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -433,6 +436,7 @@ export class Game {
       this.cctv.load(null);
       this.hose.load(null);
       this.stunts.load(null);
+      this.stocks.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -457,7 +461,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), carExport: this.carExport.store(), cctv: this.cctv.store(), hose: this.hose.store(), stunts: this.stunts.store(), savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), carExport: this.carExport.store(), cctv: this.cctv.store(), hose: this.hose.store(), stunts: this.stunts.store(), stocks: this.stocks.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -877,6 +881,7 @@ export class Game {
     this.peds.spectate(v.x, v.z, 55, 4, 25);
     if (v.lastHitBy === 'player' || v.playerOwned) this.police.crime(v.police ? 3 : 2, v.x, v.z, 'explosion');
     this.events.emit('vehicleExploded', v);
+    if (!v.isBoat) this.stocks.carBlown();
   }
 
   // ---- Main loop ---------------------------------------------------------
@@ -1033,6 +1038,7 @@ export class Game {
     this.fireBrigade.update(dt);
     this.hose.update(dt);
     this.stunts.update(dt);
+    this.stocks.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;

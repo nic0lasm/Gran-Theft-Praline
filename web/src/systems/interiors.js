@@ -2013,6 +2013,7 @@ export class InteriorSystem {
         g.police.setWanted(Math.max(g.police.wanted, 2), this.current.door.x, this.current.door.z);
         g.stats.robberies = (g.stats.robberies || 0) + 1;
         if (g.racket) g.racket.robbed(this.current);
+        if (g.stocks) g.stocks.shopHit(this.current);
         g.hud.toast(`Caisse vidée : ${formatMoney(amount)} sur le comptoir. L’alarme silencieuse est partie !`);
         g.audio.cash();
       }
