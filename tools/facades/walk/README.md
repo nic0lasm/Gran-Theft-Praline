@@ -215,3 +215,21 @@ CAMERA_MODE=PER_IMAGE SIGMA_grandlyon=2 MAXSZ=3200 NFEAT=8192 python3 sfm.py rg 
 OVERLAP=6 NEIGH=20 MAXD=25 python3 sfm.py rg match
 SUBSET=$FACADES_WORK/sfm/rg/d1.json OUT=sp_d1 MAPPER=inc PRIORS=1 SIGMA_grandlyon=2 python3 sfm.py rg map
 ```
+
+## The south of the Presqu'île and of the Guillotière (lyon-30)
+
+The 177 blocks playable since lyon-28 (`sud-*`: Ainay, Perrache, place Carnot; `guillotiere-*`: south of the
+Guillotière) had only their photomesh models. Painted from the Grand Lyon car pictures as above.
+
+- `fetch_panoramas.py` over the south (9,768 Grand Lyon pictures once deduplicated: the collections uploaded
+  again on 3 June 2021 repeat those of 15 April 2021 picture for picture, keep one), `cars.py` for the 177
+  blocks: 2,879 pictures, one every 5 m within 22 m of their walls.
+- One database, mapped in five districts along the game's x (Ainay west, Perrache, the quai side, the
+  Guillotière west and east), two mappers at once on copies of the database (SQLite locks it otherwise).
+  Only each district's main model is kept: the small ones (under ~100 pictures) settle tens of metres off
+  however the priors hold them. Wall fits 0.13 to 0.21 m, about 2,200 pictures placed.
+- Painted as above, the big blocks alone (two painters with an export or a pack beside them were killed for
+  memory). About 410 fronts rejected in the contact sheets: trees, road signs and bus shelters standing on the
+  wall, scaffolding, buses, smears, torn modern fronts. sud-030 (Saint-Martin d'Ainay's block) dropped whole.
+- 142 blocks get a sharp model (11.8 km of sharp walls); 18 keep their photomesh model (no front left sharp,
+  or no picture sees them). The plan has 773 blocks with a sharp model and 3,676 sharp walls.
