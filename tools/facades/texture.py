@@ -22,6 +22,12 @@ AGREE = float(os.environ.get('AGREE', 0.5))  # share of the weight of a texel's 
 SLICE = json.load(open(SLICE_PATH))
 # (RDC=1: the ground floors under the sharp fronts, rdc.py, instead of the fronts and pieces)
 RDC = os.environ.get('RDC') == '1'
+RDC_LEAF = os.environ.get('RDC_LEAF') == '1'  # (the leaf mask on the ground floors too)
+RDC_VEH_H = float(os.environ.get('RDC_VEH_H', 2.4))  # (metres over the pavement under which a vehicle hides the wall)
+# (the static parts of the Grand Lyon car's pictures, made once from their median: rig.png in the scratch
+# folder, 255 where the car's roof, mast and nadir stand; see README "Ground floors")
+_rf = os.path.join(os.environ.get('FACADES_WORK', ''), 'rig.png')
+RIG = (cv2.imread(_rf, cv2.IMREAD_GRAYSCALE).astype(np.float32) / 255) if RDC and os.path.exists(_rf) else None
 # (how far under the horizon a picture is used: the ground floors are seen downwards)
 VMAX = float(os.environ.get('VMAX', 0.78 if RDC else 0.6))
 OUT = wpath('out')
@@ -367,7 +373,10 @@ def main(bid, regs_min=0.3):
             if sm is None:
                 sm = seg.mask_of(full)
                 cv2.imwrite(f"{seg.SEG}/{r['meta']['id']}-v{seg.SEG_V}.png", sm)
-            veg = np.maximum(veg, cv2.GaussianBlur((sm >= 200).astype(np.float32), (0, 0), 1.5))
+            # (no leaves: down there the green the pictures see is mostly the trees across the street
+            # mirrored in the shop windows, which punched holes in every window)
+            vm = cv2.GaussianBlur((sm >= 200).astype(np.float32), (0, 0), 1.5)
+            veg = np.maximum(veg, vm) if RDC_LEAF else vm
             pers = cv2.GaussianBlur(((sm >= 100) & (sm < 200)).astype(np.float32), (0, 0), 1.5)
         else:
             pers = None
@@ -419,15 +428,27 @@ def main(bid, regs_min=0.3):
             xi = np.clip((u * W).astype(int), 0, W - 1); yi = np.clip((v * H).astype(int), 0, H - 1)
             vis = (d <= zb[yi, xi] + ZTOL + 0.02 * d) & (v < VMAX)
             idx, u, v = idx[vis], u[vis], v[vis]
+            if RDC and RIG is not None:
+                # (the survey car's own roof, mast and the black nadir, at the bottom of every picture:
+                # never a sample of the wall)
+                keep = sample(RIG, u, v) <= 0.3
+                idx, u, v = idx[keep], u[keep], v[keep]
             if not len(idx):
                 continue
             c_, dd, pp = cos[idx], dist[idx], px_per_m[idx]
             w0 = season * (c_ ** 2) * np.minimum(1.0, pp * TARGET) ** 2 / np.maximum(dd, 4) ** 0.5
             col[idx] = sample(full, u, v) / 255.0
             vv = np.clip(sample(veg, u, v), 0, 1)
+            vfac = 1.0
+            if RDC and 'front' in t:
+                # (a vehicle seen over RDC_VEH_H above the pavement is a reflection in a shop window, a
+                # bus behind, a van's roof: turned down like a passer-by, not dropped)
+                high = (X[idx, 1] - t['front']['ground']) > RDC_VEH_H
+                vfac = np.where(high & (vv > 0.4), 0.02, 1.0)
+                vv = np.where(high, 0.0, vv)
             t['wall'][t['iy'][idx], t['ix'][idx]] += w0
             t['wveg'][t['iy'][idx], t['ix'][idx]] += w0 * vv
-            wgt[idx] = w0 * (1 - vv)
+            wgt[idx] = w0 * (1 - vv) * vfac
             if RDC:
                 wgt[idx[vv > 0.4]] = 0  # (a car, a van, a bicycle: none of that sample)
                 # (a passer-by: the pictures without one win; a mannequin, in all of them, stays)

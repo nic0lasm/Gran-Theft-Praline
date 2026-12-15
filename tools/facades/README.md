@@ -232,20 +232,33 @@ between the pictures and the shops is masked per picture (`seg.py`: torchvision'
 "people" in every picture of their window). The texels no picture saw clearly (behind a car parked
 for the whole survey) are copied from the same rows a little along the wall when the hole is wide
 (plinths, sills and window bottoms run along the street), smoothed from around when it is small.
-`out/<id>-rdc.json` gives each wall's `cover` (seen over the ground floor) and `cover_low` (its lowest
+Two masks are kept off the ground floors that the fronts above use. The leaf mask (green in the picture)
+is mostly the street's trees mirrored in the shop windows down there, and the vehicles the network sees
+higher than `RDC_VEH_H` (2.4 m) over the pavement are reflections, a bus behind, a van's roof: both punched
+grey holes into every shop window, filled from around. So no leaves (`RDC_LEAF=1` puts them back), and a
+vehicle seen that high is only turned down, like a passer-by. The car's own roof, mast and the black nadir
+stand at the bottom of every Grand Lyon picture, where the walls' feet are seen from close by: `rig.png` in
+the scratch folder (`rig.py`: 1024 × 512, 255 on them, from the median and spread of some 80 registered
+pictures, each column filled down from the roof's edge) drops those samples. `out/<id>-rdc.json` gives each wall's `cover` (seen over the ground floor) and `cover_low` (its lowest
 1.6 m); the walls were then picked by eye on a contact sheet (`out/<id>-rdc-keep.json`: blurred walls,
 ghosted ones and the ones a delivery van hid are left to the game). `rdc_glb.py` makes one `<id>-rdc.glb`
 per block (a quad per wall, 3 cm in front of the game's wall line, one atlas), `pack.mjs` compresses it,
 and `rdc_mark.py` lists the walls in the plan (`rdc`): the game shows the sheet with the block's far model
 and drops its own dressing in front of those walls under the top of the ground floor
 (web/src/world/photoGround.js); the shops' doors, rooms and people are unchanged. `?sansrdc` shows the
-game's ground floors.
+game's ground floors. lyon-32 took it over the whole Presqu'île: every `ilot-*` block registered
+(`register_all.py` needs the neighbouring blocks unpacked too, `sud-*` and `vieux-*` at the edges), 109
+painted, 294 walls seen on contact sheets and 130 kept (about 1.6 km): the others had a terrace, a kiosk,
+an awning or bicycles flattened on the wall, a ghost, or were blurred. `rdc_mark.py` keeps the
+plan's walls of the blocks whose model was not rebuilt this time.
 
 ```sh
+python3 rig.py                                          # once, after some registrations
 RDC=1 SHARP=1 TEX_TARGET=0.016 TEX_NT=6 AGREE=0.25 PICK_SPLIT=0.5 python3 texture.py ilot-051
 python3 rdc_glb.py ilot-051 && node ../landmarks/pack.mjs --in "$FACADES_WORK/glb" --out /tmp/rdc
-cp -al ../../assets/geo/processed/photos/lyon-30 ../../assets/geo/processed/photos/lyon-31
-cp /tmp/rdc/*-rdc.glb ../../assets/geo/processed/photos/lyon-31/ && PHOTOS_VERSION=lyon-31 python3 rdc_mark.py
+cp -al ../../assets/geo/processed/photos/lyon-31 ../../assets/geo/processed/photos/lyon-32
+cp --remove-destination /tmp/rdc/*-rdc.glb ../../assets/geo/processed/photos/lyon-32/   # not through the links
+PHOTOS_VERSION=lyon-32 python3 rdc_mark.py
 ```
 
 ## Hosting
