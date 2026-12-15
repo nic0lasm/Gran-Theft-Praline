@@ -66,6 +66,8 @@ function coarseMax(x0, z0, x1, z1) {
   return m;
 }
 
+export { coarseMax as reliefMaxOver };
+
 // The relief under a point of the game frame, metres (0 off the grid).
 export function reliefAt(x, z) {
   const gx = (x - X0) / STEP, gz = (z - Z0) / STEP;

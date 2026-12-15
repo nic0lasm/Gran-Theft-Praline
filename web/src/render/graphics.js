@@ -22,10 +22,11 @@ import { reliefAt } from '../world/relief.js';
 import { Batcher } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
-import { Chunker } from './chunker.js';
+import { Chunker, installSupers, chunkSupers } from './chunker.js';
 import { uploadNow } from './release.js';
 import { batchCells } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
+import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
 
@@ -310,6 +311,10 @@ export class Graphics {
     installOcclusion(renderer);
     // (and the shadow casters whose shadow cannot fall in view)
     installShadowCull(renderer);
+    // (and the chunker's groups of cells drawn as one, over both)
+    installSupers();
+    this.chunkSupers = chunkSupers; // (off for comparisons)
+    this.mirrorCull = mirrorCull; // (the same)
     this.shadowCull = shadowCull;
     this.shadowCache = shadowCache;
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
@@ -685,6 +690,8 @@ export class Graphics {
     if (w.slice === 0) {
       this.mirrorPose(w.cam, rt, WATER_Y + 0.02, w.mat[b], this.quality === 'ultra' ? 2 : 2.6);
       occlusion.mirrors.add(w.cam);
+      // (where the water reads this image: nothing else drawn, mirrorCull.js)
+      setMirrorMask(w.cam, this.waterMeshes);
       const cp = w.pos[b].setFromMatrixPosition(this.camera.matrixWorld);
       const dir = w.dir[b].set(0, 0, -1).transformDirection(this.camera.matrixWorld);
       const whole = !w.ready || this.waterWhole || cp.distanceToSquared(w.pos[f]) > 0.36 || dir.dot(w.dir[f]) < 0.9975;
