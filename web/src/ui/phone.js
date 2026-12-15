@@ -368,6 +368,7 @@ export class Phone {
         }
         for (const car of CARS) this.row(`Livrer ${car.label}`, 'Au coin de la rue, clés sur le contact', formatMoney(car.price), () => this.orderCar(car));
         const v = pl.vehicle || pl.lastVehicle;
+        if (g.burglary) g.burglary.phoneRows(this, say);
         if (v && !v.isBoat && !v.dead && !v.removed && !v.police) this.row('Réparer ma dernière voiture', `${Math.round((100 * v.health) / v.maxHealth)} % · carrosserie, vitres, phares`, formatMoney(120), () => this.repair(v));
         break;
       }

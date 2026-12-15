@@ -24,6 +24,7 @@ import { BANK } from './bankDefs.js';
 import { JEWEL } from './jewelDefs.js';
 import { CLOTHES } from './clothesDefs.js';
 import { FABRIQUE } from './fabriqueDefs.js';
+import { BURGLE } from './burgleDefs.js';
 import { shopKind } from './wardrobe.js';
 import { parseHours, usualHours, isOpen } from '../world/openingHours.js';
 import { makeSignTexture } from '../world/textures.js';
@@ -627,6 +628,13 @@ export class InteriorSystem {
     clothesRoom.dress();
     game.scene.add(clothesRoom.group);
     this.placeClothes({ def: CLOTHES, B: clothesRoom, index: nOwn + rooms.length + 3 });
+    // The flat burgled at night behind any building's door (burglary.js):
+    // one room, no door of its own.
+    const burgleRoom = new RoomBuilder(this, BURGLE, nOwn + rooms.length + 4);
+    BURGLE.build(burgleRoom, this);
+    burgleRoom.dress();
+    game.scene.add(burgleRoom.group);
+    this.burgleRoom = { def: BURGLE, B: burgleRoom, index: nOwn + rooms.length + 4 };
     // (the clothes shops, hundreds: no dot on the maps, a ring at the door)
     world.shopDoors = this.shops.filter((s) => !s.def.home && !s.clothes).map((s) => ({ id: s.def.id, x: s.door.x, z: s.door.z, brand: s.def.brand }));
     // The doors are placed: let the city's triangles cut for the rays go
@@ -1698,7 +1706,7 @@ export class InteriorSystem {
       }
       // Hands up when aimed at (set by the player's aim), or shot at.
       // (not the owner the racket's deal is put to, nor a rival's man: racket.js)
-      if (p.state === 'hands' && n.role !== 'guard' && n.role !== 'cop' && !n.pitch && !n.thug) {
+      if (p.state === 'hands' && n.role !== 'guard' && n.role !== 'cop' && !n.pitch && !n.thug && !n.resident) {
         p.timer -= dt;
         if (!this.alarmed) this.alarm(1, 'menace');
         p.speed = 0;
@@ -2035,9 +2043,9 @@ export class InteriorSystem {
         if (g.police.wanted < lc.lvl && !pl.dead) { g.police.setWanted(lc.lvl, lc.x, lc.z); g.hud.toast('Les clients de la boutique ont appelé la police.'); }
       }
       if (pl.vehicle || pl.dead || pl.sky) return;
-      const s = g.bounty && g.bounty.blockDoor() ? null : this.nearDoor();
+      const s = (g.bounty && g.bounty.blockDoor()) || (g.burglary && (g.burglary.carry || g.burglary.pick)) ? null : this.nearDoor();
       if (s) {
-        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel || s.clothes ? this.bankHelp(s) : `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
+        g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel || s.clothes ? this.bankHelp(s) : (g.burglary && g.burglary.doorHelp(s)) || `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
         if (input.hit('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;
@@ -2098,7 +2106,7 @@ export class InteriorSystem {
     const pick = props.held ? null : props.nearestPickable(B, lx, lz);
     let help = '';
     if (props.held) help = `Clic : lancer ${props.held.name} · G : poser`;
-    if (input.hit('KeyG')) {
+    if (input.hit('KeyG') && !(g.burglary && g.burglary.carry)) {
       if (props.held) props.drop();
       else if (pick) { props.pickUp(pick); g.hud.toast(`Vous prenez ${pick.name}. Clic pour le lancer, G pour le poser.`); }
     }

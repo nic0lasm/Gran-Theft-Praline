@@ -49,6 +49,7 @@ import { Bounty } from './systems/bounty.js';
 import { Racket } from './systems/racket.js';
 import { Fabrique } from './systems/fabrique.js';
 import { Turf } from './systems/turf.js';
+import { Burglary } from './systems/burglary.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
 import { JewelJob } from './systems/jewelJob.js';
@@ -259,6 +260,7 @@ export class Game {
     this.racket = new Racket(this); // protection money from the shopkeepers
     this.fabrique = new Fabrique(this); // the dragée workshop: a business to buy and run
     this.turf = new Turf(this); // the war of the quarters: gang turf to take and hold
+    this.burglary = new Burglary(this); // night burglaries of the city's flats, fenced by Sami
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -394,6 +396,7 @@ export class Game {
       this.racket.load(data.racket);
       this.fabrique.load(data.fabrique);
       this.turf.load(data.turf);
+      this.burglary.load(data.burglary);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -413,6 +416,7 @@ export class Game {
       this.racket.load(null);
       this.fabrique.load(null);
       this.turf.load(null);
+      this.burglary.load(null);
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -437,7 +441,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -622,6 +626,7 @@ export class Game {
         this.racket.reset();
         this.fabrique.reset();
         this.turf.reset();
+        this.burglary.reset();
         this.armory.reset();
         this.bankJob.reset();
         this.jewelJob.reset();
@@ -998,6 +1003,7 @@ export class Game {
     this.racket.update(dt);
     this.fabrique.update(dt);
     this.turf.update(dt);
+    this.burglary.update(dt);
     this.armory.update(dt);
     this.bankJob.update(dt);
     this.jewelJob.update(dt);

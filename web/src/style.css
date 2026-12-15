@@ -254,6 +254,12 @@
   #pool .keys { margin-top: 6px; font: 400 11px/1.5 var(--f-ui); opacity: .75; }
   #pool kbd { font: 600 10px var(--f-ui); padding: 0 4px; border: 1px solid rgba(255,255,255,.4); border-radius: 3px; }
   #meter .hint { font-size: 12px; opacity: .8; margin-top: 4px; }
+  /* Night burglaries (systems/burglary.js): how close the sleepers are to waking. */
+  #burgle { position: absolute; bottom: calc(var(--hud-pad) + 150px); left: 50%; transform: translateX(-50%); display: none; width: 260px; padding: 8px 14px 7px; border-radius: 12px; background: var(--plate); text-align: center; font: 600 13px/1.3 var(--f-ui); text-shadow: var(--soft); }
+  #burgle .track { height: 8px; margin: 6px 0 5px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
+  #burgle .fill { height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #7fd3a0, #ffd54f 60%, #ff5a4e); transition: width .1s linear; }
+  #burgle .hint { font-size: 11px; opacity: .75; }
+  #burgle.hot .label { color: #ff8a7a; }
   #map-legend i.c-shop { background: #ffc72c; }
   #map-legend i.c-metro { background: #d6001c; border-radius: 0; }
   /* Phone (T) */
