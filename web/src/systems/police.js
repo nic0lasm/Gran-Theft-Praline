@@ -225,6 +225,7 @@ export class PoliceSystem {
     if (g.cashTransit) g.cashTransit.scare(x, z);
     if (g.petanque) g.petanque.scare(x, z);
     if (g.skaters) g.skaters.scare(x, z);
+    if (g.carMeet) g.carMeet.scare(x, z);
     if (kind && kind !== 'shot' || !this.lastCrime) this.lastCrime = kind;
     // (someone dropping to a suppressed shot: only the people close by notice)
     const hush = kind !== 'shot' && g.weapons.quietShotT === g.time;
@@ -937,7 +938,7 @@ const VEH_NAMES = {
 const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'cellulaire', 'bus', 'velov']);
 const CRIME_NAMES = {
   murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
-  carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage', kidnap: 'Enlèvement', explosive: 'Usage d’explosifs',
+  carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage', kidnap: 'Enlèvement', explosive: 'Usage d’explosifs', rodeo: 'Rodéo urbain',
 };
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 

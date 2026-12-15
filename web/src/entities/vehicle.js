@@ -1031,7 +1031,8 @@ export class Vehicle {
       this.footDown = (this.footDown || 0) + (stop - (this.footDown || 0)) * Math.min(1, dt * 5);
     }
     // Lights only on cars with someone at the wheel.
-    const on = !this.dead && !!this.driver;
+    // (or parked with them left on: a car meet, systems/carMeet.js)
+    const on = !this.dead && (!!this.driver || !!this.lightsOn);
     if (this.headMat && this.alarmT > 0 && !this.dead) {
       // Alarm going off: every lamp flashes.
       const ph = Math.floor(time * 2.6) % 2;

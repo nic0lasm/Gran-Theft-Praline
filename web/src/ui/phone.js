@@ -383,6 +383,7 @@ export class Phone {
         const v = pl.vehicle || pl.lastVehicle;
         if (g.burglary) g.burglary.phoneRows(this, say);
         if (g.carExport) g.carExport.phoneRows(this, say);
+        if (g.carMeet) g.carMeet.phoneRows(this, say);
         if (v && !v.isBoat && !v.dead && !v.removed && !v.police) this.row('Réparer ma dernière voiture', `${Math.round((100 * v.health) / v.maxHealth)} % · carrosserie, vitres, phares`, formatMoney(120), () => this.repair(v));
         break;
       }

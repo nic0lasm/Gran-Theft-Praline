@@ -552,6 +552,7 @@ export class Hud {
     if (g.cctv) g.cctv.drawMinimap(ctx, P, zoom, dot);
     if (g.hose) g.hose.drawMinimap(dot, flash);
     if (g.stunts) g.stunts.drawMinimap(dot);
+    if (g.carMeet) g.carMeet.drawMinimap(dot);
     if (g.atmRaid) g.atmRaid.drawMinimap(dot);
     if (g.charges) g.charges.drawMinimap(dot);
     ctx.restore();

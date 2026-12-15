@@ -157,10 +157,25 @@ export class StreetRadio extends Radio {
 
   mute(on) { if (on) this.stop(); }
 
+  // A car of a car meet (systems/carMeet.js): its boot open on the sound
+  // system, no one at the wheel, the owner beside it nodding to the beat.
+  playAt(v, who) {
+    if (!this.ensureBus()) return;
+    if (this.car) this.stop();
+    const st = STATIONS.find((s) => s.id === 'gones') || STATIONS[0];
+    const tr = st.tracks[(v.id * 7) % st.tracks.length], url = musicUrl(tr.file);
+    if (!url) return;
+    this.car = v; v.boom = true; this.dr = who; this.meetCar = true;
+    this.gain = st.gain * 1.2;
+    this.track.play(url, 0, 0.5);
+    this.bpm = tr.bpm || 100;
+    this.left = 600;
+  }
+
   stop() {
     if (this.dr && this.dr.h) this.dr.h.boomBpm = 0;
     if (this.car) this.car.boom = false;
-    this.car = null; this.dr = null;
+    this.car = null; this.dr = null; this.meetCar = false;
     if (this.track) this.track.stop(0.6);
     if (this.bus) { const t = this.ctx.currentTime; this.bus.gain.cancelScheduledValues(t); this.bus.gain.setTargetAtTime(0, t, 0.15); }
   }
@@ -202,7 +217,7 @@ export class StreetRadio extends Radio {
     const v = this.car;
     const d = Math.hypot(v.x - pl.x, v.z - pl.z);
     this.left -= dt;
-    if (v.removed || v.dead || v.driver !== this.dr || this.dr.dead || d > 45 || this.left <= 0 || (v.ai && v.ai.mode === 'panic')) { this.stop(); this.scanT = rand.range(10, 20); return; }
+    if (v.removed || v.dead || (!this.meetCar && v.driver !== this.dr) || !this.dr || this.dr.dead || this.dr.removed || d > 45 || this.left <= 0 || (v.ai && v.ai.mode === 'panic')) { this.stop(); this.scanT = rand.range(10, 20); return; }
     // Loud and muffled: louder, brighter as he comes close; dimmer under
     // his own radio.
     const inCar = !!pl.vehicle;

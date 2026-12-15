@@ -38,12 +38,12 @@ const pick = (a) => a[Math.floor(rnd() * a.length)];
 // Weight of each kind of crime on the file (police.crime kinds).
 const WEIGHT = {
   murder: 18, copkill: 30, cop: 8, assault: 3, mugging: 8, carjack: 6, shot: 2, vandalism: 2, outrage: 2,
-  hostage: 15, kidnap: 15, explosive: 12, evasion: 14, robbery: 8,
+  hostage: 15, kidnap: 15, explosive: 12, evasion: 14, robbery: 8, rodeo: 4,
 };
 const NAMES = {
   murder: 'homicide', copkill: 'policier abattu', cop: 'violences sur agent', assault: 'agression', mugging: 'vol à main armée',
   carjack: 'vol de véhicule avec violence', shot: 'coups de feu', vandalism: 'dégradations', outrage: 'outrage', hostage: 'prise d’otage',
-  kidnap: 'enlèvement', explosive: 'usage d’explosifs', evasion: 'évasion', robbery: 'vol',
+  kidnap: 'enlèvement', explosive: 'usage d’explosifs', evasion: 'évasion', robbery: 'vol', rodeo: 'rodéo urbain',
 };
 const STARS = [0, 8, 22, 40, 58, 75];
 const DEFER = 35; // (from this score: before the judge)
