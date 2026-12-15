@@ -90,7 +90,7 @@ export class CashTransit {
 
   start() {
     const g = this.game, pl = g.player, atms = g.world.atms || [];
-    const picks = atms.filter((a) => { const d = dist(a.x, a.z, pl.x, pl.z); return d > 35 && d < 110; });
+    const picks = atms.filter((a) => { const d = dist(a.x, a.z, pl.x, pl.z); return !a.out && d > 35 && d < 110; });
     if (!picks.length) return false;
     const a = rand.pick(picks);
     const kb = kerbOf(g, { x: a.x + a.nx * 3, z: a.z + a.nz * 3 });
@@ -144,7 +144,11 @@ export class CashTransit {
       this.watch(G, back, dt);
       C.speed = 0; C.anim = 'atm';
       C.heading = C.vh = dampAngle(C.heading, Math.atan2(-a.nx, -a.nz), 9, dt);
-      if (S.T > S.dur) { S.phase = 'toVan'; S.T = 0; }
+      if (S.T > S.dur) {
+        S.phase = 'toVan'; S.T = 0;
+        // (a false card mouth on it: the convoy finds it, atmRaid.js)
+        if (g.atmRaid && g.atmRaid.skims.has(a.key)) g.atmRaid.found(a, 'transit');
+      }
       return;
     }
     if (S.phase === 'toVan') {

@@ -1023,7 +1023,7 @@ export class Ped {
       let best = null, bd = 30;
       for (const a of g.world.atms || []) {
         const d = dist(this.x, this.z, a.x, a.z);
-        if (d >= bd || (a.user && !a.user.removed && (a.user.state === 'toAtm' || a.user.state === 'atm'))) continue;
+        if (d >= bd || a.out || (a.user && !a.user.removed && (a.user.state === 'toAtm' || a.user.state === 'atm'))) continue;
         best = a; bd = d;
       }
       if (best) { best.user = this; this.atm = best; this.state = 'toAtm'; this.timer = 40; return true; }
@@ -1720,7 +1720,7 @@ export class Ped {
       }
       case 'toAtm': {
         const a = this.atm;
-        if (!a) { this.state = 'wander'; break; }
+        if (!a || a.out || (a.user && a.user !== this)) { this.state = 'wander'; this.atm = null; break; }
         this.speed = this.walkSpeed || 1.3;
         const dd = dist(this.x, this.z, a.x, a.z);
         if (dd < 0.35) { this.state = 'atm'; this.timer = rand.range(12, 24); this.heading = Math.atan2(-a.nx, -a.nz); break; }
@@ -1736,8 +1736,10 @@ export class Ped {
         this.speed = 0;
         this.anim = 'atm';
         this.heading = Math.atan2(-a.nx, -a.nz);
+        if (a.out) { this.state = 'wander'; this.atm = null; break; } // (blown up while he queued)
         if (this.timer <= 0) {
           this.cashT = 90; // (notes in the pocket for a while: worth mugging)
+          if (g.atmRaid && a.key) g.atmRaid.skimmed(a); // (a skimmer on it: atmRaid.js)
           this.state = 'wander'; this.atm = null; this.heading += Math.PI; this.timer = rand.range(3, 8);
         }
         break;
