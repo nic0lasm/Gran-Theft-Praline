@@ -30,6 +30,7 @@ import { paraWarmMeshes } from '../systems/parachute.js';
 import { fishWarmMeshes } from '../systems/fishing.js';
 import { cashMat } from '../systems/pickups.js';
 import { ARC_MAT, projectileMeshes } from '../systems/combat.js';
+import { chargeWarmMeshes } from '../systems/charges.js';
 import { bannerMaterial, POLE_MAT } from '../systems/protest.js';
 import { BIN_MAT, binGeo } from '../systems/garbage.js';
 import { CARD_MAT, CUP_MAT, BAG_MAT, signMaterials } from '../systems/beggars.js';
@@ -228,6 +229,8 @@ export class Warmup {
     // (and what is thrown: grenade, bottle, tear gas canister; and the
     // smoke puffs of burnouts and tear gas)
     try { const P = projectileMeshes(); holder.add(P.grenade.clone(), P.bottle.clone(), P.can.clone()); } catch (e) { /* when it comes */ }
+    // (and a block of plastic, its lamp lit)
+    try { for (const o of chargeWarmMeshes()) holder.add(o); } catch (e) { /* when it comes */ }
     try { if (!g.effects.cloud) g.effects.initCloud(); const C = g.effects.cloud.m; holder.add(new THREE.Mesh(C.geometry, C.material)); } catch (e) { /* when it comes */ }
     // (and the cars' broken glass and lamps, put on at their first crash)
     try { const bg = new THREE.BoxGeometry(0.1, 0.1, 0.1); for (const m of Object.values(CAR_MAT)) if (m && m.isMaterial) { const o = new THREE.Mesh(bg, m); o.castShadow = o.receiveShadow = true; holder.add(o); } } catch (e) { /* when it comes */ }

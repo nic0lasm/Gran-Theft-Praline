@@ -434,13 +434,22 @@ export class AtmRaid {
   }
 
   fire() {
-    const g = this.game, pl = g.player, G = this.gas, a = G.a;
+    const g = this.game, G = this.gas, a = G.a;
     this.gas = null;
     this.bottles(null, false);
-    const where = g.police.where(a.x, a.z);
     g.audio.tone(2200, 0.06, 0.05, 'square');
+    this.blowMachine(a, 'gas');
+  }
+
+  // The front blown off (gas, or a block of plastic: systems/charges.js;
+  // a solid charge is stronger, the safe holds less often, more notes burn).
+  blowMachine(a, kind = 'gas') {
+    const g = this.game;
+    const solid = kind === 'c4';
+    if (this.gas && this.gas.a === a) { this.gas = null; this.bottles(null, false); }
+    const where = g.police.where(a.x, a.z);
     const p = this.face(a, 1.1, 0.3).clone();
-    g.combat.blast(p, { radius: BLAST_R, dmg: 140, from: 'player' });
+    g.combat.blast(p, { radius: solid ? BLAST_R * 1.25 : BLAST_R, dmg: solid ? 190 : 140, from: 'player' });
     g.audio.noiseBurst(0.9, 300, 0.5, 0.7);
     this.stats.blown++;
     g.stats.atmBlown = (g.stats.atmBlown || 0) + 1;
@@ -458,14 +467,14 @@ export class AtmRaid {
       g.effects.piece(g.effects.frag, p.x, p.y, p.z, fx * 1.6, fz * 1.6, fx * 2, fz * 2, 4, col, 0.13, 0.004);
     }
     // The safe: open, or it held.
-    const held = rnd() < 0.12;
+    const held = rnd() < (solid ? 0.05 : 0.12);
     if (held) {
       this.stats.held++;
       g.hud.toast('Le coffre a tenu ! La façade est en miettes, mais pas un billet.');
     } else {
       const ink = rnd() < 0.55; // (this one fitted with ink)
       const n = rnd() < 0.3 ? 3 : 4;
-      for (let i = 0; i < n; i++) this.drop(a, NOTES[i], ink && rnd() < 0.7, i, n);
+      for (let i = 0; i < n; i++) this.drop(a, NOTES[i], ink && rnd() < 0.7, i, n, solid);
       g.hud.toast(ink ? 'Le coffre est ouvert… mais la machine était équipée d’encre : des cassettes sont maculées.' : 'Le coffre est ouvert : les cassettes sont sur le trottoir. Vite !');
     }
     // The noise was the city's, the machine's own alarm rings: the police
@@ -478,7 +487,7 @@ export class AtmRaid {
   }
 
   // A cassette on the pavement in front of the machine.
-  drop(a, note, ink, i, n) {
+  drop(a, note, ink, i, n, solid = false) {
     const g = this.game;
     if (!this.cassGeo) {
       this.cassGeo = new THREE.BoxGeometry(0.3, 0.16, 0.42);
@@ -501,7 +510,8 @@ export class AtmRaid {
     m.traverse((o) => { o.userData.noBatch = true; });
     g.scene.add(m);
     // (what is in it: a cassette of 2,000 notes is the ceiling; a machine is never full)
-    const value = Math.round(note * rnd.range(250, 650) / 10) * 10;
+    // (a solid charge burns a share of the notes)
+    const value = Math.round(note * rnd.range(250, 650) * (solid ? rnd.range(0.7, 0.9) : 1) / 10) * 10;
     this.loose.push({ mesh: m, x, z, note, ink, value, t: g.time });
   }
 

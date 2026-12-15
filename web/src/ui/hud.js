@@ -553,6 +553,7 @@ export class Hud {
     if (g.hose) g.hose.drawMinimap(dot, flash);
     if (g.stunts) g.stunts.drawMinimap(dot);
     if (g.atmRaid) g.atmRaid.drawMinimap(dot);
+    if (g.charges) g.charges.drawMinimap(dot);
     ctx.restore();
     // A soft shade at the frame's edges (one gradient fill).
     if (!this.miniShade || this.miniShade.w !== W) {

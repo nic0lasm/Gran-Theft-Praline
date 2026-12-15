@@ -7,6 +7,7 @@
 // either of them, shots near, a guard hurt: both draw and fight back,
 // and it is a serious crime.
 
+import * as THREE from 'three';
 import { spawnUnit, kerbOf, noProgress, rerouteUnit } from './rescue.js';
 import { Driver } from './traffic.js';
 import { dist, rand, clamp, dampAngle } from '../util.js';
@@ -266,6 +267,45 @@ export class CashTransit {
     for (const p of [S.carrier, S.guard]) { if (p.removed) continue; if (p.inVehicle === v || !p.dead) { p.inVehicle = null; p.remove(); } }
     if (!v.removed) g.removeVehicle(v);
     this.s = null;
+  }
+
+  // A charge on the back doors (systems/charges.js): they burst open, the
+  // cash bags of the round tumble out behind, the crew comes out shooting.
+  blownOpen(S) {
+    const g = this.game, v = S.v;
+    if (S.blown || v.removed) return;
+    S.blown = true;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
+    const bx = v.x - fx * (v.halfL + 0.2), bz = v.z - fz * (v.halfL + 0.2);
+    // (an armoured van does not catch fire from its own doors)
+    if (!v.dead) { v.burnTimer = 0; v.health = Math.max(v.health, v.maxHealth * 0.35); }
+    v.dent(bx, bz, 18, true);
+    // The two leaves, torn off.
+    if (g.effects.initDebris && !g.effects.frag) g.effects.initDebris();
+    if (g.effects.carDebris) for (const s of [-1, 1]) g.effects.carDebris(v, bx + rx * 0.5 * s, 1.2, bz + rz * 0.5 * s, -fx * 4 + rx * 2 * s, -fz * 4 + rz * 2 * s, 18, true, 0);
+    g.effects.sparks(new THREE.Vector3(bx, 1.3, bz), 0xffc46b, 14, 2.5, 1.2);
+    // The bags: the round's takings, a few thousand euros each.
+    const n = 3 + (rand() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const s = (i - (n - 1) / 2) * 0.8 + rand.range(-0.2, 0.2), out = rand.range(1.2, 3.2);
+      const x = bx - fx * out + rx * s, z = bz - fz * out + rz * s;
+      if (g.grid.blocked(x, z)) continue;
+      g.pickups.dropCash(x, z, Math.round(rand.range(2500, 6000) / 50) * 50, null, 0.4);
+    }
+    g.stats.vanBlown = (g.stats.vanBlown || 0) + 1;
+    g.hud.toast('Les portes du fourgon ont sauté : les sacs sont sur la chaussée. Vite !');
+    // The crew in the cab comes out shooting.
+    for (const p of [S.carrier, S.guard]) {
+      if (p.dead || p.removed || p.inVehicle !== v) continue;
+      const q = v.doorPoint(p === S.carrier ? 1 : -1);
+      p.inVehicle = null;
+      if (!g.grid.blocked(q.x, q.z)) { p.x = q.x; p.z = q.z; }
+      p.heading = p.vh = v.heading;
+      p.state = 'wander';
+    }
+    v.crew = []; v.driver = null; v.ai = null;
+    if (S.phase !== 'fight') this.fight(S);
+    if (g.police.wanted < 3) g.police.setWanted(3, v.x, v.z);
   }
 
   scare(x, z) {

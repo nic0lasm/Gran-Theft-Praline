@@ -102,6 +102,8 @@ export const LINES = {
   pizzaHere: ['Pizza Gone ! Votre pizza, bien chaude.', 'Livraison Pizza Gone ! Bon appétit !', 'Voilà votre pizza, monsieur !', 'Pizza Gone, c’est pour vous !'],
   pizzaBye: ['Bonne soirée !', 'Bon appétit !', 'Merci, à la prochaine !'],
   bootSeen: ['Il met un corps dans le coffre !', 'Oh mon Dieu… il y a un mort !', 'Appelez la police ! Il cache un cadavre !', 'J’ai rien vu… j’ai rien vu…'],
+  bombSeen: ['C’est une bombe, ça ?!', 'Il a collé un truc qui clignote !', 'Attention, une bombe !', 'Tout le monde dehors, il y a une bombe !'],
+  bombOnMe: ['Enlevez-moi ce truc !', 'Qu’est-ce que vous m’avez collé ?!', 'Au secours, ça clignote !', 'Non, non, non, pas ça !'],
   guardAlarm: ['Lâche ça ! Tout de suite !', 'Braquage ! Couvre-moi !', 'Pas un geste !', 'On est attaqués !'],
   raceDare: ['Alors, on fait la course ?', 'T’as quoi sous le capot, toi ?', 'Jusqu’au bout de la rue, si t’es cap !', 'Ça te dit, une petite course ?'],
   raceGo: ['C’est parti, accroche-toi !', 'Le premier au point, il empoche tout !', 'Prépare ton fric !'],
@@ -412,7 +414,7 @@ const MAX = 3;
 const MOODS = [
   [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
-  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead)$/, 'oh'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
   [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];

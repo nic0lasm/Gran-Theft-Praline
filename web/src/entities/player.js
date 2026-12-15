@@ -1850,6 +1850,11 @@ export class Player {
       leanPose(this.h.root, this.heading, null);
       return;
     }
+    if (g.charges.plant && g.charges.updatePlayer(dt)) {
+      this.h.root.position.set(this.x, this.y || 0, this.z);
+      leanPose(this.h.root, this.heading, null);
+      return;
+    }
     if (g.atmRaid.active && g.atmRaid.updatePlayer(dt)) {
       this.h.root.position.set(this.x, this.y || 0, this.z);
       leanPose(this.h.root, this.heading, null);
@@ -2058,7 +2063,8 @@ export class Player {
     // (a man to tie up, walk off, hand over or photograph: systems/bounty.js)
     const bty = g.bounty.job && !g.interior && !this.dead && !photo && !this.shield && !aiming ? g.bounty.prompt(this) : null;
     // (a bank's cash machine, a cassette, the igniter: systems/atmRaid.js)
-    const atm = !g.interior && !this.dead && !photo && !this.shield && !aiming && !this.drag ? g.atmRaid.prompt(this) : null;
+    // (a block of plastic in hand by a car or a machine: systems/charges.js has E)
+    const atm = !g.interior && !this.dead && !photo && !this.shield && !aiming && !this.drag && !(g.charges && g.charges.prompt) ? g.atmRaid.prompt(this) : null;
     const frisk = this.friskTo && !this.friskTo.removed && !this.friskTo.dead && !this.friskTo.searched && this.friskTo.downed && this.friskTo.downed.give ? this.friskTo : null;
     // E pressed on a body: let go soon = search it, still held = drag it.
     if (this.eHold) {

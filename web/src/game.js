@@ -55,6 +55,7 @@ import { Cctv } from './systems/cctv.js';
 import { FireHose } from './systems/fireHose.js';
 import { Stunts } from './systems/stunts.js';
 import { AtmRaid } from './systems/atmRaid.js';
+import { Charges } from './systems/charges.js';
 import { Stocks } from './systems/stocks.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
@@ -273,6 +274,7 @@ export class Game {
     this.stunts = new Stunts(this); // stunt jumps off the ramps of Lyon, slow motion, stunt bonuses
     this.stocks = new Stocks(this); // the Paris market on the phone, moved by his jobs, Édouard's tips
     this.atmRaid = new AtmRaid(this); // the banks' cash machines: gas attacks, skimmers, cloned cards
+    this.charges = new Charges(this); // plastic explosive that sticks, the radio detonator
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -656,6 +658,7 @@ export class Game {
         this.hose.reset();
         this.stunts.reset();
         this.atmRaid.reset();
+        this.charges.reset();
         this.armory.reset();
         this.bankJob.reset();
         this.jewelJob.reset();
@@ -984,6 +987,7 @@ export class Game {
     if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
     this.phone.preUpdate(dt);
     this.combat.preUpdate();
+    this.charges.preUpdate();
     // Wanted blip on bodies: subsystems.
     if (!this.attractions.riding) this.player.update(dt);
     this.safeGround.update(dt);
@@ -1045,6 +1049,7 @@ export class Game {
     this.stunts.update(dt);
     this.stocks.update(dt);
     this.atmRaid.update(dt);
+    this.charges.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;
