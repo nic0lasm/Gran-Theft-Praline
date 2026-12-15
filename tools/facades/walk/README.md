@@ -258,6 +258,13 @@ nuxper_np's and olimago's walks (CC BY-SA 4.0, credited), IGN, and the Grand Lyo
   not kept.
 - A block's new model is kept when it does not lose sharp length (some 0.85 of the old one, unless it gains
   the pedestrian walls); otherwise it keeps its model and only gets its ground floors.
+- 39 blocks painted (the others are seen by no registered picture), every front and ground floor looked at
+  on contact sheets: 31 new models kept, 8 kept their earlier one (013, 020, 072, 078, 092, 093, 103, 134).
+  Sharp walls 3,676 -> 3,800 in the plan. Ground floors: 32 blocks, 96 walls (about 1 km) kept, most of
+  rue de la République's shops among them; the terraces of rue Mercière and the Jacobins, the bicycles,
+  bollards and chairs flattened on the wall, and the night pictures were turned down. The blocks' holes and
+  curtains (`../../landmarks/holes.mjs --curtains`, `--sky 1.0 --minh 1.5`) found again for the new models
+  only, the plan's for the others.
 
 ```sh
 SRC=ecartip FLOOR=0.655 python3 ../rig.py      # rig-ecartip.png, for the trike's pictures
