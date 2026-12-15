@@ -387,7 +387,7 @@ export class PickupSystem {
       if (!v || v.isBoat) { hud.toast('Venez avec le véhicule à préparer.'); return; }
       if (g.police.wanted > 0 && g.police.seen) { hud.toast('Les policiers vous voient : semez-les d’abord !'); return; }
       this.customShop(v);
-    } else if (id === 'garage') {    } else if (id === 'garage') {
+    } else if (id === 'garage') {
       const v = pl.vehicle;
       // (Sami fences what came out of the flats: burglary.js)
       const fence = g.burglary ? g.burglary.fenceRows(v && !v.isBoat ? v : null) : [];
@@ -399,7 +399,10 @@ export class PickupSystem {
       // (someone in the boot: Sami makes them disappear, at a price)
       const nb = g.bootBodies ? g.bootBodies.count(v) : 0, fee = g.bootBodies ? g.bootBodies.fee : 0;
       const price = Math.max(0, Math.round((prices[v.type] || 300) * (0.3 + 0.7 * v.health / v.maxHealth)) - nb * fee);
-      hud.shop('Garage Gerland', nb ? `Ce qu’il y a dans ton coffre, on n’en parle pas. ${fee} € par client pour le faire disparaître.` : 'On rachète, on ne pose pas de questions.', [
+      // (a car of his export order: delivered, not sold, carExport.js)
+      const order = g.carExport ? g.carExport.deliverRows(v) : [];
+      hud.shop('Garage Gerland', nb ? `Ce qu’il y a dans ton coffre, on n’en parle pas. ${fee} € par client pour le faire disparaître.` : order.length ? 'Sami : « Elle est sur ma liste, celle-là. Fais voir l’état. »' : 'On rachète, on ne pose pas de questions.', [
+        ...order,
         ...fence,
         { label: `Vendre ${v.def.name} (${Math.round((100 * v.health) / v.maxHealth)} %)${nb ? ` et vider le coffre (${nb})` : ''}`, price: -price, action: () => {
           if (v.mission) { hud.toast('Ce véhicule est attendu ailleurs.'); return false; }
@@ -437,7 +440,8 @@ export class PickupSystem {
       return true;
     };
     const render = () => {
-      const items = [];
+      // (a GPS tracker under the dashboard: taken out here, carExport.js)
+      const items = g.carExport ? g.carExport.shopRows(v, pay) : [];
       const paint = g.police.wanted > 0 ? 300 : 150;
       for (const c of PAINTS) {
         items.push({ label: `Peinture : ${c.name}${g.police.wanted > 0 ? ' (+ plaques neuves)' : ''}`, price: paint, action: pay(paint, () => {
