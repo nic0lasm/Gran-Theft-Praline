@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
-import { buildCar, CAR_MAT, crumple } from './carModels.js';
+import { buildCar, CAR_MAT, crumple, crush } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
 import { buildKickScooter } from './kickScooterModel.js';
@@ -66,7 +66,7 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null, bag: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null };
 // Bodies in the boot (systems/bootBodies.js): a popped lid lets one fall.
 export const BOOT_HOOK = { spill: null };
 // Airbags: a cushion of pale nylon, shared.
@@ -186,12 +186,15 @@ export class Vehicle {
     this.glassMat0 = this.glassMesh ? this.glassMesh.material : null;
     this.screenMesh = m.screenMesh || null; // the windscreen (cracks on its own)
     this.screenBroken = false;
+    this.screenGone = false; // (gone: someone went through it)
+    this.beltY = m.beltY || d.hgt * 0.5;
+    this.crushF = null; this.crushR = null; // (how far each end has folded up, dent())
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
     this.headMeshes = m.headMeshes || (m.headMesh ? [m.headMesh] : []);
     this.headOut = this.headMeshes.map(() => false); // smashed lamps (left, right)
-    this.dentCd = 0;
+    this.dentCd = 0; this.dentK = 0;
     this.rev = 0; // bodywork changes (dents, repairs)
     this.glassBroken = false;
     this.headBroken = false;
@@ -213,7 +216,7 @@ export class Vehicle {
     k[4] = c.r; k[5] = c.g; k[6] = c.b;
     k[7] = ch.position.y; k[8] = ch.rotation.x; k[9] = ch.rotation.z; k[10] = this.mesh.rotation.z;
     k[11] = this.wipeT; k[12] = this.steerAngle; k[13] = this.rev; k[14] = this.y || 0;
-    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0) + (this.screenBroken ? 128 : 0);
+    let f = (this.glassBroken ? 1 : 0) + (this.headBroken ? 2 : 0) + (this.flat ? 4 : 0) + (this.screenBroken ? 128 : 0) + (this.screenGone ? 64 : 0);
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     for (let i = 0; i < this.doors.length; i++) if (this.doors[i].glassGone) f += 256 << i;
     for (let i = 0; i < this.headOut.length; i++) if (this.headOut[i]) f += 16384 << i;
@@ -457,9 +460,11 @@ export class Vehicle {
 
   // Crumple the bodywork where it was hit (world point x, z, impact speed
   // k in m/s): dents, then cracked glass and broken headlights.
-  dent(wx, wz, k, force = false) {
-    if (this.def.bike || k < 3 || (!force && this.dentCd > 0)) return;
-    this.dentCd = 0.25;
+  dent(wx, wz, k, force = false, soft = false) {
+    // (one dent per blow: the engine may count a crash over two or three
+    // steps, a light first touch then the full blow, which still dents)
+    if (this.def.bike || k < 3 || (!force && this.dentCd > 0 && k < this.dentK + 4)) return;
+    this.dentCd = 0.25; this.dentK = k;
     this.rev++;
     const dx = wx - this.x, dz = wz - this.z;
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
@@ -470,9 +475,15 @@ export class Vehicle {
     const t = Math.min(W / (Math.abs(lx) || 1e-6), L / (Math.abs(lz) || 1e-6));
     const px = lx * t, pz = lz * t;
     const nx = side ? -Math.sign(lx) : 0, nz = side ? 0 : -Math.sign(lz);
-    const radius = 0.45 + Math.min(0.75, k * 0.04), depth = Math.min(0.3, (k - 3) * 0.024);
-    const py = 0.45 + Math.random() * 0.35;
-    crumple(this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken), px, py, pz, nx, nz, radius, depth);
+    const radius = 0.45 + Math.min(0.75, k * 0.04), py = 0.45 + Math.random() * 0.35;
+    const parts = this.parts.filter((p) => p !== this.glassMesh || !this.glassBroken);
+    // A crash square into one end folds its crumple zone up (soft: the
+    // blow came from another car, which takes its share); a lighter knock
+    // or a blow on a flank, a dent where it struck (a door gives deeper).
+    if (side || k < 8 || !this.crushEnd(parts, pz > 0 ? 1 : -1, k, px, soft)) {
+      const depth = Math.min(side ? 0.4 : 0.3, (k - 3) * 0.024);
+      crumple(parts, px, py, pz, nx, nz, radius, depth, side ? 0.42 : 0.32);
+    }
     // A hard blow on a door (or a big crash) springs its lock: it swings
     // free from then on, banging as the car moves.
     // A door standing open and struck from that side comes off.
@@ -534,6 +545,57 @@ export class Vehicle {
     }
   }
 
+  // The crumple zone of one end (sgn 1: the nose, -1: the tail) folded up
+  // by a crash at k m/s: about half a metre at 55 km/h into a wall, most
+  // of a metre at 85, as the crash tests measure; another car is softer
+  // than a wall. Across the car the fold follows what was hit (DENTS.face
+  // looks: a wall square on or offset, a post, a tree), else the side of
+  // the blow. Only what is deeper than an earlier crash is added. Returns
+  // false where there is no zone to fold (a bus, an armoured van).
+  crushEnd(parts, sgn, k, px, soft) {
+    const d = this.def;
+    if (d.bus || d.armored || d.garbage || d.tram) return false;
+    const W = this.halfW, L = this.halfL;
+    // (a van's nose is short: the cab sits right behind it)
+    const zone = d.van ? Math.min(0.95, L * 0.36) : L * (sgn > 0 ? 0.62 : 0.55);
+    // (the wheels stand firm: the fold stops about where the tyre starts,
+    // deeper crashes fold it higher instead)
+    let wz = 0;
+    for (const w of this.wheels || []) { const z = w.parent ? w.parent.position.z * sgn : 0; if (z > wz) wz = z; }
+    const cap = wz > 0 ? Math.max(0.2, L - wz - this.wheelR * 0.75) : zone * 0.62;
+    let depth = Math.min(zone * 0.62, cap, Math.max(0, (k - 6) * 0.05) * (soft ? 0.6 : 1));
+    if (depth < 0.06) return false;
+    const was = sgn > 0 ? this.crushF : this.crushR;
+    const face = DENTS.face ? DENTS.face(this, sgn) : null;
+    const now = face && face.post ? { d: Math.min(zone * 0.7, cap + 0.15, depth * 1.35), post: true, x0: face.x0, w: 0.42, skew: 0 }
+      : { d: depth, post: false, x0: 0, w: 0, skew: face ? face.skew : clamp((px / W) * (soft ? 0.9 : 0.5), -0.9, 0.9) };
+    if (was) {
+      if (now.d <= was.d + 0.03) return true; // (no deeper than before: it holds)
+      if (was.post !== now.post) { now.post = was.post; now.x0 = was.x0; now.w = was.w; }
+      now.skew = was.skew;
+    }
+    if (!crush(parts, sgn, L, L - zone, W, this.beltY, now, was)) return false;
+    if (sgn > 0) this.crushF = now; else this.crushR = now;
+    // (a deep fold at the nose pushes the front wheels back a little and
+    // bends the steering)
+    if (sgn > 0 && now.d > 0.3) this.align = clamp((this.align || 0) + (Math.random() - 0.5) * 0.04, -0.08, 0.08);
+    return true;
+  }
+
+  // Someone went through the windscreen: there is a hole in it, the rest
+  // hangs in crazed pieces (gone, here), glass sprayed ahead.
+  punchScreen() {
+    const m = this.screenMesh;
+    if (!m) { this.crackBody(); return; }
+    if (this.screenGone) return;
+    this.screenGone = true; this.screenBroken = true; this.cracked = true; this.rev++;
+    m.visible = false;
+    if (DENTS.shatter) {
+      const c = Math.cos(this.heading), s = Math.sin(this.heading), lz = this.halfL * 0.3;
+      DENTS.shatter(this, this.x + lz * s, (this.y || 0) + this.def.hgt * 0.8, this.z + lz * c, s, c);
+    }
+  }
+
   // Body shop: panels beaten back into shape, new glass and lamps.
   // The driver's from the wheel hub, the passenger's from the dashboard:
   // out in a few hundredths of a second, then sagging as the gas escapes.
@@ -567,12 +629,15 @@ export class Vehicle {
       if (g.userData.sharedFrom) { p.geometry = g.userData.sharedFrom; g.dispose(); continue; }
       if (!g.userData.orig) continue;
       g.attributes.position.array.set(g.userData.orig);
+      g.userData.base = null;
       g.attributes.position.needsUpdate = true;
       if (g.userData.origN) { g.attributes.normal.array.set(g.userData.origN); g.attributes.normal.needsUpdate = true; }
       g.computeBoundingSphere(); g.userData.grown = false;
     }
     this.rev++;
     if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }
+    if (this.screenGone) { this.screenGone = false; if (this.screenMesh) this.screenMesh.visible = true; }
+    this.crushF = this.crushR = null;
     for (const d of this.doors.concat(this.torn || [])) if (d.glassGone) { d.glassGone = false; if (d.glass) d.glass.visible = true; }
     // (new doors for the ones torn off)
     for (const d of this.torn || []) {
@@ -1331,7 +1396,7 @@ const _cells = new Map(), _moving = [];
 // Mass in cars (about 1.4 t), for the blows between vehicles: a car the
 // physics engine drives has its own; a loose parked scooter there stays
 // put for the game (the engine moves it).
-function massOf(v) {
+export function massOf(v) {
   if (v.dyn) return v.dyn.prop ? 1e3 : v.dyn.mass / 1400;
   const d = v.def;
   if (d.bike) return (d.cycle ? 0.06 : d.moto ? 0.16 : 0.09) + (v.driver ? 0.055 : 0);

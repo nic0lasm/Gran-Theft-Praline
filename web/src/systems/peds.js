@@ -14,8 +14,10 @@ import { reliefAt } from '../world/relief.js';
 import { leanPose, turnLean } from '../entities/locomotion.js';
 import { arand } from '../audio/arand.js';
 import { canGoDown, goDown, settle as settleDowned, update as updateDowned } from './downed.js';
+import { massOf } from '../entities/vehicle.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
+const PED_M = 75 / 1400; // a person, in the cars' unit of mass (entities/vehicle.js massOf)
 const UP = new THREE.Vector3(0, 1, 0);
 // Beside a car (±1, the side), within the sheet its wheels throw up.
 function splashSide(v, fx, fz, x, z) {
@@ -522,7 +524,10 @@ export class Ped {
             if (sp > 9 && v.crackScreen && !v.screenBroken) v.crackScreen();
           }
         }
-        v.vx *= 0.9; v.vz *= 0.9;
+        // (the body takes its share of the momentum, ~75 kg against the
+        // vehicle's: a car hardly slows, a scooter loses a good part; a
+        // car the physics engine drives is slowed by the body itself)
+        if (!(ahead && v.dyn)) { const keep = 1 - PED_M / (massOf(v) + PED_M); v.vx *= keep; v.vz *= keep; }
         v.bump = Math.min(1, sp * 0.03);
         break;
       }
