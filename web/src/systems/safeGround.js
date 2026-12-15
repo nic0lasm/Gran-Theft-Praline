@@ -130,6 +130,8 @@ export class SafeGround {
       const p = pois[id];
       if (p) add(`réapparition ${id}`, p.x + p.nx * 2, p.z + p.nz * 2);
     }
+    // (out of the tribunal after a garde à vue sent to court: systems/custody.js)
+    if (g.custody) add('sortie du tribunal (pont Lafayette)', g.custody.courtOut.x, g.custody.courtOut.z, false);
     for (const [id, p] of Object.entries(pois)) add(`lieu ${id}`, p.x, p.z, false);
     for (const s of g.interiors.shops) {
       const d = s.door;

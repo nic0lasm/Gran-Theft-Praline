@@ -56,6 +56,7 @@ import { FireHose } from './systems/fireHose.js';
 import { Stunts } from './systems/stunts.js';
 import { AtmRaid } from './systems/atmRaid.js';
 import { Charges } from './systems/charges.js';
+import { Custody } from './systems/custody.js';
 import { Stocks } from './systems/stocks.js';
 import { Armory } from './systems/armory.js';
 import { BankJob } from './systems/bankJob.js';
@@ -275,6 +276,7 @@ export class Game {
     this.stocks = new Stocks(this); // the Paris market on the phone, moved by his jobs, Édouard's tips
     this.atmRaid = new AtmRaid(this); // the banks' cash machines: gas attacks, skimmers, cloned cards
     this.charges = new Charges(this); // plastic explosive that sticks, the radio detonator
+    this.custody = new Custody(this); // after an arrest: the cell, the hearing, the prisoner van
     this.armory = new Armory(this); // what he carries, the rest in the boot (GTA 6)
     this.bankJob = new BankJob(this); // the take of a bank job, until the police lose him
     this.jewelJob = new JewelJob(this); // the jewels of a smash and grab, until the fence buys them
@@ -417,6 +419,7 @@ export class Game {
       this.stunts.load(data.stunts);
       this.stocks.load(data.stocks);
       this.atmRaid.load(data.atmRaid);
+      this.custody.load(data.custody);
       pl.ammo = data.ammo || {};
       pl.weapon = data.weapon && (data.weapon === 'fists' || pl.ammo[data.weapon]) ? data.weapon : 'fists';
       pl.armor = data.armor || 0;
@@ -443,6 +446,7 @@ export class Game {
       this.stunts.load(null);
       this.stocks.load(null);
       this.atmRaid.load(null);
+      this.custody.newGame();
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
@@ -467,7 +471,7 @@ export class Game {
     const pl = this.player;
     const data = {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
-      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), carExport: this.carExport.store(), cctv: this.cctv.store(), hose: this.hose.store(), stunts: this.stunts.store(), stocks: this.stocks.store(), atmRaid: this.atmRaid.store(), savedAt: Date.now(),
+      health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), carExport: this.carExport.store(), cctv: this.cctv.store(), hose: this.hose.store(), stunts: this.stunts.store(), stocks: this.stocks.store(), atmRaid: this.atmRaid.store(), custody: this.custody.store(), savedAt: Date.now(),
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
@@ -575,6 +579,9 @@ export class Game {
   wasted() { this.endLife('VOUS ÊTES MORT', 'hopital', 0.1, 'Hôpital : soins facturés'); }
   busted() { this.endLife('ARRÊTÉ', 'commissariat', 0.12, 'Commissariat : armes confisquées, amende payée'); }
 
+  // (arrested: the garde à vue at the commissariat, systems/custody.js,
+  // decides the fine; anything else ends a case under way)
+
   // opts.ride: driven off in the back of the patrol car (systems/arrest.js):
   // the title is already up, he stays in his seat until the screen is black.
   endLife(title, where, fine, sub, opts = {}) {
@@ -582,6 +589,8 @@ export class Game {
     if (pl.dead) return;
     pl.dead = true;
     if (title === 'ARRÊTÉ') pl.health = Math.max(pl.health, 1);
+    const snap = where === 'commissariat' ? this.custody.snapshot() : null;
+    if (!snap && this.custody.C && this.custody.C.ph !== 'loose') this.custody.abort();
     if (!opts.ride) {
       if (pl.vehicle) pl.exitVehicle(true);
       else if (title !== 'ARRÊTÉ') pl.startRag();
@@ -595,7 +604,8 @@ export class Game {
         if (this.interior) this.interiors.leave(true);
         this.attractions.stop();
         const poi = this.world.pois[where];
-        const cost = Math.max(100, Math.round(this.money * fine));
+        if (!snap) this.custody.abort();
+        const cost = snap && this.custody.station() ? 0 : Math.max(100, Math.round(this.money * fine));
         this.money = Math.max(0, this.money - cost);
         if (where === 'commissariat') {
           // Seized: kept in the evidence room, to buy back or steal back.
@@ -681,6 +691,7 @@ export class Game {
         this.lampShots.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
+        if (snap && this.custody.begin(snap)) return;
         this.hud.toast(`${sub} : -${formatMoney(cost)}`);
         this.persist();
       });
@@ -925,7 +936,11 @@ export class Game {
       if (ph.open) ph.keys(input);
       else if (ph.camera && (input.hit('Escape') || input.hit('Backspace'))) ph.stopCamera();
       else if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
-      else if ((input.hit('KeyT') || input.hit('PadUp')) && !this.hud.shopOpen && !this.hud.mapOpen && !this.paused) ph.toggle();
+      else if ((input.hit('KeyT') || input.hit('PadUp')) && !this.hud.shopOpen && !this.hud.mapOpen && !this.paused) {
+        // (in garde à vue the phone is in a plastic bag at the front desk)
+        if (this.custody.noPhone) this.hud.toast('Votre téléphone est sous scellés, à l’accueil.');
+        else ph.toggle();
+      }
       else if (input.hit('KeyM') && !this.hud.shopOpen) this.hud.toggleMap();
       else if (input.hit('Escape') && this.hud.mapOpen) this.hud.toggleMap();
       else if ((input.hit('KeyP')) && !this.hud.shopOpen && !this.hud.mapOpen) this.setPaused(!this.paused, 'menu');
@@ -1050,6 +1065,7 @@ export class Game {
     this.stocks.update(dt);
     this.atmRaid.update(dt);
     this.charges.update(dt);
+    this.custody.update(dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;

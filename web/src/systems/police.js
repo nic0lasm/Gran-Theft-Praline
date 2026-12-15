@@ -168,6 +168,7 @@ export class PoliceSystem {
     }
     this.wanted = level;
     if (level === 0) this.clear();
+    else if (this.game.custody) this.game.custody.seenWanted(level);
   }
 
   clear() {
@@ -252,6 +253,8 @@ export class PoliceSystem {
     if (!hush && g.viral) g.viral.crime(kind, x, z);
     // (a camera of the city in whose field it happened, systems/cctv.js)
     if (g.cctv) g.cctv.crime(target, x, z, kind, copSees);
+    // (on his file once the police know of it: systems/custody.js)
+    if (g.custody && kind && !hush && (copSees || this.wanted > 0)) g.custody.note(kind);
   }
 
   // A witness got through to the police.
@@ -928,10 +931,10 @@ export class PoliceSystem {
 
 const VEH_NAMES = {
   berline: 'une berline', citadine: 'une citadine', sportive: 'une sportive', utilitaire: 'un utilitaire', depanneuse: 'une dépanneuse', benne: 'une benne à ordures', police: 'une voiture de police',
-  taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', bus: 'un bus TCL',
+  taxi: 'un taxi', ambulance: 'une ambulance du SAMU', pompiers: 'un fourgon des pompiers', fourgon: 'un fourgon blindé', cellulaire: 'un fourgon cellulaire', bus: 'un bus TCL',
   scooter: 'un scooter', moto: 'une moto', motoPolice: 'une moto de police', velo: 'un vélo', velov: 'un Vélo’v', trottinette: 'une trottinette', skate: 'un skateboard',
 };
-const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'bus', 'velov']);
+const NO_COLOUR = new Set(['police', 'motoPolice', 'taxi', 'ambulance', 'pompiers', 'fourgon', 'cellulaire', 'bus', 'velov']);
 const CRIME_NAMES = {
   murder: 'Homicide', copkill: 'Policier abattu', cop: 'Agression sur agent', assault: 'Agression', mugging: 'Vol à main armée',
   carjack: 'Vol de véhicule avec violence', shot: 'Coups de feu', vandalism: 'Bris de vitrine', outrage: 'Outrage à agent', hostage: 'Prise d’otage', kidnap: 'Enlèvement', explosive: 'Usage d’explosifs',

@@ -1564,6 +1564,7 @@ export class Player {
 
   updateDriving(dt) {
     const g = this.game, input = g.input, v = this.vehicle;
+    if (v.custody && g.custody.riding) { g.custody.ride(dt); return; } // (in the prisoner van, systems/custody.js)
     if (this.cuffed) { g.arrest.updatePlayer(dt); return; } // (in the back of the patrol car)
     if (v.driver !== 'player') { this.updatePassenger(dt); return; }
     if (this.hotwire && this.updateHotwire(v, dt)) return;

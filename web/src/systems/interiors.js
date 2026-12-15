@@ -1432,8 +1432,14 @@ export class InteriorSystem {
     if ((shop.bank || shop.jewel || shop.clothes) && !this.bankOpen(shop)) { g.hud.toast(this.bankHelp(shop)); g.audio.click(); return; }
     this.fading = true;
     g.audio.door();
-    g.hud.fade(0.9, () => {
-      this.fading = false;
+    g.hud.fade(0.9, () => { this.fading = false; this.enterNow(shop); });
+  }
+
+  // In at once, the screen already black (the fade's middle; systems/custody.js
+  // brings him in under arrest: opts.quiet, no welcome, Jo left outside).
+  enterNow(shop, opts = {}) {
+    const g = this.game, pl = g.player;
+    {
       const B = shop.B;
       this.current = shop;
       this.visit = (this.visit || 0) + 1;
@@ -1461,12 +1467,12 @@ export class InteriorSystem {
       for (const t of B.tills) { t.robbed = t.robbed && t.robbedAt > g.time - 300; t.armed = false; t.bold = undefined; }
       this.spawnNpcs(shop);
       // (Jo, his partner, in with him: she takes the door)
-      if (g.partner) g.partner.enterShop(shop);
+      if (g.partner && !opts.quiet) g.partner.enterShop(shop);
       // (the racket: the owner who pays, the rivals waiting at the counter)
       if (g.racket) g.racket.onEnter(shop);
       if (shop.def.onEnter) shop.def.onEnter(this);
-      g.hud.toast(shop.door.label && !shop.def.home ? `${shop.door.label} — ${shop.def.welcome}` : shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
-    });
+      if (!opts.quiet) g.hud.toast(shop.door.label && !shop.def.home ? `${shop.door.label} — ${shop.def.welcome}` : shop.def.welcome || `Bienvenue chez ${BRANDS[shop.def.brand].name}`);
+    }
   }
 
   // The three lights of the room (or of the floor the player is on).
@@ -2093,6 +2099,8 @@ export class InteriorSystem {
       return;
     }
     if (busy || (g.pool && g.pool.on)) return;
+    // (held at the commissariat and led about: systems/custody.js)
+    if (g.custody && g.custody.blocksActs()) return;
     // Interactions: fitted-out spots, then loose objects (E use, G carry).
     const props = g.props;
     let best = null, bd = Infinity;
