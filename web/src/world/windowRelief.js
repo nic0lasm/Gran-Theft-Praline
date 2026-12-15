@@ -16,11 +16,13 @@ import { Grow } from '../util.js';
 import { T } from './grid.js';
 import { BAY_W, BAYS, FLOOR_H, FLOORS, GROUND_H } from './textures.js';
 import { NEAR } from './sliceBlocks.js';
+import { reliefAt } from './relief.js';
 
 const PERIOD = BAY_W * BAYS, TILE = FLOOR_H * FLOORS;
 const MAT = [1, 2, 4]; // building material of each facade style
 const CHUNK = 96;
 const RANGE = { ultra: 110, haute: 75 }; // metres: a 10 cm sill is under a pixel beyond
+const ROOFS = 30; // metres over the ground: the highest sills
 const AHEAD = 120, BUILD_MS = 2; // built that far ahead of the reach, that long a frame
 const PXU = BAY_W / 160, PXV = FLOOR_H / 160; // metres per texture pixel
 // (a quad's corners in the world, and its two triangles either way round)
@@ -150,10 +152,13 @@ export function buildWindowRelief(world, walls, windows) {
     const r = RANGE[quality] || 0, fade = NEAR.fade.value;
     if (!r) { for (const c of list) if (c.mesh) c.mesh.visible = false; return; }
     const ahead = r + AHEAD, until = performance.now() + (first ? 1e9 : BUILD_MS);
+    // (the camera's height over the roofs counts too: from a helicopter the
+    // sills below lie beyond the reach, not drawn, not built)
+    const up = Math.max(0, cam.y - reliefAt(cam.x, cam.z) - ROOFS), up2 = up * up;
     let next = null, nextD = Infinity;
     for (const c of list) {
       const dx = Math.max(c.x0 - cam.x, 0, cam.x - c.x0 - CHUNK), dz = Math.max(c.z0 - cam.z, 0, cam.z - c.z0 - CHUNK);
-      const d2 = dx * dx + dz * dz;
+      const d2 = dx * dx + dz * dz + up2;
       if (!c.mesh) {
         // (in reach unbuilt, the camera having jumped: built now, whole)
         if (d2 < r * r) work(c, Infinity);

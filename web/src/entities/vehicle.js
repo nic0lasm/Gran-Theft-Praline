@@ -291,7 +291,13 @@ export class Vehicle {
     // Wet roads: tyres hold less and brakes bite later.
     const wetK = 1 - 0.3 * WEATHER.wet, brakeK = (1 - 0.25 * WEATHER.wet) * (tu ? tu.brake : 1);
     this.brakeLight = 0;
-    if (thr > 0) {
+    // The player's two-wheeler follows its own dynamics (rideBike): it
+    // turns by leaning, brakes within what two tyres can hold and rolls
+    // back only at walking pace.
+    this.preVx = this.vx; this.preVz = this.vz;
+    if (d.bike && !d.skate && this.driver === 'player') {
+      vF = this.rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat);
+    } else if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
       else vF += thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
     } else if (thr < 0) {
@@ -310,14 +316,21 @@ export class Vehicle {
     }
     vF -= vF * Math.abs(vF) * 0.0009 * dt; // air drag
     const speedK = Math.min(1, Math.abs(vF) / max);
-    const grip = (hb ? 1.4 : d.grip * (1 - 0.35 * speedK)) * wetK * (flat ? 0.55 : 1);
+    const pb = this.bikeYaw !== undefined && this.driver === 'player';
+    // (a two-wheeler's locked rear only steps out a little)
+    const grip = (hb ? (pb ? 4.5 : 1.4) : d.grip * (1 - 0.35 * speedK)) * wetK * (flat ? 0.55 : 1);
     if (flat && Math.abs(vF) > 3) this.spin += (Math.random() - 0.5 + this.flatPull) * 2.6 * dt * Math.min(1, Math.abs(vF) / 15);
     vS *= Math.exp(-grip * dt);
-    const targetSteer = controls.steer * d.steer * (1 - 0.6 * speedK);
-    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8);
-    const wheelBase = d.len * 0.62;
-    let yaw = (vF / wheelBase) * Math.tan(this.steerAngle);
-    if (hb) yaw *= 1.45;
+    let yaw;
+    if (pb) {
+      yaw = this.bikeYaw;
+    } else {
+      const targetSteer = controls.steer * d.steer * (1 - 0.6 * speedK);
+      this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8);
+      const wheelBase = d.len * 0.62;
+      yaw = (vF / wheelBase) * Math.tan(this.steerAngle);
+    }
+    if (hb) yaw *= pb ? 1.2 : 1.45;
     this.heading = wrapAngle(this.heading + (yaw + this.spin) * dt);
     this.spin *= Math.exp(-(hb ? 1.5 : 3) * dt);
     const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
@@ -338,8 +351,10 @@ export class Vehicle {
       if (vn < 0) {
         if (-vn > impact) this.hitAt = hit;
         impact = Math.max(impact, -vn);
-        this.vx -= 1.35 * vn * n.x;
-        this.vz -= 1.35 * vn * n.z;
+        // (a two-wheeler hardly bounces: it folds against the wall)
+        const e = pb ? 1.12 : 1.35;
+        this.vx -= e * vn * n.x;
+        this.vz -= e * vn * n.z;
         this.vx *= 0.85; this.vz *= 0.85;
       }
       this.x += n.x * 0.12;
@@ -359,6 +374,75 @@ export class Vehicle {
     this.dentCd -= dt;
     if (impact > 3.5 && this.hitAt) this.dent(this.hitAt.x, this.hitAt.z, impact);
     return impact;
+  }
+
+  // The player's motorbike, scooter or bicycle. A two-wheeler turns by
+  // leaning: the bars ask for a lean, the bike rolls into it at the rate a
+  // rider can (counter-steering, so a beat late), and at speed the turn is
+  // what that lean holds against gravity (yaw rate = g tan(lean) / v). Its
+  // tyres give one budget of grip shared between braking and cornering, so
+  // braking hard stands the bike up and widens the line. The front brake
+  // dives the forks; the rear one alone (Space) locks and slides, and
+  // locked while leaned over the bike falls on its side and slides away
+  // (a lowside). Reversing is paddling with the feet. Returns the new
+  // forward speed; sets this.bikeYaw and this.bikeLean.
+  rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat) {
+    const d = this.def, thr = controls.throttle, tu = this.tune, g = 9.81;
+    const mu = (d.moto ? 1.12 : d.cycle ? 0.85 : 0.98) * wetK * (flat ? 0.6 : 1);
+    const v = Math.abs(vF), grip = mu * g;
+    // (what the turn takes of the grip, from the last step)
+    const aLat = Math.abs(vF * (this.bikeYaw || 0));
+    const brakeMax = d.cycle ? (d.brake || 6) : d.moto ? 10.2 : 8.4;
+    let decel = 0;
+    if (thr > 0) {
+      if (vF < -0.3) { decel = 6; this.brakeLight = 1; }
+      else {
+        const spr = this.sprint || 0;
+        vF += thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
+      }
+    } else if (thr < 0) {
+      if (vF > 0.5) {
+        // Both brakes: the friction circle leaves less for braking in a turn.
+        const avail = Math.sqrt(Math.max(0.3 * grip * grip, grip * grip - aLat * aLat));
+        decel = Math.min(brakeMax * brakeK, avail) * -thr;
+        this.brakeLight = 1;
+      } else {
+        // Paddling backwards with the feet (a bicycle: pushed back).
+        const back = Math.min(1.2, max * (d.rev || 0.3));
+        vF = Math.max(-back, vF + thr * 1.6 * dt);
+      }
+    } else if (d.coast) {
+      vF -= vF * 0.03 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 0.18 * dt);
+    } else {
+      // (engine braking)
+      vF -= vF * 0.3 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.0 * dt);
+    }
+    if (hb && v > 0.3) {
+      // The rear brake alone: about half a g, the rear tyre locked.
+      decel = Math.max(decel, (d.cycle ? 4.2 : 5.2) * brakeK);
+      this.brakeLight = 1;
+    }
+    if (decel) vF -= Math.sign(vF) * Math.min(Math.abs(vF), decel * dt);
+    this.bikeDecel = decel;
+    // Steering: the bars, then the lean they ask for, held within the grip
+    // braking leaves.
+    const targetSteer = controls.steer * d.steer * (1 - 0.3 * Math.min(1, v / max));
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 8);
+    const wheelBase = d.len * 0.62;
+    const yawK = (vF / wheelBase) * Math.tan(this.steerAngle);
+    const latCap = Math.sqrt(Math.max(0.05 * grip * grip, grip * grip - decel * decel)) * 0.97;
+    const want = Math.atan(clamp(vF * yawK, -latCap, latCap) / g);
+    const lean = this.bikeLean || 0;
+    // (a rider throws a light bike over faster; at a crawl the lean is small)
+    const rate = (d.moto ? 2.3 : d.cycle ? 3.4 : 2.9) * dt;
+    this.bikeLean = lean + clamp((want - lean) * Math.min(1, dt * 9), -rate, rate);
+    // At a crawl the bars steer it; past walking pace the lean does.
+    const w = vF > 0 ? clamp((v - 2.5) / 3.5, 0, 1) : 0;
+    const yawLean = vF > 0.5 ? (g * Math.tan(this.bikeLean)) / vF : 0;
+    this.bikeYaw = (1 - w) * yawK + w * yawLean;
+    // Rear locked while leaned over at speed: the bike goes down.
+    if (hb && !d.cycle && v > 10 && Math.abs(this.bikeLean) > 0.48 && !this.lowside) this.lowside = Math.sign(this.bikeLean) || 1;
+    return vF;
   }
 
   damage(amount) {
@@ -1104,7 +1188,9 @@ export class Vehicle {
       const lat = clamp(vF * yaw, -15, 15);
       this.latG = (this.latG || 0) + (lat - (this.latG || 0)) * kk;
       this.lonG = (this.lonG || 0) + (aF - (this.lonG || 0)) * kk;
-      const k = this.def.bike ? 0 : this.def.van ? 1.4 : 1;
+      // (a ridden two-wheeler: its forks dive under the brakes and squat
+      // under power)
+      const k = this.def.bike ? (this.bikeLean !== undefined && this.driver === 'player' ? 0.75 : 0) : this.def.van ? 1.4 : 1;
       const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
       const tr = clamp(aS * 0.006 * k, -0.08, 0.08);
       const st = 90, dmp = 11;
@@ -1128,8 +1214,9 @@ export class Vehicle {
         if (this.def.bike) {
           // (a bicycle left standing leans on its stand; a rider stopped
           // tips it onto the foot put down)
-          const want = this.def.skate ? (Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.35, -0.2, 0.2)) : this.dumpLean && !this.driver ? this.dumpLean : this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
-          this.lean = (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
+          const want = this.bikeLean !== undefined && this.driver === 'player' && !this.def.skate ? (Math.abs(vF) < 0.6 ? 0 : clamp(-this.bikeLean, -0.82, 0.82)) : this.def.skate ? (Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.35, -0.2, 0.2)) : this.dumpLean && !this.driver ? this.dumpLean : this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          // (the ridden bike's lean is already the physical one)
+          this.lean = this.bikeLean !== undefined && this.driver === 'player' && !this.def.skate ? want : (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
         }
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
@@ -1193,7 +1280,16 @@ export function collideVehicles(list, onImpact) {
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     const r = v.halfW * 1.05;
     const off = Math.max(0, v.halfL - r);
-    return [{ x: v.x + fx * off, z: v.z + fz * off, r }, { x: v.x - fx * off, z: v.z - fz * off, r }];
+    // Circles along the body no further apart than their radius: with only
+    // one at each end, a motorbike driven square into a car's flank slipped
+    // between them and through the car.
+    const n = off > 0.05 ? Math.ceil((2 * off) / r) + 1 : 1;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : -off + (2 * off * i) / (n - 1);
+      out.push({ x: v.x + fx * t, z: v.z + fz * t, r });
+    }
+    return out;
   };
   // Only pairs where one of the two moves: a spatial hash of 16 m cells,
   // each moving car checked against its own and the neighbouring cells.
@@ -1232,6 +1328,16 @@ export function collideVehicles(list, onImpact) {
 
 const _cells = new Map(), _moving = [];
 
+// Mass in cars (about 1.4 t), for the blows between vehicles: a car the
+// physics engine drives has its own; a loose parked scooter there stays
+// put for the game (the engine moves it).
+function massOf(v) {
+  if (v.dyn) return v.dyn.prop ? 1e3 : v.dyn.mass / 1400;
+  const d = v.def;
+  if (d.bike) return (d.cycle ? 0.06 : d.moto ? 0.16 : 0.09) + (v.driver ? 0.055 : 0);
+  return d.armored ? 4 : d.bus ? 9 : d.van ? 1.6 : 1;
+}
+
 function collidePair(a, b, circ, onImpact) {
   // (two cars in the physics engine meet there; one going into the river)
   if ((a.dyn && b.dyn) || a.plunge || b.plunge) return;
@@ -1247,14 +1353,19 @@ function collidePair(a, b, circ, onImpact) {
       const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
       const pen = R - dd;
       // A car in the physics engine meeting one outside it: the engine's
-      // keeps its course (its own step answers for it).
-      const ma = a.dyn ? 1e3 : a.def.armored ? 4 : a.def.van ? 1.6 : 1, mb = b.dyn ? 1e3 : b.def.armored ? 4 : b.def.van ? 1.6 : 1;
-      const ta = mb / (ma + mb), tb = ma / (ma + mb);
+      // is not moved out of the overlap (its own step answers for where it
+      // is), but it takes its share of the blow by the masses: a motorbike
+      // shoves a car a little and bounces off it, not the other way round.
+      const pa = a.dyn ? 1e3 : massOf(a), pb = b.dyn ? 1e3 : massOf(b);
+      const ta = pb / (pa + pb), tb = pa / (pa + pb);
       a.x -= nx * pen * ta; a.z -= nz * pen * ta;
       b.x += nx * pen * tb; b.z += nz * pen * tb;
+      const ma = massOf(a), mb = massOf(b);
       const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
       if (rv < 0) {
-        const jimp = -(1.3) * rv / (1 / ma + 1 / mb);
+        // (a light two-wheeler folds into a car more than it bounces)
+        const e = a.def.bike || b.def.bike ? 1.15 : 1.3;
+        const jimp = -e * rv / (1 / ma + 1 / mb);
         a.vx -= (jimp / ma) * nx; a.vz -= (jimp / ma) * nz;
         b.vx += (jimp / mb) * nx; b.vz += (jimp / mb) * nz;
         // Off-centre hits make the cars spin.

@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { fastCulling } from './batchCull.js';
 import { lodRoom } from './batchLod.js';
 
-const SCAN_OBJECTS = 1500; // objects of the scene walked a frame looking for new meshes (scanSome)
+const SCAN_OBJECTS = 600; // objects of the scene walked a frame looking for new meshes (scanSome: the visible scene, some 7 000, in a quarter of a second)
 const TRACK_MS = 3; // milliseconds a frame for taking in what a scan found
 const DETACHED_FRAMES = 240; // out of the scene this long: give its slot back
 const AUTO_MIN = 4; // meshes sharing a plain material before it gets a batch
@@ -536,17 +536,25 @@ export class Batcher {
       while (q && q !== scene) q = q.parent;
       if (!q) this.wake(r);
     }
+    // (whether a parent is in the scene and shown all the way up, worked
+    // out once a frame for each: a car's forty parts share theirs)
+    const F = this.frame;
+    const up = (q) => {
+      if (q === scene) return 2;
+      if (q._bF === F) return q._bS;
+      let s = q.parent ? up(q.parent) : 0;
+      if (s === 2 && !q.visible) s = 1;
+      q._bF = F; q._bS = s;
+      return s;
+    };
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i], o = e.o, b = e.batch, m = b.mesh;
       // Changed material, geometry or shadow flag: let it draw itself.
       if (o.material !== e.mat || o.geometry !== e.src || o.castShadow !== e.cs) { this.untrack(o, e); continue; }
       // In the scene and visible all the way up?
-      let vis = o.visible, q = o.parent, inScene = false;
-      while (q) {
-        if (q === scene) { inScene = true; break; }
-        if (!q.visible) vis = false;
-        q = q.parent;
-      }
+      const st = o.parent ? up(o.parent) : 0;
+      let vis = o.visible && st === 2;
+      const inScene = st !== 0;
       if (!inScene) {
         vis = false;
         if (++e.away > DETACHED_FRAMES) { this.untrack(o, e); continue; }
