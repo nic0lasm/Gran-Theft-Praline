@@ -35,7 +35,7 @@ const MODES = ['auto', ...LEVELS];
 // Automatic mode: the frame rate it holds, by lowering the resolution first
 // (down to MIN_SCALE of the native one), then the quality level.
 // Frames each face of the city reflection probe is spread over.
-const PROBE_SLICES = 3;
+const PROBE_SLICES = 2; // (2: the same peak a frame as 3, a quarter less work a refresh: each slice walks the whole scene)
 // Material order of a sorted draw list item (what the renderer sorts
 // opaque draws by first).
 function drawKey(it) { return (it.groupOrder * 4096 + it.renderOrder) * 1e7 + it.material.id; }
@@ -294,6 +294,7 @@ export class Graphics {
     this.reflHidden = [];
     this.waterHidden = [];
     this.probeHidden = [];
+    this.probeSlices = PROBE_SLICES;
     this.probeActors = () => [];
     this.waterInView = false;
     // People and car parts drawn in batches (see batcher.js). The scene's
@@ -572,7 +573,7 @@ export class Graphics {
     this.sky.uniforms.envLight.value = 1;
     // (the list the renderer fills for this scene: cut right after its sort)
     const list = r.renderLists.get(this.scene, 0), sort = list.sort, k = this.probeSlice;
-    list.sort = (a, b) => { sort(a, b); probeSlice(list, k, this.probeCuts); };
+    list.sort = (a, b) => { sort(a, b); probeSlice(list, k, this.probeCuts, this.probeSlices); };
     r.autoClear = k === 0 && prevClear; // later slices draw over the first
     r.render(this.scene, pc.children[this.probeFace]);
     list.sort = sort;
@@ -581,7 +582,7 @@ export class Graphics {
     r.setRenderTarget(prevRT);
     r.shadowMap.autoUpdate = prevShadow;
     for (const o of hidden) o.visible = o.userData.wasVisible;
-    if (++this.probeSlice < PROBE_SLICES) return;
+    if (++this.probeSlice < this.probeSlices) return;
     this.probeSlice = 0;
     this.probeFace++; // the prefilter at 6, next frame
   }
