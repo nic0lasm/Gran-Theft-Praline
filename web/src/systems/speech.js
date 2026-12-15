@@ -199,6 +199,7 @@ export const LINES = {
   copDragDone: ['C’est bon, t’es à l’abri !', 'Reste là, le SAMU arrive !', 'Appuie sur la plaie, appuie !', 'Tiens bon, ils arrivent !'],
   copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Je le contourne par la droite !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
   viralSeen: ['Eh, c’est le type de la vidéo !', 'Attends… c’est lui sur Pralinegram ?', 'Je te jure, c’est le mec qui tourne partout', 'Regarde, c’est lui !'],
+  copCsu: ['Vous ! Vous êtes sur l’avis du CSU, ne bougez pas !', 'C’est lui, l’individu des caméras ! Les mains !', 'On a votre visage sur les vidéos. Contrôle !'],
   copViral: ['Vous, là ! On vous a vu sur une vidéo.', 'C’est l’individu de la vidéo, je l’ai !', 'Ne bougez pas, on a votre tête en vidéo.'],
   copTaser: ['Police ! Ne bougez plus ou je tire au taser !', 'Stop ! Taser, taser !', 'À terre, tout de suite ! Taser !', 'Arrêtez-vous ou je vous tase !'],
   taserHit: ['Aaaargh !', 'Aïe aïe aïe !', 'Arrêtez, arrêtez !', 'Aaah ! Ça brûle !'],

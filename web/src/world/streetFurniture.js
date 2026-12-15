@@ -131,6 +131,7 @@ export function buildStreetFurniture(world) {
   // Items: { x, z, ry, k (scale), color }.
   const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
+  const cams = [];
 
   // Placers, shared by the curb scan and by real data. ry turns the item's
   // +z axis towards the road.
@@ -183,17 +184,24 @@ export function buildStreetFurniture(world) {
     // height there, facing ry), clamped to its lamp post under the lantern
     // (onLamp), else on an anthracite mast of its own with c domes round
     // the top.
+    // (each one also listed in cams, for the city's video surveillance
+    // centre, systems/cctv.js: where its dome hangs, which way a wall one
+    // looks, and its head items, to break them)
     camera: (x, z, ry, c = 1, onLamp = false, wallY = 0) => {
-      if (wallY) { add(L.camWallHead, x, z, ry, { lift: wallY }); return; }
+      if (wallY) { add(L.camWallHead, x, z, ry, { lift: wallY }); cams.push({ x, z, y: wallY - 0.2, ry, mount: 'wall', heads: [L.camWallHead.at(-1)], y0: wallY }); return; }
       const lp = onLamp && nearestLamp(x, z, 2.5);
       if (lp) {
         const d = Math.hypot(x - lp.x, z - lp.z);
-        add(L.camLampHead, lp.x, lp.z, d > 0.05 ? Math.atan2(x - lp.x, z - lp.z) : ry);
+        const r = d > 0.05 ? Math.atan2(x - lp.x, z - lp.z) : ry;
+        add(L.camLampHead, lp.x, lp.z, r);
+        cams.push({ x: lp.x, z: lp.z, y: 3.85, ry: r, mount: 'lamp', heads: [L.camLampHead.at(-1)], y0: 4.05, lamp: lp });
         return;
       }
       const n = Math.max(1, Math.min(4, c));
       add(L.camMast, x, z, ry);
-      for (let k = 0; k < n; k++) add(L.camHead, x, z, ry + (k * 2 * Math.PI) / n);
+      const cam = { x, z, y: 5.22, ry, mount: 'mast', heads: [], y0: 5.42 };
+      for (let k = 0; k < n; k++) { add(L.camHead, x, z, ry + (k * 2 * Math.PI) / n); cam.heads.push(L.camHead.at(-1)); }
+      cams.push(cam);
       take(x, z, 0, true);
     },
     // A dry riser inlet of the metro: the red box on its pedestal.
@@ -933,6 +941,9 @@ export function buildStreetFurniture(world) {
   return {
     meshes,
     items: L,
+    // The surveillance cameras (systems/cctv.js), each with the instances
+    // of its heads (parts: { im, i }) to tilt one shot down.
+    cams: cams.map((c) => ({ ...c, parts: c.heads.flatMap((h) => partsOf.get(h) || []) })),
     update(time) { updateSignals(time); },
     crossings,
     shelters: L.shelter.concat(L.stop),

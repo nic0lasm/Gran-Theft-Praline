@@ -255,6 +255,13 @@
   #pool kbd { font: 600 10px var(--f-ui); padding: 0 4px; border: 1px solid rgba(255,255,255,.4); border-radius: 3px; }
   #meter .hint { font-size: 12px; opacity: .8; margin-top: 4px; }
   /* Night burglaries (systems/burglary.js): how close the sleepers are to waking. */
+  #cctv { display: none; align-items: center; gap: 7px; margin-top: 6px; align-self: flex-end; padding: 3px 10px 3px 8px; border-radius: 9px; background: var(--plate); font: 700 12px/1.25 var(--f-ui); letter-spacing: .04em; text-transform: uppercase; text-shadow: var(--soft); }
+  #cctv i { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 6px #ff3b30; }
+  #cctv.rec, #cctv.track, #cctv.file { display: inline-flex; }
+  #cctv.rec i, #cctv.track i { animation: hud-blink 1s steps(2, jump-none) infinite; }
+  #cctv.track { color: #ff8a7a; }
+  #cctv.file i { background: #9aa3b2; box-shadow: none; }
+  #cctv.file { opacity: .8; }
   #burgle { position: absolute; bottom: calc(var(--hud-pad) + 150px); left: 50%; transform: translateX(-50%); display: none; width: 260px; padding: 8px 14px 7px; border-radius: 12px; background: var(--plate); text-align: center; font: 600 13px/1.3 var(--f-ui); text-shadow: var(--soft); }
   #burgle .track { height: 8px; margin: 6px 0 5px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
   #burgle .fill { height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, #7fd3a0, #ffd54f 60%, #ff5a4e); transition: width .1s linear; }

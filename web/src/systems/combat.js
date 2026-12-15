@@ -561,6 +561,7 @@ export class CombatSystem {
     if (g.shotGlass && !g.interior) g.shotGlass.blast(pos.x, pos.z, radius * 1.3, from);
     // And the street lamps.
     if (g.lampShots && !g.interior) g.lampShots.blast(pos.x, pos.z, radius * 0.9, from);
+    if (g.cctv && !g.interior) g.cctv.blast(pos.x, pos.z, radius * 0.8);
     // The player.
     if (dp < radius) {
       const k = 1 - dp / radius;

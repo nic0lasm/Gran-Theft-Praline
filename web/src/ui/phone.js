@@ -38,6 +38,7 @@ const CONTACTS = [
   { id: 'avocat', name: 'Maître Berthier', sub: 'Avocat pénaliste', initial: 'A', color: 'c-dark' },
   { id: 'pizza', name: 'Pizza Gone', sub: 'Livrée en 30 secondes', initial: 'P', color: 'c-red' },
   { id: 'raymond', name: 'Raymond Brachet', sub: 'Votre atelier de dragées', initial: 'R', color: 'c-pink', fab: true },
+  { id: 'karim', name: 'Karim (CSU)', sub: 'Opérateur de vidéoprotection, arrangeant', initial: 'K', color: 'c-teal', csu: true },
   { id: 'leo', name: 'Léo (coloc)', sub: 'Studio sous les toits', initial: 'L', color: 'c-teal' },
   { id: 'madame', name: 'Madame de Bellecour', sub: 'Appartement haussmannien', initial: 'M', color: 'c-purple' },
   { id: 'samu', name: 'SAMU (15)', sub: 'Urgences médicales', initial: '15', color: 'c-red' },
@@ -290,7 +291,7 @@ export class Phone {
 
   // Contacts and calls.
   scr_contacts() {
-    const list = CONTACTS.filter((c) => !c.fab || (this.game.fabrique && this.game.fabrique.owned));
+    const list = CONTACTS.filter((c) => (!c.fab || (this.game.fabrique && this.game.fabrique.owned)) && (!c.csu || (this.game.cctv && this.game.cctv.told)));
     this.title('Contacts', `${list.length} favoris`);
     for (const c of list) {
       const b = this.row(c.name, c.sub, '☎', () => this.call(c));
@@ -350,6 +351,10 @@ export class Phone {
         const bc = g.world.bellecourCenter;
         go({ x: bc.x, z: bc.z + 34 }, 'Place Bellecour');
         for (const [id, name] of PLACES) if (g.world.pois[id]) go(g.world.pois[id], name);
+        break;
+      }
+      case 'karim': {
+        if (g.cctv) g.cctv.phoneCall(this, say);
         break;
       }
       case 'raymond': {

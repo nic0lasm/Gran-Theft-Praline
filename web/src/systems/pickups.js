@@ -442,11 +442,15 @@ export class PickupSystem {
     const render = () => {
       // (a GPS tracker under the dashboard: taken out here, carExport.js)
       const items = g.carExport ? g.carExport.shopRows(v, pay) : [];
+      // (a plate read by the city's cameras, systems/cctv.js)
+      const read = v.csuPlate > g.time;
+      if (read) items.push({ label: 'Plaques neuves (relevée par les caméras)', price: 200, action: pay(200, () => { v.csuPlate = 0; hud.toast('Plaques neuves : les caméras ne reconnaîtront plus cette voiture.'); }) });
       const paint = g.police.wanted > 0 ? 300 : 150;
       for (const c of PAINTS) {
-        items.push({ label: `Peinture : ${c.name}${g.police.wanted > 0 ? ' (+ plaques neuves)' : ''}`, price: paint, action: pay(paint, () => {
+        items.push({ label: `Peinture : ${c.name}${g.police.wanted > 0 || read ? ' (+ plaques neuves)' : ''}`, price: paint, action: pay(paint, () => {
           v.bodyMat.color.setHex(c.hex); v.paint = c.hex;
           v.health = Math.max(v.health, v.maxHealth * 0.8); v.repairBody();
+          if (g.police.wanted > 0 || read) v.csuPlate = 0;
           if (g.police.wanted > 0) { g.police.setWanted(0); hud.toast('Nouvelle couleur, nouvelles plaques : la police perd votre trace.'); }
         }) });
       }

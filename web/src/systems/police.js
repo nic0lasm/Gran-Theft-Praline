@@ -250,6 +250,8 @@ export class PoliceSystem {
     }
     // (a passer-by in sight films it)
     if (!hush && g.viral) g.viral.crime(kind, x, z);
+    // (a camera of the city in whose field it happened, systems/cctv.js)
+    if (g.cctv) g.cctv.crime(target, x, z, kind, copSees);
   }
 
   // A witness got through to the police.
@@ -792,6 +794,10 @@ export class PoliceSystem {
           this.faceless = false; this.disguised = false;
           g.hud.toast('Repéré : la police vous a reconnu !');
         }
+      } else if (g.cctv && g.cctv.holds) {
+        // (the surveillance centre has him on a screen: where he is, live)
+        this.lastSeen = { x: pl.x, z: pl.z };
+        this.evade = Math.max(0, this.evade - dt);
       } else {
         this.evade += dt * (pl.traboule > 0 ? 2.5 : 1) * (disg < 1 ? 2 : 1);
         if (this.evade > this.evadeNeeded) {

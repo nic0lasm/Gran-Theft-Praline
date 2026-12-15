@@ -247,6 +247,9 @@ export class WeaponSystem {
     // The lanterns of the street lamps, up on their posts.
     const lh = g.lampShots && g.lampShots.rayHit(o, d, bestD);
     if (lh) { bestD = lh.dist; hit = lh; }
+    // The domes of the surveillance cameras (systems/cctv.js).
+    const ch = g.cctv && g.cctv.rayHit(o, d, bestD);
+    if (ch) { bestD = ch.dist; hit = ch; }
     return hit;
   }
 
@@ -285,6 +288,8 @@ export class WeaponSystem {
       g.dogs.shot(hit.target, from);
     } else if (hit.kind === 'lamp') {
       g.lampShots.shot(hit.target, hit.point, dir, from);
+    } else if (hit.kind === 'cctv') {
+      g.cctv.shot(hit, dir, from);
     } else if (hit.kind === 'newsHeli') {
       g.effects.sparks(hit.point, 0xffe0a0, 5);
       if (from === 'player') g.news.hit(dmg);
