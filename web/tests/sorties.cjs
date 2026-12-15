@@ -95,6 +95,28 @@ const base = process.env.BASE || 'http://localhost:5173';
       const r = where(`sortie ${s.def.id} (${s.door.label || ''})`);
       if (!r.ok) flows.push(r);
     }
+    // The building doors burgled at night (burglary.js): one in four, in
+    // and out through the flat.
+    let flats = 0;
+    if (g.burglary) {
+      g.sky.time = 23.5; g.sky.lastTime = 23.5;
+      const all = g.burglary.doors();
+      for (let i = 0; i < all.length; i += 4) {
+        const d = all[i], s = d.shop || (d.shop = { door: d, def: { id: 'immeuble', home: true }, real: true });
+        g.interiors.fading = false;
+        pl.x = d.x; pl.z = d.z;
+        g.burglary.enter(s);
+        if (!g.interior) { fails.push({ test: 'entrée cambriolage', label: d.label }); continue; }
+        await step(2);
+        g.interiors.leave(true);
+        await step(2);
+        flats++;
+        const r = where(`sortie cambriolage (${d.label})`);
+        if (!r.ok) flows.push(r);
+      }
+      g.burglary.homes.clear();
+      g.sky.time = 11; g.sky.lastTime = 11;
+    }
     // 3. The watch: into the biggest courtyard shut in, and wait.
     let best = -1, bestN = 0;
     const seen = new Uint8Array(n);
@@ -111,11 +133,11 @@ const base = process.env.BASE || 'http://localhost:5173';
       await step(240);
       watch = { from: { x: +x0.toFixed(1), z: +z0.toFixed(1), cells: bestN }, ...where('enfermé → sorti par la garde') };
     }
-    return { reach: G.reachCount, mine: tl, points: audit.length, doors, flows, watch, fails, moves: g.safeGround.moves };
+    return { reach: G.reachCount, mine: tl, points: audit.length, doors, flats, flows, watch, fails, moves: g.safeGround.moves };
   });
   res.errors = errors;
   if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(res, null, 1));
-  console.log(`points ${res.points}, portes ${res.doors}, cases reliées ${res.mine} (jeu ${res.reach})`);
+  console.log(`points ${res.points}, portes ${res.doors}, appartements cambriolés ${res.flats}, cases reliées ${res.mine} (jeu ${res.reach})`);
   for (const f of res.flows) console.log(`${f.ok ? 'ok   ' : 'ÉCHEC'} ${f.test} (${f.x}, ${f.z})`);
   if (res.watch) console.log(`${res.watch.ok ? 'ok   ' : 'ÉCHEC'} garde : cour de ${res.watch.from.cells} m² en (${res.watch.from.x}, ${res.watch.from.z}) → (${res.watch.x}, ${res.watch.z})`);
   for (const f of res.fails) console.log('ÉCHEC', JSON.stringify(f));

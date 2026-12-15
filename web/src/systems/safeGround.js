@@ -135,6 +135,8 @@ export class SafeGround {
       const d = s.door;
       add(`sortie ${s.def.id} (${d.label || ''})`, d.x + d.nx * 1.4, d.z + d.nz * 1.4);
     }
+    // (the building doors burgled at night: burglary.js)
+    if (g.burglary) for (const d of g.burglary.doors()) add(`cambriolage ${d.label}`, d.x + d.nx * 1.4, d.z + d.nz * 1.4);
     (g.world.traboules || []).forEach((t, i) => {
       add(`traboule ${i} a`, t.a.x + t.a.nx * 1.2, t.a.z + t.a.nz * 1.2, false);
       add(`traboule ${i} b`, t.b.x + t.b.nx * 1.2, t.b.z + t.b.nz * 1.2, false);

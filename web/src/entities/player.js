@@ -1931,6 +1931,8 @@ export class Player {
     if (this.shield) target = Math.min(target, 1.5);
     // (a bank's holdall full of notes on his back: no full sprint)
     if (sprint && ml > 0.1 && g.bankJob && g.bankJob.bag) target -= g.bankJob.weight();
+    // (a television in his arms: a careful walk, no running)
+    if (g.burglary && g.burglary.carry && ml > 0.1) target = Math.min(target, this.sneak ? 1.4 : 2.6);
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
@@ -2060,10 +2062,12 @@ export class Player {
       if (this.shield) this.releaseShield(); else this.takeShield(grab);
     } else if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (cab) g.taxi.ride();
-      else if (v && !this.onCar && this.y < 0.3) this.boardVehicle(v);
+      else if (v && !this.onCar && this.y < 0.3) { if (g.burglary.carry) g.burglary.blocked(); else this.boardVehicle(v); }
       else if (dock) this.takeVelov(dock);
     } else if (input.hit('KeyH') && !g.interior && !this.dead) {
       g.taxi.hail();
+    } else if (input.hit('KeyE') && !g.interior && g.burglary.wantsE() && g.burglary.use()) {
+      return;
     } else if (input.hit('KeyE') && tr) {
       this.useTraboule(tr.t, tr.fromA);
     } else if (input.hit('KeyE') && bty && g.bounty.use()) {
@@ -2142,6 +2146,7 @@ export class Player {
     this.h.setGun(gunKind(this, w));
     if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
+    if (g.burglary && g.burglary.carry && (anim === 'walk' || anim === 'run' || anim === 'idle')) anim = 'carry';
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
     if (this.guard) anim = 'guard';

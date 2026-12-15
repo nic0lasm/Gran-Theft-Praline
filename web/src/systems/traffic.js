@@ -863,7 +863,7 @@ export class TrafficSystem {
     this.unparkCd = rand.range(12, 30);
     if (g.interior || g.police.wanted >= 3) return;
     const per = g.world.bellecour && g.world.bellecour.perimeter;
-    const cars = g.vehicles.filter((v) => v.parked && !v.isBoat && !v.def.bike && !v.def.bus && !v.def.armored && !v.dead && !v.mission && !v.playerOwned && !v.glassBroken && !(v.alarmT > 0) &&
+    const cars = g.vehicles.filter((v) => v.parked && !v.isBoat && !v.def.bike && !v.def.bus && !v.def.armored && !v.dead && !v.mission && !v.export && !v.playerOwned && !v.glassBroken && !(v.alarmT > 0) &&
       v !== pl.lastVehicle && !(g.time - v.parkedT < 90) && (v.upY === undefined || v.upY > 0.9) && !(per && per.active && per.inside(v.x, v.z)) &&
       dist(v.x, v.z, pl.x, pl.z) > 15 && dist(v.x, v.z, pl.x, pl.z) < 90);
     for (let k = 0; k < 6 && cars.length; k++) {

@@ -185,7 +185,7 @@ export class Encounters {
     const cars = [];
     for (const v of g.vehicles) {
       if (!v.parked || v.dead || v.driver || v.isBoat || v.def.bike || v.def.bus || v.def.armored || v.def.tow || v.def.police || v.def.ambulance || v.def.fire) continue;
-      if (v.mission || v.playerOwned || v === pl.lastVehicle || v.towBy || (v.alarmT > 0) || (v.upY !== undefined && v.upY < 0.9)) continue;
+      if (v.mission || v.export || v.playerOwned || v === pl.lastVehicle || v.towBy || (v.alarmT > 0) || (v.upY !== undefined && v.upY < 0.9)) continue;
       const d = dist(v.x, v.z, pl.x, pl.z);
       if (d < 18 || d > 55 || !grid.lineOfSight(pl.x, pl.z, v.x, v.z)) continue;
       const door = v.doorPoint(1);
