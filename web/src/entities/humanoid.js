@@ -1008,8 +1008,18 @@ export class Humanoid {
       // Thrown forward under braking, back when it pulls, out of the turn.
       this.torso.rotation.x = -0.12 - clamp((this.lonG || 0) * 0.008, -0.12, 0.14);
       this.torso.rotation.z = clamp(-(this.latG || 0) * 0.016, -0.16, 0.16);
-      this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + 0.25;
-      this.kneeL.rotation.x = this.kneeR.rotation.x = 0.9;
+      // Thighs a little down, shins down to the floor (0.43 and 0.45 long):
+      // where the floor is close under the seat (a low car), the legs reach
+      // forward more and the knees bend less.
+      let tilt = 0.25, knee = 0.9;
+      const drop = this.seatDrop;
+      if (drop != null && drop < 0.52) {
+        tilt = clamp(0.25 * drop / 0.52, 0.02, 0.25);
+        const th = Math.asin(clamp((drop - 0.43 * Math.sin(tilt)) / 0.45, 0, 1));
+        knee = clamp(th - tilt, 0.05, 0.9);
+      }
+      this.legL.rotation.x = this.legR.rotation.x = -Math.PI / 2 + tilt;
+      this.kneeL.rotation.x = this.kneeR.rotation.x = knee;
       // Hands at ten to two on the rim, carried round as the wheel turns
       // (it turns ~5× the road wheels; + is left, anticlockwise to the driver).
       {

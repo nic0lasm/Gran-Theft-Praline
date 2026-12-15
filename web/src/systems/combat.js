@@ -243,7 +243,8 @@ export class CombatSystem {
       this.renderWheel();
     }
     input.wheelOpen = this.wheelOpen;
-    this.timeScale = this.wheelOpen ? 0.22 : 1;
+    // (the slow motion of a stunt jump: stunts.js)
+    this.timeScale = this.wheelOpen ? 0.22 : g.stunts ? g.stunts.slow : 1;
     // Sniper scope.
     this.scoped = !this.wheelOpen && !pl.vehicle && !pl.dead && !g.props.held && !!WEAPONS[pl.weapon].scope && input.aiming();
     if (this.el.scope) this.el.scope.style.display = this.scoped ? 'block' : 'none';

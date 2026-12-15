@@ -587,13 +587,13 @@ function buildBody(def) {
       for (const hx of rest) cabin.push(rbox(0.25, 0.17, 0.11, 0.05, hx, hip + 0.7, z - 0.34, -rake));
     };
     for (const s of [1, -1]) chair(s * sx, fz, 0.5, 0.17, [s * sx]);
-    seats = [{ x: sx, y: hip, z: fz - 0.08 }, { x: -sx, y: hip, z: fz }]; // (the driver sat back from the wheel)
+    seats = [{ x: sx, y: hip, z: fz - 0.08, fy }, { x: -sx, y: hip, z: fz, fy }]; // (the driver sat back from the wheel; fy: the floor, for the legs)
     // Rear bench where the roof leaves head room (not in a coupé).
     const rz = Math.max(fz - 0.92, zB + 0.62);
     let shelf = fz - 0.42;
     if (rz < fz - 0.75 && C.yRoof(rz - 0.2) > hip + 0.75) {
       chair(0, rz, cw - 0.1, 0.22, [sx, -sx]);
-      seats.push({ x: sx, y: hip, z: rz }, { x: -sx, y: hip, z: rz });
+      seats.push({ x: sx, y: hip, z: rz, fy }, { x: -sx, y: hip, z: rz, fy });
       shelf = rz - 0.33;
     }
     // Parcel shelf behind the last seats, up to the rear window.

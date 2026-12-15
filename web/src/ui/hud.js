@@ -551,6 +551,7 @@ export class Hud {
     if (g.carExport) g.carExport.drawMinimap(ctx, P, zoom, dot, flash);
     if (g.cctv) g.cctv.drawMinimap(ctx, P, zoom, dot);
     if (g.hose) g.hose.drawMinimap(dot, flash);
+    if (g.stunts) g.stunts.drawMinimap(dot);
     ctx.restore();
     // A soft shade at the frame's edges (one gradient fill).
     if (!this.miniShade || this.miniShade.w !== W) {

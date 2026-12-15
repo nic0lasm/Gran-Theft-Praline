@@ -1958,11 +1958,15 @@ export class Player {
       if (this.tryClimbCar()) return;
       this.vy = 5.2;
     }
+    // A stunt ramp (stunts.js): up its deck from the toe; its sides are walls.
+    let rampY = g.stunts ? g.stunts.floorAt(this.x, this.z, this.y) : 0;
+    if (rampY < 0) { this.x -= this.vx * dt; this.z -= this.vz * dt; rampY = Math.max(0, g.stunts.floorAt(this.x, this.z, this.y)); }
     // The floor: the ground, or the top of a car he is up on.
     const top = this.y > 0.3 || this.onCar ? this.carTopAt(this.x, this.z) : null;
-    const floor = top && this.y >= top.y - 0.35 ? top.y : 0;
-    if (top && floor && top.v !== this.onCar && this.y <= floor + 0.05 && !this.rag) this.mountCar(top.v);
-    if (this.onCar && (!top || top.v !== this.onCar || !floor)) this.onCar = null; // (stepped off the edge)
+    const carFloor = top && this.y >= top.y - 0.35 ? top.y : 0;
+    const floor = Math.max(rampY, carFloor);
+    if (top && carFloor && top.v !== this.onCar && this.y <= carFloor + 0.05 && !this.rag) this.mountCar(top.v);
+    if (this.onCar && (!top || top.v !== this.onCar || !carFloor)) this.onCar = null; // (stepped off the edge)
     this.vy -= 15 * dt;
     this.y = Math.max(floor, this.y + this.vy * dt);
     if (this.y <= floor) {
@@ -2412,6 +2416,17 @@ export class CameraRig {
     this.yaw -= look.dx * sens;
     this.pitch = clamp(this.pitch + look.dy * sens, -0.6, 1.2);
     this.lockOn(dt, look);
+    // A stunt jump in the air: the camera beside its line (stunts.js).
+    if (g.stunts && g.stunts.cine && !g.interior) {
+      if (this.fpOn) this.leaveFp();
+      if (g.stunts.camera(this.camera, dt)) { this.cineWas = true; return; }
+    }
+    if (this.cineWas) {
+      // (back behind the car, as it rolls on)
+      this.cineWas = false;
+      const v = pl.vehicle;
+      if (v) { this.yaw = v.heading + Math.PI; this.pitch = 0.22; this.lookTimer = 0; }
+    }
     // Recoil comes back down most of the way, quickly.
     if (this.recoil) {
       const back = this.recoil * (1 - Math.exp(-9 * dt));
@@ -2438,7 +2453,11 @@ export class CameraRig {
       }
       d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
       if (v.isHeli) { d += 3 + Math.min(10, v.alt * 0.08); if (this.lookTimer <= 0 && sp <= 2) this.pitch = lerp(this.pitch, 0.3, dt * 1.5); }
-      height = (v.isBoat ? v.y + 0.6 : v.plunge ? v.y : 0) + 1.3 + v.def.hgt * 0.5;
+      // (off the ground, up a ramp or in the air: the view follows, smoothed
+      // so the suspension's bounce does not shake it)
+      const vy0 = v.isBoat ? v.y + 0.6 : v.plunge ? v.y : Math.max(0, v.y || 0);
+      this.carY = v.isBoat || v.plunge || Math.abs(vy0 - (this.carY || 0)) > 6 ? vy0 : lerp(this.carY || 0, vy0, Math.min(1, dt * 9));
+      height = this.carY + 1.3 + v.def.hgt * 0.5;
       target = new THREE.Vector3(v.x, height, v.z);
       fov = 64 + Math.min(sp, 50) * 0.25;
       if (pl.driveAim !== null) {

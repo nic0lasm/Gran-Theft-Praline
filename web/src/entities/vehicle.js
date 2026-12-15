@@ -826,6 +826,9 @@ export class Vehicle {
     r.rotation.set(0, 0, 0);
     h.steer = idx === 0 ? (this.steerK ?? this.steerAngle) : 0;
     h.passenger = idx > 0 && !this.def.bike;
+    // (how far the floor is under the seat, in the rig's units: low cars
+    // fold the legs less, so the feet stay on the floor and not under the car)
+    h.seatDrop = s.fy !== undefined && !this.def.bike ? (s.y - s.fy) / (r.scale.y || 1) : null;
     h.latG = this.latG || 0; h.lonG = this.lonG || 0;
     // Backing up: the driver looks over the shoulder (smoothed).
     h.revK = (h.revK || 0) + ((idx === 0 && this.forwardSpeed < -0.8 ? 1 : 0) - (h.revK || 0)) * Math.min(1, (dt || 1 / 30) * 5);

@@ -19,6 +19,7 @@ const TEXT = {
   robbery: ['Braquage en direct à {p}', 'Il braque les gens à {p} en plein jour'],
   cop: ['Il s’en prend à la police à {p} 🚨', 'Policier attaqué à {p}, c’est chaud'],
   fish: ['Énorme prise sur le quai, {p} 😳🎣', 'Il vient de sortir un monstre du fleuve à {p}', 'Je savais même pas qu’il y avait des poissons comme ça à Lyon 😱 {p}'],
+  jump: ['Il a pris le tremplin à fond à {p} 😱🚗', 'Saut de malade à {p}, il a volé sur 30 mètres', 'GTA dans la vraie vie à {p} 💀'],
   river: ['Une voiture vient de plonger dans le fleuve à {p} 😱', 'Il a sauté le parapet en voiture, {p}… elle coule 💀', 'Dans le Rhône ou la Saône, je sais même plus, mais il y est 😂 {p}'],
 };
 const COMMENTS = {
@@ -30,6 +31,7 @@ const COMMENTS = {
   robbery: ['Partagez pour qu’on le retrouve', 'Plainte déposée j’espère', 'Les gens filment au lieu d’aider…'],
   cop: ['Partagez au max', 'Il va prendre cher', 'Courage aux collègues'],
   fish: ['C’est un silure ?? 😱', 'Remets-le à l’eau stp', 'Je me baigne plus jamais dans le Rhône'],
+  jump: ['Cascadeur ou fou ?', 'La suspension elle a pris cher 😂', 'Il recommence quand ? Je veux filmer'],
   river: ['Le permis bateau il l’a pas', 'Il est sorti ou pas ??', 'Mon cousin pompier dit qu’ils en sortent une par an 😳'],
 };
 // Crimes worth filming (a passer-by who sees one gets the phone out).
