@@ -66,13 +66,14 @@ import plan from './sliceBaked.json';
 import haut from './sliceHaut.json';
 import { ROOM_FX } from './windowRooms.js';
 import { RELIEF, reliefAt, noBend } from './relief.js';
+import { RDC_BLOCKS, setPhotoGround } from './photoGround.js';
 
 const BASE = `${import.meta.env.BASE_URL}photos/${plan.photos}/`;
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const off = query.has('sansilots');
 const sharp = !query.has('sansphotos'); // (?sansphotos: the far models only, as before the street pictures)
-const blocks = off ? [] : plan.blocks.map((b) => ({ ...b, url: `${BASE}${b.id}.glb`, pres: sharp && b.pres ? `${BASE}${b.id}-pres.glb` : null }));
+const blocks = off ? [] : plan.blocks.map((b, i) => ({ ...b, url: `${BASE}${b.id}.glb`, pres: sharp && b.pres ? `${BASE}${b.id}-pres.glb` : null, rdc: RDC_BLOCKS.has(i) ? `${BASE}${b.id}-rdc.glb` : null }));
 
 // (made from this very plan, or none: their vertices know their blocks by their order in it)
 const HAUT = off || query.has('sanshaut') || haut.n !== plan.blocks.length ? [] : haut.cells.map((c) => ({ ...c, url: `${BASE}haut/${c.id}.glb` }));
@@ -645,6 +646,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       scenes[i] = gltf.scene;
       if (sharpScenes[i]) gltf.scene.visible = false;
       state[i] = 2;
+      if (b.rdc) oneRdc(i);
       hautShow(i);
       // Only now may the block take over from the game's buildings (updateNear).
       boxes[i] = new THREE.Box3().setFromObject(gltf.scene);
@@ -654,6 +656,42 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     } finally {
       loading--;
     }
+  };
+  // The photographed ground floors of a block (photoGround.js): with its far
+  // model, a sheet over the game's ground floor on the walls the street
+  // pictures saw clearly; what the game builds proud of those walls gives way.
+  const rdcScenes = [];
+  const oneRdc = async (i) => {
+    const b = blocks[i];
+    try {
+      const gltf = await loader.loadAsync(b.rdc);
+      if (state[i] !== 2) return;
+      const sc = gltf.scene;
+      sc.name = `${b.id}-rdc`;
+      sc.position.set(-166.55, b.y || 0, -36.35);
+      sc.traverse((m) => {
+        if (!m.isMesh) return;
+        m.userData.noChunk = true;
+        m.castShadow = false;
+        m.receiveShadow = true;
+        const mat = m.material;
+        mat.roughness = 0.9;
+        mat.metalness = 0;
+        if (mat.map) { mat.map.anisotropy = 8; releaseAfterUpload(mat.map); if (world.renderer) world.renderer.initTexture(mat.map); }
+      });
+      if (!await show(sc, () => state[i] === 2)) return;
+      rdcScenes[i] = sc;
+      setPhotoGround(i, true);
+    } catch (e) {
+      console.warn(`Îlot ${b.id} (rez-de-chaussée photographié) non chargé :`, e && e.message ? e.message : e);
+    }
+  };
+  const dropRdc = (i) => {
+    setPhotoGround(i, false);
+    const sc = rdcScenes[i];
+    if (!sc) return;
+    release(sc);
+    rdcScenes[i] = null;
   };
   // The sharp model of a block near the camera: loaded once the far one is
   // in, shown in its place (the same mesh: nothing moves), let go further out.
@@ -692,6 +730,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     boxes[i] = null;
     hautShow(i);
     dropSharp(i);
+    dropRdc(i);
     if (!sc) return;
     release(sc);
     scenes[i] = null;
@@ -848,5 +887,6 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     loaded: () => state.reduce((n, s) => n + (s === 2), 0),
     sharp: () => sharpState.reduce((n, s) => n + (s === 2), 0),
     haut: () => hautState.reduce((n, s) => n + (s === 2), 0),
+    rdc: () => rdcScenes.reduce((n, s) => n + !!s, 0),
   };
 }

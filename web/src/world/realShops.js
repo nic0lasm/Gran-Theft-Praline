@@ -49,6 +49,7 @@ import { addShutter, buildShutters } from './shutters.js';
 import { buildTerraces } from './terraces.js';
 import { CHAINS } from './chains.js';
 import { planGroundWindows, buildGroundWindows } from './groundWindows.js';
+import { photoGroundMeshes } from './photoGround.js';
 
 const DIDONE = "Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif";
 const WOODEN = new Set(['bouchon', 'cafe', 'chocolate', 'bread', 'grocery', 'wine', 'cheese', 'books', 'flowers']);
@@ -364,6 +365,9 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
   // open (shutters.js).
   const shutters = buildShutters(world, fronts, shut, awn, frameMat);
   group.add(shutters.mesh, shutters.awnings);
+  // (what stands proud of the walls whose ground floor is photographed gives
+  // way to the photograph, photoGround.js: not the terraces, boards, lights)
+  for (const o of [...group.children]) photoGroundMeshes(o);
   world.shopHours = shutters;
   world.scene.add(group);
   world.entranceDoors = plan.doors.map((d) => ({ x: d.x, z: d.z, nx: d.nx, nz: d.nz, w: d.dw, pros: d.pros || 0, num: d.num }));

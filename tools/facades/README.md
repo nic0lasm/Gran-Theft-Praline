@@ -222,6 +222,32 @@ node ../landmarks/eaves.mjs --in ../../assets/geo/processed/photos/lyon-9 --out 
 cp /tmp/trimmed/*.glb ../../assets/geo/processed/photos/lyon-9/
 ```
 
+**Ground floors** (`rdc.py`, `seg.py`, `rdc_glb.py`, `rdc_mark.py`). The sharp fronts stop at the cut
+(`groundH`, 4.2 m): under them the game built its own ground floor, stone, made-up shopfronts and signs,
+under a photographed building. With `RDC=1`, `texture.py` paints instead, under each sharp street wall
+(`back` <= 0.6 m), a sheet from 0.6 m over the cut down to 0.4 m under the pavement, from the same car
+pictures (`register.py`), brought to the front's colours through the 0.6 m they share. What stands
+between the pictures and the shops is masked per picture (`seg.py`: torchvision's Mask R-CNN, COCO;
+`seg/<id>-v2.png`): a vehicle or a bicycle drops the sample, a person only turns it down (mannequins are
+"people" in every picture of their window). The texels no picture saw clearly (behind a car parked
+for the whole survey) are copied from the same rows a little along the wall when the hole is wide
+(plinths, sills and window bottoms run along the street), smoothed from around when it is small.
+`out/<id>-rdc.json` gives each wall's `cover` (seen over the ground floor) and `cover_low` (its lowest
+1.6 m); the walls were then picked by eye on a contact sheet (`out/<id>-rdc-keep.json`: blurred walls,
+ghosted ones and the ones a delivery van hid are left to the game). `rdc_glb.py` makes one `<id>-rdc.glb`
+per block (a quad per wall, 3 cm in front of the game's wall line, one atlas), `pack.mjs` compresses it,
+and `rdc_mark.py` lists the walls in the plan (`rdc`): the game shows the sheet with the block's far model
+and drops its own dressing in front of those walls under the top of the ground floor
+(web/src/world/photoGround.js); the shops' doors, rooms and people are unchanged. `?sansrdc` shows the
+game's ground floors.
+
+```sh
+RDC=1 SHARP=1 TEX_TARGET=0.016 TEX_NT=6 AGREE=0.25 PICK_SPLIT=0.5 python3 texture.py ilot-051
+python3 rdc_glb.py ilot-051 && node ../landmarks/pack.mjs --in "$FACADES_WORK/glb" --out /tmp/rdc
+cp -al ../../assets/geo/processed/photos/lyon-30 ../../assets/geo/processed/photos/lyon-31
+cp /tmp/rdc/*-rdc.glb ../../assets/geo/processed/photos/lyon-31/ && PHOTOS_VERSION=lyon-31 python3 rdc_mark.py
+```
+
 ## Hosting
 
 The models are in Git LFS, `assets/geo/processed/photos/<version>/`, and not in
