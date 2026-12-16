@@ -54,6 +54,110 @@ export function farCovered(x, z, m = 0) {
 // it): farCity.js draws it, its photographed lump is dropped.
 const TOWER = { x: -1112.5, z: 26.3, r: 9, y: 119 };
 
+// The pieces the cut leaves hanging in the air. Where the game draws its own
+// ground, a model loses its triangles; what stood on that ground (a tree's
+// crown, a lamp, the edge of a roof) can be left whole above the far ground
+// still there, a dark shard in the sky (quai Gailleton by the Rhône's lower
+// quay, the Saône banks). Kept triangles (`kept`: offsets in `idx`) joined
+// by shared corners (positions welded at 2 cm, the pictures' seams split
+// them) make pieces; a piece the cut touched (`cut`: per vertex), smaller
+// than a block (60 m, 3,000 triangles), whose lowest point is more than
+// 2.5 m above another piece's ground under it (8 m cells, not over the
+// water) goes. Returns per kept triangle 1 to drop, or null.
+const HANG = { cell: 8, above: 2.5, size: 60, tris: 3000 };
+function hanging(pos, idx, kept, cut, water) {
+  // (only near the cut: a piece it touched, no wider than HANG.size, lies
+  // within that of a cut corner; a piece reaching the edge of that box may
+  // go on beyond it, and stays)
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < cut.length; i++) if (cut[i]) {
+    const x = pos[i * 3], z = pos[i * 3 + 2];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  const R = HANG.size + 4;
+  x0 -= R; z0 -= R; x1 += R; z1 += R;
+  const inBox = (i) => pos[i * 3] > x0 && pos[i * 3] < x1 && pos[i * 3 + 2] > z0 && pos[i * 3 + 2] < z1;
+  const near = [], edge = [];
+  for (let j = 0; j < kept.length; j++) {
+    const k = kept[j], a = inBox(idx[k]), b = inBox(idx[k + 1]), c = inBox(idx[k + 2]);
+    if (a || b || c) { near.push(j); edge.push(!(a && b && c)); }
+  }
+  if (!near.length) return null;
+  // (corners welded at 2 cm, as numbers: x and z within ±2.6 km, y ±160 m)
+  const wid = new Map(), id = (i) => {
+    const key = ((Math.round(pos[i * 3] * 50) + 131072) * 262144 + Math.round(pos[i * 3 + 2] * 50) + 131072) * 16384 + Math.round(pos[i * 3 + 1] * 50) + 8192;
+    let w = wid.get(key);
+    if (w === undefined) wid.set(key, (w = wid.size));
+    return w;
+  };
+  const tri = new Int32Array(near.length * 3);
+  near.forEach((j, t) => { const k = kept[j]; tri[t * 3] = id(idx[k]); tri[t * 3 + 1] = id(idx[k + 1]); tri[t * 3 + 2] = id(idx[k + 2]); });
+  const cutW = new Uint8Array(wid.size);
+  near.forEach((j, t) => { const k = kept[j]; for (let q = 0; q < 3; q++) if (cut[idx[k + q]]) cutW[tri[t * 3 + q]] = 1; });
+  // (a corner of a cut triangle not shared by a kept one has no id: look it up)
+  for (let i = 0; i < cut.length; i++) if (cut[i] && inBox(i)) {
+    const key = ((Math.round(pos[i * 3] * 50) + 131072) * 262144 + Math.round(pos[i * 3 + 2] * 50) + 131072) * 16384 + Math.round(pos[i * 3 + 1] * 50) + 8192;
+    const w = wid.get(key);
+    if (w !== undefined) cutW[w] = 1;
+  }
+  const par = new Int32Array(wid.size);
+  for (let i = 0; i < par.length; i++) par[i] = i;
+  const find = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
+  for (let t = 0; t < near.length; t++) {
+    const a = find(tri[t * 3]), b = find(tri[t * 3 + 1]), c = find(tri[t * 3 + 2]);
+    par[a] = c; par[b] = c;
+  }
+  // (each piece: lowest point, box, triangles, touched by the cut, at the edge)
+  const pieces = new Map(), of = new Int32Array(near.length), list = [];
+  for (let t = 0; t < near.length; t++) {
+    const r = find(tri[t * 3]);
+    let p = pieces.get(r);
+    if (!p) { pieces.set(r, (p = { id: list.length, t: 0, cut: false, edge: false, y: Infinity, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity })); list.push(p); }
+    of[t] = p.id;
+    p.t++;
+    if (edge[t]) p.edge = true;
+    const k = kept[near[t]];
+    for (let q = 0; q < 3; q++) {
+      const i = idx[k + q], x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      if (cutW[tri[t * 3 + q]]) p.cut = true;
+      if (y < p.y) p.y = y;
+      if (x < p.x0) p.x0 = x; if (x > p.x1) p.x1 = x;
+      if (z < p.z0) p.z0 = z; if (z > p.z1) p.z1 = z;
+    }
+  }
+  const doubt = list.filter((p) => p.cut && !p.edge && p.t <= HANG.tris && Math.max(p.x1 - p.x0, p.z1 - p.z0) <= HANG.size);
+  if (!doubt.length) return null;
+  // (per 8 m cell the lowest point and its piece, and the lowest of another
+  // piece; not over the water)
+  const S = HANG.cell, ground = new Map(), cell = (x, z) => (Math.floor(x / S) + 4096) * 8192 + Math.floor(z / S) + 4096;
+  for (let t = 0; t < near.length; t++) {
+    const k = kept[near[t]], a = idx[k] * 3, b = idx[k + 1] * 3, c = idx[k + 2] * 3;
+    if (water((pos[a] + pos[b] + pos[c]) / 3, (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3)) continue;
+    const pid = of[t];
+    for (const v of [a, b, c]) {
+      const key = cell(pos[v], pos[v + 2]), y = pos[v + 1];
+      let g = ground.get(key);
+      if (!g) ground.set(key, (g = [Infinity, -1, Infinity]));
+      if (y < g[0]) { if (g[1] !== pid) g[2] = g[0]; g[0] = y; g[1] = pid; } else if (pid !== g[1] && y < g[2]) g[2] = y;
+    }
+  }
+  const gone = new Uint8Array(list.length);
+  let any = false;
+  for (const p of doubt) {
+    let gy = Infinity;
+    for (let i = Math.floor(p.x0 / S); i <= Math.floor(p.x1 / S); i++)
+      for (let j = Math.floor(p.z0 / S); j <= Math.floor(p.z1 / S); j++) {
+        const g = ground.get((i + 4096) * 8192 + j + 4096);
+        if (g) gy = Math.min(gy, g[1] === p.id ? g[2] : g[0]);
+      }
+    if (p.y > gy + HANG.above) { gone[p.id] = 1; any = true; }
+  }
+  if (!any) return null;
+  const out = new Uint8Array(kept.length);
+  for (let t = 0; t < near.length; t++) if (gone[of[t]]) out[near[t]] = 1;
+  return out;
+}
+
 const TOP_R = 700, TOP_BACK = 820; // (blocks within TOP_R of a top tile, the top again beyond TOP_BACK)
 const L1_R = 260, L1_BACK = 340;
 const AT_ONCE = 2;
@@ -143,12 +247,24 @@ export function buildFarMesh(world, settleAt) {
         v.fromBufferAttribute(src, i).applyMatrix4(m.matrixWorld);
         pos[i * 3] = v.x; pos[i * 3 + 1] = v.y - settleAt(v.x, v.z); pos[i * 3 + 2] = v.z;
       }
-      const idx = m.geometry.index.array, keep = [];
+      const idx = m.geometry.index.array, kept = [];
+      let cut = null;
       for (let k = 0; k < idx.length; k += 3) {
         const a = idx[k] * 3, b = idx[k + 1] * 3, c = idx[k + 2] * 3;
         const cx = (pos[a] + pos[b] + pos[c]) / 3, cz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3;
-        if (gameOwns(cx, cz)) continue;
+        if (gameOwns(cx, cz)) {
+          if (!cut) cut = new Uint8Array(n);
+          cut[idx[k]] = cut[idx[k + 1]] = cut[idx[k + 2]] = 1;
+          continue;
+        }
         if (Math.hypot(cx - TOWER.x, cz - TOWER.z) < TOWER.r && (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3 > TOWER.y) continue;
+        kept.push(k);
+      }
+      const keep = [];
+      const hang = cut ? hanging(pos, idx, kept, cut, water) : null;
+      for (let j = 0; j < kept.length; j++) {
+        if (hang && hang[j]) continue;
+        const k = kept[j];
         keep.push(idx[k], idx[k + 1], idx[k + 2]);
       }
       const geo = new THREE.BufferGeometry();
