@@ -11,6 +11,7 @@ import { addKnock, hideParts } from './knockExtra.js';
 import * as THREE from 'three';
 import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
 import { applyGroundDetail, GROUND_FX, loadGroundPhotos } from './groundDetail.js';
+import { kerbEdge } from './kerbs.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -251,7 +252,7 @@ function clipPoly(poly, h, keepBelow) {
 // (`w`: the worker, started early so that its code is loaded by then)
 function groundMapOffThread(grid, px, w) {
   if (!w) return Promise.resolve(makeGroundTexture(grid, T, px));
-  const g = { cells: grid.cells.slice(), distEdge: grid.distEdge.slice(), w: grid.w, h: grid.h, paintAs: grid.paintAs || null };
+  const g = { cells: grid.cells.slice(), distEdge: grid.distEdge.slice(), w: grid.w, h: grid.h, paintAs: grid.paintAs || null, kerbEdge: grid.kerbEdge ? grid.kerbEdge.slice() : null };
   return new Promise((resolve) => {
     const done = (tex) => { w.terminate(); resolve(tex); };
     w.onmessage = (e) => {
@@ -259,7 +260,7 @@ function groundMapOffThread(grid, px, w) {
       done(groundTexture(e.data.data, e.data.W, e.data.H));
     };
     w.onerror = (e) => { console.warn('ground map in place:', e.message); done(makeGroundTexture(grid, T, px)); };
-    w.postMessage({ grid: g, T: { ...T }, px }, [g.cells.buffer, g.distEdge.buffer]);
+    w.postMessage({ grid: g, T: { ...T }, px }, [g.cells.buffer, g.distEdge.buffer].concat(g.kerbEdge ? [g.kerbEdge.buffer] : []));
   });
 }
 
@@ -1404,6 +1405,11 @@ export class World {
     // (a rough one at once, a pixel a metre; the full one, 3 px a metre,
     // painted in a worker from the grid as it stands now and swapped in
     // when it comes: groundMap, a promise of that)
+    // (the kerbs drawn on it: the surveyed ones, else the cells' edge
+    // straightened, kerbs.js)
+    const tk = performance.now();
+    kerbEdge(this.grid, T);
+    this.kerbMs = Math.round(performance.now() - tk);
     const rough = makeGroundTexture(this.grid, T, 1);
     rough.userData.noCompress = true;
     this.groundMaterial.map = rough;
@@ -1421,6 +1427,7 @@ export class World {
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
+    this.grid.kerbEdge = null; // (its 25 MB: painted now)
     this.groundMaterial.needsUpdate = true;
   }
 

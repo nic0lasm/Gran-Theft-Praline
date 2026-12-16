@@ -121,6 +121,9 @@ export function groundCells(grid, T) {
   // Cells some object reserves without changing the ground under it (the
   // big wheel's base on the gravel): index, type painted.
   if (grid.paintAs) for (const [i, t] of grid.paintAs) if (c[i] === T.OBST) c[i] = t;
+  // The carriageway and the pavement part at the kerbs (kerbs.js), not at
+  // the cells' staircase.
+  if (grid.kerbEdge) kerbCells(c, grid.kerbEdge, T);
   return c;
 }
 
@@ -130,7 +133,7 @@ export function makeGroundTexture(grid, T, pxPerM = 3) {
 }
 
 // The ground map's pixels (also in a worker, groundWorker.js: `grid` is
-// then { cells, distEdge, w, h, paintAs }), straight into the texture's
+// then { cells, distEdge, w, h, paintAs, kerbEdge }), straight into the texture's
 // bytes, no canvas: 3 px a metre over the whole playable zone is tens of
 // millions of pixels; rows bottom up, as a canvas texture flipped on upload
 // would have them.
@@ -152,9 +155,9 @@ export function paintGround(grid, T, pxPerM = 3) {
   // (the base colours by cell type, flat)
   const base = new Float64Array(256 * 3);
   for (let t = 0; t < 256; t++) { const c = colors[t] || colors[0]; if (c) base.set(c, t * 3); }
-  const dist = grid.distEdge;
+  const dist = grid.distEdge, ke = grid.kerbEdge;
   for (let py = 0; py < H; py++) {
-    const iz = Math.floor(py / pxPerM), row = iz * gw;
+    const iz = Math.floor(py / pxPerM), row = iz * gw, fz = iz + (py - iz * pxPerM + 0.5) / pxPerM - 0.5;
     let o = (H - 1 - py) * W * 4;
     // (cell by cell, its pixels in a row: a noise of their own each)
     for (let ix = 0; ix < gw; ix++) {
@@ -162,8 +165,8 @@ export function paintGround(grid, T, pxPerM = 3) {
       let r0 = base[t * 3], g0 = base[t * 3 + 1], b0 = base[t * 3 + 2], mode = 0;
       const amp = t === T.ROAD ? 14 : 12;
       if (t === T.ROAD) {
-        // Curb: darker strip along the edge.
-        if (dist[row + ix] <= 1.01) mode = 1;
+        // Curb: darker strip along the edge (at the kerb's line below).
+        if (!ke && dist[row + ix] <= 1.01) mode = 1;
         // (Centre lines are painted geometry: see buildRoadMarkings.)
       } else if (t === T.OPEN || t === T.OBST) {
         // Granite slabs, each its own shade (some stained), joints, and a
@@ -177,9 +180,19 @@ export function paintGround(grid, T, pxPerM = 3) {
         // (The granite curb is drawn by the ground shader: groundDetail.js.)
       } else if (t === T.PLAZA) mode = 2; // gravel
       else if (t === T.GRASS) mode = 3;
+      // At the kerb (kerbs.js), pixel by pixel: its side of the line.
+      const atKerb = ke && (t === T.ROAD || t === T.OPEN) && Math.abs(ke[row + ix]) < 1.6;
       for (let s = 0; s < pxPerM; s++, o += 4) {
         const n = (rng() - 0.5) * amp;
         let r = r0 + n, g = g0 + n, b = b0 + n;
+        if (atKerb) {
+          const e = bilinear(ke, gw, grid.h, ix + (s + 0.5) / pxPerM - 0.5, fz);
+          if (e < 0) { r = g = b = e > -1 ? 58 : base[T.ROAD * 3] + n; mode = -1; } else if (t === T.ROAD) {
+            const sh = ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0) % 1000 / 1000;
+            r = base[T.OPEN * 3] + n + (sh - 0.5) * 6; g = base[T.OPEN * 3 + 1] + n + (sh - 0.5) * 6; b = base[T.OPEN * 3 + 2] + n + (sh - 0.5) * 5.7;
+            mode = -1;
+          } else mode = 0;
+        }
         if (mode === 1) r = g = b = 58;
         else if (mode === 2) { const k = (rng() - 0.5) * 24; r += k; g += k * 0.75; b += k * 0.65; } else if (mode === 3) g += (rng() - 0.5) * 25;
         d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
@@ -187,6 +200,24 @@ export function paintGround(grid, T, pxPerM = 3) {
     }
   }
   return { data: d, W, H };
+}
+
+// A value of a per-cell map between the cells' centres (x, z in cells, 0
+// at the first centre).
+function bilinear(a, w, h, x, z) {
+  const x0 = Math.max(0, Math.min(w - 2, Math.floor(x))), z0 = Math.max(0, Math.min(h - 2, Math.floor(z)));
+  const fx = Math.max(0, Math.min(1, x - x0)), fz = Math.max(0, Math.min(1, z - z0)), i = z0 * w + x0;
+  return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fz) + (a[i + w] * (1 - fx) + a[i + w + 1] * fx) * fz;
+}
+
+// The cells the ground is painted with take the kerb's side (kerbs.js
+// kerbEdge: carriageway or pavement only; the lawns, the gravel, the walls
+// stay).
+function kerbCells(c, edge, T) {
+  for (let i = 0; i < c.length; i++) {
+    if (c[i] === T.OPEN && edge[i] < 0) c[i] = T.ROAD;
+    else if (c[i] === T.ROAD && edge[i] > 0) c[i] = T.OPEN;
+  }
 }
 
 export function groundTexture(d, W, H) {
