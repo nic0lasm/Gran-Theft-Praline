@@ -61,6 +61,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { releaseAfterUpload, freeAfterUpload } from '../render/release.js';
+import { shadowWatch } from '../render/shadowCull.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import plan from './sliceBaked.json';
 import haut from './sliceHaut.json';
@@ -330,6 +331,8 @@ hautTex.minFilter = hautTex.magFilter = THREE.NearestFilter;
 hautTex.generateMipmaps = false;
 hautTex.needsUpdate = true;
 const HAUT_SHOW = { tex: { value: hautTex } };
+// (the sun's map keeps the blocks' shadows: drawn again when these change)
+shadowWatch(fadeTex); shadowWatch(cutTex); shadowWatch(hautTex);
 // (a block whose square is in: its footprint, for the handover in updateNear)
 const hautBoxes = [];
 const boxes = [], far = new Uint8Array(2 * N);

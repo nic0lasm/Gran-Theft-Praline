@@ -27,6 +27,7 @@
 
 import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
+import { reliefMaxOver } from '../world/relief.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -303,6 +304,7 @@ function refreshInstCells(src, kids, cell) {
   } finally { CELL = prev; }
   if (total !== n) return false;
   const g = src.geometry;
+  cellsVer++; // (the cells' bounds change: see groupOut)
   const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   for (const k of kids) {
     const list = k.userData.srcIdx, ma = k.instanceMatrix.array;
@@ -434,6 +436,7 @@ export class Chunker {
   }
 
   build(o, mask) {
+    cellsVer++;
     CELL = cellSize(o);
     this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
@@ -552,6 +555,7 @@ export class Chunker {
   }
 
   clear(o, e) {
+    cellsVer++;
     for (const k of e.kids) {
       o.remove(k);
       if (k.isInstancedMesh) { k.dispose(); if (k.geometry.userData.chunkOwned) k.geometry.dispose(); }
@@ -687,13 +691,59 @@ export class Chunker {
 // and its cells (and smaller groups) then stand aside for that render.
 // The sun's map never sees the groups (castShadow off): its cells answer
 // there as ever.
+// (The cells' answers are kept per render: each render, and each of the
+// sun map's two draws when its cache is redrawn, starts a new turn. Kept
+// from the cache's own draw, the cells answered "yes" in the draw over it
+// without asking the cache, which then took them for gone and redrew
+// itself every quarter second.)
+let tok = 0;
+export function superPass() { tok++; }
+
+// A group wholly out of a frustum: every cell under it is out too, asked
+// once for the group instead of once per cell (in every view, the sun's
+// map included, whose cells are otherwise each asked in turn: some three
+// thousand a frame on foot). The group's sphere encloses its cells'
+// spheres as three tests them, grown by the highest relief under it (the
+// relief's own test lifts a sphere by at most that, relief.js): out of
+// one plane, each cell is out of it whatever three would ask, so the same
+// cells are drawn.
+let cellsVer = 0; // (any cell built, dropped or its instances moved)
+const _gs = new THREE.Sphere(), _ls = new THREE.Sphere();
+export const groupCull = { on: true }; // (off for comparisons)
+function groupOut(fr, a) {
+  const ud = a.userData;
+  if (ud._oT === tok && ud._oF === fr) return ud._oV;
+  const e = a.matrixWorld.elements;
+  let U = ud._U;
+  if (U === undefined || U[4] !== cellsVer || U[5] !== e[12] || U[6] !== e[13] || U[7] !== e[14]) {
+    const L = ud.leaves;
+    for (let i = 0; i < L.length; i++) {
+      const c = L[i];
+      if (c.boundingSphere !== undefined) { if (c.boundingSphere === null) c.computeBoundingSphere(); _ls.copy(c.boundingSphere); } else { if (c.geometry.boundingSphere === null) c.geometry.computeBoundingSphere(); _ls.copy(c.geometry.boundingSphere); }
+      _ls.applyMatrix4(c.matrixWorld);
+      if (i === 0) _gs.copy(_ls); else _gs.union(_ls);
+    }
+    const p = _gs.center, r = _gs.radius;
+    if (U === undefined) U = ud._U = new Float64Array(8);
+    U[0] = p.x; U[1] = p.y; U[2] = p.z; U[3] = r + Math.max(0, reliefMaxOver(p.x - r, p.z - r, p.x + r, p.z + r)) + 1;
+    U[4] = cellsVer; U[5] = e[12]; U[6] = e[13]; U[7] = e[14];
+  }
+  let out = false;
+  const planes = fr.planes;
+  for (let k = 0; k < 6; k++) { const pl = planes[k], n = pl.normal; if (n.x * U[0] + n.y * U[1] + n.z * U[2] + pl.constant < -U[3]) { out = true; break; } }
+  ud._oT = tok; ud._oF = fr; ud._oV = out;
+  return out;
+}
 let supersInstalled = false;
-export function installSupers() {
+export function installSupers(renderer) {
   if (supersInstalled) return;
   supersInstalled = true;
   const F = THREE.Frustum.prototype, inner = F.intersectsObject;
   const openAt = [], openFr = [], openOk = [];
-  let tok = 0;
+  if (renderer) {
+    const render = renderer.render;
+    renderer.render = function (scene, camera) { tok++; return render.call(this, scene, camera); };
+  }
   const leaf = (fr, c) => {
     if (c._supT === tok && c._supF === fr) return c._supV;
     const v = inner.call(fr, c);
@@ -705,8 +755,10 @@ export function installSupers() {
     if (up === undefined && ud.superOf === undefined) return inner.call(this, o);
     if (up !== undefined) {
       for (let a = up; a; a = a.userData.up) { const L = a.userData.level; if (openAt[L] === a && openFr[L] === this && openOk[L]) return false; }
+      if (groupCull.on) for (let a = up; a; a = a.userData.up) if (groupOut(this, a)) return false;
     } else tok++; // (a group at the top: the start of its cells' turn)
     const leaves = ud.leaves;
+    if (leaves && groupCull.on && groupOut(this, o)) { const L = ud.level; openAt[L] = o; openFr[L] = this; openOk[L] = false; return false; }
     if (!leaves) return leaf(this, o);
     let ok = chunkSupers.on && !ud.mixed;
     if (ok) for (let i = 0; i < leaves.length; i++) if (!leaf(this, leaves[i])) { ok = false; break; }

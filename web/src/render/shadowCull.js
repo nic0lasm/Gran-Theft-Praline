@@ -20,10 +20,14 @@
 // its centre snapped to SNAP metres, the sun's direction kept until it
 // turned by TURN. The static part is drawn again when the centre jumps, the
 // sun turned, a cached caster moved (it is drawn each frame from then on:
-// `hot`), went away or hid, or many new ones came.
+// `hot`), went away or hid, changed what it draws in place (geometry,
+// range, material: drawn over the copy meanwhile), or many new ones came,
+// or a texture its depth shader reads changed (shadowWatch: the blocks'
+// crossfades).
 
 import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
+import { superPass } from './chunker.js';
 
 export const shadowCull = { on: true, tested: 0, hidden: 0 };
 export const shadowCache = { on: true, statics: 0, refreshes: 0, skipped: 0, why: '' };
@@ -98,6 +102,15 @@ function casterOut(o) {
 }
 
 // ---- The cache of the static casters --------------------------------------
+// Data textures some casters' depth shaders read (a block's crossfade to its
+// photograph, what shows from high up): when one changes, the cached
+// shadows of those casters are out of date (see shadowWatch).
+const watched = new Map(); // texture -> its version when the cache was drawn
+export function shadowWatch(tex) { if (tex && !watched.has(tex)) watched.set(tex, -1); }
+function watchMoved() {
+  for (const [t, v] of watched) if (t.version !== v) return true;
+  return false;
+}
 const C = { sun: null, cx: NaN, cy: 0, cz: NaN, dx: 0, dy: -1, dz: 0, dist: 200, need: true, dirty: false, at: -1e9, rt: null, mode: 0, seen: 0, stillN: 0 };
 const snaps = new Map(); // cached caster -> its matrix (and instances) when drawn
 const hot = new WeakSet(); // moved once: drawn each frame
@@ -118,6 +131,7 @@ function snapSun(sun) {
   dx /= l; dy /= l; dz /= l;
   const cx = Math.round(t.x / SNAP) * SNAP, cz = Math.round(t.z / SNAP) * SNAP;
   const late = now() - C.at > GAP;
+  if (late && !C.dirty && watched.size && watchMoved()) C.dirty = 'fondu';
   if (cx !== C.cx || cz !== C.cz || C.need || ((dx * C.dx + dy * C.dy + dz * C.dz < TURN || C.dirty) && late)) {
     shadowCache.why = cx !== C.cx || cz !== C.cz ? 'centre' : C.need ? 'need' : C.dirty ? C.dirty : 'soleil';
     C.cx = cx; C.cz = cz; C.cy = reliefAt(cx, cz) + (t.y - reliefAt(t.x, t.z));
@@ -130,13 +144,28 @@ function snapSun(sun) {
   sun.target.updateMatrixWorld();
 }
 
+// (its place, its instances, and what it draws: a geometry swapped, its
+// range or vertices changed, another material)
 function snapOf(o, r) {
-  const e = o.matrixWorld.elements;
+  const e = o.matrixWorld.elements, g = o.geometry, ix = g.index, m = o.material;
   r[0] = e[0]; r[1] = e[2]; r[2] = e[5]; r[3] = e[10]; r[4] = e[12]; r[5] = e[13]; r[6] = e[14];
   r[7] = o.isInstancedMesh ? o.instanceMatrix.version * 65536 + o.count : -1;
+  r[8] = g.id; r[9] = g.drawRange.start; r[10] = g.drawRange.count;
+  r[11] = (ix ? ix.version : -1) * 65536 + (g.attributes.position ? g.attributes.position.version : -1);
+  r[12] = Array.isArray(m) ? -1 : m.id;
   return r;
 }
 function same(o, r) {
+  const e = o.matrixWorld.elements, g = o.geometry;
+  if (r[4] !== e[12] || r[5] !== e[13] || r[6] !== e[14] || r[0] !== e[0] || r[1] !== e[2] || r[2] !== e[5] || r[3] !== e[10] ||
+    r[7] !== (o.isInstancedMesh ? o.instanceMatrix.version * 65536 + o.count : -1) || r[8] !== g.id) return false;
+  const ix = g.index, m = o.material;
+  return r[9] === g.drawRange.start && r[10] === g.drawRange.count &&
+    r[11] === (ix ? ix.version : -1) * 65536 + (g.attributes.position ? g.attributes.position.version : -1) &&
+    r[12] === (Array.isArray(m) ? -1 : m.id);
+}
+
+function placed(o, r) {
   const e = o.matrixWorld.elements;
   return r[4] === e[12] && r[5] === e[13] && r[6] === e[14] && r[0] === e[0] && r[1] === e[2] && r[2] === e[5] && r[3] === e[10] &&
     r[7] === (o.isInstancedMesh ? o.instanceMatrix.version * 65536 + o.count : -1);
@@ -156,7 +185,10 @@ function cacheTest(object) {
   if (r) {
     C.seen++;
     if (same(object, r)) return false;
-    hot.add(object); snaps.delete(object); C.dirty = 'bouge';
+    // (moved: drawn each frame from now on; in place but drawn otherwise,
+    // a far version of a cell, a door's shape: drawn over the copy until
+    // the copy is drawn again)
+    if (placed(object, r)) { if (!C.dirty) C.dirty = 'change'; } else { hot.add(object); snaps.delete(object); C.dirty = 'bouge'; }
   }
   return true;
 }
@@ -181,12 +213,12 @@ export function installShadowCull(renderer) {
   F.intersectsObject = function (object) {
     if (C.mode && !cacheTest(object)) return false;
     if (!orig.call(this, object)) return false;
-    if (C.mode === 1) { snaps.set(object, snapOf(object, new Float64Array(8))); return true; }
+    if (C.mode === 1) { snaps.set(object, snapOf(object, new Float64Array(13))); return true; }
     // (in the map's square and not cached: new since the last redraw?
     // counted once it has stayed put a while)
     if (C.mode === 2 && !object.isBatchedMesh && !object.isSkinnedMesh && !hot.has(object)) {
       let w = still.get(object);
-      if (!w) still.set(object, w = { r: snapOf(object, new Float64Array(8)), n: 0 });
+      if (!w) still.set(object, w = { r: snapOf(object, new Float64Array(13)), n: 0 });
       else if (same(object, w.r)) w.n++; else { snapOf(object, w.r); w.n = 0; }
       if (w.n >= STILL) C.stillN++;
     }
@@ -204,6 +236,7 @@ export function installShadowCull(renderer) {
       // (the post passes' quads: no lights, nothing to do with the cache)
       if (lights && lights.includes(sun)) C.need = true;
       active = live;
+      superPass();
       try { return render.apply(this, a); } finally { active = was; live = false; }
     }
     try {
@@ -215,9 +248,11 @@ export function installShadowCull(renderer) {
         scene.traverseVisible((o) => { if (o.castShadow && !o.frustumCulled && (o.isMesh || o.isLine || o.isPoints)) { off.push(o); o.castShadow = false; } });
         snaps.clear();
         C.mode = 1; active = false;
+        superPass();
         try { render.apply(this, a); } finally { for (const o of off) o.castShadow = true; C.mode = 0; }
         renderer.copyTextureToTexture(sun.shadow.map.depthTexture, cacheTarget(renderer, sun.shadow.map).depthTexture);
         C.need = false; C.dirty = false; C.at = now();
+        for (const t of watched.keys()) watched.set(t, t.version);
         still.clear();
         shadowCache.refreshes++;
         shadowCache.statics = snaps.size;
@@ -229,6 +264,7 @@ export function installShadowCull(renderer) {
       this.needsUpdate = true;
       const clear = renderer.clear;
       renderer.clear = () => {};
+      superPass();
       try { render.apply(this, a); } finally { renderer.clear = clear; C.mode = 0; }
       shadowCache.skipped = C.seen;
       if (C.seen < snaps.size) C.dirty = 'parti'; else if (C.stillN > NEW_MAX) C.dirty = 'nouveaux';
