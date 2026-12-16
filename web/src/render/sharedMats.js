@@ -103,7 +103,9 @@ function bindOwn(renderer, scene, camera, geometry, material) {
 }
 
 const families = new Map();
-export const SHARED = { families, check: null };
+// (the family of a shared material: not in its userData, which clone() copies as JSON)
+const familyOf = new WeakMap();
+export const SHARED = { families, familyOf };
 
 // Puts a mesh under the family of its material (its pictures kept on the
 // mesh); its own material is let go if another stands for it. Nothing when
@@ -119,7 +121,7 @@ export function shareMaterial(mesh) {
   let f = families.get(key);
   if (!f) {
     f = { mat, n: 0, key };
-    mat.userData.family = f;
+    familyOf.set(mat, f);
     families.set(key, f);
   } else if (f.mat !== mat) {
     mat.dispose();
@@ -141,7 +143,7 @@ export function ownMaps(mesh) {
 // mesh draws with it); a material marked userData.keep stays.
 export function releaseMaterial(mesh) {
   for (const t of new Set(ownMaps(mesh))) t.dispose();
-  const mat = mesh.material, f = mat.userData.family;
+  const mat = mesh.material, f = familyOf.get(mat);
   if (f) {
     if (--f.n === 0) {
       families.delete(f.key);
