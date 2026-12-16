@@ -17,6 +17,11 @@ import { reliefPull } from '../world/relief.js';
 // meet in the engine: collideVehicles settles them, so a simulated car is
 // not stopped dead by a scooter it cannot push.
 export const L_STATIC = 0, L_MOVING = 1, L_CAR = 2, L_KIN = 3;
+// And a helicopter's wreck (heliCrash.js), which may come down on a roof:
+// it meets the buildings at their real heights (L_ROOF: columns raised from
+// world.roofTops round it, and a ground of their own) and not the walls of
+// the grid, which stand 24 m high for whatever runs in the street.
+export const L_ROOF = 4, L_WRECK = 5;
 const BLOCK = 8; // grid cells per static block side
 const STEP = 1 / 60;
 
@@ -102,21 +107,25 @@ export class BodyWorld {
     settings.mMaxBodies = 8192;
     settings.mMaxBodyPairs = 16384;
     settings.mMaxContactConstraints = 8192;
-    const objectFilter = new J.ObjectLayerPairFilterTable(4);
+    const objectFilter = new J.ObjectLayerPairFilterTable(6);
     objectFilter.EnableCollision(L_STATIC, L_MOVING);
     objectFilter.EnableCollision(L_STATIC, L_CAR);
     objectFilter.EnableCollision(L_MOVING, L_MOVING);
     objectFilter.EnableCollision(L_MOVING, L_CAR);
     objectFilter.EnableCollision(L_MOVING, L_KIN);
     objectFilter.EnableCollision(L_CAR, L_CAR);
-    const bp = new J.BroadPhaseLayerInterfaceTable(4, 2);
+    objectFilter.EnableCollision(L_ROOF, L_WRECK);
+    for (const l of [L_MOVING, L_CAR, L_KIN, L_WRECK]) objectFilter.EnableCollision(L_WRECK, l);
+    const bp = new J.BroadPhaseLayerInterfaceTable(6, 2);
     bp.MapObjectToBroadPhaseLayer(L_STATIC, new J.BroadPhaseLayer(0));
     bp.MapObjectToBroadPhaseLayer(L_MOVING, new J.BroadPhaseLayer(1));
     bp.MapObjectToBroadPhaseLayer(L_CAR, new J.BroadPhaseLayer(1));
     bp.MapObjectToBroadPhaseLayer(L_KIN, new J.BroadPhaseLayer(1));
+    bp.MapObjectToBroadPhaseLayer(L_ROOF, new J.BroadPhaseLayer(0));
+    bp.MapObjectToBroadPhaseLayer(L_WRECK, new J.BroadPhaseLayer(1));
     settings.mObjectLayerPairFilter = objectFilter;
     settings.mBroadPhaseLayerInterface = bp;
-    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 4);
+    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(bp, 2, objectFilter, 6);
     this.jolt = new J.JoltInterface(settings);
     J.destroy(settings);
     this.system = this.jolt.GetPhysicsSystem();
@@ -131,11 +140,11 @@ export class BodyWorld {
     this.ready = true;
   }
 
-  addStaticBox(x, y, z, hx, hy, hz, friction = 0.8) {
+  addStaticBox(x, y, z, hx, hy, hz, friction = 0.8, layer = L_STATIC) {
     const J = Jolt;
     const he = new J.Vec3(hx, hy, hz), at = new J.RVec3(x, y, z);
     const shape = new J.BoxShape(he, 0.02);
-    const s = new J.BodyCreationSettings(shape, at, J.Quat.prototype.sIdentity(), J.EMotionType_Static, L_STATIC);
+    const s = new J.BodyCreationSettings(shape, at, J.Quat.prototype.sIdentity(), J.EMotionType_Static, layer);
     s.mFriction = friction;
     s.mRestitution = 0.05;
     const body = this.bi.CreateBody(s);
@@ -192,6 +201,8 @@ export class BodyWorld {
           open = row;
         }
         if (skip && this.itemStatics) this.itemStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
+        // (the kerb stones along the surveyed lines, systems/kerbBumps.js)
+        if (this.kerbStatics && g === this.game.world.grid) this.kerbStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
         this.blocks.set(key, { ids, t: this.clock });
       }
     }
@@ -230,6 +241,7 @@ export class BodyWorld {
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
     if (this.loose) for (const p of this.loose) near.push(p.x, p.z);
+    if (this.wrecks) for (const p of this.wrecks) near.push(p.x, p.z);
     // (and the trams' modules: systems/tram.js, after the cars)
     const tm = g.tram && g.tram.mods.length ? g.tram.mods : null, nv = g.vehicles.length, nAll = nv + (tm ? tm.length : 0);
     for (let k = 0; k < nAll; k++) {
@@ -301,6 +313,7 @@ export class BodyWorld {
       if (this.dyn) for (const v of [...this.dyn.cars.keys(), ...this.dyn.props.keys()]) { v.dyn = null; v.q = null; v.y = 0; v.chassis.position.set(0, 0, 0); v.sync(); }
       this.users.clear();
       if (this.loose) this.loose.clear();
+      if (this.wrecks) this.wrecks.clear();
       console.error('Physique désactivée :', e && e.message ? e.message : e);
     }
   }
@@ -337,7 +350,7 @@ export class BodyWorld {
     this.clock += dt;
     const dyn = this.dyn, pv = this.game.player.vehicle;
     if ((this.manageT -= dt) <= 0 || (pv && !pv.isBoat && (pv.def.bike ? pv.dyn : !pv.dyn))) { this.manageT = 0.25; dyn.manage(); }
-    if (!this.users.size && !dyn.cars.size && !dyn.props.size && !(this.loose && this.loose.size)) {
+    if (!this.users.size && !dyn.cars.size && !dyn.props.size && !(this.loose && this.loose.size) && !(this.wrecks && this.wrecks.size)) {
       if (this.cars.size) for (const v of [...this.cars.keys()]) this.dropCar(v);
       // Nobody falling: the walls built round the last ones go too (they
       // would pile up over the city otherwise).

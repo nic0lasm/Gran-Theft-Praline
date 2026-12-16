@@ -5,10 +5,13 @@
 //   (forward and back), Q/D turn; let go and it hovers where it is.
 // An arcade flight model: the tilt of the rotor disc pushes it along, the
 // collective holds its height, the tail swings it round and the body banks
-// into the turns. Buildings are solid up to their roofs (it can land on
-// one, carefully), the ground is where the game's level world has it (the
-// slopes are drawn raised round it, relief.js). Hit something fast enough
-// and it is damaged; past its health it goes down smoking and blows up.
+// into the turns. Buildings are solid up to their real roofs (world.roofTops:
+// it can land on one, carefully), the ground is where the game's level world
+// has it (the slopes are drawn raised round it, relief.js). Hit something
+// fast enough and it is damaged; past its health it goes down smoking. The
+// rotor's sweep into a facade breaks the blades. Lost in the air (its
+// turbine dead, the blades broken, left with nobody at the controls), it is
+// heliCrash.js that brings it down: the spin, the fall, the wreck.
 // F once landed (or within a jump of the ground) gets out.
 //
 // It goes through the rest of the game as a boat does (isBoat: not in the
@@ -23,7 +26,8 @@ import { rand, dist, clamp, lerp } from '../util.js';
 
 export const PAD = { x: -210, z: 558, heading: 0.9 }; // the middle of Bellecour's east half, clear of trees and lamps
 const LIFT = 1.07; // root above the ground when on the skids
-const ROOF = 20; // the game's buildings as solids up to here
+const BLADE = 4.7; // the rotor's sweep that strikes (the blades reach 5.05)
+const HUB = 1.84;
 const CEIL = 240;
 const SPIN_UP = 0.32; // per second (about three seconds to lift)
 
@@ -155,8 +159,12 @@ export class Helis {
     this.respawnT = 0;
   }
 
-  // Ground under (x, z) for the skids: the street, or a roof.
-  floor(x, z) { return this.game.grid.type(x, z) === T.BUILD ? ROOF : 0; }
+  // Ground under (x, z) for the skids: the street, or a roof (its real height).
+  floor(x, z) {
+    const w = this.game.world;
+    if (w.grid.type(x, z) !== T.BUILD) return 0;
+    return w.roofTops ? w.roofTops.top(x, z) : 20;
+  }
 
   reset() {
     for (const h of this.list) this.game.scene.remove(h.mesh);
@@ -210,7 +218,7 @@ export class Helis {
     if (!h) return;
     // In flight: out of the door, a free fall (parachute.js); the machine
     // left to itself falls.
-    if (h.alt > 2.5 && g.para && !pl.dead && !h.exploded) { this.ditch(pl, h); return; }
+    if (h.alt > 2.5 && g.para && !pl.dead && !h.exploded && !(h.crash && h.crash.phase !== 'fall')) { this.ditch(pl, h); return; }
     if (!force && h.alt > 2.5) { g.hud.toast('Posez-vous d’abord (Maj pour descendre).'); return; }
     h.driver = null;
     h.engine = false;
@@ -227,7 +235,7 @@ export class Helis {
     g.audio.door();
     g.events.emit('exitVehicle', h);
     // (jumped from a little height: a fall)
-    if (h.alt > 1.2 && pl.knockDown) { pl.y = 0; if (pl.knockDown({ x: h.vx * 0.5, y: 0.5, z: h.vz * 0.5 }, 1)) pl.hurt(h.alt * 4); }
+    if (h.alt > 1.2 && pl.knockDown && !h.crash) { pl.y = 0; if (pl.knockDown({ x: h.vx * 0.5, y: 0.5, z: h.vz * 0.5 }, 1)) pl.hurt(h.alt * 4); }
   }
 
   ditch(pl, h) {
@@ -276,6 +284,9 @@ export class Helis {
   // (Q: left), coll −1..1 }. Returns the speed of a blow taken (0: none).
   fly(h, dt, c) {
     const g = this.game;
+    // Going down for good: heliCrash.js has it.
+    if (h.crash) return 0;
+    if (!h.landed && (h.dead || (h.ditched && h.alt > 3))) { this.crashOut(h); return 0; }
     h.rotorK = clamp(h.rotorK + (h.engine && !h.dead ? SPIN_UP : -0.25) * dt, 0, 1);
     const lift = h.rotorK > 0.9 ? 1 : 0;
     const air = !h.landed;
@@ -302,23 +313,32 @@ export class Helis {
       h.vx *= Math.exp(-6 * dt); h.vz *= Math.exp(-6 * dt);
     }
     // Up and down: the collective, or a fall without lift.
-    const vyT = h.dead ? -14 : h.ditched && air ? -16 : h.burnTimer > 0 ? -2.5 + c.coll * 2 : lift ? c.coll * 7 : air ? -9 * (1 - h.rotorK) : 0;
-    h.vy = lerp(h.vy, vyT, Math.min(1, dt * (h.dead ? 0.8 : 1.8)));
+    const vyT = h.burnTimer > 0 ? -2.5 + c.coll * 2 : lift ? c.coll * 7 : air ? -9 * (1 - h.rotorK) : 0;
+    h.vy = lerp(h.vy, vyT, Math.min(1, dt * 1.8));
     const ox = h.x, oz = h.z, oy = h.y;
     h.x += h.vx * dt; h.z += h.vz * dt; h.y += h.vy * dt;
     if (h.y > CEIL) { h.y = CEIL; h.vy = Math.min(0, h.vy); }
-    if (h.dead || (h.ditched && air)) { h.heading += dt * 3.5; h.roll = Math.sin(g.time * 2.3) * 0.3; }
     // Walls: the four points of the machine against the buildings below
-    // their roofs.
+    // their roofs (coming down from above onto one: the skids land there).
     let impact = 0;
-    if (h.y - LIFT < ROOF + 0.3) {
-      for (const p of h.corners()) {
-        if (g.grid.type(p.x, p.z) !== T.BUILD) continue;
-        if (oy - LIFT >= ROOF - 0.05 && g.grid.type(ox + (p.x - h.x), oz + (p.z - h.z)) === T.BUILD) continue; // (over the roof)
-        impact = Math.max(impact, h.speed);
-        h.x = ox; h.z = oz;
-        h.vx *= -0.3; h.vz *= -0.3;
-        break;
+    for (const p of h.corners()) {
+      const top = this.floor(p.x, p.z);
+      if (h.y - LIFT >= top - 0.05 || oy - LIFT >= top - 0.05) continue;
+      impact = Math.max(impact, h.speed);
+      h.x = ox; h.z = oz;
+      h.vx *= -0.3; h.vz *= -0.3;
+      break;
+    }
+    // The rotor's sweep against a facade standing higher than it: the
+    // blades break, and down it comes.
+    if (air && h.rotorK > 0.4) {
+      const hy = h.y + HUB;
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4, tx = h.x + Math.sin(a) * BLADE, tz = h.z + Math.cos(a) * BLADE;
+        if (this.floor(tx, tz) <= hy - 0.2) continue;
+        h.dead = true; h.engine = false; h.health = 0;
+        this.crashOut(h, { x: tx, z: tz, nx: Math.sin(a), nz: Math.cos(a), y: hy });
+        return Math.max(impact, 8);
       }
     }
     // The big wheel on Bellecour in its season: the rim and its cabins (in
@@ -334,8 +354,9 @@ export class Helis {
         h.vx *= -0.3; h.vz *= -0.3; h.vy *= -0.3;
       }
     }
-    // The ground (or a roof) under the skids.
-    const fl = this.floor(h.x, h.z);
+    // The ground (or a roof) under the skids: the highest under any of its points.
+    let fl = this.floor(h.x, h.z);
+    for (const p of h.corners()) fl = Math.max(fl, this.floor(p.x, p.z));
     if (h.y - LIFT <= fl) {
       const hit = Math.max(0, -h.vy) + h.speed * 0.4;
       h.y = fl + LIFT;
@@ -349,18 +370,58 @@ export class Helis {
       h.burnTimer -= dt;
       if ((h.smokeT = (h.smokeT || 0) - dt) <= 0) { h.smokeT = 0.08; h.mesh.updateMatrixWorld(); g.effects.smoke(h.chassis.localToWorld(_v.set(0, 1.2, -1)), 0.1, 1.4); }
       if (h.landed && (h.burnTimer <= 0 || impact > 8)) this.blowUp(h);
-      // (the turbine dies in the air: it comes down spinning, and blows up there)
-      else if (h.burnTimer <= 0) { h.dead = true; h.engine = false; }
+      // (the turbine dies in the air: it comes down spinning, heliCrash.js)
+      else if (h.burnTimer <= 0) { h.dead = true; h.engine = false; this.crashOut(h); return impact; }
     }
     if (h.dead && h.landed && !h.exploded) this.blowUp(h);
-    // (left in the air with nobody at the controls: it comes down hard)
-    if (h.ditched && h.landed && !h.exploded) { if (impact > 3 || h.vy < -6) this.blowUp(h); else h.ditched = false; }
+    if (h.ditched && h.landed) h.ditched = false; // (it was low enough to settle)
     h.sync();
     // The rotor, the blur of its disc, the strobe.
     h.m.rotor.rotation.y += dt * 42 * h.rotorK;
     h.m.disc.material.opacity = 0.16 * h.rotorK;
     h.m.strobeMat.emissiveIntensity = h.rotorK > 0.2 && (g.time % 1.1) < 0.08 ? 6 : 0;
     return impact;
+  }
+
+  // Lost in the air: handed over to heliCrash.js (strike: where its rotor
+  // met a wall). Whoever is aboard comes down with it.
+  crashOut(h, strike = null) {
+    const g = this.game;
+    if (h.crash) return;
+    h.dead = true; h.engine = false; h.landed = false;
+    const shot = h.burnTimer > 0 || h.health <= 0;
+    const r = g.heliCrash.down({
+      x: h.x, y: h.y, z: h.z, vx: h.vx, vy: h.vy, vz: h.vz, yaw: h.heading, pitch: h.pitch, roll: h.roll, w: h.yawRate,
+      root: h.mesh, body: h.chassis, rotor: h.m.rotor, disc: h.m.disc, rpm: h.rotorK, src: h, name: 'joueur',
+      from: h.driver === 'player' || h.playerOwned ? 'player' : 'npc',
+      // (its turbine dead and the tail hit: it spins; left with nobody at
+      // the controls, the turbine winding down, it only sinks and drifts)
+      tail: shot, power: shot ? 0.7 : h.rotorK * 0.5, powerT: shot ? 2.5 : 4,
+      onLand: (rec, k, fl) => this.crashLanded(h, k, fl),
+      onBlow: () => { h.exploded = true; },
+      onGone: () => { this.remove(h); this.respawnT = h.ditched ? 90 : 600; },
+    });
+    h.crash = r;
+    if (strike) g.heliCrash.strike(r, strike.nx, strike.nz, new THREE.Vector3(strike.x, strike.y, strike.z));
+  }
+
+  // Down with the player aboard: thrown out of the wreck, hurt by the blow.
+  crashLanded(h, k, fl) {
+    const g = this.game, pl = g.player;
+    if (pl.vehicle !== h) return;
+    this.leave(pl, true);
+    if (fl.water) {
+      pl.x = h.x; pl.z = h.z; pl.y = fl.y - 0.3; pl.swim = true;
+    } else if (fl.roof || g.grid.blocked(pl.x, pl.z)) g.safeGround.land(pl, 'épave d’hélicoptère');
+    pl.hurt(k > 7 ? (k - 5) * 9 : 6);
+    if (!pl.dead && !fl.water && pl.knockDown) {
+      // (his body where he stands now, not in the seat it was drawn in)
+      pl.y = 0;
+      pl.h.root.position.set(pl.x, 0, pl.z);
+      pl.h.root.updateMatrixWorld(true);
+      pl.knockDown({ x: h.vx * 0.4, y: 0.6, z: h.vz * 0.4 }, 1);
+    }
+    if (!pl.dead) g.hud.toast('Sortez de là, ça va exploser !');
   }
 
   blowUp(h) {
@@ -384,6 +445,7 @@ export class Helis {
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const h = this.list[i];
+      if (h.crash) continue; // (heliCrash.js has it, and takes it away)
       // (out of sight beyond 220 m, unless it is the one he flies)
       const far = h.driver !== 'player' && Math.abs(h.x - pl.x) + Math.abs(h.z - pl.z) > 300 && dist(h.x, h.z, pl.x, pl.z) > 220;
       if (h.mesh.visible === far) h.mesh.visible = !far;
@@ -406,7 +468,7 @@ export class Helis {
     // On foot next to one: F to get in. (and not through its cabin)
     if (!pl.vehicle && !pl.dead && !pl.rag && !pl.sky && !g.interior) {
       for (const hh of this.list) {
-        if (hh.alt > 2 || !hh.contains(pl.x, pl.z, 0.25)) continue;
+        if (hh.crash || hh.alt > 2 || !hh.contains(pl.x, pl.z, 0.25)) continue;
         const ux = pl.x - hh.x, uz = pl.z - hh.z, rx = Math.cos(hh.heading), rz = -Math.sin(hh.heading);
         const side = ux * rx + uz * rz >= 0 ? 1 : -1, lat = Math.abs(ux * rx + uz * rz);
         pl.x += rx * side * (hh.halfW + 0.26 - lat); pl.z += rz * side * (hh.halfW + 0.26 - lat);

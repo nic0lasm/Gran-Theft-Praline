@@ -1589,9 +1589,18 @@ export class Player {
     // A scooter that hits something hard: the rider goes over the bars
     // (off a skateboard, much less does it).
     if (v.def.bike && impact > (v.def.skate ? 3 : 6.5) && !v.isBoat) { if (!v.def.skate) v.damage((impact - 6) * 14); this.throwOff(v, pvx, pvz, Math.max(impact, v.def.skate ? 7 : 0)); return; }
+    // A kerb met by a wheel (systems/kerbBumps.js): the thump, and on two
+    // wheels taken at a slant, a fall; little wheels square on, over the bars.
+    const kerb = g.kerbs ? g.kerbs.drive(v, dt) : null;
+    if (kerb === 'over') {
+      this.throwOff(v, pvx, pvz, 6 + v.forwardSpeed * 0.5);
+      v.vx = pvx * 0.1; v.vz = pvz * 0.1;
+      g.hud.toast('Les petites roues butent sur la bordure : par-dessus le guidon.');
+      return;
+    }
     // The rear wheel locked while leaned over: the bike lowsides, slides
     // away on its flank and the rider skids down the road beside it.
-    if (v.lowside) { this.lowside(v); return; }
+    if (v.lowside) { this.lowside(v, kerb === 'fall'); return; }
     // A skateboard rolled straight into a kerb: the wheels stop dead, the
     // rider does not (an ollie, Space, hops it).
     if (v.def.skate) {
@@ -1803,7 +1812,7 @@ export class Player {
     return false;
   }
 
-  lowside(v) {
+  lowside(v, kerb = false) {
     const side = v.lowside, vx = v.vx, vz = v.vz, sp = Math.hypot(vx, vz);
     v.lowside = 0;
     // (the rider low and sliding, not launched)
@@ -1812,7 +1821,7 @@ export class Player {
     v.vx = vx * 0.85; v.vz = vz * 0.85;
     v.knock = -side;
     v.bikeLean = 0;
-    this.game.hud.toast('Roue arrière bloquée en virage : la moto se couche.');
+    this.game.hud.toast(kerb ? 'La roue avant prend la bordure en biais : chute.' : 'Roue arrière bloquée en virage : la moto se couche.');
   }
 
   throwOff(v, vx, vz, k, upK = 1) {

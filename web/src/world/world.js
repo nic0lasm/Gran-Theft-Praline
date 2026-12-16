@@ -16,6 +16,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Grid, T } from './grid.js';
+import { RoofTops } from './roofTops.js';
 import {
   makeGroundTexture, groundTexture, makeSignTexture, deriveNormalMap,
   BAY_W, FLOOR_H, BAYS, FLOORS, GROUND_H, SHOP_BAYS,
@@ -444,6 +445,8 @@ export class World {
     this.buildingTops = new Map();
     // Their roofs' lowest edges, for the occlusion of the far city (occlusion.js).
     const occ = [];
+    // How high each building stands, for what flies (roofTops.js).
+    const tops = this.roofTops = new RoofTops(g);
     for (const m of meshes) {
       const rng = makeRng(hashString(m.name));
       const info = {
@@ -489,7 +492,7 @@ export class World {
         // wall feet (wallAt: plaques, numbers) are kept.
         info.landmark = true;
         for (const t of tris) {
-          if (t.n.y > 0.35) g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
+          if (t.n.y > 0.35) { g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD); tops.tri(t.tri[0], t.tri[1], t.tri[2]); }
           else if (Math.abs(t.n.y) <= 0.35) {
             const we = wallEdge(t.tri, t.n);
             if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info });
@@ -534,9 +537,12 @@ export class World {
         if (we && we.bottom) this.glbBottoms.push({ ...we.bottom, info: inf });
         if (we && we.top) this.glbTops.push({ ...we.top, info: inf });
       };
+      // (under real pans, the roof drawn: the pans over the flat top they stand on)
+      const topAt = pans ? (x, z) => Math.max(cap, roofHeightAt(pans, x, z)) : null;
       for (const t of tris) {
         if (t.n.y > 0.35) {
           g.fillTriangle(t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, T.BUILD);
+          tops.tri(t.tri[0], t.tri[1], t.tri[2], topAt);
           occ.push([t.tri[0].x, t.tri[0].z, t.tri[1].x, t.tri[1].z, t.tri[2].x, t.tri[2].z, pans ? cap : Math.min(t.tri[0].y, t.tri[1].y, t.tri[2].y)]);
           add(pans ? t.tri.map((v) => new THREE.Vector3(v.x, cap, v.z)) : t.tri, t.n, baked ? infoRoof : false);
           continue;
