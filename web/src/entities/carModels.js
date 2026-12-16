@@ -1583,6 +1583,54 @@ export function crush(meshes, sgn, zEnd, zBack, W, beltY, now, from) {
   return touched;
 }
 
+// A rollover: the roof pressed down onto the cabin. Every vertex above the
+// belt line goes down by the crush there, nothing at the belt and all of it
+// at the roof, so the pillars bend over; deeper on the side that struck
+// (c.skew), the whole glasshouse pushed sideways (c.lean, metres at the
+// roof), the roof rails drawn in and the roof panel rippled. `from` is the
+// crush already done: only the difference is added, as in crush().
+function roofDepth(c, x, W) { return c && c.d ? c.d * clamp01(1 + c.skew * x / W, 0.3, 1.7) : 0; }
+
+export function crushRoof(meshes, beltY, H, W, now, from) {
+  const span = H - beltY;
+  if (span < 0.15) return false;
+  const maxD = 0.6, cap = span * 0.7;
+  const lean = now.lean - (from ? from.lean : 0);
+  let touched = false;
+  for (const m of meshes) {
+    if (!m.geometry.attributes.position || !m.geometry.attributes.normal || m.geometry.index) continue;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const bs = m.geometry.boundingSphere;
+    if (bs.center.y + bs.radius < beltY) continue;
+    const geo = ownShape(m, maxD, (x, y) => y > beltY);
+    if (!geo) continue;
+    const a = geo.attributes.position.array, o = geo.userData.orig;
+    const b = geo.userData.base || (geo.userData.base = o.slice());
+    const moved = CR.moved;
+    moved.length = 0;
+    for (let i = 0, n = geo.attributes.position.count; i < n; i++) {
+      const k = i * 3, ox = o[k], oy = o[k + 1], oz = o[k + 2];
+      if (oy <= beltY) continue;
+      const step = Math.min(cap, roofDepth(now, ox, W)) - Math.min(cap, roofDepth(from, ox, W));
+      if (step <= 0 && !lean) continue;
+      // (the pillars bend: a little less just over the belt, all of it at
+      // the top; never so steep that a lower vertex overtakes a higher one)
+      const t = Math.min(1, (oy - beltY) / span), f = t * (1.3 - 0.3 * t);
+      const h = Math.sin(ox * 37.1 + oy * 91.7 + oz * 53.3) * 43758.5453, rn = h - Math.floor(h);
+      const s = Math.max(0, step);
+      const my = -s * f * (0.9 + 0.2 * rn) + s * f * (0.045 * Math.sin(oz * 8.3 + ox * 3.7) + 0.07 * (rn - 0.5));
+      const mx = lean * f - Math.sign(ox) * s * 0.1 * f * Math.min(1, Math.abs(ox) / W);
+      a[k] += mx; a[k + 1] += my;
+      b[k] += mx; b[k + 1] += my;
+      moved.push(i);
+    }
+    if (!moved.length) continue;
+    touched = true;
+    reshade(geo, moved, maxD);
+  }
+  return touched;
+}
+
 // A mesh's own geometry to dent, with its shape as built kept aside (or
 // null if the blow cannot reach it: near(x, y, z) on a shared shape's
 // vertices). A shape shared with the other cars of its type is copied

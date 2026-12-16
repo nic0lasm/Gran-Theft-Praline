@@ -828,6 +828,18 @@ export class Game {
         if (v.coastT > 0) v.coastT -= dt;
         if (v.speed > 0.05) v.physics(dt, { throttle: 0, steer: 0, handbrake: !(v.coastT > 0) }, this.grid);
       }
+      // On its roof and still: oil and fuel run where they should not, the
+      // engine bay smokes, then catches; left there, the car burns (the
+      // open-world rule: a car does not stay on its roof). Rocked back onto
+      // its wheels in time, it is spared.
+      if (v.dyn && !v.dead && !(v.burnTimer > 0) && v.upY < -0.3 && v.speed < 1.5 && !v.mission && !v.export && !v.personal && !v.isBoat) {
+        v.flipT = (v.flipT || 0) + dt;
+        if (v.flipT > 6) {
+          if (v === pl.vehicle && !v.leakTold) { v.leakTold = true; this.hud.toast('Sur le toit, l’essence coule sur le moteur : sortez (F) ou remettez-la sur ses roues (Q / D)'); }
+          v.leak = true;
+          v.damage(dt * v.maxHealth / 16);
+        }
+      } else if (v.flipT && v.upY > 0.5) { v.flipT = 0; v.leakTold = false; }
       if (v.burnTimer > 0 && !v.dead) {
         v.burnTimer -= dt;
         if (Math.random() < dt * 25) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.5, 0.5), 1.2, v.z + rand.range(-0.5, 0.5)));
