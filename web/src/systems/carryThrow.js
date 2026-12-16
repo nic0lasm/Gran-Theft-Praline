@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { clamp, dist, rand } from '../util.js';
 import { leaveCar } from './roadRage.js';
+import { T } from '../world/grid.js';
 
 // What can be lifted (kg at most), and how it is named in the hints.
 const MAX_KG = 25;
@@ -35,6 +36,23 @@ export class CarryThrow {
     this.flying = []; // thrown records { rec, t, hit: Set }
     this.scanT = 0;
     this.near = null;
+  }
+
+  // A wall of the engine there (the cells of street items are not: the
+  // items have their own shapes, debris.js).
+  wall(x, z) {
+    const g = this.game, gr = g.grid, c = g.debris && g.debris.cells;
+    return gr.blocked(x, z) && !(c && gr.type(x, z) === T.OBST && c.has(gr.iz(z) * gr.w + gr.ix(x)));
+  }
+
+  // Is the box of what he holds, about (x, z) and turned to (fx, fz),
+  // clear of the walls? (its corners and the middle of its sides)
+  clear(x, z, fx, fz, H) {
+    const bx = H.bx, a = (H.flat ? bx.hy : bx.hz) + 0.05, w = bx.hx + 0.05;
+    for (const [u, v] of [[0, 0], [a, 0], [-a, 0], [0, w], [0, -w], [a, w], [a, -w], [-a, w], [-a, -w]]) {
+      if (this.wall(x + fx * u + fz * v, z + fz * u - fx * v)) return false;
+    }
+    return true;
   }
 
   reset() {
@@ -143,8 +161,7 @@ export class CarryThrow {
       // At his feet in front, standing as it stood (a chair on its legs).
       const fx = Math.sin(pl.heading), fz = Math.cos(pl.heading);
       let r = 0.35 + Math.max(H.bx.hx, H.bx.hz);
-      const grid = g.grid;
-      if (grid.blocked(pl.x + fx * r, pl.z + fz * r)) r = 0.1;
+      if (this.wall(pl.x + fx * r, pl.z + fz * r)) r = 0.1;
       p.set(pl.x + fx * r, H.bx.cy + 0.03, pl.z + fz * r);
       d.piece.quaternion.setFromAxisAngle(_Y, pl.heading);
     }
@@ -171,8 +188,13 @@ export class CarryThrow {
     const piece = d.piece;
     this.pose(pl, piece.position, piece.quaternion, H);
     piece.position.y += 0.3;
-    // (not from inside a wall: from his chest then)
-    if (g.grid.blocked(piece.position.x, piece.position.z)) piece.position.set(pl.x + fx * 0.15, piece.position.y, pl.z + fz * 0.15);
+    // Its whole box clear of the walls (a wall at his back, a facade in
+    // front): moved forward, else back towards his chest, where it fits.
+    const P0 = piece.position, x0 = P0.x, z0 = P0.z;
+    for (const k of [0, 0.15, 0.3, 0.45, 0.6, -0.15, -0.3]) {
+      P0.set(x0 + fx * k, P0.y, z0 + fz * k);
+      if (this.clear(P0.x, P0.z, fx, fz, H)) break;
+    }
     const vel = _v.set(fx * Math.cos(pitch) * sp + (pl.vx || 0) * 0.6, Math.sin(pitch) * sp + 0.5, fz * Math.cos(pitch) * sp + (pl.vz || 0) * 0.6);
     // Tumbling end over end, top first (a sign or a bike less: it goes
     // like a spear).
@@ -270,7 +292,7 @@ export class CarryThrow {
       // A car.
       for (const v of g.vehicles) {
         if (v.isBoat || v.removed || F.hit.has(v) || Math.abs(v.x - p.x) > 6 || Math.abs(v.z - p.z) > 6) continue;
-        if (!v.contains(p.x, p.z, R * 0.6)) continue;
+        if (!v.contains(p.x, p.z, R + 0.12)) continue;
         const top = (v.y || 0) + (v.def.hgt || 1.4);
         if (p.y - R > top) continue;
         F.hit.add(v);
