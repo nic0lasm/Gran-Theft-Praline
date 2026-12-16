@@ -85,7 +85,7 @@ export function fastCulling(mesh) {
   // square's list; instances moved since (dirty) are filed again before the
   // next test.
   let cellOf = new Int32Array(0), slotOf = new Int32Array(0), dirtyMark = new Uint8Array(0);
-  const cells = new Map(), cellList = [];
+  const cells = new Map(), cellList = [], staleList = [];
   let dirty = [], rebuild = true, fileOn = false;
   const forget = (id) => {
     if (id < n) valid[id] = 0;
@@ -150,7 +150,7 @@ export function fastCulling(mesh) {
     const c = cellList[k], ids = c.ids, at = slotOf[i], last = ids.pop();
     if (last !== i) { ids[at] = last; slotOf[last] = at; }
     cellOf[i] = -1;
-    c.stale = true;
+    if (!c.stale) { c.stale = true; staleList.push(c); }
   };
   const grow = (c, i) => {
     const o = i * 4, x = spheres[o], y = spheres[o + 1], z = spheres[o + 2], r = spheres[o + 3], b = c.b;
@@ -184,7 +184,7 @@ export function fastCulling(mesh) {
       const cap2 = Math.max(len, 64);
       if (cellOf.length < cap2) { cellOf = new Int32Array(cap2 * 2); slotOf = new Int32Array(cap2 * 2); dirtyMark = new Uint8Array(cap2 * 2); }
       cellOf.fill(-1); dirtyMark.fill(0); dirty = [];
-      cells.clear(); cellList.length = 0;
+      cells.clear(); cellList.length = 0; staleList.length = 0;
       for (let i = 0; i < len; i++) file(i);
       return;
     }
@@ -192,13 +192,15 @@ export function fastCulling(mesh) {
       for (let k = 0; k < dirty.length; k++) { const i = dirty[k]; dirtyMark[i] = 0; unfile(i); if (i < len) file(i); }
       dirty.length = 0;
     }
-    for (let k = 0; k < cellList.length; k++) {
-      const c = cellList[k];
+    // (only the squares some instance left)
+    for (let k = 0; k < staleList.length; k++) {
+      const c = staleList[k];
       if (!c.stale) continue;
       c.stale = false;
       c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity, Infinity]);
       for (let j = 0; j < c.ids.length; j++) grow(c, c.ids[j]);
     }
+    staleList.length = 0;
   };
   // A square against the view's sides: 0 out, 1 across, 2 wholly in.
   const EPS = 1e-3;
@@ -218,11 +220,11 @@ export function fastCulling(mesh) {
   // inView[i] set for those of squares wholly in view, inSight[i] for those
   // of squares where nothing can be behind the blocks (occlusion.js clearQ:
   // seen from above, most of them).
-  let cand = new Int32Array(0), inView = new Uint8Array(0), inSight = new Uint8Array(0);
+  let cand = new Int32Array(0), inView = new Uint8Array(0), inSight = new Uint8Array(0), mark = new Uint8Array(0);
   const gather = (occ) => {
     refile();
     const len = mesh._instanceInfo.length;
-    if (cand.length < len) { cand = new Int32Array(len * 2); inView = new Uint8Array(len * 2); inSight = new Uint8Array(len * 2); }
+    if (cand.length < len) { cand = new Int32Array(len * 2); inView = new Uint8Array(len * 2); inSight = new Uint8Array(len * 2); mark = new Uint8Array(len * 2); }
     let m = 0;
     for (let k = 0; k < cellList.length; k++) {
       const c = cellList[k], ids = c.ids, nI = ids.length;
@@ -238,7 +240,14 @@ export function fastCulling(mesh) {
       const w = side === 2 ? 1 : 0;
       for (let j = 0; j < nI; j++) { const i = ids[j]; cand[m++] = i; inView[i] = w; inSight[i] = seen; }
     }
-    cand.subarray(0, m).sort();
+    // (in their own order: sorted when few, else read back in one sweep
+    // of the numbers, the same list without the sort's cost)
+    if (m * 8 < len) cand.subarray(0, m).sort();
+    else {
+      for (let q = 0; q < m; q++) mark[cand[q]] = 1;
+      let k = 0;
+      for (let i = 0; i < len; i++) if (mark[i] === 1) { mark[i] = 0; cand[k++] = i; }
+    }
     return m;
   };
 
