@@ -116,6 +116,7 @@ import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, clamp, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
+import { CarryThrow } from './systems/carryThrow.js';
 import { TaxiService } from './systems/taxi.js';
 import { RescueService, FireBrigade } from './systems/rescue.js';
 
@@ -161,6 +162,7 @@ export class Game {
     this.pauseReason = null;
     this.alarms = new Set(); // cars whose alarm is going off
     this.debris = new StreetDebris(this);
+    this.carry = new CarryThrow(this);
     this.taxi = new TaxiService(this);
     this.rescue = new RescueService(this);
     this.fireBrigade = new FireBrigade(this);
@@ -412,6 +414,7 @@ export class Game {
     if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
+    if (this.carry) this.carry.reset();
     if (this.para) this.para.reset();
     if (this.heliCrash) this.heliCrash.reset();
     if (this.kerbs) { this.kerbs.reset(); this.kerbs.ready(); } // (the lines read now, behind the fade: ~80 ms once)
@@ -1110,6 +1113,7 @@ export class Game {
     this.nightlife.update(dt);
     this.tram.update(dt);
     if (!this.interior) this.debris.update(dt);
+    this.carry.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);
     this.pizza.update(dt);

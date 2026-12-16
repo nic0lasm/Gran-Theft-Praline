@@ -519,6 +519,7 @@ export class StreetDebris {
       }
       for (let i = this.down.length - 1; i >= 0; i--) {
         const d = this.down[i];
+        if (d.held) continue; // (in the player's hands, systems/carryThrow.js)
         const px = d.piece && d.piece.parent ? d.piece.position.x : d.it.x, pz = d.piece && d.piece.parent ? d.piece.position.z : d.it.z;
         const dp = Math.min(dist(d.it.x, d.it.z, g.player.x, g.player.z), dist(px, pz, g.player.x, g.player.z));
         // Lying still far off: its body goes; near again, it gets one back.

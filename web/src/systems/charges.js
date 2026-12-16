@@ -524,7 +524,7 @@ export class Charges {
   preUpdate() {
     const g = this.game, pl = g.player, input = g.input;
     if (g.paused || pl.dead) return;
-    if (input.hit('KeyG') && this.list.length && !pl.cuffed && !(g.burglary && g.burglary.carry) && !(g.props && g.props.held)) {
+    if (input.hit('KeyG') && this.list.length && !pl.cuffed && !(g.burglary && g.burglary.carry) && !(g.props && g.props.held) && !(g.carry && g.carry.held)) {
       input.pressed.delete('KeyG');
       this.detonateAll();
     }

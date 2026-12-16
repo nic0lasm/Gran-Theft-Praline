@@ -111,6 +111,27 @@ export class ShotGlass {
     return false;
   }
 
+  // Something thrown (systems/carryThrow.js), its leading point at
+  // `point`, R its size, E its energy (J): a pane there cracks, or comes
+  // down if the blow is hard enough (or a second one). True when glass
+  // took it.
+  thrown(point, from, E, R) {
+    if (this.game.interior) return false;
+    for (const pn of this.near(point.x, point.z, 3)) {
+      if (pn.broken) continue;
+      const f = pn.f, dx = point.x - f.x, dz = point.z - f.z;
+      const u = dx * f.nz - dz * f.nx, d = dx * f.nx + dz * f.nz;
+      if (u < pn.a - R * 0.5 || u > pn.b + R * 0.5 || point.y < pn.v0 - R * 0.5 || point.y > pn.v1 + R * 0.5 || d < f.dGlass - 0.5 || d > 0.45) continue;
+      const uu = clamp(u, pn.a + 0.1, pn.b - 0.1), yy = clamp(point.y, pn.v0 + 0.1, pn.v1 - 0.1);
+      pn.hits++;
+      const area = (pn.b - pn.a) * (pn.v1 - pn.v0);
+      if (E > 90 || pn.hits >= 2 || area < 1.3) this.shatter(pn, from, uu, yy);
+      else this.crack(pn, uu, yy);
+      return true;
+    }
+    return false;
+  }
+
   // A vehicle against a wall (k: how fast it closed on it, m/s): the panes
   // of a shop front across its nose (or its side) give way; a slow nudge
   // only stars the glass.
