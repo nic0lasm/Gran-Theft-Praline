@@ -84,6 +84,24 @@ export function reliefSlope(x, z) {
   return [(reliefAt(x + d, z) - reliefAt(x - d, z)) / (2 * d), (reliefAt(x, z + d) - reliefAt(x, z - d)) / (2 * d)];
 }
 
+// What the slope does to a body that can slide or roll freely on it: the
+// game's ground is level (the grid, the physics engine), so gravity's pull
+// down the slope is given by hand. A point held to the surface y = h(x, z)
+// with no friction gains g ∇h / (1 + |∇h|²) of horizontal speed per second,
+// downhill. Written into out ([ax, az], m/s²); returns the slope's size
+// (rise per metre), 0 on the level.
+const G = 9.81;
+export function reliefPull(x, z, out) {
+  const d = STEP;
+  const sx = (reliefAt(x + d, z) - reliefAt(x - d, z)) / (2 * d);
+  const sz = (reliefAt(x, z + d) - reliefAt(x, z - d)) / (2 * d);
+  const s2 = sx * sx + sz * sz;
+  if (s2 < 1e-6) { out[0] = out[1] = 0; return 0; }
+  const k = -G / (1 + s2);
+  out[0] = k * sx; out[1] = k * sz;
+  return Math.sqrt(s2);
+}
+
 const tex = new THREE.DataTexture(H, NX, NZ, THREE.RedFormat, THREE.FloatType);
 tex.minFilter = tex.magFilter = THREE.NearestFilter;
 tex.generateMipmaps = false;

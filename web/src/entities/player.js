@@ -11,7 +11,8 @@ import { clamp, dampAngle, wrapAngle, dist, lerp, rand } from '../util.js';
 import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
-import { reliefAt } from '../world/relief.js';
+import { reliefAt, reliefPull } from '../world/relief.js';
+const _pull = [0, 0];
 import { leaveCar } from '../systems/roadRage.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
@@ -1652,7 +1653,17 @@ export class Player {
     // each gear change and races when the wheels spin.
     const rpm01 = v.dyn ? clamp((Math.max(800, v.dyn.rpm || 0) - 800) / 5700, 0, 1) : Math.min(1, Math.abs(v.forwardSpeed) / v.def.maxSpeed);
     if (v.def.cycle) g.audio.engine(false, 0, 0);
-    else g.audio.engine(true, rpm01, Math.abs(controls.throttle), v.def.bike ? 'bike' : v.def.bus ? 'bus' : 'car');
+    else if (v.stalled) {
+      // The engine died in the crash: silence, steam, and the starter while
+      // he holds a pedal down, until it catches.
+      g.audio.engine(false, 0, 0);
+      if (!v.stallTold) { v.stallTold = true; g.hud.toast('Le moteur a calé dans le choc : tenez Z ou S pour lancer le démarreur'); }
+      if (Math.abs(controls.throttle) > 0.1) {
+        const r = v.starter(dt);
+        if ((this.crankSnd = (this.crankSnd || 0) - dt) <= 0) { this.crankSnd = 0.14; g.audio.tone(46 + Math.random() * 8, 0.11, 0.07, 'sawtooth'); g.audio.noiseBurst(0.08, 380, 0.05); }
+        if (r === 'caught') { g.audio.noiseBurst(0.35, 160, 0.22); g.audio.tone(60, 0.4, 0.1, 'sawtooth', 0, 30); g.hud.toast('Le moteur repart'); }
+      }
+    } else g.audio.engine(true, rpm01, Math.abs(controls.throttle), v.def.bike ? 'bike' : v.def.bus ? 'bus' : 'car');
     // Squealing tyres: sliding sideways, spinning or locked on the road.
     let slip = 0;
     if (v.dyn && v.dyn.wheels) {
@@ -1962,7 +1973,15 @@ export class Player {
     if (sprint && ml > 0.1) target += fit * 0.8;
     // Running shoes bought at Courir: a little faster everywhere.
     if (g.stats.sneakers && ml > 0.1 && !aiming && !photo) target += sprint ? 0.6 : 0.25;
-    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) : dt * 0.2), 0, 1);
+    // Up a slope (relief.js) he slows and a sprint winds him sooner; down a
+    // gentle one he lets himself go a little, down a steep one he holds back.
+    let grade = 0;
+    if (ml > 0.1 && !g.interior && reliefPull(this.x, this.z, _pull)) {
+      grade = -(_pull[0] * mx + _pull[1] * mz) / 9.81;
+      target *= grade > 0 ? Math.max(0.55, 1 - grade * (sprint ? 1.9 : 1.4)) : grade > -0.1 ? 1 - grade * 0.5 : Math.max(0.8, 1.05 + (grade + 0.1) * 1.5);
+    }
+    this.grade = grade;
+    this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) * (1 + Math.max(0, grade) * 6) : dt * 0.2), 0, 1);
     // Badly hurt, or shot in the leg: a limp, and no sprinting.
     this.legT = Math.max(0, (this.legT || 0) - dt);
     const limp = Math.max(clamp((32 - this.health) / 20, 0, 1), this.legT > 0 ? 0.75 : 0);
