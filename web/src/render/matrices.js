@@ -19,6 +19,10 @@ import { Object3D } from 'three';
 function updateMatrixWorld(force) {
   // (A sleeping group, see Batcher.sleep: nothing in it moves.)
   if (this.matrixFrozen === true) return;
+  // (a box of the chunker's cells, see chunker.js binTree: nothing in it
+  // moves on its own, it follows its source; brought up to date when
+  // built and whenever the source moves)
+  if (this.matrixStatic === true && force !== true && this.matrixWorldNeedsUpdate !== true) return;
   // A group marked freezeHidden (an interior nobody is in: thousands of
   // objects) is brought up to date once after it is hidden, then left as
   // it is until it shows again or its parent moves.
