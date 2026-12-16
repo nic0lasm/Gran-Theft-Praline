@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { J, L_MOVING, L_CAR, carShape } from './physics.js';
 import { WEATHER } from './weather.js';
+import { clamp } from '../util.js';
 
 const STEP = 1 / 60;
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
@@ -443,8 +444,11 @@ export class CarDynamics {
       // An impact is a change of speed no tyre could give in that time.
       const dvx = nvx - r.vel.x, dvy = nvy - r.vel.y, dvz = nvz - r.vel.z;
       const dv = Math.hypot(dvx, dvz, dvy * 0.6) - 15 * STEP * n;
-      if (dv > 2.2) this.impact(v, r, dv, dvx, dvz);
-      r.vel.set(nvx, nvy, nvz);
+      if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz)) {
+        // (the rebound was cut: the speed as it is now)
+        const lv2 = b.GetLinearVelocity();
+        r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
+      } else r.vel.set(nvx, nvy, nvz);
       for (let i = 0; i < 4; i++) {
         const wh = Jl.castObject(r.c.GetWheel(i), Jl.WheelWV);
         const o = r.wheels[i];
@@ -515,13 +519,34 @@ export class CarDynamics {
       const d = Math.hypot(o.x - hx, o.z - hz) - o.radius;
       if (d < 1.2 && d < best) { best = d; other = o; }
     }
+    let damped = false;
     if (other) {
-      if (other.lastPairT === g.time && other.lastPair === v) return; // (counted once per pair)
+      if (other.lastPairT === g.time && other.lastPair === v) return false; // (counted once per pair)
       v.lastPair = other; v.lastPairT = g.time;
       g.onCarImpact(v, other, k);
-    } else if (v !== g.player.vehicle && k > 4) {
-      v.damage((k - 4) * 18);
+    } else {
+      // A car is no rubber ball: against a wall the crumple zone takes the
+      // blow, and it hardly bounces back (the engine's contact gives back a
+      // tenth of the speed and more; a crash test, a few km/h at most).
+      if (k > 8) {
+        const w = this.world, lv = r.body.GetLinearVelocity();
+        const nx = dvx / l, nz = dvz / l, vn = lv.GetX() * nx + lv.GetZ() * nz;
+        if (vn > 0.3) {
+          const cut = vn * (1 - clamp(0.6 - (k - 8) * 0.03, 0.25, 0.6));
+          w.tmpV.Set(lv.GetX() - nx * cut, lv.GetY(), lv.GetZ() - nz * cut);
+          w.bi.SetLinearVelocity(r.id, w.tmpV);
+          damped = true;
+        }
+      }
+      if (v !== g.player.vehicle && k > 4) {
+        v.damage((k - 4) * 18);
+        // Head first into a wall or a tree: the driver may go through the
+        // windscreen (r.vel: the speed before the blow).
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+        if (k > 16 && -(dvx * fx + dvz * fz) > 0.6 * l) g.ejectDriver(v, k, r.vel.x, r.vel.z);
+      }
     }
+    return damped;
   }
 
   // Impulse on a simulated car (blasts): (ix, iy, iz) in N·s at a world point.

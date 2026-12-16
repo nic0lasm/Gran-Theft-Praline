@@ -1483,42 +1483,20 @@ export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) 
   let touched = false;
   const r2 = radius * radius;
   for (const m of meshes) {
-    let geo = m.geometry;
-    if (!geo.attributes.position || !geo.attributes.normal || geo.index) continue;
+    if (!m.geometry.attributes.position || !m.geometry.attributes.normal || m.geometry.index) continue;
     // (a part the blow cannot reach: its bounds, grown by how far a dent
     // may push, kept from the shape as built)
-    if (!geo.boundingSphere) geo.computeBoundingSphere();
-    const bs = geo.boundingSphere, bx = bs.center.x - px, by = bs.center.y - py, bz = bs.center.z - pz, br = bs.radius + radius + maxD;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const bs = m.geometry.boundingSphere, bx = bs.center.x - px, by = bs.center.y - py, bz = bs.center.z - pz, br = bs.radius + radius + maxD;
     if (bx * bx + by * by + bz * bz > br * br) continue;
-    // A shape shared with the other cars of its type: this car's own copy,
-    // if the blow reaches it at all.
-    if (geo.userData.shared) {
-      const a = geo.attributes.position.array;
-      let near = false;
-      for (let k = 0; k < a.length && !near; k += 3) {
-        const ex = a[k] - px, ey = (a[k + 1] - py) * 0.8, ez = a[k + 2] - pz;
-        near = ex * ex + ey * ey + ez * ez < r2;
-      }
-      if (!near) continue;
-      const own = geo.clone();
-      own.userData = { sharedFrom: geo };
-      // (no vertex ever moves more than maxD: the bounds need no new count)
-      own.boundingSphere = bs.clone(); own.boundingSphere.radius += maxD;
-      m.geometry = geo = own;
-    }
-    const pos = geo.attributes.position, nor = geo.attributes.normal;
-    const a = pos.array, n = nor.array;
-    if (!geo.userData.orig) {
-      // (a copy of a shared shape: the shape itself, never dented, is the
-      // original; no need to copy it again)
-      const from = geo.userData.sharedFrom;
-      if (from && from.attributes.position.count === pos.count) { geo.userData.orig = from.attributes.position.array; geo.userData.origN = from.attributes.normal.array; }
-      else { geo.userData.orig = a.slice(); geo.userData.origN = n.slice(); }
-    }
-    const o = geo.userData.orig, oN = geo.userData.origN;
+    const geo = ownShape(m, maxD, (x, y, z) => { const ex = x - px, ey = (y - py) * 0.8, ez = z - pz; return ex * ex + ey * ey + ez * ez < r2; });
+    if (!geo) continue;
+    // (o: the shape as built, for the noise; b: as built or as a crash
+    // folded it, from which no dent goes farther than maxD)
+    const a = geo.attributes.position.array, o = geo.userData.orig, b = geo.userData.base || o;
     const moved = CR.moved;
     moved.length = 0;
-    for (let i = 0; i < pos.count; i++) {
+    for (let i = 0, n = geo.attributes.position.count; i < n; i++) {
       const k = i * 3, x = a[k], y = a[k + 1], z = a[k + 2];
       const ex = x - px, ey = (y - py) * 0.8, ez = z - pz;
       const d2 = ex * ex + ey * ey + ez * ez;
@@ -1528,61 +1506,161 @@ export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) 
       const h = Math.sin(o[k] * 37.1 + o[k + 1] * 91.7 + o[k + 2] * 53.3) * 43758.5453;
       const mv = depth * f * f * (0.8 + 0.4 * (h - Math.floor(h)));
       let nx = x + dx * mv, ny = y - mv * 0.15, nz = z + dz * mv;
-      const ox = nx - o[k], oy = ny - o[k + 1], oz = nz - o[k + 2], ol = Math.hypot(ox, oy, oz);
-      if (ol > maxD) { const s = maxD / ol; nx = o[k] + ox * s; ny = o[k + 1] + oy * s; nz = o[k + 2] + oz * s; }
+      const ox = nx - b[k], oy = ny - b[k + 1], oz = nz - b[k + 2], ol = Math.hypot(ox, oy, oz);
+      if (ol > maxD) { const s = maxD / ol; nx = b[k] + ox * s; ny = b[k + 1] + oy * s; nz = b[k + 2] + oz * s; }
       a[k] = nx; a[k + 1] = ny; a[k + 2] = nz;
       moved.push(i);
     }
     if (!moved.length) continue;
     touched = true;
-    // Smooth normals for the moved vertices: average the faces around each
-    // position, keeping hard edges (faces far from the original normal).
-    if (!geo.userData.vkey) {
-      // (the same for every car of the type: worked out once on the shared
-      // shape, ahead by crumpleReady)
-      const from = geo.userData.sharedFrom;
-      geo.userData.vkey = from && from.attributes.position.count === pos.count ? vertexGroups(from) : groupsOf(o, pos.count);
-    }
-    const vkey = geo.userData.vkey;
-    // (each face's normal worked out once per blow, each vertex smoothed
-    // once: stamps instead of a Set and of arrays per face)
-    const nf = (pos.count / 3) | 0;
-    if (CR.fst.length < nf) { CR.fst = new Int32Array(nf * 1.5); CR.fn = new Float32Array(nf * 4.5); }
-    if (CR.vst.length < pos.count) CR.vst = new Int32Array(pos.count * 1.5);
-    const stamp = ++CR.stamp, fst = CR.fst, FN = CR.fn, vst = CR.vst;
-    for (let mi = 0; mi < moved.length; mi++) {
-      const group = vkey[moved[mi]];
-      for (let gi = 0; gi < group.length; gi++) {
-        const v = group[gi];
-        if (vst[v] === stamp) continue;
-        vst[v] = stamp;
-        const k = v * 3;
-        let sx = 0, sy = 0, sz = 0;
-        for (let wi = 0; wi < group.length; wi++) {
-          const t = (group[wi] / 3) | 0, q = t * 3;
-          if (fst[t] !== stamp) {
-            fst[t] = stamp;
-            const j = t * 9;
-            const ux = a[j + 3] - a[j], uy = a[j + 4] - a[j + 1], uz = a[j + 5] - a[j + 2];
-            const wx = a[j + 6] - a[j], wy = a[j + 7] - a[j + 1], wz = a[j + 8] - a[j + 2];
-            const cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
-            const l = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
-            FN[q] = cx / l; FN[q + 1] = cy / l; FN[q + 2] = cz / l;
-          }
-          const fx = FN[q], fy = FN[q + 1], fz = FN[q + 2];
-          // Only faces on the same side of a crease as this vertex.
-          if (fx * oN[k] + fy * oN[k + 1] + fz * oN[k + 2] < 0.5) continue;
-          sx += fx; sy += fy; sz += fz;
-        }
-        const l = Math.sqrt(sx * sx + sy * sy + sz * sz);
-        if (l > 1e-6) { n[k] = sx / l; n[k + 1] = sy / l; n[k + 2] = sz / l; }
-      }
-    }
-    nor.needsUpdate = true;
-    pos.needsUpdate = true;
-    if (!geo.userData.grown) { geo.userData.grown = true; if (!geo.userData.sharedFrom) geo.boundingSphere.radius += maxD; }
+    reshade(geo, moved, maxD);
   }
   return touched;
+}
+
+// A crash square into something: the crumple zone of that end folds up
+// like an accordion. Every vertex between the end of the car (local
+// z = sgn * zEnd) and the back of the zone (sgn * zBack) moves towards
+// the cabin by the crush depth there, which grows from nothing at the back
+// of the zone to the full depth at the end; across the car the depth
+// follows what was hit (prof: a wall, square or offset, or a post).
+// The bonnet and the roof of the boot buckle upwards in the middle of the
+// zone, the wings bulge out, and the metal crinkles. `from` is the crush
+// already done (same shape), so that a second crash only adds the
+// difference: the displacement is worked out from the shape as built.
+// (depth at lateral x for a crush: a wall leans with skew, a post is a
+// narrow trough at x0)
+function crushDepth(c, x, W) {
+  if (!c || !c.d) return 0;
+  if (c.post) { const u = (x - c.x0) / c.w; return c.d * (0.22 + 0.78 * Math.exp(-u * u)); }
+  return c.d * clamp01(1 + c.skew * x / W, 0.25, 1.75);
+}
+function clamp01(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+export function crush(meshes, sgn, zEnd, zBack, W, beltY, now, from) {
+  const len = zEnd - zBack;
+  if (len <= 0.05) return false;
+  let touched = false;
+  const maxD = 0.4;
+  for (const m of meshes) {
+    if (!m.geometry.attributes.position || !m.geometry.attributes.normal || m.geometry.index) continue;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const bs = m.geometry.boundingSphere;
+    if (sgn * bs.center.z + bs.radius < zBack) continue;
+    const geo = ownShape(m, maxD, (x, y, z) => sgn * z > zBack);
+    if (!geo) continue;
+    const a = geo.attributes.position.array, o = geo.userData.orig;
+    const b = geo.userData.base || (geo.userData.base = o.slice());
+    const moved = CR.moved;
+    moved.length = 0;
+    for (let i = 0, n = geo.attributes.position.count; i < n; i++) {
+      const k = i * 3, ox = o[k], oy = o[k + 1], oz = o[k + 2];
+      const u = sgn * oz;
+      if (u <= zBack) continue;
+      const t = Math.min(1, (u - zBack) / len);
+      const dNow = crushDepth(now, ox, W), dWas = crushDepth(from, ox, W);
+      if (dNow <= dWas) continue;
+      // (the accordion: little at the back of the zone, all of it at the end)
+      const fold = t * t * (3 - 2 * t);
+      const h = Math.sin(ox * 37.1 + oy * 91.7 + oz * 53.3) * 43758.5453, rn = h - Math.floor(h);
+      const bulge = Math.sin(Math.PI * t);
+      const step = (dNow - dWas);
+      // pushed in towards the cabin
+      const mz = -sgn * step * fold * (0.88 + 0.24 * rn);
+      // the bonnet (or boot lid) folds up into a ridge, the sills stay down
+      const up = clamp01((oy - beltY * 0.75) / (beltY * 0.5), 0, 1);
+      const my = step * bulge * (0.36 * up + 0.025 * Math.sin(oz * 19 + ox * 5)) - step * 0.05 * fold * (1 - up);
+      // the wings bulge out
+      const mx = Math.sign(ox) * step * bulge * 0.14 * Math.min(1, Math.abs(ox) / W);
+      a[k] += mx; a[k + 1] += my; a[k + 2] += mz;
+      b[k] += mx; b[k + 1] += my; b[k + 2] += mz;
+      moved.push(i);
+    }
+    if (!moved.length) continue;
+    touched = true;
+    reshade(geo, moved, maxD);
+  }
+  return touched;
+}
+
+// A mesh's own geometry to dent, with its shape as built kept aside (or
+// null if the blow cannot reach it: near(x, y, z) on a shared shape's
+// vertices). A shape shared with the other cars of its type is copied
+// first, only for this car.
+function ownShape(m, maxD, near) {
+  let geo = m.geometry;
+  const bs = geo.boundingSphere;
+  if (geo.userData.shared) {
+    const a = geo.attributes.position.array;
+    let hit = false;
+    for (let k = 0; k < a.length && !hit; k += 3) hit = near(a[k], a[k + 1], a[k + 2]);
+    if (!hit) return null;
+    const own = geo.clone();
+    own.userData = { sharedFrom: geo };
+    // (no vertex ever moves more than maxD: the bounds need no new count)
+    own.boundingSphere = bs.clone(); own.boundingSphere.radius += maxD;
+    m.geometry = geo = own;
+  }
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  if (!geo.userData.orig) {
+    // (a copy of a shared shape: the shape itself, never dented, is the
+    // original; no need to copy it again)
+    const from = geo.userData.sharedFrom;
+    if (from && from.attributes.position.count === pos.count) { geo.userData.orig = from.attributes.position.array; geo.userData.origN = from.attributes.normal.array; }
+    else { geo.userData.orig = pos.array.slice(); geo.userData.origN = nor.array.slice(); }
+  }
+  return geo;
+}
+
+// Smooth normals for the moved vertices: average the faces around each
+// position, keeping hard edges (faces far from the original normal).
+function reshade(geo, moved, maxD) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const a = pos.array, n = nor.array, o = geo.userData.orig, oN = geo.userData.origN;
+  if (!geo.userData.vkey) {
+    // (the same for every car of the type: worked out once on the shared
+    // shape, ahead by crumpleReady)
+    const from = geo.userData.sharedFrom;
+    geo.userData.vkey = from && from.attributes.position.count === pos.count ? vertexGroups(from) : groupsOf(o, pos.count);
+  }
+  const vkey = geo.userData.vkey;
+  // (each face's normal worked out once per blow, each vertex smoothed
+  // once: stamps instead of a Set and of arrays per face)
+  const nf = (pos.count / 3) | 0;
+  if (CR.fst.length < nf) { CR.fst = new Int32Array(nf * 1.5); CR.fn = new Float32Array(nf * 4.5); }
+  if (CR.vst.length < pos.count) CR.vst = new Int32Array(pos.count * 1.5);
+  const stamp = ++CR.stamp, fst = CR.fst, FN = CR.fn, vst = CR.vst;
+  for (let mi = 0; mi < moved.length; mi++) {
+    const group = vkey[moved[mi]];
+    for (let gi = 0; gi < group.length; gi++) {
+      const v = group[gi];
+      if (vst[v] === stamp) continue;
+      vst[v] = stamp;
+      const k = v * 3;
+      let sx = 0, sy = 0, sz = 0;
+      for (let wi = 0; wi < group.length; wi++) {
+        const t = (group[wi] / 3) | 0, q = t * 3;
+        if (fst[t] !== stamp) {
+          fst[t] = stamp;
+          const j = t * 9;
+          const ux = a[j + 3] - a[j], uy = a[j + 4] - a[j + 1], uz = a[j + 5] - a[j + 2];
+          const wx = a[j + 6] - a[j], wy = a[j + 7] - a[j + 1], wz = a[j + 8] - a[j + 2];
+          const cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
+          const l = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+          FN[q] = cx / l; FN[q + 1] = cy / l; FN[q + 2] = cz / l;
+        }
+        const fx = FN[q], fy = FN[q + 1], fz = FN[q + 2];
+        // Only faces on the same side of a crease as this vertex.
+        if (fx * oN[k] + fy * oN[k + 1] + fz * oN[k + 2] < 0.5) continue;
+        sx += fx; sy += fy; sz += fz;
+      }
+      const l = Math.sqrt(sx * sx + sy * sy + sz * sz);
+      if (l > 1e-6) { n[k] = sx / l; n[k + 1] = sy / l; n[k + 2] = sz / l; }
+    }
+  }
+  nor.needsUpdate = true;
+  pos.needsUpdate = true;
+  if (!geo.userData.grown) { geo.userData.grown = true; if (!geo.userData.sharedFrom) geo.boundingSphere.radius += maxD; }
 }
 
 const wheelCache = new Map();

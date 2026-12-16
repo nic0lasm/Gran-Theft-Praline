@@ -1607,7 +1607,9 @@ export class Player {
       g.cam.shake = Math.min(0.6, impact * 0.03);
     }
     // A head-on crash at speed, no seat belt: out through the windscreen.
-    if (!v.def.bike && !v.isBoat && impact > 17 && Math.random() < 0.6) {
+    // (more likely the harder it was: one in four at 65 km/h into a wall,
+    // most times past 85)
+    if (!v.def.bike && !v.isBoat && impact > 16 && Math.random() < clamp((impact - 15) / 11, 0, 0.85)) {
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
       // (the change of velocity: the engine's own for a simulated car)
       const dv = v.dyn && v.joltDv ? v.joltDv : { x: v.vx - pvx, z: v.vz - pvz };
@@ -1720,7 +1722,7 @@ export class Player {
   // speed the car had.
   throughWindscreen(v, vx, vz, k) {
     const g = this.game, fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-    v.crackGlass && v.crackGlass();
+    if (v.punchScreen) v.punchScreen(); else if (v.crackGlass) v.crackGlass();
     this.exitVehicle(true);
     this.x = v.x + fx * v.halfL * 0.45; this.z = v.z + fz * v.halfL * 0.45;
     this.heading = v.heading;

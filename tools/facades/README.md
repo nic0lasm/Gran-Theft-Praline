@@ -251,6 +251,11 @@ game's ground floors. lyon-32 took it over the whole Presqu'île: every `ilot-*`
 painted, 294 walls seen on contact sheets and 130 kept (about 1.6 km): the others had a terrace, a kiosk,
 an awning or bicycles flattened on the wall, a ghost, or were blurred. `rdc_mark.py` keeps the
 plan's walls of the blocks whose model was not rebuilt this time.
+lyon-33 added the pedestrian streets from the pictures taken on foot (walk/README "The Presqu'île's
+pedestrian streets"): ground floors on 32 blocks, 96 walls kept (about 1 km). A block painted again loses the walls
+of its earlier `<id>-rdc.glb` unless `rdc_mark.py` runs with `RDC_MERGE=<list>`: then the earlier walls no
+new one covers stay in the plan, and `../landmarks/rdcmerge.mjs` puts their quads from the earlier version's
+model into the new one (36 walls on 14 blocks).
 
 ```sh
 python3 rig.py                                          # once, after some registrations
@@ -259,6 +264,10 @@ python3 rdc_glb.py ilot-051 && node ../landmarks/pack.mjs --in "$FACADES_WORK/gl
 cp -al ../../assets/geo/processed/photos/lyon-31 ../../assets/geo/processed/photos/lyon-32
 cp --remove-destination /tmp/rdc/*-rdc.glb ../../assets/geo/processed/photos/lyon-32/   # not through the links
 PHOTOS_VERSION=lyon-32 python3 rdc_mark.py
+# a block painted again (lyon-33): the earlier walls no new one covers are kept
+PHOTOS_VERSION=lyon-33 RDC_MERGE=/tmp/rdc-old.json python3 rdc_mark.py
+node ../landmarks/rdcmerge.mjs --old ../../assets/geo/processed/photos/lyon-32 --new /tmp/rdc --walls /tmp/rdc-old.json --out /tmp/rdcm
+cp --remove-destination /tmp/rdcm/*.glb ../../assets/geo/processed/photos/lyon-33/
 ```
 
 ## Hosting

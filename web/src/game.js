@@ -112,7 +112,7 @@ import { LampHalos } from './render/lampHalos.js';
 import { T } from './world/grid.js';
 import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
-import { dist, rand, formatMoney, drainGrowPool } from './util.js';
+import { dist, rand, clamp, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { TaxiService } from './systems/taxi.js';
 import { RescueService, FireBrigade } from './systems/rescue.js';
@@ -190,6 +190,25 @@ export class Game {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
       this.effects.windowShatter(v, x, y, z, ox, oz);
       this.audio.glass(x, z);
+    };
+    // What the end of a car ran into, for the shape of the crush
+    // (Vehicle.crushEnd): the grid just past that end, across its width.
+    // Nothing there (another car): null. A narrow obstacle (post, trunk,
+    // bollard): a post at x0; else a wall, leaning (skew) towards the side
+    // that took it.
+    DENTS.face = (v, sgn) => {
+      const gr = this.grid, c = Math.cos(v.heading), s = Math.sin(v.heading);
+      let n = 0, sx = 0;
+      for (let i = 0; i < 9; i++) {
+        const lx = (i / 4 - 1) * v.halfW * 0.95;
+        for (const e of [0.25, 0.65, 1.1]) {
+          const lz = sgn * (v.halfL + e);
+          if (gr.blocked(v.x + lx * c + lz * s, v.z - lx * s + lz * c)) { n++; sx += lx; break; }
+        }
+      }
+      if (!n) return null;
+      if (n <= 3) return { post: true, x0: sx / n };
+      return { post: false, skew: n >= 8 ? 0 : clamp((sx / n / v.halfW) * 1.2, -0.9, 0.9) };
     };
     DENTS.bag = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 40) { this.audio.noiseBurst(0.09, 600, 0.45); this.audio.noiseBurst(0.5, 2200, 0.08, 0.6, 'highpass'); } };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.carDoor(false, v.x, v.z); };
@@ -703,28 +722,44 @@ export class Game {
     }, opts.ride ? 0 : 3500);
   }
 
+  // A head-on crash at k m/s: the driver, no seat belt, may go out
+  // through the windscreen (more likely the harder it was), carrying the
+  // speed the car had before the blow (pvx, pvz). Not the player (his own
+  // in Player.updateDriving), nor the police, missions' or rescue crews.
+  ejectDriver(v, k, pvx, pvz) {
+    const d = v.driver, pl = this.player;
+    if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || v.rescue) return false;
+    if (Math.random() > clamp((k - 15) / 11, 0, 0.85) * 0.8) return false;
+    if (!leaveCar(this, v, 'flee')) return false;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    d.x = v.x + fx * (v.halfL + 0.4); d.z = v.z + fz * (v.halfL + 0.4);
+    if (this.grid.blocked(d.x, d.z)) { d.x = v.x + fx * v.halfL * 0.4; d.z = v.z + fz * v.halfL * 0.4; }
+    let vx = pvx * 0.75, vz = pvz * 0.75;
+    if (Math.hypot(vx, vz) < k * 0.3) { vx = fx * k * 0.5; vz = fz * k * 0.5; }
+    d.fly = { vx, vz, vy: 2.2 + k * 0.05, spin: 4 };
+    d.damage(Math.min(80, (k - 12) * 4), null, 'crash');
+    v.punchScreen();
+    if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass(v.x, v.z);
+    return true;
+  }
+
   // ---- Vehicles: fire and explosions -----------------------------------
   // Two cars struck each other at k m/s (planar model or physics engine).
   onCarImpact(a, b, k) {
     const pl = this.player;
     const dmg = Math.max(0, k - 3) * 22;
     a.damage(dmg); b.damage(dmg);
-    if (k > 3.5) { a.dent(b.x, b.z, k); b.dent(a.x, a.z, k); }
+    if (k > 3.5) { a.dent(b.x, b.z, k, false, true); b.dent(a.x, a.z, k, false, true); }
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 120) this.audio.crash(k, (a.x + b.x) / 2, (a.z + b.z) / 2);
     if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
     if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
-    // A violent crash: a driver without a belt goes through the windscreen.
-    if (k > 18) for (const v of [a, b]) {
-      const d = v.driver;
-      if (!d || d === 'player' || d.dead || v.def.bike || v.isBoat || v.mission || v.police || v.rescue || Math.random() > 0.4) continue;
-      if (!leaveCar(this, v, 'flee')) continue;
-      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      d.x = v.x + fx * (v.halfL + 0.4); d.z = v.z + fz * (v.halfL + 0.4);
-      if (this.grid.blocked(d.x, d.z)) { d.x = v.x + fx * v.halfL * 0.4; d.z = v.z + fz * v.halfL * 0.4; }
-      d.fly = { vx: fx * k * 0.5, vz: fz * k * 0.5, vy: 2.2, spin: 4 };
-      d.damage(Math.min(80, (k - 12) * 4), null, 'crash');
-      v.crackGlass && v.crackGlass();
-      if (dist(v.x, v.z, pl.x, pl.z) < 40) this.audio.glass(v.x, v.z);
+    // A violent crash: a driver without a belt goes through the windscreen,
+    // if the other car was ahead of his (a blow from the side or from
+    // behind throws nobody forward).
+    if (k > 16) for (const [v, o] of [[a, b], [b, a]]) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), ox = o.x - v.x, oz = o.z - v.z;
+      if (ox * fx + oz * fz < 0.55 * Math.hypot(ox, oz)) continue;
+      this.ejectDriver(v, k, v.vx, v.vz);
     }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
     if (!mine && k > 4.5 && k < 15) this.traffic.fenderBender(a, b);
