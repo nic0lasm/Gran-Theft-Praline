@@ -483,6 +483,23 @@ export class CarDynamics {
         const lv2 = b.GetLinearVelocity();
         r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
       } else r.vel.set(nvx, nvy, nvz);
+      // Struck on a flank (r.sideT, impact()): the tyres scrub sideways
+      // rather than trip the car. Jolt's tyres keep their grip under a
+      // sideways shove and the struck car rolled over like a toy at
+      // 55 km/h; a real car (its weight well inside the track) slides and
+      // spins, rolling over only in a far harder blow. The roll it picks up
+      // is bled off for a moment.
+      if (r.sideT > 0) {
+        r.sideT -= STEP * n;
+        if (v.upY > 0.35) {
+          _v.set(0, 0, 1).applyQuaternion(r.q);
+          const av = b.GetAngularVelocity(), wx = av.GetX(), wy = av.GetY(), wz = av.GetZ();
+          const roll = wx * _v.x + wy * _v.y + wz * _v.z, keep = Math.exp(-14 * STEP * n) - 1;
+          const w = this.world;
+          w.tmpV.Set(wx + _v.x * roll * keep, wy + _v.y * roll * keep, wz + _v.z * roll * keep);
+          w.bi.SetAngularVelocity(r.id, w.tmpV);
+        }
+      }
       for (let i = 0; i < 4; i++) {
         const wh = Jl.castObject(r.c.GetWheel(i), Jl.WheelWV);
         const o = r.wheels[i];
@@ -538,7 +555,27 @@ export class CarDynamics {
     if (k > (v.joltImpact || 0)) v.joltDv = { x: dvx, z: dvz };
     v.joltImpact = Math.max(v.joltImpact || 0, k);
     v.bump = Math.min(1.2, k * 0.08);
+    // (a shove on a flank, short of a blow hard enough to roll a car over:
+    // the tyres slide, post() bleeds off the roll)
+    const lat = Math.abs(dvx * Math.cos(v.heading) - dvz * Math.sin(v.heading));
+    if (lat > 2.5 && lat > 0.6 * l && k < 14 && !v.def.bike && (v.upY ?? 1) > 0.8 && Math.abs(r.body.GetLinearVelocity().GetY()) < 1.2) r.sideT = 0.8;
     if (k > 3.5) v.dent(hx, hz, k);
+    // Wrapped round a post or a trunk (Vehicle.crushSide): the trunk sits in
+    // the fold, the car can no longer slide along it.
+    const sh = v.sideHit;
+    let pinned = false;
+    if (sh && !sh.seen) {
+      sh.seen = true;
+      if (sh.kind === 'post' && sh.D > 0.3) {
+        const w = this.world;
+        w.tmpV.Set(0, r.body.GetLinearVelocity().GetY(), 0);
+        w.bi.SetLinearVelocity(r.id, w.tmpV);
+        const av = r.body.GetAngularVelocity();
+        w.tmpV.Set(av.GetX() * 0.3, av.GetY() * 0.15, av.GetZ() * 0.3);
+        w.bi.SetAngularVelocity(r.id, w.tmpV);
+        pinned = true;
+      }
+    }
     if (k > 7) {
       // A hard knock on a front corner bends the steering: the car pulls
       // towards that side until it is repaired.
@@ -556,7 +593,7 @@ export class CarDynamics {
       const d = Math.hypot(o.x - hx, o.z - hz) - o.radius;
       if (d < 1.2 && d < best) { best = d; other = o; }
     }
-    let damped = false;
+    let damped = pinned;
     if (other) {
       if (other.lastPairT === g.time && other.lastPair === v) return false; // (counted once per pair)
       v.lastPair = other; v.lastPairT = g.time;

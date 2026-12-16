@@ -1631,6 +1631,65 @@ export function crushRoof(meshes, beltY, H, W, now, from) {
   return touched;
 }
 
+// A blow on a flank: the side pushed in towards the cabin. F describes the
+// crush along the car as fields over z (F.z0 the first sample, F.dz the
+// step, F.n samples): the intrusion of the struck side sd (F.I[sd], metres
+// at the door's waist) and the sideways shift of the whole section (F.B:
+// the body bent round a pole or a bonnet, ends towards it). `was` is the
+// same before this blow: only the difference is added, from the shape as
+// built, as crush() does. Across the car the intrusion fades from all of
+// it on the struck flank to a little on the far one (never so steeply that
+// a vertex overtakes its neighbour); up the side it is deepest at the
+// doors' waist, less at the stiff sill and at the roof rail, which also
+// sags a little.
+function fieldAt(F, a, z) {
+  if (!a) return 0;
+  const u = (z - F.z0) / F.dz;
+  if (u <= 0) return a[0];
+  if (u >= F.n - 1) return a[F.n - 1];
+  const i = Math.floor(u), f = u - i;
+  return a[i] + (a[i + 1] - a[i]) * f;
+}
+
+export function crushSide(meshes, sd, F, was, W, beltY, H) {
+  let touched = false;
+  const maxD = 1.0;
+  const In = F.I[sd], Iw = was ? was.I[sd] : null, Bn = F.B, Bw = was ? was.B : null;
+  const waist = beltY * 0.72, sg = beltY * 0.5, span = Math.max(0.2, H - beltY);
+  for (const m of meshes) {
+    if (!m.geometry.attributes.position || !m.geometry.attributes.normal || m.geometry.index) continue;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    const geo = ownShape(m, maxD, () => true);
+    if (!geo) continue;
+    const a = geo.attributes.position.array, o = geo.userData.orig;
+    const b = geo.userData.base || (geo.userData.base = o.slice());
+    const moved = CR.moved;
+    moved.length = 0;
+    for (let i = 0, n = geo.attributes.position.count; i < n; i++) {
+      const k = i * 3, ox = o[k], oy = o[k + 1], oz = o[k + 2];
+      const dI = fieldAt(F, In, oz) - fieldAt(F, Iw, oz), dB = fieldAt(F, Bn, oz) - fieldAt(F, Bw, oz);
+      if (dI < 1e-4 && Math.abs(dB) < 1e-4) continue;
+      const u = clamp01((ox * sd + W) / (2 * W), 0, 1);
+      const gx = 0.05 + 0.95 * u * Math.sqrt(u);
+      const ey = (oy - waist) / sg;
+      let hy = 0.5 + 0.5 * Math.exp(-ey * ey);
+      if (oy > beltY) hy *= 1 - 0.4 * Math.min(1, (oy - beltY) / span);
+      const h = Math.sin(ox * 37.1 + oy * 91.7 + oz * 53.3) * 43758.5453, rn = h - Math.floor(h);
+      const s = Math.max(0, dI);
+      // (pushed in, creased: ripples along the door skin, the roof sagging)
+      const mx = -sd * s * gx * hy * (0.9 + 0.2 * rn) + dB;
+      const my = s * gx * (0.035 * Math.sin(oz * 13.7 + oy * 6.1) - (oy > beltY ? 0.12 * Math.min(1, (oy - beltY) / span) : 0.02));
+      a[k] += mx; a[k + 1] += my;
+      b[k] += mx; b[k + 1] += my;
+      moved.push(i);
+    }
+    if (!moved.length) continue;
+    touched = true;
+    reshade(geo, moved, maxD);
+  }
+  return touched;
+}
+
 // A mesh's own geometry to dent, with its shape as built kept aside (or
 // null if the blow cannot reach it: near(x, y, z) on a shared shape's
 // vertices). A shape shared with the other cars of its type is copied
