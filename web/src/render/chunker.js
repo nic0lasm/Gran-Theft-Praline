@@ -7,9 +7,10 @@
 // the main view and again in the sun's shadow map (which only covers the
 // ~200 m round the player), whatever the camera looks at.
 //
-// Such a mesh is drawn here as cells of CELL metres instead, children of
-// the mesh itself (so they move, show and hide with it), each with its own
-// bounds, which three culls per camera and per shadow pass. Nothing is
+// Such a mesh is drawn here as cells of CELL metres instead, under the
+// mesh itself (so they move, show and hide with it; in boxes, see
+// binTree), each with its own bounds, which three culls per camera and
+// per shadow pass. Nothing is
 // copied that the GPU would hold twice: a plain mesh's cells share its
 // vertex buffers and differ only by a range of one reordered index; an
 // InstancedMesh's cells share its geometry and take their instances.
@@ -411,9 +412,137 @@ function plainGroup(src, leaves, farIndex) {
   return m;
 }
 
+// Boxes of cells. Each cell is an object of the scene, and three walks
+// every one of them in each view, the sun's map and the mirrors included,
+// to ask its frustum about it: some four thousand cells a frame on foot,
+// nineteen in twenty of them out of sight. Here the cells (and their
+// groups) are put in boxes of 2x2, 4x4 and 8x8 cells (BIN_LEVELS), plain
+// objects under the source, one inside the other; before each view (and
+// the sun's map) a box wholly out of its frustum is hidden for that draw,
+// and the renderer skips what is inside without looking. Its sphere holds
+// its cells' spheres as three tests them, grown by the highest relief
+// under it (groupOut): out of one plane, each cell would have been found
+// out of view on its own, so the same cells are drawn. A group comes
+// first in its box, before its cells, as installSupers wants.
+const BIN_LEVELS = 3;
+export const chunkBins = { on: true, tested: 0, hidden: 0 }; // (off for comparisons)
+const BINS = new Set(); // boxes at the top, under their sources
+const cellKey = (k) => (k.isInstancedMesh ? k.userData.cellKey : k.geometry.userData.cellKey);
+function binTree(o, kids, sups) {
+  // (each node: a cell at level 0, a group at its level; its place at
+  // that level)
+  const nodes = [];
+  for (const k of kids) { const key = cellKey(k); nodes.push({ m: k, L: 0, x: Math.floor(key / 1024), z: key % 1024 }); }
+  for (const S of sups) nodes.push({ m: S, L: S.userData.level, x: Math.floor(S.userData.key / 1024), z: S.userData.key % 1024 });
+  // (boxes by level and place, made as needed)
+  const boxes = new Map();
+  const boxOf = (B, x, z) => {
+    const id = B * 1e9 + x * 4096 + z;
+    let b = boxes.get(id);
+    if (!b) {
+      b = { B, x, z, head: null, items: [], leaves: [] };
+      boxes.set(id, b);
+      if (B < BIN_LEVELS) boxOf(B + 1, x >> 1, z >> 1).items.push(b);
+    }
+    return b;
+  };
+  for (const n of nodes) {
+    if (n.L >= BIN_LEVELS) continue; // (none: SUP_LEVELS < BIN_LEVELS)
+    const b = boxOf(n.L + 1, n.x >> 1, n.z >> 1);
+    // (a group heads the box of its own cells)
+    if (n.L > 0) b.head = n.m; else b.items.push(n);
+  }
+  for (const n of nodes) if (n.L === 0) for (let B = 1, x = n.x >> 1, z = n.z >> 1; B <= BIN_LEVELS; B++, x >>= 1, z >>= 1) boxOf(B, x, z).leaves.push(n.m);
+  // (built from the top: a box of one thing is that thing)
+  const make = (b) => {
+    const list = [];
+    if (b.head) list.push(b.head);
+    for (const it of b.items) {
+      if (it.m) list.push(it.m);
+      else list.push(...make(it));
+    }
+    if (list.length < 2 || b.leaves.length < 2) return list;
+    const box = new THREE.Object3D();
+    box.name = (o.name || 'mesh') + ':box';
+    box.matrixAutoUpdate = false;
+    box.matrixStatic = true; // (see matrices.js)
+    box.userData.bin = true;
+    box.userData.leaves = b.leaves;
+    box.userData.boxes = [];
+    for (const m of list) { box.add(m); if (m.userData.bin) box.userData.boxes.push(m); }
+    return [box];
+  };
+  const tops = [];
+  for (const b of boxes.values()) if (b.B === BIN_LEVELS) tops.push(...make(b));
+  return tops;
+}
+
+// Before a view is drawn: the boxes out of its frustum hidden (put back
+// after the draw, in finally).
+const _binFr = new THREE.Frustum(), _binM = new THREE.Matrix4();
+function hideBins(fr, hid) {
+  const walk = (box) => {
+    chunkBins.tested++;
+    if (groupOut(fr, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
+    const sub = box.userData.boxes;
+    for (let i = 0; i < sub.length; i++) walk(sub[i]);
+  };
+  for (const box of BINS) if (box.visible && box.parent && box.parent.visible) walk(box);
+}
+function showBins(hid) { for (let i = 0; i < hid.length; i++) hid[i].visible = true; hid.length = 0; }
+// (a draw inside another one, the sun's map inside the main view's render:
+// the boxes the outer one hid are shown for it, then hidden again)
+let binHid = null;
+function binDraw(fr, draw) {
+  const outer = binHid, kept = outer ? outer.slice() : null;
+  if (outer) showBins(outer);
+  const hid = [];
+  hideBins(fr, hid);
+  binHid = hid;
+  try { return draw(); } finally {
+    showBins(hid);
+    binHid = outer;
+    if (outer) for (const b of kept) { b.visible = false; outer.push(b); }
+  }
+}
+
+// Each cell's bounds in the world, as chunker.sync measures distances with
+// them (plain cells: the geometry's box; instanced: the instances' sphere),
+// kept per entry with the source's world matrix and cellsVer they were
+// worked out for (cells never move on their own: see binTree).
+function worldBounds(o, e) {
+  const me = o.matrixWorld.elements, n = e.kids.length;
+  let c = e.wb;
+  if (c && e.wbKids === e.kids && e.wbVer === cellsVer) {
+    const m = e.wbM;
+    let same = true;
+    for (let k = 0; k < 16; k++) if (m[k] !== me[k]) { same = false; break; }
+    if (same) return c;
+  }
+  if (!c || c.length !== n * 6) c = e.wb = new Float64Array(n * 6);
+  for (let i = 0; i < n; i++) {
+    const k = e.kids[i], j = i * 6;
+    if (!o.isInstancedMesh) {
+      const bb = k.geometry.boundingBox;
+      if (!bb) continue;
+      _box.copy(bb).applyMatrix4(k.matrixWorld);
+      c[j] = _box.min.x; c[j + 1] = _box.min.y; c[j + 2] = _box.min.z; c[j + 3] = _box.max.x; c[j + 4] = _box.max.y; c[j + 5] = _box.max.z;
+    } else {
+      if (!k.boundingSphere) continue;
+      _s.copy(k.boundingSphere).applyMatrix4(k.matrixWorld);
+      c[j] = _s.center.x; c[j + 1] = _s.center.y; c[j + 2] = _s.center.z; c[j + 3] = _s.radius;
+    }
+  }
+  e.wbM = e.wbM || new Float64Array(16);
+  for (let k = 0; k < 16; k++) e.wbM[k] = me[k];
+  e.wbKids = e.kids; e.wbVer = cellsVer;
+  return c;
+}
+
 export class Chunker {
   constructor(scene) {
     this.scene = scene;
+    chunkBins.scene = scene; // (the boxes are hidden only in its views)
     this.enabled = true;
     this.entries = new Map(); // source -> entry
     this.lod = chunkLod; // (tests and benches switch the far LOD off)
@@ -451,12 +580,13 @@ export class Chunker {
     });
     const sups = this.supers(o, kids, mask, this.lastFar);
     // (each group drawn whole comes just before its own cells: see
-    // installSupers)
-    const add = (m) => { o.add(m); for (const k of m.userData.superOf || []) add(k); };
-    for (const m of sups.length ? sups.filter((k) => !k.userData.up) : []) add(m);
-    for (const m of kids) if (!m.userData.up) add(m);
-    for (const m of kids.concat(sups)) m.updateMatrixWorld(true);
-    return kids.concat(sups);
+    // installSupers; all of them in boxes, see binTree)
+    const tops = binTree(o, kids, sups);
+    for (const m of tops) { o.add(m); if (m.userData.bin) BINS.add(m); }
+    for (const m of tops) m.updateMatrixWorld(true);
+    const all = kids.concat(sups);
+    all.tops = tops;
+    return all;
   }
 
   setUp(o, m, mask) {
@@ -504,6 +634,7 @@ export class Chunker {
         S.name = (o.name || 'mesh') + ':group';
         S.castShadow = false;
         S.userData.level = L;
+        S.userData.key = k;
         S.userData.superOf = l.map((n) => n.m);
         S.userData.leaves = leaves;
         S.userData.owned = owned;
@@ -556,8 +687,9 @@ export class Chunker {
 
   clear(o, e) {
     cellsVer++;
+    for (const m of e.kids.tops || []) { o.remove(m); BINS.delete(m); }
     for (const k of e.kids) {
-      o.remove(k);
+      if (k.parent) k.parent.remove(k);
       if (k.isInstancedMesh) { k.dispose(); if (k.geometry.userData.chunkOwned) k.geometry.dispose(); }
       // (a plain cell's geometry shares the source's buffers: it is let go
       // without dispose, which would delete them on the GPU)
@@ -620,13 +752,17 @@ export class Chunker {
         e.far = this.lastFar;
       } else e.ver = v;
       for (const k of e.kids) if (k.material !== o.material || k.castShadow !== (o.castShadow && !k.userData.superOf) || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
+      // (the cells' bounds in the world, worked out again only when the
+      // source moved: the same numbers as each frame before)
+      const wb = camera ? worldBounds(o, e) : null;
       // Far plain cells: their large triangles only.
       if (camera && !o.isInstancedMesh) {
         const lodOn = chunkLod.on;
-        for (const k of e.kids) {
-          const L = k.geometry.userData.lod;
+        for (let i = 0; i < e.kids.length; i++) {
+          const k = e.kids[i], L = k.geometry.userData.lod;
           if (!L) continue;
-          _box.copy(k.geometry.boundingBox).applyMatrix4(k.matrixWorld);
+          const j = i * 6;
+          _box.min.set(wb[j], wb[j + 1], wb[j + 2]); _box.max.set(wb[j + 3], wb[j + 4], wb[j + 5]);
           const d = _box.distanceToPoint(_cam), dr = k.geometry.drawRange, isFar = dr.count === L.far;
           if (!isFar && d > LOD_AT && lodOn) dr.count = L.far;
           else if (isFar && (d < LOD_NEAR || !lodOn)) dr.count = L.full;
@@ -650,9 +786,11 @@ export class Chunker {
       // The lighter geometry in the far cells.
       const far = camera && o.isInstancedMesh && o.geometry.userData.far;
       if (far) {
-        for (const k of e.kids) {
+        for (let i = 0; i < e.kids.length; i++) {
+          const k = e.kids[i];
           if (k.geometry.userData.chunkOwned || k.userData.superOf) continue; // (its own per-instance attributes; groups below)
-          _s.copy(k.boundingSphere).applyMatrix4(k.matrixWorld);
+          const j = i * 6;
+          _s.center.set(wb[j], wb[j + 1], wb[j + 2]); _s.radius = wb[j + 3];
           const d = _s.center.distanceTo(_cam) - _s.radius, isFar = k.geometry === far;
           if (!isFar && d > FAR_AT) k.geometry = far;
           else if (isFar && d < NEAR_AT) k.geometry = o.geometry;
@@ -742,7 +880,25 @@ export function installSupers(renderer) {
   const openAt = [], openFr = [], openOk = [];
   if (renderer) {
     const render = renderer.render;
-    renderer.render = function (scene, camera) { tok++; return render.call(this, scene, camera); };
+    renderer.render = function (scene, camera) {
+      tok++;
+      if (!chunkBins.on || !BINS.size || scene !== chunkBins.scene || !camera.isCamera || camera.isArrayCamera) return render.call(this, scene, camera);
+      // (the frustum three will take, worked out the same way)
+      if (camera.parent === null && camera.matrixWorldAutoUpdate === true) camera.updateMatrixWorld();
+      _binM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _binFr.setFromProjectionMatrix(_binM, this.coordinateSystem, camera.reversedDepth);
+      tok++; // (groupOut keeps its answers per turn and frustum object: this one is reused)
+      return binDraw(_binFr, () => { tok++; return render.call(this, scene, camera); });
+    };
+    // The sun's map: its light's frustum (one light: the sun).
+    const sm = renderer.shadowMap, shadows = sm.render;
+    sm.render = function (lights, scene, camera) {
+      const l = lights && lights.length === 1 ? lights[0] : null;
+      if (!chunkBins.on || !BINS.size || scene !== chunkBins.scene || !l || !l.isDirectionalLight || !l.shadow || !this.enabled || (!this.autoUpdate && !this.needsUpdate)) return shadows.call(this, lights, scene, camera);
+      l.shadow.updateMatrices(l);
+      tok++;
+      return binDraw(l.shadow.getFrustum(), () => { tok++; return shadows.call(this, lights, scene, camera); });
+    };
   }
   const leaf = (fr, c) => {
     if (c._supT === tok && c._supF === fr) return c._supV;
