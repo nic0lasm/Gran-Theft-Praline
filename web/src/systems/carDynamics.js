@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { J, L_MOVING, L_CAR, carShape } from './physics.js';
 import { WEATHER } from './weather.js';
-import { clamp } from '../util.js';
+import { clamp, rand } from '../util.js';
 import { reliefPull } from '../world/relief.js';
 
 const STEP = 1 / 60;
@@ -258,8 +258,27 @@ export class CarDynamics {
     v.y = 0;
     v.chassis.position.set(0, 0, 0);
     v.chassis.rotation.set(0, 0, 0);
-    for (let i = 0; i < 4; i++) if (v.wheels[i]) v.wheels[i].parent.position.y = v.wheelR;
+    for (let i = 0; i < 4; i++) if (v.wheels[i]) v.wheels[i].parent.position.y = v.wheelR * (v.lostW && v.lostW[i] ? 0.5 : 1);
     v.sync();
+  }
+
+  // A wheel torn off (vehicle.loseWheel): the engine's wheel there becomes
+  // the bare brake disc, half the radius (the corner drops onto it), its
+  // grip that of steel on the road (tyres()). Put back by the body shop.
+  hubs(v, r) {
+    const Jl = J(), lost = v.lostW;
+    if (!r.hub) r.hub = [null, null, null, null];
+    for (let i = 0; i < 4; i++) {
+      const on = !!(lost && lost[i]);
+      if (on === !!r.hub[i]) continue;
+      const ws = r.c.GetWheel(i).GetSettings();
+      if (on) { r.hub[i] = { R: ws.mRadius }; ws.mRadius = r.hub[i].R * 0.5; }
+      else { ws.mRadius = r.hub[i].R; r.hub[i] = null; }
+    }
+    r.lostW = lost ? r.hub.slice() : null;
+    r.lostN = v.lostN || 0;
+    if (lost) this.tyres(r);
+    this.world.bi.ActivateBody(r.id);
   }
 
   // Before the step: carry outside changes over, then the driver's input.
@@ -323,6 +342,8 @@ export class CarDynamics {
       }
       // A flat tyre: the rim on the road.
       if (r.flatW && r.flatW[wi]) { lat *= 0.45; lon *= 0.55; }
+      // No wheel at all: the bare disc on the road, steel on asphalt.
+      if (r.lostW && r.lostW[wi]) { lat *= 0.6; lon *= 0.5; }
       res.mLongitudinalImpulse = lon * susp;
       res.mLateralImpulse = lat * susp;
     };
@@ -334,6 +355,7 @@ export class CarDynamics {
   // (keys or AI: throttle -1..1, steer -1..1 with +1 to the left).
   drive(v, r, n) {
     const w = this.world, bi = w.bi;
+    if ((v.lostN || 0) !== (r.lostN || 0)) this.hubs(v, r);
     const c = v.dead || !r.ctrl ? { throttle: 0, steer: 0, handbrake: true } : r.ctrl;
     r.ctrl = null; // (given again each frame by whoever drives)
     const vF = r.vel.x * Math.sin(v.heading) + r.vel.z * Math.cos(v.heading);
@@ -391,7 +413,7 @@ export class CarDynamics {
       for (let i = 0; i < 4; i++) {
         if (!v.flatW[i]) continue;
         const h = v.wheels[i].parent.position;
-        const F = 0.3 * r.mass * 9.81 / 4 * Math.min(1, speed / 3);
+        const F = (v.lostW && v.lostW[i] ? 0.42 : 0.3) * r.mass * 9.81 / 4 * Math.min(1, speed / 3);
         w.tmpV.Set(-fx * F * sgn, 0, -fz * F * sgn);
         w.tmpR.Set(v.x + fx * h.z + sx * h.x, 0.3, v.z + fz * h.z + sz * h.x);
         bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
@@ -519,7 +541,10 @@ export class CarDynamics {
       const along = (hx - v.x) * fx + (hz - v.z) * fz, lat = (hx - v.x) * fz - (hz - v.z) * fx;
       if (along > v.halfL * 0.3 && Math.abs(lat) > 0.2) v.align = Math.max(-0.08, Math.min(0.08, (v.align || 0) + Math.sign(lat) * Math.min(0.05, (k - 7) * 0.01)));
     }
-    if (k > 6.5 && v.wheels.length === 4 && !v.def.bike) v.bendWheel(hx, hz, k);
+    if (k > 6.5 && v.wheels.length === 4 && !v.def.bike) {
+      const bi = v.bendWheel(hx, hz, k);
+      if (k > 12) this.tear(v, bi, k, dvx, dvz);
+    }
     let other = null, best = 1e9;
     for (const o of this.cars.keys()) {
       if (o === v) continue;
@@ -556,6 +581,51 @@ export class CarDynamics {
       }
     }
     return damped;
+  }
+
+  // A violent blow on a corner tears its wheel off: the suspension arm or
+  // the hub gives (a kerb or a post taken sideways, a wall or a car met
+  // with one corner). Which wheels took it: what stands just past each
+  // wheel on the struck face (the grid's walls and posts, another car).
+  // One wheel alone in the way takes all of it; a wall square on spreads
+  // it over the axle, and the crumple zone takes most. A wheel already
+  // bent goes more easily.
+  tear(v, bi, k, dvx, dvz) {
+    const d = v.def;
+    if (d.bus || d.armored || d.garbage || d.tram || d.bike) return;
+    const c = Math.cos(v.heading), s = Math.sin(v.heading);
+    // (the blow's direction in the car's frame, +x left, +z ahead: from
+    // where it was struck)
+    const l = Math.hypot(dvx, dvz) || 1;
+    const ax = -(dvx * c - dvz * s) / l, az = -(dvx * s + dvz * c) / l;
+    const side = Math.abs(ax) > Math.abs(az);
+    const g = this.game, gr = g.grid;
+    const hit = [];
+    for (let i = 0; i < 4; i++) {
+      const p = v.wheels[i].parent.position;
+      // (only the wheels on the struck face)
+      if (side ? Math.sign(p.x) !== Math.sign(ax) : Math.sign(p.z) !== Math.sign(az)) continue;
+      for (const e of [0.25, 0.6, 1.0]) {
+        const lx = side ? Math.sign(ax) * (v.halfW + e) : p.x, lz = side ? p.z : Math.sign(az) * (v.halfL + e);
+        const wx = v.x + lx * c + lz * s, wz = v.z - lx * s + lz * c;
+        let blocked = gr.blocked(wx, wz);
+        if (!blocked) for (const o of this.cars.keys()) if (o !== v && o.contains(wx, wz, 0.1)) { blocked = true; break; }
+        if (blocked) { hit.push(i); break; }
+      }
+    }
+    // (nothing found where it struck: the wheel the blow bent, little chance)
+    const n = hit.length;
+    const pool = n ? hit : bi >= 0 ? [bi] : [];
+    if (!pool.length) return;
+    const i = pool[n > 1 ? Math.floor(rand() * n) : 0];
+    const was = bi === i ? v.bentWas || 0 : v.bent ? v.bent[i] : 0;
+    const p = clamp((k - 13) / 9, 0, 0.9) * (n === 1 ? 1 : n ? 0.4 : 0.3) + (was >= 0.2 ? 0.25 : 0);
+    if (rand() >= p) return;
+    // (it leaves with the car's speed after the blow, not before)
+    const lv = v.dyn && v.dyn.body ? v.dyn.body.GetLinearVelocity() : null;
+    v.tearVel = lv ? { x: lv.GetX(), z: lv.GetZ(), ax: -ax, az: -az } : null;
+    v.loseWheel(i, Math.min(9, k * 0.35));
+    v.tearVel = null;
   }
 
   // Impulse on a simulated car (blasts): (ix, iy, iz) in N·s at a world point.

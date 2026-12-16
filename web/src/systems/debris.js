@@ -58,6 +58,9 @@ const KIND = {
   stoneBench: { m: 650, snap: 40, e: 0.05, snd: 'stone' },
   shelter: { m: 380, snap: 12.5, e: 0.1, snd: 'metal' },
   wind: { m: 16, snap: 0, e: 0.2, snd: 'glass' },
+  // (a car's wheel torn off in a crash, systems/looseWheels.js: the tyre
+  // bounces, rolls, and floats)
+  wheel: { m: 18, snap: 0, e: 0.45, snd: 'rubber' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
 // What the player on foot cannot walk through, though its cell is free on
@@ -443,12 +446,13 @@ export class StreetDebris {
     const he = new Jl.Vec3(bx.hx, bx.hy, bx.hz);
     const p = piece.position, q = piece.quaternion;
     const at = new Jl.RVec3(p.x, p.y, p.z), rot = new Jl.Quat(q.x, q.y, q.z, q.w);
-    const shape = new Jl.BoxShape(he, Math.min(0.02, Math.min(bx.hx, bx.hy, bx.hz) * 0.5));
+    // (a wheel: a disc that rolls, its axle along the piece's y)
+    const shape = it.shape === 'cyl' ? new Jl.CylinderShape(bx.hy, bx.hx, Math.min(0.085, bx.hy * 0.8)) : new Jl.BoxShape(he, Math.min(0.02, Math.min(bx.hx, bx.hy, bx.hz) * 0.5));
     const st = new Jl.BodyCreationSettings(shape, at, rot, Jl.EMotionType_Dynamic, L_MOVING);
     st.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
     st.mMassPropertiesOverride.mMass = K.m;
-    st.mFriction = 0.55; st.mRestitution = K.e;
-    st.mLinearDamping = 0.05; st.mAngularDamping = 0.25;
+    st.mFriction = it.shape === 'cyl' ? 0.9 : 0.55; st.mRestitution = K.e;
+    st.mLinearDamping = 0.05; st.mAngularDamping = it.shape === 'cyl' ? 0.12 : 0.25;
     st.mMotionQuality = Jl.EMotionQuality_LinearCast;
     const body = b.bi.CreateBody(st);
     Jl.destroy(st); Jl.destroy(he); Jl.destroy(at); Jl.destroy(rot);
@@ -461,7 +465,8 @@ export class StreetDebris {
       b.tmpV.Set(spin.x, spin.y, spin.z); b.bi.SetAngularVelocity(id, b.tmpV);
     }
     // (in a river, physics.js water(): plastic and wood float, metal, glass and stone go down)
-    const buoy = K.snd === 'plastic' ? 2.2 : K.snd === 'wood' ? 1.5 : K.snd === 'glass' ? 0.45 : K.snd === 'stone' ? 0.2 : 0.35;
+    // (an inflated tyre floats)
+    const buoy = K.snd === 'plastic' ? 2.2 : K.snd === 'wood' || K.snd === 'rubber' ? 1.5 : K.snd === 'glass' ? 0.45 : K.snd === 'stone' ? 0.2 : 0.35;
     const rec = { d, body, id, x: p.x, z: p.z, r: Math.max(bx.hx, bx.hy, bx.hz), m: K.m, vy: vel.y, kick: 0, snd: K.snd, buoy };
     d.rec = rec; d.rest = false;
     this.held.push(rec);

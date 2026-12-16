@@ -74,7 +74,9 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null, wall: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null, wall: null, wheelOff: null };
+// The bare brake disc left on a hub whose wheel was torn off (by radius).
+const DISC_GEO = new Map();
 // Bodies in the boot (systems/bootBodies.js): a popped lid lets one fall.
 export const BOOT_HOOK = { spill: null };
 // Airbags: a cushion of pale nylon, shared.
@@ -228,6 +230,7 @@ export class Vehicle {
     if (this.flatW) for (let i = 0; i < 4; i++) if (this.flatW[i]) f += 8 << i;
     for (let i = 0; i < this.doors.length; i++) if (this.doors[i].glassGone) f += 256 << i;
     for (let i = 0; i < this.headOut.length; i++) if (this.headOut[i]) f += 16384 << i;
+    if (this.lostW) for (let i = 0; i < 4; i++) if (this.lostW[i]) f += 2 ** (20 + i);
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
@@ -712,6 +715,7 @@ export class Vehicle {
     for (const d of this.doors) { d.broken = false; d.bangs = 0; }
     if (this.doors.length) this.closeDoors();
     if (this.headOut.some(Boolean)) { this.headOut.fill(false); this.headBroken = false; for (const m of this.headMeshes) m.material = this.headMat; }
+    this.refitWheels();
     this.setFlat(false);
     this.align = 0;
     if (this.bent) {
@@ -734,15 +738,17 @@ export class Vehicle {
       const d = (p.x * ax + p.z * az) / pl;
       if (d > bd) { bd = d; best = i; }
     }
-    if (best < 0) return;
+    if (best < 0) return -1;
     const b = this.bent || (this.bent = [0, 0, 0, 0]);
     const add = Math.min(0.12, (k - 6.5) * 0.018);
-    if (b[best] >= 0.2) return;
+    this.bentWas = b[best];
+    if (b[best] >= 0.2 || (this.lostW && this.lostW[best])) return best;
     b[best] = Math.min(0.2, b[best] + add);
     const side = Math.sign(this.wheels[best].parent.position.x) || 1;
     // (the pull: towards the bent side, a rear wheel half as much)
     this.align = Math.max(-0.1, Math.min(0.1, (this.align || 0) + side * add * (best < 2 ? 0.35 : 0.18)));
     this.restKey = null;
+    return best;
   }
 
   // The bent wheels' lean and wobble (with the spin), and their knock.
@@ -750,7 +756,7 @@ export class Vehicle {
     const b = this.bent, spd = Math.abs(this.forwardSpeed);
     let knock = 0;
     for (let i = 0; i < 4; i++) {
-      if (!b[i]) continue;
+      if (!b[i] || (this.lostW && this.lostW[i])) continue;
       const s = this.wheels[i], h = s.parent, side = Math.sign(h.position.x) || 1;
       // (the top of the wheel tucked in, swaying once a turn)
       h.rotation.z = -side * (b[i] * 0.8 + b[i] * 0.45 * Math.sin(s.rotation.x));
@@ -786,6 +792,69 @@ export class Vehicle {
     this.flatPull = (this.flatPull || 0) + (i % 2 ? -0.12 : 0.12);
     if (this.flatW.every(Boolean)) this.flat = true;
     return true;
+  }
+
+  // Torn off in a crash (kick: how hard, m/s): the wheel goes its own way
+  // (DENTS.wheelOff makes it a body of the physics engine, systems/
+  // looseWheels.js) and the hub is left with its bare brake disc, half the
+  // tyre's radius: the corner drops onto it, the disc grinds on the road in
+  // sparks, drags and pulls the car to that side (carDynamics.js reads
+  // lostW). The body shop puts a new one on.
+  loseWheel(i, kick = 3) {
+    const s = this.wheels && this.wheels[i];
+    if (!s || this.def.bike || (this.lostW && this.lostW[i]) || !this.mesh.parent) return false;
+    if (DENTS.wheelOff) DENTS.wheelOff(this, i, kick);
+    this.lostW = this.lostW || [false, false, false, false];
+    this.lostW[i] = true;
+    this.lostN = (this.lostN || 0) + 1;
+    // (the grinding: the rims' sparks and scrape, effects.rimSparks)
+    this.flatW = this.flatW || [false, false, false, false];
+    this.flatW[i] = true;
+    const side = Math.sign(s.parent.position.x) || 1;
+    this.flatPull = (this.flatPull || 0) + side * (i < 2 ? 0.22 : 0.12);
+    s.userData.worn = s.children.filter((c) => c.visible);
+    for (const c of s.userData.worn) c.visible = false;
+    const rd = this.wheelR * 0.5;
+    let geo = DISC_GEO.get(rd);
+    if (!geo) {
+      geo = new THREE.CylinderGeometry(rd, rd, 0.035, 22, 1);
+      geo.rotateZ(Math.PI / 2);
+      geo.userData.shared = true;
+      DISC_GEO.set(rd, geo);
+    }
+    const disc = new THREE.Mesh(geo, CAR_MAT.brake);
+    disc.castShadow = true;
+    disc.position.x = -side * 0.03;
+    s.add(disc);
+    s.userData.disc = disc;
+    if (this.bent) this.bent[i] = 0;
+    s.parent.rotation.z = 0;
+    // (off the engine's wheels, the arcade model shows the drop: the
+    // hub at the disc's height, the body leaning onto that corner)
+    const drop = this.wheelR - rd, p = s.parent.position;
+    const T = this.lostT || (this.lostT = { p: 0, r: 0, y: 0 });
+    T.p += Math.sign(p.z) * drop / Math.max(1, 2 * Math.abs(p.z));
+    T.r -= side * drop / Math.max(0.8, 2 * Math.abs(p.x));
+    T.y -= drop * 0.25;
+    if (!this.dyn) p.y = this.wheelR - drop;
+    this.rev++;
+    this.restKey = null;
+    return true;
+  }
+
+  // A new wheel on each bare hub (the body shop, a mechanic).
+  refitWheels() {
+    if (!this.lostW) return;
+    for (let i = 0; i < 4; i++) {
+      const s = this.wheels[i];
+      if (!this.lostW[i] || !s) continue;
+      for (const c of s.userData.worn || []) c.visible = true;
+      if (s.userData.disc) s.userData.disc.removeFromParent();
+      s.userData.disc = null; s.userData.worn = null;
+      if (!this.dyn) s.parent.position.y = this.wheelR;
+    }
+    this.lostW = null; this.lostN = 0; this.lostT = null;
+    this.rev++;
   }
 
   // Glass by the pane. The windscreen (laminated) stars and holds; a side
@@ -1186,7 +1255,7 @@ export class Vehicle {
         const o = dyn.wheels[i], s = this.wheels[i];
         if (!o) continue;
         s.rotation.x = o.rot;
-        s.parent.position.y = dyn.attach - o.len - (this.flatW && this.flatW[i] ? this.wheelR * 0.22 : 0);
+        s.parent.position.y = dyn.attach - o.len - (this.flatW && this.flatW[i] && !(this.lostW && this.lostW[i]) ? this.wheelR * 0.22 : 0);
         if (i < 2) s.parent.rotation.y = o.steer;
       }
     } else {
@@ -1343,6 +1412,8 @@ export class Vehicle {
         }
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;
+        // (a wheel gone: leaning on the bare disc)
+        if (this.lostT) { this.chassis.rotation.x += this.lostT.p; this.chassis.rotation.z += this.lostT.r; this.chassis.position.y += this.lostT.y; }
         if (this.def.skate) { this.chassis.position.y += this.airY || 0; this.chassis.rotation.x = -(this.airP || 0); }
         if (this.def.bike && !this.q) this.mesh.rotation.z = this.lean; // about the tyres' contact
         // A wheelie: the whole bike turns about the rear tyre's contact.

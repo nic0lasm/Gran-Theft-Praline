@@ -224,6 +224,14 @@ export class Driver {
       if (v.speed < 1.2 && v.starter(dt) !== 'caught' && v.crankT > 4 && leaveCar(game, v, 'calm')) v.blink = 2;
       return;
     }
+    // A wheel torn off in the crash: hazards on, a stop on the bare disc,
+    // and the driver gets out to look at the damage.
+    if (v.lostN && !v.mission && !v.police && this.mode !== 'dead') {
+      v.blink = 2;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -0.8 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      if (v.speed < 1.2 && (this.lostT = (this.lostT || 0) + dt) > 1.5 && leaveCar(game, v, 'calm')) v.blink = 2;
+      return;
+    }
     if (this.mode === 'dead') {
       // The driver slumped at the wheel: the car rolls on, drifting, the
       // horn going under his weight.
@@ -821,7 +829,7 @@ export class TrafficSystem {
       const d = dist(v.x, v.z, px, pz);
       if (!v.parked && d > 200) g.removeVehicle(v);
       // Wrecks left on their roof: cleared once out of sight.
-      else if (!v.parked && v.upY < 0.4 && d > 50 && !this.inView(v, d)) g.removeVehicle(v);
+      else if (!v.parked && (v.upY < 0.4 || v.lostN) && d > 50 && !this.inView(v, d)) g.removeVehicle(v);
     }
   }
 

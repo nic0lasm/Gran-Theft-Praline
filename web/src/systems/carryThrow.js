@@ -18,11 +18,11 @@ import { T } from '../world/grid.js';
 const MAX_KG = 25;
 const NAME = {
   chair: 'la chaise', table: 'la table', bucket: 'le seau de fleurs', bloom: 'le bac à fleurs', fruit: 'la cagette',
-  bin: 'la poubelle', sign: 'le panneau', bike: 'le vélo', velov: 'le Vélo’v', hoop: 'l’arceau',
+  bin: 'la poubelle', sign: 'le panneau', bike: 'le vélo', velov: 'le Vélo’v', hoop: 'l’arceau', wheel: 'la roue',
 };
 // Standing (not knocked down), only what stands free on the pavement.
 const STANDING = new Set(['chair', 'table', 'bucket', 'bloom', 'fruit']);
-const KG = { chair: 5, table: 14, bucket: 9, bloom: 12, fruit: 12, bin: 12, sign: 18, bike: 15, velov: 22, hoop: 9 };
+const KG = { chair: 5, table: 14, bucket: 9, bloom: 12, fruit: 12, bin: 12, sign: 18, bike: 15, velov: 22, hoop: 9, wheel: 18 };
 // The energy of a throw (J): a light thing leaves faster, never above THROW_MAX.
 const THROW_E = 260, THROW_MAX = 13;
 const REACH = 1.5;
@@ -128,7 +128,8 @@ export class CarryThrow {
     if (fi >= 0) this.flying.splice(fi, 1);
     // Tall things (a road sign, a bike on its end) carried lying along his
     // arms, the rest upright.
-    const flat = bx.hy > 0.55 && it.kind !== 'chair';
+    // (a wheel held up before him, its axle forward)
+    const flat = (bx.hy > 0.55 && it.kind !== 'chair') || it.kind === 'wheel';
     this.held = { d, it, kg: KG[it.kind] || 10, flat, bx };
     g.audio.noiseBurst(0.1, D && it.kind === 'chair' ? 700 : 420, 0.15);
     g.player.speed = Math.min(g.player.speed, 1);
@@ -272,7 +273,7 @@ export class CarryThrow {
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const F = this.flying[i], r = F.rec;
       F.t += dt;
-      if (F.d.rec !== r || !D.held.includes(r) || F.t > 4) { this.flying.splice(i, 1); continue; }
+      if (F.d.rec !== r || !D.held.includes(r) || F.t > (F.life || 4)) { this.flying.splice(i, 1); continue; }
       const lv = r.body.GetLinearVelocity();
       const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ(), sp = Math.hypot(vx, vy, vz);
       if (sp < 2) { if ((F.slow += dt) > 0.3) this.flying.splice(i, 1); continue; }
@@ -321,7 +322,9 @@ export class CarryThrow {
     const dmg = clamp(E / (head ? 6 : 9), 3, 70);
     g.audio.impact('flesh', p.x, p.z, clamp(E / 200, 0.4, 1));
     g.audio.noiseBurst(0.12, F.d.it.kind === 'chair' || F.d.it.kind === 'table' ? 600 : 380, 0.25);
-    ped.damage(dmg, 'player', 'assault');
+    // (a wheel off a crash: the player's doing only if it was his crash)
+    const by = F.by === undefined ? 'player' : F.by;
+    ped.damage(dmg, by, by ? 'assault' : 'runover');
     // Hard enough (or on the head): off his feet.
     if (!ped.dead && !ped.rag && !ped.fly && !ped.inVehicle && (E > 140 || (head && E > 60))) {
       const k = clamp(E / 250, 0.6, 1.6);
@@ -339,6 +342,7 @@ export class CarryThrow {
       if (v.dent && E > 60) v.dent(p.x, p.z, k, true);
     }
     g.audio.impact('metal', p.x, p.z, clamp(E / 200, 0.4, 1));
+    if (F.by === null) return;
     // The driver: out to have it out with him, or off.
     const drv = v.driver;
     if (drv && drv !== 'player' && !drv.cop && !v.police && !drv.persistent && E > 90 && !v.def.bike && rand() < 0.5) leaveCar(g, v, rand() < 0.65 ? 'rage' : 'flee');
