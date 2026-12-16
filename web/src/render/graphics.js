@@ -15,6 +15,7 @@ import { AtmospherePass } from './atmosphere.js';
 import { MotionBlurPass } from './motionBlur.js';
 import { HDR_SAFE_GLSL, guardBloom } from './hdrGuard.js';
 import { lightSkip } from './lightSkip.js';
+import { installUniformSkip, uniformSkip } from './uniformSkip.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -314,6 +315,9 @@ export class Graphics {
     installShadowCull(renderer);
     // (and the chunker's groups of cells drawn as one, over both)
     installSupers(renderer);
+    // (the lights sent once per render to each shader, uniformSkip.js)
+    installUniformSkip(renderer);
+    this.uniformSkip = uniformSkip; // (off for comparisons)
     this.chunkSupers = chunkSupers; // (off for comparisons)
     this.groupCull = groupCull; // (the same)
     this.mirrorCull = mirrorCull; // (the same)
@@ -697,7 +701,12 @@ export class Graphics {
       setMirrorMask(w.cam, this.waterMeshes);
       const cp = w.pos[b].setFromMatrixPosition(this.camera.matrixWorld);
       const dir = w.dir[b].set(0, 0, -1).transformDirection(this.camera.matrixWorld);
-      const whole = !w.ready || this.waterWhole || cp.distanceToSquared(w.pos[f]) > 0.36 || dir.dot(w.dir[f]) < 0.9975;
+      // (the step allowed grows with the height over the water: what a
+      // step of 0.6 m moves in the image from the quays, 10 m above it,
+      // a step ten times longer moves from 100 m up; from the helicopter,
+      // at 80 m/s, the mirror is no longer drawn whole every frame)
+      const tol = 0.6 * (this.waterHigh === false ? 1 : Math.max(1, (cp.y - WATER_Y) / 10)); // (waterHigh false: as before, comparisons)
+      const whole = !w.ready || this.waterWhole || cp.distanceToSquared(w.pos[f]) > tol * tol || dir.dot(w.dir[f]) < 0.9975;
       this.mirrorDraw(w.cam, rt, this.waterHidden, whole ? -1 : 0, w.cuts);
       if (!whole) { w.slice = 1; return true; }
     } else {
