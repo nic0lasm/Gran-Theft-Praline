@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { J, L_MOVING, L_CAR, carShape } from './physics.js';
 import { WEATHER } from './weather.js';
 import { clamp } from '../util.js';
+import { reliefPull } from '../world/relief.js';
 
 const STEP = 1 / 60;
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
@@ -25,7 +26,7 @@ const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, 
 const GEARS = [2.66, 1.78, 1.3, 1.0, 0.74];
 const MAX_RPM = 6500;
 
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _pull = [0, 0];
 
 export class CarDynamics {
   constructor(world) {
@@ -353,6 +354,11 @@ export class CarDynamics {
     if (brake && v.ai && v !== this.game.player.vehicle) brake = Math.min(1, brake * 1.8);
     if (hb) fwd = Math.min(fwd, 0) * 0; // (the handbrake declutches)
     if (v.dead) { fwd = 0; brake = 0.3; }
+    // (a stalled engine pulls neither way: only the brakes are left)
+    if (v.stalled) fwd = 0;
+    // Stopped on a slope with no pedal pressed, the driver keeps a foot on
+    // the brake: the car would roll back down (physics.slopes).
+    if (v === this.game.player.vehicle && !fwd && !brake && !hb && Math.abs(vF) < 0.6 && reliefPull(v.x, v.z, _pull) > 0.015) brake = 0.6;
     // A battered engine: less pull, and below a fifth it misfires.
     const hr = v.health / v.maxHealth;
     if (fwd > 0 && hr < 0.35) fwd *= (0.45 + 0.55 * hr / 0.35) * (hr < 0.2 && Math.random() < 0.12 ? 0 : 1);
@@ -392,7 +398,8 @@ export class CarDynamics {
       }
     }
     r.ctl.SetDriverInput(fwd, Math.max(-1, Math.min(1, r.steer)), brake, hb);
-    if (fwd || brake || Math.abs(r.steer) > 0.01 || speed > 0.05) bi.ActivateBody(r.id);
+    // (a car left on a slope with its brakes off wakes up and rolls away)
+    if (fwd || brake || Math.abs(r.steer) > 0.01 || speed > 0.05 || (!hb && !v.dead && reliefPull(v.x, v.z, _pull) > 0.015)) bi.ActivateBody(r.id);
     if (r.burn && c.steer) {
       // (the spinning rear swings round the front: a donut)
       const av = r.body.GetAngularVelocity().GetY();
