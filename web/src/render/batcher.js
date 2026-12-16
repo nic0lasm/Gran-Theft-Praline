@@ -224,6 +224,8 @@ export class Batcher {
     this.sleeping = new Set(); // groups asleep (see sleep)
     this.sleepShown = true; // (false: only groups drawn wholly by batches sleep, as before: comparisons)
     this.sleepOn = true;
+    this.toPark = []; // entries taken in under a sleeping group (see park)
+    this.parkOn = true; // (false: they stay in the frame's loop, as before: comparisons)
     this.onDispose = (e) => this.dropGeometry(e.target);
   }
 
@@ -429,6 +431,11 @@ export class Batcher {
     set.add(e);
     o.layers.mask = 0; // drawn by the batch now
     branchTouched(o);
+    // (under a group already asleep: it joins the sleepers after its first
+    // sync, see park)
+    if (this.sleeping.size && this.parkOn) {
+      for (let q = o.parent; q; q = q.parent) if (this.sleeping.has(q)) { this.toPark.push(e); break; }
+    }
   }
 
   untrack(o, e, restore = true) {
@@ -517,7 +524,7 @@ export class Batcher {
     root.userData.sleepShown = false;
     root.matrixFrozen = false;
     for (const e of root.userData.sleepEntries) {
-      e.asleep = null;
+      e.asleep = null; e.parked = false;
       if (this.entries.get(e.o) !== e) continue;
       e.at = this.list.length;
       this.list.push(e);
@@ -586,6 +593,30 @@ export class Batcher {
         else { this.untrack(o, e); o.userData.noBatch = true; }
       }
     }
+    if (this.toPark.length) this.park();
+  }
+
+  // Meshes taken in by a scan after their group fell asleep (a parked car
+  // whose glass or trim only got a batch once enough cars shared it): once
+  // drawn where they stand by the sync above, they join the group's
+  // sleepers and leave the frame's loop, as if they had been there when it
+  // fell asleep. Without this, the cars asleep kept some 7 000 of the
+  // 9 000 entries in the loop, each looked at every frame for nothing
+  // (nothing under a sleeping group moves: its matrices are frozen, and it
+  // is woken before anything in it changes).
+  park() {
+    const l = this.list;
+    for (const e of this.toPark) {
+      if (this.entries.get(e.o) !== e || e.asleep) continue;
+      let root = null;
+      for (let q = e.o.parent; q; q = q.parent) if (this.sleeping.has(q)) { root = q; break; }
+      if (!root || !root.userData.sleepEntries) continue;
+      const last = l.pop();
+      if (last !== e) { l[e.at] = last; last.at = e.at; }
+      e.asleep = root; e.parked = true;
+      root.userData.sleepEntries.push(e);
+    }
+    this.toPark.length = 0;
   }
 
   // Everything awake, and nothing falls asleep (comparisons).
