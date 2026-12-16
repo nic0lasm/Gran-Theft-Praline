@@ -196,12 +196,14 @@ function roundEdge(d, w, h) {
 
 // Signed distances, linearly filtered so they are smooth between cells:
 // red = to the nearest building wall (-1..8 m), green = to the curb line
-// (negative on the carriageway, positive on the sidewalk, ±8 m), blue = to
+// (negative on the carriageway, positive on the sidewalk, ±8 m; the
+// surveyed kerbs where there are some, kerbs.js), blue = to
 // the edge of the gravel (positive inside it, ±8 m), alpha = how many
 // leaves fall there (under and round the crowns of the trees).
 function distTexture(grid, T, cells, trees) {
   const n = grid.w * grid.h;
-  const toRoad = grid.distanceField((t) => t === T.ROAD, 9);
+  const ke = grid.kerbEdge;
+  const toRoad = ke ? null : grid.distanceField((t) => t === T.ROAD, 9);
   const painted = Object.create(grid);
   painted.cells = cells;
   const inPl = painted.distanceField((t) => t !== T.PLAZA, 9);
@@ -213,7 +215,8 @@ function distTexture(grid, T, cells, trees) {
   for (let i = 0; i < n; i++) {
     const t = grid.cells[i];
     const db = t === T.BUILD || t === T.WATER ? -0.5 : grid.distBuild[i] - 0.5;
-    const de = t === T.ROAD ? -(grid.distEdge[i] - 0.5) : toRoad[i] - 0.5;
+    // (the kerb's line where there is one: kerbs.js)
+    const de = ke ? ke[i] : t === T.ROAD ? -(grid.distEdge[i] - 0.5) : toRoad[i] - 0.5;
     data[i * 4] = Math.round(Math.max(0, Math.min(1, (db + 1) / 9)) * 255);
     data[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, 0.5 + de / 16)) * 255);
     data[i * 4 + 2] = Math.round(Math.max(0, Math.min(1, 0.5 + dp[i] / 16)) * 255);
