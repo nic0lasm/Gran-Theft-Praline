@@ -3,10 +3,12 @@
 // shards on the pavement); a blast takes out every pane round it. The pane
 // leaves the merged glass mesh (its six vertices folded to a point) and the
 // shop behind is open to the street; it is put back once the player is far.
+// A car or a motorbike driven into the front takes out the panes it struck
+// (a nudge at walking pace only stars one), the shards thrown into the shop.
 
 import * as THREE from 'three';
 import { frameOf } from '../world/frontKit.js';
-import { rand, dist } from '../util.js';
+import { rand, dist, clamp } from '../util.js';
 
 const CELL = 16;
 const CAP = 90;
@@ -109,6 +111,32 @@ export class ShotGlass {
     return false;
   }
 
+  // A vehicle against a wall (k: how fast it closed on it, m/s): the panes
+  // of a shop front across its nose (or its side) give way; a slow nudge
+  // only stars the glass.
+  ram(v, k) {
+    const g = this.game;
+    if (g.interior || k < 1.2 || v.isBoat) return;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    const L = v.halfL, W = v.halfW, top = (v.y || 0) + (v.def.hgt || 1.4);
+    const from = v === g.player.vehicle ? 'player' : null;
+    let n = 0;
+    for (const pn of this.near(v.x, v.z, L + 3)) {
+      if (pn.broken) continue;
+      const f = pn.f, dx = v.x - f.x, dz = v.z - f.z;
+      const u = dx * f.nz - dz * f.nx, d = dx * f.nx + dz * f.nz;
+      // How far the vehicle reaches towards the front and along it.
+      const nf = Math.abs(fx * f.nx + fz * f.nz), tf = Math.abs(fx * f.nz - fz * f.nx);
+      const reachN = L * nf + W * tf, reachU = L * tf + W * nf;
+      if (d < f.dGlass - 0.5 || d - reachN > f.dGlass + 1.6) continue;
+      if (u + reachU < pn.a + 0.1 || u - reachU > pn.b - 0.1) continue;
+      if (pn.v0 > top - 0.15 || pn.v1 < 0.35) continue;
+      const uu = clamp(u, pn.a + 0.2, pn.b - 0.2), yy = clamp(0.8, pn.v0 + 0.2, pn.v1 - 0.2);
+      if (k >= 2.4) { this.shatter(pn, from, uu, yy, v); n++; } else if (!pn.cracks.length) this.crack(pn, uu, yy);
+    }
+    if (n && from === 'player' && g.peds && g.peds.spectate) g.peds.spectate(v.x, v.z, 30, 2, 5);
+  }
+
   crack(pn, u, y) {
     const g = this.game;
     if (!this.decals) {
@@ -134,7 +162,7 @@ export class ShotGlass {
     g.audio.tone && g.audio.tone(2400, 0.08, 0.05, 'triangle', 0, -1200);
   }
 
-  shatter(pn, from, u, y) {
+  shatter(pn, from, u, y, by = null) {
     const g = this.game, f = pn.f, M = this.mesh;
     pn.broken = true;
     // Out of the glass mesh.
@@ -146,6 +174,7 @@ export class ShotGlass {
     for (let k = 1; k < 6; k++) pos.setXYZ(pn.vi + k, pn.orig[0], pn.orig[1], pn.orig[2]);
     pos.needsUpdate = true;
     this.broken.push(pn);
+    this.decor(pn, false);
     // Its cracks go with it.
     if (this.decals) {
       _m.makeScale(0, 0, 0);
@@ -157,15 +186,44 @@ export class ShotGlass {
     const E = g.effects;
     if (!E.frag) E.initDebris();
     const w = pn.b - pn.a, h = pn.v1 - pn.v0, n = Math.min(70, Math.round(18 + w * h * 9));
+    // (rammed: most of it goes in with the car, the rest on its bonnet)
+    const nk = by ? -0.9 : 0.5, bvx = by ? by.vx * 0.35 : 0, bvz = by ? by.vz * 0.35 : 0;
     for (let k = 0; k < n; k++) {
       const uu = pn.a + rand() * w, vv = pn.v0 + rand() * h, p = pn.F.P(uu, vv, f.dGlass + 0.05);
-      E.piece(E.glassFrag, p[0], p[1], p[2], f.nx * 0.5, f.nz * 0.5, 0, 0, 2, null, rand.range(0.03, 0.11), 0.008);
+      const own = by && rand() < 0.3;
+      E.piece(E.glassFrag, p[0], p[1], p[2], f.nx * (own ? 0.3 : nk), f.nz * (own ? 0.3 : nk), own ? 0 : bvx, own ? 0 : bvz, 2, null, rand.range(0.03, 0.11), 0.008);
     }
     const d = dist(pn.x, pn.z, g.player.x, g.player.z);
     if (d < 60) g.audio.glass();
     if (from === 'player') g.police.crime(1, pn.x, pn.z, 'vandalism');
     else if (g.peds && g.peds.witness) g.peds.witness(1, pn.x, pn.z);
     g.events.emit('shopGlassBroken', pn);
+  }
+
+  // The Christmas snow and greetings painted on a pane (windowDecor.js):
+  // gone with it (folded to a point), back with it.
+  decor(pn, on) {
+    const D = this.game.world.windowDecor, f = pn.f;
+    if (!D || !D.mesh.geometry || !f.decorVi || !f.panes) return;
+    const r = f.decorVi[f.panes.findIndex((p) => p[0] === pn.a && p[1] === pn.b)];
+    if (!r || !r.length) return;
+    const pos = D.mesh.geometry.attributes.position;
+    if (!on) {
+      pn.decor = [];
+      for (let j = 0; j < r.length; j += 2) {
+        const a = new Float32Array((r[j + 1] - r[j]) * 3);
+        for (let k = r[j]; k < r[j + 1]; k++) { a[(k - r[j]) * 3] = pos.getX(k); a[(k - r[j]) * 3 + 1] = pos.getY(k); a[(k - r[j]) * 3 + 2] = pos.getZ(k); }
+        pn.decor.push(a);
+        for (let k = r[j] + 1; k < r[j + 1]; k++) pos.setXYZ(k, a[0], a[1], a[2]);
+      }
+    } else if (pn.decor) {
+      for (let j = 0; j < r.length; j += 2) {
+        const a = pn.decor[j / 2];
+        for (let k = r[j]; k < r[j + 1]; k++) pos.setXYZ(k, a[(k - r[j]) * 3], a[(k - r[j]) * 3 + 1], a[(k - r[j]) * 3 + 2]);
+      }
+      pn.decor = null;
+    }
+    pos.needsUpdate = true;
   }
 
   // A blast: every pane within reach comes down.
@@ -188,6 +246,7 @@ export class ShotGlass {
       const pn = this.broken[i];
       if (dist(pn.x, pn.z, pl.x, pl.z) < 160) continue;
       for (let k = 0; k < 6; k++) pos.setXYZ(pn.vi + k, pn.orig[k * 3], pn.orig[k * 3 + 1], pn.orig[k * 3 + 2]);
+      this.decor(pn, true);
       pn.broken = false; pn.hits = 0; pn.orig = null;
       this.broken.splice(i, 1);
       any = true;

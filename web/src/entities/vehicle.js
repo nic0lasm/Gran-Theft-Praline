@@ -66,7 +66,7 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null, wall: null };
 // Bodies in the boot (systems/bootBodies.js): a popped lid lets one fall.
 export const BOOT_HOOK = { spill: null };
 // Airbags: a cushion of pale nylon, shared.
@@ -376,6 +376,8 @@ export class Vehicle {
     if (impact > 2) this.bump = Math.min(1.2, impact * 0.08);
     this.dentCd -= dt;
     if (impact > 3.5 && this.hitAt) this.dent(this.hitAt.x, this.hitAt.z, impact);
+    // (a shop window where it struck: systems/shotGlass.js)
+    if (impact > 1.2 && DENTS.wall) DENTS.wall(this, impact);
     return impact;
   }
 

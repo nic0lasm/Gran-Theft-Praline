@@ -60,6 +60,20 @@ const KIND = {
   wind: { m: 16, snap: 0, e: 0.2, snd: 'glass' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
+// What the player on foot cannot walk through, though its cell is free on
+// the grid (made solid there, it would bend the passers-by's paths and the
+// exits' checks): the benches.
+const FOOT = new Set(['bench', 'stoneBench']);
+// What a bullet meets as a thin post rather than its box (an arm over the
+// road, a sign's plate: the box would stop shots that pass beside it).
+const POST = new Set(['stop', 'taxi', 'sign', 'signal']);
+// What a bullet never meets as a box: a shelter (its glass is tested pane by
+// pane), a parasol's canopy (open below), what is shown only at times.
+const NO_RAY = new Set(['shelter', 'parasol']);
+// Items big enough to hide behind (the cover system offers their cell):
+// their metre-wide cell still stops bullets. Every other knockable's cell
+// lets them by, to its own shape (a post, a shelter's glass, a chair).
+const COVER = new Set(['bin', 'hydrant', 'mupi', 'cabinet', 'totem', 'books', 'stall', 'fruit', 'dock', 'velov']);
 const kindOf = (k) => KIND[k] || DEF;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _up = new THREE.Vector3();
 const _s1 = new THREE.Vector3(1, 1, 1);
@@ -114,6 +128,11 @@ export class StreetDebris {
       if (it.glass.length) this.glassy.push(it);
     }
     if (extra) { this.cells = this.cells || new Set(); for (const c of extra.cells) this.cells.add(c); }
+    // The loose cells a bullet passes through (weapons.rayWorld).
+    const gr = this.game.grid, cover = new Set();
+    this.rayCells = new Set();
+    for (const l of this.hash.values()) for (const it of l) if (COVER.has(it.kind)) cover.add(gr.iz(it.z) * gr.w + gr.ix(it.x));
+    if (this.cells) for (const c of this.cells) if (!cover.has(c)) this.rayCells.add(c);
     this.extraVer = extra ? extra.version : 0;
   }
 
@@ -478,6 +497,7 @@ export class StreetDebris {
     if (b) this.track(dt, b);
     this.step(dt);
     this.kicks(dt);
+    if (b) this.pedKicks(dt, b);
     // Spouting hydrants.
     for (let i = this.spouts.length - 1; i >= 0; i--) {
       const s = this.spouts[i];
@@ -603,6 +623,36 @@ export class StreetDebris {
     }
   }
 
+  // Passers-by walking into a piece lying on the pavement push it aside
+  // with a foot (they do not walk through a fallen bin).
+  pedKicks(dt, b) {
+    const g = this.game, pl = g.player, peds = g.peds && g.peds.list;
+    if (!peds || !this.held.length) return;
+    for (const r of this.held) {
+      if ((r.pk = (r.pk || 0) - dt) > 0) continue;
+      if (Math.abs(r.x - pl.x) > 60 || Math.abs(r.z - pl.z) > 60) continue;
+      const pp = r.d.piece.position;
+      if (pp.y > 1.2) continue;
+      const R = r.r + 0.35;
+      for (const p of peds) {
+        if (!(p.speed > 0.5) || p.dead || p.inVehicle || p.rag || p.fly || p.bench) continue;
+        const dx = r.x - p.x, dz = r.z - p.z;
+        if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+        const dd = Math.hypot(dx, dz), hx = Math.sin(p.heading), hz = Math.cos(p.heading);
+        if (dd > R || dx * hx + dz * hz < 0) continue;
+        const k = Math.min(r.m, 25) * Math.min(p.speed, 4) * 0.45;
+        b.tmpV.Set(hx * k, k * 0.08, hz * k);
+        b.tmpR.Set(pp.x - hx * 0.1, Math.max(0.08, pp.y - 0.1), pp.z - hz * 0.1);
+        b.bi.AddImpulse(r.id, b.tmpV, b.tmpR);
+        b.bi.ActivateBody(r.id);
+        this.awake.add(r);
+        r.pk = 0.6;
+        if (dist(r.x, r.z, pl.x, pl.z) < 25) g.audio.noiseBurst(0.07, r.snd === 'plastic' ? 800 : 400, 0.1);
+        break;
+      }
+    }
+  }
+
   // A bullet through the pieces lying about (weapons.trace): the nearest
   // one it meets.
   rayHit(o, d, maxD) {
@@ -622,6 +672,11 @@ export class StreetDebris {
         bd = t; best = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'debris', target: { glassOf: it } };
       }
     }
+    // What stands on the pavement (a bin, a bench, a post): its own box
+    // (the grid's metre-wide cell round it no longer stops bullets,
+    // weapons.rayWorld).
+    const st = this.standingRay(o, d, bd);
+    if (st) { bd = st.dist; best = st; }
     for (const r of this.held) {
       const p = r.d.piece.position;
       const cx = p.x - o.x, cy = p.y - o.y, cz = p.z - o.z;
@@ -635,10 +690,115 @@ export class StreetDebris {
     return best;
   }
 
+  // The standing items a ray meets first, within maxD: walked through the
+  // hash cells along it, each item tested once.
+  standingRay(o, d, maxD) {
+    if (!this.hash.size) return null;
+    const stamp = (this.rayStamp = (this.rayStamp || 0) + 1);
+    const len = Math.min(maxD, 160), R = 2.4;
+    let best = null, bd = len;
+    for (let s0 = 0; s0 < len && s0 <= bd + R; s0 += CELL) {
+      const s1 = Math.min(len, s0 + CELL);
+      const xa = o.x + d.x * s0, xb = o.x + d.x * s1, za = o.z + d.z * s0, zb = o.z + d.z * s1;
+      for (let cz = Math.floor((Math.min(za, zb) - R) / CELL); cz <= Math.floor((Math.max(za, zb) + R) / CELL); cz++) {
+        for (let cx = Math.floor((Math.min(xa, xb) - R) / CELL); cx <= Math.floor((Math.max(xa, xb) + R) / CELL); cx++) {
+          const l = this.hash.get(cx + ',' + cz);
+          if (!l) continue;
+          for (const it of l) {
+            if (it.rs === stamp) continue;
+            it.rs = stamp;
+            if (it.down || it.off || NO_RAY.has(it.kind)) continue;
+            const t = this.rayItem(it, o, d, bd);
+            if (t >= 0 && t < bd) { bd = t; best = it; }
+          }
+        }
+      }
+    }
+    return best ? { dist: bd, point: o.clone().addScaledVector(d, bd), kind: 'debris', target: { standing: best } } : null;
+  }
+
+  // Ray (o, unit d) against a standing item: distance, or -1.
+  rayItem(it, o, d, maxD) {
+    const bx = this.boxOf(it);
+    if (POST.has(it.kind)) {
+      // (the post: a thin upright cylinder at the item's foot)
+      const r = it.kind === 'signal' ? 0.1 : 0.06, ox = o.x - it.x, oz = o.z - it.z;
+      const a = d.x * d.x + d.z * d.z;
+      if (a < 1e-9) return -1;
+      const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b * b - a * c;
+      if (disc < 0) return -1;
+      const t = (-b - Math.sqrt(disc)) / a;
+      if (t < 0 || t > maxD) return -1;
+      const y = o.y + d.y * t;
+      return y >= 0 && y <= bx.cy + bx.hy ? t : -1;
+    }
+    // (in the box's own frame, turned by ry about its middle)
+    const c = Math.cos(it.ry), s = Math.sin(it.ry);
+    const rx = o.x - bx.wx, rz = o.z - bx.wz;
+    const P = [rx * c - rz * s, o.y - bx.cy, rx * s + rz * c], D = [d.x * c - d.z * s, d.y, d.x * s + d.z * c], H = [bx.hx, bx.hy, bx.hz];
+    let t0 = 0, t1 = maxD;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(D[i]) < 1e-9) { if (Math.abs(P[i]) > H[i]) return -1; continue; }
+      let a = (-H[i] - P[i]) / D[i], b = (H[i] - P[i]) / D[i];
+      if (a > b) { const q = a; a = b; b = q; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 > t1) return -1;
+    }
+    return t0;
+  }
+
+  // The player on foot (circle o.x, o.z, radius r, feet at o.y) against
+  // the benches: pushed out of their box, unless he is above them.
+  footPush(o, r) {
+    if (!this.hash.size) return;
+    for (let cz = Math.floor((o.z - r - 1.5) / CELL); cz <= Math.floor((o.z + r + 1.5) / CELL); cz++) {
+      for (let cx = Math.floor((o.x - r - 1.5) / CELL); cx <= Math.floor((o.x + r + 1.5) / CELL); cx++) {
+        const l = this.hash.get(cx + ',' + cz);
+        if (!l) continue;
+        for (const it of l) {
+          if (!FOOT.has(it.kind) || it.down || it.off) continue;
+          const bx = this.boxOf(it);
+          if ((o.y || 0) > bx.cy + bx.hy - 0.05) continue;
+          const c = Math.cos(it.ry), s = Math.sin(it.ry);
+          const dx = o.x - bx.wx, dz = o.z - bx.wz;
+          if (Math.abs(dx) > bx.r + r || Math.abs(dz) > bx.r + r) continue;
+          let lx = dx * c - dz * s, lz = dx * s + dz * c;
+          const qx = clamp(lx, -bx.hx, bx.hx), qz = clamp(lz, -bx.hz, bx.hz);
+          const ex = lx - qx, ez = lz - qz, d2 = ex * ex + ez * ez;
+          if (d2 >= r * r) continue;
+          if (d2 < 1e-9) {
+            // (inside: out through the nearest side)
+            if (bx.hx - Math.abs(lx) < bx.hz - Math.abs(lz)) lx = Math.sign(lx || 1) * (bx.hx + r); else lz = Math.sign(lz || 1) * (bx.hz + r);
+          } else {
+            const dd = Math.sqrt(d2);
+            lx = qx + (ex / dd) * r; lz = qz + (ez / dd) * r;
+          }
+          o.x = bx.wx + lx * c + lz * s;
+          o.z = bx.wz - lx * s + lz * c;
+        }
+      }
+    }
+  }
+
+  // A bench at (x, z) the player could vault: the top of it, or 0.
+  footTop(x, z) {
+    const l = this.hash.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+    if (!l) return 0;
+    for (const it of l) {
+      if (!FOOT.has(it.kind) || it.down || it.off) continue;
+      const bx = this.boxOf(it), c = Math.cos(it.ry), s = Math.sin(it.ry);
+      const dx = x - bx.wx, dz = z - bx.wz;
+      if (Math.abs(dx * c - dz * s) < bx.hx + 0.1 && Math.abs(dx * s + dz * c) < bx.hz + 0.1) return bx.cy + bx.hy;
+    }
+    return 0;
+  }
+
   // Shot: a push where the bullet struck, sparks off metal.
   shot(hit, dir, dmg) {
     const g = this.game, b = this.engine(), r = hit.target;
     if (r && r.glassOf) { this.shatter(r.glassOf, dir.x * 3, dir.z * 3, dir.x, dir.z); return; }
+    if (r && r.standing) { this.shotStanding(r.standing, hit.point, dir, dmg); return; }
     if (!b || !r || !this.held.includes(r)) return;
     const k = clamp(dmg * 0.9, 12, 160);
     b.tmpV.Set(dir.x * k, dir.y * k + k * 0.15, dir.z * k);
@@ -648,6 +808,34 @@ export class StreetDebris {
     this.awake.add(r);
     if (r.snd === 'metal') g.effects.sparks(hit.point, 0xffe0a0, 4);
     g.audio.noiseBurst(0.05, r.snd === 'plastic' ? 1200 : 2400, 0.2, 0.8, 'highpass');
+  }
+
+  // A bullet into something standing: sparks off metal, splinters off
+  // wood, chips off stone; what stands free or hangs by little (a bin, a
+  // chair, a bike against its hoop) is knocked over.
+  shotStanding(it, p, dir, dmg) {
+    const g = this.game, K = kindOf(it.kind);
+    if (K.snd === 'metal') {
+      if (g.effects.metalSparks) g.effects.metalSparks(p, _up.set(-dir.x, 0.2, -dir.z), 5); else g.effects.sparks(p, 0xffe0a0, 4);
+      g.audio.impact('metal', p.x, p.z, 0.7);
+    } else if (K.snd === 'wood') {
+      g.effects.sparks(p, 0x8a6a48, 5);
+      g.audio.noiseBurst(0.06, 1400, 0.22, 1.1, 'bandpass');
+    } else if (K.snd === 'stone') {
+      g.effects.sparks(p, 0xd8cdb5, 4);
+      g.audio.impact('stone', p.x, p.z, 0.8);
+    } else {
+      g.effects.sparks(p, 0xe8e8e8, 3);
+      g.audio.noiseBurst(0.05, K.snd === 'glass' ? 2600 : 1200, 0.2, 0.8, 'highpass');
+    }
+    if (K.snap > 2.5 || K.m > 25 || !this.engine()) return;
+    const bx = this.boxOf(it), piece = this.pieceOf(it);
+    this.setDown(it, true);
+    if (g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(it.x, it.z);
+    const v = clamp(dmg * 0.05, 0.8, 3.5) * Math.sqrt(12 / K.m);
+    // (pushed high: it tips over rather than slides)
+    const hy = clamp(p.y - bx.cy, -bx.hy, bx.hy) / Math.max(0.2, bx.hy);
+    this.addBody(piece, it, bx, _v.set(dir.x * v, 0.4, dir.z * v), _up.set(dir.z, 0, -dir.x).multiplyScalar(-v * (1 + hy) * 1.5 / Math.max(0.3, bx.hy)), true);
   }
 
   // A blast: what stands near it is torn off (unless bolted down hard),

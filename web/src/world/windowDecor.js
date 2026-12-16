@@ -95,15 +95,22 @@ export function buildWindowDecor(fronts) {
     const ink = rng() < 0.75 ? WHITE : rng() < 0.6 ? GOLD : RED;
     // The greeting across the widest pane, at eye level and a little over.
     let band = null;
+    // (each pane's vertices, so that a broken one loses its decor:
+    // systems/shotGlass.js)
+    const vi = (f.decorVi = f.panes.map(() => []));
+    const vn = () => acc.p.length / 3;
     if (text) {
-      const [a, b, v0, v1] = f.panes.reduce((m, p) => (p[1] - p[0] > m[1] - m[0] ? p : m));
+      const wide = f.panes.reduce((m, p) => (p[1] - p[0] > m[1] - m[0] ? p : m));
+      const [a, b, v0, v1] = wide;
+      const s0 = vn();
       const T = A.texts[Math.floor(rng() * TEXTS.length)];
       const th = Math.min(0.26, ((b - a) * 0.88) / T.aspect), tw = th * T.aspect, c = (a + b) / 2, v = Math.min(v1 - 0.3, Math.max(v0 + 0.5, 2.05));
       face(acc, F, c - tw / 2, c + tw / 2, v - th / 2, v + th / 2, d, T.r, ink);
       band = [c - tw / 2, c + tw / 2, v - th / 2, v + th / 2];
+      vi[f.panes.indexOf(wide)].push(s0, vn());
     }
-    for (const [a, b, v0, v1] of f.panes) {
-      const pw = b - a;
+    f.panes.forEach(([a, b, v0, v1], pi) => {
+      const pw = b - a, s0 = vn();
       if (corners) {
         const cw = Math.min(0.75, pw * 0.42), ch = cw * 0.5;
         const s = A.snow;
@@ -125,7 +132,8 @@ export function buildWindowDecor(fronts) {
         put.push([u, v, r]);
         face(acc, F, u - r, u + r, v - r, v + r, d, A.flakes[Math.floor(rng() * 2)], ink === RED ? WHITE : ink);
       }
-    }
+      vi[pi].push(s0, vn());
+    });
   }
   const geo = acc.geometry ? acc.geometry() : null;
   const mat = new THREE.MeshStandardMaterial({

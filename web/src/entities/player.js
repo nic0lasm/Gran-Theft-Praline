@@ -377,6 +377,9 @@ export class Player {
     // A low piece of furniture right ahead.
     for (let s = 0.5; s <= 1.3 && !over; s += 0.2) {
       const x = this.x + fx * s, z = this.z + fz * s;
+      // (a bench: its own box, systems/debris.js)
+      const bt = g.debris ? g.debris.footTop(x, z) : 0;
+      if (bt && bt < 1.1) { over = { x, z }; top = bt; break; }
       if (grid.type(x, z) !== T.OBST) continue;
       if (!grid.low || !grid.low.has(grid.iz(z) * grid.w + grid.ix(x))) return false; // a trunk, a pedestal
       over = { x, z }; top = 0.75;
@@ -394,6 +397,7 @@ export class Player {
     for (const d of [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]) {
       const x = this.x + fx * d, z = this.z + fz * d;
       if (Grid.blocks(grid.type(x, z)) || Grid.blocks(grid.type(x - fx * 0.45, z - fz * 0.45)) || Grid.blocks(grid.type(x + fx * 0.3, z + fz * 0.3))) continue;
+      if (g.debris && (g.debris.footTop(x, z) || g.debris.footTop(x - fx * 0.45, z - fz * 0.45))) continue;
       if (over.v && over.v.contains(x, z, this.radius + 0.1)) continue;
       if (g.vehicles.some((o) => o !== over.v && Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && o.contains(x, z, this.radius))) continue;
       land = { x, z }; break;
@@ -713,6 +717,8 @@ export class Player {
         }
       }
     }
+    // The benches (their cells are free on the grid: systems/debris.js).
+    if (this.game.debris && !this.game.interior) this.game.debris.footPush(this, r);
     this.collidePeds();
     for (const v of this.game.vehicles) {
       if (Math.abs(v.x - this.x) > 4 || Math.abs(v.z - this.z) > 4) continue;

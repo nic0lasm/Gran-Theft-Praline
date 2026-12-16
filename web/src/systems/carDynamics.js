@@ -525,6 +525,8 @@ export class CarDynamics {
       v.lastPair = other; v.lastPairT = g.time;
       g.onCarImpact(v, other, k);
     } else {
+      // A shop window where it struck goes (systems/shotGlass.js).
+      if (g.shotGlass) g.shotGlass.ram(v, k);
       // A car is no rubber ball: against a wall the crumple zone takes the
       // blow, and it hardly bounces back (the engine's contact gives back a
       // tenth of the speed and more; a crash test, a few km/h at most).

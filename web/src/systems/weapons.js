@@ -109,6 +109,7 @@ export class WeaponSystem {
   rayWorld(o, d, maxD) {
     const g = this.game.grid;
     const step = 0.3;
+    const db = this.game.debris, loose = !this.game.interior && db && db.hash.size ? db.rayCells : null;
     for (let s = 0; s <= maxD; s += step) {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
       // Over the rivers the floor is the water, well below the street.
@@ -124,6 +125,9 @@ export class WeaponSystem {
       if (t === T.OBST && y < (this.game.interior ? 1.0 : 3)) {
         const cs = this.coverSkip;
         if (cs && Math.abs(x - cs.x) < cs.r && Math.abs(z - cs.z) < cs.r) continue;
+        // (a cell made solid only by a bin, a post, a shelter: the item's
+        // own shape takes the bullet, systems/debris.js standingRay)
+        if (loose && loose.has(g.iz(z) * g.w + g.ix(x))) continue;
         return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
       }
     }
@@ -249,7 +253,7 @@ export class WeaponSystem {
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
     // Street furniture lying about (systems/debris.js).
-    const dh = !g.interior && g.debris && (g.debris.held.length || g.debris.glassy && g.debris.glassy.length) ? g.debris.rayHit(o, d, bestD) : null;
+    const dh = !g.interior && g.debris && g.debris.hash.size ? g.debris.rayHit(o, d, bestD) : null;
     if (dh) { bestD = dh.dist; hit = dh; }
     // The lanterns of the street lamps, up on their posts.
     const lh = g.lampShots && g.lampShots.rayHit(o, d, bestD);
