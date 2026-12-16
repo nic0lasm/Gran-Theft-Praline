@@ -16,7 +16,8 @@
 // (humanoid.js), which the realistic avatar copies as usual.
 
 import * as THREE from 'three';
-import { J, L_MOVING } from './physics.js';
+import { J, L_MOVING, L_WET } from './physics.js';
+import { WATER_Y } from '../world/riverScene.js';
 
 // Jolt skeleton: joint i is the rig joint NAMES[i]; parents in Jolt's order.
 const NAMES = ['hips', 'torso', 'head', 'armL', 'elbowL', 'armR', 'elbowR', 'legL', 'kneeL', 'legR', 'kneeR'];
@@ -420,7 +421,11 @@ export class ActiveRagdoll {
     const sp = Math.hypot(this.vel.x, this.vel.y, this.vel.z);
     if (!this.down && this.t > 0.25 && this.pelvisY < this.ground + 0.35 && sp < 2.5) this.down = true;
     if (sp < 0.12) this.still += dt; else this.still = 0;
-    const settled = this.still > (this.alive ? 0.6 : 0.8) || this.t > (this.alive ? 6 : 10);
+    // Gone over into a river (physics.js water()): in it once the pelvis is
+    // down at the water. A body in the water drifts on, it does not settle.
+    this.wet = this.bi.GetObjectLayer(this.ids[PEL]) === L_WET;
+    this.inWater = this.wet && this.pelvisY < WATER_Y + 0.5;
+    const settled = this.inWater ? this.t > 25 : this.still > (this.alive ? 0.6 : 0.8) || this.t > (this.alive ? 6 : 10);
     if (settled && !this.asleep) {
       this.asleep = true;
       if (!this.alive) this.freeze();

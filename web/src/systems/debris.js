@@ -460,7 +460,9 @@ export class StreetDebris {
       b.tmpV.Set(vel.x, vel.y, vel.z); b.bi.SetLinearVelocity(id, b.tmpV);
       b.tmpV.Set(spin.x, spin.y, spin.z); b.bi.SetAngularVelocity(id, b.tmpV);
     }
-    const rec = { d, body, id, x: p.x, z: p.z, r: Math.max(bx.hx, bx.hy, bx.hz), m: K.m, vy: vel.y, kick: 0, snd: K.snd };
+    // (in a river, physics.js water(): plastic and wood float, metal, glass and stone go down)
+    const buoy = K.snd === 'plastic' ? 2.2 : K.snd === 'wood' ? 1.5 : K.snd === 'glass' ? 0.45 : K.snd === 'stone' ? 0.2 : 0.35;
+    const rec = { d, body, id, x: p.x, z: p.z, r: Math.max(bx.hx, bx.hy, bx.hz), m: K.m, vy: vel.y, kick: 0, snd: K.snd, buoy };
     d.rec = rec; d.rest = false;
     this.held.push(rec);
     if (moving) this.awake.add(rec);
@@ -549,7 +551,7 @@ export class StreetDebris {
       r.x = piece.position.x; r.z = piece.position.z;
       const vy = lv.GetY();
       // A landing: from falling to stopped.
-      if (r.vy < -2.5 && vy > r.vy + 2 && dist(r.x, r.z, pl.x, pl.z) < 45) {
+      if (r.vy < -2.5 && vy > r.vy + 2 && piece.position.y > -1 && dist(r.x, r.z, pl.x, pl.z) < 45) {
         const k = clamp(-r.vy / 9, 0.15, 1) * clamp(r.m / 60, 0.4, 1);
         g.audio.noiseBurst(0.1 + k * 0.1, r.snd === 'plastic' ? 700 : r.snd === 'glass' ? 1500 : 320, 0.3 * k);
         if (r.snd === 'metal' && r.m > 30) g.audio.tone(180 + rand() * 120, 0.25, 0.035 * k, 'triangle', 0, -60);

@@ -1416,6 +1416,25 @@ export class Player {
     this.rag = makeRagdoll(this.game, this.h, { x: (this.vx || 0) * 0.8 + Math.sin(a) * 0.9, y: 0.3, z: (this.vz || 0) * 0.8 + Math.cos(a) * 0.9 }, 1.5 + Math.random() * 2, this.y || 0, { alive: false });
   }
 
+  // Thrown into a river (over a quai's parapet, off a bridge, off a bike):
+  // the body went in for real (physics.js water()); he comes up swimming
+  // where it came down, carried on a little by the fall.
+  fallInWater() {
+    const g = this.game, r = this.rag;
+    const vx = r.vel ? r.vel.x : 0, vz = r.vel ? r.vel.z : 0;
+    this.x = r.x; this.z = r.z;
+    r.dispose();
+    this.rag = null; this.getup = null; this.dive = null;
+    this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+    this.swim = true;
+    this.vx = vx * 0.3; this.vz = vz * 0.3; this.speed = Math.hypot(this.vx, this.vz);
+    if (Math.hypot(vx, vz) > 0.3) this.heading = Math.atan2(vx, vz);
+    this.y = WATER_Y - 0.3;
+    this.burnT = 0;
+    g.stats.dunked = (g.stats.dunked || 0) + 1;
+    if (g.river && !g.river.swimTip) { g.river.swimTip = true; g.hud.toast('À l’eau ! Nagez vers une échelle ou un ponton (E) pour remonter, ou montez dans un bateau (F).'); }
+  }
+
   // Knocked over alive (a car, a blast): an active fall, then back up.
   knockDown(v, spin = 1, car = null) {
     if (this.rag || this.vehicle || this.swim || this.dive || this.climb || this.sky || !(this.game.bodies && this.game.bodies.ready)) return false;
@@ -1449,6 +1468,17 @@ export class Player {
       this.h.animState = 'ragdoll';
       this.h.touch();
       this.vx = this.vz = this.speed = 0;
+      if (this.rag.inWater) { this.fallInWater(); return; }
+      if (this.rag.asleep && this.rag.wet) {
+        // (come down on a péniche's deck or a pontoon, over the river: he
+        // climbs back onto the quai)
+        const u = this.rag.getUp(), s = g.safeGround.spot(u.x, u.z, 'péniche');
+        this.rag.dispose(); this.rag = null;
+        this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+        this.x = s.x; this.z = s.z; this.y = 0;
+        leanPose(this.h.root, this.heading, null);
+        return;
+      }
       if (this.rag.asleep) {
         const u = this.rag.getUp();
         this.rag.dispose();

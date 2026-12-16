@@ -760,6 +760,31 @@ export class RiverSystem {
     return true;
   }
 
+  // A person thrown into the water alive (physics.js water(), peds.js
+  // updateRag): the ragdoll goes and they swim off to the wall like a
+  // boater overboard. Those the game keeps track of (police, missions, the
+  // partner, a hostage) climb back out onto the nearest quai instead.
+  takeSwimmer(p) {
+    const r = p.rag, g = this.game;
+    if (!r) return false;
+    const x = r.x, z = r.z, vx = r.vel ? r.vel.x : 0, vz = r.vel ? r.vel.z : 0;
+    r.dispose();
+    p.rag = null; p.getup = null; p.fly = null;
+    const h = p.h;
+    h.body.rotation.set(0, 0, 0); h.body.position.set(0, 0, 0);
+    if (p.persistent || p.brain || p.managed || p.cop || p.ally || p.hostage || p.vip) {
+      const s = g.safeGround.spot(x, z, 'sorti de l’eau');
+      p.x = s.x; p.z = s.z; p.y = 0;
+      h.root.rotation.set(0, p.heading || 0, 0);
+      return true;
+    }
+    p.releaseActivity();
+    p.removed = true; // (the crowd lets go of them: peds.update)
+    this.swimmers.push({ h, x, z, heading: Math.hypot(vx, vz) > 0.3 ? Math.atan2(vx, vz) : rand() * Math.PI * 2, t: 0 });
+    if (g.audio.vocal && dist(x, z, g.player.x, g.player.z) < 40) g.audio.vocal('hurt', p.outfit && p.outfit.female, x, z, 1, null);
+    return true;
+  }
+
   // ---- Effects ------------------------------------------------------------
   splash(x, z, k = 1) {
     const g = this.game, fx = g.effects;

@@ -369,11 +369,25 @@ export class Ped {
     this.x = r.x; this.z = r.z; this.y = 0;
     this.h.animState = 'ragdoll';
     this.h.touch();
+    // Gone into a river (physics.js water()): the living swim off (river.js
+    // takeSwimmer), the wounded and the shot down drown, the dead float on.
+    if (r.inWater && !this.dead) {
+      if (this.wounded || this.downed || this.ko > 0) { this.wounded = false; this.die(null); }
+      else if (this.game.river && this.game.river.takeSwimmer(this)) return;
+    } else if (r.wet && r.asleep && !this.dead && !this.wounded && !this.downed) {
+      // (come down on a péniche or a pontoon: back onto the quai)
+      const s = this.game.safeGround.spot(r.x, r.z, 'péniche');
+      r.dispose(); this.rag = null;
+      this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+      this.x = s.x; this.z = s.z; this.y = 0; this.state = 'flee'; this.threat = { x: s.x, z: s.z }; this.timer = 6;
+      this.sync();
+      return;
+    }
     if (this.dead) {
       this.deadTime += dt;
       // Once the body lies still, a pool spreads under it (not for the
-      // ones run over in a crowd far away, nor indoors).
-      if (r.asleep && !this.pooled && !this.game.interior && this.y < 0.3) {
+      // ones run over in a crowd far away, nor indoors, nor in the water).
+      if (r.asleep && !this.pooled && !this.game.interior && this.y < 0.3 && !r.wet) {
         this.pooled = true;
         if (this.bled !== false && Math.hypot(this.x - this.game.player.x, this.z - this.game.player.z) < 80) {
           this.game.effects.splat(new THREE.Vector3(this.x, 0, this.z), UP, rand.range(1.0, 1.6), rand.range(6, 10));
