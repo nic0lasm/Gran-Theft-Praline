@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
+import { mirrorCull, mirrorHidden } from './mirrorCull.js';
 
 const CELL = 2; // occluder cells, metres
 const RAYS = 1024; // rays round the camera (0.35° apart)
@@ -228,10 +229,12 @@ let installed = false;
 export function installOcclusion(renderer) {
   if (installed) return;
   installed = true;
-  let active = false;
+  let active = false, mirror = false;
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
   F.intersectsObject = function (object) {
     if (!orig.call(this, object)) return false;
+    // (the river mirror: where no water reads it, see mirrorCull.js)
+    if (mirror && !object.isBatchedMesh && !object.isSkinnedMesh && mirrorHidden(object)) return false;
     if (!active || object.isBatchedMesh || object.isSkinnedMesh) return true;
     occlusion.tested++;
     if (objectHidden(object)) { occlusion.hidden++; return false; }
@@ -239,15 +242,16 @@ export function installOcclusion(renderer) {
   };
   const render = renderer.render;
   renderer.render = function (scene, camera) {
-    const was = active;
+    const was = active, wasM = mirror;
     active = (live || cullLive) && (camera === occlusion.camera || occlusion.mirrors.has(camera));
-    try { return render.call(this, scene, camera); } finally { active = was; }
+    mirror = mirrorCull.on && mirrorCull.ready && camera === mirrorCull.cam;
+    try { return render.call(this, scene, camera); } finally { active = was; mirror = wasM; }
   };
   const sm = renderer.shadowMap, shadows = sm.render;
   sm.render = function (...a) {
-    const was = active;
-    active = false;
-    try { return shadows.apply(this, a); } finally { active = was; }
+    const was = active, wasM = mirror;
+    active = false; mirror = false;
+    try { return shadows.apply(this, a); } finally { active = was; mirror = wasM; }
   };
 }
 

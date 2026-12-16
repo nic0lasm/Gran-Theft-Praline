@@ -56,6 +56,10 @@ export const chunkLod = { on: true };
 // cells a distance of its own (userData.cullAt).
 const CULL_SIZE = 5, CULL_K = 200, CULL_MIN = 60;
 export const chunkCull = { on: true };
+// Groups of cells drawn as one (see Chunker.supers): levels of grouping
+// (1: 2x2 cells, 2: 4x4 as well).
+const SUP_LEVELS = 2;
+export const chunkSupers = { on: true };
 function glows(mat) {
   for (const m of Array.isArray(mat) ? mat : [mat]) {
     if (!m) continue;
@@ -203,6 +207,11 @@ function meshCells(src) {
   });
   const nCells = ids.size;
   if (nCells < 2) return null;
+  // (the cells in the order of their groups, see Chunker.supers: a group's
+  // cells then lie side by side in the index, one draw range)
+  const keyOf = [...ids.keys()], byRank = keyOf.slice().sort(supCmp), rank = new Int32Array(nCells);
+  byRank.forEach((k, r) => { rank[ids.get(k)] = r; });
+  for (let t = 0; t < nTri; t++) if (triKey[t] >= 0) triKey[t] = rank[triKey[t]];
   // Counting sort by (cell, group).
   const G = lod ? 2 : groups.length, counts = new Uint32Array(nCells * G + 1);
   for (let t = 0; t < nTri; t++) if (triKey[t] >= 0) counts[triKey[t] * G + triGroup[t] + 1]++;
@@ -242,9 +251,36 @@ function meshCells(src) {
     for (let i = a; i < b; i++) _box.expandByPoint(_v.fromBufferAttribute(pos, out[i]));
     cg.boundingBox = _box.clone();
     cg.boundingSphere = _box.getBoundingSphere(new THREE.Sphere());
+    cg.userData.cellKey = byRank[c];
+    cg.userData.full = [a, b];
     cells.push(cg);
   }
+  // (one material: what each cell draws far off, all of them one after
+  // the other in a second index, for the groups seen from afar)
+  if (!multi && cells.some((cg) => cg.userData.lod)) {
+    let n = 0;
+    for (const cg of cells) { const [a, b] = cg.userData.full; n += cg.userData.lod ? cg.userData.lod.far : b - a; }
+    const far = big ? new Uint32Array(n) : new Uint16Array(n);
+    let at = 0;
+    for (const cg of cells) {
+      const [a, b] = cg.userData.full, len = cg.userData.lod ? cg.userData.lod.far : b - a;
+      far.set(out.subarray(a, a + len), at);
+      cg.userData.far = [at, at + len];
+      at += len;
+    }
+    cells.farIndex = new THREE.BufferAttribute(far, 1);
+  }
   return cells;
+}
+
+// The order of cells by their groups (SUP_LEVELS), then by themselves.
+function supCmp(a, b) {
+  const ax = Math.floor(a / 1024), az = a % 1024, bx = Math.floor(b / 1024), bz = b % 1024;
+  for (let L = SUP_LEVELS; L >= 0; L--) {
+    const d = (ax >> L) - (bx >> L) || (az >> L) - (bz >> L);
+    if (d) return d;
+  }
+  return 0;
 }
 
 // An InstancedMesh whose instances changed (moved, shown, recoloured) but
@@ -259,6 +295,7 @@ function refreshInstCells(src, kids, cell) {
   CELL = cell;
   try {
     for (const k of kids) {
+      if (k.userData.superOf) continue; // (groups: copied below with their cells)
       const list = k.userData.srcIdx, key = k.userData.cellKey;
       total += list.length;
       for (const i of list) if (i >= n || cellOf(a[i * 16 + 12], a[i * 16 + 14]) !== key) return false;
@@ -290,6 +327,39 @@ function refreshInstCells(src, kids, cell) {
   return true;
 }
 
+// One InstancedMesh over the source's geometry, with the instances of list
+// (per-instance attributes of the geometry sliced).
+function instMesh(src, list) {
+  const g = src.geometry, a = src.instanceMatrix.array;
+  const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
+  let geo = g;
+  if (instAttrs.length) {
+    geo = new THREE.BufferGeometry();
+    for (const [name, at] of Object.entries(g.attributes)) {
+      if (!at.isInstancedBufferAttribute) { geo.setAttribute(name, at); continue; }
+      const s = at.itemSize, arr = new at.array.constructor(list.length * s);
+      list.forEach((i, j) => { for (let c = 0; c < s; c++) arr[j * s + c] = at.array[i * s + c]; });
+      geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, s, at.normalized, at.meshPerAttribute));
+    }
+    if (g.index) geo.setIndex(g.index);
+    for (const gr of g.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
+    geo.boundingBox = g.boundingBox; geo.boundingSphere = g.boundingSphere;
+    geo.userData.chunkOwned = true;
+  }
+  const m = new THREE.InstancedMesh(geo, src.material, list.length);
+  const ma = m.instanceMatrix.array;
+  list.forEach((i, j) => { for (let c = 0; c < 16; c++) ma[j * 16 + c] = a[i * 16 + c]; });
+  if (src.instanceColor) {
+    const ca = src.instanceColor.array, s = src.instanceColor.itemSize;
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * s), s);
+    list.forEach((i, j) => { for (let c = 0; c < s; c++) m.instanceColor.array[j * s + c] = ca[i * s + c]; });
+  }
+  m.computeBoundingSphere();
+  m.computeBoundingBox();
+  m.userData.srcIdx = list;
+  return m;
+}
+
 // An InstancedMesh: its instances by cell, one InstancedMesh per cell over
 // the same geometry (per-instance attributes of the geometry sliced).
 function instCells(src) {
@@ -302,39 +372,41 @@ function instCells(src) {
     l.push(i);
   }
   if (byCell.size < 2) return null;
-  const g = src.geometry;
-  const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   const cells = [];
   for (const [key, list] of byCell) {
-    let geo = g;
-    if (instAttrs.length) {
-      geo = new THREE.BufferGeometry();
-      for (const [name, at] of Object.entries(g.attributes)) {
-        if (!at.isInstancedBufferAttribute) { geo.setAttribute(name, at); continue; }
-        const s = at.itemSize, arr = new at.array.constructor(list.length * s);
-        list.forEach((i, j) => { for (let c = 0; c < s; c++) arr[j * s + c] = at.array[i * s + c]; });
-        geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, s, at.normalized, at.meshPerAttribute));
-      }
-      if (g.index) geo.setIndex(g.index);
-      for (const gr of g.groups) geo.addGroup(gr.start, gr.count, gr.materialIndex);
-      geo.boundingBox = g.boundingBox; geo.boundingSphere = g.boundingSphere;
-      geo.userData.chunkOwned = true;
-    }
-    const m = new THREE.InstancedMesh(geo, src.material, list.length);
-    const ma = m.instanceMatrix.array;
-    list.forEach((i, j) => { for (let c = 0; c < 16; c++) ma[j * 16 + c] = a[i * 16 + c]; });
-    if (src.instanceColor) {
-      const ca = src.instanceColor.array, s = src.instanceColor.itemSize;
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * s), s);
-      list.forEach((i, j) => { for (let c = 0; c < s; c++) m.instanceColor.array[j * s + c] = ca[i * s + c]; });
-    }
-    m.computeBoundingSphere();
-    m.computeBoundingBox();
+    const m = instMesh(src, list);
     m.userData.cellKey = key;
-    m.userData.srcIdx = list;
     cells.push(m);
   }
   return cells;
+}
+
+// A group of plain cells: one draw range over the cells, side by side in
+// the index (see meshCells), and one over what they draw far off.
+function plainGroup(src, leaves, farIndex) {
+  const range = (k) => {
+    let a = Infinity, b = -Infinity, n = 0;
+    for (const c of leaves) { const r = c.geometry.userData[k]; if (r[0] < a) a = r[0]; if (r[1] > b) b = r[1]; n += r[1] - r[0]; }
+    return n === b - a ? [a, b] : null;
+  };
+  const geo = (index, r) => {
+    const g = new THREE.BufferGeometry();
+    for (const [name, at] of Object.entries(leaves[0].geometry.attributes)) g.setAttribute(name, at);
+    g.setIndex(index);
+    g.setDrawRange(r[0], r[1] - r[0]);
+    _box.makeEmpty();
+    for (const c of leaves) _box.union(c.geometry.boundingBox);
+    g.boundingBox = _box.clone();
+    g.boundingSphere = _box.getBoundingSphere(new THREE.Sphere());
+    return g;
+  };
+  const full = range('full');
+  if (!full) return null;
+  const far = farIndex ? range('far') : null;
+  if (farIndex && !far) return null;
+  const m = new THREE.Mesh(geo(leaves[0].geometry.index, full), src.material);
+  m.userData.geos = { full: m.geometry, far: far ? geo(farIndex, far) : null };
+  return m;
 }
 
 export class Chunker {
@@ -366,27 +438,84 @@ export class Chunker {
     this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
     if (!cells) { o.userData.noChunk = true; return null; }
+    this.lastFar = cells.farIndex || null;
     const kids = cells.map((c) => {
       const m = c.isInstancedMesh ? c : new THREE.Mesh(c, o.material);
-      m.name = (o.name || 'mesh') + ':cell';
-      m.userData.chunk = true;
-      m.userData.noBatch = true;
-      m.matrixAutoUpdate = false;
-      m.layers.mask = mask;
-      m.raycast = () => {}; // (the source answers rays)
+      this.setUp(o, m, mask);
       const at = cullAtOf(o, o.isInstancedMesh ? o.instanceMatrix.array : null, m.userData.srcIdx);
       if (at) m.userData.cullAt = at;
-      this.copyFlags(o, m);
-      o.add(m);
-      m.updateMatrixWorld(true);
       return m;
     });
-    return kids;
+    const sups = this.supers(o, kids, mask, this.lastFar);
+    // (each group drawn whole comes just before its own cells: see
+    // installSupers)
+    const add = (m) => { o.add(m); for (const k of m.userData.superOf || []) add(k); };
+    for (const m of sups.length ? sups.filter((k) => !k.userData.up) : []) add(m);
+    for (const m of kids) if (!m.userData.up) add(m);
+    for (const m of kids.concat(sups)) m.updateMatrixWorld(true);
+    return kids.concat(sups);
+  }
+
+  setUp(o, m, mask) {
+    m.name = (o.name || 'mesh') + ':cell';
+    m.userData.chunk = true;
+    m.userData.noBatch = true;
+    m.matrixAutoUpdate = false;
+    m.layers.mask = mask;
+    m.raycast = () => {}; // (the source answers rays)
+    this.copyFlags(o, m);
+  }
+
+  // Groups of cells drawn in one go. From high up (the helicopter) or down
+  // a long street, a source's cells are often all in sight at once: each
+  // is a draw of its own, its matrices and uniforms sent, for a few trees
+  // each. Here the cells are gathered two by two along x and z, SUP_LEVELS
+  // times over (2x2 cells, then 4x4), and each group holds its cells'
+  // instances in one InstancedMesh of its own. A group is drawn instead of
+  // its cells only when every one of them would be drawn (installSupers):
+  // the same instances with the same geometry, so the same picture. Not in
+  // the sun's map (its cache keeps the casters it drew), nor for what is
+  // transparent (drawn back to front, one draw at a time).
+  supers(o, kids, mask, farIndex) {
+    if (!chunkSupers.on || o.userData.noSuper || kids.length < 2 || Array.isArray(o.material)) return [];
+    for (const m of [o.material]) if (!m || m.transparent || m.transmission > 0) return [];
+    const inst = o.isInstancedMesh, owned = inst && kids[0].geometry.userData.chunkOwned === true;
+    const keyOf = (k) => (inst ? k.userData.cellKey : k.geometry.userData.cellKey);
+    let nodes = kids.map((k) => { const key = keyOf(k); return { m: k, x: Math.floor(key / 1024), z: key % 1024, leaves: [k] }; });
+    const out = [];
+    for (let L = 1; L <= SUP_LEVELS && nodes.length > 1; L++) {
+      const by = new Map();
+      for (const n of nodes) {
+        const k = (n.x >> 1) * 1024 + (n.z >> 1);
+        let l = by.get(k);
+        if (!l) by.set(k, (l = []));
+        l.push(n);
+      }
+      const next = [];
+      for (const [k, l] of by) {
+        if (l.length < 2) { next.push({ ...l[0], x: l[0].x >> 1, z: l[0].z >> 1 }); continue; }
+        const leaves = l.flatMap((n) => n.leaves);
+        const S = inst ? instMesh(o, leaves.flatMap((c) => c.userData.srcIdx)) : plainGroup(o, leaves, farIndex);
+        if (!S) { for (const n of l) next.push({ ...n, x: n.x >> 1, z: n.z >> 1 }); continue; }
+        this.setUp(o, S, mask);
+        S.name = (o.name || 'mesh') + ':group';
+        S.castShadow = false;
+        S.userData.level = L;
+        S.userData.superOf = l.map((n) => n.m);
+        S.userData.leaves = leaves;
+        S.userData.owned = owned;
+        for (const n of l) n.m.userData.up = S;
+        out.push(S);
+        next.push({ m: S, x: Math.floor(k / 1024), z: k % 1024, leaves });
+      }
+      nodes = next;
+    }
+    return out;
   }
 
   copyFlags(o, m) {
     m.material = o.material;
-    m.castShadow = o.castShadow;
+    m.castShadow = o.castShadow && !m.userData.superOf;
     m.receiveShadow = o.receiveShadow;
     m.renderOrder = o.renderOrder;
     m.customDepthMaterial = o.customDepthMaterial;
@@ -397,7 +526,7 @@ export class Chunker {
   track(o) {
     const kids = this.build(o, o.layers.mask);
     if (!kids) return;
-    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [], cell: this.lastCell };
+    const e = { kids, geo: o.geometry, ver: this.versions(o), mask: o.layers.mask, changes: [], cell: this.lastCell, far: this.lastFar };
     this.entries.set(o, e);
     if (o.userData.freeCpu && !o.isInstancedMesh) this.freeCpu(o, e);
     if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
@@ -417,6 +546,9 @@ export class Chunker {
     if (g.index && g.index !== cellIndex) g.index.array = new g.index.array.constructor(0);
     e.frozen = true;
     if (this.uploader) this.uploader(e.kids[0].geometry);
+    // (and the groups' far index)
+    const farGeo = e.far && e.kids.find((k) => k.userData.geos && k.userData.geos.far);
+    if (farGeo) { freeAfterUpload(e.far); if (this.uploader) this.uploader(farGeo.userData.geos.far); }
   }
 
   clear(o, e) {
@@ -481,8 +613,9 @@ export class Chunker {
         if (!kids) { this.drop(o, e); continue; }
         e.kids = kids;
         e.cell = this.lastCell;
+        e.far = this.lastFar;
       } else e.ver = v;
-      for (const k of e.kids) if (k.material !== o.material || k.castShadow !== o.castShadow || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
+      for (const k of e.kids) if (k.material !== o.material || k.castShadow !== (o.castShadow && !k.userData.superOf) || k.receiveShadow !== o.receiveShadow) this.copyFlags(o, k);
       // Far plain cells: their large triangles only.
       if (camera && !o.isInstancedMesh) {
         const lodOn = chunkLod.on;
@@ -494,17 +627,43 @@ export class Chunker {
           if (!isFar && d > LOD_AT && lodOn) dr.count = L.far;
           else if (isFar && (d < LOD_NEAR || !lodOn)) dr.count = L.full;
         }
+        // (a group draws its cells' triangles far off only when they all
+        // do, all of them when none does)
+        for (const k of e.kids) {
+          const ud = k.userData;
+          if (!ud.geos) continue;
+          let far = 0, near = 0;
+          for (const c of ud.leaves) {
+            const L = c.geometry.userData.lod;
+            if (!L) continue;
+            if (c.geometry.drawRange.count === L.far) far++; else near++;
+          }
+          ud.mixed = far > 0 && (near > 0 || !ud.geos.far);
+          const want = far > 0 ? ud.geos.far : ud.geos.full;
+          if (!ud.mixed && k.geometry !== want) k.geometry = want;
+        }
       }
       // The lighter geometry in the far cells.
       const far = camera && o.isInstancedMesh && o.geometry.userData.far;
       if (far) {
         for (const k of e.kids) {
-          if (k.geometry.userData.chunkOwned) continue; // (its own per-instance attributes)
+          if (k.geometry.userData.chunkOwned || k.userData.superOf) continue; // (its own per-instance attributes; groups below)
           _s.copy(k.boundingSphere).applyMatrix4(k.matrixWorld);
           const d = _s.center.distanceTo(_cam) - _s.radius, isFar = k.geometry === far;
           if (!isFar && d > FAR_AT) k.geometry = far;
           else if (isFar && d < NEAR_AT) k.geometry = o.geometry;
         }
+      }
+      // (a group stands for its cells only while they all draw the same
+      // geometry)
+      if (far) for (const k of e.kids) {
+        const ud = k.userData;
+        if (!ud.superOf || ud.owned) continue;
+        const gl = ud.leaves[0].geometry;
+        let same = true;
+        for (const c of ud.leaves) if (c.geometry !== gl) { same = false; break; }
+        ud.mixed = !same;
+        if (same && k.geometry !== gl) k.geometry = gl;
       }
     }
   }
@@ -519,4 +678,40 @@ export class Chunker {
     for (const e of this.entries.values()) cells += e.kids.length;
     return { meshes: this.entries.size, cells };
   }
+}
+
+// The groups' test, in three's frustum test (installed over the others, so
+// a cell is asked exactly what it would be on its own). A group comes
+// just before its cells in the scene: it draws when every cell under it
+// passes (the answers are kept for the cells' own turn, a moment later),
+// and its cells (and smaller groups) then stand aside for that render.
+// The sun's map never sees the groups (castShadow off): its cells answer
+// there as ever.
+let supersInstalled = false;
+export function installSupers() {
+  if (supersInstalled) return;
+  supersInstalled = true;
+  const F = THREE.Frustum.prototype, inner = F.intersectsObject;
+  const openAt = [], openFr = [], openOk = [];
+  let tok = 0;
+  const leaf = (fr, c) => {
+    if (c._supT === tok && c._supF === fr) return c._supV;
+    const v = inner.call(fr, c);
+    c._supT = tok; c._supF = fr; c._supV = v;
+    return v;
+  };
+  F.intersectsObject = function (o) {
+    const ud = o.userData, up = ud.up;
+    if (up === undefined && ud.superOf === undefined) return inner.call(this, o);
+    if (up !== undefined) {
+      for (let a = up; a; a = a.userData.up) { const L = a.userData.level; if (openAt[L] === a && openFr[L] === this && openOk[L]) return false; }
+    } else tok++; // (a group at the top: the start of its cells' turn)
+    const leaves = ud.leaves;
+    if (!leaves) return leaf(this, o);
+    let ok = chunkSupers.on && !ud.mixed;
+    if (ok) for (let i = 0; i < leaves.length; i++) if (!leaf(this, leaves[i])) { ok = false; break; }
+    const L = ud.level;
+    openAt[L] = o; openFr[L] = this; openOk[L] = ok;
+    return ok;
+  };
 }
