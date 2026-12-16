@@ -186,24 +186,42 @@ def kerb_pieces(g, x0, z0, lines, src):
 def dedupe(P):
     """Two surveyed lines a few metres apart along the same kerb (its top
     and its foot, a parking lane's edge, the old base map's): the one
-    nearest the cells' edge (the PCRS's first) stays, the other goes, or
-    the pavement would come back between them."""
+    nearest the cells' edge (the PCRS's first, the longer) stays, the other
+    goes, or the pavement would come back between them. Decided run by run
+    (the pieces of one line in a row), not piece by piece, or the two
+    lines would take turns."""
     from scipy.spatial import cKDTree
     M = np.array([(a + b) / 2 for a, b, *_ in P])
     T = np.array([(b - a) / np.hypot(*(b - a)) for a, b, *_ in P])
-    order = sorted(range(len(P)), key=lambda i: (P[i][4], P[i][5]))
+    # the runs: pieces of one line, in a row
+    run = np.zeros(len(P), int)
+    idx = sorted(range(len(P)), key=lambda i: (P[i][2], P[i][3]))
+    r = -1
+    for n, i in enumerate(idx):
+        if n == 0 or P[i][2] != P[idx[n - 1]][2] or P[i][3] != P[idx[n - 1]][3] + 1:
+            r += 1
+        run[i] = r
+    members = [[] for _ in range(r + 1)]
+    for i in range(len(P)):
+        members[run[i]].append(i)
+    score = [(P[m[0]][4], float(np.mean([P[i][5] for i in m])), -len(m)) for m in members]
     tree = cKDTree(M)
     kept = np.zeros(len(P), bool)
-    for i in order:
-        clash = False
-        for j in tree.query_ball_point(M[i], 2.8):
+
+    def clashes(i):
+        for j in tree.query_ball_point(M[i], 5.0):
             if not kept[j] or T[i] @ T[j] < 0.8:
                 continue
             d = M[j] - M[i]
-            if abs(d @ T[i]) < 1.6 and abs(d[0] * T[i][1] - d[1] * T[i][0]) < 2.6:
-                clash = True
-                break
-        kept[i] = not clash
+            if abs(d @ T[i]) < 1.6 and abs(d[0] * T[i][1] - d[1] * T[i][0]) < 4.6:
+                return True
+        return False
+    for r in sorted(range(len(members)), key=lambda r: score[r]):
+        c = [clashes(i) for i in members[r]]
+        if sum(c) > 0.5 * len(c):
+            continue
+        for i, ci in zip(members[r], c):
+            kept[i] = not ci
     return [p for p, k in zip(P, kept) if k]
 
 
