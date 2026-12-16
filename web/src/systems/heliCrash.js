@@ -422,7 +422,7 @@ export class HeliCrash {
     const p = r.body.localToWorld(new THREE.Vector3(0, 0.8, -0.6));
     if (g.combat) g.combat.blast(p, { radius: 9, dmg: 260, from: r.from || 'npc' });
     else g.effects.explosion(p);
-    r.root.traverse((o) => { if (o.isMesh && o.material && o.material.color && !o.material.transparent && !o.userData.burnt) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.16); o.material.roughness = 0.9; o.material.metalness = 0.1; if (o.material.emissive) o.material.emissiveIntensity = 0; o.userData.burnt = true; } });
+    r.root.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.blending !== THREE.AdditiveBlending && !o.userData.burnt) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.16); o.material.roughness = 0.9; o.material.metalness = 0.1; if (o.material.emissive) o.material.emissiveIntensity = 0; o.userData.burnt = true; } });
     // (the fuel going up lifts it and turns it over a little)
     const b = g.bodies, Jl = J();
     if (r.jb && b && b.ready && !b.broken && Jl) {
