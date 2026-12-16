@@ -10,6 +10,7 @@
 import wasmUrl from 'jolt-physics/jolt-physics.wasm.wasm?url';
 import { Grid, T } from '../world/grid.js';
 import { CarDynamics } from './carDynamics.js';
+import { reliefPull } from '../world/relief.js';
 
 // Layers: the city; bodies (ragdolls, knocked props); cars in the vehicle
 // simulation; cars the arcade model moves (kinematic). The last two never
@@ -304,6 +305,30 @@ export class BodyWorld {
     }
   }
 
+  // The slopes (relief.js). The engine's ground is one level slab; the city
+  // is drawn bent over the relief. What a slope does to whatever moves on
+  // it, gravity pulling it downhill, is given here: every moving dynamic
+  // body over the relief (cars on their wheels, wrecks, scooters lying,
+  // knocked furniture, ragdolls) gains the speed a frictionless slope would
+  // give it, and its tyres, brakes and contacts hold it as they would: a
+  // car left in neutral rolls back down, a braked one stays, a bin on its
+  // side rolls away, a box on a street's gradient keeps still.
+  slopes(dt) {
+    if (this.game.interior) return;
+    const Jl = Jolt, bi = this.bi, ids = this.activeIds || (this.activeIds = new Jl.BodyIDVector());
+    const a = this.pull || (this.pull = [0, 0]);
+    ids.clear();
+    this.system.GetActiveBodies(Jl.EBodyType_RigidBody, ids);
+    for (let i = 0, n = ids.size(); i < n; i++) {
+      const id = ids.at(i);
+      if (bi.GetMotionType(id) !== Jl.EMotionType_Dynamic) continue;
+      const p = bi.GetPosition(id);
+      if (!reliefPull(p.GetX(), p.GetZ(), a)) continue;
+      this.tmpV.Set(a[0] * dt, 0, a[1] * dt);
+      bi.AddLinearVelocity(id, this.tmpV);
+    }
+  }
+
   step(dt) {
     if (!this.ready) {
       if (this.wait > 0 && (this.wait -= dt) <= 0) loadJolt().then((J) => { if (J && !this.broken) this.init(J); });
@@ -332,6 +357,7 @@ export class BodyWorld {
     for (const u of this.users) u.preStep && u.preStep(STEP * n);
     dyn.weather();
     dyn.pre(n);
+    this.slopes(STEP * n);
     // Fast cars: more collision passes, so nothing passes through a limb.
     let vmax = 0;
     for (const v of this.cars.keys()) vmax = Math.max(vmax, v.speed || 0);

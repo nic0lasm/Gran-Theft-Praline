@@ -216,6 +216,14 @@ export class Driver {
       this.flipT = (this.flipT || 0) + dt;
       if (this.flipT > (v.burnTimer > 0 ? 0.6 : 1.5)) { if (leaveCar(game, v, 'flee')) return; }
     } else this.flipT = 0;
+    // The engine died in a crash (vehicle.js crushEnd): hazards on, a stop,
+    // a few goes at the starter, then the driver gets out to look.
+    if (v.stalled && this.mode !== 'dead') {
+      v.blink = 2;
+      v.physics(dt, { throttle: v.forwardSpeed > 0.5 ? -0.8 : 0, steer: 0, handbrake: v.speed < 1 }, grid);
+      if (v.speed < 1.2 && v.starter(dt) !== 'caught' && v.crankT > 4 && leaveCar(game, v, 'calm')) v.blink = 2;
+      return;
+    }
     if (this.mode === 'dead') {
       // The driver slumped at the wheel: the car rolls on, drifting, the
       // horn going under his weight.

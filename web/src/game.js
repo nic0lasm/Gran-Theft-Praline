@@ -808,7 +808,7 @@ export class Game {
       // (going into the river: plunge.js has it)
       if (v.plunge) { v.visuals(dt, this.sky.night, this.time); continue; }
       // (a car asleep, still and sound: nothing below applies to it)
-      if (v.rest && v.rest.on && v.vx === 0 && v.vz === 0 && !v.dead && !(v.burnTimer > 0) && v.health >= v.maxHealth * 0.4 && v !== pl.vehicle) continue;
+      if (v.rest && v.rest.on && v.vx === 0 && v.vz === 0 && !v.dead && !(v.burnTimer > 0) && v.health >= v.maxHealth * 0.4 && !(v.steamT > 0) && v !== pl.vehicle) continue;
       if (!v.driver && !v.ai && v !== pl.vehicle && !v.towBy) {
         // Unattended cars roll to a stop.
         // (one the player bailed out of coasts on for a while)
@@ -819,6 +819,14 @@ export class Game {
         v.burnTimer -= dt;
         if (Math.random() < dt * 25) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.5, 0.5), 1.2, v.z + rand.range(-0.5, 0.5)));
         if (v.burnTimer <= 0) this.explodeVehicle(v);
+      } else if (!v.dead && v.steamT > 0 && dist(v.x, v.z, pl.x, pl.z) < 80) {
+        // A stalled engine's radiator burst in the crash: white steam out
+        // of the crumpled nose, thinning as it empties.
+        v.steamT -= dt;
+        if (Math.random() < dt * 14 * Math.min(1, v.steamT / 4 + 0.25)) {
+          const fx = Math.sin(v.heading), fz = Math.cos(v.heading), at = v.halfL - (v.crushF ? v.crushF.d : 0) - 0.3;
+          this.effects.smoke(new THREE.Vector3(v.x + fx * at, (v.y || 0) + 0.9, v.z + fz * at), 0.92, 0.5);
+        }
       } else if (!v.dead && v.health < v.maxHealth * 0.4 && dist(v.x, v.z, pl.x, pl.z) < 80) {
         v.smokeT -= dt;
         if (v.smokeT <= 0) {

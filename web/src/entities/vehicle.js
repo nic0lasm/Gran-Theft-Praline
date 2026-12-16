@@ -15,6 +15,14 @@ const SCOOT_PAINTS = [0x14a38b, 0x5bbf2e, 0x1f5fc8, 0xe8407a, 0x14a38b, 0x5bbf2e
 const OLLIE_T = 0.62; // (an ollie: up and down, seconds)
 const SKATE_PAINTS = [0xd8342c, 0x1d1d1f, 0x2a64c8, 0xf0c419, 0x2f9e5a, 0xe8e6df, 0x7a3fb0];
 import { WEATHER } from '../systems/weather.js';
+import { reliefPull } from '../world/relief.js';
+const _pull = [0, 0];
+// A cyclist's legs: what a rider and his bike (88 kg) can keep up uphill,
+// watts (out of the saddle: more).
+const PEDAL_W = 260, PEDAL_SPRINT_W = 400, PEDAL_M = 88;
+// How deep the nose must fold for the engine to die (m): about 55 km/h
+// square into a wall, as crash tests leave cars that will not start.
+export const STALL_D = 0.4;
 
 export const VEHICLE_TYPES = {
   citadine: { name: 'Citadine', len: 3.7, wid: 1.7, hgt: 1.45, maxSpeed: 38, accel: 9, grip: 9, steer: 0.6, health: 700, cabin: [0.55, 0.15], profile: 'hatch' },
@@ -289,7 +297,8 @@ export class Vehicle {
     const spr = d.cycle && !d.scoot && controls.sprint && controls.throttle > 0 ? 1 : 0;
     const tu = this.tune;
     const max = d.maxSpeed * (tu ? tu.top : 1) * (this.health < this.maxHealth * 0.25 ? 0.6 : 1) * (flat ? 0.5 : 1) * (1 + 0.3 * spr);
-    const thr = controls.throttle;
+    // (a stalled engine pulls neither way: only the brakes are left)
+    const thr = this.stalled ? (controls.throttle < 0 && vF > 0.5) || (controls.throttle > 0 && vF < -0.5) ? controls.throttle : 0 : controls.throttle;
     this.sprint = spr;
     // Wet roads: tyres hold less and brakes bite later.
     const wetK = 1 - 0.3 * WEATHER.wet, brakeK = (1 - 0.25 * WEATHER.wet) * (tu ? tu.brake : 1);
@@ -298,11 +307,20 @@ export class Vehicle {
     // turns by leaning, brakes within what two tyres can hold and rolls
     // back only at walking pace.
     this.preVx = this.vx; this.preVz = this.vz;
+    // The slopes (relief.js): gravity pulls the vehicle down them, along
+    // (slower up, faster down) and across (the tyres hold that).
+    let gF = 0;
+    if (reliefPull(this.x, this.z, _pull)) {
+      gF = _pull[0] * fx + _pull[1] * fz;
+      vF += gF * dt;
+      vS += (_pull[0] * sx + _pull[1] * sz) * dt;
+    }
+    this.gradeF = gF;
     if (d.bike && !d.skate && this.driver === 'player') {
       vF = this.rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat);
     } else if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
-      else vF += thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
+      else vF += this.legs(thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * 1.4, vF, thr, gF) * dt;
     } else if (thr < 0) {
       if (vF > 0.5) { vF -= (d.brake || 24) * brakeK * dt * -thr; this.brakeLight = 1; }
       else vF = Math.max(-max * (d.rev || 0.3), vF + thr * d.accel * 0.7 * dt);
@@ -317,7 +335,9 @@ export class Vehicle {
       vF -= Math.sign(vF) * Math.min(Math.abs(vF), 7 * dt);
       this.brakeLight = 1;
     }
-    vF -= vF * Math.abs(vF) * 0.0009 * dt; // air drag
+    // Air drag (a rider sitting up on a bicycle catches far more of it for
+    // his weight: a long descent tops out near 50 km/h).
+    vF -= vF * Math.abs(vF) * (d.cycle ? 0.0027 : 0.0009) * dt;
     const speedK = Math.min(1, Math.abs(vF) / max);
     const pb = this.bikeYaw !== undefined && this.driver === 'player';
     // (a two-wheeler's locked rear only steps out a little)
@@ -391,6 +411,35 @@ export class Vehicle {
   // locked while leaned over the bike falls on its side and slides away
   // (a lowside). Reversing is paddling with the feet. Returns the new
   // forward speed; sets this.bikeYaw and this.bikeLean.
+  // The starter, held by whoever drives a stalled car (dt: time it was
+  // held this frame). Every 1.3 s of cranking may catch: likelier the
+  // shallower the fold and the sounder the car (four times in five at
+  // best), never less than one in eight, so a wreck can still limp away.
+  // Returns 'crank' while turning over, 'caught' the moment it fires.
+  starter(dt) {
+    if (!this.stalled) return null;
+    const t0 = this.crankT || 0;
+    this.crankT = t0 + dt;
+    if (Math.floor(this.crankT / 1.3) === Math.floor(t0 / 1.3)) return 'crank';
+    const d = this.crushF ? this.crushF.d : STALL_D, hr = this.health / this.maxHealth;
+    const p = clamp(0.8 - (d - STALL_D) * 3.5 - (1 - hr) * 0.4, 0.12, 0.8);
+    if (Math.random() < p) { this.stalled = false; this.crankT = 0; return 'caught'; }
+    return 'crank';
+  }
+
+  // A bicycle climbs on its rider's legs: what they push with is capped by
+  // the power he can keep up (P / (m v)), which only shows uphill, where
+  // the slope takes most of it. Motor vehicles and electric kick scooters
+  // are left as they are. a: the push asked for (m/s²); gF: the slope's
+  // pull along the way (m/s², < 0 uphill).
+  legs(a, vF, thr, gF) {
+    const d = this.def;
+    if (!d.cycle || d.scoot || gF > -0.15 || a <= 0) return a;
+    const cap = thr * (this.sprint ? PEDAL_SPRINT_W : PEDAL_W) / (PEDAL_M * Math.max(1.2, vF));
+    const w = Math.min(1, (-gF - 0.15) / 0.3);
+    return a + (Math.min(a, cap) - a) * w;
+  }
+
   rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat) {
     const d = this.def, thr = controls.throttle, tu = this.tune, g = 9.81;
     const mu = (d.moto ? 1.12 : d.cycle ? 0.85 : 0.98) * wetK * (flat ? 0.6 : 1);
@@ -403,7 +452,7 @@ export class Vehicle {
       if (vF < -0.3) { decel = 6; this.brakeLight = 1; }
       else {
         const spr = this.sprint || 0;
-        vF += thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * dt * 1.4;
+        vF += this.legs(thr * d.accel * (tu ? tu.acc : 1) * (1 + 0.6 * spr) * Math.max(0, 1 - vF / max) * 1.4, vF, thr, this.gradeF || 0) * dt;
       }
     } else if (thr < 0) {
       if (vF > 0.5) {
@@ -428,6 +477,9 @@ export class Vehicle {
       this.brakeLight = 1;
     }
     if (decel) vF -= Math.sign(vF) * Math.min(Math.abs(vF), decel * dt);
+    // Stopped with nothing pressed: a foot down, the brake held (on a slope
+    // the bike would roll back otherwise).
+    if (!thr && !hb && Math.abs(vF) < 0.6 && this.gradeF) vF = 0;
     this.bikeDecel = decel;
     // Steering: the bars, then the lean they ask for, held within the grip
     // braking leaves.
@@ -578,6 +630,9 @@ export class Vehicle {
     }
     if (!crush(parts, sgn, L, L - zone, W, this.beltY, now, was)) return false;
     if (sgn > 0) this.crushF = now; else this.crushR = now;
+    // (a deep fold at the nose reaches the engine bay: radiator, hoses,
+    // fuel cut-off. The engine dies and steams; a restart may catch.)
+    if (sgn > 0 && now.d >= STALL_D && !this.stalled) { this.stalled = true; this.steamT = 9; this.crankT = 0; }
     // (a deep fold at the nose pushes the front wheels back a little and
     // bends the steering)
     if (sgn > 0 && now.d > 0.3) this.align = clamp((this.align || 0) + (Math.random() - 0.5) * 0.04, -0.08, 0.08);
@@ -640,6 +695,7 @@ export class Vehicle {
     if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }
     if (this.screenGone) { this.screenGone = false; if (this.screenMesh) this.screenMesh.visible = true; }
     this.crushF = this.crushR = null;
+    this.stalled = false; this.steamT = 0;
     for (const d of this.doors.concat(this.torn || [])) if (d.glassGone) { d.glassGone = false; if (d.glass) d.glass.visible = true; }
     // (new doors for the ones torn off)
     for (const d of this.torn || []) {
