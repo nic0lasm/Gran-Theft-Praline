@@ -14,6 +14,7 @@ import { ExposurePass } from './exposure.js';
 import { AtmospherePass } from './atmosphere.js';
 import { MotionBlurPass } from './motionBlur.js';
 import { HDR_SAFE_GLSL, guardBloom } from './hdrGuard.js';
+import { lightSkip } from './lightSkip.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
@@ -315,6 +316,7 @@ export class Graphics {
     installSupers();
     this.chunkSupers = chunkSupers; // (off for comparisons)
     this.mirrorCull = mirrorCull; // (the same)
+    this.lightSkip = lightSkip; // (the same: set(false), then every material compiled again)
     this.shadowCull = shadowCull;
     this.shadowCache = shadowCache;
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
