@@ -20,7 +20,7 @@ import { massOf } from '../entities/vehicle.js';
 
 const CELL = 8;
 const MAX_LOOSE = 40; // pieces flying the old way (no engine)
-const MAX_BODIES = 36; // pieces in the engine at once
+const MAX_BODIES = 48; // pieces in the engine at once (a café terrace ploughed through)
 const REF = 1400; // the car the anchors are rated against (kg)
 const STEP = 1 / 60;
 // m: weight (kg); snap: the speed (m/s) at which a 1400 kg car snaps it off
@@ -50,11 +50,33 @@ const KIND = {
   dock: { m: 55, snap: 8, e: 0.15, snd: 'metal' },
   books: { m: 140, snap: 7.5, e: 0.12, snd: 'metal' },
   signal: { m: 110, snap: 8.5, e: 0.15, snd: 'metal' },
+  // (a wooden bench bolted down at four feet: a car at ~25 km/h; a granite
+  // one weighs as much as a small car and is set on its plinth: it stops
+  // anything short of a bus; a bus shelter's frame, bolted at four posts,
+  // a car at ~45 km/h, but its glass goes at the first knock)
+  bench: { m: 45, snap: 6.5, e: 0.15, snd: 'wood' },
+  stoneBench: { m: 650, snap: 40, e: 0.05, snd: 'stone' },
+  shelter: { m: 380, snap: 12.5, e: 0.1, snd: 'metal' },
+  wind: { m: 16, snap: 0, e: 0.2, snd: 'glass' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
 const kindOf = (k) => KIND[k] || DEF;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _up = new THREE.Vector3();
 const _s1 = new THREE.Vector3(1, 1, 1);
+
+// Do two boxes on the ground meet? Each: middle, forward axis (unit),
+// half length along it, half width across.
+function boxesMeet(ax, az, afx, afz, aL, aW, bx, bz, bfx, bfz, bL, bW) {
+  const dx = bx - ax, dz = bz - az;
+  const axes = [afx, afz, afz, -afx, bfx, bfz, bfz, -bfx];
+  for (let i = 0; i < 8; i += 2) {
+    const nx = axes[i], nz = axes[i + 1];
+    const ra = aL * Math.abs(afx * nx + afz * nz) + aW * Math.abs(afz * nx - afx * nz);
+    const rb = bL * Math.abs(bfx * nx + bfz * nz) + bW * Math.abs(bfz * nx - bfx * nz);
+    if (Math.abs(dx * nx + dz * nz) > ra + rb) return false;
+  }
+  return true;
+}
 
 // The weight of a vehicle in kg (the engine's for simulated cars).
 const kgOf = (v) => (v.dyn && !v.dyn.prop ? v.dyn.mass : v.def && v.def.tram ? 30000 : massOf(v) * REF);
@@ -70,17 +92,89 @@ export class StreetDebris {
     this.held = []; // pieces with a body in the engine
     this.awake = new Set(); // those moving (the engine steps for them)
     this.pending = []; // snapped before the engine could take them
+    this.cracked = []; // shelters with their glass gone
   }
 
   build(furniture) {
     this.hash.clear();
     this.built = furniture;
-    for (const it of furniture.knockables || []) {
+    // (and what the world's other builders register: benches, café
+    // terraces, world.knockExtra)
+    const extra = this.game.world.knockExtra;
+    for (const it of (furniture.knockables || []).concat(extra ? extra.items : [])) {
       const k = Math.floor(it.x / CELL) + ',' + Math.floor(it.z / CELL);
       const l = this.hash.get(k);
       if (l) l.push(it); else this.hash.set(k, [it]);
     }
     this.cells = furniture.looseCells ? furniture.looseCells() : null;
+    // (a bus shelter's glass: its own instances, broken on their own)
+    this.glassy = [];
+    for (const it of furniture.knockables || []) if (it.kind === 'shelter') {
+      it.glass = it.parts.filter((e) => e.im.material.transparent);
+      if (it.glass.length) this.glassy.push(it);
+    }
+    if (extra) { this.cells = this.cells || new Set(); for (const c of extra.cells) this.cells.add(c); }
+    this.extraVer = extra ? extra.version : 0;
+  }
+
+  // The registered items changed (a terrace set out or taken in): the
+  // engine's walls round them are built again.
+  fresh() {
+    const ex = this.game.world.knockExtra;
+    if (!ex || ex.version === this.extraVer) return;
+    this.extraVer = ex.version;
+    const b = this.game.bodies;
+    if (b && b.ready && !b.broken && b.blocks && b.blocks.size) b.resetStatics(b.grid || this.game.grid);
+  }
+
+  // A bus shelter's glass gives way: the panes go (hidden in place) in a
+  // shower of little cubes, pushed along nx, nz (vx, vz: what pushes them).
+  shatter(it, vx, vz, nx, nz) {
+    const g = this.game;
+    if (!it.glass || it.broken) return;
+    it.broken = true;
+    this.cracked.push(it);
+    for (const e of it.glass) {
+      e.gm0 = e.gm0 || new THREE.Matrix4();
+      e.im.getMatrixAt(e.i, e.gm0);
+      _m.makeScale(0, 0, 0).copyPosition(e.gm0);
+      e.im.setMatrixAt(e.i, _m);
+      e.im.instanceMatrix.needsUpdate = true;
+    }
+    const c = Math.cos(it.ry), s = Math.sin(it.ry), at = (lx, lz) => [it.x + lx * c + lz * s, it.z - lx * s + lz * c];
+    const near = dist(it.x, it.z, g.player.x, g.player.z) < 90;
+    if (near && g.effects.windowShatter) {
+      const push = { vx: vx * 0.5, vz: vz * 0.5 };
+      // The back pane in four showers, the side pane in one, each from
+      // halfway up and over its height.
+      for (const [lx, lz] of [[-1.4, -0.6], [-0.47, -0.6], [0.47, -0.6], [1.4, -0.6], [1.9, -0.05]]) {
+        const [x, z] = at(lx, lz);
+        g.effects.windowShatter(push, x, rand.range(0.9, 1.6), z, nx, nz);
+      }
+    }
+    if (dist(it.x, it.z, g.player.x, g.player.z) < 60) {
+      if (g.audio.glass) g.audio.glass(it.x, it.z);
+      g.audio.noiseBurst(0.5, 5200, 0.3, 0.6, 'highpass');
+    }
+    g.peds.spectate && g.peds.spectate(it.x, it.z, 25, 1, 4);
+  }
+
+  // Its panes back (put back with the rest, the player far off).
+  mend(it) {
+    if (!it.glass) return;
+    for (const e of it.glass) if (e.gm0) { e.im.setMatrixAt(e.i, e.gm0); e.im.instanceMatrix.needsUpdate = true; }
+    it.broken = false;
+    const i = this.cracked.indexOf(it);
+    if (i >= 0) this.cracked.splice(i, 1);
+  }
+
+  // Knocked down (or stood up again): the item's own way, else the street
+  // furniture's. A seat on it is given up.
+  setDown(it, down) {
+    if (it.setDown) it.setDown(down); else this.game.world.furniture.setDown(it, down);
+    const seat = it.seat || (it.src && it.src.seat);
+    if (seat) seat.knocked = down, seat.closed = down || !!(seat.terrace && !seat.terrace.state);
+    if (!down && it.broken) this.mend(it);
   }
 
   // The engine, when it is there and this is the street (not a room).
@@ -101,7 +195,7 @@ export class StreetDebris {
   // An item's box, in its own frame (turned by ry about its foot): half
   // sizes and middle, from the instances it is drawn with.
   boxOf(it) {
-    if (it.box) return it.box;
+    if (it.box && !it.varies) return it.box;
     const c = Math.cos(it.ry), s = Math.sin(it.ry);
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (const e of it.parts) {
@@ -110,6 +204,8 @@ export class StreetDebris {
       if (!geo.boundingBox) geo.computeBoundingBox();
       const bb = geo.boundingBox;
       if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
+      // (a part shown only at times, hidden now: a folded parasol by day)
+      if (Math.abs(_m.determinant()) < 1e-9) continue;
       for (let k = 0; k < 8; k++) {
         _v.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(_m);
         const dx = _v.x - it.x, dz = _v.z - it.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -118,7 +214,7 @@ export class StreetDebris {
         if (lz < z0) z0 = lz; if (lz > z1) z1 = lz;
       }
     }
-    if (!(x1 > x0)) { x0 = z0 = -0.2; x1 = z1 = 0.2; y0 = 0; y1 = it.cy * 2; }
+    if (!(x1 > x0)) return { hx: 0.2, hy: it.cy, hz: 0.2, cy: it.cy, wx: it.x, wz: it.z, r: 0.28 };
     const hx = Math.max(0.04, (x1 - x0) / 2), hy = Math.max(0.04, (y1 - y0) / 2), hz = Math.max(0.04, (z1 - z0) / 2);
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     // (the middle in the world)
@@ -134,7 +230,10 @@ export class StreetDebris {
       const l = this.hash.get(cx + ',' + cz);
       if (!l) continue;
       for (const it of l) {
-        if (it.down || it.x < x0 || it.x >= x0 + size || it.z < z0 || it.z >= z0 + size) continue;
+        if (it.down || it.off || it.x < x0 || it.x >= x0 + size || it.z < z0 || it.z >= z0 + size) continue;
+        // (what stands free, a café chair, has no wall: a car sends it
+        // flying before it touches it, a piece knocks it over, track())
+        if (!kindOf(it.kind).snap) continue;
         const k = this.game.grid;
         if (!this.cells || !this.cells.has(k.iz(it.z) * k.w + k.ix(it.x))) continue;
         const b = this.boxOf(it);
@@ -164,6 +263,7 @@ export class StreetDebris {
     const g = this.game, f = g.world && g.world.furniture;
     if (!f || !f.knockables) return;
     if (this.built !== f) this.build(f);
+    this.fresh();
     const b = this.engine();
     if (!b || !b.dyn) return;
     for (const v of b.dyn.cars.keys()) {
@@ -183,22 +283,32 @@ export class StreetDebris {
       const l = this.hash.get(cx + ',' + cz);
       if (!l) continue;
       for (const it of l) {
-        if (it.down) continue;
+        if (it.down || it.off) continue;
         const bx = this.boxOf(it);
-        // Its middle, in the car's frame now and over the next steps.
+        // Its middle, in the car's frame now and over the next steps (a
+        // long one, a bench or a shelter: the two boxes, as they lie).
         let hit = false;
+        const long = bx.r > 0.8, ci = Math.cos(it.ry), si = Math.sin(it.ry);
         for (let k = 0; k <= 4 && !hit; k++) {
           const t = (ahead * k) / 4, px = v.x + v.vx * t, pz = v.z + v.vz * t;
+          if (long) { hit = boxesMeet(px, pz, s, c, v.halfL + 0.05, v.halfW + 0.05, bx.wx, bx.wz, si, ci, bx.hz, bx.hx); continue; }
           const dx = bx.wx - px, dz = bx.wz - pz;
           const lx = dx * c - dz * s, lz = dx * s + dz * c;
           if (Math.abs(lx) < v.halfW + bx.r * 0.75 + 0.05 && Math.abs(lz) < v.halfL + bx.r * 0.75 + 0.05) hit = true;
         }
         if (!hit) continue;
-        // How fast it closes on the item.
-        const dx = bx.wx - v.x, dz = bx.wz - v.z, dl = Math.hypot(dx, dz) || 1;
+        // How fast it closes on the item (towards its nearest point).
+        let dx = bx.wx - v.x, dz = bx.wz - v.z;
+        if (long) {
+          const lx = clamp(-dx * ci + dz * si, -bx.hx, bx.hx), lz = clamp(-dx * si - dz * ci, -bx.hz, bx.hz);
+          dx += lx * ci + lz * si; dz += -lx * si + lz * ci;
+        }
+        const dl = Math.hypot(dx, dz) || 1;
         const vn = (v.vx * dx + v.vz * dz) / dl;
         if (vn < 0.6) continue;
         const K = kindOf(it.kind), M = kgOf(v);
+        // A shelter's glass goes at the first knock, whatever the frame does.
+        if (it.glass && !it.broken && vn > 2.2) this.shatter(it, v.vx, v.vz, dx / dl, dz / dl);
         // (a two-wheeler breaks only what stands free or hangs by a little)
         if (v.def && v.def.bike && K.snap > 3) continue;
         if (vn * M / (M + K.m) < K.snap * REF / (REF + K.m)) continue;
@@ -248,8 +358,8 @@ export class StreetDebris {
     if (v.driver === 'player') v.lastHitBy = 'player';
     if (!pv) { this.knockOld(it, v, ((bx.wx - v.x) * Math.cos(v.heading) - (bx.wz - v.z) * Math.sin(v.heading))); return; }
     const piece = this.pieceOf(it);
-    f.setDown(it, true);
-    if (b.dropStaticsAt) b.dropStaticsAt(it.x, it.z);
+    this.setDown(it, true);
+    if (b.dropStaticsAt && K.snap) b.dropStaticsAt(it.x, it.z);
     // (a little spin from where it was struck, low on the item)
     const spin = new THREE.Vector3(nz, 0, -nx).multiplyScalar(engine && v.dyn ? 0 : -vn * 0.6 / Math.max(0.3, bx.hy));
     this.addBody(piece, it, bx, pv, spin, true);
@@ -261,7 +371,8 @@ export class StreetDebris {
     const g = this.game, K = kindOf(it.kind);
     if (near) {
       const q = clamp(vn / 12, 0.3, 1);
-      g.audio.noiseBurst(0.18, K.snd === 'plastic' ? 900 : K.snd === 'glass' ? 1800 : 380, 0.35 * q);
+      g.audio.noiseBurst(0.18, K.snd === 'plastic' ? 900 : K.snd === 'glass' ? 1800 : K.snd === 'wood' ? 520 : K.snd === 'stone' ? 220 : 380, 0.35 * q);
+      if (K.snd === 'wood') g.audio.noiseBurst(0.08, 1600, 0.2 * q, 1.2, 'bandpass');
       if (K.snd === 'metal') {
         if (g.effects.metalSparks && vn > 5) g.effects.metalSparks(_v.set(bx.wx, 0.4, bx.wz), _up.set(-nx, 0.3, -nz), Math.round(4 + vn * 0.5));
         else g.effects.sparks(new THREE.Vector3(bx.wx, 0.5, bx.wz), 0xffd27a, 5);
@@ -286,6 +397,7 @@ export class StreetDebris {
     for (const e of it.parts) {
       if (it.kind === 'signal' && e.im.material.isMeshBasicMaterial) continue;
       if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
+      if (Math.abs(_m.determinant()) < 1e-9) continue; // (broken glass, a folded parasol by day)
       let mat = e.im.material;
       if (e.im.instanceColor) { e.im.getColorAt(e.i, _c); mat = mat.clone(); mat.color.multiply(_c); mat.userData.own = true; }
       const m = new THREE.Mesh(e.im.geometry, mat);
@@ -375,8 +487,14 @@ export class StreetDebris {
       s.acc += dt * 40;
       for (; s.acc >= 1; s.acc--) this.spray(s.x, s.z, Math.min(1, s.t / 3));
     }
-    if (this.down.length && (this.checkT = (this.checkT || 0) - dt) <= 0) {
+    if ((this.down.length || this.cracked.length) && (this.checkT = (this.checkT || 0) - dt) <= 0) {
       this.checkT = 1;
+      // Broken glass of a shelter still standing: new panes once the
+      // player is far off.
+      for (let i = this.cracked.length - 1; i >= 0; i--) {
+        const it = this.cracked[i];
+        if (!it.down && dist(it.x, it.z, g.player.x, g.player.z) > 140) this.mend(it);
+      }
       for (let i = this.down.length - 1; i >= 0; i--) {
         const d = this.down[i];
         const px = d.piece && d.piece.parent ? d.piece.position.x : d.it.x, pz = d.piece && d.piece.parent ? d.piece.position.z : d.it.z;
@@ -389,7 +507,7 @@ export class StreetDebris {
         if (d.rec) this.release(d.rec);
         this.drop(d);
         d.rest = true;
-        f.setDown(d.it, false);
+        this.setDown(d.it, false);
         if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(d.it.x, d.it.z);
         this.down.splice(i, 1);
       }
@@ -398,8 +516,9 @@ export class StreetDebris {
 
   // Read the bodies back: pose, waking, the thud of a landing.
   track(dt, b) {
-    const g = this.game, pl = g.player;
-    for (const r of this.held) {
+    const g = this.game, pl = g.player, hits = this.hits || (this.hits = []);
+    hits.length = 0;
+    for (const r of this.held.slice()) {
       const active = r.body.IsActive();
       if (!active) { this.awake.delete(r); continue; }
       this.awake.add(r);
@@ -416,8 +535,31 @@ export class StreetDebris {
         if (r.snd === 'metal' && r.m > 30) g.audio.tone(180 + rand() * 120, 0.25, 0.035 * k, 'triangle', 0, -60);
       }
       r.vy = vy;
+      // Flying into a chair or a table still standing: it goes over too.
+      const hs = lv.GetX() * lv.GetX() + lv.GetZ() * lv.GetZ();
+      if (hs > 2.25 && piece.position.y < 1.6) hits.push(r, lv.GetX(), lv.GetZ(), Math.sqrt(hs));
       // Fell through to nowhere (or out of the town): it goes.
       if (piece.position.y < -20) { r.d.t = 99; this.release(r); }
+    }
+    for (let i = 0; i < hits.length; i += 4) if (hits[i].d.rec === hits[i]) this.domino(hits[i], hits[i + 1], hits[i + 2], hits[i + 3]);
+  }
+
+  // A piece flying at vx, vz (speed sp) meets an item standing free: it is
+  // knocked over, with a share of the piece's speed by their weights.
+  domino(r, vx, vz, sp) {
+    const l = this.hash.get(Math.floor(r.x / CELL) + ',' + Math.floor(r.z / CELL));
+    if (!l) return;
+    for (const it of l) {
+      if (it.down || it.off) continue;
+      const K = kindOf(it.kind);
+      if (K.snap) continue;
+      const bx = this.boxOf(it), dx = bx.wx - r.x, dz = bx.wz - r.z, dd = Math.hypot(dx, dz);
+      if (dd > r.r * 0.8 + bx.r * 0.7 || dx * vx + dz * vz <= 0) continue;
+      if (this.held.length >= MAX_BODIES && !this.held.some((h) => !this.awake.has(h))) return;
+      const k = (1 + K.e) * r.m / (r.m + K.m) * 0.7;
+      const piece = this.pieceOf(it);
+      this.setDown(it, true);
+      this.addBody(piece, it, bx, _v.set(vx * k, Math.min(2.5, sp * 0.15), vz * k), _up.set(vz, 0, -vx).multiplyScalar(-k * 1.5 / Math.max(0.3, bx.hy)), true);
     }
   }
 
@@ -450,12 +592,11 @@ export class StreetDebris {
     const l = this.hash.get(Math.floor((pl.x + nx * 0.6) / CELL) + ',' + Math.floor((pl.z + nz * 0.6) / CELL));
     if (!l) return;
     for (const it of l) {
-      if (it.down || kindOf(it.kind).snap) continue;
+      if (it.down || it.off || kindOf(it.kind).snap) continue;
       const bx = this.boxOf(it), dx = bx.wx - pl.x, dz = bx.wz - pl.z;
       if (Math.hypot(dx, dz) > bx.r + 0.5 || dx * nx + dz * nz < 0) continue;
       const piece = this.pieceOf(it);
-      g.world.furniture.setDown(it, true);
-      b.dropStaticsAt(it.x, it.z);
+      this.setDown(it, true);
       const K = kindOf(it.kind), v = Math.min(sp * 1.2, 4 * Math.sqrt(10 / K.m) + sp * 0.3);
       this.addBody(piece, it, bx, _v.set(nx * v, 0.6, nz * v), _up.set(nz, 0, -nx).multiplyScalar(-v * 1.2), true);
       g.audio.noiseBurst(0.12, K.snd === 'plastic' ? 800 : 420, 0.22);
@@ -466,6 +607,21 @@ export class StreetDebris {
   // one it meets.
   rayHit(o, d, maxD) {
     let best = null, bd = maxD;
+    // A shelter's glass still standing (its panes, in its own frame).
+    for (const it of this.glassy || []) {
+      if (it.broken || it.down || Math.abs(it.x - o.x) > bd + 3 || Math.abs(it.z - o.z) > bd + 3) continue;
+      const c = Math.cos(it.ry), s = Math.sin(it.ry), rx = o.x - it.x, rz = o.z - it.z;
+      const ox = rx * c - rz * s, oz = rx * s + rz * c, dx = d.x * c - d.z * s, dz = d.x * s + d.z * c;
+      // (the back pane at z -0.6, the side one at x 1.9, from 0.25 to 2.25 m up)
+      for (const [ax, lo, hi, ob, db, oo, dd] of [[-0.6, -1.85, 1.85, oz, dz, ox, dx], [1.9, -0.55, 0.45, ox, dx, oz, dz]]) {
+        if (Math.abs(db) < 1e-6) continue;
+        const t = (ax - ob) / db;
+        if (t < 0 || t >= bd) continue;
+        const u = oo + dd * t, y = o.y + d.y * t;
+        if (u < lo || u > hi || y < 0.25 || y > 2.25) continue;
+        bd = t; best = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'debris', target: { glassOf: it } };
+      }
+    }
     for (const r of this.held) {
       const p = r.d.piece.position;
       const cx = p.x - o.x, cy = p.y - o.y, cz = p.z - o.z;
@@ -482,6 +638,7 @@ export class StreetDebris {
   // Shot: a push where the bullet struck, sparks off metal.
   shot(hit, dir, dmg) {
     const g = this.game, b = this.engine(), r = hit.target;
+    if (r && r.glassOf) { this.shatter(r.glassOf, dir.x * 3, dir.z * 3, dir.x, dir.z); return; }
     if (!b || !r || !this.held.includes(r)) return;
     const k = clamp(dmg * 0.9, 12, 160);
     b.tmpV.Set(dir.x * k, dir.y * k + k * 0.15, dir.z * k);
@@ -504,14 +661,15 @@ export class StreetDebris {
       const l = this.hash.get(cx + ',' + cz);
       if (!l) continue;
       for (const it of l) {
-        if (it.down) continue;
+        if (it.down || it.off) continue;
         const bx = this.boxOf(it), dx = bx.wx - x, dz = bx.wz - z, d = Math.hypot(dx, dz);
         if (d > R) continue;
         const K = kindOf(it.kind), k = clamp(1 - (d - 0.5) / R, 0, 1);
+        if (it.glass && !it.broken && k > 0.15) this.shatter(it, dx * 4 / (d || 1), dz * 4 / (d || 1), dx / (d || 1), dz / (d || 1));
         // (the blast as a car would be: ~16 m/s at its heart)
         if (16 * k < K.snap * 1.1) continue;
         const piece = this.pieceOf(it);
-        f.setDown(it, true);
+        this.setDown(it, true);
         b.dropStaticsAt(it.x, it.z);
         const nx = dx / (d || 1), nz = dz / (d || 1), s = 14 * k * Math.min(1, Math.sqrt(25 / K.m));
         this.addBody(piece, it, bx, _v.set(nx * s, 3 + 5 * k * Math.min(1, Math.sqrt(40 / K.m)), nz * s), _up.set(rand.range(-1, 1), rand.range(-0.5, 0.5), rand.range(-1, 1)).multiplyScalar(6 * k), true);
@@ -538,7 +696,7 @@ export class StreetDebris {
     let best = null, bd = r;
     for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       const l = this.hash.get(cx + ',' + cz);
-      if (l) for (const it of l) if (!it.down && it.kind === kind) { const d = dist(it.x, it.z, x, z); if (d < bd) { bd = d; best = it; } }
+      if (l) for (const it of l) if (!it.down && !it.off && it.kind === kind) { const d = dist(it.x, it.z, x, z); if (d < bd) { bd = d; best = it; } }
     }
     return best;
   }
@@ -547,7 +705,7 @@ export class StreetDebris {
   // is far off, then back.
   takeAway(it) {
     const f = this.game.world.furniture;
-    f.setDown(it, true);
+    this.setDown(it, true);
     if (this.game.bodies && this.game.bodies.dropStaticsAt) this.game.bodies.dropStaticsAt(it.x, it.z);
     this.down.push({ it, piece: null, rest: true, t: 0 });
   }
@@ -560,6 +718,7 @@ export class StreetDebris {
     piece.position.set(it.x, it.cy, it.z);
     for (const e of it.parts) {
       if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
+      if (Math.abs(_m.determinant()) < 1e-9) continue; // (broken glass, a folded parasol by day)
       let mat = e.im.material;
       if (e.im.instanceColor) { e.im.getColorAt(e.i, _c); mat = mat.clone(); mat.color.multiply(_c); mat.userData.own = true; }
       const m = new THREE.Mesh(e.im.geometry, mat);
@@ -568,7 +727,7 @@ export class StreetDebris {
       m.castShadow = true;
       piece.add(m);
     }
-    f.setDown(it, true);
+    this.setDown(it, true);
     if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(it.x, it.z);
     g.scene.add(piece);
     const sp = v.speed, side = lat >= 0 ? 1 : -1, rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;

@@ -9,6 +9,7 @@
 // parasols open and folded, the windbreaks): the items taken in are scaled
 // to nothing, a mesh with none out is not drawn.
 
+import { addKnock, knockExtra } from './knockExtra.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng, hashString } from '../util.js';
@@ -260,6 +261,39 @@ export function buildTerraces(world, fronts) {
   // People sit at the open tables.
   world.benches = (world.benches || []).concat(terraces.flatMap((t) => t.benches));
   const g = world.grid;
+  // A car (or a running player) sends them flying, systems/debris.js: each
+  // item hides in place when knocked down, and shows again as the terrace
+  // is out when it is put back. A table knocked away frees its cell.
+  const show = (t, o) => {
+    const open = t.state > 0, night = t.state === 2;
+    if (o.kind === 'chair') { place(mChair, o.i, o, open && !o.down); place(mWeave, o.i, o, open && !o.down); }
+    else if (o.kind === 'table') place(mTable, o.i, o, open && !o.down);
+    else if (o.kind === 'parasol') { place(mOpen, o.i, o, open && !night && !o.down); place(mFold, o.i, o, open && night && !o.down); }
+    else place(mWind, o.i, o, open && !o.down, o.len);
+    for (const e of o.parts) e.im.instanceMatrix.needsUpdate = true;
+  };
+  for (const t of terraces) {
+    const reg = (list, kind, cy, ms, i0) => list.forEach((o, j) => {
+      o.i = i0 + j;
+      addKnock(world, Object.assign(o, { kind, cy, terrace: t, off: true, parts: ms.map((im) => ({ im, i: o.i })), varies: kind === 'parasol',
+        setDown(down) {
+          this.down = down;
+          show(t, this);
+          if (kind !== 'table' || !t.state) return;
+          const ix = g.ix(this.x), iz = g.iz(this.z), ty = g.typeI(ix, iz);
+          if (down && ty === T.OBST && t.under && t.under.has(ix + ',' + iz)) g.set(ix, iz, t.under.get(ix + ',' + iz));
+          else if (!down && (ty === T.OPEN || ty === T.PLAZA)) { t.under = t.under || new Map(); t.under.set(ix + ',' + iz, ty); g.set(ix, iz, T.OBST); }
+        } }));
+    });
+    reg(t.chairs, 'chair', 0.45, [mChair, mWeave], t.ic[0]);
+    reg(t.tables, 'table', 0.4, [mTable], t.it[0]);
+    reg(t.parasols, 'parasol', 1.2, [mOpen, mFold], t.ip[0]);
+    reg(t.winds, 'wind', 0.7, [mWind], t.iw[0]);
+    // (a table's seats are given up with it)
+    t.tables.forEach((o, j) => { o.seat = t.benches[j]; });
+    t.chairs.forEach((o, j) => { o.seat = t.benches[j >> 1]; });
+  }
+  const ex = knockExtra(world);
   let key = -1;
   const api = {
     group,
@@ -284,18 +318,24 @@ export function buildTerraces(world, fronts) {
       for (const t of terraces) {
         const open = isTrading(t.week, wd, hour);
         if (open) this.out++;
-        t.chairs.forEach((o, j) => { place(mChair, t.ic[0] + j, o, open); place(mWeave, t.ic[0] + j, o, open); });
-        t.tables.forEach((o, j) => place(mTable, t.it[0] + j, o, open));
-        t.parasols.forEach((o, j) => { place(mOpen, t.ip[0] + j, o, open && !night); place(mFold, t.ip[0] + j, o, open && night); });
-        t.winds.forEach((o, j) => place(mWind, t.iw[0] + j, o, open, o.len));
-        for (const b of t.benches) b.closed = !open;
-        // The tables block the way while they are out.
-        for (const [ix, iz] of t.cells) {
+        // (what a car knocked over stays hidden where it stood: its piece
+        // lies about, systems/debris.js)
+        t.chairs.forEach((o, j) => { place(mChair, t.ic[0] + j, o, open && !o.down); place(mWeave, t.ic[0] + j, o, open && !o.down); });
+        t.tables.forEach((o, j) => place(mTable, t.it[0] + j, o, open && !o.down));
+        t.parasols.forEach((o, j) => { place(mOpen, t.ip[0] + j, o, open && !night && !o.down); place(mFold, t.ip[0] + j, o, open && night && !o.down); });
+        t.winds.forEach((o, j) => place(mWind, t.iw[0] + j, o, open && !o.down, o.len));
+        for (const o of t.chairs.concat(t.tables, t.parasols, t.winds)) o.off = !open;
+        for (const b of t.benches) b.closed = !open || !!b.knocked;
+        // The tables block the way while they are out (not one knocked away).
+        for (const [k, [ix, iz]] of t.cells.entries()) {
+          const tb = t.tables[k];
+          if (tb && tb.down && open) continue;
           const ty = g.typeI(ix, iz);
           if (open && (ty === T.OPEN || ty === T.PLAZA)) { t.under = t.under || new Map(); t.under.set(ix + ',' + iz, ty); g.set(ix, iz, T.OBST); }
           else if (!open && ty === T.OBST && t.under && t.under.has(ix + ',' + iz)) g.set(ix, iz, t.under.get(ix + ',' + iz));
         }
       }
+      ex.version++;
       for (const m of group.children) {
         // A mesh with nothing out is not drawn at all.
         m.visible = shown.get(m) > 0;

@@ -249,7 +249,7 @@ export class WeaponSystem {
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
     // Street furniture lying about (systems/debris.js).
-    const dh = !g.interior && g.debris && g.debris.held.length ? g.debris.rayHit(o, d, bestD) : null;
+    const dh = !g.interior && g.debris && (g.debris.held.length || g.debris.glassy && g.debris.glassy.length) ? g.debris.rayHit(o, d, bestD) : null;
     if (dh) { bestD = dh.dist; hit = dh; }
     // The lanterns of the street lamps, up on their posts.
     const lh = g.lampShots && g.lampShots.rayHit(o, d, bestD);
