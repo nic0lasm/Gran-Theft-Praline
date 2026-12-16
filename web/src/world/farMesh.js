@@ -27,6 +27,7 @@ import { noBend } from './relief.js';
 import far from './farCity.json';
 import { LANDMARK_RECTS } from './landmarks.js';
 import { BLOCK_WARM, photoLoader } from './sliceBlocks.js';
+import { shareMaterial, releaseMaterial } from '../render/sharedMats.js';
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const FAR_PHOTOS = !query.has('sansloin') && (index.tops.length > 0 || (index.far || []).length > 0);
@@ -169,6 +170,8 @@ export function buildFarMesh(world, settleAt) {
       m.castShadow = false;
       m.receiveShadow = false;
       m.visible = keep.length > 0;
+      // (one material for all the far photographs: render/sharedMats.js)
+      shareMaterial(m);
     }
     const out = new THREE.Group();
     for (const m of meshes) out.add(m);
@@ -181,8 +184,7 @@ export function buildFarMesh(world, settleAt) {
     md.scene.traverse((m) => {
       if (!m.isMesh) return;
       m.geometry.dispose();
-      if (m.material.map) m.material.map.dispose();
-      m.material.dispose();
+      releaseMaterial(m);
     });
     md.scene = null;
   };

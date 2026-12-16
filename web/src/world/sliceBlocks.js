@@ -68,6 +68,7 @@ import haut from './sliceHaut.json';
 import { ROOM_FX } from './windowRooms.js';
 import { RELIEF, reliefAt, noBend } from './relief.js';
 import { RDC_BLOCKS, setPhotoGround } from './photoGround.js';
+import { SHARE, shareMaterial, releaseMaterial } from '../render/sharedMats.js';
 
 const BASE = `${import.meta.env.BASE_URL}photos/${plan.photos}/`;
 
@@ -367,8 +368,10 @@ export function updateNear(pos, dt = Infinity) {
 
 // The crossfade on a material: 'near' drops the fragments of the parts of a
 // block (aNear) as it fades to its photograph, 'far' (the photograph of
-// block i) the others. One noise for both, so the two dither patterns fit
-// into each other.
+// block i) the others; 'farv' the same as 'far' for the slot each vertex
+// gives (aSlot: the material is shared by the photographs of many blocks,
+// render/sharedMats.js). One noise for all, so the dither patterns fit into
+// each other.
 export function fadeNear(mat, mode, i = 0) {
   // (three's own key is the source of onBeforeCompile: keep the one of the
   // patch underneath, or every faded material would share one program)
@@ -379,7 +382,11 @@ export function fadeNear(mat, mode, i = 0) {
     if (prev) prev.call(this, shader, renderer);
     shader.uniforms.uNearTex = NEAR.tex;
     shader.uniforms.uNearI = index;
-    const near = mode === 'near';
+    const near = mode === 'near', byVertex = mode === 'farv';
+    if (byVertex) {
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', 'attribute float aSlot;\nflat varying float vSlot;\nvoid main() {\n  vSlot = aSlot;');
+    }
     if (near) {
       shader.uniforms.uNearCut = NEAR.cut;
       // (vNearY: the height of the point in the game frame, bent by the relief: view space back to world)
@@ -388,10 +395,10 @@ export function fadeNear(mat, mode, i = 0) {
         .replace('#include <project_vertex>', '#include <project_vertex>\n  vNearY = (transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz)).y;');
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D uNearTex;\nuniform int uNearI;\n${near ? 'uniform sampler2D uNearCut;\nvarying float vNear;\nvarying float vNearY;\n' : ''}void main() {
+      .replace('void main() {', `uniform sampler2D uNearTex;\n${byVertex ? 'flat varying float vSlot;\n' : 'uniform int uNearI;\n'}${near ? 'uniform sampler2D uNearCut;\nvarying float vNear;\nvarying float vNearY;\n' : ''}void main() {
         {
           float nd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && texelFetch(uNearTex, ivec2(nb, 0), 0).r > nd && vNearY > texelFetch(uNearCut, ivec2(nb, 0), 0).r) discard;' : 'if (texelFetch(uNearTex, ivec2(uNearI, 0), 0).r <= nd) discard;'}
+          ${near ? 'int nb = int(vNear + 0.5) - 1;\n          if (nb >= 0 && texelFetch(uNearTex, ivec2(nb, 0), 0).r > nd && vNearY > texelFetch(uNearCut, ivec2(nb, 0), 0).r) discard;' : `if (texelFetch(uNearTex, ivec2(${byVertex ? 'int(vSlot + 0.5)' : 'uNearI'}, 0), 0).r <= nd) discard;`}
         }`);
   };
   mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : prevSrc) + `|near-${mode}`; };
@@ -470,6 +477,27 @@ function windowMaterial() {
         }`);
   };
   return mat;
+}
+
+// The block of each vertex (aSlot) of a photographed mesh whose material
+// is shared with other blocks' (fadeNear 'farv').
+function slotted(m, slot) {
+  const n = m.geometry.attributes.position.count;
+  m.geometry.setAttribute('aSlot', new THREE.BufferAttribute(new Uint16Array(n).fill(slot), 1));
+}
+// The windows and the shadow casters of all the blocks: one material each
+// (flat or on the slopes), the block read per vertex. Kept for the game.
+const SHARED_FAR = new Map();
+function sharedFar(world, kind, steep) {
+  const k = kind + (steep ? '-steep' : '');
+  let m = SHARED_FAR.get(k);
+  if (m) return m;
+  m = kind === 'win' ? fadeNear(windowMaterial(), 'farv') : kind === 'hautWin' ? hautMaterial(windowMaterial()) : fadeDepth('farv');
+  if (steep || kind === 'hautWin') noBend(m);
+  m.userData.keep = true;
+  if (kind !== 'depth') world.nightMaterials.push(m);
+  SHARED_FAR.set(k, m);
+  return m;
 }
 
 // The walls that fill the holes of the photographs (holeSplit) take the
@@ -565,29 +593,43 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
     // its real height less RELIEF.lift: so is the block, unbent.
     const steep = reliefAt((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2) > 0.5;
     if (steep) sc.position.y = -RELIEF.lift;
-    const winMat = fadeNear(windowMaterial(), 'far', i), depth = fadeDepth('far', i);
-    if (steep) { noBend(winMat); noBend(depth); }
-    world.nightMaterials.push(winMat);
-    sc.userData.night = winMat;
+    // (one material for the windows of every block, and one for their shadows:
+    // render/sharedMats.js; ?sanspartage: one each, as before)
+    let winMat, winLoin = null, depth;
+    if (SHARE) {
+      winMat = sharedFar(world, 'win', steep);
+      depth = sharedFar(world, 'depth', steep);
+    } else {
+      winMat = fadeNear(windowMaterial(), 'far', i); depth = fadeDepth('far', i);
+      if (steep) { noBend(winMat); noBend(depth); }
+      world.nightMaterials.push(winMat);
+      sc.userData.night = winMat;
+    }
     // (the windows of the buildings a sharp model leaves to the game up close, loinroofs.mjs: with them)
-    let winLoin = null;
     sc.traverse((m) => {
       if (!m.isMesh) return;
       // (a block is small and culled on its own: not cut into cells by the
       // chunker, which cost 10 to 18 ms on the frame a block came in)
       m.userData.noChunk = true;
       if (m.material.name === 'fenetres-loin') {
-        if (!winLoin) {
-          winLoin = fadeNear(windowMaterial(), 'far', N + i);
-          if (steep) noBend(winLoin);
-          world.nightMaterials.push(winLoin);
-          sc.userData.nightLoin = winLoin;
+        if (SHARE) {
+          m.material.dispose();
+          m.material = winMat;
+          slotted(m, N + i);
+        } else {
+          if (!winLoin) {
+            winLoin = fadeNear(windowMaterial(), 'far', N + i);
+            if (steep) noBend(winLoin);
+            world.nightMaterials.push(winLoin);
+            sc.userData.nightLoin = winLoin;
+          }
+          m.material = winLoin;
         }
-        m.material = winLoin;
         m.renderOrder = 2;
         return;
       }
       if (m.name === 'fenetres' || m.material.name === 'fenetres') {
+        if (SHARE) { m.material.dispose(); slotted(m, i); }
         m.material = winMat;
         m.renderOrder = 2;
         return;
@@ -599,9 +641,17 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       if (m.material.name.endsWith('-facades') && !blocks[i].pres) { m.visible = false; return; }
       // (fronts of a sharp model no street picture covered: shown from afar only)
       const loin = m.material.name.endsWith('-loin');
-      m.customDepthMaterial = loin ? fadeDepth('far', N + i) : depth;
-      const mat = fadeNear(m.material, 'far', loin ? N + i : i);
-      if (steep) { noBend(mat); noBend(m.customDepthMaterial); }
+      let mat;
+      if (SHARE) {
+        slotted(m, loin ? N + i : i);
+        m.customDepthMaterial = depth;
+        mat = fadeNear(m.material, 'farv');
+        if (steep) noBend(mat);
+      } else {
+        m.customDepthMaterial = loin ? fadeDepth('far', N + i) : depth;
+        mat = fadeNear(m.material, 'far', loin ? N + i : i);
+        if (steep) { noBend(mat); noBend(m.customDepthMaterial); }
+      }
       mat.roughness = 0.92;
       mat.metalness = 0;
       // (seen from the pavement, looking up under set-back storeys and cornices, the photomesh
@@ -609,6 +659,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       mat.side = THREE.DoubleSide;
       // (sent now, its copy let go: render/release.js)
       if (mat.map) { mat.map.anisotropy = 8; releaseAfterUpload(mat.map); if (world.renderer) world.renderer.initTexture(mat.map); }
+      shareMaterial(m);
       meshes.push(m);
     });
   };
@@ -628,8 +679,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       m.geometry.dispose();
       const k = meshes.indexOf(m);
       if (k >= 0) meshes.splice(k, 1);
-      if (m.material.map) m.material.map.dispose();
-      m.material.dispose();
+      releaseMaterial(m);
     });
     for (const night of [sc.userData.night, sc.userData.nightLoin]) {
       if (!night) continue;
@@ -681,6 +731,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
         mat.roughness = 0.9;
         mat.metalness = 0;
         if (mat.map) { mat.map.anisotropy = 8; releaseAfterUpload(mat.map); if (world.renderer) world.renderer.initTexture(mat.map); }
+        shareMaterial(m);
       });
       if (!await show(sc, () => state[i] === 2)) return;
       rdcScenes[i] = sc;
@@ -769,7 +820,10 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       g.dispose();
       const win = m.material.name === 'fenetres' || m.name === 'fenetres';
       let mat;
-      if (win) {
+      if (win && SHARE) {
+        m.material.dispose();
+        mat = sharedFar(world, 'hautWin', false);
+      } else if (win) {
         m.material.dispose();
         mat = hautMaterial(windowMaterial());
         world.nightMaterials.push(mat);
@@ -786,7 +840,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
         // (sent at its first draw: a square behind the camera or out of the fog takes no video memory)
         if (mat.map) { mat.map.anisotropy = 4; releaseAfterUpload(mat.map); }
       }
-      noBend(mat);
+      if (!mat.userData.keep) noBend(mat);
       geo.computeBoundingSphere();
       geo.computeBoundingBox();
       // (its arrays let go once on the GPU: nothing reads them, ~2 MB a square)
@@ -797,6 +851,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       mesh.userData.noChunk = true;
       mesh.userData.noCull = true;
       if (win) mesh.renderOrder = 2;
+      else shareMaterial(mesh);
       sc.add(mesh);
     }
     return sc;

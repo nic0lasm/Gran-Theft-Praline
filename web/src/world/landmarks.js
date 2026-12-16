@@ -22,6 +22,7 @@ import theatreRomain from '../../../assets/geo/processed/landmarks/theatre-romai
 import odeon from '../../../assets/geo/processed/landmarks/odeon.glb?url';
 import { RELIEF, reliefAt, noBend } from './relief.js';
 import { photoLoader } from './sliceBlocks.js';
+import { shareMaterial } from '../render/sharedMats.js';
 import { releaseAfterUpload } from '../render/release.js';
 
 const URLS = {
@@ -89,7 +90,9 @@ export async function buildLandmarks(world) {
       mat.emissive = new THREE.Color(1, 0.8, 0.58);
       mat.emissiveIntensity = 0;
       mat.userData.nightK = 0.2;
-      world.nightMaterials.push(mat);
+      // (one material for the monuments alike: render/sharedMats.js)
+      shareMaterial(m);
+      if (!world.nightMaterials.includes(m.material)) world.nightMaterials.push(m.material);
       meshes.push(m);
     });
     group.add(gltf.scene);
