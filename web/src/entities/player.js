@@ -2031,6 +2031,8 @@ export class Player {
     if (sprint && ml > 0.1 && g.bankJob && g.bankJob.bag) target -= g.bankJob.weight();
     // (a television in his arms: a careful walk, no running)
     if (g.burglary && g.burglary.carry && ml > 0.1) target = Math.min(target, this.sneak ? 1.4 : 2.6);
+    // (a chair, a bin, a bike in his arms: the heavier, the slower)
+    if (g.carry && g.carry.held && ml > 0.1) target = Math.min(target, g.carry.maxSpeed());
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
@@ -2092,7 +2094,7 @@ export class Player {
     if (g.props.held) {
       this.h.gun.visible = false;
       if (input.clicked & 1) g.props.throw();
-    } else g.weapons.playerFire(dt);
+    } else if (!(g.carry && g.carry.fire())) g.weapons.playerFire(dt);
     // Threatening people.
     if (aiming) {
       const cam = g.camera;
@@ -2214,6 +2216,8 @@ export class Player {
     } else if (input.hit('KeyG') && gunTo) {
       this.startWrest(gunTo);
       return;
+    } else if (input.hit('KeyG') && !g.interior && !photo && g.carry && g.carry.key(this)) {
+      return;
     } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
       // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
@@ -2255,6 +2259,7 @@ export class Player {
     if (inCover) anim = g.cover.dash ? 'run' : this.crouch ? 'cover' : 'idle';
     if (this.shield) anim = 'aim';
     if (g.burglary && g.burglary.carry && (anim === 'walk' || anim === 'run' || anim === 'idle')) anim = 'carry';
+    if (g.carry && g.carry.held && (anim === 'walk' || anim === 'run' || anim === 'idle' || anim === 'aim')) { anim = 'carry'; this.h.gun.visible = false; }
     this.h.blind = inCover && this.crouch && g.cover.blindT > 0 ? (g.cover.active.low ? 0 : g.cover.side) : null;
     if (aiming) anim = 'aim';
     if (this.guard) anim = 'guard';
