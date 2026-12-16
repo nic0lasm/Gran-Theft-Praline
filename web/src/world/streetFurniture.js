@@ -103,7 +103,7 @@ function signTex() {
 // Items a car can knock over or snap off (systems/debris.js says how hard
 // a blow it takes), with the height of their middle.
 const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4,
-  bollard: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5 };
+  bollard: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5, shelter: 1.25 };
 
 export function buildStreetFurniture(world) {
   const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
@@ -715,7 +715,8 @@ export function buildStreetFurniture(world) {
     plateGeo.translate(2.35, 2.55, 0.45);
     inst(plateGeo, tclPlate(), L.shelter);
     // People wait on the bench (systems/peds.js sits them down).
-    world.benches = (world.benches || []).concat(L.shelter.map((s) => ({ x: s.x - 0.38 * Math.sin(s.ry) + 0.2 * Math.cos(s.ry), z: s.z - 0.38 * Math.cos(s.ry) - 0.2 * Math.sin(s.ry), ry: s.ry, shelter: s })));
+    // (s.seat: given up when a car takes the shelter down, systems/debris.js)
+    world.benches = (world.benches || []).concat(L.shelter.map((s) => (s.seat = { x: s.x - 0.38 * Math.sin(s.ry) + 0.2 * Math.cos(s.ry), z: s.z - 0.38 * Math.cos(s.ry) - 0.2 * Math.sin(s.ry), ry: s.ry, shelter: s })));
   }
   // A stop's pole alone (the TCL plate across the pavement, for the buses
   // coming) and a taxi rank's (the blue TAXIS sign): one material for both,
@@ -977,9 +978,12 @@ export function buildStreetFurniture(world) {
       if (item.down === down) return;
       item.down = down;
       if (item.src) item.src.down = down;
-      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      const zero = new THREE.Matrix4();
       for (const e of item.parts) {
-        if (down) { e.m0 = new THREE.Matrix4(); e.im.getMatrixAt(e.i, e.m0); e.im.setMatrixAt(e.i, zero); }
+        // (hidden in place, shrunk to nothing: the instance stays in its
+        // render cell and the chunker copies it there, chunker.js, instead
+        // of cutting the whole mesh again)
+        if (down) { e.m0 = new THREE.Matrix4(); e.im.getMatrixAt(e.i, e.m0); e.im.setMatrixAt(e.i, zero.makeScale(0, 0, 0).copyPosition(e.m0)); }
         else if (e.m0) e.im.setMatrixAt(e.i, e.m0);
         e.im.instanceMatrix.needsUpdate = true;
       }
