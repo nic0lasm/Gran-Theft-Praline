@@ -186,6 +186,8 @@ export class Game {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
       this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
     };
+    // A vehicle into a wall: a shop window there gives way (shotGlass.js).
+    DENTS.wall = (v, k) => { if (this.shotGlass && !this.interior) this.shotGlass.ram(v, k); };
     DENTS.shatter = (v, x, y, z, ox, oz) => {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
       this.effects.windowShatter(v, x, y, z, ox, oz);
