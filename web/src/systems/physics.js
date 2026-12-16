@@ -161,6 +161,9 @@ export class BodyWorld {
         const had = this.blocks.get(key);
         if (had) { had.t = this.clock; continue; }
         const ids = [];
+        // (cells held only by knockable street furniture are left out: each
+        // item there gets a shape of its own size, systems/debris.js)
+        const skip = this.looseCells && g === this.game.world.grid ? this.looseCells : null;
         let open = new Map(); // "x0,x1,type" → { z0 } rectangles still growing
         const emit = (k, rect, z1) => {
           const [x0, x1, t] = k.split(',').map(Number);
@@ -174,7 +177,7 @@ export class BodyWorld {
             let run = -1, runT = -1;
             for (let ix = bx * BLOCK; ix <= bx * BLOCK + BLOCK; ix++) {
               const t = ix < bx * BLOCK + BLOCK ? g.typeI(ix, iz) : -1;
-              const wall = Grid.blocks(t) ? t : -1;
+              const wall = Grid.blocks(t) && !(skip && t === T.OBST && skip.has(iz * g.w + ix)) ? t : -1;
               if (wall !== runT) {
                 if (runT >= 0) {
                   const k = run + ',' + ix + ',' + runT;
@@ -187,6 +190,7 @@ export class BodyWorld {
           for (const [k, rect] of open) if (!row.has(k)) emit(k, rect, iz);
           open = row;
         }
+        if (skip && this.itemStatics) this.itemStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
         this.blocks.set(key, { ids, t: this.clock });
       }
     }
@@ -224,6 +228,7 @@ export class BodyWorld {
     const near = [];
     for (const u of this.users) near.push(u.x, u.z);
     for (const p of this.watch || []) near.push(p.x, p.z);
+    if (this.loose) for (const p of this.loose) near.push(p.x, p.z);
     // (and the trams' modules: systems/tram.js, after the cars)
     const tm = g.tram && g.tram.mods.length ? g.tram.mods : null, nv = g.vehicles.length, nAll = nv + (tm ? tm.length : 0);
     for (let k = 0; k < nAll; k++) {
@@ -294,6 +299,7 @@ export class BodyWorld {
       for (const u of [...this.users]) { u.rag = null; u.asleep = u.posed = true; }
       if (this.dyn) for (const v of [...this.dyn.cars.keys(), ...this.dyn.props.keys()]) { v.dyn = null; v.q = null; v.y = 0; v.chassis.position.set(0, 0, 0); v.sync(); }
       this.users.clear();
+      if (this.loose) this.loose.clear();
       console.error('Physique désactivée :', e && e.message ? e.message : e);
     }
   }
@@ -306,7 +312,7 @@ export class BodyWorld {
     this.clock += dt;
     const dyn = this.dyn, pv = this.game.player.vehicle;
     if ((this.manageT -= dt) <= 0 || (pv && !pv.isBoat && (pv.def.bike ? pv.dyn : !pv.dyn))) { this.manageT = 0.25; dyn.manage(); }
-    if (!this.users.size && !dyn.cars.size && !dyn.props.size) {
+    if (!this.users.size && !dyn.cars.size && !dyn.props.size && !(this.loose && this.loose.size)) {
       if (this.cars.size) for (const v of [...this.cars.keys()]) this.dropCar(v);
       // Nobody falling: the walls built round the last ones go too (they
       // would pile up over the city otherwise).
@@ -315,6 +321,7 @@ export class BodyWorld {
       return;
     }
     for (const u of this.users) this.ensureStatics(u.x, u.z);
+    if (this.loose) for (const u of this.loose) this.ensureStatics(u.x, u.z, 3 + u.r);
     for (const v of dyn.cars.keys()) this.ensureStatics(v.x, v.z, 4 + Math.min(25, v.speed * 0.4));
     if ((this.evictT = (this.evictT || 0) - dt) <= 0) { this.evictT = 1; this.evictStatics(); }
     this.acc = Math.min(this.acc + dt, STEP * 4);

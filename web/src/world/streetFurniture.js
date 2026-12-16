@@ -100,8 +100,10 @@ function signTex() {
   });
 }
 
-// Items a car knocks over, with the height of their middle.
-const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4 };
+// Items a car can knock over or snap off (systems/debris.js says how hard
+// a blow it takes), with the height of their middle.
+const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4,
+  bollard: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5 };
 
 export function buildStreetFurniture(world) {
   const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
@@ -948,7 +950,8 @@ export function buildStreetFurniture(world) {
     crossings,
     shelters: L.shelter.concat(L.stop),
     // What a traffic light shows now (drivers obey it): 0 red, 1 amber, 2 green.
-    signalState(i) { return signalAt(L.signal[i], sigTime); },
+    // (one knocked down shows nothing: green, as far as drivers care)
+    signalState(i) { return L.signal[i].down ? 2 : signalAt(L.signal[i], sigTime); },
     // Seconds before that light changes.
     signalLeft(i) {
       const s = L.signal[i], u = ((((sigTime % SIG_CYC) + SIG_CYC) % SIG_CYC) + s.phase * 26 + (s.off || 0)) % SIG_CYC;
@@ -957,11 +960,23 @@ export function buildStreetFurniture(world) {
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
     // What a car can send flying (systems/debris.js): light items, with the
     // height of their middle (cy) and their instances.
-    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, ry: it.ry || 0, kind, cy, parts: partsOf.get(it), down: false }))),
+    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, ry: it.ry || 0, kind, cy, parts: partsOf.get(it), down: false, src: it }))),
+    // The cells only knockable items made solid: the physics engine leaves
+    // them out of its walls and gives each item its own shape instead
+    // (systems/debris.js), so that a car brushing the cell does not hit a
+    // metre-wide block round a post.
+    looseCells() {
+      const knock = new Set();
+      for (const kind of Object.keys(KNOCK)) for (const it of L[kind] || []) knock.add(key(g.ix(it.x), g.iz(it.z)));
+      for (const [kind, list] of Object.entries(L)) if (!(kind in KNOCK)) for (const it of list) knock.delete(key(g.ix(it.x), g.iz(it.z)));
+      for (const k of knock) if (!solids.has(k)) knock.delete(k);
+      return knock;
+    },
     // Hide an item that was knocked over (its spot no longer blocks), or put it back.
     setDown(item, down) {
       if (item.down === down) return;
       item.down = down;
+      if (item.src) item.src.down = down;
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);
       for (const e of item.parts) {
         if (down) { e.m0 = new THREE.Matrix4(); e.im.getMatrixAt(e.i, e.m0); e.im.setMatrixAt(e.i, zero); }
