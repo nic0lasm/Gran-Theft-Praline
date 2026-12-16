@@ -23,7 +23,7 @@ import { WATER_Y, riverAt } from '../world/riverScene.js';
 import { clamp, lerp, dist, dampAngle, formatMoney, rand } from '../util.js';
 import { PAD } from './heli.js';
 
-export const ROOF = 20; // the game's buildings, as the helicopter knows them
+export const ROOF = 20; // a building's roof where its real height is not known (world.roofTops)
 const G = 9.81;
 const SPAN = 7.4, CHORD = 2.6, CELLS = 9, SEG_Z = 8, ARC_R = 7.2, LINE_H = 5.0;
 const OPEN_T = 1.3; // pulled to flying
@@ -214,10 +214,11 @@ export class Parachute {
     this.pack = null;
   }
 
-  // The level he would come down on at (x, z): a roof, the river, the street.
+  // The level he would come down on at (x, z): a roof (at its real height),
+  // the river, the street.
   surface(x, z) {
-    const t = this.game.grid.type(x, z);
-    if (t === T.BUILD) return ROOF;
+    const w = this.game.world, t = w.grid.type(x, z);
+    if (t === T.BUILD) return w.roofTops ? w.roofTops.top(x, z) : ROOF;
     if (t === T.WATER && riverAt(x, z, 0.2)) return WATER_Y;
     return 0;
   }
@@ -422,7 +423,7 @@ export class Parachute {
     if (this.wasSky) { g.hud.progress(null); this.wasSky = false; }
     if (g.audio.wind) g.audio.wind(0, 0);
     this.showTarget(false);
-    const roof = fl >= ROOF - 0.01;
+    const roof = fl > 0.5;
     // In the river: a swim; the canopy sinks.
     if (fl < 0) {
       pl.y = WATER_Y - 0.3;
@@ -495,7 +496,7 @@ export class Parachute {
     const r = this.rig;
     r.updateMatrixWorld();
     this.drop = { t: 0, y0: r.position.y, y1: y + 0.2, folded, sx: r.scale.x, sy0: r.scale.y, sz0: r.scale.z, rx0: r.rotation.x, water: y < 0 };
-    if (folded) { const s = this.surface(x, z); this.drop.y1 = (s >= ROOF - 0.01 ? s : Math.max(s, s < 0 ? s : 0)) + 0.2; }
+    if (folded) { const s = this.surface(x, z); this.drop.y1 = (s > 0.5 ? s : Math.max(s, s < 0 ? s : 0)) + 0.2; }
   }
 
   score(pl, hard) {

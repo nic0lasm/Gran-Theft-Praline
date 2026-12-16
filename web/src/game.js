@@ -36,6 +36,7 @@ import { Plunge } from './systems/plunge.js';
 import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
+import { HeliCrash } from './systems/heliCrash.js';
 import { Parachute } from './systems/parachute.js';
 import { Fishing } from './systems/fishing.js';
 import { Wardrobe } from './systems/wardrobe.js';
@@ -279,6 +280,7 @@ export class Game {
     this.downed = new Downed(this);
     this.taser = new Taser(this);
     this.helis = new Helis(this);
+    this.heliCrash = new HeliCrash(this); // whichever helicopter goes down: the spin, the fall, the wreck
     this.para = new Parachute(this); // out of the helicopter in flight: free fall, canopy, landing
     this.fishing = new Fishing(this); // a rod over the parapet of the quais
     this.wardrobe = new Wardrobe(this); // his clothes: the city's clothes shops, the wardrobe at home
@@ -408,6 +410,7 @@ export class Game {
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     if (this.para) this.para.reset();
+    if (this.heliCrash) this.heliCrash.reset();
     if (this.fishing) this.fishing.reset();
     if (this.wardrobe) this.wardrobe.reset();
     if (this.bounty) { this.bounty.reset(); this.bounty.told = false; this.bounty.grudge = 0; }
@@ -1172,6 +1175,7 @@ export class Game {
     this.viral.update(dt);
     this.taser.update(dt);
     if (!this.interior) this.helis.update(dt);
+    if (!this.interior) this.heliCrash.update(dt);
     this.myCar.update(dt);
     if (!this.interior) this.restVehicles();
     void MISSIONS;

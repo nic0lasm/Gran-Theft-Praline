@@ -575,7 +575,6 @@ export class PoliceSystem {
     }
     if (!this.heli) return;
     const h = this.heli;
-    if (h.down) { this.heliFall(h, dt); return; }
     // Hit hard: black smoke from the engines.
     if (h.health < 320) {
       h.smokeT = (h.smokeT || 0) - dt;
@@ -661,44 +660,16 @@ export class PoliceSystem {
     h.health -= dmg;
     if (from === 'player') g.combat.hitMarker(h.health <= 0, false);
     if (h.health > 0) return;
-    // Tail rotor gone: it spins round and falls.
-    h.down = { t: 0, vy: 0, spin: 0.6 * h.orbit };
+    // Tail rotor shot away: it spins round under its own turbine and falls
+    // (heliCrash.js takes it from here).
     g.audio.noiseBurst(0.8, 500, 0.5);
-    g.effects.explosion(_hl.set(h.x, h.y, h.z).clone());
+    g.effects.explosion(_hl.set(h.x, h.y - 0.5, h.z - 0).clone());
+    h.spot.intensity = 0; h.beam.visible = false; g.scene.remove(h.beam);
+    h.down = true; h.gone = true;
+    g.heliCrash.down({ x: h.x, y: h.y, z: h.z, vx: h.vx, vy: 0, vz: h.vz, yaw: h.yaw, pitch: h.pitch || 0, roll: h.roll || 0, root: h.grp, body: h.body, rotor: h.rotor, disc: h.disc, from: from === 'player' ? 'player' : 'npc', tail: true, power: 1, powerT: 3.5, dir: h.orbit, name: 'police' });
+    this.heli = null;
+    this.heliCd = 45;
     if (from === 'player') { g.stats.kills++; this.setWanted(5, g.player.x, g.player.z); }
-  }
-
-  heliFall(h, dt) {
-    const g = this.game, D = h.down;
-    D.t += dt;
-    D.vy -= 5 * dt;
-    D.spin = Math.min(7, D.spin * (1 + dt * 1.6) + Math.sign(D.spin) * dt * 0.8);
-    h.vx *= 1 - dt * 0.3; h.vz *= 1 - dt * 0.3;
-    h.x += h.vx * dt; h.z += h.vz * dt; h.y += D.vy * dt;
-    h.yaw += D.spin * dt;
-    h.pitch = lerp(h.pitch, 0.25 + Math.sin(D.t * 3) * 0.12, dt * 2);
-    h.roll = lerp(h.roll, Math.sin(D.t * 2.3) * 0.35, dt * 2);
-    h.grp.position.set(h.x, h.y, h.z);
-    h.grp.rotation.set(0, h.yaw, 0);
-    h.body.rotation.set(h.pitch, 0, h.roll, 'YXZ');
-    h.rotor.rotation.y += dt * Math.max(8, 42 - D.t * 8);
-    h.spot.intensity = 0; h.beam.visible = false;
-    h.smokeT = (h.smokeT || 0) - dt;
-    if (h.smokeT <= 0) { h.smokeT = 0.05; h.root.updateMatrixWorld(); g.effects.smoke(h.body.localToWorld(_hl.set(0, 1.2, -1)), 0.1, 1.6); g.effects.fire && g.effects.fire(_hl.clone()); }
-    const pl = g.player;
-    g.audio.heli && g.audio.heli(clamp(1 - (Math.hypot(dist(h.x, h.z, pl.x, pl.z), h.y) - 30) / 280, 0, 1) * 0.8, 1);
-    // Down on a roof or in the street.
-    const roof = g.grid.type(h.x, h.z) === T.BUILD ? 14 : 0;
-    if (h.y <= roof + 1.2 || D.t > 14) {
-      const p = new THREE.Vector3(h.x, Math.max(roof, 0) + 0.8, h.z);
-      g.effects.explosion(p);
-      if (g.combat) g.combat.blast(p, { radius: 9, dmg: 260, from: 'player' });
-      g.scene.remove(h.grp, h.beam); h.spot.intensity = 0;
-      g.audio.heli && g.audio.heli(0, 0);
-      h.gone = true;
-      this.heli = null;
-      this.heliCd = 45;
-    }
   }
 
   // Can this cop (or car) see the player? Full range by day or when the
