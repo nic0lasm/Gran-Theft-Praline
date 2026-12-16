@@ -197,6 +197,8 @@ export class Game {
     // bollard): a post at x0; else a wall, leaning (skew) towards the side
     // that took it.
     DENTS.face = (v, sgn) => {
+      // (a post just snapped off by this car: the grid no longer has it)
+      if (v.faceHint && v.faceHint.t === this.time) return v.faceHint.f;
       const gr = this.grid, c = Math.cos(v.heading), s = Math.sin(v.heading);
       let n = 0, sx = 0;
       for (let i = 0; i < 9; i++) {
@@ -1083,6 +1085,7 @@ export class Game {
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     if (!this.interior) this.plunge.probe();
+    if (!this.interior) this.debris.pre(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); }

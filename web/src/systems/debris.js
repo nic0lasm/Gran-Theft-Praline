@@ -1,25 +1,75 @@
-// Street furniture sent flying by cars: bins, parking meters, road signs,
-// bikes, café chairs and tables, parasols, flower buckets, fire hydrants
-// (which then spout). The item's instances are hidden and a loose copy of
-// it tumbles, bounces and settles on the road; once the player is far
-// away and it is out of sight, the item stands again at its place.
+// Street furniture hit by cars: bins, parking meters, road signs, bikes,
+// café chairs and tables, parasols, flower buckets, fire hydrants (which
+// then spout), bollards, bus stop and taxi poles, advertising panels,
+// telecom cabinets, traffic lights... Each kind has a weight and an anchor:
+// a blow from a car snaps it off only if the car brings enough momentum
+// (a bus snaps a post a car merely dents, a motorbike breaks nothing bolted
+// down), otherwise the item stands and the car stops against it. Snapped,
+// the item becomes a loose rigid body in the physics engine (Jolt, see
+// physics.js): the car shoves it as their masses say, it tumbles, rolls,
+// lies on the road, where cars, falling people, bullets, blasts and the
+// player's feet move it again. Once the player is far away and it is out
+// of sight, the item stands again at its place. (Until the engine has
+// loaded, the old flight of a loose copy stands in.)
 
 import * as THREE from 'three';
 import { rand, clamp, dist } from '../util.js';
 import { T } from '../world/grid.js';
+import { J, L_MOVING } from './physics.js';
+import { massOf } from '../entities/vehicle.js';
 
 const CELL = 8;
-const MAX_LOOSE = 40;
-const _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _up = new THREE.Vector3();
+const MAX_LOOSE = 40; // pieces flying the old way (no engine)
+const MAX_BODIES = 36; // pieces in the engine at once
+const REF = 1400; // the car the anchors are rated against (kg)
+const STEP = 1 / 60;
+// m: weight (kg); snap: the speed (m/s) at which a 1400 kg car snaps it off
+// (0: it stands free); e: how much it bounces off; snd: what it sounds like.
+const KIND = {
+  bin: { m: 12, snap: 2.2, e: 0.3, snd: 'plastic' },
+  meter: { m: 110, snap: 6, e: 0.2, snd: 'metal' },
+  sign: { m: 18, snap: 3, e: 0.25, snd: 'metal' },
+  bike: { m: 15, snap: 1.5, e: 0.2, snd: 'metal' },
+  velov: { m: 22, snap: 2.5, e: 0.2, snd: 'metal' },
+  hydrant: { m: 140, snap: 5.5, e: 0.15, snd: 'metal' },
+  table: { m: 14, snap: 0, e: 0.25, snd: 'metal' },
+  chair: { m: 5, snap: 0, e: 0.3, snd: 'metal' },
+  parasol: { m: 22, snap: 0, e: 0.2, snd: 'plastic' },
+  bucket: { m: 9, snap: 0, e: 0.2, snd: 'plastic' },
+  bloom: { m: 12, snap: 0, e: 0.2, snd: 'plastic' },
+  fruit: { m: 12, snap: 0, e: 0.2, snd: 'plastic' },
+  stall: { m: 45, snap: 0, e: 0.2, snd: 'plastic' },
+  // (cast iron, set in the pavement: a car at 25-30 km/h)
+  bollard: { m: 48, snap: 7.5, e: 0.2, snd: 'metal' },
+  stop: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
+  taxi: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
+  mupi: { m: 320, snap: 9, e: 0.12, snd: 'glass' },
+  cabinet: { m: 130, snap: 8, e: 0.12, snd: 'metal' },
+  totem: { m: 160, snap: 8, e: 0.12, snd: 'metal' },
+  hoop: { m: 9, snap: 6, e: 0.2, snd: 'metal' },
+  dock: { m: 55, snap: 8, e: 0.15, snd: 'metal' },
+  books: { m: 140, snap: 7.5, e: 0.12, snd: 'metal' },
+  signal: { m: 110, snap: 8.5, e: 0.15, snd: 'metal' },
+};
+const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
+const kindOf = (k) => KIND[k] || DEF;
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _up = new THREE.Vector3();
+const _s1 = new THREE.Vector3(1, 1, 1);
+
+// The weight of a vehicle in kg (the engine's for simulated cars).
+const kgOf = (v) => (v.dyn && !v.dyn.prop ? v.dyn.mass : v.def && v.def.tram ? 30000 : massOf(v) * REF);
 
 export class StreetDebris {
   constructor(game) {
     this.game = game;
     this.hash = new Map();
-    this.loose = [];
-    this.down = [];
+    this.loose = []; // pieces flying the old way
+    this.down = []; // everything knocked down, to stand again later
     this.spouts = [];
     this.built = null;
+    this.held = []; // pieces with a body in the engine
+    this.awake = new Set(); // those moving (the engine steps for them)
+    this.pending = []; // snapped before the engine could take them
   }
 
   build(furniture) {
@@ -30,35 +80,289 @@ export class StreetDebris {
       const l = this.hash.get(k);
       if (l) l.push(it); else this.hash.set(k, [it]);
     }
+    this.cells = furniture.looseCells ? furniture.looseCells() : null;
+  }
+
+  // The engine, when it is there and this is the street (not a room).
+  engine() {
+    const b = this.game.bodies;
+    if (!b || !b.ready || b.broken || this.game.interior) return null;
+    if (b.loose !== this.awake) {
+      // (first time: the engine learns which cells are ours, and asks us
+      // for the items' own shapes as it builds the walls round someone)
+      b.loose = this.awake;
+      b.looseCells = this.cells;
+      b.itemStatics = (x0, z0, size, ids) => this.itemStatics(x0, z0, size, ids);
+      b.resetStatics(b.grid || this.game.grid);
+    }
+    return b;
+  }
+
+  // An item's box, in its own frame (turned by ry about its foot): half
+  // sizes and middle, from the instances it is drawn with.
+  boxOf(it) {
+    if (it.box) return it.box;
+    const c = Math.cos(it.ry), s = Math.sin(it.ry);
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const e of it.parts) {
+      if (it.kind === 'signal' && e.im.material.isMeshBasicMaterial) continue; // (its lenses)
+      const geo = e.im.geometry;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox;
+      if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
+      for (let k = 0; k < 8; k++) {
+        _v.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(_m);
+        const dx = _v.x - it.x, dz = _v.z - it.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+        if (lx < x0) x0 = lx; if (lx > x1) x1 = lx;
+        if (_v.y < y0) y0 = _v.y; if (_v.y > y1) y1 = _v.y;
+        if (lz < z0) z0 = lz; if (lz > z1) z1 = lz;
+      }
+    }
+    if (!(x1 > x0)) { x0 = z0 = -0.2; x1 = z1 = 0.2; y0 = 0; y1 = it.cy * 2; }
+    const hx = Math.max(0.04, (x1 - x0) / 2), hy = Math.max(0.04, (y1 - y0) / 2), hz = Math.max(0.04, (z1 - z0) / 2);
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    // (the middle in the world)
+    it.box = { hx, hy, hz, cy: Math.max(hy, (y0 + y1) / 2), wx: it.x + cx * c + cz * s, wz: it.z - cx * s + cz * c, r: Math.hypot(hx, hz) };
+    return it.box;
+  }
+
+  // The standing items of a block of the engine's walls, each as a box of
+  // its own size (physics.js ensureStatics).
+  itemStatics(x0, z0, size, ids) {
+    const Jl = J(), w = this.game.bodies;
+    for (let cz = Math.floor(z0 / CELL); cz <= Math.floor((z0 + size) / CELL); cz++) for (let cx = Math.floor(x0 / CELL); cx <= Math.floor((x0 + size) / CELL); cx++) {
+      const l = this.hash.get(cx + ',' + cz);
+      if (!l) continue;
+      for (const it of l) {
+        if (it.down || it.x < x0 || it.x >= x0 + size || it.z < z0 || it.z >= z0 + size) continue;
+        const k = this.game.grid;
+        if (!this.cells || !this.cells.has(k.iz(it.z) * k.w + k.ix(it.x))) continue;
+        const b = this.boxOf(it);
+        const he = new Jl.Vec3(b.hx, b.hy, b.hz), at = new Jl.RVec3(b.wx, b.cy, b.wz);
+        const rot = new Jl.Quat(0, Math.sin(it.ry / 2), 0, Math.cos(it.ry / 2));
+        const shape = new Jl.BoxShape(he, Math.min(0.02, Math.min(b.hx, b.hy, b.hz) * 0.5));
+        const st = new Jl.BodyCreationSettings(shape, at, rot, Jl.EMotionType_Static, 0);
+        st.mFriction = 0.6; st.mRestitution = 0.1;
+        const body = w.bi.CreateBody(st);
+        Jl.destroy(st); Jl.destroy(he); Jl.destroy(at); Jl.destroy(rot);
+        if (!body || !Jl.getPointer(body)) continue;
+        const id = body.GetID();
+        w.bi.AddBody(id, Jl.EActivation_DontActivate);
+        ids.push(new Jl.BodyID(id.GetIndexAndSequenceNumber()));
+      }
+    }
+  }
+
+  // Before the engine's step: the simulated cars about to strike a standing
+  // item. Enough momentum, and it is snapped off now, so that the engine
+  // meets a loose body and shares the blow by the masses; not enough, and
+  // the item's own box stops the car.
+  pre() {
+    const g = this.game, f = g.world && g.world.furniture;
+    if (!f || !f.knockables) return;
+    if (this.built !== f) this.build(f);
+    const b = this.engine();
+    if (!b || !b.dyn) return;
+    for (const v of b.dyn.cars.keys()) {
+      const sp = Math.hypot(v.vx, v.vz);
+      if (sp < 1 || v.dead && sp < 3) continue;
+      this.sweep(v, sp, 4 * STEP, true);
+    }
+  }
+
+  // Items in the way of v within `ahead` seconds.
+  sweep(v, sp, ahead, engine) {
+    const c = Math.cos(v.heading), s = Math.sin(v.heading);
+    const r = Math.max(v.halfL, v.halfW) + sp * ahead + 1.2;
+    const c0x = Math.floor((v.x - r) / CELL), c1x = Math.floor((v.x + r) / CELL);
+    const c0z = Math.floor((v.z - r) / CELL), c1z = Math.floor((v.z + r) / CELL);
+    for (let cz = c0z; cz <= c1z; cz++) for (let cx = c0x; cx <= c1x; cx++) {
+      const l = this.hash.get(cx + ',' + cz);
+      if (!l) continue;
+      for (const it of l) {
+        if (it.down) continue;
+        const bx = this.boxOf(it);
+        // Its middle, in the car's frame now and over the next steps.
+        let hit = false;
+        for (let k = 0; k <= 4 && !hit; k++) {
+          const t = (ahead * k) / 4, px = v.x + v.vx * t, pz = v.z + v.vz * t;
+          const dx = bx.wx - px, dz = bx.wz - pz;
+          const lx = dx * c - dz * s, lz = dx * s + dz * c;
+          if (Math.abs(lx) < v.halfW + bx.r * 0.75 + 0.05 && Math.abs(lz) < v.halfL + bx.r * 0.75 + 0.05) hit = true;
+        }
+        if (!hit) continue;
+        // How fast it closes on the item.
+        const dx = bx.wx - v.x, dz = bx.wz - v.z, dl = Math.hypot(dx, dz) || 1;
+        const vn = (v.vx * dx + v.vz * dz) / dl;
+        if (vn < 0.6) continue;
+        const K = kindOf(it.kind), M = kgOf(v);
+        // (a two-wheeler breaks only what stands free or hangs by a little)
+        if (v.def && v.def.bike && K.snap > 3) continue;
+        if (vn * M / (M + K.m) < K.snap * REF / (REF + K.m)) continue;
+        this.snap(it, v, vn, dx / dl, dz / dl, M, engine);
+      }
+    }
+  }
+
+  // Snapped off by v (closing at vn along nx, nz; M its weight).
+  snap(it, v, vn, nx, nz, M, engine) {
+    const g = this.game, f = g.world.furniture, K = kindOf(it.kind), bx = this.boxOf(it);
+    const b = this.engine();
+    const near = dist(v.x, v.z, g.player.x, g.player.z) < 70;
+    // What the anchor took out of the car, and (cars the engine does not
+    // drive) the item's own weight.
+    const anchor = K.snap ? 0.5 * (1 + K.e) * K.snap * K.m * REF / (REF + K.m) : 0;
+    const share = (1 + K.e) * vn * K.m / (M + K.m);
+    const dvA = anchor / M;
+    let pv = null;
+    if (b && near) {
+      if (engine && v.dyn) {
+        if (dvA > 0.02) b.dyn.push(v, -nx * anchor, 0, -nz * anchor, bx.wx, 0.5, bx.wz);
+        // (the engine shares the blow between the car and the item)
+        pv = new THREE.Vector3(0, 0, 0);
+      } else {
+        // A car the game moves: thrown off it as the masses say.
+        const vi = (1 + K.e) * vn * M / (M + K.m);
+        pv = new THREE.Vector3(v.vx + nx * (vi - vn), 0, v.vz + nz * (vi - vn));
+        pv.y = clamp(vi * 0.12, 0.3, 3) * rand.range(0.7, 1.2);
+      }
+    }
+    if (!pv || !engine || !v.dyn) {
+      const dv = Math.min(vn * 0.9, share + dvA);
+      v.vx -= nx * dv; v.vz -= nz * dv;
+    }
+    // The bodywork: a dent where it struck, narrow for a post.
+    const kD = Math.min(15, 3 + vn * (0.15 + 0.35 * Math.min(1, K.m / 150)));
+    if (v.dent && !(v.def && v.def.bike)) {
+      const c = Math.cos(v.heading), s = Math.sin(v.heading), dx = bx.wx - v.x, dz = bx.wz - v.z;
+      const lz = dx * s + dz * c, lx = dx * c - dz * s;
+      const post = bx.r < 0.45 && Math.abs(lz) > v.halfL * 0.6;
+      v.faceHint = { t: g.time, f: post ? { post: true, x0: clamp(lx, -v.halfW, v.halfW) } : null };
+      v.dent(bx.wx, bx.wz, kD, true);
+    }
+    if (v.damage) v.damage(Math.max(0, kD - 3) * 12);
+    if (v === g.player.vehicle) g.cam.shake = Math.max(g.cam.shake || 0, clamp(0.03 + K.m / 900, 0.03, 0.35));
+    if (v.driver === 'player') v.lastHitBy = 'player';
+    if (!pv) { this.knockOld(it, v, ((bx.wx - v.x) * Math.cos(v.heading) - (bx.wz - v.z) * Math.sin(v.heading))); return; }
+    const piece = this.pieceOf(it);
+    f.setDown(it, true);
+    if (b.dropStaticsAt) b.dropStaticsAt(it.x, it.z);
+    // (a little spin from where it was struck, low on the item)
+    const spin = new THREE.Vector3(nz, 0, -nx).multiplyScalar(engine && v.dyn ? 0 : -vn * 0.6 / Math.max(0.3, bx.hy));
+    this.addBody(piece, it, bx, pv, spin, true);
+    this.feel(it, bx, near, nx, nz, vn);
+  }
+
+  // Sound and sparks of a snap; a hydrant spouts.
+  feel(it, bx, near, nx, nz, vn) {
+    const g = this.game, K = kindOf(it.kind);
+    if (near) {
+      const q = clamp(vn / 12, 0.3, 1);
+      g.audio.noiseBurst(0.18, K.snd === 'plastic' ? 900 : K.snd === 'glass' ? 1800 : 380, 0.35 * q);
+      if (K.snd === 'metal') {
+        if (g.effects.metalSparks && vn > 5) g.effects.metalSparks(_v.set(bx.wx, 0.4, bx.wz), _up.set(-nx, 0.3, -nz), Math.round(4 + vn * 0.5));
+        else g.effects.sparks(new THREE.Vector3(bx.wx, 0.5, bx.wz), 0xffd27a, 5);
+        if (K.m > 30) g.audio.tone(160 + rand() * 80, 0.35, 0.05 * q, 'triangle', 0, -50);
+      }
+      if (K.snd === 'glass' && g.audio.glass) g.audio.glass(bx.wx, bx.wz);
+    }
+    if (it.kind === 'hydrant') {
+      this.spouts.push({ x: it.x, z: it.z, t: 18, acc: 0 });
+      g.peds.spectate(it.x, it.z, 30, 2, 5);
+    } else if (K.m > 60 && near) g.peds.spectate(it.x, it.z, 25, 1, 4);
+  }
+
+  // A loose copy of the item, about the middle of its box.
+  pieceOf(it) {
+    const bx = this.boxOf(it);
+    const piece = new THREE.Group();
+    piece.position.set(bx.wx, bx.cy, bx.wz);
+    piece.quaternion.setFromAxisAngle(_up.set(0, 1, 0), it.ry);
+    piece.updateMatrix();
+    _m2.copy(piece.matrix).invert();
+    for (const e of it.parts) {
+      if (it.kind === 'signal' && e.im.material.isMeshBasicMaterial) continue;
+      if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
+      let mat = e.im.material;
+      if (e.im.instanceColor) { e.im.getColorAt(e.i, _c); mat = mat.clone(); mat.color.multiply(_c); mat.userData.own = true; }
+      const m = new THREE.Mesh(e.im.geometry, mat);
+      m.applyMatrix4(_m.premultiply(_m2));
+      m.castShadow = !mat.transparent;
+      piece.add(m);
+    }
+    this.game.scene.add(piece);
+    return piece;
+  }
+
+  // The piece as a body in the engine (vel, spin: its start).
+  addBody(piece, it, bx, vel, spin, fresh) {
+    const g = this.game, b = this.engine(), Jl = J(), K = kindOf(it.kind);
+    const isNew = fresh === true;
+    const d = isNew ? { it, piece, vel: vel.clone(), ang: spin.clone(), rest: false, t: 0 } : fresh;
+    if (isNew) this.down.push(d);
+    if (!b) { this.loose.push(d); return d; }
+    // Room in the engine: the oldest piece lying still lets go of its body.
+    if (this.held.length >= MAX_BODIES) {
+      const o = this.held.find((h) => !this.awake.has(h.rec)) || this.held[0];
+      this.release(o);
+    }
+    const he = new Jl.Vec3(bx.hx, bx.hy, bx.hz);
+    const p = piece.position, q = piece.quaternion;
+    const at = new Jl.RVec3(p.x, p.y, p.z), rot = new Jl.Quat(q.x, q.y, q.z, q.w);
+    const shape = new Jl.BoxShape(he, Math.min(0.02, Math.min(bx.hx, bx.hy, bx.hz) * 0.5));
+    const st = new Jl.BodyCreationSettings(shape, at, rot, Jl.EMotionType_Dynamic, L_MOVING);
+    st.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
+    st.mMassPropertiesOverride.mMass = K.m;
+    st.mFriction = 0.55; st.mRestitution = K.e;
+    st.mLinearDamping = 0.05; st.mAngularDamping = 0.25;
+    st.mMotionQuality = Jl.EMotionQuality_LinearCast;
+    const body = b.bi.CreateBody(st);
+    Jl.destroy(st); Jl.destroy(he); Jl.destroy(at); Jl.destroy(rot);
+    if (!body || !Jl.getPointer(body)) { this.loose.push(d); return d; }
+    const id = new Jl.BodyID(body.GetID().GetIndexAndSequenceNumber());
+    const moving = vel.lengthSq() > 1e-4 || spin.lengthSq() > 1e-4 || isNew;
+    b.bi.AddBody(id, moving ? Jl.EActivation_Activate : Jl.EActivation_DontActivate);
+    if (moving) {
+      b.tmpV.Set(vel.x, vel.y, vel.z); b.bi.SetLinearVelocity(id, b.tmpV);
+      b.tmpV.Set(spin.x, spin.y, spin.z); b.bi.SetAngularVelocity(id, b.tmpV);
+    }
+    const rec = { d, body, id, x: p.x, z: p.z, r: Math.max(bx.hx, bx.hy, bx.hz), m: K.m, vy: vel.y, kick: 0, snd: K.snd };
+    d.rec = rec; d.rest = false;
+    this.held.push(rec);
+    if (moving) this.awake.add(rec);
+    return d;
+  }
+
+  // The body goes, the piece stays where it lies (frozen).
+  release(rec) {
+    const b = this.game.bodies, Jl = J();
+    if (b && b.bi && !b.broken) { b.bi.RemoveBody(rec.id); b.bi.DestroyBody(rec.id); }
+    if (Jl) Jl.destroy(rec.id);
+    this.awake.delete(rec);
+    const i = this.held.indexOf(rec);
+    if (i >= 0) this.held.splice(i, 1);
+    rec.d.rec = null; rec.d.rest = true;
   }
 
   update(dt) {
     const g = this.game, f = g.world && g.world.furniture;
     if (!f || !f.knockables) return;
     if (this.built !== f) this.build(f);
-    // Cars running into items.
+    const b = this.engine();
+    // The engine went (failed): pieces lie where they are.
+    if (g.bodies && g.bodies.broken && this.held.length) for (const r of [...this.held]) { this.awake.delete(r); this.held.splice(this.held.indexOf(r), 1); r.d.rec = null; r.d.rest = true; }
+    // Vehicles the engine does not drive running into items (the game's
+    // cars far off, two-wheelers, trams), and every car until it has loaded.
     for (const v of g.peds.fast || []) {
-      if (v.isBoat || v.dead && v.speed < 3.5) continue;
+      if (v.isBoat || (v.dead && v.speed < 3.5) || (b && v.dyn && b.dyn && b.dyn.cars.has(v))) continue;
       const sp = v.speed;
       if (sp < 3.5) continue;
-      const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      const lead = sp * dt * 3 + 0.4, hl = v.halfL + 0.25, hw = v.halfW + 0.25;
-      const r = hl + lead;
-      const c0x = Math.floor((v.x - r) / CELL), c1x = Math.floor((v.x + r) / CELL);
-      const c0z = Math.floor((v.z - r) / CELL), c1z = Math.floor((v.z + r) / CELL);
-      for (let cz = c0z; cz <= c1z; cz++) for (let cx = c0x; cx <= c1x; cx++) {
-        const l = this.hash.get(cx + ',' + cz);
-        if (!l) continue;
-        for (const it of l) {
-          if (it.down) continue;
-          const dx = it.x - v.x, dz = it.z - v.z;
-          const along = dx * fx + dz * fz, lat = dx * fz - dz * fx;
-          if (along < -hl || along > hl + lead || Math.abs(lat) > hw) continue;
-          this.knock(it, v, lat);
-        }
-      }
+      this.sweep(v, sp, dt * 3, false);
     }
+    // Pieces in the engine: where they are, which still move.
+    if (b) this.track(dt, b);
     this.step(dt);
+    this.kicks(dt);
     // Spouting hydrants.
     for (let i = this.spouts.length - 1; i >= 0; i--) {
       const s = this.spouts[i];
@@ -68,18 +372,158 @@ export class StreetDebris {
       s.acc += dt * 40;
       for (; s.acc >= 1; s.acc--) this.spray(s.x, s.z, Math.min(1, s.t / 3));
     }
-    // Put back what lies far from the player and out of sight.
     if (this.down.length && (this.checkT = (this.checkT || 0) - dt) <= 0) {
       this.checkT = 1;
       for (let i = this.down.length - 1; i >= 0; i--) {
         const d = this.down[i];
-        if (dist(d.it.x, d.it.z, g.player.x, g.player.z) < 140 || (d.piece && d.piece.parent && dist(d.piece.position.x, d.piece.position.z, g.player.x, g.player.z) < 140)) continue;
+        const px = d.piece && d.piece.parent ? d.piece.position.x : d.it.x, pz = d.piece && d.piece.parent ? d.piece.position.z : d.it.z;
+        const dp = Math.min(dist(d.it.x, d.it.z, g.player.x, g.player.z), dist(px, pz, g.player.x, g.player.z));
+        // Lying still far off: its body goes; near again, it gets one back.
+        if (d.rec && !this.awake.has(d.rec) && dp > 75) this.release(d.rec);
+        else if (!d.rec && !d.old && b && d.piece && d.piece.parent && d.rest && dp < 50 && this.held.length < MAX_BODIES - 4) this.addBody(d.piece, d.it, this.boxOf(d.it), _v.set(0, 0, 0), _up.set(0, 0, 0), d);
+        // Put back what lies far from the player and out of sight.
+        if (dp < 140) continue;
+        if (d.rec) this.release(d.rec);
         this.drop(d);
         d.rest = true;
         f.setDown(d.it, false);
         if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(d.it.x, d.it.z);
         this.down.splice(i, 1);
       }
+    }
+  }
+
+  // Read the bodies back: pose, waking, the thud of a landing.
+  track(dt, b) {
+    const g = this.game, pl = g.player;
+    for (const r of this.held) {
+      const active = r.body.IsActive();
+      if (!active) { this.awake.delete(r); continue; }
+      this.awake.add(r);
+      const p = r.body.GetPosition(), q = r.body.GetRotation(), lv = r.body.GetLinearVelocity();
+      const piece = r.d.piece;
+      piece.position.set(p.GetX(), p.GetY(), p.GetZ());
+      piece.quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+      r.x = piece.position.x; r.z = piece.position.z;
+      const vy = lv.GetY();
+      // A landing: from falling to stopped.
+      if (r.vy < -2.5 && vy > r.vy + 2 && dist(r.x, r.z, pl.x, pl.z) < 45) {
+        const k = clamp(-r.vy / 9, 0.15, 1) * clamp(r.m / 60, 0.4, 1);
+        g.audio.noiseBurst(0.1 + k * 0.1, r.snd === 'plastic' ? 700 : r.snd === 'glass' ? 1500 : 320, 0.3 * k);
+        if (r.snd === 'metal' && r.m > 30) g.audio.tone(180 + rand() * 120, 0.25, 0.035 * k, 'triangle', 0, -60);
+      }
+      r.vy = vy;
+      // Fell through to nowhere (or out of the town): it goes.
+      if (piece.position.y < -20) { r.d.t = 99; this.release(r); }
+    }
+  }
+
+  // The player on foot moves what lies (and the light things that stand
+  // free) out of the way with his feet: a shove as he walks, a kick as he
+  // runs.
+  kicks(dt) {
+    const g = this.game, pl = g.player, b = this.engine();
+    if (!b || pl.vehicle || pl.dead || pl.rag) return;
+    const sp = Math.hypot(pl.vx || 0, pl.vz || 0);
+    if (sp < 0.8) return;
+    const nx = pl.vx / sp, nz = pl.vz / sp;
+    for (const r of this.held) {
+      if ((r.kick -= dt) > 0) continue;
+      const dx = r.x - pl.x, dz = r.z - pl.z, dd = Math.hypot(dx, dz);
+      if (dd > r.r + 0.45 || (dx * nx + dz * nz) < 0) continue;
+      const p = r.d.piece.position;
+      if (p.y > 1.4) continue;
+      const k = Math.min(r.m, 30) * sp * (sp > 4 ? 1.1 : 0.6);
+      b.tmpV.Set(nx * k, k * (sp > 4 ? 0.35 : 0.1), nz * k);
+      b.tmpR.Set(p.x - nx * 0.1, Math.max(0.1, p.y - 0.1), p.z - nz * 0.1);
+      b.bi.AddImpulse(r.id, b.tmpV, b.tmpR);
+      b.bi.ActivateBody(r.id);
+      this.awake.add(r);
+      r.kick = 0.35;
+      g.audio.noiseBurst(0.08, r.snd === 'plastic' ? 800 : 400, 0.15 * Math.min(1, sp / 5));
+    }
+    // A café chair or a flower bucket in his way is shoved over.
+    if (sp < 2.5) return;
+    const l = this.hash.get(Math.floor((pl.x + nx * 0.6) / CELL) + ',' + Math.floor((pl.z + nz * 0.6) / CELL));
+    if (!l) return;
+    for (const it of l) {
+      if (it.down || kindOf(it.kind).snap) continue;
+      const bx = this.boxOf(it), dx = bx.wx - pl.x, dz = bx.wz - pl.z;
+      if (Math.hypot(dx, dz) > bx.r + 0.5 || dx * nx + dz * nz < 0) continue;
+      const piece = this.pieceOf(it);
+      g.world.furniture.setDown(it, true);
+      b.dropStaticsAt(it.x, it.z);
+      const K = kindOf(it.kind), v = Math.min(sp * 1.2, 4 * Math.sqrt(10 / K.m) + sp * 0.3);
+      this.addBody(piece, it, bx, _v.set(nx * v, 0.6, nz * v), _up.set(nz, 0, -nx).multiplyScalar(-v * 1.2), true);
+      g.audio.noiseBurst(0.12, K.snd === 'plastic' ? 800 : 420, 0.22);
+    }
+  }
+
+  // A bullet through the pieces lying about (weapons.trace): the nearest
+  // one it meets.
+  rayHit(o, d, maxD) {
+    let best = null, bd = maxD;
+    for (const r of this.held) {
+      const p = r.d.piece.position;
+      const cx = p.x - o.x, cy = p.y - o.y, cz = p.z - o.z;
+      const tc = cx * d.x + cy * d.y + cz * d.z, rr = r.r * 0.8;
+      if (tc < 0 || tc > bd + rr) continue;
+      const m2 = cx * cx + cy * cy + cz * cz - tc * tc;
+      if (m2 > rr * rr) continue;
+      const t = tc - Math.sqrt(rr * rr - m2);
+      if (t >= 0 && t < bd) { bd = t; best = { dist: t, point: o.clone().addScaledVector(d, t), kind: 'debris', target: r }; }
+    }
+    return best;
+  }
+
+  // Shot: a push where the bullet struck, sparks off metal.
+  shot(hit, dir, dmg) {
+    const g = this.game, b = this.engine(), r = hit.target;
+    if (!b || !r || !this.held.includes(r)) return;
+    const k = clamp(dmg * 0.9, 12, 160);
+    b.tmpV.Set(dir.x * k, dir.y * k + k * 0.15, dir.z * k);
+    b.tmpR.Set(hit.point.x, hit.point.y, hit.point.z);
+    b.bi.AddImpulse(r.id, b.tmpV, b.tmpR);
+    b.bi.ActivateBody(r.id);
+    this.awake.add(r);
+    if (r.snd === 'metal') g.effects.sparks(hit.point, 0xffe0a0, 4);
+    g.audio.noiseBurst(0.05, r.snd === 'plastic' ? 1200 : 2400, 0.2, 0.8, 'highpass');
+  }
+
+  // A blast: what stands near it is torn off (unless bolted down hard),
+  // what lies is thrown.
+  blast(x, y, z, radius) {
+    const g = this.game, f = g.world && g.world.furniture, b = this.engine();
+    if (!f || !f.knockables || !b) return;
+    if (this.built !== f) this.build(f);
+    const R = radius;
+    for (let cz = Math.floor((z - R) / CELL); cz <= Math.floor((z + R) / CELL); cz++) for (let cx = Math.floor((x - R) / CELL); cx <= Math.floor((x + R) / CELL); cx++) {
+      const l = this.hash.get(cx + ',' + cz);
+      if (!l) continue;
+      for (const it of l) {
+        if (it.down) continue;
+        const bx = this.boxOf(it), dx = bx.wx - x, dz = bx.wz - z, d = Math.hypot(dx, dz);
+        if (d > R) continue;
+        const K = kindOf(it.kind), k = clamp(1 - (d - 0.5) / R, 0, 1);
+        // (the blast as a car would be: ~16 m/s at its heart)
+        if (16 * k < K.snap * 1.1) continue;
+        const piece = this.pieceOf(it);
+        f.setDown(it, true);
+        b.dropStaticsAt(it.x, it.z);
+        const nx = dx / (d || 1), nz = dz / (d || 1), s = 14 * k * Math.min(1, Math.sqrt(25 / K.m));
+        this.addBody(piece, it, bx, _v.set(nx * s, 3 + 5 * k * Math.min(1, Math.sqrt(40 / K.m)), nz * s), _up.set(rand.range(-1, 1), rand.range(-0.5, 0.5), rand.range(-1, 1)).multiplyScalar(6 * k), true);
+        if (it.kind === 'hydrant') this.spouts.push({ x: it.x, z: it.z, t: 18, acc: 0 });
+      }
+    }
+    for (const r of this.held) {
+      const p = r.d.piece.position, dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz, p.y - y);
+      if (d > R) continue;
+      const k = clamp(1 - d / R, 0, 1), m = r.m * Math.min(1, Math.sqrt(40 / r.m));
+      b.tmpV.Set((dx / (d || 1)) * 12 * k * m, (4 + 5 * k) * k * m, (dz / (d || 1)) * 12 * k * m);
+      b.tmpR.Set(p.x, p.y - 0.1, p.z);
+      b.bi.AddImpulse(r.id, b.tmpV, b.tmpR);
+      b.bi.ActivateBody(r.id);
+      this.awake.add(r);
     }
   }
 
@@ -105,13 +549,14 @@ export class StreetDebris {
     this.down.push({ it, piece: null, rest: true, t: 0 });
   }
 
-  knock(it, v, lat) {
+  // The old way (no engine yet): a loose copy thrown ahead of the car and
+  // aside, spinning, its own flight.
+  knockOld(it, v, lat) {
     const g = this.game, f = g.world.furniture;
-    // A loose copy of the item, pivoting about its middle.
     const piece = new THREE.Group();
     piece.position.set(it.x, it.cy, it.z);
     for (const e of it.parts) {
-      e.im.getMatrixAt(e.i, _m);
+      if (e.m0) _m.copy(e.m0); else e.im.getMatrixAt(e.i, _m);
       let mat = e.im.material;
       if (e.im.instanceColor) { e.im.getColorAt(e.i, _c); mat = mat.clone(); mat.color.multiply(_c); mat.userData.own = true; }
       const m = new THREE.Mesh(e.im.geometry, mat);
@@ -123,37 +568,24 @@ export class StreetDebris {
     f.setDown(it, true);
     if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(it.x, it.z);
     g.scene.add(piece);
-    // Thrown ahead of the car and aside, spinning.
     const sp = v.speed, side = lat >= 0 ? 1 : -1, rx = Math.cos(v.heading) * side, rz = -Math.sin(v.heading) * side;
-    const k = rand.range(1.05, 1.45), up = clamp(sp * 0.22, 1.5, 6) * rand.range(0.7, 1.2);
-    const vel = new THREE.Vector3(v.vx * k + rx * rand.range(0.8, 3), up, v.vz * k + rz * rand.range(0.8, 3));
+    const K = kindOf(it.kind), M = kgOf(v), k = (1 + K.e) * M / (M + K.m) * rand.range(0.9, 1.05), up = clamp(sp * 0.18, 1, 5) * rand.range(0.7, 1.2) * Math.min(1, Math.sqrt(30 / K.m));
+    const vel = new THREE.Vector3(v.vx * k + rx * rand.range(0.5, 2), up, v.vz * k + rz * rand.range(0.5, 2));
     const ang = new THREE.Vector3(rand.range(-1, 1), rand.range(-0.5, 0.5), rand.range(-1, 1)).normalize().multiplyScalar(rand.range(5, 12) * Math.min(1, sp / 10));
-    const d = { it, piece, vel, ang, rest: false, t: 0 };
+    const d = { it, piece, vel, ang, rest: false, t: 0, old: true };
     this.loose.push(d);
     this.down.push(d);
     // Too many lying around: the oldest settled ones stay where they are, frozen.
     if (this.loose.length > MAX_LOOSE) { const o = this.loose.shift(); o.rest = true; }
-    // The car feels it a little.
-    const slow = it.kind === 'meter' || it.kind === 'sign' || it.kind === 'hydrant' ? 0.9 : 0.97;
-    v.vx *= slow; v.vz *= slow;
-    if (v.damage) v.damage(it.kind === 'meter' || it.kind === 'hydrant' ? 25 : 6);
-    const near = dist(v.x, v.z, g.player.x, g.player.z) < 50;
-    if (near) {
-      g.audio.noiseBurst(0.18, it.kind === 'bin' || it.kind === 'chair' || it.kind === 'bucket' ? 900 : 380, 0.35);
-      if (it.kind !== 'bin' && it.kind !== 'bloom' && it.kind !== 'fruit') g.effects.sparks(new THREE.Vector3(it.x, 0.5, it.z), 0xffd27a, 5);
-    }
-    if (v === g.player.vehicle) g.cam.shake = Math.max(g.cam.shake || 0, it.kind === 'meter' || it.kind === 'hydrant' ? 0.12 : 0.04);
-    if (it.kind === 'hydrant') {
-      this.spouts.push({ x: it.x, z: it.z, t: 18, acc: 0 });
-      g.peds.spectate(it.x, it.z, 30, 2, 5);
-    }
+    this.feel(it, { wx: it.x, wz: it.z }, dist(v.x, v.z, g.player.x, g.player.z) < 50, Math.sin(v.heading), Math.cos(v.heading), sp);
   }
 
-  // Loose pieces: gravity, bounces on the road, friction, then rest lying down.
+  // Loose pieces of the old way: gravity, bounces on the road, friction,
+  // then rest lying down.
   step(dt) {
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const d = this.loose[i];
-      if (d.rest || !d.piece) { this.loose.splice(i, 1); continue; }
+      if (d.rest || !d.piece || d.rec) { this.loose.splice(i, 1); continue; }
       const p = d.piece;
       d.t += dt;
       d.vel.y -= 9.8 * dt;
@@ -163,7 +595,8 @@ export class StreetDebris {
       // How high its middle sits on the ground: the full height upright,
       // a thin one lying on its side.
       _up.set(0, 1, 0).applyQuaternion(p.quaternion);
-      const lieY = Math.min(0.18, d.it.cy), floor = lieY + (d.it.cy - lieY) * Math.abs(_up.y) ** 3;
+      const cy = d.old ? d.it.cy : this.boxOf(d.it).cy;
+      const lieY = Math.min(0.18, cy), floor = lieY + (cy - lieY) * Math.abs(_up.y) ** 3;
       // Walls stop it.
       const grid = this.game.grid;
       if (grid.blocked(p.position.x, p.position.z) && grid.type(p.position.x, p.position.z) !== T.OBST) {

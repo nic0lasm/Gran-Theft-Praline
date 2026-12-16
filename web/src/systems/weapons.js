@@ -248,6 +248,9 @@ export class WeaponSystem {
     }
     const ph = g.props.rayHit(o, d, bestD);
     if (ph) { bestD = ph.dist; hit = ph; }
+    // Street furniture lying about (systems/debris.js).
+    const dh = !g.interior && g.debris && g.debris.held.length ? g.debris.rayHit(o, d, bestD) : null;
+    if (dh) { bestD = dh.dist; hit = dh; }
     // The lanterns of the street lamps, up on their posts.
     const lh = g.lampShots && g.lampShots.rayHit(o, d, bestD);
     if (lh) { bestD = lh.dist; hit = lh; }
@@ -290,6 +293,8 @@ export class WeaponSystem {
       if (from === 'player' && !was) g.combat.hitMarker(hit.target.dead, head);
     } else if (hit.kind === 'dog') {
       g.dogs.shot(hit.target, from);
+    } else if (hit.kind === 'debris') {
+      if (dir) g.debris.shot(hit, dir, dmg);
     } else if (hit.kind === 'lamp') {
       g.lampShots.shot(hit.target, hit.point, dir, from);
     } else if (hit.kind === 'cctv') {
