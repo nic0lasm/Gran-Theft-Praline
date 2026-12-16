@@ -201,6 +201,8 @@ export class BodyWorld {
           open = row;
         }
         if (skip && this.itemStatics) this.itemStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
+        // (the kerb stones along the surveyed lines, systems/kerbBumps.js)
+        if (this.kerbStatics && g === this.game.world.grid) this.kerbStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
         this.blocks.set(key, { ids, t: this.clock });
       }
     }

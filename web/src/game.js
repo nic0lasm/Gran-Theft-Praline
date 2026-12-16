@@ -37,6 +37,7 @@ import { Downed } from './systems/downed.js';
 import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { HeliCrash } from './systems/heliCrash.js';
+import { KerbBumps } from './systems/kerbBumps.js';
 import { Parachute } from './systems/parachute.js';
 import { Fishing } from './systems/fishing.js';
 import { Wardrobe } from './systems/wardrobe.js';
@@ -253,6 +254,8 @@ export class Game {
     this.speech = new SpeechSystem(this);
     this.peds = new PedSystem(this);
     this.bodies = new BodyWorld(this);
+    this.kerbs = new KerbBumps(this); // the kerb stones the wheels meet
+    this.bodies.kerbStatics = (x0, z0, size, ids) => this.kerbs.statics(x0, z0, size, ids);
     this.traffic = new TrafficSystem(this);
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
@@ -411,6 +414,7 @@ export class Game {
     if (this.plunge) this.plunge.reset();
     if (this.para) this.para.reset();
     if (this.heliCrash) this.heliCrash.reset();
+    if (this.kerbs) { this.kerbs.reset(); this.kerbs.ready(); } // (the lines read now, behind the fade: ~80 ms once)
     if (this.fishing) this.fishing.reset();
     if (this.wardrobe) this.wardrobe.reset();
     if (this.bounty) { this.bounty.reset(); this.bounty.told = false; this.bounty.grudge = 0; }
