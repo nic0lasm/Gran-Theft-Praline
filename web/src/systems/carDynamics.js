@@ -16,6 +16,7 @@ import { J, L_MOVING, L_CAR, carShape } from './physics.js';
 import { WEATHER } from './weather.js';
 import { clamp, rand } from '../util.js';
 import { reliefPull } from '../world/relief.js';
+import { DENTS } from '../entities/vehicle.js';
 
 const STEP = 1 / 60;
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
@@ -26,7 +27,7 @@ const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, 
 const GEARS = [2.66, 1.78, 1.3, 1.0, 0.74];
 const MAX_RPM = 6500;
 
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _pull = [0, 0];
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _l = new THREE.Vector3(), _pull = [0, 0];
 
 export class CarDynamics {
   constructor(world) {
@@ -473,7 +474,11 @@ export class CarDynamics {
       // An impact is a change of speed no tyre could give in that time.
       const dvx = nvx - r.vel.x, dvy = nvy - r.vel.y, dvz = nvz - r.vel.z;
       const dv = Math.hypot(dvx, dvz, dvy * 0.6) - 15 * STEP * n;
-      if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz)) {
+      // (a car over on its side or its roof: the full blow, the road comes
+      // up at it as much as it goes along it)
+      const dvT = v.upY < 0.6 ? Math.hypot(dvx, dvy, dvz) - 15 * STEP * n : dv;
+      if ((dv > 2.2 || dvT > 1.0) && this.tumble(v, r, Math.max(dv, dvT), dvx, dvy, dvz)) r.vel.set(nvx, nvy, nvz);
+      else if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz)) {
         // (the rebound was cut: the speed as it is now)
         const lv2 = b.GetLinearVelocity();
         r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
@@ -581,6 +586,46 @@ export class CarDynamics {
       }
     }
     return damped;
+  }
+
+  // A blow on the top of the car: the roof landing on the road in a roll,
+  // a top corner (the roof rail) struck as it goes over, or something
+  // coming down onto it. The engine only gives the change of velocity; in
+  // the car's own frame it points away from what was struck, which tells
+  // the roof (and its side) from a flank, an end or the floor. Returns
+  // false where impact() should deal with it as usual (an end or a flank
+  // struck on a car on its wheels, a landing on the wheels).
+  tumble(v, r, k, dvx, dvy, dvz) {
+    const d = v.def;
+    if (d.bike || d.bus || d.tram || d.armored) return false;
+    _q.copy(r.q).invert();
+    _l.set(dvx, dvy, dvz).applyQuaternion(_q);
+    const l = _l.length() || 1;
+    // (struck from: the opposite of the push)
+    const sx = -_l.x / l, sy = -_l.y / l, sz = -_l.z / l;
+    _v.set(0, 1, 0).applyQuaternion(r.q);
+    const up = _v.y;
+    // (on its wheels, only a blow from straight above is the roof's)
+    if (up > 0.55 ? sy < 0.7 : sy < 0.3 && (Math.abs(sx) < 0.55 || Math.abs(sz) > Math.abs(sx))) return false;
+    const g = this.game;
+    v.rolled = true;
+    v.joltImpact = Math.max(v.joltImpact || 0, k);
+    // (no push forwards or back: nobody goes through the windscreen for a
+    // roll, the cabin turns with him)
+    v.joltDv = { x: 0, z: 0 };
+    v.bump = Math.min(1.2, k * 0.08);
+    // (the roof takes the car's weight and its slide along the road too:
+    // the faster it went over, the harder the roof is ground down)
+    const p = v.crushTop(k + (up < 0.3 ? 0.1 * Math.hypot(r.vel.x, r.vel.z) : 0), sx, Math.max(0, sy));
+    if (p) {
+      // (the metal and the glass on the road, thrown off away from the car)
+      const ox = p.x - v.x, oz = p.z - v.z, ol = Math.hypot(ox, oz) || 1;
+      if (k > 5 && DENTS.on) DENTS.on(v, p.x, p.y, p.z, ox / ol, oz / ol, k, v.screenBroken, 0);
+    }
+    if (v !== g.player.vehicle && k > 4) v.damage((k - 4) * 12);
+    else if (v === g.player.vehicle && k > 6 && g.player.hurt) g.player.hurt((k - 6) * 1.2);
+    if (v !== g.player.vehicle && k > 4 && Math.hypot(v.x - g.player.x, v.z - g.player.z) < 120) g.audio.crash(k * 0.8, v.x, v.z);
+    return true;
   }
 
   // A violent blow on a corner tears its wheel off: the suspension arm or

@@ -8,6 +8,7 @@ const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 const _ember = new THREE.Color(0x7a2a08);
 const _q2 = new THREE.Quaternion(), _fwd = new THREE.Vector3(0, 0, 1);
 const _e = new THREE.Euler(), _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const _bq = new THREE.Quaternion(), _bd = new THREE.Vector3(), _bp = new THREE.Vector3();
 const _rc = new THREE.Raycaster(), _nm = new THREE.Matrix3(), _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _n = new THREE.Vector3();
 const CAR_HOLES = 140;
 
@@ -570,11 +571,15 @@ export class Effects {
     const pl = g.player;
     let loud = 0, loudV = 0;
     if (!g.interior) for (const v of g.vehicles) {
-      if (!v.flatW || v.dead || v.isBoat || v.def.bike) continue;
+      if (v.isBoat || v.def.bike) continue;
+      // (a car sliding on its roof or its side: the metal grinds on the road)
+      const top = v.dyn && v.q && v.upY < 0.45;
+      if ((!v.flatW || v.dead) && !top) continue;
       const sp = v.speed;
-      if (sp < 4) continue;
+      if (sp < (top ? 2.5 : 4)) continue;
       const d = Math.abs(v.x - pl.x) + Math.abs(v.z - pl.z);
       if (d > 110) continue;
+      if (top) { const l = this.bodySparks(v, sp, dt) * Math.max(0, 1 - d / 80); if (l > loud) { loud = l; loudV = sp; } if (!v.flatW || v.dead) continue; }
       const lvl = Math.min(1, (sp - 4) / 14) * Math.max(0, 1 - d / 80);
       if (lvl > loud) { loud = lvl; loudV = sp; }
       if (!this.rimPts) this.initRimSparks();
@@ -636,6 +641,37 @@ export class Effects {
       life[i] = rand.range(0.1, 0.3);
     }
     this.rimPts.visible = true;
+  }
+
+  // Sparks off a car lying on its roof or its side as it slides: from the
+  // lowest point of its body (the roof, the rail, a flank), while that
+  // point is on the road. Returns how hard it grinds.
+  bodySparks(v, sp, dt) {
+    if (!this.rimPts) this.initRimSparks();
+    // (the body's lowest point: down in the car's frame, out to the box)
+    _bq.copy(v.q).invert();
+    _bd.set(0, -1, 0).applyQuaternion(_bq);
+    const W = v.halfW, Hh = v.def.hgt / 2, L = v.halfL;
+    const e = 1 / Math.max(1e-3, Math.abs(_bd.x) / W + Math.abs(_bd.y) / Hh + Math.abs(_bd.z) / L);
+    _bp.set(_bd.x * e, Hh + _bd.y * e, _bd.z * e);
+    _bp.x = Math.max(-W, Math.min(W, _bp.x)); _bp.z = Math.max(-L, Math.min(L, _bp.z));
+    _bp.applyQuaternion(v.q);
+    const cx = v.x + _bp.x, cy = (v.y || 0) + _bp.y, cz = v.z + _bp.z;
+    if (cy > 0.3) return 0;
+    const U = this.rimPts.userData, pos = U.pos, vel = U.vel, life = U.life;
+    v.topAcc = (v.topAcc || 0) + dt * (sp - 2) * 26;
+    const sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+    for (; v.topAcc >= 1; v.topAcc--) {
+      const i = U.n % U.cap; U.n++;
+      // (along the length of the struck panel, fanned out behind)
+      const along = (Math.random() - 0.5) * L * 1.2, fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      pos[i * 6] = cx + fx * along + (Math.random() - 0.5) * 0.4; pos[i * 6 + 1] = Math.max(0.03, cy) + 0.03; pos[i * 6 + 2] = cz + fz * along + (Math.random() - 0.5) * 0.4;
+      const back = 0.2 + Math.random() * 0.5, out = (Math.random() - 0.5) * 4;
+      vel[i * 3] = v.vx * back + sx * out; vel[i * 3 + 1] = 0.5 + Math.random() * 2.5; vel[i * 3 + 2] = v.vz * back + sz * out;
+      life[i] = 0.2 + Math.random() * 0.4;
+    }
+    this.rimPts.visible = true;
+    return Math.min(1, (sp - 2) / 10);
   }
 
   initRimSparks() {

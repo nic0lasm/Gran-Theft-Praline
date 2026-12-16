@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
-import { buildCar, CAR_MAT, crumple, crush } from './carModels.js';
+import { buildCar, CAR_MAT, crumple, crush, crushRoof } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
 import { buildKickScooter } from './kickScooterModel.js';
@@ -85,6 +85,7 @@ const BAG_MAT = new THREE.MeshStandardMaterial({ color: 0xe6e4dc, roughness: 0.9
 
 // Doors torn off, tumbling to the road and lying there for a while.
 const LOOSE = [];
+const _rp = new THREE.Vector3();
 const _lq = new THREE.Quaternion(), _lm = new THREE.Matrix4(), _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _lz = new THREE.Vector3(), _le = new THREE.Euler();
 export function updateLooseDoors(dt, px, pz) {
   for (let i = LOOSE.length - 1; i >= 0; i--) {
@@ -199,6 +200,7 @@ export class Vehicle {
     this.screenGone = false; // (gone: someone went through it)
     this.beltY = m.beltY || d.hgt * 0.5;
     this.crushF = null; this.crushR = null; // (how far each end has folded up, dent())
+    this.roofCrush = null; // (how far a rollover pressed the roof down, crushTop())
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
     this.headMesh = m.headMesh || null;
@@ -642,6 +644,62 @@ export class Vehicle {
     return true;
   }
 
+  // A rollover: the roof or a top corner struck the ground (local struck
+  // direction sx, sy: sy 1 the roof square on, sx ±1 the side of it, the
+  // roof rail; k the blow in m/s). The roof goes down a little more at
+  // every blow, deeper on the side that took it, and the glasshouse leans
+  // away from it; the glass bursts as the pillars fold. A roll at 60 km/h
+  // leaves it a hand lower, two or three rolls on a fast road flatten it to
+  // the headrests (a crash-test roof gives way about that much). Returns
+  // the world point struck, or null for a body with no roof to crush.
+  crushTop(k, sx, sy) {
+    const d = this.def;
+    if (d.bike || d.bus || d.tram || d.armored || this.isBoat || k < 1.8) return null;
+    const H = d.hgt, belt = this.beltY, span = H - belt;
+    if (span < 0.2) return null;
+    const was = this.roofCrush;
+    const side = Math.abs(sx) > 0.25 ? Math.sign(sx) : 0;
+    // (square on the roof: mostly down; on the rail: some down, the rest
+    // sideways, the pillars of that side folding in)
+    const add = Math.max(0, (k - 1.5) * 0.05) * (0.35 + 0.65 * Math.max(0, sy));
+    const push = -side * Math.max(0, (k - 1.5) * 0.03) * Math.min(1, Math.abs(sx) * 1.4);
+    const now = {
+      d: Math.min(span * 0.66, (was ? was.d : 0) + add),
+      skew: clamp((was ? was.skew : 0) * 0.7 + side * 0.55 * Math.abs(sx), -0.9, 0.9),
+      lean: clamp((was ? was.lean : 0) + push, -0.24, 0.24),
+    };
+    if (was && now.d < was.d + 0.01 && Math.abs(now.lean - was.lean) < 0.01) return this.roofPoint(sx, sy);
+    // (the glass goes down with its frame, crazed or not)
+    const parts = this.parts;
+    if (!crushRoof(parts, belt, H, this.halfW, now, was)) return null;
+    this.roofCrush = now;
+    this.rev++;
+    // (on its side: the flank takes the road too, the doors pushed in)
+    if (Math.abs(sx) > 0.6 && k > 4) {
+      const pz = (rand() - 0.5) * this.halfL * 0.8;
+      crumple(parts, side * this.halfW, belt * (0.8 + rand() * 0.3), pz, -side, 0, 0.6 + Math.min(0.6, k * 0.04), Math.min(0.3, (k - 3) * 0.02), 0.34);
+    }
+    // Glass: the windscreen stars first, then the side windows of the
+    // struck side burst, then the rest.
+    const deep = now.d;
+    if (deep > 0.05 || k > 6) this.crackScreen();
+    for (const dr of this.doors) {
+      if (dr.hood || !dr.glass) continue;
+      if (deep > 0.24 || (deep > 0.12 && (!side || dr.s === side)) || (k > 9 && dr.s === side)) this.smashWindow(dr, false);
+    }
+    if (deep > 0.16) this.crackBody();
+    if (deep > 0.3 && !this.screenGone && rand() < 0.5) this.punchScreen();
+    return this.roofPoint(sx, sy);
+  }
+
+  // The world point on the roof (or its rail on side sx) of this car as it
+  // lies now.
+  roofPoint(sx, sy) {
+    const H = this.def.hgt;
+    _rp.set(clamp(sx, -1, 1) * this.halfW * 0.9, this.beltY + (H - this.beltY) * clamp(0.4 + 0.6 * sy, 0.3, 1), 0);
+    return this.mesh.localToWorld(_rp);
+  }
+
   // Someone went through the windscreen: there is a hole in it, the rest
   // hangs in crazed pieces (gone, here), glass sprayed ahead.
   punchScreen() {
@@ -697,8 +755,8 @@ export class Vehicle {
     this.rev++;
     if (this.glassBroken || this.screenBroken) { this.glassBroken = this.screenBroken = false; this.setGlassMat(this.glassMat0); }
     if (this.screenGone) { this.screenGone = false; if (this.screenMesh) this.screenMesh.visible = true; }
-    this.crushF = this.crushR = null;
-    this.stalled = false; this.steamT = 0;
+    this.crushF = this.crushR = null; this.roofCrush = null;
+    this.stalled = false; this.steamT = 0; this.flipT = 0; this.leak = false;
     for (const d of this.doors.concat(this.torn || [])) if (d.glassGone) { d.glassGone = false; if (d.glass) d.glass.visible = true; }
     // (new doors for the ones torn off)
     for (const d of this.torn || []) {
