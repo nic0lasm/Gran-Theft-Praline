@@ -23,7 +23,7 @@ import { reliefAt } from '../world/relief.js';
 import { Batcher } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
-import { Chunker, installSupers, chunkSupers } from './chunker.js';
+import { Chunker, installSupers, chunkSupers, groupCull } from './chunker.js';
 import { uploadNow } from './release.js';
 import { batchCells } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
@@ -313,8 +313,9 @@ export class Graphics {
     // (and the shadow casters whose shadow cannot fall in view)
     installShadowCull(renderer);
     // (and the chunker's groups of cells drawn as one, over both)
-    installSupers();
+    installSupers(renderer);
     this.chunkSupers = chunkSupers; // (off for comparisons)
+    this.groupCull = groupCull; // (the same)
     this.mirrorCull = mirrorCull; // (the same)
     this.lightSkip = lightSkip; // (the same: set(false), then every material compiled again)
     this.shadowCull = shadowCull;

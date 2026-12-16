@@ -23,7 +23,7 @@
 
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
-import { occlusionLive, occludedQ, Q } from './occlusion.js';
+import { occlusionLive, occludedQ, clearQ, Q } from './occlusion.js';
 import { shadowCullLive, shadowOutS, S } from './shadowCull.js';
 import { reliefAt } from '../world/relief.js';
 
@@ -67,7 +67,7 @@ function sortByZ(n, far) {
 }
 
 // (batchCells.on = false: every instance tested, as before; comparisons)
-export const batchCells = { on: true };
+export const batchCells = { on: true, sight: true };
 
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
@@ -141,7 +141,7 @@ export function fastCulling(mesh) {
     return true;
   };
 
-  // A square's bounds (b: x0, y0, z0, x1, y1, z1, top) only grow while
+  // A square's bounds (b: x0, y0, z0, x1, y1, z1, top, lowest top) only grow while
   // instances come in; once some left, they are worked out again from
   // those still there before the next test.
   const unfile = (i) => {
@@ -161,6 +161,7 @@ export function fastCulling(mesh) {
     if (y + r > b[4]) b[4] = y + r;
     if (z + r > b[5]) b[5] = z + r;
     if (tops[i] > b[6]) b[6] = tops[i];
+    if (tops[i] < b[7]) b[7] = tops[i];
   };
   const file = (i) => {
     const info = mesh._instanceInfo[i];
@@ -169,8 +170,8 @@ export function fastCulling(mesh) {
     const key = Math.floor(spheres[o] / CELL) * 65536 + Math.floor(spheres[o + 2] / CELL);
     let c = cells.get(key);
     if (c === undefined) {
-      c = { ids: [], b: new Float64Array(7), stale: false, k: cellList.length };
-      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity]);
+      c = { ids: [], b: new Float64Array(8), stale: false, k: cellList.length };
+      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity, Infinity]);
       cells.set(key, c); cellList.push(c);
     }
     cellOf[i] = c.k; slotOf[i] = c.ids.length; c.ids.push(i);
@@ -195,7 +196,7 @@ export function fastCulling(mesh) {
       const c = cellList[k];
       if (!c.stale) continue;
       c.stale = false;
-      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity]);
+      c.b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, -Infinity, Infinity]);
       for (let j = 0; j < c.ids.length; j++) grow(c, c.ids[j]);
     }
   };
@@ -214,24 +215,28 @@ export function fastCulling(mesh) {
     return all;
   };
   // The instances worth testing, by number, in `cand` (count returned);
-  // inView[i] set for those of squares wholly in view.
-  let cand = new Int32Array(0), inView = new Uint8Array(0);
+  // inView[i] set for those of squares wholly in view, inSight[i] for those
+  // of squares where nothing can be behind the blocks (occlusion.js clearQ:
+  // seen from above, most of them).
+  let cand = new Int32Array(0), inView = new Uint8Array(0), inSight = new Uint8Array(0);
   const gather = (occ) => {
     refile();
     const len = mesh._instanceInfo.length;
-    if (cand.length < len) { cand = new Int32Array(len * 2); inView = new Uint8Array(len * 2); }
+    if (cand.length < len) { cand = new Int32Array(len * 2); inView = new Uint8Array(len * 2); inSight = new Uint8Array(len * 2); }
     let m = 0;
     for (let k = 0; k < cellList.length; k++) {
       const c = cellList[k], ids = c.ids, nI = ids.length;
       if (nI === 0) continue;
       const b = c.b, side = boxSide(b);
       if (side === 0) continue;
+      let seen = 0;
       if (occ) {
         Q[0] = b[0] - EPS; Q[1] = b[2] - EPS; Q[2] = b[3] + EPS; Q[3] = b[5] + EPS; Q[4] = b[6] + EPS;
         if (occludedQ()) continue;
+        if (batchCells.sight) { Q[4] = b[7] - EPS; seen = clearQ() ? 1 : 0; }
       }
       const w = side === 2 ? 1 : 0;
-      for (let j = 0; j < nI; j++) { const i = ids[j]; cand[m++] = i; inView[i] = w; }
+      for (let j = 0; j < nI; j++) { const i = ids[j]; cand[m++] = i; inView[i] = w; inSight[i] = seen; }
     }
     cand.subarray(0, m).sort();
     return m;
@@ -284,7 +289,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !(useCells && inView[i] === 1) && !inside(o)) continue;
-        if (test && hidden(sh, i, o)) continue;
+        if (test && !(occ && useCells && inSight[i] === 1) && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         _temp.set(spheres[o], spheres[o + 1], spheres[o + 2]);
         zs[used] = _temp.sub(_cameraPosition).dot(_forward);
@@ -310,7 +315,7 @@ export function fastCulling(mesh) {
         const geometryId = info.geometryIndex;
         const o = sphereOf(i, geometryId);
         if (perObjectFrustumCulled && !(useCells && inView[i] === 1) && !inside(o)) continue;
-        if (test && hidden(sh, i, o)) continue;
+        if (test && !(occ && useCells && inSight[i] === 1) && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
         multiDrawStarts[multiDrawCount] = _range.start * bytesPerElement;

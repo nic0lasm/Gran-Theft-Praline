@@ -178,6 +178,43 @@ export function occluded(x0, z0, x1, z1, top) {
   return true;
 }
 
+// Nothing in the box x0..x1, z0..z1 whose top is at least `low` (world) can
+// be hidden: occluded() would answer false for every box inside it, each
+// of which looks along one of these rays at least (the one through its
+// centre), at no further step, with no lower need. (The same with Q: x0,
+// z0, x1, z1, low. For the batches: their instances in a square of the
+// ground asked once, batchCull.js.)
+export function clearQ() { return clear(Q[0], Q[1], Q[2], Q[3], Q[4]); }
+function clear(x0, z0, x1, z1, low) {
+  const nx = Math.max(x0 - cx, 0, cx - x1), nz = Math.max(z0 - cz, 0, cz - z1);
+  const dmin = Math.max(NEAR, Math.sqrt(nx * nx + nz * nz));
+  const fx = Math.max(Math.abs(x0 - cx), Math.abs(x1 - cx)), fz = Math.max(Math.abs(z0 - cz), Math.abs(z1 - cz));
+  const dmax = Math.sqrt(fx * fx + fz * fz);
+  // (every box inside: its step at most this one, its need at least `need`)
+  const lim = dmax - CELL * 1.5;
+  let k = -1, lo = 0, hi = K - 1;
+  if (lim > STEPS[K - 1]) k = K - 1, lo = K;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (STEPS[m] < lim) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k < 0) return true; // (none of them reaches a step: none hidden)
+  const rise = low - cy;
+  const need = (rise < 0 ? rise / dmin : 0) + MARGIN / dmax - 1e-9;
+  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = Math.atan2(mz, mx);
+  let spread = 0;
+  for (let c = 0; c < 4; c++) {
+    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
+    let da = Math.atan2(pz, px) - a0;
+    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    spread = Math.max(spread, Math.abs(da));
+  }
+  if (spread > 1.2) return false;
+  const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
+  for (let e = e0; e <= e1; e++) {
+    const r = ((e % RAYS) + RAYS) % RAYS;
+    if (HOR[ray(r) + k] > need) return false;
+  }
+  return true;
+}
+
 // An object of the scene: its world bounds (kept while its matrix stays),
 // raised by the relief unless its material stands at its real height.
 const _box = new THREE.Box3(), _s = new THREE.Sphere();
