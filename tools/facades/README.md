@@ -256,6 +256,15 @@ pedestrian streets"): ground floors on 32 blocks, 96 walls kept (about 1 km). A 
 of its earlier `<id>-rdc.glb` unless `rdc_mark.py` runs with `RDC_MERGE=<list>`: then the earlier walls no
 new one covers stay in the plan, and `../landmarks/rdcmerge.mjs` puts their quads from the earlier version's
 model into the new one (36 walls on 14 blocks).
+lyon-34 did the south: Ainay, Perrache, Carnot (`sud-*`) and the south of the Guillotière
+(`guillotiere-*`), from the Grand Lyon car pictures placed by structure from motion in five districts as for
+their fronts (walk/README "The south ... (lyon-30)", `reg/<id>.json` again, 2,181 poses, walls at 0.14 to
+0.28 m from the photomesh). 145 blocks painted, 536 walls seen on contact sheets, 279 kept (about 3.9 km)
+on 92 blocks; turned down: road signs and poles in front of the wall, café terraces, building-site
+barriers, parked motorbikes, bins, bus shelters, the "teeth" a row of bollards leaves at the foot, ghosts.
+The plan now lists 542 ground floors. The game's stone string course over the shops (glbDetail.js) is
+no longer laid along these walls: the sheet runs up over the cut and shows the real moulding, and the
+course stood in front of it like a plank.
 
 ```sh
 python3 rig.py                                          # once, after some registrations

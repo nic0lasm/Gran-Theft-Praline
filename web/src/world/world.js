@@ -7,6 +7,7 @@
 // place Bellecour where it is (bellecour.js), the rivers, bridges and far
 // banks as they are (farCity.js).
 
+import { addKnock, hideParts } from './knockExtra.js';
 import * as THREE from 'three';
 import { treeKit, barkOf, bareSeason, evergreen, leafLitter } from './trees.js';
 import { applyGroundDetail, GROUND_FX, loadGroundPhotos } from './groundDetail.js';
@@ -1368,7 +1369,7 @@ export class World {
     if (woodList.length) {
       const wood = new THREE.InstancedMesh(this.benchGeo, this.benchWood, woodList.length);
       const legs = new THREE.InstancedMesh(this.benchLegGeo, this.lampPostMat || new THREE.MeshStandardMaterial({ color: 0x222222 }), woodList.length);
-      woodList.forEach((b, i) => { place(b); wood.setMatrixAt(i, m); legs.setMatrixAt(i, m); });
+      woodList.forEach((b, i) => { place(b); wood.setMatrixAt(i, m); legs.setMatrixAt(i, m); benchKnock(this, b, 'bench', [{ im: wood, i }, { im: legs, i }]); });
       wood.castShadow = legs.castShadow = true;
       this.scene.add(wood, legs);
     }
@@ -1381,7 +1382,7 @@ export class World {
         this.stoneBenchMat = graniteMaterial();
       }
       const st = new THREE.InstancedMesh(this.stoneBenchGeo, this.stoneBenchMat, stoneList.length);
-      stoneList.forEach((b, i) => { place(b); st.setMatrixAt(i, m); });
+      stoneList.forEach((b, i) => { place(b); st.setMatrixAt(i, m); benchKnock(this, b, 'stoneBench', [{ im: st, i }]); });
       st.castShadow = st.receiveShadow = true;
       this.scene.add(st);
     }
@@ -1599,4 +1600,10 @@ export class World {
     ROOM_FX.uRoomDay.value = 1 - n;
     for (const m of this.nightMaterials) m.emissiveIntensity = n * (m === this.lampHeadMat ? 6 : m.userData.nightK || 1.1) + (1 - n) * (m.userData.dayGlow || 0);
   }
+}
+
+// A bench a car can run into: wooden ones snap off their bolts, granite
+// ones stop it (systems/debris.js). Someone sitting there gets up (b.closed).
+function benchKnock(world, b, kind, parts) {
+  addKnock(world, { x: b.x, z: b.z, ry: b.ry || 0, kind, cy: 0.45, parts, seat: b, setDown(down) { this.down = down; hideParts(this.parts, down); } });
 }

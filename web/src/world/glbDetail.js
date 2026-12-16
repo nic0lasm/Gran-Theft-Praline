@@ -12,6 +12,7 @@
 
 import { T } from './grid.js';
 import { FLOOR_H, GROUND_H } from './textures.js';
+import { photoGroundAt } from './photoGround.js';
 
 // Wall edge of a GLB triangle, or null. p: 3 vectors, n: outward normal.
 export function wallEdge(p, n) {
@@ -51,8 +52,14 @@ export function addGlbDetail(world, stone, iron, bottoms, tops) {
   band(stone, roofs, (e) => key(e.x0, e.z0, e.y), (e) => key(e.x1, e.z1, e.y), 0.6, (e) => [e.y - 0.12, e.y + 0.02], tintOf);
   // String course over the shops.
   const sk = (e) => key(e.x0, e.z0), ek = (e) => key(e.x1, e.z1);
-  // (on the photographed blocks too, near and far: it covers the seam)
-  band(stone, street, sk, ek, 0.16, () => [GROUND_H + 0.02, GROUND_H + 0.28], tintOf, 0, 0, false);
+  // (on the photographed blocks too, near and far: it covers the seam; not
+  // over a photographed ground floor, photoGround.js, whose sheet runs up
+  // over the cut and shows the real moulding there, if any)
+  const sheet = (e) => {
+    const mx = (e.x0 + e.x1) / 2 + e.nx * 0.3, mz = (e.z0 + e.z1) / 2 + e.nz * 0.3;
+    return photoGroundAt(mx, mz) > 0;
+  };
+  band(stone, street.filter((e) => !sheet(e)), sk, ek, 0.16, () => [GROUND_H + 0.02, GROUND_H + 0.28], tintOf, 0, 0, false);
 
   // Balconies on the stone fronts: the floor over the shops and every
   // fourth one from it, and the one below that (as painted, facades.js).
