@@ -21,6 +21,7 @@
 // ?sansrdc: none of it (the game's ground floors everywhere, for comparison).
 
 import * as THREE from 'three';
+import { shadowWatch } from '../render/shadowCull.js';
 import plan from './sliceBaked.json';
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -70,6 +71,7 @@ const tex = new THREE.DataTexture(bytes, N, 1, THREE.RedFormat, THREE.UnsignedBy
 tex.minFilter = tex.magFilter = THREE.NearestFilter;
 tex.generateMipmaps = false;
 tex.needsUpdate = true;
+shadowWatch(tex); // (read by depth shaders: the sun's cached map follows it)
 export function setPhotoGround(i, on) {
   const v = on ? 255 : 0;
   if (bytes[i] !== v) { bytes[i] = v; tex.needsUpdate = true; }
