@@ -140,7 +140,10 @@ export class StreetDebris {
         const b = this.boxOf(it);
         const he = new Jl.Vec3(b.hx, b.hy, b.hz), at = new Jl.RVec3(b.wx, b.cy, b.wz);
         const rot = new Jl.Quat(0, Math.sin(it.ry / 2), 0, Math.cos(it.ry / 2));
-        const shape = new Jl.BoxShape(he, Math.min(0.02, Math.min(b.hx, b.hy, b.hz) * 0.5));
+        // (a post as a round one: a car's corner slides off it instead of
+        // catching on the edge of a thin box)
+        const pr = Math.max(b.hx, b.hz);
+        const shape = pr < 0.4 ? new Jl.CylinderShape(b.hy, pr, Math.min(0.02, pr * 0.5)) : new Jl.BoxShape(he, Math.min(0.02, Math.min(b.hx, b.hy, b.hz) * 0.5));
         const st = new Jl.BodyCreationSettings(shape, at, rot, Jl.EMotionType_Static, 0);
         st.mFriction = 0.6; st.mRestitution = 0.1;
         const body = w.bi.CreateBody(st);
