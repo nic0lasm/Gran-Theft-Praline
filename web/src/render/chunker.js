@@ -306,6 +306,7 @@ function refreshInstCells(src, kids, cell) {
   if (total !== n) return false;
   const g = src.geometry;
   cellsVer++; // (the cells' bounds change: see groupOut)
+  src._cellsV = (src._cellsV || 0) + 1;
   const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   for (const k of kids) {
     const list = k.userData.srcIdx, ma = k.instanceMatrix.array;
@@ -424,7 +425,7 @@ function plainGroup(src, leaves, farIndex) {
 // under it (groupOut): out of one plane, each cell would have been found
 // out of view on its own, so the same cells are drawn. A group comes
 // first in its box, before its cells, as installSupers wants.
-const BIN_LEVELS = 3;
+const BIN_LEVELS = 3; // (>= SUP_LEVELS: each group has a box of its own)
 export const chunkBins = { on: true, tested: 0, hidden: 0 }; // (off for comparisons)
 const BINS = new Set(); // boxes at the top, under their sources
 const cellKey = (k) => (k.isInstancedMesh ? k.userData.cellKey : k.geometry.userData.cellKey);
@@ -447,10 +448,10 @@ function binTree(o, kids, sups) {
     return b;
   };
   for (const n of nodes) {
-    if (n.L >= BIN_LEVELS) continue; // (none: SUP_LEVELS < BIN_LEVELS)
-    const b = boxOf(n.L + 1, n.x >> 1, n.z >> 1);
-    // (a group heads the box of its own cells)
-    if (n.L > 0) b.head = n.m; else b.items.push(n);
+    // (a group heads the box of its own cells, the box of the same level
+    // and place; a cell goes in its box of 2x2)
+    if (n.L > 0) boxOf(n.L, n.x, n.z).head = n.m;
+    else boxOf(1, n.x >> 1, n.z >> 1).items.push(n);
   }
   for (const n of nodes) if (n.L === 0) for (let B = 1, x = n.x >> 1, z = n.z >> 1; B <= BIN_LEVELS; B++, x >>= 1, z >>= 1) boxOf(B, x, z).leaves.push(n.m);
   // (built from the top: a box of one thing is that thing)
@@ -467,6 +468,7 @@ function binTree(o, kids, sups) {
     box.matrixAutoUpdate = false;
     box.matrixStatic = true; // (see matrices.js)
     box.userData.bin = true;
+    box._chSrc = o;
     box.userData.leaves = b.leaves;
     box.userData.boxes = [];
     for (const m of list) { box.add(m); if (m.userData.bin) box.userData.boxes.push(m); }
@@ -474,6 +476,15 @@ function binTree(o, kids, sups) {
   };
   const tops = [];
   for (const b of boxes.values()) if (b.B === BIN_LEVELS) tops.push(...make(b));
+  // (every cell and group placed once)
+  let n = 0;
+  const count = (m) => { if (!m.userData.bin) n++; for (const c of m.children) count(c); };
+  for (const m of tops) count(m);
+  if (n !== nodes.length) {
+    console.warn('chunker: ' + (nodes.length - n) + ' cells or groups out of their boxes, ' + (o.name || 'mesh') + ' left without');
+    for (const m of tops) m.clear();
+    return null;
+  }
   return tops;
 }
 
@@ -508,12 +519,12 @@ function binDraw(fr, draw) {
 
 // Each cell's bounds in the world, as chunker.sync measures distances with
 // them (plain cells: the geometry's box; instanced: the instances' sphere),
-// kept per entry with the source's world matrix and cellsVer they were
+// kept per entry with the source's world matrix and cells' version they were
 // worked out for (cells never move on their own: see binTree).
 function worldBounds(o, e) {
   const me = o.matrixWorld.elements, n = e.kids.length;
   let c = e.wb;
-  if (c && e.wbKids === e.kids && e.wbVer === cellsVer) {
+  if (c && e.wbKids === e.kids && e.wbVer === o._cellsV) {
     const m = e.wbM;
     let same = true;
     for (let k = 0; k < 16; k++) if (m[k] !== me[k]) { same = false; break; }
@@ -535,7 +546,7 @@ function worldBounds(o, e) {
   }
   e.wbM = e.wbM || new Float64Array(16);
   for (let k = 0; k < 16; k++) e.wbM[k] = me[k];
-  e.wbKids = e.kids; e.wbVer = cellsVer;
+  e.wbKids = e.kids; e.wbVer = o._cellsV;
   return c;
 }
 
@@ -566,6 +577,7 @@ export class Chunker {
 
   build(o, mask) {
     cellsVer++;
+    o._cellsV = (o._cellsV || 0) + 1;
     CELL = cellSize(o);
     this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
@@ -581,7 +593,14 @@ export class Chunker {
     const sups = this.supers(o, kids, mask, this.lastFar);
     // (each group drawn whole comes just before its own cells: see
     // installSupers; all of them in boxes, see binTree)
-    const tops = binTree(o, kids, sups);
+    let tops = binTree(o, kids, sups);
+    if (!tops) {
+      // (as before the boxes: each group just before its own cells)
+      tops = [];
+      const add = (m) => { tops.push(m); for (const k of m.userData.superOf || []) add(k); };
+      for (const m of sups) if (!m.userData.up) add(m);
+      for (const m of kids) if (!m.userData.up) add(m);
+    }
     for (const m of tops) { o.add(m); if (m.userData.bin) BINS.add(m); }
     for (const m of tops) m.updateMatrixWorld(true);
     const all = kids.concat(sups);
@@ -635,6 +654,7 @@ export class Chunker {
         S.castShadow = false;
         S.userData.level = L;
         S.userData.key = k;
+        S._chSrc = o;
         S.userData.superOf = l.map((n) => n.m);
         S.userData.leaves = leaves;
         S.userData.owned = owned;
@@ -687,6 +707,7 @@ export class Chunker {
 
   clear(o, e) {
     cellsVer++;
+    o._cellsV = (o._cellsV || 0) + 1;
     for (const m of e.kids.tops || []) { o.remove(m); BINS.delete(m); }
     for (const k of e.kids) {
       if (k.parent) k.parent.remove(k);
@@ -852,8 +873,13 @@ function groupOut(fr, a) {
   const ud = a.userData;
   if (ud._oT === tok && ud._oF === fr) return ud._oV;
   const e = a.matrixWorld.elements;
+  // (worked out again when its own source's cells changed, or it moved;
+  // groups made before sources kept a version: any cell anywhere)
+  const ver = a._chSrc !== undefined ? a._chSrc._cellsV : cellsVer;
   let U = ud._U;
-  if (U === undefined || U[4] !== cellsVer || U[5] !== e[12] || U[6] !== e[13] || U[7] !== e[14]) {
+  let moved = U === undefined || U[4] !== ver;
+  if (!moved) for (let k = 0; k < 16; k++) if (U[8 + k] !== e[k]) { moved = true; break; }
+  if (moved) {
     const L = ud.leaves;
     for (let i = 0; i < L.length; i++) {
       const c = L[i];
@@ -862,9 +888,10 @@ function groupOut(fr, a) {
       if (i === 0) _gs.copy(_ls); else _gs.union(_ls);
     }
     const p = _gs.center, r = _gs.radius;
-    if (U === undefined) U = ud._U = new Float64Array(8);
+    if (U === undefined) U = ud._U = new Float64Array(24);
     U[0] = p.x; U[1] = p.y; U[2] = p.z; U[3] = r + Math.max(0, reliefMaxOver(p.x - r, p.z - r, p.x + r, p.z + r)) + 1;
-    U[4] = cellsVer; U[5] = e[12]; U[6] = e[13]; U[7] = e[14];
+    U[4] = ver;
+    for (let k = 0; k < 16; k++) U[8 + k] = e[k];
   }
   let out = false;
   const planes = fr.planes;
