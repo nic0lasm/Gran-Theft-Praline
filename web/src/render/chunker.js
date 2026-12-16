@@ -29,6 +29,7 @@
 import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
 import { reliefMaxOver } from '../world/relief.js';
+import { branchTouched } from './emptyBranches.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -685,6 +686,7 @@ export class Chunker {
     if (o.userData.freeCpu && !o.isInstancedMesh) this.freeCpu(o, e);
     if (!o.geometry.hasEventListener('dispose', this.onDispose)) o.geometry.addEventListener('dispose', this.onDispose);
     o.layers.mask = 0;
+    branchTouched(o);
   }
 
   // userData.freeCpu: a mesh built once and never changed, read by nothing
@@ -722,6 +724,7 @@ export class Chunker {
     if (e.frozen) return;
     this.clear(o, e);
     o.layers.mask = e.mask;
+    branchTouched(o);
     this.entries.delete(o);
     if (keepOut) o.userData.noChunk = true;
   }

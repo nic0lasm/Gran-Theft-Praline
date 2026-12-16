@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import { fastCulling } from './batchCull.js';
 import { lodRoom } from './batchLod.js';
+import { branchTouched } from './emptyBranches.js';
 
 const SCAN_OBJECTS = 600; // objects of the scene walked a frame looking for new meshes (scanSome: the visible scene, some 7 000, in a quarter of a second)
 const TRACK_MS = 3; // milliseconds a frame for taking in what a scan found
@@ -427,12 +428,13 @@ export class Batcher {
     if (!set) this.bySrc.set(src, set = new Set());
     set.add(e);
     o.layers.mask = 0; // drawn by the batch now
+    branchTouched(o);
   }
 
   untrack(o, e, restore = true) {
     e.batch.removeInstance(e.inst);
     e.batch.release(e.geo);
-    if (restore) o.layers.mask = e.mask;
+    if (restore) { o.layers.mask = e.mask; branchTouched(o); }
     this.entries.delete(o);
     const ck = this.groupOf(e.mat) || e.mat, cn = (this.counts.get(ck) || 0) - 1;
     if (cn > 0) this.counts.set(ck, cn); else this.counts.delete(ck);

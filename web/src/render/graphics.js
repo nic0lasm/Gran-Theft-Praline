@@ -31,6 +31,7 @@ import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './o
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
+import { installEmptyBranches, emptyBranchesFrame, emptyBranchesEnd, emptyBranches } from './emptyBranches.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
 const LEVELS = ['ultra', 'haute', 'basse'];
@@ -317,6 +318,9 @@ export class Graphics {
     installSupers(renderer);
     // (the lights sent once per render to each shader, uniformSkip.js)
     installUniformSkip(renderer);
+    // (and the branches with nothing to draw, left out of every view)
+    installEmptyBranches(renderer, scene);
+    this.emptyBranches = emptyBranches; // (off for comparisons)
     this.uniformSkip = uniformSkip; // (off for comparisons)
     this.chunkSupers = chunkSupers; // (off for comparisons)
     this.groupCull = groupCull; // (the same)
@@ -734,6 +738,17 @@ export class Graphics {
     // (far cars and people drawn simplified, under half a pixel of error)
     if (this.lodOn !== false) { lodFrame(this.camera, this.renderSize(_v2).y); lodWork(); } else LOD.k = 0;
     this.batcher.sync();
+    emptyBranchesFrame();
+    try {
+      this.drawViews(dt, night, interior);
+    } finally {
+      emptyBranchesEnd();
+    }
+  }
+
+  // The frame's views (probe, mirrors, main view and its post passes), while
+  // the branches with nothing to draw are listed (emptyBranches.js).
+  drawViews(dt, night, interior) {
     this.updateEnvironment(dt);
     const refl = this.quality !== 'basse' && !interior && WEATHER.wet > 0.02;
     const wrefl = this.quality !== 'basse' && !interior && this.waterInView;
