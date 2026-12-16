@@ -79,6 +79,31 @@ export function kerbEdge(grid, T) {
     const b = Math.max(e[i] - 1, Math.min(e[i] + 1, blur[i]));
     e[i] = b + (sd[i] - b) * w[i];
   }
+  // A strip of the grid the kerb lines take back whole (a pavement sliver
+  // of the raster in the middle of the road, or the reverse) ends just
+  // under the edge on its new side with no edge in sight: the road map
+  // painted a dark gutter there, the ground shader a curb. Away from any
+  // cell of the other side (2 m), it goes well inside its side.
+  // (only cells within 2 of the edge can be such; their 5 × 5 round looked at)
+  const ghost = [];
+  for (let z = 0; z < H; z++) {
+    for (let x = 0; x < W; x++) {
+      const i = z * W + x, v = e[i];
+      if (v <= -2 || v >= 2) continue;
+      const side = v > 0;
+      let other = false;
+      for (let dz = -2; dz <= 2 && !other; dz++) {
+        const zz = z + dz;
+        if (zz < 0 || zz >= H) continue;
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < W && (e[zz * W + xx] > 0) !== side) { other = true; break; }
+        }
+      }
+      if (!other) ghost.push(i);
+    }
+  }
+  for (const i of ghost) e[i] = e[i] > 0 ? 2 : -2;
   grid.kerbEdge = e;
   return e;
 }
