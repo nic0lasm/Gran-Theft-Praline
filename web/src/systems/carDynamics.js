@@ -26,6 +26,7 @@ const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, 
 // tail can be steered on the throttle); vans and buses: rear-wheel drive.
 const GEARS = [2.66, 1.78, 1.3, 1.0, 0.74];
 const MAX_RPM = 6500;
+const TRIP = 1.25; // (the kerb's blow, trip())
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _l = new THREE.Vector3(), _pull = [0, 0];
 
@@ -483,6 +484,8 @@ export class CarDynamics {
         const lv2 = b.GetLinearVelocity();
         r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
       } else r.vel.set(nvx, nvy, nvz);
+      // Sliding sideways onto a kerb (trip()): the stone stops the tyres.
+      if (this.game.kerbs) this.trip(v, r, n);
       // Struck on a flank (r.sideT, impact()): the tyres scrub sideways
       // rather than trip the car. Jolt's tyres keep their grip under a
       // sideways shove and the struck car rolled over like a toy at
@@ -513,6 +516,99 @@ export class CarDynamics {
       }
       r.gear = r.ctl.GetTransmission().GetCurrentGear();
       r.rpm = r.ctl.GetEngine().GetCurrentRPM();
+    }
+  }
+
+  // A car sliding sideways meets a kerb. Its wheels cross the line of the
+  // stone (kerbBumps.js) not rolling but scrubbing: the stone stops the
+  // tyres' sideways run at the road, 10 cm up, while the body, its weight
+  // half a metre up, carries on. The engine's wheels only met a step to
+  // climb (a ray or a swept cylinder, straight down) and a car thrown
+  // sideways at 70 km/h hopped onto the pavement on its four wheels. The
+  // blow is given at the tyre, as the stone gives it: the engine turns it
+  // into the roll. Slowly, the tyre climbs it (a jolt); a little faster,
+  // two wheels lift and drop back; past ~35 km/h sideways the car goes
+  // over, onto its side or its roof, and the roll goes on from there
+  // (tumble(), crushTop()). The struck wheel's rim may bend or its tyre
+  // burst. The same for the traffic: a car spun by a crash rolls on the
+  // kerb as the player's does.
+  trip(v, r, n) {
+    const k = this.game.kerbs, d = v.def;
+    const sp = Math.hypot(r.vel.x, r.vel.z);
+    if (sp < 3 || d.bike || d.tram || !v.wheels || v.wheels.length !== 4 || !k.ready()) { r.tw = null; return; }
+    // (the car's axes on the road: s to its left, f ahead)
+    _v.set(1, 0, 0).applyQuaternion(r.q);
+    const sx = _v.x, sz = _v.z;
+    _l.set(0, 0, 1).applyQuaternion(r.q);
+    const fx = _l.x, fz = _l.z;
+    _v.set(0, 1, 0).applyQuaternion(r.q);
+    // (already over on its side: the roll is the engine's now)
+    const upright = _v.y > 0.6;
+    const cur = r.tw ? r.twB || (r.twB = new Float32Array(8)) : new Float32Array(8);
+    for (let i = 0; i < 4; i++) {
+      const p = v.wheels[i].parent.position;
+      cur[2 * i] = r.cur.x + sx * p.x + fx * p.z;
+      cur[2 * i + 1] = r.cur.z + sz * p.x + fz * p.z;
+    }
+    const prev = r.tw;
+    r.twB = prev; r.tw = cur;
+    if (!prev || !upright) return;
+    const vLat = r.vel.x * sx + r.vel.z * sz;
+    if (Math.abs(vLat) < 2) return;
+    const g = this.game, t = g.time, dt = STEP * n;
+    const cd = r.tripT || (r.tripT = [-9, -9, -9, -9]);
+    const w = this.world, sh = Math.hypot(sx, sz) || 1;
+    for (let i = 0; i < 4; i++) {
+      if (t - cd[i] < 0.6) continue;
+      const c = k.crossing(prev[2 * i], prev[2 * i + 1], cur[2 * i], cur[2 * i + 1]);
+      if (!c || !c.up) continue;
+      // (the wheel's own sideways run, spin included, into the stone)
+      const wl = ((cur[2 * i] - prev[2 * i]) * sx + (cur[2 * i + 1] - prev[2 * i + 1]) * sz) / (sh * dt);
+      const vin = wl * (sx * c.nx + sz * c.nz) / sh;
+      if (vin < 2) continue;
+      cd[i] = t;
+      // The stone stops the tyre's sideways run where it meets it, 10 cm
+      // up: the impulse that brings that point of the body to rest along
+      // the kerb's normal (from the body's mass and its inertia, as the
+      // engine reckons them). Slowly the tyre climbs it and only part is
+      // taken; a bus or an armoured van stands on tall stiff tyres that
+      // ride up it.
+      const bi = w.bi;
+      w.tmpR.Set(c.x, 0.1, c.z);
+      const pv = bi.GetPointVelocity(r.id, w.tmpR);
+      const vn = pv.GetX() * c.nx + pv.GetZ() * c.nz;
+      if (vn < 1.5) continue;
+      const com = r.body.GetCenterOfMassPosition();
+      const rx = c.x - com.GetX(), ry = 0.1 - com.GetY(), rz = c.z - com.GetZ();
+      // (r × n, n level)
+      w.tmpV.Set(ry * c.nz, rz * c.nx - rx * c.nz, -ry * c.nx);
+      const ii = bi.GetInverseInertia(r.id).Multiply3x3(w.tmpV);
+      const ix = ii.GetX(), iy = ii.GetY(), iz = ii.GetZ();
+      // n · ((I⁻¹ (r × n)) × r)
+      const ang = c.nx * (iy * rz - iz * ry) + c.nz * (ix * ry - iy * rx);
+      const kEff = 1 / r.mass + ang;
+      const f = clamp((vn - 1.5) / 3.5, 0, 1) * (d.bus || d.armored ? 0.35 : 1) * (this.tripGain ?? TRIP);
+      const Ji = f * vn / kEff;
+      const wx = cur[2 * i], wz = cur[2 * i + 1];
+      w.tmpV.Set(-c.nx * Ji, 0, -c.nz * Ji);
+      w.tmpR.Set(c.x, 0.1, c.z);
+      bi.AddImpulse(r.id, w.tmpV, w.tmpR);
+      bi.ActivateBody(r.id);
+      // (the blow is the stone's, not a crash: the speed after it is the
+      // car's new one, and the flank shove's roll damping is off)
+      const lv = r.body.GetLinearVelocity();
+      r.vel.set(lv.GetX(), lv.GetY(), lv.GetZ());
+      r.sideT = 0;
+      v.tripK = Math.max(v.tripK || 0, vn);
+      v.tripAt = t;
+      // The rim against the stone: bent, the tyre may burst.
+      if (vin > 6.5 && v.bendWheel) {
+        const b0 = v.bent ? v.bent[i] || 0 : 0;
+        v.bendWheel(wx + c.nx * 0.6, wz + c.nz * 0.6, 6.5 + (vin - 6.5) * 1.4);
+        if (v.bent && v.bent[i] > b0 + 0.1) v.bent[i] = b0 + 0.1;
+        if (vin > 9 && rand() < 0.35 && v.burstTyre) v.burstTyre(i);
+      }
+      if (vin > 4 && Math.hypot(wx - g.player.x, wz - g.player.z) < 120) g.audio.crash(Math.min(14, vin * 1.1), wx, wz);
     }
   }
 

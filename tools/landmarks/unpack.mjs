@@ -30,6 +30,9 @@ for (const id of ids) {
     const m = node.getMesh(); if (!m) continue;
     for (const p of m.listPrimitives()) {
       const name = m.getName() || node.getName();
+      // (a block's mesh can hold more primitives than its photomesh, the missed walls painted flat
+      // (`-facades`) or the game's wall fills: the biggest one is the block)
+      if (meshes[name] && meshes[name].index.length >= p.getIndices().getCount()) continue;
       const o = {};
       const M = node.getWorldMatrix();
       for (const a of p.listAttributes()) { const s = p.listSemantics()[p.listAttributes().indexOf(a)]; o[s] = { n: a.getElementSize(), data: Array.from(a.getArray()) }; }

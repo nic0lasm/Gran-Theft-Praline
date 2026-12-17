@@ -265,6 +265,16 @@ barriers, parked motorbikes, bins, bus shelters, the "teeth" a row of bollards l
 The plan now lists 542 ground floors. The game's stone string course over the shops (glbDetail.js) is
 no longer laid along these walls: the sheet runs up over the cut and shows the real moulding, and the
 course stood in front of it like a plank.
+lyon-35 did the rive gauche (`rivegauche-*`): 1,964 Grand Lyon car pictures within 22 m of the 77 sharp blocks'
+walls (`cars.py`; the collections uploaded again on 3 June 2021 dropped), one database mapped in four districts
+along the game's z (`walk/README` "Car pictures"); the middle one came out bent (cameras 0.74 m apart in height
+over the street) and was mapped again in two halves. Five models, 1,823 pictures placed, walls at 0.12 to 0.21 m
+from the photomesh. 44 blocks painted (16 are seen by no placed picture: the east of the rive gauche has no car
+picture, and the far south broke into small models that fit badly, as in lyon-27), 155 walls on the contact
+sheets, 74 kept (about 1 km) on 29 blocks; turned down besides the usual: Vélo'v stations, scaffolding,
+courtyard railings flattened on the wall. The plan lists 616 ground floors. `unpack.mjs` now keeps a block's
+photographed primitive when its mesh also holds the missed walls painted flat (`-facades`): it kept the last
+one, two triangles, and those blocks could not be painted.
 
 ```sh
 python3 rig.py                                          # once, after some registrations
