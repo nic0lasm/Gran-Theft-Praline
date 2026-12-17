@@ -569,7 +569,7 @@ export class Vehicle {
       hood.broken = true; hood.hold = null;
       hood.w = Math.max(hood.w, 2 + k * 0.12 + Math.random() * 2); hood.a = Math.max(hood.a, 0.05);
       this.doorBusy = true;
-      if (k > 24 && Math.random() < 0.3) this.tearDoor(hood, 2);
+      if (k > 18 && Math.random() < clamp((k - 18) / 14, 0, 0.6)) this.tearDoor(hood, 2);
     }
     // Rammed from behind: the boot's catch gives and the lid flies up.
     const boot = this.boot;
@@ -853,6 +853,7 @@ export class Vehicle {
     for (const d of this.doors.concat(this.torn || [])) if (d.glassGone) { d.glassGone = false; if (d.glass) d.glass.visible = true; }
     // (new doors for the ones torn off)
     for (const d of this.torn || []) {
+      if (d.panel && DENTS.panelBack) DENTS.panelBack(d);
       const i = LOOSE.indexOf(d.loose);
       if (i >= 0) LOOSE.splice(i, 1);
       this.chassis.add(d.pivot);
@@ -1140,6 +1141,10 @@ export class Vehicle {
       lo = Math.max(lo, d.hood ? d.home.y - g.boundingBox.min.y : d.s > 0 ? d.home.x - g.boundingBox.min.x : g.boundingBox.max.x - d.home.x);
     }
     (this.torn || (this.torn = [])).push(d);
+    this.rev++;
+    // A body of the physics engine when it is there (systems/loosePanels.js):
+    // it flies, flutters, slides and lies where the street lets it.
+    if (DENTS.panelOff && DENTS.panelOff(this, d, kick, lift)) { if (DENTS.slam) DENTS.slam(this, d); return; }
     // (a bonnet torn off by the wind sails up and back over the roof)
     const air = d.hood ? 0.45 : 0.7, up = d.hood ? 2.5 + Math.abs(this.forwardSpeed) * 0.12 : 1.2;
     LOOSE.push(d.loose = {

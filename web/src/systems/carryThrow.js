@@ -19,10 +19,11 @@ const MAX_KG = 25;
 const NAME = {
   chair: 'la chaise', table: 'la table', bucket: 'le seau de fleurs', bloom: 'le bac à fleurs', fruit: 'la cagette',
   bin: 'la poubelle', sign: 'le panneau', bike: 'le vélo', velov: 'le Vélo’v', hoop: 'l’arceau', wheel: 'la roue',
+  door: 'la portière', hood: 'le capot', lid: 'le capot du coffre',
 };
 // Standing (not knocked down), only what stands free on the pavement.
 const STANDING = new Set(['chair', 'table', 'bucket', 'bloom', 'fruit']);
-const KG = { chair: 5, table: 14, bucket: 9, bloom: 12, fruit: 12, bin: 12, sign: 18, bike: 15, velov: 22, hoop: 9, wheel: 18 };
+const KG = { chair: 5, table: 14, bucket: 9, bloom: 12, fruit: 12, bin: 12, sign: 18, bike: 15, velov: 22, hoop: 9, wheel: 18, door: 22, hood: 15, lid: 12 };
 // The energy of a throw (J): a light thing leaves faster, never above THROW_MAX.
 const THROW_E = 260, THROW_MAX = 13;
 const REACH = 1.5;
