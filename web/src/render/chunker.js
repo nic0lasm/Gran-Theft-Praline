@@ -525,7 +525,7 @@ function hideBins(fr, hid, camera) {
     if (occ) {
       const P = boxOccluders(box);
       if (fast && P.length && noneOccluded(box.userData._occS)) { occ = false; binOcclusion.clear++; }
-      else if (allOccluded(camera, P, fast ? box.userData.leaves : undefined)) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
+      else if (allOccluded(camera, P, fast ? box.userData.leaves : undefined, fr)) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
     }
     const sub = box.userData.boxes;
     for (let i = 0; i < sub.length; i++) walk(sub[i], occ);

@@ -27,7 +27,7 @@ import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker, installSupers, chunkSupers, groupCull, chunkBins, binOcclusion } from './chunker.js';
 import { uploadNow } from './release.js';
 import { batchCells } from './batchCull.js';
-import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './occlusion.js';
+import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum } from './occlusion.js';
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
@@ -340,6 +340,7 @@ export class Graphics {
     this.shadowCache = shadowCache;
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
+    this.binFrustum = binFrustum; // (off for comparisons)
     this.occlusionProbe = occlusionProbe;
     this.lodPending = lodPending;
     scene.matrixWorldAutoUpdate = false;
