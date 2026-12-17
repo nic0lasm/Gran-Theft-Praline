@@ -307,15 +307,28 @@ export function occludersOf(list) {
 // test would not run for it). Each object's answer is kept for the frame
 // (the boxes nest: a cell is asked again by the box inside, and by three's
 // own test after), on the object itself: list as given to occludersOf.
-export function allOccluded(camera, P, list) {
+// With the view's frustum (fr: the one three tests them against in that
+// render), one out of it counts as hidden too, without asking the horizon:
+// three would leave it out of the view first, before this test, so nothing
+// in the set would be drawn either way. (The boxes of the chunker reach
+// round the view's sides: some two cells in three asked here lay out of
+// view, behind the camera even, each of them worked out along the rays
+// there.)
+export const binFrustum = { on: true, out: 0 }; // (off for comparisons)
+export function allOccluded(camera, P, list, fr) {
   if (!live || !P.length || !(camera === occlusion.camera || occlusion.mirrors.has(camera))) return false;
   if (list === undefined || !occlusion.memo) {
     for (let i = 0; i < P.length; i += 5) if (!occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4])) return false;
     return true;
   }
+  const byFr = fr !== undefined && binFrustum.on && threeTest !== null;
   for (let i = 0, j = 0; i < P.length; i += 5, j++) {
     const o = list[j];
-    if (o._ocF === frame) { if (o._ocR === false) return false; continue; }
+    if (o._ocF === frame) {
+      if (o._ocR === false && !(byFr && !threeTest.call(fr, o))) return false;
+      continue;
+    }
+    if (byFr && !threeTest.call(fr, o)) { binFrustum.out++; continue; }
     const r = occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4]);
     o._ocF = frame; o._ocR = r; o._ocB = P; o._ocI = i;
     if (!r) return false;
@@ -341,12 +354,15 @@ export function noneOccluded(S) {
   return clearQ();
 }
 
+// (three's own frustum test of an object, before any of the tests added to it)
+let threeTest = null;
 let installed = false;
 export function installOcclusion(renderer) {
   if (installed) return;
   installed = true;
   let active = false, mirror = false;
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
+  threeTest = orig;
   F.intersectsObject = function (object) {
     if (!orig.call(this, object)) return false;
     // (the river mirror: where no water reads it, see mirrorCull.js)
