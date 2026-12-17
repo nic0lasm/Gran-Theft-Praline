@@ -103,7 +103,7 @@ export class BikeSpills {
     v.parked = false;
     if (dist(v.x, v.z, pl.x, pl.z) < 90 && kind !== 'shot') g.audio.crash(Math.min(12, 3 + k * 0.6), v.x, v.z);
     this.n[kind] = (this.n[kind] || 0) + 1;
-    this.last = { kind, v, p, k: +k.toFixed ? +k.toFixed(1) : k, t: g.time };
+    this.last = { kind, v, p, k, t: g.time };
     if (!p.dead) this.down.push({ v, p, t: 0 });
     return p;
   }
@@ -192,7 +192,7 @@ export function remountBrain(p, dt) {
   const g = p.game, R = p.remount, v = R && R.v, pl = g.player;
   if (!R) { p.brain = null; return; }
   R.t += dt;
-  const gone = !v || v.removed || v.dead || v.driver || v.health < v.maxHealth * 0.3 || v.plunge || v.towBy;
+  const gone = !v || v.removed || v.dead || v.driver || v.health < v.maxHealth * 0.15 || v.plunge || v.towBy;
   const threat = (g.input.aiming() && !pl.vehicle && dist(p.x, p.z, pl.x, pl.z) < 25) || (p.hurtBy && R.t > 0.5) || pl.vehicle === v;
   if (gone || threat || p.health < 25 || R.t > 45 || dist(p.x, p.z, v.x, v.z) > 30) {
     p.brain = null; p.remount = null;
@@ -254,15 +254,12 @@ export function remountBrain(p, dt) {
   }
 }
 
-// Which way is up for a body turned by q, and to which side it lies.
+// How far up the body turned by q still points (y of its up axis), and to
+// which side it lies (y of its +x axis: > 0, the top went to -x, a lean > 0).
 const _up = { y: 1, side: 1 };
 function upOf(q) {
-  // the body's up axis (0, 1, 0) turned by q
-  const x = 2 * (q.x * q.y - q.w * q.z), y = 1 - 2 * (q.x * q.x + q.z * q.z), z = 2 * (q.y * q.z + q.w * q.x);
-  // its right axis (1, 0, 0), to tell the side it fell to
-  const rx = 1 - 2 * (q.y * q.y + q.z * q.z), ry = 2 * (q.x * q.y + q.w * q.z), rz = 2 * (q.x * q.z - q.w * q.y);
-  _up.y = y; _up.side = ry > 0 ? 1 : -1;
-  void x; void z; void rx; void rz;
+  _up.y = 1 - 2 * (q.x * q.x + q.z * q.z);
+  _up.side = 2 * (q.x * q.y + q.w * q.z) > 0 ? 1 : -1;
   return _up;
 }
 
