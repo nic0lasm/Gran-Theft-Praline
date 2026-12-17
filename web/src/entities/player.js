@@ -1104,7 +1104,8 @@ export class Player {
     if (g.cover.active) g.cover.leave();
     // The driver's door (left) unless a wall stands there.
     const a = v.doorPoint(1), b = v.doorPoint(-1);
-    const side = g.grid.blocked(a.x, a.z) && !g.grid.blocked(b.x, b.z) ? -1 : 1;
+    // (or its door jammed by a side crash)
+    const side = (g.grid.blocked(a.x, a.z) || (v.doorJammed && v.doorJammed(1))) && !g.grid.blocked(b.x, b.z) && !(v.doorJammed && v.doorJammed(-1)) ? -1 : 1;
     // On the other side of the car: round the nearer bumper, not through it.
     const rx = Math.cos(v.heading), rz = -Math.sin(v.heading), fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     const lat = (this.x - v.x) * rx + (this.z - v.z) * rz, along = (this.x - v.x) * fx + (this.z - v.z) * fz;
@@ -1331,9 +1332,12 @@ export class Player {
     if (seated) this.h.root.getWorldPosition(_seat);
     let outSide = 1;
     // (from the passenger seat: out on that side first)
-    for (const side of this.seatIdx === 1 && v.driver !== 'player' ? [-1, 1] : [1, -1]) {
+    // (a door jammed by a side crash: out over the seats on the other side)
+    let order = this.seatIdx === 1 && v.driver !== 'player' ? [-1, 1] : [1, -1];
+    if (v.doorJammed && v.doorJammed(order[0]) && !v.doorJammed(order[1])) order = [order[1], order[0]];
+    for (const side of order) {
       const p = v.doorPoint(side);
-      if (!g.grid.blocked(p.x, p.z) || side === -1) {
+      if (!g.grid.blocked(p.x, p.z) || side === order[1]) {
         this.x = p.x; this.z = p.z; outSide = side;
         break;
       }
