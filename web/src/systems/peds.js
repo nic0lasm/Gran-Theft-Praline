@@ -87,6 +87,7 @@ export class Ped {
     this.dead = false;
     this.deadTime = 0;
     this.y = 0; this.fly = null; this.rag = null;
+    this.movedF = 0; // (the frame it was last placed or posed in: matrices.js)
     this.inVehicle = null;
     this.radius = 0.35;
     this.shootCd = rand.range(0.5, 1.5);
@@ -102,7 +103,8 @@ export class Ped {
   sync() {
     const r = this.h.root;
     // (placed or posed in this frame: its matrices are walked, matrices.js)
-    r._movedF = matrixStill.frame; r._stillF = 0;
+    this.movedF = matrixStill.frame;
+    if (r._stillF !== 0) r._stillF = 0;
     if (this.inVehicle) {
       const v = this.inVehicle;
       const crew = v.crew ? v.crew.indexOf(this) : -1;
@@ -626,7 +628,7 @@ export class Ped {
     // (neither posed nor placed: its tree, as it stands since the last
     // frame's matrices, is passed over by the next one, matrices.js; not
     // with an avatar on, which avatarFrame poses on its own)
-    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); else if (!this.h.avatar && this.h.root._movedF !== matrixStill.frame) stillAt(this.h.root); return; }
+    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); else if (!this.h.avatar && this.movedF !== matrixStill.frame) stillAt(this.h.root); return; }
     const adt = this.animAcc;
     this.animN = 0; this.animAcc = 0;
     if (this.disarmT > 0) {
