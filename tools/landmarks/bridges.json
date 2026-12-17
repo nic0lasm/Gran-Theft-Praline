@@ -1,0 +1,55 @@
+{
+ "_doc": "Bridges whose two faces (arches, spandrels, cornices, piers) are rebuilt from the Métropole de Lyon 2023 photomesh (Licence Ouverte 2.0) by bridges.cjs. name: the bridge in web/src/world/farCity.json (BD TOPO footprint, OSM name). Optional: front/thick (kept in front of / behind the face's plane, m), cut (top of the faces above the road, m), reference (the sunlit side whose colour both take: amont or aval), deckY/waterY (real heights when the photomesh's are wrong), parapet (fonte: a cast-iron railing; pierre, the default: a solid stone parapet), game (false: left to the game's own stone, the photomesh too poor).",
+ "wilson": {
+  "name": "pont Wilson"
+ },
+ "gallieni": {
+  "name": "pont Gallieni",
+  "game": false
+ },
+ "universite": {
+  "name": "pont de l'Université",
+  "parapet": "fonte"
+ },
+ "guillotiere": {
+  "name": "pont de la Guillotière"
+ },
+ "lafayette": {
+  "name": "pont Lafayette",
+  "parapet": "fonte"
+ },
+ "kitchener": {
+  "name": "pont Kitchener-Marchand",
+  "game": false
+ },
+ "marechal-juin": {
+  "name": "pont Maréchal Juin",
+  "game": false
+ },
+ "bonaparte": {
+  "name": "pont Bonaparte"
+ },
+ "morand": {
+  "name": "pont Morand",
+  "parapet": "fonte"
+ },
+ "college": {
+  "name": "passerelle du Collège-Famille Péju"
+ },
+ "feuillee": {
+  "name": "pont de la Feuillée"
+ },
+ "palais-justice": {
+  "name": "passerelle du Palais de Justice"
+ },
+ "saint-vincent": {
+  "name": "passerelle Saint-Vincent"
+ },
+ "saint-georges": {
+  "name": "passerelle Saint-Georges"
+ },
+ "homme-roche": {
+  "name": "passerelle de l'Homme de la Roche",
+  "game": false
+ }
+}
