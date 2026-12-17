@@ -65,6 +65,8 @@ const KIND = {
   door: { m: 22, snap: 0, e: 0.15, snd: 'metal' },
   hood: { m: 15, snap: 0, e: 0.15, snd: 'metal' },
   lid: { m: 12, snap: 0, e: 0.15, snd: 'metal' },
+  // (a bumper, its plastic skin and the clips: light, springy)
+  bumper: { m: 6, snap: 0, e: 0.3, snd: 'plastic' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
 // What the player on foot cannot walk through, though its cell is free on

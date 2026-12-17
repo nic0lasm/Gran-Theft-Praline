@@ -7,7 +7,7 @@ nothing else. This script takes the real paint off the Métropole de Lyon's
 orthophotograph of 2023 (5 cm, Licence Ouverte 2.0, WMS of
 imagerie.data.grandlyon.com, layer ortho_2023): centre lines, lane and edge
 lines, dashes, zebras, stop and give-way lines, arrows, cycle-lane bicycles,
-speed numbers, parking bays, words.
+the word BUS, parking bays.
 
   - the picture is fetched in tiles of T metres with a margin of M round them
     (cached in assets/geo/raw/lyon/ortho2023, never committed), only where
@@ -28,7 +28,20 @@ speed numbers, parking bays, words.
   - each piece of paint is kept straight (a rectangle) when it fills its
     oriented box, as drawn otherwise (its outline and holes, simplified to
     a centimetre or two), cut to its tile, then cut in triangles;
-  - its wear: how much brighter than the road it stands, 0 (faint) to 1.
+  - its wear: how much brighter than the road it stands, 0 (faint) to 1;
+  - the signs (arrows, cycle figurines and their small arrows, the word
+    BUS) are drawn as the road signing instruction draws them
+    (paint_signs.py), where they fit the picture: what is lighter than the
+    asphalt round it (Otsu's threshold over the group) must fill the
+    drawing and leave its box round it bare (an arrow's head out to its
+    wings, its shaft thin), the light must follow the drawing in the
+    picture (correlation 0.7, in 2022 too unless crisp: 0.85), its edges
+    sharp; a figurine's small arrow only by a figurine, the letters of BUS
+    each in its third of the word's box;
+  - by a parked car (light or dark body, 0.6-0.8 m round), only crisp
+    paint; a short piece (under 2 m) only on bare asphalt (a light edge
+    with a car, a bicycle, a person right by it is theirs); a small blob
+    (under 1.5 m) only a dash.
 
 Output: web/src/world/roadPaint.json (Licence Ouverte 2.0, Métropole de
 Lyon, orthophotographie 2023):
@@ -223,7 +236,7 @@ def detect(im, im2, road, limits):
     vans, people, glints) is not. Streets marked anew in between keep their
     plain lines from this year alone (judged harder)."""
     c1, rid, side, L = contrast(im)
-    c2 = contrast(im2)[0]
+    c2, _, _, L2 = contrast(im2)
     r = int(round(VOTE_R / PX))
     c2 = cv2.dilate(c2, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
     both = np.minimum(c1, c2)
@@ -299,6 +312,42 @@ def detect(im, im2, road, limits):
     nearcar = cv2.dilate(carb, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rc + 1, 2 * rc + 1))) > 0
     out = []
     nxt = [n]
+    lab = lab.astype(np.int32)
+    # the signs first (an arrow's head is broad, a figurine is crooked: the
+    # pieces' judge would drop them)
+    # (the game's carriageway is another survey's, a metre or two off in
+    # places: a sign there is looked for a little further out)
+    rs = int(round(1.5 / PX))
+    wide = cv2.dilate(road.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rs + 1, 2 * rs + 1))) > 0
+    sm1, sm2 = sign_masks(L, L2, sat, hue, wide & ~vmask & ~limits)
+    done = np.zeros(L.shape, bool)
+    found = []
+    for src_, strict_ in ((sm1 & sm2, False), (sm1 & ~cv2.dilate((sm1 & sm2).astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool), True)):
+        found += signs(src_.astype(np.uint8), carish, L, L2, strict_, done)
+    # (a cycle lane's small arrow goes with a figurine: alone, it is the end
+    # of a line as likely)
+    from paint_signs import SMALL
+    bikes = [np.concatenate([o for o, hs in s['rings']]).mean(0) for s in found if s['name'] == 'velo']
+    taken = np.zeros(L.shape, bool)
+    for s in found:
+        c = np.concatenate([o for o, hs in s['rings']]).mean(0)
+        if s['name'] in SMALL and (not bikes or min(np.hypot(*(c - b)) for b in bikes) * PX > 3.5):
+            continue
+        # (its middle on the game's carriageway: a sign on a cycle track
+        # up on the pavement, where the game draws pavement, is not drawn)
+        ci, cj = int(round(c[0])), int(round(c[1]))
+        if not (0 <= cj < road.shape[0] and 0 <= ci < road.shape[1] and road[cj, ci]):
+            continue
+        sl_y, sl_x, obs = s['px']
+        taken[sl_y, sl_x] |= obs
+        con = float(np.median(rid[sl_y, sl_x][obs]) / max(30.0, float(np.median(side[sl_y, sl_x][obs]))))
+        out.append(dict(sign=s['name'], f=s['f'], tc=s.get('tc', 0), ec=s.get('ec', 0), n1=s.get('n1', 0), n2=s.get('n2', 0), rings=s['rings'], straight=False,
+                        yellow=bool(yellow[sl_y, sl_x][obs].mean() > 0.5), wear=float(np.clip((con - 0.25) / 0.9, 0, 1))))
+    # their pixels are theirs: no piece of them is judged again
+    lab[cv2.dilate(taken.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 0
+
+    k_near = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    k_far = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41))
 
     def judge(i, x, y, w, h, split, strict):
         sub = lab[y:y + h, x:x + w] == i
@@ -356,22 +405,601 @@ def detect(im, im2, road, limits):
                 return
         if not straight and (bc < 0.2 or (nearveg | nearcar | neardark)[y:y + h, x:x + w][sub].any()):
             return
+        # a small blob is a dash or nothing (a tail light, a person, a
+        # sunfleck: the signs, arrows and figurines, are matched apart)
+        if Lm < 1.5 and not (fill >= 0.7 and short <= 0.35):
+            return
+        if Lm < 2.0:
+            # and a dash lies on bare asphalt: a short light edge with a car
+            # (or a bicycle, a person) right by it is that car's
+            x0_, y0_ = max(0, x - 22), max(0, y - 22)
+            x1_, y1_ = min(L.shape[1], x + w + 22), min(L.shape[0], y + h + 22)
+            s2 = np.zeros((y1_ - y0_, x1_ - x0_), np.uint8)
+            s2[y - y0_:y - y0_ + h, x - x0_:x - x0_ + w] = sub
+            ring = (cv2.dilate(s2, k_far) > 0) & ~(cv2.dilate(s2, k_near) > 0) & road[y0_:y1_, x0_:x1_]
+            if ring.sum() > 50:
+                dev = np.abs(L[y0_:y1_, x0_:x1_] - Lbg[y0_:y1_, x0_:x1_])[ring]
+                if (dev > 28).mean() > 0.22:
+                    return
+        # by a parked car: only crisp paint (a ragged strip along a car's side
+        # is its rim or its shadow's edge, a short blob its chrome)
+        nc = float((nearcar | neardark)[y:y + h, x:x + w][sub].mean())
+        if nc > 0.3 and not (straight and fill >= 0.7 and (Lm >= 1.0 or short <= 0.3)):
+            return
         con = float(np.median(rid[y:y + h, x:x + w][sub]) / max(30.0, float(np.median(side[y:y + h, x:x + w][sub]))))
         out.append(dict(i=i, box=(x, y, w, h), rect=rect, straight=straight and (fill >= 0.7 or short <= 0.75 and Lm >= 1.5),
                         yellow=bool(yellow[y:y + h, x:x + w][sub].mean() > 0.5),
-                        wear=float(np.clip((con - 0.25) / 0.9, 0, 1))))
+                        wear=float(np.clip((con - 0.25) / 0.9, 0, 1)),
+                        nc=nc, lm=Lm, short=short, fill=fill))
 
-    lab = lab.astype(np.int32)
     for i in range(1, n):
         judge(i, *st[i, :4], True, i >= nv)
+    out = zebras(out, lab, L, L2, road)
     seen = road & ~vmask
     return lab, out, seen
+
+
+
+def _axis(pc):
+    (cx, cy), (rw, rh), a = pc['rect']
+    x, y = pc['box'][:2]
+    t = np.radians(a if rw >= rh else a + 90)
+    return np.array([x + cx, y + cy]), np.array([np.cos(t), np.sin(t)])
+
+
+def _bar_mask(c, u, length, width, shape):
+    """A bar's pixels: centre c and axis u in pixels, sizes in metres."""
+    ang = np.degrees(np.arctan2(u[1], u[0]))
+    pts = cv2.boxPoints(((float(c[0]), float(c[1])), (length / PX, width / PX), float(ang)))
+    m = np.zeros(shape, np.uint8)
+    cv2.fillPoly(m, [np.round(pts * 4).astype(np.int32)], 1, shift=2)
+    return m.astype(bool)
+
+
+def zebras(out, lab, L, L2, road):
+    """Zebras made whole: a car or a passer-by on a crossing in one year
+    hides a bar or cuts it short. Along a row of three whole bars or more
+    (parallel, a metre or so apart), each place of the row, and the next
+    places on, gets its bar where either year shows a light bar there
+    against the dark gaps beside it."""
+    bars = [pc for pc in out if pc['straight'] and pc['fill'] >= 0.65
+            and 0.35 <= pc['short'] <= 0.7 and 2.0 <= pc['lm'] <= 6.5]
+    ax = [_axis(pc) for pc in bars]
+    n = len(bars)
+    root = list(range(n))
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            (c, u), (c2, u2) = ax[i], ax[j]
+            if abs(float(u @ u2)) < 0.97 or abs(bars[i]['lm'] - bars[j]['lm']) > 0.35 * max(bars[i]['lm'], bars[j]['lm']):
+                continue
+            d = (c2 - c) * PX
+            if 0.8 <= abs(float(d @ np.array([-u[1], u[0]]))) <= 1.6 and abs(float(d @ u)) <= 0.6:
+                root[find(i)] = find(j)
+    rows = {}
+    for i in range(n):
+        rows.setdefault(find(i), []).append(i)
+    drop, add = set(), []
+    for row in rows.values():
+        if len(row) < 3:
+            continue
+        u = ax[row[0]][1]
+        nrm = np.array([-u[1], u[0]])
+        cs = np.array([ax[i][0] for i in row])
+        t = (cs - cs[0]) @ nrm * PX
+        o = np.argsort(t)
+        t, row, cs = t[o], [row[k] for k in o], cs[o]
+        gaps = np.diff(t)
+        sp = float(np.median(gaps[gaps < 1.7])) if (gaps < 1.7).any() else 0
+        if not 0.8 <= sp <= 1.6:
+            continue
+        length = float(np.median([bars[i]['lm'] for i in row]))
+        width = float(np.median([bars[i]['short'] for i in row]))
+        along = float(np.median((cs - cs[0]) @ u))
+        base = cs[0] + along * u
+        wear = float(np.median([bars[i]['wear'] for i in row]))
+        yel = sum(bars[i]['yellow'] for i in row) * 2 > len(row)
+        have = {int(round(tk / sp)): i for tk, i in zip(t, row)}
+        k0, k1 = min(have), max(have)
+        def bar_ok(k):
+            c = base + k * sp / PX * nrm
+            R = _bar_mask(c, u, length, width, L.shape)
+            if R.sum() < 50 or road[R].mean() < 0.8:
+                return False
+            G = (_bar_mask(c + sp / 2 / PX * nrm, u, length, (sp - width) * 0.6, L.shape)
+                 | _bar_mask(c - sp / 2 / PX * nrm, u, length, (sp - width) * 0.6, L.shape))
+            if G.sum() < 50:
+                return False
+            for Ly in (L, L2):
+                g = float(np.median(Ly[G]))
+                if float(np.median(Ly[R])) - g > 25 and (Ly[R] > g + 20).mean() > 0.6:
+                    return c
+            return False
+        ks = list(range(k0, k1 + 1))
+        for step in (-1, 1):
+            k = k0 - 1 if step < 0 else k1 + 1
+            for _ in range(8):
+                if k in have or bar_ok(k) is False:
+                    break
+                ks.append(k)
+                k += step
+        for k in ks:
+            i = have.get(k)
+            if i is not None and bars[i]['lm'] >= 0.85 * length:
+                continue
+            c = bar_ok(k)
+            if c is False:
+                continue
+            R = _bar_mask(c, u, length, width, L.shape)
+            # (a cut piece of it is replaced by the whole bar)
+            for pc in out:
+                if pc['straight'] and not pc.get('sign') and pc['lm'] < length:
+                    pcc = _axis(pc)[0]
+                    yi, xi = int(round(pcc[1])), int(round(pcc[0]))
+                    if 0 <= yi < R.shape[0] and 0 <= xi < R.shape[1] and R[yi, xi]:
+                        drop.add(id(pc))
+            nid = int(lab.max()) + 1
+            lab[R & (lab == 0)] = nid
+            add.append(dict(i=nid, box=(0, 0, L.shape[1], L.shape[0]),
+                            rect=((float(c[0]), float(c[1])), (length / PX - 1, width / PX - 1), float(np.degrees(np.arctan2(u[1], u[0])))),
+                            straight=True, yellow=yel, wear=wear, nc=0.0, lm=length, short=width, fill=1.0))
+    return [pc for pc in out if id(pc) not in drop] + add
+
+
+# ---- the signs (arrows, cycle figurines, BUS): matched to the instruction's
+# drawings and painted as drawn there, where the picture is too worn or too
+# blurred to draw them itself
+
+SIGN_GAP = 0.2     # pieces this close are one sign (metres)
+WORD_GAP = 0.55    # letters this close are one word (metres)
+CANDS = None      # (a list to gather every candidate in: tuning)
+SIGN_F = 0.62      # how well a sign must fit what is painted (F1 of pixels)
+
+
+def _bounds(sign):
+    pts = np.array([p for o, hs in sign for p in o])
+    return pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()
+
+
+def _place(sign, c, ev, sx, sy):
+    """The sign's rings in picture pixels: its box centred on c, its y
+    along ev (a unit vector in the picture), scaled by sx across, sy along."""
+    eu = np.array([-ev[1], ev[0]])
+    bx0, by0, bx1, by1 = _bounds(sign)
+    mx, my = (bx0 + bx1) / 2, (by0 + by1) / 2
+    out = []
+    for o, hs in sign:
+        f = lambda r: np.array([c + ((x - mx) * sx * eu + (y - my) * sy * ev) / PX for x, y in r])
+        out.append((f(o), [f(h) for h in hs]))
+    return out
+
+
+def _place_frame(rings, sign, c, ev, sx, sy):
+    """Rings given in a sign's own frame, placed as _place places it."""
+    eu = np.array([-ev[1], ev[0]])
+    bx0, by0, bx1, by1 = _bounds(sign)
+    mx, my = (bx0 + bx1) / 2, (by0 + by1) / 2
+    f = lambda r: np.array([c + ((x - mx) * sx * eu + (y - my) * sy * ev) / PX for x, y in r])
+    return [(f(o), [f(h) for h in hs]) for o, hs in rings]
+
+
+def _raster(rings, shape):
+    m = np.zeros(shape, np.uint8)
+    for o, hs in rings:
+        cv2.fillPoly(m, [np.round(o * 4).astype(np.int32)], 1, lineType=cv2.LINE_8, shift=2)
+        for h in hs:
+            cv2.fillPoly(m, [np.round(h * 4).astype(np.int32)], 0, lineType=cv2.LINE_8, shift=2)
+    return m
+
+
+def _fit(obs, T, k3, box=None):
+    """F1 of the sign's pixels against what is painted (1 px of slack), and
+    how much of the sign's box round it is painted (its arrow head's
+    sides, a figurine's gaps: a bar or a blob fills them)."""
+    nt, no = T.sum(), obs.sum()
+    if nt == 0 or no == 0:
+        return 0.0, 0.0, 0.0, 1.0
+    rec = (T & cv2.dilate(obs, k3)).sum() / nt
+    Td = cv2.dilate(T, k3)
+    prec = (obs & Td).sum() / no
+    neg = 1.0
+    if box is not None:
+        nb = box & ~Td
+        neg = (obs & nb).sum() / max(nb.sum(), 1)
+    return 2 * rec * prec / max(rec + prec, 1e-6), rec, prec, neg
+
+
+def _frame(pts, ev):
+    eu = np.array([-ev[1], ev[0]])
+    return pts @ eu, pts @ ev
+
+
+def _judge_pose(sign, arrow, lit, c, ev, sx, sy, k):
+    """How well the sign at this pose stands for the light paint lit (its
+    window): None if a part of it is missing or something else fills its
+    box, else (fit, recall, precision, its broad parts)."""
+    k3, k5, k9 = k
+    bx0, by0, bx1, by1 = _bounds(sign)
+    T = _raster(_place(sign, c, ev, sx, sy), lit.shape)
+    nt = T.sum()
+    if nt < 20:
+        return None
+    # (all of it in the picture: not cut by the window's edge)
+    area = sum(Polygon(o, hs).area for o, hs in sign) * sx * sy / (PX * PX)
+    if nt < 0.85 * area:
+        return None
+    B = _raster(_place([[[[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], []]], c, ev, sx, sy), lit.shape)
+    Bd = cv2.dilate(B, k5)
+    obs = lit & Bd
+    no = obs.sum()
+    if no == 0:
+        return None
+    od = cv2.dilate(obs, k3)
+    Td = cv2.dilate(T, k3)
+    rec = (T & od).sum() / nt
+    prec = (obs & Td).sum() / no
+    if rec < 0.6 or prec < 0.6:
+        return None
+    # what fills the sign's box besides it
+    nb = Bd & ~Td
+    neg = (obs & nb).sum() / max(nb.sum(), 1)
+    if neg > 0.12:
+        return None
+    # each part of it painted: its broad parts (an arrow's head, a
+    # figurine's wheels) and its thin ones (shaft, frame)
+    thick = cv2.morphologyEx(T, cv2.MORPH_OPEN, k5)
+    thin = T & ~cv2.dilate(thick, k3)
+    rt = (thick & od).sum() / max(thick.sum(), 1)
+    rn = (thin & od).sum() / max(thin.sum(), 1) if thin.sum() > 10 else 1.0
+    if rt < 0.75 or rn < 0.5:
+        return None
+    if arrow:
+        # (an arrow's head out to its wings: a dash along its shaft fills
+        # only the middle of it)
+        bx = [[[[-0.13, by0 - 1], [0.13, by0 - 1], [0.13, by1 + 1], [-0.13, by1 + 1]], []]]
+        key = T & ~_raster(_place_frame(bx, sign, c, ev, sx, sy), lit.shape)
+        if (key & od).sum() < 0.7 * max(key.sum(), 1):
+            return None
+    if thin.sum() > 10:
+        # (and its thin parts thin: a broad dash is no shaft)
+        zone = cv2.dilate(thin, k9) & ~Td
+        if (obs & zone).sum() > 0.12 * max(zone.sum(), 1):
+            return None
+    f = 2 * rec * prec / (rec + prec) - 2 * max(0.0, neg - 0.04)
+    return f, rec, prec, thick
+
+
+def _ncc(Lw, T, B):
+    """How much the picture's light follows the sign's drawing over its box
+    (normalised cross-correlation: light on the sign, dark off it)."""
+    m = cv2.dilate(B, np.ones((5, 5), np.uint8)) > 0
+    a = Lw[m].astype(np.float64)
+    t = cv2.GaussianBlur(T.astype(np.float32), (0, 0), 0.8)[m]
+    a -= a.mean()
+    t -= t.mean()
+    d = np.sqrt((a * a).sum() * (t * t).sum())
+    return float((a * t).sum() / d) if d > 0 else 0.0
+
+
+def match_sign(grp, lit, Lw=None, Lw2=None):
+    """The best sign for a group of painted pixels grp (a window; lit: the
+    light paint over the whole window): its name, pose (centre, direction,
+    scales), fit; or None."""
+    from paint_signs import SIGNS, ARROWS, SMALL
+    # (the light paint it belongs to, whole: the group may hold only the
+    # part of a worn sign both years show)
+    n, ll, ls, _ = cv2.connectedComponentsWithStats(lit, 8)
+    ids = np.unique(ll[grp > 0])
+    ok = [i for i in ids if i and max(ls[i, 2], ls[i, 3]) * PX <= 6.0]
+    seed = np.isin(ll, ok) if ok else grp > 0
+    seedm = (seed | (grp > 0)).astype(np.uint8)
+    ys, xs = np.nonzero(seed | (grp > 0))
+    pts = np.stack([xs, ys], 1).astype(np.float64)
+    rect = cv2.minAreaRect(pts.astype(np.float32))
+    a0 = np.deg2rad(rect[2] + (90 if rect[1][1] > rect[1][0] else 0))
+    k = (np.ones((3, 3), np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    best = None
+    for name, sign in SIGNS.items():
+        bx0, by0, bx1, by1 = _bounds(sign)
+        wt, ht = bx1 - bx0, by1 - by0
+        arrow = name in ARROWS
+        for flip in ((0, np.pi) if arrow else (0, np.pi / 2, np.pi, 1.5 * np.pi)):
+            for d in (-0.05, 0.0, 0.05):
+                a = a0 + flip + d
+                ev = np.array([np.cos(a), np.sin(a)])
+                eu = np.array([-ev[1], ev[0]])
+                u, v = _frame(pts, ev)
+                u0, u1, v0, v1 = u.min() - 0.5, u.max() + 0.5, v.min() - 0.5, v.max() + 0.5
+                fits = []
+                su, sv = (u1 - u0) * PX / wt, (v1 - v0) * PX / ht
+                # (as big as what is painted)
+                fits.append((su, sv, (u0 + u1) / 2, (v0 + v1) / 2))
+                # (or as drawn, from its tip or from its tail: a worn part
+                # the picture did not keep)
+                hv, hu = ht / PX / 2, wt / PX / 2
+                for cu in ((u0 + u1) / 2, u0 + hu, u1 - hu):
+                    fits.append((1.0, 1.0, cu, v1 - hv))
+                    fits.append((1.0, 1.0, cu, v0 + hv))
+                for sx, sy, cu, cv in fits:
+                    if name in SMALL:
+                        sx = sy
+                        if not 0.8 <= sy <= 1.6:
+                            continue
+                    elif arrow:
+                        # (an arrow keeps its drawing's width for its length)
+                        sx = sy
+                        if not 0.85 <= sy <= 1.3:
+                            continue
+                    elif not (0.85 <= sy <= 1.3 and 0.85 <= sx / sy <= 1.2):
+                        continue
+                    c = cu * eu + cv * ev
+                    r = _judge_pose(sign, arrow, lit, c, ev, sx, sy, k)
+                    if not r:
+                        continue
+                    # (the sign that takes in most of the paint there: a
+                    # figurine's small arrow, not the figurine with it)
+                    T = _raster(_place(sign, c, ev, sx, sy), lit.shape)
+                    cov = (seedm & cv2.dilate(T, k[1])).sum() / max(seedm.sum(), 1)
+                    score = r[0] * (0.6 + 0.4 * cov)
+                    if best is None or score > best[9]:
+                        best = (r[0], r[1], r[2], name, c, ev, sx, sy, r[3], score)
+    if best is None:
+        return None
+    # a few pixels and a degree or two more or less
+    best = best[:9]
+    f, rec, prec, name, c, ev, sx, sy, thick = best
+    arrow = name in ARROWS
+    for it in range(2):
+        for dc in ((2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+            for da in (-0.02, 0.0, 0.02):
+                a = np.arctan2(ev[1], ev[0]) + da
+                e2 = np.array([np.cos(a), np.sin(a)])
+                c2 = c + np.array(dc, float)
+                r = _judge_pose(SIGNS[name], arrow, lit, c2, e2, sx, sy, k)
+                if r and r[0] > best[0]:
+                    best = (r[0], r[1], r[2], name, c2, e2, sx, sy, r[3])
+        f, rec, prec, name, c, ev, sx, sy, thick = best
+    if Lw is not None:
+        # the paint's own light: its broad parts against the asphalt just
+        # round the sign (a reflection, a smudge is dim and soft)
+        k3 = k[0]
+        T = _raster(_place(SIGNS[name], c, ev, sx, sy), grp.shape)
+        ring = cv2.dilate(T, np.ones((9, 9), np.uint8)) & ~cv2.dilate(T, np.ones((5, 5), np.uint8)) & ~lit
+        inner = cv2.erode(thick, k3)
+        if ring.sum() > 20 and inner.sum() > 5:
+            tc = float(np.median(Lw[inner > 0]) - np.median(Lw[ring > 0]))
+            gx = cv2.Sobel(Lw, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(Lw, cv2.CV_32F, 0, 1, ksize=3)
+            gm = np.hypot(gx, gy)
+            edge = cv2.dilate(T, k3) & ~cv2.erode(T, k3)
+            ec = float(np.median(gm[edge > 0]) / max(np.median(gm[ring > 0]), 4.0))
+        else:
+            tc, ec = 0.0, 0.0
+        bx0, by0, bx1, by1 = _bounds(SIGNS[name])
+        B = _raster(_place([[[[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], []]], c, ev, sx, sy), grp.shape)
+        n1 = _ncc(Lw, T, B)
+        n2 = _ncc(Lw2, T, B) if Lw2 is not None else 1.0
+        return best[:8] + (tc, ec, n1, n2)
+    return best[:8] + (0.0, 0.0, 0.0, 0.0)
+
+
+def match_word(obs, Lw):
+    """BUS read off a group of painted letters (obs, the light paint of
+    the group): the word's box fitted, the gap between its letters tried,
+    each letter as drawn in its third of the box. Its fit, the least
+    correlation of a letter with the picture, the letters' poses; or None."""
+    from paint_signs import LETTERS
+    k3 = np.ones((3, 3), np.uint8)
+    ys, xs = np.nonzero(obs)
+    if len(xs) < 50:
+        return None
+    pts = np.stack([xs, ys], 1).astype(np.float64)
+    rect = cv2.minAreaRect(pts.astype(np.float32))
+    a0 = np.deg2rad(rect[2])
+    od = cv2.dilate(obs, k3)
+    best = None
+    for k in range(4):
+        for d in (-0.03, 0.0, 0.03):
+            a = a0 + k * np.pi / 2 + d
+            ev = np.array([np.cos(a), np.sin(a)])
+            eu = np.array([-ev[1], ev[0]])
+            u, v = _frame(pts, ev)
+            u0, u1, v0, v1 = u.min() - 0.5, u.max() + 0.5, v.min() - 0.5, v.max() + 0.5
+            W_, H_ = (u1 - u0) * PX, (v1 - v0) * PX
+            if not (1.2 <= H_ <= 3.5 and 1.0 <= W_ <= 3.5):
+                continue
+            for g in (0.08, 0.15, 0.25, 0.35, 0.5):
+                lw = (W_ - 2 * g) / 3
+                if lw < 0.3 or H_ / lw < 1.6 or H_ / lw > 6:
+                    continue
+                poses, T = [], np.zeros(obs.shape, np.uint8)
+                for j, L in enumerate('BUS'):
+                    bx0, by0, bx1, by1 = _bounds(LETTERS[L])
+                    cu = u0 + (j * (lw + g) + lw / 2) / PX
+                    c = cu * eu + (v0 + v1) / 2 * ev
+                    sx, sy = lw / (bx1 - bx0), H_ / (by1 - by0)
+                    poses.append((L, c, ev, sx, sy))
+                    T |= _raster(_place(LETTERS[L], c, ev, sx, sy), obs.shape)
+                nt, no = T.sum(), obs.sum()
+                rec = (T & od).sum() / max(nt, 1)
+                prec = (obs & cv2.dilate(T, k3)).sum() / max(no, 1)
+                f = 2 * rec * prec / max(rec + prec, 1e-6)
+                if best is None or f > best[0]:
+                    best = (f, poses)
+    if best is None:
+        return None
+    ncc = []
+    for L, c, ev, sx, sy in best[1]:
+        bx0, by0, bx1, by1 = _bounds(LETTERS[L])
+        T = _raster(_place(LETTERS[L], c, ev, sx, sy), obs.shape)
+        B = _raster(_place([[[[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], []]], c, ev, sx, sy), obs.shape)
+        ncc.append(_ncc(Lw, T, B))
+    return best[0], min(ncc), float(np.mean(ncc)), best[1]
+
+
+def sign_masks(L, L2, sat, hue, where):
+    """What is lighter than the asphalt round it (2 m), white or yellow,
+    in this year's picture and in the other year's: signs are drawn from
+    these, sharper than the ridges."""
+    def light(L, d):
+        u = np.clip(L, 0, 255).astype(np.uint8)
+        bg = cv2.medianBlur(u, 41).astype(np.float32)
+        return L > bg + d
+    white = (sat < 60) | ((L < 125) & (sat < 100))
+    yellow = (hue >= 18) & (hue <= 32) & (sat > 80) & (L > 100)
+    m1 = light(L, 14) & (white | yellow) & where
+    m1 = cv2.morphologyEx(m1.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) > 0
+    m2 = cv2.dilate(light(L2, 10).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    return m1, m2
+
+
+def _fine(Lw, grp):
+    """The paint of a sign drawn again from the picture's light, sharper
+    than the ridges (their blur fills a figurine's wheels, joins letters):
+    lighter than Otsu's threshold between it and the asphalt round it."""
+    near = cv2.dilate(grp, np.ones((21, 21), np.uint8)) > 0
+    v = np.clip(Lw[near], 0, 255).astype(np.uint8)
+    if v.size < 50:
+        return grp
+    t, _ = cv2.threshold(v.reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    m = (Lw > t).astype(np.uint8)
+    n, l, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    keep = st[:, 4] * PX * PX >= 0.02
+    keep[0] = False
+    return keep[l].astype(np.uint8)
+
+
+def signs(mv, carish, Lsig, L2sig, strict, done):
+    """The signs among the light pixels mv (sign_masks): each with its
+    name, fit, outline as drawn (rings, picture pixels) and its pixels
+    (px); done: where signs were found already (both passes)."""
+    from paint_signs import SIGNS, LETTERS
+    found = []
+    need = SIGN_F + (0.1 if strict else 0)
+    H, W = mv.shape
+
+    def _add(hit, px):
+        # (once: a sign both passes find, or two groups of one sign)
+        m = _raster(hit['rings'], mv.shape).astype(bool)
+        if (m & done).sum() > 0.2 * max(m.sum(), 1):
+            return False
+        done[m] = True
+        hit['px'] = px
+        found.append(hit)
+        return True
+
+    def window(gl, i, x, y, w, h, src):
+        x0, y0 = max(0, x - 50), max(0, y - 50)
+        x1, y1 = min(W, x + w + 50), min(H, y + h + 50)
+        obs = src[y0:y1, x0:x1] & (gl[y0:y1, x0:x1] == i)
+        return x0, y0, x1, y1, obs
+
+    def word(obs, x0, y0, fine):
+        fine = fine & (cv2.dilate(obs.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0).astype(np.uint8)
+        m = match_word(fine, Lsig[y0:y0 + obs.shape[0], x0:x0 + obs.shape[1]])
+        # (each letter drawn in light on the asphalt, its holes dark: a
+        # zebra's bars are no letters)
+        if not m or m[0] < need or m[1] < 0.45 or m[2] < 0.5:
+            return None
+        rings = []
+        for L, c, ev, sx, sy in m[3]:
+            rings += _place(LETTERS[L], c + [x0, y0], ev, sx, sy)
+        return dict(name='BUS', f=m[0], tc=0.0, ec=0.0, n1=m[1], n2=0.0, rings=rings)
+
+    k = int(round(SIGN_GAP / PX))
+    g = cv2.dilate(mv, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+    n, gl, gs, _ = cv2.connectedComponentsWithStats(g, 8)
+    for i in range(1, n):
+        x, y, w, h = gs[i, :4]
+        if max(w, h) * PX < 0.75 or max(w, h) * PX > 6.5 or min(w, h) * PX < 0.25:
+            continue
+        x0, y0, x1, y1, obs = window(gl, i, x, y, w, h, mv > 0)
+        area = obs.sum() * PX * PX
+        if area < 0.05:
+            continue
+        ys, xs = np.nonzero(obs)
+        r = cv2.minAreaRect(np.stack([xs, ys], 1).astype(np.float32))
+        sw, sl = sorted(r[1])
+        # (a plain line, a bar of a zebra: not a sign; but a word whose
+        # letters the ridges joined fills its box too)
+        wordish = sl * PX >= 1.3 and sw * PX >= 0.9
+        if sw * PX < 0.2 or (area / max((sw + 1) * (sl + 1) * PX * PX, 1e-6) > 0.8 and not wordish):
+            continue
+        if carish[y0:y1, x0:x1][obs].mean() > 0.3:
+            continue
+        Lw = Lsig[y0:y1, x0:x1]
+        fine = _fine(Lw, obs.astype(np.uint8))
+        if fine.sum() * PX * PX < 0.1:
+            continue
+        # (a word whose letters the ridges joined in one piece)
+        if wordish:
+            wd = word(obs, x0, y0, fine)
+            if wd:
+                _add(wd, (slice(y0, y1), slice(x0, x1), obs))
+                continue
+        # a sign, then another one in what it leaves (a figurine and its
+        # small arrow, two figurines side by side)
+        grp, lit = obs.astype(np.uint8), fine.copy()
+        for _ in range(3):
+            if grp.sum() * PX * PX < 0.05:
+                break
+            m = match_sign(grp, lit, Lw, L2sig[y0:y1, x0:x1])
+            if CANDS is not None and m:
+                CANDS.append((m[3], m[0], m[1], m[2], x0 + m[4][0], y0 + m[4][1], m[8], m[9]))
+            # (light where the drawing is, dark round it, in this year's
+            # picture and, unless it is crisp, in the other year's too)
+            if not (m and m[0] >= need and m[8] >= 15 and m[9] >= 2.0 and m[10] >= 0.7 and (m[11] >= 0.5 or m[10] >= 0.85)):
+                break
+            f, rec, prec, name, c, ev, sx, sy, tc, ec, n1, n2 = m
+            hit = dict(name=name, f=f, tc=tc, ec=ec, n1=n1, n2=n2, rings=_place(SIGNS[name], c + [x0, y0], ev, sx, sy))
+            T = cv2.dilate(_raster(_place(SIGNS[name], c, ev, sx, sy), grp.shape), np.ones((7, 7), np.uint8))
+            px = (T > 0) & ((grp > 0) | (lit > 0))
+            _add(hit, (slice(y0, y1), slice(x0, x1), px if px.any() else T > 0))
+            grp = grp & (1 - T)
+            lit = lit & (1 - T)
+    # words whose letters stand apart: what is left, but the long lines
+    rest = ((mv > 0) & ~done).astype(np.uint8)
+    n, rl, rs, _ = cv2.connectedComponentsWithStats(rest, 8)
+    short = np.maximum(rs[:, 2], rs[:, 3]) * PX <= 2.8
+    short[0] = False
+    rest = short[rl].astype(np.uint8)
+    k = int(round(WORD_GAP / PX))
+    g = cv2.dilate(rest, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
+    n, gl, gs, _ = cv2.connectedComponentsWithStats(g, 8)
+    for i in range(1, n):
+        x, y, w, h = gs[i, :4]
+        if max(w, h) * PX < 1.4 or max(w, h) * PX > 6 or min(w, h) * PX < 1.0:
+            continue
+        x0, y0, x1, y1, obs = window(gl, i, x, y, w, h, rest > 0)
+        if not obs.any() or carish[y0:y1, x0:x1][obs].mean() > 0.3:
+            continue
+        fine = _fine(Lsig[y0:y1, x0:x1], obs.astype(np.uint8))
+        wd = word(obs, x0, y0, fine)
+        if wd:
+            _add(wd, (slice(y0, y1), slice(x0, x1), obs))
+    return found
+
+
+def sign_poly(s, ox, oz):
+    """A sign's rings in the game frame (shapely)."""
+    def to_game(r):
+        return [(ox + (px + 0.5) * PX, oz + (py + 0.5) * PX) for px, py in r]
+    ps = [Polygon(to_game(o), [to_game(h) for h in hs]) for o, hs in s['rings']]
+    ps = [p if p.is_valid else p.buffer(0) for p in ps]
+    return unary_union(ps)
 
 
 def polys(lab, piece, ox, oz):
     """The piece's shape in the game frame (shapely), tile margin included."""
     def to_game(pts):
         return [(ox + (px + 0.5) * PX, oz + (py + 0.5) * PX) for px, py in pts]
+    if piece.get('sign'):
+        return sign_poly(piece, ox, oz)
     if piece['straight']:
         (cx, cy), (rw, rh), ang = piece['rect']
         rw, rh = rw + 1, rh + 1
@@ -473,9 +1101,19 @@ def do_tile(args):
         dbg = im.copy()
         dbg[~road] = (dbg[~road] * 0.45).astype(np.uint8)
         for pc in pieces:
+            if pc.get('sign'):
+                continue
             x, y, w, h = pc['box']
             sub = lab[y:y + h, x:x + w] == pc['i']
             dbg[y:y + h, x:x + w][sub] = (0, 255, 255) if pc['yellow'] else (255, 0, 255)
+        for pc in pieces:
+            if not pc.get('sign'):
+                continue
+            for o, hs in pc['rings']:
+                for r in [o] + hs:
+                    cv2.polylines(dbg, [np.round(r * 4).astype(np.int32)], True, (0, 255, 0), 2, shift=2)
+            p = pc['rings'][0][0].mean(axis=0)
+            cv2.putText(dbg, f"{pc['sign']} {pc['f']:.2f}", (int(p[0]) + 30, int(p[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
         cv2.imwrite(os.path.join(debug, f'{x0}_{z0}.jpg'), dbg, [cv2.IMWRITE_JPEG_QUALITY, 80])
     # seen: per SEEN-metre cell of the core, any carriageway seen from above
     k = int(round(M / PX))

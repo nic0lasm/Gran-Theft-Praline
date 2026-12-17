@@ -18,7 +18,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _box = new THREE.Box3();
 const RHO = 1.2, CN = 1.15, CT = 0.25; // (air, and how a flat plate takes it face on)
 // How much each weighs (kg), and how it is named.
-export const PANEL_KG = { door: 22, hood: 15, lid: 12 };
+export const PANEL_KG = { door: 22, hood: 15, lid: 12, bumper: 6 };
 
 export class LoosePanels {
   constructor(game) {
@@ -43,6 +43,7 @@ export class LoosePanels {
   // body: null when the engine is not there (it falls the old way).
   spawn(v, door, kick, lift) {
     const g = this.game, D = g.debris;
+    this.why = null;
     if (!D || !D.engine() || g.interior || !door.pivot.parent) { this.why = 'engine'; return null; }
     const pv = door.pivot;
     pv.updateWorldMatrix(true, true);
@@ -70,7 +71,8 @@ export class LoosePanels {
     const h = [Math.max(0.03, size.x / 2), Math.max(0.03, size.y / 2), Math.max(0.03, size.z / 2)];
     // (a sheet, not a block: the skin's curve and the mirror sink a little
     // into what it lies on rather than let it stand on its edge)
-    h[thin] = Math.min(h[thin], 0.08);
+    // (a bumper is a curved shell: its whole box, so its ends never sink)
+    if (!door.bumper) h[thin] = Math.min(h[thin], 0.08);
     const big = [0, 1, 2].filter((i) => i !== thin);
     // The piece: the box's middle, turned as the hinge was.
     const piece = new THREE.Group();
@@ -81,6 +83,9 @@ export class LoosePanels {
     const car = v.mesh;
     car.updateWorldMatrix(true, false);
     _mi.copy(car.matrixWorld).invert();
+    // (a bumper: past the end of the car, or past its flank on the side of
+    // its loose end when a front one goes as the car drives on over it)
+    const bs = door.bumper && door.e > 0 && (v.forwardSpeed || 0) > 3 ? door.h : 0;
     let lo = Infinity, inner = Infinity;
     const corners = [];
     for (let k = 0; k < 8; k++) {
@@ -88,13 +93,17 @@ export class LoosePanels {
       corners.push(_p.x, _p.z);
       _v.copy(_p).applyMatrix4(_mi);
       lo = Math.min(lo, _v.y);
-      inner = Math.min(inner, _v.x * door.s);
+      inner = Math.min(inner, door.bumper ? (bs ? _v.x * bs : _v.z * door.e) : _v.x * door.s);
     }
     car.getWorldQuaternion(_q);
     const waist = (v.def.hgt || 1.4) * 0.55;
     if (door.hood) {
       const up = Math.max(0, waist + 0.04 - lo);
       piece.position.add(_v.set(0, up, 0).applyQuaternion(_q));
+    } else if (door.bumper) {
+      const out = Math.max(0, (bs ? v.halfW : v.halfL) + 0.06 - inner);
+      piece.position.add(_v.set(bs * out, Math.max(0, 0.04 - lo), bs ? 0 : door.e * out).applyQuaternion(_q));
+      for (let k = 0; k < corners.length; k += 2) { corners[k] += _v.x; corners[k + 1] += _v.z; }
     } else {
       const out = Math.max(0, v.halfW + 0.05 - inner);
       piece.position.add(_v.set(door.s * out, 0, 0).applyQuaternion(_q));
@@ -104,7 +113,9 @@ export class LoosePanels {
     // car, else it stays on (the old fall) rather than start in a wall).
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     let ok = false;
-    for (const s of [0, -0.4, 0.4, -0.8, 0.8]) {
+    // (a bumper only away from the car's end, or along its flank)
+    const tries = door.bumper ? (bs ? [0, -0.4, 0.4, -0.8] : [0, 0.4 * door.e, 0.8 * door.e]) : [0, -0.4, 0.4, -0.8, 0.8];
+    for (const s of tries) {
       const pts = corners.map((c, i) => c + (i & 1 ? fz : fx) * s);
       if (this.clear(pts)) { piece.position.x += fx * s; piece.position.z += fz * s; ok = true; break; }
     }
@@ -112,7 +123,7 @@ export class LoosePanels {
     g.scene.add(piece);
     piece.updateMatrixWorld(true);
     piece.attach(pv);
-    const kind = door.hood ? (door.boot ? 'lid' : 'hood') : 'door';
+    const kind = door.bumper ? 'bumper' : door.hood ? (door.boot ? 'lid' : 'hood') : 'door';
     const it = {
       kind, x: piece.position.x, z: piece.position.z, ry: 0, parts: [], down: true, off: false,
       box: { hx: h[0], hy: h[1], hz: h[2], cy: h[1], wx: piece.position.x, wz: piece.position.z, r: Math.max(h[0], h[1], h[2]) },
@@ -120,19 +131,22 @@ export class LoosePanels {
     };
     // Its start: the car's speed there (a share of it lost to the tear),
     // kicked out from the side (a door) or up off its hinge, and a tumble.
-    const c = Math.cos(v.heading), sn = Math.sin(v.heading), out = door.hood ? 0 : door.s * kick;
+    const c = Math.cos(v.heading), sn = Math.sin(v.heading), out = door.hood || door.bumper ? 0 : door.s * kick;
     const tv = v.tearVel, cvx = tv ? tv.x : v.vx, cvz = tv ? tv.z : v.vz;
-    const up = door.hood ? 2 + Math.abs(v.forwardSpeed || 0) * 0.1 : 1;
+    const up = door.hood ? 2 + Math.abs(v.forwardSpeed || 0) * 0.1 : door.bumper ? 0.4 + kick * 0.3 : 1;
     // (a blast (lift) throws a bonnet or a lid high and off over an end,
     // the air on its face holding it back)
-    const fw = door.hood ? (door.boot ? -1 : 1) * (kick * (0.3 + rand() * 0.5) + lift * 0.35) : 0, sd = door.hood ? (rand() - 0.5) * lift * 0.5 : 0;
-    const vel = _v.set(cvx * 0.85 + c * out + sn * fw + c * sd, up + lift * (door.hood ? 1.4 : 1) + rand() * 1.2, cvz * 0.85 - sn * out + c * fw - sn * sd);
+    // (a bumper torn as it dragged keeps less of the car's speed: the road
+    // already held it)
+    const fw = door.hood ? (door.boot ? -1 : 1) * (kick * (0.3 + rand() * 0.5) + lift * 0.35) : door.bumper ? door.e * kick * (0.4 + rand() * 0.4) : 0, sd = door.hood || door.bumper ? (rand() - 0.5) * lift * 0.5 : 0;
+    const keep = door.bumper && kick < 1 ? 0.55 : 0.85;
+    const vel = _v.set(cvx * keep + c * out + sn * fw + c * sd, up + lift * (door.hood ? 1.4 : 1) + rand() * (door.bumper ? 0.5 : 1.2), cvz * keep - sn * out + c * fw - sn * sd);
     const ang = _w.set((rand() - 0.5) * 7, (rand() - 0.5) * 5, (rand() - 0.5) * 7);
     const d = D.addBody(piece, it, it.box, vel, ang, true);
     door.panel = d;
     this.count++;
     this.last = { d, v, door, t: g.time };
-    if (d && d.rec) this.live.push({ d, t: 0, thin, h1: h[big[0]], h2: h[big[1]], ax: big, h, vy: vel.y, sparkT: 0 });
+    if (d && d.rec) this.live.push({ d, t: 0, thin, h1: h[big[0]], h2: h[big[1]], ax: big, h, vy: vel.y, sparkT: 0, plastic: !!door.bumper });
     // What it meets on its way: the player's doing if it was his car or he
     // drove into it.
     const pc = g.player.vehicle;
@@ -177,7 +191,7 @@ export class LoosePanels {
       _q.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
       // The air on its face: a push along its normal as the wind meets it,
       // at a point a quarter of the way in from its leading edge.
-      if (sp2 > 4) {
+      if (sp2 > 4 && !o.plastic) {
         const sp = Math.sqrt(sp2);
         _n.set(o.thin === 0 ? 1 : 0, o.thin === 1 ? 1 : 0, o.thin === 2 ? 1 : 0).applyQuaternion(_q);
         const vn = vx * _n.x + vy * _n.y + vz * _n.z;
@@ -217,12 +231,14 @@ export class LoosePanels {
       const dn = dist(P.x, P.z, near.x, near.z);
       if (o.vy < -2.2 && vy > o.vy + 1.8 && dn < 60) {
         const k2 = clamp(-o.vy / 8, 0.3, 1);
-        g.audio.impact('metal', P.x, P.z, k2);
-        if (P.y < 1.5 && -o.vy > 3.5) g.effects.sparks(_v.set(P.x, Math.max(0.05, P.y - 0.1), P.z), 0xffd27a, 8, 1.2);
+        g.audio.impact(o.plastic ? 'plastic' : 'metal', P.x, P.z, k2);
+        if (!o.plastic && P.y < 1.5 && -o.vy > 3.5) g.effects.sparks(_v.set(P.x, Math.max(0.05, P.y - 0.1), P.z), 0xffd27a, 8, 1.2);
       }
       o.vy = vy;
       const hs = Math.hypot(vx, vz);
       if (low && hs > 3.5 && dn < 60 && (o.sparkT -= dt) <= 0) {
+        // (a bumper's plastic only scuffs: a few sparks off its clips)
+        if (o.plastic && rand() < 0.6) { o.sparkT = 0.12; continue; }
         o.sparkT = 0.09;
         g.effects.sparks(_v.set(P.x - vx * 0.03, 0.05, P.z - vz * 0.03), 0xffc060, Math.round(clamp(hs / 2.5, 3, 7)), 1.4, 0.8);
         if (rand() < 0.35) g.audio.noiseBurst(0.12, 2400, clamp(hs / 30, 0.05, 0.25) * (1 - dn / 60), 1.2, 'bandpass');

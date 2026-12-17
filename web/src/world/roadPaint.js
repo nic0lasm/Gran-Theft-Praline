@@ -3,8 +3,10 @@
 // roadPaint.json (tools/city/web_paint.py) holds the real markings of the
 // zone's streets taken off the Métropole de Lyon's orthophotographs of 2023
 // and 2022 (Licence Ouverte 2.0): centre, lane and edge lines, dashes,
-// zebras, stop lines, parking bays, some arrows and words, each as its
-// own outline in triangles, white or yellow, with how worn it looked. It is
+// zebras, stop lines, parking bays, each as its own outline in triangles,
+// white or yellow, with how worn it looked; and the signs (arrows, cycle
+// figurines and their small arrows, BUS) where the photographs show them,
+// drawn as the road signing instruction draws them (paint_signs.py). It is
 // laid on the asphalt like the game's own paint (cityDetail.js: same coat,
 // same grain), and the game's own paint gives way to it: its lane lines
 // stay only where the photographs saw nothing (under a tree), its zebras

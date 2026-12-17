@@ -589,6 +589,28 @@ export class Effects {
         if (l > loud) { loud = l; loudV = sp; }
         continue;
       }
+      // (a bumper hanging off a corner, dragged along the road: the steel
+      // clips and the screws on it strike sparks, fewer than a rim)
+      const bd = v.bumpDrag;
+      if (bd && bd.sp > 2) {
+        const d = Math.abs(bd.x - pl.x) + Math.abs(bd.z - pl.z);
+        if (d < 110) {
+          const lvl = Math.min(0.7, (bd.sp - 2) / 16) * Math.max(0, 1 - d / 80);
+          if (lvl > loud) { loud = lvl; loudV = bd.sp; }
+          if (!this.rimPts) this.initRimSparks();
+          const U = this.rimPts.userData, pos = U.pos, vel = U.vel, life = U.life;
+          v.bumpAcc = (v.bumpAcc || 0) + dt * (bd.sp - 2) * 5;
+          const sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+          for (; v.bumpAcc >= 1; v.bumpAcc--) {
+            const i = U.n % U.cap; U.n++;
+            pos[i * 6] = bd.x + rand.range(-0.1, 0.1); pos[i * 6 + 1] = 0.04; pos[i * 6 + 2] = bd.z + rand.range(-0.1, 0.1);
+            const back = rand.range(0.25, 0.7), out = rand.range(-1.8, 1.8);
+            vel[i * 3] = v.vx * back + sx * out; vel[i * 3 + 1] = rand.range(0.4, 1.8); vel[i * 3 + 2] = v.vz * back + sz * out;
+            life[i] = rand.range(0.12, 0.35);
+          }
+          this.rimPts.visible = true;
+        }
+      }
       // (a car sliding on its roof or its side: the metal grinds on the road)
       const top = v.dyn && v.q && v.upY < 0.45;
       if ((!v.flatW || v.dead) && !top) continue;
