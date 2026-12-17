@@ -74,7 +74,7 @@ let nextId = 1;
 export const REST_KEY = 17;
 
 // Who hears about each dent (the crash debris: set by the game).
-export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null, side: null, sideHit: null, wall: null, wheelOff: null };
+export const DENTS = { on: null, slam: null, shatter: null, bag: null, face: null, side: null, sideHit: null, wall: null, wheelOff: null, panelWhy: null, bumper: null };
 // The bare brake disc left on a hub whose wheel was torn off (by radius).
 const DISC_GEO = new Map();
 // Bodies in the boot (systems/bootBodies.js): a popped lid lets one fall.
@@ -204,6 +204,10 @@ export class Vehicle {
     this.sideCrush = null; // (how far each flank is pushed in, crushSide())
     // Doors that open (cars): { pivot, s, front, a (angle), w, hold, holdT, glass }.
     this.doors = m.doors || [];
+    // Bumpers (cars, vans): { e (+1 front), pivot, holder, state 0 on, 1
+    // sprung at a corner, 2 hanging, 3 off; h the loose corner's side, a
+    // its droop, b its swing }.
+    this.bumpers = m.bumpers || [];
     this.headMesh = m.headMesh || null;
     this.headMeshes = m.headMeshes || (m.headMesh ? [m.headMesh] : []);
     this.headOut = this.headMeshes.map(() => false); // smashed lamps (left, right)
@@ -237,11 +241,12 @@ export class Vehicle {
     k[15] = f;
     let da = 0;
     for (let i = 0; i < this.doors.length; i++) da += this.doors[i].a * (i + 1);
+    for (let i = 0; i < this.bumpers.length; i++) { const b = this.bumpers[i]; da += (b.a * 3 + b.b * 5 + b.state * 11) * (i + 7); }
     k[16] = da + (this.towArm ? this.towArm.rotation.x * 1e3 : 0) + (this.monitor ? this.monitor.yaw.rotation.y * 1e5 + this.monitor.pitch.rotation.x * 1e7 : 0);
   }
 
   // (a car the physics engine drives, carDynamics.js, never sleeps)
-  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy && !(this.bags && this.bags.t < 3); }
+  get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy && !this.bumperBusy && !(this.bags && this.bags.t < 3); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
   // Ridden on two wheels by anyone (not a skateboard): rideBike's dynamics.
@@ -581,6 +586,7 @@ export class Vehicle {
     }
     // A hard frontal blow fires the airbags.
     if (!side && pz > 0 && k > 12) this.deployAirbags();
+    if (this.bumpers.length && k > 5) this.knockBumpers(side, px, pz, k, by);
     // A blow on the nose buckles the bonnet's catch: it springs up and
     // flaps from then on (a very hard one throws it off).
     const hood = this.hood;
@@ -875,6 +881,7 @@ export class Vehicle {
       if (d.panel && DENTS.panelBack) DENTS.panelBack(d);
       const i = LOOSE.indexOf(d.loose);
       if (i >= 0) LOOSE.splice(i, 1);
+      if (d.bumper) continue; // (put back below)
       this.chassis.add(d.pivot);
       d.pivot.position.copy(d.home); d.pivot.quaternion.identity();
       d.a = 0; d.w = 0; d.hold = null; d.bangs = 0; d.loose = null;
@@ -882,6 +889,7 @@ export class Vehicle {
       for (const m of d.holder.children) this.parts.push(m);
     }
     this.torn = null;
+    for (const b of this.bumpers) if (b.state) this.refitBumper(b);
     this.holeGen = (this.holeGen || 0) + 1; // (the bullet holes go, effects.carHole)
     for (const d of this.doors) { d.broken = false; d.bangs = 0; d.jammed = false; }
     if (this.doors.length) this.closeDoors();
@@ -1234,6 +1242,201 @@ export class Vehicle {
     return busy;
   }
 
+  // ---- Bumpers -------------------------------------------------------------
+  // A blow (dent): one square on an end springs the clips at the corner
+  // struck, a harder one leaves the bumper hanging from the other corner, a
+  // very hard one (or any blow on one already hanging) tears it off. A hard
+  // knock on a flank near an end pops that end's corner.
+  knockBumpers(side, px, pz, k, by) {
+    const W = this.halfW, L = this.halfL;
+    const e = Math.sign(pz) || 1, b = this.bumpers.find((x) => x.e === e);
+    if (!b || b.state === 3) return;
+    const h = Math.abs(px) > W * 0.2 ? Math.sign(px) : b.state ? b.h : Math.random() < 0.5 ? 1 : -1;
+    if (side) {
+      if (Math.abs(pz) < L - 0.8 || k < 7) return;
+      if (b.state === 2 && k > 9) this.tearBumper(b, 1 + k * 0.06);
+      else if (Math.random() < 0.65) this.loosenBumper(b, h, k > 12 || b.state === 1);
+      return;
+    }
+    // (another car is softer than a wall: it takes some of the blow)
+    const kk = by ? k * 1.25 : k;
+    if (b.state === 2) { if (kk > 6.5) this.tearBumper(b, 1 + kk * 0.08); return; }
+    const deep = (e > 0 ? this.crushF : this.crushR);
+    const r = Math.random();
+    if (kk > 15 && r < clamp((kk - 15) / 14, 0, 0.5)) this.tearBumper(b, 1.5 + kk * 0.08);
+    else if (kk > 10 || (deep && deep.d > 0.3)) this.loosenBumper(b, h, r < clamp(0.35 + (kk - 10) * 0.08, 0.35, 0.9) || b.state === 1);
+    else if (kk > 6.5 && r < 0.4 + (kk - 6.5) * 0.12) this.loosenBumper(b, h, b.state === 1 && kk > 8);
+  }
+
+  // Sprung at the corner h (+1 the left): the clips there gone, it stands
+  // out a little and shakes (hang: it drops from the other corner).
+  loosenBumper(b, h, hang) {
+    if (!b || b.state === 3 || b.state >= (hang ? 2 : 1)) return;
+    if (b.state === 0) {
+      b.h = h || 1;
+      const H = b.hold;
+      b.pivot.position.set(-b.h * H.x, H.y, H.z);
+      b.holder.position.set(b.h * H.x, -H.y, -H.z);
+      b.a = 0; b.w = 0; b.b = 0; b.wb = 0;
+    }
+    b.state = hang ? 2 : 1;
+    this.bumpLoose = this.bumpers.filter((x) => x.state === 1 || x.state === 2).length;
+    b.wear = 0;
+    b.lim = hang ? 80 + Math.random() * 240 : 60 + Math.random() * 240;
+    if (hang) b.w = Math.max(b.w, 1 + Math.random() * 2);
+    this.bumperBusy = true;
+    this.rev++;
+    if (DENTS.bumper) DENTS.bumper(this, b, hang ? 'hang' : 'pop');
+  }
+
+  // Off: a body of the physics engine where there is room for it
+  // (systems/loosePanels.js), else it hangs on (against a wall); without
+  // the engine, it falls the old way.
+  tearBumper(b, kick = 1, lift = 0) {
+    const scene = this.mesh.parent;
+    if (!scene || !b || b.state === 3) return false;
+    b.pivot.updateWorldMatrix(true, true);
+    const was = b.state;
+    b.state = 3;
+    this.bumpLoose = this.bumpers.filter((x) => x.state === 1 || x.state === 2).length;
+    const mine = b.holder.children.filter((m) => this.parts.includes(m));
+    for (const m of mine) this.parts.splice(this.parts.indexOf(m), 1);
+    (this.torn || (this.torn = [])).push(b);
+    this.rev++;
+    if (DENTS.panelOff) {
+      if (DENTS.panelOff(this, b, kick, lift)) { b.drag = null; this.bumpDrag = null; if (DENTS.bumper) DENTS.bumper(this, b, 'off'); return true; }
+      if (DENTS.panelWhy && DENTS.panelWhy() === 'wall') {
+        // (no room: it stays on, hanging)
+        b.state = was; this.torn.pop(); this.parts.push(...mine);
+        if (was < 2) { b.state = 0; this.loosenBumper(b, b.h, true); }
+        this.bumpLoose = this.bumpers.filter((x) => x.state === 1 || x.state === 2).length;
+        this.bumperBusy = true;
+        return false;
+      }
+    }
+    scene.attach(b.pivot);
+    const c = Math.cos(this.heading), sn = Math.sin(this.heading), out = b.e * kick;
+    LOOSE.push(b.loose = {
+      obj: b.pivot, s: 0, t: 0, floor: 0.12,
+      vx: this.vx * 0.6 + sn * out, vy: 0.6 + lift + Math.random(), vz: this.vz * 0.6 + c * out,
+      wx: (Math.random() - 0.5) * 6, wy: (Math.random() - 0.5) * 4, wz: (Math.random() - 0.5) * 6,
+      x: b.pivot.position.x, z: b.pivot.position.z,
+    });
+    this.bumpDrag = null;
+    if (DENTS.bumper) DENTS.bumper(this, b, 'off');
+    return true;
+  }
+
+  // Back on (a garage): shut, the pieces back on the car.
+  refitBumper(b) {
+    if (b.state === 3) {
+      if (b.panel && DENTS.panelBack) DENTS.panelBack(b);
+      this.chassis.add(b.pivot);
+      for (const m of b.holder.children) if (m.isMesh && !m.userData.plate && !this.parts.includes(m)) this.parts.push(m);
+    }
+    b.pivot.position.set(0, 0, 0); b.pivot.rotation.set(0, 0, 0); b.holder.position.set(0, 0, 0);
+    b.state = 0; b.a = b.w = b.b = b.wb = 0; b.wear = 0; b.drag = null; b.loose = null;
+    this.bumpDrag = null;
+    this.bumpLoose = this.bumpers.filter((x) => x.state === 1 || x.state === 2).length;
+    this.rev++;
+  }
+
+  // Each frame while one is sprung or hanging: the loose end on its corner
+  // like a pendulum (gravity, the car's ups and downs), stopped by the
+  // body above and the road below; on the road it drags, back along the
+  // car with the speed (a rear one trails out behind, a front one is
+  // pushed under the wing, reversing swings it out), scrapes in sparks and
+  // wears its last clip through. Returns whether any moves.
+  updateBumpers(dt) {
+    if (dt <= 0) return true;
+    const ch = this.chassis, vF = this.forwardSpeed, sp = Math.abs(vF);
+    ch.updateWorldMatrix(true, false);
+    const M = ch.matrixWorld.elements;
+    // (the world height of the car's middle, for its accelerations)
+    const hy = M[13];
+    const vy = this.bumpVY0 === undefined ? 0 : (hy - this.bumpY0) / dt;
+    const ay = this.bumpVY0 === undefined ? 0 : clamp((vy - this.bumpVY0) / dt, -40, 40);
+    this.bumpY0 = hy; this.bumpVY0 = vy;
+    const geff = Math.max(0, 9.81 + ay);
+    let busy = false, drag = null;
+    for (const b of this.bumpers) {
+      if (b.state === 0 || b.state === 3) continue;
+      const h = b.h, H = b.hold, P = b.pivot.position;
+      if (b.state === 1) {
+        // Sprung: held at its other clips, it stands out a finger's width,
+        // a little low, and buzzes with the road and the wind.
+        const buzz = Math.min(1, sp / 14) * (Math.random() - 0.5) * 60 - ay * 0.04;
+        b.w += ((0.03 - b.a) * 260 - b.w * 9 + buzz) * dt;
+        b.a = clamp(b.a + b.w * dt, 0, 0.08);
+        b.wb += ((-b.e * 0.035 - b.b) * 260 - b.wb * 9) * dt;
+        b.b += b.wb * dt;
+        b.wear += sp * dt * (1 + Math.abs(ay) / 12);
+        if (b.wear > b.lim || (Math.abs(ay) > 28 && Math.random() < 0.3)) this.loosenBumper(b, h, true);
+      } else {
+        // Hanging: the arm from the corner that holds to the lowest point of
+        // the loose end, in the car's frame; its height in the world for a
+        // droop a, solved for the road.
+        const dx = h * (b.low.x + H.x), dy = b.low.y - H.y, dz = b.low.z - H.z;
+        const c1 = M[1], c2 = M[5], c3 = M[9];
+        const py = M[13] + c1 * P.x + c2 * P.y + c3 * P.z;
+        const lowY = (a) => {
+          const th = -h * a, cs = Math.cos(th), sn = Math.sin(th);
+          return py + c1 * (dx * cs - dy * sn) + c2 * (dx * sn + dy * cs) + c3 * dz;
+        };
+        // (the droop where it meets the road, by halves; none if it never does)
+        let aG = 1.3;
+        if (lowY(0) <= 0.03) aG = 0;
+        else if (lowY(1.3) < 0.03) {
+          let lo = 0, hi = 1.3;
+          for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (lowY(m) > 0.03) lo = m; else hi = m; }
+          aG = lo;
+        }
+        // Gravity on it as a rod from the corner (its middle halfway out):
+        // α = −(3 g / A²)·d(y_mid)/da.
+        const th = -h * b.a, cs = Math.cos(th), sn = Math.sin(th);
+        const dYda = c1 * h * (dx * sn + dy * cs) + c2 * -h * (dx * cs - dy * sn);
+        const A2 = dx * dx + dy * dy;
+        b.w += (-(3 * geff / A2) * 0.5 * dYda - b.w * 1.6) * dt;
+        b.a += b.w * dt;
+        let touch = false;
+        if (b.a >= aG - 0.004) {
+          // On the road: it bounces a little, then lies on it.
+          if (b.w > 4.5 && sp > 3 && Math.random() < 0.25) { this.tearBumper(b, 0.5); continue; }
+          if (b.w > 1.2 && DENTS.bumper) DENTS.bumper(this, b, 'bang', b.w);
+          b.a = aG; b.w = b.w > 1 ? -b.w * 0.25 : 0;
+          touch = true;
+        }
+        if (b.a < 0) { b.a = 0; if (b.w < -1.5 && DENTS.bumper) DENTS.bumper(this, b, 'bang', -b.w * 0.5); b.w = Math.abs(b.w) * 0.2; }
+        // The swing along the car: the road's grip on the dragging end, the
+        // air on one that hangs free.
+        // (lying still, its loose end sags out off the wing)
+        const want = touch ? clamp(-b.e * 0.1 + vF * 0.06, -0.7, 0.7) : clamp(vF * Math.abs(vF) * (b.e > 0 ? 0.0012 : 0.0004), -0.3, 0.3);
+        const bLo = b.e > 0 ? -0.38 : -0.08, bHi = b.e > 0 ? 0.06 : 0.55;
+        b.wb += ((clamp(want, bLo, bHi) - b.b) * (touch ? 14 : 6) - b.wb * 4.5) * dt;
+        b.b = clamp(b.b + b.wb * dt, bLo, bHi);
+        if ((b.b === bLo || b.b === bHi) && Math.abs(b.wb) > 0) b.wb *= -0.2;
+        // Dragging: sparks off its steel clips, the scrape; its last clip
+        // wears through (sooner the faster), a hard knock throws it off.
+        b.wear += sp * dt * (touch ? 1 : 0.25);
+        if (touch && sp > 1.5) {
+          // (the end's point on the road, in the world: the arm turned by
+          // the droop, then the swing, from the corner)
+          const t1 = -h * b.a, x1 = dx * Math.cos(t1) - dy * Math.sin(t1), y1 = dx * Math.sin(t1) + dy * Math.cos(t1);
+          const t2 = h * b.b, lx = P.x + x1 * Math.cos(t2) + dz * Math.sin(t2), lz = P.z - x1 * Math.sin(t2) + dz * Math.cos(t2), ly = P.y + y1;
+          drag = { x: M[0] * lx + M[4] * ly + M[8] * lz + M[12], y: M[1] * lx + M[5] * ly + M[9] * lz + M[13], z: M[2] * lx + M[6] * ly + M[10] * lz + M[14], sp, b };
+        }
+        if (b.wear > b.lim || (touch && sp > 19 && Math.random() < dt * 0.6)) { this.tearBumper(b, 0.3); continue; }
+      }
+      b.pivot.rotation.set(0, h * b.b, -h * b.a);
+      // (still: the car standing, the piece at rest)
+      if (sp > 0.05 || Math.abs(ay) > 0.5 || Math.abs(b.w) > 0.02 || Math.abs(b.wb) > 0.02 || Math.abs(b.b - (b.restB ?? b.b)) > 1e-4) busy = true;
+      b.restB = b.b;
+    }
+    this.bumpDrag = drag;
+    this.bumperBusy = busy;
+    return busy;
+  }
+
   // Which tyre (0-3) a world point is on, or -1.
   tyreAt(px, py, pz) {
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
@@ -1266,6 +1469,12 @@ export class Vehicle {
       else { d.broken = true; d.hold = null; d.w = Math.max(d.w, 3 + Math.random() * 3); d.a = Math.max(d.a, 0.05); }
     }
     this.doorBusy = this.doors.length > 0;
+    // (the bumpers: blown off, or left hanging)
+    for (const b of this.bumpers) {
+      if (b.state === 3) continue;
+      if (Math.random() < 0.55) this.tearBumper(b, 3 + Math.random() * 3, 2 + Math.random() * 3);
+      else this.loosenBumper(b, Math.random() < 0.5 ? 1 : -1, true);
+    }
   }
 
   // Occupants sit in the seats as children of the chassis, so they follow
@@ -1420,8 +1629,10 @@ export class Vehicle {
       Math.abs(this.pitchV) + Math.abs(this.rollV) + Math.abs(this.heaveV) < 1e-4 && Math.abs(this.pitch) + Math.abs(this.roll) + Math.abs(this.heave) < 1e-3 &&
       (!this.wipers.length || this.wipeT % 1 <= 0.02);
     const doorsMoving = this.doors.length ? this.updateDoors(dt) : false;
+    // (a loose bumper on a car standing still sleeps with it)
+    const bumpersMoving = this.bumpLoose && (this.bumperBusy || !still) ? this.updateBumpers(dt) : false;
     if (this.bags) this.updateBags(dt);
-    if (still && !doorsMoving && this.restKey === key) return;
+    if (still && !doorsMoving && !bumpersMoving && this.restKey === key) return;
     this.restKey = still ? key : null;
     if (dyn) {
       // Wheels on their springs, turning as the engine turns them (a

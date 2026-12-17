@@ -200,6 +200,16 @@ export class Game {
     DENTS.wheelOff = (v, i, kick) => this.looseWheels.spawn(v, i, kick);
     DENTS.panelOff = (v, d, kick, lift) => this.loosePanels.spawn(v, d, kick, lift);
     DENTS.panelBack = (d) => this.loosePanels.forget(d);
+    DENTS.panelWhy = () => this.loosePanels.why;
+    // A bumper sprung, falling to hang, banging on the road or torn off
+    // (vehicle.js): the crack of its plastic, the knock of it.
+    DENTS.bumper = (v, b, kind, k = 1) => {
+      if (this.interior) return;
+      const d = dist(v.x, v.z, this.player.x, this.player.z);
+      if (d > 50) return;
+      if (kind === 'bang') this.audio.impact('plastic', v.x, v.z, clamp(k / 5, 0.2, 0.8));
+      else this.audio.impact('plastic', v.x, v.z, kind === 'pop' ? 0.5 : 0.9);
+    };
     DENTS.wall = (v, k) => { if (this.shotGlass && !this.interior) this.shotGlass.ram(v, k); };
     DENTS.shatter = (v, x, y, z, ox, oz) => {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
