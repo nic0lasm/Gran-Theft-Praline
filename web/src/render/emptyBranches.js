@@ -29,7 +29,7 @@ import { Object3D } from 'three';
 const BUDGET = 1500; // objects of the scene walked a frame looking for new trees
 const MIN_EMPTY = 4; // objects in empty branches for a tree to be worth it
 
-export const emptyBranches = { on: true, roots: 0, hidden: 0, walks: 0, check: null }; // (check(list, camera): proofs)
+export const emptyBranches = { on: true, keep: true, roots: 0, hidden: 0, walks: 0, check: null }; // (keep: the children found not worth it left alone, off for comparisons) // (check(list, camera): proofs)
 
 let scene = null, at = 0, live = false;
 const roots = new Map(); // scene child -> its empty branches (null: to be walked again)
@@ -91,7 +91,7 @@ function scan() {
   for (let n = 0; n < ch.length && spent < BUDGET; n++) {
     if (at >= ch.length) at = 0;
     const c = ch[at++];
-    if (roots.has(c) || passed.has(c) || c.visible === false || c.isBatchedMesh || c.isInstancedMesh || c.userData.chunk) continue;
+    if (roots.has(c) || (emptyBranches.keep && passed.has(c)) || c.visible === false || c.isBatchedMesh || c.isInstancedMesh || c.userData.chunk) continue;
     scratch.length = 0;
     if (walk(c, scratch)) scratch.push(c);
     let empty = 0;

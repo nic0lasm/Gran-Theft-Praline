@@ -30,7 +30,7 @@ import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
 import { reliefMaxOver } from '../world/relief.js';
 import { branchTouched } from './emptyBranches.js';
-import { occludersOf, allOccluded } from './occlusion.js';
+import { occludersOf, allOccluded, occlusionLive } from './occlusion.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -513,7 +513,7 @@ function boxOccluders(box) {
   return ud._occP;
 }
 function hideBins(fr, hid, camera) {
-  const occ = camera && binOcclusion.on;
+  const occ = camera && binOcclusion.on && occlusionLive(camera); // (the boxes' cells looked at only when the test runs)
   const walk = (box) => {
     chunkBins.tested++;
     if (groupOut(fr, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
