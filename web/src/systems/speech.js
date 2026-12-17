@@ -66,6 +66,8 @@ export const LINES = {
   pickLater: ['Mon portefeuille ?! On m’a volé !', 'Attends… où est mon portefeuille ?', 'Non, non, non… ma carte bleue !', 'On m’a fait les poches !'],
   bloodSeen: ['Oh mon Dieu, vous saignez !', 'C’est du sang, ça ?!', 'Il est couvert de sang…', 'Monsieur, ça va ? Vous êtes blessé ?', 'Qu’est-ce qu’il a fait, lui ?', 'Faut appeler quelqu’un, non ?'],
   bloodCop: ['Monsieur, vous êtes blessé ? Qu’est-ce qui s’est passé ?', 'Tout va bien ? C’est votre sang, ça ?', 'Hé, vous ! D’où vient ce sang ?', 'Allez vous faire soigner, monsieur.'],
+  carNudge: ['Ho ! Doucement !', 'Eh ! Vous me rentrez dedans !', 'Mais il me pousse avec sa voiture !', 'Vous voyez pas qu’il y a du monde ?', 'Hé ! Le pare-chocs !', 'Freinez, bon sang !'],
+  carKick: ['Tiens, prends ça !', 'La prochaine fois, regarde devant toi !', 'Et ta carrosserie, tu la veux comment ?', 'Va apprendre à conduire !'],
   bump: ['Eh ! Faites attention !', 'Pardon !', 'Oh, ça va pas ?', 'Regardez devant vous !', 'Aïe !', 'Excusez-moi…'],
   nearMiss: ['Mais ça va pas ?!', 'Chauffard !', 'Hé ! Le trottoir !', 'Vous êtes fou ?!', 'J’ai failli y passer !', 'On n’est pas à Monaco !'],
   hostage: ['Non, non, pitié !', 'Lâchez-moi !', 'J’ai des enfants !', 'Faites pas ça…', 'Au secours !', 'Je ferai ce que vous voulez !'],
@@ -431,7 +433,7 @@ const MOODS = [
   [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
-  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico)$/, 'hey'],
+  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico|carNudge|carKick)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();

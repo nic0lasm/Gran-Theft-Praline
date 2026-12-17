@@ -15,6 +15,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 import { arand } from '../audio/arand.js';
 import { canGoDown, goDown, settle as settleDowned, update as updateDowned } from './downed.js';
 import { massOf } from '../entities/vehicle.js';
+import { slowCars, wakeUnder, rolledOver, bowl } from './bodyContacts.js';
 import { matrixStill, stillAt } from '../render/matrices.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
@@ -340,14 +341,21 @@ export class Ped {
   // it had come to rest (its pose held as it lay).
   grabBody(by) {
     if (!this.dead || !this.rag) return false;
-    if (!this.rag.rag) {
-      const r = makeRagdoll(this.game, this.h, { x: 0, y: 0, z: 0 }, 0, 0, { alive: false });
-      if (!r.physical || !r.rag) { if (r.dispose) r.dispose(); return false; }
-      if (this.rag.dispose) this.rag.dispose();
-      this.rag = r;
-      r.tone = 0;
-    }
+    if (!this.rag.rag && !this.wakeBody()) return false;
     this.dragBy = by;
+    return true;
+  }
+
+  // A body at rest (its pose held, out of the physics) taken back into it:
+  // dragged, or a car about to roll over it (bodyContacts.js wakeUnder).
+  wakeBody() {
+    if (!this.dead || !this.rag || this.rag.rag) return false;
+    const r = makeRagdoll(this.game, this.h, { x: 0, y: 0, z: 0 }, 0, 0, { alive: false });
+    if (!r.physical || !r.rag) { if (r.dispose) r.dispose(); return false; }
+    if (this.rag.dispose) this.rag.dispose();
+    this.rag = r;
+    r.tone = 0;
+    this.flyBy = null;
     return true;
   }
 
@@ -369,8 +377,14 @@ export class Ped {
       if (f.car && this.rag.struck) this.rag.struck(f.car.vx, f.car.vz);
       this.fly = null;
     }
+    // (lying still out of the physics, a car coming: back into it, so the
+    // wheels go over the body; bodyContacts.js)
+    if (this.dead && !this.rag.rag && this.rag.physical) wakeUnder(this, this.game);
     const r = this.rag;
     r.update(dt);
+    // Flying: it knocks down whoever is in its way.
+    if (r.rag && !r.down) bowl(this.game, this, r, this.flyBy || null);
+    else if (!this.dead && (this.wounded || this.ko > 0)) { rolledOver(this, this.game, this.game.peds.slow); rolledOver(this, this.game, this.game.peds.fast); }
     this.x = r.x; this.z = r.z; this.y = 0;
     this.h.animState = 'ragdoll';
     this.h.touch();
@@ -414,7 +428,7 @@ export class Ped {
       // Get up, from the way the body lies.
       const u = r.getUp();
       r.dispose();
-      this.rag = null;
+      this.rag = null; this.flyBy = null;
       this.getup = new GetUp(this.h, u, 0);
       this.x = this.getup.x; this.z = this.getup.z;
       this.heading = this.vh = this.getup.heading;
@@ -523,6 +537,7 @@ export class Ped {
         if (!v.contains(this.x - v.vx * ahead, this.z - v.vz * ahead, 0.3)) continue;
         const sp = v.speed;
         const fromPlayer = v === g.player.vehicle;
+        this.flyBy = fromPlayer ? 'player' : null;
         this.fly = ahead
           ? { vx: 0, vz: 0, vy: 0, spin: 0, car: { vx: v.vx, vz: v.vz } }
           : {
@@ -553,11 +568,14 @@ export class Ped {
         v.bump = Math.min(1, sp * 0.03);
         break;
       }
+      // Slower, at a walk: pushed out of the way, staggering, or off the
+      // feet onto the bonnet (bodyContacts.js).
+      if (!this.fly && !this.rag && !this.dead && !this.downed && !this.getup && !this.hostage && !this.inVehicle) slowCars(this, g);
     }
     if (!this.fly && !this.rag && !this.dead && !this.downed && !this.hostage && !this.persistent && (g.peds.fastPeople || g.peds.fast) && (g.peds.fastPeople || g.peds.fast).length) this.dodgeCars(dt);
     if (this.fly || this.rag) { this.updateRag(dt); return; }
     if (this.getup) { this.updateGetUp(dt); return; }
-    if (this.downed) { updateDowned(this, dt); return; }
+    if (this.downed) { rolledOver(this, g, g.peds.slow); rolledOver(this, g, g.peds.fast); updateDowned(this, dt); return; }
     if (this.dead) {
       this.deadTime += dt;
       this.h.animate(dt, 0, 'dead');
@@ -2339,6 +2357,31 @@ export class PedSystem {
     }
   }
 
+  lying() {
+    let S = this.lyingS;
+    const P = this.lyingP || (this.lyingP = []);
+    let n = 0;
+    P.length = 0;
+    if (!(this.game.bodies && this.game.bodies.ready)) { this.lyingN = 0; return; }
+    for (const p of this.list) {
+      if (p.removed || p.inVehicle) continue;
+      const r = p.rag;
+      let ax, az, bx, bz;
+      if (r && r.pp && r.headP && (p.dead || p.wounded || p.ko > 0 || r.down)) {
+        ax = r.headP.x; az = r.headP.z;
+        bx = r.pp.x + (r.pp.x - r.headP.x) * 1.3; bz = r.pp.z + (r.pp.z - r.headP.z) * 1.3;
+      } else if (p.downed && !r) {
+        const hx = Math.sin(p.heading) * 0.8, hz = Math.cos(p.heading) * 0.8;
+        ax = p.x + hx; az = p.z + hz; bx = p.x - hx; bz = p.z - hz;
+      } else continue;
+      if (!S || S.length < 4 * (n + 1)) { const T2 = new Float64Array(Math.max(40, 8 * (n + 1))); if (S) T2.set(S); S = this.lyingS = T2; }
+      S[4 * n] = ax; S[4 * n + 1] = az; S[4 * n + 2] = bx; S[4 * n + 3] = bz;
+      P.push(p);
+      n++;
+    }
+    this.lyingN = n;
+  }
+
   // The passer-by the player would be talking to: the nearest calm one
   // in front of him within a few metres (or right beside him).
   addressee() {
@@ -2647,12 +2690,24 @@ export class PedSystem {
     const fast = this.fast || (this.fast = []);
     fast.length = 0;
     // (asleep cars stand still: only the awake ones, as of last frame)
-    for (const v of g.awake || g.vehicles) if (v.vx * v.vx + v.vz * v.vz >= 12.25 && !v.removed) fast.push(v);
+    // (and the ones rolling at a walk, for bodyContacts.js: no one is
+    // knocked over by those, but they push, and they go over bodies)
+    const slow = this.slow || (this.slow = []);
+    slow.length = 0;
+    for (const v of g.awake || g.vehicles) {
+      if (v.removed) continue;
+      const s2 = v.vx * v.vx + v.vz * v.vz;
+      if (s2 >= 12.25) fast.push(v);
+      else if (s2 >= 0.09 && !v.isBoat) slow.push(v);
+    }
     // (and for the people themselves, a tram on the move: knocked down by
     // it, diving out of its way; the other users of the list want cars)
     let fp = fast;
     if (g.tram && g.tram.mods.length) { fp = this.fastP || (this.fastP = []); fp.length = 0; for (const v of fast) fp.push(v); g.tram.fastList(fp); if (fp.length === fast.length) fp = fast; }
     this.fastPeople = fp;
+    // The bodies lying in the street, for the cars' wheels (carDynamics.js
+    // overBodies): a line from the head down past the feet.
+    this.lying();
     if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }
