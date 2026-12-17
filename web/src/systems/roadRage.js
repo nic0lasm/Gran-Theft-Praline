@@ -17,7 +17,10 @@ export function leaveCar(g, v, mood, from) {
     if (!g.grid.blocked(p.x, p.z)) { d.x = p.x; d.z = p.z; out = side; break; }
   }
   // Running away, people leave the door wide open; otherwise they shut it.
-  if (v.doors) { if (mood === 'calm' || mood === 'argue') v.openDoor(out, true, 1.1); else v.flingDoor(out, true, 3.5); }
+  // (a car on its side or its roof: out through the window, the glass
+  // kicked out, as the player does: systems/windowEscape.js)
+  if (v.doors && v.dyn && v.upY < 0.55) { const dr = v.door(out, true); if (dr && dr.glass && !dr.glassGone) { v.smashWindow(dr, true); g.audio.glass(d.x, d.z); } }
+  else if (v.doors) { if (mood === 'calm' || mood === 'argue') v.openDoor(out, true, 1.1); else v.flingDoor(out, true, 3.5); }
   d.heading = d.vh = v.heading;
   v.driver = null;
   v.ai = null;

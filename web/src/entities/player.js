@@ -17,6 +17,7 @@ import { leaveCar } from '../systems/roadRage.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 import { Stains } from './stains.js';
+import { escapeKind, startEscape, updateEscape } from '../systems/windowEscape.js';
 
 const _seat = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
@@ -1324,6 +1325,21 @@ export class Player {
     if (v.isHeli) { this.game.helis.leave(this, force); return; }
     if (v.isBoat) { this.game.river.leaveBoat(this, force); return; }
     const g = this.game;
+    // A wreck on its roof or its side, or both doors jammed: out through
+    // a window (systems/windowEscape.js), once it has stopped sliding.
+    const esc = force ? null : escapeKind(v);
+    if (esc) {
+      if (v.speed > 2.5) { g.hud.toast('Attendez que la voiture s’arrête pour sortir par la fenêtre'); return; }
+      if (v.siren && v.driver === 'player') v.siren = false;
+      this.h.root.getWorldPosition(_seat);
+      if (v.driver === 'player') v.driver = null;
+      this.vehicle = null; this.seatIdx = 0;
+      this.driveAim = null; this.h.driveAim = null;
+      g.scene.add(this.h.root);
+      g.events.emit('exitVehicle', v);
+      startEscape(this, v, esc, _seat);
+      return;
+    }
     if (v.siren && v.driver === 'player') v.siren = false;
     // Out of a moving car: a dive out of the door and a tumble on the
     // road, the car rolling on without anyone.
@@ -1534,6 +1550,7 @@ export class Player {
     if (this.fish && !this.vehicle && g.fishing.updatePlayer(this, dt)) return;
     if (this.boarding && !this.vehicle && this.updateBoarding(dt)) return;
     if (this.alight && !this.vehicle && this.updateAlight(dt)) return;
+    if (this.escape && !this.vehicle && updateEscape(this, dt)) return;
     if (this.vehicle && this.vehicle.plunge) g.plunge.ride(this, dt);
     else if (this.vehicle && this.vehicle.isBoat) this.updateBoating(dt);
     else if (this.vehicle) this.updateDriving(dt);
