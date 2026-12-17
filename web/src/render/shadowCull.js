@@ -29,7 +29,11 @@ import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
 import { superPass } from './chunker.js';
 
-export const shadowCull = { on: true, tested: 0, hidden: 0 };
+// (skinned: the people's avatars tested as well, their sphere set round the
+// waist wide enough for any pose, avatar.js; behind the camera their
+// shadow falls out of view as anything else's, and their bones are then
+// not worked out for the map either; off for comparisons)
+export const shadowCull = { on: true, skinned: true, tested: 0, hidden: 0 };
 export const shadowCache = { on: true, statics: 0, refreshes: 0, skipped: 0, why: '' };
 const SNAP = 16; // m
 const TURN = Math.cos((0.25 * Math.PI) / 180);
@@ -222,7 +226,7 @@ export function installShadowCull(renderer) {
       else if (same(object, w.r)) w.n++; else { snapOf(object, w.r); w.n = 0; }
       if (w.n >= STILL) C.stillN++;
     }
-    if (!active || object.isBatchedMesh || object.isSkinnedMesh || object.userData.noOcclude) return true;
+    if (!active || object.isBatchedMesh || (object.isSkinnedMesh && !shadowCull.skinned) || object.userData.noOcclude) return true;
     shadowCull.tested++;
     if (casterOut(object)) { shadowCull.hidden++; return false; }
     return true;
