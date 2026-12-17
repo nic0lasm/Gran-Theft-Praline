@@ -21,6 +21,9 @@ import { DENTS } from '../entities/vehicle.js';
 const STEP = 1 / 60;
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
 const MAX_CARS = 26;
+// Loose two-wheelers (kg): a scooter 115, a motorbike 180, a bicycle 15,
+// a Vélo'v 22, an electric kick scooter 14.
+const PROP_KG = { scooter: 115, moto: 180, velo: 15, velov: 22, trottinette: 14 };
 const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, depanneuse: 2700, benne: 14000, police: 1600, taxi: 1450, fourgon: 6500, bus: 12500 };
 // Cars: four-wheel drive leaning to the rear (they launch hard and the
 // tail can be steered on the throttle); vans and buses: rear-wheel drive.
@@ -62,7 +65,8 @@ export class CarDynamics {
     // a car, a blast or a falling body. Ridden ones go back to the game.
     const near = new Set();
     for (const v of g.vehicles) {
-      if (!v.def.bike || v.def.cycle || v.removed || v.driver || v === mine || v.isBoat) continue;
+      // (a bicycle only once it has gone down with its rider: bikeSpills.js)
+      if (!v.def.bike || v.def.skate || (v.def.cycle && !v.spilled) || v.lifted || v.removed || v.driver || v === mine || v.isBoat) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       if (d < (this.props.has(v) ? 45 : 35)) near.add(v);
     }
@@ -72,11 +76,15 @@ export class CarDynamics {
 
   addProp(v) {
     const Jl = J(), w = this.world;
-    const hh = v.heading / 2;
-    const at = new Jl.RVec3(v.x, 0.01, v.z), rot = new Jl.Quat(0, Math.sin(hh), 0, Math.cos(hh));
+    // (knocked over: it starts already going over on that side, as the
+    // laid-down bike was drawn, or the box would stand on its narrow base)
+    const q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading);
+    if (v.knock) q.premultiply(_q.setFromAxisAngle(_v.set(Math.sin(v.heading), 0, Math.cos(v.heading)), v.knock * 0.75));
+    const at = new Jl.RVec3(v.x, v.knock ? 0.05 : 0.01, v.z), rot = new Jl.Quat(q.x, q.y, q.z, q.w);
     const bs = new Jl.BodyCreationSettings(carShape(v, true), at, rot, Jl.EMotionType_Dynamic, L_MOVING);
     bs.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
-    bs.mMassPropertiesOverride.mMass = 115;
+    const mass = PROP_KG[v.type] || 115;
+    bs.mMassPropertiesOverride.mMass = mass;
     bs.mFriction = 0.7;
     bs.mRestitution = 0.1;
     bs.mAngularDamping = 0.3;
@@ -94,8 +102,7 @@ export class CarDynamics {
       Jl.destroy(lv);
       v.knock = 0;
     }
-    const q = new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading);
-    const rec = { prop: true, body, id, mass: 115, q, prevQ: q.clone(), cur: new THREE.Vector3(v.x, 0, v.z), prev: new THREE.Vector3(v.x, 0, v.z), vel: new THREE.Vector3(), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz } };
+    const rec = { prop: true, body, id, mass, q, prevQ: q.clone(), cur: new THREE.Vector3(v.x, 0, v.z), prev: new THREE.Vector3(v.x, 0, v.z), vel: new THREE.Vector3(), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz } };
     this.props.set(v, rec);
     v.dyn = rec; v.q = q.clone(); v.y = 0;
   }

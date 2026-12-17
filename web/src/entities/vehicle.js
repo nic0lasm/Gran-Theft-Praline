@@ -244,6 +244,8 @@ export class Vehicle {
   get resting() { return !this.driver && !this.ai && !this.dyn && !this.q && !this.dead && !(this.burnTimer > 0) && this.vx === 0 && this.vz === 0 && !this.siren && !(this.alarmT > 0) && !this.blink && !this.doorBusy && !(this.bags && this.bags.t < 3); }
 
   get speed() { return Math.hypot(this.vx, this.vz); }
+  // Ridden on two wheels by anyone (not a skateboard): rideBike's dynamics.
+  get leanRide() { return !!this.driver && this.def.bike && !this.def.skate && !this.isBoat; }
   get fwdX() { return Math.sin(this.heading); }
   get fwdZ() { return Math.cos(this.heading); }
   get forwardSpeed() { return this.vx * this.fwdX + this.vz * this.fwdZ; }
@@ -309,9 +311,9 @@ export class Vehicle {
     // Wet roads: tyres hold less and brakes bite later.
     const wetK = 1 - 0.3 * WEATHER.wet, brakeK = (1 - 0.25 * WEATHER.wet) * (tu ? tu.brake : 1);
     this.brakeLight = 0;
-    // The player's two-wheeler follows its own dynamics (rideBike): it
-    // turns by leaning, brakes within what two tyres can hold and rolls
-    // back only at walking pace.
+    // A ridden two-wheeler (the player's or one of the traffic's) follows
+    // its own dynamics (rideBike): it turns by leaning, brakes within what
+    // two tyres can hold and rolls back only at walking pace.
     this.preVx = this.vx; this.preVz = this.vz;
     // The slopes (relief.js): gravity pulls the vehicle down them, along
     // (slower up, faster down) and across (the tyres hold that).
@@ -322,7 +324,7 @@ export class Vehicle {
       vS += (_pull[0] * sx + _pull[1] * sz) * dt;
     }
     this.gradeF = gF;
-    if (d.bike && !d.skate && this.driver === 'player') {
+    if (this.leanRide) {
       vF = this.rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat);
     } else if (thr > 0) {
       if (vF < -0.5) { vF += 22 * dt; this.brakeLight = 1; }
@@ -345,7 +347,7 @@ export class Vehicle {
     // his weight: a long descent tops out near 50 km/h).
     vF -= vF * Math.abs(vF) * (d.cycle ? 0.0027 : 0.0009) * dt;
     const speedK = Math.min(1, Math.abs(vF) / max);
-    const pb = this.bikeYaw !== undefined && this.driver === 'player';
+    const pb = this.bikeYaw !== undefined && this.leanRide;
     // (a two-wheeler's locked rear only steps out a little)
     const grip = (hb ? (pb ? 4.5 : 1.4) : d.grip * (1 - 0.35 * speedK)) * wetK * (flat ? 0.55 : 1);
     if (flat && Math.abs(vF) > 3) this.spin += (Math.random() - 0.5 + this.flatPull) * 2.6 * dt * Math.min(1, Math.abs(vF) / 15);
@@ -402,6 +404,8 @@ export class Vehicle {
     if (impact > 2) this.bump = Math.min(1.2, impact * 0.08);
     this.dentCd -= dt;
     if (impact > 3.5 && this.hitAt) this.dent(this.hitAt.x, this.hitAt.z, impact);
+    // A rider of the traffic into a wall or a post: off (systems/bikeSpills.js).
+    if (pb && this.driver !== 'player' && impact > (d.cycle ? 5 : 6.5)) this.spillHit = { kind: 'wall', vx: this.preVx, vz: this.preVz, k: impact, by: null };
     // (a shop window where it struck: systems/shotGlass.js)
     if (impact > 1.2 && DENTS.wall) DENTS.wall(this, impact);
     return impact;
@@ -447,7 +451,7 @@ export class Vehicle {
   }
 
   rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat) {
-    const d = this.def, thr = controls.throttle, tu = this.tune, g = 9.81;
+    const d = this.def, thr = controls.throttle, tu = this.tune, g = 9.81, ai = this.driver !== 'player';
     const mu = (d.moto ? 1.12 : d.cycle ? 0.85 : 0.98) * wetK * (flat ? 0.6 : 1);
     const v = Math.abs(vF), grip = mu * g;
     // (what the turn takes of the grip, from the last step)
@@ -464,7 +468,9 @@ export class Vehicle {
       if (vF > 0.5) {
         // Both brakes: the friction circle leaves less for braking in a turn.
         const avail = Math.sqrt(Math.max(0.3 * grip * grip, grip * grip - aLat * aLat));
-        decel = Math.min(brakeMax * brakeK, avail) * -thr;
+        // (a rider of the traffic: its brake inputs were set for the old
+        // arcade brakes, a squeeze of 0.7 is a firm stop)
+        decel = Math.min(brakeMax * brakeK, avail) * (ai ? Math.min(1, -thr * 1.45) : -thr);
         this.brakeLight = 1;
       } else {
         // Paddling backwards with the feet (a bicycle: pushed back).
@@ -494,7 +500,12 @@ export class Vehicle {
     const wheelBase = d.len * 0.62;
     const yawK = (vF / wheelBase) * Math.tan(this.steerAngle);
     const latCap = Math.sqrt(Math.max(0.05 * grip * grip, grip * grip - decel * decel)) * 0.97;
-    const want = Math.atan(clamp(vF * yawK, -latCap, latCap) / g);
+    // (a rider of the traffic: its steer is the error to the heading it
+    // wants, asked as a turn rate, within the lean a town rider takes, a
+    // little over half a g; in a hurry nearly all of it)
+    const yawAsk = ai ? clamp(controls.steer, -1, 1) * 1.3 : yawK;
+    const cap = ai ? Math.min(latCap, (controls.hurry ? 0.9 : 0.55) * g) : latCap;
+    const want = Math.atan(clamp(vF * yawAsk, -cap, cap) / g);
     const lean = this.bikeLean || 0;
     // (a rider throws a light bike over faster; at a crawl the lean is small)
     const rate = (d.moto ? 2.3 : d.cycle ? 3.4 : 2.9) * dt;
@@ -505,6 +516,14 @@ export class Vehicle {
     this.bikeYaw = (1 - w) * yawK + w * yawLean;
     // Rear locked while leaned over at speed: the bike goes down.
     if (hb && !d.cycle && v > 10 && Math.abs(this.bikeLean) > 0.48 && !this.lowside) this.lowside = Math.sign(this.bikeLean) || 1;
+    // A rider of the traffic grabbing a fistful of brake in a fright
+    // (controls.grab, systems/traffic.js) while leaned over: the front
+    // tucks, likelier the deeper the lean and on a wet road.
+    if (ai && controls.grab && !this.grabbed && !this.lowside && v > 7) {
+      const L = Math.abs(this.bikeLean);
+      if (L > 0.22 && Math.random() < Math.min(0.75, (L - 0.22) * 2.6 * (1 + WEATHER.wet))) this.lowside = Math.sign(this.bikeLean) || 1;
+    }
+    this.grabbed = !!controls.grab;
     return vF;
   }
 
@@ -1538,7 +1557,7 @@ export class Vehicle {
       this.lonG = (this.lonG || 0) + (aF - (this.lonG || 0)) * kk;
       // (a ridden two-wheeler: its forks dive under the brakes and squat
       // under power)
-      const k = this.def.bike ? (this.bikeLean !== undefined && this.driver === 'player' ? 0.75 : 0) : this.def.van ? 1.4 : 1;
+      const k = this.def.bike ? (this.bikeLean !== undefined && this.leanRide ? 0.75 : 0) : this.def.van ? 1.4 : 1;
       const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
       const tr = clamp(aS * 0.006 * k, -0.08, 0.08);
       const st = 90, dmp = 11;
@@ -1562,9 +1581,12 @@ export class Vehicle {
         if (this.def.bike) {
           // (a bicycle left standing leans on its stand; a rider stopped
           // tips it onto the foot put down)
-          const want = this.bikeLean !== undefined && this.driver === 'player' && !this.def.skate ? (Math.abs(vF) < 0.6 ? 0 : clamp(-this.bikeLean, -0.82, 0.82)) : this.def.skate ? (Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.35, -0.2, 0.2)) : this.dumpLean && !this.driver ? this.dumpLean : this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
+          // (a rider of the traffic stopping puts a foot down: the old pose)
+          if (this.driver && this.dumpLean) this.dumpLean = 0;
+          const phys = this.bikeLean !== undefined && this.leanRide && (this.driver === 'player' || Math.abs(vF) >= 1);
+          const want = phys ? (Math.abs(vF) < 0.6 ? 0 : clamp(-this.bikeLean, -0.82, 0.82)) : this.def.skate ? (Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.35, -0.2, 0.2)) : this.dumpLean && !this.driver ? this.dumpLean : this.def.cycle && !this.driver && Math.abs(vF) < 0.3 ? 0.1 : this.def.cycle && (this.footDown || 0) > 0.05 && Math.abs(vF) < 1 ? 0.13 * this.footDown : Math.abs(vF) < 1 ? 0 : clamp(-Math.atan(lat / 9.81) * 0.9, -0.62, 0.62);
           // (the ridden bike's lean is already the physical one)
-          this.lean = this.bikeLean !== undefined && this.driver === 'player' && !this.def.skate ? want : (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
+          this.lean = phys ? want : (this.lean || 0) + (want - (this.lean || 0)) * Math.min(1, dt * 7);
         }
         this.chassis.rotation.z = this.def.bike ? 0 : this.roll;
         this.chassis.position.y = this.heave + Math.sin(time * 37 + this.id) * vib;

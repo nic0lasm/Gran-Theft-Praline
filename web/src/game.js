@@ -119,6 +119,7 @@ import { StreetDebris } from './systems/debris.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
+import { BikeSpills } from './systems/bikeSpills.js';
 import { TaxiService } from './systems/taxi.js';
 import { RescueService, FireBrigade } from './systems/rescue.js';
 
@@ -167,6 +168,7 @@ export class Game {
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
     this.loosePanels = new LoosePanels(this);
+    this.spills = new BikeSpills(this);
     this.taxi = new TaxiService(this);
     this.rescue = new RescueService(this);
     this.fireBrigade = new FireBrigade(this);
@@ -815,21 +817,26 @@ export class Game {
       this.ejectDriver(v, k, v.vx, v.vz);
     }
     const mine = a === pl.vehicle ? b : b === pl.vehicle ? a : null;
-    if (!mine && k > 4.5 && k < 15) this.traffic.fenderBender(a, b);
+    // A rider of the traffic in it (struck by any car, or striking one):
+    // thrown with the speed he had (systems/bikeSpills.js).
+    let rider = false;
+    for (const [v, o] of [[a, b], [b, a]]) {
+      if (k <= (v.def.cycle ? 4 : 4.5) || !BikeSpills.riding(v, o === pl.vehicle)) continue;
+      rider = true;
+      v.spillHit = { kind: 'crash', vx: v.preVx ?? v.vx, vz: v.preVz ?? v.vz, k, by: o === pl.vehicle ? 'player' : null };
+    }
+    if (!mine && !rider && k > 4.5 && k < 15) this.traffic.fenderBender(a, b);
     if (mine && k > 5) {
       // Whoever drove into whom: a cop ramming the player is no crime of his.
       const pv = pl.vehicle, nx = mine.x - pv.x, nz = mine.z - pv.z, nl = Math.hypot(nx, nz) || 1;
       const mineIn = (pv.vx * nx + pv.vz * nz) / nl >= -(mine.vx * nx + mine.vz * nz) / nl;
       if ((mine.police || mine.crew?.length) && mineIn) this.police.crime(2, mine.x, mine.z, 'cop');
       if (mine.def.bike && mine.driver && mine.driver !== 'player' && !mine.isBoat) {
-        // A rider knocked off: over the bars, the scooter on its side.
-        const rider = leaveCar(this, mine, 'flee', { x: pv.x, z: pv.z });
-        mine.knock = rand() < 0.5 ? -1 : 1;
-        if (rider) {
-          rider.sync();
-          const sp = Math.max(4, Math.hypot(pv.vx, pv.vz));
-          rider.fly = { vx: pv.vx * 0.7 + mine.vx * 0.5, vz: pv.vz * 0.7 + mine.vz * 0.5, vy: 1.4 + sp * 0.12, spin: 3 + sp * 0.2 };
-          rider.damage(k * 7, 'player', 'runover');
+        // A rider knocked off: over the bars, the bike on its side
+        // (thrown above by its own speed; the push of the player's car too).
+        if (mine.spillHit) {
+          const s = mine.spillHit;
+          s.vx = s.vx * 0.5 + pv.vx * 0.7; s.vz = s.vz * 0.5 + pv.vz * 0.7;
         }
       } else if (mine.ai && mine.driver && !mine.police && !mine.rescue && !mine.ai.reacted) {
         // Some get out to have it out with him, the others floor it.
@@ -1159,7 +1166,7 @@ export class Game {
     if (!this.interior) this.debris.pre(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
-    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); }
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); this.spills.update(dt); }
     this.partner.update(dt);
     this.nightlife.update(dt);
     this.tram.update(dt);
