@@ -19,7 +19,30 @@
 const LIGHTS = new Set(['sunLights', 'sunLightShadows', 'directionalLights', 'directionalLightShadows', 'pointLights', 'pointLightShadows', 'spotLights', 'spotLightShadows', 'rectAreaLights', 'hemisphereLights']);
 
 // (off for comparisons)
-export const uniformSkip = { on: true, sent: 0, skipped: 0, check: null };
+export const uniformSkip = { on: true, dark: true, sent: 0, skipped: 0, darkSkipped: 0, check: null, darkCheck: null }; // (darkCheck(gl, colour uniform): proofs)
+
+// A light at zero (by day the night lamps, the headlights and flashes: all
+// but the sun and the sky) gives nothing to any pixel: its colour, sent as
+// black, multiplies all it would give, and lightSkip.js leaves its term out
+// of the shaders altogether. Its place and direction, which follow the
+// camera, were sent to every shader at every frame all the same (more than
+// a thousand calls a frame by day). Once a shader holds the light as black
+// (its colour's last value, kept by three for the comparison, is 0, 0, 0),
+// the light is passed over in that shader as long as it stays black: what
+// the shader holds of its other fields no longer counts. Lit again, it is
+// sent whole, as before.
+const DARKABLE = new Set(['directionalLights', 'pointLights', 'spotLights']);
+function sendLit(gl, u, value, textures) {
+  const seq = u.seq;
+  for (let i = 0, n = seq.length; i !== n; ++i) {
+    const e = seq[i], l = value[e.id], c = l.color;
+    if (c.r === 0 && c.g === 0 && c.b === 0) {
+      const col = e.map.color, k = col && col.cache;
+      if (k && k.length === 3 && k[0] === 0 && k[1] === 0 && k[2] === 0) { uniformSkip.darkSkipped++; if (uniformSkip.darkCheck) uniformSkip.darkCheck(gl, col); continue; }
+    }
+    e.setValue(gl, l, textures);
+  }
+}
 
 let turn = 1;
 let installed = false;
@@ -38,7 +61,7 @@ function patch(U) {
           if (uniformSkip.check) uniformSkip.check(gl, u, v.value, textures); // (proofs: sent anyway, nothing must go out)
           continue;
         }
-        u.setValue(gl, v.value, textures);
+        if (uniformSkip.dark && DARKABLE.has(u.id)) sendLit(gl, u, v.value, textures); else u.setValue(gl, v.value, textures);
         u._lT = turn; u._lV = v.value;
         uniformSkip.sent++;
       } else u.setValue(gl, v.value, textures);

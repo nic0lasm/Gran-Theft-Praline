@@ -29,10 +29,16 @@ import { Object3D } from 'three';
 const BUDGET = 1500; // objects of the scene walked a frame looking for new trees
 const MIN_EMPTY = 4; // objects in empty branches for a tree to be worth it
 
-export const emptyBranches = { on: true, roots: 0, hidden: 0, walks: 0, check: null }; // (check(list, camera): proofs)
+export const emptyBranches = { on: true, keep: true, roots: 0, hidden: 0, walks: 0, check: null }; // (keep: the children found not worth it left alone, off for comparisons) // (check(list, camera): proofs)
 
 let scene = null, at = 0, live = false;
 const roots = new Map(); // scene child -> its empty branches (null: to be walked again)
+// Children walked and found not worth it: not walked again until something
+// is added to them, taken from them or a layer mask changes in them
+// (branchTouched), which alone can change what the walk finds. (They were
+// walked over and over, a whole city's worth of objects every few seconds,
+// for the same answer.)
+const passed = new WeakSet();
 const list = []; // this frame's empty branches
 const hid = []; // those hidden by the render under way
 
@@ -70,9 +76,11 @@ function rootOf(o) {
 // Something changed under o (a child added or taken, a layer mask): its
 // tree's list is made again before the next view.
 export function branchTouched(o) {
-  if (!scene || !roots.size) return;
+  if (!scene) return;
   const r = rootOf(o);
-  if (r && roots.has(r)) roots.set(r, null);
+  if (!r) return;
+  if (roots.has(r)) roots.set(r, null);
+  else passed.delete(r);
 }
 
 const scratch = [];
@@ -83,14 +91,14 @@ function scan() {
   for (let n = 0; n < ch.length && spent < BUDGET; n++) {
     if (at >= ch.length) at = 0;
     const c = ch[at++];
-    if (roots.has(c) || c.visible === false || c.isBatchedMesh || c.isInstancedMesh || c.userData.chunk) continue;
+    if (roots.has(c) || (emptyBranches.keep && passed.has(c)) || c.visible === false || c.isBatchedMesh || c.isInstancedMesh || c.userData.chunk) continue;
     scratch.length = 0;
     if (walk(c, scratch)) scratch.push(c);
     let empty = 0;
     for (let k = 0; k < scratch.length; k++) { counted = 0; count(scratch[k]); empty += counted; }
     counted = 0; count(c);
     spent += counted;
-    if (empty >= MIN_EMPTY && empty * 2 >= counted) roots.set(c, null);
+    if (empty >= MIN_EMPTY && empty * 2 >= counted) roots.set(c, null); else passed.add(c);
   }
   scratch.length = 0;
 }

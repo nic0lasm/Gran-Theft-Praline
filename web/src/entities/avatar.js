@@ -445,7 +445,8 @@ export class AvatarRig {
     }
     // Bags: on the avatar's back, chest or left hand, or back on the rig.
     for (const c of h.carry || []) {
-      const to4 = on ? (c.slot === 'handL' ? this.leftHolder : this.backHolder) : c.rigParent;
+      // (a slot with no place on the rig, the parachute's pack: off the rig, as carryItem left it)
+      const to4 = on ? (c.slot === 'handL' ? this.leftHolder : this.backHolder) : c.at.rig ? c.rigParent : null;
       const m = c.mesh;
       if (!to4) { if (m.parent) m.parent.remove(m); continue; }
       if (m.parent !== to4) {

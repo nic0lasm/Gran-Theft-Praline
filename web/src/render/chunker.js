@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
 import { reliefMaxOver } from '../world/relief.js';
 import { branchTouched } from './emptyBranches.js';
+import { occludersOf, allOccluded, occlusionLive } from './occlusion.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -491,11 +492,32 @@ function binTree(o, kids, sups) {
 
 // Before a view is drawn: the boxes out of its frustum hidden (put back
 // after the draw, in finally).
+// In the main view (and the mirrors that share its test) a box whose
+// cells are all hidden behind the blocks is left out as well, each cell
+// asked as occlusion.js would ask it in three's test (occludersOf, kept
+// while the cells stay as they were: see groupOut), at once.
 const _binFr = new THREE.Frustum(), _binM = new THREE.Matrix4();
-function hideBins(fr, hid) {
+export const binOcclusion = { on: true, hidden: 0 }; // (off for comparisons)
+function boxOccluders(box) {
+  const ud = box.userData, e = box.matrixWorld.elements;
+  const ver = box._chSrc !== undefined ? box._chSrc._cellsV : cellsVer;
+  let K = ud._occK;
+  let moved = K === undefined || K[16] !== ver;
+  if (!moved) for (let k = 0; k < 16; k++) if (K[k] !== e[k]) { moved = true; break; }
+  if (moved) {
+    if (K === undefined) K = ud._occK = new Float64Array(17);
+    for (let k = 0; k < 16; k++) K[k] = e[k];
+    K[16] = ver;
+    ud._occP = occludersOf(ud.leaves);
+  }
+  return ud._occP;
+}
+function hideBins(fr, hid, camera) {
+  const occ = camera && binOcclusion.on && occlusionLive(camera); // (the boxes' cells looked at only when the test runs)
   const walk = (box) => {
     chunkBins.tested++;
     if (groupOut(fr, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
+    if (occ && allOccluded(camera, boxOccluders(box))) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
     const sub = box.userData.boxes;
     for (let i = 0; i < sub.length; i++) walk(sub[i]);
   };
@@ -505,11 +527,11 @@ function showBins(hid) { for (let i = 0; i < hid.length; i++) hid[i].visible = t
 // (a draw inside another one, the sun's map inside the main view's render:
 // the boxes the outer one hid are shown for it, then hidden again)
 let binHid = null;
-function binDraw(fr, draw) {
+function binDraw(fr, draw, camera) {
   const outer = binHid, kept = outer ? outer.slice() : null;
   if (outer) showBins(outer);
   const hid = [];
-  hideBins(fr, hid);
+  hideBins(fr, hid, camera);
   binHid = hid;
   try { return draw(); } finally {
     showBins(hid);
@@ -918,7 +940,7 @@ export function installSupers(renderer) {
       _binM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       _binFr.setFromProjectionMatrix(_binM, this.coordinateSystem, camera.reversedDepth);
       tok++; // (groupOut keeps its answers per turn and frustum object: this one is reused)
-      return binDraw(_binFr, () => { tok++; return render.call(this, scene, camera); });
+      return binDraw(_binFr, () => { tok++; return render.call(this, scene, camera); }, camera);
     };
     // The sun's map: its light's frustum (one light: the sun).
     const sm = renderer.shadowMap, shadows = sm.render;
