@@ -12,6 +12,7 @@ import { Grid, T } from '../world/grid.js';
 import { CarDynamics } from './carDynamics.js';
 import { reliefPull } from '../world/relief.js';
 import { WATER_Y, PARAPET_TOP, isWater } from '../world/riverScene.js';
+import { crushed, outlineOf } from '../entities/crushOutline.js';
 
 // Layers: the city; bodies (ragdolls, knocked props); cars in the vehicle
 // simulation; cars the arcade model moves (kinematic). The last two never
@@ -103,6 +104,56 @@ export function carShape(v, dynamic = false) {
   for (const t of tmp) J.destroy(t);
   SHAPES.set(v.type, { kin, dyn });
   return dynamic ? dyn : kin;
+}
+
+// A crushed car's own shape (entities/crushOutline.js): the boxes of its
+// body as its crashes left them, its weight where the whole car's is (the
+// same centre of mass, so the wheels, the mass and the inertia stay as
+// they were). Kept on the car (v.jShape) until its crush changes again;
+// null for a car that is whole (it uses its type's shape).
+export function crushedShape(v, dynamic = false) {
+  const J = Jolt;
+  const s = v.jShape;
+  if (s && s.F === v.crushF && s.R === v.crushR && s.S === v.sideCrush && s.T === v.roofCrush) return dynamic ? s.dyn : s.kin;
+  releaseCrushed(v);
+  const boxes = v.def.bike ? null : outlineOf(v);
+  if (!boxes || !boxes.length) return null;
+  const cs = new J.StaticCompoundShapeSettings();
+  const tmp = [];
+  const V = (x, y, z) => { const o = new J.Vec3(x, y, z); tmp.push(o); return o; };
+  for (const b of boxes) {
+    const q = new J.Quat(Math.sin(b.rx / 2), 0, 0, Math.cos(b.rx / 2));
+    tmp.push(q);
+    cs.AddShape(V(b.x, b.y, b.z), q, new J.BoxShapeSettings(V(b.hx, b.hy, b.hz), b.r), 0);
+  }
+  cs.AddRef();
+  const kin = cs.Create().Get();
+  kin.AddRef();
+  // (the weight where the whole car of this type has it: carShape)
+  // (by-value returns are the engine's temporaries: read at once)
+  const w0 = carShape(v, true).GetCenterOfMass(), wx = w0.GetX(), wy = w0.GetY(), wz = w0.GetZ();
+  const c0 = kin.GetCenterOfMass(), cx = c0.GetX(), cy = c0.GetY(), cz = c0.GetZ();
+  const os = new J.OffsetCenterOfMassShapeSettings(V(wx - cx, wy - cy, wz - cz), cs);
+  const dyn = os.Create().Get();
+  dyn.AddRef();
+  J.destroy(os);
+  cs.Release();
+  for (const t of tmp) J.destroy(t);
+  v.jShape = { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush, kin, dyn };
+  return dynamic ? dyn : kin;
+}
+
+// (the car's own shape given up: the bodies using it keep their own hold)
+export function releaseCrushed(v) {
+  const s = v.jShape;
+  if (!s) return;
+  s.kin.Release(); s.dyn.Release();
+  v.jShape = null;
+}
+
+// The shape a car meets the world with: its type's, or its own once crushed.
+export function shapeOf(v, dynamic = false) {
+  return (crushed(v) && !v.def.bike && crushedShape(v, dynamic)) || carShape(v, dynamic);
 }
 
 export class BodyWorld {
@@ -437,9 +488,15 @@ export class BodyWorld {
       if (!c) {
         const id = this.carBody(v);
         if (!id) continue;
-        c = { id, ttl: 0 };
+        c = { id, ttl: 0, shape: shapeOf(v), F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush };
         this.cars.set(v, c);
       } else {
+        // (crushed since: its own shape, Jolt keeping its hold on the old)
+        if (v.crushF !== c.F || v.crushR !== c.R || v.sideCrush !== c.S || v.roofCrush !== c.T) {
+          c.F = v.crushF; c.R = v.crushR; c.S = v.sideCrush; c.T = v.roofCrush;
+          const sh = shapeOf(v);
+          if (sh !== c.shape) { this.bi.SetShape(c.id, sh, false, Jolt.EActivation_Activate); c.shape = sh; }
+        }
         this.bi.MoveKinematic(c.id, this.tmpR, this.tmpQ, dt);
       }
       c.ttl = 90;
@@ -453,7 +510,7 @@ export class BodyWorld {
   // Jolt drives itself (carDynamics.js).
   carBody(v) {
     const J = Jolt;
-    const shape = carShape(v);
+    const shape = shapeOf(v);
     const hh = v.heading / 2;
     const at = new J.RVec3(v.x, v.y || 0, v.z), rot = new J.Quat(0, Math.sin(hh), 0, Math.cos(hh));
     const s = new J.BodyCreationSettings(shape, at, rot, J.EMotionType_Kinematic, L_KIN);

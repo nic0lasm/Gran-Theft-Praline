@@ -1614,7 +1614,7 @@ export function crumple(meshes, px, py, pz, dx, dz, radius, depth, maxD = 0.32) 
 // difference: the displacement is worked out from the shape as built.
 // (depth at lateral x for a crush: a wall leans with skew, a post is a
 // narrow trough at x0)
-function crushDepth(c, x, W) {
+export function crushDepth(c, x, W) {
   if (!c || !c.d) return 0;
   if (c.post) { const u = (x - c.x0) / c.w; return c.d * (0.22 + 0.78 * Math.exp(-u * u)); }
   return c.d * clamp01(1 + c.skew * x / W, 0.25, 1.75);
@@ -1673,7 +1673,7 @@ export function crush(meshes, sgn, zEnd, zBack, W, beltY, now, from) {
 // (c.skew), the whole glasshouse pushed sideways (c.lean, metres at the
 // roof), the roof rails drawn in and the roof panel rippled. `from` is the
 // crush already done: only the difference is added, as in crush().
-function roofDepth(c, x, W) { return c && c.d ? c.d * clamp01(1 + c.skew * x / W, 0.3, 1.7) : 0; }
+export function roofDepth(c, x, W) { return c && c.d ? c.d * clamp01(1 + c.skew * x / W, 0.3, 1.7) : 0; }
 
 export function crushRoof(meshes, beltY, H, W, now, from) {
   const span = H - beltY;
@@ -1726,7 +1726,7 @@ export function crushRoof(meshes, beltY, H, W, now, from) {
 // a vertex overtakes its neighbour); up the side it is deepest at the
 // doors' waist, less at the stiff sill and at the roof rail, which also
 // sags a little.
-function fieldAt(F, a, z) {
+export function fieldAt(F, a, z) {
   if (!a) return 0;
   const u = (z - F.z0) / F.dz;
   if (u <= 0) return a[0];

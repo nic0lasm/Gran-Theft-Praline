@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
+import { crushed, insideCrushed, flankAt, endAt } from './crushOutline.js';
 import { buildCar, CAR_MAT, crumple, crush, crushRoof, crushSide, splitBumper } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
@@ -16,7 +17,7 @@ const OLLIE_T = 0.62; // (an ollie: up and down, seconds)
 const SKATE_PAINTS = [0xd8342c, 0x1d1d1f, 0x2a64c8, 0xf0c419, 0x2f9e5a, 0xe8e6df, 0x7a3fb0];
 import { WEATHER } from '../systems/weather.js';
 import { reliefPull } from '../world/relief.js';
-const _pull = [0, 0];
+const _pull = [0, 0], _fl = [0, 0];
 // A cyclist's legs: what a rider and his bike (88 kg) can keep up uphill,
 // watts (out of the saddle: more).
 const PEDAL_W = 260, PEDAL_SPRINT_W = 400, PEDAL_M = 88;
@@ -1897,7 +1898,20 @@ export class Vehicle {
     const c = Math.cos(-this.heading), s = Math.sin(-this.heading);
     const lx = x - this.x, lz = z - this.z;
     const px = lx * c + lz * s, pz = -lx * s + lz * c;
-    return Math.abs(px) <= this.halfW + r && Math.abs(pz) <= this.halfL + r;
+    if (Math.abs(px) > this.halfW + r || Math.abs(pz) > this.halfL + r) return false;
+    // (crushed: the folded body, entities/crushOutline.js)
+    return !crushed(this) || this.def.bike || insideCrushed(this, px, pz, r);
+  }
+
+  // How far the body reaches from its centre (its own frame) towards a
+  // point at local (px, pz): across (its flank there) and along (its end
+  // there), as the crashes left them.
+  reach(px, pz, out = [0, 0]) {
+    if (!crushed(this) || this.def.bike) { out[0] = this.halfW; out[1] = this.halfL; return out; }
+    const e = flankAt(this, pz, undefined, _fl);
+    out[0] = px >= 0 ? Math.max(0.05, e[1]) : Math.max(0.05, -e[0]);
+    out[1] = Math.max(0.1, endAt(this, pz >= 0 ? 1 : -1, px));
+    return out;
   }
 }
 

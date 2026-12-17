@@ -16,6 +16,7 @@
 import { rand, clamp } from '../util.js';
 import { massOf } from '../entities/vehicle.js';
 
+const _reach = [0, 0];
 const PED_R = 0.28; // a person standing, round
 const KNOCK = 1.7; // m/s into someone: off the feet (below, a stagger)
 const BOWL = 3.2; // m/s: a flying body fast enough to knock someone down
@@ -27,7 +28,9 @@ function contact(v, x, z, r) {
   const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
   const dx = x - v.x, dz = z - v.z;
   const la = dx * fx + dz * fz, lc = dx * fz - dz * fx;
-  const da = v.halfL + r - Math.abs(la), dc = v.halfW + r - Math.abs(lc);
+  // (to the metal as it is: a crushed end or flank is nearer)
+  const e = v.reach ? v.reach(lc, la, _reach) : ((_reach[0] = v.halfW), (_reach[1] = v.halfL), _reach);
+  const da = e[1] + r - Math.abs(la), dc = e[0] + r - Math.abs(lc);
   if (da <= 0 || dc <= 0) return null;
   if (da < dc) { const s = la >= 0 ? 1 : -1; return { nx: fx * s, nz: fz * s, d: da, end: true }; }
   const s = lc >= 0 ? 1 : -1;
