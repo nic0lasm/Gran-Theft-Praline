@@ -171,9 +171,10 @@ export function occluded(x0, z0, x1, z1, top) {
   if (spread > 1.2) return false;
   const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
   const need = slope + MARGIN / dmin;
-  for (let e = e0; e <= e1; e++) {
-    const r = ((e % RAYS) + RAYS) % RAYS;
-    if (HOR[ray(r) + k] <= need) return false;
+  // (the rays e0..e1 round the circle, each worked out once a frame)
+  for (let n = e1 - e0, r = ((e0 % RAYS) + RAYS) % RAYS; n >= 0; n--) {
+    if (HOR[(stamp[r] === frame ? r * K : ray(r)) + k] <= need) return false;
+    if (++r === RAYS) r = 0;
   }
   return true;
 }
@@ -235,12 +236,15 @@ function tooFar(o) {
 }
 function objectHidden(o) {
   if (o.userData.noOcclude) return false;
+  Q.set(occBox(o));
+  return tooFar(o) || (live && occludedQ());
+}
+// The box the test above takes for an object: x0, z0, x1, z1, top (kept
+// while its matrix and instances stay).
+function occBox(o) {
   const mw = o.matrixWorld.elements;
   let c = o._occ;
-  if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) {
-    Q.set(c.b);
-    return tooFar(o) || (live && occludedQ());
-  }
+  if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) return c.b;
   // Boxes for what has them (cells, instanced meshes), else the sphere.
   const geo = o.geometry;
   const bb = o.isInstancedMesh ? (o.boundingBox || (o.computeBoundingBox(), o.boundingBox)) : geo.boundingBox;
@@ -258,8 +262,30 @@ function objectHidden(o) {
   const q = c.b;
   q[0] = b.min.x; q[1] = b.min.z; q[2] = b.max.x; q[3] = b.max.z;
   q[4] = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
-  Q.set(q);
-  return tooFar(o) || (live && occludedQ());
+  return q;
+}
+
+// A set of objects hidden as one (chunker.js: the cells in a box of the
+// main view): each of them hidden, asked from their boxes as this test
+// sees them (occBox), copied together (P: five numbers each), without
+// going to the objects themselves. None that the test leaves alone
+// (noOcclude, a batch, a skinned mesh) or that three draws untested:
+// P.length 0, never hidden.
+export function occludersOf(list) {
+  const P = new Float64Array(list.length * 5);
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o.userData.noOcclude || o.isBatchedMesh || o.isSkinnedMesh || o.frustumCulled === false || !o.isMesh) return new Float64Array(0);
+    P.set(occBox(o), i * 5);
+  }
+  return P;
+}
+// Every one of them hidden for this camera's view (false whenever the
+// test would not run for it).
+export function allOccluded(camera, P) {
+  if (!live || !P.length || !(camera === occlusion.camera || occlusion.mirrors.has(camera))) return false;
+  for (let i = 0; i < P.length; i += 5) if (!occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4])) return false;
+  return true;
 }
 
 let installed = false;
