@@ -271,3 +271,34 @@ node haut.mjs --photos ../../assets/geo/processed/photos/<version> --out out/hau
 node pack.mjs --in out/haut --out ../../assets/geo/processed/photos/<new version>/haut --quality 160
 cp out/haut/index.json ../../web/src/world/sliceHaut.json
 ```
+
+## The bridges
+
+Their two long faces (arches, spandrels, cornices, piers) come from the
+photomesh, the game keeps its own deck, parapets and lamps on top
+(web/src/world/bridgeFaces.js, riverScene.js). For each bridge of
+`bridges.json`, an orthographic view of each face from the river side:
+the cells within a few metres of the face's own plane (per column, the
+20th percentile depth of the band under the road) are kept, the arches are
+found on the sunlit face (from the water up, dark and deep cells until
+stone), smoothed, opened only over the water (farCity.json rings), and
+the faces are cut under their intrados; vaults and jambs are added in
+the faces' shaded stone. The shaded face takes the colours of the sunlit
+one. Heights are written from the road above (the game's decks are flat:
+the real humps go, the arches keep their height over the real water).
+
+```
+# 1. one tile set per bridge (branch feat/web-next, tools/photomesh)
+node bridges.cjs --boxes                       # the box of each bridge
+node select.mjs --name br-wilson --bbox <box> && node reproject.mjs --name br-wilson
+# 2. the bake (the game's dev server need not run)
+node bridges.cjs --tiles <…>/photomesh --previews /tmp/br   # -> assets/geo/processed/bridges, web/src/world/bridgeFaces.json
+node pack.mjs --in ../../assets/geo/processed/bridges --out /tmp/brk && cp /tmp/brk/*.glb ../../assets/geo/processed/bridges/
+```
+
+Look at each bridge in the game before keeping it: steel arches and
+suspension cables come out poorly; `"game": false` leaves a bridge to the
+game's own stone (Gallieni, Kitchener-Marchand, Maréchal-Juin and the
+Homme de la Roche footbridge for now). `parapet: "fonte"` gives a
+cast-iron railing instead of a stone parapet (Lafayette's are cast iron,
+Fives-Lille 1889).
