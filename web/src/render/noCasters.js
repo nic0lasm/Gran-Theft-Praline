@@ -10,13 +10,12 @@
 // while the sun's map is drawn, shown again right after. Only three's walk
 // of that map sees them hidden.
 //
-// What makes a caster changes rarely, and is watched: a child added or
-// taken, a layer mask (emptyBranches.js branchTouched), and castShadow
-// itself, an accessor here: turned on inside a listed branch, it drops that
-// tree's list. (An object made before this was installed keeps castShadow
-// as a field of its own that no one watches: it counts as a caster.)
+// What makes a caster changes rarely: a child added or taken, a layer mask
+// (emptyBranches.js branchTouched) drop the tree's list; castShadow, a
+// plain field anyone may set, is read again on each listed mesh before the
+// map is drawn (a few thousand reads, against the walk of the branches): a
+// branch where one casts now is drawn as usual, its tree listed anew.
 
-import { Object3D } from 'three';
 import { touchHooks } from './emptyBranches.js';
 
 const BUDGET = 1500; // objects of the scene walked a frame looking for new trees
@@ -27,10 +26,10 @@ export const noCasters = { on: true, roots: 0, hidden: 0, walks: 0, check: null 
 let scene = null, at = 0, live = false;
 const roots = new Map(); // scene child -> its branches without a caster (null: to be walked again)
 const passed = new WeakSet(); // walked, not worth it, until touched
-const list = []; // this frame's branches
-const has = Object.prototype.hasOwnProperty;
+const list = [], meshes = []; // this frame's branches, the meshes in each
 
-const casts = (o) => (o.isMesh === true || o.isLine === true || o.isPoints === true) && o.layers.mask !== 0 && (o.castShadow || has.call(o, 'castShadow'));
+const drawn = (o) => o.isMesh === true || o.isLine === true || o.isPoints === true;
+const casts = (o) => drawn(o) && o.layers.mask !== 0 && !!o.castShadow;
 
 // Whether nothing under o casts; else its largest such branches go to out.
 function walk(o, out) {
@@ -55,17 +54,18 @@ function rootOf(o) {
   while (o && o.parent !== scene) o = o.parent;
   return o || null;
 }
-function mark(br, on) { for (let i = 0; i < br.length; i++) br[i]._ncb = on; }
+// (the meshes, lines and point clouds of a branch: castShadow read on them)
+function drawnIn(o, out) {
+  if (drawn(o)) out.push(o);
+  const ch = o.children;
+  for (let i = 0, l = ch.length; i < l; i++) drawnIn(ch[i], out);
+  return out;
+}
 function touched(o) {
   if (!scene) return;
   const r = rootOf(o);
   if (!r) return;
-  const b = roots.get(r);
-  if (b !== undefined) { if (b) mark(b, false); roots.set(r, null); } else passed.delete(r);
-}
-// (castShadow turned on: only a listed branch's tree has to be walked again)
-function castOn(o) {
-  for (let p = o; p; p = p.parent) if (p._ncb === true) { touched(p); return; }
+  if (roots.has(r)) roots.set(r, null); else passed.delete(r);
 }
 
 const scratch = [];
@@ -89,46 +89,49 @@ function scan() {
 
 // Once a frame, before the views are drawn.
 export function noCastersFrame() {
-  list.length = 0;
+  list.length = 0; meshes.length = 0;
   live = false;
   if (!noCasters.on || !scene) return;
   scan();
   for (const [r, b] of roots) {
-    if (r.parent !== scene) { if (b) mark(b, false); roots.delete(r); continue; }
+    if (r.parent !== scene) { roots.delete(r); continue; }
     let br = b;
     if (br === null) {
-      br = [];
-      if (walk(r, br)) br.push(r);
+      const l = [];
+      if (walk(r, l)) l.push(r);
       noCasters.walks++;
-      if (!br.length) { roots.delete(r); continue; }
-      mark(br, true);
+      if (!l.length) { roots.delete(r); continue; }
+      br = { l, m: l.map((o) => drawnIn(o, [])) };
       roots.set(r, br);
     }
     if (r.visible === false) continue;
-    for (let i = 0; i < br.length; i++) list.push(br[i]);
+    for (let i = 0; i < br.l.length; i++) { list.push(br.l[i]); meshes.push(br.m[i]); }
   }
   noCasters.roots = roots.size;
   noCasters.hidden = list.length;
   live = true;
 }
-export function noCastersEnd() { list.length = 0; live = false; }
+export function noCastersEnd() { list.length = 0; meshes.length = 0; live = false; }
 
 export function installNoCasters(renderer, sc) {
   if (scene) return;
   scene = sc;
-  // castShadow watched (an accessor over a field: the same values read back)
-  Object.defineProperty(Object3D.prototype, 'castShadow', {
-    configurable: true,
-    get() { return this._cs; },
-    set(v) { const was = this._cs; this._cs = v; if (v && !was && scene) castOn(this); },
-  });
   touchHooks.push(touched);
   const sm = renderer.shadowMap, render = sm.render;
   const hid = [];
   sm.render = function (...a) {
     if (!live || !list.length || a[1] !== scene) return render.apply(this, a);
     const from = hid.length;
-    for (let i = 0, l = list.length; i < l; i++) { const o = list[i]; if (o.visible) { o.visible = false; hid.push(o); } }
+    for (let i = 0, l = list.length; i < l; i++) {
+      const o = list[i];
+      if (!o.visible) continue;
+      // (one of its meshes casts now: drawn as usual, its tree listed anew)
+      const ms = meshes[i];
+      let none = true;
+      for (let k = 0; k < ms.length; k++) { const m = ms[k]; if (m.castShadow && m.layers.mask !== 0) { none = false; break; } }
+      if (!none) { touched(o); continue; }
+      o.visible = false; hid.push(o);
+    }
     if (noCasters.check) noCasters.check(hid.slice(from));
     try { return render.apply(this, a); } finally {
       for (let i = from, l = hid.length; i < l; i++) hid[i].visible = true;

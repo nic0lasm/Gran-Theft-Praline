@@ -115,7 +115,7 @@ function ray(e) {
 // HOR of ray e at step k, the ray worked out up to there.
 function hor(e, k) {
   if (stamp[e] !== frame) ray(e);
-  if (upto[e] <= k) extend(e, k + 1 + (occlusion.lazy ? 0 : K));
+  if (upto[e] <= k) extend(e, k + (occlusion.lazy ? 16 : K)); // (a few steps ahead: fewer calls)
   return HOR[e * K + k];
 }
 function extend(e, to) {
