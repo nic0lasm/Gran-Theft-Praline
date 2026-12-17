@@ -493,6 +493,8 @@ export class CarDynamics {
       } else r.vel.set(nvx, nvy, nvz);
       // Sliding sideways onto a kerb (trip()): the stone stops the tyres.
       if (this.game.kerbs) this.trip(v, r, n);
+      // Over a body lying in the road: the wheel climbs it (overBodies()).
+      if (this.game.peds.lyingN) this.overBodies(v, r, n);
       // Struck on a flank (r.sideT, impact()): the tyres scrub sideways
       // rather than trip the car. Jolt's tyres keep their grip under a
       // sideways shove and the struck car rolled over like a toy at
@@ -616,6 +618,69 @@ export class CarDynamics {
         if (vin > 9 && rand() < 0.35 && v.burstTyre) v.burstTyre(i);
       }
       if (vin > 4 && Math.hypot(wx - g.player.x, wz - g.player.z) < 120) g.audio.crash(Math.min(14, vin * 1.1), wx, wz);
+    }
+  }
+
+  // A wheel rolling over a body lying in the road (g.peds.lying: its line
+  // from the head down past the feet). The tyre does not climb a ragdoll's
+  // light parts by itself (they are pushed along under it): the body lifts
+  // that corner as a 20 cm hump would, by the impulse that gives the point
+  // an upward speed growing with the car's; the suspension and the weight
+  // do the rest. The body itself is in the physics by then (bodyContacts.js
+  // wakeUnder), pushed and turned by the tyre.
+  overBodies(v, r, n) {
+    const g = this.game, P = g.peds, S = P.lyingS, N = P.lyingN, d = v.def;
+    if (d.bike || d.tram || !v.wheels || v.wheels.length !== 4) return;
+    const sp = Math.hypot(r.vel.x, r.vel.z);
+    if (sp < 0.8) return;
+    const R = v.halfL + 2.2, cx = r.cur.x, cz = r.cur.z;
+    let any = false;
+    for (let k = 0; k < N; k++) if (Math.abs((S[4 * k] + S[4 * k + 2]) / 2 - cx) < R && Math.abs((S[4 * k + 1] + S[4 * k + 3]) / 2 - cz) < R) { any = true; break; }
+    if (!any) return;
+    const t = g.time, cd = r.bodyT || (r.bodyT = [-9, -9, -9, -9]);
+    const w = this.world, bi = w.bi;
+    const pw = r.bodyW || (r.bodyW = new Float64Array(8).fill(NaN));
+    for (let i = 0; i < 4; i++) {
+      _v.copy(v.wheels[i].parent.position).applyQuaternion(r.q).add(r.cur);
+      const wx = _v.x, wy = _v.y, wz = _v.z;
+      // (where the wheel was at the last look: the stretch it rolled since)
+      const px = Number.isNaN(pw[2 * i]) ? wx : pw[2 * i], pz = Number.isNaN(pw[2 * i]) ? wz : pw[2 * i + 1];
+      pw[2 * i] = wx; pw[2 * i + 1] = wz;
+      if (t - cd[i] < 0.4) continue;
+      let hit = -1;
+      for (let k = 0; k < N && hit < 0; k++) {
+        const ax = S[4 * k], az = S[4 * k + 1], bx = S[4 * k + 2], bz = S[4 * k + 3];
+        if (Math.max(wx, px) < Math.min(ax, bx) - 0.35 || Math.min(wx, px) > Math.max(ax, bx) + 0.35 || Math.max(wz, pz) < Math.min(az, bz) - 0.35 || Math.min(wz, pz) > Math.max(az, bz) + 0.35) continue;
+        const ex = bx - ax, ez = bz - az, e2 = ex * ex + ez * ez || 1e-6;
+        for (let j = 0; j <= 2 && hit < 0; j++) {
+          const qx = px + (wx - px) * j / 2, qz = pz + (wz - pz) * j / 2;
+          const u = clamp(((qx - ax) * ex + (qz - az) * ez) / e2, 0, 1);
+          const dx = qx - ax - ex * u, dz = qz - az - ez * u;
+          if (dx * dx + dz * dz < 0.32 * 0.32) hit = k;
+        }
+      }
+      if (hit < 0) continue;
+      cd[i] = t;
+      const com = r.body.GetCenterOfMassPosition();
+      const rx = wx - com.GetX(), rz = wz - com.GetZ();
+      // n up: r × n = (−rz, 0, rx); n · ((I⁻¹ (r × n)) × r)
+      w.tmpV.Set(-rz, 0, rx);
+      const ii = bi.GetInverseInertia(r.id).Multiply3x3(w.tmpV);
+      const kEff = 1 / r.mass + (ii.GetZ() * rx - ii.GetX() * rz);
+      const dv = clamp(0.27 * sp, 0.7, 2.3) * (d.bus || d.armored ? 0.5 : 1);
+      w.tmpV.Set(0, dv / kEff, 0);
+      w.tmpR.Set(wx, wy, wz);
+      bi.AddImpulse(r.id, w.tmpV, w.tmpR);
+      bi.ActivateBody(r.id);
+      // (the bump is the body's, not a crash)
+      const lv = r.body.GetLinearVelocity();
+      r.vel.set(lv.GetX(), lv.GetY(), lv.GetZ());
+      v.bodyBumpAt = t; v.bodyBumps = (v.bodyBumps || 0) + 1;
+      const who = P.lyingP[hit];
+      if (Math.hypot(wx - g.player.x, wz - g.player.z) < 90) {
+        g.audio.impact('flesh', wx, wz, clamp(sp / 10, 0.35, 0.9));
+        if (who && !who.bloodRun && sp > 4 && g.effects.blood) { who.bloodRun = true; g.effects.blood(_v.set(wx, 0.2, wz)); }
+      }
     }
   }
 

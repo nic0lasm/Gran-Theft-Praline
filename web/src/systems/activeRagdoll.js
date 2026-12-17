@@ -309,6 +309,20 @@ export class ActiveRagdoll {
     this.asleep = false; this.still = 0;
   }
 
+  // Part of its momentum handed on (it knocked someone over): every part's
+  // speed scaled by k, the spins kept.
+  slowBy(k) {
+    if (!this.rag) return;
+    const Jl = J(), bi = this.bi, lv = new Jl.Vec3(0, 0, 0);
+    for (const id of this.ids) {
+      const o = bi.GetLinearVelocity(id);
+      lv.Set(o.GetX() * k, o.GetY(), o.GetZ() * k);
+      bi.SetLinearVelocity(id, lv);
+    }
+    Jl.destroy(lv);
+    if (this.vel) { this.vel.x *= k; this.vel.z *= k; }
+  }
+
   // Dragged by the forearms towards a point (hands at x, y, z, across the
   // heading): their bodies are steered there, the rest follows by the joints.
   pull(x, y, z, heading, vx, vz) {

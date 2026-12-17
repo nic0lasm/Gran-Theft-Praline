@@ -17,8 +17,12 @@ import { deriveNormalMap } from './textures.js';
 import { makeRng } from '../util.js';
 import far from './farCity.json';
 import { ZONE, terrainAt } from './zone.js';
+import { FACED, buildBridgeFaces } from './bridgeFaces.js';
 
-export const WATER_Y = -4.2;
+// The water: 6.6 m under the quais, its real level (the Métropole's 2023
+// photomesh: the Rhône and the Saône some 6.4 to 7.3 m under the streets
+// at the ends of the bridges, NGF 162.5 to 163).
+export const WATER_Y = -6.6;
 // The quai's top on the Presqu'île (the street) and its parapet's.
 export const QUAI_TOP = 0;
 export const PARAPET_TOP = 0.9;
@@ -527,7 +531,8 @@ function slab(bag, mat, sideMat, ring, top, thick) {
     const l = a.distanceTo(b);
     side.push(quad([a.x, ya, a.y], [b.x, yb, b.y], [b.x, yb - thick, b.y], [a.x, ya - thick, a.y], l));
   }
-  bag.add(sideMat, mergeGeometries(side, false));
+  // (none for a bridge whose photographed faces stand there: bridgeFaces.js)
+  if (sideMat) bag.add(sideMat, mergeGeometries(side, false));
 }
 
 // A vertical quad a (top start), b (top end), c (bottom end), d (bottom
@@ -605,6 +610,17 @@ export function buildRiverScene(world) {
   // on the land, the bank's beyond), balustrades along their length, the
   // piers in the water, lamps.
   const bridges = [];
+  const deckTops = new Map();
+  // (one stone per photographed bridge, the colour of its lit faces)
+  const stones = new Map();
+  const parapetStone = (face) => {
+    if (!face.stone) return M.bridgeTrim;
+    if (!stones.has(face.id)) {
+      const [r, g, bl] = face.stone.map((v) => Math.min(255, v * 1.08) / 255);
+      stones.set(face.id, new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace), roughness: 0.9 }));
+    }
+    return stones.get(face.id);
+  };
   for (const b of R.bridges) {
     const A = ringAxes(b.ring);
     if (!near(A.cx, A.cz)) continue;
@@ -617,7 +633,9 @@ export function buildRiverScene(world) {
       if (isWater(x, z)) return 0.25;
       return world.isPlayLand(x, z) || !terrainAt(x, z) ? 0.25 : Math.max(0.25, terrainAt(x, z) + 0.15);
     };
-    slab(bag, foot ? M.deckWood : M.asphalt, M.bridgeStone, b.ring, top, foot ? 0.8 : 1.3);
+    const face = FACED.get(b.name), faced = !!face;
+    if (faced) deckTops.set(b.name, top(A.cx, A.cz));
+    slab(bag, foot ? M.deckWood : M.asphalt, faced ? null : M.bridgeStone, b.ring, top, faced ? 0.4 : foot ? 0.8 : 1.3);
     // Balustrades on the long sides.
     for (let i = 0; i < b.ring.length; i++) {
       const [ax, az] = b.ring[i], [bx, bz] = b.ring[(i + 1) % b.ring.length];
@@ -627,7 +645,30 @@ export function buildRiverScene(world) {
       for (let k = 0; k < n; k++) {
         const t = (k + 0.5) / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const y = top(x, z), ry = Math.atan2(bx - ax, bz - az);
-        if (foot) {
+        if (face && !foot && face.parapet === 'fonte') {
+          // A cast-iron railing on a stone kerb (the real one's, see
+          // bridges.json): posts every 2.5 m, a cornice rail, balusters.
+          const kerb = parapetStone(face);
+          bag.box(kerb, x, y + 0.15, z, 0.4, 0.3, l / n + 0.02, ry);
+          small.box(M.iron, x, y + 1.02, z, 0.16, 0.08, l / n, ry);
+          small.box(M.iron, x, y + 0.38, z, 0.06, 0.06, l / n, ry);
+          const dx = (bx - ax) / n, dz = (bz - az) / n;
+          const posts = Math.max(1, Math.round(l / n / 2.5)), bars = Math.max(1, Math.round(l / n / 0.16));
+          for (let q = 0; q < posts; q++) {
+            const f = q / posts - 0.5;
+            small.box(M.iron, x + dx * f, y + 0.66, z + dz * f, 0.14, 0.72, 0.14, ry);
+          }
+          for (let q = 0; q < bars; q++) {
+            const f = (q + 0.5) / bars - 0.5;
+            small.box(M.iron, x + dx * f, y + 0.68, z + dz * f, 0.03, 0.62, 0.03, ry);
+          }
+        } else if (face && !foot) {
+          // A stone parapet in the colour of the bridge's photographed
+          // faces, with its coping.
+          const st = parapetStone(face);
+          bag.box(st, x, y + 0.48, z, 0.42, 0.96, l / n + 0.02, ry);
+          bag.box(st, x, y + 1.01, z, 0.54, 0.1, l / n + 0.02, ry);
+        } else if (foot) {
           // Hand rail, foot rail and thin balusters (one sees through them).
           small.box(M.steel, x, y + 1.05, z, 0.08, 0.08, l / n, ry);
           small.box(M.steel, x, y + 0.12, z, 0.05, 0.06, l / n, ry);
@@ -673,7 +714,10 @@ export function buildRiverScene(world) {
     const pts = ring.map(([x, z]) => new THREE.Vector2(x, -z));
     const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 1, bevelEnabled: false });
     geo.rotateX(-Math.PI / 2);
-    geo.scale(1, (-1.0) - (WATER_Y - 2), 1);
+    // (under a bridge with photographed faces the pier above the water is
+    // the photograph's: a plinth at the waterline only)
+    const underFaced = R.bridges.some((b) => FACED.has(b.name) && inRing(A.cx, A.cz, b.ring));
+    geo.scale(1, (underFaced ? WATER_Y + 0.5 : -1.0) - (WATER_Y - 2), 1);
     geo.translate(0, WATER_Y - 2, 0);
     // (uv in metres for the stone)
     const pos = geo.attributes.position, uv = geo.attributes.uv;
@@ -744,7 +788,10 @@ export function buildRiverScene(world) {
   }
   bag.build(scene, { cast: true });
   small.build(scene, { cast: false });
-  return { bridges, piers, obstacles, docks, ladders, materials: M, wallTex: M.wallTex };
+  // The photographed faces of the bridges, laid under their decks (loaded
+  // after, without holding the start).
+  const faces = buildBridgeFaces(world, (name) => deckTops.get(name) ?? 0, M.bridgeStone);
+  return { bridges, piers, obstacles, docks, ladders, materials: M, wallTex: M.wallTex, faces };
 }
 
 // ---- The water ---------------------------------------------------------------
