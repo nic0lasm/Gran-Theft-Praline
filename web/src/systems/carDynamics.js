@@ -12,7 +12,8 @@
 // over to the body.
 
 import * as THREE from 'three';
-import { J, L_MOVING, L_CAR, carShape } from './physics.js';
+import { J, L_MOVING, L_CAR, carShape, shapeOf } from './physics.js';
+import { travelOf } from '../entities/crushOutline.js';
 import { WEATHER } from './weather.js';
 import { clamp, rand } from '../util.js';
 import { reliefPull } from '../world/relief.js';
@@ -30,6 +31,7 @@ const MASS = { citadine: 1150, berline: 1450, sportive: 1400, utilitaire: 2100, 
 const GEARS = [2.66, 1.78, 1.3, 1.0, 0.74];
 const MAX_RPM = 6500;
 const TRIP = 1.25; // (the kerb's blow, trip())
+const FOLD_V = 3.5; // m/s: the speed of a fold's travel (reshape(): slow enough that meeting the wall is no new blow)
 
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _l = new THREE.Vector3(), _pull = [0, 0];
 
@@ -127,7 +129,7 @@ export class CarDynamics {
     const mass = MASS[v.type] || 1400;
     const hh = v.heading / 2;
     const at = new Jl.RVec3(v.x, (v.y || 0) + 0.02, v.z), rot = new Jl.Quat(0, Math.sin(hh), 0, Math.cos(hh));
-    const bs = new Jl.BodyCreationSettings(carShape(v, true), at, rot, Jl.EMotionType_Dynamic, L_CAR);
+    const bs = new Jl.BodyCreationSettings(shapeOf(v, true), at, rot, Jl.EMotionType_Dynamic, L_CAR);
     bs.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
     bs.mMassPropertiesOverride.mMass = mass;
     bs.mFriction = 0.45;
@@ -236,6 +238,7 @@ export class CarDynamics {
       steer: 0, dir: 1, ctrl: null, prev: new THREE.Vector3(v.x, v.y || 0, v.z), cur: new THREE.Vector3(v.x, v.y || 0, v.z),
       prevQ: new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading), q: new THREE.Quaternion(),
       vel: new THREE.Vector3(v.vx, 0, v.vz), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz },
+      cr: { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush }, // (the crush its shape was built for)
       wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0 })), abs: 1,
       // air drag: what the engine gives in top gear, at the game's top speed
       drag: (torque * 0.9 * GEARS[GEARS.length - 1] * diff / R) / (top * top),
@@ -322,6 +325,7 @@ export class CarDynamics {
       }
       if (r.cyl !== (v === pl.vehicle)) this.setTester(v, r);
       this.drive(v, r, n);
+      if (r.fold) this.foldPush(r, n);
     }
   }
 
@@ -461,6 +465,7 @@ export class CarDynamics {
   // impacts, wheels.
   post(n) {
     const Jl = J();
+    this.stepN = (this.stepN || 0) + 1;
     for (const [v, r] of this.props) {
       if (!r.body.IsActive()) continue;
       const p = r.body.GetPosition(), q = r.body.GetRotation(), lv = r.body.GetLinearVelocity();
@@ -481,16 +486,27 @@ export class CarDynamics {
       const nvx = lv.GetX(), nvy = lv.GetY(), nvz = lv.GetZ();
       // An impact is a change of speed no tyre could give in that time.
       const dvx = nvx - r.vel.x, dvy = nvy - r.vel.y, dvz = nvz - r.vel.z;
+      const vy0 = r.vel.y;
       const dv = Math.hypot(dvx, dvz, dvy * 0.6) - 15 * STEP * n;
       // (a car over on its side or its roof: the full blow, the road comes
       // up at it as much as it goes along it)
       const dvT = v.upY < 0.6 ? Math.hypot(dvx, dvy, dvz) - 15 * STEP * n : dv;
-      if ((dv > 2.2 || dvT > 1.0) && this.tumble(v, r, Math.max(dv, dvT), dvx, dvy, dvz)) r.vel.set(nvx, nvy, nvz);
+      // (going on into a fold's room, reshape(): its stop is no new blow)
+      if (r.fold) {
+        if (this.foldDone(r, n)) { const lv2 = b.GetLinearVelocity(); r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ()); }
+        else r.vel.set(nvx, nvy, nvz);
+      } else if ((dv > 2.2 || dvT > 1.0) && this.tumble(v, r, Math.max(dv, dvT), dvx, dvy, dvz)) r.vel.set(nvx, nvy, nvz);
       else if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz)) {
         // (the rebound was cut: the speed as it is now)
         const lv2 = b.GetLinearVelocity();
         r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
       } else r.vel.set(nvx, nvy, nvz);
+      // A kerb taken square at speed (kerbHop()): a hard jolt, not a launch.
+      if (this.game.kerbs && v.wheels && v.wheels.length === 4 && !v.def.bike) this.kerbHop(v, r, n, vy0);
+      // Crushed by that blow (or by anything since): its own shape, and the
+      // fold's travel (reshape()).
+      const c = r.cr;
+      if (c.F !== v.crushF || c.R !== v.crushR || c.S !== v.sideCrush || c.T !== v.roofCrush) this.reshape(v, r, (v.blowStep || 0) >= this.stepN - 1);
       // Sliding sideways onto a kerb (trip()): the stone stops the tyres.
       if (this.game.kerbs) this.trip(v, r, n);
       // Over a body lying in the road: the wheel climbs it (overBodies()).
@@ -523,8 +539,131 @@ export class CarDynamics {
         o.lon = o.contact ? wh.mLongitudinalSlip : 0;
         o.av = wh.GetAngularVelocity();
       }
+      // (its spin as this step leaves it: impact() reads the one before a blow)
+      const avn = b.GetAngularVelocity();
+      if (!r.w) r.w = new THREE.Vector3();
+      r.w.set(avn.GetX(), avn.GetY(), avn.GetZ());
       r.gear = r.ctl.GetTransmission().GetCurrentGear();
       r.rpm = r.ctl.GetEngine().GetCurrentRPM();
+    }
+  }
+
+  // The car's metal has folded (Vehicle.crushEnd, crushSide, crushTop):
+  // it meets the world with the shape of its crushed body from now on
+  // (entities/crushOutline.js, physics.crushedShape), and it goes on into
+  // the room the fold has made. A crash is that travel: the nose folds
+  // half a metre while the car goes on half a metre into the wall, the
+  // cabin coming to rest with the folded nose against the wall; a car
+  // struck on its flank is carried that much towards what struck it, the
+  // trunk ending in the fold of the doors. The engine only had a rigid box:
+  // the car stopped where the box touched and the folded nose stood that
+  // far off the wall. (A roof crushed in a roll needs no push: the car
+  // settles onto it under its own weight.)
+  reshape(v, r, blow) {
+    const Jl = J(), w = this.world, bi = w.bi, was = r.cr;
+    if (this.crushMode === 0) { r.cr = { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush }; return; } // (probes: as before)
+    const sh = shapeOf(v, true);
+    // (only a blow met in the engine travels: a blast or a script that
+    // crushes a car does not push it into what it never struck)
+    const t = blow ? travelOf(v, was) : null;
+    r.cr = { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush };
+    bi.SetShape(r.id, sh, false, Jl.EActivation_Activate);
+    const L = t ? Math.hypot(t.x, t.z) : 0;
+    if (L < 0.02 || this.crushMode === 1) return;
+    // (driven there in a few steps by the engine itself rather than put
+    // there: it stops where the folded metal meets what it struck, and a
+    // fold deeper on one side than what was struck there cannot sink the
+    // other side into the wall)
+    _l.set(t.x / L, 0, t.z / L).applyQuaternion(r.q);
+    r.fold = { x: _l.x, y: _l.y, z: _l.z, left: L, want: 0, t: 0, T: 1.5 * L / FOLD_V + 0.05, add: 0, base: 0 };
+    // (the spin the blow gave was the rigid box's, pivoting on the corner
+    // it struck with; the crumpling metal takes most of it, and the folded
+    // end, coming on against what it struck, stops the rest)
+    const av = r.body.GetAngularVelocity();
+    w.tmpV.Set(av.GetX() * 0.3, av.GetY() * 0.3, av.GetZ() * 0.3);
+    bi.SetAngularVelocity(r.id, w.tmpV);
+    v.crushTravel = (v.crushTravel || 0) + L;
+  }
+
+  // The fold's travel (reshape()), before the step: on top of whatever
+  // else the car does along that way (thrown by the car that struck it,
+  // it closes on it by the fold), the speed of the travel.
+  foldPush(r, n) {
+    const f = r.fold, w = this.world, lv = r.body.GetLinearVelocity();
+    const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ(), along = vx * f.x + vy * f.y + vz * f.z;
+    f.base = along - f.add; // (its own way along, without the travel)
+    const vf = Math.min(FOLD_V, f.left / (STEP * n));
+    f.want = vf * STEP * n;
+    f.add = vf;
+    w.tmpV.Set(vx + f.x * (f.base + vf - along), vy + f.y * (f.base + vf - along), vz + f.z * (f.base + vf - along));
+    w.bi.SetLinearVelocity(r.id, w.tmpV);
+  }
+
+  // After the step: how far it went beyond its own way. It ends where the
+  // metal met what it struck (it went less than most of the way it was
+  // sent), or at the end of the travel; the travel's speed is taken back.
+  foldDone(r, n) {
+    const f = r.fold, dt = STEP * n;
+    const gone = (r.cur.x - r.prev.x) * f.x + (r.cur.y - r.prev.y) * f.y + (r.cur.z - r.prev.z) * f.z - (f.base || 0) * dt;
+    f.left -= Math.max(0, gone);
+    f.t += dt;
+    if (f.left > 0.01 && gone > 0.7 * f.want && f.t < f.T) return false;
+    const w = this.world, lv = r.body.GetLinearVelocity();
+    const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ(), along = vx * f.x + vy * f.y + vz * f.z;
+    const back = along - Math.min(along, f.base || 0);
+    w.tmpV.Set(vx - f.x * back, vy - f.y * back, vz - f.z * back);
+    w.bi.SetLinearVelocity(r.id, w.tmpV);
+    r.fold = null;
+    return true;
+  }
+
+  // A kerb taken square, fast. The engine's wheel is a rigid cylinder on
+  // a spring: meeting the 13 cm stone at 70 km/h it is thrown up its face in
+  // one step, the spring hits its stop and the whole car was launched off
+  // it, 3 to 4 m/s upwards and pitching 3 rad/s, to fly a car's length and
+  // land on its nose (and into a wall beyond, on its roof). A real tyre and
+  // its bump stop swallow most of it: the car jolts, its nose comes up a
+  // hand's width, the rim may bend. For a moment after a wheel goes up a
+  // stone (its centre, or the front of the tyre, crossing a kerb's line)
+  // what the step added upwards, and to the pitch, is held to that.
+  kerbHop(v, r, n, vy0) {
+    const k = this.game.kerbs;
+    if (!k.ready()) return;
+    const sp = Math.hypot(r.vel.x, r.vel.z);
+    if (r.hopT > 0) r.hopT -= STEP * n;
+    // (going along its length: a slide sideways onto a stone is trip()'s)
+    _v.set(1, 0, 0).applyQuaternion(r.q);
+    const sx = _v.x, sz = _v.z;
+    if (sp > 5 && Math.abs(r.vel.x * sx + r.vel.z * sz) < 0.5 * sp) {
+      _l.set(0, 0, 1).applyQuaternion(r.q);
+      const fx = _l.x, fz = _l.z;
+      const ux = r.vel.x / sp, uz = r.vel.z / sp, ahead = (v.wheelR || 0.33) + 0.1, mv = sp * STEP * n;
+      for (let i = 0; i < 4; i++) {
+        const p = v.wheels[i].parent.position;
+        const x1 = r.cur.x + sx * p.x + fx * p.z + ux * ahead, z1 = r.cur.z + sz * p.x + fz * p.z + uz * ahead;
+        const c = k.crossing(x1 - ux * mv, z1 - uz * mv, x1, z1);
+        if (c && c.up) { r.hopT = 0.15; break; }
+      }
+    }
+    if (!(r.hopT > 0)) return;
+    const w = this.world, bi = w.bi, lv = r.body.GetLinearVelocity();
+    const lvy = lv.GetY(), cap = Math.max(vy0, 0) + 0.45 * n;
+    if (lvy > cap) {
+      w.tmpV.Set(lv.GetX(), cap, lv.GetZ());
+      bi.SetLinearVelocity(r.id, w.tmpV);
+      r.vel.y = cap;
+    }
+    if (r.w) {
+      // (the pitch and the roll it added: the turn about the vertical is
+      // the tyres' and stays)
+      const av = r.body.GetAngularVelocity();
+      let dx = av.GetX() - r.w.x, dz = av.GetZ() - r.w.z;
+      const dl = Math.hypot(dx, dz), lim = 0.5 * n;
+      if (dl > lim) {
+        const f = (dl - lim) / dl;
+        w.tmpV.Set(av.GetX() - dx * f, av.GetY(), av.GetZ() - dz * f);
+        bi.SetAngularVelocity(r.id, w.tmpV);
+      }
     }
   }
 
@@ -716,6 +855,7 @@ export class CarDynamics {
   // when another car was in it.
   impact(v, r, k, dvx, dvz) {
     const g = this.game;
+    v.blowStep = this.stepN;
     const l = Math.hypot(dvx, dvz) || 1;
     // The push points away from what was hit.
     const hx = v.x - (dvx / l) * (v.radius + 0.3), hz = v.z - (dvz / l) * (v.radius + 0.3);
@@ -765,6 +905,7 @@ export class CarDynamics {
     if (other) {
       if (other.lastPairT === g.time && other.lastPair === v) return false; // (counted once per pair)
       v.lastPair = other; v.lastPairT = g.time;
+      other.blowStep = this.stepN;
       g.onCarImpact(v, other, k);
     } else {
       // A shop window where it struck goes (systems/shotGlass.js).
@@ -780,6 +921,30 @@ export class CarDynamics {
           w.tmpV.Set(lv.GetX() - nx * cut, lv.GetY(), lv.GetZ() - nz * cut);
           w.bi.SetLinearVelocity(r.id, w.tmpV);
           damped = true;
+        }
+      }
+      // Nor does a wall throw a car up it. The engine's contact can: the
+      // wall met on the bonnet's sloping edge, the car already nose up off
+      // a kerb (a kerb taken square at 70 km/h lifts it), and its push was
+      // upwards: the car went up the wall and stood on its tail. What the
+      // wall gives back is along the ground; the climb and the pitch it
+      // added are taken off.
+      if (this.noClimb !== false) {
+        const w = this.world, lv = r.body.GetLinearVelocity(), lvy = lv.GetY(), keep = Math.max(0, r.vel.y);
+        if (lvy > keep + 0.3) {
+          w.tmpV.Set(lv.GetX(), keep, lv.GetZ());
+          w.bi.SetLinearVelocity(r.id, w.tmpV);
+          damped = true;
+        }
+        if (r.w) {
+          _v.set(1, 0, 0).applyQuaternion(r.q);
+          const av = r.body.GetAngularVelocity(), ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
+          const p1 = ax * _v.x + ay * _v.y + az * _v.z, p0 = r.w.x * _v.x + r.w.y * _v.y + r.w.z * _v.z;
+          if (Math.abs(p1) > Math.abs(p0) + 0.4) {
+            const dp = p1 - p0;
+            w.tmpV.Set(ax - _v.x * dp, ay - _v.y * dp, az - _v.z * dp);
+            w.bi.SetAngularVelocity(r.id, w.tmpV);
+          }
         }
       }
       if (v !== g.player.vehicle && k > 4) {

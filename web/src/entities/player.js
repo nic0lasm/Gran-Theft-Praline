@@ -12,7 +12,7 @@ import { makeRagdoll } from '../systems/ragdoll.js';
 import { stepMotion, leanPose } from './locomotion.js';
 import { GetUp } from '../systems/getup.js';
 import { reliefAt, reliefPull } from '../world/relief.js';
-const _pull = [0, 0];
+const _pull = [0, 0], _reach = [0, 0];
 import { leaveCar } from '../systems/roadRage.js';
 import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
@@ -731,7 +731,9 @@ export class Player {
       const c = Math.cos(-v.heading), s = Math.sin(-v.heading);
       const lx = this.x - v.x, lz = this.z - v.z;
       let px = lx * c + lz * s, pz = -lx * s + lz * c;
-      const ox = v.halfW + r - Math.abs(px), oz = v.halfL + r - Math.abs(pz);
+      // (out to the metal as it is: a crushed end or flank is nearer)
+      const e = v.reach ? v.reach(px, pz, _reach) : ((_reach[0] = v.halfW), (_reach[1] = v.halfL), _reach);
+      const ox = e[0] + r - Math.abs(px), oz = e[1] + r - Math.abs(pz);
       if (ox < oz) px += Math.sign(px || 1) * ox; else pz += Math.sign(pz || 1) * oz;
       this.x = v.x + px * c - pz * s;
       this.z = v.z + px * s + pz * c;
