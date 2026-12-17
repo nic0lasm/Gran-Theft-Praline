@@ -245,6 +245,23 @@ function truss(group, b, top, waterY) {
   return out;
 }
 
+// The footprints of their piers in the water (game frame), for the boats'
+// and the bodies' hulls (riverScene.js layout.piers).
+export function beamPierRings() {
+  const out = [];
+  for (const b of BEAMS.values()) {
+    if (!b.piers.length) continue;
+    const sh = new Shape(b, 0), f = b.frame, w0 = f.w0 + b.inset - 0.6, w1 = f.w1 - b.inset + 0.6, t = b.pierT / 2;
+    for (const l of b.piers) out.push([[l - t, w0], [l + t, w0], [l + t, w1], [l - t, w1]].map(([a, w]) => { const p = sh.p(a, 0, w); return [p[0], p[2]]; }));
+  }
+  return out;
+}
+
+// How far under the road the lowest of its beam (a truss: its cross girders).
+export function beamSoffit(b) {
+  return b.kind === 'treillis' ? 0.45 : Math.max(...b.depth);
+}
+
 // All of them, under their decks: deckTop(name) the game's deck height.
 export function buildBeamBridges(world, deckTop, waterY) {
   if (!BEAMS.size) return null;

@@ -18,7 +18,7 @@ import { makeRng } from '../util.js';
 import far from './farCity.json';
 import { ZONE, terrainAt } from './zone.js';
 import { FACED, buildBridgeFaces } from './bridgeFaces.js';
-import { BEAMS, buildBeamBridges } from './bridgeBeams.js';
+import { BEAMS, buildBeamBridges, beamPierRings, beamSoffit } from './bridgeBeams.js';
 import osmStreet from './osmSliceStreet.json';
 
 // The water: 6.6 m under the quais, its real level (the Métropole's 2023
@@ -753,7 +753,7 @@ export function buildRiverScene(world) {
         bw = Math.max(...us) - Math.min(...us);
       }
     }
-    bridges.push({ name: b.name, river: river && river.id, u: bu, width: bw, ring: b.ring, deck: b.deck, soffit: foot ? -0.55 : -1.05 });
+    bridges.push({ name: b.name, river: river && river.id, u: bu, width: bw, ring: b.ring, deck: b.deck, soffit: beam ? top(A.cx, A.cz) - beamSoffit(beam) : foot ? -0.55 : -1.05 });
   }
   // The piers: from the river bed to the deck's underside.
   const piers = [];
@@ -773,7 +773,17 @@ export function buildRiverScene(world) {
     const pos = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getZ(i)) / 4.8, (pos.getY(i) - (WATER_Y - 1.5)) / 6.6);
     bag.add(M.bridgeStone, geo);
-    // As an oriented box for the hulls: long along the current.
+    piers.push(hullBox(ring, A, r));
+  }
+  // (and those of the rebuilt bridges, drawn by bridgeBeams.js)
+  for (const ring of beamPierRings()) {
+    const A = ringAxes(ring);
+    if (!near(A.cx, A.cz)) continue;
+    const r = riverAt(A.cx, A.cz);
+    if (r) piers.push(hullBox(ring, A, r));
+  }
+  // A pier as an oriented box for the hulls: long along the current.
+  function hullBox(ring, A, r) {
     const f = r.frame.at(r.frame.project(A.cx, A.cz).u);
     let l0 = Infinity, l1 = -Infinity, w0 = Infinity, w1 = -Infinity;
     for (const [x, z] of ring) {
@@ -781,7 +791,7 @@ export function buildRiverScene(world) {
       l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
     }
     const cx = A.cx + f.tx * (l0 + l1) / 2 + f.nx * (w0 + w1) / 2, cz = A.cz + f.tz * (l0 + l1) / 2 + f.nz * (w0 + w1) / 2;
-    piers.push({ x: cx, z: cz, halfL: (l1 - l0) / 2, halfW: (w1 - w0) / 2, heading: Math.atan2(f.tx, f.tz), river: r.id, u: r.frame.project(cx, cz).u, ring });
+    return { x: cx, z: cz, halfL: (l1 - l0) / 2, halfW: (w1 - w0) / 2, heading: Math.atan2(f.tx, f.tz), river: r.id, u: r.frame.project(cx, cz).u, ring };
   }
 
   // Docks: the boat hire by Bellecour on the Saône, a public landing by the
