@@ -118,6 +118,7 @@ import { dist, rand, clamp, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
+import { LoosePanels } from './systems/loosePanels.js';
 import { TaxiService } from './systems/taxi.js';
 import { RescueService, FireBrigade } from './systems/rescue.js';
 
@@ -165,6 +166,7 @@ export class Game {
     this.debris = new StreetDebris(this);
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
+    this.loosePanels = new LoosePanels(this);
     this.taxi = new TaxiService(this);
     this.rescue = new RescueService(this);
     this.fireBrigade = new FireBrigade(this);
@@ -194,6 +196,8 @@ export class Game {
     };
     // A vehicle into a wall: a shop window there gives way (shotGlass.js).
     DENTS.wheelOff = (v, i, kick) => this.looseWheels.spawn(v, i, kick);
+    DENTS.panelOff = (v, d, kick, lift) => this.loosePanels.spawn(v, d, kick, lift);
+    DENTS.panelBack = (d) => this.loosePanels.forget(d);
     DENTS.wall = (v, k) => { if (this.shotGlass && !this.interior) this.shotGlass.ram(v, k); };
     DENTS.shatter = (v, x, y, z, ox, oz) => {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 60) return;
@@ -1162,6 +1166,7 @@ export class Game {
     if (!this.interior) this.debris.update(dt);
     this.carry.update(dt);
     this.looseWheels.update(dt);
+    this.loosePanels.update(dt);
     this.taxi.update(dt);
     this.rescue.update(dt);
     this.pizza.update(dt);

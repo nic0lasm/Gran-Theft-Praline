@@ -61,6 +61,10 @@ const KIND = {
   // (a car's wheel torn off in a crash, systems/looseWheels.js: the tyre
   // bounces, rolls, and floats)
   wheel: { m: 18, snap: 0, e: 0.45, snd: 'rubber' },
+  // (a car's door, bonnet or boot lid torn off, systems/loosePanels.js)
+  door: { m: 22, snap: 0, e: 0.15, snd: 'metal' },
+  hood: { m: 15, snap: 0, e: 0.15, snd: 'metal' },
+  lid: { m: 12, snap: 0, e: 0.15, snd: 'metal' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
 // What the player on foot cannot walk through, though its cell is free on
