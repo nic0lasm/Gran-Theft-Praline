@@ -80,11 +80,11 @@ export const matrixStill = { on: true, frame: 1, trees: 0, peds: 0, check: null 
 // (the passer-by's tree, whose matrices stand as the full walk would leave
 // them, untouched since by the game this frame)
 export function stillAt(root) { root._stillF = matrixStill.frame; }
-export function stillTree(root) { root.stillTree = true; }
+export function stillTree(root) { root.stillTree = true; root._stillDirty = true; }
 // (something added or taken under o: its tree walked again)
 export function stillTouched(o) {
   while (o.parent !== null && o.parent.isScene !== true) o = o.parent;
-  o._stillF = 0;
+  if (o._stillF !== undefined && o._stillF !== 0) o._stillF = 0;
   if (o.stillTree === true) o._stillDirty = true;
 }
 

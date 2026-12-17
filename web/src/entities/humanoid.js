@@ -267,6 +267,7 @@ export class Humanoid {
     if (avatarName && LOOK[avatarName]) Object.assign(o, LOOK[avatarName], { bag: outfit.bag ?? null });
     const F = !!o.female;
     const root = new THREE.Group();
+    root._stillF = 0; // (from the start: matrices.js stillAt)
     const body = new THREE.Group(); // tilts when falling
     root.add(body);
     const skin = o.skin, top = o.top, bot = o.bottom, hairC = o.hair;
