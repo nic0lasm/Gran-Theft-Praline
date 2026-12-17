@@ -19,7 +19,7 @@ import { massOf } from '../entities/vehicle.js';
 const PED_R = 0.28; // a person standing, round
 const KNOCK = 1.7; // m/s into someone: off the feet (below, a stagger)
 const BOWL = 3.2; // m/s: a flying body fast enough to knock someone down
-const BOWL_R = 0.42; // from the body's axis to a person it meets
+const BOWL_R = 0.55; // from the body's axis to a person it meets (limbs out, and their shoulders)
 
 // The car pushing (vx, vz) against p, already inside its outline: which
 // face, how deep. Out along the shallower axis of the car's box.
