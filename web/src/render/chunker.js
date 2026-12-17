@@ -30,7 +30,7 @@ import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
 import { reliefMaxOver } from '../world/relief.js';
 import { branchTouched } from './emptyBranches.js';
-import { occludersOf, allOccluded, occlusionLive } from './occlusion.js';
+import { occludersOf, occludersSpan, allOccluded, noneOccluded, occlusionLive } from './occlusion.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -497,7 +497,7 @@ function binTree(o, kids, sups) {
 // asked as occlusion.js would ask it in three's test (occludersOf, kept
 // while the cells stay as they were: see groupOut), at once.
 const _binFr = new THREE.Frustum(), _binM = new THREE.Matrix4();
-export const binOcclusion = { on: true, hidden: 0 }; // (off for comparisons)
+export const binOcclusion = { on: true, fast: true, hidden: 0, clear: 0, redo: 0 }; // (off for comparisons)
 function boxOccluders(box) {
   const ud = box.userData, e = box.matrixWorld.elements;
   const ver = box._chSrc !== undefined ? box._chSrc._cellsV : cellsVer;
@@ -508,20 +508,29 @@ function boxOccluders(box) {
     if (K === undefined) K = ud._occK = new Float64Array(17);
     for (let k = 0; k < 16; k++) K[k] = e[k];
     K[16] = ver;
+    binOcclusion.redo++;
     ud._occP = occludersOf(ud.leaves);
+    ud._occS = occludersSpan(ud._occP);
   }
   return ud._occP;
 }
+// (a box whose span the horizon leaves clear: no box inside it can be
+// hidden either, they are not asked)
 function hideBins(fr, hid, camera) {
   const occ = camera && binOcclusion.on && occlusionLive(camera); // (the boxes' cells looked at only when the test runs)
-  const walk = (box) => {
+  const fast = binOcclusion.fast;
+  const walk = (box, occ) => {
     chunkBins.tested++;
     if (groupOut(fr, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
-    if (occ && allOccluded(camera, boxOccluders(box))) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
+    if (occ) {
+      const P = boxOccluders(box);
+      if (fast && P.length && noneOccluded(box.userData._occS)) { occ = false; binOcclusion.clear++; }
+      else if (allOccluded(camera, P, fast ? box.userData.leaves : undefined)) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
+    }
     const sub = box.userData.boxes;
-    for (let i = 0; i < sub.length; i++) walk(sub[i]);
+    for (let i = 0; i < sub.length; i++) walk(sub[i], occ);
   };
-  for (const box of BINS) if (box.visible && box.parent && box.parent.visible) walk(box);
+  for (const box of BINS) if (box.visible && box.parent && box.parent.visible) walk(box, occ);
 }
 function showBins(hid) { for (let i = 0; i < hid.length; i++) hid[i].visible = true; hid.length = 0; }
 // (a draw inside another one, the sun's map inside the main view's render:
@@ -893,7 +902,7 @@ export function superPass() { tok++; }
 // cells are drawn.
 let cellsVer = 0; // (any cell built, dropped or its instances moved)
 const _gs = new THREE.Sphere(), _ls = new THREE.Sphere();
-export const groupCull = { on: true }; // (off for comparisons)
+export const groupCull = { on: true, redo: 0 }; // (off for comparisons; redo: bounds worked out again)
 function groupOut(fr, a) {
   const ud = a.userData;
   if (ud._oT === tok && ud._oF === fr) return ud._oV;
@@ -905,6 +914,7 @@ function groupOut(fr, a) {
   let moved = U === undefined || U[4] !== ver;
   if (!moved) for (let k = 0; k < 16; k++) if (U[8 + k] !== e[k]) { moved = true; break; }
   if (moved) {
+    groupCull.redo++;
     const L = ud.leaves;
     for (let i = 0; i < L.length; i++) {
       const c = L[i];

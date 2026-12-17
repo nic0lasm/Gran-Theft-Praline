@@ -33,7 +33,7 @@ const SHRINK = 0.9; // of the height of a block above its ground (the photograph
 // and on to the object lies below the straight ray to the object, so a
 // block that stands in the one's way stands in the other's. The same test
 // holds for them.
-export const occlusion = { on: true, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
+export const occlusion = { on: true, memo: true, lazy: true, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
 
 let H = null, X0 = 0, Z0 = 0, W = 0, D = 0, cullLive = false; // occluder tops (world heights, relief included)
 // Steps along a ray: every cell near, then further apart (a cell skipped
@@ -100,14 +100,29 @@ export function setOccluders(tris) {
   occlusion.cells = W * D;
 }
 
-// The ray's horizon, worked out the first time a frame asks for it.
+// The ray's horizon, worked out the first time a frame asks for it, and
+// only as far out as asked (the steps beyond, when a further box asks;
+// the same numbers in the same order: the steepest rise so far).
+const upto = new Int32Array(RAYS); // steps worked out this frame
+const best = new Float64Array(RAYS); // (the steepest rise over them)
 function ray(e) {
   if (stamp[e] === frame) return e * K;
   stamp[e] = frame;
   occlusion.rays++;
+  upto[e] = 0; best[e] = -Infinity;
+  return e * K;
+}
+// HOR of ray e at step k, the ray worked out up to there.
+function hor(e, k) {
+  if (stamp[e] !== frame) ray(e);
+  if (upto[e] <= k) extend(e, k + 1 + (occlusion.lazy ? 0 : K));
+  return HOR[e * K + k];
+}
+function extend(e, to) {
+  if (to > K) to = K;
   const dx = COS[e] / CELL, dz = SIN[e] / CELL, o = e * K, gx = (cx - X0) / CELL, gz = (cz - Z0) / CELL;
-  let m = -Infinity;
-  for (let k = 0; k < K; k++) {
+  let m = best[e];
+  for (let k = upto[e]; k < to; k++) {
     const s = STEPS[k], fx = gx + dx * s, fz = gz + dz * s;
     if (fx >= 0 && fz >= 0 && fx < W && fz < D) {
       const v = (H[(fz | 0) * W + (fx | 0)] - cy) * INV[k];
@@ -115,7 +130,7 @@ function ray(e) {
     }
     HOR[o + k] = m;
   }
-  return o;
+  best[e] = m; upto[e] = to;
 }
 
 // Once per frame, before the main view is drawn.
@@ -173,7 +188,7 @@ export function occluded(x0, z0, x1, z1, top) {
   const need = slope + MARGIN / dmin;
   // (the rays e0..e1 round the circle, each worked out once a frame)
   for (let n = e1 - e0, r = ((e0 % RAYS) + RAYS) % RAYS; n >= 0; n--) {
-    if (HOR[(stamp[r] === frame ? r * K : ray(r)) + k] <= need) return false;
+    if (hor(r, k) <= need) return false;
     if (++r === RAYS) r = 0;
   }
   return true;
@@ -211,7 +226,7 @@ function clear(x0, z0, x1, z1, low) {
   const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
   for (let e = e0; e <= e1; e++) {
     const r = ((e % RAYS) + RAYS) % RAYS;
-    if (HOR[ray(r) + k] > need) return false;
+    if (hor(r, k) > need) return false;
   }
   return true;
 }
@@ -236,8 +251,16 @@ function tooFar(o) {
 }
 function objectHidden(o) {
   if (o.userData.noOcclude) return false;
-  Q.set(occBox(o));
-  return tooFar(o) || (live && occludedQ());
+  const b = occBox(o);
+  Q.set(b);
+  if (tooFar(o)) return true;
+  if (!live) return false;
+  // (already asked this frame from its box's copy of the same numbers)
+  if (o._ocF === frame && occlusion.memo && sameBox(o._ocB, o._ocI, b)) return o._ocR;
+  return occludedQ();
+}
+function sameBox(P, i, b) {
+  return P[i] === b[0] && P[i + 1] === b[1] && P[i + 2] === b[2] && P[i + 3] === b[3] && P[i + 4] === b[4];
 }
 // The box the test above takes for an object: x0, z0, x1, z1, top (kept
 // while its matrix and instances stay).
@@ -281,11 +304,41 @@ export function occludersOf(list) {
   return P;
 }
 // Every one of them hidden for this camera's view (false whenever the
-// test would not run for it).
-export function allOccluded(camera, P) {
+// test would not run for it). Each object's answer is kept for the frame
+// (the boxes nest: a cell is asked again by the box inside, and by three's
+// own test after), on the object itself: list as given to occludersOf.
+export function allOccluded(camera, P, list) {
   if (!live || !P.length || !(camera === occlusion.camera || occlusion.mirrors.has(camera))) return false;
-  for (let i = 0; i < P.length; i += 5) if (!occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4])) return false;
+  if (list === undefined || !occlusion.memo) {
+    for (let i = 0; i < P.length; i += 5) if (!occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4])) return false;
+    return true;
+  }
+  for (let i = 0, j = 0; i < P.length; i += 5, j++) {
+    const o = list[j];
+    if (o._ocF === frame) { if (o._ocR === false) return false; continue; }
+    const r = occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4]);
+    o._ocF = frame; o._ocR = r; o._ocB = P; o._ocI = i;
+    if (!r) return false;
+  }
   return true;
+}
+// Their ground box and lowest top (x0, z0, x1, z1, low: five numbers),
+// for noneOccluded.
+export function occludersSpan(P) {
+  const S = new Float64Array(5);
+  S[0] = S[1] = S[4] = Infinity; S[2] = S[3] = -Infinity;
+  for (let i = 0; i < P.length; i += 5) {
+    S[0] = Math.min(S[0], P[i]); S[1] = Math.min(S[1], P[i + 1]); S[2] = Math.max(S[2], P[i + 2]); S[3] = Math.max(S[3], P[i + 3]);
+    S[4] = Math.min(S[4], P[i + 4]);
+  }
+  return S;
+}
+// None of them (nor of any set inside the span S) can be hidden this
+// frame (see clear): the boxes inside need not be asked.
+export function noneOccluded(S) {
+  if (!live || !(S[4] < Infinity)) return false;
+  Q.set(S);
+  return clearQ();
 }
 
 let installed = false;

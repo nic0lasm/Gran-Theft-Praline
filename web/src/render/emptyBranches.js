@@ -75,7 +75,9 @@ function rootOf(o) {
 
 // Something changed under o (a child added or taken, a layer mask): its
 // tree's list is made again before the next view.
+export const touchHooks = []; // (noCasters.js: the same changes count there)
 export function branchTouched(o) {
+  for (let i = 0; i < touchHooks.length; i++) touchHooks[i](o);
   if (!scene) return;
   const r = rootOf(o);
   if (!r) return;
