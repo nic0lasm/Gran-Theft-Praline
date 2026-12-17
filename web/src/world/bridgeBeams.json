@@ -1,0 +1,181 @@
+{
+ "_doc": "The bridges the 2023 photomesh draws too poorly for bridgeFaces.js (steel and concrete beams, a steel truss), rebuilt from their real structure by bridgeBeams.js. frame: the bridge axis in the tools/city frame (bridges.cjs: centre, unit axis, extents along and across, m); piers: where the supports stand along it (l, m, measured on the photomesh's side views, tools/landmarks/bridges.cjs --previews, and checked against the spans published by Structurae and Wikipedia); depth: the beam under the road at mid-span and over a pier (m); haunch: how far from a pier the beam deepens (m); edge: the depth of the light edge beam along the road (m); inset: how far the webs stand back under it (m); colours sRGB from the Grand Lyon 360° street pictures (Panoramax, Licence Ouverte 2.0); parapet: garde-corps (steel railing on a kerb), beton (solid concrete parapet) or treillis (the truss is the railing).",
+ "gallieni": {
+  "name": "pont Gallieni",
+  "kind": "acier",
+  "frame": {
+   "cx": -86.18,
+   "cz": 1628.16,
+   "ax": 0.93172,
+   "az": 0.36319,
+   "l0": -78.4,
+   "l1": 125.2,
+   "w0": -19.89,
+   "w1": 14.99
+  },
+  "piers": [
+   -22.9,
+   66.8
+  ],
+  "depth": [
+   2.7,
+   3.3
+  ],
+  "haunch": 30,
+  "edge": 0.55,
+  "inset": 2.6,
+  "web": [
+   160,
+   172,
+   170
+  ],
+  "edgeColour": [
+   206,
+   203,
+   195
+  ],
+  "pier": [
+   188,
+   184,
+   174
+  ],
+  "pierT": 2.6,
+  "stiffeners": 3.2,
+  "parapet": "garde-corps",
+  "rail": [
+   170,
+   176,
+   176
+  ],
+  "source": "Steel girders of variable depth on reinforced concrete piers, 1965, 204.8 m in three spans (main 90 m), roadway 21 m and two footways (Structurae, Wikipedia)"
+ },
+ "kitchener": {
+  "name": "pont Kitchener-Marchand",
+  "kind": "beton",
+  "frame": {
+   "cx": -833.05,
+   "cz": 1303.85,
+   "ax": 0.93994,
+   "az": 0.34134,
+   "l0": -52.9,
+   "l1": 70.4,
+   "w0": -15.45,
+   "w1": 17.29
+  },
+  "piers": [
+   -16.6,
+   40.0
+  ],
+  "depth": [
+   1.7,
+   3.3
+  ],
+  "haunch": 14,
+  "edge": 0.6,
+  "inset": 1.6,
+  "web": [
+   176,
+   173,
+   165
+  ],
+  "edgeColour": [
+   196,
+   193,
+   184
+  ],
+  "pier": [
+   170,
+   167,
+   159
+  ],
+  "pierT": 3.8,
+  "parapet": "beton",
+  "rail": [
+   196,
+   193,
+   184
+  ],
+  "source": "Reinforced concrete two-hinged portal frame, 115.8 m in three spans of 29.4, 57 and 29.4 m, roadway 15 m and two footways of 4.5 m (Structurae, Wikipedia)",
+  "pierShape": "rect",
+  "split": 2.2
+ },
+ "marechal-juin": {
+  "name": "pont Maréchal Juin",
+  "kind": "beton",
+  "frame": {
+   "cx": -234.27,
+   "cz": -24.09,
+   "ax": 0.99996,
+   "az": 0.00859,
+   "l0": -66.3,
+   "l1": 67.1,
+   "w0": -11.1,
+   "w1": 11.16
+  },
+  "piers": [
+   -31.7,
+   33.9
+  ],
+  "depth": [
+   1.8,
+   3.9
+  ],
+  "haunch": 22,
+  "edge": 0.6,
+  "inset": 2.4,
+  "web": [
+   204,
+   202,
+   195
+  ],
+  "edgeColour": [
+   214,
+   212,
+   206
+  ],
+  "pier": [
+   196,
+   193,
+   186
+  ],
+  "pierT": 2.2,
+  "parapet": "garde-corps",
+  "rail": [
+   150,
+   156,
+   160
+  ],
+  "source": "Prestressed concrete beam of variable depth, 1971-1973, three spans with a main one of 65 m, roadway 14 m and two footways of 4 m (Structurae, Wikipedia)"
+ },
+ "homme-roche": {
+  "name": "passerelle de l'Homme de la Roche",
+  "kind": "treillis",
+  "frame": {
+   "cx": -1018.75,
+   "cz": -457.55,
+   "ax": 0.31759,
+   "az": 0.94823,
+   "l0": -49,
+   "l1": 48.4,
+   "w0": -1.49,
+   "w1": 1.49
+  },
+  "piers": [],
+  "ends": [
+   -44.6,
+   43.6
+  ],
+  "truss": {
+   "h0": 1.25,
+   "h1": 3.6,
+   "panel": 4.4
+  },
+  "web": [
+   128,
+   42,
+   36
+  ],
+  "parapet": "treillis",
+  "source": "Steel truss footbridge made in Villefranche-sur-Saône and floated in whole in 1989, wooden deck since 1993 (Visiter Lyon, Lyon Mag); one span from quay to quay on the photomesh"
+ }
+}

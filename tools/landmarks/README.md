@@ -297,8 +297,13 @@ node pack.mjs --in ../../assets/geo/processed/bridges --out /tmp/brk && cp /tmp/
 ```
 
 Look at each bridge in the game before keeping it: steel arches and
-suspension cables come out poorly; `"game": false` leaves a bridge to the
-game's own stone (Gallieni, Kitchener-Marchand, Maréchal-Juin and the
-Homme de la Roche footbridge for now). `parapet: "fonte"` gives a
+suspension cables come out poorly; `"game": false` leaves a bridge out of
+the faces. Gallieni, Kitchener-Marchand, Maréchal-Juin and the Homme de la
+Roche footbridge are such (smooth beams and a truss give no usable
+picture): the game rebuilds them from their real structure instead
+(web/src/world/bridgeBeams.js and .json). Their piers were read on the
+side views of this bake (`--previews`, 0.05 m a pixel from l0 − 3 m;
+`--out /tmp/x` keeps the real GLBs) and checked against the published
+spans, their colours on the Grand Lyon 360° street pictures. `parapet: "fonte"` gives a
 cast-iron railing instead of a stone parapet (Lafayette's are cast iron,
 Fives-Lille 1889).
