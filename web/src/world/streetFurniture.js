@@ -875,9 +875,13 @@ export function buildStreetFurniture(world) {
   // theirs with the road markings) and for the real ones.
   const avenues = (world.roadRects || []).filter((r) => Math.min(r.x1 - r.x0, r.z1 - r.z0) >= 8);
   const stripes = [];
+  const cover = world.paintCover;
   for (const c of crossings) {
     const mx = (c.ax + c.bx) / 2, mz = (c.az + c.bz) / 2;
     if (!c.real && avenues.some((r) => mx >= r.x0 && mx <= r.x1 && mz >= r.z0 && mz <= r.z1)) continue;
+    // The photographed paint (roadPaint.js) has this crossing's zebra:
+    // the game does not paint its own over it.
+    if (cover && cover.near(c.ax + c.nx * (c.k + c.w / 2), c.az + c.nz * (c.k + c.w / 2), 2)) continue;
     const ry = Math.atan2(c.dx, c.dz);
     for (let a = c.k + 0.6; a + 0.5 < c.k + c.w - 0.4; a += 1.1) {
       stripes.push({ x: c.ax + c.nx * (a + 0.25), z: c.az + c.nz * (a + 0.25), ry, sx: 0.5, sz: 3.8 });

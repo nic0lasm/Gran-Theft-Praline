@@ -335,6 +335,8 @@ export class WeatherSystem {
     GROUND_FX.uNight.value = sky.night;
     const rm = g.world.roadMarkings && g.world.roadMarkings.material;
     if (rm) { rm.color.setHex(0xd2d2cc).multiplyScalar(1 - 0.3 * this.wet); rm.roughness = 0.7 - 0.4 * this.wet; }
+    const rp = g.world.roadPaint && g.world.roadPaint.material;
+    if (rp) { rp.color.setHex(0xd2d2cc).multiplyScalar(1 - 0.3 * this.wet); rp.roughness = 0.7 - 0.4 * this.wet; }
     const mats = g.world.materials;
     if (mats && Math.abs((this.lastWet ?? -1) - this.wet) > 0.005) {
       this.lastWet = this.wet;

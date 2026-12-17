@@ -5,3 +5,6 @@ scipy>=1.11
 shapely>=2.0
 triangle>=20230923
 pillow>=10.0
+# web_paint.py (road markings off the orthophotographs) also needs:
+opencv-python-headless>=4.8
+mapbox-earcut>=1.0

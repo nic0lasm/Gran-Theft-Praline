@@ -268,7 +268,7 @@ export class Game {
     this.scene.add(this.headSpot, this.headSpot.target);
     this.nightLights = new NightLights(this);
     this.lampHalos = new LampHalos(this);
-    this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, w.rainMesh, w.splashes, w.spray].filter(Boolean));
+    this.gfx.reflHidden.push(...[wo.groundMesh, wo.roadMarkings, wo.roadPaint, w.rainMesh, w.splashes, w.spray].filter(Boolean));
     this.gfx.batcher.exclude(this.gfx.reflHidden);
     this.gfx.batcher.exclude(this.gfx.waterHidden);
     // The rivers' mirror must not see the water itself (nor the rain).
