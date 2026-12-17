@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle } from '../util.js';
 const _gm = new THREE.Matrix4(), _gi = new THREE.Matrix4(), _gv = new THREE.Vector3(), _gs = new THREE.Vector3(), _gl = new THREE.Vector3();
-import { buildCar, CAR_MAT, crumple, crush, crushRoof, crushSide } from './carModels.js';
+import { buildCar, CAR_MAT, crumple, crush, crushRoof, crushSide, splitBumper } from './carModels.js';
 import { buildScooter, buildMoto } from './scooterModel.js';
 import { buildBicycle, BIKE } from './bicycleModel.js';
 import { buildKickScooter } from './kickScooterModel.js';
@@ -889,7 +889,7 @@ export class Vehicle {
       for (const m of d.holder.children) this.parts.push(m);
     }
     this.torn = null;
-    for (const b of this.bumpers) if (b.state) this.refitBumper(b);
+    for (const b of this.bumpers) if (b.pivot) this.refitBumper(b);
     this.holeGen = (this.holeGen || 0) + 1; // (the bullet holes go, effects.carHole)
     for (const d of this.doors) { d.broken = false; d.bangs = 0; d.jammed = false; }
     if (this.doors.length) this.closeDoors();
@@ -1272,11 +1272,12 @@ export class Vehicle {
   // out a little and shakes (hang: it drops from the other corner).
   loosenBumper(b, h, hang) {
     if (!b || b.state === 3 || b.state >= (hang ? 2 : 1)) return;
+    if (!b.pivot && !this.cutBumper(b)) return;
     if (b.state === 0) {
       b.h = h || 1;
-      const H = b.hold;
-      b.pivot.position.set(-b.h * H.x, H.y, H.z);
-      b.holder.position.set(b.h * H.x, -H.y, -H.z);
+      const H = b.hold, z = H.z - b.e * (b.shift || 0);
+      b.pivot.position.set(-b.h * H.x, H.y, z);
+      b.holder.position.set(b.h * H.x, -H.y, -z);
       b.a = 0; b.w = 0; b.b = 0; b.wb = 0;
     }
     b.state = hang ? 2 : 1;
@@ -1295,6 +1296,7 @@ export class Vehicle {
   tearBumper(b, kick = 1, lift = 0) {
     const scene = this.mesh.parent;
     if (!scene || !b || b.state === 3) return false;
+    if (!b.pivot && !this.cutBumper(b)) return false;
     b.pivot.updateWorldMatrix(true, true);
     const was = b.state;
     b.state = 3;
@@ -1327,14 +1329,57 @@ export class Vehicle {
     return true;
   }
 
-  // Back on (a garage): shut, the pieces back on the car.
-  refitBumper(b) {
-    if (b.state === 3) {
-      if (b.panel && DENTS.panelBack) DENTS.panelBack(b);
-      this.chassis.add(b.pivot);
-      for (const m of b.holder.children) if (m.isMesh && !m.userData.plate && !this.parts.includes(m)) this.parts.push(m);
+  // Cut out of the shell as it is now (dents and all): each kind of the
+  // body's meshes loses the bumper's part to a mesh of its own on the
+  // bumper's pivot (the body keeps the shape it was built from, for the
+  // garage: repairBody puts it back). False when there is nothing there.
+  cutBumper(b) {
+    const pivot = new THREE.Group(), holder = new THREE.Group();
+    pivot.add(holder);
+    let any = false;
+    // (folded back by a crash: the fold is nearly all of it at the bumper)
+    const cr = b.e > 0 ? this.crushF : this.crushR, shift = cr ? cr.d * 0.9 : 0;
+    b.shift = shift;
+    for (const k of ['paint', 'grille', 'trim', 'dark']) {
+      const m = b.shell[k];
+      if (!m || m.parent !== this.chassis) continue;
+      const old = m.geometry, r = splitBumper(old, b.spec, k, shift);
+      if (!r.part) continue;
+      const from = old.userData.shared ? old : old.userData.sharedFrom || old;
+      r.body.userData.sharedFrom = from;
+      if (old !== from) old.dispose();
+      m.geometry = r.body;
+      const pm = new THREE.Mesh(r.part, m.material);
+      pm.castShadow = m.castShadow; pm.receiveShadow = true;
+      pm.userData.bumperPart = true;
+      holder.add(pm);
+      this.parts.push(pm);
+      any = true;
     }
-    b.pivot.position.set(0, 0, 0); b.pivot.rotation.set(0, 0, 0); b.holder.position.set(0, 0, 0);
+    if (!any) return false;
+    if (b.plate) { holder.add(b.plate); b.plate.userData.plate = true; }
+    this.chassis.add(pivot);
+    b.pivot = pivot; b.holder = holder;
+    this.rev++;
+    return true;
+  }
+
+  // Back on (a garage): the pieces go, the body has its whole shell again
+  // (repairBody), the plate goes back on it.
+  refitBumper(b) {
+    if (b.pivot) {
+      if (b.state === 3 && b.panel && DENTS.panelBack) DENTS.panelBack(b);
+      for (const m of [...b.holder.children]) {
+        if (m === b.plate) continue;
+        const i = this.parts.indexOf(m);
+        if (i >= 0) this.parts.splice(i, 1);
+        m.removeFromParent();
+        if (m.geometry) m.geometry.dispose();
+      }
+      if (b.plate) this.chassis.add(b.plate);
+      b.pivot.removeFromParent();
+      b.pivot = b.holder = null;
+    }
     b.state = 0; b.a = b.w = b.b = b.wb = 0; b.wear = 0; b.drag = null; b.loose = null;
     this.bumpDrag = null;
     this.bumpLoose = this.bumpers.filter((x) => x.state === 1 || x.state === 2).length;

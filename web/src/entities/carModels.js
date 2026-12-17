@@ -707,7 +707,9 @@ function buildBody(def) {
   // the grille's intake, the trim and the black plastic on it. A crash can
   // spring one loose (vehicle.js: loosenBumper): it hangs from a corner,
   // drags on the road and comes off. Behind it, the steel beam and a black
-  // closing panel (on the body: they show once it has gone).
+  // closing panel (on the body: they show once it has gone). Only the
+  // shape is kept here: the shell is cut when a bumper first comes loose
+  // (splitBumper), so a car whose bumpers hold draws as before.
   if (C && !def.bus && !def.garbage && !def.armored) {
     const tray = L * (def.van ? 0.43 : 0.39) + 0.02, beams = [];
     out.bumpers = [];
@@ -719,20 +721,14 @@ function buildBody(def) {
       // (only the skin: what lies by the flank, the end face or underneath;
       // the engine bay and the boot inside stay on the car)
       const keep = (x, y, z) => Math.abs(x) > C.hw(z) - 0.1 || e * z > L / 2 - bow * (x / (W / 2)) ** 2 - 0.13 || y < C.yBot(z) + 0.06;
-      const b = { bumper: e, s: 0, z0: e > 0 ? zc : -L / 2 - 0.3, z1: e > 0 ? L / 2 + 0.3 : -zc, y0: -1, y1, keep, geos: {} };
-      for (const key of ['paint', 'grille', 'trim', 'dark']) {
-        if (!out[key]) continue;
-        // (the exhaust under the back stays on the car)
-        const r = splitDoors(out[key].index ? out[key].toNonIndexed() : out[key], [{ ...b, y0: key === 'dark' && e < 0 ? 0.37 : -1 }], false);
-        if (r.doors[0]) { out[key] = share(r.body); b.geos[key] = share(r.doors[0]); }
-      }
-      if (!b.geos.paint) continue;
+      const b = { bumper: e, e, s: 0, z0: e > 0 ? zc : -L / 2 - 0.3, z1: e > 0 ? L / 2 + 0.3 : -zc, y0: -1, y1, keep };
       // Where it hangs from (the corner by the wheel arch that holds) and
       // the lowest point of the other end (the one that drops).
       const zl = e * (L / 2 - 0.25);
+      b.y1 = y1;
       b.hold = { x: C.hw(e * zc) - 0.05, y: y1 - 0.05, z: e * (zc + 0.05) };
       b.low = { x: C.hw(zl) - 0.04, y: C.yBot(zl), z: zl };
-      b.zc = zc; b.y1 = y1;
+      b.zc = zc;
       out.bumpers.push(b);
       // The beam on its crash boxes, and a closing panel under it.
       const ze = e * (L / 2 - 0.2), hb = Math.min(C.hw(ze) - 0.16, W * 0.31), yb = C.yBot(ze);
@@ -906,6 +902,44 @@ export function splitDoors(geo, doors, skin) {
   return out;
 }
 
+// One bumper's part of a shell (as it is now, dented or not): { body, part }
+// (nulls when nothing of it lies there). The triangles away from the bumper
+// are copied as they are; the others are clipped on its shut lines.
+// (the exhaust under the back stays on the car: dark from 0.37 m)
+// shift: how far that end was pushed in by a crash (crush), the bumper with it.
+export function splitBumper(geo, b, key, shift = 0) {
+  if (geo.index) geo = geo.toNonIndexed();
+  if (shift > 0) {
+    const e = b.e, k0 = b.keep;
+    b = { ...b, z0: e > 0 ? b.z0 - shift : b.z0, z1: e > 0 ? b.z1 : b.z1 + shift, keep: (x, y, z) => k0(x, y, z + e * shift) };
+  }
+  const pa = geo.attributes.position.array, n = pa.length / 9;
+  const y0 = key === 'dark' && b.e < 0 ? 0.37 : -1;
+  const near = [], far = [];
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    let hit = false;
+    for (let k = 0; k < 9 && !hit; k += 3) { const y = pa[o + k + 1], z = pa[o + k + 2]; hit = z >= b.z0 && z <= b.z1 && y < b.y1 && y >= y0; }
+    (hit ? near : far).push(t);
+  }
+  if (!near.length) return { body: null, part: null };
+  const pick = (ts) => {
+    const r = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(geo.attributes)) {
+      const s = a.itemSize * 3, arr = new Float32Array(ts.length * s);
+      ts.forEach((t, i) => arr.set(a.array.subarray(t * s, t * s + s), i * s));
+      r.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
+    }
+    return r;
+  };
+  const r = splitDoors(pick(near), [{ ...b, y0 }], false);
+  if (!r.doors[0]) return { body: null, part: null };
+  const parts = [far.length ? pick(far) : null, r.body].filter(Boolean);
+  const body = parts.length > 1 ? mergeGeometries(parts) : parts[0] || new THREE.BufferGeometry();
+  body.computeBoundingSphere(); r.doors[0].computeBoundingSphere();
+  return { body, part: r.doors[0] };
+}
+
 export function buildCar(def, paintMat, opts = {}) {
   const L = def.len, W = def.wid, H = def.hgt;
   const g = new THREE.Group();
@@ -925,9 +959,10 @@ export function buildCar(def, paintMat, opts = {}) {
   };
   const glassMesh = mk(B.glass, seats || def.bus ? CAR_MAT.glassSee : CAR_MAT.glass);
   const screenMesh = B.screen ? mk(B.screen, glassMesh.material) : null;
-  const parts = [mk(B.paint, paintMat), glassMesh, screenMesh, mk(B.dark, CAR_MAT.dark), mk(B.trim, CAR_MAT.trim), mk(B.chrome, CAR_MAT.chrome),
+  const shell = { paint: mk(B.paint, paintMat), dark: mk(B.dark, CAR_MAT.dark), trim: mk(B.trim, CAR_MAT.trim) };
+  const parts = [shell.paint, glassMesh, screenMesh, shell.dark, shell.trim, mk(B.chrome, CAR_MAT.chrome),
     mk(B.red, BUS_MAT.red), mk(B.skirt, BUS_MAT.skirt), mk(B.seat, BUS_MAT.seat, false), mk(B.pole, BUS_MAT.pole, false), mk(B.cabin, CAR_MAT.cabin, false),
-    mk(B.grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false)].filter(Boolean);
+    (shell.grille = mk(B.grille, CAR_MAT.grille || (CAR_MAT.grille = new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.55, metalness: 0.25 })), false))].filter(Boolean);
 
   // Doors on hinges at their front edge: the meshes keep the body's
   // coordinates inside a holder set back from the hinge (dents and shared
@@ -954,25 +989,10 @@ export function buildCar(def, paintMat, opts = {}) {
     }
   }
 
-  // Bumpers: the same, on a pivot set at the corner they hang from once
-  // sprung (vehicle.js); shut, pivot and holder cancel out.
-  const bumpers = [];
-  if (B.bumpers) {
-    const mats = { paint: paintMat, grille: CAR_MAT.grille, trim: CAR_MAT.trim, dark: CAR_MAT.dark };
-    for (const b of B.bumpers) {
-      const pivot = new THREE.Group(), holder = new THREE.Group();
-      pivot.add(holder);
-      chassis.add(pivot);
-      for (const [k, geo] of Object.entries(b.geos)) {
-        const m = new THREE.Mesh(geo, mats[k]);
-        m.castShadow = k === 'paint';
-        m.receiveShadow = true;
-        holder.add(m);
-        parts.push(m);
-      }
-      bumpers.push({ bumper: true, e: b.bumper, s: 0, pivot, holder, hold: b.hold, low: b.low, zc: b.zc, y1: b.y1, home: new THREE.Vector3(), state: 0, h: 1, a: 0, w: 0, b: 0, wb: 0, wear: 0 });
-    }
-  }
+  // Bumpers: cut out of the shell (shell: its meshes by kind) the first
+  // time one comes loose (vehicle.js cutBumper), then on a pivot set at the
+  // corner they hang from.
+  const bumpers = (B.bumpers || []).map((b) => ({ bumper: true, e: b.e, s: 0, spec: b, shell, pivot: null, holder: null, plate: null, hold: b.hold, low: b.low, zc: b.zc, y1: b.y1, state: 0, h: 1, a: 0, w: 0, b: 0, wb: 0, wear: 0 }));
 
   // Lights.
   const headMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, emissive: 0xfff1c0, emissiveIntensity: 0.2, roughness: 0.08, metalness: 0.7 });
@@ -1069,7 +1089,8 @@ export function buildCar(def, paintMat, opts = {}) {
     pl.userData.plate = true;
     // (the front one on the bumper, where it is screwed)
     const fb = s > 0 && bumpers.find((b) => b.e > 0);
-    if (fb && pl.position.y < fb.y1) fb.holder.add(pl); else chassis.add(pl);
+    if (fb && pl.position.y < fb.y1) fb.plate = pl;
+    chassis.add(pl);
   }
 
   // Liveries.
