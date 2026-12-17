@@ -221,6 +221,38 @@ export class Game {
       if (n <= 3) return { post: true, x0: sx / n };
       return { post: false, skew: n >= 8 ? 0 : clamp((sx / n / v.halfW) * 1.2, -0.9, 0.9) };
     };
+    // What a flank ran into (Vehicle.crushSide): the grid just outside
+    // that side (sd, +1 left), along the car. A narrow obstacle (post,
+    // trunk): a post at z0; a long one, a wall centred at z0, hw half its
+    // length; nothing (a snapped post, a body): null.
+    DENTS.side = (v, sd, pz) => {
+      if (v.faceHint && v.faceHint.t === this.time && v.faceHint.f && v.faceHint.f.post) return { post: true, z0: pz };
+      const gr = this.grid, c = Math.cos(v.heading), s = Math.sin(v.heading);
+      let n = 0, sz = 0, lo = 1e9, hi = -1e9;
+      for (let i = 0; i < 11; i++) {
+        const lz = (i / 5 - 1) * v.halfL * 0.95;
+        for (const e of [0.25, 0.65, 1.1]) {
+          const lx = sd * (v.halfW + e);
+          if (gr.blocked(v.x + lx * c + lz * s, v.z - lx * s + lz * c)) { n++; sz += lz; lo = Math.min(lo, lz); hi = Math.max(hi, lz); break; }
+        }
+      }
+      if (!n) return null;
+      if (n <= 2 || hi - lo < 0.9) return { post: true, z0: sz / n };
+      return { post: false, z0: (lo + hi) / 2, hw: (hi - lo) / 2 + 0.3 };
+    };
+    // A flank caved in: whoever sat on that side takes it.
+    DENTS.sideHit = (v, sd, D, kind, near, door) => {
+      const pl = this.player;
+      if (v === pl.vehicle && !v.def.bike) {
+        const seat = v.seats && v.seats[Math.min(pl.seatIdx || 0, v.seats.length - 1)];
+        const mine = seat ? Math.sign(seat.x || 1) === sd : near;
+        if (mine && D > 0.12 && pl.hurt) pl.hurt((D - 0.12) * 70);
+        this.cam.shake = Math.min(0.7, (this.cam.shake || 0) + D * 0.8);
+        if (mine && door > 0.13 && !v.jamTold) { v.jamTold = true; this.hud.toast('Portière coincée par le choc : vous sortirez par l’autre côté.'); }
+      } else if (near && D > 0.3 && v.driver && v.driver !== 'player' && !v.driver.dead) {
+        v.driver.damage(Math.min(120, (D - 0.3) * 260), null, 'crash');
+      }
+    };
     DENTS.bag = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 40) { this.audio.noiseBurst(0.09, 600, 0.45); this.audio.noiseBurst(0.5, 2200, 0.08, 0.6, 'highpass'); } };
     DENTS.slam = (v) => { if (!this.interior && dist(v.x, v.z, this.player.x, this.player.z) < 30) this.audio.carDoor(false, v.x, v.z); };
     this.weather = new WeatherSystem(this);
@@ -766,7 +798,7 @@ export class Game {
     const pl = this.player;
     const dmg = Math.max(0, k - 3) * 22;
     a.damage(dmg); b.damage(dmg);
-    if (k > 3.5) { a.dent(b.x, b.z, k, false, true); b.dent(a.x, a.z, k, false, true); }
+    if (k > 3.5) { a.dent(b.x, b.z, k, false, true, b); b.dent(a.x, a.z, k, false, true, a); }
     if (k > 4 && dist(a.x, a.z, pl.x, pl.z) < 120) this.audio.crash(k, (a.x + b.x) / 2, (a.z + b.z) / 2);
     if (k > 7) this.peds.spectate((a.x + b.x) / 2, (a.z + b.z) / 2, 35, 3);
     if (k > 4) { this.startAlarm(a, 0.5); this.startAlarm(b, 0.5); }
