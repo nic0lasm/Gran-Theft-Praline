@@ -52,6 +52,68 @@ function updateMatrixWorld(force) {
   for (let i = 0, l = children.length; i < l; i++) children[i].updateMatrixWorld(force);
 }
 
+// ---- Whole trees left alone ------------------------------------------------
+// The walk above still visits every object of the scene each frame to find
+// out that nothing moved: some 7 000 of them, each a handful of reads
+// scattered in memory (its position, rotation and scale, the copy they are
+// compared with, its children), about half a microsecond apiece once the
+// game's update has gone through the caches. Two kinds of the scene's
+// children are known not to have changed, and their trees are passed over:
+//
+// - the photographed city (stillTree: the far blocks, the Presqu'île's
+//   blocks and their tops, the window reliefs, the landmarks). Nothing in
+//   them moves once they are in place: things are set where they go before
+//   being added. The tree is walked again, as before, when its own place
+//   changed or something was added to it or taken from it anywhere inside
+//   (Object3D add/remove, see emptyBranches.js touchHooks).
+// - a passer-by the game did not touch this frame (see peds.js: out of the
+//   view, posed one frame in four, the other three neither posed nor
+//   placed: stillAt(root)). Anything added to or taken from the tree
+//   afterwards, or a matrix to be redone at its root, cancels it.
+//
+// Only in the frame's walk of the whole scene (sceneMatrices); a walk of
+// such a tree asked for anywhere else goes through it as before. The
+// matrices are the ones the full walk would leave, to the bit (proof:
+// matrixStill.check compares them each frame).
+export const matrixStill = { on: true, frame: 1, trees: 0, peds: 0, check: null }; // (check(tree): proofs)
+
+// (the passer-by's tree, whose matrices stand as the full walk would leave
+// them, untouched since by the game this frame)
+export function stillAt(root) { root._stillF = matrixStill.frame; }
+export function stillTree(root) { root.stillTree = true; }
+// (something added or taken under o: its tree walked again)
+export function stillTouched(o) {
+  while (o.parent !== null && o.parent.isScene !== true) o = o.parent;
+  o._stillF = 0;
+  if (o.stillTree === true) o._stillDirty = true;
+}
+
+// Its own place, scale and turn as last composed, its matrix not to be redone?
+function placed(o) {
+  if (o.matrixWorldNeedsUpdate === true || o.matrixAutoUpdate !== true || o.pivot !== null) return false;
+  const p = o.position, q = o.quaternion, s = o.scale, c = o._lastTRS;
+  return c !== undefined && c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q._x && c[4] === q._y && c[5] === q._z && c[6] === q._w && c[7] === s.x && c[8] === s.y && c[9] === s.z;
+}
+
+// The frame's walk of the scene (Graphics.render).
+export function sceneMatrices(scene) {
+  const S = matrixStill;
+  if (!S.on || Object3D.prototype.updateMatrixWorld !== updateMatrixWorld || !placed(scene)) { scene.updateMatrixWorld(); S.frame++; return; }
+  const f = S.frame, ch = scene.children, check = S.check;
+  S.trees = S.peds = 0;
+  try {
+    for (let i = 0, l = ch.length; i < l; i++) {
+      const c = ch[i];
+      if (c._stillF === f && placed(c)) { S.peds++; if (check) check(c); continue; }
+      if (c.stillTree === true) {
+        if (c._stillDirty !== true && placed(c)) { S.trees++; if (check) check(c); continue; }
+        c._stillDirty = false;
+      }
+      c.updateMatrixWorld(false);
+    }
+  } finally { S.frame++; }
+}
+
 // (Calling updateMatrix() by hand still works: it sets
 // matrixWorldNeedsUpdate, which is honoured below as before.) Off: three's
 // own again (comparisons).
