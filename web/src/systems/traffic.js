@@ -410,6 +410,13 @@ export class Driver {
           // (Measured to the blocker's end: a bus ahead is 12 m long.)
           const gap = blocker.halfL !== undefined ? blocker.halfL + 1.2 : 3;
           target = Math.min(target, Math.max(0, (blockD - v.halfL - gap) * 0.8));
+          // A two-wheeler with something suddenly close: more than a firm
+          // stop can take, a fistful of brake (vehicle.js rideBike: leaned
+          // over, the front may tuck).
+          if (v.def.bike && !v.def.skate) {
+            const room = blockD - v.halfL - gap + 1.5, vF0 = v.forwardSpeed;
+            if (vF0 > 6 && (vF0 * vF0) / (2 * Math.max(0.3, room)) > 6.5) this.grabT = 0.7;
+          }
           if ((blocker === game.player || blocker === game.player.vehicle) && blockD < 8 && this.hornCd <= 0 && v.speed < 1) {
             this.hornCd = rand.range(3, 6);
             if (dist(v.x, v.z, game.player.x, game.player.z) < 30) { game.audio.horn(); game.player.glanceAt(v.x, v.z, 1.4); }
@@ -601,7 +608,9 @@ export class Driver {
     }
     if (sig) { v.blink = sig; this.blinkT = 1.2; }
     else if ((this.blinkT = (this.blinkT || 0) - dt) <= 0) v.blink = 0;
-    v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 && !(this.reverseT > 0) }, grid);
+    let grab = false;
+    if (this.grabT > 0) { this.grabT -= dt; if (!(this.reverseT > 0) && vF > 0.5) { throttle = -1; grab = true; } }
+    v.physics(dt, { throttle, steer: hold ? steer * 0.3 : steer, handbrake: hold && vF <= 0.6 && !(this.reverseT > 0), grab, hurry: this.mode === 'panic' || this.mode === 'flee' || this.mode === 'follow' }, grid);
     if (hold) v.brakeLight = 1;
   }
 }
