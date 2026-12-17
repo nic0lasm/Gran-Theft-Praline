@@ -25,7 +25,7 @@ export const L_STATIC = 0, L_MOVING = 1, L_CAR = 2, L_KIN = 3;
 export const L_ROOF = 4, L_WRECK = 5;
 // The rivers. The city's ground is one slab at street level (L_GROUND):
 // over the Rhône and the Saône there is nothing under it but the water,
-// 4.2 m down. A body that goes over a water cell (a ragdoll's part, a
+// 6.6 m down. A body that goes over a water cell (a ragdoll's part, a
 // knocked bin, a scooter lying) passes to L_WET, which does not meet the
 // slab: it falls, the water holds it up (buoyancy, the current) or lets it
 // sink. What a wet body meets beside the walls and parapets: the land as
