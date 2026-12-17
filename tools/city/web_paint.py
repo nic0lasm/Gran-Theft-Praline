@@ -434,9 +434,120 @@ def detect(im, im2, road, limits):
 
     for i in range(1, n):
         judge(i, *st[i, :4], True, i >= nv)
+    out = zebras(out, lab, L, L2, road)
     seen = road & ~vmask
     return lab, out, seen
 
+
+
+def _axis(pc):
+    (cx, cy), (rw, rh), a = pc['rect']
+    x, y = pc['box'][:2]
+    t = np.radians(a if rw >= rh else a + 90)
+    return np.array([x + cx, y + cy]), np.array([np.cos(t), np.sin(t)])
+
+
+def _bar_mask(c, u, length, width, shape):
+    """A bar's pixels: centre c and axis u in pixels, sizes in metres."""
+    ang = np.degrees(np.arctan2(u[1], u[0]))
+    pts = cv2.boxPoints(((float(c[0]), float(c[1])), (length / PX, width / PX), float(ang)))
+    m = np.zeros(shape, np.uint8)
+    cv2.fillPoly(m, [np.round(pts * 4).astype(np.int32)], 1, shift=2)
+    return m.astype(bool)
+
+
+def zebras(out, lab, L, L2, road):
+    """Zebras made whole: a car or a passer-by on a crossing in one year
+    hides a bar or cuts it short. Along a row of three whole bars or more
+    (parallel, a metre or so apart), each place of the row, and the next
+    places on, gets its bar where either year shows a light bar there
+    against the dark gaps beside it."""
+    bars = [pc for pc in out if pc['straight'] and pc['fill'] >= 0.65
+            and 0.35 <= pc['short'] <= 0.7 and 2.0 <= pc['lm'] <= 6.5]
+    ax = [_axis(pc) for pc in bars]
+    n = len(bars)
+    root = list(range(n))
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            (c, u), (c2, u2) = ax[i], ax[j]
+            if abs(float(u @ u2)) < 0.97 or abs(bars[i]['lm'] - bars[j]['lm']) > 0.35 * max(bars[i]['lm'], bars[j]['lm']):
+                continue
+            d = (c2 - c) * PX
+            if 0.8 <= abs(float(d @ np.array([-u[1], u[0]]))) <= 1.6 and abs(float(d @ u)) <= 0.6:
+                root[find(i)] = find(j)
+    rows = {}
+    for i in range(n):
+        rows.setdefault(find(i), []).append(i)
+    drop, add = set(), []
+    for row in rows.values():
+        if len(row) < 3:
+            continue
+        u = ax[row[0]][1]
+        nrm = np.array([-u[1], u[0]])
+        cs = np.array([ax[i][0] for i in row])
+        t = (cs - cs[0]) @ nrm * PX
+        o = np.argsort(t)
+        t, row, cs = t[o], [row[k] for k in o], cs[o]
+        gaps = np.diff(t)
+        sp = float(np.median(gaps[gaps < 1.7])) if (gaps < 1.7).any() else 0
+        if not 0.8 <= sp <= 1.6:
+            continue
+        length = float(np.median([bars[i]['lm'] for i in row]))
+        width = float(np.median([bars[i]['short'] for i in row]))
+        along = float(np.median((cs - cs[0]) @ u))
+        base = cs[0] + along * u
+        wear = float(np.median([bars[i]['wear'] for i in row]))
+        yel = sum(bars[i]['yellow'] for i in row) * 2 > len(row)
+        have = {int(round(tk / sp)): i for tk, i in zip(t, row)}
+        k0, k1 = min(have), max(have)
+        def bar_ok(k):
+            c = base + k * sp / PX * nrm
+            R = _bar_mask(c, u, length, width, L.shape)
+            if R.sum() < 50 or road[R].mean() < 0.8:
+                return False
+            G = (_bar_mask(c + sp / 2 / PX * nrm, u, length, (sp - width) * 0.6, L.shape)
+                 | _bar_mask(c - sp / 2 / PX * nrm, u, length, (sp - width) * 0.6, L.shape))
+            if G.sum() < 50:
+                return False
+            for Ly in (L, L2):
+                g = float(np.median(Ly[G]))
+                if float(np.median(Ly[R])) - g > 25 and (Ly[R] > g + 20).mean() > 0.6:
+                    return c
+            return False
+        ks = list(range(k0, k1 + 1))
+        for step in (-1, 1):
+            k = k0 - 1 if step < 0 else k1 + 1
+            for _ in range(8):
+                if k in have or bar_ok(k) is False:
+                    break
+                ks.append(k)
+                k += step
+        for k in ks:
+            i = have.get(k)
+            if i is not None and bars[i]['lm'] >= 0.85 * length:
+                continue
+            c = bar_ok(k)
+            if c is False:
+                continue
+            R = _bar_mask(c, u, length, width, L.shape)
+            # (a cut piece of it is replaced by the whole bar)
+            for pc in out:
+                if pc['straight'] and not pc.get('sign') and pc['lm'] < length:
+                    pcc = _axis(pc)[0]
+                    yi, xi = int(round(pcc[1])), int(round(pcc[0]))
+                    if 0 <= yi < R.shape[0] and 0 <= xi < R.shape[1] and R[yi, xi]:
+                        drop.add(id(pc))
+            nid = int(lab.max()) + 1
+            lab[R & (lab == 0)] = nid
+            add.append(dict(i=nid, box=(0, 0, L.shape[1], L.shape[0]),
+                            rect=((float(c[0]), float(c[1])), (length / PX - 1, width / PX - 1), float(np.degrees(np.arctan2(u[1], u[0])))),
+                            straight=True, yellow=yel, wear=wear, nc=0.0, lm=length, short=width, fill=1.0))
+    return [pc for pc in out if id(pc) not in drop] + add
 
 
 # ---- the signs (arrows, cycle figurines, BUS): matched to the instruction's
