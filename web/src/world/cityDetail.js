@@ -361,12 +361,24 @@ export function buildRoadMarkings(world) {
     const o = cr < 0 ? [q[0], q[3], q[2], q[1]] : q;
     acc.quad(o[0], o[1], o[2], o[3], [0, 1, 0], o.map((p) => [p[0] / 4, p[2] / 4]));
   };
-  laneLines(world, flat, quad);
+  // Where the photographs of the Métropole give the real paint
+  // (roadPaint.js), the game's own lane lines give way: kept only where
+  // the photographs saw nothing (under a tree) and painted nothing. Its
+  // zebras give way to photographed paint only (a zebra the photographs
+  // missed in the shade stays).
+  const cover = world.paintCover;
+  const unseen = (x, z) => !cover || (!cover.near(x, z, 1.5) && !cover.seen(x, z));
+  if (!cover) laneLines(world, flat, quad);
+  else {
+    laneLines(world, (x0, z0, x1, z1) => { if (unseen((x0 + x1) / 2, (z0 + z1) / 2)) flat(x0, z0, x1, z1); },
+      (pts) => { if (unseen(pts.reduce((a, p) => a + p[0], 0) / 4, pts.reduce((a, p) => a + p[1], 0) / 4)) quad(pts); });
+  }
   // The real zebras of the slice without lights (OpenStreetMap: the two
   // kerbs of each crossing): bars 0.5 m wide every metre from kerb to kerb,
   // 3 m long along the street, only on the carriageway.
   for (const c of world.sliceCrossings || []) {
     const [ax, az] = c.a, [bx, bz] = c.b;
+    if (cover && cover.near((ax + bx) / 2, (az + bz) / 2, 2)) continue;
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, vx = -uz, vz = ux;
     const n = Math.floor((L - 0.4) / 1.0);
     const s0 = (L - (n - 1) * 1.0) / 2;

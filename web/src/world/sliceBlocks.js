@@ -68,6 +68,7 @@ import haut from './sliceHaut.json';
 import { ROOM_FX } from './windowRooms.js';
 import { RELIEF, reliefAt, noBend } from './relief.js';
 import { RDC_BLOCKS, setPhotoGround } from './photoGround.js';
+import { stillTree } from '../render/matrices.js';
 
 const BASE = `${import.meta.env.BASE_URL}photos/${plan.photos}/`;
 
@@ -537,6 +538,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'sliceBlocks';
+  stillTree(group); // (nothing in it moves once in place: matrices.js)
   world.scene.add(group);
   const meshes = [];
   const state = new Uint8Array(N); // 0 out, 1 loading, 2 in, 3 failed
@@ -744,6 +746,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
   // (a group of their own: the city probe and the street mirrors leave it out, game.js)
   const hautGroup = new THREE.Group();
   hautGroup.name = 'sliceHaut';
+  stillTree(hautGroup); // (nothing in it moves once in place: matrices.js)
   world.scene.add(hautGroup);
   const hautY = blocks.map((b) => (steepOf(b) ? -RELIEF.lift : b.y || 0));
   const hautSteep = blocks.map((b) => steepOf(b));

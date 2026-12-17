@@ -15,6 +15,7 @@ import { leanPose, turnLean } from '../entities/locomotion.js';
 import { arand } from '../audio/arand.js';
 import { canGoDown, goDown, settle as settleDowned, update as updateDowned } from './downed.js';
 import { massOf } from '../entities/vehicle.js';
+import { matrixStill, stillAt } from '../render/matrices.js';
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const PED_M = 75 / 1400; // a person, in the cars' unit of mass (entities/vehicle.js massOf)
@@ -100,6 +101,8 @@ export class Ped {
 
   sync() {
     const r = this.h.root;
+    // (placed or posed in this frame: its matrices are walked, matrices.js)
+    r._movedF = matrixStill.frame; r._stillF = 0;
     if (this.inVehicle) {
       const v = this.inVehicle;
       const crew = v.crew ? v.crew.indexOf(this) : -1;
@@ -620,7 +623,10 @@ export class Ped {
     const every = out ? 4 : this.h.avatar || cd2 < 1600 ? 1 : cd2 < 6400 ? 2 : 3;
     this.animAcc = (this.animAcc || 0) + dt;
     // (out of the view the body is placed with the pose, 15 times a second)
-    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); return; }
+    // (neither posed nor placed: its tree, as it stands since the last
+    // frame's matrices, is passed over by the next one, matrices.js; not
+    // with an avatar on, which avatarFrame poses on its own)
+    if ((this.animN = (this.animN || 0) + 1) < every) { if (!out) this.sync(); else if (!this.h.avatar && this.h.root._movedF !== matrixStill.frame) stillAt(this.h.root); return; }
     const adt = this.animAcc;
     this.animN = 0; this.animAcc = 0;
     if (this.disarmT > 0) {

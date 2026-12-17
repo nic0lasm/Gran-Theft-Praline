@@ -31,7 +31,8 @@ import { installOcclusion, occlusionFrame, occlusion, occlusionProbe } from './o
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
-import { installEmptyBranches, emptyBranchesFrame, emptyBranchesEnd, emptyBranches } from './emptyBranches.js';
+import { installEmptyBranches, emptyBranchesFrame, emptyBranchesEnd, emptyBranches, touchHooks } from './emptyBranches.js';
+import { sceneMatrices, matrixStill, stillTouched } from './matrices.js';
 import { installNoCasters, noCastersFrame, noCastersEnd, noCasters } from './noCasters.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
@@ -322,6 +323,10 @@ export class Graphics {
     // (and the branches with nothing to draw, left out of every view)
     installEmptyBranches(renderer, scene);
     this.emptyBranches = emptyBranches; // (off for comparisons)
+    // (trees left out of the frame's matrices walked again once something
+    // is added to them or taken from them: matrices.js)
+    touchHooks.push(stillTouched);
+    this.matrixStill = matrixStill; // (off for comparisons)
     installNoCasters(renderer, scene);
     this.noCasters = noCasters; // (the same)
     this.uniformSkip = uniformSkip; // (off for comparisons)
@@ -734,7 +739,7 @@ export class Graphics {
   render(dt, night = 0, interior = false) {
     this.renderer.info.reset();
     avatarFrame(this.camera, this.quality);
-    this.scene.updateMatrixWorld();
+    sceneMatrices(this.scene);
     this.camera.updateMatrixWorld(); // (the post passes read it before the renderer does)
     this.chunker.sync(this.camera);
     occlusionFrame(this.camera);

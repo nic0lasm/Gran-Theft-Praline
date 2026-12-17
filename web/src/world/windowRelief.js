@@ -17,6 +17,7 @@ import { T } from './grid.js';
 import { BAY_W, BAYS, FLOOR_H, FLOORS, GROUND_H } from './textures.js';
 import { NEAR } from './sliceBlocks.js';
 import { reliefAt } from './relief.js';
+import { stillTree } from '../render/matrices.js';
 
 const PERIOD = BAY_W * BAYS, TILE = FLOOR_H * FLOORS;
 const MAT = [1, 2, 4]; // building material of each facade style
@@ -91,6 +92,7 @@ export function buildWindowRelief(world, walls, windows) {
 
   const group = new THREE.Group();
   group.name = 'windowRelief';
+  stillTree(group); // (nothing in it moves once in place: matrices.js)
   // The chunks are built when the camera first comes near (most of the
   // city is never seen this close in a game): the first frame builds those
   // in reach at once, then those coming into reach are built ahead, a few

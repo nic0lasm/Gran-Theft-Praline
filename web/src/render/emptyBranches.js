@@ -29,7 +29,7 @@ import { Object3D } from 'three';
 const BUDGET = 1500; // objects of the scene walked a frame looking for new trees
 const MIN_EMPTY = 4; // objects in empty branches for a tree to be worth it
 
-export const emptyBranches = { on: true, keep: true, roots: 0, hidden: 0, walks: 0, check: null }; // (keep: the children found not worth it left alone, off for comparisons) // (check(list, camera): proofs)
+export const emptyBranches = { on: true, keep: true, unseen: true, roots: 0, hidden: 0, walks: 0, check: null }; // (keep: the children found not worth it left alone, off for comparisons) // (check(list, camera): proofs)
 
 let scene = null, at = 0, live = false;
 const roots = new Map(); // scene child -> its empty branches (null: to be walked again)
@@ -47,12 +47,27 @@ const draws = (o) => ((o.isMesh === true || o.isLine === true || o.isPoints === 
 
 // Whether nothing under o draws; else its largest empty branches are added
 // to out.
+//
+// What is hidden draws nothing either (unseen): a passer-by's gun, phone,
+// cup or umbrella, put away most of the time, kept the path down to them
+// walked in every view, five objects a passer-by. Such a hidden branch
+// holding something that draws is noted (watch) and looked at again each
+// frame before the views: shown, its tree's list is made again then.
+let watch = null, unseenWas = true;
 function walk(o, out) {
   const start = out.length;
   let empty = !draws(o);
   const ch = o.children;
   for (let i = 0, l = ch.length; i < l; i++) {
     const c = ch[i];
+    if (c.visible === false && watch !== null) {
+      // (left as it is: hidden already; watched if it holds anything)
+      const n = out.length, w = watch;
+      watch = null;
+      if (!walk(c, out)) w.push(c);
+      watch = w; out.length = n;
+      continue;
+    }
     if (walk(c, out)) out.push(c);
     else empty = false;
   }
@@ -85,7 +100,7 @@ export function branchTouched(o) {
   else passed.delete(r);
 }
 
-const scratch = [];
+const scratch = [], watchScratch = [];
 // A few more of the scene's children looked at: worth keeping a list for?
 function scan() {
   const ch = scene.children;
@@ -95,7 +110,9 @@ function scan() {
     const c = ch[at++];
     if (roots.has(c) || (emptyBranches.keep && passed.has(c)) || c.visible === false || c.isBatchedMesh || c.isInstancedMesh || c.userData.chunk) continue;
     scratch.length = 0;
+    watch = emptyBranches.unseen ? watchScratch : null;
     if (walk(c, scratch)) scratch.push(c);
+    watch = null; watchScratch.length = 0;
     let empty = 0;
     for (let k = 0; k < scratch.length; k++) { counted = 0; count(scratch[k]); empty += counted; }
     counted = 0; count(c);
@@ -110,13 +127,23 @@ export function emptyBranchesFrame() {
   list.length = 0;
   live = false;
   if (!emptyBranches.on || !scene) return;
+  // (unseen switched, comparisons: every list made again)
+  if (emptyBranches.unseen !== unseenWas) { unseenWas = emptyBranches.unseen; for (const r of roots.keys()) roots.set(r, null); }
   scan();
   for (const [r, b] of roots) {
     if (r.parent !== scene) { roots.delete(r); continue; }
     let br = b;
+    // (something hidden in it shown again: its list made again)
+    if (br !== null && br.watch !== null) {
+      const w = br.watch;
+      for (let i = 0; i < w.length; i++) if (w[i].visible === true) { br = null; break; }
+    }
     if (br === null) {
       br = [];
-      if (walk(r, br)) br.push(r);
+      br.watch = null;
+      if (emptyBranches.unseen) { watch = []; br.watch = watch; }
+      try { if (walk(r, br)) br.push(r); } finally { watch = null; }
+      if (br.watch !== null && br.watch.length === 0) br.watch = null;
       emptyBranches.walks++;
       if (!br.length) { roots.delete(r); continue; } // (nothing empty any more: looked at again by scan)
       roots.set(r, br);
