@@ -27,6 +27,7 @@ import { noBend } from './relief.js';
 import far from './farCity.json';
 import { LANDMARK_RECTS } from './landmarks.js';
 import { BLOCK_WARM, photoLoader } from './sliceBlocks.js';
+import { stillTree } from '../render/matrices.js';
 
 const query = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const FAR_PHOTOS = !query.has('sansloin') && (index.tops.length > 0 || (index.far || []).length > 0);
@@ -166,6 +167,7 @@ export function buildFarMesh(world, settleAt) {
   const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'farPhotos';
+  stillTree(group); // (nothing in it moves once in place: matrices.js)
   world.scene.add(group);
 
   // What the game draws itself: its grid but the far banks (offLand), and

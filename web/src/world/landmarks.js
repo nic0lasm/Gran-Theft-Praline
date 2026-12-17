@@ -23,6 +23,7 @@ import odeon from '../../../assets/geo/processed/landmarks/odeon.glb?url';
 import { RELIEF, reliefAt, noBend } from './relief.js';
 import { photoLoader } from './sliceBlocks.js';
 import { releaseAfterUpload } from '../render/release.js';
+import { stillTree } from '../render/matrices.js';
 
 const URLS = {
   'palais-bourse': palaisBourse, 'saint-nizier': saintNizier, 'saint-bonaventure': saintBonaventure,
@@ -57,6 +58,7 @@ export async function buildLandmarks(world) {
   const loader = photoLoader(world.renderer);
   const group = new THREE.Group();
   group.name = 'landmarks';
+  stillTree(group); // (nothing in it moves once in place: matrices.js)
   group.position.set(SLICE.x, 0, SLICE.z);
   const meshes = [];
   const setUp = (id, gltf) => {
