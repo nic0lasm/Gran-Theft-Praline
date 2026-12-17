@@ -67,7 +67,7 @@ function sortByZ(n, far) {
 }
 
 // (batchCells.on = false: every instance tested, as before; comparisons)
-export const batchCells = { on: true, sight: true };
+export const batchCells = { on: true, sight: true, fastSphere: true, check: false, checked: 0, bad: 0 };
 
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
@@ -123,11 +123,35 @@ export function fastCulling(mesh) {
     fit(i + 1);
     const o = i * 4;
     if (!valid[i]) {
-      mesh.getMatrixAt(i, _matrix);
-      mesh.getBoundingSphereAt(geometryId, _sphere).applyMatrix4(_matrix);
-      const c = _sphere.center, r = _sphere.radius;
-      spheres[o] = c.x; spheres[o + 1] = c.y; spheres[o + 2] = c.z; spheres[o + 3] = r;
-      tops[i] = c.y + r + 0.5 + Math.max(reliefAt(c.x, c.z), reliefAt(c.x + r, c.z), reliefAt(c.x - r, c.z), reliefAt(c.x, c.z + r), reliefAt(c.x, c.z - r));
+      const gi = mesh._geometryInfo[geometryId];
+      let bs = gi !== undefined && geometryId < mesh._geometryCount ? gi.boundingSphere : undefined;
+      if (bs === null) { mesh.getBoundingSphereAt(geometryId, _sphere); bs = gi.boundingSphere; }
+      if (bs && batchCells.fastSphere) {
+        // (three's getMatrixAt, then Sphere.applyMatrix4: the same sums in
+        // the same order, read straight from the matrices' data)
+        const d = mesh._matricesTexture.image.data, b = i * 16, c = bs.center, x = c.x, y = c.y, z = c.z;
+        const e0 = d[b], e1 = d[b + 1], e2 = d[b + 2], e3 = d[b + 3], e4 = d[b + 4], e5 = d[b + 5], e6 = d[b + 6], e7 = d[b + 7];
+        const e8 = d[b + 8], e9 = d[b + 9], e10 = d[b + 10], e11 = d[b + 11], e12 = d[b + 12], e13 = d[b + 13], e14 = d[b + 14], e15 = d[b + 15];
+        const w = 1 / (e3 * x + e7 * y + e11 * z + e15);
+        spheres[o] = (e0 * x + e4 * y + e8 * z + e12) * w;
+        spheres[o + 1] = (e1 * x + e5 * y + e9 * z + e13) * w;
+        spheres[o + 2] = (e2 * x + e6 * y + e10 * z + e14) * w;
+        spheres[o + 3] = bs.radius * Math.sqrt(Math.max(e0 * e0 + e1 * e1 + e2 * e2, e4 * e4 + e5 * e5 + e6 * e6, e8 * e8 + e9 * e9 + e10 * e10));
+        if (batchCells.check) {
+          mesh.getMatrixAt(i, _matrix);
+          mesh.getBoundingSphereAt(geometryId, _sphere).applyMatrix4(_matrix);
+          const q = _sphere.center;
+          batchCells.checked++;
+          if (q.x !== spheres[o] || q.y !== spheres[o + 1] || q.z !== spheres[o + 2] || _sphere.radius !== spheres[o + 3]) batchCells.bad++;
+        }
+      } else {
+        mesh.getMatrixAt(i, _matrix);
+        mesh.getBoundingSphereAt(geometryId, _sphere).applyMatrix4(_matrix);
+        const c = _sphere.center;
+        spheres[o] = c.x; spheres[o + 1] = c.y; spheres[o + 2] = c.z; spheres[o + 3] = _sphere.radius;
+      }
+      const r = spheres[o + 3], sx = spheres[o], sy = spheres[o + 1], sz = spheres[o + 2];
+      tops[i] = sy + r + 0.5 + Math.max(reliefAt(sx, sz), reliefAt(sx + r, sz), reliefAt(sx - r, sz), reliefAt(sx, sz + r), reliefAt(sx, sz - r));
       valid[i] = 1;
     }
     return o;

@@ -32,6 +32,7 @@ import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
 import { installEmptyBranches, emptyBranchesFrame, emptyBranchesEnd, emptyBranches } from './emptyBranches.js';
+import { installNoCasters, noCastersFrame, noCastersEnd, noCasters } from './noCasters.js';
 
 const QUALITY_KEY = 'gran-theft-praline-quality-v3';
 const LEVELS = ['ultra', 'haute', 'basse'];
@@ -321,6 +322,8 @@ export class Graphics {
     // (and the branches with nothing to draw, left out of every view)
     installEmptyBranches(renderer, scene);
     this.emptyBranches = emptyBranches; // (off for comparisons)
+    installNoCasters(renderer, scene);
+    this.noCasters = noCasters; // (the same)
     this.uniformSkip = uniformSkip; // (off for comparisons)
     this.chunkSupers = chunkSupers; // (off for comparisons)
     this.groupCull = groupCull; // (the same)
@@ -740,10 +743,12 @@ export class Graphics {
     if (this.lodOn !== false) { lodFrame(this.camera, this.renderSize(_v2).y); lodWork(); } else LOD.k = 0;
     this.batcher.sync();
     emptyBranchesFrame();
+    noCastersFrame();
     try {
       this.drawViews(dt, night, interior);
     } finally {
       emptyBranchesEnd();
+      noCastersEnd();
     }
   }
 
