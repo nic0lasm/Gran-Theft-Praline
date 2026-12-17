@@ -496,11 +496,12 @@ export class CarDynamics {
         if (this.foldDone(r, n)) { const lv2 = b.GetLinearVelocity(); r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ()); }
         else r.vel.set(nvx, nvy, nvz);
       } else if ((dv > 2.2 || dvT > 1.0) && this.tumble(v, r, Math.max(dv, dvT), dvx, dvy, dvz)) r.vel.set(nvx, nvy, nvz);
-      else if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz)) {
+      else if (dv > 2.2 && this.impact(v, r, dv, dvx, dvz, dvy)) {
         // (the rebound was cut: the speed as it is now)
         const lv2 = b.GetLinearVelocity();
         r.vel.set(lv2.GetX(), lv2.GetY(), lv2.GetZ());
       } else r.vel.set(nvx, nvy, nvz);
+      if (r.hold) this.wallHold(r, n);
       // A kerb taken square at speed (kerbHop()): a hard jolt, not a launch.
       if (this.game.kerbs && v.wheels && v.wheels.length === 4 && !v.def.bike) this.kerbHop(v, r, n, vy0);
       // Crushed by that blow (or by anything since): its own shape, and the
@@ -575,7 +576,7 @@ export class CarDynamics {
     // fold deeper on one side than what was struck there cannot sink the
     // other side into the wall)
     _l.set(t.x / L, 0, t.z / L).applyQuaternion(r.q);
-    r.fold = { x: _l.x, y: _l.y, z: _l.z, left: L, want: 0, t: 0, T: 1.5 * L / FOLD_V + 0.05, add: 0, base: 0 };
+    r.fold = { x: _l.x, y: _l.y, z: _l.z, left: L, want: 0, t: 0, T: 1.5 * L / FOLD_V + 0.05, add: 0, base: 0, wall: !v.blowBy };
     // (the spin the blow gave was the rigid box's, pivoting on the corner
     // it struck with; the crumpling metal takes most of it, and the folded
     // end, coming on against what it struck, stops the rest)
@@ -592,6 +593,10 @@ export class CarDynamics {
     const f = r.fold, w = this.world, lv = r.body.GetLinearVelocity();
     const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ(), along = vx * f.x + vy * f.y + vz * f.z;
     f.base = along - f.add; // (its own way along, without the travel)
+    // (against a wall or a post nothing carries it on: what speed the engine
+    // had not yet taken off in the step of the blow is not its own, and on
+    // top of the travel it rammed the wall again and bounced off it)
+    if (f.wall && f.base > 0) f.base = 0;
     const vf = Math.min(FOLD_V, f.left / (STEP * n));
     f.want = vf * STEP * n;
     f.add = vf;
@@ -613,8 +618,28 @@ export class CarDynamics {
     const back = along - Math.min(along, f.base || 0);
     w.tmpV.Set(vx - f.x * back, vy - f.y * back, vz - f.z * back);
     w.bi.SetLinearVelocity(r.id, w.tmpV);
+    // (the metal now rests on the wall: what the engine's contact gives back
+    // for the last of the travel is no rebound, see wallHold())
+    if (f.wall) r.hold = { x: f.x, y: f.y, z: f.z, t: 0.5 };
     r.fold = null;
     return true;
+  }
+
+  // Folded against a wall (foldDone()): for a moment the car does not
+  // spring back off it faster than a crash test's few km/h. The last of the
+  // travel leaves the folded end a hair inside the wall, and the engine,
+  // pushing it out, could throw the car back a metre.
+  wallHold(r, n) {
+    const h = r.hold;
+    h.t -= STEP * n;
+    if (h.t <= 0) { r.hold = null; return; }
+    const lv = r.body.GetLinearVelocity();
+    const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ(), along = vx * h.x + vy * h.y + vz * h.z;
+    if (along >= -0.5) return;
+    const d = -0.5 - along, w = this.world;
+    w.tmpV.Set(vx + h.x * d, vy + h.y * d, vz + h.z * d);
+    w.bi.SetLinearVelocity(r.id, w.tmpV);
+    r.vel.set(vx + h.x * d, vy + h.y * d, vz + h.z * d);
   }
 
   // A kerb taken square, fast. The engine's wheel is a rigid cylinder on
@@ -853,9 +878,10 @@ export class CarDynamics {
 
   // A blow: dents where it struck, damage, a shake, and the pair handler
   // when another car was in it.
-  impact(v, r, k, dvx, dvz) {
+  impact(v, r, k, dvx, dvz, dvy = 0) {
     const g = this.game;
     v.blowStep = this.stepN;
+    v.blowBy = null;
     const l = Math.hypot(dvx, dvz) || 1;
     // The push points away from what was hit.
     const hx = v.x - (dvx / l) * (v.radius + 0.3), hz = v.z - (dvz / l) * (v.radius + 0.3);
@@ -906,6 +932,7 @@ export class CarDynamics {
       if (other.lastPairT === g.time && other.lastPair === v) return false; // (counted once per pair)
       v.lastPair = other; v.lastPairT = g.time;
       other.blowStep = this.stepN;
+      v.blowBy = other; other.blowBy = v;
       g.onCarImpact(v, other, k);
     } else {
       // A shop window where it struck goes (systems/shotGlass.js).
@@ -928,8 +955,10 @@ export class CarDynamics {
       // a kerb (a kerb taken square at 70 km/h lifts it), and its push was
       // upwards: the car went up the wall and stood on its tail. What the
       // wall gives back is along the ground; the climb and the pitch it
-      // added are taken off.
-      if (this.noClimb !== false) {
+      // added are taken off. (Only for a stop along the ground: a car thrown
+      // up and over, its blow mostly upwards or a shove under 6 m/s, keeps
+      // its flight.)
+      if (this.noClimb !== false && l > 6 && dvy < 0.5 * l) {
         const w = this.world, lv = r.body.GetLinearVelocity(), lvy = lv.GetY(), keep = Math.max(0, r.vel.y);
         if (lvy > keep + 0.3) {
           w.tmpV.Set(lv.GetX(), keep, lv.GetZ());
