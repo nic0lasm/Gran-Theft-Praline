@@ -18,6 +18,7 @@ import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 import { Stains } from './stains.js';
 import { escapeKind, startEscape, updateEscape } from '../systems/windowEscape.js';
+import { bowl } from '../systems/bodyContacts.js';
 
 const _seat = new THREE.Vector3();
 const _upY = new THREE.Vector3(0, 1, 0);
@@ -1484,6 +1485,8 @@ export class Player {
     if (!this.dead && this.rag) {
       // Down: the body is the ragdoll's until it settles, then the player gets up.
       this.rag.update(dt);
+      // (flying: he knocks down whoever is in his way, bodyContacts.js)
+      if (this.rag.rag && !this.rag.down) bowl(g, this, this.rag, null);
       this.x = this.rag.x; this.z = this.rag.z;
       this.h.animState = 'ragdoll';
       this.h.touch();
