@@ -33,6 +33,7 @@ import { wellPlan, wellHole, reserveWell, buildMetroWells } from './metroWells.j
 import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y, isWater } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
+import { buildRoadPaint } from './roadPaint.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes, podiumTower, PODIUM_H } from './roofs.js';
@@ -354,6 +355,8 @@ export class World {
     this.sliceKit = this.planSliceKit(); // built with the square's (publicKit.js)
     await progress.step('bellecour');
     this.buildBellecour();
+    this.roadPaint = buildRoadPaint(this); // the real paint (orthophotographs)
+    this.grid.kerbEdge = null;
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
     await progress.step('rues');
     this.buildMetro();
@@ -1427,7 +1430,8 @@ export class World {
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
     applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
-    this.grid.kerbEdge = null; // (its 25 MB: painted now)
+    // (grid.kerbEdge, 25 MB, painted now: freed once the real road paint
+    // has been fitted to it, in the constructor)
     this.groundMaterial.needsUpdate = true;
   }
 

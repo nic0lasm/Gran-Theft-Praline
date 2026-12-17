@@ -546,6 +546,9 @@ export class Ped {
         // (the body takes its share of the momentum, ~75 kg against the
         // vehicle's: a car hardly slows, a scooter loses a good part; a
         // car the physics engine drives is slowed by the body itself)
+        // A rider of the traffic into someone at more than a run: he comes
+        // off too (systems/bikeSpills.js).
+        if (v.def.bike && !v.def.skate && v.driver && v.driver !== 'player' && sp > 4.5 && !v.spillHit) v.spillHit = { kind: 'ped', vx: v.vx, vz: v.vz, k: sp, by: null };
         if (!(ahead && v.dyn)) { const keep = 1 - PED_M / (massOf(v) + PED_M); v.vx *= keep; v.vz *= keep; }
         v.bump = Math.min(1, sp * 0.03);
         break;
