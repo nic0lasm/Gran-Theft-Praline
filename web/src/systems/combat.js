@@ -563,6 +563,8 @@ export class CombatSystem {
     if (g.shotGlass && !g.interior) g.shotGlass.blast(pos.x, pos.z, radius * 1.3, from);
     // And the street lamps.
     if (g.lampShots && !g.interior) g.lampShots.blast(pos.x, pos.z, radius * 0.9, from);
+    // The trees round it: crowns whipped, leaves torn off.
+    if (g.treeFall && !g.interior) g.treeFall.blast(pos.x, pos.z, radius);
     // Street furniture torn off and thrown.
     if (g.debris && !g.interior) g.debris.blast(pos.x, pos.y, pos.z, radius);
     if (g.cctv && !g.interior) g.cctv.blast(pos.x, pos.z, radius * 0.8);

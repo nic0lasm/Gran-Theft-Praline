@@ -256,6 +256,8 @@ export class BodyWorld {
         // item there gets a shape of its own size, systems/debris.js)
         const skip = this.looseCells && g === this.game.world.grid ? this.looseCells : null;
         const town = g === this.game.world.grid;
+        // (and the trunks: round posts at their girth, systems/treeFall.js)
+        const trees = town && this.treeCells && this.treeStatics ? this.treeCells : null;
         let open = new Map(); // "x0,x1,type" → { z0 } rectangles still growing
         const emit = (k, rect, z1) => {
           const [x0, x1, t] = k.split(',').map(Number);
@@ -271,7 +273,7 @@ export class BodyWorld {
             let run = -1, runT = -1;
             for (let ix = bx * BLOCK; ix <= bx * BLOCK + BLOCK; ix++) {
               const t = ix < bx * BLOCK + BLOCK ? g.typeI(ix, iz) : -1;
-              let wall = Grid.blocks(t) && !(skip && t === T.OBST && skip.has(iz * g.w + ix)) ? t : -1;
+              let wall = Grid.blocks(t) && !(skip && t === T.OBST && skip.has(iz * g.w + ix)) && !(trees && t === T.OBST && trees.has(iz * g.w + ix)) ? t : -1;
               if (wall === T.OBST && town && (g.typeI(ix + 1, iz) === T.WATER || g.typeI(ix - 1, iz) === T.WATER || g.typeI(ix, iz + 1) === T.WATER || g.typeI(ix, iz - 1) === T.WATER)) wall = PARAPET;
               if (wall !== runT) {
                 if (runT >= 0) {
@@ -286,6 +288,7 @@ export class BodyWorld {
           open = row;
         }
         if (skip && this.itemStatics) this.itemStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
+        if (trees) this.treeStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
         // (the kerb stones along the surveyed lines, systems/kerbBumps.js)
         if (this.kerbStatics && g === this.game.world.grid) this.kerbStatics(g.minX + bx * BLOCK, g.minZ + bz * BLOCK, BLOCK, ids);
         this.blocks.set(key, { ids, t: this.clock });

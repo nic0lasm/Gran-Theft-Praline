@@ -1215,7 +1215,11 @@ export class World {
       const tw = bark.tint || [0.96, 0.94, 0.9], tk = 0.85 + rng() * 0.25;
       folBuckets[(t.wood ? WOOD_F : v * 2) + (evergreen(t.species) ? 1 : 0)].push({ t, k, rot, tall, color: col.clone().setHSL(hue, 0.25 + rng() * 0.15, 0.66 + rng() * 0.12),
         twig: [tw[0] * tk, tw[1] * tk, tw[2] * tk] });
+      // (what the trunk's cell was: back when a car snaps it, treeFall.js)
+      const was = g.type(t.x, t.z);
       g.fillCircle(t.x, t.z, 0.4, T.OBST, (c) => c === T.OPEN || c === T.PLAZA || c === T.GRASS);
+      if (g.type(t.x, t.z) === T.OBST && was !== T.OBST) t.cell0 = was;
+      t.k = k; t.tall = tall; t.rot = rot;
       this.trees.push(t);
     });
     trunkBuckets.forEach((b, j) => {
@@ -1227,6 +1231,7 @@ export class World {
         m.compose(p.set(e.t.x, 0, e.t.z), q.setFromEuler(new THREE.Euler(0, e.rot, 0)), s.set(e.k, e.k * e.tall, e.k));
         im.setMatrixAt(i, m);
         if (j % nB) im.setColorAt(i, col.setRGB(...e.tint));
+        e.t.ti = { im, i }; // (its trunk: shaken, bent or snapped, treeFall.js)
       });
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);
@@ -1245,6 +1250,7 @@ export class World {
         im.setColorAt(i, e.color);
         e.color.toArray(leaves, i * 3);
         twigs.set(e.twig, i * 3);
+        e.t.fi = { im, i }; // (and its crown)
       });
       im.castShadow = im.receiveShadow = true;
       this.scene.add(im);

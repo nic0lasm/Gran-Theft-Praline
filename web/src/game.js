@@ -79,6 +79,7 @@ import { CombatSystem } from './systems/combat.js';
 import { FuelLeaks } from './systems/fuel.js';
 import { TearGas } from './systems/tearGas.js';
 import { LampShots } from './systems/lampShots.js';
+import { TreeFall } from './systems/treeFall.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
@@ -379,6 +380,7 @@ export class Game {
     this.fuel = new FuelLeaks(this);
     this.tearGas = new TearGas(this);
     this.lampShots = new LampShots(this);
+    this.treeFall = new TreeFall(this);
     this.cover = new CoverSystem(this);
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
@@ -778,6 +780,7 @@ export class Game {
         this.fuel.reset();
         this.tearGas.reset();
         this.lampShots.reset();
+        this.treeFall.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         if (snap && this.custody.begin(snap)) return;
@@ -1173,7 +1176,7 @@ export class Game {
     } else this.news.banner(null);
     this.checkpoints.update(dt);
     if (!this.interior) this.plunge.probe();
-    if (!this.interior) this.debris.pre(dt);
+    if (!this.interior) { this.debris.pre(dt); this.treeFall.pre(); }
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); this.spills.update(dt); }
@@ -1181,6 +1184,7 @@ export class Game {
     this.nightlife.update(dt);
     this.tram.update(dt);
     if (!this.interior) this.debris.update(dt);
+    this.treeFall.update(dt);
     this.carry.update(dt);
     this.looseWheels.update(dt);
     this.loosePanels.update(dt);
