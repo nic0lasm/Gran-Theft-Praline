@@ -129,7 +129,9 @@ export function loadGroundPhotos(renderer) {
 // Cell type → detail tile: 0 asphalt, 1 paving, 2 gravel, 3 grass (red).
 // Green: a pavement poured in asphalt whatever its width, where the road
 // data says so (zones: [{x0, x1, z0, z1, asphalt}]).
-function typeTexture(grid, T, cells, zones = [], holes = null) {
+// (paving: the footways of the bridges' decks, 1 asphalt, 2 exposed
+// aggregate concrete: green 255 / 128, bridgeDecks.js)
+function typeTexture(grid, T, cells, zones = [], holes = null, paving = null) {
   const data = new Uint8Array(grid.w * grid.h * 4);
   for (let i = 0; i < cells.length; i++) {
     const t = cells[i];
@@ -137,6 +139,7 @@ function typeTexture(grid, T, cells, zones = [], holes = null) {
     data[i * 4] = k * 60;
     // (b: no street there, the rivers and what lies off the playable land)
     if (holes && holes[i]) data[i * 4 + 2] = 255;
+    if (paving && paving[i]) data[i * 4 + 1] = paving[i] === 2 ? 128 : 255;
     data[i * 4 + 3] = 255;
   }
   // (alpha 128: the setts of Vieux Lyon's lanes, on its paving cells)
@@ -327,10 +330,10 @@ export function buildLampMap(world) {
   GROUND_FX.uLampSize.value.set(w, h);
 }
 
-export function applyGroundDetail(material, grid, T, trees = [], zones = [], holes = null) {
+export function applyGroundDetail(material, grid, T, trees = [], zones = [], holes = null, paving = null) {
   const cells = groundCells(grid, T);
   const uniforms = {
-    tType: { value: typeTexture(grid, T, cells, zones, holes) },
+    tType: { value: typeTexture(grid, T, cells, zones, holes, paving) },
     tDist: { value: distTexture(grid, T, cells, trees) },
     uGridMin: { value: new THREE.Vector2(grid.minX, grid.minZ) },
     uGridSize: { value: new THREE.Vector2(grid.w, grid.h) },
@@ -514,7 +517,10 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           // squares keep their stone slabs, each its own shade and set a
           // little out of level (the tile repeats, the slabs do not).
           // (and the wider ones the road data gives as asphalt)
-          float gdAsphZ = step(0.5, texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).g);
+          float gdAsphG = texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).g;
+          float gdAsphZ = step(0.3, gdAsphG);
+          // (a bridge's footway in exposed aggregate concrete, bridgeDecks.js)
+          float gdConc = gdAsphZ * step(gdAsphG, 0.75);
           gdAsph = max(1.0 - smoothstep(4.6, 5.8, gdD.x + gdD.y), gdAsphZ) * step(-0.3, gdD.x);
           // The lanes of Vieux Lyon: setts, a band of slabs along the walls.
           float gdCob = step(texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).a, 0.75);
@@ -583,7 +589,15 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             }
           }
           vec3 ac = vec3(1.0), ar = vec3(0.0, 0.0, GP_R[4]);
-          if (gdAsph > 0.0) {
+          if (gdAsph > 0.0 && gdConc > 0.5) {
+            // Exposed aggregate: the pebbles of the gravel scan, greyed, in a
+            // pale cement, poured in bays with sawn joints every 3 m.
+            if (gdFade > 0.0) { gpHex(2.0, vGWorld.xz * 0.7, ac, ar); ac = mix(vec3(dot(ac, vec3(0.33))), ac, 0.3); ac = 1.0 + (ac - 1.0) * 1.3; }
+            vec2 bay = abs(fract(vGWorld.xz / 3.0 + 0.5) - 0.5) * 3.0;
+            float joint = 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.012, min(bay.x, bay.y))) * gdFade;
+            vec3 conc = vec3(0.34, 0.33, 0.31) * mix(vec3(1.0), ac, gdFade) * mix(0.9, 1.06, gdMacro) * joint;
+            diffuseColor.rgb = mix(diffuseColor.rgb, conc, gdAsph);
+          } else if (gdAsph > 0.0) {
             if (gdFade > 0.0) { gpHex(4.0, vGWorld.xz, ac, ar); ac = 1.0 + (ac - 1.0) * 1.5; }
             float rep = smoothstep(0.6, 0.62, gdNoise(vGWorld.xz * 0.3 + 77.0)) - 0.6 * smoothstep(0.66, 0.68, gdNoise(vGWorld.xz * 0.21 + 31.0));
             vec3 asph = vec3(0.1, 0.099, 0.096) * mix(vec3(1.0), ac, gdFade) * mix(0.86, 1.08, gdMacro) * (1.0 + 0.12 * rep);
@@ -591,7 +605,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           }
           gdC = mix(sc, ac, gdAsph) * 0.5;
           gdRel = mix(sr, ar, gdAsph);
-          gdRM = mix(srm, GP_R[4], gdAsph);
+          gdRM = mix(srm, gdConc > 0.5 ? GP_R[2] : GP_R[4], gdAsph);
           // Rain-splashed grime along the walls, chewing gum, stains.
           diffuseColor.rgb *= mix(0.86, 1.0, gdAsph);
           float base = smoothstep(1.6, 0.05, gdD.x) * (0.55 + 0.45 * gdNoise(vGWorld.xz * 1.3));

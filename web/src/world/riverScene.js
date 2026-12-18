@@ -18,6 +18,8 @@ import { makeRng } from '../util.js';
 import far from './farCity.json';
 import { ZONE, terrainAt } from './zone.js';
 import { FACED, buildBridgeFaces } from './bridgeFaces.js';
+import { BEAMS, buildBeamBridges, beamPierRings, beamSoffit } from './bridgeBeams.js';
+import osmStreet from './osmSliceStreet.json';
 
 // The water: 6.6 m under the quais, its real level (the Métropole's 2023
 // photomesh: the Rhône and the Saône some 6.4 to 7.3 m under the streets
@@ -507,16 +509,23 @@ function ringAxes(ring) {
 }
 
 // A slab over a ring: top at each vertex's top(x, z), `thick` deep.
-function slab(bag, mat, sideMat, ring, top, thick) {
+// (topOut: the top goes there, alone, for the ground's own shading: world.js)
+function slab(bag, mat, sideMat, ring, top, thick, topOut = null) {
   const pts = ring.map(([x, z]) => new THREE.Vector2(x, z));
   if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
   const tris = THREE.ShapeUtils.triangulateShape(pts, []);
   const ys = pts.map((p) => top(p.x, p.y));
-  const pos = [];
+  const pos = [], up = topOut ? [] : pos;
   for (const [a, b, c] of tris) {
     // (counter-clockwise in x, z is clockwise seen from above: y up faces need a, c, b)
-    pos.push(pts[a].x, ys[a], pts[a].y, pts[c].x, ys[c], pts[c].y, pts[b].x, ys[b], pts[b].y);
+    up.push(pts[a].x, ys[a], pts[a].y, pts[c].x, ys[c], pts[c].y, pts[b].x, ys[b], pts[b].y);
     pos.push(pts[a].x, ys[a] - thick, pts[a].y, pts[b].x, ys[b] - thick, pts[b].y, pts[c].x, ys[c] - thick, pts[c].y);
+  }
+  if (topOut) {
+    const t = new THREE.BufferGeometry();
+    t.setAttribute('position', new THREE.Float32BufferAttribute(up, 3));
+    t.setAttribute('normal', new THREE.Float32BufferAttribute(up.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    topOut.push(t);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -551,6 +560,40 @@ function quad(a, b, c, d, len, v0 = WATER_Y - 1.5, vh = 6.6) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+
+// The parapet of a rebuilt bridge (bridgeBeams.json): a steel railing on a
+// kerb (garde-corps), a solid concrete parapet (beton), or nothing more than
+// its truss (treillis). One piece l long at x, y, z turned ry, (dx, dz) its
+// run.
+const railMats = new Map();
+function railing(bag, small, beam, x, y, z, l, ry, dx, dz) {
+  if (beam.parapet === 'treillis') return;
+  if (!railMats.has(beam.id)) {
+    const c = (v) => new THREE.Color().setRGB(...v.map((k) => k / 255), THREE.SRGBColorSpace);
+    railMats.set(beam.id, {
+      kerb: new THREE.MeshStandardMaterial({ color: c(beam.edgeColour), roughness: 0.9 }),
+      rail: new THREE.MeshStandardMaterial({ color: c(beam.rail), roughness: 0.5, metalness: 0.4 }),
+    });
+  }
+  const m = railMats.get(beam.id);
+  if (beam.parapet === 'beton') {
+    bag.box(m.kerb, x, y + 0.5, z, 0.4, 1.0, l + 0.02, ry);
+    bag.box(m.kerb, x, y + 1.03, z, 0.5, 0.08, l + 0.02, ry);
+    return;
+  }
+  bag.box(m.kerb, x, y + 0.12, z, 0.35, 0.24, l + 0.02, ry);
+  small.box(m.rail, x, y + 1.05, z, 0.1, 0.06, l, ry);
+  small.box(m.rail, x, y + 0.32, z, 0.06, 0.05, l, ry);
+  const posts = Math.max(1, Math.round(l / 2.0)), bars = Math.max(1, Math.round(l / 0.13));
+  for (let q = 0; q < posts; q++) {
+    const f = q / posts - 0.5;
+    small.box(m.rail, x + dx * f, y + 0.66, z + dz * f, 0.08, 0.8, 0.08, ry);
+  }
+  for (let q = 0; q < bars; q++) {
+    const f = (q + 0.5) / bars - 0.5;
+    small.box(m.rail, x + dx * f, y + 0.68, z + dz * f, 0.025, 0.7, 0.025, ry);
+  }
 }
 
 // The bridges within reach of the game (their decks over the zone's rivers).
@@ -610,7 +653,8 @@ export function buildRiverScene(world) {
   // on the land, the bank's beyond), balustrades along their length, the
   // piers in the water, lamps.
   const bridges = [];
-  const deckTops = new Map();
+  const deckTops = [];
+  const deckY = new Map();
   // (one stone per photographed bridge, the colour of its lit faces)
   const stones = new Map();
   const parapetStone = (face) => {
@@ -633,9 +677,12 @@ export function buildRiverScene(world) {
       if (isWater(x, z)) return 0.25;
       return world.isPlayLand(x, z) || !terrainAt(x, z) ? 0.25 : Math.max(0.25, terrainAt(x, z) + 0.15);
     };
-    const face = FACED.get(b.name), faced = !!face;
-    if (faced) deckTops.set(b.name, top(A.cx, A.cz));
-    slab(bag, foot ? M.deckWood : M.asphalt, faced ? null : M.bridgeStone, b.ring, top, faced ? 0.4 : foot ? 0.8 : 1.3);
+    const face = FACED.get(b.name), beam = BEAMS.get(b.name), faced = !!face || !!beam;
+    const realLamps = play && osmStreet.lamps.filter((o) => inRing(o.x, o.z, b.ring)).length >= (A.l1 - A.l0) / 32;
+    if (faced) deckY.set(b.name, top(A.cx, A.cz));
+    // (a road bridge one walks on: its top is the ground's, carriageway,
+    // kerbs and footways where the Métropole's survey has them, world.js)
+    slab(bag, foot ? M.deckWood : M.asphalt, faced ? null : M.bridgeStone, b.ring, top, faced ? 0.4 : foot ? 0.8 : 1.3, play && !foot ? deckTops : null);
     // Balustrades on the long sides.
     for (let i = 0; i < b.ring.length; i++) {
       const [ax, az] = b.ring[i], [bx, bz] = b.ring[(i + 1) % b.ring.length];
@@ -645,7 +692,9 @@ export function buildRiverScene(world) {
       for (let k = 0; k < n; k++) {
         const t = (k + 0.5) / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const y = top(x, z), ry = Math.atan2(bx - ax, bz - az);
-        if (face && !foot && face.parapet === 'fonte') {
+        if (beam) {
+          railing(bag, small, beam, x, y, z, l / n, ry, (bx - ax) / n, (bz - az) / n);
+        } else if (face && !foot && face.parapet === 'fonte') {
           // A cast-iron railing on a stone kerb (the real one's, see
           // bridges.json): posts every 2.5 m, a cornice rail, balusters.
           const kerb = parapetStone(face);
@@ -681,8 +730,9 @@ export function buildRiverScene(world) {
           bag.box(M.bridgeTrim, x, y + 0.5, z, 0.45, 1.0, l / n + 0.02, ry);
         }
       }
-      // Lamps every 30 m.
-      if (!foot) {
+      // Lamps every 30 m (none where the real ones stand, OpenStreetMap's,
+      // drawn with the streets' lamps: world.js).
+      if (!foot && !realLamps) {
         for (let s = 12; s < l - 6; s += 30) {
           const t = s / l, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = top(x, z);
           small.cyl(M.iron, x, y + 3.4, z, 0.07, 0.11, 5.6, 8);
@@ -703,7 +753,7 @@ export function buildRiverScene(world) {
         bw = Math.max(...us) - Math.min(...us);
       }
     }
-    bridges.push({ name: b.name, river: river && river.id, u: bu, width: bw, ring: b.ring, deck: b.deck, soffit: foot ? -0.55 : -1.05 });
+    bridges.push({ name: b.name, river: river && river.id, u: bu, width: bw, ring: b.ring, deck: b.deck, soffit: beam ? top(A.cx, A.cz) - beamSoffit(beam) : foot ? -0.55 : -1.05 });
   }
   // The piers: from the river bed to the deck's underside.
   const piers = [];
@@ -716,14 +766,24 @@ export function buildRiverScene(world) {
     geo.rotateX(-Math.PI / 2);
     // (under a bridge with photographed faces the pier above the water is
     // the photograph's: a plinth at the waterline only)
-    const underFaced = R.bridges.some((b) => FACED.has(b.name) && inRing(A.cx, A.cz, b.ring));
+    const underFaced = R.bridges.some((b) => (FACED.has(b.name) || BEAMS.has(b.name)) && inRing(A.cx, A.cz, b.ring));
     geo.scale(1, (underFaced ? WATER_Y + 0.5 : -1.0) - (WATER_Y - 2), 1);
     geo.translate(0, WATER_Y - 2, 0);
     // (uv in metres for the stone)
     const pos = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getZ(i)) / 4.8, (pos.getY(i) - (WATER_Y - 1.5)) / 6.6);
     bag.add(M.bridgeStone, geo);
-    // As an oriented box for the hulls: long along the current.
+    piers.push(hullBox(ring, A, r));
+  }
+  // (and those of the rebuilt bridges, drawn by bridgeBeams.js)
+  for (const ring of beamPierRings()) {
+    const A = ringAxes(ring);
+    if (!near(A.cx, A.cz)) continue;
+    const r = riverAt(A.cx, A.cz);
+    if (r) piers.push(hullBox(ring, A, r));
+  }
+  // A pier as an oriented box for the hulls: long along the current.
+  function hullBox(ring, A, r) {
     const f = r.frame.at(r.frame.project(A.cx, A.cz).u);
     let l0 = Infinity, l1 = -Infinity, w0 = Infinity, w1 = -Infinity;
     for (const [x, z] of ring) {
@@ -731,7 +791,7 @@ export function buildRiverScene(world) {
       l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
     }
     const cx = A.cx + f.tx * (l0 + l1) / 2 + f.nx * (w0 + w1) / 2, cz = A.cz + f.tz * (l0 + l1) / 2 + f.nz * (w0 + w1) / 2;
-    piers.push({ x: cx, z: cz, halfL: (l1 - l0) / 2, halfW: (w1 - w0) / 2, heading: Math.atan2(f.tx, f.tz), river: r.id, u: r.frame.project(cx, cz).u, ring });
+    return { x: cx, z: cz, halfL: (l1 - l0) / 2, halfW: (w1 - w0) / 2, heading: Math.atan2(f.tx, f.tz), river: r.id, u: r.frame.project(cx, cz).u, ring };
   }
 
   // Docks: the boat hire by Bellecour on the Saône, a public landing by the
@@ -790,8 +850,10 @@ export function buildRiverScene(world) {
   small.build(scene, { cast: false });
   // The photographed faces of the bridges, laid under their decks (loaded
   // after, without holding the start).
-  const faces = buildBridgeFaces(world, (name) => deckTops.get(name) ?? 0, M.bridgeStone);
-  return { bridges, piers, obstacles, docks, ladders, materials: M, wallTex: M.wallTex, faces };
+  const faces = buildBridgeFaces(world, (name) => deckY.get(name) ?? 0, M.bridgeStone);
+  // (and those rebuilt from their real structure, bridgeBeams.js)
+  buildBeamBridges(world, (name) => deckY.get(name) ?? 0, WATER_Y);
+  return { bridges, piers, obstacles, docks, ladders, materials: M, wallTex: M.wallTex, faces, deckTops };
 }
 
 // ---- The water ---------------------------------------------------------------

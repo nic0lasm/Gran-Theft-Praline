@@ -30,6 +30,7 @@ import { applyWindowRooms, ROOM_FX } from './windowRooms.js';
 import { makeRng, hashString, dist } from '../util.js';
 import { buildBellecour, lampGeometries, metroEntrance, metroLift } from './bellecour.js';
 import { wellPlan, wellHole, reserveWell, buildMetroWells } from './metroWells.js';
+import { deckPaving, buildDeckTops } from './bridgeDecks.js';
 import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y, isWater } from './riverScene.js';
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
@@ -1429,7 +1430,9 @@ export class World {
     this.groundWorker = null;
     this.groundMaterial.userData.detail?.tType.value.dispose();
     this.groundMaterial.userData.detail?.tDist.value.dispose();
-    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask);
+    applyGroundDetail(this.groundMaterial, this.grid, T, this.trees, this.pavingZones, this.groundHolesMask, deckPaving(this, T));
+    // (the decks of the road bridges in the same ground, bridgeDecks.js)
+    if (!this.deckTopMesh) this.deckTopMesh = buildDeckTops(this);
     // (grid.kerbEdge, 25 MB, painted now: freed once the real road paint
     // has been fitted to it, in the constructor)
     this.groundMaterial.needsUpdate = true;
