@@ -29,7 +29,7 @@
 // that folder (README "Curtains").
 //
 //   node dump-upper.cjs --out upper-walls.json
-//   node holes.mjs --walls upper-walls.json --models <photos/<version>> [--only plateau-] [--write 1]
+//   node holes.mjs --walls upper-walls.json --models <photos/<version>> [--only plateau-,vieux-012] [--write 1]
 //       [--curtains <folder> --stretch 40 --sky 1.0 --minh 1.5]
 //
 // Frames: the models are in tools/city's (x - 166.55, z - 36.35 in the
@@ -52,7 +52,8 @@ const world = path.join(here, '..', '..', 'web', 'src', 'world');
 const PLAN = path.join(world, 'sliceBaked.json');
 const plan = JSON.parse(fs.readFileSync(PLAN, 'utf8'));
 const MODELS = path.resolve(args.models);
-const only = args.only || '';
+const only = (args.only || '').split(','); // (prefixes, or whole names, separated by commas)
+const mine = (id) => only.some((o) => id.startsWith(o));
 const OFF = [166.55, 36.35];
 const OUT = 1.5, IN = 6, DU = 0.25, DY = 0.5;
 const MIN_H = Number(args.minh || 3); // (lower walls are the sides of the roofs: the photomesh rounds them off)
@@ -268,14 +269,14 @@ function windows(m, wall) {
   return { k, area: Math.abs(a) / 2 };
 }
 
-const holes = (plan.holes || []).filter((h) => !plan.blocks.some((b) => b.id.startsWith(only) && b.buildings.includes(h[0])));
+const holes = (plan.holes || []).filter((h) => !plan.blocks.some((b) => mine(b.id) && b.buildings.includes(h[0])));
 // The blind walls on which the pictures show windows: fronts after all
 // (plan `windowed`; the tower over its podium on place de la Croix-Rousse).
-const windowed = (plan.windowed || []).filter((h) => !plan.blocks.some((b) => b.id.startsWith(only) && b.buildings.includes(h[0])));
+const windowed = (plan.windowed || []).filter((h) => !plan.blocks.some((b) => mine(b.id) && b.buildings.includes(h[0])));
 const WIN_K = 4, WIN_D = 2.5; // (at least, and per 100 m²)
 let found = 0, area = 0, curtains = 0;
 for (const b of plan.blocks) {
-  if (!b.id.startsWith(only)) continue;
+  if (!mine(b.id)) continue;
   const ws = b.buildings.flatMap((n) => byName.get(n) || []);
   if (!ws.length) continue;
   const steep = reliefAt((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2) > 0.5;

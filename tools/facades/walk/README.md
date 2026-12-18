@@ -271,3 +271,37 @@ SRC=ecartip FLOOR=0.655 python3 ../rig.py      # rig-ecartip.png, for the trike'
 RDC_WALLS=out RDC=1 SPREAD_MOST=40 SHARP=1 TEX_TARGET=0.016 TEX_NT=6 AGREE=0.25 PICK_SPLIT=0.5 WALK_MIX=1 \
   PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py ilot-018
 ```
+
+## The Presqu'île's car streets again (lyon-36)
+
+The `ilot-*` (Presqu'île) and `nord-*` (Terreaux, foot of the slopes) blocks were the first painted from the
+car pictures (presquile-3 and -4), one by one on their GPS, before the recipe of "Car pictures" above; their
+street walls left to the game up close were still some 12 km in the Presqu'île and 4.5 km in the north, against
+8.7 and 1.4 km sharp. Painted again with the structure from motion recipe:
+
+- 120 blocks with at least 60 m of street wall not sharp (`targets.json`); `fetch_panoramas.py` over the
+  Presqu'île (65,936 Grand Lyon pictures, 60,788 once the collections uploaded again in June 2021 are dropped),
+  `cars.py`: 2,663 pictures within 22 m of their walls, one every 5 m (November 2022 for the most part,
+  April 2023, December 2022, a few of 2020).
+- One database, five overlapping districts along the game's z from the Terreaux down past Bellecour, two
+  mappers at once on copies of the database. The main models and a few second ones that
+  fit: 2,288 pictures placed, walls at 0.08 to 0.19 m from the photomesh (`icp.py` wall median).
+- Painted as above (`SHARP=1 TEX_TARGET=0.016 TEX_NT=6 WALK_MIX=1 PICK_SPLIT=0.5 OCC_CLEAR=2 AGREE=0.3`), two
+  painters, the biggest blocks again alone (up to 8 GB). 101 blocks painted; the others are seen by no placed
+  picture (the pedestrian streets, lyon-33). nord-043 ran out of memory alone too: left as it was.
+- 260 fronts and painted walls turned down on the contact sheets: trees and lamp posts painted on the wall,
+  scaffolding and its advertising sheets, flags, road signs, balconies of the modern buildings smeared,
+  storeys doubled where two pictures disagree, the grey wedges no picture filled. A block replaces its last
+  model when it keeps at least 0.85 of its sharp length (walls of the plan the new `out/<id>-walls.json` makes sharp): 75 blocks (57 `ilot`,
+  18 `nord`), their sharp walls from 3.4 to 5.9 km; 26 kept theirs or came out with no sharp front (033, 042, 047, 066, 107, 111 among them:
+  the old model was sharper or the new one lost too many fronts).
+- `mark.py` with `MARK_KEEP=1` on a work folder holding only the kept blocks' `out/` files; then
+  `../../landmarks/loinroofs.mjs` on the new sharp models and `../../landmarks/holes.mjs --curtains`
+  (`--only` now takes a list) for those blocks. The ground floors (`-rdc`) are unchanged. The plan has 4,014
+  sharp walls (3,800).
+
+```sh
+node ../../landmarks/loinroofs.mjs --in <folder of the new -pres models> --out /tmp/loin
+node ../../landmarks/holes.mjs --walls upper-walls.json --models ../../../assets/geo/processed/photos/lyon-36 \
+    --only ilot-001,ilot-014,nord-001 --curtains /tmp/curt --stretch 40 --sky 1.0 --minh 1.5 --write 1
+```
