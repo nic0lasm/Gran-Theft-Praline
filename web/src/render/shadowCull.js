@@ -115,7 +115,7 @@ function watchMoved() {
   for (const [t, v] of watched) if (t.version !== v) return true;
   return false;
 }
-const C = { sun: null, cx: NaN, cy: 0, cz: NaN, dx: 0, dy: -1, dz: 0, dist: 200, need: true, dirty: false, at: -1e9, rt: null, mode: 0, seen: 0, stillN: 0 };
+const C = { turn: 0, outF: -1, sun: null, cx: NaN, cy: 0, cz: NaN, dx: 0, dy: -1, dz: 0, dist: 200, need: true, dirty: false, at: -1e9, rt: null, mode: 0, seen: 0, stillN: 0 };
 const snaps = new Map(); // cached caster -> its matrix (and instances) when drawn
 const hot = new WeakSet(); // moved once: drawn each frame
 // New casters since the last redraw: how long each has stayed put (a car
@@ -209,6 +209,52 @@ function cacheTarget(renderer, map) {
   return C.rt;
 }
 
+// ---- Out of the map's square, as last time ----------------------------------
+// Between two redraws of the cache the map stays put (its centre snapped,
+// the sun's direction kept), so a caster found out of its frustum stays out
+// for as long as it stays where it is: some nine hundred tests a frame on
+// foot (cells, shop fronts, props of the quarter outside the square), each
+// moving the bounding sphere into the world and, as it fails, raising it
+// by the relief under it (relief.js) to find it out again. Here, in the
+// frames drawn over the copy, such a caster keeps its answer with the
+// numbers it was worked out from (its world matrix, its sphere, the
+// frustum's planes): while they are all the same, the answer is the same
+// (proof: outMemo.check runs three's test as well and compares).
+export const outMemo = { on: true, kept: 0, check: null };
+let outTurn = 0, outFr = null;
+const outPl = new Float64Array(24);
+// (the frustum this frame's map is drawn with: a new turn when it changed)
+function outFrustum(fr) {
+  const pl = fr.planes;
+  let same = fr === outFr;
+  for (let k = 0; k < 6 && same; k++) { const p = pl[k], n = p.normal, o = k * 4; if (outPl[o] !== n.x || outPl[o + 1] !== n.y || outPl[o + 2] !== n.z || outPl[o + 3] !== p.constant) same = false; }
+  if (same) return;
+  outTurn++; outFr = fr;
+  for (let k = 0; k < 6; k++) { const p = pl[k], n = p.normal, o = k * 4; outPl[o] = n.x; outPl[o + 1] = n.y; outPl[o + 2] = n.z; outPl[o + 3] = p.constant; }
+}
+function boundsOf(o) { return o.boundingSphere !== undefined ? o.boundingSphere : o.geometry.boundingSphere; }
+function outKept(o) {
+  const r = o._smo;
+  if (r === undefined || r[20] !== outTurn) return false;
+  const bs = boundsOf(o);
+  if (bs === null || bs !== o._smoB) return false;
+  const c = bs.center;
+  if (r[16] !== c.x || r[17] !== c.y || r[18] !== c.z || r[19] !== bs.radius) return false;
+  const e = o.matrixWorld.elements;
+  for (let k = 0; k < 16; k++) if (r[k] !== e[k]) return false;
+  return true;
+}
+function outKeep(o) {
+  const bs = boundsOf(o);
+  if (!bs) return;
+  let r = o._smo;
+  if (r === undefined) r = o._smo = new Float64Array(21);
+  const e = o.matrixWorld.elements, c = bs.center;
+  for (let k = 0; k < 16; k++) r[k] = e[k];
+  r[16] = c.x; r[17] = c.y; r[18] = c.z; r[19] = bs.radius; r[20] = outTurn;
+  o._smoB = bs;
+}
+
 let installed = false;
 export function installShadowCull(renderer) {
   if (installed) return;
@@ -216,7 +262,15 @@ export function installShadowCull(renderer) {
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
   F.intersectsObject = function (object) {
     if (C.mode && !cacheTest(object)) return false;
-    if (!orig.call(this, object)) return false;
+    if (C.mode === 2 && outMemo.on) {
+      if (outFr !== this || C.outF !== C.turn) { outFrustum(this); C.outF = C.turn; }
+      if (outKept(object)) {
+        outMemo.kept++;
+        if (outMemo.check) outMemo.check(orig.call(this, object), object);
+        return false;
+      }
+      if (!orig.call(this, object)) { outKeep(object); return false; }
+    } else if (!orig.call(this, object)) return false;
     if (C.mode === 1) { snaps.set(object, snapOf(object, new Float64Array(13))); return true; }
     // (in the map's square and not cached: new since the last redraw?
     // counted once it has stayed put a while)
@@ -264,6 +318,7 @@ export function installShadowCull(renderer) {
         renderer.copyTextureToTexture(C.rt.depthTexture, sun.shadow.map.depthTexture);
       }
       // The rest on top of the copy, the map not cleared.
+      C.turn++;
       C.mode = 2; C.seen = 0; C.stillN = 0; active = live;
       this.needsUpdate = true;
       const clear = renderer.clear;

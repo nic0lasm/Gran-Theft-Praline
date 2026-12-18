@@ -29,7 +29,7 @@ import { uploadNow } from './release.js';
 import { batchCells, batchSort } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum } from './occlusion.js';
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
-import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
+import { installShadowCull, shadowCullFrame, shadowCull, shadowCache, outMemo } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
 import { installEmptyBranches, emptyBranchesFrame, emptyBranchesEnd, emptyBranches, touchHooks } from './emptyBranches.js';
 import { sceneMatrices, matrixStill, stillTouched } from './matrices.js';
@@ -338,6 +338,7 @@ export class Graphics {
     this.lightSkip = lightSkip; // (the same: set(false), then every material compiled again)
     this.shadowCull = shadowCull;
     this.shadowCache = shadowCache;
+    this.outMemo = outMemo; // (casters out of the sun's map kept out while nothing changed, shadowCull.js: off for comparisons)
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
     this.batchSort = batchSort; // (the instances' order from the last frame's, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
