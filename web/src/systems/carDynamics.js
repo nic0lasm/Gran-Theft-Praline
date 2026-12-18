@@ -659,7 +659,8 @@ export class CarDynamics {
     // (going along its length: a slide sideways onto a stone is trip()'s)
     _v.set(1, 0, 0).applyQuaternion(r.q);
     const sx = _v.x, sz = _v.z;
-    if (sp > 5 && Math.abs(r.vel.x * sx + r.vel.z * sz) < 0.5 * sp) {
+    // (under 40 km/h the spring takes a kerb: no launch to hold)
+    if (sp > 11 && Math.abs(r.vel.x * sx + r.vel.z * sz) < 0.5 * sp) {
       _l.set(0, 0, 1).applyQuaternion(r.q);
       const fx = _l.x, fz = _l.z;
       const ux = r.vel.x / sp, uz = r.vel.z / sp, ahead = (v.wheelR || 0.33) + 0.1, mv = sp * STEP * n;
