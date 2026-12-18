@@ -110,6 +110,12 @@ export class WeaponSystem {
     const g = this.game.grid;
     const step = 0.3;
     const db = this.game.debris, loose = !this.game.interior && db && db.hash.size ? db.rayCells : null;
+    // The trees' cells: the round meets the trunk itself (systems/treeFall.js
+    // rayHit), save behind the one the player covers at (its cell still
+    // shelters him, as the cover system takes it).
+    const tf = this.game.treeFall, trees = !this.game.interior && tf && tf.on && tf.cells && tf.cells.size ? tf.cells : null;
+    const cv = trees && this.game.cover && this.game.cover.active && this.game.cover.active.obst ? this.game.cover.active : null;
+    const cvI = cv ? g.iz(cv.z - cv.nz * 0.5) * g.w + g.ix(cv.x - cv.nx * 0.5) : -1;
     for (let s = 0; s <= maxD; s += step) {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
       // Over the rivers the floor is the water, well below the street.
@@ -128,6 +134,14 @@ export class WeaponSystem {
         // (a cell made solid only by a bin, a post, a shelter: the item's
         // own shape takes the bullet, systems/debris.js standingRay)
         if (loose && loose.has(g.iz(z) * g.w + g.ix(x))) continue;
+        if (trees) {
+          const ci = g.iz(z) * g.w + g.ix(x);
+          if (trees.has(ci)) {
+            if (ci !== cvI) continue;
+            const th = tf.boxHit(ci, s, x, y, z, o);
+            if (th) return th;
+          }
+        }
         return { dist: s, point: new THREE.Vector3(x, y, z), kind: 'wall' };
       }
     }
@@ -185,7 +199,15 @@ export class WeaponSystem {
     const g = this.game;
     let best = this.rayWorld(o, d, maxD);
     let bestD = best ? best.dist : maxD;
-    let hit = best ? { ...best, target: null } : null;
+    let hit = best ? { target: null, ...best } : null;
+    // The trees: trunks, limbs; the crowns crossed (leaves cut by applyHit).
+    const P = this.passes || (this.passes = []);
+    P.length = 0;
+    if (g.treeFall && !g.interior) {
+      const th = g.treeFall.rayHit(o, d, bestD, P);
+      if (th) { bestD = th.dist; hit = th; }
+      if (P.length) { (this.passO || (this.passO = new THREE.Vector3())).copy(o); (this.passDir || (this.passDir = new THREE.Vector3())).copy(d); }
+    }
     for (const p of g.peds.list) {
       if (p === ignore || p.inVehicle) continue;
       if (p.hostage && ignore === g.player) continue; // (held right in front of the muzzle)
@@ -261,11 +283,17 @@ export class WeaponSystem {
     // The domes of the surveillance cameras (systems/cctv.js).
     const ch = g.cctv && g.cctv.rayHit(o, d, bestD);
     if (ch) { bestD = ch.dist; hit = ch; }
+    this.passEnd = bestD;
     return hit;
   }
 
   applyHit(hit, dmg, from, dir = null, pen = 0.5) {
     const g = this.game;
+    // Leaves cut in the crowns the round went through (the last trace's).
+    if (this.passes && this.passes.length) {
+      if (g.treeFall && !g.interior) g.treeFall.cut(this.passes, this.passO, this.passDir, this.passEnd);
+      this.passes.length = 0;
+    }
     if (!hit) return;
     if (hit.kind === 'ped') {
       g.effects.blood(hit.point);
@@ -347,6 +375,8 @@ export class WeaponSystem {
         }
         g.events.emit('vehicleShot', v);
       }
+    } else if (hit.kind === 'tree') {
+      g.treeFall.shot(hit, dir, from);
     } else if (hit.kind === 'water') {
       // A bullet in the river: a little spout.
       for (let i = 0; i < 4; i++) {

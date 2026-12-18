@@ -21,6 +21,13 @@
 // pushed, onto the road or onto the car, which loses the energy the tree
 // took and carries on. Fallen and leaning trees stand again once the player
 // is far off.
+//
+// Bullets meet the trunk where it stands, at its own girth (not the grid's
+// metre-wide cell, which stopped them in the air beside a slim trunk with
+// the dust and the knock of stone, and let everything through above 3 m):
+// bark flies, pale wood shows in a scar that stays. Through a crown a round
+// mostly passes, cutting leaves (twigs in winter) that flutter down where
+// it went; now and then it meets a limb, which stops it and drops a sprig.
 
 import * as THREE from 'three';
 import { rand, clamp, dist } from '../util.js';
@@ -36,9 +43,23 @@ const STATIC_H = 1.6; // half height of a trunk's post in the engine
 const MAX_BODIES = 6; // fallen trees in the engine at once
 const MAX_LEAVES = 360;
 const RESTORE_AT = 140; // m from the player, out of sight: the tree stands again
+const MAX_SCARS = 160;
+// Chance per metre of crown crossed that a round meets a limb thick enough
+// to stop it (a plane tree's crown, ~8 m across: about one in five).
+const SIG_LIMB = 0.028;
+const _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _fz = new THREE.Vector3(0, 0, 1);
+// (a steady pseudo-random number from a few values: the aim traced each
+// frame through a crown does not flicker between limb and leaves)
+const hash01 = (a, b, c, d) => {
+  let h = Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x632be5ab, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15) ^ (c | 0), 0x27d4eb2f) ^ Math.imul((d | 0) + 0x165667b1, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _ax = new THREE.Vector3();
 const _e = new THREE.Euler(), _p = new THREE.Vector3(), _s1 = new THREE.Vector3(1, 1, 1), _c = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const _lm = new THREE.Matrix4(), _lm2 = new THREE.Matrix4(), _la = new THREE.Vector3(), _qr = new THREE.Quaternion();
 
 const kgOf = (v) => (v.dyn && !v.dyn.prop ? v.dyn.mass : v.def && v.def.tram ? 30000 : massOf(v) * REF);
 
@@ -58,6 +79,15 @@ export function treeMeasures(t) {
   return { H, r, crownR, mass, vSnap, d };
 }
 
+// The drawn trunk's radius at height y (world.addTrees scales the model by
+// k across and sy up; trees.js trunkGeometry: 0.165 m at the foot, 0.11 at
+// 4.6 m, flared below 0.6 m).
+function trunkR(k, sy, y) {
+  const yy = Math.max(0, y / sy);
+  const flare = yy < 0.6 ? 1 + (0.6 - yy) * 0.7 : 1;
+  return k * (0.165 - (0.055 * Math.min(yy, 4.6)) / 4.6) * flare;
+}
+
 export class TreeFall {
   constructor(game) {
     this.game = game;
@@ -69,7 +99,8 @@ export class TreeFall {
     this.leaves = null;
     this.checkT = 0;
     this.on = true;
-    this.stats = { sway: 0, fall: 0, lean: 0 };
+    this.stats = { sway: 0, fall: 0, lean: 0, shots: 0, limbs: 0, cuts: 0 };
+    this.scars = null;
   }
 
   // ---- the index and the engine's posts ----
@@ -280,6 +311,7 @@ export class TreeFall {
       s = t.sw = { grp: this.proxy(t), ax: 0, az: 0, a: 0, w: 0, lean: t.lean ? t.lean.a : 0, leanTo: t.lean ? t.lean.a : 0, lx: t.lean ? t.lean.x : nx, lz: t.lean ? t.lean.z : nz, lv: 0, T: 0, f: 0 };
       if (t.lean) { const i = this.leaning.indexOf(t); if (i >= 0) this.leaning.splice(i, 1); t.lean = null; }
       this.moving.push(t);
+      this.refreshScars(t);
     }
     // (natural frequency: ~0.5 Hz for a 12 m tree, quicker when smaller)
     const f = 0.55 * Math.sqrt(12 / Math.max(3, t.m.H));
@@ -327,6 +359,7 @@ export class TreeFall {
       this.hide(t, false);
       this.game.scene.remove(s.grp);
       t.sw = null;
+      this.refreshScars(t);
       return false;
     }
     return true;
@@ -364,6 +397,7 @@ export class TreeFall {
     if (t.sw) { this.game.scene.remove(t.sw.grp); t.sw = null; const i = this.moving.indexOf(t); if (i >= 0) this.moving.splice(i, 1); }
     if (t.lean) { for (const e of [t.ti, t.fi]) if (e) e.lean = null; const i = this.leaning.indexOf(t); if (i >= 0) this.leaning.splice(i, 1); t.lean = null; }
     t.down = true;
+    this.refreshScars(t);
     this.stats.fall++;
     const gr = g.grid;
     if (t.cell0 !== undefined && gr.type(t.x, t.z) === T.OBST) gr.set(gr.ix(t.x), gr.iz(t.z), t.cell0);
@@ -471,9 +505,261 @@ export class TreeFall {
     if (d.rec) this.release(d);
     g.scene.remove(d.grp);
     t.down = false;
+    this.refreshScars(t);
     if (t.cell0 !== undefined) gr.set(gr.ix(t.x), gr.iz(t.z), T.OBST);
     if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(t.x, t.z);
     this.hide(t, false);
+  }
+
+  // ---- bullets ----
+
+  // A tree's pose when it is not standing straight (swaying, leaning, or
+  // lying: its proxy's matrix), null when it is.
+  poseOf(t) {
+    if (t.sw) return t.sw.grp.matrix;
+    if (t.lean) return this.leanMatrix(t);
+    return null;
+  }
+
+  leanMatrix(t) {
+    const L = t.lean;
+    _lm.makeRotationAxis(_la.set(L.z, 0, -L.x), L.a);
+    _lm2.makeTranslation(-t.x, 0, -t.z);
+    _lm.multiply(_lm2);
+    _lm.elements[12] += t.x; _lm.elements[14] += t.z;
+    return _lm;
+  }
+
+  // The ray (o, d: d of unit length) against t, in its rest frame (M its
+  // pose, or null): the trunk (a post narrowing up from its flared foot,
+  // as drawn), then the crown (an ellipsoid of limbs and leaves), crossed
+  // whole by most rounds (`passes`), stopped by a limb by some.
+  rayTree(t, M, o, d, maxD, passes) {
+    let ox, oy, oz, dx, dy, dz;
+    if (M) {
+      _inv.copy(M).invert();
+      _o.copy(o).applyMatrix4(_inv); _d.copy(d).transformDirection(_inv);
+      ox = _o.x - t.x; oy = _o.y; oz = _o.z - t.z; dx = _d.x; dy = _d.y; dz = _d.z;
+    } else { ox = o.x - t.x; oy = o.y; oz = o.z - t.z; dx = d.x; dy = d.y; dz = d.z; }
+    const k = t.k || 1, sy = k * (t.tall || 1);
+    const A = dx * dx + dz * dz;
+    // (nothing of the tree further from its axis than the crown's reach)
+    const ra = 5.4 * k;
+    if (A > 1e-9) {
+      const tc = clamp(-(ox * dx + oz * dz) / A, 0, maxD);
+      const cx = ox + dx * tc, cz = oz + dz * tc;
+      if (cx * cx + cz * cz > ra * ra) return null;
+    } else if (ox * ox + oz * oz > ra * ra) return null;
+    let best = null;
+    // The trunk: its radius at the height met, found again twice.
+    const top = 4.6 * sy;
+    if (A > 1e-9) {
+      let R = trunkR(k, sy, 0), tt = -1;
+      for (let it = 0; it < 3; it++) {
+        const B = ox * dx + oz * dz, C = ox * ox + oz * oz - R * R, D = B * B - A * C;
+        if (D < 0) { tt = -1; break; }
+        tt = (-B - Math.sqrt(D)) / A;
+        const y = oy + dy * tt;
+        if (tt < 0 || y < 0 || y > top) { tt = -1; break; }
+        R = trunkR(k, sy, y);
+      }
+      if (tt >= 0 && tt < maxD) {
+        const lx = ox + dx * tt, lz = oz + dz * tt, l = Math.hypot(lx, lz) || 1;
+        best = { tt, part: 'trunk', lx, ly: oy + dy * tt, lz, nx: lx / l, nz: lz / l };
+      }
+    }
+    // The crown.
+    const cy = 8.9 * sy, rb = 4.0 * sy, f = ra / rb;
+    const Y = (oy - cy) * f, DY = dy * f;
+    const A2 = A + DY * DY, B2 = ox * dx + Y * DY + oz * dz, C2 = ox * ox + Y * Y + oz * oz - ra * ra, D2 = B2 * B2 - A2 * C2;
+    if (D2 > 0 && A2 > 1e-12) {
+      const sq = Math.sqrt(D2), t0 = Math.max(0, (-B2 - sq) / A2), t1 = Math.min(best ? best.tt : maxD, (-B2 + sq) / A2);
+      if (t1 > t0) {
+        const L = t1 - t0;
+        const ex = Math.round((ox + dx * t0) * 4), ey = Math.round((oy + dy * t0) * 4), ez = Math.round((oz + dz * t0) * 4);
+        const tid = Math.round(t.x * 10) * 31 + Math.round(t.z * 10);
+        const u = hash01(tid, ex * 73856093, ey * 19349663, ez);
+        if (u < 1 - Math.exp(-SIG_LIMB * L)) {
+          const tt = t0 + L * (0.15 + 0.7 * hash01(tid + 1, ez, ex, ey));
+          best = { tt, part: 'limb', lx: ox + dx * tt, ly: oy + dy * tt, lz: oz + dz * tt, nx: 0, nz: 0 };
+        } else if (passes) passes.push({ t, a: t0, b: t1 });
+      }
+    }
+    if (!best) return null;
+    const P = new THREE.Vector3().copy(o).addScaledVector(d, best.tt);
+    let N;
+    if (best.part === 'trunk') { N = new THREE.Vector3(best.nx, 0, best.nz); if (M) N.transformDirection(M); }
+    else N = new THREE.Vector3().copy(d).negate();
+    return { dist: best.tt, point: P, kind: 'tree', target: t, part: best.part, normal: N, local: M && !t.lean ? null : { x: best.lx, y: best.ly, z: best.lz, nx: best.nx, nz: best.nz } };
+  }
+
+  // The first tree a round meets along (o, d) before maxD, or null; the
+  // crowns it crosses before go into `passes` ({ t, a, b }: along the ray).
+  rayHit(o, d, maxD, passes) {
+    if (!this.on || this.game.interior) return null;
+    this.ensure();
+    if (!this.hash.size && !this.fallen.length) return null;
+    let hit = null, bd = maxD;
+    const seen = this.raySeen || (this.raySeen = new Set());
+    seen.clear();
+    const n = Math.ceil(maxD / CELL);
+    for (let i = 0; i <= n; i++) {
+      const s = Math.min(maxD, i * CELL);
+      if (s > bd + CELL) break;
+      // (a crown is never 30 m up: a round climbing past it meets no more)
+      const y = o.y + d.y * s;
+      if (y > 30 && d.y > 0) break;
+      const cx0 = Math.floor((o.x + d.x * s) / CELL), cz0 = Math.floor((o.z + d.z * s) / CELL);
+      for (let cz = cz0 - 1; cz <= cz0 + 1; cz++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+        const l = this.hash.get(cx + ',' + cz);
+        if (!l) continue;
+        for (const t of l) {
+          if (t.down || t.shrub || seen.has(t)) continue;
+          seen.add(t);
+          const h = this.rayTree(t, this.poseOf(t), o, d, bd, passes);
+          if (h) { hit = h; bd = h.dist; }
+        }
+      }
+    }
+    // Fallen trees where they lie.
+    for (const f of this.fallen) {
+      const h = this.rayTree(f.t, f.grp.matrix, o, d, bd, passes);
+      if (h) { hit = h; bd = h.dist; }
+    }
+    return hit;
+  }
+
+  // The tree of grid cell idx (the one the player covers behind: its
+  // metre-wide cell still takes the rounds), struck at (x, y, z) from o.
+  boxHit(idx, s, x, y, z, o) {
+    const gr = this.game.grid;
+    let t = null;
+    this.near(x, z, 1.5, (u) => { if (!u.down && !u.shrub && gr.iz(u.z) * gr.w + gr.ix(u.x) === idx) t = u; });
+    if (!t) return null;
+    const k = t.k || 1, sy = k * (t.tall || 1), yy = clamp(y, 0, 4.6 * sy);
+    const ex = o.x - t.x, ez = o.z - t.z, l = Math.hypot(ex, ez) || 1, nx = ex / l, nz = ez / l, r = trunkR(k, sy, yy);
+    return {
+      dist: s, point: new THREE.Vector3(t.x + nx * r, yy, t.z + nz * r), kind: 'tree', target: t, part: 'trunk',
+      normal: new THREE.Vector3(nx, 0, nz), local: t.lean || t.sw ? null : { x: nx * r, y: yy, z: nz * r, nx, nz },
+    };
+  }
+
+  // A round into a tree (weapons.applyHit): bark and pale wood fly from a
+  // trunk, which keeps the scar; a limb struck drops a sprig and leaves.
+  shot(hit, dir, from) {
+    const g = this.game, t = hit.target, P = hit.point;
+    this.stats.shots++;
+    const dp = dist(P.x, P.z, g.player.x, g.player.z);
+    if (dp > 90) return;
+    const q = clamp(1 - dp / 60, 0, 1);
+    if (hit.part === 'trunk') {
+      if (hit.local) this.scar(t, hit.local);
+      const N = hit.normal;
+      _p.copy(P).addScaledVector(N, 0.03);
+      g.effects.sparks(_p, 0x4b3f33, 4, 0.5, 1.3);
+      g.effects.sparks(_p, 0xd8c39b, 3, 0.4, 0.9);
+      _p.addScaledVector(N, 0.1);
+      g.effects.smoke(_p, 0.42, 0.09);
+      // (a dull knock of wood, not the crack of stone)
+      if (q > 0) {
+        g.audio.noiseBurst(0.07, 620, 0.3 * q, 1.1, 'bandpass');
+        g.audio.tone(165 + rand() * 50, 0.07, 0.05 * q, 'triangle', 0, -50);
+      }
+    } else {
+      this.stats.limbs++;
+      this.spray(t, P.x, P.y, P.z, dir, 4 + Math.floor(rand() * 5), true);
+      g.effects.sparks(P, 0x5a4a3a, 3, 0.4, 0.9);
+      if (q > 0) {
+        g.audio.noiseBurst(0.05, 2300, 0.15 * q, 1.4, 'bandpass');
+        g.audio.noiseBurst(0.5, 5200, 0.05 * q, 0.7, 'highpass');
+      }
+    }
+  }
+
+  // The crowns a round went through (to `end` along o + s d): leaves, or
+  // twigs, cut where it passed.
+  cut(passes, o, d, end) {
+    const g = this.game, pl = g.player;
+    let near = 1e9;
+    for (const p of passes) {
+      if (p.a >= end) continue;
+      const b = Math.min(p.b, end), L = b - p.a, t = p.t;
+      const s = p.a + L * (0.25 + rand() * 0.5);
+      const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
+      const dp = dist(x, z, pl.x, pl.z);
+      if (dp > 70) continue;
+      const W = g.world, bare = W && W.treesBare && !evergreen(t.species);
+      const n = Math.min(bare ? 3 : 6, Math.floor(L * (bare ? 0.12 : 0.7) + rand() * 1.2));
+      if (!n) continue;
+      this.spray(t, x, y, z, d, n, false);
+      this.stats.cuts++;
+      near = Math.min(near, dp);
+    }
+    if (near < 40) g.audio.noiseBurst(0.35, 5600, 0.035 * (1 - near / 40), 0.7, 'highpass');
+  }
+
+  // ---- bullet scars ----
+
+  initScars() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const x = c.getContext('2d');
+    // (its own little sequence: the game's seeded draws stay as they were)
+    let sd = 7;
+    const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    // Torn bark round, pale fresh wood, the dark hole.
+    for (let i = 0; i < 16; i++) {
+      const a = r() * 6.28, d = 2 + r() * 6, w = 3 + r() * 5;
+      x.fillStyle = `rgba(${(178 + r() * 30) | 0},${(160 + r() * 24) | 0},${(128 + r() * 24) | 0},${(0.45 + r() * 0.4).toFixed(2)})`;
+      x.beginPath(); x.ellipse(16 + Math.cos(a) * d, 16 + Math.sin(a) * d, w, w * (0.4 + r() * 0.4), a, 0, 6.28); x.fill();
+    }
+    const gr = x.createRadialGradient(16, 16, 0, 16, 16, 6);
+    gr.addColorStop(0, 'rgba(22,16,10,1)'); gr.addColorStop(0.6, 'rgba(60,44,28,0.9)'); gr.addColorStop(1, 'rgba(120,96,66,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.085, 0.085), mat, MAX_SCARS);
+    im.count = 0; im.visible = false; im.renderOrder = 2;
+    im.castShadow = im.receiveShadow = false;
+    im.userData.noChunk = true; im.userData.noLod = true;
+    this.game.scene.add(im);
+    this.scars = { im, list: [], n: 0, dirty: false };
+  }
+
+  // A scar where a round went into t (local: in its rest frame, from its foot).
+  scar(t, L) {
+    if (!this.scars) this.initScars();
+    const S = this.scars, i = S.n % MAX_SCARS;
+    S.n++;
+    S.list[i] = { t, x: L.x, y: L.y, z: L.z, nx: L.nx, nz: L.nz, roll: rand() * 6.28, s: rand.range(0.75, 1.25) * clamp((t.k || 1) * 1.1, 0.6, 1.2) };
+    S.im.count = Math.min(MAX_SCARS, S.n);
+    S.im.visible = true;
+    this.placeScar(i);
+  }
+
+  placeScar(i) {
+    const S = this.scars, c = S.list[i], t = c.t;
+    _p.set(t.x + c.x + c.nx * 0.006, c.y, t.z + c.z + c.nz * 0.006);
+    // (hidden while the tree moves or lies: it is back when the tree stands)
+    if (t.sw || t.down) _m.makeScale(0, 0, 0).setPosition(_p);
+    else {
+      _n.set(c.nx, 0, c.nz);
+      _q.setFromUnitVectors(_fz, _n);
+      _qr.setFromAxisAngle(_fz, c.roll);
+      _q.multiply(_qr);
+      _m.compose(_p, _q, _v.set(c.s, c.s, 1));
+      if (t.lean) _m.premultiply(this.leanMatrix(t));
+    }
+    S.im.setMatrixAt(i, _m);
+    S.im.instanceMatrix.needsUpdate = true;
+    S.dirty = true;
+  }
+
+  refreshScars(t) {
+    const S = this.scars;
+    if (!S) return;
+    for (let i = 0; i < S.im.count; i++) if (S.list[i] && S.list[i].t === t) this.placeScar(i);
   }
 
   // ---- sounds ----
@@ -514,29 +800,55 @@ export class TreeFall {
     const W = g.world, bare = W && W.treesBare && !evergreen(t.species);
     const n = Math.round(clamp(k * (bare ? 220 : 420) * Math.sqrt(t.m.crownR / 4.4), 0, bare ? 28 : 60));
     if (!n) return;
-    const crown = t.fi && t.fi.im.instanceColor ? (t.fi.im.getColorAt(t.fi.i, _c), _c.clone()) : new THREE.Color(0x5d7a3a);
-    const L = this.leaves, H = t.m.H, R = t.m.crownR;
+    const crown = this.crownColor(t);
+    const H = t.m.H, R = t.m.crownR;
     for (let i = 0; i < n; i++) {
-      const j = L.n % MAX_LEAVES;
-      L.n++;
-      L.im.count = Math.min(MAX_LEAVES, L.n);
       const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * R * 0.8;
-      const twig = bare && rand() < 0.7;
-      const p = {
-        i: j, fly: true, age: 0,
-        x: t.x + Math.cos(a) * rr, y: H * rand.range(0.5, 0.9), z: t.z + Math.sin(a) * rr,
-        vx: nx * rand.range(0.3, 1.4) + rand.range(-0.4, 0.4), vy: rand.range(-0.2, 0.6), vz: nz * rand.range(0.3, 1.4) + rand.range(-0.4, 0.4),
-        ph: rand() * 6.3, fr: rand.range(1.6, 3.2), sp: rand.range(2, 7),
-        sx: twig ? rand.range(0.12, 0.3) : rand.range(0.07, 0.13), sz: twig ? rand.range(0.012, 0.022) : rand.range(0.06, 0.11),
-        term: twig ? rand.range(2.2, 3.5) : rand.range(0.7, 1.3), q: new THREE.Quaternion(),
-      };
-      L.list[j] = p;
-      if (twig) _c.setHex(rand() < 0.5 ? 0x3e3226 : 0x54453a);
-      else if (bare) _c.setHSL(rand.range(0.07, 0.11), rand.range(0.35, 0.55), rand.range(0.25, 0.38));
-      else { _c.copy(crown).multiplyScalar(rand.range(0.45, 0.75)); if (rand() < 0.2) _c.setHSL(rand.range(0.1, 0.14), 0.55, 0.38); }
-      L.im.setColorAt(j, _c);
+      this.leaf(t.x + Math.cos(a) * rr, H * rand.range(0.5, 0.9), t.z + Math.sin(a) * rr,
+        nx * rand.range(0.3, 1.4) + rand.range(-0.4, 0.4), rand.range(-0.2, 0.6), nz * rand.range(0.3, 1.4) + rand.range(-0.4, 0.4),
+        bare && rand() < 0.7 ? 1 : 0, crown, bare);
     }
-    L.im.instanceColor.needsUpdate = true;
+    this.leaves.im.instanceColor.needsUpdate = true;
+  }
+
+  crownColor(t) {
+    return t.fi && t.fi.im.instanceColor ? (t.fi.im.getColorAt(t.fi.i, _c), _c.clone()) : new THREE.Color(0x5d7a3a);
+  }
+
+  // One leaf (kind 0), twig (1) or sprig shot off a limb (2), set falling
+  // from (x, y, z) at (vx, vy, vz).
+  leaf(x, y, z, vx, vy, vz, kind, crown, bare) {
+    const L = this.leaves, j = L.n % MAX_LEAVES;
+    L.n++;
+    L.im.count = Math.min(MAX_LEAVES, L.n);
+    const twig = kind > 0, sprig = kind === 2;
+    const p = {
+      i: j, fly: true, age: 0, x, y, z, vx, vy, vz,
+      ph: rand() * 6.3, fr: rand.range(1.6, 3.2), sp: rand.range(2, 7),
+      sx: sprig ? rand.range(0.35, 0.65) : twig ? rand.range(0.12, 0.3) : rand.range(0.07, 0.13),
+      sz: sprig ? rand.range(0.025, 0.04) : twig ? rand.range(0.012, 0.022) : rand.range(0.06, 0.11),
+      term: sprig ? rand.range(3.5, 5) : twig ? rand.range(2.2, 3.5) : rand.range(0.7, 1.3), q: new THREE.Quaternion(),
+    };
+    L.list[j] = p;
+    if (twig) _c.setHex(rand() < 0.5 ? 0x3e3226 : 0x54453a);
+    else if (bare) _c.setHSL(rand.range(0.07, 0.11), rand.range(0.35, 0.55), rand.range(0.25, 0.38));
+    else { _c.copy(crown).multiplyScalar(rand.range(0.45, 0.75)); if (rand() < 0.2) _c.setHSL(rand.range(0.1, 0.14), 0.55, 0.38); }
+    L.im.setColorAt(j, _c);
+  }
+
+  // n leaves (twigs in a bare crown) cut at (x, y, z) by a round going d;
+  // `sprig`: a limb struck, a sprig falls with them.
+  spray(t, x, y, z, d, n, sprig) {
+    if (!this.leaves) this.initLeaves();
+    const W = this.game.world, bare = W && W.treesBare && !evergreen(t.species);
+    const crown = this.crownColor(t), dx = d ? d.x : 0, dz = d ? d.z : 0;
+    for (let i = 0; i < n; i++) {
+      this.leaf(x + rand.range(-0.35, 0.35), y + rand.range(-0.3, 0.3), z + rand.range(-0.35, 0.35),
+        dx * rand.range(0.4, 1.6) + rand.range(-0.6, 0.6), rand.range(-0.3, 0.9), dz * rand.range(0.4, 1.6) + rand.range(-0.6, 0.6),
+        bare && rand() < 0.8 ? 1 : 0, crown, bare);
+    }
+    if (sprig) this.leaf(x, y, z, dx * 0.8 + rand.range(-0.4, 0.4), rand.range(0, 0.8), dz * 0.8 + rand.range(-0.4, 0.4), 2, crown, bare);
+    this.leaves.im.instanceColor.needsUpdate = true;
   }
 
   stepLeaves(dt) {
@@ -608,6 +920,8 @@ export class TreeFall {
       }
     }
     this.stepLeaves(dt);
+    // (the scars' sphere, for the view's culling, once they changed)
+    if (this.scars && this.scars.dirty) { this.scars.dirty = false; this.scars.im.computeBoundingSphere(); }
     // Far off: the body goes, then the tree stands again; leaning ones too.
     if ((this.fallen.length || this.leaning.length) && (this.checkT -= dt) <= 0) {
       this.checkT = 1;
@@ -622,6 +936,7 @@ export class TreeFall {
           for (const e of [t.ti, t.fi]) if (e) e.lean = null;
           t.lean = null;
           this.hide(t, false);
+          this.refreshScars(t);
           this.leaning.splice(i, 1);
         }
       }
@@ -644,6 +959,7 @@ export class TreeFall {
     this.moving.length = 0;
     for (const t of this.leaning) { for (const e of [t.ti, t.fi]) if (e) e.lean = null; t.lean = null; this.hide(t, false); }
     this.leaning.length = 0;
+    if (this.scars) { const S = this.scars; S.n = 0; S.list.length = 0; S.im.count = 0; S.im.visible = false; }
   }
 }
 
