@@ -69,6 +69,7 @@ export class TreeFall {
     this.leaves = null;
     this.checkT = 0;
     this.on = true;
+    this.stats = { sway: 0, fall: 0, lean: 0 };
   }
 
   // ---- the index and the engine's posts ----
@@ -257,7 +258,9 @@ export class TreeFall {
       if (e.im.instanceColor) { e.im.getColorAt(e.i, _c); im.setColorAt(0, _c); }
       im.castShadow = im.receiveShadow = true;
       im.userData.noChunk = true;
-      im.frustumCulled = false; // (the group moves it: its own sphere would lag)
+      // (its sphere in the group's frame, which turns about the foot: it
+      // holds the tree in any pose)
+      im.computeBoundingSphere();
       grp.add(im);
     }
     grp.userData.noChunk = true;
@@ -268,6 +271,8 @@ export class TreeFall {
   // Set swaying: a spring about the foot, axis across (nx, nz), amplitude A
   // (rad), leaning to rest at `lean`; `leaf`: more leaves (a blast).
   sway(t, nx, nz, A, lean = 0, leaf = 1) {
+    this.stats.sway++;
+    if (lean) this.stats.lean++;
     let s = t.sw;
     if (!s) {
       if (t.lean) { for (const e of [t.ti, t.fi]) if (e) e.lean = null; }
@@ -359,6 +364,7 @@ export class TreeFall {
     if (t.sw) { this.game.scene.remove(t.sw.grp); t.sw = null; const i = this.moving.indexOf(t); if (i >= 0) this.moving.splice(i, 1); }
     if (t.lean) { for (const e of [t.ti, t.fi]) if (e) e.lean = null; const i = this.leaning.indexOf(t); if (i >= 0) this.leaning.splice(i, 1); t.lean = null; }
     t.down = true;
+    this.stats.fall++;
     const gr = g.grid;
     if (t.cell0 !== undefined && gr.type(t.x, t.z) === T.OBST) gr.set(gr.ix(t.x), gr.iz(t.z), t.cell0);
     b.dropStaticsAt(t.x, t.z);
