@@ -26,7 +26,7 @@ import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker, installSupers, chunkSupers, groupCull, chunkBins, binOcclusion } from './chunker.js';
 import { uploadNow } from './release.js';
-import { batchCells } from './batchCull.js';
+import { batchCells, batchSort } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum } from './occlusion.js';
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache } from './shadowCull.js';
@@ -339,6 +339,7 @@ export class Graphics {
     this.shadowCull = shadowCull;
     this.shadowCache = shadowCache;
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
+    this.batchSort = batchSort; // (the instances' order from the last frame's, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
     this.binFrustum = binFrustum; // (off for comparisons)
     this.occlusionProbe = occlusionProbe;

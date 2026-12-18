@@ -66,6 +66,41 @@ function sortByZ(n, far) {
   return a;
 }
 
+// The same order from the last frame's (resort): the instances a view drew
+// last frame, in the order it drew them, are put back in that order (those
+// gone left out, those new after them), then set right by insertion. From
+// one frame to the next few change places: some two thousand parked-car
+// parts seen from the helicopter took a full merge sort each frame, where
+// now a pass over them finds the few out of place. The order wanted is the
+// one sortByZ gives: by distance, equal distances by their place in the
+// list (a stable sort), which no two instances share, so any sort reaching
+// it gives the same list. Past a budget of moves (a camera turned round),
+// or with a distance that is not a number, sortByZ itself.
+let pos = new Int32Array(0);
+export const batchSort = { on: true, check: null, resorted: 0, full: 0 };
+function resort(n, far, prev, prevN) {
+  if (!batchSort.on || prev === null) return sortByZ(n, far);
+  for (let k = 0; k < n; k++) { const i = items[k]; if (i >= pos.length) { const p = new Int32Array(Math.max(i + 1, pos.length * 2)); p.set(pos); pos = p; } pos[i] = k + 1; }
+  const a = ord;
+  let m = 0;
+  for (let j = 0; j < prevN; j++) { const i = prev[j]; if (i < pos.length) { const k = pos[i] - 1; if (k >= 0) { a[m++] = k; pos[i] = 0; } } }
+  for (let k = 0; k < n; k++) { const i = items[k]; if (pos[i] !== 0) { a[m++] = k; pos[i] = 0; } }
+  // (insertion, a strict order: by distance, then by place in the list)
+  let budget = 8 * n + 64;
+  for (let j = 1; j < n; j++) {
+    const k = a[j], z = zs[k];
+    if (z !== z) { batchSort.full++; return sortByZ(n, far); }
+    let h = j - 1;
+    if (far) { while (h >= 0) { const q = a[h], zq = zs[q]; if (zq < z || (zq === z && q > k)) { a[h + 1] = q; h--; } else break; } }
+    else { while (h >= 0) { const q = a[h], zq = zs[q]; if (zq > z || (zq === z && q > k)) { a[h + 1] = q; h--; } else break; } }
+    a[h + 1] = k;
+    budget -= j - 1 - h;
+    if (budget < 0) { batchSort.full++; return sortByZ(n, far); }
+  }
+  batchSort.resorted++;
+  return a;
+}
+
 // (batchCells.on = false: every instance tested, as before; comparisons)
 export const batchCells = { on: true, sight: true, fastSphere: true, check: false, checked: 0, bad: 0 };
 
@@ -276,6 +311,8 @@ export function fastCulling(mesh) {
   };
 
   let sent = new Uint32Array(0), sentN = -1, sentTex = null, changed = true;
+  // (each view's order of the instances it drew last, see resort)
+  const lastOrder = new WeakMap();
   // (in the sun's map: its shadow falls out of view; in the main view:
   // behind the blocks. The numbers go through Q and S, not as arguments.)
   const hidden = (sh, i, o) => {
@@ -330,7 +367,14 @@ export function fastCulling(mesh) {
         starts[used] = _range.start; counts[used] = _range.count; items[used] = i;
         used++;
       }
-      const sorted = sortByZ(used, material.transparent);
+      // (by distance, as three sorts them; from this view's last order)
+      let st = lastOrder.get(camera);
+      if (st === undefined) lastOrder.set(camera, st = { ids: null, n: 0 });
+      const sorted = resort(used, material.transparent, st.ids, st.n);
+      if (batchSort.check) batchSort.check(sorted, used, material.transparent, zs);
+      if (st.ids === null || st.ids.length < used) st.ids = new Int32Array(Math.max(used, 64) * 2);
+      for (let k = 0; k < used; k++) st.ids[k] = items[sorted[k]];
+      st.n = used;
       for (let k = 0; k < used; k++) {
         const q = sorted[k];
         multiDrawStarts[multiDrawCount] = starts[q] * bytesPerElement;

@@ -33,7 +33,7 @@ const SHRINK = 0.9; // of the height of a block above its ground (the photograph
 // and on to the object lies below the straight ray to the object, so a
 // block that stands in the one's way stands in the other's. The same test
 // holds for them.
-export const occlusion = { on: true, memo: true, lazy: true, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
+export const occlusion = { on: true, memo: true, lazy: true, fastAngles: true, angleCheck: null, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
 
 let H = null, X0 = 0, Z0 = 0, W = 0, D = 0, cullLive = false; // occluder tops (world heights, relief included)
 // Steps along a ray: every cell near, then further apart (a cell skipped
@@ -152,6 +152,81 @@ export function occlusionFrame(camera) {
 
 const TAU = Math.PI * 2, PER = RAYS / TAU;
 
+// The rays across a box seen from the camera: from the angle of its centre
+// and the widest angle of its corners away from it, rays E0..E1 (round the
+// circle); false when it spreads over more than 1.2 radians either side.
+//
+// Thousands of boxes a frame ask for it (some nine thousand from the
+// helicopter), five arc tangents each with Math.atan2. Here the angles
+// are first taken from a polynomial (fastAtan2, within ATAN_ERR of
+// Math.atan2), two arc tangents in all (acrossFast): when the numbers it
+// gives leave no doubt about E0, E1 and the 1.2 cut, they are the ones
+// Math.atan2 gives; when one of them lies too near an edge (a ray's number
+// within the error, 1.2 within it, the centre's angle near ±pi where
+// atan2 jumps), they are worked out with Math.atan2 as before. The rays
+// asked are the same, so the answers are (proof: occlusion.angleCheck).
+let E0 = 0, E1 = 0;
+const ATAN_ERR = 1e-6; // radians (the polynomial's own error is under 1e-7)
+const A1 = 0.9999999581953056, A3 = -0.33332302827710203, A5 = 0.19973681363450527, A7 = -0.1404013889121165;
+const A9 = 0.09967923618976698, A11 = -0.06021912799067552, A13 = 0.02475678069087236, A15 = -0.004831168387509328;
+const HALF_PI = Math.PI / 2;
+export function fastAtan2(y, x) {
+  const ax = Math.abs(x), ay = Math.abs(y);
+  const big = ay > ax, t = big ? ax / ay : ay / ax;
+  if (!(t === t)) return Math.atan2(y, x); // (0, 0 or infinities)
+  const u = t * t;
+  let a = t * (A1 + u * (A3 + u * (A5 + u * (A7 + u * (A9 + u * (A11 + u * (A13 + u * A15)))))));
+  if (big) a = HALF_PI - a;
+  if (x < 0) a = Math.PI - a;
+  return y < 0 ? -a : a;
+}
+function acrossExact(x0, z0, x1, z1) {
+  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = Math.atan2(mz, mx);
+  let spread = 0;
+  for (let c = 0; c < 4; c++) {
+    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
+    let da = Math.atan2(pz, px) - a0;
+    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    spread = Math.max(spread, Math.abs(da));
+  }
+  if (spread > 1.2) return false;
+  E0 = Math.floor((a0 - spread) * PER); E1 = Math.ceil((a0 + spread) * PER);
+  return true;
+}
+const DE = 3 * ATAN_ERR * PER + 1e-9; // (rays: the error on a0 - spread and a0 + spread)
+function across(x0, z0, x1, z1) {
+  if (!occlusion.fastAngles) return acrossExact(x0, z0, x1, z1);
+  const r = acrossFast(x0, z0, x1, z1);
+  if (occlusion.angleCheck) { const f0 = E0, f1 = E1; occlusion.angleCheck(r, f0, f1, acrossExact(x0, z0, x1, z1), E0, E1); }
+  return r === 2 ? acrossExact(x0, z0, x1, z1) : r === 1;
+}
+// 0: spread over 1.2, 1: E0..E1 set, 2: in doubt (Math.atan2 to decide).
+// The widest corner is the one whose angle off the centre has the largest
+// tangent (cross over dot product): one arc tangent for the four. A corner
+// at a right angle or more off the centre (dot product not above 0) puts
+// the spread past 1.2 at once.
+function acrossFast(x0, z0, x1, z1) {
+  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = fastAtan2(mz, mx);
+  if (!(Math.abs(a0) < Math.PI - 1e-3)) return 2;
+  let tan = 0;
+  for (let c = 0; c < 4; c++) {
+    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
+    if (px === 0 && pz === 0) return 2; // (a corner on the camera: atan2(0, 0))
+    const dot = px * mx + pz * mz;
+    if (!(dot > 0)) return 0;
+    const t = Math.abs(px * mz - pz * mx) / dot;
+    if (t > tan) tan = t;
+  }
+  const spread = fastAtan2(tan, 1);
+  if (spread > 1.2 + 2 * ATAN_ERR) return 0;
+  if (!(spread < 1.2 - 2 * ATAN_ERR)) return 2;
+  const lo = (a0 - spread) * PER, hi = (a0 + spread) * PER;
+  const e0 = Math.floor(lo - DE), e1 = Math.ceil(hi + DE);
+  if (e0 !== Math.floor(lo + DE) || e1 !== Math.ceil(hi - DE)) return 2;
+  E0 = e0; E1 = e1;
+  return 1;
+}
+
 // Hidden behind the blocks: the box x0..x1, z0..z1 up to `top` (world).
 // (the same with the box in Q: x0, z0, x1, z1, top. Called thousands of
 // times a frame, with numbers passed in a typed array rather than as
@@ -175,16 +250,8 @@ export function occluded(x0, z0, x1, z1, top) {
   while (lo <= hi) { const m = (lo + hi) >> 1; if (STEPS[m] < lim) { k = m; lo = m + 1; } else hi = m - 1; }
   if (k < 0) return false;
   // The rays across the box: from the angles of its corners.
-  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = Math.atan2(mz, mx);
-  let spread = 0;
-  for (let c = 0; c < 4; c++) {
-    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
-    let da = Math.atan2(pz, px) - a0;
-    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
-    spread = Math.max(spread, Math.abs(da));
-  }
-  if (spread > 1.2) return false;
-  const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
+  if (!across(x0, z0, x1, z1)) return false;
+  const e0 = E0, e1 = E1;
   const need = slope + MARGIN / dmin;
   // (the rays e0..e1 round the circle, each worked out once a frame)
   for (let n = e1 - e0, r = ((e0 % RAYS) + RAYS) % RAYS; n >= 0; n--) {
@@ -214,16 +281,8 @@ function clear(x0, z0, x1, z1, low) {
   if (k < 0) return true; // (none of them reaches a step: none hidden)
   const rise = low - cy;
   const need = (rise < 0 ? rise / dmin : 0) + MARGIN / dmax - 1e-9;
-  const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, a0 = Math.atan2(mz, mx);
-  let spread = 0;
-  for (let c = 0; c < 4; c++) {
-    const px = (c & 1 ? x1 : x0) - cx, pz = (c & 2 ? z1 : z0) - cz;
-    let da = Math.atan2(pz, px) - a0;
-    if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
-    spread = Math.max(spread, Math.abs(da));
-  }
-  if (spread > 1.2) return false;
-  const e0 = Math.floor((a0 - spread) * PER), e1 = Math.ceil((a0 + spread) * PER);
+  if (!across(x0, z0, x1, z1)) return false;
+  const e0 = E0, e1 = E1;
   for (let e = e0; e <= e1; e++) {
     const r = ((e % RAYS) + RAYS) % RAYS;
     if (hor(r, k) > need) return false;
