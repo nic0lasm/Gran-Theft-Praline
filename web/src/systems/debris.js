@@ -842,6 +842,23 @@ export class StreetDebris {
     this.addBody(piece, it, bx, _v.set(dir.x * v, 0.4, dir.z * v), _up.set(dir.z, 0, -dir.x).multiplyScalar(-v * (1 + hy) * 1.5 / Math.max(0.3, bx.hy)), true);
   }
 
+  // The weight (kg) of an item of this kind.
+  kindMass(kind) { return kindOf(kind).m; }
+
+  // Blown over by the wind (downwash.js): what stands free goes into the
+  // engine, sliding at (vx, vy, vz) and tipping about (ax, 0, az). True if
+  // it went.
+  windOver(it, vx, vy, vz, ax, az) {
+    const g = this.game, K = kindOf(it.kind);
+    if (it.down || it.off || K.snap > 0 || !this.engine()) return false;
+    const bx = this.boxOf(it), piece = this.pieceOf(it);
+    this.setDown(it, true);
+    if (g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(it.x, it.z);
+    this.addBody(piece, it, bx, _v.set(vx, vy, vz), _up.set(ax, 0, az), true);
+    if (dist(it.x, it.z, g.player.x, g.player.z) < 40) g.audio.noiseBurst(0.12, K.snd === 'plastic' ? 900 : 420, 0.22, 0.9);
+    return true;
+  }
+
   // A blast: what stands near it is torn off (unless bolted down hard),
   // what lies is thrown.
   blast(x, y, z, radius) {

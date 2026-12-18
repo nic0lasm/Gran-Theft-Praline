@@ -374,6 +374,29 @@ export class Audio {
     this.geyserHissGain.gain.setTargetAtTime(level * 0.07, t, 0.12);
   }
 
+  // The blast under a helicopter's rotor (0..1): a roar of air round the
+  // head, beaten by the blades (strength: how hard the machine blows).
+  rotorWash(level, strength = 0.5) {
+    if (!this.ctx || (!level && !this.rwOn)) return;
+    if (!this.rwGain) {
+      const c = this.ctx, src = c.createBufferSource();
+      src.buffer = this.noise; src.loop = true; src.playbackRate.value = 0.81;
+      this.rwFilter = c.createBiquadFilter(); this.rwFilter.type = 'lowpass'; this.rwFilter.frequency.value = 420; this.rwFilter.Q.value = 0.5;
+      this.rwGain = c.createGain(); this.rwGain.gain.value = 0;
+      // (the beat of the blades: ~4 Hz of swell on the roar)
+      const lfo = c.createOscillator(); lfo.frequency.value = 4.3;
+      this.rwLfoK = c.createGain(); this.rwLfoK.gain.value = 0;
+      lfo.connect(this.rwLfoK).connect(this.rwGain.gain);
+      src.connect(this.rwFilter).connect(this.rwGain).connect(this.own);
+      src.start(); lfo.start();
+    }
+    this.rwOn = level > 0.002;
+    const t = this.ctx.currentTime;
+    this.rwGain.gain.setTargetAtTime(level * 0.32, t, 0.15);
+    this.rwLfoK.gain.setTargetAtTime(level * 0.1, t, 0.15);
+    this.rwFilter.frequency.setTargetAtTime(260 + 700 * level * (0.5 + 0.5 * strength), t, 0.2);
+  }
+
   // Wind of a fall (0..1), its brightness (speed), the flutter of a canopy (0..1).
   wind(level, bright = 0.5, flutter = 0) {
     if (!this.ctx || !this.windGain) return;
