@@ -233,26 +233,32 @@ function outFrustum(fr) {
   for (let k = 0; k < 6; k++) { const p = pl[k], n = p.normal, o = k * 4; outPl[o] = n.x; outPl[o + 1] = n.y; outPl[o + 2] = n.z; outPl[o + 3] = p.constant; }
 }
 function boundsOf(o) { return o.boundingSphere !== undefined ? o.boundingSphere : o.geometry.boundingSphere; }
+// (kept beside the objects, not on them: a property added to thousands of
+// meshes gives them new shapes in the engine, and every read of them
+// elsewhere slows down)
+const outKeptOf = new WeakMap(); // object -> { r: matrix, sphere, turn; b: the sphere object }
 function outKept(o) {
-  const r = o._smo;
-  if (r === undefined || r[20] !== outTurn) return false;
+  const k = outKeptOf.get(o);
+  if (k === undefined) return false;
+  const r = k.r;
+  if (r[20] !== outTurn) return false;
   const bs = boundsOf(o);
-  if (bs === null || bs !== o._smoB) return false;
+  if (bs === null || bs !== k.b) return false;
   const c = bs.center;
   if (r[16] !== c.x || r[17] !== c.y || r[18] !== c.z || r[19] !== bs.radius) return false;
   const e = o.matrixWorld.elements;
-  for (let k = 0; k < 16; k++) if (r[k] !== e[k]) return false;
+  for (let q = 0; q < 16; q++) if (r[q] !== e[q]) return false;
   return true;
 }
 function outKeep(o) {
   const bs = boundsOf(o);
   if (!bs) return;
-  let r = o._smo;
-  if (r === undefined) r = o._smo = new Float64Array(21);
-  const e = o.matrixWorld.elements, c = bs.center;
-  for (let k = 0; k < 16; k++) r[k] = e[k];
+  let k = outKeptOf.get(o);
+  if (k === undefined) outKeptOf.set(o, k = { r: new Float64Array(21), b: null });
+  const r = k.r, e = o.matrixWorld.elements, c = bs.center;
+  for (let q = 0; q < 16; q++) r[q] = e[q];
   r[16] = c.x; r[17] = c.y; r[18] = c.z; r[19] = bs.radius; r[20] = outTurn;
-  o._smoB = bs;
+  k.b = bs;
 }
 
 let installed = false;
