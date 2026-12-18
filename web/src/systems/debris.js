@@ -1,8 +1,8 @@
 // Street furniture hit by cars: bins, parking meters, road signs, bikes,
 // café chairs and tables, parasols, flower buckets, fire hydrants (which
-// then spout), bollards, bus stop and taxi poles, advertising panels,
-// telecom cabinets, traffic lights... Each kind has a weight and an anchor:
-// a blow from a car snaps it off only if the car brings enough momentum
+// then spout, systems/geyser.js), bollards, bus stop and taxi poles,
+// advertising panels, telecom cabinets, traffic lights... Each kind has a
+// weight and an anchor: a blow from a car snaps it off only if the car brings enough momentum
 // (a bus snaps a post a car merely dents, a motorbike breaks nothing bolted
 // down), otherwise the item stands and the car stops against it. Snapped,
 // the item becomes a loose rigid body in the physics engine (Jolt, see
@@ -110,7 +110,6 @@ export class StreetDebris {
     this.hash = new Map();
     this.loose = []; // pieces flying the old way
     this.down = []; // everything knocked down, to stand again later
-    this.spouts = [];
     this.built = null;
     this.held = []; // pieces with a body in the engine
     this.awake = new Set(); // those moving (the engine steps for them)
@@ -409,7 +408,7 @@ export class StreetDebris {
       if (K.snd === 'glass' && g.audio.glass) g.audio.glass(bx.wx, bx.wz);
     }
     if (it.kind === 'hydrant') {
-      this.spouts.push({ x: it.x, z: it.z, t: 18, acc: 0 });
+      if (g.geysers) g.geysers.start(it.x, it.z, it);
       g.peds.spectate(it.x, it.z, 30, 2, 5);
     } else if (K.m > 60 && near) g.peds.spectate(it.x, it.z, 25, 1, 4);
   }
@@ -511,15 +510,6 @@ export class StreetDebris {
     this.step(dt);
     this.kicks(dt);
     if (b) this.pedKicks(dt, b);
-    // Spouting hydrants.
-    for (let i = this.spouts.length - 1; i >= 0; i--) {
-      const s = this.spouts[i];
-      s.t -= dt;
-      if (s.t <= 0) { this.spouts.splice(i, 1); continue; }
-      if (dist(s.x, s.z, g.player.x, g.player.z) > 90) continue;
-      s.acc += dt * 40;
-      for (; s.acc >= 1; s.acc--) this.spray(s.x, s.z, Math.min(1, s.t / 3));
-    }
     if ((this.down.length || this.cracked.length) && (this.checkT = (this.checkT || 0) - dt) <= 0) {
       this.checkT = 1;
       // Broken glass of a shelter still standing: new panes once the
@@ -875,7 +865,7 @@ export class StreetDebris {
         b.dropStaticsAt(it.x, it.z);
         const nx = dx / (d || 1), nz = dz / (d || 1), s = 14 * k * Math.min(1, Math.sqrt(25 / K.m));
         this.addBody(piece, it, bx, _v.set(nx * s, 3 + 5 * k * Math.min(1, Math.sqrt(40 / K.m)), nz * s), _up.set(rand.range(-1, 1), rand.range(-0.5, 0.5), rand.range(-1, 1)).multiplyScalar(6 * k), true);
-        if (it.kind === 'hydrant') this.spouts.push({ x: it.x, z: it.z, t: 18, acc: 0 });
+        if (it.kind === 'hydrant' && g.geysers) g.geysers.start(it.x, it.z, it);
       }
     }
     for (const r of this.held) {
@@ -991,20 +981,5 @@ export class StreetDebris {
     p.removeFromParent();
     p.traverse((o) => { if (o.material && o.material.userData.own) o.material.dispose(); });
     d.piece = null;
-  }
-
-  // A jet of water from a broken hydrant.
-  spray(x, z, k) {
-    const fx = this.game.effects;
-    const m = fx.sprite(new THREE.Color(1, 1, 1), 0.45, false, true), mat = m.material;
-    m.position.set(x + rand.range(-0.08, 0.08), 0.5, z + rand.range(-0.08, 0.08));
-    const v = new THREE.Vector3(rand.range(-0.7, 0.7), rand.range(7, 10) * (0.5 + 0.5 * k), rand.range(-0.7, 0.7));
-    fx.add(m, 1.4, (it, kk, dt) => {
-      v.y -= 9.8 * dt;
-      m.position.addScaledVector(v, dt);
-      if (m.position.y < 0.05) { m.position.y = 0.05; v.set(v.x * 2, 0, v.z * 2); }
-      m.scale.setScalar(0.35 + (1 - kk) * 1.1);
-      mat.opacity = 0.45 * Math.min(1, kk * 2);
-    });
   }
 }

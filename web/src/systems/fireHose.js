@@ -41,7 +41,7 @@ const STATION_R = 260; // (its engine put at the kerb within this of him)
 const PROOF_AT = 5; // (calls in a row before the fire-proof kit)
 const CAR_TYPES = ['citadine', 'berline', 'citadine', 'utilitaire'];
 
-const vert = `attribute float aA; attribute float aS;
+export const WATER_VERT = `attribute float aA; attribute float aS;
   uniform float uScale;
   varying float vA;
   void main(){
@@ -51,7 +51,7 @@ const vert = `attribute float aA; attribute float aS;
     vA = aA * clamp(px * 0.25, 0.0, 1.0);
     gl_PointSize = clamp(px, 1.5, 90.0);
   }`;
-const frag = `uniform vec3 uCol;
+export const WATER_FRAG = `uniform vec3 uCol;
   varying float vA;
   void main(){
     vec2 d = gl_PointCoord - 0.5;
@@ -124,7 +124,7 @@ export class FireHose {
     geo.setAttribute('aS', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 900 }, uCol: { value: new THREE.Color(0.8, 0.86, 0.92) } },
-      vertexShader: vert, fragmentShader: frag,
+      vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
       transparent: true, depthWrite: false, fog: false,
     });
     const p = new THREE.Points(geo, mat);

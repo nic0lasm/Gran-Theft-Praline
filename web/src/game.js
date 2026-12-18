@@ -117,6 +117,7 @@ import { updateHeadlightFX, CAR_MAT } from './entities/carModels.js';
 import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, clamp, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
+import { Geysers } from './systems/geyser.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
@@ -166,6 +167,7 @@ export class Game {
     this.pauseReason = null;
     this.alarms = new Set(); // cars whose alarm is going off
     this.debris = new StreetDebris(this);
+    this.geysers = new Geysers(this); // broken hydrants' columns of water
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
     this.loosePanels = new LoosePanels(this);
@@ -1190,6 +1192,7 @@ export class Game {
     this.tram.update(dt);
     if (!this.interior) this.debris.update(dt);
     this.treeFall.update(dt);
+    this.geysers.update(dt);
     this.carry.update(dt);
     this.looseWheels.update(dt);
     this.loosePanels.update(dt);

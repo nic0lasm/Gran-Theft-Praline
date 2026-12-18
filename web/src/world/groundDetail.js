@@ -248,6 +248,9 @@ function distTexture(grid, T, cells, trees) {
 // system and the sky each frame.
 export const GROUND_FX = {
   uWet: { value: 0 },
+  // Water run out over the street (systems/geyser.js: a broken hydrant):
+  // up to four patches, x, z, radius (m), how wet (0-1).
+  uSpill: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
   uRain: { value: 0 },
   uFxTime: { value: 0 },
   uNight: { value: 0 },
@@ -345,7 +348,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
       '#include <begin_vertex>\n vGWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = `uniform sampler2D tPhoto; uniform sampler2D tPhotoN; uniform sampler2D tType; uniform sampler2D tDist;
       uniform vec2 uGridMin; uniform vec2 uGridSize; varying vec3 vGWorld;
-      uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight;
+      uniform float uWet; uniform float uRain; uniform float uFxTime; uniform float uNight; uniform vec4 uSpill[4];
       uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
       uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4]; uniform vec3 uDead[8]; uniform int uDeadN;
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
@@ -852,6 +855,21 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           n += 0.22 * smoothstep(0.9, 0.1, abs(gdD.y + 0.3)) * step(gdD.y, 0.0);
           float th = 0.74 - 0.12 * uWet;
           gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, uWet);
+        }
+        // Water run out of a broken hydrant: a wet sheet round it with a
+        // ragged edge, further along the gutter, a film of water where it
+        // falls and in the low spots.
+        for (int i = 0; i < 4; i++) {
+          if (uSpill[i].z <= 0.0) continue;
+          float sd = distance(vGWorld.xz, uSpill[i].xy);
+          if (sd > uSpill[i].z * 2.6) continue;
+          float gut = smoothstep(1.1, 0.0, abs(gdD.y + 0.3)) * step(gdD.y, 0.4);
+          sd *= mix(1.0, 0.42, gut);
+          float sr = uSpill[i].z * (0.78 + 0.4 * gdNoise(vGWorld.xz * 0.55 + float(i) * 7.3));
+          float sk = smoothstep(sr, sr * 0.72, sd) * uSpill[i].w * (gdK > 2.5 ? 0.6 : 1.0);
+          gdW = max(gdW, sk);
+          float sn = gdNoise(vGWorld.xz * 0.9 + 3.0) * 0.6 + (gdC.r - 0.5) * 0.5 + smoothstep(sr * 0.5, 0.0, sd) * 0.6 + gut * 0.25;
+          gdPud = max(gdPud, sk * smoothstep(0.42, 0.62, sn) * (gdK < 2.5 ? 1.0 : 0.4));
         }
         diffuseColor.rgb *= mix(1.0, 0.6, gdW) * mix(1.0, 0.6, gdPud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

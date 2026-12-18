@@ -353,6 +353,27 @@ export class Audio {
     this.hoseFilter.frequency.setTargetAtTime(900 + level * 500, t, 0.1);
   }
 
+  // A broken hydrant's column of water (0..1, by how near): a low roar and
+  // the hiss of what comes down round it.
+  geyser(level) {
+    if (!this.ctx || (!level && !this.geyserOn)) return;
+    if (!this.geyserGain) {
+      const c = this.ctx, src = c.createBufferSource();
+      src.buffer = this.noise; src.loop = true;
+      this.geyserFilter = c.createBiquadFilter(); this.geyserFilter.type = 'bandpass'; this.geyserFilter.frequency.value = 520; this.geyserFilter.Q.value = 0.35;
+      this.geyserHiss = c.createBiquadFilter(); this.geyserHiss.type = 'highpass'; this.geyserHiss.frequency.value = 3200;
+      this.geyserGain = c.createGain(); this.geyserGain.gain.value = 0;
+      this.geyserHissGain = c.createGain(); this.geyserHissGain.gain.value = 0;
+      src.connect(this.geyserFilter).connect(this.geyserGain).connect(this.own);
+      src.connect(this.geyserHiss).connect(this.geyserHissGain).connect(this.own);
+      src.start();
+    }
+    this.geyserOn = level > 0.002;
+    const t = this.ctx.currentTime;
+    this.geyserGain.gain.setTargetAtTime(level * 0.26, t, 0.12);
+    this.geyserHissGain.gain.setTargetAtTime(level * 0.07, t, 0.12);
+  }
+
   // Wind of a fall (0..1), its brightness (speed), the flutter of a canopy (0..1).
   wind(level, bright = 0.5, flutter = 0) {
     if (!this.ctx || !this.windGain) return;
