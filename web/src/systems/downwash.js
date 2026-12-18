@@ -40,7 +40,7 @@ const CAP = 720; // dust puffs
 const PED_CDA = 0.8; // m²: a standing person's drag area
 const PED_FLEE = 6; // m/s: they walk off out of it
 const PED_STAGGER = 14; // m/s: a step back
-const MAX_TREES = 14; // crowns set swaying by the wind at once (each drawn on its own)
+const MAX_TREES = 10; // crowns set swaying by the wind at once (each drawn on its own)
 const MAX_TIPS = 2; // standing items knocked over in one frame
 // What stands free and catches the wind: the share of its box's side it
 // fills, and how high on it the wind pushes (the parasol: its canopy).
@@ -342,15 +342,17 @@ export class Downwash {
     const g = this.game, TF = g.treeFall, pl = g.player;
     if (!TF || !TF.on) return;
     for (const S of this.src) {
-      if (S.Ug < 3) continue;
+      if (S.Ug < 6) continue;
       const reach = Math.min(9 * S.R, S.rpk * 3.5);
       TF.near(S.cx, S.cz, reach, (t) => {
         if (t.down || !t.m || (t.sw && (t.windT || 0) > g.time)) return;
         if ((t.windT || 0) > g.time) return;
-        if (Math.abs(t.x - pl.x) > 90 || Math.abs(t.z - pl.z) > 90) return;
+        if (Math.abs(t.x - pl.x) > 70 || Math.abs(t.z - pl.z) > 70) return;
         const w = this.windOf(S, t.x, S.gy + t.m.H * 0.65, t.z, _w);
+        // (below ~6 m/s a crown only rustles: no swing worth drawing the
+        // tree on its own for)
+        if (w.u < 6) return;
         const uh = Math.hypot(w.x, w.z);
-        if (uh < 2.5 && w.u < 4) return;
         if (!t.sw && TF.moving.length >= MAX_TREES) return;
         // (the next gust in about a swing of its own)
         const f = 0.55 * Math.sqrt(12 / Math.max(3, t.m.H));
