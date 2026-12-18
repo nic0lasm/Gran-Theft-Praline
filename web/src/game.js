@@ -225,6 +225,9 @@ export class Game {
     DENTS.face = (v, sgn) => {
       // (a post just snapped off by this car: the grid no longer has it)
       if (v.faceHint && v.faceHint.t === this.time) return v.faceHint.f;
+      // (a trunk there: a post, whatever its cell looks like, systems/treeFall.js)
+      const tree = this.treeFall && this.treeFall.postAt(v, sgn, 0);
+      if (tree) return tree;
       const gr = this.grid, c = Math.cos(v.heading), s = Math.sin(v.heading);
       let n = 0, sx = 0;
       for (let i = 0; i < 9; i++) {
@@ -244,6 +247,8 @@ export class Game {
     // length; nothing (a snapped post, a body): null.
     DENTS.side = (v, sd, pz) => {
       if (v.faceHint && v.faceHint.t === this.time && v.faceHint.f && v.faceHint.f.post) return { post: true, z0: pz };
+      const tree = this.treeFall && this.treeFall.postAt(v, 0, sd);
+      if (tree) return tree;
       const gr = this.grid, c = Math.cos(v.heading), s = Math.sin(v.heading);
       let n = 0, sz = 0, lo = 1e9, hi = -1e9;
       for (let i = 0; i < 11; i++) {

@@ -138,6 +138,26 @@ export class TreeFall {
     }
   }
 
+  // A trunk standing against an end (sgn: 1 the nose, -1 the tail) or a
+  // flank (sd: +1 left) of v, as the crush's shape reads what it struck
+  // (game.js DENTS.face / DENTS.side): a post where it is, or null. The
+  // grid's metre-wide cell would read as a wall once the car has wrapped
+  // round the slim trunk.
+  postAt(v, sgn, sd) {
+    if (!this.hash) return null;
+    const c = Math.cos(v.heading), s = Math.sin(v.heading), W = v.halfW, L = v.halfL;
+    let best = null, bd = 1e9;
+    this.near(v.x, v.z, L + 1.2, (t) => {
+      if (t.down || t.shrub) return;
+      const dx = t.x - v.x, dz = t.z - v.z, lx = dx * c - dz * s, lz = dx * s + dz * c, r = t.m.r * 1.12;
+      let d;
+      if (sgn) { if (sgn * lz < L - 0.9 || sgn * lz > L + r + 0.5 || Math.abs(lx) > W + r) return; d = sgn * lz; }
+      else { if (sd * lx < W - 0.9 || sd * lx > W + r + 0.5 || Math.abs(lz) > L + r) return; d = sd * lx; }
+      if (d < bd) { bd = d; best = sgn ? { post: true, x0: clamp(lx, -W, W) } : { post: true, z0: clamp(lz, -L, L) }; }
+    });
+    return best;
+  }
+
   // ---- blows ----
 
   engine() {
@@ -350,8 +370,10 @@ export class TreeFall {
     const sideK = rand.range(-0.25, 0.25);
     let fx = nx + nz * sideK, fz = nz - nx * sideK;
     const fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
-    const w = clamp(vn / 3.2, 1.2, 4.5);
-    this.toBody(d, fx * vn * 0.45, fz * vn * 0.45, w, fx, fz);
+    // (struck half a metre up, the roots holding the foot: it starts to tip
+    // slowly, and its weight does the rest)
+    const w = clamp((vn * 0.6) / m.H, 0.25, 1.2);
+    this.toBody(d, fx * vn * 0.3, fz * vn * 0.3, w, fx, fz);
     this.pose(d);
     if (near) this.crack(t, 1, vn);
     this.shed(t, 0.09, fx, fz);
