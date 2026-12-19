@@ -82,6 +82,7 @@ import { LampShots } from './systems/lampShots.js';
 import { TreeFall } from './systems/treeFall.js';
 import { Downwash } from './systems/downwash.js';
 import { Wind } from './systems/wind.js';
+import { Waves } from './systems/waves.js';
 import { FireSpread } from './systems/fireSpread.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
@@ -173,6 +174,7 @@ export class Game {
     this.geysers = new Geysers(this); // broken hydrants' columns of water
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
+    this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
     this.fireSpread = new FireSpread(this); // burning cars setting fire to their neighbours, downwind
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
@@ -796,6 +798,7 @@ export class Game {
         this.treeFall.reset();
         this.downwash.reset();
         this.wind.reset();
+        this.waves.reset();
         this.fireSpread.reset();
         this.effects.plumes.clear();
         this.cover.reset();

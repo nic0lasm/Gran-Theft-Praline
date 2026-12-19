@@ -453,7 +453,16 @@ export class BodyWorld {
       owner.splashed = this.clock;
     }
     // (the current, once per body a step: the same for all its parts)
-    if (w.ft !== this.clock) { w.ft = this.clock; w.fl = river ? river.flowAt(x, z) : { x: 0, z: 0 }; }
+    // (and the wind's drift of what floats: some 3 % of the wind over the
+    // water for flotsam riding high, a body awash a little over 1 %)
+    if (w.ft !== this.clock) {
+      w.ft = this.clock; w.fl = river ? river.flowAt(x, z) : { x: 0, z: 0 };
+      const W = this.game.waves;
+      if (W && W.on) {
+        const wo = W.windOver(x, z, this.windO || (this.windO = { x: 0, z: 0, u: 0 })), k = owner.rag ? 0.012 : 0.03;
+        w.fl = { x: w.fl.x + wo.x * k, z: w.fl.z + wo.z * k };
+      }
+    }
     const fl = w.fl;
     const sp = this.tmpR2 || (this.tmpR2 = new Jl.RVec3(0, 0, 0));
     sp.Set(x, surf, z);

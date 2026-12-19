@@ -35,8 +35,6 @@ function riverOf(x, z) {
   }
   return best;
 }
-// (in the zone, the Saône runs west of x -200 and the Rhône east of it)
-const isSaone = (x) => x < -200;
 // A point d across at u, and the river's middle there.
 const pt = (r, u, d) => r.frame.point(u, d);
 const midD = (r, u) => { const f = r.frame.at(u); return (f.wr - f.wl) / 2; };
@@ -274,11 +272,9 @@ export class RiverSystem {
     return b;
   }
 
-  // Surface height offset (chop, a little more on the Rhône and in the rain).
-  wave(x, z) {
-    const t = this.game.time, k = (isSaone(x) ? 0.8 : 1.25) * (0.07 + WEATHER.rain * 0.1);
-    return k * (Math.sin(x * 0.21 + t * 0.9) * 0.5 + Math.sin(z * 0.13 - t * 1.3 + x * 0.05) * 0.7 + Math.sin((x + z) * 0.37 + t * 1.7) * 0.3);
-  }
+  // The water's height over its level (systems/waves.js: the wind's sea, the
+  // boats' wakes).
+  wave(x, z) { return this.game.waves.height(x, z); }
 
   // The current at a point: along its river, downstream (m/s, x and z).
   flowAt(x, z) {
@@ -287,7 +283,10 @@ export class RiverSystem {
   }
   env(b, k = 1) {
     const f = b.moored ? { x: 0, z: 0 } : this.flowAt(b.x, b.z);
-    return { flow: f.z * k, flowX: f.x * k, wave: (x, z) => this.wave(x, z) };
+    const W = this.game.waves;
+    // (the wind's drift on top of the current, and the water under the hull)
+    const d = b.moored ? null : W.drift(b, this.driftV || (this.driftV = {}));
+    return { flow: f.z * k + (d ? d.z : 0), flowX: f.x * k + (d ? d.x : 0), wave: (x, z) => this.wave(x, z), pose: (o) => W.hullPose(b, o), wind: d };
   }
 
   inWater(x, z) { return riverAt(x, z); }
@@ -1021,6 +1020,7 @@ export class RiverSystem {
     // The river mirror is worth rendering only when a river can be seen.
     g.gfx.waterInView = !g.interior && (this.nearWater(cam.position.x, cam.position.z, 70) || cam.position.y < 0.2 || !!pl.swim || !!(pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli));
     WATER_FX.uWRain.value = WEATHER.rain;
+    g.waves.update(dt);
     // Police on the water.
     const wanted = g.police.wanted;
     const nearWater = pl.swim || (pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli) || this.nearWater(pl.x, pl.z, 25);
@@ -1045,9 +1045,13 @@ export class RiverSystem {
         if (b.moored && !b.dead) {
           // Bobbing at the pontoon.
           b.x = b.moored.x; b.z = b.moored.z; b.heading = b.moored.heading;
-          b.y = WATER_Y + this.wave(b.x, b.z);
-          b.pitch = (this.wave(b.x, b.z + b.halfL) - this.wave(b.x, b.z - b.halfL)) / b.def.len;
-          b.roll = Math.sin(g.time * 0.9 + b.z) * 0.02;
+          // (riding the water under the hull: a wake or the chop rocks it
+          // against its lines)
+          if (dp < 260) {
+            const o = g.waves.hullPose(b, this.poseO || (this.poseO = {}));
+            const k = Math.min(1, bdt * 5);
+            b.y += (WATER_Y + o.h - b.y) * k; b.pitch += (o.pitch - b.pitch) * k; b.roll += (o.roll - b.roll) * k;
+          } else { b.y = WATER_Y + this.wave(b.x, b.z); b.pitch = 0; b.roll = 0; }
           b.sync();
         } else this.updateAI(b, bdt);
       }
@@ -1070,7 +1074,8 @@ export class RiverSystem {
       }
       // Police boats that gave up, or strays far from everything.
       if ((b.leaving && dp > 260) || (b.copBoat && wanted === 0 && dp > 260)) { this.removeBoat(b); continue; }
-      // Wakes and spray.
+      // Wakes: the waves they leave (waves.js), the foam and spray.
+      if (dp < 380) g.waves.emitFrom(b, bdt);
       const sp = b.speed;
       if (sp > 1.2 && dp < 450 && !b.dead) {
         b.wakeT = (b.wakeT || 0) - bdt;
@@ -1094,16 +1099,9 @@ export class RiverSystem {
         b.landed = 0;
       }
     }
-    // The player's boat jumps the wakes of others.
+    // The player's boat hops off a steep wake or crest at speed.
     const pb = pl.vehicle && pl.vehicle.isBoat && !pl.vehicle.isHeli ? pl.vehicle : null;
-    if (pb && pb.speed > 9 && !pb.air) {
-      for (const it of this.foam.items) {
-        if (it.life <= 0 || !it.wake || it.src === pb || it.max - it.life < 0.6 || it.str < 0.35) continue;
-        if (Math.abs(it.x - pb.x) > 2.5 || Math.abs(it.z - pb.z) > 2.5) continue;
-        pb.air = 1; pb.vy = 1.5 + pb.speed * 0.09 * it.str;
-        break;
-      }
-    }
+    if (pb) g.waves.hop(pb, dt);
     // Overboard boaters swim to the wall and vanish.
     for (let i = this.swimmers.length - 1; i >= 0; i--) {
       const s = this.swimmers[i];

@@ -267,6 +267,8 @@ function buildModel(type, paint, stripe) {
 
 let nextId = 1;
 
+const _pose = { h: 0, pitch: 0, roll: 0 };
+
 export class Boat {
   constructor(type, x, z, heading, paint = null) {
     const def = BOAT_TYPES[type];
@@ -333,7 +335,14 @@ export class Boat {
     this.steerAngle += (steer * 0.6 - this.steerAngle) * Math.min(1, dt * 6);
     const authority = Math.min(1.25, Math.abs(vF) / 6 + Math.abs(th) * 0.45);
     const dir = vF < -0.3 ? -1 : 1;
-    const targetYaw = steer * d.turn * authority * dir * (1 - 0.3 * Math.min(1, sp01));
+    let targetYaw = steer * d.turn * authority * dir * (1 - 0.3 * Math.min(1, sp01));
+    // Left to the wind (no helm, hardly moving through the water), a hull
+    // turns broadside to it (systems/waves.js drift).
+    const wd = env.wind;
+    if (wd && wd.u > 1 && steer === 0 && Math.abs(vF) < 2 && !d.big) {
+      const rel = this.heading - Math.atan2(wd.wx, wd.wz);
+      targetYaw += Math.sin(2 * rel) * 0.0016 * wd.u * wd.u * (1 - Math.abs(vF) / 2);
+    }
     this.yawRate += (targetYaw - this.yawRate) * Math.min(1, dt * (inAir ? 0.5 : 3.2));
     // Back to world velocity along the old heading, then turn: the hull
     // keeps going its way for a moment (a slide the keel bleeds off).
@@ -342,8 +351,10 @@ export class Boat {
     this.heading = wrapAngle(this.heading + this.yawRate * dt);
     this.x += this.vx * dt;
     this.z += this.vz * dt;
-    // Vertical: float on the waves, planing lifts the hull, jumps off wakes.
-    const surf = WATER_Y + env.wave(this.x, this.z) - this.sink;
+    // Vertical: float on the waves (the plane of the water under the hull:
+    // systems/waves.js), planing lifts the hull, jumps off wakes.
+    const po = env.pose ? env.pose(_pose) : null;
+    const surf = WATER_Y + (po ? po.h : env.wave(this.x, this.z)) - this.sink;
     const lift = d.plane * Math.sin(Math.PI * Math.min(1, sp01 * 1.6)) * 0.18 + d.plane * sp01 * 0.08;
     if (inAir) {
       this.vy -= 13 * dt;
@@ -357,12 +368,14 @@ export class Boat {
     // Pitch: bow up while climbing onto the plane, nose down when the
     // throttle is cut; roll into turns; the chop rocks everything.
     const hump = d.plane * (Math.sin(Math.PI * clamp(sp01 * 1.8, 0, 1)) * 0.14 + Math.max(0, th) * 0.03 - (th === 0 && vF > 4 ? 0.04 : 0));
-    const slope = env.wave(this.x + fx * this.halfL, this.z + fz * this.halfL) - env.wave(this.x - fx * this.halfL, this.z - fz * this.halfL);
-    const pTarget = hump + Math.atan2(slope, d.len) * (d.big ? 0.4 : 1);
+    const wavePitch = po ? po.pitch : Math.atan2(env.wave(this.x + fx * this.halfL, this.z + fz * this.halfL) - env.wave(this.x - fx * this.halfL, this.z - fz * this.halfL), d.len);
+    const pTarget = hump + wavePitch * (d.big ? 0.4 : 1);
     this.pitchV += ((pTarget - this.pitch) * 40 - this.pitchV * 7) * dt;
     this.pitch += this.pitchV * dt;
-    const sideSlope = env.wave(this.x + rx * this.halfW, this.z + rz * this.halfW) - env.wave(this.x - rx * this.halfW, this.z - rz * this.halfW);
-    const rTarget = clamp(-this.yawRate * Math.abs(vF) * 0.035 * (d.bike ? 1.8 : 1), -0.4, 0.4) + Math.atan2(sideSlope, d.wid) * (d.big ? 0.3 : 0.8);
+    const waveRoll = po ? po.roll : Math.atan2(env.wave(this.x + rx * this.halfW, this.z + rz * this.halfW) - env.wave(this.x - rx * this.halfW, this.z - rz * this.halfW), d.wid);
+    // (and a gust heels it a little, more the lighter and higher it is)
+    const heel = wd && wd.u > 2 ? clamp(-(wd.wx * rx + wd.wz * rz) * Math.abs(wd.wx * rx + wd.wz * rz) * 0.0009 * (d.big ? 0.15 : d.bike ? 1.4 : 1), -0.08, 0.08) : 0;
+    const rTarget = clamp(-this.yawRate * Math.abs(vF) * 0.035 * (d.bike ? 1.8 : 1), -0.4, 0.4) + waveRoll * (d.big ? 0.3 : 0.8) + heel;
     this.roll += (rTarget - this.roll) * Math.min(1, dt * 4);
     this.sync();
   }
