@@ -1743,7 +1743,7 @@ export class Player {
     // (a burnout squeals standing still: the tread speed counts, not the car's)
     let tread = v.speed;
     if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) tread = Math.max(tread, Math.abs(o.av * v.wheelR));
-    g.audio.tyres(clamp(slip, 0, 1) * clamp((tread - 2) / 6, 0, 1), Math.min(1, tread / 30));
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((tread - 2) / 6, 0, 1) * g.surfaces.squeal, Math.min(1, tread / 30));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
     // On its side or its roof: rock it back onto its wheels.
@@ -1792,7 +1792,7 @@ export class Player {
     // (her tyres squeal too)
     let slip = 0;
     if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) slip = Math.max(slip, (o.lat - 0.1) * 4, (Math.abs(o.lon) - 0.45) * 1.5);
-    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1), Math.min(1, v.speed / 30));
+    g.audio.tyres(clamp(slip, 0, 1) * clamp((v.speed - 2) / 6, 0, 1) * g.surfaces.squeal, Math.min(1, v.speed / 30));
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
     this.seatIdx = 1;
     this.h.driveAim = this.driveAim;

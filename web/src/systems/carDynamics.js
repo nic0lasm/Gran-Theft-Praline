@@ -15,11 +15,22 @@ import * as THREE from 'three';
 import { J, L_MOVING, L_CAR, carShape, shapeOf } from './physics.js';
 import { travelOf } from '../entities/crushOutline.js';
 import { WEATHER } from './weather.js';
-import { clamp, rand } from '../util.js';
+import { clamp, rand, makeRng } from '../util.js';
+import { SURF } from './surfaces.js';
 import { reliefPull } from '../world/relief.js';
 import { DENTS } from '../entities/vehicle.js';
 
 const STEP = 1 / 60;
+const rndS = makeRng(0x3e77a1); // (the setts' jolts: their own draws)
+// What the ground under a car holds against dry asphalt (its surfaces and
+// the rain on them, the water a puddle lifts them on): the share of the
+// ABS's pressure it can take.
+const ABS_P = 0.5;
+function groundGrip(v) {
+  const w = WEATHER.wet, S = v.surf, P = v.pud;
+  const aq = P && P.any ? (P.k[0] + P.k[1] + P.k[2] + P.k[3]) / 4 : 1;
+  return (S && S.any ? S.mean : 1) * aq * (0.9 - 0.252 * w) / 0.9;
+}
 const R_IN = 60, R_OUT = 80; // promoted within R_IN, returned beyond R_OUT
 const MAX_CARS = 26;
 // Loose two-wheelers (kg): a scooter 115, a motorbike 180, a bicycle 15,
@@ -239,7 +250,7 @@ export class CarDynamics {
       prevQ: new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading), q: new THREE.Quaternion(),
       vel: new THREE.Vector3(v.vx, 0, v.vz), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz },
       cr: { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush }, // (the crush its shape was built for)
-      wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0 })), abs: 1,
+      wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0 })),
       // air drag: what the engine gives in top gear, at the game's top speed
       drag: (torque * 0.9 * GEARS[GEARS.length - 1] * diff / R) / (top * top),
     };
@@ -360,6 +371,9 @@ export class CarDynamics {
       // In a puddle: the share of the patch the water lifts off the road
       // (puddles.js, hydroplaning).
       if (r.aq) { lat *= r.aq[wi]; lon *= r.aq[wi]; }
+      // What it rolls on: gravel, a lawn, setts, slabs hold less than the
+      // asphalt the engine's ground stands for (surfaces.js).
+      if (r.sk) { lat *= r.sk[wi]; lon *= r.sk[wi]; }
       res.mLongitudinalImpulse = lon * susp;
       res.mLateralImpulse = lat * susp;
     };
@@ -400,12 +414,14 @@ export class CarDynamics {
     // A battered engine: less pull, and below a fifth it misfires.
     const hr = v.health / v.maxHealth;
     if (fwd > 0 && hr < 0.35) fwd *= (0.45 + 0.55 * hr / 0.35) * (hr < 0.2 && Math.random() < 0.12 ? 0 : 1);
-    // ABS, as on any modern car: the brakes ease off when the wheels lock
-    // (the handbrake is left alone: it is there to lock them).
-    let lock = 0;
-    if (brake && speed > 3) for (const o of r.wheels) if (o.contact && Math.abs(o.av) * v.wheelR < 0.75 * speed) lock++;
-    r.abs = Math.max(0.35, Math.min(1, r.abs + (lock ? -0.2 : 0.1) * n));
-    if (brake && !hb) brake *= r.abs;
+    // ABS, as on any modern car: the brakes ease off before the wheels lock
+    // (the handbrake is left alone: it is there to lock them). The engine's
+    // brakes hold the wheel and push with the least of the brake and the
+    // tyre's grip, so what the ABS lets through sets the stop: the pressure
+    // the ground can take, half the brakes' reach on dry asphalt (~16 m
+    // from 60 km/h), less on wet asphalt, slabs, setts, gravel, a lawn
+    // (groundGrip, surfaces.js). Under walking pace it lets the brakes bite.
+    if (brake && !hb && speed > 3) brake *= ABS_P * groundGrip(v);
     if (!v.flatW) r.flatW = null;
     else {
       // Flat tyres: callbacks on this car's tyres, drag, a pull.
@@ -452,6 +468,35 @@ export class CarDynamics {
           w.tmpR.Set(v.x + fx * h.z + sx * h.x, (v.y || 0) + 0.2, v.z + fz * h.z + sz * h.x);
           bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
         }
+      }
+    }
+    // The ground under each wheel (surfaces.js): its grip in the tyre
+    // callbacks, its rolling resistance here (the tread sinking into gravel
+    // or a soft lawn), the setts' jolts.
+    const S = v.surf;
+    r.sk = S && S.any ? S.k : null;
+    if (r.sk) {
+      this.tyres(r);
+      const nW = Math.max(1, S.n), fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+      const ux = speed > 0.05 ? r.vel.x / speed : 0, uz = speed > 0.05 ? r.vel.z / speed : 0;
+      for (let i = 0; i < nW; i++) {
+        if (S.s[i] <= 0 || !v.wheels[i]) continue;
+        const h = v.wheels[i].parent.position;
+        const N = r.mass * 9.81 / nW;
+        let Fx = 0, Fy = 0, Fz = 0;
+        if (S.crr[i] > 0 && speed > 0.05) {
+          const F = S.crr[i] * N * Math.min(1, speed / 0.8);
+          Fx = -ux * F; Fz = -uz * F;
+        }
+        if (S.s[i] === SURF.SETTS && speed > 1.5) {
+          // (each sett a few millimetres proud of the next: up and down
+          // at the wheel, more the faster it rolls)
+          Fy = N * 0.5 * Math.min(1, speed / 12) * (rndS() - 0.5) * 2;
+        }
+        if (!Fx && !Fy && !Fz) continue;
+        w.tmpV.Set(Fx, Fy, Fz);
+        w.tmpR.Set(v.x + fx * h.z + sx * h.x, (v.y || 0) + 0.25, v.z + fz * h.z + sz * h.x);
+        bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
       }
     }
     r.ctl.SetDriverInput(fwd, Math.max(-1, Math.min(1, r.steer)), brake, hb);

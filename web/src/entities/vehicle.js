@@ -318,7 +318,10 @@ export class Vehicle {
     // In a puddle (systems/puddles.js): what the water the tyres float on
     // leaves of their grip.
     const P = this.pud, aq = P && P.any ? (d.bike ? Math.min(P.k[0], P.k[1]) : (P.k[0] + P.k[1] + P.k[2] + P.k[3]) / 4) : 1;
-    const wetK = (1 - 0.3 * WEATHER.wet) * aq, brakeK = (1 - 0.25 * WEATHER.wet) * aq * (tu ? tu.brake : 1);
+    // And what they roll on (systems/surfaces.js: gravel, a lawn, setts,
+    // slabs against the asphalt; a two-wheeler goes by its weaker tyre).
+    const Sf = this.surf, sk = Sf && Sf.any ? (d.bike ? Math.min(Sf.k[0], Sf.k[1]) : Sf.mean) : 1;
+    const wetK = (1 - 0.3 * WEATHER.wet) * aq * sk, brakeK = (1 - 0.25 * WEATHER.wet) * aq * sk * (tu ? tu.brake : 1);
     this.brakeLight = 0;
     // A ridden two-wheeler (the player's or one of the traffic's) follows
     // its own dynamics (rideBike): it turns by leaning, brakes within what
@@ -355,6 +358,14 @@ export class Vehicle {
     // Air drag (a rider sitting up on a bicycle catches far more of it for
     // his weight: a long descent tops out near 50 km/h).
     vF -= vF * Math.abs(vF) * (d.cycle ? 0.0027 : 0.0009) * dt;
+    // The tread sinking into gravel or a soft lawn (rolling resistance over
+    // the asphalt's, surfaces.js).
+    if (Sf && Sf.any && vF) {
+      let c = 0;
+      for (let i = 0; i < Sf.n; i++) c += Sf.crr[i];
+      c /= Math.max(1, Sf.n);
+      if (c > 0) vF -= Math.sign(vF) * Math.min(Math.abs(vF), c * 9.81 * Math.min(1, Math.abs(vF) / 0.8) * dt);
+    }
     const speedK = Math.min(1, Math.abs(vF) / max);
     const pb = this.bikeYaw !== undefined && this.leanRide;
     // (a two-wheeler's locked rear only steps out a little)
@@ -525,7 +536,8 @@ export class Vehicle {
     this.bikeYaw = (1 - w) * yawK + w * yawLean;
     // Leaned over into a puddle (puddles.js): the water takes the grip the
     // lean needs, the front washes out and the bike goes down.
-    if (!this.lowside && v > 6 && this.pud && this.pud.any && g * Math.tan(Math.abs(this.bikeLean)) > grip * 1.02) this.lowside = Math.sign(this.bikeLean) || 1;
+    // The same on loose gravel, a wet lawn or wet setts (surfaces.js).
+    if (!this.lowside && v > 6 && ((this.pud && this.pud.any) || (this.surf && this.surf.any)) && g * Math.tan(Math.abs(this.bikeLean)) > grip * 1.02) this.lowside = Math.sign(this.bikeLean) || 1;
     // Rear locked while leaned over at speed: the bike goes down.
     if (hb && !d.cycle && v > 10 && Math.abs(this.bikeLean) > 0.48 && !this.lowside) this.lowside = Math.sign(this.bikeLean) || 1;
     // A rider of the traffic grabbing a fistful of brake in a fright
