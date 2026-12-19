@@ -185,7 +185,7 @@ export class Puddles {
         this.foot(p.x, p.z, p.speed, dt);
       }
     }
-    if (this.alive || this.pts) this.drops(dt);
+    if (this.alive || (this.pts && this.pts.visible)) this.drops(dt);
   }
 
   wheels(dt) {
