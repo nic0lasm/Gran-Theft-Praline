@@ -162,7 +162,8 @@ export class Plumes {
     this.emit(pos.x, pos.y, pos.z, {
       vx: rand.range(-0.4, 0.4), vy: hot >= 1 ? rand.range(1.2, 2.4) : rand.range(0.5, 1.2) + hot * 1.2, vz: rand.range(-0.4, 0.4),
       life: (big ? rand.range(5, 6.5) : hot >= 1 ? rand.range(3.6, 5) : rand.range(2.2, 2.9)) * (o && o.life ? o.life : 1),
-      s0: size * 1.1, s1: size * (hot >= 1 ? 5 : 4.5), a0: 0.6 * (o && o.a !== undefined ? o.a : 1),
+      // (a fire's black smoke is thick: opaque at the source, thinning as it spreads)
+      s0: size * 1.1, s1: size * (hot >= 1 ? 5 : 4.5), a0: (big ? 1 : 0.6) * (o && o.a !== undefined ? o.a : 1),
       // (a big fire's smoke: ~3 m/s up in still air, a column of 15-20 m)
       r, g: gg, b, b0: big ? 4.6 : 0.3 + hot * 2.7, tau: big ? 3.2 : 0.8 + hot * 1.6, kh: 1.6, fp: hot >= 1 ? 0.9 : 1.1,
       glow: big ? 0.07 : 0,
@@ -294,7 +295,7 @@ export class Plumes {
       y = Math.max(y + vy * dt, gy[i] + size * 0.38);
       pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
       dat[i * 3] = size;
-      dat[i * 3 + 1] = a0[i] * Math.min(1, age[i] * 6) * Math.pow(1 - t, fp[i]) * (base / size);
+      dat[i * 3 + 1] = a0[i] * Math.min(1, age[i] * 6) * Math.pow(1 - t, fp[i]) * Math.sqrt(base / size);
       dat[i * 3 + 2] += rv[i] * dt * (1 - t);
       // (the glow of the flames under fresh smoke)
       col[i * 4 + 3] = C.gl[i] * Math.exp(-age[i] / 0.5);
