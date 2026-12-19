@@ -81,6 +81,7 @@ import { TearGas } from './systems/tearGas.js';
 import { LampShots } from './systems/lampShots.js';
 import { TreeFall } from './systems/treeFall.js';
 import { Downwash } from './systems/downwash.js';
+import { Wind } from './systems/wind.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
@@ -170,6 +171,7 @@ export class Game {
     this.debris = new StreetDebris(this);
     this.geysers = new Geysers(this); // broken hydrants' columns of water
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
+    this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
     this.loosePanels = new LoosePanels(this);
@@ -791,6 +793,7 @@ export class Game {
         this.lampShots.reset();
         this.treeFall.reset();
         this.downwash.reset();
+        this.wind.reset();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         if (snap && this.custody.begin(snap)) return;
@@ -1197,6 +1200,7 @@ export class Game {
     this.treeFall.update(dt);
     this.geysers.update(dt);
     this.downwash.update(dt);
+    this.wind.update(dt);
     this.carry.update(dt);
     this.looseWheels.update(dt);
     this.loosePanels.update(dt);

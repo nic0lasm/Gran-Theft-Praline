@@ -247,8 +247,17 @@ export class Soundscape {
       // Wind: up the hill, out in the open, in storms.
       const open = 1 - e.closed;
       const storm = (w.state === 'orage' ? 0.6 : 0) + rain * 0.25 + (w.overcast || 0) * 0.15;
-      set('wind', clamp(highWind * 0.8 + open * 0.15 + storm * 0.6 + e.water * 0.2, 0, 1));
-      set('wind-strong', clamp(highWind * 0.5 + storm - 0.4, 0, 1));
+      // (the street's wind where the player stands, its gusts heard as they
+      // come through: systems/wind.js)
+      const W = g.wind;
+      if (W && W.on) {
+        const u = W.here || 0;
+        set('wind', clamp(highWind * 0.8 + smooth(1.5, 9, u) * 0.85 + e.water * 0.1, 0, 1));
+        set('wind-strong', clamp(highWind * 0.5 + smooth(7, 16, u), 0, 1));
+      } else {
+        set('wind', clamp(highWind * 0.8 + open * 0.15 + storm * 0.6 + e.water * 0.2, 0, 1));
+        set('wind-strong', clamp(highWind * 0.5 + storm - 0.4, 0, 1));
+      }
       set('rain', rain * (car ? 0.25 : 1));
       set('rain-roof', car ? rain : 0);
       set('fourviere-day', hill * day);

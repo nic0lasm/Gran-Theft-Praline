@@ -364,7 +364,9 @@ export class WeatherSystem {
       u.uCam.value.copy(cam);
       u.uTime.value = this.time;
       u.uAmount.value = clamp(this.rain * 1.1, 0, 1);
-      u.uWind.value.set(Math.cos(this.windA) * wind, Math.sin(this.windA) * wind);
+      // (the street's wind slants the drops, systems/wind.js; this one only
+      // without it)
+      if (!g.wind || !g.wind.on) u.uWind.value.set(Math.cos(this.windA) * wind, Math.sin(this.windA) * wind);
       // Streaks catch the light: a little brighter than what is behind them,
       // and shining where they fall through a street lamp's light.
       u.uColor.value.setRGB(lit * 1.8, lit * 1.9, lit * 2.05);

@@ -267,21 +267,42 @@ export function buildKiosks(world, at, { buildings, kiosks, flags, toilets, pav 
     ['#002395', '#ffffff', '#ed2939'].forEach((col, i) => { x.fillStyle = col; x.fillRect(i * 32, 0, 32, 64); });
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    // A cloth in a light breeze: folds baked in, the free end sagging.
-    const fg = new THREE.PlaneGeometry(1.8, 1.2, 12, 1);
-    const pos = fg.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const u = (pos.getX(i) + 0.9) / 1.8;
-      pos.setZ(i, Math.sin(u * 7.5) * 0.1 * u);
-      pos.setY(i, pos.getY(i) - u * u * 0.2);
-    }
+    // The cloth flies downwind from the pole (systems/wind.js turns it):
+    // hanging down the pole in a calm, streaming out and rippling, its free
+    // end snapping, as the wind gets up.
+    const fg = new THREE.PlaneGeometry(1.8, 1.2, 16, 4);
     fg.translate(0.9, 0, 0);
-    fg.computeVertexNormals();
-    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.85 }));
+    const uU = { value: 0 }, uT = { value: 0 };
+    const fm = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.85 });
+    fm.onBeforeCompile = (sh) => {
+      sh.uniforms.uFlagU = uU; sh.uniforms.uFlagT = uT;
+      sh.vertexShader = 'uniform float uFlagU;\nuniform float uFlagT;\n' + sh.vertexShader
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        {
+          float fu = position.x / 1.8, fa = (0.05 + 0.013 * uFlagU) * fu;
+          float fk = 7.0 - 0.15 * min(uFlagU, 20.0);
+          float slope = fa * fk * cos(fu * fk - uFlagT) + 0.6 * fa * 13.0 * cos(fu * 13.0 - 1.7 * uFlagT + position.y * 1.3);
+          objectNormal = normalize(vec3(-slope / 1.8, 0.0, 1.0));
+        }`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float fu = position.x / 1.8, fa = (0.05 + 0.013 * uFlagU) * fu;
+          float fk = 7.0 - 0.15 * min(uFlagU, 20.0);
+          transformed.z += fa * sin(fu * fk - uFlagT) + 0.6 * fa * sin(fu * 13.0 - 1.7 * uFlagT + position.y * 1.3);
+          // (it hangs down the pole in a calm, the hoist held along it,
+          // lifted out as the wind gets up)
+          float droop = 1.3 * clamp(1.0 - uFlagU / 7.0, 0.0, 1.0) * (0.6 + 0.4 * fu);
+          transformed.xy = vec2(cos(droop) * transformed.x, transformed.y - sin(droop) * transformed.x);
+        }`);
+    };
+    const flag = new THREE.Mesh(fg, fm);
     flag.position.set(p.x + 0.05, 8.25, p.z);
     flag.rotation.y = -0.25;
-    flag.castShadow = true;
+    // (a cloth turning in the wind would keep the cached shadows redrawn)
+    flag.castShadow = false;
+    flag.userData.noBatch = true;
     group.add(flag);
+    (world.windFlags || (world.windFlags = [])).push({ mesh: flag, x: p.x, y: 8.25, z: p.z, u: uU, t: uT });
     g.set(g.ix(p.x), g.iz(p.z), T.OBST);
     out.shapes.push([{ x: p.x - 0.2, z: p.z - 0.2 }, { x: p.x + 0.2, z: p.z - 0.2 }, { x: p.x + 0.2, z: p.z + 0.2 }, { x: p.x - 0.2, z: p.z + 0.2 }]);
   }

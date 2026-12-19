@@ -703,14 +703,25 @@ export class Humanoid {
   setUmbrella(on) {
     if (!on) { if (this.umbrella) this.umbrella.visible = false; return; }
     if (!this.umbrella) {
-      const m = new THREE.Mesh(umbrellaGeo(rand.pick(UMB_COLORS)), UMB_MAT);
+      const color = rand.pick(UMB_COLORS);
+      const m = new THREE.Mesh(umbrellaGeo(color), UMB_MAT);
       m.userData.shared = true;
+      m.userData.umbColor = color;
       m.castShadow = true;
       m.position.set(-0.17, 0.19, 0.34);
       this.hips.add(m);
       this.umbrella = m;
     }
+    this.umbrellaInside(false);
     this.umbrella.visible = true;
+  }
+
+  // Turned inside out by a squall (systems/wind.js), or set right.
+  umbrellaInside(on) {
+    const m = this.umbrella;
+    if (!m || !!m.userData.inside === on) return;
+    m.userData.inside = on;
+    m.geometry = umbrellaGeo(m.userData.umbColor ?? UMB_COLORS[0], on);
   }
 
   // Swap what the right hand holds: 'pistol' | 'smg' | 'long' | 'sniper' | 'grenade' | 'molotov'.
@@ -1615,7 +1626,10 @@ export class Humanoid {
     if (this.umbrella && this.umbrella.visible) {
       if (state === 'walk' || state === 'idle' || state === 'run' || state === 'phone') {
         al = -0.3; alz = 0.1; el = -1.0;
-        this.umbrella.rotation.x = -this.hips.rotation.x;
+        // (held into the wind: systems/wind.js)
+        const wt = this.umbTilt;
+        this.umbrella.rotation.x = -this.hips.rotation.x + (wt ? wt.x : 0);
+        this.umbrella.rotation.z = wt ? wt.z : 0;
       } else this.umbrella.visible = false;
     }
     // Hand in hand: that arm a little out towards the other, the hands
@@ -1700,10 +1714,15 @@ export class Humanoid {
 const UMB_COLORS = [0x15161a, 0x15161a, 0x15161a, 0x1d2b4d, 0x5a1622, 0xa8222a, 0x24452f, 0xc9b48a, 0x3a3f46, 0x6b2a5e];
 const UMB_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0, side: THREE.DoubleSide });
 const UMB_GEO = {};
-function umbrellaGeo(color) {
-  if (UMB_GEO[color]) return UMB_GEO[color];
-  // Eight flat panels, a shaft, a wooden handle and the ferrule on top.
-  const canopy = lathe([[0.001, 0.2], [0.17, 0.185], [0.33, 0.13], [0.47, 0.04], [0.52, -0.02]], 8);
+function umbrellaGeo(color, inside = false) {
+  const key = inside ? color + ':in' : color;
+  if (UMB_GEO[key]) return UMB_GEO[key];
+  // Eight flat panels, a shaft, a wooden handle and the ferrule on top;
+  // turned inside out, the panels thrown up into a cup round the ferrule,
+  // the ribs splayed.
+  const canopy = inside
+    ? lathe([[0.001, 0.2], [0.12, 0.23], [0.22, 0.33], [0.3, 0.46], [0.36, 0.56]], 8)
+    : lathe([[0.001, 0.2], [0.17, 0.185], [0.33, 0.13], [0.47, 0.04], [0.52, -0.02]], 8);
   const parts = [
     part(canopy, color, 0, 0.78, 0),
     part(BASE.cyl, 0x2a2a2a, 0, 0.46, 0, 0.011, 0.86, 0.011),
@@ -1711,9 +1730,9 @@ function umbrellaGeo(color) {
     part(BASE.cyl, 0x9a9a9a, 0, 1.0, 0, 0.008, 0.06, 0.008),
   ];
   canopy.dispose();
-  UMB_GEO[color] = mergeParts(parts);
+  UMB_GEO[key] = mergeParts(parts);
   for (const p of parts) p.dispose();
-  return UMB_GEO[color];
+  return UMB_GEO[key];
 }
 
 // Smartphone in the right hand (calls, photos, selfies), made on first use.

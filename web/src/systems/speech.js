@@ -66,6 +66,7 @@ export const LINES = {
   pickLater: ['Mon portefeuille ?! On m’a volé !', 'Attends… où est mon portefeuille ?', 'Non, non, non… ma carte bleue !', 'On m’a fait les poches !'],
   bloodSeen: ['Oh mon Dieu, vous saignez !', 'C’est du sang, ça ?!', 'Il est couvert de sang…', 'Monsieur, ça va ? Vous êtes blessé ?', 'Qu’est-ce qu’il a fait, lui ?', 'Faut appeler quelqu’un, non ?'],
   bloodCop: ['Monsieur, vous êtes blessé ? Qu’est-ce qui s’est passé ?', 'Tout va bien ? C’est votre sang, ça ?', 'Hé, vous ! D’où vient ce sang ?', 'Allez vous faire soigner, monsieur.'],
+  umbrellaGone: ['Ah non, mon parapluie !', 'Saleté de vent !', 'Il est fichu, celui-là…', 'Vingt euros à la poubelle !', 'Mais quel temps de chien !', 'Retourné, évidemment.'],
   rotorWash: ['Mais il est fou, avec son hélico !', 'J’ai du gravier plein les yeux !', 'On n’est pas à l’aéroport, ici !', 'Il va se poser où, lui ?!', 'Ma coiffure !', 'Holà, le vent !'],
   carNudge: ['Ho ! Doucement !', 'Eh ! Vous me rentrez dedans !', 'Mais il me pousse avec sa voiture !', 'Vous voyez pas qu’il y a du monde ?', 'Hé ! Le pare-chocs !', 'Freinez, bon sang !'],
   carKick: ['Tiens, prends ça !', 'La prochaine fois, regarde devant toi !', 'Et ta carrosserie, tu la veux comment ?', 'Va apprendre à conduire !'],

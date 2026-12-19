@@ -5,6 +5,7 @@
 // the wind.
 
 import * as THREE from 'three';
+import { WIND_FX } from '../systems/windFx.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from '../util.js';
 
@@ -566,6 +567,22 @@ export function barkOf(genus) {
   return { bark: SMOOTH.has(genus) ? 2 : 1, tint: BARK_TINT[genus] || [1, 1, 1] };
 }
 
+// The wind of the street (systems/wind.js), in a tree's vertex shader
+// (crown and the limbs under it): this tree's gust (the same puffs as the
+// game's, rolling downwind across the trees), the tree bent downwind above
+// the fork as the square of it, swinging a little about that. hh: height
+// above the fork (model metres), ip: the tree's foot. Leaves wU (m/s).
+const WIND_BEND = `
+        float wXi = ip.x * uWindD.x + ip.z * uWindD.y, wEt = -ip.x * uWindD.y + ip.z * uWindD.x;
+        float wG = 0.55 * sin(0.06981 * wXi + 0.021 * wEt - uWindPh.x) + 0.3 * sin(0.16982 * wXi - 0.085 * wEt + 1.7 - uWindPh.y)
+          + 0.15 * sin(0.36960 * wXi + 0.12 * wEt + 4.1 - uWindPh.z);
+        float wU = uWindD.z * max(0.2, 1.0 + uWindD.w * (wG > 0.0 ? 2.2 : 1.3) * wG);
+        float wBend = 0.0022 * wU * wU * (1.0 + 0.16 * sin(uWind * 2.4 + ip.x * 0.37 + ip.z * 0.29)) * hh * hh / 64.0;
+        mat3 wIm = mat3(instanceMatrix);
+        transformed += (transpose(wIm) * vec3(uWindD.x, 0.0, uWindD.y)) * wBend
+          / vec3(dot(wIm[0], wIm[0]), dot(wIm[1], wIm[1]), dot(wIm[2], wIm[2]));
+`;
+
 let KIT = null;
 const withFar = (g, far) => { g.userData.far = far; return g; };
 
@@ -581,16 +598,20 @@ export function treeKit() {
   const twigMat = new THREE.MeshStandardMaterial({ map: twigTexture(), alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
   const cardShader = (glow) => (shader) => {
     shader.uniforms.uWind = wind;
+    shader.uniforms.uWindD = WIND_FX.uWindD;
+    shader.uniforms.uWindPh = WIND_FX.uWindPh;
     shader.uniforms.uLeafGlow = { value: glow };
-    shader.vertexShader = 'uniform float uWind;\nvarying float vLeafAO;\n' + shader.vertexShader
+    shader.vertexShader = 'uniform float uWind;\nuniform vec4 uWindD;\nuniform vec3 uWindPh;\nvarying float vLeafAO;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vLeafAO = clamp(length(normal), 0.0, 1.0);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         float hh = max(0.0, position.y - 4.0);
         vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
-        transformed.x += sin(uWind * 1.3 + ip.x * 0.21 + position.y * 0.7) * 0.03 * hh;
-        transformed.z += cos(uWind * 1.1 + ip.z * 0.23 + position.x * 0.6) * 0.026 * hh;
-        transformed.y += sin(uWind * 2.3 + position.x * 2.0 + ip.z) * 0.018 * hh;
+        ${WIND_BEND}
+        float wFl = clamp(0.3 + wU / 6.0, 0.3, 2.5);
+        transformed.x += sin(uWind * 1.3 + ip.x * 0.21 + position.y * 0.7) * 0.03 * hh * wFl;
+        transformed.z += cos(uWind * 1.1 + ip.z * 0.23 + position.x * 0.6) * 0.026 * hh * wFl;
+        transformed.y += sin(uWind * 2.3 + position.x * 2.0 + ip.z) * 0.018 * hh * wFl;
       #endif`);
     shader.fragmentShader = 'uniform float uLeafGlow;\nvarying float vLeafAO;\n' + shader.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vLeafAO;')
@@ -632,6 +653,22 @@ export function treeKit() {
   // The barks: 0 plane tree (the default), 1 furrowed, 2 smooth (barkOf).
   const trunkMats = [barkMaps(), furrowedBarkMaps(), smoothBarkMaps()].map((bark, i) =>
     new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: i === 2 ? 0.7 : 0.88, vertexColors: true }));
+  // (the limbs go with the crown in the wind; the trunk below the fork stands)
+  for (const m of trunkMats) {
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind; shader.uniforms.uWindD = WIND_FX.uWindD; shader.uniforms.uWindPh = WIND_FX.uWindPh;
+      shader.vertexShader = 'uniform float uWind;\nuniform vec4 uWindD;\nuniform vec3 uWindPh;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float hh = max(0.0, position.y - 4.0);
+          if (hh > 0.0) {
+            vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+            ${WIND_BEND}
+          }
+        #endif`);
+    };
+    m.customProgramCacheKey = () => 'tree-bark-wind';
+  }
   const seeds = [101, 202, 303], shapes = seeds.map((sd) => treeShape(sd));
   // (each trunk with its far version, drawn beyond some distance: chunker.js)
   const trunkGeos = shapes.map((sh) => trunkGeometry(sh));
