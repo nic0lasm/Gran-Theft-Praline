@@ -357,6 +357,9 @@ export class CarDynamics {
       if (r.flatW && r.flatW[wi]) { lat *= 0.45; lon *= 0.55; }
       // No wheel at all: the bare disc on the road, steel on asphalt.
       if (r.lostW && r.lostW[wi]) { lat *= 0.6; lon *= 0.5; }
+      // In a puddle: the share of the patch the water lifts off the road
+      // (puddles.js, hydroplaning).
+      if (r.aq) { lat *= r.aq[wi]; lon *= r.aq[wi]; }
       res.mLongitudinalImpulse = lon * susp;
       res.mLateralImpulse = lat * susp;
     };
@@ -430,6 +433,25 @@ export class CarDynamics {
         w.tmpV.Set(-fx * F * sgn, 0, -fz * F * sgn);
         w.tmpR.Set(v.x + fx * h.z + sx * h.x, 0.3, v.z + fz * h.z + sz * h.x);
         bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
+      }
+    }
+    // Standing water (puddles.js): the tyres plough it aside, each pulled
+    // back where it runs through it, and float on it at speed.
+    const P = v.pud;
+    r.aq = P && P.any ? P.k : null;
+    if (r.aq) {
+      this.tyres(r);
+      if (speed > 1) {
+        const pz = this.game.puddles, ux = r.vel.x / speed, uz = r.vel.z / speed;
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+        for (let i = 0; i < P.n; i++) {
+          const F = pz.drag(v, i, speed);
+          if (!F || !v.wheels[i]) continue;
+          const h = v.wheels[i].parent.position;
+          w.tmpV.Set(-ux * F, 0, -uz * F);
+          w.tmpR.Set(v.x + fx * h.z + sx * h.x, (v.y || 0) + 0.2, v.z + fz * h.z + sz * h.x);
+          bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_Activate);
+        }
       }
     }
     r.ctl.SetDriverInput(fwd, Math.max(-1, Math.min(1, r.steer)), brake, hb);

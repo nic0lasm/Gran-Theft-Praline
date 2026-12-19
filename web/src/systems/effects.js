@@ -452,7 +452,8 @@ export class Effects {
       const drag = 1 - 1.8 * dt;
       vel[i * 3] *= drag; vel[i * 3 + 2] *= drag;
       pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] = Math.max(0.05, pos[i * 3 + 1] + vel[i * 3 + 1] * dt); pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
-      const c = Math.min(1, k * 2) * 0.032 * day;
+      // (a fine grey mist: a hundred of these overlap behind a fast car)
+      const c = Math.min(1, k * 2) * 0.012 * day;
       col[i * 3] = c; col[i * 3 + 1] = c * 1.03; col[i * 3 + 2] = c * 1.08;
       if (life[i] > 0) alive++;
       else col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0;
@@ -623,26 +624,6 @@ export class Effects {
     seg.userData = { pos, col, vel: new Float32Array(cap * 3), life: new Float32Array(cap), n: 0, cap, noLod: true };
     this.rimPts = seg;
     this.scene.add(seg);
-  }
-
-  // A car through the water at the kerb: a sheet thrown out sideways
-  // (side ±1 from the car), on the same mist as the wheel spray.
-  splashSheet(v, side, k) {
-    if (!this.sprayPts) this.initSpray();
-    const U = this.sprayPts.userData, pos = U.pos, vel = U.vel, life = U.life;
-    const fx = Math.sin(v.heading), fz = Math.cos(v.heading), rx = fz * side, rz = -fx * side;
-    const n = Math.round(40 * k);
-    for (let j = 0; j < n; j++) {
-      const i = U.n % U.cap; U.n++;
-      const a = rand.range(-0.7, 0.4);
-      pos[i * 3] = v.x + fx * v.halfL * a + rx * v.halfW;
-      pos[i * 3 + 1] = 0.1 + (v.y || 0);
-      pos[i * 3 + 2] = v.z + fz * v.halfL * a + rz * v.halfW;
-      const out = rand.range(2.5, 5.5) * k;
-      vel[i * 3] = v.vx * 0.3 + rx * out; vel[i * 3 + 1] = rand.range(1.5, 3.2) * k; vel[i * 3 + 2] = v.vz * 0.3 + rz * out;
-      life[i] = rand.range(0.5, 0.9);
-    }
-    this.sprayPts.visible = true;
   }
 
   initSpray() {

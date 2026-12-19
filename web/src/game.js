@@ -122,6 +122,7 @@ import { BODY_MAT } from './entities/humanoid.js';
 import { dist, rand, clamp, formatMoney, drainGrowPool } from './util.js';
 import { StreetDebris } from './systems/debris.js';
 import { Geysers } from './systems/geyser.js';
+import { Puddles } from './systems/puddles.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
@@ -172,6 +173,7 @@ export class Game {
     this.alarms = new Set(); // cars whose alarm is going off
     this.debris = new StreetDebris(this);
     this.geysers = new Geysers(this); // broken hydrants' columns of water
+    this.puddles = new Puddles(this); // the water standing on the street: tyres, splashes
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
@@ -797,6 +799,7 @@ export class Game {
         this.lampShots.reset();
         this.treeFall.reset();
         this.downwash.reset();
+        this.puddles.reset();
         this.wind.reset();
         this.waves.reset();
         this.fireSpread.reset();
@@ -1197,6 +1200,7 @@ export class Game {
     this.checkpoints.update(dt);
     if (!this.interior) this.plunge.probe();
     if (!this.interior) { this.debris.pre(dt); this.treeFall.pre(); }
+    this.puddles.update(dt);
     this.bodies.update(dt);
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); this.spills.update(dt); }

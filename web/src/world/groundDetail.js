@@ -364,6 +364,18 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(gdHash(i), gdHash(i + vec2(1.0, 0.0)), f.x), mix(gdHash(i + vec2(0.0, 1.0)), gdHash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      // The puddles' noise: an integer hash, which the CPU reproduces bit for
+      // bit (systems/puddles.js reads the water under the tyres from it).
+      float gdPHash(vec2 p) {
+        uvec2 q = uvec2(ivec2(p) + 32768);
+        uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u);
+        h ^= h >> 16u; h *= 2246822519u; h ^= h >> 13u; h *= 3266489917u; h ^= h >> 16u;
+        return float(h >> 8u) / 16777216.0;
+      }
+      float gdPNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gdPHash(i), gdPHash(i + vec2(1.0, 0.0)), f.x), mix(gdPHash(i + vec2(0.0, 1.0)), gdPHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
       // Granite setts (slots 6 and 7) at the world point w, hex-tiled as in
       // gpHex, but each patch turned so that its courses run square to the
       // nearest wall (across the lane: the gradient of the wall distance at
@@ -851,7 +863,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         float gdPud = 0.0;
         vec2 gdRipV = vec2(0.0);
         if (gdK < 2.5 && uWet > 0.3) {
-          float n = gdNoise(vGWorld.xz * 0.13) * 0.6 + gdNoise(vGWorld.xz * 0.41 + 11.0) * 0.3 + (gdC.r - 0.5) * 0.35;
+          float n = gdPNoise(vGWorld.xz * 0.13) * 0.6 + gdPNoise(vGWorld.xz * 0.41 + 11.0) * 0.3 + (gdC.r - 0.5) * 0.35;
           n += 0.22 * smoothstep(0.9, 0.1, abs(gdD.y + 0.3)) * step(gdD.y, 0.0);
           float th = 0.74 - 0.12 * uWet;
           gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, uWet);
@@ -865,10 +877,10 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           if (sd > uSpill[i].z * 2.6) continue;
           float gut = smoothstep(1.1, 0.0, abs(gdD.y + 0.3)) * step(gdD.y, 0.4);
           sd *= mix(1.0, 0.42, gut);
-          float sr = uSpill[i].z * (0.78 + 0.4 * gdNoise(vGWorld.xz * 0.55 + float(i) * 7.3));
+          float sr = uSpill[i].z * (0.78 + 0.4 * gdPNoise(vGWorld.xz * 0.55 + float(i) * 7.3));
           float sk = smoothstep(sr, sr * 0.72, sd) * uSpill[i].w * (gdK > 2.5 ? 0.6 : 1.0);
           gdW = max(gdW, sk);
-          float sn = gdNoise(vGWorld.xz * 0.9 + 3.0) * 0.6 + (gdC.r - 0.5) * 0.5 + smoothstep(sr * 0.5, 0.0, sd) * 0.6 + gut * 0.25;
+          float sn = gdPNoise(vGWorld.xz * 0.9 + 3.0) * 0.6 + (gdC.r - 0.5) * 0.5 + smoothstep(sr * 0.5, 0.0, sd) * 0.6 + gut * 0.25;
           gdPud = max(gdPud, sk * smoothstep(0.42, 0.62, sn) * (gdK < 2.5 ? 1.0 : 0.4));
         }
         diffuseColor.rgb *= mix(1.0, 0.6, gdW) * mix(1.0, 0.6, gdPud);`)

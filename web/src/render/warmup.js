@@ -232,6 +232,8 @@ export class Warmup {
     // (and a block of plastic, its lamp lit)
     try { for (const o of chargeWarmMeshes()) holder.add(o); } catch (e) { /* when it comes */ }
     try { if (!g.effects.cloud) g.effects.initCloud(); const C = g.effects.cloud.m, F = g.effects.plumes.flames.m; holder.add(new THREE.Mesh(C.geometry, C.material), new THREE.Mesh(F.geometry, F.material)); } catch (e) { /* when it comes */ }
+    // (and the water thrown out of the puddles)
+    try { if (!g.puddles.pts) g.puddles.init(); const P = g.puddles.pts; holder.add(new THREE.Points(P.geometry, P.material)); } catch (e) { /* when it comes */ }
     // (and the cars' broken glass and lamps, put on at their first crash)
     try { const bg = new THREE.BoxGeometry(0.1, 0.1, 0.1); for (const m of Object.values(CAR_MAT)) if (m && m.isMaterial) { const o = new THREE.Mesh(bg, m); o.castShadow = o.receiveShadow = true; holder.add(o); } } catch (e) { /* when it comes */ }
     // (and a dog's lead; the sprites of speech bubbles (no fog) and of

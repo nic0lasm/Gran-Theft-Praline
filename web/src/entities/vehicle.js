@@ -315,7 +315,10 @@ export class Vehicle {
     const thr = this.stalled ? (controls.throttle < 0 && vF > 0.5) || (controls.throttle > 0 && vF < -0.5) ? controls.throttle : 0 : controls.throttle;
     this.sprint = spr;
     // Wet roads: tyres hold less and brakes bite later.
-    const wetK = 1 - 0.3 * WEATHER.wet, brakeK = (1 - 0.25 * WEATHER.wet) * (tu ? tu.brake : 1);
+    // In a puddle (systems/puddles.js): what the water the tyres float on
+    // leaves of their grip.
+    const P = this.pud, aq = P && P.any ? (d.bike ? Math.min(P.k[0], P.k[1]) : (P.k[0] + P.k[1] + P.k[2] + P.k[3]) / 4) : 1;
+    const wetK = (1 - 0.3 * WEATHER.wet) * aq, brakeK = (1 - 0.25 * WEATHER.wet) * aq * (tu ? tu.brake : 1);
     this.brakeLight = 0;
     // A ridden two-wheeler (the player's or one of the traffic's) follows
     // its own dynamics (rideBike): it turns by leaning, brakes within what
@@ -520,6 +523,9 @@ export class Vehicle {
     const w = vF > 0 ? clamp((v - 2.5) / 3.5, 0, 1) : 0;
     const yawLean = vF > 0.5 ? (g * Math.tan(this.bikeLean)) / vF : 0;
     this.bikeYaw = (1 - w) * yawK + w * yawLean;
+    // Leaned over into a puddle (puddles.js): the water takes the grip the
+    // lean needs, the front washes out and the bike goes down.
+    if (!this.lowside && v > 6 && this.pud && this.pud.any && g * Math.tan(Math.abs(this.bikeLean)) > grip * 1.02) this.lowside = Math.sign(this.bikeLean) || 1;
     // Rear locked while leaned over at speed: the bike goes down.
     if (hb && !d.cycle && v > 10 && Math.abs(this.bikeLean) > 0.48 && !this.lowside) this.lowside = Math.sign(this.bikeLean) || 1;
     // A rider of the traffic grabbing a fistful of brake in a fright

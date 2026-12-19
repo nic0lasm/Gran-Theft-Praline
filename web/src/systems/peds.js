@@ -22,11 +22,14 @@ import { matrixStill, stillAt } from '../render/matrices.js';
 const PED_M = 75 / 1400; // a person, in the cars' unit of mass (entities/vehicle.js massOf)
 const UP = new THREE.Vector3(0, 1, 0);
 // Beside a car (±1, the side), within the sheet its wheels throw up.
-function splashSide(v, fx, fz, x, z) {
-  const dx = x - v.x, dz = z - v.z;
-  if (Math.abs(dx) > 6 || Math.abs(dz) > 6) return 0;
+// Which side of vehicle v (heading fx, fz) a sheet of water thrown `reach`
+// metres out from its tyres meets someone at (x, z): 1 on the car's +x
+// side (its left), -1 on the other, 0 neither.
+function splashSide(v, fx, fz, x, z, reach) {
+  const dx = x - v.x, dz = z - v.z, R = v.halfW + reach;
+  if (Math.abs(dx) > R + v.halfL || Math.abs(dz) > R + v.halfL) return 0;
   const along = dx * fx + dz * fz, lat = dx * fz - dz * fx, al = Math.abs(lat);
-  if (Math.abs(along) > v.halfL || al < v.halfW + 0.1 || al > v.halfW + 1.7) return 0;
+  if (along > v.halfL + 0.4 * reach || along < -v.halfL || al < v.halfW + 0.1 || al > R) return 0;
   return lat > 0 ? 1 : -1;
 }
 
@@ -2071,42 +2074,43 @@ export class PedSystem {
     }
   }
 
-  // Wet roads: a car going fast close along the kerb throws a sheet of
-  // water over whoever stands there (the player too).
+  // A car through a puddle throws a sheet of water out of it
+  // (puddles.js: the sides whose tyres are in it, how much, how far):
+  // whoever stands there is soaked, the more the deeper and faster.
   splashes() {
-    const g = this.game, pl = g.player, S = g.speech, fast = this.fast;
-    for (let i = 0; i < fast.length; i++) {
-      const v = fast[i];
-      if (v.isBoat || v.def.bike || v.speed < 8.5 || v.dead) continue;
+    const g = this.game, pl = g.player, S = g.speech, sheets = g.puddles.sheets;
+    for (const [v, sh] of sheets) {
+      if (v.isBoat || v.def.bike || v.dead || g.time - sh.t > 0.15) continue;
       if (Math.abs(v.x - pl.x) > 60 || Math.abs(v.z - pl.z) > 60) continue;
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+      const k = Math.min(1, sh.kg / 3), R = sh.reach;
+      const hit = (x, z) => { const s = splashSide(v, fx, fz, x, z, R); return s && sh.side & (s > 0 ? 1 : 2) ? s : 0; };
       let sheet = 0;
       for (let j = 0; j < this.list.length; j++) {
         const p = this.list[j];
         if (p.dead || p.inVehicle || p.fly || p.rag || (p.splashAt ?? -99) > g.time - 12) continue;
-        const s = splashSide(v, fx, fz, p.x, p.z);
+        const s = hit(p.x, p.z);
         if (!s) continue;
         p.splashAt = g.time; sheet = s;
-        p.h.flinch(fz * s, -fx * s, 0.7, 'chest', p.vh ?? p.heading);
-        if (!p.cop && !p.persistent && !p.brain && CALM.has(p.state) && p.state !== 'sit') {
+        p.h.flinch(fz * s, -fx * s, 0.35 + 0.4 * k, 'chest', p.vh ?? p.heading);
+        if (k > 0.25 && !p.cop && !p.persistent && !p.brain && CALM.has(p.state) && p.state !== 'sit') {
           p.releaseActivity();
           p.state = 'watch'; p.timer = rand.range(2, 3.5); p.faceP = { x: v.x + v.vx * 0.6, z: v.z + v.vz * 0.6 }; p.speed = 0;
         }
-        if (S) S.say(p, v === pl.vehicle ? 'splashed' : 'splashedAny', { cd: 5, force: v === pl.vehicle });
+        if (S && k > 0.15) S.say(p, v === pl.vehicle ? 'splashed' : 'splashedAny', { cd: 5, force: v === pl.vehicle });
       }
       if (!pl.vehicle && !pl.dead && (pl.splashAt ?? -99) < g.time - 6) {
-        const s = splashSide(v, fx, fz, pl.x, pl.z);
+        const s = hit(pl.x, pl.z);
         if (s) {
           pl.splashAt = g.time; sheet = s;
-          pl.stains.wet = 1;
-          pl.h.flinch(fz * s, -fx * s, 0.6, 'chest', pl.heading);
+          pl.stains.wet = Math.max(pl.stains.wet, 0.4 + 0.6 * k);
+          pl.h.flinch(fz * s, -fx * s, 0.3 + 0.35 * k, 'chest', pl.heading);
           pl.glanceAt(v.x, v.z, 1.5);
         }
       }
       if (sheet) {
-        g.effects.splashSheet(v, sheet, Math.min(1.4, v.speed / 12));
-        const dp = dist(v.x, v.z, pl.x, pl.z);
-        if (dp < 40) g.audio.noiseBurst(0.35, 1400, 0.35 * (1 - dp / 40));
+        const dp = Math.hypot(v.x - pl.x, v.z - pl.z);
+        if (dp < 40) g.audio.noiseBurst(0.35, 1400, (0.15 + 0.25 * k) * (1 - dp / 40));
       }
     }
   }
@@ -2708,7 +2712,7 @@ export class PedSystem {
     // The bodies lying in the street, for the cars' wheels (carDynamics.js
     // overBodies): a line from the head down past the feet.
     this.lying();
-    if (WEATHER.wet > 0.4 && !g.interior) this.splashes();
+    if (g.puddles.sheets.size && !g.interior) this.splashes();
     if (this.hidden.length && !g.interior && (this.unhideT = (this.unhideT || 0) - dt) <= 0) { this.unhideT = 0.5; this.unhide(); }
     if (!g.interior && g.traffic.sirens && g.traffic.sirens.length && (this.sirenT = (this.sirenT || 0) - dt) <= 0) { this.sirenT = 0.5; this.sirenLook(); }
     for (let i = this.list.length - 1; i >= 0; i--) {
