@@ -63,7 +63,7 @@ const LIT = [
 ];
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const _w = { x: 0, y: 0, z: 0, u: 0 };
+const _w = { x: 0, y: 0, z: 0, u: 0 }, _w3 = { x: 0, y: 0, z: 0, u: 0 };
 
 
 // The gusts' shape at (x, z) for the way (dx, dz) and phases (p1, p2, p3):
@@ -159,6 +159,19 @@ export class Wind {
     // (a gust near the ground lifts what it meets a little)
     out.y = yr < 3 ? Math.max(0, G - 1) * 0.12 * u : 0;
     out.u = Math.hypot(out.x, out.y, out.z);
+    return out;
+  }
+
+  // The air at (x, y, z): the city's wind and the wash of any rotor near,
+  // what carries smoke, flames, gas and canopies (out.x, y, z, u).
+  air(x, y, z, out = _w) {
+    this.at(x, y, z, out);
+    const dw = this.game.downwash;
+    if (dw && dw.src && dw.src.length) {
+      dw.windAt(x, y, z, _w3);
+      out.x += _w3.x; out.y += _w3.y; out.z += _w3.z;
+      out.u = Math.hypot(out.x, out.y, out.z);
+    }
     return out;
   }
 

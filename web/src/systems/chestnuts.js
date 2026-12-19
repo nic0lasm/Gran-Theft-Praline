@@ -249,8 +249,8 @@ export class Chestnuts {
     if ((this.smokeT -= dt) <= 0) {
       this.smokeT = rand.range(0.5, 0.9);
       const a = S.h, cx = S.x - Math.sin(a) * 0.18 - Math.cos(a) * 0.33, cz = S.z - Math.cos(a) * 0.18 + Math.sin(a) * 0.33;
-      const wa = g.weather ? g.weather.windA || 0 : 0;
-      g.effects.tyreCloud(cx, 1.65, cz, Math.cos(wa) * 0.35, Math.sin(wa) * 0.35, 0.12);
+      // (the roaster's smoke, carried off by the air like any other)
+      g.effects.tyreCloud(cx, 1.65, cz, 0, 0, 0.12);
     }
     if (d < 12 && g.audio.ctx && (this.crackT -= dt) <= 0) { this.crackT = rand.range(0.25, 1.4); g.audio.noiseBurst(0.03, rand.range(2500, 4500), 0.05 * (1 - d / 12), 1.5, 'bandpass'); }
     if (!S.fled && d < 30 && (this.callT -= dt) <= 0) {

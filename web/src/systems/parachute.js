@@ -24,6 +24,7 @@ import { clamp, lerp, dist, dampAngle, formatMoney, rand } from '../util.js';
 import { PAD } from './heli.js';
 
 export const ROOF = 20; // a building's roof where its real height is not known (world.roofTops)
+const FLARE = new THREE.Color(0xff8a3a).toArray();
 const G = 9.81;
 const SPAN = 7.4, CHORD = 2.6, CELLS = 9, SEG_Z = 8, ARC_R = 7.2, LINE_H = 5.0;
 const OPEN_T = 1.3; // pulled to flying
@@ -258,7 +259,7 @@ export class Parachute {
     const space = input.hit('Space') || (input.clicked & 1);
     for (const k of ['KeyE', 'KeyF', 'Enter', 'KeyX', 'KeyC']) input.pressed.delete(k);
     const p = input.throttle(), st = input.steer();
-    const W = this.wind();
+    const W = this.wind(pl.x, pl.y || 0, pl.z);
     if (S.phase === 'free') {
       if (space && pl.chute) this.open(pl);
       // Belly to earth: about 50 m/s at the end; head down 68, flat and
@@ -328,10 +329,12 @@ export class Parachute {
     S.vx = lerp(S.vx, tx, k); S.vz = lerp(S.vz, tz, k);
   }
 
-  wind() {
-    const w = this.game.weather, a = w ? w.windA || 0 : 0;
-    const s = (w && w.state === 'orage' ? 4 : w && w.state === 'pluie' ? 2.4 : 1.3) * (0.8 + 0.2 * Math.sin(this.game.time * 0.21));
-    return { x: Math.cos(a) * s, z: Math.sin(a) * s };
+  // The air at the canopy (or the falling man): the city's wind, full above
+  // the roofs, with its gusts, and a rotor's wash near the helicopter.
+  wind(x, y, z) {
+    const g = this.game;
+    if (g.wind) { const a = g.wind.air(x, y, z); return { x: a.x, z: a.z }; }
+    return { x: 0, z: 0 };
   }
 
   open(pl) {
@@ -619,16 +622,9 @@ export class Parachute {
     const g = this.game;
     if ((this.smokeT -= dt) > 0) return;
     this.smokeT = 0.11;
-    const fx = g.effects, W = this.wind(), f = this.flare.position;
-    const m = fx.sprite(0xff8a3a, 0.7, false, true), mat = m.material;
-    m.position.set(f.x, 0.3, f.z);
-    const vy = 1.4 + rand() * 0.8, s0 = 0.5 + rand() * 0.3;
-    fx.add(m, 4.5, (it, k, dt2) => {
-      m.position.y += vy * dt2 * (0.4 + k * 0.6);
-      m.position.x += W.x * 0.8 * dt2; m.position.z += W.z * 0.8 * dt2;
-      m.scale.setScalar(s0 * (1 + (1 - k) * 6));
-      mat.opacity = 0.62 * Math.min(1, k * 1.3);
-    });
+    // (orange smoke of the flare, carried off by the wind like any other)
+    const f = this.flare.position, s0 = 0.5 + rand() * 0.3;
+    g.effects.plumes.emit(f.x, 0.3, f.z, { vx: 0, vy: 1.4 + rand() * 0.8, vz: 0, life: 4.5, s0, s1: s0 * 7, a0: 0.62, r: FLARE[0], g: FLARE[1], b: FLARE[2], b0: 1.2, tau: 1.5, kh: 1.6, fp: 0.8 });
   }
 
   drawMinimap(dot, flash) {

@@ -3,6 +3,7 @@
 // scope, hit markers, and the police's roadblocks with spike strips.
 
 import * as THREE from 'three';
+import { flameTan } from './plumes.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T } from '../world/grid.js';
 import { WATER_Y, isWater } from '../world/riverScene.js';
@@ -500,26 +501,40 @@ export class CombatSystem {
       const k = Math.min(1, f.life / 2.5);
       const dp = dist(f.x, f.z, pl.x, pl.z);
       if (dp < nd) { nd = dp; near = f; }
+      // The flames lie over downwind (plumes.js: flameTan, a petrol pool's
+      // u_c ~1.3 m/s): they reach past the pool's edge on that side, where
+      // the base is dragged out too.
+      if ((f.windT = (f.windT || 0) - dt) <= 0) {
+        f.windT = 0.25;
+        f.dx = f.dz = f.reach = 0;
+        if (g.wind && !f.interior) {
+          const a = g.wind.air(f.x, 1, f.z), U = Math.hypot(a.x, a.z);
+          if (U > 1e-3) { const tn = flameTan(U, 1.3); f.dx = a.x / U; f.dz = a.z / U; f.reach = Math.min(2.4, 1.6 * tn / Math.sqrt(1 + tn * tn)); }
+        }
+      }
+      const cx = f.x + f.dx * f.reach, cz = f.z + f.dz * f.reach;
+      const lit = (x, z, r) => dist(x, z, f.x, f.z) < r || (f.reach > 0.2 && dist(x, z, cx, cz) < r * 0.85);
       f.puffT -= dt;
       if (f.puffT <= 0 && dp < 120) {
         f.puffT = 0.03 / Math.max(0.25, k);
-        const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * f.r * 0.85;
-        g.effects.fire(new THREE.Vector3(f.x + Math.cos(a) * rr, 0.15 + rand() * 0.3, f.z + Math.sin(a) * rr));
-        if (rand() < 0.15) g.effects.smoke(new THREE.Vector3(f.x + rand.range(-1, 1), 1.6, f.z + rand.range(-1, 1)), 0.12, 1.4);
+        const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * f.r * 0.85, sh = f.reach * 0.35 * rand();
+        g.effects.fire(new THREE.Vector3(f.x + Math.cos(a) * rr + f.dx * sh, 0.15 + rand() * 0.3, f.z + Math.sin(a) * rr + f.dz * sh), 1.3);
+        if (rand() < 0.15) g.effects.smoke(new THREE.Vector3(cx + rand.range(-1, 1), 1.6, cz + rand.range(-1, 1)), 0.12, 1.4);
       }
       // People in the flames catch fire.
+      const fr = f.r + f.reach;
       for (const q of g.peds.list) {
         if (q.dead || q.inVehicle || q.removed) continue;
-        if (Math.abs(q.x - f.x) < f.r && Math.abs(q.z - f.z) < f.r && dist(q.x, q.z, f.x, f.z) < f.r) {
+        if (Math.abs(q.x - f.x) < fr && Math.abs(q.z - f.z) < fr && lit(q.x, q.z, f.r)) {
           if (!q.burnT) q.burnFrom = f.from;
           q.burnT = Math.max(q.burnT || 0, 4);
         }
       }
-      if (!pl.vehicle && dp < f.r * 0.9 && !(g.hose && g.hose.proof)) pl.burnT = Math.max(pl.burnT || 0, 1.5);
+      if (!pl.vehicle && lit(pl.x, pl.z, f.r * 0.9) && !(g.hose && g.hose.proof)) pl.burnT = Math.max(pl.burnT || 0, 1.5);
       // Cars parked in the fire end up burning.
       for (const v of g.vehicles) {
-        if (v.dead || Math.abs(v.x - f.x) > f.r + 3 || Math.abs(v.z - f.z) > f.r + 3) continue;
-        if (v.contains(f.x, f.z, f.r * 0.7)) {
+        if (v.dead || Math.abs(v.x - f.x) > fr + 3 || Math.abs(v.z - f.z) > fr + 3) continue;
+        if (v.contains(f.x, f.z, f.r * 0.7) || (f.reach > 0.2 && v.contains(cx, cz, f.r * 0.6))) {
           v.heat = (v.heat || 0) + dt;
           if (v.heat > 1.6 && !v.burnTimer) { v.burnTimer = 5; if (f.from === 'player') v.lastHitBy = 'player'; }
         }
@@ -527,7 +542,7 @@ export class CombatSystem {
     }
     // Light from the nearest fire, flickering.
     if (near && nd < 60) {
-      this.fireLight.position.set(near.x, 1.2, near.z);
+      this.fireLight.position.set(near.x + (near.dx || 0) * (near.reach || 0) * 0.6, 1.2, near.z + (near.dz || 0) * (near.reach || 0) * 0.6);
       this.fireLight.intensity = (90 + Math.sin(g.time * 23) * 20 + rand() * 25) * Math.min(1, near.life / 2.5);
     } else this.fireLight.intensity = 0;
     // Burning people run, scream and burn.

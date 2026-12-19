@@ -351,12 +351,12 @@ export class Geysers {
       G.acc += dt * rate;
       this.ensurePts();
       const y0 = MOUTH, top = G.top;
-      const w = g.weather, wa = w ? w.windA || 0 : 0, ws = w && w.state === 'orage' ? 1.8 : 0.6;
+      const wa0 = g.wind ? g.wind.air(G.x, top * 0.6, G.z) : null, wx = wa0 ? wa0.x : 0, wz = wa0 ? wa0.z : 0;
       for (; G.acc >= 1; G.acc--) {
         const a = rnd() * Math.PI * 2, s = 0.08 + rnd() * rnd() * 1.1;
         const vy = G.v0 * (0.88 + rnd() * 0.12);
         this.emit(G.x + Math.sin(a) * 0.03, y0 + rnd() * 0.1, G.z + Math.cos(a) * 0.03,
-          Math.sin(a) * s + Math.cos(wa) * ws * 0.3, vy, Math.cos(a) * s + Math.sin(wa) * ws * 0.3, 3.4, 0.1, 0, G, top);
+          Math.sin(a) * s + wx * 0.3, vy, Math.cos(a) * s + wz * 0.3, 3.4, 0.1, 0, G, top);
       }
     }
   }

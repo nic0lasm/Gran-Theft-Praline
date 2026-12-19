@@ -247,7 +247,7 @@ export class FuelLeaks {
       p.fireT -= dt;
       if (p.fireT <= 0 && dp < 120) {
         p.fireT = rand.range(0.09, 0.2) / Math.max(0.6, p.r * 2);
-        g.effects.fire(new THREE.Vector3(p.x + rand.range(-p.r, p.r) * 0.6, 0.12 + rand() * 0.25, p.z + rand.range(-p.r, p.r) * 0.6));
+        g.effects.fire(new THREE.Vector3(p.x + rand.range(-p.r, p.r) * 0.6, 0.12 + rand() * 0.25, p.z + rand.range(-p.r, p.r) * 0.6), 1.2);
         if (rand() < 0.06) g.effects.smoke(new THREE.Vector3(p.x, 1.2, p.z), 0.1, 1.2);
       }
       if (p.age > 0.06 && !p.spread) {

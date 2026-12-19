@@ -82,6 +82,7 @@ import { LampShots } from './systems/lampShots.js';
 import { TreeFall } from './systems/treeFall.js';
 import { Downwash } from './systems/downwash.js';
 import { Wind } from './systems/wind.js';
+import { FireSpread } from './systems/fireSpread.js';
 import { CoverSystem } from './systems/cover.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
@@ -172,6 +173,7 @@ export class Game {
     this.geysers = new Geysers(this); // broken hydrants' columns of water
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
+    this.fireSpread = new FireSpread(this); // burning cars setting fire to their neighbours, downwind
     this.carry = new CarryThrow(this);
     this.looseWheels = new LooseWheels(this);
     this.loosePanels = new LoosePanels(this);
@@ -794,6 +796,8 @@ export class Game {
         this.treeFall.reset();
         this.downwash.reset();
         this.wind.reset();
+        this.fireSpread.reset();
+        this.effects.plumes.clear();
         this.cover.reset();
         this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
         if (snap && this.custody.begin(snap)) return;
@@ -911,7 +915,7 @@ export class Game {
       } else if (v.flipT && v.upY > 0.5) { v.flipT = 0; v.leakTold = false; }
       if (v.burnTimer > 0 && !v.dead) {
         v.burnTimer -= dt;
-        if (Math.random() < dt * 25) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.5, 0.5), 1.2, v.z + rand.range(-0.5, 0.5)));
+        if (Math.random() < dt * 25) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.5, 0.5), 1.2, v.z + rand.range(-0.5, 0.5)), 0.8);
         if (v.burnTimer <= 0) this.explodeVehicle(v);
       } else if (!v.dead && v.steamT > 0 && dist(v.x, v.z, pl.x, pl.z) < 80) {
         // A stalled engine's radiator burst in the crash: white steam out
@@ -934,7 +938,7 @@ export class Game {
         const d = dist(v.x, v.z, pl.x, pl.z);
         if (d < 110) {
           const k = Math.min(1, v.wreckFire / 15);
-          if (Math.random() < dt * 22 * k) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.9, 0.9), 0.9 + rand() * 0.5, v.z + rand.range(-0.9, 0.9)));
+          if (Math.random() < dt * 22 * k) this.effects.fire(new THREE.Vector3(v.x + rand.range(-0.9, 0.9), 0.9 + rand() * 0.5, v.z + rand.range(-0.9, 0.9)), 0.8);
           if (Math.random() < dt * 5) this.effects.smoke(new THREE.Vector3(v.x, 2, v.z), 0.08, 1.3);
         }
         if (d < 2.4 && !pl.vehicle && !this.hose.proof) pl.hurt(dt * 14);
@@ -1231,6 +1235,7 @@ export class Game {
     if (!this.interior) this.river.update(dt);
     else this.gfx.waterInView = false;
     this.combat.update(dt);
+    this.fireSpread.update(dt);
     this.pickups.update(dt);
     if (!this.interior) this.missions.update(dt);
     this.interiors.update(dt);

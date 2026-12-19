@@ -54,16 +54,15 @@ export class TearGas {
     const g = this.game, pl = g.player, pol = g.police;
     if (g.interior) return;
     this.considerThrow(dt);
-    const W = g.weather, wind = W ? (W.state === 'orage' ? 3.5 : 1.2) : 1.2, wa = W ? W.windA || 0 : 0;
-    const wx = Math.cos(wa) * wind, wz = Math.sin(wa) * wind;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
       const c = this.clouds[i];
       c.t += dt;
       const emitting = c.t < EMIT;
       if (emitting) c.r = Math.min(R_MAX, 0.8 + c.t * 1.1);
       else c.k = Math.max(0, 1 - (c.t - EMIT) / FADE);
-      // The cloud is carried off slowly by the wind.
-      c.x += wx * 0.12 * dt; c.z += wz * 0.12 * dt;
+      // The cloud is carried off by the wind in the street, slowed by the
+      // ground it hugs (its puffs drift with the air on their own).
+      if (g.wind) { const a = g.wind.air(c.x, 1, c.z); c.x += a.x * 0.55 * dt; c.z += a.z * 0.55 * dt; }
       if (c.k <= 0) { if (c.mesh) c.mesh.removeFromParent(); this.clouds.splice(i, 1); continue; }
       const near = dist(c.x, c.z, pl.x, pl.z) < 140;
       if (!near) continue;
@@ -74,7 +73,7 @@ export class TearGas {
         const a = rand() * 6.283, rr = emitting ? rand() * c.r * 0.8 : rand() * c.r;
         const at = emitting && rand() < 0.45;
         const px = at ? c.mesh.position.x : c.x + Math.cos(a) * rr, pz = at ? c.mesh.position.z : c.z + Math.sin(a) * rr;
-        g.effects.tyreCloud(px, at ? 0.2 : 0.3 + rand() * 1.2, pz, wx * 0.3 + Math.cos(a) * (at ? 1.4 : 0.3), wz * 0.3 + Math.sin(a) * (at ? 1.4 : 0.3), 1.6 * c.k);
+        g.effects.tyreCloud(px, at ? 0.2 : 0.3 + rand() * 1.2, pz, Math.cos(a) * (at ? 1.4 : 0.3), Math.sin(a) * (at ? 1.4 : 0.3), 1.6 * c.k);
       }
       // The hiss.
       if (emitting) {
