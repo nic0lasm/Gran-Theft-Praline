@@ -41,8 +41,12 @@ const vec3 SN_COL = vec3(0.78, 0.8, 0.84);
 // the patch for three's program cache; local: the patches follow the
 // object (a car), not the world. Under the snow a clear coat goes.
 export function snowOn(mat, amount, key, guard = null, local = false) {
+  const own = (k) => Object.prototype.hasOwnProperty.call(mat, k);
+  // (a material that was plain before stays one the batcher may draw: the
+  // patch reads nothing a batch lacks; render/batcher.js plain())
+  if (!own('onBeforeCompile') && !own('customProgramCacheKey')) mat.userData.batchPatch = true;
   const prev = mat.onBeforeCompile, prevSrc = prev ? prev.toString() : '';
-  const prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  const prevKey = own('customProgramCacheKey') ? mat.customProgramCacheKey : null;
   const depth = guard ? `#ifdef ${guard}\n float snD = ${amount};\n#else\n float snD = 0.0;\n#endif` : `float snD = ${amount};`;
   mat.onBeforeCompile = function (shader, renderer) {
     if (prev) prev.call(this, shader, renderer);

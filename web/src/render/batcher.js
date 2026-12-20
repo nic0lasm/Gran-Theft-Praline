@@ -237,7 +237,7 @@ export class Batcher {
   plain(m) {
     if (!m || Array.isArray(m) || m.transparent || m.isShaderMaterial || !m.isMeshStandardMaterial && !m.isMeshBasicMaterial && !m.isMeshLambertMaterial && !m.isMeshPhongMaterial) return false;
     if (this.materials.has(m)) return true;
-    if (own(m, 'onBeforeCompile') || own(m, 'customProgramCacheKey')) return false;
+    if ((own(m, 'onBeforeCompile') || own(m, 'customProgramCacheKey')) && !m.userData.batchPatch) return false;
     return !(m.transmission > 0);
   }
 
