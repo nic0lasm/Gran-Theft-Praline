@@ -1361,9 +1361,14 @@ export class World {
       this.lamps.push(l);
     });
     poles.castShadow = true;
-    // (a post's shaft is under a pixel wide beyond this: chunker.js; its
-    // glass, which glows at night, stays)
-    poles.userData.cullAt = 300;
+    // (a post's shaft is under a pixel wide beyond this, chunker.js; its
+    // glass a little farther: at night the halos, lampHalos.js, carry every
+    // lamp's light to the whole city)
+    poles.userData.cullAt = 220;
+    heads.userData.cullAt = 400;
+    // (some 4,000 of them along every street: in cells of 384 m at least,
+    // fewer objects for the views to walk through)
+    poles.userData.cellMin = heads.userData.cellMin = 384;
     this.scene.add(poles, heads);
   }
 
@@ -1423,6 +1428,8 @@ export class World {
     });
     ironM.castShadow = true;
     ironM.userData.cullAt = 200;
+    glassM.userData.cullAt = 300;
+    ironM.userData.cellMin = glassM.userData.cellMin = 384;
     this.scene.add(ironM, glassM);
     this.wallLanterns = out.length;
   }
