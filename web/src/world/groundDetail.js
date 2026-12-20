@@ -20,6 +20,7 @@
 // run along the lane), a band of slabs along the walls.
 
 import * as THREE from 'three';
+import { pcrs } from './pcrsStreet.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { groundCells } from './textures.js';
 import colourUrl from '../../../assets/textures/ground/sol-couleur.ktx2?url';
@@ -364,6 +365,7 @@ export function buildLampMap(world) {
 }
 
 export function applyGroundDetail(material, grid, T, trees = [], zones = [], holes = null, paving = null) {
+  if (pcrs()) material.defines = { ...(material.defines || {}), GD_PCRS_COVERS: '' };
   const cells = groundCells(grid, T);
   const uniforms = {
     tType: { value: typeTexture(grid, T, cells, zones, holes, paving) },
@@ -734,7 +736,9 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           float oil = (1.0 - smoothstep(0.15, 0.45, abs(de - 1.85))) * smoothstep(0.58, 0.72, gdNoise(vGWorld.xz * vec2(1.4, 1.4) + 41.0));
           diffuseColor.rgb *= 1.0 - 0.3 * oil;
           gdRough -= 0.25 * oil;
-          // Manholes, away from the curb.
+          // Manholes, away from the curb (unless the road survey's own
+          // covers lie on the ground, streetCovers.js: the drain grates too).
+          #ifndef GD_PCRS_COVERS
           vec2 mc = floor(vGWorld.xz / 9.0);
           if (gdHash(mc + 0.37) < 0.5) {
             vec2 mp = (mc + 0.2 + 0.6 * vec2(gdHash(mc + 1.1), gdHash(mc + 2.3))) * 9.0;
@@ -764,6 +768,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
               }
             }
           }
+          #endif
         } else if (gdK < 2.5) {
           // Red gravel (Bellecour): a finer grain near the camera; paths
           // packed by walkers along the edges and across the square (darker,

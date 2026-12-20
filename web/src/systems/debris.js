@@ -41,6 +41,8 @@ const KIND = {
   stall: { m: 45, snap: 0, e: 0.2, snd: 'plastic' },
   // (cast iron, set in the pavement: a car at 25-30 km/h)
   bollard: { m: 48, snap: 7.5, e: 0.2, snd: 'metal' },
+  // (a barrier section, two thinner posts: a car at ~20 km/h)
+  barrier: { m: 30, snap: 5.5, e: 0.2, snd: 'metal' },
   stop: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
   taxi: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
   mupi: { m: 320, snap: 9, e: 0.12, snd: 'glass' },
@@ -78,7 +80,7 @@ const FOOT = new Set(['bench', 'stoneBench']);
 const POST = new Set(['stop', 'taxi', 'sign', 'signal']);
 // What a bullet never meets as a box: a shelter (its glass is tested pane by
 // pane), a parasol's canopy (open below), what is shown only at times.
-const NO_RAY = new Set(['shelter', 'parasol']);
+const NO_RAY = new Set(['shelter', 'parasol', 'barrier']);
 // Items big enough to hide behind (the cover system offers their cell):
 // their metre-wide cell still stops bullets. Every other knockable's cell
 // lets them by, to its own shape (a post, a shelter's glass, a chair).
