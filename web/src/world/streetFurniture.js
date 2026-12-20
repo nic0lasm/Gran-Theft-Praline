@@ -103,7 +103,12 @@ function signTex() {
 // Items a car can knock over or snap off (systems/debris.js says how hard
 // a blow it takes), with the height of their middle.
 const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4,
-  bollard: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5, shelter: 1.25 };
+  bollard: 0.5, barrier: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5, shelter: 1.25 };
+
+// A barrier section is drawn at this length (metres between its posts),
+// stretched along its rail to its own (one mesh for them all: fewer objects
+// for the views to walk through than one per length).
+const BARRIER_LEN = 1.5;
 
 export function buildStreetFurniture(world) {
   const g = world.grid, dr = world.distRoad, rng = makeRng(4242);
@@ -131,7 +136,7 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
+  const L = { bollard: [], barrier: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
   const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
   const cams = [];
 
@@ -140,6 +145,9 @@ export function buildStreetFurniture(world) {
   const across = (ry) => [Math.cos(ry), -Math.sin(ry)];
   const put = {
     bollard: (x, z, ry) => { add(L.bollard, x, z, ry); take(x, z); },
+    // A section of Lyon's pedestrian barrier between two posts, along the
+    // item's x axis (ry: from +x towards -z), len metres between them.
+    barrier: (x, z, ry, len = 1.3) => { add(L.barrier, x, z, ry, { sx: Math.max(0.5, Math.min(3, len)) / BARRIER_LEN }); take(x, z); },
     bin: (x, z, ry) => { add(L.bin, x, z, ry); take(x, z, 1, true); low(x, z); },
     meter: (x, z, ry) => { add(L.meter, x, z, ry); take(x, z, 1, true); },
     rack: (x, z, ry, n = 5) => {
@@ -278,6 +286,7 @@ export function buildStreetFurniture(world) {
     else if (it.kind === 'velov') put.velov(it.x, it.z, ry, it.n || 10, it.totem !== false);
     else if (it.kind === 'block') put.block(it.x, it.z, ry, !!it.m);
     else if (it.kind === 'camera') put.camera(it.x, it.z, ry, it.c || 1, !!it.lamp, it.wallY || 0);
+    else if (it.kind === 'barrier') put.barrier(it.x, it.z, it.ry, it.len);
     else if (put[it.kind]) put[it.kind](it.x, it.z, ry);
   }
 
@@ -521,7 +530,7 @@ export function buildStreetFurniture(world) {
     if (!list.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, i) => {
-      _m.compose(_p.set(it.x, (opts.y || 0) + (it.lift || 0), it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.setScalar(it.k || 1));
+      _m.compose(_p.set(it.x, (opts.y || 0) + (it.lift || 0), it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.set((it.k || 1) * (it.sx || 1), it.k || 1, it.k || 1));
       im.setMatrixAt(i, _m);
       const e = { x: it.x, z: it.z, im, i, high: !!opts.high };
       entries.push(e);
@@ -537,8 +546,31 @@ export function buildStreetFurniture(world) {
     return im;
   };
 
-  // Bollard: the Lyon post, a ring near the top and a knob.
-  inst(merge([cyl(0.065, 0.075, 0.95, 0, 0.475, 0, 10), P(new THREE.TorusGeometry(0.075, 0.018, 6, 12), 0, 0.82, 0, Math.PI / 2), P(new THREE.SphereGeometry(0.075, 10, 6), 0, 0.96, 0)]), iron, L.bollard);
+  // Bollard: the Lyon post, a ring near the top and a knob (beyond a few
+  // dozen metres, the post alone: there are thousands of them).
+  {
+    const bollardGeo = merge([cyl(0.065, 0.075, 0.95, 0, 0.475, 0, 8), P(new THREE.TorusGeometry(0.075, 0.018, 4, 8), 0, 0.82, 0, Math.PI / 2), P(new THREE.SphereGeometry(0.075, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.95, 0)]);
+    bollardGeo.userData.far = merge([cyl(0.07, 0.075, 1.02, 0, 0.51, 0, 5)]);
+    // (15 cm wide: a pixel at 100 m, chunker.js)
+    const im = inst(bollardGeo, iron, L.bollard);
+    // (11,000 of them: cells of 384 m at least, fewer objects to walk through)
+    if (im) { im.userData.cullAt = 100; im.userData.cellMin = 384; }
+  }
+  // Barrier sections: two posts with their knobs, the top rail, a brace
+  // across, in the bollards' cast iron (stretched to each length: the posts
+  // a little thinner along the rail on the short ones, thicker on the long).
+  if (L.barrier.length) {
+    const len = BARRIER_LEN, h = len / 2, diag = Math.hypot(len - 0.1, 0.62);
+    const geo = merge([
+      cyl(0.03, 0.032, 1.0, -h, 0.5, 0, 6), cyl(0.03, 0.032, 1.0, h, 0.5, 0, 6),
+      P(new THREE.SphereGeometry(0.04, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), -h, 1.0, 0), P(new THREE.SphereGeometry(0.04, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), h, 1.0, 0),
+      cyl(0.02, 0.02, len, 0, 0.93, 0, 6, 0, Math.PI / 2),
+      cyl(0.016, 0.016, diag, 0, 0.58, 0, 5, 0, Math.PI / 2 - Math.atan2(0.62, len - 0.1)),
+    ]);
+    geo.userData.far = merge([cyl(0.035, 0.035, 1.0, -h, 0.5, 0, 4), cyl(0.035, 0.035, 1.0, h, 0.5, 0, 4), box(len, 0.04, 0.04, 0, 0.93, 0)]);
+    const im = inst(geo, iron, L.barrier); // (rails of 4 cm: lost beyond 90 m)
+    if (im) { im.userData.cullAt = 90; im.userData.cellMin = 384; }
+  }
   // Bin: post, hoop, lid ring, and the see-through bag.
   inst(merge([cyl(0.035, 0.035, 0.95, 0, 0.475, -0.24, 8), P(new THREE.TorusGeometry(0.21, 0.018, 6, 18), 0, 0.88, 0, Math.PI / 2), P(new THREE.TorusGeometry(0.21, 0.025, 6, 18), 0, 0.93, 0, Math.PI / 2)]), greenMetal, L.bin);
   inst(merge([cyl(0.2, 0.17, 0.62, 0, 0.57, 0, 12)]), bag, L.bin, { shadow: false, noAO: true });

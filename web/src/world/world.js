@@ -35,6 +35,7 @@ import { buildRiverScene, waterGeometry, waterMap, riverAt, WATER_Y, isWater } f
 import { patchWaterMaterial, WATER_FX } from './water.js';
 import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildRoadPaint } from './roadPaint.js';
+import { buildStreetCovers } from './streetCovers.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
 import { snowOn } from './snowFx.js';
@@ -50,6 +51,7 @@ import glbUrl from '../../../assets/geo/processed/rue-republique/rue-republique.
 import sliceStreet from './sliceStreet.json';
 import streetPlates from './streetPlates.json';
 import osmSliceStreet from './osmSliceStreet.json';
+import { pcrs } from './pcrsStreet.js';
 import { planVelov } from './bellecourStreet.js';
 import { ZONE, inSquare } from './zone.js';
 import { buildFarCity } from './farCity.js';
@@ -270,6 +272,19 @@ function groundMapOffThread(grid, px, w) {
 // (no loading bar: tools and tests)
 const NO_PROGRESS = { step: () => Promise.resolve(), setPart() {} };
 
+// Whether any of the points lies within r of (x, z), by cells of `size` m
+// (r at most size).
+function cellsOf(list, size) {
+  const cells = new Map();
+  for (const p of list) { const k = Math.floor(p.x / size) * 65536 + Math.floor(p.z / size); const l = cells.get(k); if (l) l.push(p); else cells.set(k, [p]); }
+  return (x, z, r) => {
+    for (let a = Math.floor((x - r) / size); a <= Math.floor((x + r) / size); a++) {
+      for (let b = Math.floor((z - r) / size); b <= Math.floor((z + r) / size); b++) for (const p of cells.get(a * 65536 + b) || []) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true;
+    }
+    return false;
+  };
+}
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -360,6 +375,7 @@ export class World {
     await progress.step('bellecour');
     this.buildBellecour();
     this.roadPaint = buildRoadPaint(this); // the real paint (orthophotographs)
+    this.covers = buildStreetCovers(this); // the road survey's manholes, gullies, valve boxes
     this.grid.kerbEdge = null;
     this.roadMarkings = buildRoadMarkings(this); // after the square's real lights
     await progress.step('rues');
@@ -749,8 +765,29 @@ export class World {
     const doors = Object.values(this.pois).concat(this.traboules.flatMap((t) => (t.a ? [t.a, t.b] : [t])));
     const clear = (x, z, r = 0) => doors.some((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < (2.5 + r) ** 2);
     const out = [];
+    // The bollards and barriers of the road survey (pcrsStreet.js), on the
+    // pavement (a post the game's kerb leaves on the carriageway steps back
+    // onto it), clear of the story doors; OpenStreetMap's bollards only
+    // where the survey has none.
+    const P = pcrs();
+    let postNear = null;
+    if (P) {
+      const walk = (x, z) => { const t = this.grid.type(x, z); return t === T.OPEN || t === T.PLAZA || t === T.GRASS; };
+      for (const b of P.posts) {
+        if (!this.inSlice(b.x, b.z) || inSquare(b.x, b.z, -3)) continue;
+        const p = this.footing(b.x, b.z, 0.7);
+        if (p && !clear(p.x, p.z, -1.5)) out.push({ kind: 'bollard', x: p.x, z: p.z, ry: 0 });
+      }
+      for (const b of P.barriers) {
+        const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, len = Math.hypot(b.x1 - b.x0, b.z1 - b.z0);
+        if (!this.inSlice(x, z) || inSquare(x, z, -3) || !walk(b.x0, b.z0) || !walk(b.x1, b.z1) || !walk(x, z) || clear(x, z, -1)) continue;
+        out.push({ kind: 'barrier', x, z, ry: Math.atan2(-(b.z1 - b.z0), b.x1 - b.x0), len });
+      }
+      postNear = cellsOf(P.posts, 8);
+    }
     for (const it of [...sliceStreet.street, ...osmSliceStreet.street]) {
       if (!this.inSlice(it.x, it.z) || it.k === 'board') continue; // (boards: planSliceKit)
+      if (it.k === 'bollard' && postNear && postNear(it.x, it.z, 6)) continue;
       if (it.k === 'camera') {
         const w = it.y ? this.wallAt(it.x, it.z, 2.5) : null;
         if (w) { out.push({ kind: 'camera', x: w.x, z: w.z, ry: w.ry, c: it.c || 1, wallY: Math.max(2.6, Math.min(it.y, w.top - 1)) }); continue; }
@@ -1136,19 +1173,37 @@ export class World {
     // the Métropole's inventory on the trunks the PCRS survey measured, with
     // their genus, height, crown and grate, the surveyed trunks it does not
     // hold, the empty pits; the standing street lamps of OpenStreetMap.
-    const realTrees = [], realLamps = [];
+    const realTrees = [], realLamps = [], pcrsWall = [];
+    let pcrsAt = null;
     if (this.sliceZone) {
       for (const t of sliceStreet.trees) {
         const p = this.inSlice(t.x, t.z) && this.footing(t.x, t.z, 1);
         if (p) realTrees.push({ x: p.x, z: p.z, height: t.h || 0, crown: t.c || 0, species: t.g || '', pit: t.gr ? 'grate' : 'soil', wood: !!t.w });
       }
       this.treePits = sliceStreet.pits.filter((t) => this.inSlice(t.x, t.z) && g.type(t.x, t.z) === T.OPEN).map((t) => ({ x: t.x, z: t.z, pit: 'soil' }));
+      // The supports of the street lighting the Métropole's road survey
+      // measured (pcrsStreet.js): a post on the pavement, or a console on
+      // the wall when the support stands at a wall (not on place
+      // Bellecour: its own, bellecour.js). OpenStreetMap's lamps only where
+      // the survey has no support near.
+      const P = pcrs();
+      if (P) {
+        for (const l of P.lamps) {
+          if (!this.inSlice(l.x, l.z) || inSquare(l.x, l.z, -3)) continue;
+          if (g.distB(l.x, l.z) < 0.9) { pcrsWall.push(l); continue; }
+          const p = this.footing(l.x, l.z, 0.8);
+          if (p && !realLamps.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 1)) realLamps.push(p);
+        }
+        pcrsAt = cellsOf(P.lamps, 16);
+      }
       for (const l of osmSliceStreet.lamps) {
+        if (pcrsAt && pcrsAt(l.x, l.z, 12)) continue;
         const p = this.inSlice(l.x, l.z) && this.footing(l.x, l.z, 1);
         if (p && !realLamps.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 1)) realLamps.push(p);
       }
     }
-    const known = realLamps.concat(osmSliceStreet.wallLamps);
+    const wallLamps = pcrsAt ? osmSliceStreet.wallLamps.filter((l) => !pcrsAt(l.x, l.z, 6)).concat(pcrsWall) : osmSliceStreet.wallLamps;
+    const known = realLamps.concat(wallLamps);
     const lit = (x, z, r) => known.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < r * r);
     const shade = (x, z) => realTrees.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 9);
     for (let iz = 2; iz < g.h - 2; iz += 1) {
@@ -1164,12 +1219,13 @@ export class World {
         // (Most pavement trees of Lyon stand in a pit of bare soil, about
         // one in eight in a cast-iron grate: Métropole tree inventory.)
         if (!sl && d >= 1 && d <= 1.6 && db >= 4.5 && rng() < 0.2 && !near(trees, x, z, 10)) trees.push({ x, z, pit: ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 13) % 8 ? 'soil' : 'grate' });
-        else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3) && !(sl && (lit(x, z, 22) || shade(x, z)))) lamps.push({ x, z });
+        // (none where the survey has its supports: it has them all)
+        else if (d >= 0.9 && d <= 1.1 && db >= 2.2 && rng() < 0.15 && !near(lamps, x, z, 24) && !near(trees, x, z, 3) && !(sl && (lit(x, z, 22) || shade(x, z))) && !(pcrsAt && pcrsAt(x, z, 40))) lamps.push({ x, z });
       }
     }
     this.addTrees(realTrees.concat(trees));
     this.addLamps(realLamps.concat(lamps));
-    this.addWallLanterns(osmSliceStreet.wallLamps.filter((l) => this.inSlice(l.x, l.z)));
+    this.addWallLanterns(wallLamps.filter((l) => this.inSlice(l.x, l.z)));
     // The slice's benches (OpenStreetMap; those without a heading face away
     // from the nearest wall).
     if (this.sliceZone) {
@@ -1305,6 +1361,14 @@ export class World {
       this.lamps.push(l);
     });
     poles.castShadow = true;
+    // (a post's shaft is under a pixel wide beyond this, chunker.js; its
+    // glass a little farther: at night the halos, lampHalos.js, carry every
+    // lamp's light to the whole city)
+    poles.userData.cullAt = 220;
+    heads.userData.cullAt = 400;
+    // (some 4,000 of them along every street: in cells of 384 m at least,
+    // fewer objects for the views to walk through)
+    poles.userData.cellMin = heads.userData.cellMin = 384;
     this.scene.add(poles, heads);
   }
 
@@ -1345,6 +1409,12 @@ export class World {
       part(new THREE.CylinderGeometry(0.21, 0.24, 0.05, 6), 0, GLASS + 0.23, ARM - 0.02), // its rim
       part(new THREE.CylinderGeometry(0.06, 0.13, 0.14, 6), 0, GLASS - 0.27, ARM - 0.02), // its foot
     ]);
+    // (far off: the plate, the arm and the lantern's roof alone)
+    iron.userData.far = mergeGeometries([
+      part(new THREE.BoxGeometry(0.2, 0.46, 0.04), 0, Y - 0.2, 0.02),
+      part(new THREE.BoxGeometry(0.05, 0.05, ARM), 0, Y, ARM / 2),
+      part(new THREE.ConeGeometry(0.27, 0.3, 4), 0, GLASS + 0.33, ARM - 0.02),
+    ]);
     const glass = new THREE.CylinderGeometry(0.2, 0.15, 0.44, 6);
     glass.translate(0, GLASS, ARM - 0.02);
     const ironM = new THREE.InstancedMesh(iron, this.lampPostMat, out.length);
@@ -1357,6 +1427,9 @@ export class World {
       this.lamps.push({ x: l.x + Math.sin(l.ry) * (ARM - 0.02), z: l.z + Math.cos(l.ry) * (ARM - 0.02), y: GLASS, wall: true, hm: glassM, hi: i });
     });
     ironM.castShadow = true;
+    ironM.userData.cullAt = 200;
+    glassM.userData.cullAt = 300;
+    ironM.userData.cellMin = glassM.userData.cellMin = 384;
     this.scene.add(ironM, glassM);
     this.wallLanterns = out.length;
   }
