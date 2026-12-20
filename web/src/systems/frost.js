@@ -378,7 +378,10 @@ export class Frost {
         mu += (muIce(t) - mu) * p;
       }
     }
-    const rime = kind === 3 ? S.rimeG : S.rime;
+    let rime = kind === 3 ? S.rimeG : S.rime;
+    // (on the carriageway the traffic keeps the lanes clear of it, the
+    // gutters hold it: as the ground shader draws it)
+    if (rime > 0.02 && kind === 0 && pz && pz.kind(x, z) === 0) rime *= 0.3 + 0.7 * smooth(-1.2, 0, pz.kerb(x, z));
     if (rime > 0.02) {
       // Hoarfrost: the crystals roll under the tread, the sole.
       o.rime = rime;
