@@ -64,6 +64,8 @@ K = {k: i for i, k in enumerate(KINDS)}
 # Barrier sections between posts (metres).
 SECTION = (0.8, 2.8)
 POST_ON = 0.25
+# Lighting supports merged within MERGE m, dropped when packed (thin_lamps).
+MERGE, PACKED = 1.5, 5.0
 
 
 def fetch(name):
@@ -148,6 +150,30 @@ def barriers_and_posts(feats_p, feats_l):
                     used[i] = used[j] = True
     posts = [tuple(p) for p, u in zip(P, used) if not u]
     return sections, posts
+
+
+def thin_lamps(lamps):
+    """The supports as lamps: one support measured twice (or a post and its
+    box) within MERGE metres is one lamp; supports packed a few metres apart
+    on a square (three or more within PACKED m: ground lights, light
+    bollards, the lit pillars of a fountain) are no street lamps."""
+    from scipy.spatial import cKDTree
+    if not lamps:
+        return lamps
+    P = np.array(lamps)
+    tree = cKDTree(P)
+    taken = np.zeros(len(P), bool)
+    merged = []
+    for i in range(len(P)):
+        if taken[i]:
+            continue
+        ids = [j for j in tree.query_ball_point(P[i], MERGE) if not taken[j]]
+        taken[ids] = True
+        merged.append(P[ids].mean(axis=0))
+    M = np.array(merged)
+    tree = cKDTree(M)
+    keep = [tuple(p) for p in M if len(tree.query_ball_point(p, PACKED)) < 3]
+    return keep
 
 
 def cover_of(ring):
@@ -267,6 +293,7 @@ def main():
             elif nat == '05' and net == 'INCE':
                 covers.append((x, z, 0.5, 0.32, heading(x, z), K['fire']))
 
+    lamps = thin_lamps(lamps)
     x0, z0 = ZONE[0], ZONE[2]
     out = {
         'licence': 'Licence Ouverte 2.0',
