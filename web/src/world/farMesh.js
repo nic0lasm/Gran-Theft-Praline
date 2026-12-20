@@ -21,6 +21,7 @@
 // sliceBaked.json `photos`). ?sansloin: the far city as before.
 
 import * as THREE from 'three';
+import { snowOn } from './snowFx.js';
 import plan from './sliceBaked.json';
 import index from './farMesh.json';
 import { noBend } from './relief.js';
@@ -284,6 +285,7 @@ export function buildFarMesh(world, settleAt) {
       mat.metalness = 0;
       if (mat.map) mat.map.anisotropy = 4;
       noBend(mat);
+      snowOn(mat, 'uSnowRoof', 'roof'); // (snow on the roofs: systems/snow.js)
       m.castShadow = false;
       m.receiveShadow = false;
       m.visible = keep.length > 0;

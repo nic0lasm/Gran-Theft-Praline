@@ -295,6 +295,15 @@ export const GROUND_FX = {
   uFrost: { value: new THREE.Vector4() },
   uFrostS: { value: new THREE.Vector4() },
   uFrostB: { value: new THREE.Vector4() },
+  // Snow (systems/snow.js): x cm on the pavements, y on the lawns, z on
+  // the carriageway, w its wear (0-0.5 packed into tracks by the traffic,
+  // 0.5-1 slush in them); in the shade, uSnowS in the sun, uSnowB on the
+  // bridge decks. uSnowX: x, y, z the pavements trampled (shade, sun,
+  // decks), w how hard it snows now.
+  uSnow: { value: new THREE.Vector4() },
+  uSnowS: { value: new THREE.Vector4() },
+  uSnowB: { value: new THREE.Vector4() },
+  uSnowX: { value: new THREE.Vector4() },
 };
 {
   const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
@@ -374,6 +383,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
       uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4]; uniform vec3 uDead[8]; uniform int uDeadN;
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
       uniform vec4 uFrost; uniform vec4 uFrostS; uniform vec4 uFrostB;
+      uniform vec4 uSnow; uniform vec4 uSnowS; uniform vec4 uSnowB; uniform vec4 uSnowX;
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
       float gdPeAt(vec2 w) { return (texture2D(tDist, (w - uGridMin) / uGridSize).b - 0.5) * 16.0; }
@@ -967,6 +977,49 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             if (gdK > 2.5) diffuseColor.rgb = max(diffuseColor.rgb, mix(diffuseColor.rgb, rc, gdRime * (0.35 + 0.25 * spk)));
             else diffuseColor.rgb = max(diffuseColor.rgb, mix(diffuseColor.rgb, rc * 1.12, gdRime * (gdK > 1.5 ? 0.42 : 0.3) * (0.75 + 0.5 * spk)));
           }
+        }
+        // Snow (systems/snow.js reads the same tracks and the same cover):
+        // white on the lawns first, then the pavements (trampled grey along
+        // their middle), on the carriageway two packed tracks a lane that
+        // the salt turns to slush, loose snow heaped in the gutters; thin
+        // snow lies in patches, thinner under the eaves along the walls.
+        float gdSnow = 0.0, gdSlush = 0.0;
+        {
+          #ifdef GD_DECK
+          vec4 gdSn = uSnowB; float gdTrod = uSnowX.z;
+          #else
+          vec4 gdSn = uSnow; float gdTrod = uSnowX.x;
+          if (any(notEqual(uSnow, uSnowS))) { float gsl = gdSunLit(); gdSn = mix(uSnow, uSnowS, gsl); gdTrod = mix(uSnowX.x, uSnowX.y, gsl); }
+          #endif
+          if (gdSn.x + gdSn.y + gdSn.z > 0.0) {
+            vec2 w = vGWorld.xz;
+            float sn = gdNoise(w * 0.45 + 23.0) * 0.55 + gdNoise(w * 2.3 + 5.0) * 0.3 + gdNoise(w * 11.0) * 0.15;
+            float d = gdK > 2.5 ? gdSn.y : gdSn.x, pack = 0.0, sl = 0.0;
+            if (gdK < 0.5) {
+              float y = -gdD.y;
+              float ph = mod(y + (gdNoise(w * 0.04 + 3.0) - 0.5) * 0.6, 3.2);
+              float ta = (ph - 1.0) / 0.3, tb = (ph - 2.6) / 0.3;
+              float pk = min(1.0, gdSn.w * 2.0), sh = max(0.0, gdSn.w * 2.0 - 1.0);
+              float tr = max(exp(-ta * ta), exp(-tb * tb)) * smoothstep(0.5, 0.9, y) * pk;
+              d = gdSn.z * (1.0 - 0.75 * tr) * (y < 0.6 ? 1.3 : 1.0);
+              pack = tr * (1.0 - sh / max(pk, 1e-3));
+              sl = tr * sh / max(pk, 1e-3);
+            } else if (gdK < 2.5) {
+              pack = gdTrod * 0.7 * smoothstep(0.5, 1.3, gdD.x) * smoothstep(0.4, 1.0, gdD.y);
+            }
+            d *= mix(0.3, 1.0, smoothstep(0.15, 1.1, gdD.x));
+            gdSnow = smoothstep(0.08, 0.9, d * (0.55 + 0.9 * sn) + 0.6 * (pack + sl));
+            gdSlush = sl * gdSnow;
+            vec3 sc = vec3(0.8, 0.82, 0.86) * (0.93 + 0.1 * sn);
+            sc = mix(sc, vec3(0.5, 0.5, 0.52) * (0.85 + 0.25 * gdNoise(w * 3.0)), pack);
+            sc = mix(sc, mix(diffuseColor.rgb * 0.55, vec3(0.2, 0.19, 0.17), 0.45), sl);
+            diffuseColor.rgb = mix(diffuseColor.rgb, sc, gdSnow);
+            // (slush is wet and glossy; under the white the puddles, the ice
+            // and the hoarfrost no longer show)
+            float hid = gdSnow * (1.0 - sl);
+            gdW = max(gdW * (1.0 - hid), gdSlush);
+            gdPud *= 1.0 - hid; gdIceP *= 1.0 - hid; gdIceF *= 1.0 - hid; gdRime *= 1.0 - hid; gdCrack *= 1.0 - hid;
+          }
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
@@ -975,6 +1028,8 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           gdN += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
           // (the ice's cracks catch the light)
           if (gdCrack > 0.0) gdN += vec2(gdNoise(vGWorld.xz * 9.0) - 0.5, gdNoise(vGWorld.xz * 9.0 + 5.0) - 0.5) * 0.5 * gdCrack;
+          // (snow smooths the paving's relief away into soft drifts)
+          if (gdSnow > 0.0) gdN = gdN * (1.0 - 0.85 * gdSnow) + (vec2(gdNoise(vGWorld.xz * 1.3 + 7.0), gdNoise(vGWorld.xz * 1.3 + 19.0)) - 0.5) * 0.16 * gdSnow * (1.0 - gdSlush) * gdFade;
           vec3 nW = normalize(vec3(gdN.x, sqrt(max(1.0 - dot(gdN, gdN), 0.04)), gdN.y));
           if (gdFaceK > 0.0) nW = normalize(mix(nW, vec3(gdFaceN.x + gdN.x * 0.3, 0.06, gdFaceN.y + gdN.y * 0.3), gdFaceK));
           if (uRain > 0.01 && gdW > 0.05) {
@@ -994,7 +1049,8 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         // (ice: glassy but crazed; hoarfrost: matt, it kills the wet sheen)
         roughnessFactor = mix(roughnessFactor, 0.16 + 0.5 * gdCrack, gdIceP * 0.8);
         roughnessFactor -= 0.08 * gdIceF;
-        roughnessFactor = mix(roughnessFactor, 0.92, gdRime);`)
+        roughnessFactor = mix(roughnessFactor, 0.92, gdRime);
+        roughnessFactor = mix(roughnessFactor, 0.78, gdSnow * (1.0 - gdSlush));`)
       .replace('#include <opaque_fragment>', `
         if (uReflOn > 0.5 && gdW > 0.02) {
           // Wet street as a blurred mirror: sharper in puddles, streaked

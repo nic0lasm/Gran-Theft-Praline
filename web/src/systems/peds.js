@@ -695,7 +695,7 @@ export class Ped {
       // On ice (frost.js): short careful steps (a run only to get away),
       // the feet push and brake no harder than it holds, and a step may
       // still slip.
-      const c = fr.careful(this);
+      const c = fr.careful(this); // (ice, deep snow)
       if (c < Infinity) {
         want = Math.min(want, this.state === 'flee' || this.state === 'dodge' ? c * 1.9 + 0.4 : c);
         aMax = this.ice.mu * 9.81;

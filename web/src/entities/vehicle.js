@@ -171,6 +171,7 @@ export class Vehicle {
       : new THREE.MeshPhysicalMaterial({ color: this.paint, roughness: 0.34, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 });
     // Every car's paint drawn together, each in its colour.
     this.bodyMat.userData.batchGroup = solid ? 'carPaintSolid' : 'carPaint';
+    this.bodyMat.userData.batchSnow = true; // (snow on the roof: systems/snow.js)
     const m = d.skate ? buildSkateboard(this.bodyMat) : d.scoot ? buildKickScooter(this.bodyMat) : d.cycle ? buildBicycle(this.bodyMat, !!d.velov) : d.moto ? buildMoto(this.bodyMat, !!d.police) : d.bike ? buildScooter(this.bodyMat) : buildCar(d, this.bodyMat);
     this.crank = m.crank || null; this.pedals = m.pedals || null;
     if (d.cycle) this.lean = 0.1;

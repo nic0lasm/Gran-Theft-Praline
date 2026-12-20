@@ -58,6 +58,7 @@
 // the far model. ?sanshaut: none (the game's buildings beyond LOAD_R).
 
 import * as THREE from 'three';
+import { snowOn } from './snowFx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { releaseAfterUpload, freeAfterUpload } from '../render/release.js';
@@ -609,6 +610,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
       // (seen from the pavement, looking up under set-back storeys and cornices, the photomesh
       // shows its back faces: drawn, they close what would be holes onto the sky)
       mat.side = THREE.DoubleSide;
+      snowOn(mat, 'uSnowRoof', 'roof'); // (snow on the roofs, the ledges, the sills: systems/snow.js)
       // (sent now, its copy let go: render/release.js)
       if (mat.map) { mat.map.anisotropy = 8; releaseAfterUpload(mat.map); if (world.renderer) world.renderer.initTexture(mat.map); }
       meshes.push(m);
@@ -786,6 +788,7 @@ export async function buildSliceBlocks(world, wait = 6000, from = { x: 0, z: 0 }
         mat.roughness = 0.92;
         mat.metalness = 0;
         mat.side = THREE.DoubleSide;
+        snowOn(mat, 'uSnowRoof', 'roof');
         // (sent at its first draw: a square behind the camera or out of the fog takes no video memory)
         if (mat.map) { mat.map.anisotropy = 4; releaseAfterUpload(mat.map); }
       }

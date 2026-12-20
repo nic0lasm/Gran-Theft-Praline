@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { WIND_FX } from '../systems/windFx.js';
+import { SNOW_FX, snowOn } from './snowFx.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from '../util.js';
 
@@ -601,6 +602,7 @@ export function treeKit() {
     shader.uniforms.uWindD = WIND_FX.uWindD;
     shader.uniforms.uWindPh = WIND_FX.uWindPh;
     shader.uniforms.uLeafGlow = { value: glow };
+    shader.uniforms.uSnowTree = SNOW_FX.uSnowTree;
     shader.vertexShader = 'uniform float uWind;\nuniform vec4 uWindD;\nuniform vec3 uWindPh;\nvarying float vLeafAO;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vLeafAO = clamp(length(normal), 0.0, 1.0);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -613,8 +615,15 @@ export function treeKit() {
         transformed.z += cos(uWind * 1.1 + ip.z * 0.23 + position.x * 0.6) * 0.026 * hh * wFl;
         transformed.y += sin(uWind * 2.3 + position.x * 2.0 + ip.z) * 0.018 * hh * wFl;
       #endif`);
-    shader.fragmentShader = 'uniform float uLeafGlow;\nvarying float vLeafAO;\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vLeafAO;')
+    shader.fragmentShader = 'uniform float uLeafGlow;\nuniform float uSnowTree;\nvarying float vLeafAO;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb *= vLeafAO;
+      // Snow caught on the twigs and the leaves (systems/snow.js): a white
+      // lace, thicker on the outer cards (more open to the sky).
+      if (uSnowTree > 0.0) {
+        float snh = fract(sin(dot(floor(vMapUv * 23.0), vec2(12.9898, 78.233))) * 43758.5453);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.84) * (0.6 + 0.4 * vLeafAO), uSnowTree * (0.25 + 0.45 * snh) * (0.5 + 0.5 * vLeafAO));
+      }`)
       // A card seen edge-on smears its leaves into long streaks: it fades
       // out (its true facing comes from the screen-space derivatives).
       .replace('#include <alphatest_fragment>', `{
@@ -668,6 +677,8 @@ export function treeKit() {
         #endif`);
     };
     m.customProgramCacheKey = () => 'tree-bark-wind';
+    // (snow along the tops of the limbs: systems/snow.js)
+    snowOn(m, 'uSnowTree * 5.0', 'tree');
   }
   const seeds = [101, 202, 303], shapes = seeds.map((sd) => treeShape(sd));
   // (each trunk with its far version, drawn beyond some distance: chunker.js)

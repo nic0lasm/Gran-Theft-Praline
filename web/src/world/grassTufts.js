@@ -111,13 +111,23 @@ export function buildGrassTufts(world, detail) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uFrost = GROUND_FX.uFrost;
     shader.uniforms.uFrostS = GROUND_FX.uFrostS;
-    shader.fragmentShader = 'uniform vec4 uFrost; uniform vec4 uFrostS;\n' + shader.fragmentShader
+    shader.uniforms.uSnow = GROUND_FX.uSnow;
+    shader.uniforms.uSnowS = GROUND_FX.uSnowS;
+    shader.fragmentShader = 'uniform vec4 uFrost; uniform vec4 uFrostS; uniform vec4 uSnow; uniform vec4 uSnowS;\n' + shader.fragmentShader
       .replace('#include <shadowmap_pars_fragment>', SUN_LIT_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         float fw = uFrost.w;
         if (uFrostS.w != fw) fw = mix(fw, uFrostS.w, gdSunLit());
         if (fw > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.65, 0.68), fw * (0.2 + 0.35 * vMapUv.y));
+        // Snow on the lawn (systems/snow.js, cm): the blades' feet buried,
+        // only their tips stand out of it, flecked white; gone under 11 cm.
+        float sd = uSnow.y;
+        if (uSnowS.y != sd) sd = mix(sd, uSnowS.y, gdSunLit());
+        if (sd > 0.0) {
+          if (vMapUv.y < sd / ${(H * 100).toFixed(1)}) discard;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.84), min(0.5, sd * 0.12) * (1.0 - vMapUv.y * 0.5));
+        }
       }`);
   };
   const mesh = new THREE.InstancedMesh(tuftGeometry(), mat, MAX);

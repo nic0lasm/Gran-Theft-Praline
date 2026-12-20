@@ -339,8 +339,9 @@ export class Frost {
   // makes it (black, plate, rime: 0-1).
   at(x, z, mu0, kind, out, foot = false) {
     const o = out || { mu: mu0, black: 0, plate: 0, rime: 0, t: 0 };
-    o.mu = mu0; o.black = o.plate = o.rime = 0; o.t = this.road;
+    o.mu = mu0; o.black = o.plate = o.rime = 0; o.t = this.road; o.snow = o.cover = o.pack = o.slush = 0;
     if (!this.on || this.game.interior) return o;
+    const sn = this.game.snow;
     // (laid by a test: rectangles { x0, x1, z0, z1, black, plate, rime, t })
     if (this.test) {
       for (const r of this.test) {
@@ -352,6 +353,7 @@ export class Frost {
         if (r.plate) { o.plate = r.plate; mu += (muIce(t) - mu) * r.plate; }
         if (r.rime) { o.rime = r.rime; const mr = rimeMu(kind, foot); if (mu > mr) mu += (mr - mu) * r.rime; }
         o.mu = mu;
+        if (sn && sn.on) sn.at(x, z, kind, foot, o);
         return o;
       }
     }
@@ -389,6 +391,8 @@ export class Frost {
       if (mu > mr) mu += (mr - mu) * rime;
     }
     o.mu = mu;
+    // Snow over it (snow.js): its own grip, over what lies under it.
+    if (sn && sn.on) sn.at(x, z, kind, foot, o);
     return o;
   }
 
@@ -397,7 +401,7 @@ export class Frost {
   // slipping at speed sp asking acc (m/s²) of the ground. Returns 0, or 1 a
   // slip caught (a stagger), 2 a slip that ends on the ground.
   feet(o, sp, acc, dt) {
-    const F = o.ice || (o.ice = { mu: 0.8, t: 0, ph: rnd(), d: { mu: 0.8, black: 0, plate: 0, rime: 0, t: 0 } });
+    const F = o.ice || (o.ice = { mu: 0.8, t: 0, ph: rnd(), d: { mu: 0.8, black: 0, plate: 0, rime: 0, t: 0, snow: 0, cover: 0, pack: 0, slush: 0 } });
     if ((F.t -= dt) <= 0) {
       F.t = 0.12 + 0.1 * rnd();
       const pz = this.game.puddles;
@@ -423,7 +427,9 @@ export class Frost {
   // flat steps that ask no more than it holds.
   careful(o) {
     const mu = o.ice ? o.ice.mu : 0.8;
-    return mu > 0.45 ? Infinity : Math.max(0.45, (mu - 0.02) / 0.09 * 0.9);
+    // (and through deep snow, wading: snow.js)
+    const sn = this.game.snow, wade = sn && o.ice && o.ice.d.snow > 2 ? 1.4 * sn.wade(o.ice.d.snow) : Infinity;
+    return Math.min(wade, mu > 0.45 ? Infinity : Math.max(0.45, (mu - 0.02) / 0.09 * 0.9));
   }
 }
 

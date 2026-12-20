@@ -22,16 +22,20 @@ const STATES = {
   // A winter high: dry cold, a clear sky, little wind; hard frost at night
   // (systems/frost.js), freezing fog when the fog comes in under it.
   gel: { cloud: 0.05, rain: 0, dur: [160, 320] },
+  // Snow (systems/snow.js): a closed grey sky, the flakes thickening the
+  // air; above ~2 °C of air it falls as rain (sleet in between).
+  neige: { cloud: 0.97, rain: 0, snow: 0.75, fog: 0.22, dur: [150, 320] },
 };
 const NEXT = {
   soleil: [['nuageux', 1], ['gel', 0.45]],
-  gel: [['soleil', 0.5], ['nuageux', 0.3], ['brouillard', 0.2]],
-  nuageux: [['soleil', 0.35], ['pluie', 0.4], ['orage', 0.13], ['brouillard', 0.12]],
+  gel: [['soleil', 0.5], ['nuageux', 0.3], ['brouillard', 0.2], ['neige', 0.12]],
+  nuageux: [['soleil', 0.35], ['pluie', 0.4], ['orage', 0.13], ['brouillard', 0.12], ['neige', 0.1]],
+  neige: [['nuageux', 0.6], ['gel', 0.25], ['neige', 0.15]],
   brouillard: [['nuageux', 0.7], ['soleil', 0.3]],
   pluie: [['nuageux', 0.65], ['orage', 0.2], ['pluie', 0.15]],
   orage: [['pluie', 0.75], ['nuageux', 0.25]],
 };
-export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage'], ['brouillard', 'Brouillard'], ['gel', 'Gel']];
+export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage'], ['brouillard', 'Brouillard'], ['gel', 'Gel'], ['neige', 'Neige']];
 const MODE_KEY = 'gran-theft-praline-weather';
 
 const RAIN_DROPS = 22000, RAIN_BOX = 40, RAIN_H = 24;
@@ -264,7 +268,7 @@ export class WeatherSystem {
   }
 
   label() {
-    return { soleil: 'Ensoleillé', nuageux: 'Nuageux', pluie: 'Pluie', orage: 'Orage', brouillard: 'Brouillard', gel: 'Gel' }[this.state];
+    return { soleil: 'Ensoleillé', nuageux: 'Nuageux', pluie: 'Pluie', orage: 'Orage', brouillard: 'Brouillard', gel: 'Gel', neige: 'Neige' }[this.state];
   }
 
   pickNext() {
@@ -275,7 +279,12 @@ export class WeatherSystem {
     // (a dry cold spell only in winter, November to February)
     const m = this.game.sky && this.game.sky.date ? this.game.sky.date.getMonth() : 11;
     const gelW = m >= 10 || m <= 1 ? 1 : 0;
-    const wOf = (s, w) => w * (s === 'brouillard' ? fogW : s === 'gel' ? gelW : 1);
+    // (snow: December to February, now and then in November and March, and
+    // only when the air is cold enough to bring it down: about a dozen days
+    // of snowfall a year at Lyon-Bron)
+    const air = this.game.frost ? this.game.frost.air() : 5;
+    const snowW = (m === 11 || m <= 1 ? 1 : m === 10 || m === 2 ? 0.3 : 0) * (air < 2.5 ? 1 : 0.1);
+    const wOf = (s, w) => w * (s === 'brouillard' ? fogW : s === 'gel' ? gelW : s === 'neige' ? snowW : 1);
     let sum = 0;
     for (const [s, w] of opts) sum += wOf(s, w);
     let r = rand() * sum;
@@ -299,7 +308,10 @@ export class WeatherSystem {
     const toward = (v, t, rate) => (v < t ? Math.min(t, v + rate * dt) : Math.max(t, v - rate * dt));
     this.overcast = toward(this.overcast, st.cloud, 0.015 * fast);
     // Rain only falls from a sky that has closed up.
-    const rainTarget = this.overcast > 0.7 ? st.rain : 0;
+    // (a snowy sky in mild air rains instead: snow.js fs, the share that
+    // comes down as snow)
+    const fs = g.snow ? g.snow.fs : 1;
+    const rainTarget = this.overcast > 0.7 ? (st.snow ? st.snow * (1 - fs) : st.rain) : 0;
     this.rain = toward(this.rain, rainTarget, 0.02 * fast);
     if (this.rain > 0.05) this.wet = Math.min(1, this.wet + dt * (0.02 + 0.05 * this.rain) * (fast > 1 ? 2.5 : 1));
     // (water frozen on the ground does not dry: frost.js)

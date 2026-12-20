@@ -10,6 +10,7 @@
 // over the whole front (world.nightMaterials).
 
 import * as THREE from 'three';
+import { snowOn } from './snowFx.js';
 import defs from '../../../tools/landmarks/landmarks.json';
 import palaisBourse from '../../../assets/geo/processed/landmarks/palais-bourse.glb?url';
 import saintNizier from '../../../assets/geo/processed/landmarks/saint-nizier.glb?url';
@@ -91,6 +92,7 @@ export async function buildLandmarks(world) {
       mat.emissive = new THREE.Color(1, 0.8, 0.58);
       mat.emissiveIntensity = 0;
       mat.userData.nightK = 0.2;
+      snowOn(mat, 'uSnowRoof', 'roof'); // (snow on the roofs and ledges: systems/snow.js)
       world.nightMaterials.push(mat);
       meshes.push(m);
     });

@@ -125,6 +125,7 @@ import { Geysers } from './systems/geyser.js';
 import { Puddles } from './systems/puddles.js';
 import { Surfaces, SURF } from './systems/surfaces.js';
 import { Frost } from './systems/frost.js';
+import { Snow } from './systems/snow.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
@@ -178,6 +179,7 @@ export class Game {
     this.puddles = new Puddles(this); // the water standing on the street: tyres, splashes
     this.surfaces = new Surfaces(this); // what the tyres roll on: grip, ruts, gravel and dust
     this.frost = new Frost(this); // frost and ice: black ice, frozen puddles, hoarfrost
+    this.snow = new Snow(this); // snow: falling, settling, tracks, grip
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
@@ -982,12 +984,13 @@ export class Game {
             }
             // (no rubber on gravel or grass: the tyre ploughs a rut there
             // instead and throws up stones, surfaces.js)
-            const soft = (q) => { const t = this.surfaces.at(q[0], q[1]); return t === SURF.GRAVEL || t === SURF.GRASS; };
+            // (nor in snow: the tread prints its track there, snow.js)
+            const soft = (q) => { if (v.surf && v.surf.snowy) return true; const t = this.surfaces.at(q[0], q[1]); return t === SURF.GRAVEL || t === SURF.GRASS; };
             if (v.skidLast && v.skidLast.length === pts.length) {
               pts.forEach((q, i) => { if (!soft(q)) this.effects.skid(v.skidLast[i][0], v.skidLast[i][1], q[0], q[1], k); });
             }
             v.skidLast = pts;
-            if (!v.dyn && ((slide && Math.abs(vS) > 4) || wheelspin) && Math.random() < 0.55 && !(v.surf && v.surf.loose)) {
+            if (!v.dyn && ((slide && Math.abs(vS) > 4) || wheelspin) && Math.random() < 0.55 && !(v.surf && (v.surf.loose || v.surf.snowy))) {
               this.effects.tyreCloud(v.x - fx * bz + (Math.random() - 0.5) * 1.4, 0.4, v.z - fz * bz + (Math.random() - 0.5) * 1.4, v.vx * 0.3, v.vz * 0.3, Math.min(1, Math.abs(vS) / 8));
             }
           }
@@ -1006,7 +1009,7 @@ export class Game {
       const o = r.wheels[i], w = v.wheels[i];
       if (!o || !o.contact || !w) continue;
       // (gravel and grass give dust and stones, not smoke: surfaces.js)
-      if (v.surf && (v.surf.s[i] === SURF.GRAVEL || v.surf.s[i] === SURF.GRASS)) continue;
+      if (v.surf && (v.surf.s[i] === SURF.GRAVEL || v.surf.s[i] === SURF.GRASS || v.surf.sn[i])) continue;
       // (how fast the tread rubs on the road: spinning, locked or sideways)
       const spin = Math.abs(o.av * v.wheelR - vF);
       const side = i >= 2 ? Math.abs(vS) : Math.abs(vS) * 0.6;
@@ -1211,6 +1214,7 @@ export class Game {
     if (!this.interior) this.plunge.probe();
     if (!this.interior) { this.debris.pre(dt); this.treeFall.pre(); }
     this.frost.update(dt);
+    this.snow.update(dt);
     this.puddles.update(dt);
     this.surfaces.update(dt);
     this.bodies.update(dt);

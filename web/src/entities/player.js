@@ -2088,6 +2088,9 @@ export class Player {
       target *= grade > 0 ? Math.max(0.55, 1 - grade * (sprint ? 1.9 : 1.4)) : grade > -0.1 ? 1 - grade * 0.5 : Math.max(0.8, 1.05 + (grade + 0.1) * 1.5);
     }
     this.grade = grade;
+    // Through deep snow he wades (snow.js): slower, and it winds him.
+    const deep = g.snow && g.snow.on && !g.interior && this.ice && this.ice.d.snow > 2 ? this.ice.d.snow : 0;
+    if (deep && ml > 0.1) { target *= g.snow.wade(deep); grade += deep / 200; }
     this.stamina = clamp(this.stamina + (sprint && ml > 0.1 ? -dt * 0.12 * (1 - fit * 0.5) * (1 + Math.max(0, grade) * 6) : dt * 0.2), 0, 1);
     // Badly hurt, or shot in the leg: a limp, and no sprinting.
     this.legT = Math.max(0, (this.legT || 0) - dt);

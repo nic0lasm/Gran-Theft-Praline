@@ -447,6 +447,12 @@ export class Soundscape {
     const run = speed > 3.2;
     const surf = floor || this.surface(x, z);
     const wet = (this.game.weather && this.game.weather.wet) || 0;
+    // (in snow: a muffled crunch, the snow packing under the sole: snow.js)
+    const pl = this.game.player, I = !floor && pl && pl.ice && pl.ice.d;
+    if (I && I.cover > 0.5 && !this.game.interior) {
+      a.play('step-gravel', { vol: (run ? 0.3 : 0.2) * (I.slush > 0.5 ? 0.7 : 1), bus: 'own', rate: (I.slush > 0.5 ? 0.9 : 0.62) + 0.08 * arand(), vary: 0.05, rev: 0, dur: 0.16 });
+      return;
+    }
     const grp = surf === 'stone' && wet > 0.5 && arand() < 0.35 ? 'step-wet' : `step-${surf}`;
     a.play(a.bank.has(grp) ? grp : 'step-stone', {
       vol: (run ? 0.42 : 0.26) * (surf === 'grass' ? 0.8 : 1), bus: 'own', rate: run ? 1.05 : 0.95, vary: 0.07, rev: 0,

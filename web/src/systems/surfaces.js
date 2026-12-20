@@ -219,6 +219,7 @@ export class Surfaces {
       return;
     }
     const pl = g.player, cam = g.camera.position, wet = WEATHER.wet, fr = g.frost || { on: false };
+    const sn = g.snow && g.snow.on ? g.snow : null;
     let pSq = 1, crunch = 0, rough = 0, iceCrack = 0;
     st.ice = 0;
     for (const v of g.vehicles) {
@@ -226,7 +227,7 @@ export class Surfaces {
       const near = Math.abs(v.x - pl.x) < NEAR && Math.abs(v.z - pl.z) < NEAR;
       if (!near || (v.speed < 0.3 && !v.surf && !(v.dyn && v.dyn.wheels))) { if (v.surf) v.surf = null; continue; }
       const d = v.def, bike = !!d.bike;
-      const S = v.surf || (v.surf = { s: new Int8Array(4), k: new Float32Array(4).fill(1), crr: new Float32Array(4), n: 0, any: false, loose: 0, setts: 0, last: new Float32Array(8).fill(NaN), dist: new Float32Array(4), acc: new Float32Array(4), mean: 1 });
+      const S = v.surf || (v.surf = { sn: new Uint8Array(4), snowy: false, s: new Int8Array(4), k: new Float32Array(4).fill(1), crr: new Float32Array(4), n: 0, any: false, loose: 0, setts: 0, last: new Float32Array(8).fill(NaN), dist: new Float32Array(4), acc: new Float32Array(4), mean: 1 });
       const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
       const n = bike ? 2 : Math.min(4, (v.wheels || []).length);
       S.n = n;
@@ -234,7 +235,7 @@ export class Surfaces {
       const draw = Math.hypot(v.x - cam.x, v.z - cam.z) < 80;
       const vF = v.vx * fx + v.vz * fz, vS = v.vx * sx + v.vz * sz;
       const R = v.dyn && v.dyn.wheels;
-      let any = false, loose = 0, setts = 0, ksum = 0;
+      let any = false, loose = 0, setts = 0, ksum = 0, snowy = false;
       for (let i = 0; i < n; i++) {
         let lx, lz;
         if (bike) { lx = 0; lz = (i === 0 ? 1 : -1) * v.halfL * 0.62; }
@@ -243,6 +244,7 @@ export class Surfaces {
         const o = R ? R[i] : null;
         const s = air || (o && !o.contact) ? -1 : this.at(wx, wz);
         S.s[i] = s;
+        S.sn[i] = 0;
         S.k[i] = s > 0 ? this.gripK(s, wet) : 1;
         S.crr[i] = s > 0 ? this.crrX(s, wet) : 0;
         if (fr.on && s >= 0) {
@@ -258,6 +260,18 @@ export class Surfaces {
               if (ice.plate > 0.5 && v.speed > 2) iceCrack = Math.max(iceCrack, Math.min(1, v.speed / 12));
             }
           }
+          if (ice.cover > 0.2 && sn) {
+            // Snow (snow.js): the tyre ploughs through the loose snow, and
+            // near the camera presses its track in it.
+            S.crr[i] += sn.crr(ice.snow);
+            any = true;
+            if (ice.cover > 0.5) { S.sn[i] = 1; snowy = true; if (v === pl.vehicle) pSq = Math.min(pSq, 0.08 + 0.5 * ice.slush); }
+            if (draw) {
+              const rubS = o ? Math.max(Math.abs(o.av * v.wheelR - vF), Math.abs(vS)) : Math.abs(vS);
+              const tw = bike ? (d.cycle ? 0.04 : d.moto ? 0.15 : 0.12) : d.bus || d.garbage ? 0.3 : d.van ? 0.22 : 0.2;
+              sn.wheel(v, i, wx, wz, tw, rubS, ice);
+            }
+          } else if (v.snLast) v.snLast[i * 2] = NaN;
         }
         ksum += S.k[i];
         st.wheels++;
@@ -280,6 +294,7 @@ export class Surfaces {
         if (rub > 1.2 || (s === SURF.GRAVEL && v.speed > 6)) this.throwUp(v, S, i, s, wx, wz, rub, fx, fz, sx, sz, lx, o, bike, wet, dt);
       }
       S.any = any;
+      S.snowy = snowy;
       S.loose = loose;
       S.setts = setts;
       S.mean = n ? ksum / n : 1;

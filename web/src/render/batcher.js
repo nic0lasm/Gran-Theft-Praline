@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { fastCulling } from './batchCull.js';
 import { lodRoom } from './batchLod.js';
 import { branchTouched } from './emptyBranches.js';
+import { snowOn } from '../world/snowFx.js';
 
 const SCAN_OBJECTS = 600; // objects of the scene walked a frame looking for new meshes (scanSome: the visible scene, some 7 000, in a quarter of a second)
 const TRACK_MS = 3; // milliseconds a frame for taking in what a scan found
@@ -272,6 +273,9 @@ export class Batcher {
         if (!mat) {
           mat = m.clone();
           if (m.userData.batchEmissive) emissiveTemplate(mat); else mat.color.set(0xffffff);
+          // (car paint: each car's own snow on its roof, bonnet and boot, in
+          // the alpha of its instance colour: systems/snow.js)
+          if (m.userData.batchSnow) snowOn(mat, '(1.0 - vColor.a) * 8.0', 'car', 'USE_COLOR_ALPHA', true);
           this.templates.set(group, mat);
         }
       }
@@ -582,6 +586,12 @@ export class Batcher {
       if (b.colored) {
         const c = o.material.userData.batchEmissive ? _c.setRGB(o.material.emissiveIntensity, 0, 0) : o.material.color;
         if (c.r !== e.cr || c.g !== e.cg || c.b !== e.cb) { e.cr = c.r; e.cg = c.g; e.cb = c.b; m.setColorAt(e.inst, c); }
+        const sn = o.material.userData.snow || 0;
+        if (sn !== e.sn && o.material.userData.batchSnow && m._colorsTexture) {
+          e.sn = sn;
+          m._colorsTexture.image.data[e.inst * 4 + 3] = 1 - sn / 8;
+          m._colorsTexture.needsUpdate = true;
+        }
       }
       // Dented bodywork: copy the new shape in.
       const pa = e.src.attributes.position, na = e.src.attributes.normal;

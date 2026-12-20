@@ -37,6 +37,7 @@ import { buildFacadeDetail, buildRoadMarkings } from './cityDetail.js';
 import { buildRoadPaint } from './roadPaint.js';
 import { buildSliceGround } from './realShops.js';
 import { wallEdge } from './glbDetail.js';
+import { snowOn } from './snowFx.js';
 import { loadSliceRoofs, wallCut, emitRoofs, emitSurveyWalls, emitDormers, findStacks, roofHeightAt, roofHeightIndex, surveyMeshes, podiumTower, PODIUM_H } from './roofs.js';
 import { LANDMARK_GLB, buildLandmarks } from './landmarks.js';
 import landmarkDefs from '../../../tools/landmarks/landmarks.json';
@@ -328,6 +329,8 @@ export class World {
       for (const i of [1, 2, 3, 4]) fadeNear(this.materials[i], 'near');
       this.buildingMesh.customDepthMaterial = fadeDepth('near');
     }
+    // (snow on the game's own roofs, as on the photographed ones: systems/snow.js)
+    snowOn(this.materials[3], 'uSnowRoof', 'roof');
     this.buildingMesh.userData.freeCpu = true; // (its arrays go once on the GPU, chunker.js)
     this.scene.add(this.buildingMesh);
     // The Palais de la Bourse and the other great buildings, from the photomesh.
