@@ -1793,11 +1793,16 @@ export class Vehicle {
       }
     }
     if (this.wipers.length) {
-      // Sweep while it rains, then finish the stroke and park.
-      const raining = WEATHER.rain > 0.08 && on;
-      if (raining) this.wipeT += dt * (0.55 + 0.9 * WEATHER.rain) * this.wipeRate;
+      // Sweep while it rains, then finish the stroke and park. Near the
+      // camera the glass decides (systems/glazing.js: rain, falling snow,
+      // the spray of the road, melt water; wipeAmp: a blade held back by
+      // heavy snow sweeps a shorter arc).
+      const want = this.wipeWant;
+      const raining = (want !== undefined ? want > 0 : WEATHER.rain > 0.08) && on;
+      this.wipeHz = raining ? (want !== undefined ? want : 0.55 + 0.9 * WEATHER.rain) * this.wipeRate : 0;
+      if (raining) this.wipeT += dt * this.wipeHz;
       else if (this.wipeT % 1 > 0.02) this.wipeT = Math.min(Math.ceil(this.wipeT), this.wipeT + dt * 1.2);
-      const a = 1.75 * (0.5 - 0.5 * Math.cos(this.wipeT * Math.PI * 2));
+      const a = (this.wipeAmp ?? 1.75) * (0.5 - 0.5 * Math.cos(this.wipeT * Math.PI * 2));
       for (const w of this.wipers) w.rotation.y = a;
     }
     if (this.lightA) {

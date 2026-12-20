@@ -32,6 +32,12 @@
 //   longer the stride), ~0.3 running, so they shorten their steps and slow
 //   down, and still slip; a slip ends on the ground one time in three
 //   walking, most of the time running (peds.js gait, player.js).
+// - Car glass (systems/glazing.js): a parked car's windows look at the sky
+//   through no ground and no insulation, thin glass over a cold cabin:
+//   on a clear calm night they fall 4-5 °C under the air, below the road, so
+//   the windscreens are white on mornings when the street is not (frost
+//   on the glass at +2 or +3 °C of air). Sunlit, the dark cabin behind
+//   them warms them fast.
 // - Drawn (groundDetail.js uFrost, uFrostB on the bridge decks, grassTufts):
 //   the frozen puddles milky with cracks and bubbles, no rain ripples on
 //   ice, hoarfrost whitening the lawns and dusting the pavements (less on
@@ -95,8 +101,9 @@ const rimeMu = (kind, foot) => (kind === 3 ? (foot ? 0.4 : 0.28) : foot ? 0.5 : 
 
 // One kind of place's state: its surface temperatures (°C) and what lies
 // frozen on it (0-1: the share of the film, of the puddles frozen; the
-// hoarfrost on the paving and on the lawns).
-const site = () => ({ road: 5, grass: 5, film: 0, pud: 0, rime: 0, rimeG: 0 });
+// hoarfrost on the paving and on the lawns; a parked car's glass and the
+// hoarfrost on it).
+const site = () => ({ road: 5, grass: 5, film: 0, pud: 0, rime: 0, rimeG: 0, glass: 5, rimeV: 0 });
 
 export class Frost {
   constructor(game) {
@@ -172,23 +179,29 @@ export class Frost {
     // (the radiative loss shrinks as the day comes; the diffuse light of
     // the sky gives the shade a little)
     const loss = clear * (0.25 + 0.75 * night), diff = 0.6 * sun;
+    // (third: a parked car's glass, 4.4 °C under the air on a clear calm
+    // night, nearly a lawn's; in the sun the dark cabin behind it makes a
+    // greenhouse)
     return {
-      sh: [ta - 2.2 * loss + diff, ta - 5.2 * loss + diff * 0.5],
-      lt: [ta - 2.2 * loss + gain, ta - 5.2 * loss + gain * 0.45],
-      dk: [ta - 3.4 * loss + gain * 0.55, ta - 5.2 * loss + gain * 0.45],
+      sh: [ta - 2.2 * loss + diff, ta - 5.2 * loss + diff * 0.5, ta - 4.4 * loss + diff * 0.4],
+      lt: [ta - 2.2 * loss + gain, ta - 5.2 * loss + gain * 0.45, ta - 4.4 * loss + gain * 0.9],
+      dk: [ta - 3.4 * loss + gain * 0.55, ta - 5.2 * loss + gain * 0.45, ta - 4.4 * loss + gain * 0.9],
     };
   }
 
-  // Pinned by a test: temperatures held ({ ta, road, grass, deck }), frozen
-  // shares ({ film, pud, rime, rimeG }), in the sun and the shade alike.
+  // Pinned by a test: temperatures held ({ ta, road, grass, deck, glass }),
+  // frozen shares ({ film, pud, rime, rimeG, rimeV }), in the sun and the
+  // shade alike. (The glass follows the road's pin unless given its own.)
   set(o) {
     this.forced = o || null;
     for (const S of [this.sh, this.lt, this.dk]) {
       if (!o) break;
-      if (o.road !== undefined) { S.road = S === this.dk ? o.deck ?? o.road - 1 : o.road; S.grass = o.grass ?? o.road - 2; }
+      if (o.road !== undefined) { S.road = S === this.dk ? o.deck ?? o.road - 1 : o.road; S.grass = o.grass ?? o.road - 2; S.glass = o.glass ?? o.road - 1.5; }
+      else if (o.glass !== undefined) S.glass = o.glass;
       if (o.film !== undefined) S.film = o.film;
       if (o.pud !== undefined) S.pud = o.pud;
-      if (o.rime !== undefined) { S.rime = o.rime; S.rimeG = o.rimeG ?? o.rime; }
+      if (o.rime !== undefined) { S.rime = o.rime; S.rimeG = o.rimeG ?? o.rime; S.rimeV = o.rimeV ?? o.rime; }
+      else if (o.rimeV !== undefined) S.rimeV = o.rimeV;
     }
     if (o && o.ta !== undefined) this.ta = o.ta;
     this.publish();
@@ -291,7 +304,9 @@ export class Frost {
     const F = this.forced;
     if (F && F.ta !== undefined) this.ta = F.ta;
     else this.ta += (this.airTarget() - this.ta) * Math.min(1, dt / 20);
-    const T = F && F.road !== undefined ? null : this.targets(this.ta, env), k = Math.min(1, dt / TAU);
+    const T = F && (F.road !== undefined || F.glass !== undefined) ? null : this.targets(this.ta, env), k = Math.min(1, dt / TAU);
+    // (thin glass follows its target faster than the ground)
+    const kg = Math.min(1, dt / (TAU * 0.6));
     // Water freezes and thaws (rates per real second at the game's day
     // length: a film in ~15 game minutes at -2 °C, a puddle in ~3 hours).
     const s = 1080 / g.sky.dayLength;
@@ -305,10 +320,12 @@ export class Frost {
     };
     for (const key of ['sh', 'lt', 'dk']) {
       const S = this[key];
-      if (T) { S.road += (T[key][0] - S.road) * k; S.grass += (T[key][1] - S.grass) * k; }
+      if (T) { S.road += (T[key][0] - S.road) * k; S.grass += (T[key][1] - S.grass) * k; S.glass += (T[key][2] - S.glass) * kg; }
       if (!(F && F.film !== undefined)) S.film = fz(S.film, S.road, 0.045, 0.03);
       if (!(F && F.pud !== undefined)) S.pud = fz(S.pud, S.road + 0.6, 0.0042, 0.006);
       if (!(F && F.rime !== undefined)) { S.rime = rim(S.rime, S.road); S.rimeG = rim(S.rimeG, S.grass); }
+      // (glass: smooth and cold, it gathers hoarfrost faster than paving)
+      if (!(F && (F.rime !== undefined || F.rimeV !== undefined))) { const r = rim(S.rimeV, S.glass); S.rimeV = r > S.rimeV ? Math.min(1, S.rimeV + (r - S.rimeV) * 1.6) : r; }
     }
     // Frozen water does not dry away (weather.js keeps it while it is ice).
     W.frozen = this.sh.film;
