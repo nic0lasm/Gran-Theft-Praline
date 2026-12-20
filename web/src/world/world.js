@@ -1361,6 +1361,9 @@ export class World {
       this.lamps.push(l);
     });
     poles.castShadow = true;
+    // (a post's shaft is under a pixel wide beyond this: chunker.js; its
+    // glass, which glows at night, stays)
+    poles.userData.cullAt = 300;
     this.scene.add(poles, heads);
   }
 
@@ -1401,6 +1404,12 @@ export class World {
       part(new THREE.CylinderGeometry(0.21, 0.24, 0.05, 6), 0, GLASS + 0.23, ARM - 0.02), // its rim
       part(new THREE.CylinderGeometry(0.06, 0.13, 0.14, 6), 0, GLASS - 0.27, ARM - 0.02), // its foot
     ]);
+    // (far off: the plate, the arm and the lantern's roof alone)
+    iron.userData.far = mergeGeometries([
+      part(new THREE.BoxGeometry(0.2, 0.46, 0.04), 0, Y - 0.2, 0.02),
+      part(new THREE.BoxGeometry(0.05, 0.05, ARM), 0, Y, ARM / 2),
+      part(new THREE.ConeGeometry(0.27, 0.3, 4), 0, GLASS + 0.33, ARM - 0.02),
+    ]);
     const glass = new THREE.CylinderGeometry(0.2, 0.15, 0.44, 6);
     glass.translate(0, GLASS, ARM - 0.02);
     const ironM = new THREE.InstancedMesh(iron, this.lampPostMat, out.length);
@@ -1413,6 +1422,7 @@ export class World {
       this.lamps.push({ x: l.x + Math.sin(l.ry) * (ARM - 0.02), z: l.z + Math.cos(l.ry) * (ARM - 0.02), y: GLASS, wall: true, hm: glassM, hi: i });
     });
     ironM.castShadow = true;
+    ironM.userData.cullAt = 200;
     this.scene.add(ironM, glassM);
     this.wallLanterns = out.length;
   }

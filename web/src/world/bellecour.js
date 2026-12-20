@@ -362,6 +362,12 @@ export function lampGeometries() {
     placed(new THREE.ConeGeometry(0.42, 0.45, 6), 0, 6.35, 0),
     placed(new THREE.SphereGeometry(0.08, 6, 4), 0, 6.65, 0),
   ].map((g) => g.toNonIndexed()));
+  // Beyond a few dozen metres (chunker.js, FAR_AT), the post as a plain
+  // four-sided shaft under its roof: thousands of them across the city.
+  post.userData.far = mergeGeometries([
+    placed(new THREE.CylinderGeometry(0.11, 0.3, 5.3, 4), 0, 2.65, 0),
+    placed(new THREE.ConeGeometry(0.42, 0.45, 4), 0, 6.35, 0),
+  ].map((g) => g.toNonIndexed()));
   const glass = new THREE.CylinderGeometry(0.36, 0.27, 0.8, 6);
   glass.translate(0, 5.8, 0);
   return { post, glass };

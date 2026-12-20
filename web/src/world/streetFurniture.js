@@ -554,7 +554,9 @@ export function buildStreetFurniture(world) {
   {
     const bollardGeo = merge([cyl(0.065, 0.075, 0.95, 0, 0.475, 0, 8), P(new THREE.TorusGeometry(0.075, 0.018, 4, 8), 0, 0.82, 0, Math.PI / 2), P(new THREE.SphereGeometry(0.075, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.95, 0)]);
     bollardGeo.userData.far = merge([cyl(0.07, 0.075, 1.02, 0, 0.51, 0, 5)]);
-    inst(bollardGeo, iron, L.bollard);
+    // (15 cm wide: a pixel at 120 m, chunker.js)
+    const im = inst(bollardGeo, iron, L.bollard);
+    if (im) im.userData.cullAt = 120;
   }
   // Barrier sections: two posts with their knobs, the top rail, a brace
   // across, in the bollards' cast iron (one shape per length bucket).
@@ -569,7 +571,8 @@ export function buildStreetFurniture(world) {
       cyl(0.016, 0.016, diag, 0, 0.58, 0, 5, 0, Math.PI / 2 - Math.atan2(0.62, len - 0.1)),
     ]);
     geo.userData.far = merge([cyl(0.035, 0.035, 1.0, -h, 0.5, 0, 4), cyl(0.035, 0.035, 1.0, h, 0.5, 0, 4), box(len, 0.04, 0.04, 0, 0.93, 0)]);
-    inst(geo, iron, list);
+    const im = inst(geo, iron, list);
+    if (im) im.userData.cullAt = 120;
   });
   // Bin: post, hoop, lid ring, and the see-through bag.
   inst(merge([cyl(0.035, 0.035, 0.95, 0, 0.475, -0.24, 8), P(new THREE.TorusGeometry(0.21, 0.018, 6, 18), 0, 0.88, 0, Math.PI / 2), P(new THREE.TorusGeometry(0.21, 0.025, 6, 18), 0, 0.93, 0, Math.PI / 2)]), greenMetal, L.bin);

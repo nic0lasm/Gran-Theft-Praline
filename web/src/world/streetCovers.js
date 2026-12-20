@@ -56,7 +56,7 @@ export function buildStreetCovers(world) {
   m.name = 'streetCovers';
   m.receiveShadow = true;
   m.userData.noAO = true;
-  m.userData.cullAt = 90; // (a few pixels beyond)
+  m.userData.cullAt = 60; // (a few pixels beyond)
   world.scene.add(m);
   world.streetCovers = list;
   return m;
