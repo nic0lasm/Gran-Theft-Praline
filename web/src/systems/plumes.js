@@ -87,7 +87,10 @@ export class Plumes {
           gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform sampler2D map; uniform vec3 uColor; varying vec2 vUv; varying float vA; varying vec4 vC;
         void main() { float a = texture2D(map, vUv).a * vA; if (a < 0.004) discard;
-          gl_FragColor = vec4(uColor * vC.rgb + vC.a * vec3(1.0, 0.42, 0.13), a);
+          // (a glow: the flames' orange under fresh smoke; red, given as a
+          // negative glow: tail lights through an exhaust plume)
+          vec3 gw = vC.a >= 0.0 ? vC.a * vec3(1.0, 0.42, 0.13) : -vC.a * vec3(1.0, 0.035, 0.02);
+          gl_FragColor = vec4(uColor * vC.rgb + gw, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -115,7 +118,7 @@ export class Plumes {
 
   // One puff. o: { vx, vy, vz, s0, s1, life, a0, r, g, b, b0 (buoyancy
   // m/s²), tau (s it keeps it), kh (1/s: how quickly it takes the air's
-  // speed), fp (fade exponent), glow }.
+  // speed), fp (fade exponent), glow (orange; negative: red) }.
   emit(x, y, z, o) {
     const C = this.cloud || (this.initCloud(), this.cloud);
     const i = this.slot();
