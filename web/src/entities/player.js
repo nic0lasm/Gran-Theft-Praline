@@ -1458,6 +1458,48 @@ export class Player {
     if (g.river && !g.river.swimTip) { g.river.swimTip = true; g.hud.toast('À l’eau ! Nagez vers une échelle ou un ponton (E) pour remonter, ou montez dans un bateau (F).'); }
   }
 
+  // On foot on ice or hoarfrost (frost.js): the change of velocity the
+  // legs ask for is held to what the ground gives (mu·g), and each step
+  // may slip: caught with a stagger, or down on his back. True when down.
+  onIce(dt, pvx, pvz) {
+    const g = this.game, fr = g.frost;
+    const dvx = this.vx - pvx, dvz = this.vz - pvz, dv = Math.hypot(dvx, dvz);
+    const sp0 = Math.hypot(pvx, pvz);
+    let acc = dt > 0 ? dv / dt : 0;
+    const F = this.ice;
+    const mu = F ? F.mu : 0.8;
+    if (mu < 0.5 && dv > 1e-6) {
+      const aMax = mu * 9.81 * 1.15;
+      if (dv > aMax * dt) {
+        const k = aMax * dt / dv;
+        this.vx = pvx + dvx * k; this.vz = pvz + dvz * k;
+        acc = aMax;
+        // (the legs can't run far ahead of the body)
+        this.speed = Math.min(this.speed, Math.hypot(this.vx, this.vz) + 1.2);
+      }
+    }
+    // (what turning and braking ask of the ground, half of it on the
+    // stance foot; speeding up on ice the legs feel for it)
+    const slip = fr.feet(this, Math.hypot(this.vx, this.vz), sp0 > 1.5 ? 0.5 * acc : 0, dt);
+    if (slip === 2) {
+      // Feet out from under him: down on his back, carried on.
+      if (this.knockDown({ x: this.vx * 0.85, y: 0.25, z: this.vz * 0.85 }, -(2.6 + 0.25 * sp0))) {
+        this.hurt(2 + sp0 * 0.6);
+        g.audio.vocal && g.audio.vocal('hurt', false, this.x, this.z, 0.7, this);
+        if (g.hud && !this.iceTold) { this.iceTold = true; g.hud.toast('Verglas : marchez à petits pas, courir sur la glace fait tomber.'); }
+        return true;
+      }
+    } else if (slip === 1) {
+      // Caught it: arms out, a lurch, a moment slower.
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      this.h.flinch(-fx, -fz, 0.7, 'legs', this.heading);
+      this.speed *= 0.6;
+      if (g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.12);
+      g.audio.vocal && g.audio.vocal('oh', false, this.x, this.z, 0.5, this);
+    }
+    return false;
+  }
+
   // Knocked over alive (a car, a blast): an active fall, then back up.
   knockDown(v, spin = 1, car = null) {
     if (this.rag || this.vehicle || this.swim || this.dive || this.climb || this.sky || !(this.game.bodies && this.game.bodies.ready)) return false;
@@ -2061,7 +2103,11 @@ export class Player {
     if (g.carry && g.carry.held && ml > 0.1) target = Math.min(target, g.carry.maxSpeed());
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
+    const pvx = this.vx || 0, pvz = this.vz || 0;
     stepMotion(this, dt, ml > 0.1 ? Math.atan2(mx, mz) : null, target, strafe ? face : null, this.y > 0.01);
+    // On ice the feet push no harder than it holds: he slides on, turns and
+    // stops late, and a step may slip (frost.js).
+    if (g.frost.on && this.y <= 0.01 && !g.interior && !this.onCar && this.onIce(dt, pvx, pvz)) return;
     // stepMotion only sets the velocity: the body still has to travel.
     this.x += this.vx * dt;
     this.z += this.vz * dt;

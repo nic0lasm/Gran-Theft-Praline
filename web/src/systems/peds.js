@@ -466,7 +466,8 @@ export class Ped {
     this.getup = null;
     this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
     // (a drunk who fell over by himself just carries on)
-    if (this.drunk && this.drunk.fell) { this.drunk.fell = false; this.state = 'wander'; this.timer = rand.range(2, 5); }
+    // (and one who slipped on the ice, a little shaken)
+    if ((this.drunk && this.drunk.fell) || this.iceFell) { if (this.drunk) this.drunk.fell = false; this.iceFell = false; this.state = 'wander'; this.timer = rand.range(2, 5); }
     else { this.state = 'flee'; this.threat = { x: this.x, z: this.z }; this.timer = 10; }
     this.sync();
   }
@@ -685,10 +686,26 @@ export class Ped {
     if (this.legT > 0) this.legT -= dt;
     const limp = !this.dead && !this.wounded && (this.health < 40 || this.legT > 0) && !this.inVehicle ? 0.85 : 0;
     this.h.limp = limp;
-    const want = this.moved ? (limp ? Math.min(this.speed, 2.6) : this.speed) : 0;
+    let want = this.moved ? (limp ? Math.min(this.speed, 2.6) : this.speed) : 0;
     this.moved = false;
+    let aMax = Infinity;
+    const fr = this.game.frost;
+    const cam = this.game.camera.position;
+    if (fr.on && !this.dead && !this.brain && !this.persistent && !this.hostage && !this.metroY && this.state !== 'sit' && Math.abs(this.x - cam.x) < 70 && Math.abs(this.z - cam.z) < 70) {
+      // On ice (frost.js): short careful steps (a run only to get away),
+      // the feet push and brake no harder than it holds, and a step may
+      // still slip.
+      const c = fr.careful(this);
+      if (c < Infinity) {
+        want = Math.min(want, this.state === 'flee' || this.state === 'dodge' ? c * 1.9 + 0.4 : c);
+        aMax = this.ice.mu * 9.81;
+      }
+      const slip = fr.feet(this, this.vs, 0, dt);
+      if (slip) this.slipOnIce(slip === 2);
+      if (this.fly) return;
+    }
     const up = want > this.vs;
-    const a = up ? (want > 3 ? 7 : 4.5) : (this.vs > 3 ? 9 : 7);
+    const a = Math.min(aMax, up ? (want > 3 ? 7 : 4.5) : (this.vs > 3 ? 9 : 7));
     this.vs = up ? Math.min(want, this.vs + a * dt) : Math.max(want, this.vs - a * dt);
     const d = wrapAngle(this.heading - this.vh);
     const rate = this.vs > 3 ? 5 : 7.5;
@@ -697,6 +714,23 @@ export class Ped {
     if (!this.gaitOn || this.state === 'sit' || Math.abs(d) > 3.05 && this.vs < 0.3) { this.vh = this.heading; this.gaitOn = true; }
     else this.vh = wrapAngle(this.vh + step);
     turnLean(this, dt, dt > 0 ? step / dt : 0, this.vs);
+  }
+
+  // A step slipped on ice: down on the back (and up again, carrying on),
+  // or caught with arms out.
+  slipOnIce(down) {
+    const g = this.game, fx = Math.sin(this.vh ?? this.heading), fz = Math.cos(this.vh ?? this.heading), v = this.vs || 0;
+    if (down) {
+      this.releaseActivity && this.releaseActivity();
+      this.fly = { vx: fx * v * 0.8, vz: fz * v * 0.8, vy: 0.15, spin: -(2.4 + 0.3 * v) };
+      this.iceFell = true;
+      if (g.speech && rand() < 0.7) g.speech.say(this, 'iceFall', { cd: 4 });
+      g.audio.vocal && g.audio.vocal('hurt', this.outfit && this.outfit.female, this.x, this.z, 0.5, this);
+    } else {
+      this.h.flinch(-fx, -fz, 0.6, 'legs', this.vh ?? this.heading);
+      this.vs *= 0.5;
+      if (g.speech && rand() < 0.35) g.speech.say(this, 'iceSlip', { cd: 6 });
+    }
   }
 
   // The player running into someone (player.collide): a stagger and a word;

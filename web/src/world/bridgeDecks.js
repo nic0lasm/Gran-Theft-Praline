@@ -58,6 +58,8 @@ export function buildDeckTops(world) {
   mat.onBeforeCompile = (shader, r) => {
     base.onBeforeCompile(shader, r);
     shader.fragmentShader = shader.fragmentShader.replace(/if \(texture2D\(tType, \(vGWorld\.xz - uGridMin\) \/ uGridSize\)\.b > 0\.5\) discard;/, '');
+    // (a deck has its own ice and frost: frost.js, bridges freeze first)
+    shader.fragmentShader = '#define GD_DECK\n' + shader.fragmentShader;
   };
   mat.customProgramCacheKey = () => 'deck-top';
   const mesh = new THREE.Mesh(geo, mat);

@@ -151,7 +151,8 @@ export class Surfaces {
     this.test = null;
     this.squeal = 1; // the player's tyres: how much of the squeal there
     this.crunchT = 0;
-    this.stats = { wheels: 0, loose: 0, ruts: 0, chips: 0, dust: 0, setts: 0 };
+    this.stats = { wheels: 0, loose: 0, ruts: 0, chips: 0, dust: 0, setts: 0, ice: 0 };
+    this._ice = { mu: 1, black: 0, plate: 0, rime: 0, t: 0 };
   }
 
   bind() {
@@ -217,8 +218,9 @@ export class Surfaces {
       if (this.grit) this.grit.visible = false;
       return;
     }
-    const pl = g.player, cam = g.camera.position, wet = WEATHER.wet;
-    let pSq = 1, crunch = 0, rough = 0;
+    const pl = g.player, cam = g.camera.position, wet = WEATHER.wet, fr = g.frost || { on: false };
+    let pSq = 1, crunch = 0, rough = 0, iceCrack = 0;
+    st.ice = 0;
     for (const v of g.vehicles) {
       if (v.isBoat || v.removed || v.plunge || v.def.tram || v.dead) { if (v.surf) v.surf = null; continue; }
       const near = Math.abs(v.x - pl.x) < NEAR && Math.abs(v.z - pl.z) < NEAR;
@@ -243,6 +245,20 @@ export class Surfaces {
         S.s[i] = s;
         S.k[i] = s > 0 ? this.gripK(s, wet) : 1;
         S.crr[i] = s > 0 ? this.crrX(s, wet) : 0;
+        if (fr.on && s >= 0) {
+          // Ice or hoarfrost under the tyre (frost.js): what it leaves of
+          // the ground's own grip.
+          const m = MU[s], mu0 = m[0] + (m[1] - m[0]) * wet;
+          const ice = fr.at(wx, wz, mu0, s === SURF.GRASS ? 3 : s === SURF.GRAVEL ? 2 : 0, this._ice);
+          if (ice.mu < mu0 - 1e-3) {
+            S.k[i] *= ice.mu / mu0;
+            any = true; st.ice++;
+            if (v === pl.vehicle) {
+              pSq = Math.min(pSq, 1 - 0.8 * Math.max(ice.plate, ice.black));
+              if (ice.plate > 0.5 && v.speed > 2) iceCrack = Math.max(iceCrack, Math.min(1, v.speed / 12));
+            }
+          }
+        }
         ksum += S.k[i];
         st.wheels++;
         if (s > 0) any = true;
@@ -278,6 +294,11 @@ export class Surfaces {
         this.crunchT = 0.5 + rnd() * 0.6;
         g.audio.play('step-gravel', { vol: 0.08 + 0.22 * crunch, bus: 'own', rate: 1.25 + 0.4 * rnd(), vary: 0.1, rev: 0, offset: rnd() * 0.3, dur: 0.12 });
       }
+    }
+    // A frozen puddle cracking under the player's tyres.
+    if (iceCrack > 0 && g.audio && g.audio.play && g.time - (this.crackAt || -9) > 0.35 + rnd() * 0.5) {
+      this.crackAt = g.time;
+      g.audio.play('glass', { vol: 0.05 + 0.1 * iceCrack, bus: 'own', rate: 1.7 + 0.5 * rnd(), vary: 0.1, rev: 0, dur: 0.09 });
     }
     if (rough > 0.05 && g.cam) g.cam.shake = Math.max(g.cam.shake || 0, 0.06 * rough);
     if (this.gAlive || (this.grit && this.grit.visible)) this.chips(dt);

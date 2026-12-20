@@ -803,13 +803,15 @@ export class Phone {
   }
 
   scr_weather() {
-    const g = this.game, w = g.weather, h = g.sky.time;
-    const base = { soleil: 11, nuageux: 8, pluie: 6, orage: 7 }[w.state] || 8;
-    const temp = Math.round(base + Math.sin(((h - 9) / 24) * Math.PI * 2) * 3);
+    const g = this.game, w = g.weather, fr = g.frost;
+    // (the air the streets feel, systems/frost.js)
+    const temp = Math.round(fr ? fr.air() : 8);
     this.title('Météo · Lyon', g.sky.label());
     this.para(`${w.label()} · ${temp} °C`, 'ph-balance');
-    const next = { soleil: 'Des nuages arrivent par l’ouest dans la soirée.', nuageux: 'Risque d’averses sur la Presqu’île.', pluie: 'La pluie devrait se calmer en fin de journée.', orage: 'Orages violents : chaussées glissantes, prudence au volant.' }[w.state];
+    const next = { soleil: 'Des nuages arrivent par l’ouest dans la soirée.', nuageux: 'Risque d’averses sur la Presqu’île.', pluie: 'La pluie devrait se calmer en fin de journée.', orage: 'Orages violents : chaussées glissantes, prudence au volant.', brouillard: 'Brouillard sur les quais, visibilité réduite.', gel: 'Froid sec : fortes gelées la nuit et au petit matin.' }[w.state];
     this.para(next || '');
+    if (fr && (fr.film > 0.3 || fr.pud > 0.3) && w.wet > 0.1) this.para('Vigilance verglas : chaussées, trottoirs et ponts glissants.', 'ph-stats');
+    else if (fr && (fr.rime > 0.3 || fr.rimeB > 0.3)) this.para('Gelée blanche : ponts et trottoirs glissants au petit matin.', 'ph-stats');
     this.para(w.mode === 'auto' ? 'Prévisions automatiques (réglables dans le menu pause).' : `Météo fixée : ${w.label()} (menu pause).`, 'ph-stats');
   }
 

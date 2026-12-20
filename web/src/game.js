@@ -124,6 +124,7 @@ import { StreetDebris } from './systems/debris.js';
 import { Geysers } from './systems/geyser.js';
 import { Puddles } from './systems/puddles.js';
 import { Surfaces, SURF } from './systems/surfaces.js';
+import { Frost } from './systems/frost.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
@@ -176,6 +177,7 @@ export class Game {
     this.geysers = new Geysers(this); // broken hydrants' columns of water
     this.puddles = new Puddles(this); // the water standing on the street: tyres, splashes
     this.surfaces = new Surfaces(this); // what the tyres roll on: grip, ruts, gravel and dust
+    this.frost = new Frost(this); // frost and ice: black ice, frozen puddles, hoarfrost
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
@@ -1208,6 +1210,7 @@ export class Game {
     this.checkpoints.update(dt);
     if (!this.interior) this.plunge.probe();
     if (!this.interior) { this.debris.pre(dt); this.treeFall.pre(); }
+    this.frost.update(dt);
     this.puddles.update(dt);
     this.surfaces.update(dt);
     this.bodies.update(dt);

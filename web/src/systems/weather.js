@@ -19,15 +19,19 @@ const STATES = {
   // Lyon's fog, off the two rivers: no rain, a low grey lid and fifty
   // metres of sight.
   brouillard: { cloud: 0.8, rain: 0, fog: 1, dur: [120, 260] },
+  // A winter high: dry cold, a clear sky, little wind; hard frost at night
+  // (systems/frost.js), freezing fog when the fog comes in under it.
+  gel: { cloud: 0.05, rain: 0, dur: [160, 320] },
 };
 const NEXT = {
-  soleil: [['nuageux', 1]],
+  soleil: [['nuageux', 1], ['gel', 0.45]],
+  gel: [['soleil', 0.5], ['nuageux', 0.3], ['brouillard', 0.2]],
   nuageux: [['soleil', 0.35], ['pluie', 0.4], ['orage', 0.13], ['brouillard', 0.12]],
   brouillard: [['nuageux', 0.7], ['soleil', 0.3]],
   pluie: [['nuageux', 0.65], ['orage', 0.2], ['pluie', 0.15]],
   orage: [['pluie', 0.75], ['nuageux', 0.25]],
 };
-export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage'], ['brouillard', 'Brouillard']];
+export const WEATHER_MODES = [['auto', 'Automatique'], ['soleil', 'Soleil'], ['nuageux', 'Nuageux'], ['pluie', 'Pluie'], ['orage', 'Orage'], ['brouillard', 'Brouillard'], ['gel', 'Gel']];
 const MODE_KEY = 'gran-theft-praline-weather';
 
 const RAIN_DROPS = 22000, RAIN_BOX = 40, RAIN_H = 24;
@@ -260,7 +264,7 @@ export class WeatherSystem {
   }
 
   label() {
-    return { soleil: 'Ensoleillé', nuageux: 'Nuageux', pluie: 'Pluie', orage: 'Orage' }[this.state];
+    return { soleil: 'Ensoleillé', nuageux: 'Nuageux', pluie: 'Pluie', orage: 'Orage', brouillard: 'Brouillard', gel: 'Gel' }[this.state];
   }
 
   pickNext() {
@@ -268,10 +272,14 @@ export class WeatherSystem {
     // Fog mostly in the morning and from dusk on, rarely at midday.
     const h = this.game.sky ? this.game.sky.time : 12;
     const fogW = h >= 5 && h < 11 ? 2.5 : h >= 17 || h < 5 ? 1.6 : 0.35;
+    // (a dry cold spell only in winter, November to February)
+    const m = this.game.sky && this.game.sky.date ? this.game.sky.date.getMonth() : 11;
+    const gelW = m >= 10 || m <= 1 ? 1 : 0;
+    const wOf = (s, w) => w * (s === 'brouillard' ? fogW : s === 'gel' ? gelW : 1);
     let sum = 0;
-    for (const [s, w] of opts) sum += w * (s === 'brouillard' ? fogW : 1);
+    for (const [s, w] of opts) sum += wOf(s, w);
     let r = rand() * sum;
-    for (const [s, w] of opts) { r -= w * (s === 'brouillard' ? fogW : 1); if (r <= 0) return s; }
+    for (const [s, w] of opts) { r -= wOf(s, w); if (r <= 0) return s; }
     return opts[0][0];
   }
 
@@ -294,7 +302,8 @@ export class WeatherSystem {
     const rainTarget = this.overcast > 0.7 ? st.rain : 0;
     this.rain = toward(this.rain, rainTarget, 0.02 * fast);
     if (this.rain > 0.05) this.wet = Math.min(1, this.wet + dt * (0.02 + 0.05 * this.rain) * (fast > 1 ? 2.5 : 1));
-    else this.wet = Math.max(0, this.wet - dt * 0.004 * (1 + 2 * (1 - this.overcast) * (sky.day ?? 1)));
+    // (water frozen on the ground does not dry: frost.js)
+    else this.wet = Math.max(0, this.wet - dt * 0.004 * (1 + 2 * (1 - this.overcast) * (sky.day ?? 1)) * (1 - 0.95 * (this.frozen || 0)));
     // (fog rolls in slowly and lifts slowly)
     this.fog = toward(this.fog, st.fog || 0, 0.012 * fast);
     if (this.fog > 0.05 && this.wet < 0.25) this.wet = Math.min(0.25, this.wet + dt * 0.002); // (damp streets)

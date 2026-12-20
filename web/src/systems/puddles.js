@@ -125,7 +125,24 @@ export class Puddles {
     return (v / 255 - 0.5) * 16;
   }
 
-  // Metres of water standing on the ground at (x, z).
+  // Metres of a puddle's water at (x, z), frozen or not (no film, no
+  // hydrant's run-off).
+  pudDepth(x, z) {
+    if (!this.tex && !this.bind()) return 0;
+    if (this.tex.ref !== this.game.world.groundMaterial.userData.detail.tDist.value && !this.bind()) return 0;
+    const k = this.kind(x, z);
+    const wet = WEATHER.wet;
+    if (k < 0 || k > 2.5 || wet <= 0.3) return 0;
+    // (gdPud in groundDetail.js; the scans' grain at the edges left out)
+    const dy = this.kerb(x, z);
+    let n = pnoise(x * 0.13, z * 0.13) * 0.6 + pnoise(x * 0.41 + 11, z * 0.41 + 11) * 0.3;
+    if (dy <= 0) n += 0.22 * smooth(0.9, 0.1, Math.abs(dy + 0.3));
+    const th = 0.74 - 0.12 * wet, fill = smooth(0.3, 0.75, wet);
+    return n > th ? DEEP * Math.pow(clamp((n - th) / 0.14, 0, 1), 0.7) * fill : 0;
+  }
+
+  // Metres of liquid water standing on the ground at (x, z) (what has
+  // frozen is ice: frost.js).
   depth(x, z) {
     if (!this.tex && !this.bind()) return 0;
     if (this.tex.ref !== this.game.world.groundMaterial.userData.detail.tDist.value && !this.bind()) return 0;
@@ -133,18 +150,10 @@ export class Puddles {
     if (this.test) for (const r of this.test) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return r.h;
     const k = this.kind(x, z);
     if (k < 0 || k > 2.5) return 0;
-    const wet = WEATHER.wet;
-    let d = 0;
-    if (wet > 0.3) {
-      // (gdPud in groundDetail.js; the scans' grain at the edges left out)
-      const dy = this.kerb(x, z);
-      let n = pnoise(x * 0.13, z * 0.13) * 0.6 + pnoise(x * 0.41 + 11, z * 0.41 + 11) * 0.3;
-      if (dy <= 0) n += 0.22 * smooth(0.9, 0.1, Math.abs(dy + 0.3));
-      const th = 0.74 - 0.12 * wet, fill = smooth(0.3, 0.75, wet);
-      if (n > th) d = DEEP * Math.pow(clamp((n - th) / 0.14, 0, 1), 0.7) * fill;
-    }
+    const wet = WEATHER.wet, fr = this.game.frost, ice = fr && fr.on ? fr.siteAt(x, z) : null;
+    let d = this.pudDepth(x, z) * (ice ? 1 - ice.pud : 1);
     // A film over all the wet street, thicker while it pours.
-    d = Math.max(d, wet * (0.0003 + 0.0016 * WEATHER.rain));
+    d = Math.max(d, wet * (0.0003 + 0.0016 * WEATHER.rain) * (ice ? 1 - ice.film : 1));
     // The run-off of a broken hydrant (GROUND_FX.uSpill, as the shader).
     const S = GROUND_FX.uSpill.value;
     for (let i = 0; i < 4; i++) {

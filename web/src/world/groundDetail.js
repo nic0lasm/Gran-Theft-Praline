@@ -246,6 +246,19 @@ function distTexture(grid, T, cells, trees) {
 // (darker, glossier, puddles with rain ripples), night pools of light under
 // the lamps and their reflections on wet ground. Driven by the weather
 // system and the sky each frame.
+// In the sun's light (1) or the shade (0) from its shadow map, after
+// three's shadow chunk (the frost picks its state by it; the lighting does
+// its own later).
+export const SUN_LIT_GLSL = `#include <shadowmap_pars_fragment>
+float gdSunLit() {
+  #if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 )
+    DirectionalLightShadow s = directionalLightShadows[0];
+    return getShadow(directionalShadowMap[0], s.shadowMapSize, 1.0, s.shadowBias, s.shadowRadius, vDirectionalShadowCoord[0]);
+  #else
+    return 1.0;
+  #endif
+}`;
+
 export const GROUND_FX = {
   uWet: { value: 0 },
   // Water run out over the street (systems/geyser.js: a broken hydrant):
@@ -274,6 +287,14 @@ export const GROUND_FX = {
   // Fallen leaves on the lawns, the gravel and the pavements (0 in summer;
   // world.treeSeason follows the game calendar).
   uLitter: { value: 0 },
+  // Ice and hoarfrost (systems/frost.js): x the film frozen into black ice,
+  // y the puddles frozen, z hoarfrost on the paving, w on the lawns (0-1);
+  // uFrostB the same on the bridge decks (they freeze first).
+  // uFrostS in the sun: the ground picks between them by the sun's shadow
+  // map where they differ (frost stays in the shade, melts in the sun).
+  uFrost: { value: new THREE.Vector4() },
+  uFrostS: { value: new THREE.Vector4() },
+  uFrostB: { value: new THREE.Vector4() },
 };
 {
   const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
@@ -352,6 +373,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
       uniform sampler2D tLamps; uniform vec2 uLampMin; uniform vec2 uLampSize;
       uniform float uLampK; uniform float uShopK; uniform vec3 uLive[4]; uniform vec3 uDead[8]; uniform int uDeadN;
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
+      uniform vec4 uFrost; uniform vec4 uFrostS; uniform vec4 uFrostB;
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
       float gdPeAt(vec2 w) { return (texture2D(tDist, (w - uGridMin) / uGridSize).b - 0.5) * 16.0; }
@@ -469,6 +491,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         return acc;
       }
       ` + shader.fragmentShader
+      .replace('#include <shadowmap_pars_fragment>', SUN_LIT_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         if (texture2D(tType, (vGWorld.xz - uGridMin) / uGridSize).b > 0.5) discard;
         float gdK = gdType();
@@ -860,14 +883,23 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           }
         }
         float gdW = uWet * (gdK > 2.5 ? 0.35 : 1.0);
-        float gdPud = 0.0;
+        float gdPud = 0.0, gdPn = -1.0;
         vec2 gdRipV = vec2(0.0);
         if (gdK < 2.5 && uWet > 0.3) {
           float n = gdPNoise(vGWorld.xz * 0.13) * 0.6 + gdPNoise(vGWorld.xz * 0.41 + 11.0) * 0.3 + (gdC.r - 0.5) * 0.35;
           n += 0.22 * smoothstep(0.9, 0.1, abs(gdD.y + 0.3)) * step(gdD.y, 0.0);
           float th = 0.74 - 0.12 * uWet;
           gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, uWet);
+          gdPn = n - th;
         }
+        #ifdef GD_DECK
+        vec4 gdFr = uFrostB;
+        #else
+        vec4 gdFr = uFrost;
+        if (any(notEqual(uFrost, uFrostS))) gdFr = mix(uFrost, uFrostS, gdSunLit());
+        #endif
+        // (the hydrant's run-off below stays liquid: its puddles are not ice)
+        float gdIceP = gdPud * gdFr.y;
         // Water run out of a broken hydrant: a wet sheet round it with a
         // ragged edge, further along the gutter, a film of water where it
         // falls and in the low spots.
@@ -883,16 +915,71 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           float sn = gdPNoise(vGWorld.xz * 0.9 + 3.0) * 0.6 + (gdC.r - 0.5) * 0.5 + smoothstep(sr * 0.5, 0.0, sd) * 0.6 + gut * 0.25;
           gdPud = max(gdPud, sk * smoothstep(0.42, 0.62, sn) * (gdK < 2.5 ? 1.0 : 0.4));
         }
-        diffuseColor.rgb *= mix(1.0, 0.6, gdW) * mix(1.0, 0.6, gdPud);`)
+        diffuseColor.rgb *= mix(1.0, 0.6, gdW) * mix(1.0, 0.6, gdPud - 0.6 * gdIceP);
+        // Ice and frost (systems/frost.js reads the same patches).
+        float gdIceF = 0.0, gdRime = 0.0, gdCrack = 0.0;
+        if (gdFr.x + gdFr.y + gdFr.z + gdFr.w > 0.0) {
+          vec2 w = vGWorld.xz;
+          if (gdFr.x > 0.0 && gdK < 1.5) {
+            // Black ice: the film frozen, thicker in its patches (frost.js
+            // blackPatch): darker and glassier, no grain showing through.
+            float bp = smoothstep(0.38, 0.58, gdPNoise(w * 0.23 + 5.0) * 0.7 + gdPNoise(w * 0.9 + 17.0) * 0.3);
+            gdIceF = gdFr.x * (0.35 + 0.65 * bp) * (1.0 - gdPud);
+            diffuseColor.rgb *= 1.0 - 0.14 * gdIceF * bp;
+          }
+          if (gdIceP > 0.0) {
+            // A frozen puddle: a plate of clear ice over the dark ground,
+            // milky white at its rim (thin ice the water drained from) and
+            // in its trapped bubbles, cracks near the camera.
+            float rim = 1.0 - smoothstep(0.0, 0.05, gdPn);
+            float bub = smoothstep(0.62, 0.8, gdNoise(w * 7.0 + 13.0)) * (0.4 + 0.6 * gdFade);
+            float milky = clamp(0.12 + 0.75 * rim + 0.35 * bub + 0.2 * gdNoise(w * 1.7 + 3.0), 0.0, 1.0);
+            if (gdFade > 0.0) {
+              // (hair-thin, and only in the plates a heel or a tyre has
+              // struck: most frozen puddles stay whole)
+              float n1 = gdNoise(w * 2.2 + 51.0) - 0.5, n2 = gdNoise(w * 5.3 + 77.0) - 0.5;
+              float c1 = 1.0 - smoothstep(0.0, fwidth(n1) * 0.9 + 0.002, abs(n1));
+              float c2 = 1.0 - smoothstep(0.0, fwidth(n2) * 0.9 + 0.002, abs(n2));
+              float hit = smoothstep(0.58, 0.72, gdNoise(w * 0.45 + 9.0));
+              gdCrack = max(c1, c2 * 0.6) * hit * gdFade * smoothstep(0.01, 0.06, gdPn);
+            }
+            vec3 ice = mix(diffuseColor.rgb * 0.85, vec3(0.46, 0.49, 0.52), milky * 0.85);
+            ice = mix(ice, vec3(0.58, 0.61, 0.64), gdCrack * 0.4);
+            diffuseColor.rgb = mix(diffuseColor.rgb, ice, gdIceP);
+          }
+          if (gdFr.z + gdFr.w > 0.0) {
+            // Hoarfrost: white needles on the blades and the soil of the
+            // lawns, a dusting over the paving, thinner on the carriageway
+            // (the traffic keeps it clearer, the gutters hold it) and on
+            // ice; the iron of the grates frosts too.
+            float rn = gdNoise(w * 0.6 + 91.0) * 0.55 + gdNoise(w * 3.1 + 7.0) * 0.3 + gdNoise(w * 19.0) * 0.15;
+            if (gdK > 2.5) gdRime = gdFr.w * smoothstep(0.1, 0.6, rn + 0.35 * gdFr.w - 0.15);
+            else {
+              float car = gdK < 0.5 ? 0.3 + 0.7 * smoothstep(-1.2, 0.0, gdD.y) : 1.0;
+              gdRime = gdFr.z * smoothstep(0.25, 0.7, rn + 0.3 * gdFr.z - 0.15) * car;
+            }
+            gdRime *= 1.0 - 0.6 * gdIceP;
+            // (a silvery coat: the blades' green and the paving's grain show
+            // through it, the needles catch the light in specks up close)
+            float spk = smoothstep(0.55, 0.95, gdNoise(w * 37.0) * 0.6 + gdNoise(w * 83.0) * 0.4);
+            vec3 rc = vec3(0.6, 0.63, 0.66) * (0.85 + 0.3 * spk * (0.4 + 0.6 * gdFade));
+            // (frost whitens: it never darkens a white line or a pale slab)
+            if (gdK > 2.5) diffuseColor.rgb = max(diffuseColor.rgb, mix(diffuseColor.rgb, rc, gdRime * (0.35 + 0.25 * spk)));
+            else diffuseColor.rgb = max(diffuseColor.rgb, mix(diffuseColor.rgb, rc * 1.12, gdRime * (gdK > 1.5 ? 0.42 : 0.3) * (0.75 + 0.5 * spk)));
+          }
+        }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // (the scans' tilt along world x and z; up is y)
           vec2 gdN = gdRel.xy * gdFade * (1.0 - 0.45 * gdW) * (1.0 - gdPud) * (1.0 - gdGrate) * gdGN * (1.0 - 0.75 * gdIron);
           gdN += gdTilt * gdFade * (1.0 - gdPud) * (1.0 - gdGrate);
+          // (the ice's cracks catch the light)
+          if (gdCrack > 0.0) gdN += vec2(gdNoise(vGWorld.xz * 9.0) - 0.5, gdNoise(vGWorld.xz * 9.0 + 5.0) - 0.5) * 0.5 * gdCrack;
           vec3 nW = normalize(vec3(gdN.x, sqrt(max(1.0 - dot(gdN, gdN), 0.04)), gdN.y));
           if (gdFaceK > 0.0) nW = normalize(mix(nW, vec3(gdFaceN.x + gdN.x * 0.3, 0.06, gdFaceN.y + gdN.y * 0.3), gdFaceK));
           if (uRain > 0.01 && gdW > 0.05) {
-            vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade;
+            // (no rings on ice: the rain freezes where it lands)
+            vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade * (1.0 - max(gdIceP, gdIceF));
             gdRipV = rip * (0.2 + 0.8 * gdPud);
             nW = normalize(nW + vec3(rip.x, 0.0, rip.y) * (0.12 + 0.5 * gdPud) * gdW);
           }
@@ -903,7 +990,11 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
         roughnessFactor += (gdRel.z - gdRM) * gdFade + gdRough;
         roughnessFactor = mix(roughnessFactor, 0.62, gdIron);
         roughnessFactor = mix(roughnessFactor, gdK > 2.5 ? 0.7 : 0.3 + (gdC.r - 0.5) * 0.2, gdW);
-        roughnessFactor = mix(roughnessFactor, uReflOn > 0.5 ? 0.3 : 0.05, gdPud);`)
+        roughnessFactor = mix(roughnessFactor, uReflOn > 0.5 ? 0.3 : 0.05, gdPud);
+        // (ice: glassy but crazed; hoarfrost: matt, it kills the wet sheen)
+        roughnessFactor = mix(roughnessFactor, 0.16 + 0.5 * gdCrack, gdIceP * 0.8);
+        roughnessFactor -= 0.08 * gdIceF;
+        roughnessFactor = mix(roughnessFactor, 0.92, gdRime);`)
       .replace('#include <opaque_fragment>', `
         if (uReflOn > 0.5 && gdW > 0.02) {
           // Wet street as a blurred mirror: sharper in puddles, streaked
@@ -919,7 +1010,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           float fr = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
           float edge = smoothstep(0.0, 0.05, ruv.x) * smoothstep(1.0, 0.95, ruv.x) * smoothstep(0.0, 0.05, ruv.y) * smoothstep(1.0, 0.95, ruv.y);
           // Gravel and grass only mirror in their puddles.
-          float rk = clamp(fr * gdW * mix(gdK > 1.5 ? 0.25 : 0.75, 1.0, gdPud) * edge, 0.0, 0.92);
+          float rk = clamp(fr * gdW * mix(gdK > 1.5 ? 0.25 : 0.75, 1.0, gdPud - 0.45 * gdIceP) * edge * (1.0 - gdRime), 0.0, 0.92);
           outgoingLight = mix(outgoingLight, rcol, rk);
         }
         #include <opaque_fragment>`)
@@ -964,7 +1055,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
               refl += max(rg, 0.0);
             }
             float fres = 0.35 + 0.65 * pow(1.0 - r.y, 4.0);
-            totalEmissiveRadiance += gdLamp * refl * 0.15 * fres * uNight * gdW * mix(1.4, 3.2, gdPud);
+            totalEmissiveRadiance += gdLamp * refl * 0.15 * fres * uNight * gdW * mix(1.4, 3.2, gdPud) * (1.0 - gdRime);
           }
         }`);
   };

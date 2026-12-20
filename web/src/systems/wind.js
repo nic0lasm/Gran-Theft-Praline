@@ -47,6 +47,8 @@ const STATE = {
   pluie: { u: [5, 7.5], bise: 0.15, biseU: [6, 8], sig: 0.35 },
   orage: { u: [10, 13], bise: 0.1, biseU: [9, 11], sig: 0.42 },
   brouillard: { u: [0.4, 1.1], bise: 0, biseU: [1, 1], sig: 0.2 },
+  // (a winter high: mostly calm, now and then a cold bise)
+  gel: { u: [0.6, 2], bise: 0.25, biseU: [4, 6.5], sig: 0.25 },
 };
 const CELL = 8; // m: the exposure map's cells
 const NEAR = 40; // m: litter kept round the player

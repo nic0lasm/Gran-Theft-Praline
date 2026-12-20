@@ -5,9 +5,10 @@
 // range are copied into one instanced mesh (one draw call), refreshed only
 // when the camera enters another chunk. Their normals point up, so they take
 // the light of the ground they stand on; no shadows cast, no depth written,
-// no new shader.
+// no new shader but a frost tint (systems/frost.js).
 
 import * as THREE from 'three';
+import { GROUND_FX, SUN_LIT_GLSL } from './groundDetail.js';
 import { canvas } from './textures.js';
 
 const CHUNK = 12;
@@ -105,6 +106,20 @@ export function buildGrassTufts(world, detail) {
   // the ambient occlusion, rebuilt from the depth, would otherwise see each
   // card as a wall standing on the lawn and darken it.
   mat.depthWrite = false;
+  // Hoarfrost on the blades (systems/frost.js, the lawn's own share w):
+  // white needles, thicker towards the tips, which stick out into the cold.
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFrost = GROUND_FX.uFrost;
+    shader.uniforms.uFrostS = GROUND_FX.uFrostS;
+    shader.fragmentShader = 'uniform vec4 uFrost; uniform vec4 uFrostS;\n' + shader.fragmentShader
+      .replace('#include <shadowmap_pars_fragment>', SUN_LIT_GLSL)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float fw = uFrost.w;
+        if (uFrostS.w != fw) fw = mix(fw, uFrostS.w, gdSunLit());
+        if (fw > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.65, 0.68), fw * (0.2 + 0.35 * vMapUv.y));
+      }`);
+  };
   const mesh = new THREE.InstancedMesh(tuftGeometry(), mat, MAX);
   mesh.renderOrder = 1;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -205,8 +205,9 @@ export class Driver {
       v.aiWheelie = v.wA > 0;
     }
     let desired;
-    // (in the fog they drive slower)
-    let target = this.cruise * (this.mode === 'cruise' ? 1 - 0.3 * WEATHER.fog : 1), walled = false;
+    // (in the fog they drive slower, on an icy road too: frost.js)
+    const icy = game.frost ? game.frost.icy : 0;
+    let target = this.cruise * (this.mode === 'cruise' ? (1 - 0.3 * WEATHER.fog) * (1 - 0.4 * icy) : 1), walled = false;
     // Hooted at from behind: a little quicker for a while, and maybe a
     // hoot back with a hand out of the window.
     if (this.hurryT > 0) { this.hurryT -= dt; target = this.cruise * 1.3; }

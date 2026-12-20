@@ -92,6 +92,8 @@ export const LINES = {
   towStolen: ['Hé ! Ma dépanneuse !', 'Mais il est malade ! Rends-la !', 'Au voleur ! Ma dépanneuse !'],
   drunk: ['On est les champions !', 'Allez l’OL, allez !', '♪ Et un, et deux, et trois zéro ! ♪', 'T’es mon meilleur pote, toi…', 'Où j’ai garé ma… ah non, j’ai pas d’voiture.', 'Hic !', 'Encore une petite, allez !', '♪ Les Gones, les Gones ! ♪', 'Il est où, mon tram ?'],
   drunkFall: ['Oups…', 'Ça va, ça va !', 'Qui a bougé le trottoir ?', 'J’suis tombé…'],
+  iceFall: ['Aïe ! Saleté de verglas !', 'Oh là… mon dos…', 'Mais ça glisse, ce truc !', 'Ils salent jamais, ici !', 'Ouille, ouille…'],
+  iceSlip: ['Ouh là !', 'Ça glisse…', 'Oh, doucement…', 'Hop, hop !'],
   grabbed: ['Lâche ça !', 'Hé ! Lâche !', 'Touche pas !', 'T’es malade ?!'],
   grabFail: ['Bien essayé !', 'Recule !', 'Tu veux mourir ?', 'Pas touche !'],
   copGas: ['Lacrymo !', 'Grenade lacrymogène !', 'On l’enfume !', 'Gaz ! Gaz !', 'On va le faire sortir de là !'],
@@ -432,9 +434,9 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico)$/, 'hurt'],
+  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico|iceFall)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
-  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|iceSlip|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
   [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico|carNudge|carKick|rotorWash)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];

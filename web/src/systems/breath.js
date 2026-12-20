@@ -20,8 +20,10 @@ export class Breath {
     this.k = 0; this.checkT = 0;
   }
 
-  // Air temperature now (°C): the month's low at dawn, its high mid-afternoon.
+  // Air temperature now (°C): the street's own (systems/frost.js: the
+  // month's normals, the day's weather, a clear or a cloudy night).
   temperature() {
+    if (this.game.frost) return this.game.frost.air();
     const sk = this.game.sky, d = sk.date, m = d ? d.getMonth() : 11, h = sk.time;
     // (coldest at 6 h, warmest at 15 h)
     const f = h >= 6 && h <= 15 ? 0.5 - 0.5 * Math.cos(Math.PI * (h - 6) / 9) : 0.5 + 0.5 * Math.cos(Math.PI * ((h < 6 ? h + 24 : h) - 15) / 15);
