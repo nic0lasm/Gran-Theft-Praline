@@ -112,6 +112,7 @@ export class Frost {
     this.on = false;
     this.told = 0;
     this.warmed = false;
+    this.split = false;
     this.sunDir = { x: 0, y: -1, z: 0 };
     this.lit = new Map(); // 2 m cells: in the sun (1) or not (0), for the sun as it was
     this.litKey = '';
@@ -240,7 +241,7 @@ export class Frost {
   }
 
   // The state that holds at (x, z): a bridge deck, in the sun, in the shade.
-  siteAt(x, z) { return isWater(x, z) ? this.dk : this.sunlit(x, z) ? this.lt : this.sh; }
+  siteAt(x, z) { return isWater(x, z) ? this.dk : this.split && this.sunlit(x, z) ? this.lt : this.sh; }
 
   // Is (x, z) in the sun now? A ray towards it over the buildings' real
   // heights (roofTops.js), 2 m steps out to 90 m; kept per 2 m cell until
@@ -256,7 +257,8 @@ export class Frost {
     if (tops) {
       const h = Math.hypot(D.x, D.z) || 1e-6, ux = D.x / h, uz = D.z / h, rise = D.y / h;
       const cx = ix * 2 + 1, cz = iz * 2 + 1;
-      for (let d = 2; d <= 90; d += 2) {
+      // (2 m steps near the cell, 4 m further: no building is thinner)
+      for (let d = 2; d <= 90; d += d < 20 ? 2 : 4) {
         const y = 0.3 + d * rise;
         if (y > 60) break;
         if (tops.top(cx + ux * d, cz + uz * d) > y) { v = 0; break; }
@@ -302,6 +304,10 @@ export class Frost {
     let on = !!this.test;
     for (const S of [this.sh, this.lt, this.dk]) on = on || S.film > 0.01 || S.pud > 0.01 || S.rime > 0.01 || S.rimeG > 0.01;
     this.on = on;
+    // (sun and shade only differ once the sun has worked on one: until
+    // then no ray need be cast for the wheels and the feet)
+    const sh2 = this.sh, lt = this.lt;
+    this.split = Math.abs(sh2.film - lt.film) + Math.abs(sh2.pud - lt.pud) + Math.abs(sh2.rime - lt.rime) + Math.abs(sh2.rimeG - lt.rimeG) > 0.01;
     if (!quiet) this.publish();
   }
 
@@ -337,7 +343,7 @@ export class Frost {
     }
     const pz = this.game.puddles;
     const deck = kind !== 3 && isWater(x, z);
-    const S = deck ? this.dk : this.sunlit(x, z) ? this.lt : this.sh;
+    const S = deck ? this.dk : this.split && this.sunlit(x, z) ? this.lt : this.sh;
     const t = kind === 3 ? S.grass : S.road;
     o.t = t;
     const wet = WEATHER.wet;
