@@ -113,6 +113,7 @@ export class Frost {
     this.told = 0;
     this.warmed = false;
     this.split = false;
+    this.water = new Map();
     this.sunDir = { x: 0, y: -1, z: 0 };
     this.lit = new Map(); // 2 m cells: in the sun (1) or not (0), for the sun as it was
     this.litKey = '';
@@ -241,7 +242,20 @@ export class Frost {
   }
 
   // The state that holds at (x, z): a bridge deck, in the sun, in the shade.
-  siteAt(x, z) { return isWater(x, z) ? this.dk : this.split && this.sunlit(x, z) ? this.lt : this.sh; }
+  siteAt(x, z) { return this.deck(x, z) ? this.dk : this.split && this.sunlit(x, z) ? this.lt : this.sh; }
+
+  // Over a river (a bridge deck)? The rivers' outlines are long rings:
+  // the answer is kept per 2 m cell (it never changes).
+  deck(x, z) {
+    const key = Math.floor(x / 2) * 65536 + Math.floor(z / 2);
+    let v = this.water.get(key);
+    if (v === undefined) {
+      if (this.water.size > 200000) this.water.clear();
+      v = isWater(Math.floor(x / 2) * 2 + 1, Math.floor(z / 2) * 2 + 1);
+      this.water.set(key, v);
+    }
+    return v;
+  }
 
   // Is (x, z) in the sun now? A ray towards it over the buildings' real
   // heights (roofTops.js), 2 m steps out to 90 m; kept per 2 m cell until
@@ -342,7 +356,7 @@ export class Frost {
       }
     }
     const pz = this.game.puddles;
-    const deck = kind !== 3 && isWater(x, z);
+    const deck = kind !== 3 && this.deck(x, z);
     const S = deck ? this.dk : this.split && this.sunlit(x, z) ? this.lt : this.sh;
     const t = kind === 3 ? S.grass : S.road;
     o.t = t;
