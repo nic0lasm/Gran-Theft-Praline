@@ -12,8 +12,8 @@
 //    the road sees it): the player is never shut in;
 //  - for a vehicle with its siren on (police, SAMU, fire brigade), from
 //    either side;
-//  - for a driver of the town who waits at it from outside, where it lets
-//    the vehicles in: a resident's badge, a few seconds at the reader.
+//  - for a driver of the town who waits at it from outside: a resident's
+//    badge, a delivery's remote, a few seconds at the reader.
 //  The player's own car from outside, out of the hours, stays out.
 // It rises again once nothing stands over it (never under a vehicle).
 //
@@ -115,18 +115,25 @@ export class Bollards {
           const dx = v.x - b.x, dz = v.z - b.z;
           if (dx > SEE || dx < -SEE || dz > SEE || dz < -SEE) continue;
           const d = Math.hypot(dx, dz);
-          if (d > SEE || v.dead) continue;
-          if (d < CLEAR + (v.halfL || 2)) over = true;
+          if (d > SEE) continue;
+          // (nor up under one left standing over it)
+          const hx = Math.sin(v.heading), hz = Math.cos(v.heading);
+          if (Math.abs(dx * hx + dz * hz) < (v.halfL || 2) + 0.4 && Math.abs(dx * hz - dz * hx) < (v.halfW || 1) + 0.4) over = true;
+          // (a parked car, an empty one: nobody to ask)
+          if (v.dead || !v.driver) continue;
+          if (d < CLEAR + (v.halfL || 2) && v.speed > 0.3) over = true;
           if (v.def.cycle || v.def.bike || v.def.scoot || v.def.skate) continue;
-          const vx = Math.sin(v.heading), vz = Math.cos(v.heading);
-          const coming = -(dx * vx + dz * vz) > 0 || v.speed < 0.5;
+          const coming = -(dx * hx + dz * hz) > 0 || v.speed < 0.5;
           if (!coming && d > CLEAR + (v.halfL || 2)) continue;
           const side = dx * b.ox + dz * b.oz; // > 0: outside
           if (v.siren) { asks = true; continue; }
           // (from inside it always sinks: those that let the vehicles in
           // only have a loop on that side too, and nobody is shut in)
           if (side < 0) { asks = true; continue; }
-          if (side > 0 && b.kind !== 0 && v !== pv && v.driver && v.driver !== 'player' && v.speed < 0.6 && d < 10) waiting = true;
+          // (a driver of the town waiting outside: a resident's badge, a
+          // delivery's remote; even at one that lets the vehicles out only,
+          // rather than a queue that never moves)
+          if (side > 0 && v !== pv && v.driver !== 'player' && v.speed < 0.6 && d < 10) waiting = true;
         }
         b.wait = waiting ? b.wait + dt : 0;
         if (b.wait > BADGE) asks = true;
