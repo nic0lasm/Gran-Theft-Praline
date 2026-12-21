@@ -273,7 +273,12 @@ export class Wind {
       const ux = w.u > 0.5 ? (-wf / w.u) * k : 0, uz = w.u > 0.5 ? (wl / w.u) * k : 0;
       t.x += (ux - t.x) * Math.min(1, dt * 4); t.z += (uz - t.z) * Math.min(1, dt * 4);
       if (p.umbInv) {
-        if (g.time > p.umbInv) { p.umbInv = 0; h.setUmbrella(false); p.umbrellaK = 1; h.umbTilt = null; }
+        if (g.time > p.umbInv) {
+          // (still blowing hard as she fights it: torn from her hand, it
+          // sails off downwind, systems/belongings.js; else folded away)
+          const away = w.u > p.umbHold - 1 && g.belongings && g.belongings.umbrellaAway(p, w);
+          p.umbInv = 0; if (!away) h.setUmbrella(false); p.umbrellaK = 1; h.umbTilt = null;
+        }
         continue;
       }
       if (p.umbHold === undefined) p.umbHold = 11 + rnd() * 5;

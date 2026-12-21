@@ -259,7 +259,7 @@ export class WindPush {
     if (g.wind.U * 0.88 * gustK(g.wind.sig, 1) < 7) return;
     for (const rec of D.held) {
       const pc = rec.d.piece;
-      if (!pc || rec.d.held) continue;
+      if (!pc || rec.d.held || rec.d.it.light) continue; // (the light things: systems/belongings.js)
       const p = pc.position;
       if (Math.abs(p.x - pl.x) > PIECE_R || Math.abs(p.z - pl.z) > PIECE_R) continue;
       const w = g.wind.at(p.x, p.y, p.z, _w);

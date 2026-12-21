@@ -1858,7 +1858,27 @@ function carryItem(slot, col, rigParent) {
   m.castShadow = true; m.userData.shared = true;
   const at = CARRY_AT[slot];
   if (rigParent && at.rig) { rigParent.add(m); m.position.fromArray(at.rig); }
-  return { slot, mesh: m, rigParent, at };
+  return { slot, mesh: m, rigParent, at, col };
+}
+
+// A handbag let go (systems/belongings.js): its strap no longer pulled
+// up to a shoulder, folded over the top instead of standing out stiff.
+export function looseCarryGeo(slot, col) {
+  if (slot !== 'side' || col == null) return null;
+  const key = 'loose' + slot + col;
+  if (CARRY_GEOS.has(key)) return CARRY_GEOS.get(key);
+  const B = BASE, d = shade(col, 0.8);
+  const g = mergeParts([
+    part(B.box, col, 0, 0, 0, 0.075, 0.19, 0.25),
+    part(B.box, d, 0.04, 0.04, 0, 0.006, 0.07, 0.23),
+    part(B.box, 0xb8a46a, 0.043, 0.02, 0, 0.004, 0.02, 0.03),
+    part(B.box, d, 0.012, 0.1, 0.0, 0.05, 0.008, 0.024, 0, 0, 0.3),
+    part(B.box, d, -0.02, 0.098, 0.07, 0.07, 0.008, 0.024, 0, 0.5, -0.2),
+    part(B.box, d, 0.02, 0.098, -0.07, 0.07, 0.008, 0.024, 0, -0.4, 0.2),
+  ]);
+  g.userData.shared = true;
+  CARRY_GEOS.set(key, g);
+  return g;
 }
 
 // A takeaway coffee: paper cup, brown sleeve, white lid (shared, batched).
