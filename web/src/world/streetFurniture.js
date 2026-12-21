@@ -747,42 +747,60 @@ export function buildStreetFurniture(world) {
   }
   // The zone and one-way signs (world/zoneEntries.js): square plates of 60
   // cm (50 for the one-way sign), the zone's end on the back of its
-  // entrance sign; the plate of the delivery hours under some.
+  // entrance sign; the plate of the delivery hours under some. Front and
+  // back in one mesh, each sign's cell of the atlas given by its instance
+  // colour (r: across, g: down; atlasOffset), so that all the zone signs
+  // are two meshes and the plates one.
   {
-    const zt = canvasTex(768, 512, (c) => drawZoneSigns(c));
-    const cellGeo = (size, y, [cx, cy], back) => {
-      const geo = new THREE.PlaneGeometry(size, size);
-      const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, (cx + uv.getX(i)) / 3, 1 - (cy + 1 - uv.getY(i)) / 2);
-      geo.translate(0, y, 0.035);
-      if (back) geo.rotateY(Math.PI);
-      return geo;
+    const atlasOffset = (mat) => {
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_INSTANCING_COLOR\nvMapUv += instanceColor.rg;\n#endif')
+          // (the colour itself left white: these have no other colours)
+          .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )\nvColor = vec4( 1.0 );\n#endif');
+      };
+      mat.customProgramCacheKey = () => 'atlasOffset';
+      return mat;
     };
-    const zmat = new THREE.MeshStandardMaterial({ map: zt, roughness: 0.4 });
+    const zt = canvasTex(768, 512, (c) => drawZoneSigns(c));
+    // (the first column: the front on the top row, the back under it)
+    const faceGeo = (size, y) => {
+      const front = new THREE.PlaneGeometry(size, size), back = new THREE.PlaneGeometry(size, size);
+      for (const [geo, row] of [[front, 0], [back, 1]]) {
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, 1 - (row + 1 - uv.getY(i)) / 2);
+        geo.translate(0, y, 0.035);
+      }
+      back.rotateY(Math.PI);
+      return mergeUV([front, back]);
+    };
+    const zmat = atlasOffset(new THREE.MeshStandardMaterial({ map: zt, roughness: 0.4 }));
     const C = SIGN_CELLS;
-    for (const [kind, size, front, back] of [[3, 0.6, C.ped, C.pedEnd], [4, 0.6, C.meet, C.meetEnd], [5, 0.5, C.one, C.back]]) {
-      const of = L.sign.filter((s) => s.kind === kind);
-      if (!of.length) continue;
-      const y = 2.6 - size / 2;
-      signCull(inst(cellGeo(size, y, front, false), zmat, of));
-      signCull(inst(cellGeo(size, y, back, true), zmat, of), 120);
+    const col = { 3: C.ped[0], 4: C.meet[0], 5: C.one[0] };
+    for (const [kinds, size] of [[[3, 4], 0.6], [[5], 0.5]]) {
+      const of = L.sign.filter((s) => kinds.includes(s.kind));
+      // (no shadow of their own: the pole's is enough, and fewer draws in the
+      // sun's passes)
+      signCull(inst(faceGeo(size, 2.6 - size / 2), zmat, of, { shadow: false, color: (s) => new THREE.Color(col[s.kind] / 3, 0, 0) }));
     }
     const plated = L.sign.filter((s) => s.plate !== undefined && s.plate >= 0);
     if (plated.length && plateWords.length) {
-      const n = plateWords.length, pw = 512, ph = 96;
-      const pt = canvasTex(pw, ph * n, (c) => { plateWords.forEach((w, i) => { c.save(); c.translate(0, i * ph); drawPlate(c, pw, ph, w); c.restore(); }); });
-      const pmat = new THREE.MeshStandardMaterial({ map: pt, roughness: 0.4 });
-      const greyBack = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 });
-      for (let i = 0; i < n; i++) {
-        const of = plated.filter((s) => s.plate === i);
-        if (!of.length) continue;
-        const geo = new THREE.PlaneGeometry(0.6, 0.1125);
-        const uv = geo.attributes.uv;
-        for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / n);
-        geo.translate(0, 1.92, 0.035);
-        signCull(inst(geo, pmat, of), 90);
-        signCull(inst(geo.clone().rotateY(Math.PI), greyBack, of), 90);
-      }
+      // (the plates' words one under the other, each row ending in a strip
+      // of the grey of their backs: the back's face maps to that strip of
+      // its plate's row)
+      const n = plateWords.length, pw = 512, ph = 96, grey = 16;
+      const pt = canvasTex(pw, ph * n, (c) => {
+        plateWords.forEach((w, i) => { c.save(); c.translate(0, i * ph); drawPlate(c, pw - grey, ph, w); c.fillStyle = '#8a8f94'; c.fillRect(pw - grey, 0, grey, ph); c.restore(); });
+      });
+      const front = new THREE.PlaneGeometry(0.6, 0.1125), back = new THREE.PlaneGeometry(0.6, 0.1125);
+      const uf = front.attributes.uv, ub = back.attributes.uv;
+      for (let k = 0; k < uf.count; k++) uf.setXY(k, uf.getX(k) * (pw - grey) / pw, 1 - (1 - uf.getY(k)) / n);
+      for (let k = 0; k < ub.count; k++) ub.setXY(k, (pw - grey / 2) / pw, 1 - 0.5 / n);
+      for (const geo of [front, back]) geo.translate(0, 1.92, 0.035);
+      back.rotateY(Math.PI);
+      const geo = mergeUV([front, back]);
+      const pmat = atlasOffset(new THREE.MeshStandardMaterial({ map: pt, roughness: 0.4 }));
+      signCull(inst(geo, pmat, plated, { shadow: false, color: (s) => new THREE.Color(0, -s.plate / n, 0) }), 90);
     }
   }
   // Advertising panels (lit at night) and Morris columns.

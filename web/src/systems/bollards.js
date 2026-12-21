@@ -27,6 +27,8 @@ import { T } from '../world/grid.js';
 
 const R = 0.135, H = 0.7; // the post: radius, height out of the ground (m)
 const TRAVEL = 3.2; // seconds from down to up (and back)
+const TICK = 0.1; // seconds between two looks when none moves
+const SHOW = 180; // m (seen no further: a post a few pixels wide)
 const SEE = 14; // vehicles within this of a bollard ask for it (m)
 const CLEAR = 3.2; // it rises once no vehicle is within this (m)
 const HOLD = 2.5; // seconds it waits down after the last vehicle went
@@ -102,8 +104,15 @@ export class Bollards {
   update(dt) {
     if (!this.list.length) return;
     this.t += dt;
+    // (ten times a second, every frame while one moves)
+    this.acc = (this.acc || 0) + dt;
+    if (!this.moving && this.acc < TICK) return;
+    dt = this.acc;
+    this.acc = 0;
     const g = this.game, pv = g.player && g.player.vehicle;
     let moved = false, anyMoving = false;
+    const px = g.player ? g.player.x : 0, pz = g.player ? g.player.z : 0;
+    const cars = g.player ? g.vehicles.filter((v) => (v.x - px) ** 2 + (v.z - pz) ** 2 < 240 * 240) : g.vehicles;
     for (const b of this.list) {
       let want = this.hoursDown(b) ? 0 : 1;
       let over = false;
@@ -111,7 +120,7 @@ export class Bollards {
       const near = !g.player || (b.x - g.player.x) ** 2 + (b.z - g.player.z) ** 2 < 220 * 220;
       if (near) {
         let asks = false, waiting = false;
-        for (const v of g.vehicles) {
+        for (const v of cars) {
           const dx = v.x - b.x, dz = v.z - b.z;
           if (dx > SEE || dx < -SEE || dz > SEE || dz < -SEE) continue;
           const d = Math.hypot(dx, dz);
@@ -151,6 +160,15 @@ export class Bollards {
         b.blink = 1;
       } else b.blink = 0;
       b.want = target;
+    }
+    this.moving = anyMoving;
+    // (drawn only with one within SHOW m of the camera: most of the town has
+    // none)
+    const cam = g.camera && g.camera.position;
+    if (cam) {
+      let show = false;
+      for (const b of this.list) if ((b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < SHOW * SHOW) { show = true; break; }
+      for (const im of this.meshes) im.visible = show;
     }
     if (moved || this.dirty) { this.place(); this.dirty = false; }
     // The LEDs: blinking while a bollard moves (one material for all: on
