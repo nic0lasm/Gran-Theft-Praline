@@ -33,7 +33,8 @@ web_paint.py caches in assets/geo/raw/lyon/ortho2023):
 Output web/src/world/parkedCars.json (game frame, see web_zone.py), per car
 little-endian, base64: uint16 x, z (5 cm steps from the zone's corner),
 uint8 heading (0-255 for 0-2pi, the way it faces: towards the kerb's own
-direction for one along it, for one across from the kerb towards the road),
+direction for one along it, for one across from the kerb towards the road;
+the game turns the cars of a one-way street to its traffic, world/oneWay.js),
 uint8 kind (KINDS), uint8 paint (PAINTS), uint8 flags (bit 0: seen in
 2023, bit 1: seen in 2022, bit 2: across the kerb).
 
