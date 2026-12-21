@@ -149,6 +149,8 @@ export class Parking {
       if (!ok || hi - lo > 1.5 || Math.abs(mean - off) > 0.9) continue;
       cx += rx * (mean - off); cz += rz * (mean - off);
       if (sig && sig.some((s) => Math.abs(s.x - cx) < 10 && Math.abs(s.z - cz) < 10)) continue;
+      // (the cars parked along the kerbs, near or far: systems/parkedCars.js)
+      if (g.parkedCars && g.parkedCars.occupied(cx, cz, hl)) continue;
       // Who is where along it: free place, and what is in front and behind.
       let front = 99, back = 99, laneBusy = false;
       for (const o of g.vehicles) {

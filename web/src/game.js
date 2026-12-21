@@ -10,6 +10,7 @@ import { collideVehicles, REST_KEY, DENTS, updateLooseDoors } from './entities/v
 import { BodyWorld } from './systems/physics.js';
 import { PedSystem } from './systems/peds.js';
 import { TrafficSystem } from './systems/traffic.js';
+import { ParkedCars } from './systems/parkedCars.js';
 import { PoliceSystem } from './systems/police.js';
 import { NewsHeli } from './systems/news.js';
 import { Buskers } from './systems/buskers.js';
@@ -336,6 +337,7 @@ export class Game {
     this.kerbs = new KerbBumps(this); // the kerb stones the wheels meet
     this.bodies.kerbStatics = (x0, z0, size, ids) => this.kerbs.statics(x0, z0, size, ids);
     this.traffic = new TrafficSystem(this);
+    this.parkedCars = new ParkedCars(this); // along the kerbs, where the photographs show them
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
     this.buskers = new Buskers(this);
@@ -1183,6 +1185,7 @@ export class Game {
     // Wanted blip on bodies: subsystems.
     if (!this.attractions.riding) this.player.update(dt);
     this.safeGround.update(dt);
+    this.parkedCars.update(dt);
     if (!this.interior) {
       this.traffic.update(dt);
       this.police.update(dt);
