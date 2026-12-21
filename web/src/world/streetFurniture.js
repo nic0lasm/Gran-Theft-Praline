@@ -22,6 +22,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { T } from './grid.js';
 import { stopSpan } from './bellecourLanes.js';
 import { noEntrySigns } from './oneWay.js';
+import { zoneSigns, plateWords, drawZoneSigns, drawPlate, SIGN_CELLS } from './zoneEntries.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
 import { makeRng } from '../util.js';
 
@@ -200,7 +201,10 @@ export function buildStreetFurniture(world) {
     // (kind 0 no parking, 1 no entry, 2 no entry but for bicycles; the
     // no-entry signs only where a one-way street's end has them, see below:
     // the draw kept, the town's other things stay where they were)
-    sign: (x, z, ry, kind = (rng(), 0)) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
+    // (3 the entrance of a pedestrian area, 4 of a zone de rencontre, 5 a
+    // one-way street, world/zoneEntries.js; solid false: one set by a wall
+    // in a lane, which it must not close)
+    sign: (x, z, ry, kind = (rng(), 0), extra = {}, solid = true) => { add(L.sign, x, z, ry, { kind, ...extra }); take(x, z, 1, solid); },
     bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); low(x, z); },
     signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
@@ -326,6 +330,58 @@ export function buildStreetFurniture(world) {
       [x, z] = best;
     }
     put.sign(x, z, s.ry, s.bikes ? 2 : 1);
+  }
+  // The signs of the entrances of the pedestrian areas and zones de
+  // rencontre, and the « sens unique » ones (world/zoneEntries.js): by the
+  // kerb like the no-entry signs, or, in a street paved flat from wall to
+  // wall, a little off the wall on the right of the driver coming in.
+  const walkable = (t) => t === T.OPEN || t === T.PLAZA;
+  const byWall = (s) => {
+    // (the walkable cell nearest the wall on that line, the wall within 3
+    // cells of it: distBuild counts cells, the photographed blocks' foot a
+    // cell or two in from their faces)
+    const rx = Math.cos(s.ry), rz = -Math.sin(s.ry);
+    let best = null, bd = 3.01;
+    // (from a little left of the line, which may fall in a block where the
+    // survey's line and the game's walls disagree, to the first wall past
+    // the street)
+    let seen = false;
+    for (let t = -4; t <= 12; t += 0.25) {
+      const px = s.x + rx * t, pz = s.z + rz * t;
+      // (a pedestrian street may be drawn as carriageway: no kerb in it)
+      const ty = g.type(px, pz);
+      if (ty === T.BUILD || ty === T.WATER) { if (seen && t > 0) break; seen = false; best = null; bd = 3.01; continue; }
+      seen = true;
+      if (!walkable(ty) && ty !== T.ROAD) continue;
+      const db = g.distB(px, pz);
+      if (db > 0 && db < bd && (ty !== T.ROAD || db <= 2.01)) { bd = db; best = [px, pz]; }
+    }
+    return best;
+  };
+  // (how many stood, and why the others did not: world.zoneSignStats)
+  const zoneStats = world.zoneSignStats = {};
+  for (const s of zoneSigns()) {
+    let at = null;
+    if (s.wall) at = byWall(s);
+    else if (onWalk(s.x, s.z)) at = [s.x, s.z];
+    else {
+      for (let r = 0.5; r <= 2.5 && !at; r += 0.5) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2, px = s.x + Math.sin(a) * r, pz = s.z + Math.cos(a) * r;
+          if (onWalk(px, pz)) { at = [px, pz]; break; }
+        }
+      }
+    }
+    const st = zoneStats[s.kind] || (zoneStats[s.kind] = { set: 0, nowhere: 0, taken: 0, wall: 0, wallMiss: 0 });
+    if (s.wall) st.wall++;
+    if (!at) {
+      st.nowhere++;
+      if (s.wall) st.wallMiss++;
+      continue;
+    }
+    if (!free(at[0], at[1], 0)) { st.taken++; continue; }
+    st.set++;
+    put.sign(at[0], at[1], s.ry, 3 + s.kind, s.plate >= 0 ? { plate: s.plate } : {}, !s.wall);
   }
   // Real items of a place that are not for a whole category (place
   // Bellecour, bellecour.js): [{ kind, x, z, ry? }].
@@ -688,6 +744,64 @@ export function buildStreetFurniture(world) {
     plate.translate(0, 1.7, 0.035);
     signCull(inst(plate, new THREE.MeshStandardMaterial({ map: bikePlateTex(), roughness: 0.4 }), bikeSigns), 90);
     signCull(inst(plate.clone().rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), bikeSigns), 90);
+  }
+  // The zone and one-way signs (world/zoneEntries.js): square plates of 60
+  // cm (50 for the one-way sign), the zone's end on the back of its
+  // entrance sign; the plate of the delivery hours under some. Front and
+  // back in one mesh, each sign's cell of the atlas given by its instance
+  // colour (r: across, g: down; atlasOffset), so that all the zone signs
+  // are two meshes and the plates one.
+  {
+    const atlasOffset = (mat) => {
+      mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_INSTANCING_COLOR\nvMapUv += instanceColor.rg;\n#endif')
+          // (the colour itself left white: these have no other colours)
+          .replace('#include <color_vertex>', '#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )\nvColor = vec4( 1.0 );\n#endif');
+      };
+      mat.customProgramCacheKey = () => 'atlasOffset';
+      return mat;
+    };
+    const zt = canvasTex(768, 512, (c) => drawZoneSigns(c));
+    // (the first column: the front on the top row, the back under it)
+    const faceGeo = (size, y) => {
+      const front = new THREE.PlaneGeometry(size, size), back = new THREE.PlaneGeometry(size, size);
+      for (const [geo, row] of [[front, 0], [back, 1]]) {
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, 1 - (row + 1 - uv.getY(i)) / 2);
+        geo.translate(0, y, 0.035);
+      }
+      back.rotateY(Math.PI);
+      return mergeUV([front, back]);
+    };
+    const zmat = atlasOffset(new THREE.MeshStandardMaterial({ map: zt, roughness: 0.4 }));
+    const C = SIGN_CELLS;
+    const col = { 3: C.ped[0], 4: C.meet[0], 5: C.one[0] };
+    for (const [kinds, size] of [[[3, 4], 0.6], [[5], 0.5]]) {
+      const of = L.sign.filter((s) => kinds.includes(s.kind));
+      // (no shadow of their own: the pole's is enough, and fewer draws in the
+      // sun's passes)
+      signCull(inst(faceGeo(size, 2.6 - size / 2), zmat, of, { shadow: false, color: (s) => new THREE.Color(col[s.kind] / 3, 0, 0) }));
+    }
+    const plated = L.sign.filter((s) => s.plate !== undefined && s.plate >= 0);
+    if (plated.length && plateWords.length) {
+      // (the plates' words one under the other, each row ending in a strip
+      // of the grey of their backs: the back's face maps to that strip of
+      // its plate's row)
+      const n = plateWords.length, pw = 512, ph = 96, grey = 16;
+      const pt = canvasTex(pw, ph * n, (c) => {
+        plateWords.forEach((w, i) => { c.save(); c.translate(0, i * ph); drawPlate(c, pw - grey, ph, w); c.fillStyle = '#8a8f94'; c.fillRect(pw - grey, 0, grey, ph); c.restore(); });
+      });
+      const front = new THREE.PlaneGeometry(0.6, 0.1125), back = new THREE.PlaneGeometry(0.6, 0.1125);
+      const uf = front.attributes.uv, ub = back.attributes.uv;
+      for (let k = 0; k < uf.count; k++) uf.setXY(k, uf.getX(k) * (pw - grey) / pw, 1 - (1 - uf.getY(k)) / n);
+      for (let k = 0; k < ub.count; k++) ub.setXY(k, (pw - grey / 2) / pw, 1 - 0.5 / n);
+      for (const geo of [front, back]) geo.translate(0, 1.92, 0.035);
+      back.rotateY(Math.PI);
+      const geo = mergeUV([front, back]);
+      const pmat = atlasOffset(new THREE.MeshStandardMaterial({ map: pt, roughness: 0.4 }));
+      signCull(inst(geo, pmat, plated, { shadow: false, color: (s) => new THREE.Color(0, -s.plate / n, 0) }), 90);
+    }
   }
   // Advertising panels (lit at night) and Morris columns.
   const mupiFrame = merge([box(1.32, 1.95, 0.22, 0, 1.25, 0), box(0.5, 0.25, 0.3, 0, 0.125, 0)]);
