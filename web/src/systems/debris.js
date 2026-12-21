@@ -74,6 +74,14 @@ const KIND = {
   lid: { m: 12, snap: 0, e: 0.15, snd: 'metal' },
   // (a bumper, its plastic skin and the clips: light, springy)
   bumper: { m: 6, snap: 0, e: 0.3, snd: 'plastic' },
+  // (what people carried, let go as they fell: systems/belongings.js)
+  handbag: { m: 0.8, snap: 0, e: 0.1, snd: 'cloth' },
+  paperbag: { m: 1.0, snap: 0, e: 0.1, snd: 'paper' },
+  backpack: { m: 4, snap: 0, e: 0.08, snd: 'cloth' },
+  cup: { m: 0.08, snap: 0, e: 0.25, snd: 'plastic' },
+  phone: { m: 0.19, snap: 0, e: 0.3, snd: 'plastic' },
+  hat: { m: 0.12, snap: 0, e: 0.1, snd: 'cloth' },
+  umbrella: { m: 0.45, snap: 0, e: 0.2, snd: 'plastic' },
 };
 const DEF = { m: 20, snap: 3, e: 0.2, snd: 'metal' };
 // What the player on foot cannot walk through, though its cell is free on
@@ -459,12 +467,24 @@ export class StreetDebris {
     const p = piece.position, q = piece.quaternion;
     const at = new Jl.RVec3(p.x, p.y, p.z), rot = new Jl.Quat(q.x, q.y, q.z, q.w);
     // (a wheel: a disc that rolls, its axle along the piece's y)
-    const shape = it.shape === 'cyl' ? new Jl.CylinderShape(bx.hy, bx.hx, Math.min(0.085, bx.hy * 0.8)) : new Jl.BoxShape(he, Math.min(0.02, Math.min(bx.hx, bx.hy, bx.hz) * 0.5));
+    // (a hull: an open umbrella resting on its rim and its handle)
+    let shape;
+    if (it.shape === 'hull' && it.hull) {
+      const hs = new Jl.ConvexHullShapeSettings(), tmp = [];
+      for (const q of it.hull) { const pv = new Jl.Vec3(q[0], q[1], q[2]); hs.mPoints.push_back(pv); tmp.push(pv); }
+      hs.mMaxConvexRadius = 0.01;
+      const res = hs.Create();
+      shape = res.HasError() ? new Jl.BoxShape(he, 0.01) : res.Get();
+      // (kept: the settings let go of their reference as they go; the body
+      // takes one of its own. A few hundred bytes per umbrella.)
+      shape.AddRef();
+      Jl.destroy(hs); for (const t of tmp) Jl.destroy(t);
+    } else shape = it.shape === 'cyl' ? new Jl.CylinderShape(bx.hy, bx.hx, Math.min(0.085, bx.hy * 0.8, bx.hx * 0.8)) : new Jl.BoxShape(he, Math.min(0.02, Math.min(bx.hx, bx.hy, bx.hz) * 0.5));
     const st = new Jl.BodyCreationSettings(shape, at, rot, Jl.EMotionType_Dynamic, L_MOVING);
     st.mOverrideMassProperties = Jl.EOverrideMassProperties_CalculateInertia;
     st.mMassPropertiesOverride.mMass = K.m;
     st.mFriction = it.shape === 'cyl' ? 0.9 : 0.55; st.mRestitution = K.e;
-    st.mLinearDamping = 0.05; st.mAngularDamping = it.shape === 'cyl' ? 0.12 : 0.25;
+    st.mLinearDamping = 0.05; st.mAngularDamping = it.angDamp || (it.shape === 'cyl' ? 0.12 : 0.25);
     st.mMotionQuality = Jl.EMotionQuality_LinearCast;
     const body = b.bi.CreateBody(st);
     Jl.destroy(st); Jl.destroy(he); Jl.destroy(at); Jl.destroy(rot);
@@ -478,7 +498,7 @@ export class StreetDebris {
     }
     // (in a river, physics.js water(): plastic and wood float, metal, glass and stone go down)
     // (an inflated tyre floats)
-    const buoy = K.snd === 'plastic' ? 2.2 : K.snd === 'wood' || K.snd === 'rubber' ? 1.5 : K.snd === 'glass' ? 0.45 : K.snd === 'stone' ? 0.2 : 0.35;
+    const buoy = K.snd === 'plastic' ? 2.2 : K.snd === 'wood' || K.snd === 'rubber' ? 1.5 : K.snd === 'cloth' || K.snd === 'paper' ? 1.25 : K.snd === 'glass' ? 0.45 : K.snd === 'stone' ? 0.2 : 0.35;
     const rec = { d, body, id, x: p.x, z: p.z, r: Math.max(bx.hx, bx.hy, bx.hz), m: K.m, vy: vel.y, kick: 0, snd: K.snd, buoy };
     d.rec = rec; d.rest = false;
     this.held.push(rec);
@@ -539,7 +559,7 @@ export class StreetDebris {
         this.drop(d);
         d.rest = true;
         this.setDown(d.it, false);
-        if (g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(d.it.x, d.it.z);
+        if (!d.it.light && g.bodies && g.bodies.dropStaticsAt) g.bodies.dropStaticsAt(d.it.x, d.it.z);
         this.down.splice(i, 1);
       }
     }
@@ -562,7 +582,9 @@ export class StreetDebris {
       // A landing: from falling to stopped.
       if (r.vy < -2.5 && vy > r.vy + 2 && piece.position.y > -1 && dist(r.x, r.z, pl.x, pl.z) < 45) {
         const k = clamp(-r.vy / 9, 0.15, 1) * clamp(r.m / 60, 0.4, 1);
-        g.audio.noiseBurst(0.1 + k * 0.1, r.snd === 'plastic' ? 700 : r.snd === 'glass' ? 1500 : 320, 0.3 * k);
+        // (a bag, a cup, a phone: a soft slap or a click, not a thud)
+        if (r.m < 3) g.audio.noiseBurst(0.04 + 0.03 * k, r.snd === 'cloth' || r.snd === 'paper' ? 1100 : 2600, 0.03 + 0.1 * k * r.m);
+        else g.audio.noiseBurst(0.1 + k * 0.1, r.snd === 'plastic' ? 700 : r.snd === 'glass' ? 1500 : 320, 0.3 * k);
         if (r.snd === 'metal' && r.m > 30) g.audio.tone(180 + rand() * 120, 0.25, 0.035 * k, 'triangle', 0, -60);
       }
       r.vy = vy;
@@ -578,6 +600,7 @@ export class StreetDebris {
   // A piece flying at vx, vz (speed sp) meets an item standing free: it is
   // knocked over, with a share of the piece's speed by their weights.
   domino(r, vx, vz, sp) {
+    if (r.m < 3) return; // (a bag or a cup flying does not knock over a table)
     const l = this.hash.get(Math.floor(r.x / CELL) + ',' + Math.floor(r.z / CELL));
     if (!l) return;
     for (const it of l) {

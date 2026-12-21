@@ -109,6 +109,7 @@ import { Attractions } from './systems/attractions.js';
 import { Checkpoints } from './systems/checkpoints.js';
 import { WeatherSystem, WEATHER } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
+import { Belongings } from './systems/belongings.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
 import { DogSystem } from './systems/dogs.js';
@@ -193,6 +194,7 @@ export class Game {
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.hanging = new Hanging(this); // awnings and light strings in the wind (sensors, winding in)
     this.windPush = new WindPush(this); // the wind on people, riders, vehicles, loose pieces
+    this.belongings = new Belongings(this); // bags swinging, and what people let go as they fall
     // (and on long hair: entities/hair.js)
     this.hair = HAIR;
     HAIR.air = (x, y, z, o) => this.wind.air(x, y, z, o);
@@ -508,6 +510,7 @@ export class Game {
     if (this.partner) this.partner.reset();
     if (this.plunge) this.plunge.reset();
     if (this.carry) this.carry.reset();
+    if (this.belongings) this.belongings.reset();
     if (this.para) this.para.reset();
     if (this.heliCrash) this.heliCrash.reset();
     if (this.kerbs) { this.kerbs.reset(); this.kerbs.ready(); } // (the lines read now, behind the fade: ~80 ms once)
@@ -1253,6 +1256,7 @@ export class Game {
     this.downwash.update(dt);
     this.wind.update(dt);
     this.windPush.update(dt);
+    this.belongings.update(dt);
     this.hanging.update(dt);
     this.exhaust.update(dt);
     this.carry.update(dt);

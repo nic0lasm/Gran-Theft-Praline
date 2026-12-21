@@ -17,6 +17,7 @@ import { canGoDown, goDown, settle as settleDowned, update as updateDowned } fro
 import { massOf } from '../entities/vehicle.js';
 import { slowCars, wakeUnder, rolledOver, bowl } from './bodyContacts.js';
 import { matrixStill, stillAt } from '../render/matrices.js';
+const _dropV = new THREE.Vector3(), _dropW = new THREE.Vector3();
 
 // Everyday states a passer-by can be in (anything violent interrupts them).
 const PED_M = 75 / 1400; // a person, in the cars' unit of mass (entities/vehicle.js massOf)
@@ -634,7 +635,7 @@ export class Ped {
     if (!this.cop && !this.persistent && !this.dead) this.react(dt);
     if (!this.cop && !this.persistent) {
       // In the rain, most people open an umbrella; the others hurry.
-      const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior && !this.pram &&
+      const want = WEATHER.rain > 0.2 && this.umbrellaK < 0.6 && !g.interior && !this.pram && !this.lostUmb &&
         (this.state === 'wander' || this.state === 'idle' || this.state === 'phone' || this.state === 'toCross' || this.state === 'waitCross' || this.state === 'crossing');
       if (want !== !!(this.h.umbrella && this.h.umbrella.visible)) this.h.setUmbrella(want);
     }
@@ -946,12 +947,16 @@ export class Ped {
     if (i < 0 || rand() < 0.3) return;
     const c = C[i], m = c.mesh;
     C.splice(i, 1);
+    // (let go running: it flies on with her speed and tumbles, belongings.js)
+    const B = this.game.belongings, hx = Math.sin(this.heading), hz = Math.cos(this.heading), sp = this.speed || 0;
+    const turn = rand() * Math.PI * 2; // (drawn either way: the game's seeded draws stay in step)
+    if (B && B.throwMesh(m, 'paperbag', _dropV.set(hx * sp * 0.8, 0.6, hz * sp * 0.8), _dropW.set(hz * 4, 0, -hx * 4), this)) { m.removeFromParent(); return; }
     m.updateWorldMatrix(true, false);
     const x = m.matrixWorld.elements[12], z = m.matrixWorld.elements[14];
     this.game.scene.add(m);
     // (on its side on the ground, where the hand was)
     m.position.set(x, (this.y || 0) + 0.056, z);
-    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    m.rotation.set(0, turn, Math.PI / 2);
     m.scale.setScalar(1);
     m.visible = true;
     this.game.peds.dropped.push({ m, t: this.game.time });
@@ -972,13 +977,20 @@ export class Ped {
     const m0 = this.h.cupMesh;
     this.cup = null;
     if (!m0 || !m0.visible) return;
+    // (a body of the engine when it is there: it flies with the hand, rolls)
+    const B = this.game.belongings, f = this.fly, hx = Math.sin(this.heading), hz = Math.cos(this.heading), sp = this.speed || 0;
+    const turn = rand() * Math.PI * 2; // (drawn either way: the game's seeded draws stay in step)
+    if (B) {
+      _dropV.set(f ? f.vx * 0.8 : hx * sp, f ? Math.max(0.5, (f.vy || 0) * 0.6) : 0.4, f ? f.vz * 0.8 : hz * sp);
+      if (B.throwMesh(m0, 'cup', _dropV, _dropW.set(hz * 6, 1, -hx * 6), this)) { m0.visible = false; return; }
+    }
     m0.updateWorldMatrix(true, false);
     const x = m0.matrixWorld.elements[12], z = m0.matrixWorld.elements[14];
     const m = new THREE.Mesh(m0.geometry, m0.material);
     m.userData.shared = true;
     m.castShadow = true;
     m.position.set(x, (this.y || 0) + 0.04, z);
-    m.rotation.set(0, rand() * Math.PI * 2, Math.PI / 2);
+    m.rotation.set(0, turn, Math.PI / 2);
     this.game.scene.add(m);
     this.game.peds.dropped.push({ m, t: this.game.time });
     m0.visible = false;
