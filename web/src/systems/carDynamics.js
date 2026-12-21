@@ -524,6 +524,20 @@ export class CarDynamics {
         bi.AddAngularImpulse(r.id, w.tmpV);
       }
     }
+    // The wind (windPush.js): its pull along and its push across, high on
+    // the flank (the body heels on its springs downwind, a parked car
+    // rocks in the gusts without waking).
+    const wp = this.game.windPush;
+    if (wp && wp.live) {
+      const fx = Math.sin(v.heading), fz = Math.cos(v.heading), sx = Math.cos(v.heading), sz = -Math.sin(v.heading);
+      const a = wp.vehicle(v, r.vel.x * fx + r.vel.z * fz, r.vel.x * sx + r.vel.z * sz, fx, fz, sx, sz);
+      if (a.aF || a.aS) {
+        const m = r.mass;
+        w.tmpV.Set((fx * a.aF + sx * a.aS) * m, 0, (fz * a.aF + sz * a.aS) * m);
+        w.tmpR.Set(v.x, (v.y || 0) + wp.areaOf(v).h, v.z);
+        bi.AddForce(r.id, w.tmpV, w.tmpR, J().EActivation_DontActivate);
+      }
+    }
     // Air drag and a little downforce (the tyres hold better at speed).
     if (speed > 1) {
       const k = r.drag * speed;

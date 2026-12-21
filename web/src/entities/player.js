@@ -2104,6 +2104,9 @@ export class Player {
     if (g.burglary && g.burglary.carry && ml > 0.1) target = Math.min(target, this.sneak ? 1.4 : 2.6);
     // (a chair, a bin, a bike in his arms: the heavier, the slower)
     if (g.carry && g.carry.held && ml > 0.1) target = Math.min(target, g.carry.maxSpeed());
+    // In the wind (windPush.js): leaned into it, slower against it, moved
+    // by a gust past what his legs hold.
+    if (g.windPush) target *= g.windPush.hero(this, dt, mx, mz, ml > 0.1);
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     const pvx = this.vx || 0, pvz = this.vz || 0;
@@ -2114,6 +2117,7 @@ export class Player {
     // stepMotion only sets the velocity: the body still has to travel.
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    if (this.windDrift) g.windPush.heroDrift(this, dt);
     // Jump.
     if (input.hit('Space') && this.y <= 0.001 && !this.shield) {
       // Aiming and moving: a combat roll that way instead of a jump.

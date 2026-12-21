@@ -704,6 +704,13 @@ export class Ped {
       if (slip) this.slipOnIce(slip === 2);
       if (this.fly) return;
     }
+    // In the wind (windPush.js): leaned into it, slower against it, a
+    // stagger in a gust, down in a big one.
+    const wp = this.game.windPush;
+    if (wp && (wp.live || this.wlP || this.wlR) && !this.dead && !this.hostage) {
+      want *= wp.walker(this, dt, want);
+      if (this.fly) return;
+    }
     const up = want > this.vs;
     const a = Math.min(aMax, up ? (want > 3 ? 7 : 4.5) : (this.vs > 3 ? 9 : 7));
     this.vs = up ? Math.min(want, this.vs + a * dt) : Math.max(want, this.vs - a * dt);
