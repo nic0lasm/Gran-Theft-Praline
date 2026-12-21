@@ -21,6 +21,7 @@ import { T } from './grid.js';
 import { hashString, makeRng, Buckets } from '../util.js';
 import { buildSapins, treeSeason } from './sapins.js';
 import { reliefAt } from './relief.js';
+import { SWING_DECL, swingUniforms, swingLines } from './hangWind.js';
 
 const HANG_Y = 7.3; // the string course over the first floor
 const SPACING = 12; // one string every 12 m along a street
@@ -44,7 +45,11 @@ const vert = `attribute vec3 aCol; attribute float aSeed; attribute float aSize;
   uniform float uScale, uSize, uTime, uTwinkle, uFlicker;
   varying vec3 vCol; varying float vA;
   void main(){
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vec3 pp = position;
+    #ifdef SWING
+    pp = hangSwing(pp); // (the string swinging in the wind, hangWind.js)
+    #endif
+    vec4 mv = modelViewMatrix * vec4(pp, 1.0);
     gl_Position = projectionMatrix * mv;
     float px = uSize * aSize * uScale / max(-mv.z, 0.5);
     // Never under 2 px: the far ones fade instead of flickering away.
@@ -68,19 +73,20 @@ const frag = `uniform float uK, uDay, uGlow;
     gl_FragColor = vec4(vCol * (a * vA), 1.0);
   }`;
 
-export function pointsMaterial(size, twinkle, flicker, glow) {
+export function pointsMaterial(size, twinkle, flicker, glow, swing = false) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uScale: { value: 900 }, uSize: { value: size }, uTime: { value: 0 },
       uK: { value: 0 }, uDay: { value: 0 }, uTwinkle: { value: twinkle }, uFlicker: { value: flicker }, uGlow: { value: glow },
+      ...(swing ? swingUniforms() : {}),
     },
-    vertexShader: vert, fragmentShader: frag,
+    vertexShader: swing ? '#define SWING\n' + SWING_DECL + vert : vert, fragmentShader: frag,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
   });
 }
 
 const size2 = new THREE.Vector2();
-export function points(pos, col, seed, mat, size = null) {
+export function points(pos, col, seed, mat, size = null, swing = null) {
   // (world positions; raised with the city on the slopes: relief.js)
   for (let i = 0; i + 2 < pos.length; i += 3) pos[i + 1] += reliefAt(pos[i], pos[i + 2]);
   const g = new THREE.BufferGeometry();
@@ -88,6 +94,7 @@ export function points(pos, col, seed, mat, size = null) {
   g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 1));
   g.setAttribute('aSize', new THREE.Float32BufferAttribute(size || new Float32Array(seed.length).fill(1), 1));
+  if (swing) { g.setAttribute('aSw', new THREE.BufferAttribute(swing.a, 4)); g.setAttribute('aSw2', new THREE.BufferAttribute(swing.b, 3)); }
   g.computeBoundingSphere();
   const p = new THREE.Points(g, mat);
   p.renderOrder = 5;
@@ -240,13 +247,19 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
   const wire = [], bp = [], bc = [], bs = [], bz = [];
   const rngB = makeRng(hashString('ampoules'));
   let bSize = 1;
-  const bulb = (x, y, z, col) => { bp.push(x, y, z); bc.push(...col); bs.push(rngB()); bz.push(bSize); };
+  // (the wind: each bulb's and wire end's depth under its string's chord,
+  // the string's drag and weight added up as it is strung, hangWind.js)
+  const bH = [], wH = [];
+  let CdA = 0, mass = 0, dLin = 0.008, mLin = 0.12;
+  const bulb = (x, y, z, col) => { bp.push(x, y, z); bc.push(...col); bs.push(rngB()); bz.push(bSize); bH.push(Math.max(0, HANG_Y - y)); };
   // Along a polyline in world space: wire pieces, bulbs every `step`.
   const strand = (P, step, col, first = true) => {
     let acc = first ? 0 : step;
     for (let i = 0; i + 1 < P.length; i++) {
       const a = P[i], b = P[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
       wire.push(...a, ...b);
+      wH.push(Math.max(0, HANG_Y - a[1]), Math.max(0, HANG_Y - b[1]));
+      CdA += 1.2 * dLin * l; mass += mLin * l;
       for (; acc <= l; acc += step) {
         const t = acc / l;
         bulb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, col);
@@ -262,7 +275,11 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
     const off = Math.round((sp.mx * sp.nx + sp.mz * sp.nz) * (Math.sign(sp.nx + sp.nz * 0.01) || 1) / 10);
     return makeRng(hashString(`rue${ang}:${off}`));
   };
+  // Per string: [first bulb, end, first wire vertex, end, Cd·A / W, ω].
+  const swingOf = [];
   for (const sp of spans) {
+    const b0 = bs.length, w0 = wH.length;
+    CdA = 0; mass = 0; dLin = 0.008; mLin = 0.12; // (the cable and its bulbs: 8 mm, 120 g/m)
     const srng = styleOf(sp);
     const kind = ['stalactites', 'stalactites', 'etoiles', 'flocons', 'boules'][Math.floor(srng() * 5)];
     const col = srng() < 0.7 ? WARM : GOLD;
@@ -275,6 +292,7 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
     line.push(at(sp.l));
     if (kind === 'stalactites') {
       strand(line, 0.22, col);
+      dLin = 0.01; mLin = 0.08; // (the drops: light LED strands)
       // Icicles every 30 cm, longer and shorter in turn, a bulb every 14 cm.
       for (let u = 0.6; u < sp.l - 0.6; u += 0.3) {
         const top = at(u), drop = 0.25 + 0.85 * (0.5 + 0.5 * Math.sin(u * 2.1)) * (0.6 + 0.4 * rng());
@@ -282,6 +300,7 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
       }
     } else {
       strand(line, 0.3, col);
+      dLin = 0.035; mLin = 0.9; // (the motifs: LED tube on an aluminium frame)
       // Motifs hung under the string: one in the middle, three on the wide streets.
       const n = sp.l > 16 ? 3 : 1;
       const shape = kind === 'etoiles' ? star : kind === 'flocons' ? flake : ball;
@@ -292,6 +311,7 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
         const top = at(u), hang = (kind === 'boules' ? 0.2 + rng() * 0.5 : 0.1) + r;
         const cy = top[1] - hang;
         wire.push(...top, top[0], cy + r, top[2]);
+        wH.push(Math.max(0, HANG_Y - top[1]), Math.max(0, HANG_Y - cy - r));
         // Motifs turn to the street, square to the string.
         for (const loop of shape(r)) {
           const P = loop.map(([a, b]) => [top[0] + uz * a, cy + b, top[2] - ux * a]);
@@ -302,18 +322,44 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
         }
       }
     }
+    // The string as a pendulum about its chord: the centre of its weight's
+    // depth (the bulbs standing for the weight), its drag over its weight.
+    let s1 = 0, s2 = 0;
+    for (let i = b0; i < bs.length; i++) { s1 += bH[i]; s2 += bH[i] * bH[i]; }
+    const L = Math.max(0.15, s1 > 0 ? s2 / s1 : 0.8 * sag);
+    swingOf.push([b0, bs.length, w0, wH.length, CdA / Math.max(1, mass * 9.81), Math.sqrt(9.81 / L)]);
   }
+  // The per-vertex attributes (the street's share of the wind 0.6 until
+  // systems/hanging.js works it out for each string).
+  const bA = new Float32Array(bs.length * 4), bB = new Float32Array(bs.length * 3);
+  const wA = new Float32Array(wH.length * 4), wB = new Float32Array(wH.length * 3);
+  swingOf.forEach(([b0, b1, w0, w1, r, om], j) => {
+    const sp = spans[j], px = -(sp.bz - sp.az) / sp.l, pz = (sp.bx - sp.ax) / sp.l, seed = (j * 0.618034) % 1;
+    for (const [A, B, H, i0, i1] of [[bA, bB, bH, b0, b1], [wA, wB, wH, w0, w1]]) {
+      for (let i = i0; i < i1; i++) {
+        A[i * 4] = H[i]; A[i * 4 + 1] = px; A[i * 4 + 2] = pz; A[i * 4 + 3] = 0.6;
+        B[i * 3] = r; B[i * 3 + 1] = om; B[i * 3 + 2] = seed;
+      }
+    }
+  });
 
   const group = new THREE.Group();
   group.name = 'illuminations';
   const wg = new THREE.BufferGeometry();
   wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
   // Thin and a little soft by day: a fine dark tracery against the sky.
-  const wires = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x242322, transparent: true, opacity: 0.6 }));
+  wg.setAttribute('aSw', new THREE.BufferAttribute(wA, 4));
+  wg.setAttribute('aSw2', new THREE.BufferAttribute(wB, 3));
+  const wires = new THREE.LineSegments(wg, swingLines(new THREE.LineBasicMaterial({ color: 0x242322, transparent: true, opacity: 0.6 })));
   wires.userData.noBatch = true;
+  // (swinging: their sphere a little wider)
+  wg.computeBoundingSphere(); wg.boundingSphere.radius += 4;
   group.add(wires);
   const bulbMat = pointsMaterial(BULB, 1, 0, 0.4);
-  const bulbs = points(bp, bc, bs, bulbMat, bz);
+  // (the strings' bulbs swing in the wind; the shops' festoons stay put)
+  const swingMat = pointsMaterial(BULB, 1, 0, 0.4, true);
+  const bulbs = points(bp, bc, bs, swingMat, bz, { a: bA, b: bB });
+  bulbs.geometry.boundingSphere.radius += 4;
   group.add(bulbs);
   // The shops' fir trees and festoons, out in December.
   const sap = buildSapins(world, fronts, others);
@@ -350,6 +396,8 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
 
   const api = {
     group, spans, bulbs: bs.length, sapins: sap,
+    // (the strings in the wind: per string [bulbs from, to, wire vertices from, to, Cd·A/W, ω])
+    swing: { of: swingOf, bulbs, wires },
     // Other things out in December, as the trees (windowDecor.js).
     seasonal: [],
     get lumignons() { return lum ? lum.count : 0; },
@@ -362,10 +410,12 @@ export function buildIlluminations(world, walls, fronts = [], others = []) {
       sapBulbs.visible = trees;
       if (season || trees) {
         const lit = lightsHour(hour) ? Math.min(1, night * 1.6) : 0;
-        const u = bulbMat.uniforms;
-        u.uK.value = lit;
-        u.uDay.value = 0.2 * (1 - lit);
-        u.uTime.value = time;
+        for (const m of [bulbMat, swingMat]) {
+          const u = m.uniforms;
+          u.uK.value = lit;
+          u.uDay.value = 0.2 * (1 - lit);
+          u.uTime.value = time;
+        }
       }
       const eve = lumignonsEvening(date, hour) && night > 0.2;
       if (eve && !lum) lum = buildLumignons();

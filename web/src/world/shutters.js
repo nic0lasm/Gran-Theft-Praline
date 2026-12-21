@@ -286,19 +286,24 @@ export function buildShutters(world, fronts, acc, awnAcc, awnMat) {
     awnings,
     fronts: list,
     down: 0, // fronts shut
+    dirty: false, // (an awning wound fully in or just coming out: the index again)
     update(hour, wd) {
       const k = wd * 1000 + Math.floor(hour * 12);
-      if (k === key) return;
+      if (k === key && !this.dirty) return;
       key = k;
       const shut = [], out = [];
-      let changed = !this.filled;
+      let changed = !this.filled || this.dirty;
+      this.dirty = false;
       for (const s of list) {
         const down = !isTrading(s.week, wd, hour);
         if (down !== s.down) changed = true;
         s.down = down;
-        s.f.closed = s.down; // (awning rolled up: no shelter under it)
+        // (awning rolled up, by the hour or the wind: no shelter under it)
+        s.f.closed = s.down || !!s.f.awnIn;
         if (s.down) shut.push(s.f.shut);
-        else if (s.f.awn) out.push(s.f.awn);
+        // (out while open; once the wind's system runs, while not quite in:
+        // it winds them out and in, systems/hanging.js)
+        if (s.f.awn && (s.f.awnExt === undefined ? !s.down : s.f.awnExt > 0)) out.push(s.f.awn);
       }
       // (same shops shut as five minutes ago: nothing to upload again)
       if (!changed) return;

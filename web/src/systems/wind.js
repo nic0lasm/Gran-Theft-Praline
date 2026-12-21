@@ -72,14 +72,14 @@ const _w = { x: 0, y: 0, z: 0, u: 0 }, _w3 = { x: 0, y: 0, z: 0, u: 0 };
 
 // The gusts' shape at (x, z) for the way (dx, dz) and phases (p1, p2, p3):
 // −1..1 (the trees' shader computes the same).
-function gustShape(x, z, dx, dz, p1, p2, p3) {
+export function gustShape(x, z, dx, dz, p1, p2, p3) {
   const xi = x * dx + z * dz, et = -x * dz + z * dx;
   return 0.55 * Math.sin(K1 * xi + 0.021 * et - p1) + 0.3 * Math.sin(K2 * xi - 0.085 * et + 1.7 - p2) + 0.15 * Math.sin(K3 * xi + 0.12 * et + 4.1 - p3);
 }
 
 // The gust factor from the shape: the puffs up to 1 + 2.2 σ, the lulls
 // between them shallower (the air never quite stops). (Same in the trees.)
-const gustK = (sig, gs) => Math.max(0.2, 1 + sig * (gs > 0 ? 2.2 : 1.3) * gs);
+export const gustK = (sig, gs) => Math.max(0.2, 1 + sig * (gs > 0 ? 2.2 : 1.3) * gs);
 
 export class Wind {
   constructor(game) {
