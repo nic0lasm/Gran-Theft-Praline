@@ -85,6 +85,7 @@ import { Downwash } from './systems/downwash.js';
 import { Wind } from './systems/wind.js';
 import { Hanging } from './systems/hanging.js';
 import { WindPush } from './systems/windPush.js';
+import { HAIR } from './entities/hair.js';
 import { Waves } from './systems/waves.js';
 import { FireSpread } from './systems/fireSpread.js';
 import { CoverSystem } from './systems/cover.js';
@@ -191,6 +192,9 @@ export class Game {
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.hanging = new Hanging(this); // awnings and light strings in the wind (sensors, winding in)
     this.windPush = new WindPush(this); // the wind on people, riders, vehicles, loose pieces
+    // (and on long hair: entities/hair.js)
+    this.hair = HAIR;
+    HAIR.air = (x, y, z, o) => this.wind.air(x, y, z, o);
     this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
     this.fireSpread = new FireSpread(this); // burning cars setting fire to their neighbours, downwind
     this.carry = new CarryThrow(this);
