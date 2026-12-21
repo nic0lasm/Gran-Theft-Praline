@@ -1191,6 +1191,7 @@ export class Game {
 
   update(dt) {
     this.time += dt;
+    HAIR.now = this.time;
     if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
     this.phone.preUpdate(dt);
     this.combat.preUpdate();

@@ -537,7 +537,7 @@ export class AvatarRig {
     this.additive(h, key);
     this.feet(h, key, dt);
     if (h.grip) this.hands(h);
-    if (this.hair) this.hair.update(this, h, dt);
+    if (this.hair) this.hair.update(this, h);
   }
 
   // Hands to given world points (h.grip: the steering wheel rim), each arm

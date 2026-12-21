@@ -36,7 +36,9 @@ const CD = 0.3;
 
 // Off for comparisons; n: hair simulated in the last frame; air: the wind
 // at a point (x, y, z, out {x, y, z}), set by the game (systems/wind.js air).
-export const HAIR = { on: true, n: 0, air: null, cd: CD };
+// now: the game's clock (s), set by the game: the hair keeps moving while
+// the body's animation clock stands (thrown through the air, a ragdoll).
+export const HAIR = { on: true, n: 0, air: null, cd: CD, now: 0 };
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4();
@@ -84,27 +86,34 @@ export function rigHair(scene, bones, byName, inv, cp, info, index) {
   // (short hair, a bun: nothing hangs)
   if (n < 40 || deep < 0.12 || cw <= 0) return null;
   cen.divideScalar(cw);
-  // The joint: under the head at the root, turned as the head.
+  // Hair lying loose on the back (skinned mostly to the spine) or hanging
+  // from the head (a ponytail).
+  const beta = Math.min(1, back / n), loose = beta > 0.5;
+  // The joint: at the root, under the head for a ponytail, under the upper
+  // back for loose hair (which goes with the shoulders when the head turns).
+  const par = loose ? spine : head;
   const hj = new THREE.Object3D();
   hj.name = 'HairSwing';
-  head.updateWorldMatrix(true, false);
+  par.updateWorldMatrix(true, false);
   _w.copy(anchorC).applyMatrix4(_inv.copy(inv).invert());
-  hj.position.copy(head.worldToLocal(_w));
-  head.add(hj);
+  hj.position.copy(par.worldToLocal(_w));
+  par.add(hj);
   hj.updateMatrixWorld(true);
-  const hi = sk0.bones.indexOf(head);
-  if (hi < 0) { head.remove(hj); return null; }
+  const hi = sk0.bones.indexOf(par);
+  if (hi < 0) { par.remove(hj); return null; }
   const ji = sk0.bones.length;
   for (const o of meshes) {
     const sk = o.skeleton;
     const invJ = new THREE.Matrix4().makeTranslation(-hj.position.x, -hj.position.y, -hj.position.z).multiply(sk.boneInverses[hi]);
     o.bind(new THREE.Skeleton(sk.bones.concat(hj), sk.boneInverses.concat(invJ)), o.bindMatrix);
   }
-  // Pass 2: the vertices' share given to the joint.
+  // Pass 2: the vertices' share given to the joint (loose hair: from the
+  // shoulders down, the rest held by the head and the back).
+  const s0 = loose ? 0.08 : 0, s1 = loose ? Math.max(0.2, deep) : 0.24;
   for (const { o, list } of found) {
     const J = o.geometry.attributes.skinIndex, W = o.geometry.attributes.skinWeight;
     for (let k = 0; k < list.length; k += 2) {
-      const i = list[k], w = smooth(0, 0.24, list[k + 1]);
+      const i = list[k], w = smooth(s0, s1, list[k + 1]);
       if (w <= 0.002) continue;
       let lo = 0;
       for (let c = 1; c < 4; c++) if (W.getComponent(i, c) < W.getComponent(i, lo)) lo = c;
@@ -120,20 +129,23 @@ export function rigHair(scene, bones, byName, inv, cp, info, index) {
   const dirC = cen.clone().sub(anchorC);
   const L = Math.max(0.12, deep);
   dirC.normalize();
-  const beta = Math.min(1, back / n);
   const pathTo = (b) => { const p = []; for (let o = b; o && o.isBone; o = o.parent) p.unshift(index.get(o)); return p; };
   return {
-    ji, anchorC, dirC, L, beta,
+    ji, anchorC, dirC, L, beta, loose,
     headPath: pathTo(head), spinePath: pathTo(spine),
     headRest: info[index.get(head)].rest.clone(), spineRest: info[index.get(spine)].rest.clone(),
-    // Loose hair on the back: softer, more damped, and no room ahead of it.
-    w0: Math.sqrt(9.81 / (0.7 * L)) * (1 + 0.25 * beta),
-    zeta: 0.16 + 0.3 * beta,
-    fwd: 0.04 + 0.14 * (1 - beta),
+    // Loose hair: a sheet lying on the back and the shoulders, which hold
+    // it; stiffer, well damped, it lifts and shifts rather than swings,
+    // takes less of the air (strands together) and no room ahead of it.
+    w0: Math.sqrt(9.81 / (0.7 * L)) * (loose ? 1.6 : 1.15),
+    zeta: loose ? 0.55 : 0.18,
+    fwd: loose ? 0.03 : 0.15,
+    cone: Math.cos(loose ? 0.5 : 1.22),
+    cd: loose ? 0.45 : 1,
   };
 }
 
-const _Mc = new THREE.Matrix4(), _Ml = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
+const _Mc = new THREE.Matrix4(), _Ms = new THREE.Matrix4(), _Ml = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
 const _qH = new THREE.Quaternion(), _qS = new THREE.Quaternion(), _q = new THREE.Quaternion(), _qW = new THREE.Quaternion();
 const _pos = new THREE.Vector3(), _scl = new THREE.Vector3();
 const _A = new THREE.Vector3(), _e = new THREE.Vector3(), _f = new THREE.Vector3(), _gr = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -166,8 +178,10 @@ export class HairSim {
   }
 
   // After the pose is final, before drawing.
-  update(rig, h, dt) {
+  update(rig, h) {
     const H = this.H, j = this.j;
+    const dt = this.t0 === undefined ? 0 : Math.min(0.1, Math.max(0, HAIR.now - this.t0));
+    this.t0 = HAIR.now;
     if (!HAIR.on || !j) { if (j) j.quaternion.identity(); this.live = false; return; }
     HAIR.n++;
     // World frame of the container (the person's root, the avatar's turn).
@@ -178,10 +192,10 @@ export class HairSim {
     // The head and the upper back now, in container space.
     boneC(rig, H.headPath, _Mc);
     _Mc.decompose(_v, _qH, _scl);
-    const anchorLocal = j.position;
-    _A.copy(anchorLocal).applyMatrix4(_Mc).applyMatrix4(_m);
-    boneC(rig, H.spinePath, _Ml.identity());
-    _Ml.decompose(_v, _qS, _scl);
+    boneC(rig, H.spinePath, _Ms);
+    _Ms.decompose(_v, _qS, _scl);
+    // (the root: on the joint's parent)
+    _A.copy(j.position).applyMatrix4(H.loose ? _Ms : _Mc).applyMatrix4(_m);
     // (turned since bound: the head's, the back's)
     _qH.multiply(_q.copy(H.headRest).invert());
     _qS.multiply(_q.copy(H.spineRest).invert());
@@ -216,7 +230,7 @@ export class HairSim {
       // the wind across it, half as much along).
       const u = Math.hypot(_air.x, _air.z);
       if (u > 0.5) {
-        const t = (h.animClock || 0) + this.ph, ex = (Math.sin(t * 13.1) + Math.sin(t * 21.7 + 1.3)) * 0.125 * u;
+        const t = HAIR.now + this.ph, ex = (Math.sin(t * 13.1) + Math.sin(t * 21.7 + 1.3)) * 0.125 * u;
         const ea = (Math.sin(t * 17.3 + 2.1) + Math.sin(t * 9.7)) * 0.0625;
         wx = _air.x * (1 + ea) - (_air.z / u) * ex; wz = _air.z * (1 + ea) + (_air.x / u) * ex;
       } else { wx = _air.x; wz = _air.z; }
@@ -232,7 +246,7 @@ export class HairSim {
       _d.set(P.x - ax0, P.y - ay0, P.z - az0).divideScalar(L);
       // spring to rest, damping (relative to the root), the air
       const rx = V.x - vAx, ry = V.y - vAy, rz = V.z - vAz;
-      const ux = wx - V.x, uy = wy - V.y, uz = wz - V.z, um = Math.hypot(ux, uy, uz) * HAIR.cd;
+      const ux = wx - V.x, uy = wy - V.y, uz = wz - V.z, um = Math.hypot(ux, uy, uz) * HAIR.cd * H.cd;
       V.x += (k * (_e.x - _d.x) - c * rx + um * ux) * hS;
       V.y += (k * (_e.y - _d.y) - c * ry + um * uy) * hS;
       V.z += (k * (_e.z - _d.z) - c * rz + um * uz) * hS;
@@ -247,7 +261,13 @@ export class HairSim {
       if (ahead > H.fwd) { _d.addScaledVector(_f, H.fwd - ahead).normalize(); }
       // Not more than ~70° from where it rests.
       const cs = _d.dot(_e);
-      if (cs < 0.34) { _d.addScaledVector(_e, (0.34 - cs) * 1.2).normalize(); }
+      if (cs < H.cone) {
+        // (onto the cone's edge, on the side where it went)
+        _d.addScaledVector(_e, -cs);
+        const lp = _d.length();
+        if (lp < 1e-4) _d.copy(_f).addScaledVector(_e, -_f.dot(_e)).negate().normalize(); else _d.divideScalar(lp);
+        _d.multiplyScalar(Math.sqrt(1 - H.cone * H.cone)).addScaledVector(_e, H.cone);
+      }
       P.set(ax0 + _d.x * L, ay0 + _d.y * L, az0 + _d.z * L);
       if (P.y < floorY) { P.y = floorY; _d.set(P.x - ax0, P.y - ay0, P.z - az0).normalize(); P.set(ax0 + _d.x * L, ay0 + _d.y * L, az0 + _d.z * L); }
       // Speed: what is left once the string and the body took theirs.
@@ -266,13 +286,14 @@ export class HairSim {
   // The joint turned so that the hair, bound along dirC, points at the tip.
   apply() {
     const H = this.H, j = this.j;
-    // Hair direction now (world) → the head bone's frame.
+    // Hair direction now (world) → the parent bone's frame: the world to
+    // the container (_qW⁻¹), then out of the bone's container rotation
+    // (turned since bound × its rotation when bound).
+    const qT = H.loose ? _qS : _qH, rest = H.loose ? H.spineRest : H.headRest;
     _d.copy(this.P).sub(this.A0).normalize();
-    // world → container: inverse of _qW; container → head: inverse of head's container rotation (with rest).
     _d.applyQuaternion(_q.copy(_qW).invert());
-    // _qH holds head-now × rest⁻¹; the head bone's own container rotation is _qH × rest.
-    _d.applyQuaternion(_q.copy(_qH).multiply(H.headRest).invert());
-    _v.copy(H.dirC).applyQuaternion(_q.copy(H.headRest).invert());
+    _d.applyQuaternion(_q.copy(qT).multiply(rest).invert());
+    _v.copy(H.dirC).applyQuaternion(_q.copy(rest).invert());
     j.quaternion.setFromUnitVectors(_v, _d);
   }
 }
