@@ -67,7 +67,11 @@ export class CarDynamics {
       if (v.isBoat || v.removed || v.def.bike || v.towBy || v.towMove || v.parkMove || v.plunge) continue;
       const d = Math.hypot(v.x - pl.x, v.z - pl.z);
       const has = this.cars.has(v);
-      if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : d + (v.driver ? 0 : 15) });
+      // (a car lying on its roof or its side keeps its place first: sent
+      // back to the planar model it would stand up on its wheels again,
+      // and never burn there)
+      const wreck = has && v.upY < 0.5;
+      if (v === mine || d < (has ? rOut : rIn)) want.push({ v, k: v === mine ? -1 : wreck ? d - rOut : d + (v.driver ? 0 : 15) });
     }
     want.sort((a, b) => a.k - b.k);
     const keep = new Set();

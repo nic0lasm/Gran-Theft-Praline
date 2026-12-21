@@ -128,6 +128,7 @@ import { Surfaces, SURF } from './systems/surfaces.js';
 import { Frost } from './systems/frost.js';
 import { Snow } from './systems/snow.js';
 import { Glazing } from './systems/glazing.js';
+import { Exhaust } from './systems/exhaust.js';
 import { CarryThrow } from './systems/carryThrow.js';
 import { LooseWheels } from './systems/looseWheels.js';
 import { LoosePanels } from './systems/loosePanels.js';
@@ -183,6 +184,7 @@ export class Game {
     this.frost = new Frost(this); // frost and ice: black ice, frozen puddles, hoarfrost
     this.snow = new Snow(this); // snow: falling, settling, tracks, grip
     this.glazing = new Glazing(this); // the cars' glass: frost, snow, drops, wipers, defrosting
+    this.exhaust = new Exhaust(this); // what comes out of the exhaust pipes (white plumes in the cold)
     this.downwash = new Downwash(this); // the wind under a helicopter's rotor
     this.wind = new Wind(this); // the wind over the city (gusts, litter, terraces, umbrellas)
     this.waves = new Waves(this); // waves on the rivers (the wind's sea, the boats' wakes)
@@ -812,6 +814,7 @@ export class Game {
         this.puddles.reset();
         this.surfaces.reset();
         this.wind.reset();
+        this.exhaust.reset();
         this.waves.reset();
         this.fireSpread.reset();
         this.effects.plumes.clear();
@@ -1234,6 +1237,7 @@ export class Game {
     this.geysers.update(dt);
     this.downwash.update(dt);
     this.wind.update(dt);
+    this.exhaust.update(dt);
     this.carry.update(dt);
     this.looseWheels.update(dt);
     this.loosePanels.update(dt);
