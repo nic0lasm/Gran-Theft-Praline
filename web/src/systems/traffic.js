@@ -10,6 +10,7 @@ import { rand, wrapAngle, clamp, dist } from '../util.js';
 import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 import { WEATHER } from './weather.js';
 import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
+import { laneEdge } from './parkedCars.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov', 'trottinette'];
 
@@ -170,11 +171,15 @@ export class Driver {
       const e = (lane.c - lane.cur) * lane.right + (v.def.cycle ? 1.1 : 0);
       best -= clamp(e * 0.08, -0.22, 0.22);
     } else if (right) {
-      // Keep about 2.4 m from the right edge (a cyclist 1 m).
+      // Keep about 2.4 m from the right edge (a cyclist 1 m), the parked
+      // cars' lane being the edge (systems/parkedCars.js); between two rows
+      // of them too close for that, in the middle.
       const rx = -Math.cos(v.heading), rz = Math.sin(v.heading);
-      const rd = grid.rayDistance(v.x, v.z, rx, rz, 10, 0.5, onRoad);
-      const ld = grid.rayDistance(v.x, v.z, -rx, -rz, 10, 0.5, onRoad);
+      const pk = roadOnly && grid.parkLane;
+      const rd = pk ? laneEdge(grid, v.x, v.z, rx, rz, 10) : grid.rayDistance(v.x, v.z, rx, rz, 10, 0.5, onRoad);
+      const ld = pk ? laneEdge(grid, v.x, v.z, -rx, -rz, 10) : grid.rayDistance(v.x, v.z, -rx, -rz, 10, 0.5, onRoad);
       if (rd + ld > 5) best -= clamp((rd - (v.def.cycle ? 1 : 2.4)) * 0.07, -0.2, 0.2);
+      else if (pk && rd + ld > 1.5) best -= clamp((rd - ld) * 0.035, -0.2, 0.2);
     }
     return best;
   }
@@ -651,9 +656,10 @@ export class TrafficSystem {
       h = lane.S.axis === 'x' ? (lane.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (lane.dir > 0 ? 0 : Math.PI);
       if (lane.S.axis === 'x') z = lane.c; else x = lane.c;
     } else {
-      // Shift onto the right half of the road.
+      // Shift onto the right half of the road (of what the parked cars
+      // leave of it).
       const rx = -Math.cos(h), rz = Math.sin(h);
-      const rd = g.grid.rayDistance(x, z, rx, rz, 8, 0.5, (t) => t !== T.ROAD);
+      const rd = laneEdge(g.grid, x, z, rx, rz, 8);
       if (rd > 2.5) { x += rx * (rd - 2.2); z += rz * (rd - 2.2); }
     }
     // (the spot checked before the car is built: a build is a few ms)
@@ -677,24 +683,11 @@ export class TrafficSystem {
     return v;
   }
 
-  // Parked cars along wide streets, across the whole map (once). One car
-  // at a time (a generator): update() places a few milliseconds' worth a
-  // frame, the sixty of them froze the first frame of a game.
+  // The scooters of the motorbike bays and the vans of the delivery bays
+  // round place Bellecour (once). One at a time (a generator): update()
+  // places a few milliseconds' worth a frame.
   *placeParked() {
     const g = this.game, grid = g.grid;
-    const rngSpots = [];
-    for (let iz = 4; iz < grid.h - 4; iz += 3) {
-      for (let ix = 4; ix < grid.w - 4; ix += 3) {
-        const i = iz * grid.w + ix;
-        if (grid.cells[i] !== T.ROAD) continue;
-        const de = grid.distEdge[i];
-        if (de < 1.2 || de > 1.8) continue;
-        const x = grid.cx(ix), z = grid.cz(iz);
-        // (Not along the lanes round Bellecour: no parking there.)
-        if ((g.world.lanes || []).some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1)) continue;
-        rngSpots.push({ x, z });
-      }
-    }
     // The real motorbike bays (round place Bellecour): a row of scooters
     // backed up to the kerb in the parking lane, a gap or two.
     for (const b of g.world.motoBays || []) {
@@ -743,31 +736,15 @@ export class TrafficSystem {
       const o = rand.range(-(b.l / 2 - 3), b.l / 2 - 3);
       const kind = open ? 'utilitaire' : 'citadine';
       if (!fitsAt(kind, b.x + tx * o, b.z + tz * o, Math.atan2(tx, tz), grid)) continue;
+      // (a car the photographs show parked there already)
+      if (g.parkedCars && g.parkedCars.occupied(b.x + tx * o, b.z + tz * o, 1.5)) continue;
       const v = new Vehicle(kind, b.x + tx * o, b.z + tz * o, Math.atan2(tx, tz));
       v.parked = true;
       g.addVehicle(v);
       yield;
     }
-    let placed = 0;
-    for (let k = 0; k < 400 && placed < 34; k++) {
-      const s = rand.pick(rngSpots);
-      // Road must be wide here (centre at least 5 m from the edge nearby).
-      let wide = false;
-      for (let r = 2; r < 9; r++) if (grid.distE(s.x + r, s.z) > 5 || grid.distE(s.x - r, s.z) > 5 || grid.distE(s.x, s.z + r) > 5 || grid.distE(s.x, s.z - r) > 5) wide = true;
-      if (!wide) continue;
-      if (g.vehicles.some((o) => dist(o.x, o.z, s.x, s.z) < 9)) continue;
-      // Along the curb: perpendicular to the edge-distance gradient.
-      const gx = grid.distE(s.x + 1, s.z) - grid.distE(s.x - 1, s.z);
-      const gz = grid.distE(s.x, s.z + 1) - grid.distE(s.x, s.z - 1);
-      const h = Math.atan2(gz, -gx) + (rand() < 0.5 ? 0 : Math.PI);
-      const kind = rand.pick(['citadine', 'citadine', 'berline', 'utilitaire', 'sportive', 'scooter']);
-      if (!fitsAt(kind, s.x, s.z, h, grid)) continue;
-      const v = new Vehicle(kind, s.x, s.z, h);
-      v.parked = true;
-      g.addVehicle(v);
-      placed++;
-      yield;
-    }
+    // (the cars parked along the kerbs: systems/parkedCars.js, where the
+    // aerial photographs show them)
   }
 
   update(dt) {
