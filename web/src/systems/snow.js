@@ -49,6 +49,7 @@ import { WEATHER } from './weather.js';
 import { GROUND_FX } from '../world/groundDetail.js';
 import { SNOW_FX } from '../world/snowFx.js';
 import { reliefUniforms, RELIEF_GLSL } from '../world/relief.js';
+import { SHELTER, SHELTER_GLSL } from '../world/shelterFx.js';
 
 const rnd = makeRng(0x5a0f1e);
 const RATE = 3.0; // cm of fresh snow a game hour at full fall
@@ -106,8 +107,14 @@ function flakeMesh() {
       uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uAmount: { value: 0 }, uDrift: { value: new THREE.Vector2() },
       uColor: { value: new THREE.Color() }, uScale: { value: 500 }, uSize: { value: 1 },
       uLive: GROUND_FX.uLive, uLampK: { value: 0 },
+      // What covers the ground (systems/shelter.js): no flake under it.
+      // uWindF: the wind carrying them (m/s).
+      uWindF: { value: new THREE.Vector2() }, ...SHELTER, ...reliefUniforms,
     },
     vertexShader: /* glsl */ `attribute vec4 aSeed; attribute vec2 aCorner;
+      ${RELIEF_GLSL}
+      ${SHELTER_GLSL}
+      uniform vec2 uWindF;
       uniform vec3 uCam; uniform float uTime; uniform float uAmount; uniform vec2 uDrift; uniform float uScale; uniform float uSize;
       uniform vec3 uLive[4]; uniform float uLampK;
       varying float vA; varying vec2 vC; varying float vLamp;
@@ -121,6 +128,8 @@ function flakeMesh() {
         float sw = 0.12 + 0.25 * fract(aSeed.z * 3.3);
         vec2 p = aSeed.xy * ${FBOX.toFixed(1)} + uDrift + vec2(cos(ph), sin(ph)) * sw;
         p += ${FBOX.toFixed(1)} * floor((uCam.xz - p) / ${FBOX.toFixed(1)} + 0.5);
+        // (stopped by what stands over its way down, up the wind)
+        if (on > 0.5 && uShBox.w > 0.5 && fract(aSeed.w * 91.7 + aSeed.x * 13.3) < shOver(p, y - reliefY(p), uWindF / sp)) on = 0.0;
         vec4 mv = viewMatrix * vec4(p.x, y, p.y, 1.0);
         // About a centimetre across (wet snow near 0 °C in bigger flakes),
         // never under a pixel and a half (fainter instead).
@@ -433,6 +442,9 @@ export class Snow {
         // (trampled along the middle of the pavement)
         pack = S.trod * 0.7;
       }
+      // (under an awning, a parked car, a crown: what reached the ground there)
+      const sh = this.game.shelter;
+      if (sh && sh.on) { const k = sh.snowAt(x, z); d *= k; pack *= k; slush *= k; }
       if (d <= 0.02) return o;
     }
     const f = foot ? 1 : 0;
@@ -666,8 +678,8 @@ export class Snow {
     const W = g.wind;
     if (W && W.on && W.at) {
       const w = W.at(cam.x, Math.max(2, cam.y), cam.z);
-      if (w) { this.drift.x += (w.x || 0) * 0.8 * dt; this.drift.y += (w.z || 0) * 0.8 * dt; }
-    } else { this.drift.x += 0.4 * dt; this.drift.y += 0.25 * dt; }
+      if (w) { this.drift.x += (w.x || 0) * 0.8 * dt; this.drift.y += (w.z || 0) * 0.8 * dt; u.uWindF.value.set((w.x || 0) * 0.8, (w.z || 0) * 0.8); }
+    } else { this.drift.x += 0.4 * dt; this.drift.y += 0.25 * dt; u.uWindF.value.set(0.4, 0.25); }
     this.drift.x %= FBOX * 1000; this.drift.y %= FBOX * 1000;
     u.uDrift.value.copy(this.drift);
     u.uCam.value.copy(cam);

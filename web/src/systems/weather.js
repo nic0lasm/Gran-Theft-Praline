@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { clamp, dist, lerp, rand } from '../util.js';
 import { GROUND_FX } from '../world/groundDetail.js';
+import { SHELTER, SHELTER_GLSL } from '../world/shelterFx.js';
+import { reliefUniforms, RELIEF_GLSL } from '../world/relief.js';
 
 // Shared, read by the vehicles and the pedestrians.
 export const WEATHER = { rain: 0, wet: 0, overcast: 0, fog: 0 };
@@ -66,8 +68,12 @@ function rainMesh() {
       // The street lamps lit for real at night (render/nightLights.js):
       // drops falling through their light shine.
       uLive: GROUND_FX.uLive, uLampK: { value: 0 }, uScale: { value: 500 },
+      // What covers the ground (systems/shelter.js): no drop under it.
+      ...SHELTER, ...reliefUniforms,
     },
     vertexShader: `attribute vec4 aSeed; attribute vec2 aCorner;
+      ${RELIEF_GLSL}
+      ${SHELTER_GLSL}
       uniform vec3 uCam; uniform float uTime; uniform float uAmount; uniform vec2 uWind;
       uniform vec3 uLive[4]; uniform float uLampK; uniform float uScale;
       varying float vA; varying float vSide; varying float vLamp;
@@ -80,6 +86,8 @@ function rainMesh() {
         vec2 p = aSeed.xy * ${RAIN_BOX.toFixed(1)} - slant * y;
         p += ${RAIN_BOX.toFixed(1)} * floor((uCam.xz - p) / ${RAIN_BOX.toFixed(1)} + 0.5);
         float len = 0.3 + fract(aSeed.z * 5.7) * 0.3;
+        // (stopped by what stands over its way down: an awning, a roof, a car)
+        if (on > 0.5 && uShBox.w > 0.5 && fract(aSeed.w * 91.7 + aSeed.x * 13.3) < shOver(p, y - reliefY(p), slant)) on = 0.0;
         vec3 top = vec3(p.x, y, p.y);
         vec3 bot = top + vec3(slant.x * len, -len, slant.y * len);
         vec4 vt = viewMatrix * vec4(top, 1.0), vb = viewMatrix * vec4(bot, 1.0);
@@ -170,8 +178,11 @@ function splashPoints() {
     uniforms: {
       uCam: { value: new THREE.Vector3() }, uTime: { value: 0 }, uAmount: { value: 0 },
       uScale: { value: 500 }, uColor: { value: new THREE.Color() },
+      // (none where the rain does not reach the ground: uSlant, its mean slant)
+      uSlant: { value: new THREE.Vector2() }, ...SHELTER,
     },
-    vertexShader: `attribute vec3 aSeed; uniform vec3 uCam; uniform float uTime; uniform float uAmount; uniform float uScale;
+    vertexShader: `attribute vec3 aSeed; uniform vec3 uCam; uniform float uTime; uniform float uAmount; uniform float uScale; uniform vec2 uSlant;
+      ${SHELTER_GLSL}
       varying float vT; varying float vA;
       void main() {
         float cyc = uTime * (1.3 + aSeed.z * 0.8) + aSeed.z * 10.0;
@@ -184,6 +195,7 @@ function splashPoints() {
         gl_PointSize = min(72.0, 0.36 * uScale / max(-mv.z, 0.5));
         vT = t;
         vA = step(fract(aSeed.z * 13.1), uAmount) * (1.0 - smoothstep(${(SPLASH_BOX * 0.3).toFixed(1)}, ${(SPLASH_BOX * 0.5).toFixed(1)}, length(p - uCam.xz)));
+        if (vA > 0.0 && uShBox.w > 0.5 && fract(aSeed.x * 57.3 + aSeed.y * 7.1) < shOver(p, 0.05, uSlant)) vA = 0.0;
       }`,
     fragmentShader: `uniform vec3 uColor; varying float vT; varying float vA;
       void main() {
@@ -408,6 +420,7 @@ export class WeatherSystem {
       s.uAmount.value = clamp(this.rain * this.wet * 1.2, 0, 1);
       s.uScale.value = scale;
       s.uColor.value.setRGB(lit * 1.1, lit * 1.15, lit * 1.2);
+      s.uSlant.value.copy(u.uWind.value).multiplyScalar(1 / 10.25);
     }
     this.updateSpray(dt, scale, lit);
     g.audio.rain(this.rain, !!g.interior);

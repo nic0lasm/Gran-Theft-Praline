@@ -131,7 +131,10 @@ export class Puddles {
     if (!this.tex && !this.bind()) return 0;
     if (this.tex.ref !== this.game.world.groundMaterial.userData.detail.tDist.value && !this.bind()) return 0;
     const k = this.kind(x, z);
-    const wet = WEATHER.wet;
+    // (under a cover the ground is only as wet as the rain made it there:
+    // systems/shelter.js)
+    const sh = this.game.shelter;
+    const wet = WEATHER.wet * (sh && sh.on ? sh.wetAt(x, z) : 1);
     if (k < 0 || k > 2.5 || wet <= 0.3) return 0;
     // (gdPud in groundDetail.js; the scans' grain at the edges left out)
     const dy = this.kerb(x, z);
@@ -150,7 +153,8 @@ export class Puddles {
     if (this.test) for (const r of this.test) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return r.h;
     const k = this.kind(x, z);
     if (k < 0 || k > 2.5) return 0;
-    const wet = WEATHER.wet, fr = this.game.frost, ice = fr && fr.on ? fr.siteAt(x, z) : null;
+    const sh = this.game.shelter;
+    const wet = WEATHER.wet * (sh && sh.on ? sh.wetAt(x, z) : 1), fr = this.game.frost, ice = fr && fr.on ? fr.siteAt(x, z) : null;
     let d = this.pudDepth(x, z) * (ice ? 1 - ice.pud : 1);
     // A film over all the wet street, thicker while it pours.
     d = Math.max(d, wet * (0.0003 + 0.0016 * WEATHER.rain) * (ice ? 1 - ice.film : 1));
