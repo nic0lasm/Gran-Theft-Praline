@@ -73,7 +73,9 @@ function bakeKind(kind) {
     if (!o.isMesh || o.isInstancedMesh || !o.visible || !o.geometry.attributes.position) return;
     for (let p = o.parent; p; p = p.parent) if (!p.visible) return;
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (!m || (m.transparent && m.opacity < 0.2)) return;
+    // (and not the soft contact shadow under it: baked opaque it was a grey
+    // plate wider than the car, which looked lifted off the street)
+    if (!m || (m.transparent && (m.opacity < 0.2 || m.depthWrite === false))) return;
     let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
@@ -147,6 +149,7 @@ export class ParkedCars {
       }
     }
     this.state = new Uint8Array(D.n); // 0 a copy, 1 real, 2 gone
+    this.kinds = KIND_NAMES; // (the kind of each place, D.K: shelter.js)
     this.real = new Map(); // place -> { v, key }
     this.left = new Set(); // real ones left damaged or moved
     // (the places by CELL m cells)

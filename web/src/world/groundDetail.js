@@ -20,6 +20,7 @@
 // run along the lane), a band of slabs along the walls.
 
 import * as THREE from 'three';
+import { SHELTER, SHELTER_N } from './shelterFx.js';
 import { pcrs } from './pcrsStreet.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { groundCells } from './textures.js';
@@ -305,6 +306,11 @@ export const GROUND_FX = {
   uSnowS: { value: new THREE.Vector4() },
   uSnowB: { value: new THREE.Vector4() },
   uSnowX: { value: new THREE.Vector4() },
+  // What the sky reaches (systems/shelter.js, world/shelterFx.js): the
+  // ground under an awning, a car, a crown is only as wet, as white, as
+  // frosted as the rain, the snow and the night sky made it there.
+  tShelter: SHELTER.tShelter,
+  uShBox: SHELTER.uShBox,
 };
 {
   const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
@@ -386,6 +392,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
       uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uLitter;
       uniform vec4 uFrost; uniform vec4 uFrostS; uniform vec4 uFrostB;
       uniform vec4 uSnow; uniform vec4 uSnowS; uniform vec4 uSnowB; uniform vec4 uSnowX;
+      uniform sampler2D tShelter; uniform vec4 uShBox;
       // x: metres to the nearest wall, y: metres to the curb line (< 0 on the road).
       vec2 gdDistAt(vec2 w) { vec2 d = texture2D(tDist, (w - uGridMin) / uGridSize).rg; return vec2(d.x * 9.0 - 1.0, (d.y - 0.5) * 16.0); }
       float gdPeAt(vec2 w) { return (texture2D(tDist, (w - uGridMin) / uGridSize).b - 0.5) * 16.0; }
@@ -897,14 +904,28 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             }
           }
         }
-        float gdW = uWet * (gdK > 2.5 ? 0.35 : 1.0);
+        // Under a cover: as wet, as snowy as the sky made it there, and the
+        // hoarfrost thin where the night sky is hidden (systems/shelter.js).
+        float gdShW = 1.0, gdShS = 1.0, gdShSky = 1.0;
+        if (uShBox.w > 0.5) {
+          vec2 sg = (vGWorld.xz - uShBox.xy) * (uShBox.z / ${SHELTER_N.toFixed(1)});
+          float se = max(abs(sg.x - 0.5), abs(sg.y - 0.5));
+          if (se < 0.5) {
+            vec4 st = texture2D(tShelter, sg);
+            // (its border fades out: beyond it, the open street)
+            float edge = smoothstep(0.5, 0.42, se);
+            gdShW = mix(1.0, st.b, edge); gdShS = mix(1.0, st.a, edge); gdShSky = mix(1.0, 1.0 - st.g, edge);
+          }
+        }
+        float gdWet = uWet * gdShW;
+        float gdW = gdWet * (gdK > 2.5 ? 0.35 : 1.0);
         float gdPud = 0.0, gdPn = -1.0;
         vec2 gdRipV = vec2(0.0);
-        if (gdK < 2.5 && uWet > 0.3) {
+        if (gdK < 2.5 && gdWet > 0.3) {
           float n = gdPNoise(vGWorld.xz * 0.13) * 0.6 + gdPNoise(vGWorld.xz * 0.41 + 11.0) * 0.3 + (gdC.r - 0.5) * 0.35;
           n += 0.22 * smoothstep(0.9, 0.1, abs(gdD.y + 0.3)) * step(gdD.y, 0.0);
-          float th = 0.74 - 0.12 * uWet;
-          gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, uWet);
+          float th = 0.74 - 0.12 * gdWet;
+          gdPud = smoothstep(th, th + 0.025, n) * smoothstep(0.3, 0.75, gdWet);
           gdPn = n - th;
         }
         #ifdef GD_DECK
@@ -973,7 +994,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
               float car = gdK < 0.5 ? 0.3 + 0.7 * smoothstep(-1.2, 0.0, gdD.y) : 1.0;
               gdRime = gdFr.z * smoothstep(0.25, 0.7, rn + 0.3 * gdFr.z - 0.15) * car;
             }
-            gdRime *= 1.0 - 0.6 * gdIceP;
+            gdRime *= (1.0 - 0.6 * gdIceP) * mix(0.15, 1.0, gdShSky);
             // (a silvery coat: the blades' green and the paving's grain show
             // through it, the needles catch the light in specks up close)
             float spk = smoothstep(0.55, 0.95, gdNoise(w * 37.0) * 0.6 + gdNoise(w * 83.0) * 0.4);
@@ -1012,7 +1033,8 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
             } else if (gdK < 2.5) {
               pack = gdTrod * 0.7 * smoothstep(0.5, 1.3, gdD.x) * smoothstep(0.4, 1.0, gdD.y);
             }
-            d *= mix(0.3, 1.0, smoothstep(0.15, 1.1, gdD.x));
+            d *= mix(0.3, 1.0, smoothstep(0.15, 1.1, gdD.x)) * gdShS;
+            pack *= gdShS; sl *= gdShS;
             gdSnow = smoothstep(0.08, 0.9, d * (0.55 + 0.9 * sn) + 0.6 * (pack + sl));
             gdSlush = sl * gdSnow;
             vec3 sc = vec3(0.8, 0.82, 0.86) * (0.93 + 0.1 * sn);
@@ -1039,7 +1061,7 @@ export function applyGroundDetail(material, grid, T, trees = [], zones = [], hol
           if (gdFaceK > 0.0) nW = normalize(mix(nW, vec3(gdFaceN.x + gdN.x * 0.3, 0.06, gdFaceN.y + gdN.y * 0.3), gdFaceK));
           if (uRain > 0.01 && gdW > 0.05) {
             // (no rings on ice: the rain freezes where it lands)
-            vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdFade * (1.0 - max(gdIceP, gdIceF));
+            vec2 rip = gdRipples(vGWorld.xz, uFxTime) * uRain * gdShW * gdFade * (1.0 - max(gdIceP, gdIceF));
             gdRipV = rip * (0.2 + 0.8 * gdPud);
             nW = normalize(nW + vec3(rip.x, 0.0, rip.y) * (0.12 + 0.5 * gdPud) * gdW);
           }
