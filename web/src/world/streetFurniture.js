@@ -21,6 +21,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { T } from './grid.js';
 import { stopSpan } from './bellecourLanes.js';
+import { noEntrySigns } from './oneWay.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
 import { makeRng } from '../util.js';
 
@@ -89,14 +90,34 @@ function posterTex(p) {
 }
 
 function signTex() {
-  // Two road signs side by side: no parking, no entry.
+  // Two road signs side by side: no parking (B6a1), no entry (B1), each
+  // with its thin white rim.
   return canvasTex(256, 128, (g) => {
     g.clearRect(0, 0, 256, 128);
-    g.fillStyle = '#c62828'; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f2f2ee'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c62828'; g.beginPath(); g.arc(64, 64, 59, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#1e4fa0'; g.beginPath(); g.arc(64, 64, 46, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#c62828'; g.lineWidth = 12; g.beginPath(); g.moveTo(32, 32); g.lineTo(96, 96); g.stroke();
-    g.fillStyle = '#c62828'; g.beginPath(); g.arc(192, 64, 60, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff'; g.fillRect(152, 54, 80, 20);
+    g.fillStyle = '#f2f2ee'; g.beginPath(); g.arc(192, 64, 64, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c62828'; g.beginPath(); g.arc(192, 64, 59, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f2f2ee'; g.fillRect(150, 53, 84, 22);
+  });
+}
+
+// The « sauf vélos » plate (M9v2) under a no-entry sign of a street the
+// bicycles may take the other way: SAUF and a bicycle, black on white.
+function bikePlateTex() {
+  return canvasTex(256, 96, (g, w, h) => {
+    g.fillStyle = '#f2f2ee'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#141414'; g.lineWidth = 6; g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = '#141414'; g.font = "bold 44px 'Helvetica Neue', Arial, sans-serif"; g.textBaseline = 'middle';
+    g.fillText('SAUF', 22, h / 2 + 2);
+    // (the bicycle: two wheels, the frame, the bars, the saddle)
+    g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
+    const y = 62, a = 168, b = 222;
+    for (const x of [a, b]) { g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke(); }
+    g.beginPath(); g.moveTo(a, y); g.lineTo(186, 36); g.lineTo(212, 36); g.lineTo(b, y); g.moveTo(186, 36); g.lineTo(197, y); g.lineTo(212, 36);
+    g.moveTo(197, y); g.lineTo(a, y); g.moveTo(181, 28); g.lineTo(193, 28); g.moveTo(212, 36); g.lineTo(208, 24); g.lineTo(217, 22); g.stroke();
   });
 }
 
@@ -176,7 +197,10 @@ export function buildStreetFurniture(world) {
     mupi: (x, z, ry) => { add(L.mupi, x, z, ry + Math.PI / 2, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
     column: (x, z) => { add(L.column, x, z, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
     silo: (x, z) => { add(L.silo, x, z, rng() * 6.28); take(x, z, 0, true); },
-    sign: (x, z, ry, kind = rng() < 0.7 ? 0 : 1) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
+    // (kind 0 no parking, 1 no entry, 2 no entry but for bicycles; the
+    // no-entry signs only where a one-way street's end has them, see below:
+    // the draw kept, the town's other things stay where they were)
+    sign: (x, z, ry, kind = (rng(), 0)) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
     bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); low(x, z); },
     signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
@@ -278,6 +302,31 @@ export function buildStreetFurniture(world) {
     }
   }
   const scan = (kind) => !fromReal.has(kind);
+  // The « sens interdit » signs at the ends of the real one-way streets
+  // (world/oneWay.js), on the pavement by the kerb.
+  // (the game's cells come from another survey: where the kerb's line
+  // falls a little off their pavement, the nearest pavement cell by the
+  // carriageway within 2.5 m)
+  const onWalk = (x, z) => {
+    if (g.type(x, z) !== T.OPEN) return false;
+    const d = dr[g.iz(z) * g.w + g.ix(x)];
+    return d >= 0.3 && d <= 2;
+  };
+  for (const s of noEntrySigns()) {
+    let x = s.x, z = s.z;
+    if (!onWalk(x, z)) {
+      let best = null;
+      for (let r = 0.5; r <= 2.5 && !best; r += 0.5) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2, px = s.x + Math.sin(a) * r, pz = s.z + Math.cos(a) * r;
+          if (onWalk(px, pz)) { best = [px, pz]; break; }
+        }
+      }
+      if (!best) continue;
+      [x, z] = best;
+    }
+    put.sign(x, z, s.ry, s.bikes ? 2 : 1);
+  }
   // Real items of a place that are not for a whole category (place
   // Bellecour, bellecour.js): [{ kind, x, z, ry? }].
   for (const it of world.extraFurniture || []) {
@@ -617,7 +666,10 @@ export function buildStreetFurniture(world) {
   // Glass recycling silos.
   inst(merge([cyl(0.62, 0.62, 1.4, 0, 0.7, 0, 16), P(new THREE.SphereGeometry(0.62, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 0.6 }), L.silo);
   // Road signs: pole and the disc (two faces of one texture).
-  inst(merge([cyl(0.03, 0.03, 2.4, 0, 1.2, 0, 6)]), steel, L.sign);
+  // (a thousand of them with the no-entry signs: seen to 160 m, in cells
+  // of 384 m at least, as the bollards)
+  const signCull = (im, d = 160) => { if (im) { im.userData.cullAt = d; im.userData.cellMin = 384; } };
+  signCull(inst(merge([cyl(0.03, 0.03, 2.4, 0, 1.2, 0, 6)]), steel, L.sign), 120);
   const st = signTex();
   for (const kind of [0, 1]) {
     const geo = new THREE.CircleGeometry(0.33, 20);
@@ -625,8 +677,17 @@ export function buildStreetFurniture(world) {
     for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + kind * 0.5);
     geo.translate(0, 2.15, 0.035);
     const back = geo.clone().rotateY(Math.PI);
-    inst(geo, new THREE.MeshStandardMaterial({ map: st, roughness: 0.4, transparent: false }), L.sign.filter((s) => s.kind === kind));
-    inst(back, new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), L.sign.filter((s) => s.kind === kind));
+    const of = L.sign.filter((s) => s.kind === kind || (kind === 1 && s.kind === 2));
+    signCull(inst(geo, new THREE.MeshStandardMaterial({ map: st, roughness: 0.4, transparent: false }), of));
+    signCull(inst(back, new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), of), 120);
+  }
+  // (the plate under it, 50 x 19 cm, and its grey back)
+  const bikeSigns = L.sign.filter((s) => s.kind === 2);
+  if (bikeSigns.length) {
+    const plate = new THREE.PlaneGeometry(0.5, 0.1875);
+    plate.translate(0, 1.7, 0.035);
+    signCull(inst(plate, new THREE.MeshStandardMaterial({ map: bikePlateTex(), roughness: 0.4 }), bikeSigns), 90);
+    signCull(inst(plate.clone().rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), bikeSigns), 90);
   }
   // Advertising panels (lit at night) and Morris columns.
   const mupiFrame = merge([box(1.32, 1.95, 0.22, 0, 1.25, 0), box(0.5, 0.25, 0.3, 0, 0.125, 0)]);

@@ -29,6 +29,7 @@ import { Vehicle } from '../entities/vehicle.js';
 import { snowOn } from '../world/snowFx.js';
 import { T } from '../world/grid.js';
 import { reliefAt } from '../world/relief.js';
+import { oneWayOf, oneWayAt } from '../world/oneWay.js';
 import data from '../world/parkedCars.json';
 
 const REAL = 30; // a real car within this of the player...
@@ -135,6 +136,16 @@ export class ParkedCars {
   constructor(game) {
     this.game = game;
     const D = this.d = decode();
+    // Along a one-way street both rows face its traffic (the data puts the
+    // kerb on a car's right, as on a street driven both ways).
+    const ow = oneWayOf(game.grid);
+    if (ow) {
+      for (let i = 0; i < D.n; i++) {
+        if (D.F[i] & 4) continue;
+        const w = oneWayAt(ow, D.X[i], D.Z[i]);
+        if (w !== null && Math.cos(D.H[i] - w) < -0.5) D.H[i] = (D.H[i] + Math.PI) % (Math.PI * 2);
+      }
+    }
     this.state = new Uint8Array(D.n); // 0 a copy, 1 real, 2 gone
     this.real = new Map(); // place -> { v, key }
     this.left = new Set(); // real ones left damaged or moved

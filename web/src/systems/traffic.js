@@ -11,6 +11,7 @@ import { laneFor, wayAllowed } from '../world/bellecourLanes.js';
 import { WEATHER } from './weather.js';
 import { leaveCar, ownerBrain, argueBrain, courierBrain } from './roadRage.js';
 import { laneEdge } from './parkedCars.js';
+import { oneWayOf, wayOk } from '../world/oneWay.js';
 
 const TRAFFIC_TYPES = ['citadine', 'citadine', 'berline', 'berline', 'berline', 'utilitaire', 'taxi', 'sportive', 'scooter', 'moto', 'velo', 'velov', 'trottinette'];
 
@@ -148,7 +149,9 @@ export class Driver {
     const right = this.mode === 'cruise' || this.mode === 'follow';
     const lanes = world && world.lanes && this.mode === 'cruise' && !this.rush ? world : null;
     const tw = this.toward;
-    const bus = !!v.def.bus;
+    const bus = !!v.def.bus, cyc = !!v.def.cycle;
+    // (the real one-way streets, everywhere: world/oneWay.js)
+    const ow = this.mode === 'cruise' && !this.rush ? oneWayOf(grid) : null;
     for (let k = -6; k <= 6; k++) {
       const off = k * 0.2;
       const a = v.heading + off;
@@ -158,9 +161,9 @@ export class Driver {
       // (a destination: the ray nearest its way wins, see systems/partner.js)
       if (tw != null) score -= Math.abs(wrapAngle(a - tw)) * 9;
       if (d >= 27 && Math.abs(off) > 0.9) score += this.turnBias !== 0 && Math.sign(off) === Math.sign(this.turnBias) ? 12 : 0;
-      if (lanes) {
+      if (lanes || ow) {
         const L = clamp(d, 4, 12);
-        if (!wayAllowed(lanes, v.x + dx * L, v.z + dz * L, dx, dz, bus)) score -= 80;
+        if ((lanes && !wayAllowed(lanes, v.x + dx * L, v.z + dz * L, dx, dz, bus)) || !wayOk(ow, v.x + dx * L, v.z + dz * L, dx, dz, bus, cyc)) score -= 80;
       }
       if (score > bestScore) { bestScore = score; best = a; }
     }
@@ -647,9 +650,12 @@ export class TrafficSystem {
     const kind = type || rand.pick(TRAFFIC_TYPES);
     // Round Bellecour: the way the street is driven, in a lane.
     const bus = kind === 'bus', pick = rand();
-    if (!wayAllowed(g.world, x, z, Math.sin(h), Math.cos(h), bus)) {
+    // (and the way of a one-way street)
+    const ow = oneWayOf(g.grid), cyc = !!VEHICLE_TYPES[kind].cycle;
+    const ok = (a) => wayAllowed(g.world, x, z, Math.sin(a), Math.cos(a), bus) && wayOk(ow, x, z, Math.sin(a), Math.cos(a), bus, cyc);
+    if (!ok(h)) {
       h += Math.PI;
-      if (!wayAllowed(g.world, x, z, Math.sin(h), Math.cos(h), bus)) return null;
+      if (!ok(h)) return null;
     }
     const lane = laneFor(g.world, x, z, Math.sin(h), Math.cos(h), bus, pick);
     if (lane) {
