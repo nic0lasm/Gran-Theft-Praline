@@ -158,6 +158,24 @@ export class ParkedCars {
       const k = Math.floor(D.X[i] / CELL) * 65536 + Math.floor(D.Z[i] / CELL);
       const l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]);
     }
+    // (no car where a street bin of the waste collection stands, in the
+    // parking lane or by the kerb: the photographs saw a car there before
+    // it came, or the bin stands a little off its place on the game's
+    // ground; a real car put over it would be thrown off)
+    const bins = (game.world.furniture && game.world.furniture.bins) || [];
+    if (bins.length) {
+      for (const [k, l] of cells) {
+        const kept = l.filter((i) => {
+          const fx = Math.sin(D.H[i]), fz = Math.cos(D.H[i]), hl = KIND_NAMES[D.K[i]] === 'utilitaire' ? 2.55 : 2.2;
+          for (const b of bins) {
+            const dx = b.x - D.X[i], dz = b.z - D.Z[i];
+            if (Math.abs(dx * fx + dz * fz) < hl + b.r + 0.1 && Math.abs(dx * fz - dz * fx) < 0.95 + b.r) { this.state[i] = 2; return false; }
+          }
+          return true;
+        });
+        cells.set(k, kept);
+      }
+    }
     this.cells = new Map([...cells].map(([k, l]) => [k, Int32Array.from(l)]));
     this.markLanes(game.grid);
     this.copies = null; // built once the simplifier is ready

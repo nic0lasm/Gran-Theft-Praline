@@ -151,6 +151,8 @@ export class Burglary {
       if (!d.num) continue;
       const x = d.x + d.nx * 1.0, z = d.z + d.nz * 1.0;
       const ex = x + d.nx * 1.4, ez = z + d.nz * 1.4; // (where interiors.leave sets him down)
+      // (a street bin by the door gives way to it)
+      if (g.world.furniture && g.world.furniture.clearBinsAt) g.world.furniture.clearBinsAt(ex, ez);
       if (!grid.reachable(ex, ez) || !grid.standI(grid.ix(ex), grid.iz(ez), 1, true)) continue;
       if (shops.some((q) => Math.abs(q.x - x) < 4 && Math.abs(q.z - z) < 4)) continue;
       const door = { x, z, nx: d.nx, nz: d.nz, label: `Immeuble, n° ${d.num}`, generic: true };

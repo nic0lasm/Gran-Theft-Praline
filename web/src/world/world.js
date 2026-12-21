@@ -52,6 +52,7 @@ import sliceStreet from './sliceStreet.json';
 import streetPlates from './streetPlates.json';
 import osmSliceStreet from './osmSliceStreet.json';
 import { pcrs } from './pcrsStreet.js';
+import { wasteBins, WASTE_OFF } from './wasteBins.js';
 import { planVelov } from './bellecourStreet.js';
 import { ZONE, inSquare } from './zone.js';
 import { buildFarCity } from './farCity.js';
@@ -797,7 +798,10 @@ export class World {
       }
       const p = this.footing(it.x, it.z);
       if (!p || clear(p.x, p.z)) continue;
-      const f = { kind: it.k, x: p.x, z: p.z };
+      // (the glass silos: the collection's own list, below; each former one
+      // keeps its place in the list, empty, for the town's random draws and
+      // the Vélo'v stations' room to stay as they were)
+      const f = { kind: it.k === 'silo' && !WASTE_OFF ? 'skip' : it.k, x: p.x, z: p.z };
       if (it.k === 'rack') f.n = Math.max(2, Math.min(6, Math.round((it.c || 6) / 2)));
       if (it.name) f.name = it.name;
       out.push(f);
@@ -814,6 +818,19 @@ export class World {
     };
     const velov = planVelov(this, (s) => s, sliceStreet.velov.filter((s) => this.inSlice(s.x, s.z)), (x, z, r) => clear(x, z, r) || taken(x, z, r));
     this.extraFurniture = (this.extraFurniture || []).concat(out, velov);
+    // The street bins of the waste collection (wasteBins.js): the compost
+    // modules and the glass silos, where the Métropole lists them, clear of
+    // the story doors; one on the pavement on the game's pavement within
+    // 1.5 m, one in the parking lane on the carriageway (streetFurniture.js
+    // stands them last, the town's own things where they were).
+    this.wasteBinsPlan = [];
+    for (const b of wasteBins()) {
+      if (!this.inSlice(b.x, b.z) || clear(b.x, b.z, -0.5)) continue;
+      const t = this.grid.type(b.x, b.z);
+      if (b.road && t === T.ROAD) { this.wasteBinsPlan.push({ kind: b.kind, x: b.x, z: b.z, ry: b.ry, road: true }); continue; }
+      const p = this.footing(b.x, b.z);
+      if (p) this.wasteBinsPlan.push({ kind: b.kind, x: p.x, z: p.z, ry: b.ry, road: false });
+    }
     this.extraSignals = (this.extraSignals || []).concat(this.planSliceSignals());
   }
 
