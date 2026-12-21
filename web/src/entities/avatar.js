@@ -30,6 +30,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { stainMaterial } from './stains.js';
 import { clothMask } from './clothes.js';
+import { rigHair, HairSim, HAIR } from './hair.js';
 
 const FILES = import.meta.glob('../../../assets/avatars/*.glb', { query: '?url', import: 'default', eager: true });
 const URLS = {};
@@ -254,8 +255,10 @@ function buildTemplate(name, gltf) {
     for (const f of [1, 2, 3, 4]) for (const j of ['', '1', '2']) { const b = byName[`Bip01_${side}_Finger${f}${j}`]; if (b) fingers.push(index.get(b)); }
     if (ua && fa && ha) armIK.push({ side, path: pathTo(ha), thigh: index.get(ua), calf: index.get(fa), foot: index.get(ha), fingers });
   }
+  // Long hair: one more joint that swings it (hair.js).
+  const hair = rigHair(scene, bones, byName, inv, cp, info, index);
   const tpl = {
-    name, scene, flip, mirror, info, masks, legIK, armIK, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
+    name, scene, flip, mirror, info, masks, legIK, armIK, hair, rootIndex: index.get(root), rootParentQ, rootParentM: rootParentM.clone(), rootParentInv: rootParentM.clone().invert(),
     rootRestW: cp(root), pelvisRestW: pelvis ? cp(pelvis) : cp(root),
     handIndex, handQ, handLIndex, handLQ, headIdx, headQ, headOff, backF, hipF, boneScale: rootParentM.getMaxScaleOnAxis(),
   };
@@ -426,6 +429,7 @@ export class AvatarRig {
     this.cur = null; this.curName = null; this.locoOn = false;
     this.legYaw = 0; this.dtLast = 0;
     this.feetS = [{ lock: null, w: 0, lift: 0 }, { lock: null, w: 0, lift: 0 }];
+    this.hair = tpl.hair ? new HairSim(this, tpl.hair) : null;
     loadMotions();
   }
 
@@ -533,6 +537,7 @@ export class AvatarRig {
     this.additive(h, key);
     this.feet(h, key, dt);
     if (h.grip) this.hands(h);
+    if (this.hair) this.hair.update(this, h);
   }
 
   // Hands to given world points (h.grip: the steering wheel rim), each arm
@@ -949,6 +954,7 @@ export function releaseAvatar(h) {
 // away, removed from the scene).
 export function avatarFrame(camera, quality) {
   CFG.frame++;
+  HAIR.n = 0;
   camera.getWorldPosition(CFG.cam);
   CFG.max = quality === 'ultra' ? 24 : quality === 'haute' ? 12 : 0;
   CFG.small = quality !== 'ultra';

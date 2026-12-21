@@ -739,6 +739,9 @@ export class Graphics {
     return true;
   }
 
+  // The avatars posed as for a frame, with nothing drawn (tests and probes of the poses).
+  poses() { avatarFrame(this.camera, this.quality); }
+
   render(dt, night = 0, interior = false) {
     this.renderer.info.reset();
     avatarFrame(this.camera, this.quality);
