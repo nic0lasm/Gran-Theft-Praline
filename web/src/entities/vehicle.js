@@ -538,12 +538,13 @@ export class Vehicle {
     const yawAsk = ai ? clamp(controls.steer, -1, 1) * 1.3 : yawK;
     const cap = ai ? Math.min(latCap, (controls.hurry ? 0.9 : 0.55) * g) : latCap;
     // A crosswind (windPush.js) wants a lean into it to hold the line: a
-    // rider of the traffic takes it as it comes, the hero's body by reflex
-    // about two thirds of it; both a beat late, so a gust still carries the
-    // bike off its line.
+    // rider of the traffic leans into it as it comes (the bike still rolls
+    // into the lean a beat late); the hero's body does about two thirds of
+    // it by reflex, and later still, so a gust carries his bike off its line
+    // until he steers against it.
     const aW = this.windAS || 0;
     this.windAWs = (this.windAWs || 0) + (aW - (this.windAWs || 0)) * Math.min(1, dt / 0.6);
-    const want = Math.atan(clamp(vF * yawAsk - (v > 2.5 ? this.windAWs * (ai ? 1 : 0.65) : 0), -cap, cap) / g);
+    const want = Math.atan(clamp(vF * yawAsk - (v > 2.5 ? (ai ? aW : this.windAWs * 0.65) : 0), -cap, cap) / g);
     const lean = this.bikeLean || 0;
     // (a rider throws a light bike over faster; at a crawl the lean is small)
     const rate = (d.moto ? 2.3 : d.cycle ? 3.4 : 2.9) * dt;
