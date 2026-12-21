@@ -40,6 +40,7 @@ import { furnish, FABRIC, PROP } from './shopFurniture.js';
 import { displayAtlas, displayGoods, TILE_W, TILE_H } from './shopDisplays.js';
 import { buildStreetBoards } from './streetBoards.js';
 import { buildIlluminations } from './illuminations.js';
+import { awningAttributes, awningMaterials, awningState } from './hangWind.js';
 import { buildWindowDecor } from './windowDecor.js';
 import { buildDoorStickers } from './doorStickers.js';
 import { addAlarms } from './alarms.js';
@@ -365,6 +366,19 @@ export async function buildRealShops(world, doors = [], own = [], step = () => P
   // open (shutters.js).
   const shutters = buildShutters(world, fronts, shut, awn, frameMat);
   group.add(shutters.mesh, shutters.awnings);
+  // The awnings in the wind (hangWind.js, systems/hanging.js): their own
+  // cloth material, their shadow moving with them.
+  {
+    const list = shutters.fronts.filter((s) => s.f.awn && s.f.awnGeo).map((s) => s.f);
+    const st = awningState(list.length), m = shutters.awnings;
+    awningAttributes(m.geometry, list);
+    const am = awningMaterials(grain, st.texU);
+    m.material = am.mat;
+    m.customDepthMaterial = am.depth;
+    m.userData.noBatch = true;
+    m.userData.shadowLive = true; // (drawn into the sun's map each frame, render/shadowCull.js)
+    world.awnings = { list, mesh: m, ...st, hours: shutters };
+  }
   // (what stands proud of the walls whose ground floor is photographed gives
   // way to the photograph, photoGround.js: not the terraces, boards, lights)
   for (const o of [...group.children]) photoGroundMeshes(o);
@@ -752,6 +766,8 @@ function buildFront(f, frames, rooms, glass, signs, A) {
     for (const a of [g0 - 0.1, g1 + 0.1]) box(aw, F, a - 0.015, a + 0.015, yLow - 0.02, yLow + 0.02, dFront, dFront + out, C('#2b2b2b'));
     if (!f.own) {
       f.awn = [start, aw.p.length / 3];
+      // (its frame, for the wind: systems/hanging.js)
+      f.awnGeo = { d0: dFront, out, yTop, yLow, val, u0: g0 - 0.1, u1: g1 + 0.1 };
       // (where people wait out a shower under it: peds.js)
       f.awnSpots = [];
       const ns = Math.max(1, Math.min(4, Math.floor((g1 - g0) / 1.1)));

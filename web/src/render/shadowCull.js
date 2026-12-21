@@ -179,7 +179,7 @@ function placed(o, r) {
 // not for the cache), true to go on with the usual tests.
 function cacheTest(object) {
   if (C.mode === 1) {
-    if (object.isBatchedMesh || object.isSkinnedMesh || hot.has(object)) return false;
+    if (object.isBatchedMesh || object.isSkinnedMesh || hot.has(object) || object.userData.shadowLive) return false;
     // (one that came into the map's square with the move: cached; one
     // seen since the last redraw: once it has stayed put a while)
     const w = still.get(object);
@@ -280,7 +280,7 @@ export function installShadowCull(renderer) {
     if (C.mode === 1) { snaps.set(object, snapOf(object, new Float64Array(13))); return true; }
     // (in the map's square and not cached: new since the last redraw?
     // counted once it has stayed put a while)
-    if (C.mode === 2 && !object.isBatchedMesh && !object.isSkinnedMesh && !hot.has(object)) {
+    if (C.mode === 2 && !object.isBatchedMesh && !object.isSkinnedMesh && !hot.has(object) && !object.userData.shadowLive) {
       let w = still.get(object);
       if (!w) still.set(object, w = { r: snapOf(object, new Float64Array(13)), n: 0 });
       else if (same(object, w.r)) w.n++; else { snapOf(object, w.r); w.n = 0; }
