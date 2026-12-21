@@ -8,9 +8,8 @@
 // that blink while it moves. It sinks into its well and rises again:
 //  - down through its delivery hours (most 6 h - 11 h 30, the ZTL's 6 h -
 //    13 h: Métropole de Lyon), by the game's clock;
-//  - for a vehicle that comes to it from inside the closed area, where it
-//    lets the vehicles out (a loop in the road sees it): the player is
-//    never shut in;
+//  - for a vehicle that comes to it from inside the closed area (a loop in
+//    the road sees it): the player is never shut in;
 //  - for a vehicle with its siren on (police, SAMU, fire brigade), from
 //    either side;
 //  - for a driver of the town who waits at it from outside, where it lets
@@ -18,13 +17,13 @@
 //  The player's own car from outside, out of the hours, stays out.
 // It rises again once nothing stands over it (never under a vehicle).
 //
-// Up, it is a wall for the cars the engine drives (a box in Jolt), the
-// traffic stops before it (stopLine, traffic.js) and steers clear of a
-// street it closes (gateOk).
+// Up, it is an obstacle cell of the grid (the cars, the walkers and the
+// engine's walls go by it), the traffic stops before it (stopLine,
+// traffic.js) and steers clear of a street it closes (gateOk).
 
 import * as THREE from 'three';
 import { zoneBollards } from '../world/zoneEntries.js';
-import { J } from './physics.js';
+import { T } from '../world/grid.js';
 
 const R = 0.135, H = 0.7; // the post: radius, height out of the ground (m)
 const TRAVEL = 3.2; // seconds from down to up (and back)
@@ -32,7 +31,6 @@ const SEE = 14; // vehicles within this of a bollard ask for it (m)
 const CLEAR = 3.2; // it rises once no vehicle is within this (m)
 const HOLD = 2.5; // seconds it waits down after the last vehicle went
 const BADGE = 3.5; // seconds a resident waits at the reader
-const BODY_NEAR = 45; // engine boxes for the bollards up within this of the player (m)
 const GATE_CELL = 16, GATE_R = 7; // the traffic's hash of the closed ways: cells, reach (m)
 
 export class Bollards {
@@ -41,7 +39,7 @@ export class Bollards {
     this.list = zoneBollards().map((b) => ({
       ...b, ox: Math.sin(b.out), oz: Math.cos(b.out),
       h: 1, // 1 up, 0 down
-      want: 1, hold: 0, wait: 0, body: null, blink: 0,
+      want: 1, hold: 0, wait: 0, blink: 0,
     }));
     this.meshes = [];
     this.gate = null; // (gateCells)
@@ -125,7 +123,9 @@ export class Bollards {
           if (!coming && d > CLEAR + (v.halfL || 2)) continue;
           const side = dx * b.ox + dz * b.oz; // > 0: outside
           if (v.siren) { asks = true; continue; }
-          if (side < 0 && b.kind !== 1) { asks = true; continue; }
+          // (from inside it always sinks: those that let the vehicles in
+          // only have a loop on that side too, and nobody is shut in)
+          if (side < 0) { asks = true; continue; }
           if (side > 0 && b.kind !== 0 && v !== pv && v.driver && v.driver !== 'player' && v.speed < 0.6 && d < 10) waiting = true;
         }
         b.wait = waiting ? b.wait + dt : 0;
@@ -150,23 +150,26 @@ export class Bollards {
     // while any near one moves, else a dim glow at night).
     const hr = g.sky ? g.sky.hours : 12, night = hr < 8 || hr > 17.5;
     this.led.emissiveIntensity = anyMoving ? (Math.floor(this.t * 3) % 2 ? 2.2 : 0.1) : night ? 0.8 : 0.15;
-    this.bodies();
+    this.cells();
   }
 
-  // Engine boxes for the bollards up near the player.
-  bodies() {
-    const B = this.game.bodies, P = this.game.player;
-    if (!B || !B.ready || !P) return;
+  // A bollard up is an obstacle cell of the town's grid (what the cars,
+  // the walkers and the engine's walls go by, physics.js ensureStatics),
+  // its own cell again once down.
+  cells() {
+    const g = this.game.world && this.game.world.grid;
+    if (!g) return;
     for (const b of this.list) {
-      const want = b.h > 0.35 && (b.x - P.x) ** 2 + (b.z - P.z) ** 2 < BODY_NEAR * BODY_NEAR;
-      if (want && !b.body) {
-        const hy = (H * b.h) / 2;
-        b.body = B.addStaticBox(b.x, hy, b.z, R, hy, R, 0.5);
-        b.bodyH = b.h;
-      } else if (b.body && (!want || Math.abs(b.bodyH - b.h) > 0.2)) {
-        B.bi.RemoveBody(b.body); B.bi.DestroyBody(b.body); J().destroy(b.body);
-        b.body = null;
+      if (b.cell === undefined) {
+        const t = g.type(b.x, b.z);
+        b.cell = t === T.BUILD || t === T.WATER || t === T.OBST ? null : t;
       }
+      if (b.cell === null) continue;
+      const up = b.h > 0.35;
+      if (up === !!b.solid) continue;
+      g.set(g.ix(b.x), g.iz(b.z), up ? T.OBST : b.cell);
+      b.solid = up;
+      if (this.game.bodies && this.game.bodies.dropStaticsAt && this.game.grid === g) this.game.bodies.dropStaticsAt(b.x, b.z);
     }
   }
 
@@ -184,7 +187,7 @@ export class Bollards {
       if (Math.abs(dx * fz - dz * fx) > 3) continue;
       // (from inside, where it lets them out, it sinks for them: no stop)
       const inside = -(dx * b.ox + dz * b.oz) < 0;
-      if (inside && b.kind !== 1) continue;
+      if (inside) continue;
       if (v.siren) continue;
       if (along + 3 < best) best = along + 3;
     }

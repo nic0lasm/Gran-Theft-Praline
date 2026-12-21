@@ -337,15 +337,29 @@ export function buildStreetFurniture(world) {
   // wall, a little off the wall on the right of the driver coming in.
   const walkable = (t) => t === T.OPEN || t === T.PLAZA;
   const byWall = (s) => {
+    // (the walkable cell nearest the wall on that line, the wall within 3
+    // cells of it: distBuild counts cells, the photographed blocks' foot a
+    // cell or two in from their faces)
     const rx = Math.cos(s.ry), rz = -Math.sin(s.ry);
-    for (let t = -1; t <= 9; t += 0.25) {
+    let best = null, bd = 3.01;
+    // (from a little left of the line, which may fall in a block where the
+    // survey's line and the game's walls disagree, to the first wall past
+    // the street)
+    let seen = false;
+    for (let t = -4; t <= 12; t += 0.25) {
       const px = s.x + rx * t, pz = s.z + rz * t;
-      if (!walkable(g.type(px, pz))) continue;
+      // (a pedestrian street may be drawn as carriageway: no kerb in it)
+      const ty = g.type(px, pz);
+      if (ty === T.BUILD || ty === T.WATER) { if (seen && t > 0) break; seen = false; best = null; bd = 3.01; continue; }
+      seen = true;
+      if (!walkable(ty) && ty !== T.ROAD) continue;
       const db = g.distB(px, pz);
-      if (db >= 0.35 && db <= 0.9) return [px, pz];
+      if (db > 0 && db < bd && (ty !== T.ROAD || db <= 2.01)) { bd = db; best = [px, pz]; }
     }
-    return null;
+    return best;
   };
+  // (how many stood, and why the others did not: world.zoneSignStats)
+  const zoneStats = world.zoneSignStats = {};
   for (const s of zoneSigns()) {
     let at = null;
     if (s.wall) at = byWall(s);
@@ -358,7 +372,15 @@ export function buildStreetFurniture(world) {
         }
       }
     }
-    if (!at || !free(at[0], at[1], 0)) continue;
+    const st = zoneStats[s.kind] || (zoneStats[s.kind] = { set: 0, nowhere: 0, taken: 0, wall: 0, wallMiss: 0 });
+    if (s.wall) st.wall++;
+    if (!at) {
+      st.nowhere++;
+      if (s.wall) st.wallMiss++;
+      continue;
+    }
+    if (!free(at[0], at[1], 0)) { st.taken++; continue; }
+    st.set++;
     put.sign(at[0], at[1], s.ry, 3 + s.kind, s.plate >= 0 ? { plate: s.plate } : {}, !s.wall);
   }
   // Real items of a place that are not for a whole category (place
