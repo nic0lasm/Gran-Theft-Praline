@@ -67,6 +67,8 @@ export const LINES = {
   bloodSeen: ['Oh mon Dieu, vous saignez !', 'C’est du sang, ça ?!', 'Il est couvert de sang…', 'Monsieur, ça va ? Vous êtes blessé ?', 'Qu’est-ce qu’il a fait, lui ?', 'Faut appeler quelqu’un, non ?'],
   bloodCop: ['Monsieur, vous êtes blessé ? Qu’est-ce qui s’est passé ?', 'Tout va bien ? C’est votre sang, ça ?', 'Hé, vous ! D’où vient ce sang ?', 'Allez vous faire soigner, monsieur.'],
   umbrellaGone: ['Ah non, mon parapluie !', 'Saleté de vent !', 'Il est fichu, celui-là…', 'Vingt euros à la poubelle !', 'Mais quel temps de chien !', 'Retourné, évidemment.'],
+  windGust: ['Ouh là, ça souffle !', 'Quelle bise, aujourd’hui !', 'J’ai failli m’envoler !', 'Mais quel vent !', 'Elle décoiffe, celle-là…', 'Saleté de vent !'],
+  windDown: ['Aïe ! Le vent m’a jeté par terre !', 'Mais c’est pas possible, ce vent !', 'Ouille… Quelle rafale !', 'Aidez-moi à me relever…'],
   rotorWash: ['Mais il est fou, avec son hélico !', 'J’ai du gravier plein les yeux !', 'On n’est pas à l’aéroport, ici !', 'Il va se poser où, lui ?!', 'Ma coiffure !', 'Holà, le vent !'],
   carNudge: ['Ho ! Doucement !', 'Eh ! Vous me rentrez dedans !', 'Mais il me pousse avec sa voiture !', 'Vous voyez pas qu’il y a du monde ?', 'Hé ! Le pare-chocs !', 'Freinez, bon sang !'],
   carKick: ['Tiens, prends ça !', 'La prochaine fois, regarde devant toi !', 'Et ta carrosserie, tu la veux comment ?', 'Va apprendre à conduire !'],
@@ -434,9 +436,9 @@ const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico|iceFall)$/, 'hurt'],
+  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico|iceFall|windDown)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
-  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|iceSlip|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
+  [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|iceSlip|windGust|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
   [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico|carNudge|carKick|rotorWash)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];

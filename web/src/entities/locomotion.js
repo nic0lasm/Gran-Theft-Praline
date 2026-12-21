@@ -75,8 +75,9 @@ export function stepMotion(o, dt, want, speed, face, air) {
   const w = dt > 0 ? wrapAngle(o.heading - h0) / dt : 0;
   const acc = dt > 0 ? (o.speed - s0) / dt : 0;
   const L = o.lean || (o.lean = { roll: 0, pitch: 0 });
-  const roll = air ? L.roll : clamp(-w * o.speed * 0.022, -0.21, 0.21);
-  const pitch = air || face != null ? 0 : clamp(acc * 0.013, -0.11, 0.09);
+  // (and into the wind: systems/windPush.js sets o.wlP, o.wlR)
+  const roll = air ? L.roll : clamp(-w * o.speed * 0.022, -0.21, 0.21) + (o.wlR || 0);
+  const pitch = air ? 0 : (face != null ? 0 : clamp(acc * 0.013, -0.11, 0.09)) + (o.wlP || 0);
   const k = 1 - Math.exp(-7 * dt);
   L.roll += (roll - L.roll) * k;
   L.pitch += (pitch - L.pitch) * k;
@@ -93,6 +94,6 @@ export function leanPose(root, heading, lean) {
 export function turnLean(o, dt, w, speed) {
   const L = o.lean || (o.lean = { roll: 0, pitch: 0 });
   const k = 1 - Math.exp(-6 * dt);
-  L.roll += (clamp(-w * speed * 0.02, -0.15, 0.15) - L.roll) * k;
-  L.pitch += (0 - L.pitch) * k;
+  L.roll += (clamp(-w * speed * 0.02, -0.15, 0.15) + (o.wlR || 0) - L.roll) * k;
+  L.pitch += ((o.wlP || 0) - L.pitch) * k;
 }

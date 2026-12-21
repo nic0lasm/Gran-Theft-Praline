@@ -17,6 +17,7 @@ const OLLIE_T = 0.62; // (an ollie: up and down, seconds)
 const SKATE_PAINTS = [0xd8342c, 0x1d1d1f, 0x2a64c8, 0xf0c419, 0x2f9e5a, 0xe8e6df, 0x7a3fb0];
 import { WEATHER } from '../systems/weather.js';
 import { reliefPull } from '../world/relief.js';
+import { vehicleAir } from '../systems/windPush.js';
 const _pull = [0, 0], _fl = [0, 0];
 // A cyclist's legs: what a rider and his bike (88 kg) can keep up uphill,
 // watts (out of the saddle: more).
@@ -337,6 +338,16 @@ export class Vehicle {
       vS += (_pull[0] * sx + _pull[1] * sz) * dt;
     }
     this.gradeF = gF;
+    // The wind (systems/windPush.js): a headwind's drag or a tailwind's help
+    // along the way; across, a push the tyres hold (a rider has to lean
+    // into it, rideBike).
+    const air = vehicleAir(this, vF, vS, fx, fz, sx, sz);
+    this.windAS = air.aS;
+    if (air.aF || air.aS) {
+      vF += air.aF * dt;
+      const lean = this.leanRide ? clamp((Math.abs(vF) - 2.5) / 3.5, 0, 1) : 0;
+      vS += air.aS * dt * (1 - lean);
+    }
     if (this.leanRide) {
       vF = this.rideBike(dt, controls, vF, max, wetK, brakeK, hb, flat);
     } else if (thr > 0) {
@@ -526,14 +537,21 @@ export class Vehicle {
     // little over half a g; in a hurry nearly all of it)
     const yawAsk = ai ? clamp(controls.steer, -1, 1) * 1.3 : yawK;
     const cap = ai ? Math.min(latCap, (controls.hurry ? 0.9 : 0.55) * g) : latCap;
-    const want = Math.atan(clamp(vF * yawAsk, -cap, cap) / g);
+    // A crosswind (windPush.js) wants a lean into it to hold the line: a
+    // rider of the traffic leans into it as it comes (the bike still rolls
+    // into the lean a beat late); the hero's body does about two thirds of
+    // it by reflex, and later still, so a gust carries his bike off its line
+    // until he steers against it.
+    const aW = this.windAS || 0;
+    this.windAWs = (this.windAWs || 0) + (aW - (this.windAWs || 0)) * Math.min(1, dt / 0.6);
+    const want = Math.atan(clamp(vF * yawAsk - (v > 2.5 ? (ai ? aW : this.windAWs * 0.65) : 0), -cap, cap) / g);
     const lean = this.bikeLean || 0;
     // (a rider throws a light bike over faster; at a crawl the lean is small)
     const rate = (d.moto ? 2.3 : d.cycle ? 3.4 : 2.9) * dt;
     this.bikeLean = lean + clamp((want - lean) * Math.min(1, dt * 9), -rate, rate);
     // At a crawl the bars steer it; past walking pace the lean does.
     const w = vF > 0 ? clamp((v - 2.5) / 3.5, 0, 1) : 0;
-    const yawLean = vF > 0.5 ? (g * Math.tan(this.bikeLean)) / vF : 0;
+    const yawLean = vF > 0.5 ? (g * Math.tan(this.bikeLean) + aW) / vF : 0;
     this.bikeYaw = (1 - w) * yawK + w * yawLean;
     // Leaned over into a puddle (puddles.js): the water takes the grip the
     // lean needs, the front washes out and the bike goes down.
@@ -1840,7 +1858,9 @@ export class Vehicle {
       // under power)
       const k = this.def.bike ? (this.bikeLean !== undefined && this.leanRide ? 0.75 : 0) : this.def.van ? 1.4 : 1;
       const tp = clamp(aF * 0.0045 * k, -0.07, 0.07);
-      const tr = clamp(aS * 0.006 * k, -0.08, 0.08);
+      // (a gust across pushes high on the flank: the body heels downwind,
+      // a van or a bus the most)
+      const tr = clamp((aS - (this.windAS || 0) * (this.def.van ? 1.5 : 1.2)) * 0.006 * k, -0.08, 0.08);
       const st = 90, dmp = 11;
       this.pitchV += ((tp - this.pitch) * st - this.pitchV * dmp) * dt;
       this.pitch += this.pitchV * dt;

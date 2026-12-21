@@ -1229,10 +1229,20 @@ export class Player {
     g.audio.punch();
   }
 
+  // Put in a seat while still down (thrown through a windscreen, then a
+  // mission or a script seats him in another car): he is up at once, or the
+  // ragdoll keeps the body and the car he sits in never answers the pedals.
+  standUpNow() {
+    if (this.rag) { this.rag.dispose(); this.rag = null; }
+    this.getup = null; this.dive = null;
+    this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+  }
+
   // In the passenger seat, Jo driving (systems/partner.js: the getaway).
   enterPassenger(v) {
     const g = this.game;
     if (g.cover.active) g.cover.leave();
+    if (!this.dead && (this.rag || this.getup)) this.standUpNow();
     if (this.shield) this.releaseShield(false);
     this.vehicle = v; this.seatIdx = 1;
     this.onCar = null; this.climbCar = null; this.hotwire = null;
@@ -1247,6 +1257,7 @@ export class Player {
     if (g.cover.active) g.cover.leave();
     if (v.locked) { g.hud.toast('Ce véhicule est verrouillé.'); return; }
     if (v.def.armored && !v.dead) { g.hud.toast('Le fourgon blindé est verrouillé de l’intérieur.'); return; }
+    if (!this.dead && (this.rag || this.getup)) this.standUpNow();
     if (v.driver && v.driver !== 'player') {
       const d = v.driver;
       // Carjacking: the driver is thrown out.
@@ -2104,6 +2115,9 @@ export class Player {
     if (g.burglary && g.burglary.carry && ml > 0.1) target = Math.min(target, this.sneak ? 1.4 : 2.6);
     // (a chair, a bin, a bike in his arms: the heavier, the slower)
     if (g.carry && g.carry.held && ml > 0.1) target = Math.min(target, g.carry.maxSpeed());
+    // In the wind (windPush.js): leaned into it, slower against it, moved
+    // by a gust past what his legs hold.
+    if (g.windPush) target *= g.windPush.hero(this, dt, mx, mz, ml > 0.1);
     const strafe = aiming || photo || this.shotT > 0 || !!this.shield;
     const face = photo ? camYaw + (photo.selfie ? 0 : Math.PI) : camYaw + Math.PI;
     const pvx = this.vx || 0, pvz = this.vz || 0;
@@ -2114,6 +2128,7 @@ export class Player {
     // stepMotion only sets the velocity: the body still has to travel.
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    if (this.windDrift) g.windPush.heroDrift(this, dt);
     // Jump.
     if (input.hit('Space') && this.y <= 0.001 && !this.shield) {
       // Aiming and moving: a combat roll that way instead of a jump.
