@@ -22,6 +22,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { T } from './grid.js';
 import { stopSpan } from './bellecourLanes.js';
 import { noEntrySigns } from './oneWay.js';
+import { zoneSigns, plateWords, drawZoneSigns, drawPlate, SIGN_CELLS } from './zoneEntries.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
 import { makeRng } from '../util.js';
 
@@ -200,7 +201,10 @@ export function buildStreetFurniture(world) {
     // (kind 0 no parking, 1 no entry, 2 no entry but for bicycles; the
     // no-entry signs only where a one-way street's end has them, see below:
     // the draw kept, the town's other things stay where they were)
-    sign: (x, z, ry, kind = (rng(), 0)) => { add(L.sign, x, z, ry, { kind }); take(x, z, 1, true); },
+    // (3 the entrance of a pedestrian area, 4 of a zone de rencontre, 5 a
+    // one-way street, world/zoneEntries.js; solid false: one set by a wall
+    // in a lane, which it must not close)
+    sign: (x, z, ry, kind = (rng(), 0), extra = {}, solid = true) => { add(L.sign, x, z, ry, { kind, ...extra }); take(x, z, 1, solid); },
     bench: (x, z, ry) => { add(L.bench, x, z, ry); take(x, z, 1, true); low(x, z); },
     signal: (x, z, ry, phase = ((Math.round(ry / (Math.PI / 2)) % 2) + 2) % 2, off = 0) => { add(L.signal, x, z, ry, { phase, off }); take(x, z, 1, true); },
     toilet: (x, z, ry) => { add(L.toilet, x, z, ry); take(x, z, 2, true); },
@@ -326,6 +330,36 @@ export function buildStreetFurniture(world) {
       [x, z] = best;
     }
     put.sign(x, z, s.ry, s.bikes ? 2 : 1);
+  }
+  // The signs of the entrances of the pedestrian areas and zones de
+  // rencontre, and the « sens unique » ones (world/zoneEntries.js): by the
+  // kerb like the no-entry signs, or, in a street paved flat from wall to
+  // wall, a little off the wall on the right of the driver coming in.
+  const walkable = (t) => t === T.OPEN || t === T.PLAZA;
+  const byWall = (s) => {
+    const rx = Math.cos(s.ry), rz = -Math.sin(s.ry);
+    for (let t = -1; t <= 9; t += 0.25) {
+      const px = s.x + rx * t, pz = s.z + rz * t;
+      if (!walkable(g.type(px, pz))) continue;
+      const db = g.distB(px, pz);
+      if (db >= 0.35 && db <= 0.9) return [px, pz];
+    }
+    return null;
+  };
+  for (const s of zoneSigns()) {
+    let at = null;
+    if (s.wall) at = byWall(s);
+    else if (onWalk(s.x, s.z)) at = [s.x, s.z];
+    else {
+      for (let r = 0.5; r <= 2.5 && !at; r += 0.5) {
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2, px = s.x + Math.sin(a) * r, pz = s.z + Math.cos(a) * r;
+          if (onWalk(px, pz)) { at = [px, pz]; break; }
+        }
+      }
+    }
+    if (!at || !free(at[0], at[1], 0)) continue;
+    put.sign(at[0], at[1], s.ry, 3 + s.kind, s.plate >= 0 ? { plate: s.plate } : {}, !s.wall);
   }
   // Real items of a place that are not for a whole category (place
   // Bellecour, bellecour.js): [{ kind, x, z, ry? }].
@@ -688,6 +722,46 @@ export function buildStreetFurniture(world) {
     plate.translate(0, 1.7, 0.035);
     signCull(inst(plate, new THREE.MeshStandardMaterial({ map: bikePlateTex(), roughness: 0.4 }), bikeSigns), 90);
     signCull(inst(plate.clone().rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 }), bikeSigns), 90);
+  }
+  // The zone and one-way signs (world/zoneEntries.js): square plates of 60
+  // cm (50 for the one-way sign), the zone's end on the back of its
+  // entrance sign; the plate of the delivery hours under some.
+  {
+    const zt = canvasTex(768, 512, (c) => drawZoneSigns(c));
+    const cellGeo = (size, y, [cx, cy], back) => {
+      const geo = new THREE.PlaneGeometry(size, size);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (cx + uv.getX(i)) / 3, 1 - (cy + 1 - uv.getY(i)) / 2);
+      geo.translate(0, y, 0.035);
+      if (back) geo.rotateY(Math.PI);
+      return geo;
+    };
+    const zmat = new THREE.MeshStandardMaterial({ map: zt, roughness: 0.4 });
+    const C = SIGN_CELLS;
+    for (const [kind, size, front, back] of [[3, 0.6, C.ped, C.pedEnd], [4, 0.6, C.meet, C.meetEnd], [5, 0.5, C.one, C.back]]) {
+      const of = L.sign.filter((s) => s.kind === kind);
+      if (!of.length) continue;
+      const y = 2.6 - size / 2;
+      signCull(inst(cellGeo(size, y, front, false), zmat, of));
+      signCull(inst(cellGeo(size, y, back, true), zmat, of), 120);
+    }
+    const plated = L.sign.filter((s) => s.plate !== undefined && s.plate >= 0);
+    if (plated.length && plateWords.length) {
+      const n = plateWords.length, pw = 512, ph = 96;
+      const pt = canvasTex(pw, ph * n, (c) => { plateWords.forEach((w, i) => { c.save(); c.translate(0, i * ph); drawPlate(c, pw, ph, w); c.restore(); }); });
+      const pmat = new THREE.MeshStandardMaterial({ map: pt, roughness: 0.4 });
+      const greyBack = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.5, metalness: 0.5 });
+      for (let i = 0; i < n; i++) {
+        const of = plated.filter((s) => s.plate === i);
+        if (!of.length) continue;
+        const geo = new THREE.PlaneGeometry(0.6, 0.1125);
+        const uv = geo.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / n);
+        geo.translate(0, 1.92, 0.035);
+        signCull(inst(geo, pmat, of), 90);
+        signCull(inst(geo.clone().rotateY(Math.PI), greyBack, of), 90);
+      }
+    }
   }
   // Advertising panels (lit at night) and Morris columns.
   const mupiFrame = merge([box(1.32, 1.95, 0.22, 0, 1.25, 0), box(0.5, 0.25, 0.3, 0, 0.125, 0)]);

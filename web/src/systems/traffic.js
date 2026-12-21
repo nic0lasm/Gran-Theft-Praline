@@ -119,7 +119,7 @@ export class Driver {
   // Infinity. A light is for this car when its lamps face it.
   redLightAhead(game, fx, fz) {
     const v = this.v, fur = game.world.furniture;
-    if (!fur || !fur.signalState) return game.tram && game.tram.trams.length ? game.tram.stopLine(v, fx, fz) : Infinity;
+    if (!fur || !fur.signalState) return Math.min(game.tram && game.tram.trams.length ? game.tram.stopLine(v, fx, fz) : Infinity, game.bollards ? game.bollards.stopLine(v, fx, fz) : Infinity);
     let best = Infinity;
     for (const i of signalsNear(fur, v.x, v.z)) {
       const s = fur.items.signal[i];
@@ -136,6 +136,8 @@ export class Driver {
     }
     // A tram about to cross (systems/tram.js): wait before the rails.
     if (game.tram && game.tram.trams.length) best = Math.min(best, game.tram.stopLine(v, fx, fz));
+    // A retractable bollard up across the way (systems/bollards.js).
+    if (game.bollards) best = Math.min(best, game.bollards.stopLine(v, fx, fz));
     return best;
   }
 
@@ -152,6 +154,7 @@ export class Driver {
     const bus = !!v.def.bus, cyc = !!v.def.cycle;
     // (the real one-way streets, everywhere: world/oneWay.js)
     const ow = this.mode === 'cruise' && !this.rush ? oneWayOf(grid) : null;
+    const gates = this.mode === 'cruise' && !this.rush && world && world.grid === grid ? world.bollards : null;
     for (let k = -6; k <= 6; k++) {
       const off = k * 0.2;
       const a = v.heading + off;
@@ -165,6 +168,8 @@ export class Driver {
         const L = clamp(d, 4, 12);
         if ((lanes && !wayAllowed(lanes, v.x + dx * L, v.z + dz * L, dx, dz, bus)) || !wayOk(ow, v.x + dx * L, v.z + dz * L, dx, dz, bus, cyc)) score -= 80;
       }
+      // (not into a street a retractable bollard closes: systems/bollards.js)
+      if (gates && !v.siren && !cyc && !gates.gateOk(v.x + dx * clamp(d, 4, 12), v.z + dz * clamp(d, 4, 12), dx, dz)) score -= 80;
       if (score > bestScore) { bestScore = score; best = a; }
     }
     const lane = lanes ? laneFor(lanes, v.x, v.z, Math.sin(v.heading), Math.cos(v.heading), bus, this.lanePick) : null;

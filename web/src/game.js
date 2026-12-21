@@ -39,6 +39,7 @@ import { Taser } from './systems/taser.js';
 import { Helis } from './systems/heli.js';
 import { HeliCrash } from './systems/heliCrash.js';
 import { KerbBumps } from './systems/kerbBumps.js';
+import { Bollards } from './systems/bollards.js';
 import { Parachute } from './systems/parachute.js';
 import { Fishing } from './systems/fishing.js';
 import { Wardrobe } from './systems/wardrobe.js';
@@ -342,6 +343,8 @@ export class Game {
     this.bodies.kerbStatics = (x0, z0, size, ids) => this.kerbs.statics(x0, z0, size, ids);
     this.traffic = new TrafficSystem(this);
     this.parkedCars = new ParkedCars(this); // along the kerbs, where the photographs show them
+    this.bollards = new Bollards(this); // the retractable ones at the pedestrian streets and the ZTL
+    this.world.bollards = this.bollards; // (the traffic's roadHeading looks there)
     this.police = new PoliceSystem(this);
     this.news = new NewsHeli(this);
     this.buskers = new Buskers(this);
@@ -1192,6 +1195,7 @@ export class Game {
     if (!this.attractions.riding) this.player.update(dt);
     this.safeGround.update(dt);
     this.parkedCars.update(dt);
+    this.bollards.update(dt);
     if (!this.interior) {
       this.traffic.update(dt);
       this.police.update(dt);

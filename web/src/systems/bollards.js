@@ -1,0 +1,229 @@
+// The retractable bollards of Lyon's pedestrian streets and of the
+// Presqu'île's « zone à trafic limité » (world/zoneEntries.js: each one where
+// the Métropole's CRITER traffic system has it, with its way, its delivery
+// hours, ZTL or not).
+//
+// A bollard is a steel post 27 cm across standing 70 cm out of the
+// carriageway, a red reflective band near its top and a crown of red LEDs
+// that blink while it moves. It sinks into its well and rises again:
+//  - down through its delivery hours (most 6 h - 11 h 30, the ZTL's 6 h -
+//    13 h: Métropole de Lyon), by the game's clock;
+//  - for a vehicle that comes to it from inside the closed area, where it
+//    lets the vehicles out (a loop in the road sees it): the player is
+//    never shut in;
+//  - for a vehicle with its siren on (police, SAMU, fire brigade), from
+//    either side;
+//  - for a driver of the town who waits at it from outside, where it lets
+//    the vehicles in: a resident's badge, a few seconds at the reader.
+//  The player's own car from outside, out of the hours, stays out.
+// It rises again once nothing stands over it (never under a vehicle).
+//
+// Up, it is a wall for the cars the engine drives (a box in Jolt), the
+// traffic stops before it (stopLine, traffic.js) and steers clear of a
+// street it closes (gateOk).
+
+import * as THREE from 'three';
+import { zoneBollards } from '../world/zoneEntries.js';
+import { J } from './physics.js';
+
+const R = 0.135, H = 0.7; // the post: radius, height out of the ground (m)
+const TRAVEL = 3.2; // seconds from down to up (and back)
+const SEE = 14; // vehicles within this of a bollard ask for it (m)
+const CLEAR = 3.2; // it rises once no vehicle is within this (m)
+const HOLD = 2.5; // seconds it waits down after the last vehicle went
+const BADGE = 3.5; // seconds a resident waits at the reader
+const BODY_NEAR = 45; // engine boxes for the bollards up within this of the player (m)
+const GATE_CELL = 16, GATE_R = 7; // the traffic's hash of the closed ways: cells, reach (m)
+
+export class Bollards {
+  constructor(game) {
+    this.game = game;
+    this.list = zoneBollards().map((b) => ({
+      ...b, ox: Math.sin(b.out), oz: Math.cos(b.out),
+      h: 1, // 1 up, 0 down
+      want: 1, hold: 0, wait: 0, body: null, blink: 0,
+    }));
+    this.meshes = [];
+    this.gate = null; // (gateCells)
+    this.t = 0;
+    this.dirty = true;
+    if (this.list.length) this.build();
+  }
+
+  build() {
+    const scene = this.game.scene;
+    const n = this.list.length;
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb4b9bd, roughness: 0.28, metalness: 0.9 });
+    const band = new THREE.MeshStandardMaterial({ color: 0xc81e24, roughness: 0.35, emissive: 0x000000 });
+    this.led = new THREE.MeshStandardMaterial({ color: 0x3a0c0c, roughness: 0.3, emissive: 0xff2a1a, emissiveIntensity: 0 });
+    const well = new THREE.MeshStandardMaterial({ color: 0x55595c, roughness: 0.6, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // (its geometry from its top down: the mesh moves down as it sinks)
+    const post = new THREE.CylinderGeometry(R, R, H, 20, 1, true).translate(0, -H / 2, 0);
+    const cap = new THREE.CylinderGeometry(R * 0.96, R, 0.02, 20).translate(0, -0.01, 0);
+    const stripe = new THREE.CylinderGeometry(R + 0.002, R + 0.002, 0.07, 20, 1, true).translate(0, -0.12, 0);
+    const crown = new THREE.CylinderGeometry(R * 0.7, R * 0.7, 0.012, 16).translate(0, 0.004, 0);
+    // The well's ring and its cover plate, flush with the road.
+    const ring = new THREE.RingGeometry(R + 0.005, R + 0.11, 24).rotateX(-Math.PI / 2).translate(0, 0.012, 0);
+    const mk = (geo, mat, shadow) => {
+      const im = new THREE.InstancedMesh(geo, mat, n);
+      im.castShadow = shadow; im.receiveShadow = true;
+      im.userData.noChunk = true;
+      im.frustumCulled = false;
+      scene.add(im);
+      this.meshes.push(im);
+      return im;
+    };
+    this.parts = [mk(post, steel, true), mk(cap, steel, false), mk(stripe, band, false), mk(crown, this.led, false)];
+    const rim = mk(ring, well, false);
+    const m = new THREE.Matrix4();
+    this.list.forEach((b, i) => { rim.setMatrixAt(i, m.makeTranslation(b.x, 0, b.z)); });
+    rim.instanceMatrix.needsUpdate = true;
+    this.place();
+  }
+
+  // The posts at their heights (a sunk one hidden under the road).
+  place() {
+    const m = new THREE.Matrix4();
+    this.list.forEach((b, i) => {
+      // (y 0: the relief raises it in the shader, world/relief.js)
+      const y = b.h <= 0.001 ? -5 : H * b.h;
+      m.makeTranslation(b.x, y, b.z);
+      for (const im of this.parts) im.setMatrixAt(i, m);
+    });
+    for (const im of this.parts) im.instanceMatrix.needsUpdate = true;
+  }
+
+  // Whether a bollard's delivery hours have it down now.
+  hoursDown(b) {
+    if (!b.down) return false;
+    const sky = this.game.sky;
+    const t = ((sky ? sky.hours : 12) * 60) % 1440;
+    return t >= b.down[0] && t < b.down[1];
+  }
+
+  update(dt) {
+    if (!this.list.length) return;
+    this.t += dt;
+    const g = this.game, pv = g.player && g.player.vehicle;
+    let moved = false, anyMoving = false;
+    for (const b of this.list) {
+      let want = this.hoursDown(b) ? 0 : 1;
+      let over = false;
+      // (only near the player: the town far off keeps its bollards as they are)
+      const near = !g.player || (b.x - g.player.x) ** 2 + (b.z - g.player.z) ** 2 < 220 * 220;
+      if (near) {
+        let asks = false, waiting = false;
+        for (const v of g.vehicles) {
+          const dx = v.x - b.x, dz = v.z - b.z;
+          if (dx > SEE || dx < -SEE || dz > SEE || dz < -SEE) continue;
+          const d = Math.hypot(dx, dz);
+          if (d > SEE || v.dead) continue;
+          if (d < CLEAR + (v.halfL || 2)) over = true;
+          if (v.def.cycle || v.def.bike || v.def.scoot || v.def.skate) continue;
+          const vx = Math.sin(v.heading), vz = Math.cos(v.heading);
+          const coming = -(dx * vx + dz * vz) > 0 || v.speed < 0.5;
+          if (!coming && d > CLEAR + (v.halfL || 2)) continue;
+          const side = dx * b.ox + dz * b.oz; // > 0: outside
+          if (v.siren) { asks = true; continue; }
+          if (side < 0 && b.kind !== 1) { asks = true; continue; }
+          if (side > 0 && b.kind !== 0 && v !== pv && v.driver && v.driver !== 'player' && v.speed < 0.6 && d < 10) waiting = true;
+        }
+        b.wait = waiting ? b.wait + dt : 0;
+        if (b.wait > BADGE) asks = true;
+        if (asks) b.hold = HOLD;
+        else if (b.hold > 0 && !over) b.hold -= dt;
+        if (b.hold > 0) want = 0;
+      }
+      // (never up under a vehicle)
+      if (want === 1 && over && b.h < 0.95) want = b.h > 0 ? -1 : 0;
+      const target = want < 0 ? b.h : want;
+      if (b.h !== target) {
+        b.h = target > b.h ? Math.min(target, b.h + dt / TRAVEL) : Math.max(target, b.h - dt / TRAVEL);
+        moved = true;
+        anyMoving = true;
+        b.blink = 1;
+      } else b.blink = 0;
+      b.want = target;
+    }
+    if (moved || this.dirty) { this.place(); this.dirty = false; }
+    // The LEDs: blinking while a bollard moves (one material for all: on
+    // while any near one moves, else a dim glow at night).
+    const hr = g.sky ? g.sky.hours : 12, night = hr < 8 || hr > 17.5;
+    this.led.emissiveIntensity = anyMoving ? (Math.floor(this.t * 3) % 2 ? 2.2 : 0.1) : night ? 0.8 : 0.15;
+    this.bodies();
+  }
+
+  // Engine boxes for the bollards up near the player.
+  bodies() {
+    const B = this.game.bodies, P = this.game.player;
+    if (!B || !B.ready || !P) return;
+    for (const b of this.list) {
+      const want = b.h > 0.35 && (b.x - P.x) ** 2 + (b.z - P.z) ** 2 < BODY_NEAR * BODY_NEAR;
+      if (want && !b.body) {
+        const hy = (H * b.h) / 2;
+        b.body = B.addStaticBox(b.x, hy, b.z, R, hy, R, 0.5);
+        b.bodyH = b.h;
+      } else if (b.body && (!want || Math.abs(b.bodyH - b.h) > 0.2)) {
+        B.bi.RemoveBody(b.body); B.bi.DestroyBody(b.body); J().destroy(b.body);
+        b.body = null;
+      }
+    }
+  }
+
+  // Distance to a closed bollard ahead of a car of the town going (fx, fz)
+  // that it may not pass (traffic.js: it stops before it as at a red light),
+  // or Infinity.
+  stopLine(v, fx, fz) {
+    let best = Infinity;
+    for (const b of this.list) {
+      if (b.h < 0.05 && b.want === 0) continue;
+      const dx = b.x - v.x, dz = b.z - v.z;
+      if (dx > 30 || dx < -30 || dz > 30 || dz < -30) continue;
+      const along = dx * fx + dz * fz;
+      if (along < (v.halfL || 2) || along > 26) continue;
+      if (Math.abs(dx * fz - dz * fx) > 3) continue;
+      // (from inside, where it lets them out, it sinks for them: no stop)
+      const inside = -(dx * b.ox + dz * b.oz) < 0;
+      if (inside && b.kind !== 1) continue;
+      if (v.siren) continue;
+      if (along + 3 < best) best = along + 3;
+    }
+    return best;
+  }
+
+  // Whether the traffic may drive (fx, fz) at (x, z): not into a street a
+  // bollard up closes (traffic.js scores the way away).
+  gateOk(x, z, fx, fz) {
+    const cell = this.gateCells(x, z);
+    if (!cell) return true;
+    for (const b of cell) {
+      if (b.h < 0.5 && b.want === 0) continue;
+      const dx = x - b.x, dz = z - b.z;
+      if (dx * dx + dz * dz > GATE_R * GATE_R) continue;
+      // (going in: against its way out)
+      if (fx * b.ox + fz * b.oz < -0.3 * Math.hypot(fx, fz)) return false;
+    }
+    return true;
+  }
+
+  // The bollards within GATE_R of (x, z): a hash of GATE_CELL m cells.
+  gateCells(x, z) {
+    if (!this.gate) {
+      this.gate = new Map();
+      for (const b of this.list) {
+        for (let i = Math.floor((b.x - GATE_R) / GATE_CELL); i <= Math.floor((b.x + GATE_R) / GATE_CELL); i++) {
+          for (let j = Math.floor((b.z - GATE_R) / GATE_CELL); j <= Math.floor((b.z + GATE_R) / GATE_CELL); j++) {
+            const k = i * 65536 + j, l = this.gate.get(k);
+            if (l) l.push(b); else this.gate.set(k, [b]);
+          }
+        }
+      }
+    }
+    return this.gate.get(Math.floor(x / GATE_CELL) * 65536 + Math.floor(z / GATE_CELL));
+  }
+
+  // For the tests and the views: the bollards' states.
+  states() {
+    return this.list.map((b) => ({ x: b.x, z: b.z, h: b.h, ztl: b.ztl, kind: b.kind }));
+  }
+}
