@@ -2,7 +2,9 @@
 // the police are not after the player any more), a patrol car comes. One
 // officer sets a cordon round the body, portable posts with blue and white
 // « POLICE NATIONALE » tape; the other kneels by it, lays numbered yellow
-// markers, photographs, then covers it with a survival blanket. They hold
+// markers (by the spent cases lying round it when there are some,
+// smallBits.js, which he takes away at the end), photographs, then covers it
+// with a survival blanket. They hold
 // the cordon a minute or two (onlookers stop and film), take it down and
 // drive off. The player walking in gets told to go back, then the police
 // are called on him; a car through the cordon tears the tape.
@@ -243,8 +245,8 @@ export class CrimeScenes {
       if (!oa.goal) { oa.goal = 'body'; this.near(S, oa, 0.9); }
       if (oa.there) {
         S.nd += dt;
-        if (oa.goal === 'body') { oa.anim = 'measure'; if (S.nd > 6) { oa.goal = 'mark'; S.nd = 0; this.near(S, oa, rand.range(1.2, 2.6)); } }
-        else if (oa.goal === 'mark') { oa.anim = 'measure'; if (S.nd > 1.3) { this.addMark(S, oa.x + Math.sin(oa.hd) * 0.4, oa.z + Math.cos(oa.hd) * 0.4); S.nd = 0; if (S.marks.length >= 4) { oa.goal = 'photo'; this.near(S, oa, 1.8); } else this.near(S, oa, rand.range(1.2, 2.8)); } }
+        if (oa.goal === 'body') { oa.anim = 'measure'; if (S.nd > 6) { oa.goal = 'mark'; S.nd = 0; this.nextMark(S, oa, rand.range(1.2, 2.6)); } }
+        else if (oa.goal === 'mark') { oa.anim = 'measure'; if (S.nd > 1.3) { this.addMark(S, oa.x + Math.sin(oa.hd) * 0.4, oa.z + Math.cos(oa.hd) * 0.4); if (oa.bit) { S.marks[S.marks.length - 1].userData.bit = oa.bit; oa.bit = null; } S.nd = 0; if (S.marks.length >= 4) { oa.goal = 'photo'; this.near(S, oa, 1.8); } else this.nextMark(S, oa, rand.range(1.2, 2.8)); } }
         else if (oa.goal === 'photo') { oa.anim = 'photo'; if (((S.nd * 1.4) | 0) !== ((S.nd * 1.4 - dt * 1.4) | 0) && g.audio && g.audio.ctx && dpl < 25) g.audio.tone(2400, 0.03, 0.03, 'square'); if (S.nd > 6) { oa.goal = 'sheet'; S.nd = 0; this.near(S, oa, 0.9); } }
         else if (oa.goal === 'sheet') { oa.anim = 'measure'; if (S.nd > 1.6) { this.addSheet(S); oa.goal = 'guard'; S.nd = 0; } }
       }
@@ -270,7 +272,7 @@ export class CrimeScenes {
       if (S.marks.length) {
         const m = S.marks[S.marks.length - 1];
         oa.x = m.position.x - 0.35; oa.z = m.position.z; oa.fx = m.position.x; oa.fz = m.position.z;
-        if (oa.there) { oa.anim = 'measure'; if ((S.nd += dt) > 0.8) { this.game.scene.remove(m); S.marks.pop(); S.nd = 0; oa.there = false; } }
+        if (oa.there) { oa.anim = 'measure'; if ((S.nd += dt) > 0.8) { const b = m.userData.bit; if (b && !b.gone && !b.fly) g.bits.remove(b); g.scene.remove(m); S.marks.pop(); S.nd = 0; oa.there = false; } }
       }
       if (S.downK < 0 && !S.marks.length) { this.board(S); }
       return;
@@ -293,6 +295,23 @@ export class CrimeScenes {
       return;
     }
     O.x = S.x + 0.8; O.z = S.z; O.fx = S.x; O.fz = S.z; O.hd = -Math.PI / 2; O.there = false;
+  }
+
+  // The next marker: by a spent case nobody has marked yet (one marker for
+  // those lying together), else somewhere round the body.
+  nextMark(S, O, r) {
+    const g = this.game;
+    O.bit = null;
+    this.near(S, O, r);
+    for (const b of g.bits.casesNear(S.x, S.z, R - 0.8)) {
+      if (S.marks.some((m) => dist(m.position.x, m.position.z, b.p.x, b.p.z) < 0.4)) continue;
+      // (he comes up to it from the side he is on)
+      const dx = b.p.x - S.crew[0].x, dz = b.p.z - S.crew[0].z, d = Math.hypot(dx, dz) || 1;
+      const x = b.p.x - dx / d * 0.46, z = b.p.z - dz / d * 0.46;
+      if (g.grid.blocked(x, z)) continue;
+      O.x = x; O.z = z; O.fx = b.p.x; O.fz = b.p.z; O.hd = Math.atan2(dx, dz); O.bit = b;
+      return;
+    }
   }
 
   // Inside the tape by a post, facing out.

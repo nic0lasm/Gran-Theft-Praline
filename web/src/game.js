@@ -110,6 +110,7 @@ import { Checkpoints } from './systems/checkpoints.js';
 import { WeatherSystem, WEATHER } from './systems/weather.js';
 import { SpeechSystem } from './systems/speech.js';
 import { Belongings } from './systems/belongings.js';
+import { SmallBits } from './systems/smallBits.js';
 import { Shelter } from './systems/shelter.js';
 import { leaveCar } from './systems/roadRage.js';
 import { PigeonSystem } from './systems/pigeons.js';
@@ -228,7 +229,8 @@ export class Game {
     this.grid = this.world.grid;
     await progress.step('itineraires');
     this.grid.buildNav();
-    this.effects = new Effects(this.scene);
+    this.bits = new SmallBits(this); // spent cases, magazines, crash debris: on the ground, kicked, blown
+    this.effects = new Effects(this.scene, this.bits);
     DENTS.on = (v, x, y, z, ox, oz, k, glass, lamp) => {
       if (this.interior || dist(x, z, this.player.x, this.player.z) > 90) return;
       this.effects.carDebris(v, x, y, z, ox, oz, k, glass, lamp);
@@ -514,6 +516,7 @@ export class Game {
     if (this.carry) this.carry.reset();
     if (this.belongings) this.belongings.reset();
     if (this.shelter) this.shelter.reset();
+    if (this.bits) this.bits.reset();
     if (this.para) this.para.reset();
     if (this.heliCrash) this.heliCrash.reset();
     if (this.kerbs) { this.kerbs.reset(); this.kerbs.ready(); } // (the lines read now, behind the fade: ~80 ms once)
@@ -1304,6 +1307,7 @@ export class Game {
     this.para.update(dt); // (the canopy over him, where the body is now)
     this.fishing.update(dt);
     this.effects.update(dt, this);
+    this.bits.update(dt);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
     if (!this.interior) this.fuel.update(dt);

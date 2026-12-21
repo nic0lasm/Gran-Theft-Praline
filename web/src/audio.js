@@ -656,11 +656,6 @@ export class Audio {
     this.noiseBurst(0.02, 3800, v * 0.12, 0.9, 'highpass');
     this.tone(kind === 'smg' ? 1500 : 1150, 0.018, v * 0.06, 'square');
   }
-  // A spent case ringing on the ground, a moment after the shot.
-  casing(kind) {
-    if (kind === 'shotgun') this.play('shell-shotgun', { vol: 0.25, at: 0.35 + arand() * 0.2 });
-    else this.play('shell', { vol: 0.18, at: 0.3 + arand() * 0.25, rate: kind === 'rifle' || kind === 'sniper' ? 0.85 : 1.1 });
-  }
   reload() { if (!this.play('reload', { vol: 0.45, bus: 'own' })) this.door(); }
   dryFire() { if (!this.play('dryfire', { vol: 0.4, bus: 'own' })) this.tone(1200, 0.02, 0.05, 'square'); }
   // A bullet going past the ear: a torn-air hiss that drops in pitch

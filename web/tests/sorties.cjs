@@ -8,6 +8,7 @@
 //     of the town's grid (not the game's), from the start point;
 //  2. dying, being arrested, going in and out of every door: the player
 //     ends up on ground joined to the streets, free round him;
+//     (also knocked over on the doorstep or inside, just before the door);
 //  3. the watch: put in a courtyard shut in by its block, he is taken out.
 //
 // usage: node tests/sorties.cjs [out.json]   (from web/, with playwright)
@@ -67,7 +68,7 @@ const base = process.env.BASE || 'http://localhost:5173';
       if (!a.ok || !own) fails.push({ test: 'audit', ...a, own });
     }
     // 2. The real flows.
-    const pl = g.player;
+    const pl = g.player, dist2 = (o, x, z) => Math.hypot(o.x - x, o.z - z);
     const where = (what) => {
       const ok = joined(pl.x, pl.z) && G.standI(G.ix(pl.x), G.iz(pl.z), 0, true);
       const r = { test: what, x: +pl.x.toFixed(1), z: +pl.z.toFixed(1), ok };
@@ -111,6 +112,22 @@ const base = process.env.BASE || 'http://localhost:5173';
       await step(2);
       doors++;
       const r = where(`sortie ${s.def.id} (${s.door.label || ''})`);
+      if (!r.ok) flows.push(r);
+    }
+    // Knocked over just before the door: his body stays behind, not him.
+    const list = g.interiors.shops.filter((s) => !s.club);
+    for (let i = 0; i < 60; i += 10) for (const side of ['devant', 'dedans']) {
+      const s = list[i];
+      g.interiors.fading = false; pl.health = 100;
+      pl.x = s.door.x + s.door.nx * 1.4; pl.z = s.door.z + s.door.nz * 1.4;
+      await step(2);
+      if (side === 'devant') { pl.knockDown({ x: 3, y: 2, z: 1 }, 2); await step(6); }
+      g.interiors.enter(s); await step(10);
+      if (!g.interior || dist2(pl, s.B.ox, s.B.oz) > 60) fails.push({ test: `renversé devant (${s.door.label || s.def.id})`, x: pl.x, z: pl.z });
+      if (side === 'dedans') { pl.knockDown({ x: 3, y: 2, z: 1 }, 2); await step(6); }
+      g.interiors.leave(true); await step(10);
+      const r = where(`renversé ${side} (${s.door.label || s.def.id})`);
+      if (r.ok && dist2(pl, s.door.x, s.door.z) > 12) fails.push(r);
       if (!r.ok) flows.push(r);
     }
     // The building doors burgled at night (burglary.js): one in four, in

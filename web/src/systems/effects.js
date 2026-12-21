@@ -37,8 +37,9 @@ function softTexture(puff) {
 }
 
 export class Effects {
-  constructor(scene) {
+  constructor(scene, bits) {
     this.scene = scene;
+    this.bits = bits; // (what moves the crash debris: systems/smallBits.js)
     this.items = [];
     this.puffGeo = new THREE.IcosahedronGeometry(0.5, 0);
     this.sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
@@ -284,29 +285,10 @@ export class Effects {
     if (moved) M.instanceMatrix.needsUpdate = true;
   }
 
-  // A spent case thrown out of the gun to the right, bouncing once.
-  shell(pos, rx, rz) {
-    if (!this.shellGeo) {
-      this.shellGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.024, 6);
-      this.shellMat = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.9, roughness: 0.35 });
-    }
-    const m = new THREE.Mesh(this.shellGeo, this.shellMat);
-    m.userData.shared = true;
-    m.position.copy(pos);
-    const v = new THREE.Vector3(rx * rand.range(1.4, 2.4), rand.range(1.6, 2.6), rz * rand.range(1.4, 2.4));
-    const spin = new THREE.Vector3(rand.range(-20, 20), rand.range(-20, 20), rand.range(-20, 20));
-    const floor = Math.max(0, pos.y - 1.7);
-    this.add(m, 1.4, (it, k, dt) => {
-      v.y -= 9.8 * dt;
-      m.position.addScaledVector(v, dt);
-      if (m.position.y < floor + 0.01 && v.y < 0) { m.position.y = floor + 0.01; v.y *= -0.35; v.x *= 0.5; v.z *= 0.5; spin.multiplyScalar(0.5); }
-      m.rotation.x += spin.x * dt; m.rotation.y += spin.y * dt; m.rotation.z += spin.z * dt;
-    });
-  }
-
   // Crash debris: paint flakes and black plastic off the struck corner,
   // glass crumbs when a window goes, lamp lens bits. They fly, tumble,
-  // bounce and settle on the road, and stay there a couple of minutes
+  // bounce and settle on the road, and stay there a couple of minutes, moved
+  // again by the wheels and feet that pass (systems/smallBits.js)
   // (one instanced mesh for the bits, one for the glass, oldest reused).
   carDebris(v, x, y, z, ox, oz, k, glass, lamp) {
     if (!this.frag) this.initDebris();
@@ -347,70 +329,19 @@ export class Effects {
       M.userData.noLod = true;
       this.scene.add(M);
     }
-    this.flying = [];
-    this.debrisSweep = 0;
   }
 
   piece(M, x, y, z, ox, oz, bvx, bvz, k, color, size, thick) {
-    const U = M.userData, i = U.n % U.cap;
-    U.n++;
-    M.count = Math.min(U.cap, U.n);
-    const old = U.pieces[i];
-    if (old && old.fly) this.flying.splice(this.flying.indexOf(old), 1);
     const out = rand.range(0.6, 1.6) + k * 0.06;
     const p = {
-      M, i, fly: true, age: 0,
       p: new THREE.Vector3(x + rand.range(-0.25, 0.25), y + rand.range(-0.15, 0.15), z + rand.range(-0.25, 0.25)),
       v: new THREE.Vector3(bvx + ox * out + rand.range(-1.2, 1.2), rand.range(0.8, 2.6) + k * 0.03, bvz + oz * out + rand.range(-1.2, 1.2)),
       q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rand() * 6.3, rand() * 6.3, rand() * 6.3)),
       w: new THREE.Vector3(rand.range(-14, 14), rand.range(-14, 14), rand.range(-14, 14)),
       s: thick ? new THREE.Vector3(size, thick, size * rand.range(0.5, 1.2)) : new THREE.Vector3(size, size * 0.8, size),
     };
-    U.pieces[i] = p;
-    if (color) M.setColorAt(i, color), M.instanceColor.needsUpdate = true;
-    this.flying.push(p);
-    M.setMatrixAt(i, _m.compose(p.p, p.q, p.s));
-    M.instanceMatrix.needsUpdate = true;
-  }
-
-  updateDebris(dt) {
-    if (!this.frag) return;
-    const F = this.flying;
-    for (let j = F.length - 1; j >= 0; j--) {
-      const p = F[j];
-      p.age += dt;
-      p.v.y -= 9.8 * dt;
-      p.p.addScaledVector(p.v, dt);
-      _q2.setFromEuler(_e.set(p.w.x * dt, p.w.y * dt, p.w.z * dt));
-      p.q.multiply(_q2);
-      const floor = Math.min(p.s.x, p.s.y, p.s.z) * 0.5 + 0.004;
-      if (p.p.y < floor) {
-        p.p.y = floor;
-        if (p.v.y < -0.8) { p.v.y *= -0.3; p.v.x *= 0.55; p.v.z *= 0.55; p.w.multiplyScalar(0.5); }
-        else {
-          // Settled: lying flat on the road, turned at random about the vertical.
-          p.v.set(0, 0, 0); p.fly = false; F.splice(j, 1);
-          const e = _e.setFromQuaternion(p.q, 'YXZ');
-          p.q.setFromEuler(_e.set(rand() < 0.15 ? 0.25 : 0, e.y, 0, 'YXZ'));
-        }
-      }
-      p.M.setMatrixAt(p.i, _m.compose(p.p, p.q, p.s));
-      p.M.instanceMatrix.needsUpdate = true;
-    }
-    // Swept away after a couple of minutes.
-    this.debrisSweep -= dt;
-    if (this.debrisSweep <= 0) {
-      this.debrisSweep = 3;
-      for (const M of [this.frag, this.glassFrag]) {
-        let any = false;
-        for (const p of M.userData.pieces) {
-          if (!p || p.gone) continue;
-          p.age += 3;
-          if (!p.fly && p.age > 150) { p.gone = true; M.setMatrixAt(p.i, _m.makeScale(0, 0, 0)); any = true; }
-        }
-        if (any) M.instanceMatrix.needsUpdate = true;
-      }
-    }
+    this.bits.add(M, p);
+    if (color) M.setColorAt(p.i, color), M.instanceColor.needsUpdate = true;
   }
 
   // Spray off the wheels on a wet road: a fine mist thrown up behind the
@@ -702,7 +633,6 @@ export class Effects {
   }
 
   update(dt, g) {
-    this.updateDebris(dt);
     if (g) this.plumes.update(dt, g);
     this.updateCarHoles();
     for (let i = this.items.length - 1; i >= 0; i--) {

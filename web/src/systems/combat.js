@@ -582,6 +582,8 @@ export class CombatSystem {
     if (g.treeFall && !g.interior) g.treeFall.blast(pos.x, pos.z, radius);
     // Street furniture torn off and thrown.
     if (g.debris && !g.interior) g.debris.blast(pos.x, pos.y, pos.z, radius);
+    // Spent cases, broken glass, bits of cars swept off the ground.
+    if (g.bits) g.bits.blast(pos.x, pos.y, pos.z, radius);
     if (g.cctv && !g.interior) g.cctv.blast(pos.x, pos.z, radius * 0.8);
     // The player.
     if (dp < radius) {
