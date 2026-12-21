@@ -88,7 +88,7 @@ export function rigHair(scene, bones, byName, inv, cp, info, index) {
   cen.divideScalar(cw);
   // Hair lying loose on the back (skinned mostly to the spine) or hanging
   // from the head (a ponytail).
-  const beta = Math.min(1, back / n), loose = beta > 0.5;
+  const beta = Math.min(1, back / n), loose = beta > 0.7;
   // The joint: at the root, under the head for a ponytail, under the upper
   // back for loose hair (which goes with the shoulders when the head turns).
   const par = loose ? spine : head;
