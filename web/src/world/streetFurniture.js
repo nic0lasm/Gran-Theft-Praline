@@ -272,10 +272,10 @@ export function buildStreetFurniture(world) {
     // The street bins of the waste collection (wasteBins.js): a compost
     // module, a glass silo, the opening facing ry (a silo of the town's
     // own, turned at random), standing in the parking lane where road.
-    // (one in the parking lane: a steel guard hoop on its traffic side, as
-    // the Métropole sets them)
-    compost: (x, z, ry, road = false) => putBin('compost', x, z, ry, road),
-    silo: (x, z, ry, road = false) => putBin('silo', x, z, Number.isFinite(ry) ? ry : rng() * 6.28, road),
+
+    // (one of the town's own: Bellecour's list, the scan; turned at random
+    // as ever, its draw kept)
+    silo: (x, z) => putBin('silo', x, z, rng() * 6.28, false),
     // (kind 0 no parking, 1 no entry, 2 no entry but for bicycles; the
     // no-entry signs only where a one-way street's end has them, see below:
     // the draw kept, the town's other things stay where they were)
@@ -690,7 +690,7 @@ export function buildStreetFurniture(world) {
   // The street bins of the waste collection, last (world.js
   // planSliceStreet): where the Métropole lists them.
   for (const k of skipCells) if (solids.has(k)) { const ci = k % g.w; g.set(ci, (k - ci) / g.w, T.OPEN); solids.delete(k); }
-  for (const b of world.wasteBinsPlan || []) put[b.kind](b.x, b.z, b.ry, b.road);
+  for (const b of world.wasteBinsPlan || []) putBin(b.kind, b.x, b.z, b.ry, b.road);
 
   // ---- Meshes -------------------------------------------------------------
   // The TCL stop plate (shelters and stop poles).
