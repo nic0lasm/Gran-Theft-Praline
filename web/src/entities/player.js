@@ -1229,10 +1229,20 @@ export class Player {
     g.audio.punch();
   }
 
+  // Put in a seat while still down (thrown through a windscreen, then a
+  // mission or a script seats him in another car): he is up at once, or the
+  // ragdoll keeps the body and the car he sits in never answers the pedals.
+  standUpNow() {
+    if (this.rag) { this.rag.dispose(); this.rag = null; }
+    this.getup = null; this.dive = null;
+    this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
+  }
+
   // In the passenger seat, Jo driving (systems/partner.js: the getaway).
   enterPassenger(v) {
     const g = this.game;
     if (g.cover.active) g.cover.leave();
+    if (!this.dead && (this.rag || this.getup)) this.standUpNow();
     if (this.shield) this.releaseShield(false);
     this.vehicle = v; this.seatIdx = 1;
     this.onCar = null; this.climbCar = null; this.hotwire = null;
@@ -1247,6 +1257,7 @@ export class Player {
     if (g.cover.active) g.cover.leave();
     if (v.locked) { g.hud.toast('Ce véhicule est verrouillé.'); return; }
     if (v.def.armored && !v.dead) { g.hud.toast('Le fourgon blindé est verrouillé de l’intérieur.'); return; }
+    if (!this.dead && (this.rag || this.getup)) this.standUpNow();
     if (v.driver && v.driver !== 'player') {
       const d = v.driver;
       // Carjacking: the driver is thrown out.
