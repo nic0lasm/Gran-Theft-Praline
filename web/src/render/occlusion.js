@@ -21,6 +21,7 @@
 import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
 import { mirrorCull, mirrorHidden } from './mirrorCull.js';
+import { asked, cellIn, versionOf } from './cellTest.js';
 
 const CELL = 2; // occluder cells, metres
 const RAYS = 1024; // rays round the camera (0.35° apart)
@@ -33,7 +34,7 @@ const SHRINK = 0.9; // of the height of a block above its ground (the photograph
 // and on to the object lies below the straight ray to the object, so a
 // block that stands in the one's way stands in the other's. The same test
 // holds for them.
-export const occlusion = { on: true, memo: true, lazy: true, fastAngles: true, angleCheck: null, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
+export const occlusion = { on: true, lazy: true, fastAngles: true, angleCheck: null, cullAt: true, camera: null, tested: 0, hidden: 0, mirrors: new Set() };
 
 let H = null, X0 = 0, Z0 = 0, W = 0, D = 0, cullLive = false; // occluder tops (world heights, relief included)
 // Steps along a ray: every cell near, then further apart (a cell skipped
@@ -313,13 +314,7 @@ function objectHidden(o) {
   const b = occBox(o);
   Q.set(b);
   if (tooFar(o)) return true;
-  if (!live) return false;
-  // (already asked this frame from its box's copy of the same numbers)
-  if (o._ocF === frame && occlusion.memo && sameBox(o._ocB, o._ocI, b)) return o._ocR;
-  return occludedQ();
-}
-function sameBox(P, i, b) {
-  return P[i] === b[0] && P[i + 1] === b[1] && P[i + 2] === b[2] && P[i + 3] === b[3] && P[i + 4] === b[4];
+  return live && occludedQ();
 }
 // The box the test above takes for an object: x0, z0, x1, z1, top (kept
 // while its matrix and instances stay).
@@ -327,6 +322,14 @@ function occBox(o) {
   const mw = o.matrixWorld.elements;
   let c = o._occ;
   if (c && c.v === (o.isInstancedMesh ? o.instanceMatrix.version : -1) && c.m[0] === mw[0] && c.m[12] === mw[12] && c.m[13] === mw[13] && c.m[14] === mw[14] && c.m[2] === mw[2] && c.m[10] === mw[10]) return c.b;
+  c = o._occ || (o._occ = { m: new Float64Array(16), b: new Float64Array(5), v: 0 });
+  c.m.set(mw);
+  c.v = o.isInstancedMesh ? o.instanceMatrix.version : -1;
+  c.b.set(boxOf(o));
+  return c.b;
+}
+const _q = new Float64Array(5); // (what boxOf hands back)
+function boxOf(o) {
   // Boxes for what has them (cells, instanced meshes), else the sphere.
   const geo = o.geometry;
   const bb = o.isInstancedMesh ? (o.boundingBox || (o.computeBoundingBox(), o.boundingBox)) : geo.boundingBox;
@@ -337,95 +340,117 @@ function occBox(o) {
     _box.min.set(_s.center.x - _s.radius, _s.center.y - _s.radius, _s.center.z - _s.radius);
     _box.max.set(_s.center.x + _s.radius, _s.center.y + _s.radius, _s.center.z + _s.radius);
   }
-  const b = _box;
-  c = o._occ || (o._occ = { m: new Float64Array(16), b: new Float64Array(5), v: 0 });
-  c.m.set(mw);
-  c.v = o.isInstancedMesh ? o.instanceMatrix.version : -1;
-  const q = c.b;
+  const b = _box, q = _q;
   q[0] = b.min.x; q[1] = b.min.z; q[2] = b.max.x; q[3] = b.max.z;
   q[4] = bentTop(o, b.min.x, b.min.z, b.max.x, b.max.z, b.max.y);
   return q;
 }
 
-// A set of objects hidden as one (chunker.js: the cells in a box of the
-// main view): each of them hidden, asked from their boxes as this test
-// sees them (occBox), copied together (P: five numbers each), without
-// going to the objects themselves. None that the test leaves alone
-// (noOcclude, a batch, a skinned mesh) or that three draws untested:
-// P.length 0, never hidden.
-export function occludersOf(list) {
-  const P = new Float64Array(list.length * 5);
-  for (let i = 0; i < list.length; i++) {
-    const o = list[i];
-    if (o.userData.noOcclude || o.isBatchedMesh || o.isSkinnedMesh || o.frustumCulled === false || !o.isMesh) return new Float64Array(0);
-    P.set(occBox(o), i * 5);
-  }
-  return P;
+// The chunker's cells, asked by their numbers (cellTest.js): the same box,
+// distance and answer of the frame, kept side by side instead of on the
+// objects, worked out again when the cell's source moved or changed.
+let nCap = 4096;
+let BX = new Float64Array(nCap * 6); // the box above (occBox), then userData.cullAt
+let BV = new Int32Array(nCap).fill(-1); // the version it is of
+let AF = new Int32Array(nCap).fill(-1), AR = new Uint8Array(nCap); // the frame it was last asked in, its answer
+function grow(i) {
+  if (i < nCap) return;
+  while (i >= nCap) nCap *= 2;
+  const b = new Float64Array(nCap * 6), v = new Int32Array(nCap).fill(-1), f = new Int32Array(nCap).fill(-1), r = new Uint8Array(nCap);
+  b.set(BX); v.set(BV); f.set(AF); r.set(AR);
+  BX = b; BV = v; AF = f; AR = r;
 }
-// Every one of them hidden for this camera's view (false whenever the
-// test would not run for it). Each object's answer is kept for the frame
-// (the boxes nest: a cell is asked again by the box inside, and by three's
-// own test after), on the object itself: list as given to occludersOf.
-// With the view's frustum (fr: the one three tests them against in that
-// render), one out of it counts as hidden too, without asking the horizon:
-// three would leave it out of the view first, before this test, so nothing
-// in the set would be drawn either way. (The boxes of the chunker reach
-// round the view's sides: some two cells in three asked here lay out of
-// view, behind the camera even, each of them worked out along the rays
-// there.)
-export const binFrustum = { on: true, out: 0 }; // (off for comparisons)
-export function allOccluded(camera, P, list, fr) {
-  if (!live || !P.length || !(camera === occlusion.camera || occlusion.mirrors.has(camera))) return false;
-  if (list === undefined || !occlusion.memo) {
-    for (let i = 0; i < P.length; i += 5) if (!occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4])) return false;
-    return true;
+function cellBox(i, o) {
+  grow(i);
+  const v = versionOf(i);
+  if (BV[i] !== v) {
+    BX.set(boxOf(o), i * 6);
+    BX[i * 6 + 5] = o.userData.cullAt || 0;
+    BV[i] = v; AF[i] = -1;
   }
-  const byFr = fr !== undefined && binFrustum.on && threeTest !== null;
-  for (let i = 0, j = 0; i < P.length; i += 5, j++) {
-    const o = list[j];
-    if (o._ocF === frame) {
-      if (o._ocR === false && !(byFr && !threeTest.call(fr, o))) return false;
+  return i * 6;
+}
+function cellHidden(i, o) {
+  const a = cellBox(i, o);
+  const d = BX[a + 5];
+  if (d > 0 && cullLive) {
+    const dx = Math.max(BX[a] - cx, 0, cx - BX[a + 2]), dz = Math.max(BX[a + 1] - cz, 0, cz - BX[a + 3]);
+    if (dx * dx + dz * dz > d * d) return true;
+  }
+  if (!live) return false;
+  // (already asked this frame by its box)
+  if (AF[i] === frame) return AR[i] === 1;
+  return occluded(BX[a], BX[a + 1], BX[a + 2], BX[a + 3], BX[a + 4]);
+}
+
+// A box of cells hidden as one (chunker.js: its cells in userData.leaves),
+// in the main view: every one of them hidden for this camera (false
+// whenever the test would not run for it). Each cell's answer is kept for
+// the frame: the boxes nest, a cell is asked again by the box inside, and
+// on its own after. A cell out of the view's frustum (fr) counts as hidden
+// too, without asking the horizon: it would be left out of the view first,
+// before this test, so nothing in the set would be drawn either way. (The
+// boxes reach round the view's sides: some two cells in three asked here
+// lay out of view, behind the camera even, each of them worked out along
+// the rays there.)
+export const binFrustum = { on: true, out: 0 }; // (off for comparisons)
+export function allOccluded(camera, box, fr) {
+  if (!live || !(camera === occlusion.camera || occlusion.mirrors.has(camera))) return false;
+  const ud = box.userData, list = ud.leaves, byFr = binFrustum.on;
+  // (the cells' numbers: they last as long as the box)
+  const ids = ud.leafIds || (ud.leafIds = Int32Array.from(list, (k) => k._ni));
+  for (let j = 0; j < ids.length; j++) {
+    const i = ids[j], o = list[j], a = cellBox(i, o);
+    if (AF[i] === frame) {
+      if (AR[i] === 0 && !(byFr && !cellIn(fr, i, o))) return false;
       continue;
     }
-    if (byFr && !threeTest.call(fr, o)) { binFrustum.out++; continue; }
-    const r = occluded(P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 4]);
-    o._ocF = frame; o._ocR = r; o._ocB = P; o._ocI = i;
+    if (byFr && !cellIn(fr, i, o)) { binFrustum.out++; continue; }
+    const r = occluded(BX[a], BX[a + 1], BX[a + 2], BX[a + 3], BX[a + 4]);
+    AF[i] = frame; AR[i] = r ? 1 : 0;
     if (!r) return false;
   }
   return true;
 }
-// Their ground box and lowest top (x0, z0, x1, z1, low: five numbers),
-// for noneOccluded.
-export function occludersSpan(P) {
-  const S = new Float64Array(5);
-  S[0] = S[1] = S[4] = Infinity; S[2] = S[3] = -Infinity;
-  for (let i = 0; i < P.length; i += 5) {
-    S[0] = Math.min(S[0], P[i]); S[1] = Math.min(S[1], P[i + 1]); S[2] = Math.max(S[2], P[i + 2]); S[3] = Math.max(S[3], P[i + 3]);
-    S[4] = Math.min(S[4], P[i + 4]);
+// None of the cells of box number i (nor of any box inside it) can be
+// hidden this frame (see clear): the boxes inside need not be asked. Asked
+// from their ground box and lowest top together, kept under the box's own
+// number while the cells stay as they were.
+export function noneOccluded(i, box) {
+  if (!live) return false;
+  grow(i);
+  const v = versionOf(i), a = i * 6;
+  if (BV[i] !== v) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, low = Infinity;
+    for (const o of box.userData.leaves) {
+      const c = cellBox(o._ni, o);
+      x0 = Math.min(x0, BX[c]); z0 = Math.min(z0, BX[c + 1]); x1 = Math.max(x1, BX[c + 2]); z1 = Math.max(z1, BX[c + 3]);
+      low = Math.min(low, BX[c + 4]);
+    }
+    BX[a] = x0; BX[a + 1] = z0; BX[a + 2] = x1; BX[a + 3] = z1; BX[a + 4] = low;
+    BV[i] = v;
   }
-  return S;
-}
-// None of them (nor of any set inside the span S) can be hidden this
-// frame (see clear): the boxes inside need not be asked.
-export function noneOccluded(S) {
-  if (!live || !(S[4] < Infinity)) return false;
-  Q.set(S);
-  return clearQ();
+  return clear(BX[a], BX[a + 1], BX[a + 2], BX[a + 3], BX[a + 4]);
 }
 
-// (three's own frustum test of an object, before any of the tests added to it)
-let threeTest = null;
 let installed = false;
 export function installOcclusion(renderer) {
   if (installed) return;
   installed = true;
   let active = false, mirror = false;
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
-  threeTest = orig;
   F.intersectsObject = function (object) {
-    if (!orig.call(this, object)) return false;
+    // (a cell of the chunker, asked by its number: cellTest.js)
+    const i = asked;
+    if (i >= 0 ? !cellIn(this, i, object) : !orig.call(this, object)) return false;
     // (the river mirror: where no water reads it, see mirrorCull.js)
-    if (mirror && !object.isBatchedMesh && !object.isSkinnedMesh && mirrorHidden(object)) return false;
+    if (mirror && (i >= 0 || (!object.isBatchedMesh && !object.isSkinnedMesh)) && mirrorHidden(object)) return false;
+    if (i >= 0) {
+      if (!active) return true;
+      occlusion.tested++;
+      if (cellHidden(i, object)) { occlusion.hidden++; return false; }
+      return true;
+    }
     if (!active || object.isBatchedMesh || object.isSkinnedMesh) return true;
     occlusion.tested++;
     if (objectHidden(object)) { occlusion.hidden++; return false; }
@@ -463,3 +488,9 @@ export function occlusionProbe(angle, n = 40) {
 
 // (benches: the test set up for any camera)
 occlusion.frameFor = occlusionFrame;
+
+// (proofs: the box a cell is asked by, and the one worked out afresh)
+export function cellBoxes(o) {
+  const a = cellBox(o._ni, o);
+  return { kept: Array.from(BX.subarray(a, a + 6)), now: [...boxOf(o), o.userData.cullAt || 0] };
+}

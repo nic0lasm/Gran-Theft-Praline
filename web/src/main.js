@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { installMatrixUpdate } from './render/matrices.js';
 import { LoadProgress } from './ui/loadProgress.js';
+import { asideGame, dropAside, watchContext } from './ui/recover.js';
 import { preload as preloadSounds } from './audio/bank.js';
 
 installMatrixUpdate();
@@ -17,6 +18,7 @@ const progress = new LoadProgress();
 // (the short sounds fetched and decoded while the city loads)
 preloadSounds();
 const game = new Game(document.getElementById('app'));
+watchContext(game);
 window.__gtp = game; // handy for debugging from the console
 window.__THREE = THREE; // (and for the tests: objects of the game's own three)
 game.fastMatrices = installMatrixUpdate; // (on/off, for comparisons)
@@ -33,14 +35,18 @@ game.init(progress).then(() => {
   const title = document.getElementById('title');
   title.style.display = 'flex';
   const cont = document.getElementById('btn-continue');
-  cont.style.display = game.hasSave() ? 'block' : 'none';
+  // (a game put aside when the graphics card let go: ui/recover.js)
+  const aside = asideGame();
+  cont.style.display = aside || game.hasSave() ? 'block' : 'none';
+  if (aside) cont.textContent = 'Reprendre la partie';
   const start = (load) => {
+    dropAside();
     title.style.display = 'none';
     document.getElementById('hud').style.display = 'block';
     game.newGame(load);
   };
   document.getElementById('btn-new').onclick = () => start(false);
-  cont.onclick = () => start(true);
+  cont.onclick = () => start(aside || true);
   document.getElementById('btn-resume').onclick = () => game.setPaused(false);
   document.getElementById('btn-save').onclick = () => {
     game.hud.toast('Sauvegarde : allez à la planque (marqueur vert).');

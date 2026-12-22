@@ -339,6 +339,8 @@ shadowWatch(fadeTex); shadowWatch(cutTex); shadowWatch(hautTex);
 const hautBoxes = [];
 const boxes = [], far = new Uint8Array(2 * N);
 let stream = null; // (buildSliceBlocks)
+const seenBox = new Array(N).fill(undefined), lookAt = new Float64Array(N), lastPos = { x: 0, y: 0, z: 0 };
+let gone = 0; // metres the camera has gone
 export function updateNear(pos, dt = Infinity) {
   const f = NEAR.fade.value, step = dt / FADE_T;
   let changed = false;
@@ -351,10 +353,18 @@ export function updateNear(pos, dt = Infinity) {
       if (byte !== fadeBytes[k]) { fadeBytes[k] = byte; changed = true; }
     }
   };
+  // (a block whose fades are done is looked at again only once the camera
+  // has gone as far as it stood from the nearer of the two distances: the
+  // hundreds of blocks of the city, for a handful near a change)
+  gone += Math.hypot(pos.x - lastPos.x, pos.y - lastPos.y, pos.z - lastPos.z);
+  lastPos.x = pos.x; lastPos.y = pos.y; lastPos.z = pos.z;
   for (let i = 0; i < N; i++) {
-    const b = boxes[i] || hautBoxes[i];
+    const b = boxes[i] || hautBoxes[i] || null;
+    if (b === seenBox[i] && gone < lookAt[i]) continue;
+    seenBox[i] = b;
     if (!b) {
       to(i, 0); to(N + i, 0);
+      lookAt[i] = f[i] === 0 && f[N + i] === 0 ? Infinity : 0;
       continue;
     }
     const d = b.distanceToPoint(pos);
@@ -362,6 +372,7 @@ export function updateNear(pos, dt = Infinity) {
     // (second slot: the walls of a sharp block that keep the game's floors up close)
     to(N + i, blocks[i].pres ? by : 0);
     to(i, blocks[i].pres ? 1 : by);
+    lookAt[i] = f[i] === far[i] && f[N + i] === far[N + i] ? gone + Math.min(Math.abs(d - FAR_AT), Math.abs(d - NEAR_AT)) - 0.01 : 0;
   }
   if (changed) fadeTex.needsUpdate = true;
   if (stream) stream.update(pos, dt);

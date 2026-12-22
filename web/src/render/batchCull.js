@@ -104,6 +104,26 @@ function resort(n, far, prev, prevN) {
 // (batchCells.on = false: every instance tested, as before; comparisons)
 export const batchCells = { on: true, sight: true, fastSphere: true, check: false, checked: 0, bad: 0 };
 
+// A batch with nothing of its own in a view (its tests, below, have just
+// said so) still had its program, its uniforms and its state set for a draw
+// of nothing: left out. One time in 31 it goes through all the same (and
+// its first few times), so that its program follows the scene's lights and
+// is there when something of it walks into view.
+const EVERY = 31, FIRST = 8;
+export function skipEmptyBatches(renderer) {
+  if (renderer.emptyBatches) return;
+  const draw = renderer.renderBufferDirect, seen = new WeakMap();
+  const st = renderer.emptyBatches = { on: true, left: 0 };
+  renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    if (object.isBatchedMesh === true && object._multiDrawCount === 0 && st.on) {
+      const n = (seen.get(object) || 0) + 1;
+      seen.set(object, n);
+      if (n > FIRST && n % EVERY !== 0) { st.left++; return; }
+    }
+    draw.call(renderer, camera, scene, geometry, material, object, group);
+  };
+}
+
 export function fastCulling(mesh) {
   const proto = THREE.BatchedMesh.prototype;
   // (tops: the sphere's top in the world, the relief under it added, for

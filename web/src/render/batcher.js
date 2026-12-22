@@ -13,7 +13,10 @@
 // userData.batchGroup share one batch whatever their colour (car paint):
 // each instance takes its own material's colour, or with
 // userData.batchEmissive its own emissive intensity (car lamps: lit,
-// braking or off, one batch for every car).
+// braking or off, one batch for every car). Materials that are only a
+// colour, a roughness and a metalness (bumpers, wheels, tools, shoes: some
+// fifty of them in a street) share one batch as well (looks, below): a
+// draw for all of them, where each was one in every view.
 //
 // A source is hidden from every camera through its layer mask (its
 // `visible` flag keeps its meaning for the game) and comes back on its own
@@ -51,6 +54,53 @@ function emissiveTemplate(mat) {
   return mat;
 }
 const own = (m, k) => Object.prototype.hasOwnProperty.call(m, k);
+
+// ---- Looks: plain materials drawn together -------------------------------
+// A standard material that is nothing but a colour, a roughness and a
+// metalness: each instance carries its own in the batch's colour texture,
+// the last two packed in its alpha (thousandths and hundredths: a material
+// that does not fall on them keeps a batch of its own), and the shader
+// reads them back. The rest is three's own, so the picture is the same.
+const TEXTURES = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap', 'alphaMap', 'lightMap', 'displacementMap', 'envMap'];
+const LOOK = 'look';
+const R_STEPS = 1000, M_STEPS = 100;
+const packLook = (m) => Math.round(m.roughness * R_STEPS) + (R_STEPS + 1) * Math.round(m.metalness * M_STEPS);
+const whole = (x) => Math.abs(x - Math.round(x)) < 1e-6;
+export const looks = { on: true }; // (off for comparisons, before the game starts)
+function isLook(m) {
+  if (!looks.on || m.type !== 'MeshStandardMaterial' || m.vertexColors || m.transparent || m.side !== THREE.FrontSide || m.flatShading || m.wireframe) return false;
+  if (m.emissive.r !== 0 || m.emissive.g !== 0 || m.emissive.b !== 0) return false;
+  if (m.opacity !== 1 || m.alphaTest !== 0 || m.alphaHash || m.alphaToCoverage || m.blending !== THREE.NormalBlending || !m.depthWrite || !m.depthTest || m.depthFunc !== THREE.LessEqualDepth || !m.colorWrite) return false;
+  if (m.polygonOffset || !m.fog || m.dithering || !m.toneMapped || !m.visible || m.envMapIntensity !== 1 || m.shadowSide !== null || m.stencilWrite || m.clippingPlanes) return false;
+  for (let i = 0; i < TEXTURES.length; i++) if (m[TEXTURES[i]]) return false;
+  if (own(m, 'onBeforeCompile') || own(m, 'customProgramCacheKey')) return false;
+  for (const k in m.userData) return false; // (something else has an eye on it)
+  return m.roughness >= 0 && m.roughness <= 1 && m.metalness >= 0 && m.metalness <= 1 && whole(m.roughness * R_STEPS) && whole(m.metalness * M_STEPS);
+}
+function lookGeometry(geo) {
+  const p = geo.attributes.position, n = geo.attributes.normal;
+  return !!p && !!n && p.itemSize === 3 && n.itemSize === 3 && !p.normalized && !n.normalized && p.array.constructor === Float32Array && n.array.constructor === Float32Array;
+}
+function lookTemplate() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
+  mat.name = LOOK;
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb;')
+      .replace('#include <roughnessmap_fragment>', `float lookA = floor( vColor.a + 0.5 ), lookM = floor( lookA / ${R_STEPS + 1}.0 );\nfloat roughnessFactor = ( lookA - lookM * ${R_STEPS + 1}.0 ) / ${R_STEPS}.0;`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = lookM / ${M_STEPS}.0;`);
+  };
+  mat.customProgramCacheKey = () => 'batch-look';
+  return mat;
+}
+// (what a batch of looks keeps of a geometry: no texture, no uv)
+function lookLayout(geo) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', geo.attributes.position);
+  g.setAttribute('normal', geo.attributes.normal);
+  if (geo.index) g.setIndex(geo.index);
+  return g;
+}
 
 // x -> -x, with triangles turned back the right way round.
 function mirrored(src) {
@@ -103,8 +153,9 @@ function drawsItself(o) {
 }
 
 class Batch {
-  constructor(scene, material, geo, castShadow, receiveShadow, colored) {
+  constructor(scene, material, geo, castShadow, receiveShadow, colored, look = false) {
     this.colored = colored;
+    this.look = look; // (its instances' colours are written when they come in, and by watchLooks)
     // Small to start with, doubled as needed (there are dozens of batches).
     this.verts = 4096;
     this.indices = geo.index ? 8192 : 0;
@@ -112,7 +163,8 @@ class Batch {
     this.mesh = new THREE.BatchedMesh(this.instances, this.verts, this.indices || undefined, material);
     // Colour texture from the start (white), not at the first setColorAt:
     // the shader a batch is compiled with ahead of time stays its own.
-    if (colored) this.mesh._initColorsTexture();
+    if (colored || look) this.mesh._initColorsTexture();
+    if (look) this.mesh._initializeGeometry(lookLayout(geo));
     fastCulling(this.mesh);
     this.mesh.frustumCulled = false; // its own bounds go stale as people walk: cull per instance
     this.mesh.perObjectFrustumCulled = true;
@@ -218,6 +270,7 @@ export class Batcher {
     this.bySrc = new Map(); // source geometry -> its entries (for dispose)
     this.list = []; // the same entries, for a fast loop
     this.templates = new Map(); // batchGroup -> white copy of the material
+    this.looked = new Map(); // material drawn as a look -> { n: its entries, r, g, b, a: as last written }
     this.mirrors = new WeakMap(); // geometry -> mirrored copy
     this.frame = 0;
     this.todo = []; // meshes a scan found, taken in a few at a time
@@ -256,8 +309,12 @@ export class Batcher {
 
   groupOf(m) { return m.userData.batchGroup || null; }
 
+  // (a look: with a plain geometry, whatever else it carries)
+  lookOf(m, geo) { return !this.groupOf(m) && isLook(m) && lookGeometry(geo); }
+
   keyOf(mesh, geo) {
     const m = mesh.material;
+    if (this.lookOf(m, geo)) return `${LOOK}|${geo.index ? 'i' : 'n'}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
     return `${this.groupOf(m) || m.uuid}|${signature(geo)}|${mesh.castShadow ? 1 : 0}${mesh.receiveShadow ? 1 : 0}`;
   }
 
@@ -268,7 +325,11 @@ export class Batcher {
     for (let k = 2; b && !b.fits(geo); k++) b = this.batches.get(key = base + '#' + k);
     if (!b) {
       let mat = m;
-      if (group) {
+      const look = this.lookOf(m, geo);
+      if (look) {
+        mat = this.templates.get(LOOK);
+        if (!mat) this.templates.set(LOOK, mat = lookTemplate());
+      } else if (group) {
         mat = this.templates.get(group);
         if (!mat) {
           mat = m.clone();
@@ -279,7 +340,7 @@ export class Batcher {
           this.templates.set(group, mat);
         }
       }
-      b = new Batch(this.scene, mat, geo, mesh.castShadow, mesh.receiveShadow, !!group);
+      b = new Batch(this.scene, mat, geo, mesh.castShadow, mesh.receiveShadow, !!group, look);
       this.batches.set(key, b);
     }
     return b;
@@ -390,7 +451,7 @@ export class Batcher {
       if (o.isBatchedMesh || !this.meshOk(o) || o.matrixWorld.determinant() < 0) return;
       if (this.batches.has(this.keyOf(o, o.geometry))) return;
       const pr = programOf(o.material);
-      const k = `${pr || o.material.uuid}|${this.groupOf(o.material) || ''}|${signature(o.geometry)}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}`;
+      const k = this.lookOf(o.material, o.geometry) ? this.keyOf(o, o.geometry) : `${pr || o.material.uuid}|${this.groupOf(o.material) || ''}|${signature(o.geometry)}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}`;
       if (!reps.has(k)) reps.set(k, o);
     });
     return this.prepare({ traverse: (f) => { for (const o of reps.values()) f(o); } }, 1);
@@ -426,6 +487,7 @@ export class Batcher {
       pv: src.attributes.position.version, nv: src.attributes.normal ? src.attributes.normal.version : 0,
       last: new Float64Array(16).fill(NaN), at: this.list.length,
     };
+    if (b.look) this.wearLook(e);
     this.entries.set(o, e);
     this.list.push(e);
     const ck = this.groupOf(e.mat) || e.mat;
@@ -442,7 +504,37 @@ export class Batcher {
     }
   }
 
+  // An instance's colour, roughness and metalness.
+  wearLook(e) {
+    let l = this.looked.get(e.mat);
+    if (l === undefined) this.looked.set(e.mat, l = { n: 0, r: 0, g: 0, b: 0, a: 0 });
+    if (l.n++ === 0) { const c = e.mat.color; l.r = c.r; l.g = c.g; l.b = c.b; l.a = packLook(e.mat); }
+    this.writeLook(e, l);
+  }
+  writeLook(e, l) {
+    const t = e.batch.mesh._colorsTexture, d = t.image.data, i = e.inst * 4;
+    d[i] = l.r; d[i + 1] = l.g; d[i + 2] = l.b; d[i + 3] = l.a;
+    t.needsUpdate = true;
+  }
+
+  // Once a frame: a material drawn as a look that changed. Another colour
+  // or finish: written to its instances; no longer a look (lit, faded,
+  // painted with a picture): they draw themselves until the next scan.
+  watchLooks() {
+    for (const [m, l] of this.looked) {
+      const c = m.color;
+      const ok = isLook(m);
+      if (ok && c.r === l.r && c.g === l.g && c.b === l.b && packLook(m) === l.a) continue;
+      const es = [];
+      for (const e of this.entries.values()) if (e.mat === m && e.batch.look) es.push(e);
+      if (ok) { l.r = c.r; l.g = c.g; l.b = c.b; l.a = packLook(m); for (const e of es) this.writeLook(e, l); continue; }
+      for (const e of es) if (e.asleep) this.wake(e.asleep);
+      for (const e of es) if (this.entries.get(e.o) === e) this.untrack(e.o, e);
+    }
+  }
+
   untrack(o, e, restore = true) {
+    if (e.batch.look) { const l = this.looked.get(e.mat); if (l && --l.n === 0) this.looked.delete(e.mat); }
     e.batch.removeInstance(e.inst);
     e.batch.release(e.geo);
     if (restore) { o.layers.mask = e.mask; branchTouched(o); }
@@ -542,6 +634,7 @@ export class Batcher {
     // (a full walk on the first frame: a new game's whole street at once)
     if (this.frame++ === 0) this.scan(); else this.scanSome();
     if (this.todo.length) this.trackSome();
+    this.watchLooks();
     const scene = this.scene, list = this.list;
     // (a sleeper taken out of the scene stops drawing)
     for (const r of this.sleeping) {

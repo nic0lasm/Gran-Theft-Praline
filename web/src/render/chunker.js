@@ -28,9 +28,9 @@
 
 import * as THREE from 'three';
 import { freeAfterUpload } from './release.js';
-import { reliefMaxOver } from '../world/relief.js';
 import { branchTouched } from './emptyBranches.js';
-import { occludersOf, occludersSpan, allOccluded, noneOccluded, occlusionLive } from './occlusion.js';
+import { sourceId, touchSource, newNode, freeNode, cellMatrixWorld, newTurn, nodeOut, ask } from './cellTest.js';
+import { allOccluded, noneOccluded, occlusionLive } from './occlusion.js';
 
 const SIZES = [96, 128, 192, 256, 384]; // cell sides tried, in metres
 // A cell is one more draw call per pass: worth it only for so many
@@ -307,8 +307,8 @@ function refreshInstCells(src, kids, cell) {
   } finally { CELL = prev; }
   if (total !== n) return false;
   const g = src.geometry;
-  cellsVer++; // (the cells' bounds change: see groupOut)
-  src._cellsV = (src._cellsV || 0) + 1;
+  src._cellsV = (src._cellsV || 0) + 1; // (the cells' bounds change)
+  touchSource(sourceId(src));
   const instAttrs = Object.entries(g.attributes).filter(([, at]) => at.isInstancedBufferAttribute);
   for (const k of kids) {
     const list = k.userData.srcIdx, ma = k.instanceMatrix.array;
@@ -424,7 +424,7 @@ function plainGroup(src, leaves, farIndex) {
 // the sun's map) a box wholly out of its frustum is hidden for that draw,
 // and the renderer skips what is inside without looking. Its sphere holds
 // its cells' spheres as three tests them, grown by the highest relief
-// under it (groupOut): out of one plane, each cell would have been found
+// under it (cellTest.js nodeOut): out of one plane, each cell would have been found
 // out of view on its own, so the same cells are drawn. A group comes
 // first in its box, before its cells, as installSupers wants.
 const BIN_LEVELS = 3; // (>= SUP_LEVELS: each group has a box of its own)
@@ -470,7 +470,7 @@ function binTree(o, kids, sups) {
     box.matrixAutoUpdate = false;
     box.matrixStatic = true; // (see matrices.js)
     box.userData.bin = true;
-    box._chSrc = o;
+    box._ni = newNode(sourceId(o));
     box.userData.leaves = b.leaves;
     box.userData.boxes = [];
     for (const m of list) { box.add(m); if (m.userData.bin) box.userData.boxes.push(m); }
@@ -494,26 +494,9 @@ function binTree(o, kids, sups) {
 // after the draw, in finally).
 // In the main view (and the mirrors that share its test) a box whose
 // cells are all hidden behind the blocks is left out as well, each cell
-// asked as occlusion.js would ask it in three's test (occludersOf, kept
-// while the cells stay as they were: see groupOut), at once.
+// asked as occlusion.js would ask it in three's test, at once.
 const _binFr = new THREE.Frustum(), _binM = new THREE.Matrix4();
-export const binOcclusion = { on: true, fast: true, hidden: 0, clear: 0, redo: 0 }; // (off for comparisons)
-function boxOccluders(box) {
-  const ud = box.userData, e = box.matrixWorld.elements;
-  const ver = box._chSrc !== undefined ? box._chSrc._cellsV : cellsVer;
-  let K = ud._occK;
-  let moved = K === undefined || K[16] !== ver;
-  if (!moved) for (let k = 0; k < 16; k++) if (K[k] !== e[k]) { moved = true; break; }
-  if (moved) {
-    if (K === undefined) K = ud._occK = new Float64Array(17);
-    for (let k = 0; k < 16; k++) K[k] = e[k];
-    K[16] = ver;
-    binOcclusion.redo++;
-    ud._occP = occludersOf(ud.leaves);
-    ud._occS = occludersSpan(ud._occP);
-  }
-  return ud._occP;
-}
+export const binOcclusion = { on: true, fast: true, hidden: 0, clear: 0 }; // (off for comparisons)
 // (a box whose span the horizon leaves clear: no box inside it can be
 // hidden either, they are not asked)
 function hideBins(fr, hid, camera) {
@@ -521,11 +504,10 @@ function hideBins(fr, hid, camera) {
   const fast = binOcclusion.fast;
   const walk = (box, occ) => {
     chunkBins.tested++;
-    if (groupOut(fr, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
+    if (nodeOut(fr, box._ni, box)) { box.visible = false; hid.push(box); chunkBins.hidden++; return; }
     if (occ) {
-      const P = boxOccluders(box);
-      if (fast && P.length && noneOccluded(box.userData._occS)) { occ = false; binOcclusion.clear++; }
-      else if (allOccluded(camera, P, fast ? box.userData.leaves : undefined, fr)) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
+      if (fast && noneOccluded(box._ni, box)) { occ = false; binOcclusion.clear++; }
+      else if (allOccluded(camera, box, fr)) { box.visible = false; hid.push(box); binOcclusion.hidden++; return; }
     }
     const sub = box.userData.boxes;
     for (let i = 0; i < sub.length; i++) walk(sub[i], occ);
@@ -608,8 +590,8 @@ export class Chunker {
   }
 
   build(o, mask) {
-    cellsVer++;
     o._cellsV = (o._cellsV || 0) + 1;
+    touchSource(sourceId(o));
     CELL = cellSize(o);
     this.lastCell = CELL;
     const cells = CELL ? (o.isInstancedMesh ? instCells(o) : meshCells(o)) : null;
@@ -647,6 +629,8 @@ export class Chunker {
     m.matrixAutoUpdate = false;
     m.layers.mask = mask;
     m.raycast = () => {}; // (the source answers rays)
+    m._ni = newNode(sourceId(o));
+    m.updateMatrixWorld = cellMatrixWorld; // (its source moved: cellTest.js)
     this.copyFlags(o, m);
   }
 
@@ -686,7 +670,6 @@ export class Chunker {
         S.castShadow = false;
         S.userData.level = L;
         S.userData.key = k;
-        S._chSrc = o;
         S.userData.superOf = l.map((n) => n.m);
         S.userData.leaves = leaves;
         S.userData.owned = owned;
@@ -739,10 +722,12 @@ export class Chunker {
   }
 
   clear(o, e) {
-    cellsVer++;
     o._cellsV = (o._cellsV || 0) + 1;
-    for (const m of e.kids.tops || []) { o.remove(m); BINS.delete(m); }
+    touchSource(sourceId(o));
+    const drop = (b) => { for (const c of b.userData.boxes) drop(c); freeNode(b._ni); };
+    for (const m of e.kids.tops || []) { o.remove(m); BINS.delete(m); if (m.userData.bin) drop(m); }
     for (const k of e.kids) {
+      freeNode(k._ni);
       if (k.parent) k.parent.remove(k);
       if (k.isInstancedMesh) { k.dispose(); if (k.geometry.userData.chunkOwned) k.geometry.dispose(); }
       // (a plain cell's geometry shares the source's buffers: it is let go
@@ -890,50 +875,11 @@ export class Chunker {
 // without asking the cache, which then took them for gone and redrew
 // itself every quarter second.)
 let tok = 0;
-export function superPass() { tok++; }
+export function superPass() { tok++; newTurn(); }
 
 // A group wholly out of a frustum: every cell under it is out too, asked
-// once for the group instead of once per cell (in every view, the sun's
-// map included, whose cells are otherwise each asked in turn: some three
-// thousand a frame on foot). The group's sphere encloses its cells'
-// spheres as three tests them, grown by the highest relief under it (the
-// relief's own test lifts a sphere by at most that, relief.js): out of
-// one plane, each cell is out of it whatever three would ask, so the same
-// cells are drawn.
-let cellsVer = 0; // (any cell built, dropped or its instances moved)
-const _gs = new THREE.Sphere(), _ls = new THREE.Sphere();
-export const groupCull = { on: true, redo: 0 }; // (off for comparisons; redo: bounds worked out again)
-function groupOut(fr, a) {
-  const ud = a.userData;
-  if (ud._oT === tok && ud._oF === fr) return ud._oV;
-  const e = a.matrixWorld.elements;
-  // (worked out again when its own source's cells changed, or it moved;
-  // groups made before sources kept a version: any cell anywhere)
-  const ver = a._chSrc !== undefined ? a._chSrc._cellsV : cellsVer;
-  let U = ud._U;
-  let moved = U === undefined || U[4] !== ver;
-  if (!moved) for (let k = 0; k < 16; k++) if (U[8 + k] !== e[k]) { moved = true; break; }
-  if (moved) {
-    groupCull.redo++;
-    const L = ud.leaves;
-    for (let i = 0; i < L.length; i++) {
-      const c = L[i];
-      if (c.boundingSphere !== undefined) { if (c.boundingSphere === null) c.computeBoundingSphere(); _ls.copy(c.boundingSphere); } else { if (c.geometry.boundingSphere === null) c.geometry.computeBoundingSphere(); _ls.copy(c.geometry.boundingSphere); }
-      _ls.applyMatrix4(c.matrixWorld);
-      if (i === 0) _gs.copy(_ls); else _gs.union(_ls);
-    }
-    const p = _gs.center, r = _gs.radius;
-    if (U === undefined) U = ud._U = new Float64Array(24);
-    U[0] = p.x; U[1] = p.y; U[2] = p.z; U[3] = r + Math.max(0, reliefMaxOver(p.x - r, p.z - r, p.x + r, p.z + r)) + 1;
-    U[4] = ver;
-    for (let k = 0; k < 16; k++) U[8 + k] = e[k];
-  }
-  let out = false;
-  const planes = fr.planes;
-  for (let k = 0; k < 6; k++) { const pl = planes[k], n = pl.normal; if (n.x * U[0] + n.y * U[1] + n.z * U[2] + pl.constant < -U[3]) { out = true; break; } }
-  ud._oT = tok; ud._oF = fr; ud._oV = out;
-  return out;
-}
+// once for the group instead of once per cell (cellTest.js nodeOut).
+export const groupCull = { on: true }; // (off for comparisons)
 let supersInstalled = false;
 export function installSupers(renderer) {
   if (supersInstalled) return;
@@ -943,40 +889,46 @@ export function installSupers(renderer) {
   if (renderer) {
     const render = renderer.render;
     renderer.render = function (scene, camera) {
-      tok++;
+      superPass();
       if (!chunkBins.on || !BINS.size || scene !== chunkBins.scene || !camera.isCamera || camera.isArrayCamera) return render.call(this, scene, camera);
       // (the frustum three will take, worked out the same way)
       if (camera.parent === null && camera.matrixWorldAutoUpdate === true) camera.updateMatrixWorld();
       _binM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       _binFr.setFromProjectionMatrix(_binM, this.coordinateSystem, camera.reversedDepth);
-      tok++; // (groupOut keeps its answers per turn and frustum object: this one is reused)
-      return binDraw(_binFr, () => { tok++; return render.call(this, scene, camera); }, camera);
+      superPass(); // (answers are kept per turn and frustum object: this one is reused)
+      return binDraw(_binFr, () => { superPass(); return render.call(this, scene, camera); }, camera);
     };
     // The sun's map: its light's frustum (one light: the sun).
     const sm = renderer.shadowMap, shadows = sm.render;
     sm.render = function (lights, scene, camera) {
       const l = lights && lights.length === 1 ? lights[0] : null;
+      superPass();
       if (!chunkBins.on || !BINS.size || scene !== chunkBins.scene || !l || !l.isDirectionalLight || !l.shadow || !this.enabled || (!this.autoUpdate && !this.needsUpdate)) return shadows.call(this, lights, scene, camera);
       l.shadow.updateMatrices(l);
-      tok++;
-      return binDraw(l.shadow.getFrustum(), () => { tok++; return shadows.call(this, lights, scene, camera); });
+      superPass();
+      return binDraw(l.shadow.getFrustum(), () => { superPass(); return shadows.call(this, lights, scene, camera); });
     };
   }
+  // (each cell's answer, by its number: the turn and the frustum it was for)
+  let AT = new Float64Array(4096).fill(-1), AV = new Uint8Array(4096);
+  const AF = [];
   const leaf = (fr, c) => {
-    if (c._supT === tok && c._supF === fr) return c._supV;
-    const v = inner.call(fr, c);
-    c._supT = tok; c._supF = fr; c._supV = v;
+    const i = c._ni;
+    if (i >= AT.length) { const t = new Float64Array(AT.length * 2).fill(-1), v = new Uint8Array(AT.length * 2); t.set(AT); v.set(AV); AT = t; AV = v; }
+    if (AT[i] === tok && AF[i] === fr) return AV[i] === 1;
+    const v = ask(inner, fr, i, c);
+    AT[i] = tok; AF[i] = fr; AV[i] = v ? 1 : 0;
     return v;
   };
   F.intersectsObject = function (o) {
     const ud = o.userData, up = ud.up;
-    if (up === undefined && ud.superOf === undefined) return inner.call(this, o);
+    if (up === undefined && ud.superOf === undefined) return ud.chunk === true ? ask(inner, this, o._ni, o) : inner.call(this, o);
     if (up !== undefined) {
       for (let a = up; a; a = a.userData.up) { const L = a.userData.level; if (openAt[L] === a && openFr[L] === this && openOk[L]) return false; }
-      if (groupCull.on) for (let a = up; a; a = a.userData.up) if (groupOut(this, a)) return false;
+      if (groupCull.on) for (let a = up; a; a = a.userData.up) if (nodeOut(this, a._ni, a)) return false;
     } else tok++; // (a group at the top: the start of its cells' turn)
     const leaves = ud.leaves;
-    if (leaves && groupCull.on && groupOut(this, o)) { const L = ud.level; openAt[L] = o; openFr[L] = this; openOk[L] = false; return false; }
+    if (leaves && groupCull.on && nodeOut(this, o._ni, o)) { const L = ud.level; openAt[L] = o; openFr[L] = this; openOk[L] = false; return false; }
     if (!leaves) return leaf(this, o);
     let ok = chunkSupers.on && !ud.mixed;
     if (ok) for (let i = 0; i < leaves.length; i++) if (!leaf(this, leaves[i])) { ok = false; break; }

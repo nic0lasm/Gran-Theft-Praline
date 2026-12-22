@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { reliefAt } from '../world/relief.js';
 import { superPass } from './chunker.js';
+import { asked } from './cellTest.js';
 
 // (skinned: the people's avatars tested as well, their sphere set round the
 // waist wide enough for any pose, avatar.js; behind the camera their
@@ -268,7 +269,7 @@ export function installShadowCull(renderer) {
   const F = THREE.Frustum.prototype, orig = F.intersectsObject;
   F.intersectsObject = function (object) {
     if (C.mode && !cacheTest(object)) return false;
-    if (C.mode === 2 && outMemo.on) {
+    if (C.mode === 2 && outMemo.on && asked < 0) { // (a cell's own test is as short: cellTest.js)
       if (outFr !== this || C.outF !== C.turn) { outFrustum(this); C.outF = C.turn; }
       if (outKept(object)) {
         outMemo.kept++;

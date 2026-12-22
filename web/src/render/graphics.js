@@ -21,13 +21,14 @@ import { WEATHER } from '../systems/weather.js';
 import { WATER_FX } from '../world/water.js';
 import { WATER_Y } from '../world/riverScene.js';
 import { reliefAt } from '../world/relief.js';
-import { Batcher } from './batcher.js';
+import { Batcher, looks } from './batcher.js';
 import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker, installSupers, chunkSupers, groupCull, chunkBins, binOcclusion } from './chunker.js';
 import { uploadNow } from './release.js';
-import { batchCells, batchSort } from './batchCull.js';
-import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum } from './occlusion.js';
+import { batchCells, batchSort, skipEmptyBatches } from './batchCull.js';
+import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum, cellBoxes } from './occlusion.js';
+import { cellTest, threeIn } from './cellTest.js';
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
 import { installShadowCull, shadowCullFrame, shadowCull, shadowCache, outMemo } from './shadowCull.js';
 import { avatarFrame } from '../entities/avatar.js';
@@ -307,6 +308,7 @@ export class Graphics {
     // matrices are updated once per frame here rather than by every
     // render call (mirrors, main pass).
     this.batcher = new Batcher(scene);
+    if (/[?&]sanslots\b/.test(location.search)) looks.on = false; // (one batch per plain material, as before: comparisons)
     this.batcher.enabled = !this.software || /[?&]warm\b/.test(location.search); // the title screen stays light without a GPU (?warm: as with one)
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
@@ -340,8 +342,10 @@ export class Graphics {
     this.shadowCache = shadowCache;
     this.outMemo = outMemo; // (casters out of the sun's map kept out while nothing changed, shadowCull.js: off for comparisons)
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
+    skipEmptyBatches(this.renderer);
     this.batchSort = batchSort; // (the instances' order from the last frame's, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
+    this.cellTest = Object.assign(cellTest, { threeIn, cellBoxes }); // (the cells' tests on flat arrays: counts, and hooks for proofs)
     this.binFrustum = binFrustum; // (off for comparisons)
     this.occlusionProbe = occlusionProbe;
     this.lodPending = lodPending;

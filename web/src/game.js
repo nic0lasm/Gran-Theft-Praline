@@ -530,7 +530,8 @@ export class Game {
     // arrays sent and let go, as the first frame does: chunker.js, freeCpu)
     if (!this.gfx.chunker.frame) { this.scene.updateMatrixWorld(); this.gfx.chunker.scan(); }
     let data = null;
-    if (load) {
+    if (load && load.data) data = load.data; // (put aside as it stood: ui/recover.js)
+    else if (load) {
       try { data = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { data = null; }
     }
     const pl = this.player;
@@ -589,6 +590,10 @@ export class Game {
       this.sky.time = this.sky.lastTime = 9.5;
     }
     pl.x = this.spawnPoint.x; pl.z = this.spawnPoint.z;
+    if (load && load.data && Number.isFinite(load.x) && Number.isFinite(load.z)) { // (a place with no street near it: from the start)
+      const p = this.grid.landing(load.x, load.z);
+      if (p) { pl.x = p.x; pl.z = p.z; }
+    }
     this.safeGround.land(pl, 'départ');
     if (this.spawnYaw !== undefined) { this.cam.yaw = this.spawnYaw; this.cam.pitch = 0.12; pl.heading = this.spawnYaw + Math.PI; }
     this.pickups.init(this.save.pralines);
@@ -606,12 +611,23 @@ export class Game {
     this.interiors.pruneClothes();
   }
 
-  persist() {
+  // The game as it stands, and where: what ui/recover.js puts aside when
+  // the graphics card lets go of the page. (Indoors: at the door.)
+  aside() {
+    const pl = this.player, d = this.interior && this.interior.door;
+    return { data: this.saveData(), x: d ? d.x + d.nx * 1.4 : pl.x, z: d ? d.z + d.nz * 1.4 : pl.z };
+  }
+
+  saveData() {
     const pl = this.player;
-    const data = {
+    return {
       money: this.money, pralines: this.save.pralines, ammo: pl.ammo, weapon: pl.weapon, armor: pl.armor,
       health: pl.health, time: this.sky.time, date: dateKey(this.sky.date), mission: this.missions.index, stats: this.stats, stash: this.stash, stock: this.stock.count, outfits: this.save.outfits, boatRace: this.save.boatRace || null, myCar: this.myCar ? (this.myCar.store(), this.myCar.rec) : null, confiscated: this.confiscated, armory: this.armory.home, fishing: this.fishing.store(), wardrobe: this.wardrobe.store(), racket: this.racket.store(), fabrique: this.fabrique.store(), turf: this.turf.store(), burglary: this.burglary.store(), carExport: this.carExport.store(), cctv: this.cctv.store(), hose: this.hose.store(), stunts: this.stunts.store(), stocks: this.stocks.store(), atmRaid: this.atmRaid.store(), custody: this.custody.store(), carMeet: this.carMeet.store(), savedAt: Date.now(),
     };
+  }
+
+  persist() {
+    const data = this.saveData();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
   }
 
