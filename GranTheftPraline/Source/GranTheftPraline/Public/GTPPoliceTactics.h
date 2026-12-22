@@ -48,8 +48,8 @@ namespace GTPPoliceTactics
 		static const FProfile Table[6] = {
 			{0, 0.f, false, false, 0},
 			{1, 70.f, false, false, 0},
-			{2, 90.f, false, true, 0},
-			{3, 105.f, true, true, 2},
+			{3, 90.f, false, true, 0},
+			{4, 105.f, true, true, 2},
 			{4, 120.f, true, true, 2},
 			{4, 135.f, true, true, 2},
 		};

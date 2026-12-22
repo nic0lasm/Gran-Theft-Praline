@@ -1078,9 +1078,9 @@ bool AGTPPoliceDirector::FindInterceptPoint(const FVector& PlayerLocation, int32
 		return true;
 	};
 	const auto WayOn = [&Circuit, bOnCircuit](int InLane) { return bOnCircuit ? Circuit.Next(InLane) : -1; };
-	// A replacement at a replacement's distances, a flank car at those of a car that comes from in front.
-	const float Nearest = bFarSpawn ? ReplacementMinDistance : MinSpawnDistance * 1.6f;
-	const float Farthest = bFarSpawn ? FMath::Max(ReplacementMinDistance * 1.2f, LeashDistance * 0.85f) : MaxSpawnDistance * 1.4f;
+	// Its own distances (GTPPoliceIntercept::FSettings), replacement or flank car: he comes to it, out of his sight until then.
+	const float Nearest = GTPPoliceIntercept::NearestFor(static_cast<float>(Player->GetVelocity().Size2D()) * 0.036f, InterceptSettings);
+	const float Farthest = InterceptSettings.Farthest;
 	const FPoliceUpstreamLanes View{Lanes};
 	GTPPoliceIntercept::FPlace Place;
 	if (!GTPPoliceIntercept::Find(View, OnLane, AtPoint, static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y), Nearest, Farthest,
@@ -1217,7 +1217,7 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 	Unit.Car = Car;
 	Unit.bBlock = bBlock;
 	// Chase tuning: harder bends than the calm city driving, and a brake that holds the car to the corner ahead.
-	GTPDrive::SetChaseDriving(Unit.Settings);
+	GTPDrive::SetPoliceDriving(Unit.Settings);
 	Unit.Settings.SafeGap = 3.f;
 	// Behind a car that drives its way (a colleague, the traffic): a chase's time gap and pick-up, not the calm city ones.
 	Unit.Settings.IdmTimeGap = 0.7f;
@@ -1238,7 +1238,8 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 	if (!bBlock)
 	{
 		// Counted for the pursuit: how many cars were sent, and how near the player a replacement was made.
-		ChaseTally.NoteSent(FromPlayer, bFarSpawn);
+		// A car that waits in a side street does not drive to him: its distance is not a replacement's.
+		ChaseTally.NoteSent(FromPlayer, bFarSpawn && !bWaiting);
 		++ResponseSent;
 	}
 	// Made upstream it rolls from its first frame, as a car of the traffic does when it is given back to the solver

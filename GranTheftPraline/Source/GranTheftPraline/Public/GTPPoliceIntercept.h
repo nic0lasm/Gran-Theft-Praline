@@ -37,7 +37,23 @@ namespace GTPPoliceIntercept
 		/** He stands still (slower than StandKmh for StandS): it does not wait for a man who no longer comes (km/h, s). */
 		float StandKmh = 8.f;
 		float StandS = 2.f;
+		/**
+		 * The place is this far from him in a straight line (lanes' unit), and no nearer than what he drives in SettleS:
+		 * the car has to stand on its wheels before he comes by. Until gate 115 it was a replacement's distance, 150 m
+		 * and more, though the car does not drive to him: he comes to it. Five flights: the first one made 43 to 56 s
+		 * after the start, always in the same street; four times of five it pulled out as he passed, 3 to 4 s before the end.
+		 */
+		float Nearest = 6000.f;
+		float Farthest = 25500.f;
+		float SettleS = 3.5f;
 	};
+
+	/** How far from a player who drives at QuarryKmh the nearest place to wait is looked for (lanes' unit, cm in the game). */
+	inline float NearestFor(float QuarryKmh, const FSettings& S, float UnitsPerMetre = 100.f)
+	{
+		const float Drives = (QuarryKmh > 0.f ? QuarryKmh : 0.f) / 3.6f * S.SettleS * UnitsPerMetre;
+		return Drives > S.Nearest ? Drives : S.Nearest;
+	}
 
 	struct FPlace
 	{
@@ -259,17 +275,23 @@ namespace GTPPoliceIntercept
 		return Names[static_cast<int>(Why)];
 	}
 
-	/** When a unit left behind is taken away for another to be made ahead of him (LeftBehind). */
+	/**
+	 * When a unit left behind is taken away for another to be made ahead of him (LeftBehind).
+	 *
+	 * 180 m for 6 s, made 12 s ago, until gate 115. Five flights measured: the units stay 110 to 200 m behind him from
+	 * the tenth second on and never come back, so that one was taken away once a flight, near its end. Past 110 m the
+	 * replay on the lanes of the map (tools/vehicles/wanted_sim/pursuit_sim.cpp) gives none a chance either.
+	 */
 	struct FLeftBehind
 	{
 		/** From this level on. */
 		int FromStars = 2;
 		/** Farther than this from him (m) for this long (s), while he drives faster than MinKmh. */
-		float Metres = 180.f;
-		float Seconds = 6.f;
+		float Metres = 110.f;
+		float Seconds = 3.f;
 		float MinKmh = 30.f;
-		/** Not a unit younger than this (s): one made 200 m behind him is given the time to drive. */
-		float MinAge = 12.f;
+		/** Not a unit younger than this (s): one just made is given the time to drive. */
+		float MinAge = 8.f;
 	};
 
 	/** Is a unit left behind for LeftSeconds, made AgeSeconds ago, taken away now? Only while Others more drive after him and none waits. */

@@ -63,6 +63,22 @@ namespace GTPDrive
 		S.LookAheadMin = 3.f;
 		S.LookAheadPerSpeed = 0.5f;
 	}
+
+	/**
+	 * The police units: the chase driving, bends at 8 m/s2 and a braking of 6 m/s2 planned.
+	 *
+	 * Five flights measured (gate 113 four times, gate 115): the units average 33 to 42 km/h after a player at 57, half
+	 * of the time with the throttle down, picking up again from a corner taken at 17 km/h where he takes it at 35. The
+	 * 6 m/s2 were set for cars whose centre of mass stood 71 cm up and that rolled over before they slid; it is at
+	 * 46 cm since the step on the feel of the car (AGTPVehicle::LowerOwnCentreOfMass), and a braked car stops from
+	 * 50 km/h in 9.8 m, 9.8 m/s2. The filmed flight's car keeps the chase driving it was tuned with.
+	 */
+	inline void SetPoliceDriving(FGTPDriveSettings& S)
+	{
+		SetChaseDriving(S);
+		S.MaxLateralAccel = 8.f;
+		S.ComfortDecel = 6.f;
+	}
 }
 
 struct FGTPDriveCommand

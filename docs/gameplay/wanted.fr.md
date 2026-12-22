@@ -25,7 +25,7 @@ Les délits s'additionnent : vol de voiture, un tir, un choc avec une voiture de
 
 ## Escalade
 
-Voir ADR-0004 : niveau 1 une voiture à 70 km/h ; 2 deux voitures à 90, une arrive par l'avant ; 3 trois voitures à 105 qui percutent, deux voitures de barrage ; 4 et 5 quatre voitures à 120 et 135 km/h. Les policiers descendent quand le joueur est à pied ou immobile en voiture depuis 2 s, et tirent dès 2 étoiles si le joueur est agressif, dès 3 sinon.
+Voir ADR-0004 : niveau 1 une voiture à 70 km/h ; 2 trois voitures à 90, une arrive par l'avant ; 3 quatre voitures à 105 qui percutent, deux voitures de barrage ; 4 et 5 quatre voitures à 120 et 135 km/h. Les policiers descendent quand le joueur est à pied ou immobile en voiture depuis 2 s, et tirent dès 2 étoiles si le joueur est agressif, dès 3 sinon.
 
 **Ce pour quoi une unité qui percute freine encore.** À partir de trois étoiles une unité percute : elle ne freine pas pour la voiture du joueur. Jusqu'à la porte 101 elle ne regardait plus rien devant elle, et fonçait à 105 à 135 km/h dans les voitures garées, les voitures de barrage de son propre camp, les autres unités et les gens sur la chaussée. Prise longue de la porte 93, trois puis quatre étoiles : quatre unités sans aucune roue au sol en une minute, une sur le toit cinq secondes après sa création et 1,1 m plus haut que là où elle a été créée, une 1,6 m plus haut six secondes après avoir reculé devant une voiture à 75 cm de son pare-chocs, une qui venait de passer de 44 à 6 km/h là où se tenait une voiture de barrage. Leurs lignes disent toutes `obstacle=-1` ; aucune ne dit sur quoi chacune est montée, la cause est donc lue dans le code. Une unité qui percute freine maintenant pour tout sauf l'homme qu'elle poursuit et la voiture qu'il conduit (`GTPPoliceTactics::ObstacleFor`). Retenue 1,5 s derrière une voiture à moins de 12 m, quelle que soit la vitesse, elle passe en force pendant 3 s ; derrière un collègue ou une personne elle attend (`IsHeldUp`, `ShovesThrough`), et une unité arrêtée 4 s loin du joueur passe toujours en force à travers ce qui la retient. La ligne de l'unité dans le journal dit `met=` (nothing, quarry, police, person, other) après `obstacle=`. `-PoliceRamBlind` : comme avant. Pas encore joué.
 
@@ -183,6 +183,34 @@ La porte 75 est passée et a enfin montré la voiture de police : blanche, une b
 - **La peinture.** Les 30 emplacements sans peinture étaient demandés une fois chacun (une ligne chacun au journal). Le dossier est maintenant listé une fois par le registre des assets, et seul ce qu'il contient est chargé.
 
 `-PoliceAvoid=0` coupe le regard sur le décor et la ligne droite (pour comparer). La ligne d'une unité, toutes les 3 s, finit maintenant par `scenery=<m> side=<-1|0|1> rounds=<n> stood=<n> straight=<0|1>`. Ni compilé ni joué au moment d'écrire : ce que font les unités dans les vraies rues se lira à la prochaine porte (les marches arrière, `rounds`, la vitesse moyenne), de même que la question de savoir si la boîte accroche le sol sur une rampe (un contact dont la face regarde vers le haut est pris pour du sol et laissé de côté).
+
+## Une voiture de police dans le rétroviseur : cinq fuites mesurées, quatre changements (23/12/2026)
+
+**Le critère de cette étape.** Sur cinq fuites `-GTARun` : une voiture de police à moins de 80 m du joueur au moins 50 % du temps en moyenne, aucune fuite sous 30 %, des unités à 25 km/h de moyenne ou plus (point 4 de la grille). À juger dans le jeu, puis par un joueur.
+
+**Ce qui a été mesuré.** Quatre fuites d'une seule et même version (porte 113) et celle de la porte 115, première minute : à moins de 80 m 20, 28, 5, 12 et 8 % du temps, des unités à 33 à 42 km/h derrière un joueur à 57. Dès la dixième seconde, les unités sont 110 à 200 m derrière et y restent. La moitié de leurs lignes montre l'accélérateur à fond entre 26 et 38 km/h : elles repartent, virage après virage, de coins pris à 17 km/h là où il les prend à 35. La première voiture qui l'attend dans une rue de côté est créée 43 à 56 s après le départ ; quatre fois sur cinq elle sort à son passage, mais 3 à 4 s avant la fin de la fuite : ces fuites ne disent pas si elle le suit bien ensuite. Une porte seule disait peu : la même version donne 5 ou 28 %.
+
+**Ce qui change.**
+
+| | Jusqu'à la porte 115 | Maintenant |
+| ---- | ---- | ---- |
+| Virages et freinage prévus par une unité (`GTPDrive::SetPoliceDriving`) | 6 et 4 m/s2 | 8 et 6 m/s2 |
+| Une voiture qui attend dans une rue de côté est créée (`GTPPoliceIntercept::FSettings`) | à 150 à 255 m de lui (80 à 168 m pour une voiture de flanc) | à 60 à 255 m, et jamais plus près que ce qu'il parcourt en 3,5 s |
+| Une unité distancée est remplacée par une qui attend (`FLeftBehind`) | au-delà de 180 m pendant 6 s | au-delà de 110 m pendant 3 s |
+| Voitures à 2 et 3 étoiles (`GTPPoliceTactics::Profile`) | 2 et 3 | 3 et 4 |
+
+Les virages plus vifs s'appuient sur le centre de gravité abaissé des voitures ([feel.fr.md](feel.fr.md)) ; la voiture de la fuite filmée garde sa conduite. La règle des 150 m reste pour une remplaçante qui doit rouler jusqu'à lui. Une voiture qui attend n'est plus comptée comme telle : c'est lui qui vient à elle, et elle ne compte toujours pour rien dans la poursuite avant de sortir.
+
+**Ce que dit un modèle** (`tools/vehicles/wanted_sim/pursuit_sim.cpp` : les décisions mêmes du jeu, une voiture simple, les voies de la carte). Il est plus clément que le jeu, seul l'écart compte.
+
+| À moins de 80 m de lui | Jusqu'à la porte 115 | Maintenant |
+| ---- | ---- | ---- |
+| Les cinq fuites mesurées | 29 % | 73 % |
+| Les mêmes, trafic plus lourd, voitures plus lentes, moins de places où attendre | | 55 % |
+| 24 fuites au hasard sur les voies de la carte | 63 % | 76 % |
+| 16 fuites au hasard dans des rues à sens unique | 52 % | 73 % |
+
+Sur les fuites mesurées, l'unité remplacée plus tôt compte le plus (42 % sans elle). Essayé et laissé de côté, faute de gain : plus de puissance pour une unité distancée, une attente plus longue, une deuxième voiture qui attend. La moyenne des unités ne bouge presque pas (une voiture qui sort part de l'arrêt) : les 60 % de la moyenne du joueur que demande l'étape `pursuit` peuvent très bien être manqués alors qu'une voiture de police est dans le rétroviseur. Ni compilé ni joué au moment d'écrire.
 
 ## Interrupteurs
 
