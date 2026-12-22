@@ -46,7 +46,8 @@ struct FCar
 
 	GTPDriveFeel::FSettings S;
 
-	float SlipDeg() const { return V > 3.f ? std::atan2(Side, V) * GTPDriveFeel::DegPerRad : 0.f; }
+	// Of the rear axle, as AGTPVehicle gives it.
+	float SlipDeg() const { return V > 3.f ? std::atan2(Side - Yaw * Base * 0.5f, V) * GTPDriveFeel::DegPerRad : 0.f; }
 
 	void Step(float Key)
 	{
@@ -63,17 +64,17 @@ struct FCar
 			WheelDeg = Raw * GTPSteeringCurve::ShareAtKmh(Kmh) * MaxSteer;
 		}
 		const float Steer = WheelDeg / GTPDriveFeel::DegPerRad;
-		const int Sub = 8;
+		const int Sub = 32;
 		const float H = Dt / static_cast<float>(Sub);
 		for (int Index = 0; Index < Sub; ++Index)
 		{
 			const float Speed = std::fmax(V, 3.f);
 			const float SlipF = Steer - std::atan2(Side + Yaw * Base * 0.5f, Speed);
 			const float SlipR = -std::atan2(Side - Yaw * Base * 0.5f, Speed);
-			// Full grip at 6 degrees of slip.
-			const float Stiff = 1.f / (6.f / GTPDriveFeel::DegPerRad);
-			const float AccF = 0.5f * G * GripF * GTPDriveFeel::Clamp(SlipF * Stiff, -1.f, 1.f);
-			const float AccR = 0.5f * G * GripR * GTPDriveFeel::Clamp(SlipR * Stiff, -1.f, 1.f);
+			// As the engine's wheels do: CorneringStiffness (1000 front, 1100 rear) is 100 and 110 kN per radian of slip
+			// and per wheel, on 1 150 kg, up to the grip. The whole grip comes at 2.5 degrees.
+			const float AccF = GTPDriveFeel::Clamp(SlipF * 174.f, -0.5f * G * GripF, 0.5f * G * GripF);
+			const float AccR = GTPDriveFeel::Clamp(SlipR * 191.f, -0.5f * G * GripR, 0.5f * G * GripR);
 			const float Lateral = AccF + AccR;
 			Side += (Lateral - Yaw * V) * H;
 			Yaw += (AccF - AccR) * (Base * 0.5f) / 1.5f * H;
@@ -119,8 +120,8 @@ FCar New(float Kmh)
 	FCar Car;
 	Car.V = Kmh / 3.6f;
 	Car.Centre = 0.46f;
-	Car.GripF = 0.7f * 2.25f;
-	Car.GripR = 0.7f * 2.5f;
+	Car.GripF = 0.7f * Car.S.FrontGrip;
+	Car.GripR = 0.7f * Car.S.RearGrip;
 	Car.bHands = true;
 	Car.bRollHelp = true;
 	return Car;

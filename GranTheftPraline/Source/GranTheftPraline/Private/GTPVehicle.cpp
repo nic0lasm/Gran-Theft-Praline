@@ -1829,7 +1829,7 @@ void AGTPVehicle::UnPossessed()
 		bPlayerAssist = false;
 		SetRearGrip(RearGripBase);
 		SetFrontGrip(FrontGripBase);
-		SetSteeringRateFree(false);
+		SetForHands(false);
 		if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
 		{
 			Move->SetMaxEngineTorque(BaseTorque);
@@ -1958,28 +1958,28 @@ bool AGTPVehicle::IsScriptSteering() const
 	return GetWorld() && GetWorld()->GetTimeSeconds() - ScriptSteerTime < 0.5f;
 }
 
-void AGTPVehicle::SetSteeringRateFree(bool bFree)
+void AGTPVehicle::SetForHands(bool bHands)
 {
-	if (bFree == bSteeringRateFree)
-	{
-		return;
-	}
 	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
-	// By name: the vehicle keeps this setting to itself and its Blueprints.
-	const FStructProperty* Property = Move ? FindFProperty<FStructProperty>(Move->GetClass(), TEXT("SteeringInputRate")) : nullptr;
-	if (!Property || Property->Struct != FVehicleInputRateConfig::StaticStruct())
+	if (!Move || bHands == bSetForHands)
 	{
 		return;
 	}
-	FVehicleInputRateConfig* Rate = Property->ContainerPtrToValuePtr<FVehicleInputRateConfig>(Move);
-	if (bFree)
+	bSetForHands = bHands;
+	if (bHands)
 	{
-		SteeringRiseRate = Rate->RiseRate;
-		SteeringFallRate = Rate->FallRate;
+		SteeringRiseRate = Move->SteeringInputRate.RiseRate;
+		SteeringFallRate = Move->SteeringInputRate.FallRate;
 	}
-	Rate->RiseRate = bFree ? 60.f : SteeringRiseRate;
-	Rate->FallRate = bFree ? 60.f : SteeringFallRate;
-	bSteeringRateFree = bFree;
+	Move->SteeringInputRate.RiseRate = bHands ? 60.f : SteeringRiseRate;
+	Move->SteeringInputRate.FallRate = bHands ? 60.f : SteeringFallRate;
+	// A braked wheel that keeps turning still steers, and a driven one that does not spin still pulls.
+	for (int32 Wheel = 0; Wheel < Move->Wheels.Num(); ++Wheel)
+	{
+		const UChaosVehicleWheel* Own = Move->Wheels[Wheel];
+		Move->SetABSEnabled(Wheel, bHands || (Own && Own->bABSEnabled));
+		Move->SetTractionControlEnabled(Wheel, bHands || (Own && Own->bTractionControlEnabled));
+	}
 }
 
 void AGTPVehicle::SteerByHand(float SlipDeg, float DeltaSeconds)
@@ -1998,7 +1998,7 @@ void AGTPVehicle::SteerByHand(float SlipDeg, float DeltaSeconds)
 	float Degrees = GTPDriveFeel::WheelDeg(Hand, Speed, SlipDeg, bHandbrakeHeld, WheelbaseM, MaxDeg, Feel);
 	// A car beaten on one side pulls to that side: a share of what the hands can ask at that speed.
 	Degrees += GetDentPull() * GTPDriveFeel::LockDeg(Speed, WheelbaseM, MaxDeg, Feel) * FMath::Clamp(FMath::Abs(Speed) / 30.f, 0.f, 1.f);
-	Move->SetSteeringInput(GTPSteeringCurve::InputForWheels(FMath::Clamp(Degrees / MaxDeg, -1.f, 1.f), Speed));
+	Move->SetSteeringInput(GTPSteeringCurve::InputForWheels(FMath::Clamp(Degrees / MaxDeg, -1.f, 1.f), FMath::Max(Speed, 0.f)));
 
 	// On two wheels: back onto the four.
 	const FVector Forward = GetActorForwardVector();
@@ -2039,7 +2039,7 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 	const float RearGrip = bHands ? FMath::Min(RearGripBase, Feel.RearGrip) : RearGripBase;
 	SetRearGrip(bDrift ? RearGrip * Assist.DriftRearGrip : RearGrip);
 	SetFrontGrip(bHands ? FMath::Min(FrontGripBase, Feel.FrontGrip) : FrontGripBase);
-	SetSteeringRateFree(bHands);
+	SetForHands(bHands);
 	const FVector Velocity = Body->GetPhysicsLinearVelocity();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
 	float SlipDeg = 0.f;
@@ -2047,6 +2047,12 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 	{
 		const FVector Heading = Velocity.GetSafeNormal2D();
 		SlipDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, Heading).Z, FVector::DotProduct(Forward, Heading))));
+	}
+	if (bHands && SlipDeg != 0.f)
+	{
+		// Of the rear axle: turning slowly without any slide, the middle of the car already moves 15 degrees off its nose.
+		const FVector Tail = Body->GetPhysicsLinearVelocityAtPoint(GetActorLocation() - Forward * 125.0);
+		SlipDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, Tail).Z, FVector::DotProduct(Forward, Tail))));
 	}
 	const float YawRate = static_cast<float>(Body->GetPhysicsAngularVelocityInDegrees().Z);
 	const float YawAccel = GTPCarjack::YawAssist(bHandbrakeHeld, Speed, bHands ? Hand : SteerInput, SlipDeg, YawRate, Assist);

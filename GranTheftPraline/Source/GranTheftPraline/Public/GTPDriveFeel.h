@@ -21,8 +21,9 @@ struct FSettings
 {
 	/** Cornering a held key asks for (g). The tyres hold more: the margin is what keeps the car on its line. */
 	float CornerG = 1.1f;
-	/** Front wheel angle left above that corner (degrees): the slip the tyres need to push. */
-	float SlipMarginDeg = 3.5f;
+	/** Front wheel angle left above that corner (degrees). The engine's tyres give all they have at 2.5 degrees of slip
+	 *  (CorneringStiffness): more than this would only make them slide. */
+	float SlipMarginDeg = 1.2f;
 	/** A key held: time to the whole lock from straight ahead, at a walking pace and from FastKmh on (s). */
 	float KeySeconds = 0.32f;
 	float KeySecondsFast = 0.42f;
@@ -43,10 +44,10 @@ struct FSettings
 	float RollGiveUpDeg = 65.f;
 	/** Tyre grip of the car the player steers (friction multipliers, front and rear): lower than the AI's, so the tyres
 	 *  slide before the car leans on two wheels. */
-	float FrontGrip = 2.25f;
-	float RearGrip = 2.5f;
+	float FrontGrip = 2.f;
+	float RearGrip = 2.25f;
 	/** Share of the engine torque from a standstill, whole at LaunchFullKmh: the front wheels bite instead of spinning. */
-	float LaunchShare = 0.6f;
+	float LaunchShare = 0.45f;
 	float LaunchFullKmh = 25.f;
 };
 
@@ -100,7 +101,8 @@ inline float StepHand(float Hand, float Asked, bool bStick, float SpeedKmh, floa
 }
 
 /**
- * The front wheel angle to give (degrees). SlipDeg: from where the car points to where it goes, positive when it goes
+ * The front wheel angle to give (degrees). SlipDeg: from where the car points to where its rear axle goes (the middle of a
+ * car that turns slowly without sliding already moves 15 degrees off its nose), positive when it goes
  * to the right of its nose (tail out to the left). In a slide the wheels turn towards where the car goes, and a hand
  * that already steers that way gets that much more lock.
  */

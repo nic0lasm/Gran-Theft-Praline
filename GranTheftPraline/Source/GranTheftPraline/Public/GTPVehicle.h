@@ -513,13 +513,13 @@ protected:
 	float HandsCornerG = 1.1f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
-	float HandsFrontGrip = 2.25f;
+	float HandsFrontGrip = 2.f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
-	float HandsRearGrip = 2.5f;
+	float HandsRearGrip = 2.25f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
-	float HandsLaunchShare = 0.6f;
+	float HandsLaunchShare = 0.45f;
 
 	/** Time for a held key to reach the whole steering, slow and at 100 km/h (s). */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
@@ -694,8 +694,8 @@ private:
 	void SteerByHand(float SlipDeg, float DeltaSeconds);
 	/** True while a script has given the steering less than half a second ago (NoteScriptedSteering). */
 	bool IsScriptSteering() const;
-	/** The vehicle's own limit on how fast its steering moves: off while the hands have theirs, given back after. */
-	void SetSteeringRateFree(bool bFree);
+	/** The car set for the hands: no limit of its own on how fast the steering moves, anti-lock brakes, traction control. */
+	void SetForHands(bool bHands);
 	/** Centre of mass of our own cars, low between the axles, set before the vehicle is created. */
 	void LowerOwnCentreOfMass(UChaosWheeledVehicleMovementComponent& Move);
 	void ApplyModelProfile();
@@ -868,7 +868,7 @@ private:
 	/** Where the hands are on the lock (-1..1), see GTPDriveFeel::StepHand. */
 	float Hand = 0.f;
 	GTPDriveFeel::FSettings Feel;
-	bool bSteeringRateFree = false;
+	bool bSetForHands = false;
 	float SteeringRiseRate = 2.5f;
 	float SteeringFallRate = 5.f;
 	float FrontGripBase = 1.f;

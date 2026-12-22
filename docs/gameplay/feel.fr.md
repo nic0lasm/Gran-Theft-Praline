@@ -27,7 +27,7 @@ ne lui est pas donnée.
 
 | Voiture (Clio, rue plate et sèche) | Visé |
 | --- | --- |
-| 0 à 50 km/h | 3 à 4 s |
+| 0 à 50 km/h | 2,5 à 4 s |
 | 50 à 0 km/h | 15 m au plus |
 | Touche tenue 1,2 s à 50, 80 et 100 km/h | jamais hors de ses roues (up.Z au-dessus de 0,9), glisse sous 15 degrés |
 | 90 % du virage | 0,5 s au plus |
@@ -53,7 +53,7 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
 - **Équilibre** : centre de gravité à 46 cm (60 pour les fourgons) ; les pneus du joueur tiennent moins que ceux de l'IA,
   donc ils glissent avant que la voiture penche ; au-delà de 7 degrés, un ressort la ramène ; sur le côté, elle est
   remise sur ses roues après 1,2 s.
-- **Départ** : 60 % du couple à l'arrêt, tout à 25 km/h.
+- **Départ et arrêt** : 45 % du couple à l'arrêt, tout à 25 km/h ; antiblocage des freins et antipatinage.
 - **Caméra au volant** : pas de retard propre, hauteur lissée, plus loin à l'accélération, suit les pentes, se retourne
   après 0,8 s de marche arrière ; la vue intérieure tourne avec la voiture.
 - **À pied** (`UGTPFootResponseComponent`) : accélération et adhérence minimales, posées après la mise à jour du Blueprint
@@ -62,7 +62,7 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   recharge) prennent la touche et la consomment.
 
 Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent la voiture avec laquelle ils ont été réglés.
-Seuls le centre de gravité de nos modèles, l'antiblocage des freins et l'antipatinage sont communs. `bHandsOn=False` dans
+Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False` dans
 `DefaultGame.ini` (`GTPVehicle`) et `bEnabled=False` (`GTPFootResponseComponent`) rendent l'ancienne sensation.
 
 ## 5. Résultats
