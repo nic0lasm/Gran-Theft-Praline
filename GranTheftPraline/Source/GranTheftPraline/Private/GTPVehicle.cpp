@@ -1475,6 +1475,31 @@ void AGTPVehicle::PlaceForLaunchTest()
 		*FVector(Spot.X, Spot.Y, ChosenZ).ToCompactString(), Yaw);
 }
 
+bool AGTPVehicle::StepLaunchHold()
+{
+	const UWorld* World = GetWorld();
+	if (!World || LaunchHoldUntil < 0.f)
+	{
+		return false;
+	}
+	// Just put on the straight: held there with the physics off, then given back to the solver.
+	SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (World->GetTimeSeconds() < LaunchHoldUntil)
+	{
+		return true;
+	}
+	LaunchHoldUntil = -1.f;
+	if (USkeletalMeshComponent* Held = GetMesh())
+	{
+		Held->SetSimulatePhysics(true);
+		Held->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		Held->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		Held->WakeAllRigidBodies();
+	}
+	GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: physics back on at %s"), *GetActorLocation().ToCompactString());
+	return false;
+}
+
 void AGTPVehicle::RunLaunchTest()
 {
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("DriveLaunchTest"));
@@ -1496,23 +1521,9 @@ void AGTPVehicle::RunLaunchTest()
 		LaunchTestStart = Now + 3.f;
 		return;
 	}
-	if (LaunchHoldUntil >= 0.f)
+	if (StepLaunchHold())
 	{
-		// Just put on the straight: held there with the physics off, then given back to the solver.
-		SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
-		if (Now < LaunchHoldUntil)
-		{
-			return;
-		}
-		LaunchHoldUntil = -1.f;
-		if (USkeletalMeshComponent* Held = GetMesh())
-		{
-			Held->SetSimulatePhysics(true);
-			Held->SetPhysicsLinearVelocity(FVector::ZeroVector);
-			Held->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-			Held->WakeAllRigidBodies();
-		}
-		GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: physics back on at %s"), *GetActorLocation().ToCompactString());
+		return;
 	}
 	if (Now < LaunchTestStart)
 	{

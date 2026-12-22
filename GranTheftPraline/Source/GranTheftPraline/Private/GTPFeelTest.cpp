@@ -1,0 +1,448 @@
+#include "GTPFeelTest.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GTPLog.h"
+#include "GTPPlayerController.h"
+#include "GTPVehicle.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGTPFeel, Log, All);
+
+namespace
+{
+	/** First sample at Share of the highest value or above it (s), -1 without. */
+	float TimeTo(const TArray<TPair<float, float>>& Samples, float Share, float& OutMost)
+	{
+		OutMost = 0.f;
+		for (const TPair<float, float>& Sample : Samples)
+		{
+			OutMost = FMath::Max(OutMost, Sample.Value);
+		}
+		for (const TPair<float, float>& Sample : Samples)
+		{
+			if (OutMost > 0.f && Sample.Value >= Share * OutMost)
+			{
+				return Sample.Key;
+			}
+		}
+		return -1.f;
+	}
+
+	/** First sample at or under Limit (s), -1 without. */
+	float TimeUnder(const TArray<TPair<float, float>>& Samples, float Limit)
+	{
+		for (const TPair<float, float>& Sample : Samples)
+		{
+			if (Sample.Value <= Limit)
+			{
+				return Sample.Key;
+			}
+		}
+		return -1.f;
+	}
+
+	float SlipOf(const AGTPVehicle& Car)
+	{
+		const FVector Velocity = Car.GetVelocity();
+		if (Velocity.Size2D() < 300.0)
+		{
+			return 0.f;
+		}
+		const FVector Nose = Car.GetActorForwardVector().GetSafeNormal2D();
+		const FVector Heading = Velocity.GetSafeNormal2D();
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Nose, Heading), -1.0, 1.0))));
+	}
+
+	float YawRateOf(const AGTPVehicle& Car)
+	{
+		const USkeletalMeshComponent* Body = Car.GetMesh();
+		return Body ? static_cast<float>(Body->GetPhysicsAngularVelocityInDegrees().Z) : 0.f;
+	}
+}
+
+void UGTPFeelTest::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (FParse::Param(FCommandLine::Get(), TEXT("FeelTest")))
+	{
+		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UGTPFeelTest::Tick), 0.f);
+	}
+}
+
+void UGTPFeelTest::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+	Super::Deinitialize();
+}
+
+AGTPPlayerController* UGTPFeelTest::GetController() const
+{
+	const UWorld* World = GetWorld();
+	return World ? Cast<AGTPPlayerController>(World->GetFirstPlayerController()) : nullptr;
+}
+
+void UGTPFeelTest::Go(EStep Next)
+{
+	Step = Next;
+	StepStart = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	Samples.Reset();
+}
+
+void UGTPFeelTest::Press(const FKey& Key, bool bDown)
+{
+	AGTPPlayerController* PC = GetController();
+	if (!PC || Down.Contains(Key) == bDown)
+	{
+		return;
+	}
+	if (bDown)
+	{
+		Down.Add(Key);
+	}
+	else
+	{
+		Down.Remove(Key);
+	}
+	PC->InputKey(FInputKeyParams(Key, bDown ? EInputEvent::IE_Pressed : EInputEvent::IE_Released, bDown ? 1.0 : 0.0, false));
+}
+
+void UGTPFeelTest::ReleaseAll()
+{
+	const TArray<FKey> Held = Down;
+	for (const FKey& Key : Held)
+	{
+		Press(Key, false);
+	}
+}
+
+bool UGTPFeelTest::Tick(float DeltaTime)
+{
+	const UWorld* World = GetWorld();
+	AGTPPlayerController* PC = GetController();
+	if (!World || !PC || PC->IsPaused() || World->GetTimeSeconds() == LastTime)
+	{
+		return true;
+	}
+	LastTime = World->GetTimeSeconds();
+	if (Step == EStep::Done)
+	{
+		return false;
+	}
+	if (ACharacter* Character = Cast<ACharacter>(PC->GetPawn()))
+	{
+		StepFoot(*Character);
+	}
+	else if (AGTPVehicle* Car = Cast<AGTPVehicle>(PC->GetPawn()))
+	{
+		StepCar(*Car);
+	}
+	return true;
+}
+
+void UGTPFeelTest::StepFoot(ACharacter& Character)
+{
+	AGTPPlayerController* PC = GetController();
+	const float Since = static_cast<float>(LastTime - StepStart);
+	const FVector Velocity = Character.GetVelocity();
+	const float Speed = static_cast<float>(Velocity.Size2D());
+	const double Metres = FVector::Dist2D(Character.GetActorLocation(), From) * 0.01;
+	float Most = 0.f;
+	switch (Step)
+	{
+	case EStep::Wait:
+		// The streets and the body load first.
+		if (LastTime > 12.0)
+		{
+			const bool bQwerty = PC->IsUsingQwerty();
+			Forward = bQwerty ? EKeys::W : EKeys::Z;
+			Back = EKeys::S;
+			Left = bQwerty ? EKeys::A : EKeys::Q;
+			Right = EKeys::D;
+			GTP_TRACE(LogGTPFeel, TEXT("feel: start, %s at %s"), *Character.GetClass()->GetName(), *Character.GetActorLocation().ToCompactString());
+			From = Character.GetActorLocation();
+			Press(Forward, true);
+			Go(EStep::FootRun);
+		}
+		break;
+	case EStep::FootRun:
+		Samples.Emplace(Since, Speed);
+		if (Since > 1.8f)
+		{
+			const float T = TimeTo(Samples, 0.9f, Most);
+			GTP_TRACE(LogGTPFeel, TEXT("feel: foot run: 90 %% of %.0f cm/s after %.2f s, %.1f m in %.1f s"), Most, T, Metres, Since);
+			TopSpeed = Most;
+			From = Character.GetActorLocation();
+			Press(Forward, false);
+			Go(EStep::FootStop);
+		}
+		break;
+	case EStep::FootStop:
+		Samples.Emplace(Since, Speed);
+		if (Since > 1.2f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: foot stop: under 20 cm/s after %.2f s, %.0f cm further"), TimeUnder(Samples, 20.f), Metres * 100.0);
+			Press(Back, true);
+			Go(EStep::FootAgain);
+		}
+		break;
+	case EStep::FootAgain:
+		if (Since > 1.8f)
+		{
+			// Turned round from a run: the opposite key.
+			Way = Velocity.GetSafeNormal2D();
+			TopSpeed = Speed;
+			Press(Back, false);
+			Press(Forward, true);
+			Go(EStep::FootTurn);
+		}
+		break;
+	case EStep::FootTurn:
+		Samples.Emplace(Since, static_cast<float>(-FVector::DotProduct(Velocity, Way)));
+		if (Since > 1.5f)
+		{
+			const float T = TimeTo(Samples, 0.9f, Most);
+			GTP_TRACE(LogGTPFeel, TEXT("feel: foot turn round: from %.0f cm/s one way to 90 %% of %.0f cm/s the other after %.2f s"), TopSpeed, Most, T);
+			ReleaseAll();
+			Go(EStep::FootRest);
+		}
+		break;
+	case EStep::FootRest:
+		if (Since > 1.2f)
+		{
+			From = Character.GetActorLocation();
+			Press(EKeys::LeftShift, true);
+			Press(Back, true);
+			Go(EStep::FootSprint);
+		}
+		break;
+	case EStep::FootSprint:
+		Samples.Emplace(Since, Speed);
+		if (Since > 2.f)
+		{
+			const float T = TimeTo(Samples, 0.9f, Most);
+			GTP_TRACE(LogGTPFeel, TEXT("feel: foot sprint: 90 %% of %.0f cm/s after %.2f s, %.1f m in %.1f s"), Most, T, Metres, Since);
+			ReleaseAll();
+			bAsked = false;
+			Go(EStep::GetIn);
+		}
+		break;
+	case EStep::GetIn:
+		if (!bAsked && Since > 1.5f)
+		{
+			bAsked = true;
+			double Nearest = TNumericLimits<double>::Max();
+			for (TActorIterator<AGTPVehicle> It(GetWorld()); It; ++It)
+			{
+				const double Distance = FVector::DistSquared(It->GetActorLocation(), Character.GetActorLocation());
+				if (Distance < Nearest && !It->GetDriver() && It->CanEnter(&Character))
+				{
+					Nearest = Distance;
+					Wanted = *It;
+				}
+			}
+			AGTPVehicle* Car = Wanted.Get();
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car %s, %.0f m away"), *GetNameSafe(Car), Car ? FMath::Sqrt(Nearest) * 0.01 : 0.0);
+			if (!Car || !Car->BeginEnter(&Character, PC))
+			{
+				GTP_TRACE(LogGTPFeel, TEXT("feel: no car to get in, end"));
+				Go(EStep::Done);
+			}
+		}
+		else if (Since > 15.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: still on foot after 15 s, end"));
+			Go(EStep::Done);
+		}
+		break;
+	default:
+		// Out of the car in the middle of the runs.
+		if (Since > 5.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: on foot again before the end"));
+			ReleaseAll();
+			Go(EStep::Done);
+		}
+		break;
+	}
+	if (Step == EStep::Done && FParse::Param(FCommandLine::Get(), TEXT("FeelTestQuit")))
+	{
+		PC->QuitToDesktop();
+	}
+}
+
+void UGTPFeelTest::NextRun()
+{
+	ReleaseAll();
+	Run = static_cast<ERun>(static_cast<uint8>(Run) + 1);
+	if (Run == ERun::Count)
+	{
+		GTP_TRACE(LogGTPFeel, TEXT("feel: done"));
+		Go(EStep::Done);
+		if (FParse::Param(FCommandLine::Get(), TEXT("FeelTestQuit")))
+		{
+			GetController()->QuitToDesktop();
+		}
+		return;
+	}
+	Go(EStep::Place);
+	bAsked = false;
+}
+
+void UGTPFeelTest::StepCar(AGTPVehicle& Car)
+{
+	USkeletalMeshComponent* Body = Car.GetMesh();
+	const float Since = static_cast<float>(LastTime - StepStart);
+	const float Kmh = Car.GetSpeedKmh();
+	const float Up = static_cast<float>(Car.GetActorUpVector().Z);
+	const float Rate = YawRateOf(Car);
+	const float RunKmh = Run == ERun::Corner50 || Run == ERun::Handbrake50 ? 50.f : (Run == ERun::Corner100 ? 100.f : 80.f);
+	LeastUp = FMath::Min(LeastUp, Up);
+	MostSlip = FMath::Max(MostSlip, SlipOf(Car));
+	const float Yaw = static_cast<float>(Car.GetActorRotation().Yaw);
+	Turned += static_cast<float>(FRotator::NormalizeAxis(Yaw - YawBefore));
+	YawBefore = Yaw;
+	float Most = 0.f;
+	auto Lost = [this, &Car]() { return HealthBefore - Car.GetHealth(); };
+	switch (Step)
+	{
+	case EStep::GetIn:
+		if (Since > 1.f && Car.IsEngineRunning())
+		{
+			Run = ERun::Launch;
+			bAsked = false;
+			Go(EStep::Place);
+		}
+		break;
+	case EStep::Place:
+		if (!bAsked)
+		{
+			bAsked = true;
+			Car.PlaceOnStraight();
+			return;
+		}
+		if (Car.StepLaunchHold())
+		{
+			return;
+		}
+		Go(EStep::Settle);
+		break;
+	case EStep::Settle:
+		if (Since < 1.5f)
+		{
+			return;
+		}
+		LeastUp = 1.f;
+		MostSlip = 0.f;
+		Turned = 0.f;
+		HealthBefore = Car.GetHealth();
+		From = Car.GetActorLocation();
+		Press(Forward, true);
+		if (Run == ERun::Launch)
+		{
+			Go(EStep::Launch);
+		}
+		else if (Body)
+		{
+			// Sent off at the speed of the run, the wheels catch up in the half second before the key.
+			Body->SetPhysicsLinearVelocity(Car.GetActorForwardVector() * (RunKmh / 0.036f));
+			Go(Run == ERun::Slalom80 ? EStep::Slalom : (Run == ERun::Handbrake50 ? EStep::Handbrake : EStep::Hold));
+		}
+		break;
+	case EStep::Launch:
+		if (Kmh >= 50.f || Since > 12.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car launch: %.0f km/h after %.2f s, %.0f m, up.Z %.2f"), Kmh, Since,
+				FVector::Dist2D(From, Car.GetActorLocation()) * 0.01, LeastUp);
+			From = Car.GetActorLocation();
+			Press(Forward, false);
+			Press(Back, true);
+			TopSpeed = Kmh;
+			Go(EStep::Brake);
+		}
+		break;
+	case EStep::Brake:
+		if (Kmh < 2.f || Since > 8.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car brake: from %.0f km/h to %.0f in %.2f s and %.1f m, up.Z %.2f"), TopSpeed, Kmh, Since,
+				FVector::Dist2D(From, Car.GetActorLocation()) * 0.01, LeastUp);
+			NextRun();
+		}
+		break;
+	case EStep::Hold:
+		if (Since < 0.6f)
+		{
+			TopSpeed = Kmh;
+			return;
+		}
+		Press(Right, true);
+		Samples.Emplace(Since - 0.6f, Rate);
+		if (Since > 1.8f)
+		{
+			const float T = TimeTo(Samples, 0.9f, Most);
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car corner at %.0f km/h, key held 1.2 s: %.0f deg/s, 90 %% after %.2f s, turned %.0f deg, slip up to %.0f deg, up.Z %.2f, health lost %.0f"),
+				TopSpeed, Most, T, Turned, MostSlip, LeastUp, Lost());
+			RateHeld = Rate;
+			Press(Right, false);
+			Go(EStep::Release);
+		}
+		break;
+	case EStep::Release:
+		Samples.Emplace(Since, FMath::Abs(Rate));
+		if (Since > 1.2f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car straight again: from %.0f deg/s to a tenth after %.2f s, up.Z %.2f, health lost %.0f"), RateHeld,
+				TimeUnder(Samples, FMath::Max(3.f, FMath::Abs(RateHeld) * 0.1f)), LeastUp, Lost());
+			NextRun();
+		}
+		break;
+	case EStep::Slalom:
+	{
+		if (Since < 0.6f)
+		{
+			return;
+		}
+		const int32 Half = FMath::FloorToInt32((Since - 0.6f) / 0.5f);
+		Press(Right, Half % 2 == 0 && Half < 6);
+		Press(Left, Half % 2 == 1 && Half < 6);
+		if (Since > 4.6f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car slalom from 80 km/h, right and left three times: %.0f km/h, off by %.0f deg at the end, slip up to %.0f deg, up.Z %.2f, health lost %.0f"),
+				Kmh, Turned, MostSlip, LeastUp, Lost());
+			NextRun();
+		}
+		break;
+	}
+	case EStep::Handbrake:
+		if (Since < 0.6f)
+		{
+			return;
+		}
+		Press(Forward, false);
+		Press(Right, true);
+		Press(EKeys::SpaceBar, true);
+		if (Since > 1.5f)
+		{
+			Press(EKeys::SpaceBar, false);
+			Press(Right, false);
+			Press(Forward, true);
+			RateHeld = Turned;
+			Go(EStep::Recover);
+		}
+		break;
+	case EStep::Recover:
+		Samples.Emplace(Since, SlipOf(Car));
+		if (Since > 2.5f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: car handbrake turn from 50 km/h: %.0f deg in 0.9 s, %.0f deg in all, slip up to %.0f deg and under 10 after %.2f s, up.Z %.2f, health lost %.0f"),
+				RateHeld, Turned, MostSlip, TimeUnder(Samples, 10.f), LeastUp, Lost());
+			NextRun();
+		}
+		break;
+	default:
+		break;
+	}
+}

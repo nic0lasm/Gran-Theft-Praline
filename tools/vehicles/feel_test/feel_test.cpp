@@ -3,6 +3,7 @@
 // grip, a body that leans on its springs and lifts its inner wheels. It is not Chaos: it says whether a held key keeps
 // a car on its wheels and on its line, and compares the car of candidate 115 with this one.
 #include "GTPDriveFeel.h"
+#include "GTPFootFeel.h"
 #include "GTPSteeringCurve.h"
 
 #include <cstdio>
@@ -210,6 +211,22 @@ int main()
 			Swerve.Step(0.f);
 		}
 		Check(std::fabs(Swerve.Yaw) * GTPDriveFeel::DegPerRad < 3.f, "keys let go: straight again within a second");
+	}
+	{
+		// On foot: from a standstill to a run (500 cm/s) and to a sprint (700 cm/s).
+		const GTPFootFeel::FSettings Foot;
+		float Speed = 0.f;
+		float Run = 0.f;
+		float Sprint = 0.f;
+		for (int Index = 0; Index < 120; ++Index)
+		{
+			Speed += GTPFootFeel::Acceleration(Speed, Foot) * Dt;
+			const float Now = static_cast<float>(Index + 1) * Dt;
+			Run = Run <= 0.f && Speed >= 450.f ? Now : Run;
+			Sprint = Sprint <= 0.f && Speed >= 630.f ? Now : Sprint;
+		}
+		std::printf("     on foot: 90 %% of a run after %.2f s, of a sprint after %.2f s\n", static_cast<double>(Run), static_cast<double>(Sprint));
+		Check(Run > 0.15f && Run <= 0.3f && Sprint <= 0.55f, "on foot: a run in 0.3 s, a sprint in 0.55 s");
 	}
 	std::printf(Failures == 0 ? "all good\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;

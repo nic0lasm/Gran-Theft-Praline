@@ -162,7 +162,8 @@ void UGTPInteractionComponent::AddFirstHints(bool bDriving, bool bGamepad, bool 
 {
 	constexpr float HintsShownSeconds = 10.f;
 	float& Shown = HintSeconds[bDriving ? 1 : 0];
-	if (Shown >= HintsShownSeconds)
+	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetPlayerController());
+	if (Shown >= HintsShownSeconds || !PC || PC->IsMenuOpen())
 	{
 		return;
 	}

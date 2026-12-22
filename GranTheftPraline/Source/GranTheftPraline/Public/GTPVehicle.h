@@ -804,6 +804,13 @@ private:
 	 * the car is put 3 m into it. Logged ("drive launch test: straight of ...").
 	 */
 	void PlaceForLaunchTest();
+
+public:
+	/** For the feel test (GTPFeelTest.h): the car put on that same straight, then held there until this gives false. */
+	void PlaceOnStraight() { PlaceForLaunchTest(); }
+	bool StepLaunchHold();
+
+private:
 	float LaunchTestStart = -1.f;
 	bool bLaunchTestDone = false;
 	FVector LaunchTestFrom = FVector::ZeroVector;

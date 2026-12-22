@@ -3,6 +3,7 @@
 #include "GTPAudioMix.h"
 #include "GTPCameraModeComponent.h"
 #include "GTPFollowCameraComponent.h"
+#include "GTPFootResponseComponent.h"
 #include "GTPInteraction.h"
 #include "GTPGameInstance.h"
 #include "GTPMenuWidgets.h"
@@ -44,6 +45,7 @@ AGTPPlayerController::AGTPPlayerController()
 {
 	CameraMode = CreateDefaultSubobject<UGTPCameraModeComponent>(TEXT("CameraMode"));
 	FollowCamera = CreateDefaultSubobject<UGTPFollowCameraComponent>(TEXT("FollowCamera"));
+	FootResponse = CreateDefaultSubobject<UGTPFootResponseComponent>(TEXT("FootResponse"));
 	Interaction = CreateDefaultSubobject<UGTPInteractionComponent>(TEXT("Interaction"));
 	VehicleInteraction = CreateDefaultSubobject<UGTPVehicleInteractionComponent>(TEXT("VehicleInteraction"));
 	Wanted = CreateDefaultSubobject<UGTPWantedComponent>(TEXT("Wanted"));
@@ -131,6 +133,7 @@ void AGTPPlayerController::OnPossess(APawn* InPawn)
 	// which may run after this point: apply ours again on the next tick.
 	GetWorldTimerManager().SetTimerForNextTick(this, &AGTPPlayerController::ApplyInputForPawn);
 	CameraMode->HandlePawnChanged(InPawn);
+	FootResponse->SetPawn(InPawn);
 	if (bViewSettledOnce)
 	{
 		// Respawn: face where the new pawn faces.
@@ -170,6 +173,16 @@ void AGTPPlayerController::EndLookSettle()
 
 void AGTPPlayerController::PlayerTick(float DeltaTime)
 {
+	if (bTitlePausePending)
+	{
+		++TitleFrames;
+		TitleSeconds += DeltaTime;
+		if (TitleFrames >= 30 && TitleSeconds >= 1.2f)
+		{
+			bTitlePausePending = false;
+			SetPause(IsMenuOpen());
+		}
+	}
 	// A gun raised on foot narrows the vertical view before the view is updated this frame (the camera manager clamps
 	// the control rotation to these limits), so the shoulder camera never ends over the head looking down.
 	const APawn* OnFoot = GetPawn();
@@ -354,6 +367,7 @@ void AGTPPlayerController::BeginPlay()
 	const UGTPGameInstance* GameInstance = GetGameInstance<UGTPGameInstance>();
 	if (GameInstance && !GameInstance->HasDismissedTitle())
 	{
+		bTitlePausePending = true;
 		TitleMenu = CreateWidget<UGTPTitleMenuWidget>(this, UGTPTitleMenuWidget::StaticClass());
 		ShowMenu(TitleMenu);
 	}
@@ -555,7 +569,7 @@ void AGTPPlayerController::ShowMenu(UGTPMenuWidget* Menu)
 	}
 	Menu->AddToViewport(100);
 	UGTPAudioMix::PlayUI(this, EGTPUISound::Open);
-	SetPause(true);
+	SetPause(!bTitlePausePending);
 
 	FInputModeUIOnly InputMode;
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -583,6 +597,7 @@ void AGTPPlayerController::HideMenu(TObjectPtr<UGTPMenuWidget>& Menu)
 
 void AGTPPlayerController::EnterGameplayInput()
 {
+	bTitlePausePending = false;
 	SetPause(false);
 	SetInputMode(FInputModeGameOnly());
 	SetShowMouseCursor(false);
