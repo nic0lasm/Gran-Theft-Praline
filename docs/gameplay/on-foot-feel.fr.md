@@ -35,7 +35,7 @@ la cible de vue. Les assets caméra du sample ne sont pas touchés :
 | Collision | Sphère de 14 cm balayée depuis les épaules (canal Camera) ; rentre aussitôt, ressort à 4/s | Jamais derrière un mur dans les rues étroites de la Presqu'île, sans à-coups |
 | Trop près | Sous 45 cm le corps est masqué pour le joueur seulement (ombre gardée) | Collé à un mur, la vue ne montre pas l'intérieur de la tête |
 | Champ de vision | 78° en marchant, 86° en plein sprint (fondu de 480 à 650 cm/s), 3/s | Sensation de vitesse |
-| Recentrage auto | Après 2,5 s sans toucher la vue, en mouvement au-dessus de 120 cm/s et à moins de 100° : glisse derrière la direction de course, au plus 35°/s | Courir de côté fait une courbe douce ; marcher vers la caméra garde le visage visible |
+| Recentrage auto | Après 1,8 s sans toucher la vue, en mouvement au-dessus de 120 cm/s et à moins de 100° : glisse derrière la direction de course, au plus 70°/s | Courir de côté fait une courbe douce ; marcher vers la caméra garde le visage visible |
 | Recentrage manuel | Clic molette : derrière le personnage à -10° en 0,25 s | Se réorienter vite |
 
 La première personne (V) ne change pas (caméra à la tête, 90°) ; la bascule

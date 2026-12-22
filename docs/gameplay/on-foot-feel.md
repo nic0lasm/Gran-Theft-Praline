@@ -35,7 +35,7 @@ view target. The sample's own camera assets are left untouched:
 | Collision | 14 cm sphere sweep from the shoulders on the Camera channel; pulls in at once, lets out at 4/s | Never behind a wall in the narrow Presqu'île streets, no popping |
 | Too close | Under 45 cm the body is hidden for the player only (shadow kept) | Pressed against a wall the view does not show the inside of the head |
 | Field of view | 78° walking, 86° at full sprint (blend 480 → 650 cm/s), 3/s | Speed sensation |
-| Auto recenter | After 2.5 s without look input, while moving above 120 cm/s and less than 100° away: drifts behind the direction of travel, at most 35°/s | Running sideways curves gently; walking towards the camera keeps the face in view |
+| Auto recenter | After 1.8 s without look input, while moving above 120 cm/s and less than 100° away: drifts behind the direction of travel, at most 70°/s | Running sideways curves gently; walking towards the camera keeps the face in view |
 | Manual recenter | Middle mouse: behind the character at -10° pitch in 0.25 s | Quick reorientation |
 
 First person (V) is unchanged (head camera, 90°); switching blends between

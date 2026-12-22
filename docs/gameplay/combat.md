@@ -70,8 +70,8 @@ the ambience and traffic for 0.5 s.
 | --- | --- | --- |
 | Aim (guard when unarmed) | right button | left trigger |
 | Fire (punch when unarmed or not aiming) | left button | right trigger |
-| Reload | R | X / Square |
-| Dodge | Left Alt | B / Circle |
+| Reload | R | B / Circle, gun drawn |
+| Dodge | Space while aiming or guarding | X / Square while aiming or guarding |
 | Cover (take, leave) | Q | right bumper |
 | Swap shoulder | X | d-pad left |
 | Holster, draw | 1 | d-pad down (d-pad up is the big map) |

@@ -51,6 +51,7 @@ mémoire et ne guident plus le travail.
 | Document | Sujet |
 | ---- | ---- |
 | [Personnage jouable](gameplay/player-character.fr.md) | Nicolito et le Game Animation Sample |
+| [Marche et conduite](gameplay/feel.fr.md) | Critère de l'étape 1b, comment il est mesuré |
 | [Sensation à pied](gameplay/on-foot-feel.fr.md) | Caméra, aides, ambiance |
 | [Véhicules conduisibles](gameplay/vehicles.fr.md) | Voler et conduire |
 | [Trafic sur MassTraffic](gameplay/traffic-mass.fr.md), [réactions du trafic](gameplay/traffic-reactions.fr.md) | Le trafic de City Sample à Lyon |
