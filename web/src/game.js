@@ -156,6 +156,19 @@ class Events {
   emit(name, ...args) { for (const fn of this.map[name] || []) fn(...args); }
 }
 
+// The systems put back to their quiet state when he comes back from the
+// hospital or the police station (comeBack).
+const RESETS = [
+  'police', 'news', 'buskers', 'beggars', 'chestnuts', 'market', 'nightlife', 'tram', 'wardens', 'waiters',
+  'parking', 'pizza', 'streetRace', 'cashTransit', 'petanque', 'skaters', 'crimeScenes', 'couples', 'prams',
+  'suitcases', 'viral', 'plunge', 'taser', 'partner', 'bootBodies', 'pickpocket', 'loot', 'deals', 'bounty',
+  'racket', 'fabrique', 'turf', 'burglary', 'carExport', 'cctv', 'hose', 'stunts', 'carMeet', 'atmRaid',
+  'charges', 'armory', 'bankJob', 'jewelJob', 'gunLight', 'para', 'fishing', 'arrest', 'trafficStop',
+  'footPatrol', 'protest', 'garbage', 'scooters', 'towing', 'combat', 'fuel', 'tearGas', 'lampShots',
+  'treeFall', 'downwash', 'puddles', 'surfaces', 'wind', 'hanging', 'windPush', 'exhaust', 'waves',
+  'fireSpread', 'cover', 'tactics',
+];
+
 export class Game {
   constructor(container) {
     // (no samples nor depth on the canvas: the scene is drawn in targets
@@ -516,6 +529,8 @@ export class Game {
   }
 
   newGame(load) {
+    this.keepSave = !load && this.hasSave();
+    this.savedT = this.time;
     this.gfx.batcher.enabled = true;
     if (this.tram) this.tram.reset();
     if (this.partner) this.partner.reset();
@@ -634,8 +649,25 @@ export class Game {
   }
 
   persist() {
+    this.keepSave = false;
+    this.savedT = this.time;
     const data = this.saveData();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* private mode */ }
+  }
+
+  // Nothing under way that a save would cut short: no mission, no police
+  // after him, on his feet, out of custody.
+  calm() {
+    return this.state === 'play' && !this.player.dead && !this.player.cuffed && !this.missions.active
+      && this.police.wanted === 0 && !this.custody.C;
+  }
+
+  // The game saves itself: every two minutes when things are calm, and when
+  // the page is left (main.js). Not over an older save while a new game has
+  // not been saved once on purpose (hideout, mission, menu...).
+  autosave(every = 0) {
+    if (this.keepSave || this.time - (this.savedT || 0) < every || !this.calm()) return;
+    this.persist();
   }
 
   addMoney(n) {
@@ -751,15 +783,15 @@ export class Game {
     if (pl.dead) return;
     pl.dead = true;
     if (title === 'ARRÊTÉ') pl.health = Math.max(pl.health, 1);
-    const snap = where === 'commissariat' ? this.custody.snapshot() : null;
-    if (!snap && this.custody.C && this.custody.C.ph !== 'loose') this.custody.abort();
-    if (!opts.ride) {
+    const snap = where === 'commissariat' ? this.safe(() => this.custody.snapshot()) || null : null;
+    if (!snap && this.custody.C && this.custody.C.ph !== 'loose') this.safe(() => this.custody.abort());
+    if (!opts.ride) this.safe(() => {
       if (pl.vehicle) pl.exitVehicle(true);
       else if (title !== 'ARRÊTÉ') pl.startRag();
       if (this.missions.active) this.missions.fail(title === 'ARRÊTÉ' ? 'Vous avez été arrêté.' : 'Vous êtes mort.');
       this.hud.big(title, '', 4);
       this.audio.fail();
-    }
+    });
     const back = (again) => this.comeBack(where, fine, sub, snap, again);
     setTimeout(() => {
       this.hud.fade(1.2, () => {
@@ -775,11 +807,12 @@ export class Game {
   // was then, nothing taken; everything under way in the town let go.
   comeBack(where, fine, sub, snap, again) {
     const pl = this.player;
-    if (pl.vehicle) pl.exitVehicle(true);
-    if (this.interior) this.interiors.leave(true);
-    this.attractions.stop();
+    this.safe(() => { if (pl.vehicle) pl.exitVehicle(true); });
+    this.safe(() => { if (this.interior) this.interiors.leave(true); });
+    this.safe(() => this.attractions.stop());
+    this.safe(() => pl.letGo());
     const poi = again || this.world.pois[where];
-    if (!snap || again) this.custody.abort();
+    if (!snap || again) this.safe(() => this.custody.abort());
     const cost = again || (snap && this.custody.station()) ? 0 : Math.max(100, Math.round(this.money * fine));
     this.money = Math.max(0, this.money - cost);
     if (where === 'commissariat' && !again) {
@@ -804,80 +837,15 @@ export class Game {
     pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
     pl.burnT = 0;
     pl.stains.clear(); // (cleaned up at the hospital, changed at the station)
-    this.police.reset();
-    this.news.reset();
-    this.buskers.reset();
-    this.beggars.reset();
-    this.chestnuts.reset();
-    this.market.reset();
-    this.nightlife.reset();
-    this.tram.reset();
-    this.wardens.reset();
-    this.waiters.reset();
-    this.parking.reset();
-    this.pizza.reset();
-    this.streetRace.reset();
-    this.cashTransit.reset();
-    this.petanque.reset();
-    this.skaters.reset();
-    this.crimeScenes.reset();
-    this.couples.reset();
-    this.prams.reset();
-    this.suitcases.reset();
-    this.viral.reset();
-    this.plunge.reset();
-    this.taser.reset();
-    this.partner.reset();
+    // (each on its own: an error in one must not leave him down for good)
+    for (const k of RESETS) this.safe(() => this[k].reset());
     this.interiors.lateCall = null;
-    this.bootBodies.reset();
-    this.pickpocket.reset();
-    this.loot.reset();
-    this.deals.reset();
-    this.bounty.reset();
-    this.racket.reset();
-    this.fabrique.reset();
-    this.turf.reset();
-    this.burglary.reset();
-    this.carExport.reset();
-    this.cctv.reset();
-    this.hose.reset();
-    this.stunts.reset();
-    this.carMeet.reset();
-    this.atmRaid.reset();
-    this.charges.reset();
-    this.armory.reset();
-    this.bankJob.reset();
-    this.jewelJob.reset();
-    this.gunLight.reset();
-    this.gunBench.close();
-    this.pool.stop('trouble');
-    this.para.reset();
-    this.fishing.reset();
-    this.arrest.reset();
-    this.trafficStop.reset();
-    this.footPatrol.reset();
-    this.protest.reset();
-    this.garbage.reset();
-    this.scooters.reset();
-    this.towing.reset();
-    this.encounters.end();
-    this.combat.reset();
-    this.fuel.reset();
-    this.tearGas.reset();
-    this.lampShots.reset();
-    this.treeFall.reset();
-    this.downwash.reset();
-    this.puddles.reset();
-    this.surfaces.reset();
-    this.wind.reset();
-    this.hanging.reset();
-    this.windPush.reset();
-    this.exhaust.reset();
-    this.waves.reset();
-    this.fireSpread.reset();
-    this.effects.plumes.clear();
-    this.cover.reset();
-    this.tactics.reset();
+    this.safe(() => this.gunBench.close());
+    this.safe(() => this.pool.stop('trouble'));
+    this.safe(() => this.encounters.end());
+    this.safe(() => this.effects.plumes.clear());
+    this.hud.progress(null);
+    this.hud.meter(null);
     if (again) { this.missions.resume(again); return; }
     this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
     if (snap && this.custody.begin(snap)) return;
@@ -1238,6 +1206,17 @@ export class Game {
     if (n === 1 || n === 100 || n === 10000) console.error(`Erreur dans la boucle de jeu (${n}×) :`, e);
   }
 
+  // Something that must not stop what comes after it: its error is logged.
+  safe(f) {
+    try { return f(); } catch (e) { this.logError(e); return undefined; }
+  }
+
+  // One system's step: an error in one of them (logged) must not stop the
+  // others, or the whole town would stand still behind it.
+  run(s, dt) {
+    try { s.update(dt); } catch (e) { this.logError(e); }
+  }
+
   update(dt) {
     this.time += dt;
     HAIR.now = this.time;
@@ -1245,123 +1224,123 @@ export class Game {
     this.combat.preUpdate();
     this.charges.preUpdate();
     // Wanted blip on bodies: subsystems.
-    if (!this.attractions.riding) this.player.update(dt);
-    this.safeGround.update(dt);
-    this.parkedCars.update(dt);
-    this.bollards.update(dt);
+    if (!this.attractions.riding) this.run(this.player, dt);
+    this.run(this.safeGround, dt);
+    this.run(this.parkedCars, dt);
+    this.run(this.bollards, dt);
     if (!this.interior) {
-      this.traffic.update(dt);
-      this.police.update(dt);
-      this.news.update(dt);
-      this.buskers.update(dt);
-      this.beggars.update(dt);
-      this.chestnuts.update(dt);
-      this.market.update(dt);
-      this.wardens.update(dt);
-      this.breath.update(dt);
-      this.waiters.update(dt);
-      this.parking.update(dt);
-      this.streetRace.update(dt);
-      this.cashTransit.update(dt);
-      this.petanque.update(dt);
-      this.skaters.update(dt);
-      this.crimeScenes.update(dt);
-      this.couples.update(dt);
-      this.prams.update(dt);
-      this.suitcases.update(dt);
-      this.bootBodies.update(dt);
-      this.pickpocket.update(dt);
-      this.trafficStop.update(dt);
-      this.footPatrol.update(dt);
-      this.protest.update(dt);
-      this.garbage.update(dt);
-      this.scooters.update(dt);
-      this.towing.update(dt);
+      this.run(this.traffic, dt);
+      this.run(this.police, dt);
+      this.run(this.news, dt);
+      this.run(this.buskers, dt);
+      this.run(this.beggars, dt);
+      this.run(this.chestnuts, dt);
+      this.run(this.market, dt);
+      this.run(this.wardens, dt);
+      this.run(this.breath, dt);
+      this.run(this.waiters, dt);
+      this.run(this.parking, dt);
+      this.run(this.streetRace, dt);
+      this.run(this.cashTransit, dt);
+      this.run(this.petanque, dt);
+      this.run(this.skaters, dt);
+      this.run(this.crimeScenes, dt);
+      this.run(this.couples, dt);
+      this.run(this.prams, dt);
+      this.run(this.suitcases, dt);
+      this.run(this.bootBodies, dt);
+      this.run(this.pickpocket, dt);
+      this.run(this.trafficStop, dt);
+      this.run(this.footPatrol, dt);
+      this.run(this.protest, dt);
+      this.run(this.garbage, dt);
+      this.run(this.scooters, dt);
+      this.run(this.towing, dt);
     } else this.news.banner(null);
-    this.checkpoints.update(dt);
+    this.run(this.checkpoints, dt);
     if (!this.interior) this.plunge.probe();
     if (!this.interior) { this.debris.pre(dt); this.treeFall.pre(); }
-    this.frost.update(dt);
-    this.snow.update(dt);
-    if (!this.interior) this.glazing.update(dt);
-    this.puddles.update(dt);
-    this.surfaces.update(dt);
-    this.bodies.update(dt);
-    this.tactics.update(dt);
-    this.peds.update(dt);
-    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); this.spills.update(dt); }
-    this.partner.update(dt);
-    this.nightlife.update(dt);
-    this.tram.update(dt);
-    if (!this.interior) this.debris.update(dt);
-    this.treeFall.update(dt);
-    this.geysers.update(dt);
-    this.downwash.update(dt);
-    this.wind.update(dt);
-    this.windPush.update(dt);
-    this.belongings.update(dt);
-    this.hanging.update(dt);
-    this.shelter.update(dt);
-    this.exhaust.update(dt);
-    this.carry.update(dt);
-    this.looseWheels.update(dt);
-    this.loosePanels.update(dt);
-    this.taxi.update(dt);
-    this.rescue.update(dt);
-    this.pizza.update(dt);
-    this.deals.update(dt);
-    this.bounty.update(dt);
-    this.racket.update(dt);
-    this.fabrique.update(dt);
-    this.turf.update(dt);
-    this.burglary.update(dt);
-    this.carExport.update(dt);
-    this.cctv.update(dt);
-    this.armory.update(dt);
-    this.bankJob.update(dt);
-    this.jewelJob.update(dt);
-    this.gunLight.update(dt);
-    this.fireBrigade.update(dt);
-    this.hose.update(dt);
-    this.stunts.update(dt);
-    this.stocks.update(dt);
-    this.atmRaid.update(dt);
-    this.charges.update(dt);
-    this.custody.update(dt);
-    this.carMeet.update(dt);
+    this.run(this.frost, dt);
+    this.run(this.snow, dt);
+    if (!this.interior) this.run(this.glazing, dt);
+    this.run(this.puddles, dt);
+    this.run(this.surfaces, dt);
+    this.run(this.bodies, dt);
+    this.run(this.tactics, dt);
+    this.run(this.peds, dt);
+    if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.run(this.plunge, dt); this.run(this.spills, dt); }
+    this.run(this.partner, dt);
+    this.run(this.nightlife, dt);
+    this.run(this.tram, dt);
+    if (!this.interior) this.run(this.debris, dt);
+    this.run(this.treeFall, dt);
+    this.run(this.geysers, dt);
+    this.run(this.downwash, dt);
+    this.run(this.wind, dt);
+    this.run(this.windPush, dt);
+    this.run(this.belongings, dt);
+    this.run(this.hanging, dt);
+    this.run(this.shelter, dt);
+    this.run(this.exhaust, dt);
+    this.run(this.carry, dt);
+    this.run(this.looseWheels, dt);
+    this.run(this.loosePanels, dt);
+    this.run(this.taxi, dt);
+    this.run(this.rescue, dt);
+    this.run(this.pizza, dt);
+    this.run(this.deals, dt);
+    this.run(this.bounty, dt);
+    this.run(this.racket, dt);
+    this.run(this.fabrique, dt);
+    this.run(this.turf, dt);
+    this.run(this.burglary, dt);
+    this.run(this.carExport, dt);
+    this.run(this.cctv, dt);
+    this.run(this.armory, dt);
+    this.run(this.bankJob, dt);
+    this.run(this.jewelJob, dt);
+    this.run(this.gunLight, dt);
+    this.run(this.fireBrigade, dt);
+    this.run(this.hose, dt);
+    this.run(this.stunts, dt);
+    this.run(this.stocks, dt);
+    this.run(this.atmRaid, dt);
+    this.run(this.charges, dt);
+    this.run(this.custody, dt);
+    this.run(this.carMeet, dt);
     if (this.alarms.size || this.alarmOn) this.updateAlarms(dt);
-    if (!this.interior) this.river.update(dt);
+    if (!this.interior) this.run(this.river, dt);
     else this.gfx.waterInView = false;
-    this.combat.update(dt);
-    this.fireSpread.update(dt);
-    this.pickups.update(dt);
-    if (!this.interior) this.missions.update(dt);
-    this.interiors.update(dt);
-    this.props.update(dt);
-    this.attractions.update(dt);
-    if (!this.attractions.riding) this.cam.update(dt);
-    this.pool.update(dt); // (after the camera: the table's own views)
-    this.para.update(dt); // (the canopy over him, where the body is now)
-    this.fishing.update(dt);
-    this.effects.update(dt, this);
-    this.bits.update(dt);
+    this.run(this.combat, dt);
+    this.run(this.fireSpread, dt);
+    this.run(this.pickups, dt);
+    if (!this.interior) this.run(this.missions, dt);
+    this.run(this.interiors, dt);
+    this.run(this.props, dt);
+    this.run(this.attractions, dt);
+    if (!this.attractions.riding) this.run(this.cam, dt);
+    this.run(this.pool, dt); // (after the camera: the table's own views)
+    this.run(this.para, dt); // (the canopy over him, where the body is now)
+    this.run(this.fishing, dt);
+    try { this.effects.update(dt, this); } catch (e) { this.logError(e); }
+    this.run(this.bits, dt);
     this.effects.wheelSpray(this, dt, WEATHER.wet);
     this.effects.rimSparks(this, dt);
-    if (!this.interior) this.fuel.update(dt);
-    this.tearGas.update(dt);
-    this.speech.update(dt);
-    this.pigeons.update(dt);
-    this.dogs.update(dt);
-    if (!this.interior) this.shotGlass.update(dt);
-    this.lampShots.update(dt);
-    this.encounters.update(dt);
+    if (!this.interior) this.run(this.fuel, dt);
+    this.run(this.tearGas, dt);
+    this.run(this.speech, dt);
+    this.run(this.pigeons, dt);
+    this.run(this.dogs, dt);
+    if (!this.interior) this.run(this.shotGlass, dt);
+    this.run(this.lampShots, dt);
+    this.run(this.encounters, dt);
     this.radio.update();
-    this.streetRadio.update(dt);
-    this.weather.update(dt);
+    this.run(this.streetRadio, dt);
+    this.run(this.weather, dt);
     updateHeadlightFX(this.sky.night, this.weather.rain, this.weather.overcast, this.interior ? 0 : this.weather.fog);
     this.updateHeadSpot();
-    this.nightLights.update(dt);
-    this.lampHalos.update(dt);
+    this.run(this.nightLights, dt);
+    this.run(this.lampHalos, dt);
     const st = this.sky.update(dt, this.player);
     if (this.interior) {
       // Indoors: a fixed share of the daylight (not the outdoor sun/sky balance).
@@ -1372,14 +1351,15 @@ export class Game {
     this.world.setNight(st.night);
     this.world.update(dt, this.time, st.night, this.camera, this.gfx.quality);
     this.world.backdrop.update(st.night);
-    this.hud.update(dt);
-    this.phone.update(dt);
-    this.viral.update(dt);
-    this.taser.update(dt);
-    if (!this.interior) this.helis.update(dt);
-    if (!this.interior) this.heliCrash.update(dt);
-    this.myCar.update(dt);
+    this.run(this.hud, dt);
+    this.run(this.phone, dt);
+    this.run(this.viral, dt);
+    this.run(this.taser, dt);
+    if (!this.interior) this.run(this.helis, dt);
+    if (!this.interior) this.run(this.heliCrash, dt);
+    this.run(this.myCar, dt);
     if (!this.interior) this.restVehicles();
+    this.safe(() => this.autosave(120));
     void MISSIONS;
   }
 }

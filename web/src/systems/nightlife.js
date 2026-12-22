@@ -410,8 +410,8 @@ export class Nightlife {
   dance(s) {
     const g = this.game;
     if (s.action || s.meter) return;
-    this.hype = 0; this.moves = 0; this.best = 0; this.miss = 0;
-    if (!g.stats.danced) g.hud.toast('Dansez : E sur le temps, quand le curseur entre dans la zone. La piste se chauffe à chaque pas réussi.');
+    this.hype = 0; this.moves = 0; this.best = 0; this.miss = 0; this.idle = 0;
+    if (!g.stats.danced) g.hud.toast('Dansez : E sur le temps, quand le curseur entre dans la zone. La piste se chauffe à chaque pas réussi. F : quitter la piste.');
     g.stats.danced = (g.stats.danced || 0) + 1;
     this.step(s);
   }
@@ -425,6 +425,7 @@ export class Nightlife {
     s.doMeter(`Danse · ${this.hype ? `série de ${this.hype}` : 'sur le temps'}`, speed, [k - 0.075, k + 0.075], (res) => {
       if (!s.current || !s.current.def.club) return;
       this.moves++;
+      this.idle = res === 'tard' ? this.idle + 1 : 0; // (nobody at the keys)
       if (res === 'parfait') {
         this.hype++; this.best = Math.max(this.best, this.hype);
         if (this.hype === 4) g.hud.toast('La piste vous a remarqué.');
@@ -435,15 +436,20 @@ export class Nightlife {
         if (this.hype >= 4) g.hud.toast(res === 'tôt' ? 'Trop tôt : vous perdez le fil.' : 'À contretemps.');
         this.hype = Math.max(0, this.hype - 3);
       }
-      if (this.moves < 16 && s.current) { this.step(s); return; }
-      // The end of the dance.
-      g.stats.danceBest = Math.max(g.stats.danceBest || 0, this.best);
-      const msg = this.best >= 12 ? `Quelle danse ! Série de ${this.best} : la piste applaudit.` : this.best >= 6 ? `Pas mal du tout : série de ${this.best}.` : `Vous sortez de la piste, un peu essoufflé (série de ${this.best}).`;
-      g.hud.toast(msg);
-      if (this.best >= 12) { g.audio.pass(); pl.health = Math.min(pl.maxHealth || 100, pl.health + 10); }
-      if (g.partner && g.partner.indoor === s.current) g.partner.say(this.best >= 8 ? 'joDanceGood' : 'joDanceBad', true, 10);
-      this.hype = 0;
-    }, { anim: 'dance' });
+      if (this.moves < 16 && this.idle < 4) { this.step(s); return; }
+      this.endDance(s);
+    }, { anim: 'dance', quit: () => this.endDance(s) });
+  }
+
+  // Off the floor: the sixteen steps done, F, or no key for a while.
+  endDance(s) {
+    const g = this.game, pl = g.player;
+    g.stats.danceBest = Math.max(g.stats.danceBest || 0, this.best);
+    const msg = this.best >= 12 ? `Quelle danse ! Série de ${this.best} : la piste applaudit.` : this.best >= 6 ? `Pas mal du tout : série de ${this.best}.` : `Vous sortez de la piste, un peu essoufflé (série de ${this.best}).`;
+    g.hud.toast(msg);
+    if (this.best >= 12) { g.audio.pass(); pl.health = Math.min(pl.maxHealth || 100, pl.health + 10); }
+    if (g.partner && g.partner.indoor === s.current) g.partner.say(this.best >= 8 ? 'joDanceGood' : 'joDanceBad', true, 10);
+    this.hype = 0;
   }
 
   // The room cheers (a round of drinks, a great dance).

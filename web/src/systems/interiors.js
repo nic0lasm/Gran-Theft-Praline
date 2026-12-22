@@ -908,7 +908,9 @@ export class InteriorSystem {
   // A bank's (or a jeweller's, or a clothes shop's) door: open now (its
   // real hours, the game's calendar)?
   bankOpen(shop) {
-    const sky = this.game.sky, h = shop.bank || shop.jewel || shop.clothes;
+    const sky = this.game.sky, h = shop.bank || shop.jewel || shop.clothes, R = this.game.racket;
+    // (the rivals are in there, the owner has called him: past closing time too)
+    if (R && R.V && R.V.k === R.key(shop)) return true;
     return isOpen(h.week, sky.weekday, sky.time);
   }
 
@@ -1905,7 +1907,7 @@ export class InteriorSystem {
   // A cursor runs along a bar; press E inside the green zone.
   doMeter(label, speed, zone, done, opts = {}) {
     const pl = this.game.player;
-    this.meter = { label, k: 0, speed, zone, done };
+    this.meter = { label, k: 0, speed, zone, done, quit: opts.quit || null };
     pl.busy = true;
     pl.busyAnim = opts.anim || 'work';
     if (opts.heading !== undefined) pl.busyHeading = opts.heading;
@@ -1938,6 +1940,7 @@ export class InteriorSystem {
     }
     if (this.meter) {
       const m = this.meter;
+      if (m.quit && g.input.hit('KeyF')) { this.cancelAction(); m.quit(this); return true; }
       m.k += dt * m.speed;
       g.hud.meter(m.label, m.k, m.zone);
       if (g.input.take('KeyE') || m.k >= 1.08) {

@@ -1271,6 +1271,21 @@ export class Player {
     this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
   }
 
+  // Whatever he was in the middle of (lying down, sat on a bench, holding
+  // somebody, at a car's door), let go: he comes back somewhere else
+  // (game.js comeBack).
+  letGo() {
+    if (this.prone) this.clearProne();
+    if (this.sit) this.stopSit();
+    if (this.shield) this.releaseShield(false);
+    if (this.stow && this.stow.v) this.stow.v.doorBusy = false;
+    if (this.drag) this.stopDrag();
+    if (this.wrest) this.wrest.p.wrestT = 0;
+    this.boarding = this.alight = this.escape = this.vault = this.roll = this.choke = this.stow = this.wrest = this.hotwire = null;
+    this.busy = false; this.busyAnim = undefined; this.busyHeading = undefined; this.busyY = 0; this.busyK = 0; this.busySpeed = 0;
+    this.h.root.visible = true;
+  }
+
   // Put down somewhere else at once, through a door: a fall, a climb or a
   // swim begun on the other side (knocked over during the fade) ends there.
   // Else his body, left behind, would drag him back to where it lies.
@@ -1637,7 +1652,8 @@ export class Player {
     }
     // On the tram (systems/tram.js): carried, F off at a station.
     if (this.tramRide && g.tram && g.tram.updateRider(this, dt)) return;
-    if (!this.vehicle && this.h.root.parent !== g.scene) {
+    // (or left unseen by whatever carried him: a van without windows)
+    if (!this.vehicle && (this.h.root.parent !== g.scene || (!this.h.root.visible && !g.cam.hidPlayer))) {
       // Back on foot without going through the door (respawn, teleport).
       g.scene.add(this.h.root);
       this.h.root.rotation.set(0, this.heading, 0);

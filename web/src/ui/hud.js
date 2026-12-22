@@ -292,7 +292,12 @@ export class Hud {
     f.style.opacity = 1;
     // (mid may give a promise: black until it is kept, ui/retry.js)
     const clear = () => { f.style.opacity = 0; };
-    setTimeout(() => { const r = mid && mid(); if (r && r.then) r.then(clear, clear); else clear(); }, (dur / 2) * 1000);
+    setTimeout(() => {
+      let r = null;
+      // (whatever goes wrong under the black, it lifts)
+      try { r = mid && mid(); } catch (e) { this.game.logError(e); }
+      if (r && r.then) r.then(clear, clear); else clear();
+    }, (dur / 2) * 1000);
   }
 
   // items: a list, or a function giving it again after each choice;

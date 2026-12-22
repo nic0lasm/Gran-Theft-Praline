@@ -166,7 +166,7 @@ export class Custody {
       ph: 'mug', t: 0, shop, B, snap, adj: 0, said: {}, call: null, lawyer: null, doctor: false, reply: '',
       rebel: false, recaught: !!(was && was.ph === 'loose'), guard: null, insp: null, waitT: 0, fetchT: 22,
     };
-    if (was && was.ph === 'loose') { this.C.snap = was.snap; this.C.adj = was.adj; this.C.lawyer = was.lawyer; this.C.call = was.call; this.C.said = was.said; }
+    if (was && was.ph === 'loose') { this.C.snap = was.snap; this.C.adj = was.adj; this.C.lawyer = was.lawyer; this.C.call = was.call; this.C.said = { ...was.said, open: false }; }
     pl.busy = true; pl.busyAnim = 'idle'; pl.busyHeading = Math.PI; pl.busyY = 0;
     this.put(0, B.D - 0.5, Math.PI);
     g.cam.yaw = Math.PI; g.cam.pitch = 0.08;
@@ -184,8 +184,20 @@ export class Custody {
     if (C.van && !C.van.removed) g.removeVehicle(C.van);
     if (C.crewCar && !C.crewCar.removed && !C.crewGone) g.removeVehicle(C.crewCar);
     const pl = g.player;
+    if (C.van && pl.vehicle === C.van) this.unseat();
     pl.busy = false; pl.busyHeading = undefined; pl.busyY = 0;
     this.C = null;
+  }
+
+  // Off the van's bench, on his feet, seen again (the box has no windows:
+  // Vehicle.seat hides who sits in it).
+  unseat() {
+    const g = this.game, pl = g.player;
+    pl.vehicle = null; pl.seatIdx = 0;
+    g.scene.add(pl.h.root);
+    pl.h.root.visible = true;
+    pl.y = 0;
+    pl.h.body.rotation.set(0, 0, 0); pl.h.body.position.set(0, 0, 0);
   }
 
   newGame() { this.abort(); this.file = {}; this.record = 0; this.peak = 0; this.contract = null; this.clearHits(); }
@@ -324,7 +336,7 @@ export class Custody {
       C.fetchT = Math.min(C.fetchT, C.t + 3);
     }
     if (g.hud.shopOpen) return;
-    if (C.t >= C.fetchT) this.startFetch();
+    if (C.ph === 'cell' && C.t >= C.fetchT) this.startFetch();
   }
 
   // E at the bars: his rights.
@@ -401,6 +413,8 @@ export class Custody {
     if (C.ph === 'loose' || n.loose) return p.ko > 0 ? 'idle' : 'idle';
     if (C.fst === 'come') {
       const tx = B.ox - 4.0, tz = B.oz + 10.45;
+      // (held up on the way: there anyway)
+      if (C.t > 9) { p.x = tx; p.z = tz; }
       if (s.moveNpc(n, tx, tz, 1.3, dt)) { p.speed = 0; C.fst = 'open'; C.ft = 0; p.heading = Math.PI / 2; }
       return p.speed > 0 ? 'walk' : 'idle';
     }
@@ -585,13 +599,47 @@ export class Custody {
     for (const r of [12, 30, 60]) {
       const p = grid.findNearest(d.x + d.nx * 6, d.z + d.nz * 6, road, r);
       if (!p) continue;
-      const h = g.traffic.roadDir(p.x, p.z);
+      // (the way that leads somewhere: the longer of the two)
+      const h0 = g.traffic.roadDir(p.x, p.z), a = this.wayOn(p.x, p.z, h0, 300), b = this.wayOn(p.x, p.z, h0 + Math.PI, 300);
+      const h = b.length > a.length ? h0 + Math.PI : h0;
+      this.C.way = b.length > a.length ? b : a;
       if (g.vehicles.some((o) => !o.removed && dist(o.x, o.z, p.x, p.z) < 7)) {
         for (const o of g.vehicles.filter((v) => !v.removed && dist(v.x, v.z, p.x, p.z) < 7 && v !== g.player.lastVehicle && !v.playerOwned && !v.personal)) g.removeVehicle(o);
       }
       return { x: p.x, z: p.z, h };
     }
     return null;
+  }
+
+  // The street ahead as it bends, a point every 2 m, down its middle, until
+  // it ends or for so many metres.
+  wayOn(x, z, dir, max) {
+    const grid = this.game.grid, pts = [{ x, z }];
+    for (let d = 2; d <= max; d += 2) {
+      let best = null, bw = -1;
+      for (let k = -3; k <= 3; k++) {
+        const a = dir + k * 0.2, sx = Math.sin(a), sz = Math.cos(a), nx = x + sx * 2, nz = z + sz * 2;
+        if (grid.type(nx, nz) !== T.ROAD) continue;
+        let free = 0;
+        for (let q = 4; q <= 14; q += 2) { if (grid.type(x + sx * q, z + sz * q) !== T.ROAD) break; free = q; }
+        const w = Math.min(3, grid.distE(nx, nz)) - Math.abs(k) * 0.12 + free * 0.12;
+        if (w > bw) { bw = w; best = a; }
+      }
+      if (best === null) break;
+      dir = best; x += Math.sin(dir) * 2; z += Math.cos(dir) * 2;
+      pts.push({ x, z });
+    }
+    return pts;
+  }
+
+  // The driver's eyes 24 m up the street.
+  steerVan(v) {
+    const C = this.C;
+    let W = C.way, i = C.wayI || 0;
+    if (!W || i > W.length - 14) { W = C.way = this.wayOn(v.x, v.z, v.heading, 300); i = 0; }
+    while (i < W.length - 1 && dist(W[i + 1].x, W[i + 1].z, v.x, v.z) < dist(W[i].x, W[i].z, v.x, v.z) + 0.5) i++;
+    C.wayI = i;
+    v.ai.target = W[Math.min(W.length - 1, i + 12)];
   }
 
   startVan() {
@@ -618,7 +666,7 @@ export class Custody {
       guards.push(c);
     }
     v.driver = guards[0]; v.crew = guards.slice();
-    v.ai = new Driver(v, { mode: 'cruise', cruise: 10 });
+    v.ai = new Driver(v, { mode: 'follow', cruise: 10 });
     pl.vehicle = v; pl.seatIdx = v.seats ? v.seats.length - 1 : 1;
     pl.onCar = null; pl.climbCar = null;
     this.rearDoors(v);
@@ -681,7 +729,8 @@ export class Custody {
       for (const L of R.leaves) L.hinge.rotation.y = L.sd * R.k * Math.PI * 0.62;
     }
     if (C.ph === 'van') {
-      if (v.ai && v.driver && !v.driver.dead) v.ai.drive(dt, g);
+      if (v.ai && v.driver && !v.driver.dead) { this.steerVan(v); v.ai.drive(dt, g); }
+      this.clearWay(v, dt);
       if (C.call && C.call.plan && !C.amb && C.t > 11) this.placeAmbush();
       if (C.amb && C.amb.car && dist(v.x, v.z, C.amb.car.x, C.amb.car.z) < 15) { C.ph = 'ambush'; C.t = 0; this.ambushStart(); }
       if (C.amb && C.t > 50) { C.ph = 'ambush'; C.t = 0; this.ambushStart(); }
@@ -692,18 +741,33 @@ export class Custody {
     void pl;
   }
 
+  // Stopped for a while behind something (a car left across the street, the
+  // last van still parked there): the way is made clear, or he would sit in
+  // the box before the station till the fade.
+  clearWay(v, dt) {
+    const g = this.game, C = this.C, mine = g.player.lastVehicle;
+    C.stillT = v.speed < 0.8 ? (C.stillT || 0) + dt : 0;
+    if (C.stillT < 2.5) return;
+    C.stillT = 0;
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    for (const o of g.vehicles.slice()) {
+      if (o === v || o.removed || o === mine || o.playerOwned || o.personal || o.mission || (C.amb && o === C.amb.car)) continue;
+      const dx = o.x - v.x, dz = o.z - v.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+      if (along > -4 && along < 18 && across < 5) g.removeVehicle(o);
+    }
+  }
+
   // ---- The ambush (his one call set it up) ---------------------------------------------------------
-  // A car across the road ahead of the van, out of the cameras' angle if
-  // possible: 26-46 m on along its heading, on a road wide enough.
+  // A car across the road ahead of the van, 26-46 m on.
   placeAmbush() {
     const g = this.game, C = this.C, v = C.van, grid = g.grid;
     C.ambTry = (C.ambTry || 0) + 1;
-    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-    for (let d = 26; d <= 46; d += 4) {
-      const x = v.x + fx * d, z = v.z + fz * d;
-      if (grid.type(x, z) !== T.ROAD || grid.distE(x, z) < 2.6) continue;
-      if (!grid.lineOfSight(v.x, v.z, x, z)) continue;
-      const h = g.traffic.roadDir(x, z) + Math.PI / 2;
+    // (on the way he takes, round its bends)
+    const W = C.way || [], i0 = C.wayI || 0;
+    for (let i = i0 + 13; i <= Math.min(i0 + 23, W.length - 2); i += 2) {
+      const { x, z } = W[i];
+      if (grid.distE(x, z) < 1.4) continue;
+      const h = Math.atan2(W[i + 1].x - W[i - 1].x, W[i + 1].z - W[i - 1].z) + Math.PI / 2;
       for (const o of g.vehicles.filter((o) => !o.removed && o !== v && dist(o.x, o.z, x, z) < 9 && !o.playerOwned && !o.personal && o !== g.player.lastVehicle)) g.removeVehicle(o);
       const car = new Vehicle(C.call.plan === 'jo' ? 'berline' : 'utilitaire', x, z, h, C.call.plan === 'jo' ? 0x1b1c20 : 0x2b2b30);
       car.mission = true; car.custodyCrew = true;
@@ -814,12 +878,9 @@ export class Custody {
     const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
     let x = v.x - fx * (v.halfL + 0.9), z = v.z - fz * (v.halfL + 0.9);
     if (g.grid.blocked(x, z)) { const L = g.grid.landing(x, z, 4); if (L) { x = L.x; z = L.z; } }
-    pl.vehicle = null; pl.seatIdx = 0;
-    g.scene.add(pl.h.root);
-    pl.h.root.visible = true;
-    pl.x = x; pl.z = z; pl.y = 0; pl.vx = pl.vz = 0;
+    this.unseat();
+    pl.x = x; pl.z = z; pl.vx = pl.vz = 0;
     pl.heading = v.heading + Math.PI;
-    pl.h.body.rotation.set(0, 0, 0); pl.h.body.position.set(0, 0, 0);
     pl.cuffs = { t: 0, pin: 0, told: 0 };
     g.safeGround.land(pl, 'sortie du fourgon cellulaire');
     // (paid now that it is done)
@@ -835,7 +896,7 @@ export class Custody {
     const g = this.game, C = this.C, pl = g.player;
     const s = this.score;
     // The van and its guards gone with the fade.
-    if (C.van && !C.van.removed) { if (pl.vehicle === C.van) { pl.vehicle = null; pl.seatIdx = 0; g.scene.add(pl.h.root); } g.removeVehicle(C.van); }
+    if (C.van && !C.van.removed) { if (pl.vehicle === C.van) this.unseat(); g.removeVehicle(C.van); }
     for (const c of C.guards || []) if (!c.removed) c.remove();
     if (C.crewCar && !C.crewCar.removed) g.removeVehicle(C.crewCar);
     const relaxe = rnd() < (C.lawyer === 'berthier' ? 0.35 : C.lawyer === 'office' ? 0.1 : 0.04);

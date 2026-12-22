@@ -732,7 +732,13 @@ export class Turf {
 
   updateAttack(dt) {
     const g = this.game, A = this.attack, s = A.s, pl = g.player;
-    if (this.owner(s) !== 'P') { this.attack = null; g.hud.timer(null); return; }
+    if (this.owner(s) !== 'P') { this.attack = null; if (!g.missions.active) { g.hud.timer(null); g.hud.objective(null); } return; }
+    // (on a hospital bed, in a cell: his men hold on till he is out)
+    if (pl.dead || (g.custody && g.custody.C && g.custody.C.ph !== 'loose')) {
+      if (!A.held) { A.held = true; if (!g.missions.active) { g.hud.timer(null); g.hud.objective(null); } }
+      return;
+    }
+    A.held = false;
     A.T -= dt;
     if (!g.missions.active) {
       g.hud.objective(`Défendez ${s.name} : ${this.gangName(A.k)} attaque`);
@@ -741,7 +747,7 @@ export class Turf {
     if (!pl.dead && !g.interior && dist(pl.x, pl.z, s.cx, s.cz) < 80) { this.startAttack(); return; }
     if (A.T > 0) return;
     this.attack = null;
-    g.hud.timer(null); g.hud.objective(null);
+    if (!g.missions.active) { g.hud.timer(null); g.hud.objective(null); }
     this.lose(s, A.k, true);
     if (!pl.dead) g.phone.text(s.lead, `On a dû lâcher ${s.name}, patron. Deux de mes gars à l’hosto. C’est ${this.gangName(A.k)} qui tient le coin, maintenant.`);
     g.audio.fail();

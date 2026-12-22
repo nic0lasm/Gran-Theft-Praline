@@ -496,7 +496,10 @@ export class Racket {
   // ---- The rivals ------------------------------------------------------------------------
   startVisit() {
     const g = this.game, pl = g.player;
-    const cands = [...this.recs.values()].filter((r) => { const d = dist(r.x, r.z, pl.x, pl.z); return d > 120 && d < 900; });
+    // (a shop open at this hour: nobody holds up a lowered shutter)
+    const shops = g.interiors.shops;
+    const open = (r) => { const s = shops.find((q) => q.door && this.key(q) === r.k); return !!s && (!(s.clothes || s.jewel) || g.interiors.bankOpen(s)); };
+    const cands = [...this.recs.values()].filter((r) => { const d = dist(r.x, r.z, pl.x, pl.z); return d > 120 && d < 900 && open(r); });
     if (!cands.length) { this.visitT = 120; return; }
     const r = cands[Math.floor(rnd() * cands.length)];
     this.V = { k: r.k, rec: r, T: 240, men: [{ down: false }, { down: false }] };

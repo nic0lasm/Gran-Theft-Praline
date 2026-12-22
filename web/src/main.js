@@ -50,9 +50,12 @@ game.init(progress).then(() => {
   cont.onclick = () => start(aside || true);
   document.getElementById('btn-resume').onclick = () => game.setPaused(false);
   document.getElementById('btn-save').onclick = () => {
-    game.hud.toast('Sauvegarde : allez à la planque (marqueur vert).');
+    if (game.calm()) { game.persist(); game.hud.toast('Partie sauvegardée.'); }
+    else game.hud.toast('Pas maintenant : finissez la mission ou semez la police.');
     game.setPaused(false);
   };
+  addEventListener('pagehide', () => game.autosave());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) game.autosave(); });
   for (const box of document.querySelectorAll('.controls')) mountControls(box, game.input);
   // The settings, as he left them last time.
   const bind = (id, k, apply, read = (n) => +n.value) => {

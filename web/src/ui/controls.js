@@ -87,7 +87,7 @@ const PAGES = [
     [['J'], 'Jo : attendre ici ou suivre'],
     [['U'], 'jouer Jo, revenir à Nicolito'],
     [['P'], 'pause'],
-  ], 'Pour sauvegarder, allez à la planque (marqueur vert sur la carte).'],
+  ], 'La partie se sauvegarde toute seule toutes les deux minutes, et à la planque (marqueur vert sur la carte).'],
 ];
 
 const label = (input, k) => (k.startsWith('Key') ? input.label(k) : k);
