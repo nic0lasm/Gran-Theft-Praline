@@ -258,7 +258,7 @@ export class Petanque {
     this.physics(dt);
     if (Gm.human) {
       // Walked off, drove off, down: the game is forfeit.
-      if (pl.dead || pl.vehicle || d > 22) { this.say(Gm.players[0], 'petanqueQuit', { force: true }); this.unhuman(true); }
+      if (pl.dead || pl.vehicle || d > 22) { this.say(Gm.players[0], 'petanqueQuit', { force: true }); this.unhuman(true); return; }
     } else {
       this.kicks(dt);
       this.offer(d);

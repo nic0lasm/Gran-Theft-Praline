@@ -126,6 +126,14 @@ export class Attractions {
     return null;
   }
 
+  // Where he comes up at a station: in front of the stairs, or at their top
+  // step where the well is cut in the ground right behind it (Cordeliers).
+  arrival(s) {
+    const e = s.entrances[0], ry = e.ry || 0;
+    const x = e.x + Math.sin(ry) * 2, z = e.z + Math.cos(ry) * 2;
+    return this.game.grid.reachable(x, z) ? { x, z } : { x: e.x, z: e.z };
+  }
+
   openMetro(from) {
     const g = this.game;
     const items = this.stations.filter((s) => s !== from).map((s) => ({
@@ -136,8 +144,9 @@ export class Attractions {
         g.hud.fade(1.4, () => {
           const e = s.entrances[0];
           // Step out of the stairs; the camera looks back at the entrance.
-          const ry = e.ry || 0;
-          g.player.x = e.x + Math.sin(ry) * 2; g.player.z = e.z + Math.cos(ry) * 2;
+          const p = this.arrival(s), ry = e.ry || 0;
+          g.player.x = p.x; g.player.z = p.z;
+          g.safeGround.land(g.player, `métro ${s.name}`);
           g.player.heading = ry;
           g.cam.yaw = ry;
           g.hud.toast(`Station ${s.name}. « Attention à la fermeture des portes. »`);

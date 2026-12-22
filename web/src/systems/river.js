@@ -599,7 +599,7 @@ export class RiverSystem {
     g.audio.door();
     g.events.emit('exitVehicle', b);
     if (spot) {
-      g.hud.fade(0.5, () => { pl.x = spot.x; pl.z = spot.z; pl.y = 0; pl.swim = false; pl.heading = spot.heading; g.cam.yaw = spot.heading + Math.PI; });
+      g.hud.fade(0.5, () => { pl.x = spot.x; pl.z = spot.z; pl.y = 0; pl.swim = false; pl.heading = spot.heading; g.safeGround.land(pl, 'descente du bateau'); g.cam.yaw = spot.heading + Math.PI; });
       return;
     }
     // Over the side, on whichever flank faces open water.

@@ -144,6 +144,8 @@ export class SafeGround {
       add(`traboule ${i} b`, t.b.x + t.b.nx * 1.2, t.b.z + t.b.nz * 1.2, false);
     });
     for (const st of g.world.metroStations || []) st.entrances.forEach((e, i) => add(`métro ${st.name} ${i}`, e.x + (e.nx || 0) * 1.5, e.z + (e.nz || 0) * 1.5, false));
+    // (up the stairs of the station he rode to: attractions.arrival)
+    for (const st of g.world.metroStations || []) { const p = g.attractions.arrival(st); add(`arrivée métro ${st.name}`, p.x, p.z); }
     // The tram's platforms (where he gets off) and ticket machines.
     for (const pl of (g.world.tramPlan && g.world.tramPlan.platforms) || []) {
       const tr = pl.tr, i = pl.st.s, h = tr.H[i], o = 2.5 * pl.side;
