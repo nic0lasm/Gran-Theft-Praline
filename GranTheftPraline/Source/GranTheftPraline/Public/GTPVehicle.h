@@ -691,7 +691,7 @@ private:
 	void SetRearGrip(float Multiplier);
 	void SetFrontGrip(float Multiplier);
 	/** The player's hands on the wheel: angle of the front wheels, counter-steer, roll help (GTPDriveFeel.h). */
-	void SteerByHand(float SlipDeg, float DeltaSeconds);
+	void SteerByHand(float GroundKmh, float SlipDeg, float DeltaSeconds);
 	/** True while a script has given the steering less than half a second ago (NoteScriptedSteering). */
 	bool IsScriptSteering() const;
 	/** The car set for the hands: no limit of its own on how fast the steering moves, anti-lock brakes, traction control. */
@@ -806,8 +806,8 @@ private:
 	void PlaceForLaunchTest();
 
 public:
-	/** For the feel test (GTPFeelTest.h): the car put on that same straight, then held there until this gives false. */
-	void PlaceOnStraight() { PlaceForLaunchTest(); }
+	/** The car put on this ground, its wheels just above it, then held there until StepLaunchHold gives false (GTPFeelTest.h). */
+	void PlaceAt(const FVector& Ground, float Yaw);
 	bool StepLaunchHold();
 
 private:

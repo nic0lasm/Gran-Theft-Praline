@@ -29,20 +29,23 @@ ne lui est pas donnée.
 | --- | --- |
 | 0 à 50 km/h | 2,5 à 4 s |
 | 50 à 0 km/h | 15 m au plus |
-| Touche tenue 1,2 s à 50, 80 et 100 km/h | jamais hors de ses roues (up.Z au-dessus de 0,9), glisse sous 15 degrés |
+| Touche tenue 1,2 s à 50 (gaz tenus aussi), 80 et 100 km/h | jamais hors de ses roues (up.Z au-dessus de 0,9), glisse sous 15 degrés |
 | 90 % du virage | 0,5 s au plus |
 | De nouveau droite, touche lâchée | 0,6 s au plus |
 | Droite et gauche trois fois depuis 80 km/h | up.Z au-dessus de 0,9 |
-| Virage au frein à main depuis 50 km/h | 60 degrés ou plus, glisse sous 10 degrés en 1,5 s |
+| Virage au frein à main depuis 50 km/h | 60 degrés ou plus, glisse sous 10 degrés pour de bon en 1,5 s, toujours en marche avant |
 
 Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des commandes (`tools/ui/tests`).
 
 ## 3. Comment c'est mesuré
 
 - Sans le moteur : `tools/vehicles/feel_test` (dans la CI) vérifie `GTPDriveFeel.h` et `GTPFootFeel.h` sur une voiture
-  réduite à deux essieux et une caisse qui penche. Le même modèle retourne le candidat 115 à 99 km/h.
+  réduite à deux essieux et une caisse qui penche. Le même modèle retourne le candidat 115 à 99 km/h. Un second, vu de
+  dessus, passe les dérapages et les tours au frein à main avec la règle d'adhérence du moteur.
 - Dans le jeu : `-SkipTitle -TestVehicle -FeelTest -FeelTestQuit` (`GTPFeelTest.h`) appuie sur les touches du joueur et
-  écrit une ligne `feel: ...` par ligne des tableaux. À lancer trois fois : un seul bon passage ne prouve rien.
+  écrit une ligne `feel: ...` par ligne des tableaux. Il crée un sol nu de 500 m, 200 m au-dessus de la ville, avec
+  l'adhérence des rues : rien à heurter, avec ou sans trafic. À lancer trois fois : un seul bon passage ne prouve rien.
+  Une ligne avec des points de santé perdus ne vaut rien.
 - Puis le joueur.
 
 ## 4. Comment cela marche
@@ -50,6 +53,9 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
 - **Direction** (`AGTPVehicle::SteerByHand`) : le braquage qu'une touche peut demander baisse avec la vitesse (un virage
   de 1,1 g plus la glisse dont les pneus ont besoin) ; la touche y arrive en 0,32 à 0,42 s et revient en 0,18 s ; en
   dérapage, les roues se tournent vers où va la voiture.
+- **Frein à main** (`GTPDriveFeel::YawHelp`) : la voiture est amenée à 110 degrés par seconde, de moins en moins au-delà
+  de 30 degrés de glisse ; une fois lâché, la rotation est amortie jusqu'à ce que les pneus tiennent. Tout suit la
+  vitesse réelle de la voiture, quel que soit le sens où elle pointe.
 - **Équilibre** : centre de gravité à 46 cm (60 pour les fourgons) ; les pneus du joueur tiennent moins que ceux de l'IA,
   donc ils glissent avant que la voiture penche ; au-delà de 7 degrés, un ressort la ramène ; sur le côté, elle est
   remise sur ses roues après 1,2 s.
@@ -67,4 +73,16 @@ Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False`
 
 ## 5. Résultats
 
-Aucun pour l'instant : ni compilé ni lancé dans le jeu à ce commit. Le tableau des passages viendra ici.
+Premiers passages, 23/12/2026, trois sans trafic, dans une rue (le joueur butait sur la voiture garée et la voiture sur un
+mur : les lignes à pied et celles des virages sont laissées de côté) :
+
+| | But | Mesuré |
+| --- | --- | --- |
+| 0 à 50 km/h | 2,5 à 4 s | 3,34 s |
+| 50 à 0 km/h | 15 m au plus | 9,8 m |
+| Sur ses roues (up.Z), tous les passages | au-dessus de 0,9 | 0,92 au pire, mur compris |
+| 90 % du virage | 0,5 s au plus | 0,39 à 0,43 s |
+| Frein à main à 50 km/h | 60 degrés ou plus, sans tête-à-queue | 66 à 69 degrés au lâcher, puis 143 à 148 et marche arrière : manqué |
+
+Le tête-à-queue venait d'aides réglées sur la vitesse dans l'axe de la voiture, qui tombe à rien quand elle est de travers ;
+elles suivent maintenant la vitesse au sol. Prochains passages : sur le sol nu.

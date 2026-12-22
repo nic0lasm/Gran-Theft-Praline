@@ -37,6 +37,20 @@ struct FSettings
 	float CounterShare = 0.6f;
 	float CounterFromDeg = 5.f;
 	float CounterMaxDeg = 16.f;
+	/** Handbrake turn: the turn rate the car is brought to with the whole lock (degrees/s), how fast (1/s) and by how much
+	 *  at most (degrees/s2). Past DriftFadeFromDeg of slip it asks for less, for none at DriftFadeToDeg: the car swings
+	 *  round, it does not spin. */
+	float DriftYawDeg = 110.f;
+	float DriftYawGain = 4.f;
+	float DriftYawMost = 220.f;
+	float DriftFadeFromDeg = 30.f;
+	float DriftFadeToDeg = 60.f;
+	float DriftFromKmh = 20.f;
+	/** Sliding without the handbrake: the turn rate is damped (1/s), from the first slip angle on, wholly at the second. */
+	float SlideDamping = 5.f;
+	float SlideFromDeg = 8.f;
+	float SlideFullDeg = 25.f;
+	float SlideFromKmh = 15.f;
 	/** Roll help: from this lean (degrees), a spring (1/s2) and a damper (1/s); none past RollGiveUpDeg. */
 	float RollFromDeg = 7.f;
 	float RollSpring = 22.f;
@@ -127,6 +141,30 @@ inline float WheelDeg(float Hand, float SpeedKmh, float SlipDeg, bool bHandbrake
 		Lock = std::fmin(MaxDeg, Lock * 1.8f);
 	}
 	return Clamp(Hand * Lock + Counter, -MaxDeg, MaxDeg);
+}
+
+/**
+ * Yaw acceleration to add (degrees/s2), positive to the right. GroundKmh is how fast the car moves, whatever way it
+ * points: read along its nose, the speed of a car thrown sideways falls to nothing, and so did the help, at the very
+ * moment it was needed (first runs of the feel test: 145 degrees and rolling backwards after a handbrake turn).
+ */
+inline float YawHelp(bool bHandbrake, float GroundKmh, float Hand, float SlipDeg, float RateDeg, const FSettings& S)
+{
+	const float Slip = std::fabs(SlipDeg);
+	if (bHandbrake)
+	{
+		if (GroundKmh < S.DriftFromKmh)
+		{
+			return 0.f;
+		}
+		const float Left = 1.f - Clamp((Slip - S.DriftFadeFromDeg) / std::fmax(S.DriftFadeToDeg - S.DriftFadeFromDeg, 1.f), 0.f, 1.f);
+		return Clamp((Hand * S.DriftYawDeg * Left - RateDeg) * S.DriftYawGain, -S.DriftYawMost, S.DriftYawMost);
+	}
+	if (GroundKmh < S.SlideFromKmh || Slip < S.SlideFromDeg)
+	{
+		return 0.f;
+	}
+	return -RateDeg * S.SlideDamping * Clamp((Slip - S.SlideFromDeg) / std::fmax(S.SlideFullDeg - S.SlideFromDeg, 1.f), 0.f, 1.f);
 }
 
 /**

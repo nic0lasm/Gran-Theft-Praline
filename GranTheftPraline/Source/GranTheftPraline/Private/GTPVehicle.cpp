@@ -1459,20 +1459,31 @@ void AGTPVehicle::PlaceForLaunchTest()
 	LaunchLineCm = ChosenCm;
 	const FVector2D Spot = LaunchLineStart + LaunchLineDir * Setback;
 	const float Yaw = FMath::RadiansToDegrees(static_cast<float>(FMath::Atan2(LaunchLineDir.Y, LaunchLineDir.X)));
-	// Physics off while the car is moved and for half a second after (RunLaunchTest holds it there,
+	PlaceAt(FVector(Spot.X, Spot.Y, ChosenZ), Yaw);
+	GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: straight of %.0f m clear (line of %.0f m on lanes %d to %d, %d line(s), %d road(s) tested; ends: %s), car put at %s heading %.0f"),
+		ChosenCm / 100.f, Chosen.LengthCm / 100.f, Chosen.FirstLane, Chosen.LastLane, Candidates.Num(), Tested.Num(), *ChosenEnd,
+		*FVector(Spot.X, Spot.Y, ChosenZ).ToCompactString(), Yaw);
+}
+
+void AGTPVehicle::PlaceAt(const FVector& Ground, float Yaw)
+{
+	UWorld* World = GetWorld();
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!World || !Body)
+	{
+		return;
+	}
+	// Physics off while the car is moved and for half a second after (StepLaunchHold holds it there,
 	// then gives it back to the solver): the solver undoes the teleport of a simulated car. Seen by
 	// GTPDemoRoute's chase relocation on 16/11, and here at candidate 49: put 441 m away, the car was
 	// back at the player start when the launch began, three times out of three.
 	Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Body->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	Body->SetSimulatePhysics(false);
-	LaunchHoldAt = FTransform(FRotator(0.f, Yaw, 0.f), FVector(Spot.X, Spot.Y, ChosenZ + 30.0));
+	LaunchHoldAt = FTransform(FRotator(0.f, Yaw, 0.f), Ground + FVector(0.0, 0.0, 30.0));
 	LaunchHoldUntil = static_cast<float>(World->GetTimeSeconds()) + 0.5f;
 	SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	NotePlaced(TEXT("launch test"));
-	GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: straight of %.0f m clear (line of %.0f m on lanes %d to %d, %d line(s), %d road(s) tested; ends: %s), car put at %s heading %.0f"),
-		ChosenCm / 100.f, Chosen.LengthCm / 100.f, Chosen.FirstLane, Chosen.LastLane, Candidates.Num(), Tested.Num(), *ChosenEnd,
-		*FVector(Spot.X, Spot.Y, ChosenZ).ToCompactString(), Yaw);
 }
 
 bool AGTPVehicle::StepLaunchHold()
@@ -1982,7 +1993,7 @@ void AGTPVehicle::SetForHands(bool bHands)
 	}
 }
 
-void AGTPVehicle::SteerByHand(float SlipDeg, float DeltaSeconds)
+void AGTPVehicle::SteerByHand(float GroundKmh, float SlipDeg, float DeltaSeconds)
 {
 	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
 	USkeletalMeshComponent* Body = GetMesh();
@@ -1994,8 +2005,8 @@ void AGTPVehicle::SteerByHand(float SlipDeg, float DeltaSeconds)
 	const UChaosVehicleWheel* Front = Move->Wheels.Num() > 0 ? Move->Wheels[0] : nullptr;
 	const float MaxDeg = Front && Front->MaxSteerAngle > 1.f ? Front->MaxSteerAngle : 45.f;
 	constexpr float WheelbaseM = 2.55f;
-	Hand = GTPDriveFeel::StepHand(Hand, SteerInput, bSteerStick, Speed, DeltaSeconds, Feel);
-	float Degrees = GTPDriveFeel::WheelDeg(Hand, Speed, SlipDeg, bHandbrakeHeld, WheelbaseM, MaxDeg, Feel);
+	Hand = GTPDriveFeel::StepHand(Hand, SteerInput, bSteerStick, GroundKmh, DeltaSeconds, Feel);
+	float Degrees = GTPDriveFeel::WheelDeg(Hand, GroundKmh, SlipDeg, bHandbrakeHeld, WheelbaseM, MaxDeg, Feel);
 	// A car beaten on one side pulls to that side: a share of what the hands can ask at that speed.
 	Degrees += GetDentPull() * GTPDriveFeel::LockDeg(Speed, WheelbaseM, MaxDeg, Feel) * FMath::Clamp(FMath::Abs(Speed) / 30.f, 0.f, 1.f);
 	Move->SetSteeringInput(GTPSteeringCurve::InputForWheels(FMath::Clamp(Degrees / MaxDeg, -1.f, 1.f), FMath::Max(Speed, 0.f)));
@@ -2035,12 +2046,13 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 	}
 
 	// Handbrake turns: less rear grip, and the tail swings with the steering.
-	const bool bDrift = bHandbrakeHeld && FMath::Abs(Speed) >= Assist.DriftMinSpeedKmh;
+	const FVector Velocity = Body->GetPhysicsLinearVelocity();
+	const float GroundKmh = static_cast<float>(Velocity.Size2D()) * CmPerSecToKmh;
+	const bool bDrift = bHandbrakeHeld && (bHands ? GroundKmh : FMath::Abs(Speed)) >= Assist.DriftMinSpeedKmh;
 	const float RearGrip = bHands ? FMath::Min(RearGripBase, Feel.RearGrip) : RearGripBase;
 	SetRearGrip(bDrift ? RearGrip * Assist.DriftRearGrip : RearGrip);
 	SetFrontGrip(bHands ? FMath::Min(FrontGripBase, Feel.FrontGrip) : FrontGripBase);
 	SetForHands(bHands);
-	const FVector Velocity = Body->GetPhysicsLinearVelocity();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
 	float SlipDeg = 0.f;
 	if (Velocity.Size2D() > 300.f)
@@ -2055,14 +2067,16 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 		SlipDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, Tail).Z, FVector::DotProduct(Forward, Tail))));
 	}
 	const float YawRate = static_cast<float>(Body->GetPhysicsAngularVelocityInDegrees().Z);
-	const float YawAccel = GTPCarjack::YawAssist(bHandbrakeHeld, Speed, bHands ? Hand : SteerInput, SlipDeg, YawRate, Assist);
+	const float YawAccel = bHands ? GTPDriveFeel::YawHelp(bHandbrakeHeld, GroundKmh, Hand, SlipDeg, YawRate, Feel)
+		: GTPCarjack::YawAssist(bHandbrakeHeld, Speed, SteerInput, SlipDeg, YawRate, Assist);
 	if (YawAccel != 0.f)
 	{
 		Body->AddTorqueInDegrees(FVector(0.f, 0.f, YawAccel), NAME_None, true);
 	}
 	if (bHands)
 	{
-		SteerByHand(SlipDeg, DeltaSeconds);
+		// Sideways or not, the hands and the tyres go by how fast the car moves; rolling back, by its speed along its nose.
+		SteerByHand(FMath::Abs(SlipDeg) < 90.f ? GroundKmh : Speed, SlipDeg, DeltaSeconds);
 		return;
 	}
 	Hand = 0.f;
