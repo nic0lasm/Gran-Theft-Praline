@@ -388,6 +388,10 @@ bool AGTPPlayerController::IsPauseKey(const FKey& Key)
 
 bool AGTPPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (Params.Event == IE_Pressed)
+	{
+		bUsingGamepad = Params.Key.IsGamepadKey();
+	}
 	// Only reached while gameplay has input focus: open menus consume their own keys.
 	if (Params.Event == IE_Pressed)
 	{

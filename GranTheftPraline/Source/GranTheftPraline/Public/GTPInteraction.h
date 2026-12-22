@@ -126,6 +126,10 @@ private:
 	APlayerController* GetPlayerController() const;
 	UGTPInteractableComponent* FindFocus(const APawn* Pawn) const;
 	void RefreshPrompts(const APawn* Pawn);
+	/** The main keys, on screen for the first moments on foot, then for the first moments at the wheel. */
+	void AddFirstHints(bool bDriving, bool bGamepad, bool bQwerty);
+	/** Seconds each set of hints has been on screen (on foot, at the wheel). */
+	float HintSeconds[2] = {0.f, 0.f};
 
 	TWeakObjectPtr<UGTPInteractableComponent> Focus;
 	TArray<FGTPInteractionPrompt> Prompts;

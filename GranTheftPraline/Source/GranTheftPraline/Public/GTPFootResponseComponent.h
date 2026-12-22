@@ -1,0 +1,54 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "GTPFootFeel.h"
+#include "GTPFootResponseComponent.generated.h"
+
+class ACharacter;
+
+/**
+ * The player's character answers the keys at once (docs/gameplay/feel.md): each frame, after the sample character's
+ * Blueprint has set its movement and before the movement runs, the acceleration and the ground friction are raised to the
+ * least that feels immediate (GTPFootFeel.h). Never lowered, only while walking on the ground, only for the player: the
+ * passers-by and the police on foot keep theirs. Owned by the player controller.
+ */
+UCLASS(Config = Game, ClassGroup = (Movement))
+class GRANTHEFTPRALINE_API UGTPFootResponseComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UGTPFootResponseComponent();
+
+	/** The pawn the player now has; null or a car: nothing to do. */
+	void SetPawn(APawn* Pawn);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UPROPERTY(Config, EditAnywhere, Category = "On foot")
+	bool bEnabled = true;
+
+	/** Least acceleration up to a run, then towards a sprint (cm/s2). */
+	UPROPERTY(Config, EditAnywhere, Category = "On foot")
+	float RunAcceleration = 1900.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "On foot")
+	float SprintAcceleration = 1100.f;
+
+	/** Least ground friction (1/s): how fast a run turns round. */
+	UPROPERTY(Config, EditAnywhere, Category = "On foot")
+	float GroundFriction = 8.f;
+
+private:
+	/** Between whatever the movement already waits for (the Blueprint's own update) and the movement. */
+	void LinkTicks();
+	void Unlink();
+
+	TWeakObjectPtr<ACharacter> Character;
+	int32 LinksLeft = 0;
+	bool bTold = false;
+};

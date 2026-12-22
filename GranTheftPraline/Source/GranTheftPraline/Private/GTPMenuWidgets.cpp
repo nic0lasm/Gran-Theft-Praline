@@ -345,24 +345,26 @@ FText UGTPControlsMenuWidget::GetSubtitle() const
 {
 	const AGTPPlayerController* Controller = GetGTPController();
 	const bool bQwerty = Controller && Controller->IsUsingQwerty();
-	FString Keyboard = GTPLocFormat("controls.keyboard_header", {FText::FromString(bQwerty ? TEXT("QWERTY") : TEXT("AZERTY"))}).ToString() + TEXT("\n");
-	FString Gamepad = GTPLoc("controls.gamepad_header").ToString() + TEXT("\n");
+	// One line per action, by situation: "Action : keyboard  |  gamepad". Two lists one after the other ran off the screen.
+	FString Lines = GTPLocFormat("controls.keyboard_header", {FText::FromString(bQwerty ? TEXT("QWERTY") : TEXT("AZERTY"))}).ToString()
+		+ TEXT("  |  ") + GTPLoc("controls.gamepad_header").ToString() + TEXT("\n");
 	for (size_t i = 0; i < GTPUI::ControlRowCount; ++i)
 	{
 		const GTPUI::FControlRow& Row = GTPUI::ControlRows[i];
-		const FString Action = GTPLocString(Row.ActionKey);
+		if (i == 0 || Row.Group != GTPUI::ControlRows[i - 1].Group)
+		{
+			Lines += TEXT("\n") + GTPLocString(GTPUI::ControlGroupKey(Row.Group)).ToUpper() + TEXT("\n");
+		}
 		const FString KeyboardKeys = FString(UTF8_TO_TCHAR(bQwerty ? Row.Qwerty : Row.Azerty));
 		const FString GamepadKeys = FString(UTF8_TO_TCHAR(Row.Gamepad));
-		if (KeyboardKeys != TEXT("-"))
-		{
-			Keyboard += FString::Printf(TEXT("%s : %s\n"), *Action, *KeyboardKeys);
-		}
+		Lines += FString::Printf(TEXT("%s : %s"), *GTPLocString(Row.ActionKey), *KeyboardKeys);
 		if (GamepadKeys != TEXT("-"))
 		{
-			Gamepad += FString::Printf(TEXT("%s : %s\n"), *Action, *GamepadKeys);
+			Lines += TEXT("  |  ") + GamepadKeys;
 		}
+		Lines += TEXT("\n");
 	}
-	return FText::FromString(Keyboard + TEXT("\n") + Gamepad);
+	return FText::FromString(Lines);
 }
 
 void UGTPControlsMenuWidget::BuildButtons()

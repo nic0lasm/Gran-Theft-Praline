@@ -39,7 +39,8 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		ReloadAction = MakeCombatAction(this, TEXT("IA_Combat_Reload"));
 		Holster = MakeCombatAction(this, TEXT("IA_Combat_Holster"));
 		Shoulder = MakeCombatAction(this, TEXT("IA_Combat_Shoulder"));
-		DodgeAction = MakeCombatAction(this, TEXT("IA_Combat_Dodge"));
+		DodgeAction = MakeCombatAction(this, TEXT("IA_Combat_Dodge"), true);
+		ReloadPad = MakeCombatAction(this, TEXT("IA_Combat_ReloadPad"), true);
 		NextWeapon = MakeCombatAction(this, TEXT("IA_Combat_NextWeapon"));
 		PrevWeapon = MakeCombatAction(this, TEXT("IA_Combat_PrevWeapon"));
 		AimPad = MakeCombatAction(this, TEXT("IA_Combat_AimPad"));
@@ -51,13 +52,10 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		Context->MapKey(Fire, EKeys::LeftMouseButton);
 		Context->MapKey(Fire, EKeys::Gamepad_RightTriggerAxis);
 		Context->MapKey(ReloadAction, EKeys::R);
-		Context->MapKey(ReloadAction, EKeys::Gamepad_FaceButton_Left);
 		Context->MapKey(Holster, EKeys::One);
 		Context->MapKey(Holster, EKeys::Gamepad_DPad_Down);
 		Context->MapKey(Shoulder, EKeys::X);
 		Context->MapKey(Shoulder, EKeys::Gamepad_DPad_Left);
-		Context->MapKey(DodgeAction, EKeys::LeftAlt);
-		Context->MapKey(DodgeAction, EKeys::Gamepad_FaceButton_Right);
 		Context->MapKey(NextWeapon, EKeys::MouseScrollDown);
 		Context->MapKey(NextWeapon, EKeys::Two);
 		Context->MapKey(NextWeapon, EKeys::Gamepad_LeftShoulder);
@@ -75,6 +73,13 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 
 		DriveByFireContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Combat_DriveByFire"), RF_Transient);
 		DriveByFireContext->MapKey(DriveByFire, EKeys::Gamepad_RightShoulder);
+
+		// Alt, B and X used to dodge or reload on top of walking, crouching and jumping: one press did two things.
+		FightContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Combat_Fight"), RF_Transient);
+		FightContext->MapKey(DodgeAction, EKeys::SpaceBar);
+		FightContext->MapKey(DodgeAction, EKeys::Gamepad_FaceButton_Left);
+		GunContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Combat_Gun"), RF_Transient);
+		GunContext->MapKey(ReloadPad, EKeys::Gamepad_FaceButton_Right);
 	}
 	{
 		Enhanced->BindAction(Aim, ETriggerEvent::Started, this, &UGTPCombatInput::OnAimStarted);
@@ -82,6 +87,7 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		Enhanced->BindAction(Fire, ETriggerEvent::Started, this, &UGTPCombatInput::OnFireStarted);
 		Enhanced->BindAction(Fire, ETriggerEvent::Completed, this, &UGTPCombatInput::OnFireEnded);
 		Enhanced->BindAction(ReloadAction, ETriggerEvent::Started, this, &UGTPCombatInput::OnReload);
+		Enhanced->BindAction(ReloadPad, ETriggerEvent::Started, this, &UGTPCombatInput::OnReload);
 		Enhanced->BindAction(Holster, ETriggerEvent::Started, this, &UGTPCombatInput::OnHolster);
 		Enhanced->BindAction(Shoulder, ETriggerEvent::Started, this, &UGTPCombatInput::OnShoulder);
 		Enhanced->BindAction(DodgeAction, ETriggerEvent::Started, this, &UGTPCombatInput::OnDodge);
@@ -107,15 +113,26 @@ void UGTPCombatInput::UpdateContext(EMode Mode)
 	CurrentMode = Mode;
 	auto Set = [Input](UInputMappingContext* Mapping, bool bOn, int32 InPriority)
 	{
+		// The keys held at that moment (walking, aiming) go on: they are not to be let go and pressed again.
+		FModifyContextOptions Options;
+		Options.bIgnoreAllPressedKeysUntilRelease = false;
 		if (bOn && !Input->HasMappingContext(Mapping))
 		{
-			Input->AddMappingContext(Mapping, InPriority);
+			Input->AddMappingContext(Mapping, InPriority, Options);
 		}
 		else if (!bOn && Input->HasMappingContext(Mapping))
 		{
-			Input->RemoveMappingContext(Mapping);
+			Input->RemoveMappingContext(Mapping, Options);
 		}
 	};
+	const bool bOnFoot = Mode == EMode::OnFoot;
+	if (!bOnFoot)
+	{
+		bAimHeld = false;
+	}
+	const UGTPWeaponComponent* Weapon = bOnFoot ? GetWeapon() : nullptr;
+	Set(FightContext, bOnFoot && bAimHeld, DriveByFirePriority);
+	Set(GunContext, Weapon && Weapon->IsDrawn(), DriveByFirePriority);
 	Set(Context, Mode == EMode::OnFoot, Priority);
 	Set(VehicleContext, Mode == EMode::Driving, Priority);
 	if (Mode != EMode::Driving)
@@ -135,11 +152,15 @@ void UGTPCombatInput::SetDriveByFireContext(bool bOn)
 	}
 	if (bOn && !Input->HasMappingContext(DriveByFireContext))
 	{
-		Input->AddMappingContext(DriveByFireContext, DriveByFirePriority);
+		FModifyContextOptions Options;
+		Options.bIgnoreAllPressedKeysUntilRelease = false;
+		Input->AddMappingContext(DriveByFireContext, DriveByFirePriority, Options);
 	}
 	else if (!bOn && Input->HasMappingContext(DriveByFireContext))
 	{
-		Input->RemoveMappingContext(DriveByFireContext);
+		FModifyContextOptions Options;
+		Options.bIgnoreAllPressedKeysUntilRelease = false;
+		Input->RemoveMappingContext(DriveByFireContext, Options);
 	}
 }
 
@@ -168,6 +189,7 @@ void UGTPCombatInput::OnAimStarted()
 		SetDriveByFireContext(true);
 		return;
 	}
+	bAimHeld = true;
 	if (Weapon && Weapon->IsDrawn())
 	{
 		Weapon->SetAiming(true);
@@ -180,6 +202,7 @@ void UGTPCombatInput::OnAimStarted()
 
 void UGTPCombatInput::OnAimEnded()
 {
+	bAimHeld = false;
 	SetDriveByFireContext(false);
 	if (UGTPWeaponComponent* Weapon = GetWeapon())
 	{

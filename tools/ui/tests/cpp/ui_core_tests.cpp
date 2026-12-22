@@ -70,6 +70,28 @@ static void TestStrings()
 
 static void TestControls()
 {
+	int OnFootRows = 0;
+	for (const FControlRow& Row : ControlRows)
+	{
+		OnFootRows += Row.Group == EControlGroup::OnFoot ? 1 : 0;
+		CHECK(FindEntry(ControlGroupKey(Row.Group)) != nullptr);
+		// One key does one thing: no two rows a player can use at the same time share a button.
+		for (const FControlRow& Other : ControlRows)
+		{
+			const bool bTogether = Row.Group == Other.Group || Row.Group == EControlGroup::Everywhere || Other.Group == EControlGroup::Everywhere;
+			if (&Row != &Other && bTogether && std::strcmp(Row.Gamepad, "-") != 0 && std::strcmp(Other.Gamepad, "-") != 0)
+			{
+				// B crouches, and reloads only with a weapon in hand (GTPCombatInput.cpp).
+				const bool bReload = std::strcmp(Row.ActionKey, "controls.reload") == 0 || std::strcmp(Other.ActionKey, "controls.reload") == 0;
+				CHECK(bReload || std::strcmp(Row.Gamepad, Other.Gamepad) != 0);
+			}
+			CHECK(&Row == &Other || !bTogether || std::strcmp(Row.Azerty, Other.Azerty) != 0);
+			CHECK(&Row == &Other || !bTogether || std::strcmp(Row.Qwerty, Other.Qwerty) != 0);
+		}
+	}
+	CHECK(OnFootRows <= 10);
+	CHECK(std::strcmp(KeysFor("controls.move", false, true), "W A S D") == 0);
+	CHECK(std::strcmp(KeysFor("controls.recenter", true, false), "") == 0);
 	for (std::size_t i = 0; i < ControlRowCount; ++i)
 	{
 		CHECK(FindEntry(ControlRows[i].ActionKey) != nullptr);
