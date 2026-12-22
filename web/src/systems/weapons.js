@@ -576,15 +576,12 @@ export class WeaponSystem {
     const kick = (RECOIL[w.id] || 0.01) * (quiet ? 0.8 : 1) * (inv.grip ? 0.68 : 1);
     g.cam.kick(kick * (g.combat && g.combat.scoped ? 0.6 : 1), rand.range(-0.35, 0.35) * kick);
     this.bloom = Math.min(2.5, this.bloom + kick * 30 * (inv.grip ? 0.7 : 1));
-    if (!pl.vehicle) {
-      const rx = -Math.cos(pl.heading), rz = Math.sin(pl.heading);
-      g.effects.shell(muzzle.clone().addScaledVector(new THREE.Vector3(Math.sin(pl.heading), 0, Math.cos(pl.heading)), -0.25), rx, rz);
-    }
+    // (the spent case thrown out, systems/smallBits.js: it rings where it falls)
+    g.bits.shot(pl, w.id, muzzle);
     g.stats.shots++;
     if (quiet) { g.audio.suppressed(w.sound); this.quietShot(pl); }
     else {
       g.audio.gunshot(w.sound);
-      g.audio.casing(w.sound);
       // Shots are a crime when someone hears them.
       g.police.crime(1, pl.x, pl.z, 'shot');
     }
@@ -628,6 +625,7 @@ export class WeaponSystem {
     // (a long magazine takes a moment more to seat; the pump gun's tube, two more shells)
     this.reloadT = this.reloadDur = (w.id === 'shotgun' ? 1.6 : w.id === 'sniper' ? 2.0 : w.id === 'rifle' ? 1.4 : w.stun ? 1.3 : 1.1) + (inv.mag ? (w.id === 'shotgun' ? 0.5 : 0.15) : 0);
     this.game.audio.reload();
+    this.game.bits.mag(pl, w.id);
   }
 
   finishReload() {
@@ -861,6 +859,8 @@ export class WeaponSystem {
       g.effects.muzzle(m);
       g.effects.tracer(m, end, 0xfff0c0);
     } else g.effects.tracer(o, end, 0xfff0c0);
+    // (his spent case: a pistol's unless his gun says otherwise)
+    g.bits.shot(shooter, shooter.gunSound || (shooter.heli ? 'rifle' : 'pistol'), o);
     const dp = dist(shooter.x, shooter.z, g.player.x, g.player.z);
     g.audio.gunshot(shooter.gunSound || 'pistol', Math.max(0.15, 1 - dp / 80), shooter.x, shooter.z);
     if (target === g.player && !target.vehicle && !(hit && hit.kind === 'player')) this.whizPlayer(o, end);

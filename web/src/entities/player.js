@@ -1238,6 +1238,16 @@ export class Player {
     this.h.body.rotation.set(0, 0, 0); this.h.body.position.set(0, 0, 0);
   }
 
+  // Put down somewhere else at once, through a door: a fall, a climb or a
+  // swim begun on the other side (knocked over during the fade) ends there.
+  // Else his body, left behind, would drag him back to where it lies.
+  comeThrough() {
+    if (this.dead) return;
+    if (this.rag || this.getup) this.standUpNow();
+    this.swim = false; this.dive = null; this.climb = null; this.vault = null;
+    this.onCar = null; this.climbCar = null;
+  }
+
   // In the passenger seat, Jo driving (systems/partner.js: the getaway).
   enterPassenger(v) {
     const g = this.game;

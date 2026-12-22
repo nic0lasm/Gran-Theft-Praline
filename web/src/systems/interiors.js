@@ -1458,6 +1458,7 @@ export class InteriorSystem {
       g.grid = B.grid;
       g.interior = shop;
       B.group.visible = true;
+      pl.comeThrough();
       pl.x = B.ox; pl.z = B.oz + 1.6; pl.y = 0; pl.vx = pl.vz = 0;
       pl.heading = 0;
       g.cam.yaw = Math.PI;
@@ -1575,6 +1576,7 @@ export class InteriorSystem {
       g.grid = this.cityGrid;
       g.interior = null;
       this.current = null;
+      pl.comeThrough();
       pl.x = shop.door.x + shop.door.nx * 1.4;
       pl.z = shop.door.z + shop.door.nz * 1.4;
       g.safeGround.land(pl, 'sortie ' + shop.def.id);

@@ -46,6 +46,7 @@ import { wireMesh } from '../systems/taser.js';
 import { PRAM_MAT, pramGeo } from '../systems/prams.js';
 import { CASE_MAT, caseGeo } from '../systems/suitcases.js';
 import { tramWarmMeshes } from '../systems/tram.js';
+import { bitsWarmMesh } from '../systems/smallBits.js';
 
 const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -220,6 +221,8 @@ export class Warmup {
     try { for (const o of tramWarmMeshes()) holder.add(o); } catch (e) { /* when it comes */ }
     // (and a parking ticket)
     try { holder.add(ticketMesh()); } catch (e) { /* when it comes */ }
+    // (a spent case: an instanced mesh with its own colours)
+    try { holder.add(bitsWarmMesh()); } catch (e) { /* when it comes */ }
     // (the taser's wires)
     try { holder.add(wireMesh()); } catch (e) { /* when it comes */ }
     // (and a march's banner on its poles)
