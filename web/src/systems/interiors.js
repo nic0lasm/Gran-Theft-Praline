@@ -1940,7 +1940,7 @@ export class InteriorSystem {
     }
     if (this.meter) {
       const m = this.meter;
-      if (m.quit && g.input.hit('KeyF')) { this.cancelAction(); m.quit(this); return true; }
+      if (m.quit && g.input.take('KeyF')) { this.cancelAction(); m.quit(this); return true; }
       m.k += dt * m.speed;
       g.hud.meter(m.label, m.k, m.zone);
       if (g.input.take('KeyE') || m.k >= 1.08) {
