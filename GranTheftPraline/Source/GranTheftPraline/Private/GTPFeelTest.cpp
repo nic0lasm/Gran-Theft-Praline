@@ -7,6 +7,7 @@
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicle.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -94,8 +95,7 @@ void UGTPFeelTest::Go(EStep Next)
 
 void UGTPFeelTest::Press(const FKey& Key, bool bDown)
 {
-	// Through the base class: our own InputKey hides the version that takes a key alone.
-	APlayerController* PC = GetController();
+	AGTPPlayerController* PC = GetController();
 	if (!PC || Down.Contains(Key) == bDown)
 	{
 		return;
@@ -108,7 +108,7 @@ void UGTPFeelTest::Press(const FKey& Key, bool bDown)
 	{
 		Down.Remove(Key);
 	}
-	PC->InputKey(FInputKeyParams(Key, bDown ? EInputEvent::IE_Pressed : EInputEvent::IE_Released, bDown ? 1.0 : 0.0, false));
+	PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, bDown ? EInputEvent::IE_Pressed : EInputEvent::IE_Released, bDown ? 1.f : 0.f));
 }
 
 void UGTPFeelTest::ReleaseAll()

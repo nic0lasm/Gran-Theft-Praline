@@ -478,7 +478,7 @@ void AGTPVehicle::FindWheelBones()
 		// it (SetupVehicleMass), and MassTraffic's simple physics, which it extracts from a car of this
 		// class spawned for that (PhysicsVehicleTemplateActor), gets it as well; set later, from the
 		// first tick, it reached the actors only (candidate 48).
-		FVector Centre;
+		FVector Centre = FVector::ZeroVector;
 		static TSet<FName> CitySampleLogged;
 		if (!Move->bEnableCenterOfMassOverride && GTPWheelBones::CitySampleCentreOfMass(GetClass()->GetName(), Centre))
 		{
