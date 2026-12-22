@@ -9,7 +9,7 @@ import { Driver } from './traffic.js';
 import { Ped } from './peds.js';
 import { markerMesh } from './pickups.js';
 import { T } from '../world/grid.js';
-import { dist, rand, clamp, dampAngle } from '../util.js';
+import { dist, rand, dampAngle } from '../util.js';
 
 const LULU = 'Lulu';
 const BARON = 'Le Baron';
@@ -458,7 +458,7 @@ export const MISSIONS = [
           m.own(v); m.own(d);
           m.d.attacked = false;
           m.d.offShot = g.events.on('vehicleShot', (veh) => {
-            if (veh === v && !m.d.attacked) { m.d.attacked = true; v.ai.mode = 'flee'; v.ai.cruise = 14; g.police.setWanted(Math.max(3, g.police.wanted), v.x, v.z); }
+            if (veh === v && !m.d.attacked) { m.d.attacked = true; if (v.ai) { v.ai.mode = 'flee'; v.ai.cruise = 14; } g.police.setWanted(Math.max(3, g.police.wanted), v.x, v.z); }
           });
         },
         update: () => true,
@@ -716,7 +716,7 @@ export const MISSIONS = [
         update(m, dt, g) {
           const v = m.d.boss, pl = g.player;
           const d = dist(v.x, v.z, pl.x, pl.z);
-          if (!m.d.spotted && d < 45) { m.d.spotted = true; v.ai.mode = 'flee'; v.ai.cruise = 17; g.hud.toast('Le Baron vous a vu ! Il écrase l’accélérateur.'); }
+          if (!m.d.spotted && d < 45) { m.d.spotted = true; if (v.ai) { v.ai.mode = 'flee'; v.ai.cruise = 17; } g.hud.toast('Le Baron vous a vu ! Il écrase l’accélérateur.'); }
           m.setBlip(v, 2.5);
           g.hud.objective('Arrêtez la voiture du Baron : abîmez-la ou crevez ses pneus. Vivant !');
           g.hud.progress('Voiture du Baron', v.health / v.maxHealth);

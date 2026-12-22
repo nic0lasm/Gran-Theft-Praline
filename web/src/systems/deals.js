@@ -19,7 +19,7 @@
 import { Ped } from './peds.js';
 import { randomOutfit } from '../entities/humanoid.js';
 import { T } from '../world/grid.js';
-import { makeRng, dist, dampAngle, clamp, formatMoney } from '../util.js';
+import { makeRng, dist, dampAngle, formatMoney } from '../util.js';
 
 // (its own dice: the shared ones are the bench's script)
 const rnd = makeRng(0xdea150);

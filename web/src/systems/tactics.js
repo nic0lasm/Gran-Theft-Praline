@@ -342,7 +342,7 @@ export class Tactics {
       L.pathT -= dt;
       if (L.pathT <= 0 && d < 160 && g.pathAt !== g.time) {
         g.pathAt = g.time;
-        L.path = G.findPath(p.x, p.z, tx, tz, 9000, 0.5);
+        L.path = G.findPath(p.x, p.z, tx, tz, 6000, 0.5);
         L.pathT = L.path ? 4 : 2.5; L.wi = 1; L.stall = 0;
       }
       const P = L.path;
