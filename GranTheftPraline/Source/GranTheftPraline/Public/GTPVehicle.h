@@ -4,6 +4,7 @@
 #include "Engine/TimerHandle.h"
 #include "WheeledVehiclePawn.h"
 #include "GTPCarjackLogic.h"
+#include "GTPDriveFeel.h"
 #include "GTPCameraProbe.h"
 #include "GTPVehicle.generated.h"
 
@@ -442,11 +443,30 @@ protected:
 
 	/** Seconds without look input before the camera swings back behind the car. */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
-	float RecenterDelay = 1.5f;
+	float RecenterDelay = 1.2f;
 
 	/** Recentring speed (interpolation speed, 1/s). */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
-	float RecenterSpeed = 2.5f;
+	float RecenterSpeed = 4.f;
+
+	/** Fastest swing of the recentring camera (degrees per second). */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float RecenterMaxDegPerSecond = 240.f;
+
+	/** Backing up for this long turns the camera round (s); 0 never does. */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float ReverseViewDelay = 0.8f;
+
+	/** Share of the slope of the street the camera leans with, and how fast it follows the car up and down (1/s). */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float ChaseSlopeShare = 0.6f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float ChaseHeightSpeed = 8.f;
+
+	/** The camera drops back by this much per m/s2 of acceleration, and closes in under braking (cm). */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float ChaseAccelDistance = 10.f;
 
 	/** No recentring below this speed, so the player can look around a parked car (km/h). */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
@@ -483,6 +503,37 @@ protected:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
 	float PlayerTorque = 300.f;
+
+	/** Steering, grip and roll help of the car the player drives by hand (GTPDriveFeel.h). Off: as until candidate 116. */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	bool bHandsOn = true;
+
+	/** Cornering a held key asks for (g), tyre grip of the player's car (front, rear), share of the torque from a standstill. */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsCornerG = 1.1f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsFrontGrip = 2.25f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsRearGrip = 2.5f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsLaunchShare = 0.6f;
+
+	/** Time for a held key to reach the whole steering, slow and at 100 km/h (s). */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsKeySeconds = 0.32f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float HandsKeySecondsFast = 0.42f;
+
+	/** Centre of mass of our own cars above the ground (cm): their shapes alone put it at 71, and a Clio turned over at 99 km/h. */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float CarCentreHeight = 46.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
+	float VanCentreHeight = 60.f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Driving")
 	float DriftRearGrip = 0.55f;
@@ -622,6 +673,13 @@ private:
 	void UpdateChaseCollision(const APlayerController* PC, float DeltaSeconds);
 	FGTPCameraOccluders ChaseOccluders;
 	float ChaseArmWanted = 620.f;
+	/** Height of the arm's pivot in the world, smoothed: the springs of the car do not shake the picture. */
+	float ChasePivotZ = 0.f;
+	bool bChasePivotKnown = false;
+	float ChaseLastSpeedMs = 0.f;
+	float ChaseAccel = 0.f;
+	float ReverseSeconds = 0.f;
+	float LastCarYaw = 0.f;
 	float ChaseFraction = 1.f;
 	float ChaseLift = 0.f;
 	float ChaseStatSeconds = 0.f, ChaseStatSqueezed = 0.f, ChaseStatMaxLift = 0.f, ChaseStatShortest = 1e6f;
@@ -631,6 +689,15 @@ private:
 	// Arcade driving help and model profiles
 	void UpdateDriveAssist(float DeltaSeconds);
 	void SetRearGrip(float Multiplier);
+	void SetFrontGrip(float Multiplier);
+	/** The player's hands on the wheel: angle of the front wheels, counter-steer, roll help (GTPDriveFeel.h). */
+	void SteerByHand(float SlipDeg, float DeltaSeconds);
+	/** True while a script has given the steering less than half a second ago (NoteScriptedSteering). */
+	bool IsScriptSteering() const;
+	/** The vehicle's own limit on how fast its steering moves: off while the hands have theirs, given back after. */
+	void SetSteeringRateFree(bool bFree);
+	/** Centre of mass of our own cars, low between the axles, set before the vehicle is created. */
+	void LowerOwnCentreOfMass(UChaosWheeledVehicleMovementComponent& Move);
 	void ApplyModelProfile();
 
 	// Damage
@@ -789,6 +856,16 @@ private:
 	bool bPlayerAssist = false;
 	bool bHandbrakeHeld = false;
 	float SteerInput = 0.f;
+	/** The last steering came from a stick, not from a key. */
+	bool bSteerStick = false;
+	/** Where the hands are on the lock (-1..1), see GTPDriveFeel::StepHand. */
+	float Hand = 0.f;
+	GTPDriveFeel::FSettings Feel;
+	bool bSteeringRateFree = false;
+	float SteeringRiseRate = 2.5f;
+	float SteeringFallRate = 5.f;
+	float FrontGripBase = 1.f;
+	float FrontGripNow = 1.f;
 	/** NoteScriptedSteering: when a script last steered (world seconds), and the pull of the dents left out was said once. */
 	float ScriptSteerTime = -1000.f;
 	bool bDentPullWithheldTold = false;

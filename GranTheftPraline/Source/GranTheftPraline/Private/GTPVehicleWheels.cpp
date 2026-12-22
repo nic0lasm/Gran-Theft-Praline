@@ -19,6 +19,8 @@ namespace
 		Wheel.SpringPreload = 300.f;
 		Wheel.SlipThreshold = 20.f;
 		Wheel.SkidThreshold = 20.f;
+		// A braked wheel keeps turning, so the car still steers under full braking.
+		Wheel.bABSEnabled = true;
 	}
 }
 
@@ -29,6 +31,7 @@ UGTPWheelFront::UGTPWheelFront()
 	bAffectedBySteering = true;
 	bAffectedByEngine = true;
 	bAffectedByHandbrake = false;
+	bTractionControlEnabled = true;
 	// City Sample's cars turn 42 to 47 degrees: tighter U-turns in Lyon's narrow streets.
 	MaxSteerAngle = 45.f;
 	FrictionForceMultiplier = 3.f;
