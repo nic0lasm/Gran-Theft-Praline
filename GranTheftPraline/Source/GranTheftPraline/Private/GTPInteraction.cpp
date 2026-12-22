@@ -1,5 +1,7 @@
 #include "GTPInteraction.h"
 
+#include "GTPControls.h"
+#include "GTPLocalization.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicle.h"
 #include "GTPVehicleInteractionComponent.h"
@@ -130,22 +132,47 @@ UGTPInteractableComponent* UGTPInteractionComponent::FindFocus(const APawn* Pawn
 void UGTPInteractionComponent::RefreshPrompts(const APawn* Pawn)
 {
 	Prompts.Reset();
+	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetPlayerController());
+	const bool bGamepad = PC && PC->IsUsingGamepad();
+	const bool bQwerty = PC && PC->IsUsingQwerty();
 	const ACharacter* Character = Cast<ACharacter>(Pawn);
 	if (!Character)
 	{
 		Focus = nullptr;
+		if (Cast<AGTPVehicle>(Pawn))
+		{
+			AddFirstHints(true, bGamepad, bQwerty);
+		}
 		return;
 	}
 	Focus = FindFocus(Pawn);
 	if (const UGTPInteractableComponent* Target = Focus.Get())
 	{
-		Prompts.Emplace(LOCTEXT("InteractKey", "E"), Target->Prompt);
+		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.interact", bGamepad, bQwerty))), Target->Prompt);
 	}
-	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetPlayerController());
 	const UGTPVehicleInteractionComponent* Vehicles = PC ? PC->GetVehicleInteraction() : nullptr;
 	if (Vehicles && Vehicles->FindBestVehicle())
 	{
-		Prompts.Emplace(LOCTEXT("EnterVehicleKey", "F"), LOCTEXT("EnterVehicle", "Monter"));
+		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.enter_exit", bGamepad, bQwerty))), LOCTEXT("EnterVehicle", "Monter"));
+	}
+	AddFirstHints(false, bGamepad, bQwerty);
+}
+
+void UGTPInteractionComponent::AddFirstHints(bool bDriving, bool bGamepad, bool bQwerty)
+{
+	constexpr float HintsShownSeconds = 10.f;
+	float& Shown = HintSeconds[bDriving ? 1 : 0];
+	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetPlayerController());
+	if (Shown >= HintsShownSeconds || !PC || PC->IsMenuOpen())
+	{
+		return;
+	}
+	Shown += PrimaryComponentTick.TickInterval;
+	static const char* const OnFoot[] = {"controls.move", "controls.run", "controls.jump", "controls.fire"};
+	static const char* const Driving[] = {"controls.throttle", "controls.brake", "controls.handbrake", "controls.enter_exit"};
+	for (const char* Action : bDriving ? Driving : OnFoot)
+	{
+		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor(Action, bGamepad, bQwerty))), GTPLoc(Action));
 	}
 }
 

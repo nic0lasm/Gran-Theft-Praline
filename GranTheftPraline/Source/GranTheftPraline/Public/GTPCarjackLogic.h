@@ -189,8 +189,11 @@ struct FDriveAssist
 	float DriftYawAccel = 160.f;
 	/** Yaw damping when sliding without the handbrake (1/s): the car comes back straight. */
 	float StabilityDamping = 1.6f;
-	/** Above this slip angle (degrees) the stability help starts. */
-	float StabilitySlipDeg = 18.f;
+	/** The stability help starts at this slip angle (degrees) and is whole at the second one. */
+	float StabilityFromDeg = 8.f;
+	float StabilitySlipDeg = 20.f;
+	/** A handbrake turn is no longer pushed past this yaw rate (degrees per second): it swings, it does not spin. */
+	float DriftYawMaxDeg = 120.f;
 	/** Health share below which the engine loses power, and the power left at zero. */
 	float WeakHealth = 0.35f;
 	float WeakPower = 0.55f;
@@ -229,14 +232,20 @@ inline float YawAssist(bool bHandbrake, float SpeedKmh, float Steer, float SlipD
 		{
 			return 0.f;
 		}
+		if (Steer * YawRateDeg > 0.f && (YawRateDeg > A.DriftYawMaxDeg || YawRateDeg < -A.DriftYawMaxDeg))
+		{
+			return 0.f;
+		}
 		const float SpeedFactor = Speed > 60.f ? 1.f : Speed / 60.f;
 		return Steer * A.DriftYawAccel * SpeedFactor;
 	}
 	const float Slip = SlipDeg < 0.f ? -SlipDeg : SlipDeg;
-	if (Slip < A.StabilitySlipDeg || Speed < 30.f)
+	if (Slip < A.StabilityFromDeg || Speed < 30.f)
 	{
 		return 0.f;
 	}
-	return -YawRateDeg * A.StabilityDamping;
+	const float Range = A.StabilitySlipDeg - A.StabilityFromDeg;
+	const float Share = Slip >= A.StabilitySlipDeg || Range <= 0.f ? 1.f : (Slip - A.StabilityFromDeg) / Range;
+	return -YawRateDeg * A.StabilityDamping * Share;
 }
 } // namespace GTPCarjack

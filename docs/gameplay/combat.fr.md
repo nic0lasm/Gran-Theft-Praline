@@ -72,8 +72,8 @@ d'esquive ; chutes de corps déjà faites (ragdoll). Les détonations baissent l
 | --- | --- | --- |
 | Viser (garde sans arme) | bouton droit | gâchette gauche |
 | Tirer (coup de poing sans arme ou sans viser) | bouton gauche | gâchette droite |
-| Recharger | R | X / Carré |
-| Esquiver | Alt gauche | B / Rond |
+| Recharger | R | B / Rond, arme sortie |
+| Esquiver | Espace en visant ou en garde | X / Carré en visant ou en garde |
 | Couverture (prendre, quitter) | Q | bouton droit (RB) |
 | Changer d'épaule | X | croix gauche |
 | Ranger, dégainer | 1 | croix bas (croix haut = grande carte) |

@@ -51,6 +51,7 @@ no longer drive the work.
 | Document | Subject |
 | ---- | ---- |
 | [Playable character](gameplay/player-character.md) | Nicolito and the Game Animation Sample |
+| [Walking and driving feel](gameplay/feel.md) | Criterion of step 1b, how it is measured |
 | [On-foot feel](gameplay/on-foot-feel.md) | Camera, prompts, ambience |
 | [Drivable vehicles](gameplay/vehicles.md) | Stealing and driving |
 | [Traffic on MassTraffic](gameplay/traffic-mass.md), [traffic reactions](gameplay/traffic-reactions.md) | City Sample traffic in Lyon |

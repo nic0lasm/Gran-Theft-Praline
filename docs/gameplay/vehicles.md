@@ -278,7 +278,7 @@ Written in one batch, compiled and tried later (`GTPCarjackLogic.h`, checked off
   candidate 61); handbrake above 20 km/h lowers rear grip and swings the tail with the steering;
   slides without the handbrake are damped so the car straightens; under 35 % health the
   engine loses up to 45 % of its power; a car dented on one side pulls to that side; a car
-  on its roof or side, stopped, is put back on its wheels after 2.5 s (a traffic car from 45 degrees).
+  on its roof or side, stopped, is put back on its wheels after 1.2 s, 2.5 s for an AI car (a traffic car from 45 degrees).
 - **Chase camera**: pulls back 1.5 m more at speed, looks part of the way into slides,
   jolts on impacts.
 - **Traffic**: 22 driven cars (16 before) and 30 far ones; Clio V, 208 and Kangoo when their

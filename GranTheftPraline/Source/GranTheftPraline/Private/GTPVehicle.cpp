@@ -45,6 +45,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GTPCameraProbe.h"
 #include "InputActionValue.h"
+#include "InputCoreTypes.h"
 #include "TimerManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -109,12 +110,10 @@ AGTPVehicle::AGTPVehicle(const FObjectInitializer& ObjectInitializer)
 	// Our own probe in UpdateChaseCamera: the arm's pulled the camera onto the roof for any pedestrian, pole or wall
 	// beside the car (gate 76).
 	ChaseArm->bDoCollisionTest = false;
-	ChaseArm->bEnableCameraLag = true;
-	// Tight lag, capped: the car stays the same size on screen at speed.
-	ChaseArm->CameraLagSpeed = 14.f;
-	ChaseArm->CameraLagMaxDistance = 150.f;
-	ChaseArm->bEnableCameraRotationLag = true;
-	ChaseArm->CameraRotationLagSpeed = 10.f;
+	// No lag of its own: the recentring already takes its time, and the two together left the view a third of a second
+	// behind the mouse and the car. Height and distance are smoothed in UpdateChaseCamera.
+	ChaseArm->bEnableCameraLag = false;
+	ChaseArm->bEnableCameraRotationLag = false;
 
 	ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
 	ChaseCamera->SetupAttachment(ChaseArm, USpringArmComponent::SocketName);
@@ -434,6 +433,7 @@ void AGTPVehicle::FindWheelBones()
 	}
 	if (!bMissing)
 	{
+		LowerOwnCentreOfMass(*Move);
 		return;
 	}
 	// MassTraffic's simple physics for the cars near the player is mined from this car. Left as at
@@ -506,6 +506,27 @@ void AGTPVehicle::FindWheelBones()
 					*GetClass()->GetName(), Centre.X, Centre.Y, Centre.Z);
 			}
 		}
+	}
+}
+
+void AGTPVehicle::LowerOwnCentreOfMass(UChaosWheeledVehicleMovementComponent& Move)
+{
+	// Our own models' chassis shapes are plain boxes, as dense at the roof as at the floor: 71 cm for the Clio, where a
+	// real one is under 55. With tyres that hold 2 g it left its wheels before it slid (first game played by hand).
+	const FString Model = GetClass()->GetName();
+	const bool bVan = Model.Contains(TEXT("Kangoo")) || Model.Contains(TEXT("Berlingo")) || Model.Contains(TEXT("Trafic"));
+	const float Height = bVan ? VanCentreHeight : CarCentreHeight;
+	if (Move.bEnableCenterOfMassOverride || Height <= 0.f)
+	{
+		return;
+	}
+	Move.bEnableCenterOfMassOverride = true;
+	Move.CenterOfMassOverride = FVector(0.f, 0.f, Height);
+	static TSet<FName> Logged;
+	if (!Logged.Contains(GetClass()->GetFName()))
+	{
+		Logged.Add(GetClass()->GetFName());
+		GTP_TRACE(LogGTPVehicle, TEXT("vehicle balance: %s centre of mass over the origin at %.0f cm, set before the vehicle is created"), *Model, Height);
 	}
 }
 
@@ -766,6 +787,11 @@ void AGTPVehicle::BeginPlay()
 			RearGripBase = Move->Wheels[2]->FrictionForceMultiplier;
 			RearGripNow = RearGripBase;
 		}
+		if (Move->Wheels.Num() > 0 && Move->Wheels[0])
+		{
+			FrontGripBase = Move->Wheels[0]->FrictionForceMultiplier;
+			FrontGripNow = FrontGripBase;
+		}
 	}
 	// The arcade boost is the city car's (PlayerTorque for 1 150 kg, the class default mass) per
 	// kilogram: a heavier car gets as much per kilogram, a car stronger than that keeps its own torque.
@@ -777,6 +803,12 @@ void AGTPVehicle::BeginPlay()
 	Assist.DriftRearGrip = DriftRearGrip;
 	Assist.DriftYawAccel = DriftYawAccel;
 	Assist.StabilityDamping = StabilityDamping;
+	Feel.CornerG = HandsCornerG;
+	Feel.FrontGrip = HandsFrontGrip;
+	Feel.RearGrip = HandsRearGrip;
+	Feel.LaunchShare = HandsLaunchShare;
+	Feel.KeySeconds = HandsKeySeconds;
+	Feel.KeySecondsFast = HandsKeySecondsFast;
 }
 
 void AGTPVehicle::ApplyModelProfile()
@@ -1443,6 +1475,31 @@ void AGTPVehicle::PlaceForLaunchTest()
 		*FVector(Spot.X, Spot.Y, ChosenZ).ToCompactString(), Yaw);
 }
 
+bool AGTPVehicle::StepLaunchHold()
+{
+	const UWorld* World = GetWorld();
+	if (!World || LaunchHoldUntil < 0.f)
+	{
+		return false;
+	}
+	// Just put on the straight: held there with the physics off, then given back to the solver.
+	SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (World->GetTimeSeconds() < LaunchHoldUntil)
+	{
+		return true;
+	}
+	LaunchHoldUntil = -1.f;
+	if (USkeletalMeshComponent* Held = GetMesh())
+	{
+		Held->SetSimulatePhysics(true);
+		Held->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		Held->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		Held->WakeAllRigidBodies();
+	}
+	GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: physics back on at %s"), *GetActorLocation().ToCompactString());
+	return false;
+}
+
 void AGTPVehicle::RunLaunchTest()
 {
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("DriveLaunchTest"));
@@ -1464,23 +1521,9 @@ void AGTPVehicle::RunLaunchTest()
 		LaunchTestStart = Now + 3.f;
 		return;
 	}
-	if (LaunchHoldUntil >= 0.f)
+	if (StepLaunchHold())
 	{
-		// Just put on the straight: held there with the physics off, then given back to the solver.
-		SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
-		if (Now < LaunchHoldUntil)
-		{
-			return;
-		}
-		LaunchHoldUntil = -1.f;
-		if (USkeletalMeshComponent* Held = GetMesh())
-		{
-			Held->SetSimulatePhysics(true);
-			Held->SetPhysicsLinearVelocity(FVector::ZeroVector);
-			Held->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-			Held->WakeAllRigidBodies();
-		}
-		GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: physics back on at %s"), *GetActorLocation().ToCompactString());
+		return;
 	}
 	if (Now < LaunchTestStart)
 	{
@@ -1578,6 +1621,7 @@ void AGTPVehicle::RunLaunchTest()
 	Move->SetBrakeInput(0.f);
 	Move->SetSteeringInput(Steer);
 	Move->SetThrottleInput(1.f);
+	NoteScriptedSteering();
 }
 
 void AGTPVehicle::SetScriptedDriveInput(float Throttle, float Brake, float Steering, bool bHandbrake)
@@ -1666,14 +1710,19 @@ void AGTPVehicle::OnSteer(const FInputActionValue& Value)
 	if (Move && State == EGTPVehicleState::Driven)
 	{
 		SteerInput = FMath::Clamp(Value.Get<float>(), -1.f, 1.f);
-		Move->SetSteeringInput(SteerInput);
+		const APlayerController* PC = Cast<APlayerController>(GetController());
+		bSteerStick = PC && FMath::Abs(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX)) > 0.05f;
+		if (!bHandsOn)
+		{
+			Move->SetSteeringInput(SteerInput);
+		}
 	}
 }
 
 void AGTPVehicle::OnSteerReleased()
 {
 	SteerInput = 0.f;
-	if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
+	if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement(); Move && !bHandsOn)
 	{
 		Move->SetSteeringInput(0.f);
 	}
@@ -1730,6 +1779,7 @@ void AGTPVehicle::ClearDrivingInput()
 {
 	ThrottleAmount = 0.f;
 	SteerInput = 0.f;
+	Hand = 0.f;
 	bHandbrakeHeld = false;
 	if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
 	{
@@ -1762,6 +1812,10 @@ void AGTPVehicle::PossessedBy(AController* NewController)
 	// The player's car gets the arcade torque (GTA pick-up); AI cars keep the real one.
 	bPlayerAssist = Cast<APlayerController>(NewController) != nullptr;
 	AppliedPower = -1.f;
+	bChasePivotKnown = false;
+	ChaseAccel = 0.f;
+	ReverseSeconds = 0.f;
+	LastCarYaw = static_cast<float>(GetActorRotation().Yaw);
 	ChaseArm->SetComponentTickEnabled(bPlayerAssist);
 }
 
@@ -1774,6 +1828,8 @@ void AGTPVehicle::UnPossessed()
 	{
 		bPlayerAssist = false;
 		SetRearGrip(RearGripBase);
+		SetFrontGrip(FrontGripBase);
+		SetForHands(false);
 		if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
 		{
 			Move->SetMaxEngineTorque(BaseTorque);
@@ -1883,6 +1939,80 @@ void AGTPVehicle::SetRearGrip(float Multiplier)
 	}
 }
 
+void AGTPVehicle::SetFrontGrip(float Multiplier)
+{
+	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	if (!Move || FMath::IsNearlyEqual(Multiplier, FrontGripNow, 0.01f))
+	{
+		return;
+	}
+	FrontGripNow = Multiplier;
+	for (int32 Wheel = 0; Wheel < FMath::Min(2, Move->Wheels.Num()); ++Wheel)
+	{
+		Move->SetWheelFrictionMultiplier(Wheel, Multiplier);
+	}
+}
+
+bool AGTPVehicle::IsScriptSteering() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() - ScriptSteerTime < 0.5f;
+}
+
+void AGTPVehicle::SetForHands(bool bHands)
+{
+	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	if (!Move || bHands == bSetForHands)
+	{
+		return;
+	}
+	bSetForHands = bHands;
+	if (bHands)
+	{
+		SteeringRiseRate = Move->SteeringInputRate.RiseRate;
+		SteeringFallRate = Move->SteeringInputRate.FallRate;
+	}
+	Move->SteeringInputRate.RiseRate = bHands ? 60.f : SteeringRiseRate;
+	Move->SteeringInputRate.FallRate = bHands ? 60.f : SteeringFallRate;
+	// A braked wheel that keeps turning still steers, and a driven one that does not spin still pulls.
+	for (int32 Wheel = 0; Wheel < Move->Wheels.Num(); ++Wheel)
+	{
+		const UChaosVehicleWheel* Own = Move->Wheels[Wheel];
+		Move->SetABSEnabled(Wheel, bHands || (Own && Own->bABSEnabled));
+		Move->SetTractionControlEnabled(Wheel, bHands || (Own && Own->bTractionControlEnabled));
+	}
+}
+
+void AGTPVehicle::SteerByHand(float SlipDeg, float DeltaSeconds)
+{
+	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Move || !Body)
+	{
+		return;
+	}
+	const float Speed = GetSpeedKmh();
+	const UChaosVehicleWheel* Front = Move->Wheels.Num() > 0 ? Move->Wheels[0] : nullptr;
+	const float MaxDeg = Front && Front->MaxSteerAngle > 1.f ? Front->MaxSteerAngle : 45.f;
+	constexpr float WheelbaseM = 2.55f;
+	Hand = GTPDriveFeel::StepHand(Hand, SteerInput, bSteerStick, Speed, DeltaSeconds, Feel);
+	float Degrees = GTPDriveFeel::WheelDeg(Hand, Speed, SlipDeg, bHandbrakeHeld, WheelbaseM, MaxDeg, Feel);
+	// A car beaten on one side pulls to that side: a share of what the hands can ask at that speed.
+	Degrees += GetDentPull() * GTPDriveFeel::LockDeg(Speed, WheelbaseM, MaxDeg, Feel) * FMath::Clamp(FMath::Abs(Speed) / 30.f, 0.f, 1.f);
+	Move->SetSteeringInput(GTPSteeringCurve::InputForWheels(FMath::Clamp(Degrees / MaxDeg, -1.f, 1.f), FMath::Max(Speed, 0.f)));
+
+	// On two wheels: back onto the four.
+	const FVector Forward = GetActorForwardVector();
+	const FVector Up = GetActorUpVector();
+	const double Sine = FVector::DotProduct(FVector::CrossProduct(Up, FVector::UpVector), Forward);
+	const float Tilt = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Sine, Up.Z)));
+	const float Rate = static_cast<float>(FVector::DotProduct(Body->GetPhysicsAngularVelocityInDegrees(), Forward));
+	const float Help = GTPDriveFeel::RollHelp(Tilt, Rate, Feel);
+	if (Help != 0.f)
+	{
+		Body->AddTorqueInDegrees(Forward * Help, NAME_None, true);
+	}
+}
+
 void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 {
 	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
@@ -1893,8 +2023,11 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 	}
 	const float Speed = GetSpeedKmh();
 
-	// Power: arcade torque, less of it when the car is badly damaged.
-	const float Power = GTPCarjack::PowerFromHealth(GetHealthRatio(), Assist);
+	// A script at the wheel (the filmed flight, a test drive) keeps the car it was tuned with.
+	const bool bHands = bHandsOn && !IsScriptSteering();
+
+	// Power: arcade torque, less of it when the car is badly damaged, and from a standstill.
+	const float Power = GTPCarjack::PowerFromHealth(GetHealthRatio(), Assist) * (bHands ? GTPDriveFeel::TorqueShare(Speed, Feel) : 1.f);
 	if (!FMath::IsNearlyEqual(Power, AppliedPower, 0.02f))
 	{
 		AppliedPower = Power;
@@ -1903,7 +2036,10 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 
 	// Handbrake turns: less rear grip, and the tail swings with the steering.
 	const bool bDrift = bHandbrakeHeld && FMath::Abs(Speed) >= Assist.DriftMinSpeedKmh;
-	SetRearGrip(bDrift ? RearGripBase * Assist.DriftRearGrip : RearGripBase);
+	const float RearGrip = bHands ? FMath::Min(RearGripBase, Feel.RearGrip) : RearGripBase;
+	SetRearGrip(bDrift ? RearGrip * Assist.DriftRearGrip : RearGrip);
+	SetFrontGrip(bHands ? FMath::Min(FrontGripBase, Feel.FrontGrip) : FrontGripBase);
+	SetForHands(bHands);
 	const FVector Velocity = Body->GetPhysicsLinearVelocity();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
 	float SlipDeg = 0.f;
@@ -1912,12 +2048,24 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 		const FVector Heading = Velocity.GetSafeNormal2D();
 		SlipDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, Heading).Z, FVector::DotProduct(Forward, Heading))));
 	}
+	if (bHands && SlipDeg != 0.f)
+	{
+		// Of the rear axle: turning slowly without any slide, the middle of the car already moves 15 degrees off its nose.
+		const FVector Tail = Body->GetPhysicsLinearVelocityAtPoint(GetActorLocation() - Forward * 125.0);
+		SlipDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, Tail).Z, FVector::DotProduct(Forward, Tail))));
+	}
 	const float YawRate = static_cast<float>(Body->GetPhysicsAngularVelocityInDegrees().Z);
-	const float YawAccel = GTPCarjack::YawAssist(bHandbrakeHeld, Speed, SteerInput, SlipDeg, YawRate, Assist);
+	const float YawAccel = GTPCarjack::YawAssist(bHandbrakeHeld, Speed, bHands ? Hand : SteerInput, SlipDeg, YawRate, Assist);
 	if (YawAccel != 0.f)
 	{
 		Body->AddTorqueInDegrees(FVector(0.f, 0.f, YawAccel), NAME_None, true);
 	}
+	if (bHands)
+	{
+		SteerByHand(SlipDeg, DeltaSeconds);
+		return;
+	}
+	Hand = 0.f;
 
 	// A car beaten on one side pulls to that side.
 	const float Pull = GetDentPull();
@@ -1930,8 +2078,7 @@ void AGTPVehicle::UpdateDriveAssist(float DeltaSeconds)
 		// 99 km/h, the car 1.5 then 4.9 m off its line, through 12 people and into a tree of the quay (the dent itself
 		// is not in that log: read in the code). Nor is the pull added to the script's steering: it has no hand to
 		// hold against it, and 0.08 of steering is 3 m off the line at 100 km/h.
-		const bool bScriptSteers = GetWorld() && GetWorld()->GetTimeSeconds() - ScriptSteerTime < 0.5f;
-		if (!bScriptSteers)
+		if (!IsScriptSteering())
 		{
 			Move->SetSteeringInput(FMath::Clamp(SteerInput + Pull * FMath::Clamp(FMath::Abs(Speed) / 30.f, 0.f, 1.f), -1.f, 1.f));
 		}
@@ -1967,12 +2114,14 @@ void AGTPVehicle::PutBackOnWheels(float DeltaSeconds)
 		return;
 	}
 	// A traffic car from 45 degrees, where the traffic line counts it lying (gate 62: one on 22 in the default and
-	// in the -GTARun pass); leaning on a car, a kerb or a wall, it stayed there. The player's car from its side.
-	const float LyingUpZ = HasAIDriver() ? 0.7071f : 0.25f;
+	// in the -GTARun pass); leaning on a car, a kerb or a wall, it stayed there. The player's car from 60 degrees, and
+	// sooner: he is waiting at the wheel (first game played by hand: he got out before it was put back).
+	const float LyingUpZ = HasAIDriver() ? 0.7071f : 0.5f;
+	const float LyingSeconds = HasAIDriver() ? 2.5f : 1.2f;
 	if (GetActorUpVector().Z < LyingUpZ && FMath::Abs(GetSpeedKmh()) < 5.f)
 	{
 		UpsideDownTime += DeltaSeconds;
-		if (UpsideDownTime > 2.5f)
+		if (UpsideDownTime > LyingSeconds)
 		{
 			UpsideDownTime = 0.f;
 			const FVector Was = GetActorLocation();
@@ -2004,7 +2153,7 @@ void AGTPVehicle::UpdateChaseCollision(const APlayerController* PC, float DeltaS
 		GetAttachedActors(Attached, false, true);
 		Ignored.Append(Attached);
 	}
-	const FVector Pivot = ChaseArm->GetComponentLocation();
+	const FVector Pivot = ChaseArm->GetComponentLocation() + ChaseArm->TargetOffset;
 	const FRotator Look = PC->GetControlRotation();
 	const FVector Back = Look.Vector() * -ChaseArmWanted;
 	const FVector Up = FRotationMatrix(Look).TransformVector(FVector(0.f, 0.f, ChaseHeight));
@@ -2060,8 +2209,24 @@ void AGTPVehicle::UpdateChaseCamera(float DeltaSeconds)
 	const float Speed = FMath::Abs(GetSpeedKmh());
 	const float SpeedAlpha = FOVMaxSpeedKmh > 0.f ? FMath::Clamp(Speed / FOVMaxSpeedKmh, 0.f, 1.f) : 0.f;
 	ChaseCamera->SetFieldOfView(FMath::Lerp(BaseFOV, MaxSpeedFOV, SpeedAlpha) + ImpactShake * 4.f);
-	// Further back at speed, so the road ahead stays in view.
-	ChaseArmWanted = FMath::FInterpTo(ChaseArmWanted, ChaseDistance + SpeedAlpha * ChaseSpeedExtraDistance, DeltaSeconds, 2.f);
+	// Further back at speed, so the road ahead stays in view, and under power; closer under braking.
+	const float SpeedMs = GetSpeedKmh() / 3.6f;
+	if (DeltaSeconds > KINDA_SMALL_NUMBER)
+	{
+		ChaseAccel = FMath::FInterpTo(ChaseAccel, FMath::Clamp((SpeedMs - ChaseLastSpeedMs) / DeltaSeconds, -9.f, 9.f), DeltaSeconds, 5.f);
+	}
+	ChaseLastSpeedMs = SpeedMs;
+	ChaseArmWanted = FMath::FInterpTo(ChaseArmWanted,
+		ChaseDistance + SpeedAlpha * ChaseSpeedExtraDistance + FMath::Sign(SpeedMs) * ChaseAccel * ChaseAccelDistance, DeltaSeconds, 3.f);
+	// The arm hangs on the body, which moves on its springs: its height follows the car, not each kerb.
+	const float PivotZ = static_cast<float>(ChaseArm->GetComponentLocation().Z);
+	if (!bChasePivotKnown || FMath::Abs(PivotZ - ChasePivotZ) > 300.f)
+	{
+		ChasePivotZ = PivotZ;
+		bChasePivotKnown = true;
+	}
+	ChasePivotZ = FMath::Clamp(FMath::FInterpTo(ChasePivotZ, PivotZ, DeltaSeconds, ChaseHeightSpeed), PivotZ - 45.f, PivotZ + 45.f);
+	ChaseArm->TargetOffset = FVector(0.f, 0.f, ChasePivotZ - PivotZ);
 	UpdateChaseCollision(PC, DeltaSeconds);
 	// Impact jolt, fading in a fraction of a second.
 	if (ImpactShake > 0.01f)
@@ -2075,25 +2240,57 @@ void AGTPVehicle::UpdateChaseCamera(float DeltaSeconds)
 		ChaseCamera->SetRelativeLocation(FVector::ZeroVector);
 	}
 
-	if (bInteriorView || bLookingBehind)
+	const float CarYaw = static_cast<float>(GetActorRotation().Yaw);
+	const float Turned = FRotator::NormalizeAxis(CarYaw - LastCarYaw);
+	LastCarYaw = CarYaw;
+	if (bInteriorView)
+	{
+		// The driver's head turns with the car; the mouse looks around from there.
+		FRotator Inside = PC->GetControlRotation();
+		Inside.Yaw += Turned;
+		PC->SetControlRotation(Inside);
+	}
+	if (bLookingBehind)
 	{
 		return;
 	}
+	// Backing up on purpose: the camera turns round after a moment, and back as soon as the car goes forward.
+	const float Signed = GetSpeedKmh();
+	if (Signed < -4.f)
+	{
+		ReverseSeconds += DeltaSeconds;
+	}
+	else if (Signed > 1.f)
+	{
+		ReverseSeconds = 0.f;
+	}
+	const bool bReverseView = !bInteriorView && ReverseViewDelay > 0.f && ReverseSeconds > ReverseViewDelay;
 	// GTA-style: after a short pause in look input, swing back behind the car.
 	const float SinceLook = GetWorld()->GetTimeSeconds() - LastLookInputTime;
-	if (SinceLook > RecenterDelay && Speed > RecenterMinSpeedKmh)
+	if (SinceLook > RecenterDelay && (Speed > RecenterMinSpeedKmh || bReverseView))
 	{
 		const FRotator Current = PC->GetControlRotation();
 		// In a slide the camera looks part of the way towards where the car is going.
-		float TargetYaw = static_cast<float>(GetActorRotation().Yaw);
+		float TargetYaw = CarYaw;
 		const FVector Velocity = GetVelocity();
-		if (Velocity.Size2D() > 500.f && GetSpeedKmh() > 0.f)
+		if (bReverseView)
 		{
-			const float Slide = FRotator::NormalizeAxis(static_cast<float>(Velocity.Rotation().Yaw) - TargetYaw);
+			TargetYaw += 180.f;
+		}
+		else if (!bInteriorView && Velocity.Size2D() > 500.f && Signed > 0.f)
+		{
+			const float Slide = FRotator::NormalizeAxis(static_cast<float>(Velocity.Rotation().Yaw) - CarYaw);
 			TargetYaw += FMath::Clamp(Slide, -60.f, 60.f) * VelocityLookWeight;
 		}
-		const FRotator Target(ChasePitch, TargetYaw, 0.f);
-		PC->SetControlRotation(FMath::RInterpTo(Current, Target, DeltaSeconds, RecenterSpeed));
+		// Up and down the slopes with the street.
+		const float Slope = FMath::Clamp(static_cast<float>(GetActorRotation().Pitch), -20.f, 20.f) * (bReverseView ? -ChaseSlopeShare : ChaseSlopeShare);
+		const float TargetPitch = bInteriorView ? static_cast<float>(GetActorRotation().Pitch) : ChasePitch + Slope;
+		const float Share = 1.f - FMath::Exp(-RecenterSpeed * DeltaSeconds);
+		const float MostDeg = RecenterMaxDegPerSecond * DeltaSeconds;
+		FRotator Next = Current;
+		Next.Yaw += FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(TargetYaw - Current.Yaw)) * Share, -MostDeg, MostDeg);
+		Next.Pitch += FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(TargetPitch - Current.Pitch)) * Share, -MostDeg, MostDeg);
+		PC->SetControlRotation(Next);
 	}
 }
 

@@ -8,6 +8,7 @@
 class UAudioComponent;
 class UGTPCameraModeComponent;
 class UGTPFollowCameraComponent;
+class UGTPFootResponseComponent;
 class UGTPInteractionComponent;
 class UGTPMenuWidget;
 class UGTPVehicleInput;
@@ -58,6 +59,8 @@ public:
 	/** True when the keyboard keys shown and bound are QWERTY (setting, command line or project default). */
 	bool IsUsingQwerty() const { return UsesQwerty(); }
 	bool IsFullMapOpen() const { return bFullMapOpen; }
+	/** The last button pressed was on a gamepad: the keys shown on screen are its own. */
+	bool IsUsingGamepad() const { return bUsingGamepad; }
 
 	void OpenSettingsMenu(bool bControlsScreen = false);
 	/** Credits screen, same route as the settings (Back returns to the menu that opened it). */
@@ -96,6 +99,14 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	bool bUsingGamepad = false;
+	/**
+	 * The title pauses the game a little after it opens: the body of the player takes its pose from a check made on game
+	 * time, and paused from the first frame he stood arms out behind the title and at the start of the game.
+	 */
+	bool bTitlePausePending = false;
+	int32 TitleFrames = 0;
+	float TitleSeconds = 0.f;
 	void ShowMenu(UGTPMenuWidget* Menu);
 	void HideMenu(TObjectPtr<UGTPMenuWidget>& Menu);
 	void EnterGameplayInput();
@@ -184,6 +195,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UGTPFollowCameraComponent> FollowCamera;
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<UGTPFootResponseComponent> FootResponse;
 
 	UPROPERTY(VisibleAnywhere, Category = "Interaction")
 	TObjectPtr<UGTPInteractionComponent> Interaction;

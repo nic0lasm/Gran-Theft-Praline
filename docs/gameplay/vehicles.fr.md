@@ -289,7 +289,7 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   pivoter l'arrière avec le volant ; les glissades sans frein à main sont amorties pour que la
   voiture se redresse ; sous 35 % de santé le moteur perd jusqu'à 45 % de puissance ; une
   voiture cabossée d'un côté tire de ce côté ; une voiture sur le toit ou le flanc, arrêtée, est
-  remise sur ses roues après 2,5 s (une voiture du trafic dès 45 degrés).
+  remise sur ses roues après 1,2 s, 2,5 s pour une voiture conduite par l'IA (celle du trafic dès 45 degrés).
 - **Caméra de poursuite** : recule de 1,5 m de plus à pleine vitesse, regarde en partie dans
   le sens de la glisse, secoue aux chocs.
 - **Trafic** : 22 voitures conduites (16 avant) et 30 lointaines ; Clio V, 208 et Kangoo quand

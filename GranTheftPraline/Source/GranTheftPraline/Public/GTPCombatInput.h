@@ -16,8 +16,10 @@ struct FInputActionValue;
  * input asset is needed: aim, fire, reload, draw or holster, next weapon, swap shoulder,
  * dodge. With no gun drawn, fire punches and aim guards. On foot the context is IMC_Combat;
  * at the wheel IMC_Combat_Vehicle (aim: right mouse or left bumper, fire: left mouse, and
- * the right bumper only while aiming). The actions never consume their keys except the
- * drive-by right bumper, so driving (triggers) is untouched. Remapping is the interface
+ * the right bumper only while aiming). One key does one thing at a time: a key that means
+ * something else on foot (Space and X jump, B crouches) or at the wheel (the right bumper)
+ * is taken over, and consumed, only by a context added for that moment: IMC_Combat_Fight
+ * while aiming or guarding (dodge), IMC_Combat_Gun while a gun is drawn (reload). Remapping is the interface
  * thread's (Enhanced Input user settings over these actions).
  */
 UCLASS()
@@ -64,10 +66,18 @@ public:
 	TObjectPtr<UInputMappingContext> VehicleContext;
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> DriveByFireContext;
+	/** On foot while aiming or guarding: Space and the gamepad's X dodge instead of jumping. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> FightContext;
+	/** On foot with a gun drawn: the gamepad's B reloads instead of crouching. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> GunContext;
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ReloadPad;
 
 	/** Above the on-foot contexts, below nothing that matters: the actions do not consume keys. */
 	int32 Priority = 2;
-	/** Above the driving contexts: while aiming in a car, the right bumper fires instead of braking. */
+	/** Above the other contexts: while aiming, a key taken over does that and nothing else. */
 	int32 DriveByFirePriority = 6;
 
 private:
@@ -89,4 +99,6 @@ private:
 
 	TWeakObjectPtr<APlayerController> Owner;
 	EMode CurrentMode = EMode::None;
+	/** Right mouse or left trigger held on foot. */
+	bool bAimHeld = false;
 };
