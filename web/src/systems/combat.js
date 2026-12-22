@@ -358,18 +358,20 @@ export class CombatSystem {
     if (inv.clip + inv.reserve <= 0) { delete pl.ammo[w.id]; pl.weapon = 'fists'; }
   }
 
-  // A cop lobs a tear gas canister at (tx, tz).
-  npcThrowGas(c, tx, tz) {
+  // Someone lobs something at (tx, tz): a cop his tear gas canister, a
+  // gunman a bottle on fire.
+  npcThrowGas(c, tx, tz) { this.npcThrow('gas', c, tx, tz); }
+  npcThrow(kind, c, tx, tz) {
     const g = this.game;
     const sx = c.x + Math.sin(c.heading) * 0.3, sz = c.z + Math.cos(c.heading) * 0.3, sy = 1.75;
     const d = Math.hypot(tx - sx, tz - sz), T = clamp(d / 13, 0.7, 1.6);
     const vel = new THREE.Vector3((tx - sx) / T, (0.1 - sy) / T + 0.5 * GRAV * T, (tz - sz) / T);
     const pos = new THREE.Vector3(sx, sy, sz);
-    const mesh = projectileMeshes().can.clone();
+    const M = projectileMeshes(), mesh = (kind === 'gas' ? M.can : M.bottle).clone();
     mesh.position.copy(pos);
     mesh.castShadow = true;
     g.scene.add(mesh);
-    this.projectiles.push({ kind: 'gas', mesh, pos, vel, t: 0, fuse: T + 0.5, spin: rand.range(6, 12), from: 'police', ignore: c });
+    this.projectiles.push({ kind, mesh, pos, vel, t: 0, fuse: T + 0.5, spin: rand.range(6, 12), from: kind === 'gas' ? 'police' : 'npc', ignore: c });
     g.audio.noiseBurst(0.08, 900, 0.1);
   }
 

@@ -62,6 +62,8 @@ const GANGS = {
     outfit: { hair: 0x2a1c14, top: 0x5a2a40, bottom: 0x2a2d33, shoes: 0x222222, hat: null, hairStyle: 'short', sleeves: 'long', legs: 'pants', jacket: 0x2b2b30 },
   },
 };
+// (how they shoot it out with him: tactics.js)
+const FIGHT_HOW = { acc: 0.15, rate: [0.6, 1.3], range: 28 }, FIGHT_SMG = { acc: 0.15, rate: [0.2, 0.5], range: 28 };
 const SPAWN_R = 130; // (the men are on their square within this of him)
 const DROP_R = 175; // (and gone past this)
 const WAR_R = 120; // (further from the square, the war is given up)
@@ -429,12 +431,13 @@ export class Turf {
       // (no one in sight: to the square, or to him)
       const pl = g.player, d = dist(p.x, p.z, pl.x, pl.z);
       p.cover = null; p.crouch = false;
-      if (d < WAR_R && !pl.dead) walk(p, pl.x, pl.z, dt, 4.4);
+      if (d < WAR_R && !pl.dead) g.tactics.fight(p, dt, FIGHT_HOW);
       else walk(p, p.turf.s.cx, p.turf.s.cz, dt, 2.4);
       return;
     }
+    if (f === g.player) { g.tactics.fight(p, dt, p.gunSound === 'smg' ? FIGHT_SMG : FIGHT_HOW); return; }
     const d = dist(p.x, p.z, f.x, f.z), face = Math.atan2(f.x - p.x, f.z - p.z);
-    if (d > 28) { p.cover = null; p.crouch = false; walk(p, f.x, f.z, dt, 4.4); }
+    if (d > 28) { p.cover = null; p.crouch = false; g.tactics.travel(p, f.x, f.z, dt, 4.4); }
     else {
       const cs = d < 6 ? null : g.cover.aiUpdate(p, dt, f.x, f.z);
       if (cs === 'move' || cs === 'duck') return;
@@ -447,12 +450,7 @@ export class Turf {
       if (p.shootCd <= 0) {
         p.shootCd = p.gunSound === 'smg' ? rnd.range(0.2, 0.5) : rnd.range(0.6, 1.3);
         p.heading = face;
-        const acc = 0.15 * clamp(1.35 - d / 40, 0.3, 1.1);
-        if (f === g.player) {
-          const jo = g.partner && g.partner.drawFire(p, d);
-          if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, 0.16); return; }
-        }
-        g.weapons.npcShoot(p, f, f === g.player ? acc : acc * 1.3);
+        g.weapons.npcShoot(p, f, 0.195 * clamp(1.35 - d / 40, 0.3, 1.1));
       }
     }
   }

@@ -90,6 +90,7 @@ import { HAIR } from './entities/hair.js';
 import { Waves } from './systems/waves.js';
 import { FireSpread } from './systems/fireSpread.js';
 import { CoverSystem } from './systems/cover.js';
+import { Tactics } from './systems/tactics.js';
 import { PickupSystem } from './systems/pickups.js';
 import { Stock } from './systems/stock.js';
 import { MissionSystem, MISSIONS } from './systems/missions.js';
@@ -97,6 +98,7 @@ import { Effects } from './systems/effects.js';
 import { Hud } from './ui/hud.js';
 import { Phone } from './ui/phone.js';
 import { PerfOverlay } from './ui/perf.js';
+import { RetryScreen } from './ui/retry.js';
 import { Graphics } from './render/graphics.js';
 import { canCompress, compressScene } from './render/compress.js';
 import { Warmup } from './render/warmup.js';
@@ -430,8 +432,10 @@ export class Game {
     this.lampShots = new LampShots(this);
     this.treeFall = new TreeFall(this);
     this.cover = new CoverSystem(this);
+    this.tactics = new Tactics(this); // (armed men fighting together)
     this.pickups = new PickupSystem(this);
     this.missions = new MissionSystem(this);
+    this.retry = new RetryScreen(this);
     this.interior = null;
     this.props = new PropSystem(this);
     this.interiors = new InteriorSystem(this);
@@ -727,8 +731,8 @@ export class Game {
     menu.style.display = on && reason === 'menu' ? 'flex' : 'none';
     if (this.radio) this.radio.mute(on);
     if (this.streetRadio) this.streetRadio.mute(on);
-    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); this.audio.heli(0, 0); }
     if (this.audio.ctx) this.audio.muffle(on ? 1 : 0, 0.1);
+    if (on) { this.input.unlock(); this.audio.engine(false, 0, 0); this.audio.siren(0, 0); this.audio.carAlarm(0, 0); this.audio.heli(0, 0); }
     else if (this.state === 'play') this.input.lock();
   }
 
@@ -755,116 +759,129 @@ export class Game {
       this.hud.big(title, '', 4);
       this.audio.fail();
     }
+    const back = (again) => this.comeBack(where, fine, sub, snap, again);
     setTimeout(() => {
       this.hud.fade(1.2, () => {
-        if (pl.vehicle) pl.exitVehicle(true);
-        if (this.interior) this.interiors.leave(true);
-        this.attractions.stop();
-        const poi = this.world.pois[where];
-        if (!snap) this.custody.abort();
-        const cost = snap && this.custody.station() ? 0 : Math.max(100, Math.round(this.money * fine));
-        this.money = Math.max(0, this.money - cost);
-        if (where === 'commissariat') {
-          // Seized: kept in the evidence room, to buy back or steal back.
-          for (const [id, a] of Object.entries(pl.ammo)) {
-            const c = this.confiscated[id] || { clip: 0, reserve: 0 };
-            this.confiscated[id] = copyMods(a, copyMods(c, { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) }));
-          }
-          pl.ammo = {};
-        }
-        pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
-        pl.x = poi.x + poi.nx * 2; pl.z = poi.z + poi.nz * 2; pl.y = 0;
-        this.safeGround.land(pl, `réapparition ${where}`); // (never in a courtyard shut in by its block)
-        pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
-        pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
-        pl.dead = false;
-        pl.surrender = false; pl.cuffed = null; pl.cuffs = null;
-        pl.vx = pl.vz = 0;
-        pl.h.fall = 0;
-        if (pl.rag) pl.rag.dispose();
-        pl.rag = null;
-        pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
-        pl.burnT = 0;
-        pl.stains.clear(); // (cleaned up at the hospital, changed at the station)
-        this.police.reset();
-        this.news.reset();
-        this.buskers.reset();
-        this.beggars.reset();
-        this.chestnuts.reset();
-        this.market.reset();
-        this.nightlife.reset();
-        this.tram.reset();
-        this.wardens.reset();
-        this.waiters.reset();
-        this.parking.reset();
-        this.pizza.reset();
-        this.streetRace.reset();
-        this.cashTransit.reset();
-        this.petanque.reset();
-        this.skaters.reset();
-        this.crimeScenes.reset();
-        this.couples.reset();
-        this.prams.reset();
-        this.suitcases.reset();
-        this.viral.reset();
-        this.plunge.reset();
-        this.taser.reset();
-        this.partner.reset();
-        this.interiors.lateCall = null;
-        this.bootBodies.reset();
-        this.pickpocket.reset();
-        this.loot.reset();
-        this.deals.reset();
-        this.bounty.reset();
-        this.racket.reset();
-        this.fabrique.reset();
-        this.turf.reset();
-        this.burglary.reset();
-        this.carExport.reset();
-        this.cctv.reset();
-        this.hose.reset();
-        this.stunts.reset();
-        this.carMeet.reset();
-        this.atmRaid.reset();
-        this.charges.reset();
-        this.armory.reset();
-        this.bankJob.reset();
-        this.jewelJob.reset();
-        this.gunLight.reset();
-        this.gunBench.close();
-        this.pool.stop('trouble');
-        this.para.reset();
-        this.fishing.reset();
-        this.arrest.reset();
-        this.trafficStop.reset();
-        this.footPatrol.reset();
-        this.protest.reset();
-        this.garbage.reset();
-        this.scooters.reset();
-        this.towing.reset();
-        this.encounters.end();
-        this.combat.reset();
-        this.fuel.reset();
-        this.tearGas.reset();
-        this.lampShots.reset();
-        this.treeFall.reset();
-        this.downwash.reset();
-        this.puddles.reset();
-        this.surfaces.reset();
-        this.wind.reset();
-        this.hanging.reset();
-        this.windPush.reset();
-        this.exhaust.reset();
-        this.waves.reset();
-        this.fireSpread.reset();
-        this.effects.plumes.clear();
-        this.cover.reset();
-        this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
-        if (snap && this.custody.begin(snap)) return;
-        this.hud.toast(`${sub} : -${formatMoney(cost)}`);
-        this.persist();
+        // (a mission lost with a checkpoint: again from there, if he likes)
+        const ask = this.missions.offer(where === 'hopital' ? 'Sortir de l’hôpital, soins facturés' : 'En garde à vue, armes confisquées');
+        return ask ? ask.then(back) : back(null);
       });
     }, opts.ride ? 0 : 3500);
+  }
+
+  // Under the black: him back on his feet, at the hospital, at the station,
+  // or (again: a checkpoint of the mission he lost, missions.js) where he
+  // was then, nothing taken; everything under way in the town let go.
+  comeBack(where, fine, sub, snap, again) {
+    const pl = this.player;
+    if (pl.vehicle) pl.exitVehicle(true);
+    if (this.interior) this.interiors.leave(true);
+    this.attractions.stop();
+    const poi = again || this.world.pois[where];
+    if (!snap || again) this.custody.abort();
+    const cost = again || (snap && this.custody.station()) ? 0 : Math.max(100, Math.round(this.money * fine));
+    this.money = Math.max(0, this.money - cost);
+    if (where === 'commissariat' && !again) {
+      // Seized: kept in the evidence room, to buy back or steal back.
+      for (const [id, a] of Object.entries(pl.ammo)) {
+        const c = this.confiscated[id] || { clip: 0, reserve: 0 };
+        this.confiscated[id] = copyMods(a, copyMods(c, { clip: c.clip + (a.clip || 0), reserve: c.reserve + (a.reserve || 0) }));
+      }
+      pl.ammo = {};
+    }
+    pl.weapon = pl.hasWeapon(pl.weapon) ? pl.weapon : 'fists';
+    pl.x = again ? poi.x : poi.x + poi.nx * 2; pl.z = again ? poi.z : poi.z + poi.nz * 2; pl.y = 0;
+    this.safeGround.land(pl, again ? 'reprise de mission' : `réapparition ${where}`); // (never in a courtyard shut in by its block)
+    pl.swim = false; pl.dive = null; pl.climb = null; pl.onCar = null; pl.climbCar = null;
+    pl.health = 100; pl.armor = where === 'hopital' ? 0 : pl.armor;
+    pl.dead = false;
+    pl.surrender = false; pl.cuffed = null; pl.cuffs = null;
+    pl.vx = pl.vz = 0;
+    pl.h.fall = 0;
+    if (pl.rag) pl.rag.dispose();
+    pl.rag = null;
+    pl.h.root.rotation.set(0, 0, 0); // the ragdoll tilted it
+    pl.burnT = 0;
+    pl.stains.clear(); // (cleaned up at the hospital, changed at the station)
+    this.police.reset();
+    this.news.reset();
+    this.buskers.reset();
+    this.beggars.reset();
+    this.chestnuts.reset();
+    this.market.reset();
+    this.nightlife.reset();
+    this.tram.reset();
+    this.wardens.reset();
+    this.waiters.reset();
+    this.parking.reset();
+    this.pizza.reset();
+    this.streetRace.reset();
+    this.cashTransit.reset();
+    this.petanque.reset();
+    this.skaters.reset();
+    this.crimeScenes.reset();
+    this.couples.reset();
+    this.prams.reset();
+    this.suitcases.reset();
+    this.viral.reset();
+    this.plunge.reset();
+    this.taser.reset();
+    this.partner.reset();
+    this.interiors.lateCall = null;
+    this.bootBodies.reset();
+    this.pickpocket.reset();
+    this.loot.reset();
+    this.deals.reset();
+    this.bounty.reset();
+    this.racket.reset();
+    this.fabrique.reset();
+    this.turf.reset();
+    this.burglary.reset();
+    this.carExport.reset();
+    this.cctv.reset();
+    this.hose.reset();
+    this.stunts.reset();
+    this.carMeet.reset();
+    this.atmRaid.reset();
+    this.charges.reset();
+    this.armory.reset();
+    this.bankJob.reset();
+    this.jewelJob.reset();
+    this.gunLight.reset();
+    this.gunBench.close();
+    this.pool.stop('trouble');
+    this.para.reset();
+    this.fishing.reset();
+    this.arrest.reset();
+    this.trafficStop.reset();
+    this.footPatrol.reset();
+    this.protest.reset();
+    this.garbage.reset();
+    this.scooters.reset();
+    this.towing.reset();
+    this.encounters.end();
+    this.combat.reset();
+    this.fuel.reset();
+    this.tearGas.reset();
+    this.lampShots.reset();
+    this.treeFall.reset();
+    this.downwash.reset();
+    this.puddles.reset();
+    this.surfaces.reset();
+    this.wind.reset();
+    this.hanging.reset();
+    this.windPush.reset();
+    this.exhaust.reset();
+    this.waves.reset();
+    this.fireSpread.reset();
+    this.effects.plumes.clear();
+    this.cover.reset();
+    this.tactics.reset();
+    if (again) { this.missions.resume(again); return; }
+    this.cam.yaw = Math.atan2(poi.nx, poi.nz) + Math.PI / 2;
+    if (snap && this.custody.begin(snap)) return;
+    this.hud.toast(`${sub} : -${formatMoney(cost)}`);
+    this.persist();
   }
 
   // A head-on crash at k m/s: the driver, no seat belt, may go out
@@ -1155,7 +1172,8 @@ export class Game {
       this.world.backdrop.update(st.night);
     } else if (this.state === 'play') {
       const ph = this.phone;
-      if (ph.open) ph.keys(input);
+      if (this.retry.open) this.retry.keys(input);
+      else if (ph.open) ph.keys(input);
       else if (ph.camera && (input.hit('Escape') || input.hit('Backspace'))) ph.stopCamera();
       else if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
       else if ((input.hit('KeyT') || input.hit('PadUp')) && !this.hud.shopOpen && !this.hud.mapOpen && !this.paused) {
@@ -1269,6 +1287,7 @@ export class Game {
     this.puddles.update(dt);
     this.surfaces.update(dt);
     this.bodies.update(dt);
+    this.tactics.update(dt);
     this.peds.update(dt);
     if (!this.interior) { this.towing.carry(dt); this.updateVehicles(dt); this.garbage.carry(); this.plunge.update(dt); this.spills.update(dt); }
     this.partner.update(dt);

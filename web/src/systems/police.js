@@ -399,9 +399,7 @@ export class PoliceSystem {
     }
     // Back in the car when the player drives away.
     if (pl.vehicle && d > 25 && c.unit && !c.unit.dead && !c.unit.driver && dist(c.x, c.z, c.unit.x, c.unit.z) < 25) {
-      c.speed = 5.5; c.anim = 'run';
-      c.heading = dampAngle(c.heading, c.steerFree(Math.atan2(c.unit.x - c.x, c.unit.z - c.z), true), 8, dt);
-      c.move(dt, true);
+      g.tactics.travel(c, c.unit.x, c.unit.z, dt, 5.5);
       if (dist(c.x, c.z, c.unit.x, c.unit.z) < 3) this.remount(c.unit);
       return;
     }
@@ -472,13 +470,12 @@ export class PoliceSystem {
             if (!g.grid.blocked(fx, fz) && g.grid.lineOfSight(fx, fz, tx, tz)) { c.flank = { t: g.time + 4, x: fx, z: fz, ok: true }; break; }
           }
           if (!c.flank.ok) c.flanked = true;
+          else if (g.speech) g.speech.say(c, 'copFlank', { cd: 6 });
         }
         const fx = c.flank.x, fz = c.flank.z;
         if (c.flank.ok && dist(c.x, c.z, fx, fz) < 2.5) c.flanked = true;
         if (c.flank.ok && !c.flanked) {
-          c.speed = 5.2; c.anim = d < 20 ? 'aim' : 'run';
-          c.heading = dampAngle(c.heading, c.steerFree(Math.atan2(fx - c.x, fz - c.z), true, 2), 8, dt);
-          if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+          g.tactics.travel(c, fx, fz, dt, 5.2, d < 20 ? 'aim' : 'run');
           if (c.anim === 'run') { c.shootCd = Math.max(c.shootCd, 0.3); return; }
         }
       } else if (cs === 'shoot') {
@@ -488,9 +485,7 @@ export class PoliceSystem {
     if (fight && (c.cover || c.anim === 'aim' && c.speed > 0)) {
       // (already placed: in cover popping up, or flanking with the gun up)
     } else if (hunt) {
-      c.speed = 3.2; c.anim = 'run';
-      c.heading = dampAngle(c.heading, c.steerFree(face, true, 2), 6, dt);
-      if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+      g.tactics.travel(c, sp.x, sp.z, dt, 3.2);
     } else if (c.suppT > 0.7 && !c.swat && !held && !pl.vehicle) {
       // Pinned by the player's fire in the open: down on one knee where he
       // stands, until the shots stop cracking past.
@@ -500,12 +495,8 @@ export class PoliceSystem {
     } else if (d > want) {
       // (after someone running away on foot: flat out, not a jog)
       const runner = !pl.vehicle && pl.speed > 2.6 && !shoot && !held;
-      c.speed = d > 12 ? 5.6 : runner ? 6.4 : 3.5;
-      c.anim = (shoot || held) && d < 20 ? 'aim' : 'run';
-      if (held && d < 14) c.speed = 1.6;
-      const h = c.steerFree(face, true, 2);
-      c.heading = dampAngle(c.heading, h, 8, dt);
-      if (!c.move(dt, true)) c.heading = c.steerFree(c.heading + 1, true);
+      // (round the block if he is behind it, not into its wall)
+      g.tactics.travel(c, tx, tz, dt, held && d < 14 ? 1.6 : d > 12 ? 5.6 : runner ? 6.4 : 3.5, (shoot || held) && d < 20 ? 'aim' : 'run');
     } else {
       c.speed = 0;
       c.heading = dampAngle(c.heading, face, 10, dt);

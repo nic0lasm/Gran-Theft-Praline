@@ -229,7 +229,9 @@ export class Hud {
     const f = this.el.fade;
     f.style.transition = `opacity ${dur / 2}s`;
     f.style.opacity = 1;
-    setTimeout(() => { mid && mid(); f.style.opacity = 0; }, (dur / 2) * 1000);
+    // (mid may give a promise: black until it is kept, ui/retry.js)
+    const clear = () => { f.style.opacity = 0; };
+    setTimeout(() => { const r = mid && mid(); if (r && r.then) r.then(clear, clear); else clear(); }, (dur / 2) * 1000);
   }
 
   // items: a list, or a function giving it again after each choice;

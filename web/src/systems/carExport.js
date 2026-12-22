@@ -54,6 +54,7 @@ const SITS = {
 const ORDER_H = 48; // (game hours an order is good for)
 const NEXT_H = 3; // (game hours before the next list, once one is done)
 const BONUS = 1500; // (the whole list)
+const FIGHT_HOW = { acc: 0.15, rate: [0.6, 1.3] }; // (tactics.js)
 const SPAWN_R = 230; // (the spotted car is put at its kerb within this of him)
 const ZONE_R = 45; // (the zone shown on the minimap)
 const SEEN_R = 32; // (spotted from this near, in sight)
@@ -617,24 +618,7 @@ export class CarExport {
       if (pl.dead || v.removed || pl.vehicle === v || !v.parked) { this.release(p); return; }
       E.st = 'loiter'; p.alerted = false; p.h.gun.visible = false; return;
     }
-    const sees = g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
-    if (!sees || d > 30) { p.cover = null; p.crouch = false; walk(p, pl.x, pl.z, dt, 4.4); }
-    else {
-      const cs = d < 6 || pl.vehicle ? null : g.cover.aiUpdate(p, dt, pl.x, pl.z);
-      if (cs === 'move' || cs === 'duck') return;
-      p.speed = 0; p.anim = 'aim';
-      p.heading = dampAngle(p.heading, face, 10, dt);
-    }
-    if (sees && d < 42) {
-      p.shootCd = (p.shootCd ?? 0.6) - dt;
-      if (p.shootCd <= 0) {
-        p.shootCd = rnd.range(0.6, 1.3);
-        p.heading = face;
-        const jo = g.partner && g.partner.drawFire(p, d);
-        if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, 0.16); return; }
-        g.weapons.npcShoot(p, pl, 0.15 * clamp(1.35 - d / 40, 0.3, 1.1));
-      }
-    }
+    g.tactics.fight(p, dt, FIGHT_HOW);
   }
 
   // ---- Minimap --------------------------------------------------------------------

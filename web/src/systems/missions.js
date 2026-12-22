@@ -108,6 +108,15 @@ const lose = (text = 'Semez la police.') => ({
 
 const custom = (def) => ({ type: 'custom', ...def });
 
+// A checkpoint: failed later on, the mission can be taken up again at this
+// step (MissionSystem.save, ui/retry.js), as he was when he got to it.
+//  what: the line under « Reprendre au point de contrôle »;
+//  keep(m, g): facts of the scene to note then (a place, not an object);
+//  back(m, g, kept): the actors met before this step, set up again.
+// (His car, the mission's van when he is at its wheel, his stars, guns,
+// money and the time left are noted for every checkpoint.)
+const save = (what, step, { keep = null, back = null } = {}) => ({ ...step, save: { what, keep, back } });
+
 // ---- Act II helpers ----------------------------------------------------------
 // A road spot r0..r1 m from (x, z), wide enough to park, away from other cars.
 function roadSpot(g, x, z, r0, r1, minE = 2.5) {
@@ -137,51 +146,15 @@ function spawnPed(g, m, x, z, outfit, health) {
 
 // Armed henchman: waits at his post, then hunts the player and shoots.
 function gunman(m, opts = {}) {
-  const sight = opts.sight ?? 22, acc = opts.acc ?? 0.2, rate = opts.rate ?? [0.5, 1.1];
+  const sight = opts.sight ?? 22, how = { acc: opts.acc ?? 0.2, rate: opts.rate ?? [0.5, 1.1], cover: opts.cover };
   const brain = (p, dt) => {
     const g = p.game, pl = g.player;
-    const d = dist(p.x, p.z, pl.x, pl.z);
-    const los = d < 70 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
-    p.anim = 'idle'; p.speed = 0;
     if (!p.alerted) {
-      if ((los && d < sight) || p.hurtBy || m.d.alarm) { p.alerted = true; m.d.alarm = true; p.shootCd = rand.range(0.4, 1.2); }
+      p.anim = 'idle'; p.speed = 0;
+      if ((dist(p.x, p.z, pl.x, pl.z) < sight && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z)) || p.hurtBy || m.d.alarm) { p.alerted = true; m.d.alarm = true; p.shootCd = rand.range(0.4, 1.2); }
       else { if (p.post !== undefined) p.heading = dampAngle(p.heading, p.post, 3, dt); return; }
     }
-    if (pl.dead) return;
-    const face = Math.atan2(pl.x - p.x, pl.z - p.z);
-    if (!los || d > 30) {
-      p.cover = null; p.crouch = false;
-      p.speed = 4.6; p.anim = 'run';
-      p.heading = dampAngle(p.heading, p.steerFree(face, true, 2), 8, dt);
-      if (!p.move(dt, true)) p.heading = p.steerFree(p.heading + 1, true);
-    } else {
-      // Behind the nearest car when there is one: duck, pop up, shoot.
-      const cs = opts.cover === false || d < 5 ? null : g.cover.aiUpdate(p, dt, pl.x, pl.z);
-      if (cs === 'move' || cs === 'duck') return;
-      p.anim = 'aim';
-      p.heading = dampAngle(p.heading, face, 10, dt);
-      // Pinned by the player's fire in the open: a crouch, no shot.
-      if (!cs && p.suppT > 0.7) { p.anim = 'cover'; p.shootCd = Math.max(p.shootCd, 0.3); }
-      if (!cs && d < 8) {
-        // Too close: sidestep while shooting.
-        const h0 = p.heading;
-        p.speed = 2.2;
-        p.heading = p.steerFree(face + (Math.PI / 2) * (p.id % 2 ? 1 : -1), true);
-        p.move(dt, true);
-        p.heading = h0;
-      }
-    }
-    if (los && d < 45) {
-      p.shootCd -= dt;
-      if (p.shootCd <= 0) {
-        p.shootCd = rand.range(rate[0], rate[1]);
-        p.heading = face;
-        // (Jo, his partner, fighting by his side: a target too)
-        const jo = g.partner && g.partner.drawFire(p, d);
-        if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, acc * clamp(1.35 - dist(p.x, p.z, jo.x, jo.z) / 40, 0.3, 1.1)); } else
-        g.weapons.npcShoot(p, pl, acc * clamp(1.35 - d / 40, 0.3, 1.1));
-      }
-    }
+    g.tactics.fight(p, dt, how); // (from cover, round the side, out of his sight when hurt)
   };
   // (shot down, he fights on from the ground once alerted: systems/downed.js)
   brain.armed = (p) => !!p.alerted;
@@ -239,6 +212,31 @@ function bail(g, m, v, list) {
   }
 }
 
+// The Baron's sports car at spot, two cars of his men around it.
+function baronConvoy(m, g, spot) {
+  const boss = spawnCar(g, m, 'sportive', spot, BARON_GREEN);
+  const b = spawnPed(g, m, boss.x, boss.z, BARON_OUTFIT, 150);
+  b.name = BARON;
+  b.inVehicle = boss; boss.driver = b;
+  boss.ai = new Driver(boss, { mode: 'cruise', cruise: 14 });
+  m.d.boss = boss; m.d.baron = b; m.d.goons = [];
+  m.d.escorts = [roadSpot(g, boss.x, boss.z, 12, 30), roadSpot(g, boss.x, boss.z, 14, 34)].map((sp) => chaseCar(g, m, sp));
+  m.d.spotted = false;
+}
+
+// His car stopped: out, hands up, and his men with their guns out.
+function baronOut(m, g) {
+  const v = m.d.boss, b = m.d.baron, pl = g.player;
+  g.hud.progress(null);
+  v.ai = null; v.driver = null; v.burnTimer = 0;
+  b.inVehicle = null;
+  const q = v.doorPoint(1);
+  if (!g.grid.blocked(q.x, q.z)) { b.x = q.x; b.z = q.z; }
+  b.brain = (p, dt) => { p.speed = 0; p.anim = 'hands'; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt); };
+  g.hud.toast('Le Baron sort de sa voiture, les mains en l’air. Ses gros bras, eux, sortent les armes !');
+  for (const e of m.d.escorts) if (!e.dead && dist(e.x, e.z, v.x, v.z) < 90) bail(g, m, e, m.d.goons);
+}
+
 // Seconds since the last check() call of this mission.
 function tick(m, g) {
   const dt = Math.min(0.1, g.time - (m.d.lt ?? g.time));
@@ -257,9 +255,9 @@ export const MISSIONS = [
         [LULU, 'Moi, j’ai des acheteurs à Paris, à Genève, jusqu’à Hong Kong. Ils paient trois fois le prix, et sans facture.'],
         [LULU, 'Un camion de Roanne décharge leurs cartons à l’entrepôt du quai. Pique une bagnole et ramène-m’en une caisse. Qu’on voie si t’as encore la main.'],
       ]),
-      steal('Trouvez une voiture : approchez-vous et appuyez sur F.'),
+      save('Trouver une voiture', steal('Trouvez une voiture : approchez-vous et appuyez sur F.')),
       goto('entrepot', 'Allez à l’entrepôt du quai.', { vehicle: true, needCar: 'Trouvez une voiture.' }),
-      pickupAt('crate', 'entrepot', 'Volez la caisse de pralines.', 'crate'),
+      save('À l’entrepôt du quai', pickupAt('crate', 'entrepot', 'Volez la caisse de pralines.', 'crate')),
       goto('comptoir', 'Rapportez la caisse à Lulu, au Comptoir du Palais.', { radius: 3 }),
       dialog([
         [LULU, 'Quarante ballotins de pralines roses. Demain matin, ils sont dans une vitrine de l’avenue Montaigne.'],
@@ -282,7 +280,7 @@ export const MISSIONS = [
         [LULU, 'Tu entres, tu montres ton flingue à la vendeuse, tu prends la caisse et le sac de pralines.'],
         [LULU, 'Pas de cadavre : un braquage propre, ça fait moins de bruit dans Le Progrès. Et si les flics débarquent, passe par les traboules.'],
       ]),
-      custom({
+      save('Sur le chemin de la boutique', custom({
         start(m, g) {
           const p = g.world.pois.pralus;
           const ped = new Ped(g, p.x + p.nx * 1.2, p.z + p.nz * 1.2, { persistent: true, outfit: CLERK });
@@ -293,7 +291,7 @@ export const MISSIONS = [
           m.own(ped);
         },
         update: () => true,
-      }),
+      })),
       goto('pralus', 'Allez à la boutique Pralus, 32 rue de Brest.', { onFoot: true, radius: 6 }),
       custom({
         start(m) { m.d.hold = 0; },
@@ -320,7 +318,7 @@ export const MISSIONS = [
       }),
       pickupAt('bag', (g) => g.missions.active.d.bagAt, 'Ramassez la caisse et le sac de pralines.', 'bag'),
       custom({ start(m, g) { g.addMoney(800); g.hud.toast('+800 € de la caisse'); addStock(g, 20, 'Le sac'); }, update: () => true }),
-      lose('Semez la police (astuce : une traboule, touche E devant une porte « Traboule »).'),
+      save('La caisse en poche, la police aux trousses', lose('Semez la police (astuce : une traboule, touche E devant une porte « Traboule »).')),
       goto('comptoir', 'Retournez au Comptoir du Palais.'),
       dialog([
         [LULU, 'Huit cents balles et vingt boîtes de pralines roses. Pas mal pour un samedi.'],
@@ -336,7 +334,7 @@ export const MISSIONS = [
         [LULU, 'Le boulanger du Bon Pain, Marcel à l’Arsenal et le garage de Gerland. Ils revendent sous le manteau.'],
         [LULU, 'La camionnette est garée devant. Doucement : une praline cassée ne se vend pas. Et tu as trois minutes et demie, mes clients n’aiment pas attendre.'],
       ]),
-      custom({
+      save('La camionnette de Lulu', custom({
         start(m, g) {
           const p = g.world.pois.comptoir;
           const spot = g.grid.findNearest(p.x, p.z, (t, ix, iz) => t === T.ROAD && g.grid.distEdge[iz * g.grid.w + ix] >= 2.5, 60);
@@ -347,14 +345,14 @@ export const MISSIONS = [
           m.own(v);
         },
         update: () => true,
-      }),
+      })),
       steal('Montez dans la camionnette de Lulu.', 'van'),
       custom({ start(m, g) { m.d.deadline = g.time + 210; }, update: () => true }),
       goto('boulangerie', 'Livrez le boulanger du Bon Pain (il paie en liquide).', { vehicleRef: 'van' }),
       custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 1/3 : le boulanger compte ses billets. +150 €'); }, update: () => true }),
-      goto('armurerie', 'Livrez Marcel, à l’Arsenal du Rhône.', { vehicleRef: 'van' }),
+      save('Deuxième livraison', goto('armurerie', 'Livrez Marcel, à l’Arsenal du Rhône.', { vehicleRef: 'van' })),
       custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 2/3 : Marcel ne pose pas de questions. +150 €'); }, update: () => true }),
-      goto('garage', 'Livrez le garage de Gerland.', { vehicleRef: 'van' }),
+      save('Dernière livraison', goto('garage', 'Livrez le garage de Gerland.', { vehicleRef: 'van' })),
       custom({ start(m, g) { g.addMoney(150); g.hud.toast('Vente 3/3 : le garagiste charge les cartons dans un coffre. +150 €'); m.d.deadline = null; }, update: () => true }),
       goto('comptoir', 'Ramenez la camionnette au Comptoir du Palais.', { vehicleRef: 'van' }),
       dialog([[LULU, 'Tout est parti. Tu vois, la praline, c’est mieux que la came : les chiens ne la reniflent pas, et les juges en mangent.']]),
@@ -376,7 +374,7 @@ export const MISSIONS = [
         [LULU, 'Jours, heures, itinéraire : le fourgon qui ramasse la recette des fêtes et livre le stock de Noël.'],
         [LULU, 'Le coursier vient de passer en scooter. Arrête-le et récupère la sacoche. Comme tu veux.'],
       ]),
-      custom({
+      save('À la poursuite du coursier', custom({
         start(m, g) {
           const pl = g.player;
           let spot = null;
@@ -398,7 +396,7 @@ export const MISSIONS = [
           m.own(v); m.own(d);
         },
         update: () => true,
-      }),
+      })),
       custom({
         update(m, dt, g) {
           const v = m.d.scooter, d = m.d.courier;
@@ -417,7 +415,7 @@ export const MISSIONS = [
         },
       }),
       pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez la sacoche.', 'case'),
-      lose(),
+      save('La sacoche en main', lose()),
       goto('comptoir', 'Rapportez la sacoche à Lulu.'),
       dialog([
         [LULU, 'Jeudi, quinze heures. Le fourgon fait le tour de la Presqu’île avec la recette de toutes les boutiques de la ville.'],
@@ -438,7 +436,7 @@ export const MISSIONS = [
         [LULU, 'Les convoyeurs sont armés et le blindage est épais. Passe chez Marcel si t’as besoin de puissance de feu.'],
         [LULU, 'Fais-le sauter, prends le magot et file à ta planque. Je m’occupe de la marchandise.'],
       ]),
-      custom({
+      save('Le fourgon tourne sur la Presqu’île', custom({
         start(m, g) {
           const pl = g.player;
           let best = null;
@@ -464,7 +462,7 @@ export const MISSIONS = [
           });
         },
         update: () => true,
-      }),
+      })),
       custom({
         update(m, dt, g) {
           const v = m.d.van;
@@ -487,9 +485,9 @@ export const MISSIONS = [
       }),
       pickupAt('bag', (g) => g.missions.active.d.goldAt, 'Ramassez le magot !', 'gold'),
       stockStep(40, 'Les cartons de Noël du fourgon'),
-      wanted(4),
+      save('Le magot dans le sac', wanted(4)),
       lose('Semez la police : quatre étoiles, un hélicoptère vous survole !'),
-      goto('planque', 'Rentrez à votre planque.'),
+      save('Le retour à la planque', goto('planque', 'Rentrez à votre planque.')),
       dialog([
         [LULU, 'Le magot et quarante cartons de pralines. Ta part est sous le lit. Le reste, je le blanchis.'],
         [LULU, 'Mais t’as marché sur les plates-bandes de quelqu’un. Le Baron tient le marché noir du luxe à Lyon : truffes, champagne, foie gras.'],
@@ -506,7 +504,7 @@ export const MISSIONS = [
         [LULU, 'À moitié prix, devant la boulangerie, l’hôpital et le garage. Il nous coupe l’herbe sous le pied.'],
         [LULU, 'Marcel t’a préparé des cocktails « Beaujolais ». Brûle-les. Les vendeurs, laisse-les courir : je veux qu’ils racontent tout au Baron.'],
       ]),
-      custom({
+      save('Les trois camionnettes du Baron', custom({
         start(m, g) {
           g.player.giveWeapon('molotov', 4);
           g.hud.toast('Marcel vous a laissé 4 cocktails « Beaujolais » (Tab : roue des armes, clic : lancer).');
@@ -538,8 +536,8 @@ export const MISSIONS = [
           g.hud.objective(`Détruisez les camionnettes du Baron (${3 - left.length} / 3) : un cocktail (clic) ou des balles dans le moteur.`);
           return false;
         },
-      }),
-      wanted(2),
+      })),
+      save('Les camionnettes en cendres', wanted(2)),
       lose(),
       goto('comptoir', 'Retournez au Comptoir du Palais.'),
       dialog([[LULU, 'Trois camionnettes en cendres. Le Baron a reçu le message. Mais il a un comptable, et ce comptable tient des livres…']]),
@@ -553,7 +551,7 @@ export const MISSIONS = [
         [LULU, 'Il déjeune place Bellecour, au pied de la statue, avec trois gardes du corps. De près, ils te verront venir.'],
         [LULU, 'Prends le fusil de Marcel. Les gardes d’abord, de loin. Et le comptable vivant : c’est lui qui a le livre.'],
       ]),
-      custom({
+      save('Le rendez-vous de Bellecour', custom({
         start(m, g) {
           const pl = g.player;
           if (!pl.hasWeapon('sniper')) pl.giveWeapon('sniper', 15); else pl.ammo.sniper.reserve += 10;
@@ -585,9 +583,9 @@ export const MISSIONS = [
           m.d.vantage = vp || { x: meet.x + 60, z: meet.z };
         },
         update: () => true,
-      }),
+      })),
       goto((g) => g.missions.active.d.vantage, 'Postez-vous à bonne distance du rendez-vous (repère).', { onFoot: true, radius: 5 }),
-      custom({
+      save('En position, au fusil', custom({
         update(m, dt, g) {
           const alive = m.d.guards.filter((p) => !p.dead && !p.downed);
           // A guard going down does not go unnoticed for long.
@@ -597,16 +595,14 @@ export const MISSIONS = [
           g.hud.objective(`Éliminez les gardes du corps au fusil (${3 - alive.length} / 3). Le comptable doit rester en vie.`);
           return false;
         },
-      }),
+      }), { back: (m, g) => m.def.steps[1].start(m, g) }),
       custom({
         start(m, g) {
           const acc = m.d.acc, car = m.d.car;
           g.hud.toast('Le comptable panique et court vers sa berline noire !');
           acc.brain = (p, dt) => {
             if (p.inVehicle) return;
-            p.anim = 'run'; p.speed = 5;
-            p.heading = dampAngle(p.heading, p.steerFree(Math.atan2(car.x - p.x, car.z - p.z), true, 2), 8, dt);
-            p.move(dt, true);
+            g.tactics.travel(p, car.x, car.z, dt, 5);
             if (dist(p.x, p.z, car.x, car.z) < 2.6 && !car.dead && car.driver === null) {
               p.inVehicle = car; car.driver = p;
               car.ai = new Driver(car, { mode: 'flee', cruise: 15 });
@@ -633,7 +629,7 @@ export const MISSIONS = [
       }),
       pickupAt('briefcase', (g) => g.missions.active.d.caseAt, 'Ramassez le grand livre.', 'ledger'),
       custom({ start(m) { m.d.ledger = true; }, update: () => true }),
-      lose(),
+      save('Le grand livre en main', lose()),
       goto('comptoir', 'Rapportez le grand livre à Lulu.'),
       dialog([
         [LULU, 'Regarde-moi ça : « Brigade du Rhône, 2 000 € par mois. » Le Baron arrose des flics.'],
@@ -654,8 +650,8 @@ export const MISSIONS = [
         [LULU, 'Mais les ripoux du Baron sont déjà sur ta piste. Toute la brigade, barrages et herses compris.'],
         [LULU, 'Ne t’arrête pas pour les semer : fonce au commissariat et remets le livre à Vidal en main propre.'],
       ]),
-      wanted(4),
-      custom({ start(m, g) { g.hud.toast('Radio police : « Le type en chemise bleue a le livre. Arrêtez-le, mort ou vif. »'); }, update: () => true }),
+      save('La brigade aux trousses', wanted(4)),
+      custom({ start(m, g) { g.hud.toast('Radio police : « C’est Nicolito qui a le livre. Arrêtez-le, mort ou vif. »'); }, update: () => true }),
       goto('commissariat', 'Foncez au commissariat remettre le grand livre au commissaire Vidal.', { radius: 5, stop: false }),
       custom({ start(m, g) { g.police.setWanted(0); g.police.clear(); g.hud.toast('Vidal sort sur le perron et rappelle ses troupes.'); }, update: () => true }),
       dialog([
@@ -673,7 +669,7 @@ export const MISSIONS = [
         [LULU, 'Il lui reste son stock, dans sa cage à l’entrepôt du quai : ses fausses pralines, et les vraies qu’il a volées à nos acheteurs.'],
         [LULU, 'Coupe le courant, crochète la cage, ouvre le quai et file avec sa camionnette verte. Ramène-la ici.'],
       ]),
-      goto('entrepot', 'Allez à l’entrepôt du quai et entrez (E devant la porte).', { onFoot: true, radius: 3 }),
+      save('En route pour l’entrepôt', goto('entrepot', 'Allez à l’entrepôt du quai et entrez (E devant la porte).', { onFoot: true, radius: 3 })),
       custom({
         update(m, dt, g) {
           const v = g.player.vehicle;
@@ -683,13 +679,13 @@ export const MISSIONS = [
           return false;
         },
       }),
-      custom({
+      save('Au volant de la camionnette du Baron', custom({
         start(m, g) {
           g.hud.toast('Le Baron a envoyé ses gros bras : deux berlines noires vous prennent en chasse !');
           m.d.chasers = [roadSpot(g, g.player.x, g.player.z, 60, 100), roadSpot(g, g.player.x, g.player.z, 70, 120)].map((sp) => chaseCar(g, m, sp));
         },
         update: () => true,
-      }),
+      })),
       goto('comptoir', 'Ramenez la camionnette au Comptoir du Palais (semez ou détruisez les berlines noires).', { vehicleRef: 'van' }),
       stockStep(30, 'Le stock du Baron'),
       dialog([
@@ -712,44 +708,23 @@ export const MISSIONS = [
         [LULU, 'Deux berlines de gros bras l’escortent. Arrête-le avant qu’il ne quitte Lyon.'],
         [LULU, 'Vivant. Vidal le veut au tribunal, et un Baron en prison, c’est tout son marché qui nous revient.'],
       ]),
-      custom({
-        start(m, g) {
-          const pl = g.player;
-          const spot = roadSpot(g, pl.x, pl.z, 120, 180, 3);
-          const boss = spawnCar(g, m, 'sportive', spot, BARON_GREEN);
-          const md = spawnPed(g, m, boss.x, boss.z, BARON_OUTFIT, 150);
-          md.name = BARON;
-          md.inVehicle = boss; boss.driver = md;
-          boss.ai = new Driver(boss, { mode: 'cruise', cruise: 14 });
-          m.d.boss = boss; m.d.baron = md; m.d.goons = [];
-          m.d.escorts = [roadSpot(g, boss.x, boss.z, 12, 30), roadSpot(g, boss.x, boss.z, 14, 34)].map((sp) => chaseCar(g, m, sp));
-          m.d.spotted = false;
-        },
+      save('Le Baron en fuite', custom({
+        start(m, g) { baronConvoy(m, g, roadSpot(g, g.player.x, g.player.z, 120, 180, 3)); },
         update: () => true,
-      }),
+      })),
       custom({
         update(m, dt, g) {
-          const v = m.d.boss, md = m.d.baron, pl = g.player;
+          const v = m.d.boss, pl = g.player;
           const d = dist(v.x, v.z, pl.x, pl.z);
           if (!m.d.spotted && d < 45) { m.d.spotted = true; v.ai.mode = 'flee'; v.ai.cruise = 17; g.hud.toast('Le Baron vous a vu ! Il écrase l’accélérateur.'); }
           m.setBlip(v, 2.5);
           g.hud.objective('Arrêtez la voiture du Baron : abîmez-la ou crevez ses pneus. Vivant !');
           g.hud.progress('Voiture du Baron', v.health / v.maxHealth);
-          if (v.health < v.maxHealth * 0.45 || v.flat || v.dead) {
-            g.hud.progress(null);
-            v.ai = null; v.driver = null; v.burnTimer = 0;
-            md.inVehicle = null;
-            const q = v.doorPoint(1);
-            if (!g.grid.blocked(q.x, q.z)) { md.x = q.x; md.z = q.z; }
-            md.brain = (p, dt2) => { p.speed = 0; p.anim = 'hands'; p.heading = dampAngle(p.heading, Math.atan2(pl.x - p.x, pl.z - p.z), 4, dt2); };
-            g.hud.toast('Le Baron sort de sa voiture, les mains en l’air. Ses gros bras, eux, sortent les armes !');
-            for (const e of m.d.escorts) if (!e.dead && dist(e.x, e.z, v.x, v.z) < 90) bail(g, m, e, m.d.goons);
-            return true;
-          }
+          if (v.health < v.maxHealth * 0.45 || v.flat || v.dead) { baronOut(m, g); return true; }
           return false;
         },
       }),
-      custom({
+      save('Face aux gros bras du Baron', custom({
         update(m, dt, g) {
           for (const e of m.d.escorts) if (!e.dead && e.ai && dist(e.x, e.z, m.d.boss.x, m.d.boss.z) < 40) bail(g, m, e, m.d.goons);
           const goons = m.d.goons.filter((p) => !p.dead && !p.downed);
@@ -758,8 +733,15 @@ export const MISSIONS = [
           g.hud.objective(`Neutralisez les gros bras du Baron (encore ${goons.length}).`);
           return false;
         },
+      }), {
+        keep: (m) => ({ x: m.d.boss.x, z: m.d.boss.z }),
+        back(m, g, at) {
+          baronConvoy(m, g, at);
+          m.d.boss.health = m.d.boss.maxHealth * 0.4;
+          baronOut(m, g);
+        },
       }),
-      goto((g) => g.missions.active.d.madame, 'Approchez-vous du Baron.', { onFoot: true, radius: 2.4 }),
+      goto((g) => g.missions.active.d.baron, 'Approchez-vous du Baron.', { onFoot: true, radius: 2.4 }),
       custom({
         start(m, g) {
           const md = m.d.baron;
@@ -900,6 +882,8 @@ export class MissionSystem {
     this.active = null;
     this.blip = null;
     this.giverMarker = null;
+    this.saves = null; // the checkpoints of the mission under way: { def, first, last, tries, t0 }
+    this.failed = null; // the mission just lost, to be offered again
     this.blipMarker = markerMesh(0xe0559a);
     this.blipMarker.visible = false;
     game.scene.add(this.blipMarker);
@@ -920,14 +904,94 @@ export class MissionSystem {
     const g = this.game;
     // (the story is his: back to Nicolito if Jo was played)
     if (g.partner) g.partner.unswapNow();
+    this.failed = null;
+    this.saves = { def, first: null, last: null, tries: 0, t0: g.time };
+    this.begin(def);
+    g.hud.big(def.title, def.duo ? 'Un coup à deux' : `Mission ${i + 1} / ${MISSIONS.length}`, 3);
+    this.next();
+  }
+
+  begin(def, step = -1) {
     this.active = {
-      def, step: -1, d: {}, owned: [],
+      def, step, d: {}, owned: [],
       setBlip: (p, r = 3) => { this.blip = p ? { x: p.x, z: p.z, r } : null; },
       clearBlip: () => { this.blip = null; },
       own: (o) => this.active.owned.push(o),
     };
-    g.hud.big(def.title, def.duo ? 'Un coup à deux' : `Mission ${i + 1} / ${MISSIONS.length}`, 3);
+  }
+
+  // ---- Checkpoints ----------------------------------------------------------
+  // He got to a step marked save(): how he stands, noted.
+  note(k, step) {
+    const g = this.game, pl = g.player, m = this.active, S = this.saves, v = pl.vehicle;
+    if (!S || S.def !== m.def || (S.last && S.last.step === k)) return; // (taken up again from here: as noted the first time)
+    const car = v && v.driver === 'player' && !v.isBoat && !v.isHeli && !v.dead
+      ? { type: v.type, paint: v.paint ?? null, heading: v.heading, mine: v === g.myCar.v, ref: v, key: Object.keys(m.d).find((n) => m.d[n] === v) || null } : null;
+    S.last = {
+      step: k, what: step.save.what, x: pl.x, z: pl.z, heading: v ? v.heading : pl.heading, yaw: g.cam.yaw,
+      armor: pl.armor, ammo: JSON.stringify(pl.ammo), weapon: pl.weapon, money: g.money, stock: g.stock.count,
+      wanted: g.police.wanted, left: m.d.deadline ? m.d.deadline - g.time : 0, car, kept: step.save.keep ? step.save.keep(m, g) : null,
+    };
+    S.first = S.first || S.last;
+  }
+
+  // The mission just lost: a promise of the checkpoint to take up (null: he
+  // drops it), or null if there is nothing to offer. The screen is black.
+  offer(quitText) {
+    const f = this.failed, late = f && this.game.time - f.t > 90; // (an arrest that came to nothing, long ago)
+    this.failed = null;
+    if (!f || late) return null;
+    return this.game.retry.ask(f, quitText).then((c) => (c === 'quit' ? null : f.saves[c]));
+  }
+
+  // Lost on his feet (too late, the van in pieces, the Baron gone): a
+  // moment to read why, then the same offer.
+  offerAlive() {
+    const g = this.game;
+    this.failed.busy = true;
+    g.hud.fade(1, () => {
+      if (!this.failed || g.player.dead) return null; // (killed meanwhile: endLife has it)
+      const ask = this.offer('Continuer en ville, sans la mission');
+      return ask && ask.then((S) => { if (S) g.comeBack('hopital', 0, '', null, S); });
+    });
+  }
+
+  // Under the black, him already on his feet at the checkpoint, the town
+  // calm (game.comeBack): the rest as it was.
+  resume(S) {
+    const g = this.game, pl = g.player, sv = this.saves, def = sv.def, n = sv.tries;
+    sv.last = S;
+    this.begin(def, S.step - 1);
+    const m = this.active;
+    g.money = S.money; g.stock.count = S.stock;
+    pl.ammo = JSON.parse(S.ammo);
+    pl.weapon = S.weapon === 'fists' || pl.ammo[S.weapon] ? S.weapon : 'fists';
+    // (lost there again and again: Lulu sees to it)
+    pl.health = 100; pl.armor = n > 2 ? 100 : S.armor;
+    pl.heading = S.heading; g.cam.yaw = S.yaw;
+    if (S.car) this.wheelAgain(m, S);
+    if (S.left) m.d.deadline = g.time + Math.max(S.left, 45);
+    const step = def.steps[S.step];
+    if (step.save.back) step.save.back(m, g, S.kept);
+    if (S.wanted) g.police.setWanted(S.wanted, pl.x, pl.z);
+    g.hud.big(def.title, step.save.what, 2.5);
+    if (n > 2) g.hud.toast('Lulu vous a fait passer un gilet pare-balles.');
     this.next();
+  }
+
+  // The car he was driving at the checkpoint, sound again, him at the wheel.
+  wheelAgain(m, S) {
+    const g = this.game, C = S.car, x = S.x, z = S.z;
+    if (C.ref && !C.ref.removed) { if (C.mine) g.myCar.store(); g.removeVehicle(C.ref); }
+    // (whoever drove or parked there since)
+    for (const o of g.vehicles.slice()) if (o !== g.myCar.v && !o.mission && !o.isBoat && !o.isHeli && dist(o.x, o.z, x, z) < 7) g.removeVehicle(o);
+    const put = (type, paint) => { const o = new Vehicle(type, x, z, C.heading, paint); g.addVehicle(o); return o; };
+    // (his own, with its paint and parts)
+    const v = (C.mine && g.myCar.deliver(put)) || put(C.type, C.paint);
+    v.needsWire = false; v.playerOwned = true;
+    if (C.key) { v.mission = true; m.d[C.key] = v; m.own(v); }
+    C.ref = v;
+    g.player.enterVehicle(v);
   }
 
   next() {
@@ -936,6 +1000,7 @@ export class MissionSystem {
     g.hud.progress(null);
     if (m.step >= m.def.steps.length) { this.complete(); return; }
     const s = m.def.steps[m.step];
+    if (s.save) this.note(m.step, s);
     if (s.start) s.start(m, g);
   }
 
@@ -962,13 +1027,15 @@ export class MissionSystem {
 
   complete() {
     const m = this.active, g = this.game;
-    const def = m.def;
+    const def = m.def, sv = this.saves;
+    this.saves = null;
     this.cleanup(true);
     if (!def.duo) this.index = Math.max(this.index, MISSIONS.indexOf(def) + 1);
     else g.stats.duo = (g.stats.duo || 0) + 1;
     g.addMoney(def.reward);
     g.audio.pass();
-    g.hud.big('MISSION RÉUSSIE', `${def.title} · +${def.reward.toLocaleString('fr-FR')} €`, 4);
+    const s = Math.round(g.time - sv.t0), n = sv.tries;
+    g.hud.big('MISSION RÉUSSIE', `${def.title} · +${def.reward.toLocaleString('fr-FR')} € · ${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} · ${n ? `${n} reprise${n > 1 ? 's' : ''}` : 'du premier coup'}`, 5);
     g.persist();
     g.events.emit('missionComplete', def);
     if (def.finale) setTimeout(() => g.hud.credits(g), 4500);
@@ -985,11 +1052,16 @@ export class MissionSystem {
     if (!this.active) return;
     g.audio.fail();
     g.hud.big('MISSION ÉCHOUÉE', reason, 4);
+    const S = this.saves;
+    if (S && S.last) { S.tries++; this.failed = { def: S.def, reason, saves: S, t: g.time }; }
     this.cleanup(false);
   }
 
   update(dt) {
     const g = this.game, pl = g.player;
+    const f = this.failed;
+    // (dead, or in the back of the patrol car: game.endLife makes the offer)
+    if (f && !f.busy && !pl.dead && !(g.arrest && g.arrest.A) && g.time - f.t > 2.4) this.offerAlive();
     // Giver marker.
     const giverOn = !this.active && this.index < MISSIONS.length;
     this.giverMarker.visible = giverOn;

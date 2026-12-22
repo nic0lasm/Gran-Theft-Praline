@@ -222,7 +222,13 @@ export const LINES = {
   downedDragged: ['Me lâche pas…', 'Sors-moi de là…', 'Doucement… doucement…'],
   copDrag: ['Je te tiens ! Je te sors de là !', 'Couvrez-moi, je le récupère !', 'Bouge pas, j’arrive !', 'Accroche-toi, on y va !'],
   copDragDone: ['C’est bon, t’es à l’abri !', 'Reste là, le SAMU arrive !', 'Appuie sur la plaie, appuie !', 'Tiens bon, ils arrivent !'],
-  copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Je le contourne par la droite !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
+  copShout: ['Police ! Lâchez votre arme !', 'À terre, tout de suite !', 'Il est là ! Encerclez-le !', 'Couvrez-moi !', 'Restez à couvert !', 'Lâche ça, c’est fini !'],
+  copFlank: ['Je le contourne, couvrez-moi !', 'Je passe par le côté !', 'Occupez-le, j’y vais !', 'Je le prends à revers !'],
+  goonFlank: ['Je le contourne !', 'Occupez-le, je passe derrière !', 'Je le prends par le côté !', 'Arrosez-le, j’y vais !'],
+  goonLost: ['Il est passé où ?!', 'Je l’ai plus ! Cherchez-le !', 'Il s’est planqué, le rat !', 'Fouillez la rue, il est pas loin !'],
+  goonFound: ['Là ! Il est là !', 'Je l’ai ! Tirez !', 'Il est là-bas !', 'Te voilà, toi !'],
+  goonThrow: ['Je l’enfume !', 'Cocktail ! Reculez !', 'On va le faire griller !', 'Attrape ça !'],
+  goonHurt: ['Je suis touché ! Couvrez-moi !', 'Je me replie !', 'Il m’a eu, l’enfoiré !', 'J’ai pris une balle !'],
   viralSeen: ['Eh, c’est le type de la vidéo !', 'Attends… c’est lui sur Pralinegram ?', 'Je te jure, c’est le mec qui tourne partout', 'Regarde, c’est lui !'],
   copCsu: ['Vous ! Vous êtes sur l’avis du CSU, ne bougez pas !', 'C’est lui, l’individu des caméras ! Les mains !', 'On a votre visage sur les vidéos. Contrôle !'],
   copViral: ['Vous, là ! On vous a vu sur une vidéo.', 'C’est l’individu de la vidéo, je l’ai !', 'Ne bougez pas, on a votre tête en vidéo.'],
@@ -430,16 +436,17 @@ const ROLES = [
   [/^pram(Thanks|Bump|Hit|Ok)$/, ['Papa', 'Maman']], [/^couple/, ['Amoureux', 'Amoureuse']],
   [/^(stopDriver|stopGiveUp|rage|jacked|carOwner|carBack|roofDriver|argue|parkHoot|hootBack|honk|carjacked)$/, ['Conducteur', 'Conductrice']],
   [/^hostage$/, ['Otage', 'Otage']], [/^market/, ['Marchand', 'Marchande']],
+  [/^goon/, ['Homme de main', 'Femme de main']],
   [/^meet(Go|Done|Thief)$/, ['Pilote', 'Pilote']], [/^meet/, ['Au rasso', 'Au rasso']],
 ];
 const MAX = 3;
 
 // What kind of voice a line is said in (the rest: plain talk).
 const MOODS = [
-  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|joDown|joHit|joDownNico|joHitNico|iceFall|windDown)$/, 'hurt'],
+  [/^(copHit|downedHit|downedMoan|downedDragged|downedLooted|bumpDown|legShot|shoved|grabbed|drunkFall|skateBail|hurt|disarmed|petanqueKick|grabFail|goonHurt|joDown|joHit|joDownNico|joHitNico|iceFall|windDown)$/, 'hurt'],
   [/^(gasCough)$/, 'cough'],
   [/^(hostage|bodyFound|bloodSeen|nearMiss|protestScatter|pigeonScared|iceSlip|windGust|splashed|splashedAny|bootSeen|lootSeen|lootCopSeen|mugged|carjacked|panic|clerkGun|marketRobbed|jewelPlead|bombSeen|bombOnMe)$/, 'oh'],
-  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|joChase|joChaseNico|carNudge|carKick|rotorWash)$/, 'hey'],
+  [/^(copDown|copDrag|downedDefy|knifeOut|bump|rage|jacked|carOwner|raceDare|meetThief|meetCops|binmenHey|wardenYou|argue|honk|hootBack|stopGotYou|pickCaught|chaseGo|stopFlee|idRun|maskCop|pickCop|bloodCop|copHostage|goonFlank|goonLost|goonFound|goonThrow|joChase|joChaseNico|carNudge|carKick|rotorWash)$/, 'hey'],
   [/^(drunk|raceWon|greetFriend|pramCoo|petanqueGood|petanqueCarreau|joLost|joLostNico)$/, 'laugh'],
 ];
 const moodCache = new Map();

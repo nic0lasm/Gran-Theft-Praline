@@ -453,32 +453,10 @@ export class Bounty {
     if (!p.move(dt, false)) p.heading = p.steerFree(p.heading + 1, true);
   }
 
-  // Shooting it out (the deals.js gunman).
-  gunfight(p, dt, d, face) {
-    const g = this.game, pl = g.player;
-    if (pl.dead) return;
-    const los = d < 60 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
+  // Shooting it out.
+  gunfight(p, dt) {
     p.h.gun.visible = true;
-    if (!los || d > 26) {
-      p.cover = null; p.crouch = false;
-      walk(p, pl.x, pl.z, dt, 4.4);
-    } else {
-      const cs = d < 5 ? null : g.cover.aiUpdate(p, dt, pl.x, pl.z);
-      if (cs === 'move' || cs === 'duck') return;
-      p.speed = 0; p.anim = 'aim';
-      p.heading = dampAngle(p.heading, face, 10, dt);
-      if (!cs && p.suppT > 0.7) { p.anim = 'cover'; p.shootCd = Math.max(p.shootCd || 0, 0.3); }
-    }
-    if (los && d < 40) {
-      p.shootCd = (p.shootCd ?? 0.5) - dt;
-      if (p.shootCd <= 0) {
-        p.shootCd = rnd.range(0.6, 1.3);
-        p.heading = face;
-        const jo = g.partner && g.partner.drawFire(p, d);
-        if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, 0.16); }
-        else g.weapons.npcShoot(p, pl, 0.15 * clamp(1.35 - d / 40, 0.3, 1.1));
-      }
-    }
+    this.game.tactics.fight(p, dt, { acc: 0.15, rate: [0.6, 1.3], range: 26, bottles: 0 });
   }
 
   // ---- What he does once he knows --------------------------------------------------------

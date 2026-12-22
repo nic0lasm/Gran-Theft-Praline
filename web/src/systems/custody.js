@@ -50,6 +50,8 @@ const DEFER = 35; // (from this score: before the judge)
 const LAWYER = 1500, ENVELOPE = 2000, LULU = 3000, JO = 2000;
 const VAN_T = 38; // seconds of the drive before the fade (no ambush)
 const INSPECTOR = 'Inspectrice Morel', GUARD = 'Gardien Ferrand', DESK = 'Brigadier Cassagne';
+// The Baron's hit men (tactics.js).
+const HIT_HOW = { acc: 0.15, rate: [0.7, 1.4], range: 26 };
 // (where the court lets him out: the left bank end of the pont Lafayette)
 const COURT_OUT = { x: 412, z: -108 };
 // The cell (the commissariat's local frame, lieuxVilleDefs.js).
@@ -968,25 +970,7 @@ export class Custody {
     const g = this.game, pl = g.player;
     if (!p.hit) { p.brain = null; return; }
     if (g.interior || pl.dead) { p.speed = 0; p.anim = 'idle'; return; }
-    const d = dist(p.x, p.z, pl.x, pl.z), face = Math.atan2(pl.x - p.x, pl.z - p.z);
-    const los = d < 60 && g.grid.lineOfSight(p.x, p.z, pl.x, pl.z);
-    if (!los || d > 26) {
-      p.cover = null; p.crouch = false;
-      walkTo(p, pl.x, pl.z, dt, 4.4);
-      return;
-    }
-    const cs = d < 6 ? null : g.cover.aiUpdate(p, dt, pl.x, pl.z);
-    if (cs === 'move' || cs === 'duck') return;
-    p.speed = 0; p.anim = 'aim';
-    p.heading = dampAngle(p.heading, face, 10, dt);
-    p.shootCd = (p.shootCd ?? 0.6) - dt;
-    if (p.shootCd <= 0) {
-      p.shootCd = 0.7 + rnd() * 0.7;
-      p.heading = face;
-      const jo = g.partner && g.partner.drawFire(p, d);
-      if (jo) { p.heading = Math.atan2(jo.x - p.x, jo.z - p.z); g.weapons.npcShoot(p, jo, 0.16); return; }
-      g.weapons.npcShoot(p, pl, 0.15 * clamp(1.35 - d / 40, 0.3, 1.1));
-    }
+    g.tactics.fight(p, dt, HIT_HOW);
   }
 
   // The ambush crew: guns on the van till the doors are open.
