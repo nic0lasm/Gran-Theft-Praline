@@ -94,7 +94,8 @@ void UGTPFeelTest::Go(EStep Next)
 
 void UGTPFeelTest::Press(const FKey& Key, bool bDown)
 {
-	AGTPPlayerController* PC = GetController();
+	// Through the base class: our own InputKey hides the version that takes a key alone.
+	APlayerController* PC = GetController();
 	if (!PC || Down.Contains(Key) == bDown)
 	{
 		return;

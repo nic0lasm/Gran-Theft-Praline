@@ -49,7 +49,15 @@ void UGTPFootResponseComponent::Unlink()
 	{
 		Movement->PrimaryComponentTick.RemovePrerequisite(this, PrimaryComponentTick);
 	}
-	PrimaryComponentTick.GetPrerequisites().Reset();
+	const TArray<FTickPrerequisite> Mine = PrimaryComponentTick.GetPrerequisites();
+	for (const FTickPrerequisite& Prerequisite : Mine)
+	{
+		UObject* Object = Prerequisite.PrerequisiteObject.Get();
+		if (Object && Prerequisite.PrerequisiteTickFunction)
+		{
+			PrimaryComponentTick.RemovePrerequisite(Object, *Prerequisite.PrerequisiteTickFunction);
+		}
+	}
 	Character.Reset();
 }
 
