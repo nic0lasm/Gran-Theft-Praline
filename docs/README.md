@@ -12,8 +12,9 @@ no longer drive the work.
 | Document | What it answers |
 | ---- | ---- |
 | [Game concept](../design/gdd/game-concept.md) | What the game is, for whom, and what it is not |
-| [Roadmap](../production/roadmap.md) | The slice, its three milestones and the dates |
-| [Dashboard](../production/roadmap-status.md) | What is proven today, gate by gate |
+| [Roadmap](../production/roadmap.md) | Which version goes on, the steps and their criteria |
+| [Dashboard](../production/roadmap-status.md) | What is proven today, step by step |
+| [Contributing](../CONTRIBUTING.md) | Where help is useful, how to run and test |
 | [Architecture decisions](adr/) | Why each big technical choice was made |
 
 ## Architecture decisions (ADR)

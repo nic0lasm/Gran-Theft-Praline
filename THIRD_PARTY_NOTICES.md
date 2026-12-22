@@ -22,11 +22,18 @@ asset's exact origin is in [assets/SOURCES.md](assets/SOURCES.md).
 The textures of the photographed blocks ilot-112, 132, 169, 171, 178, 182, 185 and 189
 (`assets/geo/processed/photos/presquile-6/`) are adaptations of the CC BY-SA 4.0 pictures
 above and are shared under the same licence (https://creativecommons.org/licenses/by-sa/4.0/).
+So are the textures those photographers' pictures painted in every later version of the
+photographs (Vieux Lyon from lyon-8, the pedestrian streets from lyon-33); the blocks are listed
+version by version in `assets/SOURCES.md`.
 
 Derived tables (buildings, lanes, shops) are produced from these sources by
 `tools/city` and `tools/geo-pipeline`. Under the ODbL, the derived database is
 available by running those tools (no key needed); the packaged game contains
 only the generated geometry.
+
+The web version does carry tables adapted from OpenStreetMap in this repository
+(`web/src/world/osmShops.json`, `osmBellecour.json`, `osmBellecourPlace.json`,
+`osmSliceStreet.json`). They are under the ODbL 1.0, not under the MIT licence.
 
 ## Engine, animation and art
 
@@ -62,6 +69,16 @@ Fast-food reference interior. Licensed under CC BY 4.0 (https://creativecommons.
 - "Set of 3 Self-Service Kiosks" by ahmed kanana (https://www.fab.com/listings/6f0ebc82-dbda-4c39-a244-c36dedb7f71c), CC BY 4.0
 
 The full list is kept in `assets/SOURCES.md`.
+
+### Web game: code libraries and characters
+
+| Item | Source | Licence |
+| ---- | ---- | ---- |
+| three.js | https://github.com/mrdoob/three.js, © three.js authors | MIT |
+| Jolt Physics, compiled to WebAssembly (JoltPhysics.js) | https://github.com/jrouwe/JoltPhysics.js, © Jorrit Rouwe | MIT |
+| meshoptimizer | https://github.com/zeux/meshoptimizer, © Arseny Kapoulkine | MIT |
+| Basis Universal transcoder (`web/public/basis/`), from the three.js package | https://github.com/BinomialLLC/basis_universal, © Binomial LLC | Apache 2.0; `basis_transcoder.js` is modified here: its binding functions are built without `new Function()` |
+| Characters and motion capture (`assets/avatars/`, `assets/motions/`) | Microsoft Rocketbox, https://github.com/microsoft/Microsoft-Rocketbox, © Microsoft Corporation; converted and compressed | MIT (`LICENSE.md` in both folders) |
 
 ### Web game sound (assets/audio)
 

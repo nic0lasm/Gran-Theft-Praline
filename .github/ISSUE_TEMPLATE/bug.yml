@@ -1,0 +1,40 @@
+name: Bug
+description: A crash, a player who stays stuck, something that does not work / Un plantage, un joueur coincé, quelque chose qui ne marche pas
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: version
+    attributes:
+      label: Version
+      options:
+        - Web version / Version web
+        - Unreal 0.3.0 (macOS)
+        - Unreal, own build / Unreal, compilé soi-même
+        - Tools / Outils
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you were doing / Ce qui s'est passé, et ce que vous faisiez
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where in the city / Où dans la ville
+  - type: input
+    id: machine
+    attributes:
+      label: Computer, graphics card, browser / Ordinateur, carte graphique, navigateur
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again / Est-ce que ça recommence
+      options:
+        - Every time / À chaque fois
+        - Sometimes / Parfois
+        - Only once / Une seule fois

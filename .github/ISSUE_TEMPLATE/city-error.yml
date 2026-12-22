@@ -1,0 +1,32 @@
+name: City error / Erreur dans la ville
+description: A wrong or missing shop, building, street or sign / Une boutique, un immeuble, une rue ou une enseigne fausse ou absente
+title: "City: "
+body:
+  - type: input
+    id: place
+    attributes:
+      label: Where / Où
+      description: Street and number, or an OpenStreetMap link / Rue et numéro, ou un lien OpenStreetMap
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What the game shows, and what is really there / Ce que montre le jeu, et ce qu'il y a en vrai
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Version
+      options:
+        - Web version / Version web
+        - Unreal 0.3.0 (macOS)
+        - Unreal, own build / Unreal, compilé soi-même
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: How you know / Comment vous le savez
+      description: Seen on site, OpenStreetMap, your own photo. Please no Google Maps or Street View pictures / Vu sur place, OpenStreetMap, votre photo. Pas d'image Google Maps ou Street View, merci

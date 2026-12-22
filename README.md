@@ -6,12 +6,12 @@
 
 <p align="center">
   <b>An original open-world game in a faithful Lyon, street by street.</b><br>
-  Steal a car on rue de la République, then try to lose the police.
+  Steal a car by the Rhône, then try to lose the police all the way to place Bellecour.
 </p>
 
 <p align="center">
-  <img src="docs/media/readme/hero-cafe-terrace.jpg" alt="In-game: a café terrace and a car driving down rue de la République, version 0.2" width="100%">
-  <br><sub><i>In-game, version 0.2, rue de la République. Recorded by the game itself on a MacBook Pro M1 Pro.</i></sub>
+  <img src="docs/media/readme/pc-getaway-bellecour.jpg" alt="In-game: a blue car drives onto place Bellecour while passers-by run away, three wanted stars on screen" width="100%">
+  <br><sub><i>In-game, place Bellecour, three wanted stars. A frame of the getaway video the game recorded of itself on the reference PC (candidate 104, 26 November 2026), cropped on the left to hide a debug counter, otherwise untouched.</i></sub>
 </p>
 
 <p align="center">
@@ -31,6 +31,8 @@
   <a href="#how-it-is-built">How it is built</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#play-or-build-it">Play or build</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#the-web-version">Web version</a> ·
   <a href="#credits-and-licence">Credits</a>
 </p>
 
@@ -45,43 +47,67 @@ the feel of today's best open-world games: a car you can steal, traffic and
 passers-by who react, a police that hunts you down, and an image that holds
 up next to a photo of the real street.
 
-The work is focused on one **300 to 400 m slice of rue de la République,
-from Bellecour to the Jacobins**, judged on a Windows PC (RTX 3070 Ti).
-There is no story yet, on purpose: the playground comes first.
+The work is focused on **one getaway circuit of 1.8 km** through central
+Lyon: the theft on the quai Jean-Moulin by the Rhône, then rue Childebert,
+place de la République, rue de la Barre, **place Bellecour** and rue du
+Président-Édouard-Herriot past the Jacobins. It runs through the project's
+first slice, 300 to 400 m of street between Bellecour and the Jacobins,
+and beyond. Everything is judged on a Windows PC (RTX 3070 Ti). There is no
+story yet, on purpose: the playground comes first.
 
-This repository holds two separate projects. Everything on this page is
-about the first one.
+This repository holds two versions of the game. **Since 22 December 2026 all
+new work goes to the Unreal game**; the web version is frozen.
 
-| Project | Where | State |
+| Version | Code | State |
 | ---- | ---- | ---- |
-| **The game, Unreal Engine 5.8** (main project) | `GranTheftPraline/`, `tools/`, `docs/` | Pre-alpha, milestone A in December 2026 |
-| A web version in three.js (side project) | [`web/`](web/README.md) | Playable in the browser, [see below](#side-project-the-web-version) |
+| **Unreal Engine 5.8** (the game) | `GranTheftPraline/`, `tools/`, `docs/` | Pre-alpha, [being made smooth and sharp](#roadmap) |
+| three.js, in the browser (frozen demo) | [`web/`](web/README.md) | Online, broad but uneven, [see below](#the-web-version) |
+
+**Which branch to read:**
+
+| You want | Branch |
+| ---- | ---- |
+| The web version as it is online, and this documentation | [`main`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/main) |
+| The Unreal code of the build played on 22 December (candidate 115) | [`feat/next-candidate-115`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/next-candidate-115) |
+| The latest Unreal code that passed the gate (candidate 103) | [`next`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/next) |
+
+The Unreal code on `main` is older (candidate 87, 25 November). It will catch
+up when a candidate passes the full gate.
 
 ## Where it stands
 
-*Last checked on 24 November 2026 for the theft, the getaway, the police
-and the traffic, against the gate and the video of the latest candidate
-merged on `main` (76); on 21 November for the rest.*
+*Table checked on 28 November 2026, against the gate logs and the video of
+candidate 103 (25 November), the latest one to have passed the gate on the
+reference PC, and for the police and the traffic against the gate logs of
+candidates 104 to 113.*
+
+**First hands-on session, 22 December 2026 (candidate 115): the image is
+convincing and the game is playable, but it stutters and looks blurry in
+motion.** An automatic two-minute run had measured a median of 14.9 ms per
+frame (67 fps) at 1080p the same day, so the average hides the problem. Fixing
+this comes before anything else.
 
 This is a work in progress, and this section says what is **proven** in the
 packaged game, not what the code is meant to do.
 
-| | What the player does | State on `main` |
+| | What the player does | State at candidate 103 |
 | :--: | ---- | ---- |
 | ✅ | Walk, run and look around as **Nicolito**, a fictional character made from City Sample parts | Proven in every automated run |
-| ✅ | Walk up to a parked car and steal it | Proven in every automated run |
-| ✅ | Hold up a passer-by with a pistol: they raise their hands | Proven by measurement; the close-up view still renders too dark |
-| ✅ | A passer-by who saw the theft calls the police: a wanted star | Proven with one car model; being checked with a second one |
-| 🟡 | Steal a moving car and drive away with the police behind | Theft in 6 s, peak at 89 km/h; the getaway is driven by the automated test, which still gets stuck: 35 km/h on average |
-| 🟡 | The police chase the player and arrest him | Recognisable police car, warning on screen, arrest at 63 s; units average 17 km/h instead of 25 |
-| 🟡 | Drive through living traffic | Cars drive upright, at least 8 moving within 150 m during the getaway; lights and avoidance not measured yet |
+| ✅ | Walk up to a parked car and steal it | Proven in every automated run; a moving car is taken in 6 s (candidate 76) |
+| ✅ | Hold up a passer-by with a pistol: they raise their hands | Proven by measurement; the close-up view still renders almost black |
+| ✅ | A passer-by who saw the theft calls the police: a wanted star | Proven in the automated run |
+| 🟡 | Drive away with the police behind | The automated getaway, filmed on the 1.8 km circuit, peaks at 98 km/h on the quay and reaches place Bellecour after about a minute, without once being put back on a lane. Its average speed is not read yet (35 km/h at candidate 76, for 50 wanted) |
+| 🟡 | The police chase the player and arrest him | A recognisable white police car and a warning on screen, but they do not reach the player reliably: a unit is within 80 m of him 9 % of the time (25 % wanted), and nobody comes once he gives up. Candidates 104 to 113 pass that check on some runs and not on others |
+| 🟡 | Drive through living traffic | Cars drive upright (none lying on its side at candidates 103 and 107); between 2 and 11 move within 150 m of the player during the getaway, depending on the run, for 8 wanted. Lights and avoidance not measured yet |
+| 🟡 | Passers-by who react | They run away and step aside as the car comes, and people on foot no longer shove parked cars. Some characters still have shaved heads |
 | ⬜ | Lose the police, die and respawn | Not measured yet |
-| ⬜ | An image that matches the real street | 1 out of 5 on the first photo / capture comparison (12 November); outside the dressed street the distance is still empty |
+| ⬜ | An image that matches the real street | 1 out of 5 on the only photo / capture comparison (12 November). Since then place Bellecour has its red ground, its equestrian statue and its trees, with a hill for Fourvière on the skyline; shop signs are still blank bands and the stone looks pale |
 
-Milestone A, *steal a car and flee the police*, is due around 4 December
-2026. It is judged on a 10-point grid read on an unedited three-minute
-video recorded on the PC; candidate 76 meets 3 of them
-([dashboard](production/roadmap-status.md)).
+The getaway is judged on a 10-point grid read on an unedited video recorded
+on the PC, then by hand. The last full reading (candidate 76, 24 November)
+met 3 of the 10 points ([dashboard](production/roadmap-status.md)). Since
+then the circuit has been chosen and holds on film; the police reaching the
+player is the main gap left in the game itself.
 
 ## Lyon, for real
 
@@ -114,14 +140,20 @@ procedural tools; the pictures here predate that work.
 ## In pictures
 
 These are frames from videos the game recorded of itself during its
-automated tests on a MacBook Pro M1 Pro (versions 0.2 and 0.3, before the
-move to PC). Nothing is retouched. They show the street, not the current
-characters or traffic: newer captures will be added once milestone A is met.
+automated tests. The first is from the reference PC (candidate 104, the
+getaway circuit); the others are from a MacBook Pro M1 Pro (versions 0.2
+and 0.3, before the move to PC) and show the street, not today's
+characters or traffic. Nothing is retouched; the PC frame is only cropped
+on the left to hide a debug counter.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/readme/0.3-driving-rue-republique.jpg" alt="In-game: driving a car down rue de la République in third person" width="100%"><br><sub>Behind the wheel down rue de la République (0.3)</sub></td>
-    <td width="50%"><img src="docs/media/readme/0.2-carjack-approach.jpg" alt="In-game: the character walks up to a parked car to steal it" width="100%"><br><sub>Walking up to a parked car to take it (0.2)</sub></td>
+    <td width="50%"><img src="docs/media/readme/pc-getaway-quay.jpg" alt="In-game: a blue car at 99 km/h along the quai, trees on the left, a stone block on the right, two wanted stars" width="100%"><br><sub>Fleeing along the quai at 99 km/h, two wanted stars (candidate 104, PC)</sub></td>
+    <td width="50%"><img src="docs/media/readme/hero-cafe-terrace.jpg" alt="In-game: a café terrace and a car driving down rue de la République, version 0.2" width="100%"><br><sub>A café terrace and a car on rue de la République (0.2)</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/readme/0.3-driving-rue-republique.jpg" alt="In-game: driving a car down rue de la République in third person" width="100%"><br><sub>Behind the wheel down rue de la République (0.3)</sub></td>
+    <td><img src="docs/media/readme/0.2-carjack-approach.jpg" alt="In-game: the character walks up to a parked car to steal it" width="100%"><br><sub>Walking up to a parked car to take it (0.2)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/media/readme/0.3-square-benches.jpg" alt="In-game: a small square with cast-iron benches, plane trees and a Lyon lamppost" width="100%"><br><sub>Cast-iron benches and a Lyon lamppost, where the real ones are (0.3)</sub></td>
@@ -142,7 +174,7 @@ made and checked.
 rather than home-made systems: the Game Animation Sample for movement,
 City Sample for crowds, cars and the procedural city, the Mass framework
 for hundreds of pedestrians and cars, Lyra for combat, Chaos Vehicles,
-StateTree, Perception and EQS for the police. Home-made C++ (about 59,000
+StateTree, Perception and EQS for the police. Home-made C++ (about 69,000
 lines in two modules) glues them to the city of Lyon and to the rules of
 the game.
 
@@ -153,25 +185,41 @@ coordinates, traffic lanes for the Mass traffic system.
 See [tools/city](tools/city/) and [tools/geo-pipeline](tools/geo-pipeline/).
 
 **Every change is played before it lands.** A change reaches the `next`
-branch, then `main`, only after a *gate* on the reference PC: the game is
-compiled and packaged, then plays itself for several minutes under a dozen
-configurations. The gate fails on any crash, on a frame-time regression
-(game logic median at most 1.3 times the previous gate, currently about
-13 ms), on a broken traffic count, or when the automated run `-GTARun`
-fails more than one of its seven steps: steal a car, be seen by a witness,
-draw the police, get chased, hold someone up, and more. More than fifty
-candidates have gone through this gate since 9 November 2026; the results
-are kept in the [dashboard](production/roadmap-status.md).
+branch, then `main`, only after a *gate* on the reference PC. Every
+candidate goes through a short gate: the game is compiled and packaged,
+plays itself for several minutes, and the getaway is filmed; `next` moves on
+it. Once a day a full gate, a dozen configurations, decides what `main`
+gets. A gate fails on any crash, on a frame-time regression (game logic
+median at most 1.3 times the previous gate, about 14 ms today), on too few
+moving cars or any car lying on its side, or when the automated run
+`-GTARun` fails more than one of its seven steps: steal a car, be seen by a
+witness, draw the police, get chased, hold someone up, and more. **And a
+person watches the video**: a candidate that meets every number can still
+be turned down on what the frames show. More than a hundred candidates have
+gone through since 9 November 2026 (113 at the time of writing); the
+results are kept in the [dashboard](production/roadmap-status.md).
+
+**One getaway circuit, one grid.** Since 24 November the getaway is no
+longer free over the whole map: it follows one fixed lap of 1.8 km, chosen
+once on the lane data and kept in Git
+([flight circuit](docs/gameplay/flight-circuit.md)). The film is judged on
+a 10-point grid read on its frames: the theft in under 10 s, 50 km/h on
+average, no aid, the police in frame, 8 moving cars around, a readable
+ending, a camera that holds, no emptiness, whole characters, smooth and
+clean. The map the game plays on is a frozen base plus steps replayed in
+order, all in Git, never the state left by the previous run.
 
 **Honest measurements.** A test that passes is not taken as proof until we
 check what it measures. Two examples from the logs: the traffic count used
 to include cars lying on their side, and a witness test passed with a car
-model the fix did not concern. Both were caught and the tests rewritten.
+model the fix did not concern. Both were caught and the tests rewritten. A
+more recent one: a candidate that painted the traffic in thirteen colours painted no car at all and cost
+36 % more draw calls; the gate said so, and it was dropped.
 
 **A clean repository.** Continuous integration runs the tool tests and a
 provenance check on every push (commit identities, tracked files, branch
-names). History is linear and fast-forward only. Brand logos, Epic's
-content and the raw city tables stay out of Git for licence reasons.
+names). Epic's content and the raw city tables stay out of Git for licence
+reasons.
 
 | Area | Choice |
 | ---- | ---- |
@@ -179,29 +227,30 @@ content and the raw city tables stay out of Git for licence reasons.
 | Code | C++ for the game systems, Python for the city and build tools, Blueprint for prototypes |
 | Reference machine | Windows 11, Ryzen 9 3900, RTX 3070 Ti, DirectX 12 |
 | Earlier releases | macOS on Apple Silicon (Metal), versions 0.1 to 0.3 |
-| Architecture decisions | [docs/adr](docs/adr/), 13 decision records |
+| Architecture decisions | [docs/adr](docs/adr/), 14 decision records |
 
 All documentation, in English and French: **[docs/README.md](docs/README.md)**.
 
 ## Roadmap
 
-The game comes first, and the image follows what the camera sees. The
-slice is delivered in three milestones, each judged on an unedited video:
+Short steps, in order. Each one ends with **someone playing**, not with a
+date: a step starts when the previous one is accepted.
 
-| When (order of magnitude) | What |
-| ---- | ---- |
-| Around 4 December 2026 | **A.** Steal a car and flee the police on a fixed getaway circuit, on PC, as an unedited video |
-| End of December 2026 | **B.** Ten minutes of play that feel like GTA: traffic, passers-by who react, combat, wanted stars, a chase |
-| End of January 2027 | **C.** Five real photo / game capture pairs that hold up |
-| February 2027 | The northern Presqu'île, Bellecour to Terreaux |
-| March 2027 | Mac port |
-| Then | The story: thefts of Lyon specialities and getaways through the traboules |
+| Step | What | State |
+| ---- | ---- | ---- |
+| **0. Compare** | Play both versions, choose one | ✅ Unreal, 22 December 2026 |
+| **1a. Smooth and sharp** | A real session at 1080p, on foot and by car, with no visible stutter and no annoying blur | 🟡 In progress |
+| **1b. Move** | Walking and driving that feel good, ten controls at most, 60 fps on the reference PC | ⬜ |
+| **1c. In the browser** | The game runs on a PC and is played from Chrome (Pixel Streaming) | ⬜ |
+| **2. Flee** | Traffic, theft, police, arrest or escape: the 10-point grid, played three times without help | ⬜ |
+| **3. Look right** | Five views that stand next to a real photo, by day and by night | ⬜ |
+| **4. Tell** | One complete mission: the praline heist | ⬜ |
 
-Until then missions, menus, interiors, saves and audio are frozen in the
-Unreal game. Assets
-stay **free only** (Megascans, MetaHuman, City Sample, free Fab content,
-home-made). Details: [roadmap](production/roadmap.md),
-[dashboard](production/roadmap-status.md),
+A bigger city, new activities and the Mac port wait until step 4 is accepted.
+Assets stay **free only** (Megascans, City Sample, free Fab content, CC0,
+home-made). The reasons, the criteria and the fallback:
+[roadmap](production/roadmap.md). Point by point:
+[dashboard](production/roadmap-status.md). The idea of the game:
 [game concept](design/gdd/game-concept.md).
 
 ## Play or build it
@@ -209,8 +258,9 @@ home-made). Details: [roadmap](production/roadmap.md),
 **The latest public build is [version 0.3.0 for macOS](https://github.com/nic0lasm/Gran-Theft-Praline/releases/tag/v0.3.0)**
 (Apple Silicon, 10 November 2026): steal a car and drive through traffic
 from rue de la République to the Rhône. It is older than the PC work
-described above. The next release will come with milestone B.
-[Release notes](docs/releases/0.3.md), including how to open an unsigned app.
+described above. The next one will be for Windows, not before step 2 of the
+roadmap. [Release notes](docs/releases/0.3.md), including how to open an
+unsigned app.
 
 <details>
 <summary><b>Build it yourself</b></summary>
@@ -230,7 +280,15 @@ Some content is **not stored in Git**, for licence or size reasons:
 ```zsh
 git lfs install
 git clone https://github.com/nic0lasm/Gran-Theft-Praline.git
+cd Gran-Theft-Praline
+git switch feat/next-candidate-115   # the latest Unreal code played
 ```
+
+**Be warned:** the dressed map and part of the content of our own builds are
+not in Git yet, so a clone gives you the code and the tools, not the exact
+game of the pictures. The rules of the game (police, traffic, driving,
+combat) have tests that run **without Unreal**, with a C++ compiler only: see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 Windows package: `powershell -ExecutionPolicy Bypass -File tools\build\package-win.ps1`.
 macOS package and test: `tools/build/package-mac.sh` then
@@ -258,40 +316,45 @@ Full details: [player character](docs/gameplay/player-character.md),
 
 </details>
 
-<details>
-<summary><b>Contributing</b></summary>
+## Contributing
 
-Help is welcome, and you don't need to write code: point out a missing
-shop or a wrong building height, or tell us how a build runs on your
-machine. Open an [issue](https://github.com/nic0lasm/Gran-Theft-Praline/issues)
-to start the conversation, especially before a large piece of work.
+Help is welcome, and you don't need to write code or own Unreal: point out a
+missing shop or a wrong building, or tell us how a build runs on your machine.
 
-- Branches: `feat/<topic>` or `fix/<topic>`; `next` is pre-production,
-  `main` is production; history stays linear.
-- A change moves to `next`, then `main`, only once CI is green on that
-  exact commit and the PC gate has passed.
-- Code, commits and identifiers in English; documentation in English and
-  French (`file.md` + `file.fr.md`).
-- Every external asset gets a row in [assets/SOURCES.md](assets/SOURCES.md);
-  large binaries go through Git LFS ([rules](docs/project/git-lfs.md)).
+- **[CONTRIBUTING.md](CONTRIBUTING.md)**: where to start, how to run the web
+  version and the tests, what may and may not be added.
+- **[Open an issue](https://github.com/nic0lasm/Gran-Theft-Praline/issues/new/choose)**
+  to report something or start a discussion, especially before a large piece
+  of work.
 
-</details>
+## The web version
 
-## Side project: the web version
+A version made with [three.js](https://threejs.org) lives in
+[`web/`](web/README.md). It covers a large part of central Lyon (the
+Presqu'île, Vieux Lyon, Fourvière, the slopes of the Croix-Rousse, part of
+the left bank), with traffic and passers-by, a 5-star police, a ten-mission
+story, shops to walk into, the metro, boats and many side activities.
 
-Alongside the Unreal game, a lighter version made with
-[three.js](https://threejs.org) lives in [`web/`](web/README.md). It is a
-separate project, with its own pace, and it does not count toward the
-Unreal milestones above. It reuses the same IGN slice of rue de la
-République, extended to Bellecour, the quays and both rivers; everything
-else (façades, cars, people, sounds) is generated by code. It is already a
-small complete game: traffic and passers-by, a 5-star police, traboules,
-the metro, a ten-mission story, shops and flats you can walk into, a phone,
-boats on the Rhône and the Saône.
+**It has been frozen since 22 December 2026.** It still gets fixes for
+crashes and blocked players, nothing else. It is broad rather than polished:
+most façades are photographs of the real ones, some of them soft up close.
+It stays as a playable demo, and as the fallback if the Unreal game misses
+its steps.
 
-**Play it in the browser: [nclsmgr.com/praline](https://nclsmgr.com/praline)**
-(access is password-protected). To run it locally:
-`git lfs pull`, then `cd web && npm install && npm run dev`.
+- **Online:** [nclsmgr.com/praline](https://nclsmgr.com/praline), protected by
+  a password.
+- **On your machine**, no password and no account needed (about 200 MB of
+  files, Node.js 20 or later):
+
+```sh
+git clone https://github.com/nic0lasm/Gran-Theft-Praline.git
+cd Gran-Theft-Praline/web
+npm install
+npm run dev        # http://localhost:5173
+```
+
+The photographed façades (2.7 GB) are left out of a normal clone; without
+them the game draws its own. To fetch them: `sh tools/facades/fetch.sh`.
 
 ## Credits and licence
 
@@ -312,6 +375,10 @@ boats on the Rhône and the Saône.
   [assets/SOURCES.md](assets/SOURCES.md).
 
 The code and documentation in this repository are released under the
-[MIT License](LICENSE). Third-party data and assets keep their own licences.
+[MIT License](LICENSE). **The MIT licence does not cover the data and the
+assets**, which keep their own: the OpenStreetMap tables (ODbL), some
+photographed façades of the web version (CC BY-SA 4.0), its music (CC BY 4.0).
+Read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before reusing anything
+but code.
 
 <p align="center"><i>Made in Lyon, with love for its streets.</i></p>

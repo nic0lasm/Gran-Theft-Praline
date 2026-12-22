@@ -2,25 +2,38 @@
 
 *English summary below.*
 
-Une version complète et jouable dans le navigateur, faite avec
-[three.js](https://threejs.org). Elle reprend la tranche de la rue de la
-République du jeu Unreal (bâtiments et voies IGN BD TOPO, fichier
-`assets/geo/processed/rue-republique/rue-republique.glb`) et l'étend jusqu'aux
-quais du Rhône et de la Saône, avec la place Bellecour au sud. Tout le reste
-(façades, voitures, personnages, sons) est généré par le code : aucun asset
-externe. Les commerces de Bellecour portent leur vraie enseigne, logo
-simplifié compris, par décision de Nico du 30 novembre 2026 (voir
+> **Version gelée depuis le 22 décembre 2026.** Le travail continue sur le jeu
+> Unreal ([feuille de route](../production/roadmap.fr.md)). Seules les
+> corrections de plantage et de joueur bloqué sont encore reçues ici.
+
+Une version jouable dans le navigateur, faite avec
+[three.js](https://threejs.org). Elle part de la tranche de la rue de la
+République du jeu Unreal (bâtiments et voies IGN BD TOPO) et couvre
+aujourd'hui une grande partie du centre de Lyon : la Presqu'île, le Vieux
+Lyon, Fourvière, les pentes de la Croix-Rousse et une partie de la rive
+gauche. La ville vient de données ouvertes (IGN, Métropole de Lyon,
+OpenStreetMap) et de photos de rue, les personnages de la bibliothèque
+Microsoft Rocketbox, la musique de Kevin MacLeod ; le reste est généré par le
+code. Chaque source et sa licence : [mentions des tiers](../THIRD_PARTY_NOTICES.fr.md).
+Les commerces portent leur vraie enseigne, logo simplifié compris pour
+certains, par décision du propriétaire du projet (voir
 [la règle des marques](../docs/qa/brands-rule.fr.md)).
 
 ## Lancer le jeu
 
+Il faut [Git LFS](https://git-lfs.com/), Node.js 20 ou plus récent, et Chrome
+ou Edge avec une carte graphique.
+
 ```bash
-git lfs pull --include="assets/geo/processed/rue-republique/rue-republique.glb"
+git lfs pull       # environ 200 Mo, sans les façades photographiées
 cd web
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # version statique dans web/dist/
 ```
+
+Façades photographiées, facultatives (2,7 Go) : `sh tools/facades/fetch.sh`
+depuis la racine du dépôt. Sans elles, le jeu dessine ses propres façades.
 
 ## Ce qu'on peut faire
 
@@ -85,19 +98,24 @@ npm run build      # version statique dans web/dist/
 
 ## Commandes
 
-| Touche | Action |
+Le menu pause les donne toutes, par situation, avec les lettres de votre
+clavier. L'essentiel :
+
+| Touche (AZERTY) | Action |
 | ---- | ---- |
-| ZQSD / WASD (touches physiques) | Se déplacer, conduire |
+| Z Q S D | Marcher, conduire |
 | Souris | Regarder |
-| Maj | Sprinter |
-| Espace | Sauter, frein à main |
-| F / Entrée | Voler, monter, descendre |
-| E | Traboules, boutiques, missions |
-| Clic droit / gauche | Viser / tirer ou frapper |
-| Molette, 1 à 4 | Changer d'arme |
-| R, H | Recharger, klaxon |
-| M | Carte |
-| P / Échap | Pause |
+| Maj | Courir |
+| Espace | Sauter ; en voiture : frein à main |
+| F | Monter dans un véhicule, en descendre |
+| E | Agir : entrer, parler, ramasser |
+| Clic droit, clic gauche | Viser, tirer ou frapper |
+| Tab (maintenu) | Roue des armes |
+| R | Recharger |
+| M, T | Carte, téléphone |
+| Échap | Pause |
+
+En bas à droite de l'écran, le jeu affiche la touche utile là où vous êtes.
 
 ## Organisation du code
 
@@ -113,19 +131,24 @@ npm run build      # version statique dans web/dist/
 
 ## English summary
 
-A complete browser version of the game built with three.js. It loads the
-IGN BD TOPO slice of rue de la République used by the Unreal project and
-extends it procedurally to the Rhône and Saône quays and Place Bellecour.
-Features: on-foot combat, car theft and arcade driving, AI traffic and
-pedestrians, a 1–5 star wanted system with pathfinding police and a
-helicopter, traboules to lose the police, ten story missions (stealing
-Pralus pralines in Lyon and selling them on through a fence), shops,
-20 hidden bags of pralines, day/night cycle, minimap with GPS, gamepad support and
-local saves. Place Bellecour is the starting point, with the Louis XIV
-statue, the tourist office, a rideable big wheel, metro stations and
-Fourvière on the skyline; six real shops around it (McDonald's, Starbucks,
-Fnac, H&M, Monoprix, the tourist office) can be entered, with hold-ups,
-cooking, toilets, shoplifting, a fitting room and more. Shops show their
-real signs, with simplified logos (owner's decision, see
-docs/qa/brands-rule.md). Run `npm install && npm run dev` in `web/` after pulling the
-LFS file above.
+**Frozen since 22 December 2026.** Work goes on with the Unreal game
+([roadmap](../production/roadmap.md)); only fixes for crashes and blocked
+players are still taken here.
+
+A browser version of the game made with three.js. It covers a large part of
+central Lyon (the Presqu'île, Vieux Lyon, Fourvière, the slopes of the
+Croix-Rousse, part of the left bank), built from open data and street
+photographs. Characters come from Microsoft Rocketbox and the music from
+Kevin MacLeod; see the [third-party notices](../THIRD_PARTY_NOTICES.md).
+
+What is in it: walking, shooting and driving, traffic and passers-by, a 1 to
+5 star police with patrol cars and a helicopter, traboules to lose them, ten
+story missions, shops, flats and a metro to walk into, boats, many side
+activities, a day and night cycle, weather, a gamepad and local saves. Shops
+show their real signs, some with simplified logos (owner's decision, see
+[the brands rule](../docs/qa/brands-rule.md)).
+
+To run it: `git lfs pull` (about 200 MB), then `npm install && npm run dev` in
+`web/`. The photographed façades are optional (2.7 GB):
+`sh tools/facades/fetch.sh` from the root of the repository. The pause menu
+lists every key.

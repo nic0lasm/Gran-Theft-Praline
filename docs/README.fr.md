@@ -12,8 +12,9 @@ mémoire et ne guident plus le travail.
 | Document | À quoi il répond |
 | ---- | ---- |
 | [Concept du jeu](../design/gdd/game-concept.fr.md) | Ce qu'est le jeu, pour qui, et ce qu'il n'est pas |
-| [Feuille de route](../production/roadmap.fr.md) | La tranche, ses trois jalons et les dates |
-| [Tableau de bord](../production/roadmap-status.fr.md) | Ce qui est prouvé aujourd'hui, porte par porte |
+| [Feuille de route](../production/roadmap.fr.md) | Quelle version continue, les étapes et leurs critères |
+| [Tableau de bord](../production/roadmap-status.fr.md) | Ce qui est prouvé aujourd'hui, étape par étape |
+| [Contribuer](../CONTRIBUTING.fr.md) | Où l'aide est utile, comment lancer et tester |
 | [Décisions d'architecture](adr/) | Pourquoi chaque grand choix technique a été fait |
 
 ## Décisions d'architecture (ADR)

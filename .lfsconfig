@@ -1,0 +1,5 @@
+# The photographed blocks of the web version weigh several GB (every version
+# is kept): a clone leaves them out. tools/facades/fetch.sh fetches the
+# version the game uses. By hand: git lfs pull --include="..." --exclude=""
+[lfs]
+	fetchexclude = assets/geo/processed/photos/**

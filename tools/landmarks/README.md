@@ -221,7 +221,7 @@ node dump-upper.cjs --url 'http://127.0.0.1:5173/?sanstrous' --out upper-walls.j
 node holes.mjs --walls upper-walls.json --models ../../assets/geo/processed/photos/<version> [--only plateau-] --write 1
 ```
 
-The models must be pulled from LFS first (`git lfs pull -I "assets/geo/processed/photos/<version>/*"`).
+The models must be pulled from LFS first (`git lfs pull -I "assets/geo/processed/photos/<version>/*" -X ""`).
 Run it again after any new bake of the blocks.
 
 **Curtains.** A wall none of the street views saw (the side of a tall

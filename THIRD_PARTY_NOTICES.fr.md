@@ -22,11 +22,19 @@ L'origine exacte de chaque asset est dans [assets/SOURCES.md](assets/SOURCES.md)
 Les textures des îlots photographiés ilot-112, 132, 169, 171, 178, 182, 185 et 189
 (`assets/geo/processed/photos/presquile-6/`) sont des adaptations des photos sous CC BY-SA 4.0
 ci-dessus et sont partagées sous la même licence (https://creativecommons.org/licenses/by-sa/4.0/deed.fr).
+Il en va de même des textures peintes d'après ces photographes dans toutes les versions suivantes
+des photos (Vieux Lyon depuis lyon-8, rues piétonnes depuis lyon-33) ; les îlots sont listés
+version par version dans `assets/SOURCES.md`.
 
 Les tables dérivées (bâtiments, voies, commerces) sont produites à partir de
 ces sources par `tools/city` et `tools/geo-pipeline`. Au sens de l'ODbL, la
 base dérivée s'obtient en lançant ces outils (aucune clé nécessaire) ; le jeu
 empaqueté ne contient que la géométrie générée.
+
+La version web, elle, contient dans ce dépôt des tables adaptées
+d'OpenStreetMap (`web/src/world/osmShops.json`, `osmBellecour.json`,
+`osmBellecourPlace.json`, `osmSliceStreet.json`). Elles sont sous ODbL 1.0, pas
+sous licence MIT.
 
 ## Moteur, animation et art
 
@@ -62,6 +70,16 @@ Intérieur de référence du fast-food. Sous licence CC BY 4.0 (https://creative
 - "Set of 3 Self-Service Kiosks" by ahmed kanana (https://www.fab.com/listings/6f0ebc82-dbda-4c39-a244-c36dedb7f71c), CC BY 4.0
 
 La liste complète est dans `assets/SOURCES.md`.
+
+### Jeu web : bibliothèques de code et personnages
+
+| Élément | Source | Licence |
+| ---- | ---- | ---- |
+| three.js | https://github.com/mrdoob/three.js, © three.js authors | MIT |
+| Jolt Physics, compilé en WebAssembly (JoltPhysics.js) | https://github.com/jrouwe/JoltPhysics.js, © Jorrit Rouwe | MIT |
+| meshoptimizer | https://github.com/zeux/meshoptimizer, © Arseny Kapoulkine | MIT |
+| Transcodeur Basis Universal (`web/public/basis/`), tiré du paquet three.js | https://github.com/BinomialLLC/basis_universal, © Binomial LLC | Apache 2.0 ; `basis_transcoder.js` est modifié ici : ses fonctions de liaison sont bâties sans `new Function()` |
+| Personnages et capture de mouvement (`assets/avatars/`, `assets/motions/`) | Microsoft Rocketbox, https://github.com/microsoft/Microsoft-Rocketbox, © Microsoft Corporation ; convertis et compressés | MIT (`LICENSE.md` dans les deux dossiers) |
 
 ### Son du jeu web (assets/audio)
 

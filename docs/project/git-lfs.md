@@ -16,6 +16,12 @@
   location to be decided).
 - Before a push that adds binaries, check what goes to LFS:
   `git lfs status` and `git lfs ls-files --size`.
+- The photographed blocks of the web version
+  (`assets/geo/processed/photos/`) weigh several GB, because every version is
+  kept. `.lfsconfig` leaves them out of a clone and of a plain
+  `git lfs pull`. `sh tools/facades/fetch.sh` fetches the version the game
+  uses. By hand, `--include` alone fetches nothing: add an empty exclude,
+  `git lfs pull --include="assets/geo/processed/photos/<version>/*" --exclude=""`.
 
 ## Quota
 

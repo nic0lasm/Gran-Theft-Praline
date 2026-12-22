@@ -1,23 +1,61 @@
 # Tableau de bord : où en est le jeu
 
 *Version anglaise : [roadmap-status.md](roadmap-status.md). Roadmap : [roadmap.fr.md](roadmap.fr.md). Systèmes : [systems-inventory.fr.md](systems-inventory.fr.md).*
-*Mis à jour à chaque jalon et à chaque bilan. Dernière mise à jour : 2026-11-24 (`next` = `main` = candidat 76 ; roadmap version 6).*
+*Mis à jour à chaque étape et à chaque bilan. Dernière mise à jour :
+2026-12-22 (roadmap version 7 ; `next` = candidat 103, dernière version jouée
+= candidat 115).*
 
 Légende : ✅ prouvé dans le jeu packagé · 🟡 en partie · ⬜ pas fait · ❓ pas mesuré, on ne sait pas · ❄️ gelé
 
-## Cible en cours : le jalon A sur le circuit de fuite
+## Cible en cours : l'étape 1a, fluide et net
 
-Critères complets : [roadmap §3](roadmap.fr.md#3-ce-qui-change) et
-[§4](roadmap.fr.md#4-les-jalons).
+Critères : [roadmap §4](roadmap.fr.md#4-les-étapes).
 
-| Jalon | Visé | Statut | Dernière preuve |
-| ---- | ---- | ---- | ---- |
-| A1. Le circuit tient (points 1 à 6 de la grille) | 27 novembre 2026 | 🟡 3 points sur 6 ; le circuit n'est pas encore choisi | candidat 76, 24 nov. |
-| A2. Ce que la caméra voit (points 7 à 9) | 1er décembre 2026 | ⬜ 0 sur 3 | candidat 76, 24 nov. |
-| A3. La vidéo de 3 minutes, puis l'essai manette en main (point 10) | Vers le 4 décembre 2026 | ⬜ | |
-| B. Les 10 minutes | Fin décembre 2026, redaté au jalon A | ⬜ | |
-| C. Les 5 paires photo / capture | Fin janvier 2027 | 🟡 une seule planche : 1/5 sur deux vues, 0 sur trois | candidat 17b, 12 nov. |
-| Package PC sans plantage (chaque porte) | Permanent | ✅ aucun plantage aux portes 70 à 77 | 24 nov. |
+| Étape | Statut | Dernière preuve |
+| ---- | ---- | ---- |
+| 0. Comparer | ✅ le jeu Unreal continue | partie à la main, 22 déc. |
+| 1a. Fluide et net | 🟡 les causes des saccades et du flou sont recherchées | partie à la main, 22 déc. |
+| 1b. Bouger | ⬜ | |
+| 1c. Dans le navigateur | ⬜ le module Pixel Streaming n'est pas encore dans le projet | |
+| 2. Fuir (la grille de 10 points) | ⬜ 3 sur 10 à la dernière lecture complète | candidat 76, 24 nov. |
+| 3. Embellir (5 vues photo / capture) | ⬜ 1 sur 5 | candidat 17b, 12 nov. |
+| 4. Raconter | ⬜ | |
+
+## Candidat 115, 22 décembre
+
+Une version de développement du 28 novembre, sur le PC de référence, en 1080p
+avec les réglages les plus élevés.
+
+| Quoi | Résultat |
+| ---- | ---- |
+| Joué à la main | Jouable, image convaincante ; saccades et flou visibles |
+| Parcours automatique de deux minutes | Aucun plantage. Temps d'image : médiane 14,9 ms, p95 20,7 ms, 98,2 % sous 33,3 ms |
+| Démarrage | Première image après 76 s, puis environ 15 s de saccades |
+| Mémoire vidéo | 7,8 Go utilisés sur 8 |
+| Vu dans le parcours automatique | Pilote automatique coincé 3 fois, héros sans cheveux et bras écartés au départ, ombres noires, texte rouge du moteur, enseignes vides |
+| Contrôle de poursuite de la police | Échoue : les unités restent trop loin du joueur |
+
+Le parcours automatique et la personne qui joue ne sont pas d'accord sur la
+fluidité : la moyenne n'est pas la mesure à suivre.
+
+## Version web
+
+Gelée le 22 décembre 2026 après une dernière mise à jour : commandes plus
+claires, roue des armes réparée, marche plus vive, activités annexes qu'on
+peut terminer.
+
+| Quoi | État |
+| ---- | ---- |
+| Histoire | Dix missions, jouées de bout en bout par un test automatique, avec un échec à chaque étape |
+| Activités annexes | 19 testées avec une mort et une arrestation en plein milieu |
+| Façades | Floues de près ou manquantes sur plus de la moitié de leur longueur |
+| Fluidité | Pas mesurée à la main sur le portable visé ❓ |
+| Commandes | Refaites le 22 décembre, pas encore jugées par un joueur ❓ |
+
+---
+
+*Ci-dessous : le relevé de novembre, gardé tel qu'il a été écrit sous la
+version 6 de la roadmap.*
 
 ## La grille de 10 points, candidat 76
 

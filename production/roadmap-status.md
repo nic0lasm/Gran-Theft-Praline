@@ -1,23 +1,59 @@
 # Dashboard: where the game stands
 
 *French version: [roadmap-status.fr.md](roadmap-status.fr.md). Roadmap: [roadmap.md](roadmap.md). Systems: [systems-inventory.md](systems-inventory.md).*
-*Updated at every milestone and every review. Last update: 2026-11-24 (`next` = `main` = candidate 76; roadmap version 6).*
+*Updated at every step and every review. Last update: 2026-12-22 (roadmap
+version 7; `next` = candidate 103, last played build = candidate 115).*
 
 Legend: ✅ proven in the packaged game · 🟡 partly · ⬜ not done · ❓ not measured, unknown · ❄️ frozen
 
-## Current target: milestone A on the getaway circuit
+## Current target: step 1a, smooth and sharp
 
-Full criteria: [roadmap §3](roadmap.md#3-what-changes) and
-[§4](roadmap.md#4-the-milestones).
+Criteria: [roadmap §4](roadmap.md#4-the-steps).
 
-| Milestone | Target | Status | Latest proof |
-| ---- | ---- | ---- | ---- |
-| A1. The circuit holds (grid points 1 to 6) | 27 November 2026 | 🟡 3 points out of 6; the circuit is not chosen yet | candidate 76, 24 Nov |
-| A2. What the camera sees (points 7 to 9) | 1 December 2026 | ⬜ 0 out of 3 | candidate 76, 24 Nov |
-| A3. The 3-minute video, then the hands-on session (point 10) | Around 4 December 2026 | ⬜ | |
-| B. The 10 minutes | End of December 2026, re-dated at milestone A | ⬜ | |
-| C. The 5 photo / capture pairs | End of January 2027 | 🟡 a single board: 1/5 on two views, 0 on three | candidate 17b, 12 Nov |
-| PC package without crashes (every gate) | Permanent | ✅ no crash at gates 70 to 77 | 24 Nov |
+| Step | Status | Latest proof |
+| ---- | ---- | ---- |
+| 0. Compare | ✅ the Unreal game goes on | hands-on session, 22 Dec |
+| 1a. Smooth and sharp | 🟡 the causes of the stutter and the blur are being looked for | hands-on session, 22 Dec |
+| 1b. Move | ⬜ | |
+| 1c. In the browser | ⬜ the Pixel Streaming plugin is not in the project yet | |
+| 2. Flee (the 10-point grid) | ⬜ 3 out of 10 at the last full reading | candidate 76, 24 Nov |
+| 3. Look right (5 photo / capture views) | ⬜ 1 out of 5 | candidate 17b, 12 Nov |
+| 4. Tell | ⬜ | |
+
+## Candidate 115, 22 December
+
+A development build of 28 November, on the reference PC, at 1080p with the
+highest settings.
+
+| What | Result |
+| ---- | ---- |
+| Played by hand | Playable, convincing image; visible stutter and blur |
+| Automatic two-minute run | No crash. Frame time: median 14.9 ms, p95 20.7 ms, 98.2 % under 33.3 ms |
+| Start | First picture after 76 s, then about 15 s of stutter |
+| Video memory | 7.8 GB used out of 8 |
+| Seen in the automatic run | Automatic driver stuck 3 times, hero without hair and with arms out at the start, black shadows, red engine text, blank shop signs |
+| Police chase check | Fails: the units stay too far from the player |
+
+The automatic run and the person playing do not agree on fluidity: the
+average is not the measure to follow.
+
+## Web version
+
+Frozen on 22 December 2026 after a last update: clearer controls, a repaired
+weapon wheel, a quicker walk, side activities that can be finished.
+
+| What | State |
+| ---- | ---- |
+| Story | Ten missions, run from start to finish by an automatic test, a failure at each step included |
+| Side activities | 19 tested against death and arrest in the middle |
+| Façades | Soft up close or missing for more than half of their length |
+| Fluidity | Not measured by hand on the target laptop ❓ |
+| Controls | Remade on 22 December, not yet judged by a player ❓ |
+
+---
+
+*Below: the record of November, kept as it was written under version 6 of the
+roadmap.*
 
 ## The 10-point grid, candidate 76
 

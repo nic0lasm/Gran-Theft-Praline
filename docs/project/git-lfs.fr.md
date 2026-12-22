@@ -16,6 +16,12 @@
   emplacement à décider).
 - Avant un push qui ajoute des binaires, vérifier ce qui part en LFS :
   `git lfs status` et `git lfs ls-files --size`.
+- Les îlots photographiés de la version web
+  (`assets/geo/processed/photos/`) pèsent plusieurs Go, car chaque version est
+  gardée. `.lfsconfig` les laisse hors d'une copie du dépôt et d'un simple
+  `git lfs pull`. `sh tools/facades/fetch.sh` récupère la version utilisée par
+  le jeu. À la main, `--include` seul ne récupère rien : ajoutez une exclusion
+  vide, `git lfs pull --include="assets/geo/processed/photos/<version>/*" --exclude=""`.
 
 ## Quota
 

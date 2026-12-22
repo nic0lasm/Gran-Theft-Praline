@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Roadmap / Feuille de route
+    url: https://github.com/nic0lasm/Gran-Theft-Praline/blob/main/production/roadmap.md
+    about: What is being worked on, and what waits / Ce qui est en cours, et ce qui attend
+  - name: Contributing / Contribuer
+    url: https://github.com/nic0lasm/Gran-Theft-Praline/blob/main/CONTRIBUTING.md
+    about: Where help is most useful / Où l'aide sert le plus
