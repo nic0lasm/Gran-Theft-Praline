@@ -10,7 +10,7 @@ panorama sees the texel."""
 import sys, os, json, glob, numpy as np, cv2, time
 from blk import Block
 from pano import Pano, project, sample, rot
-from register import neighbours, PLAN
+from register import neighbours, PLAN, OFF
 from conf import wpath, SLICE as SLICE_PATH
 from poorwalls import poor_walls
 from fronts import fronts as make_fronts
@@ -308,6 +308,16 @@ def main(bid, regs_min=0.3):
     # replace are left out of the pieces
     names = set(PLAN[bid]['buildings'])
     fr = make_fronts(B, PLAN[bid], SLICE, TARGET, [i for i, w in enumerate(SLICE['walls']) if w[0] in names])
+    # (SCAFFOLD=<front j,...>: walls under scaffolding when the photomesh was flown, bare in the street pictures:
+    # the scaffolding, up to 2.5 m before them, hides nothing)
+    for f in [fr[int(j)] for j in os.environ.get('SCAFFOLD', '').split(',') if j]:
+        (x0, z0, x1, z1), (nx, nz) = f['wall'], f['n']
+        px, pz = Xall[:, 0] - OFF[0] - x0, Xall[:, 2] - OFF[1] - z0
+        L = np.hypot(x1 - x0, z1 - z0)
+        u, d = (px * (x1 - x0) + pz * (z1 - z0)) / L, px * nx + pz * nz + f['back']
+        gone = (d > 0.15) & (d < 2.5) & (u > -1.5) & (u < L + 1.5)
+        Xall = Xall[~gone]
+        print('  scaffolding before front', f['wi'], int(gone.sum()), 'points left out')
     dropped = np.zeros(len(B.I), bool)
     for f in fr:
         dropped[f['drop']] = True
@@ -487,6 +497,11 @@ def main(bid, regs_min=0.3):
             g = np.median(R, 0) / np.maximum(np.median(S, 0), 1e-3)
         else:
             g = np.ones(3)
+        if RDC:
+            # (the band shared with the front is often a dark fascia or a shadow under a cornice: brought to the
+            # front's stone, the whole shop burnt out, in false colours)
+            m = g.mean()
+            g = np.clip(g / m, 0.8, 1.25) * np.clip(m, 0.5, 2.2)
         gains.append(g)
         for t, (ok, col, wgt) in zip(texels, per):
             # insert where better than the worst kept sample

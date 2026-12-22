@@ -15,11 +15,17 @@ where most pictures see past them. Where the pictures disagree (AGREE) or see no
 trusted; a wall goes to the game (`rdc` in the plan) only where its sheet is trusted over most of its
 length and height (RDC_COVER), and over most of its lowest 1.6 m (RDC_LOW), the cars' height."""
 import os, json, numpy as np, cv2
+from blk import ground as street_y
 
 OFF = (166.55, 36.35)
 BAND = 0.6  # metres of the front above the cut painted with the ground floor (colour match)
 UNDER = 0.4  # metres under the block's ground the sheet goes down (streets that slope)
-MAX_BACK = 0.6  # walls whose photographed front stands further behind the game's wall line are left
+# The poses of pictures on foot carry a lift (walk/export.py LIFT) that puts the upper floors on the photomesh's
+# own; the ground does not have that offset, and the pavement came up the foot of the walls by as much.
+# RDC_LIFT=<that lift>: taken back at the pavement, less and less up to the front above, which keeps it; and
+# so is what the street rises or falls along the wall from the block's ground, where the game's street is.
+RDC_LIFT = float(os.environ.get('RDC_LIFT', 0))
+MAX_BACK = float(os.environ.get('RDC_BACK', 0.6))  # walls whose photographed front stands further behind the game's wall line are left
 
 
 def rdc_fronts(block, plan, target, fr):
@@ -48,7 +54,11 @@ def rdc_fronts(block, plan, target, fr):
         pos = np.empty((h, w, 3), np.float32)
         pos[..., 0] = ox + tx * us[None, :] + nx * off
         pos[..., 2] = oz + tz * us[None, :] + nz * off
-        pos[..., 1] = ys[:, None]
+        sink = np.zeros(w, np.float32)
+        if RDC_LIFT:
+            d = street_y(pos[0, :, 0] + nx, pos[0, :, 2] + nz) - ground
+            sink = RDC_LIFT + np.clip(np.where(np.isfinite(d), d, 0), -0.8, 0.8)
+        pos[..., 1] = ys[:, None] + np.clip((y_top - ys) / (y_top - ground), 0, 1)[:, None] * sink[None, :]
         # (the columns the front above stands on: its own ok mask's columns)
         col = f['ok'].any(0)
         pos[:, ~col] = np.nan
@@ -156,6 +166,15 @@ def save(t, img, has, bid, j, out_dir, target):
         gain = np.where(np.isfinite(gain), gain, gm)
     else:
         gain = np.ones((w, 3), np.float32)
+    # (a sunny pavement or a pale shop front under a front seen in the shade: held under the white)
+    lit = np.where(has, img.max(-1), np.nan)[nb:]
+    seen = np.isfinite(lit).sum(0) > 0.2 * lit.shape[0]
+    if seen.any():
+        p = np.full(w, np.nan, np.float32)
+        p[seen] = np.nanpercentile(lit[:, seen], 85, axis=0)
+        p = np.interp(np.arange(w), np.flatnonzero(seen), p[seen]).astype(np.float32)
+        p = cv2.GaussianBlur(p[None], (0, 0), sigmaX=sg / 2, sigmaY=0.1)[0]
+        gain = gain * np.minimum(1.0, 0.86 / np.maximum(p * gain.max(-1), 1e-3))[:, None]
     img = np.clip(img * gain[None], 0, 1)
     # rows under the cut only
     img, has_, ok = img[nb:], has[nb:], f['ok'][nb:]

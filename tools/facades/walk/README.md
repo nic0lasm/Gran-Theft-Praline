@@ -305,3 +305,35 @@ node ../../landmarks/loinroofs.mjs --in <folder of the new -pres models> --out /
 node ../../landmarks/holes.mjs --walls upper-walls.json --models ../../../assets/geo/processed/photos/lyon-36 \
     --only ilot-001,ilot-014,nord-001 --curtains /tmp/curt --stretch 40 --sky 1.0 --minh 1.5 --write 1
 ```
+
+## Rue Victor-Hugo and the south of the Presqu'île (lyon-37)
+
+Measured from every road section of the plan (rays to the walls): of 145 km of street front, 55 km have a sharp
+picture, 67 km only the photomesh (the game's own floors up close). Rue Victor-Hugo, next to the start of the
+game, had 40 m sharp out of a kilometre: no car drives there, and lyon-33 had lost its district to a bent model.
+
+- 49 blocks (`sud-*` and `ilot-15x` to `18x`, 5 km of street walls without a picture); 2,526 pictures, the trike
+  walks of ecartip (2025 and 2026), nuxper_np's (2025, CC BY-SA) and the Grand Lyon cars of the cross streets.
+  SIFT 32 pictures a minute on 4 CPUs; districts under 900 pictures (one of 1,155 never got through its global
+  adjustment, one of 510 took 25 minutes).
+- Long pedestrian streets walked in one go come out bent over hundreds of metres: `icp.py` stops at 0.28 m and no
+  rigid fit holds. `COARSE=1` in `export.py` fits wide pieces first (every 40 m, then every 25 m, walls caught up to
+  2 m off), before the anchors every 10 m: the four districts end at 0.13 to 0.17 m from the walls. The fits are
+  Gauss-Newton with one look-up of the walls a round: minutes, where the general solver took an hour.
+- `SPREAD_MOST=60` for the fronts: with 48 pictures a block, whole streets of the big blocks stayed unpainted.
+- `out/<id>-check.json` takes an `accept` list too: fronts left out for the trees before them whose painting is clean.
+- Walls under scaffolding when the photomesh was flown (2023) and bare in the pictures: `SCAFFOLD=<front j,...>`
+  leaves the scaffolding out of what hides the wall. The other way round (bare in 2023, sheeted in 2025-2026), paint
+  the block in a second work folder whose `reg/` holds one rig's pictures only and take that front, when one is clean.
+- Every front and ground floor looked at on contact sheets, as before: 41 blocks painted, 35 new models kept (their
+  sharp walls from 1.7 to 4.8 km; rue Victor-Hugo from 41 to 723 m out of 765), the others keep their lyon-36 model.
+  Ground floors of 16 blocks, 77 walls. The plan has 4,220 sharp walls (4,014) and 688 ground floors (616).
+- `mark.py`, `rdc_mark.py`, `rdcmerge.mjs`, then `loinroofs.mjs` and `holes.mjs --curtains` as for lyon-36.
+
+```sh
+COARSE=1 LIFT=0.42 python3 export.py ...
+SHARP=1 TEX_TARGET=0.016 TEX_NT=4 SPREAD_MOST=60 WALK_MIX=1 PICK_SPLIT=0.5 OCC_CLEAR=2 AGREE=0.3 \
+  PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py sud-017
+RDC_LIFT=0.42 RDC_BACK=0.8 RDC_WALLS=out RDC=1 SPREAD_MOST=40 SHARP=1 TEX_TARGET=0.016 TEX_NT=6 AGREE=0.25 \
+  PICK_SPLIT=0.5 WALK_MIX=1 PAINT_LICENCES=etalab-2.0,CC-BY-SA-4.0 python3 ../texture.py sud-017
+```

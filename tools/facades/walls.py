@@ -68,6 +68,9 @@ def main(bid):
     # fronts whose painting disagrees with the photomesh's own picture (aligncheck.py), if checked
     cf = f'{OUT}/{bid}-check.json'
     rejected = set(json.load(open(cf))['reject']) if os.path.exists(cf) else set()
+    # fronts behind street trees whose painting was looked over and is clear of them (`accept`): pictures
+    # taken on foot under the crowns, or in winter, see the wall that TREE_SHADE would leave to the game
+    accepted = set(json.load(open(cf)).get('accept', [])) if os.path.exists(cf) else set()
     # the photomesh triangles some front (fronts.py) stands for: not painted as pieces
     replaced = np.zeros(len(B.I), bool)
     drops = {}
@@ -131,7 +134,7 @@ def main(bid):
             shade = shaded(x0, z0, x1, z1, -(z1 - z0) / L, (x1 - x0) / L, L)
             if os.environ.get('WALLS_DEBUG'):
                 print('  front', wi, name, 'cover', round(f['cover'], 2), 'trees', round(shade, 2), 'holes', round(f.get('hole', 0), 2))
-            if f['cover'] >= FRONT_COVER and shade <= TREE_SHADE and f['j'] not in rejected:
+            if f['cover'] >= FRONT_COVER and (shade <= TREE_SHADE or f['j'] in accepted) and f['j'] not in rejected:
                 sharp_walls.append(wi); sharp_fronts.append(f['j'])
             continue
         sel = best == wi

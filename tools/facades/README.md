@@ -275,6 +275,12 @@ sheets, 74 kept (about 1 km) on 29 blocks; turned down besides the usual: Vélo'
 courtyard railings flattened on the wall. The plan lists 616 ground floors. `unpack.mjs` now keeps a block's
 photographed primitive when its mesh also holds the missed walls painted flat (`-facades`): it kept the last
 one, two triangles, and those blocks could not be painted.
+lyon-37 did rue Victor-Hugo and the streets south of Bellecour (walk/README "Rue Victor-Hugo and the south of
+the Presqu'île"). Three things it needed: poses on foot are lifted by `LIFT` (0.42 m) so that the upper floors fall
+on the photomesh's, and the pavement came up the foot of the walls by as much: `RDC_LIFT=0.42` takes it back, less
+and less up to the front above, and follows the street's slope along the wall. `RDC_BACK=0.8` takes the shop fronts
+set a little further back. And the gain of each picture is held (2.2 at most, 25 % between channels): the band it is
+measured on is often a dark fascia, and shops came out burnt, in false colours; the wall's own is held under the white.
 
 ```sh
 python3 rig.py                                          # once, after some registrations
