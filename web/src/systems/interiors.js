@@ -724,7 +724,7 @@ export class InteriorSystem {
           if (dd < best && d.nx * nx + d.nz * nz > 0.99) { best = dd; house = d; }
         }
         if (!house) continue;
-        if (!g.reachable(house.x + nx * 3, house.z + nz * 3)) continue; // (its way out, see leave)
+        if (!this.exitOk(house.x + nx * 3, house.z + nz * 3)) continue; // (its way out, see leave)
         freeDoors.splice(freeDoors.indexOf(house), 1);
         const door = { x: house.x + nx * 1.6, z: house.z + nz * 1.6, nx, nz, label: `Immeuble, n° ${house.num}`, generic: true };
         if (taken.some((d) => dist(d.x, d.z, door.x, door.z) < 24)) continue;
@@ -733,7 +733,7 @@ export class InteriorSystem {
         this.shops.push({ def: room.def, B: room.B, door, index: room.index });
         continue;
       }
-      if (!g.reachable(x + nx * 1.8, z + nz * 1.8)) continue; // (its way out, see leave)
+      if (!this.exitOk(x + nx * 1.8, z + nz * 1.8)) continue; // (its way out, see leave)
       // Facade dressing: carriage door or bistro front.
       const wallD = Math.max(0.3, g.rayDistance(x, z, -nx, -nz, 4, 0.05, (t) => t === T.BUILD) + 0.03);
       const fx = x - nx * (wallD - 0.05), fz = z - nz * (wallD - 0.05);
@@ -792,7 +792,7 @@ export class InteriorSystem {
       const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true, club: true };
       // Out on the street (leave() sets him down 1.4 m out), clear of the
       // other doors.
-      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (!this.exitOk(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
       if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
       door.ring = this.genericRing(room, ringMat, door);
       if (world.furniture) world.furniture.clearAround(door.x + f.nx * 1.2, door.z + f.nz * 1.2, 2.2);
@@ -817,7 +817,7 @@ export class InteriorSystem {
       const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
       // Out on the street (leave() sets him down 1.4 m out), clear of the
       // other doors.
-      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (!this.exitOk(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
       if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
       door.ring = this.genericRing(room, ringMat, door);
       const shop = { def: room.def, B: room.B, door, index: room.index, bank: { name: f.name, week: parseHours(f.hours) || usualHours('bank') } };
@@ -838,7 +838,7 @@ export class InteriorSystem {
       const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
       const wx = f.x + tx * e, wz = f.z + tz * e;
       const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
-      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (!this.exitOk(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
       if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
       door.ring = this.genericRing(room, ringMat, door);
       const shop = { def: room.def, B: room.B, door, index: room.index, jewel: { name: f.name, week: parseHours(f.hours) || usualHours('jewels') } };
@@ -861,7 +861,7 @@ export class InteriorSystem {
       const tx = f.nz, tz = -f.nx, e = Math.max(-f.w / 2 + 0.7, Math.min(f.w / 2 - 0.7, f.door || 0));
       const wx = f.x + tx * e, wz = f.z + tz * e;
       const door = { x: wx + f.nx * 1.3, z: wz + f.nz * 1.3, nx: f.nx, nz: f.nz, label: f.name, generic: true };
-      if (!g.reachable(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
+      if (!this.exitOk(door.x + f.nx * 1.4, door.z + f.nz * 1.4)) continue;
       if (this.shops.some((s) => dist(s.door.x, s.door.z, door.x, door.z) < 4)) continue;
       door.ring = this.genericRing(room, ringMat, door);
       const shop = { def: room.def, B: room.B, door, index: room.index, clothes: { name: f.name, kind, week: parseHours(f.hours) || usualHours('clothes') } };
@@ -932,7 +932,18 @@ export class InteriorSystem {
   // The marker ring on the pavement before a generic door (hidden until near).
   // (Flat, so drawn in one pass: three draws a see-through two-sided material
   // twice, picking its program again each time.)
+  // A door's way out (x, z) joins the streets: no street bin stands on it
+  // or by it (the bins give way to the doors), and it is reachable.
+  exitOk(x, z) {
+    const f = this.game.world.furniture;
+    if (f && f.clearBinsAt) f.clearBinsAt(x, z);
+    return this.game.grid.reachable(x, z);
+  }
+
   genericRing(room, ringMat, door) {
+    // (no street bin standing where its exit sets the player down, nor
+    // beside it: the player is set down with a free cell all round)
+    if (this.game.world.furniture) this.game.world.furniture.clearAround(door.x + door.nx * 1.4, door.z + door.nz * 1.4, 2.4, true);
     if (!ringMat[room.def.brand]) ringMat[room.def.brand] = new THREE.MeshBasicMaterial({ color: BRANDS[room.def.brand].color, transparent: true, opacity: 0.5, side: THREE.DoubleSide, forceSinglePass: true });
     const ring = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.75, 0.95, 32)), ringMat[room.def.brand]);
     ring.rotation.x = -Math.PI / 2;

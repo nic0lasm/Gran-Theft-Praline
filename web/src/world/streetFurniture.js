@@ -24,6 +24,7 @@ import { stopSpan } from './bellecourLanes.js';
 import { noEntrySigns } from './oneWay.js';
 import { zoneSigns, plateWords, drawZoneSigns, drawPlate, SIGN_CELLS } from './zoneEntries.js';
 import { BAY_W, SHOP_BAYS } from './textures.js';
+import { wasteBinGeometries, BIN_SIZE } from './wasteBins.js';
 import { makeRng } from '../util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -125,7 +126,7 @@ function bikePlateTex() {
 // Items a car can knock over or snap off (systems/debris.js says how hard
 // a blow it takes), with the height of their middle.
 const KNOCK = { bin: 0.5, meter: 0.8, sign: 1.2, bike: 0.5, velov: 0.5, hydrant: 0.35, table: 0.4, chair: 0.45, parasol: 1.2, bucket: 0.2, bloom: 0.25, fruit: 0.3, stall: 0.4,
-  bollard: 0.5, barrier: 0.5, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5, shelter: 1.25 };
+  bollard: 0.5, barrier: 0.5, compost: 0.7, silo: 0.8, stop: 1.3, taxi: 1.3, mupi: 1.3, cabinet: 0.7, totem: 1.15, hoop: 0.25, dock: 0.5, books: 0.9, signal: 1.5, shelter: 1.25 };
 
 // A barrier section is drawn at this length (metres between its posts),
 // stretched along its rail to its own (one mesh for them all: fewer objects
@@ -146,10 +147,81 @@ export function buildStreetFurniture(world) {
   // Cells of low furniture the player can vault (benches, blocks, bins, hydrants).
   const lowCells = g.low || (g.low = new Set());
   const low = (x, z) => { if (g.type(x, z) === T.OBST) lowCells.add(key(g.ix(x), g.iz(z))); };
+  // (what a solid cell was before: OPEN, or ROAD under a bin standing in
+  // the parking lane)
+  const solidWas = new Map();
   const take = (x, z, r = 0, solid = false) => {
     const i0 = g.ix(x), j0 = g.iz(z), R = Math.ceil(r);
     for (let j = j0 - R; j <= j0 + R; j++) for (let i = i0 - R; i <= i0 + R; i++) taken.add(key(i, j));
     if (solid && g.type(x, z) === T.OPEN) { g.set(i0, j0, T.OBST); solids.add(key(i0, j0)); }
+  };
+  // A box w x d turned by ry on the ground: its cells taken and made solid
+  // (on the pavement, and on the carriageway too where road says so: a bin
+  // in a car's place along the kerb); the keys of the cells it made solid.
+  const takeBox = (x, z, ry, w, d, road) => {
+    const ax = Math.cos(ry), az = -Math.sin(ry), fx = Math.sin(ry), fz = Math.cos(ry), cells = [];
+    for (let a = -w / 2 + 0.15; a <= w / 2 - 0.1; a += 0.35) {
+      for (let b = -d / 2 + 0.15; b <= d / 2 - 0.1; b += 0.35) {
+        const px = x + ax * a + fx * b, pz = z + az * a + fz * b, i = g.ix(px), j = g.iz(pz), k = key(i, j), t = g.type(px, pz);
+        taken.add(k);
+        if (solids.has(k) || !(t === T.OPEN || (road && t === T.ROAD))) continue;
+        g.set(i, j, T.OBST); solids.add(k); solidWas.set(k, t); cells.push(k);
+      }
+    }
+    take(x, z, 1);
+    return cells;
+  };
+  // The street bins ({ x, z, r }: systems/parkedCars.js leaves no car
+  // where one stands).
+  const bins = [];
+  const binCells = new Map(); // solid cell -> its bin
+  let binsCleared = 0;
+  const binMoves = [0, 0, 0]; // (in place, moved, left overlapping)
+  const skipCells = [];
+  // (a bin's box clear of what already stands: no solid cell under it, no
+  // lamp post nor tree trunk within it)
+  const binFits = (x, z, ry, w, d) => {
+    const ax = Math.cos(ry), az = -Math.sin(ry), fx = Math.sin(ry), fz = Math.cos(ry);
+    for (let a = -w / 2 + 0.1; a <= w / 2 - 0.05; a += 0.3) {
+      for (let b = -d / 2 + 0.1; b <= d / 2 - 0.05; b += 0.3) if (solids.has(key(g.ix(x + ax * a + fx * b), g.iz(z + az * a + fz * b)))) return false;
+    }
+    const r2 = (Math.hypot(w, d) / 2 + 0.2) ** 2;
+    for (const l of world.lamps) if ((l.x - x) ** 2 + (l.z - z) ** 2 < r2) return false;
+    for (const t of world.trees) if ((t.x - x) ** 2 + (t.z - z) ** 2 < r2) return false;
+    // (posts and the like that stand on the carriageway or make no cell solid)
+    if (!standing) {
+      standing = new Map();
+      for (const k of STANDING) for (const it of L[k]) { const c = Math.floor(it.x / 4) * 65536 + Math.floor(it.z / 4); const l = standing.get(c); if (l) l.push(it); else standing.set(c, [it]); }
+    }
+    for (let a = Math.floor((x - 2) / 4); a <= Math.floor((x + 2) / 4); a++) {
+      for (let b = Math.floor((z - 2) / 4); b <= Math.floor((z + 2) / 4); b++) {
+        for (const it of standing.get(a * 65536 + b) || []) {
+          const dx = it.x - x, dz = it.z - z;
+          if (Math.abs(dx * ax + dz * az) < w / 2 + 0.12 && Math.abs(dx * fx + dz * fz) < d / 2 + 0.12) return false;
+        }
+      }
+    }
+    return true;
+  };
+  const STANDING = ['bollard', 'barrier', 'hoop', 'dock', 'totem', 'sign', 'signal', 'meter', 'bin', 'mupi', 'column', 'hydrant', 'cabinet', 'stop', 'taxi', 'shelter', 'bench', 'toilet', 'fountain', 'books', 'block', 'riser', 'camMast'];
+  let standing = null;
+  const putBin = (kind, x, z, ry, road) => {
+    const S = BIN_SIZE[kind], back = S.d / 2 + 0.28, D = S.d + (road ? 0.28 : 0);
+    // Where it stands on another thing (the survey and the inventory a little
+    // apart, a bollard, a hoop of a rack): moved along the kerb, up to 2 m.
+    {
+      const ax = Math.cos(ry), az = -Math.sin(ry);
+      for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2, -2]) {
+        if (binFits(x + ax * o, z + az * o, ry, S.w, D)) { x += ax * o; z += az * o; binMoves[Math.abs(o) > 0 ? 1 : 0]++; break; }
+        if (o === -2) binMoves[2]++;
+      }
+    }
+    const fx = Math.sin(ry), fz = Math.cos(ry);
+    const bin = add(L[kind], x, z, ry, { cells: takeBox(x - fx * (road ? 0.14 : 0), z - fz * (road ? 0.14 : 0), ry, S.w, S.d + (road ? 0.28 : 0), road), road });
+    bins.push({ x, z, r: Math.hypot(S.w, S.d) / 2 + (road ? 0.3 : 0) });
+    for (const c of bin.cells) binCells.set(c, bin);
+    if (!road) return;
+    bin.guard = add(L.guard, x - fx * back, z - fz * back, ry, { sx: (S.w - 0.12) / 0.76 });
   };
   for (const l of world.lamps) take(l.x, l.z, 1);
   for (const t of world.trees) take(t.x, t.z, 1);
@@ -158,8 +230,8 @@ export function buildStreetFurniture(world) {
   for (const t of world.traboules) if (t.a) { take(t.a.x, t.a.z, 3); take(t.b.x, t.b.z, 3); } else if (t.x !== undefined) take(t.x, t.z, 3);
 
   // Items: { x, z, ry, k (scale), color }.
-  const L = { bollard: [], barrier: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
-  const add = (list, x, z, ry, extra = {}) => list.push({ x, z, ry, ...extra });
+  const L = { bollard: [], barrier: [], bin: [], hoop: [], bike: [], velov: [], dock: [], totem: [], mupi: [], column: [], meter: [], silo: [], compost: [], guard: [], sign: [], table: [], chair: [], parasol: [], stall: [], fruit: [], bucket: [], bloom: [], bench: [], signal: [], toilet: [], fountain: [], shelter: [], stop: [], taxi: [], hydrant: [], cabinet: [], books: [], block: [], camMast: [], camHead: [], camLampHead: [], camWallHead: [], riser: [], counter: [] };
+  const add = (list, x, z, ry, extra = {}) => { const it = { x, z, ry, ...extra }; list.push(it); return it; };
   const cams = [];
 
   // Placers, shared by the curb scan and by real data. ry turns the item's
@@ -197,7 +269,13 @@ export function buildStreetFurniture(world) {
     },
     mupi: (x, z, ry) => { add(L.mupi, x, z, ry + Math.PI / 2, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
     column: (x, z) => { add(L.column, x, z, rng() * 6.28, { poster: Math.floor(rng() * POSTERS.length) }); take(x, z, 2, true); },
-    silo: (x, z) => { add(L.silo, x, z, rng() * 6.28); take(x, z, 0, true); },
+    // The street bins of the waste collection (wasteBins.js): a compost
+    // module, a glass silo, the opening facing ry (a silo of the town's
+    // own, turned at random), standing in the parking lane where road.
+
+    // (one of the town's own: Bellecour's list, the scan; turned at random
+    // as ever, its draw kept)
+    silo: (x, z) => putBin('silo', x, z, rng() * 6.28, false),
     // (kind 0 no parking, 1 no entry, 2 no entry but for bicycles; the
     // no-entry signs only where a one-way street's end has them, see below:
     // the draw kept, the town's other things stay where they were)
@@ -392,6 +470,10 @@ export function buildStreetFurniture(world) {
     else if (it.kind === 'block') put.block(it.x, it.z, ry, !!it.m);
     else if (it.kind === 'camera') put.camera(it.x, it.z, ry, it.c || 1, !!it.lamp, it.wallY || 0);
     else if (it.kind === 'barrier') put.barrier(it.x, it.z, it.ry, it.len);
+    // (a former glass silo of the slice's list, given up for the collection's
+    // own: its draw and its room kept, nothing stands there)
+    // (solid as it was, until the town's own things stand: see below)
+    else if (it.kind === 'skip') { rng(); take(it.x, it.z, 0, true); skipCells.push(key(g.ix(it.x), g.iz(it.z))); }
     else if (put[it.kind]) put[it.kind](it.x, it.z, ry);
   }
 
@@ -605,6 +687,11 @@ export function buildStreetFurniture(world) {
     }
   }
 
+  // The street bins of the waste collection, last (world.js
+  // planSliceStreet): where the Métropole lists them.
+  for (const k of skipCells) if (solids.has(k)) { const ci = k % g.w; g.set(ci, (k - ci) / g.w, T.OPEN); solids.delete(k); }
+  for (const b of world.wasteBinsPlan || []) putBin(b.kind, b.x, b.z, b.ry, b.road);
+
   // ---- Meshes -------------------------------------------------------------
   // The TCL stop plate (shelters and stop poles).
   const drawTcl = (t2) => {
@@ -637,7 +724,7 @@ export function buildStreetFurniture(world) {
     list.forEach((it, i) => {
       _m.compose(_p.set(it.x, (opts.y || 0) + (it.lift || 0), it.z), _q.setFromEuler(_e.set(0, it.ry, 0)), _s.set((it.k || 1) * (it.sx || 1), it.k || 1, it.k || 1));
       im.setMatrixAt(i, _m);
-      const e = { x: it.x, z: it.z, im, i, high: !!opts.high };
+      const e = { x: it.x, z: it.z, im, i, high: !!opts.high, cells: it.cells, bin: !!opts.bin, it };
       entries.push(e);
       const ps = partsOf.get(it);
       if (ps) ps.push(e); else partsOf.set(it, [e]);
@@ -719,8 +806,17 @@ export function buildStreetFurniture(world) {
       new THREE.MeshStandardMaterial({ map: mt, roughness: 0.5, metalness: 0.45 }), L.meter);
     inst(merge([P(new THREE.BoxGeometry(0.3, 0.012, 0.26), 0, 1.552, 0.0, -0.35)]), new THREE.MeshStandardMaterial({ color: 0x14203a, roughness: 0.15, metalness: 0.6 }), L.meter, { shadow: false });
   }
-  // Glass recycling silos.
-  inst(merge([cyl(0.62, 0.62, 1.4, 0, 0.7, 0, 16), P(new THREE.SphereGeometry(0.62, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 1.4, 0)]), new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 0.6 }), L.silo);
+  // The waste collection's street bins: the compost modules and the glass
+  // silos (wasteBins.js), one atlas for both.
+  if (L.compost.length || L.silo.length) {
+    const wb = wasteBinGeometries();
+    for (const kind of ['compost', 'silo']) {
+      const im = inst(wb[kind], wb.material, L[kind], { bin: true });
+      if (im) { im.userData.cullAt = 170; im.userData.cellMin = 384; }
+    }
+    const gd = inst(merge([P(new THREE.TorusGeometry(0.38, 0.03, 6, 12, Math.PI), 0, 0.5, 0), cyl(0.03, 0.03, 0.5, -0.38, 0.25, 0, 6), cyl(0.03, 0.03, 0.5, 0.38, 0.25, 0, 6)]), steel, L.guard, { bin: true });
+    if (gd) { gd.userData.cullAt = 90; gd.userData.cellMin = 384; }
+  }
   // Road signs: pole and the disc (two faces of one texture).
   // (a thousand of them with the no-entry signs: seen to 160 m, in cells
   // of 384 m at least, as the bollards)
@@ -1152,6 +1248,10 @@ export function buildStreetFurniture(world) {
   };
   updateSignals(0);
 
+  // What a car can send flying (systems/debris.js): light items, with the
+  // height of their middle (cy) and their instances.
+  const knockables = Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, ry: it.ry || 0, kind, cy, parts: partsOf.get(it), down: false, src: it })));
+  const knockOf = new Map(knockables.map((k) => [k.src, k]));
   return {
     meshes,
     items: L,
@@ -1161,6 +1261,9 @@ export function buildStreetFurniture(world) {
     update(time) { updateSignals(time); },
     crossings,
     shelters: L.shelter.concat(L.stop),
+    // The street bins of the waste collection ({ x, z, r }).
+    bins,
+    binStats() { return { compost: L.compost.length, silo: L.silo.length, guard: L.guard.length, road: L.compost.concat(L.silo).filter((b) => b.road).length, cleared: binsCleared, moves: binMoves }; },
     // What a traffic light shows now (drivers obey it): 0 red, 1 amber, 2 green.
     // (one knocked down shows nothing: green, as far as drivers care)
     signalState(i) { return L.signal[i].down ? 2 : signalAt(L.signal[i], sigTime); },
@@ -1170,16 +1273,14 @@ export function buildStreetFurniture(world) {
       return u < 22 ? 22 - u : u < 26 ? 26 - u : SIG_CYC - u;
     },
     counts: Object.fromEntries(Object.entries(L).map(([k, v]) => [k, v.length])),
-    // What a car can send flying (systems/debris.js): light items, with the
-    // height of their middle (cy) and their instances.
-    knockables: Object.entries(KNOCK).flatMap(([kind, cy]) => (L[kind] || []).filter((it) => partsOf.has(it)).map((it) => ({ x: it.x, z: it.z, ry: it.ry || 0, kind, cy, parts: partsOf.get(it), down: false, src: it }))),
+    knockables,
     // The cells only knockable items made solid: the physics engine leaves
     // them out of its walls and gives each item its own shape instead
     // (systems/debris.js), so that a car brushing the cell does not hit a
     // metre-wide block round a post.
     looseCells() {
       const knock = new Set();
-      for (const kind of Object.keys(KNOCK)) for (const it of L[kind] || []) knock.add(key(g.ix(it.x), g.iz(it.z)));
+      for (const kind of Object.keys(KNOCK)) for (const it of L[kind] || []) { knock.add(key(g.ix(it.x), g.iz(it.z))); for (const c of it.cells || []) knock.add(c); }
       for (const [kind, list] of Object.entries(L)) if (!(kind in KNOCK)) for (const it of list) knock.delete(key(g.ix(it.x), g.iz(it.z)));
       for (const k of knock) if (!solids.has(k)) knock.delete(k);
       return knock;
@@ -1199,19 +1300,50 @@ export function buildStreetFurniture(world) {
         e.im.instanceMatrix.needsUpdate = true;
       }
       const ix = g.ix(item.x), iz = g.iz(item.z), k = key(ix, iz);
+      // (a bin: every cell of its box, back to what it was)
+      const cells = item.src && item.src.cells;
+      if (cells) {
+        for (const c of cells) {
+          const ci = c % g.w, cj = (c - ci) / g.w, was = solidWas.get(c);
+          if (down && solids.has(c)) { g.set(ci, cj, was); solids.delete(c); }
+          else if (!down && !solids.has(c) && g.cells[c] === was) { g.set(ci, cj, T.OBST); solids.add(c); }
+        }
+        return;
+      }
       if (down && solids.has(k)) { g.set(ix, iz, T.OPEN); solids.delete(k); item.solid = true; }
       else if (!down && item.solid && g.type(item.x, item.z) === T.OPEN) { g.set(ix, iz, T.OBST); solids.add(k); item.solid = false; }
     },
     // A door placed later (interiors) clears the furniture in front of it.
-    clearAround(x, z, r = 3) {
+    // A door's way out comes before a street bin: the bins with a solid
+    // cell on (x, z) or round it go (interiors.js, burglary.js, before
+    // they judge a door's exit).
+    clearBinsAt(x, z) {
+      const i0 = g.ix(x), j0 = g.iz(z);
+      for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) {
+        const b = binCells.get(key(i, j));
+        if (b && solids.has(key(i, j))) this.clearAround(b.x, b.z, 0.05, true);
+      }
+    },
+    // (binsOnly: only the street bins of the waste collection and their
+    // guards, by any door of the town: a building's, a bank's)
+    clearAround(x, z, r = 3, binsOnly = false) {
       const zero = new THREE.Matrix4().makeScale(0, 0, 0);
       for (const e of entries) {
         // (Not what hangs overhead: cameras, a measuring box on its post.)
-        if (e.high || (e.x - x) ** 2 + (e.z - z) ** 2 > r * r) continue;
+        if (e.high || (binsOnly && !e.bin) || (e.x - x) ** 2 + (e.z - z) ** 2 > r * r) continue;
+        if (e.bin) binsCleared++;
+        // (a bin's guard hoop goes with it)
+        for (const ge of (e.it && e.it.guard && partsOf.get(e.it.guard)) || []) { ge.im.setMatrixAt(ge.i, zero); ge.im.instanceMatrix.needsUpdate = true; }
+        // (gone for the physics too: no wall of its own left standing there)
+        const kn = knockOf.get(e.it);
+        if (kn) kn.off = true;
         e.im.setMatrixAt(e.i, zero);
         e.im.instanceMatrix.needsUpdate = true;
-        const k = key(g.ix(e.x), g.iz(e.z));
-        if (solids.has(k)) { g.set(g.ix(e.x), g.iz(e.z), T.OPEN); solids.delete(k); }
+        for (const k of e.cells || [key(g.ix(e.x), g.iz(e.z))]) {
+          if (!solids.has(k)) continue;
+          const ci = k % g.w;
+          g.set(ci, (k - ci) / g.w, solidWas.get(k) ?? T.OPEN); solids.delete(k);
+        }
       }
     },
   };

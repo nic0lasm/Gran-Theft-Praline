@@ -43,6 +43,11 @@ const KIND = {
   bollard: { m: 48, snap: 7.5, e: 0.2, snd: 'metal' },
   // (a barrier section, two thinner posts: a car at ~20 km/h)
   barrier: { m: 30, snap: 5.5, e: 0.2, snd: 'metal' },
+  // (the waste collection's street bins, standing free on their feet: a
+  // compost module, steel and its load of peelings, shoved by a car at
+  // ~15 km/h; a glass silo full of bottles at ~20 km/h)
+  compost: { m: 170, snap: 4.2, e: 0.12, snd: 'metal' },
+  silo: { m: 320, snap: 5.5, e: 0.1, snd: 'glass' },
   stop: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
   taxi: { m: 38, snap: 5, e: 0.2, snd: 'metal' },
   mupi: { m: 320, snap: 9, e: 0.12, snd: 'glass' },
