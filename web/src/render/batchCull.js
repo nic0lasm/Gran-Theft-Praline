@@ -21,6 +21,11 @@
 // are taken in their own order (by number), as before: same list, same
 // order.
 
+//
+// The instances kept that show the same geometry are drawn as one: one
+// draw of a list per geometry, its instances one after the other, and not
+// one per instance (see groupDraws).
+
 import * as THREE from 'three';
 import { writeLods, lodRange } from './batchLod.js';
 import { occlusionLive, occludedQ, clearQ, Q } from './occlusion.js';
@@ -101,6 +106,74 @@ function resort(n, far, prev, prevN) {
   return a;
 }
 
+// ---- The lists of draws -----------------------------------------------------
+// Chrome on a Mac draws through Metal, which has no list of draws: a
+// multi-draw of 300 car parts is 300 draws there, each with its uniforms
+// sent again (ANGLE's MULTI_DRAW_BLOCK), some 1 700 a frame on foot that
+// the renderer's own count (one a list) did not show. The instances of one
+// geometry (same range of the index) are therefore drawn by one instanced
+// draw of the list. The texture that gives each draw its instance starts
+// with where each draw's instances begin, followed by the instances: draw
+// d, instance n of it is entry [entry[d] + n].
+// (off for comparisons; without the extension three draws the list one by
+// one, each its single instance)
+export const groupDraws = { on: true, multi: true, instances: 0, draws: 0 };
+THREE.ShaderChunk.batching_pars_vertex = THREE.ShaderChunk.batching_pars_vertex.replace(
+  /float getIndirectIndex\([\s\S]*?\n\t}\n/,
+  `float getIndirectIndex( const in int i ) {
+
+		int size = textureSize( batchingIdTexture, 0 ).x;
+		int at = int( texelFetch( batchingIdTexture, ivec2( i % size, i / size ), 0 ).r ) + gl_InstanceID;
+		return float( texelFetch( batchingIdTexture, ivec2( at % size, at / size ), 0 ).r );
+
+	}
+`);
+if (!THREE.ShaderChunk.batching_pars_vertex.includes('gl_InstanceID')) throw new Error('batchCull: batching shader not as expected');
+
+// (how many instances each draw of a list has, by the list's starts)
+const instancesOf = new WeakMap();
+export function installGroupDraws(renderer) {
+  const ext = renderer.extensions.get('WEBGL_multi_draw');
+  if (!ext) { groupDraws.multi = false; return; }
+  if (ext.grouped) return;
+  ext.grouped = true;
+  const plain = ext.multiDrawElementsWEBGL.bind(ext), plainA = ext.multiDrawArraysWEBGL.bind(ext);
+  // (three counts the triangles of one instance a draw: the others added)
+  const more = (mode, counts, inst, n) => {
+    if (mode !== 4) return;
+    let k = 0;
+    for (let d = 0; d < n; d++) k += counts[d] * (inst[d] - 1);
+    renderer.info.render.triangles += k / 3;
+  };
+  ext.multiDrawElementsWEBGL = (mode, counts, co, type, starts, so, n) => {
+    const inst = instancesOf.get(starts);
+    if (inst === undefined) { plain(mode, counts, co, type, starts, so, n); return; }
+    ext.multiDrawElementsInstancedWEBGL(mode, counts, co, type, starts, so, inst, 0, n);
+    more(mode, counts, inst, n);
+  };
+  ext.multiDrawArraysWEBGL = (mode, starts, so, counts, co, n) => {
+    const inst = instancesOf.get(starts);
+    if (inst === undefined) { plainA(mode, starts, so, counts, co, n); return; }
+    ext.multiDrawArraysInstancedWEBGL(mode, starts, so, counts, co, inst, 0, n);
+    more(mode, counts, inst, n);
+  };
+}
+
+// The draws of a list found by their start (a small hash table, emptied by
+// its stamp).
+let hashN = 0, hashKey = new Int32Array(0), hashAt = new Int32Array(0), hashStamp = new Int32Array(0), stamp = 0;
+let groupOf = new Int32Array(0), groupN = new Int32Array(0);
+const hashRoom = (n) => {
+  if (groupOf.length < n) { groupOf = new Int32Array(n * 2); groupN = new Int32Array(n * 2); }
+  if (hashN >= n * 2) return;
+  hashN = 256;
+  while (hashN < n * 2) hashN *= 2;
+  hashKey = new Int32Array(hashN); hashAt = new Int32Array(hashN); hashStamp = new Int32Array(hashN); stamp = 0;
+};
+
+const ID_WIDTH = 128;
+const idTexture = (n) => new THREE.DataTexture(new Uint32Array(ID_WIDTH * Math.ceil(n / ID_WIDTH)), ID_WIDTH, Math.ceil(n / ID_WIDTH), THREE.RedIntegerFormat, THREE.UnsignedIntType);
+
 // (batchCells.on = false: every instance tested, as before; comparisons)
 export const batchCells = { on: true, sight: true, fastSphere: true, check: false, checked: 0, bad: 0 };
 
@@ -170,7 +243,8 @@ export function fastCulling(mesh) {
   mesh.setGeometryAt = function (gid, geo) { forgetGeometry(gid); const r = proto.setGeometryAt.call(this, gid, geo); writeLods(this, gid, geo); return r; };
   mesh.addInstance = function (gid) { const id = proto.addInstance.call(this, gid); fit(id + 1); forget(id); range(id); return id; };
   mesh.deleteInstance = function (id) { forget(id); return proto.deleteInstance.call(this, id); };
-  mesh.setInstanceCount = function (c) { valid.fill(0); rebuild = true; return proto.setInstanceCount.call(this, c); };
+  mesh.setInstanceCount = function (c) { valid.fill(0); rebuild = true; this._indirectTexture = ownIds; const r = proto.setInstanceCount.call(this, c); ownIds = this._indirectTexture; return r; };
+  mesh.dispose = function () { for (const v of allViews) { if (v.tex) v.tex.dispose(); v.tex = null; } this._indirectTexture = ownIds; return proto.dispose.call(this); };
   mesh.setGeometrySize = function (v, i) { valid.fill(0); rebuild = true; return proto.setGeometrySize.call(this, v, i); };
 
   // The instance's bounding sphere in the batch's frame, as three works it out.
@@ -330,9 +404,77 @@ export function fastCulling(mesh) {
     return m;
   };
 
-  let sent = new Uint32Array(0), sentN = -1, sentTex = null, changed = true;
-  // (each view's order of the instances it drew last, see resort)
-  const lastOrder = new WeakMap();
+  // Each view (camera) keeps the order of the instances it drew last (see
+  // resort) and its own texture of instances. One texture for all of them
+  // was rewritten for the main view after the sun's map had drawn with it:
+  // on a Mac such a rewrite cuts the picture being drawn in two (all of it,
+  // four samples a pixel, written out to memory and read back: 170 MB each
+  // time, ten times a frame). A small batch, which draws the same list in
+  // every view, keeps a single one.
+  let ownIds = mesh._indirectTexture;
+  const views = new WeakMap(), allViews = [];
+  const newView = () => { const v = { ids: null, n: 0, tex: null, sent: new Uint32Array(0), sentN: -1 }; allViews.push(v); return v; };
+  const oneView = newView();
+  const viewOf = (camera) => { let v = views.get(camera); if (v === undefined) views.set(camera, v = newView()); return v; };
+  let gInst = new Int32Array(0);
+  // The list of draws from the instances kept: item q of `order` (or q
+  // itself) has starts/counts/items. Opaque ones are grouped wherever they
+  // stand (the nearest of each group sets its rank), see-through ones only
+  // with their neighbours of the same geometry (their order shows).
+  const write = (mesh, view, used, order, bytes, apart) => {
+    const S0 = mesh._multiDrawStarts, C0 = mesh._multiDrawCounts;
+    if (gInst.length < S0.length) gInst = new Int32Array(S0.length);
+    hashRoom(used);
+    let nd = 0;
+    if (!groupDraws.on || !groupDraws.multi) {
+      for (let k = 0; k < used; k++) { const q = order === null ? k : order[k]; S0[k] = starts[q] * bytes; C0[k] = counts[q]; gInst[k] = 1; groupOf[k] = k; }
+      nd = used;
+    } else if (apart) {
+      let ls = -1, lc = -1;
+      for (let k = 0; k < used; k++) {
+        const q = order === null ? k : order[k], s = starts[q], c = counts[q];
+        if (s !== ls || c !== lc) { S0[nd] = s * bytes; C0[nd] = c; gInst[nd] = 0; ls = s; lc = c; nd++; }
+        gInst[nd - 1]++; groupOf[k] = nd - 1;
+      }
+    } else {
+      stamp++;
+      const mask = hashN - 1;
+      for (let k = 0; k < used; k++) {
+        const q = order === null ? k : order[k], s = starts[q], c = counts[q];
+        let h = Math.imul(s, 0x9e3779b1) >>> 8 & mask, g;
+        for (;;) {
+          if (hashStamp[h] !== stamp) { hashStamp[h] = stamp; hashKey[h] = s; hashAt[h] = g = nd; S0[nd] = s * bytes; C0[nd] = c; gInst[nd] = 0; nd++; break; }
+          if (hashKey[h] === s && C0[hashAt[h]] === c) { g = hashAt[h]; break; }
+          h = h + 1 & mask;
+        }
+        gInst[g]++; groupOf[k] = g;
+      }
+    }
+    groupDraws.instances += used; groupDraws.draws += nd;
+    // (where each draw's instances begin, then the instances)
+    const total = nd + used;
+    let tex = view.tex;
+    if (tex === null || tex.image.data.length < total) {
+      if (tex !== null) tex.dispose();
+      view.tex = tex = idTexture(Math.max(total + (total >> 1), 64));
+      view.sent = new Uint32Array(tex.image.data.length); view.sentN = -1;
+    }
+    const d = tex.image.data;
+    let at = nd;
+    for (let g = 0; g < nd; g++) { d[g] = at; groupN[g] = at; at += gInst[g]; }
+    for (let k = 0; k < used; k++) d[groupN[groupOf[k]]++] = items[order === null ? k : order[k]];
+    // The list goes up to the GPU only when it differs from the last one
+    // sent (each upload is a call of its own: some ninety a frame went up
+    // unchanged, the small batches' in every pass).
+    const sent = view.sent;
+    let changed = view.sentN !== total;
+    for (let k = 0; !changed && k < total; k++) if (sent[k] !== d[k]) changed = true;
+    if (changed) { sent.set(d.subarray(0, total)); view.sentN = total; tex.needsUpdate = true; }
+    mesh._indirectTexture = tex;
+    instancesOf.set(S0, gInst);
+    mesh._multiDrawCount = nd;
+    mesh._mergedDrawCount = 0;
+  };
   // (in the sun's map: its shadow falls out of view; in the main view:
   // behind the blocks. The numbers go through Q and S, not as arguments.)
   const hidden = (sh, i, o) => {
@@ -342,23 +484,31 @@ export function fastCulling(mesh) {
     return occludedQ();
   };
   mesh._updateDrawParameters = function (camera, geometry, material, drawFormat = 'multiDraw') {
-    if (camera.isArrayCamera || drawFormat !== 'multiDraw' || material.wireframe) return proto._updateDrawParameters.call(this, camera, geometry, material, drawFormat);
+    if (camera.isArrayCamera || drawFormat !== 'multiDraw' || material.wireframe) {
+      // (three's own list, put as the shader reads it)
+      this._indirectTexture = ownIds;
+      proto._updateDrawParameters.call(this, camera, geometry, material, drawFormat);
+      const n = this._multiDrawCount, ids = ownIds.image.data, bytes = this._multiDrawBytesPerElement;
+      room(n);
+      for (let k = 0; k < n; k++) { starts[k] = this._multiDrawStarts[k] / bytes; counts[k] = this._multiDrawCounts[k]; items[k] = ids[k]; }
+      write(this, oneView, n, null, bytes, true);
+      return;
+    }
     if (!this._visibilityChanged && !this.perObjectFrustumCulled && !this.sortObjects) return;
     const index = geometry.getIndex();
     const bytesPerElement = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
     const instanceInfo = this._instanceInfo, geometryInfoList = this._geometryInfo;
-    const multiDrawStarts = this._multiDrawStarts, multiDrawCounts = this._multiDrawCounts;
     // (a small batch draws all its instances, unsorted unless see-through:
     // the same list for every camera then, and its texture is not sent again)
     const small = instanceInfo.length <= SMALL;
     const perObjectFrustumCulled = this.perObjectFrustumCulled && !small;
     const sortObjects = this.sortObjects && (!small || material.transparent);
-    const indirectTexture = this._indirectTexture, indirectArray = indirectTexture.image.data;
     if (perObjectFrustumCulled) {
       _matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
       _frustum.setFromProjectionMatrix(_matrix, camera.coordinateSystem, camera.reversedDepth);
     }
-    let multiDrawCount = 0;
+    let used = 0;
+    room(instanceInfo.length);
     // (behind the blocks, in the main view: the batch stands in the world's frame)
     const occ = !small && occlusionLive(camera) && this.matrixWorld.equals(_identity);
     // (in the sun's map: those whose shadow falls out of view, shadowCull.js)
@@ -368,8 +518,6 @@ export function fastCulling(mesh) {
       _matrix.copy(this.matrixWorld).invert();
       _cameraPosition.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_matrix);
       _forward.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_matrix);
-      let used = 0;
-      room(instanceInfo.length);
       const useCells = perObjectFrustumCulled && batchCells.on;
       const l = useCells ? gather(occ) : instanceInfo.length;
       for (let q = 0; q < l; q++) {
@@ -388,20 +536,13 @@ export function fastCulling(mesh) {
         used++;
       }
       // (by distance, as three sorts them; from this view's last order)
-      let st = lastOrder.get(camera);
-      if (st === undefined) lastOrder.set(camera, st = { ids: null, n: 0 });
+      const st = viewOf(camera);
       const sorted = resort(used, material.transparent, st.ids, st.n);
       if (batchSort.check) batchSort.check(sorted, used, material.transparent, zs);
       if (st.ids === null || st.ids.length < used) st.ids = new Int32Array(Math.max(used, 64) * 2);
       for (let k = 0; k < used; k++) st.ids[k] = items[sorted[k]];
       st.n = used;
-      for (let k = 0; k < used; k++) {
-        const q = sorted[k];
-        multiDrawStarts[multiDrawCount] = starts[q] * bytesPerElement;
-        multiDrawCounts[multiDrawCount] = counts[q];
-        indirectArray[multiDrawCount] = items[q];
-        multiDrawCount++;
-      }
+      write(this, st, used, sorted, bytesPerElement, material.transparent);
     } else {
       const useCells = perObjectFrustumCulled && batchCells.on;
       const l = useCells ? gather(occ) : instanceInfo.length;
@@ -415,28 +556,12 @@ export function fastCulling(mesh) {
         if (test && !(occ && useCells && inSight[i] === 1) && hidden(sh, i, o)) continue;
         const geometryInfo = geometryInfoList[geometryId];
         lodRange(geometryInfo, spheres[o], spheres[o + 1], spheres[o + 2], spheres[o + 3], _range);
-        multiDrawStarts[multiDrawCount] = _range.start * bytesPerElement;
-        multiDrawCounts[multiDrawCount] = _range.count;
-        indirectArray[multiDrawCount] = i;
-        multiDrawCount++;
+        starts[used] = _range.start; counts[used] = _range.count; items[used] = i;
+        used++;
       }
+      // (a small batch: the same list whatever the camera)
+      write(this, small ? oneView : viewOf(camera), used, null, bytesPerElement, material.transparent);
     }
-    // The list goes up to the GPU only when it differs from the last one
-    // sent (each upload is a call of its own: some ninety a frame went up
-    // unchanged, the small batches' in every pass).
-    if (sentTex !== indirectTexture || sentN !== multiDrawCount) changed = true;
-    else {
-      changed = false;
-      for (let k = 0; k < multiDrawCount; k++) if (sent[k] !== indirectArray[k]) { changed = true; break; }
-    }
-    if (changed) {
-      if (sent.length < indirectArray.length) sent = new Uint32Array(indirectArray.length);
-      sent.set(indirectArray.subarray(0, multiDrawCount));
-      sentTex = indirectTexture; sentN = multiDrawCount;
-      indirectTexture.needsUpdate = true;
-    }
-    this._multiDrawCount = multiDrawCount;
-    this._mergedDrawCount = 0;
     this._multiDrawBytesPerElement = bytesPerElement;
     this._visibilityChanged = false;
   };

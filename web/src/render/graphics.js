@@ -26,7 +26,7 @@ import { installShadowDepth } from './shadowDepth.js';
 import { lodFrame, lodWork, lodPending, LOD } from './batchLod.js';
 import { Chunker, installSupers, chunkSupers, groupCull, chunkBins, binOcclusion } from './chunker.js';
 import { uploadNow } from './release.js';
-import { batchCells, batchSort, skipEmptyBatches } from './batchCull.js';
+import { batchCells, batchSort, groupDraws, installGroupDraws, skipEmptyBatches } from './batchCull.js';
 import { installOcclusion, occlusionFrame, occlusion, occlusionProbe, binFrustum, cellBoxes } from './occlusion.js';
 import { cellTest, threeIn } from './cellTest.js';
 import { mirrorCull, setMirrorMask } from './mirrorCull.js';
@@ -134,20 +134,8 @@ export function gpuClass(gpu) {
 
 // Ground-truth ambient occlusion at half resolution, computed from the depth
 // the main pass already wrote (normals rebuilt from it): no second drawing
-// of the whole city just for AO. The composer ping-pongs between two
-// targets, each with its own depth texture, so the pass follows the one
-// that holds this frame's scene.
+// of the whole city just for AO.
 class CityAOPass extends GTAOPass {
-  render(renderer, writeBuffer, readBuffer, dt, mask) {
-    const d = readBuffer.depthTexture;
-    if (d && d !== this.depthTexture) {
-      this.depthTexture = d;
-      this.gtaoMaterial.uniforms.tDepth.value = d;
-      this.pdMaterial.uniforms.tDepth.value = d;
-      this.depthRenderMaterial.uniforms.tDepth.value = d;
-    }
-    super.render(renderer, writeBuffer, readBuffer, dt, mask);
-  }
 
   setSize(w, h) { super.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
 }
@@ -155,10 +143,55 @@ class CityAOPass extends GTAOPass {
 // The scene pass, remembering which of the composer's two targets (each
 // with its own depth texture) holds this frame's depth.
 class ScenePass extends RenderPass {
-  render(renderer, writeBuffer, readBuffer, dt, mask) {
+  render(renderer, writeBuffer, readBuffer) {
     this.depth = readBuffer.depthTexture;
-    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+    // (cleared by three as it starts on the scene, not before: the sun's map
+    // is drawn in between, and a target cleared, left and taken up again is
+    // written out and read back whole on a Mac)
+    renderer.setRenderTarget(readBuffer);
+    const auto = renderer.autoClear;
+    renderer.autoClear = true;
+    try { renderer.render(this.scene, this.camera); } finally { renderer.autoClear = auto; }
   }
+}
+
+// Where the passes draw. The scene has a target of its own, four samples a
+// pixel and the depth; the passes after it, each one quad over the screen,
+// go back and forth between two plain ones. (EffectComposer gives all of
+// them the first one's samples and depth: on a graphics card without memory
+// of its own each pass then wrote and read back 70 MB for the same
+// picture.)
+class SceneComposer extends EffectComposer {
+  constructor(renderer, w, h, pr) {
+    super(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+    this.readBuffer = this.sceneTarget;
+    // (w, h: the size in points. It would take the target's pixels for
+    // them, then multiply by the ratio again: until the first resize the
+    // picture was drawn at the square of the ratio, over the pixel budget)
+    this._pixelRatio = pr;
+    this.setSize(w, h);
+  }
+
+  setSize(w, h) {
+    super.setSize(w, h);
+    this.sceneTarget.setSize(w * this._pixelRatio, h * this._pixelRatio);
+  }
+
+  swapBuffers() {
+    const drawn = this.writeBuffer;
+    this.writeBuffer = drawn === this.renderTarget1 ? this.renderTarget2 : this.renderTarget1;
+    this.readBuffer = drawn;
+  }
+
+  render(dt) {
+    this.readBuffer = this.sceneTarget;
+    this.writeBuffer = this.renderTarget1;
+    super.render(dt);
+    this.readBuffer = this.sceneTarget; // (what the materials are compiled for, warmup.js)
+  }
+
+  dispose() { super.dispose(); this.sceneTarget.depthTexture.dispose(); this.sceneTarget.dispose(); }
 }
 
 // Eye adaptation reference levels (mean log luminance of the metered frame).
@@ -309,6 +342,7 @@ export class Graphics {
     // render call (mirrors, main pass).
     this.batcher = new Batcher(scene);
     if (/[?&]sanslots\b/.test(location.search)) looks.on = false; // (one batch per plain material, as before: comparisons)
+    if (/[?&]sansgroupes\b/.test(location.search)) groupDraws.on = false; // (one draw per instance: comparisons)
     this.batcher.enabled = !this.software || /[?&]warm\b/.test(location.search); // the title screen stays light without a GPU (?warm: as with one)
     // What spans the whole Presqu'île in one mesh is drawn in cells the
     // cameras can leave out (see chunker.js).
@@ -343,6 +377,8 @@ export class Graphics {
     this.outMemo = outMemo; // (casters out of the sun's map kept out while nothing changed, shadowCull.js: off for comparisons)
     this.batchCells = batchCells; // (the batches' squares, batchCull.js: off for comparisons)
     skipEmptyBatches(this.renderer);
+    installGroupDraws(this.renderer);
+    this.groupDraws = groupDraws; // (instances of one geometry drawn together, batchCull.js: off for comparisons)
     this.batchSort = batchSort; // (the instances' order from the last frame's, batchCull.js: off for comparisons)
     this.occlusion = occlusion;
     this.cellTest = Object.assign(cellTest, { threeIn, cellBoxes }); // (the cells' tests on flat arrays: counts, and hooks for proofs)
@@ -433,16 +469,16 @@ export class Graphics {
     sc.updateProjectionMatrix();
     if (this.composer) { this.composer.dispose(); this.expo.dispose(); this.atmos.dispose(); this.blur.dispose(); this.composer = null; this.atmos = null; this.blur = null; }
     if (high) this.buildComposer();
+    if (high && this.plainRT) { this.plainRT.dispose(); this.plainRT = null; }
     this.applyRatios();
   }
 
   buildComposer() {
     const r = this.renderer;
     const w = innerWidth, h = innerHeight;
-    const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     const pr = this.renderPR;
-    const target = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4, depthTexture });
-    const composer = new EffectComposer(r, target);
+    const composer = new SceneComposer(r, w, h, pr);
+    const { depthTexture } = composer.sceneTarget;
     const scenePass = new ScenePass(this.scene, this.camera);
     composer.addPass(scenePass);
     this.ao = null;
@@ -475,6 +511,28 @@ export class Graphics {
     this.sharpen = new SharpenPass();
     composer.addPass(this.sharpen);
     this.composer = composer;
+  }
+
+  // The low level, without post passes: the scene in a target with four
+  // samples a pixel, then copied to the canvas. The canvas has no samples
+  // of its own (game.js): the other levels only lay a finished picture on
+  // it, and paid 150 MB of samples and depth a frame for that on a dense
+  // screen. (isXRRenderTarget: three then draws in it as on the canvas,
+  // tone mapping and screen colours in the materials; RGBA8: the samples and
+  // the picture they make in one format, not the sRGB one)
+  drawPlain() {
+    const r = this.renderer, gl = r.getContext(), c = r.domElement;
+    if (!this.plainRT) {
+      this.plainRT = new THREE.WebGLRenderTarget(c.width, c.height, { samples: 4, colorSpace: r.outputColorSpace, internalFormat: 'RGBA8' });
+      this.plainRT.isXRRenderTarget = true;
+    } else if (this.plainRT.width !== c.width || this.plainRT.height !== c.height) this.plainRT.setSize(c.width, c.height);
+    r.setRenderTarget(this.plainRT);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(null);
+    r.state.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(this.plainRT).__webglFramebuffer);
+    gl.blitFramebuffer(0, 0, c.width, c.height, 0, 0, c.width, c.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    r.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    return gl;
   }
 
   // Automatic mode, once per frame with the real frame time: too slow for a
@@ -813,9 +871,8 @@ export class Graphics {
       this.composer.render(dt);
       if (fog) { fog.near = fn; fog.far = ff; }
     } else {
-      this.renderer.render(this.scene, this.camera);
-      // (straight on the canvas: its alpha back to opaque, see GradeShader)
-      const gl = this.renderer.getContext();
+      const gl = this.drawPlain();
+      // (its alpha back to opaque, see GradeShader)
       gl.colorMask(false, false, false, true);
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);

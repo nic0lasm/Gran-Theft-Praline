@@ -204,10 +204,34 @@ function cacheTarget(renderer, map) {
   if (!C.rt) {
     const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     dt.format = THREE.DepthFormat;
-    C.rt = new THREE.WebGLRenderTarget(w, h, { depthTexture: dt, depthBuffer: true });
+    C.rt = new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat, depthTexture: dt, depthBuffer: true }); // (its colour is not used: one byte a point)
     renderer.initRenderTarget(C.rt);
   }
   return C.rt;
+}
+
+// The map and its copy are depth alone. Their colour, which three gives
+// every target, is never read, yet on a Mac each pass over the map read it
+// and wrote it back whole (64 MB each way at 4096): no draw goes to it. And
+// what the map held is dropped before the copy covers it, or it is read
+// back too, for nothing.
+const depthOnly = new WeakSet();
+function noColour(renderer, rt) {
+  if (depthOnly.has(rt)) return;
+  depthOnly.add(rt);
+  rt.addEventListener('dispose', () => depthOnly.delete(rt));
+  const gl = renderer.getContext();
+  renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, renderer.properties.get(rt).__webglFramebuffer);
+  gl.drawBuffers([gl.NONE]); // (kept with the target; three sets it only once, before)
+  renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+}
+const _depth = [36096]; // (gl.DEPTH_ATTACHMENT)
+function restore(renderer, map) {
+  const gl = renderer.getContext();
+  renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, renderer.properties.get(map).__webglFramebuffer);
+  gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, _depth);
+  renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  renderer.copyTextureToTexture(C.rt.depthTexture, map.depthTexture);
 }
 
 // ---- Out of the map's square, as last time ----------------------------------
@@ -316,13 +340,14 @@ export function installShadowCull(renderer) {
         superPass();
         try { render.apply(this, a); } finally { for (const o of off) o.castShadow = true; C.mode = 0; }
         renderer.copyTextureToTexture(sun.shadow.map.depthTexture, cacheTarget(renderer, sun.shadow.map).depthTexture);
+        noColour(renderer, sun.shadow.map); noColour(renderer, C.rt);
         C.need = false; C.dirty = false; C.at = now();
         for (const t of watched.keys()) watched.set(t, t.version);
         still.clear();
         shadowCache.refreshes++;
         shadowCache.statics = snaps.size;
       } else {
-        renderer.copyTextureToTexture(C.rt.depthTexture, sun.shadow.map.depthTexture);
+        restore(renderer, sun.shadow.map);
       }
       // The rest on top of the copy, the map not cleared.
       C.turn++;
