@@ -273,20 +273,17 @@ export class Racket {
       this.accrue(rec);
       if (rec.due < 1) return;
       this.helpText = `Y : ramasser l’enveloppe (${formatMoney(Math.floor(rec.due))})`;
-      if (g.input.hit('KeyY')) this.collect(shop, rec, n);
+      if (g.input.take('KeyY')) this.collect(shop, rec, n);
       return;
     }
     if (I.alarmed && n.state !== 'cower' && n.state !== 'post') return;
     this.helpText = kind === 'chain' ? 'Y : proposer votre protection au gérant' : 'Y : proposer votre « protection »';
-    if (g.input.hit('KeyY')) this.start(shop, n, kind);
+    if (g.input.take('KeyY')) this.start(shop, n, kind);
   }
 
   // Shown after the room's own prompts (interiors.update calls it last).
   showHelp() {
-    const h = this.game.hud;
-    if (!this.helpText) return;
-    if (h.helpSet && h.helpText) { if (!h.helpText.includes('Y :')) h.help(`${h.helpText} · ${this.helpText}`); }
-    else h.help(this.helpText);
+    if (this.helpText) this.game.hud.help(this.helpText);
   }
 
   // ---- The deal ------------------------------------------------------------------------

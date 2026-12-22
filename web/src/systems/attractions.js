@@ -70,7 +70,7 @@ export class Attractions {
     if (Math.abs(cam.fov - 70) > 0.1) { cam.fov = 70; cam.updateProjectionMatrix(); }
     g.player.x = p.x; g.player.z = p.z; // keeps the sun's shadows here
     g.hud.help(`Grande roue — ${Math.max(0, Math.ceil(r.dur - r.t))} s · E : descendre`);
-    if (r.t > r.dur || (g.input.hit('KeyE') && r.t > 1)) g.hud.fade(0.8, () => this.stop());
+    if (r.t > r.dur || (g.input.take('KeyE') && r.t > 1)) g.hud.fade(0.8, () => this.stop());
   }
 
   // ---- Fête des Lumières (feteLumieres.js) ---------------------------------
@@ -82,13 +82,13 @@ export class Attractions {
     if (f.prisms.carried >= 0) {
       f.carry(pl.x, pl.z, pl.heading);
       g.hud.help('E : poser le prisme');
-      if (g.input.hit('KeyE')) f.drop(g.time);
+      if (g.input.take('KeyE')) f.drop(g.time);
       return true;
     }
     if (dist(pl.x, pl.z, f.stand.x, f.stand.z) < 2.2) {
       if (!f.open) { g.hud.help('Lumignons du Cœur : le stand ouvre avec la fête, à la nuit.'); return true; }
       g.hud.help('E : allumer un Lumignon du Cœur (2 €, pour Vivre aux Éclats)');
-      if (g.input.hit('KeyE') && this.pay(2, 'Lumignon du Cœur')) {
+      if (g.input.take('KeyE') && this.pay(2, 'Lumignon du Cœur')) {
         f.light(pl.x, pl.z, pl.heading);
         g.hud.toast('Votre lumignon brille parmi les constellations. Merci pour Vivre aux Éclats !');
       }
@@ -99,7 +99,7 @@ export class Attractions {
       if (dist(pl.x, pl.z, st.x, st.z) > 1.6) continue;
       if (!f.pauseOpen) { g.hud.help('La Pause Bellecour ouvre une heure avant la fête.'); return true; }
       g.hud.help(`E : ${st.items[0].toLowerCase()} (4 €)`);
-      if (g.input.hit('KeyE') && this.pay(4, st.items[0])) {
+      if (g.input.take('KeyE') && this.pay(4, st.items[0])) {
         pl.health = Math.min(100, pl.health + 15);
         g.hud.toast(`${st.items[0]} : ça réchauffe (+15 santé).`);
       }
@@ -108,14 +108,14 @@ export class Attractions {
     if (dist(pl.x, pl.z, f.village.info.x, f.village.info.z) < 2) {
       if (f.hour >= 20 || f.hour < 12) { g.hud.help('Point info : plus de programmes papier après 20 h.'); return true; }
       g.hud.help('E : prendre le programme de la Fête des Lumières');
-      if (g.input.hit('KeyE')) g.hud.toast('Bellecour : Twist & Shine et Mission Lumignons, de 19 h à 23 h (18 h à 22 h dimanche). Lumignons du Cœur à 2 €.');
+      if (g.input.take('KeyE')) g.hud.toast('Bellecour : Twist & Shine et Mission Lumignons, de 19 h à 23 h (18 h à 22 h dimanche). Lumignons du Cœur à 2 €.');
       return true;
     }
     const k = f.nearest(pl.x, pl.z);
     if (k < 0) return false;
     if (f.heavy(k)) { g.hud.help('Twist & Shine : ce grand prisme se déplace à plusieurs.'); return true; }
     g.hud.help('E : déplacer le prisme');
-    if (g.input.hit('KeyE')) f.pickUp(k);
+    if (g.input.take('KeyE')) f.pickUp(k);
     return true;
   }
 
@@ -159,14 +159,14 @@ export class Attractions {
       return;
     } else if (w.present && dist(pl.x, pl.z, b.x, b.z) < 2) {
       g.hud.help(`E : faire un tour de grande roue (${this.cityCard ? 'City Card' : '9 €'})`);
-      if (g.input.hit('KeyE')) this.startRide();
+      if (g.input.take('KeyE')) this.startRide();
       return;
     }
     if (this.updateFete()) return;
     const st = this.nearStation();
     if (st) {
       g.hud.help(`E : prendre le métro (${st.name})`);
-      if (g.input.hit('KeyE')) this.openMetro(st);
+      if (g.input.take('KeyE')) this.openMetro(st);
     }
   }
 }

@@ -698,7 +698,7 @@ export class Petanque {
     const g = this.game, pl = g.player, Gm = this.G;
     if (d > 3.2 || pl.vehicle || pl.dead || g.police.wanted > 0 || Gm.phase === 'done' || Gm.phase === 'count') return;
     if (!g.hud.helpLocked) g.hud.help(`E : demander à jouer (mise ${STAKE} €)`);
-    if (!g.input.hit('KeyE')) return;
+    if (!g.input.take('KeyE')) return;
     if (g.money < STAKE) { g.hud.toast(`Il faut ${STAKE} € pour la mise.`); return; }
     this.join();
   }

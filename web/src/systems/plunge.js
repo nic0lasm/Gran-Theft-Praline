@@ -360,7 +360,7 @@ export class Plunge {
       g.hud.help('F : forcez la vitre, vous vous noyez !');
       if (pl.health <= 6) { this.getOut(pl, v, P); pl.hurt(12); return; }
     } else g.hud.help(flooded ? 'F : forcez la vitre et remontez' : 'F : sortez de la voiture');
-    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
+    if (input.take('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (flooded) { P.escape = 0.9; g.audio.impact('metal', v.x, v.z, 0.5); }
       else this.getOut(pl, v, P);
     }

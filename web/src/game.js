@@ -469,6 +469,7 @@ export class Game {
     // Shared materials whose meshes are drawn in batches (render/batcher.js).
     this.gfx.batcher.allow(BODY_MAT, CAR_MAT.glass, CAR_MAT.dark, CAR_MAT.trim, CAR_MAT.chrome, CAR_MAT.rim, CAR_MAT.tyre, CAR_MAT.under, CAR_MAT.lampBroken);
     this.state = 'title';
+    this.input.menu = () => this.state !== 'play' || (this.paused && this.pauseReason === 'menu');
     this.titleAt = performance.now();
     this.titleDrawn = 0;
     document.addEventListener('pointerlockchange', () => {
@@ -1175,7 +1176,7 @@ export class Game {
       if (this.retry.open) this.retry.keys(input);
       else if (ph.open) ph.keys(input);
       else if (ph.camera && (input.hit('Escape') || input.hit('Backspace'))) ph.stopCamera();
-      else if (input.hit('Escape') && (this.hud.shopOpen)) this.hud.closeShop();
+      else if (this.hud.shopOpen) this.hud.shopKeys(input);
       else if ((input.hit('KeyT') || input.hit('PadUp')) && !this.hud.shopOpen && !this.hud.mapOpen && !this.paused) {
         // (in garde à vue the phone is in a plastic bag at the front desk)
         if (this.custody.noPhone) this.hud.toast('Votre téléphone est sous scellés, à l’accueil.');
@@ -1240,7 +1241,6 @@ export class Game {
   update(dt) {
     this.time += dt;
     HAIR.now = this.time;
-    if (!this.input.locked && !this.paused && this.input.clicked) this.input.lock();
     this.phone.preUpdate(dt);
     this.combat.preUpdate();
     this.charges.preUpdate();

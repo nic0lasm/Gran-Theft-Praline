@@ -266,7 +266,7 @@ export class CarExport {
       const c = this.lockedNear();
       if (c) {
         if (!g.hud.helpLocked) g.hud.help(`Y : crocheter la serrure (sans bruit) · F : casser la vitre (alarme) — ${what(c.export)}`);
-        if (g.input.hit('KeyY')) { g.input.pressed.delete('KeyY'); this.startPick(c); }
+        if (g.input.take('KeyY')) { this.startPick(c); }
       }
     }
   }

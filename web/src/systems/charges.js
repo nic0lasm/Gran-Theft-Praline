@@ -336,13 +336,13 @@ export class Charges {
     // A cash machine in front of him.
     if (g.atmRaid) {
       const a = g.atmRaid.near(pl);
-      if (a && !a.out && !this.list.some((c) => c.atm === a)) return { kind: 'atm', a, text: 'E : coller le pain de plastic sur le distributeur' };
+      if (a && !a.out && !this.list.some((c) => c.atm === a)) return { kind: 'atm', a, text: 'coller le pain de plastic sur le distributeur' };
     }
     // The back doors of a cash-in-transit van at its round.
     const S = g.cashTransit && g.cashTransit.s;
     if (S && !S.blown && !S.v.removed && !S.v.dead && S.v.speed < 0.5 && !this.list.some((c) => c.van === S)) {
       const v = S.v, fx = Math.sin(v.heading), fz = Math.cos(v.heading);
-      if (dist(pl.x, pl.z, v.x - fx * (v.halfL + 0.4), v.z - fz * (v.halfL + 0.4)) < 1.6) return { kind: 'van', v, text: 'E : coller le pain de plastic sur les portes arrière du fourgon' };
+      if (dist(pl.x, pl.z, v.x - fx * (v.halfL + 0.4), v.z - fz * (v.halfL + 0.4)) < 1.6) return { kind: 'van', v, text: 'coller le pain de plastic sur les portes arrière du fourgon' };
     }
     // A car beside him: under it.
     let best = null, bd = 1.9;
@@ -360,7 +360,7 @@ export class Charges {
       const v = best.v;
       if (v.def.armored) return null;
       if (v.driver && v.driver !== 'player' && v.speed > 0.5) return null;
-      return { kind: 'car', v, text: v.driver && v.driver !== 'player' ? 'E : glisser le pain de plastic sous la voiture' : 'E : piéger la voiture (sous le plancher : saute au démarrage, ou sur G)' };
+      return { kind: 'car', v, text: v.driver && v.driver !== 'player' ? 'glisser le pain de plastic sous la voiture' : 'piéger la voiture (sous le plancher : saute au démarrage, ou sur G)' };
     }
     return null;
   }
@@ -578,14 +578,16 @@ export class Charges {
 
   hint() {
     const g = this.game, pl = g.player, hud = g.hud;
-    if (hud.helpSet || pl.dead) return;
+    if (pl.dead) return;
+    // (these two keys are answered before anyone else's: preUpdate)
     const n = this.armedNear().length;
-    if (this.prompt) { hud.help(this.prompt.text + (n ? ` · G : mise à feu (${n})` : '')); return; }
+    if (n && this.list.length) hud.offer('G', `mise à feu (${n} charge${n > 1 ? 's' : ''})`, false, false, true);
+    if (this.prompt) { hud.offer('E', this.prompt.text, false, false, true); return; }
     if (pl.weapon === 'c4') {
       const left = this.count();
-      if (pl.vehicle) hud.help(`Clic : lâcher une charge derrière (${left})${n ? ` · G : mise à feu (${n})` : ''}`);
-      else hud.help(`Clic : lancer (${left}) · près d’une voiture ou d’un distributeur, E : poser${n ? ` · G : mise à feu (${n})` : ''}`);
-    } else if (n) hud.help(`G : mise à feu (${n} charge${n > 1 ? 's' : ''})`);
+      hud.help(pl.vehicle ? `Clic : lâcher une charge derrière (${left})` : `Clic : lancer (${left})`);
+      if (!pl.vehicle) hud.help('Près d’une voiture ou d’un distributeur, le plastic se pose.');
+    }
   }
 
   drawMinimap(dot) {

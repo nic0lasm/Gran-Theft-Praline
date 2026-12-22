@@ -268,7 +268,7 @@ export class Helis {
     }
     pl.x = h.x; pl.z = h.z; pl.y = h.y; pl.heading = h.heading;
     pl.speed = h.speed;
-    if ((input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) && g.time - (h.boardT || 0) > 0.4) this.leave(pl, h.dead);
+    if ((input.take('KeyF') || (input.hit('Enter') && !g.missions.talking())) && g.time - (h.boardT || 0) > 0.4) this.leave(pl, h.dead);
     if (pl.vehicle) {
       h.seat(pl.h, 0, dt);
       pl.h.gun.visible = false;
@@ -476,7 +476,7 @@ export class Helis {
       const n = this.near(pl);
       if (n && g.time - (this.leftT || 0) > 0.4) {
         if (!g.hud.helpLocked) g.hud.help('F : piloter l’hélicoptère');
-        if (g.input.hit('KeyF')) this.board(pl, n);
+        if (g.input.take('KeyF')) this.board(pl, n);
       }
     }
   }

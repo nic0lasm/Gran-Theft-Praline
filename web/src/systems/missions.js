@@ -33,7 +33,10 @@ const dialog = (lines) => ({
   start(m) { m.d.line = -1; m.d.t = 0; },
   update(m, dt, g) {
     m.d.t -= dt;
-    if (m.d.t <= 0 || g.input.hit('Enter') || g.input.hit('Space')) {
+    // (Space only standing still: it jumps, and it is the handbrake)
+    const pl = g.player, still = !pl.vehicle && pl.speed < 0.5;
+    if (m.d.line >= 0) g.hud.offer(still ? 'Espace' : 'Entrée', 'passer', true);
+    if (m.d.t <= 0 || g.input.take('Enter') || (still && g.input.take('Space'))) {
       m.d.line++;
       if (m.d.line >= lines.length) { g.hud.subtitle(null); return true; }
       const [who, text] = lines[m.d.line];
@@ -1073,7 +1076,7 @@ export class MissionSystem {
         else if (g.interiors.lieux.has('comptoir')) { /* the mission is given inside the bar */ }
         else {
           g.hud.help(`E : mission « ${MISSIONS[this.index].title} »`);
-          if (g.input.hit('KeyE')) this.start(this.index);
+          if (g.input.take('KeyE')) this.start(this.index);
         }
       }
     }

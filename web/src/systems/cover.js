@@ -44,11 +44,6 @@ export class CoverSystem {
     this.lean = 0;
     this.blindT = 0; // blind fire: the gun over the top / round the edge, the body down
     this.side = 0;
-    this.keyLabel = 'Q';
-    try {
-      // Physical key Q is A on a French keyboard.
-      navigator.keyboard?.getLayoutMap?.().then((m) => { const k = m.get('KeyQ'); if (k) this.keyLabel = k.toUpperCase(); }).catch(() => {});
-    } catch (e) { /* not supported */ }
   }
 
   reset() { this.leave(false); this.offer = null; }
@@ -148,7 +143,8 @@ export class CoverSystem {
         const c = this.find(pl.x, pl.z, g.cam.yaw + Math.PI);
         if (c) { this.enter(c); return true; }
       }
-      if (this.offer && !this.active && !g.hud.helpLocked) g.hud.help(`${this.keyLabel} : se mettre à couvert`);
+      // (said only when it matters: shot at, wanted, or taking aim)
+      if (this.offer && (g.police.wanted > 0 || pl.sinceHurt < 8 || aiming || pl.suppress > 0.1)) g.hud.offer(input.label('KeyQ'), 'se mettre à couvert', true);
       if (!this.active) return false;
     }
     const c = this.active;

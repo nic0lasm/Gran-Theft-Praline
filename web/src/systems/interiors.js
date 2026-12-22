@@ -1940,7 +1940,7 @@ export class InteriorSystem {
       const m = this.meter;
       m.k += dt * m.speed;
       g.hud.meter(m.label, m.k, m.zone);
-      if (g.input.hit('KeyE') || m.k >= 1.08) {
+      if (g.input.take('KeyE') || m.k >= 1.08) {
         const k = m.k, done = m.done;
         const res = k >= m.zone[0] && k <= m.zone[1] ? 'parfait' : k < m.zone[0] ? 'tôt' : 'tard';
         this.cancelAction();
@@ -2066,7 +2066,7 @@ export class InteriorSystem {
       const s = (g.bounty && g.bounty.blockDoor()) || (g.burglary && (g.burglary.carry || g.burglary.pick)) ? null : this.nearDoor();
       if (s) {
         g.hud.help(s.club ? g.nightlife.doorHelp(s) : s.bank || s.jewel || s.clothes ? this.bankHelp(s) : (g.burglary && g.burglary.doorHelp(s)) || `E : entrer — ${s.door.label || BRANDS[s.def.brand].name}`);
-        if (input.hit('KeyE')) this.enter(s);
+        if (input.take('KeyE')) this.enter(s);
       }
       if (this._signMats) this._signMats.cross.emissiveIntensity = 0.9 + Math.max(0, Math.sin(g.time * 2.5)) * 0.9;
       const op = 0.35 + Math.sin(g.time * 3) * 0.15;
@@ -2108,7 +2108,7 @@ export class InteriorSystem {
     if (this.sitting) {
       pl.health = Math.min(pl.maxHealth || 100, pl.health + dt * 2);
       g.hud.help('E : se lever');
-      if (input.hit('KeyE')) this.standUp();
+      if (input.take('KeyE')) this.standUp();
       return;
     }
     if (busy || (g.pool && g.pool.on)) return;
@@ -2128,7 +2128,7 @@ export class InteriorSystem {
     const pick = props.held ? null : props.nearestPickable(B, lx, lz);
     let help = '';
     if (props.held) help = `Clic : lancer ${props.held.name} · G : poser`;
-    if (input.hit('KeyG') && !(g.burglary && g.burglary.carry)) {
+    if (input.take('KeyG') && !(g.burglary && g.burglary.carry)) {
       if (props.held) props.drop();
       else if (pick) { props.pickUp(pick); g.hud.toast(`Vous prenez ${pick.name}. Clic pour le lancer, G pour le poser.`); }
     }
@@ -2136,7 +2136,7 @@ export class InteriorSystem {
       const label = best.prop ? (typeof best.prop.use.label === 'function' ? best.prop.use.label(props, best.prop) : best.prop.use.label) : (typeof best.label === 'function' ? best.label(this) : best.label);
       help = `E : ${label}` + (pick ? ` · G : prendre ${pick.name}` : '');
       g.hud.help(help);
-      if (input.hit('KeyE')) {
+      if (input.take('KeyE')) {
         if (best.prop) best.prop.use.act(this, best.prop);
         else best.act(this, best);
       }

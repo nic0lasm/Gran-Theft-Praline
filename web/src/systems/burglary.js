@@ -238,8 +238,8 @@ export class Burglary {
     if (!pl.vehicle && !pl.dead && !pl.busy && !this.carry && !pl.swim && this.night()) {
       const s = this.doorAt();
       if (s && s.real && !this.dropTo && !g.hud.helpLocked) g.hud.help(this.doorHelp(s));
-      if (s && g.input.hit('KeyY')) this.tryDoor(s);
-    } else if (!pl.vehicle && !pl.busy && !this.carry && g.input.hit('KeyY')) {
+      if (s && g.input.take('KeyY')) this.tryDoor(s);
+    } else if (!pl.vehicle && !pl.busy && !this.carry && g.input.take('KeyY')) {
       const s = g.interiors.nearDoor();
       if (this.burglable(s)) this.tryDoor(s);
     }
@@ -411,7 +411,7 @@ export class Burglary {
     if (!V) return;
     const B = I.current.B;
     // G: what is in his arms goes back where it was.
-    if (this.carry && g.input.hit('KeyG') && !pl.busy) {
+    if (this.carry && g.input.take('KeyG') && !pl.busy) {
       const C = this.carry, sl = C.slot;
       this.setCarry(null);
       if (sl && B.lootSlots.includes(sl)) { sl.mesh.visible = true; V.h.taken.delete(sl.id); V.h.values[sl.id] = C.value; V.h.present.add(sl.id); }
@@ -633,7 +633,7 @@ export class Burglary {
     if (g.input.aiming() || pl.swim || pl.rag) { this.setDown(); return; }
     this.loadTo = this.bootNear(pl);
     const v = this.loadTo;
-    if (g.input.hit('KeyG')) { this.setDown(); return; }
+    if (g.input.take('KeyG')) { this.setDown(); return; }
     if (!g.hud.helpLocked) {
       if (v) { const n = (v.burgle || []).length; g.hud.help(n >= CAP[v.type] ? `Le coffre est plein (${n} / ${CAP[v.type]}) · G : poser ${C.name}` : `E : charger ${C.name} (${n} / ${CAP[v.type]}) · G : le poser`); }
       else g.hud.help(`${cap(C.name)} dans les bras : au coffre d’une voiture · G : le poser`);

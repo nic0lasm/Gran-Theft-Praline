@@ -135,7 +135,7 @@ export class Buskers {
     for (const p of this.list) if (p.busk.playing && !p.dead && dist(p.busk.cx, p.busk.cz, pl.x, pl.z) < 1.6) { near = p; break; }
     if (near && !pl.vehicle && !pl.dead) {
       if (!g.hud.helpLocked) g.hud.help('E : donner 5 € au musicien');
-      if (g.input.hit('KeyE') && g.money >= 5) {
+      if (g.input.take('KeyE') && g.money >= 5) {
         g.addMoney(-5); near.busk.cash += 5;
         if (g.speech) g.speech.say(near, 'buskThanks', { force: true });
         g.stats.tips = (g.stats.tips || 0) + 5;

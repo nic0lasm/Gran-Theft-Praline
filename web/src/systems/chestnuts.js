@@ -260,7 +260,7 @@ export class Chestnuts {
     // The player buys: E at the front of the cart.
     if (!S.fled && !p.dead && !pl.vehicle && !pl.dead && dist(S.fx, S.fz, pl.x, pl.z) < 1.5) {
       if (!g.hud.helpLocked) g.hud.help(pl.health >= 100 ? 'E : acheter des marrons chauds (3 €)' : 'E : acheter des marrons chauds (3 €, +15 santé)');
-      if (g.input.hit('KeyE')) {
+      if (g.input.take('KeyE')) {
         if (g.money < 3) g.hud.toast('Pas assez d’argent.');
         else {
           g.addMoney(-3); S.giveT = 0.9;

@@ -11,6 +11,7 @@ import { installMatrixUpdate } from './render/matrices.js';
 import { LoadProgress } from './ui/loadProgress.js';
 import { asideGame, dropAside, watchContext } from './ui/recover.js';
 import { preload as preloadSounds } from './audio/bank.js';
+import { mountControls, options, setOption } from './ui/controls.js';
 
 installMatrixUpdate();
 
@@ -52,12 +53,20 @@ game.init(progress).then(() => {
     game.hud.toast('Sauvegarde : allez à la planque (marqueur vert).');
     game.setPaused(false);
   };
-  const vol = document.getElementById('vol');
-  vol.oninput = () => game.audio.setVolume(vol.value / 100);
-  const mus = document.getElementById('vol-music');
-  if (mus) mus.oninput = () => game.audio.setMusicVolume(mus.value / 100);
-  const sens = document.getElementById('sens');
-  sens.oninput = () => { game.input.sensitivity = sens.value / 50; };
+  for (const box of document.querySelectorAll('.controls')) mountControls(box, game.input);
+  // The settings, as he left them last time.
+  const bind = (id, k, apply, read = (n) => +n.value) => {
+    const n = document.getElementById(id);
+    if (typeof options[k] === 'boolean') n.value = n.id === 'aim-mode' ? (options[k] ? 'toggle' : 'hold') : options[k] ? '1' : '0';
+    else n.value = options[k];
+    apply(options[k]);
+    n.addEventListener('input', () => { setOption(k, read(n)); apply(options[k]); });
+  };
+  bind('vol', 'vol', (v) => game.audio.setVolume(v / 100));
+  bind('vol-music', 'music', (v) => game.audio.setMusicVolume(v / 100));
+  bind('sens', 'sens', (v) => { game.input.sensitivity = v / 50; });
+  bind('aim-mode', 'aimToggle', (v) => { game.input.aimToggle = v; game.input.aimOn = false; }, (n) => n.value === 'toggle');
+  bind('invert', 'invertY', (v) => { game.input.invertY = v; }, (n) => n.value === '1');
   const quality = document.getElementById('quality');
   quality.value = game.gfx.mode;
   quality.onchange = () => game.gfx.setQuality(quality.value);

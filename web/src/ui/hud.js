@@ -25,8 +25,11 @@ const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for
 
 // Keys named in help lines, drawn as key caps.
 const KEYS = /(^|[\s(«])(Espace|Entrée|Échap|Maj|Tab|Ctrl|Clic droit|Clic gauche|[B-HJ-NP-Z])(?=$|[\s,.:;)»])/g;
+// « E : acheter »: a key and what it does here, one of the prompts.
+const PROMPT = /^(Espace|Entrée|Échap|Maj|Tab|Clic(?: droit| gauche)?|Q \/ D|Q\/D|[A-Z])( maintenu| \(maintenu\)| \(à répétition\))? : (.+)$/;
 // « Name : « line » rest »: a line spoken by someone (phone calls, radio).
 const SPOKEN = /^([A-ZÉÀ][^:«»]{1,38}?) : « (.+?) »(.*)$/;
+const HELP_CACHE = new Map();
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // Weather pictograms (24 × 24, stroked).
@@ -63,6 +66,11 @@ export class Hud {
     addEventListener('resize', () => { this.miniDirty = true; });
     this.helpText = '';
     this.helpSet = false;
+    // What the keys do here: one row a key, the first to claim it has it
+    // (the first asked is also the first to answer the press).
+    this.prompts = new Map();
+    this.strong = new Set();
+    this.promptEl = $('prompts'); this.relock = $('relock');
     this.toasts = [];
     this.lines = [];
     this.missionLine = false;
@@ -121,7 +129,60 @@ export class Hud {
     this.drawFullMap();
   }
 
-  help(t) { this.helpText = t; this.helpSet = true; }
+  // A line of help. « key : action » parts go to the key prompts, the rest
+  // is a sentence, top left.
+  help(t) {
+    if (!t) { this.helpText = ''; this.helpSet = true; return; }
+    if (t.indexOf(' : ') < 0) { this.helpText = t; this.helpSet = true; return; }
+    let P = HELP_CACHE.get(t);
+    if (!P) {
+      P = { rows: [], text: '' };
+      for (const part of t.split(' · ')) {
+        const m = PROMPT.exec(part.trim());
+        if (m) P.rows.push([m[1], m[3], !!m[2]]); else P.text += (P.text ? ' · ' : '') + part;
+      }
+      if (HELP_CACHE.size > 400) HELP_CACHE.clear();
+      HELP_CACHE.set(t, P);
+    }
+    for (const r of P.rows) this.offer(r[0], r[1], false, r[2]);
+    if (P.text) { this.helpText = P.text; this.helpSet = true; }
+  }
+
+  // A key prompt for this frame. A weak one (sit on a bench, greet) gives
+  // way to anything else on the same key.
+  offer(key, text, weak = false, hold = false, force = false) {
+    const id = hold ? key + '+' : key;
+    const o = this.prompts.get(id);
+    if (!weak) this.strong.add(key);
+    if (o && !force && (!o.weak || weak)) return;
+    this.prompts.set(id, { key, text, weak, hold });
+  }
+
+  // Is something that matters offered on this key (this frame or the last)?
+  offeredBy(key) { return this.strong.has(key) || !!(this.strongPrev && this.strongPrev.has(key)); }
+
+  drawPrompts() {
+    const list = [...this.prompts.values()];
+    // (the acts first, then the small things; five at most)
+    list.sort((a, b) => a.weak - b.weak);
+    if (list.length > 5) list.length = 5;
+    const sig = list.map((o) => `${o.key}|${o.text}|${o.hold}`).join('\n');
+    if (sig !== this.promptSig) {
+      this.promptSig = sig;
+      this.promptEl.replaceChildren(...list.map((o) => {
+        const r = div(o.weak ? 'row weak' : 'row'), k = document.createElement('kbd');
+        k.textContent = o.key;
+        const t = o.text.trim();
+        r.append(k, div('t', (o.hold ? 'maintenir : ' : '') + t));
+        return r;
+      }));
+      setStyle(this.promptEl, 'display', list.length ? 'flex' : 'none');
+    }
+    this.prompts.clear();
+    const s = this.strongPrev || new Set();
+    s.clear();
+    this.strongPrev = this.strong; this.strong = s;
+  }
   objective(t) {
     const o = this.el.objective;
     if (o._t === (t || '')) return;
@@ -246,6 +307,7 @@ export class Hud {
     const el = this.el.shop;
     el.classList.toggle('side', !!opts.side);
     const render = () => {
+      this.shopRows = [];
       el.replaceChildren();
       const head = div('head');
       const h = document.createElement('h2'); h.textContent = title;
@@ -260,18 +322,42 @@ export class Hud {
         const a = document.createElement('span'); a.textContent = it.label;
         const pr = document.createElement('span'); pr.className = 'price'; pr.textContent = price;
         b.append(a, pr);
-        b.onclick = () => { if (it.action() !== false) render(); };
+        const i = this.shopRows.length;
+        b.tabIndex = -1;
+        b.onclick = () => { this.shopSel = i; b.blur(); if (it.action() !== false && this.shopOpen && this.shopOpts === opts) render(); };
+        b.onmousemove = () => { if (this.shopSel !== i) this.shopAim(i, false); };
+        this.shopRows.push(b);
         list.appendChild(b);
       });
       el.appendChild(list);
       const close = document.createElement('button');
       close.className = 'close';
       close.textContent = 'Fermer (Échap)';
+      close.tabIndex = -1;
       close.onclick = () => this.closeShop();
-      el.appendChild(close);
+      el.append(close, div('hint', '↑ ↓ : choisir · Entrée : valider'));
+      this.shopAim(Math.min(this.shopSel, this.shopRows.length - 1), false);
     };
+    this.shopSel = 0;
     render();
+    el.scrollTop = 0;
     el.style.display = 'block';
+  }
+  // The shop at the keyboard (or the pad): the arrows or the movement keys,
+  // Enter, E or Space.
+  shopAim(i, scroll = true) {
+    const R = this.shopRows || [];
+    if (!R.length) return;
+    this.shopSel = (i + R.length) % R.length;
+    R.forEach((b, k) => b.classList.toggle('on', k === this.shopSel));
+    if (scroll) R[this.shopSel].scrollIntoView({ block: 'nearest' });
+  }
+  shopKeys(input) {
+    if (input.hit('Escape') || input.hit('Backspace') || input.hit('PadBack')) { this.closeShop(); return; }
+    if (input.hit('ArrowDown') || input.hit('KeyS')) { this.shopAim(this.shopSel + 1); this.game.audio.click(); }
+    if (input.hit('ArrowUp') || input.hit('KeyW') || input.hit('PadUp')) { this.shopAim(this.shopSel - 1); this.game.audio.click(); }
+    const b = this.shopRows && this.shopRows[this.shopSel];
+    if (b && (input.take('Enter') || input.take('KeyE') || input.take('Space'))) b.click();
   }
   closeShop() {
     this.el.shop.style.display = 'none';
@@ -685,6 +771,10 @@ export class Hud {
       setStyle(el.help, 'display', hs ? 'block' : 'none');
     }
     this.helpSet = false;
+    this.drawPrompts();
+    const I = g.input;
+    this.lostT = I.wantLock && !I.locked && !I.noLock && !I.pad && !this.shopOpen && !this.mapOpen ? (this.lostT || 0) + dt : 0;
+    setStyle(this.relock, 'display', this.lostT > 1.6 ? 'block' : 'none');
     // Notification feed.
     for (let i = this.toasts.length - 1; i >= 0; i--) {
       const t = this.toasts[i];
@@ -705,7 +795,7 @@ export class Hud {
     if (Math.abs(bl - (this.bloomShown || 0)) > 0.02) { this.bloomShown = bl; el.crosshair.style.transform = `scale(${(1 + bl * 0.5).toFixed(2)})`; }
     setCls(el.crosshair, 'target', !!(pl.aimTarget && (pl.aimTarget.kind === 'ped' || pl.aimTarget.kind === 'vehicle')));
     if (pl.vehicle) {
-      setStyle(el.speed, 'display', 'block');
+      setStyle(el.speed, 'display', 'block'); setCls(this.promptEl, 'drive', true);
       if (!this.speedNum) this.buildSpeed();
       const kmh = Math.round(Math.abs(pl.vehicle.speed) * 3.6);
       setText(this.speedNum, String(kmh));
@@ -715,7 +805,7 @@ export class Hud {
       const vh = pl.vehicle.health / pl.vehicle.maxHealth;
       setStyle(this.speedBar, 'width', `${(100 * Math.max(0, vh)).toFixed(1)}%`);
       setCls(this.speedBar, 'low', vh < 0.3);
-    } else setStyle(el.speed, 'display', 'none');
+    } else { setStyle(el.speed, 'display', 'none'); setCls(this.promptEl, 'drive', false); }
     // (bullets cracking past: the edges of the view darken a moment)
     setStyle(el.suppress, 'opacity', Math.min(0.7, (pl.suppress || 0) * 0.75).toFixed(2));
     // Tear gas in the eyes: a milky haze with red rims, wavering.

@@ -253,7 +253,9 @@ export class Surfaces {
           const m = MU[s], mu0 = m[0] + (m[1] - m[0]) * wet;
           const ice = fr.at(wx, wz, mu0, s === SURF.GRASS ? 3 : s === SURF.GRAVEL ? 2 : 0, this._ice);
           if (ice.mu < mu0 - 1e-3) {
-            S.k[i] *= ice.mu / mu0;
+            // (the player's: salted lanes and winter tyres. A December
+            // morning is felt, it does not take the car from him.)
+            S.k[i] *= v === pl.vehicle && fr.mild ? Math.max(0.86, ice.mu / mu0) : ice.mu / mu0;
             any = true; st.ice++;
             if (v === pl.vehicle) {
               pSq = Math.min(pSq, 1 - 0.8 * Math.max(ice.plate, ice.black));

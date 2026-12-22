@@ -170,7 +170,7 @@ export class Beggars {
     for (const p of this.list) if (!p.beg.fled && !p.dead && dist(p.beg.cx, p.beg.cz, pl.x, pl.z) < 1.7) { near = p; break; }
     if (near && !pl.vehicle && !pl.dead) {
       if (!g.hud.helpLocked) g.hud.help('E : donner 2 €');
-      if (g.input.hit('KeyE') && g.money >= 2) {
+      if (g.input.take('KeyE') && g.money >= 2) {
         g.addMoney(-2); near.beg.cash += 2; near.beg.askT = 1.2; near.beg.turn = 0;
         if (g.audio.ctx) g.audio.tone(2400, 0.05, 0.04, 'triangle'); // (a coin in the cup)
         if (g.speech) g.speech.say(near, 'beggarThanks', { force: true });

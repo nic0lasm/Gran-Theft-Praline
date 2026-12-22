@@ -449,7 +449,7 @@ export class Fishing {
       return;
     }
     g.hud.help(g.police.wanted > 0 ? 'Pas le moment de pêcher : la police vous cherche.' : 'E : pêcher');
-    if (g.police.wanted === 0 && g.input.hit('KeyE')) this.start(this.spot);
+    if (g.police.wanted === 0 && g.input.take('KeyE')) this.start(this.spot);
   }
 
   // The Decathlon of the Presqu'île (its real front and hours): a rod at
@@ -467,7 +467,7 @@ export class Fishing {
     const open = !S.week || isOpen(S.week, g.sky.weekday, g.sky.time);
     if (!open) { g.hud.help('Decathlon — fermé (lun.-sam. 10 h – 19 h 30)'); return; }
     g.hud.help(`E : acheter une canne à pêche et un moulinet (${ROD_PRICE} €) — Decathlon`);
-    if (g.input.hit('KeyE')) {
+    if (g.input.take('KeyE')) {
       if (g.money < ROD_PRICE) { g.hud.toast('Pas assez d’argent.'); return; }
       g.addMoney(-ROD_PRICE);
       this.rod = true;
@@ -600,8 +600,8 @@ export class Fishing {
       case 'landed': {
         F.pitch = lerp(F.pitch, 0.25, Math.min(1, dt * 4));
         F.tension = lerp(F.tension, 0, Math.min(1, dt * 4));
-        if (F.t > 0.6 && input.hit('KeyE')) this.keep(pl, F);
-        else if (F.t > 0.6 && input.hit('KeyF')) this.release(pl, F);
+        if (F.t > 0.6 && input.take('KeyE')) this.keep(pl, F);
+        else if (F.t > 0.6 && input.take('KeyF')) this.release(pl, F);
         break;
       }
       case 'snap': {
@@ -1017,7 +1017,7 @@ export class Fishing {
     if (!A.hello) { A.hello = true; if (g.speech) g.speech.say(near, 'anglerHello', { cd: 20 }); }
     if (!this.rod) {
       g.hud.help(`E : lui racheter sa canne (${ANGLER_PRICE} €)`);
-      if (g.input.hit('KeyE')) {
+      if (g.input.take('KeyE')) {
         if (g.money < ANGLER_PRICE) { g.hud.toast('Pas assez d’argent.'); return; }
         g.addMoney(-ANGLER_PRICE);
         this.rod = true;
@@ -1029,7 +1029,7 @@ export class Fishing {
       }
     } else if (!A.talked) {
       g.hud.help('E : parler au pêcheur');
-      if (g.input.hit('KeyE')) { A.talked = true; if (g.speech) g.speech.say(near, 'anglerTip', { force: true }); }
+      if (g.input.take('KeyE')) { A.talked = true; if (g.speech) g.speech.say(near, 'anglerTip', { force: true }); }
     }
   }
 
@@ -1106,7 +1106,7 @@ export class Fishing {
       if (dd > 200) { g.scene.remove(d.mesh); d.mesh.geometry.dispose(); this.drops.splice(i, 1); continue; }
       if (dd < 1.8 && !pl.vehicle && !pl.dead && !this.rod && !g.hud.helpLocked) {
         g.hud.help('E : ramasser la canne à pêche');
-        if (g.input.hit('KeyE')) {
+        if (g.input.take('KeyE')) {
           this.rod = true;
           g.scene.remove(d.mesh); d.mesh.geometry.dispose(); this.drops.splice(i, 1);
           g.audio.pickup();

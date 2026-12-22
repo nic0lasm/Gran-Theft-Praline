@@ -260,10 +260,10 @@ export class CarryThrow {
           if (!g.hud.helpLocked) g.hud.help(`Clic : lancer ${NAME[d.it.kind] || 'l’objet'} · G : poser`);
         }
       }
-    } else if (!g.interior && !g.hud.helpSet && !g.hud.helpLocked && this.canLift(pl) && pl.speed < 2.5) {
+    } else if (!g.interior && !g.hud.offeredBy('G') && this.canLift(pl) && pl.speed < 2.5) {
       if ((this.scanT -= dt) <= 0) { this.scanT = 0.25; this.near = this.liftable(pl); }
       const n = this.near;
-      if (n && (n.d ? n.d.piece && n.d.piece.parent && !n.d.held : !n.it.down)) g.hud.help(`G : prendre ${NAME[this.near.it.kind] || 'l’objet'}`);
+      if (n && (n.d ? n.d.piece && n.d.piece.parent && !n.d.held : !n.it.down)) g.hud.offer('G', `prendre ${NAME[this.near.it.kind] || 'l’objet'}`, true);
     } else this.near = null;
     if (this.flying.length) this.impacts(dt);
   }

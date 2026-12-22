@@ -430,13 +430,13 @@ export class FireHose {
       const h = this.hydrantNear(v, 6);
       if (!h) return;
       if (!g.hud.helpLocked) g.hud.help(`E : brancher la citerne sur la bouche d’incendie (${Math.round(v.water)} / ${TANK} L)`);
-      if (input.hit('KeyE')) { input.pressed && input.pressed.delete && input.pressed.delete('KeyE'); this.hookUp(v, h); }
+      if (input.take('KeyE')) { this.hookUp(v, h); }
       return;
     }
     v.water = Math.min(TANK, v.water + FILL * dt);
     g.hud.progress(`Remplissage de la citerne · ${Math.round(v.water)} L`, v.water / TANK);
     if (!g.hud.helpLocked) g.hud.help('E : débrancher le tuyau');
-    if (input.hit('KeyE') || v.water >= TANK) {
+    if (input.take('KeyE') || v.water >= TANK) {
       if (v.water >= TANK) g.hud.toast(`Citerne pleine : ${TANK} litres.`);
       this.unhook();
     }

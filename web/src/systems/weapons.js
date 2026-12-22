@@ -473,9 +473,19 @@ export class WeaponSystem {
     for (let i = P.length - 1; i >= 0; i--) if ((P[i].t -= dt) <= 0) { const f = P[i].fn; P.splice(i, 1); f(); }
   }
 
+  // Another weapon taken in hand: the reload under way is dropped, and the
+  // wait after the last shot was the other one's.
+  switched() {
+    this.reloadT = 0;
+    this.cd = Math.min(Math.max(this.cd, 0.12), 0.18);
+    this.fireBuf = 0;
+  }
+
   playerFire(dt) {
     const g = this.game, pl = g.player, input = g.input;
     this.cd -= dt;
+    // (a click a touch early, before the last shot is over, is kept)
+    this.fireBuf = (input.clicked & 1) !== 0 && !input.block && !input.wheelOpen ? 0.2 : Math.max(0, (this.fireBuf || 0) - dt);
     this.bloom = Math.max(0, (this.bloom || 0) - dt * 1.5);
     if (this.reloadT > 0) {
       this.reloadT -= dt;
@@ -483,22 +493,23 @@ export class WeaponSystem {
       return;
     }
     const w = WEAPONS[pl.weapon];
-    const wantFire = w.auto ? input.firing() : (input.clicked & 1) !== 0;
+    const wantFire = (w.auto && input.firing()) || this.fireBuf > 0;
     if (w.pour) { g.fuel.pourTick(dt, input.firing() && !pl.vehicle && !g.interior, (input.clicked & 4) !== 0 && !pl.vehicle && !g.interior); return; }
     if (w.throw) {
       if (input.aiming() && !pl.vehicle) g.combat.showArc();
       if (w.throw === 'grenade') {
         // (pressed: the pin out, the fuse burning; let go: thrown)
         if (g.combat.cook) g.combat.cookGrenade(w, dt, input.firing());
-        else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.cookGrenade(w, dt, true); }
+        else if (wantFire && this.cd <= 0) { this.cd = w.rate; this.fireBuf = 0; g.combat.cookGrenade(w, dt, true); }
       } else if (w.throw === 'c4') {
-        if (wantFire && this.cd <= 0 && g.charges) { this.cd = w.rate; g.charges.throwOne(); }
-      } else if (wantFire && this.cd <= 0) { this.cd = w.rate; g.combat.throwHeld(w); }
+        if (wantFire && this.cd <= 0 && g.charges) { this.cd = w.rate; this.fireBuf = 0; g.charges.throwOne(); }
+      } else if (wantFire && this.cd <= 0) { this.cd = w.rate; this.fireBuf = 0; g.combat.throwHeld(w); }
       return;
     }
     if (input.hit('KeyR') && !w.melee) this.reload();
     if (!wantFire || this.cd > 0) return;
     this.cd = w.rate;
+    this.fireBuf = 0;
     if (w.melee) { this.punch(w); return; }
     const inv = pl.ammo[w.id];
     if (!inv || inv.clip <= 0) {

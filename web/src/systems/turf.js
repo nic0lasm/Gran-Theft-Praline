@@ -485,10 +485,8 @@ export class Turf {
       this.accrue(s);
       const due = Math.floor(this.due[s.id] || 0);
       if (due >= 1) {
-        const h = g.hud;
-        const t = `Y : récupérer la recette de la place (${formatMoney(due)})`;
-        if (h.helpSet && h.helpText) { if (!h.helpText.includes('Y :')) h.help(`${h.helpText} · ${t}`); } else h.help(t);
-        if (g.input.hit('KeyY')) this.collect(s, p, due);
+        g.hud.help(`Y : récupérer la recette de la place (${formatMoney(due)})`);
+        if (g.input.take('KeyY')) this.collect(s, p, due);
       }
     }
   }

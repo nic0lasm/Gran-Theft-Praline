@@ -684,7 +684,7 @@ export class Tram {
     const input = g.input, t = R.t;
     const at = t.state === 'dwell' && t.doorK > 0.6;
     if (!g.hud.helpLocked) g.hud.help(at ? 'F : descendre du tram' : `Tram T1 → ${t.dest}${R.valid ? '' : ' (sans ticket)'}`);
-    if (at && (input.hit('KeyF') || input.hit('Enter'))) { this.alight(false); return true; }
+    if (at && (input.take('KeyF') || input.hit('Enter'))) { this.alight(false); return true; }
     // Out of the zone between stations (the line runs on): off at its edge.
     if (!inZone(pl.x, pl.z, -3) && t.state === 'run') { g.hud.toast('Le tram quitte le quartier : vous descendez au bord de la zone.'); this.alight(true); return true; }
     this.inspect(R, dt);
@@ -878,8 +878,8 @@ export class Tram {
       const mc = this.machineNear(pl.x, pl.z);
       if (dn && !g.hud.helpLocked) g.hud.help(`F : monter dans le tram (→ ${dn.t.dest})${this.hasTicket() ? '' : ' — sans ticket'}`);
       else if (mc && !g.hud.helpLocked) g.hud.help(`E : acheter un ticket TCL (2,10 €)${this.tickets ? ` — ${this.tickets} en poche` : ''}`);
-      if (dn && (g.input.hit('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) && !pl.nearestVehicle(2.2)) this.board(dn);
-      else if (mc && g.input.hit('KeyE')) this.buyTicket();
+      if (dn && (g.input.take('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) && !pl.nearestVehicle(2.2)) this.board(dn);
+      else if (mc && g.input.take('KeyE')) this.buyTicket();
     }
     this.voiceUpdate();
   }

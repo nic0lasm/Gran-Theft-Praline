@@ -134,28 +134,37 @@ export class CombatSystem {
   }
 
   // ---- Weapon wheel ------------------------------------------------------
+  // Tab held: only what he carries, always in the same order, each on a
+  // sector as wide as the others; the mouse picks by its direction, the
+  // wheel and the digits step or jump, letting go takes it.
   buildWheel() {
     const w = this.el.wheel;
     const ns = 'http://www.w3.org/2000/svg';
+    this.sector = document.createElement('div');
+    this.sector.className = 'sector';
+    w.prepend(this.sector);
     WEAPON_ORDER.forEach((id) => {
       const d = document.createElement('div');
       d.className = 'slot';
       const svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', '0 0 48 24');
-      svg.setAttribute('width', '48'); svg.setAttribute('height', '24');
+      svg.setAttribute('width', '60'); svg.setAttribute('height', '30');
       svg.setAttribute('class', 'ic');
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', WEAPON_ICONS[id] || WEAPON_ICONS.pistol);
       path.setAttribute('fill', 'currentColor');
       svg.appendChild(path);
-      const label = document.createElement('div');
-      label.className = 'lb';
-      d.append(svg, label);
+      const num = document.createElement('div'); num.className = 'num';
+      const ammo = document.createElement('div'); ammo.className = 'am';
+      d.append(num, svg, ammo);
       w.appendChild(d);
-      this.slots.push({ id, el: d, label });
+      this.slots.push({ id, el: d, num, ammo });
     });
     this.hubName = w.querySelector('.hub .name');
     this.hubAmmo = w.querySelector('.hub .ammo');
+    this.hubTip = document.createElement('div');
+    this.hubTip.className = 'tip';
+    this.hubName.parentNode.appendChild(this.hubTip);
   }
 
   ammoText(id) {
@@ -167,81 +176,88 @@ export class CombatSystem {
   }
 
   openWheel() {
-    const g = this.game, pl = g.player;
+    const g = this.game, pl = g.player, el = this.el.wheel;
     this.wheelOpen = true;
     this.selV = { x: 0, y: 0 };
-    this.sel = WEAPON_ORDER.indexOf(pl.weapon);
-    this.el.wheel.style.display = 'block';
-    const W = this.el.wheel.clientWidth || 440;
-    const R = W * 0.36;
-    this.slots.forEach((s, i) => {
-      const a = (i / this.slots.length) * Math.PI * 2 - Math.PI / 2;
+    this.shown = pl.carriedWeapons();
+    this.sel = Math.max(0, this.shown.indexOf(pl.weapon));
+    this.moved = false;
+    this.drawnSel = -1;
+    el.style.display = 'block';
+    const n = this.shown.length, W = el.clientWidth || 440, R = W * 0.37;
+    el.style.setProperty('--w', `${360 / n}deg`);
+    for (const s of this.slots) {
+      const i = this.shown.indexOf(s.id);
+      s.el.style.display = i < 0 ? 'none' : 'flex';
+      if (i < 0) continue;
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
       s.el.style.left = `${W / 2 + Math.cos(a) * R}px`;
       s.el.style.top = `${W / 2 + Math.sin(a) * R}px`;
-      const w = WEAPONS[s.id];
-      s.own = pl.hasWeapon(s.id);
-      s.el.classList.toggle('own', s.own);
       s.el.classList.toggle('cur', s.id === pl.weapon);
-      s.label.textContent = w.name.replace(/ « .*/, '');
-    });
+      s.num.textContent = i < 9 ? String(i + 1) : '';
+      s.ammo.textContent = this.ammoText(s.id);
+    }
+    this.hubTip.textContent = n < 2 ? 'Rien d’autre sur vous : L’Arsenal vend des armes' : 'Souris : choisir · relâcher Tab : prendre';
     g.audio.tone(520, 0.05, 0.05);
   }
 
   closeWheel(apply) {
-    const g = this.game, pl = g.player;
+    const g = this.game;
     this.wheelOpen = false;
     this.el.wheel.style.display = 'none';
     g.input.wheelOpen = false;
-    const id = WEAPON_ORDER[this.sel];
-    if (apply && id && pl.hasWeapon(id) && id !== pl.weapon) {
-      pl.weapon = id;
-      g.weapons.reloadT = 0;
-      g.audio.click();
-    }
+    const id = this.shown && this.shown[this.sel];
+    if (apply && id) g.player.selectWeapon(id);
   }
 
   renderWheel() {
-    const id = WEAPON_ORDER[this.sel];
-    this.slots.forEach((s, i) => s.el.classList.toggle('sel', i === this.sel));
-    if (id && this.hubName) {
-      const own = this.game.player.hasWeapon(id);
-      this.hubName.textContent = own ? WEAPONS[id].name : 'Pas encore à vous';
-      this.hubAmmo.textContent = own ? this.ammoText(id) : id === 'fists' ? '' : 'Arsenal du Rhône';
-    }
+    if (this.drawnSel === this.sel) return;
+    if (this.drawnSel >= 0) this.game.audio.tone(760, 0.025, 0.03);
+    this.drawnSel = this.sel;
+    const id = this.shown[this.sel], n = this.shown.length;
+    for (const s of this.slots) s.el.classList.toggle('sel', s.id === id);
+    this.sector.style.transform = `rotate(${(this.sel * 360) / n}deg)`;
+    this.hubName.textContent = WEAPONS[id].name;
+    this.hubAmmo.textContent = this.ammoText(id);
+  }
+
+  // Can he go through his weapons just now?
+  wheelFree() {
+    const g = this.game, pl = g.player;
+    return !(g.phone && (g.phone.open || g.phone.camera)) && !g.hud.shopOpen && !g.hud.mapOpen && !pl.dead && !pl.rag && !pl.getup && !pl.cuffed && !pl.cuffs && !pl.busy && !pl.sky && !pl.fish && !this.cook
+      && !(g.attractions && g.attractions.riding);
   }
 
   // Called first thing each update: wheel input, slow motion, scope.
   preUpdate() {
     const g = this.game, input = g.input, pl = g.player;
-    const can = !(g.phone && (g.phone.open || g.phone.camera)) && !g.hud.shopOpen && !g.hud.mapOpen && !pl.dead && !pl.rag && !pl.getup && !(g.attractions && g.attractions.riding);
-    const want = can && (input.key('Tab') || input.key('pad:KeyQwheel'));
-    if (want && !this.wheelOpen) this.openWheel();
-    else if (!want && this.wheelOpen) this.closeWheel(true);
+    const free = this.wheelFree(), held = input.key('Tab') || input.key('pad:KeyQwheel');
+    // (a fresh press opens it: held through a fall or a fade, it stays shut)
+    if (!held) this.wheelArm = true;
+    if (!this.wheelOpen && held && free && this.wheelArm) { this.wheelArm = false; this.openWheel(); }
+    else if (this.wheelOpen && (!held || !free)) this.closeWheel(free);
     if (this.wheelOpen) {
+      const n = this.shown.length;
       this.selV.x += input.mouseDX;
       this.selV.y += input.mouseDY;
       if (input.pad) {
         const ax = input.pad.axes;
         if (Math.hypot(ax[2], ax[3]) > 0.4) { this.selV.x = ax[2] * 100; this.selV.y = ax[3] * 100; }
       }
+      // (kept on a short leash: a small move the other way turns it at once)
       const l = Math.hypot(this.selV.x, this.selV.y);
-      if (l > 110) { this.selV.x *= 110 / l; this.selV.y *= 110 / l; }
-      if (l > 28) {
-        const n = WEAPON_ORDER.length;
-        const a = Math.atan2(this.selV.y, this.selV.x) + Math.PI / 2;
-        this.sel = ((Math.round(a / ((Math.PI * 2) / n)) % n) + n) % n;
+      if (l > 60) { this.selV.x *= 60 / l; this.selV.y *= 60 / l; }
+      if (l > 22) {
+        const step = (Math.PI * 2) / n, a = Math.atan2(this.selV.y, this.selV.x) + Math.PI / 2;
+        // (a hand on the line between two sectors does not make it flicker)
+        const off = Math.abs(((a - this.sel * step + Math.PI * 5) % (Math.PI * 2)) - Math.PI);
+        if (off > step * 0.58) this.sel = ((Math.round(a / step) % n) + n) % n;
       }
-      if (input.wheel) {
-        const owned = WEAPON_ORDER.map((id, i) => (pl.hasWeapon(id) ? i : -1)).filter((i) => i >= 0);
-        const k = owned.indexOf(this.sel);
-        this.sel = owned[(k + (input.wheel > 0 ? 1 : -1) + owned.length) % owned.length];
-        this.selV = { x: 0, y: 0 };
-      }
-      for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { this.sel = k - 1; this.selV = { x: 0, y: 0 }; }
+      if (input.wheel) { this.sel = (this.sel + Math.sign(input.wheel) + n) % n; this.selV = { x: 0, y: 0 }; }
+      for (let k = 1; k <= 9; k++) if (input.take('Digit' + k) && k <= n) { this.sel = k - 1; this.selV = { x: 0, y: 0 }; }
       input.mouseDX = input.mouseDY = 0;
       input.wheel = 0;
       input.clicked = 0;
-      for (let k = 1; k <= 9; k++) input.pressed.delete('Digit' + k);
       this.renderWheel();
     }
     input.wheelOpen = this.wheelOpen;

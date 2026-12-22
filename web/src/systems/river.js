@@ -748,8 +748,8 @@ export class RiverSystem {
     const land = this.landingNear(pl.x, pl.z, 2.4);
     if (b && !g.hud.helpLocked) g.hud.help(`F : monter dans ${b.def.the}`);
     else if (land) g.hud.help(land.ladder ? 'E : remonter par l’échelle' : 'E : remonter sur le ponton');
-    if (b && (input.hit('KeyF') || (input.hit('Enter') && !this.game.missions.talking()))) this.board(pl, b);
-    else if (land && input.hit('KeyE')) {
+    if (b && (input.take('KeyF') || (input.hit('Enter') && !this.game.missions.talking()))) this.board(pl, b);
+    else if (land && input.take('KeyE')) {
       // Up the ladder (against the wall) or onto the pontoon, then onto the
       // quai, facing it.
       const from = land.ladder ? { x: land.ladder.x, z: land.ladder.z } : { x: pl.x, z: pl.z };
@@ -963,7 +963,7 @@ export class RiverSystem {
       if (boat && !g.missions.active && dist(boat.x, boat.z, this.raceStart.x, this.raceStart.z) < 16 && boat.speed < 4) {
         const best = g.save.boatRace;
         g.hud.help(`E : départ de la Course du Rhône${best ? ` (record ${best.toFixed(1)} s)` : ''}`);
-        if (g.input.hit('KeyE')) this.startRace();
+        if (g.input.take('KeyE')) this.startRace();
       }
       return;
     }
@@ -1160,7 +1160,7 @@ export class RiverSystem {
     // Boat hire.
     if (!pl.vehicle && !pl.swim && !g.interior && dist(pl.x, pl.z, this.kiosk.x, this.kiosk.z) < 3 && !pl.dead) {
       g.hud.help('E : louer un bateau (Les Canotiers de Bellecour)');
-      if (g.input.hit('KeyE')) this.openHire();
+      if (g.input.take('KeyE')) this.openHire();
     }
     // Moored boats in reach from the quai.
     if (!pl.vehicle && !pl.swim && !pl.dive && !pl.climb && !g.interior) {
@@ -1168,7 +1168,7 @@ export class RiverSystem {
       if (b) {
         const label = b.playerOwned || b.rented ? `F : monter dans ${b.def.the}` : b.forHire ? `F : voler ${b.def.the} de location` : b.policeDock ? `F : voler ${b.def.the}` : `F : monter dans ${b.def.the}`;
         if (!g.hud.helpLocked) g.hud.help(label);
-        if (g.input.hit('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) this.board(pl, b);
+        if (g.input.take('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) this.board(pl, b);
       } else {
         const dv = this.canDive(pl);
         if (dv && !dv.blocked && !g.hud.helpLocked) g.hud.help(`Espace : plonger dans ${riverOf(pl.x, pl.z).name}`);

@@ -1,5 +1,5 @@
 // On-foot motion with weight: the body has momentum, so it speeds up and
-// slows down over a few strides, turns in arcs that widen with speed, plants
+// slows down over a stride or two, turns in arcs that widen with speed, plants
 // and pivots on a sharp change of direction, and leans into turns and
 // against braking. While aiming it strafes instead: it keeps facing the aim
 // and steps sideways or backwards (the avatar turns its legs to the travel
@@ -11,10 +11,13 @@
 import { clamp, wrapAngle } from '../util.js';
 
 // Accelerations (m/s²) and turn rates (rad/s).
-const ACC_WALK = 8, ACC_RUN = 6, ACC_SPRINT = 3.6;
-const DEC_WALK = 9, DEC_RUN = 12, DEC_PIVOT = 17;
-const TURN_SLOW = 11, TURN_FAST = 3.1;
-const STRAFE_ACC = 11;
+// (a real runner takes 2 s to get going; at the keys that feels like
+// wading. The body answers within a quarter of a second, the lean and the
+// strides carry the weight.)
+const ACC_WALK = 17, ACC_RUN = 14, ACC_SPRINT = 7;
+const DEC_WALK = 18, DEC_RUN = 21, DEC_PIVOT = 30;
+const TURN_SLOW = 17, TURN_FAST = 5.2;
+const STRAFE_ACC = 17;
 
 const approach = (a, b, d) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 
@@ -50,18 +53,20 @@ export function stepMotion(o, dt, want, speed, face, air) {
       if (o.pivot) {
         // Sharp reversal at speed: brake on the planted foot, then swing round.
         sp = approach(sp, 0.6, DEC_PIVOT * dt);
-        const rate = sp > 1.6 ? 2.5 : 12;
-        o.turnRate = clamp(delta * 12, -rate, rate);
+        const rate = sp > 1.6 ? 4 : 18;
+        o.turnRate = clamp(delta * 16, -rate, rate);
         o.heading += o.turnRate * dt;
         if (Math.abs(wrapAngle(want - o.heading)) < 0.45) o.pivot = false;
       } else {
         // Turn rate falls with speed: wide arcs at a sprint, tight at a walk.
         const wmax = TURN_SLOW + (TURN_FAST - TURN_SLOW) * clamp((sp - 1) / 6, 0, 1);
-        const wantRate = clamp(delta * 10, -wmax, wmax);
-        o.turnRate = approach(o.turnRate, wantRate, 60 * dt);
+        const wantRate = clamp(delta * 14, -wmax, wmax);
+        o.turnRate = approach(o.turnRate, wantRate, 190 * dt);
         o.heading += o.turnRate * dt;
         // Slower through tight turns.
-        const tgt = speed * (1 - 0.4 * clamp((Math.abs(delta) - 0.6) / 1.2, 0, 1));
+        let tgt = speed * (1 - 0.35 * clamp((Math.abs(delta) - 0.6) / 1.2, 0, 1));
+        // (setting off another way than he faces: he turns on the spot first)
+        if (sp < 1.2 && Math.abs(delta) > 1) tgt = Math.min(tgt, 0.5);
         if (sp < tgt) sp = Math.min(tgt, sp + (sp < 2 ? ACC_WALK : sp < 4.6 ? ACC_RUN : ACC_SPRINT) * dt);
         else sp = approach(sp, tgt, (sp > 4.5 ? DEC_RUN : DEC_WALK) * dt);
       }
@@ -76,8 +81,8 @@ export function stepMotion(o, dt, want, speed, face, air) {
   const acc = dt > 0 ? (o.speed - s0) / dt : 0;
   const L = o.lean || (o.lean = { roll: 0, pitch: 0 });
   // (and into the wind: systems/windPush.js sets o.wlP, o.wlR)
-  const roll = air ? L.roll : clamp(-w * o.speed * 0.022, -0.21, 0.21) + (o.wlR || 0);
-  const pitch = air ? 0 : (face != null ? 0 : clamp(acc * 0.013, -0.11, 0.09)) + (o.wlP || 0);
+  const roll = air ? L.roll : clamp(-w * o.speed * 0.016, -0.2, 0.2) + (o.wlR || 0);
+  const pitch = air ? 0 : (face != null ? 0 : clamp(acc * 0.0065, -0.11, 0.09)) + (o.wlP || 0);
   const k = 1 - Math.exp(-7 * dt);
   L.roll += (roll - L.roll) * k;
   L.pitch += (pitch - L.pitch) * k;

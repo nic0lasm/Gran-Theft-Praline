@@ -515,7 +515,7 @@ export class PickupSystem {
     if (shop && !pl.dead && !pl.sky) {
       const label = SHOP_ICONS[shop.id].label;
       g.hud.help(`E : ${label}`);
-      if (g.input.hit('KeyE')) this.openShop(shop.id);
+      if (g.input.take('KeyE')) this.openShop(shop.id);
     }
   }
 }

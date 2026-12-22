@@ -654,7 +654,7 @@ export class Market {
         g.stats.marketBuys = (g.stats.marketBuys || 0) + 1;
         return true;
       };
-      if (g.input.hit('KeyE')) {
+      if (g.input.take('KeyE')) {
         if (!sale) buy();
         else g.hud.shop('Le poissonnier', `« Votre pêche ? Je vous la prends, mais vous ne m’avez rien vendu, hein. » ${sale.n} poisson${sale.n > 1 ? 's' : ''}, ${sale.kg.toFixed(1).replace('.', ',')} kg.`, [
           { label: `Acheter ${what}`, price, action: () => { g.hud.closeShop(); buy(); return true; } },
@@ -664,7 +664,7 @@ export class Market {
     } else if (!S.vendor || V.fled) {
       if (S.helped) return;
       if (!g.hud.helpLocked) g.hud.help('E : se servir (personne derrière l’étal)');
-      if (g.input.hit('KeyE')) {
+      if (g.input.take('KeyE')) {
         S.helped = true;
         pl.health = Math.min(100, pl.health + 5);
         g.hud.toast(`Vous prenez ${what}, sans payer.`);

@@ -18,6 +18,7 @@ import { rageBrain } from '../systems/roadRage.js';
 import { Vehicle } from './vehicle.js';
 import { Stains } from './stains.js';
 import { escapeKind, startEscape, updateEscape } from '../systems/windowEscape.js';
+import { firstTime } from '../ui/controls.js';
 import { bowl } from '../systems/bodyContacts.js';
 
 const _seat = new THREE.Vector3();
@@ -27,6 +28,16 @@ const _upY = new THREE.Vector3(0, 1, 0);
 const HOLD = { throttle: 0, steer: 0, handbrake: true, sprint: false, burnout: false };
 const _hw = new THREE.Vector3();
 const SEAT0 = { x: -0.37, y: 0.55, z: -0.1 }; // (a car built without seat points: about the driver's place)
+
+// (an act that lets the rest of the frame go on; one that gives way)
+const GO = { go: true }, WEAK = { weak: true };
+// « monter dans la berline », « sortir le conducteur… »
+const boardText = (v) => {
+  if (v.driver && v.driver !== 'player') return 'sortir le conducteur et voler la voiture';
+  const n = v.def.name === 'Police' ? 'voiture de police' : v.def.name.charAt(0).toLowerCase() + v.def.name.slice(1);
+  const art = /^[aeiou]/.test(n) ? 'l’' : /^(berline|citadine|benne|dépanneuse|moto|sportive|trottinette|voiture)/.test(n) ? 'la ' : 'le ';
+  return `monter ${v.def.bike ? 'sur' : 'dans'} ${art}${n}`;
+};
 
 export class Player {
   constructor(game, x, z) {
@@ -50,6 +61,7 @@ export class Player {
     this.dead = false;
     this.rag = null; // ragdoll while wasted
     this.punchT = 0;
+    this.offers = []; // what the keys would do here (updateOnFoot)
     this.driveAim = null; // aim angle from the vehicle's heading while shooting from it
     this.hoseAim = false; // working a fire engine's roof monitor (systems/fireHose.js)
     this.shotT = 0;
@@ -78,12 +90,33 @@ export class Player {
 
   hasWeapon(id) { return id === 'fists' || !!this.ammo[id]; }
 
+  // What he has on him, in the order of the wheel (its digits too).
+  carriedWeapons() { return WEAPON_ORDER.filter((id) => this.hasWeapon(id)); }
+
+  // Another weapon in hand. (Not while a grenade burns in it.)
+  selectWeapon(id) {
+    const g = this.game;
+    if (!this.hasWeapon(id) || id === this.weapon || (g.combat && g.combat.cook)) return false;
+    this.weapon = id;
+    this.drivePrev = null;
+    g.weapons.switched();
+    g.audio.click();
+    return true;
+  }
+
+  // Taking aim at the wheel with a long gun, a club or bare hands: the
+  // one-handed one he carries comes out, and goes back when he gets down.
+  driveGun(v) {
+    const now = this.weapon;
+    if (!this.game.input.aiming() || now === 'pistol' || now === 'smg' || now === 'c4' || v.monitor) return now;
+    const id = ['smg', 'pistol'].find((k) => this.hasWeapon(k) && (!this.ammo[k] || this.ammo[k].clip + this.ammo[k].reserve > 0));
+    if (id && this.selectWeapon(id)) this.drivePrev = now;
+    return this.weapon;
+  }
+
   cycleWeapon(dir) {
-    const owned = WEAPON_ORDER.filter((id) => this.hasWeapon(id));
-    let i = owned.indexOf(this.weapon);
-    i = (i + dir + owned.length) % owned.length;
-    this.weapon = owned[i];
-    this.game.weapons.reloadT = 0;
+    const owned = this.carriedWeapons();
+    this.selectWeapon(owned[(owned.indexOf(this.weapon) + dir + owned.length) % owned.length]);
   }
 
   // A punch or a club thrown at him: the guard, facing it, takes most of
@@ -1320,7 +1353,7 @@ export class Player {
       if (!this.wireTold) { this.wireTold = true; g.hud.toast('Contact établi aux fils : une voiture garée ne démarre pas sans ça.'); }
       return false;
     }
-    if (g.input.hit('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) { this.exitVehicle(); return true; }
+    if (g.input.take('KeyF') || (g.input.hit('Enter') && !g.missions.talking())) { this.exitVehicle(); return true; }
     // Nothing moves: brakes on, no throttle, the physics still running.
     v.physics(dt, HOLD, g.grid);
     g.audio.engine(false, 0, 0);
@@ -1610,8 +1643,13 @@ export class Player {
       this.h.root.rotation.set(0, this.heading, 0);
       this.h.root.visible = true;
     }
-    if (input.wheel) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
-    for (let k = 1; k <= WEAPON_ORDER.length; k++) if (input.hit('Digit' + k)) { const id = WEAPON_ORDER[k - 1]; if (this.hasWeapon(id)) { this.weapon = id; this.game.weapons.reloadT = 0; } }
+    if (!this.toldGun && this.weapon !== 'fists' && !this.vehicle && !WEAPONS[this.weapon].melee) {
+      this.toldGun = true;
+      firstTime(g, 'arme', [], 'Clic droit : viser. Clic gauche : tirer. R : recharger. Tab maintenu : changer d’arme.');
+    }
+    if (this.drivePrev && !this.vehicle) { const w0 = this.drivePrev; this.drivePrev = null; this.selectWeapon(w0); }
+    if (input.wheel && !this.fish) this.cycleWeapon(input.wheel > 0 ? 1 : -1);
+    for (let k = 1; k <= 9; k++) if (input.hit('Digit' + k)) { const id = this.carriedWeapons()[k - 1]; if (id) this.selectWeapon(id); }
     // In the air out of the helicopter (systems/parachute.js).
     if (this.sky && !this.vehicle && g.para.updatePlayer(this, dt)) return;
     // A rod over the parapet (systems/fishing.js).
@@ -1640,7 +1678,7 @@ export class Player {
     }
     this.x = v.x; this.z = v.z; this.y = v.y; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
+    if (input.take('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 9) g.hud.toast('Ralentissez avant de sauter à l’eau !');
       else this.exitVehicle();
     }
@@ -1694,6 +1732,10 @@ export class Player {
     if (this.cuffed) { g.arrest.updatePlayer(dt); return; } // (in the back of the patrol car)
     if (v.driver !== 'player') { this.updatePassenger(dt); return; }
     if (this.hotwire && this.updateHotwire(v, dt)) return;
+    if (!this.toldDrive && v.speed > 3) {
+      this.toldDrive = true;
+      if (!v.def.bike) firstTime(g, 'voiture', ['KeyS'], 'Au volant : {0} freine, Espace tire le frein à main, C regarde derrière, F descend.');
+    }
     const controls = { throttle: input.throttle(), steer: input.steer(), handbrake: input.key('Space'), sprint: input.sprint() };
     // (W and Space together while stopped: a burnout, see carDynamics)
     controls.burnout = !v.def.bike && !v.isBoat && controls.handbrake && controls.throttle > 0.5 && v.speed < 6;
@@ -1753,11 +1795,11 @@ export class Player {
     if (impact > 14) this.hurt((impact - 14) * 1.5);
     this.x = v.x; this.z = v.z; this.heading = v.heading;
     this.speed = v.speed;
-    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
+    if (input.take('KeyF') || (input.hit('Enter') && !g.missions.talking())) this.exitVehicle();
     if (!this.vehicle) { this.driveAim = null; return; }
     // Drive-by: a one-handed gun out of the window while still steering
     // (a fire engine's roof monitor instead, systems/fireHose.js).
-    const w = WEAPONS[this.weapon];
+    const w = WEAPONS[this.driveGun(v)];
     const hose = v.monitor && g.hose ? g.hose.drive(v, dt) : false;
     const canShoot = !hose && !v.monitor && !v.isBoat && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
     if (canShoot && input.aiming()) {
@@ -1805,7 +1847,7 @@ export class Player {
     }
     // (a burnout squeals standing still: the tread speed counts, not the car's)
     let tread = v.speed;
-    if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) tread = Math.max(tread, Math.abs(o.av * v.wheelR));
+    if (v.dyn && v.dyn.wheels) for (const o of v.dyn.wheels) if (o.contact) tread = Math.max(tread, Math.abs((o.av || 0) * v.wheelR));
     g.audio.tyres(clamp(slip, 0, 1) * clamp((tread - 2) / 6, 0, 1) * g.surfaces.squeal, Math.min(1, tread / 30));
     // Burning car: get out!
     if (v.burnTimer > 0 && v.burnTimer < 2.5 && !v.dead) g.hud.help('Le véhicule va exploser ! Sortez (F) !');
@@ -1830,14 +1872,14 @@ export class Player {
     const g = this.game, input = g.input, v = this.vehicle, d = v.driver;
     if (!d || d.dead || d.removed || d.inVehicle !== v) { v.driver = 'player'; this.seatIdx = 0; return; }
     this.x = v.x; this.z = v.z; this.heading = v.heading; this.speed = v.speed;
-    if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
+    if (input.take('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
       if (v.speed > 3.5 && !(this.askStopT > g.time - 3) && g.partner && g.partner.pullOver(v)) this.askStopT = g.time;
       else {
         this.exitVehicle();
         if (!this.vehicle) { this.driveAim = null; this.seatIdx = 0; return; }
       }
     }
-    const w = WEAPONS[this.weapon];
+    const w = WEAPONS[this.driveGun(v)];
     // (beside Jo at the wheel of a fire engine: the roof monitor is his)
     const hose = v.monitor && g.hose ? g.hose.drive(v, dt) : false;
     const canShoot = !hose && !v.monitor && !v.dead && w && (w.id === 'pistol' || w.id === 'smg');
@@ -2140,7 +2182,7 @@ export class Player {
     this.z += this.vz * dt;
     if (this.windDrift) g.windPush.heroDrift(this, dt);
     // Jump.
-    if (input.hit('Space') && this.y <= 0.001 && !this.shield) {
+    if (input.hit('Space') && this.y <= 0.001 && !this.shield && !(this.speed < 0.5 && g.missions.talking())) { // (standing still in a dialogue: next line)
       // Aiming and moving: a combat roll that way instead of a jump.
       if (aiming && ml > 0.1 && !g.cover.active) {
         this.roll = { t: 0, dur: 0.7, dx: mx, dz: mz };
@@ -2261,67 +2303,70 @@ export class Player {
     }
     const caseTo = this.caseTo && !this.caseTo.removed && !this.caseTo.dead && this.caseTo.suitcase && !this.caseHeld ? this.caseTo : null;
     const pocket = this.pocketTo && !this.pocketTo.removed && !this.pocketTo.dead && !this.pocketTo.picked && dist(this.pocketTo.x, this.pocketTo.z, this.x, this.z) < 1.4 ? this.pocketTo : null;
+    // What a key would do here and now, the most wanted first: the same list
+    // is shown on screen (hud.offer) and answers the key, so what is
+    // written is what happens. (weak: gives way to anything else on the key.)
+    const offers = this.offers; offers.length = 0;
+    const offer = (key, text, act, opts = null) => { offers.push({ key, text, act, weak: !!(opts && opts.weak), stop: !(opts && opts.go) }); };
+    const go = GO, weak = WEAK;
     // Aiming close at someone: F grabs them as a human shield (F lets go).
     const grab = !this.shield && aiming && !g.interior ? this.shieldCandidate() : null;
-    if (grab && !g.hud.helpLocked) g.hud.help('F : prendre en otage');
-    if (this.shield && !g.hud.helpLocked) g.hud.help('F : relâcher l’otage');
-    if ((input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) && (grab || this.shield)) {
-      if (this.shield) this.releaseShield(); else this.takeShield(grab);
-    } else if (input.hit('KeyF') || (input.hit('Enter') && !g.missions.talking())) {
-      if (cab) g.taxi.ride();
-      else if (v && !this.onCar && this.y < 0.3) { if (g.burglary.carry) g.burglary.blocked(); else this.boardVehicle(v); }
-      else if (dock) this.takeVelov(dock);
-    } else if (input.hit('KeyH') && !g.interior && !this.dead) {
-      g.taxi.hail();
-    } else if (input.hit('KeyE') && !g.interior && g.burglary.wantsE() && g.burglary.use()) {
-      return;
-    } else if (input.hit('KeyE') && tr) {
-      this.useTraboule(tr.t, tr.fromA);
-    } else if (input.hit('KeyE') && bty && g.bounty.use()) {
-      return;
-    } else if (input.hit('KeyE') && deal && g.deals.use()) {
-      return;
-    } else if (input.hit('KeyE') && atm && !body && g.atmRaid.use()) {
-      return;
-    } else if (input.hit('KeyE') && swap && g.armory.swapGround(swap)) {
-      return;
-    } else if (input.hit('KeyE') && body) {
+    if (this.shield) offer('F', 'relâcher l’otage', () => this.releaseShield(), go);
+    else if (grab) offer('F', 'prendre en otage', () => this.takeShield(grab), go);
+    else if (cab) offer('F', g.hud.waypoint ? 'monter dans le taxi (course jusqu’au point GPS)' : 'monter dans le taxi (posez d’abord un point sur la carte, M)', () => g.taxi.ride(), go);
+    else if (v && !this.onCar && this.y < 0.3) offer('F', boardText(v), () => { if (g.burglary.carry) g.burglary.blocked(); else this.boardVehicle(v); }, go);
+    else if (dock) offer('F', 'décrocher un Vélo’v', () => this.takeVelov(dock), go);
+    if (!g.interior) {
+      if (g.burglary.wantsE()) offer('E', '', () => g.burglary.use());
+      if (tr) offer('E', 'prendre la traboule', () => this.useTraboule(tr.t, tr.fromA), go);
+    }
+    if (bty) offer('E', bty, () => g.bounty.use());
+    if (deal) offer('E', deal, () => g.deals.use());
+    if (atm && !body) offer('E', atm.text, () => g.atmRaid.use());
+    if (swap) offer('E', g.armory.swapHelp(swap), () => g.armory.swapGround(swap));
+    if (body) {
       // (a tap goes through the pockets, E held drags it away; searched: drag)
-      if (g.loot.searched(body)) { this.startDrag(body); return; }
-      this.eHold = { p: body, t: 0 };
-    } else if (input.hit('KeyE') && frisk) {
-      g.loot.start(frisk);
+      if (g.loot.searched(body)) offer('E', 'traîner le corps (déjà fouillé)', () => this.startDrag(body), weak);
+      else offer('E', 'fouiller le corps (maintenir : le traîner)', () => { this.eHold = { p: body, t: 0 }; }, go);
+    }
+    if (frisk) offer('E', 'le fouiller', () => { g.loot.start(frisk); });
+    if (bootTo) offer('E', g.bootBodies.count(bootTo) > 1 ? `sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'sortir le corps du coffre', () => { this.bootTo = null; g.bootBodies.unload(bootTo); });
+    if (armBoot) offer('E', 'ouvrir le coffre (armes)', () => { this.armBootTo = null; g.armory.open(armBoot); });
+    if (this.caseHeld) offer('E', 'ouvrir la valise', () => { g.suitcases.open(this.caseHeld); });
+    if (caseTo) offer('E', 'arracher la valise', () => { this.caseTo = null; g.suitcases.snatch(caseTo); }, weak);
+    if (pocket) offer('E', 'faire les poches', () => { g.pickpocket.start(pocket); }, weak);
+    if (bench) offer('E', 's’asseoir', () => this.startSit(bench), weak);
+    if (gunTo) offer('G', 'lui arracher son arme', () => this.startWrest(gunTo));
+    // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a
+    // gesture), right up against someone in front: a shove with both hands.
+    const social = !g.interior && !this.dead && !aiming && !photo;
+    if (social && this.speed < 0.3) {
+      if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
+      const near = this.talkTo && !g.police.wanted ? dist(this.talkTo.x, this.talkTo.z, this.x, this.z) : 9;
+      if (near < 4) { g.hud.offer('B', 'saluer', true); g.hud.offer('G', near < 1.45 ? 'bousculer' : 'provoquer', true); }
+    } else this.talkTo = null;
+    for (const o of offers) if (o.text) { if (o.text.includes(' : ')) g.hud.help(o.text); else g.hud.offer(o.key, o.text, o.weak); }
+    const talking = g.missions.talking();
+    for (const key of ['F', 'E', 'G']) {
+      const code = 'Key' + key, alt = key === 'F' && !talking && input.hit('Enter');
+      if (!input.hit(code) && !alt) continue;
+      // (another place's offer on that key, shown last frame, comes before a weak one)
+      const other = g.hud.offeredBy(key);
+      for (const o of offers) {
+        if (o.key !== key || (o.weak && other)) continue;
+        if (o.act() === false) continue;
+        input.take(code); if (alt) input.take('Enter');
+        if (o.stop) return;
+        break;
+      }
+    }
+    if (input.hit('KeyH') && !g.interior && !this.dead) {
+      if (!g.hud.offeredBy('H')) { input.take('KeyH'); g.taxi.hail(); }
+    } else if (input.hit('KeyG') && !g.interior && !photo && g.carry && (g.carry.held || !g.hud.offeredBy('G')) && g.carry.key(this)) {
       return;
-    } else if (input.hit('KeyE') && bootTo) {
-      this.bootTo = null;
-      g.bootBodies.unload(bootTo);
-      return;
-    } else if (input.hit('KeyE') && armBoot && !body && !frisk) {
-      this.armBootTo = null;
-      g.armory.open(armBoot);
-      return;
-    } else if (input.hit('KeyE') && bench) {
-      this.startSit(bench);
-      return;
-    } else if (input.hit('KeyE') && this.caseHeld) {
-      g.suitcases.open(this.caseHeld);
-      return;
-    } else if (input.hit('KeyE') && caseTo) {
-      this.caseTo = null;
-      g.suitcases.snatch(caseTo);
-      return;
-    } else if (input.hit('KeyE') && pocket) {
-      g.pickpocket.start(pocket);
-      return;
-    } else if (input.hit('KeyG') && gunTo) {
-      this.startWrest(gunTo);
-      return;
-    } else if (input.hit('KeyG') && !g.interior && !photo && g.carry && g.carry.key(this)) {
-      return;
-    } else if ((input.hit('KeyB') || input.hit('KeyG')) && !g.interior && !this.dead && !aiming && !photo) {
-      // Talking to passers-by: B greets (« Bonjour », a wave), G provokes (a gesture).
+    } else if ((input.hit('KeyB') || (input.hit('KeyG') && !g.hud.offeredBy('G'))) && social) {
       const kind = input.hit('KeyB') ? 'greet' : 'taunt';
-      // G right up against someone in front: a shove with both hands.
+      input.take('KeyB'); input.take('KeyG');
       const sv = kind === 'taunt' ? g.peds.shoveTarget(this) : null;
       if (sv) { this.heading = Math.atan2(sv.x - this.x, sv.z - this.z); this.gest = 'shove'; this.gestT = 0.5; this.speed = 0; this.vx = this.vz = 0; g.peds.shoved(sv, this); return; }
       const p = g.peds.address(kind);
@@ -2329,28 +2374,6 @@ export class Player {
       this.gest = kind === 'greet' ? 'hail' : 'talk'; this.gestT = kind === 'greet' ? 1.1 : 1.6;
     }
     if (this.gestT > 0) this.gestT -= dt;
-    // (the hint when standing next to someone)
-    if (this.speed < 0.3 && !g.interior && !aiming && !v && !tr && !dock && !g.hud.helpLocked) {
-      if ((this.talkScan = (this.talkScan || 0) - dt) <= 0) { this.talkScan = 0.4; this.talkTo = g.peds.addressee(); }
-      if (this.talkTo && !g.police.wanted) { const dt2 = dist(this.talkTo.x, this.talkTo.z, this.x, this.z); if (dt2 < 4) g.hud.help(dt2 < 1.45 ? 'B : saluer · G : bousculer' : 'B : saluer · G : provoquer'); }
-    } else this.talkTo = null;
-    if (cab && !g.hud.helpLocked) g.hud.help(g.hud.waypoint ? 'F : monter dans le taxi (course jusqu’au point GPS)' : 'Posez un point sur la carte (M), puis F : monter dans le taxi');
-    else if (swap && !g.hud.helpLocked) g.hud.help(g.armory.swapHelp(swap));
-    else if (v && !g.hud.helpLocked) g.hud.help(v.driver && v.driver !== 'player' ? 'F : sortir le conducteur et voler la voiture' : `F : monter dans ${v.def.name.toLowerCase().startsWith('f') ? 'le' : 'la'} ${v.def.name.toLowerCase()}${bootTo ? ' · E : sortir le corps du coffre' : armBoot === v ? ' · E : ouvrir le coffre (armes)' : ''}`);
-    else if (dock && !g.hud.helpLocked) g.hud.help('F : décrocher un Vélo’v');
-    else if (tr) g.hud.help('E : prendre la traboule');
-    else if (bty && !g.hud.helpLocked) g.hud.help(bty);
-    else if (deal && !g.hud.helpLocked) g.hud.help(deal);
-    else if (atm && !body && !g.hud.helpLocked) g.hud.help(atm.text);
-    else if (body && !g.hud.helpLocked) g.hud.help(g.loot.searched(body) ? 'E : traîner le corps (déjà fouillé)' : 'E : fouiller le corps · E maintenu : le traîner');
-    else if (frisk && !g.hud.helpLocked) g.hud.help('E : le fouiller');
-    else if (bootTo && !g.hud.helpLocked) g.hud.help(g.bootBodies.count(bootTo) > 1 ? `E : sortir un corps du coffre (${g.bootBodies.count(bootTo)})` : 'E : sortir le corps du coffre');
-    else if (armBoot && !g.hud.helpLocked) g.hud.help('E : ouvrir le coffre (armes)');
-    else if (bench && !g.hud.helpLocked) g.hud.help('E : s’asseoir');
-    else if (this.caseHeld && !g.hud.helpLocked) g.hud.help('E : ouvrir la valise');
-    else if (caseTo && !g.hud.helpLocked) g.hud.help('E : arracher la valise');
-    else if (pocket && !g.hud.helpLocked) g.hud.help('E : faire les poches');
-    if (gunTo && !g.hud.helpLocked) g.hud.help('G : lui arracher son arme');
     // Animation.
     let anim = this.speed > 4.5 ? 'run' : 'walk';
     const w = WEAPONS[this.weapon];
@@ -2651,9 +2674,17 @@ export class CameraRig {
       const v = pl.vehicle;
       const sp = v.speed;
       if (this.lookTimer <= 0 && sp > 2) {
-        const back = Math.abs(v.forwardSpeed) > 1 && v.forwardSpeed < 0 ? v.heading : v.heading + Math.PI;
-        this.yaw = dampAngle(this.yaw, back, 3, dt);
+        // (reversing for good, not the two metres back of a manoeuvre)
+        this.revT = v.forwardSpeed < -1.5 ? (this.revT || 0) + dt : 0;
+        const back = this.revT > 1.2 ? v.heading : v.heading + Math.PI;
+        this.yaw = dampAngle(this.yaw, back, 3.4, dt);
         this.pitch = lerp(this.pitch, 0.22, dt * 2);
+      }
+      // C held: a look behind, and straight back ahead.
+      const behind = input.key('KeyC') && pl.driveAim === null && !pl.hoseAim;
+      if (behind || this.behind) {
+        this.yaw = v.heading + (behind ? 0 : Math.PI); this.pitch = 0.2; this.lookTimer = 0;
+        this.behind = behind;
       }
       d = 6.5 + Math.min(v.def.len, 12) * 0.6 + Math.min(sp, 40) * 0.05;
       if (v.isHeli) { d += 3 + Math.min(10, v.alt * 0.08); if (this.lookTimer <= 0 && sp <= 2) this.pitch = lerp(this.pitch, 0.3, dt * 1.5); }
@@ -2715,6 +2746,12 @@ export class CameraRig {
       if (scoped) { d = 0.1; side = 0.12; height = lerp(1.62, 0.5, this.proneK || 0); fov = 13; }
       if (ph && !ph.selfie) { d = 0.12; side = 0; height = 1.66; fov = ph.zoom; }
       else if (ph) { d = 0.95; side = -0.12; height = 1.6; fov = Math.max(ph.zoom, 50); this.pitch = clamp(this.pitch, -0.25, 0.45); }
+      // Walking without touching the mouse, the view comes round behind him
+      // by itself, gently (a trackpad: two hands on the keys).
+      if (this.lookTimer <= 0 && !aiming && !ph && !scoped && !pl.dead && !pl.rag && !pl.busy && !pl.shield && !pl.strafeYaw && pl.speed > 1.2 && !(g.cover && g.cover.active)) {
+        const k = Math.sin(wrapAngle(pl.heading + Math.PI - this.yaw)) * Math.min(1, pl.speed / 4) * Math.min(1, -this.lookTimer * 1.5);
+        this.yaw += k * (g.interior ? 0.5 : 0.7) * dt;
+      }
       target = new THREE.Vector3(pl.x, pl.y + height, pl.z);
       if (pl.dead) { d = 6; this.yaw += dt * 0.3; }
       // Through the lens, the player's own body is out of the picture.
@@ -2735,7 +2772,13 @@ export class CameraRig {
     const hor = Math.hypot(dirX, dirZ) || 1;
     // (a helicopter over the roofs looks down past them)
     const free = ((pl.vehicle && pl.vehicle.isHeli) || pl.sky) && target.y > 22 ? dd + 1 : g.grid.rayDistance(ox, oz, dirX / hor, dirZ / hor, dd * cp + 0.6, 0.25, (t) => t === T.BUILD);
-    dd = Math.min(dd, Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2)));
+    // (in at once so a wall never hides him, back out slowly: passing posts
+    // and corners the view no longer jumps to and fro)
+    const room = Math.max(0.6, (free - 0.35) / Math.max(cp, 0.2));
+    if (this.room === undefined || Math.abs(target.x - this.rx) + Math.abs(target.z - this.rz) > 6) this.room = room;
+    this.rx = target.x; this.rz = target.z;
+    this.room = room < this.room || this.room >= this.dist ? room : Math.min(room, this.room + (0.8 + this.room) * 1.7 * dt);
+    dd = Math.min(dd, this.room);
     const cam = this.camera;
     // On the river the camera may go down to the water; it stays off the quai walls.
     const wet = !!(pl.swim || pl.dive || pl.climb || (pl.vehicle && ((pl.vehicle.isBoat && !pl.vehicle.isHeli) || pl.vehicle.plunge)));

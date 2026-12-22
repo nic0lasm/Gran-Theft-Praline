@@ -422,7 +422,7 @@ export class Custody {
       }
       if (s.meter) return;
       if (!g.hud.helpLocked) g.hud.help('Avancez vers le gardien · E : le bousculer et tenter l’évasion');
-      if (input.hit('KeyE') && C.ft > 0.4) {
+      if (input.take('KeyE') && C.ft > 0.4) {
         const fit = (g.stats.fitness || 0) / 100;
         const w = 0.14 + fit * 0.06;
         pl.heading = Math.atan2(C.guard.x - pl.x, C.guard.z - pl.z);

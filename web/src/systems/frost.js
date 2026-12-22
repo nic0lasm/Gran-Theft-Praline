@@ -413,6 +413,10 @@ export class Frost {
     return o;
   }
 
+  // The weather's own frost, not one laid for a test: the player keeps his
+  // car and his feet under him (the others slip as they will).
+  get mild() { return !this.forced && !this.test && !(this.game.snow && this.game.snow.forced); }
+
   // Someone on foot (o: the player or a ped, with x, z): the friction under
   // the feet (sampled a few times a second), and each step's chance of
   // slipping at speed sp asking acc (m/s²) of the ground. Returns 0, or 1 a
@@ -424,7 +428,7 @@ export class Frost {
       const pz = this.game.puddles;
       const k = pz ? pz.kind(o.x, o.z) : 1;
       this.at(o.x, o.z, k === 3 ? 0.55 : k === 2 ? 0.6 : 0.8, k < 0 ? 1 : k, F.d, true);
-      F.mu = F.d.mu;
+      F.mu = o === this.game.player && this.mild ? Math.max(0.52, F.d.mu) : F.d.mu;
     }
     if (F.mu > 0.5 || sp < 0.3) return 0;
     // (a step every ~0.55 s at a walk, ~0.33 s at a run)

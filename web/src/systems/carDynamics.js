@@ -250,11 +250,12 @@ export class CarDynamics {
     const rec = {
       iyaw: mass * (d.len * d.len + d.wid * d.wid) / 12,
       body, id, c, ctl, listener, tester, cyl: v === this.game.player.vehicle, mass, attach,
+      wb: Math.max(1.6, Math.abs(wheelPos[0].z - wheelPos[2].z)), lock: steerMax, // (wheelbase, full lock)
       steer: 0, dir: 1, ctrl: null, prev: new THREE.Vector3(v.x, v.y || 0, v.z), cur: new THREE.Vector3(v.x, v.y || 0, v.z),
       prevQ: new THREE.Quaternion().setFromAxisAngle(_v.set(0, 1, 0), v.heading), q: new THREE.Quaternion(),
       vel: new THREE.Vector3(v.vx, 0, v.vz), seen: { x: v.x, z: v.z, h: v.heading, vx: v.vx, vz: v.vz },
       cr: { F: v.crushF, R: v.crushR, S: v.sideCrush, T: v.roofCrush }, // (the crush its shape was built for)
-      wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0 })),
+      wheels: [0, 1, 2, 3].map(() => ({ len: maxLen - sag, rot: 0, steer: 0, contact: true, lat: 0, lon: 0, av: 0 })),
       // air drag: what the engine gives in top gear, at the game's top speed
       drag: (torque * 0.9 * GEARS[GEARS.length - 1] * diff / R) / (top * top),
     };
@@ -436,11 +437,22 @@ export class CarDynamics {
     // Steering eases in, and its range narrows with speed (a keyboard is all
     // or nothing; at 100 km/h full lock would spin any car).
     let target = -c.steer * (1 - 0.55 * Math.min(1, speed / 38)) * (hb ? 1.15 : 1);
+    // The player's: no more lock than the front tyres can use at that speed
+    // (past it they only scrub, then bite all at once under the brakes and
+    // throw the car round), all of it again to catch a slide; and hands
+    // that go into the slide by themselves.
+    const mine = r.cyl && !r.burn;
+    const slide = speed > 4 && vF > 2 ? Math.atan2(r.vel.x * Math.cos(v.heading) - r.vel.z * Math.sin(v.heading), vF) : 0; // (+: going off to the left of its nose)
+    if (mine && vF > 0) {
+      const lock = Math.min(1, (Math.atan(r.wb * 12.5 / Math.max(1, speed * speed)) + 0.12) / r.lock + Math.abs(slide) * (hb ? 1.6 : 1));
+      target = -c.steer * lock;
+      if (!hb && Math.abs(slide) > 0.06) target = Math.max(-1, Math.min(1, target - (slide - Math.sign(slide) * 0.06) * 0.75 / r.lock));
+    }
     // (a burst tyre pulls the car towards its side)
     if (v.flatW && v.flatPull) target -= v.flatPull * 0.7 * Math.min(1, speed / 8);
     // (and bent steering towards its side)
     if (v.align) target -= v.align * Math.min(1, speed / 8);
-    r.steer += (target - r.steer) * Math.min(1, STEP * n * (Math.abs(target) > Math.abs(r.steer) ? 7 : 11));
+    r.steer += (target - r.steer) * Math.min(1, STEP * n * (Math.abs(target) > Math.abs(r.steer) ? 7 : 11) * (mine ? 1.45 : 1));
     if (v.flatW && speed > 0.5) {
       // The rim drags on the road where the tyre burst: the car slows and
       // pulls to that side.
@@ -521,6 +533,18 @@ export class CarDynamics {
         const av = r.body.GetAngularVelocity().GetY();
         const k = Math.min(1, (slip - 0.2) / 0.5) * 1.2;
         w.tmpV.Set(0, -av * r.iyaw * k * STEP * n * 4, 0);
+        bi.AddAngularImpulse(r.id, w.tmpV);
+      }
+    }
+    // Stability control, as on any car now: turning faster than the wheels
+    // ask for (the tail coming round under the brakes), it is held back. The
+    // handbrake leaves it out: that is how he drifts.
+    if (mine && !hb && vF > 5 && !(v.flatW || v.lostW) && !(v.upY < 0.8)) {
+      const av = r.body.GetAngularVelocity().GetY();
+      const most = 11 / speed, ask = Math.max(-most, Math.min(most, vF * Math.tan(-r.steer * r.lock) / r.wb));
+      const over = Math.abs(av) > Math.abs(ask) || av * ask < 0 ? av - ask : 0;
+      if (Math.abs(over) > 0.05) {
+        w.tmpV.Set(0, -over * r.iyaw * Math.min(1, STEP * n * (brake ? 9 : 5)), 0);
         bi.AddAngularImpulse(r.id, w.tmpV);
       }
     }
