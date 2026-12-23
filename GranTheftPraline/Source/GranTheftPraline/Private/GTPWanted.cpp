@@ -2289,7 +2289,7 @@ void AGTPPoliceDirector::DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, con
 	const FGTPUnitRecovery::EState Before = Unit.Recovery.State;
 	const FGTPUnitRecovery::EState Recovery = Unit.Recovery.Step(DeltaSeconds, Car->GetSpeedKmh(), bAtPlayer ? 0.f : (bGivesWay ? 1.f : Unit.LastThrottle), Unit.LastSteer,
 		PoliceWheelsOnGround(*Car), static_cast<float>(Car->GetActorUpVector().Z), static_cast<float>(Location.X) * WantedCmToM,
-		static_cast<float>(Location.Y) * WantedCmToM, RecoverySettings);
+		static_cast<float>(Location.Y) * WantedCmToM, RecoverySettings, Unit.Avoid.LastAheadM);
 	if (Recovery != Before && Recovery == FGTPUnitRecovery::EState::BackingOff)
 	{
 		ChaseTally.NoteBackedOff();

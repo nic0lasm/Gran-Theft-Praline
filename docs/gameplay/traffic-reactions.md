@@ -18,10 +18,10 @@ A police car that chases the player, siren on, within 60 m (`GTPSirenRoom.h`, ch
 
 | Where the car is | What it does |
 |---|---|
-| within 15 m of a corner (its lane's end or start), the siren behind it | never stops there: 1.6 times the lane speed, through a red light when the siren is within 30 m |
+| within 15 m of a corner (its lane's end or start), the siren behind it in its street or round the corner it has just taken | never stops there: 1.6 times the lane speed, through a red light when the siren is within 30 m |
 | on a straight, the siren behind it, room at the kerb | draws 1 m to the right and stops until it is past, 8 s at most |
 | on a straight, no room | drives on at 1.6 times the lane speed |
-| before a junction a siren is coming to from another street | waits at the line, 8 s at most |
+| before a junction a siren is coming to from another street, however near the line it is | waits at the line, 8 s at most, unless a siren comes up behind it in its own lane |
 
 After 8 s it drives normally for 10 s, but still clears a corner. A ghost car speeds up or waits, and never leaves its path.
 

@@ -193,6 +193,133 @@ static FRun DriveToCar(const std::vector<FPost>& Cars, const std::vector<FPost>&
 	return Run;
 }
 
+// A right-angled bend to the right between buildings, a car standing just after it, taken by a unit from 60 m before.
+// What it runs into stops it dead, and its recovery backs it off (GTPUnitRecovery.h). Returns how long it takes to 45 m
+// past the bend.
+struct FBend
+{
+	float Seconds = 0.f;
+	int Hits = 0;
+	int BackOffs = 0;
+	int Changes = 0;
+	bool bGivenUp = false;
+};
+
+static FBend DriveBend(float CarX, float CarY, float StartAside, const FGTPUnitAvoidSettings& S, const FGTPUnitRecoverySettings& Recovery, bool bTouch, float GapM = 6.f)
+{
+	const float HalfWidth = 1.075f, Nose = 2.3f, Tail = 2.3f, Dt = 1.f / 60.f;
+	FGTPDriveSettings Driving;
+	GTPDrive::SetChaseDriving(Driving);
+	// The lane: along X to 52 m, round a bend of 8 m, then along Y at X = 60.
+	std::vector<FGTPDrivePoint> Path;
+	for (float X = 0.f; X < 52.f; X += 4.f)
+	{
+		Path.push_back({X, 0.f});
+	}
+	for (float Angle = 0.f; Angle < 1.571f; Angle += 0.196f)
+	{
+		Path.push_back({52.f + 8.f * std::sin(Angle), 8.f - 8.f * std::cos(Angle)});
+	}
+	for (float Y = 10.f; Y < 160.f; Y += 4.f)
+	{
+		Path.push_back({60.f, Y});
+	}
+	std::vector<FPost> Posts;
+	for (float Along = 0.f; Along < 120.f; Along += 0.5f)
+	{
+		// The building inside the bend, its two faces GapM from the lane, and those across the street.
+		if (Along <= 60.f - GapM)
+		{
+			Posts.push_back({Along, GapM + 0.5f, 0.5f});
+		}
+		Posts.push_back({59.5f - GapM, GapM + 0.5f + Along, 0.5f});
+		Posts.push_back({Along < 68.f ? Along : 68.f, -6.5f, 0.5f});
+		Posts.push_back({67.5f, -6.5f + Along, 0.5f});
+	}
+	for (float Along = -1.2f; Along < 1.3f; Along += 0.8f)
+	{
+		Posts.push_back({CarX, CarY + Along, 0.9f});
+	}
+	const auto Touches = [&](float X, float Y, float Yaw)
+	{
+		for (const FPost& Post : Posts)
+		{
+			const float Rx = Post.X - X, Ry = Post.Y - Y;
+			const float Along = Rx * std::cos(Yaw) + Ry * std::sin(Yaw);
+			const float Aside = -Rx * std::sin(Yaw) + Ry * std::cos(Yaw);
+			const float Dx = std::max(std::max(-Tail - Along, Along - Nose), 0.f);
+			const float Dy = std::max(std::fabs(Aside) - HalfWidth, 0.f);
+			if (std::hypot(Dx, Dy) < Post.Radius)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	float X = 0.f, Y = StartAside, Yaw = 0.f, Speed = 14.f;
+	int Closest = 0;
+	bool bAgainst = false;
+	FGTPUnitAvoid Avoid;
+	FGTPUnitRecovery Back;
+	FBend Bend;
+	float AskedThrottle = 0.f, AskedSteer = 0.f;
+	while (Y < 53.f && Bend.Seconds < 40.f && !Back.IsGivenUp())
+	{
+		Bend.Seconds += Dt;
+		float Throttle = 0.f, Brake = 0.f, Steering = 0.f, Accel = 0.f;
+		if (Back.Step(Dt, Speed * 3.6f, AskedThrottle, AskedSteer, 4, 1.f, X, Y, Recovery, bTouch ? Avoid.LastAheadM : -1.f) == FGTPUnitRecovery::EState::BackingOff)
+		{
+			AskedThrottle = 0.f;
+			Steering = Back.BackSteer;
+			Accel = Speed > -5.f ? -3.f * Recovery.BackPedal : 0.f;
+		}
+		else
+		{
+			const FGTPDriveCommand Command = GTPDrive::Decide(Path, X, Y, Yaw, Speed, 80.f / 3.6f, -1.f, Driving, Closest);
+			Throttle = AskedThrottle = Command.Throttle;
+			Brake = Command.Brake;
+			Steering = Command.Steering;
+			const float Look = FGTPUnitAvoid::LookMetres(Speed, S);
+			const float Lean = Yaw + Steering * S.LeanRadians;
+			const float StartX = X + std::cos(Yaw), StartY = Y + std::sin(Yaw);
+			float Lateral = 0.f, Unused = 0.f;
+			const float Raw = Speed > -0.5f ? Sweep(Posts, StartX, StartY, std::cos(Lean), std::sin(Lean), Look + 1.3f, Avoid.LookRadius(S), Lateral) : -1.f;
+			const float Ahead = Raw < 0.f ? -1.f : std::max(0.f, Raw - 1.3f);
+			float Left = -1.f, Right = -1.f;
+			if (Ahead >= 0.f)
+			{
+				const float RawLeft = Sweep(Posts, StartX, StartY, std::cos(Lean - S.SideRadians), std::sin(Lean - S.SideRadians), Look + 1.3f, S.LookRadiusM, Unused);
+				const float RawRight = Sweep(Posts, StartX, StartY, std::cos(Lean + S.SideRadians), std::sin(Lean + S.SideRadians), Look + 1.3f, S.LookRadiusM, Unused);
+				Left = RawLeft < 0.f ? -1.f : std::max(0.f, RawLeft - 1.3f);
+				Right = RawRight < 0.f ? -1.f : std::max(0.f, RawRight - 1.3f);
+			}
+			Avoid.Step(Dt, Speed, Look, Ahead, Lateral, Left, Right, S, Throttle, Brake, Steering);
+			AskedSteer = Steering;
+			GTPUnitRecovery::Tame(Throttle, Brake, Steering, Speed, Driving.MaxLateralAccel, Recovery);
+			Accel = Throttle * 3.f - (Speed > 0.f ? Brake * 8.f : 0.f);
+			Accel = Speed < 0.f ? 8.f : Accel;
+		}
+		Speed += Accel * Dt;
+		const float NewYaw = Yaw + Speed / 2.97f * std::tan(Steering * 0.785f) * Dt;
+		const float NewX = X + Speed * std::cos(NewYaw) * Dt, NewY = Y + Speed * std::sin(NewYaw) * Dt;
+		if (Touches(NewX, NewY, NewYaw))
+		{
+			Bend.Hits += bAgainst ? 0 : 1;
+			bAgainst = true;
+			Speed = 0.f;
+			continue;
+		}
+		bAgainst = false;
+		X = NewX;
+		Y = NewY;
+		Yaw = NewYaw;
+	}
+	Bend.BackOffs = Back.BackOffs;
+	Bend.Changes = Avoid.Changes;
+	Bend.bGivenUp = Back.IsGivenUp();
+	return Bend;
+}
+
 // A car 4.2 m long and 1.8 m wide that stands along X, its middle at (X, Y): four posts.
 static std::vector<FPost> StandingCar(float X, float Y)
 {
@@ -387,6 +514,55 @@ int main()
 		const FRun Narrow = DriveToCar(Clio, Walls, true, 120.f, 30.f);
 		std::printf("the same in a street with no room: touched %d, ends %.1f m short of the car\n", Narrow.bTouched ? 1 : 0, 57.9f - Narrow.EndX - 2.3f);
 		CHECK(!Narrow.bTouched && Narrow.EndX < 57.f);
+	}
+	{
+		// Flights of 23/12: the bend of the quay, with a car standing at its end. Every place of that car, the unit a little
+		// to the left or to the right of its lane: with the rules of that evening, and with those of now.
+		FGTPUnitAvoidSettings HeldSide = S;
+		HeldSide.ChangeSeconds = 100.f;
+		HeldSide.LeanRadians = 0.35f;
+		HeldSide.SideRadians = 0.6f;
+		HeldSide.RoundRadiusM = 1.35f;
+		FGTPUnitRecoverySettings Slow;
+		Slow.BackSeconds = 1.8f;
+		Slow.BackPedal = 0.7f;
+		Slow.MaxBackOffs = 3;
+		Slow.MaxDeadBackOffs = 2;
+		FBend Sum[2];
+		float Worst[2] = {0.f, 0.f};
+		int Lost[2] = {0, 0}, Runs = 0;
+		for (float CarY = 10.f; CarY <= 26.f; CarY += 2.f)
+		{
+			for (float CarX = 57.f; CarX <= 63.f; CarX += 1.f)
+			{
+				for (float Aside = -1.f; Aside <= 1.f; Aside += 1.f)
+				{
+					// Streets of three widths, one after the other.
+					const float GapM = 4.5f + 1.5f * static_cast<float>(Runs % 3);
+					const FBend Bends[2] = {DriveBend(CarX, CarY, Aside, HeldSide, Slow, false, GapM), DriveBend(CarX, CarY, Aside, S, FGTPUnitRecoverySettings(), true, GapM)};
+					for (int Now = 0; Now < 2; ++Now)
+					{
+						Sum[Now].Seconds += Bends[Now].Seconds;
+						Sum[Now].Hits += Bends[Now].Hits;
+						Sum[Now].BackOffs += Bends[Now].BackOffs;
+						Sum[Now].Changes += Bends[Now].Changes;
+						Lost[Now] += Bends[Now].bGivenUp || Bends[Now].Seconds >= 40.f ? 1 : 0;
+						Worst[Now] = std::max(Worst[Now], Bends[Now].Seconds);
+					}
+					++Runs;
+				}
+			}
+		}
+		for (int Now = 0; Now < 2; ++Now)
+		{
+			std::printf("a bend with a car standing after it, %s, %d runs: %.1f s on average, %.1f s at worst, %d shock(s), %d back-off(s), %d change(s) of side, %d unit(s) lost\n",
+				Now ? "now" : "before", Runs, Sum[Now].Seconds / static_cast<float>(Runs), Worst[Now], Sum[Now].Hits, Sum[Now].BackOffs, Sum[Now].Changes, Lost[Now]);
+		}
+		CHECK(Sum[0].Hits > 10 && Sum[1].Hits * 5 <= Sum[0].Hits && Lost[1] == 0);
+		CHECK(Sum[1].Seconds + static_cast<float>(Runs) < Sum[0].Seconds);
+		// The bend with nothing in it: nothing touched, no time lost.
+		const FBend Empty = DriveBend(200.f, 200.f, 0.f, S, FGTPUnitRecoverySettings(), true);
+		CHECK(Empty.Hits == 0 && Empty.BackOffs == 0 && Empty.Seconds < 9.5f);
 	}
 	{
 		// The same post dead on the middle of the lane.

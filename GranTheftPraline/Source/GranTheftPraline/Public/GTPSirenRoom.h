@@ -8,6 +8,11 @@
 // average 21 km/h against 52 elsewhere, partly behind cars of the traffic. So a car that is in a corner or close to one
 // never stops there: it drives out of it, faster. On a straight it draws to the kerb and stops if there is room, and
 // drives on faster if there is none. Before a junction the police car is coming to, it waits at the line.
+//
+// Four flights of the evening of 23/12: a police car coming to a junction from another street counted as "behind" the
+// cars of the side streets, which were near their own line, so in a corner, so sent on: straight in front of it. In
+// three flights out of four a unit at 83 to 87 km/h met one there. Only a siren in the car's own street, or behind it
+// round the corner it has just taken, sends it on; for any other the junction ahead is not to be entered.
 
 #include <cmath>
 
@@ -23,6 +28,8 @@ namespace GTPSiren
 		float PullOverRoomM = 30.f;
 		/** A police car on a parallel street: this far to the side (m). */
 		float ParallelM = 12.f;
+		/** A car that waits at its line leaves it only for a siren in its own lane: this far to the side (m). */
+		float OwnLaneM = 4.f;
 		/** How far it draws to the right (m), and for how long before it stops there (s). */
 		float KerbM = 1.f;
 		float DrawSeconds = 1.5f;
@@ -92,14 +99,13 @@ namespace GTPSiren
 		const float Same = Siren.DirX * Car.DirX + Siren.DirY * Car.DirY;
 		const bool bPassed = Dx * Siren.DirX + Dy * Siren.DirY < 0.f;
 		const bool bBehindMe = Dx * Car.DirX + Dy * Car.DirY > 0.f;
-		if (bBehindMe && !bPassed && Same > -0.3f)
+		const float Side = std::fabs(Dx * Siren.DirY - Dy * Siren.DirX);
+		const bool bMyStreet = Same > 0.7f && Side <= (Now == EAsk::HoldAtLine ? S.OwnLaneM : S.ParallelM);
+		// Out of its own street, or not yet in the next: it stands where the police car comes through.
+		const bool bInCorner = Same > -0.3f && Same <= 0.7f && Now != EAsk::HoldAtLine && (Car.FromStart < S.CornerM || Car.ToEnd <= 0.f);
+		if (bBehindMe && !bPassed && (bMyStreet || bInCorner))
 		{
 			// It comes from behind: on this street, or round the corner this car has just taken.
-			const float Side = std::fabs(Dx * Siren.DirY - Dy * Siren.DirX);
-			if (Same > 0.7f && Side > S.ParallelM)
-			{
-				return EAsk::None;
-			}
 			if (Car.ToEnd < S.CornerM || Car.FromStart < S.CornerM)
 			{
 				return EAsk::Clear;
@@ -110,7 +116,7 @@ namespace GTPSiren
 		// It comes to the junction ahead from another street.
 		const float Ex = Car.EndX - Siren.X, Ey = Car.EndY - Siren.Y;
 		const bool bComesToIt = Ex * Siren.DirX + Ey * Siren.DirY > 0.f && std::hypot(Ex, Ey) < S.HeardM;
-		if (Car.bJunction && bComesToIt && Same < 0.7f && Car.ToEnd > 0.f && Car.ToEnd < S.PullOverRoomM)
+		if (Car.bJunction && bComesToIt && (Same < 0.7f || Now == EAsk::HoldAtLine) && Car.ToEnd > 0.f && Car.ToEnd < S.PullOverRoomM)
 		{
 			const float Braking = Car.Speed * Car.Speed / (2.f * S.BrakeMps2);
 			return Now == EAsk::HoldAtLine || Car.ToEnd - S.LineM >= Braking ? EAsk::HoldAtLine : EAsk::None;
