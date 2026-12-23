@@ -39,7 +39,7 @@ la cible de vue. Les assets caméra du sample ne sont pas touchés :
 | Recentrage manuel | Clic molette : derrière le personnage à -10° en 0,25 s | Se réorienter vite |
 
 La première personne (V) ne change pas (caméra à la tête, 90°) ; la bascule
-fond les deux caméras-acteurs en 0,2 s. En sortant d'une voiture, la vue
+est une coupe (un fondu traversait son cou : une image prise dans son corps). En sortant d'une voiture, la vue
 passe de la caméra de poursuite à la caméra à pied en 0,5 s.
 
 ## 3. Interaction contextuelle (E)
