@@ -453,6 +453,23 @@ de Kellan) est lui aussi caché sans tick. Une fois par groom, le journal donne 
 premier LOD en cartes (l'export omet la valeur par défaut, les brins : le LOD 1 de Hair est en brins allégés, pas en
 cartes).
 
+**L'arrière du crâne nu (23/12/2026).** Vu de dos, Nicolito avait une calotte lisse posée sur un crâne nu. Son blueprint
+est une copie de celui de Kellan et gardait deux choses des cheveux de Kellan :
+
+- ses matériaux (`MI_Hair`, `MI_Hair_Cards`, `MI_Hair_Helmet`), posés par-dessus ceux de `Hair_S_PulledBack` : la calotte
+  était découpée selon le contour d'une autre coiffure ;
+- la ligne `Hair` du `CustomLODMapping` de la synchronisation des LOD, 1, 3, 5, 7 : avec le corps au niveau 2, à quatre
+  mètres de la caméra, les cheveux étaient au niveau 5, la calotte, jamais en cartes.
+
+`GTPPlayerHair.cpp` corrige cela en mémoire à l'apparition, sans toucher au blueprint. Un groom dont les matériaux
+viennent d'un autre pack que son asset retrouve les siens, avec la mélanine et la rousseur qu'il avait ; le crâne
+(`HairAttributeMap` : les côtés courts et la nuque de cette coiffure sont peints) prend la même couleur ; les cheveux
+quittent la synchronisation des LOD et sont tenus à `PlayerGroomForcedLOD`, par l'`ILODSyncInterface` du moteur (sans
+dépendre du plugin HairStrands). Le journal écrit `player hair …: wore another character's materials (…), now its own
+(…)`, une ligne `scalp slot …` par matériau de tête, et `level of detail was held at …, now …` trois fois (à
+l'apparition, puis 1,5 s et 4 s après) : les deux dernières doivent lire 1 aux deux endroits. `-PlayerGrooms=full` laisse
+tout comme le blueprint l'a fait.
+
 ## 11. Assertion du Foot Placement (14/11/2026)
 
 Candidat 35, `-GTARun` dans l'éditeur : 6/6, puis 20 s plus tard, le joueur en visée à l'arrêt avec trois policiers

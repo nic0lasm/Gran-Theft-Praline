@@ -1,0 +1,17 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class AActor;
+class UPrimitiveComponent;
+
+/**
+ * Makes a groom of the player's visual look as its own style was made, and holds it at one level of detail.
+ *
+ * The visual is a copy of another character's blueprint, which leaves two things on the hair that are not the
+ * style's: the materials of that character's hair (another cut's outline on the coarse levels), and a table in the
+ * blueprint's LOD sync that turns the body's level 2 into the hair's level 5, a smooth cap, four metres from the
+ * camera. The hair gets its own materials back, in the colour it had, the scalp under it is painted in that colour,
+ * and the LOD sync lets go of it. Safe to call again; what it did is logged the first time, the level every time.
+ */
+void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD);

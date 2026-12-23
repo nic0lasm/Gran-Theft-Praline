@@ -37,6 +37,10 @@ ne lui est pas donnée.
 
 Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des commandes (`tools/ui/tests`).
 
+| Enfermé entre des voitures arrêtées | Visé |
+| --- | --- |
+| Une touche tenue, quatre voitures arrêtées autour de lui | sorti en 5 s au plus |
+
 ## 3. Comment c'est mesuré
 
 - Sans le moteur : `tools/vehicles/feel_test` (dans la CI) vérifie `GTPDriveFeel.h` et `GTPFootFeel.h` sur une voiture
@@ -67,6 +71,14 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   d'origine et avant le mouvement.
 - **Touches** : `IMC_Combat_Fight` (en visant ou en garde : Espace ou X esquive) et `IMC_Combat_Gun` (arme sortie : B
   recharge) prennent la touche et la consomment.
+- **Jamais enfermé** (`UGTPShutInGuard`, règles dans `GTPShutInLogic.h`) : le 23/12/2026, un fourgon et une voiture se
+  sont arrêtés le nez contre le joueur, 0 voie libre sur 8, chacun attendant qu'il parte. Maintenant, quand il pousse
+  depuis 0,6 s et qu'aucune des seize voies autour de lui n'est libre, les voitures du trafic qui ont la place reculent de
+  1,5 m au plus et restent arrêtées 2 s. S'il est toujours là après 2,4 s de poussée, les voitures contre lui (trafic,
+  garées, police, épaves) cessent de bloquer les gens jusqu'à ce qu'il en soit sorti. Lignes `shut in: ...` ;
+  `-ShutInGuard=0` le coupe. `-FeelTest` le met entre quatre voitures sans conducteur : il n'essaie que la seconde
+  partie, la première se voit dans les passages en ville. Grimper sur un capot n'est pas fait : le jeu n'a pas encore
+  d'escalade. Des murs ou du mobilier seuls, sans voiture, ne sont pas couverts.
 
 Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent la voiture avec laquelle ils ont été réglés.
 Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False` dans

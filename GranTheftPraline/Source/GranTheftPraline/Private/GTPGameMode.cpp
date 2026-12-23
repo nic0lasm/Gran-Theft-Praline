@@ -3,6 +3,7 @@
 
 #include "GTPHUD.h"
 #include "GTPPlayerController.h"
+#include "GTPPlayerHair.h"
 #include "GTPTraffic.h"
 #include "GTPWanted.h"
 #include "GTPWeapon.h"
@@ -318,49 +319,6 @@ static int32 PointBodyRetarget(UAnimInstance* Anim, USkeletalMeshComponent* Own,
 	return Changed;
 }
 
-/**
- * Points the MetaHuman body's "Retarget Pose From Mesh" at the pawn's own (hidden) mesh and the
- * UEFN-to-MetaHuman retargeter, in memory. Run at spawn, and again whenever the body goes back to its
- * animation blueprint (the baked mode returns to it while a weapon is drawn).
- */
-// A UFUNCTION with one int32 parameter (Set) or one int32 result (Get), called by reflection: the grooms' class
-// (HairStrands plugin) is not a dependency of this module.
-static bool GTPCallIntSetter(UObject* Object, const TCHAR* Name, int32 Value)
-{
-	UFunction* Fn = Object ? Object->FindFunction(FName(Name)) : nullptr;
-	const FIntProperty* Arg = Fn ? CastField<FIntProperty>(Fn->PropertyLink) : nullptr;
-	if (!Fn || !Arg || Fn->NumParms != 1 || Fn->GetReturnProperty())
-	{
-		return false;
-	}
-	TArray<uint8> Buffer;
-	Buffer.SetNumZeroed(Fn->ParmsSize);
-	Arg->SetPropertyValue_InContainer(Buffer.GetData(), Value);
-	Object->ProcessEvent(Fn, Buffer.GetData());
-	return true;
-}
-
-static FString GTPReadGroomLOD(UObject* Groom)
-{
-	UFunction* Fn = Groom ? Groom->FindFunction(FName(TEXT("GetForcedLOD"))) : nullptr;
-	const FIntProperty* Result = Fn ? CastField<FIntProperty>(Fn->GetReturnProperty()) : nullptr;
-	if (Fn && Result && Fn->NumParms == 1)
-	{
-		TArray<uint8> Buffer;
-		Buffer.SetNumZeroed(Fn->ParmsSize);
-		Groom->ProcessEvent(Fn, Buffer.GetData());
-		return FString::FromInt(Result->GetPropertyValue_InContainer(Buffer.GetData()));
-	}
-	for (const TCHAR* Name : {TEXT("LODForcedIndex"), TEXT("ForcedLOD")})
-	{
-		if (const FIntProperty* Prop = Groom ? FindFProperty<FIntProperty>(Groom->GetClass(), Name) : nullptr)
-		{
-			return FString::FromInt(Prop->GetPropertyValue_InContainer(Groom));
-		}
-	}
-	return TEXT("?");
-}
-
 /** Index of the first LOD of the first hair group whose geometry is cards, from the exported HairGroupsLOD text. */
 static int32 GTPFirstCardsLOD(const FString& Text, int32& OutCount)
 {
@@ -438,8 +396,7 @@ static void GTPThinPlayerGrooms(AActor* Visual, const TArray<FString>& HiddenWor
 			}
 			continue;
 		}
-		const FString Was = GTPReadGroomLOD(Part);
-		const bool bSet = ForcedLOD >= 0 && GTPCallIntSetter(Part, TEXT("SetForcedLOD"), ForcedLOD);
+		GTPDressPlayerHair(Visual, Part, Asset, ForcedLOD);
 		FString LodText;
 		if (bDescribe)
 		{
@@ -453,13 +410,16 @@ static void GTPThinPlayerGrooms(AActor* Visual, const TArray<FString>& HiddenWor
 				LodText = FString::Printf(TEXT("; asset %s: %d LODs, first cards LOD %d"), *Asset->GetName(), Count, Cards);
 			}
 		}
-		UE_LOG(LogGTPGameMode, Log, TEXT("  groom %s: visible %d, hidden in game %d, ticking %d; forced LOD was %s, %s, reads %s%s"), *PartName,
-			Part->IsVisible() ? 1 : 0, Part->bHiddenInGame ? 1 : 0, Part->IsComponentTickEnabled() ? 1 : 0, *Was,
-			bSet ? *FString::Printf(TEXT("set to %d"), ForcedLOD) : TEXT("not set (SetForcedLOD not reachable by reflection)"),
-			*GTPReadGroomLOD(Part), *LodText);
+		UE_LOG(LogGTPGameMode, Log, TEXT("  groom %s: visible %d, hidden in game %d, ticking %d%s"), *PartName,
+			Part->IsVisible() ? 1 : 0, Part->bHiddenInGame ? 1 : 0, Part->IsComponentTickEnabled() ? 1 : 0, *LodText);
 	}
 }
 
+/**
+ * Points the MetaHuman body's "Retarget Pose From Mesh" at the pawn's own (hidden) mesh and the
+ * UEFN-to-MetaHuman retargeter, in memory. Run at spawn, and again whenever the body goes back to its
+ * animation blueprint (the baked mode returns to it while a weapon is drawn).
+ */
 static void ConfigureBodyRetarget(USkeletalMeshComponent* Body, USkeletalMeshComponent* Own, const FString& RetargeterPath)
 {
 	if (!Body || RetargeterPath.IsEmpty())

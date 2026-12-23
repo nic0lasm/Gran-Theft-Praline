@@ -180,6 +180,35 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	}
 }
 
+namespace
+{
+	const FName GTPHeadBone(TEXT("head"));
+
+	/**
+	 * Where the head bone is in the mesh's own space in the reference pose: hair was modelled around it there, so hair
+	 * hung from the bone with the inverse of this sits on the head in any pose. False when the mesh has no such bone.
+	 */
+	bool GTPHeadInMesh(const USkeletalMesh* Mesh, FTransform& OutHead)
+	{
+		if (!Mesh)
+		{
+			return false;
+		}
+		const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+		const int32 Head = Skeleton.FindBoneIndex(GTPHeadBone);
+		if (Head == INDEX_NONE)
+		{
+			return false;
+		}
+		OutHead = FTransform::Identity;
+		for (int32 Bone = Head; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+		{
+			OutHead = OutHead * Skeleton.GetRefBonePose()[Bone];
+		}
+		return true;
+	}
+}
+
 UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinned)
 {
 	if (HairComponent)
@@ -208,23 +237,11 @@ UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinn
 		Parts.Add(Part);
 		return Part;
 	}
-	static const FName HeadBone(TEXT("head"));
 	const USkeletalMesh* Reference = FaceComponent && FaceComponent->GetSkeletalMeshAsset() ? FaceComponent->GetSkeletalMeshAsset() : Body->GetSkeletalMeshAsset();
-	if (!Fixed || !Reference || Body->GetBoneIndex(HeadBone) == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	const FReferenceSkeleton& Skeleton = Reference->GetRefSkeleton();
-	const int32 Head = Skeleton.FindBoneIndex(HeadBone);
-	if (Head == INDEX_NONE)
-	{
-		return nullptr;
-	}
-	// Where the head bone is in the mesh's own space in the reference pose: the hair was modelled around it there.
 	FTransform HeadInMesh = FTransform::Identity;
-	for (int32 Bone = Head; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+	if (!Fixed || Body->GetBoneIndex(GTPHeadBone) == INDEX_NONE || !GTPHeadInMesh(Reference, HeadInMesh))
 	{
-		HeadInMesh = HeadInMesh * Skeleton.GetRefBonePose()[Bone];
+		return nullptr;
 	}
 	HairComponent = NewObject<UStaticMeshComponent>(this, TEXT("Hair"));
 	HairComponent->SetStaticMesh(Fixed);
@@ -235,7 +252,7 @@ UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinn
 	HairComponent->SetCastShadow(false);
 	HairComponent->bReceivesDecals = false;
 	HairComponent->PrimaryComponentTick.bCanEverTick = false;
-	HairComponent->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, HeadBone);
+	HairComponent->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, GTPHeadBone);
 	HairComponent->SetRelativeTransform(HeadInMesh.Inverse());
 	HairComponent->RegisterComponent();
 	return HairComponent;
@@ -318,7 +335,22 @@ UMeshComponent* AGTPPedestrian::SetGroom(UObject* Groom, UObject* Binding, bool 
 	Part->SetCanEverAffectNavigation(false);
 	Part->bReceivesDecals = false;
 	Part->SetCastShadow(false);
-	Part->AttachToComponent(FaceComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	// City Sample's grooms follow the skin of the face on their four finest levels only ("Skinning"); on the others
+	// ("Rigid", from about ten metres) the engine draws the hair where the component is. Hung from the face itself, as
+	// it was, the hair stayed where the head is in the reference pose, behind the head of somebody who leans forward.
+	// Hung from the head bone it is on the head on every level; the finest levels do not read the component's place.
+	// The component's own AttachmentName would do the same but shrinks its bounds to the hair, hence coarser levels.
+	FTransform HeadInMesh = FTransform::Identity;
+	const bool bOnHead = GTPHeadInMesh(FaceComponent->GetSkeletalMeshAsset(), HeadInMesh);
+	if (bOnHead)
+	{
+		Part->AttachToComponent(FaceComponent, FAttachmentTransformRules::KeepRelativeTransform, GTPHeadBone);
+		Part->SetRelativeTransform(HeadInMesh.Inverse());
+	}
+	else
+	{
+		Part->AttachToComponent(FaceComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
 	// Groom, binding and cards are set: the pipeline states are asked for now, before the scene proxy is made.
 	GTPPrecachePSOs(Part);
 	Part->RegisterComponent();
@@ -326,8 +358,9 @@ UMeshComponent* AGTPPedestrian::SetGroom(UObject* Groom, UObject* Binding, bool 
 	Part->SetVisibility(false, false);
 	Part->SetComponentTickEnabled(false);
 	GroomComponent = Part;
-	OutSaid = FString::Printf(TEXT("groom %s, binding %s, %s, pipeline states asked for before it registered"), *Groom->GetName(), Binding ? *Binding->GetName() : TEXT("NONE (it will not follow the head)"),
-		!bCards ? TEXT("strands left to the asset's levels") : (CardsProp ? TEXT("cards asked for (bUseCards)") : TEXT("cards NOT asked for: the component has no bUseCards")));
+	OutSaid = FString::Printf(TEXT("groom %s, binding %s, %s, %s, pipeline states asked for before it registered"), *Groom->GetName(), Binding ? *Binding->GetName() : TEXT("NONE (it will not follow the head)"),
+		!bCards ? TEXT("strands left to the asset's levels") : (CardsProp ? TEXT("cards asked for (bUseCards)") : TEXT("cards NOT asked for: the component has no bUseCards")),
+		bOnHead ? TEXT("hung from the head bone") : TEXT("NOT hung from the head bone (the face has none)"));
 	return Part;
 }
 

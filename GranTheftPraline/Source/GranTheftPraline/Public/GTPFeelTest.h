@@ -13,7 +13,7 @@ class AGTPVehicle;
 /**
  * -FeelTest: presses the player's own keys, on foot then at the wheel, and writes in the log what the game made of them:
  * seconds to a run, to a stop, to turn round; the weapon wheel tapped, held and by its keys; 0-50 km/h, braking, a key held into a corner at 50, 80 and 100 km/h, a
- * slalom, a handbrake turn. One line each, "feel: ...", then "feel: done". The numbers aimed at are in
+ * slalom, a handbrake turn; and, on foot, how long he takes to get out from between four standing cars. One line each, "feel: ...", then "feel: done". The numbers aimed at are in
  * docs/gameplay/feel.md; the same run on the build before and on the build after says what a change did.
  *
  * Command line (with -SkipTitle -TestVehicle): -FeelTest, -FeelTestQuit to close the game at the end. The keys go through
@@ -46,6 +46,9 @@ private:
 		WheelHold,
 		WheelKey,
 		WheelAway,
+		ShutPlace,
+		ShutHold,
+		ShutPush,
 		GetIn,
 		Place,
 		Settle,
@@ -71,6 +74,10 @@ private:
 	void StepFoot(ACharacter& Character);
 	void StepCar(AGTPVehicle& Car);
 	void NextRun();
+	/** Four standing cars round Middle, each across the end of the next: a hole hardly wider than the player. */
+	void BoxIn(const ACharacter& Character, const FVector& Middle);
+	/** Down again, beside his car. */
+	void BackHome(ACharacter& Character);
 	AGTPPlayerController* GetController() const;
 
 	FTSTicker::FDelegateHandle Handle;
@@ -103,4 +110,5 @@ private:
 	/** "Weapon.Pistol9", or "fists" with no gun out. */
 	FString InHand(const ACharacter& Character) const;
 	TWeakObjectPtr<AGTPVehicle> Wanted;
+	TArray<TWeakObjectPtr<AGTPVehicle>> Walls;
 };

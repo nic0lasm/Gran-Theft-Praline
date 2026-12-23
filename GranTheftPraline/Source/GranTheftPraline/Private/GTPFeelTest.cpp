@@ -12,6 +12,7 @@
 #include "GTPCombatInput.h"
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
+#include "GTPShutIn.h"
 #include "GTPVehicle.h"
 #include "GTPWeapon.h"
 #include "InputKeyEventArgs.h"
@@ -344,11 +345,48 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			GTP_TRACE(LogGTPFeel, TEXT("feel: key 1: %s in hand"), *InHand(Character));
 			ReleaseAll();
-			// Down again, beside his car.
+			BoxIn(Character, Floor + FVector(6000.0, 6000.0, 0.0));
+			Go(EStep::ShutPlace);
+		}
+		break;
+	case EStep::ShutPlace:
+	{
+		// The cars are held where they are put for half a second, then stand on their wheels.
+		bool bHeld = false;
+		for (const TWeakObjectPtr<AGTPVehicle>& Wall : Walls)
+		{
+			bHeld |= Wall.IsValid() && Wall->StepLaunchHold();
+		}
+		if (Walls.Num() < 4)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in: %d car(s) made instead of 4, left out"), Walls.Num());
+			BackHome(Character);
+		}
+		else if (!bHeld && Since > 2.f)
+		{
 			Character.GetCharacterMovement()->StopMovementImmediately();
-			Character.TeleportTo(Home, Character.GetActorRotation(), false, true);
-			bAsked = false;
-			Go(EStep::GetIn);
+			Character.TeleportTo(Floor + FVector(6000.0, 6000.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0), FRotator::ZeroRotator, false, true);
+			Go(EStep::ShutHold);
+		}
+		break;
+	}
+	case EStep::ShutHold:
+		if (Since > 0.5f)
+		{
+			From = Character.GetActorLocation();
+			Press(Forward, true);
+			Go(EStep::ShutPush);
+		}
+		break;
+	case EStep::ShutPush:
+		// Out: past the car in front of him.
+		if (Metres > 3.0 || Since > 10.f)
+		{
+			const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
+			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in between four standing cars, one key held: %s after %.2f s (5 at most), %.1f m away, cars that let him through %d time(s)"),
+				Metres > 3.0 ? TEXT("out") : TEXT("STILL SHUT IN"), Since, Metres, Guard ? Guard->GetTimesOpened() : 0);
+			ReleaseAll();
+			BackHome(Character);
 		}
 		break;
 	case EStep::GetIn:
@@ -393,6 +431,61 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 	{
 		PC->QuitToDesktop();
 	}
+}
+
+void UGTPFeelTest::BoxIn(const ACharacter& Character, const FVector& Middle)
+{
+	UWorld* World = GetWorld();
+	const AGTPVehicle* Model = nullptr;
+	double Nearest = TNumericLimits<double>::Max();
+	for (TActorIterator<AGTPVehicle> It(World); It; ++It)
+	{
+		const double Distance = FVector::DistSquared(It->GetActorLocation(), Home);
+		if (Distance < Nearest)
+		{
+			Nearest = Distance;
+			Model = *It;
+		}
+	}
+	if (!Model)
+	{
+		return;
+	}
+	const double Half = Character.GetCapsuleComponent()->GetScaledCapsuleRadius() + 3.0;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		// Made apart, facing X, to be measured: then put on its side of the hole, turned by a quarter more than the last.
+		AGTPVehicle* Wall = World->SpawnActor<AGTPVehicle>(Model->GetClass(), Middle + FVector(2000.0 + 800.0 * Index, 3000.0, 100.0), FRotator::ZeroRotator, Params);
+		if (!Wall || !Wall->GetMesh())
+		{
+			continue;
+		}
+		const FVector Offset = Wall->GetMesh()->Bounds.Origin - Wall->GetActorLocation();
+		const FVector Extent = Wall->GetMesh()->Bounds.BoxExtent;
+		const FRotator Quarter(0.0, 90.0 * Index, 0.0);
+		const FVector Centre(Extent.X - Half, Half + Extent.Y, 0.0);
+		const FVector At = Quarter.RotateVector(Centre - FVector(Offset.X, Offset.Y, 0.0));
+		Wall->PlaceAt(Middle + At, static_cast<float>(Quarter.Yaw));
+		Walls.Add(Wall);
+	}
+}
+
+void UGTPFeelTest::BackHome(ACharacter& Character)
+{
+	for (const TWeakObjectPtr<AGTPVehicle>& Wall : Walls)
+	{
+		if (Wall.IsValid())
+		{
+			Wall->Destroy();
+		}
+	}
+	Walls.Reset();
+	Character.GetCharacterMovement()->StopMovementImmediately();
+	Character.TeleportTo(Home, Character.GetActorRotation(), false, true);
+	bAsked = false;
+	Go(EStep::GetIn);
 }
 
 void UGTPFeelTest::NextRun()

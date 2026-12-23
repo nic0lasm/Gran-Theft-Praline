@@ -1,0 +1,190 @@
+#include "GTPPlayerHair.h"
+#include "Components/ActorComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture.h"
+#include "GameFramework/Actor.h"
+#include "LODSyncInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGTPPlayerHair, Log, All);
+
+namespace
+{
+	const FName MelaninName(TEXT("HairMelanin"));
+	const FName RednessName(TEXT("HairRedness"));
+	const FName ScalpMapName(TEXT("HairAttributeMap"));
+	const FName ShowBakedName(TEXT("ShowBakedGroomTextures"));
+
+	/** "Game/Crowd" for an asset anywhere under it; a material made in game counts as the one it was made from. */
+	FString PackOf(const UObject* Asset)
+	{
+		if (const UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Asset))
+		{
+			return PackOf(Dynamic->Parent.Get());
+		}
+		TArray<FString> Folders;
+		if (Asset)
+		{
+			Asset->GetOutermost()->GetName().ParseIntoArray(Folders, TEXT("/"), true);
+		}
+		return Folders.Num() > 2 ? Folders[0] / Folders[1] : FString();
+	}
+
+	/** Takes PartName out of the visual's LOD sync, by reflection. What was done, for the log. */
+	FString LeaveLODSync(AActor* Visual, const FName PartName, int32 Level)
+	{
+		TArray<UActorComponent*> Components;
+		Visual->GetComponents(Components);
+		for (UActorComponent* Sync : Components)
+		{
+			if (!Sync || Sync->GetClass()->GetName() != TEXT("LODSyncComponent"))
+			{
+				continue;
+			}
+			int32 Removed = 0;
+			const FArrayProperty* List = FindFProperty<FArrayProperty>(Sync->GetClass(), TEXT("ComponentsToSync"));
+			const FStructProperty* Entry = List ? CastField<FStructProperty>(List->Inner) : nullptr;
+			const FNameProperty* EntryName = Entry ? FindFProperty<FNameProperty>(Entry->Struct, TEXT("Name")) : nullptr;
+			if (EntryName)
+			{
+				FScriptArrayHelper_InContainer Entries(List, Sync);
+				for (int32 At = Entries.Num() - 1; At >= 0; --At)
+				{
+					if (EntryName->GetPropertyValue_InContainer(Entries.GetRawPtr(At)) == PartName)
+					{
+						Entries.RemoveValues(At, 1);
+						++Removed;
+					}
+				}
+			}
+			// The table that gives this part's level for each level of the body: the same level everywhere, in case the
+			// sync still holds the part from before.
+			int32 Levels = 0;
+			const FMapProperty* Table = FindFProperty<FMapProperty>(Sync->GetClass(), TEXT("CustomLODMapping"));
+			const FNameProperty* Key = Table ? CastField<FNameProperty>(Table->KeyProp) : nullptr;
+			const FStructProperty* Value = Table ? CastField<FStructProperty>(Table->ValueProp) : nullptr;
+			const FArrayProperty* Mapping = Value ? FindFProperty<FArrayProperty>(Value->Struct, TEXT("Mapping")) : nullptr;
+			const FIntProperty* MappedLevel = Mapping ? CastField<FIntProperty>(Mapping->Inner) : nullptr;
+			if (Key && MappedLevel)
+			{
+				FScriptMapHelper_InContainer Rows(Table, Sync);
+				for (int32 Row = 0; Row < Rows.GetMaxIndex(); ++Row)
+				{
+					if (Rows.IsValidIndex(Row) && Key->GetPropertyValue(Rows.GetKeyPtr(Row)) == PartName)
+					{
+						FScriptArrayHelper_InContainer Values(Mapping, Rows.GetValuePtr(Row));
+						for (int32 At = 0; At < Values.Num(); ++At)
+						{
+							MappedLevel->SetPropertyValue(Values.GetRawPtr(At), Level);
+							++Levels;
+						}
+					}
+				}
+			}
+			UFunction* Refresh = Sync->FindFunction(FName(TEXT("RefreshSyncComponents")));
+			const bool bRefreshed = Removed > 0 && Refresh && Refresh->NumParms == 0;
+			if (bRefreshed)
+			{
+				Sync->ProcessEvent(Refresh, nullptr);
+			}
+			return FString::Printf(TEXT("%d entry taken out of the LOD sync, %d levels of its table set to %d, %s"), Removed, Levels, Level,
+				bRefreshed ? TEXT("sync refreshed") : TEXT("sync not refreshed"));
+		}
+		return TEXT("no LOD sync");
+	}
+
+	/** Paints the scalp in the hair's colour, on every material of the face that has a baked hair texture. */
+	void PaintScalp(AActor* Visual, float Melanin, float Redness)
+	{
+		TArray<USkeletalMeshComponent*> Skins;
+		Visual->GetComponents(Skins);
+		for (USkeletalMeshComponent* Face : Skins)
+		{
+			for (int32 Slot = 0; Face && Slot < Face->GetNumMaterials(); ++Slot)
+			{
+				UMaterialInterface* Material = Face->GetMaterial(Slot);
+				UTexture* Scalp = nullptr;
+				if (!Material || !Material->GetTextureParameterValue(FHashedMaterialParameterInfo(ScalpMapName), Scalp))
+				{
+					continue;
+				}
+				float WasMelanin = -1.f;
+				float WasShown = -1.f;
+				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(MelaninName), WasMelanin);
+				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(ShowBakedName), WasShown);
+				if (UMaterialInstanceDynamic* Painted = Face->CreateDynamicMaterialInstance(Slot, Material))
+				{
+					Painted->SetScalarParameterValue(MelaninName, Melanin);
+					Painted->SetScalarParameterValue(RednessName, Redness);
+					Painted->SetScalarParameterValue(ShowBakedName, 1.f);
+				}
+				UE_LOG(LogGTPPlayerHair, Log, TEXT("  scalp slot %d %s: painted with %s (%s), melanin %.2f -> %.2f, shown %.0f -> 1"), Slot, *Material->GetName(),
+					Scalp ? *Scalp->GetName() : TEXT("nothing"), Scalp && Scalp->IsCurrentlyVirtualTextured() ? TEXT("virtual") : TEXT("not virtual"),
+					WasMelanin, Melanin, WasShown);
+			}
+		}
+	}
+}
+
+void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD)
+{
+	UMeshComponent* Hair = Cast<UMeshComponent>(Groom);
+	if (!Visual || !Hair || !GroomAsset)
+	{
+		return;
+	}
+	const FString Pack = PackOf(GroomAsset);
+	FString Foreign;
+	float Melanin = -1.f;
+	float Redness = -1.f;
+	for (int32 Slot = 0; Slot < Hair->GetNumMaterials(); ++Slot)
+	{
+		const UMaterialInterface* Material = Hair->GetMaterial(Slot);
+		if (Material && PackOf(Material) != Pack)
+		{
+			Foreign += (Foreign.IsEmpty() ? TEXT("") : TEXT(", ")) + Material->GetPathName();
+			if (Melanin < 0.f)
+			{
+				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(MelaninName), Melanin);
+				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(RednessName), Redness);
+			}
+		}
+	}
+	if (!Foreign.IsEmpty())
+	{
+		Hair->EmptyOverrideMaterials();
+		Hair->MarkRenderStateDirty();
+		FString Own;
+		for (int32 Slot = 0; Slot < Hair->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Material = Hair->GetMaterial(Slot);
+			Own += (Own.IsEmpty() ? TEXT("") : TEXT(", ")) + (Material ? Material->GetName() : FString(TEXT("none")));
+			UMaterialInstanceDynamic* Coloured = Material && Melanin >= 0.f ? Hair->CreateDynamicMaterialInstance(Slot, Material) : nullptr;
+			if (Coloured)
+			{
+				Coloured->SetScalarParameterValue(MelaninName, Melanin);
+				Coloured->SetScalarParameterValue(RednessName, FMath::Max(0.f, Redness));
+			}
+		}
+		UE_LOG(LogGTPPlayerHair, Log, TEXT("player hair %s: wore another character's materials (%s), now its own (%s), melanin %.2f redness %.2f"),
+			*GroomAsset->GetName(), *Foreign, *Own, Melanin, Redness);
+		if (Melanin >= 0.f)
+		{
+			PaintScalp(Visual, Melanin, FMath::Max(0.f, Redness));
+		}
+	}
+	ILODSyncInterface* Levels = Cast<ILODSyncInterface>(Hair);
+	if (ForcedLOD >= 0 && Levels)
+	{
+		const int32 Was = Levels->GetForceRenderedLOD();
+		const FString Said = LeaveLODSync(Visual, Hair->GetFName(), ForcedLOD);
+		Levels->SetForceRenderedLOD(ForcedLOD);
+		UE_LOG(LogGTPPlayerHair, Log, TEXT("player hair %s: level of detail was held at %d, now %d; %s"), *GroomAsset->GetName(), Was, Levels->GetForceRenderedLOD(), *Said);
+	}
+}

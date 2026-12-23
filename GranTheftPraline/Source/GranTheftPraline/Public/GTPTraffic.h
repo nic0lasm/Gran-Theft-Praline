@@ -261,6 +261,14 @@ public:
 	/** Demo and tests: the driver behaves as if aimed at, shot near, or rammed by the player (-TrafficReactDemo). */
 	void InjectReaction(bool bAimed, bool bShot, bool bRammed);
 
+	/**
+	 * The player is shut in against this standing car (GTPShutIn.h): it backs off a metre and a half, or drives forward
+	 * when he is behind it, then stands for two seconds. False when it cannot: no room, he stands beside it, a ghost.
+	 */
+	bool MakeRoom(const FVector& Person);
+	/** Brakes on for this long, whatever the road ahead. */
+	void StandStill(float Seconds) { StandLeft = FMath::Max(StandLeft, Seconds); }
+
 	AGTPTrafficNetwork* GetNetwork() const { return Network; }
 	GTPTrafficReact::ETemperament GetTemperament() const { return Temperament; }
 
@@ -379,6 +387,14 @@ private:
 	TWeakObjectPtr<AActor> AheadActor;
 	int32 SeenShotSerial = -1;
 	bool bHornOn = false;
+	/** Free length behind the car (bBehind) or ahead of it, walls and people counted, up to LengthCm (cm). */
+	float RoomCm(const AGTPVehicle* Vehicle, bool bBehind, float LengthCm) const;
+	/** Making room for the player (MakeRoom): the time left, the way, from where and how far. */
+	float MakeRoomLeft = 0.f;
+	bool bMakeRoomBack = false;
+	float MakeRoomCm = 0.f;
+	FVector MakeRoomFrom = FVector::ZeroVector;
+	float StandLeft = 0.f;
 	float InjectAimLeft = 0.f;
 	bool bInjectShot = false;
 	bool bInjectRammed = false;

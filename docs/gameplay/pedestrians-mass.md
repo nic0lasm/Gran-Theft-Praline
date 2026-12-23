@@ -61,6 +61,11 @@ Since candidate 64 the crowd wears City Sample's own hair, the way City Sample p
   HairStrands plugin is not a dependency of the modules. It shows and ticks within `CrowdGroomDistance` (20 m) of the
   player only: a groom's tick is its game-thread cost (measured on the player's), so that distance is the lever if the
   frame time rises.
+  It hangs from the face's `head` bone, put back by the inverse of the bone's reference pose. City Sample's grooms follow
+  the skin of the face on levels 0 to 3 only (`Skinning`); on levels 4 to 7 (`Rigid`, from about ten metres) the engine
+  draws the hair where its component is. Until 2026-12-23 the component hung from the face itself: past ten metres the
+  hair stayed where the head is in the reference pose, behind a head that leans forward. The component's own
+  `AttachmentName` is left empty: it would shrink the bounds to the hair and bring the coarse levels nearer.
 - **Further away, the far hair mesh** of the style on the head: a static mesh is fixed to the `head` bone, put back by
   the inverse of that bone's reference pose; a skeletal one follows the body's pose like a garment.
 - **Under both, painted on the face**: on every material of the face that has the head material's `HairAttributeMap`, a
