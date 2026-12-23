@@ -15,3 +15,11 @@ class UPrimitiveComponent;
  * and the LOD sync lets go of it. Safe to call again; what it did is logged the first time, the level every time.
  */
 void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD);
+
+/**
+ * Sinks the shoulders of the player's head mesh under his clothes. A crowd head goes down to the shoulders, and its
+ * material pulls that part in along its normals (NeckOffset, -2 cm as made): not enough when he bends, the skin comes
+ * through the sweater. Cm is the depth asked for; 0 or less leaves the material as made. The neck above the collar
+ * does not move.
+ */
+void GTPTuckPlayerNeck(AActor* Visual, float Cm);

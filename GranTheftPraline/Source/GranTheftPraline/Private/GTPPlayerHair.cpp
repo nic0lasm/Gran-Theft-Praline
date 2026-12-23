@@ -20,6 +20,7 @@ namespace
 	const FName RednessName(TEXT("HairRedness"));
 	const FName ScalpMapName(TEXT("HairAttributeMap"));
 	const FName ShowBakedName(TEXT("ShowBakedGroomTextures"));
+	const FName NeckOffsetName(TEXT("NeckOffset"));
 
 	/** "Game/Crowd" for an asset anywhere under it; a material made in game counts as the one it was made from. */
 	FString PackOf(const UObject* Asset)
@@ -187,4 +188,35 @@ void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* Gro
 		Levels->SetForceRenderedLOD(ForcedLOD);
 		UE_LOG(LogGTPPlayerHair, Log, TEXT("player hair %s: level of detail was held at %d, now %d; %s"), *GroomAsset->GetName(), Was, Levels->GetForceRenderedLOD(), *Said);
 	}
+}
+
+void GTPTuckPlayerNeck(AActor* Visual, float Cm)
+{
+	if (!Visual || Cm <= 0.f)
+	{
+		return;
+	}
+	TArray<USkeletalMeshComponent*> Skins;
+	Visual->GetComponents(Skins);
+	int32 Tucked = 0;
+	float WasOffset = 0.f;
+	for (USkeletalMeshComponent* Face : Skins)
+	{
+		for (int32 Slot = 0; Face && Slot < Face->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Material = Face->GetMaterial(Slot);
+			float Offset = 0.f;
+			if (!Material || !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(NeckOffsetName), Offset))
+			{
+				continue;
+			}
+			if (UMaterialInstanceDynamic* Head = Face->CreateDynamicMaterialInstance(Slot, Material))
+			{
+				Head->SetScalarParameterValue(NeckOffsetName, -Cm);
+				WasOffset = Offset;
+				++Tucked;
+			}
+		}
+	}
+	UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: %d head materials, shoulders of the head mesh %.1f cm under the clothes (were %.1f)"), Tucked, Cm, -WasOffset);
 }

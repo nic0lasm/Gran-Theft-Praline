@@ -36,6 +36,7 @@ Step 1b of the roadmap is accepted when the player gives walking and driving at 
 | Shut in between standing cars | Aim |
 | --- | --- |
 | One key held, four standing cars round him | out within 5 s |
+| The same, the nose of a traffic car with its driver in front | out within 5 s, the car went back 1 m or more, no car let him through |
 
 One key does one thing; at most ten rows on foot in the controls screen (`tools/ui/tests`).
 
@@ -72,8 +73,9 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   noses against the player, 0 of 8 ways free, each waiting for him to go. Now, when he pushes for 0.6 s and none of the
   sixteen ways round him is free, the traffic cars that have the room back off up to 1.5 m and stand for 2 s. Still there
   after 2.4 s of pushing, the cars against him (traffic, parked, police, wrecks) stop blocking people until he is out of
-  them. Lines `shut in: ...`; `-ShutInGuard=0` switches it off. `-FeelTest` puts him between four cars without drivers: it
-  tests the second part only, the first is seen in the runs in town. Climbing over a bonnet is not made: there is no
+  them. Lines `shut in: ...`; `-ShutInGuard=0` switches it off. `-FeelTest` puts him between four cars without drivers
+  (the second part), then borrows the nearest traffic car and puts its nose against him (the first); without traffic near
+  by, the line says so and that round is left out. Climbing over a bonnet is not made: there is no
   climb in the game yet. Walls and street furniture alone, with no car, are not covered.
 
 The scripts (filmed flight, test drives), the traffic and the police keep the car they were tuned with. Only the lower
