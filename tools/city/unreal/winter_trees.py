@@ -15,10 +15,14 @@ Run on the copy of the map after place_square_set.py. Steps (idempotent):
   3. the field alders become forest alders of the same height, at the same places; so do the 63 bare
      plane trunks of the street set, cut at 3.5 m without a branch, which stood for grown trees and
      that the game only covers with leaves where a pack is there: as forest alders of 9 m
-  4. Saved/CityImport/winter_trees_report.json
+  4. their wind is stopped: seen from close up it drew stems in pieces, some standing beside the trunk
+     and some hanging in the air (already so with leaves). A bare tree hardly moves, and a mesh that
+     does not move is cheaper to draw
+  5. Saved/CityImport/winter_trees_report.json
 
 GTP_WINTER_TREES_MAP is required and never the original map (map_guard.py). GTP_WINTER_TREES=0 stops
 after step 1: leaves and field alders come back. GTP_WINTER_TREES_SHAPE=0 keeps the field alders, bare.
+GTP_WINTER_TREES_WIND=1 lets the wind blow again.
 The report gives every switch of the winter instances. If the twigs come out leaf green, the material
 takes its colour from the other switch of the group: GTP_WINTER_TREES_SEASONS=1 turns "Seasons" on too.
 """
@@ -43,6 +47,9 @@ ON = os.environ.get("GTP_WINTER_TREES", "1") != "0"
 SHAPE = os.environ.get("GTP_WINTER_TREES_SHAPE", "1") != "0"
 SWITCH = "Winter"
 ALSO = ("Seasons",) if os.environ.get("GTP_WINTER_TREES_SEASONS", "0") == "1" else ()
+WIND = os.environ.get("GTP_WINTER_TREES_WIND", "0") == "1"
+MOVES = ("Animate Foliage", "Use Additional Wind Animation", "Animate Level 1", "Animate Level 2", "Animate Level 3",
+         "Animate Level 4")                     # the switches of the pack's wind
 TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given
 PACK = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_"
 TRUNK, GROWN_CM = "SM_PlaneTree_Trunk_A", 900.0
@@ -96,6 +103,12 @@ def winter_of(leaf, made):
     mel.set_material_instance_parent(mic, leaf)
     for name in (SWITCH,) + tuple(n for n in ALSO if n in names):
         mel.set_material_instance_static_switch_parameter_value(mic, name, True)
+    for name in MOVES:
+        if name in names:
+            blows = WIND
+            if WIND and isinstance(leaf, unreal.MaterialInstanceConstant):
+                blows = mel.get_material_instance_static_switch_parameter_value(leaf, name)
+            mel.set_material_instance_static_switch_parameter_value(mic, name, blows)
     mel.update_material_instance(mic)
     if not mel.get_material_instance_static_switch_parameter_value(mic, SWITCH):
         raise RuntimeError("%s: the winter switch did not turn" % leaf.get_name())
@@ -111,6 +124,16 @@ def switches(mic):
         if mel.get_material_instance_static_switch_parameter_value(mic, n))))
 
 
+def offsets(comp, on):
+    """Let the materials of a component move its corners, or not."""
+    try:
+        comp.set_editor_property("evaluate_world_position_offset", on)
+    except Exception as e:  # noqa: BLE001  the switches of the materials stop the wind without it
+        log("no offset setting on the component: %r" % e)
+        return 0
+    return 1
+
+
 def undo(comp):
     """The mesh, the scales and the leaves the component had before this script."""
     tags = [str(t) for t in comp.get_editor_property("component_tags")]
@@ -124,13 +147,14 @@ def undo(comp):
             raise RuntimeError("the former mesh is gone: " + old)
         reshape(comp, mesh, 1.0 / float(factor))
     comp.set_editor_property("override_materials", [])
+    offsets(comp, True)
     comp.set_editor_property("component_tags", [t for t in tags if not t.startswith(TAG)])
     return True
 
 
 def main():
     t0 = time.time()
-    report = {"map": None, "on": ON, "undone": 0, "trees": {}, "materials": {}, "components": 0, "errors": []}
+    report = {"map": None, "on": ON, "undone": 0, "trees": {}, "materials": {}, "components": 0, "still": 0, "errors": []}
     try:
         target = report["map"] = map_guard.copy_only(os.environ.get("GTP_WINTER_TREES_MAP"), MAP, "GTP_WINTER_TREES_MAP")
         if not eal.does_asset_exist(target):
@@ -170,6 +194,8 @@ def main():
                         bare += 1
                 if mesh is not comp.static_mesh and path_of(mesh) != path_of(comp.static_mesh):
                     raise RuntimeError("the mesh did not change on " + a.get_actor_label())
+                if bare and not WIND:
+                    report["still"] += offsets(comp, False)
                 if bare or factor != 1.0:
                     tags = [str(t) for t in comp.get_editor_property("component_tags")]
                     comp.set_editor_property("component_tags", tags + ["%s%s|%.6f" % (TAG, old, factor)])
