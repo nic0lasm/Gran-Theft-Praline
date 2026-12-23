@@ -422,6 +422,22 @@ gives the real state (visible flag, hidden in game, tick) and a groom without an
 without tick too. Once per groom the log gives the asset's LOD count and its first cards LOD (the export leaves the
 default, strands, out: Hair's LOD 1 is decimated strands, not cards).
 
+**The bald back of the head (2026-12-23).** Seen from behind, Nicolito had a smooth cap on the top of a bare skull. His
+blueprint is a copy of Kellan's and kept two things of Kellan's hair:
+
+- its materials (`MI_Hair`, `MI_Hair_Cards`, `MI_Hair_Helmet`) as overrides, over those of `Hair_S_PulledBack`: the cap
+  was cut out along the outline of another hairstyle;
+- the `Hair` row of the LOD sync's `CustomLODMapping`, 1, 3, 5, 7: with the body at level 2, four metres from the camera,
+  the hair was at level 5, the cap, never the cards.
+
+`GTPPlayerHair.cpp` mends it in memory at spawn, without touching the blueprint. A groom whose materials come from another
+pack than its asset gets its own back, in the melanin and redness it had; the scalp (`HairAttributeMap`, the short sides
+and nape of this style are painted) takes the same colour; the hair leaves the LOD sync and is held at
+`PlayerGroomForcedLOD`, through the engine's `ILODSyncInterface` (no dependency on the HairStrands plugin). The log says
+`player hair …: wore another character's materials (…), now its own (…)`, one `scalp slot …` line per head material, and
+`level of detail was held at …, now …` three times (at spawn, then 1.5 s and 4 s later): the last two must read 1 in
+both places. `-PlayerGrooms=full` leaves everything as the blueprint made it.
+
 ## 11. Foot Placement assertion (2026-11-14)
 
 Candidate 35, `-GTARun` in the editor: 6/6, then 20 s later, the player aiming at a standstill with three officers

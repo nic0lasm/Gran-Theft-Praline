@@ -65,6 +65,12 @@ Depuis le candidat 64 la foule porte les cheveux de City Sample, montés comme C
   grooms du joueur : le plugin HairStrands n'est pas une dépendance des modules. Il ne s'affiche et ne tourne qu'à moins
   de `CrowdGroomDistance` (20 m) du joueur : le tick d'un groom est son coût sur le fil du jeu (mesuré sur ceux du
   joueur), cette distance est donc le levier si le temps d'image monte.
+  Il pend de l'os `head` du visage, remis en place par l'inverse de la pose de référence de cet os. Les grooms de City
+  Sample ne suivent la peau du visage qu'aux niveaux 0 à 3 (`Skinning`) ; aux niveaux 4 à 7 (`Rigid`, à partir d'une
+  dizaine de mètres) le moteur dessine les cheveux là où est leur composant. Jusqu'au 23/12/2026 ce composant pendait du
+  visage lui-même : passé dix mètres, les cheveux restaient là où est la tête en pose de référence, derrière une tête
+  penchée en avant. L'`AttachmentName` du composant reste vide : il réduirait l'encombrement aux seuls cheveux et
+  rapprocherait les niveaux grossiers.
 - **Plus loin, le maillage de cheveux lointain** de la coiffure sur la tête : un maillage statique est fixé à l'os `head`,
   remis en place par l'inverse de la pose de référence de cet os ; un maillage squelettique suit la pose du corps comme un
   vêtement.
