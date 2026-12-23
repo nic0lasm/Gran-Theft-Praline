@@ -13,7 +13,9 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 3. `see.mjs <out>` finds the triangles that somebody on the square or in the streets round it can see: about half.
 4. `build.py … --seen <out>/seen.json` keeps those, packs what they show into one picture a block, and writes the
    package. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
-   whoever walks.
+   whoever walks; they have roofs but no floors inside, which a car that slid in would climb one by one.
+   `python3 ../over_lanes.py <map>.lanes.csv <out>/volumes.glb <out>/SM_Backdrop_*0.glb --known "COUR DES ARCHERS" "PL DE L'HOPITAL"`
+   checks that nothing solid hangs over a lane less than 6 m up, and that no such stair is left beside one.
 5. `../unreal/place_photo_blocks.py` places the package on a copy of the map (`GTP_PHOTO_BLOCKS_MAP`, required).
 
 `place-bellecour.json`: `box` and `walk`, the area and where the eye goes (x, z in metres); `square`, the ring whose plain

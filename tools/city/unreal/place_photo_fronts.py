@@ -332,7 +332,9 @@ def main():
             c = a.static_mesh_component
             c.set_static_mesh(mesh)
             c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
-            c.set_collision_profile_name("BlockAll")
+            # Stops the player and the cars, but is no ground: a car looks for the road among the WorldStatic
+            # objects, from 3 m above itself, and would go up from sill to cornice (over_lanes.py).
+            c.set_collision_profile_name("BlockAllDynamic")
             c.set_editor_property("affect_distance_field_lighting", False)   # hardware ray tracing sees the mesh itself
             c.set_editor_property("visible_in_ray_tracing", in_rays(block))
             c.set_editor_property("cast_shadow", in_shadow(block))

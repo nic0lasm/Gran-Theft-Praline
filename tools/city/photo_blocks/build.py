@@ -379,18 +379,11 @@ def main():
         b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
 
     # what stands behind them, and the ground floors of the blocks the map does not have
-    vp, vn = [], []
     roof = cv2.erode(photo, np.ones((2 * solid.K + 1,) * 2))
     inner = cv2.morphologyEx(room.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9))).astype(bool)
     inner = shrink(inner & ~plan.walls([b.p[~b.ground] for b in blocks]), BEHIND)      # a front may stand back
     inner = grow(shrink(inner, 1.2), 1.2)                       # no slivers
-    level = -2.2
-    while level < roof.max():
-        for poly in plan.polygons(inner & (roof > level + 3.2), simple=0.9, least=20.0):
-            t, n = prism(poly, level, level + 3.0)
-            vp.append(t)
-            vn.append(n)
-        level += 3.0
+    vp, vn = solid.storeys(plan, inner, roof, -2.2)
     for b in blocks:
         bare = (tops[b.name] > 3) & room & ~grow(taken, 1.0)
         for poly in plan.polygons(cv2.morphologyEx(bare.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7))), least=25.0):
