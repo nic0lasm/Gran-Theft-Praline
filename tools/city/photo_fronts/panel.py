@@ -9,6 +9,7 @@ OUT, SUNK, ATTIC, BACK = 0.22, 0.17, -0.12, 0.05   # m: panel, openings, attic s
 JOIN = 5.0          # m: the ground-floor picture is stretched between the pavement and this level
 SKIRT = 0.30        # m of panel below the pavement
 PIXEL = 1 / 62.5    # m: the sides of the relief are painted 1.5 pixel inside the outer face
+SLOTS = ("Wall", "Window", "Shop", "Awning")   # Awning: what stands out of the wall, which nothing bumps into
 
 
 def to_world(y, spec, block, y_cut):
@@ -41,6 +42,7 @@ def relief(spec, block, y_cut, seed):
     us = sorted({0.0, length, *[round(b[k], 3) for b, _ in holes for k in (0, 2)]})
     ys = sorted({y0, y1, JOIN, spec["top"], *[round(b[k], 3) for b, _ in holes for k in (1, 3)],
                  *[round(b[k], 3) for b in bands for k in (0, 1)]})
+    ys = [y for y in ys if y <= y1]         # a ground floor alone stops under JOIN
     rng = np.random.default_rng(seed)
     rnd = [float(r) for r in rng.random(len(holes))]
     cells = {}
@@ -60,7 +62,7 @@ def relief(spec, block, y_cut, seed):
 
 class Mesh:
     def __init__(self):
-        self.slots = {s: dict(P=[], N=[], T=[], C=[], I=[]) for s in ("Wall", "Window", "Shop")}
+        self.slots = {s: dict(P=[], N=[], T=[], C=[], I=[]) for s in SLOTS}
 
     def quad(self, slot, p, n, uv, r=0.0):
         s = self.slots[slot]
@@ -127,8 +129,17 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             mesh.quad(slot, [at(a, y0, d), at(b, y0, d), at(b, y1, d), at(a, y1, d)], nn,
                       [uv_of(a, y0, low), uv_of(b, y0, low), uv_of(b, y1, low), uv_of(a, y1, low)], r)
             i = k + 1
-    # sides between two cells of different depth, painted with the edge of the outer one
+    # sides between two cells of different depth: the outer face goes on round the edge, as in a
+    # mirror (one stretched column of pixels would draw stripes), as far as that face is wide
     inset = 1.5 * PIXEL
+
+    def room(line, k, step, cut):
+        """Width of the face of one depth that starts at cell k and goes on by step."""
+        d, end = line(k), k
+        while 0 <= end + step < len(cut) - 1 and line(end + step) == d:
+            end += step
+        return cut[max(end, k) + 1] - cut[min(end, k)]
+
     for j in range(ny):
         y0, y1, low = ys[j], ys[j + 1], ys[j + 1] <= JOIN
         for i in range(nu + 1):
@@ -136,9 +147,12 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             dr = cells[i, j][0] if i < nu else back
             if (i == 0 and e0 is not None) or (i == nu and e1 is not None) or abs(dl - dr) < 1e-6:
                 continue
-            u, su = us[i], us[i] - inset if dl > dr else us[i] + inset
+            u, way, first = (us[i], -1, i - 1) if dl > dr else (us[i], 1, i)
+            wide = room(lambda c: cells[c, j][0], first, way, us) - inset
+            edge, deep = u + way * inset, u + way * min(inset + abs(dl - dr), max(wide, inset))
+            sl, sr = (edge, deep) if dl > dr else (deep, edge)
             mesh.quad("Wall", [at(u, y0, dl), at(u, y0, dr), at(u, y1, dr), at(u, y1, dl)], tt if dl > dr else neg,
-                      [uv_of(su, y0, low), uv_of(su, y0, low), uv_of(su, y1, low), uv_of(su, y1, low)])
+                      [uv_of(sl, y0, low), uv_of(sr, y0, low), uv_of(sr, y1, low), uv_of(sl, y1, low)])
     for i in range(nu):
         a, b = us[i], us[i + 1]
         for j in range(1, ny + 1):
@@ -146,9 +160,14 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             du = cells[i, j][0] if j < ny else back
             if abs(dl - du) < 1e-6:
                 continue
-            y, sy = ys[j], ys[j] - inset if dl > du else ys[j] + inset
+            y, way, first = (ys[j], -1, j - 1) if dl > du else (ys[j], 1, j)
+            tall = room(lambda c: cells[i, c][0], first, way, ys) - inset
+            edge, deep = y + way * inset, y + way * min(inset + abs(dl - du), max(tall, inset))
+            low = edge < JOIN
+            deep = min(deep, JOIN - inset) if low else max(deep, JOIN + inset)      # two pictures meet there
+            sl, sr = (edge, deep) if dl > du else (deep, edge)
             mesh.quad("Wall", [at(a, y, dl), at(b, y, dl), at(b, y, du), at(a, y, du)], [0, 1.0 if dl > du else -1.0, 0],
-                      [uv_of(at_u, sy, sy < JOIN) for at_u in (a, b, b, a)])
+                      [uv_of(a, sl, low), uv_of(b, sl, low), uv_of(b, sr, low), uv_of(a, sr, low)])
     if fix:
         add_awnings(mesh, spec, at, uv_of, fix)
 
@@ -174,8 +193,8 @@ def add_awnings(mesh, spec, at, uv_of, fix):
             hang = [at(u, fix(bottom), reach), at(v, fix(bottom), reach), at(v, fix(hem), reach), at(u, fix(hem), reach)]
             trim = [low(bu, bottom), low(bv, bottom), low(bv, hem), low(bu, hem)]
             for p, uv, face in ((cloth, paint, slope), (hang, trim, out)):
-                mesh.quad("Wall", p, face, uv)
-                mesh.quad("Wall", p, [-c for c in face], uv)        # seen from below
+                mesh.quad("Awning", p, face, uv)
+                mesh.quad("Awning", p, [-c for c in face], uv)        # seen from below
         # behind it, the wall as it is just under its lower edge
         u0, u1, y = min(a0, b0), max(a1, b1), hem - 0.06
         steps = np.linspace(u0, u1, 13)
@@ -187,14 +206,14 @@ def add_awnings(mesh, spec, at, uv_of, fix):
         side = [out[2], 0.0, -out[0]]
         a, b = fix(y0), fix(y1)
         see = lambda u, y: uv_of(u, y, y < JOIN)
-        mesh.quad("Wall", [at(u0, a, reach), at(u1, a, reach), at(u1, b, reach), at(u0, b, reach)], out,
+        mesh.quad("Awning", [at(u0, a, reach), at(u1, a, reach), at(u1, b, reach), at(u0, b, reach)], out,
                   [see(u0, a), see(u1, a), see(u1, b), see(u0, b)])
         for u, w, sign in ((u0, u0 + reach, 1), (u1, u1 - reach, -1)):
-            mesh.quad("Wall", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
+            mesh.quad("Awning", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
                       [see(w, a), see(u, a), see(u, b), see(w, b)])
-        mesh.quad("Wall", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
+        mesh.quad("Awning", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
                   [see(u0, a - reach), see(u1, a - reach), see(u1, a), see(u0, a)])
-        mesh.quad("Wall", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
+        mesh.quad("Awning", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
                   [see(u0, b), see(u1, b), see(u1, b - 0.05), see(u0, b - 0.05)])
 
 

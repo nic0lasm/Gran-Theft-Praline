@@ -44,10 +44,11 @@ aux façades ; 83,1 contre 83,8 de nuit.
 | Îlot | Préparé | Vérifié hors du jeu | Vérifié dans le jeu |
 | --- | --- | --- | --- |
 | 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; environ 0,4 ms par image de jour, aucune mémoire en plus visible |
-| 133, photos à 360° | oui | oui, jour et nuit | non |
-| 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | non |
-| 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | non |
-| Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | non |
+| 133, photos à 360° | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| Rez-de-chaussée place Bellecour (Havas Voyages, McDonald's) | oui | oui, de jour | non |
 | 107 | non | non | non |
 
 Depuis le 23 décembre, les façades viennent directement des photos à 360° de la Métropole de Lyon
@@ -60,7 +61,15 @@ disparaissent.
 
 Le côté est de la rue (îlot 134 et sud du 121) garde ses façades détaillées : vues dans le jeu, elles
 ont déjà un vrai relief et de vrais noms. Leurs devantures vides ont reçu le nom lu sur les photos,
-45 en tout sur la boucle ; celles qui sont en réalité une porte ou un mur restent sans nom.
+41 en tout sur la boucle ; celles qui sont en réalité une porte ou un mur restent sans nom.
+
+Côté place Bellecour, la carte laisse ouvert le rez-de-chaussée du McDonald's, dont l'intérieur
+visitable est éteint par défaut (`-Interiors=1`). Sa vraie devanture photographiée ferme ce trou ; ne
+pas poser le bloc `rez-bellecour` le jour où les intérieurs seront allumés.
+
+Le premier essai dans le jeu a montré trois défauts, corrigés depuis et à revoir dans le jeu : la
+caméra entrait dans les stores (ils n'arrêtent plus rien), des bandes étirées bordaient les vitrines
+du 121, et les noms Hermès et Olympique Lyonnais étaient illisibles (réécrits).
 
 Limites connues : la rue latérale de l'îlot 133 est couverte sur 18 m des 24, avec l'ancienne photo
 moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo.

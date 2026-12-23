@@ -15,6 +15,7 @@ Steps (idempotent; the only actors touched are those of the outliner folder City
      Wall, Window (one lit window in three at night, by the random number in the vertex colour)
      and Shop (lit by day and by night)
   3. Nanite on Windows with the full mesh kept as ray tracing fallback; the walls stop the player
+     and the camera, the awnings and balconies (slot Awning, drawn like the wall) stop neither
   4. one static actor per block at the world origin (the vertices are in the map's frame), save
   5. Saved/CityImport/photo_fronts_report.json
 
@@ -228,7 +229,8 @@ def set_up_mesh(mesh, mics):
         mesh.set_editor_property("body_setup", body)
     sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     for section in range(mesh.get_num_sections(0)):
-        sub.enable_section_collision(mesh, True, 0, section)
+        # an awning over the pavement would push the camera into the wall: nothing collides with it
+        sub.enable_section_collision(mesh, slots[sub.get_lod_material_slot(mesh, 0, section)] != "Awning", 0, section)
     if NANITE:
         ns = mesh.get_editor_property("nanite_settings")
         ns.set_editor_property("enabled", True)
@@ -285,8 +287,9 @@ def main():
                 masters = master("M_City_PhotoWall", False, tex), master("M_City_PhotoGlass", True, tex)
             wall, glass = masters
             tail = block.replace("-", "_")
+            plain = instance(wall, "MI_PhotoWall_" + tail, folder, tex)
             mics = {
-                "Wall": instance(wall, "MI_PhotoWall_" + tail, folder, tex),
+                "Wall": plain, "Awning": plain,
                 "Window": instance(glass, "MI_PhotoWindow_" + tail, folder, tex, tint=(1.0, 0.72, 0.42)),
                 "Shop": instance(glass, "MI_PhotoShop_" + tail, folder, tex, tint=(1.0, 0.92, 0.8),
                                  scalars=dict(LitShare=1.1, DayGlow=SHOP_DAY_GLOW, NightScreen=SHOP_NIGHT_SCREEN)),

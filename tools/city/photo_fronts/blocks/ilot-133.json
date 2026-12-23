@@ -566,7 +566,24 @@
       "dc85e721"
      ]
     ]
-   }
+   },
+   "letters": [
+    {
+     "box": [
+      7.5,
+      3.64,
+      10.79,
+      3.98
+     ],
+     "text": "OLYMPIQUE LYONNAIS",
+     "ink": "#DDB98C",
+     "type": "sans",
+     "plain": [
+      5.7,
+      7.3
+     ]
+    }
+   ]
   },
   {
    "front": 4,

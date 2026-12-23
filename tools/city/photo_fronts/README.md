@@ -31,9 +31,12 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      green, red) evens out the sunlight of the storeys, `light` brightens the ground floor;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
-     `balconies`: `[u0, y0, u1, y1, reach]`;
+     `balconies`: `[u0, y0, u1, y1, reach]`. Both go to the slot `Awning`, drawn like the wall but
+     without collision: the game's camera would otherwise be caught between them and the wall;
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces); `from_front` copies
      from another front of the block, `tile` repeats a piece of plain wall this wide;
+   - `letters`: a name that no picture shows sharp, written again: `box`, `text`, `ink`, `type` of
+     letters, and `plain`, the stretch of the same fascia that covers the old ones;
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
@@ -46,7 +49,7 @@ openings, string courses and cornices in relief. Nothing is removed from the map
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
    `T_PhotoFronts_<block>.png` and `<block>.manifest.json`; the ground floors get the sharpest scale
-   that fits an atlas of 4096 × 4096. Python needs numpy and opencv-python, scipy and pyproj for
+   that fits an atlas of 4096 × 4096. Python needs numpy, opencv-python and Pillow, scipy and pyproj for
    `street.py`, trimesh for `gap.py`.
 6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor. `GTP_PHOTO_FRONTS=0` takes the panels out.
@@ -58,6 +61,14 @@ The kit facades leave the fascia empty where OpenStreetMap has no shop at that v
 lists the names, their colours and their places, read on the street pictures. A bay that is a door or
 a wall in the street gets none. It writes the same three files as `build.py`, for the same step 6.
 Needs Pillow.
+
+## A ground floor alone
+
+The map leaves out the ground floor in front of an interior that the player can enter
+(`tools/city/interior_cutouts.py`). The interiors are off by default, so the street shows a dark, empty
+hall there. `ground.py rez-bellecour --pano <pictures> --out <folder>` closes it with the photographed
+shopfront, straightened from two pictures taken on foot, and writes the same three files. Leave this
+block out (`GTP_PHOTO_FRONTS_BLOCKS`) in a build that runs with `-Interiors=1`.
 
 Tests: `python3 tools/city/tests/test_photo_fronts.py`.
 

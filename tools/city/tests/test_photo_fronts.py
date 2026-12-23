@@ -22,6 +22,11 @@ try:
 except ImportError:         # needs Pillow
     names = None
 
+try:
+    import ground
+except ImportError:         # needs opencv
+    ground = None
+
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
         "shop": [[1, 0.5, 4, 2.8]], "blind": [[7, 6, 8, 8]], "bands": [[10.5, 11, 0.4], [8.5, 9, 0.15]]}
@@ -44,7 +49,7 @@ class PhotoFronts(unittest.TestCase):
         self.assertEqual(face["Window"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
         self.assertEqual(face["Shop"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
         self.assertIn(round(relief_panel.OUT + 0.4, 3), face["Wall"])
-        self.assertGreater(min(min(v) for v in face.values()), 0.0)     # nothing behind the wall of the map
+        self.assertGreater(min(min(v) for v in face.values() if v), 0.0)     # nothing behind the wall of the map
 
     def test_faces_look_at_the_street(self):
         for s in make().slots.values():
@@ -52,6 +57,14 @@ class PhotoFronts(unittest.TestCase):
             for a, b, c in np.array(s["I"]).reshape(-1, 3):
                 cross = np.cross(p[b] - p[a], p[c] - p[a])
                 self.assertGreater(cross @ n[a], 0)
+
+    def test_the_sides_go_on_with_the_picture_of_the_outer_face(self):
+        s = make().slots["Wall"]
+        n, uv = np.array(s["N"])[::4], np.array(s["T"]).reshape(-1, 4, 2) * [10, 12]
+        side, flat = uv[abs(n[:, 2]) > 0.9], uv[abs(n[:, 1]) > 0.9]
+        self.assertGreater(np.ptp(side[:, :, 0], 1).min(), 0.04)     # never one stretched column of pixels
+        self.assertGreater(np.ptp(flat[:, :, 1], 1).min(), 0.04)
+        self.assertLess(np.ptp(side[:, :, 0], 1).max(), 1.0)
 
     def test_the_front_is_covered_once(self):
         area = 0.0
@@ -94,7 +107,7 @@ class PhotoFronts(unittest.TestCase):
         mesh = relief_panel.Mesh()
         fix = lambda y: relief_panel.to_world(y, spec, BLOCK, WALL["y_cut"])
         relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12], fix)
-        p = np.array(mesh.slots["Wall"]["P"])
+        p = np.array(mesh.slots["Awning"]["P"])     # a slot of its own: nothing collides with it
         cloth = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.7)]
         self.assertAlmostEqual(cloth[:, 1].max(), fix(2.9), places=5)
         # above the pavement, under its own top edge although the picture shows it slanted
@@ -142,6 +155,29 @@ class PhotoFronts(unittest.TestCase):
         self.assertGreater(p[0][2], p[1][2])        # from the street, looking towards - x, + z is on the left
         self.assertAlmostEqual(p[0][2] - p[1][2], 2.62)
 
+    def test_a_ground_floor_alone_stops_under_the_storey(self):
+        spec = dict(SPEC, top=3.7, windows=[], shop=[[1, 0.5, 4, 2.8]], blind=[], bands=[[3.4, 3.7, 0.1]], base=-0.6)
+        us, ys, cells = relief_panel.relief(spec, dict(BLOCK, seam=0.0, attic={"top": 3.7}), 0.0, 1)
+        self.assertEqual(max(ys), 3.7)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
+        self.assertEqual(max(p[1] for p in mesh.slots["Wall"]["P"]), 3.7)
+
+    @unittest.skipUnless(ground, "opencv is not installed")
+    def test_a_flat_view_looks_where_it_is_told(self):
+        img = np.zeros((180, 360, 3), np.uint8)
+        img[78:83, 268:273] = 255                    # 90 degrees to the right, 10 above the horizon
+        seen = ground.look(img, 90, 10, 0, 60, 201, 101)
+        y, x = np.argwhere(seen[..., 0] > 128).mean(0)
+        self.assertLess(abs(x - 100) + abs(y - 50), 6)       # 3.5 px per degree, pixels half a degree off
+
+    @unittest.skipUnless(ground, "opencv is not installed")
+    def test_a_clean_piece_covers_what_stood_before_the_wall(self):
+        img = np.full((250, 500, 3), 150, np.uint8)
+        img[150:, 300:400] = 0
+        ground.cover(img, 2.0, [2.3, 0, 3.3, 0.9], [0.5, 0, 0.8, 0.9], True)
+        self.assertGreater(img[:, 295:405].min(), 140)
+
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "a.glb")
@@ -159,7 +195,7 @@ class PhotoFronts(unittest.TestCase):
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 b = json.load(f)
             self.assertEqual(b["block"] + ".json", name)
-            for s in b["fronts"]:
+            for s in b.get("fronts", [dict(b, front=0, windows=[])]):       # a ground floor alone has no fronts
                 for u0, y0, u1, y1 in s["windows"] + s["shop"] + s.get("blind", []):
                     self.assertTrue(u0 < u1 and y0 < y1, (name, s["front"]))
 

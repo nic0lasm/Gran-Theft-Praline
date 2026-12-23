@@ -15,11 +15,15 @@ blocks/<block>.json. That file also names the places where the picture is repair
 import argparse
 import json
 import os
+import sys
 import zlib
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw
 
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import signs
 import street
 from panel import JOIN, SKIRT, Mesh, add_front, corners, join_of, relief, to_world, write_glb
 from rectify import PX, extend, more_walls, walls
@@ -90,6 +94,24 @@ def blend_down(low, wall, join):
     return np.clip(low * (1 + (gain - 1) * f), 0, 255).astype(np.uint8)
 
 
+def letter(img, c, row, col):
+    """Write a name again that no picture shows sharp: {"box": where it stands, "text", "ink", "type",
+    "plain": [u0, u1] of the same fascia without letters, which covers the old ones first}."""
+    u0, y0, u1, y1 = c["box"]
+    at = np.s_[row(y1):row(y0), col(u0):col(u1)]
+    plain = np.median(img[row(y1):row(y0), col(c["plain"][0]):col(c["plain"][1])], axis=1, keepdims=True)
+    h, w = img[at].shape[:2]
+    big = Image.new("RGBA", (4 * w, 4 * h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    f, (l, t, r, b) = signs.fit_text(d, c["text"], signs.font_path(c["type"]), int(3.8 * w), int(2.9 * h))
+    x, y = (4 * w - (r - l)) / 2 - l, (4 * h - (b - t)) / 2 - t
+    d.text((x + 5, y + 7), c["text"], font=f, fill=(20, 18, 16, 170))          # their shadow on the fascia
+    d.text((x, y), c["text"], font=f, fill=(*signs.hex_rgb(c["ink"]), 255))
+    text = np.asarray(big.resize((w, h), Image.LANCZOS)).astype(np.float32)
+    a = text[..., 3:] / 255
+    img[at] = np.clip(plain * (1 - a) + text[..., 2::-1] * a, 0, 255).astype(np.uint8)
+
+
 def picture(fronts, spec, block, strip, low_px):
     """Clean pictures of a front: from the attic down to JOIN, then from JOIN to SKIRT under the
     pavement at low_px per metre when a street picture gives the ground floor (PX otherwise)."""
@@ -128,6 +150,8 @@ def picture(fronts, spec, block, strip, low_px):
                 pts = np.array([[col(u, pic), row(y, pic)] for u, y in e["line"]], np.int32)
                 cv2.polylines(mask, [pts], False, 255, max(2, int(2 * e["r"] * pics[pic][2])))
             pics[pic][0] = cv2.inpaint(pics[pic][0], mask, 5, cv2.INPAINT_TELEA)
+    for c in spec.get("letters", []):
+        letter(pics["street"][0], c, lambda y: row(y, "street"), lambda u: col(u, "street"))
     img = pics["upper"][0]
     if spec.get("haze", spec.get("cornice", False)):
         img = clear_haze(img, y_top, spec["top"])

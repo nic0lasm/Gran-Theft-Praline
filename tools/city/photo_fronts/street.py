@@ -104,6 +104,13 @@ def on_wall(w, uy):
     return np.c_[w["org"][0] + w["t"][0] * uy[:, 0], uy[:, 1], w["org"][1] + w["t"][1] * uy[:, 0]]
 
 
+def on_picture(img, right, up):
+    """Pixels of a 360 degree picture in given directions: angles from its middle column and the horizon."""
+    h, width = img.shape[:2]
+    a, b = (0.5 + right / (2 * np.pi)) % 1.0 * width - 0.5, (0.5 - up / np.pi) * h - 0.5
+    return cv2.remap(img, a.astype(np.float32), b.astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_WRAP)
+
+
 def view(img, w, q, u0, u1, y0, y1, px, fit=None):
     """What the picture shows of the plane of wall w, from u0 to u1 and y0 to y1, at px per metre.
     `fit`: 3 x 3, from the places on the wall to the places where this picture shows them."""
@@ -114,11 +121,8 @@ def view(img, w, q, u0, u1, y0, y1, px, fit=None):
         uy = np.c_[uy, np.ones(len(uy))] @ fit.T
         uy = uy[:, :2] / uy[:, 2:]
     c = in_camera(on_wall(w, uy), q)
-    h, width = img.shape[:2]
-    a = (0.5 + np.arctan2(c[:, 0], -c[:, 2]) / (2 * np.pi)) * width - 0.5
-    b = (0.5 - np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])) / np.pi) * h - 0.5
-    return cv2.remap(img, a.reshape(rows, cols).astype(np.float32), b.reshape(rows, cols).astype(np.float32),
-                     cv2.INTER_CUBIC, borderMode=cv2.BORDER_WRAP)
+    return on_picture(img, np.arctan2(c[:, 0], -c[:, 2]).reshape(rows, cols),
+                      np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])).reshape(rows, cols))
 
 
 def station(w, q):
