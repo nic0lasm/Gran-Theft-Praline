@@ -26,6 +26,7 @@
 #include "GTPHealth.h"
 #include "GTPLog.h"
 #include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "GameFramework/PlayerController.h"
 #include "GTPPedestrians.h"
 #include "GTPThreat.h"
@@ -132,7 +133,7 @@ void UGTPGtaRun::Initialize(FSubsystemCollectionBase& Collection)
 					FParse::Value(FCommandLine::Get(), TEXT("GTARunWalk="), Strategy);
 					if (Strategy.Equals(TEXT("key"), ESearchCase::IgnoreCase))
 					{
-						PC->InputKey(FInputKeyParams(EKeys::W, WalkInputs == 0 ? EInputEvent::IE_Pressed : EInputEvent::IE_Repeat, 1.0, false));
+						PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, WalkInputs == 0 ? EInputEvent::IE_Pressed : EInputEvent::IE_Repeat, 1.f));
 					}
 					else if (Strategy.Equals(TEXT("velocity"), ESearchCase::IgnoreCase))
 					{
