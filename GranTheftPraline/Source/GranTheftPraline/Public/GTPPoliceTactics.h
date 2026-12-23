@@ -105,10 +105,12 @@ namespace GTPPoliceTactics
 	 * crawl, as before. From three (bRams) at any speed: a unit that now brakes for the cars of the traffic would
 	 * follow one at 30 km/h down a whole street; it bumps it out of its way instead, from the speed of that car and
 	 * not from 105 km/h.
+	 * A thing it touches is 0 m ahead: held up too. Until the flights of 23/12 a unit against one was not, and stood for
+	 * the 4 s of PushesThrough.
 	 */
 	inline bool IsHeldUp(float Kmh, float ObstacleMetres, EMet Met, int Stars, bool bRams)
 	{
-		return Stars >= 2 && ObstacleMetres > 0.f && ObstacleMetres < HeldUpMetres && ShovesThrough(Met) && (bRams || Kmh < HeldUpKmh);
+		return Stars >= 2 && ObstacleMetres >= 0.f && ObstacleMetres < HeldUpMetres && ShovesThrough(Met) && (bRams || Kmh < HeldUpKmh);
 	}
 
 	/**

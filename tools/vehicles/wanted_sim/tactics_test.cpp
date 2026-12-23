@@ -120,6 +120,8 @@ int main()
 		// Three stars: behind a car of the traffic at 30 km/h too; not behind a colleague, a person, or nothing.
 		CHECK(IsHeldUp(30.f, 6.f, EMet::Other, 3, true) && IsHeldUp(80.f, 11.f, EMet::Other, 4, true));
 		CHECK(!IsHeldUp(30.f, 6.f, EMet::Police, 3, true) && !IsHeldUp(5.f, 6.f, EMet::Person, 3, true) && !IsHeldUp(5.f, -1.f, EMet::Nothing, 3, true));
+		// Against the thing itself, 0 m ahead: held up too (it was not, and stood 4 s: flights of 23/12). Nothing ahead is -1.
+		CHECK(IsHeldUp(0.f, 0.f, EMet::Other, 2, false) && IsHeldUp(0.f, 0.f, EMet::Other, 3, true) && !IsHeldUp(0.f, 0.f, EMet::Police, 3, true) && !IsHeldUp(0.f, -1.f, EMet::Other, 3, true));
 		// Far ahead is not held up.
 		CHECK(!IsHeldUp(5.f, 12.f, EMet::Other, 3, true) && !IsHeldUp(5.f, 30.f, EMet::Other, 2, false));
 		for (const EMet Met : {EMet::Nothing, EMet::Quarry, EMet::Police, EMet::Person, EMet::Other})

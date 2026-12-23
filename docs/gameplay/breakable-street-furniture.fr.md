@@ -62,6 +62,9 @@ classe, masse) et tague chaque composant HISM concerné : `GTP_Breakable_R` ou
 dès 3 km/h ; cassable au-delà de 400 J + 20 J/kg). Une version cassée du maillage pourra être
 désignée par le tag `GTP_BrokenMesh=<chemin>`. La carte reste rejouable par script.
 
+Un objet renversé reste 25 s sur la route. Les unités de police et le trafic le traversent jusqu'à 60 kg, et le poussent
+à 25 km/h au plus jusqu'à 260 kg (`GTPLooseThings.h`) ; jusqu'au 23/12 ils s'arrêtaient devant comme devant un mur.
+
 ## Versions cassées des maillages
 
 `tools/assets/make_broken.py` (géométrie dans `tools/assets/gtp_assets/broken.py`) écrit les

@@ -120,6 +120,50 @@ int main()
 		CHECK(T.Sent == 0 && T.Replacements == 0 && T.ReplacementNearest < 0.f);
 		CHECK(T.Seconds == 0.0 && T.NearestMin < 0.f && T.MeanNearest() < 0.f);
 	}
+	{
+		// 25 to 30 % of the time near him was a pursuit until 23/12 (one flight at 27 % passed): no longer.
+		FGTPChaseTally T;
+		for (int Frame = 0; Frame < 30 * 40; ++Frame)
+		{
+			T.AddUnit(50.f, Frame < 30 * 11 ? 40.f : 200.f, S);
+			T.EndFrame(Dt, 60.f, S);
+		}
+		CHECK(Near(T.NearShare(), 0.275f, 0.01f) && GTPChase::Judge(T, S) == GTPChase::EVerdict::TooFar);
+	}
+	{
+		// The corner watch: 10 s straight at 15 m/s, a right angle taken in 1.5 s, straight on. Told once, 9 s later, where it was.
+		for (const float Fps : {30.f, 67.f, 120.f})
+		{
+			FGTPCornerWatch Watch;
+			FGTPCornerWatch::FCorner Corner;
+			float X = 0.f, Y = 0.f, ToldAt = -1.f;
+			int Told = 0;
+			for (float T = 0.f; T < 40.f; T += 1.f / Fps)
+			{
+				const float Turn = T < 10.f ? 0.f : std::fmin(1.f, (T - 10.f) / 1.5f);
+				const float Vx = 15.f * std::cos(1.5708f * Turn), Vy = 15.f * std::sin(1.5708f * Turn);
+				X += Vx / Fps;
+				Y += Vy / Fps;
+				if (Watch.Step(1.f / Fps, Vx, Vy, X, Y, Corner))
+				{
+					++Told;
+					ToldAt = T;
+				}
+			}
+			CHECK(Told == 1 && ToldAt > 19.f && ToldAt < 21.f && Near(Corner.X, 157.f, 12.f) && Near(Corner.Y, 5.f, 12.f));
+		}
+		// A long bend (90 degrees in 10 s), a car that stands and shakes, a lane change: no corner.
+		FGTPCornerWatch Watch;
+		FGTPCornerWatch::FCorner Corner;
+		int Told = 0;
+		for (float T = 0.f; T < 60.f; T += Dt)
+		{
+			const float Way = T < 10.f ? 0.15708f * T : (T > 40.f && T < 42.f ? 1.9f : 1.5708f);
+			const float V = T > 20.f && T < 30.f ? 0.2f : 15.f;
+			Told += Watch.Step(Dt, V * std::cos(Way) * (V < 1.f && static_cast<int>(T * 30.f) % 2 ? -1.f : 1.f), V * std::sin(Way), 0.f, 0.f, Corner) ? 1 : 0;
+		}
+		CHECK(Told == 0);
+	}
 	std::printf(Failures ? "FAILED (%d)\n" : "OK\n", Failures);
 	return Failures ? 1 : 0;
 }

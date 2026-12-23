@@ -604,6 +604,8 @@ private:
 		TWeakObjectPtr<const AActor> RoundedCar;
 		/** The police car ahead at the last look, if that is what is ahead. */
 		TWeakObjectPtr<const AGTPVehicle> MetColleague;
+		/** What it met ahead at the last look, by its name in the log. */
+		TWeakObjectPtr<const AActor> MetThing;
 		/** Pulled out as he came by: until JoinUntil (s) it drives to JoinGoal, on his road past its junction, whichever
 		 *  side of that junction he still is; then after him like any other unit. */
 		FVector JoinGoal = FVector::ZeroVector;
@@ -619,6 +621,8 @@ private:
 
 	/** Siren follows the lights: off without stars, yelp in pursuit, two-tone otherwise. */
 	void UpdateSiren(FUnit& Unit, int32 Stars, bool bPursuit);
+	/** Tells the traffic where the chasing cars with a siren are, for it to make way (GTPSirenRoom.h, -SirenRoom=0: never). */
+	void TellSirens(int32 Stars);
 
 	/** The warning of an arrest: the nearest police car sounds its horn for half a second. */
 	void OnArrestWarning();
@@ -742,6 +746,8 @@ private:
 	TArray<FUnit> Units;
 	FGTPChaseTally ChaseTally;
 	FGTPChaseTallySettings ChaseTallySettings;
+	/** Where the police are nine seconds after each corner he takes (GTPChaseTally.h). */
+	FGTPCornerWatch CornerWatch;
 	FGTPUnitRecoverySettings RecoverySettings;
 	float NextTallyTraceTime = 0.f;
 	/** Level-dependent behaviour of the current frame (GTPPoliceTactics::Profile). */

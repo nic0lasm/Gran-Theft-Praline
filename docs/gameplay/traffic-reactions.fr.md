@@ -12,7 +12,23 @@ Les conducteurs du trafic réagissent à la rue, en plus de la conduite de base 
 
 Une file au feu rouge n'est pas « immobile » : le conducteur attend sans rien dire. Le klaxon est synthétisé (`GTPHornSynth.h`, deux tons vers 410 et 512 Hz, une hauteur propre à chaque voiture) et ne sonne qu'à moins de 80 m de la caméra. Les voitures fantômes (lointaines) ne réagissent pas.
 
+## Faire place à une sirène
+
+Une voiture de police qui poursuit le joueur, sirène en marche, à moins de 60 m (`GTPSirenRoom.h`, vérifié par `tools/vehicles/wanted_sim/siren_room_test.cpp`). Ni les voitures d'un barrage, ni celle qui attend dans une rue de côté.
+
+| Où est la voiture | Ce qu'elle fait |
+|---|---|
+| à moins de 15 m d'un virage (fin ou début de sa voie), la sirène derrière elle | ne s'y arrête jamais : 1,6 fois la vitesse de la voie, et passe au rouge si la sirène est à moins de 30 m |
+| en ligne droite, la sirène derrière elle, de la place au bord | se range 1 m à droite et s'arrête jusqu'à son passage, 8 s au plus |
+| en ligne droite, sans place | continue à 1,6 fois la vitesse de la voie |
+| avant un carrefour où une sirène arrive par une autre rue | attend à la ligne, 8 s au plus |
+
+Au bout de 8 s, elle roule normalement pendant 10 s, mais dégage toujours un virage. Une voiture fantôme accélère ou attend, et ne quitte jamais son trajet.
+
 ## Interrupteurs et réglages
+
+- `-SirenRoom=0` : personne ne fait place à une sirène. Chaque changement est journalisé : `traffic siren: <voiture> <ce qu'elle fait>`.
+- `-LooseThings=0` : un conducteur s'arrête devant le mobilier renversé sur la route, comme jusqu'au 23/12 ([wanted.fr.md](wanted.fr.md)).
 
 - `-TrafficReact=0` : aucune réaction (A/B pour les mesures).
 - `-TrafficReactDemo=S` : toutes les S secondes, la voiture conduite la plus proche, entre 10 et 50 m et dans le champ, est tour à tour visée, percutée et prise sous le feu. Le journal écrit `traffic react demo: <événement> on <voiture>`.

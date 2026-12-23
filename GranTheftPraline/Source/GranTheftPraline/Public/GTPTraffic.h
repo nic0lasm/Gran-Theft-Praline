@@ -7,6 +7,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
+#include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
 #include "GTPTrafficLights.h"
@@ -241,9 +242,10 @@ public:
 
 	/**
 	 * Free distance in front of Vehicle (m) to the nearest car or person, negative if none within LengthCm.
-	 * OutHit, when given, receives what was hit.
+	 * OutHit, when given, receives what was hit. bThroughLoose: street furniture knocked over on the road is no
+	 * obstacle when a car drives through it (GTPLooseThings.h, -LooseThings=0 for all of it as until 23/12).
 	 */
-	static float ProbeAhead(const AGTPVehicle* Vehicle, float LengthCm, float RadiusCm, AActor** OutHit = nullptr);
+	static float ProbeAhead(const AGTPVehicle* Vehicle, float LengthCm, float RadiusCm, AActor** OutHit = nullptr, bool bThroughLoose = false);
 
 	/** Reaction state of this driver (GTPTrafficReactLogic.h): cruise, waiting, bypass, panic, flee, shaken. */
 	GTPTrafficReact::EState GetReactState() const { return React.State; }
@@ -375,6 +377,14 @@ private:
 	/** Reactions (GTPTrafficReactLogic.h) and what feeds them. */
 	GTPTrafficReact::FOutput UpdateReactions(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, AActor* ProbeHit);
 	bool IsSideClear(const AGTPVehicle* Vehicle, float AheadM) const;
+	/** Nothing where the car would stand if it drew OffsetM to the kerb on its right. */
+	bool IsKerbFree(const AGTPVehicle* Vehicle, float OffsetM) const;
+	/** Makes way for the police cars whose siren is on (GTPSirenRoom.h). */
+	GTPSiren::FOutput UpdateSirenRoom(const AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ToLaneEnd);
+	GTPSiren::FRoom SirenRoom;
+	/** The kerb is looked at four times a second, not every frame. */
+	float KerbLookLeft = 0.f;
+	bool bKerbFree = false;
 	bool IsStillObstacle(const AActor* Actor) const;
 	GTPTrafficReact::FBrain React;
 	GTPTrafficReact::FSettings DriverSettings;
@@ -422,6 +432,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	const TArray<FGTPTrafficLane>& GetLanes() const { return Lanes; }
+
+	/** The police cars whose siren is on, told every frame by the police director: the traffic makes way for them (-SirenRoom=0: it does not). */
+	void SetSirens(std::vector<GTPSiren::FSiren>&& InSirens) { Sirens = MoveTemp(InSirens); }
+	const std::vector<GTPSiren::FSiren>& GetSirens() const { return Sirens; }
+
+	/** Cars that made way so far: drew to the kerb, waited at a line, drove on to clear the way. */
+	int32 SirenRoomGiven[4] = {};
 
 	/**
 	 * A car without a driver, parked beside a lane near Near (within RadiusCm, world cm),
@@ -902,6 +919,7 @@ private:
 	friend class AGTPPoliceDirector;
 	friend class AGTPFarTraffic;
 	friend class UGTPDemoRoute;
+	std::vector<GTPSiren::FSiren> Sirens;
 	bool SpawnCar();
 	/** A new car with its AI driver (registered, not started) at Transform; nullptr if it could not spawn. */
 	AGTPVehicle* CreateCar(const FTransform& Transform, ESpawnActorCollisionHandlingMethod Collision);
