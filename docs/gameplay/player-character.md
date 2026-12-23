@@ -438,6 +438,14 @@ and nape of this style are painted) takes the same colour; the hair leaves the L
 `level of detail was held at …, now …` three times (at spawn, then 1.5 s and 4 s later): the last two must read 1 in
 both places. `-PlayerGrooms=full` leaves everything as the blueprint made it.
 
+**Skin through the sweater (2026-12-23).** On two pictures of a walk, skin showed behind the collar and in a hole on the
+left shoulder. The body mesh is only the two hands, so this skin is the head mesh, which goes down to the shoulders. Its
+material (`M_Crowd_Head_v2`) already pulls that part in along its normals, by `NeckOffset`, -2 cm: enough upright, not
+bent forward. `GTPTuckPlayerNeck` sets it to `PlayerNeckTuckCm` (4) on the player at spawn; passers-by are left as made,
+since an open collar would show the gap. Log: `player neck: N head materials, ...`; `-PlayerNeckTuck=2` gives the old
+depth, for comparison. To be judged on pictures: no skin below the collar while walking, running, aiming and turning,
+and no gap between neck and collar.
+
 ## 11. Foot Placement assertion (2026-11-14)
 
 Candidate 35, `-GTARun` in the editor: 6/6, then 20 s later, the player aiming at a standstill with three officers

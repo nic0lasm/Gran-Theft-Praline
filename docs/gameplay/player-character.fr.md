@@ -470,6 +470,14 @@ dépendre du plugin HairStrands). Le journal écrit `player hair …: wore anoth
 l'apparition, puis 1,5 s et 4 s après) : les deux dernières doivent lire 1 aux deux endroits. `-PlayerGrooms=full` laisse
 tout comme le blueprint l'a fait.
 
+**La peau à travers le pull (23/12/2026).** Sur deux images de marche, la peau se voyait derrière le col et par un trou à
+l'épaule gauche. Le maillage du corps n'est que les deux mains : cette peau est donc celui de la tête, qui descend
+jusqu'aux épaules. Son matériau (`M_Crowd_Head_v2`) rentre déjà cette partie le long de ses normales, par `NeckOffset`,
+-2 cm : assez debout, pas assez penché en avant. `GTPTuckPlayerNeck` le met à `PlayerNeckTuckCm` (4) sur le joueur à
+l'apparition ; les passants restent comme ils étaient, un col ouvert laisserait voir le vide. Journal : `player neck: N
+head materials, ...` ; `-PlayerNeckTuck=2` rend l'ancienne profondeur, pour comparer. À juger sur images : aucune peau
+sous le col en marche, en course, en visée et en tournant, et aucun vide entre le cou et le col.
+
 ## 11. Assertion du Foot Placement (14/11/2026)
 
 Candidat 35, `-GTARun` dans l'éditeur : 6/6, puis 20 s plus tard, le joueur en visée à l'arrêt avec trois policiers

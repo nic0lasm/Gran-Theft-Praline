@@ -88,6 +88,13 @@ protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
 	int32 PlayerGroomForcedLOD = 1;
 
+	/**
+	 * How deep the shoulders of the player's head mesh sit under his clothes (cm), so that no skin comes through when
+	 * he bends; 0 = as the material was made (2 cm). -PlayerNeckTuck=N tries another depth.
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
+	float PlayerNeckTuckCm = 4.f;
+
 	/** Car parked in front of the player by -TestVehicle (a Blueprint child of AGTPVehicle). */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes", meta = (MetaClass = "/Script/GranTheftPraline.GTPVehicle"))
 	FSoftClassPath TestVehicleClass;

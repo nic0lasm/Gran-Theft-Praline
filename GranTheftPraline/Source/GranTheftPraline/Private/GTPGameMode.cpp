@@ -688,6 +688,9 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 		}
 	};
 	Enforce(TEXT("spawn"));
+	float NeckTuck = PlayerNeckTuckCm;
+	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuck="), NeckTuck);
+	GTPTuckPlayerNeck(Visual, NeckTuck);
 	FTimerHandle Later;
 	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateLambda([Enforce]() { Enforce(TEXT("after 1.5 s")); }), 1.5f, false);
 	FTimerHandle Latest;
