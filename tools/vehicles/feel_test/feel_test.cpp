@@ -341,6 +341,9 @@ int main()
 		}
 		std::printf("     on foot: 90 %% of a run after %.2f s, of a sprint after %.2f s\n", static_cast<double>(Run), static_cast<double>(Sprint));
 		Check(Run > 0.15f && Run <= 0.3f && Sprint <= 0.55f, "on foot: a run in 0.3 s, a sprint in 0.55 s");
+		Check(!GTPFootFeel::FacesView(false, false, false, -1.f) && !GTPFootFeel::FacesView(false, false, false, 1.5f), "on foot: the body turns to where it goes");
+		Check(GTPFootFeel::FacesView(true, false, false, -1.f) && GTPFootFeel::FacesView(false, true, false, -1.f) && GTPFootFeel::FacesView(false, false, true, -1.f)
+				&& GTPFootFeel::FacesView(false, false, false, 0.2f), "and faces the view in first person, aiming, fighting and just after a shot");
 	}
 	std::printf(Failures == 0 ? "all good\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;

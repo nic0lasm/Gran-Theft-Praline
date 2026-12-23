@@ -194,23 +194,38 @@ void UGTPCameraModeComponent::ApplyToPawn(APawn* Pawn, bool bEnable)
 	}
 }
 
-void UGTPCameraModeComponent::SetWantsToStrafe(APawn* Pawn, bool bWants, bool& bOutPrevious)
+FBoolProperty* UGTPCameraModeComponent::FindWantsToStrafe(APawn* Pawn, void*& OutState)
 {
-	// Game Animation Sample character: CharacterInputState.WantsToStrafe (Blueprint struct).
-	FStructProperty* InputState = CastField<FStructProperty>(Pawn->GetClass()->FindPropertyByName(TEXT("CharacterInputState")));
+	OutState = nullptr;
+	FStructProperty* InputState = Pawn ? CastField<FStructProperty>(Pawn->GetClass()->FindPropertyByName(TEXT("CharacterInputState"))) : nullptr;
 	if (!InputState)
 	{
-		return;
+		return nullptr;
 	}
 	FBoolProperty* Strafe = CastField<FBoolProperty>(FindPropertyByPrefix(InputState->Struct, TEXT("WantsToStrafe")));
 	if (!Strafe)
 	{
-		UE_LOG(LogGTPCameraMode, Warning, TEXT("CharacterInputState has no WantsToStrafe member"));
-		return;
+		// Asked for every frame on foot: said once.
+		static bool bSaid = false;
+		if (!bSaid)
+		{
+			bSaid = true;
+			UE_LOG(LogGTPCameraMode, Warning, TEXT("CharacterInputState has no WantsToStrafe member"));
+		}
+		return nullptr;
 	}
-	void* StructData = InputState->ContainerPtrToValuePtr<void>(Pawn);
-	bOutPrevious = Strafe->GetPropertyValue_InContainer(StructData);
-	Strafe->SetPropertyValue_InContainer(StructData, bWants);
+	OutState = InputState->ContainerPtrToValuePtr<void>(Pawn);
+	return Strafe;
+}
+
+void UGTPCameraModeComponent::SetWantsToStrafe(APawn* Pawn, bool bWants, bool& bOutPrevious)
+{
+	void* State = nullptr;
+	if (const FBoolProperty* Strafe = FindWantsToStrafe(Pawn, State))
+	{
+		bOutPrevious = Strafe->GetPropertyValue_InContainer(State);
+		Strafe->SetPropertyValue_InContainer(State, bWants);
+	}
 }
 
 void UGTPCameraModeComponent::UpdateFirstPersonCamera()

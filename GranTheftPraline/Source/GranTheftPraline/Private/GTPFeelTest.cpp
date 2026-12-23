@@ -266,7 +266,8 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		if (Since > 1.5f)
 		{
 			const float T = TimeTo(Samples, 0.9f, Most);
-			GTP_TRACE(LogGTPFeel, TEXT("feel: foot turn round: from %.0f cm/s one way to 90 %% of %.0f cm/s the other after %.2f s"), TopSpeed, Most, T);
+			GTP_TRACE(LogGTPFeel, TEXT("feel: foot turn round: from %.0f cm/s one way to 90 %% of %.0f cm/s the other after %.2f s, the body %.0f deg off its way"), TopSpeed, Most, T,
+				FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Character.GetActorForwardVector(), Velocity.GetSafeNormal2D()), -1.0, 1.0))));
 			ReleaseAll();
 			Go(EStep::FootRest);
 		}

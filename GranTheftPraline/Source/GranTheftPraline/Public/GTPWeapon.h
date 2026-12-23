@@ -175,6 +175,8 @@ public:
 	bool IsDrawn() const { return bDrawn; }
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	bool IsAiming() const { return bDrawn && bAiming; }
+	/** Game seconds since the last shot, -1 without one. */
+	float GetSecondsSinceShot() const;
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	bool IsReloading() const { return Loadout.State().IsReloading(); }
 	UFUNCTION(BlueprintPure, Category = "Weapon")
@@ -314,6 +316,7 @@ private:
 
 	bool bDrawn = false;
 	bool bAiming = false;
+	double LastShotTime = -1.0;
 	bool bWasReloading = false;
 	bool bLoadoutBuilt = false;
 	bool bLooksLoaded = false;
