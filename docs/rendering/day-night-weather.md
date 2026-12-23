@@ -88,7 +88,7 @@ one after: where it stood, the picture gains 123 levels. One picture per view wi
 
 Another setting to try: `ExposureShadeRange` 1.4 and `DayShadowContrast` 0.5. The eye opens less, so the sun moves less,
 and local exposure lifts the shade instead. Worked out on the pictures before, with the same sum that finds the 2 EV
-pictures again within 11 levels at worst: Rolex +20 instead of +35 on the ground, paving 59 / 50 / 54, asphalt 70,
+pictures again within 11 levels at worst: Rolex +20 instead of +35 on the ground, paving 59 / 50 / 54, asphalt 3 levels under 2 EV,
 Bellecour unchanged, 0.1 % of burnt pixels. To look at closely: no light halo round the player or the roofs.
 
 Trial, one build (not Shipping), everything that moves stopped, two passes per setting:

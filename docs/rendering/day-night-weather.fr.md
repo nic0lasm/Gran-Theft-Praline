@@ -89,7 +89,7 @@ circulation ne suffit donc pas pour juger.
 
 Autre réglage à essayer : `ExposureShadeRange` 1,4 et `DayShadowContrast` 0,5. L'œil s'ouvre moins, donc le soleil bouge
 moins, et l'exposition locale relève l'ombre à sa place. Calculé sur les captures d'avant, avec le même calcul qui
-retrouve à 11 niveaux près au pire les images à 2 EV : Rolex +20 au lieu de +35 au sol, dalles 59 / 50 / 54, asphalte 70,
+retrouve à 11 niveaux près au pire les images à 2 EV : Rolex +20 au lieu de +35 au sol, dalles 59 / 50 / 54, asphalte 3 niveaux sous les 2 EV,
 Bellecour inchangé, 0,1 % de pixels brûlés. À regarder de près : pas de halo clair autour du héros ni des toits.
 
 Essai, une seule version (pas en Shipping), tout ce qui bouge arrêté, deux passages par réglage :
