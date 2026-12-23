@@ -17,6 +17,8 @@ The young tree under its new name is no longer one the game covers with leaves (
 DefaultGame.ini, where that pack is installed): it stays bare, as in December.
 
 GTP_SLIM_MAP is required and never the original map (map_guard.py). GTP_SLIM=0 puts the original meshes back.
+GTP_SLIM_READ=1 opens no map and writes nothing in the project: it reads the four meshes, and the report gives
+the boxes it would lay.
 """
 
 import json
@@ -36,6 +38,8 @@ FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
 MAP = "/Game/Maps/L_City_" + "".join(p.capitalize() for p in FOCUS.split("-"))
 ROOT = "/Game/Environment/City/" + "".join(p.capitalize() for p in ZONE.split("-")) + "/Furniture"
 ON = os.environ.get("GTP_SLIM", "1") != "0"
+READ = os.environ.get("GTP_SLIM_READ", "0") == "1"
+OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "CityImport")
 PROPS = "/Game/Environment/Props/"
 PIECES = [PROPS + p for p in ("Terrace/Parasol_Open/SM_Parasol_Open_A", "StreetFurniture/BusShelter_Glass/SM_BusShelter_Glass_A",
                               "Greenery/PlaneTree_YoungGuard/SM_PlaneTree_YoungGuard_A", "Lighting/StreetLamp_OldStyle/SM_StreetLamp_OldStyle_A")]
@@ -59,42 +63,31 @@ def ours(original):
     return ROOT + "/" + original.rsplit("/", 1)[1] + "_Slim"
 
 
-def an_id(cls, i):
+def vertex_id(i):
     try:
-        return cls(i)
+        return unreal.VertexID(i)
     except Exception:  # noqa: BLE001  no positional constructor in this version (cover_pits.py)
-        v = cls()
+        v = unreal.VertexID()
         v.set_editor_property("id_value", i)
         return v
 
 
-def ids(cls, count, valid):
-    """The ids in use: numbers may be missing in a mesh that was edited."""
-    out, i = [], 0
-    while len(out) < count and i < 4 * count + 1000:
-        v = an_id(cls, i)
-        if valid(v):
-            out.append((i, v))
-        i += 1
-    return out
-
-
-def points_of(mesh, step):
-    """Points over the full mesh, in the size it is shown."""
+def points_of(mesh):
+    """Every corner of the full mesh, in the size it is shown. The triangles are not asked for: the arrays of
+    ids the engine hands to Python did not read right (2026-12-23), one corner at a time does (cover_pits.py)."""
     desc = mesh.get_static_mesh_description(0)
     if desc is None:
         raise RuntimeError("no source to read in " + mesh.get_name())
-    corners = {}
-    for i, v in ids(unreal.VertexID, desc.get_vertex_count(), desc.is_vertex_valid):
-        p = desc.get_vertex_position(v)
-        corners[i] = (p.x, p.y, p.z)
-    triangles = [tuple(v.get_editor_property("id_value") for v in desc.get_triangle_vertices(t))
-                 for _, t in ids(unreal.TriangleID, desc.get_triangle_count(), desc.is_triangle_valid)]
+    points, count, i = [], desc.get_vertex_count(), 0
+    while len(points) < count and i < 4 * count + 1000:      # numbers may be missing in a mesh that was edited
+        v = vertex_id(i)
+        if desc.is_vertex_valid(v):
+            p = desc.get_vertex_position(v)
+            points.append((float(p.x), float(p.y), float(p.z)))
+        i += 1
     box = mesh.get_bounding_box()
     box = (box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z)
-    used = {i for t in triangles for i in t}
-    corners = slim.onto({i: p for i, p in corners.items() if i in used}, box)
-    return slim.spread(corners, triangles, step), box, len(triangles)
+    return slim.onto(points, box), box
 
 
 def counts(mesh):
@@ -103,14 +96,27 @@ def counts(mesh):
     return [len(geom.get_editor_property(k)) for k in ("box_elems", "sphere_elems", "sphyl_elems", "convex_elems")]
 
 
-def slimmed(original):
-    """(the duplicate with its own shapes, what the report says of it)."""
-    source, path = eal.load_asset(original), ours(original)
-    points, box, triangles = points_of(source, 5.0)
+def read(original):
+    """(the boxes of a mesh, what the report says of them). Nothing is changed; the piece, a point per
+    centimetre, is left in Saved/CityImport/slim_points."""
+    source = eal.load_asset(original)
+    points, box = points_of(source)
+    with open(os.path.join(OUT, "slim_points", source.get_name() + ".csv"), "w") as f:
+        f.writelines("%d;%d;%d\n" % p for p in slim.centimetres(points))
+    dense = slim.dense(points)
+    if dense < slim.DENSE:
+        raise RuntimeError("%s: %d corners, too few to follow its shape" % (source.get_name(), len(points)))
     boxes = slim.boxes_of(source.get_name(), points)
-    row = dict(slim.seen(boxes, box), triangles=triangles, shapes_before=counts(source))
+    row = dict(slim.seen(boxes, box), corners=len(points), dense=dense, shapes_before=counts(source),
+               boxes_cm=[[round(v) for v in b] for b in boxes])
     if slim.KINDS[source.get_name()]["kind"] == "tower" and max(row["at_the_waist_cm"]) > WIDE_CM:
         raise RuntimeError("%s: %s cm wide at the waist" % (source.get_name(), row["at_the_waist_cm"]))
+    return boxes, row
+
+
+def slimmed(original, boxes):
+    """The duplicate, with its own shapes."""
+    path = ours(original)
     mesh = eal.load_asset(path) if eal.does_asset_exist(path) else eal.duplicate_asset(original, path)
     if mesh is None:
         raise RuntimeError("cannot duplicate " + original)
@@ -130,8 +136,7 @@ def slimmed(original):
         raise RuntimeError("%s: the engine kept %s shapes, not %d boxes" % (mesh.get_name(), counts(mesh), len(boxes)))
     if not eal.save_loaded_asset(mesh, False):
         raise RuntimeError("not saved: " + path)
-    row["boxes_cm"] = [[round(v) for v in b] for b in boxes]
-    return mesh, row
+    return mesh
 
 
 def wear(comp, mesh):
@@ -168,8 +173,17 @@ def tally(paths):
 
 def main():
     t0 = time.time()
+    os.makedirs(os.path.join(OUT, "slim_points"), exist_ok=True)
     report = {"map": None, "on": ON, "meshes": {}, "components": 0, "instances": {}, "left": {}, "errors": []}
     try:
+        boxes = {}
+        for original in PIECES if ON else ():       # the four are read before anything is written
+            try:
+                boxes[original], report["meshes"][original.rsplit("/", 1)[1]] = read(original)
+            except Exception as e:  # noqa: BLE001  the other three are still worth reading
+                report["errors"].append("%s: %r" % (original.rsplit("/", 1)[1], e))
+        if READ or report["errors"]:
+            raise SystemExit
         target = report["map"] = map_guard.copy_only(os.environ.get("GTP_SLIM_MAP"), MAP, "GTP_SLIM_MAP")
         if not eal.does_asset_exist(target):
             raise RuntimeError("no map %s: run place_photo_fronts.py first" % target)
@@ -179,14 +193,8 @@ def main():
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
         if here.split(".")[0] != target:
             raise RuntimeError("the open map is %s, not %s" % (here, target))    # never write to the city map
-        swap = {}
-        for original in PIECES:
-            if ON:
-                mesh, row = slimmed(original)
-                report["meshes"][original.rsplit("/", 1)[1]] = row
-                swap[original] = mesh
-            else:
-                swap[ours(original)] = eal.load_asset(original)
+        swap = {original: slimmed(original, boxes[original]) for original in PIECES} if ON else {
+            ours(original): eal.load_asset(original) for original in PIECES}
         before = sum(tally(PIECES + [ours(p) for p in PIECES]).values())
         for a, comp, path in list(pieces(list(swap))):
             a.modify()
@@ -203,12 +211,12 @@ def main():
         if report["left"] or sum(report["instances"].values()) != before:
             raise RuntimeError("%d pieces before, now %s, and %s not changed" % (before, report["instances"], report["left"]))
         report["shapes"] = {p.rsplit("/", 1)[1]: counts(eal.load_asset(p)) for p in worn}
+    except SystemExit:
+        report["saved"] = False
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)
-    out = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "CityImport")
-    os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "slim_furniture_report.json"), "w") as f:
+    with open(os.path.join(OUT, "slim_furniture_report.json"), "w") as f:
         json.dump(report, f, indent=2)
     log("report: " + json.dumps({k: v for k, v in report.items() if k != "meshes"}))
 
