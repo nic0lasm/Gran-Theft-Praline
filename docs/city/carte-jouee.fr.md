@@ -51,7 +51,14 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Attendu au rapport : `undone` 0 la première fois, au moins un matériau `_Winter`, `errors` vide ; `GTP_WINTER_TREES=0`
    rend les arbres d'avant ;
-9. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
+   étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
+   `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
+10. `tidy_republique.py`, avec `GTP_TIDY_MAP` : un montant de pierre sur la fente noire des coins coupés, des gouttières à
+   leur vraie épaisseur, plus de store chiffonné sur les enseignes (`tools/city/street_tidy.py`). Attendu au rapport :
+   6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `errors` vide ; `GTP_TIDY=0`
+   rend tout ;
+11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes.py --map L_City_RueDeLaRepublique
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
