@@ -11,7 +11,8 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
    shops. The buildings of rue de la République, made shop by shop, are never touched. The build stops when a new
    block would stand on a traffic lane or a walkway.
 3. `see.mjs <out>` finds the triangles that somebody on the square or in the streets round it can see: about half.
-4. `build.py … --seen <out>/seen.json` keeps those, packs what they show into one picture a block, and writes the
+4. `build.py … --seen <out>/seen.json` keeps those, without the torn pieces that hang apart and the windows whose wall is
+   gone, packs what they show into one picture a block, and writes the
    package. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
    whoever walks; they have roofs but no floors inside, which a car that slid in would climb one by one.
    `python3 ../over_lanes.py <map>.lanes.csv <out>/volumes.glb <out>/SM_Backdrop_*0.glb --known "COUR DES ARCHERS" "PL DE L'HOPITAL"`
@@ -24,3 +25,6 @@ volumes are removed because `../square_set/` puts the real pavilions and kiosks 
 whole.
 
 The package holds photographs: it stays out of Git.
+
+Block 141, at the corner of rue de la Barre, is left out: rue de la République takes most of it, and what remains of the
+photograph is torn where it is seen from the square. The plain building of the map stands there.

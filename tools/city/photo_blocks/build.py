@@ -24,6 +24,9 @@ import sys
 import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import solid
@@ -37,6 +40,9 @@ BEHIND = 1.0             # m, the plain volumes behind the photographs
 LAMP_OUT = 0.06          # m, a lit window in front of its wall
 GROUND_OUT = 0.08        # m, a photographed ground floor in front of the map's
 BULGE = 0.5              # m, how far a front may stand out below its third floor
+LOOSE = 30.0             # m2: a smaller piece that hangs apart from the block, and low, is a tree, an awning or a tear
+LOOSE_GAP = 0.6          # m, cubes: a piece is apart when one to two of them are empty round it
+LOOSE_LOW = 12.0         # m: above, it is a chimney whose roof nobody sees
 PLAIN = "_Cleared"       # the same cell with nothing photographed, only without what stood on the square
 STONE = (200, 190, 172)
 
@@ -154,6 +160,49 @@ class Block:
     def keep(self, good, lamps):
         self.p, self.t, self.tex, self.ground = self.p[good], self.t[good], self.tex[good], self.ground[good]
         self.lamps = self.lamps[lamps]
+
+
+def sampled(p, step=0.35):
+    """Points on every triangle, at least its corners and its middle, and the triangle of each."""
+    n = np.ceil(np.linalg.norm(p - np.roll(p, -1, 1), axis=2).max(1) / step).astype(int)
+    points, owner = [], []
+    for k in np.unique(n):
+        i = np.flatnonzero(n == k)
+        a, b = np.divmod(np.arange((k + 1) ** 2), k + 1)
+        w = np.column_stack([a, b, k - a - b])[a + b <= k] / k
+        points.append(np.einsum("qc,tcd->tqd", np.vstack([w, np.full(3, 1 / 3)]), p[i]).reshape(-1, 3))
+        owner.append(np.repeat(i, len(w) + 1))
+    return np.concatenate(points), np.concatenate(owner)
+
+
+def attached(p):
+    """False for the triangles of the small low pieces that hang apart from the block."""
+    # pieces are told apart by the small cubes they pass through: two cubes that touch are one piece
+    points, owner = sampled(p)
+    cube = np.floor((points - points.min(0)) / LOOSE_GAP).astype(np.int64) + 1
+    size = cube.max(0) + 2
+    cell, at = np.unique(np.ravel_multi_index(cube.T, size), return_inverse=True)
+    links = []
+    for step in np.array(np.meshgrid([-1, 0, 1], [-1, 0, 1], [-1, 0, 1])).reshape(3, -1).T:
+        to = cell + np.ravel_multi_index(step + 1, size) - np.ravel_multi_index((1, 1, 1), size)
+        k = np.minimum(np.searchsorted(cell, to), len(cell) - 1)
+        links.append(np.column_stack([np.arange(len(cell)), k])[cell[k] == to])
+    links = np.concatenate(links)
+    graph = coo_matrix((np.ones(len(links), bool), (links[:, 0], links[:, 1])), shape=(len(cell), len(cell)))
+    count, piece = connected_components(graph, directed=False)
+    of = np.zeros(len(p), int)
+    of[owner] = piece[at]                     # the points of a triangle are closer than a cube: one piece
+    area = np.bincount(of, np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2, count)
+    foot = np.full(count, np.inf)
+    np.minimum.at(foot, of, p[:, :, 1].min(1))
+    return ((area >= LOOSE) | (foot >= LOOSE_LOW) | (area == area.max()))[of]
+
+
+def on_a_wall(lamps, p, reach=0.6):
+    """False for the windows whose photographed wall is not there: they would shine in the air."""
+    if not len(lamps):
+        return np.zeros(0, bool)
+    return cKDTree(sampled(p)[0]).query(lamps.mean(1))[0] < reach
 
 
 def cut_small(p, t, extra, where, edge=0.5):
@@ -445,6 +494,8 @@ def main():
         b.keep(mine | (b.name in spec.get("whole", [])), lit)
         if len(b.p) < 50:
             continue
+        b.keep(attached(b.p), np.ones(len(b.lamps), bool))
+        b.keep(np.ones(len(b.p), bool), on_a_wall(b.lamps, b.p))
         picture, uv, scale = atlas(b, spec.get("biggest", {}).get(b.name, (2048, 2048)))
         cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
         slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
