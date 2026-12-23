@@ -9,6 +9,14 @@ ground measured by lidar at each place: a piece far above it goes back there.
 
 SAME_PLACE_CM = 5.0
 PERCHED_CM = 60.0       # a kerb or a slope is less than that, a table or a canopy is more
+# The furniture of the streets round the square (route_placement.csv) reaches the quays and the bridges,
+# where the height of the table may be that of what is under the deck: only what a walker of the loop sees.
+ROUND_THE_SQUARE = (-30000.0, 33000.0, 19000.0, 72000.0)       # Unreal cm: x0, y0, x1, y1
+
+
+def within(rows, box=ROUND_THE_SQUARE):
+    """The rows of a placement table (catalogue id, x, y, z) inside a box."""
+    return [r for r in rows if box[0] <= r[1] <= box[2] and box[1] <= r[2] <= box[3]]
 
 
 def perched(instances, rows, least=PERCHED_CM):
