@@ -9,6 +9,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import slim  # noqa: E402
 
 
+def spread(corners, triangles, step):
+    """Points over the triangles, never more than `step` apart; corners first: as dense as the real meshes."""
+    out = [corners[i] for i in sorted({i for t in triangles for i in t})]
+    for t in triangles:
+        a, b, c = (corners[i] for i in t)
+        longest = max(sum((p[k] - q[k]) ** 2 for k in range(3)) for p, q in ((a, b), (b, c), (c, a))) ** 0.5
+        n = int(longest / step) + 1
+        if n == 1:
+            continue
+        for i in range(n + 1):
+            for j in range(n + 1 - i):
+                u, v = i / n, j / n
+                out.append(tuple(a[k] + u * (b[k] - a[k]) + v * (c[k] - a[k]) for k in range(3)))
+    return out
+
+
 def tube(r, z0, z1, n=12):
     """A pole of long triangles, corners at both ends only."""
     v, t = {}, []
@@ -17,12 +33,12 @@ def tube(r, z0, z1, n=12):
         v[2 * k], v[2 * k + 1] = (r * math.cos(a), r * math.sin(a), z0), (r * math.cos(a), r * math.sin(a), z1)
         a, b, c, d = 2 * k, 2 * k + 1, 2 * ((k + 1) % n), 2 * ((k + 1) % n) + 1
         t += [(a, b, c), (b, d, c)]
-    return slim.spread(v, t, 5.0)
+    return spread(v, t, 5.0)
 
 
 def slab(*box):
     v = {i: (box[0 if i < 4 else 3], box[1 if i % 4 < 2 else 4], box[2 if i % 2 == 0 else 5]) for i in range(8)}
-    return slim.spread(v, [(0, 1, 2), (1, 3, 2), (4, 6, 5), (5, 6, 7), (0, 4, 1), (1, 4, 5), (2, 3, 6), (3, 7, 6), (0, 2, 4),
+    return spread(v, [(0, 1, 2), (1, 3, 2), (4, 6, 5), (5, 6, 7), (0, 4, 1), (1, 4, 5), (2, 3, 6), (3, 7, 6), (0, 2, 4),
                            (2, 6, 4), (1, 5, 3), (3, 5, 7)], 5.0)
 
 
@@ -62,8 +78,12 @@ class Pieces(unittest.TestCase):
             slim.boxes_of("SM_Parasol_Open_A", slab(-10, -10, 0, 10, 10, 20))
 
     def test_a_mesh_drawn_in_metres_is_read_in_centimetres(self):
-        got = slim.onto({3: (0, 0, 0), 9: (1, 2, 3)}, (0, 0, 0, 100, 200, 300))
-        self.assertEqual(got, {3: (0, 0, 0), 9: (100, 200, 300)})
+        got = slim.onto([(0, 0, 0), (1, 2, 3)], (0, 0, 0, 100, 200, 300))
+        self.assertEqual(got, [(0, 0, 0), (100, 200, 300)])
+
+    def test_a_coarse_mesh_is_told_from_a_dense_one(self):
+        self.assertLess(slim.dense([(x, y, 0) for x in (0, 100) for y in range(0, 400, 50)]), slim.DENSE)
+        self.assertGreater(slim.dense([(x, y, 0) for x in range(60) for y in range(60)]), slim.DENSE)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    parasol. La carte porte des doubles des quatre maillages (`Environment/City/PresquIle/Furniture`), avec des boîtes le long de
    leur vraie forme (`tools/city/slim.py`) ; ce qui se renverse ou se casse le fait toujours. Attendu au rapport, relu dans la
    carte enregistrée : `instances` égal au nombre de pièces, `left` vide, `shapes` avec des boîtes et rien d'autre,
-   `errors` vide. Par maillage, `at_the_waist_cm` dit la largeur pour un passant et `room` la part du sol, sous l'ancienne
+   `errors` vide. `GTP_SLIM_READ=1` lit les quatre maillages et donne les boîtes sans rien écrire. Par maillage, `at_the_waist_cm` dit la largeur pour un passant et `room` la part du sol, sous l'ancienne
    enveloppe, où l'on tient debout. `GTP_SLIM=0` rend les maillages d'avant ;
 12. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`, et `solid` rester vide. `hulls` nomme les objets
    de plus de 4 m de large qui arrêtent quelqu'un par une forme grossière, à lire : elle peut dépasser sur une rue.

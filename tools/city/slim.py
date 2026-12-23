@@ -5,13 +5,15 @@ The importer wraps a prop in one convex hull. Round a parasol, a street lamp or 
 is mostly air: the walker, the camera and the cars stop against nothing. Two ways to fill it better:
   tower(points, ...)  a pole, a trunk: one box per slice of height, as wide as what is there
   panels(points, ...) a shelter: thin boxes along the walls, the posts and the roof
-Both work on points laid over the triangles by spread(), so a long pole drawn with two triangles counts too.
+Both work on the corners of the mesh alone. The props are drawn with several hundred thousand triangles, a
+corner every centimetre or so; dense() says whether that holds, a coarse mesh would leave holes.
 """
 
 from wall_walk import RADIUS_CM
 
 SLICE_CM = 20.0
 WAIST = (40.0, 180.0)         # what a walker meets, above the step he climbs
+DENSE = 5                     # corners at least in half of the 10 cm cells the piece goes through
 LEVEL_CM = 3.0                # slices closer than this to one another make one box
 
 # How each piece is filled. core: how far from the pole things still count, below `head`; above it, a
@@ -24,32 +26,29 @@ KINDS = {
 }
 
 
-def spread(corners, triangles, step):
-    """Points over the triangles, never more than `step` apart; corners first."""
-    out = [corners[i] for i in sorted({i for t in triangles for i in t})]
-    for t in triangles:
-        a, b, c = (corners[i] for i in t)
-        longest = max(sum((p[k] - q[k]) ** 2 for k in range(3)) for p, q in ((a, b), (b, c), (c, a))) ** 0.5
-        n = int(longest / step) + 1
-        if n == 1:
-            continue
-        for i in range(n + 1):
-            for j in range(n + 1 - i):
-                u, v = i / n, j / n
-                out.append(tuple(a[k] + u * (b[k] - a[k]) + v * (c[k] - a[k]) for k in range(3)))
-    return out
-
-
 def bounds(points):
     return tuple(min(p[k] for p in points) for k in range(3)) + tuple(max(p[k] for p in points) for k in range(3))
 
 
-def onto(corners, box):
-    """The corners {id: point} stretched so that their bounds are `box`: a mesh may be drawn at another scale
-    than it is shown."""
-    b = bounds(list(corners.values()))
+def onto(points, box):
+    """The points stretched so that their bounds are `box`: a mesh may be drawn at another scale than it is shown."""
+    b = bounds(points)
     f = [(box[k + 3] - box[k]) / (b[k + 3] - b[k]) if b[k + 3] > b[k] else 1.0 for k in range(3)]
-    return {i: tuple(box[k] + (p[k] - b[k]) * f[k] for k in range(3)) for i, p in corners.items()}
+    return [tuple(box[k] + (p[k] - b[k]) * f[k] for k in range(3)) for p in points]
+
+
+def dense(points, cell=10.0):
+    """Corners in the median cell the piece goes through."""
+    held = {}
+    for p in points:
+        key = (int(p[0] // cell), int(p[1] // cell), int(p[2] // cell))
+        held[key] = held.get(key, 0) + 1
+    return sorted(held.values())[len(held) // 2]
+
+
+def centimetres(points):
+    """The same piece with one point per centimetre at most: enough to draw it again elsewhere."""
+    return sorted({(round(p[0]), round(p[1]), round(p[2])) for p in points})
 
 
 def axis(points):
