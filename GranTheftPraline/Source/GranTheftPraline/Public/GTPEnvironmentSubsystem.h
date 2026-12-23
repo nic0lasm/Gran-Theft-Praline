@@ -362,6 +362,14 @@ private:
 	UPROPERTY(Config)
 	float ExposureShadeRange = 0.5f;
 
+	/** Local exposure by day: how much of their contrast the large shaded and sunlit areas keep (1 = all,
+	 *  0.8 = the project's setting, kept at night). Lower lifts the shade and holds the sunlit stone back. */
+	UPROPERTY(Config)
+	float DayShadowContrast = 0.8f;
+
+	UPROPERTY(Config)
+	float DayHighlightContrast = 0.8f;
+
 	UPROPERTY(Config)
 	float ExposureSpeedUp = 2.f;
 

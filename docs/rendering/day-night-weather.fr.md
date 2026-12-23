@@ -36,7 +36,7 @@ Tous les réglages sont dans `Config/DefaultGame.ini`, section
 ## 3. Exposition
 
 Histogramme, bornes EV100 calculées en continu : cible selon la hauteur du
-soleil (courbe `ExposureCurve`) plus le décalage de la météo, ± 0,5 EV.
+soleil (courbe `ExposureCurve`) plus le décalage de la météo, ± 0,5 EV (davantage à l'ombre le jour, plus bas).
 Composant de post-traitement non borné, priorité 1000, au-dessus du volume de
 la map. Adaptation 2 EV/s vers le clair, 1 EV/s vers le sombre.
 
@@ -50,6 +50,29 @@ la map. Adaptation 2 EV/s vers le clair, 1 EV/s vers le sombre.
 Balance des blancs 6500 K le jour, 5400 K la nuit (chaude sans virer au
 sépia). Saturation selon la météo (0,8 sous la pluie). `tools/environment/environment_model.py`
 refait ces calculs hors Unreal et les tests vérifient chaque état contre la bible.
+
+### Une rue à l'ombre en plein jour
+
+De jour, l'œil peut s'ouvrir plus loin sous la cible, `ExposureShadeRange` (2 EV), et l'exposition locale garde moins de
+contraste entre les grandes zones au soleil et à l'ombre : `DayShadowContrast` 0,65 et `DayHighlightContrast` 0,7, contre
+0,8 la nuit. Aucun coût pour la carte graphique : les deux passes tournaient déjà.
+
+Pourquoi (23 décembre) : sur le trottoir à l'ombre de la rue Édouard-Herriot, à 14 h par temps clair, le sol était à
+environ 30 sur 255 et le héros en silhouette, avec ou sans les façades photographiées. La moyenne de l'image était 2,4 EV
+sous le gris moyen, et l'œil était bloqué à 1 EV. La lumière elle-même est juste : environ dix pour un du soleil à l'ombre.
+
+Critère, 1080p, 15 octobre 14 h, temps clair, niveau de gris moyen (0 à 255) :
+
+1. trottoir à l'ombre le long de l'îlot 120, tiers bas de l'image : au moins 50 sur les dalles (26 à 32 avant), au moins 40
+   là où l'asphalte sombre le remplit (19 à 20 avant), et les vêtements du héros se détachent du sol ;
+2. côté au soleil des mêmes images : moins de 1 % de pixels au-dessus de 245, lettres des enseignes toujours lisibles ;
+3. vues dégagées au soleil (place Bellecour, Rolex) : moins de 20 niveaux d'écart avec l'image d'avant ;
+4. nuit : moins de 3 niveaux d'écart avec l'image d'avant ; images par seconde inchangées ;
+5. du soleil à l'ombre et retour, à pied : pas de variation de lumière qui se remarque.
+
+Calculé à partir des captures du jeu, pas encore vu dedans : 52 à 60 sur les dalles, 42 sur l'asphalte, 0,1 % de pixels
+brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une même version (pas en Shipping) :
+`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
 ### Objectif de l'image
 

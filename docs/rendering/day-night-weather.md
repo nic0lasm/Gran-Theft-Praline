@@ -36,7 +36,7 @@ All settings live in `Config/DefaultGame.ini`, section
 ## 3. Exposure
 
 Histogram, EV100 bounds computed continuously: a target from the sun
-elevation (`ExposureCurve`) plus the weather offset, ± 0.5 EV. Unbound
+elevation (`ExposureCurve`) plus the weather offset, ± 0.5 EV (more in the shade by day, below). Unbound
 post-process component, priority 1000, above the map's volume. Adaptation 2
 EV/s towards bright, 1 EV/s towards dark.
 
@@ -50,6 +50,29 @@ EV/s towards bright, 1 EV/s towards dark.
 White balance 6500 K by day, 5400 K at night (warm without turning sepia).
 Saturation follows the weather (0.8 in the rain). `tools/environment/environment_model.py`
 redoes these computations outside Unreal and the tests check every state against the bible.
+
+### A shaded street by day
+
+By day the eye may open further below the target, `ExposureShadeRange` (2 EV), and local exposure keeps less of
+the contrast between large sunlit and shaded areas: `DayShadowContrast` 0.65, `DayHighlightContrast` 0.7, against
+0.8 at night. No GPU cost: both passes already ran.
+
+Why (23 December): on the shaded pavement of rue Édouard-Herriot at 2 pm, in clear weather, the ground was at about
+30 of 255 and the player a silhouette, with or without the photographed fronts. The average of the picture was 2.4 EV
+under middle grey, and the eye was held at 1 EV. The light itself is right: about ten to one from sun to shade.
+
+Criterion, 1080p, 15 October 2 pm, clear, mean grey level (0 to 255):
+
+1. shaded pavement along block 120, lower third of the picture: 50 or more on the paving (26 to 32 before), 40 or more
+   where dark asphalt fills it (19 to 20 before), and the player's clothes stand apart from the ground;
+2. sunlit side of the same pictures: less than 1 % of the pixels above 245, letters of the signs still legible;
+3. open, sunlit views (place Bellecour, Rolex): less than 20 levels from the picture before;
+4. night: less than 3 levels from the picture before; frame rate unchanged;
+5. from sun to shade and back on foot: no visible pumping.
+
+Worked out from the captures of the game, not yet seen in it: 52 to 60 on the paving, 42 on the asphalt, 0.1 % of
+burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (not Shipping):
+`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
 ### Lens of the picture
 
