@@ -110,6 +110,7 @@ asset d'entrée à fabriquer dans l'éditeur. AZERTY par défaut, QWERTY avec
 | Freiner / reculer | S, ↓ | S, ↓ | gâchette gauche |
 | Tourner | Q / D, ← / → | A / D, ← / → | stick gauche |
 | Frein à main | Espace | Espace | RB |
+| Klaxon | H | H | Clic stick gauche |
 | Regarder | souris | souris | stick droit |
 | Regarder derrière | C | C | clic stick droit |
 | Vue intérieure / poursuite | V | V | Vue |

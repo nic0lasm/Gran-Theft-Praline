@@ -374,6 +374,27 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			GTP_TRACE(LogGTPFeel, TEXT("feel: key 1: %s in hand"), *InHand(Character));
 			ReleaseAll();
+			FrenchKey = 0;
+			FrenchLine.Reset();
+			Go(EStep::WheelFrench);
+		}
+		break;
+	case EStep::WheelFrench:
+	{
+		// The number row of a French keyboard, as the engine names it: second slot, third slot, and back to the fists.
+		const FKey Row[] = {EKeys::E_AccentAigu, EKeys::Quote, EKeys::Ampersand};
+		const TCHAR* const Typed[] = {TEXT("2"), TEXT("3"), TEXT("1")};
+		Press(Row[FrenchKey], Since < 0.1f);
+		if (Since > 1.f)
+		{
+			FrenchLine += FString::Printf(TEXT(" %s: %s in hand;"), Typed[FrenchKey], *InHand(Character));
+			if (++FrenchKey < 3)
+			{
+				Go(EStep::WheelFrench);
+				break;
+			}
+			GTP_TRACE(LogGTPFeel, TEXT("feel: French number row,%s"), *FrenchLine);
+			ReleaseAll();
 			// Walls first: a few steps, for him to have a place to go back to.
 			Character.GetCharacterMovement()->StopMovementImmediately();
 			Character.TeleportTo(Floor + FVector(6000.0, -6000.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0), FRotator::ZeroRotator, false, true);
@@ -382,6 +403,7 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 			Go(EStep::WallWalk);
 		}
 		break;
+	}
 	case EStep::WallWalk:
 		if (Metres > 4.0 || Since > 4.f)
 		{

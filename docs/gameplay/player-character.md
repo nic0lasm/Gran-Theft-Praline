@@ -104,7 +104,7 @@ untouched, and a newer sample is installed by running the script again.
 | ---- | ---- | ---- |
 | **Third person** (default) | Spring arm ~300 cm on foot, right-shoulder offset ~40 cm, ~60 cm above the pelvis, 75° FOV, camera collision with walls, auto-recenter behind the character after ~2 s without camera input (can be disabled) | Narrow Presqu'île streets: camera collision is essential |
 | **First person** | Camera attached to the head, 90° FOV (adjustable 70 to 110°), head hidden for the player, body and shadow visible, same animations as third person | Use the engine's first-person rendering (separate FOV and scale for the body) if available in 5.8, to be checked in the editor |
-| **Toggle** | `V` key / gamepad View button, quick blend (~0.2 s) | The chosen mode is saved in the options |
+| **Toggle** | `V` key / gamepad View button, a cut | The chosen mode is saved in the options |
 
 Implementation (chosen after measurement, 2026-11-09):
 `UGTPCameraModeComponent`, a C++ component on our player controller (so the
@@ -113,7 +113,7 @@ mode survives a respawn).
   (lag, shoulder, collision, sprint FOV, recentering; see
   [on-foot-feel.md](on-foot-feel.md)). With `bEnabled=False` it falls back
   to the pawn's own GASP gameplay camera (80° FOV in the sample setup).
-- First person: the view target blends (0.2 s, cubic) to a camera actor
+- First person: the view cuts to a camera actor
   placed at the `head` bone plus a small offset (12 cm forward, 6 cm up)
   and turned with the control rotation, 90° FOV. The `head` bone is hidden
   on the mesh, so the body (arms, legs) stays visible. The character's

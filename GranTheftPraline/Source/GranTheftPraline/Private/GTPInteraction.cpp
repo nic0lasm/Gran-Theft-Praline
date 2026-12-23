@@ -10,8 +10,6 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 
-#define LOCTEXT_NAMESPACE "GTPInteraction"
-
 DEFINE_LOG_CATEGORY_STATIC(LogGTPInteraction, Log, All);
 
 // --- Interactable --------------------------------------------------------
@@ -148,31 +146,44 @@ void UGTPInteractionComponent::RefreshPrompts(const APawn* Pawn)
 	Focus = FindFocus(Pawn);
 	if (const UGTPInteractableComponent* Target = Focus.Get())
 	{
-		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.interact", bGamepad, bQwerty))), Target->Prompt);
+		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.interact", bGamepad, bQwerty, GTPGetLanguage()))), Target->Prompt);
 	}
 	const UGTPVehicleInteractionComponent* Vehicles = PC ? PC->GetVehicleInteraction() : nullptr;
 	if (Vehicles && Vehicles->FindBestVehicle())
 	{
-		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.enter_exit", bGamepad, bQwerty))), LOCTEXT("EnterVehicle", "Monter"));
+		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.enter_exit", bGamepad, bQwerty, GTPGetLanguage()))), GTPLoc("prompt.enter_vehicle"));
 	}
 	AddFirstHints(false, bGamepad, bQwerty);
 }
 
 void UGTPInteractionComponent::AddFirstHints(bool bDriving, bool bGamepad, bool bQwerty)
 {
-	constexpr float HintsShownSeconds = 10.f;
+	// Two pages of ten seconds: how to move, then what else his hands can do.
+	constexpr float PageSeconds = 10.f;
+	constexpr int32 PageCount = 2;
+	constexpr int32 PerPage = 4;
 	float& Shown = HintSeconds[bDriving ? 1 : 0];
 	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetPlayerController());
-	if (Shown >= HintsShownSeconds || !PC || PC->IsMenuOpen())
+	if (Shown >= PageSeconds * PageCount || !PC || PC->IsMenuOpen())
 	{
 		return;
 	}
+	static const char* const OnFoot[PageCount][PerPage] = {
+		{"controls.move", "controls.run", "controls.jump", "controls.enter_exit"},
+		{"controls.aim", "controls.fire", "controls.weapon", "controls.map"}};
+	static const char* const Driving[PageCount][PerPage] = {
+		{"controls.throttle", "controls.brake", "controls.handbrake", "controls.enter_exit"},
+		{"controls.look_behind", "controls.camera", "controls.horn", "controls.map"}};
+	const int32 Page = FMath::Clamp(static_cast<int32>(Shown / PageSeconds), 0, PageCount - 1);
 	Shown += PrimaryComponentTick.TickInterval;
-	static const char* const OnFoot[] = {"controls.move", "controls.run", "controls.jump", "controls.fire"};
-	static const char* const Driving[] = {"controls.throttle", "controls.brake", "controls.handbrake", "controls.enter_exit"};
-	for (const char* Action : bDriving ? Driving : OnFoot)
+	for (const char* Action : bDriving ? Driving[Page] : OnFoot[Page])
 	{
-		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor(Action, bGamepad, bQwerty))), GTPLoc(Action));
+		const FText Keys = FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor(Action, bGamepad, bQwerty, GTPGetLanguage())));
+		// Next to a car, its own line already says the key.
+		if (!Prompts.ContainsByPredicate([&Keys](const FGTPInteractionPrompt& Line) { return Line.Key.EqualTo(Keys); }))
+		{
+			Prompts.Emplace(Keys, GTPLoc(Action));
+		}
 	}
 }
 
@@ -221,5 +232,3 @@ void UGTPInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		RefreshPrompts(PC->GetPawn());
 	}
 }
-
-#undef LOCTEXT_NAMESPACE

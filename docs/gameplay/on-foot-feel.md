@@ -38,8 +38,8 @@ view target. The sample's own camera assets are left untouched:
 | Auto recenter | After 1.8 s without look input, while moving above 120 cm/s and less than 100° away: drifts behind the direction of travel, at most 70°/s | Running sideways curves gently; walking towards the camera keeps the face in view |
 | Manual recenter | Middle mouse: behind the character at -10° pitch in 0.25 s | Quick reorientation |
 
-First person (V) is unchanged (head camera, 90°); switching blends between
-the two camera actors in 0.2 s. Leaving a car blends from the chase camera
+First person (V) is unchanged (head camera, 90°); switching cuts
+(a blend flew through his neck: one picture from inside his body). Leaving a car blends from the chase camera
 to the follow camera in 0.5 s.
 
 ## 3. Contextual interaction (E)

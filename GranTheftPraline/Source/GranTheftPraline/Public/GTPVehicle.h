@@ -640,6 +640,10 @@ private:
 	void OnLook(const FInputActionValue& Value);
 	void OnLookBehindStarted();
 	void OnLookBehindCompleted();
+	void OnHornPressed();
+	void OnHornReleased();
+	/** The horn sounds because the player holds it (the alarm and the traffic have their own). */
+	bool bHandHorn = false;
 	void ClearDrivingInput();
 
 	// Enter / exit

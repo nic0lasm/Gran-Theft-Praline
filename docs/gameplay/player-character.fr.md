@@ -109,7 +109,7 @@ relançant le script.
 | ---- | ---- | ---- |
 | **Troisième personne** (défaut) | Bras de caméra ~300 cm à pied, décalage épaule droite ~40 cm, hauteur ~60 cm au-dessus du bassin, champ de vision 75°, collision de caméra avec les murs, retour automatique derrière le personnage après ~2 s sans toucher la caméra (désactivable) | Rues étroites de la Presqu'île : la collision de caméra est indispensable |
 | **Première personne** | Caméra attachée à la tête, champ de vision 90° (réglable 70 à 110°), tête masquée pour le joueur, corps et ombre visibles, mêmes animations que la troisième personne | Utiliser le rendu première personne du moteur (champ de vision et échelle séparés pour le corps) s'il est disponible en 5.8, à vérifier dans l'éditeur |
-| **Bascule** | Touche `V` / bouton Vue de la manette, transition rapide (~0,2 s) | Le mode choisi est conservé dans les options |
+| **Bascule** | Touche `V` / bouton Vue de la manette, coupe franche | Le mode choisi est conservé dans les options |
 
 Mise en œuvre (choisie sur mesure, 2026-11-09) : `UGTPCameraModeComponent`,
 un composant C++ porté par notre contrôleur de joueur (le mode survit donc
@@ -119,7 +119,7 @@ un composant C++ porté par notre contrôleur de joueur (le mode survit donc
   sprint, recentrage ; voir [on-foot-feel.fr.md](on-foot-feel.fr.md)). Avec
   `bEnabled=False`, retour à la caméra de jeu du GASP portée par le pion
   (champ de vision 80° dans le réglage du sample).
-- Première personne : la cible de vue passe (0,2 s, courbe cubique) à une
+- Première personne : la vue passe, sans fondu, à une
   caméra placée sur l'os `head` plus un petit décalage (12 cm devant, 6 cm
   au-dessus), tournée avec la rotation de contrôle, champ de vision 90°.
   L'os `head` est masqué sur le maillage : le corps (bras, jambes) reste

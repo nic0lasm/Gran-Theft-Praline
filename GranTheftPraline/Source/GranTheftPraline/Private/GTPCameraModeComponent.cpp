@@ -5,6 +5,7 @@
 #include "GTPVehicle.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -159,6 +160,11 @@ void UGTPCameraModeComponent::SetFirstPerson(bool bEnable, bool bInstant)
 		{
 			SetComponentTickEnabled(false);
 		}
+	}
+	if (Blend <= 0.f && PC->PlayerCameraManager)
+	{
+		// The renderer is told, or the last picture would smear over the first one of the new view.
+		PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	}
 	UE_LOG(LogGTPCameraMode, Log, TEXT("Camera mode: %s"), bEnable ? TEXT("first person") : TEXT("third person"));
 }

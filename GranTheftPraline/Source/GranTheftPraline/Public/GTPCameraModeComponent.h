@@ -55,8 +55,9 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "First person")
 	float FirstPersonFOV = 90.f;
 
+	/** Seconds between the two views on foot. 0 cuts: any longer, the view flies through his neck and shows the inside of his body. */
 	UPROPERTY(Config, EditAnywhere, Category = "First person")
-	float BlendTime = 0.2f;
+	float BlendTime = 0.f;
 
 	/** Blend from the car's chase camera to the on-foot camera after leaving a car, in seconds. */
 	UPROPERTY(Config, EditAnywhere, Category = "Third person")

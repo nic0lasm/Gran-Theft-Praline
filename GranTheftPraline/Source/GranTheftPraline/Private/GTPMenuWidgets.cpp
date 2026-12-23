@@ -355,8 +355,8 @@ FText UGTPControlsMenuWidget::GetSubtitle() const
 		{
 			Lines += TEXT("\n") + GTPLocString(GTPUI::ControlGroupKey(Row.Group)).ToUpper() + TEXT("\n");
 		}
-		const FString KeyboardKeys = FString(UTF8_TO_TCHAR(bQwerty ? Row.Qwerty : Row.Azerty));
-		const FString GamepadKeys = FString(UTF8_TO_TCHAR(Row.Gamepad));
+		const FString KeyboardKeys = FString(UTF8_TO_TCHAR(GTPUI::KeyName(bQwerty ? Row.Qwerty : Row.Azerty, GTPGetLanguage())));
+		const FString GamepadKeys = FString(UTF8_TO_TCHAR(GTPUI::KeyName(Row.Gamepad, GTPGetLanguage())));
 		Lines += FString::Printf(TEXT("%s : %s"), *GTPLocString(Row.ActionKey), *KeyboardKeys);
 		if (GamepadKeys != TEXT("-"))
 		{

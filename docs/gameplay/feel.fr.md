@@ -96,6 +96,12 @@ Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent l
 Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False` dans
 `DefaultGame.ini` (`GTPVehicle`) et `bEnabled=False` (`GTPFootResponseComponent`) rendent l'ancienne sensation.
 
+**Ce que l'écran dit dans les premières minutes.** À pied, puis au volant, deux pages de touches de dix secondes
+chacune (`UGTPInteractionComponent::AddFirstHints`) : se déplacer et monter en voiture, puis viser, les armes et la
+carte ; les pédales, puis la vue, le klaxon et la carte. Les touches portent leur nom dans la langue du jeu seulement
+(`GTPControls.h`). F sans la place de descendre le dit. La première étoile d'une partie dit comment une poursuite
+finit. Un joueur tué en allant vers une voiture retrouve ses jambes en revenant.
+
 ## 5. Résultats
 
 23/12/2026, trois passages sur le sol nu dans le jeu packagé, aucun point de santé perdu, la pire et la meilleure valeur

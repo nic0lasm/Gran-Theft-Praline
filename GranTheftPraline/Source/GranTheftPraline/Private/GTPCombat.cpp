@@ -645,6 +645,8 @@ void UGTPCombatSubsystem::RespawnPlayer()
 	DeadPawn.Reset();
 	EquippedPawn.Reset();
 	PC->UnPossess();
+	// Killed on his way into a car: the lock of that walk is a counter nobody would take down, and he could not walk again.
+	PC->ResetIgnoreMoveInput();
 	// The dead body (and the visual on it) goes first, so that it is not in the way of the new pawn.
 	if (Old)
 	{

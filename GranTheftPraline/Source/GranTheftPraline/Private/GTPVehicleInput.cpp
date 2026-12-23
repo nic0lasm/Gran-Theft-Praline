@@ -53,6 +53,7 @@ void UGTPVehicleInput::BuildActions()
 	Look = MakeAction(this, TEXT("IA_Vehicle_Look"), EInputActionValueType::Axis2D);
 	LookBehind = MakeAction(this, TEXT("IA_Vehicle_LookBehind"), EInputActionValueType::Boolean);
 	ToggleView = MakeAction(this, TEXT("IA_Vehicle_ToggleView"), EInputActionValueType::Boolean);
+	Horn = MakeAction(this, TEXT("IA_Vehicle_Horn"), EInputActionValueType::Boolean);
 	Interact = MakeAction(this, TEXT("IA_Interact"), EInputActionValueType::Boolean);
 	CameraRecenter = MakeAction(this, TEXT("IA_CameraRecenter"), EInputActionValueType::Boolean);
 }
@@ -77,6 +78,7 @@ void UGTPVehicleInput::BuildKeyboard(bool bQwerty)
 	// Mouse up gives +Y; the pitch input scale of the project inverts it back.
 	Negate(Context, Context->MapKey(Look, EKeys::Mouse2D), false, true);
 	Context->MapKey(LookBehind, EKeys::C);
+	Context->MapKey(Horn, EKeys::H);
 	Context->MapKey(ToggleView, EKeys::V);
 }
 
@@ -101,5 +103,6 @@ void UGTPVehicleInput::BuildGamepadAndInteraction()
 		Negate(Context, Mapping, false, true);
 	}
 	Context->MapKey(LookBehind, EKeys::Gamepad_RightThumbstick);
+	Context->MapKey(Horn, EKeys::Gamepad_LeftThumbstick);
 	Context->MapKey(ToggleView, EKeys::Gamepad_Special_Left);
 }

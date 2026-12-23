@@ -10,6 +10,8 @@
 #include "GTPPlayerReaction.h"
 #include "GTPEngineSoundComponent.h"
 #include "GTPHornComponent.h"
+#include "GTPInteraction.h"
+#include "GTPLocalization.h"
 #include "GTPTraffic.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicleInput.h"
@@ -1675,6 +1677,8 @@ void AGTPVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputComponen
 	Enhanced->BindAction(Input->Look, ETriggerEvent::Triggered, this, &AGTPVehicle::OnLook);
 	Enhanced->BindAction(Input->LookBehind, ETriggerEvent::Started, this, &AGTPVehicle::OnLookBehindStarted);
 	Enhanced->BindAction(Input->LookBehind, ETriggerEvent::Completed, this, &AGTPVehicle::OnLookBehindCompleted);
+	Enhanced->BindAction(Input->Horn, ETriggerEvent::Started, this, &AGTPVehicle::OnHornPressed);
+	Enhanced->BindAction(Input->Horn, ETriggerEvent::Completed, this, &AGTPVehicle::OnHornReleased);
 	// Enter / exit and the view toggle are bound by the player controller.
 }
 
@@ -1786,8 +1790,27 @@ void AGTPVehicle::OnLookBehindCompleted()
 	InteriorCamera->bUsePawnControlRotation = true;
 }
 
+void AGTPVehicle::OnHornPressed()
+{
+	if (!bWrecked)
+	{
+		bHandHorn = true;
+		UGTPHornComponent::SetHorn(this, true);
+	}
+}
+
+void AGTPVehicle::OnHornReleased()
+{
+	if (bHandHorn)
+	{
+		bHandHorn = false;
+		UGTPHornComponent::SetHorn(this, false);
+	}
+}
+
 void AGTPVehicle::ClearDrivingInput()
 {
+	OnHornReleased();
 	ThrottleAmount = 0.f;
 	SteerInput = 0.f;
 	Hand = 0.f;
@@ -2930,6 +2953,14 @@ void AGTPVehicle::DoExit(bool bBailOut)
 		// Boxed in: stay inside, the player can drive out.
 		GTP_TRACE(LogGTPVehicle, TEXT("%s: no free exit"), *GetName());
 		bFleeAfterExit = false;
+		if (const AGTPPlayerController* PC = Cast<AGTPPlayerController>(PawnController))
+		{
+			// Said to the player: a key that does nothing reads as a broken game.
+			if (UGTPInteractionComponent* Talk = PC->GetInteraction())
+			{
+				Talk->ShowMessage(GTPLoc("message.no_room_to_exit"));
+			}
+		}
 		// A traffic driver stays seated in a stopped car (it is no longer traffic); the
 		// player can drive out.
 		State = PawnController && PawnController->IsPlayerController() ? EGTPVehicleState::Driven : EGTPVehicleState::Parked;

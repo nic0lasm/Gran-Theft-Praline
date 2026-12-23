@@ -92,6 +92,12 @@ The scripts (filmed flight, test drives), the traffic and the police keep the ca
 centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini`
 (`GTPVehicle`) and `bEnabled=False` (`GTPFootResponseComponent`) give the former feel back.
 
+**What the screen says in the first minutes.** On foot, then at the wheel, two pages of keys of ten seconds each
+(`UGTPInteractionComponent::AddFirstHints`): moving and getting in, then aiming, weapons and the map; the pedals, then
+the view, the horn and the map. Keys are named in the language of the game only (`GTPControls.h`). F with no room to
+get out says so. The first star of a session says how a chase ends. A player killed on his way into a car gets his
+legs back when he comes back.
+
 ## 5. Results
 
 2026-12-23, three runs on the bare floor in the packaged game, no health lost, each line the worst and the best of the three:

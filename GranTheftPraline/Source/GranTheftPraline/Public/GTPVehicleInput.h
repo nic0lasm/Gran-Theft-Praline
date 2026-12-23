@@ -26,6 +26,7 @@ class UInputMappingContext;
  *   look          mouse         mouse         right stick
  *   look behind   C             C             right stick click
  *   view          V             V             View (special left)
+ *   horn          H             H             left stick click
  *
  * On foot, in the always-active Interaction context
  * (docs/gameplay/on-foot-feel.md):
@@ -64,6 +65,9 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ToggleView;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> Horn;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> Interact;

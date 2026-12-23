@@ -277,6 +277,7 @@ private:
 	float NextTraceTime = 0.f;
 	bool bSeenNow = false;
 	int32 LastNotifiedStars = 0;
+	bool bToldHowToLosePolice = false;
 	int32 LastNotifiedPhase = 0;
 	bool bPoliceAvailable = false;
 	float BustedBannerLeft = 0.f;

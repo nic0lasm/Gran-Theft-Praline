@@ -47,6 +47,7 @@ private:
 		WheelHold,
 		WheelKey,
 		WheelAway,
+		WheelFrench,
 		WallWalk,
 		WallStop,
 		WallPen,
@@ -122,6 +123,8 @@ private:
 	/** The weapon wheel is timed in real seconds: it slows the game. */
 	double RealStart = 0.0;
 	double OpenAfter = -1.0;
+	int32 FrenchKey = 0;
+	FString FrenchLine;
 	float SlowedTo = 1.f;
 	/** "Weapon.Pistol9", or "fists" with no gun out. */
 	FString InHand(const ACharacter& Character) const;
