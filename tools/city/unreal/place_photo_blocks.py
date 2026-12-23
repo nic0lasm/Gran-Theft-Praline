@@ -37,6 +37,7 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
+import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
@@ -200,12 +201,14 @@ def import_mesh(meta, folder, mats):
         if role is None:
             raise RuntimeError("unknown material slot: " + name)
         mesh.set_material(i, mats[role])
+    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    if walk_through.bare(sub, mesh):      # the importer's hull of a whole block passes over the street
+        raise RuntimeError("%s keeps a simple collision" % meta["name"])
     if "Plain" in mats:                   # walls: they stop the player, the cars and the camera
         body = mesh.get_editor_property("body_setup")
         if body is not None:
             body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
             mesh.set_editor_property("body_setup", body)
-        sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         for section in range(mesh.get_num_sections(0)):
             sub.enable_section_collision(mesh, True, 0, section)
     elif NANITE:
@@ -240,7 +243,7 @@ def place(actors, label, mesh, solid, rays):
     if solid:
         c.set_collision_profile_name("BlockAll")
     else:
-        c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        walk_through.let_through(c)
     c.set_editor_property("affect_distance_field_lighting", False)
     c.set_editor_property("visible_in_ray_tracing", rays)
     try:
@@ -248,6 +251,14 @@ def place(actors, label, mesh, solid, rays):
     except Exception:  # noqa: BLE001  plain level: no such property to set
         pass
     return a
+
+
+def free_to_pass(actors):
+    """(label, component, whether nobody may bump into it) of what this script placed."""
+    for a in actors.get_all_level_actors():
+        label = a.get_actor_label()
+        if str(a.get_folder_path()) == FOLDER:
+            yield label, a.static_mesh_component, label != "PhotoBlock_volumes"
 
 
 def main():
@@ -320,6 +331,13 @@ def main():
         report["placed"] = len(ready)
         report["texture_mb"] = plan["texture_mb"] if ON else 0
         report["saved"] = bool(level_sub.save_current_level())
+        if not level_sub.load_level(target):                 # what the file says, not what was just set
+            raise RuntimeError("cannot open again " + target)
+        report.update(walk_through.audit(free_to_pass(actors), unreal.CollisionEnabled.NO_COLLISION,
+                                         unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem),
+                                         unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE))
+        if report["solid"] or report["hulls"]:
+            raise RuntimeError("an invisible wall is left: see solid and hulls")
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)

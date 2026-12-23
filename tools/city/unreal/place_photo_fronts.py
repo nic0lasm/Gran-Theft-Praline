@@ -46,6 +46,7 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
+import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
@@ -242,11 +243,13 @@ def set_up_mesh(mesh, mics):
             raise RuntimeError("unknown material slot: " + name)
         mesh.set_material(i, mics[role])
         slots.append(role)
+    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    if walk_through.bare(sub, mesh):            # the importer's hull of a front with a corner passes over the street
+        raise RuntimeError("%s keeps a simple collision" % mesh.get_name())
     body = mesh.get_editor_property("body_setup")
     if body is not None:
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         mesh.set_editor_property("body_setup", body)
-    sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     for section in range(mesh.get_num_sections(0)):
         # an awning over the pavement would push the camera into the wall: nothing collides with it
         sub.enable_section_collision(mesh, slots[sub.get_lod_material_slot(mesh, 0, section)] != "Awning", 0, section)

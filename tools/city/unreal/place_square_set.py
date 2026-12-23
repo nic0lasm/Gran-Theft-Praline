@@ -39,6 +39,7 @@ REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(u
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
 import route_trees  # noqa: E402
+import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
@@ -206,6 +207,8 @@ def import_mesh(meta, mics):
         if role is None:
             raise RuntimeError("unknown material slot: " + name)
         mesh.set_material(i, mics[role])
+    if walk_through.bare(unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem), mesh):    # the importer's hull
+        raise RuntimeError("%s keeps a simple collision" % meta["name"])
     body = mesh.get_editor_property("body_setup")
     if body is not None:
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
@@ -232,7 +235,7 @@ def dress(comp, solid, rays):
     if solid:
         comp.set_collision_profile_name("BlockAll")
     else:
-        comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        walk_through.let_through(comp)
     comp.set_editor_property("affect_distance_field_lighting", False)   # hardware ray tracing sees the mesh itself
     comp.set_editor_property("visible_in_ray_tracing", bool(rays and RAYS))
 
@@ -392,6 +395,16 @@ def main():
                     write_lights(i["at"], MAP.rsplit("/", 1)[1], report)
             report["instances"][i["id"]] = len(i["at"])
         report["saved"] = bool(level_sub.save_current_level())
+        if not level_sub.load_level(target):                 # what the file says, not what was just set
+            raise RuntimeError("cannot open again " + target)
+        free = {"Square_" + m["name"] for m in wanted if not m["solid"]} | {"Square_Trees"}
+        report.update(walk_through.audit(
+            ((a.get_actor_label(), c, a.get_actor_label() in free) for a in actors.get_all_level_actors()
+             if str(a.get_folder_path()) == FOLDER for c in a.get_components_by_class(unreal.StaticMeshComponent)),
+            unreal.CollisionEnabled.NO_COLLISION, unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem),
+            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE))
+        if report["solid"]:
+            raise RuntimeError("an invisible wall is left: see solid")
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)

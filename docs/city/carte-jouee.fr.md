@@ -41,10 +41,11 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide ;
 5. `place_square_set.py`, avec `GTP_SQUARE_MAP` : les monuments, les pavillons, les kiosques, les jeux et la grande roue de
    la place Bellecour (`tools/city/square_set/README.md`). Attendu au rapport : 12 entrées dans `meshes`, `stand_ins` 18,
-   `cleared` 8, `lights` 25, `errors` vide. Il ajoute ses 25 lampes à `NightLights.csv`, dont il garde l'état d'avant ;
+   `cleared` 8, `lights` 25, `solid` vide (la roue et les couronnes d'arbres n'arrêtent personne), `errors` vide. Il ajoute ses 25 lampes à `NightLights.csv`, dont il garde l'état d'avant ;
 6. `place_photo_blocks.py`, avec `GTP_PHOTO_BLOCKS_MAP` : les immeubles réels autour de la place, façades et toits
    photographiés, à la place des volumes unis (`tools/city/photo_blocks/README.md`). Attendu au rapport : 26 entrées dans
-   `blocks`, 6 dans `cells`, `placed` 27, `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
+   `blocks`, 6 dans `cells`, `placed` 27, `solid` et `hulls` vides (relus dans la carte rouverte : aucun mur invisible autour des
+   immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
@@ -60,7 +61,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
    6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
    rend tout ;
-11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`, et `solid` rester vide. `hulls` nomme les objets
+   de plus de 4 m de large qui arrêtent quelqu'un par une forme grossière, à lire : elle peut dépasser sur une rue.
 
 Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes.py --map L_City_RueDeLaRepublique
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
