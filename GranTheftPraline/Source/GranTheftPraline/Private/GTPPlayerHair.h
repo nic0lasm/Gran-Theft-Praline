@@ -4,6 +4,7 @@
 
 class AActor;
 class UPrimitiveComponent;
+class UTexture;
 
 /**
  * Makes a groom of the player's visual look as its own style was made, and holds it at one level of detail.
@@ -12,9 +13,13 @@ class UPrimitiveComponent;
  * style's: the materials of that character's hair (another cut's outline on the coarse levels), and a table in the
  * blueprint's LOD sync that turns the body's level 2 into the hair's level 5, a smooth cap, four metres from the
  * camera. The hair gets its own materials back, in the colour it had, the scalp under it is painted in that colour,
- * and the LOD sync lets go of it. Safe to call again; what it did is logged the first time, the level every time.
+ * and the LOD sync lets go of it. Safe to call again; what it did is logged the first time, the level every time, with
+ * the head materials of the level of detail drawn at that moment and the texture each of them really holds.
+ *
+ * Scalp, when given, is the short hair painted on the head in place of the style's own: the short sides and the nape
+ * of PulledBack are a stubble at 8 to 20 % of the hair's colour, a bare skull from the player's camera.
  */
-void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD);
+void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD, UTexture* Scalp);
 
 /**
  * Sinks the shoulders of the player's head mesh under his clothes. A crowd head goes down to the shoulders, and its

@@ -9,6 +9,8 @@
 #include "LODSyncInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -100,8 +102,12 @@ namespace
 		return TEXT("no LOD sync");
 	}
 
-	/** Paints the scalp in the hair's colour, on every material of the face that has a baked hair texture. */
-	void PaintScalp(AActor* Visual, float Melanin, float Redness)
+	/**
+	 * Paints the scalp in the hair's colour, on every material of the face that has a baked hair texture; with Other
+	 * instead of the texture it had, when both are of the same kind (a material drawn for a virtual texture shows
+	 * nothing of an ordinary one).
+	 */
+	void PaintScalp(AActor* Visual, float Melanin, float Redness, UTexture* Other)
 	{
 		TArray<USkeletalMeshComponent*> Skins;
 		Visual->GetComponents(Skins);
@@ -119,21 +125,63 @@ namespace
 				float WasShown = -1.f;
 				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(MelaninName), WasMelanin);
 				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(ShowBakedName), WasShown);
+				const bool bOther = Other && (!Scalp || Other->IsCurrentlyVirtualTextured() == Scalp->IsCurrentlyVirtualTextured());
 				if (UMaterialInstanceDynamic* Painted = Face->CreateDynamicMaterialInstance(Slot, Material))
 				{
+					if (bOther)
+					{
+						Painted->SetTextureParameterValue(ScalpMapName, Other);
+					}
 					Painted->SetScalarParameterValue(MelaninName, Melanin);
 					Painted->SetScalarParameterValue(RednessName, Redness);
 					Painted->SetScalarParameterValue(ShowBakedName, 1.f);
 				}
-				UE_LOG(LogGTPPlayerHair, Log, TEXT("  scalp slot %d %s: painted with %s (%s), melanin %.2f -> %.2f, shown %.0f -> 1"), Slot, *Material->GetName(),
+				UE_LOG(LogGTPPlayerHair, Log, TEXT("  scalp slot %d %s: had %s (%s), painted with %s, melanin %.2f -> %.2f, shown %.0f -> 1"), Slot, *Material->GetName(),
 					Scalp ? *Scalp->GetName() : TEXT("nothing"), Scalp && Scalp->IsCurrentlyVirtualTextured() ? TEXT("virtual") : TEXT("not virtual"),
-					WasMelanin, Melanin, WasShown);
+					bOther ? *Other->GetName() : (Other ? TEXT("the same: the other one is not the same kind of texture") : TEXT("the same")), WasMelanin, Melanin, WasShown);
+			}
+		}
+	}
+
+	/** What is drawn, not what was asked for: the materials of the face's sections at the level drawn last, and their scalp. */
+	void SayDrawnScalp(const AActor* Visual)
+	{
+		TArray<USkeletalMeshComponent*> Skins;
+		Visual->GetComponents(Skins);
+		for (const USkeletalMeshComponent* Face : Skins)
+		{
+			const USkeletalMesh* Mesh = Face ? Face->GetSkeletalMeshAsset() : nullptr;
+			const FSkeletalMeshRenderData* Drawn = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+			const int32 Level = Face ? Face->GetPredictedLODLevel() : INDEX_NONE;
+			if (!Drawn || !Drawn->LODRenderData.IsValidIndex(Level))
+			{
+				continue;
+			}
+			const FSkeletalMeshLODInfo* Info = Mesh->GetLODInfo(Level);
+			const auto& Sections = Drawn->LODRenderData[Level].RenderSections;
+			for (int32 Index = 0; Index < Sections.Num(); ++Index)
+			{
+				int32 Slot = Sections[Index].MaterialIndex;
+				if (Info && Info->LODMaterialMap.IsValidIndex(Index) && Info->LODMaterialMap[Index] != INDEX_NONE)
+				{
+					Slot = Info->LODMaterialMap[Index];
+				}
+				const UMaterialInterface* Material = Face->GetMaterial(Slot);
+				UTexture* Scalp = nullptr;
+				if (!Material || !Material->GetTextureParameterValue(FHashedMaterialParameterInfo(ScalpMapName), Scalp))
+				{
+					continue;
+				}
+				float Melanin = -1.f;
+				Material->GetScalarParameterValue(FHashedMaterialParameterInfo(MelaninName), Melanin);
+				UE_LOG(LogGTPPlayerHair, Log, TEXT("  drawn now: %s level %d, section %d, slot %d %s (made in game %d): scalp %s, melanin %.2f"), *Face->GetName(), Level, Index, Slot,
+					*Material->GetName(), Material->IsA<UMaterialInstanceDynamic>() ? 1 : 0, Scalp ? *Scalp->GetName() : TEXT("nothing"), Melanin);
 			}
 		}
 	}
 }
 
-void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD)
+void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD, UTexture* Scalp)
 {
 	UMeshComponent* Hair = Cast<UMeshComponent>(Groom);
 	if (!Visual || !Hair || !GroomAsset)
@@ -177,7 +225,7 @@ void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* Gro
 			*GroomAsset->GetName(), *Foreign, *Own, Melanin, Redness);
 		if (Melanin >= 0.f)
 		{
-			PaintScalp(Visual, Melanin, FMath::Max(0.f, Redness));
+			PaintScalp(Visual, Melanin, FMath::Max(0.f, Redness), Scalp);
 		}
 	}
 	ILODSyncInterface* Levels = Cast<ILODSyncInterface>(Hair);
@@ -188,6 +236,7 @@ void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* Gro
 		Levels->SetForceRenderedLOD(ForcedLOD);
 		UE_LOG(LogGTPPlayerHair, Log, TEXT("player hair %s: level of detail was held at %d, now %d; %s"), *GroomAsset->GetName(), Was, Levels->GetForceRenderedLOD(), *Said);
 	}
+	SayDrawnScalp(Visual);
 }
 
 void GTPTuckPlayerNeck(AActor* Visual, float Cm)
