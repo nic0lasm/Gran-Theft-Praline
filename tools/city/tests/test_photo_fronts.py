@@ -79,6 +79,21 @@ class PhotoFronts(unittest.TestCase):
         for y, low in seen:
             self.assertTrue(y <= relief_panel.JOIN if low else y >= relief_panel.JOIN, (y, low))
 
+    def test_awnings_and_balconies_stand_out_with_square_corners(self):
+        spec = dict(SPEC, awnings=[[[1, 4, 3.4], [1.5, 4.8, 2.9], 0.2, 0.7]], balconies=[[2, 6, 6, 7, 0.5]])
+        us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        fix = lambda y: relief_panel.to_world(y, spec, BLOCK, WALL["y_cut"])
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12], fix)
+        p = np.array(mesh.slots["Wall"]["P"])
+        cloth = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.7)]
+        self.assertAlmostEqual(cloth[:, 1].max(), fix(2.9), places=5)
+        # above the pavement, under its own top edge although the picture shows it slanted
+        self.assertAlmostEqual(50 - cloth[:, 2].min(), 4.0, places=5)
+        self.assertAlmostEqual(50 - cloth[:, 2].max(), 1.0, places=5)
+        rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
+        self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
+
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "a.glb")

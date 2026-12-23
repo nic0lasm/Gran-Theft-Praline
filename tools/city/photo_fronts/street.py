@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 
-from rectify import PX, extend, walls
+from rectify import PX, extend, more_walls, walls
 
 G, Y0, Y1 = 125.0, -1.05, 6.2       # ground floors
 STOREYS = 4.5                       # the storeys are painted from here up, at PX per metre
@@ -91,11 +91,16 @@ def on_wall(w, uy):
     return np.c_[w["org"][0] + w["t"][0] * uy[:, 0], uy[:, 1], w["org"][1] + w["t"][1] * uy[:, 0]]
 
 
-def view(img, w, q, u0, u1, y0, y1, px):
-    """What the picture shows of the plane of wall w, from u0 to u1 and y0 to y1, at px per metre."""
+def view(img, w, q, u0, u1, y0, y1, px, fit=None):
+    """What the picture shows of the plane of wall w, from u0 to u1 and y0 to y1, at px per metre.
+    `fit`: 3 x 3, from the places on the wall to the places where this picture shows them."""
     cols, rows = int(round((u1 - u0) * px)), int(round((y1 - y0) * px))
     u, y = np.meshgrid(u0 + (np.arange(cols) + 0.5) / px, y1 - (np.arange(rows) + 0.5) / px)
-    c = in_camera(on_wall(w, np.c_[u.ravel(), y.ravel()]), q)
+    uy = np.c_[u.ravel(), y.ravel()]
+    if fit is not None:
+        uy = np.c_[uy, np.ones(len(uy))] @ fit.T
+        uy = uy[:, :2] / uy[:, 2:]
+    c = in_camera(on_wall(w, uy), q)
     h, width = img.shape[:2]
     a = (0.5 + np.arctan2(c[:, 0], -c[:, 2]) / (2 * np.pi)) * width - 0.5
     b = (0.5 - np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])) / np.pi) * h - 0.5
@@ -219,8 +224,51 @@ def follow(v, w, y1, px):
     return v * cv2.resize(ratio, (v.shape[1], v.shape[0]), interpolation=cv2.INTER_LINEAR)
 
 
-def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1):
-    """Picture of a wall from y0 to y1; `use`: [[from, to, picture], ...] imposes the picture of a stretch."""
+def agree(w, images, poses, near, anchor, wide=1.0):
+    """Make the pictures of a wall agree. From 5 m away, half a degree is half a metre at the cornice:
+    each picture is matched with its neighbour, starting from `anchor`, and gets the small plane
+    transform (`fit` of view) that lays it on the anchor's. `wide`: how much too wide the anchor shows
+    the wall."""
+    sift = cv2.SIFT_create(6000, contrastThreshold=0.02)
+    y0, y1 = Y0, w["y_top"]
+    seen = {}
+
+    def of(j):
+        if j not in seen:
+            s, d, i = near[j]
+            u0, u1 = max(-1, s - 11), min(w["L"] + 1, s + 11)
+            seen[j] = details(sift, view(images(i), w, poses[i], u0, u1, y0, y1, MATCH_PX), u0, y1)
+        return seen[j]
+    start = next(j for j in range(len(near)) if near[j][2].startswith(anchor))
+    fits = {start: np.diag([wide, 1.0, 1.0])}
+    for step in (1, -1):
+        last, j = start, start + step
+        while 0 <= j < len(near):
+            (p, e), (r, g) = of(last), of(j)
+            pairs = [m[0] for m in cv2.BFMatcher().knnMatch(e, g, k=2) if len(m) == 2 and m[0].distance < 0.8 * m[1].distance]
+            a = np.array([p[m.queryIdx] for m in pairs], np.float32).reshape(-1, 2)
+            b = np.array([r[m.trainIdx] for m in pairs], np.float32).reshape(-1, 2)
+            keep = np.abs(a - b).max(1) < 2.5
+            hom, ok = cv2.findHomography(a[keep], b[keep], cv2.RANSAC, 0.06) if keep.sum() > 30 else (None, None)
+            if hom is not None and ok.sum() > 30:
+                fits[j] = hom @ fits[last]
+                last = j
+            j += step
+    return fits
+
+
+def level_rows(v, y1, px):
+    """The same for a wall that no earlier picture shows: the light stone of each height gets the
+    level of the storeys from 6 to 9 m."""
+    small = cv2.resize(v.max(2), (max(1, v.shape[1] // 6), v.shape[0]), interpolation=cv2.INTER_AREA)
+    light = cv2.GaussianBlur(np.percentile(small, 70, axis=1).astype(np.float32)[:, None], (1, int(3 * px) | 1), 0)
+    ref = np.median(light[int((y1 - 9) * px):int((y1 - 6) * px)])
+    return v * np.clip(ref / np.maximum(light, 4), 0.4, 1.4)[..., None]
+
+
+def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1, anchor=None, wide=1.0):
+    """Picture of a wall from y0 to y1; `use`: [[from, to, picture], ...] imposes the picture of a stretch,
+    `anchor` names the picture that the others are laid on (see agree)."""
     near = []
     for i, q in poses.items():
         s, d = station(w, q)
@@ -230,13 +278,22 @@ def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1):
     if not near:
         return None, []
     near.sort()
+    fits = {j: None for j in range(len(near))}
+    if anchor:
+        fits = agree(w, images, poses, near, anchor, wide)
+        near, fits = [near[j] for j in sorted(fits)], [fits[j] for j in sorted(fits)]
     cols, k = int(round(w["L"] * px)), 5
     u = (np.arange(cols) + 0.5) / px
     pics, slant = [], []
-    for s, d, i in near:
+    for j, (s, d, i) in enumerate(near):
         img = images(i)
-        v = view(img, w, poses[i], 0, cols / px, y0, y1, px).astype(np.float32)
-        v = follow(v, w, y1, px) if y0 >= w["y_cut"] else v * colours(w, img, poses[i])
+        v = view(img, w, poses[i], 0, cols / px, y0, y1, px, fits[j]).astype(np.float32)
+        if y0 >= w["y_cut"] and "like" not in w:
+            v = follow(v, w, y1, px)
+        else:
+            v = v * colours(w.get("like", w), img, poses[i])
+            if y0 >= w["y_cut"]:
+                v = level_rows(v, y1, px)
         pics.append(np.clip(v, 0, 255).astype(np.uint8))
         slant.append(np.abs(u - s) / d)
     n, w5, h5 = len(pics), cols // k, pics[0].shape[0] // k
@@ -300,20 +357,22 @@ if __name__ == "__main__":
         poses = poses_of(a.pano)
         for b in a.blocks:
             note = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blocks", b + ".json")
-            spec = {}
+            block = {}
             if os.path.exists(note):
                 with open(note, encoding="utf-8") as f:
-                    spec = {s["front"]: s for s in json.load(f)["fronts"]}
-            for k, w in enumerate(walls(b, a.src)):
+                    block = json.load(f)
+            spec = {s["front"]: s for s in block.get("fronts", [])}
+            for k, w in enumerate(more_walls(walls(b, a.src), block)):
                 if a.fronts and k not in a.fronts:
                     continue
                 w = extend(w, *spec.get(k, {}).get("extend", (0, 0)))
                 s = spec.get(k, {}).get("street", {})
-                img, used = paint(w, images, poses, s.get("use"), s.get("avoid", ()))
+                img, used = paint(w, images, poses, s.get("use"), s.get("avoid", ()), anchor=s.get("anchor"), wide=s.get("wide", 1.0))
                 print(b, k, used, flush=True)
                 if img is None:
                     continue
                 cv2.imwrite(os.path.join(a.src, "%s-street-%d.png" % (b, k)), img)
-                img, used = paint(w, images, poses, s.get("use_storeys"), s.get("avoid", ()), PX, STOREYS, w["y_top"])
+                img, used = paint(w, images, poses, s.get("use_storeys"), s.get("avoid", ()), PX, STOREYS, w["y_top"], s.get("anchor"),
+                                  s.get("wide", 1.0))
                 print(b, k, "storeys", used, flush=True)
                 cv2.imwrite(os.path.join(a.src, "%s-storeys-%d.png" % (b, k)), img)

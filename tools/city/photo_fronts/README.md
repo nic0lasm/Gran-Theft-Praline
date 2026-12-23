@@ -21,11 +21,19 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    - `street`: the front is painted by `street.py` (`{}` lets it choose the pictures); `base` is then
      the height of the pavement on that picture, and the front is stretched evenly from the
      pavement of the map to the cornice (3 %);
+     `street.anchor` names the picture that the others are laid on, for joints without a step (the
+     pictures are taken 5 m from the wall: half a degree is half a metre at the cornice);
+     `street.wide` is how much too wide that picture shows the wall;
+   - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
+     picture shows them, slanted; they are rebuilt square and standing out of the wall;
+     `balconies`: `[u0, y0, u1, y1, reach]`;
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces);
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
      `meet`: the front that joins this one at its left and at its right corner;
+   - `walls` (of the block): fronts that step 1 does not have, painted from the street pictures
+     alone; they are numbered after the known ones;
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,

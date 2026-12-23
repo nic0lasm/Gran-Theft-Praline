@@ -21,8 +21,8 @@ import cv2
 import numpy as np
 
 import street
-from panel import JOIN, SKIRT, Mesh, add_front, corners, join_of, relief, write_glb
-from rectify import PX, extend, walls
+from panel import JOIN, SKIRT, Mesh, add_front, corners, join_of, relief, to_world, write_glb
+from rectify import PX, extend, more_walls, walls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARGIN = 8          # px of replicated edge round each picture of the atlas
@@ -184,7 +184,7 @@ def shelves(sizes):
 def build(block_name, src, out):
     with open(os.path.join(HERE, "blocks", block_name + ".json"), encoding="utf-8") as f:
         block = json.load(f)
-    fronts = walls(block_name, src)
+    fronts = more_walls(walls(block_name, src), block)
     others = {block_name: fronts}
 
     def strip(at):          # {"front", "box"}, or the same with the "block" it is borrowed from
@@ -230,7 +230,7 @@ def build(block_name, src, out):
             x, y = place[k, "low" if low else "high"]
             px, head = (p["low_px"], JOIN) if low else (PX, p["top"])
             return [(x + u * px) / size[0], (y + (head - v) * px) / size[1]]
-        add_front(mesh, wall, spec, us, ys, cells, uv_of)
+        add_front(mesh, wall, spec, us, ys, cells, uv_of, lambda y: to_world(y, spec, block, wall["y_cut"]))
         area += spec["L"] * (ys[-1] - ys[0])
     os.makedirs(out, exist_ok=True)
     name = "SM_PhotoFronts_" + block_name.replace("-", "_")

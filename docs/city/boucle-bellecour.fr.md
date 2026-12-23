@@ -45,13 +45,16 @@ Le ray tracing reste actif. Rien n'est ajouté tant que la mesure de l'îlot pil
 | 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; coût devant les façades à mesurer |
 | 133, photos à 360° | oui | oui, jour et nuit | non |
 | 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | non |
-| 121 (Rolex, Mauboussin), 134 (Cartier, Swatch) | photos calées | non | non |
+| 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | non |
 | 107 | non | non | non |
 
 Depuis le 23 décembre, les façades viennent directement des photos à 360° de la Métropole de Lyon
 (novembre 2022), calées à quelques centimètres : noms de boutiques lisibles de près, fenêtres
-droites, balcons entiers. Elles dépassent les façades détaillées du côté est de la rue ; le lot
-suivant les remplacera aussi, en retirant les modules placés derrière.
+droites, balcons entiers. Les stores et les grands balcons sortent vraiment du mur.
+
+Le côté est de la rue (îlot 134 et sud du 121) garde ses façades détaillées : vues dans le jeu, elles
+ont déjà un vrai relief et de vrais noms. Il reste à nommer leurs devantures fermées, surtout rue des
+Archers.
 
 Limites connues : la rue latérale de l'îlot 133 est couverte sur 18 m des 24, avec l'ancienne photo
-moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo ; les stores sont plats.
+moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo.

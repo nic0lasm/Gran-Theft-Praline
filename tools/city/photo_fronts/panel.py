@@ -95,7 +95,7 @@ def corners(specs, walls):
             s["corner"][side] = float(along if side == 1 else -along)
 
 
-def add_front(mesh, wall, spec, us, ys, cells, uv_of):
+def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
     org, t = wall["org"], wall["t"]
     n = np.array([-t[1], t[0]])
     e0, e1 = spec.get("corner") or [OUT if e else None for e in spec.get("ends", [0, 0])]
@@ -149,6 +149,53 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
             y, sy = ys[j], ys[j] - inset if dl > du else ys[j] + inset
             mesh.quad("Wall", [at(a, y, dl), at(b, y, dl), at(b, y, du), at(a, y, du)], [0, 1.0 if dl > du else -1.0, 0],
                       [uv_of(at_u, sy, sy < JOIN) for at_u in (a, b, b, a)])
+    if fix:
+        add_awnings(mesh, spec, at, uv_of, fix)
+
+
+def add_awnings(mesh, spec, at, uv_of, fix):
+    """Awnings and balconies, which stand out of the wall. The street pictures show them flat and
+    slanted, as seen from the place of the camera; they get back their depth and square corners.
+      awnings: [[u0, u1, y] of the top edge, [u0, u1, y] of the bottom edge, valance height, reach]
+      balconies: [u0, y0, u1, y1, reach], the railing with its slab"""
+    up, down = [0.0, 0.7, 0.0], [0.0, -1.0, 0.0]
+    for (a0, a1, top), (b0, b1, bottom), fall, reach in spec.get("awnings", []):
+        n = 6
+        hem = bottom - fall
+        cut = [i / n for i in range(n + 1)]
+        out = [float(v) for v in np.subtract(at(a0, 0, 1), at(a0, 0, 0))]
+        slope = [out[0] * 0.7, up[1], out[2] * 0.7]
+        for f, g in zip(cut, cut[1:]):
+            u, v = a0 + (a1 - a0) * f, a0 + (a1 - a0) * g          # where it stands
+            bu, bv = b0 + (b1 - b0) * f, b0 + (b1 - b0) * g        # where the picture shows its lower edge
+            low = lambda x, y: uv_of(x, fix(y), True)
+            cloth = [at(u, fix(top), 0.02), at(v, fix(top), 0.02), at(v, fix(bottom), reach), at(u, fix(bottom), reach)]
+            paint = [low(u, top), low(v, top), low(bv, bottom), low(bu, bottom)]
+            hang = [at(u, fix(bottom), reach), at(v, fix(bottom), reach), at(v, fix(hem), reach), at(u, fix(hem), reach)]
+            trim = [low(bu, bottom), low(bv, bottom), low(bv, hem), low(bu, hem)]
+            for p, uv, face in ((cloth, paint, slope), (hang, trim, out)):
+                mesh.quad("Wall", p, face, uv)
+                mesh.quad("Wall", p, [-c for c in face], uv)        # seen from below
+        # behind it, the wall as it is just under its lower edge
+        u0, u1, y = min(a0, b0), max(a1, b1), hem - 0.06
+        steps = np.linspace(u0, u1, 13)
+        for u, v in zip(steps, steps[1:]):
+            mesh.quad("Wall", [at(u, fix(hem - 0.02), 0.01), at(v, fix(hem - 0.02), 0.01), at(v, fix(top), 0.01), at(u, fix(top), 0.01)],
+                      out, [uv_of(u, fix(y), True), uv_of(v, fix(y), True), uv_of(v, fix(y - 0.1), True), uv_of(u, fix(y - 0.1), True)])
+    for u0, y0, u1, y1, reach in spec.get("balconies", []):
+        out = [float(v) for v in np.subtract(at(u0, 0, 1), at(u0, 0, 0))]
+        side = [out[2], 0.0, -out[0]]
+        a, b = fix(y0), fix(y1)
+        see = lambda u, y: uv_of(u, y, y < JOIN)
+        mesh.quad("Wall", [at(u0, a, reach), at(u1, a, reach), at(u1, b, reach), at(u0, b, reach)], out,
+                  [see(u0, a), see(u1, a), see(u1, b), see(u0, b)])
+        for u, w, sign in ((u0, u0 + reach, 1), (u1, u1 - reach, -1)):
+            mesh.quad("Wall", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
+                      [see(w, a), see(u, a), see(u, b), see(w, b)])
+        mesh.quad("Wall", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
+                  [see(u0, a - reach), see(u1, a - reach), see(u1, a), see(u0, a)])
+        mesh.quad("Wall", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
+                  [see(u0, b), see(u1, b), see(u1, b - 0.05), see(u0, b - 0.05)])
 
 
 def write_glb(path, name, mesh):

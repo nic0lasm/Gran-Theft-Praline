@@ -115,3 +115,18 @@ def extend(w, left, right):
     b = int(round((w["L"] + left + right) * PX)) - a - w["upper"].shape[1]
     pad = lambda p: None if p is None else cv2.copyMakeBorder(p, 0, 0, a, b, cv2.BORDER_REPLICATE)
     return dict(w, org=w["org"] - w["t"] * left, L=w["L"] + left + right, upper=pad(w["upper"]), ground=pad(w["ground"]))
+
+
+def more_walls(fronts, block):
+    """The known fronts, then those of the block file that no earlier picture shows: "walls",
+    [{"from": [x, z], "to": [x, z], "y_top", "like"}, ...], left end first, seen from the street.
+    `like` is the known front, close by, that sets the colours of the street pictures."""
+    out = list(fronts)
+    for w in block.get("walls", []):
+        a, b = np.array(w["from"], float), np.array(w["to"], float)
+        length = float(np.linalg.norm(b - a))
+        size = (int(round((w["y_top"] - Y_BOTTOM) * PX)), int(round(length * PX)), 3)
+        out.append(dict(kind="street", org=a, t=(b - a) / length, L=length, y_top=w["y_top"],
+                        y_cut=fronts[w["like"]]["y_cut"], upper=np.zeros(size, np.uint8), ground=None,
+                        like=fronts[w["like"]]))
+    return out

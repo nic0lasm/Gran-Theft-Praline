@@ -14,7 +14,7 @@ import os
 import numpy as np
 import trimesh
 
-from rectify import walls
+from rectify import extend, more_walls, walls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -26,15 +26,15 @@ def main():
     ap.add_argument("--city", required=True)
     a = ap.parse_args()
     with open(os.path.join(HERE, "blocks", a.block + ".json"), encoding="utf-8") as f:
-        specs = json.load(f)["fronts"]
-    fronts = walls(a.block, a.src)
+        block = json.load(f)
+    specs, fronts = block["fronts"], more_walls(walls(a.block, a.src), block)
     tris = []
     for name in ("backdrop.glb", "shell.glb"):
         m = trimesh.load(os.path.join(a.city, name), force="scene").to_geometry()
         tris.append(m.triangles)
     tris = np.concatenate(tris)
     for s in specs:
-        w = fronts[s["front"]]
+        w = extend(fronts[s["front"]], *s.get("extend", (0, 0)))
         t, n = w["t"], np.array([-w["t"][1], w["t"][0]])
         rel = tris[:, :, [0, 2]] - w["org"]
         u, d = rel @ t, rel @ n
