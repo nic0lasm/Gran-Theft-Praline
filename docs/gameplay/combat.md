@@ -160,7 +160,25 @@ What the batch adds on top of the above:
   (`ImpactSystems`). Weapon meshes and animations: paths to fill in `Looks` and `Clips` (`UGTPWeaponComponent`)
   from the PC's report. Each missing asset is logged once; the game runs without it.
 
-Added controls: next weapon = mouse wheel down, 2, or left bumper on foot; previous weapon = wheel up.
+### Weapon wheel (2026-12-23)
+
+On foot, one key for the weapons: **Tab**, or the **left bumper**.
+
+- **Tapped** (under 0.15 s): the weapon comes out or goes away.
+- **Held**: the wheel opens, the game runs at a quarter of its speed and the view stops turning. The mouse, the right
+  stick or the mouse wheel chooses; letting go takes. The fists are at the top, then the weapons carried, clockwise.
+- **1, 2, 3** take a slot at once: fists, pistol, carbine. The mouse wheel alone still goes from one gun to the next.
+
+A menu, the map, death, a car or a lost window closes the wheel, takes nothing and gives the game its speed back.
+Before, 1 took the weapon out, 2 or the left bumper took the next one, and nothing showed what was carried.
+
+**What it has to do**, checked by `-FeelTest` in the game ([feel.md](feel.md)): open 0.2 s at most after the key goes
+down, never on a tap, the game at 25 % then back at 100 %, the slot chosen in hand 0.5 s after letting go. Then a
+player: he changes weapon without being told how, and never opens it by accident.
+
+Logic and drawings in `GTPWeaponWheel.h`, tested by `tools/combat/weapon_wheel_test.cpp`; keys in `UGTPCombatInput`,
+drawing in `GTPHudCombat::DrawWheel`. Not compiled nor played when written. At the wheel of a car nothing changes: only
+the pistol comes out there.
 
 ### Lyra port (evening of 13/11)
 

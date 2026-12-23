@@ -382,8 +382,9 @@ protected:
 	 * cars of a level are made in a side street ahead of a player who drives, out of his sight, 25 m from the road he
 	 * is on, and stand there until he comes by; they pull out behind him. Where no such street is found the car is
 	 * made as before (upstream, then in front, then anywhere). While it waits a car is not counted in the pursuit's
-	 * numbers (FGTPChaseTally), as a roadblock car is not: it stands by design. A unit left more than 180 m behind a
-	 * player who drives for 6 s is taken away out of his sight, as past the leash, once a car waits ahead of him in its place.
+	 * numbers (FGTPChaseTally), as a roadblock car is not: it stands by design. It is made 60 m from him or more (what
+	 * he drives in 3.5 s when that is more), 255 m at most. A unit left more than 110 m behind a player who drives for
+	 * 3 s is taken away out of his sight, as past the leash, once a car waits ahead of him in its place.
 	 * Gates 99 to 102: a unit within 80 m of him 5 to 43 % of the time with every car made behind him.
 	 * -PoliceIntercept=0 turns both off.
 	 */

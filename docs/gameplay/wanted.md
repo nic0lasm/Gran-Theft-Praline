@@ -25,7 +25,7 @@ Crimes add up: car theft, then a shot, then a hit on a police car is already 3 s
 
 ## Escalation
 
-See ADR-0004: level 1 one car at 70 km/h; 2 two cars at 90, one comes from in front; 3 three cars at 105 that ram, two roadblock cars; 4 and 5 four cars at 120 and 135 km/h. Officers get out when the player is on foot or has been still in a car for 2 s, and shoot from 2 stars when the player is aggressive, from 3 otherwise.
+See ADR-0004: level 1 one car at 70 km/h; 2 three cars at 90, one comes from in front; 3 four cars at 105 that ram, two roadblock cars; 4 and 5 four cars at 120 and 135 km/h. Officers get out when the player is on foot or has been still in a car for 2 s, and shoot from 2 stars when the player is aggressive, from 3 otherwise.
 
 **What a unit that rams still brakes for.** From three stars a unit rams: it does not brake for the player's car. Until gate 101 it looked at nothing at all ahead of it, and drove at 105 to 135 km/h into the parked cars, the roadblock cars of its own side, the other units and the people on the road. Gate 93's long take, three then four stars: four units with no wheel on the ground in a minute, one on its roof five seconds after it was made and 1.1 m higher than it was made, one 1.6 m higher six seconds after it backed off from a car 75 cm ahead of its bumper, one that had just slowed from 44 to 6 km/h where a roadblock car stood. Their lines all say `obstacle=-1`; none says what each of them climbed, so the cause is read from the code. A unit that rams now brakes for everything but the man it is after and the car he drives (`GTPPoliceTactics::ObstacleFor`). Held up 1.5 s behind a car nearer than 12 m, at whatever speed, it pushes through it for 3 s; behind a colleague or a person it waits (`IsHeldUp`, `ShovesThrough`), and a unit stopped 4 s far from the player still pushes through whatever holds it. The unit's line in the log says `met=` (nothing, quarry, police, person, other) after `obstacle=`. `-PoliceRamBlind`: as before. Not played yet.
 
@@ -181,6 +181,34 @@ Gate 75 passed and showed the police car at last: white, a blue band, a red stri
 - **Paint.** The 30 slots that have no paint were each asked for once (a line each in the log). The folder is now listed once from the asset registry and only what it holds is loaded.
 
 `-PoliceAvoid=0` turns the look for scenery and the straight way off (to compare). The unit's line every 3 s now ends with `scenery=<m> side=<-1|0|1> rounds=<n> stood=<n> straight=<0|1>`. Not compiled and not played at the time of writing: what the units do in the real streets is to be read at the next gate (the back-offs, `rounds`, the mean speed), and so is whether the box catches the ground on a ramp (a hit whose face looks up is taken for ground and left out).
+
+## A police car in the mirror: five flights measured, four changes (2026-12-23)
+
+**The criterion of this step.** Over five `-GTARun` flights: a police car within 80 m of the player at least 50 % of the time on average, no flight under 30 %, units at 25 km/h on average or more (point 4 of the grid). To be judged in the game, then by a player.
+
+**What was measured.** Four flights of one and the same build (gate 113) and that of gate 115, first minute: within 80 m 20, 28, 5, 12 and 8 % of the time, units at 33 to 42 km/h after a player at 57. From the tenth second on the units are 110 to 200 m behind and stay there. Half of their lines read the throttle fully down at 26 to 38 km/h: they pick up again, corner after corner, from corners taken at 17 km/h where he takes them at 35. The first car to wait for him in a side street is made 43 to 56 s after the start; four times of five it pulls out as he passes, but 3 to 4 s before the flight ends: these flights do not say how well it follows him afterwards. One gate said little: the same build gives 5 or 28 %.
+
+**What changes.**
+
+| | Until gate 115 | Now |
+| ---- | ---- | ---- |
+| Bends and braking planned by a unit (`GTPDrive::SetPoliceDriving`) | 6 and 4 m/s2 | 8 and 6 m/s2 |
+| A car that waits in a side street is made (`GTPPoliceIntercept::FSettings`) | 150 to 255 m from him (80 to 168 m for a flank car) | 60 to 255 m, and no nearer than what he drives in 3.5 s |
+| A unit left behind is replaced by one that waits (`FLeftBehind`) | past 180 m for 6 s | past 110 m for 3 s |
+| Cars at 2 and 3 stars (`GTPPoliceTactics::Profile`) | 2 and 3 | 3 and 4 |
+
+The faster bends rely on the lower centre of mass of the cars ([feel.md](feel.md)); the filmed flight's car keeps its own driving. The rule of 150 m stays for a replacement that has to drive to him. A car that waits is no longer counted as one: he comes to it, and it still counts for nothing in the pursuit until it pulls out.
+
+**What a model says** (`tools/vehicles/wanted_sim/pursuit_sim.cpp`: the game's own decisions, a simple car, the lanes of the map). It is kinder than the game, so only the difference counts.
+
+| Within 80 m of him | Until gate 115 | Now |
+| ---- | ---- | ---- |
+| The five flights measured | 29 % | 73 % |
+| The same, heavier traffic, slower cars, fewer places to wait | | 55 % |
+| 24 flights at random on the lanes of the map | 63 % | 76 % |
+| 16 flights at random in one-way streets | 52 % | 73 % |
+
+On the measured flights the unit replaced sooner counts the most (42 % without it). Tried and left out for want of any gain: more power for a unit left behind, a longer wait, a second car waiting. The units' average hardly moves (a car that pulls out starts from a standstill): the 60 % of the player's average asked by the `pursuit` step may well be missed while a police car is in the mirror. Not compiled nor played when written.
 
 ## Switches
 

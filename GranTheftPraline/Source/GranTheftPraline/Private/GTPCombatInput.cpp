@@ -6,11 +6,14 @@
 #include "GameFramework/PlayerController.h"
 #include "GTPCombat.h"
 #include "GTPCombatMelee.h"
+#include "GTPLog.h"
 #include "GTPWeapon.h"
 #include "GameFramework/Pawn.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 
 namespace
 {
@@ -43,6 +46,10 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		ReloadPad = MakeCombatAction(this, TEXT("IA_Combat_ReloadPad"), true);
 		NextWeapon = MakeCombatAction(this, TEXT("IA_Combat_NextWeapon"));
 		PrevWeapon = MakeCombatAction(this, TEXT("IA_Combat_PrevWeapon"));
+		WheelAction = MakeCombatAction(this, TEXT("IA_Combat_Wheel"));
+		FirstSlot = MakeCombatAction(this, TEXT("IA_Combat_Slot1"));
+		SecondSlot = MakeCombatAction(this, TEXT("IA_Combat_Slot2"));
+		ThirdSlot = MakeCombatAction(this, TEXT("IA_Combat_Slot3"));
 		AimPad = MakeCombatAction(this, TEXT("IA_Combat_AimPad"));
 		DriveByFire = MakeCombatAction(this, TEXT("IA_Combat_DriveByFire"), true);
 
@@ -52,14 +59,16 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		Context->MapKey(Fire, EKeys::LeftMouseButton);
 		Context->MapKey(Fire, EKeys::Gamepad_RightTriggerAxis);
 		Context->MapKey(ReloadAction, EKeys::R);
-		Context->MapKey(Holster, EKeys::One);
 		Context->MapKey(Holster, EKeys::Gamepad_DPad_Down);
 		Context->MapKey(Shoulder, EKeys::X);
 		Context->MapKey(Shoulder, EKeys::Gamepad_DPad_Left);
 		Context->MapKey(NextWeapon, EKeys::MouseScrollDown);
-		Context->MapKey(NextWeapon, EKeys::Two);
-		Context->MapKey(NextWeapon, EKeys::Gamepad_LeftShoulder);
 		Context->MapKey(PrevWeapon, EKeys::MouseScrollUp);
+		Context->MapKey(WheelAction, EKeys::Tab);
+		Context->MapKey(WheelAction, EKeys::Gamepad_LeftShoulder);
+		Context->MapKey(FirstSlot, EKeys::One);
+		Context->MapKey(SecondSlot, EKeys::Two);
+		Context->MapKey(ThirdSlot, EKeys::Three);
 
 		// At the wheel: the triggers drive, so the gamepad aims with the left bumper.
 		VehicleContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Combat_Vehicle"), RF_Transient);
@@ -93,6 +102,11 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		Enhanced->BindAction(DodgeAction, ETriggerEvent::Started, this, &UGTPCombatInput::OnDodge);
 		Enhanced->BindAction(NextWeapon, ETriggerEvent::Started, this, &UGTPCombatInput::OnNextWeapon);
 		Enhanced->BindAction(PrevWeapon, ETriggerEvent::Started, this, &UGTPCombatInput::OnPrevWeapon);
+		Enhanced->BindAction(WheelAction, ETriggerEvent::Started, this, &UGTPCombatInput::OnWheelPressed);
+		Enhanced->BindAction(WheelAction, ETriggerEvent::Completed, this, &UGTPCombatInput::OnWheelReleased);
+		Enhanced->BindAction(FirstSlot, ETriggerEvent::Started, this, &UGTPCombatInput::OnFirstSlot);
+		Enhanced->BindAction(SecondSlot, ETriggerEvent::Started, this, &UGTPCombatInput::OnSecondSlot);
+		Enhanced->BindAction(ThirdSlot, ETriggerEvent::Started, this, &UGTPCombatInput::OnThirdSlot);
 		Enhanced->BindAction(AimPad, ETriggerEvent::Started, this, &UGTPCombatInput::OnAimPadStarted);
 		Enhanced->BindAction(AimPad, ETriggerEvent::Completed, this, &UGTPCombatInput::OnAimEnded);
 		Enhanced->BindAction(DriveByFire, ETriggerEvent::Started, this, &UGTPCombatInput::OnFireStarted);
@@ -129,6 +143,7 @@ void UGTPCombatInput::UpdateContext(EMode Mode)
 	if (!bOnFoot)
 	{
 		bAimHeld = false;
+		CancelWheel();
 	}
 	const UGTPWeaponComponent* Weapon = bOnFoot ? GetWeapon() : nullptr;
 	Set(FightContext, bOnFoot && bAimHeld, DriveByFirePriority);
@@ -221,6 +236,10 @@ void UGTPCombatInput::OnAimEnded()
 
 void UGTPCombatInput::OnFireStarted()
 {
+	if (Wheel.IsOpen())
+	{
+		return; // choosing, not shooting
+	}
 	UGTPWeaponComponent* Weapon = GetWeapon();
 	if (Weapon && Weapon->IsDrawn())
 	{
@@ -295,6 +314,11 @@ void UGTPCombatInput::OnAimPadStarted()
 
 void UGTPCombatInput::OnNextWeapon()
 {
+	if (Wheel.IsPressed())
+	{
+		Wheel.Notch(1);
+		return;
+	}
 	if (UGTPWeaponComponent* Weapon = GetWeapon())
 	{
 		Weapon->CycleWeapon(1);
@@ -303,8 +327,133 @@ void UGTPCombatInput::OnNextWeapon()
 
 void UGTPCombatInput::OnPrevWeapon()
 {
+	if (Wheel.IsPressed())
+	{
+		Wheel.Notch(-1);
+		return;
+	}
 	if (UGTPWeaponComponent* Weapon = GetWeapon())
 	{
 		Weapon->CycleWeapon(-1);
 	}
+}
+
+void UGTPCombatInput::ListSlots(const UGTPWeaponComponent& Weapon)
+{
+	WheelKinds.Reset();
+	for (int32 K = 0; K < static_cast<int32>(GTPArsenal::EKind::Count); ++K)
+	{
+		const GTPArsenal::EKind Kind = static_cast<GTPArsenal::EKind>(K);
+		if (Weapon.Carries(Kind))
+		{
+			WheelKinds.Add(Kind);
+		}
+	}
+}
+
+void UGTPCombatInput::OnWheelPressed()
+{
+	if (const UGTPWeaponComponent* Weapon = GetWeapon())
+	{
+		ListSlots(*Weapon);
+		Wheel.Press(WheelKinds.Num() + 1, Weapon->IsDrawn() ? WheelKinds.Find(Weapon->GetKind()) + 1 : 0);
+	}
+}
+
+void UGTPCombatInput::OnWheelReleased()
+{
+	const GTPWeaponWheel::EResult Result = Wheel.Release();
+	ShowWheel(false);
+	if (Result == GTPWeaponWheel::EResult::Tap)
+	{
+		OnHolster();
+	}
+	else if (Result == GTPWeaponWheel::EResult::Pick)
+	{
+		TakeSlot(Wheel.GetSlot());
+	}
+}
+
+void UGTPCombatInput::TakeSlot(int32 Slot)
+{
+	CancelWheel();
+	UGTPWeaponComponent* Weapon = GetWeapon();
+	if (!Weapon)
+	{
+		return;
+	}
+	ListSlots(*Weapon);
+	if (Slot <= 0)
+	{
+		Weapon->SetDrawn(false);
+	}
+	else if (WheelKinds.IsValidIndex(Slot - 1))
+	{
+		Weapon->TakeOut(WheelKinds[Slot - 1]);
+	}
+	else
+	{
+		return;
+	}
+	if (bAimHeld)
+	{
+		// The aim button is still down: it now raises the gun, or the fists.
+		if (UGTPCombatMeleeComponent* Fists = GetFists())
+		{
+			Fists->SetGuard(!Weapon->IsDrawn());
+		}
+		Weapon->SetAiming(Weapon->IsDrawn());
+	}
+	GTP_TRACE(LogGTPCombat, TEXT("weapon wheel: slot %d of %d taken, %s"), Slot, WheelKinds.Num() + 1,
+		Weapon->IsDrawn() ? *Weapon->GetWeaponKey().ToString() : TEXT("fists"));
+}
+
+void UGTPCombatInput::TickWheel()
+{
+	APlayerController* Controller = Owner.Get();
+	if (!Controller || !Wheel.IsPressed())
+	{
+		return;
+	}
+	// The window lost the focus with the key down: its release never comes, the game must not stay slowed.
+	const ULocalPlayer* Player = Controller->GetLocalPlayer();
+	const UEnhancedInputLocalPlayerSubsystem* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	bool bDown = false;
+	if (Input)
+	{
+		for (const FKey& Key : Input->QueryKeysMappedToAction(WheelAction))
+		{
+			bDown = bDown || Controller->IsInputKeyDown(Key);
+		}
+	}
+	if (!bDown)
+	{
+		CancelWheel();
+		return;
+	}
+	float MouseX = 0.f, MouseY = 0.f, StickX = 0.f, StickY = 0.f;
+	Controller->GetInputMouseDelta(MouseX, MouseY);
+	Controller->GetInputAnalogStickState(EControllerAnalogStick::CAS_RightStick, StickX, StickY);
+	Wheel.Hold(static_cast<float>(FApp::GetDeltaTime()), MouseX, MouseY, StickX, StickY, WheelSettings);
+	ShowWheel(Wheel.IsOpen());
+}
+
+void UGTPCombatInput::CancelWheel()
+{
+	Wheel.Cancel();
+	ShowWheel(false);
+}
+
+void UGTPCombatInput::ShowWheel(bool bShow)
+{
+	APlayerController* Controller = Owner.Get();
+	if (bShow == bWheelShown || !Controller)
+	{
+		return;
+	}
+	bWheelShown = bShow;
+	Controller->SetIgnoreLookInput(bShow);
+	UGameplayStatics::SetGlobalTimeDilation(Controller, bShow ? WheelSettings.TimeScale : 1.f);
+	GTP_TRACE(LogGTPCombat, TEXT("weapon wheel: %s, %d slots, game at %.0f %%"), bShow ? TEXT("open") : TEXT("closed"), Wheel.GetSlots(),
+		(bShow ? WheelSettings.TimeScale : 1.f) * 100.f);
 }

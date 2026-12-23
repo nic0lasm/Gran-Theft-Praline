@@ -102,6 +102,7 @@ void AGTPHUD::DrawHUD()
 	{
 		Minimap->Draw(Canvas, PC, Scale);
 	}
+	GTPHudCombat::DrawWheel(Canvas, PC, Scale);
 }
 
 float AGTPHUD::DrawDriving(float Scale)

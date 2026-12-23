@@ -285,19 +285,26 @@ int main()
 	{
 		const FLeftBehind L;
 		float Seconds = 0.f;
-		for (int Frame = 0; Frame < 119; ++Frame)
+		for (int Frame = 0; Frame < 59; ++Frame)
 		{
-			Seconds = LeftBehindSeconds(Seconds, 0.05f, 220.f, 60.f, 3, L);
+			Seconds = LeftBehindSeconds(Seconds, 0.05f, 150.f, 60.f, 3, L);
 		}
-		CHECK(Seconds < L.Seconds && Seconds > 5.9f);
-		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 60.f, 3, L) >= L.Seconds);
+		CHECK(Seconds < L.Seconds && Seconds > 2.9f);
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 150.f, 60.f, 3, L) >= L.Seconds - 0.001f);
 		// Not while it is near, not behind a player who hardly moves, not at one star.
-		CHECK(LeftBehindSeconds(Seconds, 0.05f, 170.f, 60.f, 3, L) == 0.f);
-		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 20.f, 3, L) == 0.f);
-		CHECK(LeftBehindSeconds(Seconds, 0.05f, 220.f, 60.f, 1, L) == 0.f);
-		// Taken away after 6 s of it, while another unit drives after him, none waits, and not a unit just made.
-		CHECK(TakenAway(6.f, 30.f, 1, 0, L) && TakenAway(9.f, 12.f, 2, 0, L));
-		CHECK(!TakenAway(5.9f, 30.f, 1, 0, L) && !TakenAway(6.f, 11.f, 1, 0, L) && !TakenAway(6.f, 30.f, 0, 0, L) && !TakenAway(6.f, 30.f, 1, 1, L));
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 105.f, 60.f, 3, L) == 0.f);
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 150.f, 20.f, 3, L) == 0.f);
+		CHECK(LeftBehindSeconds(Seconds, 0.05f, 150.f, 60.f, 1, L) == 0.f);
+		// Taken away after 3 s of it, while another unit drives after him, none waits, and not a unit just made.
+		CHECK(TakenAway(3.f, 30.f, 1, 0, L) && TakenAway(9.f, 8.f, 2, 0, L));
+		CHECK(!TakenAway(2.9f, 30.f, 1, 0, L) && !TakenAway(3.f, 7.f, 1, 0, L) && !TakenAway(3.f, 30.f, 0, 0, L) && !TakenAway(3.f, 30.f, 1, 1, L));
+	}
+	{
+		// The nearest place to wait: 60 m, and what he drives in 3.5 s when that is more (96 m at 99 km/h), in the lanes' unit.
+		const FSettings Game;
+		CHECK(NearestFor(0.f, Game) == 6000.f && NearestFor(50.f, Game) == 6000.f);
+		CHECK(std::fabs(NearestFor(99.f, Game) - 9625.f) < 1.f);
+		CHECK(NearestFor(200.f, Game) < Game.Farthest);
 	}
 
 	// --- The flight of gates 93 and 102, replayed --------------------------------------------------------------------

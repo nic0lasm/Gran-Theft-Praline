@@ -90,6 +90,7 @@ int main()
 		CHECK(Profile(2, 9).RoadblockCars == 0 && Profile(3, 9).RoadblockCars == 2);
 		CHECK(!Profile(1, 9).bFlank && Profile(2, 9).bFlank);
 		CHECK(Profile(5, 2).Cars == 2);
+		CHECK(Profile(1, 4).Cars == 1 && Profile(2, 4).Cars == 3 && Profile(3, 4).Cars == 4 && Profile(5, 4).Cars == 4);
 		CHECK(Profile(1, 9).ChaseKmh >= 70.f && Profile(5, 9).ChaseKmh >= 130.f);
 		// Ahead of the player: in front yes, behind and beside no.
 		CHECK(IsAhead(100.f, 5.f, 1.f, 0.f, 0.8f));

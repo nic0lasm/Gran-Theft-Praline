@@ -1,12 +1,15 @@
 #include "GTPHudCombat.h"
 
 #include "GTPCombat.h"
+#include "GTPCombatInput.h"
 #include "GTPHealth.h"
 #include "GTPHudMath.h"
 #include "GTPLocalization.h"
 #include "GTPMinimap.h"
+#include "GTPPlayerController.h"
 #include "GTPWeapon.h"
 #include "CanvasItem.h"
+#include "RenderUtils.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -39,7 +42,19 @@ namespace
 		}
 	}
 
-	void Text(UCanvas* Canvas, const FText& Value, const FVector2D& At, float Scale, const FLinearColor& Color)
+	/** Four corners in order, filled. */
+	void Quad(UCanvas* Canvas, const FVector2D (&P)[4], const FLinearColor& Color)
+	{
+		for (int32 Half = 0; Half < 2; ++Half)
+		{
+			FCanvasTriangleItem Item(P[0], P[Half + 1], P[Half + 2], GWhiteTexture);
+			Item.SetColor(Color);
+			Item.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Item);
+		}
+	}
+
+	void Text(UCanvas* Canvas, const FText& Value, const FVector2D& At, float Scale, const FLinearColor& Color, bool bCentred = false)
 	{
 		const UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 		if (!Font)
@@ -49,6 +64,7 @@ namespace
 		FCanvasTextItem Item(At, Value, Font, Color);
 		Item.Scale = FVector2D(Scale);
 		Item.BlendMode = SE_BLEND_Translucent;
+		Item.bCentreX = bCentred;
 		Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.85f), FVector2D(1.f, 1.f));
 		Canvas->DrawItem(Item);
 	}
@@ -135,4 +151,68 @@ bool GTPHudCombat::Draw(UCanvas* Canvas, const APlayerController* Controller, fl
 		}
 	}
 	return bDrewReticle;
+}
+
+void GTPHudCombat::DrawWheel(UCanvas* Canvas, const AGTPPlayerController* Controller, float Scale)
+{
+	const UGTPCombatInput* Input = Controller ? Controller->GetCombatInput() : nullptr;
+	const UGTPWeaponComponent* Weapon = Input ? UGTPWeaponComponent::FindHeld(Controller->GetPawn()) : nullptr;
+	if (!Canvas || !Weapon || !Input->GetWheel().IsOpen())
+	{
+		return;
+	}
+	const GTPWeaponWheel::FWheel& Wheel = Input->GetWheel();
+	const TArray<GTPArsenal::EKind>& Kinds = Input->GetWheelKinds();
+	const FVector2D Centre(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+	const float Outer = 240.f * Scale, Inner = 105.f * Scale, Middle = 172.f * Scale, Size = 58.f * Scale;
+
+	// The street behind steps back.
+	FCanvasTileItem Veil(FVector2D::ZeroVector, FVector2D(Canvas->ClipX, Canvas->ClipY), FLinearColor(0.f, 0.f, 0.f, 0.3f));
+	Veil.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Veil);
+
+	auto Rim = [&Centre](float Angle, float Radius) { return Centre + FVector2D(FMath::Sin(Angle), -FMath::Cos(Angle)) * Radius; };
+	const float Half = PI / static_cast<float>(Wheel.GetSlots()) - 0.02f;
+	for (int32 Slot = 0; Slot < Wheel.GetSlots(); ++Slot)
+	{
+		const bool bChosen = Slot == Wheel.GetSlot();
+		const FLinearColor Back = bChosen ? FLinearColor(0.82f, 0.8f, 0.74f, 0.88f) : FLinearColor(0.f, 0.f, 0.f, 0.55f);
+		const FLinearColor Front = bChosen ? FLinearColor(0.02f, 0.02f, 0.02f, 1.f) : FLinearColor(0.93f, 0.93f, 0.9f, 1.f);
+		const float Angle = GTPWeaponWheel::SlotAngle(Slot, Wheel.GetSlots());
+		constexpr int32 Steps = 18;
+		for (int32 Step = 0; Step < Steps; ++Step)
+		{
+			const float A = Angle - Half + 2.f * Half * static_cast<float>(Step) / Steps;
+			const float B = Angle - Half + 2.f * Half * static_cast<float>(Step + 1) / Steps;
+			Quad(Canvas, {Rim(A, Inner), Rim(A, Outer), Rim(B, Outer), Rim(B, Inner)}, Back);
+		}
+		const FVector2D At = Rim(Angle, Middle);
+		const GTPWeaponWheel::FDrawing Drawing = GTPWeaponWheel::DrawingOf(Kinds.IsValidIndex(Slot - 1) ? static_cast<int>(Kinds[Slot - 1]) : -1);
+		for (int32 Index = 0; Index < Drawing.Count; ++Index)
+		{
+			const GTPWeaponWheel::FQuad& Shape = Drawing.Quads[Index];
+			FVector2D P[4];
+			for (int32 Corner = 0; Corner < 4; ++Corner)
+			{
+				P[Corner] = At + FVector2D(Shape.X[Corner], Shape.Y[Corner]) * Size;
+			}
+			Quad(Canvas, P, Front);
+		}
+		if (!Controller->IsUsingGamepad() && Slot < 3)
+		{
+			// The key that takes it without the wheel.
+			Text(Canvas, FText::AsNumber(Slot + 1), At + FVector2D(0.f, 40.f * Scale), 0.7f * Scale, Front, true);
+		}
+	}
+
+	const int32 Chosen = Wheel.GetSlot() - 1;
+	const bool bGun = Kinds.IsValidIndex(Chosen);
+	const FString Key = bGun ? Weapon->GetKeyOf(Kinds[Chosen]).ToString() : FString(TEXT("Weapon.Fist"));
+	Text(Canvas, FText::FromString(GTPLocString(TCHAR_TO_UTF8(*Key))), Centre - FVector2D(0.f, 24.f * Scale), 0.9f * Scale, FLinearColor::White, true);
+	if (bGun)
+	{
+		const GTPWeapon::FState& State = Weapon->GetStateOf(Kinds[Chosen]);
+		Text(Canvas, FText::FromString(FString::Printf(TEXT("%d / %d"), State.Magazine, State.Reserve)), Centre + FVector2D(0.f, 4.f * Scale), 0.9f * Scale,
+			State.Magazine + State.Reserve > 0 ? FLinearColor(0.85f, 0.85f, 0.82f) : FLinearColor(0.95f, 0.3f, 0.25f), true);
+	}
 }

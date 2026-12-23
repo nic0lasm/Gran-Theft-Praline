@@ -175,7 +175,12 @@ float UGTPWeaponComponent::GetSecondsSinceShot() const
 
 FName UGTPWeaponComponent::GetWeaponKey() const
 {
-	const int32 K = static_cast<int32>(Loadout.CurrentKind());
+	return GetKeyOf(Loadout.CurrentKind());
+}
+
+FName UGTPWeaponComponent::GetKeyOf(GTPArsenal::EKind Kind) const
+{
+	const int32 K = static_cast<int32>(Kind);
 	return WeaponKeys.IsValidIndex(K) ? WeaponKeys[K] : NAME_None;
 }
 
@@ -297,22 +302,28 @@ bool UGTPWeaponComponent::SelectKind(GTPArsenal::EKind Kind)
 void UGTPWeaponComponent::CycleWeapon(int32 Step)
 {
 	BuildLoadout();
-	const GTPArsenal::EKind Next = Loadout.Next(Step < 0 ? -1 : 1);
-	if (IsDriveBy() && !Loadout.Specs[static_cast<size_t>(Next)].bOneHanded)
+	TakeOut(Loadout.Next(Step < 0 ? -1 : 1));
+}
+
+bool UGTPWeaponComponent::TakeOut(GTPArsenal::EKind Kind)
+{
+	BuildLoadout();
+	if (!Loadout.Has(Kind) || (IsDriveBy() && !Loadout.Specs[static_cast<size_t>(Kind)].bOneHanded))
 	{
-		return; // two hands on a long weapon and one on the wheel: no
+		return false; // two hands on a long weapon and one on the wheel: no
 	}
 	const bool bWasDrawn = bDrawn;
-	SelectKind(Next);
+	const bool bChanged = SelectKind(Kind);
 	if (!bWasDrawn)
 	{
 		SetDrawn(true);
 	}
-	else
+	else if (bChanged)
 	{
 		SetComponentTickEnabled(true);
 		PlayClip(TEXT("_Draw"));
 	}
+	return true;
 }
 
 void UGTPWeaponComponent::GiveWeapon(GTPArsenal::EKind Kind, int32 Reserve)

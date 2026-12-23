@@ -164,7 +164,27 @@ Ce que le lot ajoute, au-dessus de ce qui précède :
   (`UGTPWeaponComponent`) d'après le rapport du PC. Chaque asset absent est signalé une fois dans le journal ;
   le jeu tourne sans.
 
-Commandes ajoutées : arme suivante = molette, 2, ou bumper gauche à pied ; arme précédente = molette vers le haut.
+### Roue des armes (23/12/2026)
+
+À pied, une seule touche pour les armes : **Tab**, ou le **bumper gauche**.
+
+- **Appui bref** (moins de 0,15 s) : l'arme sort ou se range.
+- **Appui maintenu** : la roue s'ouvre, le jeu tourne au quart de sa vitesse et la vue ne bouge plus. La souris, le
+  stick droit ou la molette choisit ; relâcher prend l'arme. Les poings sont en haut, puis les armes portées, dans le
+  sens des aiguilles d'une montre.
+- **1, 2, 3** prennent une case tout de suite : poings, pistolet, carabine. La molette seule passe toujours d'une arme
+  à feu à l'autre.
+
+Un menu, la carte, la mort, une voiture ou une fenêtre qui perd la main ferment la roue, ne prennent rien et rendent au
+jeu sa vitesse. Avant, 1 sortait l'arme, 2 ou le bumper gauche prenait la suivante, et rien ne montrait ce qu'on portait.
+
+**Ce qu'elle doit faire**, vérifié par `-FeelTest` dans le jeu ([feel.fr.md](feel.fr.md)) : s'ouvrir 0,2 s au plus après
+l'appui, jamais sur un appui bref, le jeu à 25 % puis de nouveau à 100 %, l'arme choisie en main 0,5 s après avoir
+relâché. Puis un joueur : il change d'arme sans qu'on lui explique, et ne l'ouvre jamais par accident.
+
+Logique et dessins dans `GTPWeaponWheel.h`, testés par `tools/combat/weapon_wheel_test.cpp` ; touches dans
+`UGTPCombatInput`, dessin dans `GTPHudCombat::DrawWheel`. Ni compilée ni jouée au moment d'écrire. Au volant, rien ne
+change : seul le pistolet y sort.
 
 ### Portage Lyra (13/11 au soir)
 
