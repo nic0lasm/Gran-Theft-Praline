@@ -96,8 +96,8 @@ protected:
 	FSoftObjectPath PlayerScalpHair;
 
 	/**
-	 * Our own short hair for the same place, worn instead when it is in the project: tools/character/make_scalp_hair.py
-	 * makes it (the pack's maps leave a line of bare skin down the back of the head). -PlayerScalp=pack: the pack's.
+	 * The same short hair mended, worn instead when it is in the project: tools/character/make_scalp_hair.py makes it
+	 * (the pack's maps leave a line of bare skin down the back of the head). -PlayerScalp=pack: the pack's.
 	 */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
 	FSoftObjectPath PlayerScalpHairOwn;

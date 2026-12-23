@@ -87,6 +87,22 @@ int32 AGTPParkedCars::Build(const FString& File)
 			}
 			continue;
 		}
+		// Started inside a solid volume, the trace answers with its own start, 5 m up: looked for again without it.
+		FCollisionQueryParams Without = Params;
+		for (int32 Try = 0; Try < 4 && Hit.bStartPenetrating && Hit.GetComponent(); ++Try)
+		{
+			Without.AddIgnoredComponent(Hit.GetComponent());
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Top, Top - FVector(0.0, 0.0, 3500.0), ECC_Visibility, Without)
+				&& !GetWorld()->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0.0, 0.0, 3500.0), Ground, Without))
+			{
+				break;
+			}
+		}
+		if (Hit.bStartPenetrating || !Hit.bBlockingHit)
+		{
+			++Missed;
+			continue;
+		}
 		// Same model and colour at every run: picked from the slot position.
 		const uint32 Seed = HashCombine(GetTypeHash(FMath::RoundToInt(SlotX)), GetTypeHash(FMath::RoundToInt(SlotY)));
 		UHierarchicalInstancedStaticMeshComponent* Model = Models[Seed % static_cast<uint32>(Models.Num())];

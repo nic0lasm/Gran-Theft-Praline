@@ -2007,7 +2007,7 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		});
 	}
 	UTexture* Baked = nullptr;
-	if (Style && Under != Style && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
+	if (!bFemale && Style && Under != Style && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
 	{
 		Baked = Cast<UTexture>(CrowdScalpHair.TryLoad());
 	}

@@ -298,11 +298,12 @@ protected:
 	float CrowdNeckTuckCm = 4.f;
 
 	/**
-	 * Short hair painted under the styles that paint none themselves, when it is in the project
-	 * (tools/character/make_scalp_hair.py, the hero's); otherwise the pack's own fade or coils.
+	 * Short hair painted under the men's styles that paint none themselves, when it is in the project
+	 * (tools/character/make_scalp_hair.py, the hero's); otherwise the pack's own fade. The women have its coils, which
+	 * cover the whole skull.
 	 */
 	UPROPERTY(Config)
-	FSoftObjectPath CrowdScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair.T_GTP_ShortHair"));
+	FSoftObjectPath CrowdScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_FadeHair.T_GTP_FadeHair"));
 
 	/**
 	 * A person's groom shows and ticks within this distance of the player (cm); beyond it the far hair mesh and the

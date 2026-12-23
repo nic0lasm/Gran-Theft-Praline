@@ -58,6 +58,10 @@ Depuis le candidat 64 la foule porte les cheveux de City Sample, montés comme C
   de chaque groom pour chaque visage (`<sexe>/GroomBindings/GB_<maillage du visage>_<groom>`), les maillages de cheveux
   montrés de loin (`…_Helmet_LOD5`, `…_Mesh_LOD5`), les textures précalculées du crâne (`…_baked`) et les sourcils
   précalculés (`Eyebrows_*_baked`). La coiffure nommée dans `CrowdHairKeptForPlayer` (`PulledBack`) est laissée au joueur.
+  Les cheveux sont dessinés là où est la tête dans la même image (`r.HairStrands.SwapType=3` dans `DefaultEngine.ini`) :
+  le réglage d'origine du moteur (2) lit la place de la tête quand la coiffure est mise à jour, avant que la foule bouge,
+  et ceux qui marchent avaient leurs cheveux une image derrière eux (passante au crâne à moitié nu, visite du
+  23 décembre ; lu dans le moteur, à juger sur images).
 - **Près du joueur, le groom** : un composant groom sur le visage, avec la liaison de ce groom pour ce visage et le groom
   que la liaison nomme (deux têtes du pack peuvent avoir un groom du même nom ; une liaison ne tient que sur le sien). En
   cartes de cheveux (`bCrowdGroomCards`, le `bUseCards` du composant), et seulement les grooms qui ont des cartes : les

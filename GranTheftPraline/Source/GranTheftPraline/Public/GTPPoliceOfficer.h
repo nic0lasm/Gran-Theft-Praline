@@ -87,9 +87,11 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
 	FSoftObjectPath UniformFace;
 
-	/** Short hair painted on that head (tools/character/make_scalp_hair.py, the hero's); not there = a bare head, as before. */
+	/** Short hair painted on that head: the first of these that is in the project (the hero's, then the pack's); none = bare. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
-	FSoftObjectPath UniformScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair.T_GTP_ShortHair"));
+	FSoftObjectPath UniformScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_FadeHair.T_GTP_FadeHair"));
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
+	FSoftObjectPath UniformScalpHairElse = FSoftObjectPath(TEXT("/Game/Crowd/Character/Shared/Textures/Hair/Hair_S_AfroFade_baked/Hair_S_AfroFade_baked.Hair_S_AfroFade_baked"));
 
 	/** Shoulders of the head mesh this far under the shirt (cm): the skin came through it when he runs. 0 = as made. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")

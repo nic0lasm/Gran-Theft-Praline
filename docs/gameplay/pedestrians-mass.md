@@ -53,6 +53,9 @@ Since candidate 64 the crowd wears City Sample's own hair, the way City Sample p
   (`Hair_<size>_<style>`), their hair cards (`…_CardsMesh_Group0_LOD0` to `LOD4`), the bindings Epic made of every groom
   for every face (`<sex>/GroomBindings/GB_<face mesh>_<groom>`), the hair meshes shown from a distance
   (`…_Helmet_LOD5`, `…_Mesh_LOD5`), the baked scalp textures (`…_baked`) and the baked eyebrows (`Eyebrows_*_baked`).
+  The hair is drawn where the head is in the same frame (`r.HairStrands.SwapType=3` in `DefaultEngine.ini`): the engine's
+  default (2) reads the place of the head when the groom ticks, before the crowd is moved, so walkers wore their hair one
+  frame behind them (woman with half a bare skull, visit of 23 December; read in the engine, to be judged on pictures).
   The style named in `CrowdHairKeptForPlayer` (`PulledBack`) is left to the player.
 - **Near the player, the groom**: a groom component on the face, with the binding of that groom for that face and the
   groom the binding names (two heads of the pack can have a groom of the same name; a binding holds only on its own).

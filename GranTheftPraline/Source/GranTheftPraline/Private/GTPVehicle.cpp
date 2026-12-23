@@ -1293,14 +1293,24 @@ namespace GTPLaunchStraight
 	// The road under At, searched from 3 m above RefZ (under the trees and lamps over the road) to 20 m below.
 	bool GroundZ(const UWorld& World, const FVector2D& At, double RefZ, const FCollisionQueryParams& Params, double& OutZ)
 	{
-		FHitResult Hit;
-		if (!World.LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, RefZ + 300.0), FVector(At.X, At.Y, RefZ - 2000.0),
-			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		// A volume the search starts inside answers with that start: looked for again without it.
+		FCollisionQueryParams Without = Params;
+		for (int32 Try = 0; Try < 4; ++Try)
 		{
-			return false;
+			FHitResult Hit;
+			if (!World.LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, RefZ + 300.0), FVector(At.X, At.Y, RefZ - 2000.0),
+				FCollisionObjectQueryParams(ECC_WorldStatic), Without))
+			{
+				return false;
+			}
+			if (!Hit.bStartPenetrating || !Hit.GetComponent())
+			{
+				OutZ = Hit.ImpactPoint.Z;
+				return !Hit.bStartPenetrating;
+			}
+			Without.AddIgnoredComponent(Hit.GetComponent());
 		}
-		OutZ = Hit.ImpactPoint.Z;
-		return true;
+		return false;
 	}
 
 	// The longest stretch of Line a car-wide box, 0.45 to 1.55 m above the road, crosses without

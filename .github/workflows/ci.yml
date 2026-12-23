@@ -151,6 +151,12 @@ jobs:
           /tmp/body_space_test
           printf '#include "GTPBodySpace.h"\nint main() { return 0; }\n' > /tmp/hdr_space.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_space.cpp
+      - name: The road under a lane, not the cornices and signs above it
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/street_height_test.cpp -o /tmp/street_height_test
+          /tmp/street_height_test
+          printf '#include "GTPStreetHeight.h"\nint main() { return 0; }\n' > /tmp/hdr_height.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_height.cpp
       - name: Hit, fall and ragdoll rules (a body that fell stays with its person)
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror tools/ragdoll/impact_sim.cpp -o /tmp/impact_sim
