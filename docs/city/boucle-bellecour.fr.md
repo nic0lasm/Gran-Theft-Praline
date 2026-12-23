@@ -59,8 +59,8 @@ photos du même mur sont superposées : les arbres et les voitures, jamais au m�
 disparaissent.
 
 Le côté est de la rue (îlot 134 et sud du 121) garde ses façades détaillées : vues dans le jeu, elles
-ont déjà un vrai relief et de vrais noms. Il reste à nommer leurs devantures fermées, surtout rue des
-Archers.
+ont déjà un vrai relief et de vrais noms. Leurs devantures vides ont reçu le nom lu sur les photos,
+45 en tout sur la boucle ; celles qui sont en réalité une porte ou un mur restent sans nom.
 
 Limites connues : la rue latérale de l'îlot 133 est couverte sur 18 m des 24, avec l'ancienne photo
 moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo.

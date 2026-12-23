@@ -17,6 +17,10 @@ try:
     import walk
 except ImportError:         # needs opencv
     walk = None
+try:
+    import names
+except ImportError:         # needs Pillow
+    names = None
 
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
@@ -117,6 +121,26 @@ class PhotoFronts(unittest.TestCase):
     def test_plane_of_a_picture(self):
         fit = walk.plane_of([[0, 0, 1, 2], [10, 0, 11, 2], [10, 20, 11, 22], [0, 20, 1, 22]])
         self.assertTrue(np.allclose(fit @ [5, 5, 1] / (fit @ [5, 5, 1])[2], [6, 7, 1]))
+
+    def test_every_name_has_its_sign_and_its_own_shopfront(self):
+        folder = os.path.join(HERE, "names")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                zone = json.load(f)
+            self.assertEqual({n for _, _, n in zone["at"]}, set(zone["signs"]))
+            places = [(x, z) for x, z, _ in zone["at"]]
+            self.assertEqual(len(places), len(set(places)))
+
+    @unittest.skipUnless(names, "Pillow is not installed")
+    def test_a_name_hangs_on_the_fascia_and_reads_from_the_street(self):
+        row = dict(typology="haussmann", kind="shopfront_closed", building_id="b", width_m="3.3", height_m="4.2",
+                   ue_x="1000", ue_y="5000", ue_z="-60", ue_yaw="0")           # looks towards + x
+        p, n = names.corners(row)
+        self.assertEqual(n, [1.0, 0.0, 0.0])
+        self.assertTrue(all(9.95 < q[0] < 10.25 for q in p))
+        self.assertAlmostEqual((p[0][1] + p[2][1]) / 2, -0.6 + 2.95)
+        self.assertGreater(p[0][2], p[1][2])        # from the street, looking towards - x, + z is on the left
+        self.assertAlmostEqual(p[0][2] - p[1][2], 2.62)
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:

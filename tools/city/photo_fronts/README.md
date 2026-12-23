@@ -51,6 +51,14 @@ openings, string courses and cornices in relief. Nothing is removed from the map
 6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor. `GTP_PHOTO_FRONTS=0` takes the panels out.
 
+## Names of the empty shopfronts
+
+The kit facades leave the fascia empty where OpenStreetMap has no shop at that very place. `names.py
+<zone> --modules <gen folder>/facade_modules.csv --out <folder>` hangs the real name there: `names/<zone>.json`
+lists the names, their colours and their places, read on the street pictures. A bay that is a door or
+a wall in the street gets none. It writes the same three files as `build.py`, for the same step 6.
+Needs Pillow.
+
 Tests: `python3 tools/city/tests/test_photo_fronts.py`.
 
 ## Sources and licences
