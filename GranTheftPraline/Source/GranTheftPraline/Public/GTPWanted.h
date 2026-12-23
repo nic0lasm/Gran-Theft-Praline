@@ -4,6 +4,7 @@
 #include "GTPPoliceBrainLogic.h"
 #include "GTPPoliceTactics.h"
 #include "GTPPoliceIntercept.h"
+#include "GTPPoliceRush.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 #include "UObject/SoftObjectPath.h"
@@ -367,7 +368,8 @@ protected:
 	/**
 	 * A car sent after a player who drives is made upstream of him: on the lanes that lead to the one he is on,
 	 * behind him, at the distances of the ring (a replacement: of a replacement), and it rolls from its first frame
-	 * at his speed, UpstreamStartKmh at most (GTPPoliceUpstream.h). It has his road to drive and nothing else.
+	 * at his speed, UpstreamStartKmh at most, and no faster than the bends and the cars ahead of it let it
+	 * (GTPPoliceUpstream.h, GTPPoliceRush::RollFor). It has his road to drive and nothing else.
 	 * Made on any lane of the ring it had the one-way streets to drive round first (gates 83 to 91: nearest unit
 	 * 98 to 165 m away on average, within 80 m 0 % of the time at gate 91). The flank cars of a level still come
 	 * from in front. -PoliceUpstream=0 turns it off.
@@ -375,8 +377,9 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
 	bool bUpstreamSpawn = true;
 
+	/** Until the flights of 23/12 it was 50, after a player at 80. -PoliceRollKmh=50 goes back. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
-	float UpstreamStartKmh = 50.f;
+	float UpstreamStartKmh = 80.f;
 
 	/**
 	 * A car that waits for him (GTPPoliceIntercept.h): from two stars, the cars that replace one lost and the flank
@@ -406,6 +409,13 @@ protected:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
 	bool bCatchUp = true;
+
+	/**
+	 * A unit left more than 55 m behind a player who drives and does not see it is pulled along on top of its engine,
+	 * while the police know where he is (GTPPoliceRush.h). -PoliceRush=0: its engine alone, as until the flights of 23/12.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bRush = true;
 
 	/**
 	 * Scenery on a unit's way (gate 75: nine cars held against lamp posts, lights and trees in 68 s; a unit only
@@ -618,6 +628,11 @@ private:
 		float LastLeaderMps = -1.f;
 		/** The top speed it was last given (km/h). */
 		float LastTopKmh = 0.f;
+		/** Left behind and out of his sight (GTPPoliceRush.h): the share of the push it has, and the push it last got (m/s2). */
+		float Rush = 0.f;
+		float LastPull = 0.f;
+		bool bSeenByHim = false;
+		float NextSeenLookTime = 0.f;
 	};
 
 	/** Siren follows the lights: off without stars, yelp in pursuit, two-tone otherwise. */
@@ -682,6 +697,10 @@ private:
 	 * OutJoin: a place on the lane of his way the side street leads into, 30 m past the junction.
 	 */
 	bool FindInterceptPoint(const FVector& PlayerLocation, int32& OutLane, int32& OutPoint, FTransform& OutTransform, float& OutAlongM, FVector& OutJoin) const;
+	/** The share of the push a unit left behind has this frame (bRush). */
+	void HelpUnit(FUnit& Unit, const UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, float DeltaSeconds);
+	/** The speed a car made at a point of a lane may roll at (km/h), of the HisKmh it is asked: the bends and the cars ahead. */
+	float RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Point, float HisKmh) const;
 	/** The top speed of a unit after him (km/h): LevelKmh, more when it is left behind (bCatchUp). Kept in the unit for its line. */
 	float TopSpeedFor(FUnit& Unit, float LevelKmh, const AActor& Player, int32 Stars) const;
 	/**
@@ -781,6 +800,7 @@ private:
 	GTPPoliceIntercept::FSettings InterceptSettings;
 	GTPPoliceIntercept::FLeftBehind LeftBehind;
 	GTPPoliceTactics::FCatchUp CatchUp;
+	GTPPoliceRush::FSettings RushSettings;
 	GTPPoliceTactics::FBlockRelease BlockRelease;
 	/** Roadblock cars that left their place for a man who stood, and standing cars units went round, since the start. */
 	int32 BlocksLeft = 0;

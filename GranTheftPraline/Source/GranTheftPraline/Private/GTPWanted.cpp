@@ -800,6 +800,10 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CatchUpSwitch = bCatchUp ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCatchUp="), CatchUpSwitch);
 	bCatchUp = CatchUpSwitch != 0;
+	int32 RushSwitch = bRush ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceRush="), RushSwitch);
+	bRush = RushSwitch != 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceRollKmh="), UpstreamStartKmh);
 	LoadedPoliceClass = PoliceVehicleClass.TryLoadClass<AGTPVehicle>();
 	FString PoliceLook;
 	if (LoadedPoliceClass.Get() && !AGTPVehicle::IsClassDrawn(LoadedPoliceClass.Get(), PoliceLook))
@@ -837,6 +841,9 @@ void AGTPPoliceDirector::BeginPlay()
 			LeftBehind.Metres, LeftBehind.Seconds) : TEXT("no car waits for him in a side street (-PoliceIntercept=0)"),
 		bFollowLeaders ? TEXT("follows it at a time gap") : TEXT("brakes for it as for a wall (-PoliceFollow=0)"),
 		bCatchUp ? *FString::Printf(TEXT("may drive up to %.0f km/h from %.0f m behind him"), CatchUp.TopKmh, CatchUp.FullM) : TEXT("keeps to its level's speed (-PoliceCatchUp=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: a unit left behind out of his sight %s"),
+		bRush ? *FString::Printf(TEXT("is pulled along from %.0f m, by %.0f m/s2 from %.0f m, from %d stars"), RushSettings.FromM, RushSettings.Pull, RushSettings.FullM, RushSettings.FromStars)
+			: TEXT("has its engine alone (-PoliceRush=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: a car that stands on a unit's way is %s; a roadblock car %s"),
 		bRoundStandingCars ? TEXT("gone round as scenery is") : TEXT("only braked for (-PoliceRoundCars=0, or -PoliceAvoid=0)"),
 		bRoadblocksArrest ? *FString::Printf(TEXT("comes to arrest a man who stands within %.0f m of it for %.1f s"), BlockRelease.WithinM, BlockRelease.Seconds)
@@ -1155,6 +1162,90 @@ float AGTPPoliceDirector::TopSpeedFor(FUnit& Unit, float LevelKmh, const AActor&
 	return Unit.LastTopKmh;
 }
 
+float AGTPPoliceDirector::RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Point, float HisKmh) const
+{
+	const TArray<FGTPTrafficLane>& Lanes = Network->GetLanes();
+	const AGTPVehicle* Car = Unit.Car.Get();
+	if (!Car || !Lanes.IsValidIndex(Lane) || !Lanes[Lane].Points.IsValidIndex(Point))
+	{
+		return HisKmh;
+	}
+	// The bends of its lane and of every lane it leads to: which one it takes is not known yet.
+	std::vector<FGTPDrivePoint> Own;
+	for (int32 Index = FMath::Max(Point - 3, 0); Index < Lanes[Lane].Points.Num(); ++Index)
+	{
+		Own.push_back({static_cast<float>(Lanes[Lane].Points[Index].X) * WantedCmToM, static_cast<float>(Lanes[Lane].Points[Index].Y) * WantedCmToM});
+	}
+	const FVector Location = Car->GetActorLocation();
+	const float X = static_cast<float>(Location.X) * WantedCmToM;
+	const float Y = static_cast<float>(Location.Y) * WantedCmToM;
+	const int32 From = FMath::Min(Point, 3);
+	const float HisMps = HisKmh / 3.6f;
+	const float Horizon = GTPDrive::BendHorizon(HisMps, Unit.Settings);
+	float BendMps = GTPDrive::BendSpeedAt(Own, From, X, Y, Horizon, Unit.Settings, HisMps);
+	for (const int32 Exit : Lanes[Lane].Next)
+	{
+		if (Lanes.IsValidIndex(Exit))
+		{
+			std::vector<FGTPDrivePoint> Way = Own;
+			for (const FVector& Next : Lanes[Exit].Points)
+			{
+				Way.push_back({static_cast<float>(Next.X) * WantedCmToM, static_cast<float>(Next.Y) * WantedCmToM});
+			}
+			BendMps = FMath::Min(BendMps, GTPDrive::BendSpeedAt(Way, From, X, Y, Horizon, Unit.Settings, HisMps));
+		}
+	}
+	// The nearest car ahead of it on its line.
+	const FVector Forward = Car->GetActorForwardVector().GetSafeNormal2D();
+	float GapM = -1.f;
+	float LeaderMps = 0.f;
+	for (TActorIterator<AGTPVehicle> It(GetWorld()); It; ++It)
+	{
+		if (*It == Car || It->IsHidden())
+		{
+			continue;
+		}
+		const FVector To = It->GetActorLocation() - Location;
+		const float AlongM = static_cast<float>(FVector::DotProduct(To, Forward)) * WantedCmToM;
+		const float AsideM = static_cast<float>(FMath::Abs(FVector::CrossProduct(Forward, To).Z)) * WantedCmToM;
+		if (AlongM > 0.f && AsideM < 2.f && (GapM < 0.f || AlongM - 4.5f < GapM))
+		{
+			GapM = FMath::Max(AlongM - 4.5f, 0.f);
+			LeaderMps = static_cast<float>(FVector::DotProduct(It->GetVelocity(), Forward)) * WantedCmToM;
+		}
+	}
+	return GTPPoliceRush::RollFor(HisKmh, BendMps, GapM, LeaderMps, Unit.Settings.ComfortDecel);
+}
+
+void AGTPPoliceDirector::HelpUnit(FUnit& Unit, const UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, float DeltaSeconds)
+{
+	AGTPVehicle* Car = Unit.Car.Get();
+	USkeletalMeshComponent* Body = Car ? Car->GetMesh() : nullptr;
+	Unit.LastPull = 0.f;
+	if (!Body || !Body->IsSimulatingPhysics())
+	{
+		Unit.Rush = 0.f;
+		return;
+	}
+	const bool bDrives = bRush && !Unit.bBlock && !Unit.bWaits && !Unit.Recovery.IsGivenUp() && Cast<AGTPVehicle>(&Player) != nullptr;
+	float Want = 0.f;
+	if (bDrives)
+	{
+		const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+		if (Now >= Unit.NextSeenLookTime)
+		{
+			Unit.NextSeenLookTime = Now + 0.2f;
+			Unit.bSeenByHim = Network->IsSeenByPlayer(Car->GetActorLocation());
+		}
+		// Known as in DriveUnit: seen now, or told by radio (the last known place then follows him).
+		const FVector Where = Player.GetActorLocation();
+		const bool bPlaceKnown = Wanted.GetPhase() == EGTPWantedPhase::Pursuit || FVector::Dist2D(Wanted.GetLastKnownLocation(), Where) < 200.f;
+		Want = GTPPoliceRush::Wanted(static_cast<float>(FVector::Dist2D(Car->GetActorLocation(), Where)) * WantedCmToM,
+			static_cast<float>(Player.GetVelocity().Size2D()) * 0.036f, Stars, Unit.bSeenByHim, bPlaceKnown, RushSettings);
+	}
+	Unit.Rush = GTPPoliceRush::Step(Unit.Rush, Want, DeltaSeconds, RushSettings);
+}
+
 bool AGTPPoliceDirector::IsSpawnPlaceClear(const FTransform& Place, const FHitResult& Ground, bool bRoadblock, FString& OutWhat) const
 {
 	// The trace that looks for the ground is a visibility trace: it stops on the roof of a car standing there.
@@ -1299,6 +1390,7 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 		{
 			RollKmh = GTPPoliceUpstream::RollKmh(static_cast<float>(Player->GetVelocity().Size2D()) * 0.036f,
 				(Profile.ChaseKmh > 0.f ? Profile.ChaseKmh : GTPWanted::ChaseSpeedKmh(LastStars)) * 0.9f, UpstreamStartKmh);
+			RollKmh = RollSpeedFor(Unit, Lane, Point, RollKmh);
 			if (RollKmh > 0.f)
 			{
 				Body->SetPhysicsLinearVelocity(Transform.GetRotation().GetForwardVector().GetSafeNormal2D() * (RollKmh / 0.036f));
@@ -2070,6 +2162,17 @@ void AGTPPoliceDirector::ApplyDrive(FUnit& Unit, const FGTPDriveCommand& Command
 	}
 	GTPUnitRecovery::Tame(Throttle, Brake, Steering, Car->GetSpeedKmh() / 3.6f, Unit.Settings.MaxLateralAccel, RecoverySettings);
 	Car->SetAIDriveInput(Throttle, Brake, Steering, bHandbrake);
+	if (Unit.Rush > 0.f && !bHandbrake && GetWorld()->GetTimeSeconds() >= Unit.RamUntil)
+	{
+		// Left behind, out of his sight: the push on top of the engine (GTPPoliceRush.h). At the middle of the car, so
+		// that it neither pitches nor turns it; on the pedals the car really gets.
+		Unit.LastPull = GTPPoliceRush::PullFor(Unit.Rush, Throttle, Brake, Steering, Car->GetSpeedKmh(), Unit.LastTopKmh, Unit.LastObstacle, Unit.Avoid.LastAheadM,
+			PoliceWheelsOnGround(*Car), RushSettings);
+		if (Unit.LastPull > 0.f)
+		{
+			Car->GetMesh()->AddForce(Car->GetActorForwardVector() * (Unit.LastPull / WantedCmToM), NAME_None, true);
+		}
+	}
 }
 
 void AGTPPoliceDirector::TraceUnitTrouble(const FUnit& Unit, const TCHAR* What) const
@@ -2628,12 +2731,12 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		{
 			if (AGTPVehicle* Car = Unit.Car.Get())
 			{
-				GTP_TRACE(LogGTPWanted, TEXT("police unit: dist=%.0f m speed=%.0f km/h lanes=%d stopped=%.0f s stage=%d obstacle=%.1f m met=%s (%s) throttle=%.2f brake=%.2f brain=%d steer=%.2f recovery=%d back-offs=%d wheels=%d up=%.2f scenery=%.1f m side=%d rounds=%d stood=%d straight=%d leader=%.0f km/h top=%.0f km/h waits=%.0f s behind=%.0f s at %s"),
+				GTP_TRACE(LogGTPWanted, TEXT("police unit: dist=%.0f m speed=%.0f km/h lanes=%d stopped=%.0f s stage=%d obstacle=%.1f m met=%s (%s) throttle=%.2f brake=%.2f brain=%d steer=%.2f recovery=%d back-offs=%d wheels=%d up=%.2f scenery=%.1f m side=%d rounds=%d stood=%d straight=%d leader=%.0f km/h top=%.0f km/h waits=%.0f s behind=%.0f s rush=%.2f pull=%.1f m/s2 at %s"),
 					FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) * 0.01f, Car->GetSpeedKmh(), Unit.bOnLanes ? 1 : 0, Unit.StoppedTime, Unit.Stage,
 					Unit.LastObstacle, ANSI_TO_TCHAR(GTPPoliceTactics::MetName(Unit.LastMet)), *GetNameSafe(Unit.MetThing.Get()), Unit.LastThrottle, Unit.LastBrake, static_cast<int32>(Unit.Brain), Unit.LastSteer, static_cast<int32>(Unit.Recovery.State),
 					Unit.Recovery.BackOffs, PoliceWheelsOnGround(*Car), Car->GetActorUpVector().Z, Unit.Avoid.LastAheadM, Unit.Avoid.Side, Unit.Avoid.Rounds,
 					Unit.Avoid.Blocked, Unit.bWayClear ? 1 : 0, Unit.LastLeaderMps < 0.f ? -1.f : Unit.LastLeaderMps * 3.6f, Unit.LastTopKmh,
-					Unit.bWaits ? Unit.WaitSeconds : -1.f, Unit.BehindSeconds, *Car->GetActorLocation().ToCompactString());
+					Unit.bWaits ? Unit.WaitSeconds : -1.f, Unit.BehindSeconds, Unit.Rush, Unit.LastPull, *Car->GetActorLocation().ToCompactString());
 				if (const UChaosWheeledVehicleMovementComponent* Move = Cast<UChaosWheeledVehicleMovementComponent>(Car->GetVehicleMovementComponent()))
 				{
 					GTP_TRACE(LogGTPWanted, TEXT("police unit physics: gear=%d rpm=%.0f forward=%.0f cm/s simulating=%d class=%s"), Move->GetCurrentGear(),
@@ -2706,6 +2809,7 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		Unit.IdleTime = Stars > 0 ? 0.f : Unit.IdleTime + DeltaSeconds;
 		// No unit is ever moved by hand: one left behind drives back, or is taken away beyond the leash and replaced
 		// by a car made far from the player (ReplacementMinDistance).
+		HelpUnit(Unit, *Wanted, *Player, Stars, DeltaSeconds);
 		DriveUnit(Unit, *Wanted, *Player, DeltaSeconds);
 		// A car that waits in its side street stands by design, as a roadblock car does: counted from when it pulls out.
 		if (Stars > 0 && !Unit.bBlock && !Unit.bWaits && !Unit.Recovery.IsGivenUp())
