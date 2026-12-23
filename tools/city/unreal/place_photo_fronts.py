@@ -22,6 +22,13 @@ Steps (idempotent; the only actors touched are those of the outliner folder City
 GTP_PHOTO_FRONTS=0 takes the panels out of the map: nothing else has changed, so the map is then
 as it was. GTP_PHOTO_FRONTS_BLOCKS=ilot-133,ilot-120 limits the run to some blocks,
 GTP_PHOTO_FRONTS_MAX=2048 halves the textures (a quarter of the memory).
+GTP_PHOTO_FRONTS_NO_RAYS=rue-archers,coin-archers (or all) leaves those blocks out of the ray
+tracing scene: reflections and bounced light then see the wall of the map behind them. The shop names
+(enseignes-*) are always left out: their one mesh is a flat box over the whole quarter, that every
+ray along the street would enter for 82 triangles. GTP_PHOTO_FRONTS_NO_SHADOW, same list: no shadow
+from those blocks, the wall behind them still casts its own. To try both without making the map again,
+the game has -CityNoRays=photofronts, -CityNoShadow=photofronts and -CityCull=photofronts=0,photonames=0
+(UGTPCityRenderTuning).
 GTP_PHOTO_FRONTS_MAP=L_City_RueDeLaRepublique_Facades writes the result to that other map, made
 again from the city map at each run, and leaves the city map as it is (to compare the two).
 That other map is for trials only: the game finds its traffic lanes, walkways, parking, minimap
@@ -48,6 +55,8 @@ TARGET = (OTHER if OTHER.startswith("/Game/") else "/Game/Maps/" + OTHER) if OTH
 FOLDER = "City/PhotoFronts"
 ON = os.environ.get("GTP_PHOTO_FRONTS", "1") != "0"
 ONLY = {b for b in os.environ.get("GTP_PHOTO_FRONTS_BLOCKS", "").replace(",", " ").split() if b}
+NO_RAYS = {b for b in os.environ.get("GTP_PHOTO_FRONTS_NO_RAYS", "").replace(",", " ").split() if b}
+NO_SHADOW = {b for b in os.environ.get("GTP_PHOTO_FRONTS_NO_SHADOW", "").replace(",", " ").split() if b}
 MAX_SIZE = int(os.environ.get("GTP_PHOTO_FRONTS_MAX", "4096"))
 NANITE = os.environ.get("GTP_KIT_NANITE", "1" if sys.platform == "win32" else "0") == "1"
 BOUNDS_TOLERANCE_CM = 5.0
@@ -185,6 +194,14 @@ def instance(parent, name, folder, texture, scalars=None, tint=None):
     return mic
 
 
+def in_rays(block):
+    return not (block.startswith("enseignes") or block in NO_RAYS or "all" in NO_RAYS)
+
+
+def in_shadow(block):
+    return not (block in NO_SHADOW or "all" in NO_SHADOW)
+
+
 def import_texture(block, folder):
     name = "T_PhotoFronts_" + block.replace("-", "_")
     import_file(os.path.join(SRC, name + ".png"), folder)
@@ -297,6 +314,7 @@ def main():
             slots = set_up_mesh(mesh, mics)
             ready.append((block, mesh))
             report["blocks"][block] = dict(slots=slots, triangles=meta["triangles"], nanite=NANITE,
+                                           rays=in_rays(block), shadow=in_shadow(block),
                                            texture=[tex.blueprint_get_size_x(), tex.blueprint_get_size_y()])
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -315,6 +333,8 @@ def main():
             c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
             c.set_collision_profile_name("BlockAll")
             c.set_editor_property("affect_distance_field_lighting", False)   # hardware ray tracing sees the mesh itself
+            c.set_editor_property("visible_in_ray_tracing", in_rays(block))
+            c.set_editor_property("cast_shadow", in_shadow(block))
         report["placed"] = len(ready)
         if TARGET == MAP and os.environ.get("GTP_PROTECT_REF_MAP") == "1":
             report["map_save_refused"] = "GTP_PROTECT_REF_MAP=1"

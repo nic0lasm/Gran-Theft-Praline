@@ -39,28 +39,39 @@ La version fluide laisse 0,3 à 0,5 Go de marge sur 8 Go, avant l'affichage dans
 Le ray tracing reste actif. L'îlot pilote a été mesuré le 23 décembre : 71,9 images par seconde avec, 75,2 sans, de jour, face
 aux façades ; 83,1 contre 83,8 de nuit.
 
-Premières mesures des quatre îlots ensemble, le même jour (deux passages de jour, un de nuit, images par seconde avec et
-sans les façades) :
+Les îlots 133, 120, 121 et l'angle Archers ensemble, le même jour, trois passages avec et trois sans (images par seconde) :
 
-| Vue | Jour | Nuit | Mémoire en plus |
+| Vue | Jour, avec et sans | Nuit, avec et sans | Mémoire en plus, au pire |
 | --- | --- | --- | --- |
-| Angle Archers, à l'arrêt | 75,2 contre 76,1 | 93,1 contre 93,0 | 23 Mo |
-| Devant les îlots 120 et 121, à l'arrêt | 74,8 contre 76,8 | 96,4 contre 95,4 | 97 Mo |
-| À pied devant l'îlot 133 | 62,6 contre 61,8 | 78,9 contre 78,2 | 96 Mo |
+| Angle Archers, à l'arrêt | 75,9 contre 78,6 (- 3,4 %) | 91,7 contre 92,0 | 26 Mo |
+| Devant les îlots 120 et 121, à l'arrêt | 77,0 contre 78,0 (- 1,3 %) | 96,2 contre 95,7 | 63 Mo |
+| À pied devant l'îlot 133 | 67,0 contre 67,3 (- 0,4 %) | 81,4 contre 82,2 (- 1,0 %) | 65 Mo |
 
-C'est sous le plafond, mais de peu de jour devant les îlots 120 et 121, et deux passages identiques diffèrent déjà de
-5 à 6 % : trois passages complets trancheront. En attendant, les atlas du 121 et de l'angle Archers sont passés à
-4096 × 2048 : toute la boucle pèse 41 Mo de textures au lieu de 47, rue des Archers comprise.
+Le plafond de mémoire est tenu. Celui de 3 % est dépassé de peu à un seul endroit, l'angle Archers de jour, avec un écart
+proche de la variation entre deux passages : il n'est donc pas déclaré tenu. Depuis, les atlas du 121 et de l'angle Archers
+sont passés à 4096 × 2048 : toute la boucle pèse 41 Mo de textures au lieu de 47, rue des Archers comprise.
+
+Pistes pour alléger cet angle, à mesurer une par une sur la même version du jeu :
+
+1. **Les rayons.** Chaque îlot est un seul maillage, rangé pour le ray tracing dans une boîte. Celle des noms de boutiques
+   couvre 94 × 130 m pour 82 triangles, celle de la rue des Archers couvre toute la rue : les rayons y entrent presque
+   toujours pour rien, et [le guide d'Epic](https://dev.epicgames.com/documentation/unreal-engine/lumen-performance-guide-for-unreal-engine)
+   donne ces chevauchements comme une vraie cause de lenteur. Les noms sortent des rayons d'office. Pour les façades :
+   `-CityNoRays=photofronts` ; les reflets montrent alors le mur de la carte, à regarder de nuit sur sol mouillé.
+2. **Les ombres.** Le mur caché derrière porte déjà la sienne : `-CityNoShadow=photofronts` n'enlève que celles des stores,
+   des balcons et des corniches.
+3. **Le mur caché** n'est pas découpé : l'essai `-CityCull=photofronts=0,photonames=0` donne le coût total des façades, et
+   le mur est déjà écarté de l'image quand une façade le couvre. Il faudrait refaire la carte pour un gain probablement faible.
 
 ## État
 
 | Îlot | Préparé | Vérifié hors du jeu | Vérifié dans le jeu |
 | --- | --- | --- | --- |
 | 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; environ 0,4 ms par image de jour, aucune mémoire en plus visible |
-| 133, photos à 360° | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
-| 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
-| 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
-| Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| 133, photos à 360° | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage |
+| 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage |
+| 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage |
+| Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage |
 | 133, angle de la place Bellecour (Pizza Pino) | oui | oui, jour et nuit | non |
 | Rue des Archers entre Herriot et Gasparin, les deux côtés (Beaumont & Finet, Tellor, Le Comptoir Cecil, Seiko, Benetton, Zaga, cordonnerie, J.M. Weston) | oui | oui, jour et nuit | non |
 | Rez-de-chaussée place Bellecour (Havas Voyages, McDonald's) | oui | oui, de jour | non |

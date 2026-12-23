@@ -58,6 +58,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    `street.py`, trimesh for `gap.py`.
 6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor. `GTP_PHOTO_FRONTS=0` takes the panels out.
+   `GTP_PHOTO_FRONTS_NO_RAYS` and `GTP_PHOTO_FRONTS_NO_SHADOW` lighten some blocks; the levers of the game
+   to measure that first are in the docstring of the script.
 
 ## Names of the empty shopfronts
 
