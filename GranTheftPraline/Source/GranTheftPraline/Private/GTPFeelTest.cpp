@@ -3,7 +3,10 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "CollisionQueryParams.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/HitResult.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -13,6 +16,7 @@
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPShutIn.h"
+#include "GTPTraffic.h"
 #include "GTPVehicle.h"
 #include "GTPWeapon.h"
 #include "InputKeyEventArgs.h"
@@ -345,7 +349,8 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			GTP_TRACE(LogGTPFeel, TEXT("feel: key 1: %s in hand"), *InHand(Character));
 			ReleaseAll();
-			BoxIn(Character, Floor + FVector(6000.0, 6000.0, 0.0));
+			Hole = Floor + FVector(6000.0, 6000.0, 0.0);
+			BoxIn(Character, Hole, nullptr);
 			Go(EStep::ShutPlace);
 		}
 		break;
@@ -357,6 +362,7 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			bHeld |= Wall.IsValid() && Wall->StepLaunchHold();
 		}
+		HoldBorrowed();
 		if (Walls.Num() < 4)
 		{
 			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in: %d car(s) made instead of 4, left out"), Walls.Num());
@@ -365,14 +371,18 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		else if (!bHeld && Since > 2.f)
 		{
 			Character.GetCharacterMovement()->StopMovementImmediately();
-			Character.TeleportTo(Floor + FVector(6000.0, 6000.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0), FRotator::ZeroRotator, false, true);
+			Character.TeleportTo(Hole + FVector(0.0, 0.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0), FRotator::ZeroRotator, false, true);
 			Go(EStep::ShutHold);
 		}
 		break;
 	}
 	case EStep::ShutHold:
+		HoldBorrowed();
 		if (Since > 0.5f)
 		{
+			const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
+			OpenedBefore = Guard ? Guard->GetTimesOpened() : 0;
+			BorrowedFrom = Borrowed.IsValid() ? Borrowed->GetActorLocation() : FVector::ZeroVector;
 			From = Character.GetActorLocation();
 			Press(Forward, true);
 			Go(EStep::ShutPush);
@@ -383,10 +393,31 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		if (Metres > 3.0 || Since > 10.f)
 		{
 			const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
-			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in between four standing cars, one key held: %s after %.2f s (5 at most), %.1f m away, cars that let him through %d time(s)"),
-				Metres > 3.0 ? TEXT("out") : TEXT("STILL SHUT IN"), Since, Metres, Guard ? Guard->GetTimesOpened() : 0);
+			const int32 LetThrough = Guard ? Guard->GetTimesOpened() - OpenedBefore : 0;
+			const TCHAR* Ending = Metres > 3.0 ? TEXT("out") : TEXT("STILL SHUT IN");
 			ReleaseAll();
-			BackHome(Character);
+			if (AGTPVehicle* Lent = Borrowed.Get())
+			{
+				GTP_TRACE(LogGTPFeel, TEXT("feel: shut in with the nose of a traffic car in front, one key held: %s after %.2f s (5 at most), %.1f m away, %s went back %.0f cm (100 at least), cars that let him through %d time(s) (0 wanted)"),
+					Ending, Since, Metres, *Lent->GetName(), FVector::DotProduct(BorrowedFrom - Lent->GetActorLocation(), Lent->GetActorForwardVector()), LetThrough);
+				BackHome(Character);
+				break;
+			}
+			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in between four standing cars, one key held: %s after %.2f s (5 at most), %.1f m away, cars that let him through %d time(s)"),
+				Ending, Since, Metres, LetThrough);
+			AGTPVehicle* Lent = Borrow();
+			if (!Lent)
+			{
+				GTP_TRACE(LogGTPFeel, TEXT("feel: shut in: no traffic car near by to borrow, that round is left out"));
+				BackHome(Character);
+				break;
+			}
+			// Again, thirty metres off, with a driver in the car he pushes against.
+			ClearBox();
+			Hole = Floor + FVector(6000.0, 3000.0, 0.0);
+			BoxIn(Character, Hole, Lent);
+			Borrowed = Lent;
+			Go(EStep::ShutPlace);
 		}
 		break;
 	case EStep::GetIn:
@@ -433,7 +464,7 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 	}
 }
 
-void UGTPFeelTest::BoxIn(const ACharacter& Character, const FVector& Middle)
+void UGTPFeelTest::BoxIn(const ACharacter& Character, const FVector& Middle, AGTPVehicle* InFront)
 {
 	UWorld* World = GetWorld();
 	const AGTPVehicle* Model = nullptr;
@@ -457,7 +488,14 @@ void UGTPFeelTest::BoxIn(const ACharacter& Character, const FVector& Middle)
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		// Made apart, facing X, to be measured: then put on its side of the hole, turned by a quarter more than the last.
-		AGTPVehicle* Wall = World->SpawnActor<AGTPVehicle>(Model->GetClass(), Middle + FVector(2000.0 + 800.0 * Index, 3000.0, 100.0), FRotator::ZeroRotator, Params);
+		const FVector Apart = Middle + FVector(2000.0 + 800.0 * Index, 3000.0, 100.0);
+		// The last one is the one he pushes against. A borrowed car has its nose to him, so that it has to back off.
+		const bool bBorrowed = InFront && Index == 3;
+		if (bBorrowed)
+		{
+			InFront->PlaceAt(Apart, 0.f);
+		}
+		AGTPVehicle* Wall = bBorrowed ? InFront : World->SpawnActor<AGTPVehicle>(Model->GetClass(), Apart, FRotator::ZeroRotator, Params);
 		if (!Wall || !Wall->GetMesh())
 		{
 			continue;
@@ -466,22 +504,85 @@ void UGTPFeelTest::BoxIn(const ACharacter& Character, const FVector& Middle)
 		const FVector Extent = Wall->GetMesh()->Bounds.BoxExtent;
 		const FRotator Quarter(0.0, 90.0 * Index, 0.0);
 		const FVector Centre(Extent.X - Half, Half + Extent.Y, 0.0);
-		const FVector At = Quarter.RotateVector(Centre - FVector(Offset.X, Offset.Y, 0.0));
-		Wall->PlaceAt(Middle + At, static_cast<float>(Quarter.Yaw));
+		const FRotator Facing(0.0, Quarter.Yaw + (bBorrowed ? 180.0 : 0.0), 0.0);
+		const FVector At = Quarter.RotateVector(Centre) - Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
+		Wall->PlaceAt(Middle + At, static_cast<float>(Facing.Yaw));
 		Walls.Add(Wall);
 	}
 }
 
-void UGTPFeelTest::BackHome(ACharacter& Character)
+AGTPVehicle* UGTPFeelTest::Borrow()
+{
+	AGTPVehicle* Found = nullptr;
+	double Nearest = TNumericLimits<double>::Max();
+	for (TActorIterator<AGTPVehicle> It(GetWorld()); It; ++It)
+	{
+		const UGTPAIDriverComponent* Driver = It->FindComponentByClass<UGTPAIDriverComponent>();
+		const USkeletalMesh* Shape = It->GetMesh() ? It->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+		// A car or a van really driven, on its wheels: not a bus.
+		if (!Driver || !Shape || !Driver->IsDriving() || Driver->IsGhost() || !It->HasAIDriver() || It->IsWrecked() || It->GetActorUpVector().Z < 0.9
+			|| Shape->GetBounds().BoxExtent.X > 320.0)
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared(It->GetActorLocation(), Home);
+		if (Distance < Nearest)
+		{
+			Nearest = Distance;
+			Found = *It;
+		}
+	}
+	if (!Found)
+	{
+		return nullptr;
+	}
+	const UGTPAIDriverComponent* Driver = Found->FindComponentByClass<UGTPAIDriverComponent>();
+	LentLane = Driver->GetLane();
+	LentPoint = Driver->GetLanePoint();
+	LentYaw = static_cast<float>(Found->GetActorRotation().Yaw);
+	LentGround = Found->GetActorLocation();
+	FHitResult Hit;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPFeelTestLent), false, Found);
+	if (GetWorld()->LineTraceSingleByObjectType(Hit, LentGround + FVector(0.0, 0.0, 100.0), LentGround - FVector(0.0, 0.0, 400.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	{
+		LentGround = Hit.ImpactPoint;
+	}
+	return Found;
+}
+
+void UGTPFeelTest::HoldBorrowed()
+{
+	UGTPAIDriverComponent* Driver = Borrowed.IsValid() ? Borrowed->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+	if (Driver)
+	{
+		// Longer than the player pushes before the guard looks round.
+		Driver->StandStill(1.f);
+	}
+}
+
+void UGTPFeelTest::ClearBox()
 {
 	for (const TWeakObjectPtr<AGTPVehicle>& Wall : Walls)
 	{
-		if (Wall.IsValid())
+		AGTPVehicle* Car = Wall.Get();
+		if (!Car)
 		{
-			Wall->Destroy();
+			continue;
+		}
+		// Back on its lane, still a ghost: the traffic wakes it once the place is clear.
+		UGTPAIDriverComponent* Driver = Car == Borrowed.Get() && Car->HasAIDriver() ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (!Driver || !Driver->PlaceGhost(LentLane, LentPoint, LentGround, LentYaw, 0.f))
+		{
+			Car->Destroy();
 		}
 	}
 	Walls.Reset();
+	Borrowed.Reset();
+}
+
+void UGTPFeelTest::BackHome(ACharacter& Character)
+{
+	ClearBox();
 	Character.GetCharacterMovement()->StopMovementImmediately();
 	Character.TeleportTo(Home, Character.GetActorRotation(), false, true);
 	bAsked = false;

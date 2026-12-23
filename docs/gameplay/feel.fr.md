@@ -40,6 +40,7 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
 | Enfermé entre des voitures arrêtées | Visé |
 | --- | --- |
 | Une touche tenue, quatre voitures arrêtées autour de lui | sorti en 5 s au plus |
+| De même, le nez d'une voiture du trafic et son conducteur devant lui | sorti en 5 s au plus, la voiture a reculé de 1 m ou plus, aucune ne l'a laissé passer au travers |
 
 ## 3. Comment c'est mesuré
 
@@ -76,8 +77,9 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   depuis 0,6 s et qu'aucune des seize voies autour de lui n'est libre, les voitures du trafic qui ont la place reculent de
   1,5 m au plus et restent arrêtées 2 s. S'il est toujours là après 2,4 s de poussée, les voitures contre lui (trafic,
   garées, police, épaves) cessent de bloquer les gens jusqu'à ce qu'il en soit sorti. Lignes `shut in: ...` ;
-  `-ShutInGuard=0` le coupe. `-FeelTest` le met entre quatre voitures sans conducteur : il n'essaie que la seconde
-  partie, la première se voit dans les passages en ville. Grimper sur un capot n'est pas fait : le jeu n'a pas encore
+  `-ShutInGuard=0` le coupe. `-FeelTest` le met entre quatre voitures sans conducteur (la seconde partie), puis
+  emprunte la voiture du trafic la plus proche et met son nez contre lui (la première) ; sans trafic à côté, une ligne le
+  dit et ce tour est laissé de côté. Grimper sur un capot n'est pas fait : le jeu n'a pas encore
   d'escalade. Des murs ou du mobilier seuls, sans voiture, ne sont pas couverts.
 
 Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent la voiture avec laquelle ils ont été réglés.
