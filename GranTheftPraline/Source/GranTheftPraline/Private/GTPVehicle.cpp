@@ -2854,6 +2854,15 @@ bool AGTPVehicle::FindExitLocation(const ACharacter* Character, FVector& OutLoca
 	for (const EGTPVehicleSide Side : Sides)
 	{
 		const FVector Test = GetDoorLocation(Side) + FVector(0.f, 0.f, HalfHeight + 10.f);
+		// Nothing there is not enough: behind the front of a building there is nothing either. No wall on the way to it,
+		// looked for from both ends (a surface may only stop what comes from one side).
+		const FVector Seat(GetActorLocation().X, GetActorLocation().Y, Test.Z);
+		FHitResult Wall;
+		const FCollisionObjectQueryParams Built(ECC_WorldStatic);
+		if (GetWorld()->LineTraceSingleByObjectType(Wall, Seat, Test, Built, Params) || GetWorld()->LineTraceSingleByObjectType(Wall, Test, Seat, Built, Params))
+		{
+			continue;
+		}
 		if (!GetWorld()->OverlapBlockingTestByChannel(Test, FQuat::Identity, ECC_Pawn, Shape, Params))
 		{
 			OutLocation = Test;

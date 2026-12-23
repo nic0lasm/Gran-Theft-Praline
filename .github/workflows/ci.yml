@@ -228,7 +228,7 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/shut_in_test/shut_in_test.cpp -o /tmp/shut_in_test
           /tmp/shut_in_test
-          printf '#include "GTPShutInLogic.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          printf '#include "GTPShutInLogic.h"\n#include "GTPWallTrail.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Carjack victims, arcade driving help and driver temperaments
         run: |

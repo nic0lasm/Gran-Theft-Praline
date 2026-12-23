@@ -76,7 +76,17 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   them. Lines `shut in: ...`; `-ShutInGuard=0` switches it off. `-FeelTest` puts him between four cars without drivers
   (the second part), then borrows the nearest traffic car and puts its nose against him (the first); without traffic near
   by, the line says so and that round is left out. Climbing over a bonnet is not made: there is no
-  climb in the game yet. Walls and street furniture alone, with no car, are not covered.
+  climb in the game yet. Walls alone: next point.
+- **Never kept in a wall** (same class, rules in `GTPWallTrail.h`): three times a building let the player in and kept him,
+  the picture black: 18 s at gate 86, 47 s at gate 101, 22 s on 2026-12-23, rue de la République beside the SFR shop (the
+  camera is held at his shoulders, and his shoulders are in the wall). His last twelve metres are kept, one place every
+  half metre where he stood free. He is put back at the last one: at once when his middle goes through a wall, after
+  0.75 s when a wall stands in his middle, after 3 s of pushing when walls leave no way free, after 3.5 s when he pushed
+  three quarters of the way round and got nowhere. Without a kept place he is put beside the nearest lane. Lines
+  `wall: ...` name the mesh that let him in, for the map to be mended: this net does not replace that. `-WallGuard=0`
+  switches it off. `-FeelTest` shuts him in between four walls, then moves him through one. And nobody gets out of a car
+  on the far side of a wall any more (`AGTPVehicle::FindExitLocation`): behind the front of a building the place was
+  empty, hence taken for free.
 
 The scripts (filmed flight, test drives), the traffic and the police keep the car they were tuned with. Only the lower
 centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini`

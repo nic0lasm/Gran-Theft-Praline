@@ -167,6 +167,31 @@ void UGTPFeelTest::MakeFloor(const FVector& At)
 	GTP_TRACE(LogGTPFeel, TEXT("feel: floor of %.0f m made at %s"), FloorHalfCm * 0.02f, *Floor.ToCompactString());
 }
 
+void UGTPFeelTest::MakeWalls(const ACharacter& Character, bool bPen, float AheadCm)
+{
+	AActor* Holder = GetWorld()->SpawnActor<AActor>();
+	WallHolder = Holder;
+	if (!Holder)
+	{
+		return;
+	}
+	constexpr double HalfThick = 5.0;
+	const FVector Middle(Character.GetActorLocation().X, Character.GetActorLocation().Y, Floor.Z + 150.0);
+	const double Room = Character.GetCapsuleComponent()->GetScaledCapsuleRadius() + 3.0;
+	const double HalfWide = bPen ? Room + 2.0 * HalfThick : 300.0;
+	for (int32 Index = 0; Index < (bPen ? 4 : 1); ++Index)
+	{
+		const FRotator Facing(0.0, Character.GetActorRotation().Yaw + 90.0 * Index, 0.0);
+		UBoxComponent* Box = NewObject<UBoxComponent>(Holder, *FString::Printf(TEXT("FeelTestWall%d"), Index));
+		Box->SetMobility(EComponentMobility::Static);
+		Box->InitBoxExtent(FVector(HalfThick, HalfWide, 150.0));
+		Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Box->SetGenerateOverlapEvents(false);
+		Box->SetRelativeLocationAndRotation(Middle + Facing.RotateVector(FVector(bPen ? Room + HalfThick : AheadCm, 0.0, 0.0)), Facing);
+		Box->RegisterComponent();
+	}
+}
+
 FString UGTPFeelTest::InHand(const ACharacter& Character) const
 {
 	const UGTPWeaponComponent* Weapon = Character.FindComponentByClass<UGTPWeaponComponent>();
@@ -349,6 +374,65 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			GTP_TRACE(LogGTPFeel, TEXT("feel: key 1: %s in hand"), *InHand(Character));
 			ReleaseAll();
+			// Walls first: a few steps, for him to have a place to go back to.
+			Character.GetCharacterMovement()->StopMovementImmediately();
+			Character.TeleportTo(Floor + FVector(6000.0, -6000.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0), FRotator::ZeroRotator, false, true);
+			From = Character.GetActorLocation();
+			Press(Forward, true);
+			Go(EStep::WallWalk);
+		}
+		break;
+	case EStep::WallWalk:
+		if (Metres > 4.0 || Since > 4.f)
+		{
+			ReleaseAll();
+			Go(EStep::WallStop);
+		}
+		break;
+	case EStep::WallStop:
+		if (Since > 1.f)
+		{
+			const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
+			PutBackBefore = Guard ? Guard->GetTimesPutBack() : 0;
+			MakeWalls(Character, true, 0.f);
+			From = Character.GetActorLocation();
+			Press(Forward, true);
+			Go(EStep::WallPen);
+		}
+		break;
+	case EStep::WallPen:
+	{
+		const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
+		const bool bOut = Guard && Guard->GetTimesPutBack() > PutBackBefore;
+		if (bOut || Since > 10.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: shut in between four walls, one key held: %s after %.2f s (4 at most), %.1f m away"), bOut ? TEXT("out") : TEXT("STILL SHUT IN"), Since, Metres);
+			ReleaseAll();
+			if (AActor* Pen = WallHolder.Get())
+			{
+				Pen->Destroy();
+			}
+			// Then one wall in front of him, and he is moved to the other side of it, as if it had let him through.
+			MakeWalls(Character, false, 80.f);
+			PutBackBefore = Guard ? Guard->GetTimesPutBack() : 0;
+			From = Character.GetActorLocation();
+			Character.SetActorLocation(From + Character.GetActorForwardVector().GetSafeNormal2D() * 160.0, false, nullptr, ETeleportType::TeleportPhysics);
+			Go(EStep::WallThrough);
+		}
+		break;
+	}
+	case EStep::WallThrough:
+		if (Since > 0.5f)
+		{
+			const UGTPShutInGuard* Guard = GetWorld()->GetSubsystem<UGTPShutInGuard>();
+			const bool bBack = Guard && Guard->GetTimesPutBack() > PutBackBefore;
+			const double Ahead = FVector::DotProduct(Character.GetActorLocation() - From, Character.GetActorForwardVector().GetSafeNormal2D());
+			GTP_TRACE(LogGTPFeel, TEXT("feel: let through a wall: %s, %.0f cm ahead of where he was (the wall is at 80), put back %d time(s) (1 wanted)"),
+				bBack && Ahead < 80.0 ? TEXT("back on his side") : TEXT("LEFT BEHIND IT"), Ahead, Guard ? Guard->GetTimesPutBack() - PutBackBefore : 0);
+			if (AActor* Plate = WallHolder.Get())
+			{
+				Plate->Destroy();
+			}
 			Hole = Floor + FVector(6000.0, 6000.0, 0.0);
 			BoxIn(Character, Hole, nullptr);
 			Go(EStep::ShutPlace);

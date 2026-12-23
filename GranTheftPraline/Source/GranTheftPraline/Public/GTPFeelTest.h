@@ -47,6 +47,10 @@ private:
 		WheelHold,
 		WheelKey,
 		WheelAway,
+		WallWalk,
+		WallStop,
+		WallPen,
+		WallThrough,
 		ShutPlace,
 		ShutHold,
 		ShutPush,
@@ -86,6 +90,8 @@ private:
 	void HoldBorrowed();
 	/** The four cars taken away, the borrowed one put back on its lane. */
 	void ClearBox();
+	/** Walls of ten centimetres that never move: four round him (bPen), else one across his way, AheadCm in front of him. */
+	void MakeWalls(const ACharacter& Character, bool bPen, float AheadCm);
 	/** Down again, beside his car. */
 	void BackHome(ACharacter& Character);
 	AGTPPlayerController* GetController() const;
@@ -130,4 +136,6 @@ private:
 	int32 LentLane = INDEX_NONE;
 	int32 LentPoint = 0;
 	int32 OpenedBefore = 0;
+	TWeakObjectPtr<AActor> WallHolder;
+	int32 PutBackBefore = 0;
 };
