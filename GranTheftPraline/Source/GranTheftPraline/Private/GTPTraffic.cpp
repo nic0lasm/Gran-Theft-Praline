@@ -656,11 +656,11 @@ bool UGTPAIDriverComponent::FindGround(const AGTPVehicle* Vehicle, const FVector
 		return Network.IsValid() && Route.Num() > 0 && Network->RoadHeight(Route[0], Location, OutZ);
 	}
 	OutZ = static_cast<float>(Hit.ImpactPoint.Z);
-	// The road, not a ledge or a floor in the wall of a building: each trace starts 3 m above the car, so that from one
-	// to the next cars climbed to the roofs (visit of 23/12).
+	// The road, not what stands over it: started inside a solid volume, the trace "meets" its own start, 3 m above the car,
+	// so that from one to the next cars climbed 3.4 m each time, up to the roofs (visit of 23/12).
 	if (Network.IsValid() && Route.Num() > 0)
 	{
-		Network->KeepOnRoad(Route[0], Location, OutZ, *Vehicle->GetName());
+		Network->KeepOnRoad(Route[0], Location, OutZ, *Vehicle->GetName(), &Hit);
 	}
 	return true;
 }
@@ -1656,7 +1656,7 @@ bool AGTPTrafficNetwork::RoadHeight(int32 Lane, const FVector& At, float& OutZ) 
 		std::vector<GTPStreetHeight::FSample> Samples;
 		Road.Places.Reset();
 		float Along = 0.f;
-		int32 Met = 0;
+		int32 Known = 0;
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
 			const float Length = Index + 1 < Points.Num() ? static_cast<float>(FVector::Dist2D(Points[Index], Points[Index + 1])) : 0.f;
@@ -1687,12 +1687,12 @@ bool AGTPTrafficNetwork::RoadHeight(int32 Lane, const FVector& At, float& OutZ) 
 					}
 					Params.AddIgnoredComponent(Hit.GetComponent());
 				}
-				Met += Sample.Heights.empty() ? 0 : 1;
+				Known += Sample.Heights.empty() ? 0 : 1;
 			}
 			Along += Length;
 		}
 		const std::vector<float> Heights = GTPStreetHeight::Profile(Samples, GTPStreetHeight::FSettings());
-		if (Met * 2 < Road.Places.Num() || Heights.size() != static_cast<size_t>(Road.Places.Num()))
+		if (Known * 2 < Road.Places.Num() || Heights.size() != static_cast<size_t>(Road.Places.Num()))
 		{
 			Road.LookAgainAt = Now + 5.0;
 			return false;
@@ -1721,7 +1721,7 @@ bool AGTPTrafficNetwork::RoadHeight(int32 Lane, const FVector& At, float& OutZ) 
 	return Nearest < TNumericLimits<double>::Max();
 }
 
-bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who) const
+bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who, const FHitResult* Under) const
 {
 	static const bool bOn = []
 	{
@@ -1759,8 +1759,9 @@ bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ
 	if (!Known.bSaid)
 	{
 		Known.bSaid = true;
-		GTP_TRACE(LogGTPTraffic, TEXT("traffic road: lane %d at (%.0f %.0f): something %.0f cm above the road (road at %.0f) is not taken for it, %s stays on the road (said once per lane)"),
-			Lane, At.X, At.Y, InOutZ - Road, Road, Who);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic road: lane %d at (%.0f %.0f): something %.0f cm above the road (road at %.0f) is not taken for it, %s stays on the road; it is %s of %s%s (said once per lane)"),
+			Lane, At.X, At.Y, InOutZ - Road, Road, Who, Under && Under->GetComponent() ? *Under->GetComponent()->GetName() : TEXT("unnamed"),
+			Under && Under->GetActor() ? *Under->GetActor()->GetName() : TEXT("nobody"), Under && Under->bStartPenetrating ? TEXT(", the search began INSIDE it") : TEXT(""));
 	}
 	InOutZ = Road;
 	return true;
@@ -1769,7 +1770,7 @@ bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ
 bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, FHitResult& InOutGround, const TCHAR* Who) const
 {
 	float Z = static_cast<float>(InOutGround.ImpactPoint.Z);
-	if (!KeepOnRoad(Lane, FVector(InOutGround.ImpactPoint), Z, Who))
+	if (!KeepOnRoad(Lane, FVector(InOutGround.ImpactPoint), Z, Who, &InOutGround))
 	{
 		return false;
 	}

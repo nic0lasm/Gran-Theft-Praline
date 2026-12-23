@@ -629,9 +629,10 @@ public:
 
 	/**
 	 * A height found from above for a car on Lane (INDEX_NONE: the nearest lane): brought back to the road when it is the
-	 * cornice of a building, a sign or a roof. Logged once per lane. True when it was changed. -TrafficRoad=0: never.
+	 * cornice of a building, a sign, a roof or the inside of a volume. Logged once per lane, with what Under names. True
+	 * when it was changed. -TrafficRoad=0: never.
 	 */
-	bool KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who) const;
+	bool KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who, const FHitResult* Under = nullptr) const;
 	/** The same for a trace that found the ground under a car about to be made. */
 	bool KeepOnRoad(int32 Lane, FHitResult& InOutGround, const TCHAR* Who) const;
 
