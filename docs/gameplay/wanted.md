@@ -115,8 +115,8 @@ Since then (`GTPUnitRecovery.h`, tested in `tools/vehicles/wanted_sim/unit_recov
 | Case | What the unit does |
 | ---- | ---- |
 | Any driving | The pedals follow the steering: no throttle, and some brake, above the speed the steering asked can be held at (6 m/s2: 15 km/h at full lock); the steering never asks for more than 7.5 m/s2 at the speed the car has; no more than 0.6 of the throttle under 20 km/h. |
-| Not moving for 1.5 s with the throttle held | Backs off for 1.8 s, wheels turned the other way, then picks its lane again. Not within 12 m of the wanted player: there a stopped unit boxes him in. |
-| Held again in the same place (12 m) after three back-offs, or no wheel on the ground (or on its side) for 5 s | Given up where it is: brakes on, its officers get out when the player is within 60 m, it is taken away once out of sight, and another car is sent at once (two wrecks at most). It is never moved back onto a lane. The 5 s leave the vehicle's own rule its turn: a car lying on its side or roof is put back on its wheels after 2.5 s, the player's and the AI's alike, and a unit righted that way drives on. |
+| Not moving for 1.5 s with the throttle held, 0.6 s with something within 1.2 m of the bumper | Backs off for 1.4 s, the pedal down (1.5 and 1.8 s until 23/12), wheels turned the other way, then picks its lane again. Not within 12 m of the wanted player: there a stopped unit boxes him in. |
+| Held again in the same place (12 m) after four back-offs, or no wheel on the ground (or on its side) for 5 s | Given up where it is: brakes on, its officers get out when the player is within 60 m, it is taken away once out of sight, and another car is sent at once (two wrecks at most). It is never moved back onto a lane. The 5 s leave the vehicle's own rule its turn: a car lying on its side or roof is put back on its wheels after 2.5 s, the player's and the AI's alike, and a unit righted that way drives on. |
 
 A given-up car no longer counts among the chasing cars, in the speed average either; the count is in the same lines (`... N back-off(s), N unit(s) given up`), and one line per event says where the car is, how it lies and what is in front of it (`police unit: <name> held with the throttle down, backing off at ... ahead: ...`). None of this has run in the engine at the time of writing: the logic is tested outside it only.
 
@@ -259,3 +259,12 @@ What changes:
 - **The `pursuit` step asks for 30 % of the time within 80 m**, not 25: a flight at 27 % was called a success.
 
 In the log: `police after a corner:` gives the distance of the nearest unit nine seconds after each corner; `police unit:` names what the unit met; `police chase:` ends with the cars that made way; `breakables:` names each thing knocked over and its mass. Checked by `loose_things_test`, `siren_room_test`, `tactics_test` and `chase_tally_test`. Not compiled nor played when written: ten flights are to say whether the criterion is met.
+
+### Into the building at the corner (2026-12-23, evening)
+
+Four flights of the build with the changes above: 29, 91, 20 and 73 % of the time with a unit within 80 m, 53 % on average. The average holds, the worst flights do not (30 % wanted). Read second by second, two causes:
+
+- **The cars that made way drove in front of the units.** A unit coming to a junction from another street counted as "behind" the cars of the side streets, which stood near their line, so in a corner, so were sent on. In three flights out of four a unit at 83 to 87 km/h met one in the middle of the junction. Such a car now waits at its line; only a siren in its own street, or behind it round the corner it has just taken, sends it on ([traffic-reactions.md](traffic-reactions.md)).
+- **A unit going round a standing car by the inside of a bend kept that side for 1.5 s, and ended against the building at the corner.** It pushed the wall for 1.5 s more, backed off gently, and had lost about 8 s. A side that has closed is now left at once when the other is open (`GTPUnitAvoid.h`, `ChangeSeconds`), the looks to the sides are closer to the car's way, and a unit with something at its bumper backs off after 0.6 s, harder. When backing off did not move it, it turns its wheels the other way the next time.
+
+Tried outside the engine (`unit_avoid_test`): a right-angled bend between buildings, a car standing at its end in 189 places, streets of three widths. Before: 81 shocks, 11.1 s on average. Now: no shock, 9.6 s. Starting the units faster than 50 km/h was tried on the pursuit's model and brought one point: left as it was. Not compiled nor played when written.

@@ -18,10 +18,10 @@ Une voiture de police qui poursuit le joueur, sirène en marche, à moins de 60 
 
 | Où est la voiture | Ce qu'elle fait |
 |---|---|
-| à moins de 15 m d'un virage (fin ou début de sa voie), la sirène derrière elle | ne s'y arrête jamais : 1,6 fois la vitesse de la voie, et passe au rouge si la sirène est à moins de 30 m |
+| à moins de 15 m d'un virage (fin ou début de sa voie), la sirène derrière elle dans sa rue ou dans le virage qu'elle vient de prendre | ne s'y arrête jamais : 1,6 fois la vitesse de la voie, et passe au rouge si la sirène est à moins de 30 m |
 | en ligne droite, la sirène derrière elle, de la place au bord | se range 1 m à droite et s'arrête jusqu'à son passage, 8 s au plus |
 | en ligne droite, sans place | continue à 1,6 fois la vitesse de la voie |
-| avant un carrefour où une sirène arrive par une autre rue | attend à la ligne, 8 s au plus |
+| avant un carrefour où une sirène arrive par une autre rue, si près de la ligne soit-elle | attend à la ligne, 8 s au plus, sauf si une sirène arrive derrière elle dans sa propre voie |
 
 Au bout de 8 s, elle roule normalement pendant 10 s, mais dégage toujours un virage. Une voiture fantôme accélère ou attend, et ne quitte jamais son trajet.
 

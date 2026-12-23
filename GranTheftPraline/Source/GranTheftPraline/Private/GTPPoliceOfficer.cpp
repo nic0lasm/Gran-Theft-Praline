@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GTPLog.h"
+#include "GTPSkinMatch.h"
 #include "GTPVehicle.h"
 #include "GTPWanted.h"
 #include "GTPWeapon.h"
@@ -181,7 +182,16 @@ bool AGTPPoliceOfficer::WearUniform()
 			++Coloured;
 		}
 	}
-	const bool bFace = AddFollower(UniformFace, TEXT("UniformFace")) != nullptr;
+	const USkeletalMeshComponent* Face = AddFollower(UniformFace, TEXT("UniformFace"));
+	const bool bFace = Face != nullptr;
+	if (Face)
+	{
+		// The hands in the colour of the face (the crowd's body has another tone than most of its heads).
+		TArray<USkeletalMeshComponent*> Skins;
+		GetComponents(Skins);
+		float Tone = -1.f;
+		GTPSkin::MatchToFace(Face, Skins, Tone);
+	}
 
 	// Rigid pieces on the bones.
 	FString Worn;

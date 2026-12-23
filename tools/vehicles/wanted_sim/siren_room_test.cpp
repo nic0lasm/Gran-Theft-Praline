@@ -54,6 +54,16 @@ int main()
 	CHECK(AskOne({100.f, -40.f, 0.f, 1.f}, CarAt(80.f, 8.f, true)) == EAsk::HoldAtLine);
 	CHECK(AskOne({100.f, -40.f, 0.f, 1.f}, CarAt(95.f, 8.f, true)) == EAsk::None);
 	CHECK(AskOne({100.f, -40.f, 0.f, -1.f}, CarAt(80.f, 8.f, true)) == EAsk::None);
+	// Flights of 23/12: the same police car once the car is near its line, which counted as a corner and as "behind":
+	// sent on, it stood in the middle of the junction when the unit came at 85 km/h. It waits, and goes on waiting.
+	CHECK(AskOne({88.f, -40.f, 0.f, 1.f}, CarAt(92.f, 4.f, true)) == EAsk::HoldAtLine);
+	CHECK(AskOne({88.f, -40.f, 0.3f, 0.954f}, CarAt(92.f, 4.f, false)) == EAsk::HoldAtLine);
+	CHECK(AskOne({88.f, -12.f, 0.6f, 0.8f}, CarAt(97.f, 0.f, true), EAsk::HoldAtLine) == EAsk::HoldAtLine);
+	// It turns into this car's street, beside it: still not to be driven in front of. In its own lane, behind it: go.
+	CHECK(AskOne({90.f, -8.f, 0.95f, 0.31f}, CarAt(97.f, 0.f, true), EAsk::HoldAtLine) == EAsk::HoldAtLine);
+	CHECK(AskOne({70.f, 0.f, 1.f, 0.f}, CarAt(97.f, 0.f, true), EAsk::HoldAtLine) == EAsk::Clear);
+	// Past its line, in the junction: out of it, and fast.
+	CHECK(AskOne({88.f, -40.f, 0.3f, 0.954f}, CarAt(103.f, 4.f, true)) == EAsk::Clear);
 	CHECK(Stronger(EAsk::Clear, EAsk::PullOver) == EAsk::Clear && Stronger(EAsk::None, EAsk::HoldAtLine) == EAsk::HoldAtLine);
 
 	const float Dt = 1.f / 60.f;

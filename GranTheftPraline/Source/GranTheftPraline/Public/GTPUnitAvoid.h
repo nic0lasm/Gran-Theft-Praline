@@ -22,19 +22,25 @@ struct FGTPUnitAvoidSettings
 	float LookSeconds = 0.9f;
 	float LookMinM = 5.f;
 	float LookMaxM = 30.f;
-	/** The look leans into the turn: this many radians at full lock (a car in a bend looks where it goes). */
-	float LeanRadians = 0.35f;
+	/** The look leans into the turn: this many radians at full lock (a car in a bend looks where it goes).
+	 *  This, SideRadians and RoundRadiusM: 0.35, 0.6 and 1.35 until the flights of 23/12; the three that end against no
+	 *  building in the bends of unit_avoid_test.cpp, streets of three widths, a car standing anywhere at their end. */
+	float LeanRadians = 0.3f;
 	/** The two ways round are looked at this far (radians) either side of the look. */
-	float SideRadians = 0.6f;
+	float SideRadians = 0.45f;
 	/** The car is taken to lose this much speed (m/s2, its brakes give 9) and stops this far (m) from what it cannot get round. */
 	float Decel = 6.f;
 	float MarginM = 1.5f;
 	/** A side chosen is kept this long (s): no change of mind half way round. */
 	float HoldSeconds = 1.5f;
+	/** Unless that side has closed and the other is open: then it changes at once, this long (s) after the last change at
+	 *  the soonest. Flights of 23/12: round a standing car by the inside of a bend, the wheel held for the rest of the
+	 *  1.5 s, and into the building at the corner. */
+	float ChangeSeconds = 0.3f;
 	/** The ball pushed along the look (m): narrower than the car (1.08 m to its side) while nothing is in the way, so
 	 *  what stands beside the lane is left alone; wider than it while the car goes round something, until it is clear. */
 	float LookRadiusM = 0.8f;
-	float RoundRadiusM = 1.35f;
+	float RoundRadiusM = 1.55f;
 	/** The least steering round something, far away; full lock when it is at the bumper. */
 	float MinSteer = 0.4f;
 	/** A way round counts when it is free this much further (m) than the way ahead. */
@@ -48,6 +54,8 @@ struct FGTPUnitAvoid
 	/** The side taken round what is ahead: -1 left, +1 right, 0 none. */
 	int Side = 0;
 	float HoldLeft = 0.f;
+	/** Times the side was changed half way round, because it had closed. */
+	int Changes = 0;
 	/** Times a way round was taken, and times there was none (the car stood). */
 	int Rounds = 0;
 	int Blocked = 0;
@@ -108,11 +116,17 @@ struct FGTPUnitAvoid
 			return;
 		}
 		const float V = std::fabs(Speed);
-		if (Side == 0 || HoldLeft <= 0.f)
+		const float Open = LookM * 2.f;
+		const float FreeLeft = LeftM < 0.f ? Open : LeftM;
+		const float FreeRight = RightM < 0.f ? Open : RightM;
+		const float FreeHeld = Side > 0 ? FreeRight : FreeLeft;
+		const float FreeOther = Side > 0 ? FreeLeft : FreeRight;
+		// The side held leads nowhere better than straight on, the other does.
+		const bool bClosed = Side != 0 && HoldLeft > 0.f && HoldLeft <= S.HoldSeconds - S.ChangeSeconds
+			&& FreeHeld <= AheadM + S.BetterByM && FreeOther > AheadM + S.BetterByM && FreeOther > FreeHeld + S.BetterByM;
+		Changes += bClosed ? 1 : 0;
+		if (Side == 0 || HoldLeft <= 0.f || bClosed)
 		{
-			const float Open = LookM * 2.f;
-			const float FreeLeft = LeftM < 0.f ? Open : LeftM;
-			const float FreeRight = RightM < 0.f ? Open : RightM;
 			const int Before = Side;
 			if (FreeLeft > AheadM + S.BetterByM || FreeRight > AheadM + S.BetterByM)
 			{

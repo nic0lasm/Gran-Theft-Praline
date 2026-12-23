@@ -26,6 +26,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Components/ActorComponent.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPGameMode, Log, All);
@@ -568,7 +569,13 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 	const int32 GroomLOD = PlayerGroomForcedLOD;
 	FString ScalpMode;
 	const bool bScalpOwn = FParse::Value(FCommandLine::Get(), TEXT("PlayerScalp="), ScalpMode) && ScalpMode == TEXT("own");
-	UTexture* ScalpHair = bScalpOwn ? nullptr : Cast<UTexture>(PlayerScalpHair.TryLoad());
+	const bool bScalpMade = !bScalpOwn && ScalpMode != TEXT("pack") && PlayerScalpHairOwn.IsValid()
+		&& FPackageName::DoesPackageExist(PlayerScalpHairOwn.GetLongPackageName());
+	UTexture* ScalpHair = bScalpMade ? Cast<UTexture>(PlayerScalpHairOwn.TryLoad()) : nullptr;
+	if (!ScalpHair && !bScalpOwn)
+	{
+		ScalpHair = Cast<UTexture>(PlayerScalpHair.TryLoad());
+	}
 	if (!ScalpHair && !bScalpOwn && !PlayerScalpHair.IsNull())
 	{
 		UE_LOG(LogGTPGameMode, Warning, TEXT("PlayerScalpHair '%s' could not be loaded, the scalp keeps the style's own stubble."), *PlayerScalpHair.ToString());

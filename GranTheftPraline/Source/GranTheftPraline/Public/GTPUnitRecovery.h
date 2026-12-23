@@ -16,7 +16,11 @@
 // Gate of candidate 51 (2026-11-20): two units backed off three times without moving (one lying against the car
 // it had been made on, one on its four wheels with 751 N.m forwards then 1287 N.m backwards on wheels that did
 // not turn) and stood 12 s at 0 km/h before they were given up. A car that reverse does not move either is
-// stuck: given up after two such back-offs in a row.
+// stuck: given up after a few such back-offs in a row.
+//
+// Flights of 23/12: a unit that ends with its bumper against a building pushed it for 1.5 s, backed off gently for
+// 1.8 s, and had lost 8 s and the man it was after. With something at its bumper there is nothing to wait for: it backs
+// off at once, harder and for less long, and tries as many times in the same number of seconds.
 
 #include <algorithm>
 #include <cmath>
@@ -29,15 +33,18 @@ struct FGTPUnitRecoverySettings
 	float HeldThrottle = 0.3f;
 	/** Not moving with the throttle held for this long: held against something. */
 	float PinnedSeconds = 1.5f;
+	/** With something this near its bumper (m) it only waits this long. */
+	float TouchM = 1.2f;
+	float TouchSeconds = 0.6f;
 	/** Backing off: this long, the brake pedal (as reverse) this far down, wheels turned the other way. */
-	float BackSeconds = 1.8f;
-	float BackPedal = 0.7f;
+	float BackSeconds = 1.4f;
+	float BackPedal = 1.f;
 	/** Backed off this many times within SamePlaceMetres without getting away: the car is given up. */
-	int MaxBackOffs = 3;
+	int MaxBackOffs = 4;
 	float SamePlaceMetres = 12.f;
 	/** A back-off that moved the car less than this did nothing; this many of them in a row: the car is stuck, given up. */
 	float BackMovedMetres = 0.5f;
-	int MaxDeadBackOffs = 2;
+	int MaxDeadBackOffs = 3;
 	/** No wheel on the ground, or lying on its side, and slower than OffWheelsKmh for this long: given up.
 	 *  Longer than the vehicle's own rule, which puts a car lying on its side or roof back on its wheels after
 	 *  2.5 s and lets it fall 1.2 m (AGTPVehicle, AI-driven cars too): a car that rule has righted drives on,
@@ -97,9 +104,10 @@ struct FGTPUnitRecovery
 	/**
 	 * One frame. ThrottleAsked and SteerAsked are the last pedals the driving gave (not the back-off's own).
 	 * WheelsOnGround: wheels in contact; UpZ: Z of the car's up vector; X, Y: where the car is.
+	 * AheadM: metres from the bumper to what does not move ahead of it, negative: nothing seen.
 	 */
 	EState Step(float DeltaSeconds, float SpeedKmh, float ThrottleAsked, float SteerAsked, int WheelsOnGround, float UpZ, float X, float Y,
-		const FGTPUnitRecoverySettings& S)
+		const FGTPUnitRecoverySettings& S, float AheadM = -1.f)
 	{
 		if (State == EState::GivenUp)
 		{
@@ -138,7 +146,7 @@ struct FGTPUnitRecovery
 		}
 		const bool bPinned = Kmh < S.StillKmh && ThrottleAsked >= S.HeldThrottle && WheelsOnGround > 0;
 		PinnedTime = bPinned ? PinnedTime + DeltaSeconds : 0.f;
-		if (PinnedTime < S.PinnedSeconds)
+		if (PinnedTime < (AheadM >= 0.f && AheadM <= S.TouchM ? S.TouchSeconds : S.PinnedSeconds))
 		{
 			return State;
 		}
@@ -164,7 +172,8 @@ struct FGTPUnitRecovery
 		// Backwards with the wheels turned away from where the car wants to go: the nose swings towards it.
 		// Going straight: one side, then the other.
 		const float Side = std::fabs(SteerAsked) > 0.2f ? (SteerAsked > 0.f ? 1.f : -1.f) : (BackOffsHere % 2 == 1 ? 1.f : -1.f);
-		BackSteer = -Side;
+		// The last one did not move the car: the wheels the other way than last time.
+		BackSteer = DeadBackOffs > 0 ? -BackSteer : -Side;
 		return State;
 	}
 };

@@ -445,6 +445,21 @@ groom, `PlayerScalpHair` in `DefaultGame.ini`: `Hair_S_AfroFade_baked`, 100 % ov
 ears. `-PlayerScalp=own` gives the stubble back. The `drawn now: Face level N, section N, slot N ...: scalp ...` lines give
 the materials of the level drawn at that moment and the texture each really holds, not what was asked for.
 
+Pictures of etape-2f: the back is covered, as a black cap with a line of bare skin from the crown to the nape. Every map
+of the pack fades over its last ten pixels before the edge of the head's UV island, and that edge meets itself at the
+back of the head. `tools/character/make_scalp_hair.py` paints our own map in the same layout: dense at the crown, shorter
+above the ears and at the nape, faded into the skin in grains, the same values on both sides of the seam. Run once in
+the editor, before the cook, it makes `/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair`, worn as soon as it is there
+(`PlayerScalpHairOwn`; `-PlayerScalp=pack` gives the pack's back). The `scalp slot` lines must say `painted with
+T_GTP_ShortHair`.
+
+**Hands of the passers-by and the officers (2026-12-23).** Same pictures: dark brown hands under light faces. It is the
+fault met with the hero in November: each head reads its own tile of the skin atlas (`AtlasSelector`: m_001 and f_001 =
+0, the second heads 1, the third 2, read in the asset files), the bodies always tile 0. `GTPSkin::MatchToFace`
+(`GTPSkinMatch.h`) now gives the body and the ankles the tile of the face, when a passer-by or an officer is dressed.
+Log: `crowd: dressed ... hands put in the tone of the face N (no tone found N)`, N about two people out of three;
+`-CrowdSkinMatch=0` goes back. Not compiled nor seen in the game when written.
+
 **Skin through the sweater (2026-12-23).** On two pictures of a walk, skin showed behind the collar and in a hole on the
 left shoulder. The body mesh is only the two hands, so this skin is the head mesh, which goes down to the shoulders. Its
 material (`M_Crowd_Head_v2`) already pulls that part in along its normals, by `NeckOffset`, -2 cm: enough upright, not

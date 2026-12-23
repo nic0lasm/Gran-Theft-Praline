@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 static int Failures = 0;
 #define CHECK(Cond) do { if (!(Cond)) { std::printf("FAIL line %d: %s\n", __LINE__, #Cond); ++Failures; } } while (0)
@@ -19,7 +20,7 @@ int main()
 	const float Dt = 1.f / 30.f;
 	{
 		// Gate 48, unit 769: 0 km/h on its four wheels with the throttle held. It backs off after 1.5 s,
-		// for 1.8 s, wheels turned away from where it wanted to go (it steered right: back to the left).
+		// for 1.4 s, wheels turned away from where it wanted to go (it steered right: back to the left).
 		FGTPUnitRecovery R;
 		float T = 0.f;
 		while (R.Step(Dt, 0.1f, 1.f, 0.6f, 4, 1.f, 100.f, 50.f, S) == EState::Driving && T < 10.f)
@@ -38,7 +39,7 @@ int main()
 	}
 	{
 		// Held in the same place again and again, each back-off taking it 2 m back and the driving bringing it
-		// forward again: three back-offs, then the car is given up.
+		// forward again: four back-offs, then the car is given up.
 		FGTPUnitRecovery R;
 		float T = 0.f;
 		while (!R.IsGivenUp() && T < 60.f)
@@ -48,14 +49,14 @@ int main()
 			T += Dt;
 		}
 		CHECK(R.IsGivenUp() && R.Why == EWhy::Pinned && R.BackOffs == S.MaxBackOffs);
-		// 4 waits of 1.5 s and 3 back-offs of 1.8 s.
-		CHECK(Near(T, 4.f * S.PinnedSeconds + 3.f * S.BackSeconds, 0.5f));
+		// One wait more than there are back-offs.
+		CHECK(Near(T, (S.MaxBackOffs + 1) * S.PinnedSeconds + S.MaxBackOffs * S.BackSeconds, 0.5f));
 		// Given up for good.
 		CHECK(R.Step(Dt, 40.f, 1.f, 0.f, 4, 1.f, 500.f, 10.f, S) == EState::GivenUp);
 	}
 	{
 		// Gate 51, units 118 and 108: the back-off does not move the car either (0 km/h, the same place within
-		// 30 cm). Two such back-offs and it is given up as stuck: 2 waits and 2 back-offs, 6.6 s, not 13.
+		// 30 cm). Three such back-offs and it is given up as stuck.
 		FGTPUnitRecovery R;
 		float T = 0.f;
 		while (!R.IsGivenUp() && T < 60.f)
@@ -64,7 +65,27 @@ int main()
 			T += Dt;
 		}
 		CHECK(R.IsGivenUp() && R.Why == EWhy::Stuck && R.BackOffs == S.MaxDeadBackOffs);
-		CHECK(Near(T, 2.f * S.PinnedSeconds + 2.f * S.BackSeconds, 0.5f));
+		CHECK(Near(T, S.MaxDeadBackOffs * (S.PinnedSeconds + S.BackSeconds), 0.5f));
+	}
+	{
+		// Flights of 23/12: the bumper against a building. It backs off after 0.6 s, not 1.5; something 3 m ahead changes
+		// nothing, and neither does a wall touched without the throttle.
+		for (const float Ahead : {0.f, 1.f, 3.f, -1.f})
+		{
+			FGTPUnitRecovery R;
+			float T = 0.f;
+			while (R.Step(Dt, 0.1f, 1.f, 0.6f, 4, 1.f, 100.f, 50.f, S, Ahead) == EState::Driving && T < 10.f)
+			{
+				T += Dt;
+			}
+			CHECK(Near(T, Ahead >= 0.f && Ahead < 2.f ? S.TouchSeconds : S.PinnedSeconds, 0.1f));
+		}
+		FGTPUnitRecovery Stands;
+		for (int Frame = 0; Frame < 30 * 5; ++Frame)
+		{
+			Stands.Step(Dt, 0.f, 0.f, 0.f, 4, 1.f, 100.f, 50.f, S, 0.f);
+		}
+		CHECK(Stands.BackOffs == 0);
 	}
 	{
 		// A back-off that did nothing followed by one that moved the car: not stuck, the count starts again.
