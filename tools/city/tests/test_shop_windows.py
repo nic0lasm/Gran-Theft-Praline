@@ -8,6 +8,7 @@ import types
 import unittest
 
 CITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, CITY)
 
 try:
     spec = importlib.util.spec_from_file_location("shop_atlas", os.path.join(CITY, "shop_rooms", "atlas.py"))
