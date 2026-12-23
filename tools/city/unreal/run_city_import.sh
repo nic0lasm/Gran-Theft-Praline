@@ -125,6 +125,12 @@ fi
 GTP_PY_SCRIPT="$py_dir/apply_city_materials.py" EDITOR_DONE_FILE="$out/materials_report.json" EDITOR_MAX_S=360 run_editor materials "$editor" "$project" $headless -unattended -nosplash -nosound -NSAppSleepDisabled YES "-ExecutePythonScript=__import__('gtp_run').main()"
 grep -q '"errors": \[\]' "$out/materials_report.json" || { cat "$out/materials_report.json"; exit 1; }
 
+# Photographed street fronts (tools/city/photo_fronts) in front of the plain walls, when prepared.
+if ls "$gen"/photo_fronts/*.manifest.json > /dev/null 2>&1; then
+  GTP_PY_SCRIPT="$py_dir/place_photo_fronts.py" EDITOR_DONE_FILE="$out/photo_fronts_report.json" EDITOR_MAX_S=300 run_editor photo_fronts "$editor" "$project" $headless -unattended -nosplash -nosound -NSAppSleepDisabled YES "-ExecutePythonScript=__import__('gtp_run').main()"
+  grep -q '"errors": \[\]' "$out/photo_fronts_report.json" || { cat "$out/photo_fronts_report.json"; exit 1; }
+fi
+
 if [ "${SKIP_PLAY:-0}" != "1" ]; then
 GTP_PY_SCRIPT="$py_dir/shoot_city.py" EDITOR_DONE_FILE="$out/play_report.json" EDITOR_MAX_S=600 run_editor shoot "$editor" "$project" "$map" -game -windowed -ResX=1920 -ResY=1080 -nosound -NoScreenMessages -unattended -NSAppSleepDisabled YES \
   "-ini:Engine:[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True" \
