@@ -5,11 +5,14 @@
 #include "GameFramework/WorldSettings.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimationAsset.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -190,6 +193,7 @@ void UGTPGtaRun::BeginStep(int32 Index)
 	AimedHeld = nullptr;
 	AimedHeldSince = 0.0;
 	LastAimMoveTime = -1.0;
+	RoundUntil = -1.0;
 	WalkDirection = FVector::ZeroVector;
 	WalkArmedPhase = 0;
 	WalkArmedPhaseStart = -1.0;
@@ -1078,6 +1082,49 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckWalkArmed(FString& Detail)
 	return EResult::Pending;
 }
 
+FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Towards)
+{
+	RoundWay = FVector::ZeroVector;
+	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	const UWorld* World = GetWorld();
+	if (!Capsule || !Movement || !World)
+	{
+		return TEXT("no capsule");
+	}
+	// His own shape without what he steps over, 80 cm each way.
+	const float StepUp = Movement->MaxStepHeight;
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - StepUp * 0.5f));
+	const FVector From = Character.GetActorLocation() + FVector(0.0, 0.0, StepUp * 0.5f + 2.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPGtaRunRound), false, &Character);
+	FString Blocker = TEXT("nothing he cannot step over");
+	int32 Free = 0;
+	// Straight ahead first, then the ways out, the nearest to where he wants to go first.
+	for (const double Turn : {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0})
+	{
+		const FVector Way = FRotator(0.0, Turn, 0.0).RotateVector(Towards);
+		FHitResult Hit;
+		if (!World->SweepSingleByChannel(Hit, From, From + Way * 80.0, FQuat::Identity, Capsule->GetCollisionObjectType(), Shape, Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())))
+		{
+			++Free;
+			if (Turn != 0.0 && RoundWay.IsNearlyZero())
+			{
+				RoundWay = Way;
+			}
+		}
+		else if (Turn == 0.0)
+		{
+			const UPrimitiveComponent* Part = Hit.GetComponent();
+			const UStaticMeshComponent* Model = Cast<UStaticMeshComponent>(Part);
+			Blocker = FString::Printf(TEXT("%s, part %s, mesh %s, item %d, its top %.0f cm above his feet, %.0f cm ahead, already inside it %d"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Part),
+				Model ? *GetNameSafe(Model->GetStaticMesh()) : TEXT("-"), Hit.Item,
+				Part ? Part->Bounds.GetBox().Max.Z - (Character.GetActorLocation().Z - Capsule->GetScaledCapsuleHalfHeight()) : 0.0, Hit.Distance, Hit.bStartPenetrating ? 1 : 0);
+		}
+	}
+	return FString::Printf(TEXT("ahead: %s; %d of 8 ways free"), *Blocker, Free);
+}
+
 UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
 {
 	WalkDirection = FVector::ZeroVector; // set again below while walking up to somebody
@@ -1214,6 +1261,18 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
 			WalkRejected = 0;
 		}
 		LastAimMoveTime = (WalkAskedSince < 0.0 || Character->GetVelocity().Size2D() > 20.0) ? Now2 : WalkAskedSince;
+		// Stopped for a second: round it, as a player does. With no way free the clock runs on and the step fails.
+		if (Now2 >= RoundUntil && Now2 - LastAimMoveTime > 1.0)
+		{
+			const FString Seen = LookRound(*Character, ToVictim);
+			RoundUntil = Now2 + 1.0;
+			GTP_TRACE(LogGTPGtaRun, TEXT("GTARun: the walk is stopped at %.0f %.0f, %s: %s"), Character->GetActorLocation().X, Character->GetActorLocation().Y, *Seen,
+				RoundWay.IsNearlyZero() ? TEXT("SHUT IN") : TEXT("goes round"));
+		}
+		if (Now2 < RoundUntil && !RoundWay.IsNearlyZero())
+		{
+			WalkDirection = RoundWay;
+		}
 		if (Now2 - LastAimMoveTime > 4.0)
 		{
 			const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
@@ -1227,6 +1286,7 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
 				Character->HasAnyRootMotion() ? 1 : 0, Character->GetMesh() && Character->GetMesh()->GetAnimInstance() && Character->GetMesh()->GetAnimInstance()->IsAnyMontagePlaying() ? 1 : 0, WalkPendingBefore, WalkRejected, Character->GetActorRotation().Yaw,
 				PC->GetControlRotation().Yaw, Character->bUseControllerRotationYaw ? 1 : 0, Movement && Movement->bOrientRotationToMovement ? 1 : 0,
 				Movement && Movement->bUseControllerDesiredRotation ? 1 : 0);
+			Detail += FString::Printf(TEXT(" [%s]"), *LookRound(*Character, ToVictim));
 			if (Movement)
 			{
 				const FVector Where = Character->GetActorLocation();
