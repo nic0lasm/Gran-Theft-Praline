@@ -15,6 +15,7 @@
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPPoliceIntercept.h"
+#include "GTPPoliceRush.h"
 #include "GTPPoliceTactics.h"
 #include "GTPPoliceUpstream.h"
 #include "GTPUnitRecovery.h"
@@ -268,6 +269,9 @@ namespace
 		/** How often something slower is met (1: every 4 to 14 s). */
 		float Traffic = 2.5f;
 		float PickUp = 3.2f;
+		/** A unit left behind out of his sight is pulled along (GTPPoliceRush.h), and the speed a car made behind him rolls at, at most. */
+		bool bRush = true;
+		float RollKmh = 80.f;
 
 		FWay()
 		{
@@ -296,6 +300,8 @@ namespace
 		Way.bLevelCars = false;
 		Way.bTailSearch = false;
 		Way.Refused = 0.85f;
+		Way.bRush = false;
+		Way.RollKmh = 50.f;
 		return Way;
 	}
 
@@ -432,10 +438,10 @@ namespace
 		float Accel = 0.f;
 		float Lock = 0.f;
 
-		void Drive(float Throttle, float Brake, float Steering, float PickUp)
+		void Drive(float Throttle, float Brake, float Steering, float PickUp, float Pull = 0.f)
 		{
 			const float Gears = Speed < 14.f ? 1.f : 14.f / Speed;
-			Accel += (Throttle * PickUp * Gears - Brake * 8.5f - 0.3f - Accel) * std::min(1.f, Dt / 0.2f);
+			Accel += (Throttle * PickUp * Gears + Pull - Brake * 8.5f - 0.3f - Accel) * std::min(1.f, Dt / 0.2f);
 			Lock += GTPDrive::Clamp(Steering - Lock, -2.5f * Dt, 2.5f * Dt);
 			Speed = std::max(0.f, Speed + Accel * Dt);
 			Yaw += Speed * std::tan(Lock * 0.785f) / 2.97f * Dt;
@@ -528,6 +534,7 @@ namespace
 		float JoinUntil = 0.f;
 		float Age = 0.f, LeftSeconds = 0.f, StoppedSeconds = 0.f;
 		float NextSlow = 0.f, SlowSeconds = 0.f, SlowSpeed = 0.f;
+		float Rush = 0.f;
 	};
 
 	struct FResult
@@ -547,6 +554,7 @@ namespace
 		const FGTPUnitRecoverySettings Recovery;
 		const GTPPoliceTactics::FCatchUp CatchUp;
 		const GTPPoliceTactics::FTailSearch TailSearch;
+		const GTPPoliceRush::FSettings Rush;
 		float TailSince = -1.f;
 		std::vector<FUnit> Units;
 		FResult Out;
@@ -618,7 +626,7 @@ namespace
 						{
 							Lane = Place.Lane;
 							Point = Place.Point;
-							Unit.Car.Speed = GTPPoliceUpstream::RollKmh(Kmh, LevelKmh, 50.f) / 3.6f;
+							Unit.Car.Speed = GTPPoliceUpstream::RollKmh(Kmh, LevelKmh, Way.RollKmh) / 3.6f;
 						}
 					}
 				}
@@ -654,6 +662,8 @@ namespace
 				Unit.Follower.bHasGoal = true;
 				Unit.Follower.Goal = He.Where;
 				Unit.Follower.Plan(Dice);
+				Unit.Car.Speed = std::min(Unit.Car.Speed, GTPDrive::BendSpeedAt(Unit.Follower.Path, Point, Unit.Car.Where.X, Unit.Car.Where.Y,
+					GTPDrive::BendHorizon(Unit.Car.Speed, Way.Driving), Way.Driving, Unit.Car.Speed));
 				Unit.NextSlow = Time + 2.f + 10.f * Roll();
 				Units.push_back(Unit);
 				return true;
@@ -747,7 +757,9 @@ namespace
 				FGTPDriveCommand Command = Unit.Follower.Step(Car.Where, Car.Yaw, Car.Speed, TopKmh, Obstacle, Leader, Time, Way.Driving, Dice);
 				GTPUnitRecovery::Tame(Command.Throttle, Command.Brake, Command.Steering, Car.Speed, Way.Driving.MaxLateralAccel, Recovery);
 				// A car just made takes 3 s to go (its lines at gates 113 and 115).
-				Car.Drive(Unit.Age < 3.f && Car.Speed < 1.f ? 0.f : Command.Throttle, Command.Brake, Command.Steering, Way.PickUp);
+				Unit.Rush = GTPPoliceRush::Step(Unit.Rush, Way.bRush ? GTPPoliceRush::Wanted(Away, Kmh, Stars, Sees(Car.Where), true, Rush) : 0.f, Dt, Rush);
+				const float Pull = GTPPoliceRush::PullFor(Unit.Rush, Command.Throttle, Command.Brake, Command.Steering, Car.Speed * 3.6f, TopKmh, Obstacle, -1.f, 4, Rush);
+				Car.Drive(Unit.Age < 3.f && Car.Speed < 1.f ? 0.f : Command.Throttle, Command.Brake, Command.Steering, Way.PickUp, Pull);
 				Unit.StoppedSeconds = Car.Speed < 0.3f ? Unit.StoppedSeconds + Dt : 0.f;
 				Unit.LeftSeconds = GTPPoliceIntercept::LeftBehindSeconds(Unit.LeftSeconds, Dt, Away, Kmh, Stars, Way.Left);
 				if (Time >= NextTaken && GTPPoliceIntercept::TakenAway(Unit.LeftSeconds, Unit.Age, Chasing - Waiting - 1, Waiting, Way.Left)
@@ -825,6 +837,12 @@ namespace
 		FWay One = Now();
 		One.Driving = Before().Driving;
 		Measure("    without the faster bends", City, Flights, One, Repeats);
+		One = Now();
+		One.bRush = false;
+		Measure("    without the push out of his sight", City, Flights, One, Repeats);
+		One = Now();
+		One.RollKmh = 50.f;
+		Measure("    made behind him at 50 km/h at most", City, Flights, One, Repeats);
 		One = Now();
 		One.Left = Before().Left;
 		Measure("    without the unit taken away sooner", City, Flights, One, Repeats);
