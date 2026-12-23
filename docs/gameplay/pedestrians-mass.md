@@ -301,6 +301,25 @@ are got out of the way of all the same. Who leaps is turned the way he goes and 
 - **What it may cost**: people standing aside on a pavement the car passes within 1.7 m of its line; a crowd that
   parts in front of the flight shows less of the bodies that fell.
 
+## The room each person keeps (`-CrowdSpace=0` for one in the other, as before)
+
+The crowd walks on the lines of a graph where nobody knows of anybody else. Pictures of 23 December: three people held up
+standing in one another, runners merged into one, the player inside somebody, a face and a shoe coming out of a shop window.
+
+- **The rule** (`GTPBodySpace.h`, engine-free, `tools/pedestrians/body_space_test.cpp` in CI): a person keeps his place on
+  the graph and his body is drawn beside it, by a push that comes when somebody is too near and goes when he has left. 58 cm
+  between two people, 62 with the player, never more than 1.1 m from his place. Who walks steps aside for whom he will meet
+  within 1.6 m. For the full characters near the player only.
+- **Walls** (`UGTPCrowdSubsystem::LookForWall`): four times a second for each, two traces side by side from the street towards
+  the facades, static objects only. Both must stop at about the same place, so a post is not a wall. Whoever is less than 34 cm
+  from its face is put out of it; deeper than 60 cm nothing of him shows and he is left there.
+- **The camera**: somebody it stands in is not drawn.
+- **Skin through the clothes**: the head mesh goes down to the shoulders. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` as made)
+  pulls that part in, as for the player; the same for the police officer, who also gets the short painted hair.
+- **The log line, every 10 s:** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where the graph
+  has them; ...`. A good run has 0 or 1 now while the graph has several. **To be judged on pictures**: no skin at the shoulders,
+  nobody in a shop window.
+
 ## City Sample characters (default; `-CrowdCitySample=0` for the mannequins)
 
 The 24 near characters are assembled from the City Sample Crowds subset under `/Game/Crowd` (outside Git): body, three

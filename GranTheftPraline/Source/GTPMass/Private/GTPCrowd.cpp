@@ -16,11 +16,13 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
+#include "Camera/PlayerCameraManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture.h"
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
+#include "GTPBodySpace.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
 #include "GTPSkinMatch.h"
@@ -37,6 +39,8 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
 #include "UObject/UnrealType.h"
 #if WITH_GTP_MASSTRAFFIC
 #include "GTPTraffic.h"
@@ -125,6 +129,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Settings.DodgeCarSpeed * 0.036f, Settings.DodgeTrafficSpeed * 0.036f, Settings.DodgeSeconds, Settings.DodgeReach / 100.f,
 			Settings.DodgeReactMin, Settings.DodgeReactMax, Settings.DodgeSlowShare > 0.f ? 1.f / Settings.DodgeSlowShare : 0.f, Settings.DodgeSlowMin, Settings.DodgeSlowMax)
 		: TEXT("nobody gets out of their way (-CrowdDodgeCars=0)"));
+	// People keep clear of one another, of the player and of the walls (-CrowdSpace=0: one in the other, as before).
+	int32 Space = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdSpace="), Space);
+	bBodySpace = Space != 0;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdNeckTuck="), CrowdNeckTuckCm);
 	int32 Hair = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHair="), Hair);
 	bHair = Hair != 0;
@@ -1391,6 +1400,133 @@ void UGTPCrowdSubsystem::HitByPlayerVehicle(int32 Slot)
 	}
 }
 
+void UGTPCrowdSubsystem::LookForWall(const FGTPCrowdWalkerFragment& W, GTPBodySpace::FBody& Body) const
+{
+	Body.bWall = false;
+	const UWorld* World = GetWorld();
+	if (!World || !Graph.IsValidEdge(W.Walker.Edge) || Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing)
+	{
+		return;
+	}
+	GTPWalk::FPoint Place, Way;
+	GTPWalk::Locate(Graph, W.Walker, Place, Way);
+	// The way out of the wall: away from the facades of this walkway, or back to its line where it has none.
+	const FVector2D Left(Way.Y, -Way.X);
+	const int32 Facade = Graph.Edges[W.Walker.Edge].FacadeSide * (W.Walker.bForward ? 1 : -1);
+	double From = 200.0;
+	FVector2D Out = Left * static_cast<double>(-Facade);
+	if (Facade == 0)
+	{
+		const float Aside = W.Walker.Lateral;
+		if (FMath::Abs(Aside) < 60.f)
+		{
+			return;
+		}
+		Out = Left * (Aside > 0.f ? -1.0 : 1.0);
+		From = FMath::Abs(Aside);
+	}
+	// Two looks side by side, from the street: a wall stops both at about the same place, a post or a sign does not.
+	// The town only (static objects), as for the ground: neither cars nor people.
+	const GTPBodySpace::FSettings Room;
+	const FVector2D Here(W.Location.X, W.Location.Y);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdWall), false);
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	double Depth[2] = {0.0, 0.0};
+	for (int32 Look = 0; Look < 2; ++Look)
+	{
+		const FVector2D Beside = Here + FVector2D(Way.X, Way.Y) * (Look == 0 ? -25.0 : 25.0);
+		const FVector2D Start = Beside + Out * From;
+		const FVector2D End = Beside - Out * static_cast<double>(Room.WallGap);
+		FHitResult Hit;
+		if (!World->LineTraceSingleByObjectType(Hit, FVector(Start.X, Start.Y, W.GroundZ + 110.0), FVector(End.X, End.Y, W.GroundZ + 110.0), Town, Params)
+			|| Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal.Z) > 0.5)
+		{
+			return;
+		}
+		Depth[Look] = FVector2D::DotProduct(FVector2D(Hit.ImpactPoint.X, Hit.ImpactPoint.Y) - Here, Out);
+	}
+	if (FMath::Abs(Depth[0] - Depth[1]) > 40.0)
+	{
+		return;
+	}
+	const FVector2D Face = Here + Out * FMath::Max(Depth[0], Depth[1]);
+	Body.bWall = true;
+	Body.WallX = static_cast<float>(Face.X);
+	Body.WallY = static_cast<float>(Face.Y);
+	Body.OutX = static_cast<float>(Out.X);
+	Body.OutY = static_cast<float>(Out.Y);
+}
+
+void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
+{
+	const std::size_t Slots = static_cast<std::size_t>(NearActors.Num());
+	NearSpace.resize(Slots);
+	NearWallLook.resize(Slots, 0.0);
+	NearAtCamera.resize(Slots, false);
+	const UWorld* World = GetWorld();
+	if (!bBodySpace || !World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const GTPBodySpace::FSettings Room;
+	std::vector<GTPBodySpace::FBody> Standing;
+	std::vector<std::size_t> SlotOf;
+	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
+	{
+		const std::size_t At = static_cast<std::size_t>(Slot);
+		const FGTPCrowdWalkerFragment* W = NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+		if (!W || !NearActors[Slot] || NearActors[Slot]->IsRagdoll())
+		{
+			continue;
+		}
+		GTPBodySpace::FBody& Body = NearSpace[At];
+		Body.X = static_cast<float>(W->Location.X);
+		Body.Y = static_cast<float>(W->Location.Y);
+		const float Heading = FMath::DegreesToRadians(W->Yaw);
+		Body.VX = W->Speed * FMath::Cos(Heading);
+		Body.VY = W->Speed * FMath::Sin(Heading);
+		if (Body.bFresh || Now >= NearWallLook[At])
+		{
+			// Four times a second each, not all in the same frame.
+			NearWallLook[At] = Now + 0.2 + 0.1 * (Slot % 7) / 7.0;
+			const bool bWasIn = GTPBodySpace::InWall(Body, Room) > 0.f;
+			LookForWall(*W, Body);
+			PutOutOfWalls += !bWasIn && GTPBodySpace::InWall(Body, Room) > 0.f ? 1 : 0;
+		}
+		Standing.push_back(Body);
+		SlotOf.push_back(At);
+	}
+	// The player on foot; at the wheel, his car has its own rules (Dodge, PlayerCarReaches).
+	GTPBodySpace::FPlayer Player;
+	const ACharacter* OnFoot = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
+	if (OnFoot && !OnFoot->IsHidden())
+	{
+		Player.bHere = true;
+		Player.X = static_cast<float>(OnFoot->GetActorLocation().X);
+		Player.Y = static_cast<float>(OnFoot->GetActorLocation().Y);
+	}
+	GTPBodySpace::Step(Standing, Player, DeltaTime, Room);
+	PairsWithoutSpace = GTPBodySpace::PairsNearer(Standing, 40.f, true);
+	PairsInOneAnother = GTPBodySpace::PairsNearer(Standing, 40.f, false);
+	MostPairsInOneAnother = FMath::Max(MostPairsInOneAnother, PairsInOneAnother);
+	// Somebody the camera stands in is not drawn: his hair filled the picture.
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(World, 0);
+	const FVector Eye = Camera ? Camera->GetCameraLocation() : FVector(0.0, 0.0, 1.e6);
+	for (std::size_t Index = 0; Index < Standing.size(); ++Index)
+	{
+		const std::size_t At = SlotOf[Index];
+		const GTPBodySpace::FBody& Body = Standing[Index];
+		NearSpace[At] = Body;
+		const FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		const double Aside = FVector::Dist2D(Eye, FVector(Body.X + Body.PushX, Body.Y + Body.PushY, 0.0));
+		const bool bWas = NearAtCamera[At];
+		const bool bIn = W && Aside < (bWas ? 55.0 : 42.0) && Eye.Z > W->GroundZ - 20.0 && Eye.Z < W->GroundZ + 200.0;
+		HiddenAtCamera += bIn && !bWas ? 1 : 0;
+		NearAtCamera[At] = bIn;
+	}
+}
+
 void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 {
 	if (NearActors.Num() == 0)
@@ -1411,6 +1547,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Warning, TEXT("crowd: near actor %d was destroyed, slot dropped"), Slot);
 			NearActors.RemoveAt(Slot);
+			// The slots move up by one: everybody's room is worked out again.
+			NearSpace.clear();
+			NearWallLook.clear();
+			NearAtCamera.clear();
 			if (NearEntity.IsValidIndex(Slot))
 			{
 				NearEntity.RemoveAt(Slot);
@@ -1504,6 +1644,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			break;
 		}
 		NearEntity[Free] = EntityIndex;
+		if (static_cast<std::size_t>(Free) < NearSpace.size())
+		{
+			NearSpace[static_cast<std::size_t>(Free)] = GTPBodySpace::FBody();
+			NearAtCamera[static_cast<std::size_t>(Free)] = false;
+		}
 		if (FGTPCrowdLookFragment* Look = LookOf(EntityIndex))
 		{
 			Look->bNear = true;
@@ -1558,6 +1703,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies released %d (hands up reset %d, fear reset %d, dead reset %d), frozen far from the player %d, held up put back standing %d, fallen %d, lying without physics %d"),
 				BodiesReleased, HandsUpReset, FearReset, DeadReset, FrozenFar, HeldPutBack, Fallen, LyingStill);
+			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
+				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
 			// And of the bodies thrown by the player's car: none higher than a car's roof, none left lying on a car.
 			const AGTPPedestrian::FRagdollTally& Thrown = AGTPPedestrian::GetRagdollTally();
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: run over: %d people hit by the player's car, %d bodies fell; highest a pelvis went above its ground %.0f cm (bound %.0f), fastest part found %.0f cm/s, %d frames brought back within bounds, %d bodies slid off a car, %d dropped through one; %d kept with their person while they fell, %d taken still moving"),
@@ -1568,6 +1715,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	const UGTPThreatSubsystem* HoldUp = UGTPThreatSubsystem::IsEnabled() && GetWorld() ? GetWorld()->GetSubsystem<UGTPThreatSubsystem>() : nullptr;
 	// The player's car, once for everybody: its box and its speed, to know whom it reaches this frame.
 	ReadPlayerCar();
+	KeepApart(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
@@ -1594,7 +1742,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			continue;
 		}
-		if (PlayerCarReaches(W->Location))
+		const GTPBodySpace::FBody& Room = NearSpace[static_cast<std::size_t>(Slot)];
+		const FVector Drawn(W->Location.X + Room.PushX, W->Location.Y + Room.PushY, W->GroundZ);
+		if (PlayerCarReaches(Drawn))
 		{
 			HitByPlayerVehicle(Slot);
 			continue;
@@ -1630,7 +1780,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				W->Speed = 0.f;
 			}
 		}
-		Actor->SetActorLocationAndRotation(FVector(W->Location.X, W->Location.Y, W->GroundZ), FRotator(0.f, W->Yaw, 0.f), false, nullptr, ETeleportType::None);
+		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw, 0.f), false, nullptr, ETeleportType::None);
 		// The economy of the legacy pedestrians and of the AI cars, which the near characters of the crowd never had:
 		// beyond NearDetailDistance no shadow and a coarser level, and a pose refreshed less often with distance (the
 		// garments and the face follow the body's pose, so they are refreshed at the body's rate).
@@ -1638,9 +1788,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		const bool bDetail = NearDetailDistance <= 0.f || PlayerDistance <= NearDetailDistance;
 		const USkeletalMesh* BodyMesh = Actor->GetBody() ? Actor->GetBody()->GetSkeletalMeshAsset() : nullptr;
 		const int32 FarLevel = FMath::Clamp(NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
-		Actor->SetDetail(true, bDetail, bDetail ? -1 : FarLevel);
+		const bool bAtCamera = NearAtCamera[static_cast<std::size_t>(Slot)];
+		Actor->SetDetail(!bAtCamera, bDetail, bDetail ? -1 : FarLevel);
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
-		ShownGrooms += Actor->SetHairNear(bGrooms && PlayerDistance <= CrowdGroomDistance) ? 1 : 0;
+		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance) ? 1 : 0;
 		if (bNearReduceAnimRate)
 		{
 			Actor->SetAnimInterval(PlayerDistance < 1500.f ? 0.f : (PlayerDistance < 2500.f ? 0.05f : 0.083f));
@@ -1884,6 +2035,12 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		if (!Head)
 		{
 			continue;
+		}
+		// The head mesh goes down to the shoulders: further under the clothes than it was made, as for the player.
+		float Neck = 0.f;
+		if (CrowdNeckTuckCm > 0.f && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("NeckOffset"))), Neck))
+		{
+			Head->SetScalarParameterValue(TEXT("NeckOffset"), -CrowdNeckTuckCm);
 		}
 		for (const TCHAR* Name : {TEXT("HairMelanin"), TEXT("EyebrowsMelanin"), TEXT("BeardMelanin"), TEXT("MustacheMelanin")})
 		{

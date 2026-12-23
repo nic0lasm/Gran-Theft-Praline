@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class USkeletalMeshComponent;
+class UTexture;
 
 /**
  * The hands in the colour of the face. City Sample's people take their skin from an atlas of twelve tones, the tile
@@ -18,4 +19,11 @@ namespace GTPSkin
 	 * materials changed, or -1 when the face reads no tile. OutTile: the face's.
 	 */
 	GRANTHEFTPRALINE_API int32 MatchToFace(const USkeletalMeshComponent* Face, const TArray<USkeletalMeshComponent*>& Parts, float& OutTile);
+
+	/**
+	 * Short hair painted on a head that wears no groom (Scalp, left out when null or of another kind than the head's
+	 * own texture), and the shoulders of the head mesh NeckTuckCm under the clothes (0 = as made). Returns the head
+	 * materials that took the hair.
+	 */
+	GRANTHEFTPRALINE_API int32 DressHead(USkeletalMeshComponent* Face, UTexture* Scalp, float Melanin, float NeckTuckCm);
 }

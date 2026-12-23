@@ -498,7 +498,8 @@ d'écrire.
 l'épaule gauche. Le maillage du corps n'est que les deux mains : cette peau est donc celui de la tête, qui descend
 jusqu'aux épaules. Son matériau (`M_Crowd_Head_v2`) rentre déjà cette partie le long de ses normales, par `NeckOffset`,
 -2 cm : assez debout, pas assez penché en avant. `GTPTuckPlayerNeck` le met à `PlayerNeckTuckCm` (4) sur le joueur à
-l'apparition ; les passants restent comme ils étaient, un col ouvert laisserait voir le vide. Journal : `player neck: N
+l'apparition ; les passants ont reçu la même chose ensuite (`CrowdNeckTuckCm`) : peau aux épaules sur la plupart des
+images ; un col ouvert est ce qu'il faut regarder. Journal : `player neck: N
 head materials, ...` ; `-PlayerNeckTuck=2` rend l'ancienne profondeur, pour comparer. À juger sur images : aucune peau
 sous le col en marche, en course, en visée et en tournant, et aucun vide entre le cou et le col.
 
