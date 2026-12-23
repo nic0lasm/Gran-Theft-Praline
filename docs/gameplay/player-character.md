@@ -118,7 +118,8 @@ mode survives a respawn).
   and turned with the control rotation, 90° FOV. The `head` bone is hidden
   on the mesh, so the body (arms, legs) stays visible. The character's
   `WantsToStrafe` input state is set while in first person, so the body
-  faces the camera.
+  faces the camera; in third person it is off, except when aiming or
+  fighting ([feel.md](feel.md)).
 - Why not a rig in the GASP camera director: the director and its rigs are
   Epic assets (not in Git) and would have to be edited in the editor; the
   view target switch works with the Gameplay Camera System untouched and is

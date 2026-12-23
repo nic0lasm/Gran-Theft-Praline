@@ -167,6 +167,12 @@ const FGTPWeaponLook* UGTPWeaponComponent::GetLook() const
 	return Looks.IsValidIndex(K) ? &Looks[K] : nullptr;
 }
 
+float UGTPWeaponComponent::GetSecondsSinceShot() const
+{
+	const UWorld* World = GetWorld();
+	return World && LastShotTime >= 0.0 ? static_cast<float>(World->GetTimeSeconds() - LastShotTime) : -1.f;
+}
+
 FName UGTPWeaponComponent::GetWeaponKey() const
 {
 	return GetKeyOf(Loadout.CurrentKind());
@@ -696,6 +702,7 @@ bool UGTPWeaponComponent::Fire(const FVector& ViewOrigin, const FVector& ViewDir
 	}
 	SpawnFlash();
 	PlayClip(TEXT("_Fire"));
+	LastShotTime = World->GetTimeSeconds();
 	Broadcast(EGTPWeaponEvent::Fired);
 
 	// Recoil on the player's view.

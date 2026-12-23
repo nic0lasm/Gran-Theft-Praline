@@ -32,4 +32,14 @@ inline float Acceleration(float Speed, const FSettings& S)
 	const float T = (Speed - S.RunSpeed) / (S.SprintSpeed - S.RunSpeed);
 	return S.RunAcceleration + (S.SprintAcceleration - S.RunAcceleration) * T;
 }
+
+/**
+ * Whether the body keeps facing where the view looks. Otherwise it turns to where it goes, as in GTA: the sample's
+ * character always faced the view, so running back to the camera was a walk backwards at 300 cm/s for a run at 500.
+ * SecondsSinceShot: negative without a shot.
+ */
+inline bool FacesView(bool bFirstPerson, bool bAiming, bool bFighting, float SecondsSinceShot)
+{
+	return bFirstPerson || bAiming || bFighting || (SecondsSinceShot >= 0.f && SecondsSinceShot < 1.f);
+}
 } // namespace GTPFootFeel

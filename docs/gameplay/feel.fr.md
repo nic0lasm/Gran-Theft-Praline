@@ -23,7 +23,7 @@ ne lui est pas donnée.
 | De l'arrêt à 90 % de la course | 0,3 s au plus |
 | De l'arrêt à 90 % du sprint | 0,55 s au plus |
 | De la course à l'arrêt | 0,35 s au plus |
-| Demi-tour en course (90 % de la vitesse dans l'autre sens) | 0,5 s au plus |
+| Demi-tour en course (90 % de la même vitesse dans l'autre sens, le corps tourné par là) | 0,5 s au plus |
 
 | Voiture (Clio, rue plate et sèche) | Visé |
 | --- | --- |
@@ -74,16 +74,29 @@ Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False`
 
 ## 5. Résultats
 
-Premiers passages, 23/12/2026, trois sans trafic, dans une rue (le joueur butait sur la voiture garée et la voiture sur un
-mur : les lignes à pied et celles des virages sont laissées de côté) :
+23/12/2026, trois passages sur le sol nu dans le jeu packagé, aucun point de santé perdu, la pire et la meilleure valeur
+des trois :
 
 | | But | Mesuré |
 | --- | --- | --- |
-| 0 à 50 km/h | 2,5 à 4 s | 3,34 s |
-| 50 à 0 km/h | 15 m au plus | 9,8 m |
-| Sur ses roues (up.Z), tous les passages | au-dessus de 0,9 | 0,92 au pire, mur compris |
-| 90 % du virage | 0,5 s au plus | 0,39 à 0,43 s |
-| Frein à main à 50 km/h | 60 degrés ou plus, sans tête-à-queue | 66 à 69 degrés au lâcher, puis 143 à 148 et marche arrière : manqué |
+| Course, sprint | 0,3 s, 0,55 s | 0,24 s, 0,37 s |
+| Arrêt | 0,35 s | 0,25 s |
+| Demi-tour | 0,5 s, à la même vitesse | 0,24 s, mais à 300 cm/s au lieu de 500 : manqué, voir plus bas |
+| 0 à 50 km/h | 2,5 à 4 s | 2,98 à 3,33 s |
+| 50 à 0 km/h | 15 m au plus | 8,5 à 9,3 m |
+| Virages à 50, 80 et 100 km/h | up.Z au-dessus de 0,9, glisse sous 15 degrés | 0,99, 2 degrés au plus |
+| 90 % du virage | 0,5 s au plus | 0,38 à 0,44 s |
+| De nouveau droite | 0,6 s au plus | 0,19 à 0,24 s |
+| Droite et gauche trois fois depuis 80 km/h | up.Z au-dessus de 0,9 | 0,99 |
+| Frein à main à 50 km/h | 60 degrés ou plus, moins de 10 degrés de glisse en 1,5 s, en marche avant | 66 à 70 degrés au lâcher, 80 à 85 en tout, 0,52 à 0,65 s, repart à 55 à 58 km/h |
 
-Le tête-à-queue venait d'aides réglées sur la vitesse dans l'axe de la voiture, qui tombe à rien quand elle est de travers ;
-elles suivent maintenant la vitesse au sol. Prochains passages : sur le sol nu.
+- **Après le demi-tour, le joueur marchait à reculons.** Le personnage d'origine fait toujours face à la vue : la touche
+  vers la caméra donnait 300 cm/s, de dos. Le but ne disait rien de la vitesse, donc la ligne passait ; il le dit
+  maintenant. Le corps se tourne vers où il va, et fait face à la vue à la première personne, en visant, en se battant et
+  pendant une seconde après un tir (`GTPFootFeel::FacesView` ; `bTurnToMove=False` dans `DefaultGame.ini` rend l'ancienne
+  façon). Pas encore essayé.
+- **La voiture glisse à peine** : 2 degrés au plus en virage. Si le joueur la trouve collée à la route, l'adhérence des
+  pneus arrière est le premier réglage à revoir.
+- Les premiers passages, dans une rue, avaient montré un tête-à-queue au frein à main (143 à 148 degrés, en marche
+  arrière) : les aides suivaient la vitesse dans l'axe de la voiture, qui tombe à rien quand elle est de travers. Elles
+  suivent la vitesse au sol.

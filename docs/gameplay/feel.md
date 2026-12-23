@@ -21,7 +21,7 @@ Step 1b of the roadmap is accepted when the player gives walking and driving at 
 | Standstill to 90 % of a run | 0.3 s at most |
 | Standstill to 90 % of a sprint | 0.55 s at most |
 | Run to a stop | 0.35 s at most |
-| Turned round from a run (90 % of the speed the other way) | 0.5 s at most |
+| Turned round from a run (90 % of the same speed the other way, the body turned that way) | 0.5 s at most |
 
 | Car (Clio, dry flat street) | Aim |
 | --- | --- |
@@ -71,16 +71,26 @@ centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini
 
 ## 5. Results
 
-First runs, 2026-12-23, three without traffic, in a street (the player ran into the parked car and the car into a wall, so
-the lines on foot and those of the corners are left out):
+2026-12-23, three runs on the bare floor in the packaged game, no health lost, each line the worst and the best of the three:
 
 | | Aim | Measured |
 | --- | --- | --- |
-| 0 to 50 km/h | 2.5 to 4 s | 3.34 s |
-| 50 to 0 km/h | 15 m at most | 9.8 m |
-| On its wheels (up.Z), all runs | above 0.9 | 0.92 at worst, the wall included |
-| 90 % of the turn | 0.5 s at most | 0.39 to 0.43 s |
-| Handbrake turn from 50 km/h | 60 degrees or more, no spin | 66 to 69 degrees at release, then 143 to 148 and rolling backwards: missed |
+| Run, sprint | 0.3 s, 0.55 s | 0.24 s, 0.37 s |
+| Stop | 0.35 s | 0.25 s |
+| Turned round | 0.5 s, at the same speed | 0.24 s, but at 300 cm/s for 500: missed, see below |
+| 0 to 50 km/h | 2.5 to 4 s | 2.98 to 3.33 s |
+| 50 to 0 km/h | 15 m at most | 8.5 to 9.3 m |
+| Corners at 50, 80 and 100 km/h | up.Z above 0.9, slip under 15 degrees | 0.99, 2 degrees at most |
+| 90 % of the turn | 0.5 s at most | 0.38 to 0.44 s |
+| Straight again | 0.6 s at most | 0.19 to 0.24 s |
+| Right and left three times from 80 km/h | up.Z above 0.9 | 0.99 |
+| Handbrake turn from 50 km/h | 60 degrees or more, under 10 degrees of slip within 1.5 s, forwards | 66 to 70 degrees at release, 80 to 85 in all, 0.52 to 0.65 s, leaves at 55 to 58 km/h |
 
-The spin came from helps that went by the speed along the nose, which falls to nothing once the car is sideways; they now go
-by the speed over the ground. Next runs: on the bare floor.
+- **Turned round, the player walked backwards.** The sample's character always faces the view: the key towards the camera
+  gave 300 cm/s, back first. The aim said nothing of the speed, so the line passed; it does now. The body turns to where
+  it goes, and faces the view in first person, when aiming, fighting and for a second after a shot
+  (`GTPFootFeel::FacesView`; `bTurnToMove=False` in `DefaultGame.ini` gives the former way back). Not run yet.
+- **The car hardly slides**: 2 degrees at most in a corner. If the player finds it glued to the road, the grip of the rear
+  tyres is the first setting to go back to.
+- The first runs, in a street, had shown a spin at the handbrake turn (143 to 148 degrees, rolling backwards): the helps
+  went by the speed along the nose, which falls to nothing once the car is sideways. They go by the speed over the ground.

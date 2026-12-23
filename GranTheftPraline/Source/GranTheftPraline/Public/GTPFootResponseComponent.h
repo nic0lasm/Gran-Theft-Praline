@@ -11,7 +11,8 @@ class ACharacter;
  * The player's character answers the keys at once (docs/gameplay/feel.md): each frame, after the sample character's
  * Blueprint has set its movement and before the movement runs, the acceleration and the ground friction are raised to the
  * least that feels immediate (GTPFootFeel.h). Never lowered, only while walking on the ground, only for the player: the
- * passers-by and the police on foot keep theirs. Owned by the player controller.
+ * passers-by and the police on foot keep theirs. The body also turns to where it goes, and faces the view only in first
+ * person, when aiming, fighting or just after a shot (GTPFootFeel::FacesView). Owned by the player controller.
  */
 UCLASS(Config = Game, ClassGroup = (Movement))
 class GRANTHEFTPRALINE_API UGTPFootResponseComponent : public UActorComponent
@@ -43,12 +44,18 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "On foot")
 	float GroundFriction = 8.f;
 
+	/** False: the body always faces the view, as the sample's character does. */
+	UPROPERTY(Config, EditAnywhere, Category = "On foot")
+	bool bTurnToMove = true;
+
 private:
 	/** Between whatever the movement already waits for (the Blueprint's own update) and the movement. */
 	void LinkTicks();
 	void Unlink();
+	void TurnBody();
 
 	TWeakObjectPtr<ACharacter> Character;
 	int32 LinksLeft = 0;
 	bool bTold = false;
+	bool bTurnTold = false;
 };
