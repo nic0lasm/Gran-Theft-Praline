@@ -48,7 +48,10 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `errors` vide ;
    `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
-8. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
+   Attendu au rapport : `undone` 0 la première fois, au moins un matériau `_Winter`, `errors` vide ; `GTP_WINTER_TREES=0`
+   rend les arbres d'avant ;
+9. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 ## Le contrôle des murs
 
