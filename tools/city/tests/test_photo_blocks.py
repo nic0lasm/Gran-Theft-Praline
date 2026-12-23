@@ -126,6 +126,21 @@ class Photographs(unittest.TestCase):
             return np.array([[a, e, c], [a, c, d]])
         p = np.concatenate([panel(0, 4, 0, 10), panel(10.3, 4, 0, 2), panel(20, 5, 0, 2), panel(4, 17, 0, 1)])
         self.assertEqual(b.attached(p).tolist(), [True] * 4 + [False] * 2 + [True] * 2)
+        self.assertEqual(b.attached(p, np.inf).tolist(), [True] * 4 + [False] * 4)       # in the survey itself
+
+    def test_a_tower_gets_its_missing_storey_back(self):
+        turn = np.arange(9) * np.pi / 4
+        x, z = 4 * np.cos(turn), 4 * np.sin(turn)
+        wall = [((x[k], y, z[k]), (x[k + 1], y, z[k + 1]), (x[k], y + 1, z[k])) for y in (0, 1, 2, 3, 8, 9) for k in range(8)]
+        block = b.Block.__new__(b.Block)
+        block.p = np.array(wall, float)
+        block.t, block.tex, block.ground = np.zeros((48, 3, 2)), np.zeros(48, int), np.zeros(48, bool)
+        (core, high), = b.repeat_storey(block, [[0, 0, 6, 4.0, 8.0]])
+        level = block.p[:, :, 1].min(1)
+        self.assertEqual([int((level == y).sum()) for y in range(10)], [8] * 10)        # 4 to 8 are filled
+        self.assertEqual(len(block.t), len(block.p))
+        self.assertLess(np.hypot(*np.array(core.exterior.coords).T).max(), 4)           # hidden inside the tower
+        self.assertGreater(high, 8)
 
     def test_a_window_without_its_wall_does_not_shine_in_the_air(self):
         wall = np.array([[[0, 0, 0], [9, 0, 0], [9, 9, 0]], [[0, 0, 0], [9, 9, 0], [0, 9, 0]]], float)

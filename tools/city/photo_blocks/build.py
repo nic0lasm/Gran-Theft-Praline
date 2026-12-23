@@ -27,6 +27,7 @@ from scipy.ndimage import distance_transform_edt
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
+from shapely.geometry import Polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import solid
@@ -42,7 +43,8 @@ GROUND_OUT = 0.08        # m, a photographed ground floor in front of the map's
 BULGE = 0.5              # m, how far a front may stand out below its third floor
 LOOSE = 30.0             # m2: a smaller piece that hangs apart from the block, and low, is a tree, an awning or a tear
 LOOSE_GAP = 0.6          # m, cubes: a piece is apart when one to two of them are empty round it
-LOOSE_LOW = 12.0         # m: above, it is a chimney whose roof nobody sees
+LOOSE_LOW = 12.0         # m: above, it is a chimney whose roof nobody sees (unless it hangs apart in the survey too)
+CORE = 0.75              # share of the width of a repeated storey: the plain core that closes its tears
 LAP = 0.7                # m, a wall of the map goes up behind the photographed eaves
 PLAIN = "_Cleared"       # the same cell with nothing photographed, only without what stood on the square
 STONE = (200, 190, 172)
@@ -176,8 +178,8 @@ def sampled(p, step=0.35):
     return np.concatenate(points), np.concatenate(owner)
 
 
-def attached(p):
-    """False for the triangles of the small low pieces that hang apart from the block."""
+def attached(p, low=LOOSE_LOW):
+    """False for the triangles of the small pieces that hang apart from the block, lower than `low`."""
     # pieces are told apart by the small cubes they pass through: two cubes that touch are one piece
     points, owner = sampled(p)
     cube = np.floor((points - points.min(0)) / LOOSE_GAP).astype(np.int64) + 1
@@ -196,7 +198,25 @@ def attached(p):
     area = np.bincount(of, np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2, count)
     foot = np.full(count, np.inf)
     np.minimum.at(foot, of, p[:, :, 1].min(1))
-    return ((area >= LOOSE) | (foot >= LOOSE_LOW) | (area == area.max()))[of]
+    return ((area >= LOOSE) | (foot >= low) | (area == area.max()))[of]
+
+
+def repeat_storey(block, towers):
+    """A storey of a tower that the survey left out, its top hanging in the air: [x, z, radius, y0, y1],
+    filled between y0 and y1 with the storey under it, once more. Returns the plain cores (outline, top)."""
+    cores = []
+    for x, z, radius, y0, y1 in towers:
+        middle = block.p.mean(1)
+        off = np.linalg.norm(middle[:, [0, 2]] - (x, z), axis=1)
+        under = (off < radius) & (middle[:, 1] < y0 + 0.3) & (middle[:, 1] > 2 * y0 - y1 - 0.3) & ~block.ground
+        turn = np.arange(8) * np.pi / 4
+        ring = CORE * np.median(off[under]) * np.column_stack([np.cos(turn), np.sin(turn)])
+        cores.append((Polygon(ring + (x, z)), y1 + 2.5))
+        block.p = np.concatenate([block.p, block.p[under] + (0, y1 - y0, 0)])
+        for name in ("t", "tex", "ground"):
+            v = getattr(block, name)
+            setattr(block, name, np.concatenate([v, v[under]]))
+    return cores
 
 
 def on_a_wall(lamps, p, reach=0.6):
@@ -400,6 +420,11 @@ def main():
     plan = Plan(spec["box"])
     ring = np.array(spec["square"], np.float32)
     blocks = [Block(n, a.src, n in spec.get("far", [])) for n in spec["blocks"]]
+    cores = []
+    for b in blocks:
+        cores += repeat_storey(b, spec.get("storey", {}).get(b.name, []))
+        good = attached(b.p, np.inf) & (b.p[:, :, 1].min(1) < spec.get("below", {}).get(b.name, np.inf))
+        b.keep(good, np.ones(len(b.lamps), bool))
     tops = {b.name: plan.top(b.p[~b.ground]) for b in blocks}
     photo = np.max(list(tops.values()), 0)
 
@@ -475,6 +500,10 @@ def main():
     inner = shrink(inner & ~plan.walls([b.p[~b.ground] for b in blocks]), BEHIND)      # a front may stand back
     inner = grow(shrink(inner, 1.2), 1.2)                       # no slivers
     vp, vn = solid.storeys(plan, inner, roof, -2.2)
+    for poly, high in cores:
+        t, n = prism(poly, -2.2, high)
+        vp.append(t)
+        vn.append(n)
     for b in blocks:
         bare = (tops[b.name] > 3) & room & ~grow(taken, 1.0)
         for poly in plan.polygons(cv2.morphologyEx(bare.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7))), least=25.0):
