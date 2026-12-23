@@ -55,7 +55,7 @@ class OffTheWalls(unittest.TestCase):
 
     def test_never_onto_a_lane_nor_across_the_road(self):
         rows = [way(7, 0, 0, 1, line(-50))]
-        out = wow.clear(rows, ground(block(-2000, 0)), [lane(line(250))])       # the lane begins 75 cm from the wall
+        out = wow.clear(rows, ground(block(-2000, 0)), [lane(line(175))])       # the lane begins at the wall
         self.assertEqual((out["moved"], out["left"]), (0, [7]))
         self.assertEqual(wol.points(rows[0]), line(-50))
 
@@ -65,6 +65,13 @@ class OffTheWalls(unittest.TestCase):
         self.assertEqual((out["moved"], out["left"]), (1, []))
         for _, y in wol.points(rows[0]):
             self.assertTrue(50 <= y <= 150, y)
+
+    def test_hardly_a_pavement_and_they_go_one_behind_the_other(self):
+        rows = [way(7, 0, 0, 1, line(-50))]
+        out = wow.clear(rows, ground(block(-2000, 0)), [lane(line(235))])       # 60 cm of pavement
+        self.assertEqual((out["moved"], rows[0]["width_m"]), (1, "0.20"))
+        for _, y in wol.points(rows[0]):
+            self.assertTrue(25 <= y <= 60, y)
 
     def test_a_walkway_under_a_whole_block_is_named(self):
         rows = [way(7, 0, 0, 1, line(0))]

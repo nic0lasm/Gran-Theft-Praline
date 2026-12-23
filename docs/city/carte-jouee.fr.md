@@ -82,9 +82,10 @@ Ensuite, dans cet ordre : `python tools/city/walkways_off_walls.py --map L_City_
 --within=-5400,29000,31300,63000` sort des immeubles les chemins de passants qui les traversaient (37 m d'une salle grise au
 sud de la rue des Archers). Un chemin qui frôle un mur devient plus étroit, un chemin dans un mur est déplacé, jamais sur une
 voie ni de l'autre côté d'une chaussée. Il garde le fichier trouvé (`.before-walls.csv`), `--undo` le rend, et il faut le
-rendre avant de relancer `walkways_off_lanes.py`. Attendu : 118 chemins, 43 plus étroits, 26 déplacés de 6,25 m au plus, et 13
-laissés tels quels et nommés dans `left` : des chemins sans place libre à moins de 7 m, presque tous sous un îlot entier au
-bord de la carte, et le 390 à l'ouest de la rue Édouard-Herriot, serré entre un mur et une voie.
+rendre avant de relancer `walkways_off_lanes.py`. Attendu : 118 chemins, 45 plus étroits, 27 déplacés de 6,25 m au plus, et 12
+laissés tels quels et nommés dans `left` : des chemins sans place libre à moins de 7 m, sous un îlot entier, hors de la boucle.
+Rue des Archers à l'ouest de la rue Édouard-Herriot, le trottoir sud n'a que 50 cm par endroits entre le mur et la voie :
+les passants du chemin 390 y vont l'un derrière l'autre, au bord de la chaussée.
 
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
@@ -103,6 +104,11 @@ test hors d'Unreal retrouve le défaut du 23 décembre avec les anciennes boîte
 
 Cause confirmée sur le maillage livré : 112 des 116 faces de mur du cinéma sont tournées vers l'intérieur, comme 262 sur 288 à
 l'Opéra et 778 sur 789 à l'Hôtel de Ville. Une telle face n'arrête que ce qui vient du dedans.
+
+Les volumes simples (`SM_Backdrop_*`) ont été vérifiés le 24 décembre sur tout le plan, sur les maillages livrés : en partant de
+la place, face par face et dans le sens où chacune arrête, aucun n'a d'ouverture vers la rue. Une face n'arrête pourtant que ce
+qui vient du dehors : quelqu'un posé DEDANS en sort, et la garde des murs, qui le voit traverser, l'y remet. C'est ce qui se
+passait vers (1795, 48757) et (-207, 47557) : les deux essais partaient du chemin 390, qui courait dans l'immeuble.
 
 ## Contrôle après empaquetage
 

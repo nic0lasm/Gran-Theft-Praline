@@ -8,7 +8,7 @@ Republique, 37 m of it, and the walkers with it (seen on foot, 23 December).
 Rule, on the ground covered by the buildings of the map: the strip a walkway uses stays GAP_CM away
 from them. A strip that only brushes a wall gets narrower, down to NARROW_CM; a walkway whose middle
 is too near is also moved across itself, to the side that asks for the shortest move, by MAX_CM at
-most and never onto or across a driving lane; beyond, it is left as it is and named. The links between
+most and never onto or across a driving lane (where hardly a pavement is left, one walker wide along its edge); beyond, it is left as it is and named. The links between
 walkways (crossings, joins) follow the ends they touch, so that no way of the network is cut.
 
   python3 tools/city/walkways_off_walls.py --map L_City_RueDeLaRepublique [--within x0,y0,x1,y1] [--dry-run]
@@ -41,6 +41,7 @@ GAP_CM = 70.0               # half a walker, and the shop fronts that stand out 
 MIDDLE_CM = 150.0           # half of the strip of a walkway that had to move
 NARROW_CM = 50.0
 THIN_CM, KERB_CM = 45.0, 25.0       # from the wall and from the edge of a lane, on a pavement too thin for the usual gaps
+FILE_CM, WALKER_CM = 10.0, 35.0     # hardly a pavement: one behind the other, along the edge of the lane
 MAX_CM = 700.0
 TRY_CM = 25.0
 EVERY_CM = 100.0
@@ -140,14 +141,14 @@ def fitted(pts, half, ground, lanes):
         return pts, slim, 0.0
     best = None
     for want, gap, kerb in ((min(half, MIDDLE_CM), GAP_CM, wol.GAP_CM), (min(half, NARROW_CM), GAP_CM, wol.GAP_CM),
-                            (min(half, NARROW_CM), THIN_CM, KERB_CM)):
+                            (min(half, NARROW_CM), THIN_CM, KERB_CM), (min(half, FILE_CM), WALKER_CM, 0.0)):
         for side in (1.0, -1.0):
             need = []
             for x, y, ux, uy in spots:
-                d, was = 0.0, lanes.on(x, y, ux, uy, kerb)
+                d, was = 0.0, lanes.on(x, y, ux, uy, 0.0)
                 while d <= MAX_CM:
                     px, py = x - side * uy * d, y + side * ux * d
-                    if not was and lanes.on(px, py, ux, uy, kerb):
+                    if d > 0.0 and not was and lanes.on(px, py, ux, uy, kerb):
                         d = MAX_CM                  # the other side of a road is another walkway's
                     elif ground.free(px, py, ux, uy, want, gap):
                         break
