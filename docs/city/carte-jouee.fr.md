@@ -26,9 +26,9 @@ nomment aucune carte.
 
 L'empaquetage cuit la carte de départ (`GameDefaultMap`, `Config/DefaultEngine.ini`) sans liste à tenir :
 `package-win.ps1` s'arrête tout de suite si son fichier manque. L'originale n'est plus dans le paquet. Pour l'y ajouter le
-temps d'une comparaison : `COOK_MAPS=/Game/Maps/L_City_RueDeLaRepublique`. L'étape des intérieurs pose son entrée dans
-l'originale seulement : empaqueter avec `-NoInteriors`, comme les versions données jusqu'ici, sinon la porte du
-restaurant ne mène nulle part.
+temps d'une comparaison : `COOK_MAPS=/Game/Maps/L_City_RueDeLaRepublique`. Les intérieurs sont coupés sauf avec
+`-Interiors=1`, et leur étape de construction pose l'entrée du restaurant dans l'originale seulement : sur la copie, ils
+n'ont donc pas d'entrée. `-NoInteriors` évite de les reconstruire pour rien.
 
 ## Refaire la copie
 
