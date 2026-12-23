@@ -1,0 +1,57 @@
+# La carte que le jeu charge
+
+Le jeu s'ouvre sur `L_City_RueDeLaRepublique_Facades`. C'est une copie de `L_City_RueDeLaRepublique`, la carte générée,
+avec en plus les vraies façades de la boucle, les noms, les terrasses remises au sol et les murs qui tiennent. L'originale
+n'est jamais modifiée : aucune des deux n'est dans Git, et une originale abîmée ne se refait pas en une commande.
+
+## Ce qui dépend du nom de la carte
+
+Les données de la ville portent le nom de la carte générée. Une copie, reconnue à ce qui suit le nom de la rue
+(`L_City_<Rue>_<copie>`), lit celles de l'originale : la règle est dans `GTPCityMap.h`, testée hors d'Unreal par
+`tools/city/tests/city_map_test.cpp`. Il n'y a donc **aucun fichier à recopier**, et les deux cartes ne peuvent pas
+diverger. Des fichiers au nom de la copie, posés pour les essais, ne sont plus lus et peuvent rester.
+
+| Quoi | Fichier lu, sous `Content/` | Où |
+| ---- | ---- | ---- |
+| circulation, feux, police | `City/Traffic/<Carte>.lanes.csv` | `GTPTraffic`, `GTPGameMode`, `GTPVehicle` |
+| voitures garées | `City/Traffic/<Carte>.parking.csv` | `GTPParkedCars` |
+| passants, proches et lointains | `City/Pedestrians/<Carte>.walkways.csv` | `GTPCrowd`, `GTPPedestrians` |
+| mini-carte et GPS | `City/Minimap/<Carte>.minimap.csv` | `GTPMinimap` |
+| lampadaires et vitrines la nuit | `Environment/Data/NightLights.csv`, dernière colonne | `GTPEnvironmentSubsystem` |
+| circuit de la fuite | `Test/Circuits/<Carte>.circuit.csv` | `GTPTraffic` |
+| sons des pas et des lieux | `Sound/SurfaceMap/<rue>.gtpsurf` et `zones-<rue>.gtpsurf` | `GTPAudioMix` |
+
+Le reste est dans la carte elle-même, donc dans la copie : point d'apparition, volumes, décor. Les missions et le héros ne
+nomment aucune carte.
+
+L'empaquetage cuit la carte de départ (`GameDefaultMap`, `Config/DefaultEngine.ini`) sans liste à tenir :
+`package-win.ps1` s'arrête tout de suite si son fichier manque. L'originale n'est plus dans le paquet. Pour l'y ajouter le
+temps d'une comparaison : `COOK_MAPS=/Game/Maps/L_City_RueDeLaRepublique`. L'étape des intérieurs pose son entrée dans
+l'originale seulement : empaqueter avec `-NoInteriors`, comme les versions données jusqu'ici, sinon la porte du
+restaurant ne mène nulle part.
+
+## Refaire la copie
+
+Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque script refuse l'originale.
+
+1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` ;
+2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
+3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` ;
+4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide ;
+5. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+
+## Le contrôle des murs
+
+`check_landmark_walls.py` pousse un corps de la taille du héros contre chaque mur des monuments qui remplacent un immeuble,
+tous les 25 cm, et liste les endroits où rien ne l'arrête (`through`), où il s'arrête plus de 3 cm dans le mur qu'on voit
+(`in_wall`) et où il ne peut pas reculer (`held`). La règle est dans `tools/city/wall_walk.py`. Sur le contour du cinéma, le
+test hors d'Unreal retrouve le défaut du 23 décembre avec les anciennes boîtes en escalier, et rien avec les nouvelles.
+
+Cause confirmée sur le maillage livré : 112 des 116 faces de mur du cinéma sont tournées vers l'intérieur, comme 262 sur 288 à
+l'Opéra et 778 sur 789 à l'Hôtel de Ville. Une telle face n'arrête que ce qui vient du dedans.
+
+## Contrôle après empaquetage
+
+Une minute de jeu, puis dans le journal, les mêmes nombres qu'avec l'originale :
+`lanes from …L_City_RueDeLaRepublique.lanes.csv`, `minimap: on`, `gps: on`, `crowd:` sans `off`, `Night lights for
+L_City_RueDeLaRepublique`, et aucune ligne `not found`.

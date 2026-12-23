@@ -1,4 +1,5 @@
 #include "GTPTraffic.h"
+#include "GTPCityMap.h"
 
 #include "GTPDeterminism.h"
 #include "GTPFlightCircuit.h"
@@ -1375,12 +1376,12 @@ AGTPTrafficNetwork::AGTPTrafficNetwork()
 
 FString AGTPTrafficNetwork::LanesFileFor(const FString& MapName)
 {
-	return FPaths::ProjectContentDir() / TEXT("City/Traffic") / (MapName + TEXT(".lanes.csv"));
+	return FPaths::ProjectContentDir() / TEXT("City/Traffic") / (GTPCityDataName(MapName) + TEXT(".lanes.csv"));
 }
 
 FString AGTPTrafficNetwork::CircuitFileFor(const FString& MapName)
 {
-	return FPaths::ProjectContentDir() / TEXT("Test/Circuits") / (MapName + TEXT(".circuit.csv"));
+	return FPaths::ProjectContentDir() / TEXT("Test/Circuits") / (GTPCityDataName(MapName) + TEXT(".circuit.csv"));
 }
 
 void AGTPTrafficNetwork::LoadFlightCircuit()

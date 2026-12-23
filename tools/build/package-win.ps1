@@ -93,6 +93,13 @@ $ueRoot = EnvOr 'UE_ROOT' 'C:\Program Files\Epic Games\UE_5.8'
 $runUat = Join-Path $ueRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 
 if (-not (Test-Path -LiteralPath $projectFile)) { Fail "project not found: $projectFile" }
+# The map the game starts on is a copy that is not in Git: say so here, not after an hour of cook.
+$startMap = (IniValue (Join-Path $projectDir 'Config\DefaultEngine.ini') 'GameDefaultMap') -replace '\..*$', ''
+$startMapFile = Join-Path $projectDir (($startMap -replace '^/Game/', 'Content/') + '.umap')
+if ($startMap -eq '' -or -not (Test-Path -LiteralPath $startMapFile)) {
+  $noMap = "the map the game starts on is missing: '$startMap' ($startMapFile). See docs/city/carte-jouee.fr.md"
+  if ($DryRun) { Write-Output "Warning: $noMap" } else { Fail $noMap }
+}
 $engineFound = Test-Path -LiteralPath $runUat
 if (-not $engineFound -and -not $DryRun) { Fail "RunUAT not found: $runUat (set UE_ROOT)" }
 

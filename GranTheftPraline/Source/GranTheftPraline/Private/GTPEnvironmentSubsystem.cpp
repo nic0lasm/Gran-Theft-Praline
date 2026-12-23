@@ -1,4 +1,5 @@
 #include "GTPEnvironmentSubsystem.h"
+#include "GTPCityMap.h"
 
 #include "GTPDeterminism.h"
 
@@ -549,7 +550,7 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 	}
 
 	// kind,x,y,z,yaw,pitch,width_cm,height_cm,lumens,kelvin,radius_cm,shadow,map
-	const FString MapName = UWorld::RemovePIEPrefix(World.GetMapName());
+	const FString MapName = GTPCityDataName(UWorld::RemovePIEPrefix(World.GetMapName()));
 	int32 Streets = 0, Shops = 0;
 	for (int32 i = 1; i < Lines.Num(); ++i)
 	{

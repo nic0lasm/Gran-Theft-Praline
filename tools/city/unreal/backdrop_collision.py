@@ -21,6 +21,9 @@ and line its walls (footprint_fill.skin, flush with the wall that is seen: the s
 player 10 cm through a slanted front, and it kept him), 6 m high, in the folder City/Blockers; the
 report gives landmark_blockers, and in it "skin", how many line the walls.
 GTP_LANDMARK_BLOCKERS=0 leaves them out.
+The map: GTP_BACKDROP_MAP names a copy, the one that is played (L_City_RueDeLaRepublique_Facades). The
+generated map is not in Git: it is refused, unless GTP_CITY_REBUILD=1 says that this run makes it
+again (route_dressing.py does).
 GTP_BACKDROP_COLLISION=0: nothing is changed (report only). Report:
 Saved/CityImport/backdrop_collision_report.json.
 """
@@ -196,13 +199,26 @@ def landmark_blockers(actor_sub):
     return out
 
 
+def target_map():
+    """The generated map when this run makes it again, else the copy that GTP_BACKDROP_MAP names."""
+    import sys
+    repo = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
+    sys.path.insert(0, os.path.join(repo, "tools", "city"))
+    import map_guard
+    name = os.environ.get("GTP_BACKDROP_MAP")
+    if not name and os.environ.get("GTP_CITY_REBUILD", "0") == "1":
+        return MAP
+    return map_guard.copy_only(name, MAP, "GTP_BACKDROP_MAP")
+
+
 def main():
     t0 = time.time()
-    report = {"map": MAP, "errors": [], "meshes": 0, "components": 0}
+    report = {"map": None, "errors": [], "meshes": 0, "components": 0}
     try:
         if os.environ.get("GTP_BACKDROP_COLLISION", "1") == "0":
             report["skipped"] = "GTP_BACKDROP_COLLISION=0"
             raise StopIteration
+        target = report["map"] = target_map()
         sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         folder = ROOT + "/Backdrop/" + CAMEL
         if not eal.does_directory_exist(folder):
@@ -222,8 +238,8 @@ def main():
             report["meshes"] += 1
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        if not level_sub.load_level(MAP):
-            report["errors"].append("cannot open " + MAP)
+        if not level_sub.load_level(target):
+            report["errors"].append("cannot open " + target)
             raise StopIteration
         for a in actor_sub.get_all_level_actors():
             if not str(a.get_folder_path()).startswith(FOLDER):

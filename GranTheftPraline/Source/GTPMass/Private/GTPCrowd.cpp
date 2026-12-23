@@ -80,8 +80,7 @@ TStatId UGTPCrowdSubsystem::GetStatId() const
 void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	const FString File = FPaths::ProjectContentDir() / TEXT("City/Pedestrians")
-		/ (UGameplayStatics::GetCurrentLevelName(&InWorld, true) + TEXT(".walkways.csv"));
+	const FString File = UGTPPedestrianSubsystem::WalkwaysFileFor(UGameplayStatics::GetCurrentLevelName(&InWorld, true));
 	const int32 Edges = UGTPPedestrianSubsystem::LoadWalkwaysFromCsv(File, Graph);
 	if (Edges == 0)
 	{

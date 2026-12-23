@@ -1,5 +1,6 @@
 #include "GTPParkedCars.h"
 
+#include "GTPCityMap.h"
 #include "GTPLog.h"
 #include "CollisionQueryParams.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -19,7 +20,7 @@ AGTPParkedCars::AGTPParkedCars()
 
 FString AGTPParkedCars::ParkingFileFor(const FString& MapName)
 {
-	return FPaths::ProjectContentDir() / TEXT("City/Traffic") / (MapName + TEXT(".parking.csv"));
+	return FPaths::ProjectContentDir() / TEXT("City/Traffic") / (GTPCityDataName(MapName) + TEXT(".parking.csv"));
 }
 
 int32 AGTPParkedCars::Build(const FString& File)

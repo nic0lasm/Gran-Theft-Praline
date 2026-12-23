@@ -1,4 +1,5 @@
 #include "GTPPedestrians.h"
+#include "GTPCityMap.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/AnimInstance.h"
@@ -687,7 +688,7 @@ void AGTPPedestrian::NoteKeptFalling()
 
 FString UGTPPedestrianSubsystem::WalkwaysFileFor(const FString& MapName)
 {
-	return FPaths::ProjectContentDir() / TEXT("City/Pedestrians") / (MapName + TEXT(".walkways.csv"));
+	return FPaths::ProjectContentDir() / TEXT("City/Pedestrians") / (GTPCityDataName(MapName) + TEXT(".walkways.csv"));
 }
 
 int32 UGTPPedestrianSubsystem::LoadWalkwaysFromCsv(const FString& Path, GTPWalk::FGraph& OutGraph)

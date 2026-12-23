@@ -47,6 +47,16 @@ class MapGuard(unittest.TestCase):
             for call in re.finditer(r"load_level\(|open_target\(|import_texture\(|save_current_level\(", body):
                 self.assertLess(guard, call.start(), script)
 
+    def test_the_walls_step_takes_the_generated_map_only_when_it_is_made_again(self):
+        with open(os.path.join(CITY, "unreal", "backdrop_collision.py"), encoding="utf-8") as f:
+            text = f.read()
+        rule, body = text.split("def target_map():")[1].split("def main():")
+        self.assertIn('os.environ.get("GTP_CITY_REBUILD", "0") == "1"', rule)
+        self.assertIn('map_guard.copy_only(name, MAP, "GTP_BACKDROP_MAP")', rule)
+        self.assertLess(body.index("target_map()"), body.index("save_loaded_asset("))
+        self.assertIn("load_level(target)", body)
+        self.assertNotIn("load_level(MAP)", text)
+
     def test_the_corrections_change_nothing_unless_asked(self):
         for script, variable in (("fix_blade_signs.py", "GTP_BLADE_FIX"), ("fix_perched_props.py", "GTP_PERCHED_FIX")):
             with open(os.path.join(CITY, "unreal", script), encoding="utf-8") as f:
