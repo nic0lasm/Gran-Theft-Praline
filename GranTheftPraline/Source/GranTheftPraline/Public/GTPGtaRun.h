@@ -5,6 +5,8 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GTPGtaRun.generated.h"
 
+class ACharacter;
+
 /**
  * -GTARun: one launch option that chains the existing demos into a 3 to 5 minute tour with one log line
  * per step, so the night review can read the result from the log:
@@ -176,6 +178,15 @@ private:
 	bool bHoldUpLit = false;
 	double AimFirstReaction = -1.0;
 	double LastAimMoveTime = -1.0;
+
+	/**
+	 * Going round what stands between the player and the person he walks up to: the walk is a straight line that looks only
+	 * at what hides the person, so a bench or a parked car stopped it for good. What blocks is written in the log, with how
+	 * many of the eight ways out are free: none means a player who is really shut in.
+	 */
+	FString LookRound(const ACharacter& Character, const FVector& Towards);
+	FVector RoundWay = FVector::ZeroVector;
+	double RoundUntil = -1.0;
 	TWeakObjectPtr<AActor> AimedBefore;
 	/** The person held up at the intended range, and since when (the hold-up steps want his body to show it). */
 	TWeakObjectPtr<AActor> AimedHeld;
