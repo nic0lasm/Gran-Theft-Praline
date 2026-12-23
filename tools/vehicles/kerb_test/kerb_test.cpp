@@ -127,6 +127,29 @@ int main()
 		Check(IsClearOfLanes({}, SegmentsNear({}, {0.f, 0.f}, 3000.f), {0.f, 0.f}, 340.f), "a map without a flight circuit: every spot");
 	}
 
+	// Two cars never on the same spot (13 runs of 15 had one parked on another's roof).
+	{
+		const FBody Parked = {{{4786.f, 48690.f}, 90.f}, 230.f, 230.f, 95.f};
+		FBody Second = Parked;
+		Check(AreBodiesTooClose(Second, Parked, 40.f), "the same spot: taken");
+		Second.Spot.YawDegrees = -90.f;
+		Check(AreBodiesTooClose(Second, Parked, 40.f), "the same spot, facing the other way: taken");
+		Second = Parked;
+		Second.Spot.Position.Y += 400.f;
+		Check(AreBodiesTooClose(Second, Parked, 40.f), "the next lane segment, 4 m on: the two cars overlap");
+		Second.Spot.Position.Y = Parked.Spot.Position.Y + 480.f;
+		Check(AreBodiesTooClose(Second, Parked, 40.f), "20 cm from bumper to bumper: too close");
+		Second.Spot.Position.Y = Parked.Spot.Position.Y + 800.f;
+		Check(!AreBodiesTooClose(Second, Parked, 40.f), "two segments on, 3.4 m between them: free");
+		Second = Parked;
+		Second.Spot.Position.X += 250.f;
+		Check(!AreBodiesTooClose(Second, Parked, 40.f), "a car on the lane beside, 60 cm between the doors: free");
+		Second = {{{4786.f + 380.f, 48690.f}, 45.f}, 230.f, 230.f, 95.f};
+		Check(!AreBodiesTooClose(Second, Parked, 40.f) && !AreBodiesTooClose(Parked, Second, 40.f), "a car at 45 degrees, 3.8 m aside: free, both ways round");
+		Second.Spot.Position.X = 4786.f + 250.f;
+		Check(AreBodiesTooClose(Second, Parked, 40.f) && AreBodiesTooClose(Parked, Second, 40.f), "the same 2.5 m aside: its corner reaches the parked one");
+	}
+
 	std::printf("%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

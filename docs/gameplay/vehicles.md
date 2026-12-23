@@ -302,6 +302,11 @@ Written in one batch, not compiled yet (`GTPIncidentLogic.h`, checked offline by
   A spot whose ground stands more than 60 cm above the road at the lane beside it (`ParkKerbRise`) is
   also left out, counted "on street furniture": the ground trace takes the first thing it meets, and in
   gate 61's video a parked van stood on a bus shelter roof, at first-floor height, for 30 s.
+  Both traces go through every car, and a spot is left out when a car already stands within 40 cm of
+  the new one's body (`ParkCarGap`), counted "where a car stands": in 13 of the 15 -GTARun runs of 23
+  December, two cars were given the same spot and the second was put on the first one's roof (27 of 785
+  cars parked). The height check let it by when the trace on the lane also met a roof. Not run in the
+  game yet.
   Since candidate 66, a spot is also left out when it stands less than 12 m of lane from its lane's
   start or end (`ParkEndMargin`), where its lane comes more than 40 cm towards the kerb within those
   12 m (`ParkBendAllowance`), or when the car's body (its mesh's bounds) comes within 1.3 m of the

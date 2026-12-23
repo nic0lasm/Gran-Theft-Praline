@@ -927,7 +927,17 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckParked(FString& Detail)
 			}
 			if (UGTPTheftDemoLibrary::PlaceAtDriverDoor(Character, Candidate))
 			{
-				Car = Candidate;
+				// The enter key takes the best car in reach: when that is a neighbour, another spot.
+				const UGTPVehicleInteractionComponent* Interaction = PC->FindComponentByClass<UGTPVehicleInteractionComponent>();
+				const AGTPVehicle* InReach = Interaction ? Interaction->FindBestVehicle() : nullptr;
+				if (InReach == Candidate)
+				{
+					Car = Candidate;
+				}
+				else
+				{
+					GTP_TRACE(LogGTPGtaRun, TEXT("GTARun: at the door of %s the enter key would take %s, another car"), *Candidate->GetName(), *GetNameSafe(InReach));
+				}
 			}
 		}
 		if (!Car)
@@ -952,6 +962,12 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckParked(FString& Detail)
 	{
 		Detail = FString::Printf(TEXT("in %s alarm=%d"), *Target->GetName(), Target->bAlarm ? 1 : 0);
 		return EResult::Ok;
+	}
+	// At the wheel of another car, the wait would last until the step times out and the next steps would not be played.
+	if (const AGTPVehicle* Driven = PC ? Cast<AGTPVehicle>(PC->GetPawn()) : nullptr)
+	{
+		Detail = FString::Printf(TEXT("got into %s instead of %s"), *Driven->GetName(), *GetNameSafe(Target));
+		return EResult::Fail;
 	}
 	Detail = TEXT("entering");
 	return EResult::Pending;

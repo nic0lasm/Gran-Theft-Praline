@@ -2131,6 +2131,25 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 	float BodyBack = 230.f;
 	float BodyHalfWidth = 95.f;
 	ParkedBody(Class, BodyFront, BodyBack, BodyHalfWidth);
+	// The cars already standing near the spots, and a ground search that goes through every car: a roof is not the ground.
+	int32 OnCar = 0;
+	FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(GTPParkedGround), false);
+	TArray<TPair<GTPKerb::FBody, double>> StandingCars;
+	const double StandingReach = FMath::Max(RadiusCm, 100.f) + FMath::Max(ParkOffset, 0.f) + 1500.0;
+	for (const AGTPVehicle* Standing : TActorRange<AGTPVehicle>(GetWorld()))
+	{
+		GroundParams.AddIgnoredActor(Standing);
+		const FVector At = Standing->GetActorLocation();
+		if (Standing->IsHidden() || FVector::Dist2D(At, Near) > StandingReach)
+		{
+			continue;
+		}
+		GTPKerb::FBody Taken;
+		Taken.Spot.Position = {static_cast<float>(At.X), static_cast<float>(At.Y)};
+		Taken.Spot.YawDegrees = static_cast<float>(Standing->GetActorRotation().Yaw);
+		ParkedBody(Standing->GetClass(), Taken.Front, Taken.Back, Taken.HalfWidth);
+		StandingCars.Emplace(Taken, At.Z);
+	}
 	// Out of sight first; if every spot is seen, a seen one rather than nothing. Passes 2 and 3, only for a request that
 	// must be met (bQuietMiss false): the same with the spots near a lane's end, on a bend or with the body over a lane.
 	const int32 Passes = bQuietMiss ? 2 : 4;
@@ -2188,8 +2207,7 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 				continue;
 			}
 			FHitResult Ground;
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPParkedGround), false);
-			if (!GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0.f, 0.f, 500.f), Location - FVector(0.f, 0.f, 2000.f), ECC_Visibility, Params))
+			if (!GetWorld()->LineTraceSingleByChannel(Ground, Location + FVector(0.f, 0.f, 500.f), Location - FVector(0.f, 0.f, 2000.f), ECC_Visibility, GroundParams))
 			{
 				continue;
 			}
@@ -2197,10 +2215,25 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 			// the lane beside gives the height a kerb spot can have (something over the lane would only let a spot by).
 			FHitResult Road;
 			const FVector LaneMiddle = (A + B) * 0.5;
-			if (GetWorld()->LineTraceSingleByChannel(Road, LaneMiddle + FVector(0.f, 0.f, 500.f), LaneMiddle - FVector(0.f, 0.f, 2000.f), ECC_Visibility, Params)
+			if (GetWorld()->LineTraceSingleByChannel(Road, LaneMiddle + FVector(0.f, 0.f, 500.f), LaneMiddle - FVector(0.f, 0.f, 2000.f), ECC_Visibility, GroundParams)
 				&& Ground.ImpactPoint.Z - Road.ImpactPoint.Z > ParkKerbRise)
 			{
 				OnFurniture += Pass == 0 ? 1 : 0;
+				continue;
+			}
+			// Never where a car stands. One on another level (a bridge, a car park) is not in the way.
+			GTPKerb::FBody Wanted;
+			Wanted.Spot = Spot;
+			Wanted.Front = BodyFront;
+			Wanted.Back = BodyBack;
+			Wanted.HalfWidth = BodyHalfWidth;
+			const double GroundZ = Ground.ImpactPoint.Z;
+			if (StandingCars.ContainsByPredicate([this, &Wanted, GroundZ](const TPair<GTPKerb::FBody, double>& Taken)
+				{
+					return FMath::Abs(Taken.Value - GroundZ) < 350.0 && GTPKerb::AreBodiesTooClose(Wanted, Taken.Key, ParkCarGap);
+				}))
+			{
+				OnCar += Pass == 0 ? 1 : 0;
 				continue;
 			}
 			const float Clearance = ParkedClearance(Class);
@@ -2217,16 +2250,16 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 			{
 				Car->Tags.AddUnique(Tag);
 			}
-			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line%s"),
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands%s"),
 				*Car->GetName(), *Tag.ToString(), Ref.Lane, *Location.ToCompactString(), Ref.Distance / 100.f, Clearance, OnLane, OnFurniture,
-				NearEnd, BodyOnLane, OnFlightLine, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
+				NearEnd, BodyOnLane, OnFlightLine, OnCar, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
 			return Car;
 		}
 	}
 	if (!bQuietMiss)
 	{
-		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line)"),
-			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands)"),
+			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine, OnCar);
 	}
 	return nullptr;
 }
