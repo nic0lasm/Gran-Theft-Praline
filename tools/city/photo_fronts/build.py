@@ -20,12 +20,14 @@ import zlib
 import cv2
 import numpy as np
 
-from panel import JOIN, SKIRT, Mesh, add_front, relief, write_glb
+import street
+from panel import JOIN, SKIRT, Mesh, add_front, join_of, relief, write_glb
 from rectify import PX, walls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARGIN = 8          # px of replicated edge round each picture of the atlas
-ATLAS_W = 4096
+ATLAS_W = 4096      # and the most its height may be
+LOW_PX = (125.0, 110.0, 100.0, 90.0, 80.0, 70.0, PX)
 
 
 def crop(img, y_top, box):
@@ -74,93 +76,157 @@ def clear_haze(img, y_top, top):
     return np.clip(f, 0, 255).astype(np.uint8)
 
 
-def picture(wall, spec, block, strips):
-    """Clean picture of a front from SKIRT under the pavement to the attic; returns it with its top altitude."""
+def blend_down(low, wall, join):
+    """Give the head of a street picture the colours of the storey just above it, faded over 1.5 m."""
+    y0 = max(wall["y_cut"] + 0.05, join - 0.8)
+    a = low[:int((street.Y1 - y0) * street.G)]
+    b = wall["upper"][int((wall["y_top"] - street.Y1) * PX):int((wall["y_top"] - y0) * PX)]
+    b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
+    k = int(2 * street.G) | 1
+    mean = lambda p: cv2.blur(p.astype(np.float32).mean(0)[None], (k, 1), borderType=cv2.BORDER_REPLICATE)
+    gain = np.clip(mean(b) / np.maximum(mean(a), 4), 0.6, 1.7)
+    y = street.Y1 - np.arange(low.shape[0]) / street.G
+    f = np.clip(1 - (join - y) / 1.5, 0, 1).astype(np.float32)[:, None, None]
+    return np.clip(low * (1 + (gain - 1) * f), 0, 255).astype(np.uint8)
+
+
+def picture(fronts, spec, block, strip, low_px):
+    """Clean pictures of a front: from the attic down to JOIN, then from JOIN to SKIRT under the
+    pavement at low_px per metre when a street picture gives the ground floor (PX otherwise)."""
+    wall = fronts[spec["front"]]
     y_top, length = wall["y_top"], spec["L"]
-    pics = dict(upper=wall["upper"].copy(), ground=wall["ground"])
-    row = lambda y: int(round((y_top - y) * PX))
-    col = lambda u: int(round(u * PX))
+    pics = dict(upper=[wall["upper"].copy(), y_top, PX], ground=[wall["ground"], y_top, PX],
+                street=[wall.get("street"), street.Y1, street.G])
+    row = lambda y, pic="upper": int(round((pics[pic][1] - y) * pics[pic][2]))
+    col = lambda u, pic="upper": int(round(u * pics[pic][2]))
+    join = join_of(spec, block)
+    if "street" in spec:
+        pics["street"][0] = blend_down(pics["street"][0], wall, join)
     for c in spec.get("copy", []):
+        pic, other = c["pic"], c.get("from_pic", c["pic"])
         u0, y0, u1, y1 = c["to"]
-        dst, src = pics[c["pic"]], pics[c.get("from_pic", c["pic"])]
-        h, w = row(y0) - row(y1), col(u1) - col(u0)
-        a, b = row(c["from"][1]) - h, col(c["from"][0])
+        dst, src = pics[pic][0], pics[other][0]
+        if "from_front" in c:       # the same bay on another front of the building
+            src = fronts[c["from_front"]]["street"]
+        h, w = row(y0, pic) - row(y1, pic), col(u1, pic) - col(u0, pic)
+        a, b = row(c["from"][1], other) - h, col(c["from"][0], other)
         patch = src[a:a + h, b:b + w]
         if c.get("mirror"):
             patch = patch[:, ::-1]
         mask = np.zeros((h, w), np.float32)
         mask[4:-4, 4:-4] = 1
         mask = cv2.GaussianBlur(mask, (9, 9), 0)[..., None]
-        part = dst[row(y1):row(y0), col(u0):col(u1)]
+        part = dst[row(y1, pic):row(y0, pic), col(u0, pic):col(u1, pic)]
         part[:] = (patch * mask + part * (1 - mask)).astype(np.uint8)
-    img = pics["upper"]
-    if spec.get("erase"):
-        mask = np.zeros(img.shape[:2], np.uint8)
-        for e in spec["erase"]:
-            pts = np.array([[col(u), row(y)] for u, y in e["line"]], np.int32)
-            cv2.polylines(mask, [pts], False, 255, max(2, int(2 * e["r"] * PX)))
-        img = cv2.inpaint(img, mask, 5, cv2.INPAINT_TELEA)
+    for pic in ("upper", "street"):
+        lines = [e for e in spec.get("erase", []) if e.get("pic", "upper") == pic]
+        if lines:
+            mask = np.zeros(pics[pic][0].shape[:2], np.uint8)
+            for e in lines:
+                pts = np.array([[col(u, pic), row(y, pic)] for u, y in e["line"]], np.int32)
+                cv2.polylines(mask, [pts], False, 255, max(2, int(2 * e["r"] * pics[pic][2])))
+            pics[pic][0] = cv2.inpaint(pics[pic][0], mask, 5, cv2.INPAINT_TELEA)
+    img = pics["upper"][0]
     if spec.get("haze", spec.get("cornice", False)):
         img = clear_haze(img, y_top, spec["top"])
-    # ground floor: undo the overlap of the two pictures, then stretch from the pavement to JOIN
-    cut = row(wall["y_cut"])
-    full = img[:cut]
-    if pics["ground"] is not None:
-        g = pics["ground"][cut + int(block["seam"] * PX):row(spec["base"])]
-        full = np.concatenate([full, g])
-    a = row(JOIN)
-    low = cv2.resize(full[a:], (full.shape[1], row(block["ground"]) - a), interpolation=cv2.INTER_CUBIC)
-    skirt = np.repeat(low[-1:], int(SKIRT * PX), 0)
-    img = np.concatenate([full[:a], low, skirt])[:, :col(length)]
+    if "street" in spec:
+        raw = pics["street"][0][row(join, "street"):row(spec["base"], "street"), :col(length, "street")]
+    else:
+        # undo the overlap of the two pictures
+        cut, low_px = row(wall["y_cut"]), PX
+        raw = img[row(JOIN):cut]
+        if pics["ground"][0] is not None:
+            raw = np.concatenate([raw, pics["ground"][0][cut + int(block["seam"] * PX):row(spec["base"])]])
+        raw = raw[:, :col(length)]
+    # the ground floor is stretched from the pavement of the map to JOIN
+    size = (int(round(length * low_px)), int(round((JOIN - block["ground"]) * low_px)))
+    how = cv2.INTER_AREA if low_px < street.G and "street" in spec else cv2.INTER_CUBIC
+    low = cv2.resize(raw, size, interpolation=how)
+    foot = low[-max(2, int(0.1 * low_px)):].mean((0, 1)).astype(np.uint8)       # under the pavement: one plain colour
+    low = np.concatenate([low, np.full((int(SKIRT * low_px), low.shape[1], 3), foot, np.uint8)])
+    img = img[:row(join), :col(length)]
     w = img.shape[1]
     top = row(spec["top"])
     if spec.get("cornice"):
         b0, b1 = spec["bands"][0], spec["bands"][1]
         a, b = top, row(min(b0[0], b1[0]))
         ref = img[row(17.5):row(5.5)]
-        img[a:b] = match(tile_to(strips["cornice"], w, b - a), ref)
+        at = block["cornice"] if spec["cornice"] is True else spec["cornice"]
+        img[a:b] = match(tile_to(strip(at), w, b - a), ref)
+    img = img[top:]
+    if "street" in spec:
+        img = cv2.resize(img, (w, int(round((spec["top"] - JOIN) * PX))), interpolation=cv2.INTER_CUBIC)
     h = row(spec["top"]) - row(block["attic"]["top"])
-    attic = tile_to(strips["attic"], w, h).astype(np.uint8)
-    return np.concatenate([attic, img[top:]]), block["attic"]["top"]
+    attic = tile_to(strip(block["attic"]), w, h).astype(np.uint8)
+    return dict(high=np.concatenate([attic, img]), low=low, low_px=low_px, top=block["attic"]["top"])
 
 
 def pow2(v):
     return 1 << int(np.ceil(np.log2(v)))
 
 
-def build(block_name, src, out):
-    with open(os.path.join(HERE, "blocks", block_name + ".json"), encoding="utf-8") as f:
-        block = json.load(f)
-    fronts = walls(block_name, src)
-    strips = {k: crop(fronts[block[k]["front"]]["upper"], fronts[block[k]["front"]]["y_top"], block[k]["box"])
-              for k in ("cornice", "attic")}
-    pics = [(spec, fronts[spec["front"]], *picture(fronts[spec["front"]], spec, block, strips)) for spec in block["fronts"]]
-    by_front = {p[0]["front"]: p for p in pics}
-    for spec, wall, img, top in pics:
-        if spec.get("tone_of"):    # the same building, photographed from two places
-            other = by_front[spec["tone_of"]]
-            a, b = (int((top - y) * PX) for y in (18.5, 5.5))
-            img[a:b] = match(img[a:b].astype(np.float32), other[2][a:b])
-    # atlas: shelves, tallest first
+def shelves(sizes):
+    """Place of every picture in the atlas, tallest first, and the height they take."""
     x = y = shelf = 0
     place = {}
-    for k in sorted(range(len(pics)), key=lambda k: -pics[k][2].shape[0]):
-        h, w = pics[k][2].shape[:2]
+    for k in sorted(sizes, key=lambda k: -sizes[k][0]):
+        h, w = sizes[k]
+        if w + 2 * MARGIN > ATLAS_W:
+            return {}, 2 * ATLAS_W
         if x + w + 2 * MARGIN > ATLAS_W:
             x, y, shelf = 0, y + shelf, 0
         place[k] = (x + MARGIN, y + MARGIN)
         x += w + 2 * MARGIN
         shelf = max(shelf, h + 2 * MARGIN)
-    size = (ATLAS_W, pow2(y + shelf))
+    return place, y + shelf
+
+
+def build(block_name, src, out):
+    with open(os.path.join(HERE, "blocks", block_name + ".json"), encoding="utf-8") as f:
+        block = json.load(f)
+    fronts = walls(block_name, src)
+    others = {block_name: fronts}
+
+    def strip(at):          # {"front", "box"}, or the same with the "block" it is borrowed from
+        name = at.get("block", block_name)
+        if name not in others:
+            others[name] = walls(name, src)
+        w = others[name][at["front"]]
+        return crop(w["upper"], w["y_top"], at["box"])
+
+    for spec in block["fronts"]:
+        if "street" in spec:
+            path = os.path.join(src, "%s-street-%d.png" % (block_name, spec["front"]))
+            fronts[spec["front"]]["street"] = cv2.imread(path)
+            high = cv2.imread(path.replace("-street-", "-storeys-"))
+            fronts[spec["front"]]["upper"][:high.shape[0], :high.shape[1]] = high
+    for low_px in LOW_PX:          # the sharpest ground floors that the largest atlas can hold
+        pics = {s["front"]: picture(fronts, s, block, strip, low_px) for s in block["fronts"]}
+        place, height = shelves({(k, part): p[part].shape[:2] for k, p in pics.items() for part in ("high", "low")})
+        if height <= ATLAS_W:
+            break
+    for spec in block["fronts"]:
+        if spec.get("tone_of"):    # the same building, photographed from two places
+            p, other = pics[spec["front"]], pics[spec["tone_of"]]
+            a, b = (int((p["top"] - y) * PX) for y in (18.5, 5.5))
+            p["high"][a:b] = match(p["high"][a:b].astype(np.float32), other["high"][a:b])
+    size = (ATLAS_W, pow2(height))
     atlas = np.full((size[1], size[0], 3), 128, np.uint8)
     mesh, area = Mesh(), 0.0
-    for k, (spec, wall, img, top) in enumerate(pics):
-        px, py = place[k]
-        h, w = img.shape[:2]
-        atlas[py - MARGIN:py + h + MARGIN, px - MARGIN:px + w + MARGIN] = cv2.copyMakeBorder(
-            img, MARGIN, MARGIN, MARGIN, MARGIN, cv2.BORDER_REPLICATE)
-        us, ys, cells = relief(spec, block, wall["y_cut"], zlib.crc32(("%s-%d" % (block_name, spec["front"])).encode()))
-        uv_of = lambda u, v, px=px, py=py, top=top: [(px + u * PX) / size[0], (py + (top - v) * PX) / size[1]]
+    for spec in block["fronts"]:
+        k = spec["front"]
+        wall, p = fronts[k], pics[k]
+        for part in ("high", "low"):
+            x, y = place[k, part]
+            h, w = p[part].shape[:2]
+            atlas[y - MARGIN:y + h + MARGIN, x - MARGIN:x + w + MARGIN] = cv2.copyMakeBorder(
+                p[part], MARGIN, MARGIN, MARGIN, MARGIN, cv2.BORDER_REPLICATE)
+        us, ys, cells = relief(spec, block, wall["y_cut"], zlib.crc32(("%s-%d" % (block_name, k)).encode()))
+
+        def uv_of(u, v, low, k=k, p=p):
+            x, y = place[k, "low" if low else "high"]
+            px, head = (p["low_px"], JOIN) if low else (PX, p["top"])
+            return [(x + u * px) / size[0], (y + (head - v) * px) / size[1]]
         add_front(mesh, wall, spec, us, ys, cells, uv_of)
         area += spec["L"] * (ys[-1] - ys[0])
     os.makedirs(out, exist_ok=True)
@@ -173,7 +239,8 @@ def build(block_name, src, out):
                bounds_ue_cm=[round(float(v), 1) for v in (*ue.min(0), *ue.max(0))],
                triangles=sum(len(s["I"]) // 3 for s in mesh.slots.values()), wall_m2=round(area),
                openings={s: len({c[0] for c in mesh.slots[s]["C"]}) for s in ("Window", "Shop")},
-               texture=dict(size=size, px_per_m=PX, bc1_mb_with_mips=round(size[0] * size[1] / 2 * 4 / 3 / 1048576, 1)),
+               texture=dict(size=size, px_per_m=PX, ground_px_per_m=max(p["low_px"] for p in pics.values()),
+                            bc1_mb_with_mips=round(size[0] * size[1] / 2 * 4 / 3 / 1048576, 1)),
                credits=["Métropole de Lyon (Licence Ouverte)", "IGN (Licence Ouverte)", "ecartip (Panoramax)",
                         "nuxper_np, olimago, benoitdd (Panoramax, CC BY-SA 4.0)"])
     with open(os.path.join(out, block_name + ".manifest.json"), "w", encoding="utf-8") as f:

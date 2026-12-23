@@ -31,7 +31,7 @@ La version fluide laisse 0,3 à 0,5 Go de marge sur 8 Go, avant l'affichage dans
 
 | Poste | Plafond |
 | --- | --- |
-| Textures d'un îlot | une image 4096 × 2048 compressée, 5,3 Mo |
+| Textures d'un îlot | une image 4096 × 4096 compressée au plus, 10,7 Mo |
 | Textures de toute la boucle | 60 Mo, chargées selon la distance |
 | Maillage d'un îlot | 10 000 triangles, sans kit détaillé derrière |
 | Mémoire totale en plus, mesurée | 100 Mo ; au-delà, textures réduites de moitié |
@@ -42,9 +42,16 @@ Le ray tracing reste actif. Rien n'est ajouté tant que la mesure de l'îlot pil
 
 | Îlot | Préparé | Vérifié hors du jeu | Vérifié dans le jeu |
 | --- | --- | --- | --- |
-| 133 | oui | oui, jour et nuit | non |
-| 120, 107, 121, 134 | non | non | non |
+| 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; coût devant les façades à mesurer |
+| 133, photos à 360° | oui | oui, jour et nuit | non |
+| 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | non |
+| 121 (Rolex, Mauboussin), 134 (Cartier, Swatch) | photos calées | non | non |
+| 107 | non | non | non |
 
-Limites connues de l'îlot 133 : le côté place Bellecour n'a pas de photo de rez-de-chaussée et
-garde sa façade dessinée ; la rue latérale est couverte sur 18 m des 24, avec une photo moins nette ;
-les stores sont plats.
+Depuis le 23 décembre, les façades viennent directement des photos à 360° de la Métropole de Lyon
+(novembre 2022), calées à quelques centimètres : noms de boutiques lisibles de près, fenêtres
+droites, balcons entiers. Elles dépassent les façades détaillées du côté est de la rue ; le lot
+suivant les remplacera aussi, en retirant les modules placés derrière.
+
+Limites connues : la rue latérale de l'îlot 133 est couverte sur 18 m des 24, avec l'ancienne photo
+moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo ; les stores sont plats.

@@ -13,11 +13,21 @@ PIXEL = 1 / 62.5    # m: the sides of the relief are painted 1.5 pixel inside th
 
 def to_world(y, spec, block, y_cut):
     """Altitude of an annotation (made on the raw pictures) on the finished panel."""
+    if "street" in spec:
+        # one continuous picture whose pavement is some 0.6 m above the map's: 3 % taller, all the way up
+        return spec["top"] + (y - spec["top"]) * (spec["top"] - block["ground"]) / (spec["top"] - spec["base"])
     if y >= JOIN:
         return y
     base = spec["base"] + block["seam"]
     c = y if y >= y_cut else y + block["seam"]
     return block["ground"] + (c - base) * (JOIN - block["ground"]) / (JOIN - base)
+
+
+def join_of(spec, block):
+    """Height of JOIN on the raw pictures."""
+    if "street" not in spec:
+        return JOIN
+    return spec["top"] + (JOIN - spec["top"]) * (spec["top"] - spec["base"]) / (spec["top"] - block["ground"])
 
 
 def relief(spec, block, y_cut, seed):
@@ -29,7 +39,7 @@ def relief(spec, block, y_cut, seed):
     holes = [((max(0, b[0]), fix(b[1]), min(length, b[2]), fix(b[3])), s) for b, s in holes if b[0] < length - 0.1]
     bands = [(fix(a), fix(b), d) for a, b, d in spec["bands"]]
     us = sorted({0.0, length, *[round(b[k], 3) for b, _ in holes for k in (0, 2)]})
-    ys = sorted({y0, y1, spec["top"], *[round(b[k], 3) for b, _ in holes for k in (1, 3)],
+    ys = sorted({y0, y1, JOIN, spec["top"], *[round(b[k], 3) for b, _ in holes for k in (1, 3)],
                  *[round(b[k], 3) for b in bands for k in (0, 1)]})
     rng = np.random.default_rng(seed)
     rnd = [float(r) for r in rng.random(len(holes))]
@@ -85,7 +95,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
     back = -OUT - BACK
     # faces, merged along u where depth, slot and opening are the same
     for j in range(ny):
-        i = 0
+        i, low = 0, ys[j + 1] <= JOIN
         while i < nu:
             k = i
             while k + 1 < nu and cells[k + 1, j] == cells[i, j]:
@@ -93,12 +103,12 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
             d, slot, r = cells[i, j]
             a, b, y0, y1 = us[i], us[k + 1], ys[j], ys[j + 1]
             mesh.quad(slot, [at(a, y0, d), at(b, y0, d), at(b, y1, d), at(a, y1, d)], nn,
-                      [uv_of(a, y0), uv_of(b, y0), uv_of(b, y1), uv_of(a, y1)], r)
+                      [uv_of(a, y0, low), uv_of(b, y0, low), uv_of(b, y1, low), uv_of(a, y1, low)], r)
             i = k + 1
     # sides between two cells of different depth, painted with the edge of the outer one
     inset = 1.5 * PIXEL
     for j in range(ny):
-        y0, y1 = ys[j], ys[j + 1]
+        y0, y1, low = ys[j], ys[j + 1], ys[j + 1] <= JOIN
         for i in range(nu + 1):
             dl = cells[i - 1, j][0] if i else back
             dr = cells[i, j][0] if i < nu else back
@@ -106,7 +116,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
                 continue
             u, su = us[i], us[i] - inset if dl > dr else us[i] + inset
             mesh.quad("Wall", [at(u, y0, dl), at(u, y0, dr), at(u, y1, dr), at(u, y1, dl)], tt if dl > dr else neg,
-                      [uv_of(su, y0), uv_of(su, y0), uv_of(su, y1), uv_of(su, y1)])
+                      [uv_of(su, y0, low), uv_of(su, y0, low), uv_of(su, y1, low), uv_of(su, y1, low)])
     for i in range(nu):
         a, b = us[i], us[i + 1]
         for j in range(1, ny + 1):
@@ -116,7 +126,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
                 continue
             y, sy = ys[j], ys[j] - inset if dl > du else ys[j] + inset
             mesh.quad("Wall", [at(a, y, dl), at(b, y, dl), at(b, y, du), at(a, y, du)], [0, 1.0 if dl > du else -1.0, 0],
-                      [uv_of(a, sy), uv_of(b, sy), uv_of(b, sy), uv_of(a, sy)])
+                      [uv_of(at_u, sy, sy < JOIN) for at_u in (a, b, b, a)])
 
 
 def write_glb(path, name, mesh):

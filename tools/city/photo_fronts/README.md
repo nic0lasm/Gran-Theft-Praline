@@ -9,19 +9,28 @@ openings, string courses and cornices in relief. Nothing is removed from the map
 
 1. `unpack.mjs <pictures> <block>-pres.glb <block>-rdc.glb` decodes the photographed block
    (`assets/geo/processed/photos/lyon-37/`, Git LFS, branch `feat/ville-fidele-7`).
-2. `blocks/<block>.json` describes the fronts, in metres (`u` along the wall from its left end seen
+2. `street.py fetch`, `register`, `paint` give the sharp pictures: the Métropole's own 360° street
+   pictures (Panoramax), placed on the walls to a few centimetres from the storeys of step 1, then
+   laid flat, one picture per stretch of wall. Ground floors come out at 125 px per metre. Look at
+   the result front by front and set `street.use` in the block file, `[[from, to, picture], ...]`,
+   to choose a picture without a van or a passer-by before each window.
+3. `blocks/<block>.json` describes the fronts, in metres (`u` along the wall from its left end seen
    from the street, `y` altitude on the raw picture):
    - `windows`, `shop`: glazed openings; `blind`: carriage doors and walled-up windows;
    - `bands`: `[bottom, top, depth]` of the mouldings, cornice first;
+   - `street`: the front is painted by `street.py` (`{}` lets it choose the pictures); `base` is then
+     the height of the pavement on that picture, and the front is stretched evenly from the
+     pavement of the map to the cornice (3 %);
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces);
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
-3. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
-4. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
-   `T_PhotoFronts_<block>.png` and `<block>.manifest.json`. Python needs numpy and opencv-python and,
-   for `gap.py`, trimesh.
-5. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
+4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
+5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
+   `T_PhotoFronts_<block>.png` and `<block>.manifest.json`; the ground floors get the sharpest scale
+   that fits an atlas of 4096 × 4096. Python needs numpy and opencv-python, scipy and pyproj for
+   `street.py`, trimesh for `gap.py`.
+6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor. `GTP_PHOTO_FRONTS=0` takes the panels out.
 
 Tests: `python3 tools/city/tests/test_photo_fronts.py`.

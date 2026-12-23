@@ -1,0 +1,318 @@
+"""Sharp ground floors, from the Métropole de Lyon's own 360 degree street pictures (Panoramax).
+
+  python3 street.py fetch    --pano <folder> --box X0 X1 Z0 Z1
+  python3 street.py register --pano <folder> --src <decoded pictures> --box X0 X1 Z0 Z1 ilot-133 ilot-134 ...
+  python3 street.py paint    --pano <folder> --src <decoded pictures> ilot-133 [--fronts 1 4 5]
+
+The published place of these pictures is off by 0.3 to 0.7 m, their level by some 5 degrees. The
+upper storeys of the fronts are already known in the real frame (rectify.py): each picture is laid
+on the walls round it, its details are matched with theirs, and the camera is solved from the
+matches (hundreds of them, about 1 to 5 cm off on the wall). `paint` then takes the ground floor
+of each front from the pictures that see it most squarely: one picture per stretch of wall, never
+a blend, so that shop names stay as sharp as they were photographed. The joints fall where the two
+pictures agree, away from what only one of them shows (a passer-by, a van, a bicycle), and the
+colours follow the known upper storeys. The storeys are painted the same way, straight windows
+and whole balconies. Writes in --src <block>-street-<front>.png (G px per metre, heights Y0 to Y1)
+and <block>-storeys-<front>.png (PX per metre, STOREYS to the top). Needs opencv, scipy and pyproj.
+"""
+
+import argparse
+import glob
+import json
+import os
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import cv2
+import numpy as np
+
+from rectify import PX, walls
+
+G, Y0, Y1 = 125.0, -1.05, 6.2       # ground floors
+STOREYS = 4.5                       # the storeys are painted from here up, at PX per metre
+API = "https://api.panoramax.xyz/api/search?limit=1000&bbox=%f,%f,%f,%f"
+E0, N0 = 842498, 6519809        # Lambert 93 origin of the frame
+
+
+def meta_of(folder):
+    path = os.path.join(folder, "meta.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+def fetch(folder, box):
+    """The Métropole's pictures of a box of the frame (Licence Ouverte only)."""
+    import pyproj
+    to_deg = pyproj.Transformer.from_crs(2154, 4326, always_xy=True).transform
+    to_l93 = pyproj.Transformer.from_crs(4326, 2154, always_xy=True).transform
+    a, b = to_deg(E0 + box[0], N0 - box[3]), to_deg(E0 + box[1], N0 - box[2])
+    os.makedirs(folder, exist_ok=True)
+    meta = meta_of(folder)
+    with urllib.request.urlopen(API % (*a, *b), timeout=60) as r:
+        items = json.load(r)["features"]
+    for it in items:
+        p = it["properties"]
+        if p.get("license") != "etalab-2.0" or not p["geovisio:producer"].replace("-", " ").startswith("grand lyon"):
+            continue
+        e, n = to_l93(*it["geometry"]["coordinates"][:2])
+        meta[it["id"]] = dict(x=e - E0, z=N0 - n, yaw=p["view:azimuth"], who=p["geovisio:producer"],
+                              date=p["datetime"][:10], url=it["assets"]["hd"]["href"])
+    with open(os.path.join(folder, "meta.json"), "w") as f:
+        json.dump(meta, f)
+
+    def get(i):
+        path = os.path.join(folder, i + ".jpg")
+        if not os.path.exists(path):
+            with urllib.request.urlopen(meta[i]["url"], timeout=90) as r, open(path + ".part", "wb") as f:
+                f.write(r.read())
+            os.replace(path + ".part", path)
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(get, meta))
+    return len(meta)
+
+
+# camera: q = [x, y, z, yaw, pitch, roll], degrees, yaw = compass bearing of the middle column
+
+def rotation(yaw, pitch, roll):
+    y, p, r = np.radians([yaw, pitch, roll])
+    a = np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
+    b = np.array([[1, 0, 0], [0, np.cos(p), -np.sin(p)], [0, np.sin(p), np.cos(p)]])
+    c = np.array([[np.cos(r), -np.sin(r), 0], [np.sin(r), np.cos(r), 0], [0, 0, 1]])
+    return c @ b @ a
+
+
+def in_camera(pts, q):
+    return (pts - np.asarray(q[:3])) @ rotation(*q[3:]).T
+
+
+def on_wall(w, uy):
+    return np.c_[w["org"][0] + w["t"][0] * uy[:, 0], uy[:, 1], w["org"][1] + w["t"][1] * uy[:, 0]]
+
+
+def view(img, w, q, u0, u1, y0, y1, px):
+    """What the picture shows of the plane of wall w, from u0 to u1 and y0 to y1, at px per metre."""
+    cols, rows = int(round((u1 - u0) * px)), int(round((y1 - y0) * px))
+    u, y = np.meshgrid(u0 + (np.arange(cols) + 0.5) / px, y1 - (np.arange(rows) + 0.5) / px)
+    c = in_camera(on_wall(w, np.c_[u.ravel(), y.ravel()]), q)
+    h, width = img.shape[:2]
+    a = (0.5 + np.arctan2(c[:, 0], -c[:, 2]) / (2 * np.pi)) * width - 0.5
+    b = (0.5 - np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])) / np.pi) * h - 0.5
+    return cv2.remap(img, a.reshape(rows, cols).astype(np.float32), b.reshape(rows, cols).astype(np.float32),
+                     cv2.INTER_CUBIC, borderMode=cv2.BORDER_WRAP)
+
+
+def station(w, q):
+    """Place of a camera before a wall: metres along it, metres out of it (negative behind)."""
+    c = np.array([q[0], q[2]]) - w["org"]
+    return float(c @ w["t"]), float(c @ np.array([-w["t"][1], w["t"][0]]))
+
+
+MATCH_PX = 40.0
+
+
+def details(sift, img, u0, y1):
+    k, d = sift.detectAndCompute(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), None)
+    if d is None:
+        return np.zeros((0, 2)), None
+    p = np.array([a.pt for a in k]) / MATCH_PX
+    return np.c_[u0 + p[:, 0], y1 - p[:, 1]], d
+
+
+def register_one(sift, img, m, fronts):
+    from scipy.optimize import least_squares
+    q = np.array([m["x"], 2.4, m["z"], m["yaw"], 0, 0], float)
+    count = err = None
+    for reach, tol in ((3.5, 0.12), (1.0, 0.08), (0.35, 0.05)):
+        rays, pts, count = [], [], []
+        for w in fronts:
+            s, d = station(w, q)
+            u0, u1 = max(-2, s - 14), min(w["L"] + 2, s + 14)
+            if not 2 < d < 22 or u1 - u0 < 4:
+                continue
+            p, e = details(sift, view(img, w, q, u0, u1, w["y_cut"] - 2, w["y_top"] + 2, MATCH_PX), u0, w["y_top"] + 2)
+            if e is None or len(p) < 30:
+                continue
+            pairs = []
+            for near in cv2.BFMatcher().knnMatch(e, w["desc"], k=8):
+                near = [g for g in near if np.abs(p[g.queryIdx] - w["pts"][g.trainIdx]).max() < reach]
+                if near and near[0].distance < 330 and (len(near) == 1 or near[0].distance < 0.85 * near[1].distance):
+                    pairs.append((near[0].queryIdx, near[0].trainIdx))
+            if len(pairs) < 12:
+                continue
+            i, j = np.array(pairs).T
+            hom, ok = cv2.findHomography(p[i].astype(np.float32), w["pts"][j].astype(np.float32), cv2.RANSAC, tol)
+            if hom is None or ok.sum() < 12:
+                continue
+            ok = ok.ravel() > 0
+            count.append(int(ok.sum()))
+            c = in_camera(on_wall(w, p[i][ok]), q)
+            rays.append(c / np.linalg.norm(c, axis=1)[:, None])
+            pts.append(on_wall(w, w["pts"][j][ok]))
+        if not rays:
+            return None
+        rays, pts = np.concatenate(rays), np.concatenate(pts)
+
+        def off(x):
+            c = in_camera(pts, x)
+            return (c / np.linalg.norm(c, axis=1)[:, None] - rays) * 8      # metres at 8 m
+
+        q = least_squares(lambda x: np.r_[off(x).ravel() / 0.02, x[4:] / 3], q, loss="soft_l1").x
+        err = float(np.median(np.linalg.norm(off(q), axis=1)))
+    return dict(q=[round(float(v), 4) for v in q], matches=count, err_m=round(err, 3))
+
+
+def register(folder, src, box, blocks, part=0, parts=1):
+    sift = cv2.SIFT_create(6000, contrastThreshold=0.02)
+    fronts = []
+    for b in blocks:
+        for w in walls(b, src):
+            top = w["upper"][:int((w["y_top"] - w["y_cut"] - 0.7) * PX)]
+            top = cv2.resize(top, None, fx=MATCH_PX / PX, fy=MATCH_PX / PX, interpolation=cv2.INTER_AREA)
+            w["pts"], w["desc"] = details(sift, top, 0, w["y_top"])
+            if w["desc"] is not None:
+                fronts.append(w)
+    meta, known = meta_of(folder), poses_of(folder, 0)
+    todo = [i for i in sorted(meta) if box[0] < meta[i]["x"] < box[1] and box[2] < meta[i]["z"] < box[3]
+            and i not in known][part::parts]
+    path, out = os.path.join(folder, "poses-%s-%d.json" % (blocks[0], part)), {}
+    if os.path.exists(path):
+        with open(path) as f:
+            out = json.load(f)
+    for i in todo:
+        r = register_one(sift, cv2.imread(os.path.join(folder, i + ".jpg")), meta[i], fronts)
+        print(i[:8], r, flush=True)
+        if r:
+            out[i] = r
+            with open(path, "w") as f:
+                json.dump(out, f)
+
+
+def poses_of(folder, least=50):
+    out = {}
+    for path in glob.glob(os.path.join(folder, "poses-*.json")):
+        with open(path) as f:
+            out.update({i: r["q"] for i, r in json.load(f).items() if max(r["matches"]) >= least})
+    return out
+
+
+def colours(w, img, q):
+    """Gain per channel that gives a picture the colours of the upper storeys of the wall."""
+    y0, y1 = w["y_cut"] + 1, min(w["y_cut"] + 8, w["y_top"] - 0.5)
+    a = view(img, w, q, 0, w["L"], y0, y1, 20)
+    b = w["upper"][int((w["y_top"] - y1) * PX):int((w["y_top"] - y0) * PX)]
+    b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
+    level = lambda p: np.array([np.percentile(p[..., k], (15, 85)).mean() for k in range(3)])
+    return level(b) / np.maximum(level(a), 2)
+
+
+def follow(v, w, y1, px):
+    """Give a picture of the storeys the broad colours of the known one (2 m wide): the street
+    pictures are washed out by the sky towards the top."""
+    top = int(round((w["y_top"] - y1) * PX))
+    known = w["upper"][top:top + int(round(v.shape[0] / px * PX))]
+    size = (max(1, v.shape[1] // 8), max(1, v.shape[0] // 8))
+    broad = lambda p: cv2.GaussianBlur(cv2.resize(p, size, interpolation=cv2.INTER_AREA).astype(np.float32), (0, 0),
+                                       px / 8, borderType=cv2.BORDER_REPLICATE)
+    ratio = np.clip(broad(known) / np.maximum(broad(v), 4), 0.4, 2.5)
+    return v * cv2.resize(ratio, (v.shape[1], v.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1):
+    """Picture of a wall from y0 to y1; `use`: [[from, to, picture], ...] imposes the picture of a stretch."""
+    near = []
+    for i, q in poses.items():
+        s, d = station(w, q)
+        asked = any(i.startswith(v[2]) for v in use or [])
+        if 2.5 < d < 16 and (asked or -5 < s < w["L"] + 5) and not any(i.startswith(a) for a in avoid):
+            near.append((s, d, i))
+    if not near:
+        return None, []
+    near.sort()
+    cols, k = int(round(w["L"] * px)), 5
+    u = (np.arange(cols) + 0.5) / px
+    pics, slant = [], []
+    for s, d, i in near:
+        img = images(i)
+        v = view(img, w, poses[i], 0, cols / px, y0, y1, px).astype(np.float32)
+        v = follow(v, w, y1, px) if y0 >= w["y_cut"] else v * colours(w, img, poses[i])
+        pics.append(np.clip(v, 0, 255).astype(np.uint8))
+        slant.append(np.abs(u - s) / d)
+    n, w5, h5 = len(pics), cols // k, pics[0].shape[0] // k
+    small = np.stack([cv2.resize(v, (w5, h5), interpolation=cv2.INTER_AREA) for v in pics]).astype(np.float32)
+    slant = np.stack([np.interp((np.arange(w5) + 0.5) * k, np.arange(cols), s) for s in slant])
+    best = np.argsort(slant, 0)[:min(7, n)]
+    middle = np.stack([np.median(small[best[:, x], :, x], 0) for x in range(w5)], 1)
+    odd = np.minimum(np.abs(small - middle).mean(-1), 40).mean(1)
+    cost = odd + slant * 6 + (slant > 1.1) * 30
+    for a, b, name in use or []:
+        x = slice(int(a * px / k), int(np.ceil(b * px / k)))
+        for j in range(n):
+            if not near[j][2].startswith(name):
+                cost[j, x] += 1e4
+    total, back = cost.copy(), np.zeros((n, w5), int)
+    for x in range(1, w5):
+        a = small[:, :, x]
+        change = np.abs(a[:, None] - a[None]).mean((2, 3)) * 3 + 20
+        np.fill_diagonal(change, 0)
+        t = total[:, x - 1][:, None] + change
+        back[:, x] = t.argmin(0)
+        total[:, x] += t.min(0)
+    pick = np.zeros(w5, int)
+    pick[-1] = total[:, -1].argmin()
+    for x in range(w5 - 1, 0, -1):
+        pick[x - 1] = back[pick[x], x]
+    pick = pick[np.minimum(np.arange(cols) // k, w5 - 1)]
+    out = np.zeros(pics[0].shape, np.float32)
+    for j in np.unique(pick):
+        out += pics[j] * cv2.blur((pick == j).astype(np.float32)[None], (int(px / 4) | 1, 1))[0][None, :, None]
+    cuts = [0, *[x for x in range(1, cols) if pick[x] != pick[x - 1]], cols]
+    return np.clip(out, 0, 255).astype(np.uint8), [[round(a / px, 2), round(b / px, 2), near[pick[a]][2][:8]]
+                                                   for a, b in zip(cuts, cuts[1:])]
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("step", choices=("fetch", "register", "paint"))
+    ap.add_argument("blocks", nargs="*")
+    ap.add_argument("--pano", required=True)
+    ap.add_argument("--src")
+    ap.add_argument("--box", nargs=4, type=float)
+    ap.add_argument("--fronts", nargs="*", type=int)
+    ap.add_argument("--part", type=int, default=0)
+    ap.add_argument("--parts", type=int, default=1)
+    a = ap.parse_args()
+    if a.step == "fetch":
+        print(fetch(a.pano, a.box), "pictures")
+    elif a.step == "register":
+        register(a.pano, a.src, a.box, a.blocks, a.part, a.parts)
+    else:
+        kept, order = {}, []
+
+        def images(i):
+            if i not in kept:
+                if len(order) > 11:
+                    kept.pop(order.pop(0))
+                kept[i] = cv2.imread(os.path.join(a.pano, i + ".jpg"))
+                order.append(i)
+            return kept[i]
+        poses = poses_of(a.pano)
+        for b in a.blocks:
+            note = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blocks", b + ".json")
+            spec = {}
+            if os.path.exists(note):
+                with open(note, encoding="utf-8") as f:
+                    spec = {s["front"]: s.get("street", {}) for s in json.load(f)["fronts"]}
+            for k, w in enumerate(walls(b, a.src)):
+                if a.fronts and k not in a.fronts:
+                    continue
+                s = spec.get(k, {})
+                img, used = paint(w, images, poses, s.get("use"), s.get("avoid", ()))
+                print(b, k, used, flush=True)
+                if img is None:
+                    continue
+                cv2.imwrite(os.path.join(a.src, "%s-street-%d.png" % (b, k)), img)
+                img, used = paint(w, images, poses, s.get("use_storeys"), s.get("avoid", ()), PX, STOREYS, w["y_top"])
+                print(b, k, "storeys", used, flush=True)
+                cv2.imwrite(os.path.join(a.src, "%s-storeys-%d.png" % (b, k)), img)

@@ -22,7 +22,7 @@ WALL = {"org": np.array([10.0, 50.0]), "t": np.array([0.0, -1.0]), "y_cut": 3.5}
 def make(spec=SPEC):
     us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
     mesh = relief_panel.Mesh()
-    relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y: [u / 10, y / 12])
+    relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
     return mesh
 
 
@@ -61,6 +61,23 @@ class PhotoFronts(unittest.TestCase):
     def test_the_ground_floor_reaches_the_pavement(self):
         self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
         self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
+
+    def test_street_pictures_are_stretched_evenly_from_the_pavement_to_the_top(self):
+        spec = dict(SPEC, street={}, base=0.1)
+        to_world = lambda y: relief_panel.to_world(y, spec, BLOCK, 3.5)
+        self.assertAlmostEqual(to_world(0.1), -0.6)
+        self.assertAlmostEqual(to_world(11.0), 11.0)
+        self.assertAlmostEqual(to_world(relief_panel.join_of(spec, BLOCK)), relief_panel.JOIN)
+        self.assertAlmostEqual(to_world(8) - to_world(7), to_world(3) - to_world(2))
+
+    def test_each_face_stays_in_one_picture_of_the_atlas(self):
+        us, ys, cells = relief_panel.relief(SPEC, BLOCK, WALL["y_cut"], 1)
+        self.assertIn(relief_panel.JOIN, ys)
+        seen = []
+        relief_panel.add_front(relief_panel.Mesh(), WALL, SPEC, us, ys, cells,
+                               lambda u, y, low: seen.append((y, low)) or [0, 0])
+        for y, low in seen:
+            self.assertTrue(y <= relief_panel.JOIN if low else y >= relief_panel.JOIN, (y, low))
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:
