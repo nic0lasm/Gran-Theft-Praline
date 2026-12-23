@@ -46,8 +46,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    `blocks`, 6 dans `cells`, `placed` 27, `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
-   haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `errors` vide ;
-   `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
+   haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
+   bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Attendu au rapport : `undone` 0 la première fois, au moins un matériau `_Winter`, `errors` vide ; `GTP_WINTER_TREES=0`
    rend les arbres d'avant ;

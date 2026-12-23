@@ -2,7 +2,7 @@
 and stand its hedges.
 
 Input, made by tools/city/square_ground/build.py and never committed:
-  <GTP_SQUARE_GROUND_DIR>/ground.manifest.json, T_SquareGround*.png
+  <GTP_SQUARE_GROUND_DIR>/ground.manifest.json, T_SquareGround*.png, basin-*.glb
   (default folder: assets/geo/processed/<zone>/gen/<focus>/square_ground)
 
 Run on the copy of the map, after place_square_set.py:
@@ -17,10 +17,12 @@ M_City_Ground is shared with the original map: it is only read. Steps (idempoten
      sand is no longer computed.
   3. open the copy, give the duplicate to what wears M_City_Ground in the box of the square
   4. the hedges: pieces of the boxwood hedge the project already has, in the outliner folder City/SquareGround
-  5. Saved/CityImport/square_ground_report.json
+  5. the stone rims of the two basins, in a stone place_square_set.py has made
+  6. Saved/CityImport/square_ground_report.json
 
 GTP_SQUARE_GROUND_MAP is required and never the original map (map_guard.py). GTP_SQUARE_GROUND=0 gives
 M_City_Ground back and takes the hedges away; GTP_SQUARE_GROUND_HEDGES=0 only leaves the hedges out;
+GTP_SQUARE_GROUND_BASINS=0 the rims;
 GTP_SQUARE_GROUND_MAX=2048 halves the photograph (about 14 -> 6 MB of video memory in all).
 """
 
@@ -49,6 +51,8 @@ SLOTS = (ROOT + "/M_City_Ground_Square", ROOT + "/M_City_Ground_SquareB")
 HEDGE = "/Game/Environment/Props/Greenery/Hedge_Boxwood"
 FOLDER = "City/SquareGround"
 ON = os.environ.get("GTP_SQUARE_GROUND", "1") != "0"
+BASINS = ON and os.environ.get("GTP_SQUARE_GROUND_BASINS", "1") != "0"
+STONE = CITY + "/Square/MI_Square_Stone4"
 HEDGES = ON and os.environ.get("GTP_SQUARE_GROUND_HEDGES", "1") != "0"
 MAX_SIZE = int(os.environ.get("GTP_SQUARE_GROUND_MAX", "4096"))
 HEDGE_CULL_CM = 25000.0
@@ -282,6 +286,44 @@ def plant(actors, plan, report):
     report["hedges"] = {"pieces": len(plan["hedges"]), "instances": done, "mesh": mesh.get_name(), "size_cm": [round(v) for v in size]}
 
 
+def import_rim(meta, stone):
+    folder = ROOT + "/" + "".join(p.capitalize() for p in meta["name"].split("-"))
+    task = unreal.AssetImportTask()
+    for k, v in dict(filename=os.path.join(SRC, meta["name"] + ".glb"), destination_path=folder, automated=True,
+                     replace_existing=True, save=True).items():
+        task.set_editor_property(k, v)
+    tools.import_asset_tasks([task])
+    mesh = next((m for m in (eal.load_asset(p) for p in eal.list_assets(folder, recursive=True))
+                 if isinstance(m, unreal.StaticMesh)), None)
+    if mesh is None:
+        raise RuntimeError("mesh did not import: " + meta["name"])
+    box = mesh.get_bounding_box()
+    got = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z]
+    if max(abs(a - b) for a, b in zip(got, meta["bounds_ue_cm"])) > 5.0:
+        raise RuntimeError("%s: bounds %s, expected %s" % (meta["name"], [round(v) for v in got], meta["bounds_ue_cm"]))
+    for i in range(len(mesh.get_editor_property("static_materials"))):
+        mesh.set_material(i, stone)
+    body = mesh.get_editor_property("body_setup")
+    if body is not None:
+        body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        mesh.set_editor_property("body_setup", body)
+    eal.save_loaded_asset(mesh)
+    return mesh
+
+
+def stand_rim(actors, name, mesh):
+    """The mesh is drawn at its place in the city: the actor stands at the origin."""
+    a = actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    a.set_actor_label("SquareGround_" + name)
+    a.set_folder_path(FOLDER)
+    comp = a.static_mesh_component
+    comp.set_static_mesh(mesh)
+    comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+    comp.set_collision_profile_name("BlockAll")
+    comp.set_editor_property("affect_distance_field_lighting", False)
+    comp.set_editor_property("visible_in_ray_tracing", False)
+
+
 def wears(comp, box):
     """Whether the component stands in the box of the square, seen from above."""
     centre, extent, _ = unreal.SystemLibrary.get_component_bounds(comp)
@@ -320,6 +362,13 @@ def main():
             report["laid"] = lay(new, plan, tex)
             report["textures_mb"] = round(sum(t.blueprint_get_size_x() * t.blueprint_get_size_y() for t in tex.values())
                                           * (4 / 3) * 0.5 / 1048576, 1)
+        rims = {}
+        if BASINS and plan.get("basins"):
+            stone = eal.load_asset(STONE) if eal.does_asset_exist(STONE) else None
+            if stone is None:
+                report["basins_skipped"] = "no stone %s: run place_square_set.py first" % STONE
+            else:
+                rims = {m["name"]: import_rim(m, stone) for m in plan["basins"]}
         if not level_sub.load_level(target):
             raise RuntimeError("cannot open " + target)
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
@@ -347,6 +396,9 @@ def main():
         report["worn_by"] = sorted({a.get_actor_label() for a, _, _ in worn})[:40]
         if HEDGES:
             plant(actors, plan, report)
+        for name, mesh in rims.items():
+            stand_rim(actors, name, mesh)
+        report["basins"] = len(rims)
         report["saved"] = bool(level_sub.save_current_level())
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))

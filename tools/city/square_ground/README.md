@@ -15,3 +15,7 @@ the air.
 
 About 14 MB of video memory with everything loaded; the noise of the old sand is no longer computed. The pictures stay
 out of Git, like the other generated city files.
+
+The two basins are empty, as in every photograph. Their outline (`basins` in the JSON file) was fitted on the pictures;
+the rim is a stone mesh, 45 cm wide and 32 cm high (the height is a guess), and the painted one with its shadow is
+taken off the ground.

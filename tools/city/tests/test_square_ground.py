@@ -1,6 +1,7 @@
 """The ground of the square: filling, hedges, grain, and the place it takes in the city material."""
 
 import importlib.util
+import json
 import os
 import sys
 import types
@@ -121,6 +122,28 @@ class Material(unittest.TestCase):
         s = self.script()
         with self.assertRaises(RuntimeError):
             s["find_sand"](s["Walk"](self.material(grains=0)[0]))
+
+
+@unittest.skipIf(b is None, "needs opencv and numpy")
+class Rims(unittest.TestCase):
+    def test_the_rim_is_closed_and_faces_out(self):
+        for square in ([(0, 0), (10, 0), (10, 6), (0, 6)], [(0, 6), (10, 6), (10, 0), (0, 0)]):
+            p, n, t = b.basin_rim(square, 0.45, 0.32, 0.1)
+            face = np.cross(p[1::3] - p[::3], p[2::3] - p[::3])
+            self.assertTrue(((face * n[::3]).sum(1) > 0).all())
+            self.assertAlmostEqual(p[:, 1].max(), 0.32)
+            self.assertAlmostEqual(p[:, 1].min(), -0.1)
+            self.assertAlmostEqual(p[:, 0].min(), 0.0)              # nothing outside the outline
+            outer = (np.abs(p[:, 0]) < 1e-9) & (n[:, 0] ** 2 > 0.9)
+            self.assertTrue(outer.any() and (n[outer, 0] < 0).all())
+
+    def test_both_basins_are_on_the_ground_that_is_drawn(self):
+        with open(os.path.join(os.path.dirname(b.__file__), "place-bellecour.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+        x0, z0, x1, z1 = plan["box_m"]
+        for ox, oz in plan["basins"]["at"]:
+            for x, z in plan["basins"]["outline"]:
+                self.assertTrue(0 < x + ox < x1 - x0 and 0 < z + oz < z1 - z0)
 
 
 if __name__ == "__main__":

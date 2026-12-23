@@ -187,6 +187,71 @@ def lift_stains(img, keep):
     return cv2.cvtColor(np.clip(lab - blot * much, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
+def plain_basins(img, basins):
+    """The basins are empty in every picture, and their rim, 30 cm high, is there with its shadow. The rim is
+    a mesh (basin_rim): on the ground, both sides of it take the tone they have a little further."""
+    if not basins:
+        return img
+    s = 4
+    small = cv2.resize(img, None, fx=1 / s, fy=1 / s, interpolation=cv2.INTER_AREA).astype(np.float32)
+    outlines = [[(x + ox, z + oz) for x, z in basins["outline"]] for ox, oz in basins["at"]]
+    inside = polygons(small.shape[:2], outlines, 1 / (PX * s))
+    from_edge = np.where(inside, 1, -1) * PX * s * (
+        cv2.distanceTransform(inside.astype(np.uint8), cv2.DIST_L2, 5) + cv2.distanceTransform((~inside).astype(np.uint8), cv2.DIST_L2, 5))
+    out = img.astype(np.float32)
+    for source, much in (((from_edge > 1.5), np.clip((1.7 - from_edge) / 0.5, 0.55, 1) * inside),
+                         ((from_edge < -1.0) & (from_edge > -6), np.clip((from_edge + 1.5) / 0.5, 0, 1) * ~inside)):
+        w = source.astype(np.float32)
+        tone = cv2.GaussianBlur(small * w[..., None], (0, 0), 6) / (cv2.GaussianBlur(w, (0, 0), 6)[..., None] + 1e-4)
+        size = img.shape[1::-1]
+        tone = cv2.resize(tone, size)
+        much = cv2.resize(much.astype(np.float32), size)[..., None]
+        out = out * (1 - much) + tone * much
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def basin_rim(outline, width, height, foot, uv_m=4.0):
+    """The stone rim of a basin, corners (position, normal, uv) in glTF metres: up is y, 0 the ground.
+    outline [(x, z)] is its outer edge; foot: how deep it goes under the ground."""
+    pts = np.array(outline, float)
+    x, z = pts.T
+    if (x * np.roll(z, -1) - np.roll(x, -1) * z).sum() < 0:
+        pts = pts[::-1]
+    ahead = np.roll(pts, -1, 0) - pts
+    size = np.hypot(*ahead.T)
+    ahead /= size[:, None]
+    left = np.stack([-ahead[:, 1], ahead[:, 0]], 1)              # towards the water
+    both = left + np.roll(left, 1, 0)
+    mitre = both / np.maximum((both * left).sum(1), 0.5)[:, None]
+    turn = (ahead * np.roll(ahead, 1, 0)).sum(1) < 0.8           # a corner, not a curve
+    mean = both / np.hypot(*both.T)[:, None]
+    along = np.concatenate([[0], np.cumsum(size)])
+    bevel = 0.02
+    profile = [(0, -foot), (0, height - bevel), (bevel, height), (width - bevel, height), (width, height - bevel), (width, -foot)]
+    run = np.concatenate([[0], np.cumsum([math.dist(a, b) for a, b in zip(profile, profile[1:])])])
+    p, n, t = [], [], []
+    for i in range(len(pts)):
+        j = (i + 1) % len(pts)
+        sides = [left[i] if turn[i] else mean[i], left[i] if turn[j] else mean[j]]
+        for k, ((d0, h0), (d1, h1)) in enumerate(zip(profile, profile[1:])):
+            long = math.hypot(d1 - d0, h1 - h0)
+            out, up = (h1 - h0) / long, (d1 - d0) / long         # of this face: away from the water, up
+            quad = []
+            for at, side, s in ((i, sides[0], along[i]), (j, sides[1], along[i + 1])):
+                for d, h, v in ((d0, h0, run[k]), (d1, h1, run[k + 1])):
+                    q = pts[at] + mitre[at] * d
+                    quad.append(((q[0], h, q[1]), (-side[0] * out, up, -side[1] * out), (s / uv_m, 0.02 + v * 0.4 / run[-1])))
+            for c in (0, 1, 2, 2, 1, 3):
+                p.append(quad[c][0])
+                n.append(quad[c][1])
+                t.append(quad[c][2])
+    p, n, t = (np.array(a, float) for a in (p, n, t))
+    face = np.cross(p[1::3] - p[::3], p[2::3] - p[::3])
+    if (face * n[::3]).sum() < 0:
+        p, n, t = (a.reshape(-1, 3, a.shape[1])[:, [0, 2, 1]].reshape(-1, a.shape[1]) for a in (p, n, t))
+    return p, n, t
+
+
 def albedo(img):
     lin = np.power(img.astype(np.float32) / 255.0, 2.2)
     lum = lin @ np.float32([0.0722, 0.7152, 0.2126])
@@ -332,6 +397,7 @@ def main():
     hole = standing(clean, planted) | cover
     near_hedge = polygons(shape, [hedge_box(h) for h in plan["hedges"]], 1 / PX, 0.4)
     clean = lift_stains(fill_rows(clean, hole | near_hedge, plan["along"]), planted)
+    clean = plain_basins(clean, plan.get("basins"))
     soil = np.uint8([44, 62, 78]) * np.ones_like(clean)              # BGR: dark earth under the hedges
     p = cv2.GaussianBlur(planted.astype(np.float32), (0, 0), 3)[..., None]
     clean = (clean * (1 - p) + soil * p).astype(np.uint8)
@@ -351,10 +417,24 @@ def main():
     hedges = [[h[0] + box[0], h[1] + box[1], h[2] + box[0], h[3] + box[1], h[4]] for h in plan["hedges"]]
     pieces, out_ = hedge_pieces(hedges, path_points(a.walkways) if a.walkways else None,
                                 path_points(a.lanes) if a.lanes else None, ground.at)
+    rims = []
+    basins = plan.get("basins")
+    for i, (ox, oz) in enumerate(basins["at"] if basins else []):
+        outline = [(x + ox + box[0], z + oz + box[1]) for x, z in basins["outline"]]
+        heights = [ground.at(x, z, 3.0) for x, z in outline]
+        level = float(np.percentile(heights, 70))              # the survey is lumpy, the rim is not
+        width, height = basins["rim_m"]
+        p, n, t = basin_rim(outline, width, height, level - min(heights) + 0.1)
+        p[:, 1] += level
+        name = "basin-%d" % (i + 1)
+        square_set.write_glb(os.path.join(a.out, name + ".glb"), name, {"Stone4": (p, n, t)})
+        low, high = p.min(0) * 100, p.max(0) * 100
+        rims.append({"name": name, "triangles": len(p) // 3,
+                     "bounds_ue_cm": [round(float(v), 1) for v in (low[0], low[2], low[1], high[0], high[2], high[1])]})
     manifest = {"square": plan["square"], "box_ue_cm": [round(v * 100, 1) for v in box], "tile_cm": TILE_M * 100,
                 "shifts_m": shifts, "filled_share": round(float(hole.mean()), 4),
                 "mean_linear": [round(float(v), 4) for v in np.power(final[::8, ::8].astype(np.float32) / 255, 2.2).mean((0, 1))[::-1]],
-                "hedge_height_cm": plan["hedge_height_m"] * 100, "hedges": pieces, "hedges_left_out": out_,
+                "hedge_height_cm": plan["hedge_height_m"] * 100, "hedges": pieces, "hedges_left_out": out_, "basins": rims,
                 "source": "Orthophotographies de la Metropole de Lyon, Licence Ouverte 2.0"}
     with open(os.path.join(a.out, "ground.manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=1)
