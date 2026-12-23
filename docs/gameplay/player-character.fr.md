@@ -471,7 +471,7 @@ l'apparition, puis 1,5 s et 4 s après) : les deux dernières doivent lire 1 aux
 tout comme le blueprint l'a fait.
 
 Essayé dans le jeu le même jour (etape-2e) : les cartes de cheveux étaient bonnes, l'arrière du crâne semblait toujours
-nu. La peinture y était, mais lue dans la texture (`Hair_S_PulledBack_baked`, canal rouge = part de la peau couverte)
+nu. La peinture y était, mais lue dans la texture (`Hair_S_PulledBack_baked`, canal bleu = part de la peau couverte)
 c'est une barbe de trois jours : environ 20 % sur les côtés, 8 % sur la nuque. La tête porte maintenant une autre
 chevelure peinte du pack sous le même groom, `PlayerScalpHair` dans `DefaultGame.ini` : `Hair_S_AfroFade_baked`, 100 % sur
 l'arrière et le dessus, en dégradé au-dessus des oreilles. `-PlayerScalp=own` rend l'ancienne. Les lignes `drawn now: Face
