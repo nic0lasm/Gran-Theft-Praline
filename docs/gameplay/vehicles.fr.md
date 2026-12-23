@@ -263,9 +263,10 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   demandé par le joueur), coincée (pousse une seconde sans avancer, ou recule pour se dégager).
 - La hauteur de la chaussée sous une voie (`GTPStreetHeight.h`, testé par
   `tools/vehicles/wanted_sim/street_height_test.cpp`) : une voiture qui glisse loin du joueur, une voiture lointaine, une
-  voiture de police ou un barrage prennent leur hauteur d'un tracé parti 3 à 5 m au-dessus. Là où la façade photographiée
-  d'un immeuble dépasse sur la voie, ce tracé rencontre la corniche, puis le suivant, parti de là, le toit : trois voitures
-  roulaient à hauteur des toits rue Simon Maupin (visite du 23 décembre). Le réseau calcule maintenant une fois la chaussée
+  voiture de police ou un barrage prennent leur hauteur d'un tracé parti 3 à 5 m au-dessus. Une voiture qui sort un
+  instant de sa voie et entre dans le mur d'un immeuble peut y rencontrer un rebord, puis le tracé suivant, parti de là,
+  le plancher du dessus, comme sur une échelle : trois voitures roulaient à hauteur des toits près de la place Bellecour
+  (visite du 23 décembre ; l'échelle est déduite du code, pas vue). Le réseau calcule maintenant une fois la chaussée
   de toute la voie : tous les 5 m, toutes les surfaces fixes dessous, et à travers elles le chemin qui monte et descend le
   moins. Une hauteur à plus de 1 m au-dessus de cette chaussée n'est pas prise (« traffic road: lane N at (X Y): something
   ... above the road ... is not taken for it », une fois par voie). Toutes les 10 s, « traffic road: N car(s) more than 1 m

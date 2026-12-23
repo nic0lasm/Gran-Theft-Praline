@@ -254,8 +254,9 @@ No water plugin and no physics volume: plain overlap events, nearly free on the 
   (pushing a second without moving, or backing off).
 - The road's height under a lane (`GTPStreetHeight.h`, tested by `tools/vehicles/wanted_sim/street_height_test.cpp`): a car
   slid far from the player, a far car, a police car or a roadblock takes its height from a trace started 3 to 5 m above it.
-  Where the photographed front of a building comes out over the lane, that trace meets the cornice, and the next one, started
-  from there, the roof: three cars drove at roof height rue Simon Maupin (visit of 23 December). The network now works out
+  A car that leaves its lane for a moment and enters the wall of a building can meet a ledge there, and the next trace,
+  started from it, the floor above, as on a ladder: three cars drove at roof height near place Bellecour (visit of
+  23 December; the ladder is deduced from the code, not seen). The network now works out
   the road of the whole lane once: every 5 m all the static surfaces under it, and through them the way that rises and falls
   least. A height more than 1 m above that road is not taken ("traffic road: lane N at (X Y): something ... above the road
   ... is not taken for it", once per lane). Every 10 s, "traffic road: N car(s) more than 1 m above the road of their lane
