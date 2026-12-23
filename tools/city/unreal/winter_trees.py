@@ -17,6 +17,8 @@ Run on the copy of the map after place_square_set.py. Steps (idempotent):
 
 GTP_WINTER_TREES_MAP is required and never the original map (map_guard.py). GTP_WINTER_TREES=0 stops
 after step 1: leaves and field alders come back. GTP_WINTER_TREES_SHAPE=0 keeps the field alders, bare.
+The report gives every switch of the winter instances. If the twigs come out leaf green, the material
+takes its colour from the other switch of the group: GTP_WINTER_TREES_SEASONS=1 turns "Seasons" on too.
 """
 
 import json
@@ -38,6 +40,7 @@ ROOT = "/Game/Environment/City/" + "".join(p.capitalize() for p in ZONE.split("-
 ON = os.environ.get("GTP_WINTER_TREES", "1") != "0"
 SHAPE = os.environ.get("GTP_WINTER_TREES_SHAPE", "1") != "0"
 SWITCH = "Winter"
+ALSO = ("Seasons",) if os.environ.get("GTP_WINTER_TREES_SEASONS", "0") == "1" else ()
 TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given
 PACK = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_"
 STREET = {"SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06"}
@@ -78,7 +81,8 @@ def winter_of(leaf, made):
     if key in made:
         return made[key]
     made[key] = None
-    if SWITCH not in [str(n) for n in mel.get_static_switch_parameter_names(leaf)]:
+    names = [str(n) for n in mel.get_static_switch_parameter_names(leaf)]
+    if SWITCH not in names:
         return None
     path = ROOT + "/" + leaf.get_name() + "_Winter"
     if eal.does_asset_exist(path):
@@ -87,13 +91,21 @@ def winter_of(leaf, made):
         mic = tools.create_asset(leaf.get_name() + "_Winter", ROOT, unreal.MaterialInstanceConstant,
                                  unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mic, leaf)
-    mel.set_material_instance_static_switch_parameter_value(mic, SWITCH, True)
+    for name in (SWITCH,) + tuple(n for n in ALSO if n in names):
+        mel.set_material_instance_static_switch_parameter_value(mic, name, True)
     mel.update_material_instance(mic)
     if not mel.get_material_instance_static_switch_parameter_value(mic, SWITCH):
         raise RuntimeError("%s: the winter switch did not turn" % leaf.get_name())
     eal.save_loaded_asset(mic)
     made[key] = mic
     return mic
+
+
+def switches(mic):
+    """The name of the instance and the switches it has on."""
+    return "%s: %s" % (mic.get_name(), ", ".join(sorted(
+        str(n) for n in mel.get_static_switch_parameter_names(mic)
+        if mel.get_material_instance_static_switch_parameter_value(mic, n))))
 
 
 def undo(comp):
@@ -160,9 +172,10 @@ def main():
                     comp.set_editor_property("component_tags", tags + ["%s%s|%.6f" % (TAG, old, factor)])
                     report["components"] += 1
                 row = report["trees"].setdefault(name, {"now": mesh.get_name(), "instances": 0, "bare_slots": bare,
-                                                        "scale": round(factor, 3)})
+                                                        "scale": round(factor, 3),
+                                                        "triangles": mesh.get_num_triangles(0)})
                 row["instances"] += comp.get_instance_count()
-        report["materials"] = {k.rsplit("/", 1)[1]: v.get_name() if v else "no winter" for k, v in made.items()}
+        report["materials"] = {k.rsplit("/", 1)[1]: switches(v) if v else "no winter" for k, v in made.items()}
         if ON and not any(made.values()):
             raise RuntimeError("no leaf material has a %s switch: the map is not saved" % SWITCH)
         report["saved"] = bool(level_sub.save_current_level())
