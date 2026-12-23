@@ -8,6 +8,7 @@
 #include "GTPWanted.h"
 #include "GTPWeapon.h"
 #include "GTPVehicle.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -20,6 +21,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Components/ActorComponent.h"
@@ -365,7 +367,7 @@ static int32 GTPFirstCardsLOD(const FString& Text, int32& OutCount)
  * stops ticking (its tick is the game-thread cost); the others are asked for ForcedLOD (GPU cost only). Logged with
  * the real state (visible flag, hidden in game, tick), so a blueprint that changes one of them shows.
  */
-static void GTPThinPlayerGrooms(AActor* Visual, const TArray<FString>& HiddenWords, int32 ForcedLOD, bool bDescribe)
+static void GTPThinPlayerGrooms(AActor* Visual, const TArray<FString>& HiddenWords, int32 ForcedLOD, UTexture* Scalp, bool bDescribe)
 {
 	TArray<UPrimitiveComponent*> Parts;
 	if (Visual)
@@ -396,7 +398,7 @@ static void GTPThinPlayerGrooms(AActor* Visual, const TArray<FString>& HiddenWor
 			}
 			continue;
 		}
-		GTPDressPlayerHair(Visual, Part, Asset, ForcedLOD);
+		GTPDressPlayerHair(Visual, Part, Asset, ForcedLOD, Scalp);
 		FString LodText;
 		if (bDescribe)
 		{
@@ -564,7 +566,16 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 	const bool bGroomsFull = FParse::Value(FCommandLine::Get(), TEXT("PlayerGrooms="), GroomMode) && GroomMode == TEXT("full");
 	const TArray<FString> HiddenGrooms = PlayerGroomsHidden;
 	const int32 GroomLOD = PlayerGroomForcedLOD;
-	auto Enforce = [WeakVisual, WeakPawn, BodyName, RetargeterPath, bGroomsFull, HiddenGrooms, GroomLOD](const TCHAR* When)
+	FString ScalpMode;
+	const bool bScalpOwn = FParse::Value(FCommandLine::Get(), TEXT("PlayerScalp="), ScalpMode) && ScalpMode == TEXT("own");
+	UTexture* ScalpHair = bScalpOwn ? nullptr : Cast<UTexture>(PlayerScalpHair.TryLoad());
+	if (!ScalpHair && !bScalpOwn && !PlayerScalpHair.IsNull())
+	{
+		UE_LOG(LogGTPGameMode, Warning, TEXT("PlayerScalpHair '%s' could not be loaded, the scalp keeps the style's own stubble."), *PlayerScalpHair.ToString());
+	}
+	// Held until the last of the passes below: only the first one puts it on the head.
+	const TStrongObjectPtr<UTexture> Scalp(ScalpHair);
+	auto Enforce = [WeakVisual, WeakPawn, BodyName, RetargeterPath, bGroomsFull, HiddenGrooms, GroomLOD, Scalp](const TCHAR* When)
 	{
 		AActor* V = WeakVisual.Get();
 		APawn* P = WeakPawn.Get();
@@ -684,7 +695,7 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 		}
 		if (!bGroomsFull)
 		{
-			GTPThinPlayerGrooms(V, HiddenGrooms, GroomLOD, FCString::Strcmp(When, TEXT("spawn")) == 0);
+			GTPThinPlayerGrooms(V, HiddenGrooms, GroomLOD, Scalp.Get(), FCString::Strcmp(When, TEXT("spawn")) == 0);
 		}
 	};
 	Enforce(TEXT("spawn"));

@@ -438,6 +438,13 @@ and nape of this style are painted) takes the same colour; the hair leaves the L
 `level of detail was held at …, now …` three times (at spawn, then 1.5 s and 4 s later): the last two must read 1 in
 both places. `-PlayerGrooms=full` leaves everything as the blueprint made it.
 
+Tried in the game the same day (etape-2e): the hair cards were right, the back of the head still looked bare. The paint
+was there, but read in the texture (`Hair_S_PulledBack_baked`, red channel = how much hair covers the skin) it is a
+stubble: about 20 % on the sides, 8 % on the nape. The head now wears another painted hair of the pack under the same
+groom, `PlayerScalpHair` in `DefaultGame.ini`: `Hair_S_AfroFade_baked`, 100 % over the back and the top, fading above the
+ears. `-PlayerScalp=own` gives the stubble back. The `drawn now: Face level N, section N, slot N ...: scalp ...` lines give
+the materials of the level drawn at that moment and the texture each really holds, not what was asked for.
+
 **Skin through the sweater (2026-12-23).** On two pictures of a walk, skin showed behind the collar and in a hole on the
 left shoulder. The body mesh is only the two hands, so this skin is the head mesh, which goes down to the shoulders. Its
 material (`M_Crowd_Head_v2`) already pulls that part in along its normals, by `NeckOffset`, -2 cm: enough upright, not

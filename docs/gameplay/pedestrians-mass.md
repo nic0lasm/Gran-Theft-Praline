@@ -70,7 +70,9 @@ Since candidate 64 the crowd wears City Sample's own hair, the way City Sample p
   the inverse of that bone's reference pose; a skeletal one follows the body's pose like a garment.
 - **Under both, painted on the face**: on every material of the face that has the head material's `HairAttributeMap`, a
   dynamic instance takes the baked texture of the style, baked eyebrows (`EyebrowsAttributeMap`) and
-  `ShowBakedGroomTextures` (only a texture of the same kind as the one it replaces, virtual or not).
+  `ShowBakedGroomTextures` (only a texture of the same kind as the one it replaces, virtual or not). A style without a
+  baked texture takes a short hair that covers most of the skull (`Coil` for women, `AfroFade` for men): a groom drawn
+  rigid keeps the shape of the head it was made on, and another head came through it, half bare (2026-12-23).
 - **Colours**: one melanin and one redness per person, dark more often than fair, on the head material and on the
   scalars of the hair materials whose name contains `Melanin` or `Redness`. `CrowdBaldShare` (0.1) of the men keep a
   bare scalp.

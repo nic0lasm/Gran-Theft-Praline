@@ -12,7 +12,23 @@ The traffic drivers react to the street, on top of plain driving (lanes, lights,
 
 A queue at a red light is not "still": the driver waits quietly. The horn is synthesised (`GTPHornSynth.h`, two tones near 410 and 512 Hz, a pitch of its own per car) and only sounds within 80 m of the camera. Ghost cars (far) do not react.
 
+## Making way for a siren
+
+A police car that chases the player, siren on, within 60 m (`GTPSirenRoom.h`, checked by `tools/vehicles/wanted_sim/siren_room_test.cpp`). Not the cars of a roadblock, nor one that waits in a side street.
+
+| Where the car is | What it does |
+|---|---|
+| within 15 m of a corner (its lane's end or start), the siren behind it | never stops there: 1.6 times the lane speed, through a red light when the siren is within 30 m |
+| on a straight, the siren behind it, room at the kerb | draws 1 m to the right and stops until it is past, 8 s at most |
+| on a straight, no room | drives on at 1.6 times the lane speed |
+| before a junction a siren is coming to from another street | waits at the line, 8 s at most |
+
+After 8 s it drives normally for 10 s, but still clears a corner. A ghost car speeds up or waits, and never leaves its path.
+
 ## Switches and settings
+
+- `-SirenRoom=0`: nobody makes way for a siren. Each change is logged: `traffic siren: <car> <what it does>`.
+- `-LooseThings=0`: a driver stops for street furniture knocked over on the road, as until 23/12 ([wanted.md](wanted.md)).
 
 - `-TrafficReact=0`: no reactions at all (A/B for measurements).
 - `-TrafficReactDemo=S`: every S seconds the nearest driven car 10 to 50 m away in view is, in turn, aimed at, rammed and shot near. The log says `traffic react demo: <event> on <car>`.

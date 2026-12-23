@@ -9,6 +9,7 @@
 // unit count alone: a pursuit is cars that move and stay near, so that is what is counted here.
 
 #include <algorithm>
+#include <cmath>
 
 struct FGTPChaseTallySettings
 {
@@ -29,7 +30,7 @@ struct FGTPChaseTallySettings
 	/** Units that stay this close on average are on the player whatever their speed (a player crawling in a jam, boxed in). */
 	float CloseMetres = 30.f;
 	/** Share of the time with a unit within NearMetres. */
-	float MinNearShare = 0.25f;
+	float MinNearShare = 0.3f;
 	/** A replacement made nearer the player than this did not drive to him: the pursuit was helped. */
 	float ReplacementMinMetres = 150.f;
 };
@@ -118,6 +119,88 @@ struct FGTPChaseTally
 	/** Share of the time with a unit within NearMetres (0..1). */
 	float NearShare() const { return Seconds > 0.0 ? static_cast<float>(NearSeconds / Seconds) : 0.f; }
 	float PlayerMeanKmh() const { return Seconds > 0.0 ? static_cast<float>(PlayerKmhSeconds / Seconds) : 0.f; }
+};
+
+/**
+ * Where the police are after a corner. The eighteen flights of 23/12, one route: a unit within 54 m of the player nine
+ * seconds after its sharpest corner, and the flight ends with a unit near him 68 to 94 % of the time (five of five);
+ * none that near, 12 to 59 % (thirteen of thirteen). The corner is found from the way he moves: no place is written here.
+ */
+struct FGTPCornerWatch
+{
+	/** A corner: his way turns by this much (degrees) in three seconds, at MinMps or faster. */
+	float TurnDegrees = 50.f;
+	float MinMps = 3.f;
+	/** Told this long after the corner (s); another corner is looked for this long after the last (s). */
+	float TellAfter = 9.f;
+	float NextAfter = 4.f;
+
+	struct FCorner
+	{
+		float X = 0.f;
+		float Y = 0.f;
+		float Left = -1.f;
+	};
+
+	/** One frame: his speed (m/s, any plane) and place. True when a corner is TellAfter old: OutCorner says where it was. */
+	bool Step(float DeltaSeconds, float VelX, float VelY, float X, float Y, FCorner& OutCorner)
+	{
+		Quiet = Quiet > DeltaSeconds ? Quiet - DeltaSeconds : 0.f;
+		SampleLeft -= DeltaSeconds;
+		if (SampleLeft <= 0.f)
+		{
+			SampleLeft = SampleSeconds;
+			const float Speed = std::hypot(VelX, VelY);
+			if (Speed < MinMps)
+			{
+				// Standing or nearly: its direction says nothing. A car that stops in the corner keeps the way it came by.
+				SampleLeft = 0.f;
+			}
+			else
+			{
+				const float DirX = VelX / Speed, DirY = VelY / Speed;
+				const int Oldest = Count < NumSamples ? 0 : Head;
+				if (Count > 0 && Quiet <= 0.f && DirX * Ways[Oldest][0] + DirY * Ways[Oldest][1] < std::cos(TurnDegrees * 0.0174533f))
+				{
+					Pending[NextPending] = {X, Y, TellAfter};
+					NextPending = (NextPending + 1) % NumPending;
+					Quiet = NextAfter;
+					Count = 0;
+					Head = 0;
+				}
+				Ways[Head][0] = DirX;
+				Ways[Head][1] = DirY;
+				Head = (Head + 1) % NumSamples;
+				Count = std::min(Count + 1, NumSamples);
+			}
+		}
+		for (FCorner& Corner : Pending)
+		{
+			if (Corner.Left > 0.f)
+			{
+				Corner.Left -= DeltaSeconds;
+				if (Corner.Left <= 0.f)
+				{
+					OutCorner = Corner;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+private:
+	/** The way he went over the last three seconds. */
+	static constexpr int NumSamples = 12;
+	static constexpr float SampleSeconds = 0.25f;
+	static constexpr int NumPending = 4;
+	float Ways[NumSamples][2] = {};
+	int Head = 0;
+	int Count = 0;
+	float SampleLeft = 0.f;
+	float Quiet = 0.f;
+	FCorner Pending[NumPending];
+	int NextPending = 0;
 };
 
 namespace GTPChase

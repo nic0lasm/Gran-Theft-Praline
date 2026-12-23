@@ -64,6 +64,9 @@ hit instance for a physics actor (thresholds: toppleable from 3 km/h; breakable 
 reach after hitting the static mesh. A broken mesh can be named with a `GTP_BrokenMesh=<path>` tag. The map stays
 replayable by script.
 
+A thing knocked over stays on the road for 25 s. The police units and the traffic drive through it up to 60 kg, and push
+it at 25 km/h or less up to 260 kg (`GTPLooseThings.h`); until 23/12 they stopped for it as for a wall.
+
 ## Broken meshes
 
 `tools/assets/make_broken.py` (geometry in `tools/assets/gtp_assets/broken.py`) writes the

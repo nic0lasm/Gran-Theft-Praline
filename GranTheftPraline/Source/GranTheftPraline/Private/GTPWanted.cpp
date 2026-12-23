@@ -1795,6 +1795,33 @@ void AGTPPoliceDirector::UpdateSiren(FUnit& Unit, int32 Stars, bool bPursuit)
 	UGTPSirenComponent::SetSiren(Unit.Car.Get(), Mode);
 }
 
+void AGTPPoliceDirector::TellSirens(int32 Stars)
+{
+	static const bool bSirenRoom = []()
+	{
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("SirenRoom="), Value);
+		return Value != 0;
+	}();
+	std::vector<GTPSiren::FSiren> Sirens;
+	if (bSirenRoom && Stars > 0)
+	{
+		for (const FUnit& Unit : Units)
+		{
+			// A roadblock car and one that waits in its side street stand by design: nobody has to let them by.
+			const AGTPVehicle* Car = Unit.Car.Get();
+			if (!Car || Unit.Stage != 0 || Unit.bBlock || Unit.bWaits || Unit.Recovery.IsGivenUp())
+			{
+				continue;
+			}
+			const FVector Forward = Car->GetActorForwardVector().GetSafeNormal2D();
+			Sirens.push_back({static_cast<float>(Car->GetActorLocation().X) * WantedCmToM, static_cast<float>(Car->GetActorLocation().Y) * WantedCmToM,
+				static_cast<float>(Forward.X), static_cast<float>(Forward.Y)});
+		}
+	}
+	Network->SetSirens(MoveTemp(Sirens));
+}
+
 bool AGTPPoliceDirector::HasLineOfSight(const AGTPVehicle* Car, const AActor& Player, const FVector& Target) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPPoliceLOS), false, Car);
@@ -1922,6 +1949,7 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 	Unit.LastMet = GTPPoliceTactics::EMet::Nothing;
 	Unit.LastLeaderMps = -1.f;
 	Unit.MetColleague = nullptr;
+	Unit.MetThing = nullptr;
 	// Pushing through what held it up (RamUntil): nothing is looked at for those seconds.
 	if (GetWorld()->GetTimeSeconds() < Unit.RamUntil)
 	{
@@ -1934,7 +1962,8 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 		return -1.f;
 	}
 	AActor* MetActor = nullptr;
-	const float Metres = UGTPAIDriverComponent::ProbeAhead(&Car, LengthCm, RadiusCm, &MetActor);
+	const float Metres = UGTPAIDriverComponent::ProbeAhead(&Car, LengthCm, RadiusCm, &MetActor, true);
+	Unit.MetThing = MetActor;
 	if (MetActor)
 	{
 		const APawn* Quarry = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -2582,9 +2611,9 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		{
 			if (AGTPVehicle* Car = Unit.Car.Get())
 			{
-				GTP_TRACE(LogGTPWanted, TEXT("police unit: dist=%.0f m speed=%.0f km/h lanes=%d stopped=%.0f s stage=%d obstacle=%.1f m met=%s throttle=%.2f brake=%.2f brain=%d steer=%.2f recovery=%d back-offs=%d wheels=%d up=%.2f scenery=%.1f m side=%d rounds=%d stood=%d straight=%d leader=%.0f km/h top=%.0f km/h waits=%.0f s behind=%.0f s at %s"),
+				GTP_TRACE(LogGTPWanted, TEXT("police unit: dist=%.0f m speed=%.0f km/h lanes=%d stopped=%.0f s stage=%d obstacle=%.1f m met=%s (%s) throttle=%.2f brake=%.2f brain=%d steer=%.2f recovery=%d back-offs=%d wheels=%d up=%.2f scenery=%.1f m side=%d rounds=%d stood=%d straight=%d leader=%.0f km/h top=%.0f km/h waits=%.0f s behind=%.0f s at %s"),
 					FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) * 0.01f, Car->GetSpeedKmh(), Unit.bOnLanes ? 1 : 0, Unit.StoppedTime, Unit.Stage,
-					Unit.LastObstacle, ANSI_TO_TCHAR(GTPPoliceTactics::MetName(Unit.LastMet)), Unit.LastThrottle, Unit.LastBrake, static_cast<int32>(Unit.Brain), Unit.LastSteer, static_cast<int32>(Unit.Recovery.State),
+					Unit.LastObstacle, ANSI_TO_TCHAR(GTPPoliceTactics::MetName(Unit.LastMet)), *GetNameSafe(Unit.MetThing.Get()), Unit.LastThrottle, Unit.LastBrake, static_cast<int32>(Unit.Brain), Unit.LastSteer, static_cast<int32>(Unit.Recovery.State),
 					Unit.Recovery.BackOffs, PoliceWheelsOnGround(*Car), Car->GetActorUpVector().Z, Unit.Avoid.LastAheadM, Unit.Avoid.Side, Unit.Avoid.Rounds,
 					Unit.Avoid.Blocked, Unit.bWayClear ? 1 : 0, Unit.LastLeaderMps < 0.f ? -1.f : Unit.LastLeaderMps * 3.6f, Unit.LastTopKmh,
 					Unit.bWaits ? Unit.WaitSeconds : -1.f, Unit.BehindSeconds, *Car->GetActorLocation().ToCompactString());
@@ -2728,15 +2757,27 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		}
 	}
 
+	TellSirens(Stars);
+	if (Stars == 0)
+	{
+		CornerWatch = FGTPCornerWatch();
+	}
+	FGTPCornerWatch::FCorner Corner;
+	if (Stars > 0 && CornerWatch.Step(DeltaSeconds, static_cast<float>(Player->GetVelocity().X) * WantedCmToM, static_cast<float>(Player->GetVelocity().Y) * WantedCmToM,
+		static_cast<float>(Player->GetActorLocation().X) * WantedCmToM, static_cast<float>(Player->GetActorLocation().Y) * WantedCmToM, Corner))
+	{
+		GTP_TRACE(LogGTPWanted, TEXT("police after a corner: %.0f s after the player's corner at X=%.0f Y=%.0f the nearest of %d chasing car(s) is %.0f m from him (within 54 m the flight usually keeps one near him)"),
+			CornerWatch.TellAfter, Corner.X / WantedCmToM, Corner.Y / WantedCmToM, ChaseTally.FrameUnits, ChaseTally.FrameNearest);
+	}
 	ChaseTally.EndFrame(DeltaSeconds, static_cast<float>(Player->GetVelocity().Size()) * 0.036f, ChaseTallySettings);
 	if (Stars > 0 && Now >= NextTallyTraceTime && ChaseTally.Seconds > 0.0)
 	{
 		// What the player sees of the pursuit, every 10 s (the per-unit lines above say why a car does not move).
 		NextTallyTraceTime = Now + 10.f;
-		GTP_TRACE(LogGTPWanted, TEXT("police chase: units mean=%.0f km/h peak=%.0f moving=%.0f %% nearest mean=%.0f m min=%.0f m within %.0f m %.0f %% of %.0f s, player mean=%.0f km/h, up to %d units, %d sent, %d of them replacements (nearest made %.0f m from the player), %d back-off(s), %d unit(s) given up"),
+		GTP_TRACE(LogGTPWanted, TEXT("police chase: units mean=%.0f km/h peak=%.0f moving=%.0f %% nearest mean=%.0f m min=%.0f m within %.0f m %.0f %% of %.0f s, player mean=%.0f km/h, up to %d units, %d sent, %d of them replacements (nearest made %.0f m from the player), %d back-off(s), %d unit(s) given up, cars that made way for a siren: %d to the kerb, %d at a line, %d drove on"),
 			ChaseTally.MeanKmh(), ChaseTally.UnitPeakKmh, ChaseTally.MovingShare() * 100.f, ChaseTally.MeanNearest(), ChaseTally.NearestMin, ChaseTallySettings.NearMetres,
 			ChaseTally.NearShare() * 100.f, static_cast<float>(ChaseTally.Seconds), ChaseTally.PlayerMeanKmh(), ChaseTally.PeakUnits, ChaseTally.Sent, ChaseTally.Replacements,
-			ChaseTally.ReplacementNearest, ChaseTally.BackOffs, ChaseTally.GivenUp);
+			ChaseTally.ReplacementNearest, ChaseTally.BackOffs, ChaseTally.GivenUp, Network->SirenRoomGiven[1], Network->SirenRoomGiven[2], Network->SirenRoomGiven[3]);
 	}
 
 	int32 Chasing = 0;

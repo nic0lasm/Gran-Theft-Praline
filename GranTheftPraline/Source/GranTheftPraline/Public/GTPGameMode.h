@@ -89,6 +89,13 @@ protected:
 	int32 PlayerGroomForcedLOD = 1;
 
 	/**
+	 * Short hair painted on the player's head under his groom (a "_baked" texture of City Sample), in his hair's
+	 * colour. Empty, or -PlayerScalp=own: what his hairstyle came with.
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
+	FSoftObjectPath PlayerScalpHair;
+
+	/**
 	 * How deep the shoulders of the player's head mesh sit under his clothes (cm), so that no skin comes through when
 	 * he bends; 0 = as the material was made (2 cm). -PlayerNeckTuck=N tries another depth.
 	 */

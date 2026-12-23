@@ -3,6 +3,7 @@
 #include "GTPDeterminism.h"
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
+#include "GTPLooseThings.h"
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
 #include "GTPLog.h"
@@ -777,11 +778,28 @@ void UGTPAIDriverComponent::PlanRoute()
 
 float UGTPAIDriverComponent::FindObstacleMetres(const AGTPVehicle* Vehicle) const
 {
-	return ProbeAhead(Vehicle, ProbeLength, ProbeRadius);
+	return ProbeAhead(Vehicle, ProbeLength, ProbeRadius, nullptr, true);
 }
 
-float UGTPAIDriverComponent::ProbeAhead(const AGTPVehicle* Vehicle, float LengthCm, float RadiusCm, AActor** OutHit)
+namespace
 {
+	/** Is what a look met a free body on the road (knocked street furniture) that a car at Kmh drives through? */
+	bool IsLooseAndDrivenThrough(const FHitResult& Hit, float Kmh)
+	{
+		const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Hit.GetComponent());
+		const AActor* Owner = Hit.GetActor();
+		return Thing && Owner && Thing->IsSimulatingPhysics() && !Owner->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), Kmh);
+	}
+}
+
+float UGTPAIDriverComponent::ProbeAhead(const AGTPVehicle* Vehicle, float LengthCm, float RadiusCm, AActor** OutHit, bool bThroughLoose)
+{
+	static const bool bLooseSwitch = []()
+	{
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("LooseThings="), Value);
+		return Value != 0;
+	}();
 	// A sweep straight ahead at bumper height sees cars and people (a seated driver has collision off).
 	const FVector Forward = Vehicle->GetActorForwardVector().GetSafeNormal2D();
 	const FVector Start = Vehicle->GetActorLocation() + FVector(0.f, 0.f, 80.f) + Forward * 230.f;
@@ -792,8 +810,16 @@ float UGTPAIDriverComponent::ProbeAhead(const AGTPVehicle* Vehicle, float Length
 	Objects.AddObjectTypesToQuery(ECC_Vehicle);
 	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
 	FHitResult Hit;
-	if (Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(RadiusCm), Params))
+	int32 Looks = 0;
+	while (Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(RadiusCm), Params))
 	{
+		// A chair or a sign on the road is looked past, a few of them at most: what stands behind it still counts.
+		if (bThroughLoose && bLooseSwitch && Looks < 4 && IsLooseAndDrivenThrough(Hit, Vehicle->GetSpeedKmh()))
+		{
+			++Looks;
+			Params.AddIgnoredActor(Hit.GetActor());
+			continue;
+		}
 		if (OutHit)
 		{
 			*OutHit = Hit.GetActor();
@@ -862,6 +888,84 @@ bool UGTPAIDriverComponent::IsSideClear(const AGTPVehicle* Vehicle, float AheadM
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
 	FHitResult Hit;
 	return !Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(95.f), Params);
+}
+
+bool UGTPAIDriverComponent::IsKerbFree(const AGTPVehicle* Vehicle, float OffsetM) const
+{
+	// The place beside it on the right, from its rear bumper to three car lengths ahead: a parked car, a person on the
+	// kerb, a post say no. High enough not to touch the kerb.
+	const FVector Forward = Vehicle->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Base = Vehicle->GetActorLocation() + Vehicle->GetActorRightVector().GetSafeNormal2D() * (OffsetM * 100.f) + FVector(0.f, 0.f, 110.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficKerb), false, Vehicle);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	Objects.AddObjectTypesToQuery(ECC_Vehicle);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FHitResult Hit;
+	return !Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Base - Forward * 130.f, Base + Forward * 1300.f, FQuat::Identity, Objects, FCollisionShape::MakeSphere(90.f), Params);
+}
+
+GTPSiren::FOutput UGTPAIDriverComponent::UpdateSirenRoom(const AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ToLaneEnd)
+{
+	const std::vector<GTPSiren::FSiren>& Heard = Network->GetSirens();
+	if (Heard.empty() && SirenRoom.Does == GTPSiren::EAsk::None)
+	{
+		SirenRoom.RestLeft = FMath::Max(0.f, SirenRoom.RestLeft - DeltaTime);
+		return GTPSiren::FOutput();
+	}
+	const GTPSiren::FSettings Rules;
+	const FGTPTrafficLane& Lane = Network->GetLanes()[Route[0]];
+	const FVector Location = Vehicle->GetActorLocation();
+	const FVector Forward = Vehicle->GetActorForwardVector().GetSafeNormal2D();
+	GTPSiren::FCar Me;
+	Me.X = static_cast<float>(Location.X) * CmToM;
+	Me.Y = static_cast<float>(Location.Y) * CmToM;
+	Me.DirX = static_cast<float>(Forward.X);
+	Me.DirY = static_cast<float>(Forward.Y);
+	Me.Speed = Speed;
+	Me.EndX = static_cast<float>(Lane.Points.Last().X) * CmToM;
+	Me.EndY = static_cast<float>(Lane.Points.Last().Y) * CmToM;
+	Me.ToEnd = ToLaneEnd;
+	Me.FromStart = static_cast<float>(FVector::Dist2D(Location, Lane.Points[0])) * CmToM;
+	Me.bJunction = Lane.ToJunction >= 0;
+	// A ghost slides on its path: it never leaves it for the kerb.
+	KerbLookLeft -= DeltaTime;
+	if (bGhost)
+	{
+		bKerbFree = false;
+	}
+	else if (KerbLookLeft <= 0.f && SirenRoom.Does != GTPSiren::EAsk::PullOver)
+	{
+		KerbLookLeft = 0.25f;
+		bKerbFree = IsKerbFree(Vehicle, Rules.KerbM);
+	}
+	Me.bKerbFree = bKerbFree;
+	GTPSiren::EAsk Asked = GTPSiren::EAsk::None;
+	float NearestM = 1.e9f;
+	for (const GTPSiren::FSiren& Siren : Heard)
+	{
+		float Metres = 0.f;
+		const GTPSiren::EAsk ItAsks = GTPSiren::Ask(Siren, Me, SirenRoom.Does, Rules, Metres);
+		if (ItAsks != GTPSiren::EAsk::None)
+		{
+			Asked = GTPSiren::Stronger(Asked, ItAsks);
+			NearestM = FMath::Min(NearestM, Metres);
+		}
+	}
+	const GTPSiren::EAsk Did = SirenRoom.Does;
+	const GTPSiren::FOutput Room = SirenRoom.Step(DeltaTime, Asked, NearestM, Me, Rules);
+	if (Room.Does != Did)
+	{
+		if (Room.Does != GTPSiren::EAsk::None)
+		{
+			++Network->SirenRoomGiven[static_cast<int32>(Room.Does)];
+		}
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic siren: %s %s (siren %.0f m away, %.0f km/h, %.0f m before the end of lane %d) at %s"), *Vehicle->GetName(),
+			UTF8_TO_TCHAR(GTPSiren::AskName(Room.Does)), NearestM < 1.e8f ? NearestM : -1.f, Speed * 3.6f, ToLaneEnd, Route[0], *Location.ToCompactString());
+	}
+	return Room;
 }
 
 float UGTPAIDriverComponent::RoomCm(const AGTPVehicle* Vehicle, bool bBehind, float LengthCm) const
@@ -1043,7 +1147,7 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// queues on bends), a red light, the stop line of a junction another car is crossing.
 	// A ghost skips the sweep (the queue along the lanes still sees the cars ahead).
 	AActor* ProbeHit = nullptr;
-	const float Probe = bGhost ? -1.f : ProbeAhead(Vehicle, ProbeLength, ProbeRadius, &ProbeHit);
+	const float Probe = bGhost ? -1.f : ProbeAhead(Vehicle, ProbeLength, ProbeRadius, &ProbeHit, true);
 	// Reactions to the street (GTPTrafficReactLogic.h): a ghost is too far for any of them.
 	GTPTrafficReact::FOutput Reaction;
 	if (!bGhost && Network->bTrafficReact)
@@ -1080,8 +1184,15 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	const float ToLaneEnd = EndDir.IsNearlyZero()
 		? FMath::Sqrt(FMath::Square(static_cast<float>(LaneEnd.X) * CmToM - X) + FMath::Square(static_cast<float>(LaneEnd.Y) * CmToM - Y))
 		: static_cast<float>(FVector2D::DotProduct(FVector2D(LaneEnd.X * CmToM - X, LaneEnd.Y * CmToM - Y), EndDir));
+	// A police car with its siren on: room is made for it, unless the driver has something nearer to deal with.
+	GTPSiren::FOutput Room;
+	if (Network->bTrafficReact && (bGhost || React.State == GTPTrafficReact::EState::Cruise))
+	{
+		Room = UpdateSirenRoom(Vehicle, DeltaTime, Speed, ToLaneEnd);
+	}
+	const bool bIgnoreSignals = Reaction.bIgnoreSignals || Room.bIgnoreSignals;
 	// Panic: red lights and junction turns are ignored.
-	const float LightStop = Reaction.bIgnoreSignals ? -1.f
+	const float LightStop = bIgnoreSignals ? -1.f
 		: Network->GetTrafficLights().StopDistance(Route[0], Network->GetLightTime(), ToLaneEnd, Speed, Settings.ComfortDecel);
 	if (LightStop >= 0.f && (Obstacle < 0.f || LightStop < Obstacle))
 	{
@@ -1099,7 +1210,7 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	const GTPTrafficStop::ELimit BehindWhat = Limit;
 	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || BehindWhat == GTPTrafficStop::ELimit::PersonAhead
 		|| BehindWhat == GTPTrafficStop::ELimit::OtherAhead || BehindWhat == GTPTrafficStop::ELimit::Queue;
-	const float StopLine = Reaction.bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f ? -1 : Lane.ToJunction,
+	const float StopLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f ? -1 : Lane.ToJunction,
 		{static_cast<float>(LaneEnd.X) * CmToM, static_cast<float>(LaneEnd.Y) * CmToM}, X, Y, Speed, Settings.ComfortDecel, StoppedTime, Route[0],
 		Network->bQueueGivesJunctionBack && bBehindSomething);
 	if (StopLine >= 0.f && (Obstacle < 0.f || StopLine < Obstacle))
@@ -1107,12 +1218,18 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		Obstacle = StopLine;
 		Limit = GTPTrafficStop::ELimit::Junction;
 	}
+	if (Room.StopM >= 0.f && (Obstacle < 0.f || Room.StopM + Settings.SafeGap < Obstacle))
+	{
+		// Its line, not SafeGap metres short of it as behind a car.
+		Obstacle = Room.StopM + Settings.SafeGap;
+		Limit = GTPTrafficStop::ELimit::Held;
+	}
 	if (bGhost)
 	{
 		HoldGhostKinematic(Vehicle, TEXT("sliding"));
 		// Same speed limits as a driven car, then a slide along the path at that speed.
 		int DecideClosest = Closest;
-		const FGTPDriveCommand Command = GTPDrive::Decide(Path, X, Y, Yaw, Speed, LaneSpeed, Obstacle, Settings, DecideClosest);
+		const FGTPDriveCommand Command = GTPDrive::Decide(Path, X, Y, Yaw, Speed, LaneSpeed * Room.SpeedScale, Obstacle, Settings, DecideClosest);
 		GhostSpeed = GTPGhost::NextSpeed(GhostSpeed, Command.TargetSpeed, 2.f, 6.f, DeltaTime);
 		FGTPDrivePoint Position{X, Y};
 		float NewYaw = Yaw;
@@ -1158,9 +1275,9 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		StandLeft -= DeltaTime;
 		Vehicle->SetAIDriveInput(0.f, 1.f, 0.f, Speed < 0.5f);
 	}
-	else if (Reaction.bHold || Vehicle->IsAIStopRequested())
+	else if (Reaction.bHold || Room.bStop || Vehicle->IsAIStopRequested())
 	{
-		// Shaken, getting out, or the player walking up to take the car: brake and stay put.
+		// Shaken, getting out, at the kerb for a siren, or the player walking up to take the car: brake and stay put.
 		Limit = GTPTrafficStop::ELimit::Held;
 		Vehicle->SetAIDriveInput(0.f, 1.f, 0.f, Speed < 0.5f);
 	}
@@ -1169,15 +1286,16 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		// Going round: the car steers as if it stood LateralOffset to the right of where it
 		// is, so it drives that far to the left of its lane.
 		const FVector Right = Vehicle->GetActorRightVector().GetSafeNormal2D();
-		const float SteerX = X + Reaction.LateralOffset * static_cast<float>(Right.X);
-		const float SteerY = Y + Reaction.LateralOffset * static_cast<float>(Right.Y);
+		const float Offset = Reaction.LateralOffset + Room.LateralOffset;
+		const float SteerX = X + Offset * static_cast<float>(Right.X);
+		const float SteerY = Y + Offset * static_cast<float>(Right.Y);
 		// The car ahead's speed along our heading, when the probe's hit is what limits us (IDM).
 		float LeaderSpeed = -1.f;
 		if (ProbeHit && !bPassing && Obstacle >= 0.f && Obstacle == Probe && Cast<AGTPVehicle>(ProbeHit))
 		{
 			LeaderSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(ProbeHit->GetVelocity(), Vehicle->GetActorForwardVector())) * CmToM);
 		}
-		const FGTPDriveCommand Command = GTPDrive::Decide(Path, SteerX, SteerY, Yaw, Speed, LaneSpeed * Reaction.SpeedScale * TemperamentSpeed, Obstacle, Settings,
+		const FGTPDriveCommand Command = GTPDrive::Decide(Path, SteerX, SteerY, Yaw, Speed, LaneSpeed * Reaction.SpeedScale * Room.SpeedScale * TemperamentSpeed, Obstacle, Settings,
 			Closest, LeaderSpeed);
 		// Wedged against something the probe does not see (kerb, bollard, a car's
 		// corner): full throttle for 3 s without moving, then back off 1.5 s

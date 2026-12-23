@@ -268,6 +268,8 @@ void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVect
 	Visual->SetPhysicsLinearVelocity(Throw);
 	Visual->SetPhysicsAngularVelocityInRadians(FVector::CrossProduct(FVector::UpVector, Direction) * 4.f);
 	Body->SetLifeSpan(ThrownLifetime);
+	GTP_TRACE(LogGTPBreakables, TEXT("breakables: %s, %s of %.0f kg, knocked over by %s at %s"), *Body->GetName(), *GetNameSafe(Mesh), Group.MassKg, *GetNameSafe(Impactor),
+		*Transform.GetLocation().ToCompactString());
 	if (bInstanceStillThere)
 	{
 		Component->RemoveInstance(InstanceIndex);

@@ -77,6 +77,9 @@ Depuis le candidat 64 la foule porte les cheveux de City Sample, montés comme C
 - **Sous les deux, peint sur le visage** : sur chaque matériau du visage qui a le `HairAttributeMap` du matériau de tête,
   une instance dynamique prend la texture précalculée de la coiffure, des sourcils précalculés (`EyebrowsAttributeMap`)
   et `ShowBakedGroomTextures` (seulement une texture du même genre que celle qu'elle remplace, virtuelle ou non).
+  Une coiffure sans texture précalculée prend des cheveux courts qui couvrent presque tout le crâne (`Coil` pour les
+  femmes, `AfroFade` pour les hommes) : un groom dessiné rigide garde la forme de la tête pour laquelle il a été fait, et
+  une autre tête passait au travers, à moitié nue (23/12/2026).
 - **Couleurs** : une mélanine et une rousseur par personne, foncé plus souvent que clair, sur le matériau de tête et sur
   les scalaires des matériaux de cheveux dont le nom contient `Melanin` ou `Redness`. `CrowdBaldShare` (0,1) des hommes
   gardent le crâne nu.

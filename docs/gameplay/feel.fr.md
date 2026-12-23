@@ -80,7 +80,17 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   `-ShutInGuard=0` le coupe. `-FeelTest` le met entre quatre voitures sans conducteur (la seconde partie), puis
   emprunte la voiture du trafic la plus proche et met son nez contre lui (la première) ; sans trafic à côté, une ligne le
   dit et ce tour est laissé de côté. Grimper sur un capot n'est pas fait : le jeu n'a pas encore
-  d'escalade. Des murs ou du mobilier seuls, sans voiture, ne sont pas couverts.
+  d'escalade. Des murs seuls : point suivant.
+- **Jamais gardé dans un mur** (même classe, règles dans `GTPWallTrail.h`) : trois fois un bâtiment a laissé entrer le
+  joueur et l'a gardé, l'image noire : 18 s à la porte 86, 47 s à la porte 101, 22 s le 23/12/2026, rue de la République à
+  côté de SFR (la caméra est retenue à ses épaules, et ses épaules sont dans le mur). Ses douze derniers mètres sont
+  retenus, une place tous les demi-mètres où il se tenait libre. Il est remis à la dernière : tout de suite quand son
+  milieu traverse un mur, après 0,75 s quand un mur se tient dans son milieu, après 3 s de poussée quand des murs ne
+  laissent aucune voie libre, après 3,5 s quand il a poussé sur trois quarts du tour sans avancer. Sans place retenue, il
+  est posé à côté de la voie la plus proche. Les lignes `wall: ...` nomment le maillage qui l'a laissé entrer, pour
+  réparer la carte : ce filet ne remplace pas la réparation. `-WallGuard=0` le coupe. `-FeelTest` l'enferme entre quatre
+  murs, puis lui en fait traverser un. Et personne ne descend plus de voiture de l'autre côté d'un mur
+  (`AGTPVehicle::FindExitLocation`) : derrière la façade d'un bâtiment la place était vide, donc prise pour libre.
 
 Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent la voiture avec laquelle ils ont été réglés.
 Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False` dans

@@ -1844,7 +1844,18 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	}
 	const bool bBald = Usable.IsEmpty() || (!bFemale && ReactionRng.Next() < CrowdBaldShare);
 	const FHairStyle* Style = bBald ? nullptr : Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
-	UTexture* Baked = Style ? Cast<UTexture>(Style->Baked.TryLoad()) : nullptr;
+	// What the head is painted with: the style's own, or, for a style that has none, the short hair that covers most of
+	// the skull. A groom drawn rigid keeps the shape of the head it was made on, and another head comes through it: half
+	// a bare skull at ten metres (2026-12-23), now the hair's colour.
+	const FHairStyle* Under = Style;
+	if (Style && !Style->Baked.IsValid())
+	{
+		Under = HairStyles[bFemale ? 1 : 0].FindByPredicate([bFemale](const FHairStyle& Other)
+		{
+			return Other.Baked.IsValid() && Other.Style == (bFemale ? TEXT("Coil") : TEXT("AfroFade"));
+		});
+	}
+	UTexture* Baked = Under ? Cast<UTexture>(Under->Baked.TryLoad()) : nullptr;
 	UTexture* Brows = EyebrowTextures.Num() > 0
 		? Cast<UTexture>(EyebrowTextures[FMath::Min(EyebrowTextures.Num() - 1, static_cast<int32>(ReactionRng.Next() * EyebrowTextures.Num()))].TryLoad()) : nullptr;
 	// Painted on the face: every material of it that has the head material's HairAttributeMap takes the baked hair

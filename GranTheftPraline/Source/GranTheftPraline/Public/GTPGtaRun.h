@@ -182,11 +182,16 @@ private:
 	/**
 	 * Going round what stands between the player and the person he walks up to: the walk is a straight line that looks only
 	 * at what hides the person, so a bench or a parked car stopped it for good. What blocks is written in the log, with how
-	 * many of the eight ways out are free: none means a player who is really shut in.
+	 * many of the eight ways out are free. With none he pushes each in turn; "SHUT IN" only when none let him out.
 	 */
 	FString LookRound(const ACharacter& Character, const FVector& Towards);
 	FVector RoundWay = FVector::ZeroVector;
 	double RoundUntil = -1.0;
+	/** No clear way: the one being pushed (-1: none), until when, from where and towards what. */
+	int32 PushTurn = -1;
+	double PushUntil = -1.0;
+	FVector PushFrom = FVector::ZeroVector;
+	FVector PushTowards = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> AimedBefore;
 	/** The person held up at the intended range, and since when (the hold-up steps want his body to show it). */
 	TWeakObjectPtr<AActor> AimedHeld;
