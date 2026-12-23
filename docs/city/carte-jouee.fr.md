@@ -76,9 +76,12 @@ Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
 
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
-éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs au pied de Louis XIV, lueur au centre).
-Attendu : 103 lampes, 15 lueurs, 4 projecteurs, environ 3,5 lux au milieu. À relancer si l'étape 5 est refaite ; `--undo` rend
-le fichier.
+éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
+le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
+9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont à la hauteur du haut du socle et tournés vers le
+cavalier : il garde sa lumière, le socle en reçoit de trois à six fois moins qu'avant.
+Attendu : 103 lampes, 40 lueurs, 4 projecteurs, environ 3,5 lux au milieu de la place et 5 au milieu de la rue de la
+République. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs
 
