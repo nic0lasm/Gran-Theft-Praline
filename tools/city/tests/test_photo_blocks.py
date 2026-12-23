@@ -86,6 +86,18 @@ class Photographs(unittest.TestCase):
         self.assertLessEqual(np.linalg.norm(q - np.roll(q, 1, 1), axis=2).max(), 0.5)
         self.assertEqual(set(tex), {7})
 
+    def test_a_torn_piece_in_the_air_goes_and_a_chimney_stays(self):
+        def panel(x, y, z, side):
+            a, e, c, d = (np.array(v, float) for v in ((x, y, z), (x + side, y, z), (x + side, y + side, z), (x, y + side, z)))
+            return np.array([[a, e, c], [a, c, d]])
+        p = np.concatenate([panel(0, 4, 0, 10), panel(10.3, 4, 0, 2), panel(20, 5, 0, 2), panel(4, 17, 0, 1)])
+        self.assertEqual(b.attached(p).tolist(), [True] * 4 + [False] * 2 + [True] * 2)
+
+    def test_a_window_without_its_wall_does_not_shine_in_the_air(self):
+        wall = np.array([[[0, 0, 0], [9, 0, 0], [9, 9, 0]], [[0, 0, 0], [9, 9, 0], [0, 9, 0]]], float)
+        pane = np.array([[2, 2, 0.1], [3, 2, 0.1], [3, 3, 0.1], [2, 2, 0.1], [3, 3, 0.1], [2, 3, 0.1]])
+        self.assertEqual(b.on_a_wall(np.array([pane, pane + [0, 0, 4]]), wall).tolist(), [True, False])
+
     def test_the_pieces_of_an_atlas_do_not_overlap(self):
         sizes = np.random.default_rng(1).integers(5, 60, (200, 2))
         at = b.shelves(sizes, 512, 1024)
