@@ -2,6 +2,7 @@
 // Build: g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/mission_test/mission_test.cpp -o mission_test
 // Run:   ./mission_test <Content/Data/Missions> <tools/missions/mission_test/fixtures>
 #include "GTPMissionRunner.h"
+#include "GTPStringTable.h"
 
 #include <cstdio>
 #include <fstream>
@@ -202,43 +203,58 @@ static void TestCarOrder(const std::string& Dir)
 	std::vector<FCommand> Out = R.TakeCommands();
 	const FCommand* Waypoint = Get(Out, ECommand::SetWaypoint);
 	CHECK(Waypoint && Waypoint->Key == "z_order_search");
+	const FCommand* Spawn = Get(Out, ECommand::SpawnVehicle);
+	CHECK(Spawn && Spawn->Key == "order_car" && Spawn->Extra == "z_order_search");
 
 	FContext Ctx;
 	Ctx.bInVehicle = true;
 	Ctx.VehicleTag = "taxi_yellow"; // wrong car
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetObjectiveIndex() == 0);
-	Ctx.VehicleTag = "order_sedan_blue";
+	Ctx.VehicleTag = "order_car";
 	R.Tick(0.1f, Ctx);
-	CHECK(R.GetObjectiveIndex() == 1 && R.GetBoundVehicle() == "order_sedan_blue");
+	CHECK(R.GetObjectiveIndex() == 1 && R.GetBoundVehicle() == "order_car");
 	CHECK(Get(R.TakeCommands(), ECommand::SetWaypoint)->Key == "z_garage_fictif");
 
-	// Too damaged at the garage: no delivery.
+	// A different car destroyed does not matter; the ordered one is taken a little dented.
 	Ctx = At(T, "z_garage_fictif");
 	Ctx.bInVehicle = true;
-	Ctx.VehicleTag = "order_sedan_blue";
-	Ctx.VehicleHealth = 0.3f;
+	Ctx.VehicleTag = "taxi_yellow";
+	R.OnEvent({"vehicle.destroyed", "other_car", 0.f});
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Active);
-	// A different car destroyed does not matter, the bound one does.
-	R.OnEvent({"vehicle.destroyed", "other_car", 0.f});
-	CHECK(R.GetStatus() == EStatus::Active);
+	Ctx.VehicleTag = "order_car";
 	Ctx.VehicleHealth = 0.8f;
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Succeeded);
 	CHECK(Get(R.TakeCommands(), ECommand::GiveReward)->Amount == 400);
 
-	// Destroyed car: fails, retry restarts from stealing a car.
+	// Too damaged: said at once, not at the garage where nothing would happen.
 	R.Acknowledge();
 	R.Tick(61.f, Ctx);
 	R.Start("act_order_car");
 	Ctx = FContext();
 	Ctx.bInVehicle = true;
-	Ctx.VehicleTag = "order_sedan_blue";
+	Ctx.VehicleTag = "order_car";
 	R.Tick(0.1f, Ctx);
-	R.OnEvent({"vehicle.destroyed", "order_sedan_blue", 0.f});
+	Ctx.VehicleHealth = 0.3f;
+	R.Tick(0.1f, Ctx);
+	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle_damaged");
+	R.Abort();
+	Ctx.VehicleHealth = 1.f;
+
+	// Destroyed car: fails, retry restarts from stealing a car, and a car is asked for again.
+	R.Start("act_order_car");
+	R.Tick(0.1f, Ctx);
+	R.TakeCommands();
+	R.OnEvent({"vehicle.destroyed", "order_car", 0.f});
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle.destroyed");
-	CHECK(R.Retry() && R.GetObjectiveIndex() == 0 && R.GetBoundVehicle() == "order_sedan_blue"); // binding is replaced at next EnterVehicle
+	CHECK(R.Retry() && R.GetObjectiveIndex() == 0 && R.GetBoundVehicle() == "order_car"); // binding is replaced at next EnterVehicle
+	CHECK(Has(R.TakeCommands(), ECommand::SpawnVehicle));
+
+	// No car could be put there: the mission ends at once, it could never be done.
+	R.OnEvent({"vehicle.missing", "order_car", 0.f});
+	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle.missing");
 
 	// Abandoned: out of the car, over 150 m away for 20 s.
 	R.Abort();
@@ -254,12 +270,14 @@ static void TestCarOrder(const std::string& Dir)
 	R.Tick(2.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle_abandoned");
 
-	// Global time limit of 600 s.
+	// Global time limit of 600 s, shown to the player.
 	R.Abort();
+	CHECK(R.GetTimeLeft() < 0.f);
 	R.Start("act_order_car");
 	Ctx = FContext();
 	R.Tick(599.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Active);
+	CHECK(R.GetTimeLeft() > 0.5f && R.GetTimeLeft() < 1.5f);
 	R.Tick(2.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "time");
 }
@@ -273,18 +291,18 @@ static void TestLoseCops(const std::string& Dir)
 	const FCommand* Stars = Get(Out, ECommand::EnsureStars);
 	CHECK(Stars && Stars->Amount == 2);
 
-	FContext Ctx = At(T, "z_refuge_terreaux");
+	FContext Ctx;
 	Ctx.Stars = 2;
-	R.Tick(5.f, Ctx); // at the refuge but still hunted, and objective 0 is the escape
-	CHECK(R.GetObjectiveIndex() == 0);
-	Ctx.Stars = 0;
-	R.Tick(2.5f, Ctx);
-	CHECK(R.GetObjectiveIndex() == 1);
-	Ctx.Stars = 1; // seen at the refuge: not complete
-	R.Tick(1.f, Ctx);
+	R.Tick(5.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Active);
 	Ctx.Stars = 0;
-	R.Tick(0.1f, Ctx);
+	R.Tick(1.f, Ctx);
+	Ctx.Stars = 1; // seen again: the two seconds start over
+	R.Tick(1.f, Ctx);
+	Ctx.Stars = 0;
+	R.Tick(1.5f, Ctx);
+	CHECK(R.GetStatus() == EStatus::Active);
+	R.Tick(1.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Succeeded);
 
 	// A retry restarts the chase: stars are raised again.
@@ -302,45 +320,123 @@ static void TestTrialAndCourier(const std::string& Dir)
 {
 	const FTables T = LoadFolder(Dir);
 	FRunner R(&T);
-	// Time trial: on foot at a checkpoint does not count, in a car it does, one star at the end is fine, two is not.
+	// Time trial: any car will do, the clock starts at the wheel; a checkpoint passed on foot does not count.
 	R.Start("act_time_trial");
+	CHECK(Get(R.TakeCommands(), ECommand::SpawnVehicle)->Extra == "z_trial_car");
 	FContext Ctx = At(T, "z_trial_cp1");
-	R.Tick(1.f, Ctx);
-	CHECK(R.GetObjectiveIndex() == 0);
+	R.Tick(100.f, Ctx);
+	CHECK(R.GetStatus() == EStatus::Active && R.GetObjectiveIndex() == 0);
+	CHECK(R.GetTimeLeft() > 79.f && R.GetTimeLeft() < 81.f); // to find a car
 	Ctx.bInVehicle = true;
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetObjectiveIndex() == 1);
-	Ctx = At(T, "z_trial_cp2");
-	Ctx.bInVehicle = true;
+	CHECK(R.GetTimeLeft() > 119.f);
+	Ctx.bInVehicle = false;
 	R.Tick(1.f, Ctx);
-	Ctx = At(T, "z_trial_cp3");
-	Ctx.bInVehicle = true;
-	Ctx.Stars = 2;
-	R.Tick(1.f, Ctx);
-	CHECK(R.GetStatus() == EStatus::Active);
-	Ctx.Stars = 1;
-	R.Tick(1.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 1);
+	int Index = 1;
+	for (const char* Zone : {"z_trial_cp1", "z_trial_cp2", "z_trial_cp3", "z_trial_finish"})
+	{
+		CHECK(R.GetObjectiveIndex() == Index++);
+		Ctx = At(T, Zone);
+		Ctx.bInVehicle = true;
+		Ctx.Stars = 2; // the police after him do not take his time away
+		R.Tick(20.f, Ctx);
+	}
 	CHECK(R.GetStatus() == EStatus::Succeeded);
 	CHECK(Get(R.TakeCommands(), ECommand::GiveReward)->Amount == 300);
 	R.Acknowledge();
 	R.Tick(61.f, FContext());
 	R.Start("act_time_trial");
-	R.Tick(151.f, FContext());
+	Ctx = FContext();
+	Ctx.bInVehicle = true;
+	R.Tick(1.f, Ctx);
+	R.Tick(121.f, Ctx);
+	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "time");
+	R.Abort();
+	R.Start("act_time_trial"); // never got into a car
+	R.Tick(181.f, FContext());
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "time");
 	R.Abort();
 
-	// Courier on foot: arriving by car does not count.
+	// Courier: four places in order.
 	R.Start("act_courier");
-	Ctx = At(T, "z_garage_fictif");
-	Ctx.bInVehicle = true;
-	R.Tick(1.f, Ctx);
+	R.Tick(1.f, At(T, "z_courier_statue"));
 	CHECK(R.GetObjectiveIndex() == 0);
-	Ctx.bInVehicle = false;
-	R.Tick(1.f, Ctx);
-	CHECK(R.GetObjectiveIndex() == 1);
-	R.Tick(1.f, At(T, "z_refuge_terreaux"));
+	Index = 0;
+	for (const char* Zone : {"z_courier_archers", "z_courier_herriot", "z_courier_bellecour", "z_courier_statue"})
+	{
+		CHECK(R.GetObjectiveIndex() == Index++);
+		R.Tick(1.f, At(T, Zone));
+	}
 	CHECK(R.GetStatus() == EStatus::Succeeded);
 	CHECK(Get(R.TakeCommands(), ECommand::GiveReward)->Amount == 120);
+}
+
+/** Held back: neither offered, nor started, nor taken up again from a save. */
+static void TestHeld(const std::string& Dir)
+{
+	const FTables T = LoadFolder(Dir);
+	FRunner R(&T);
+	R.SetHeld("act_lose_cops", true);
+	CHECK(R.CannotStartReason("act_lose_cops") == "held");
+	CHECK(!R.Start("act_lose_cops"));
+	CHECK(R.CannotStartReason("act_courier").empty());
+	FSaveData Data;
+	Data.ActiveMission = "act_lose_cops";
+	R.Restore(Data);
+	CHECK(R.GetStatus() == EStatus::Idle);
+	R.SetHeld("act_lose_cops", false);
+	CHECK(R.Start("act_lose_cops"));
+}
+
+/** The places are near place Bellecour: a start zone never lies in another one, no way between two places is longer than 600 m. */
+static void TestPlaces(const std::string& Dir)
+{
+	const FTables T = LoadFolder(Dir);
+	const auto Apart = [&T](const std::string& A, const std::string& B)
+	{
+		const FZone* P = T.FindZone(A);
+		const FZone* Q = T.FindZone(B);
+		return std::hypot(P->X - Q->X, P->Y - Q->Y);
+	};
+	for (const FMission& M : T.Missions)
+	{
+		for (const FMission& N : T.Missions)
+		{
+			CHECK(M.Id == N.Id || Apart(M.StartZone, N.StartZone) > T.FindZone(M.StartZone)->RadiusM + T.FindZone(N.StartZone)->RadiusM);
+		}
+		std::string From = M.StartZone;
+		for (const FObjective& O : M.Objectives)
+		{
+			const std::string To = O.Type == EObjectiveType::GoTo || O.Type == EObjectiveType::DeliverVehicle ? O.Target : O.ParamStr("search_zone");
+			if (!To.empty())
+			{
+				CHECK(Apart(From, To) < 600.f);
+				From = To;
+			}
+		}
+	}
+}
+
+/** Every text of strings.tsv is in the table the game reads, word for word: a key that is not there shows as it is written. */
+static void TestTextsInTheGame(const std::string& Dir)
+{
+	std::istringstream Strings(ReadFile(Dir + "/strings.tsv"));
+	std::string Line;
+	while (std::getline(Strings, Line))
+	{
+		if (Line.empty() || Line[0] == '#') continue;
+		const std::vector<std::string> Cells = Split(Line, '\t');
+		if (Cells.size() != 3) continue;
+		const std::string French = GTPUI::Find(Cells[0].c_str(), GTPUI::ELanguage::French);
+		const std::string English = GTPUI::Find(Cells[0].c_str(), GTPUI::ELanguage::English);
+		if (French != Cells[1] || English != Cells[2])
+		{
+			std::printf("FAIL text of %s: '%s' in the game\n", Cells[0].c_str(), French.c_str());
+			++Failures;
+		}
+	}
 }
 
 static void TestCheckpointsAndGates(const std::string& Dir)
@@ -495,6 +591,9 @@ int main(int Argc, char** Argv)
 	TestCarOrder(Data);
 	TestLoseCops(Data);
 	TestTrialAndCourier(Data);
+	TestHeld(Data);
+	TestPlaces(Data);
+	TestTextsInTheGame(Data);
 	TestCheckpointsAndGates(Fixtures);
 	TestSave(Fixtures);
 	TestTableErrors();

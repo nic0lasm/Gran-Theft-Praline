@@ -1,23 +1,26 @@
 # Zones used by the mission tables, in city local metres (x east, y north, origin = origin_lambert93_m of
-# the city manifest; Unreal X = x*100, Y = -y*100). Every point is a vertex of a named road of
-# processed/presqu-ile/roads.geojson (IGN BD TOPO), radius in metres.
+# the city manifest; Unreal X = x*100, Y = -y*100), radius in metres. All of them round place Bellecour. The places on
+# foot are on the walkways of the map or on open ground, the places by car on its driving lanes.
 id,x_m,y_m,radius_m
 # Rue de la Republique, at the fast-food restaurant (shops.csv node/35694312 at 69.3,-531.4)
 z_start_holdup,82.9,-530.6,8
-# Rue de la Republique, south part
-z_start_order,173.0,-242.1,8
+# Place Le Viste, between rue de la Republique and place Bellecour
+z_start_order,74.0,-543.0,6
+# Rue de la Barre, where the ordered car is parked; delivered rue Jean de Tournes (the garage is fictional)
+z_order_search,107.0,-570.0,30
+z_garage_fictif,100.0,-252.8,12
 # Rue de la Republique, middle
-z_start_flee,179.0,76.0,8
-# Rue Confort, where the ordered car is found
-z_order_search,85.6,-344.0,90
-# Rue Merciere (the garage is fictional, only the spot is real)
-z_garage_fictif,-31.1,-158.1,12
-# Place des Terreaux
-z_refuge_terreaux,-7.0,475.0,30
-# Time trial: start at place Bellecour, then three vertices of rue de la Republique
-z_start_trial,61.5,-558.6,8
-z_trial_cp1,173.0,-242.1,15
-z_trial_cp2,179.0,76.0,15
-z_trial_cp3,185.2,500.5,20
-# Courier on foot: start in rue Merciere, drop at the garage spot of the order activity
-z_start_courier,-74.7,86.0,6
+z_start_flee,107.0,-446.9,8
+# Time trial: from the north-east corner of place Bellecour, up rue Edouard-Herriot, then rue Jean de Tournes to rue Stella
+z_start_trial,54.0,-543.0,6
+z_trial_car,50.0,-548.0,40
+z_trial_cp1,45.0,-410.0,14
+z_trial_cp2,48.0,-295.0,14
+z_trial_cp3,150.0,-253.5,14
+z_trial_finish,220.0,-255.5,15
+# Stolen pralines, on foot: 15 m ahead of where the game starts, then round the block to the statue of Louis XIV
+z_start_courier,100.6,-480.2,7
+z_courier_archers,112.0,-411.0,9
+z_courier_herriot,51.3,-396.3,9
+z_courier_bellecour,35.0,-533.5,12
+z_courier_statue,-88.0,-575.2,20

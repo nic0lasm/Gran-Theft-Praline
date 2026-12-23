@@ -66,37 +66,46 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 
 ## Activity 2: steal a car to order (`act_order_car`)
 
-- **Pitch**: a client wants a blue sedan. Find it, steal it, deliver it to a fictional garage
-  without wrecking it.
-- **Start**: a street point (zone `z_start_order`); the search zone `z_order_search` (90 m) is
-  marked on the map. A car tagged `order_sedan_blue` is taken from the parked cars there, or
-  spawned if absent.
-- **Objectives**: 1. be driving `order_sedan_blue` (the car is then bound to the mission).
-  2. bring it to the garage zone `z_garage_fictif` with at least 50 % health.
-- **Failure**: the bound car is destroyed; you leave it over 150 m away for 20 s; 600 s ran out;
-  arrested or dead. Retry restarts at the search. Police stars from the theft are the normal
-  consequence, not a failure.
+- **Start**: rue de la Barre, north-east of the square (`z_start_order`). A car is parked within 30 m
+  (`order_car@z_order_search`), or a little further when there is no room; the marker follows the car itself.
+- **Objectives**: 1. drive it. 2. deliver it in rue Jean-de-Tournes (`z_garage_fictif`) with at least 40 % health.
+- **Failure**: car destroyed, gone or too damaged; left over 150 m away for 20 s; 600 s; arrested or dead.
 - **Reward**: 400 €. Repeatable, 60 s cooldown.
-- **Depends on**: parked cars and vehicle tags (traffic), wanted (theft crime), economy.
 
-## Activity 3: lose the police (`act_lose_cops`)
+## Activity 3: lose the police (`act_lose_cops`), not offered yet
 
-- **Pitch**: the police have spotted you. Get away from them, then reach the hideout near the
-  Terreaux without being seen.
-- **Start**: a street point (zone `z_start_flee`); the framework raises the player to 2 stars at
-  the start (`ensure_stars=2`) through the police API.
-- **Objectives**: 1. stars back to 0 for 2 s. 2. reach `z_refuge_terreaux` with 0 stars.
-  Being seen in the zone does not complete the objective.
-- **Failure**: arrested, dead, 300 s ran out. Retry raises the stars again and starts over.
-- **Reward**: 250 €. Repeatable, 60 s cooldown.
-- **Depends on**: wanted (stars, search state), traffic (cars chasing).
+- **Start**: rue de la République (`z_start_flee`); two stars at the start (`ensure_stars=2`).
+- **Objective**: stars back to 0 for 2 s, within 300 s. 250 €.
+- Held back (`HeldBack` in `DefaultGame.ini`) until a flight has lost them once by itself: in the tests the police
+  always came back. `-MissionsAll` offers it.
+
+## Activity 4: time trial (`act_time_trial`)
+
+- **Start**: rue de la Barre (`z_start_trial`); a car waits close by, any other one will do.
+- **Objectives**: get into a car (the clock starts at the wheel only, `clock=off`), three checkpoints by rue
+  Édouard-Herriot and rue Jean-de-Tournes, finish in rue Stella. 120 s. 300 €.
+
+## Activity 5: courier run (`act_courier`)
+
+- **Start**: rue de la République (`z_start_courier`), on foot, about 580 m: rue des Archers, rue
+  Édouard-Herriot, place Bellecour, statue of Louis XIV. 300 s. 120 €.
+
+The hold-up needs the restaurant open and its till: it is offered with `-Interiors=1 -HoldUp=1` only.
+
+## Automatic test
+
+`-SkipTitle -MissionTest [-MissionTestRuns=3] [-MissionTestOnly=<id>] [-MissionTestQuit]` (`GTPMissionTest.h`) plays every
+activity offered to its end, three times: on foot along the pavements to the start, the E key, then what the screen asks,
+on foot or at the wheel. It then gives one up with the keys, and dies in the middle of another. One line a play, then
+`mission test: <id> 3/3 done` and `mission test: over, 9/9 plays done, give up ok, death ok`.
+Criterion: three out of three, or the activity goes into `HeldBack`.
 
 ## Scripted scenarios
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` starts a mission by itself once the game has run that long,
 so a scenario of the methods thread can combine it with `-TestDrive=<name> -TestVehicle -SkipTitle` and read
-the log: `LogGTPMission: mission: succeeded <id>` or `failed <id>: <reason>`. Example, lose the police:
-`-SkipTitle -MissionStart=act_lose_cops` (the framework raises 2 stars, the test drive or the tester gets away).
+the log: `LogGTPMission: mission: <id> done in N s` or `<id> failed after N s: <reason>`. Example, lose the police:
+`-SkipTitle -MissionsAll -MissionStart=act_lose_cops` (the framework raises 2 stars, the test drive or the tester gets away).
 
 ## Activities 4 and 5 (data only)
 
@@ -127,9 +136,3 @@ interior, step 7), so the hold-up cannot start its first objective yet; the econ
 is broadcast on `OnReward`). Zones are real
 vertices of named roads of the city data (rue de la République, rue Confort, rue Mercière,
 place des Terreaux).
-
-## Next steps
-
-Unreal adapter `UGTPMissionSubsystem` (needs the police, economy and interior APIs on `next`),
-start prompt and waypoint with the interface thread, `-Missions=0` switch, a text card for
-Retry/Give up, then the machine slot for the A/B measure.

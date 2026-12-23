@@ -26,7 +26,7 @@ enum class EObjectiveType
 	EnterInterior,
 	/** The named gameplay event arrives (param min = smallest accepted value). */
 	WaitEvent,
-	/** Be driving the vehicle tagged with the target. The vehicle is bound to the mission. */
+	/** Be driving the vehicle tagged with the target, bound to the mission from then on. Target "any": any vehicle, none bound. */
 	EnterVehicle,
 	/** Bring the bound vehicle into a zone, whole enough (min_health), not abandoned. */
 	DeliverVehicle,
@@ -75,6 +75,8 @@ struct FObjective
 		const auto It = Params.find(Key);
 		return It == Params.end() ? std::string() : It->second;
 	}
+	/** Param clock=off: the mission's time does not run yet on this objective (a race starts at the wheel, not on foot). */
+	bool ClockRuns() const { return ParamStr("clock") != "off"; }
 };
 
 struct FMission
