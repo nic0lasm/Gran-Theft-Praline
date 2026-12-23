@@ -172,8 +172,9 @@ Ce que le lot ajoute, au-dessus de ce qui précède :
 - **Appui maintenu** : la roue s'ouvre, le jeu tourne au quart de sa vitesse et la vue ne bouge plus. La souris, le
   stick droit ou la molette choisit ; relâcher prend l'arme. Les poings sont en haut, puis les armes portées, dans le
   sens des aiguilles d'une montre.
-- **1, 2, 3** prennent une case tout de suite : poings, pistolet, carabine (sur un clavier français, les mêmes touches `&`, `é`, `"`, sans Maj). La molette seule passe toujours d'une arme
-  à feu à l'autre.
+- **1, 2, 3** prennent une case tout de suite : poings, pistolet, carabine (sur un clavier français, les mêmes touches
+  `&`, `é`, `"`, sans Maj ; dans Chrome la rangée arrive toujours en 1, 2, 3). La molette seule passe toujours d'une
+  arme à feu à l'autre.
 
 Un menu, la carte, la mort, une voiture ou une fenêtre qui perd la main ferment la roue, ne prennent rien et rendent au
 jeu sa vitesse. Avant, 1 sortait l'arme, 2 ou le bumper gauche prenait la suivante, et rien ne montrait ce qu'on portait.

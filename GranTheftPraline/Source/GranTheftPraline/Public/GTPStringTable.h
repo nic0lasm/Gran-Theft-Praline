@@ -76,6 +76,9 @@ inline constexpr FStringEntry Entries[] = {
 	// HUD, shared with the other HUD elements
 	{"prompt.enter_vehicle", "Monter", "Get in"},
 	{"prompt.exit_vehicle", "Descendre", "Get out"},
+	{"message.no_room_to_exit", "Pas la place de descendre ici. Avancez un peu.", "No room to get out here. Drive on a little."},
+	{"message.lose_police", "La police vous poursuit. Sortez de sa vue et restez caché jusqu'à ce que les étoiles s'éteignent.",
+		"The police are after you. Get out of their sight and stay hidden until the stars go out."},
 	{"hud.reloading", "Rechargement…", "Reloading…"},
 	{"Weapon.Pistol9", "Pistolet 9 mm", "9 mm pistol"},
 	{"Weapon.Carbine", "Carabine", "Carbine"},
@@ -138,6 +141,7 @@ inline constexpr FStringEntry Entries[] = {
 	{"controls.steer", "Tourner", "Steer"},
 	{"controls.handbrake", "Frein à main", "Handbrake"},
 	{"controls.look_behind", "Regarder derrière", "Look behind"},
+	{"controls.horn", "Klaxonner", "Horn"},
 	{"controls.map", "Carte", "Map"},
 	{"controls.pause", "Pause", "Pause"},
 	{"controls.keyboard_header", "Clavier ({0})", "Keyboard ({0})"},

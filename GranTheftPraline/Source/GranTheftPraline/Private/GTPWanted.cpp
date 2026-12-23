@@ -5,6 +5,9 @@
 #include "GTPPoliceSenses.h"
 #include "GTPPoliceQueries.h"
 #include "GTPHornComponent.h"
+#include "GTPInteraction.h"
+#include "GTPLocalization.h"
+#include "GTPPlayerController.h"
 #include "GTPWeapon.h"
 #include "Engine/TargetPoint.h"
 
@@ -463,6 +466,16 @@ void UGTPWantedComponent::NotifyIfChanged()
 	const int32 Phase = static_cast<int32>(State.GetPhase());
 	if (Stars != LastNotifiedStars || Phase != LastNotifiedPhase)
 	{
+		if (Stars > 0 && !bToldHowToLosePolice)
+		{
+			// Once a session, with the first star: nothing else on screen says how a chase ends.
+			const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetOwner());
+			if (UGTPInteractionComponent* Talk = PC ? PC->GetInteraction() : nullptr)
+			{
+				bToldHowToLosePolice = true;
+				Talk->ShowMessage(GTPLoc("message.lose_police"), 7.f);
+			}
+		}
 		LastNotifiedStars = Stars;
 		LastNotifiedPhase = Phase;
 		OnWantedChanged.Broadcast(Stars, State.GetPhase());
