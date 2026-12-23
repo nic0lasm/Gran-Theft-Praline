@@ -1,0 +1,711 @@
+#include "GTPMissionTest.h"
+
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "ChaosVehicleMovementComponent.h"
+#include "GTPFlightPedals.h"
+#include "GTPHealth.h"
+#include "GTPLog.h"
+#include "GTPMissionSubsystem.h"
+#include "GTPPedestrians.h"
+#include "GTPPlayerController.h"
+#include "GTPVehicle.h"
+#include "GTPVehicleInteractionComponent.h"
+#include "GTPWalkRoute.h"
+#include "GTPWallet.h"
+#include "GTPWanted.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGTPMissionTest, Log, All);
+
+namespace
+{
+	constexpr double FirstWait = 12.0;
+	/** Longest walk to a start, longest wait for its offer (an activity rests 60 s after it was done), longest play (s). */
+	constexpr double LongestWalk = 420.0;
+	constexpr double LongestOffer = 90.0;
+	constexpr double LongestPlay = 700.0;
+	constexpr double NearStartCm = 6000.0;
+	constexpr float TestKmh = 45.f;
+	/** The way is walked from point to point; one is reached this near (cm). */
+	constexpr double PointReachedCm = 120.0;
+	constexpr int32 MostWalkTries = 30;
+	constexpr double TurnsRound[] = {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0};
+}
+
+void UGTPMissionTest::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (FParse::Param(FCommandLine::Get(), TEXT("MissionTest")))
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestRuns="), Rounds);
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestOnly="), Only);
+		bQuit = FParse::Param(FCommandLine::Get(), TEXT("MissionTestQuit"));
+		Rounds = FMath::Clamp(Rounds, 1, 50);
+		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UGTPMissionTest::Tick), 0.f);
+	}
+}
+
+void UGTPMissionTest::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+	Super::Deinitialize();
+}
+
+AGTPPlayerController* UGTPMissionTest::GetController() const
+{
+	const UWorld* World = GetWorld();
+	return World ? Cast<AGTPPlayerController>(World->GetFirstPlayerController()) : nullptr;
+}
+
+double UGTPMissionTest::Since() const
+{
+	return LastTime - PhaseStart;
+}
+
+void UGTPMissionTest::Go(EPhase Next)
+{
+	Phase = Next;
+	PhaseStart = LastTime;
+	NextKey = LastTime;
+	KeyTries = 0;
+	Way.Reset();
+	WayPoint = 0;
+	WalkTries = 0;
+	RoundUntil = 0.0;
+}
+
+void UGTPMissionTest::TapKey(const FKey& Key)
+{
+	LetKeyGo();
+	if (AGTPPlayerController* PC = GetController())
+	{
+		KeyDown = Key;
+		KeyUpAt = LastTime + 0.1;
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, EInputEvent::IE_Pressed, 1.f));
+	}
+}
+
+void UGTPMissionTest::LetKeyGo()
+{
+	AGTPPlayerController* PC = GetController();
+	if (PC && KeyDown.IsValid())
+	{
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(KeyDown, EInputEvent::IE_Released, 0.f));
+	}
+	KeyDown = FKey();
+}
+
+void UGTPMissionTest::NextPlay()
+{
+	++Turn;
+	if (Turn >= Ids.Num() && Aim == EAim::Finish)
+	{
+		Turn = 0;
+		if (++Round >= Rounds)
+		{
+			Aim = EAim::GiveUp;
+		}
+	}
+	else if (Aim == EAim::GiveUp)
+	{
+		Aim = EAim::Death;
+		Turn = 0;
+	}
+	else if (Aim == EAim::Death)
+	{
+		Over();
+		return;
+	}
+	if (Aim != EAim::Finish)
+	{
+		// The one played on foot when there is one: nothing else than the keys and the death is looked at.
+		Turn = FMath::Max(0, Ids.IndexOfByKey(FName(TEXT("act_courier"))));
+	}
+	Go(EPhase::Leave);
+}
+
+void UGTPMissionTest::Finish(bool bOk, const FString& Why)
+{
+	const FString Id = Ids.IsValidIndex(Turn) ? Ids[Turn].ToString() : FString();
+	if (Aim == EAim::Finish)
+	{
+		const UGTPWalletSubsystem* Wallet = UGTPWalletSubsystem::Get(this);
+		const int32 Paid = Wallet ? Wallet->GetMoney() - MoneyBefore : 0;
+		if (bOk)
+		{
+			++Wins.FindOrAdd(Ids[Turn]);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d done in %.0f s, paid %d euros"), *Id, Round + 1, Rounds, LastTime - PlayStart, Paid);
+		}
+		else
+		{
+			const APawn* Pawn = GetController() ? GetController()->GetPawn() : nullptr;
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d FAILED: %s, at %s"), *Id, Round + 1, Rounds, *Why, Pawn ? *Pawn->GetActorLocation().ToCompactString() : TEXT("-"));
+		}
+	}
+	else
+	{
+		(Aim == EAim::GiveUp ? bGiveUpOk : bDeathOk) = bOk;
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %s%s"), Aim == EAim::GiveUp ? TEXT("give up") : TEXT("death"), bOk ? TEXT("ok") : TEXT("FAILED: "), bOk ? TEXT("") : *Why);
+	}
+	if (UGTPMissionSubsystem* Missions = UGTPMissionSubsystem::Get(this); Missions && Missions->HasActiveMission())
+	{
+		Missions->AbortMission();
+	}
+	NextPlay();
+}
+
+void UGTPMissionTest::Over()
+{
+	int32 Won = 0;
+	for (const FName& Id : Ids)
+	{
+		const int32 Done = Wins.FindRef(Id);
+		Won += Done;
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d %s"), *Id.ToString(), Done, Rounds, Done == Rounds ? TEXT("done") : TEXT("NOT SURE"));
+	}
+	GTP_TRACE(LogGTPMissionTest, TEXT("mission test: over, %d/%d plays done, give up %s, death %s"), Won, Ids.Num() * Rounds, bGiveUpOk ? TEXT("ok") : TEXT("FAILED"), bDeathOk ? TEXT("ok") : TEXT("FAILED"));
+	Go(EPhase::Done);
+	if (bQuit)
+	{
+		if (AGTPPlayerController* PC = GetController())
+		{
+			PC->ConsoleCommand(TEXT("quit"));
+		}
+	}
+}
+
+FVector UGTPMissionTest::FreeWay(const ACharacter& Character, const FVector& Towards)
+{
+	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
+	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
+	const UWorld* World = GetWorld();
+	if (!Capsule || !Movement || !World)
+	{
+		return Towards;
+	}
+	// His own shape without what he steps over.
+	const float StepUp = Movement->MaxStepHeight;
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - StepUp * 0.5f));
+	const FVector From = Character.GetActorLocation() + FVector(0.0, 0.0, StepUp * 0.5 + 2.0);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMissionTestRound), false, &Character);
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	// One side then the other, try after try: the same corner is not walked into for ever.
+	const double Side = WalkTries % 2 == 0 ? 1.0 : -1.0;
+	for (const double Angle : TurnsRound)
+	{
+		const FVector Try = FRotator(0.0, Angle * Side, 0.0).RotateVector(Towards);
+		FHitResult Hit;
+		const bool bHit = World->SweepSingleByChannel(Hit, From, From + Try * 80.0, FQuat::Identity, Capsule->GetCollisionObjectType(), Shape, Params, Responses);
+		if (Angle == 0.0)
+		{
+			WalkBlocker = bHit ? FString::Printf(TEXT("%s (%s)"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent())) : FString(TEXT("nothing seen"));
+		}
+		else if (!bHit)
+		{
+			return Try;
+		}
+	}
+	return -Towards;
+}
+
+UGTPMissionTest::EWalk UGTPMissionTest::WalkTo(ACharacter& Character, const FVector& Goal, float RadiusCm)
+{
+	const FVector At = Character.GetActorLocation();
+	if (FVector::Dist2D(At, Goal) <= RadiusCm)
+	{
+		return EWalk::There;
+	}
+	if (Way.Num() == 0 || FVector::Dist2D(Goal, WayGoal) > 200.0)
+	{
+		if (!bWalkwaysRead)
+		{
+			bWalkwaysRead = true;
+			const int32 Edges = UGTPPedestrianSubsystem::LoadWalkwaysFromCsv(UGTPPedestrianSubsystem::WalkwaysFileFor(UGameplayStatics::GetCurrentLevelName(GetWorld(), true)), Walkways);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d walkways read"), Edges);
+		}
+		Way.Reset();
+		for (const GTPWalk::FPoint& Point : GTPWalkRoute::Way(Walkways, {static_cast<float>(At.X), static_cast<float>(At.Y)}, {static_cast<float>(Goal.X), static_cast<float>(Goal.Y)}))
+		{
+			Way.Add(FVector(Point.X, Point.Y, At.Z));
+		}
+		WayPoint = 0;
+		WayGoal = Goal;
+		WalkTries = 0;
+		LeastLeft = TNumericLimits<float>::Max();
+		NextWalkLook = LastTime + 1.0;
+		LookedFrom = At;
+	}
+	while (WayPoint < Way.Num() - 1 && FVector::Dist2D(At, Way[WayPoint]) < PointReachedCm)
+	{
+		++WayPoint;
+	}
+	const FVector Towards = (Way[WayPoint] - At).GetSafeNormal2D();
+	if (LastTime >= NextWalkLook)
+	{
+		NextWalkLook = LastTime + 1.0;
+		double Left = FVector::Dist2D(At, Way[WayPoint]);
+		for (int32 Index = WayPoint; Index + 1 < Way.Num(); ++Index)
+		{
+			Left += FVector::Dist2D(Way[Index], Way[Index + 1]);
+		}
+		if (Left < LeastLeft - 300.0)
+		{
+			LeastLeft = static_cast<float>(Left);
+			WalkTries = 0;
+		}
+		const bool bHeld = FVector::Dist2D(At, LookedFrom) < 60.0;
+		LookedFrom = At;
+		if (bHeld && LastTime >= RoundUntil)
+		{
+			RoundWay = FreeWay(Character, Towards);
+			// Longer each time, so that he gets past the end of what is wider than a step aside.
+			RoundUntil = LastTime + FMath::Min(0.7 + 0.25 * WalkTries, 3.5);
+			++WalkTries;
+			if (WalkTries % 6 == 0 && WayPoint < Way.Num() - 1)
+			{
+				++WayPoint; // that point stands in something: on to the next one
+			}
+			if (WalkTries > MostWalkTries)
+			{
+				return EWalk::Stuck;
+			}
+		}
+	}
+	Character.AddMovementInput(LastTime < RoundUntil ? RoundWay : Towards, 1.f);
+	return EWalk::Going;
+}
+
+void UGTPMissionTest::Pedals(AGTPVehicle& Car, float Throttle, float Brake, float Steering, bool bReverse) const
+{
+	if (UChaosVehicleMovementComponent* Move = Car.GetVehicleMovementComponent())
+	{
+		// The brake brakes; reverse only when it is asked (UGTPDemoRoute::DriveInputs).
+		Move->bReverseAsBrake = bReverse;
+		if (!bReverse && Throttle > 0.05f && Move->GetCurrentGear() <= 0 && FMath::Abs(Car.GetSpeedKmh()) < 3.f)
+		{
+			Move->SetTargetGear(1, true);
+		}
+		Move->SetThrottleInput(Throttle);
+		Move->SetBrakeInput(Brake);
+		Move->SetSteeringInput(Steering);
+		Move->SetHandbrakeInput(false);
+		Car.NoteScriptedSteering();
+	}
+}
+
+void UGTPMissionTest::LeaveCar(AGTPVehicle& Car)
+{
+	Pedals(Car, 0.f, 0.f, 0.f, true); // as AGTPVehicle::PossessedBy sets them
+	TapKey(EKeys::F);
+}
+
+void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
+{
+	const FVector At = Car.GetActorLocation();
+	const float Yaw = static_cast<float>(Car.GetActorRotation().Yaw);
+	const float Kmh = Car.GetSpeedKmh();
+	if (AtWheelSince <= 0.0)
+	{
+		AtWheelSince = LastTime;
+		SlowSince = 0.0;
+		BackUntil = 0.0;
+		HeldUps = 0;
+		NextJoin = 0.0;
+		JoinYaw = Yaw;
+		Follower = FGTPLaneFollower();
+		Follower.bRouteToGoal = true;
+		Follower.bIgnoreLaneLimit = true;
+	}
+	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
+	if (LastTime < BackUntil)
+	{
+		Pedals(Car, 0.f, 0.8f, -BackSteer, true);
+		return;
+	}
+	Follower.SetGoal(Goal);
+	if (!Follower.IsActive() && LastTime >= NextJoin && Network)
+	{
+		NextJoin = LastTime + 0.5;
+		FVector Join;
+		if (Follower.StartNear(*Network, At, Yaw, 900.f))
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: on lane %d"), Follower.GetLane());
+		}
+		else if (Network->FindJoinPoint(At, 60000.f, 1500.f, Join))
+		{
+			JoinYaw = static_cast<float>((Join - At).Rotation().Yaw);
+		}
+	}
+	// Held up: back off with the wheels turned. What still stands there of the traffic after 8 s goes, the rest is said.
+	if (LastTime - AtWheelSince > 3.0 && FMath::Abs(Kmh) < 3.f)
+	{
+		SlowSince = SlowSince <= 0.0 ? LastTime : SlowSince;
+		if (LastTime - SlowSince > 4.0)
+		{
+			AActor* Ahead = nullptr;
+			UGTPAIDriverComponent::ProbeAhead(&Car, 800.f, 90.f, &Ahead);
+			++HeldUps;
+			AGTPVehicle* Other = Cast<AGTPVehicle>(Ahead);
+			const bool bTaken = HeldUps >= 2 && Other && Network && Other->HasAIDriver() && Network->Recycle(Other);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: held up at %s by %s%s"), *At.ToCompactString(), Ahead ? *Ahead->GetName() : TEXT("something fixed"),
+				bTaken ? TEXT(", taken off the road") : TEXT(", backing off"));
+			SlowSince = 0.0;
+			if (!bTaken)
+			{
+				BackUntil = LastTime + 1.8;
+				BackSteer = HeldUps % 2 == 0 ? 1.f : -1.f;
+			}
+			return;
+		}
+	}
+	else
+	{
+		SlowSince = 0.0;
+	}
+	FGTPDriveCommand Command;
+	const float Free = LastTime - AtWheelSince < 3.0 ? 1000.f : UGTPAIDriverComponent::ProbeAhead(&Car, 3000.f, 80.f, nullptr, true);
+	if (Follower.IsActive() && Follower.Step(At, Yaw, Kmh, TestKmh, Free, Command))
+	{
+		Pedals(Car, Command.Throttle, Command.Brake, GTPFlightPedals::SteeringSent(Command.Steering, Kmh), false);
+	}
+	else
+	{
+		const float Error = FRotator::NormalizeAxis(JoinYaw - Yaw);
+		const bool bClose = Free >= 0.f && Free < 6.f;
+		Pedals(Car, !bClose && Kmh < 20.f ? 0.5f : 0.f, bClose ? 1.f : 0.f, FMath::Clamp(Error / 25.f, -1.f, 1.f), false);
+	}
+	if (LastTime >= NextSaid)
+	{
+		NextSaid = LastTime + 5.0;
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: at the wheel, %s, %.0f km/h, lane %d, %.0f m to go, free %.0f m"), *At.ToCompactString(), Kmh, Follower.GetLane(), FVector::Dist2D(At, Goal) / 100.0, Free);
+	}
+}
+
+void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
+{
+	if (Missions.HasResult())
+	{
+		const bool bDone = Missions.ResultIsSuccess();
+		const FString Why = Missions.GetResultReason().ToString();
+		if (bDone && Missions.GetResultReward() > 0 && UGTPWalletSubsystem::Get(this) && UGTPWalletSubsystem::Get(this)->GetMoney() <= MoneyBefore)
+		{
+			Finish(false, TEXT("done and not paid"));
+			return;
+		}
+		Finish(bDone, Why);
+		return;
+	}
+	if (!Missions.HasActiveMission())
+	{
+		Finish(false, TEXT("it stopped without a result"));
+		return;
+	}
+	if (Since() > LongestPlay)
+	{
+		Finish(false, TEXT("never ends"));
+		return;
+	}
+	FVector Goal;
+	float Radius = 0.f;
+	if (!Missions.GetWaypoint(Goal, Radius))
+	{
+		return; // nothing to go to: the police to shake off, an event to come
+	}
+	if (AGTPVehicle* Car = Cast<AGTPVehicle>(&Pawn))
+	{
+		DriveTo(*Car, Goal);
+		return;
+	}
+	AtWheelSince = 0.0;
+	ACharacter* Character = Cast<ACharacter>(&Pawn);
+	if (!Character)
+	{
+		return;
+	}
+	GTPMission::FObjective Objective;
+	const bool bToCar = Missions.GetObjective(Objective)
+		&& (Objective.Type == GTPMission::EObjectiveType::EnterVehicle || Objective.Type == GTPMission::EObjectiveType::DeliverVehicle || Objective.Param("in_vehicle", 0.f) > 0.f);
+	AGTPVehicle* Wanted = bToCar ? Missions.GetMissionCar() : nullptr;
+	if (bToCar && !Wanted)
+	{
+		Finish(false, TEXT("no car to take"));
+		return;
+	}
+	if (Wanted)
+	{
+		const UGTPVehicleInteractionComponent* Interaction = GetController() ? GetController()->GetVehicleInteraction() : nullptr;
+		if (Interaction && Interaction->FindBestVehicle() == Wanted)
+		{
+			if (LastTime >= NextKey)
+			{
+				NextKey = LastTime + 4.0;
+				if (++KeyTries > 5)
+				{
+					Finish(false, TEXT("beside the car and cannot get in"));
+					return;
+				}
+				TapKey(EKeys::F);
+			}
+			return;
+		}
+		Goal = Wanted->GetDoorLocation(EGTPVehicleSide::Left);
+		Radius = 60.f;
+	}
+	if (WalkTo(*Character, Goal, FMath::Max(Radius * 0.5f, 60.f)) == EWalk::Stuck)
+	{
+		Finish(false, FString::Printf(TEXT("stuck on foot, in front of him: %s"), *WalkBlocker));
+	}
+}
+
+bool UGTPMissionTest::Tick(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	AGTPPlayerController* PC = GetController();
+	if (!World || !PC || PC->IsPaused() || World->GetTimeSeconds() == LastTime)
+	{
+		return true;
+	}
+	LastTime = World->GetTimeSeconds();
+	if (KeyDown.IsValid() && LastTime >= KeyUpAt)
+	{
+		LetKeyGo();
+	}
+	APawn* Pawn = PC->GetPawn();
+	UGTPMissionSubsystem* Missions = UGTPMissionSubsystem::Get(this);
+	if (Phase == EPhase::Wait)
+	{
+		if (LastTime < FirstWait || !Pawn)
+		{
+			return true;
+		}
+		for (const FName& Id : Missions ? Missions->GetPlayableMissions() : TArray<FName>())
+		{
+			if (Only.IsEmpty() || Id == FName(*Only))
+			{
+				Ids.Add(Id);
+			}
+		}
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d activities, %d plays each"), Ids.Num(), Rounds);
+		if (Ids.Num() == 0)
+		{
+			Over();
+			return true;
+		}
+		if (Missions->HasActiveMission() || Missions->HasResult())
+		{
+			Missions->AbortMission(); // one kept from the last game
+		}
+		NextPlay();
+		return true;
+	}
+	if (Phase == EPhase::Done || !Missions || !Ids.IsValidIndex(Turn))
+	{
+		return true;
+	}
+	if (!Pawn)
+	{
+		return true;
+	}
+	ACharacter* Character = Cast<ACharacter>(Pawn);
+	const FName Id = Ids[Turn];
+
+	switch (Phase)
+	{
+	case EPhase::Leave:
+	{
+		// On foot, with nobody after him, the card of the last one gone (by itself, or with its key every other time).
+		if (AGTPVehicle* Car = Cast<AGTPVehicle>(Pawn))
+		{
+			if (LastTime >= NextKey)
+			{
+				NextKey = LastTime + 6.0;
+				if (++KeyTries > 5)
+				{
+					Finish(false, TEXT("cannot get out of the car"));
+					return true;
+				}
+				LeaveCar(*Car);
+			}
+			return true;
+		}
+		if (Missions->HasResult())
+		{
+			if (Turn % 2 == 0 && Since() > 2.0)
+			{
+				TapKey(EKeys::BackSpace);
+			}
+			if (Since() > 40.0)
+			{
+				Finish(false, TEXT("the card of the last one stays"));
+			}
+			return true;
+		}
+		const UGTPHealthComponent* Health = Character ? UGTPHealthComponent::Find(Character) : nullptr;
+		if (!Character || (Health && Health->IsDead()) || PC->IsMoveInputIgnored() || Since() < 2.0)
+		{
+			return true;
+		}
+		if (UGTPWantedComponent* Police = UGTPWantedComponent::Find(this); Police && Police->GetStars() > 0)
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) dropped before the next play"), Police->GetStars());
+			Police->ForceStars(0);
+		}
+		if (const FVector* Spot = StartSpots.Find(Id); Spot && FVector::Dist2D(*Spot, Pawn->GetActorLocation()) > NearStartCm)
+		{
+			Character->TeleportTo(*Spot + FVector(0.0, 0.0, 10.0), Character->GetActorRotation(), false, true);
+		}
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s, going to its start"), *Id.ToString());
+		Go(EPhase::ToStart);
+		return true;
+	}
+
+	case EPhase::ToStart:
+	{
+		const UGTPMissionSubsystem::FStartMarker* Marker = nullptr;
+		const TArray<UGTPMissionSubsystem::FStartMarker> Markers = Missions->GetStartMarkers();
+		for (const UGTPMissionSubsystem::FStartMarker& M : Markers)
+		{
+			Marker = M.MissionId == Id ? &M : Marker;
+		}
+		if (!Character || !Marker)
+		{
+			Finish(false, TEXT("no start on the map, or not on foot"));
+			return true;
+		}
+		const EWalk Walk = WalkTo(*Character, Marker->LocationCm, FMath::Min(Marker->RadiusCm * 0.5f, 300.f));
+		if (Walk == EWalk::There)
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s, at its start after %.0f s"), *Id.ToString(), Since());
+			StartSpots.Add(Id, Character->GetActorLocation());
+			Go(EPhase::Begin);
+		}
+		else if (Walk == EWalk::Stuck || Since() > LongestWalk)
+		{
+			Finish(false, FString::Printf(TEXT("its start is not reached on foot, in front of him: %s"), *WalkBlocker));
+		}
+		return true;
+	}
+
+	case EPhase::Begin:
+		if (Missions->HasActiveMission())
+		{
+			const UGTPWalletSubsystem* Wallet = UGTPWalletSubsystem::Get(this);
+			MoneyBefore = Wallet ? Wallet->GetMoney() : 0;
+			PlayStart = LastTime;
+			AtWheelSince = 0.0;
+			Go(Aim == EAim::GiveUp ? EPhase::GiveUp : Aim == EAim::Death ? EPhase::Die : EPhase::Play);
+			return true;
+		}
+		if (Since() > LongestOffer)
+		{
+			Finish(false, TEXT("not offered at its start"));
+			return true;
+		}
+		if (LastTime >= NextKey && Since() > 1.5)
+		{
+			NextKey = LastTime + 2.0;
+			TapKey(EKeys::E);
+		}
+		return true;
+
+	case EPhase::Play:
+		StepPlay(*Missions, *Pawn);
+		return true;
+
+	case EPhase::GiveUp:
+		// Two presses, a second apart, as the screen says.
+		if (!Missions->HasActiveMission())
+		{
+			WalkedFrom = Pawn->GetActorLocation();
+			Go(EPhase::WalkOff);
+		}
+		else if (Since() > 10.0)
+		{
+			Finish(false, TEXT("two presses and still on"));
+		}
+		else if (LastTime >= NextKey && Since() > 3.0)
+		{
+			NextKey = LastTime + 1.0;
+			TapKey(EKeys::BackSpace);
+		}
+		return true;
+
+	case EPhase::Die:
+		if (Missions->HasResult())
+		{
+			if (Missions->ResultIsSuccess() || Missions->GetResultReason() != FName(TEXT("player.died")))
+			{
+				Finish(false, FString::Printf(TEXT("ended by %s"), *Missions->GetResultReason().ToString()));
+				return true;
+			}
+			Go(EPhase::Card);
+		}
+		else if (Since() > 20.0)
+		{
+			Finish(false, TEXT("a death and it goes on"));
+		}
+		else if (LastTime >= NextKey && Since() > 3.0 && Character)
+		{
+			NextKey = LastTime + 4.0;
+			if (UGTPHealthComponent* Health = UGTPHealthComponent::Find(Character))
+			{
+				Health->ApplyDamage(100000.f, EGTPDamageCause::Other, nullptr, true);
+			}
+		}
+		return true;
+
+	case EPhase::Card:
+	{
+		// Back on his feet, the card given up with its key.
+		const UGTPHealthComponent* Health = Character ? UGTPHealthComponent::Find(Character) : nullptr;
+		if (Since() > 40.0)
+		{
+			Finish(false, TEXT("not back on his feet"));
+		}
+		else if (Character && Health && !Health->IsDead() && !PC->IsMoveInputIgnored() && Since() > 3.0)
+		{
+			if (Missions->HasResult())
+			{
+				if (LastTime >= NextKey)
+				{
+					NextKey = LastTime + 1.0;
+					TapKey(EKeys::BackSpace);
+				}
+				return true;
+			}
+			WalkedFrom = Pawn->GetActorLocation();
+			Go(EPhase::WalkOff);
+		}
+		return true;
+	}
+
+	case EPhase::WalkOff:
+		if (FVector::Dist2D(WalkedFrom, Pawn->GetActorLocation()) > 300.0)
+		{
+			Finish(true, FString());
+		}
+		else if (Since() > 15.0 || !Character)
+		{
+			Finish(false, FString::Printf(TEXT("cannot walk afterwards, in front of him: %s"), *WalkBlocker));
+		}
+		else
+		{
+			WalkTo(*Character, WalkedFrom + FVector(1500.0, 0.0, 0.0), 100.f);
+		}
+		return true;
+
+	default:
+		return true;
+	}
+}

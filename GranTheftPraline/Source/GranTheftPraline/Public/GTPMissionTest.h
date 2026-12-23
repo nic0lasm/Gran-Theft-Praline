@@ -1,0 +1,126 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "GTPTraffic.h"
+#include "GTPWalkLogic.h"
+#include "InputCoreTypes.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "GTPMissionTest.generated.h"
+
+class ACharacter;
+class AGTPPlayerController;
+class AGTPVehicle;
+class UGTPMissionSubsystem;
+
+/**
+ * -MissionTest: plays every activity the game offers (GTPMissionSubsystem.h) to its end, several times over, as somebody
+ * would: on foot along the pavements to the yellow mark, the key that starts it, then what the screen asks, on foot or at
+ * the wheel along the traffic lanes. Then one is started and given up with the keys, and one is cut short by a death.
+ *
+ * One line a play in the log, "mission test: <id> 2/3 done in 64 s, paid 120 euros" or "... FAILED: why", one line an
+ * activity, "mission test: <id> 3/3 done", and "mission test: over, 9/9 plays done, give up ok, death ok" at the end.
+ *
+ * Command line (with -SkipTitle): -MissionTest, -MissionTestRuns=<n> (3), -MissionTestOnly=<id>, -MissionTestQuit to close
+ * the game at the end. The first round walks from start to start, so that every start is seen to be reached on foot; the
+ * next ones are put back where the first one stood. The level of the police is dropped between two plays: each one stands
+ * for itself. A traffic car that stands in front of the test's for more than 8 s is taken off the road, and said so.
+ */
+UCLASS()
+class GRANTHEFTPRALINE_API UGTPMissionTest : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+private:
+	enum class EPhase : uint8
+	{
+		Wait,
+		Leave,
+		ToStart,
+		Begin,
+		Play,
+		GiveUp,
+		Die,
+		Card,
+		WalkOff,
+		Done
+	};
+	enum class EWalk : uint8 { Going, There, Stuck };
+	/** What this play is for: the end of the activity, the keys that give it up, a death in the middle of it. */
+	enum class EAim : uint8 { Finish, GiveUp, Death };
+
+	bool Tick(float DeltaTime);
+	void Go(EPhase Next);
+	/** A key pressed now, let go a tenth of a second later. */
+	void TapKey(const FKey& Key);
+	void LetKeyGo();
+	double Since() const;
+	/** The next play, or the end. */
+	void NextPlay();
+	/** The play is over: noted, said, and on to the next one. */
+	void Finish(bool bOk, const FString& Why);
+	void Over();
+	void StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn);
+	/** One frame of a walk to Goal: along the walkways, round what stands in the way. */
+	EWalk WalkTo(ACharacter& Character, const FVector& Goal, float RadiusCm);
+	/** The first free way of 80 cm from Towards round; what stands straight ahead is kept in WalkBlocker. */
+	FVector FreeWay(const ACharacter& Character, const FVector& Towards);
+	/** One frame at the wheel towards Goal, along the traffic lanes. */
+	void DriveTo(AGTPVehicle& Car, const FVector& Goal);
+	void Pedals(AGTPVehicle& Car, float Throttle, float Brake, float Steering, bool bReverse) const;
+	/** The car given back to the player's own pedals. */
+	void LeaveCar(AGTPVehicle& Car);
+	AGTPPlayerController* GetController() const;
+
+	FTSTicker::FDelegateHandle Handle;
+	EPhase Phase = EPhase::Wait;
+	EAim Aim = EAim::Finish;
+	double PhaseStart = 0.0;
+	double LastTime = -1.0;
+	double PlayStart = 0.0;
+	double NextKey = 0.0;
+	FKey KeyDown;
+	double KeyUpAt = 0.0;
+	int32 KeyTries = 0;
+	int32 Rounds = 3;
+	int32 Round = 0;
+	int32 Turn = -1;
+	bool bQuit = false;
+	bool bGiveUpOk = false;
+	bool bDeathOk = false;
+	FString Only;
+	TArray<FName> Ids;
+	TMap<FName, int32> Wins;
+	/** Where he stood when each one started. */
+	TMap<FName, FVector> StartSpots;
+	int32 MoneyBefore = 0;
+	FVector WalkedFrom = FVector::ZeroVector;
+
+	GTPWalk::FGraph Walkways;
+	bool bWalkwaysRead = false;
+	TArray<FVector> Way;
+	int32 WayPoint = 0;
+	FVector WayGoal = FVector::ZeroVector;
+	FVector RoundWay = FVector::ZeroVector;
+	double RoundUntil = 0.0;
+	double NextWalkLook = 0.0;
+	FVector LookedFrom = FVector::ZeroVector;
+	/** Tries to get round since he last came three metres nearer the end of the way. */
+	int32 WalkTries = 0;
+	float LeastLeft = 0.f;
+	FString WalkBlocker;
+
+	FGTPLaneFollower Follower;
+	double AtWheelSince = 0.0;
+	double SlowSince = 0.0;
+	double BackUntil = 0.0;
+	float BackSteer = 1.f;
+	double NextJoin = 0.0;
+	float JoinYaw = 0.f;
+	int32 HeldUps = 0;
+	double NextSaid = 0.0;
+};
