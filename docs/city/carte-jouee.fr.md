@@ -46,7 +46,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    photographiés, à la place des volumes unis (`tools/city/photo_blocks/README.md`). Attendu au rapport : 25 entrées dans
    `blocks`, 6 dans `cells`, `placed` 26, `solid` et `hulls` vides (relus dans la carte rouverte : aucun mur invisible autour des
    immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
-   des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
+   des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0`. La nuit, une fenêtre sur trois est allumée, d'une teinte
+   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
@@ -57,7 +58,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    `GTP_WINTER_TREES=0` rend les arbres d'avant ;
 9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
    étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
-   `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
+   `errors` vide ; `GTP_SHOPS=0` rend les étagères. La nuit, les pièces sont deux fois plus claires et plus
+   chaudes que le jour (`GTP_SHOPS_NIGHT=0` : comme le jour) ;
 10. `tidy_republique.py`, avec `GTP_TIDY_MAP` : un montant de pierre sur la fente noire des coins coupés, des gouttières à
    leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
    6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
