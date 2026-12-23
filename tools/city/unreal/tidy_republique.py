@@ -3,11 +3,12 @@ fix_perched_props.py). What and why: tools/city/street_tidy.py.
 
 - stone piers over the black slots of the cut corners, in the stone of the fronts (folder City/Tidy);
 - downpipes brought to their real thickness;
-- the wrinkled "retracted" awnings hidden, and the striped ones of the chains that have none.
+- the wrinkled "retracted" awnings hidden, and the striped ones of the chains that have none;
+- the rubble doorsteps, the doormats on edge and the orange heaps of leaves taken away.
 
 GTP_TIDY_MAP=/Game/Maps/<copy> is required and the original map is refused: it is not in Git. A second run
-changes nothing more. GTP_TIDY=0 gives everything back; GTP_TIDY_CORNERS=0, GTP_TIDY_PIPES=0, GTP_TIDY_AWNINGS=0
-give back one part. No texture and no material is added. Report: Saved/CityImport/tidy_republique_report.json.
+changes nothing more. GTP_TIDY=0 gives everything back; GTP_TIDY_CORNERS=0, GTP_TIDY_PIPES=0, GTP_TIDY_AWNINGS=0,
+GTP_TIDY_LITTER=0 give back one part. No texture and no material is added. Report: Saved/CityImport/tidy_republique_report.json.
 """
 
 import csv
@@ -33,7 +34,8 @@ PROPS = "/Game/Environment/Props/"
 PIPES, SHEETS, STRIPED = PROPS + "Facade/Downpipe_Gutter/", PROPS + "Shopfront/Awning_Retracted/", PROPS + "Shopfront/Awning_Extended/"
 GONE = 0.001                # an instance too small to be drawn: its place and its number are kept
 ON = os.environ.get("GTP_TIDY", "1") != "0"
-CORNERS, PIPES_ON, AWNINGS = (ON and os.environ.get("GTP_TIDY_" + k, "1") != "0" for k in ("CORNERS", "PIPES", "AWNINGS"))
+CORNERS, PIPES_ON, AWNINGS, LITTER = (ON and os.environ.get("GTP_TIDY_" + k, "1") != "0"
+                                      for k in ("CORNERS", "PIPES", "AWNINGS", "LITTER"))
 
 
 def table(name):
@@ -100,7 +102,7 @@ def build_piers(actor_sub, piers, stone):
 def main():
     t0 = time.time()
     report = {"map": None, "on": ON, "corners": [], "blocks": 0, "stone": None, "pipes": 0, "pipe_scale": None,
-              "sheets_hidden": 0, "awnings_off": 0, "changed": 0, "errors": []}
+              "sheets_hidden": 0, "awnings_off": 0, "litter": {}, "changed": 0, "errors": []}
     try:
         target = report["map"] = map_guard.copy_only(os.environ.get("GTP_TIDY_MAP"), MAP, "GTP_TIDY_MAP")
         modules, details = table("facade_modules.csv"), table("details_placement.csv")
@@ -111,12 +113,16 @@ def main():
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
         if here.split(".")[0] != target:
             raise RuntimeError("the open map is %s, not %s" % (here, target))    # never write to the city map
-        comps = []
+        comps, litter = [], []
         for actor in actor_sub.get_all_level_actors():
             if str(actor.get_folder_path()) == FOLDER:
                 actor_sub.destroy_actor(actor)
                 continue
-            comps += [c for c in actor.get_components_by_class(unreal.InstancedStaticMeshComponent) if c.static_mesh]
+            mine = [c for c in actor.get_components_by_class(unreal.InstancedStaticMeshComponent) if c.static_mesh]
+            comps += mine
+            label = actor.get_actor_label().split("_")       # Props_<catalogue id>_<asset>, place_props.py
+            if label[0] == "Props" and label[1:2] and label[1] in street_tidy.LITTER:
+                litter += [(label[1], c) for c in mine]
         off = street_tidy.unwanted(details, modules) if AWNINGS else []
         bays = {(round(float(d["ue_x"])), round(float(d["ue_y"]))): float(d["scale_y"])
                 for d in details if d["catalog_id"] == street_tidy.STRIPED}
@@ -145,6 +151,11 @@ def main():
             elif path.startswith(STRIPED):
                 comp.modify()
                 report["changed"] += rescale(comp, striped)
+        for cid, comp in litter:            # too small to be drawn, or to stop a foot
+            comp.modify()
+            k = GONE if LITTER else 1.0
+            report["changed"] += rescale(comp, lambda x, y, now, k=k: (k, k, k))
+            report["litter"][cid] = report["litter"].get(cid, 0) + (comp.get_instance_count() if LITTER else 0)
         if CORNERS:
             piers = street_tidy.corners(modules)
             stone = stone_of(comps)

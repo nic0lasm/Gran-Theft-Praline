@@ -57,8 +57,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
    `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
 10. `tidy_republique.py`, avec `GTP_TIDY_MAP` : un montant de pierre sur la fente noire des coins coupés, des gouttières à
-   leur vraie épaisseur, plus de store chiffonné sur les enseignes (`tools/city/street_tidy.py`). Attendu au rapport :
-   6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `errors` vide ; `GTP_TIDY=0`
+   leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
+   6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
    rend tout ;
 11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 

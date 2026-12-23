@@ -104,8 +104,8 @@ class Comp:
 
 
 class Actor:
-    def __init__(self, folder, comps):
-        self.folder, self.comps = folder, comps
+    def __init__(self, folder, comps, label="Kit"):
+        self.folder, self.comps, self.label = folder, comps, label
 
     def get_folder_path(self):
         return self.folder
@@ -114,7 +114,10 @@ class Actor:
         self.folder = f
 
     def set_actor_label(self, label):
-        pass
+        self.label = label
+
+    def get_actor_label(self):
+        return self.label
 
     def get_components_by_class(self, c):
         return self.comps
@@ -134,7 +137,10 @@ class Script(unittest.TestCase):
         self.pipe = Comp(P + "Facade/Downpipe_Gutter/SM_Downpipe_Gutter_A", [(7100, 51100, 1.0)])
         self.sheet = Comp(P + "Shopfront/Awning_Retracted/SM_Awning_Retracted_A", [(7100, 49000, 0.8)])
         self.awning = Comp(P + "Shopfront/Awning_Extended/SM_Awning_Extended_A", [(7105, 51000, 0.77), (7105, 50000, 0.8)])
-        self.actors = [Actor("City/Facades", [self.wall]), Actor("City/Details", [self.pipe, self.sheet, self.awning])]
+        self.step = Comp(P + "X/SM_Step_A", [(7100, 49000, 1.0), (7100, 48000, 1.0)])
+        self.bench = Comp(P + "X/SM_Bench_A", [(7100, 49000, 1.0)])
+        self.actors = [Actor("City/Facades", [self.wall]), Actor("City/Details", [self.pipe, self.sheet, self.awning]),
+                       Actor("City/Props", [self.step], "Props_W14-39_SM_Step_A"), Actor("City/Props", [self.bench], "Props_W1-01_Bench")]
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -182,17 +188,20 @@ class Script(unittest.TestCase):
     def test_done_twice_then_given_back(self):
         r = self.run_script()
         self.assertEqual((r["errors"], len(r["corners"]), r["blocks"], r["pipes"], r["sheets_hidden"], r["awnings_off"], r["changed"]),
-                         ([], 1, 25, 1, 1, 1, 2))
+                         ([], 1, 25, 1, 1, 1, 4))
+        self.assertEqual(r["litter"], {"W14-39": 2})
+        self.assertEqual((self.step.at[1].scale3d.z, self.bench.at[0].scale3d.z), (0.001, 1))
         self.assertAlmostEqual(self.pipe.at[0].scale3d.x, 0.4)
         self.assertFalse(self.sheet.props["visible"])
         self.assertLess(self.awning.at[0].scale3d.y, 0.01)
         self.assertEqual(self.awning.at[1].scale3d.y, 0.8)
-        self.assertEqual(len(self.actors), 3)
-        self.assertEqual(self.actors[2].comps[0].data[0, 3], -70.0)
+        self.assertEqual(len(self.actors), 5)
+        self.assertEqual(self.actors[4].comps[0].data[0, 3], -70.0)
         r = self.run_script()
-        self.assertEqual((r["errors"], r["changed"], len(self.actors)), ([], 0, 3))
+        self.assertEqual((r["errors"], r["changed"], len(self.actors)), ([], 0, 5))
         r = self.run_script(GTP_TIDY="0")
-        self.assertEqual((r["errors"], len(self.actors), r["blocks"]), ([], 2, 0))
+        self.assertEqual((r["errors"], len(self.actors), r["blocks"]), ([], 4, 0))
+        self.assertEqual(self.step.at[1].scale3d.z, 1.0)
         self.assertEqual((self.pipe.at[0].scale3d.x, self.awning.at[0].scale3d.y, self.sheet.props["visible"]), (1.0, 0.77, True))
 
 

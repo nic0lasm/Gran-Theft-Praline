@@ -4,7 +4,9 @@ Seen on foot on 23 December, at the corner of McDonald's and at the Archers corn
 - a black slot 28 cm wide, over the whole height of the building, where two fronts meet on a cut corner;
 - downpipes as thick as a leg, when a Lyon one is about 10 cm across;
 - "retracted" awnings that hang like a wrinkled sheet over the sign of the shop, and striped awnings on chains
-  that have none.
+  that have none;
+- in front of the doors, a slab of rough rubble for a doorstep, doormats that stand on edge like a block of
+  foam, and orange heaps of leaves out of a drawing.
 Centimetres and degrees of the Unreal tables; a module looks along (cos yaw, sin yaw).
 """
 
@@ -16,6 +18,7 @@ CORNER_CM = (15.0, 130.0)   # a cut corner; wider ones are turrets, narrower one
 PROUD_CM, OVERLAP_CM, BACK_CM = 4.0, 4.0, 12.0
 PIPE_CM = 14.0              # collars included
 PIPE, SHEET, STRIPED = "W14-42", "W1-45", "W1-46"
+LITTER = ("W14-39", "W14-34", "W14-62")            # doorstep, doormat, heap of leaves: the ids of catalogue
 NO_AWNING = ("McDonald's", "Starbucks", "Five Guys")
 
 
