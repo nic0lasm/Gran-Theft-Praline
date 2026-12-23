@@ -1,0 +1,21 @@
+# Distant passers-by: City Sample's own dressed man and woman for the far crowd (Epic content, out of Git).
+# About 0.6 MB, editor closed, from the repository's root:
+#   python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/far_people_files.txt
+Crowd/VAT/Meshes/SM_m_tal_nrw_combined.*
+Crowd/VAT/Meshes/SM_f_tal_nrw_combined.*
+Crowd/VAT/Materials/MI_VAT_m_nrw_combined_SM_m_tal_nrw_combined.*
+Crowd/VAT/Materials/MI_VAT_m_nrw_combined_SM_f_tal_nrw_combined.*
+Crowd/VAT/Textures/TX_m_tal_nrw_combined.*
+Crowd/VAT/Textures/TX_f_tal_nrw_combined.*
+Crowd/VAT/TX_m_tal_BonePosition.*
+Crowd/VAT/TX_m_tal_BoneRotation.*
+Crowd/VAT/TX_f_tal_BonePosition.*
+Crowd/VAT/TX_f_tal_BoneRotation.*
+# What their material needs; the last five are already in the project (left untouched).
+Crowd/Character/Shared/Materials/M_m_nrw_combined.*
+Crowd/Character/Shared/Textures/hair_bar.*
+Crowd/Character/Shared/Textures/skin_bar.*
+Crowd/VAT/Materials/ML_BoneAnimation.*
+Crowd/VAT/MaterialFunctions/GetFrame.*
+Crowd/VAT/MaterialFunctions/UnpackBoneWeights.*
+Material/MaterialFunction/HSVtoRGB_v2.*

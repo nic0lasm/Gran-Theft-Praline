@@ -1,0 +1,112 @@
+// Distant passers-by walk without sliding nor jumping (GTPFarPeople.h).
+//
+//   g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/far_people_test.cpp -o far_people_test
+//
+// A crowd is played for ten minutes at 60 images a second with changing speeds, as the material would show it.
+
+#include "GTPFarPeople.h"
+
+#include <cstdio>
+
+using namespace GTPFarPeople;
+
+static int Failures = 0;
+
+static void Check(bool bOk, const char* What)
+{
+	std::printf("%s  %s\n", bOk ? "ok  " : "FAIL", What);
+	Failures += bOk ? 0 : 1;
+}
+
+int main()
+{
+	const FClip Idle{0.f, 320.f};
+	const FClip Walk{320.f, 110.f};
+	const float FrameRate = 30.f;
+	const float ClipSpeed = 112.f;
+
+	static_assert(sizeof(FPlayback) == CustomFloats * sizeof(float), "the material reads five floats");
+	{
+		const float Values[CustomFloats] = {1.f, 2.f, 3.f, 4.f, 5.f};
+		FPlayback P;
+		P.FirstFrame = Values[0];
+		P.Frames = Values[1];
+		P.Rate = Values[2];
+		P.Looping = Values[3];
+		P.StartTime = Values[4];
+		const float* Raw = &P.FirstFrame;
+		Check(Raw[0] == 1.f && Raw[1] == 2.f && Raw[2] == 3.f && Raw[3] == 4.f && Raw[4] == 5.f, "the five numbers are in the order of the material");
+	}
+	Check(std::fabs(WalkRate(ClipSpeed, ClipSpeed, 1.f) - 1.f) < 1e-5f, "at the speed of the clip it is played as it is");
+	Check(WalkRate(140.f, ClipSpeed, 1.06f) < WalkRate(140.f, ClipSpeed, 0.94f), "a tall person makes fewer steps");
+	Check(WalkRate(700.f, ClipSpeed, 1.f) <= FastestRate && WalkRate(10.f, ClipSpeed, 1.f) >= SlowestRate, "legs neither race nor freeze");
+	Check(WalkRate(100.f, 0.f, 1.f) == 1.f, "no speed known for the clip: played as it is");
+	{
+		// A change of speed keeps the foot where it is: the phase does not jump.
+		const double Now = 1234.5;
+		const FPlayback Slow = Play(Walk, 1.f, 0.37f, Now - 7.3, FrameRate);
+		const float Before = PhaseAt(Slow, Now, FrameRate);
+		const FPlayback Fast = Play(Walk, 1.6f, Before, Now, FrameRate);
+		Check(std::fabs(PhaseAt(Fast, Now, FrameRate) - Before) < 0.002f, "a change of speed does not make him skip a step");
+	}
+	{
+		bool bApart = true;
+		for (int Person = 1; Person < 300; ++Person)
+		{
+			const float D = std::fabs(FirstPhase(Person) - FirstPhase(Person - 1));
+			bApart = bApart && std::fmin(D, 1.f - D) > 0.2f && FirstPhase(Person) >= 0.f && FirstPhase(Person) < 1.f;
+		}
+		Check(bApart, "two people who follow each other never walk in step");
+	}
+
+	// Ten minutes of 300 people.
+	int Writes = 0, OutOfClip = 0, Jumps = 0;
+	double WorstSlide = 0.0;
+	const double Dt = 1.0 / 60.0;
+	for (int Person = 0; Person < 300; ++Person)
+	{
+		FPlayback Shown;
+		bool bShown = false;
+		float LastFrame = 0.f;
+		double Start = 0.0;
+		for (int Image = 0; Image < 36000; ++Image)
+		{
+			const double Now = 5.0 + Image * Dt;
+			// Walks for 40 s, stands 6 s, and his speed drifts a little all the time.
+			const double Beat = std::fmod(Now + Person * 3.7, 46.0);
+			const bool bStands = Beat > 40.0;
+			const float Speed = bStands ? 0.f : 130.f + 25.f * static_cast<float>(std::sin(Now * 0.2 + Person));
+			const FClip& Clip = Speed < StandingSpeed ? Idle : Walk;
+			const float Rate = Speed < StandingSpeed ? 1.f : WalkRate(Speed, ClipSpeed, 1.f);
+			const bool bNewClip = !bShown || std::fabs(Shown.FirstFrame - Clip.FirstFrame) > 0.5f;
+			if (!bShown || MustChange(Shown, Clip, Rate))
+			{
+				Shown = Play(Clip, Rate, bShown ? PhaseAt(Shown, Now, FrameRate) : FirstPhase(Person), Now, FrameRate);
+				bShown = true;
+				++Writes;
+				Start = Now;
+			}
+			const float Frame = FrameAt(Shown, Now, FrameRate);
+			OutOfClip += Frame < Clip.FirstFrame - 0.01f || Frame > Clip.FirstFrame + Clip.Frames + 0.01f ? 1 : 0;
+			if (!bNewClip && Now > Start)
+			{
+				float Step = Frame - LastFrame;
+				Step += Step < -Clip.Frames * 0.5f ? Clip.Frames : 0.f;
+				Jumps += Step < 0.f || Step > 2.5f ? 1 : 0;
+			}
+			if (Speed >= StandingSpeed)
+			{
+				WorstSlide = std::fmax(WorstSlide, std::fabs(static_cast<double>(Shown.Rate * ClipSpeed - Speed)) / static_cast<double>(Speed));
+			}
+			LastFrame = Frame;
+		}
+	}
+	const double WritesPerImage = Writes / 36000.0;
+	std::printf("300 people, 10 min: %.1f people written per image, feet off by %.0f %% of the speed at worst\n", WritesPerImage, WorstSlide * 100.0);
+	Check(OutOfClip == 0, "a walk never shows a frame of somebody standing");
+	Check(Jumps == 0, "no pose jumps while he keeps walking");
+	Check(WorstSlide < 0.10, "his feet follow his speed within 10 %");
+	Check(WritesPerImage < 3.0, "fewer than one person in a hundred is written per image");
+	std::printf("%d failures\n", Failures);
+	return Failures == 0 ? 0 : 1;
+}
