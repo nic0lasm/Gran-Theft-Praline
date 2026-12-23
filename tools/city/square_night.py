@@ -1,13 +1,16 @@
-"""Light place Bellecour at night, in the file of night lights the game reads (plain Python, outside the editor).
+"""Light place Bellecour and the streets that leave it north at night, in the file of night lights the game reads (plain Python, outside the editor).
 
   python3 square_night.py <project>/Content/Environment/Data/NightLights.csv [--undo]
 
 On 23 December the middle of the square was black: its lamps stand along the trees, up to 80 m away, and
 each lit as one lantern when the post carries five. Run after unreal/place_square_set.py, any number of times:
   lamps    the posts of the square give 9,000 lm (five lanterns of 1,800) and reach 35 m;
-  statue   four floodlights on the lawn of Louis XIV, aimed at the rider;
+  statue   four floodlights round Louis XIV, level with the top of the pedestal and turned up at the rider:
+           from the lawn, as first built, they gave the white stone below him three times his own light;
   middle   lights without a post, 30 m up, a warm glow of 3 to 5 lux: enough to tell a face at ten metres.
-           None casts a shadow: the budget of shadowed lights stays with the lamps.
+           None casts a shadow: the budget of shadowed lights stays with the lamps;
+  streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
+           between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black.
 The rows added or changed carry a last column, "by", that --undo reads; the game ignores it.
 """
 
@@ -24,8 +27,17 @@ LAMP_LM, LAMP_REACH_CM = 9000.0, 3500.0
 GLOW = dict(height_cm=3000.0, lumens=34000.0, kelvin=3300.0, radius_cm=8000.0)
 GRID_CM, TURN_DEG, EDGE_CM = 5000.0, 21.5, 2600.0       # along the streets, that far inside the square
 GROUND_CM = -110.0
-FLOOD = dict(width_cm=40.0, height_cm=30.0, lumens=9000.0, kelvin=3600.0, radius_cm=2500.0)
-STATUE, RIDER_CM, FLOOD_AT_CM = (-8800.0, 57520.0), 850.0, 800.0
+FLOOD = dict(width_cm=40.0, height_cm=30.0, lumens=13500.0, kelvin=3600.0, radius_cm=2500.0)
+STATUE, RIDER_CM, FLOOD_AT_CM = (-8800.0, 57520.0), 850.0, 1200.0
+FLOOD_CM, FLOOD_UP_DEG = 430.0, 62.0         # the top of the pedestal
+HUNG = dict(height_cm=900.0, lumens=6500.0, kelvin=3300.0, radius_cm=2600.0)
+STREET_CM, STEP_CM = 5.0, 2000.0            # the ground of these streets, one light every that far
+STREETS = {                                 # the middle of the street, from the square to the north
+    "republique": [(7955.0, 54000.0), (16040.0, 33000.0)],
+    "herriot": [(3300.0, 54850.0), (4040.0, 53000.0), (4130.0, 52000.0), (4320.0, 51200.0), (4160.0, 47300.0),
+                (4430.0, 46500.0), (4500.0, 43000.0), (4455.0, 39500.0), (4580.0, 31200.0)],
+    "between": [(5100.0, 47480.0), (7065.0, 47895.0), (9200.0, 48340.0)],
+}
 MARK = "square_night"
 
 
@@ -68,13 +80,39 @@ def glows(outline):
 
 
 def floods():
-    """(x, y, z, yaw, pitch) of the floodlights: at the four corners of the pedestal, low, looking up."""
+    """(x, y, z, yaw, pitch) of the floodlights: out from the four corners of the pedestal, turned up."""
     out = []
     for k in range(4):
         a = math.radians(TURN_DEG + 45.0 + 90.0 * k)
-        z = GROUND_CM + 40.0
-        out.append((STATUE[0] + FLOOD_AT_CM * math.cos(a), STATUE[1] + FLOOD_AT_CM * math.sin(a), z,
-                    math.degrees(a) % 360.0 - 180.0, math.degrees(math.atan2(RIDER_CM - z, FLOOD_AT_CM))))
+        out.append((STATUE[0] + FLOOD_AT_CM * math.cos(a), STATUE[1] + FLOOD_AT_CM * math.sin(a), FLOOD_CM,
+                    math.degrees(a) % 360.0 - 180.0, FLOOD_UP_DEG))
+    return out
+
+
+def beam(x, y, z):
+    """What the four floodlights send to a point, whatever way its surface looks (lux)."""
+    total = 0.0
+    for fx, fy, fz, yaw, pitch in floods():
+        dx, dy, dz = x - fx, y - fy, z - fz
+        d = math.sqrt(dx * dx + dy * dy + dz * dz)
+        ya, pi = math.radians(yaw), math.radians(pitch)
+        ahead = (dx * math.cos(ya) + dy * math.sin(ya)) * math.cos(pi) + dz * math.sin(pi)
+        total += FLOOD["lumens"] / math.pi * max(0.0, ahead / d) / (d / 100.0) ** 2
+    return total
+
+
+def hung():
+    """Where the lights of the streets go: evenly along the middle, half a step from both ends."""
+    out = []
+    for line in STREETS.values():
+        legs = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:])]
+        n = max(1, round(sum(legs) / STEP_CM))
+        for k in range(n):
+            at, i = (k + 0.5) * sum(legs) / n, 0
+            while at > legs[i]:
+                at, i = at - legs[i], i + 1
+            t = at / legs[i]
+            out.append(tuple(round(p + t * (q - p), 1) for p, q in zip(line[i], line[i + 1])))
     return out
 
 
@@ -101,6 +139,8 @@ def lit(rows, outline):
         out.append(r)
     new = [dict(kind="glow", x=x, y=y, z=GROUND_CM + GLOW["height_cm"], yaw=0, pitch=0, width_cm=0, height_cm=0,
                 lumens=GLOW["lumens"], kelvin=GLOW["kelvin"], radius_cm=GLOW["radius_cm"]) for x, y in glows(outline)]
+    new += [dict(kind="glow", x=x, y=y, z=STREET_CM + HUNG["height_cm"], yaw=0, pitch=0, width_cm=0, height_cm=0,
+                 lumens=HUNG["lumens"], kelvin=HUNG["kelvin"], radius_cm=HUNG["radius_cm"]) for x, y in hung()]
     # "shop": the game makes a rectangle that shines one way of it
     new += [dict(FLOOD, kind="shop", x=round(x, 1), y=round(y, 1), z=z, yaw=round(yaw, 1), pitch=round(pitch, 1))
             for x, y, z, yaw, pitch in floods()]
@@ -139,9 +179,10 @@ def main():
         w.writeheader()
         w.writerows(rows)
     mine = [r for r in rows if (r.get("by") or "").startswith(MARK)]
-    print("night lights: %d rows, %d lamps of the square brighter, %d glows, %d floodlights, middle %.1f lux" % (
+    print("night lights: %d rows, %d lamps of the square brighter, %d glows, %d floodlights, "
+          "middle %.1f lux, rue de la Republique %.1f lux" % (
         len(rows), sum(":" in r["by"] for r in mine), sum(r["kind"] == "glow" for r in mine),
-        sum(r["kind"] == "shop" for r in mine), lux(rows, -9000.0, 60000.0)))
+        sum(r["kind"] == "shop" for r in mine), lux(rows, -9000.0, 60000.0), lux(rows, 10650.0, 47000.0, STREET_CM)))
     return 0
 
 

@@ -47,13 +47,26 @@ class Night(unittest.TestCase):
             self.assertGreater(n.lux(rows, x, y), 2.0)
             self.assertLess(n.lux(rows, x, y), 8.0)
 
-    def test_the_floodlights_look_at_the_rider_and_no_glow_leaves_the_square(self):
+    def test_the_floodlights_light_the_rider_and_spare_the_pedestal(self):
         for x, y, z, yaw, pitch in n.floods():
             d = math.hypot(n.STATUE[0] - x, n.STATUE[1] - y)
             self.assertAlmostEqual(x + d * math.cos(math.radians(yaw)), n.STATUE[0], delta=1)
             self.assertAlmostEqual(y + d * math.sin(math.radians(yaw)), n.STATUE[1], delta=1)
-            self.assertAlmostEqual(z + d * math.tan(math.radians(pitch)), n.RIDER_CM, delta=1)
+        sx, sy = n.STATUE
+        rider = n.beam(sx, sy, n.RIDER_CM)
+        self.assertTrue(55 < rider < 90)                                      # as bright as on 23 December
+        for z in (0.0, 150.0, 350.0):
+            for dx, dy in ((150, 0), (0, 150), (-150, 0), (0, -150)):
+                self.assertLess(n.beam(sx + dx, sy + dy, z), 0.75 * rider)
         self.assertTrue(8 <= len(n.glows(n.ring())) <= 20)
+
+    def test_the_middle_of_the_streets_can_be_seen(self):
+        rows = [r for r in n.lit([], n.ring()) if r["kind"] == "glow"]
+        self.assertLessEqual(len(n.hung()), 30)
+        for x, y in ((8725, 52000), (10650, 47000), (11805, 44000), (14885, 36000), (4130, 52000), (4455, 42000), (7065, 47895)):
+            self.assertTrue(3.0 < n.lux(rows, x, y, n.STREET_CM) < 10.0, (x, y, n.lux(rows, x, y, n.STREET_CM)))
+        for x, y in n.hung():
+            self.assertFalse(n.inside(n.ring(), x, y))
 
 
 if __name__ == "__main__":

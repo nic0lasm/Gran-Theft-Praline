@@ -56,7 +56,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    `T_PhotoFronts_<block>.png` and `<block>.manifest.json`; the ground floors get the sharpest scale
    that fits an atlas of 4096 × 4096. Python needs numpy, opencv-python and Pillow, scipy and pyproj for
    `street.py`, trimesh for `gap.py`. `calm.py <atlas> <new atlas>` then takes the colour specks out of the dark
-   shop windows listed in it.
+   shop windows listed in it, and lifts what the picture has as a black hole; `joinery.py <atlas> <new atlas>` draws
+   again the glass that a picture shows only through a hedge (the restaurant at the corner of place Bellecour).
 6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor, with `GTP_PHOTO_FRONTS_MAP=<copy>`: the result goes to a
    copy of the city map, and the city map itself is refused, because it is not in Git. `GTP_PHOTO_FRONTS=0` makes

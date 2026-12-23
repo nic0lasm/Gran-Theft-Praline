@@ -46,17 +46,20 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    photographiés, à la place des volumes unis (`tools/city/photo_blocks/README.md`). Attendu au rapport : 25 entrées dans
    `blocks`, 6 dans `cells`, `placed` 26, `solid` et `hulls` vides (relus dans la carte rouverte : aucun mur invisible autour des
    immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
-   des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
+   des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0`. La nuit, une fenêtre sur trois est allumée, d'une teinte
+   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
-   au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `errors` vide ; `GTP_WINTER_TREES=0` rend les
-   arbres d'avant ;
+   au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `still` égal à `components`, `errors` vide.
+   Le vent de ces arbres est arrêté : vu de près, il dessinait des troncs en morceaux (`GTP_WINTER_TREES_WIND=1` le rend) ;
+   `GTP_WINTER_TREES=0` rend les arbres d'avant ;
 9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
    étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
-   `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
+   `errors` vide ; `GTP_SHOPS=0` rend les étagères. La nuit, les pièces sont deux fois plus claires et plus
+   chaudes que le jour (`GTP_SHOPS_NIGHT=0` : comme le jour) ;
 10. `tidy_republique.py`, avec `GTP_TIDY_MAP` : un montant de pierre sur la fente noire des coins coupés, des gouttières à
    leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
    6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
@@ -76,9 +79,12 @@ Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
 
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
-éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs au pied de Louis XIV, lueur au centre).
-Attendu : 103 lampes, 15 lueurs, 4 projecteurs, environ 3,5 lux au milieu. À relancer si l'étape 5 est refaite ; `--undo` rend
-le fichier.
+éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
+le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
+9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont à la hauteur du haut du socle et tournés vers le
+cavalier : il garde sa lumière, le socle en reçoit de trois à six fois moins qu'avant.
+Attendu : 103 lampes, 40 lueurs, 4 projecteurs, environ 3,5 lux au milieu de la place et 5 au milieu de la rue de la
+République. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs
 

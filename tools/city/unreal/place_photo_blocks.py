@@ -13,7 +13,8 @@ Steps (idempotent):
      photographed above their ground floor, and the plain volumes behind the photographs, into
      /Game/Environment/City/<Zone>/PhotoBlocks; check every bound
   2. two masters: M_City_PhotoBlock, and M_City_PhotoBlockLamp for the windows: nothing by day, one in
-     three lit at night, each by its random number (vertex colour)
+     three lit at night, each by its random number (vertex colour): warm bulbs of several tints, curtains
+     more or less drawn, the bars of the window from close up (GTP_PHOTO_BLOCKS_LAMPS, their light: 0.30)
   3. open the copy; the actors SM_Backdrop_* of these cells show the new mesh (the old ones stay in the
      project, for the original map); the plain fronts of the south side (Horizon_PlaceBellecour_Front*)
      go; the blocks are placed in the outliner folder City/PhotoBlocks; save
@@ -57,8 +58,28 @@ NANITE = os.environ.get("GTP_KIT_NANITE", "1" if sys.platform == "win32" else "0
 BOUNDS_TOLERANCE_CM = 5.0
 ALBEDO = 0.8                # as place_photo_fronts.py: a photograph holds the light of its day
 LIT_SHARE = 0.33
-WINDOW_NIGHT_SCREEN = 0.30
-LAMP_COLOUR = (1.0, 0.72, 0.42)
+WINDOW_NIGHT_SCREEN = float(os.environ.get("GTP_PHOTO_BLOCKS_LAMPS", "0.30"))
+# A window lit from inside. UV.x goes up the window and UV.y across it (build.py), Number is its random number: the
+# bulb, warm but not one of ten, how bright, curtains more or less drawn, a sheer in one of three; the frame of the
+# window and its bars, which fade away between 40 and 80 m, thinner than a pixel.
+LAMP_HLSL = r"""
+float n = round(Number * 255.0);
+float a = frac(n * 0.6180340), b = frac(n * 0.7548777), c = frac(n * 0.5698403), e = frac(n * 0.8191725);
+float x = abs(UV.y - 0.5) * 2.0, y = saturate(UV.x);
+float3 bulb = lerp(float3(1.0, 0.40, 0.11), float3(1.0, 0.60, 0.29), a);
+bulb = b > 0.9 ? float3(0.55, 0.70, 1.0) * 0.55 : bulb;
+float detail = saturate(2.0 - Dist / 4000.0);
+float open = lerp(0.30, 1.05, c);
+float drape = smoothstep(open - 0.04, open + 0.04, x);
+float fold = 1.0 + 0.22 * detail * sin(UV.y * 70.0 + n);
+float room = lerp(0.50, 1.15, smoothstep(0.0, 0.95, y)) * (1.0 - 0.35 * x * x);
+float light = lerp(room, 0.42 * fold * (0.75 + 0.35 * y), drape);
+light = e > 0.66 ? lerp(light, 0.62 * (0.8 + 0.3 * y) * fold, 0.8) : light;
+float bar = max(step(abs(UV.y - 0.5), 0.035), step(abs(y - 0.70), 0.012));
+bar = max(bar, max(step(0.91, x), max(step(y, 0.03), step(0.97, y))));
+light *= lerp(0.80, lerp(1.0, 0.06, bar), detail);
+return bulb * light * lerp(0.55, 1.35, b * 1.11 - 0.11 * step(0.9, b));
+"""
 
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
@@ -175,8 +196,16 @@ def lamp_master():
     g.link(g.pair(times, g.pair(minus, g.pair(times, hour, g.scalar("LitShare", LIT_SHARE)), red),
                   g.node(unreal.MaterialExpressionConstant, r=1000.0)), over)
     g.pin(over, unreal.MaterialProperty.MP_OPACITY_MASK)
-    tint = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*LAMP_COLOUR, 1.0))
-    glow = g.pair(times, tint, g.scalar("NightScreen", WINDOW_NIGHT_SCREEN))
+    pins = []
+    for name in ("UV", "Number", "Dist"):
+        pins.append(unreal.CustomInput())
+        pins[-1].set_editor_property("input_name", name)
+    window = g.node(unreal.MaterialExpressionCustom, code=LAMP_HLSL, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                    description="LitWindow", inputs=pins)
+    g.link(g.node(unreal.MaterialExpressionTextureCoordinate), window, "UV")
+    g.link(red, window, "Number")
+    g.link(g.node(unreal.MaterialExpressionPixelDepth), window, "Dist")
+    glow = g.pair(times, window, g.scalar("NightScreen", WINDOW_NIGHT_SCREEN))
     inverse = getattr(unreal, "MaterialExpressionEyeAdaptationInverse", None)
     if inverse is not None:
         glow = g.pair(times, glow, g.node(inverse))

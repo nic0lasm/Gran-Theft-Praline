@@ -32,8 +32,9 @@ except ImportError:         # needs opencv
     ground = None
 try:
     import calm
+    import joinery
 except ImportError:         # needs opencv
-    calm = None
+    calm = joinery = None
 
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
@@ -208,6 +209,21 @@ class PhotoFronts(unittest.TestCase):
         img[150:, 300:400] = 0
         ground.cover(img, 2.0, [2.3, 0, 3.3, 0.9], [0.5, 0, 0.8, 0.9], True)
         self.assertGreater(img[:, 295:405].min(), 140)
+
+    @unittest.skipUnless(joinery, "opencv is not installed")
+    def test_the_glass_drawn_again_stays_in_its_frame_and_is_lit_from_inside(self):
+        front = dict(left=10, right=310, top=20, sill=157, foot=227, parts=(("panes", 10, 210, 2), ("door", 210, 310, 2)))
+        atlas = np.full((260, 330, 3), 128, np.uint8)
+        out = joinery.redraw(atlas, front)
+        self.assertEqual(out.shape, atlas.shape)
+        inner = np.zeros(atlas.shape[:2], bool)
+        inner[20:227, 10:310] = True
+        self.assertTrue((out[~inner] == 128).all())                     # the photograph around it is not touched
+        self.assertTrue((out == joinery.redraw(atlas, front)).all())    # the same drawing every time
+        glass, base = out[30:150, 20:200], out[165:225, 14:206].reshape(-1, 3).mean(0)
+        self.assertGreater(glass[:, :, 2].mean(), glass[:, :, 0].mean())
+        self.assertLess(glass.mean(), 90)
+        self.assertGreater(base[2], 2 * base[1])                        # red wood
 
     @unittest.skipUnless(calm, "opencv is not installed")
     def test_dark_glass_loses_its_specks_and_the_rest_is_left_alone(self):

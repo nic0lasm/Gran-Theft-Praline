@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -62,6 +63,39 @@ class Volumes(unittest.TestCase):
         self.assertAlmostEqual(area, 12.0)
         self.assertEqual(p[:, :, 1].max(), 3.0)
         self.assertEqual(len(n), len(p))
+
+    def test_a_wall_bent_by_a_hair_is_one_front(self):
+        """Its bays are drawn from the normal, 600 m from the origin of the map: a fifth of a degree moves them by 2 m."""
+        turn = np.radians([90.0, 90.2, 89.9, 0.0])                     # three pieces of a front, then the side street
+        at = [np.array([10.0, 530.0])]
+        for t in turn:
+            at.append(at[-1] + 8 * np.array([np.sin(t), -np.cos(t)]))
+        walls = [solid.prism_wall(a, b, 0, 4) for a, b in zip(at, at[1:])]
+        tris, n = np.concatenate([w[0] for w in walls]), np.concatenate([w[1] for w in walls])
+        out = solid.one_front(tris, n)
+        self.assertEqual(len(np.unique(out[:6], axis=0)), 1)
+        self.assertGreater(np.abs(out[6] - out[0]).max(), 0.5)
+        self.assertLess(np.degrees(np.arccos((out * n).sum(1).clip(-1, 1))).max(), 3)
+        along = tris[:6].reshape(-1, 3)[:, [0, 2]] @ out[0][[0, 2]]
+        self.assertEqual(len(np.unique(np.floor(along / solid.BAND))), 1)              # one building from end to end
+
+    def test_two_walls_of_a_front_keep_their_normals_in_the_file(self):
+        p = np.array([[[0, 0, 0], [0, 4, 0], [8, 4, 0]], [[8, 4, 0], [8, 0, 0], [0, 0, 0]]], float)
+        n = np.repeat(np.array([[0.0, 0, 1], [0.0018, 0, 1]])[:, None], 3, 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.glb")
+            b.write_glb(path, "a", dict(Plain=dict(P=p, N=n)))
+            got = next(b.read_nodes(path))["N"]
+        self.assertEqual([len(np.unique(t, axis=0)) for t in got], [1, 1])
+
+    def test_a_torn_side_takes_the_wall_of_the_map_up_to_its_eaves(self):
+        wall, front = solid.prism_wall((0, 0), (0, 30), -1, 28), solid.prism_wall((0, 30), (-20, 30), -1, 28)
+        tris, n = np.concatenate([wall[0], front[0]]), np.concatenate([wall[1], front[1]])
+        level = np.maximum(3.6, b.by_a_line([[0, 0, 0, 30, 22.0]], tris))
+        low, _ = solid.below(tris, n, level)
+        side = np.abs(low[:, :, 0]).max(1) < 0.1
+        self.assertAlmostEqual(low[side][:, :, 1].max(), 22.0 + b.LAP)
+        self.assertAlmostEqual(low[~side][:, :, 1].max(), 3.6)
 
     def test_two_buildings_of_a_cell_are_told_apart(self):
         house = np.array([[(0, 0, 0), (0, 5, 0), (5, 5, 0)], [(0, 0, 0), (5, 5, 0), (5, 0, 0)]], float)

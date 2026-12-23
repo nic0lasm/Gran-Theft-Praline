@@ -21,8 +21,14 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 
 `place-bellecour.json`: `box` and `walk`, the area and where the eye goes (x, z in metres); `square`, the ring whose plain
 volumes are removed because `../square_set/` puts the real pavilions and kiosks there; `hung`, the fronts that
-`../photo_fronts/` already has; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
+`../photo_fronts/` already has; `drawn`, the sides of a block that the survey shows torn (x0, z0, x1, z1 and the height of
+the eaves): the plain wall of the map stays there, whole; `returns`, the narrow walls between two fronts, which it does not
+show at all (the two ends, then the heights), laid in the plaster next to them; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
 whole.
+
+The plain walls are drawn by the material of the map from their normal and their place: a normal that turns by a fifth of a
+degree within a wall makes slanted shop windows. `solid.one_front` gives one normal to the pieces of a front, and
+`write_glb` never welds two different ones.
 
 The package holds photographs: it stays out of Git.
 

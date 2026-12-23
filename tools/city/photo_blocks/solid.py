@@ -72,6 +72,15 @@ def grow(mask, metres):
     return cv2.dilate(mask.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n))).astype(bool)
 
 
+def prism_wall(a, b, y0, y1):
+    """(two triangles, their normals) of the wall from a to b (x, z), which looks to the right of the way."""
+    (ax, az), (bx, bz) = a, b
+    length = np.hypot(bx - ax, bz - az)
+    n = ((bz - az) / length, 0.0, (ax - bx) / length)
+    a0, a1, b0, b1 = (ax, y0, az), (ax, y1, az), (bx, y0, bz), (bx, y1, bz)
+    return [(a0, a1, b1), (a0, b1, b0)], [n, n]
+
+
 def prism(polygon, y0, y1, cap=True):
     """(triangles (n, 3, xyz), normals (n, xyz)) of an upright volume, open below."""
     tris, normals = [], []
@@ -79,13 +88,11 @@ def prism(polygon, y0, y1, cap=True):
     for ring in [p.exterior, *p.interiors]:
         r = np.array(ring.coords)
         for (ax, az), (bx, bz) in zip(r, r[1:]):
-            length = np.hypot(bx - ax, bz - az)
-            if length < 0.02:
+            if np.hypot(bx - ax, bz - az) < 0.02:
                 continue
-            n = ((bz - az) / length, 0.0, (ax - bx) / length)
-            a0, a1, b0, b1 = (ax, y0, az), (ax, y1, az), (bx, y0, bz), (bx, y1, bz)
-            tris += [(a0, a1, b1), (a0, b1, b0)]
-            normals += [n, n]
+            t, n = prism_wall((ax, az), (bx, bz), y0, y1)
+            tris += t
+            normals += n
     tris, normals = np.array(tris, float).reshape(-1, 3, 3), np.array(normals, float).reshape(-1, 3)
     if cap:
         t, n = lid(p, y1)
@@ -115,9 +122,9 @@ def storeys(plan, inner, roof, low, step=3.0):
 
 
 def below(tris, normals, y):
-    """The part of the triangles under a level."""
+    """The part of the triangles under a level, or each under its own."""
     out, keep = [], []
-    for t, n in zip(tris, normals):
+    for t, n, y in zip(tris, normals, np.broadcast_to(y, len(tris))):
         poly = []
         for a, b in zip(t, np.roll(t, -1, 0)):
             if a[1] <= y:
@@ -128,3 +135,55 @@ def below(tris, normals, y):
             out.append((poly[0], poly[k], poly[k + 1]))
             keep.append(n)
     return np.array(out, float).reshape(-1, 3, 3), np.array(keep, float).reshape(-1, 3)
+
+
+STRAIGHT = 3.0          # degrees: walls that turn less than this from one another are one front
+BAND = 0.70             # m: the shader draws another building past each step of this across a front
+
+
+def packed(n):
+    """The directions a wall's normal may take in the engine: as it is, or kept on 8 bits."""
+    return [n] + [v / np.hypot(*v) for v in (np.trunc(n * 127), np.round(n * 127))]
+
+
+def one_front(tris, normals):
+    """The normals of the upright triangles, one for a whole front. The facade is drawn by the material from
+    the place along the wall, read from the normal and the distance to the origin of the map: a fifth of a
+    degree between two pieces of a wall moves the bays by two metres, 600 m from there."""
+    out = normals.copy()
+    up = np.flatnonzero(np.abs(normals[:, 1]) < 0.3)
+    if not len(up):
+        return out
+    flat = tris[up][:, :, [0, 2]]
+    n = normals[up][:, [0, 2]]
+    n = n / np.linalg.norm(n, axis=1, keepdims=True)
+    area = np.linalg.norm(np.cross(tris[up][:, 1] - tris[up][:, 0], tris[up][:, 2] - tris[up][:, 0]), axis=1) / 2
+    _, foot = np.unique((flat.reshape(-1, 2) * 50).round().astype(np.int64), axis=0, return_inverse=True)
+    foot = foot.reshape(-1, 3)
+    at = {}
+    for i, corners in enumerate(foot):
+        for c in set(corners):
+            at.setdefault(c, []).append(i)
+    left, close = np.ones(len(up), bool), np.cos(np.radians(STRAIGHT))
+    for seed in np.argsort(-area):
+        if not left[seed]:
+            continue
+        left[seed] = False
+        front, k = [seed], 0
+        while k < len(front):
+            for c in set(foot[front[k]]):
+                for j in at[c]:
+                    if left[j] and n[j] @ n[seed] > close:
+                        left[j] = False
+                        front.append(j)
+            k += 1
+        mean = (n[front] * area[front][:, None]).sum(0)
+        angle, points = np.arctan2(mean[1], mean[0]), flat[front].reshape(-1, 2)
+        for turn in np.radians(sorted(np.arange(-1.5, 1.51, 0.05), key=abs)):     # one building from end to end
+            to = np.array([np.cos(angle + turn), np.sin(angle + turn)])
+            if all(np.ptp(np.floor(points @ v / BAND)) == 0 for v in packed(to)):
+                break
+        else:
+            to = np.array([np.cos(angle), np.sin(angle)])
+        out[up[front]] = np.array([to[0], 0.0, to[1]])
+    return out

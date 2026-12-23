@@ -17,6 +17,7 @@ read. Steps (idempotent):
 
 GTP_SHOPS_MAP is required and never the original map (map_guard.py). GTP_SHOPS=0 gives the shelves back;
 GTP_SHOPS_MAX=4096 doubles the sharpness (8 -> 32 MB of video memory), GTP_SHOPS_GAIN their light (1).
+At night a shop is brighter and warmer than its street (NIGHT); GTP_SHOPS_NIGHT=0 leaves the light of the day.
 """
 
 import json
@@ -42,6 +43,9 @@ SLOTS = (ROOT + "/M_City_ShopRooms", ROOT + "/M_City_ShopRoomsB")     # the save
 ON = os.environ.get("GTP_SHOPS", "1") != "0"
 MAX_SIZE = int(os.environ.get("GTP_SHOPS_MAX", "2048"))
 GAIN = float(os.environ.get("GTP_SHOPS_GAIN", "1"))
+# what the light of the rooms is multiplied by once the lamps are lit: the pictures were made with the white light
+# of a studio, and read blue and duller than the pavement in front of them
+NIGHT = [1.0 + (v - 1.0) * float(os.environ.get("GTP_SHOPS_NIGHT", "1")) for v in (2.1, 1.6, 1.0)]
 ROOMS, FRONTS, PLAN = "T_ShopRooms", "T_ShopFronts", "T_ShopMap"
 
 # P, V: place and view in the frame of the bay, cm (X along the front, Z up). O: the bay's own place in the
@@ -75,6 +79,7 @@ if (f.x > 0 && f.x < 1 && f.z > 0 && f.z < 1) {
 }
 float t = (turn >> 1) / 7.0;                     // bulbs and walls are not the same from shop to shop
 col *= lerp(float3(1.05, 0.97, 0.86), float3(0.95, 1.0, 1.06), t) * (0.85 + 0.3 * frac(t * 3.7));
+col *= lerp(float3(1.0, 1.0, 1.0), float3(%(red).3f, %(green).3f, %(blue).3f), saturate(Night));
 return col * Glow * %(gain).4f;
 """
 
@@ -107,6 +112,16 @@ def import_texture(name):
         tex.set_editor_property(k, v)
     eal.save_loaded_asset(tex)
     return tex
+
+
+def weather_module():
+    folder = os.path.join(REPO, "tools", "environment", "unreal")
+    if not os.path.exists(os.path.join(folder, "gtp_weather.py")):
+        return None
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import gtp_weather
+    return gtp_weather
 
 
 def furnish(mat, plan, tex):
@@ -153,13 +168,17 @@ def furnish(mat, plan, tex):
     for pin, name, kind in (("Plan", PLAN, kinds.SAMPLERTYPE_LINEAR_GRAYSCALE), ("Rooms", ROOMS, kinds.SAMPLERTYPE_COLOR),
                             ("Fronts", FRONTS, kinds.SAMPLERTYPE_COLOR)):
         feeds.append((pin, node(unreal.MaterialExpressionTextureObject, texture=tex[name], sampler_type=kind)))
+    weather = weather_module()
+    feeds.append(("Night", node(unreal.MaterialExpressionConstant, r=0.0) if weather is None else
+                  node(unreal.MaterialExpressionCollectionParameter, collection=weather.collection(), parameter_name="CityLights")))
     pins = []
     for name, _ in feeds:
         i = unreal.CustomInput()
         i.set_editor_property("input_name", name)
         pins.append(i)
     code = CODE % dict(x=plan["map_corner_cm"][0], y=plan["map_corner_cm"][1], step=plan["map_step_cm"],
-                       w=plan["map_size"][0], h=plan["map_size"][1], size=float(MAX_SIZE), gain=plan["gain"] * GAIN)
+                       w=plan["map_size"][0], h=plan["map_size"][1], size=float(MAX_SIZE), gain=plan["gain"] * GAIN,
+                       red=NIGHT[0], green=NIGHT[1], blue=NIGHT[2])
     room = node(unreal.MaterialExpressionCustom, code=code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                 description="ShopRooms", inputs=pins)
     for name, source in feeds:

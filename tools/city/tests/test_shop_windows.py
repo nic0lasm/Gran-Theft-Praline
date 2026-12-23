@@ -67,7 +67,7 @@ class Glass(unittest.TestCase):
     def test_the_room_takes_the_place_of_the_shelves(self):
         unreal = types.ModuleType("unreal")
         kinds = {k: type("MaterialExpression" + k, (Node,), {}) for k in (
-            "Custom", "Multiply", "TransformPosition", "Constant3Vector", "TruncateLWC", "PixelDepth", "TextureObject")}
+            "Custom", "Multiply", "TransformPosition", "Constant", "Constant3Vector", "TruncateLWC", "PixelDepth", "TextureObject")}
         for k, cls in kinds.items():
             setattr(unreal, "MaterialExpression" + k, cls)
         any_name = type("AnyName", (), {"__getattr__": lambda self, k: k})()
