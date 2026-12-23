@@ -1093,10 +1093,10 @@ FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Toward
 		return TEXT("no capsule");
 	}
 	// His own shape without what he steps over, 80 cm each way.
-	const float Step = Movement->MaxStepHeight;
+	const float StepUp = Movement->MaxStepHeight;
 	const float Radius = Capsule->GetScaledCapsuleRadius();
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - Step * 0.5f));
-	const FVector From = Character.GetActorLocation() + FVector(0.0, 0.0, Step * 0.5f + 2.f);
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - StepUp * 0.5f));
+	const FVector From = Character.GetActorLocation() + FVector(0.0, 0.0, StepUp * 0.5f + 2.f);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPGtaRunRound), false, &Character);
 	FString Blocker = TEXT("nothing he cannot step over");
 	int32 Free = 0;
