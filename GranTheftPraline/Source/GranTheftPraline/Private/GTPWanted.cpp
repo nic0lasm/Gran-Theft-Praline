@@ -964,7 +964,8 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 	}
 	// The same place as in the ring: ground under it, room to pull away, nobody on it, out of the player's sight.
 	FTransform Found;
-	const auto IsFree = [this, &Lanes, &CarsOnTheRoad, &Found](int InLane, int InPoint)
+	int32 NoRoom = 0, Taken = 0, Seen = 0;
+	const auto IsFree = [this, &Lanes, &CarsOnTheRoad, &Found, &NoRoom, &Taken, &Seen](int InLane, int InPoint)
 	{
 		const TArray<FVector>& Points = Lanes[InLane].Points;
 		FVector Location = Points[InPoint];
@@ -979,13 +980,20 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 		{
 			if (FVector::Dist2D(Other, Location) < PoliceSpawnRoomCm)
 			{
+				++NoRoom;
 				return false;
 			}
 		}
 		const FTransform Spot((Points[InPoint + 1] - Points[InPoint]).GetSafeNormal2D().Rotation(), Location);
 		FString TakenBy;
-		if (!IsSpawnPlaceClear(Spot, Ground, false, TakenBy) || Network->IsSeenByPlayer(Location))
+		if (!IsSpawnPlaceClear(Spot, Ground, false, TakenBy))
 		{
+			++Taken;
+			return false;
+		}
+		if (Network->IsSeenByPlayer(Location))
+		{
+			++Seen;
 			return false;
 		}
 		Found = Spot;
@@ -994,13 +1002,16 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 	FRandomStream& Dice = const_cast<FRandomStream&>(Random);
 	const auto PickLane = [&Dice](int Count) { return Dice.RandRange(0, Count - 1); };
 	const float Nearest = bFarSpawn ? ReplacementMinDistance : MinSpawnDistance;
-	const float Farthest = bFarSpawn ? FMath::Max(ReplacementMinDistance * 1.2f, LeashDistance * 0.85f) : MaxSpawnDistance;
+	const float Farthest = bFarSpawn ? FMath::Max(ReplacementMinDistance * 1.2f, LeashDistance * 0.85f)
+		: TailSearch.FarthestM(TailLookedS, MaxSpawnDistance * 0.01f) * 100.f;
+	// Every 10 m of road: 8 looks for the ring, as many more for a place further back.
+	const int32 MaxLooks = Farthest > MaxSpawnDistance && !bFarSpawn ? 16 : 8;
 	const FPoliceUpstreamLanes View{Lanes};
 	GTPPoliceUpstream::FPlace Place;
 	// Two walks: where two roads lead to his, the other one may have the place the first has not.
 	for (int32 Walk = 0; Walk < 2; ++Walk)
 	{
-		if (GTPPoliceUpstream::Find(View, OnLane, AtPoint, static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y), Nearest, Farthest, 1000.f, 8,
+		if (GTPPoliceUpstream::Find(View, OnLane, AtPoint, static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y), Nearest, Farthest, 1000.f, MaxLooks,
 			PickLane, IsFree, Place))
 		{
 			OutLane = Place.Lane;
@@ -1009,6 +1020,12 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 			OutAlongM = Place.Along * WantedCmToM;
 			return true;
 		}
+	}
+	if (const double Now = GetWorld()->GetTimeSeconds(); Now >= NextNoUpstreamLog)
+	{
+		NextNoUpstreamLog = Now + 2.0;
+		GTP_TRACE(LogGTPWanted, TEXT("police: no place on his road behind him, %.0f to %.0f m away (lane %d): %d within %.0f m of a car, %d with a car or somebody on the spot, %d in the player's view"),
+			Nearest * WantedCmToM, Farthest * WantedCmToM, OnLane, NoRoom, PoliceSpawnRoomCm * WantedCmToM, Taken, Seen);
 	}
 	return false;
 }
@@ -1203,6 +1220,11 @@ bool AGTPPoliceDirector::SpawnUnit(const FVector& PlayerLocation, const FTransfo
 		else
 		{
 			UpstreamNoPlace += bUpstreamTry ? 1 : 0;
+			if (bOwnRoadOnly)
+			{
+				// Nobody in his mirror: a car on a street of its own would take the level's place and not come near him.
+				return false;
+			}
 			if (!FindSpawnPoint(PlayerLocation, Lane, Point, Transform))
 			{
 				return false;
@@ -1363,6 +1385,14 @@ bool AGTPPoliceDirector::IsRoadblockSite(const APawn& Player, const FGTPTrafficL
 	{
 		const float ToLine = FlightLineMetres(Point);
 		if (ToLine >= 0.f && ToLine * 100.f < RoadblockFlightClearance)
+		{
+			return false;
+		}
+	}
+	// Not in the way of a car that waits in its side street (flights 2 and 4 of 23/12: 4 m ahead of its nose, for good).
+	for (const FUnit& Unit : Units)
+	{
+		if (Unit.bWaits && Unit.Car.IsValid() && FVector::Dist2D(Unit.Car->GetActorLocation(), Point) < RoadblockWaitingRoom)
 		{
 			return false;
 		}
@@ -2778,20 +2808,28 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		bUpstreamTry = bUpstreamSpawn && bMoving && Cast<AGTPVehicle>(Player) != nullptr && (bFarSpawn || !bFlankCar);
 		// In a side street ahead of him, to pull out behind him (FindInterceptPoint): a replacement and a flank car, from
 		// the level that has flank cars, one at a time, and only while another unit drives after him.
+		const bool bTail = bLevelCars && bUpstreamTry && GTPPoliceTactics::LooksForTail(bFarSpawn, NearestDrivingM);
+		TailAskedAt = bTail ? (TailAskedAt < 0.0 ? Now : TailAskedAt) : -1.0;
+		TailLookedS = bTail ? static_cast<float>(Now - TailAskedAt) : 0.f;
+		bOwnRoadOnly = bTail && TailSearch.OwnRoadOnly(TailLookedS);
 		bInterceptTry = bInterceptSpawn && bMoving && Profile.bFlank && Cast<AGTPVehicle>(Player) != nullptr && Waiting == 0 && Chasing >= 1
 			&& (bFarSpawn || bFlankCar);
-		if (!SpawnUnit(Player->GetActorLocation()) && bAheadSpawn)
+		bool bMade = SpawnUnit(Player->GetActorLocation());
+		if (!bMade && bAheadSpawn)
 		{
 			bAheadSpawn = false;
 			bUpstreamTry = false;
 			bInterceptTry = false;
-			SpawnUnit(Player->GetActorLocation());
+			bMade = SpawnUnit(Player->GetActorLocation());
 		}
+		TailAskedAt = bMade ? -1.0 : TailAskedAt;
+		TailLookedS = 0.f;
+		bOwnRoadOnly = false;
 		bAheadSpawn = false;
 		bFarSpawn = false;
 		bUpstreamTry = false;
 		bInterceptTry = false;
-		NextSpawnTime = Now + SpawnInterval;
+		NextSpawnTime = Now + (bTail && !bMade ? TailSearch.RetryS : SpawnInterval);
 	}
 	// Roadblocks at three stars and more: two cars across the road ahead of a player driving fast.
 	if (Profile.RoadblockCars > 0 && Blocks < Profile.RoadblockCars && Cast<AGTPVehicle>(Player) != nullptr && Now >= NextBlockTime

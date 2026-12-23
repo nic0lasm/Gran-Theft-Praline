@@ -237,6 +237,31 @@ namespace GTPPoliceTactics
 		return bFlankLevel && Chasing % 2 == 1 && (bReplacement || (NearestM >= 0.f && NearestM <= TailM));
 	}
 
+	/**
+	 * How a level's car is looked for while nobody is in his mirror (within TailM). Until 23/12 a try that found no
+	 * place on his road took any lane of the ring instead, or waited 2 s: of five flights, two such cars were made on a
+	 * street of their own 102 and 115 m away and never came near him, the second after 8 s without any new car (flight 4:
+	 * within 80 m of him 21 % of the time).
+	 */
+	struct FTailSearch
+	{
+		/** Tried again after this (s), on his road only for OwnRoadS, and up to FarM from him past FarAfterS. */
+		float RetryS = 0.5f;
+		float OwnRoadS = 4.f;
+		float FarAfterS = 1.f;
+		float FarM = 200.f;
+
+		bool OwnRoadOnly(float LookedS) const { return LookedS < OwnRoadS; }
+		/** The furthest place looked at (m), RingM being the ring's own. */
+		float FarthestM(float LookedS, float RingM) const { return LookedS < FarAfterS ? RingM : std::max(RingM, FarM); }
+	};
+
+	/** Is a level's car looked for this way? Not a replacement: its own distances are further. */
+	inline bool LooksForTail(bool bReplacement, float NearestM)
+	{
+		return !bReplacement && (NearestM < 0.f || NearestM > TailM);
+	}
+
 	inline const char* MetName(EMet Met)
 	{
 		static const char* const Names[] = {"nothing", "quarry", "police", "person", "other"};
