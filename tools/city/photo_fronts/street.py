@@ -360,6 +360,14 @@ def paint_clear(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     img = walk.clear(pics, spec["clear"], px) if len(pics) > 2 else pics[0]
     if y0 == Y0:
         img = np.clip(img * spec.get("light", 1.0), 0, 255).astype(np.uint8)
+        for u0, v0, u1, v1, name, *own in spec.get("patches", []):
+            if own:             # too far away to be laid on the others: its own `plane`
+                i = next(i for i in poses if i.startswith(name))
+                pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px, walk.plane_of(own[0]))
+            else:
+                pic = pics[next(k for k, j in enumerate(order) if near[j][2].startswith(name))]
+            box = [int(round(v)) for v in (u0 * px, (y1 - v1) * px, u1 * px, (y1 - v0) * px)]
+            img = walk.patched(img, pic, box, px)
     elif "stone" in spec:
         img = walk.even(img, y1, px, spec["stone"])
     return img, [near[j][2][:8] for j in order]

@@ -192,19 +192,22 @@ def pow2(v):
 
 
 def shelves(sizes):
-    """Place of every picture in the atlas, tallest first, and the height they take."""
-    x = y = shelf = 0
-    place = {}
+    """Place of every picture in the atlas, tallest first, each on the first shelf with room for it,
+    and the height they take."""
+    rows, place = [], {}        # rows: [top, width taken]
+    height = 0
     for k in sorted(sizes, key=lambda k: -sizes[k][0]):
-        h, w = sizes[k]
-        if w + 2 * MARGIN > ATLAS_W:
+        h, w = (v + 2 * MARGIN for v in sizes[k])
+        if w > ATLAS_W:
             return {}, 2 * ATLAS_W
-        if x + w + 2 * MARGIN > ATLAS_W:
-            x, y, shelf = 0, y + shelf, 0
-        place[k] = (x + MARGIN, y + MARGIN)
-        x += w + 2 * MARGIN
-        shelf = max(shelf, h + 2 * MARGIN)
-    return place, y + shelf
+        row = next((r for r in rows if r[1] + w <= ATLAS_W), None)
+        if row is None:
+            row = [height, 0]
+            rows.append(row)
+            height += h
+        place[k] = (row[1] + MARGIN, row[0] + MARGIN)
+        row[1] += w
+    return place, height
 
 
 def build(block_name, src, out):
@@ -228,15 +231,21 @@ def build(block_name, src, out):
             fronts[spec["front"]]["street"] = cv2.imread(path)
             high = cv2.imread(path.replace("-street-", "-storeys-"))
             fronts[spec["front"]]["upper"][:high.shape[0], :high.shape[1]] = high
-    for low_px in LOW_PX:          # the sharpest ground floors that the largest atlas can hold
+    limit, high_px = block.get("atlas", [ATLAS_W, PX])
+    for low_px in LOW_PX:          # the sharpest ground floors that the atlas can hold
         pics = {s["front"]: picture(fronts, s, block, strip, low_px) for s in block["fronts"]}
+        for p in pics.values():
+            p["px"] = high_px
+            if high_px != PX:
+                size = [int(round(v * high_px / PX)) for v in p["high"].shape[1::-1]]
+                p["high"] = cv2.resize(p["high"], size, interpolation=cv2.INTER_AREA)
         place, height = shelves({(k, part): p[part].shape[:2] for k, p in pics.items() for part in ("high", "low")})
-        if height <= ATLAS_W:
+        if height <= limit:
             break
     for spec in block["fronts"]:
         if spec.get("tone_of"):    # the same building, photographed from two places
             p, other = pics[spec["front"]], pics[spec["tone_of"]]
-            a, b = (int((p["top"] - y) * PX) for y in (18.5, 5.5))
+            a, b = (int((p["top"] - y) * p["px"]) for y in (18.5, 5.5))
             p["high"][a:b] = match(p["high"][a:b].astype(np.float32), other["high"][a:b])
     size = (ATLAS_W, pow2(height))
     atlas = np.full((size[1], size[0], 3), 128, np.uint8)
@@ -254,7 +263,7 @@ def build(block_name, src, out):
 
         def uv_of(u, v, low, k=k, p=p):
             x, y = place[k, "low" if low else "high"]
-            px, head = (p["low_px"], JOIN) if low else (PX, p["top"])
+            px, head = (p["low_px"], JOIN) if low else (p["px"], p["top"])
             return [(x + u * px) / size[0], (y + (head - v) * px) / size[1]]
         add_front(mesh, wall, spec, us, ys, cells, uv_of, lambda y: to_world(y, spec, block, wall["y_cut"]))
         area += spec["L"] * (ys[-1] - ys[0])
@@ -268,7 +277,7 @@ def build(block_name, src, out):
                bounds_ue_cm=[round(float(v), 1) for v in (*ue.min(0), *ue.max(0))],
                triangles=sum(len(s["I"]) // 3 for s in mesh.slots.values()), wall_m2=round(area),
                openings={s: len({c[0] for c in mesh.slots[s]["C"]}) for s in ("Window", "Shop")},
-               texture=dict(size=size, px_per_m=PX, ground_px_per_m=max(p["low_px"] for p in pics.values()),
+               texture=dict(size=size, px_per_m=high_px, ground_px_per_m=max(p["low_px"] for p in pics.values()),
                             bc1_mb_with_mips=round(size[0] * size[1] / 2 * 4 / 3 / 1048576, 1)),
                credits=["Métropole de Lyon (Licence Ouverte)", "IGN (Licence Ouverte)", "ecartip (Panoramax)",
                         "nuxper_np, olimago, benoitdd (Panoramax, CC BY-SA 4.0)"])

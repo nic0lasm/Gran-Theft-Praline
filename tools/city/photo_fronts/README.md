@@ -28,7 +28,10 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      them, the preferred one first; they are laid on each other and what only one or two of them show
      (trees, vans, people) disappears. `clear` is the percentile that is kept: 50, more against bare
      trees. `plane` lays the first one on the wall, `[u, y, u seen, y seen]` pairs; `stone` (blue,
-     green, red) evens out the sunlight of the storeys, `light` brightens the ground floor;
+     green, red) evens out the sunlight of the storeys, `light` brightens the ground floor; `patches`,
+     `[[u0, y0, u1, y1, picture, plane], ...]`, takes a piece of the ground floor from another picture,
+     in the light of the first one (parasols, a sign cut by the joint); `plane` is only needed when
+     that picture is too far away to be laid on the first one;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
      `balconies`: `[u0, y0, u1, y1, reach]`. Both go to the slot `Awning`, drawn like the wall but
@@ -43,6 +46,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      `meet`: the front that joins this one at its left and at its right corner;
    - `walls` (of the block): fronts that step 1 does not have, painted from the street pictures
      alone; they are numbered after the known ones, or from 0 when step 1 has nothing at all;
+   - `atlas` (of the block): `[highest atlas in pixels, pixels per metre of the storeys]`, 4096 and 62.5
+     without it; 2048 halves the texture memory of the block, the ground floors get what is left;
    - `cameras` (of the block): place of the pictures taken on foot, `[x, y, z, yaw, pitch, roll]`;
      `street.py fetch --pano <folder> <block>` downloads them;
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.

@@ -39,6 +39,19 @@ La version fluide laisse 0,3 à 0,5 Go de marge sur 8 Go, avant l'affichage dans
 Le ray tracing reste actif. L'îlot pilote a été mesuré le 23 décembre : 71,9 images par seconde avec, 75,2 sans, de jour, face
 aux façades ; 83,1 contre 83,8 de nuit.
 
+Premières mesures des quatre îlots ensemble, le même jour (deux passages de jour, un de nuit, images par seconde avec et
+sans les façades) :
+
+| Vue | Jour | Nuit | Mémoire en plus |
+| --- | --- | --- | --- |
+| Angle Archers, à l'arrêt | 75,2 contre 76,1 | 93,1 contre 93,0 | 23 Mo |
+| Devant les îlots 120 et 121, à l'arrêt | 74,8 contre 76,8 | 96,4 contre 95,4 | 97 Mo |
+| À pied devant l'îlot 133 | 62,6 contre 61,8 | 78,9 contre 78,2 | 96 Mo |
+
+C'est sous le plafond, mais de peu de jour devant les îlots 120 et 121, et deux passages identiques diffèrent déjà de
+5 à 6 % : trois passages complets trancheront. En attendant, les atlas du 121 et de l'angle Archers sont passés à
+4096 × 2048 : toute la boucle pèse 41 Mo de textures au lieu de 47, rue des Archers comprise.
+
 ## État
 
 | Îlot | Préparé | Vérifié hors du jeu | Vérifié dans le jeu |
@@ -48,6 +61,8 @@ aux façades ; 83,1 contre 83,8 de nuit.
 | 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
 | 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
 | Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | oui, de jour et de nuit, sans plantage ; mesure de fluidité en cours |
+| 133, angle de la place Bellecour (Pizza Pino) | oui | oui, jour et nuit | non |
+| Rue des Archers entre Herriot et Gasparin, les deux côtés (Beaumont & Finet, Tellor, Le Comptoir Cecil, Seiko, Benetton, Zaga, cordonnerie, J.M. Weston) | oui | oui, jour et nuit | non |
 | Rez-de-chaussée place Bellecour (Havas Voyages, McDonald's) | oui | oui, de jour | non |
 | 107 | non | non | non |
 
@@ -71,5 +86,5 @@ Le premier essai dans le jeu a montré trois défauts, corrigés depuis et à re
 caméra entrait dans les stores (ils n'arrêtent plus rien), des bandes étirées bordaient les vitrines
 du 121, et les noms Hermès et Olympique Lyonnais étaient illisibles (réécrits).
 
-Limites connues : la rue latérale de l'îlot 133 est couverte sur 18 m des 24, avec l'ancienne photo
-moins nette ; le côté sud de l'îlot 120, rue des Archers, n'a pas encore de photo.
+Limites connues : les façades de la place Bellecour situées à plus de 50 m du trajet, et quelques murs à une
+trentaine de mètres, restent des volumes à façade dessinée.

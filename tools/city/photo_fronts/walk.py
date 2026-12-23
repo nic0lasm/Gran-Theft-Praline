@@ -77,6 +77,25 @@ def clear(pics, percent, px, work=62.5):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def patched(img, pic, box, px):
+    """The picture with a piece of another one, [left, top, right, bottom] in pixels, in its own light:
+    the light is compared just above the piece, where nothing hides the wall on either."""
+    x0, y0, x1, y1 = box
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, img.shape[1]), min(y1, img.shape[0])
+    top, step = max(0, y0 - int(1.5 * px)), max(1, int(0.5 * px))
+    at = np.arange(x0, x1, step)
+    bright = lambda p: np.stack([np.percentile(p[top:y0, max(0, x - 3 * step):x + 3 * step].reshape(-1, 3), 70, axis=0) + 1
+                                 for x in at])
+    gain = bright(img) / bright(pic)
+    gain = np.stack([np.interp(np.arange(img.shape[1]), at, g) for g in gain.T], 1)
+    piece = pic * gain[None].astype(np.float32)
+    edge = max(3, int(0.12 * px) | 1)
+    mask = np.zeros(img.shape[:2], np.float32)
+    mask[y0:y1, x0:x1] = 1
+    mask = cv2.blur(mask, (edge, edge))[..., None]
+    return np.clip(img * (1 - mask) + piece * mask, 0, 255).astype(np.uint8)
+
+
 def even(img, y1, px, stone):
     """Take the light of that day out of the storeys (sun patch, washed-out top): the light stone gets
     the same colour everywhere, `stone` (blue, green, red)."""

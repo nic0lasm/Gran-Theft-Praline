@@ -2,6 +2,7 @@
  "block": "ilot-121",
  "ground": -0.42,
  "seam": 0.6,
+ "atlas": [2048, 62.5],
  "walls": [
   {
    "from": [

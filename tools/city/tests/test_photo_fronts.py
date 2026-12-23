@@ -18,6 +18,10 @@ try:
 except ImportError:         # needs opencv
     walk = None
 try:
+    import build
+except ImportError:         # needs opencv and Pillow
+    build = None
+try:
     import names
 except ImportError:         # needs Pillow
     names = None
@@ -134,6 +138,25 @@ class PhotoFronts(unittest.TestCase):
     def test_plane_of_a_picture(self):
         fit = walk.plane_of([[0, 0, 1, 2], [10, 0, 11, 2], [10, 20, 11, 22], [0, 20, 1, 22]])
         self.assertTrue(np.allclose(fit @ [5, 5, 1] / (fit @ [5, 5, 1])[2], [6, 7, 1]))
+
+    @unittest.skipIf(walk is None, "opencv is not installed")
+    def test_a_patch_takes_the_light_of_the_picture_around_it(self):
+        wall = np.full((300, 400, 3), 160, np.uint8)
+        wall[200:260, 100:300] = (160, 80, 0)                       # a parasol
+        other = np.tile(np.linspace(60, 100, 400)[None, :, None], (300, 1, 3)).astype(np.uint8)     # darker on the left
+        out = walk.patched(wall, other, [80, 180, 320, 300], 50)
+        self.assertLess(np.abs(out.astype(int) - 160).max(), 14)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_pictures_of_the_atlas_do_not_overlap(self):
+        sizes = {0: (800, 2500), 1: (780, 1400), 2: (500, 1500), 3: (480, 2400), 4: (300, 900)}
+        place, height = build.shelves(sizes)
+        used = np.zeros((height, build.ATLAS_W), int)
+        for k, (x, y) in place.items():
+            h, w = sizes[k]
+            used[y - build.MARGIN:y + h + build.MARGIN, x - build.MARGIN:x + w + build.MARGIN] += 1
+        self.assertEqual(used.max(), 1)
+        self.assertEqual(used.sum(), sum((h + 2 * build.MARGIN) * (w + 2 * build.MARGIN) for h, w in sizes.values()))
 
     def test_every_name_has_its_sign_and_its_own_shopfront(self):
         folder = os.path.join(HERE, "names")

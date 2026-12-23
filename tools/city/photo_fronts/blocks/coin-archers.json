@@ -2,6 +2,7 @@
  "block": "coin-archers",
  "ground": -0.62,
  "seam": 0.0,
+ "atlas": [2048, 60.0],
  "cameras": {
   "8c229ed2-f99b-4bcd-8778-abffde36642f": [
    74.6457,
