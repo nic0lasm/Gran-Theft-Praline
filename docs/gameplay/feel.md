@@ -76,7 +76,7 @@ centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini
 | --- | --- | --- |
 | Run, sprint | 0.3 s, 0.55 s | 0.24 s, 0.37 s |
 | Stop | 0.35 s | 0.25 s |
-| Turned round | 0.5 s, at the same speed | 0.24 s, but at 300 cm/s for 500: missed, see below |
+| Turned round | 0.5 s, at the same speed | 0.33 to 0.34 s, the body 0 degrees off its way (three later runs; before, 300 cm/s for 500, see below) |
 | 0 to 50 km/h | 2.5 to 4 s | 2.98 to 3.33 s |
 | 50 to 0 km/h | 15 m at most | 8.5 to 9.3 m |
 | Corners at 50, 80 and 100 km/h | up.Z above 0.9, slip under 15 degrees | 0.99, 2 degrees at most |
@@ -88,7 +88,8 @@ centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini
 - **Turned round, the player walked backwards.** The sample's character always faces the view: the key towards the camera
   gave 300 cm/s, back first. The aim said nothing of the speed, so the line passed; it does now. The body turns to where
   it goes, and faces the view in first person, when aiming, fighting and for a second after a shot
-  (`GTPFootFeel::FacesView`; `bTurnToMove=False` in `DefaultGame.ini` gives the former way back). Not run yet.
+  (`GTPFootFeel::FacesView`; `bTurnToMove=False` in `DefaultGame.ini` gives the former way back). Three more runs: 90 % of
+  500 cm/s the other way after 0.33 to 0.34 s, the other lines unchanged.
 - **The car hardly slides**: 2 degrees at most in a corner. If the player finds it glued to the road, the grip of the rear
   tyres is the first setting to go back to.
 - The first runs, in a street, had shown a spin at the handbrake turn (143 to 148 degrees, rolling backwards): the helps
