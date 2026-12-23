@@ -226,6 +226,14 @@ int main()
 		CHECK(SentForLevel(4, 4, 3) == 4 && SentForLevel(1, 1, 3) == 1 && SentForLevel(0, 0, 1) == 0);
 	}
 
+	// While nobody is near him the car is looked for on his road, sooner, then further; the ring only after a while.
+	{
+		const FTailSearch Look;
+		CHECK(LooksForTail(false, -1.f) && LooksForTail(false, 123.f) && !LooksForTail(false, 80.f) && !LooksForTail(true, 123.f));
+		CHECK(Look.OwnRoadOnly(0.f) && Look.OwnRoadOnly(3.9f) && !Look.OwnRoadOnly(4.f));
+		CHECK(Look.FarthestM(0.f, 120.f) == 120.f && Look.FarthestM(1.f, 120.f) == 200.f && Look.FarthestM(1.f, 255.f) == 255.f);
+	}
+
 	// With nobody in his mirror a level's car comes from behind; a replacement may still come from in front.
 	{
 		CHECK(ComesFromInFront(true, 1, false, 30.f) && ComesFromInFront(true, 3, false, 80.f));

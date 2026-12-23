@@ -32,8 +32,10 @@ namespace GTPPoliceIntercept
 		float JoinMinM = 27.f;
 		/** He was nearer by this much and goes away: he turned off before its street, or he is past it (m). */
 		float PassedM = 30.f;
-		/** It waits no longer than this (s). */
+		/** It waits no longer than this (s), and no longer than LongestWaitS for a man who is still coming nearer. Ten flights
+		 *  of 23/12: in every one the car of the rue Simon Maupin gave up at 20 s, with him 80 to 91 m away and coming. */
 		float MaxWaitS = 20.f;
+		float LongestWaitS = 45.f;
 		/** He stands still (slower than StandKmh for StandS): it does not wait for a man who no longer comes (km/h, s). */
 		float StandKmh = 8.f;
 		float StandS = 2.f;
@@ -266,7 +268,8 @@ namespace GTPPoliceIntercept
 		{
 			return EJoin::Passed;
 		}
-		return WaitedS >= S.MaxWaitS ? EJoin::Late : EJoin::Waits;
+		const bool bComing = AwayM <= NearestM && WaitedS < S.LongestWaitS;
+		return WaitedS >= S.MaxWaitS && !bComing ? EJoin::Late : EJoin::Waits;
 	}
 
 	inline const char* JoinName(EJoin Why)

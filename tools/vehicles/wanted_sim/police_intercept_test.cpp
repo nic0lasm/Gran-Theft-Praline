@@ -245,7 +245,10 @@ int main()
 		CHECK(Joins(121.f, 90.f, 60.f, 8.f, 3, Game) == EJoin::Passed);
 		// Twenty seconds and he has not come; and a level that is gone.
 		CHECK(Joins(120.f, 120.f, 60.f, 19.9f, 3, Game) == EJoin::Waits);
-		CHECK(Joins(120.f, 120.f, 60.f, 20.f, 3, Game) == EJoin::Late);
+		CHECK(Joins(125.f, 120.f, 60.f, 20.f, 3, Game) == EJoin::Late);
+		// Still coming nearer: it waits for him, not for ever.
+		CHECK(Joins(85.f, 87.f, 37.f, 20.f, 3, Game) == EJoin::Waits);
+		CHECK(Joins(85.f, 87.f, 37.f, 45.f, 3, Game) == EJoin::Late);
 		CHECK(Joins(120.f, 120.f, 60.f, 1.f, 0, Game) == EJoin::Over);
 		// He stands still (gate 103: 41 s stopped and no police car came): it does not wait for a man who no longer comes.
 		// A corner taken slowly is not a stop.

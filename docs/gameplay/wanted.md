@@ -227,6 +227,16 @@ The model was wrong on one point: it refused places to wait at random where the 
 
 Seen and left alone: a car that waits gives up after 20 s, once in each of the five flights, when he was 80 to 91 m from its street and coming; the model gains nothing from more patience.
 
+### Measured again: 58 %, one flight at 21 %, and three more corrections (2026-12-23)
+
+Five flights of that build, no crash: 59, 68, 92, 21 and 52 % of the time within 80 m, 58 % on average, units at 42 to 45 km/h. The average holds, the worst flight does not (30 % wanted).
+
+- **No place behind him.** At three stars the first try found no place on his road in all five flights. At that instant the test takes its picture of the chase with a camera that looks back, which may be why; the traffic behind him is the other candidate, and the lines did not say. The car was then made on any lane of the ring (flight 1: 102 m away), or tried again 2 s later. Flight 4 found nothing for 8 s, then made one 115 m away in a street of its own that never came near him. On the lanes alone, without cars, a place is found from 163 of the 164 instants looked at. While no unit is within 80 m, a level's car is now looked for every half second, on his own road only for 4 s, and up to 200 m away after 1 s (`GTPPoliceTactics::FTailSearch`). A line says what refused the places: `police: no place on his road behind him, …`.
+- **The car that waits gave up too soon.** Ten flights out of ten, the one of the rue Simon Maupin left after 20 s with him 80 to 91 m away and coming. It now waits while he comes nearer, 45 s at most.
+- **A roadblock car in front of the car that waits.** In flights 2 and 4 one was made 4 m ahead of its nose, and it never got out. No roadblock within 40 m of a car that waits (`RoadblockWaitingRoom`).
+
+The model now refuses one try in two on his road, as the lines show. It gives 61 % for the build measured, one flight in ten under 35 % (the game: 58, 21 at worst), and 65 %, one in ten under 46 %, with the search behind him. Not compiled nor played when written.
+
 ## Switches
 
 `-PolicePerception=0|1|2` (off, perception only, both = default), `-PoliceEqs=0` (officers sweep a fixed circle again), `-Police=0`, `-PoliceAvoid=0` (units do not look at the scenery), `-PoliceLevelCars=0` (the car a higher level adds is a replacement once a car was replaced, as until 23/12), `-PoliceIntercept=0` (no car waits for the player in a side street, no unit left behind is replaced), `-PoliceFollow=0` (a unit brakes for a colleague who drives as for a wall), `-PoliceCatchUp=0` (a unit keeps to its level's speed however far behind), `-PoliceCircuitLines=0` (on the lanes of the [flight circuit](flight-circuit.md) units drive the lanes' own points, not the circuit's line), `-WantedStars=N`, `-WantedHold`, `-Witnesses=0`. `-PoliceRoundCars=0` (a standing car is only braked for), `-PoliceBlocksArrest=0` (a roadblock car never leaves its place), `-TrafficPoliceRoom=0` (traffic cars are put on the road without a look at the police cars). `-FlightCircuit=0`: the filmed flight is free on the lanes instead of keeping to its circuit ([flight-circuit.md](flight-circuit.md)).

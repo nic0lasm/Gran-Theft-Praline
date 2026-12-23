@@ -469,6 +469,10 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
 	float RoadblockFlightClearance = 800.f;
 
+	/** No roadblock this near (cm) a police car that waits in its side street: it could not pull out. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police")
+	float RoadblockWaitingRoom = 4000.f;
+
 	/** Light bar position on the car, in the car's frame (cm). */
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
 	FVector LightBarOffset = FVector(0.f, 0.f, 130.f);
@@ -686,6 +690,7 @@ private:
 	bool IsSpawnPlaceClear(const FTransform& Place, const FHitResult& Ground, bool bRoadblock, FString& OutWhat) const;
 	/** The line that says why no place was found for a car is written once in a while, not every try. */
 	mutable double NextNoPlaceLog = 0.0;
+	mutable double NextNoUpstreamLog = 0.0;
 	void DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, const AActor& Player, float DeltaSeconds);
 	/** Held by a colleague that stands, and the one of the two that backs off (GTPPoliceTactics::GivesWay). */
 	bool GivesWayToColleague(const FUnit& Unit, const AActor& Player) const;
@@ -748,6 +753,12 @@ private:
 	bool bFarSpawn = false;
 	/** Spawn bias: when set, SpawnUnit looks upstream of the player first (FindUpstreamPoint). */
 	bool bUpstreamTry = false;
+	/** Nobody within GTPPoliceTactics::TailM of him: how a level's car is looked for, for how long already (s), and whether
+	 *  this try stays on his road. */
+	GTPPoliceTactics::FTailSearch TailSearch;
+	double TailAskedAt = -1.0;
+	float TailLookedS = 0.f;
+	bool bOwnRoadOnly = false;
 	/** Spawn bias: when set, SpawnUnit looks for a side street ahead of the player before anything else (FindInterceptPoint). */
 	bool bInterceptTry = false;
 	/** With bInterceptTry: no car is made where no side street is found (asked for a unit left behind, which then stays). */

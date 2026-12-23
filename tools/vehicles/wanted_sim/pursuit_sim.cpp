@@ -6,9 +6,10 @@
 //
 // The decisions are the game's own headers (way, pedals, steering, where a car is made, when one is taken away). The
 // car is a bicycle that picks up at 3.2 m/s2 and brakes at 8.5, as measured on the police cars of gates 113 and 115;
-// the traffic is something slower met on the way every few seconds. On the five flights of 23/12 it gives 30 % of the
-// time within 80 m for the game until gate 115 (the game: 29 % over four flights) and 38 % with the changes of that
-// day (the game: 57, 97, 18, 34 and 20 %, 45 on average). It knows nothing of the cars that hold one another. It
+// the traffic is something slower met on the way every few seconds. One try in two finds no place on his road, as in the
+// game's lines. On five flights of 23/12 it gives 26 % of the time within 80 m until gate 115 (the game: 29 %), 35 %
+// when a level's new car is taken for a replacement (the game: 45 %, 18 at worst) and 61 %, one flight in ten under 35,
+// when that car is made on any lane where his road has no place (the game: 58 %, 21 at worst). It knows nothing of the cars that hold one another. It
 // compares two ways of doing things; it does not say what the game will measure.
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
@@ -258,6 +259,10 @@ namespace
 		int Cars[4] = {0, 1, 2, 3};
 		/** The car a higher level adds is its own, and comes from behind when nobody is near him (SentForLevel, ComesFromInFront). */
 		bool bLevelCars = true;
+		/** While nobody is near him that car is looked for on his road again and again, not made on any lane (FTailSearch). */
+		bool bTailSearch = true;
+		/** The share of the tries that find no place on his road: the traffic behind him, his view (the game's lines). */
+		float NoPlace = 0.5f;
 		/** The share of the places to wait the game refuses where no circuit says how near the flight's line they are. */
 		float Refused = 0.3f;
 		/** How often something slower is met (1: every 4 to 14 s). */
@@ -289,6 +294,7 @@ namespace
 		Way.Cars[2] = 2;
 		Way.Cars[3] = 3;
 		Way.bLevelCars = false;
+		Way.bTailSearch = false;
 		Way.Refused = 0.85f;
 		return Way;
 	}
@@ -540,6 +546,8 @@ namespace
 		const auto Roll = [&Dice]() { return static_cast<float>(Dice() % 100000u) / 100000.f; };
 		const FGTPUnitRecoverySettings Recovery;
 		const GTPPoliceTactics::FCatchUp CatchUp;
+		const GTPPoliceTactics::FTailSearch TailSearch;
+		float TailSince = -1.f;
 		std::vector<FUnit> Units;
 		FResult Out;
 		int Sent = 0, LastWanted = 0;
@@ -569,7 +577,7 @@ namespace
 			{
 				return City.bCircuit ? City.Circuit.MetresToLines(City.X(L, P), City.Y(L, P)) >= 8.f : Roll() >= Way.Refused;
 			};
-			const auto Make = [&](bool bFar, bool bFlank, bool bWaitTry, bool bWaitOnly)
+			const auto Make = [&](bool bFar, bool bFlank, bool bWaitTry, bool bWaitOnly, float LookedS = -1.f)
 			{
 				FUnit Unit;
 				Unit.Follower.City = &City;
@@ -599,12 +607,13 @@ namespace
 				{
 					return false;
 				}
-				if (Lane < 0 && bOnLane && (bFar || !bFlank))
+				const float RingM = LookedS < 0.f ? 120.f : TailSearch.FarthestM(LookedS, 120.f);
+				if (Lane < 0 && bOnLane && (bFar || !bFlank) && Roll() >= Way.NoPlace)
 				{
 					GTPPoliceUpstream::FPlace Place;
 					for (int Walk = 0; Walk < 2 && Lane < 0; ++Walk)
 					{
-						if (GTPPoliceUpstream::Find(City, HisLane, HisPoint, He.Where.X, He.Where.Y, bFar ? 150.f : 40.f, bFar ? 255.f : 120.f, 10.f, 8,
+						if (GTPPoliceUpstream::Find(City, HisLane, HisPoint, He.Where.X, He.Where.Y, bFar ? 150.f : 40.f, bFar ? 255.f : RingM, 10.f, 8,
 							[&Dice](int Count) { return static_cast<int>(Dice() % static_cast<unsigned>(Count)); }, [&](int L, int P) { return IsFree(City.Place(L, P)); }, Place))
 						{
 							Lane = Place.Lane;
@@ -612,6 +621,10 @@ namespace
 							Unit.Car.Speed = GTPPoliceUpstream::RollKmh(Kmh, LevelKmh, 50.f) / 3.6f;
 						}
 					}
+				}
+				if (Lane < 0 && LookedS >= 0.f && TailSearch.OwnRoadOnly(LookedS))
+				{
+					return false;
 				}
 				for (int Try = 0; Try < 60 && Lane < 0; ++Try)
 				{
@@ -660,8 +673,13 @@ namespace
 				}
 				const bool bFlank = Way.bLevelCars ? GTPPoliceTactics::ComesFromInFront(Stars >= 2, Chasing, bFar, NearestM) : Stars >= 2 && Chasing % 2 == 1;
 				const bool bWaitTry = Stars >= 2 && Waiting == 0 && Chasing >= 1 && (bFar || bFlank);
-				Sent += Make(bFar, bFar || bFlank, bWaitTry, false) || Make(bFar, false, false, false) ? 1 : 0;
-				NextSpawn = Time + 2.f;
+				const bool bTail = Way.bTailSearch && Kmh > 18.f && !bFlank && GTPPoliceTactics::LooksForTail(bFar, NearestM);
+				TailSince = bTail ? (TailSince < 0.f ? Time : TailSince) : -1.f;
+				const bool bMade = bTail ? Make(false, false, false, false, Time - TailSince)
+					: Make(bFar, bFar || bFlank, bWaitTry, false) || Make(bFar, false, false, false);
+				Sent += bMade ? 1 : 0;
+				TailSince = bMade ? -1.f : TailSince;
+				NextSpawn = Time + (bTail && !bMade ? TailSearch.RetryS : 2.f);
 			}
 			float Nearest = 1.e9f;
 			std::size_t Left = Units.size();
@@ -820,6 +838,9 @@ namespace
 		One = Now();
 		One.bLevelCars = false;
 		Measure("    a level's new car taken for a replacement", City, Flights, One, Repeats);
+		One = Now();
+		One.bTailSearch = false;
+		Measure("    any lane where his road has no place", City, Flights, One, Repeats);
 		One = Now();
 		One.Traffic = 4.f;
 		One.PickUp = 2.7f;
