@@ -23,6 +23,7 @@
 #include "GTPAudioWorld.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
+#include "GTPSkinMatch.h"
 #include "GTPThreat.h"
 #include "GTPVehicle.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -557,8 +558,8 @@ void UGTPCrowdSubsystem::LookAtCars()
 	}
 	if (bLogNow && bAssembled)
 	{
-		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: dressed %d times: groom on the head %d (not made %d), far hair mesh %d, hair painted on the scalp %d, eyebrows painted %d, left bald %d, no head material that takes hair %d; grooms shown now %d (most at once %d); without a top %d, without trousers or a skirt %d, without shoes %d (women %d), without a face %d"),
-			Dressed, HairGrooms, GroomsNotMade, HairMeshes, HairPainted, BrowsPainted, LeftBald, NoHeadMaterial, GroomsShown, MostGroomsShown, WithoutTop, WithoutBottom, WithoutShoes, WithoutShoesWomen, WithoutFace);
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: dressed %d times: groom on the head %d (not made %d), far hair mesh %d, hair painted on the scalp %d, eyebrows painted %d, left bald %d, no head material that takes hair %d; grooms shown now %d (most at once %d); without a top %d, without trousers or a skirt %d, without shoes %d (women %d), without a face %d; hands put in the tone of the face %d (no tone found %d)"),
+			Dressed, HairGrooms, GroomsNotMade, HairMeshes, HairPainted, BrowsPainted, LeftBald, NoHeadMaterial, GroomsShown, MostGroomsShown, WithoutTop, WithoutBottom, WithoutShoes, WithoutShoesWomen, WithoutFace, SkinsMatched, SkinsUnknown);
 	}
 	if (!bCrossingWait)
 	{
@@ -1854,7 +1855,15 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 			return Other.Baked.IsValid() && Other.Style == (bFemale ? TEXT("Coil") : TEXT("AfroFade"));
 		});
 	}
-	UTexture* Baked = Under ? Cast<UTexture>(Under->Baked.TryLoad()) : nullptr;
+	UTexture* Baked = nullptr;
+	if (Style && Under != Style && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
+	{
+		Baked = Cast<UTexture>(CrowdScalpHair.TryLoad());
+	}
+	if (!Baked && Under)
+	{
+		Baked = Cast<UTexture>(Under->Baked.TryLoad());
+	}
 	UTexture* Brows = EyebrowTextures.Num() > 0
 		? Cast<UTexture>(EyebrowTextures[FMath::Min(EyebrowTextures.Num() - 1, static_cast<int32>(ReactionRng.Next() * EyebrowTextures.Num()))].TryLoad()) : nullptr;
 	// Painted on the face: every material of it that has the head material's HairAttributeMap takes the baked hair
@@ -2102,6 +2111,18 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	}
 	Actor->Dress(Body, Clothes, Face, FaceAnim);
 	++Dressed;
+	// The hands in the colour of the face. -CrowdSkinMatch=0: the body's own tone, as until 2026-12-23.
+	int32 SkinMatch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdSkinMatch="), SkinMatch);
+	if (SkinMatch != 0 && Actor->GetFace())
+	{
+		TArray<USkeletalMeshComponent*> Worn;
+		Actor->GetComponents<USkeletalMeshComponent>(Worn);
+		float Tone = -1.f;
+		const int32 Changed = GTPSkin::MatchToFace(Actor->GetFace(), Worn, Tone);
+		SkinsMatched += Changed > 0 ? 1 : 0;
+		SkinsUnknown += Changed < 0 ? 1 : 0;
+	}
 	if (bWantClothes)
 	{
 		WithoutTop += Clothes[0] ? 0 : 1;

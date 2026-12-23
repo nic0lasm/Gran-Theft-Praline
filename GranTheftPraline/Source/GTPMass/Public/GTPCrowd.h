@@ -287,7 +287,14 @@ protected:
 
 	/** Share of the men left with a bare scalp (0 to 1). */
 	UPROPERTY(Config)
-	float CrowdBaldShare = 0.1f;
+	float CrowdBaldShare = 0.03f;
+
+	/**
+	 * Short hair painted under the styles that paint none themselves, when it is in the project
+	 * (tools/character/make_scalp_hair.py, the hero's); otherwise the pack's own fade or coils.
+	 */
+	UPROPERTY(Config)
+	FSoftObjectPath CrowdScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair.T_GTP_ShortHair"));
 
 	/**
 	 * A person's groom shows and ticks within this distance of the player (cm); beyond it the far hair mesh and the
@@ -545,6 +552,9 @@ private:
 	int32 HairPainted = 0;
 	int32 HairMeshes = 0;
 	int32 LeftBald = 0;
+	/** Whose hands were not in the tone of their face, and whose face reads no tone (GTPSkinMatch.h). */
+	int32 SkinsMatched = 0;
+	int32 SkinsUnknown = 0;
 	int32 NoHeadMaterial = 0;
 	int32 WithoutTop = 0;
 	int32 WithoutBottom = 0;

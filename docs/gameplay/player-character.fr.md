@@ -478,6 +478,22 @@ l'arrière et le dessus, en dégradé au-dessus des oreilles. `-PlayerScalp=own`
 level N, section N, slot N ...: scalp ...` donnent les matériaux du niveau dessiné à cet instant et la texture que chacun
 tient vraiment, pas ce qui a été demandé.
 
+Images d'etape-2f : l'arrière est couvert, mais comme d'une calotte noire, avec un trait de peau nue du sommet à la
+nuque. Toutes les cartes du pack s'effacent sur leurs dix derniers pixels avant le bord du dépliage de la tête, et ce
+bord se rejoint lui-même à l'arrière du crâne. `tools/character/make_scalp_hair.py` peint notre propre carte dans le même
+dépliage : dense au sommet, plus courte au-dessus des oreilles et sur la nuque, fondue dans la peau par grains, avec les
+mêmes valeurs des deux côtés de la couture. Lancé une fois dans l'éditeur, avant la cuisson, il crée
+`/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair`, portée dès qu'elle est là (`PlayerScalpHairOwn` ; `-PlayerScalp=pack`
+rend celle du pack). Les lignes `scalp slot` doivent dire `painted with T_GTP_ShortHair`.
+
+**Les mains des passants et des policiers (23/12/2026).** Sur les mêmes images : des mains brun foncé sous des visages
+clairs. C'est le défaut rencontré avec le héros en novembre : chaque tête lit sa propre case de l'atlas de peau
+(`AtlasSelector` : m_001 et f_001 = 0, les deuxièmes têtes 1, les troisièmes 2, lu dans les fichiers), les corps toujours
+la case 0. `GTPSkin::MatchToFace` (`GTPSkinMatch.h`) donne maintenant au corps et aux chevilles la case du visage, quand un
+passant ou un policier est habillé. Journal : `crowd: dressed ... hands put in the tone of the face N (no tone found N)`,
+N pour environ deux personnes sur trois ; `-CrowdSkinMatch=0` revient en arrière. Ni compilé ni vu dans le jeu au moment
+d'écrire.
+
 **La peau à travers le pull (23/12/2026).** Sur deux images de marche, la peau se voyait derrière le col et par un trou à
 l'épaule gauche. Le maillage du corps n'est que les deux mains : cette peau est donc celui de la tête, qui descend
 jusqu'aux épaules. Son matériau (`M_Crowd_Head_v2`) rentre déjà cette partie le long de ses normales, par `NeckOffset`,
