@@ -509,7 +509,13 @@ far bank, the Rhône paved like a sidewalk. At 50 s the stolen car rolled into a
    metre inside it for 47 s. The step now fills the outline of every such hull with boxes that
    are not drawn (`footprint_fill.strips`, strips of 50 cm, 6 m high, folder `City/Blockers`;
    `landmark_blockers` in the report, 47 boxes expected for the cinema;
-   `GTP_LANDMARK_BLOCKERS=0` leaves them out). And the `materials` step gives that hull the
+   `GTP_LANDMARK_BLOCKERS=0` leaves them out). On 2026-12-23 the same cinema let the player in
+   again, by its slanted east front, and kept him 22 s in a black picture: the strips make a
+   stair, up to 50 cm behind the wall that is seen, and he stopped against it 10 to 14 cm past
+   that wall. Its quads are wound inwards: they stop what comes from inside only (deduced from
+   his positions, not read in the engine). Slanted boxes now line every edge of the outline
+   (`footprint_fill.skin`, 1 cm out of the wall, `skin` in the report: 13 for the cinema, so 60
+   boxes in all). And the `materials` step gives that hull the
    drawn front of the backdrop volumes instead of the bare shell material (`landmark_fronts`
    in `materials_report.json`; `GTP_LANDMARK_FRONTS=` leaves it bare). Not seen in game yet.
 

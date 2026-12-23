@@ -540,7 +540,13 @@ dans une rampe de parking.
    contour de chaque coque de ce genre avec des boîtes qui ne sont pas dessinées
    (`footprint_fill.strips`, bandes de 50 cm, 6 m de haut, dossier `City/Blockers` ;
    `landmark_blockers` au rapport, 47 boîtes attendues pour le cinéma ;
-   `GTP_LANDMARK_BLOCKERS=0` les retire). Et l'étape `materials` donne à cette coque la
+   `GTP_LANDMARK_BLOCKERS=0` les retire). Le 23/12/2026, le même cinéma a de nouveau laissé entrer
+   le joueur, par sa façade est, qui est en biais, et l'a gardé 22 s dans une image noire : les
+   bandes font un escalier, jusqu'à 50 cm derrière le mur qu'on voit, et il s'est arrêté contre
+   lui, 10 à 14 cm au-delà de ce mur. Ses faces sont tournées vers l'intérieur : elles n'arrêtent
+   que ce qui vient du dedans (déduit de ses positions, pas lu dans le moteur). Des boîtes en
+   biais longent maintenant chaque côté du contour (`footprint_fill.skin`, 1 cm devant le mur,
+   `skin` au rapport : 13 pour le cinéma, donc 60 boîtes en tout). Et l'étape `materials` donne à cette coque la
    façade dessinée des volumes du fond au lieu du matériau nu des coques (`landmark_fronts`
    dans `materials_report.json` ; `GTP_LANDMARK_FRONTS=` la laisse nue). Pas encore vu en jeu.
 
