@@ -7,6 +7,7 @@
 class ACameraActor;
 class APawn;
 class APlayerController;
+class FBoolProperty;
 class UGTPFollowCameraComponent;
 
 /**
@@ -39,6 +40,12 @@ public:
 
 	/** Called by the controller after it possesses a pawn: re-applies the current mode. */
 	void HandlePawnChanged(APawn* NewPawn);
+
+	/**
+	 * The sample character's "body faces the view" switch (CharacterInputState.WantsToStrafe, a Blueprint struct):
+	 * the property and the struct it is in, nullptr on another character. UGTPFootResponseComponent sets it too.
+	 */
+	static FBoolProperty* FindWantsToStrafe(APawn* Pawn, void*& OutState);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 

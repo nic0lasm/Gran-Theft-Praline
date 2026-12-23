@@ -1,8 +1,13 @@
 #include "GTPFootResponseComponent.h"
 
+#include "GTPCameraModeComponent.h"
+#include "GTPCombatMelee.h"
 #include "GTPLog.h"
+#include "GTPPlayerController.h"
+#include "GTPWeapon.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPFootResponse, Log, All);
 
@@ -61,6 +66,31 @@ void UGTPFootResponseComponent::Unlink()
 	Character.Reset();
 }
 
+void UGTPFootResponseComponent::TurnBody()
+{
+	ACharacter* Body = Character.Get();
+	void* State = nullptr;
+	const FBoolProperty* Strafe = bTurnToMove && Body ? UGTPCameraModeComponent::FindWantsToStrafe(Body, State) : nullptr;
+	if (!Strafe)
+	{
+		return;
+	}
+	const AGTPPlayerController* PC = Cast<AGTPPlayerController>(GetOwner());
+	const UGTPWeaponComponent* Weapon = Body->FindComponentByClass<UGTPWeaponComponent>();
+	const UGTPCombatMeleeComponent* Fists = Body->FindComponentByClass<UGTPCombatMeleeComponent>();
+	const bool bFaces = GTPFootFeel::FacesView(PC && PC->GetCameraMode() && PC->GetCameraMode()->IsFirstPerson(), Weapon && Weapon->IsAiming(),
+		Fists && (Fists->IsBusy() || Fists->IsGuarding()), Weapon ? Weapon->GetSecondsSinceShot() : -1.f);
+	if (Strafe->GetPropertyValue_InContainer(State) != bFaces)
+	{
+		Strafe->SetPropertyValue_InContainer(State, bFaces);
+		if (!bTurnTold)
+		{
+			bTurnTold = true;
+			GTP_TRACE(LogGTPFootResponse, TEXT("on foot: the body now %s (the character came with the other way)"), bFaces ? TEXT("faces the view") : TEXT("turns to where it goes"));
+		}
+	}
+}
+
 void UGTPFootResponseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -74,6 +104,7 @@ void UGTPFootResponseComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		--LinksLeft;
 		LinkTicks();
 	}
+	TurnBody();
 	if (!Movement->IsMovingOnGround())
 	{
 		return;

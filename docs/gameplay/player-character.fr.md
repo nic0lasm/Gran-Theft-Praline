@@ -124,7 +124,8 @@ un composant C++ porté par notre contrôleur de joueur (le mode survit donc
   au-dessus), tournée avec la rotation de contrôle, champ de vision 90°.
   L'os `head` est masqué sur le maillage : le corps (bras, jambes) reste
   visible. L'état d'entrée `WantsToStrafe` du personnage est activé en
-  première personne pour que le corps suive la caméra.
+  première personne pour que le corps suive la caméra ; à la troisième, il
+  est coupé, sauf en visant ou en se battant ([feel.fr.md](feel.fr.md)).
 - Pourquoi pas un rig dans le directeur de caméra du GASP : le directeur
   et ses rigs sont des assets Epic (hors Git) à modifier dans l'éditeur ;
   le changement de cible de vue marche avec le Gameplay Camera System
