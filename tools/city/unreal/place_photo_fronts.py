@@ -332,6 +332,8 @@ def main():
             c = a.static_mesh_component
             c.set_static_mesh(mesh)
             c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+            # WorldStatic like any wall: the guard that takes the hero out of a wall looks for nothing else
+            # (GTPShutIn.cpp). The cars find the road by themselves.
             c.set_collision_profile_name("BlockAll")
             c.set_editor_property("affect_distance_field_lighting", False)   # hardware ray tracing sees the mesh itself
             c.set_editor_property("visible_in_ray_tracing", in_rays(block))

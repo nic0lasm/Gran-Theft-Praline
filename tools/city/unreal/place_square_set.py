@@ -51,6 +51,7 @@ STAND_INS = ("Horizon_PlaceBellecour_Statue", "Horizon_PlaceBellecour_Trees")   
 OLD_FOLDERS = ("City/Props", "City/Route")
 LIGHTS = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()),
                       "Environment", "Data", "NightLights.csv")
+CARVED = ("louis-xiv", "saint-exupery")       # their names are cut in the stone: no light behind them at night
 LAMP = dict(id="W1-04", head_cm=410.0, lumens=3000.0, kelvin=3000.0, radius_cm=2000.0)    # build_night_lights.py
 WHEEL = os.environ.get("GTP_SQUARE_WHEEL", "1") != "0"
 TREES = os.environ.get("GTP_SQUARE_TREES", "1") != "0"
@@ -334,11 +335,12 @@ def main():
         parent = master(tex["Palette"], tex["PaletteProps"])
         mics = {"Palette": instance(parent, "Palette", tex["Palette"], {}),
                 "Signs": instance(parent, "Signs", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.5))}
+        cut = dict(mics, Signs=instance(parent, "Plaques", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.0)))
         for k, m in plan["textures"].items():
             if k.startswith("Stone"):
                 mics[k] = instance(parent, k, tex[k], dict(UseProps=0.0, Roughness=m["rough"]))
         wanted = [m for m in plan["meshes"] if (WHEEL or m["name"] not in WHEEL_PARTS) and m["at_ue_cm"]]
-        meshes = {m["name"]: import_mesh(m, mics) for m in wanted}
+        meshes = {m["name"]: import_mesh(m, cut if m["name"] in CARVED else mics) for m in wanted}
 
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)

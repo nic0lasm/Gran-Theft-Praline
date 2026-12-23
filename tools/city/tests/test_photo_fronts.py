@@ -30,6 +30,10 @@ try:
     import ground
 except ImportError:         # needs opencv
     ground = None
+try:
+    import calm
+except ImportError:         # needs opencv
+    calm = None
 
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
@@ -204,6 +208,18 @@ class PhotoFronts(unittest.TestCase):
         img[150:, 300:400] = 0
         ground.cover(img, 2.0, [2.3, 0, 3.3, 0.9], [0.5, 0, 0.8, 0.9], True)
         self.assertGreater(img[:, 295:405].min(), 140)
+
+    @unittest.skipUnless(calm, "opencv is not installed")
+    def test_dark_glass_loses_its_specks_and_the_rest_is_left_alone(self):
+        rng = np.random.default_rng(1)
+        img = np.clip(rng.normal(35, 14, (120, 160, 3)), 0, 255).astype(np.uint8)
+        img[:, 70:90] = (30, 20, 150)
+        out = calm.clean(img, [((10, 10, 150, 110), 0.78)])
+        spread = lambda a: np.ptp(a[20:100, 20:60].astype(int), axis=2).mean()  # noqa: E731
+        self.assertLess(spread(out), spread(img) / 3)
+        self.assertGreater(out[20:100, 20:60].mean(), img[20:100, 20:60].mean())
+        self.assertGreater(int(out[60, 80, 2]), int(out[60, 80, 0]) + 80)      # the red mullion stays red
+        np.testing.assert_array_equal(out[:10], img[:10])
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:

@@ -12,7 +12,9 @@ Run on the copy of the map after place_square_set.py. Steps (idempotent):
   1. undo what an earlier run did (each component remembers its mesh in a tag)
   2. for each leaf material of the trees of the map, one instance with "Winter" on, in
      /Game/Environment/City/<Zone>/Trees; the pack itself is not written to
-  3. the field alders become forest alders of the same height, at the same places
+  3. the field alders become forest alders of the same height, at the same places; so do the 63 bare
+     plane trunks of the street set, cut at 3.5 m without a branch, which stood for grown trees and
+     that the game only covers with leaves where a pack is there: as forest alders of 9 m
   4. Saved/CityImport/winter_trees_report.json
 
 GTP_WINTER_TREES_MAP is required and never the original map (map_guard.py). GTP_WINTER_TREES=0 stops
@@ -43,7 +45,8 @@ SWITCH = "Winter"
 ALSO = ("Seasons",) if os.environ.get("GTP_WINTER_TREES_SEASONS", "0") == "1" else ()
 TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given
 PACK = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_"
-STREET = {"SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06"}
+TRUNK, GROWN_CM = "SM_PlaneTree_Trunk_A", 900.0
+STREET = {TRUNK: PACK + "Forest_06", "SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06"}
 
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
@@ -142,7 +145,7 @@ def main():
         for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
             for comp in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
                 mesh = comp.static_mesh
-                if mesh is None or not route_trees.is_leafy(path_of(mesh)) or not comp.get_instance_count():
+                if mesh is None or not (route_trees.is_leafy(path_of(mesh)) or mesh.get_name() == TRUNK) or not comp.get_instance_count():
                     continue
                 a.modify()
                 comp.modify()
@@ -155,7 +158,7 @@ def main():
                     if name not in street:
                         street[name] = eal.load_asset(STREET[name]) if eal.does_asset_exist(STREET[name]) else None
                     if street[name] is not None:
-                        factor = height(mesh) / height(street[name])
+                        factor = (GROWN_CM if name == TRUNK else height(mesh)) / height(street[name])
                         mesh = street[name]
                         reshape(comp, mesh, factor)
                 bare = 0

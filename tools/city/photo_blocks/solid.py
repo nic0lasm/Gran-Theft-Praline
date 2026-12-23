@@ -86,12 +86,32 @@ def prism(polygon, y0, y1, cap=True):
             a0, a1, b0, b1 = (ax, y0, az), (ax, y1, az), (bx, y0, bz), (bx, y1, bz)
             tris += [(a0, a1, b1), (a0, b1, b0)]
             normals += [n, n]
+    tris, normals = np.array(tris, float).reshape(-1, 3, 3), np.array(normals, float).reshape(-1, 3)
     if cap:
-        for t in constrained_delaunay_triangles(p).geoms:
-            q = np.array(orient(t).exterior.coords)[:3]
-            tris.append([(x, y1, z) for x, z in q[::-1]])
-            normals.append((0.0, 1.0, 0.0))
-    return np.array(tris, float).reshape(-1, 3, 3), np.array(normals, float).reshape(-1, 3)
+        t, n = lid(p, y1)
+        tris, normals = np.concatenate([tris, t]), np.concatenate([normals, n])
+    return tris, normals
+
+
+def lid(polygon, y):
+    """(triangles, normals) of a flat roof."""
+    tris = [[(x, y, z) for x, z in np.array(orient(t).exterior.coords)[2::-1]]
+            for t in constrained_delaunay_triangles(polygon).geoms]
+    return np.array(tris, float).reshape(-1, 3, 3), np.tile((0.0, 1.0, 0.0), (len(tris), 1))
+
+
+def storeys(plan, inner, roof, low, step=3.0):
+    """(triangles, normals) of the volumes under a roof, storey by storey, hollow: a floor inside
+    would lift a car that slid into the wall, which looks for the road from 3 m above itself."""
+    tris, normals = [], []
+    while low < roof.max():
+        here, over = (inner & (roof > low + n * step + 0.2) for n in (1, 2))
+        parts = [prism(p, low, low + step, cap=False) for p in plan.polygons(here, simple=0.9, least=20.0)]
+        parts += [lid(p, low + step) for p in plan.polygons(here & ~over, simple=0.9, least=1.0)]
+        tris += [t for t, _ in parts]
+        normals += [n for _, n in parts]
+        low += step
+    return tris, normals
 
 
 def below(tris, normals, y):

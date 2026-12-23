@@ -2,8 +2,10 @@
 
 import os
 import sys
+import tempfile
 import types
 import unittest
+import unittest.mock
 
 CITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FIELD, FOREST = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_Field_05", "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_Forest_06"
@@ -66,7 +68,7 @@ class Winter(unittest.TestCase):
             get_static_switch_parameter_names=lambda m: m.switches, set_material_instance_parent=lambda m, p: None,
             set_material_instance_static_switch_parameter_value=lambda m, k, v: m.on.update({k: v}),
             get_material_instance_static_switch_parameter_value=lambda m, k: m.on.get(k, False), update_material_instance=lambda m: None)
-        unreal.Paths = types.SimpleNamespace(convert_relative_path_to_full=lambda p: p, project_dir=lambda: os.path.join(CITY, "..", "x"))
+        unreal.Paths = types.SimpleNamespace(convert_relative_path_to_full=lambda p: p, project_dir=lambda: os.path.join(CITY, "..", "..", "x"))
         with open(os.path.join(CITY, "unreal", "winter_trees.py"), encoding="utf-8") as f:
             text = f.read().rstrip()
         self.assertTrue(text.endswith("\nmain()"))
@@ -91,6 +93,41 @@ class Winter(unittest.TestCase):
         self.assertEqual([round(t.scale3d.z, 4) for t in comp.at], [1.0, 1.5])
         self.assertEqual(comp.props["component_tags"], ["kept"])
         self.assertFalse(self.s["undo"](comp))
+
+    def test_the_cut_trunks_of_the_street_become_grown_trees_and_come_back(self):
+        path = "/Game/Environment/Props/Greenery/PlaneTree_Trunk/SM_PlaneTree_Trunk_A"
+        leaf = Asset("/Game/BlackAlder/MI_Leaf", switches=("Winter",))
+        self.assets.update({path: Asset(path, 350.0), "/Game/Maps/Copy": object()})
+        for a in self.assets.values():
+            if isinstance(a, Asset):
+                a.get_num_triangles = lambda lod: 2301
+        comp = Trees(self.assets[path], [1.0, 1.2])
+        comp.modify = lambda: None
+        comp.get_num_materials = lambda: 1
+        comp.get_material = lambda i: leaf if "Alder" in comp.static_mesh.get_name() else Asset("/Game/X/MI_Bark")
+        comp.set_material = lambda i, m: None
+        actor = types.SimpleNamespace(get_components_by_class=lambda c: [comp], modify=lambda: None, get_actor_label=lambda: "Props_W14-63")
+        unreal = self.s["unreal"]
+        unreal.LevelEditorSubsystem, unreal.UnrealEditorSubsystem, unreal.EditorActorSubsystem = "level", "editor", "actors"
+        unreal.InstancedStaticMeshComponent, unreal.log_warning = None, lambda m: None
+        world = types.SimpleNamespace(get_path_name=lambda: "/Game/Maps/Copy.Copy")
+        subs = {"level": types.SimpleNamespace(load_level=lambda p: True, save_current_level=lambda: True),
+                "editor": types.SimpleNamespace(get_editor_world=lambda: world),
+                "actors": types.SimpleNamespace(get_all_level_actors=lambda: [actor])}
+        unreal.get_editor_subsystem = subs.get
+        reports = []
+        self.s["log"] = reports.append
+        with tempfile.TemporaryDirectory() as saved, unittest.mock.patch.dict(os.environ, GTP_WINTER_TREES_MAP="/Game/Maps/Copy"):
+            unreal.Paths.project_saved_dir = lambda: saved
+            for _ in range(2):                               # a second run changes nothing more
+                self.s["main"]()
+                self.assertIn('"errors": []', reports[-1])
+                self.assertIs(comp.static_mesh, self.assets[FOREST])
+                self.assertEqual([round(t.scale3d.z * 890.0) for t in comp.at], [900, 1080])
+            self.s["ON"] = False
+            self.s["main"]()
+        self.assertIs(comp.static_mesh, self.assets[path])
+        self.assertEqual([round(t.scale3d.z, 4) for t in comp.at], [1.0, 1.2])
 
     def test_only_a_material_with_the_switch_has_a_winter(self):
         made = {}

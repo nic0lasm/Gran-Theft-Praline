@@ -36,7 +36,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 
 1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
-3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` ;
+3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
+   les bancs suspendus à 2 m au nord de la place. Attendu au rapport : `W1-01` dans `by_asset`, `errors` vide ;
 4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide ;
 5. `place_square_set.py`, avec `GTP_SQUARE_MAP` : les monuments, les pavillons, les kiosques, les jeux et la grande roue de
    la place Bellecour (`tools/city/square_set/README.md`). Attendu au rapport : 12 entrées dans `meshes`, `stand_ins` 18,
@@ -49,20 +50,26 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
-   Attendu au rapport : `undone` 0 la première fois, au moins un matériau `_Winter`, `errors` vide ; `GTP_WINTER_TREES=0`
-   rend les arbres d'avant ;
+   Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
+   au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `errors` vide ; `GTP_WINTER_TREES=0` rend les
+   arbres d'avant ;
 9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
    étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
    `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
 10. `tidy_republique.py`, avec `GTP_TIDY_MAP` : un montant de pierre sur la fente noire des coins coupés, des gouttières à
-   leur vraie épaisseur, plus de store chiffonné sur les enseignes (`tools/city/street_tidy.py`). Attendu au rapport :
-   6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `errors` vide ; `GTP_TIDY=0`
+   leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
+   6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
    rend tout ;
 11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes.py --map L_City_RueDeLaRepublique
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
+
+Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
+éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs au pied de Louis XIV, lueur au centre).
+Attendu : 103 lampes, 15 lueurs, 4 projecteurs, environ 3,5 lux au milieu. À relancer si l'étape 5 est refaite ; `--undo` rend
+le fichier.
 
 ## Le contrôle des murs
 

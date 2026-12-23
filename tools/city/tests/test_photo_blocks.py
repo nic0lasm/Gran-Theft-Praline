@@ -42,6 +42,19 @@ class Volumes(unittest.TestCase):
             if m[1] < 0.5:
                 self.assertFalse(court.contains(shapely.Point(x, z)))
 
+    def test_the_storeys_of_a_volume_are_hollow_under_its_roofs(self):
+        plan = solid.Plan([0, 0, 30, 30])
+        roof = np.full(plan.shape, 9.0, np.float32)
+        roof[:, 60:] = 15.0
+        inner = np.zeros(plan.shape, bool)
+        inner[20:100, 20:100] = True
+        tris, normals = solid.storeys(plan, inner, roof, -2.2)
+        t, n = np.concatenate(tris), np.concatenate(normals)
+        flat = n[:, 1] > 0.5
+        area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+        self.assertAlmostEqual(area[flat].sum(), 20 * 20, delta=25)              # one roof over each place, no floor
+        self.assertEqual(sorted({round(float(y), 1) for y in t[flat][:, :, 1].ravel()}), [6.8, 12.8])
+
     def test_the_ground_floor_is_what_is_under_the_level(self):
         wall = np.array([[(0, 0, 0), (0, 10, 0), (4, 10, 0)], [(0, 0, 0), (4, 10, 0), (4, 0, 0)]], float)
         p, n = solid.below(wall, np.array([(0, 0, 1.0)] * 2), 3.0)
