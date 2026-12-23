@@ -20,6 +20,9 @@ BANDS = {
     # the restaurant at the south corner of rue Edouard-Herriot
     "T_PhotoFronts_ilot_133.png": (((8, 3139, 2283, 3503), 1.0),
                                    ((8, 3503, 2283, 3712), 0.78)),
+    # the black metal door in the shade of the street off rue de la Republique: 9 of 255 on the picture, a hole in the
+    # wall from one metre; its slats, frames and handles are there once it is lifted
+    "T_PhotoFronts_coin_archers.png": (((1622, 1624, 1910, 2003), 0.5),),
 }
 
 
