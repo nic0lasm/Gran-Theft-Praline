@@ -103,5 +103,18 @@ désormais de photos de mars 2026, nettes et sans camionnettes, stores repliés.
 monte sur tous les étages, au-dessus de la devanture ajoutée : elle vient de la carte. Reste à voir, à pied, si la
 caméra traverse les stores.
 
+L'essai à pied, collisions actives, n'a trouvé aucun accroc le long du 120 et du 121. Il a montré quatre défauts :
+
+- **trottoir presque noir à l'ombre** : sans rapport avec les façades, c'est l'exposition du jeu. Réglage et critère dans
+  [le cycle jour et nuit](../rendering/day-night-weather.fr.md), branche `fix/ombre-de-jour` ;
+- **vitrines floues de tout près** : c'est la photo. Au 120 côté Herriot et au 133 elle est prise à une dizaine de mètres du
+  mur et donne environ 130 points par mètre ; la texture en garde 97 à 125. Critère : noms et objets reconnaissables à 3 m.
+  Le 121 et le grand côté d'Hermès ont des photos plus proches (200 à 260) : doubler la finesse de leurs seules vitrines
+  coûterait environ 2 Mo, à décider après la mesure du lot 6 ;
+- **table et fauteuils sur un parasol** : les 16 terrasses de la carte ont ce défaut, `tools/city/unreal/fix_perched_props.py`
+  les repose au sol (`GTP_PERCHED_MAP` pour une copie de la carte) ;
+- **bande noire à droite du McDonald's** : elle est dans la carte d'origine, sur tous les étages, large de 28 cm. À couvrir
+  par une chaîne de pierre dans un prochain lot.
+
 Limites connues : les façades de la place Bellecour situées à plus de 50 m du trajet, et quelques murs à une
 trentaine de mètres, restent des volumes à façade dessinée.
