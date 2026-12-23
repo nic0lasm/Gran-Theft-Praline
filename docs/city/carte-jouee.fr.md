@@ -38,7 +38,10 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` ;
 4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide ;
-5. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+5. `place_square_set.py`, avec `GTP_SQUARE_MAP` : les monuments, les pavillons, les kiosques, les jeux et la grande roue de
+   la place Bellecour (`tools/city/square_set/README.md`). Attendu au rapport : 12 entrées dans `meshes`, `stand_ins` 18,
+   `cleared` 8, `lights` 25, `errors` vide. Il ajoute ses 25 lampes à `NightLights.csv`, dont il garde l'état d'avant ;
+6. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 ## Le contrôle des murs
 
