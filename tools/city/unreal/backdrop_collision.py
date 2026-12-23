@@ -16,9 +16,14 @@ A landmark that stands for a whole building (landmarks.json, kind "building") is
 whose walls let a walker in, although the audit below sees a collision on it (quads wound
 either way, gaps where the roof edge reads at street level: which of the two is not known):
 at gate 101 the player walked into the cinema at the south end of the street and stayed in it,
-the picture black for 47 s. Boxes that are not drawn fill its outline (footprint_fill.strips),
-6 m high, in the folder City/Blockers; the report gives landmark_blockers.
+the picture black for 47 s. Boxes that are not drawn fill its outline (footprint_fill.strips)
+and line its walls (footprint_fill.skin, flush with the wall that is seen: the strips alone let the
+player 10 cm through a slanted front, and it kept him), 6 m high, in the folder City/Blockers; the
+report gives landmark_blockers, and in it "skin", how many line the walls.
 GTP_LANDMARK_BLOCKERS=0 leaves them out.
+The map: GTP_BACKDROP_MAP names a copy, the one that is played (L_City_RueDeLaRepublique_Facades). The
+generated map is not in Git: it is refused, unless GTP_CITY_REBUILD=1 says that this run makes it
+again (route_dressing.py does).
 GTP_BACKDROP_COLLISION=0: nothing is changed (report only). Report:
 Saved/CityImport/backdrop_collision_report.json.
 """
@@ -138,7 +143,7 @@ def landmark_blockers(actor_sub):
     sys.path.insert(0, os.path.join(repo, "tools", "city"))
     import footprint_fill
     import squares
-    out = {"on": LANDMARK_BLOCKERS, "landmarks": {}, "instances": 0, "removed": 0}
+    out = {"on": LANDMARK_BLOCKERS, "landmarks": {}, "instances": 0, "skin": 0, "removed": 0}
     hulls = {}
     for a in actor_sub.get_all_level_actors():
         folder = str(a.get_folder_path())
@@ -163,22 +168,25 @@ def landmark_blockers(actor_sub):
         origin, extent = hull.get_actor_bounds(False)
         foot = origin.z - extent.z
         tall = min(BLOCKER_TALL_CM, 2.0 * extent.z)
-        boxes = []
+        boxes = []                              # (cx, cy, along x, along y, yaw)
         for ring in r["polygon_xy"]:
-            boxes += footprint_fill.strips(squares.to_ue(ring))
+            ring = squares.to_ue(ring)
+            skin = footprint_fill.skin(ring)
+            out["skin"] += len(skin)
+            boxes += [(0.5 * (x0 + x1), 0.5 * (y0 + y1), x1 - x0, y1 - y0, 0.0)
+                      for x0, y0, x1, y1 in footprint_fill.strips(ring)] + skin
         # the outline is where the hull stands: a landmark moved since is left alone
-        boxes = [b for b in boxes if abs(0.5 * (b[0] + b[2]) - origin.x) <= extent.x
-                 and abs(0.5 * (b[1] + b[3]) - origin.y) <= extent.y]
+        boxes = [b for b in boxes if abs(b[0] - origin.x) <= extent.x and abs(b[1] - origin.y) <= extent.y]
         out["landmarks"][r["mesh"]] = len(boxes)
         todo += [(b, foot, tall) for b in boxes]
     if not todo:
         return out
     actor, comp = hidden_boxes(actor_sub)
     try:
-        for (x0, y0, x1, y1), foot, tall in todo:
-            comp.add_instance(unreal.Transform(unreal.Vector(0.5 * (x0 + x1), 0.5 * (y0 + y1), foot + 0.5 * tall),
-                                               unreal.Rotator(0, 0, 0),
-                                               unreal.Vector((x1 - x0) / 100.0, (y1 - y0) / 100.0, tall / 100.0)), True)
+        for (cx, cy, along, across, yaw), foot, tall in todo:
+            comp.add_instance(unreal.Transform(unreal.Vector(cx, cy, foot + 0.5 * tall),
+                                               unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw),
+                                               unreal.Vector(along / 100.0, across / 100.0, tall / 100.0)), True)
     except Exception:
         actor_sub.destroy_actor(actor)
         raise
@@ -191,13 +199,26 @@ def landmark_blockers(actor_sub):
     return out
 
 
+def target_map():
+    """The generated map when this run makes it again, else the copy that GTP_BACKDROP_MAP names."""
+    import sys
+    repo = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
+    sys.path.insert(0, os.path.join(repo, "tools", "city"))
+    import map_guard
+    name = os.environ.get("GTP_BACKDROP_MAP")
+    if not name and os.environ.get("GTP_CITY_REBUILD", "0") == "1":
+        return MAP
+    return map_guard.copy_only(name, MAP, "GTP_BACKDROP_MAP")
+
+
 def main():
     t0 = time.time()
-    report = {"map": MAP, "errors": [], "meshes": 0, "components": 0}
+    report = {"map": None, "errors": [], "meshes": 0, "components": 0}
     try:
         if os.environ.get("GTP_BACKDROP_COLLISION", "1") == "0":
             report["skipped"] = "GTP_BACKDROP_COLLISION=0"
             raise StopIteration
+        target = report["map"] = target_map()
         sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         folder = ROOT + "/Backdrop/" + CAMEL
         if not eal.does_directory_exist(folder):
@@ -217,8 +238,8 @@ def main():
             report["meshes"] += 1
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        if not level_sub.load_level(MAP):
-            report["errors"].append("cannot open " + MAP)
+        if not level_sub.load_level(target):
+            report["errors"].append("cannot open " + target)
             raise StopIteration
         for a in actor_sub.get_all_level_actors():
             if not str(a.get_folder_path()).startswith(FOLDER):

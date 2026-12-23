@@ -218,7 +218,7 @@ def main():  # noqa: C901
                 note += " heights read %s, covered %s, lids %s" % (r.get("cells_read"), r.get("covered"), r.get("lids"))
         elif step == "collision":
             ok, _, note = qb.run_editor("route_collision", "backdrop_collision", "backdrop_collision_report.json", 900,
-                                        {}, args)
+                                        {"GTP_CITY_REBUILD": "1"}, args)
             rep = os.path.join(qb.SAVED, "backdrop_collision_report.json")
             if os.path.exists(rep):
                 with open(rep, encoding="utf-8") as f:

@@ -1,4 +1,5 @@
 #include "GTPMinimap.h"
+#include "GTPCityMap.h"
 
 #include "GTPLocalization.h"
 #include "GTPLog.h"
@@ -132,7 +133,7 @@ void UGTPMinimapSubsystem::LoadData()
 		return;
 	}
 	bLoaded = true;
-	const FString MapName = UGameplayStatics::GetCurrentLevelName(this, true);
+	const FString MapName = GTPCityDataName(UGameplayStatics::GetCurrentLevelName(this, true));
 	const FString Path = FPaths::ProjectContentDir() / TEXT("City/Minimap") / (MapName + TEXT(".minimap.csv"));
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *Path))

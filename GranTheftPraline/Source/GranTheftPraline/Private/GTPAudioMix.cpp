@@ -1,4 +1,5 @@
 #include "GTPAudioMix.h"
+#include "GTPCityMap.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDeviceManager.h"
@@ -505,6 +506,7 @@ FString UGTPAudioMix::FocusOfMap(const FString& MapName)
 			Name = Rest.Mid(Second + 1);
 		}
 	}
+	Name = GTPCityDataName(Name);
 	Name.RemoveFromStart(TEXT("L_City_"));
 	FString Focus;
 	for (int32 Index = 0; Index < Name.Len(); ++Index)
