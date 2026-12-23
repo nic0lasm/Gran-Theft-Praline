@@ -549,5 +549,26 @@ Pour l'appliquer, sur une copie du projet où l'asset a d'abord été sauvegard�
 3. `make_handsup_animation.py`, qui part de l'attente debout.
 
 Preuve : les lignes « ANIMS POSTURE » comparent chaque boucle à sa copie : buste et cou à moins de 8 degrés de
-l'original, tête à moins de 4 cm. Puis les mêmes images de rue, et Nicolito qui vise, au volant et mains en l'air. Pas
-encore lancé.
+l'original, tête à moins de 4 cm. Puis les mêmes images de rue, et Nicolito qui vise, au volant et mains en l'air.
+
+Premier passage, 23 décembre 2026, copie moins original, angles bruts (négatif = plus droit) : critère manqué par
+5 lignes sur 6.
+
+| | buste | cou | tête |
+|---|---|---|---|
+| Nicolito debout, marche, course | -10,2, -12,0, -11,5 | -4,0, -6,4, -6,1 | -1,5, -4,1, -4,1 cm |
+| foule debout, marche, course | -10,2, -3,5, -3,2 | -4,0, +2,3, +2,3 | -1,5, +4,3, +3,1 cm |
+
+Deux causes, et la correction n'a pas été appliquée deux fois (les poses repartent de zéro et sont relues) :
+
+- La mesure comparait deux dos dont les articulations ne sont pas aux mêmes endroits. Debout bien droit, la ligne du
+  buste du corps est déjà 4,5 degrés derrière celle du mannequin, le cou 3,9, la tête 0,4 cm. Chaque boucle est
+  maintenant comptée depuis son propre squelette debout. Les limites n'ont pas bougé. Sur ces mêmes chiffres, l'attente
+  a 5,7 degrés d'écart au buste et les trois boucles de Nicolito tiennent les limites ; la marche de la foule, non
+  (tête 4,7 cm).
+- L'écart entre Nicolito et la foule n'existe que si la boucle avance. Cause probable : le trajet (10 m par boucle de
+  marche) va au bassin et aux cibles des pieds, à des échelles différentes, et l'IK du corps entier penche le bassin
+  pour les atteindre. `retarget_player_animations.py` copie maintenant des boucles dont la racine a d'abord été
+  immobilisée. À confirmer par le deuxième passage.
+
+Les hanches gardent aussi leur balancement : le bassin de la copie était figé au sol pour enlever le trajet.

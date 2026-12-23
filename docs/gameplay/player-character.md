@@ -511,4 +511,23 @@ To apply, on a copy of the project where the asset is saved first:
 3. `make_handsup_animation.py`, which starts from the idle.
 
 Proof: the "ANIMS POSTURE" lines compare each loop with its copy: chest and neck within 8 degrees of the original, head
-within 4 cm. Then the same street pictures, and Nicolito aiming, at the wheel and hands up. Not run yet.
+within 4 cm. Then the same street pictures, and Nicolito aiming, at the wheel and hands up.
+
+First run, 2026-12-23, copy minus original, raw angles (negative = straighter): criterion missed by 5 lines out of 6.
+
+| | chest | neck | head |
+|---|---|---|---|
+| Nicolito idle, walk, run | -10.2, -12.0, -11.5 | -4.0, -6.4, -6.1 | -1.5, -4.1, -4.1 cm |
+| crowd idle, walk, run | -10.2, -3.5, -3.2 | -4.0, +2.3, +2.3 | -1.5, +4.3, +3.1 cm |
+
+Two causes, neither being a fix applied twice (the poses are put back to zero first, and read back):
+
+- The measure compared two spines whose joints are not at the same places. Standing straight, the chest line of the body
+  is already 4.5 degrees behind the mannequin's, the neck 3.9, the head 0.4 cm. Each clip is now counted from its own
+  skeleton standing straight. The limits have not moved. On these same numbers the idle is 5.7 degrees off at the chest
+  and Nicolito's three loops are within the limits; the crowd's walk is not (head 4.7 cm).
+- What differs between Nicolito and the crowd is only there when the clip travels. The likely cause: the travel (10 m a
+  walk loop) goes to the pelvis and to the feet's goals, scaled apart, and the full-body IK tips the pelvis to reach.
+  `retarget_player_animations.py` now copies clips whose root has been held still first. To be confirmed by the second run.
+
+The hips also keep their sway: the copy's pelvis used to be frozen on the ground to remove the travel.
