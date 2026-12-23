@@ -282,6 +282,11 @@ UGTPMissionTest::EWalk UGTPMissionTest::WalkTo(ACharacter& Character, const FVec
 			}
 		}
 	}
+	if (AGTPPlayerController* PC = GetController())
+	{
+		// He looks where he goes: the car the key takes depends on it.
+		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), FRotator(-10.0, Towards.Rotation().Yaw, 0.0), GetWorld()->GetDeltaSeconds(), 4.f));
+	}
 	Character.AddMovementInput(LastTime < RoundUntil ? RoundWay : Towards, 1.f);
 	return EWalk::Going;
 }
@@ -462,7 +467,22 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 		Goal = Wanted->GetDoorLocation(EGTPVehicleSide::Left);
 		Radius = 60.f;
 	}
-	if (WalkTo(*Character, Goal, FMath::Max(Radius * 0.5f, 60.f)) == EWalk::Stuck)
+	const EWalk Walk = WalkTo(*Character, Goal, FMath::Max(Radius * 0.5f, 60.f));
+	if (Walk == EWalk::There && Wanted && LastTime >= NextKey)
+	{
+		// At its door and the key would take another car: that one does when any car does.
+		NextKey = LastTime + 4.0;
+		if (Objective.Target == "any")
+		{
+			TapKey(EKeys::F);
+		}
+		if (++KeyTries > 5)
+		{
+			Finish(false, TEXT("at the door of the car and the key takes another one"));
+			return;
+		}
+	}
+	if (Walk == EWalk::Stuck)
 	{
 		Finish(false, FString::Printf(TEXT("stuck on foot, in front of him: %s"), *WalkBlocker));
 	}
