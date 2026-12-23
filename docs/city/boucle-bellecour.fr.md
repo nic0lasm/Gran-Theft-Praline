@@ -36,21 +36,27 @@ La version fluide laisse 0,3 à 0,5 Go de marge sur 8 Go, avant l'affichage dans
 | Maillage d'un îlot | 10 000 triangles, sans kit détaillé derrière |
 | Mémoire totale en plus, mesurée | 100 Mo ; au-delà, textures réduites de moitié |
 
-Le ray tracing reste actif. Rien n'est ajouté tant que la mesure de l'îlot pilote n'est pas faite.
+Le ray tracing reste actif. L'îlot pilote a été mesuré le 23 décembre : 71,9 images par seconde avec, 75,2 sans, de jour, face
+aux façades ; 83,1 contre 83,8 de nuit.
 
 ## État
 
 | Îlot | Préparé | Vérifié hors du jeu | Vérifié dans le jeu |
 | --- | --- | --- | --- |
-| 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; coût devant les façades à mesurer |
+| 133, première version | oui | oui, jour et nuit | oui, jour et nuit, sur une copie de la carte ; environ 0,4 ms par image de jour, aucune mémoire en plus visible |
 | 133, photos à 360° | oui | oui, jour et nuit | non |
 | 120 (Hermès, Petit Bateau, Montblanc, Max & Moi) | oui | oui, jour et nuit | non |
 | 121, 44 m de murs sans façade (Rolex, Mauboussin, Pomellato, Devernois, Christofle, pharmacie) | oui | oui, jour et nuit | non |
+| Angle Archers et République (Rituals, Vorwerk), qui n'était qu'un volume lisse | oui | oui, jour et nuit | non |
 | 107 | non | non | non |
 
 Depuis le 23 décembre, les façades viennent directement des photos à 360° de la Métropole de Lyon
 (novembre 2022), calées à quelques centimètres : noms de boutiques lisibles de près, fenêtres
 droites, balcons entiers. Les stores et les grands balcons sortent vraiment du mur.
+
+Dans les rues piétonnes, les façades viennent de photos prises à pied (ecartip, mars 2026). Sept
+photos du même mur sont superposées : les arbres et les voitures, jamais au même endroit,
+disparaissent.
 
 Le côté est de la rue (îlot 134 et sud du 121) garde ses façades détaillées : vues dans le jeu, elles
 ont déjà un vrai relief et de vrais noms. Il reste à nommer leurs devantures fermées, surtout rue des

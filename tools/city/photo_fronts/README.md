@@ -24,16 +24,24 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      `street.anchor` names the picture that the others are laid on, for joints without a step (the
      pictures are taken 5 m from the wall: half a degree is half a metre at the cornice);
      `street.wide` is how much too wide that picture shows the wall;
+     `street.clear` paints the front from pictures taken on foot (`walk.py`) instead: `pictures` names
+     them, the preferred one first; they are laid on each other and what only one or two of them show
+     (trees, vans, people) disappears. `clear` is the percentile that is kept: 50, more against bare
+     trees. `plane` lays the first one on the wall, `[u, y, u seen, y seen]` pairs; `stone` (blue,
+     green, red) evens out the sunlight of the storeys, `light` brightens the ground floor;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
      `balconies`: `[u0, y0, u1, y1, reach]`;
-   - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces);
+   - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces); `from_front` copies
+     from another front of the block, `tile` repeats a piece of plain wall this wide;
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
      `meet`: the front that joins this one at its left and at its right corner;
    - `walls` (of the block): fronts that step 1 does not have, painted from the street pictures
-     alone; they are numbered after the known ones;
+     alone; they are numbered after the known ones, or from 0 when step 1 has nothing at all;
+   - `cameras` (of the block): place of the pictures taken on foot, `[x, y, z, yaw, pitch, roll]`;
+     `street.py fetch --pano <folder> <block>` downloads them;
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,

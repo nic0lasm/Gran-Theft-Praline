@@ -13,6 +13,11 @@ HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "photo_fro
 sys.path.insert(0, HERE)
 import panel as relief_panel  # noqa: E402
 
+try:
+    import walk
+except ImportError:         # needs opencv
+    walk = None
+
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
         "shop": [[1, 0.5, 4, 2.8]], "blind": [[7, 6, 8, 8]], "bands": [[10.5, 11, 0.4], [8.5, 9, 0.15]]}
@@ -93,6 +98,25 @@ class PhotoFronts(unittest.TestCase):
         self.assertAlmostEqual(50 - cloth[:, 2].max(), 1.0, places=5)
         rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
         self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
+
+    @unittest.skipUnless(walk, "opencv is not installed")
+    def test_trees_disappear_from_several_pictures(self):
+        rng = np.random.default_rng(1)
+        wall = np.repeat(np.repeat(rng.integers(90, 200, (30, 40, 3)), 10, 0), 10, 1).astype(np.uint8)
+        pics = []
+        for k in range(5):
+            p = np.roll(wall, (k - 2, 2 - k), (0, 1))       # badly laid by up to 2 pixels
+            p[:, 60 * k + 40:60 * k + 60] = 10              # a trunk, somewhere else each time
+            pics.append(p)
+        out = walk.clear(np.stack(pics), 50, 62.5).astype(int)
+        inside = np.s_[20:-20, 20:-20]
+        self.assertLess(np.percentile(np.abs(out - wall)[inside], 90), 25)
+        self.assertGreater(out[inside].min(), 60)
+
+    @unittest.skipUnless(walk, "opencv is not installed")
+    def test_plane_of_a_picture(self):
+        fit = walk.plane_of([[0, 0, 1, 2], [10, 0, 11, 2], [10, 20, 11, 22], [0, 20, 1, 22]])
+        self.assertTrue(np.allclose(fit @ [5, 5, 1] / (fit @ [5, 5, 1])[2], [6, 7, 1]))
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:

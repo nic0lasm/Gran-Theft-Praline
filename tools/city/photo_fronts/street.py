@@ -1,6 +1,7 @@
 """Sharp ground floors, from the Métropole de Lyon's own 360 degree street pictures (Panoramax).
 
   python3 street.py fetch    --pano <folder> --box X0 X1 Z0 Z1
+  python3 street.py fetch    --pano <folder> <blocks that name their own pictures>
   python3 street.py register --pano <folder> --src <decoded pictures> --box X0 X1 Z0 Z1 ilot-133 ilot-134 ...
   python3 street.py paint    --pano <folder> --src <decoded pictures> ilot-133 [--fronts 1 4 5]
 
@@ -26,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 
+import walk
 from rectify import PX, extend, more_walls, walls
 
 G, Y0, Y1 = 125.0, -1.05, 6.2       # ground floors
@@ -40,6 +42,24 @@ def meta_of(folder):
         return {}
     with open(path) as f:
         return json.load(f)
+
+
+def get(folder, i, url):
+    path = os.path.join(folder, i + ".jpg")
+    if not os.path.exists(path):
+        with urllib.request.urlopen(url, timeout=90) as r, open(path + ".part", "wb") as f:
+            f.write(r.read())
+        os.replace(path + ".part", path)
+
+
+def fetch_named(folder, ids):
+    """The pictures that a block file names itself, with their place, in its "cameras"."""
+    os.makedirs(folder, exist_ok=True)
+    with urllib.request.urlopen(API.split("?")[0] + "?ids=" + ",".join(ids), timeout=60) as r:
+        items = json.load(r)["features"]
+    for it in items:
+        get(folder, it["id"], it["assets"]["hd"]["href"])
+    return len(items)
 
 
 def fetch(folder, box):
@@ -61,15 +81,8 @@ def fetch(folder, box):
                               date=p["datetime"][:10], url=it["assets"]["hd"]["href"])
     with open(os.path.join(folder, "meta.json"), "w") as f:
         json.dump(meta, f)
-
-    def get(i):
-        path = os.path.join(folder, i + ".jpg")
-        if not os.path.exists(path):
-            with urllib.request.urlopen(meta[i]["url"], timeout=90) as r, open(path + ".part", "wb") as f:
-                f.write(r.read())
-            os.replace(path + ".part", path)
     with ThreadPoolExecutor(8) as ex:
-        list(ex.map(get, meta))
+        list(ex.map(lambda i: get(folder, i, meta[i]["url"]), meta))
     return len(meta)
 
 
@@ -228,7 +241,7 @@ def agree(w, images, poses, near, anchor, wide=1.0):
     """Make the pictures of a wall agree. From 5 m away, half a degree is half a metre at the cornice:
     each picture is matched with its neighbour, starting from `anchor`, and gets the small plane
     transform (`fit` of view) that lays it on the anchor's. `wide`: how much too wide the anchor shows
-    the wall."""
+    the wall, or the whole 3 x 3 transform of the anchor."""
     sift = cv2.SIFT_create(6000, contrastThreshold=0.02)
     y0, y1 = Y0, w["y_top"]
     seen = {}
@@ -240,7 +253,7 @@ def agree(w, images, poses, near, anchor, wide=1.0):
             seen[j] = details(sift, view(images(i), w, poses[i], u0, u1, y0, y1, MATCH_PX), u0, y1)
         return seen[j]
     start = next(j for j in range(len(near)) if near[j][2].startswith(anchor))
-    fits = {start: np.diag([wide, 1.0, 1.0])}
+    fits = {start: np.diag([wide, 1.0, 1.0]) if np.isscalar(wide) else wide}
     for step in (1, -1):
         last, j = start, start + step
         while 0 <= j < len(near):
@@ -329,6 +342,25 @@ def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1, anchor=None,
                                                    for a, b in zip(cuts, cuts[1:])]
 
 
+def paint_clear(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
+    """The same from pictures taken on foot, `spec["pictures"]`, the preferred one first (see walk.py)."""
+    near = []
+    for name in spec["pictures"]:
+        i = next(i for i in poses if i.startswith(name))
+        near.append((*station(w, poses[i]), i))
+    first = near[0][2]
+    near.sort()
+    fits = agree(w, images, poses, near, first, walk.plane_of(spec["plane"]) if "plane" in spec else 1.0)
+    order = sorted(fits, key=lambda j: [near[j][2].startswith(n) for n in spec["pictures"]].index(True))
+    pics = np.stack([view(images(near[j][2]), w, poses[near[j][2]], 0, w["L"], y0, y1, px, fits[j]) for j in order])
+    img = walk.clear(pics, spec["clear"], px) if len(pics) > 2 else pics[0]
+    if y0 == Y0:
+        img = np.clip(img * spec.get("light", 1.0), 0, 255).astype(np.uint8)
+    elif "stone" in spec:
+        img = walk.even(img, y1, px, spec["stone"])
+    return img, [near[j][2][:8] for j in order]
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=("fetch", "register", "paint"))
@@ -340,8 +372,17 @@ if __name__ == "__main__":
     ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--parts", type=int, default=1)
     a = ap.parse_args()
+    def block_of(b):
+        note = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blocks", b + ".json")
+        if not os.path.exists(note):
+            return {}
+        with open(note, encoding="utf-8") as f:
+            return json.load(f)
     if a.step == "fetch":
-        print(fetch(a.pano, a.box), "pictures")
+        if a.box:
+            print(fetch(a.pano, a.box), "pictures")
+        for b in a.blocks:
+            print(b, fetch_named(a.pano, list(block_of(b)["cameras"])), "pictures")
     elif a.step == "register":
         register(a.pano, a.src, a.box, a.blocks, a.part, a.parts)
     else:
@@ -356,23 +397,26 @@ if __name__ == "__main__":
             return kept[i]
         poses = poses_of(a.pano)
         for b in a.blocks:
-            note = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blocks", b + ".json")
-            block = {}
-            if os.path.exists(note):
-                with open(note, encoding="utf-8") as f:
-                    block = json.load(f)
+            block = block_of(b)
+            known = {**poses, **block.get("cameras", {})}
             spec = {s["front"]: s for s in block.get("fronts", [])}
             for k, w in enumerate(more_walls(walls(b, a.src), block)):
                 if a.fronts and k not in a.fronts:
                     continue
                 w = extend(w, *spec.get(k, {}).get("extend", (0, 0)))
                 s = spec.get(k, {}).get("street", {})
-                img, used = paint(w, images, poses, s.get("use"), s.get("avoid", ()), anchor=s.get("anchor"), wide=s.get("wide", 1.0))
+                if "clear" in s:
+                    for name, at in (("street", (G, Y0, Y1)), ("storeys", (PX, STOREYS, w["y_top"]))):
+                        img, used = paint_clear(w, images, known, s, *at)
+                        print(b, k, name, used, flush=True)
+                        cv2.imwrite(os.path.join(a.src, "%s-%s-%d.png" % (b, name, k)), img)
+                    continue
+                img, used = paint(w, images, known, s.get("use"), s.get("avoid", ()), anchor=s.get("anchor"), wide=s.get("wide", 1.0))
                 print(b, k, used, flush=True)
                 if img is None:
                     continue
                 cv2.imwrite(os.path.join(a.src, "%s-street-%d.png" % (b, k)), img)
-                img, used = paint(w, images, poses, s.get("use_storeys"), s.get("avoid", ()), PX, STOREYS, w["y_top"], s.get("anchor"),
+                img, used = paint(w, images, known, s.get("use_storeys"), s.get("avoid", ()), PX, STOREYS, w["y_top"], s.get("anchor"),
                                   s.get("wide", 1.0))
                 print(b, k, "storeys", used, flush=True)
                 cv2.imwrite(os.path.join(a.src, "%s-storeys-%d.png" % (b, k)), img)

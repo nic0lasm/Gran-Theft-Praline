@@ -58,6 +58,8 @@ def walls(block, src, min_length=2.5):
     """List of fronts: kind, org (x, z of the left end seen from the street), t (unit direction to
     the right), L, y_top, y_cut (bottom of the upper picture), upper and ground (pictures, both on
     the same grid: column = u * PX, row = (y_top - y) * PX; ground is None without one)."""
+    if not os.path.exists(os.path.join(src, block + "-pres.json")):
+        return []          # a building that was never photographed from the air: "walls" of the block file
     with open(os.path.join(src, block + "-pres.json")) as f:
         pres = json.load(f)
     quads = []
@@ -120,13 +122,16 @@ def extend(w, left, right):
 def more_walls(fronts, block):
     """The known fronts, then those of the block file that no earlier picture shows: "walls",
     [{"from": [x, z], "to": [x, z], "y_top", "like"}, ...], left end first, seen from the street.
-    `like` is the known front, close by, that sets the colours of the street pictures."""
+    `like` is the known front, close by, that sets the colours of the street pictures (without it they
+    keep their own)."""
     out = list(fronts)
     for w in block.get("walls", []):
         a, b = np.array(w["from"], float), np.array(w["to"], float)
         length = float(np.linalg.norm(b - a))
         size = (int(round((w["y_top"] - Y_BOTTOM) * PX)), int(round(length * PX)), 3)
-        out.append(dict(kind="street", org=a, t=(b - a) / length, L=length, y_top=w["y_top"],
-                        y_cut=fronts[w["like"]]["y_cut"], upper=np.zeros(size, np.uint8), ground=None,
-                        like=fronts[w["like"]]))
+        new = dict(kind="street", org=a, t=(b - a) / length, L=length, y_top=w["y_top"], y_cut=w.get("y_cut", 3.75),
+                   upper=np.zeros(size, np.uint8), ground=None)
+        if "like" in w:
+            new.update(y_cut=fronts[w["like"]]["y_cut"], like=fronts[w["like"]])
+        out.append(new)
     return out

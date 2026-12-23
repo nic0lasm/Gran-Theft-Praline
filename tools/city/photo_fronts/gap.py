@@ -2,7 +2,7 @@
 
   python3 gap.py ilot-133 --src <decoded pictures> --city <gen folder>
 
-Rays are cast from the street at the walls of backdrop.glb and shell.glb. The first and last values
+Rays are cast from the street at the walls of backdrop.glb, shell.glb and landmarks.glb. The first and last values
 of a front are its "gap" in blocks/<block>.json: build.py then sets the panel parallel to that wall,
 otherwise the wall shows through the sunken openings.
 """
@@ -29,7 +29,7 @@ def main():
         block = json.load(f)
     specs, fronts = block["fronts"], more_walls(walls(a.block, a.src), block)
     tris = []
-    for name in ("backdrop.glb", "shell.glb"):
+    for name in ("backdrop.glb", "shell.glb", "landmarks.glb"):
         m = trimesh.load(os.path.join(a.city, name), force="scene").to_geometry()
         tris.append(m.triangles)
     tris = np.concatenate(tris)

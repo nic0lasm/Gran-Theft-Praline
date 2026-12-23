@@ -107,10 +107,12 @@ def picture(fronts, spec, block, strip, low_px):
         u0, y0, u1, y1 = c["to"]
         dst, src = pics[pic][0], pics[other][0]
         if "from_front" in c:       # the same bay on another front of the building
-            src = fronts[c["from_front"]]["street"]
+            src = fronts[c["from_front"]][other]
         h, w = row(y0, pic) - row(y1, pic), col(u1, pic) - col(u0, pic)
         a, b = row(c["from"][1], other) - h, col(c["from"][0], other)
         patch = src[a:a + h, b:b + w]
+        if "tile" in c:             # a piece of plain wall, this wide, repeated
+            patch = tile_to(src[a:a + h, b:b + col(c["tile"], other)], w, h)
         if c.get("mirror"):
             patch = patch[:, ::-1]
         mask = np.zeros((h, w), np.float32)
