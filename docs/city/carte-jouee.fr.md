@@ -90,8 +90,8 @@ les passants du chemin 390 y vont l'un derrière l'autre, au bord de la chaussé
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
-9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont à la hauteur du haut du socle et tournés vers le
-cavalier : il garde sa lumière, le socle en reçoit de trois à six fois moins qu'avant.
+9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
+vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
 Attendu : 103 lampes, 40 lueurs, 4 projecteurs, environ 3,5 lux au milieu de la place et 5 au milieu de la rue de la
 République. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 

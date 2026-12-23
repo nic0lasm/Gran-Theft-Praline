@@ -54,10 +54,10 @@ class Night(unittest.TestCase):
             self.assertAlmostEqual(y + d * math.sin(math.radians(yaw)), n.STATUE[1], delta=1)
         sx, sy = n.STATUE
         rider = n.beam(sx, sy, n.RIDER_CM)
-        self.assertTrue(55 < rider < 90)                                      # as bright as on 23 December
-        for z in (0.0, 150.0, 350.0):
-            for dx, dy in ((150, 0), (0, 150), (-150, 0), (0, -150)):
-                self.assertLess(n.beam(sx + dx, sy + dy, z), 0.75 * rider)
+        self.assertTrue(55 < rider < 90)                                      # as bright as with the floodlights of 23 December
+        for z, share in ((0.0, 0.0), (200.0, 0.0), (400.0, 0.1), (690.0, 0.55)):       # the stone ends at 695
+            for dx, dy in ((280, 0), (0, 280), (-280, 0), (0, -280)):
+                self.assertLessEqual(n.beam(sx + dx, sy + dy, z), share * rider)
         self.assertTrue(8 <= len(n.glows(n.ring())) <= 20)
 
     def test_the_middle_of_the_streets_can_be_seen(self):
