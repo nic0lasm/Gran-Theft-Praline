@@ -653,12 +653,12 @@ bool UGTPAIDriverComponent::FindGround(const AGTPVehicle* Vehicle, const FVector
 	if (!GetWorld()->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 300.f), Location - FVector(0.f, 0.f, ReachCm), Objects, Params))
 	{
 		// Nothing within reach (a car already high up): the road of its lane, when it is known.
-		return Network.IsValid() && Route.Num() > 0 && Network->RoadHeight(Route[0], Location, OutZ);
+		return IsValid(Network) && Route.Num() > 0 && Network->RoadHeight(Route[0], Location, OutZ);
 	}
 	OutZ = static_cast<float>(Hit.ImpactPoint.Z);
 	// The road, not what stands over it: started inside a solid volume, the trace "meets" its own start, 3 m above the car,
 	// so that from one to the next cars climbed 3.4 m each time, up to the roofs (visit of 23/12).
-	if (Network.IsValid() && Route.Num() > 0)
+	if (IsValid(Network) && Route.Num() > 0)
 	{
 		Network->KeepOnRoad(Route[0], Location, OutZ, *Vehicle->GetName(), &Hit);
 	}
