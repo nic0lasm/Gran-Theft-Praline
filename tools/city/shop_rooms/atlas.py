@@ -39,7 +39,7 @@ TRADES = {
     "museum": ["gallery"], "artwork": ["gallery"], "cinema": ["gallery"], "fitness_centre": ["shoes"],
 }
 OFFICE = "agency"                   # bank, travel, insurance, association: whatever has a desk
-NO_NAME = ["agency", "gallery", "clothes", "home", "shoes", "menswear", "beauty", "gallery", "bookshop", "salon", "jewels", "cafe", "phones"]
+NO_NAME = ["gallery", "clothes", "home", "shoes", "menswear", "beauty", "gallery", "bookshop", "salon", "jewels", "cafe", "phones"]
 KINDS = ("shop", "shopfront_closed", "gf_window")
 SHARE = 3                           # bays without a name that make one shop
 STEP_M = 1.0

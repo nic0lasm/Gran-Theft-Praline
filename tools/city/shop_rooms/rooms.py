@@ -17,6 +17,7 @@ import os
 import random
 
 import bpy
+import numpy as np
 
 WIDE, DEEP, HIGH, EYE = 3.0, 4.0, 3.0, 5.0
 FRONT = 1.05                # what is nearer to the glass than this is in the front picture
@@ -73,6 +74,27 @@ class Room:
                 link.new(noise.outputs["Fac"], b.inputs["Height"])
                 link.new(b.outputs["Normal"], p.inputs["Normal"])
         self.mats[key] = m
+        return m
+
+    def photo(self, pixels, glow=0.0):
+        """Matter that shows a picture (rows from the top, 0 to 1), once over each face."""
+        h, w = pixels.shape[:2]
+        m = bpy.data.materials.new("photo%d" % len(bpy.data.images))
+        image = bpy.data.images.new(m.name, w, h)
+        image.pixels.foreach_set(np.dstack([pixels[::-1], np.ones((h, w))]).astype(np.float32).ravel())
+        image.pack()
+        m.use_nodes = True
+        n, link = m.node_tree.nodes, m.node_tree.links
+        p, tex = next(x for x in n if x.type == "BSDF_PRINCIPLED"), n.new("ShaderNodeTexImage")
+        at = n.new("ShaderNodeTexCoord")
+        flat = n.new("ShaderNodeMapping")
+        flat.vector_type, flat.inputs["Rotation"].default_value = "POINT", (-math.pi / 2, 0, 0)     # the wall stands
+        tex.image = image
+        link.new(at.outputs["Generated"], flat.inputs["Vector"])
+        link.new(flat.outputs["Vector"], tex.inputs["Vector"])
+        link.new(tex.outputs["Color"], p.inputs["Base Color"])
+        link.new(tex.outputs["Color"], p.inputs["Emission Color"])
+        p.inputs["Emission Strength"].default_value, p.inputs["Roughness"].default_value = glow, 0.35
         return m
 
     def wood(self, colour=OAK):
@@ -616,6 +638,58 @@ def fastfood(r):
     r.box(-0.72, -0.6, 0.42, 0.54, 1.055, 1.13, r.mat((0.6, 0.45, 0.25), 0.6))
 
 
+def ridge(rng, x, level, rough):
+    """A skyline: a few waves of random phase, higher ones smaller."""
+    return level + sum(rough / k ** 1.15 * np.sin(k * x * 5.0 + rng.uniform(0, 6.28)) for k in range(1, 24))
+
+
+def view(rng, kind, w=168, h=96):
+    """A holiday or property picture, painted: sea, mountains, house or street front."""
+    y, x = np.mgrid[0:h, 0:w]
+    x, y = x / w * w / h, y / h
+    out = np.empty((h, w, 3))
+    top, low = [((0.20, 0.42, 0.72), (0.72, 0.84, 0.92)), ((0.25, 0.30, 0.55), (0.98, 0.70, 0.45))][rng.random() < 0.35]
+    out[:] = np.array(top) + (np.array(low) - np.array(top)) * np.clip(y / 0.6, 0, 1)[..., None]
+    grain = np.random.default_rng(rng.randrange(1 << 30)).normal(0, 1, (h, w))
+    soft = (grain + np.roll(grain, 1, 0) + np.roll(grain, 1, 1) + np.roll(grain, 2, 1)) / 4
+
+    def fill(where, colour, noise=0.05):
+        out[where] = (np.array(colour) * (1 + noise * soft[..., None] * 2))[where]
+    if kind == "sea":
+        fill(y > 0.5, (0.05, 0.30, 0.42), 0.10)
+        fill(y > 0.62, (0.10, 0.48, 0.52), 0.08)
+        fill((y > ridge(rng, x, 0.47, 0.03)) & (y < 0.5), (0.24, 0.33, 0.36))
+        fill(y > 0.80 + 0.10 * x - 0.08, (0.80, 0.70, 0.52), 0.04)
+        for _ in range(3):
+            cx, cy = rng.uniform(0.2, 1.5), rng.uniform(0.86, 0.94)
+            fill(((x - cx) / 0.10) ** 2 + ((y - cy + 0.10) / 0.05) ** 2 < 1, rng.choice([(0.85, 0.25, 0.2), (0.95, 0.9, 0.8), (0.2, 0.4, 0.6)]))
+            fill((abs(x - cx) < 0.006) & (y > cy - 0.08) & (y < cy + 0.03), (0.4, 0.3, 0.2))
+    elif kind == "peaks":
+        far, near, wood = ridge(rng, x, 0.40, 0.10), ridge(rng, x, 0.55, 0.07), ridge(rng, x, 0.74, 0.04)
+        fill(y > far, (0.45, 0.52, 0.62))
+        fill((y > far) & (y < far + 0.10 + 0.05 * soft), (0.92, 0.94, 0.97), 0.03)
+        fill(y > near, (0.25, 0.33, 0.34), 0.10)
+        fill(y > wood, (0.10, 0.20, 0.11), 0.25)
+        fill(y > 0.88, (0.35, 0.45, 0.20), 0.15)
+    else:
+        house = kind == "house"
+        wall = rng.choice([(0.86, 0.78, 0.64), (0.80, 0.62, 0.45), (0.88, 0.86, 0.82), (0.72, 0.50, 0.40)])
+        fill(y > ridge(rng, x, 0.55, 0.05), (0.16, 0.28, 0.13), 0.25)
+        x0, x1, eave, foot = (0.35, 1.40, 0.42, 0.80) if house else (0.0, 1.75, 0.06, 0.90)
+        fill((y > eave) & (y < foot) & (x > x0) & (x < x1), wall, 0.03)
+        if house:
+            fill((y < eave) & (y > eave - 0.2 + 0.2 * np.clip(abs(x - 0.875) - 0.35, 0, 1) / 0.25), (0.55, 0.27, 0.17), 0.12)
+        floors, bays = (2, 5) if house else (4, 8)
+        dx, dy = (x1 - x0) / bays, (foot - eave) / floors
+        u, v = (x - x0) % dx / dx, (y - eave) % dy / dy
+        on = (x > x0) & (x < x1) & (y > eave) & (y < foot)
+        fill(on & (abs(u - 0.5) < 0.42) & (v > 0.2) & (v < 0.82), rng.choice([(0.35, 0.45, 0.50), (0.45, 0.30, 0.22), (0.30, 0.42, 0.33)]))
+        fill(on & (abs(u - 0.5) < 0.22) & (v > 0.2) & (v < 0.82), (0.10, 0.14, 0.18), 0.2)
+        fill(on & (abs(u - 0.5) < 0.02) & (v > 0.2) & (v < 0.82), (0.9, 0.9, 0.88))
+        fill(y > foot, (0.36, 0.46, 0.22) if house else (0.45, 0.44, 0.42), 0.15)
+    return np.clip(out, 0, 1)
+
+
 def agency(r):
     r.shell((0.76, 0.77, 0.78), (0.26, 0.29, 0.33), planks=False, light=11, warm=(1, 0.96, 0.9))
     r.box(-1.5, 1.5, 3.9, 3.99, 0, HIGH, r.mat((0.06, 0.16, 0.30), 0.6))
@@ -632,8 +706,7 @@ def agency(r):
         for k in range(3):
             z = 0.85 + k * 0.5
             r.box(x - 0.24, x + 0.24, 0.3, 0.306, z, z + 0.42, r.mat(WHITE, 0.4, glow=0.35))
-            r.box(x - 0.21, x + 0.21, 0.297, 0.3, z + 0.15, z + 0.39, r.mat(r.rng.choice(GOODS + CLOTHS[4:]), 0.5))
-            r.box(x - 0.21, x + 0.21, 0.296, 0.297, z + 0.15, z + 0.23, r.mat(r.rng.choice([(0.3, 0.35, 0.2), (0.4, 0.38, 0.33)]), 0.5))
+            r.box(x - 0.21, x + 0.21, 0.297, 0.3, z + 0.13, z + 0.39, r.photo(view(r.rng, r.rng.choice(["sea", "peaks", "house", "street"])), 0.3))
             for q in range(3):
                 r.box(x - 0.21, x + r.rng.uniform(0.0, 0.2), 0.297, 0.3, z + 0.03 + q * 0.035, z + 0.045 + q * 0.035, r.mat((0.15, 0.16, 0.18)))
         r.rod((x, 0.3, 0.8), (x, 0.3, HIGH), 0.003, r.mat(STEEL, 0.3, 1.0))
