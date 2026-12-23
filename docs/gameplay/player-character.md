@@ -499,3 +499,50 @@ The proof is the gate: the editor `-GTARun` and the packaged one running past `G
 - **`combat: player respawned at None`** was not a failure: it meant no hospital point in the map, so the player start.
   The line now says `respawned at the player start (no hospital point in the map)`. One per pass is expected (one
   `wasted` step).
+
+### Everybody walked bent (2026-12-23)
+
+On the street pictures every passer-by walks stooped, neck stretched forward, and Nicolito too. Both get their moves
+from the same retargeter, `RTG_UEFNped_to_Metahuman_Fixed`: he at run time, they through the baked loops. Its text export
+has the cause. `create_pedestrian_retargeter.py` had aligned all the bones of each skeleton on the other, spine and neck
+included. Computed from that export, with the mannequin standing in its own pose:
+
+| | mannequin | body before | body after |
+|---|---|---|---|
+| chest, degrees forward | -4 | 6 | -9 (the body's own pose) |
+| neck to head, degrees forward | 15 | 19 | 12 (own pose) |
+| head ahead of the pelvis, cm | -1 | 5 | -1 |
+
+The chest was turned 15 degrees forward from the body's own pose, the head 7 degrees down, the forearm by 26 degrees.
+`fix_player_retargeter.py` now puts both poses back to the skeletons' own and takes only the arms' and fingers' angles
+from the retargeter that ships with the sample (which turns neither spine, neck nor legs), read in the project at that
+moment. It reads the poses back and does not save if a spine, neck or leg is still turned.
+
+To apply, on a copy of the project where the asset is saved first:
+
+1. `fix_player_retargeter.py`: "bones not as asked" must say 0, then "saved".
+2. `retarget_player_animations.py` twice: as it is (`MH_` loops), then with `GTP_RTG_TARGET_MESH`, `GTP_RTG_PREFIX=CS_`
+   and `GTP_RTG_FOLDER` (the crowd's).
+3. `make_handsup_animation.py`, which starts from the idle.
+
+Proof: the "ANIMS POSTURE" lines compare each loop with its copy: chest and neck within 8 degrees of the original, head
+within 4 cm. Then the same street pictures, and Nicolito aiming, at the wheel and hands up.
+
+First run, 2026-12-23, copy minus original, raw angles (negative = straighter): criterion missed by 5 lines out of 6.
+
+| | chest | neck | head |
+|---|---|---|---|
+| Nicolito idle, walk, run | -10.2, -12.0, -11.5 | -4.0, -6.4, -6.1 | -1.5, -4.1, -4.1 cm |
+| crowd idle, walk, run | -10.2, -3.5, -3.2 | -4.0, +2.3, +2.3 | -1.5, +4.3, +3.1 cm |
+
+Two causes, neither being a fix applied twice (the poses are put back to zero first, and read back):
+
+- The measure compared two spines whose joints are not at the same places. Standing straight, the chest line of the body
+  is already 4.5 degrees behind the mannequin's, the neck 3.9, the head 0.4 cm. Each clip is now counted from its own
+  skeleton standing straight. The limits have not moved. On these same numbers the idle is 5.7 degrees off at the chest
+  and Nicolito's three loops are within the limits; the crowd's walk is not (head 4.7 cm).
+- What differs between Nicolito and the crowd is only there when the clip travels. The likely cause: the travel (10 m a
+  walk loop) goes to the pelvis and to the feet's goals, scaled apart, and the full-body IK tips the pelvis to reach.
+  `retarget_player_animations.py` now copies clips whose root has been held still first. To be confirmed by the second run.
+
+The hips also keep their sway: the copy's pelvis used to be frozen on the ground to remove the travel.
