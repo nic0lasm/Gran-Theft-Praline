@@ -106,3 +106,12 @@ def walls(block, src, min_length=2.5):
             out.append(dict(kind=kind, org=org, t=t, L=length, y_top=y_top, y_cut=float(pos[:, 1].min()),
                             upper=upper, ground=ground))
     return out
+
+
+def extend(w, left, right):
+    """The same wall, longer: the street pictures often show the corner that the first ones cut off.
+    `u` then starts at the new left end; the known pictures are continued with their edge column."""
+    a = int(round(left * PX))
+    b = int(round((w["L"] + left + right) * PX)) - a - w["upper"].shape[1]
+    pad = lambda p: None if p is None else cv2.copyMakeBorder(p, 0, 0, a, b, cv2.BORDER_REPLICATE)
+    return dict(w, org=w["org"] - w["t"] * left, L=w["L"] + left + right, upper=pad(w["upper"]), ground=pad(w["ground"]))

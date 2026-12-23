@@ -73,19 +73,41 @@ class Mesh:
         s["I"] += [k, k + 1, k + 2, k, k + 2, k + 3] if g @ np.array(n) > 0 else [k, k + 2, k + 1, k, k + 3, k + 2]
 
 
+def corners(specs, walls):
+    """Where two fronts of the block meet ("meet": [front on the left, front on the right]), lengthen
+    both to the point where their outer faces cross, whatever their distance to the wall of the map."""
+    by_front = {s["front"]: s for s in specs}
+
+    def face(k, right):
+        s, w = by_front[k], walls[k]
+        n = np.array([-w["t"][1], w["t"][0]])
+        g = s.get("gap", [0, 0])
+        return w["org"] + w["t"] * (s["L"] if right else 0) + n * (OUT + g[1 if right else 0]), w["t"]
+
+    for s in specs:
+        ends = s.get("ends", [0, 0])
+        s["corner"] = [OUT if e else None for e in ends]
+        for side, other in enumerate(s.get("meet", [None, None])):
+            if other is None:
+                continue
+            (p, t), (q, v) = face(s["front"], side == 1), face(other, side == 0)
+            along = np.linalg.solve(np.c_[t, -v], q - p)[0]
+            s["corner"][side] = float(along if side == 1 else -along)
+
+
 def add_front(mesh, wall, spec, us, ys, cells, uv_of):
     org, t = wall["org"], wall["t"]
     n = np.array([-t[1], t[0]])
-    e0, e1 = spec.get("ends", [0, 0])
+    e0, e1 = spec.get("corner") or [OUT if e else None for e in spec.get("ends", [0, 0])]
     L = spec["L"]
     g0, g1 = spec.get("gap", [0, 0])       # measured by gap.py: the panel follows the wall of the map
 
     def at(u, y, d):
         # a corner end is lengthened with the depth so that two fronts meet on the mitre
-        if e0 and u <= 0:
-            u = -(OUT + d) * e0 / OUT
-        if e1 and u >= L:
-            u = L + (OUT + d) * e1 / OUT
+        if e0 is not None and u <= 0:
+            u = -(e0 + d)
+        if e1 is not None and u >= L:
+            u = L + e1 + d
         q = org + t * u + n * (OUT + d + g0 + (g1 - g0) * min(max(u / L, 0), 1))
         return [float(q[0]), float(y), float(q[1])]
 
@@ -112,7 +134,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of):
         for i in range(nu + 1):
             dl = cells[i - 1, j][0] if i else back
             dr = cells[i, j][0] if i < nu else back
-            if (i == 0 and e0) or (i == nu and e1) or abs(dl - dr) < 1e-6:
+            if (i == 0 and e0 is not None) or (i == nu and e1 is not None) or abs(dl - dr) < 1e-6:
                 continue
             u, su = us[i], us[i] - inset if dl > dr else us[i] + inset
             mesh.quad("Wall", [at(u, y0, dl), at(u, y0, dr), at(u, y1, dr), at(u, y1, dl)], tt if dl > dr else neg,

@@ -24,6 +24,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces);
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
+   - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
+     `meet`: the front that joins this one at its left and at its right corner;
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,

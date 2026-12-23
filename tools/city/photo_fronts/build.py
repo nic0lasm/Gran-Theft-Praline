@@ -21,13 +21,13 @@ import cv2
 import numpy as np
 
 import street
-from panel import JOIN, SKIRT, Mesh, add_front, join_of, relief, write_glb
-from rectify import PX, walls
+from panel import JOIN, SKIRT, Mesh, add_front, corners, join_of, relief, write_glb
+from rectify import PX, extend, walls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARGIN = 8          # px of replicated edge round each picture of the atlas
 ATLAS_W = 4096      # and the most its height may be
-LOW_PX = (125.0, 110.0, 100.0, 90.0, 80.0, 70.0, PX)
+LOW_PX = [125.0 - 2.5 * i for i in range(26)]
 
 
 def crop(img, y_top, box):
@@ -195,6 +195,8 @@ def build(block_name, src, out):
         return crop(w["upper"], w["y_top"], at["box"])
 
     for spec in block["fronts"]:
+        if "extend" in spec:
+            fronts[spec["front"]] = extend(fronts[spec["front"]], *spec["extend"])
         if "street" in spec:
             path = os.path.join(src, "%s-street-%d.png" % (block_name, spec["front"]))
             fronts[spec["front"]]["street"] = cv2.imread(path)
@@ -213,6 +215,7 @@ def build(block_name, src, out):
     size = (ATLAS_W, pow2(height))
     atlas = np.full((size[1], size[0], 3), 128, np.uint8)
     mesh, area = Mesh(), 0.0
+    corners(block["fronts"], fronts)
     for spec in block["fronts"]:
         k = spec["front"]
         wall, p = fronts[k], pics[k]

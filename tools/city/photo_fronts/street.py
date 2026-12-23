@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 
-from rectify import PX, walls
+from rectify import PX, extend, walls
 
 G, Y0, Y1 = 125.0, -1.05, 6.2       # ground floors
 STOREYS = 4.5                       # the storeys are painted from here up, at PX per metre
@@ -303,11 +303,12 @@ if __name__ == "__main__":
             spec = {}
             if os.path.exists(note):
                 with open(note, encoding="utf-8") as f:
-                    spec = {s["front"]: s.get("street", {}) for s in json.load(f)["fronts"]}
+                    spec = {s["front"]: s for s in json.load(f)["fronts"]}
             for k, w in enumerate(walls(b, a.src)):
                 if a.fronts and k not in a.fronts:
                     continue
-                s = spec.get(k, {})
+                w = extend(w, *spec.get(k, {}).get("extend", (0, 0)))
+                s = spec.get(k, {}).get("street", {})
                 img, used = paint(w, images, poses, s.get("use"), s.get("avoid", ()))
                 print(b, k, used, flush=True)
                 if img is None:
