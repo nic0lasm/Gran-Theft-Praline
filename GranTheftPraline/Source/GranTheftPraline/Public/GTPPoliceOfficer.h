@@ -87,6 +87,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
 	FSoftObjectPath UniformFace;
 
+	/** Short hair painted on that head (tools/character/make_scalp_hair.py, the hero's); not there = a bare head, as before. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
+	FSoftObjectPath UniformScalpHair = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair.T_GTP_ShortHair"));
+
+	/** Shoulders of the head mesh this far under the shirt (cm): the skin came through it when he runs. 0 = as made. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
+	float UniformNeckTuckCm = 4.f;
+
 	/** Looping run animation made for the uniform's body (another skeleton than the mannequin's). */
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
 	FSoftObjectPath UniformRunAnimation;

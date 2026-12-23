@@ -145,6 +145,12 @@ jobs:
           /tmp/far_people_test
           printf '#include "GTPFarPeople.h"\nint main() { return 0; }\n' > /tmp/hdr_far.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_far.cpp
+      - name: Passers-by stand in nobody, nor in the player, nor in a wall
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test
+          /tmp/body_space_test
+          printf '#include "GTPBodySpace.h"\nint main() { return 0; }\n' > /tmp/hdr_space.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_space.cpp
       - name: Hit, fall and ragdoll rules (a body that fell stays with its person)
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror tools/ragdoll/impact_sim.cpp -o /tmp/impact_sim

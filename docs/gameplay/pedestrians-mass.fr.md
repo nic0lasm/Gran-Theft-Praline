@@ -324,6 +324,26 @@ voiture du joueur renverse ; on s'écarte des autres quand même. Qui bondit est
 - **Ce que cela peut coûter** : des gens qui se rangent sur un trottoir que la voiture frôle à moins de 1,7 m de sa
   ligne ; une foule qui s'ouvre devant la fuite montre moins les corps qui tombent.
 
+## La place que chacun garde (`-CrowdSpace=0` pour l'un dans l'autre, comme avant)
+
+La foule marche sur les lignes d'un graphe où personne ne connaît personne. Images du 23 décembre : trois personnes braquées
+debout l'une dans l'autre, des coureurs confondus, le joueur à l'intérieur de quelqu'un, un visage et une chaussure qui sortent
+d'une vitrine.
+
+- **La règle** (`GTPBodySpace.h`, sans moteur, `tools/pedestrians/body_space_test.cpp` en CI) : chacun garde sa place sur le
+  graphe et son corps est dessiné à côté, par une poussée qui vient quand quelqu'un est trop près et s'en va avec lui. 58 cm entre
+  deux personnes, 62 avec le joueur, jamais plus de 1,1 m de sa place. Qui marche s'écarte de qui il va croiser à moins de 1,6 m.
+  Pour les personnages complets, près du joueur, seulement.
+- **Les murs** (`UGTPCrowdSubsystem::LookForWall`) : quatre fois par seconde pour chacun, deux tracés côte à côte de la rue vers les
+  façades, objets fixes seulement. Les deux doivent s'arrêter à peu près au même endroit : un poteau n'est pas un mur. Qui est à
+  moins de 34 cm de la façade en est écarté ; à plus de 60 cm dedans rien de lui ne se voit et il y reste.
+- **La caméra** : celui dans lequel elle se trouve n'est pas dessiné.
+- **La peau à travers les vêtements** : la tête descend jusqu'aux épaules. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` comme à
+  l'origine) rentre cette partie, comme pour le joueur ; pareil pour le policier, qui reçoit aussi les cheveux courts peints.
+- **La ligne du journal, toutes les 10 s :** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where
+  the graph has them; ...`. Un bon essai en montre 0 ou 1 pendant que le graphe en a plusieurs. **À juger sur images** : pas de peau
+  aux épaules, personne dans une vitrine.
+
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)
 
 Les 24 personnages proches sont assemblés à partir du sous-ensemble City Sample Crowds sous `/Game/Crowd` (hors Git) :

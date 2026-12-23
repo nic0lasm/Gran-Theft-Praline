@@ -6,6 +6,7 @@
 #include "MassEntityQuery.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
+#include "GTPBodySpace.h"
 #include "GTPWalkLogic.h"
 #include "GTPMassTrafficCars.h"
 #include "MassEntityHandle.h"
@@ -290,6 +291,13 @@ protected:
 	float CrowdBaldShare = 0.03f;
 
 	/**
+	 * How far the shoulders of the head mesh are pulled in under the clothes (cm; 2 as the material was made): the skin
+	 * came through the pullovers of those who run or hold their hands up. 0 = left as made. -CrowdNeckTuck=N.
+	 */
+	UPROPERTY(Config)
+	float CrowdNeckTuckCm = 4.f;
+
+	/**
 	 * Short hair painted under the styles that paint none themselves, when it is in the project
 	 * (tools/character/make_scalp_hair.py, the hero's); otherwise the pack's own fade or coils.
 	 */
@@ -442,6 +450,21 @@ private:
 
 	/** Entity index served by each near actor (INDEX_NONE = free). */
 	TArray<int32> NearEntity;
+	/** The room each near character keeps (GTPBodySpace.h), slot for slot, and when a wall is next looked for beside him. */
+	std::vector<GTPBodySpace::FBody> NearSpace;
+	std::vector<double> NearWallLook;
+	/** Hidden this frame: the camera is inside him. */
+	std::vector<bool> NearAtCamera;
+	bool bBodySpace = true;
+	int32 PairsInOneAnother = 0;
+	int32 PairsWithoutSpace = 0;
+	int32 MostPairsInOneAnother = 0;
+	int32 PutOutOfWalls = 0;
+	int32 HiddenAtCamera = 0;
+	/** Puts the near characters clear of one another, of the player and of the walls (-CrowdSpace=0: as the graph has them). */
+	void KeepApart(float DeltaTime);
+	/** Is there the wall of a building within reach of this person, on the side of the facades? */
+	void LookForWall(const FGTPCrowdWalkerFragment& W, GTPBodySpace::FBody& Body) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Walk;

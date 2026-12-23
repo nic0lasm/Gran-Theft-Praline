@@ -1,0 +1,185 @@
+// People near the player keep clear of one another, of him and of the walls (GTPBodySpace.h).
+// g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp
+
+#include "GTPBodySpace.h"
+
+#include <cstdio>
+#include <initializer_list>
+
+using namespace GTPBodySpace;
+
+static int Failures = 0;
+
+static void Check(bool bOk, const char* What, float Value)
+{
+	std::printf("%s %s (%.1f)\n", bOk ? "ok  " : "FAIL", What, static_cast<double>(Value));
+	Failures += bOk ? 0 : 1;
+}
+
+static FBody At(float X, float Y, float VX = 0.f, float VY = 0.f)
+{
+	FBody B;
+	B.X = X;
+	B.Y = Y;
+	B.VX = VX;
+	B.VY = VY;
+	return B;
+}
+
+static float Nearest(const std::vector<FBody>& Bodies)
+{
+	float Least = 1.e9f;
+	for (std::size_t I = 0; I < Bodies.size(); ++I)
+	{
+		for (std::size_t J = I + 1; J < Bodies.size(); ++J)
+		{
+			Least = std::min(Least, Distance(Bodies[I], Bodies[J]));
+		}
+	}
+	return Least;
+}
+
+/** Runs Seconds; returns the nearest any two came to each other after the first Skip seconds, and the longest move of a frame. */
+static float Run(std::vector<FBody>& Bodies, FPlayer& Player, float PVX, float Seconds, float Skip, float Fps, float& OutJump)
+{
+	const FSettings S;
+	const float Dt = 1.f / Fps;
+	float Least = 1.e9f;
+	OutJump = 0.f;
+	for (float T = 0.f; T < Seconds; T += Dt)
+	{
+		const std::vector<FBody> Before = Bodies;
+		for (FBody& B : Bodies)
+		{
+			B.X += B.VX * Dt;
+			B.Y += B.VY * Dt;
+		}
+		Player.X += PVX * Dt;
+		Step(Bodies, Player, Dt, S);
+		for (std::size_t I = 0; I < Bodies.size(); ++I)
+		{
+			OutJump = std::max(OutJump, std::hypot(Bodies[I].PushX - Before[I].PushX, Bodies[I].PushY - Before[I].PushY) * Fps);
+		}
+		if (T >= Skip)
+		{
+			Least = std::min(Least, Nearest(Bodies));
+		}
+	}
+	return Least;
+}
+
+int main()
+{
+	const FSettings S;
+	FPlayer Nobody;
+	float Jump = 0.f;
+
+	for (const float Fps : {20.f, 60.f, 144.f})
+	{
+		std::printf("-- %.0f frames a second\n", static_cast<double>(Fps));
+		{
+			std::vector<FBody> B{At(0.f, 0.f), At(5.f, 3.f), At(12.f, -4.f)};
+			const float Least = Run(B, Nobody, 0.f, 4.f, 1.5f, Fps, Jump);
+			Check(Least > 50.f, "three people held up on one spot stand apart after 1.5 s", Least);
+			const std::vector<FBody> Then = B;
+			Run(B, Nobody, 0.f, 3.f, 0.f, Fps, Jump);
+			Check(Jump < 3.f, "and do not tremble once apart (cm/s)", Jump);
+		}
+		{
+			std::vector<FBody> B(12);
+			for (std::size_t I = 0; I < B.size(); ++I)
+			{
+				B[I] = At(static_cast<float>(I % 4) * 20.f, static_cast<float>(I / 4) * 20.f);
+			}
+			Run(B, Nobody, 0.f, 6.f, 4.f, Fps, Jump);
+			Check(PairsNearer(B, 45.f, true) > 20 && PairsNearer(B, 40.f, false) == 0, "twelve in 60 x 40 cm: none in another", Nearest(B));
+			float Far = 0.f;
+			for (const FBody& One : B)
+			{
+				Far = std::max(Far, std::hypot(One.PushX, One.PushY));
+			}
+			Check(Far <= S.MaxPush + 0.1f, "nobody further than the bound from his place", Far);
+		}
+		{
+			std::vector<FBody> B{At(-300.f, 0.f, 140.f, 0.f), At(300.f, 0.f, -140.f, 0.f)};
+			const float Least = Run(B, Nobody, 0.f, 4.5f, 0.f, Fps, Jump);
+			Check(Least > 45.f, "two who walk at each other pass side by side", Least);
+			Run(B, Nobody, 0.f, 3.f, 0.f, Fps, Jump);
+			Check(std::hypot(B[0].PushX, B[0].PushY) < 1.f, "and come back to their line", std::hypot(B[0].PushX, B[0].PushY));
+		}
+		{
+			std::vector<FBody> B{At(0.f, 0.f, 320.f, 0.f), At(20.f, 10.f, 320.f, 0.f), At(-15.f, -8.f, 320.f, 0.f)};
+			const float Least = Run(B, Nobody, 0.f, 4.f, 1.5f, Fps, Jump);
+			Check(Least > 45.f, "three who run as one run side by side after 1.5 s", Least);
+		}
+		{
+			std::vector<FBody> B{At(-400.f, 0.f, 140.f, 0.f), At(0.f, 6.f)};
+			const float Least = Run(B, Nobody, 0.f, 6.f, 0.f, Fps, Jump);
+			Check(Least > 45.f, "somebody who stands is walked round", Least);
+		}
+		{
+			// The player runs through somebody who stands.
+			FPlayer P;
+			P.bHere = true;
+			P.X = -300.f;
+			std::vector<FBody> B{At(0.f, 8.f)};
+			float Least = 1.e9f;
+			const float Dt = 1.f / Fps;
+			for (float T = 0.f; T < 1.2f; T += Dt)
+			{
+				P.X += 300.f * Dt;
+				Step(B, P, Dt, S);
+				Least = std::min(Least, std::hypot(B[0].X + B[0].PushX - P.X, B[0].Y + B[0].PushY - P.Y));
+			}
+			Check(Least > 34.f, "the player does not go through somebody", Least);
+			// He stops against somebody else's place and stays there.
+			P.X = 5.f;
+			P.Y = 0.f;
+			std::vector<FBody> C{At(0.f, 0.f)};
+			Run(C, P, 0.f, 2.f, 0.f, Fps, Jump);
+			const float D = std::hypot(C[0].X + C[0].PushX - P.X, C[0].Y + C[0].PushY - P.Y);
+			Check(D > 58.f, "nor stands in somebody", D);
+		}
+		{
+			// A wall along y = 0, the street at y > 0; he is 40 cm in it.
+			FBody In = At(0.f, -40.f, 140.f, 0.f);
+			In.bWall = true;
+			In.OutY = 1.f;
+			std::vector<FBody> B{In};
+			Step(B, Nobody, 1.f / Fps, S);
+			Check(B[0].Y + B[0].PushY > S.WallGap - 1.f, "out of the wall in the first frame he is shown", B[0].Y + B[0].PushY);
+			Run(B, Nobody, 0.f, 3.f, 0.f, Fps, Jump);
+			Check(B[0].Y + B[0].PushY > S.WallGap - 1.f && Jump < 1.f, "stays out of it and does not tremble", Jump);
+			B[0].bWall = false;
+			Run(B, Nobody, 0.f, 3.f, 0.f, Fps, Jump);
+			Check(std::fabs(B[0].PushY) < 1.f, "back to his line once the wall is past", B[0].PushY);
+			FBody Deep = At(0.f, -200.f);
+			Deep.bWall = true;
+			Deep.OutY = 1.f;
+			std::vector<FBody> D{Deep};
+			Run(D, Nobody, 0.f, 1.f, 0.f, Fps, Jump);
+			Check(std::fabs(D[0].PushY) < 0.1f, "two metres in it nobody sees him: left there", D[0].PushY);
+		}
+		{
+			// Pushed by the player towards the wall: the wall wins.
+			FBody Near = At(0.f, 40.f);
+			Near.bWall = true;
+			Near.OutY = 1.f;
+			FPlayer P;
+			P.bHere = true;
+			P.Y = 60.f;
+			std::vector<FBody> B{Near};
+			Run(B, P, 0.f, 2.f, 0.f, Fps, Jump);
+			Check(B[0].Y + B[0].PushY > S.WallGap - 1.f, "not pushed into a wall by the player", B[0].Y + B[0].PushY);
+		}
+	}
+	if (Failures)
+	{
+		std::printf("body space: %d FAILED\n", Failures);
+	}
+	else
+	{
+		std::printf("body space: all checks passed\n");
+	}
+	return Failures ? 1 : 0;
+}

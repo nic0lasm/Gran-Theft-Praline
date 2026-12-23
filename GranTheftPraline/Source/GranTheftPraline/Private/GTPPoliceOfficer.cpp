@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -19,6 +20,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 
 AGTPPoliceOfficer::AGTPPoliceOfficer(const FObjectInitializer& ObjectInitializer)
@@ -182,10 +184,14 @@ bool AGTPPoliceOfficer::WearUniform()
 			++Coloured;
 		}
 	}
-	const USkeletalMeshComponent* Face = AddFollower(UniformFace, TEXT("UniformFace"));
+	USkeletalMeshComponent* Face = AddFollower(UniformFace, TEXT("UniformFace"));
 	const bool bFace = Face != nullptr;
+	int32 Hair = 0;
 	if (Face)
 	{
+		UTexture* Scalp = UniformScalpHair.IsValid() && FPackageName::DoesPackageExist(UniformScalpHair.GetLongPackageName())
+			? Cast<UTexture>(UniformScalpHair.TryLoad()) : nullptr;
+		Hair = GTPSkin::DressHead(Face, Scalp, 0.85f, UniformNeckTuckCm);
 		// The hands in the colour of the face (the crowd's body has another tone than most of its heads).
 		TArray<USkeletalMeshComponent*> Skins;
 		GetComponents(Skins);
@@ -221,8 +227,8 @@ bool AGTPPoliceOfficer::WearUniform()
 	}
 	const FString FaceName = bFace ? UniformFace.GetAssetName() : FString(TEXT("none"));
 	const FString LoopName = UniformRunAnimation.IsValid() ? UniformRunAnimation.GetAssetName() : FString(TEXT("none"));
-	GTP_TRACE(LogTemp, TEXT("police: officer in uniform: body %s, %d garment(s) of %d (%d given the colour, %d slot(s) given the uniform's own material), face %s, run loop %s; pieces:%s; left out:%s"),
-		*BodyMesh->GetName(), Garments, UniformClothes.Num(), Coloured, OwnMaterials, *FaceName, *LoopName, Worn.IsEmpty() ? TEXT(" none") : *Worn,
+	GTP_TRACE(LogTemp, TEXT("police: officer in uniform: body %s, %d garment(s) of %d (%d given the colour, %d slot(s) given the uniform's own material), face %s (short hair on %d of its materials), run loop %s; pieces:%s; left out:%s"),
+		*BodyMesh->GetName(), Garments, UniformClothes.Num(), Coloured, OwnMaterials, *FaceName, Hair, *LoopName, Worn.IsEmpty() ? TEXT(" none") : *Worn,
 		Missing.IsEmpty() ? TEXT(" nothing") : *Missing);
 	return true;
 }
