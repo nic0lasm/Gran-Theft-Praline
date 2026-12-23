@@ -30,7 +30,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import solid
-from solid import Plan, below, grow, prism, shrink
+from solid import Plan, below, grow, one_front, prism, shrink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TILE = 192               # px: triangles whose centre falls in the same square of a picture move together
@@ -43,6 +43,7 @@ BULGE = 0.5              # m, how far a front may stand out below its third floo
 LOOSE = 30.0             # m2: a smaller piece that hangs apart from the block, and low, is a tree, an awning or a tear
 LOOSE_GAP = 0.6          # m, cubes: a piece is apart when one to two of them are empty round it
 LOOSE_LOW = 12.0         # m: above, it is a chimney whose roof nobody sees
+LAP = 0.7                # m, a wall of the map goes up behind the photographed eaves
 PLAIN = "_Cleared"       # the same cell with nothing photographed, only without what stood on the square
 STONE = (200, 190, 172)
 
@@ -205,6 +206,42 @@ def on_a_wall(lamps, p, reach=0.6):
     return cKDTree(sampled(p)[0]).query(lamps.mean(1))[0] < reach
 
 
+def along(line, xz):
+    """Where points stand by a line [x0, z0, x1, z1]: the share of its length, and the metres to it."""
+    a, d = np.array(line[:2], float), np.array(line[2:4], float) - line[:2]
+    return (xz - a) @ d / (d @ d), np.abs((xz - a) @ (-d[1], d[0])) / np.hypot(*d)
+
+
+def by_a_line(lines, tris):
+    """Which triangles stand on one of the lines (within a metre), and up to which height that line goes."""
+    top = np.full(len(tris), -np.inf)
+    for x0, z0, x1, z1, high in lines:
+        share, off = along((x0, z0, x1, z1), tris.reshape(-1, 3)[:, [0, 2]])
+        on = ((share > -0.02) & (share < 1.02) & (off < 1.0)).reshape(-1, 3).all(1)
+        top[on] = np.maximum(top[on], high + LAP)
+    return top
+
+
+def returns(block, walls):
+    """The narrow walls [x0, z0, x1, z1, y0, y1] between two fronts of a block, which the survey does not
+    show: in the plaster of the wall next to them, one point of its picture."""
+    for x0, z0, x1, z1, y0, y1 in walls:
+        near = np.linalg.norm(block.p.mean(1)[:, [0, 2]] - (x0, z0), axis=1) < 4.0
+        near = np.flatnonzero(near & (np.abs(flat_normals(block.p)[:, 1]) < 0.3) & ~block.ground)
+        spots, tone = block.t[near].mean(1), np.zeros((len(near), 3))
+        for k in np.unique(block.tex[near]):
+            picture, m = cv2.imread(block.pictures[k]), block.tex[near] == k
+            at = np.clip(spots[m].astype(int), 0, np.array(picture.shape[1::-1]) - 1)
+            tone[m] = cv2.blur(picture, (9, 9))[at[:, 1], at[:, 0]]
+        light = tone.sum(1)                   # its plaster: lighter than the openings, and no tile red
+        best = (np.abs(light - np.percentile(light, 85)) + 4 * np.ptp(tone, axis=1)).argmin()
+        a, b, c, d = (x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)
+        block.p = np.concatenate([block.p, np.array([(a, b, c), (a, c, d)], float)])
+        block.t = np.concatenate([block.t, np.tile(spots[best], (2, 3, 1))])
+        block.tex = np.concatenate([block.tex, np.full(2, block.tex[near[best]])])
+        block.ground = np.concatenate([block.ground, np.zeros(2, bool)])
+
+
 def cut_small(p, t, extra, where, edge=0.5):
     """The triangles for which where(p) holds, split until no side is longer than `edge`, with their uv
     and the arrays of `extra` (one row a triangle): what is then taken away leaves a straight border."""
@@ -318,8 +355,9 @@ def write_glb(path, name, slots):
         p, n = s["P"].reshape(-1, 3), s["N"].reshape(-1, 3)
         t = s["T"].reshape(-1, 2) if "T" in s else np.zeros((len(p), 2))     # none: as the map's own cells
         c = s["C"].reshape(-1, 4) if "C" in s else np.full((len(p), 4), 255)
-        # welded: Nanite and the ray tracing copy want shared corners
-        key = np.round(np.hstack([p * 1e3, n * 100, t * 8192, c])).astype(np.int64)
+        # welded: Nanite and the ray tracing copy want shared corners. Not two walls of a drawn front: their
+        # material reads the place along the wall in the normal (solid.one_front)
+        key = np.round(np.hstack([p * 1e3, n * (1e6 if slot == "Plain" else 100), t * 8192, c])).astype(np.int64)
         _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
         q = p[first].astype(np.float32)
         ref = dict(POSITION=put(q, "VEC3", 34962, min=q.min(0).tolist(), max=q.max(0).tolist()),
@@ -368,6 +406,7 @@ def main():
     kit = [n["P"] + n["at"] for f in ("shell.glb", "landmarks.glb") for n in read_nodes(os.path.join(a.gen, f))]
     kit = plan.top(np.concatenate(kit)) > 1.0                      # drawn shop by shop: never replaced
 
+    drawn = [line for lines in spec.get("drawn", {}).values() for line in lines]       # torn: the map's own wall
     # the map's plain buildings: replaced, or gone when they stood for what the square now has
     cells, taken, gone = {}, np.zeros(plan.shape, bool), 0
     stay = np.zeros(plan.shape, bool)
@@ -396,7 +435,8 @@ def main():
                 stay |= foot
                 continue
             changed, taken = True, taken | foot
-            low, n = below(node["P"][m], node["N"][m].mean(1), float(np.median(cut_at[foot])) + 0.1)
+            level = np.maximum(float(np.median(cut_at[foot])) + 0.1, by_a_line(drawn, q))
+            low, n = below(node["P"][m], node["N"][m].mean(1), level)
             if len(low):
                 low, n, _ = facing(low, n)
                 parts.append((low, np.repeat(n[:, None], 3, 1), np.tile(node["C"][m][0, 0], (len(low), 3, 1))))
@@ -422,9 +462,11 @@ def main():
             b.p = np.where(b.ground[:, None, None], b.p, flatten(b.p, plan, taken, b.cut + 5.5))
         hung = np.ones(len(b.p), bool)                       # fronts that place_photo_fronts.py has already
         for x0, z0, x1, z1 in spec.get("hung", {}).get(b.name, []):
-            line, c = np.array([x1 - x0, z1 - z0]), b.p.mean(1)[:, [0, 2]] - (x0, z0)
-            along, off = c @ line / (line @ line), np.abs(c @ (-line[1], line[0])) / np.hypot(*line)
-            hung &= ~((along > 0) & (along < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
+            share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
+            hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
+        for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):
+            share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
+            hung &= ~((share > -0.01) & (share < 1) & (off < 1.5) & (b.p[:, :, 1].mean(1) < high))
         b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
 
     # what stands behind them, and the ground floors of the blocks the map does not have
@@ -496,6 +538,7 @@ def main():
             continue
         b.keep(attached(b.p), np.ones(len(b.lamps), bool))
         b.keep(np.ones(len(b.p), bool), on_a_wall(b.lamps, b.p))
+        returns(b, spec.get("returns", {}).get(b.name, []))
         picture, uv, scale = atlas(b, spec.get("biggest", {}).get(b.name, (2048, 2048)))
         cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
         slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
@@ -510,7 +553,9 @@ def main():
         manifest["blocks"].append(dict(name=b.name, triangles=len(b.p), windows=len(b.lamps), slots=list(slots),
                                        texture=[picture.shape[1], picture.shape[0]], scale=round(scale, 2),
                                        bounds_ue_cm=bounds(*[s["P"] for s in slots.values()])))
+    vn = one_front(vp, vn)
     for name, (p, n, c, where) in cells.items():
+        n = np.repeat(one_front(p + where, n.mean(1))[:, None], 3, 1)
         write_glb(os.path.join(a.out, name + ".glb"), name, dict(Plain=dict(P=p, N=n, C=c)))
         manifest["cells" if not name.endswith(PLAIN) else "cleared_cells"].append(
             dict(name=name, stands_for=name.replace(PLAIN, ""), triangles=len(p), bounds_ue_cm=bounds(p),
