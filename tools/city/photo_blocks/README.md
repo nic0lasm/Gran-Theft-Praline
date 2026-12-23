@@ -24,7 +24,12 @@ volumes are removed because `../square_set/` puts the real pavilions and kiosks 
 `../photo_fronts/` already has; `drawn`, the sides of a block that the survey shows torn (x0, z0, x1, z1 and the height of
 the eaves): the plain wall of the map stays there, whole; `returns`, the narrow walls between two fronts, which it does not
 show at all (the two ends, then the heights), laid in the plaster next to them; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
-whole.
+whole; `below`, the height over which nothing of a block is kept (a scrap of its neighbour hangs there in the survey);
+`storey`, the storey a tower lost between its walls and its roof (x, z, radius, bottom and top of the hole): the one under
+it is laid there once more, round a plain core. Without its line, each block is as the survey gives it.
+
+What hangs apart from its block in the survey itself is dropped at any height; what is only cut off by the choice of the
+visible triangles is kept over 12 m: it is a chimney whose roof nobody sees.
 
 The plain walls are drawn by the material of the map from their normal and their place: a normal that turns by a fifth of a
 degree within a wall makes slanted shop windows. `solid.one_front` gives one normal to the pieces of a front, and

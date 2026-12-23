@@ -33,8 +33,9 @@ except ImportError:         # needs opencv
 try:
     import calm
     import joinery
+    import plaster
 except ImportError:         # needs opencv
-    calm = joinery = None
+    calm = joinery = plaster = None
 
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
@@ -236,6 +237,19 @@ class PhotoFronts(unittest.TestCase):
         self.assertGreater(out[20:100, 20:60].mean(), img[20:100, 20:60].mean())
         self.assertGreater(int(out[60, 80, 2]), int(out[60, 80, 0]) + 80)      # the red mullion stays red
         np.testing.assert_array_equal(out[:10], img[:10])
+
+    @unittest.skipUnless(plaster, "opencv is not installed")
+    def test_two_fronts_of_a_house_get_one_plaster(self):
+        rng = np.random.default_rng(2)
+        img = np.zeros((120, 200, 3), np.uint8)
+        img[:] = (110, 160, 205)                                                # orange plaster, BGR
+        img = np.clip(img + rng.normal(0, 5, (120, 200, 1)), 0, 255).astype(np.uint8)
+        img[30:70, 40:80] = (150, 110, 80)                                      # a blue shutter
+        out = plaster.match(img, [((0, 0, 160, 120), (180, 131, 137))])
+        wall = plaster.cv2.cvtColor(out[80:110, 10:150], plaster.cv2.COLOR_BGR2LAB).reshape(-1, 3).mean(0)
+        self.assertLess(np.abs(wall - (180, 131, 137)).max(), 3)
+        self.assertLess(np.abs(out[36:64, 46:74].astype(int) - img[36:64, 46:74]).max(), 4)
+        np.testing.assert_array_equal(out[:, 160:], img[:, 160:])
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:

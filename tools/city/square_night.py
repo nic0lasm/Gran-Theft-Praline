@@ -5,8 +5,8 @@
 On 23 December the middle of the square was black: its lamps stand along the trees, up to 80 m away, and
 each lit as one lantern when the post carries five. Run after unreal/place_square_set.py, any number of times:
   lamps    the posts of the square give 9,000 lm (five lanterns of 1,800) and reach 35 m;
-  statue   four floodlights round Louis XIV, level with the top of the pedestal and turned up at the rider:
-           from the lawn, as first built, they gave the white stone below him three times his own light;
+  statue   four floodlights round Louis XIV, a metre and a half over the top of the pedestal and turned up at
+           the rider: the white stone below him (it goes up to 6.95 m) stays behind them, lit by the square alone;
   middle   lights without a post, 30 m up, a warm glow of 3 to 5 lux: enough to tell a face at ten metres.
            None casts a shadow: the budget of shadowed lights stays with the lamps;
   streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
@@ -27,9 +27,9 @@ LAMP_LM, LAMP_REACH_CM = 9000.0, 3500.0
 GLOW = dict(height_cm=3000.0, lumens=34000.0, kelvin=3300.0, radius_cm=8000.0)
 GRID_CM, TURN_DEG, EDGE_CM = 5000.0, 21.5, 2600.0       # along the streets, that far inside the square
 GROUND_CM = -110.0
-FLOOD = dict(width_cm=40.0, height_cm=30.0, lumens=13500.0, kelvin=3600.0, radius_cm=2500.0)
-STATUE, RIDER_CM, FLOOD_AT_CM = (-8800.0, 57520.0), 850.0, 1200.0
-FLOOD_CM, FLOOD_UP_DEG = 430.0, 62.0         # the top of the pedestal
+FLOOD = dict(width_cm=40.0, height_cm=30.0, lumens=8500.0, kelvin=3600.0, radius_cm=2500.0)
+STATUE, RIDER_CM, FLOOD_AT_CM = (-8800.0, 57520.0), 950.0, 900.0
+FLOOD_CM, FLOOD_UP_DEG = 850.0, 62.0         # the stone ends at 695, the rider goes from there to 1,238
 HUNG = dict(height_cm=900.0, lumens=6500.0, kelvin=3300.0, radius_cm=2600.0)
 STREET_CM, STEP_CM = 5.0, 2000.0            # the ground of these streets, one light every that far
 STREETS = {                                 # the middle of the street, from the square to the north

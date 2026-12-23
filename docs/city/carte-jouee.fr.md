@@ -78,11 +78,20 @@ Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
 
+Ensuite, dans cet ordre : `python tools/city/walkways_off_walls.py --map L_City_RueDeLaRepublique
+--within=-5400,29000,31300,63000` sort des immeubles les chemins de passants qui les traversaient (37 m d'une salle grise au
+sud de la rue des Archers). Un chemin qui frôle un mur devient plus étroit, un chemin dans un mur est déplacé, jamais sur une
+voie ni de l'autre côté d'une chaussée. Il garde le fichier trouvé (`.before-walls.csv`), `--undo` le rend, et il faut le
+rendre avant de relancer `walkways_off_lanes.py`. Attendu : 118 chemins, 45 plus étroits, 27 déplacés de 6,25 m au plus, et 12
+laissés tels quels et nommés dans `left` : des chemins sans place libre à moins de 7 m, sous un îlot entier, hors de la boucle.
+Rue des Archers à l'ouest de la rue Édouard-Herriot, le trottoir sud n'a que 50 cm par endroits entre le mur et la voie :
+les passants du chemin 390 y vont l'un derrière l'autre, au bord de la chaussée.
+
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
-9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont à la hauteur du haut du socle et tournés vers le
-cavalier : il garde sa lumière, le socle en reçoit de trois à six fois moins qu'avant.
+9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
+vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
 Attendu : 103 lampes, 40 lueurs, 4 projecteurs, environ 3,5 lux au milieu de la place et 5 au milieu de la rue de la
 République. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
@@ -95,6 +104,11 @@ test hors d'Unreal retrouve le défaut du 23 décembre avec les anciennes boîte
 
 Cause confirmée sur le maillage livré : 112 des 116 faces de mur du cinéma sont tournées vers l'intérieur, comme 262 sur 288 à
 l'Opéra et 778 sur 789 à l'Hôtel de Ville. Une telle face n'arrête que ce qui vient du dedans.
+
+Les volumes simples (`SM_Backdrop_*`) ont été vérifiés le 24 décembre sur tout le plan, sur les maillages livrés : en partant de
+la place, face par face et dans le sens où chacune arrête, aucun n'a d'ouverture vers la rue. Une face n'arrête pourtant que ce
+qui vient du dehors : quelqu'un posé DEDANS en sort, et la garde des murs, qui le voit traverser, l'y remet. C'est ce qui se
+passait vers (1795, 48757) et (-207, 47557) : les deux essais partaient du chemin 390, qui courait dans l'immeuble.
 
 ## Contrôle après empaquetage
 
