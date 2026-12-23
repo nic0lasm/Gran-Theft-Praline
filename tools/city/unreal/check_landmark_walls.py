@@ -9,6 +9,7 @@ For every landmark of landmarks.json of kind "building", one try every 25 cm of 
 2.5 m in front of the wall straight at it, at the height of a man standing there; then, from where
 he is stopped, a step back. Report, Saved/CityImport/landmark_walls_report.json, per landmark:
   tries      how many pushes, blocked_before = something stands in front (a bench, a parked car)
+  ground_at_foot  tries made from the foot of the building, the terrain having given no street there
   through    nothing stopped him within 2 m behind the wall
   in_wall    stopped more than 3 cm inside the wall that is seen, with the depth
   held       stopped, and what holds him keeps him from stepping back
@@ -33,6 +34,7 @@ LANDMARK_FOLDER = "City/Landmarks"
 HALF_HEIGHT_CM = 88.0
 STEP_UP_CM = 45.0           # he climbs what is lower: the body is tried above it
 BACK_CM = 60.0
+LOST_CM = 100.0             # a ground this far under the building is not its street
 
 level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -67,7 +69,7 @@ def push(world, start, end):
 
 
 def walk(world, ring, foot):
-    out = {"tries": 0, "no_ground": 0, "blocked_before": 0, "stopped_by": {}, "through": [], "in_wall": [], "held": []}
+    out = {"tries": 0, "ground_at_foot": 0, "blocked_before": 0, "stopped_by": {}, "through": [], "in_wall": [], "held": []}
     middle = STEP_UP_CM + 0.5 * (2.0 * HALF_HEIGHT_CM - STEP_UP_CM) + 2.0
     for x, y, nx, ny in wall_walk.tries(ring):
         begin = wall_walk.start(ring, x, y, nx, ny)
@@ -75,9 +77,11 @@ def walk(world, ring, foot):
             continue
         out["tries"] += 1
         floor = ground(world, x + nx * 60.0, y + ny * 60.0, foot)
-        if floor is None:
-            out["no_ground"] += 1
-            continue
+        if floor is None or floor < foot - LOST_CM:
+            # just after the map is opened the terrain does not answer yet, and something far below does:
+            # the body would be pushed under the walls. The foot of the building is the street.
+            out["ground_at_foot"] += 1
+            floor = foot
         z = floor + middle
         met = push(world, unreal.Vector(begin[0], begin[1], z),
                    unreal.Vector(x - nx * wall_walk.DEEP_CM, y - ny * wall_walk.DEEP_CM, z))

@@ -1,6 +1,7 @@
 """The ground of the square: filling, hedges, grain, and the place it takes in the city material."""
 
 import importlib.util
+import json
 import os
 import sys
 import types
@@ -117,10 +118,59 @@ class Material(unittest.TestCase):
         mat, sand, rough, normal = self.material()
         self.assertEqual(s["find_sand"](s["Walk"](mat)), (sand.name, rough.name, normal.name))
 
+    def test_the_photograph_is_wired_from_end_to_end(self):
+        s = self.script()
+        mat, sand, rough, normal = self.material()
+        made, wires = [], []
+
+        def create(_, cls, x, y):
+            made.append(cls)
+            e = Node()
+            e.set_editor_property = lambda k, v: setattr(e, k, v)
+            return e
+        unreal, any_name = s["unreal"], type("AnyName", (), {"__getattr__": lambda self, k: k})()
+        lib = unreal.MaterialEditingLibrary
+        lib.create_material_expression = create
+        lib.connect_material_expressions = lambda a, out, b, pin: wires.append((a, b, pin)) or True
+        lib.recompile_material = lambda m: None
+        unreal.EditorAssetLibrary = s["eal"] = types.SimpleNamespace(save_loaded_asset=lambda m: True)
+        for k in ("ComponentMask", "TextureSample", "WorldPosition", "TruncateLWC", "Subtract", "Constant2Vector"):
+            setattr(unreal, "MaterialExpression" + k, k)
+        unreal.CustomMaterialOutputType = unreal.MaterialSamplerType = unreal.SamplerSourceMode = any_name
+        unreal.LinearColor = lambda *v: v
+        unreal.CustomInput = lambda: types.SimpleNamespace(set_editor_property=lambda k, v: None)
+        plan = {"box_ue_cm": [-25800.0, 47000.0, 5800.0, 72200.0], "tile_cm": 160.0}
+        tex = {s[k]: k for k in ("GROUND", "KIND", "DETAIL", "NORMAL")}
+        self.assertEqual(s["lay"](mat, plan, tex), ["colour", "roughness", "normal"])
+        self.assertEqual(made.count("TextureSample"), 5)
+        self.assertEqual({b for a, b, pin in wires if pin == "B"} & {sand, rough, normal}, {sand, rough, normal})
+
     def test_a_ground_without_that_sand_is_refused(self):
         s = self.script()
         with self.assertRaises(RuntimeError):
             s["find_sand"](s["Walk"](self.material(grains=0)[0]))
+
+
+@unittest.skipIf(b is None, "needs opencv and numpy")
+class Rims(unittest.TestCase):
+    def test_the_rim_is_closed_and_faces_out(self):
+        for square in ([(0, 0), (10, 0), (10, 6), (0, 6)], [(0, 6), (10, 6), (10, 0), (0, 0)]):
+            p, n, t = b.basin_rim(square, 0.45, 0.32, 0.1)
+            face = np.cross(p[1::3] - p[::3], p[2::3] - p[::3])
+            self.assertTrue(((face * n[::3]).sum(1) > 0).all())
+            self.assertAlmostEqual(p[:, 1].max(), 0.32)
+            self.assertAlmostEqual(p[:, 1].min(), -0.1)
+            self.assertAlmostEqual(p[:, 0].min(), 0.0)              # nothing outside the outline
+            outer = (np.abs(p[:, 0]) < 1e-9) & (n[:, 0] ** 2 > 0.9)
+            self.assertTrue(outer.any() and (n[outer, 0] < 0).all())
+
+    def test_both_basins_are_on_the_ground_that_is_drawn(self):
+        with open(os.path.join(os.path.dirname(b.__file__), "place-bellecour.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+        x0, z0, x1, z1 = plan["box_m"]
+        for ox, oz in plan["basins"]["at"]:
+            for x, z in plan["basins"]["outline"]:
+                self.assertTrue(0 < x + ox < x1 - x0 and 0 < z + oz < z1 - z0)
 
 
 if __name__ == "__main__":
