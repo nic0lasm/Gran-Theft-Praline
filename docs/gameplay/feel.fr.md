@@ -81,7 +81,7 @@ des trois :
 | --- | --- | --- |
 | Course, sprint | 0,3 s, 0,55 s | 0,24 s, 0,37 s |
 | Arrêt | 0,35 s | 0,25 s |
-| Demi-tour | 0,5 s, à la même vitesse | 0,24 s, mais à 300 cm/s au lieu de 500 : manqué, voir plus bas |
+| Demi-tour | 0,5 s, à la même vitesse | 0,33 à 0,34 s, le corps à 0 degré de sa route (trois passages de plus ; avant, 300 cm/s au lieu de 500, voir plus bas) |
 | 0 à 50 km/h | 2,5 à 4 s | 2,98 à 3,33 s |
 | 50 à 0 km/h | 15 m au plus | 8,5 à 9,3 m |
 | Virages à 50, 80 et 100 km/h | up.Z au-dessus de 0,9, glisse sous 15 degrés | 0,99, 2 degrés au plus |
@@ -94,7 +94,8 @@ des trois :
   vers la caméra donnait 300 cm/s, de dos. Le but ne disait rien de la vitesse, donc la ligne passait ; il le dit
   maintenant. Le corps se tourne vers où il va, et fait face à la vue à la première personne, en visant, en se battant et
   pendant une seconde après un tir (`GTPFootFeel::FacesView` ; `bTurnToMove=False` dans `DefaultGame.ini` rend l'ancienne
-  façon). Pas encore essayé.
+  façon). Trois passages de plus : 90 % de 500 cm/s dans l'autre sens après 0,33 à 0,34 s,
+  les autres lignes inchangées.
 - **La voiture glisse à peine** : 2 degrés au plus en virage. Si le joueur la trouve collée à la route, l'adhérence des
   pneus arrière est le premier réglage à revoir.
 - Les premiers passages, dans une rue, avaient montré un tête-à-queue au frein à main (143 à 148 degrés, en marche
