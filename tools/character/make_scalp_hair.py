@@ -3,10 +3,10 @@
 His hairstyle (PulledBack) only has hair on the top; the sides and the nape are painted on the head. The pack's
 AfroFade map does it well, but for one thing: like every map of the pack it fades over the last pixels before the edge
 of the head's UV island, and that edge meets itself at the back of the head: a line of bare skin from the crown to the
-nape. The head's material is steep: red (how much hair covers the skin) at 180 out of 255 already reads as skin, which
-is why the map painted from nothing at 180 to 230 (the first version of this script, T_GTP_ShortHair) left a bare
-skull (pictures of 2026-12-23). So this one starts from the pack's map and only fills the two edges of it, from the
-pixels beside them, all channels alike (green and blue hold the direction of the hair).
+nape. How much hair covers the skin is in BLUE; red and green hold the direction of the hair. (Read straight from the
+.uasset, the source has red and blue the other way round: the first version of this script painted its cover in red,
+with 128 everywhere in blue, and T_GTP_ShortHair left a bare skull, pictures of 2026-12-23.) This one starts from the
+pack's map and only fills the two edges of it, each with whole pixels of the pack taken beside it.
 
 In the project, run once, then cook:
 
@@ -30,6 +30,7 @@ FOLDER = "/Game/MetaHumans/GTP/Nicolito"
 NAME = "T_GTP_FadeHair"
 PACK_MAP = "/Game/Crowd/Character/Shared/Textures/Hair/Hair_S_AfroFade_baked/Hair_S_AfroFade_baked"
 FADED = 24 / 1024.0         # the width of the map each edge fades over, with some margin
+COVER = 2                   # the channel that says how much hair covers the skin: blue
 NAPE = 0.72                 # no hair of the head on the rows below
 BACK = (0.30, 0.60)         # rows of the back of the head, from under the groom to above the nape
 
@@ -88,11 +89,11 @@ def write_png(path, width, rows):
 
 
 def edge_and_beside(width, rows):
-    """Mean red on the two edge columns over the back of the head, and just past the faded width."""
+    """Mean cover on the two edge columns over the back of the head, and just past the faded width."""
     faded = int(FADED * width)
     back = rows[int(BACK[0] * len(rows)):int(BACK[1] * len(rows))]
-    edge = sum(row[0] + row[4 * (width - 1)] for row in back) / (2.0 * len(back))
-    beside = sum(row[4 * faded] + row[4 * (width - 1 - faded)] for row in back) / (2.0 * len(back))
+    edge = sum(row[COVER] + row[4 * (width - 1) + COVER] for row in back) / (2.0 * len(back))
+    beside = sum(row[4 * faded + COVER] + row[4 * (width - 1 - faded) + COVER] for row in back) / (2.0 * len(back))
     return edge, beside
 
 
@@ -101,7 +102,7 @@ def mend(width, rows):
     faded = int(FADED * width)
     for row in rows[:int(NAPE * len(rows))]:
         for places in (range(faded + 1), range(width - 1, width - 2 - faded, -1)):
-            best = max(places, key=lambda x: row[4 * x])
+            best = max(places, key=lambda x: row[4 * x + COVER])
             dense = row[4 * best:4 * best + 4]
             for x in places:
                 if x == best:
@@ -116,7 +117,7 @@ def make(source, target):
     mend(width, rows)
     now, beside = edge_and_beside(width, rows)
     write_png(target, width, rows)
-    said = "back of the head, red at the seam %.0f -> %.0f, beside it %.0f" % (was, now, beside)
+    said = "back of the head, BLUE at the seam %.0f -> %.0f, beside it %.0f" % (was, now, beside)
     return said, beside < 240 or now < beside - 6
 
 
