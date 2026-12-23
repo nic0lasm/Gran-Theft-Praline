@@ -61,7 +61,14 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    leur vraie épaisseur, plus de store chiffonné sur les enseignes, ni dalle de gravats, paillasson debout ou tas de feuilles orange devant les portes (`tools/city/street_tidy.py`). Attendu au rapport :
    6 entrées dans `corners`, `blocks` 150, `pipes` 532, `sheets_hidden` 69, `awnings_off` 5, `litter` (132, 94 et 50), `errors` vide ; `GTP_TIDY=0`
    rend tout ;
-11. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`, et `solid` rester vide. `hulls` nomme les objets
+11. `slim_furniture.py`, avec `GTP_SLIM_MAP`, après l'étape 5 : les lampadaires, les abribus, les parasols ouverts et les
+   jeunes arbres à corset n'arrêtent plus que ce qui les touche. Chacun avait une seule enveloppe, pleine de vide : 3 m sous un
+   parasol. La carte porte des doubles des quatre maillages (`Environment/City/PresquIle/Furniture`), avec des boîtes le long de
+   leur vraie forme (`tools/city/slim.py`) ; ce qui se renverse ou se casse le fait toujours. Attendu au rapport, relu dans la
+   carte enregistrée : `instances` égal au nombre de pièces, `left` vide, `shapes` avec des boîtes et rien d'autre,
+   `errors` vide. Par maillage, `at_the_waist_cm` dit la largeur pour un passant et `room` la part du sol, sous l'ancienne
+   enveloppe, où l'on tient debout. `GTP_SLIM=0` rend les maillages d'avant ;
+12. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`, et `solid` rester vide. `hulls` nomme les objets
    de plus de 4 m de large qui arrêtent quelqu'un par une forme grossière, à lire : elle peut dépasser sur une rue.
 
 Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes.py --map L_City_RueDeLaRepublique
