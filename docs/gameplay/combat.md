@@ -167,7 +167,7 @@ On foot, one key for the weapons: **Tab**, or the **left bumper**.
 - **Tapped** (under 0.15 s): the weapon comes out or goes away.
 - **Held**: the wheel opens, the game runs at a quarter of its speed and the view stops turning. The mouse, the right
   stick or the mouse wheel chooses; letting go takes. The fists are at the top, then the weapons carried, clockwise.
-- **1, 2, 3** take a slot at once: fists, pistol, carbine. The mouse wheel alone still goes from one gun to the next.
+- **1, 2, 3** take a slot at once: fists, pistol, carbine (on a French keyboard the same keys, `&`, `é`, `"`, without Shift). The mouse wheel alone still goes from one gun to the next.
 
 A menu, the map, death, a car or a lost window closes the wheel, takes nothing and gives the game its speed back.
 Before, 1 took the weapon out, 2 or the left bumper took the next one, and nothing showed what was carried.
