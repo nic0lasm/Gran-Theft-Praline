@@ -40,6 +40,7 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city", "facade_kit"))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
+import blade_signs  # noqa: E402
 import kit_layout  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
@@ -595,13 +596,9 @@ def main():
         # Projecting blade sign (enseigne drapeau) on about half the shops, at the first bay:
         # the same texture on two back-to-back panels across the facade, above the fascia.
         if r["sign_continued"] == "False" and zlib.crc32(r["shop_osm_id"].encode()) % 100 < BLADE_SHARE_PCT:
-            ta = (-math.sin(a), math.cos(a))                       # along the facade
-            edge = (w / 2 - BLADE_EDGE_M) * 100
-            out = BLADE_OUT_M * 100
-            for k, turn in ((-1, 90.0), (1, -90.0)):
-                bl = unreal.Vector(x + math.cos(a) * out + ta[0] * (edge + k * 0.6),
-                                   y + math.sin(a) * out + ta[1] * (edge + k * 0.6), z + (zc + BLADE_ABOVE_M) * 100)
-                place_sign(mic, bl, unreal.Rotator(0.0, 0.0, yaw + yaw_offset + turn),
+            for bx, by, look in blade_signs.panels(x, y, yaw, (w / 2 - BLADE_EDGE_M) * 100, BLADE_OUT_M * 100):
+                place_sign(mic, unreal.Vector(bx, by, z + (zc + BLADE_ABOVE_M) * 100),
+                           unreal.Rotator(0.0, 0.0, look + yaw_offset),
                            unreal.Vector(BLADE_W_M, 1.0, BLADE_W_M * 464.0 / 2048.0), True)
             blades += 1
 

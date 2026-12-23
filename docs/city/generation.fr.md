@@ -825,7 +825,9 @@ Première mise en œuvre de l'option B de l'ADR-0010, préparée et essayée hor
   cellules (`ground`, `upper`, `eave`, `court`, `sign`, `props_<taille>`, `details_<taille>`) et sur
   le niveau persistant (`proxy`, `terrain` ; une map construite avant ces étiquettes est reconnue
   par le dossier du maillage) ; `-CityProxies=0` n'affiche jamais les substituts lointains ;
-  `-CityPropShadowBelow=<m>` ; `-CityTuneReport=1` journalise seulement. Une ligne par niveau :
+  `-CityPropShadowBelow=<m>` ; `-CityNoRays=` et `-CityNoShadow=<famille>,...` sortent une famille du
+  ray tracing ou des ombres (façades photo : `photofronts`, noms de boutiques : `photonames`) ;
+  `-CityTuneReport=1` journalise seulement. Une ligne par niveau :
   `CityRenderTuning: <niveau> <n> components changed; <famille>=<changés>/<trouvés> ...`.
 - Cellules v2 (2026-11-11, 0.9) : `cells.py` écrit aussi les détails de rue de chaque cellule le
   long de la rue de la République (`details.py --focus <cellule> --cell=x0,y0,x1,y1` : la zone de

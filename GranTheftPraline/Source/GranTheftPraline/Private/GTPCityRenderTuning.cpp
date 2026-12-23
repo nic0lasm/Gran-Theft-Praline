@@ -47,6 +47,15 @@ FString UGTPCityRenderTuning::ImpliedFamily(const FString& MeshPath)
 	{
 		return TEXT("terrain");
 	}
+	// Photographed fronts and shop names (place_photo_fronts.py), one folder per block.
+	if (MeshPath.Contains(TEXT("/PhotoFronts/Enseignes")))
+	{
+		return TEXT("photonames");
+	}
+	if (MeshPath.Contains(TEXT("/PhotoFronts/")))
+	{
+		return TEXT("photofronts");
+	}
 	return FString();
 }
 
@@ -70,6 +79,16 @@ void UGTPCityRenderTuning::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		bHideProxies = Proxies == 0;
 	}
+	FString Names;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CityNoRays="), Names, false))
+	{
+		Names.ParseIntoArray(NoRaysFamilies, TEXT(","));
+	}
+	Names.Reset();
+	if (FParse::Value(FCommandLine::Get(), TEXT("CityNoShadow="), Names, false))
+	{
+		Names.ParseIntoArray(NoShadowFamilies, TEXT(","));
+	}
 	int32 CellDefaults = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CityCellDefaults="), CellDefaults);
 	bCellDefaults = CellDefaults != 0;
@@ -82,7 +101,8 @@ void UGTPCityRenderTuning::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CityTuneReport="), Report);
 	// Cell levels get their defaults as they stream in, so the subsystem listens whenever the
 	// defaults are on; the persistent level is only touched by explicit levers.
-	if (CullM.Num() > 0 || ShadowBelowM >= 0.f || bHideProxies || Report != 0)
+	if (CullM.Num() > 0 || ShadowBelowM >= 0.f || bHideProxies || Report != 0
+		|| NoRaysFamilies.Num() > 0 || NoShadowFamilies.Num() > 0)
 	{
 		Apply(InWorld.PersistentLevel);
 	}
@@ -215,6 +235,17 @@ void UGTPCityRenderTuning::Apply(ULevel* Level)
 					// Component visibility, not the actor's: UGTPCityStreaming hides and shows the
 					// proxy actor as cells load, and both must be visible to draw.
 					Comp->SetVisibility(false);
+					bTouched = true;
+				}
+				if (NoRaysFamilies.Contains(Family) && Comp->bVisibleInRayTracing)
+				{
+					Comp->bVisibleInRayTracing = false;
+					Comp->MarkRenderStateDirty();
+					bTouched = true;
+				}
+				if (NoShadowFamilies.Contains(Family) && Comp->CastShadow)
+				{
+					Comp->SetCastShadow(false);
 					bTouched = true;
 				}
 			}
