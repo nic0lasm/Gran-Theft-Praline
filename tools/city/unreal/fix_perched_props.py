@@ -3,8 +3,8 @@ Editor, headless, like fix_blade_signs.py). Rule and cause: tools/city/perched.p
 
 Only the instances of the outliner folder City/Props that are more than 60 cm above the height
 of their row in gen/<focus>/props_placement.csv move, straight down: a second run finds nothing.
-A map furnished by place_props.py after this fix has none. GTP_PERCHED_FIX=0: report only.
-GTP_PERCHED_MAP=/Game/Maps/<other> works on a copy. Report: Saved/CityImport/perched_props_report.json.
+A map furnished by place_props.py after this fix has none. GTP_PERCHED_MAP=/Game/Maps/<copy> is
+required, and the original map is refused: it is not in Git. Report only, unless GTP_PERCHED_FIX=1. Report: Saved/CityImport/perched_props_report.json.
 """
 
 import csv
@@ -18,13 +18,13 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import perched  # noqa: E402
+import map_guard  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
 TABLE = os.path.join(REPO, "assets", "geo", "processed", ZONE, "gen", FOCUS, "props_placement.csv")
-MAP = os.environ.get("GTP_PERCHED_MAP", "").strip() or \
-    "/Game/Maps/L_City_" + "".join(p.capitalize() for p in FOCUS.split("-"))
-APPLY = os.environ.get("GTP_PERCHED_FIX", "1") != "0"
+ORIGINAL = "/Game/Maps/L_City_" + "".join(p.capitalize() for p in FOCUS.split("-"))
+APPLY = os.environ.get("GTP_PERCHED_FIX", "0") == "1"
 FOLDER = "City/Props"
 
 level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -33,12 +33,13 @@ actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 def main():
     t0 = time.time()
-    report = {"map": MAP, "apply": APPLY, "pieces": 0, "perched": 0, "by_asset": {}, "errors": []}
+    report = {"map": None, "apply": APPLY, "pieces": 0, "perched": 0, "by_asset": {}, "errors": []}
     try:
+        target = report["map"] = map_guard.copy_only(os.environ.get("GTP_PERCHED_MAP"), ORIGINAL, "GTP_PERCHED_MAP")
         with open(TABLE, encoding="utf-8") as f:
             rows = [(r["catalog_id"], float(r["ue_x"]), float(r["ue_y"]), float(r["ue_z"])) for r in csv.DictReader(f)]
-        if not level_sub.load_level(MAP):
-            raise RuntimeError("cannot open " + MAP)
+        if not level_sub.load_level(target):
+            raise RuntimeError("cannot open " + target)
         comps, pieces = [], []
         for actor in actor_sub.get_all_level_actors():
             label = actor.get_actor_label().split("_")       # Props_<catalogue id>_<asset>

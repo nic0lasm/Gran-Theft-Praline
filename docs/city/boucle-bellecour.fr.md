@@ -112,9 +112,14 @@ L'essai à pied, collisions actives, n'a trouvé aucun accroc le long du 120 et 
   Le 121 et le grand côté d'Hermès ont des photos plus proches (200 à 260) : doubler la finesse de leurs seules vitrines
   coûterait environ 2 Mo, à décider après la mesure du lot 6 ;
 - **table et fauteuils sur un parasol** : les 16 terrasses de la carte ont ce défaut, `tools/city/unreal/fix_perched_props.py`
-  les repose au sol (`GTP_PERCHED_MAP` pour une copie de la carte) ;
+  les repose au sol ;
 - **bande noire à droite du McDonald's** : elle est dans la carte d'origine, sur tous les étages, large de 28 cm. À couvrir
   par une chaîne de pierre dans un prochain lot.
+
+La carte d'origine n'est pas dans Git. Les trois scripts qui la corrigent (`place_photo_fronts.py`, `fix_blade_signs.py`,
+`fix_perched_props.py`) n'écrivent que sur une copie nommée par `GTP_PHOTO_FRONTS_MAP`, `GTP_BLADE_MAP` ou `GTP_PERCHED_MAP`, et
+s'arrêtent si ce nom manque ou désigne l'originale. Les deux derniers comptent seulement ; `GTP_BLADE_FIX=1` et
+`GTP_PERCHED_FIX=1` appliquent.
 
 Limites connues : les façades de la place Bellecour situées à plus de 50 m du trajet, et quelques murs à une
 trentaine de mètres, restent des volumes à façade dessinée.

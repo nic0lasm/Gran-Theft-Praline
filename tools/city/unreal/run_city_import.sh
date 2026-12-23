@@ -125,8 +125,9 @@ fi
 GTP_PY_SCRIPT="$py_dir/apply_city_materials.py" EDITOR_DONE_FILE="$out/materials_report.json" EDITOR_MAX_S=360 run_editor materials "$editor" "$project" $headless -unattended -nosplash -nosound -NSAppSleepDisabled YES "-ExecutePythonScript=__import__('gtp_run').main()"
 grep -q '"errors": \[\]' "$out/materials_report.json" || { cat "$out/materials_report.json"; exit 1; }
 
-# Photographed street fronts (tools/city/photo_fronts) in front of the plain walls, when prepared.
-if ls "$gen"/photo_fronts/*.manifest.json > /dev/null 2>&1; then
+# Photographed street fronts (tools/city/photo_fronts) in front of the plain walls, when prepared, on the copy of
+# the map that GTP_PHOTO_FRONTS_MAP names (the script refuses the city map itself).
+if [ -n "${GTP_PHOTO_FRONTS_MAP:-}" ] && ls "$gen"/photo_fronts/*.manifest.json > /dev/null 2>&1; then
   GTP_PY_SCRIPT="$py_dir/place_photo_fronts.py" EDITOR_DONE_FILE="$out/photo_fronts_report.json" EDITOR_MAX_S=300 run_editor photo_fronts "$editor" "$project" $headless -unattended -nosplash -nosound -NSAppSleepDisabled YES "-ExecutePythonScript=__import__('gtp_run').main()"
   grep -q '"errors": \[\]' "$out/photo_fronts_report.json" || { cat "$out/photo_fronts_report.json"; exit 1; }
 fi

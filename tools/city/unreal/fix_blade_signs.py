@@ -3,7 +3,8 @@ Editor, headless, like fix_facade_flips.py). Rule and cause: tools/city/blade_si
 
 Only the instances of the outliner folder City/Signs whose panel looks at its twin are turned, by
 180 degrees on their own pivot: a second run finds nothing. A map built by place_facades.py after
-this fix has none. GTP_BLADE_FIX=0: report only. GTP_BLADE_MAP=/Game/Maps/<other> works on a copy.
+this fix has none. GTP_BLADE_MAP=/Game/Maps/<copy> is required, and the original map is refused: it is
+not in Git. Report only, unless GTP_BLADE_FIX=1.
 Report: Saved/CityImport/blade_signs_report.json.
 """
 
@@ -17,11 +18,11 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import blade_signs  # noqa: E402
+import map_guard  # noqa: E402
 
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
-MAP = os.environ.get("GTP_BLADE_MAP", "").strip() or \
-    "/Game/Maps/L_City_" + "".join(p.capitalize() for p in FOCUS.split("-"))
-APPLY = os.environ.get("GTP_BLADE_FIX", "1") != "0"
+ORIGINAL = "/Game/Maps/L_City_" + "".join(p.capitalize() for p in FOCUS.split("-"))
+APPLY = os.environ.get("GTP_BLADE_FIX", "0") == "1"
 FOLDER = "City/Signs"
 
 level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -36,10 +37,11 @@ def outward_offset(mesh):
 
 def main():
     t0 = time.time()
-    report = {"map": MAP, "apply": APPLY, "panels": 0, "inward": 0, "errors": []}
+    report = {"map": None, "apply": APPLY, "panels": 0, "inward": 0, "errors": []}
     try:
-        if not level_sub.load_level(MAP):
-            raise RuntimeError("cannot open " + MAP)
+        target = report["map"] = map_guard.copy_only(os.environ.get("GTP_BLADE_MAP"), ORIGINAL, "GTP_BLADE_MAP")
+        if not level_sub.load_level(target):
+            raise RuntimeError("cannot open " + target)
         comps, panels = [], []
         for actor in actor_sub.get_all_level_actors():
             if not str(actor.get_folder_path()).startswith(FOLDER):

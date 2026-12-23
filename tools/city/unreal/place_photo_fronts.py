@@ -29,8 +29,9 @@ ray along the street would enter for 82 triangles. GTP_PHOTO_FRONTS_NO_SHADOW, s
 from those blocks, the wall behind them still casts its own. To try both without making the map again,
 the game has -CityNoRays=photofronts, -CityNoShadow=photofronts and -CityCull=photofronts=0,photonames=0
 (UGTPCityRenderTuning).
-GTP_PHOTO_FRONTS_MAP=L_City_RueDeLaRepublique_Facades writes the result to that other map, made
-again from the city map at each run, and leaves the city map as it is (to compare the two).
+GTP_PHOTO_FRONTS_MAP=L_City_RueDeLaRepublique_Facades is required: the result goes to that other map,
+made again from the city map at each run. The city map itself is not in Git: the script refuses to run
+without that name, or with the city map's own.
 That other map is for trials only: the game finds its traffic lanes, walkways, parking, minimap
 and night lights by the name of the map, so they need copies under the new name.
 """
@@ -43,6 +44,9 @@ import time
 import unreal
 
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
+sys.path.insert(0, os.path.join(REPO, "tools", "city"))
+import map_guard  # noqa: E402
+
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
 SRC = os.environ.get("GTP_PHOTO_FRONTS_DIR") or \
@@ -50,8 +54,6 @@ SRC = os.environ.get("GTP_PHOTO_FRONTS_DIR") or \
 CAMEL = "".join(p.capitalize() for p in FOCUS.split("-"))
 ROOT = "/Game/Environment/City/" + "".join(p.capitalize() for p in ZONE.split("-")) + "/PhotoFronts"
 MAP = "/Game/Maps/L_City_" + CAMEL
-OTHER = os.environ.get("GTP_PHOTO_FRONTS_MAP", "").strip()
-TARGET = (OTHER if OTHER.startswith("/Game/") else "/Game/Maps/" + OTHER) if OTHER else MAP
 FOLDER = "City/PhotoFronts"
 ON = os.environ.get("GTP_PHOTO_FRONTS", "1") != "0"
 ONLY = {b for b in os.environ.get("GTP_PHOTO_FRONTS_BLOCKS", "").replace(",", " ").split() if b}
@@ -264,27 +266,26 @@ def set_up_mesh(mesh, mics):
     return slots
 
 
-def open_target(level_sub):
+def open_target(level_sub, target):
     """Open the city map, or a fresh copy of it when the result goes to another map. The copy is
     made by load + save_map: duplicate_asset on a map crashes UE 5.8 (see import_city.py)."""
     if not level_sub.load_level(MAP):
         raise RuntimeError("cannot open " + MAP)
-    if TARGET == MAP:
-        return
-    if eal.does_asset_exist(TARGET) and not eal.delete_asset(TARGET):
-        raise RuntimeError("cannot replace " + TARGET)
+    if eal.does_asset_exist(target) and not eal.delete_asset(target):
+        raise RuntimeError("cannot replace " + target)
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-    if not unreal.EditorLoadingAndSavingUtils.save_map(world, TARGET) or not level_sub.load_level(TARGET):
-        raise RuntimeError("cannot copy the map to " + TARGET)
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, target) or not level_sub.load_level(target):
+        raise RuntimeError("cannot copy the map to " + target)
     here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
-    if here.split(".")[0] != TARGET:
-        raise RuntimeError("the open map is %s, not %s" % (here, TARGET))   # never write to the city map
+    if here.split(".")[0] != target:
+        raise RuntimeError("the open map is %s, not %s" % (here, target))   # never write to the city map
 
 
 def main():
     t0 = time.time()
-    report = {"map": TARGET, "from": MAP, "source": SRC, "on": ON, "blocks": {}, "removed": 0, "errors": []}
+    report = {"map": None, "from": MAP, "source": SRC, "on": ON, "blocks": {}, "removed": 0, "errors": []}
     try:
+        target = report["map"] = map_guard.copy_only(os.environ.get("GTP_PHOTO_FRONTS_MAP"), MAP, "GTP_PHOTO_FRONTS_MAP")
         metas = {}
         if ON:
             for f in sorted(os.listdir(SRC)) if os.path.isdir(SRC) else []:
@@ -318,7 +319,7 @@ def main():
                                            texture=[tex.blueprint_get_size_x(), tex.blueprint_get_size_y()])
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        open_target(level_sub)
+        open_target(level_sub, target)
         names = {"PhotoFronts_" + b for b in metas}
         for a in actor_sub.get_all_level_actors():
             if str(a.get_folder_path()) == FOLDER and (not ON or not ONLY or a.get_actor_label() in names):
@@ -336,10 +337,7 @@ def main():
             c.set_editor_property("visible_in_ray_tracing", in_rays(block))
             c.set_editor_property("cast_shadow", in_shadow(block))
         report["placed"] = len(ready)
-        if TARGET == MAP and os.environ.get("GTP_PROTECT_REF_MAP") == "1":
-            report["map_save_refused"] = "GTP_PROTECT_REF_MAP=1"
-        else:
-            report["saved"] = bool(level_sub.save_current_level())
+        report["saved"] = bool(level_sub.save_current_level())
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)
