@@ -169,9 +169,9 @@ def lay(mat, plan, tex):
             return node(unreal.MaterialExpressionConstant2Vector, r=float(v[0]), g=float(v[1]))
         return node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*v, 1.0))
 
-    def one(cls, a, out="", **values):
+    def one(cls, fed, out="", **values):          # not "a": the mask has a pin of that name
         e = node(cls, **values)
-        link(a, e, out=out)
+        link(fed, e, out=out)
         return e
 
     def part(a, r=False, g=False, b=False):

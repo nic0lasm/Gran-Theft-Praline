@@ -118,6 +118,33 @@ class Material(unittest.TestCase):
         mat, sand, rough, normal = self.material()
         self.assertEqual(s["find_sand"](s["Walk"](mat)), (sand.name, rough.name, normal.name))
 
+    def test_the_photograph_is_wired_from_end_to_end(self):
+        s = self.script()
+        mat, sand, rough, normal = self.material()
+        made, wires = [], []
+
+        def create(_, cls, x, y):
+            made.append(cls)
+            e = Node()
+            e.set_editor_property = lambda k, v: setattr(e, k, v)
+            return e
+        unreal, any_name = s["unreal"], type("AnyName", (), {"__getattr__": lambda self, k: k})()
+        lib = unreal.MaterialEditingLibrary
+        lib.create_material_expression = create
+        lib.connect_material_expressions = lambda a, out, b, pin: wires.append((a, b, pin)) or True
+        lib.recompile_material = lambda m: None
+        unreal.EditorAssetLibrary = s["eal"] = types.SimpleNamespace(save_loaded_asset=lambda m: True)
+        for k in ("ComponentMask", "TextureSample", "WorldPosition", "TruncateLWC", "Subtract", "Constant2Vector"):
+            setattr(unreal, "MaterialExpression" + k, k)
+        unreal.CustomMaterialOutputType = unreal.MaterialSamplerType = unreal.SamplerSourceMode = any_name
+        unreal.LinearColor = lambda *v: v
+        unreal.CustomInput = lambda: types.SimpleNamespace(set_editor_property=lambda k, v: None)
+        plan = {"box_ue_cm": [-25800.0, 47000.0, 5800.0, 72200.0], "tile_cm": 160.0}
+        tex = {s[k]: k for k in ("GROUND", "KIND", "DETAIL", "NORMAL")}
+        self.assertEqual(s["lay"](mat, plan, tex), ["colour", "roughness", "normal"])
+        self.assertEqual(made.count("TextureSample"), 5)
+        self.assertEqual({b for a, b, pin in wires if pin == "B"} & {sand, rough, normal}, {sand, rough, normal})
+
     def test_a_ground_without_that_sand_is_refused(self):
         s = self.script()
         with self.assertRaises(RuntimeError):
