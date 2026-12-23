@@ -5,6 +5,7 @@
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "GTPFarPeople.h"
 #include "GTPWalkLogic.h"
 #include "GTPMassTrafficCars.h"
 #include "MassEntityHandle.h"
@@ -44,6 +45,11 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 
 	int32 InstanceIndex = INDEX_NONE;
 	float Scale = 1.f;
+	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
+	uint8 FarBody = 0;
+	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
+	bool bFarPlaying = false;
+	GTPFarPeople::FPlayback FarPlayback;
 	/** Drawn as a full character this frame (the instance is hidden). */
 	bool bNear = false;
 };
@@ -114,7 +120,18 @@ public:
 	FVector GetBaseScale() const { return BaseScale; }
 	float GetMinSpawnDistance() const { return MinSpawnDistance; }
 	float GetMaxSpawnDistance() const { return MaxSpawnDistance; }
-	UInstancedStaticMeshComponent* GetInstances() const { return Instances; }
+	/** The instanced far mesh: 0 the man (or the stand-in), 1 the woman (null without the dressed far people). */
+	UInstancedStaticMeshComponent* GetInstances(int32 Body) const { return Body == 0 ? Instances : WomenInstances; }
+
+	/** Distant people are dressed and walk (false: one still stand-in for everybody). */
+	bool HasFarPeople() const { return bFarPeople; }
+	GTPFarPeople::FClip GetFarIdle() const { return {static_cast<float>(FarIdleFirstFrame), static_cast<float>(FarIdleFrames)}; }
+	GTPFarPeople::FClip GetFarWalk() const { return {static_cast<float>(FarWalkFirstFrame), static_cast<float>(FarWalkFrames)}; }
+	float GetFarFrameRate() const { return FarFrameRate; }
+	float GetFarWalkSpeed() const { return FarWalkSpeed; }
+
+	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
+	void ReportFar(int32 Walking, int32 Standing, int32 Changed);
 
 	/** Puts the walker on a walkway between the spawn distances from the player; false when none is found. */
 	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng) const;
@@ -180,6 +197,38 @@ protected:
 	/** Person drawn as an instance (a static mesh of a walking pose); empty = a capsule stand-in. */
 	UPROPERTY(Config)
 	FSoftObjectPath CrowdMesh = FSoftObjectPath(TEXT("/Game/Characters/Far/SM_PedFar_A.SM_PedFar_A"));
+
+	/**
+	 * Distant people: City Sample's own man and woman for the far crowd (Crowd/VAT, out of Git, copied with
+	 * tools/pedestrians/far_people_files.txt). One mesh and one material each, dressed; the colours of the clothes, the
+	 * skin and the hair change from one instance to the next in the material, which also moves the body from the poses
+	 * baked in its textures. Without both, or with -CrowdFar=still, everybody is CrowdMesh.
+	 */
+	UPROPERTY(Config)
+	FSoftObjectPath FarManMesh = FSoftObjectPath(TEXT("/Game/Crowd/VAT/Meshes/SM_m_tal_nrw_combined.SM_m_tal_nrw_combined"));
+
+	UPROPERTY(Config)
+	FSoftObjectPath FarWomanMesh = FSoftObjectPath(TEXT("/Game/Crowd/VAT/Meshes/SM_f_tal_nrw_combined.SM_f_tal_nrw_combined"));
+
+	/** The loops in the textures of both: standing, then walking (three strides), and the images a second they are made for. */
+	UPROPERTY(Config)
+	int32 FarIdleFirstFrame = 0;
+
+	UPROPERTY(Config)
+	int32 FarIdleFrames = 320;
+
+	UPROPERTY(Config)
+	int32 FarWalkFirstFrame = 320;
+
+	UPROPERTY(Config)
+	int32 FarWalkFrames = 110;
+
+	UPROPERTY(Config)
+	float FarFrameRate = 30.f;
+
+	/** Speed (cm/s) at which the feet of the walking loop stay where they land, measured on the baked poses. */
+	UPROPERTY(Config)
+	float FarWalkSpeed = 112.f;
 
 	UPROPERTY(Config)
 	float MinSpawnDistance = 2500.f;
@@ -323,6 +372,7 @@ protected:
 
 private:
 	void Spawn(UWorld& InWorld);
+	UInstancedStaticMeshComponent* MakeInstances(const TCHAR* Name, UStaticMesh* Mesh);
 	void SetupNearActors(UWorld& InWorld);
 	bool DressFromCitySample(AGTPPedestrian* Actor);
 	void UpdateNear(float DeltaTime);
@@ -366,6 +416,16 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Instances;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> WomenInstances;
+
+	bool bFarPeople = false;
+	/** -CrowdRedraw=0: the far meshes are not sent whole to the renderer again each frame, only what changed. */
+	bool bFarRedraw = true;
+	int32 FarWalkingNow = 0;
+	int32 FarStandingNow = 0;
+	int32 FarChanges = 0;
 
 	FMassArchetypeHandle Archetype;
 	TArray<FMassEntityHandle> Entities;

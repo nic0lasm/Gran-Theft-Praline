@@ -4,11 +4,10 @@
 
 `GTPCrowd.h/.cpp`: `UGTPCrowdSubsystem` loads the walkway graph, creates `CrowdCount` (300, `-PedMass=N`) Mass entities
 (`FGTPCrowdWalkerFragment` = the engine-free `GTPWalk::FWalker` of the legacy system, `FGTPCrowdLookFragment`,
-`FGTPCrowdTag`) and one instanced mesh (`CrowdMesh`, a capsule stand-in until the baked person exists).
+`FGTPCrowdTag`) and the instanced far meshes (a man and a woman, else the stand-in `CrowdMesh`).
 `UGTPCrowdMoveProcessor` walks them (same `GTPWalk::Step`) and puts those left behind back around the player;
 `UGTPCrowdRepresentationProcessor` writes the instance transforms. `-Pedestrians=legacy` or a number keeps the legacy system.
-Next: near people swapped for the pooled `AGTPPedestrian` (panic, hands up, ragdoll bridge), far people with animation
-(AnimToTexture), crossings with the lights, ZoneGraph lanes instead of the walkway graph.
+Next: near people swapped for the pooled `AGTPPedestrian` (panic, hands up, ragdoll bridge), crossings with the lights, ZoneGraph lanes instead of the walkway graph.
 
 **Default (feat/mass-default):** with no argument the Mass crowd is the pedestrian system; `-Pedestrians=legacy` (profile density)
 or `-Pedestrians=N` brings the legacy system back. The Mass crowd does what the legacy one does for panic spreading, gawking at
@@ -106,7 +105,38 @@ gate 59 the same shoes read as bare feet. For the women nothing shows it: the ma
 her shoes. The log now says it: `crowd: garments of the first man|woman: top …, bottom …, shoes …` (`NONE: … barefoot`
 when the project has none of the meshes), and the script above lists the shoe meshes present and brings the missing.
 
-The far crowd (beige figures beyond the 24 near characters) is another matter: one stand-in mesh, `CrowdMesh`.
+The far crowd (beige figures beyond the near characters) was another matter: see the next section.
+
+## Distant people are dressed and walk (`-CrowdFar=still` for the stand-in of before)
+
+Everybody beyond the 36 near characters was one still mesh, `CrowdMesh`, baked from the mannequin: naked, beige by day,
+white in the headlights at night, sliding along the pavement with no step. Now each is a man or a woman of City
+Sample's far crowd (`FarManMesh`, `FarWomanMesh`: `Crowd/VAT/Meshes/SM_{m,f}_tal_nrw_combined`, 2,044 triangles, one
+material).
+
+- **Nothing to bake.** Their material moves the body from two textures, one row per frame. City Sample's textures
+  already hold two loops, read on the files: frames 0 to 319 standing, 320 to 429 walking (three strides, the loop
+  closes). Measured on the baked feet, that walk goes at 112 cm/s (`FarWalkSpeed`).
+- **Five numbers per person** (`GTPFarPeople.h`, engine-free), in the order the material reads them: first frame,
+  number of frames, rate, looping, start time. They are written when somebody starts, stops or changes pace by more than
+  8 %, never every frame. The rate follows his speed and height, so that his feet stay where they land; a change of
+  pace keeps the pose; two neighbours are never in step. Clothes, skin and hair change from one person to the next in
+  the material itself.
+- **To copy first** (Epic content, out of Git, about 0.6 MB, editor closed):
+  `python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/far_people_files.txt`.
+  Without the two meshes the game falls back to the stand-in and says which one is missing.
+- **Log**: at the start `crowd: distant people: dressed, standing or walking (…)` or `crowd: distant people: one still
+  stand-in for everybody (…)`; every 10 s `crowd: distant people: N walking, N standing; since the start: N changes of
+  loop or of pace`.
+- **`-CrowdRedraw=0`**: the far meshes are not handed whole to the renderer again each frame, only what changed. To try
+  against the trail some distant people leave behind them; not the default until it is seen to work.
+- **Checked offline** (`tools/pedestrians/far_people_test.cpp`): 300 people for ten minutes, no pose that jumps, feet
+  within 10 % of the speed, 1.3 people written per image.
+- **Criterion, written before the runs**: in the same street pictures by day and by night, nobody naked, white or still
+  while moving beyond 25 m, nobody facing away from where he walks, feet on the ground; the frame rate within 2 % of
+  the run with `-CrowdFar=still`.
+- **Not proven in the game**: everything above but the offline test. **Known limit**: there is no run in the
+  textures, somebody who flees far away walks very fast (2.2 times at most) and slides a little.
 
 ## The ground under a person, and no stand-in near the player (candidate 66)
 
@@ -127,8 +157,7 @@ from the camera.
   until candidate 65; when more people flee round the player, the others were drawn as that stand-in, however near.
   Now `NearCount` is 36 (`-CrowdNear=N` to measure another number without a build) and no stand-in is drawn within
   `StandInMinDistance` (25 m) of the player: somebody left without a full character there is not drawn until one is
-  free. The stand-in itself is unchanged beyond that distance: giving it clothes is asset work (City Sample's own far
-  crowd meshes, `Crowd/VAT`), not done.
+  free. Beyond that distance the stand-in was unchanged then; it is now a dressed person who walks (section above).
 - **Log**, every 10 s: `crowd: ground: N people standing more than 1.5 m above the player's ground within 60 m of him
   now (highest N m); since the start: most at once N, highest N m, a surface above the ground left aside N times` (a
   good run keeps the first two at 0 on flat ground) and `crowd: bodies: N full characters; people within 40 m of the

@@ -235,7 +235,9 @@ Five flights of that build, no crash: 59, 68, 92, 21 and 52 % of the time within
 - **The car that waits gave up too soon.** Ten flights out of ten, the one of the rue Simon Maupin left after 20 s with him 80 to 91 m away and coming. It now waits while he comes nearer, 45 s at most.
 - **A roadblock car in front of the car that waits.** In flights 2 and 4 one was made 4 m ahead of its nose, and it never got out. No roadblock within 40 m of a car that waits (`RoadblockWaitingRoom`).
 
-The model now refuses one try in two on his road, as the lines show. It gives 61 % for the build measured, one flight in ten under 35 % (the game: 58, 21 at worst), and 65 %, one in ten under 46 %, with the search behind him. Not compiled nor played when written.
+The model now refuses one try in two on his road, as the lines show. It gives 61 % for the build measured, one flight in ten under 35 % (the game: 58, 21 at worst), and 65 %, one in ten under 46 %, with the search behind him.
+
+**Measured in the game: the criterion is met, narrowly.** Five flights, no crash: 34, 55, 41, 93 and 34 % of the time within 80 m, 51 % on average, units at 41 to 47 km/h. The worst flight goes from 21 to 34 %; the average does not rise (58 % before), and with flights this far apart five of them do not tell the two builds from each other. The rest is for a player to say.
 
 ## Switches
 

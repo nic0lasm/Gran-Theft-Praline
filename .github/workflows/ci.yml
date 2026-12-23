@@ -137,6 +137,12 @@ jobs:
           /tmp/dodge_test
           printf '#include "GTPWalkLogic.h"\nint main() { return 0; }\n' > /tmp/hdr_walk.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk.cpp
+      - name: Distant passers-by walk without sliding nor jumping
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/far_people_test.cpp -o /tmp/far_people_test
+          /tmp/far_people_test
+          printf '#include "GTPFarPeople.h"\nint main() { return 0; }\n' > /tmp/hdr_far.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_far.cpp
       - name: Hit, fall and ragdoll rules (a body that fell stays with its person)
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror tools/ragdoll/impact_sim.cpp -o /tmp/impact_sim

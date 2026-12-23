@@ -437,6 +437,13 @@ public:
 	float ParkKerbRise = 60.f;
 
 	/**
+	 * A parked car's spot is left out when another car stands within this of its body (cm), seen from above: two cars given
+	 * the same spot were put one on the other's roof when a traffic car also stood on the lane beside it.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Missions")
+	float ParkCarGap = 40.f;
+
+	/**
 	 * No parked car within this length of lane of a lane's start or end (cm): traffic aims a few metres ahead and cuts
 	 * the corners there, and the next lane often starts two metres aside (gate 62: eight of the nine parked cars traffic
 	 * queued behind stood less than 10 m from a lane's end or start).

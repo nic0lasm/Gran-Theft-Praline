@@ -177,6 +177,54 @@ namespace GTPKerb
 		return true;
 	}
 
+	/** A car standing on Spot, as Footprint takes it. */
+	struct FBody
+	{
+		FSpot Spot;
+		float Front = 230.f;
+		float Back = 230.f;
+		float HalfWidth = 95.f;
+	};
+
+	/**
+	 * True when two cars seen from above are less than Gap apart (or overlap), measured along the sides of either car.
+	 * Two cars were given the same spot: the second one was put on the roof of the first (seen in 13 runs of 15).
+	 */
+	inline bool AreBodiesTooClose(const FBody& One, const FBody& Other, float Gap)
+	{
+		FPoint2 A[4];
+		FPoint2 B[4];
+		Footprint(One.Spot, One.Front, One.Back, One.HalfWidth, A);
+		Footprint(Other.Spot, Other.Front, Other.Back, Other.HalfWidth, B);
+		for (const float YawDegrees : {One.Spot.YawDegrees, Other.Spot.YawDegrees})
+		{
+			const float Yaw = YawDegrees * 0.01745329252f;
+			const FPoint2 Axes[2] = {{std::cos(Yaw), std::sin(Yaw)}, {-std::sin(Yaw), std::cos(Yaw)}};
+			for (const FPoint2& Axis : Axes)
+			{
+				float MinA = 1e30f;
+				float MaxA = -1e30f;
+				float MinB = 1e30f;
+				float MaxB = -1e30f;
+				for (int I = 0; I < 4; ++I)
+				{
+					const float OnA = A[I].X * Axis.X + A[I].Y * Axis.Y;
+					const float OnB = B[I].X * Axis.X + B[I].Y * Axis.Y;
+					MinA = std::fmin(MinA, OnA);
+					MaxA = std::fmax(MaxA, OnA);
+					MinB = std::fmin(MinB, OnB);
+					MaxB = std::fmax(MaxB, OnB);
+				}
+				// A line between the two cars, with room: clear.
+				if (MinB - MaxA >= Gap || MinA - MaxB >= Gap)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** How the lane runs around a spot beside one of its segments (cm). */
 	struct FLaneAround
 	{

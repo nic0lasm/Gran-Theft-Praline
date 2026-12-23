@@ -237,7 +237,9 @@ Cinq fuites de cette version, aucun plantage : 59, 68, 92, 21 et 52 % du temps �
 - **La voiture qui attend renonçait trop tôt.** Dix fuites sur dix, celle de la rue Simon Maupin partait au bout de 20 s alors qu'il était à 80 à 91 m et qu'il venait. Elle attend maintenant tant qu'il se rapproche, 45 s au plus.
 - **Une voiture de barrage devant celle qui attend.** Dans les fuites 2 et 4, elle a été créée 4 m devant son capot, et l'autre n'est jamais sortie. Pas de barrage à moins de 40 m d'une voiture qui attend (`RoadblockWaitingRoom`).
 
-Le modèle refuse maintenant un essai sur deux sur sa route, comme le montrent les lignes. Il donne 61 % pour la version mesurée, une fuite sur dix sous 35 % (le jeu : 58, 21 au pire), et 65 %, une sur dix sous 46 %, avec la recherche derrière lui. Ni compilé ni joué au moment d'écrire.
+Le modèle refuse maintenant un essai sur deux sur sa route, comme le montrent les lignes. Il donne 61 % pour la version mesurée, une fuite sur dix sous 35 % (le jeu : 58, 21 au pire), et 65 %, une sur dix sous 46 %, avec la recherche derrière lui.
+
+**Mesuré dans le jeu : le critère est tenu, de justesse.** Cinq fuites, aucun plantage : 34, 55, 41, 93 et 34 % du temps à moins de 80 m, 51 % en moyenne, des unités à 41 à 47 km/h. La pire fuite passe de 21 à 34 % ; la moyenne ne monte pas (58 % avant), et avec des fuites aussi différentes, cinq ne suffisent pas à départager les deux versions. Le reste, c'est à un joueur de le dire.
 
 ## Interrupteurs
 

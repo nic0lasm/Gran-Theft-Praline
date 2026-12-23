@@ -165,6 +165,7 @@ void UGTPCrowdSubsystem::Deinitialize()
 		InstanceActor = nullptr;
 	}
 	Instances = nullptr;
+	WomenInstances = nullptr;
 	Super::Deinitialize();
 }
 
@@ -241,6 +242,33 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 	return false;
 }
 
+UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Name, UStaticMesh* Mesh)
+{
+	UInstancedStaticMeshComponent* Made = NewObject<UInstancedStaticMeshComponent>(InstanceActor, Name);
+	Made->SetStaticMesh(Mesh);
+	Made->SetMobility(EComponentMobility::Movable);
+	Made->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Made->SetCastShadow(true);
+	Made->bCastContactShadow = false;
+	if (bFarPeople)
+	{
+		// The five numbers the material reads (GTPFarPeople::FPlayback), allocated before the first instance.
+		Made->NumCustomDataFloats = GTPFarPeople::CustomFloats;
+		// The body is moved by the material: ray tracing would keep the pose of the mesh, arms out, and pay for it.
+		Made->bVisibleInRayTracing = false;
+	}
+	if (InstanceActor->GetRootComponent())
+	{
+		Made->SetupAttachment(InstanceActor->GetRootComponent());
+	}
+	else
+	{
+		InstanceActor->SetRootComponent(Made);
+	}
+	Made->RegisterComponent();
+	return Made;
+}
+
 void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 {
 	if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(&InWorld, 0))
@@ -256,25 +284,41 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	}
 	FMassEntityManager& EntityManager = Mass->GetMutableEntityManager();
 
-	// The instanced mesh: the baked walking person, else a capsule stand-in.
+	// Distant people: a dressed man and a dressed woman who walk, else one still stand-in, else a capsule.
 	InstanceActor = InWorld.SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator);
-	Instances = NewObject<UInstancedStaticMeshComponent>(InstanceActor, TEXT("CrowdInstances"));
-	UStaticMesh* Mesh = Cast<UStaticMesh>(CrowdMesh.TryLoad());
 	BaseScale = FVector(1.f);
-	if (!Mesh)
+	FString FarMode;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFar="), FarMode);
+	const bool bStillAsked = FarMode.Equals(TEXT("still"), ESearchCase::IgnoreCase);
+	UStaticMesh* ManMesh = bStillAsked ? nullptr : Cast<UStaticMesh>(FarManMesh.TryLoad());
+	UStaticMesh* WomanMesh = bStillAsked ? nullptr : Cast<UStaticMesh>(FarWomanMesh.TryLoad());
+	bFarPeople = ManMesh && WomanMesh && FarIdleFrames > 0 && FarWalkFrames > 0 && FarFrameRate > 0.f;
+	int32 Redraw = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdRedraw="), Redraw);
+	bFarRedraw = Redraw != 0;
+	if (bFarPeople)
 	{
-		// The engine cylinder is 100 cm wide and 100 cm high: a person is 60 cm wide and 170 cm tall.
-		Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-		BaseScale = FVector(0.6f, 0.6f, 1.7f);
-		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: no %s, drawing capsule stand-ins"), *CrowdMesh.ToString());
+		Instances = MakeInstances(TEXT("CrowdInstances"), ManMesh);
+		WomenInstances = MakeInstances(TEXT("CrowdWomenInstances"), WomanMesh);
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: dressed, standing or walking (%s, %s)%s"), *ManMesh->GetName(), *WomanMesh->GetName(),
+			bFarRedraw ? TEXT("") : TEXT(", only what changes is sent to the renderer (-CrowdRedraw=0)"));
 	}
-	Instances->SetStaticMesh(Mesh);
-	Instances->SetMobility(EComponentMobility::Movable);
-	Instances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Instances->SetCastShadow(true);
-	Instances->bCastContactShadow = false;
-	InstanceActor->SetRootComponent(Instances);
-	Instances->RegisterComponent();
+	else
+	{
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: one still stand-in for everybody (%s)"), bStillAsked
+			? TEXT("-CrowdFar=still")
+			: *FString::Printf(TEXT("%s %s, %s %s: tools/pedestrians/far_people_files.txt"), *FarManMesh.GetAssetName(), ManMesh ? TEXT("found") : TEXT("MISSING"),
+				*FarWomanMesh.GetAssetName(), WomanMesh ? TEXT("found") : TEXT("MISSING")));
+		UStaticMesh* StandIn = Cast<UStaticMesh>(CrowdMesh.TryLoad());
+		if (!StandIn)
+		{
+			// The engine cylinder is 100 cm wide and 100 cm high: a person is 60 cm wide and 170 cm tall.
+			StandIn = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+			BaseScale = FVector(0.6f, 0.6f, 1.7f);
+			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: no %s, drawing capsule stand-ins"), *CrowdMesh.ToString());
+		}
+		Instances = MakeInstances(TEXT("CrowdInstances"), StandIn);
+	}
 
 	TArray<const UScriptStruct*> Composition{
 		FGTPCrowdWalkerFragment::StaticStruct(), FGTPCrowdLookFragment::StaticStruct(), FGTPCrowdTag::StaticStruct()};
@@ -309,7 +353,9 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 			++Placed;
 		}
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
-		Look.InstanceIndex = Instances->AddInstance(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), BaseScale * Look.Scale), false);
+		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
+		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
+		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), BaseScale * Look.Scale), false);
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -351,9 +397,12 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		NextPanicSpread = 0.2f;
 		SpreadPanic();
 	}
-	if (Instances)
+	for (UInstancedStaticMeshComponent* Far : {Instances.Get(), WomenInstances.Get()})
 	{
-		Instances->MarkRenderStateDirty();
+		if (Far && bFarRedraw)
+		{
+			Far->MarkRenderStateDirty();
+		}
 	}
 }
 
@@ -503,6 +552,10 @@ void UGTPCrowdSubsystem::LookAtCars()
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d)"),
 			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, StandInMinDistance / 100.f, NotDrawnNow, MostNotDrawn);
 	}
+	if (bLogNow && bFarPeople)
+	{
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: %d walking, %d standing; since the start: %d changes of loop or of pace"), FarWalkingNow, FarStandingNow, FarChanges);
+	}
 	if (bLogNow && bAssembled)
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: dressed %d times: groom on the head %d (not made %d), far hair mesh %d, hair painted on the scalp %d, eyebrows painted %d, left bald %d, no head material that takes hair %d; grooms shown now %d (most at once %d); without a top %d, without trousers or a skirt %d, without shoes %d (women %d), without a face %d"),
@@ -580,6 +633,13 @@ void UGTPCrowdSubsystem::ReportDodges(int32 InWay, int32 Leapt, int32 Ran, int32
 	RanOffAlong += Ran;
 	RunnersAtKerbNow = HeldAtKerb;
 	MostRunnersAtKerb = FMath::Max(MostRunnersAtKerb, HeldAtKerb);
+}
+
+void UGTPCrowdSubsystem::ReportFar(int32 Walking, int32 Standing, int32 Changed)
+{
+	FarWalkingNow = Walking;
+	FarStandingNow = Standing;
+	FarChanges += Changed;
 }
 
 void UGTPCrowdSubsystem::ReportGround(int32 High, float Highest, int32 Under)
@@ -869,7 +929,7 @@ UGTPCrowdRepresentationProcessor::UGTPCrowdRepresentationProcessor()
 void UGTPCrowdRepresentationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	Query.AddRequirement<FGTPCrowdWalkerFragment>(EMassFragmentAccess::ReadOnly);
-	Query.AddRequirement<FGTPCrowdLookFragment>(EMassFragmentAccess::ReadOnly);
+	Query.AddRequirement<FGTPCrowdLookFragment>(EMassFragmentAccess::ReadWrite);
 	Query.AddTagRequirement<FGTPCrowdTag>(EMassFragmentPresence::All);
 	Query.RegisterWithProcessor(*this);
 }
@@ -877,8 +937,7 @@ void UGTPCrowdRepresentationProcessor::ConfigureQueries(const TSharedRef<FMassEn
 void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	UGTPCrowdSubsystem* Crowd = Context.GetWorld() ? Context.GetWorld()->GetSubsystem<UGTPCrowdSubsystem>() : nullptr;
-	UInstancedStaticMeshComponent* Instances = Crowd ? Crowd->GetInstances() : nullptr;
-	if (!Instances)
+	if (!Crowd || !Crowd->GetInstances(0))
 	{
 		return;
 	}
@@ -888,24 +947,57 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 	// (video of gate 62: more people fled round the player than there were full characters).
 	const FVector Player = Crowd->GetPlayerLocation();
 	const double TooNear = FMath::Square(static_cast<double>(Crowd->GetStandInMinDistance()));
-	Query.ForEachEntityChunk(Context, [Instances, YawOffset, BaseScale, Player, TooNear](FMassExecutionContext& Chunk)
+	const bool bMoves = Crowd->HasFarPeople();
+	const GTPFarPeople::FClip Standing = Crowd->GetFarIdle();
+	const GTPFarPeople::FClip Walking = Crowd->GetFarWalk();
+	const float FrameRate = Crowd->GetFarFrameRate();
+	const float ClipSpeed = Crowd->GetFarWalkSpeed();
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+	int32 WalkingCount = 0, StandingCount = 0, ChangedCount = 0;
+	Query.ForEachEntityChunk(Context, [&](FMassExecutionContext& Chunk)
 	{
 		const TConstArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetFragmentView<FGTPCrowdWalkerFragment>();
-		const TConstArrayView<FGTPCrowdLookFragment> Looks = Chunk.GetFragmentView<FGTPCrowdLookFragment>();
+		const TArrayView<FGTPCrowdLookFragment> Looks = Chunk.GetMutableFragmentView<FGTPCrowdLookFragment>();
 		for (int32 Index = 0; Index < Chunk.GetNumEntities(); ++Index)
 		{
 			const FGTPCrowdWalkerFragment& W = Walkers[Index];
-			const FGTPCrowdLookFragment& L = Looks[Index];
-			if (L.InstanceIndex == INDEX_NONE || W.Walker.Edge < 0)
+			FGTPCrowdLookFragment& L = Looks[Index];
+			UInstancedStaticMeshComponent* Body = Crowd->GetInstances(L.FarBody);
+			if (L.InstanceIndex == INDEX_NONE || W.Walker.Edge < 0 || !Body)
 			{
 				continue;
 			}
-			const FTransform Transform = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear
+			const bool bHidden = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear;
+			const FTransform Transform = bHidden
 				? FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f))
 				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * L.Scale);
-			Instances->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
+			Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
+			if (!bMoves || bHidden)
+			{
+				continue;
+			}
+			// What he does, told to the material only when it changes (GTPFarPeople.h). Who runs away walks very fast:
+			// there is no run in the textures.
+			const bool bStands = W.Speed < GTPFarPeople::StandingSpeed;
+			(bStands ? StandingCount : WalkingCount)++;
+			const GTPFarPeople::FClip& Clip = bStands ? Standing : Walking;
+			const float Rate = bStands ? 1.f : GTPFarPeople::WalkRate(W.Speed, ClipSpeed, L.Scale);
+			if (L.bFarPlaying && !GTPFarPeople::MustChange(L.FarPlayback, Clip, Rate))
+			{
+				continue;
+			}
+			const float Phase = L.bFarPlaying ? GTPFarPeople::PhaseAt(L.FarPlayback, Now, FrameRate) : GTPFarPeople::FirstPhase(L.InstanceIndex);
+			L.FarPlayback = GTPFarPeople::Play(Clip, Rate, Phase, Now, FrameRate);
+			L.bFarPlaying = true;
+			++ChangedCount;
+			const TArray<float> Told{L.FarPlayback.FirstFrame, L.FarPlayback.Frames, L.FarPlayback.Rate, L.FarPlayback.Looping, L.FarPlayback.StartTime};
+			Body->SetCustomData(L.InstanceIndex, Told, false);
 		}
 	});
+	if (bMoves)
+	{
+		Crowd->ReportFar(WalkingCount, StandingCount, ChangedCount);
+	}
 }
 
 // ---------------------------------------------------------------- near people (full characters)

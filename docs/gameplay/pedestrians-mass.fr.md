@@ -4,11 +4,10 @@
 
 `GTPCrowd.h/.cpp` : `UGTPCrowdSubsystem` charge le graphe des trottoirs, crée `CrowdCount` (300, `-PedMass=N`) entités Mass
 (`FGTPCrowdWalkerFragment` = le `GTPWalk::FWalker` sans moteur de l'ancien système, `FGTPCrowdLookFragment`,
-`FGTPCrowdTag`) et un maillage instancié (`CrowdMesh`, une capsule en attendant le personnage cuit).
+`FGTPCrowdTag`) et les maillages lointains instanciés (un homme et une femme, sinon le mannequin `CrowdMesh`).
 `UGTPCrowdMoveProcessor` les fait marcher (même `GTPWalk::Step`) et replace autour du joueur ceux qui sont restés derrière ;
 `UGTPCrowdRepresentationProcessor` écrit les transformations des instances. `-Pedestrians=legacy` ou un nombre garde l'ancien système.
-Ensuite : les proches remplacés par les `AGTPPedestrian` du pool (panique, mains en l'air, pont ragdoll), les lointains animés
-(AnimToTexture), les traversées aux feux, les voies ZoneGraph à la place du graphe des trottoirs.
+Ensuite : les proches remplacés par les `AGTPPedestrian` du pool (panique, mains en l'air, pont ragdoll), les traversées aux feux, les voies ZoneGraph à la place du graphe des trottoirs.
 
 **Par défaut (feat/mass-default) :** sans argument, la foule Mass est le système de piétons ; `-Pedestrians=legacy` (densité du profil)
 ou `-Pedestrians=N` ramène l'ancien système. La foule Mass fait ce que fait l'ancienne : propagation de la panique, badauds devant
@@ -115,8 +114,39 @@ femmes rien ne le montre : les matériaux listés à la porte 36 n'en avaient au
 maintenant : `crowd: garments of the first man|woman: top …, bottom …, shoes …` (`NONE: … barefoot` quand le projet n'a
 aucun des maillages), et le script ci-dessus liste les maillages de chaussures présents et rapporte les manquants.
 
-La foule lointaine (silhouettes beiges au-delà des 24 personnages proches) est un autre sujet : un seul maillage
-provisoire, `CrowdMesh`.
+La foule lointaine (silhouettes beiges au-delà des personnages proches) était un autre sujet : voir la section suivante.
+
+## Les passants au loin sont habillés et marchent (`-CrowdFar=still` pour le mannequin d'avant)
+
+Au-delà des 36 personnages proches, tout le monde était un même maillage figé, `CrowdMesh`, tiré du mannequin : nu,
+beige le jour, blanc dans les phares la nuit, glissant sur le trottoir sans faire un pas. Chacun est maintenant un homme
+ou une femme de la foule lointaine de City Sample (`FarManMesh`, `FarWomanMesh` :
+`Crowd/VAT/Meshes/SM_{m,f}_tal_nrw_combined`, 2 044 triangles, un matériau).
+
+- **Rien à calculer dans l'éditeur.** Leur matériau bouge le corps d'après deux textures, une ligne par image. Celles de
+  City Sample contiennent déjà deux boucles, lues dans les fichiers : images 0 à 319 debout, 320 à 429 en marche (trois
+  foulées, la boucle se referme). Mesurée sur les pieds, cette marche avance à 112 cm/s (`FarWalkSpeed`).
+- **Cinq nombres par personne** (`GTPFarPeople.h`, sans moteur), dans l'ordre où le matériau les lit : première image,
+  nombre d'images, rythme, boucle, instant de départ. Ils sont écrits quand quelqu'un part, s'arrête ou change d'allure
+  de plus de 8 %, jamais à chaque image. Le rythme suit sa vitesse et sa taille, pour que ses pieds restent où ils se
+  posent ; un changement d'allure garde la pose ; deux voisins ne marchent jamais au pas. Vêtements, peau et cheveux
+  changent d'une personne à l'autre dans le matériau lui-même.
+- **À copier d'abord** (contenu d'Epic, hors Git, environ 0,6 Mo, éditeur fermé) :
+  `python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/far_people_files.txt`.
+  Sans les deux maillages le jeu revient au mannequin et dit lequel manque.
+- **Journal** : au départ `crowd: distant people: dressed, standing or walking (…)` ou `crowd: distant people: one still
+  stand-in for everybody (…)` ; toutes les 10 s `crowd: distant people: N walking, N standing; since the start: N
+  changes of loop or of pace`.
+- **`-CrowdRedraw=0`** : les maillages lointains ne sont plus redonnés entiers au rendu à chaque image, seulement ce qui
+  a changé. À essayer contre la traînée que certains passants laissent derrière eux ; pas par défaut tant qu'on ne l'a
+  pas vu marcher.
+- **Vérifié hors moteur** (`tools/pedestrians/far_people_test.cpp`) : 300 personnes pendant dix minutes, aucune pose qui
+  saute, des pieds à moins de 10 % de la vitesse, 1,3 personne écrite par image.
+- **Critère, écrit avant les passes** : sur les mêmes images de rue de jour et de nuit, personne de nu, de blanc ou de
+  figé en avançant au-delà de 25 m, personne tourné ailleurs que vers sa marche, les pieds au sol ; les images par
+  seconde à moins de 2 % de la passe avec `-CrowdFar=still`.
+- **Pas prouvé en jeu** : tout ce qui précède sauf l'essai hors moteur. **Limite connue** : il n'y a pas de course dans
+  les textures, quelqu'un qui fuit au loin marche très vite (2,2 fois au plus) et glisse un peu.
 
 ## Le sol sous une personne, et aucun maillage lointain près du joueur (candidat 66)
 
@@ -138,8 +168,8 @@ blancs, dont un à 3 m de la caméra.
   jusqu'au candidat 65 ; quand plus de gens fuient autour du joueur, les autres étaient dessinés avec ce maillage, si
   près soient-ils. Maintenant `NearCount` vaut 36 (`-CrowdNear=N` pour mesurer un autre nombre sans build) et aucun
   maillage lointain n'est dessiné à moins de `StandInMinDistance` (25 m) du joueur : quelqu'un qui y reste sans
-  personnage complet n'est pas dessiné tant qu'aucun n'est libre. Le maillage lointain lui-même ne change pas au-delà :
-  l'habiller est un travail d'assets (les maillages de foule lointaine de City Sample, `Crowd/VAT`), pas fait.
+  personnage complet n'est pas dessiné tant qu'aucun n'est libre. Au-delà le mannequin ne changeait pas
+  alors ; c'est maintenant une personne habillée qui marche (section ci-dessus).
 - **Journal**, toutes les 10 s : `crowd: ground: N people standing more than 1.5 m above the player's ground within 60 m
   of him now (highest N m); since the start: most at once N, highest N m, a surface above the ground left aside N times`
   (une bonne passe garde les deux premiers à 0 sur sol plat) et `crowd: bodies: N full characters; people within 40 m of

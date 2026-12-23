@@ -316,6 +316,11 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   (`ParkKerbRise`) est aussi écartée, comptée « on street furniture » : le tracé vers le sol prend la
   première chose qu'il touche, et dans la vidéo de la porte 61 un utilitaire garé est resté 30 s sur le
   toit d'un abribus, à hauteur du premier étage.
+  Les deux tracés traversent toutes les voitures, et une place est écartée quand une voiture se trouve
+  déjà à moins de 40 cm de la carrosserie de la nouvelle (`ParkCarGap`), comptée « where a car stands » :
+  dans 13 des 15 parcours -GTARun du 23 décembre, deux voitures ont reçu la même place et la seconde a
+  été posée sur le toit de la première (27 des 785 voitures garées). Le contrôle de hauteur la laissait
+  passer quand le tracé sur la voie tombait lui aussi sur un toit. Pas encore essayé dans le jeu.
   Depuis le candidat 66, une place est aussi écartée quand elle se trouve à moins de 12 m de voie du
   début ou de la fin de sa voie (`ParkEndMargin`), quand sa voie se rapproche de plus de 40 cm du
   trottoir dans ces 12 m (`ParkBendAllowance`), ou quand la carrosserie de la voiture (les bornes de son
