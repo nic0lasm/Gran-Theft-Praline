@@ -1099,6 +1099,15 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckWalkArmed(FString& Detail)
 	return EResult::Pending;
 }
 
+namespace
+{
+	/** The ways out of a place, in degrees from where he wants to go: straight ahead, then the nearest first. */
+	constexpr double WaysRound[] = {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0};
+	/** Each is pushed this long (s) when none is clear; this far from where he was stopped (cm), he is out. */
+	constexpr double PushEachSeconds = 0.6;
+	constexpr double PushedOutCm = 60.0;
+}
+
 FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Towards)
 {
 	RoundWay = FVector::ZeroVector;
@@ -1137,7 +1146,7 @@ FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Toward
 	FString Beside;
 	int32 Free = 0;
 	// Straight ahead first, then the ways out, the nearest to where he wants to go first.
-	for (const double Turn : {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0})
+	for (const double Turn : WaysRound)
 	{
 		const FVector Way = FRotator(0.0, Turn, 0.0).RotateVector(Towards);
 		FHitResult Hit;
@@ -1295,21 +1304,62 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
 			WalkInputs = 0;
 			WalkPendingBefore = 0;
 			WalkRejected = 0;
+			PushTurn = -1;
 		}
 		LastAimMoveTime = (WalkAskedSince < 0.0 || Character->GetVelocity().Size2D() > 20.0) ? Now2 : WalkAskedSince;
-		// Stopped for a second: round it, as a player does. With no way free the clock runs on and the step fails.
-		if (Now2 >= RoundUntil && Now2 - LastAimMoveTime > 1.0)
+		// Stopped for a second: round it, as a player does. With no way clear he pushes each in turn, as a player does
+		// too: he slides along what he touches, and gets out where a straight look finds no room (measured 2026-12-23:
+		// four ways out of eight in a corner between two cars where the look found none). Only when all have failed is he
+		// shut in, and the step fails.
+		if (PushTurn < 0 && Now2 >= RoundUntil && Now2 - LastAimMoveTime > 1.0)
 		{
 			const FString Seen = LookRound(*Character, ToVictim);
 			RoundUntil = Now2 + 1.0;
 			GTP_TRACE(LogGTPGtaRun, TEXT("GTARun: the walk is stopped at %.0f %.0f, %s: %s"), Character->GetActorLocation().X, Character->GetActorLocation().Y, *Seen,
-				RoundWay.IsNearlyZero() ? TEXT("SHUT IN") : TEXT("goes round"));
+				RoundWay.IsNearlyZero() ? TEXT("no clear way, pushes each in turn") : TEXT("goes round"));
+			if (RoundWay.IsNearlyZero())
+			{
+				PushTurn = 0;
+				PushFrom = Character->GetActorLocation();
+				PushTowards = ToVictim;
+				PushUntil = Now2 + PushEachSeconds;
+			}
 		}
-		if (Now2 < RoundUntil && !RoundWay.IsNearlyZero())
+		bool bShutIn = false;
+		if (PushTurn >= 0)
+		{
+			if (FVector::Dist2D(Character->GetActorLocation(), PushFrom) > PushedOutCm)
+			{
+				GTP_TRACE(LogGTPGtaRun, TEXT("GTARun: got out pushing at %.0f degrees"), WaysRound[PushTurn]);
+				RoundWay = FRotator(0.0, WaysRound[PushTurn], 0.0).RotateVector(PushTowards);
+				RoundUntil = Now2 + 1.0;
+				LastAimMoveTime = Now2;
+				PushTurn = -1;
+			}
+			else
+			{
+				if (Now2 >= PushUntil)
+				{
+					++PushTurn;
+					PushUntil = Now2 + PushEachSeconds;
+				}
+				if (PushTurn < static_cast<int32>(UE_ARRAY_COUNT(WaysRound)))
+				{
+					WalkDirection = FRotator(0.0, WaysRound[PushTurn], 0.0).RotateVector(PushTowards);
+				}
+				else
+				{
+					bShutIn = true;
+					PushTurn = -1;
+					GTP_TRACE(LogGTPGtaRun, TEXT("GTARun: SHUT IN at %.0f %.0f, every way pushed for %.1f s"), PushFrom.X, PushFrom.Y, PushEachSeconds);
+				}
+			}
+		}
+		if (PushTurn < 0 && Now2 < RoundUntil && !RoundWay.IsNearlyZero())
 		{
 			WalkDirection = RoundWay;
 		}
-		if (Now2 - LastAimMoveTime > 4.0)
+		if (bShutIn || (PushTurn < 0 && Now2 - LastAimMoveTime > 4.0))
 		{
 			const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 			Detail = FString::Printf(TEXT("the player does not walk for 4 s (%.0f cm from %s, ignore move input = %d, movement mode %d, max walk speed %.0f, "
