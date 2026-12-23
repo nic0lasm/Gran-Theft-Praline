@@ -418,6 +418,13 @@ protected:
 	bool bRush = true;
 
 	/**
+	 * A unit thrown up by a collision goes up 1 m, not 35 (two of the nine flights of 23/12: squeezed between cars of
+	 * the traffic it left the road at 28 m/s). -PoliceKeepDown=0: as it is thrown.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bKeepDown = true;
+
+	/**
 	 * Scenery on a unit's way (gate 75: nine cars held against lamp posts, lights and trees in 68 s; a unit only
 	 * looked ahead for cars and people). A unit looks ahead for what does not move, steers round it on the side
 	 * that is free and slows to what it can stop from (GTPUnitAvoid.h). -PoliceAvoid=0 turns it off, and the
@@ -633,6 +640,8 @@ private:
 		float LastPull = 0.f;
 		bool bSeenByHim = false;
 		float NextSeenLookTime = 0.f;
+		/** Times it was kept from being thrown up. */
+		int32 KeptDown = 0;
 	};
 
 	/** Siren follows the lights: off without stars, yelp in pursuit, two-tone otherwise. */
@@ -697,7 +706,7 @@ private:
 	 * OutJoin: a place on the lane of his way the side street leads into, 30 m past the junction.
 	 */
 	bool FindInterceptPoint(const FVector& PlayerLocation, int32& OutLane, int32& OutPoint, FTransform& OutTransform, float& OutAlongM, FVector& OutJoin) const;
-	/** The share of the push a unit left behind has this frame (bRush). */
+	/** The share of the push a unit left behind has this frame (bRush), and a unit thrown up kept near the ground (bKeepDown). */
 	void HelpUnit(FUnit& Unit, const UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, float DeltaSeconds);
 	/** The speed a car made at a point of a lane may roll at (km/h), of the HisKmh it is asked: the bends and the cars ahead. */
 	float RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Point, float HisKmh) const;

@@ -37,6 +37,8 @@ namespace GTPPoliceRush
 		float ObstacleM = 10.f;
 		/** It fades over the last km/h under the car's top speed. */
 		float FadeKmh = 10.f;
+		/** A car thrown up by a collision goes up no faster than this (cm/s): about 1 m. */
+		float MostUpCmS = 450.f;
 	};
 
 	/** The share of the push a unit AwayM from him should have now, 0 to 1. */

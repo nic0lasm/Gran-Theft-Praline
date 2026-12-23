@@ -803,6 +803,9 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 RushSwitch = bRush ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceRush="), RushSwitch);
 	bRush = RushSwitch != 0;
+	int32 KeepDownSwitch = bKeepDown ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceKeepDown="), KeepDownSwitch);
+	bKeepDown = KeepDownSwitch != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceRollKmh="), UpstreamStartKmh);
 	LoadedPoliceClass = PoliceVehicleClass.TryLoadClass<AGTPVehicle>();
 	FString PoliceLook;
@@ -841,9 +844,10 @@ void AGTPPoliceDirector::BeginPlay()
 			LeftBehind.Metres, LeftBehind.Seconds) : TEXT("no car waits for him in a side street (-PoliceIntercept=0)"),
 		bFollowLeaders ? TEXT("follows it at a time gap") : TEXT("brakes for it as for a wall (-PoliceFollow=0)"),
 		bCatchUp ? *FString::Printf(TEXT("may drive up to %.0f km/h from %.0f m behind him"), CatchUp.TopKmh, CatchUp.FullM) : TEXT("keeps to its level's speed (-PoliceCatchUp=0)"));
-	GTP_TRACE(LogGTPWanted, TEXT("police: a unit left behind out of his sight %s"),
+	GTP_TRACE(LogGTPWanted, TEXT("police: a unit left behind out of his sight %s; a unit thrown up by a collision %s"),
 		bRush ? *FString::Printf(TEXT("is pulled along from %.0f m, by %.0f m/s2 from %.0f m, from %d stars"), RushSettings.FromM, RushSettings.Pull, RushSettings.FullM, RushSettings.FromStars)
-			: TEXT("has its engine alone (-PoliceRush=0)"));
+			: TEXT("has its engine alone (-PoliceRush=0)"),
+		bKeepDown ? *FString::Printf(TEXT("goes up at %.1f m/s at most"), RushSettings.MostUpCmS * WantedCmToM) : TEXT("goes as it is thrown (-PoliceKeepDown=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: a car that stands on a unit's way is %s; a roadblock car %s"),
 		bRoundStandingCars ? TEXT("gone round as scenery is") : TEXT("only braked for (-PoliceRoundCars=0, or -PoliceAvoid=0)"),
 		bRoadblocksArrest ? *FString::Printf(TEXT("comes to arrest a man who stands within %.0f m of it for %.1f s"), BlockRelease.WithinM, BlockRelease.Seconds)
@@ -1226,6 +1230,19 @@ void AGTPPoliceDirector::HelpUnit(FUnit& Unit, const UGTPWantedComponent& Wanted
 	{
 		Unit.Rush = 0.f;
 		return;
+	}
+	if (bKeepDown)
+	{
+		const FVector Velocity = Body->GetPhysicsLinearVelocity();
+		if (Velocity.Z > RushSettings.MostUpCmS)
+		{
+			Body->SetPhysicsLinearVelocity(FVector(Velocity.X, Velocity.Y, RushSettings.MostUpCmS));
+			if (++Unit.KeptDown == 1)
+			{
+				GTP_TRACE(LogGTPWanted, TEXT("police unit: %s thrown up at %.1f m/s at %s, kept to %.1f m/s (said once a car)"), *Car->GetName(), Velocity.Z * WantedCmToM,
+					*Car->GetActorLocation().ToCompactString(), RushSettings.MostUpCmS * WantedCmToM);
+			}
+		}
 	}
 	const bool bDrives = bRush && !Unit.bBlock && !Unit.bWaits && !Unit.Recovery.IsGivenUp() && Cast<AGTPVehicle>(&Player) != nullptr;
 	float Want = 0.f;
