@@ -207,6 +207,33 @@ int main()
 		CHECK(!PushesThrough(30.f, EMet::Police));
 	}
 
+	// Two units held by each other: the one further from him backs off, never both, and always the one held by a car that
+	// stands by design. Nothing of the kind for a colleague that drives, or for anything else.
+	{
+		CHECK(GivesWay(EMet::Police, 0.f, false, 113.f, 109.f) && !GivesWay(EMet::Police, 0.f, false, 109.f, 113.f));
+		CHECK(GivesWay(EMet::Police, 0.f, true, 40.f, 60.f));
+		CHECK(!GivesWay(EMet::Police, 5.f, false, 113.f, 109.f));
+		CHECK(!GivesWay(EMet::Other, 0.f, true, 113.f, 109.f) && !GivesWay(EMet::Nothing, 0.f, true, 113.f, 109.f));
+	}
+
+	// The car a higher level adds is the level's own: run 3 of 23/12, three cars at two stars, one of them replaced (4
+	// sent), four cars wanted at three stars: one more made near him, and the next is a replacement again.
+	{
+		CHECK(SentForLevel(4, 3, 3) == 4);
+		const int Sent = SentForLevel(4, 3, 4);
+		CHECK(Sent < 4 && Sent + 1 >= 4);
+		// A level that falls or stays gives nothing back; cars still to come are still the level's.
+		CHECK(SentForLevel(4, 4, 3) == 4 && SentForLevel(1, 1, 3) == 1 && SentForLevel(0, 0, 1) == 0);
+	}
+
+	// With nobody in his mirror a level's car comes from behind; a replacement may still come from in front.
+	{
+		CHECK(ComesFromInFront(true, 1, false, 30.f) && ComesFromInFront(true, 3, false, 80.f));
+		CHECK(!ComesFromInFront(true, 3, false, 174.f) && !ComesFromInFront(true, 1, false, -1.f));
+		CHECK(ComesFromInFront(true, 3, true, 174.f));
+		CHECK(!ComesFromInFront(false, 1, false, 30.f) && !ComesFromInFront(true, 2, false, 30.f));
+	}
+
 	if (Failures == 0)
 	{
 		std::printf("tactics_test: all checks passed\n");

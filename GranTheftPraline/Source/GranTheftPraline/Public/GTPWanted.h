@@ -598,6 +598,8 @@ private:
 		float BlockNearSeconds = 0.f;
 		/** The standing car it last went round, told once a car (bRoundStandingCars). */
 		TWeakObjectPtr<const AActor> RoundedCar;
+		/** The police car ahead at the last look, if that is what is ahead. */
+		TWeakObjectPtr<const AGTPVehicle> MetColleague;
 		/** Pulled out as he came by: until JoinUntil (s) it drives to JoinGoal, on his road past its junction, whichever
 		 *  side of that junction he still is; then after him like any other unit. */
 		FVector JoinGoal = FVector::ZeroVector;
@@ -685,6 +687,8 @@ private:
 	/** The line that says why no place was found for a car is written once in a while, not every try. */
 	mutable double NextNoPlaceLog = 0.0;
 	void DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, const AActor& Player, float DeltaSeconds);
+	/** Held by a colleague that stands, and the one of the two that backs off (GTPPoliceTactics::GivesWay). */
+	bool GivesWayToColleague(const FUnit& Unit, const AActor& Player) const;
 	void DriveStraight(FUnit& Unit, const FVector& Target, float MaxSpeedKmh);
 	/**
 	 * The obstacle ahead a unit drives by (m from its bumper, negative: none), looked for LengthCm far with a sphere
@@ -770,6 +774,9 @@ private:
 	int32 UpstreamNoPlace = 0;
 	/** Chasing cars sent since the level rose from nothing: past the number the level asks for, a car sent is a replacement. */
 	int32 ResponseSent = 0;
+	/** The cars the level asked for a frame ago, and whether a car it adds is its own (-PoliceLevelCars=0: as until 23/12). */
+	int32 LastDesired = 0;
+	bool bLevelCars = true;
 	int32 LastStars = 0;
 	float NextBlockTime = 0.f;
 	UPROPERTY(Transient)
