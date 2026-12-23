@@ -342,6 +342,10 @@ d'une vitrine.
   façades, objets fixes seulement. Les deux doivent s'arrêter à peu près au même endroit : un poteau n'est pas un mur. Qui est à
   moins de 34 cm de la façade en est écarté ; à plus de 60 cm dedans rien de lui ne se voit et il y reste.
 - **La caméra** : celui dans lequel elle se trouve n'est pas dessiné.
+- **Mèches blanches et roses** : la mélanine de chacun allait aussi aux réglages d'écart d'une mèche à l'autre
+  (`MelaninVariationFine`, `MelaninVariationRough`, `WhiteMelaninVariation`), jusqu'à six fois leur valeur : des mèches
+  blanches sur des cheveux bruns, éclatantes sous chaque lampe la nuit. Seuls `HairMelanin` et `HairRedness` sont changés ;
+  `-CrowdHairStreaks=1` revient en arrière. À voir en jeu.
 - **La peau à travers les vêtements** : la tête descend jusqu'aux épaules. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` comme à
   l'origine) rentre cette partie, comme pour le joueur ; pareil pour le policier, qui reçoit aussi les cheveux courts peints.
 - **La ligne du journal, toutes les 10 s :** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where

@@ -2084,9 +2084,13 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 				bShowScalar ? *FString::Printf(TEXT("is a scalar, was %.0f"), Show) : TEXT("is not a scalar of this material"), Melanin, Redness);
 		}
 	}
-	// The colour of a hair component (groom or mesh): the scalars of its materials named after melanin or redness.
-	// The names differ from one hair material to the other: those the material has are set, and said once.
-	auto Tint = [this, Melanin, Redness](UMeshComponent* Hair, const FString& What)
+	// The colour of a hair component (groom or mesh): the two scalars that carry it, and no other whose name has the word
+	// in it. MelaninVariationFine, MelaninVariationRough and WhiteMelaninVariation are how much one strand differs from the
+	// next (0.5, 0.15 and 0.3 as made): given the melanin too, up to 1, they left white and pink locks on dark hair, which
+	// shone under every lamp at night (views 22, 27 and 32 of 23/12). -CrowdHairStreaks=1 gives them back.
+	int32 Streaks = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdHairStreaks="), Streaks);
+	auto Tint = [this, Melanin, Redness, Streaks](UMeshComponent* Hair, const FString& What)
 	{
 		for (int32 Slot = 0; Hair && Slot < Hair->GetNumMaterials(); ++Slot)
 		{
@@ -2104,11 +2108,11 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 			{
 				const FString Name = Info.Name.ToString();
 				Names += (Names.IsEmpty() ? TEXT("") : TEXT(", ")) + Name;
-				if (Name.Contains(TEXT("Melanin")))
+				if (Streaks != 0 ? Name.Contains(TEXT("Melanin")) : Name.Equals(TEXT("HairMelanin"), ESearchCase::IgnoreCase))
 				{
 					Dynamic->SetScalarParameterValue(Info.Name, Melanin);
 				}
-				else if (Name.Contains(TEXT("Redness")))
+				else if (Name.Equals(TEXT("HairRedness"), ESearchCase::IgnoreCase))
 				{
 					Dynamic->SetScalarParameterValue(Info.Name, Redness);
 				}
