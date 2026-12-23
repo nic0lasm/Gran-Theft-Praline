@@ -203,6 +203,40 @@ namespace GTPPoliceTactics
 		return StoppedSeconds > 4.f && Met != EMet::Police;
 	}
 
+	/**
+	 * Does a unit held by a colleague that stands back off, to let it go? Two units nose against flank each saw the
+	 * other as the thing to stop for: neither pushes through a colleague (PushesThrough) nor asks for the throttle, and
+	 * both stood until they were taken away after 12 s (five runs of 23/12, 02.57.38: 12 s side by side, 109 m from
+	 * the player). The one further from him makes room; one that stands by design (a roadblock car, a car that waits in
+	 * its side street) never does, so the other always backs off.
+	 */
+	inline bool GivesWay(EMet Met, float ColleagueMps, bool bColleagueStays, float MyMetres, float ItsMetres)
+	{
+		return Met == EMet::Police && std::fabs(ColleagueMps) < 1.5f && (bColleagueStays || MyMetres > ItsMetres);
+	}
+
+	/**
+	 * The cars sent that count as the level's own, when the level now asks for WantedNow of them and asked for
+	 * WantedBefore. Past that number a car sent is a replacement, made 150 m away and more. A car that replaced a lost
+	 * one counted as one of the level's: when the level rose, the car it adds was then made as a replacement too (runs
+	 * 2 and 3 of 23/12: 162 and 165 m away; run 1, where nothing had been replaced: 50 m, and a unit 4 to 29 m from the
+	 * player until the end).
+	 */
+	inline int SentForLevel(int Sent, int WantedBefore, int WantedNow)
+	{
+		return WantedNow > WantedBefore ? std::min(Sent, WantedBefore) : Sent;
+	}
+
+	/**
+	 * Does the car a level adds come from in front (a flank car: every other one, from two stars)? Not when no unit is
+	 * within TailM of him: the first thing he needs is somebody in his mirror. NearestM: the nearest unit, negative: none.
+	 */
+	constexpr float TailM = 80.f;
+	inline bool ComesFromInFront(bool bFlankLevel, int Chasing, bool bReplacement, float NearestM)
+	{
+		return bFlankLevel && Chasing % 2 == 1 && (bReplacement || (NearestM >= 0.f && NearestM <= TailM));
+	}
+
 	inline const char* MetName(EMet Met)
 	{
 		static const char* const Names[] = {"nothing", "quarry", "police", "person", "other"};

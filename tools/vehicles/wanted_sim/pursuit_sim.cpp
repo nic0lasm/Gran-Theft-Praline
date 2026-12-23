@@ -6,9 +6,10 @@
 //
 // The decisions are the game's own headers (way, pedals, steering, where a car is made, when one is taken away). The
 // car is a bicycle that picks up at 3.2 m/s2 and brakes at 8.5, as measured on the police cars of gates 113 and 115;
-// the traffic is something slower met on the way every few seconds. The model is kinder than the game: over the five
-// flights measured it gives 29 % of the time within 80 m where the game had 5, 8, 12, 20 and 28 %. It compares two
-// ways of doing things; it does not say what the game will measure.
+// the traffic is something slower met on the way every few seconds. On the five flights of 23/12 it gives 30 % of the
+// time within 80 m for the game until gate 115 (the game: 29 % over four flights) and 38 % with the changes of that
+// day (the game: 57, 97, 18, 34 and 20 %, 45 on average). It knows nothing of the cars that hold one another. It
+// compares two ways of doing things; it does not say what the game will measure.
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
@@ -255,7 +256,9 @@ namespace
 		/** Until gate 115 a car that waits was made at a replacement's distances, 150 m and more. */
 		bool bWaitsFar = false;
 		int Cars[4] = {0, 1, 2, 3};
-		/** The share of the places to wait the game refuses: seen, taken, too near the flight's line. */
+		/** The car a higher level adds is its own, and comes from behind when nobody is near him (SentForLevel, ComesFromInFront). */
+		bool bLevelCars = true;
+		/** The share of the places to wait the game refuses where no circuit says how near the flight's line they are. */
 		float Refused = 0.3f;
 		/** How often something slower is met (1: every 4 to 14 s). */
 		float Traffic = 2.5f;
@@ -285,6 +288,7 @@ namespace
 		Way.bWaitsFar = true;
 		Way.Cars[2] = 2;
 		Way.Cars[3] = 3;
+		Way.bLevelCars = false;
 		Way.Refused = 0.85f;
 		return Way;
 	}
@@ -538,7 +542,7 @@ namespace
 		const GTPPoliceTactics::FCatchUp CatchUp;
 		std::vector<FUnit> Units;
 		FResult Out;
-		int Sent = 0;
+		int Sent = 0, LastWanted = 0;
 		float NextSpawn = 3.f, NextLook = 0.f, NextTaken = 0.f;
 		double Frames = 0., NearFrames = 0., Metres = 0., UnitKmh = 0., UnitFrames = 0., HisKmh = 0.;
 		for (std::size_t Frame = 0; Frame < Flight.size(); ++Frame)
@@ -560,6 +564,11 @@ namespace
 			{
 				return !Sees(Place) && std::none_of(Units.begin(), Units.end(), [&Place](const FUnit& Unit) { return Gap(Unit.Car.Where, Place) < 15.f; });
 			};
+			// Never within 8 m of the line a script drives (AGTPPoliceDirector::RoadblockFlightClearance).
+			const auto IsOffHisLine = [&](int L, int P)
+			{
+				return City.bCircuit ? City.Circuit.MetresToLines(City.X(L, P), City.Y(L, P)) >= 8.f : Roll() >= Way.Refused;
+			};
 			const auto Make = [&](bool bFar, bool bFlank, bool bWaitTry, bool bWaitOnly)
 			{
 				FUnit Unit;
@@ -572,7 +581,7 @@ namespace
 					const float Farthest = Way.bWaitsFar && !bFar ? 168.f : Way.Wait.Farthest;
 					GTPPoliceIntercept::FPlace Place;
 					if (GTPPoliceIntercept::Find(City, HisLane, HisPoint, He.Where.X, He.Where.Y, Nearest, Farthest, Way.Wait, 8,
-						[&City](int L) { return City.bCircuit ? City.Circuit.Next(L) : -1; }, [&](int L, int P) { return IsFree(City.Place(L, P)) && Roll() >= Way.Refused; }, Place))
+						[&City](int L) { return City.bCircuit ? City.Circuit.Next(L) : -1; }, [&](int L, int P) { return IsFree(City.Place(L, P)) && IsOffHisLine(L, P); }, Place))
 					{
 						Lane = Place.Lane;
 						Point = Place.Point;
@@ -638,10 +647,18 @@ namespace
 			};
 			const int Chasing = static_cast<int>(Units.size());
 			const int Waiting = static_cast<int>(std::count_if(Units.begin(), Units.end(), [](const FUnit& Unit) { return Unit.bWaits; }));
+			Sent = Way.bLevelCars ? GTPPoliceTactics::SentForLevel(Sent, LastWanted, Wanted) : Sent;
+			LastWanted = Wanted;
 			if (Chasing < Wanted && Time >= NextSpawn)
 			{
 				const bool bFar = Sent >= Wanted;
-				const bool bFlank = Stars >= 2 && Chasing % 2 == 1;
+				float NearestM = -1.f;
+				for (const FUnit& Unit : Units)
+				{
+					const float Away = Gap(Unit.Car.Where, He.Where);
+					NearestM = !Unit.bWaits && (NearestM < 0.f || Away < NearestM) ? Away : NearestM;
+				}
+				const bool bFlank = Way.bLevelCars ? GTPPoliceTactics::ComesFromInFront(Stars >= 2, Chasing, bFar, NearestM) : Stars >= 2 && Chasing % 2 == 1;
 				const bool bWaitTry = Stars >= 2 && Waiting == 0 && Chasing >= 1 && (bFar || bFlank);
 				Sent += Make(bFar, bFar || bFlank, bWaitTry, false) || Make(bFar, false, false, false) ? 1 : 0;
 				NextSpawn = Time + 2.f;
@@ -800,6 +817,9 @@ namespace
 		One.Cars[2] = 2;
 		One.Cars[3] = 3;
 		Measure("    without the car more", City, Flights, One, Repeats);
+		One = Now();
+		One.bLevelCars = false;
+		Measure("    a level's new car taken for a replacement", City, Flights, One, Repeats);
 		One = Now();
 		One.Traffic = 4.f;
 		One.PickUp = 2.7f;

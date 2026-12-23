@@ -761,6 +761,9 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 RoundCarsSwitch = bRoundStandingCars ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceRoundCars="), RoundCarsSwitch);
 	bRoundStandingCars = RoundCarsSwitch != 0 && bAvoidScenery;
+	int32 LevelCarsSwitch = bLevelCars ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceLevelCars="), LevelCarsSwitch);
+	bLevelCars = LevelCarsSwitch != 0;
 	int32 BlocksArrestSwitch = bRoadblocksArrest ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceBlocksArrest="), BlocksArrestSwitch);
 	bRoadblocksArrest = BlocksArrestSwitch != 0;
@@ -825,6 +828,9 @@ void AGTPPoliceDirector::BeginPlay()
 		bRoundStandingCars ? TEXT("gone round as scenery is") : TEXT("only braked for (-PoliceRoundCars=0, or -PoliceAvoid=0)"),
 		bRoadblocksArrest ? *FString::Printf(TEXT("comes to arrest a man who stands within %.0f m of it for %.1f s"), BlockRelease.WithinM, BlockRelease.Seconds)
 			: TEXT("never leaves its place (-PoliceBlocksArrest=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: the car a higher level adds is %s"), bLevelCars
+		? *FString::Printf(TEXT("made at a level's distances whatever was replaced before, behind him when no unit is within %.0f m"), GTPPoliceTactics::TailM)
+		: TEXT("a replacement once a car was replaced (-PoliceLevelCars=0)"));
 }
 
 void AGTPPoliceDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -1870,8 +1876,10 @@ void AGTPPoliceDirector::DriveStraight(FUnit& Unit, const FVector& Target, float
 	const FVector End = Target + Direction * 2000.f;
 	Path.push_back({static_cast<float>(End.X) * WantedCmToM, static_cast<float>(End.Y) * WantedCmToM});
 	int Closest = 0;
-	const float Obstacle = ObstacleAhead(Unit, *Car, 4000.f, 100.f);
 	const float Speed = Car->GetSpeedKmh() / 3.6f;
+	// As far as the car needs to stop, as on the lanes: 40 m was all it saw here at 100 km/h (run 1 of 23/12: a traffic
+	// car first met 9.6 m ahead at 106 km/h, two units held against it and each other for 12 s).
+	const float Obstacle = ObstacleAhead(Unit, *Car, FMath::Max(4000.f, GTPDrive::PathNeeded(FMath::Abs(Speed), Unit.Settings) * 100.f), 100.f);
 	const FGTPDriveCommand Command = GTPDrive::Decide(Path, Path[0].X, Path[0].Y, FMath::DegreesToRadians(static_cast<float>(Car->GetActorRotation().Yaw)),
 		Speed, MaxSpeedKmh / 3.6f, Obstacle, Unit.Settings, Closest, Unit.LastLeaderMps);
 	ApplyDrive(Unit, Command, Command.Brake >= 1.f && Speed < 0.5f);
@@ -1883,6 +1891,7 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 	Unit.LastObstacle = -1.f;
 	Unit.LastMet = GTPPoliceTactics::EMet::Nothing;
 	Unit.LastLeaderMps = -1.f;
+	Unit.MetColleague = nullptr;
 	// Pushing through what held it up (RamUntil): nothing is looked at for those seconds.
 	if (GetWorld()->GetTimeSeconds() < Unit.RamUntil)
 	{
@@ -1906,6 +1915,7 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 		else if (MetActor->ActorHasTag(GTPPolice::PoliceTag) || MetActor->IsA<AGTPPoliceOfficer>())
 		{
 			Unit.LastMet = GTPPoliceTactics::EMet::Police;
+			Unit.MetColleague = Cast<AGTPVehicle>(MetActor);
 		}
 		else if (MetActor->IsA<ACharacter>() || MetActor->IsA<AGTPPedestrian>())
 		{
@@ -2122,6 +2132,22 @@ void AGTPPoliceDirector::LetGo(AGTPVehicle& Car)
 	}
 }
 
+bool AGTPPoliceDirector::GivesWayToColleague(const FUnit& Unit, const AActor& Player) const
+{
+	const AGTPVehicle* Car = Unit.Car.Get();
+	const AGTPVehicle* Colleague = Unit.MetColleague.Get();
+	if (!Car || !Colleague)
+	{
+		return false;
+	}
+	const FUnit* Its = Units.FindByPredicate([Colleague](const FUnit& Other) { return Other.Car.Get() == Colleague; });
+	const bool bStays = !Its || Its->bBlock || Its->bWaits || Its->Recovery.IsGivenUp();
+	const FVector Where = Player.GetActorLocation();
+	return GTPPoliceTactics::GivesWay(Unit.LastMet, static_cast<float>(Colleague->GetVelocity().Size2D()) * WantedCmToM, bStays,
+		static_cast<float>(FVector::Dist2D(Car->GetActorLocation(), Where)) * WantedCmToM,
+		static_cast<float>(FVector::Dist2D(Colleague->GetActorLocation(), Where)) * WantedCmToM);
+}
+
 void AGTPPoliceDirector::DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, const AActor& Player, float DeltaSeconds)
 {
 	AGTPVehicle* Car = Unit.Car.Get();
@@ -2186,14 +2212,16 @@ void AGTPPoliceDirector::DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, con
 	// officers get out when the player is near, another car is sent), never moved back onto a lane.
 	// Against the wanted player's own car a stopped unit is where it should be (it boxes him in, the arrest counts from there).
 	const bool bAtPlayer = Stars > 0 && FVector::Dist2D(Location, Player.GetActorLocation()) < 1200.f;
+	// Held by a colleague that stands: the one further from him backs off as if held with the throttle down (GivesWay).
+	const bool bGivesWay = Stars > 0 && !bAtPlayer && GivesWayToColleague(Unit, Player);
 	const FGTPUnitRecovery::EState Before = Unit.Recovery.State;
-	const FGTPUnitRecovery::EState Recovery = Unit.Recovery.Step(DeltaSeconds, Car->GetSpeedKmh(), bAtPlayer ? 0.f : Unit.LastThrottle, Unit.LastSteer,
+	const FGTPUnitRecovery::EState Recovery = Unit.Recovery.Step(DeltaSeconds, Car->GetSpeedKmh(), bAtPlayer ? 0.f : (bGivesWay ? 1.f : Unit.LastThrottle), Unit.LastSteer,
 		PoliceWheelsOnGround(*Car), static_cast<float>(Car->GetActorUpVector().Z), static_cast<float>(Location.X) * WantedCmToM,
 		static_cast<float>(Location.Y) * WantedCmToM, RecoverySettings);
 	if (Recovery != Before && Recovery == FGTPUnitRecovery::EState::BackingOff)
 	{
 		ChaseTally.NoteBackedOff();
-		TraceUnitTrouble(Unit, TEXT("held with the throttle down, backing off"));
+		TraceUnitTrouble(Unit, bGivesWay ? TEXT("held by a colleague that stands, backing off to let it go") : TEXT("held with the throttle down, backing off"));
 	}
 	else if (Recovery != Before && Recovery == FGTPUnitRecovery::EState::GivenUp)
 	{
@@ -2685,10 +2713,16 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 	int32 Blocks = 0;
 	int32 Wrecks = 0;
 	int32 Waiting = 0;
+	float NearestDrivingM = -1.f;
 	for (const FUnit& Unit : Units)
 	{
 		(Unit.bBlock ? Blocks : (Unit.Recovery.IsGivenUp() ? Wrecks : Chasing)) += 1;
 		Waiting += Unit.bWaits ? 1 : 0;
+		if (Unit.Car.IsValid() && !Unit.bBlock && !Unit.bWaits && !Unit.Recovery.IsGivenUp())
+		{
+			const float Metres = static_cast<float>(FVector::Dist2D(Unit.Car->GetActorLocation(), Player->GetActorLocation())) * WantedCmToM;
+			NearestDrivingM = NearestDrivingM < 0.f ? Metres : FMath::Min(NearestDrivingM, Metres);
+		}
 	}
 	// A unit left behind (GTPPoliceIntercept.h) is taken away once the car that replaces it waits ahead of him: a
 	// side street is looked for every second, and nothing changes while none is found.
@@ -2718,7 +2752,13 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 	{
 		ResponseSent = Chasing;
 	}
+	else if (bLevelCars)
+	{
+		// The car a higher level adds is one of its own, whatever was replaced before.
+		ResponseSent = GTPPoliceTactics::SentForLevel(ResponseSent, LastDesired, Desired);
+	}
 	LastStars = Stars;
+	LastDesired = Desired;
 	// A given-up car does not hold a chasing car's place: left in the player's sight it would keep the next
 	// one from coming. No more than two of them on the map at a time.
 	if (Chasing < Desired && Wrecks <= 2 && Now >= NextSpawnTime)
@@ -2729,7 +2769,8 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		// and has to drive to him, from in front when he moves and a place is found there (it meets him instead of
 		// running after him). Among the first cars, from the second on, every other one comes from in front.
 		bFarSpawn = ResponseSent >= Desired;
-		const bool bFlankCar = Profile.bFlank && (Chasing % 2 == 1);
+		// With nobody in his mirror a level's car comes from behind (GTPPoliceTactics::ComesFromInFront).
+		const bool bFlankCar = bLevelCars ? GTPPoliceTactics::ComesFromInFront(Profile.bFlank, Chasing, bFarSpawn, NearestDrivingM) : Profile.bFlank && (Chasing % 2 == 1);
 		bAheadSpawn = bMoving && (bFarSpawn || bFlankCar);
 		AheadDirection = FVector2D(Velocity.X, Velocity.Y).GetSafeNormal();
 		// Behind a player who drives, on his own road (FindUpstreamPoint): every car but the flank cars of a level.
