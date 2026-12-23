@@ -111,11 +111,42 @@ public:
 		return Out;
 	}
 
+	/** Keeps a mission out of the game (not sure enough yet, or what it needs is off): neither offered nor started. */
+	void SetHeld(const std::string& Id, bool bHeld)
+	{
+		if (bHeld) Held.insert(Id);
+		else Held.erase(Id);
+	}
+	bool IsHeld(const std::string& Id) const { return Held.count(Id) > 0; }
+
+	/** Seconds left before the mission or its objective fails by time; negative when nothing counts down. */
+	float GetTimeLeft() const
+	{
+		const FMission* Mission = Status == EStatus::Active ? Tables->Find(ActiveId) : nullptr;
+		if (!Mission)
+		{
+			return -1.f;
+		}
+		const FObjective& Objective = Mission->Objectives[ObjectiveIndex];
+		float Left = -1.f;
+		if (Mission->TimeLimit > 0.f && Objective.ClockRuns())
+		{
+			Left = std::max(0.f, Mission->TimeLimit - Elapsed);
+		}
+		if (Objective.TimeLimit > 0.f)
+		{
+			const float Own = std::max(0.f, Objective.TimeLimit - ObjectiveElapsed);
+			Left = Left < 0.f ? Own : std::min(Left, Own);
+		}
+		return Left;
+	}
+
 	/** Why a mission cannot start now, empty when it can. */
 	std::string CannotStartReason(const std::string& Id) const
 	{
 		const FMission* Mission = Tables->Find(Id);
 		if (!Mission) return "unknown";
+		if (IsHeld(Id)) return "held";
 		if (Status == EStatus::Active) return "busy";
 		if (!Mission->bRepeatable && GetCompletions(Id) > 0) return "done";
 		const auto Cool = CooldownLeft.find(Id);
@@ -194,9 +225,9 @@ public:
 		{
 			return;
 		}
-		Elapsed += Dt;
-		ObjectiveElapsed += Dt;
 		const FObjective& Objective = Mission->Objectives[ObjectiveIndex];
+		Elapsed += Objective.ClockRuns() ? Dt : 0.f;
+		ObjectiveElapsed += Dt;
 
 		if (Mission->TimeLimit > 0.f && Elapsed > Mission->TimeLimit)
 		{
@@ -219,6 +250,12 @@ public:
 				Fail("vehicle_abandoned");
 				return;
 			}
+			// Too damaged to be taken: said at once, he would drive it there for nothing.
+			if (Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle && Ctx.VehicleHealth < Objective.Param("min_health", 0.f))
+			{
+				Fail("vehicle_damaged");
+				return;
+			}
 		}
 		if (Satisfied(Objective, Ctx, Dt))
 		{
@@ -238,7 +275,7 @@ public:
 			return;
 		}
 		const FObjective& Objective = Mission->Objectives[ObjectiveIndex];
-		if (Event.Name == "player.arrested" || Event.Name == "player.died")
+		if (Event.Name == "player.arrested" || Event.Name == "player.died" || Event.Name == "vehicle.missing")
 		{
 			Fail(Event.Name);
 			return;
@@ -301,7 +338,7 @@ public:
 		ActiveId.clear();
 		Commands.clear();
 		const FMission* Mission = Tables->Find(Data.ActiveMission);
-		if (Mission)
+		if (Mission && !IsHeld(Data.ActiveMission))
 		{
 			ActiveId = Mission->Id;
 			Retries = Data.Retries;
@@ -402,6 +439,10 @@ private:
 		case EObjectiveType::EnterInterior:
 			return !Ctx.Interior.empty() && Ctx.Interior == Objective.Target;
 		case EObjectiveType::EnterVehicle:
+			if (Objective.Target == "any")
+			{
+				return Ctx.bInVehicle;
+			}
 			if (Ctx.bInVehicle && Ctx.VehicleTag == Objective.Target)
 			{
 				BoundVehicle = Objective.Target;
@@ -467,6 +508,7 @@ private:
 	std::string FailReason;
 	std::map<std::string, int> Completions;
 	std::map<std::string, float> CooldownLeft;
+	std::set<std::string> Held;
 	std::vector<FCommand> Commands;
 	bool bSaveDirty = false;
 };

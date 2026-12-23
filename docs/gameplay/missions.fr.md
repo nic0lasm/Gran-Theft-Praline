@@ -66,37 +66,46 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 
 ## Activité 2 : voler une voiture sur commande (`act_order_car`)
 
-- **Pitch** : un client veut une berline bleue. La trouver, la voler, la livrer à un garage fictif
-  sans l'abîmer.
-- **Départ** : un point de la rue (zone `z_start_order`) ; la zone de recherche `z_order_search`
-  (90 m) est marquée sur la carte. Une voiture étiquetée `order_sedan_blue` est prise parmi les
-  voitures garées de la zone, ou créée si elle manque.
-- **Objectifs** : 1. conduire `order_sedan_blue` (la voiture est alors liée à la mission).
-  2. l'amener à la zone du garage `z_garage_fictif` avec au moins 50 % de santé.
-- **Échec** : la voiture liée est détruite ; vous la quittez à plus de 150 m pendant 20 s ; 600 s
-  écoulées ; arrêté ou mort. Réessayer recommence à la recherche. Les étoiles du vol sont la
-  conséquence normale, pas un échec.
+- **Départ** : rue de la Barre, au nord-est de la place (`z_start_order`). Une voiture est garée à moins de 30 m
+  (`order_car@z_order_search`), ou un peu plus loin si la place manque ; le repère suit la voiture elle-même.
+- **Objectifs** : 1. la conduire. 2. la livrer rue Jean-de-Tournes (`z_garage_fictif`) avec au moins 40 % de santé.
+- **Échec** : voiture détruite, disparue ou trop abîmée ; laissée à plus de 150 m pendant 20 s ; 600 s ; arrêté ou mort.
 - **Récompense** : 400 €. Répétable, délai de 60 s.
-- **Dépend de** : voitures garées et étiquettes (trafic), recherche (délit de vol), économie.
 
-## Activité 3 : semer la police (`act_lose_cops`)
+## Activité 3 : semer la police (`act_lose_cops`), pas encore proposée
 
-- **Pitch** : la police vous a repéré. Lui échapper, puis rejoindre le refuge près des Terreaux
-  sans être vu.
-- **Départ** : un point de la rue (zone `z_start_flee`) ; le cadre monte le joueur à 2 étoiles au
-  départ (`ensure_stars=2`) par l'API police.
-- **Objectifs** : 1. étoiles revenues à 0 pendant 2 s. 2. atteindre `z_refuge_terreaux` à 0 étoile.
-  Être vu dans la zone ne valide pas l'objectif.
-- **Échec** : arrêté, mort, 300 s écoulées. Réessayer remonte les étoiles et recommence.
-- **Récompense** : 250 €. Répétable, délai de 60 s.
-- **Dépend de** : recherche (étoiles, état de fouille), trafic (voitures qui poursuivent).
+- **Départ** : rue de la République (`z_start_flee`) ; deux étoiles au départ (`ensure_stars=2`).
+- **Objectif** : étoiles revenues à 0 pendant 2 s, en 300 s. 250 €.
+- Gardée de côté (`HeldBack` de `DefaultGame.ini`) tant qu'une fuite ne l'a pas perdue une fois seule : dans les
+  essais, la police revenait toujours. `-MissionsAll` la propose.
+
+## Activité 4 : contre la montre (`act_time_trial`)
+
+- **Départ** : rue de la Barre (`z_start_trial`) ; une voiture attend tout près, n'importe quelle autre convient.
+- **Objectifs** : monter dans une voiture (le chrono ne part qu'au volant, `clock=off`), trois points de contrôle par la
+  rue Édouard-Herriot et la rue Jean-de-Tournes, arrivée rue Stella. 120 s. 300 €.
+
+## Activité 5 : coursier (`act_courier`)
+
+- **Départ** : rue de la République (`z_start_courier`), à pied, environ 580 m : rue des Archers, rue
+  Édouard-Herriot, place Bellecour, statue de Louis XIV. 300 s. 120 €.
+
+Le braquage demande le restaurant ouvert et sa caisse : il n'est proposé qu'avec `-Interiors=1 -HoldUp=1`.
+
+## Essai automatique
+
+`-SkipTitle -MissionTest [-MissionTestRuns=3] [-MissionTestOnly=<id>] [-MissionTestQuit]` (`GTPMissionTest.h`) joue
+chaque activité proposée jusqu'au bout, trois fois : à pied par les trottoirs jusqu'au départ, la touche E, puis ce que
+l'écran demande, à pied ou au volant. Il en abandonne ensuite une avec les touches, et meurt au milieu d'une autre. Une
+ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 9/9 plays done, give up ok, death ok`.
+Critère : trois sur trois, sinon l'activité va dans `HeldBack`.
 
 ## Scénarios scriptés
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` lance une mission toute seule après ce délai de jeu : un
 scénario du fil Méthodes peut l'associer à `-TestDrive=<nom> -TestVehicle -SkipTitle` et lire le journal :
-`LogGTPMission: mission: succeeded <id>` ou `failed <id>: <raison>`. Exemple, semer la police :
-`-SkipTitle -MissionStart=act_lose_cops` (le cadre monte à 2 étoiles, le parcours ou le testeur s'échappe).
+`LogGTPMission: mission: <id> done in N s` ou `<id> failed after N s: <raison>`. Exemple, semer la police :
+`-SkipTitle -MissionsAll -MissionStart=act_lose_cops` (le cadre monte à 2 étoiles, le parcours ou le testeur s'échappe).
 
 ## Activités 4 et 5 (données seules)
 
@@ -127,9 +136,3 @@ et `SpawnParkedVehicle` (trafic), `OnPlayerDied` (combat). Manque encore : l'acc
 l'économie (la récompense est diffusée sur `OnReward`). Les zones sont de vrais sommets de rues
 nommées des données de la ville (rue de la République, rue Confort, rue Mercière, place des
 Terreaux).
-
-## Suite
-
-Adaptateur Unreal `UGTPMissionSubsystem` (demande les API police, économie et intérieur sur `next`),
-invite de départ et point de passage avec le fil Interface, interrupteur `-Missions=0`, carte
-Réessayer/Abandonner, puis créneau machine pour l'A/B.

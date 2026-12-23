@@ -26,6 +26,12 @@
 #define GTP_MISSION_HAS_INTERIORS 1
 #endif
 #include "GTPWanted.h"
+#if __has_include("GTPHoldUp.h")
+#include "GTPHoldUp.h"
+#define GTP_MISSION_HAS_HOLDUP 1
+#else
+#define GTP_MISSION_HAS_HOLDUP 0
+#endif
 
 #ifndef GTP_MISSION_HAS_WALLET
 #define GTP_MISSION_HAS_WALLET 0
@@ -127,7 +133,7 @@ bool UGTPMissionSubsystem::LoadTables()
 	const FString Dir = DataDir();
 	if (!FFileHelper::LoadFileToString(Missions, *FPaths::Combine(Dir, TEXT("missions.csv"))) || !FFileHelper::LoadFileToString(Objectives, *FPaths::Combine(Dir, TEXT("objectives.csv"))) || !FFileHelper::LoadFileToString(Zones, *FPaths::Combine(Dir, TEXT("zones.csv"))))
 	{
-		UE_LOG(LogGTPMission, Warning, TEXT("mission: tables not found in %s, missions off"), *Dir);
+		GTP_TRACE(LogGTPMission, TEXT("mission: tables not found in %s, missions off"), *Dir);
 		return false;
 	}
 	GTPMission::LoadTables(ToStd(Missions), ToStd(Objectives), ToStd(Zones), Tables);
@@ -164,9 +170,30 @@ void UGTPMissionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 	Runner = MakeUnique<GTPMission::FRunner>(&Tables);
+	// What the game does not offer: the ones not sure enough yet, and those that need an interior or a till that is off.
+	const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("MissionsAll"));
+#if GTP_MISSION_HAS_INTERIORS && GTP_MISSION_HAS_HOLDUP
+	int32 Interiors = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("Interiors="), Interiors);
+	const bool bShops = Interiors != 0 && UGTPHoldUpSubsystem::IsEnabled();
+#else
+	const bool bShops = false;
+#endif
+	FString Left;
+	for (const GTPMission::FMission& Mission : Tables.Missions)
+	{
+		bool bHeld = !bAll && HeldBack.Contains(ToFString(Mission.Id));
+		for (const GTPMission::FObjective& Objective : Mission.Objectives)
+		{
+			bHeld |= Objective.Type == GTPMission::EObjectiveType::EnterInterior && !bShops;
+		}
+		Runner->SetHeld(Mission.Id, bHeld);
+		Left += bHeld ? TEXT(" ") + ToFString(Mission.Id) : FString();
+	}
 	LoadSave();
 	WreckHandle = AGTPVehicle::OnVehicleWrecked().AddUObject(this, &UGTPMissionSubsystem::HandleVehicleLost);
-	UE_LOG(LogGTPMission, Log, TEXT("mission: %d missions, %d zones"), static_cast<int32>(Tables.Missions.size()), static_cast<int32>(Tables.Zones.size()));
+	GTP_TRACE(LogGTPMission, TEXT("mission: %d missions, %d zones, %d offered (left out:%s)"), static_cast<int32>(Tables.Missions.size()), static_cast<int32>(Tables.Zones.size()),
+		GetPlayableMissions().Num(), Left.IsEmpty() ? TEXT(" none") : *Left);
 }
 
 void UGTPMissionSubsystem::Deinitialize()
@@ -239,6 +266,8 @@ bool UGTPMissionSubsystem::StartMission(FName MissionId)
 	ClearResult();
 	BoundTag = NAME_None;
 	BoundVehicle.Reset();
+	LetMissionCarGo();
+	MissionBegan = GetWorld()->GetTimeSeconds();
 	const bool bOk = Runner->Start(Id);
 	Execute(Runner->TakeCommands());
 	return bOk;
@@ -251,6 +280,7 @@ bool UGTPMissionSubsystem::RetryMission()
 		return false;
 	}
 	ClearResult();
+	MissionBegan = GetWorld()->GetTimeSeconds();
 	const bool bOk = Runner->Retry();
 	Execute(Runner->TakeCommands());
 	return bOk;
@@ -261,6 +291,11 @@ void UGTPMissionSubsystem::AbortMission()
 	if (Runner)
 	{
 		ClearResult();
+		if (HasActiveMission())
+		{
+			GTP_TRACE(LogGTPMission, TEXT("mission: given up %s"), *ToFString(Runner->GetActiveId()));
+		}
+		LetMissionCarGo();
 		Runner->Abort();
 		Execute(Runner->TakeCommands());
 		CurrentHint = NAME_None;
@@ -297,9 +332,40 @@ bool UGTPMissionSubsystem::GetWaypoint(FVector& OutLocationCm, float& OutRadiusC
 	{
 		return false;
 	}
+	GTPMission::FObjective Objective;
+	if (MissionCar.IsValid() && GetObjective(Objective) && Objective.Type == GTPMission::EObjectiveType::EnterVehicle)
+	{
+		OutLocationCm = MissionCar->GetActorLocation();
+		OutRadiusCm = 300.f;
+		return true;
+	}
 	OutLocationCm = ToCm(Zone->X, Zone->Y);
 	OutRadiusCm = Zone->RadiusM * 100.f;
 	return true;
+}
+
+bool UGTPMissionSubsystem::GetObjective(GTPMission::FObjective& Out) const
+{
+	const GTPMission::FMission* Mission = HasActiveMission() ? Tables.Find(Runner->GetActiveId()) : nullptr;
+	if (!Mission)
+	{
+		return false;
+	}
+	Out = Mission->Objectives[Runner->GetObjectiveIndex()];
+	return true;
+}
+
+TArray<FName> UGTPMissionSubsystem::GetPlayableMissions() const
+{
+	TArray<FName> Out;
+	for (const GTPMission::FMission& Mission : Tables.Missions)
+	{
+		if (Runner && !Runner->IsHeld(Mission.Id))
+		{
+			Out.Add(FName(*ToFString(Mission.Id)));
+		}
+	}
+	return Out;
 }
 
 TArray<UGTPMissionSubsystem::FStartMarker> UGTPMissionSubsystem::GetStartMarkers() const
@@ -312,13 +378,14 @@ TArray<UGTPMissionSubsystem::FStartMarker> UGTPMissionSubsystem::GetStartMarkers
 	for (const GTPMission::FMission& Mission : Tables.Missions)
 	{
 		const GTPMission::FZone* Zone = Tables.FindZone(Mission.StartZone);
-		if (!Zone)
+		if (!Zone || Runner->IsHeld(Mission.Id))
 		{
 			continue;
 		}
 		FStartMarker Marker;
 		Marker.MissionId = FName(*ToFString(Mission.Id));
 		Marker.TitleKey = FName(*ToFString(Mission.TitleKey));
+		Marker.BriefKey = FName(*ToFString(Mission.BriefKey));
 		Marker.LocationCm = ToCm(Zone->X, Zone->Y);
 		Marker.RadiusCm = Zone->RadiusM * 100.f;
 		Marker.bAvailable = Runner->CannotStartReason(Mission.Id).empty();
@@ -426,6 +493,21 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 		ScriptedMission = NAME_None;
 		StartMission(Id);
 	}
+	TendTimer += DeltaTime;
+	if (TendTimer >= 1.f)
+	{
+		TendTimer = 0.f;
+		TendCars();
+	}
+	if (HasResult())
+	{
+		ResultSeconds += DeltaTime;
+		if (ResultSeconds > (bResultSuccess ? SuccessCardSeconds : FailureCardSeconds))
+		{
+			// No key answered: the card goes by itself, nobody has to find out how to close it.
+			AbortMission();
+		}
+	}
 	const GTPMission::FContext Ctx = BuildContext();
 	Runner->Tick(DeltaTime, Ctx);
 	Execute(Runner->TakeCommands());
@@ -479,22 +561,79 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 
 void UGTPMissionSubsystem::SpawnMissionVehicle(FName Tag, const FString& ZoneId)
 {
-	for (TActorIterator<AGTPVehicle> It(GetWorld()); It; ++It)
-	{
-		if (It->Tags.Contains(Tag) && !It->IsWrecked())
-		{
-			return; // a car with the tag already exists (placed, or kept from the last attempt)
-		}
-	}
 	const GTPMission::FZone* Zone = Tables.FindZone(ToStd(ZoneId));
-	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
-	if (!Zone || !Network)
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const AGTPVehicle* Driven = Cast<AGTPVehicle>(Player);
+	// Only a mission that names its car depends on it; the others take any car.
+	const bool bNeeded = VehicleTags.count(ToStd(Tag.ToString())) > 0;
+	if (!bNeeded && Driven)
 	{
-		UE_LOG(LogGTPMission, Warning, TEXT("mission: cannot spawn %s (zone %s, traffic network %d)"), *Tag.ToString(), *ZoneId, Network ? 1 : 0);
 		return;
 	}
-	AGTPVehicle* Car = Network->SpawnParkedVehicle(Tag, ToCm(Zone->X, Zone->Y), Zone->RadiusM * 100.f);
-	UE_LOG(LogGTPMission, Log, TEXT("mission: spawn %s near %s: %s"), *Tag.ToString(), *ZoneId, Car ? TEXT("ok") : TEXT("no free spot"));
+	// The car of the last try serves again when he is in it, or when it still stands where it was put.
+	if (AGTPVehicle* Kept = MissionCar.Get())
+	{
+		if (MissionCarTag == Tag && !Kept->IsWrecked()
+			&& (Kept == Driven || (Zone && FVector::Dist2D(Kept->GetActorLocation(), ToCm(Zone->X, Zone->Y)) < Zone->RadiusM * 100.f + 500.f)))
+		{
+			return;
+		}
+		LetMissionCarGo();
+	}
+	AGTPVehicle* Car = nullptr;
+	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
+	if (Zone && Network)
+	{
+		// Further away rather than none: the mark on the map follows the car.
+		for (const float Wider : {1.f, 2.f, 3.f})
+		{
+			Car = Network->SpawnParkedVehicle(Tag, ToCm(Zone->X, Zone->Y), Zone->RadiusM * 100.f * Wider, nullptr, Wider < 3.f);
+			if (Car)
+			{
+				break;
+			}
+		}
+	}
+	MissionCar = Car;
+	MissionCarTag = Tag;
+	GTP_TRACE(LogGTPMission, TEXT("mission: car %s near %s: %s"), *Tag.ToString(), *ZoneId, Car ? *Car->GetActorLocation().ToCompactString() : TEXT("NO FREE SPOT"));
+}
+
+void UGTPMissionSubsystem::LetMissionCarGo()
+{
+	if (AGTPVehicle* Car = MissionCar.Get())
+	{
+		Car->Tags.Remove(MissionCarTag);
+		LeftCars.AddUnique(Car);
+	}
+	MissionCar.Reset();
+	MissionCarTag = NAME_None;
+	BoundVehicle.Reset();
+	BoundTag = NAME_None;
+}
+
+void UGTPMissionSubsystem::TendCars()
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (int32 Index = LeftCars.Num() - 1; Player && Index >= 0; --Index)
+	{
+		AGTPVehicle* Car = LeftCars[Index].Get();
+		if (!Car || (!Car->GetDriver() && Car != Player && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > LeftCarDistance))
+		{
+			LeftCars.RemoveAt(Index);
+			if (Car)
+			{
+				Car->Destroy();
+			}
+		}
+	}
+	// The car he has to take was wrecked or taken away before he got there: over, he would look for it until the time is up.
+	GTPMission::FObjective Objective;
+	if (GetObjective(Objective) && Objective.Type == GTPMission::EObjectiveType::EnterVehicle && Objective.Target != "any"
+		&& (!MissionCar.IsValid() || MissionCar->IsWrecked()))
+	{
+		ReportEvent(TEXT("vehicle.missing"), FName(*ToFString(Objective.Target)));
+	}
 }
 
 void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Commands)
@@ -506,12 +645,12 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 		switch (Command.Kind)
 		{
 		case ECommand::MissionStarted:
-			UE_LOG(LogGTPMission, Log, TEXT("mission: started %s"), *MissionId.ToString());
+			GTP_TRACE(LogGTPMission, TEXT("mission: started %s"), *MissionId.ToString());
 			break;
 		case ECommand::ShowObjective:
 			CurrentHint = FName(*ToFString(Command.Key));
 			OnObjective.Broadcast(MissionId, CurrentHint);
-			UE_LOG(LogGTPMission, Log, TEXT("mission: %s objective %d (%s)"), *MissionId.ToString(), Command.Amount, *CurrentHint.ToString());
+			GTP_TRACE(LogGTPMission, TEXT("mission: %s objective %d (%s)"), *MissionId.ToString(), Command.Amount, *CurrentHint.ToString());
 			break;
 		case ECommand::SetWaypoint:
 			WaypointZone = ToFString(Command.Key);
@@ -543,11 +682,14 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 			OnReward.Broadcast(Command.Amount, FName(*ToFString(Command.RunKey)), MissionId);
 			break;
 		case ECommand::MissionSucceeded:
-			UE_LOG(LogGTPMission, Log, TEXT("mission: succeeded %s"), *MissionId.ToString());
+			GTP_TRACE(LogGTPMission, TEXT("mission: %s done in %.0f s, +%d euros, %d time(s) so far"), *MissionId.ToString(), GetWorld()->GetTimeSeconds() - MissionBegan,
+				Command.Amount, Runner ? Runner->GetCompletions(Command.MissionId) : 0);
 			ResultMission = MissionId;
 			ResultReason = NAME_None;
 			ResultReward = Command.Amount;
 			bResultSuccess = true;
+			ResultSeconds = 0.f;
+			LetMissionCarGo();
 			OnSucceeded.Broadcast(MissionId, Command.Amount);
 			if (Runner)
 			{
@@ -556,11 +698,12 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 			CurrentHint = NAME_None;
 			break;
 		case ECommand::MissionFailed:
-			UE_LOG(LogGTPMission, Log, TEXT("mission: failed %s: %s"), *MissionId.ToString(), *ToFString(Command.Key));
+			GTP_TRACE(LogGTPMission, TEXT("mission: %s failed after %.0f s: %s"), *MissionId.ToString(), GetWorld()->GetTimeSeconds() - MissionBegan, *ToFString(Command.Key));
 			ResultMission = MissionId;
 			ResultReason = FName(*ToFString(Command.Key));
 			ResultReward = 0;
 			bResultSuccess = false;
+			ResultSeconds = 0.f;
 			OnFailed.Broadcast(ResultReason);
 			break;
 		}

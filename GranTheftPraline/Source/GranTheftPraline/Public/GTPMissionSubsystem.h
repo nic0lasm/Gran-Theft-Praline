@@ -21,14 +21,15 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FGTPMissionReward, int32 /*Amount*/, FNam
  * It reads the world (player, wanted level, vehicle) without modifying the systems it
  * reads, feeds the runner, and executes its commands. Tables: Content/Data/Missions/.
  *
- * Command line: -Missions=0 turns it all off (no subsystem). -MissionAutoStart=1 starts a
+ * Command line: -Missions=0 turns it all off (no subsystem). -MissionsAll also offers the ones kept out (HeldBack in
+ * DefaultGame.ini); the hold-up is offered only when its restaurant is there (-Interiors=1 -HoldUp=1). -MissionAutoStart=1 starts a
  * mission on entering its start zone (tests; the interface thread offers a prompt otherwise).
  * -MissionStart=<id> [-MissionStartDelay=<s>] starts a mission by itself (scripted scenarios, with -TestDrive).
  * Console: GTPMission.Start <id>, GTPMission.Retry, GTPMission.Abort, GTPMission.TagVehicle <tag>
  * (tags the vehicle the player drives, to test the car order without a spawned target).
  * Log lines "LogGTPMission: mission: ..." follow the soak-log convention.
  */
-UCLASS()
+UCLASS(Config = Game)
 class GRANTHEFTPRALINE_API UGTPMissionSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
@@ -55,20 +56,30 @@ public:
 	bool HasFailedMission() const { return Runner && Runner->GetStatus() == GTPMission::EStatus::Failed; }
 	FName GetActiveMissionId() const { return Runner ? FName(UTF8_TO_TCHAR(Runner->GetActiveId().c_str())) : NAME_None; }
 	FName GetCurrentHintKey() const { return CurrentHint; }
-	/** Waypoint in Unreal cm; false when there is none. */
+	/** Seconds left before it fails by time, negative when nothing counts down. */
+	float GetTimeLeft() const { return Runner ? Runner->GetTimeLeft() : -1.f; }
+	/** The ones offered in this game, in the order of the table. */
+	TArray<FName> GetPlayableMissions() const;
+	/** The car of the mission being played (the ordered one, the one waiting at the start of the race), null without. */
+	AGTPVehicle* GetMissionCar() const { return MissionCar.Get(); }
+	/** What the player has to do now, for the automatic player. */
+	bool GetObjective(GTPMission::FObjective& Out) const;
+
+	/** Waypoint in Unreal cm (the car itself while it is to be taken); false when there is none. */
 	bool GetWaypoint(FVector& OutLocationCm, float& OutRadiusCm) const;
 	/** Start zones for the map markers: mission id, centre in Unreal cm, radius in cm. */
 	struct FStartMarker
 	{
 		FName MissionId;
 		FName TitleKey;
+		FName BriefKey;
 		FVector LocationCm = FVector::ZeroVector;
 		float RadiusCm = 0.f;
 		bool bAvailable = false;
 	};
 	TArray<FStartMarker> GetStartMarkers() const;
 
-	/** Last result, kept until the next Start, Retry or Abort (the HUD draws it while it is there). */
+	/** Last result, kept until the next Start, Retry or Abort, or until its time is over (the HUD draws it while it is there). */
 	bool HasResult() const { return !ResultMission.IsNone(); }
 	bool ResultIsSuccess() const { return bResultSuccess; }
 	FName GetResultMission() const { return ResultMission; }
@@ -94,6 +105,21 @@ private:
 	void WriteSave();
 	void BindWorldEvents();
 	void SpawnMissionVehicle(FName Tag, const FString& ZoneId);
+	/** The mission's car is no longer its own: the tag goes, and the car too once nobody is near it. */
+	void LetMissionCarGo();
+	/** Every second: the cars let go that nobody uses, and the car to take that is no longer there to be taken. */
+	void TendCars();
+	/** Missions the game does not offer yet (DefaultGame.ini), -MissionsAll for all of them. */
+	UPROPERTY(Config)
+	TArray<FString> HeldBack;
+	/** How long the result stays on screen when no key answers it (s). A failure given no answer is given up. */
+	UPROPERTY(Config)
+	float SuccessCardSeconds = 6.f;
+	UPROPERTY(Config)
+	float FailureCardSeconds = 15.f;
+	/** A car let go is taken away past this distance from the player (cm). */
+	UPROPERTY(Config)
+	float LeftCarDistance = 12000.f;
 	void HandleArrested();
 	void HandlePlayerDied(const FVector& Where);
 	void HandleVehicleLost(AGTPVehicle* Vehicle, EGTPVehicleLoss Loss);
@@ -106,6 +132,12 @@ private:
 	FName CurrentHint;
 	FString WaypointZone;
 	TWeakObjectPtr<AGTPVehicle> BoundVehicle;
+	TWeakObjectPtr<AGTPVehicle> MissionCar;
+	FName MissionCarTag;
+	TArray<TWeakObjectPtr<AGTPVehicle>> LeftCars;
+	float TendTimer = 0.f;
+	float ResultSeconds = 0.f;
+	double MissionBegan = 0.0;
 	FName BoundTag;
 	bool bAutoStart = false;
 	bool bTablesOk = false;
@@ -116,7 +148,6 @@ private:
 	FName ScriptedMission;
 	float ScriptedDelay = 6.f;
 	float RunTime = 0.f;
-	FString InsideStartZone;
 	float LogTimer = 0.f;
 	FName OfferedMission;
 	FName ResultMission;
