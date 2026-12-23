@@ -33,6 +33,10 @@ Step 1b of the roadmap is accepted when the player gives walking and driving at 
 | Right and left three times from 80 km/h | up.Z above 0.9 |
 | Handbrake turn from 50 km/h | 60 degrees or more, slip under 10 degrees for good within 1.5 s, still going forwards |
 
+| Shut in between standing cars | Aim |
+| --- | --- |
+| One key held, four standing cars round him | out within 5 s |
+
 One key does one thing; at most ten rows on foot in the controls screen (`tools/ui/tests`).
 
 ## 3. How it is measured
@@ -64,6 +68,13 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   update and before the movement.
 - **Keys**: `IMC_Combat_Fight` (while aiming or guarding: Space or X dodges) and `IMC_Combat_Gun` (gun drawn: B reloads)
   take the key over and consume it.
+- **Never shut in** (`UGTPShutInGuard`, rules in `GTPShutInLogic.h`): on 2026-12-23 a van and a car stopped with their
+  noses against the player, 0 of 8 ways free, each waiting for him to go. Now, when he pushes for 0.6 s and none of the
+  sixteen ways round him is free, the traffic cars that have the room back off up to 1.5 m and stand for 2 s. Still there
+  after 2.4 s of pushing, the cars against him (traffic, parked, police, wrecks) stop blocking people until he is out of
+  them. Lines `shut in: ...`; `-ShutInGuard=0` switches it off. `-FeelTest` puts him between four cars without drivers: it
+  tests the second part only, the first is seen in the runs in town. Climbing over a bonnet is not made: there is no
+  climb in the game yet. Walls and street furniture alone, with no car, are not covered.
 
 The scripts (filmed flight, test drives), the traffic and the police keep the car they were tuned with. Only the lower
 centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini`

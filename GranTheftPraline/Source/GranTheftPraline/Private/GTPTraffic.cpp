@@ -4,6 +4,7 @@
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPRoadWidth.h"
+#include "GTPShutInLogic.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "GTPCarPaint.h"
@@ -539,6 +540,8 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	StoppedTime = 0.f;
 	PushTime = 0.f;
 	BackOffTime = 0.f;
+	MakeRoomLeft = 0.f;
+	StandLeft = 0.f;
 	WedgeCount = 0;
 	GhostSpeed = 0.f;
 	GhostAlong = 0.f;
@@ -861,6 +864,50 @@ bool UGTPAIDriverComponent::IsSideClear(const AGTPVehicle* Vehicle, float AheadM
 	return !Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(95.f), Params);
 }
 
+float UGTPAIDriverComponent::RoomCm(const AGTPVehicle* Vehicle, bool bBehind, float LengthCm) const
+{
+	// From the middle of the car to past its end, at the width of a car and high enough not to touch the kerb.
+	constexpr float HalfLengthCm = 230.f;
+	constexpr float HalfWidthCm = 80.f;
+	const FVector Direction = Vehicle->GetActorForwardVector().GetSafeNormal2D() * (bBehind ? -1.0 : 1.0);
+	const FVector Start = Vehicle->GetActorLocation() + FVector(0.0, 0.0, 100.0);
+	const FVector End = Start + Direction * (HalfLengthCm - HalfWidthCm + LengthCm);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficRoom), false, Vehicle);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	Objects.AddObjectTypesToQuery(ECC_Vehicle);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FHitResult Hit;
+	if (Vehicle->GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(HalfWidthCm), Params))
+	{
+		return FMath::Max(0.f, static_cast<float>(Hit.Distance) + HalfWidthCm - HalfLengthCm);
+	}
+	return LengthCm;
+}
+
+bool UGTPAIDriverComponent::MakeRoom(const FVector& Person)
+{
+	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(GetOwner());
+	if (!Vehicle || bGhost || !IsDriving() || !Vehicle->HasAIDriver() || Vehicle->IsWrecked() || Vehicle->IsAIStopRequested())
+	{
+		return false;
+	}
+	const int Direction = GTPShutIn::WayToMakeRoom(static_cast<float>(FVector::DotProduct(Person - Vehicle->GetActorLocation(), Vehicle->GetActorForwardVector().GetSafeNormal2D())));
+	const float Room = Direction != 0 ? RoomCm(Vehicle, Direction < 0, 250.f) : 0.f;
+	if (Room < 60.f)
+	{
+		return false;
+	}
+	bMakeRoomBack = Direction < 0;
+	MakeRoomCm = FMath::Min(150.f, Room - 30.f);
+	MakeRoomFrom = Vehicle->GetActorLocation();
+	MakeRoomLeft = 2.f;
+	StandLeft = 0.f;
+	return true;
+}
+
 GTPTrafficReact::FOutput UGTPAIDriverComponent::UpdateReactions(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, AActor* ProbeHit)
 {
 	const GTPTrafficReact::FSettings& Tuning = DriverSettings;
@@ -1081,6 +1128,35 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		}
 		NewLocation.Z = GhostGroundZ + GhostRideHeight;
 		Vehicle->SetActorLocationAndRotation(NewLocation, FRotator(0.f, FMath::RadiansToDegrees(NewYaw), 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	else if (MakeRoomLeft > 0.f && !Vehicle->IsAIStopRequested())
+	{
+		// The player is shut in against it: straight away from him, then a moment on the brakes.
+		Limit = GTPTrafficStop::ELimit::Held;
+		MakeRoomLeft -= DeltaTime;
+		const bool bFarEnough = FVector::Dist2D(Location, MakeRoomFrom) >= MakeRoomCm;
+		if (bFarEnough || MakeRoomLeft <= 0.f || RoomCm(Vehicle, bMakeRoomBack, 100.f) < 20.f)
+		{
+			GTP_TRACE(LogGTPTraffic, TEXT("%s: made room for the player, %.0f cm %s"), *Vehicle->GetName(), FVector::Dist2D(Location, MakeRoomFrom),
+				bMakeRoomBack ? TEXT("back") : TEXT("forward"));
+			MakeRoomLeft = 0.f;
+			StandLeft = 2.f;
+			Vehicle->SetAIDriveInput(0.f, 1.f, 0.f, true);
+		}
+		else if (bMakeRoomBack)
+		{
+			Vehicle->SetAIDriveInput(0.f, 0.7f, 0.f, false, true);
+		}
+		else
+		{
+			Vehicle->SetAIDriveInput(0.5f, 0.f, 0.f, false);
+		}
+	}
+	else if (StandLeft > 0.f)
+	{
+		Limit = GTPTrafficStop::ELimit::Held;
+		StandLeft -= DeltaTime;
+		Vehicle->SetAIDriveInput(0.f, 1.f, 0.f, Speed < 0.5f);
 	}
 	else if (Reaction.bHold || Vehicle->IsAIStopRequested())
 	{
