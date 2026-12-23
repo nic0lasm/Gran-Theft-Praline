@@ -115,10 +115,11 @@ def log(msg):
     unreal.log_warning("[CityProps] " + msg)
 
 
-def ground_z(world, x, y, z):
+def ground_z(world, x, y, z, placed=()):
+    """Height of the ground there; `placed`: the furniture of this run, solid already, is not ground."""
     res = unreal.SystemLibrary.line_trace_single(
         world, unreal.Vector(x, y, z + TRACE_UP_CM), unreal.Vector(x, y, z - TRACE_DOWN_CM),
-        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, True)
+        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, list(placed), unreal.DrawDebugTrace.NONE, True)
     if isinstance(res, tuple):
         res = res[1] if res[0] else None
     if res is None:
@@ -171,7 +172,7 @@ def main():
     world = editor_sub.get_editor_world()
     by_id = catalog_index() if eal.does_directory_exist(PROPS_ROOT) else {}
     report["imported_catalog_ids"] = len(by_id)
-    comps, snapped, kept, no_collision, no_shadow, culled = {}, 0, 0, set(), set(), set()
+    comps, snapped, kept, no_collision, no_shadow, culled, placed = {}, 0, 0, set(), set(), set(), []
     for r in rows:
         # asset_path may list alternatives, "A|B": the first one in the project
         p = next((a for a in r["asset_path"].split("|") if a and eal.does_asset_exist(a)), "") or \
@@ -187,6 +188,7 @@ def main():
             comps[key] = hism_actor("Props_" + r["catalog_id"] + "_" + (r["asset"] or mesh.get_name() if mesh else ""),
                                     mesh) if mesh else None
             if mesh is not None:
+                placed.append(comps[key].get_owner())
                 tune_render(comps[key], mesh, report)
                 tag_breakable(comps[key], r["catalog_id"], report, mesh)
             if mesh is None:
@@ -209,7 +211,7 @@ def main():
             no_collision.add(key)
         x, y, z = float(r["ue_x"]), float(r["ue_y"]), float(r["ue_z"])
         # Wall and roof details (snap=keep) keep their height; everything else drops onto the ground.
-        gz = None if r.get("snap") == "keep" else ground_z(world, x, y, z)
+        gz = None if r.get("snap") == "keep" else ground_z(world, x, y, z, placed)
         if gz is None:
             kept += 1
         else:

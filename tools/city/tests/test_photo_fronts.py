@@ -1,0 +1,231 @@
+"""Panels of the photographed fronts (tools/city/photo_fronts): relief, atlas and file format."""
+
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "photo_fronts")
+sys.path.insert(0, HERE)
+import panel as relief_panel  # noqa: E402
+
+try:
+    import walk
+except ImportError:         # needs opencv
+    walk = None
+try:
+    import build
+except ImportError:         # needs opencv and Pillow
+    build = None
+try:
+    import names
+except ImportError:         # needs Pillow
+    names = None
+
+try:
+    import ground
+except ImportError:         # needs opencv
+    ground = None
+
+BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
+SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
+        "shop": [[1, 0.5, 4, 2.8]], "blind": [[7, 6, 8, 8]], "bands": [[10.5, 11, 0.4], [8.5, 9, 0.15]]}
+WALL = {"org": np.array([10.0, 50.0]), "t": np.array([0.0, -1.0]), "y_cut": 3.5}
+
+
+def make(spec=SPEC):
+    us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+    mesh = relief_panel.Mesh()
+    relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
+    return mesh
+
+
+class PhotoFronts(unittest.TestCase):
+    def test_openings_are_sunk_and_mouldings_stand_out(self):
+        mesh = make()
+        face = {}
+        for slot, s in mesh.slots.items():
+            face[slot] = {round(p[0] - 10.0, 3) for p, n in zip(s["P"], s["N"]) if n[0] > 0.9}
+        self.assertEqual(face["Window"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
+        self.assertEqual(face["Shop"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
+        self.assertIn(round(relief_panel.OUT + 0.4, 3), face["Wall"])
+        self.assertGreater(min(min(v) for v in face.values() if v), 0.0)     # nothing behind the wall of the map
+
+    def test_faces_look_at_the_street(self):
+        for s in make().slots.values():
+            p, n = np.array(s["P"]), np.array(s["N"])
+            for a, b, c in np.array(s["I"]).reshape(-1, 3):
+                cross = np.cross(p[b] - p[a], p[c] - p[a])
+                self.assertGreater(cross @ n[a], 0)
+
+    def test_the_sides_go_on_with_the_picture_of_the_outer_face(self):
+        s = make().slots["Wall"]
+        n, uv = np.array(s["N"])[::4], np.array(s["T"]).reshape(-1, 4, 2) * [10, 12]
+        side, flat = uv[abs(n[:, 2]) > 0.9], uv[abs(n[:, 1]) > 0.9]
+        self.assertGreater(np.ptp(side[:, :, 0], 1).min(), 0.04)     # never one stretched column of pixels
+        self.assertGreater(np.ptp(flat[:, :, 1], 1).min(), 0.04)
+        self.assertLess(np.ptp(side[:, :, 0], 1).max(), 1.0)
+
+    def test_the_front_is_covered_once(self):
+        area = 0.0
+        for s in make().slots.values():
+            p, n = np.array(s["P"]), np.array(s["N"])
+            for a, b, c in np.array(s["I"]).reshape(-1, 3):
+                if n[a][0] > 0.9:
+                    area += np.linalg.norm(np.cross(p[b] - p[a], p[c] - p[a])) / 2
+        self.assertAlmostEqual(area, 10.0 * (12.0 + 0.6 + relief_panel.SKIRT), places=3)
+
+    def test_the_panel_follows_the_wall_of_the_map(self):
+        mesh = make(dict(SPEC, gap=[0.1, 0.3]))
+        x = [p[0] for p, n in zip(mesh.slots["Window"]["P"], mesh.slots["Window"]["N"])]
+        self.assertAlmostEqual(min(x), 10.0 + relief_panel.OUT - relief_panel.SUNK + 0.1 + 0.2 * 0.2, places=3)
+
+    def test_the_ground_floor_reaches_the_pavement(self):
+        self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
+        self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
+
+    def test_street_pictures_are_stretched_evenly_from_the_pavement_to_the_top(self):
+        spec = dict(SPEC, street={}, base=0.1)
+        to_world = lambda y: relief_panel.to_world(y, spec, BLOCK, 3.5)
+        self.assertAlmostEqual(to_world(0.1), -0.6)
+        self.assertAlmostEqual(to_world(11.0), 11.0)
+        self.assertAlmostEqual(to_world(relief_panel.join_of(spec, BLOCK)), relief_panel.JOIN)
+        self.assertAlmostEqual(to_world(8) - to_world(7), to_world(3) - to_world(2))
+
+    def test_each_face_stays_in_one_picture_of_the_atlas(self):
+        us, ys, cells = relief_panel.relief(SPEC, BLOCK, WALL["y_cut"], 1)
+        self.assertIn(relief_panel.JOIN, ys)
+        seen = []
+        relief_panel.add_front(relief_panel.Mesh(), WALL, SPEC, us, ys, cells,
+                               lambda u, y, low: seen.append((y, low)) or [0, 0])
+        for y, low in seen:
+            self.assertTrue(y <= relief_panel.JOIN if low else y >= relief_panel.JOIN, (y, low))
+
+    def test_awnings_and_balconies_stand_out_with_square_corners(self):
+        spec = dict(SPEC, awnings=[[[1, 4, 3.4], [1.5, 4.8, 2.9], 0.2, 0.7]], balconies=[[2, 6, 6, 7, 0.5]])
+        us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        fix = lambda y: relief_panel.to_world(y, spec, BLOCK, WALL["y_cut"])
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12], fix)
+        p = np.array(mesh.slots["Awning"]["P"])     # a slot of its own: nothing collides with it
+        cloth = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.7)]
+        self.assertAlmostEqual(cloth[:, 1].max(), fix(2.9), places=5)
+        # above the pavement, under its own top edge although the picture shows it slanted
+        self.assertAlmostEqual(50 - cloth[:, 2].min(), 4.0, places=5)
+        self.assertAlmostEqual(50 - cloth[:, 2].max(), 1.0, places=5)
+        # behind it, the wall goes on as in a mirror, not as one stretched line of pixels
+        s = mesh.slots["Wall"]
+        behind = np.isclose(np.array(s["P"])[:, 0], 10 + relief_panel.OUT + 0.01)
+        self.assertGreater(np.ptp(np.array(s["T"])[behind][:, 1]) * 12, 0.6)
+        rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
+        self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
+
+    @unittest.skipUnless(walk, "opencv is not installed")
+    def test_trees_disappear_from_several_pictures(self):
+        rng = np.random.default_rng(1)
+        wall = np.repeat(np.repeat(rng.integers(90, 200, (30, 40, 3)), 10, 0), 10, 1).astype(np.uint8)
+        pics = []
+        for k in range(5):
+            p = np.roll(wall, (k - 2, 2 - k), (0, 1))       # badly laid by up to 2 pixels
+            p[:, 60 * k + 40:60 * k + 60] = 10              # a trunk, somewhere else each time
+            pics.append(p)
+        out = walk.clear(np.stack(pics), 50, 62.5).astype(int)
+        inside = np.s_[20:-20, 20:-20]
+        self.assertLess(np.percentile(np.abs(out - wall)[inside], 90), 25)
+        self.assertGreater(out[inside].min(), 60)
+
+    @unittest.skipUnless(walk, "opencv is not installed")
+    def test_plane_of_a_picture(self):
+        fit = walk.plane_of([[0, 0, 1, 2], [10, 0, 11, 2], [10, 20, 11, 22], [0, 20, 1, 22]])
+        self.assertTrue(np.allclose(fit @ [5, 5, 1] / (fit @ [5, 5, 1])[2], [6, 7, 1]))
+
+    @unittest.skipIf(walk is None, "opencv is not installed")
+    def test_a_patch_takes_the_light_of_the_picture_around_it(self):
+        wall = np.full((300, 400, 3), 160, np.uint8)
+        wall[200:260, 100:300] = (160, 80, 0)                       # a parasol
+        other = np.tile(np.linspace(60, 100, 400)[None, :, None], (300, 1, 3)).astype(np.uint8)     # darker on the left
+        out = walk.patched(wall, other, [80, 180, 320, 300], 50)
+        self.assertLess(np.abs(out.astype(int) - 160).max(), 14)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_pictures_of_the_atlas_do_not_overlap(self):
+        sizes = {0: (800, 2500), 1: (780, 1400), 2: (500, 1500), 3: (480, 2400), 4: (300, 900)}
+        place, height = build.shelves(sizes)
+        used = np.zeros((height, build.ATLAS_W), int)
+        for k, (x, y) in place.items():
+            h, w = sizes[k]
+            used[y - build.MARGIN:y + h + build.MARGIN, x - build.MARGIN:x + w + build.MARGIN] += 1
+        self.assertEqual(used.max(), 1)
+        self.assertEqual(used.sum(), sum((h + 2 * build.MARGIN) * (w + 2 * build.MARGIN) for h, w in sizes.values()))
+
+    def test_every_name_has_its_sign_and_its_own_shopfront(self):
+        folder = os.path.join(HERE, "names")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                zone = json.load(f)
+            self.assertEqual({n for _, _, n in zone["at"]}, set(zone["signs"]))
+            places = [(x, z) for x, z, _ in zone["at"]]
+            self.assertEqual(len(places), len(set(places)))
+
+    @unittest.skipUnless(names, "Pillow is not installed")
+    def test_a_name_hangs_on_the_fascia_and_reads_from_the_street(self):
+        row = dict(typology="haussmann", kind="shopfront_closed", building_id="b", width_m="3.3", height_m="4.2",
+                   ue_x="1000", ue_y="5000", ue_z="-60", ue_yaw="0")           # looks towards + x
+        p, n = names.corners(row)
+        self.assertEqual(n, [1.0, 0.0, 0.0])
+        self.assertTrue(all(9.95 < q[0] < 10.25 for q in p))
+        self.assertAlmostEqual((p[0][1] + p[2][1]) / 2, -0.6 + 2.95)
+        self.assertGreater(p[0][2], p[1][2])        # from the street, looking towards - x, + z is on the left
+        self.assertAlmostEqual(p[0][2] - p[1][2], 2.62)
+
+    def test_a_ground_floor_alone_stops_under_the_storey(self):
+        spec = dict(SPEC, top=3.7, windows=[], shop=[[1, 0.5, 4, 2.8]], blind=[], bands=[[3.4, 3.7, 0.1]], base=-0.6)
+        us, ys, cells = relief_panel.relief(spec, dict(BLOCK, seam=0.0, attic={"top": 3.7}), 0.0, 1)
+        self.assertEqual(max(ys), 3.7)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
+        self.assertEqual(max(p[1] for p in mesh.slots["Wall"]["P"]), 3.7)
+
+    @unittest.skipUnless(ground, "opencv is not installed")
+    def test_a_flat_view_looks_where_it_is_told(self):
+        img = np.zeros((180, 360, 3), np.uint8)
+        img[78:83, 268:273] = 255                    # 90 degrees to the right, 10 above the horizon
+        seen = ground.look(img, 90, 10, 0, 60, 201, 101)
+        y, x = np.argwhere(seen[..., 0] > 128).mean(0)
+        self.assertLess(abs(x - 100) + abs(y - 50), 6)       # 3.5 px per degree, pixels half a degree off
+
+    @unittest.skipUnless(ground, "opencv is not installed")
+    def test_a_clean_piece_covers_what_stood_before_the_wall(self):
+        img = np.full((250, 500, 3), 150, np.uint8)
+        img[150:, 300:400] = 0
+        ground.cover(img, 2.0, [2.3, 0, 3.3, 0.9], [0.5, 0, 0.8, 0.9], True)
+        self.assertGreater(img[:, 295:405].min(), 140)
+
+    def test_glb(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.glb")
+            relief_panel.write_glb(path, "SM_Test", make())
+            with open(path, "rb") as f:
+                data = f.read()
+        magic, _, size = struct.unpack("<4sII", data[:12])
+        self.assertEqual((magic, size), (b"glTF", len(data)))
+        g = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
+        self.assertEqual([m["name"] for m in g["materials"]], ["PhotoFront_Wall", "PhotoFront_Window", "PhotoFront_Shop"])
+
+    def test_every_block_file_is_complete(self):
+        folder = os.path.join(HERE, "blocks")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                b = json.load(f)
+            self.assertEqual(b["block"] + ".json", name)
+            for s in b.get("fronts", [dict(b, front=0, windows=[])]):       # a ground floor alone has no fronts
+                for u0, y0, u1, y1 in s["windows"] + s["shop"] + s.get("blind", []):
+                    self.assertTrue(u0 < u1 and y0 < y1, (name, s["front"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
