@@ -78,6 +78,14 @@ Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
 
+Ensuite, dans cet ordre : `python tools/city/walkways_off_walls.py --map L_City_RueDeLaRepublique
+--within=-5400,29000,31300,63000` sort des immeubles les chemins de passants qui les traversaient (37 m d'une salle grise au
+sud de la rue des Archers). Un chemin qui frôle un mur devient plus étroit, un chemin dans un mur est déplacé, jamais sur une
+voie ni de l'autre côté d'une chaussée. Il garde le fichier trouvé (`.before-walls.csv`), `--undo` le rend, et il faut le
+rendre avant de relancer `walkways_off_lanes.py`. Attendu : 118 chemins, 43 plus étroits, 26 déplacés de 6,25 m au plus, et 13
+laissés tels quels et nommés dans `left` : des chemins sans place libre à moins de 7 m, presque tous sous un îlot entier au
+bord de la carte, et le 390 à l'ouest de la rue Édouard-Herriot, serré entre un mur et une voie.
+
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à

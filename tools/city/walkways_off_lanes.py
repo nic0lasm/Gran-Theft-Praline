@@ -56,7 +56,7 @@ class Lanes:
                         key = (int((p[0] + q[0]) / 2 // CELL_CM), int((p[1] + q[1]) / 2 // CELL_CM))
                         self.cells.setdefault(key, []).append((p, q, half))
 
-    def on(self, x, y, ux, uy):
+    def on(self, x, y, ux, uy, gap=GAP_CM):
         """Is this place, walked along (ux, uy), on a lane that runs the same way or too near it?"""
         cx, cy = int(x // CELL_CM), int(y // CELL_CM)
         for i in range(cx - 2, cx + 3):
@@ -67,7 +67,7 @@ class Lanes:
                     if abs(dx * ux + dy * uy) < ALONG * size:
                         continue
                     t = ((x - ax) * dx + (y - ay) * dy) / (size * size)
-                    if -0.05 <= t <= 1.05 and math.hypot(x - ax - t * dx, y - ay - t * dy) < half + GAP_CM - 1.0:
+                    if -0.05 <= t <= 1.05 and math.hypot(x - ax - t * dx, y - ay - t * dy) < half + gap - 1.0:
                         return True
         return False
 
