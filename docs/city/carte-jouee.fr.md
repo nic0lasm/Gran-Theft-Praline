@@ -49,8 +49,9 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
-   Attendu au rapport : `undone` 0 la première fois, au moins un matériau `_Winter`, `errors` vide ; `GTP_WINTER_TREES=0`
-   rend les arbres d'avant ;
+   Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
+   au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `errors` vide ; `GTP_WINTER_TREES=0` rend les
+   arbres d'avant ;
 9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
    étagères partout (`tools/city/shop_rooms/README.md`). Attendu au rapport : `components` et `instances` au moins 1,
    `errors` vide ; `GTP_SHOPS=0` rend les étagères ;
