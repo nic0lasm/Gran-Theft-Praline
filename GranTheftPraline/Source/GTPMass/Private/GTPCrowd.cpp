@@ -1979,7 +1979,9 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	// melanin and a redness (each head has its own; here one per person, dark more often than fair).
 	const float Roll = ReactionRng.Next();
 	const float Melanin = Roll < 0.55f ? ReactionRng.Range(0.8f, 1.f) : (Roll < 0.88f ? ReactionRng.Range(0.45f, 0.8f) : ReactionRng.Range(0.15f, 0.45f));
-	const float Redness = ReactionRng.Range(0.f, 0.45f);
+	// Red shows on fair hair and hardly on dark: at 0.45 for everybody, fair hair came out orange, a woollen hat above the
+	// brown hair painted under it (view 08 of the visit of 23/12). The fairer, the less red: blond, not carrot.
+	const float Redness = ReactionRng.Range(0.f, 0.45f) * Melanin * Melanin;
 	// The styles this person can wear: one with a groom bound to his face, a far mesh or a painted scalp.
 	auto BindingOf = [this, &FaceName](const FHairStyle& Of) -> const FSoftObjectPath*
 	{
