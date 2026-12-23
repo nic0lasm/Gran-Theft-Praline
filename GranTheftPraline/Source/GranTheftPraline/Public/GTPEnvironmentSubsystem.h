@@ -490,6 +490,18 @@ private:
 	UPROPERTY(Config)
 	float HeadlightCandela = 12000.f;
 
+	/** Headlights that a person can stand in (GTPHeadlightLogic.h): HeadlightLux at the lamp, falling by the power
+	 *  HeadlightFalloff over HeadlightRadius. False or -SoftHeadlights=0: HeadlightCandela and the inverse square.
+	 *  -HeadlightLux=N tries another strength. */
+	UPROPERTY(Config)
+	bool bSoftHeadlights = true;
+
+	UPROPERTY(Config)
+	float HeadlightLux = 30.f;
+
+	UPROPERTY(Config)
+	float HeadlightFalloff = 1.5f;
+
 	UPROPERTY(Config)
 	float HeadlightKelvin = 5000.f;
 

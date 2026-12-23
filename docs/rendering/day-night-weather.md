@@ -89,8 +89,11 @@ and lets only the white balance move.
   | ultra | 160 | 12 | 150 m | yes |
 
 - **Cars**: every vehicle (traffic, police, the player's) gets two headlights
-  (12,000 cd spots, 5000 K, 32 degree cone, 35 m range) and a red tail light,
-  never shadowed; at night only the `MaxLitCars` nearest cars are lit (m1: 4,
+  (5000 K, 32 degree cone, 35 m range) and a red tail light, never shadowed. The
+  headlights are soft (`GTPHeadlightLogic.h`): 30 lux a lamp, flat near the car,
+  out at 35 m, instead of 12,000 cd and the inverse square, which gave 2,700 lux at
+  3 m and burnt the ground and the legs. `-SoftHeadlights=0` gives those back,
+  `-HeadlightLux=N` tries another strength; at night only the `MaxLitCars` nearest cars are lit (m1: 4,
   fidelity: 6, ultra: 10).
 - **Clouds**: quality per profile (`bVolumetricClouds`, `CloudSampleScale`,
   `bCloudShadows`, `bDriveCloudCoverage`). Volumetric clouds cost about 12 ms

@@ -92,8 +92,11 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
   | ultra | 160 | 12 | 150 m | oui |
 
 - **Voitures** : chaque véhicule (trafic, police, joueur) reçoit deux phares
-  (projecteurs 12 000 cd, 5000 K, cône 32°, portée 35 m) et un feu arrière
-  rouge, sans ombre ; la nuit, seules les `MaxLitCars` voitures les plus
+  (5000 K, cône 32°, portée 35 m) et un feu arrière rouge, sans ombre. Les
+  phares sont doux (`GTPHeadlightLogic.h`) : 30 lux par phare, à peu près constants
+  près de la voiture, éteints à 35 m, au lieu de 12 000 cd en carré inverse, qui
+  donnaient 2 700 lux à 3 m et brûlaient le sol et les jambes. `-SoftHeadlights=0`
+  les rend, `-HeadlightLux=N` essaie une autre force ; la nuit, seules les `MaxLitCars` voitures les plus
   proches sont allumées (m1 : 4, fidelity : 6, ultra : 10).
 - **Nuages** : qualité par profil (`bVolumetricClouds`, `CloudSampleScale`,
   `bCloudShadows`, `bDriveCloudCoverage`). Les nuages volumétriques coûtent
