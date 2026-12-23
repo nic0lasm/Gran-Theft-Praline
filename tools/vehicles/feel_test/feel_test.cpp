@@ -7,6 +7,7 @@
 #include "GTPSteeringCurve.h"
 
 #include <cstdio>
+#include <initializer_list>
 
 static int Failures = 0;
 
@@ -127,6 +128,78 @@ FCar New(float Kmh)
 	return Car;
 }
 
+/**
+ * The same car seen from above, thrown as far sideways as it goes: each axle pushes as the engine's wheels do, drive or
+ * brake and side force together inside one circle of grip. For slides and handbrake turns, where the model above, made
+ * for small angles, says nothing.
+ */
+struct FSlide
+{
+	float Along = 0.f;         // m/s along the nose and to its right
+	float Side = 0.f;
+	float Yaw = 0.f;           // rad/s
+	float Heading = 0.f;
+	float Hand = 0.f;
+	GTPDriveFeel::FSettings S;
+
+	float Kmh() const { return std::hypot(Along, Side) * 3.6f; }
+	float BodySlip() const { return Kmh() > 5.f ? std::atan2(Side, Along) * GTPDriveFeel::DegPerRad : 0.f; }
+
+	/** Side force of an axle that moves at U along itself and W to its right (m/s2 of the car), with the push along it. */
+	static float Axle(float U, float W, float Stiffness, float Grip, float& Push, float H)
+	{
+		const float Slip = std::atan2(std::fabs(W), std::fabs(U) + 0.01f);
+		float Force = -GTPDriveFeel::Sign(W) * std::fmin(Slip * Stiffness, 0.2f * std::fabs(W) / H);
+		const float Both = std::hypot(Force, Push);
+		if (Both > Grip)
+		{
+			Force *= Grip / Both;
+			Push *= Grip / Both;
+		}
+		return Force;
+	}
+
+	void Step(float Key, bool bHandbrake, bool bThrottle)
+	{
+		constexpr float Front = 1.18f;
+		constexpr float Rear = 1.30f;
+		const float Ground = Kmh();
+		const float SlipDeg = Ground > 11.f ? std::atan2(Side - Yaw * 1.25f, Along) * GTPDriveFeel::DegPerRad : 0.f;
+		const float Speed = std::fabs(SlipDeg) < 90.f ? Ground : Along * 3.6f;
+		const float Help = GTPDriveFeel::YawHelp(bHandbrake, Ground, Hand, SlipDeg, Yaw * GTPDriveFeel::DegPerRad, S);
+		Hand = GTPDriveFeel::StepHand(Hand, Key, false, Speed, Dt, S);
+		const float Steer = GTPDriveFeel::WheelDeg(Hand, Speed, SlipDeg, bHandbrake, 2.55f, MaxSteer, S) / GTPDriveFeel::DegPerRad;
+		const float GripF = 0.7f * S.FrontGrip * G * Rear / Base;
+		// 0.55: DriftRearGrip, the share of the rear grip left by the handbrake.
+		const float GripR = 0.7f * S.RearGrip * G * Front / Base * (bHandbrake && Ground >= S.DriftFromKmh ? 0.55f : 1.f);
+		constexpr int Sub = 32;
+		constexpr float H = Dt / static_cast<float>(Sub);
+		for (int Index = 0; Index < Sub; ++Index)
+		{
+			const float Cos = std::cos(Steer);
+			const float Sin = std::sin(Steer);
+			const float NoseSide = Side + Yaw * Front;
+			float Drive = bThrottle ? std::fmin(4.5f * std::fmin(1.f, 29.f / std::fmax(Ground, 1.f)), 0.98f * GripF) : 0.f;
+			const float SideF = Axle(Along * Cos + NoseSide * Sin, NoseSide * Cos - Along * Sin, 174.f, GripF, Drive, H);
+			float Brake = bHandbrake ? -GTPDriveFeel::Sign(Along) * std::fmin(0.98f * GripR, 0.2f * std::fabs(Along) / H) : 0.f;
+			const float SideR = Axle(Along, Side - Yaw * Rear, 191.f, GripR, Brake, H);
+			const float NosePush = Drive * Sin + SideF * Cos;
+			const float Forward = Drive * Cos - SideF * Sin + Brake + Yaw * Side;
+			Side += (NosePush + SideR - Yaw * Along) * H;
+			Along += Forward * H;
+			Yaw += ((NosePush * Front - SideR * Rear) / 1.6f + Help / GTPDriveFeel::DegPerRad) * H;
+			Heading += Yaw * H;
+		}
+	}
+};
+
+FSlide Thrown(float Kmh)
+{
+	FSlide Car;
+	Car.Along = Kmh / 3.6f;
+	return Car;
+}
+
 /** Key held for Seconds: over or not, the most lean and lateral g, and when 90 % of the final turn rate was reached. */
 void Hold(FCar& Car, float Seconds, const char* Name, float& OutRise)
 {
@@ -212,6 +285,46 @@ int main()
 			Swerve.Step(0.f);
 		}
 		Check(std::fabs(Swerve.Yaw) * GTPDriveFeel::DegPerRad < 3.f, "keys let go: straight again within a second");
+	}
+	for (const float Kmh : Speeds)
+	{
+		for (int Throttle = 0; Throttle < 2; ++Throttle)
+		{
+			FSlide Car = Thrown(Kmh);
+			float Most = 0.f;
+			for (int Index = 0; Index < 72; ++Index)
+			{
+				Car.Step(1.f, false, Throttle != 0);
+				Most = std::fmax(Most, std::fabs(Car.BodySlip()));
+			}
+			std::printf("     corner from above %3.0f km/h%s: slip up to %4.1f deg, turned %3.0f deg\n", static_cast<double>(Kmh), Throttle ? ", throttle held" : "",
+				static_cast<double>(Most), static_cast<double>(Car.Heading * GTPDriveFeel::DegPerRad));
+			Check(Most < 15.f, "a key held 1.2 s: no slide, throttle or not");
+		}
+	}
+	for (const float Kmh : {35.f, 50.f, 65.f, 80.f, 100.f})
+	{
+		for (const float Held : {0.4f, 0.9f, 1.4f})
+		{
+			FSlide Car = Thrown(Kmh);
+			const int Steps = static_cast<int>(Held / Dt);
+			for (int Index = 0; Index < Steps; ++Index)
+			{
+				Car.Step(1.f, true, false);
+			}
+			const float AtRelease = Car.Heading * GTPDriveFeel::DegPerRad;
+			float Sideways = 0.f;
+			for (int Index = 0; Index < 150; ++Index)
+			{
+				Car.Step(0.f, false, true);
+				Sideways = std::fabs(Car.BodySlip()) > 10.f ? static_cast<float>(Index + 1) * Dt : Sideways;
+			}
+			const float Total = Car.Heading * GTPDriveFeel::DegPerRad;
+			std::printf("     handbrake at %3.0f km/h for %.1f s: %3.0f deg, %3.0f in all, sideways for %.2f s after, then %3.0f km/h\n", static_cast<double>(Kmh), static_cast<double>(Held),
+				static_cast<double>(AtRelease), static_cast<double>(Total), static_cast<double>(Sideways), static_cast<double>(Car.Along * 3.6f));
+			Check(Total < 130.f && Sideways <= 1.5f && Car.Along > 5.f, "let go, it goes off where it points: no spin, not backwards");
+			Check(Held < 0.8f || AtRelease >= 60.f, "and the turn is there: 60 degrees in 0.9 s");
+		}
 	}
 	{
 		// On foot: from a standstill to a run (500 cm/s) and to a sprint (700 cm/s).

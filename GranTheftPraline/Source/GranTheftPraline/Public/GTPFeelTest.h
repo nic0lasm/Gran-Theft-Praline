@@ -17,8 +17,10 @@ class AGTPVehicle;
  * docs/gameplay/feel.md; the same run on the build before and on the build after says what a change did.
  *
  * Command line (with -SkipTitle -TestVehicle): -FeelTest, -FeelTestQuit to close the game at the end. The keys go through
- * the controller as a player's do, so the bindings are tested too. The car is put on the longest clear straight of the
- * map before each run, at the speed of the run.
+ * the controller as a player's do, so the bindings are tested too. All of it happens on a bare flat floor made 200 m
+ * above the city, with the friction of its streets: in a street the player ran into the parked car and the car into a
+ * wall within the second, and the numbers were those of the wall (first runs, 2026-12-23). Each run of the car starts
+ * from the same place, at the speed of the run. Close the game after it: the car is left up there.
  */
 UCLASS()
 class GRANTHEFTPRALINE_API UGTPFeelTest : public UGameInstanceSubsystem
@@ -33,6 +35,7 @@ private:
 	enum class EStep : uint8
 	{
 		Wait,
+		FootSettle,
 		FootRun,
 		FootStop,
 		FootAgain,
@@ -51,12 +54,16 @@ private:
 		Recover,
 		Done
 	};
-	enum class ERun : uint8 { Launch, Corner50, Corner80, Corner100, Slalom80, Handbrake50, Count };
+	enum class ERun : uint8 { Launch, Corner50, Power50, Corner80, Corner100, Slalom80, Handbrake50, Count };
 
 	bool Tick(float DeltaTime);
 	void Go(EStep Next);
 	void Press(const FKey& Key, bool bDown);
 	void ReleaseAll();
+	/** The floor, over At. */
+	void MakeFloor(const FVector& At);
+	/** The throttle held or let go to stay at this speed. */
+	void Cruise(float Kmh, float WantedKmh);
 	void StepFoot(ACharacter& Character);
 	void StepCar(AGTPVehicle& Car);
 	void NextRun();
@@ -74,6 +81,9 @@ private:
 	TArray<TPair<float, float>> Samples;
 	FVector From = FVector::ZeroVector;
 	FVector Way = FVector::ZeroVector;
+	/** Middle of the top of the floor; where the player stood before he was put there. */
+	FVector Floor = FVector::ZeroVector;
+	FVector Home = FVector::ZeroVector;
 	float TopSpeed = 0.f;
 	float LeastUp = 1.f;
 	float MostSlip = 0.f;
