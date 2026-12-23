@@ -430,6 +430,8 @@ void UGTPEnvironmentSubsystem::CreateOwnComponents(UWorld& World)
 	S.AutoExposureSpeedUp = ExposureSpeedUp;
 	S.bOverride_AutoExposureSpeedDown = true;
 	S.AutoExposureSpeedDown = ExposureSpeedDown;
+	S.bOverride_LocalExposureShadowContrastScale = true;
+	S.bOverride_LocalExposureHighlightContrastScale = true;
 	S.bOverride_WhiteTemp = true;
 	S.bOverride_ColorSaturation = true;
 	if (bLensActive)
@@ -1330,6 +1332,9 @@ void UGTPEnvironmentSubsystem::ApplyExposure()
 	FPostProcessSettings& S = PostProcess->Settings;
 	S.AutoExposureMinBrightness = ExposureTarget - FMath::Lerp(ExposureHalfRange, FMath::Max(ExposureShadeRange, ExposureHalfRange), Daylight);
 	S.AutoExposureMaxBrightness = ExposureTarget + ExposureHalfRange;
+	constexpr float NightContrast = 0.8f;   // r.DefaultFeature.LocalExposure.* of DefaultEngine.ini
+	S.LocalExposureShadowContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayShadowContrast, 0.f, 1.f), Daylight);
+	S.LocalExposureHighlightContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayHighlightContrast, 0.f, 1.f), Daylight);
 	S.WhiteTemp = FMath::Lerp(DayWhiteTemp, NightWhiteTemp, NightFactor);
 	S.ColorSaturation = FVector4(Weather.Saturation, Weather.Saturation, Weather.Saturation, 1.f);
 }
