@@ -338,10 +338,10 @@ def main():
         parent = master(tex["Palette"], tex["PaletteProps"])
         mics = {"Palette": instance(parent, "Palette", tex["Palette"], {}),
                 "Signs": instance(parent, "Signs", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.5))}
-        cut = dict(mics, Signs=instance(parent, "Plaques", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.0)))
         for k, m in plan["textures"].items():
             if k.startswith("Stone"):
                 mics[k] = instance(parent, k, tex[k], dict(UseProps=0.0, Roughness=m["rough"]))
+        cut = dict(mics, Signs=instance(parent, "Plaques", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.0)))
         wanted = [m for m in plan["meshes"] if (WHEEL or m["name"] not in WHEEL_PARTS) and m["at_ue_cm"]]
         meshes = {m["name"]: import_mesh(m, cut if m["name"] in CARVED else mics) for m in wanted}
 
