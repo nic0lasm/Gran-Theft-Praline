@@ -19,7 +19,7 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
 3. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 4. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
-   `T_PhotoFronts_<block>.png` and `<block>.manifest.json`. Python needs numpy, opencv-python and,
+   `T_PhotoFronts_<block>.png` and `<block>.manifest.json`. Python needs numpy and opencv-python and,
    for `gap.py`, trimesh.
 5. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor. `GTP_PHOTO_FRONTS=0` takes the panels out.

@@ -9,8 +9,9 @@ import unittest
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "photo_fronts"))
-import build  # noqa: E402
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "photo_fronts")
+sys.path.insert(0, HERE)
+import panel as relief_panel  # noqa: E402
 
 BLOCK = {"ground": -0.6, "seam": 0.6, "attic": {"top": 12.0}}
 SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 8], [5, 6, 6, 8]],
@@ -18,26 +19,26 @@ SPEC = {"front": 0, "L": 10.0, "top": 11.0, "base": -0.5, "windows": [[2, 6, 3, 
 WALL = {"org": np.array([10.0, 50.0]), "t": np.array([0.0, -1.0]), "y_cut": 3.5}
 
 
-def panel(spec=SPEC):
-    us, ys, cells = build.relief(spec, BLOCK, WALL["y_cut"], 1)
-    mesh = build.Mesh()
-    build.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y: [u / 10, y / 12])
+def make(spec=SPEC):
+    us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+    mesh = relief_panel.Mesh()
+    relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y: [u / 10, y / 12])
     return mesh
 
 
 class PhotoFronts(unittest.TestCase):
     def test_openings_are_sunk_and_mouldings_stand_out(self):
-        mesh = panel()
+        mesh = make()
         face = {}
         for slot, s in mesh.slots.items():
             face[slot] = {round(p[0] - 10.0, 3) for p, n in zip(s["P"], s["N"]) if n[0] > 0.9}
-        self.assertEqual(face["Window"], {round(build.OUT - build.SUNK, 3)})
-        self.assertEqual(face["Shop"], {round(build.OUT - build.SUNK, 3)})
-        self.assertIn(round(build.OUT + 0.4, 3), face["Wall"])
+        self.assertEqual(face["Window"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
+        self.assertEqual(face["Shop"], {round(relief_panel.OUT - relief_panel.SUNK, 3)})
+        self.assertIn(round(relief_panel.OUT + 0.4, 3), face["Wall"])
         self.assertGreater(min(min(v) for v in face.values()), 0.0)     # nothing behind the wall of the map
 
     def test_faces_look_at_the_street(self):
-        for s in panel().slots.values():
+        for s in make().slots.values():
             p, n = np.array(s["P"]), np.array(s["N"])
             for a, b, c in np.array(s["I"]).reshape(-1, 3):
                 cross = np.cross(p[b] - p[a], p[c] - p[a])
@@ -45,26 +46,26 @@ class PhotoFronts(unittest.TestCase):
 
     def test_the_front_is_covered_once(self):
         area = 0.0
-        for s in panel().slots.values():
+        for s in make().slots.values():
             p, n = np.array(s["P"]), np.array(s["N"])
             for a, b, c in np.array(s["I"]).reshape(-1, 3):
                 if n[a][0] > 0.9:
                     area += np.linalg.norm(np.cross(p[b] - p[a], p[c] - p[a])) / 2
-        self.assertAlmostEqual(area, 10.0 * (12.0 + 0.6 + build.SKIRT), places=3)
+        self.assertAlmostEqual(area, 10.0 * (12.0 + 0.6 + relief_panel.SKIRT), places=3)
 
     def test_the_panel_follows_the_wall_of_the_map(self):
-        mesh = panel(dict(SPEC, gap=[0.1, 0.3]))
+        mesh = make(dict(SPEC, gap=[0.1, 0.3]))
         x = [p[0] for p, n in zip(mesh.slots["Window"]["P"], mesh.slots["Window"]["N"])]
-        self.assertAlmostEqual(min(x), 10.0 + build.OUT - build.SUNK + 0.1 + 0.2 * 0.2, places=3)
+        self.assertAlmostEqual(min(x), 10.0 + relief_panel.OUT - relief_panel.SUNK + 0.1 + 0.2 * 0.2, places=3)
 
     def test_the_ground_floor_reaches_the_pavement(self):
-        self.assertAlmostEqual(build.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
-        self.assertAlmostEqual(build.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
+        self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
+        self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
 
     def test_glb(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "a.glb")
-            build.write_glb(path, "SM_Test", panel())
+            relief_panel.write_glb(path, "SM_Test", make())
             with open(path, "rb") as f:
                 data = f.read()
         magic, _, size = struct.unpack("<4sII", data[:12])
@@ -73,7 +74,7 @@ class PhotoFronts(unittest.TestCase):
         self.assertEqual([m["name"] for m in g["materials"]], ["PhotoFront_Wall", "PhotoFront_Window", "PhotoFront_Shop"])
 
     def test_every_block_file_is_complete(self):
-        folder = os.path.join(build.HERE, "blocks")
+        folder = os.path.join(HERE, "blocks")
         for name in os.listdir(folder):
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 b = json.load(f)
