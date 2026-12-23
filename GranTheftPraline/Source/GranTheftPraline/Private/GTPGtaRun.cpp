@@ -1099,14 +1099,33 @@ FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Toward
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, FMath::Max(Radius, Capsule->GetScaledCapsuleHalfHeight() - StepUp * 0.5f));
 	const FVector From = Character.GetActorLocation() + FVector(0.0, 0.0, StepUp * 0.5f + 2.f);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPGtaRunRound), false, &Character);
-	FString Blocker = TEXT("nothing he cannot step over");
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	const double Feet = Character.GetActorLocation().Z - Capsule->GetScaledCapsuleHalfHeight();
+	const auto Told = [Feet](const FHitResult& Hit)
+	{
+		const UPrimitiveComponent* Part = Hit.GetComponent();
+		const UStaticMeshComponent* Model = Cast<UStaticMeshComponent>(Part);
+		return FString::Printf(TEXT("%s, part %s, mesh %s, item %d, its top %.0f cm above his feet, %.0f cm away, already inside it %d"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Part),
+			Model ? *GetNameSafe(Model->GetStaticMesh()) : TEXT("-"), Hit.Item, Part ? Part->Bounds.GetBox().Max.Z - Feet : 0.0, Hit.Distance, Hit.bStartPenetrating ? 1 : 0);
+	};
+	FString Blocker = TEXT("nothing");
+	{
+		// What he could step over may stop him all the same (too steep, or no room on top): his feet, 3 cm off the ground.
+		FHitResult Low;
+		const FVector Foot(Character.GetActorLocation().X, Character.GetActorLocation().Y, Feet + 3.0 + Radius);
+		if (World->SweepSingleByChannel(Low, Foot, Foot + Towards * 80.0, FQuat::Identity, Capsule->GetCollisionObjectType(), FCollisionShape::MakeSphere(Radius), Params, Responses))
+		{
+			Blocker = FString::Printf(TEXT("only at his feet: %s"), *Told(Low));
+		}
+	}
+	FString Beside;
 	int32 Free = 0;
 	// Straight ahead first, then the ways out, the nearest to where he wants to go first.
 	for (const double Turn : {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0})
 	{
 		const FVector Way = FRotator(0.0, Turn, 0.0).RotateVector(Towards);
 		FHitResult Hit;
-		if (!World->SweepSingleByChannel(Hit, From, From + Way * 80.0, FQuat::Identity, Capsule->GetCollisionObjectType(), Shape, Params, FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())))
+		if (!World->SweepSingleByChannel(Hit, From, From + Way * 80.0, FQuat::Identity, Capsule->GetCollisionObjectType(), Shape, Params, Responses))
 		{
 			++Free;
 			if (Turn != 0.0 && RoundWay.IsNearlyZero())
@@ -1116,14 +1135,14 @@ FString UGTPGtaRun::LookRound(const ACharacter& Character, const FVector& Toward
 		}
 		else if (Turn == 0.0)
 		{
-			const UPrimitiveComponent* Part = Hit.GetComponent();
-			const UStaticMeshComponent* Model = Cast<UStaticMeshComponent>(Part);
-			Blocker = FString::Printf(TEXT("%s, part %s, mesh %s, item %d, its top %.0f cm above his feet, %.0f cm ahead, already inside it %d"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Part),
-				Model ? *GetNameSafe(Model->GetStaticMesh()) : TEXT("-"), Hit.Item,
-				Part ? Part->Bounds.GetBox().Max.Z - (Character.GetActorLocation().Z - Capsule->GetScaledCapsuleHalfHeight()) : 0.0, Hit.Distance, Hit.bStartPenetrating ? 1 : 0);
+			Blocker = Told(Hit);
+		}
+		else
+		{
+			Beside += FString::Printf(TEXT("; at %.0f degrees: %s"), Turn, *Told(Hit));
 		}
 	}
-	return FString::Printf(TEXT("ahead: %s; %d of 8 ways free"), *Blocker, Free);
+	return FString::Printf(TEXT("ahead: %s; %d of 8 ways free%s"), *Blocker, Free, *Beside);
 }
 
 UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
