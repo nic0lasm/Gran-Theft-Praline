@@ -70,9 +70,39 @@ Criterion, 1080p, 15 October 2 pm, clear, mean grey level (0 to 255):
 4. night: less than 3 levels from the picture before; frame rate unchanged;
 5. from sun to shade and back on foot: no visible pumping.
 
-Worked out from the captures of the game, not yet seen in it: 52 to 60 on the paving, 42 on the asphalt, 0.1 % of
-burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (not Shipping):
-`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
+Seen in the game (23 December, 2 EV, one picture per view, the build before against the build after):
+
+| View | Before | After | Limit |
+| ---- | ---- | ---- | ---- |
+| paving of block 120, three points | 33 / 29 / 26 | 64 / 58 / 54 | 50 or more, held |
+| shaded asphalt | 37 | 64 | 40 or more, held |
+| pixels above 245 | | 0.00 % | 1 % at most, held |
+| place Bellecour | 153 | 149 | 20 apart at most, held |
+| Rolex | 63 | 94 | 20 apart at most, **missed** (31) |
+| night | | | inconclusive: the headlights move |
+
+In front of Rolex the whole sunlit ground rises by about 35 levels: that picture too was darker than the eye asks for
+(average 0.8 EV under middle grey), and the eye opens as soon as it may. The photographed fronts add only about 4 levels.
+The 69 levels read with them come from a dark blue car standing before the window in the picture before and gone from the
+one after: where it stood, the picture gains 123 levels. One picture per view with traffic on is not enough to judge.
+
+Another setting to try: `ExposureShadeRange` 1.4 and `DayShadowContrast` 0.5. The eye opens less, so the sun moves less,
+and local exposure lifts the shade instead. Worked out on the pictures before, with the same sum that finds the 2 EV
+pictures again within 11 levels at worst: Rolex +20 instead of +35 on the ground, paving 59 / 50 / 54, asphalt 70,
+Bellecour unchanged, 0.1 % of burnt pixels. To look at closely: no light halo round the player or the roofs.
+
+Trial, one build (not Shipping), everything that moves stopped, two passes per setting:
+
+- common, day and night: `-Traffic=0 -ParkedCars=0 -StreetParked=0 -Pedestrians=0 -LitCars=0 -Date=2026-10-15
+  -Weather=Clear -TimeScale=0`, with `-TimeOfDay=14` or `-TimeOfDay=22`;
+- setting:
+  `-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=1.4,[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:DayShadowContrast=0.5`;
+  the picture before comes back with `ExposureShadeRange=1.0`, `DayShadowContrast=0.8` and `DayHighlightContrast=0.8`;
+- noise: the gap between the two passes of one setting. Above 1 level, the trial cannot judge a limit of 3;
+- night held if the gap between settings stays under 3 levels and is no more than 1 above the noise.
+
+At night nothing should move: with the sun under −6° the code reads none of these three settings any more (`Daylight` is
+0; at 22:00 the sun is at −32°). The trial only confirms it.
 
 ### Lens of the picture
 

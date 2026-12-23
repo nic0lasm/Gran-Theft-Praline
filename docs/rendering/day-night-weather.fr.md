@@ -70,9 +70,40 @@ Critère, 1080p, 15 octobre 14 h, temps clair, niveau de gris moyen (0 à 255) :
 4. nuit : moins de 3 niveaux d'écart avec l'image d'avant ; images par seconde inchangées ;
 5. du soleil à l'ombre et retour, à pied : pas de variation de lumière qui se remarque.
 
-Calculé à partir des captures du jeu, pas encore vu dedans : 52 à 60 sur les dalles, 42 sur l'asphalte, 0,1 % de pixels
-brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une même version (pas en Shipping) :
-`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
+Vu dans le jeu (23 décembre, 2 EV, une image par vue, version d'avant contre version d'après) :
+
+| Vue | Avant | Après | Limite |
+| ---- | ---- | ---- | ---- |
+| dalles du 120, trois points | 33 / 29 / 26 | 64 / 58 / 54 | 50 au moins, tenue |
+| asphalte à l'ombre | 37 | 64 | 40 au moins, tenue |
+| pixels au-dessus de 245 | | 0,00 % | 1 % au plus, tenue |
+| place Bellecour | 153 | 149 | 20 d'écart au plus, tenue |
+| Rolex | 63 | 94 | 20 d'écart au plus, **manquée** (31) |
+| nuit | | | pas concluant : les phares changent de place |
+
+Devant Rolex, tout le sol au soleil monte de 35 niveaux environ : l'image était elle aussi trop sombre pour l'œil
+(moyenne 0,8 EV sous le gris moyen), et il s'ouvre dès qu'on le laisse faire. Les façades photographiées n'y ajoutent que
+4 niveaux environ. L'écart de 69 relevé avec elles vient d'une voiture bleue foncée arrêtée devant la vitrine dans
+l'image d'avant et absente de l'image d'après : là où elle était, l'image gagne 123 niveaux. Une image par vue avec la
+circulation ne suffit donc pas pour juger.
+
+Autre réglage à essayer : `ExposureShadeRange` 1,4 et `DayShadowContrast` 0,5. L'œil s'ouvre moins, donc le soleil bouge
+moins, et l'exposition locale relève l'ombre à sa place. Calculé sur les captures d'avant, avec le même calcul qui
+retrouve à 11 niveaux près au pire les images à 2 EV : Rolex +20 au lieu de +35 au sol, dalles 59 / 50 / 54, asphalte 70,
+Bellecour inchangé, 0,1 % de pixels brûlés. À regarder de près : pas de halo clair autour du héros ni des toits.
+
+Essai, une seule version (pas en Shipping), tout ce qui bouge arrêté, deux passages par réglage :
+
+- commun, jour et nuit : `-Traffic=0 -ParkedCars=0 -StreetParked=0 -Pedestrians=0 -LitCars=0 -Date=2026-10-15
+  -Weather=Clear -TimeScale=0`, avec `-TimeOfDay=14` ou `-TimeOfDay=22` ;
+- réglage :
+  `-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=1.4,[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:DayShadowContrast=0.5` ;
+  l'image d'avant se retrouve avec `ExposureShadeRange=1.0`, `DayShadowContrast=0.8` et `DayHighlightContrast=0.8` ;
+- bruit : écart entre les deux passages d'un même réglage. S'il dépasse 1 niveau, l'essai ne juge pas une limite de 3 ;
+- nuit tenue si l'écart entre réglages reste sous 3 niveaux et ne dépasse pas le bruit de plus de 1.
+
+La nuit, rien ne doit bouger : sous −6° de soleil, le code ne lit plus aucun de ces trois réglages (`Daylight` vaut 0 ; à
+22 h, le soleil est à −32°). L'essai ne sert qu'à le confirmer.
 
 ### Objectif de l'image
 
