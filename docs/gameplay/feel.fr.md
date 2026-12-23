@@ -45,7 +45,8 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
 - Dans le jeu : `-SkipTitle -TestVehicle -FeelTest -FeelTestQuit` (`GTPFeelTest.h`) appuie sur les touches du joueur et
   écrit une ligne `feel: ...` par ligne des tableaux. Il crée un sol nu de 500 m, 200 m au-dessus de la ville, avec
   l'adhérence des rues : rien à heurter, avec ou sans trafic. À lancer trois fois : un seul bon passage ne prouve rien.
-  Une ligne avec des points de santé perdus ne vaut rien.
+  Une ligne avec des points de santé perdus ne vaut rien. Entre les lignes à pied et celles de la voiture viennent quatre
+  lignes sur la roue des armes ([combat.fr.md](combat.fr.md)).
 - Puis le joueur.
 
 ## 4. Comment cela marche

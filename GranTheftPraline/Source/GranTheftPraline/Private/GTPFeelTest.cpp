@@ -8,9 +8,12 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/WorldSettings.h"
+#include "GTPCombatInput.h"
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicle.h"
+#include "GTPWeapon.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -159,6 +162,12 @@ void UGTPFeelTest::MakeFloor(const FVector& At)
 	GTP_TRACE(LogGTPFeel, TEXT("feel: floor of %.0f m made at %s"), FloorHalfCm * 0.02f, *Floor.ToCompactString());
 }
 
+FString UGTPFeelTest::InHand(const ACharacter& Character) const
+{
+	const UGTPWeaponComponent* Weapon = Character.FindComponentByClass<UGTPWeaponComponent>();
+	return Weapon && Weapon->IsDrawn() ? Weapon->GetWeaponKey().ToString() : FString(TEXT("fists"));
+}
+
 void UGTPFeelTest::Cruise(float Kmh, float WantedKmh)
 {
 	Press(Forward, Kmh < WantedKmh);
@@ -287,6 +296,53 @@ void UGTPFeelTest::StepFoot(ACharacter& Character)
 		{
 			const float T = TimeTo(Samples, 0.9f, Most);
 			GTP_TRACE(LogGTPFeel, TEXT("feel: foot sprint: 90 %% of %.0f cm/s after %.2f s, %.1f m in %.1f s"), Most, T, Metres, Since);
+			ReleaseAll();
+			Go(EStep::WheelTap);
+		}
+		break;
+	case EStep::WheelTap:
+		Press(EKeys::Tab, Since > 1.f && Since < 1.08f);
+		if (Since > 1.6f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: weapon key tapped: %s in hand"), *InHand(Character));
+			RealStart = FPlatformTime::Seconds();
+			OpenAfter = -1.0;
+			Go(EStep::WheelHold);
+		}
+		break;
+	case EStep::WheelHold:
+	{
+		const double Real = FPlatformTime::Seconds() - RealStart;
+		const UGTPCombatInput* Combat = PC->GetCombatInput();
+		if (OpenAfter < 0.0 && Combat && Combat->GetWheel().IsOpen())
+		{
+			OpenAfter = Real;
+			SlowedTo = GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
+		}
+		Press(EKeys::Tab, Real < 1.0);
+		Press(EKeys::MouseScrollDown, Real > 0.5 && Real < 0.6);
+		if (Real > 2.0)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: weapon key held: wheel open after %.2f s (-1: never), game at %.0f %%, one notch: %s in hand, game back at %.0f %%"),
+				OpenAfter, SlowedTo * 100.f, *InHand(Character), GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation() * 100.f);
+			Press(EKeys::Two, true);
+			Go(EStep::WheelKey);
+		}
+		break;
+	}
+	case EStep::WheelKey:
+		if (Since > 1.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: key 2: %s in hand"), *InHand(Character));
+			Press(EKeys::Two, false);
+			Press(EKeys::One, true);
+			Go(EStep::WheelAway);
+		}
+		break;
+	case EStep::WheelAway:
+		if (Since > 1.f)
+		{
+			GTP_TRACE(LogGTPFeel, TEXT("feel: key 1: %s in hand"), *InHand(Character));
 			ReleaseAll();
 			// Down again, beside his car.
 			Character.GetCharacterMovement()->StopMovementImmediately();

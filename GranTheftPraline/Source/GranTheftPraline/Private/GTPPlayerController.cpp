@@ -2,6 +2,8 @@
 
 #include "GTPAudioMix.h"
 #include "GTPCameraModeComponent.h"
+#include "GTPCombat.h"
+#include "GTPCombatInput.h"
 #include "GTPFollowCameraComponent.h"
 #include "GTPFootResponseComponent.h"
 #include "GTPInteraction.h"
@@ -198,6 +200,24 @@ void AGTPPlayerController::PlayerTick(float DeltaTime)
 			PlayerCameraManager->ViewPitchMax, bAim ? TEXT("gun raised") : TEXT("gun lowered"), FRotator::NormalizeAxis(GetControlRotation().Pitch));
 	}
 	Super::PlayerTick(DeltaTime);
+	if (UGTPCombatInput* Combat = GetCombatInput())
+	{
+		Combat->TickWheel();
+	}
+}
+
+UGTPCombatInput* AGTPPlayerController::GetCombatInput() const
+{
+	const UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
+	return Combat ? Combat->GetInput() : nullptr;
+}
+
+void AGTPPlayerController::CloseWeaponWheel()
+{
+	if (UGTPCombatInput* Combat = GetCombatInput())
+	{
+		Combat->CancelWheel();
+	}
 }
 
 void AGTPPlayerController::ApplyViewPitchLimits()
@@ -494,6 +514,7 @@ void AGTPPlayerController::ToggleFullMap()
 			return;
 		}
 	}
+	CloseWeaponWheel();
 	bFullMapOpen = !bFullMapOpen;
 	if (bFullMapOpen)
 	{
@@ -568,6 +589,7 @@ void AGTPPlayerController::ShowMenu(UGTPMenuWidget* Menu)
 	{
 		return;
 	}
+	CloseWeaponWheel();
 	Menu->AddToViewport(100);
 	UGTPAudioMix::PlayUI(this, EGTPUISound::Open);
 	SetPause(!bTitlePausePending);

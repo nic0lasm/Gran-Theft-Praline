@@ -134,6 +134,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void CycleWeapon(int32 Step = 1);
 
+	/** Takes this carried weapon out, whatever is in hand (the weapon wheel). False: not carried, or two hands in a car. */
+	bool TakeOut(GTPArsenal::EKind Kind);
+
+	/** What the weapon wheel shows of a weapon that may not be the one in hand. */
+	bool Carries(GTPArsenal::EKind Kind) const { return Loadout.Has(Kind); }
+	const GTPWeapon::FState& GetStateOf(GTPArsenal::EKind Kind) const { return Loadout.States[static_cast<size_t>(Kind)]; }
+	FName GetKeyOf(GTPArsenal::EKind Kind) const;
+
 	/** Gives the carbine (pickup, mission); with ammunition. */
 	void GiveWeapon(GTPArsenal::EKind Kind, int32 Reserve);
 

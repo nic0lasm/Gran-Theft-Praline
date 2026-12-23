@@ -43,7 +43,8 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
 - In the game: `-SkipTitle -TestVehicle -FeelTest -FeelTestQuit` (`GTPFeelTest.h`) presses the player's own keys and
   writes one `feel: ...` line per row of the tables. It makes a bare floor of 500 m, 200 m above the city, with the
   friction of the streets: nothing to run into, with or without traffic. Run it three times: one good run proves
-  nothing. A line with health lost is worth nothing.
+  nothing. A line with health lost is worth nothing. Between the lines on foot and those of the car come four lines on the
+  weapon wheel ([combat.md](combat.md)).
 - Then the player.
 
 ## 4. How it works

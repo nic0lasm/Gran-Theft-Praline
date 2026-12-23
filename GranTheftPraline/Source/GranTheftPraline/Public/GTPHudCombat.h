@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UCanvas;
+class AGTPPlayerController;
 class APlayerController;
 
 /**
@@ -19,4 +20,7 @@ class APlayerController;
 namespace GTPHudCombat
 {
 	bool Draw(UCanvas* Canvas, const APlayerController* Controller, float Scale);
+
+	/** The weapon wheel while its key is held (GTPWeaponWheel.h): a slot a weapon carried, name and rounds in the middle. */
+	void DrawWheel(UCanvas* Canvas, const AGTPPlayerController* Controller, float Scale);
 }
