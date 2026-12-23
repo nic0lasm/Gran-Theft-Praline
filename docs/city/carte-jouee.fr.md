@@ -66,6 +66,11 @@ Une fois pour toutes, hors de l'éditeur : `python tools/city/walkways_off_lanes
 --within=-5400,33400,31300,63000` remet sur les trottoirs les passants qui marchaient sur les voies au nord de la place. Il
 change le fichier des passants, garde le premier à côté (`.before-lanes.csv`), et `--undo` le rend.
 
+Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
+éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs au pied de Louis XIV, lueur au centre).
+Attendu : 103 lampes, 15 lueurs, 4 projecteurs, environ 3,5 lux au milieu. À relancer si l'étape 5 est refaite ; `--undo` rend
+le fichier.
+
 ## Le contrôle des murs
 
 `check_landmark_walls.py` pousse un corps de la taille du héros contre chaque mur des monuments qui remplacent un immeuble,
