@@ -1,0 +1,99 @@
+"""The photographed blocks: plain volumes, windows, cutting along a border, and the script that places them."""
+
+import importlib.util
+import os
+import sys
+import unittest
+
+import numpy as np
+
+CITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+HERE = os.path.join(CITY, "photo_blocks")
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location("photo_blocks_" + name, os.path.join(HERE, name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+try:
+    import cv2  # noqa: F401
+    import shapely
+    from shapely import constrained_delaunay_triangles  # noqa: F401
+    sys.path.insert(0, HERE)
+    solid, b = load("solid"), load("build")
+except ImportError as e:             # the city tools are run by hand: their libraries are not all in the CI
+    solid, b, missing = None, None, str(e)
+
+
+@unittest.skipIf(solid is None, "needs opencv, scipy and shapely 2.1")
+class Volumes(unittest.TestCase):
+    def test_a_volume_is_closed_and_looks_outwards(self):
+        court = shapely.Polygon([(0, 0), (10, 0), (10, 8), (0, 8)], [[(4, 3), (6, 3), (6, 5), (4, 5)]])
+        p, n = solid.prism(court, -1.0, 5.0)
+        p, n, _ = b.facing(p, n)
+        area = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2
+        self.assertAlmostEqual(area[n[:, 1] > 0.5].sum(), 80 - 4)
+        self.assertAlmostEqual(area[n[:, 1] < 0.5].sum(), 6 * (36 + 8))
+        for q, m in zip(p, n):                       # a step along the normal leaves the walls
+            x, _, z = q.mean(0) + 0.01 * m
+            if m[1] < 0.5:
+                self.assertFalse(court.contains(shapely.Point(x, z)))
+
+    def test_the_ground_floor_is_what_is_under_the_level(self):
+        wall = np.array([[(0, 0, 0), (0, 10, 0), (4, 10, 0)], [(0, 0, 0), (4, 10, 0), (4, 0, 0)]], float)
+        p, n = solid.below(wall, np.array([(0, 0, 1.0)] * 2), 3.0)
+        area = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2
+        self.assertAlmostEqual(area, 12.0)
+        self.assertEqual(p[:, :, 1].max(), 3.0)
+        self.assertEqual(len(n), len(p))
+
+    def test_two_buildings_of_a_cell_are_told_apart(self):
+        house = np.array([[(0, 0, 0), (0, 5, 0), (5, 5, 0)], [(0, 0, 0), (5, 5, 0), (5, 0, 0)]], float)
+        self.assertEqual(list(b.buildings(np.concatenate([house, house + 20]))), [0, 0, 1, 1])
+
+
+@unittest.skipIf(solid is None, "needs opencv, scipy and shapely 2.1")
+class Photographs(unittest.TestCase):
+    def test_a_window_whose_other_half_is_lost_is_left_out(self):
+        points = np.arange(24, dtype=float).reshape(-1, 3)
+        out = b.windows(points, np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]]))
+        self.assertEqual(out.shape, (1, 6, 3))
+        self.assertEqual(out[0, 5].tolist(), points[3].tolist())
+
+    def test_cutting_small_keeps_the_surface_and_the_picture(self):
+        p = np.array([[(0, 0, 0), (4, 0, 0), (0, 3, 0)]], float)
+        t = p[:, :, :2] * 40
+        q, uv, (tex,) = b.cut_small(p, t, [np.array([7])], lambda q: np.ones(len(q), bool))
+        area = np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1).sum() / 2
+        self.assertAlmostEqual(area, 6.0)
+        np.testing.assert_allclose(uv, q[:, :, :2] * 40)
+        self.assertLessEqual(np.linalg.norm(q - np.roll(q, 1, 1), axis=2).max(), 0.5)
+        self.assertEqual(set(tex), {7})
+
+    def test_the_pieces_of_an_atlas_do_not_overlap(self):
+        sizes = np.random.default_rng(1).integers(5, 60, (200, 2))
+        at = b.shelves(sizes, 512, 1024)
+        used = np.zeros((1024, 512), int)
+        for (x, y), (w, h) in zip(at, sizes):
+            used[y:y + h, x:x + w] += 1
+        self.assertEqual(used.max(), 1)
+        self.assertEqual(used.sum(), sizes.prod(1).sum())
+        self.assertIsNone(b.shelves(sizes, 128, 128))
+
+
+class Script(unittest.TestCase):
+    def test_it_knows_every_slot_and_every_list_of_the_package(self):
+        with open(os.path.join(CITY, "unreal", "place_photo_blocks.py"), encoding="utf-8") as f:
+            script = f.read()
+        with open(os.path.join(HERE, "build.py"), encoding="utf-8") as f:
+            build = f.read()
+        for word in ('"Photo"', '"Lamp"', '"Plain"', '"stands_for"', '"at_ue_cm"', '"cleared_cells"'):
+            self.assertIn(word, script)
+            self.assertIn(word.strip('"'), build)
+
+
+if __name__ == "__main__":
+    unittest.main()

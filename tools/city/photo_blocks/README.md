@@ -1,0 +1,24 @@
+# Photographed blocks round a square
+
+Round place Bellecour the map had plain volumes with drawn windows, and six cubes on the south side. This tool puts
+the real blocks there: fronts, cornices, chimneys and roofs from the 2023 survey from the air of the Métropole de Lyon,
+with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0).
+
+1. `../photo_fronts/unpack.mjs <folder> ilot-*.glb` decodes the blocks (`assets/geo/processed/photos/lyon-37/`, Git LFS,
+   branch `feat/ville-fidele-7`).
+2. `build.py place-bellecour --src … --gen … --out … --ways …` lays the blocks on the plan of the map. A plain building
+   is replaced when the photographs cover it, down to its ground floor, which stays: the survey does not see the
+   shops. The buildings of rue de la République, made shop by shop, are never touched. The build stops when a new
+   block would stand on a traffic lane or a walkway.
+3. `see.mjs <out>` finds the triangles that somebody on the square or in the streets round it can see: about half.
+4. `build.py … --seen <out>/seen.json` keeps those, packs what they show into one picture a block, and writes the
+   package. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
+   whoever walks.
+5. `../unreal/place_photo_blocks.py` places the package on a copy of the map (`GTP_PHOTO_BLOCKS_MAP`, required).
+
+`place-bellecour.json`: `box` and `walk`, the area and where the eye goes (x, z in metres); `square`, the ring whose plain
+volumes are removed because `../square_set/` puts the real pavilions and kiosks there; `hung`, the fronts that
+`../photo_fronts/` already has; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
+whole.
+
+The package holds photographs: it stays out of Git.
