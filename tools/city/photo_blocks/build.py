@@ -1,0 +1,486 @@
+"""Whole photographed blocks round a square: fronts, cornices and roofs in place of plain volumes.
+
+  python3 build.py place-bellecour --src <decoded blocks> --gen <gen/rue-de-la-republique> --out <folder> [--seen seen.json]
+
+Run twice: the first run writes <out>/scene.bin, from which see.mjs finds the triangles a walker can
+see; the second, with --seen, writes the package that ../unreal/place_photo_blocks.py imports.
+  <block>.glb, T_PhotoBlock_<block>.jpg   what is seen of the block; slot Photo, and slot Lamp: one
+                                          quad a window, its random number in the vertex colour
+  <cell>.glb                              the backdrop cells of the map, without the buildings that are
+                                          now photographed above their ground floor, which stays
+  volumes.glb                             plain volumes 1 m behind the photographs: shade, holes of the
+                                          photographs, and the ground floors where the map has no building
+  blocks.manifest.json                    bounds, counts, texture memory
+See README.md for the sources and their licences.
+"""
+
+import argparse
+import csv
+import json
+import os
+import struct
+import sys
+
+import cv2
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import solid
+from solid import Plan, below, grow, prism, shrink
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TILE = 192               # px: triangles whose centre falls in the same square of a picture move together
+PAD = 4
+SIZES = [(1024, 1024), (2048, 1024), (2048, 2048), (4096, 2048)]
+BEHIND = 1.0             # m, the plain volumes behind the photographs
+LAMP_OUT = 0.06          # m, a lit window in front of its wall
+GROUND_OUT = 0.08        # m, a photographed ground floor in front of the map's
+BULGE = 0.5              # m, how far a front may stand out below its third floor
+PLAIN = "_Cleared"       # the same cell with nothing photographed, only without what stood on the square
+STONE = (200, 190, 172)
+
+
+def read_nodes(path):
+    """The meshes of a generated file: name, translation, triangles, normals and colours by corner."""
+    with open(path, "rb") as f:
+        b = f.read()
+    n = struct.unpack("<I", b[12:16])[0]
+    g, blob = json.loads(b[20:20 + n]), b[28 + n:]
+    kinds = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+    sizes = dict(SCALAR=1, VEC2=2, VEC3=3, VEC4=4)
+
+    def read(i):
+        a = g["accessors"][i]
+        v = g["bufferViews"][a["bufferView"]]
+        k = sizes[a["type"]]
+        out = np.frombuffer(blob, kinds[a["componentType"]], a["count"] * k, v.get("byteOffset", 0) + a.get("byteOffset", 0))
+        return out.reshape(-1, k) if k > 1 else out
+
+    for node in g["nodes"]:
+        if "mesh" not in node:
+            continue
+        for p in g["meshes"][node["mesh"]]["primitives"]:
+            i = read(p["indices"]).astype(np.int64)
+            at = {k: read(v)[i] for k, v in p["attributes"].items()}
+            yield dict(name=node["name"], at=np.array(node.get("translation", (0, 0, 0)), float),
+                       P=at["POSITION"].reshape(-1, 3, 3).astype(float), N=at["NORMAL"].reshape(-1, 3, 3).astype(float),
+                       C=at["COLOR_0"].reshape(-1, 3, 4) if "COLOR_0" in at else None)
+
+
+def buildings(p):
+    """Number of the building of each triangle of a merged cell: they follow one another, and no two
+    buildings share a corner but by chance."""
+    _, inverse = np.unique(p.reshape(-1, 3).round(2), axis=0, return_inverse=True)
+    corner = inverse.reshape(-1, 3)
+    parent = np.arange(corner.max() + 1)
+
+    def root(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a, b, c in corner:
+        parent[root(b)] = root(a)
+        parent[root(c)] = root(a)
+    label = np.array([root(a) for a in corner[:, 0]])
+    return np.concatenate([[0], np.cumsum(np.diff(label) != 0)])
+
+
+def facing(p, n):
+    """The same triangles, each turned to its normal (one normal a triangle, or one a corner)."""
+    face = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    back = (face * (n if n.ndim == 2 else n.mean(1))).sum(1) < 0
+    p, n = p.copy(), n.copy()
+    p[back] = p[back][:, [0, 2, 1]]
+    if n.ndim == 3:
+        n[back] = n[back][:, [0, 2, 1]]
+    return p, n, back
+
+
+def flat_normals(p):
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def windows(points, corners):
+    """The windows (n, 6, xyz) of a mesh of quads: pairs of triangles that share two corners."""
+    out, k = [], 0
+    while k < len(corners):
+        pair = corners[k:k + 2]
+        if len(pair) == 2 and len(set(pair[0]) & set(pair[1])) == 2:
+            a, b, c = pair[0]
+            d = next(iter(set(pair[1]) - set(pair[0])))
+            out.append(points[[a, b, c, a, c, d]])
+            k += 2
+        else:                                # the other half was lost in packing
+            k += 1
+    return np.array(out, float).reshape(-1, 6, 3)
+
+
+class Block:
+    """A decoded block (photo_fronts/unpack.mjs): its photographed triangles and its windows."""
+
+    def __init__(self, name, src, far=False):
+        self.name, self.pictures = name, []
+        p, t, tex, ground, lamps = [], [], [], [], []
+        for suffix in ("" if far else "-pres", "-rdc"):
+            path = os.path.join(src, name + suffix + ".json")
+            if not os.path.exists(path):
+                continue
+            with open(path) as f:
+                d = json.load(f)
+            first = len(self.pictures)
+            self.pictures += [os.path.join(src, "%s%s-%d.png" % (name, suffix, k)) for k in range(len(d["texs"]))]
+            for prim in d["prims"]:
+                i = np.array(prim["I"]).reshape(-1, 3)
+                pos = np.array(prim["P"], float).reshape(-1, 3)[i]
+                if prim["tex"] < 0:          # windows: four corners each, welded when the block was packed
+                    lamps.append(windows(np.array(prim["P"], float).reshape(-1, 3), i))
+                    continue
+                size = np.array(d["texs"][prim["tex"]], float)
+                p.append(pos)
+                t.append(np.array(prim["UV"], float).reshape(-1, 2)[i] * size)
+                tex.append(np.full(len(pos), first + prim["tex"]))
+                ground.append(np.full(len(pos), suffix == "-rdc"))
+        self.p, self.t = np.concatenate(p), np.concatenate(t)
+        self.tex, self.ground = np.concatenate(tex), np.concatenate(ground)
+        self.lamps = np.concatenate(lamps) if lamps else np.zeros((0, 6, 3))
+        self.cut = float(self.p[~self.ground][:, :, 1].min())
+        out = flat_normals(self.p[self.ground])
+        self.p[self.ground] += out[:, None] * GROUND_OUT
+
+    def keep(self, good, lamps):
+        self.p, self.t, self.tex, self.ground = self.p[good], self.t[good], self.tex[good], self.ground[good]
+        self.lamps = self.lamps[lamps]
+
+
+def cut_small(p, t, extra, where, edge=0.5):
+    """The triangles for which where(p) holds, split until no side is longer than `edge`, with their uv
+    and the arrays of `extra` (one row a triangle): what is then taken away leaves a straight border."""
+    done = []
+    while len(p):
+        side = np.linalg.norm(p - np.roll(p, -1, 1), axis=2)
+        long = where(p) & (side.max(1) > edge)
+        done.append((p[~long], t[~long], [e[~long] for e in extra]))
+        p, t, extra, k = p[long], t[long], [np.concatenate([e[long]] * 2) for e in extra], side[long].argmax(1)
+        order = (k[:, None] + np.arange(3)) % 3                       # the longest side first
+        p, t = (np.take_along_axis(v, order[..., None], 1) for v in (p, t))
+        p, t = (np.concatenate([np.stack([v[:, 0], (v[:, 0] + v[:, 1]) / 2, v[:, 2]], 1),
+                                np.stack([(v[:, 0] + v[:, 1]) / 2, v[:, 1], v[:, 2]], 1)]) for v in (p, t))
+    return (np.concatenate([d[0] for d in done]), np.concatenate([d[1] for d in done]),
+            [np.concatenate([d[2][i] for d in done]) for i in range(len(extra))])
+
+
+def flatten(p, plan, taken, top):
+    """The lower floors drawn back to their wall: the survey from the air took the trees before them
+    for balconies of two metres."""
+    far, (row, column) = distance_transform_edt(~taken, return_indices=True)
+    q = p.reshape(-1, 3).copy()
+    out = plan.at(far.astype(np.float32) / solid.K, q[:, [0, 2]])
+    move = (out > BULGE) & (out < 5) & (q[:, 1] < top)
+    foot = np.column_stack([plan.at(column, q[:, [0, 2]]), plan.at(row, q[:, [0, 2]])]) / solid.K + 0.5 / solid.K + plan.low
+    share = ((BULGE + 0.1 * (out - BULGE)) / np.maximum(out, 1e-6))[:, None]
+    q[move] = np.where([True, False, True], (foot + (q[:, [0, 2]] - foot) * share)[:, [0, 0, 1]], q)[move]
+    return q.reshape(p.shape)
+
+
+def soften(p, crease=0.6):
+    """A normal a corner: the mean of the faces that meet there and turn less than `crease` (cosine)."""
+    face = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    unit = face / np.maximum(np.linalg.norm(face, axis=1, keepdims=True), 1e-9)
+    _, inverse = np.unique((p.reshape(-1, 3) * 500).round().astype(np.int64), axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    total = np.zeros((inverse.max() + 1, 3))
+    np.add.at(total, inverse, np.repeat(face, 3, 0))
+    mean = total[inverse]
+    mean /= np.maximum(np.linalg.norm(mean, axis=1, keepdims=True), 1e-9)
+    own = np.repeat(unit, 3, 0)
+    return np.where(((mean * own).sum(1) > crease)[:, None], mean, own).reshape(-1, 3, 3)
+
+
+def shelves(sizes, width, height):
+    """Places (x, y) of rectangles on shelves, tallest first; None when they do not fit."""
+    at, x, y, row = np.zeros((len(sizes), 2), int), 0, 0, 0
+    for i in np.lexsort((-sizes[:, 0], -sizes[:, 1])):
+        w, h = sizes[i]
+        if x + w > width:
+            x, y, row = 0, y + row, 0
+        if w > width or y + h > height:
+            return None
+        at[i] = x, y
+        x, row = x + w, max(row, h)
+    return at
+
+
+def atlas(block, biggest):
+    """One picture with what the kept triangles show, and their new uv (0..1). (picture, uv, scale)."""
+    place = np.floor(block.t.mean(1) / TILE).astype(int)
+    wide = np.ptp(block.t, axis=1).max(1) > 2 * TILE            # the two halves of a whole front: the same frame
+    place[wide] = -1 - (block.t[wide].min(1) // TILE).astype(int)
+    _, group = np.unique(np.column_stack([block.tex, place]), axis=0, return_inverse=True)
+    group = group.reshape(-1)
+    count = group.max() + 1
+    low, high = np.full((count, 2), 1e9), np.full((count, 2), -1e9)
+    np.minimum.at(low, group, block.t.min(1))
+    np.maximum.at(high, group, block.t.max(1))
+    low = np.floor(low)
+    for scale in np.arange(1.0, 0.2, -0.04):
+        sizes = np.ceil((high - low) * scale).astype(int) + 2 * PAD + 1
+        size, at = next(((s, a) for s in SIZES[:SIZES.index(tuple(biggest)) + 1]
+                         if (a := shelves(sizes, *s)) is not None), (None, None))
+        if size:
+            break
+    else:
+        raise RuntimeError(block.name + ": its pictures do not fit")
+    out = np.zeros((size[1], size[0], 3), np.uint8)
+    pictures = {}
+    which = np.zeros(count, int)
+    which[group] = block.tex
+    for g in range(count):
+        if which[g] not in pictures:
+            pictures[which[g]] = cv2.imread(block.pictures[which[g]])
+        w, h = sizes[g]
+        m = np.array([[1 / scale, 0, low[g, 0] - PAD / scale], [0, 1 / scale, low[g, 1] - PAD / scale]])
+        out[at[g, 1]:at[g, 1] + h, at[g, 0]:at[g, 0] + w] = cv2.warpAffine(
+            pictures[which[g]], m, (int(w), int(h)), flags=(cv2.INTER_AREA if scale < 0.6 else cv2.INTER_LINEAR) | cv2.WARP_INVERSE_MAP,
+            borderMode=cv2.BORDER_REPLICATE)
+    empty = (out == 0).all(2)
+    out[empty] = np.median(out[~empty][::97], 0)           # the far mip levels mix with stone, not with black
+    uv = ((block.t - low[group][:, None]) * scale + PAD + at[group][:, None]) / np.array(size, float)
+    return out, uv, float(scale)
+
+
+def write_glb(path, name, slots):
+    """slots: {material: dict(P=, N=, T=, C=)} by corner, metres; C is 0..255 (r, g, b, a)."""
+    blob, views, accs, prims, mats = b"", [], [], [], []
+
+    def put(a, kind, target, **more):
+        nonlocal blob
+        blob += b"\0" * (-len(blob) % 4)
+        views.append(dict(buffer=0, byteOffset=len(blob), byteLength=a.nbytes, target=target))
+        code = {np.dtype(np.uint8): 5121, np.dtype(np.uint32): 5125, np.dtype(np.float32): 5126}[a.dtype]
+        accs.append(dict(bufferView=len(views) - 1, componentType=code, count=len(a), type=kind, **more))
+        blob += a.tobytes()
+        return len(accs) - 1
+
+    for slot, s in slots.items():
+        p, n = s["P"].reshape(-1, 3), s["N"].reshape(-1, 3)
+        t = s["T"].reshape(-1, 2) if "T" in s else np.zeros((len(p), 2))     # none: as the map's own cells
+        c = s["C"].reshape(-1, 4) if "C" in s else np.full((len(p), 4), 255)
+        # welded: Nanite and the ray tracing copy want shared corners
+        key = np.round(np.hstack([p * 1e3, n * 100, t * 8192, c])).astype(np.int64)
+        _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        q = p[first].astype(np.float32)
+        ref = dict(POSITION=put(q, "VEC3", 34962, min=q.min(0).tolist(), max=q.max(0).tolist()),
+                   NORMAL=put(n[first].astype(np.float32), "VEC3", 34962))
+        if "T" in s:
+            ref["TEXCOORD_0"] = put(t[first].astype(np.float32), "VEC2", 34962)
+        if "C" in s:
+            ref["COLOR_0"] = put(c[first].astype(np.uint8), "VEC4", 34962, normalized=True)
+        index = put(inverse.reshape(-1).astype(np.uint32), "SCALAR", 34963)
+        mats.append(dict(name="Block_" + slot, pbrMetallicRoughness=dict(metallicFactor=0.0, roughnessFactor=0.8)))
+        prims.append(dict(attributes=ref, indices=index, material=len(mats) - 1))
+    blob += b"\0" * (-len(blob) % 4)
+    g = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(name=name, mesh=0)],
+             meshes=[dict(name=name, primitives=prims)], materials=mats, accessors=accs, bufferViews=views,
+             buffers=[dict(byteLength=len(blob))])
+    j = json.dumps(g, separators=(",", ":")).encode()
+    j += b" " * (-len(j) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 28 + len(j) + len(blob)))
+        f.write(struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+
+
+def bounds(*parts):
+    p = np.concatenate([a.reshape(-1, 3) for a in parts])[:, [0, 2, 1]] * 100
+    return [round(float(v), 1) for v in [*p.min(0), *p.max(0)]]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("place")
+    ap.add_argument("--src", required=True, help="blocks decoded by photo_fronts/unpack.mjs")
+    ap.add_argument("--gen", required=True, help="the generated street: backdrop.glb, shell.glb, landmarks.glb")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--ways", nargs="*", default=[], help="files of lanes and walkways: nothing new may stand on them")
+    ap.add_argument("--seen", help="what see.mjs found")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(HERE, a.place + ".json"), encoding="utf-8") as f:
+        spec = json.load(f)
+    plan = Plan(spec["box"])
+    ring = np.array(spec["square"], np.float32)
+    blocks = [Block(n, a.src, n in spec.get("far", [])) for n in spec["blocks"]]
+    tops = {b.name: plan.top(b.p[~b.ground]) for b in blocks}
+    photo = np.max(list(tops.values()), 0)
+
+    kit = [n["P"] + n["at"] for f in ("shell.glb", "landmarks.glb") for n in read_nodes(os.path.join(a.gen, f))]
+    kit = plan.top(np.concatenate(kit)) > 1.0                      # drawn shop by shop: never replaced
+
+    # the map's plain buildings: replaced, or gone when they stood for what the square now has
+    cells, taken, gone = {}, np.zeros(plan.shape, bool), 0
+    stay = np.zeros(plan.shape, bool)
+    cut_at = np.full(plan.shape, 9.0, np.float32)
+    for b in blocks:
+        near = grow(tops[b.name] > b.cut, 1.5)
+        cut_at[near] = np.minimum(cut_at[near], b.cut)
+    for node in read_nodes(os.path.join(a.gen, "backdrop.glb")):
+        p = node["P"] + node["at"]
+        label, parts, changed = buildings(node["P"]), [], False
+        cleared = np.ones(len(p), bool)
+        for k in range(label.max() + 1):
+            m = label == k
+            q = p[m]
+            c = q.reshape(-1, 3)[:, [0, 2]]
+            if not ((c > spec["box"][:2]) & (c < spec["box"][2:])).all():
+                parts.append((node["P"][m], node["N"][m], node["C"][m]))
+                continue
+            foot = plan.top(q) != 0
+            if cv2.pointPolygonTest(ring, tuple(map(float, c.mean(0))), False) > 0:
+                changed, gone = True, gone + 1
+                cleared[m] = False
+                continue
+            if foot.sum() == 0 or (photo[foot] > 3).mean() < 0.55 or kit[foot].mean() > 0.3:
+                parts.append((node["P"][m], node["N"][m], node["C"][m]))
+                stay |= foot
+                continue
+            changed, taken = True, taken | foot
+            low, n = below(node["P"][m], node["N"][m].mean(1), float(np.median(cut_at[foot])) + 0.1)
+            if len(low):
+                low, n, _ = facing(low, n)
+                parts.append((low, np.repeat(n[:, None], 3, 1), np.tile(node["C"][m][0, 0], (len(low), 3, 1))))
+        if changed:
+            cells[node["name"]] = [np.concatenate([part[i] for part in parts]) for i in range(3)] + [node["at"]]
+        if not cleared.all():
+            cells[node["name"] + PLAIN] = [node[k][cleared] for k in "PNC"] + [node["at"]]
+
+    # photographs stand where the map's own shops and houses do not
+    closed = kit | (stay & ~taken)
+    round_kit = grow(kit, 2.0) & ~taken            # a cornice of theirs that the photograph has too
+    room = (photo > 3) & ~round_kit & ~(stay & ~taken)
+    shut = (grow(closed, 0.3) & ~grow(taken, 0.5)) | round_kit
+
+    def free(tri):
+        return plan.at(shut, tri.mean(1)[:, [0, 2]]) == 0
+
+    border = grow(round_kit, 1.5) & ~shrink(round_kit, 1.5)
+    for b in blocks:
+        b.p, b.t, (b.tex, b.ground) = cut_small(b.p, b.t, [b.tex, b.ground],
+                                                lambda p: plan.at(border, p.mean(1)[:, [0, 2]]) != 0)
+        if taken[tops[b.name] > 3].mean() > 0.5:
+            b.p = np.where(b.ground[:, None, None], b.p, flatten(b.p, plan, taken, b.cut + 5.5))
+        hung = np.ones(len(b.p), bool)                       # fronts that place_photo_fronts.py has already
+        for x0, z0, x1, z1 in spec.get("hung", {}).get(b.name, []):
+            line, c = np.array([x1 - x0, z1 - z0]), b.p.mean(1)[:, [0, 2]] - (x0, z0)
+            along, off = c @ line / (line @ line), np.abs(c @ (-line[1], line[0])) / np.hypot(*line)
+            hung &= ~((along > 0) & (along < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
+        b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
+
+    # what stands behind them, and the ground floors of the blocks the map does not have
+    vp, vn = [], []
+    roof = cv2.erode(photo, np.ones((2 * solid.K + 1,) * 2))
+    inner = cv2.morphologyEx(room.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9))).astype(bool)
+    inner = shrink(inner & ~plan.walls([b.p[~b.ground] for b in blocks]), BEHIND)      # a front may stand back
+    inner = grow(shrink(inner, 1.2), 1.2)                       # no slivers
+    level = -2.2
+    while level < roof.max():
+        for poly in plan.polygons(inner & (roof > level + 3.2), simple=0.9, least=20.0):
+            t, n = prism(poly, level, level + 3.0)
+            vp.append(t)
+            vn.append(n)
+        level += 3.0
+    for b in blocks:
+        bare = (tops[b.name] > 3) & room & ~grow(taken, 1.0)
+        for poly in plan.polygons(cv2.morphologyEx(bare.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7))), least=25.0):
+            t, n = prism(poly, -2.2, b.cut + 0.1, cap=False)
+            vp.append(t)
+            vn.append(n)
+    new = np.zeros(plan.shape, bool)
+    for b in blocks:
+        new |= (tops[b.name] > 3) & room & ~grow(taken, 1.0)
+    for path in a.ways:
+        with open(path, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                way = np.array([[float(v) / 100 for v in q.split()[:2]] for q in r["points_ue_cm"].split(";")])
+                for s, e in zip(way, way[1:]):
+                    line = s + (e - s) * np.linspace(0, 1, int(np.hypot(*(e - s))) + 2)[:, None]
+                    hit = plan.at(new, line)
+                    if hit.any():
+                        raise RuntimeError("a new block stands on %s at %s" % (os.path.basename(path), line[hit.argmax()].round(1)))
+    vp, vn, _ = facing(np.concatenate(vp), np.concatenate(vn))
+
+    if not a.seen:
+        other = np.concatenate([c[0] + c[3] for n, c in cells.items() if not n.endswith(PLAIN)] + [vp])
+        tris = np.concatenate([b.p for b in blocks] + [b.lamps.reshape(-1, 3, 3) for b in blocks] + [other])
+        c = tris.mean(1)
+        solids = [n["P"] + n["at"] for f in ("shell.glb", "landmarks.glb") for n in read_nodes(os.path.join(a.gen, f))]
+        tris = np.concatenate([tris, *solids])
+        open_ground = ~grow((photo > 3) | kit | stay | taken, 1.2)
+        step = spec.get("step", 24)
+        eyes = [(x, z) for x in np.arange(spec["walk"][0], spec["walk"][2], step) for z in np.arange(spec["walk"][1], spec["walk"][3], step)
+                if plan.at(open_ground, (x, z))]
+        with open(os.path.join(a.out, "scene.bin"), "wb") as f:
+            f.write(tris.astype("<f4").tobytes())
+        with open(os.path.join(a.out, "scene.json"), "w") as f:
+            json.dump(dict(triangles=len(tris), wanted=int(sum(len(b.p) + 2 * len(b.lamps) for b in blocks)),
+                           eyes=[[float(x), spec["eye"], float(z)] for x, z in eyes]), f)
+        print("scene", len(tris), "triangles", len(eyes), "eyes", "cells", list(cells), "gone", gone)
+        cv2.imwrite(os.path.join(a.out, "plan.png"), np.dstack([taken * 255, room * 255, stay * 120 + kit * 135]).astype(np.uint8))
+        return
+
+    seen = np.zeros(sum(len(b.p) + 2 * len(b.lamps) for b in blocks), bool)
+    with open(a.seen) as f:
+        seen[json.load(f)] = True
+    manifest = dict(place=a.place, blocks=[], cells=[], cleared_cells=[], removed_from_backdrop=gone)
+    at = 0
+    lamp_at = sum(len(b.p) for b in blocks)
+    rng = np.random.default_rng(7)
+    for b in blocks:
+        mine = seen[at:at + len(b.p)]
+        at += len(b.p)
+        lit = seen[lamp_at:lamp_at + 2 * len(b.lamps)].reshape(-1, 2).any(1)
+        lamp_at += 2 * len(b.lamps)
+        # two rings round what is seen, so that no hole opens between two places the eye was put
+        _, corner = np.unique((b.p.reshape(-1, 3) * 100).round().astype(np.int64), axis=0, return_inverse=True)
+        corner = corner.reshape(-1, 3)
+        for _ in range(2):
+            hot = np.zeros(corner.max() + 1, bool)
+            hot[corner[mine]] = True
+            mine = hot[corner].any(1)
+        b.keep(mine | (b.name in spec.get("whole", [])), lit)
+        if len(b.p) < 50:
+            continue
+        picture, uv, scale = atlas(b, spec.get("biggest", {}).get(b.name, (2048, 2048)))
+        cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
+        slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
+        if len(b.lamps):
+            q = b.lamps.reshape(-1, 3, 3)
+            n = flat_normals(q)
+            r = np.repeat(rng.integers(0, 256, len(b.lamps)), 6)
+            corner = np.tile([[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]], (len(b.lamps), 1)).astype(float)
+            slots["Lamp"] = dict(P=q + n[:, None] * LAMP_OUT, N=np.repeat(n[:, None], 3, 1), T=corner,
+                                 C=np.column_stack([r, r, r, np.full(len(r), 255)]))
+        write_glb(os.path.join(a.out, b.name + ".glb"), b.name, slots)
+        manifest["blocks"].append(dict(name=b.name, triangles=len(b.p), windows=len(b.lamps), slots=list(slots),
+                                       texture=[picture.shape[1], picture.shape[0]], scale=round(scale, 2),
+                                       bounds_ue_cm=bounds(*[s["P"] for s in slots.values()])))
+    for name, (p, n, c, where) in cells.items():
+        write_glb(os.path.join(a.out, name + ".glb"), name, dict(Plain=dict(P=p, N=n, C=c)))
+        manifest["cells" if not name.endswith(PLAIN) else "cleared_cells"].append(
+            dict(name=name, stands_for=name.replace(PLAIN, ""), triangles=len(p), bounds_ue_cm=bounds(p),
+                 at_ue_cm=[round(float(v), 1) for v in where[[0, 2, 1]] * 100]))
+    colour = np.tile([*STONE, 255], (len(vp) * 3, 1))
+    write_glb(os.path.join(a.out, "volumes.glb"), "volumes", dict(Plain=dict(P=vp, N=np.repeat(vn[:, None], 3, 1), C=colour)))
+    manifest["volumes"] = dict(name="volumes", triangles=len(vp), bounds_ue_cm=bounds(vp))
+    manifest["texture_mb"] = round(sum(w * h / 2 * 4 / 3 for w, h in (b["texture"] for b in manifest["blocks"])) / 1e6, 1)
+    with open(os.path.join(a.out, "blocks.manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=1)
+    for b in manifest["blocks"]:
+        print(b["name"], b["triangles"], b["windows"], b["texture"], b["scale"])
+    print("cells", [(c["name"], c["triangles"]) for c in manifest["cells"]], "volumes", len(vp), "MB", manifest["texture_mb"], "gone", gone)
+
+
+if __name__ == "__main__":
+    main()

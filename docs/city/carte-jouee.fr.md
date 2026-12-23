@@ -41,7 +41,11 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 5. `place_square_set.py`, avec `GTP_SQUARE_MAP` : les monuments, les pavillons, les kiosques, les jeux et la grande roue de
    la place Bellecour (`tools/city/square_set/README.md`). Attendu au rapport : 12 entrées dans `meshes`, `stand_ins` 18,
    `cleared` 8, `lights` 25, `errors` vide. Il ajoute ses 25 lampes à `NightLights.csv`, dont il garde l'état d'avant ;
-6. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+6. `place_photo_blocks.py`, avec `GTP_PHOTO_BLOCKS_MAP` : les immeubles réels autour de la place, façades et toits
+   photographiés, à la place des volumes unis (`tools/city/photo_blocks/README.md`). Attendu au rapport : 26 entrées dans
+   `blocks`, 6 dans `cells`, `placed` 27, `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
+   des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
+7. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 ## Le contrôle des murs
 
