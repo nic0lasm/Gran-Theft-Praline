@@ -36,6 +36,7 @@ import unreal
 REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
+import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
@@ -303,6 +304,8 @@ def import_rim(meta, stone):
         raise RuntimeError("%s: bounds %s, expected %s" % (meta["name"], [round(v) for v in got], meta["bounds_ue_cm"]))
     for i in range(len(mesh.get_editor_property("static_materials"))):
         mesh.set_material(i, stone)
+    if walk_through.bare(unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem), mesh):    # the importer's hull
+        raise RuntimeError("%s keeps a simple collision" % meta["name"])
     body = mesh.get_editor_property("body_setup")
     if body is not None:
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)

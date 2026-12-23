@@ -13,7 +13,10 @@ he is stopped, a step back. Report, Saved/CityImport/landmark_walls_report.json,
   through    nothing stopped him within 2 m behind the wall
   in_wall    stopped more than 3 cm inside the wall that is seen, with the depth
   held       stopped, and what holds him keeps him from stepping back
-"ok" is true when the last three are empty everywhere.
+"ok" is true when the last three are empty everywhere, and when "solid" is empty: what
+place_photo_blocks.py and place_square_set.py put there to be walked through and still stops somebody.
+"hulls": every mesh of the map that stops somebody with a convex hull more than 4 m wide, which may hang
+over a street: to read, most are the simple shape of a tree or of a piece of a pack.
 """
 
 import json
@@ -27,10 +30,12 @@ REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(u
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
 import squares  # noqa: E402
+import walk_through  # noqa: E402
 import wall_walk  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 LANDMARK_FOLDER = "City/Landmarks"
+FREE = ("PhotoBlock_", "Square_wheel-", "Square_Trees")      # nobody bumps into these
 HALF_HEIGHT_CM = 88.0
 STEP_UP_CM = 45.0           # he climbs what is lower: the body is tried above it
 BACK_CM = 60.0
@@ -128,7 +133,13 @@ def main():
                 report["landmarks"][key] = walk(world, squares.to_ue(ring), origin.z - extent.z)
         if not report["landmarks"]:
             raise RuntimeError("no landmark that stands for a building in this map")
-        report["ok"] = all(not w[k] for w in report["landmarks"].values() for k in ("through", "in_wall", "held"))
+        report.update(walk_through.audit(
+            ((a.get_actor_label(), c, a.get_actor_label().startswith(FREE) and a.get_actor_label() != "PhotoBlock_volumes")
+             for a in actor_sub.get_all_level_actors() for c in a.get_components_by_class(unreal.StaticMeshComponent)),
+            unreal.CollisionEnabled.NO_COLLISION, unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem),
+            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE))
+        report["ok"] = not report["solid"] and all(
+            not w[k] for w in report["landmarks"].values() for k in ("through", "in_wall", "held"))
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)
