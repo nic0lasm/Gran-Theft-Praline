@@ -232,6 +232,12 @@ def along(line, xz):
     return (xz - a) @ d / (d @ d), np.abs((xz - a) @ (-d[1], d[0])) / np.hypot(*d)
 
 
+def torn(p, line, high):
+    """The triangles of a front that the map draws itself up to `high`."""
+    share, off = along(line, p.mean(1)[:, [0, 2]])
+    return (share > -0.01) & (share < 1) & (off < 1.5) & (p[:, :, 1].mean(1) < high)
+
+
 def by_a_line(lines, tris):
     """Which triangles stand on one of the lines (within a metre), and up to which height that line goes."""
     top = np.full(len(tris), -np.inf)
@@ -485,13 +491,16 @@ def main():
                                                 lambda p: plan.at(border, p.mean(1)[:, [0, 2]]) != 0)
         if taken[tops[b.name] > 3].mean() > 0.5:
             b.p = np.where(b.ground[:, None, None], b.p, flatten(b.p, plan, taken, b.cut + 5.5))
+        for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):       # a straight border under the eaves
+            b.p, b.t, (b.tex, b.ground) = cut_small(
+                b.p, b.t, [b.tex, b.ground], lambda p: torn(p, (x0, z0, x1, z1), np.inf)
+                & (p[:, :, 1].min(1) < high) & (p[:, :, 1].max(1) > high), 0.3)
         hung = np.ones(len(b.p), bool)                       # fronts that place_photo_fronts.py has already
         for x0, z0, x1, z1 in spec.get("hung", {}).get(b.name, []):
             share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
             hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
         for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):
-            share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
-            hung &= ~((share > -0.01) & (share < 1) & (off < 1.5) & (b.p[:, :, 1].mean(1) < high))
+            hung &= ~torn(b.p, (x0, z0, x1, z1), high)
         b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
 
     # what stands behind them, and the ground floors of the blocks the map does not have

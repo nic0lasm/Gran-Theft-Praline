@@ -142,6 +142,14 @@ class Photographs(unittest.TestCase):
         self.assertLess(np.hypot(*np.array(core.exterior.coords).T).max(), 4)           # hidden inside the tower
         self.assertGreater(high, 8)
 
+    def test_a_drawn_side_ends_at_its_eaves(self):
+        wall = np.array([[(0, 0, 0), (8, 0, 0), (8, 30, 0)], [(0, 0, 0), (8, 30, 0), (0, 30, 0)]], float)
+        line = (0, 0, 8, 0)
+        p, _, _ = b.cut_small(wall, np.zeros((2, 3, 2)), [np.zeros(2)], lambda q: b.torn(q, line, np.inf)
+                              & (q[:, :, 1].min(1) < 22) & (q[:, :, 1].max(1) > 22), 0.3)
+        left = p[~b.torn(p, line, 22)]
+        self.assertGreater(left[:, :, 1].min(), 21.6)
+
     def test_a_window_without_its_wall_does_not_shine_in_the_air(self):
         wall = np.array([[[0, 0, 0], [9, 0, 0], [9, 9, 0]], [[0, 0, 0], [9, 9, 0], [0, 9, 0]]], float)
         pane = np.array([[2, 2, 0.1], [3, 2, 0.1], [3, 3, 0.1], [2, 2, 0.1], [3, 3, 0.1], [2, 3, 0.1]])
