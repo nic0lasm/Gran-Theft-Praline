@@ -90,8 +90,23 @@ static void TestControls()
 		}
 	}
 	CHECK(OnFootRows <= 10);
-	CHECK(std::strcmp(KeysFor("controls.move", false, true), "W A S D") == 0);
-	CHECK(std::strcmp(KeysFor("controls.recenter", true, false), "") == 0);
+	CHECK(std::strcmp(KeysFor("controls.move", false, true, ELanguage::French), "W A S D") == 0);
+	CHECK(std::strcmp(KeysFor("controls.recenter", true, false, ELanguage::French), "") == 0);
+	// A key is named in one language, the one of the game.
+	CHECK(std::strcmp(KeysFor("controls.run", false, false, ELanguage::French), "Maj") == 0);
+	CHECK(std::strcmp(KeysFor("controls.run", false, false, ELanguage::English), "Shift") == 0);
+	CHECK(std::strcmp(KeysFor("controls.pause", false, false, ELanguage::English), "Esc") == 0);
+	CHECK(std::strcmp(KeysFor("controls.map", true, false, ELanguage::French), "Croix \xE2\x86\x91") == 0);
+	for (const FKeyName& Name : KeyNames)
+	{
+		bool bUsed = false;
+		for (const FControlRow& Row : ControlRows)
+		{
+			bUsed = bUsed || std::strcmp(Row.Azerty, Name.French) == 0 || std::strcmp(Row.Gamepad, Name.French) == 0;
+		}
+		CHECK(bUsed);
+	}
+	CHECK(FindEntry("message.no_room_to_exit") && FindEntry("message.lose_police") && FindEntry("prompt.enter_vehicle"));
 	for (std::size_t i = 0; i < ControlRowCount; ++i)
 	{
 		CHECK(FindEntry(ControlRows[i].ActionKey) != nullptr);

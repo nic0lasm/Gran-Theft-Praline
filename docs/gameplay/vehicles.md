@@ -108,6 +108,7 @@ to author in the editor. AZERTY by default, QWERTY with `-Qwerty` or
 | Brake / reverse | S, ↓ | S, ↓ | left trigger |
 | Steer | Q / D, ← / → | A / D, ← / → | left stick |
 | Handbrake | Space | Space | RB |
+| Horn | H | H | Left stick click |
 | Look | mouse | mouse | right stick |
 | Look behind | C | C | right stick click |
 | Interior / chase view | V | V | View |

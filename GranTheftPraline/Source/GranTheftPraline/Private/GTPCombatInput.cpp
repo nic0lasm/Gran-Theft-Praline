@@ -69,6 +69,10 @@ void UGTPCombatInput::Bind(APlayerController* Controller)
 		Context->MapKey(FirstSlot, EKeys::One);
 		Context->MapKey(SecondSlot, EKeys::Two);
 		Context->MapKey(ThirdSlot, EKeys::Three);
+		// The same three keys of a French keyboard: the engine names a key by what it types without Shift, & é ".
+		Context->MapKey(FirstSlot, EKeys::Ampersand);
+		Context->MapKey(SecondSlot, EKeys::E_AccentAigu);
+		Context->MapKey(ThirdSlot, EKeys::Quote);
 
 		// At the wheel: the triggers drive, so the gamepad aims with the left bumper.
 		VehicleContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Combat_Vehicle"), RF_Transient);
