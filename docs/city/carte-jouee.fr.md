@@ -45,7 +45,10 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    photographiés, à la place des volumes unis (`tools/city/photo_blocks/README.md`). Attendu au rapport : 26 entrées dans
    `blocks`, 6 dans `cells`, `placed` 27, `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0` ;
-7. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
+7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
+   haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `errors` vide ;
+   `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
+8. `check_landmark_walls.py`, qui ne change rien : `ok` doit valoir `true`.
 
 ## Le contrôle des murs
 

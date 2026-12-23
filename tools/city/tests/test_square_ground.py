@@ -1,0 +1,127 @@
+"""The ground of the square: filling, hedges, grain, and the place it takes in the city material."""
+
+import importlib.util
+import os
+import sys
+import types
+import unittest
+
+CITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+
+def load(name, *path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(CITY, *path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+try:
+    import numpy as np
+    b = load("square_ground_build", "square_ground", "build.py")
+except ImportError:             # the city tools are run by hand: their libraries are not all in the CI
+    b = None
+
+
+@unittest.skipIf(b is None, "needs opencv and numpy")
+class Ground(unittest.TestCase):
+    def test_a_hole_is_filled_along_the_rows_and_nothing_else_moves(self):
+        h, w, along = 120, 200, 0.379
+        ys, xs = np.mgrid[:h, :w]
+        img = np.where(((ys - along * xs) % 20 < 10)[..., None], 200, 80).astype(np.uint8).repeat(3, 2)
+        hole = np.zeros((h, w), bool)
+        hole[50:80, 90:120] = True
+        broken = img.copy()
+        broken[hole] = 0
+        done = b.fill_rows(broken, hole, along)
+        self.assertLess(np.abs(done[55:75, 95:115].astype(int) - img[55:75, 95:115]).mean(), 20)
+        self.assertTrue((done[:40] == img[:40]).all())
+
+    def test_a_hedge_leaves_a_way_through_where_people_walk(self):
+        path = np.array([(5.0, z / 2) for z in range(-20, 21)])
+        pieces, left_out = b.hedge_pieces([[0, 0, 20, 0, 3]], path, None, lambda x, z: -1.0)
+        self.assertEqual(len(pieces) + left_out, 10)
+        self.assertGreater(left_out, 0)
+        for x, _, z, _, length, _ in pieces:
+            self.assertGreater(abs(x / 100 - 5.0) - length / 200, 0.8)
+            self.assertEqual(z, -100.0)
+
+    def test_the_grain_changes_nothing_on_average_and_repeats_without_a_seam(self):
+        tile, normal = b.detail(size=256)
+        for c in range(3):
+            self.assertAlmostEqual(tile[..., c].mean() / 255, 0.5, delta=0.02)
+        n = normal.astype(int)
+        inside = np.abs(n[:, 1:] - n[:, :-1]).mean()
+        self.assertLess(np.abs(n[:, 0] - n[:, -1]).mean(), 1.5 * inside)
+        self.assertLess(np.abs(n[0] - n[-1]).mean(), 1.5 * inside)
+
+
+class Node:
+    count = 0
+
+    def __init__(self, *inputs, description=""):
+        Node.count += 1
+        self.name, self.fed, self.description = "%s_%d" % (type(self).__name__, Node.count), list(inputs), description
+
+    def get_name(self):
+        return self.name
+
+    def get_editor_property(self, key):
+        return getattr(self, key)
+
+
+KINDS = ("LinearInterpolate", "Custom", "Constant", "Constant3Vector", "Multiply", "Add")
+L, C, K, V, M, A = (type("MaterialExpression" + k, (Node,), {}) for k in KINDS)
+
+
+class Material(unittest.TestCase):
+    """The order of apply_city_materials.ground_material(): far view, square, border, river, weather."""
+
+    def script(self):
+        unreal = types.ModuleType("unreal")
+        for k, cls in zip(KINDS, (L, C, K, V, M, A)):
+            setattr(unreal, "MaterialExpression" + k, cls)
+        prop = types.SimpleNamespace(MP_BASE_COLOR=0, MP_ROUGHNESS=1, MP_NORMAL=2)
+        unreal.MaterialProperty = prop
+        unreal.EditorAssetLibrary = None
+        unreal.AssetToolsHelpers = types.SimpleNamespace(get_asset_tools=lambda: None)
+        unreal.MaterialEditingLibrary = types.SimpleNamespace(
+            get_material_property_input_node=lambda m, p: m[p], get_inputs_for_material_expression=lambda m, e: e.fed)
+        unreal.Paths = types.SimpleNamespace(convert_relative_path_to_full=lambda p: p, project_dir=lambda: os.path.join(CITY, "..", "x"))
+        with open(os.path.join(CITY, "unreal", "place_square_ground.py"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.rstrip().endswith("\nmain()"))
+        old, sys.modules["unreal"] = sys.modules.get("unreal"), unreal
+        try:
+            space = {"__file__": "place_square_ground.py", "__name__": "place"}
+            exec(compile(text.rstrip()[:-len("main()")], "place_square_ground.py", "exec"), space)  # noqa: S102
+        finally:
+            sys.modules.pop("unreal")
+            if old is not None:
+                sys.modules["unreal"] = old
+        return space
+
+    def material(self, grains=1):
+        inside, border, keep, water = M(K(), K()), M(K(), K()), K(), K()
+        slabs = L(V(), M(V(), K()), K())
+        far = L(V(), slabs, keep)
+        tone = L(V(), V(), A(C(description="SandGrain"), K()) if grains else K())
+        sand = L(far, tone, inside)
+        colour = M(L(L(sand, V(), border), V(), water), K())
+        rough = L(L(K(), K(), keep), K(), inside)
+        normal = L(L(V(), V(), K()), V(), inside)
+        return (colour, L(L(rough, K(), water), K(), K()), L(normal, V(), water)), sand, rough, normal
+
+    def test_the_sand_is_found_in_the_colour_the_roughness_and_the_normal(self):
+        s = self.script()
+        mat, sand, rough, normal = self.material()
+        self.assertEqual(s["find_sand"](s["Walk"](mat)), (sand.name, rough.name, normal.name))
+
+    def test_a_ground_without_that_sand_is_refused(self):
+        s = self.script()
+        with self.assertRaises(RuntimeError):
+            s["find_sand"](s["Walk"](self.material(grains=0)[0]))
+
+
+if __name__ == "__main__":
+    unittest.main()

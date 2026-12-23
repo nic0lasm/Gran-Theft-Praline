@@ -41,7 +41,7 @@ class MapGuard(unittest.TestCase):
 
     def test_the_scripts_ask_the_guard_before_they_open_a_map(self):
         for script in ("fix_blade_signs.py", "fix_perched_props.py", "place_photo_fronts.py", "place_square_set.py",
-                       "place_photo_blocks.py"):
+                       "place_photo_blocks.py", "place_square_ground.py"):
             with open(os.path.join(CITY, "unreal", script), encoding="utf-8") as f:
                 body = f.read().split("def main():")[1]
             guard = body.index("map_guard.copy_only(")
