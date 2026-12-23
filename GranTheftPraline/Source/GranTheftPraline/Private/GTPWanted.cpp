@@ -908,6 +908,7 @@ bool AGTPPoliceDirector::FindSpawnPoint(const FVector& PlayerLocation, int32& Ou
 			++NoGround;
 			continue;
 		}
+		Network->KeepOnRoad(Lane, Ground, TEXT("a new police car"));
 		Location.Z = Ground.ImpactPoint.Z + 40.f;
 		bool bFree = true;
 		for (const FVector& Other : CarsOnTheRoad)
@@ -988,6 +989,7 @@ bool AGTPPoliceDirector::FindUpstreamPoint(const FVector& PlayerLocation, int32&
 		{
 			return false;
 		}
+		Network->KeepOnRoad(InLane, Ground, TEXT("a new police car"));
 		Location.Z = Ground.ImpactPoint.Z + 40.f;
 		for (const FVector& Other : CarsOnTheRoad)
 		{
@@ -1096,6 +1098,7 @@ bool AGTPPoliceDirector::FindInterceptPoint(const FVector& PlayerLocation, int32
 		{
 			return false;
 		}
+		Network->KeepOnRoad(InLane, Ground, TEXT("a new police car"));
 		Location.Z = Ground.ImpactPoint.Z + 40.f;
 		for (const FVector& Other : CarsOnTheRoad)
 		{
@@ -1477,6 +1480,7 @@ bool AGTPPoliceDirector::PlaceRoadblockCar(const APawn& Player, int32 CarIndex, 
 		GTP_TRACE(LogGTPWanted, TEXT("police: roadblock site refused at %.0f m: %s"), Distance * 0.01, bGround ? TEXT("in the player's view") : TEXT("no ground"));
 		return false;
 	}
+	Network->KeepOnRoad(INDEX_NONE, Ground, TEXT("a roadblock"));
 	// Two cars nose to tail at an angle across the lane (a V): the first on the lane axis, the second a car's width further.
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Along).GetSafeNormal();
 	const float Side = CarIndex % 2 == 0 ? 1.f : -1.f;

@@ -252,6 +252,14 @@ No water plugin and no physics volume: plain overlap events, nearly free on the 
   (`UGTPAIDriverComponent::GetLimit`): the probe's hit (a car, a pawn, anything else), the queue along the lanes, the
   red light, the stop line of a junction another car crosses, a hold (reaction, stop asked by the player), wedged
   (pushing a second without moving, or backing off).
+- The road's height under a lane (`GTPStreetHeight.h`, tested by `tools/vehicles/wanted_sim/street_height_test.cpp`): a car
+  slid far from the player, a far car, a police car or a roadblock takes its height from a trace started 3 to 5 m above it.
+  Where the photographed front of a building comes out over the lane, that trace meets the cornice, and the next one, started
+  from there, the roof: three cars drove at roof height rue Simon Maupin (visit of 23 December). The network now works out
+  the road of the whole lane once: every 5 m all the static surfaces under it, and through them the way that rises and falls
+  least. A height more than 1 m above that road is not taken ("traffic road: lane N at (X Y): something ... above the road
+  ... is not taken for it", once per lane). Every 10 s, "traffic road: N car(s) more than 1 m above the road of their lane
+  now" must say 0, and each such car gets its own line. `-TrafficRoad=0`: the heights as they were.
 - Where the driven cars are (candidate 61): made out of sight 40 to 150 m from the player and taken away past 150 m
   out of sight (`MaxCarDistance`, `-TrafficRing=M`; logged at start as "traffic: driven cars made out of sight ...").
   At 250 m, gate 59's default pass ended with 19 of its 22 driven cars past the ghost distance (90 m): spread over a

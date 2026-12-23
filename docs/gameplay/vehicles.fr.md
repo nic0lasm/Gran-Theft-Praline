@@ -261,6 +261,16 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   (`UGTPAIDriverComponent::GetLimit`) : ce que touche la sonde (une voiture, un pion, autre chose), la file le long des
   voies, le feu rouge, la ligne d'arrêt d'un carrefour qu'une autre voiture traverse, une retenue (réaction, arrêt
   demandé par le joueur), coincée (pousse une seconde sans avancer, ou recule pour se dégager).
+- La hauteur de la chaussée sous une voie (`GTPStreetHeight.h`, testé par
+  `tools/vehicles/wanted_sim/street_height_test.cpp`) : une voiture qui glisse loin du joueur, une voiture lointaine, une
+  voiture de police ou un barrage prennent leur hauteur d'un tracé parti 3 à 5 m au-dessus. Là où la façade photographiée
+  d'un immeuble dépasse sur la voie, ce tracé rencontre la corniche, puis le suivant, parti de là, le toit : trois voitures
+  roulaient à hauteur des toits rue Simon Maupin (visite du 23 décembre). Le réseau calcule maintenant une fois la chaussée
+  de toute la voie : tous les 5 m, toutes les surfaces fixes dessous, et à travers elles le chemin qui monte et descend le
+  moins. Une hauteur à plus de 1 m au-dessus de cette chaussée n'est pas prise (« traffic road: lane N at (X Y): something
+  ... above the road ... is not taken for it », une fois par voie). Toutes les 10 s, « traffic road: N car(s) more than 1 m
+  above the road of their lane now » doit dire 0, et chaque voiture dans ce cas a sa ligne. `-TrafficRoad=0` : les hauteurs
+  d'avant.
 - Où sont les voitures pilotées (candidat 61) : créées hors de la vue entre 40 et 150 m du joueur, retirées au-delà
   de 150 m hors de la vue (`MaxCarDistance`, `-TrafficRing=M` ; ligne au démarrage « traffic: driven cars made out of
   sight ... »). À 250 m, la passe default de la porte 59 finissait avec 19 de ses 22 voitures pilotées au-delà de la

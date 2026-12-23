@@ -193,6 +193,8 @@ float AGTPFarTraffic::GroundZ(int32 Lane, int32 Point)
 		const FVector Top(Points[Point].X, Points[Point].Y, Points[Point].Z + 500.0);
 		Heights[Point] = GetWorld()->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0.0, 0.0, 2500.0), Objects, Params)
 			? static_cast<float>(Hit.ImpactPoint.Z) : static_cast<float>(Points[Point].Z);
+		// Not the cornice of a building that comes out over the lane.
+		Network->KeepOnRoad(Lane, Points[Point], Heights[Point], TEXT("a far car"));
 	}
 	return Heights[Point];
 }

@@ -7,6 +7,7 @@
 #include "GTPLooseThings.h"
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
+#include "GTPStreetHeight.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "GTPCarPaint.h"
@@ -654,6 +655,11 @@ bool UGTPAIDriverComponent::FindGround(const AGTPVehicle* Vehicle, const FVector
 		return false;
 	}
 	OutZ = static_cast<float>(Hit.ImpactPoint.Z);
+	// The road, not a cornice over it: from one to the next, cars climbed to the roofs (visit of 23/12).
+	if (Network.IsValid() && Route.Num() > 0)
+	{
+		Network->KeepOnRoad(Route[0], Location, OutZ, *Vehicle->GetName());
+	}
 	return true;
 }
 
@@ -1629,6 +1635,146 @@ void AGTPTrafficNetwork::MarkNeverEnding(TArray<FGTPTrafficLane>& InLanes)
 	}
 }
 
+bool AGTPTrafficNetwork::RoadHeight(int32 Lane, const FVector& At, float& OutZ) const
+{
+	if (!Lanes.IsValidIndex(Lane) || Lanes[Lane].Points.Num() < 2 || !GetWorld())
+	{
+		return false;
+	}
+	FLaneRoad& Road = LaneRoads.FindOrAdd(Lane);
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Road.bKnown && Now < Road.LookAgainAt)
+	{
+		return false;
+	}
+	if (!Road.bKnown)
+	{
+		// Every 5 m of the lane, the surfaces under it from 5 m above the street: static things only, one after the other.
+		const TArray<FVector>& Points = Lanes[Lane].Points;
+		std::vector<GTPStreetHeight::FSample> Samples;
+		Road.Places.Reset();
+		float Along = 0.f;
+		int32 Met = 0;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			const float Length = Index + 1 < Points.Num() ? static_cast<float>(FVector::Dist2D(Points[Index], Points[Index + 1])) : 0.f;
+			const int32 Steps = FMath::Clamp(FMath::CeilToInt32(Length / 500.f), 1, 40);
+			for (int32 Step = 0; Step < Steps; ++Step)
+			{
+				const float Part = static_cast<float>(Step) / static_cast<float>(Steps);
+				const FVector Place = Index + 1 < Points.Num() ? FMath::Lerp(Points[Index], Points[Index + 1], static_cast<double>(Part)) : Points[Index];
+				GTPStreetHeight::FSample& Sample = Samples.emplace_back();
+				Sample.Along = Along + Length * Part;
+				Road.Places.Add(Place);
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPLaneRoad), false, this);
+				const FCollisionObjectQueryParams Built(ECC_WorldStatic);
+				for (int32 Surface = 0; Surface < 5; ++Surface)
+				{
+					FHitResult Hit;
+					if (!GetWorld()->LineTraceSingleByObjectType(Hit, Place + FVector(0.0, 0.0, 500.0), Place - FVector(0.0, 0.0, 2000.0), Built, Params))
+					{
+						break;
+					}
+					if (!Hit.bStartPenetrating)
+					{
+						Sample.Heights.push_back(static_cast<float>(Hit.ImpactPoint.Z));
+					}
+					if (!Hit.GetComponent())
+					{
+						break;
+					}
+					Params.AddIgnoredComponent(Hit.GetComponent());
+				}
+				Met += Sample.Heights.empty() ? 0 : 1;
+			}
+			Along += Length;
+		}
+		const std::vector<float> Heights = GTPStreetHeight::Profile(Samples, GTPStreetHeight::FSettings());
+		if (Met * 2 < Road.Places.Num() || Heights.size() != static_cast<size_t>(Road.Places.Num()))
+		{
+			Road.LookAgainAt = Now + 5.0;
+			return false;
+		}
+		for (int32 Index = 0; Index < Road.Places.Num(); ++Index)
+		{
+			Road.Places[Index].Z = Heights[static_cast<size_t>(Index)];
+		}
+		Road.bKnown = true;
+	}
+	double Nearest = TNumericLimits<double>::Max();
+	for (int32 Index = 0; Index + 1 < Road.Places.Num(); ++Index)
+	{
+		const FVector& A = Road.Places[Index];
+		const FVector& B = Road.Places[Index + 1];
+		const FVector2D Way(B.X - A.X, B.Y - A.Y);
+		const double Square = Way.SizeSquared();
+		const double Part = Square > 1.0 ? FMath::Clamp(FVector2D::DotProduct(FVector2D(At.X - A.X, At.Y - A.Y), Way) / Square, 0.0, 1.0) : 0.0;
+		const double Distance = FMath::Square(A.X + Way.X * Part - At.X) + FMath::Square(A.Y + Way.Y * Part - At.Y);
+		if (Distance < Nearest)
+		{
+			Nearest = Distance;
+			OutZ = static_cast<float>(FMath::Lerp(A.Z, B.Z, Part));
+		}
+	}
+	return Nearest < TNumericLimits<double>::Max();
+}
+
+bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who) const
+{
+	static const bool bOn = []
+	{
+		int32 Switch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficRoad="), Switch);
+		return Switch != 0;
+	}();
+	if (!bOn)
+	{
+		return false;
+	}
+	if (Lane == INDEX_NONE)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Lanes.Num(); ++Index)
+		{
+			for (const FVector& Point : Lanes[Index].Points)
+			{
+				const double Distance = FVector::DistSquared2D(Point, At);
+				if (Distance < Nearest)
+				{
+					Nearest = Distance;
+					Lane = Index;
+				}
+			}
+		}
+	}
+	float Road = 0.f;
+	if (!RoadHeight(Lane, At, Road) || GTPStreetHeight::IsOnRoad(InOutZ, Road, GTPStreetHeight::FSettings()))
+	{
+		return false;
+	}
+	++KeptOnRoad;
+	FLaneRoad& Known = LaneRoads.FindOrAdd(Lane);
+	if (!Known.bSaid)
+	{
+		Known.bSaid = true;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic road: lane %d at (%.0f %.0f): something %.0f cm above the road (road at %.0f) is not taken for it, %s stays on the road (said once per lane)"),
+			Lane, At.X, At.Y, InOutZ - Road, Road, Who);
+	}
+	InOutZ = Road;
+	return true;
+}
+
+bool AGTPTrafficNetwork::KeepOnRoad(int32 Lane, FHitResult& InOutGround, const TCHAR* Who) const
+{
+	float Z = static_cast<float>(InOutGround.ImpactPoint.Z);
+	if (!KeepOnRoad(Lane, FVector(InOutGround.ImpactPoint), Z, Who))
+	{
+		return false;
+	}
+	InOutGround.ImpactPoint.Z = Z;
+	return true;
+}
+
 bool AGTPTrafficNetwork::MarkLaneBlocked(int32 Lane, const AActor* By, const FVector& At)
 {
 	if (!Lanes.IsValidIndex(Lane) || Lanes[Lane].bBlocked)
@@ -2410,8 +2556,12 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 			// the lane beside gives the height a kerb spot can have (something over the lane would only let a spot by).
 			FHitResult Road;
 			const FVector LaneMiddle = (A + B) * 0.5;
-			if (GetWorld()->LineTraceSingleByChannel(Road, LaneMiddle + FVector(0.f, 0.f, 500.f), LaneMiddle - FVector(0.f, 0.f, 2000.f), ECC_Visibility, GroundParams)
-				&& Ground.ImpactPoint.Z - Road.ImpactPoint.Z > ParkKerbRise)
+			const bool bRoad = GetWorld()->LineTraceSingleByChannel(Road, LaneMiddle + FVector(0.f, 0.f, 500.f), LaneMiddle - FVector(0.f, 0.f, 2000.f), ECC_Visibility, GroundParams);
+			if (bRoad)
+			{
+				KeepOnRoad(Ref.Lane, Road, TEXT("a parked car"));
+			}
+			if (bRoad && Ground.ImpactPoint.Z - Road.ImpactPoint.Z > ParkKerbRise)
 			{
 				OnFurniture += Pass == 0 ? 1 : 0;
 				continue;
@@ -2515,6 +2665,7 @@ bool AGTPTrafficNetwork::FindSpawnPoint(int32& OutLane, int32& OutPoint, FTransf
 		{
 			continue;
 		}
+		KeepOnRoad(Lane, Ground, TEXT("a new car"));
 		Location.Z = Ground.ImpactPoint.Z + 40.f;
 		// Free room around it, and out of sight.
 		bool bFree = true;
@@ -3257,6 +3408,27 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 			LogOverturned(Car, Player, TEXT("counted lying"));
 		}
 	}
+	// None of them above the road of its lane: a car on a cornice or a roof, named (the first three).
+	int32 Above = 0;
+	for (const AGTPVehicle* Car : Cars)
+	{
+		const UGTPAIDriverComponent* Driver = IsValid(Car) ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		float Road = 0.f;
+		if (!Driver || !RoadHeight(Driver->GetLane(), Car->GetActorLocation(), Road))
+		{
+			continue;
+		}
+		// The lowest point of its mesh, which ParkedClearance puts 40 cm above the ground.
+		const double Height = Car->GetActorLocation().Z - ParkedClearance(Car->GetClass()) + 40.0 - Road;
+		if (Height > 100.0 && ++Above <= 3)
+		{
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic road: %s is %.1f m ABOVE the road of its lane %d, at %s, %s"), *Car->GetName(), Height * 0.01, Driver->GetLane(),
+				*Car->GetActorLocation().ToCompactString(), Driver->IsGhost() ? TEXT("sliding far from the player") : TEXT("driving"));
+		}
+	}
+	MostAboveRoad = FMath::Max(MostAboveRoad, Above);
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic road: %d car(s) more than 1 m above the road of their lane now (most at once %d); %d time(s) a height above it was not taken; %d lanes looked at"),
+		Above, MostAboveRoad, KeptOnRoad, LaneRoads.Num());
 	const FString NearestText = Nearest < TNumericLimits<double>::Max() ? FString::Printf(TEXT("%.0f m"), Nearest / 100.0) : FString(TEXT("none"));
 	// The far traffic's puppets drawn near the player: cars he sees too, with no body (they become driven cars at the ghost distance).
 	const int32 FarWithin150 = Player && FarTraffic ? FarTraffic->CountDrawnWithin(15000.f) : 0;

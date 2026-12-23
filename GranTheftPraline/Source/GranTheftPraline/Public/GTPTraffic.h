@@ -621,6 +621,20 @@ public:
 	 */
 	bool MarkLaneBlocked(int32 Lane, const AActor* By, const FVector& At);
 
+	/**
+	 * The road's height at the place of Lane nearest to At (GTPStreetHeight.h), worked out from the whole lane the first
+	 * time it is asked for. False while the ground under the lane is not there (a quarter not loaded yet).
+	 */
+	bool RoadHeight(int32 Lane, const FVector& At, float& OutZ) const;
+
+	/**
+	 * A height found from above for a car on Lane (INDEX_NONE: the nearest lane): brought back to the road when it is the
+	 * cornice of a building, a sign or a roof. Logged once per lane. True when it was changed. -TrafficRoad=0: never.
+	 */
+	bool KeepOnRoad(int32 Lane, const FVector& At, float& InOutZ, const TCHAR* Who) const;
+	/** The same for a trace that found the ground under a car about to be made. */
+	bool KeepOnRoad(int32 Lane, FHitResult& InOutGround, const TCHAR* Who) const;
+
 	/** Path of the lanes file for a map name, under the project content folder. */
 	static FString LanesFileFor(const FString& MapName);
 
@@ -1083,6 +1097,18 @@ private:
 	int32 CarsPainted = 0;
 	int32 CarsWithNoPaintSlot = 0;
 	void PaintCar(AGTPVehicle* Car);
+
+	/** The road under each lane asked for so far: places along it, and its height there. */
+	struct FLaneRoad
+	{
+		TArray<FVector> Places;
+		bool bKnown = false;
+		bool bSaid = false;
+		double LookAgainAt = 0.0;
+	};
+	mutable TMap<int32, FLaneRoad> LaneRoads;
+	mutable int32 KeptOnRoad = 0;
+	int32 MostAboveRoad = 0;
 
 	FGTPJunctionTable JunctionTable;
 	FGTPHeldLanes HeldLanes;
