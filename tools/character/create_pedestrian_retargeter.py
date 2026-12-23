@@ -105,7 +105,9 @@ for name in chain_names(tgt):
             break
     unreal.log("RTG chain target %s <- source %s" % (name, mapped))
 unreal.log("RTG source chains: %s" % ", ".join(chain_names(src)))
-# Retarget poses: select "Default Pose" on both sides, make the target stance match the source one, list the ops.
+# Retarget poses: select "Default Pose" on both sides, list the ops. No automatic alignment unless GTP_RTG_ALIGN=1: it
+# turned the spine and the neck too, on both skeletons, and everybody walked bent (2026-12-23). The arms get their
+# angles from fix_player_retargeter.py, run after this script.
 for side in (unreal.RetargetSourceOrTarget.SOURCE, unreal.RetargetSourceOrTarget.TARGET):
     try:
         names = [str(n) for n in ctrl.get_retarget_pose_names(side)]
@@ -114,7 +116,7 @@ for side in (unreal.RetargetSourceOrTarget.SOURCE, unreal.RetargetSourceOrTarget
             ctrl.set_current_retarget_pose(unreal.Name(names[0]), side)
     except Exception as err:
         unreal.log("RTG retarget pose API failed (%s): %s" % (side, err))
-if os.environ.get("GTP_RTG_ALIGN", "1") == "1":
+if os.environ.get("GTP_RTG_ALIGN", "0") == "1":
     for side in (unreal.RetargetSourceOrTarget.SOURCE, unreal.RetargetSourceOrTarget.TARGET):
         try:
             ctrl.auto_align_all_bones(side)

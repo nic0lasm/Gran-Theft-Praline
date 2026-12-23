@@ -484,3 +484,31 @@ The proof is the gate: the editor `-GTARun` and the packaged one running past `G
 - **`combat: player respawned at None`** was not a failure: it meant no hospital point in the map, so the player start.
   The line now says `respawned at the player start (no hospital point in the map)`. One per pass is expected (one
   `wasted` step).
+
+### Everybody walked bent (2026-12-23)
+
+On the street pictures every passer-by walks stooped, neck stretched forward, and Nicolito too. Both get their moves
+from the same retargeter, `RTG_UEFNped_to_Metahuman_Fixed`: he at run time, they through the baked loops. Its text export
+has the cause. `create_pedestrian_retargeter.py` had aligned all the bones of each skeleton on the other, spine and neck
+included. Computed from that export, with the mannequin standing in its own pose:
+
+| | mannequin | body before | body after |
+|---|---|---|---|
+| chest, degrees forward | -4 | 6 | -9 (the body's own pose) |
+| neck to head, degrees forward | 15 | 19 | 12 (own pose) |
+| head ahead of the pelvis, cm | -1 | 5 | -1 |
+
+The chest was turned 15 degrees forward from the body's own pose, the head 7 degrees down, the forearm by 26 degrees.
+`fix_player_retargeter.py` now puts both poses back to the skeletons' own and takes only the arms' and fingers' angles
+from the retargeter that ships with the sample (which turns neither spine, neck nor legs), read in the project at that
+moment. It reads the poses back and does not save if a spine, neck or leg is still turned.
+
+To apply, on a copy of the project where the asset is saved first:
+
+1. `fix_player_retargeter.py`: "bones not as asked" must say 0, then "saved".
+2. `retarget_player_animations.py` twice: as it is (`MH_` loops), then with `GTP_RTG_TARGET_MESH`, `GTP_RTG_PREFIX=CS_`
+   and `GTP_RTG_FOLDER` (the crowd's).
+3. `make_handsup_animation.py`, which starts from the idle.
+
+Proof: the "ANIMS POSTURE" lines compare each loop with its copy: chest and neck within 8 degrees of the original, head
+within 4 cm. Then the same street pictures, and Nicolito aiming, at the wheel and hands up. Not run yet.

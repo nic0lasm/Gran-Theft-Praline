@@ -12,7 +12,12 @@ For the crowd: the bodies of the City Sample pack have their own skeleton asset 
 asset). GTP_RTG_TARGET_MESH=/Game/Crowd/Character/Male/NormalWeight/Meshes/m_tal_nrw_body with GTP_RTG_PREFIX=CS_ and
 GTP_RTG_FOLDER=/Game/MetaHumans/GTP/AnimsCrowd bakes the same loops on that skeleton; the crowd takes CS_<loop> when it
 is there (CrowdSkeletonAnimationFolder). The MH_ clips are left alone by such a run.
+
+Lines "ANIMS POSTURE": how far the back, the chest and the neck lean forward, and how far the head is ahead of the
+pelvis, over the whole loop, for each clip and for its copy. The copy must stand like the original within a few degrees
+(2026-12-23: a badly set retarget pose had tipped every chest 15 degrees forward).
 """
+import math
 import os
 
 import unreal
@@ -84,6 +89,41 @@ for a in batch:
         unreal.EditorAssetLibrary.save_loaded_asset(a.get_asset() if hasattr(a, "get_asset") else a)
     except Exception as err:
         unreal.log("ANIMS save failed: %s" % err)
+SPINE = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head")
+
+
+def posture(asset):
+    """(back, chest, neck lean forward in degrees, head ahead of the pelvis in cm), means over the loop. Both skeletons
+    face +Y, and what is above the pelvis (root, attach) does not turn."""
+    frames = int(unreal.AnimationLibrary.get_num_frames(asset))
+    picked = range(0, max(frames, 1), max(1, frames // 12))
+    sums = [0.0] * 4
+    for frame in picked:
+        world, places = None, {}
+        for bone in SPINE:
+            local = unreal.AnimationLibrary.get_bone_pose_for_frame(asset, bone, frame, False)
+            world = local if world is None else unreal.MathLibrary.compose_transforms(local, world)
+            places[bone] = world.translation
+
+        def lean(low, high):
+            return math.degrees(math.atan2(places[high].y - places[low].y, places[high].z - places[low].z))
+
+        for index, value in enumerate((lean("pelvis", "neck_01"), lean("spine_04", "neck_01"), lean("neck_01", "head"),
+                                       places["head"].y - places["pelvis"].y)):
+            sums[index] += value / len(picked)
+    return sums
+
+
+def report_posture(source_path, copy_path):
+    try:
+        first, second = posture(unreal.load_asset(source_path)), posture(unreal.load_asset(copy_path))
+        unreal.log("ANIMS POSTURE %s: back %.1f, chest %.1f, neck %.1f degrees forward, head %.1f cm ahead; copy %s: "
+                   "%.1f, %.1f, %.1f, %.1f cm" % ((source_path.rsplit("/", 1)[-1],) + tuple(first)
+                                                 + (copy_path.rsplit("/", 1)[-1],) + tuple(second)))
+    except Exception as err:
+        unreal.log("ANIMS POSTURE %s failed: %s" % (source_path, err))
+
+
 def pin_pelvis(asset, bone="pelvis"):
     """The retarget moved the walk's travel onto the pelvis: keep its height, freeze its horizontal place."""
     ctrl = getattr(asset, "controller", None)
@@ -118,4 +158,6 @@ for d in registry.get_assets_by_path(folder, recursive=False):
             pin_pelvis(existing, os.environ.get("GTP_PELVIS", "pelvis"))
         unreal.EditorAssetLibrary.save_loaded_asset(existing)
         unreal.log("ANIMS root locked %s" % d.asset_name)
+for p in paths:
+    report_posture(p, folder + "/" + PREFIX + p.rsplit("/", 1)[-1])
 unreal.log("ANIMS done %d" % len(batch))

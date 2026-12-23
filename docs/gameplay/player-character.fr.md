@@ -522,3 +522,32 @@ l'assertion.
 - **`combat: player respawned at None`** n'était pas un échec : aucun point d'hôpital dans la carte, donc le départ du
   joueur. La ligne dit maintenant `respawned at the player start (no hospital point in the map)`. Une par passe est
   attendue (une étape `wasted`).
+
+### Tout le monde marchait voûté (2026-12-23)
+
+Sur les images de rue, tous les passants marchent courbés, le cou tendu en avant, et Nicolito aussi. Les deux tiennent
+leurs mouvements du même retargeter, `RTG_UEFNped_to_Metahuman_Fixed` : lui pendant le jeu, eux par les boucles
+précalculées. Son export texte donne la cause. `create_pedestrian_retargeter.py` avait aligné tous les os de chaque
+squelette sur l'autre, dos et cou compris. Calculé depuis cet export, le mannequin debout dans sa propre pose :
+
+| | mannequin | corps avant | corps après |
+|---|---|---|---|
+| buste, degrés vers l'avant | -4 | 6 | -9 (la pose propre du corps) |
+| du cou à la tête, degrés vers l'avant | 15 | 19 | 12 (pose propre) |
+| tête en avant du bassin, cm | -1 | 5 | -1 |
+
+Le buste était tourné de 15 degrés vers l'avant par rapport à la pose du corps, la tête de 7 degrés vers le bas,
+l'avant-bras de 26 degrés. `fix_player_retargeter.py` remet maintenant les deux poses à celles des squelettes et ne prend
+que les angles des bras et des doigts dans le retargeter livré avec l'exemple (qui ne tourne ni dos, ni cou, ni jambes),
+lus dans le projet à ce moment. Il relit les poses et n'enregistre pas si un dos, un cou ou une jambe reste tourné.
+
+Pour l'appliquer, sur une copie du projet où l'asset a d'abord été sauvegardé :
+
+1. `fix_player_retargeter.py` : « bones not as asked » doit dire 0, puis « saved ».
+2. `retarget_player_animations.py` deux fois : tel quel (boucles `MH_`), puis avec `GTP_RTG_TARGET_MESH`,
+   `GTP_RTG_PREFIX=CS_` et `GTP_RTG_FOLDER` (celles de la foule).
+3. `make_handsup_animation.py`, qui part de l'attente debout.
+
+Preuve : les lignes « ANIMS POSTURE » comparent chaque boucle à sa copie : buste et cou à moins de 8 degrés de
+l'original, tête à moins de 4 cm. Puis les mêmes images de rue, et Nicolito qui vise, au volant et mains en l'air. Pas
+encore lancé.
