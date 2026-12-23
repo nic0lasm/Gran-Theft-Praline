@@ -480,11 +480,13 @@ tient vraiment, pas ce qui a été demandé.
 
 Images d'etape-2f : l'arrière est couvert, mais comme d'une calotte noire, avec un trait de peau nue du sommet à la
 nuque. Toutes les cartes du pack s'effacent sur leurs dix derniers pixels avant le bord du dépliage de la tête, et ce
-bord se rejoint lui-même à l'arrière du crâne. `tools/character/make_scalp_hair.py` peint notre propre carte dans le même
-dépliage : dense au sommet, plus courte au-dessus des oreilles et sur la nuque, fondue dans la peau par grains, avec les
-mêmes valeurs des deux côtés de la couture. Lancé une fois dans l'éditeur, avant la cuisson, il crée
-`/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair`, portée dès qu'elle est là (`PlayerScalpHairOwn` ; `-PlayerScalp=pack`
-rend celle du pack). Les lignes `scalp slot` doivent dire `painted with T_GTP_ShortHair`.
+bord se rejoint lui-même à l'arrière du crâne. Une première carte peinte de zéro (`T_GTP_ShortHair`, etape-2g)
+laissait de nouveau le crâne nu : elle couvrait 70 à 90 % de la peau, et le matériau de la tête est raide, à 70 % on voit
+déjà de la peau, comme le montrent les images avec et sans elle. `tools/character/make_scalp_hair.py` part maintenant de
+la carte du pack et ne fait que remplir ses deux bords avec les pixels voisins (rouge à la couture : 182 avant, 255
+après, sur 255). Lancé une fois dans l'éditeur, avant la cuisson, il crée
+`/Game/MetaHumans/GTP/Nicolito/T_GTP_FadeHair`, portée dès qu'elle est là (`PlayerScalpHairOwn` ; `-PlayerScalp=pack`
+rend celle du pack, portée aussi quand elle manque). Les lignes `scalp slot` doivent dire `painted with T_GTP_FadeHair`.
 
 **Les mains des passants et des policiers (23/12/2026).** Sur les mêmes images : des mains brun foncé sous des visages
 clairs. C'est le défaut rencontré avec le héros en novembre : chaque tête lit sa propre case de l'atlas de peau

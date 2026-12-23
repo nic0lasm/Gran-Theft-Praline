@@ -447,11 +447,13 @@ the materials of the level drawn at that moment and the texture each really hold
 
 Pictures of etape-2f: the back is covered, as a black cap with a line of bare skin from the crown to the nape. Every map
 of the pack fades over its last ten pixels before the edge of the head's UV island, and that edge meets itself at the
-back of the head. `tools/character/make_scalp_hair.py` paints our own map in the same layout: dense at the crown, shorter
-above the ears and at the nape, faded into the skin in grains, the same values on both sides of the seam. Run once in
-the editor, before the cook, it makes `/Game/MetaHumans/GTP/Nicolito/T_GTP_ShortHair`, worn as soon as it is there
-(`PlayerScalpHairOwn`; `-PlayerScalp=pack` gives the pack's back). The `scalp slot` lines must say `painted with
-T_GTP_ShortHair`.
+back of the head. A first map painted from nothing (`T_GTP_ShortHair`, etape-2g) left the skull bare again: it covered 70 to
+90 % of the skin, and the head's material is steep, 70 % already reads as skin, as the pictures with and without it
+show. `tools/character/make_scalp_hair.py` now starts from the pack's map and only fills its two edges from the pixels
+beside them (red at the seam: 182 before, 255 after, out of 255). Run once in the editor, before the cook, it makes
+`/Game/MetaHumans/GTP/Nicolito/T_GTP_FadeHair`, worn as soon as it is there (`PlayerScalpHairOwn`; `-PlayerScalp=pack`
+gives the pack's back, which is also what is worn without it). The `scalp slot` lines must say `painted with
+T_GTP_FadeHair`.
 
 **Hands of the passers-by and the officers (2026-12-23).** Same pictures: dark brown hands under light faces. It is the
 fault met with the hero in November: each head reads its own tile of the skin atlas (`AtlasSelector`: m_001 and f_001 =

@@ -189,8 +189,14 @@ bool AGTPPoliceOfficer::WearUniform()
 	int32 Hair = 0;
 	if (Face)
 	{
-		UTexture* Scalp = UniformScalpHair.IsValid() && FPackageName::DoesPackageExist(UniformScalpHair.GetLongPackageName())
-			? Cast<UTexture>(UniformScalpHair.TryLoad()) : nullptr;
+		UTexture* Scalp = nullptr;
+		for (const FSoftObjectPath* Path : {&UniformScalpHair, &UniformScalpHairElse})
+		{
+			if (!Scalp && Path->IsValid() && FPackageName::DoesPackageExist(Path->GetLongPackageName()))
+			{
+				Scalp = Cast<UTexture>(Path->TryLoad());
+			}
+		}
 		Hair = GTPSkin::DressHead(Face, Scalp, 0.85f, UniformNeckTuckCm);
 		// The hands in the colour of the face (the crowd's body has another tone than most of its heads).
 		TArray<USkeletalMeshComponent*> Skins;
