@@ -439,7 +439,7 @@ and nape of this style are painted) takes the same colour; the hair leaves the L
 both places. `-PlayerGrooms=full` leaves everything as the blueprint made it.
 
 Tried in the game the same day (etape-2e): the hair cards were right, the back of the head still looked bare. The paint
-was there, but read in the texture (`Hair_S_PulledBack_baked`, red channel = how much hair covers the skin) it is a
+was there, but read in the texture (`Hair_S_PulledBack_baked`, blue channel = how much hair covers the skin) it is a
 stubble: about 20 % on the sides, 8 % on the nape. The head now wears another painted hair of the pack under the same
 groom, `PlayerScalpHair` in `DefaultGame.ini`: `Hair_S_AfroFade_baked`, 100 % over the back and the top, fading above the
 ears. `-PlayerScalp=own` gives the stubble back. The `drawn now: Face level N, section N, slot N ...: scalp ...` lines give
@@ -447,10 +447,9 @@ the materials of the level drawn at that moment and the texture each really hold
 
 Pictures of etape-2f: the back is covered, as a black cap with a line of bare skin from the crown to the nape. Every map
 of the pack fades over its last ten pixels before the edge of the head's UV island, and that edge meets itself at the
-back of the head. A first map painted from nothing (`T_GTP_ShortHair`, etape-2g) left the skull bare again: it covered 70 to
-90 % of the skin, and the head's material is steep, 70 % already reads as skin, as the pictures with and without it
-show. `tools/character/make_scalp_hair.py` now starts from the pack's map and only fills its two edges from the pixels
-beside them (red at the seam: 182 before, 255 after, out of 255). Run once in the editor, before the cook, it makes
+back of the head. A first map painted from nothing (`T_GTP_ShortHair`, etape-2g) left the skull bare again: the cover
+is in the blue channel (red and green hold the direction of the hair), and that map had it in red. `tools/character/make_scalp_hair.py` now starts from the pack's map and only fills its two edges from the pixels
+beside them (blue at the seam: 27 before, 255 after, out of 255). Run once in the editor, before the cook, it makes
 `/Game/MetaHumans/GTP/Nicolito/T_GTP_FadeHair`, worn as soon as it is there (`PlayerScalpHairOwn`; `-PlayerScalp=pack`
 gives the pack's back, which is also what is worn without it). The `scalp slot` lines must say `painted with
 T_GTP_FadeHair`.
