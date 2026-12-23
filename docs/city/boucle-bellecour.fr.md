@@ -86,5 +86,11 @@ Le premier essai dans le jeu a montré trois défauts, corrigés depuis et à re
 caméra entrait dans les stores (ils n'arrêtent plus rien), des bandes étirées bordaient les vitrines
 du 121, et les noms Hermès et Olympique Lyonnais étaient illisibles (réécrits).
 
+Le deuxième essai a confirmé la devanture de Bellecour et les noms. Il a montré des bandes étirées derrière les stores
+(le mur s'y prolonge maintenant comme dans un miroir) et des vitrines Hermès floues de près : ce rez-de-chaussée vient
+désormais de photos de mars 2026, nettes et sans camionnettes, stores repliés. La bande noire à droite du McDonald's
+monte sur tous les étages, au-dessus de la devanture ajoutée : elle vient de la carte. Reste à voir, à pied, si la
+caméra traverse les stores.
+
 Limites connues : les façades de la place Bellecour situées à plus de 50 m du trajet, et quelques murs à une
 trentaine de mètres, restent des volumes à façade dessinée.

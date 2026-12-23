@@ -195,12 +195,14 @@ def add_awnings(mesh, spec, at, uv_of, fix):
             for p, uv, face in ((cloth, paint, slope), (hang, trim, out)):
                 mesh.quad("Awning", p, face, uv)
                 mesh.quad("Awning", p, [-c for c in face], uv)        # seen from below
-        # behind it, the wall as it is just under its lower edge
+        # behind it, what is seen under its lower edge goes on upwards, as in a mirror (a stretched line of
+        # pixels would draw stripes for who walks under it)
         u0, u1, y = min(a0, b0), max(a1, b1), hem - 0.06
+        deep = y - min(top - hem, max(y - spec["base"], 0.1))
         steps = np.linspace(u0, u1, 13)
         for u, v in zip(steps, steps[1:]):
             mesh.quad("Wall", [at(u, fix(hem - 0.02), 0.01), at(v, fix(hem - 0.02), 0.01), at(v, fix(top), 0.01), at(u, fix(top), 0.01)],
-                      out, [uv_of(u, fix(y), True), uv_of(v, fix(y), True), uv_of(v, fix(y - 0.1), True), uv_of(u, fix(y - 0.1), True)])
+                      out, [uv_of(u, fix(y), True), uv_of(v, fix(y), True), uv_of(v, fix(deep), True), uv_of(u, fix(deep), True)])
     for u0, y0, u1, y1, reach in spec.get("balconies", []):
         out = [float(v) for v in np.subtract(at(u0, 0, 1), at(u0, 0, 0))]
         side = [out[2], 0.0, -out[0]]

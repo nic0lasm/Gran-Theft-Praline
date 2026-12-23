@@ -117,6 +117,10 @@ class PhotoFronts(unittest.TestCase):
         # above the pavement, under its own top edge although the picture shows it slanted
         self.assertAlmostEqual(50 - cloth[:, 2].min(), 4.0, places=5)
         self.assertAlmostEqual(50 - cloth[:, 2].max(), 1.0, places=5)
+        # behind it, the wall goes on as in a mirror, not as one stretched line of pixels
+        s = mesh.slots["Wall"]
+        behind = np.isclose(np.array(s["P"])[:, 0], 10 + relief_panel.OUT + 0.01)
+        self.assertGreater(np.ptp(np.array(s["T"])[behind][:, 1]) * 12, 0.6)
         rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
         self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
 
