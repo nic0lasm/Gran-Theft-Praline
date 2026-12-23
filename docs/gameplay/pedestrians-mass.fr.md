@@ -81,7 +81,7 @@ Depuis le candidat 64 la foule porte les cheveux de City Sample, montés comme C
   femmes, `AfroFade` pour les hommes) : un groom dessiné rigide garde la forme de la tête pour laquelle il a été fait, et
   une autre tête passait au travers, à moitié nue (23/12/2026).
 - **Couleurs** : une mélanine et une rousseur par personne, foncé plus souvent que clair, sur le matériau de tête et sur
-  les scalaires des matériaux de cheveux dont le nom contient `Melanin` ou `Redness`. `CrowdBaldShare` (0,1) des hommes
+  les scalaires des matériaux de cheveux dont le nom contient `Melanin` ou `Redness`. `CrowdBaldShare` (0,03) des hommes
   gardent le crâne nu.
 - **Journal** : à la première personne habillée, `crowd hair: men: N styles in the project under …: AfroFade (groom yes,
   cards yes, bindings 3, far mesh yes, painted yes), …`, de même pour les femmes (`NONE, they stay bald` quand le projet

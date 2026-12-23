@@ -74,7 +74,7 @@ Since candidate 64 the crowd wears City Sample's own hair, the way City Sample p
   baked texture takes a short hair that covers most of the skull (`Coil` for women, `AfroFade` for men): a groom drawn
   rigid keeps the shape of the head it was made on, and another head came through it, half bare (2026-12-23).
 - **Colours**: one melanin and one redness per person, dark more often than fair, on the head material and on the
-  scalars of the hair materials whose name contains `Melanin` or `Redness`. `CrowdBaldShare` (0.1) of the men keep a
+  scalars of the hair materials whose name contains `Melanin` or `Redness`. `CrowdBaldShare` (0.03) of the men keep a
   bare scalp.
 - **Log**: at the first person dressed, `crowd hair: men: N styles in the project under …: AfroFade (groom yes, cards
   yes, bindings 3, far mesh yes, painted yes), …`, the same for women (`NONE, they stay bald` when the project has
