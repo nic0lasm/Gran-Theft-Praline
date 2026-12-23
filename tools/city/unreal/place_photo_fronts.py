@@ -23,6 +23,8 @@ as it was. GTP_PHOTO_FRONTS_BLOCKS=ilot-133,ilot-120 limits the run to some bloc
 GTP_PHOTO_FRONTS_MAX=2048 halves the textures (a quarter of the memory).
 GTP_PHOTO_FRONTS_MAP=L_City_RueDeLaRepublique_Facades writes the result to that other map, made
 again from the city map at each run, and leaves the city map as it is (to compare the two).
+That other map is for trials only: the game finds its traffic lanes, walkways, parking, minimap
+and night lights by the name of the map, so they need copies under the new name.
 """
 
 import json
