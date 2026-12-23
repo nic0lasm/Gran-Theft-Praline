@@ -12,7 +12,7 @@ class AGTPVehicle;
 
 /**
  * -FeelTest: presses the player's own keys, on foot then at the wheel, and writes in the log what the game made of them:
- * seconds to a run, to a stop, to turn round; 0-50 km/h, braking, a key held into a corner at 50, 80 and 100 km/h, a
+ * seconds to a run, to a stop, to turn round; the weapon wheel tapped, held and by its keys; 0-50 km/h, braking, a key held into a corner at 50, 80 and 100 km/h, a
  * slalom, a handbrake turn. One line each, "feel: ...", then "feel: done". The numbers aimed at are in
  * docs/gameplay/feel.md; the same run on the build before and on the build after says what a change did.
  *
@@ -42,6 +42,10 @@ private:
 		FootTurn,
 		FootRest,
 		FootSprint,
+		WheelTap,
+		WheelHold,
+		WheelKey,
+		WheelAway,
 		GetIn,
 		Place,
 		Settle,
@@ -92,5 +96,11 @@ private:
 	float Turned = 0.f;
 	float RateHeld = 0.f;
 	bool bAsked = false;
+	/** The weapon wheel is timed in real seconds: it slows the game. */
+	double RealStart = 0.0;
+	double OpenAfter = -1.0;
+	float SlowedTo = 1.f;
+	/** "Weapon.Pistol9", or "fists" with no gun out. */
+	FString InHand(const ACharacter& Character) const;
 	TWeakObjectPtr<AGTPVehicle> Wanted;
 };

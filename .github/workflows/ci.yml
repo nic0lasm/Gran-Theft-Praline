@@ -263,6 +263,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/combat_logic_test.cpp -o /tmp/combat_logic_test
           /tmp/combat_logic_test
+      - name: Weapon wheel, tap or hold, the slot pointed at, its drawings
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/weapon_wheel_test.cpp -o /tmp/weapon_wheel_test
+          /tmp/weapon_wheel_test
+          printf '#include "GTPWeaponWheel.h"\nint main() { return 0; }\n' > /tmp/hdr_wheel.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_wheel.cpp
       - name: Unreal combat scripts compile
         run: python -m py_compile tools/combat/unreal/make_blood_material.py tools/combat/unreal/lyra_weapons_setup.py
       - name: Headers clean under strict conversion warnings (MSVC is stricter than g++)

@@ -84,6 +84,9 @@ public:
 	void RegisterHealth(UGTPHealthComponent* Health);
 	void UnregisterHealth(UGTPHealthComponent* Health);
 
+	/** The player's combat inputs, nullptr before the first equipment (the HUD draws the weapon wheel from them). */
+	UGTPCombatInput* GetInput() const { return Input; }
+
 	/** The player's pawn (the car while driving). */
 	APawn* GetPlayerPawn() const;
 

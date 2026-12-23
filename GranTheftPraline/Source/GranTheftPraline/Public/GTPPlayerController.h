@@ -7,6 +7,7 @@
 
 class UAudioComponent;
 class UGTPCameraModeComponent;
+class UGTPCombatInput;
 class UGTPFollowCameraComponent;
 class UGTPFootResponseComponent;
 class UGTPInteractionComponent;
@@ -77,6 +78,9 @@ public:
 	/** True while the title screen or the pause menu is shown. */
 	bool IsMenuOpen() const { return TitleMenu != nullptr || PauseMenu != nullptr || SettingsMenu != nullptr || bFullMapOpen; }
 
+	/** The combat inputs, nullptr with -Combat=0 or before the player is equipped. */
+	UGTPCombatInput* GetCombatInput() const;
+
 	/** Look input is scaled by the player's sensitivity setting; pitch can be inverted. */
 	virtual void AddYawInput(float Val) override;
 	virtual void AddPitchInput(float Val) override;
@@ -108,6 +112,8 @@ private:
 	int32 TitleFrames = 0;
 	float TitleSeconds = 0.f;
 	void ShowMenu(UGTPMenuWidget* Menu);
+	/** Before a pause: the wheel does not tick then, and the game would stay slowed. */
+	void CloseWeaponWheel();
 	void HideMenu(TObjectPtr<UGTPMenuWidget>& Menu);
 	void EnterGameplayInput();
 
