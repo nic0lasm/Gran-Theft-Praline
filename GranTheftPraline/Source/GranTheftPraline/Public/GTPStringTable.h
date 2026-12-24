@@ -146,6 +146,7 @@ inline constexpr FStringEntry Entries[] = {
 	{"controls.jump", "Sauter, grimper ; en visant : esquiver", "Jump, climb; while aiming: dodge"},
 	{"controls.crouch", "S'accroupir", "Crouch"},
 	{"controls.aim", "Viser", "Aim"},
+	{"controls.aim_guard", "Viser ; à mains nues : se protéger", "Aim; bare hands: guard"},
 	{"controls.fire", "Tirer ; à mains nues : frapper", "Fire; bare hands: punch"},
 	{"controls.fire_gun", "Tirer", "Fire"},
 	{"controls.weapon", "Arme (maintenir : choisir)", "Weapon (hold: choose)"},

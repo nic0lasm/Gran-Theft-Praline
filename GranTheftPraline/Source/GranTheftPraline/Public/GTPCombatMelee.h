@@ -80,7 +80,10 @@ public:
 	/** Clips of punches the game has: the help on screen names the punch only when it can be seen. */
 	static int32 CountPunches();
 
-	/** The words of a control in the help: without the punch when it cannot be seen. */
+	/** The clip the guard is held in, or none. */
+	static UAnimSequence* FindGuardClip();
+
+	/** The words of a control in the help: without the punch or the guard when it cannot be seen. */
 	static const char* HelpKey(const char* Action);
 
 	/** Seconds from the click to the blow of a visible punch (light one). */
@@ -106,6 +109,13 @@ protected:
 	UPROPERTY(Config)
 	float HeavyLandsIn = 0.28f;
 
+	/** The guard: one moment of a clip, held as long as the button is (the fists up at the end of the first punch). */
+	UPROPERTY(Config)
+	FSoftObjectPath GuardClip;
+
+	UPROPERTY(Config)
+	float GuardSeconds = 0.8f;
+
 	/** The upper-body layer of the player's animation blueprint; without it the whole body plays the clip. */
 	UPROPERTY(Config)
 	FName PunchSlot = TEXT("UpperBody");
@@ -126,12 +136,20 @@ private:
 	float GetStamina() const;
 	void PlayClip(FName Name);
 	void ShowPunch();
+	/** Fists up while he guards: taken again after a blow, let go when the button is. */
+	void ShowGuard();
 	void WatchFist(bool bBlowLands);
 	void Wake() { SetComponentTickEnabled(true); }
 
 	/** Kept in memory for every body that punches. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> LoadedPunches;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> LoadedGuard;
+
+	/** The guard as it plays now; null when it is not held. */
+	TWeakObjectPtr<UAnimMontage> HeldGuard;
 
 	GTPMelee::FFighter Fighter;
 

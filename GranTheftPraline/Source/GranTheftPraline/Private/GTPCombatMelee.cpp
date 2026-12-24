@@ -40,6 +40,7 @@ void UGTPCombatMeleeComponent::BeginPlay()
 		Clip->bEnableRootMotion = false;
 		LoadedPunches.Add(Clip);
 	}
+	LoadedGuard = FindGuardClip();
 	if (LoadedPunches.Num() > 0)
 	{
 		// Time to see the arm go before the blow lands.
@@ -48,7 +49,7 @@ void UGTPCombatMeleeComponent::BeginPlay()
 		Seen.HeavyWindupSeconds = HeavyLandsIn;
 		Fighter = GTPMelee::FFighter(Seen);
 	}
-	GTP_TRACE(LogGTPCombat, TEXT("melee: %d of %d punches loaded%s%s"), LoadedPunches.Num(), Punches.Num(), Missing.IsEmpty() ? TEXT("") : TEXT(", missing:"), *Missing);
+	GTP_TRACE(LogGTPCombat, TEXT("melee: %d of %d punches loaded, guard %s%s%s"), LoadedPunches.Num(), Punches.Num(), LoadedGuard ? *LoadedGuard->GetName() : TEXT("none"), Missing.IsEmpty() ? TEXT("") : TEXT(", missing:"), *Missing);
 }
 
 int32 UGTPCombatMeleeComponent::CountPunches()
@@ -68,7 +69,51 @@ int32 UGTPCombatMeleeComponent::CountPunches()
 
 const char* UGTPCombatMeleeComponent::HelpKey(const char* Action)
 {
-	return std::strcmp(Action, "controls.fire") == 0 && CountPunches() == 0 ? "controls.fire_gun" : Action;
+	if (std::strcmp(Action, "controls.fire") == 0 && CountPunches() == 0)
+	{
+		return "controls.fire_gun";
+	}
+	return std::strcmp(Action, "controls.aim") == 0 && FindGuardClip() ? "controls.aim_guard" : Action;
+}
+
+UAnimSequence* UGTPCombatMeleeComponent::FindGuardClip()
+{
+	static bool bMissing = false;
+	const FSoftObjectPath& Path = GetDefault<UGTPCombatMeleeComponent>()->GuardClip;
+	if (bMissing || Path.IsNull())
+	{
+		return nullptr;
+	}
+	UAnimSequence* Clip = Cast<UAnimSequence>(Path.TryLoad());
+	bMissing = !Clip || Clip->IsValidAdditive();
+	return bMissing ? nullptr : Clip;
+}
+
+void UGTPCombatMeleeComponent::ShowGuard()
+{
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	UAnimInstance* Anim = Body && Body->GetMesh() ? Body->GetMesh()->GetAnimInstance() : nullptr;
+	if (!LoadedGuard || !Anim)
+	{
+		return;
+	}
+	UAnimMontage* Held = HeldGuard.Get();
+	const bool bHeld = Held && Anim->Montage_IsActive(Held);
+	if (IsGuarding() && !bHeld)
+	{
+		LoadedGuard->bEnableRootMotion = false;
+		const bool bLayer = Anim->GetSlotNodeGlobalWeight(PunchSlot) > 0.f;
+		const FName Slot = bLayer ? PunchSlot : FName(TEXT("DefaultSlot"));
+		// All but stopped at that moment of the clip: it lasts for minutes, and is taken again if he outlasts it.
+		HeldGuard = Anim->PlaySlotAnimationAsDynamicMontage(LoadedGuard, Slot, 0.12f, 0.2f, 0.001f, 1, 0.f, FMath::Clamp(GuardSeconds, 0.f, LoadedGuard->GetPlayLength() - 0.05f));
+		GTP_TRACE(LogGTPCombat, TEXT("melee: guard %s, %s held at %.2f s, slot %s"), HeldGuard.IsValid() ? TEXT("up") : TEXT("NOT SHOWN"), *LoadedGuard->GetName(), GuardSeconds, *Slot.ToString());
+	}
+	else if (!IsGuarding() && bHeld)
+	{
+		// A blow takes the arms over by itself; anything else lets them down.
+		Anim->Montage_Stop(0.2f, Held);
+		HeldGuard.Reset();
+	}
 }
 
 bool UGTPCombatMeleeComponent::PlayPunch(ACharacter& Body, int32 Index, float LandsIn)
@@ -184,6 +229,7 @@ void UGTPCombatMeleeComponent::SetGuard(bool bOn)
 	{
 		PlayClip(TEXT("AM_Guard"));
 	}
+	ShowGuard();
 	Wake();
 }
 
@@ -376,6 +422,7 @@ void UGTPCombatMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		LandBlow(Step);
 	}
+	ShowGuard();
 	if (Fighter.GetPhase() == GTPMelee::EPhase::Idle)
 	{
 		SetComponentTickEnabled(false);

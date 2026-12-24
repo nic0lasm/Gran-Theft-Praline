@@ -353,7 +353,7 @@ death keeps its own card, alone. Not played when written.
 
 ## Punches can be seen (2026-12-24)
 
-Three sequences on the player's skeleton, played in the upper-body layer in the order of the combo. Their paths, the moment the fist arrives (`HitSeconds`), their speed and the time from the click to the blow are in `[/Script/GranTheftPraline.GTPCombatMeleeComponent]` of `DefaultGame.ini`; the clip starts so that the fist arrives when the blow lands. A driver who fights back makes the same gesture. A missing clip never stops the blow. The help names the punch only when a clip is there, and no longer names the guard, which has no pose yet. Log: "melee: 3 of 3 punches loaded", "melee: punch N played", "melee: punch N seen" (the gap between the fist and the blow).
+Three sequences on the player's skeleton, played in the upper-body layer in the order of the combo. Their paths, the moment the fist arrives (`HitSeconds`), their speed and the time from the click to the blow are in `[/Script/GranTheftPraline.GTPCombatMeleeComponent]` of `DefaultGame.ini`; the clip starts so that the fist arrives when the blow lands. A driver who fights back makes the same gesture. A missing clip never stops the blow. The help names the punch only when a clip is there and the guard only when its pose is. The guard (right button) is one moment of a clip, held (`GuardClip`, `GuardSeconds`: the fists up at the end of the first punch); a blow takes the arms over, the guard comes back after it. Log: "melee: guard up". Not played when written. Log: "melee: 3 of 3 punches loaded", "melee: punch N played", "melee: punch N seen" (the gap between the fist and the blow).
 
 ## Bullets hit people (2026-12-24)
 
