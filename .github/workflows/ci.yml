@@ -292,6 +292,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/kerb_test/kerb_test.cpp -o /tmp/kerb_test
           /tmp/kerb_test
+      - name: The driver's pose, eyes at the camera and hands on the wheel
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/seat_pose_test/seat_pose_test.cpp -o /tmp/seat_pose_test
+          /tmp/seat_pose_test
+          printf '#include "GTPSeatPose.h"\nint main() { return 0; }\n' > /tmp/hdr_seat.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_seat.cpp
 
   mission-rules:
     name: Mission framework rules

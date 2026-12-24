@@ -287,6 +287,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Camera")
 	bool IsInteriorView() const { return bInteriorView; }
 
+	bool IsLookingBehind() const { return bLookingBehind; }
+
+	/** The driver's eyes, where the interior camera is (cm, in the car's mesh): set by the cabin (GTPCabin.h). */
+	FVector GetInteriorEyes() const { return InteriorEyeOffset; }
+	void SetInteriorEyes(const FVector& Eyes);
+
+	/** Where the player's hands are on the lock, -1 (left) to 1 (right). */
+	float GetSteeringHand() const { return Hand; }
+
 	// --- Damage ---------------------------------------------------------
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Damage")
@@ -484,6 +493,14 @@ protected:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
 	float InteriorFOV = 85.f;
+
+	/** The interior view looks this much down when nobody moves it, the wheel and the hands in sight (degrees). */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float InteriorPitch = -6.f;
+
+	/** How far down the driver looks (degrees): below, his own chest would fill the view. */
+	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")
+	float InteriorLowestPitch = -38.f;
 
 	/** The chase camera pulls back this much more at FOVMaxSpeedKmh (cm). */
 	UPROPERTY(Config, EditAnywhere, Category = "Vehicle|Camera")

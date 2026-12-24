@@ -131,7 +131,7 @@ body-camera effects (decision of 2026-11-09).
 | Recentre | after 1.5 s without look input, above 10 km/h | swings back behind the car, pitched at -10° |
 | Field of view | 75° at rest → 88° at 130 km/h | sense of speed |
 | Look behind | while the key is held | rear view, then back |
-| Interior view | V, FOV 85°, at the driver's eye height | same key as on foot; the choice is kept when getting out |
+| Interior view | V, FOV 85°, at the driver's eyes, in a cabin (8.13) | same key as on foot; the choice is kept when getting out |
 
 The camera avoids walls (spring arm with collision test).
 
@@ -798,6 +798,26 @@ Driving among the cars for eight minutes ended in a jam that never cleared: 74 %
 - A wedged car counts as free again 12 m away, no longer as soon as it drives at 10 km/h.
 
 On the real lanes, 32 runs of 15 minutes: the player held up for three minutes or more in 3 runs against 32, cars moving 50 % against 30, jams of a minute or more in 2 runs against 9. The model has no walls, no parked cars and no people. Not seen in the game when written. `-TrafficUnjam=0` goes back. Log: "traffic jam: N cars wait for each other...", and the end of the "traffic cars" line.
+
+### 8.13 Inside the car (24/12)
+
+Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the
+camera inside his chest; and our three cars are shells, with neither dashboard nor steering wheel.
+
+- **Cabin** (`GTPCabin.h`): City Sample's cabins and steering wheels, already in the project, are put in the player's car
+  while the view is inside. The Clio, the 208 and the Kangoo take the city car's (vehicle02), at a size and a place given
+  in DefaultGame.ini (`Cabins`); City Sample's cars keep their own, where it was modelled. The wheel turns with the hands.
+  While the cabin shows, the shell no longer holds the light back: its windows are painted, it would be a closed box.
+- **Eyes**: 44 cm behind and 28 cm above the middle of the wheel. The view rests 6 degrees down and goes no lower than 38.
+- **Driver** (`GTPSeatPose.h`, checked by `tools/vehicles/seat_pose_test`): the project has no driving clip. He is seated
+  from the rest pose of his body, eyes at the camera, both hands on the rim up to 35 degrees of turn, then the rim slides.
+  His head and hair are not drawn inside; his chest is out of a view that looks ahead. With a gun out, the right arm
+  points where he looks.
+- **Looking behind** (C) from inside shows the view from outside: the driver's own headrest is behind him.
+
+Not compiled nor seen in the game when written. `-CabinView=0` goes back, `-CabinMesh=0` leaves the cabin out,
+`-DriverPose=0` leaves him standing, `-CabinEyes=X,Y,Z` moves the camera. Log: "cabin: ...", when it is built, then a second
+after the first look inside. No mirror shows a reflection, and the seat is not fitted to him.
 
 ## 9. Making a drivable car
 

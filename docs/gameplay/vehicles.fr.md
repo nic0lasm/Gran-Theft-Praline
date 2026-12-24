@@ -133,7 +133,7 @@ Aucun effet de caméra corporelle (décision du 2026-11-09).
 | Replacement | après 1,5 s sans toucher la vue, au-dessus de 10 km/h | revient derrière la voiture, inclinée à -10° |
 | Champ de vision | 75° à l'arrêt → 88° à 130 km/h | sensation de vitesse |
 | Regard arrière | tant que la touche est tenue | vue vers l'arrière, puis retour |
-| Vue intérieure | V, FOV 85°, à hauteur des yeux du conducteur | la même touche qu'à pied ; le choix est gardé en sortant |
+| Vue intérieure | V, FOV 85°, aux yeux du conducteur, dans un habitacle (8.13) | la même touche qu'à pied ; le choix est gardé en sortant |
 
 La caméra évite les murs (bras à ressort avec test de collision).
 
@@ -860,6 +860,28 @@ Rouler huit minutes parmi les voitures finissait dans un bouchon qui ne se défa
 - Une voiture coincée est de nouveau libre 12 m plus loin, et non plus dès qu'elle roule à 10 km/h.
 
 Sur les vraies voies, 32 parcours de 15 minutes : le joueur retenu trois minutes ou plus dans 3 parcours contre 32, 50 % des voitures en mouvement contre 30, des bouchons d'une minute ou plus dans 2 parcours contre 9. Le modèle n'a ni murs, ni voitures garées, ni passants. Pas vu en jeu à l'écriture. `-TrafficUnjam=0` revient en arrière. Journal : « traffic jam: N cars wait for each other... », et la fin de la ligne « traffic cars ».
+
+### 8.13 L'intérieur de la voiture (24/12)
+
+Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
+plancher, la caméra dans son buste ; et nos trois voitures sont des coques, sans tableau de bord ni volant.
+
+- **Habitacle** (`GTPCabin.h`) : les habitacles et volants de City Sample, déjà dans le projet, sont posés dans la voiture
+  du joueur tant que la vue est à l'intérieur. La Clio, la 208 et le Kangoo prennent celui de la citadine (vehicle02), à
+  une taille et une place données dans DefaultGame.ini (`Cabins`) ; les voitures City Sample gardent le leur, là où il a
+  été modelé. Le volant tourne avec les mains. Tant que l'habitacle est montré, la coque ne retient plus la lumière : ses
+  vitres sont peintes, elle ferait une boîte fermée.
+- **Yeux** : 44 cm derrière et 28 cm au-dessus du milieu du volant. La vue repose 6 degrés vers le bas et ne descend pas
+  au-delà de 38.
+- **Conducteur** (`GTPSeatPose.h`, vérifié par `tools/vehicles/seat_pose_test`) : le projet n'a aucune animation de
+  conduite. Il est assis à partir de la pose de repos de son corps, les yeux à la caméra, les deux mains sur la jante
+  jusqu'à 35 degrés de rotation, puis la jante glisse. Sa tête et ses cheveux ne sont pas dessinés à l'intérieur ; son
+  buste est hors d'une vue qui regarde devant. Arme sortie, le bras droit pointe là où il regarde.
+- **Regarder derrière** (C) depuis l'intérieur montre la vue extérieure : le conducteur a son appui-tête derrière lui.
+
+Ni compilé ni vu en jeu à l'écriture. `-CabinView=0` revient en arrière, `-CabinMesh=0` se passe de l'habitacle,
+`-DriverPose=0` le laisse debout, `-CabinEyes=X,Y,Z` déplace la caméra. Journal : « cabin: ... », à la construction, puis une
+seconde après le premier regard à l'intérieur. Aucun rétroviseur ne reflète, et le siège n'est pas ajusté à lui.
 
 ## 9. Préparer une voiture conduisible
 
