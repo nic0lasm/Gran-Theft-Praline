@@ -5,6 +5,8 @@
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimationPoseData.h"
 #include "AnimationRuntime.h"
+#include "BoneContainer.h"
+#include "ReferenceSkeleton.h"
 
 /** Makes the pose on the animation threads from what the instance copied to it before the update. */
 struct FGTPPersonAnimProxy : public FAnimInstanceProxy
@@ -26,9 +28,11 @@ protected:
 	{
 		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 		Shown.Reset();
+		HeadYaw = 0.f;
 		if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Instance))
 		{
 			Person->Loops.Advance(DeltaSeconds);
+			HeadYaw = Person->HeadYaw;
 			for (const GTPGait::FLoop& Loop : Person->Loops.Get())
 			{
 				if (Loop.Weight > 0.005f && Person->Known.IsValidIndex(Loop.Clip) && Person->Known[Loop.Clip])
@@ -64,10 +68,39 @@ protected:
 		{
 			Output.ResetToRefPose();
 		}
+		else if (FMath::Abs(HeadYaw) > 0.5f)
+		{
+			// The neck does a third of the way, the head the rest.
+			static const FName Neck(TEXT("neck_01"));
+			static const FName Head(TEXT("head"));
+			Turn(Output, Neck, HeadYaw * 0.35f);
+			Turn(Output, Head, HeadYaw * 0.65f);
+		}
 		return true;
 	}
 
 private:
+	/** Turns a bone, and all it carries, about the vertical of the body. */
+	static void Turn(FPoseContext& Output, const FName& Bone, float Degrees)
+	{
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		const int32 Found = Bones.GetReferenceSkeleton().FindBoneIndex(Bone);
+		const FCompactPoseBoneIndex Index = Found != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Found)) : FCompactPoseBoneIndex(INDEX_NONE);
+		if (!Index.IsValid())
+		{
+			return;
+		}
+		FQuat Above = FQuat::Identity;
+		for (FCompactPoseBoneIndex Parent = Bones.GetParentBoneIndex(Index); Parent.IsValid(); Parent = Bones.GetParentBoneIndex(Parent))
+		{
+			Above = Output.Pose[Parent].GetRotation() * Above;
+		}
+		const FQuat Round(FVector::UpVector, FMath::DegreesToRadians(Degrees));
+		FTransform& Own = Output.Pose[Index];
+		Own.SetRotation((Above.Inverse() * Round * Above * Own.GetRotation()).GetNormalized());
+	}
+
+	float HeadYaw = 0.f;
 	TArray<FShown, TInlineAllocator<GTPGait::FLoops::Most>> Shown;
 };
 
@@ -100,5 +133,6 @@ void UGTPPersonAnim::Show(UAnimSequenceBase* Loop, float Rate, UAnimSequenceBase
 void UGTPPersonAnim::Forget()
 {
 	Loops.Clear();
+	HeadYaw = 0.f;
 	Asked = nullptr;
 }

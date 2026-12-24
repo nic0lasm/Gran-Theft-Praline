@@ -5,6 +5,7 @@
 // A crowd is played for ten minutes at 60 images a second with changing speeds, as the material would show it.
 
 #include "GTPFarPeople.h"
+#include "GTPPersonColours.h"
 
 #include <cstdio>
 
@@ -107,6 +108,30 @@ int main()
 	Check(Jumps == 0, "no pose jumps while he keeps walking");
 	Check(WorstSlide < 0.10, "his feet follow his speed within 10 %");
 	Check(WritesPerImage < 3.0, "fewer than one person in a hundred is written per image");
+	{
+		using namespace GTPPersonColours;
+		const FColour Red = FromHsv(1.f, 1.f, 0.5f);
+		const FColour Blue = FromHsv(2.f / 3.f, 0.5f, 0.2f);
+		Check(std::fabs(Red.R - 0.5f) < 1e-4f && Red.G < 1e-4f && Red.B < 1e-4f && std::fabs(Blue.B - 0.2f) < 1e-4f && std::fabs(Blue.R - 0.1f) < 1e-3f,
+			"a hue gives its colour, and the hues go round");
+		int Alike = 0;
+		float Lightest = 0.f, Darkest = 1.f;
+		for (int I = 0; I < 200; ++I)
+		{
+			const float Look = (static_cast<float>(I) + 0.5f) / 200.f;
+			const FColour A = Top(Look, RangeOf(I % 2 == 0));
+			const float Next = std::fmod(Look + 0.31f, 1.f);
+			const FColour B = Top(Next, RangeOf(I % 2 == 0));
+			Alike += std::fabs(A.R - B.R) + std::fabs(A.G - B.G) + std::fabs(A.B - B.B) < 0.03f ? 1 : 0;
+			Lightest = std::fmax(Lightest, std::fmax(A.R, std::fmax(A.G, A.B)));
+			Darkest = std::fmin(Darkest, std::fmin(A.R, std::fmin(A.G, A.B)));
+		}
+		Check(Alike == 0, "two people drawn one after the other do not wear the same");
+		Check(Lightest < 0.35f && Darkest > 0.015f, "neither white nor black");
+		const FColour Lighter = Beside({0.2f, 0.2f, 0.2f}, {0.1f, 0.1f, 0.1f}, {0.05f, 0.02f, 0.02f});
+		Check(std::fabs(Lighter.R - 0.1f) < 1e-4f && std::fabs(Lighter.G - 0.04f) < 1e-4f, "the stripes stay as light beside the cloth as they were");
+		Check(Melanin(0.f) < 0.5f && Melanin(1.f) > 0.99f && SkinTile(0.1f) == 1 && SkinTile(0.9f) == 0, "fair with brown hair, dark with black hair");
+	}
 	std::printf("%d failures\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

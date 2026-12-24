@@ -50,6 +50,9 @@ public:
 	/** The next loop is there at once: the body is given to somebody else. */
 	void ForgetLoop();
 
+	/** Turns the head on top of the loop, to the right when positive (degrees). No effect without BlendsLoops. */
+	void TurnHead(float Degrees);
+
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();
 

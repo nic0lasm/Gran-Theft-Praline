@@ -23,6 +23,9 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPGaze.h"
+#include "GTPPersonColours.h"
+#include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
 #include "GTPLog.h"
 #include "GTPImpactLogic.h"
@@ -65,6 +68,8 @@ namespace GTPCrowdLocal
  * path). 40 was Epic's walker radius.
  */
 constexpr float TrafficObstacleRadius = 0.f;
+/** The seed of the men; the women have the next one. */
+constexpr int32 ColourSeed = 24122026;
 }
 
 // ---------------------------------------------------------------- subsystem
@@ -133,6 +138,15 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
 		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
+	int32 Notice = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
+	bNotice = Notice != 0;
+	int32 Colours = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdColours="), Colours);
+	bColours = Colours != 0;
+	int32 Flow = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
+	bFlow = Flow != 0;
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -486,6 +500,22 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 		Made->NumCustomDataFloats = GTPFarPeople::CustomFloats;
 		// The body is moved by the material: ray tracing would keep the pose of the mesh, arms out, and pay for it.
 		Made->bVisibleInRayTracing = false;
+		if (bColours)
+		{
+			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
+			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
+			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
+			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()));
+			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
+			{
+				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
+				{
+					Lighter->SetScalarParameterValue(TEXT("ClothingHueShift"), Range.HueShift);
+					Lighter->SetScalarParameterValue(TEXT("ClothingLightnessMin"), Range.Darkest);
+					Lighter->SetScalarParameterValue(TEXT("ClothingLightnessMax"), Range.Lightest);
+				}
+			}
+		}
 	}
 	if (InstanceActor->GetRootComponent())
 	{
@@ -568,6 +598,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	ObstacleRadius = FMath::Max(ObstacleRadius, 0.f);
 	GTPWalk::FRng Rng(987654321u);
 	int32 Placed = 0;
+	// The numbers the engine will draw for the instances of the two far meshes (FInstanceDataHelpers::GenerateInstanceRandomIDs).
+	FRandomStream Drawn[2] = {FRandomStream(Instances ? Instances->InstancingRandomSeed : 1), FRandomStream(WomenInstances ? WomenInstances->InstancingRandomSeed : 2)};
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
 	{
 		const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype);
@@ -581,6 +613,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
 		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), BaseScale * Look.Scale), false);
+		Look.Colours = Drawn[Look.FarBody ? 1 : 0].GetFraction();
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -611,6 +644,12 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	}
 	LookThroughCamera();
 	UpdateNear(DeltaTime);
+	SinceFlow += DeltaTime;
+	if (bFlow && SinceFlow >= 0.1f)
+	{
+		LetPass(FMath::Min(SinceFlow, 0.5f));
+		SinceFlow = 0.f;
+	}
 	NextCarLook -= DeltaTime;
 	if ((bCrossingWait || bAvoidCars || bDodgeCars) && NextCarLook <= 0.f)
 	{
@@ -628,6 +667,44 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		if (Far && bFarRedraw)
 		{
 			Far->MarkRenderStateDirty();
+		}
+	}
+}
+
+void UGTPCrowdSubsystem::LetPass(float Seconds)
+{
+	const GTPWalkFlow::FSettings Flow;
+	FlowPeople.assign(static_cast<std::size_t>(Entities.Num()), GTPWalkFlow::FPerson());
+	TArray<GTPWalk::FWalker*, TInlineAllocator<512>> Who;
+	Who.SetNumZeroed(Entities.Num());
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+		if (!W || W->Walker.Edge < 0)
+		{
+			continue;
+		}
+		Who[Index] = &W->Walker;
+		GTPWalkFlow::FPerson& P = FlowPeople[static_cast<std::size_t>(Index)];
+		const float Heading = FMath::DegreesToRadians(W->Yaw);
+		P.At = GTPWalk::FPoint{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
+		P.Way = GTPWalk::FPoint{FMath::Cos(Heading), FMath::Sin(Heading)};
+		P.Pace = Settings.WalkSpeed * W->Walker.SpeedScale;
+		P.bWalks = W->Speed > 20.f && W->Walker.FleeTimeLeft <= 0.f && W->Walker.DodgeTimeLeft <= 0.f && W->Walker.Pause <= 0.f
+			&& W->Walker.Down <= 0.f && W->Walker.WaitSlot < 0;
+		P.Part = W->Walker.Yield;
+		P.Given = W->Walker.Given;
+	}
+	GTPWalkFlow::Look(FlowPeople, Seconds, Flow);
+	GivingWay = 0;
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		if (Who[Index])
+		{
+			const GTPWalkFlow::FPerson& P = FlowPeople[static_cast<std::size_t>(Index)];
+			GivingWay += P.Part < 0.7f ? 1 : 0;
+			HeldLong += P.Given < 0.f && Who[Index]->Given >= 0.f ? 1 : 0;
+			GTPWalkFlow::Follow(Graph, *Who[Index], P);
 		}
 	}
 }
@@ -1518,6 +1595,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearActors.Add(Actor);
 		NearEntity.Add(INDEX_NONE);
 		NearWoman.Add(bLastWoman);
+		NearLast.Add(INDEX_NONE);
+		NearFreeSince.Add(0.0);
 		NearLegs.AddDefaulted();
 	}
 	// An animation plays right only on its own skeleton: the mannequin's hands-up on a City Sample body is the case to see.
@@ -1824,6 +1903,11 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Player.bHere = true;
 		Player.X = static_cast<float>(OnFoot->GetActorLocation().X);
 		Player.Y = static_cast<float>(OnFoot->GetActorLocation().Y);
+		if (bNotice)
+		{
+			Player.VX = static_cast<float>(OnFoot->GetVelocity().X);
+			Player.VY = static_cast<float>(OnFoot->GetVelocity().Y);
+		}
 	}
 	// The cars that stand; the player's own where it is now, he may roll among people slower than what knocks them down.
 	std::vector<GTPBodySpace::FCar> Cars;
@@ -1912,6 +1996,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (NearWoman.IsValidIndex(Slot))
 			{
 				NearWoman.RemoveAt(Slot);
+				NearLast.RemoveAt(Slot);
+				NearFreeSince.RemoveAt(Slot);
 				NearLegs.RemoveAt(Slot);
 			}
 		}
@@ -1992,6 +2078,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			NearLegs[Slot] = FLegs();
 			NearActors[Slot]->SetDetail(false, false, -1);
 			NearActors[Slot]->SetActorLocation(FVector(0.f, 0.f, -100000.f), false, nullptr, ETeleportType::TeleportPhysics);
+			NearLast[Slot] = NearEntity[Slot];
+			NearFreeSince[Slot] = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 			NearEntity[Slot] = INDEX_NONE;
 		}
 	}
@@ -2009,13 +2097,29 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		// A body of the sex he has from afar, when one is free.
 		if (const FGTPCrowdLookFragment* Far = bUnseen && bFarPeople ? LookOf(EntityIndex) : nullptr)
 		{
+			// His own if he had one, else the one that nobody has had for longest: the last one left may be asked for again.
+			int32 Best = INDEX_NONE;
 			for (int32 Slot = Free; Slot < NearEntity.Num(); ++Slot)
 			{
-				if (NearEntity[Slot] == INDEX_NONE && NearWoman[Slot] == (Far->FarBody == 1))
+				if (NearEntity[Slot] != INDEX_NONE || NearWoman[Slot] != (Far->FarBody == 1))
 				{
-					Free = Slot;
+					continue;
+				}
+				if (bColours && NearLast[Slot] == EntityIndex)
+				{
+					Best = Slot;
+					++SameBodyAgain;
 					break;
 				}
+				if (Best == INDEX_NONE || (bColours && NearFreeSince[Slot] < NearFreeSince[Best]))
+				{
+					Best = Slot;
+				}
+			}
+			Free = Best != INDEX_NONE ? Best : Free;
+			if (bColours && NearLast[Free] != EntityIndex)
+			{
+				GiveColours(NearActors[Free], Far->Colours, NearWoman[Free]);
 			}
 		}
 		NearEntity[Free] = EntityIndex;
@@ -2084,6 +2188,12 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlideSum = 0.0;
 				SlideCount = 0;
 			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
+				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again"),
+				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: letting others pass: %s; %d slowed down for somebody now, %d times since the start somebody had enough of it"),
+				bFlow ? TEXT("on") : TEXT("off (-CrowdFlow=0)"), GivingWay, HeldLong);
 			if (LookCount > 0)
 			{
 				GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies look %.0f degrees off the way they go on average, by their shoulders (%d looked at, %.1f %% over 45)"),
@@ -2188,6 +2298,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		if (AGTPPedestrian::BlendsLoops())
 		{
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			if (bNotice)
+			{
+				MoveHead(NearLegs[Slot], Actor, *W, Drawn, DeltaTime);
+			}
 			continue;
 		}
 		const bool bMoving = W->Speed > 1.f;
@@ -2268,6 +2382,24 @@ void UGTPCrowdSubsystem::ReadShoulders(const AGTPPedestrian& Actor, const FVecto
 	LookSum += Off;
 	++LookCount;
 	LookAstray += Off > 45.0 ? 1 : 0;
+}
+
+void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime)
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	GTPGaze::FSeen Seen;
+	if (Player && !Player->IsHidden())
+	{
+		const FVector To = Player->GetActorLocation() - Drawn;
+		Seen.bPlayer = true;
+		Seen.Away = static_cast<float>(To.Size2D());
+		Seen.Side = FMath::FindDeltaAngleDegrees(W.Yaw, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+		Seen.Speed = static_cast<float>(Player->GetVelocity().Size2D());
+	}
+	const bool bBusy = W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f || W.Walker.Down > 0.f
+		|| (W.Walker.Pause > 0.f && (W.Walker.PauseKind == GTPWalk::EPause::HandsUp || W.Walker.PauseKind == GTPWalk::EPause::Gawk));
+	LookedAtPlayer += GTPGaze::Step(Legs.Gaze, Seen, Legs.bWalks, bBusy, ReactionRng.Next(), DeltaTime, GTPGaze::FSettings()) ? 1 : 0;
+	Actor->TurnHead(Legs.Gaze.Yaw);
 }
 
 void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime)
@@ -2727,6 +2859,87 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	}
 }
 
+void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman)
+{
+	if (!Actor || !Actor->GetFace())
+	{
+		return;
+	}
+	const FName TileName(TEXT("AtlasSelector"));
+	const FName MainName(TEXT("A_CrowdColor_main"));
+	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
+	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman);
+	const float Melanin = GTPPersonColours::Melanin(Look);
+	const float Redness = GTPPersonColours::Redness(Look);
+	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));
+	++BodiesColoured;
+	TArray<UMeshComponent*> Worn;
+	Actor->GetComponents<UMeshComponent>(Worn);
+	for (UMeshComponent* Part : Worn)
+	{
+		const USkeletalMeshComponent* Skinned = Cast<USkeletalMeshComponent>(Part);
+		const FString Mesh = Skinned && Skinned->GetSkeletalMeshAsset() ? Skinned->GetSkeletalMeshAsset()->GetName() : FString();
+		const bool bBottom = Mesh.Contains(TEXT("jeans")) || Mesh.Contains(TEXT("slacks")) || Mesh.Contains(TEXT("skirt"));
+		const bool bShoes = Mesh.Contains(TEXT("loafers")) || Mesh.Contains(TEXT("oxfords")) || Mesh.Contains(TEXT("Flats"));
+		for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Material = Part->GetMaterial(Slot);
+			if (!Material)
+			{
+				continue;
+			}
+			UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Material);
+			// What the pack made, under the instance of an earlier person.
+			UMaterialInterface* Made = Dynamic && Dynamic->Parent ? Dynamic->Parent.Get() : Material;
+			const auto Own = [&Dynamic, Part, Slot, Material]()
+			{
+				Dynamic = Dynamic ? Dynamic : Part->CreateDynamicMaterialInstance(Slot, Material);
+				return Dynamic;
+			};
+			float Was = 0.f;
+			if (Made->GetScalarParameterValue(FHashedMaterialParameterInfo(TileName), Was) && Own())
+			{
+				Dynamic->SetScalarParameterValue(TileName, Tile);
+			}
+			FLinearColor Main = FLinearColor::Black;
+			if (!bShoes && Made->GetVectorParameterValue(FHashedMaterialParameterInfo(MainName), Main) && Own())
+			{
+				const GTPPersonColours::FColour Before{Main.R, Main.G, Main.B};
+				const GTPPersonColours::FColour Now = bBottom ? GTPPersonColours::Bottom(Look, Range) : GTPPersonColours::Top(Look, Range);
+				Dynamic->SetVectorParameterValue(MainName, FLinearColor(Now.R, Now.G, Now.B, Main.A));
+				for (const FName& Name : OtherNames)
+				{
+					FLinearColor Other = FLinearColor::Black;
+					if (Made->GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Other))
+					{
+						const GTPPersonColours::FColour Then = GTPPersonColours::Beside({Other.R, Other.G, Other.B}, Before, Now);
+						Dynamic->SetVectorParameterValue(Name, FLinearColor(Then.R, Then.G, Then.B, Other.A));
+					}
+				}
+				++GarmentsDyed;
+			}
+			// The hair, wherever GiveHair put it: on the scalp and the eyebrows, in the groom, in the far mesh.
+			if (Dynamic && bHair)
+			{
+				for (const TCHAR* Name : {TEXT("HairMelanin"), TEXT("EyebrowsMelanin"), TEXT("BeardMelanin"), TEXT("MustacheMelanin"), TEXT("Melanin")})
+				{
+					if (Made->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(Name)), Was))
+					{
+						Dynamic->SetScalarParameterValue(Name, Melanin);
+					}
+				}
+				for (const TCHAR* Name : {TEXT("HairRedness"), TEXT("EyebrowsRedness"), TEXT("BeardRedness"), TEXT("MustacheRedness"), TEXT("Redness")})
+				{
+					if (Made->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(Name)), Was))
+					{
+						Dynamic->SetScalarParameterValue(Name, Redness);
+					}
+				}
+			}
+		}
+	}
+}
+
 bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 {
 	// Path pattern of the pack: <Root>/<Female|Male>/<NormalWeight|OverWeight|UnderWeight>/Meshes/<f|m>_tal_<nrw|ovw|unw>_<part>.
@@ -2855,6 +3068,11 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	if (bHair && Face)
 	{
 		GiveHair(Actor, bFemale);
+	}
+	if (bColours)
+	{
+		// Somebody who has no person of the crowd (a driver) keeps these.
+		GiveColours(Actor, ReactionRng.Next(), bFemale);
 	}
 	int32 DefaultMaterials = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CrowdDefaultMaterials="), DefaultMaterials) && DefaultMaterials != 0)

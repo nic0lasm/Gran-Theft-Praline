@@ -471,6 +471,9 @@ struct FWalker
 	float Lane = 0.f;
 	/** 0..1 of his speed: he starts from standing over FSettings::PaceUpSeconds. */
 	float Pace = 1.f;
+	/** 0..1 of his speed: he lets somebody pass (GTPWalkFlow.h), and for how long he has. */
+	float Yield = 1.f;
+	float Given = 0.f;
 	/** On his way to the side of the walkway to stop there: how he will stand, and how long. */
 	EPause PauseAhead = EPause::None;
 	float PauseAheadSeconds = 0.f;
@@ -1917,7 +1920,7 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		}
 	}
 	W.Pace = S.bPurpose ? std::min(1.f, PaceBefore + Dt / (bFleeing ? S.PaceUpSeconds * 0.5f : S.PaceUpSeconds)) : 1.f;
-	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : 1.f) * W.Pace;
+	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : W.Yield) * W.Pace;
 	// Slanting back to the line he goes no faster than straight on.
 	const bool bSlants = W.WaitSlot < 0 && W.WaitHold > 0.f && WaitLineBack * ToEnd < std::fabs(W.Lateral);
 	const float Along = Speed * Dt * (bSlants ? 1.f / std::sqrt(1.f + WaitLineBack * WaitLineBack) : 1.f) / (S.bPurpose ? W.Stretch : 1.f);

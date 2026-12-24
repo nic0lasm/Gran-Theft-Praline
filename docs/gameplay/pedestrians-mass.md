@@ -392,6 +392,28 @@ bodies of the pack face +Y as the mannequin does, and were put on as if they fac
 otherwise). And who walks is turned where he really goes, not along his walkway (`GTPWalk::WayGone`, with
 `-CrowdPurpose`): 8.0 then 0.6 % of the walk more than 30 degrees off, offline.
 
+**The same person from afar and near** (`GTPPersonColours.h`, `-CrowdColours=0` for the colours of the body): the far material
+takes skin, hair, top and bottom from one number the engine draws for each instance. Whoever came near got one of 34 dressed
+bodies with colours of its own: hair and clothes changed in one frame, and the same outfits came back. The seed is now ours, so
+the number of each person is known, and his near body takes the same colours: the tone of the skin (3 tiles of the atlas), the
+hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
+in the pack, go up to 0.28 for men and 0.34 for women. Whoever comes back finds his own body again when nobody took it. The cut
+of the clothes and of the hair may still change. Log: "crowd: colours".
+
+**They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
+nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
+and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65
+degrees at most, for five seconds at most when he only stands there; otherwise people look round them a little, more when they
+stand. The head and the neck are turned on top of the loops (`UGTPPersonAnim::TurnHead`). Tests: `gaze_test.cpp`,
+`body_space_test.cpp`; log: "crowd: notice".
+
+**Letting each other pass** (`GTPWalkFlow.h`, `-CrowdFlow=0` for each on his own): nobody knew of anybody on the walkways, and
+where several met five or six people walked in one another. Ten times a second each looks two seconds ahead: whoever will be
+second where two ways cross slows down, whoever catches up somebody slower walks past him when the walkway is wide enough and
+behind him otherwise, three seconds at most. Offline, 300 people round rue de la République: somebody within 45 cm of somebody
+else 3.95 then 1.33 % of the time, three others within 1.5 m 1.01 then 0.68 %, pace kept 99 %. What is left is mostly people who
+start over a crossing together. Test: `tools/pedestrians/walk_flow_test.cpp`; log: "crowd: letting others pass".
+
 Offline, on the walkways of the city (`tools/pedestrians/walk_purpose_test.cpp <Map>.walkways.csv`), a person and a
 minute: turned round 1.00 then 0.24 times, stepped onto a crossing 2.27 then 0.35 times, 47 then 65 m from where he was a
 minute before. The other tests: `gait_test.cpp`, `person_ahead_test.cpp`.

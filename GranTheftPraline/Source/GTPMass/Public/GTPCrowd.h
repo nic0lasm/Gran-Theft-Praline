@@ -7,6 +7,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPGaze.h"
+#include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
@@ -50,6 +52,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	float Scale = 1.f;
 	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
 	uint8 FarBody = 0;
+	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
+	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
 	bool bFarPlaying = false;
 	GTPFarPeople::FPlayback FarPlayback;
@@ -491,6 +495,16 @@ private:
 
 	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
 	void KeepLampsOffHair();
+
+	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
+	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman);
+	bool bColours = true;
+	int32 GarmentsDyed = 0;
+	int32 BodiesColoured = 0;
+	int32 SameBodyAgain = 0;
+	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
+	TArray<int32> NearLast;
+	TArray<double> NearFreeSince;
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
@@ -534,7 +548,13 @@ private:
 		float Height[2] = {0.f, 0.f};
 		float Rate = 1.f;
 		float Share = 1.f;
+		/** And his head. */
+		GTPGaze::FGaze Gaze;
 	};
+	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
+	bool bNotice = true;
+	int32 LookedAtPlayer = 0;
+	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime);
 	TArray<FLegs> NearLegs;
 	/** Of each slot, a woman's body. */
 	TArray<bool> NearWoman;
@@ -553,6 +573,14 @@ private:
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
 	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+
+	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
+	void LetPass(float Seconds);
+	bool bFlow = true;
+	float SinceFlow = 0.f;
+	std::vector<GTPWalkFlow::FPerson> FlowPeople;
+	int32 GivingWay = 0;
+	int32 HeldLong = 0;
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;

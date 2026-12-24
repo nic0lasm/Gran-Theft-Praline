@@ -153,6 +153,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_purpose_test.cpp -o /tmp/walk_purpose_test
           /tmp/walk_purpose_test
+      - name: Passers-by let each other pass
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_flow_test.cpp -o /tmp/walk_flow_test
+          /tmp/walk_flow_test
+          printf '#include "GTPWalkFlow.h"\nint main() { return 0; }\n' > /tmp/hdr_walk_flow.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk_flow.cpp
       - name: Passers-by go from standing to walking without a jump, at the pace of their speed
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gait_test.cpp -o /tmp/gait_test
@@ -169,7 +175,7 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/far_people_test.cpp -o /tmp/far_people_test
           /tmp/far_people_test
-          printf '#include "GTPFarPeople.h"\nint main() { return 0; }\n' > /tmp/hdr_far.cpp
+          printf '#include "GTPFarPeople.h"\n#include "GTPPersonColours.h"\nint main() { return 0; }\n' > /tmp/hdr_far.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_far.cpp
       - name: Passers-by put back around the player are looked for around him only
         run: |
@@ -181,6 +187,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test
           /tmp/body_space_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gaze_test.cpp -o /tmp/gaze_test
+          /tmp/gaze_test
           printf '#include "GTPBodySpace.h"\nint main() { return 0; }\n' > /tmp/hdr_space.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_space.cpp
       - name: The road under a lane, not the cornices and signs above it

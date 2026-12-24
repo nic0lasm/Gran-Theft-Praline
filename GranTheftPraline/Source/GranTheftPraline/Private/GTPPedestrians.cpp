@@ -429,6 +429,14 @@ bool AGTPPedestrian::IsLoopSettled() const
 	return !Person || Person->IsSettled();
 }
 
+void AGTPPedestrian::TurnHead(float Degrees)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->TurnHead(Degrees);
+	}
+}
+
 void AGTPPedestrian::ForgetLoop()
 {
 	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))

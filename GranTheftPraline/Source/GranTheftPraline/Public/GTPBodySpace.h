@@ -28,6 +28,11 @@ struct FSettings
 	/** How fast a body is pushed, by a person and by the player, and how fast it goes back to its place. */
 	float PushSpeed = 160.f;
 	float PlayerPushSpeed = 380.f;
+	/** Who sees the player run up to him steps out of his way before he is there: this long ahead, this far off his line. */
+	float RunSpeed = 250.f;
+	float RunSeconds = 1.1f;
+	float RunGap = 95.f;
+	float RunStepSpeed = 170.f;
 	float BackSpeed = 50.f;
 	/** No going back while that would bring him this near the gap again. */
 	float Slack = 8.f;
@@ -78,6 +83,8 @@ struct FPlayer
 	bool bHere = false;
 	float X = 0.f;
 	float Y = 0.f;
+	float VX = 0.f;
+	float VY = 0.f;
 };
 
 inline float Distance(const FBody& A, const FBody& B)
@@ -169,6 +176,36 @@ inline bool Aside(const FBody& B, float X, float Y, float VX, float VY, float Ga
 	return true;
 }
 
+/**
+ * The player runs and his line goes by B within RunGap, soon: how far aside B must step, away from the line (0: none).
+ * Not from where the player is behind his back.
+ */
+inline float FromRunner(const FBody& B, const FPlayer& Player, const FSettings& S, float& OutX, float& OutY)
+{
+	const float Speed = std::hypot(Player.VX, Player.VY);
+	if (Speed < S.RunSpeed)
+	{
+		return 0.f;
+	}
+	const float FX = Player.VX / Speed;
+	const float FY = Player.VY / Speed;
+	const float DX = B.X + B.PushX - Player.X;
+	const float DY = B.Y + B.PushY - Player.Y;
+	const float Along = DX * FX + DY * FY;
+	const float Side = -DX * FY + DY * FX;
+	const float Walk = std::hypot(B.VX, B.VY);
+	const bool bBack = Walk > 20.f && -(DX * B.VX + DY * B.VY) < -0.5f * Walk * std::hypot(DX, DY);
+	if (Along < -20.f || Along > Speed * S.RunSeconds || std::fabs(Side) >= S.RunGap || bBack)
+	{
+		return 0.f;
+	}
+	// Dead on his line: to the player's right.
+	const float Way = std::fabs(Side) < 3.f ? 1.f : (Side < 0.f ? -1.f : 1.f);
+	OutX = -FY * Way;
+	OutY = FX * Way;
+	return S.RunGap - std::fabs(Side);
+}
+
 /** One frame: the push of everybody. Cars: those that stand or hardly roll; nobody is pushed into one. */
 inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, const FSettings& S, const std::vector<FCar>& Cars = std::vector<FCar>())
 {
@@ -204,6 +241,16 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 				bHeld = true;
 			}
 			bHeld |= D < S.PlayerGap + S.Slack;
+			float RX = 0.f;
+			float RY = 0.f;
+			const float Off = FromRunner(B, Player, S, RX, RY);
+			if (Off > 0.f && D >= S.PlayerGap)
+			{
+				MX += RX * Off;
+				MY += RY * Off;
+				Most = std::max(Most, S.RunStepSpeed * Time);
+				bHeld = true;
+			}
 		}
 		const float Move = std::hypot(MX, MY);
 		if (Move > 0.01f)

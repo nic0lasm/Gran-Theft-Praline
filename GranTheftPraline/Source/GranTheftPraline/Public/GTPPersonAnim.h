@@ -24,6 +24,9 @@ public:
 	/** Shows nothing: what is asked for next is there at once (the body is given to somebody else). */
 	void Forget();
 
+	/** Turns the head and the neck on top of the loops, to the right when positive (degrees). */
+	void TurnHead(float Degrees) { HeadYaw = Degrees; }
+
 	/** The loop asked for last. */
 	UAnimSequenceBase* GetLoop() const { return Asked; }
 
@@ -46,4 +49,6 @@ private:
 	TObjectPtr<UAnimSequenceBase> Asked;
 
 	GTPGait::FLoops Loops;
+
+	float HeadYaw = 0.f;
 };
