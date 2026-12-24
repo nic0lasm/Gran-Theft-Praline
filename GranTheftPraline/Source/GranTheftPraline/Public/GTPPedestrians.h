@@ -58,7 +58,13 @@ public:
 	 * What he does with his hands on top of the loop (GTPArms.h), with what he holds for it: a phone in the right hand,
 	 * a shopping bag in the left one. Own: a number between 0 and 1 that is the person's. No effect without BlendsLoops.
 	 */
-	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag);
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits = false);
+
+	/**
+	 * Sits down behind where he stands, or gets up (GTPSeat.h): his hips go Back (cm) onto a seat Height above the ground,
+	 * his feet stay. bHurry: he gets up at once, something happens. No effect without BlendsLoops.
+	 */
+	void SetSeat(bool bSits, float Back, float Height, bool bHurry);
 
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();

@@ -9,6 +9,7 @@
 // hand in his pocket as he walks.
 
 #include "GTPArms.h"
+#include "GTPSeat.h"
 #include "GTPStreetThings.h"
 #include "GTPWalkLogic.h"
 
@@ -25,7 +26,8 @@ enum class EKind : int
 	None = 0,
 	Window = 1, // looks at a shop window
 	Phone = 2,  // stands by the side with his phone
-	Talk = 3    // stands with others and talks
+	Talk = 3,   // stands with others and talks
+	Bench = 4   // sits on a bench (GTPSeat.h)
 };
 
 enum class EPhase : int
@@ -40,10 +42,14 @@ struct FSettings
 	float PutWindow = 0.13f;
 	float PutPhone = 0.09f;
 	float PutTalk = 0.13f; // each brings one or two others
+	float PutBench = 0.16f; // where there is one with room
 	/** Of those who walk, how often one stops at a window, for his phone, or to talk with somebody near (a second). */
 	float StopWindow = 0.02f;
 	float StopPhone = 0.007f;
 	float StopTalk = 0.0075f;
+	/** The same for who has a free bench within BenchNear before him. */
+	float StopBench = 0.02f;
+	float BenchNear = 900.f;
 	/** Who is near enough to come over and talk, and, out of sight, to be put there. */
 	float MeetNear = 700.f;
 	float PutNear = 4000.f;
@@ -55,6 +61,8 @@ struct FSettings
 	float PhoneMax = 40.f;
 	float TalkMin = 25.f;
 	float TalkMax = 90.f;
+	float BenchMin = 25.f;
+	float BenchMax = 100.f;
 	/** From the middle of a group to each of those in it, for two; a little more for three. */
 	float TalkRadius = 47.f;
 	/** From a window to who looks at it. */
@@ -81,6 +89,9 @@ struct FErrand
 	/** Of those who talk: their group and their place in it. */
 	int Group = -1;
 	int Seat = 0;
+	/** Of who sits: how far his hips go back from where he stands, and the height of the seat. */
+	float SeatBack = 0.f;
+	float SeatHeight = 0.f;
 	float RestLeft = 0.f;
 
 	bool IsOn() const { return Kind != EKind::None; }
@@ -256,6 +267,9 @@ inline GTPArms::EGesture GestureAt(EKind Kind, float Own)
 		return P < 0.62f ? GTPArms::EGesture::ReadPhone : GTPArms::EGesture::Call;
 	case EKind::Talk:
 		return GTPArms::EGesture::Talk;
+	case EKind::Bench:
+		// The others have their hands on their knees.
+		return P < 0.42f ? GTPArms::EGesture::ReadPhone : P < 0.52f ? GTPArms::EGesture::Call : GTPArms::EGesture::None;
 	default:
 		return GTPArms::EGesture::None;
 	}
@@ -380,6 +394,8 @@ struct FSomebody
 	bool bUnseen = false;
 	bool bNew = false;
 	bool bPut = false;
+	/** He carries something: he does not sit down with it. */
+	bool bLoaded = false;
 };
 
 struct FTally
@@ -388,6 +404,7 @@ struct FTally
 	int Phone = 0;
 	int Talk = 0;
 	int Groups = 0;
+	int Bench = 0;
 	/** Those who wanted to and found no place. */
 	int NoPlace = 0;
 };
@@ -395,12 +412,18 @@ struct FTally
 /** Finds a window near a place of the walkway, looking to one side (1 left, -1 right): the spot before it and the point looked at. */
 using FFindWindow = std::function<bool(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces)>;
 
+/** May somebody be put on this place at once? Not before the eyes of the player. */
+using FIsUnseen = std::function<bool(const GTPWalk::FPoint& Where)>;
+
+/** Will he get up in time to go when his errand is over? Before that he sits, once he has turned his back to the bench. */
+inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase == EPhase::There && E.Left > GTPSeat::UpSeconds + 0.1f; }
+
 /**
  * Now and then (Seconds after the last time): who begins an errand, and which groups are over. Things: what stands on
  * the pavement around and who stands there already; those who begin are added.
  */
 inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std::vector<FGroup>& Groups, std::vector<GTPStreetThings::FThing>& Things, double Now, float Seconds,
-	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally)
+	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally, const std::vector<GTPSeat::FBench>* Benches = nullptr, const FIsUnseen& IsUnseen = nullptr)
 {
 	for (FGroup& Each : Groups)
 	{
@@ -466,11 +489,35 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 		const float Window = bAtOnce ? S.PutWindow : S.StopWindow * Seconds;
 		const float Phone = Window + (bAtOnce ? S.PutPhone : S.StopPhone * Seconds);
 		const float Talk = Phone + (bAtOnce ? S.PutTalk : S.StopTalk * Seconds);
-		if (Draw >= Talk)
+		const float Bench = Talk + (!Benches || Benches->empty() || P.bLoaded ? 0.f : bAtOnce ? S.PutBench : S.StopBench * Seconds);
+		if (Draw >= Bench)
 		{
 			continue;
 		}
 		const int Edge = P.Walker->Edge;
+		if (Draw >= Talk)
+		{
+			GTPWalk::FPoint Place, Ahead;
+			GTPWalk::Locate(G, *P.Walker, Place, Ahead);
+			GTPSeat::FPlace Found;
+			// The bench is among the things: its places are nearer to it than others stand.
+			const GTPSeat::FMayTake MayTake = [&](const GTPSeat::FPlace& Each)
+			{
+				return IsRoom(Things, P.At, Each.Spot, !bAtOnce, 24.f) && (!bAtOnce || !IsUnseen || IsUnseen(Each.Spot));
+			};
+			const GTPSeat::FMayTake IsFreePlace = [&](const GTPSeat::FPlace& Each)
+			{
+				return std::none_of(Things.begin(), Things.end(), [&](const GTPStreetThings::FThing& T) { return T.HalfLength < 23.f && GTPStreetThings::Within(T, Each.Spot.X, Each.Spot.Y, 1.f); });
+			};
+			if (GTPSeat::Find(*Benches, P.At, bAtOnce ? nullptr : &Ahead, Edge, bAtOnce ? S.PutNear : S.BenchNear, Rng, MayTake, IsFreePlace, Found)
+				&& Sends(P, Found.Edge, EKind::Bench, Found.Spot, Found.Faces, Rng.Range(S.BenchMin, S.BenchMax), bAtOnce))
+			{
+				P.Errand->SeatBack = Found.Back;
+				P.Errand->SeatHeight = Found.Height;
+				++Tally.Bench;
+			}
+			continue;
+		}
 		const float Half = G.Edges[static_cast<std::size_t>(Edge)].Width * 0.5f;
 		GTPWalk::FPoint Way;
 		// The side he walks on, a few steps ahead: he does not turn back for it.

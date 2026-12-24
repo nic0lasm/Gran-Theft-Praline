@@ -97,6 +97,19 @@ inline FArm BagArm()
 	return Arm;
 }
 
+/** Who sits has his hands on his thighs. */
+inline FArm LapArm(int Side, float Own)
+{
+	FArm Arm;
+	Arm.bUsed = true;
+	Arm.From = EFrom::Hips;
+	Arm.Wrist = {23.f + 5.f * Own, 11.f + 3.f * Own, 12.f};
+	Arm.Elbow = {-0.7f, 0.6f, -0.5f};
+	Arm.Fingers = {0.92f, -0.3f, -0.2f};
+	Arm.Palm = {-0.2f, 0.f, -1.f};
+	return Side == 0 ? Mirror(Arm) : Arm;
+}
+
 /**
  * A gesture at a time. Own: a number between 0 and 1 that is the person's, so that no two do it in step or quite alike.
  * bSpeaks: of those who talk, the one who has the word; the others listen and nod.
@@ -258,8 +271,9 @@ inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
 class FGestures
 {
 public:
-	void Ask(EGesture Gesture, bool bSpeaks, bool bBag, float Own)
+	void Ask(EGesture Gesture, bool bSpeaks, bool bBag, float Own, bool bSits = false)
 	{
+		bAskedLap = bSits;
 		Asked = Gesture;
 		bAskedSpeaks = bSpeaks && Gesture == EGesture::Talk;
 		bAskedBag = bBag;
@@ -271,6 +285,10 @@ public:
 			bNowSpeaks = bAskedSpeaks;
 			Part = Now != EGesture::None ? 1.f : 0.f;
 			BagPart = bBag ? 1.f : 0.f;
+			for (int Side = 0; Side < 2; ++Side)
+			{
+				LapPart[Side] = bSits && !UsesArm(Side) ? 1.f : 0.f;
+			}
 			bFresh = false;
 		}
 	}
@@ -279,12 +297,17 @@ public:
 	{
 		const bool bSame = Now == Asked && bNowSpeaks == bAskedSpeaks;
 		Part = Fade(Part, bSame && Now != EGesture::None, Dt);
-		if (!bSame && Part <= 0.f)
+		// The hands leave the knees before they do anything else.
+		if (!bSame && Part <= 0.f && LapPart[0] <= 0.f && LapPart[1] <= 0.f)
 		{
 			Now = Asked;
 			bNowSpeaks = bAskedSpeaks;
 		}
 		BagPart = Fade(BagPart, bAskedBag, Dt);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			LapPart[Side] = Fade(LapPart[Side], bAskedLap && bSame && !UsesArm(Side), Dt, 0.7f);
+		}
 		Time += Dt;
 	}
 
@@ -295,6 +318,14 @@ public:
 		OutHead = Smooth(Part);
 		OutArms[0] = Pose.Arms[0].bUsed ? OutHead : 0.f;
 		OutArms[1] = Pose.Arms[1].bUsed ? OutHead : 0.f;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			if (LapPart[Side] > 0.f && !Pose.Arms[Side].bUsed)
+			{
+				Pose.Arms[Side] = LapArm(Side, Person);
+				OutArms[Side] = Smooth(LapPart[Side]);
+			}
+		}
 		if (BagPart > 0.f)
 		{
 			Pose.Arms[0] = BagArm();
@@ -304,10 +335,13 @@ public:
 	}
 
 	bool HoldsPhone() const { return (Now == EGesture::ReadPhone || Now == EGesture::Call || Now == EGesture::Film) && Part > 0.4f; }
-	bool IsAnything() const { return Part > 0.f || BagPart > 0.f; }
+	bool IsAnything() const { return Part > 0.f || BagPart > 0.f || LapPart[0] > 0.f || LapPart[1] > 0.f; }
 	void Forget() { *this = FGestures(); }
 
 private:
+	/** Is this arm busy with the gesture that is shown? */
+	bool UsesArm(int Side) const { return PoseOf(Now, Time, Person, bNowSpeaks).Arms[Side].bUsed; }
+
 	EGesture Asked = EGesture::None;
 	EGesture Now = EGesture::None;
 	bool bAskedSpeaks = false;
@@ -316,6 +350,8 @@ private:
 	bool bFresh = true;
 	float Part = 0.f;
 	float BagPart = 0.f;
+	bool bAskedLap = false;
+	float LapPart[2] = {0.f, 0.f};
 	float Person = 0.f;
 	float Time = 0.f;
 };

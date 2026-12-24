@@ -501,14 +501,24 @@ UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, c
 	return Thing;
 }
 
-void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag)
+void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		// In the body's own size, and which way it is mounted on the actor.
+		const float Size = FMath::Max(static_cast<float>(Body->GetComponentScale().Z), 0.1f);
+		Person->SetSeat(bSits, Back / Size, Height / Size, bHurry, Body->GetRelativeRotation().UnrotateVector(FVector::ForwardVector));
+	}
+}
+
+void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits)
 {
 	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
 	if (!Person)
 	{
 		return;
 	}
-	Person->SetGesture(Gesture, Own, bSpeaks, bBag);
+	Person->SetGesture(Gesture, Own, bSpeaks, bBag, bSits);
 	const bool bPhone = Person->HoldsPhone();
 	if (!bHeldLooked && (bPhone || bBag))
 	{

@@ -177,6 +177,8 @@ jobs:
           /tmp/arms_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/errand_test.cpp -o /tmp/errand_test
           /tmp/errand_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/seat_test.cpp -o /tmp/seat_test
+          /tmp/seat_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/nature_test.cpp -o /tmp/nature_test
           /tmp/nature_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/shop_windows_test.cpp -o /tmp/shop_windows_test

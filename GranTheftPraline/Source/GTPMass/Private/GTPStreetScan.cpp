@@ -10,6 +10,9 @@
 #include "HAL/PlatformTime.h"
 #include "PhysicsEngine/BodySetup.h"
 
+#include <algorithm>
+#include <array>
+
 namespace GTPStreetScanLocal
 {
 /** The squares within this many of the player's are kept known, each looked at again after so many seconds. */
@@ -25,6 +28,12 @@ constexpr float MostHalfLength = 350.f;
 constexpr float MostHalfWidth = 200.f;
 /** From the player's ground, up and down, where the pavements around him are looked for. */
 constexpr float Levels = 500.f;
+/** A bench deeper than this goes round a tree or is a table with its seats: nobody knows how to sit on it. */
+constexpr float MostHalfDeep = 60.f;
+/** What is let down on a bench to feel its heights: wider than the gap between two planks. */
+constexpr float Finger = 4.f;
+/** A bench further than this off the side of the nearest walkway is on nobody's way. */
+constexpr float OffWalkway = 220.f;
 }
 
 FBox FGTPStreetScan::ShapeOf(const UStaticMesh& Mesh)
@@ -129,11 +138,13 @@ void FGTPStreetScan::Look(const UWorld& World, int32 I, int32 J, float GroundZ)
 		Thing.Bottom = static_cast<float>(Middle.Z - Extent.Z);
 		Thing.Top = static_cast<float>(Middle.Z + Extent.Z);
 		Thing.Component = Component;
+		Thing.bBench = Mesh->GetName().Contains(TEXT("Bench"));
 	}
 }
 
-bool FGTPStreetScan::StandsOnGround(const UWorld& World, const FPending& Each)
+bool FGTPStreetScan::StandsOnGround(const UWorld& World, const FPending& Each, float& OutGround)
 {
+	OutGround = Each.Bottom;
 	const UPrimitiveComponent* Component = Each.Component.Get();
 	if (!Component)
 	{
@@ -163,8 +174,44 @@ bool FGTPStreetScan::StandsOnGround(const UWorld& World, const FPending& Each)
 	}
 	// Beside it there may be a wall, another thing or the edge of a quay: the second lowest is the ground.
 	Grounds.Sort();
-	const float Ground = Grounds[FMath::Min(1, Grounds.Num() - 1)];
-	return Each.Top > Ground + GTPStreetScanLocal::Knee && Each.Bottom < Ground + GTPStreetScanLocal::OverHead;
+	OutGround = Grounds[FMath::Min(1, Grounds.Num() - 1)];
+	return Each.Top > OutGround + GTPStreetScanLocal::Knee && Each.Bottom < OutGround + GTPStreetScanLocal::OverHead;
+}
+
+bool FGTPStreetScan::ReadSeat(const UWorld& World, const FPending& Each, float Ground, GTPSeat::FBench& Out)
+{
+	Out.Thing = Each.Thing;
+	if (Out.HalfDeep() > GTPStreetScanLocal::MostHalfDeep)
+	{
+		return false;
+	}
+	// On its triangles: its simple shape is often one hull, from the edge of the seat to the top of the back.
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPStreetScanSeat), true);
+	const FCollisionShape Finger = FCollisionShape::MakeSphere(GTPStreetScanLocal::Finger);
+	const GTPWalk::FPoint Long = Out.Long();
+	const GTPWalk::FPoint Deep = Out.Deep();
+	std::array<float, GTPSeat::Across> Heights;
+	for (int32 Place = 0; Place < GTPSeat::Across; ++Place)
+	{
+		const float Aside = Out.HalfDeep() * (2.f * static_cast<float>(Place) / static_cast<float>(GTPSeat::Across - 1) - 1.f);
+		float Height = -1.f;
+		// At two places of its length, the lower of the two: an arm rest is not the back.
+		for (const float Part : {-0.3f, 0.22f})
+		{
+			const float X = Out.Thing.X + Long.X * Part * Out.HalfLong() + Deep.X * Aside;
+			const float Y = Out.Thing.Y + Long.Y * Part * Out.HalfLong() + Deep.Y * Aside;
+			FHitResult Hit;
+			if (World.SweepSingleByObjectType(Hit, FVector(X, Y, Each.Top + 8.f), FVector(X, Y, Ground + 8.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), Finger, Params)
+				&& !Hit.bStartPenetrating && Hit.GetComponent() == Each.Component.Get())
+			{
+				const float Here = static_cast<float>(Hit.ImpactPoint.Z) - Ground;
+				Height = Height < 0.f ? Here : FMath::Min(Height, Here);
+			}
+		}
+		Heights[static_cast<std::size_t>(Place)] = Height;
+	}
+	Out.Shape = GTPSeat::Read(Heights, Out.HalfDeep());
+	return Out.Shape.bSeat;
 }
 
 void FGTPStreetScan::Update(const UWorld& World, const FVector& Player, float GroundZ)
@@ -176,9 +223,23 @@ void FGTPStreetScan::Update(const UWorld& World, const FVector& Player, float Gr
 		for (int32 Count = 0; Count < GTPStreetScanLocal::ThingsPerFrame && Pending.Num() > 0; ++Count)
 		{
 			const FPending Each = Pending.Pop();
-			if (StandsOnGround(World, Each))
+			float Ground = 0.f;
+			if (StandsOnGround(World, Each, Ground))
 			{
 				Found.push_back(Each.Thing);
+				if (Walkways && Each.bBench)
+				{
+					GTPSeat::FBench Bench;
+					if (ReadSeat(World, Each, Ground, Bench))
+					{
+						Bench.Edge = GTPSeat::WalkwayBy(*Walkways, GTPWalk::FPoint{Bench.Thing.X, Bench.Thing.Y}, GTPStreetScanLocal::OffWalkway);
+						FoundBenches.push_back(Bench);
+					}
+					else
+					{
+						++NoSeat;
+					}
+				}
 			}
 		}
 		if (Pending.Num() == 0)
@@ -186,6 +247,15 @@ void FGTPStreetScan::Update(const UWorld& World, const FVector& Player, float Gr
 			bLooking = false;
 			Store.Put(LookingI, LookingJ, Found, Now);
 			Found.clear();
+			// Those of this square anew, and none too far away.
+			const FVector2D Here(Player.X, Player.Y);
+			Benches.erase(std::remove_if(Benches.begin(), Benches.end(), [this, &Here](const GTPSeat::FBench& Each)
+			{
+				return (GTPStreetThings::FStore::IndexOf(Each.Thing.X) == LookingI && GTPStreetThings::FStore::IndexOf(Each.Thing.Y) == LookingJ)
+					|| FVector2D::Distance(Here, FVector2D(Each.Thing.X, Each.Thing.Y)) > GTPStreetScanLocal::KeepReach;
+			}), Benches.end());
+			Benches.insert(Benches.end(), FoundBenches.begin(), FoundBenches.end());
+			FoundBenches.clear();
 		}
 	}
 	else

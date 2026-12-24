@@ -666,6 +666,8 @@ private:
 	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
 	void TellErrands();
 	bool bLife = true;
+	/** They sit on the benches too (GTPSeat.h, -CrowdBenches=0). */
+	bool bBenches = true;
 	float SinceErrands = 0.f;
 	GTPErrand::FSettings Errands;
 	GTPErrand::FTally ErrandTally;

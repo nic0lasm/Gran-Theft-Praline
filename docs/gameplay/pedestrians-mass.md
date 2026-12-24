@@ -408,6 +408,14 @@ shares the turn of the wrist. The phone and the bag are boxes hung from the hand
 the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
 body. The line "crowd: life" gives the counts.
 
+**Some sit on the benches** (`-CrowdBenches=0`: nobody). A mesh whose name has "Bench" in it is felt across, in 13 places, with
+a ball let down on its triangles: that tells the height of the seat, and its front from its back (`GTPSeat.h`,
+`tools/pedestrians/seat_test.cpp`). Somebody without a bag walks to a free place, turns his back to it and sits for 25 to 100 s:
+his hips go back and down onto the seat in 1.5 s while his feet stay where they are, and the legs are bent to join them, so no
+animation has to fit the bench. He reads his phone, calls, or has his hands on his knees. He is up in 0.45 s when something
+happens. From afar (stand-ins) he stands before the bench. Expected on a film: feet still, hips on the wood, nobody in the back
+of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
+
 **Other ways of walking and standing** (`-CrowdMoves=0`: none): a second walk, straight walk and run loops and eight ways of
 standing, taken when `tools/pedestrians/make_crowd_animations.py` has made them (`CS_*`); the line "crowd: moves" says which.
 

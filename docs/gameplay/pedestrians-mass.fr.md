@@ -440,6 +440,15 @@ l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des b
 film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
 font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
 
+**Certains s'assoient sur les bancs** (`-CrowdBenches=0` : personne). Un modèle dont le nom contient « Bench » est tâté en
+travers, en 13 points, avec une boule descendue sur ses triangles : on en tire la hauteur de l'assise, et l'avant et l'arrière
+(`GTPSeat.h`, `tools/pedestrians/seat_test.cpp`). Quelqu'un sans sac marche jusqu'à une place libre, lui tourne le dos et
+s'assoit 25 à 100 s : le bassin recule et descend sur l'assise en 1,5 s, les pieds ne bougent pas et les jambes se plient pour
+les rejoindre, si bien qu'aucune animation n'a à tomber juste sur le banc. Il lit son téléphone, appelle, ou a les mains sur les
+genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc.
+Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
+benches » compte les bancs, leurs places et les gens assis.
+
 **D'autres façons de marcher et d'attendre** (`-CrowdMoves=0` : aucune) : une deuxième marche, une marche et une course
 droites et huit façons d'attendre, prises quand `tools/pedestrians/make_crowd_animations.py` les a fabriquées (`CS_*`) ; la
 ligne « crowd: moves » dit lesquelles.

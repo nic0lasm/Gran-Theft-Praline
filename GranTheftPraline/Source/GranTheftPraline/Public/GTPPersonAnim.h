@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "GTPArms.h"
 #include "GTPGait.h"
+#include "GTPSeat.h"
 #include "GTPPersonAnim.generated.h"
 
 class UAnimSequenceBase;
@@ -30,9 +31,16 @@ public:
 
 	/**
 	 * What he does with his arms and his head on top of the loops (GTPArms.h). Own: a number between 0 and 1 that is the
-	 * person's. bBag: a bag hangs from his left hand.
+	 * person's. bBag: a bag hangs from his left hand. bSits: a hand that does nothing is on his knee.
 	 */
-	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag) { Gestures.Ask(Gesture, bSpeaks, bBag, Own); }
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits) { Gestures.Ask(Gesture, bSpeaks, bBag, Own, bSits); }
+
+	/** Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body. */
+	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead)
+	{
+		Sitting.Ask(bSits, Back, Height, bHurry);
+		SeatAhead = Ahead;
+	}
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
 
 	/** The loop asked for last. */
@@ -59,6 +67,9 @@ private:
 	GTPGait::FLoops Loops;
 
 	GTPArms::FGestures Gestures;
+
+	GTPSeat::FSitting Sitting;
+	FVector SeatAhead = FVector::ForwardVector;
 
 	float HeadYaw = 0.f;
 };

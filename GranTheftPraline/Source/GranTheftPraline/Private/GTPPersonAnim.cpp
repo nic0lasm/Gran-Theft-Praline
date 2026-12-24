@@ -30,11 +30,17 @@ protected:
 		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 		Shown.Reset();
 		HeadYaw = 0.f;
+		SeatPart = 0.f;
 		bGestures = false;
 		if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Instance))
 		{
 			Person->Loops.Advance(DeltaSeconds);
 			HeadYaw = Person->HeadYaw;
+			Person->Sitting.Advance(DeltaSeconds);
+			SeatPart = Person->Sitting.GetPart();
+			SeatBack = Person->Sitting.GetBack();
+			SeatHeight = Person->Sitting.GetHeight();
+			SeatAhead = Person->SeatAhead;
 			Person->Gestures.Advance(DeltaSeconds);
 			bGestures = Person->Gestures.IsAnything();
 			if (bGestures)
@@ -78,6 +84,10 @@ protected:
 		}
 		else
 		{
+			if (SeatPart > 0.f)
+			{
+				Sit(Output);
+			}
 			// The neck does a third of the way, the head the rest.
 			static const FName Neck(TEXT("neck_01"));
 			static const FName Head(TEXT("head"));
@@ -268,6 +278,95 @@ private:
 		Mix(Output, HandBone, LowerNow, HandNow, Part);
 	}
 
+	/** Takes the hips back and down onto a seat (GTPSeat::HipsAt) and bends the legs to the feet, which stay on the ground. */
+	void Sit(FPoseContext& Output) const
+	{
+		static const FName Pelvis(TEXT("pelvis"));
+		static const FName Names[2][4] = {{FName(TEXT("thigh_l")), FName(TEXT("calf_l")), FName(TEXT("foot_l")), FName(TEXT("ball_l"))},
+			{FName(TEXT("thigh_r")), FName(TEXT("calf_r")), FName(TEXT("foot_r")), FName(TEXT("ball_r"))}};
+		const FCompactPoseBoneIndex HipBone = Find(Output, Pelvis);
+		FBody Body;
+		Body.Ahead = SeatAhead.GetSafeNormal2D();
+		Body.Right = FVector::CrossProduct(FVector::UpVector, Body.Ahead);
+		if (!HipBone.IsValid() || Body.Ahead.IsNearlyZero())
+		{
+			return;
+		}
+		struct FLeg
+		{
+			FCompactPoseBoneIndex Bones[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
+			FTransform Was[3];
+			FVector Toes = FVector::ForwardVector;
+		};
+		FLeg Legs[2];
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			FLeg& Leg = Legs[Side];
+			for (int32 Each = 0; Each < 3; ++Each)
+			{
+				Leg.Bones[Each] = Find(Output, Names[Side][Each]);
+				if (!Leg.Bones[Each].IsValid())
+				{
+					return;
+				}
+				Leg.Was[Each] = PlaceOf(Output, Leg.Bones[Each]);
+			}
+			const FCompactPoseBoneIndex Ball = Find(Output, Names[Side][3]);
+			const FVector Toes = Ball.IsValid() ? (PlaceOf(Output, Ball).GetLocation() - Leg.Was[2].GetLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+			Leg.Toes = Toes.IsNearlyZero() ? Body.Ahead : Toes;
+		}
+		const GTPSeat::FHips Hips = GTPSeat::HipsAt(SeatPart);
+		FTransform Place = PlaceOf(Output, HipBone);
+		GTPArms::FVec At = Body.From(Place.GetLocation());
+		At.A += -At.A * Hips.Down - SeatBack * Hips.Back;
+		At.R -= At.R * Hips.Down;
+		At.U += (SeatHeight + GTPSeat::Flesh - At.U) * Hips.Down;
+		Place.SetLocation(Body.Of(At));
+		Place.SetRotation((FQuat(Body.Right, FMath::DegreesToRadians(Hips.Lean)) * Place.GetRotation()).GetNormalized());
+		const FCompactPoseBoneIndex Above = Output.Pose.GetBoneContainer().GetParentBoneIndex(HipBone);
+		Output.Pose[HipBone] = Above.IsValid() ? Place.GetRelativeTransform(PlaceOf(Output, Above)) : Place;
+		// The legs of the loop until he begins to go down.
+		const float Part = FMath::Min(1.f, SeatPart * 6.f);
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const FLeg& Leg = Legs[Side];
+			const float Hand = Side == 0 ? -1.f : 1.f;
+			const FVector ThighWas = Leg.Was[1].GetLocation() - Leg.Was[0].GetLocation();
+			const FVector ShinWas = Leg.Was[2].GetLocation() - Leg.Was[1].GetLocation();
+			const float ThighLong = static_cast<float>(ThighWas.Size());
+			const float ShinLong = static_cast<float>(ShinWas.Size());
+			if (ThighLong < 1.f || ShinLong < 1.f)
+			{
+				continue;
+			}
+			// One foot a little before the other, both a little apart.
+			GTPArms::FVec Ankle = Body.From(Leg.Was[2].GetLocation());
+			Ankle.A += (Hand * 3.f - Ankle.A) * Hips.Down;
+			Ankle.R += (Hand * 11.f - Ankle.R) * Hips.Down;
+			const GTPArms::FVec Hip = Body.From(PlaceOf(Output, Leg.Bones[0]).GetLocation());
+			const GTPArms::FVec Knees{1.f, Hand * 0.12f, 0.f};
+			const GTPArms::FBent Bent = GTPArms::Reach(Hip, Ankle, ThighLong, ShinLong, Knees);
+			const FVector ThighTo = Body.Of(Bent.Elbow - Hip);
+			const FVector ShinTo = Body.Of(Bent.Wrist - Bent.Elbow);
+			const FVector Line = Body.Of(Bent.Wrist - Hip).GetSafeNormal();
+			// The axis of a knee points to his right: read on the toes before, on the plane of the leg after.
+			const FVector HingeWas = FVector::CrossProduct(FVector::UpVector, Leg.Toes);
+			const FVector HingeTo = FVector::CrossProduct(Body.Of(Knees), Line).GetSafeNormal();
+			if (HingeTo.IsNearlyZero())
+			{
+				continue;
+			}
+			const FQuat ThighNow = Between(ThighWas, HingeWas, ThighTo, HingeTo) * Leg.Was[0].GetRotation();
+			const FQuat ShinNow = Between(ShinWas, HingeWas, ShinTo, HingeTo) * Leg.Was[1].GetRotation();
+			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+			const FCompactPoseBoneIndex Carries = Bones.GetParentBoneIndex(Leg.Bones[0]);
+			Mix(Output, Leg.Bones[0], Carries.IsValid() ? PlaceOf(Output, Carries).GetRotation() : FQuat::Identity, ThighNow, Part);
+			Mix(Output, Leg.Bones[1], PlaceOf(Output, Bones.GetParentBoneIndex(Leg.Bones[1])).GetRotation(), ShinNow, Part);
+			// The foot stays flat, as the loop has it.
+			Mix(Output, Leg.Bones[2], PlaceOf(Output, Bones.GetParentBoneIndex(Leg.Bones[2])).GetRotation(), Leg.Was[2].GetRotation(), 1.f);
+		}
+	}
+
 	/** Turns a bone, and all it carries, in the directions of the body. */
 	static void Turn(FPoseContext& Output, const FName& Bone, const FQuat& Round)
 	{
@@ -287,6 +386,10 @@ private:
 	}
 
 	float HeadYaw = 0.f;
+	float SeatPart = 0.f;
+	float SeatBack = 0.f;
+	float SeatHeight = 0.f;
+	FVector SeatAhead = FVector::ForwardVector;
 	bool bGestures = false;
 	GTPArms::FPose Gesture;
 	float ArmPart[2] = {0.f, 0.f};
@@ -326,6 +429,7 @@ void UGTPPersonAnim::Forget()
 {
 	Loops.Clear();
 	Gestures.Forget();
+	Sitting.Forget();
 	HeadYaw = 0.f;
 	Asked = nullptr;
 }

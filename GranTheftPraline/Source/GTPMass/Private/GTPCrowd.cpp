@@ -156,6 +156,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Settings.PauseChancePerSecond = 0.f;
 		LoadShopWindows(File.Replace(TEXT(".walkways.csv"), TEXT(".windows.csv")));
 	}
+	int32 Sitting = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdBenches="), Sitting);
+	// A body that plays one loop at a time cannot be bent onto a seat.
+	bBenches = bLife && bThings && Sitting != 0 && AGTPPedestrian::BlendsLoops();
+	StreetScan.SetWalkways(bBenches ? &Graph : nullptr);
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
 	bNature = Nature != 0;
@@ -880,6 +885,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		// He may be put somewhere at once: just come, or behind the player and far enough not to be missed.
 		Somebody.bUnseen = W->bNewHere || (GTPWalk::Distance(Somebody.At, Player) > 5000.f && !GTPWalk::IsLookedAt(Sight, Somebody.At));
 		Somebody.bNew = W->bNewHere;
+		Somebody.bLoaded = GTPErrand::WaysOf(W->Own).bBag;
 		W->bNewHere = false;
 		Who.push_back(W);
 		if (W->Errand.IsOn())
@@ -891,7 +897,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		[this](const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces)
 		{
 			return FindWindow(From, Way, Side, OutSpot, OutFaces);
-		}, ErrandTally);
+		}, ErrandTally, bBenches ? &StreetScan.GetBenches() : nullptr, [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); });
 	StandingPeople.clear();
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
@@ -958,7 +964,7 @@ UAnimSequenceBase* UGTPCrowdSubsystem::StillOf(const FGTPCrowdWalkerFragment& W)
 	{
 		return Cower;
 	}
-	if (Stills.IsEmpty() || !GetWorld() || W.Walker.Pause > 0.f)
+	if (Stills.IsEmpty() || !GetWorld() || W.Walker.Pause > 0.f || W.Errand.Kind == GTPErrand::EKind::Bench)
 	{
 		return Idle;
 	}
@@ -970,7 +976,7 @@ UAnimSequenceBase* UGTPCrowdSubsystem::StillOf(const FGTPCrowdWalkerFragment& W)
 
 void UGTPCrowdSubsystem::TellErrands()
 {
-	int32 AtKind[4] = {0, 0, 0, 0};
+	int32 AtKind[5] = {0, 0, 0, 0, 0};
 	int32 Going = 0, Near = 0, NearBusy = 0, NearHands = 0;
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
 	{
@@ -993,6 +999,15 @@ void UGTPCrowdSubsystem::TellErrands()
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: life: %s; %d at a window, %d with their phone, %d talking, %d on their way to it, the others walk; within 30 m of the player %d people, %d at something, %d walking with a bag, a phone or a hand in a pocket; begun since the start: %d windows, %d phones, %d talks (%d people), %d found no place; %.2f ms at most; %d other ways to stand, %d to walk"),
 		bLife ? TEXT("on") : TEXT("off (-CrowdLife=0)"), AtKind[1], AtKind[2], AtKind[3], Going, Near, NearBusy, bLife ? NearHands : 0,
 		ErrandTally.Window, ErrandTally.Phone, ErrandTally.Groups, ErrandTally.Talk, ErrandTally.NoPlace, SlowestErrands, Stills.Num(), OtherWalk ? 1 : 0);
+	int32 OnWay = 0, BenchPlaces = 0;
+	for (const GTPSeat::FBench& Bench : StreetScan.GetBenches())
+	{
+		OnWay += Bench.Edge >= 0 ? 1 : 0;
+		BenchPlaces += Bench.Edge >= 0 ? Bench.Places() * ((Bench.Shape.bOpen[0] ? 1 : 0) + (Bench.Shape.bOpen[1] ? 1 : 0)) : 0;
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: benches: %s; %d people sit on one now, %d sat down since the start; %d benches around the player, %d by a walkway with %d places, seat %.0f cm high on the first; %d times one was looked at and no seat was read"),
+		bBenches ? TEXT("on") : TEXT("off (-CrowdBenches=0, -CrowdLife=0, -CrowdThings=0 or -CrowdGait=0)"), AtKind[4], ErrandTally.Bench, static_cast<int32>(StreetScan.GetBenches().size()), OnWay, BenchPlaces,
+		StreetScan.GetBenches().empty() ? 0.f : StreetScan.GetBenches().front().Shape.Height, StreetScan.GetNoSeat());
 }
 
 namespace GTPCrowdCars
@@ -2522,9 +2537,16 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 	for (std::size_t Index = 0; Index < Standing.size(); ++Index)
 	{
 		const std::size_t At = SlotOf[Index];
-		const GTPBodySpace::FBody& Body = Standing[Index];
-		NearSpace[At] = Body;
+		GTPBodySpace::FBody& Body = Standing[Index];
 		const FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		if (W && W->Errand.Kind == GTPErrand::EKind::Bench && W->Errand.Phase == GTPErrand::EPhase::There)
+		{
+			// Who sits is not pushed along his bench by whoever walks past.
+			const float Kept = FMath::Exp(-6.f * DeltaTime);
+			Body.PushX = NearSpace[At].PushX * Kept;
+			Body.PushY = NearSpace[At].PushY * Kept;
+		}
+		NearSpace[At] = Body;
 		const double Aside = FVector::Dist2D(Eye, FVector(Body.X + Body.PushX, Body.Y + Body.PushY, 0.0));
 		const bool bWas = NearAtCamera[At];
 		const bool bIn = W && Aside < (bWas ? 55.0 : 42.0) && Eye.Z > W->GroundZ - 20.0 && Eye.Z < W->GroundZ + 200.0;
@@ -2915,7 +2937,13 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			if (bLife)
 			{
-				Actor->SetGesture(Gesture, W->Own, bSpeaks, GTPErrand::WaysOf(W->Own).bBag);
+				// Down once he has turned his back to the bench and stands where he should.
+				const GTPErrand::FErrand& At = W->Errand;
+				const float Turned = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(At.Faces.Y - At.Spot.Y, At.Faces.X - At.Spot.X)));
+				const bool bSits = bBenches && GTPErrand::Sits(At) && FMath::Abs(FMath::FindDeltaAngleDegrees(W->Yaw, Turned)) < 10.f
+					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
+				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn());
+				Actor->SetGesture(Gesture, W->Own, bSpeaks, GTPErrand::WaysOf(W->Own).bBag, bSits);
 			}
 			continue;
 		}
