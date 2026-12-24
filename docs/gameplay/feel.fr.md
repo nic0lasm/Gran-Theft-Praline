@@ -132,6 +132,11 @@ des trois :
   journal dit après chaque visée : `on foot: aimed 6.0 s on the spot, hips 58 degrees off the view at most, 0.0 s beyond
   70`. Et les bras redescendent quand l'arme est rangée (`UGTPWeaponComponent::SetDrawn`) : ils restaient levés pendant
   une arrestation et après.
+- **Ses bras suivent la vue vers le haut et vers le bas.** La pose de visée est une seule animation, à plat : en visant un
+  toit, la balle y allait et l'arme restait horizontale. La pose du personnage est maintenant penchée avant que le corps
+  visible la copie : le dos prend 45 % de l'angle, les bras le reste autour du milieu des épaules, pour que les deux mains
+  restent sur l'arme (`UGTPWeaponComponent::LeanIntoAim`). Le journal compare l'angle de la vue et celui des bras toutes
+  les 2 s : `weapon: aim lean: ...`. `-AimLean=0` : à plat, comme avant. Ni compilé ni vu quand c'est écrit.
 - **La voiture glisse à peine** : 2 degrés au plus en virage. Si le joueur la trouve collée à la route, l'adhérence des
   pneus arrière est le premier réglage à revoir.
 - Les premiers passages, dans une rue, avaient montré un tête-à-queue au frein à main (143 à 148 degrés, en marche
