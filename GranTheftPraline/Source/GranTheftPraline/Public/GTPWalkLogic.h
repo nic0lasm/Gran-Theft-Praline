@@ -240,6 +240,7 @@ struct FSettings
 	float CarLookAhead = 350.f;
 	float CarMargin = 45.f;
 	float CarWaitSeconds = 4.f;
+	float CarTouch = 20.f;          // no step, sideways or to a place at the kerb, takes a walker this near its body (HoldOutOfCar)
 	// A car coming fast at somebody (InTheWay, Dodge): he gets out of its way. Seen DodgeSeconds before its front
 	// reaches him and never further than DodgeReach; "out of its way" is DodgeClear from its flank. Each person takes
 	// between DodgeReactMin and DodgeReactMax to move, then leaps sideways at DodgeSideSpeed or runs along his walkway,
@@ -310,6 +311,8 @@ struct FWalker
 	int Generation = 0;
 	/** Seconds spent standing in front of a car with no way round it (AvoidBox). */
 	float BlockedTime = 0.f;
+	/** Seconds spent held back from a car's body (HoldOutOfCar). */
+	float HeldTime = 0.f;
 	/** Leaping out of a car's way, then standing aside until it has passed (Dodge): seconds left. */
 	float DodgeTimeLeft = 0.f;
 	/** Seconds before he reacts to the car coming at him; 0 once he has, negative while no car comes at him. */
@@ -696,6 +699,52 @@ inline EAround AvoidBox(const FGraph& G, FWalker& W, const FCarBox& Box, const F
 		TurnBack(G, W);
 	}
 	return EAround::Wait;
+}
+
+/** How deep within the body of a car, made Margin wider all round, this place is (cm); 0 outside. */
+inline float DepthInCar(const FCarBox& Box, const FPoint& P, float Margin)
+{
+	const float Dx = P.X - Box.Center.X;
+	const float Dy = P.Y - Box.Center.Y;
+	const float Along = std::fabs(Dx * Box.Forward.X + Dy * Box.Forward.Y);
+	const float Side = std::fabs(Dy * Box.Forward.X - Dx * Box.Forward.Y);
+	return std::max(0.f, std::min(Box.HalfLength + Margin - Along, Box.HalfWidth + Margin - Side));
+}
+
+/**
+ * AvoidBox looks along the walk; a walker also drifts sideways to his line, comes back to it at the end of his walkway
+ * and goes to a place at a kerb. After Step, with Before what he was before it: whatever took him into the body of this
+ * car, or deeper in it, is undone, and after CarWaitSeconds of it he goes the other way. True when he was held back.
+ */
+inline bool HoldOutOfCar(const FGraph& G, FWalker& W, const FWalker& Before, const FCarBox& Box, const FSettings& S)
+{
+	if (!G.IsValidEdge(W.Edge) || !G.IsValidEdge(Before.Edge))
+	{
+		return false;
+	}
+	FPoint Was, Is, Dir;
+	Locate(G, Before, Was, Dir);
+	Locate(G, W, Is, Dir);
+	const float Depth = DepthInCar(Box, Is, S.CarTouch);
+	if (Depth <= 0.f || Depth <= DepthInCar(Box, Was, S.CarTouch) + 0.01f)
+	{
+		return false;
+	}
+	if (W.Edge == Before.Edge && W.bForward == Before.bForward)
+	{
+		W.S = Before.S;
+		W.Lateral = Before.Lateral;
+		W.Unfade = Before.Unfade;
+		W.WaitHold = Before.WaitHold;
+		return true;
+	}
+	FWalker Back = Before;
+	Back.FleeTimeLeft = W.FleeTimeLeft;
+	Back.Pause = W.Pause;
+	Back.PauseKind = W.PauseKind;
+	Back.HeldTime = W.HeldTime;
+	W = Back;
+	return true;
 }
 
 /** A car that comes fast: the centre of its body, the way it moves (unit), its speed (cm/s) and half its size (cm). */

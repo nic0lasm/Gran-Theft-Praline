@@ -543,6 +543,78 @@ int main(int Argc, char** Argv)
 	const bool CarOk = ThroughInside > 0 && WideInside == 0 && WidePassed >= ThroughPassed / 2 && WideStand <= FSettings().CarWaitSeconds + 0.5
 		&& NarrowInside == 0 && NarrowPassed == 0 && NarrowBack > 0 && NarrowStand <= FSettings().CarWaitSeconds + 0.5;
 
+	// A car stands on the pavement where people wait for a crossing, and beside the line everybody comes back to at the
+	// end of a walkway: whatever moves them (their place in the rows, their drift), nobody steps into it.
+	bool KeptOutOk = false;
+	{
+		int Entered[2] = {0, 0};
+		int Went[2] = {0, 0};
+		double Longest = 0.0;
+		for (int Held = 0; Held < 2; ++Held)
+		{
+			FGraph Corner;
+			auto Way = [&Corner](int A, int B, EKind Kind, float Width, FPoint From, FPoint To)
+			{
+				FEdge E;
+				E.NodeA = A;
+				E.NodeB = B;
+				E.Kind = Kind;
+				E.Width = Width;
+				E.Points = {From, To};
+				Corner.Edges.push_back(E);
+			};
+			Way(0, 1, EKind::Sidewalk, 500.f, {-3000.f, 0.f}, {0.f, 0.f});
+			Way(1, 2, EKind::Crossing, 300.f, {0.f, 0.f}, {800.f, 0.f});
+			Way(2, 3, EKind::Sidewalk, 500.f, {800.f, 0.f}, {3800.f, 0.f});
+			Corner.Finalize();
+			const FSettings Rule;
+			FCarBox Car;
+			Car.Center = {-150.f, 160.f};
+			FRng CornerRng(77);
+			FWaitRoom Room;
+			std::vector<FWalker> People(16);
+			for (FWalker& W : People)
+			{
+				Place(Corner, W, CornerRng, Rule);
+			}
+			std::vector<double> Stood(People.size(), 0.0);
+			for (double T = 0.0; T < 240.0; T += Dt)
+			{
+				Room.NewStep(Corner);
+				const bool bCars = std::fmod(T, 30.0) < 18.0;
+				for (size_t i = 0; i < People.size(); ++i)
+				{
+					FWalker& W = People[i];
+					FPoint Was, Is, Dir;
+					Locate(Corner, W, Was, Dir);
+					LookAhead(Corner, W, CornerRng, Rule);
+					const EAround Around = W.Pause <= 0.f && W.WaitSlot < 0 ? AvoidBox(Corner, W, Car, Rule, Dt) : EAround::Clear;
+					const FWalker Before = W;
+					const int EdgeWas = W.Edge;
+					if (Around != EAround::Wait)
+					{
+						Step(Corner, W, Dt, CornerRng, Rule, bCars, false, &Room);
+					}
+					const bool bHeld = Held == 1 && HoldOutOfCar(Corner, W, Before, Car, Rule);
+					W.HeldTime = bHeld ? W.HeldTime + Dt : std::max(0.f, W.HeldTime - Dt);
+					if (W.HeldTime >= Rule.CarWaitSeconds)
+					{
+						W.HeldTime = 0.f;
+						TurnBack(Corner, W);
+					}
+					Locate(Corner, W, Is, Dir);
+					Entered[Held] += T > 1.0 && InCarBox(Car, Is, 0.f) && !InCarBox(Car, Was, 0.f) ? 1 : 0;
+					Went[Held] += W.Edge != EdgeWas ? 1 : 0;
+					Stood[i] = Distance(Was, Is) < 0.01f ? Stood[i] + Dt : 0.0;
+					Longest = Held == 1 ? std::max(Longest, Stood[i]) : Longest;
+				}
+			}
+		}
+		KeptOutOk = Entered[0] > 0 && Entered[1] == 0 && Went[1] >= Went[0] / 2 && Longest < 45.0;
+		std::printf("a car where people wait for a crossing, 16 people for 240 s: stepped into it %d times, held out of it %d times; went from a way to the next %d and %d times; longest stand %.1f s\n",
+			Entered[0], Entered[1], Went[0], Went[1], Longest);
+	}
+
 	// Where they wait (FWaitRoom): a pedestrian street 7 m wide that ends on the axis of the next street, 4.7 m past its
 	// pavement. Somebody comes every 2 s, a car always about: apart, on the pavement, and the others go another way.
 	bool RoomOk = false;
@@ -682,7 +754,7 @@ int main(int Argc, char** Argv)
 	}
 	const bool GroundPass = GroundOk == GroundTrials && PickGround(nullptr, 0, 0.f, 35.f) == -1;
 	std::printf("ground under a person: %d of %d cases right (tree, signal pole, bench, kerb, ramp, cellar, parasol)\n", GroundOk, GroundTrials);
-	const bool Pass = Teleports == 0 && Stepped == 0 && Avoiding <= Plain && Avoiding12 <= Plain12 + 0.0005 && PairSpread < 500.0 && Walking > 0.8 && FleeOk >= FleeTrials * 0.9 && PanicMaxGen <= S.PanicMaxGeneration && PanicCaught >= 1 && HeldOk == HeldTrials && GawkTaken > 5 && GawkFacing == GawkTaken && GawkResumed >= GawkTaken * 0.9 && Visited.size() * 2 >= G.Edges.size() && FlowOk && LookOk == LookTrials && WaitOk && CarOk && RoomOk && GroundPass;
+	const bool Pass = Teleports == 0 && Stepped == 0 && Avoiding <= Plain && Avoiding12 <= Plain12 + 0.0005 && PairSpread < 500.0 && Walking > 0.8 && FleeOk >= FleeTrials * 0.9 && PanicMaxGen <= S.PanicMaxGeneration && PanicCaught >= 1 && HeldOk == HeldTrials && GawkTaken > 5 && GawkFacing == GawkTaken && GawkResumed >= GawkTaken * 0.9 && Visited.size() * 2 >= G.Edges.size() && FlowOk && LookOk == LookTrials && WaitOk && CarOk && KeptOutOk && RoomOk && GroundPass;
 	std::printf("%s\n", Pass ? "PASS" : "FAIL");
 	return Pass ? 0 : 1;
 }
