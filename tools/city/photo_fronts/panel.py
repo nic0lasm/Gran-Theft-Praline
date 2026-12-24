@@ -103,6 +103,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
     e0, e1 = spec.get("corner") or [OUT if e else None for e in spec.get("ends", [0, 0])]
     L = spec["L"]
     g0, g1 = spec.get("gap", [0, 0])       # measured by gap.py: the panel follows the wall of the map
+    s0, s1 = spec.get("shift", [0, 0])     # and its two ends, along it
 
     def at(u, y, d):
         # a corner end is lengthened with the depth so that two fronts meet on the mitre
@@ -110,13 +111,14 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             u = -(e0 + d)
         if e1 is not None and u >= L:
             u = L + e1 + d
-        q = org + t * u + n * (OUT + d + g0 + (g1 - g0) * min(max(u / L, 0), 1))
+        f = min(max(u / L, 0), 1)
+        q = org + t * (u + s0 + (s1 - s0) * f) + n * (OUT + d + g0 + (g1 - g0) * f)
         return [float(q[0]), float(y), float(q[1])]
 
     nu, ny = len(us) - 1, len(ys) - 1
     nn, tt = [float(n[0]), 0.0, float(n[1])], [float(t[0]), 0.0, float(t[1])]
     neg = [-v for v in tt]
-    back = -OUT - BACK
+    back = -OUT - BACK - spec.get("deep", 0.0)
     # faces, merged along u where depth, slot and opening are the same
     for j in range(ny):
         i, low = 0, ys[j + 1] <= JOIN

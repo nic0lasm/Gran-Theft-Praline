@@ -31,7 +31,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      green, red) evens out the sunlight of the storeys, `light` brightens the ground floor; `patches`,
      `[[u0, y0, u1, y1, picture, plane], ...]`, takes a piece of the ground floor from another picture,
      in the light of the first one (parasols, a sign cut by the joint); `plane` is only needed when
-     that picture is too far away to be laid on the first one;
+     that picture is too far away to be laid on the first one; `high_pictures` names other pictures for
+     the storeys, when the ground floor was taken from close by (the central pavilion west of the square);
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
      `balconies`: `[u0, y0, u1, y1, reach]`. Both go to the slot `Awning`, drawn like the wall but
@@ -50,7 +51,12 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      without it; 2048 halves the texture memory of the block, the ground floors get what is left;
    - `cameras` (of the block): place of the pictures taken on foot, `[x, y, z, yaw, pitch, roll]`;
      `street.py fetch --pano <folder> <block>` downloads them;
-   - `gap`: what `gap.py` measures between the photographed wall and the wall of the map.
+   - `gap`: what `gap.py` measures between the photographed wall and the wall of the map, at its left and
+     right ends; `shift`: metres to move these two ends along the wall, onto the corners of the map; `deep`:
+     how much further behind the wall the sides and the top go, where the storeys of the map stand back
+     from its ground floor (1.3 m west of place Bellecour);
+   - `ground`: pavement of this front, where the street slopes; `attic`: `false` when the front is shown up
+     to its eaves.
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
    `T_PhotoFronts_<block>.png` and `<block>.manifest.json`; the ground floors get the sharpest scale

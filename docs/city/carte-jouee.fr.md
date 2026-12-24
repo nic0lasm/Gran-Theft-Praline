@@ -34,7 +34,8 @@ n'ont donc pas d'entrée. `-NoInteriors` évite de les reconstruire pour rien.
 
 Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque script refuse l'originale.
 
-1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` ;
+1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` : les façades en relief, dont les six de l'ouest de la place
+   (`bellecour-ouest`). Attendu au rapport : 8 entrées dans `blocks` avec les enseignes, `errors` vide ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
    les bancs suspendus à 2 m au nord de la place. Attendu au rapport : `W1-01` dans `by_asset`, `errors` vide ;

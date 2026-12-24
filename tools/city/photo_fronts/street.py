@@ -347,15 +347,17 @@ def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1, anchor=None,
 
 
 def paint_clear(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
-    """The same from pictures taken on foot, `spec["pictures"]`, the preferred one first (see walk.py)."""
+    """The same from pictures taken on foot, `spec["pictures"]`, the preferred one first (see walk.py).
+    `spec["high_pictures"]`: others for the storeys, when the ground floor was taken from close by."""
+    names = spec["pictures"] if y0 == Y0 else spec.get("high_pictures", spec["pictures"])
     near = []
-    for name in spec["pictures"]:
+    for name in names:
         i = next(i for i in poses if i.startswith(name))
         near.append((*station(w, poses[i]), i))
     first = near[0][2]
     near.sort()
     fits = agree(w, images, poses, near, first, walk.plane_of(spec["plane"]) if "plane" in spec else 1.0)
-    order = sorted(fits, key=lambda j: [near[j][2].startswith(n) for n in spec["pictures"]].index(True))
+    order = sorted(fits, key=lambda j: [near[j][2].startswith(n) for n in names].index(True))
     pics = np.stack([view(images(near[j][2]), w, poses[near[j][2]], 0, w["L"], y0, y1, px, fits[j]) for j in order])
     img = walk.clear(pics, spec["clear"], px) if len(pics) > 2 else pics[0]
     if y0 == Y0:

@@ -90,6 +90,20 @@ class PhotoFronts(unittest.TestCase):
         x = [p[0] for p, n in zip(mesh.slots["Window"]["P"], mesh.slots["Window"]["N"])]
         self.assertAlmostEqual(min(x), 10.0 + relief_panel.OUT - relief_panel.SUNK + 0.1 + 0.2 * 0.2, places=3)
 
+    def test_a_panel_can_be_moved_along_the_wall_and_closed_far_behind_it(self):
+        mesh = make(dict(SPEC, shift=[-0.5, 0.2], deep=1.4))
+        p = np.array([p for s in mesh.slots.values() for p in s["P"]])
+        self.assertAlmostEqual(50 - p[:, 2].max(), -0.5, places=5)      # u runs towards - z here
+        self.assertAlmostEqual(50 - p[:, 2].min(), 10.2, places=5)
+        self.assertAlmostEqual(p[:, 0].min(), 10.0 - relief_panel.BACK - 1.4, places=5)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_a_front_can_have_its_own_pavement_and_no_attic(self):
+        self.assertEqual(build.own(SPEC, BLOCK), BLOCK)
+        here = build.own(dict(SPEC, ground=0.1, attic=False), BLOCK)
+        self.assertEqual((here["ground"], here["attic"]["top"]), (0.1, SPEC["top"]))
+        self.assertEqual(BLOCK["ground"], -0.6)
+
     def test_the_ground_floor_reaches_the_pavement(self):
         self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
         self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
