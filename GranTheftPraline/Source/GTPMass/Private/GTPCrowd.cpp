@@ -138,6 +138,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 AvoidCars = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdAvoidCars="), AvoidCars);
 	bAvoidCars = AvoidCars != 0;
+	// Nor pushed into one by the player, by one another or by their place at a kerb (-CrowdCarBody=0: as before).
+	int32 CarBody = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdCarBody="), CarBody);
+	bCarBody = bAvoidCars && CarBody != 0;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies and standing cars: %s"), bCarBody ? TEXT("kept out of them") : TEXT("off"));
 	// A car that comes fast: people get out of its way, and who runs from something does not run under it at a
 	// crossing (-CrowdDodgeCars=0: neither, as at gate 93, where the filmed flight ran 47 people over).
 	int32 DodgeCars = 1;
@@ -537,6 +542,28 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	}
 }
 
+namespace GTPCrowdCars
+{
+/** The car's own box seen from above (as AGTPTrafficNetwork::FindCarAt reads it). */
+static bool BoxOf(const AActor& Car, const UPrimitiveComponent& Body, GTPWalk::FCarBox& Box)
+{
+	const FTransform& Transform = Car.GetActorTransform();
+	const FVector Forward = Transform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
+	if (Forward.IsNearlyZero())
+	{
+		return false;
+	}
+	const FBox Local = Body.CalcBounds(FTransform::Identity).GetBox();
+	const FVector Centre = Transform.TransformPosition(Local.GetCenter());
+	const FVector Extent = Local.GetExtent() * Transform.GetScale3D().GetAbs();
+	Box.Center = GTPWalk::FPoint{static_cast<float>(Centre.X), static_cast<float>(Centre.Y)};
+	Box.Forward = GTPWalk::FPoint{static_cast<float>(Forward.X), static_cast<float>(Forward.Y)};
+	Box.HalfLength = FMath::Clamp(static_cast<float>(Extent.X), 150.f, 450.f);
+	Box.HalfWidth = FMath::Clamp(static_cast<float>(Extent.Y), 60.f, 150.f);
+	return true;
+}
+} // namespace GTPCrowdCars
+
 void UGTPCrowdSubsystem::LookAtCars()
 {
 	UWorld* World = GetWorld();
@@ -615,6 +642,7 @@ void UGTPCrowdSubsystem::LookAtCars()
 	// traffic's, the police's), as the box of its body seen from above, and the slow MassTraffic cars that have no
 	// such actor. A fast car is not walked round: people run from it or are knocked down.
 	StandingCars.Reset();
+	PlayerCarBox = INDEX_NONE;
 	if (bAvoidCars)
 	{
 		const double Reach = FMath::Square(static_cast<double>(CarAvoidDistance));
@@ -626,21 +654,12 @@ void UGTPCrowdSubsystem::LookAtCars()
 			{
 				continue;
 			}
-			const FTransform& Transform = It->GetActorTransform();
-			const FVector Forward = Transform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
-			if (Forward.IsNearlyZero())
+			GTPWalk::FCarBox Box;
+			if (GTPCrowdCars::BoxOf(**It, *Body, Box))
 			{
-				continue;
+				PlayerCarBox = *It == UGameplayStatics::GetPlayerPawn(World, 0) ? StandingCars.Num() : PlayerCarBox;
+				StandingCars.Add(Box);
 			}
-			// The car's own box (as AGTPTrafficNetwork::FindCarAt reads it).
-			const FBox Local = Body->CalcBounds(FTransform::Identity).GetBox();
-			const FVector Centre = Transform.TransformPosition(Local.GetCenter());
-			const FVector Extent = Local.GetExtent() * Transform.GetScale3D().GetAbs();
-			GTPWalk::FCarBox& Box = StandingCars.AddDefaulted_GetRef();
-			Box.Center = GTPWalk::FPoint{static_cast<float>(Centre.X), static_cast<float>(Centre.Y)};
-			Box.Forward = GTPWalk::FPoint{static_cast<float>(Forward.X), static_cast<float>(Forward.Y)};
-			Box.HalfLength = FMath::Clamp(static_cast<float>(Extent.X), 150.f, 450.f);
-			Box.HalfWidth = FMath::Clamp(static_cast<float>(Extent.Y), 60.f, 150.f);
 		}
 		const int32 Actors = StandingCars.Num();
 		for (const FGTPMassTrafficCar& Car : CarsSeen)
@@ -670,6 +689,11 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: cars: %d standing or slow within %.0f m of the player; people going round one %d, standing in front of one %d, within the body of one %d; since the start: most within a body at once %d, turned back at one %d, something high not taken for the ground %d times"),
 			StandingCars.Num(), CarAvoidDistance / 100.f, GoingRoundCar, StandingAtCar, InsideCar, MostInsideCar, TurnedBackAtCar, GroundRefusals);
+	}
+	if (bLogNow && bCarBody)
+	{
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies and standing cars: %d drawn within one now (most at once %d), %d held back from one now (most %d)"),
+			DrawnInCar, MostDrawnInCar, HeldOutOfCar, MostHeldOutOfCar);
 	}
 	if (bLogNow && bDodgeCars)
 	{
@@ -828,7 +852,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	int32 Waiting = 0, OnCrossing = 0, GaveUp = 0;
 	float LongestWait = 0.f;
 	const TArray<GTPWalk::FCarBox>& CarBoxes = Crowd->GetStandingCars();
-	int32 RoundCar = 0, AtCar = 0, InCar = 0, BackAtCar = 0, GroundRefused = 0;
+	int32 RoundCar = 0, AtCar = 0, InCar = 0, BackAtCar = 0, GroundRefused = 0, HeldOut = 0;
+	const bool bCarBody = Crowd->KeepsOutOfCars();
 	int32 High = 0, UnderSomething = 0;
 	float Highest = 0.f;
 	const float PlayerGround = Crowd->GetPlayerGroundZ();
@@ -853,7 +878,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	const double Started = FPlatformTime::Seconds();
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
-		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &High, &UnderSomething, &Highest, PlayerGround,
+		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
@@ -979,7 +1004,33 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			AtCar += Around == GTPWalk::EAround::Wait ? 1 : 0;
 			InCar += Around == GTPWalk::EAround::Inside ? 1 : 0;
 			const float WaitedBefore = W.Walker.CrossingWait;
-			const GTPWalk::FStepResult R = Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
+			const GTPWalk::FWalker BeforeStep = W.Walker;
+			GTPWalk::FStepResult R = Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
+			if (bCarBody)
+			{
+				bool bHeld = false;
+				for (const GTPWalk::FCarBox& Car : CarBoxes)
+				{
+					const double Reach = static_cast<double>(Car.HalfLength) + Car.HalfWidth + 200.0;
+					if (FMath::Square(Car.Center.X - W.Location.X) + FMath::Square(Car.Center.Y - W.Location.Y) < FMath::Square(Reach))
+					{
+						bHeld |= GTPWalk::HoldOutOfCar(Graph, W.Walker, BeforeStep, Car, Settings);
+					}
+				}
+				W.Walker.HeldTime = bHeld ? W.Walker.HeldTime + Dt : FMath::Max(0.f, W.Walker.HeldTime - Dt);
+				if (bHeld)
+				{
+					++HeldOut;
+					R.Speed = 0.f;
+					R.bMoving = false;
+					if (W.Walker.HeldTime >= Settings.CarWaitSeconds && W.Walker.Pause <= 0.f)
+					{
+						W.Walker.HeldTime = 0.f;
+						GTPWalk::TurnBack(Graph, W.Walker);
+						++BackAtCar;
+					}
+				}
+			}
 			if (R.bWaitingToCross)
 			{
 				++Waiting;
@@ -1054,6 +1105,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->EndPutting(FPlatformTime::Seconds() - Started);
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
+	Crowd->ReportHeldOut(HeldOut);
 	Crowd->ReportGround(High, Highest, UnderSomething);
 	Crowd->ReportDodges(InWay, Leapt, Ran, HeldAtKerb);
 }
@@ -1637,7 +1689,42 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Player.X = static_cast<float>(OnFoot->GetActorLocation().X);
 		Player.Y = static_cast<float>(OnFoot->GetActorLocation().Y);
 	}
-	GTPBodySpace::Step(Standing, Player, DeltaTime, Room);
+	// The cars that stand; the player's own where it is now, he may roll among people slower than what knocks them down.
+	std::vector<GTPBodySpace::FCar> Cars;
+	if (bCarBody)
+	{
+		auto AddCar = [&Cars](const GTPWalk::FCarBox& Box, bool bRolls)
+		{
+			GTPBodySpace::FCar& Car = Cars.emplace_back();
+			Car.X = Box.Center.X;
+			Car.Y = Box.Center.Y;
+			Car.FX = Box.Forward.X;
+			Car.FY = Box.Forward.Y;
+			Car.HalfLength = Box.HalfLength;
+			Car.HalfWidth = Box.HalfWidth;
+			Car.bRolls = bRolls;
+		};
+		const APawn* Driven = UGameplayStatics::GetPlayerPawn(World, 0);
+		const UPrimitiveComponent* Hull = Driven && !Driven->IsA<ACharacter>() ? Cast<UPrimitiveComponent>(Driven->GetRootComponent()) : nullptr;
+		const double DrivenSpeed = Hull ? Driven->GetVelocity().Size2D() : 0.0;
+		GTPWalk::FCarBox Own;
+		const bool bOwn = Hull && DrivenSpeed < 300.0 && GTPCrowdCars::BoxOf(*Driven, *Hull, Own);
+		if (bOwn)
+		{
+			AddCar(Own, DrivenSpeed > 50.0);
+		}
+		for (int32 Index = 0; Index < StandingCars.Num(); ++Index)
+		{
+			// Just out of his car he drives nothing: it stands among the others.
+			if (!bOwn || Index != PlayerCarBox)
+			{
+				AddCar(StandingCars[Index], false);
+			}
+		}
+	}
+	GTPBodySpace::Step(Standing, Player, DeltaTime, Room, Cars);
+	DrawnInCar = GTPBodySpace::WithinCars(Standing, Cars);
+	MostDrawnInCar = FMath::Max(MostDrawnInCar, DrawnInCar);
 	PairsWithoutSpace = GTPBodySpace::PairsNearer(Standing, 40.f, true);
 	PairsInOneAnother = GTPBodySpace::PairsNearer(Standing, 40.f, false);
 	MostPairsInOneAnother = FMath::Max(MostPairsInOneAnother, PairsInOneAnother);

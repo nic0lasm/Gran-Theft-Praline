@@ -35,6 +35,22 @@ struct FSettings
 	float WallGap = 34.f;
 	float WallReach = 60.f;
 	float WallSpeed = 250.f;
+	/** From the middle of a person to the body of a car that stands, and how fast he is out of it. */
+	float CarGap = 28.f;
+	float CarSpeed = 350.f;
+};
+
+/** A car seen from above: its middle, the way it points (length 1), half its length and half its width. */
+struct FCar
+{
+	float X = 0.f;
+	float Y = 0.f;
+	float FX = 1.f;
+	float FY = 0.f;
+	float HalfLength = 230.f;
+	float HalfWidth = 95.f;
+	/** It rolls: people go to its sides, never along before it. */
+	bool bRolls = false;
 };
 
 struct FBody
@@ -79,6 +95,26 @@ inline float InWall(const FBody& B, const FSettings& S)
 	const float Base = (B.X - B.WallX) * B.OutX + (B.Y - B.WallY) * B.OutY;
 	const float Clear = Base + B.PushX * B.OutX + B.PushY * B.OutY;
 	return Base < -S.WallReach ? 0.f : std::max(0.f, S.WallGap - Clear);
+}
+
+/** How far within the car's body, made Gap wider all round, the place (X, Y) is; the shortest way out (length 1). */
+inline float InCar(const FCar& Car, float X, float Y, float Gap, float& OutX, float& OutY)
+{
+	const float DX = X - Car.X;
+	const float DY = Y - Car.Y;
+	const float Along = DX * Car.FX + DY * Car.FY;
+	const float Side = -DX * Car.FY + DY * Car.FX;
+	const float ByEnd = Car.HalfLength + Gap - std::fabs(Along);
+	const float BySide = Car.HalfWidth + Gap - std::fabs(Side);
+	if (ByEnd <= 0.f || BySide <= 0.f)
+	{
+		return 0.f;
+	}
+	const bool bEnd = ByEnd < BySide && !Car.bRolls;
+	const float Way = (bEnd ? Along : Side) < 0.f ? -1.f : 1.f;
+	OutX = (bEnd ? Car.FX : -Car.FY) * Way;
+	OutY = (bEnd ? Car.FY : Car.FX) * Way;
+	return bEnd ? ByEnd : BySide;
 }
 
 /**
@@ -133,8 +169,8 @@ inline bool Aside(const FBody& B, float X, float Y, float VX, float VY, float Ga
 	return true;
 }
 
-/** One frame: the push of everybody. */
-inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, const FSettings& S)
+/** One frame: the push of everybody. Cars: those that stand or hardly roll; nobody is pushed into one. */
+inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, const FSettings& S, const std::vector<FCar>& Cars = std::vector<FCar>())
 {
 	const float Time = std::max(0.f, std::min(Dt, 0.1f));
 	std::vector<FBody> Next = Bodies;
@@ -193,11 +229,39 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 				N.PushY -= N.PushY / Far * Back;
 			}
 		}
+		// A car may have put him further than that: then no further, and back at a walk.
 		const float Far = std::hypot(N.PushX, N.PushY);
-		if (Far > S.MaxPush)
+		const float Cap = std::max(S.MaxPush, std::hypot(B.PushX, B.PushY) - S.PushSpeed * Time);
+		if (Far > Cap)
 		{
-			N.PushX *= S.MaxPush / Far;
-			N.PushY *= S.MaxPush / Far;
+			N.PushX *= Cap / Far;
+			N.PushY *= Cap / Far;
+		}
+		// Out of a car's body, whoever pushes him there. Between it and the player he goes along it.
+		for (const FCar& Car : Cars)
+		{
+			float WX = 0.f;
+			float WY = 0.f;
+			if (InCar(Car, N.X + N.PushX, N.Y + N.PushY, S.CarGap, WX, WY) <= 0.f)
+			{
+				continue;
+			}
+			if (Player.bHere && !B.bFresh)
+			{
+				const float FromX = N.X + N.PushX - Player.X;
+				const float FromY = N.Y + N.PushY - Player.Y;
+				if (std::hypot(FromX, FromY) < S.PlayerGap)
+				{
+					const float Past = -FromX * WY + FromY * WX;
+					const float Way = std::fabs(Past) < 3.f ? (I % 2 ? 1.f : -1.f) : (Past < 0.f ? -1.f : 1.f);
+					N.PushX += -WY * Way * S.PushSpeed * Time;
+					N.PushY += WX * Way * S.PushSpeed * Time;
+				}
+			}
+			const float Within = InCar(Car, N.X + N.PushX, N.Y + N.PushY, S.CarGap, WX, WY);
+			const float Out = B.bFresh ? Within : std::min(Within, S.CarSpeed * Time + Most);
+			N.PushX += WX * Out;
+			N.PushY += WY * Out;
 		}
 		// The wall last: it does not give way.
 		const float Deep = InWall(N, S);
@@ -210,6 +274,26 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 		N.bFresh = false;
 	}
 	Bodies.swap(Next);
+}
+
+/** People drawn within the body of a car. */
+inline int WithinCars(const std::vector<FBody>& Bodies, const std::vector<FCar>& Cars)
+{
+	int Count = 0;
+	for (const FBody& Body : Bodies)
+	{
+		for (const FCar& Car : Cars)
+		{
+			float WX = 0.f;
+			float WY = 0.f;
+			if (InCar(Car, Body.X + Body.PushX, Body.Y + Body.PushY, 0.f, WX, WY) > 0.f)
+			{
+				++Count;
+				break;
+			}
+		}
+	}
+	return Count;
 }
 
 /** Pairs nearer than Near to each other; where the graph has them when bOnGraph, where they are drawn otherwise. */

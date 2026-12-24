@@ -275,6 +275,24 @@ up onto the bonnet. Two causes, two answers:
   avoided: 5 114 frames inside its body. Avoided on a 7 m walkway: 0 frames inside and as many passages (173 for 174);
   on a 2 m walkway: 0 frames inside, nobody passes, everybody turns back after 4 s. **Not proven in the game.**
 
+### Nobody inside a standing car (`-CrowdCarBody=0` for before)
+
+Picture of 24/12: the player gets out of the car he stole, a woman stands by its door, and her head comes out of the
+roof. The stolen car was in the list above; the log counted nobody within it, because it reads the place on the walkway.
+Read in the code: the body is drawn beside that place, pushed by the player, by other people and by the walls
+(`GTPBodySpace.h`), and that push knew nothing of cars. He pushed her into it.
+
+- **The drawn body** is put out of any standing car by the shortest way (28 cm clear). Between the car and the player it
+  goes along the car. The player's own car is read each frame up to 11 km/h: people go to its sides.
+- **The place on the walkway** (`GTPWalk::HoldOutOfCar`): a drift sideways, the way back to the line at the end of a
+  walkway or a place at a kerb may not take a person into a car; after 4 s he goes the other way.
+- Same list for every vehicle of the game that stands: the player's, a stolen one he left, the police's once its officers
+  are out, a wreck, on a pavement or on a crossing.
+- **Log**, every 10 s: `crowd: bodies and standing cars: N drawn within one now (most at once N), N held back from one now
+  (most N)`. Expected: 0 drawn within one, or 1 for an instant when a car stops on somebody.
+- **Checked offline** (`body_space_test.cpp`, `walk_sim.cpp`): the scene of the picture, pushed into the car without the
+  rule, never with it; a car where people wait, stepped into 3 times without, 0 with. **Not proven in the game.**
+
 ## A car that comes fast: people get out of its way (`-CrowdDodgeCars=0` for the crowd of gate 93)
 
 Gate 93, the long take: the filmed flight runs 47 people over, 16 of them in 10 s on place Bellecour at 73 km/h, 12 at

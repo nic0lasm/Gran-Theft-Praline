@@ -296,6 +296,25 @@ l'un d'eux monte sur le capot. Deux causes, deux réponses :
   de passages (173 pour 174) ; sur 2 m de large : 0 image dedans, personne ne passe, tout le monde fait demi-tour après
   4 s. **Pas prouvé en jeu.**
 
+### Personne dans une voiture arrêtée (`-CrowdCarBody=0` pour comme avant)
+
+Image du 24/12 : le joueur descend de la voiture qu'il a volée, une femme se tient contre la portière, et sa tête sort
+du toit. La voiture volée était bien dans la liste ci-dessus ; le journal ne comptait personne dedans, car il lit la
+place sur le trottoir. Lu dans le code : le corps est dessiné à côté de cette place, poussé par le joueur, par les
+autres et par les murs (`GTPBodySpace.h`), et cette poussée ignorait les voitures. Il l'a poussée dedans.
+
+- **Le corps dessiné** est sorti de toute voiture arrêtée par le plus court (28 cm de marge). Entre la voiture et le
+  joueur, il longe la voiture. Celle du joueur est relue à chaque image jusqu'à 11 km/h : on s'écarte sur ses côtés.
+- **La place sur le trottoir** (`GTPWalk::HoldOutOfCar`) : ni l'écart de côté, ni le retour à la ligne en bout de
+  trottoir, ni une place d'attente au bord ne font entrer quelqu'un dans une voiture ; après 4 s il repart dans l'autre
+  sens.
+- Même liste pour tout véhicule du jeu arrêté : celui du joueur, une voiture volée puis quittée, celle de la police
+  après la descente des agents, une épave, sur un trottoir ou sur un passage.
+- **Journal**, toutes les 10 s : `crowd: bodies and standing cars: N drawn within one now (most at once N), N held back
+  from one now (most N)`. Attendu : 0 dessiné dedans, ou 1 un instant quand une voiture s'arrête sur quelqu'un.
+- **Vérifié hors moteur** (`body_space_test.cpp`, `walk_sim.cpp`) : la scène de l'image, poussée dans la voiture sans la
+  règle, jamais avec ; une voiture là où l'on attend, 3 entrées sans, 0 avec. **Pas prouvé en jeu.**
+
 ## Une voiture qui arrive vite : les gens s'écartent (`-CrowdDodgeCars=0` pour la foule de la porte 93)
 
 Porte 93, la prise longue : la fuite filmée renverse 47 personnes, dont 16 en 10 s place Bellecour à 73 km/h, 12 à

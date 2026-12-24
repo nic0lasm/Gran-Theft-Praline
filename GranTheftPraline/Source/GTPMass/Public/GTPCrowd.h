@@ -184,6 +184,16 @@ public:
 	 */
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
 
+	/** Walkers are held out of the standing cars whatever moves them (GTPWalk::HoldOutOfCar). */
+	bool KeepsOutOfCars() const { return bCarBody; }
+
+	/** From the move processor, once a frame: how many were held back from a car. */
+	void ReportHeldOut(int32 Held)
+	{
+		HeldOutOfCar = Held;
+		MostHeldOutOfCar = FMath::Max(MostHeldOutOfCar, Held);
+	}
+
 	/** From the move processor, once a frame: people going round a car, standing in front of one, within the body of one, turned back, and heights refused as ground. */
 	void ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 GroundRefused);
 
@@ -581,6 +591,14 @@ private:
 	/** Cars to walk round (LookAtCars), and what people do about them, now and since the start. */
 	TArray<GTPWalk::FCarBox> StandingCars;
 	bool bAvoidCars = true;
+	/** Nobody is drawn within a standing car, nor steps into one sideways (-CrowdCarBody=0: as before). */
+	bool bCarBody = true;
+	/** The car the player drives among StandingCars; INDEX_NONE on foot or at speed. */
+	int32 PlayerCarBox = INDEX_NONE;
+	int32 DrawnInCar = 0;
+	int32 MostDrawnInCar = 0;
+	int32 HeldOutOfCar = 0;
+	int32 MostHeldOutOfCar = 0;
 	int32 GoingRoundCar = 0;
 	int32 StandingAtCar = 0;
 	int32 InsideCar = 0;

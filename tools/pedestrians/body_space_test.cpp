@@ -172,6 +172,76 @@ int main()
 			Run(B, P, 0.f, 2.f, 0.f, Fps, Jump);
 			Check(B[0].Y + B[0].PushY > S.WallGap - 1.f, "not pushed into a wall by the player", B[0].Y + B[0].PushY);
 		}
+		{
+			// The player gets out of a car beside somebody who stands by its door, and walks at her: the picture of 24/12.
+			for (const bool bKept : {false, true})
+			{
+				const std::vector<FCar> Cars(bKept ? 1 : 0);
+				const std::vector<FCar> Seen(1);
+				std::vector<FBody> B{At(20.f, 130.f), At(-60.f, 150.f)};
+				FPlayer P;
+				P.bHere = true;
+				P.X = 15.f;
+				P.Y = 190.f;
+				int Within = 0;
+				float Fastest = 0.f;
+				const float Dt = 1.f / Fps;
+				for (float T = 0.f; T < 3.f; T += Dt)
+				{
+					P.Y = std::max(125.f, P.Y - 60.f * Dt);
+					const std::vector<FBody> Before = B;
+					Step(B, P, Dt, S, Cars);
+					Within += WithinCars(B, Seen);
+					for (std::size_t I = 0; I < B.size(); ++I)
+					{
+						Fastest = std::max(Fastest, std::hypot(B[I].PushX - Before[I].PushX, B[I].PushY - Before[I].PushY) / Dt);
+					}
+				}
+				Check(bKept ? Within == 0 : Within > 0, bKept ? "by a car: not pushed into it by the player" : "by a car nobody knows of: pushed into it", static_cast<float>(Within));
+				if (bKept)
+				{
+					const float D = std::hypot(B[0].X + B[0].PushX - P.X, B[0].Y + B[0].PushY - P.Y);
+					Check(D > 45.f, "and not left standing in him", D);
+					Check(Fastest < 1000.f, "without a jump", Fastest);
+				}
+			}
+		}
+		{
+			// His place is in the car (it stopped on him): out of it, still, and back once it has gone.
+			std::vector<FCar> Cars(1);
+			std::vector<FBody> B{At(150.f, 10.f)};
+			for (int I = 0; I < static_cast<int>(2.f * Fps); ++I)
+			{
+				Step(B, Nobody, 1.f / Fps, S, Cars);
+			}
+			const FBody Settled = B[0];
+			float WX = 0.f;
+			float WY = 0.f;
+			const float In = InCar(Cars[0], Settled.X + Settled.PushX, Settled.Y + Settled.PushY, S.CarGap - 1.f, WX, WY);
+			Step(B, Nobody, 1.f / Fps, S, Cars);
+			Check(In <= 0.f, "a car stopped on him: he stands beside it", In);
+			Check(std::hypot(B[0].PushX - Settled.PushX, B[0].PushY - Settled.PushY) < 0.5f, "and does not tremble", B[0].PushX - Settled.PushX);
+			Run(B, Nobody, 0.f, 4.f, 0.f, Fps, Jump);
+			Check(std::hypot(B[0].PushX, B[0].PushY) < 1.f, "back to his place once it has gone", std::hypot(B[0].PushX, B[0].PushY));
+		}
+		{
+			// The player's car rolls at 8 km/h through three people who stand: they go to its sides.
+			std::vector<FCar> Cars(1);
+			Cars[0].X = -600.f;
+			Cars[0].bRolls = true;
+			std::vector<FBody> B{At(0.f, 5.f), At(0.f, -60.f), At(200.f, 70.f)};
+			const float Dt = 1.f / Fps;
+			int Within = 0;
+			int Frames = 0;
+			for (float T = 0.f; T < 6.f; T += Dt)
+			{
+				Cars[0].X += 222.f * Dt;
+				Step(B, Nobody, Dt, S, Cars);
+				Within += WithinCars(B, Cars);
+				++Frames;
+			}
+			Check(static_cast<float>(Within) * Dt < 0.8f, "a car rolling among people: they are soon at its sides (seconds within, all three)", static_cast<float>(Within) * Dt);
+		}
 	}
 	if (Failures)
 	{
