@@ -386,6 +386,34 @@ bool AGTPPoliceOfficer::IsWayBlocked(const FVector& Direction, const AActor* Ign
 	return true;
 }
 
+bool AGTPPoliceOfficer::IsOutOfAction() const
+{
+	const UGTPHealthComponent* Health = UGTPHealthComponent::Find(this);
+	return (Health && Health->IsDead()) || (GetCharacterMovement() && GetCharacterMovement()->MovementMode == MOVE_None);
+}
+
+void AGTPPoliceOfficer::GetOffCars()
+{
+	const UCharacterMovementComponent* Legs = GetCharacterMovement();
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+	if (!Legs || Legs->MovementMode != MOVE_Walking || Now < NextJumpOffTime)
+	{
+		return;
+	}
+	const AGTPVehicle* Under = Cast<AGTPVehicle>(Legs->CurrentFloor.HitResult.GetActor());
+	if (!Under)
+	{
+		return;
+	}
+	NextJumpOffTime = Now + 1.5f;
+	// To the side he is nearer to; the other one when that did not get him off (a wall, another car).
+	const FVector Side = Under->GetActorRightVector().GetSafeNormal2D();
+	const double Nearer = FVector::DotProduct(GetActorLocation() - Under->GetActorLocation(), Side) >= 0.0 ? 1.0 : -1.0;
+	LaunchCharacter(Side * (JumpsOff % 2 == 0 ? Nearer : -Nearer) * 320.0 + FVector(0.0, 0.0, 180.0), true, true);
+	++JumpsOff;
+	GTP_TRACE(LogTemp, TEXT("police: officer stood on %s, jumps off it (%d)"), *Under->GetName(), JumpsOff);
+}
+
 void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -417,6 +445,7 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 	{
 		return; // Knocked down (GTPRagdoll.h gives his legs back when he is up).
 	}
+	GetOffCars();
 	if (Wanted && Wanted->GetStars() <= 0 && bStandsStill)
 	{
 		StandDown();
@@ -466,6 +495,24 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 			Sweep = FVector(SearchPoints[Pick].X, SearchPoints[Pick].Y, Here.Z);
 		}
 		Goal = SearchSeconds > 4.f && bAtLast ? Sweep : Last;
+	}
+
+	// He does not see him: along the pavements and over the crossings, for a building may stand between.
+	if (bSees || !Walkways.IsValid())
+	{
+		if (bSees && !bWalkTold && Walk.Points.size() > 1)
+		{
+			bWalkTold = true;
+			GTP_TRACE(LogTemp, TEXT("police on foot: officer sees him, %.0f m away, %.0f s after getting out (%d point(s) of his way skipped)"),
+				Distance * 0.01f, Now - SpawnTime, Walk.Skipped);
+		}
+		Walk.Clear();
+	}
+	else
+	{
+		const GTPWalk::FPoint To = Walk.Step(FootSettings, *Walkways, {static_cast<float>(Here.X), static_cast<float>(Here.Y)},
+			{static_cast<float>(Goal.X), static_cast<float>(Goal.Y)}, DeltaSeconds);
+		Goal = FVector(To.X, To.Y, Goal.Z);
 	}
 
 	// Close in until about two metres, then hold (the arrest is the wanted component's, by proximity).

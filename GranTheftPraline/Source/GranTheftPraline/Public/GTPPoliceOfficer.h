@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GTPLiteDriver.h"
+#include "GTPPoliceFoot.h"
 #include "GTPPoliceTactics.h"
 #include "GTPUnitAvoid.h"
 #include "GTPPoliceOfficer.generated.h"
@@ -71,6 +72,13 @@ public:
 
 	/** Points chosen by EQS (UGTPPoliceQueries), best first: the officer visits them in turn while searching; empty = the circle sweep. */
 	void SetSearchPoints(const TArray<FVector>& Points) { SearchPoints = Points; }
+
+	/** The walkways he goes by to where he does not see the player (GTPPoliceFoot.h); none: straight, round what he meets. */
+	void SetWalkways(const TSharedPtr<GTPWalk::FGraph>& InWalkways) { Walkways = InWalkways; }
+	/** Dead or on the ground: he is not on his way to anybody. */
+	bool IsOutOfAction() const;
+	/** Seconds spent far from the player (AGTPPoliceDirector::DropLeftOfficers). */
+	float LeftSeconds = 0.f;
 
 	/** Looping run animation; empty = the mesh's reference pose (slides). -PoliceRunAnim= overrides. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
@@ -147,6 +155,15 @@ private:
 	bool IsWayBlocked(const FVector& Direction, const AActor* Ignored, FVector& OutNormal) const;
 	/** Round what stands in his way, the same hand on it until the way is free (GTPUnitAvoid.h). */
 	FGTPFootDetour Detour;
+	/** The way on foot to where he goes when he does not see the player. */
+	TSharedPtr<GTPWalk::FGraph> Walkways;
+	GTPPoliceFoot::FSettings FootSettings;
+	GTPPoliceFoot::FWalk Walk;
+	bool bWalkTold = false;
+	/** Standing on a car (it drove into him, or he got out onto it): he jumps off, to the side. */
+	void GetOffCars();
+	float NextJumpOffTime = 0.f;
+	int32 JumpsOff = 0;
 	/** Puts the uniform on; false when there is none to put on (the body the lite driver chose stays). */
 	bool WearUniform();
 
