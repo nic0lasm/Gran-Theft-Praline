@@ -49,7 +49,7 @@ enum class EGesture : int
 enum class EFrom : int
 {
 	Shoulder = 0, // of the same arm
-	Head = 1,
+	Head = 1, // along with the hand, all of it turns as the head does
 	Hips = 2
 };
 
@@ -134,10 +134,11 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	case EGesture::Call:
 		Right.bUsed = true;
 		Right.From = EFrom::Head;
-		Right.Wrist = {5.f, 13.f, -5.f + 0.6f * std::sin(0.9f * T)};
+		// By the corner of the jaw, the hand up along the ear (the ear is 5 cm over the bone of the head, 1 before it).
+		Right.Wrist = {1.5f, 14.f, -9.f + 0.4f * std::sin(0.9f * T)};
 		Right.Elbow = {0.25f, 0.55f, -1.f};
-		Right.Fingers = {-0.12f, -0.3f, 0.95f};
-		Right.Palm = {-0.1f, -1.f, -0.3f};
+		Right.Fingers = {-0.26f, -0.25f, 0.95f};
+		Right.Palm = {0.f, -1.f, -0.26f};
 		Pose.HeadAside = 6.f;
 		Pose.HeadDown = 4.f + 4.f * std::sin(0.37f * T);
 		break;
@@ -245,6 +246,24 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	}
 	return Pose;
 }
+
+/** A thing in the right hand: Along the fingers, Aside to the thumb, Out of the palm; turned to the thumb by Turn degrees. */
+struct FHeld
+{
+	float Along = 0.f;
+	float Aside = 0.f;
+	float Out = 0.f;
+	float Turn = 0.f;
+};
+
+/** The phone lies in the hand; at the ear, it stands out before the fingers and goes down to the mouth. */
+inline FHeld PhoneIn(bool bAtEar)
+{
+	return bAtEar ? FHeld{10.5f, -4.2f, 2.2f, 18.f} : FHeld{9.5f, 0.f, 2.4f, 0.f};
+}
+
+/** The head does not turn further than this towards the phone at that ear (degrees, to his right). */
+constexpr float MostTurnedAtPhone = 20.f;
 
 /** The elbow and the wrist of an arm that reaches for a place. */
 struct FBent
@@ -355,6 +374,7 @@ public:
 	}
 
 	bool HoldsPhone() const { return (Now == EGesture::ReadPhone || Now == EGesture::Call || Now == EGesture::Film) && Part > 0.4f; }
+	bool HoldsAtEar() const { return Now == EGesture::Call; }
 	bool IsAnything() const { return Part > 0.f || BagPart > 0.f || LapPart[0] > 0.f || LapPart[1] > 0.f; }
 	void Forget() { *this = FGestures(); }
 

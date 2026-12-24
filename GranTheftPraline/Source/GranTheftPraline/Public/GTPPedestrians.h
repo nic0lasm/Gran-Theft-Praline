@@ -181,6 +181,7 @@ private:
 	UStaticMeshComponent* Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour);
 	bool bHeldLooked = false;
 	bool bPhoneShown = false;
+	bool bPhoneAtEar = false;
 	bool bBagShown = false;
 
 	bool bRagdoll = false;

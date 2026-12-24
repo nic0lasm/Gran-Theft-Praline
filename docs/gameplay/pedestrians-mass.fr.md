@@ -436,7 +436,10 @@ donne le nombre.
 Ce que font les mains est calculé par-dessus les boucles (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), sans animation :
 téléphone lu ou à l'oreille, une main ou les deux dans les poches, mains qui accompagnent la parole, sac de courses dans la
 main gauche, téléphone levé par quatre badauds sur dix. Le bras plie autour de l'axe propre du coude, lu sur la boucle, et
-l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Attendu sur un
+l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Une
+main à l'oreille est placée d'après la tête et tourne avec elle (elle l'était d'après les épaules : sur un film du 24 décembre,
+une femme qui regardait le joueur en téléphonant avait la main sur l'œil), et la tête ne tourne pas à plus de 20 degrés de ce
+côté. Le téléphone va de l'oreille à la bouche et dépasse devant les doigts. Attendu sur un
 film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
 font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
 

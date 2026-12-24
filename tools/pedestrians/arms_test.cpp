@@ -100,6 +100,30 @@ int main()
 		Check(Most < 5.f, "...quick, without a jump (cm in a frame)", Most);
 	}
 
+	// The phone at the ear, from the bone of the head: its top by the ear, its foot towards the mouth, beside the head and not
+	// in it, and seen before the fingers.
+	{
+		const FArm Arm = PoseOf(EGesture::Call, 0.f, 0.f).Arms[1];
+		const FHeld Held = PhoneIn(true);
+		const FVec X = Unit(Arm.Fingers);
+		const FVec Z = Unit(Arm.Palm - X * Dot(Arm.Palm, X));
+		// To the thumb: Z x X, as the engine does it (ahead, right, up).
+		const FVec Y = {Z.R * X.U - Z.U * X.R, Z.U * X.A - Z.A * X.U, Z.A * X.R - Z.R * X.A};
+		const float Turn = Held.Turn / 57.29578f;
+		const FVec Long = X * std::cos(Turn) + Y * std::sin(Turn);
+		const FVec Middle = Arm.Wrist + X * Held.Along + Y * Held.Aside + Z * Held.Out;
+		const FVec Top = Middle + Long * 7.4f;
+		const FVec Foot = Middle - Long * 7.4f;
+		const FVec Ear{1.f, 8.f, 5.f};
+		const FVec Upper3 = Middle + Long * 4.5f;
+		Check(Length(Upper3 - Ear) < 3.f, "the top of the phone is at the ear (cm)", Length(Upper3 - Ear));
+		Check(Foot.A > 4.f && Foot.U < -2.f && Foot.U > -8.f, "...its foot towards the mouth (cm before the bone of the head)", Foot.A);
+		Check(Top.R > 7.f && Foot.R > 7.f, "...beside the head, not in it (cm)", std::min(Top.R, Foot.R));
+		Check(-Held.Aside + 3.6f > 4.f + 2.5f, "...seen before the fingers (cm)", -Held.Aside + 3.6f - 4.f);
+		const FVec Tips = Arm.Wrist + X * 17.f;
+		Check(Tips.A < 2.f && Tips.U < 10.f, "...no finger on the eye (cm before the bone of the head)", Tips.A);
+	}
+
 	for (float T = 0.f; T < 10.f; T += 0.1f)
 	{
 		Same += Length(PoseOf(EGesture::Talk, T, 0.2f, true).Arms[1].Wrist - PoseOf(EGesture::Talk, T, 0.7f, true).Arms[1].Wrist) < 0.5f ? 1 : 0;

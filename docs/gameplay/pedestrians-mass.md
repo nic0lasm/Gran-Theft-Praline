@@ -404,7 +404,10 @@ one of these, or go on (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test
 What the hands do is computed on top of the loops (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), no animation is needed: a
 phone read or at the ear, a hand or both in the pockets, hands that move with the talk, a shopping bag in the left hand, a
 phone held up by four onlookers out of ten. An arm bends about its elbow's own axis, read on the loop, and the forearm
-shares the turn of the wrist. The phone and the bag are boxes hung from the hand. Expected on a film: within 30 m a third of
+shares the turn of the wrist. The phone and the bag are boxes hung from the hand. A hand at the ear is
+placed from the head and turns with it (it was placed from the shoulders: on a film of 24 December, a woman who looked at the
+player as she called had her hand on her eye), and the head turns 20 degrees at most to that side. The phone goes from the ear
+to the mouth and stands out before the fingers. Expected on a film: within 30 m a third of
 the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
 body. The line "crowd: life" gives the counts.
 

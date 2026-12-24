@@ -43,6 +43,7 @@ public:
 		SeatAhead = Ahead;
 	}
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
+	bool HoldsAtEar() const { return Gestures.HoldsAtEar(); }
 
 	/** The loop asked for last. */
 	UAnimSequenceBase* GetLoop() const { return Asked; }

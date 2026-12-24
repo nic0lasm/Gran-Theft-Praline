@@ -527,7 +527,7 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 		static const FLinearColor Papers[5] = {FLinearColor(0.42f, 0.28f, 0.15f), FLinearColor(0.75f, 0.74f, 0.7f), FLinearColor(0.03f, 0.03f, 0.035f),
 			FLinearColor(0.05f, 0.12f, 0.09f), FLinearColor(0.3f, 0.03f, 0.04f)};
 		const FLinearColor Paper = Papers[FMath::Clamp(static_cast<int32>(FMath::Frac(Own * 17.f) * 5.f), 0, 4)];
-		Held.Add(Hold(TEXT("Phone"), true, FVector(9.5, 0.0, 2.4), FVector(14.8, 7.2, 0.8), FLinearColor(0.012f, 0.012f, 0.014f)));
+		Held.Add(Hold(TEXT("Phone"), true, FVector(GTPArms::PhoneIn(false).Along, GTPArms::PhoneIn(false).Aside, GTPArms::PhoneIn(false).Out), FVector(14.8, 7.2, 0.8), FLinearColor(0.012f, 0.012f, 0.014f)));
 		Held.Add(Hold(TEXT("Bag"), false, FVector(38.0, 0.0, 1.5), FVector(33.0, 27.0, 11.0), Paper));
 		Held.Add(Hold(TEXT("BagHandleA"), false, FVector(15.5, 5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
 		Held.Add(Hold(TEXT("BagHandleB"), false, FVector(15.5, -5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
@@ -547,6 +547,15 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 		{
 			Held[0]->SetVisibility(bPhone, false);
 		}
+	}
+	const bool bAtEar = bPhone && Person->HoldsAtEar();
+	if (Held[0] && bPhone && bAtEar != bPhoneAtEar)
+	{
+		// From the turn of the hand's own axes, whichever way it lay before.
+		const FQuat Hand = Held[0]->GetRelativeRotation().Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(-GTPArms::PhoneIn(bPhoneAtEar).Turn));
+		const GTPArms::FHeld Lies = GTPArms::PhoneIn(bAtEar);
+		bPhoneAtEar = bAtEar;
+		Held[0]->SetRelativeLocationAndRotation(Hand.RotateVector(FVector(Lies.Along, Lies.Aside, Lies.Out)), Hand * FQuat(FVector::UpVector, FMath::DegreesToRadians(Lies.Turn)));
 	}
 	if (bBag != bBagShown)
 	{
