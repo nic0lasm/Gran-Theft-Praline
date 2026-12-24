@@ -47,6 +47,9 @@ public:
 	 */
 	static FBoolProperty* FindWantsToStrafe(APawn* Pawn, void*& OutState);
 
+	/** Any switch of that struct by the readable start of its name ("WantsToAim"); nullptr, silently, when there is none. */
+	static FBoolProperty* FindInputFlag(APawn* Pawn, const TCHAR* Prefix, void*& OutState);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:

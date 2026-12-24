@@ -3,8 +3,10 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
+#include "CollisionQueryParams.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -97,11 +99,15 @@ bool UGTPRagdollComponent::BeginRagdoll(FVector LaunchVelocity, EGTPImpactSeveri
 		Mesh->bNoSkeletonUpdate = false;
 	}
 
-	MeshParent = Mesh->GetAttachParent();
-	MeshParentSocket = Mesh->GetAttachSocketName();
-	MeshRelative = Mesh->GetRelativeTransform();
-	MeshCollision = Mesh->GetCollisionEnabled();
-	MeshProfile = Mesh->GetCollisionProfileName();
+	// Already lying there, apart from his capsule, and thrown again: what was noted the first time holds.
+	if (Mesh->GetAttachParent() || !MeshParent.IsValid())
+	{
+		MeshParent = Mesh->GetAttachParent();
+		MeshParentSocket = Mesh->GetAttachSocketName();
+		MeshRelative = Mesh->GetRelativeTransform();
+		MeshCollision = Mesh->GetCollisionEnabled();
+		MeshProfile = Mesh->GetCollisionProfileName();
+	}
 
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
 	{
@@ -110,6 +116,24 @@ bool UGTPRagdollComponent::BeginRagdoll(FVector LaunchVelocity, EGTPImpactSeveri
 		Character->GetCharacterMovement()->DisableMovement();
 		Character->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
+
+	int32 Apart = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("RagdollApart="), Apart);
+	bApart = Apart != 0;
+	bStreetKnown = false;
+	PutBack = 0;
+	const FVector PelvisNow = Mesh->GetSocketLocation(PelvisBone);
+	StreetZ = CapsuleHalfHeight > 0.f ? GetOwner()->GetActorLocation().Z - CapsuleHalfHeight : GetOwner()->GetActorLocation().Z;
+	bStreetKnown = FindStreet(PelvisNow);
+	PelvisOver = LowestPelvis = HighestPelvis = static_cast<float>(PelvisNow.Z - StreetZ);
+	if (bApart && MeshParent.IsValid() && Cast<ACharacter>(GetOwner()))
+	{
+		// A skeletal mesh that simulates stays attached. The capsule follows the pelvis (TickComponent) and took the
+		// whole body along with it, which moved the pelvis again: officers knocked down on 24 December went 50 m under
+		// the street in 1.7 s. Apart until he gets up (RestoreCharacter attaches it again).
+		Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	}
+	CapsulePut = GetOwner()->GetActorLocation();
 
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Mesh->SetCollisionProfileName(RagdollProfile);
@@ -131,6 +155,17 @@ bool UGTPRagdollComponent::BeginRagdoll(FVector LaunchVelocity, EGTPImpactSeveri
 				Body->AngularDamping = LiteDamping;
 				Body->UpdateDampingProperties();
 				Body->SleepFamily = ESleepFamily::Sensitive;
+			}
+		}
+	}
+	if (bApart)
+	{
+		// Feet a little in the ground, a hand in a car: pushed out gently, not thrown.
+		for (FBodyInstance* Body : Mesh->Bodies)
+		{
+			if (Body)
+			{
+				Body->SetMaxDepenetrationVelocity(MaxPushOutCmS);
 			}
 		}
 	}
@@ -162,6 +197,16 @@ void UGTPRagdollComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		return;
 	}
 
+	if (bApart)
+	{
+		// Somebody moved the character (an arrest, the way out of a wall): the body goes with him.
+		if (const FVector Moved = GetOwner()->GetActorLocation() - CapsulePut; Cast<ACharacter>(GetOwner()) && Moved.SizeSquared() > FMath::Square(100.0))
+		{
+			Mesh->SetWorldLocation(Mesh->GetComponentLocation() + Moved, false, nullptr, ETeleportType::TeleportPhysics);
+			StreetZ += Moved.Z;
+		}
+		KeepOverStreet(Mesh->GetSocketLocation(PelvisBone));
+	}
 	const float Speed = Mesh->GetPhysicsLinearVelocity(PelvisBone).Size();
 	const FTransform Pelvis = Mesh->GetSocketTransform(PelvisBone);
 	const float UpDot = static_cast<float>(FVector::DotProduct(Pelvis.TransformVectorNoScale(PelvisFrontAxis), FVector::UpVector));
@@ -169,7 +214,9 @@ void UGTPRagdollComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	// The capsule follows the body so the camera and the world logic see it.
 	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
 	{
-		Character->GetCapsuleComponent()->SetWorldLocation(Pelvis.GetLocation() + FVector(0.f, 0.f, CapsuleHalfHeight * 0.3f), false, nullptr, ETeleportType::TeleportPhysics);
+		Character->GetCapsuleComponent()->SetWorldLocation(Pelvis.GetLocation() + FVector(0.f, 0.f, CapsuleHalfHeight * 0.3f), false, nullptr,
+			bApart ? ETeleportType::None : ETeleportType::TeleportPhysics);
+		CapsulePut = Character->GetActorLocation();
 	}
 
 	const GTPImpact::EOutcome Outcome = GTPImpact::StepRagdoll(State, Speed, UpDot, DeltaTime, Timings);
@@ -188,6 +235,54 @@ void UGTPRagdollComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		}
 		Finish(true);
 	}
+}
+
+bool UGTPRagdollComponent::FindStreet(const FVector& Pelvis)
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	// From just over the last street found: an awning or a balcony over him is not it. Down to 10 m under it: stairs, a quay.
+	FHitResult Hit;
+	const FVector From(Pelvis.X, Pelvis.Y, StreetZ + 100.0);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPRagdollStreet), false, GetOwner());
+	if (!World->LineTraceSingleByObjectType(Hit, From, From - FVector(0.0, 0.0, 1100.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params) || Hit.bStartPenetrating)
+	{
+		return false;
+	}
+	StreetZ = Hit.ImpactPoint.Z;
+	return true;
+}
+
+bool UGTPRagdollComponent::KeepOverStreet(const FVector& Pelvis)
+{
+	bStreetKnown = FindStreet(Pelvis) || bStreetKnown;
+	PelvisOver = static_cast<float>(Pelvis.Z - StreetZ);
+	LowestPelvis = FMath::Min(LowestPelvis, PelvisOver);
+	HighestPelvis = FMath::Max(HighestPelvis, PelvisOver);
+	if (!bStreetKnown || PelvisOver > -ThroughStreetCm)
+	{
+		return false;
+	}
+	// Through the street: the whole body back over it, stopped, high enough for a leg that hangs under the pelvis.
+	const float Lift = 60.f - PelvisOver;
+	Mesh->SetWorldLocation(Mesh->GetComponentLocation() + FVector(0.0, 0.0, Lift), false, nullptr, ETeleportType::TeleportPhysics);
+	Mesh->SetAllPhysicsLinearVelocity(FVector::ZeroVector, false);
+	if (++PutBack <= 3)
+	{
+		GTP_TRACE(LogGTPRagdoll, TEXT("ragdoll: %s went through the street (pelvis %.0f cm under it, %.1f s after the fall began): put back on it"), *GetOwner()->GetName(), -PelvisOver, State.Elapsed);
+	}
+	PelvisOver += Lift;
+	return true;
+}
+
+void UGTPRagdollComponent::TellFall(bool bGotUp) const
+{
+	GTP_TRACE(LogGTPRagdoll, TEXT("ragdoll: %s %s after %.1f s: pelvis %.0f cm over the street%s (lowest %.0f, highest %.0f), put back on it %d time(s)"), *GetOwner()->GetName(),
+		bGotUp ? TEXT("gets up") : State.Health <= 0.f ? TEXT("stays down, dead") : TEXT("stays down"), State.Elapsed, PelvisOver,
+		bStreetKnown ? TEXT("") : TEXT(" (street not found: over his feet)"), LowestPelvis, HighestPelvis, PutBack);
 }
 
 void UGTPRagdollComponent::RestoreCharacter()
@@ -210,6 +305,10 @@ void UGTPRagdollComponent::RestoreCharacter()
 		if (GetWorld()->LineTraceSingleByChannel(Floor, Start, Start - FVector(0.f, 0.f, 400.f), ECC_Visibility))
 		{
 			Location.Z = Floor.ImpactPoint.Z + CapsuleHalfHeight;
+		}
+		if (bApart && bStreetKnown)
+		{
+			Location.Z = FMath::Max(Location.Z, StreetZ + CapsuleHalfHeight);
 		}
 		const FVector Forward = Pelvis.TransformVectorNoScale(PelvisFrontAxis).GetSafeNormal2D();
 		const FRotator Yaw(0.f, Forward.IsNearlyZero() ? Character->GetActorRotation().Yaw : Forward.Rotation().Yaw, 0.f);
@@ -240,6 +339,10 @@ void UGTPRagdollComponent::Finish(bool bGotUp)
 	}
 	bActive = false;
 	SetComponentTickEnabled(false);
+	if (bApart)
+	{
+		TellFall(bGotUp);
+	}
 	if (!bGotUp && Mesh)
 	{
 		// Keep the pose; no more simulation cost. Without physics the animation takes the bones back on the next frame,

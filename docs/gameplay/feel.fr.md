@@ -126,6 +126,12 @@ des trois :
   pendant une seconde après un tir (`GTPFootFeel::FacesView` ; `bTurnToMove=False` dans `DefaultGame.ini` rend l'ancienne
   façon). Trois passages de plus : 90 % de 500 cm/s dans l'autre sens après 0,33 à 0,34 s,
   les autres lignes inchangées.
+- **En visant sur place, il avait la taille tordue** : le buste suivait la vue, les pieds restaient. L'animation d'origine
+  les tourne d'un pas à partir de 50 degrés, pour qui « veut viser » (`CharacterInputState.WantsToAim`), et personne ne le
+  lui disait. `UGTPFootResponseComponent::TurnFeet` le fait ; `-AimTurn=0` : pieds laissés tranquilles, comme avant. Le
+  journal dit après chaque visée : `on foot: aimed 6.0 s on the spot, hips 58 degrees off the view at most, 0.0 s beyond
+  70`. Et les bras redescendent quand l'arme est rangée (`UGTPWeaponComponent::SetDrawn`) : ils restaient levés pendant
+  une arrestation et après.
 - **La voiture glisse à peine** : 2 degrés au plus en virage. Si le joueur la trouve collée à la route, l'adhérence des
   pneus arrière est le premier réglage à revoir.
 - Les premiers passages, dans une rue, avaient montré un tête-à-queue au frein à main (143 à 148 degrés, en marche
