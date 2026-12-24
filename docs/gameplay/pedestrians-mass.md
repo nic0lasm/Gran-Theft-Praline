@@ -391,6 +391,13 @@ hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and sho
 in the pack, go up to 0.28 for men and 0.34 for women. Whoever comes back finds his own body again when nobody took it. The cut
 of the clothes and of the hair may still change. Log: "crowd: colours".
 
+**They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
+nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
+and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65
+degrees at most, for five seconds at most when he only stands there; otherwise people look round them a little, more when they
+stand. The head and the neck are turned on top of the loops (`UGTPPersonAnim::TurnHead`). Tests: `gaze_test.cpp`,
+`body_space_test.cpp`; log: "crowd: notice".
+
 **Letting each other pass** (`GTPWalkFlow.h`, `-CrowdFlow=0` for each on his own): nobody knew of anybody on the walkways, and
 where several met five or six people walked in one another. Ten times a second each looks two seconds ahead: whoever will be
 second where two ways cross slows down, whoever catches up somebody slower walks past him when the walkway is wide enough and

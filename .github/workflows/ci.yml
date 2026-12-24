@@ -187,6 +187,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test
           /tmp/body_space_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gaze_test.cpp -o /tmp/gaze_test
+          /tmp/gaze_test
           printf '#include "GTPBodySpace.h"\nint main() { return 0; }\n' > /tmp/hdr_space.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_space.cpp
       - name: The road under a lane, not the cornices and signs above it

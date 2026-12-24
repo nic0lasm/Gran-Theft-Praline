@@ -421,6 +421,13 @@ peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColo
 sont). Les habits au loin, presque noirs dans le pack, montent à 0,28 pour les hommes et 0,34 pour les femmes. Qui revient
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Journal : « crowd: colours ».
 
+**Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
+personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant
+(`GTPBodySpace::FromRunner`, 95 cm) et revient ensuite ; pas qui lui tourne le dos. Les têtes se tournent vers le joueur qui
+court à moins de 7 m ou s'arrête à moins de 2,2 m, de 65 degrés au plus, cinq secondes au plus s'il reste là ; sinon les gens
+regardent un peu autour d'eux, davantage quand ils sont arrêtés. La tête et le cou tournent par-dessus les boucles
+(`UGTPPersonAnim::TurnHead`). Tests : `gaze_test.cpp`, `body_space_test.cpp` ; journal : « crowd: notice ».
+
 **Se laisser passer** (`GTPWalkFlow.h`, `-CrowdFlow=0` pour chacun de son côté) : personne ne connaissait personne sur les
 trottoirs, et là où plusieurs se rejoignent cinq ou six personnes marchaient l'une dans l'autre. Dix fois par seconde, chacun
 regarde deux secondes devant lui : qui arrivera second là où deux chemins se croisent ralentit, qui rattrape quelqu'un de plus

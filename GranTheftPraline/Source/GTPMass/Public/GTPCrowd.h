@@ -7,6 +7,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPGaze.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPWalkLogic.h"
@@ -543,7 +544,13 @@ private:
 		float Height[2] = {0.f, 0.f};
 		float Rate = 1.f;
 		float Share = 1.f;
+		/** And his head. */
+		GTPGaze::FGaze Gaze;
 	};
+	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
+	bool bNotice = true;
+	int32 LookedAtPlayer = 0;
+	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime);
 	TArray<FLegs> NearLegs;
 	/** Of each slot, a woman's body. */
 	TArray<bool> NearWoman;

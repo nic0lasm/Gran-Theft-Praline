@@ -22,6 +22,7 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPGaze.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -136,6 +137,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
 		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
+	int32 Notice = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
+	bNotice = Notice != 0;
 	int32 Colours = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdColours="), Colours);
 	bColours = Colours != 0;
@@ -1898,6 +1902,11 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Player.bHere = true;
 		Player.X = static_cast<float>(OnFoot->GetActorLocation().X);
 		Player.Y = static_cast<float>(OnFoot->GetActorLocation().Y);
+		if (bNotice)
+		{
+			Player.VX = static_cast<float>(OnFoot->GetVelocity().X);
+			Player.VY = static_cast<float>(OnFoot->GetVelocity().Y);
+		}
 	}
 	// The cars that stand; the player's own where it is now, he may roll among people slower than what knocks them down.
 	std::vector<GTPBodySpace::FCar> Cars;
@@ -2178,6 +2187,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlideSum = 0.0;
 				SlideCount = 0;
 			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
+				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again"),
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: letting others pass: %s; %d slowed down for somebody now, %d times since the start somebody had enough of it"),
@@ -2286,6 +2297,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		if (AGTPPedestrian::BlendsLoops())
 		{
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			if (bNotice)
+			{
+				MoveHead(NearLegs[Slot], Actor, *W, Drawn, DeltaTime);
+			}
 			continue;
 		}
 		const bool bMoving = W->Speed > 1.f;
@@ -2366,6 +2381,24 @@ void UGTPCrowdSubsystem::ReadShoulders(const AGTPPedestrian& Actor, const FVecto
 	LookSum += Off;
 	++LookCount;
 	LookAstray += Off > 45.0 ? 1 : 0;
+}
+
+void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime)
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	GTPGaze::FSeen Seen;
+	if (Player && !Player->IsHidden())
+	{
+		const FVector To = Player->GetActorLocation() - Drawn;
+		Seen.bPlayer = true;
+		Seen.Away = static_cast<float>(To.Size2D());
+		Seen.Side = FMath::FindDeltaAngleDegrees(W.Yaw, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+		Seen.Speed = static_cast<float>(Player->GetVelocity().Size2D());
+	}
+	const bool bBusy = W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f || W.Walker.Down > 0.f
+		|| (W.Walker.Pause > 0.f && (W.Walker.PauseKind == GTPWalk::EPause::HandsUp || W.Walker.PauseKind == GTPWalk::EPause::Gawk));
+	LookedAtPlayer += GTPGaze::Step(Legs.Gaze, Seen, Legs.bWalks, bBusy, ReactionRng.Next(), DeltaTime, GTPGaze::FSettings()) ? 1 : 0;
+	Actor->TurnHead(Legs.Gaze.Yaw);
 }
 
 void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime)

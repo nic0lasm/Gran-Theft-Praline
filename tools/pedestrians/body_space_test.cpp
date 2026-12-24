@@ -141,6 +141,50 @@ int main()
 			Check(D > 58.f, "nor stands in somebody", D);
 		}
 		{
+			// The player runs at 4.4 m/s along the pavement: whoever is before him has stepped aside when he gets there.
+			// He behind whose back it happens is only pushed when touched.
+			for (const float Aside : {0.f, 25.f, -40.f})
+			{
+				FPlayer P;
+				P.bHere = true;
+				P.X = -900.f;
+				P.VX = 440.f;
+				std::vector<FBody> B{At(0.f, Aside), At(500.f, -Aside, -130.f, 0.f), At(300.f, 400.f)};
+				float Least = 1.e9f;
+				float First = 1.e9f;
+				float Fast = 0.f;
+				const float Dt = 1.f / Fps;
+				for (float T = 0.f; T < 5.f; T += Dt)
+				{
+					P.X += P.VX * Dt;
+					const std::vector<FBody> Before = B;
+					for (FBody& One : B)
+					{
+						One.X += One.VX * Dt;
+					}
+					Step(B, P, Dt, S);
+					for (std::size_t I = 0; I < 2; ++I)
+					{
+						Least = std::min(Least, std::hypot(B[I].X + B[I].PushX - P.X, B[I].Y + B[I].PushY - P.Y));
+						Fast = std::max(Fast, std::hypot(B[I].PushX - Before[I].PushX, B[I].PushY - Before[I].PushY) * Fps);
+					}
+					First = std::fabs(B[0].PushY) > 5.f ? std::min(First, T) : First;
+				}
+				Check(Least > 80.f, "people step out of the way of the player who runs", Least);
+				Check(First < (900.f - 200.f) / 440.f, "before he is there (s)", First);
+				Check(Fast < 200.f, "at a step, not in a leap", Fast);
+				Check(std::hypot(B[2].PushX, B[2].PushY) < 0.1f, "not who is four metres off his line", B[2].PushY);
+				Check(std::fabs(B[0].PushY) < 5.f, "and go back to their place", B[0].PushY);
+			}
+			FPlayer P;
+			P.bHere = true;
+			P.X = -200.f;
+			P.VX = 440.f;
+			std::vector<FBody> B{At(0.f, 20.f, 130.f, 0.f)};
+			Step(B, P, 1.f / Fps, S);
+			Check(std::fabs(B[0].PushY) < 0.01f, "nobody sees who comes behind his back", B[0].PushY);
+		}
+		{
 			// A wall along y = 0, the street at y > 0; he is 40 cm in it.
 			FBody In = At(0.f, -40.f, 140.f, 0.f);
 			In.bWall = true;
