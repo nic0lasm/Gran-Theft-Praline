@@ -422,6 +422,19 @@ de tour, en crabe. Les corps du pack regardent vers +Y comme le mannequin, et é
 +X (`-CrowdBodyYaw=0` pour revenir ; -90 sinon). Et qui marche est tourné vers où il va vraiment, pas le long de son
 trottoir (`GTPWalk::WayGone`, avec `-CrowdPurpose`) : 8,0 puis 0,6 % de la marche à plus de 30 degrés, hors du jeu.
 
+**Une voiture et des gens ne s'attendent plus l'un l'autre** (`-CrowdLeaveCar=0` comme avant) : celui contre qui une voiture
+s'était arrêtée restait debout quatre secondes, faisait demi-tour, était toujours contre elle et s'arrêtait de nouveau ; le
+conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin ne le rapproche pas de la voiture. Hors du jeu, 186
+voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
+(`tools/pedestrians/car_and_people_test.cpp`).
+
+**On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
+qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
+long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place
+sur le graphe et on le voit à côté, assez tôt pour passer (`GTPStreetThings.h`, `tools/pedestrians/street_things_test.cpp`). Ce
+qui n'a pas de collision se traverse encore, comme pour le joueur. Là où un objet remplit le passage, il continue tel quel. Ligne
+de journal « crowd: street things » ; attendu : 0 dessiné dans un objet.
+
 **La même personne de loin et de près** (`GTPPersonColours.h`, `-CrowdColours=0` pour les couleurs du corps) : la matière des gens
 au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pour chaque instance. Qui s'approchait recevait un
 des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La
@@ -452,7 +465,7 @@ et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,3
 une minute avant. Les autres essais : `gait_test.cpp`, `person_ahead_test.cpp`.
 
 Dans le journal toutes les dix secondes : « crowd: appeared before the player's eyes within 110 m » (0 attendu), « crowd:
-bodies: ... not drawn » (0 attendu), « crowd: feet: a foot on the ground slides at ... cm/s » (moins de 25 attendu ; chaque corps règle son allure sur ses propres pieds, `GTPGait::FTrim`), « crowd: bodies look ...
+bodies: ... not drawn » (0 attendu), « crowd: steps: the ball of a foot slips ... cm » (de là où le pied se pose à là où il part, dans la rue ; moins de 5 attendu ; la ligne plus ancienne « crowd: feet » lit la cheville, qui roule au-dessus d'un pied immobile, et ne le mesure pas ; chaque corps règle son allure sur ses propres pieds, `GTPGait::FTrim`), « crowd: bodies look ...
 degrees off the way they go » (moins de 15 attendu), « crowd: crossings: ... waiting at the kerb » et, pour les voitures, « a person » parmi ce qui les retient.
 
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)

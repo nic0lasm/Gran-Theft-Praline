@@ -147,6 +147,44 @@ int main()
 		Check(std::fabs(Kept - 178.f / Own) < 0.04f, "what its loop needs is found", Kept);
 	}
 
+	// The ball of a foot seen in the street: feet that stay where they land, feet that slip, and an ankle that rolls.
+	const auto SlipOf = [](float Feet, float Speed, float Turn, float& Across, int& Steps)
+	{
+		FPlanted Foot;
+		FPlanted::FStep Step;
+		float Along = 0.f, At = 0.f, Ahead = 30.f;
+		Across = 0.f;
+		Steps = 0;
+		constexpr float Down = 0.62f, Up = 0.4f;
+		for (int i = 0; i < 60 * 60; ++i)
+		{
+			const float Frame = i % 7 == 0 ? 0.024f : 0.0155f;
+			const float T = std::fmod(static_cast<float>(i) * 0.0167f, Down + Up);
+			At += Speed * Frame;
+			const bool bOn = T < Down;
+			Ahead += (bOn ? -Feet : Feet * Down / Up) * Frame;
+			const float Height = bOn ? 2.f : 2.f + 1.2f * std::sin((T - Down) / Up * 3.14159f);
+			if (Foot.Look(At + Ahead, bOn ? Turn * T : 0.f, Height, 1.f, 0.f, Speed, Frame, Step))
+			{
+				Along += Step.Along;
+				Across += Step.Across;
+				++Steps;
+			}
+		}
+		Along /= static_cast<float>(std::max(Steps, 1));
+		Across /= static_cast<float>(std::max(Steps, 1));
+		return Along;
+	};
+	float Across = 0.f;
+	int Steps = 0;
+	const float Still = SlipOf(135.f, 135.f, 0.f, Across, Steps);
+	Check(std::fabs(Still) < 0.5f && Across < 0.5f, "feet that stay where they land slip by (cm a step)", Still);
+	Check(Steps > 50, "every step is seen, though the foot passes near the ground in the air", Steps);
+	const float Slow = SlipOf(115.f, 135.f, 0.f, Across, Steps);
+	Check(std::fabs(Slow - 20.f * 0.62f) < 1.5f, "feet 20 cm/s too slow slip forward by (cm a step)", Slow);
+	SlipOf(135.f, 135.f, 15.f, Across, Steps);
+	Check(std::fabs(Across - 15.f * 0.62f) < 1.5f, "pushed aside at 15 cm/s they slip across by (cm a step)", Across);
+
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

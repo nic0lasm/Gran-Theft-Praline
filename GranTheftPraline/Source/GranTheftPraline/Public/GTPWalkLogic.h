@@ -384,6 +384,7 @@ struct FSettings
 	float CarLookAhead = 350.f;
 	float CarMargin = 45.f;
 	float CarWaitSeconds = 4.f;
+	bool bLeaveCar = true;         // against a car, whoever does not walk into it walks on
 	float CarTouch = 20.f;          // no step, sideways or to a place at the kerb, takes a walker this near its body (HoldOutOfCar)
 	// A car coming fast at somebody (InTheWay, Dodge): he gets out of its way. Seen DodgeSeconds before its front
 	// reaches him and never further than DodgeReach; "out of its way" is DodgeClear from its flank. Each person takes
@@ -1211,6 +1212,16 @@ inline void TurnBack(const FGraph& G, FWalker& W)
 	W.PauseAhead = EPause::None;
 }
 
+/** How deep within the body of a car, made Margin wider all round, this place is (cm); 0 outside. */
+inline float DepthInCar(const FCarBox& Box, const FPoint& P, float Margin)
+{
+	const float Dx = P.X - Box.Center.X;
+	const float Dy = P.Y - Box.Center.Y;
+	const float Along = std::fabs(Dx * Box.Forward.X + Dy * Box.Forward.Y);
+	const float Side = std::fabs(Dy * Box.Forward.X - Dx * Box.Forward.Y);
+	return std::max(0.f, std::min(Box.HalfLength + Margin - Along, Box.HalfWidth + Margin - Side));
+}
+
 enum class EAround : int
 {
 	Clear = 0,  // the car is not in the way
@@ -1235,6 +1246,15 @@ inline EAround AvoidBox(const FGraph& G, FWalker& W, const FCarBox& Box, const F
 	if (InCarBox(Box, Pos, 0.f))
 	{
 		return EAround::Inside;
+	}
+	// Already against it (the car stopped there, or he comes out of it): the way that does not take him nearer is open.
+	// Both ways are within the margin there: he stood 4 s, turned back, stood again, and the driver waited for him while
+	// he waited for the car (film of 24/12 at a crossing near Bellecour).
+	const float Against = DepthInCar(Box, Pos, S.CarMargin);
+	if (S.bLeaveCar && Against > 0.f && DepthInCar(Box, {Pos.X + Dir.X * 35.f, Pos.Y + Dir.Y * 35.f}, S.CarMargin) <= Against + 4.f)
+	{
+		W.BlockedTime = 0.f;
+		return EAround::Around;
 	}
 	bool bAhead = false, bClose = false;
 	for (float Ahead = 35.f; Ahead <= S.CarLookAhead; Ahead += 35.f)
@@ -1285,16 +1305,6 @@ inline EAround AvoidBox(const FGraph& G, FWalker& W, const FCarBox& Box, const F
 		TurnBack(G, W);
 	}
 	return EAround::Wait;
-}
-
-/** How deep within the body of a car, made Margin wider all round, this place is (cm); 0 outside. */
-inline float DepthInCar(const FCarBox& Box, const FPoint& P, float Margin)
-{
-	const float Dx = P.X - Box.Center.X;
-	const float Dy = P.Y - Box.Center.Y;
-	const float Along = std::fabs(Dx * Box.Forward.X + Dy * Box.Forward.Y);
-	const float Side = std::fabs(Dy * Box.Forward.X - Dx * Box.Forward.Y);
-	return std::max(0.f, std::min(Box.HalfLength + Margin - Along, Box.HalfWidth + Margin - Side));
 }
 
 /**
