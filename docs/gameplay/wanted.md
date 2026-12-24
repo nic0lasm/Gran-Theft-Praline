@@ -265,7 +265,7 @@ Now, when cars have spent 15 s within 120 m of a player on foot whose place is k
 
 In the log: `police on foot: no car came nearer than ...`, then `police on foot: officer sees him, N m away, N s after getting out`. `-PoliceFoot=0` goes back.
 
-**Officers on a car.** One was seen standing on a stopped car, 1 m above the street: he had been put down on the car beside his own. An officer now gets out where there is room, on the right, on the left or behind, and one who stands on a car anyway jumps off its side (`police: officer stood on ..., jumps off it`).
+**Officers on a car.** One was seen standing on a stopped car, 1 m above the street: probably put down on the car beside his own. An officer now gets out where there is room, on the right, on the left or behind, and one who stands on a car anyway jumps off its side (`police: officer stood on ..., jumps off it`).
 
 Neither compiled nor played when written.
 

@@ -388,7 +388,7 @@ bool AGTPPoliceOfficer::IsWayBlocked(const FVector& Direction, const AActor* Ign
 
 bool AGTPPoliceOfficer::IsOutOfAction() const
 {
-	const UGTPHealthComponent* Health = UGTPHealthComponent::Find(this);
+	const UGTPHealthComponent* Health = FindComponentByClass<UGTPHealthComponent>();
 	return (Health && Health->IsDead()) || (GetCharacterMovement() && GetCharacterMovement()->MovementMode == MOVE_None);
 }
 

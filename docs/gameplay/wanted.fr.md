@@ -267,7 +267,7 @@ Maintenant, quand des voitures ont passé 15 s à moins de 120 m d'un joueur à 
 
 Dans le journal : `police on foot: no car came nearer than ...`, puis `police on foot: officer sees him, N m away, N s after getting out`. `-PoliceFoot=0` revient en arrière.
 
-**Des agents sur une voiture.** On en a vu un debout sur une voiture arrêtée, 1 m au-dessus de la rue : il avait été posé sur la voiture à côté de la sienne. Un agent descend maintenant où il y a de la place, à droite, à gauche ou derrière, et celui qui se trouve malgré tout sur une voiture en saute par le côté (`police: officer stood on ..., jumps off it`).
+**Des agents sur une voiture.** On en a vu un debout sur une voiture arrêtée, 1 m au-dessus de la rue : sans doute posé sur la voiture à côté de la sienne. Un agent descend maintenant où il y a de la place, à droite, à gauche ou derrière, et celui qui se trouve malgré tout sur une voiture en saute par le côté (`police: officer stood on ..., jumps off it`).
 
 Ni compilé ni joué quand c'est écrit.
 
