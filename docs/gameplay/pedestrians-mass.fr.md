@@ -413,6 +413,12 @@ de tour, en crabe. Les corps du pack regardent vers +Y comme le mannequin, et é
 +X (`-CrowdBodyYaw=0` pour revenir ; -90 sinon). Et qui marche est tourné vers où il va vraiment, pas le long de son
 trottoir (`GTPWalk::WayGone`, avec `-CrowdPurpose`) : 8,0 puis 0,6 % de la marche à plus de 30 degrés, hors du jeu.
 
+**Une voiture et des gens ne s'attendent plus l'un l'autre** (`-CrowdLeaveCar=0` comme avant) : celui contre qui une voiture
+s'était arrêtée restait debout quatre secondes, faisait demi-tour, était toujours contre elle et s'arrêtait de nouveau ; le
+conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin ne le rapproche pas de la voiture. Hors du jeu, 186
+voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
+(`tools/pedestrians/car_and_people_test.cpp`).
+
 **La même personne de loin et de près** (`GTPPersonColours.h`, `-CrowdColours=0` pour les couleurs du corps) : la matière des gens
 au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pour chaque instance. Qui s'approchait recevait un
 des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La

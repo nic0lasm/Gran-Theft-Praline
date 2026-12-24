@@ -137,6 +137,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
 		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
+	int32 LeaveCar = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
+	Settings.bLeaveCar = LeaveCar != 0;
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
 	bNotice = Notice != 0;

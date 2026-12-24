@@ -383,6 +383,11 @@ bodies of the pack face +Y as the mannequin does, and were put on as if they fac
 otherwise). And who walks is turned where he really goes, not along his walkway (`GTPWalk::WayGone`, with
 `-CrowdPurpose`): 8.0 then 0.6 % of the walk more than 30 degrees off, offline.
 
+**A car and people no longer wait for each other** (`-CrowdLeaveCar=0` as before): whoever a car had stopped against stood four
+seconds, turned back, was still against it, and stood again; the driver waited for him all that time. He now walks on whenever
+his way does not take him nearer to the car. Offline, 186 cars stopped at a light with people crossing at their nose: 64 were
+still there 25 s after it turned green, then none (`tools/pedestrians/car_and_people_test.cpp`).
+
 **The same person from afar and near** (`GTPPersonColours.h`, `-CrowdColours=0` for the colours of the body): the far material
 takes skin, hair, top and bottom from one number the engine draws for each instance. Whoever came near got one of 34 dressed
 bodies with colours of its own: hair and clothes changed in one frame, and the same outfits came back. The seed is now ours, so

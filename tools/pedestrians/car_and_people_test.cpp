@@ -1,0 +1,139 @@
+// A car and the people who cross in front of it do not wait for each other for ever (GTPWalkLogic.h, GTPPersonAhead.h).
+// The car stops at a light with its nose near the line people cross on, the light turns green, and it goes when nobody is
+// in front of it; people do what the game has them do, in the same order.
+// g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/car_and_people_test.cpp
+
+#include "GTPPersonAhead.h"
+#include "GTPWalkLogic.h"
+
+#include <cstdio>
+
+using namespace GTPWalk;
+
+static int Failures = 0;
+
+static void Check(bool bOk, const char* What, double Value)
+{
+	std::printf("%s %s (%.2f)\n", bOk ? "ok  " : "FAIL", What, Value);
+	Failures += bOk ? 0 : 1;
+}
+
+struct FSeen
+{
+	int Trapped = 0;       // cars that had not gone 25 s after their light turned green
+	double Longest = 0.0;  // the longest a car stood after that, s
+	double Stuck = 0.0;    // the longest somebody stayed within 60 cm of a car, s
+	int TurnedBack = 0;
+	int Entered = 0;       // frames where somebody went into the body of a car that stood
+};
+
+static FSeen Watch(const FSettings& S)
+{
+	constexpr float Dt = 1.f / 30.f;
+	FGraph G;
+	const auto Way = [&G](int A, int B, EKind Kind, FPoint From, FPoint To)
+	{
+		FEdge E;
+		E.NodeA = A;
+		E.NodeB = B;
+		E.Kind = Kind;
+		E.Width = 200.f;
+		E.Points = {From, To};
+		G.Edges.push_back(E);
+	};
+	// A road 7 m wide along x; people cross it along y at x = 0, a little askew as most crossings of the map.
+	Way(0, 1, EKind::Sidewalk, {-2500.f, -350.f}, {0.f, -350.f});
+	Way(1, 2, EKind::Crossing, {0.f, -350.f}, {60.f, 350.f});
+	Way(2, 3, EKind::Sidewalk, {60.f, 350.f}, {2500.f, 350.f});
+	G.Finalize();
+	FSeen Out;
+	int Runs = 0;
+	// Where the nose stops: from 1.5 m short of the line to 1.5 m past it.
+	for (float Nose = -150.f; Nose <= 150.f; Nose += 10.f)
+	{
+		for (unsigned Draw = 1; Draw <= 6; ++Draw, ++Runs)
+		{
+			FRng Rng(Draw * 77u);
+			std::vector<FWalker> People(8);
+			std::vector<double> Near(People.size(), 0.0);
+			for (FWalker& W : People)
+			{
+				Place(G, W, Rng, S);
+				W.S = Rng.Range(0.f, G.Edges[static_cast<size_t>(W.Edge)].Length);
+			}
+			FCarBox Car;
+			Car.HalfLength = 230.f;
+			Car.HalfWidth = 90.f;
+			Car.Center = {Nose - 230.f - 1200.f, 160.f};
+			float Speed = 500.f;
+			double Stood = 0.0;
+			bool bGone = false;
+			for (double T = 0.0; T < 70.0 && !bGone; T += Dt)
+			{
+				const bool bGreen = T > 20.0;
+				std::vector<GTPPersonAhead::FPerson> OnRoad;
+				for (size_t I = 0; I < People.size(); ++I)
+				{
+					FWalker& W = People[I];
+					FPoint Was, Is, Dir;
+					Locate(G, W, Was, Dir);
+					const bool bStands = Speed < S.CrossingCarFastSpeed;
+					const bool bForward = W.bForward;
+					const EAround Around = bStands && W.Pause <= 0.f ? AvoidBox(G, W, Car, S, Dt) : EAround::Clear;
+					const FWalker Before = W;
+					FStepResult R = Around == EAround::Wait ? FStepResult() : Step(G, W, Dt, Rng, S, false);
+					const bool bHeld = bStands && HoldOutOfCar(G, W, Before, Car, S);
+					W.HeldTime = bHeld ? W.HeldTime + Dt : std::max(0.f, W.HeldTime - Dt);
+					if (bHeld)
+					{
+						R.Speed = 0.f;
+						if (W.HeldTime >= S.CarWaitSeconds)
+						{
+							W.HeldTime = 0.f;
+							TurnBack(G, W);
+						}
+					}
+					Out.TurnedBack += Around == EAround::Wait && W.bForward != bForward ? 1 : 0;
+					Locate(G, W, Is, Dir);
+					Out.Entered += Speed <= 0.f && InCarBox(Car, Is, 0.f) && !InCarBox(Car, Was, 0.f) ? 1 : 0;
+					Near[I] = bStands && DepthInCar(Car, Is, 60.f) > 0.f ? Near[I] + Dt : 0.0;
+					Out.Stuck = std::max(Out.Stuck, Near[I]);
+					if (G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing)
+					{
+						OnRoad.push_back({Is.X * 0.01f, Is.Y * 0.01f, Dir.X * R.Speed * 0.01f, Dir.Y * R.Speed * 0.01f});
+					}
+				}
+				float Free = GTPPersonAhead::Find(Car.Center.X * 0.01f, Car.Center.Y * 0.01f, 0.f, Speed * 0.01f, OnRoad);
+				const float ToLight = (Nose - 230.f - Car.Center.X) * 0.01f;
+				if (!bGreen && (Free < 0.f || ToLight < Free))
+				{
+					Free = std::max(ToLight, 0.f);
+				}
+				const float Wanted = Free < 0.f ? 500.f : std::min(500.f, 100.f * std::sqrt(2.f * 3.f * Free));
+				Speed = Wanted < Speed ? std::max(Wanted, Speed - 800.f * Dt) : std::min(Wanted, Speed + 200.f * Dt);
+				Speed = Speed < 15.f && Free >= 0.f && Free < 0.1f ? 0.f : Speed;
+				Car.Center.X += Speed * Dt;
+				Stood += bGreen ? Dt : 0.0;
+				bGone = Car.Center.X - 230.f > 150.f;
+			}
+			Out.Longest = std::max(Out.Longest, Stood);
+			Out.Trapped += Stood > 25.0 ? 1 : 0;
+		}
+	}
+	std::printf("     %d cars: %d still there 25 s after their light turned green, the longest %.0f s; somebody within 60 cm of one for %.0f s at most; turned back %d times\n",
+		Runs, Out.Trapped, Out.Longest, Out.Stuck, Out.TurnedBack);
+	return Out;
+}
+
+int main()
+{
+	FSettings Before;
+	Before.bLeaveCar = false;
+	Check(Watch(Before).Trapped > 20, "as it was: cars and people wait for each other", 0.0);
+	const FSeen Now = Watch(FSettings());
+	Check(Now.Trapped == 0, "no car waits for somebody who waits for it", Now.Trapped);
+	Check(Now.Stuck < 20.0, "nobody stays against a car longer than a light lasts (s)", Now.Stuck);
+	Check(Now.Entered == 0, "and nobody walks into one that stands (frames)", Now.Entered);
+	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
+	return Failures ? 1 : 0;
+}

@@ -169,6 +169,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_ahead_test.cpp -o /tmp/person_ahead_test
           /tmp/person_ahead_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/car_and_people_test.cpp -o /tmp/car_and_people_test
+          /tmp/car_and_people_test
           printf '#include "GTPPersonAhead.h"\nint main() { return 0; }\n' > /tmp/hdr_person_ahead_test.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_person_ahead_test.cpp
       - name: Distant passers-by walk without sliding nor jumping
