@@ -127,6 +127,26 @@ int main()
 	Check(std::fabs(Read.Get(0.f) - Natural) < 8.f, "speed of a loop read on its feet (187 cm/s)", Read.Get(0.f));
 	Check(Needed < 900, "frames it takes with one person", Needed);
 
+	// Bodies whose own loop walks 15 % slower or faster than the middle of all: their pace comes to the ground, and stays.
+	for (const float Own : {150.f, 178.f, 205.f})
+	{
+		FTrim Trim;
+		float Slide = 0.f, Kept = 0.f;
+		unsigned Draw = 11;
+		for (int i = 0; i < 60 * 40; ++i)
+		{
+			const FStride S = StrideFor(135.f, 178.f / Trim.Get());
+			Draw = Draw * 1664525u + 1013904223u;
+			const float Rough = (static_cast<float>(Draw >> 24) / 256.f - 0.5f) * 40.f;
+			const float Back = Own * S.Rate * S.Share + Rough;
+			Trim.Add(Back, 135.f);
+			Slide = i > 60 * 10 ? std::max(Slide, std::fabs(Own * S.Rate * S.Share - 135.f)) : Slide;
+			Kept = Trim.Get();
+		}
+		Check(Slide < 5.f, "each body at its own pace: feet off the ground's speed after ten seconds (cm/s)", Slide);
+		Check(std::fabs(Kept - 178.f / Own) < 0.04f, "what its loop needs is found", Kept);
+	}
+
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

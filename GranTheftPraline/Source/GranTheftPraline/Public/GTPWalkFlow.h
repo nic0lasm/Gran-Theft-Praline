@@ -31,7 +31,7 @@ struct FSettings
 	float Patience = 3.f;
 	float Rest = 1.5f;
 	/** How fast his pace changes, a second. */
-	float Ease = 2.5f;
+	float Ease = 1.6f;
 };
 
 struct FPerson

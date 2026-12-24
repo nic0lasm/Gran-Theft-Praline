@@ -561,9 +561,13 @@ private:
 	/** 0 a man, 1 a woman, for the next body dressed; INDEX_NONE: drawn. */
 	int32 NextSex = INDEX_NONE;
 	bool bLastWoman = false;
+	/** Of each slot, what its walk needs for its own feet to stay where they land; it stays with the body. */
+	TArray<GTPGait::FTrim> NearTrim;
 	GTPGait::FFootSpeed WalkFeet;
 	GTPGait::FFootSpeed RunFeet;
 	double SlideSum = 0.0;
+	/** The same with its sign: feet too quick for the ground (+) or too slow (-). */
+	double SlideAhead = 0.0;
 	int32 SlideCount = 0;
 	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
 	double LookSum = 0.0;
@@ -572,7 +576,7 @@ private:
 	void ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way);
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
-	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
 
 	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
 	void LetPass(float Seconds);
