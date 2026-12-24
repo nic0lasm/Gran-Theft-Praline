@@ -2634,6 +2634,13 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	}
 	const bool bBald = Usable.IsEmpty() || (!bFemale && ReactionRng.Next() < CrowdBaldShare);
 	const FHairStyle* Style = bBald ? nullptr : Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
+	// Two of the men's five styles leave the skull bare or look so (hair loss, and the buzz cut, a paint without hair in
+	// relief): two men out of five were bald (film of 24/12). Drawn again most of the time.
+	const auto IsScant = [](const FHairStyle* Of) { return Of && (Of->Style == TEXT("HairLoss") || Of->Style == TEXT("BuzzCut")); };
+	for (int32 Try = 0; bColours && Try < 6 && IsScant(Style) && ReactionRng.Next() > CrowdScantHairShare; ++Try)
+	{
+		Style = Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
+	}
 	// What the head is painted with: the style's own, or, for a style that has none, the short hair that covers most of
 	// the skull. A groom drawn rigid keeps the shape of the head it was made on, and another head comes through it: half
 	// a bare skull at ten metres (2026-12-23), now the hair's colour.
@@ -2646,7 +2653,8 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		});
 	}
 	UTexture* Baked = nullptr;
-	if (!bFemale && Style && Under != Style && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
+	const bool bOwnPaint = Under != Style || (bColours && Style && Style->Style == TEXT("BuzzCut"));
+	if (!bFemale && Style && bOwnPaint && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
 	{
 		Baked = Cast<UTexture>(CrowdScalpHair.TryLoad());
 	}

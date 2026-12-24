@@ -389,7 +389,9 @@ bodies with colours of its own: hair and clothes changed in one frame, and the s
 the number of each person is known, and his near body takes the same colours: the tone of the skin (3 tiles of the atlas), the
 hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
 in the pack, go up to 0.28 for men and 0.34 for women. Whoever comes back finds his own body again when nobody took it. The cut
-of the clothes and of the hair may still change. Log: "crowd: colours".
+of the clothes and of the hair may still change. Two men out of five looked bald: hair loss and the buzz cut, a mere paint, are
+now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
+"crowd: colours".
 
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)

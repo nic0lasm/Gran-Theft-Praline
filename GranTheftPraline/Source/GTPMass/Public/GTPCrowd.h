@@ -353,6 +353,10 @@ protected:
 	UPROPERTY(Config)
 	float CrowdBaldShare = 0.03f;
 
+	/** Of the men who draw hair loss or a buzz cut, those who keep it; the others draw again (all keep it with -CrowdColours=0). */
+	UPROPERTY(Config)
+	float CrowdScantHairShare = 0.2f;
+
 	/**
 	 * How far the shoulders of the head mesh are pulled in under the clothes (cm; 2 as the material was made): the skin
 	 * came through the pullovers of those who run or hold their hands up. 0 = left as made. -CrowdNeckTuck=N.

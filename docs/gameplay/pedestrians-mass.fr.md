@@ -419,7 +419,9 @@ des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient
 graine est maintenant la nôtre : le nombre de chacun est connu, et son corps de près prend les mêmes couleurs, soit le ton de la
 peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColor_main` ; jeans et chaussures restent comme ils
 sont). Les habits au loin, presque noirs dans le pack, montent à 0,28 pour les hommes et 0,34 pour les femmes. Qui revient
-retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Journal : « crowd: colours ».
+retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
+paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
+la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».
 
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant
