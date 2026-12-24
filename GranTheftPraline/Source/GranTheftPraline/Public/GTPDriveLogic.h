@@ -16,6 +16,7 @@
 //   the others wait at a stop line. Lights and priorities come in 0.9.
 
 #include <cmath>
+#include <cstddef>
 #include <unordered_map>
 #include <vector>
 
@@ -43,6 +44,12 @@ struct FGTPDriveSettings
 
 namespace GTPDrive
 {
+	/** A place in a path as a vector wants it: the paths are counted with signed numbers here. */
+	inline std::size_t Idx(int I)
+	{
+		return static_cast<std::size_t>(I);
+	}
+
 	/**
 	 * Chases and demos (the police units, the car the chase demo drives): a flight, not a drive.
 	 *
@@ -125,7 +132,7 @@ namespace GTPDrive
 		float Covered = 0.f;
 		while (First > 0 && Covered < Metres)
 		{
-			Covered += std::hypot(Path[First].X - Path[First - 1].X, Path[First].Y - Path[First - 1].Y);
+			Covered += std::hypot(Path[Idx(First)].X - Path[Idx(First - 1)].X, Path[Idx(First)].Y - Path[Idx(First - 1)].Y);
 			--First;
 		}
 		return N > 0 ? std::vector<FGTPDrivePoint>(Path.begin() + First, Path.begin() + N) : std::vector<FGTPDrivePoint>();
@@ -144,7 +151,7 @@ namespace GTPDrive
 		float BestD = 1e30f;
 		for (int I = Best; I < N && I < Best + 12; ++I)
 		{
-			const float D = (Path[I].X - X) * (Path[I].X - X) + (Path[I].Y - Y) * (Path[I].Y - Y);
+			const float D = (Path[Idx(I)].X - X) * (Path[Idx(I)].X - X) + (Path[Idx(I)].Y - Y) * (Path[Idx(I)].Y - Y);
 			if (D < BestD)
 			{
 				BestD = D;
@@ -155,7 +162,7 @@ namespace GTPDrive
 		// points 20 m apart that point is up to 10 m behind or ahead of the car, and the point aimed at was
 		// then beside the car or behind it (the car swerved, or turned on itself, near the corners of such lanes).
 		int Start = InOutClosest;
-		FGTPDrivePoint From = Path[InOutClosest];
+		FGTPDrivePoint From = Path[Idx(InOutClosest)];
 		{
 			float BestOff = 1e30f;
 			for (int Seg = InOutClosest - 1; Seg <= InOutClosest; ++Seg)
@@ -164,14 +171,14 @@ namespace GTPDrive
 				{
 					continue;
 				}
-				const float Dx = Path[Seg + 1].X - Path[Seg].X, Dy = Path[Seg + 1].Y - Path[Seg].Y;
+				const float Dx = Path[Idx(Seg + 1)].X - Path[Idx(Seg)].X, Dy = Path[Idx(Seg + 1)].Y - Path[Idx(Seg)].Y;
 				const float L2 = Dx * Dx + Dy * Dy;
 				if (L2 < 1e-8f)
 				{
 					continue;
 				}
-				const float T = Clamp(((X - Path[Seg].X) * Dx + (Y - Path[Seg].Y) * Dy) / L2, 0.f, 1.f);
-				const FGTPDrivePoint Foot = {Path[Seg].X + Dx * T, Path[Seg].Y + Dy * T};
+				const float T = Clamp(((X - Path[Idx(Seg)].X) * Dx + (Y - Path[Idx(Seg)].Y) * Dy) / L2, 0.f, 1.f);
+				const FGTPDrivePoint Foot = {Path[Idx(Seg)].X + Dx * T, Path[Idx(Seg)].Y + Dy * T};
 				const float Off = (Foot.X - X) * (Foot.X - X) + (Foot.Y - Y) * (Foot.Y - Y);
 				// At equal distance (on a corner) the segment ahead is the one the car is turning into.
 				if (Off <= BestOff)
@@ -185,16 +192,16 @@ namespace GTPDrive
 		float Left = Distance;
 		for (int I = Start + 1; I < N; ++I)
 		{
-			const float Seg = std::hypot(Path[I].X - From.X, Path[I].Y - From.Y);
+			const float Seg = std::hypot(Path[Idx(I)].X - From.X, Path[Idx(I)].Y - From.Y);
 			if (Seg >= Left && Seg > 1e-4f)
 			{
 				const float T = Left / Seg;
-				return {From.X + (Path[I].X - From.X) * T, From.Y + (Path[I].Y - From.Y) * T};
+				return {From.X + (Path[Idx(I)].X - From.X) * T, From.Y + (Path[Idx(I)].Y - From.Y) * T};
 			}
 			Left -= Seg;
-			From = Path[I];
+			From = Path[Idx(I)];
 		}
-		return Path[N - 1];
+		return Path[Idx(N - 1)];
 	}
 
 	/**
@@ -205,19 +212,19 @@ namespace GTPDrive
 	{
 		const int N = static_cast<int>(Path.size());
 		const int Step = bForward ? 1 : -1;
-		FGTPDrivePoint From = Path[I];
+		FGTPDrivePoint From = Path[Idx(I)];
 		OutLength = 0.f;
 		for (int K = I + Step; K >= 0 && K < N; K += Step)
 		{
-			const float Seg = std::hypot(Path[K].X - From.X, Path[K].Y - From.Y);
+			const float Seg = std::hypot(Path[Idx(K)].X - From.X, Path[Idx(K)].Y - From.Y);
 			if (OutLength + Seg >= Distance && Seg > 1e-4f)
 			{
 				const float T = (Distance - OutLength) / Seg;
 				OutLength = Distance;
-				return {From.X + (Path[K].X - From.X) * T, From.Y + (Path[K].Y - From.Y) * T};
+				return {From.X + (Path[Idx(K)].X - From.X) * T, From.Y + (Path[Idx(K)].Y - From.Y) * T};
 			}
 			OutLength += Seg;
-			From = Path[K];
+			From = Path[Idx(K)];
 		}
 		return From;
 	}
@@ -250,15 +257,15 @@ namespace GTPDrive
 			float Before = 0.f, After = 0.f;
 			if (C >= 1)
 			{
-				const float Dx = Path[C].X - Path[C - 1].X, Dy = Path[C].Y - Path[C - 1].Y;
+				const float Dx = Path[Idx(C)].X - Path[Idx(C - 1)].X, Dy = Path[Idx(C)].Y - Path[Idx(C - 1)].Y;
 				const float L = std::hypot(Dx, Dy);
-				Before = L > 1e-4f ? ((Path[C].X - X) * Dx + (Path[C].Y - Y) * Dy) / L : 0.f;
+				Before = L > 1e-4f ? ((Path[Idx(C)].X - X) * Dx + (Path[Idx(C)].Y - Y) * Dy) / L : 0.f;
 			}
 			if (C + 1 < N)
 			{
-				const float Dx = Path[C + 1].X - Path[C].X, Dy = Path[C + 1].Y - Path[C].Y;
+				const float Dx = Path[Idx(C + 1)].X - Path[Idx(C)].X, Dy = Path[Idx(C + 1)].Y - Path[Idx(C)].Y;
 				const float L = std::hypot(Dx, Dy);
-				After = L > 1e-4f ? ((X - Path[C].X) * Dx + (Y - Path[C].Y) * Dy) / L : 0.f;
+				After = L > 1e-4f ? ((X - Path[Idx(C)].X) * Dx + (Y - Path[Idx(C)].Y) * Dy) / L : 0.f;
 			}
 			ToClosest = Before > After ? (Before > 0.f ? Before : 0.f) : -(After > 0.f ? After : 0.f);
 		}
@@ -268,7 +275,7 @@ namespace GTPDrive
 		{
 			if (I > C)
 			{
-				Along += std::hypot(Path[I].X - Path[I - 1].X, Path[I].Y - Path[I - 1].Y);
+				Along += std::hypot(Path[Idx(I)].X - Path[Idx(I - 1)].X, Path[Idx(I)].Y - Path[Idx(I - 1)].Y);
 			}
 			if (I < 1)
 			{
@@ -286,8 +293,8 @@ namespace GTPDrive
 			{
 				continue; // too close to either end of the known path to tell a bend from noise
 			}
-			const float Ax = Path[I].X - Back.X, Ay = Path[I].Y - Back.Y;
-			const float Bx = Fwd.X - Path[I].X, By = Fwd.Y - Path[I].Y;
+			const float Ax = Path[Idx(I)].X - Back.X, Ay = Path[Idx(I)].Y - Back.Y;
+			const float Bx = Fwd.X - Path[Idx(I)].X, By = Fwd.Y - Path[Idx(I)].Y;
 			const float La = std::hypot(Ax, Ay), Lb = std::hypot(Bx, By);
 			if (La < 1e-3f || Lb < 1e-3f)
 			{
@@ -320,7 +327,7 @@ namespace GTPDrive
 			return LaneSpeed;
 		}
 		const int C = From < 1 ? 1 : (From >= N ? N - 1 : From);
-		const FGTPDrivePoint& At = Path[C >= 1 && C - 1 < N ? C - 1 : 0];
+		const FGTPDrivePoint& At = Path[Idx(C >= 1 && C - 1 < N ? C - 1 : 0)];
 		return BendSpeedAt(Path, C, At.X, At.Y, Horizon, S, LaneSpeed);
 	}
 
@@ -453,14 +460,14 @@ namespace GTPDrive
 			float AlongPath = 0.f;
 			for (int Index = From; Index + 1 < Count; ++Index)
 			{
-				AlongPath += std::hypot(Path[Index + 1].X - Path[Index].X, Path[Index + 1].Y - Path[Index].Y);
+				AlongPath += std::hypot(Path[Idx(Index + 1)].X - Path[Idx(Index)].X, Path[Idx(Index + 1)].Y - Path[Idx(Index)].Y);
 			}
 			if (From + 1 < Count)
 			{
 				// Less what the car has driven past its closest point (more when that point is still ahead).
-				const float Dx = Path[From + 1].X - Path[From].X, Dy = Path[From + 1].Y - Path[From].Y;
+				const float Dx = Path[Idx(From + 1)].X - Path[Idx(From)].X, Dy = Path[Idx(From + 1)].Y - Path[Idx(From)].Y;
 				const float Length = std::hypot(Dx, Dy);
-				AlongPath -= Length > 1e-4f ? ((X - Path[From].X) * Dx + (Y - Path[From].Y) * Dy) / Length : 0.f;
+				AlongPath -= Length > 1e-4f ? ((X - Path[Idx(From)].X) * Dx + (Y - Path[Idx(From)].Y) * Dy) / Length : 0.f;
 			}
 			ToEnd = AlongPath > ToEnd ? AlongPath : ToEnd;
 		}
