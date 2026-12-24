@@ -159,7 +159,7 @@ int main()
 	};
 	for (const FCase& Case : {FCase{EEvent::Crash, 2000.f, "a crash"}, FCase{EEvent::RunOver, 2500.f, "somebody run over"}, FCase{EEvent::Theft, 2000.f, "a car taken from its driver"},
 			 FCase{EEvent::Fight, 1800.f, "a fight"}, FCase{EEvent::HardBump, 60.f, "the player runs into him"},
-			 FCase{EEvent::Struck, 60.f, "the player hits him"}})
+			 FCase{EEvent::Struck, 60.f, "the player hits him"}, FCase{EEvent::Gun, 900.f, "a gun in his hand"}})
 	{
 		const std::vector<FPerson> People = Happens(Case.Event, Case.Within, 20.f);
 		std::printf("     %s: run %d, hurry %d, look %d, film %d, call %d, protest %d, crouch %d, walk on %d\n", Case.What, Count(People, EDo::Run), Count(People, EDo::Hurry),
@@ -171,6 +171,25 @@ int main()
 			Stuck += P.Act.IsOn() || P.Walker.Pause > 0.f ? 1 : 0;
 		}
 		Check(Stuck == 0 || Case.Event == EEvent::RunOver, "...and twenty seconds later all have gone on (who has not)", Stuck);
+	}
+	// A gun in his hand: seen soon from near, later from afar, never behind one's back.
+	{
+		const auto After = [&Rng](float Away, float Side)
+		{
+			double Sum = 0.0;
+			for (int Each = 0; Each < 400; ++Each)
+			{
+				int Look = 1;
+				for (; Look < 80 && !SeesGun(Away, Side, Rng.Next()); ++Look)
+				{
+				}
+				Sum += Look * static_cast<double>(GunLook) / 400.0;
+			}
+			return Sum;
+		};
+		Check(After(150.f, 20.f) < 0.6, "a gun 1.5 m before him is seen (seconds)", After(150.f, 20.f));
+		Check(After(850.f, 20.f) > 0.6 && After(850.f, 20.f) < 2.0, "...8.5 m away later", After(850.f, 20.f));
+		Check(After(150.f, 120.f) > 19.0 && After(950.f, 0.f) > 19.0, "...behind his back or further, never", After(150.f, 120.f));
 	}
 	// What comes first.
 	{

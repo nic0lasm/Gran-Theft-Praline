@@ -553,6 +553,10 @@ private:
 	void StepNatures(float DeltaTime);
 	/** Does the player walk into the person drawn there, and since when? */
 	void LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn);
+	/** Who has the player before him, a gun in his hand, does something about it (-CrowdGunSeen=0: only when it is held on him). */
+	void LookForGun(float DeltaTime);
+	bool bGunSeen = true;
+	float NextGunLook = 0.f;
 	void OnCrime(EGTPCrimeKind Kind, const FVector& Where, bool bVictimInvolved, const AActor* Scene);
 	void TellNatures() const;
 	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */

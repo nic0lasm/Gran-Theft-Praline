@@ -476,6 +476,10 @@ dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
 
+**A gun in the player's hand is seen** (`-CrowdGunSeen=0`: only a gun held on somebody, or a shot), on 9 m, by who has the player
+before him and no wall between, nearer sooner: the timid runs, the quiet hurries away, the frozen stares then runs, the bold holds
+his hands out, the curious films. On a film of 24 December people walked past the gun at 1 m. Log: "saw a gun in his hand".
+
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
 ground) are looked for around him, a square of 15 m at a time (`GTPStreetScan`); a passer-by keeps his place on the graph and is

@@ -40,6 +40,7 @@
 #include "GTPTraffic.h"
 #include "GTPVehicle.h"
 #include "GTPWanted.h"
+#include "GTPWeapon.h"
 #include "GTPWalkRing.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -179,6 +180,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 HitBack = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
 	bHitBack = bNature && bLife && HitBack != 0;
+	int32 GunSeen = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdGunSeen="), GunSeen);
+	bGunSeen = bNature && GunSeen != 0;
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
 	bNotice = Notice != 0;
@@ -715,6 +719,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	if (bNature)
 	{
 		StepNatures(DeltaTime);
+		LookForGun(DeltaTime);
 	}
 	UpdateNear(DeltaTime);
 	SinceFlow += DeltaTime;
@@ -2298,6 +2303,48 @@ void UGTPCrowdSubsystem::HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s hits back from %.0f cm: %s"), *Actor->GetName(), Away, bHit ? TEXT("on the player") : TEXT("missed"));
 }
 
+void UGTPCrowdSubsystem::LookForGun(float DeltaTime)
+{
+	NextGunLook -= DeltaTime;
+	if (!bGunSeen || NextGunLook > 0.f)
+	{
+		return;
+	}
+	NextGunLook = GTPNature::GunLook;
+	const UWorld* World = GetWorld();
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	const UGTPWeaponComponent* Weapon = Pawn && Pawn->IsA<ACharacter>() && !Pawn->IsHidden() ? Pawn->FindComponentByClass<UGTPWeaponComponent>() : nullptr;
+	if (!Weapon || !Weapon->IsDrawn())
+	{
+		return;
+	}
+	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdGun), false);
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+		const float Away = W ? static_cast<float>(FVector::Dist2D(W->Location, PlayerLocation)) : GTPNature::GunSeen;
+		if (!W || Away >= GTPNature::GunSeen || W->Walker.Edge < 0 || W->Walker.FleeTimeLeft > 0.f || W->Walker.Down > 0.f || W->Act.IsOn() || W->Act.RestLeft > 0.f)
+		{
+			continue;
+		}
+		const float Side = static_cast<float>(FMath::FindDeltaAngleDegrees(static_cast<double>(W->Yaw), FMath::RadiansToDegrees(FMath::Atan2(PlayerLocation.Y - W->Location.Y, PlayerLocation.X - W->Location.X))));
+		if (!GTPNature::SeesGun(Away, Side, NatureRng.Next()))
+		{
+			continue;
+		}
+		// Not through a wall.
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, FVector(W->Location.X, W->Location.Y, W->GroundZ + 160.f), PlayerLocation, Town, Params))
+		{
+			continue;
+		}
+		++Happened[static_cast<int32>(GTPNature::EEvent::Gun)];
+		TellOne(*W, GTPNature::EEvent::Gun, Player, Away);
+	}
+}
+
 void UGTPCrowdSubsystem::LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn)
 {
 	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
@@ -2378,8 +2425,8 @@ void UGTPCrowdSubsystem::TellNatures() const
 			++Now[W->Act.Stands() ? static_cast<int32>(W->Act.Do) : 0];
 		}
 	}
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
-		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10],
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists, %d saw a gun in his hand; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
+		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10], Happened[11],
 		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
 }
 

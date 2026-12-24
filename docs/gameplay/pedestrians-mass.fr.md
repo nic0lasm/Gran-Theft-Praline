@@ -513,6 +513,11 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
 
+**L'arme dans la main du joueur se voit** (`-CrowdGunSeen=0` : seulement une arme tenue sur quelqu'un, ou un tir), à 9 m, par qui a
+le joueur devant lui sans mur entre eux, plus tôt de près : le craintif fuit, le calme presse le pas, le figé regarde puis fuit, le
+hardi tend les mains, le curieux filme. Sur un film du 24 décembre, des gens passaient à 1 m de l'arme sans rien faire. Journal :
+« saw a gun in his hand ».
+
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
 long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place

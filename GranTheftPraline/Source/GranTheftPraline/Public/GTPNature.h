@@ -37,9 +37,10 @@ enum class EEvent : int
 	HardBump = 7, // or runs into him
 	Panic = 8,    // somebody runs past in fear
 	Threat = 9,   // his own body's fear is up (GTPThreatLogic.h)
-	Struck = 10   // the player hits him with his fists, and he is still up
+	Struck = 10,  // the player hits him with his fists, and he is still up
+	Gun = 11      // the player has a gun in his hand, held on nobody in particular
 };
-constexpr int Events = 11;
+constexpr int Events = 12;
 
 enum class EDo : int
 {
@@ -254,6 +255,31 @@ inline FReaction ReactionTo(EEvent Event, ENature Nature, float Away, float Draw
 	case EEvent::Threat:
 		Does(EDo::Look, 2.f, 3.f);
 		break;
+	case EEvent::Gun:
+		if (Nature == ENature::Timid)
+		{
+			Does(EDo::Run, 4.f, 7.f);
+		}
+		else if (Nature == ENature::Bold)
+		{
+			Does(Away < 600.f ? EDo::Easy : EDo::Look, 2.f, 4.f);
+			R.bThenRuns = bAgain;
+		}
+		else if (Nature == ENature::Curious && Away > 450.f)
+		{
+			Does(EDo::Film, 3.f, 6.f);
+		}
+		else if (Nature == ENature::Frozen || Nature == ENature::Curious)
+		{
+			// He stares at it, then is gone.
+			Does(EDo::Look, 1.2f, 2.5f);
+			R.bThenRuns = true;
+		}
+		else
+		{
+			Does(EDo::Hurry, 2.f, 4.f);
+		}
+		break;
 	case EEvent::Struck:
 		R.After *= 0.6f;
 		if (Nature == ENature::Bold)
@@ -290,6 +316,16 @@ inline bool CatchesPanic(ENature Nature, float Draw)
 	case ENature::Frozen: return Draw < 0.3f;
 	default: return Draw < 0.35f;
 	}
+}
+
+/** A gun is seen from here to there (cm), by who has it before him (degrees off the way he faces), one look at a time. */
+constexpr float GunSeen = 900.f;
+constexpr float GunSide = 75.f;
+constexpr float GunLook = 0.25f;
+/** Does he see it at this look? Nearer, sooner. */
+inline bool SeesGun(float Away, float Side, float Draw)
+{
+	return Away < GunSeen && std::fabs(Side) < GunSide && Draw < 0.75f - 0.55f * Away / GunSeen;
 }
 
 /** What counts more: a small thing does not take somebody from a great one. */
@@ -440,7 +476,7 @@ inline bool Tell(FAct& Act, GTPWalk::FWalker& W, EEvent Event, ENature Nature, c
 	Act.For = R.For;
 	Act.bThenRuns = R.bThenRuns;
 	Act.At = At;
-	Act.bAtPlayer = Event == EEvent::Bump || Event == EEvent::HardBump || Event == EEvent::Struck;
+	Act.bAtPlayer = Event == EEvent::Bump || Event == EEvent::HardBump || Event == EEvent::Struck || Event == EEvent::Gun;
 	Act.NextBlow = FBlows().First;
 	Act.RestLeft = Kept;
 	return true;
