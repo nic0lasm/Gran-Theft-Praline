@@ -61,6 +61,17 @@ int main()
 	}
 	CHECK(Both(Radius) <= 0.f);
 
+	// Tail light, braking: somebody one metre behind the car is tinted, not painted (view 28 of 24 December), and the red
+	// on the ground two metres away can still be seen.
+	const float Boost = Setting("BrakeLightBoost");
+	const float TailRadius = Setting("TailLightRadius");
+	auto Braking = [&](float Cm) { return Boost * Soft(Cm, Setting("TailLightLux"), Setting("TailLightFalloff"), TailRadius); };
+	auto BrakingBefore = [&](float Cm) { return Boost * InverseSquare(Cm, Setting("TailLightCandela"), TailRadius); };
+	CHECK(InMiddleGreys(Braking(70.f), 0.35f, NightEv) < 1.5f);
+	CHECK(InMiddleGreys(BrakingBefore(70.f), 0.35f, NightEv) > 15.f);
+	CHECK(Braking(200.f) < BrakingBefore(200.f) && Braking(200.f) > 0.15f * BrakingBefore(200.f));
+	std::printf("tail light, braking: 0.7 m %.0f lux (was %.0f), 2 m %.0f (%.0f)\n", Braking(70.f), BrakingBefore(70.f), Braking(200.f), BrakingBefore(200.f));
+
 	std::printf("headlights, two lamps: 3 m %.0f lux (was %.0f), 10 m %.0f (%.0f), 20 m %.0f (%.0f), 30 m %.0f (%.0f)\n", Both(300.f), BothBefore(300.f),
 		Both(1000.f), BothBefore(1000.f), Both(2000.f), BothBefore(2000.f), Both(3000.f), BothBefore(3000.f));
 	return Failures == 0 ? 0 : 1;
