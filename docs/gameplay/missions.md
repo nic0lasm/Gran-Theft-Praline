@@ -83,7 +83,7 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 
 - **Start**: rue de la Barre (`z_start_trial`); a car waits close by, any other one will do.
 - **Objectives**: get into a car (the clock starts at the wheel only, `clock=off`), three checkpoints by rue
-  Édouard-Herriot and rue Jean-de-Tournes, finish in rue Stella. 120 s. 300 €.
+  Édouard-Herriot and rue Jean-de-Tournes, finish in rue Stella. 150 s. 300 €.
 
 ## Activity 5: courier run (`act_courier`)
 

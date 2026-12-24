@@ -110,7 +110,7 @@ inline constexpr FStringEntry Entries[] = {
 	{"mission.keys.retry", "Entrée / A : réessayer · Retour arrière / B : abandonner", "Enter / A: retry · Backspace / B: give up"},
 	{"mission.keys.close", "Entrée / A : continuer", "Enter / A: continue"},
 	{"mission.trial.title", "Contre-la-montre", "Time trial"},
-	{"mission.trial.brief", "Une voiture attend au bord de la place. Deux minutes, une fois au volant, pour atteindre la rue Stella.", "A car is waiting by the square. Two minutes, once at the wheel, to reach rue Stella."},
+	{"mission.trial.brief", "Une voiture attend au bord de la place. Deux minutes et demie, une fois au volant, pour atteindre la rue Stella.", "A car is waiting by the square. Two and a half minutes, once at the wheel, to reach rue Stella."},
 	{"mission.courier.title", "Livrer les pralines volées", "Deliver the stolen pralines"},
 	{"mission.courier.brief", "Un sac de pralines de chez Pralus attend rue des Archers. L'acheteur est au pied de Louis XIV.", "A bag of pralines from Pralus is waiting in rue des Archers. The buyer is by the statue of Louis XIV."},
 	{"objective.trial.cp", "Point de contrôle suivant", "Next checkpoint"},

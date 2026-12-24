@@ -83,7 +83,7 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 
 - **Départ** : rue de la Barre (`z_start_trial`) ; une voiture attend tout près, n'importe quelle autre convient.
 - **Objectifs** : monter dans une voiture (le chrono ne part qu'au volant, `clock=off`), trois points de contrôle par la
-  rue Édouard-Herriot et la rue Jean-de-Tournes, arrivée rue Stella. 120 s. 300 €.
+  rue Édouard-Herriot et la rue Jean-de-Tournes, arrivée rue Stella. 150 s. 300 €.
 
 ## Activité 5 : coursier (`act_courier`)
 

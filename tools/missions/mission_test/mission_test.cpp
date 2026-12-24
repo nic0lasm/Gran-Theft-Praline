@@ -330,7 +330,7 @@ static void TestTrialAndCourier(const std::string& Dir)
 	Ctx.bInVehicle = true;
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetObjectiveIndex() == 1);
-	CHECK(R.GetTimeLeft() > 119.f);
+	CHECK(R.GetTimeLeft() > 149.f);
 	Ctx.bInVehicle = false;
 	R.Tick(1.f, Ctx);
 	CHECK(R.GetObjectiveIndex() == 1);
@@ -351,7 +351,7 @@ static void TestTrialAndCourier(const std::string& Dir)
 	Ctx = FContext();
 	Ctx.bInVehicle = true;
 	R.Tick(1.f, Ctx);
-	R.Tick(121.f, Ctx);
+	R.Tick(151.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "time");
 	R.Abort();
 	R.Start("act_time_trial"); // never got into a car
