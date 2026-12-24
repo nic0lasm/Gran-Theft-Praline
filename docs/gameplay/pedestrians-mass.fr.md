@@ -348,6 +348,24 @@ d'une vitrine.
   the graph has them; ...`. Un bon essai en montre 0 ou 1 pendant que le graphe en a plusieurs. **À juger sur images** : pas de peau
   aux épaules, personne dans une vitrine.
 
+## Où les gens sont remis (`-CrowdRing=0` pour une place tirée dans toute la ville, comme avant)
+
+Qui est à plus de 150 m du joueur est remis entre 25 et 120 m de lui. La place était tirée dans toute la ville, soixante fois par
+personne et par image, et gardée quand elle tombait entre les deux. Les trottoirs de la carte s'arrêtent à la place Bellecour : quand
+le joueur est dans sa moitié ouest, aucune place ne convient, et la recherche prenait 136 ms d'une image de 141 (trace du
+24 décembre), soit 6 à 7 images par seconde.
+
+- **La règle** (`GTPWalkRing.h`, sans moteur, `tools/pedestrians/walk_ring_test.cpp` en CI) : les trottoirs compris entre les deux
+  distances sont découpés une fois, puis de nouveau quand le joueur a bougé de 2 m, et les places n'y sont tirées que là, avec les
+  mêmes chances qu'avant. Aucun trottoir : rien n'est cherché. Au plus 12 personnes par image, et une demi-seconde sans chercher après
+  quelqu'un qui n'a pas trouvé de place.
+- **Pas d'entassement** : au plus une personne tous les 2,5 m de trottoir (`PlaceSpacing`), comptées par longueurs d'environ 20 m. Qui
+  ne trouve pas de place continue de marcher où il est, à plus de 150 m. Sur les trottoirs de la carte d'origine : 300 personnes
+  autour du joueur partout, sauf au bord ouest de la place (x = -9000), où 161 m de trottoir en reçoivent environ 170, et aucune plus à
+  l'ouest, comme avant.
+- **La ligne du journal, toutes les 10 s :** `crowd: put back: on the walkways around the player; N people in N frames, N tries a
+  frame (most N), N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Attendu : moins de 2 ms partout.
+
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)
 
 Les 24 personnages proches sont assemblés à partir du sous-ensemble City Sample Crowds sous `/Game/Crowd` (hors Git) :

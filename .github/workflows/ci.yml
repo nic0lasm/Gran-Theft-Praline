@@ -151,6 +151,12 @@ jobs:
           /tmp/far_people_test
           printf '#include "GTPFarPeople.h"\nint main() { return 0; }\n' > /tmp/hdr_far.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_far.cpp
+      - name: Passers-by put back around the player are looked for around him only
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_ring_test.cpp -o /tmp/walk_ring_test
+          /tmp/walk_ring_test
+          printf '#include "GTPWalkRing.h"\nint main() { return 0; }\n' > /tmp/hdr_ring.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_ring.cpp
       - name: Passers-by stand in nobody, nor in the player, nor in a wall
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test
