@@ -32,6 +32,18 @@ namespace
 	/** Second of the first press on the key that gives up: the second one within AbandonSeconds does it. */
 	double AbandonAskedAt = -1.0e9;
 	constexpr double AbandonSeconds = 3.0;
+	/** "You died" comes after he has been seen to fall (s). */
+	constexpr double DeathCardDelay = 1.8;
+	double ResultSeenAt = -1.0;
+
+	/** The result card is on the screen: at once, or a little after a death. */
+	bool IsCardShown(const UGTPMissionSubsystem& Missions)
+	{
+		static const FName Died(TEXT("player.died"));
+		return Missions.HasResult() && ResultSeenAt >= 0.0
+			&& (Missions.GetResultReason() != Died || FPlatformTime::Seconds() - ResultSeenAt >= DeathCardDelay);
+	}
+
 	/** A start is shown in the street from this far (cm). */
 	constexpr double StartSeenCm = 9000.0;
 
@@ -207,6 +219,7 @@ void GTPHudMissions::Update(const UWorld* World, const APlayerController* Contro
 
 	// Start markers: refreshed twice a second (GetStartMarkers allocates).
 	const double Now = FPlatformTime::Seconds();
+	ResultSeenAt = !Missions->HasResult() ? -1.0 : ResultSeenAt < 0.0 ? Now : ResultSeenAt;
 	if (Now - LastRefresh >= 0.5)
 	{
 		LastRefresh = Now;
@@ -275,6 +288,10 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 
 	if (Missions->HasResult())
 	{
+		if (!IsCardShown(*Missions))
+		{
+			return;
+		}
 		// Result card in the middle of the screen.
 		const bool bSuccess = Missions->ResultIsSuccess();
 		FString Title;
@@ -376,6 +393,10 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 	const bool bCancel = Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right;
 	if (Missions->HasResult())
 	{
+		if (!IsCardShown(*Missions))
+		{
+			return false; // Nothing asked yet: a key held as he falls answers no card.
+		}
 		if (Missions->ResultIsSuccess())
 		{
 			if (bConfirm || bCancel)

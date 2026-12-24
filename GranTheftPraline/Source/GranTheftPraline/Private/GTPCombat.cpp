@@ -6,6 +6,7 @@
 #include "GTPLog.h"
 #include "GTPPedestrians.h"
 #include "GTPPoliceOfficer.h"
+#include "GTPRagdoll.h"
 #include "GTPSurfaceLogic.h"
 #include "GTPVehicle.h"
 #include "GTPThreat.h"
@@ -19,6 +20,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -605,6 +607,41 @@ void UGTPCombatSubsystem::OnHealthDied(UGTPHealthComponent* Health, EGTPDamageCa
 	OnPlayerDied.Broadcast(DeathLocation);
 	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, FTimerDelegate::CreateUObject(this, &UGTPCombatSubsystem::RespawnPlayer),
 		FMath::Max(0.5f, Health->GetSettings().RespawnDelaySeconds), false);
+	// On the next frame: whatever killed him may throw the body itself (a bullet, a car), with its own speed.
+	GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UGTPCombatSubsystem::DropDeadPlayer));
+}
+
+void UGTPCombatSubsystem::DropDeadPlayer()
+{
+	ACharacter* Body = Cast<ACharacter>(DeadPawn.Get());
+	if (!Body)
+	{
+		return; // back already, or dead at the wheel (the car is the pawn)
+	}
+	UGTPRagdollComponent* Ragdoll = Body->FindComponentByClass<UGTPRagdollComponent>();
+	const bool bThrown = Ragdoll && Ragdoll->IsRagdoll();
+	bool bDropped = false;
+	if (bThrown)
+	{
+		Ragdoll->StayDown(); // killed while already on the ground: the fall was that of a living man, who gets up
+	}
+	else
+	{
+		// A punch, a landing: only the health was touched, and he stood there dead until the respawn.
+		if (!Ragdoll)
+		{
+			Ragdoll = NewObject<UGTPRagdollComponent>(Body, MakeUniqueObjectName(Body, UGTPRagdollComponent::StaticClass(), TEXT("GTPRagdoll")));
+			Ragdoll->RegisterComponent();
+		}
+		bDropped = Ragdoll->BeginRagdoll(Body->GetActorForwardVector() * 120.0, EGTPImpactSeverity::Launch, 0.f);
+		if (!bDropped && !Body->GetAttachParentActor())
+		{
+			// No body to drop: at least he does not walk about.
+			Body->GetCharacterMovement()->StopMovementImmediately();
+			Body->GetCharacterMovement()->DisableMovement();
+		}
+	}
+	GTP_TRACE(LogGTPCombat, TEXT("combat: the dead player %s"), bThrown ? TEXT("falls with what killed him") : bDropped ? TEXT("falls where he stood") : TEXT("does NOT fall (no ragdoll)"));
 }
 
 void UGTPCombatSubsystem::RespawnPlayer()

@@ -92,6 +92,8 @@ private:
 	bool bQuit = false;
 	bool bGiveUpOk = false;
 	bool bDeathOk = false;
+	/** Highest the dead player's pelvis was over the street, once down (cm); -1: not seen. */
+	float LyingCm = -1.f;
 	FString Only;
 	TArray<FName> Ids;
 	TMap<FName, int32> Wins;

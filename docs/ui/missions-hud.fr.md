@@ -24,6 +24,8 @@ rien avec `-Missions=0`.
 - Textes : les lignes de `Content/Data/Missions/strings.tsv` sont dans la table de chaînes (un test
   vérifie les deux langues) ; les nouveaux textes de mission passent par le fil interface en une passe.
 
+« Vous êtes mort » attend 1,8 s, le temps de voir le héros tomber ; les touches de la carte ne répondent qu'avec elle.
+
 Taille des textes (1080p, hauteur de ligne) : 30 px pour un titre, 25 pour ce dont il s'agit, 22 pour les touches, 40
 pour un résultat ; ils ne rétrécissent plus sous 810 lignes. Un texte trop long passe à la ligne, et le panneau grandit
 avec ses lignes : aucune n'en recouvre une autre. Les tailles d'avant étaient des échelles de la police du moteur, 11 à

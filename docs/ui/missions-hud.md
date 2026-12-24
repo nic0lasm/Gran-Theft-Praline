@@ -21,6 +21,8 @@ to nothing when `GTPMissionSubsystem.h` is absent and does nothing with `-Missio
 - Texts: the rows of `Content/Data/Missions/strings.tsv` are in the string table (a test checks both
   languages); new mission texts go through the interface thread in one pass.
 
+"You died" waits 1.8 s, the time to see the hero fall; the card's keys answer only once it is there.
+
 Size of the texts (1080p, line height): 30 px for a title, 25 for what it is about, 22 for the keys, 40 for a result; they
 stop shrinking under 810 lines. A text too long goes on the next line and the panel grows with its lines: none covers
 another. The sizes before were scales of the engine's font, 11 to 16 px: unreadable in a browser window (pictures of 24/12).

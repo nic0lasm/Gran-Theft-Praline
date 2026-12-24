@@ -53,6 +53,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ragdoll")
 	bool IsRagdoll() const { return bActive; }
 
+	/** He died while down: he does not get up from this fall. */
+	void StayDown() { State.Health = 0.f; }
+
 	/** Stops simulating and keeps the pose (cap reached, or stays down). */
 	void Freeze();
 
@@ -114,6 +117,8 @@ private:
 	GTPImpact::FRagdollState State;
 	GTPImpact::FRagdollTimings Timings;
 	bool bActive = false;
+	/** The body lies in its last pose, its skeleton no longer updated. */
+	bool bPoseHeld = false;
 	FTimerHandle HideTimer;
 
 	UPROPERTY(Transient)

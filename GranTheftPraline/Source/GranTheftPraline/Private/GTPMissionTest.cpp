@@ -3,6 +3,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -39,6 +40,8 @@ namespace
 	/** The way is walked from point to point; one is reached this near (cm). */
 	constexpr double PointReachedCm = 120.0;
 	constexpr int32 MostWalkTries = 30;
+	/** Dead, his pelvis is lower than this (cm): standing it is at 95, over a kerb or on somebody's legs well under. */
+	constexpr float MostLyingCm = 75.f;
 	constexpr double TurnsRound[] = {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0};
 }
 
@@ -680,6 +683,7 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 			NextKey = LastTime + 4.0;
 			if (UGTPHealthComponent* Health = UGTPHealthComponent::Find(Character))
 			{
+				LyingCm = -1.f;
 				Health->ApplyDamage(100000.f, EGTPDamageCause::Other, nullptr, true);
 			}
 		}
@@ -689,12 +693,28 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 	{
 		// Back on his feet, the card given up with its key.
 		const UGTPHealthComponent* Health = Character ? UGTPHealthComponent::Find(Character) : nullptr;
+		if (Aim == EAim::Death && Character && Health && Health->IsDead() && Since() > 2.0 && Character->GetMesh())
+		{
+			// Dead, he lies: the highest his pelvis is seen over the street from two seconds on, until the respawn.
+			const FVector Pelvis = Character->GetMesh()->GetSocketLocation(TEXT("pelvis"));
+			FHitResult Street;
+			if (GetWorld()->LineTraceSingleByObjectType(Street, Pelvis + FVector(0.0, 0.0, 20.0), Pelvis - FVector(0.0, 0.0, 400.0), FCollisionObjectQueryParams(ECC_WorldStatic),
+				FCollisionQueryParams(SCENE_QUERY_STAT(GTPDeadPelvis), false, Character)))
+			{
+				LyingCm = FMath::Max(LyingCm, static_cast<float>(Pelvis.Z - Street.ImpactPoint.Z));
+			}
+		}
 		if (Since() > 40.0)
 		{
 			Finish(false, TEXT("not back on his feet"));
 		}
 		else if (Character && Health && !Health->IsDead() && !PC->IsMoveInputIgnored() && Since() > 3.0)
 		{
+			if (Aim == EAim::Death && !(LyingCm >= 0.f && LyingCm < MostLyingCm))
+			{
+				Finish(false, FString::Printf(TEXT("dead on his feet: pelvis up to %.0f cm over the street (-1: not seen)"), LyingCm));
+				return true;
+			}
 			if (Missions->HasResult())
 			{
 				if (LastTime >= NextKey)
@@ -703,6 +723,10 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 					TapKey(EKeys::BackSpace);
 				}
 				return true;
+			}
+			if (Aim == EAim::Death)
+			{
+				GTP_TRACE(LogGTPMissionTest, TEXT("mission test: dead, he lay (pelvis at most %.0f cm over the street)"), LyingCm);
 			}
 			WalkedFrom = Pawn->GetActorLocation();
 			Go(EPhase::WalkOff);
