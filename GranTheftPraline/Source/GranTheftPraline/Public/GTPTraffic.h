@@ -934,6 +934,7 @@ private:
 	friend class AGTPPoliceDirector;
 	friend class AGTPFarTraffic;
 	friend class UGTPDemoRoute;
+	friend class UGTPMissionTest;
 	std::vector<GTPSiren::FSiren> Sirens;
 	bool SpawnCar();
 	/** A new car with its AI driver (registered, not started) at Transform; nullptr if it could not spawn. */
