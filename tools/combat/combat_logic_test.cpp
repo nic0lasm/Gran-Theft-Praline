@@ -328,6 +328,25 @@ static void TestArsenal()
 	}
 }
 
+static void TestPunchFit()
+{
+	using namespace GTPMelee;
+	// The fist is there when the blow lands, whatever the clip.
+	for (const float HitAt : {0.f, 0.05f, 0.15f, 0.40f, 0.47f, 0.95f, 3.f})
+	{
+		for (const float LandsIn : {0.12f, 0.2f, 0.28f})
+		{
+			const FPunchFit Fit = FitPunch(1.f, HitAt, LandsIn, 0.35f, 1.5f);
+			const float Hit = std::min(1.f, HitAt > 0.f ? HitAt : 0.33f);
+			CHECK(Fit.From >= 0.f && Fit.To <= 1.f && Fit.To > Fit.From && Fit.Rate > 0.f && Fit.Rate <= 1.5f);
+			CHECK(std::fabs((Hit - Fit.From) / Fit.Rate - LandsIn) < 0.04f);
+		}
+	}
+	const FPunchFit First = FitPunch(1.f, 0.40f, 0.2f, 0.35f, 1.5f);
+	CHECK(Near(First.From, 0.10f) && Near(First.Rate, 1.5f));
+	CHECK(FitPunch(0.f, 0.f, 0.f, 0.f, 0.f).Rate > 0.f);
+}
+
 static void TestMelee()
 {
 	using namespace GTPMelee;
@@ -507,6 +526,7 @@ int main()
 	TestAimAssist();
 	TestArsenal();
 	TestMelee();
+	TestPunchFit();
 	TestCover();
 	TestBalance();
 	if (Failures)

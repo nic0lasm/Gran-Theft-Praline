@@ -52,6 +52,8 @@ protected:
 
 private:
 	void BeginFlee();
+	/** His blow arrives: on the thief, or on the door of the stolen car. */
+	void LandStrike(ACharacter& Body);
 	FVector TargetLocation() const;
 
 	TWeakObjectPtr<AGTPVehicle> Car;
@@ -61,4 +63,6 @@ private:
 	float LastHealth = -1.f;
 	float MoveOrderAge = 1000.f;
 	float FleeTime = 0.f;
+	/** Seconds before the blow he is giving lands; negative: none. */
+	float StrikeLeft = -1.f;
 };

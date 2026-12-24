@@ -7,6 +7,7 @@
 #include "GTPThreat.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "CollisionQueryParams.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -14,6 +15,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GTPLog.h"
+
+#include <cstring>
 
 UGTPCombatMeleeComponent::UGTPCombatMeleeComponent()
 {
@@ -24,6 +27,117 @@ UGTPCombatMeleeComponent::UGTPCombatMeleeComponent()
 void UGTPCombatMeleeComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	FString Missing;
+	for (const FGTPPunch& Punch : Punches)
+	{
+		UAnimSequence* Clip = Cast<UAnimSequence>(Punch.Clip.TryLoad());
+		if (!Clip || Clip->IsValidAdditive())
+		{
+			Missing += FString::Printf(TEXT(" %s%s"), *Punch.Clip.ToString(), Clip ? TEXT(" (additive)") : TEXT(""));
+			continue;
+		}
+		// Seen on the arms and the trunk only: the player keeps walking (in memory, the asset is not changed on disk).
+		Clip->bEnableRootMotion = false;
+		LoadedPunches.Add(Clip);
+	}
+	if (LoadedPunches.Num() > 0)
+	{
+		// Time to see the arm go before the blow lands.
+		GTPMelee::FSettings Seen;
+		Seen.WindupSeconds = PunchLandsIn;
+		Seen.HeavyWindupSeconds = HeavyLandsIn;
+		Fighter = GTPMelee::FFighter(Seen);
+	}
+	GTP_TRACE(LogGTPCombat, TEXT("melee: %d of %d punches loaded%s%s"), LoadedPunches.Num(), Punches.Num(), Missing.IsEmpty() ? TEXT("") : TEXT(", missing:"), *Missing);
+}
+
+int32 UGTPCombatMeleeComponent::CountPunches()
+{
+	// Asked by the menus too, before any player is there: looked up once, a missing clip does not come back.
+	static int32 Count = INDEX_NONE;
+	if (Count == INDEX_NONE)
+	{
+		Count = 0;
+		for (const FGTPPunch& Punch : GetDefault<UGTPCombatMeleeComponent>()->Punches)
+		{
+			Count += Cast<UAnimSequence>(Punch.Clip.TryLoad()) ? 1 : 0;
+		}
+	}
+	return Count;
+}
+
+const char* UGTPCombatMeleeComponent::HelpKey(const char* Action)
+{
+	return std::strcmp(Action, "controls.fire") == 0 && CountPunches() == 0 ? "controls.fire_gun" : Action;
+}
+
+bool UGTPCombatMeleeComponent::PlayPunch(ACharacter& Body, int32 Index, float LandsIn)
+{
+	const UGTPCombatMeleeComponent* Default = GetDefault<UGTPCombatMeleeComponent>();
+	const FGTPPunch* Punch = Default->Punches.IsValidIndex(Index) ? &Default->Punches[Index] : nullptr;
+	// In memory since the player came (BeginPlay): nothing is read from the disk in the middle of a fight.
+	UAnimSequence* Clip = Punch ? Cast<UAnimSequence>(Punch->Clip.ResolveObject()) : nullptr;
+	UAnimInstance* Anim = Body.GetMesh() ? Body.GetMesh()->GetAnimInstance() : nullptr;
+	if (!Clip || !Anim || Clip->IsValidAdditive())
+	{
+		return false;
+	}
+	const float Length = Clip->GetPlayLength();
+	const GTPMelee::FPunchFit Fit = GTPMelee::FitPunch(Length, Punch->HitSeconds, LandsIn, 0.35f, Punch->PlayRate);
+	const bool bLayer = Anim->GetSlotNodeGlobalWeight(Default->PunchSlot) > 0.f;
+	const FName Slot = bLayer ? Default->PunchSlot : FName(TEXT("DefaultSlot"));
+	// The end of the clip is left out by blending out sooner: that time is counted from its end, at the speed played.
+	const UAnimMontage* Montage = Anim->PlaySlotAnimationAsDynamicMontage(Clip, Slot, 0.1f, 0.2f, Fit.Rate, 1, FMath::Max(0.2f, (Length - Fit.To) / Fit.Rate), Fit.From);
+	GTP_TRACE(LogGTPCombat, TEXT("melee: punch %d %s by %s: %s from %.2f to %.2f s of %.2f at %.2f, slot %s, blow in %.2f s"), Index + 1, Montage ? TEXT("played") : TEXT("NOT PLAYED"),
+		*Body.GetName(), *Clip->GetName(), Fit.From, Fit.To, Length, Fit.Rate, *Slot.ToString(), LandsIn);
+	return Montage != nullptr;
+}
+
+void UGTPCombatMeleeComponent::ShowPunch()
+{
+	ACharacter* Body = Cast<ACharacter>(GetOwner());
+	const int32 Index = Fighter.GetComboIndex();
+	const GTPMelee::FSettings& Rules = Fighter.GetSettings();
+	if (Body && PlayPunch(*Body, Index, Index == Rules.ComboLength - 1 ? Rules.HeavyWindupSeconds : Rules.WindupSeconds))
+	{
+		WatchedPunch = Index;
+		PunchStart = GetWorld()->GetTimeSeconds();
+		FistFurthest = 0.f;
+		FistFurthestAt = 0.f;
+		BlowAt = -1.f;
+	}
+	else
+	{
+		PlayClip(*FString::Printf(TEXT("AM_Punch_%d"), Index + 1));
+	}
+}
+
+void UGTPCombatMeleeComponent::WatchFist(bool bBlowLands)
+{
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	const USkeletalMeshComponent* Skin = Body ? Body->GetMesh() : nullptr;
+	if (WatchedPunch == INDEX_NONE || !Skin)
+	{
+		return;
+	}
+	const float At = static_cast<float>(GetWorld()->GetTimeSeconds() - PunchStart);
+	BlowAt = bBlowLands ? At : BlowAt;
+	for (const FName Hand : {FName(TEXT("hand_l")), FName(TEXT("hand_r"))})
+	{
+		const float Ahead = static_cast<float>(FVector::DotProduct(Skin->GetSocketLocation(Hand) - Skin->GetSocketLocation(TEXT("pelvis")), Body->GetActorForwardVector()));
+		if (Ahead > FistFurthest)
+		{
+			FistFurthest = Ahead;
+			FistFurthestAt = At;
+			FurthestHand = Hand;
+		}
+	}
+	if (At >= 0.45f || Fighter.GetPhase() == GTPMelee::EPhase::Idle)
+	{
+		GTP_TRACE(LogGTPCombat, TEXT("melee: punch %d seen: %s furthest %.2f s after the click, %.0f cm ahead; the blow landed at %.2f s"), WatchedPunch + 1,
+			*FurthestHand.ToString(), FistFurthestAt, FistFurthest, BlowAt);
+		WatchedPunch = INDEX_NONE;
+	}
 }
 
 UGTPHealthComponent* UGTPCombatMeleeComponent::GetHealth() const
@@ -57,7 +171,7 @@ void UGTPCombatMeleeComponent::Attack()
 	}
 	if (Before != GTPMelee::EPhase::Windup && Fighter.GetPhase() == GTPMelee::EPhase::Windup)
 	{
-		PlayClip(TEXT("AM_Punch_1"));
+		ShowPunch();
 	}
 	Wake();
 }
@@ -255,8 +369,9 @@ void UGTPCombatMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 	if (Before == GTPMelee::EPhase::Recovery && Fighter.GetPhase() == GTPMelee::EPhase::Windup && Fighter.GetComboIndex() != ComboBefore)
 	{
-		PlayClip(*FString::Printf(TEXT("AM_Punch_%d"), Fighter.GetComboIndex() + 1));
+		ShowPunch();
 	}
+	WatchFist(Step.bBlowLands);
 	if (Step.bBlowLands)
 	{
 		LandBlow(Step);

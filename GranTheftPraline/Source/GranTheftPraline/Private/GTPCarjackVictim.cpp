@@ -1,5 +1,6 @@
 #include "GTPCarjackVictim.h"
 
+#include "GTPCombatMelee.h"
 #include "GTPHealth.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
@@ -103,6 +104,18 @@ void UGTPCarjackVictimComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		return;
 	}
 
+	if (StrikeLeft >= 0.f)
+	{
+		// The arm is on its way: nothing else until it is there.
+		StrikeLeft -= DeltaTime;
+		if (StrikeLeft <= 0.5f * DeltaTime)
+		{
+			StrikeLeft = -1.f;
+			LandStrike(*Body);
+		}
+		return;
+	}
+
 	GTPCarjack::FVictimInput In;
 	In.Dt = DeltaTime;
 	const FVector Target = TargetLocation();
@@ -148,35 +161,51 @@ void UGTPCarjackVictimComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			AI->StopMovement();
 		}
 		Body->SetActorRotation(FRotator(0.f, (Target - Body->GetActorLocation()).GetSafeNormal2D().Rotation().Yaw, 0.f));
-		AGTPVehicle* Stolen = Car.Get();
-		ACharacter* Player = Thief.Get();
-		if (Stolen && Stolen->GetDriver() == Player)
+		// The gesture first, the blow when the fist is there; without its clip the blow lands at once, as before.
+		if (UGTPCombatMeleeComponent::PlayPunch(*Body, (Victim.Strikes - 1) % 3, UGTPCombatMeleeComponent::GetPunchLandsIn()))
 		{
-			// Bangs on the driver door: a dent and the car rocks.
-			const FVector Dir = (Stolen->GetActorLocation() - Body->GetActorLocation()).GetSafeNormal2D();
-			FHitResult Hit;
-			Hit.ImpactPoint = Target;
-			UGameplayStatics::ApplyPointDamage(Stolen, DoorBangDamage, Dir, Hit, AI, Body, nullptr);
-			if (UPrimitiveComponent* CarBody = Cast<UPrimitiveComponent>(Stolen->GetRootComponent()))
-			{
-				CarBody->AddImpulseAtLocation(Dir * 25000.f, Target + FVector(0.f, 0.f, 80.f));
-			}
+			StrikeLeft = UGTPCombatMeleeComponent::GetPunchLandsIn();
+			return;
 		}
-		else if (Player)
-		{
-			// A punch: damage and a shove.
-			const FVector Dir = (Player->GetActorLocation() - Body->GetActorLocation()).GetSafeNormal2D();
-			if (UGTPHealthComponent* Health = UGTPHealthComponent::Find(Player))
-			{
-				Health->ApplyDamage(PunchDamage, EGTPDamageCause::Melee, Body, true);
-			}
-			else
-			{
-				UGameplayStatics::ApplyDamage(Player, PunchDamage, AI, Body, nullptr);
-			}
-			Player->LaunchCharacter(Dir * 320.f + FVector(0.f, 0.f, 80.f), false, false);
-		}
-		GTP_TRACE(LogGTPCarjack, TEXT("carjack: %s strikes %s (%d)"), *Body->GetName(),
-			Stolen && Stolen->GetDriver() == Player ? TEXT("the door") : TEXT("the thief"), Victim.Strikes);
+		LandStrike(*Body);
 	}
+}
+
+void UGTPCarjackVictimComponent::LandStrike(ACharacter& Body)
+{
+	const FVector Target = TargetLocation();
+	AGTPVehicle* Stolen = Car.Get();
+	ACharacter* Player = Thief.Get();
+	if (Stolen && Stolen->GetDriver() == Player)
+	{
+		// Bangs on the driver door: a dent and the car rocks.
+		const FVector Dir = (Stolen->GetActorLocation() - Body.GetActorLocation()).GetSafeNormal2D();
+		FHitResult Hit;
+		Hit.ImpactPoint = Target;
+		UGameplayStatics::ApplyPointDamage(Stolen, DoorBangDamage, Dir, Hit, Body.GetController(), &Body, nullptr);
+		if (UPrimitiveComponent* CarBody = Cast<UPrimitiveComponent>(Stolen->GetRootComponent()))
+		{
+			CarBody->AddImpulseAtLocation(Dir * 25000.f, Target + FVector(0.f, 0.f, 80.f));
+		}
+	}
+	else if (Player)
+	{
+		if (FVector::Dist2D(Body.GetActorLocation(), Player->GetActorLocation()) > Settings.StrikeRange + 60.f)
+		{
+			return; // he stepped back in time
+		}
+		// A punch: damage and a shove.
+		const FVector Dir = (Player->GetActorLocation() - Body.GetActorLocation()).GetSafeNormal2D();
+		if (UGTPHealthComponent* Health = UGTPHealthComponent::Find(Player))
+		{
+			Health->ApplyDamage(PunchDamage, EGTPDamageCause::Melee, &Body, true);
+		}
+		else
+		{
+			UGameplayStatics::ApplyDamage(Player, PunchDamage, Body.GetController(), &Body, nullptr);
+		}
+		Player->LaunchCharacter(Dir * 320.f + FVector(0.f, 0.f, 80.f), false, false);
+	}
+	GTP_TRACE(LogGTPCarjack, TEXT("carjack: %s strikes %s (%d)"), *Body.GetName(),
+		Stolen && Stolen->GetDriver() == Player ? TEXT("the door") : TEXT("the thief"), Victim.Strikes);
 }

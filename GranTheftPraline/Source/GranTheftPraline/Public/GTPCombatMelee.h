@@ -5,8 +5,28 @@
 #include "GTPCombatMeleeLogic.h"
 #include "GTPCombatMelee.generated.h"
 
+class ACharacter;
 class UAnimMontage;
+class UAnimSequence;
 class UGTPHealthComponent;
+
+/** One punch as it is seen (DefaultGame.ini, section GTPCombatMeleeComponent, +Punches=). */
+USTRUCT()
+struct FGTPPunch
+{
+	GENERATED_BODY()
+
+	/** A sequence on the player's skeleton. */
+	UPROPERTY()
+	FSoftObjectPath Clip;
+
+	/** Where in the clip the fist is furthest (s); 0: not measured, a third of the clip is taken. */
+	UPROPERTY()
+	float HitSeconds = 0.f;
+
+	UPROPERTY()
+	float PlayRate = 1.5f;
+};
 
 /**
  * Bare-hands fighting for one body (player first; police and shop staff can use it):
@@ -51,6 +71,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Melee")
 	bool IsBusy() const { return Fighter.IsBusy(); }
 
+	/**
+	 * Punch Index (0 to 2) seen on any body with the player's skeleton, in the upper-body layer: the fist arrives after
+	 * LandsIn seconds. False when its clip is not there (the blow itself does not depend on it).
+	 */
+	static bool PlayPunch(ACharacter& Body, int32 Index, float LandsIn);
+
+	/** Clips of punches the game has: the help on screen names the punch only when it can be seen. */
+	static int32 CountPunches();
+
+	/** The words of a control in the help: without the punch when it cannot be seen. */
+	static const char* HelpKey(const char* Action);
+
+	/** Seconds from the click to the blow of a visible punch (light one). */
+	static float GetPunchLandsIn() { return GetDefault<UGTPCombatMeleeComponent>()->PunchLandsIn; }
+
 	/** Clips by name: AM_Punch_1..3, AM_Dodge_F/B/L/R, AM_Guard, AM_Block, AM_Takedown, AM_Takedown_Victim. */
 	UPROPERTY(EditAnywhere, Category = "Melee")
 	TMap<FName, TSoftObjectPtr<UAnimMontage>> Clips;
@@ -59,6 +94,21 @@ protected:
 	/** Dodge push (cm/s, horizontal). */
 	UPROPERTY(Config)
 	float DodgeSpeedCmS = 650.f;
+
+	/** The punches as they are seen, in the order of the combo. */
+	UPROPERTY(Config)
+	TArray<FGTPPunch> Punches;
+
+	/** Seconds from the click to the blow once the punches can be seen: the light ones, then the heavy one. */
+	UPROPERTY(Config)
+	float PunchLandsIn = 0.2f;
+
+	UPROPERTY(Config)
+	float HeavyLandsIn = 0.28f;
+
+	/** The upper-body layer of the player's animation blueprint; without it the whole body plays the clip. */
+	UPROPERTY(Config)
+	FName PunchSlot = TEXT("UpperBody");
 
 	/** Half-angle of the arc a blow sweeps in front (degrees). */
 	UPROPERTY(Config)
@@ -75,7 +125,21 @@ private:
 	UGTPHealthComponent* GetHealth() const;
 	float GetStamina() const;
 	void PlayClip(FName Name);
+	void ShowPunch();
+	void WatchFist(bool bBlowLands);
 	void Wake() { SetComponentTickEnabled(true); }
 
+	/** Kept in memory for every body that punches. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> LoadedPunches;
+
 	GTPMelee::FFighter Fighter;
+
+	/** The fist watched while a punch plays, for the log: how far ahead it went, when, and when the blow landed. */
+	int32 WatchedPunch = INDEX_NONE;
+	double PunchStart = 0.0;
+	float FistFurthest = 0.f;
+	float FistFurthestAt = 0.f;
+	float BlowAt = -1.f;
+	FName FurthestHand;
 };

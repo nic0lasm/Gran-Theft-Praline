@@ -1,6 +1,7 @@
 #include "GTPMenuWidgets.h"
 
 #include "GTPAudioMix.h"
+#include "GTPCombatMelee.h"
 
 #include "GTPControls.h"
 #include "GTPGameInstance.h"
@@ -357,7 +358,7 @@ FText UGTPControlsMenuWidget::GetSubtitle() const
 		}
 		const FString KeyboardKeys = FString(UTF8_TO_TCHAR(GTPUI::KeyName(bQwerty ? Row.Qwerty : Row.Azerty, GTPGetLanguage())));
 		const FString GamepadKeys = FString(UTF8_TO_TCHAR(GTPUI::KeyName(Row.Gamepad, GTPGetLanguage())));
-		Lines += FString::Printf(TEXT("%s : %s"), *GTPLocString(Row.ActionKey), *KeyboardKeys);
+		Lines += FString::Printf(TEXT("%s : %s"), *GTPLocString(UGTPCombatMeleeComponent::HelpKey(Row.ActionKey)), *KeyboardKeys);
 		if (GamepadKeys != TEXT("-"))
 		{
 			Lines += TEXT("  |  ") + GamepadKeys;
