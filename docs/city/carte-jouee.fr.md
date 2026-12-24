@@ -87,6 +87,15 @@ laissés tels quels et nommés dans `left` : des chemins sans place libre à moi
 Rue des Archers à l'ouest de la rue Édouard-Herriot, le trottoir sud n'a que 50 cm par endroits entre le mur et la voie :
 les passants du chemin 390 y vont l'un derrière l'autre, au bord de la chaussée.
 
+Enfin, `python tools/city/walkways_on_square.py --map L_City_RueDeLaRepublique` donne ses chemins de passants à la place
+Bellecour, qui n'en avait aucun à l'ouest de x = -13000 : les traversées, les bords, les promenades des jardins, le tour de la
+statue et de la grande roue, les trottoirs des quatre côtés et le début des rues de l'ouest et du sud (tracés dans
+`tools/city/square_walks.json`). Il garde le fichier trouvé (`.before-square.csv`), `--undo` le rend, et il faut le rendre avant de
+relancer l'un des deux autres. Attendu : 94 chemins dont 12 passages, 3 351 m, `not_joined` vide, autant de réseaux avant qu'après,
+et de la place pour plus de 290 passants entre 25 et 120 m du joueur où qu'il soit sur la place. `--check --square <place-bellecour>
+--ground <sol-bellecour-2>` mesure chaque chemin contre les arbres, bancs, lampadaires, haies, bassins, monuments, murs et voies :
+`bad` doit rester vide. Les hauteurs ne sont pas dans ce fichier : le jeu cherche le sol sous chaque passant.
+
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
