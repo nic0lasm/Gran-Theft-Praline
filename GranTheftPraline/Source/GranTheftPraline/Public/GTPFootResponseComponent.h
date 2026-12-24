@@ -52,10 +52,18 @@ private:
 	/** Between whatever the movement already waits for (the Blueprint's own update) and the movement. */
 	void LinkTicks();
 	void Unlink();
-	void TurnBody();
+	void TurnBody(float DeltaTime);
+	/** Tells the sample's animation that he aims: it then turns his feet on the spot when the view leaves them behind. */
+	void TurnFeet(ACharacter& Body, bool bAims, float DeltaTime);
 
 	TWeakObjectPtr<ACharacter> Character;
 	int32 LinksLeft = 0;
 	bool bTold = false;
 	bool bTurnTold = false;
+
+	/** One aim on the spot: how far the hips were off the view (degrees), and how long beyond 70. */
+	float AimStillSeconds = 0.f;
+	float AimTwistMost = 0.f;
+	float AimTwistSeconds = 0.f;
+	int32 AimTwistsTold = 0;
 };

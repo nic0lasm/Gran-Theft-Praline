@@ -200,16 +200,22 @@ void UGTPCameraModeComponent::ApplyToPawn(APawn* Pawn, bool bEnable)
 	}
 }
 
-FBoolProperty* UGTPCameraModeComponent::FindWantsToStrafe(APawn* Pawn, void*& OutState)
+FBoolProperty* UGTPCameraModeComponent::FindInputFlag(APawn* Pawn, const TCHAR* Prefix, void*& OutState)
 {
 	OutState = nullptr;
 	FStructProperty* InputState = Pawn ? CastField<FStructProperty>(Pawn->GetClass()->FindPropertyByName(TEXT("CharacterInputState"))) : nullptr;
-	if (!InputState)
+	FBoolProperty* Flag = InputState ? CastField<FBoolProperty>(FindPropertyByPrefix(InputState->Struct, Prefix)) : nullptr;
+	if (Flag)
 	{
-		return nullptr;
+		OutState = InputState->ContainerPtrToValuePtr<void>(Pawn);
 	}
-	FBoolProperty* Strafe = CastField<FBoolProperty>(FindPropertyByPrefix(InputState->Struct, TEXT("WantsToStrafe")));
-	if (!Strafe)
+	return Flag;
+}
+
+FBoolProperty* UGTPCameraModeComponent::FindWantsToStrafe(APawn* Pawn, void*& OutState)
+{
+	FBoolProperty* Strafe = FindInputFlag(Pawn, TEXT("WantsToStrafe"), OutState);
+	if (!Strafe && Pawn && Pawn->GetClass()->FindPropertyByName(TEXT("CharacterInputState")))
 	{
 		// Asked for every frame on foot: said once.
 		static bool bSaid = false;
@@ -218,9 +224,7 @@ FBoolProperty* UGTPCameraModeComponent::FindWantsToStrafe(APawn* Pawn, void*& Ou
 			bSaid = true;
 			UE_LOG(LogGTPCameraMode, Warning, TEXT("CharacterInputState has no WantsToStrafe member"));
 		}
-		return nullptr;
 	}
-	OutState = InputState->ContainerPtrToValuePtr<void>(Pawn);
 	return Strafe;
 }
 

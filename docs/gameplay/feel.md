@@ -120,6 +120,11 @@ legs back when he comes back.
   it goes, and faces the view in first person, when aiming, fighting and for a second after a shot
   (`GTPFootFeel::FacesView`; `bTurnToMove=False` in `DefaultGame.ini` gives the former way back). Three more runs: 90 % of
   500 cm/s the other way after 0.33 to 0.34 s, the other lines unchanged.
+- **Aiming on the spot, his waist was wrung round**: the chest followed the view, the feet stayed. The sample's animation
+  turns them with a step from 50 degrees on, for somebody who "wants to aim" (`CharacterInputState.WantsToAim`), and nobody
+  told it. `UGTPFootResponseComponent::TurnFeet` does; `-AimTurn=0`: feet left alone, as before. The log says after each
+  aim: `on foot: aimed 6.0 s on the spot, hips 58 degrees off the view at most, 0.0 s beyond 70`. And the arms come down
+  with the gun put away (`UGTPWeaponComponent::SetDrawn`): they stayed up during an arrest and after it.
 - **The car hardly slides**: 2 degrees at most in a corner. If the player finds it glued to the road, the grip of the rear
   tyres is the first setting to go back to.
 - The first runs, in a street, had shown a spin at the handbrake turn (143 to 148 degrees, rolling backwards): the helps

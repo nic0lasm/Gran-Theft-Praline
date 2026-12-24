@@ -5,8 +5,11 @@
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPWeapon.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPFootResponse, Log, All);
@@ -66,7 +69,7 @@ void UGTPFootResponseComponent::Unlink()
 	Character.Reset();
 }
 
-void UGTPFootResponseComponent::TurnBody()
+void UGTPFootResponseComponent::TurnBody(float DeltaTime)
 {
 	ACharacter* Body = Character.Get();
 	void* State = nullptr;
@@ -89,6 +92,50 @@ void UGTPFootResponseComponent::TurnBody()
 			GTP_TRACE(LogGTPFootResponse, TEXT("on foot: the body now %s (the character came with the other way)"), bFaces ? TEXT("faces the view") : TEXT("turns to where it goes"));
 		}
 	}
+	TurnFeet(*Body, Weapon && Weapon->IsAiming(), DeltaTime);
+}
+
+void UGTPFootResponseComponent::TurnFeet(ACharacter& Body, bool bAims, float DeltaTime)
+{
+	// The sample's animation keeps the feet where they are while the body turns on the spot, and turns them with a step of
+	// its own from 50 degrees on, but only for somebody who "wants to aim". Nobody told it: the chest followed the view and
+	// the hips did not, up to a waist wrung round.
+	static const bool bTurnFeet = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("AimTurn="), Value);
+		return Value != 0;
+	}();
+	void* State = nullptr;
+	const FBoolProperty* Aim = bTurnFeet ? UGTPCameraModeComponent::FindInputFlag(&Body, TEXT("WantsToAim"), State) : nullptr;
+	if (Aim && Aim->GetPropertyValue_InContainer(State) != bAims)
+	{
+		Aim->SetPropertyValue_InContainer(State, bAims);
+	}
+
+	// Measured all the same: the hips (across the two thighs) against the view, while he aims without walking.
+	static const FName ThighLeft(TEXT("thigh_l"));
+	static const FName ThighRight(TEXT("thigh_r"));
+	const USkeletalMeshComponent* Skin = Body.GetMesh();
+	if (bAims && Skin && Body.GetVelocity().SizeSquared2D() < 100.0 && Skin->DoesSocketExist(ThighLeft) && Skin->DoesSocketExist(ThighRight))
+	{
+		const FVector Across = Skin->GetSocketLocation(ThighRight) - Skin->GetSocketLocation(ThighLeft);
+		const FVector Hips = FVector::CrossProduct(Across, FVector::UpVector).GetSafeNormal2D();
+		const FVector View = FRotator(0.0, Body.GetControlRotation().Yaw, 0.0).Vector();
+		const float Twist = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hips, View), -1.0, 1.0))));
+		AimStillSeconds += DeltaTime;
+		AimTwistMost = FMath::Max(AimTwistMost, Twist);
+		AimTwistSeconds += Twist > 70.f ? DeltaTime : 0.f;
+	}
+	else if (!bAims && AimStillSeconds > 0.f)
+	{
+		if (AimStillSeconds > 1.f && AimTwistsTold < 20)
+		{
+			++AimTwistsTold;
+			GTP_TRACE(LogGTPFootResponse, TEXT("on foot: aimed %.1f s on the spot, hips %.0f degrees off the view at most, %.1f s beyond 70 (feet %s)"), AimStillSeconds, AimTwistMost,
+				AimTwistSeconds, Aim ? TEXT("told to turn") : bTurnFeet ? TEXT("NOT told: no WantsToAim") : TEXT("left alone, -AimTurn=0"));
+		}
+		AimStillSeconds = AimTwistMost = AimTwistSeconds = 0.f;
+	}
 }
 
 void UGTPFootResponseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -104,7 +151,7 @@ void UGTPFootResponseComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		--LinksLeft;
 		LinkTicks();
 	}
-	TurnBody();
+	TurnBody(DeltaTime);
 	if (!Movement->IsMovingOnGround())
 	{
 		return;

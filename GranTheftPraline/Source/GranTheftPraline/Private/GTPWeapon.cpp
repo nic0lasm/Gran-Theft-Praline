@@ -246,11 +246,16 @@ void UGTPWeaponComponent::SetDrawn(bool bDraw)
 	{
 		return;
 	}
+	if (!bDraw)
+	{
+		// While it still counts as out: once put away nobody "is aiming", nothing was seen to end, and the arms stayed up
+		// with no gun in them during the arrest and after it.
+		SetAiming(false);
+	}
 	bDrawn = bDraw;
 	SetComponentTickEnabled(bDrawn);
 	if (!bDrawn)
 	{
-		SetAiming(false);
 		GTPWeapon::ReleaseTrigger(Loadout.State());
 		CancelReload();
 	}
