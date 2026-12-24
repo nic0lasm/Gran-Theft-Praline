@@ -417,7 +417,7 @@ happens. From afar (stand-ins) he stands before the bench. Expected on a film: f
 of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
 
 **They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the
-step he was at (0.45 s, about 30 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
+step he was at (0.6 s, about 45 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
 a crossing, and turns at 170 degrees a second at most where he stands, 330 along a corner, 720 when he runs away. While he turns
 on the spot his feet lift: a part of the walk is mixed in, the more the faster he turns (`GTPGait::TurnTo`, `TurningSteps`).
 

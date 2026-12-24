@@ -450,7 +450,7 @@ Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le doss
 benches » compte les bancs, leurs places et les gens assis.
 
 **Ils s'arrêtent sur un pas et tournent sur leurs pieds** (`-CrowdEase=0` : en une image, comme avant) : celui qui doit
-s'arrêter finit le pas commencé (0,45 s, 30 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
+s'arrêter finit le pas commencé (0,6 s, 45 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
 ralentit sur les 70 derniers centimètres avant sa place à un passage, et tourne à 170 degrés par seconde au plus sur place, 330
 dans un coin de rue, 720 quand il fuit. Quand il tourne sur place, ses pieds se lèvent : une part de la marche est mélangée,
 d'autant plus qu'il tourne vite (`GTPGait::TurnTo`, `TurningSteps`).
