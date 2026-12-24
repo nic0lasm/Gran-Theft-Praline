@@ -641,6 +641,90 @@ void AGTPVehicle::OnConstruction(const FTransform& Transform)
 	}
 }
 
+int32 AGTPVehicle::FitWheels(const TArray<TObjectPtr<UStaticMesh>>& Meshes)
+{
+	for (UStaticMeshComponent* Old : FittedWheels)
+	{
+		if (Old)
+		{
+			Old->DestroyComponent();
+		}
+	}
+	FittedWheels.Reset();
+	FittedWheelRest.Reset();
+	const UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	USkeletalMeshComponent* Body = GetMesh();
+	USkinnedAsset* Asset = Body ? Body->GetSkinnedAsset() : nullptr;
+	if (!Move || !Asset)
+	{
+		return 0;
+	}
+	int32 Fitted = 0;
+	for (int32 Index = 0; Index < Move->WheelSetups.Num(); ++Index)
+	{
+		const FName BoneName = Move->WheelSetups[Index].BoneName;
+		UStaticMesh* WheelMesh = Meshes.IsValidIndex(Index) ? Meshes[Index].Get() : nullptr;
+		UStaticMeshComponent* Wheel = nullptr;
+		FVector Rest = FVector::ZeroVector;
+		if (WheelMesh && Asset->GetRefSkeleton().FindBoneIndex(BoneName) != INDEX_NONE)
+		{
+			Rest = Asset->GetComposedRefPoseMatrix(BoneName).GetOrigin();
+			Wheel = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			Wheel->SetMobility(EComponentMobility::Movable);
+			Wheel->SetStaticMesh(WheelMesh);
+			Wheel->SetupAttachment(Body);
+			Wheel->SetRelativeLocation(Rest);
+			Wheel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Wheel->SetGenerateOverlapEvents(false);
+			Wheel->SetCanEverAffectNavigation(false);
+			Wheel->SetCastShadow(true);
+			// The livery's band is projected through the car: not on its tyres. Out of ray tracing as the skinned car is.
+			Wheel->bReceivesDecals = false;
+			Wheel->bVisibleInRayTracing = false;
+			Wheel->PrimaryComponentTick.bCanEverTick = false;
+			Wheel->ComponentTags = {TEXT("GTPWheel")};
+			Wheel->RegisterComponent();
+			++Fitted;
+		}
+		FittedWheels.Add(Wheel);
+		FittedWheelRest.Add(Rest);
+	}
+	return Fitted;
+}
+
+void AGTPVehicle::SetWheelShadows(bool bShadow)
+{
+	for (UStaticMeshComponent* Wheel : FittedWheels)
+	{
+		if (Wheel && static_cast<bool>(Wheel->CastShadow) != bShadow)
+		{
+			Wheel->SetCastShadow(bShadow);
+		}
+	}
+}
+
+void AGTPVehicle::TurnWheels()
+{
+	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	if (FittedWheels.Num() == 0 || !Move || !Move->PhysicsVehicleOutput().IsValid())
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < FittedWheels.Num(); ++Index)
+	{
+		UStaticMeshComponent* Wheel = FittedWheels[Index];
+		const UChaosVehicleWheel* Physics = Move->Wheels.IsValidIndex(Index) ? Move->Wheels[Index].Get() : nullptr;
+		if (!Wheel || !Physics || !Wheel->IsVisible())
+		{
+			continue;
+		}
+		// The same three figures, put together the same way, as Chaos's own wheel animation (UVehicleAnimationInstance).
+		const FRotator Turned(Physics->GetRotationAngle(), Physics->GetSteerAngle(), 0.f);
+		const FVector Lift = -Physics->GetSuspensionAxis() * Physics->GetSuspensionOffset();
+		Wheel->SetRelativeLocationAndRotation(FittedWheelRest[Index] + Lift, Turned.Quaternion());
+	}
+}
+
 int32 AGTPVehicle::SetPaint(const FLinearColor& Colour, int32 Mode, float LookUp)
 {
 	static const FName PaintSlot(TEXT("veh_carPaint"));
@@ -1907,6 +1991,7 @@ void AGTPVehicle::Tick(float DeltaSeconds)
 	}
 	RunLaunchTest();
 	ProbeDrive();
+	TurnWheels();
 	if ((State == EGTPVehicleState::Driven && IsLocallyControlled() && bPlayerAssist) || HasAIDriver())
 	{
 		PutBackOnWheels(DeltaSeconds);
