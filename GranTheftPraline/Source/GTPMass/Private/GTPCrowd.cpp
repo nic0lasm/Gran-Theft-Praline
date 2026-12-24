@@ -19,6 +19,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Engine/Texture.h"
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
@@ -1963,11 +1964,42 @@ void UGTPCrowdSubsystem::FindHair()
 		!bGrooms ? TEXT("off (-CrowdGrooms=0)") : (bCrowdGroomCards ? TEXT("as hair cards, only those that have cards") : TEXT("as the asset's own levels")), CrowdGroomDistance / 100.f);
 }
 
+void UGTPCrowdSubsystem::KeepLampsOffHair()
+{
+	int32 Lamps = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CrowdHairLamps="), Lamps) && Lamps != 0)
+	{
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: lit by every lamp (-CrowdHairLamps=1)"));
+		return;
+	}
+	// The sun is given the hair's channel on top of its own, before any hair leaves the common one: without a sun that
+	// took it, hair stays as it was rather than black by day.
+	int32 Suns = 0;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		TInlineComponentArray<UDirectionalLightComponent*> Lights(*It);
+		for (UDirectionalLightComponent* Light : Lights)
+		{
+			// Not the moon (atmosphere light 1): it casts no shadow either. Nor by its shadow: the sun has none at night.
+			if (Light && !(Light->IsUsedAsAtmosphereSunLight() && Light->GetAtmosphereSunLightIndex() == 1))
+			{
+				Light->LightingChannels.bChannel1 = true;
+				Light->MarkRenderStateDirty();
+				++Suns;
+			}
+		}
+	}
+	bHairOffLamps = Suns > 0;
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: %s (%d directional lights took the hair's channel)"),
+		bHairOffLamps ? TEXT("lit by the sun and the sky, not by lamps") : TEXT("lit by every lamp: NO SUN took the hair's channel"), Suns);
+}
+
 void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 {
 	if (!bHairLooked)
 	{
 		FindHair();
+		KeepLampsOffHair();
 	}
 	USkeletalMeshComponent* Face = Actor ? Actor->GetFace() : nullptr;
 	if (!Face)
@@ -2161,6 +2193,16 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		UObject* Mesh = Style->Mesh.TryLoad();
 		Hair = Actor->SetHair(Cast<UStaticMesh>(Mesh), Cast<USkeletalMesh>(Mesh));
 		Tint(Hair, FString::Printf(TEXT("far mesh %s (%s)"), *Style->Mesh.GetAssetName(), Style->bMeshIsSkinned ? TEXT("skinned") : TEXT("fixed to the head bone")));
+	}
+	// Hair lets light through from behind, ten times what a grey wall gives back, and headlights and street lamps cast no
+	// shadow: they went through the head and lit the whole hair of whoever stood between them and the camera, white, blond or
+	// pink above a dark face (views 27 and 32 of 24/12). The hair leaves the channel of the lamps.
+	for (UMeshComponent* Lit : {Groom, Hair})
+	{
+		if (Lit && bHairOffLamps)
+		{
+			Lit->SetLightingChannels(false, true, false);
+		}
 	}
 	NoHeadMaterial += bHeadMaterial ? 0 : 1;
 	HairPainted += bPainted ? 1 : 0;

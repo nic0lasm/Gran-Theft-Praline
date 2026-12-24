@@ -396,6 +396,9 @@ private:
 	void LookAtCars();
 	void FindHair();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
+
+	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
+	void KeepLampsOffHair();
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
@@ -572,6 +575,7 @@ private:
 	int32 WithoutShoesWomen = 0;
 	bool bHair = true;
 	bool bHairLooked = false;
+	bool bHairOffLamps = false;
 	int32 Dressed = 0;
 	int32 HairPainted = 0;
 	int32 HairMeshes = 0;
