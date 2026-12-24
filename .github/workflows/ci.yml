@@ -274,6 +274,12 @@ jobs:
           /tmp/feel_test
           printf '#include "GTPDriveFeel.h"\n#include "GTPFootFeel.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
+      - name: On foot against a bench, a wall, a corner (nobody runs on the spot)
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/foot_block_test/foot_block_test.cpp -o /tmp/foot_block_test
+          /tmp/foot_block_test
+          printf '#include "GTPFootBlock.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Car following (IDM)
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/idm_test/idm_test.cpp -o /tmp/idm_test

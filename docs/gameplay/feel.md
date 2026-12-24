@@ -67,6 +67,18 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   0.8 s of reversing; the view inside turns with the car.
 - **On foot** (`UGTPFootResponseComponent`): least acceleration and ground friction, put in after the sample Blueprint's
   update and before the movement.
+- **Held against something** (same component, rules in `GTPFootBlock.h`): on 2026-12-24 the hero ran on the spot against a
+  bench for 16 s, moving at 10 cm/s: the animation follows what the key asks, not what the body does. Now what the key asks
+  is changed before the movement reads it. His shape is swept ahead over the room he needs to stop, the floor followed so
+  that stairs and slopes are no wall. Something under his chest that ends within 160 cm to one side (50 cm if higher) is
+  gone round; against the rest he slows down, stops when he pushes within 12 degrees of straight at it, and goes along it
+  otherwise, at the pace the wall leaves him. In a corner, or held by something no look finds, he stops and tries again
+  every 1.5 s. Bins and signs he can knock over, rolling things and passing cars do not hold him back. While he aims, fights
+  or looks in first person he is never led round. No hand goes to the wall: there is no clip for it. `-FootBlock=0` (or
+  `bAnswerObstacles=False`) goes back. Lines `foot block: ...`; once a minute the time on foot, the time run on the spot
+  (asked for a pace over four times the real one), the longest and against what: counted with the switch off too. Model,
+  before then after: bench 4.3 then 0 s of 5, wall 4.3 then 0 s, corner of two walls 5.2 then 0.9 s of 6
+  (`tools/vehicles/foot_block_test`). Not yet seen in the game.
 - **Keys**: `IMC_Combat_Fight` (while aiming or guarding: Space or X dodges) and `IMC_Combat_Gun` (gun drawn: B reloads)
   take the key over and consume it.
 - **Never shut in** (`UGTPShutInGuard`, rules in `GTPShutInLogic.h`): on 2026-12-23 a van and a car stopped with their
