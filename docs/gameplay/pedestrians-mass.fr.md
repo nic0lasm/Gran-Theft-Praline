@@ -408,13 +408,18 @@ une image, avec les mêmes grandes enjambées à toutes les vitesses.
 | `-CrowdGait=` | Les boucles sont mélangées en 0,3 s (`UGTPPersonAnim`, sans blueprint d'animation). La marche est mêlée à l'attente pour raccourcir les pas, et jouée au rythme de la vitesse à laquelle on le voit avancer, poussées comprises (`GTPGait::StrideFor`). La vitesse pour laquelle une boucle est faite est lue sur les pieds de ceux qui la jouent. Qui regarde un accident reste debout et regarde : il ne se recroqueville plus. |
 | `-CrowdTraffic=` | Les traversées voient le trafic à toute vitesse, sauf une voiture retenue par un feu rouge. Les conducteurs savent qui est sur une traversée (`GTPStreetPeople.h`) et s'arrêtent pour qui est sur leur chemin ou y sera avant qu'ils soient passés (`GTPPersonAhead.h`). |
 
+Le film du même trajet en a montré une de plus : tous ceux qui sont près du joueur marchaient le corps tourné d'un quart
+de tour, en crabe. Les corps du pack regardent vers +Y comme le mannequin, et étaient posés comme s'ils regardaient vers
++X (`-CrowdBodyYaw=0` pour revenir ; -90 sinon). Et qui marche est tourné vers où il va vraiment, pas le long de son
+trottoir (`GTPWalk::WayGone`, avec `-CrowdPurpose`) : 8,0 puis 0,6 % de la marche à plus de 30 degrés, hors du jeu.
+
 Hors du jeu, sur les trottoirs de la ville (`tools/pedestrians/walk_purpose_test.cpp <Carte>.walkways.csv`), par personne
 et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,35, et 47 puis 65 m de l'endroit où il était
 une minute avant. Les autres essais : `gait_test.cpp`, `person_ahead_test.cpp`.
 
 Dans le journal toutes les dix secondes : « crowd: appeared before the player's eyes within 110 m » (0 attendu), « crowd:
-bodies: ... not drawn » (0 attendu), « crowd: feet: a foot on the ground slides at ... cm/s », « crowd: crossings: ...
-waiting at the kerb » et, pour les voitures, « a person » parmi ce qui les retient.
+bodies: ... not drawn » (0 attendu), « crowd: feet: a foot on the ground slides at ... cm/s », « crowd: bodies look ...
+degrees off the way they go » (moins de 15 attendu), « crowd: crossings: ... waiting at the kerb » et, pour les voitures, « a person » parmi ce qui les retient.
 
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)
 

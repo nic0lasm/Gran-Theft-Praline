@@ -1179,6 +1179,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					D = GTPWalk::FPoint{FMath::Cos(FMath::DegreesToRadians(W.Yaw)), FMath::Sin(FMath::DegreesToRadians(W.Yaw))};
 				}
 			}
+			else if (Settings.bPurpose && R.bMoving)
+			{
+				D = GTPWalk::WayGone(GTPWalk::FPoint{static_cast<float>(Previous.X), static_cast<float>(Previous.Y)}, P, D, Dt, W.Speed);
+			}
 			const float Target = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
 			W.Yaw = FMath::RInterpTo(FRotator(0.f, W.Yaw, 0.f), FRotator(0.f, Target, 0.f), Dt, 8.f).Yaw;
 			W.Location = FVector(P.X, P.Y, 0.f);
@@ -1472,6 +1476,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	// -CrowdNear=N: the number of full characters, to measure what they cost without a new build (24 until candidate 65).
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNear="), NearCount);
 	NearCount = FMath::Clamp(NearCount, 0, 96);
+	float BodyYaw = MeshYawOffset;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdBodyYaw="), BodyYaw);
 	const bool bSexes = bUnseen && bAssembled && bFarPeople;
 	const int32 Bodies = NearCount > 0 && bSexes ? NearCount + FMath::Clamp(NearSpare, 0, 32) : NearCount;
 	for (int32 Slot = 0; Slot < Bodies; ++Slot)
@@ -1489,8 +1495,10 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 			DressFromCitySample(Actor);
 			NextSex = INDEX_NONE;
 		}
-		// The mannequin faces +Y, the MetaHuman bodies of the pack face +X.
-		Actor->GetBody()->SetRelativeRotation(FRotator(0.f, bAssembled ? 0.f : MeshYawOffset, 0.f));
+		// The mannequin and the bodies of the pack face +Y, as the officers in the same bodies (UniformYawOffset). The
+		// pack's were taken to face +X: everybody near the player walked a quarter turn off his way, like a crab
+		// (film of 24/12). -CrowdBodyYaw=0 goes back; the line "crowd: bodies look" tells.
+		Actor->GetBody()->SetRelativeRotation(FRotator(0.f, bAssembled ? BodyYaw : MeshYawOffset, 0.f));
 		Actor->ApplyLook(ReactionRng.Range(1.f - HeightSpread, 1.f + HeightSpread), FLinearColor::White, {FName(TEXT("Tint"))}, ReactionRng.Range(0.92f, 1.08f));
 		Actor->SetDetail(false, false, -1);
 		if (UGTPThreatSubsystem::IsEnabled())
@@ -2075,6 +2083,14 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlideSum = 0.0;
 				SlideCount = 0;
 			}
+			if (LookCount > 0)
+			{
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies look %.0f degrees off the way they go on average, by their shoulders (%d looked at, %.1f %% over 45)"),
+					LookSum / LookCount, LookCount, 100.0 * LookAstray / LookCount);
+				LookSum = 0.0;
+				LookCount = 0;
+				LookAstray = 0;
+			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
 				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
 			// And of the bodies thrown by the player's car: none higher than a car's roof, none left lying on a car.
@@ -2231,6 +2247,28 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPG
 	Legs.bFeet = true;
 }
 
+void UGTPCrowdSubsystem::ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way)
+{
+	static const FName Bones[2] = {FName(TEXT("clavicle_l")), FName(TEXT("clavicle_r"))};
+	const USkeletalMeshComponent* Body = Actor.GetBody();
+	if (!Body || !Body->WasRecentlyRendered(0.1f) || Body->GetBoneIndex(Bones[0]) == INDEX_NONE || Body->GetBoneIndex(Bones[1]) == INDEX_NONE)
+	{
+		return;
+	}
+	// From the left shoulder to the right one; what is before him is at a right angle to it (x forward, y right, z up).
+	const FVector Side = (Body->GetSocketLocation(Bones[1]) - Body->GetSocketLocation(Bones[0])).GetSafeNormal2D();
+	const FVector Look = FVector::CrossProduct(Side, FVector::UpVector);
+	const FVector Goes = Way.GetSafeNormal2D();
+	if (Look.IsNearlyZero() || Goes.IsNearlyZero())
+	{
+		return;
+	}
+	const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Look, Goes), -1.0, 1.0)));
+	LookSum += Off;
+	++LookCount;
+	LookAstray += Off > 45.0 ? 1 : 0;
+}
+
 void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime)
 {
 	FLegs& Legs = NearLegs[Slot];
@@ -2243,6 +2281,10 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	else if (DeltaTime > UE_KINDA_SMALL_NUMBER)
 	{
 		const float Went = FMath::Min(static_cast<float>(FVector::Dist2D(Drawn, Legs.Place)) / DeltaTime, 700.f);
+		if (Went > 60.f && Legs.bWalks && PlayerDistance < 2500.f)
+		{
+			ReadShoulders(*Actor, Drawn - Legs.Place);
+		}
 		Legs.Speed += (Went - Legs.Speed) * (1.f - FMath::Exp(-DeltaTime / 0.12f));
 	}
 	Legs.Place = Drawn;

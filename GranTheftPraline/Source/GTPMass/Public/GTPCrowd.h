@@ -542,6 +542,11 @@ private:
 	GTPGait::FFootSpeed RunFeet;
 	double SlideSum = 0.0;
 	int32 SlideCount = 0;
+	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
+	double LookSum = 0.0;
+	int32 LookCount = 0;
+	int32 LookAstray = 0;
+	void ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way);
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
 	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);

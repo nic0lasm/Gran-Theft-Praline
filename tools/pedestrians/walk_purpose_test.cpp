@@ -232,6 +232,44 @@ int main(int Count, char** Values)
 	Check(After.Turned < 0.3 && After.Turned < Before.Turned * 0.5, "people who turn round, a person and a minute", After.Turned);
 	Check(After.Went > 60.0 && After.Went > Before.Went * 1.05, "metres from where he was a minute before", After.Went);
 	Check(After.Fastest < 340.0, "nobody jumps from a side to the other (fastest, cm/s)", After.Fastest);
+	// Where the body looks and where he goes: the first follows the second as the game turns it (8 a second).
+	{
+		FSettings S;
+		S.bPurpose = true;
+		FRng Rng(11);
+		const float Dt = 1.f / 60.f;
+		double Off[2] = {0.0, 0.0};
+		long Steps = 0;
+		for (int i = 0; i < 60; ++i)
+		{
+			FWalker W;
+			Place(G, W, Rng, S);
+			FPoint Was, Way;
+			Locate(G, W, Was, Way);
+			float Yaw[2] = {std::atan2(Way.Y, Way.X), std::atan2(Way.Y, Way.X)};
+			for (int k = 0; k < 60 * 120; ++k)
+			{
+				const bool bMoves = Step(G, W, Dt, Rng, S, false).bMoving;
+				FPoint At;
+				Locate(G, W, At, Way);
+				float Speed = 0.f;
+				const FPoint Gone = bMoves ? WayGone(Was, At, Way, Dt, Speed) : Way;
+				const FPoint Looks[2] = {Way, Gone};
+				const bool bCounts = bMoves && Speed > 0.f;
+				Steps += bCounts ? 1 : 0;
+				for (int Mode = 0; Mode < 2; ++Mode)
+				{
+					const float Turn = std::remainder(std::atan2(Looks[Mode].Y, Looks[Mode].X) - Yaw[Mode], 6.2831853f);
+					Yaw[Mode] += Turn * 8.f * Dt;
+					const float Astray = std::fabs(std::remainder(std::atan2(At.Y - Was.Y, At.X - Was.X) - Yaw[Mode], 6.2831853f));
+					Off[Mode] += bCounts && Astray > 0.5236f ? 1.0 : 0.0;
+				}
+				Was = At;
+			}
+		}
+		std::printf("     body over 30 degrees off the way gone: %.2f %% of the walk turned along the walkway, %.2f %% turned where he goes\n", 100.0 * Off[0] / Steps, 100.0 * Off[1] / Steps);
+		Check(100.0 * Off[1] / Steps < 1.0 && Off[1] < Off[0], "people who go sideways (part of the walk, %)", 100.0 * Off[1] / Steps);
+	}
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

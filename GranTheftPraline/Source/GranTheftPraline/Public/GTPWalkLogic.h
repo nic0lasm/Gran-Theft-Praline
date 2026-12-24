@@ -1012,6 +1012,26 @@ inline void Locate(const FGraph& G, const FWalker& W, FPoint& OutPos, FPoint& Ou
 	OutDir = D;
 }
 
+/**
+ * The way somebody who walks turns his body: where he really goes, not where his walkway points. On the short pieces
+ * round a corner, and where he changes sides, he goes across the line as much as along it: turned along it he went
+ * sideways with his back to where he was going (film of 24/12). Before and Now: his places Dt apart; Along: the
+ * walkway's way. OutSpeed: how fast he goes over the ground (cm/s), for his steps; left as it is where he hardly
+ * moves or was moved at once.
+ */
+inline FPoint WayGone(const FPoint& Before, const FPoint& Now, const FPoint& Along, float Dt, float& OutSpeed)
+{
+	const float Dx = Now.X - Before.X;
+	const float Dy = Now.Y - Before.Y;
+	const float Gone = std::sqrt(Dx * Dx + Dy * Dy);
+	if (Dt <= 0.f || Gone < 30.f * Dt || Gone > 900.f * Dt)
+	{
+		return Along;
+	}
+	OutSpeed = Gone / Dt;
+	return {Dx / Gone, Dy / Gone};
+}
+
 /** Direction the walker faces: the facade while looking at a window, else the walking direction. */
 inline FPoint Facing(const FGraph& G, const FWalker& W)
 {
