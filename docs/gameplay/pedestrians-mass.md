@@ -413,7 +413,10 @@ a ball let down on its triangles: that tells the height of the seat, and its fro
 `tools/pedestrians/seat_test.cpp`). Somebody without a bag walks to a free place, turns his back to it and sits for 25 to 100 s:
 his hips go back and down onto the seat in 1.5 s while his feet stay where they are, and the legs are bent to join them, so no
 animation has to fit the bench. He reads his phone, calls, or has his hands on his knees. He is up in 0.45 s when something
-happens. From afar (stand-ins) he stands before the bench. Expected on a film: feet still, hips on the wood, nobody in the back
+happens. From afar (stand-ins) he stands before the bench. The seat is the widest level part between 31 and 63 cm (the wooden
+bench of the town has it at 59), the back what is 14 cm higher beside it; on a high seat he sits nearer to its edge, so that his
+feet stay on the ground. Four benches of the town are also known by their heights (`GTPSeat::KnownBenches`), for a build where only
+one hull is met; the log says once for each mesh what was read ("crowd: bench SM_..."). Expected on a film: feet still, hips on the wood, nobody in the back
 of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
 
 **They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the

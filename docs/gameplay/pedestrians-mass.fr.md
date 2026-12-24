@@ -445,7 +445,11 @@ travers, en 13 points, avec une boule descendue sur ses triangles : on en tire l
 (`GTPSeat.h`, `tools/pedestrians/seat_test.cpp`). Quelqu'un sans sac marche jusqu'à une place libre, lui tourne le dos et
 s'assoit 25 à 100 s : le bassin recule et descend sur l'assise en 1,5 s, les pieds ne bougent pas et les jambes se plient pour
 les rejoindre, si bien qu'aucune animation n'a à tomber juste sur le banc. Il lit son téléphone, appelle, ou a les mains sur les
-genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc.
+genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc. L'assise
+est la plus large partie plane entre 31 et 63 cm (59 pour le banc en bois de la ville), le dossier ce qui dépasse de 14 cm à côté ;
+sur une assise haute il se met plus près du bord, pour que ses pieds restent au sol. Quatre bancs de la ville sont aussi connus par
+leurs hauteurs (`GTPSeat::KnownBenches`), pour une version où seule une enveloppe répond ; le journal dit une fois par modèle ce qui
+a été lu (« crowd: bench SM_... »).
 Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
 benches » compte les bancs, leurs places et les gens assis.
 

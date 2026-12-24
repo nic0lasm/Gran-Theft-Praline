@@ -85,6 +85,46 @@ int main()
 	const FShape Rough = Read(Hull, 32.f);
 	Check(Rough.bSeat && Rough.bOpen[0] && !Rough.bOpen[1], "a bench known by its hull only: the low side is the front", Rough.Height);
 	Check(!Read(Profile(32.f, 90.f, 0), 32.f).bSeat && !Read(Profile(32.f, 20.f, 0), 32.f).bSeat && !Read(Profile(9.f, 45.f, 0), 9.f).bSeat, "not on a wall, a kerb or a rail", 0.0);
+	// The benches of the town, as they were read on their triangles, and turned round.
+	const float Halves[4] = {48.f, 40.f, 44.f, 33.f};
+	const float Seats[4] = {59.f, 54.f, 54.f, 36.f};
+	for (std::size_t I = 0; I < KnownBenches().size(); ++I)
+	{
+		std::array<float, Across> Met = KnownBenches()[I].Heights;
+		for (int Turned = 0; Turned < 2; ++Turned)
+		{
+			const FShape Each = Read(Met, Halves[I]);
+			Check(Each.bSeat && Each.bOpen[1] == (Turned == 0) && Each.bOpen[0] == (Turned == 1) && std::fabs(Each.Height - Seats[I]) < 3.f, KnownBenches()[I].Mesh, Each.Height);
+			// Known by one hull only: a slope from the front to the top of the back.
+			std::array<float, Across> Slope{};
+			for (int Place = 0; Place < Across; ++Place)
+			{
+				Slope[static_cast<std::size_t>(Turned ? Across - 1 - Place : Place)] = Place < 3 ? 122.f : 122.f - 6.f * static_cast<float>(Place - 2);
+			}
+			bool bTold = false;
+			const FShape By = Read(AsItStands(KnownBenches()[I], 1.f, Slope, bTold), Halves[I]);
+			Check(bTold && !Read(Slope, Halves[I]).bSeat && By.bSeat && By.bOpen[0] == Each.bOpen[0] && By.bOpen[1] == Each.bOpen[1], "...and from its hull and what is known of it", By.Height);
+			FBench B;
+			B.Thing.FX = 1.f;
+			B.Thing.FY = 0.f;
+			B.Thing.HalfLength = 92.f;
+			B.Thing.HalfWidth = Halves[I];
+			B.Shape = Each;
+			const int Side = Turned ? 0 : 1;
+			const FPlace P = PlaceOn(B, Side, 0);
+			const float Front = (Side ? 1.f : -1.f) * Each.Edge[Side];
+			const float Hips = Halves[I] + Before - P.Back;
+			Check(P.Back <= MostBackAt(Each.Height) + 0.01f && Front - Hips > 9.f, "...his legs reach the ground with his hips on the seat (cm from its edge)", Front - Hips);
+			std::reverse(Met.begin(), Met.end());
+		}
+	}
+	{
+		std::array<float, Across> Flat{};
+		Flat.fill(90.f);
+		bool bTold = true;
+		AsItStands(KnownBenches()[0], 1.f, Flat, bTold);
+		Check(!bTold, "a hull that does not say where the back is: nobody sits", 0.0);
+	}
 	std::array<float, Across> Nothing{};
 	Nothing.fill(-1.f);
 	Check(!Read(Nothing, 32.f).bSeat, "nothing met: no seat", 0.0);
@@ -142,10 +182,14 @@ int main()
 	float Missed = 0.f, Jump = 0.f, KneeBehind = 0.f, UnderSeat = 0.f, KneeUp = 0.f;
 	for (float Back = 38.f; Back <= MostBack; Back += 6.f)
 	{
-		for (float Height = 38.f; Height <= 52.f; Height += 7.f)
+		for (float Height = 38.f; Height <= 63.f; Height += 5.f)
 		{
 			for (float Tall = 0.93f; Tall < 1.08f; Tall += 0.07f)
 			{
+				if (Back > MostBackAt(Height))
+				{
+					continue;
+				}
 				FSitting Sitting;
 				Sitting.Ask(false, 0.f, 0.f, false);
 				float Before[2] = {0.f, 95.f};
@@ -167,7 +211,8 @@ int main()
 					{
 						// Knees: beyond the edge of the seat, about as high as the hips.
 						UnderSeat += Leg.Elbow.A * Tall < -Back + 20.f ? 1.f : 0.f;
-						KneeUp = std::max(KneeUp, std::fabs(Leg.Elbow.U - Hip[1]));
+						// On a high seat the legs hang: the knees go lower, never up.
+						KneeUp = std::max(KneeUp, std::fabs(Leg.Elbow.U - Hip[1]) - std::max(0.f, Height - 50.f) * (Leg.Elbow.U < Hip[1] ? 1.f : 0.f));
 					}
 					Jump = Frame > 0 && Frame < 200 ? std::max(Jump, std::hypot(Hip[0] - Before[0], Hip[1] - Before[1])) : Jump;
 					Before[0] = Hip[0];

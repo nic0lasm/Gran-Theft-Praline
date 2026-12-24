@@ -22,10 +22,12 @@ namespace GTPSeat
 {
 /** Heights are read at this many places from one long side of a bench to the other. */
 constexpr int Across = 13;
-/** What can be sat on, above the ground; what is higher than TooHigh beside it is the back. */
-constexpr float Lowest = 32.f;
-constexpr float Highest = 58.f;
-constexpr float TooHigh = 62.f;
+/** What can be sat on, above the ground (the benches of the town go up to 62); it is level within so much. */
+constexpr float Lowest = 31.f;
+constexpr float Highest = 63.f;
+constexpr float Level = 11.f;
+/** What is this much higher than the seat beside it is the back. */
+constexpr float BackOver = 14.f;
 constexpr float LeastDeep = 28.f;
 /** The room one person takes on a bench. */
 constexpr float Room = 62.f;
@@ -34,7 +36,7 @@ constexpr float Before = 30.f;
 /** His hips are this far behind the edge of the seat, and this far before its back. */
 constexpr float Behind = 22.f;
 constexpr float FromBack = 14.f;
-/** Never further back than legs go. */
+/** Never further back than legs go (MostBackAt). */
 constexpr float MostBack = 55.f;
 /** From the seat to the middle of the hips. */
 constexpr float Flesh = 10.f;
@@ -58,20 +60,27 @@ inline FShape Read(const std::array<float, Across>& Heights, float Half)
 {
 	FShape Out;
 	const float Step = 2.f * Half / static_cast<float>(Across - 1);
+	// The seat is the widest part that is about level: a back leans, and a hull slopes up to it.
 	int First = 0, Count = 0;
-	for (int I = 0; I < Across;)
+	for (int I = 0; I < Across; ++I)
 	{
+		float Low = 1.e6f, High = 0.f;
 		int J = I;
-		while (J < Across && Heights[static_cast<std::size_t>(J)] >= Lowest && Heights[static_cast<std::size_t>(J)] <= Highest)
+		for (; J < Across; ++J)
 		{
-			++J;
+			const float H = Heights[static_cast<std::size_t>(J)];
+			Low = std::min(Low, H);
+			High = std::max(High, H);
+			if (H < Lowest || H > Highest || High - Low > Level)
+			{
+				break;
+			}
 		}
 		if (J - I > Count)
 		{
 			First = I;
 			Count = J - I;
 		}
-		I = std::max(J, I + 1);
 	}
 	if (Count < 2 || static_cast<float>(Count) * Step < LeastDeep)
 	{
@@ -83,10 +92,64 @@ inline FShape Read(const std::array<float, Across>& Heights, float Half)
 	Out.Height = Seat[Seat.size() / 3];
 	Out.Edge[0] = -Half + Step * static_cast<float>(First);
 	Out.Edge[1] = -Half + Step * static_cast<float>(First + Count - 1);
-	Out.bOpen[0] = std::none_of(Heights.begin(), Heights.begin() + First, [](float H) { return H > TooHigh; });
-	Out.bOpen[1] = std::none_of(Heights.begin() + First + Count, Heights.end(), [](float H) { return H > TooHigh; });
+	const auto IsBack = [&Out](float H) { return H > Out.Height + BackOver; };
+	Out.bOpen[0] = std::none_of(Heights.begin(), Heights.begin() + First, IsBack);
+	Out.bOpen[1] = std::none_of(Heights.begin() + First + Count, Heights.end(), IsBack);
 	Out.bSeat = Out.bOpen[0] || Out.bOpen[1];
 	return Out;
+}
+
+/** A bench whose heights were read on its triangles beforehand, at its own size (cm). */
+struct FKnown
+{
+	const char* Mesh;
+	std::array<float, Across> Heights;
+};
+
+/** The benches of the town with a back: what the game reads of them is not always their triangles, but one hull. */
+inline const std::array<FKnown, 4>& KnownBenches()
+{
+	static const std::array<FKnown, 4> All = {{
+		{"SM_Bench_WoodCastIron_A", {{122.f, 122.f, 112.f, 87.f, 58.f, 58.f, 58.f, 59.f, 60.f, 60.f, 62.f, 62.f, 62.f}}},
+		{"SM_Bench_SquareClassic_A", {{-1.f, 104.f, 104.f, 85.f, 64.f, 54.f, 53.f, 53.f, 54.f, 55.f, 55.f, 54.f, 54.f}}},
+		{"SM_Bench_StoneWoodBackless_A", {{-1.f, 112.f, 112.f, 95.f, 53.f, 53.f, 53.f, 54.f, 55.f, 54.f, 55.f, 55.f, -1.f}}},
+		{"SM_Bench_ModernMetal_A", {{70.f, 70.f, 69.f, 67.f, 61.f, 42.f, 37.f, 37.f, 37.f, 35.f, 32.f, 31.f, -1.f}}},
+	}};
+	return All;
+}
+
+/** Known heights, at this size, turned as the bench stands: its back is on the side where what was met of it is higher. */
+inline std::array<float, Across> AsItStands(const FKnown& Known, float Size, const std::array<float, Across>& Met, bool& bOutTold)
+{
+	const auto Lean = [](const std::array<float, Across>& H)
+	{
+		float Sum = 0.f;
+		for (int I = 0; I < Across / 2; ++I)
+		{
+			Sum += H[static_cast<std::size_t>(I)] - H[static_cast<std::size_t>(Across - 1 - I)];
+		}
+		return Sum / static_cast<float>(Across / 2);
+	};
+	const float Seen = Lean(Met);
+	bOutTold = std::fabs(Seen) > 4.f;
+	std::array<float, Across> Out = Known.Heights;
+	if (Seen * Lean(Out) < 0.f)
+	{
+		std::reverse(Out.begin(), Out.end());
+	}
+	for (float& H : Out)
+	{
+		H = H > 0.f ? H * Size : H;
+	}
+	return Out;
+}
+
+/** How far back hips go onto a seat this high: legs, from the ankle to the hip, of the smallest people. */
+inline float MostBackAt(float Height)
+{
+	constexpr float Smallest = 0.93f, Leg = 82.f, AnkleUp = 8.f;
+	const float Up = Height / Smallest + Flesh - AnkleUp;
+	return std::min(MostBack, Smallest * std::sqrt(std::max(0.f, Leg * Leg - Up * Up)));
 }
 
 struct FBench
@@ -125,7 +188,7 @@ inline FPlace PlaceOn(const FBench& B, int Side, int Index)
 	// Counted from the middle of the bench towards his side.
 	const float Front = Hand * B.Shape.Edge[Side];
 	const float Rear = Hand * B.Shape.Edge[1 - Side];
-	const float Hips = std::max(std::max(Front - Behind, std::min(Rear + FromBack, Front - 10.f)), Feet - MostBack);
+	const float Hips = std::max(std::max(Front - Behind, std::min(Rear + FromBack, Front - 10.f)), Feet - MostBackAt(B.Shape.Height));
 	FPlace P;
 	P.Spot = {B.Thing.X + Long.X * Along + Deep.X * Hand * Feet, B.Thing.Y + Long.Y * Along + Deep.Y * Hand * Feet};
 	P.Faces = {P.Spot.X + Deep.X * Hand * 300.f, P.Spot.Y + Deep.Y * Hand * 300.f};
