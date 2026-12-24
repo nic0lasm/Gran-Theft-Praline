@@ -1971,6 +1971,7 @@ void AGTPTrafficNetwork::UpdateDetail(AGTPVehicle* Car, float DistanceToView) co
 			Part->SetForcedLOD(Forced);
 		}
 	}
+	Car->SetWheelShadows(bShadow);
 	const bool bDrawn = DrawDistance <= 0.f || DistanceToView < DrawDistance;
 	if (Body->IsVisible() != bDrawn)
 	{

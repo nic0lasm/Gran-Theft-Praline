@@ -22,6 +22,7 @@ class AGTPVehicle;
 class AGTPTrafficNetwork;
 class UPointLightComponent;
 class UMaterialInterface;
+class UStaticMesh;
 class UGTPPoliceSenses;
 class UGTPPoliceQueries;
 
@@ -321,6 +322,14 @@ protected:
 	/** Police car (Blueprint child of AGTPVehicle); empty = the cars of the traffic network. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police", meta = (MetaClass = "/Script/GranTheftPraline.GTPVehicle"))
 	FSoftClassPath PoliceVehicleClass;
+
+	/**
+	 * The wheels of that car when it is City Sample's saloon, whose body and look meshes have none: front left, front
+	 * right, rear left, rear right (AGTPVehicle::FitWheels). Named in DefaultGame.ini, which also has them packaged.
+	 * -PoliceWheels=0: none, as before.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police")
+	TArray<FSoftObjectPath> PoliceWheelMeshes;
 
 	/** Most police cars alive at once, 2 until the 0.3 traffic cost is measured (frame budget on M1, ADR-0002 and ADR-0004). -PoliceMax=N overrides. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police")
@@ -751,6 +760,14 @@ private:
 	void AddLightBar(FUnit& Unit);
 	/** The blue band, the red stripe and the white paint of a police car (see LiveryBandMaterial). */
 	void AddLivery(AGTPVehicle& Car);
+	/** Its four wheels, on a car drawn by look meshes (PoliceWheelMeshes). */
+	void AddWheels(AGTPVehicle& Car);
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> LoadedWheels;
+	bool bWheelsTold = false;
+	/** Where the wheels of the first few cars really are, looked at once each has driven for two seconds ("police wheels: 4 of 4 in place"). */
+	void CheckWheels(AGTPVehicle& Car, float AliveSeconds);
+	TArray<TWeakObjectPtr<AGTPVehicle>> WheelsChecked;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> LoadedLiveryBand;
 	UPROPERTY(Transient)

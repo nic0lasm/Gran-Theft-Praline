@@ -4,6 +4,7 @@
 #include "Animation/AnimSequenceBase.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPHealth.h"
 #include "GTPLog.h"
 #include "GTPSkinMatch.h"
 #include "GTPVehicle.h"
@@ -40,6 +42,9 @@ AGTPPoliceOfficer::AGTPPoliceOfficer(const FObjectInitializer& ObjectInitializer
 	if (USkeletalMeshComponent* Body = GetMesh())
 	{
 		Body->SetCastShadow(true);
+		// His feet at the bottom of the capsule. No blueprint does it for him, and the lite driver's body, always
+		// seated, stands at its middle: he walked 88 cm above the street (pictures of 24/12).
+		Body->SetRelativeLocation(FVector(0.0, 0.0, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
 	}
 	Weapon = CreateDefaultSubobject<UGTPWeaponComponent>(TEXT("Weapon"));
 	Tags.AddUnique(GTPPolice::PoliceTag);
@@ -80,12 +85,106 @@ void AGTPPoliceOfficer::BeginPlay()
 		{
 			GetMesh()->SetAnimation(Anim);
 			GetMesh()->Play(true);
+			RunLoop = Anim;
 		}
 		else if (bUniform)
 		{
 			GTP_TRACE(LogTemp, TEXT("police: officer in uniform without a run loop: %s does not load (it slides in its reference pose)"), *Path.ToString());
 		}
 	}
+	int32 StandSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceStand="), StandSwitch);
+	bStandsStill = StandSwitch != 0;
+	if (bStandsStill && bUniform && UniformIdleAnimation.IsValid())
+	{
+		StandLoop = Cast<UAnimSequenceBase>(UniformIdleAnimation.TryLoad());
+		if (!StandLoop)
+		{
+			GTP_TRACE(LogTemp, TEXT("police: officer without a standing loop: %s does not load (his run is held still)"), *UniformIdleAnimation.ToString());
+		}
+	}
+}
+
+void AGTPPoliceOfficer::PlayStride()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!bStandsStill || !Body || !RunLoop)
+	{
+		return;
+	}
+	// Two thresholds: one step along a wall must not swap the loops at each frame.
+	const double SpeedCmS = GetVelocity().Size2D();
+	const bool bRun = SpeedCmS > (bRunLoopOn ? 40.0 : 90.0);
+	if (bRun == bRunLoopOn)
+	{
+		return;
+	}
+	bRunLoopOn = bRun;
+	if (StandLoop)
+	{
+		Body->SetAnimation(bRun ? RunLoop.Get() : StandLoop.Get());
+		Body->Play(true);
+	}
+	else
+	{
+		Body->SetPlayRate(bRun ? 1.f : 0.f);
+	}
+}
+
+void AGTPPoliceOfficer::WatchFeet()
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	const UCharacterMovementComponent* Legs = GetCharacterMovement();
+	const float Age = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) - SpawnTime : 0.f;
+	// Once he has landed, over two seconds: running, each foot is on the ground a part of the time only.
+	if (bFeetTold || Age < 1.f || !Body || !Legs)
+	{
+		return;
+	}
+	if (Legs->CurrentFloor.IsWalkableFloor())
+	{
+		for (const FName Bone : {FName(TEXT("ball_l")), FName(TEXT("ball_r"))})
+		{
+			if (Body->GetBoneIndex(Bone) != INDEX_NONE)
+			{
+				const float Over = static_cast<float>(Body->GetSocketLocation(Bone).Z - Legs->CurrentFloor.HitResult.ImpactPoint.Z);
+				LowestFootCm = FeetLooks == 0 ? Over : FMath::Min(LowestFootCm, Over);
+				++FeetLooks;
+			}
+		}
+	}
+	if (Age > 3.f)
+	{
+		bFeetTold = true;
+		if (FeetLooks > 0)
+		{
+			// The bone at the ball of the foot is 2 to 4 cm over the sole.
+			GTP_TRACE(LogTemp, TEXT("police: officer feet %.0f cm above the ground (lowest of %d looks at the balls of his feet)"), LowestFootCm, FeetLooks);
+		}
+		else
+		{
+			GTP_TRACE(LogTemp, TEXT("police: officer feet not measured (no ground under him, or no such bones)"));
+		}
+	}
+}
+
+void AGTPPoliceOfficer::StandDown()
+{
+	if (bStoodDown)
+	{
+		return;
+	}
+	bStoodDown = true;
+	if (UCharacterMovementComponent* Legs = GetCharacterMovement())
+	{
+		Legs->StopMovementImmediately();
+	}
+	const bool bArmed = Weapon && Weapon->IsDrawn();
+	if (bArmed)
+	{
+		Weapon->SetDrawn(false);
+	}
+	GTP_TRACE(LogTemp, TEXT("police: officer stands down (slot %d/%d), weapon %s"), SlotIndex, SlotCount, bArmed ? TEXT("put away") : TEXT("was not out"));
 }
 
 bool AGTPPoliceOfficer::WearUniform()
@@ -290,13 +389,44 @@ bool AGTPPoliceOfficer::IsWayBlocked(const FVector& Direction, const AActor* Ign
 void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	PlayStride();
+	WatchFeet();
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	UGTPWantedComponent* Wanted = PC ? PC->FindComponentByClass<UGTPWantedComponent>() : nullptr;
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const UGTPHealthComponent* Health = UGTPHealthComponent::Find(this);
+	if (Health && Health->IsDead())
+	{
+		// Lying there, he went on seeing the player, arresting him and shooting at him.
+		if (!bDeadTold)
+		{
+			bDeadTold = true;
+			if (Weapon)
+			{
+				Weapon->SetDrawn(false);
+			}
+			if (Wanted)
+			{
+				Wanted->UnregisterOfficer(this);
+			}
+			GTP_TRACE(LogTemp, TEXT("police: officer dead (slot %d/%d): sees and shoots no more"), SlotIndex, SlotCount);
+		}
+		return;
+	}
+	if (GetCharacterMovement() && GetCharacterMovement()->MovementMode == MOVE_None)
+	{
+		return; // Knocked down (GTPRagdoll.h gives his legs back when he is up).
+	}
+	if (Wanted && Wanted->GetStars() <= 0 && bStandsStill)
+	{
+		StandDown();
+	}
 	if (!Wanted || !Pawn || Wanted->GetStars() <= 0)
 	{
 		return;
 	}
+	// Back after him: the weapon comes out again with the first shot (FireAt).
+	bStoodDown = false;
 	const int32 Stars = Wanted->GetStars();
 	const FVector Here = GetActorLocation();
 	const FVector Player = Pawn->GetActorLocation();

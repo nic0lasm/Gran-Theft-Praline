@@ -330,6 +330,21 @@ standing in one another, runners merged into one, the player inside somebody, a 
   has them; ...`. A good run has 0 or 1 now while the graph has several. **To be judged on pictures**: no skin at the shoulders,
   nobody in a shop window.
 
+## Where people are put back (`-CrowdRing=0` for a place drawn in the whole city, as before)
+
+Whoever is more than 150 m from the player is put back between 25 and 120 m from him. The place was drawn in the whole city, sixty
+times a person and a frame, and kept when it fell between the two. The walkways of the map end at place Bellecour: with the player in
+the west half of it no place fits, and the search took 136 ms of a frame of 141 (trace of 24 December), 6 to 7 frames a second.
+
+- **The rule** (`GTPWalkRing.h`, engine-free, `tools/pedestrians/walk_ring_test.cpp` in CI): the walkways between the two distances
+  are cut out once, again when the player has moved 2 m, and places are drawn from them only, with the same chances as before. None:
+  nothing is looked for. At most 12 people a frame, and half a second without looking after somebody found no room.
+- **No crowding**: one person every 2.5 m of walkway at most (`PlaceSpacing`), counted by lengths of about 20 m. Who finds no room
+  walks on where he is, more than 150 m away. On the walkways of the original map: 300 people around the player everywhere but at
+  the west edge of the square (x = -9000), where 161 m of walkway take about 170, and none further west, as before.
+- **The log line, every 10 s:** `crowd: put back: on the walkways around the player; N people in N frames, N tries a frame (most N),
+  N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Expected: under 2 ms at any place.
+
 ## City Sample characters (default; `-CrowdCitySample=0` for the mannequins)
 
 The 24 near characters are assembled from the City Sample Crowds subset under `/Game/Crowd` (outside Git): body, three

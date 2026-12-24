@@ -6,6 +6,7 @@
 #include "GTPUnitAvoid.h"
 #include "GTPPoliceOfficer.generated.h"
 
+class UAnimSequenceBase;
 class UGTPWeaponComponent;
 class UMeshComponent;
 
@@ -101,6 +102,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
 	FSoftObjectPath UniformRunAnimation;
 
+	/** What he plays when he stands, on that same body. Empty: the run loop is held still. -PoliceStand=0: he runs on the spot, as before. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
+	FSoftObjectPath UniformIdleAnimation;
+
 	/** Yaw of the uniform's body inside the capsule. */
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Uniform")
 	float UniformYawOffset = -90.f;
@@ -144,6 +149,24 @@ private:
 	FGTPFootDetour Detour;
 	/** Puts the uniform on; false when there is none to put on (the body the lite driver chose stays). */
 	bool WearUniform();
+
+	/** The run loop while he moves, the other one while he stands. */
+	void PlayStride();
+	/** The level is back to zero (an arrest, a death, a pursuit lost): he stops where he is and puts his weapon away. */
+	void StandDown();
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> RunLoop;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> StandLoop;
+	bool bStandsStill = false;
+	bool bRunLoopOn = true;
+	bool bStoodDown = false;
+	/** Says once how far his feet are from the ground, measured on his bones. */
+	void WatchFeet();
+	bool bFeetTold = false;
+	bool bDeadTold = false;
+	int32 FeetLooks = 0;
+	float LowestFootCm = 0.f;
 
 	/** The garments, the face and the rigid pieces. */
 	UPROPERTY(Transient)

@@ -8,6 +8,7 @@
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPWalkLogic.h"
+#include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
 #include "MassEntityHandle.h"
 #include "GTPCrowd.generated.h"
@@ -134,8 +135,16 @@ public:
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
 	void ReportFar(int32 Walking, int32 Standing, int32 Changed);
 
-	/** Puts the walker on a walkway between the spawn distances from the player; false when none is found. */
-	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng) const;
+	/**
+	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
+	 * room for him there, and he is left as he was. Drawn from the walkways around the player only (GTPWalkRing.h), a
+	 * few people a frame at most, and after a failure nobody is looked at for PlacePauseSeconds.
+	 */
+	bool PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng);
+	/** From the move processor: before the first person of a frame, for each of them, and after the last (seconds it took). */
+	void StartPutting();
+	void CountPerson(const GTPWalk::FWalker& Walker);
+	void EndPutting(double Seconds);
 
 	/** Ground height at a place for somebody just placed there: the surface nearest the player's own ground height. */
 	float GroundAt(const FVector& Where) const;
@@ -243,6 +252,18 @@ protected:
 	/** Past this distance from the player a person is moved back around the player (cm). */
 	UPROPERTY(Config)
 	float RecycleDistance = 15000.f;
+
+	/** Nobody is put where there is already one person every so many cm of walkway. 0: no limit. */
+	UPROPERTY(Config)
+	float PlaceSpacing = 250.f;
+
+	/** People put back around the player in one frame, at most: the ground is looked for under each of them. */
+	UPROPERTY(Config)
+	int32 PlaceMostPerFrame = 12;
+
+	/** After somebody found no room, nobody looks for any during this time. */
+	UPROPERTY(Config)
+	float PlacePauseSeconds = 0.5f;
 
 	UPROPERTY(Config)
 	float HeightSpread = 0.06f;
@@ -391,6 +412,28 @@ protected:
 
 private:
 	void Spawn(UWorld& InWorld);
+	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng);
+	/** -CrowdRing=0: a place is drawn in the whole city, sixty times a person and a frame, as before. */
+	bool bRing = true;
+	GTPWalk::FWalkRing Ring;
+	/** People by part of walkway: as counted last frame with those put since, and the count of this frame. */
+	std::vector<int> PeopleThere;
+	std::vector<int> PeopleCounted;
+	double NextPutting = 0.0;
+	int32 PutNow = 0;
+	int32 TriesNow = 0;
+	int32 WithoutRoomNow = 0;
+	double PuttingNow = 0.0;
+	/** Since the last log line (every 10 s). */
+	int32 PutSince = 0;
+	int32 FramesSince = 0;
+	int32 MostTriesInFrame = 0;
+	int64 TriesSince = 0;
+	double PuttingSince = 0.0;
+	double MostPuttingInFrame = 0.0;
+	double MovingSince = 0.0;
+	double MostMovingInFrame = 0.0;
+	double LastPuttingLog = 0.0;
 	UInstancedStaticMeshComponent* MakeInstances(const TCHAR* Name, UStaticMesh* Mesh);
 	void SetupNearActors(UWorld& InWorld);
 	bool DressFromCitySample(AGTPPedestrian* Actor);

@@ -30,6 +30,8 @@
 #include "GTPSkinMatch.h"
 #include "GTPThreat.h"
 #include "GTPVehicle.h"
+#include "GTPWalkRing.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
 #include "MassCommonFragments.h"
@@ -161,6 +163,13 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		? *FString::Printf(TEXT("with a car about to go over one, people step off the kerb for %.0f s every %.0f s and wait for the rest, %.0f s at most"),
 			CrossingWalkSeconds, CrossingCycleSeconds, CrossingWaitMaxSeconds)
 		: TEXT("nobody waits for a car (-CrowdCrossingWait=0)"));
+	// People are put back on the walkways around the player (-CrowdRing=0: drawn in the whole city until one fits).
+	int32 RingAsked = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdRing="), RingAsked);
+	bRing = RingAsked != 0;
+	Ring.Measure(Graph);
+	PeopleThere.assign(Ring.NumParts(), 0);
+	PeopleCounted.assign(Ring.NumParts(), 0);
 	Spawn(InWorld);
 	// The drivers pulled out of their cars are dressed as these people are (GTPDriverLook.h).
 	if (bAssembled)
@@ -258,10 +267,23 @@ float UGTPCrowdSubsystem::GroundUnder(const FVector& Where, float Reference, flo
 	return Heights[Pick];
 }
 
-bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng) const
+bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng)
 {
+	if (bRing)
+	{
+		const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
+		if (!Ring.Serves(Player, 200.f))
+		{
+			Ring.Cut(Graph, Player, MinSpawnDistance, MaxSpawnDistance);
+		}
+		int Tries = 0;
+		const bool bPut = Ring.Put(Graph, Player, PeopleThere, PlaceSpacing, 12, Rng, Settings, Walker, Tries);
+		TriesNow += Tries;
+		return bPut;
+	}
 	for (int32 Try = 0; Try < 60; ++Try)
 	{
+		++TriesNow;
 		if (!GTPWalk::Place(Graph, Walker, Rng, Settings))
 		{
 			return false;
@@ -275,6 +297,85 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 		}
 	}
 	return false;
+}
+
+bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng)
+{
+	// While the crowd is being made (bRunning still false) everybody is put at once, behind the loading screen.
+	const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (bRing && bRunning && (PutNow >= PlaceMostPerFrame || WorldNow < NextPutting))
+	{
+		++WithoutRoomNow;
+		return false;
+	}
+	const double Started = FPlatformTime::Seconds();
+	const bool bPut = PlaceAroundPlayer(Person.Walker, Rng);
+	if (bPut)
+	{
+		GTPWalk::FPoint Where, Heading;
+		GTPWalk::Locate(Graph, Person.Walker, Where, Heading);
+		Person.Location = FVector(Where.X, Where.Y, 0.f);
+		Person.GroundZ = GroundAt(Person.Location);
+		Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
+		++PeopleThere[Ring.PartOf(Graph, Person.Walker)];
+		++PutNow;
+	}
+	else
+	{
+		++WithoutRoomNow;
+		NextPutting = WorldNow + PlacePauseSeconds;
+	}
+	PuttingNow += FPlatformTime::Seconds() - Started;
+	return bPut;
+}
+
+void UGTPCrowdSubsystem::StartPutting()
+{
+	std::fill(PeopleCounted.begin(), PeopleCounted.end(), 0);
+	PutNow = 0;
+	TriesNow = 0;
+	WithoutRoomNow = 0;
+	PuttingNow = 0.0;
+}
+
+void UGTPCrowdSubsystem::CountPerson(const GTPWalk::FWalker& Walker)
+{
+	if (Graph.IsValidEdge(Walker.Edge))
+	{
+		++PeopleCounted[Ring.PartOf(Graph, Walker)];
+	}
+}
+
+void UGTPCrowdSubsystem::EndPutting(double Seconds)
+{
+	PeopleThere.swap(PeopleCounted);
+	++FramesSince;
+	PutSince += PutNow;
+	TriesSince += TriesNow;
+	MostTriesInFrame = FMath::Max(MostTriesInFrame, TriesNow);
+	PuttingSince += PuttingNow;
+	MostPuttingInFrame = FMath::Max(MostPuttingInFrame, PuttingNow);
+	MovingSince += Seconds;
+	MostMovingInFrame = FMath::Max(MostMovingInFrame, Seconds);
+	const double LogNow = FPlatformTime::Seconds();
+	if (LogNow - LastPuttingLog < 10.0)
+	{
+		return;
+	}
+	LastPuttingLog = LogNow;
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: put back: %s; %d people in %d frames, %.1f tries a frame (most %d), %.3f ms a frame (most %.2f); all the walking %.3f ms a frame (most %.2f); %.0f m of walkway in %d pieces within %.0f to %.0f m of the player (%.0f %.0f), %d people further than %.0f m left walking where they are"),
+		bRing ? TEXT("on the walkways around the player") : TEXT("drawn in the whole city (-CrowdRing=0)"), PutSince, FramesSince,
+		static_cast<double>(TriesSince) / FramesSince, MostTriesInFrame, PuttingSince / FramesSince * 1000.0, MostPuttingInFrame * 1000.0,
+		MovingSince / FramesSince * 1000.0, MostMovingInFrame * 1000.0, Ring.GetLength() / 100.f, static_cast<int32>(Ring.Num()),
+		MinSpawnDistance / 100.f, MaxSpawnDistance / 100.f, PlayerLocation.X, PlayerLocation.Y, WithoutRoomNow, RecycleDistance / 100.f);
+	PutSince = 0;
+	FramesSince = 0;
+	TriesSince = 0;
+	MostTriesInFrame = 0;
+	PuttingSince = 0.0;
+	MostPuttingInFrame = 0.0;
+	MovingSince = 0.0;
+	MostMovingInFrame = 0.0;
 }
 
 UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Name, UStaticMesh* Mesh)
@@ -378,13 +479,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype);
 		FGTPCrowdWalkerFragment& WalkFrag = EntityManager.GetFragmentDataChecked<FGTPCrowdWalkerFragment>(Entity);
 		FGTPCrowdLookFragment& Look = EntityManager.GetFragmentDataChecked<FGTPCrowdLookFragment>(Entity);
-		if (PlaceAroundPlayer(WalkFrag.Walker, Rng))
+		if (PutBack(WalkFrag, Rng))
 		{
-			GTPWalk::FPoint P, D;
-			GTPWalk::Locate(Graph, WalkFrag.Walker, P, D);
-			WalkFrag.Location = FVector(P.X, P.Y, 0.f);
-			WalkFrag.GroundZ = GroundAt(WalkFrag.Location);
-			WalkFrag.Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
 			++Placed;
 		}
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
@@ -754,6 +850,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	}
 	const double DodgeWithin = FMath::Square(static_cast<double>(Settings.DodgeReach) + 800.0);
 	int32 InWay = 0, Leapt = 0, Ran = 0, HeldAtKerb = 0;
+	const double Started = FPlatformTime::Seconds();
+	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &High, &UnderSomething, &Highest, PlayerGround,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb](FMassExecutionContext& Chunk)
@@ -796,13 +894,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			FGTPCrowdWalkerFragment& W = Walkers[Index];
 			if (W.Walker.Edge < 0)
 			{
-				// Not placed yet (no free walkway near the player at spawn): try again.
-				if (Crowd->PlaceAroundPlayer(W.Walker, Rng))
+				// Not placed yet (no room on a walkway near the player at spawn): try again.
+				if (Crowd->PutBack(W, Rng))
 				{
-					GTPWalk::FPoint P, D;
-					GTPWalk::Locate(Graph, W.Walker, P, D);
-					W.Location = FVector(P.X, P.Y, 0.f);
-					W.GroundZ = Crowd->GroundAt(W.Location);
+					Crowd->CountPerson(W.Walker);
 				}
 #if WITH_GTP_MASSTRAFFIC
 				Publish(Index, W, FVector::ZeroVector, false);
@@ -920,14 +1015,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			const float Target = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
 			W.Yaw = FMath::RInterpTo(FRotator(0.f, W.Yaw, 0.f), FRotator(0.f, Target, 0.f), Dt, 8.f).Yaw;
 			W.Location = FVector(P.X, P.Y, 0.f);
-			if (FVector::Dist2D(W.Location, Player) > Recycle)
+			// Too far from the player: put back around him, or, without room there, left to walk on where he is.
+			if (FVector::Dist2D(W.Location, Player) > Recycle && Crowd->PutBack(W, Rng))
 			{
-				if (Crowd->PlaceAroundPlayer(W.Walker, Rng))
-				{
-					GTPWalk::Locate(Graph, W.Walker, P, D);
-					W.Location = FVector(P.X, P.Y, 0.f);
-					W.GroundZ = Crowd->GroundAt(W.Location);
-				}
+				GTPWalk::Locate(Graph, W.Walker, P, D);
 			}
 			else if (FVector::DistSquared2D(Previous, W.Location) > 2500.f || Rng.Next() < Dt * 0.5f)
 			{
@@ -948,6 +1039,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					W.GroundZ = Ground;
 				}
 			}
+			Crowd->CountPerson(W.Walker);
 			// For the log: somebody standing well above the player's ground near him walks in the air or on something.
 			if (W.GroundZ > PlayerGround + 150.f && FVector::DistSquared2D(W.Location, Player) < FMath::Square(6000.0))
 			{
@@ -959,6 +1051,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 #endif
 		}
 	});
+	Crowd->EndPutting(FPlatformTime::Seconds() - Started);
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
 	Crowd->ReportGround(High, Highest, UnderSomething);

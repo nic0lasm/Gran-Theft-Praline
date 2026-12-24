@@ -642,6 +642,131 @@ void AGTPVehicle::OnConstruction(const FTransform& Transform)
 	}
 }
 
+int32 AGTPVehicle::FitWheels(const TArray<TObjectPtr<UStaticMesh>>& Meshes)
+{
+	for (UStaticMeshComponent* Old : FittedWheels)
+	{
+		if (Old)
+		{
+			Old->DestroyComponent();
+		}
+	}
+	FittedWheels.Reset();
+	FittedWheelRest.Reset();
+	FittedWheelMiddle.Reset();
+	const UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	USkeletalMeshComponent* Body = GetMesh();
+	USkinnedAsset* Asset = Body ? Body->GetSkinnedAsset() : nullptr;
+	if (!Move || !Asset)
+	{
+		return 0;
+	}
+	int32 Fitted = 0;
+	for (int32 Index = 0; Index < Move->WheelSetups.Num(); ++Index)
+	{
+		const FName BoneName = Move->WheelSetups[Index].BoneName;
+		UStaticMesh* WheelMesh = Meshes.IsValidIndex(Index) ? Meshes[Index].Get() : nullptr;
+		UStaticMeshComponent* Wheel = nullptr;
+		FVector Rest = FVector::ZeroVector;
+		FVector Middle = FVector::ZeroVector;
+		if (WheelMesh && Asset->GetRefSkeleton().FindBoneIndex(BoneName) != INDEX_NONE)
+		{
+			Rest = Asset->GetComposedRefPoseMatrix(BoneName).GetOrigin();
+			Middle = WheelMesh->GetBounds().Origin;
+			Wheel = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			Wheel->SetMobility(EComponentMobility::Movable);
+			Wheel->SetStaticMesh(WheelMesh);
+			Wheel->SetupAttachment(Body);
+			Wheel->SetRelativeLocation(Rest - Middle);
+			Wheel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Wheel->SetGenerateOverlapEvents(false);
+			Wheel->SetCanEverAffectNavigation(false);
+			Wheel->SetCastShadow(true);
+			// The livery's band is projected through the car: not on its tyres. Out of ray tracing as the skinned car is.
+			Wheel->bReceivesDecals = false;
+			Wheel->bVisibleInRayTracing = false;
+			Wheel->PrimaryComponentTick.bCanEverTick = false;
+			Wheel->ComponentTags = {TEXT("GTPWheel")};
+			Wheel->RegisterComponent();
+			++Fitted;
+		}
+		FittedWheels.Add(Wheel);
+		FittedWheelRest.Add(Rest);
+		FittedWheelMiddle.Add(Middle);
+	}
+	return Fitted;
+}
+
+int32 AGTPVehicle::CheckWheels(FString& OutPlaces) const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	const UWorld* World = GetWorld();
+	if (!Body || !World)
+	{
+		return 0;
+	}
+	FCollisionObjectQueryParams Ground;
+	Ground.AddObjectTypesToQuery(ECC_WorldStatic);
+	Ground.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPWheelPlace), false, this);
+	int32 InPlace = 0;
+	for (int32 Index = 0; Index < FittedWheels.Num(); ++Index)
+	{
+		const UStaticMeshComponent* Wheel = FittedWheels[Index];
+		const UStaticMesh* WheelMesh = Wheel ? Wheel->GetStaticMesh() : nullptr;
+		if (!WheelMesh)
+		{
+			OutPlaces += FString::Printf(TEXT(" [%d] none"), Index);
+			continue;
+		}
+		const FBoxSphereBounds Box = WheelMesh->GetBounds();
+		const FVector Middle = Wheel->GetComponentTransform().TransformPosition(Box.Origin);
+		const FVector Away = Body->GetComponentTransform().InverseTransformPosition(Middle) - FittedWheelRest[Index];
+		FHitResult Hit;
+		const bool bGround = World->LineTraceSingleByObjectType(Hit, Middle, Middle - FVector(0.0, 0.0, 300.0), Ground, Params);
+		const double Gap = bGround ? Hit.Distance - Box.BoxExtent.Z : 0.0;
+		InPlace += (Away.Size2D() < 5.0 && bGround && FMath::Abs(Gap) < 15.0) ? 1 : 0;
+		OutPlaces += FString::Printf(TEXT(" [%d] %.1f cm from its bone, lifted %.1f cm, "), Index, Away.Size2D(), Away.Z);
+		OutPlaces += bGround ? FString::Printf(TEXT("tread %.1f cm over the ground;"), Gap) : FString(TEXT("no ground under it;"));
+	}
+	return InPlace;
+}
+
+void AGTPVehicle::SetWheelShadows(bool bShadow)
+{
+	for (UStaticMeshComponent* Wheel : FittedWheels)
+	{
+		if (Wheel && static_cast<bool>(Wheel->CastShadow) != bShadow)
+		{
+			Wheel->SetCastShadow(bShadow);
+		}
+	}
+}
+
+void AGTPVehicle::TurnWheels()
+{
+	UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement();
+	if (FittedWheels.Num() == 0 || !Move || !Move->PhysicsVehicleOutput().IsValid())
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < FittedWheels.Num(); ++Index)
+	{
+		UStaticMeshComponent* Wheel = FittedWheels[Index];
+		const UChaosVehicleWheel* Physics = Move->Wheels.IsValidIndex(Index) ? Move->Wheels[Index].Get() : nullptr;
+		if (!Wheel || !Physics || !Wheel->IsVisible())
+		{
+			continue;
+		}
+		// The same three figures, put together the same way, as Chaos's own wheel animation (UVehicleAnimationInstance).
+		const FRotator Turned(Physics->GetRotationAngle(), Physics->GetSteerAngle(), 0.f);
+		const FVector Lift = -Physics->GetSuspensionAxis() * Physics->GetSuspensionOffset();
+		// About the middle of the wheel, wherever the mesh has its origin.
+		const FQuat Turn = Turned.Quaternion();
+		Wheel->SetRelativeLocationAndRotation(FittedWheelRest[Index] + Lift - Turn.RotateVector(FittedWheelMiddle[Index]), Turn);
+	}
+}
+
 int32 AGTPVehicle::SetPaint(const FLinearColor& Colour, int32 Mode, float LookUp)
 {
 	static const FName PaintSlot(TEXT("veh_carPaint"));
@@ -1908,6 +2033,7 @@ void AGTPVehicle::Tick(float DeltaSeconds)
 	}
 	RunLaunchTest();
 	ProbeDrive();
+	TurnWheels();
 	if ((State == EGTPVehicleState::Driven && IsLocallyControlled() && bPlayerAssist) || HasAIDriver())
 	{
 		PutBackOnWheels(DeltaSeconds);
