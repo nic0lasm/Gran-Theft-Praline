@@ -131,6 +131,10 @@ jobs:
           /tmp/police_rush_test
           printf '#include "GTPPoliceRush.h"\nint main() { return 0; }\n' > /tmp/hdr_rush.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_rush.cpp
+      - name: Officers who walk to the player where no road leads
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/police_foot_test.cpp -o /tmp/police_foot_test
+          /tmp/police_foot_test
       - name: A whole police pursuit replayed on one-way streets, before and after
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/pursuit_sim.cpp -o /tmp/pursuit_sim

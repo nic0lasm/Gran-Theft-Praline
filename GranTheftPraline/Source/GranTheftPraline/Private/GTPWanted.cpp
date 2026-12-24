@@ -781,6 +781,17 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 LevelCarsSwitch = bLevelCars ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceLevelCars="), LevelCarsSwitch);
 	bLevelCars = LevelCarsSwitch != 0;
+	int32 FootSwitch = bPoliceFoot ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceFoot="), FootSwitch);
+	bPoliceFoot = FootSwitch != 0;
+	if (bPoliceFoot)
+	{
+		Walkways = MakeShared<GTPWalk::FGraph>();
+		const int32 Ways = UGTPPedestrianSubsystem::LoadWalkwaysFromCsv(
+			UGTPPedestrianSubsystem::WalkwaysFileFor(UGameplayStatics::GetCurrentLevelName(GetWorld(), true)), *Walkways);
+		GTP_TRACE(LogGTPWanted, TEXT("police on foot: %d walkways read; after %.0f s with a car within %.0f m of a player on foot and none within %.0f m, officers get out and walk"),
+			Ways, FootSettings.WaitS, FootSettings.ReachM, FootSettings.NearM);
+	}
 	int32 BlocksArrestSwitch = bRoadblocksArrest ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceBlocksArrest="), BlocksArrestSwitch);
 	bRoadblocksArrest = BlocksArrestSwitch != 0;
@@ -2503,6 +2514,22 @@ void AGTPPoliceDirector::DriveUnit(FUnit& Unit, UGTPWantedComponent& Wanted, con
 	}
 	const float ChaseKmh = Profile.ChaseKmh > 0.f ? Profile.ChaseKmh : GTPWanted::ChaseSpeedKmh(Stars);
 	const float NowSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
+	if (NowSeconds < Unit.LetOutUntil)
+	{
+		// Its officers get out here and go on foot (WatchForAWalk).
+		Unit.StoppedTime = 0.f;
+		Unit.LastThrottle = 0.f;
+		Unit.LastBrake = 1.f;
+		Unit.LastSteer = 0.f;
+		Unit.bOnLanes = false;
+		Car->SetAIDriveInput(0.f, 1.f, 0.f, true);
+		return;
+	}
+	if (Unit.LetOutUntil > 0.f)
+	{
+		Unit.LetOutUntil = 0.f;
+		LetGo(*Car);
+	}
 	// Throttle held and the car does not move: not traffic, the vehicle itself (asleep, parked, no gear). Wake it.
 	// (A car standing short of scenery it cannot get round is not asleep: its recovery backs it off.)
 	if (Unit.StoppedTime > 1.f && Unit.LastThrottle > 0.5f && Unit.LastObstacle < 0.f && !Unit.Avoid.bStood)
@@ -2679,6 +2706,105 @@ void AGTPPoliceDirector::RemoveOfficer(int32 Index, UGTPWantedComponent& Wanted)
 	Officers.RemoveAtSwap(Index);
 }
 
+void AGTPPoliceDirector::DropLeftOfficers(UGTPWantedComponent& Wanted, const APawn& Player, float DeltaSeconds)
+{
+	for (int32 Index = Officers.Num() - 1; Index >= 0; --Index)
+	{
+		AGTPPoliceOfficer* Officer = Officers[Index].Get();
+		const float AwayM = static_cast<float>(FVector::Dist2D(Officer->GetActorLocation(), Player.GetActorLocation())) * WantedCmToM;
+		Officer->LeftSeconds = AwayM > FootSettings.LeftM ? Officer->LeftSeconds + DeltaSeconds : 0.f;
+		if (Officer->LeftSeconds > FootSettings.LeftS && !Network->IsSeenByPlayer(Officer->GetActorLocation()))
+		{
+			GTP_TRACE(LogGTPWanted, TEXT("police on foot: an officer left %.0f m behind for %.0f s goes off the hunt"), AwayM, Officer->LeftSeconds);
+			RemoveOfficer(Index, Wanted);
+		}
+	}
+}
+
+void AGTPPoliceDirector::WatchForAWalk(const UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, bool bAfoot, float Now, float DeltaSeconds)
+{
+	const FVector Him = Player.GetActorLocation();
+	const auto AwayM = [&Him](const AActor& Who) { return static_cast<float>(FVector::Dist2D(Who.GetActorLocation(), Him)) * WantedCmToM; };
+	float NearestCarM = -1.f;
+	float NearestOfficerM = -1.f;
+	for (const FUnit& Unit : Units)
+	{
+		if (Unit.Car.IsValid() && Unit.Stage == 0)
+		{
+			const float Metres = AwayM(*Unit.Car.Get());
+			NearestCarM = NearestCarM < 0.f ? Metres : FMath::Min(NearestCarM, Metres);
+		}
+	}
+	for (const TWeakObjectPtr<AGTPPoliceOfficer>& Officer : Officers)
+	{
+		if (Officer.IsValid() && !Officer->IsOutOfAction())
+		{
+			const float Metres = AwayM(*Officer.Get());
+			NearestOfficerM = NearestOfficerM < 0.f ? Metres : FMath::Min(NearestOfficerM, Metres);
+		}
+	}
+	const bool bPlaceKnown = Wanted.GetPhase() == EGTPWantedPhase::Pursuit || FVector::Dist2D(Wanted.GetLastKnownLocation(), Him) < 200.0;
+	if (!FootWatch.Step(FootSettings, DeltaSeconds, Stars, bAfoot, bPlaceKnown, NearestCarM, NearestOfficerM) || Now < NextWalkLookTime)
+	{
+		return;
+	}
+	NextWalkLookTime = Now + 1.f;
+	FUnit* Best = nullptr;
+	float BestWalkM = 0.f;
+	for (FUnit& Unit : Units)
+	{
+		if (!Unit.Car.IsValid() || Unit.Stage != 0)
+		{
+			continue;
+		}
+		if (Now < Unit.LetOutUntil)
+		{
+			return; // one of them is stopping for it already
+		}
+		if (AwayM(*Unit.Car.Get()) > FootSettings.ReachM)
+		{
+			continue;
+		}
+		const FVector From = Unit.Car->GetActorLocation();
+		const float WalkM = GTPPoliceFoot::WalkMetres(FootSettings, *Walkways, {static_cast<float>(From.X), static_cast<float>(From.Y)},
+			{static_cast<float>(Him.X), static_cast<float>(Him.Y)});
+		if (WalkM >= 0.f && (!Best || WalkM < BestWalkM))
+		{
+			Best = &Unit;
+			BestWalkM = WalkM;
+		}
+	}
+	if (!Best)
+	{
+		return;
+	}
+	Best->LetOutUntil = Now + FootSettings.StopS;
+	GTP_TRACE(LogGTPWanted, TEXT("police on foot: no car came nearer than %.0f m in %.0f s, %s stops %.0f m from him at %.0f km/h, its officers have %.0f m to walk"),
+		FootSettings.NearM, FootWatch.Seconds, *Best->Car->GetName(), AwayM(*Best->Car.Get()), Best->Car->GetSpeedKmh(), BestWalkM);
+}
+
+FVector AGTPPoliceDirector::FindGetOutPlace(const AGTPVehicle& Car) const
+{
+	const FVector Up(0.f, 0.f, 100.f);
+	const FVector Places[] = {Car.GetActorRightVector() * 220.f, Car.GetActorRightVector() * -220.f, Car.GetActorForwardVector() * -400.f};
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPOfficerGetsOut), false, &Car);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(ECC_Vehicle);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	for (const FVector& Place : Places)
+	{
+		const FVector At = Car.GetActorLocation() + Place + Up;
+		if (!GetWorld()->OverlapAnyTestByObjectType(At, FQuat::Identity, Objects, FCollisionShape::MakeCapsule(40.f, 80.f), Params))
+		{
+			return At;
+		}
+	}
+	return Car.GetActorLocation() + Places[0] + Up;
+}
+
 void AGTPPoliceDirector::ManageOfficers(UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, float Now, float DeltaSeconds)
 {
 	for (int32 Index = Officers.Num() - 1; Index >= 0; --Index)
@@ -2711,6 +2837,13 @@ void AGTPPoliceDirector::ManageOfficers(UGTPWantedComponent& Wanted, const APawn
 		Officers[Index]->SetSlot(Index, Officers.Num());
 	}
 	PlayerStillSeconds = Player.GetVelocity().Size() < 140.f ? PlayerStillSeconds + DeltaSeconds : 0.f;
+	// On foot, or parked and not going anywhere: officers get out, point guns and close in.
+	const bool bOnFoot = Cast<AGTPVehicle>(&Player) == nullptr || PlayerStillSeconds > 2.f;
+	if (bPoliceFoot && Walkways.IsValid())
+	{
+		DropLeftOfficers(Wanted, Player, DeltaSeconds);
+		WatchForAWalk(Wanted, Player, Stars, bOnFoot, Now, DeltaSeconds);
+	}
 	if (Now < NextDeployTime)
 	{
 		return;
@@ -2732,8 +2865,6 @@ void AGTPPoliceDirector::ManageOfficers(UGTPWantedComponent& Wanted, const APawn
 			}
 		}
 	}
-	// On foot, or parked and not going anywhere: officers get out, point guns and close in.
-	const bool bOnFoot = Cast<AGTPVehicle>(&Player) == nullptr || PlayerStillSeconds > 2.f;
 	for (const FUnit& Unit : Units)
 	{
 		const AGTPVehicle* Car = Unit.Car.Get();
@@ -2742,16 +2873,20 @@ void AGTPPoliceDirector::ManageOfficers(UGTPWantedComponent& Wanted, const APawn
 			continue;
 		}
 		const float Distance = static_cast<float>(FVector::Dist2D(Car->GetActorLocation(), Player.GetActorLocation()));
-		if (!GTPPoliceTactics::ShouldDeploy(Tactics, Stars, bOnFoot, Distance, Unit.StoppedTime > 4.f || Unit.Recovery.IsGivenUp(), Officers.Num(), MaxOfficers))
+		// Stopped for them to go on foot (WatchForAWalk), as many as the level has.
+		const bool bLetsOut = Now < Unit.LetOutUntil && FMath::Abs(Car->GetSpeedKmh()) < FootSettings.StopKmh
+			&& Officers.Num() < GTPPoliceTactics::OfficersForStars(Stars, MaxOfficers);
+		if (!bLetsOut && !GTPPoliceTactics::ShouldDeploy(Tactics, Stars, bOnFoot, Distance, Unit.StoppedTime > 4.f || Unit.Recovery.IsGivenUp(), Officers.Num(), MaxOfficers))
 		{
 			continue;
 		}
-		const FTransform Where(Car->GetActorRotation(), Car->GetActorLocation() + Car->GetActorRightVector() * 220.f + FVector(0.f, 0.f, 100.f));
+		const FTransform Where(Car->GetActorRotation(), FindGetOutPlace(*Car));
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 		if (AGTPPoliceOfficer* Officer = GetWorld()->SpawnActor<AGTPPoliceOfficer>(AGTPPoliceOfficer::StaticClass(), Where, Params))
 		{
 			Officers.Add(Officer);
+			Officer->SetWalkways(Walkways);
 			Wanted.RegisterOfficer(Officer);
 			if (Senses)
 			{

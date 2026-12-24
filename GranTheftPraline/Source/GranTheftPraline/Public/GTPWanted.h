@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GTPPoliceBrainLogic.h"
+#include "GTPPoliceFoot.h"
 #include "GTPPoliceTactics.h"
 #include "GTPPoliceIntercept.h"
 #include "GTPPoliceRush.h"
@@ -651,6 +652,8 @@ private:
 		float NextSeenLookTime = 0.f;
 		/** Times it was kept from being thrown up. */
 		int32 KeptDown = 0;
+		/** It stands until then (s) for its officers to get out and go on foot (GTPPoliceFoot.h). */
+		float LetOutUntil = 0.f;
 	};
 
 	/** Siren follows the lights: off without stars, yelp in pursuit, two-tone otherwise. */
@@ -785,6 +788,18 @@ private:
 	void RemoveUnit(int32 Index);
 	void ManageOfficers(UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, float Now, float DeltaSeconds);
 	void RemoveOfficer(int32 Index, UGTPWantedComponent& Wanted);
+	/** No road leads near him: the car with the shortest walk to him stops and lets its officers out (GTPPoliceFoot.h, -PoliceFoot=0: never). */
+	void WatchForAWalk(const UGTPWantedComponent& Wanted, const APawn& Player, int32 Stars, bool bAfoot, float Now, float DeltaSeconds);
+	/** Officers left far behind him, whom he does not see, are taken away: they kept others from getting out. */
+	void DropLeftOfficers(UGTPWantedComponent& Wanted, const APawn& Player, float DeltaSeconds);
+	/** Where an officer gets out of Car: beside it where there is room, not on the bonnet of the next car. */
+	FVector FindGetOutPlace(const AGTPVehicle& Car) const;
+	bool bPoliceFoot = true;
+	GTPPoliceFoot::FSettings FootSettings;
+	GTPPoliceFoot::FWatch FootWatch;
+	float NextWalkLookTime = 0.f;
+	/** The walkways of the map, read once and shared with the officers. */
+	TSharedPtr<GTPWalk::FGraph> Walkways;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AGTPTrafficNetwork> Network;
