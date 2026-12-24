@@ -98,7 +98,7 @@ namespace
 		Canvas->DrawItem(Tile);
 	}
 
-	struct FLine
+	struct FHudLine
 	{
 		FString Text;
 		float HeightPx = BodyPx;
@@ -106,7 +106,7 @@ namespace
 	};
 
 	/** A line cut between words where it would be wider than that. */
-	void AddWrapped(TArray<FLine>& Lines, const APlayerController* Controller, const FString& Text, float HeightPx, const FLinearColor& Color, float MostWidth)
+	void AddWrapped(TArray<FHudLine>& Lines, const APlayerController* Controller, const FString& Text, float HeightPx, const FLinearColor& Color, float MostWidth)
 	{
 		if (Text.IsEmpty())
 		{
@@ -134,16 +134,16 @@ namespace
 	/** The widest a panel of the middle of the screen may be: clear of the stars and of the money, on the right. */
 	float MostPanelWidth(const UCanvas* Canvas, float Scale, float TextScale)
 	{
-		return FMath::Max(300.f * TextScale, FMath::Min(940.f * TextScale, Canvas->ClipX - 660.f * Scale));
+		return FMath::Max(300.f * TextScale, FMath::Min(740.f * TextScale, Canvas->ClipX - 660.f * Scale));
 	}
 
 	constexpr float PanelPad = 20.f;
 	constexpr float LineStep = 1.3f;
 
-	FVector2D PanelSize(const APlayerController* Controller, const TArray<FLine>& Lines, float RightRoom, float TextScale)
+	FVector2D PanelSize(const APlayerController* Controller, const TArray<FHudLine>& Lines, float RightRoom, float TextScale)
 	{
 		FVector2D Size(0.0, 0.0);
-		for (const FLine& Line : Lines)
+		for (const FHudLine& Line : Lines)
 		{
 			Size.X = FMath::Max(Size.X, static_cast<double>(WidthOf(Controller, Line.Text, Line.HeightPx)));
 			Size.Y += Line.HeightPx * LineStep;
@@ -152,11 +152,11 @@ namespace
 	}
 
 	/** The panel and its lines, one under the other: none can cover another, whatever their number. */
-	void DrawLines(UCanvas* Canvas, const APlayerController* Controller, const TArray<FLine>& Lines, const FVector2D& Min, const FVector2D& Size, float RightRoom, float TextScale)
+	void DrawLines(UCanvas* Canvas, const APlayerController* Controller, const TArray<FHudLine>& Lines, const FVector2D& Min, const FVector2D& Size, float RightRoom, float TextScale)
 	{
 		DrawPanel(Canvas, Min, Size);
 		double Top = Min.Y + 0.6 * PanelPad * TextScale;
-		for (const FLine& Line : Lines)
+		for (const FHudLine& Line : Lines)
 		{
 			PutText(Canvas, Controller, Line.Text, FVector2D(Min.X + (Size.X - RightRoom) * 0.5, Top + Line.HeightPx * (LineStep - 1.f) * 0.5), Line.HeightPx, Line.Color, true);
 			Top += Line.HeightPx * LineStep;
@@ -271,7 +271,7 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 	const float TextScale = FMath::Max(Scale, LeastTextScale);
 	const float MostWidth = MostPanelWidth(Canvas, Scale, TextScale) - 2.f * PanelPad * TextScale;
 	const FLinearColor KeysColor(0.92f, 0.92f, 0.88f);
-	TArray<FLine> Lines;
+	TArray<FHudLine> Lines;
 
 	if (Missions->HasResult())
 	{
@@ -360,8 +360,8 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		AddWrapped(Lines, Controller, Brief, BodyPx * TextScale, FLinearColor(0.95f, 0.95f, 0.9f), MostWidth);
 		AddWrapped(Lines, Controller, Keys, KeysPx * TextScale, FLinearColor(1.f, 0.92f, 0.5f), MostWidth);
 		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
-		// Above the line of the game's messages (AGTPHUD::DrawMessage, 150 px from the bottom).
-		DrawLines(Canvas, Controller, Lines, FVector2D(CentreX - Size.X * 0.5f, Canvas->ClipY - 178.f * Scale - Size.Y), Size, 0.f, TextScale);
+		// Where the line of the activity comes once it has started: at the bottom it hid his legs.
+		DrawLines(Canvas, Controller, Lines, FVector2D(CentreX - Size.X * 0.5f, 20.f * Scale), Size, 0.f, TextScale);
 	}
 }
 
