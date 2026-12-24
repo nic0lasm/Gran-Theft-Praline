@@ -29,7 +29,14 @@ queue never left (queues held up to 250 s at gate 57). Since candidate 58:
   dangerous car they wait whatever the clock says. With no car in sight they cross at once, as before.
 - **Nobody is stuck, on either side.** Who waits at the kerb is not an obstacle for the cars (no `FMassTrafficObstacleTag` until they
   step off), so a car never waits for somebody who waits for it. Nobody waits longer than `CrossingWaitMaxSeconds` (45): after
-  that they cross and the cars brake. Those who wait stand side by side along the kerb.
+  that they cross and the cars brake. Those who wait stand apart, see below.
+- **Each his place on the pavement** (2026-12-24, `-CrowdWaitRoom=0` to switch off). At the corner of rue Édouard-Herriot and rue des
+  Archers about ten people touched one another in the middle of the road: in the data a pedestrian street ends on the axis of the next
+  one, and all of them waited on that one point (the sideways offset is nil at the end of a walkway). The kerb is now where the pavement
+  of the next street is met (`GTPWalk::FindKerbs`), the crossing is chosen before he gets there (`LookAhead`), and everybody takes a
+  place (`FWaitRoom`): three rows, one to four abreast depending on the width. When all are taken people go another way. On the real
+  walkways with cars always near: 72 % of those who wait had another under 45 cm away, 5 % now. Log: `crowd: waiting at crossings: N
+  now, N at once at most, N sent another way for want of a place`.
 - **The log line, every 10 s:** `crowd: crossings: N waiting at the kerb (longest wait now N s), N on a crossing; since the start:
   most waiting at once N, longest wait N s, N stepped off after the longest wait allowed (45 s); cars: N seen, N of the N crossings
   around have one near (N dangerous)`. A good run has people waiting whenever a crossing has a car near, a longest wait under

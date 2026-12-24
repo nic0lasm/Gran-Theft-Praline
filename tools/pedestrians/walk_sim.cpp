@@ -543,6 +543,101 @@ int main(int Argc, char** Argv)
 	const bool CarOk = ThroughInside > 0 && WideInside == 0 && WidePassed >= ThroughPassed / 2 && WideStand <= FSettings().CarWaitSeconds + 0.5
 		&& NarrowInside == 0 && NarrowPassed == 0 && NarrowBack > 0 && NarrowStand <= FSettings().CarWaitSeconds + 0.5;
 
+	// Where they wait (FWaitRoom): a pedestrian street 7 m wide that ends on the axis of the next street, 4.7 m past its
+	// pavement. Somebody comes every 2 s, a car always about: apart, on the pavement, and the others go another way.
+	bool RoomOk = false;
+	{
+		auto Street = [](EKind Kind, int A, int B, float Width, std::vector<FPoint> Points) {
+			FEdge E;
+			E.Kind = Kind;
+			E.NodeA = A;
+			E.NodeB = B;
+			E.Width = Width;
+			E.Points = Points;
+			return E;
+		};
+		FGraph Corner;
+		Corner.Edges = {Street(EKind::Pedestrian, 0, 1, 700.f, {{-4000.f, 0.f}, {0.f, 0.f}}), Street(EKind::Sidewalk, 2, 3, 200.f, {{-470.f, -3000.f}, {-470.f, 3000.f}}),
+			Street(EKind::Crossing, 1, 4, 200.f, {{0.f, 0.f}, {470.f, 0.f}}), Street(EKind::Sidewalk, 4, 5, 200.f, {{470.f, 0.f}, {470.f, 3000.f}})};
+		Corner.Finalize();
+		const FSettings Rule = Phased;
+		for (int Apart = 0; Apart < 2; ++Apart)
+		{
+			if (Apart)
+			{
+				FindKerbs(Corner);
+			}
+			FWaitRoom Room;
+			FRng RoomRng(3);
+			std::vector<FWalker> People;
+			std::vector<FPoint> Was;
+			double Closest = 1e9, Furthest = -1e9, Step1 = 0.0;
+			size_t Most = 0;
+			int Over = 0;
+			long Pairs = 0, Touching = 0;
+			for (float T = 0.f; T < 300.f; T += Dt)
+			{
+				Room.NewStep(Corner);
+				if (std::fmod(T, 2.f) < Dt)
+				{
+					FWalker W1;
+					W1.Edge = 0;
+					W1.S = 2500.f;
+					W1.SpeedScale = 1.f + RoomRng.Range(-0.2f, 0.2f);
+					PickLateral(Corner, W1, RoomRng);
+					W1.Lateral = W1.LateralTarget;
+					People.push_back(W1);
+					Was.push_back({-1e9f, 0.f});
+				}
+				std::vector<FPoint> Standing;
+				for (size_t i = 0; i < People.size(); ++i)
+				{
+					FWalker& W1 = People[i];
+					if (W1.Edge == 3 || !W1.bForward)
+					{
+						Over += W1.Edge == 3 ? 1 : 0;
+						People.erase(People.begin() + i);
+						Was.erase(Was.begin() + i);
+						--i;
+						continue;
+					}
+					int Onto = W1.Edge == 2 && W1.S < 30.f ? 2 : -1;
+					Onto = Apart && Onto < 0 ? LookAhead(Corner, W1, RoomRng, Rule) : Onto;
+					const bool bUnsafe = Onto >= 0 && CrossingUnsafe(Onto, T, true, false, Rule);
+					const FStepResult R1 = Step(Corner, W1, Dt, RoomRng, Rule, bUnsafe, false, Apart ? &Room : nullptr);
+					FPoint Pos, Dir1;
+					Locate(Corner, W1, Pos, Dir1);
+					if (Was[i].X > -1e8f)
+					{
+						Step1 = std::max(Step1, static_cast<double>(Distance(Pos, Was[i])));
+					}
+					Was[i] = Pos;
+					if (R1.bWaitingToCross)
+					{
+						Standing.push_back(Pos);
+					}
+				}
+				Most = std::max(Most, Standing.size());
+				for (size_t i = 0; i < Standing.size(); ++i)
+				{
+					Furthest = std::max(Furthest, static_cast<double>(Standing[i].X));
+					for (size_t j = i + 1; j < Standing.size(); ++j)
+					{
+						Closest = std::min(Closest, static_cast<double>(Distance(Standing[i], Standing[j])));
+						++Pairs;
+						Touching += Distance(Standing[i], Standing[j]) < 45.f ? 1 : 0;
+					}
+				}
+			}
+			std::printf("waiting %s: %zu at once at most, the closest two %.0f cm apart (%.1f %% of the pairs under 45 cm), the furthest out %.0f cm past the kerb, longest step %.0f cm, %d over the road, %d sent another way\n",
+				Apart ? "apart, on the pavement" : "on the end of the walkway", Most, Closest, Pairs ? 100.0 * static_cast<double>(Touching) / static_cast<double>(Pairs) : 0.0, Furthest + 470.0, Step1, Over, Room.SentAway);
+			if (Apart)
+			{
+				RoomOk = Most >= 4 && Most <= 12 && Touching * 100 <= 3 * Pairs && Furthest <= -470.0 && Step1 < 15.0 && Over >= 60;
+			}
+		}
+	}
+
 	// Density of the M1 profile (12 people) on the real graph, with and without avoidance, and pairs.
 	// A crowd five times the density too, where overlaps are frequent enough to compare.
 	double PairSpread = 0;
@@ -587,7 +682,7 @@ int main(int Argc, char** Argv)
 	}
 	const bool GroundPass = GroundOk == GroundTrials && PickGround(nullptr, 0, 0.f, 35.f) == -1;
 	std::printf("ground under a person: %d of %d cases right (tree, signal pole, bench, kerb, ramp, cellar, parasol)\n", GroundOk, GroundTrials);
-	const bool Pass = Teleports == 0 && Stepped == 0 && Avoiding <= Plain && Avoiding12 <= Plain12 + 0.0005 && PairSpread < 500.0 && Walking > 0.8 && FleeOk >= FleeTrials * 0.9 && PanicMaxGen <= S.PanicMaxGeneration && PanicCaught >= 1 && HeldOk == HeldTrials && GawkTaken > 5 && GawkFacing == GawkTaken && GawkResumed >= GawkTaken * 0.9 && Visited.size() * 2 >= G.Edges.size() && FlowOk && LookOk == LookTrials && WaitOk && CarOk && GroundPass;
+	const bool Pass = Teleports == 0 && Stepped == 0 && Avoiding <= Plain && Avoiding12 <= Plain12 + 0.0005 && PairSpread < 500.0 && Walking > 0.8 && FleeOk >= FleeTrials * 0.9 && PanicMaxGen <= S.PanicMaxGeneration && PanicCaught >= 1 && HeldOk == HeldTrials && GawkTaken > 5 && GawkFacing == GawkTaken && GawkResumed >= GawkTaken * 0.9 && Visited.size() * 2 >= G.Edges.size() && FlowOk && LookOk == LookTrials && WaitOk && CarOk && RoomOk && GroundPass;
 	std::printf("%s\n", Pass ? "PASS" : "FAIL");
 	return Pass ? 0 : 1;
 }
