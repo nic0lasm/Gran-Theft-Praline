@@ -53,7 +53,7 @@ refait ces calculs hors Unreal et les tests vérifient chaque état contre la bi
 
 ### Une rue à l'ombre en plein jour
 
-De jour, l'œil peut s'ouvrir plus loin sous la cible, `ExposureShadeRange` (2 EV), et l'exposition locale garde moins de
+De jour, l'œil peut s'ouvrir plus loin sous la cible, `ExposureShadeRange` (2,5 EV), et l'exposition locale garde moins de
 contraste entre les grandes zones au soleil et à l'ombre : `DayShadowContrast` 0,65 et `DayHighlightContrast` 0,7, contre
 0,8 la nuit. Aucun coût pour la carte graphique : les deux passes tournaient déjà.
 

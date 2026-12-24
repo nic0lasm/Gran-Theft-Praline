@@ -53,7 +53,7 @@ redoes these computations outside Unreal and the tests check every state against
 
 ### A shaded street by day
 
-By day the eye may open further below the target, `ExposureShadeRange` (2 EV), and local exposure keeps less of
+By day the eye may open further below the target, `ExposureShadeRange` (2.5 EV), and local exposure keeps less of
 the contrast between large sunlit and shaded areas: `DayShadowContrast` 0.65, `DayHighlightContrast` 0.7, against
 0.8 at night. No GPU cost: both passes already ran.
 
