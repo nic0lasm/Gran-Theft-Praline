@@ -244,7 +244,9 @@ jobs:
           /tmp/junction_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/traffic_sim/standing_sim.cpp -o /tmp/standing_sim
           /tmp/standing_sim grid
-          printf '#include "GTPTrafficHeld.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/traffic_sim/jam_sim.cpp -o /tmp/jam_sim
+          /tmp/jam_sim check
+          printf '#include "GTPTrafficHeld.h"\n#include "GTPTrafficJam.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Build and run the traffic reactions test (horn, going round, panic, fleeing)
         run: |

@@ -850,6 +850,17 @@ bleu de 128 à 158 s).
   la place (un nombre de 0 à 1) et laisse la couleur ; `-TrafficPaint=0` ne peint rien, comme jusqu'au
   108.
 
+### 8.12 Le trafic autour d'un joueur qui y roule (24/12)
+
+Rouler huit minutes parmi les voitures finissait dans un bouchon qui ne se défaisait plus : 74 % des voitures en mouvement à 3 minutes, 12 % à 9, puis 0 à 3 sur 28. `tools/vehicles/traffic_sim/jam_sim.cpp` joue les mêmes règles sur les vraies voies avec des voitures qui ont un corps, et se bloque de la même façon. Ce qui les retient : des voitures qui s'attendent en rond (chacune voit la suivante devant elle, ou un carrefour gardé par une voiture qui ne peut pas l'atteindre), des voitures au bout des impasses de la carte dont la file remonte jusqu'aux carrefours, et rien de retiré tant que le joueur regarde. Les règles ajoutées (`GTPTrafficJam.h`, `AGTPTrafficNetwork::UndoRings`) :
+
+- Une voiture arrêtée depuis 3 s derrière une autre regarde le chemin que prendrait sa propre carrosserie. Une voiture à côté de ce chemin est dépassée à 11 km/h.
+- Une fois par seconde, on cherche les ronds, voiture du joueur comprise quand une autre est arrêtée juste devant elle. Après 6 s, une voiture dont le chemin est libre passe d'abord ; sinon une rend le carrefour qu'elle garde ; sinon celle qui a de la place derrière recule de 4 m au plus et attend 9 s.
+- Le trafic ne prend pas une sortie qui mène à une impasse quand il en a une autre. Une voiture au bout d'une impasse à plus de 80 m est retirée, regardée ou non.
+- Une voiture coincée est de nouveau libre 12 m plus loin, et non plus dès qu'elle roule à 10 km/h.
+
+Sur les vraies voies, 32 parcours de 15 minutes : le joueur retenu trois minutes ou plus dans 3 parcours contre 32, 50 % des voitures en mouvement contre 30, des bouchons d'une minute ou plus dans 2 parcours contre 9. Le modèle n'a ni murs, ni voitures garées, ni passants. Pas vu en jeu à l'écriture. `-TrafficUnjam=0` revient en arrière. Journal : « traffic jam: N cars wait for each other... », et la fin de la ligne « traffic cars ».
+
 ## 9. Préparer une voiture conduisible
 
 ### 9.1 Première voiture d'essai (sans Tripo)

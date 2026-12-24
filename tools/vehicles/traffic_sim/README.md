@@ -42,3 +42,18 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPra
 `gate-106` is `one-at-a-time hold-junction no-keep-off`; each of the three can be given alone.
 `junction_test.cpp` checks the rules themselves: who crosses a junction, when a car in a queue gives
 it back, which lanes the traffic keeps off. See [vehicles.md](../../../docs/gameplay/vehicles.md), 8.10.
+
+## The traffic around a player who drives in it
+
+`jam_sim.cpp`: the cars near the player steer, see and block each other as bodies, the far ones slide along the lanes.
+It jams as the game did on 24 December without the rules of `GTPTrafficJam.h`, and counts what they change.
+
+```sh
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public \
+    tools/vehicles/traffic_sim/jam_sim.cpp -o /tmp/jam_sim
+/tmp/jam_sim check                       # no file: a grid of streets, PASS or FAIL
+/tmp/jam_sim lanes.csv 900 32            # the rules of now, 32 runs of 15 minutes
+/tmp/jam_sim lanes.csv 900 32 before     # without them; no-look, no-ring, no-count, no-ends leave one out
+```
+
+See [vehicles.md](../../../docs/gameplay/vehicles.md), 8.12.

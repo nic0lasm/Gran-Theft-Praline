@@ -788,6 +788,17 @@ at 62 s, a blue jam from 128 to 158 s).
   `-TrafficPaint=2` moves "Paint Var Lookup" on each car instead (a number from 0 to 1) and leaves the
   colour alone; `-TrafficPaint=0` paints nothing, as until gate 108.
 
+### 8.12 The traffic around a player who drives in it (24/12)
+
+Driving among the cars for eight minutes ended in a jam that never cleared: 74 % of the cars moving at 3 minutes, 12 % at 9, then 0 to 3 of 28. `tools/vehicles/traffic_sim/jam_sim.cpp` runs the same rules on the real lanes with cars that have a body, and jams the same way. What holds them: cars that wait for each other in a ring (each sees the next one ahead, or a junction kept by a car that cannot reach it), cars at the dead ends of the map whose queue comes back to the crossroads, and nothing taken away while the player looks. The rules added (`GTPTrafficJam.h`, `AGTPTrafficNetwork::UndoRings`):
+
+- A car that has stood 3 s behind another looks at the way its own body would take. A car beside that way is passed at 11 km/h.
+- Once a second the rings are looked for, the player's car among them when one stands right ahead of it. After 6 s, one car whose way is free goes first; else one gives back the junction it keeps; else the one with room behind backs off up to 4 m and stands 9 s.
+- The traffic takes no exit that leads to a dead end when it has another one. A car at a dead end over 80 m away goes, looked at or not.
+- A wedged car counts as free again 12 m away, no longer as soon as it drives at 10 km/h.
+
+On the real lanes, 32 runs of 15 minutes: the player held up for three minutes or more in 3 runs against 32, cars moving 50 % against 30, jams of a minute or more in 2 runs against 9. The model has no walls, no parked cars and no people. Not seen in the game when written. `-TrafficUnjam=0` goes back. Log: "traffic jam: N cars wait for each other...", and the end of the "traffic cars" line.
+
 ## 9. Making a drivable car
 
 ### 9.1 First test car (no Tripo)

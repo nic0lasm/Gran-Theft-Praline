@@ -10,6 +10,7 @@
 #include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
+#include "GTPTrafficJam.h"
 #include "GTPTrafficLights.h"
 #include "GTPTraffic.generated.h"
 
@@ -268,6 +269,24 @@ public:
 	 * when he is behind it, then stands for two seconds. False when it cannot: no room, he stands beside it, a ghost.
 	 */
 	bool MakeRoom(const FVector& Person);
+	/**
+	 * Out of a ring of cars that wait for each other (GTPTrafficJam.h, AGTPTrafficNetwork::UndoRings). BackOff: straight
+	 * back by up to Cm, then it stands for Seconds; false when it cannot. GiveJunctionBack: the junction it keeps while it
+	 * stands before it, and it waits Seconds; false when it keeps none, or did so at this place already. GoFirst: it does
+	 * not wait for the junction ahead for Seconds.
+	 */
+	bool BackOff(float Cm, float Seconds);
+	bool GiveJunctionBack(float Seconds);
+	void GoFirst(float Seconds) { GoFirstLeft = Seconds; }
+	bool IsGoingFirst() const { return GoFirstLeft > 0.f; }
+	/** It backs off, stands or waits to let others go. */
+	bool IsLettingGo() const { return MakeRoomLeft > 0.f || StandLeft > 0.f || LetGoLeft > 0.f; }
+	/** Metres its own body can drive along its path, looked at while it stands behind a car; negative: not free, or not looked at. */
+	float GetFreeWayM() const { return FreeWayM; }
+	/** What it waits for: the first thing its body would touch, else the car ahead or the one its queue stands behind; null: none, or a light or a junction. */
+	const AActor* GetWaitsBehind() const;
+	/** Free length behind the car, up to LengthCm (cm), and what ends it. */
+	float RoomBehindCm(float LengthCm, const AActor*& OutBy) const;
 	/** Brakes on for this long, whatever the road ahead. */
 	void StandStill(float Seconds) { StandLeft = FMath::Max(StandLeft, Seconds); }
 
@@ -398,12 +417,26 @@ private:
 	int32 SeenShotSerial = -1;
 	bool bHornOn = false;
 	/** Free length behind the car (bBehind) or ahead of it, walls and people counted, up to LengthCm (cm). */
-	float RoomCm(const AGTPVehicle* Vehicle, bool bBehind, float LengthCm) const;
+	float RoomCm(const AGTPVehicle* Vehicle, bool bBehind, float LengthCm, const AActor** OutBy = nullptr) const;
 	/** Making room for the player (MakeRoom): the time left, the way, from where and how far. */
 	float MakeRoomLeft = 0.f;
 	bool bMakeRoomBack = false;
 	float MakeRoomCm = 0.f;
 	FVector MakeRoomFrom = FVector::ZeroVector;
+	/** How long it stands afterwards, and whether that was for the player (else for a ring of cars, BackOff). */
+	float MakeRoomStand = 2.f;
+	bool bMakeRoomForRing = false;
+	/** GTPTrafficJam.h: the look at its own way (LookAtWay), the ring's asks, and where it was last wedged. */
+	void LookAtWay(const AGTPVehicle* Vehicle, float DeltaTime);
+	float FreeWayM = -1.f;
+	float LookAtWayLeft = 0.f;
+	TWeakObjectPtr<const AActor> InTheWay;
+	TWeakObjectPtr<const AActor> QueueBehind;
+	float LetGoLeft = 0.f;
+	float GoFirstLeft = 0.f;
+	bool bGaveBack = false;
+	FVector GaveBackAt = FVector::ZeroVector;
+	FVector WedgedAt = FVector::ZeroVector;
 	float StandLeft = 0.f;
 	float InjectAimLeft = 0.f;
 	bool bInjectShot = false;
@@ -667,6 +700,15 @@ public:
 	/** A car on Lane can do nothing but wait there (FGTPHeldLanes::Report). Told when the lane was not held before. */
 	void ReportLaneHeld(int32 Lane, const AActor* Car, float StoppedSeconds, const TCHAR* Behind);
 
+	/** The exits a car of the traffic chooses among: those from which some way never ends, when Lane has any and is such a lane itself. */
+	TArray<int32> ExitsToTake(int32 Lane) const;
+
+	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
+	bool bUndoJams = true;
+	GTPTrafficJam::FSettings JamRules;
+	/** A car beside another's way was passed (the "traffic cars" line). */
+	void NotePassed() { ++CarsPassed; }
+
 	/** A car meant to take a lane that is shut and planned another way (the "traffic cars" line). */
 	void NoteTurnedAway() { ++CarsTurnedAway; }
 
@@ -706,7 +748,7 @@ public:
 	 * current or next lane, negative if none within MaxMetres. Sees queues on
 	 * bends that a straight probe misses.
 	 */
-	float GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres) const;
+	float GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres, const AActor** OutWho = nullptr) const;
 
 	/**
 	 * Car is a car of the traffic its driver left in the street (he ran from a threat or from a crash), empty now.
@@ -992,6 +1034,8 @@ private:
 	int32 LeftCarsNoted = 0;
 	int32 LeftCarsTaken = 0;
 	void UpdateLeftCars(const APawn* Player);
+	/** Once a second: the cars that wait for each other in a ring, the player's among them, and what undoes it (GTPTrafficJam.h). */
+	void UndoRings(const APawn* Player);
 	int32 LastPlayerMagazine = -1;
 	int32 PlayerShotSerial = 0;
 	FVector PlayerShotFrom = FVector::ZeroVector;
@@ -1115,6 +1159,14 @@ private:
 	FGTPJunctionTable JunctionTable;
 	FGTPHeldLanes HeldLanes;
 	int32 CarsTurnedAway = 0;
+	int32 CarsPassed = 0;
+	int32 RingsFound = 0;
+	int32 RingsWentFirst = 0;
+	int32 RingsGaveBack = 0;
+	int32 RingsBackedOff = 0;
+	double NextRingTime = 0.0;
+	/** World time the player's car came to a stand; negative while it moves. */
+	double HisCarStoodFrom = -1.0;
 	/** Places on a shut lane where no car was put on the road (FindSpawnPoint is const). */
 	mutable int32 PlacesLeftOnShutLanes = 0;
 	FGTPTrafficLights Lights;
