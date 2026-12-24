@@ -32,6 +32,44 @@ struct FSeen
 	double Standing = 0.0;
 };
 
+/** Somebody who walks along a pavement and has to stop: how much of his speed he loses in one frame at most (cm/s), and how far he still goes. */
+static float Stops(bool bBrake, EPause Kind, float& OutWent)
+{
+	FGraph G;
+	FEdge E;
+	E.NodeA = 0;
+	E.NodeB = 1;
+	E.Length = 4000.f;
+	E.Points = {{0.f, 0.f}, {4000.f, 0.f}};
+	E.Cumulative = {0.f, 4000.f};
+	G.Edges.push_back(E);
+	G.NodeEdges = {{0}, {0}};
+	FSettings S;
+	S.bPurpose = true;
+	S.bBrake = bBrake;
+	S.PauseChancePerSecond = 0.f;
+	FRng Rng(3);
+	FWalker W;
+	W.Edge = 0;
+	W.S = 1000.f;
+	float Was = 0.f, Most = 0.f, From = 0.f;
+	for (int Frame = 0; Frame < 240; ++Frame)
+	{
+		if (Frame == 120)
+		{
+			W.Pause = 5.f;
+			W.PauseKind = Kind;
+			From = W.S;
+		}
+		const float Speed = Step(G, W, 1.f / 60.f, Rng, S, false).Speed;
+		Most = Frame >= 120 ? std::max(Most, Was - Speed) : Most;
+		Was = Speed;
+	}
+	OutWent = W.S - From;
+	Failures += Was > 0.f ? 1 : 0;
+	return Most;
+}
+
 static FSeen Watch(const FGraph& G, bool bPurpose)
 {
 	constexpr int People = 200, Steps = 20 * 300, Second = 20;
@@ -163,7 +201,8 @@ int main(int Count, char** Values)
 				for (int Mode = 0; Mode < 2; ++Mode)
 				{
 					const float Turn = std::remainder(std::atan2(Looks[Mode].Y, Looks[Mode].X) - Yaw[Mode], 6.2831853f);
-					Yaw[Mode] += Turn * 8.f * Dt;
+					// No faster than a body turns in the game (GTPGait::TurnTo, 330 degrees a second).
+					Yaw[Mode] += Mode == 0 ? Turn * 8.f * Dt : std::min(std::max(Turn * 8.f * Dt, -5.76f * Dt), 5.76f * Dt);
 					const float Astray = std::fabs(std::remainder(std::atan2(At.Y - Was.Y, At.X - Was.X) - Yaw[Mode], 6.2831853f));
 					Off[Mode] += bCounts && Astray > 0.5236f ? 1.0 : 0.0;
 				}
@@ -173,6 +212,13 @@ int main(int Count, char** Values)
 		std::printf("     body over 30 degrees off the way gone: %.2f %% of the walk turned along the walkway, %.2f %% turned where he goes\n", 100.0 * Off[0] / Steps, 100.0 * Off[1] / Steps);
 		Check(100.0 * Off[1] / Steps < 1.0 && Off[1] < Off[0], "people who go sideways (part of the walk, %)", 100.0 * Off[1] / Steps);
 	}
+	float Went = 0.f, Slid = 0.f, Held = 0.f;
+	const float AtOnce = Stops(false, EPause::Gawk, Slid);
+	const float OverAStep = Stops(true, EPause::Gawk, Went);
+	Check(OverAStep < 6.f && AtOnce > 100.f, "who stops slows down over a step: the most lost in a frame (cm/s)", OverAStep);
+	Check(Went > 15.f && Went < 50.f && Slid < 1.f, "and goes on for that step (cm)", Went);
+	Stops(true, EPause::HandsUp, Held);
+	Check(Held < 1.f, "but stands at once with a gun on him (cm)", Held);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

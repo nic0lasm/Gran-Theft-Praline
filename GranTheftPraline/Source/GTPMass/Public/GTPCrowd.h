@@ -214,6 +214,8 @@ public:
 	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
 	/** People stop at windows, read their phones, talk (-CrowdLife=0: they only walk). */
 	bool HasLife() const { return bLife; }
+	/** People stop over a step and turn on their feet (-CrowdEase=0: at once). */
+	bool HasEase() const { return bEase; }
 	const GTPErrand::FSettings& GetErrands() const { return Errands; }
 	/** Those who stand at something, for the others to walk round. */
 	const std::vector<GTPStreetThings::FThing>& GetStandingPeople() const { return StandingPeople; }
@@ -595,6 +597,9 @@ private:
 		float Height[2] = {0.f, 0.f};
 		float Rate = 1.f;
 		float Share = 1.f;
+		/** Which way he is turned, and how fast he turns (degrees a second, evened out). */
+		float Yaw = 0.f;
+		float Turns = 0.f;
 		/** Each foot from landing to leaving. */
 		GTPGait::FPlanted Planted[2];
 		/** And his head. */
@@ -666,6 +671,8 @@ private:
 	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
 	void TellErrands();
 	bool bLife = true;
+	/** They stop over a step and turn on their feet (GTPWalk::FSettings::bBrake, GTPGait::TurnTo, -CrowdEase=0: at once). */
+	bool bEase = true;
 	/** They sit on the benches too (GTPSeat.h, -CrowdBenches=0). */
 	bool bBenches = true;
 	float SinceErrands = 0.f;

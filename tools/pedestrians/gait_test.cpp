@@ -185,6 +185,21 @@ int main()
 	SlipOf(135.f, 135.f, 15.f, Across, Steps);
 	Check(std::fabs(Across - 15.f * 0.62f) < 1.5f, "pushed aside at 15 cm/s they slip across by (cm a step)", Across);
 
+	// Turning on the spot: the short way round, over a second or so, and at rest at the end.
+	float Yaw = 170.f, Fastest = 0.f, Turned = 0.f;
+	int Taken = 0;
+	for (; Taken < 600 && std::fabs(Yaw - 340.f) > 2.f; ++Taken)
+	{
+		const float Next = TurnTo(Yaw, -20.f, 1.f / 60.f, 4.f, 170.f);
+		Fastest = std::max(Fastest, std::fabs(Next - Yaw) * 60.f);
+		Turned += Next - Yaw;
+		Yaw = Next;
+	}
+	Check(Turned > 160.f && Turned < 175.f && Fastest < 171.f, "he turns round the short way, no faster than he can (degrees a second)", Fastest);
+	Check(Taken > 60 && Taken < 150, "in one to two seconds (frames)", Taken);
+	Check(TurnTo(10.f, 350.f, 1.f / 60.f, 8.f, 330.f) < 10.f && std::fabs(TurnTo(-179.f, 179.f, 1.f, 8.f, 330.f) + 181.f) < 0.01f, "across the back of the compass too", TurnTo(-179.f, 179.f, 1.f, 8.f, 330.f));
+	Check(TurningSteps(10.f).Share == 0.f && TurningSteps(-170.f).Share > 0.3f && TurningSteps(900.f).Share <= 0.45f, "he lifts his feet for it, not to look round", TurningSteps(-170.f).Share);
+
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

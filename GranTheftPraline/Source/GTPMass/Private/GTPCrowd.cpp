@@ -156,6 +156,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Settings.PauseChancePerSecond = 0.f;
 		LoadShopWindows(File.Replace(TEXT(".walkways.csv"), TEXT(".windows.csv")));
 	}
+	int32 Ease = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdEase="), Ease);
+	bEase = Ease != 0;
+	Settings.bBrake = bEase;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: stops and turns: %s"), bEase ? TEXT("over a step") : TEXT("in one frame (-CrowdEase=0)"));
 	int32 Sitting = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdBenches="), Sitting);
 	// A body that plays one loop at a time cannot be bent onto a seat.
@@ -1375,6 +1380,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	const GTPStreetThings::FSettings PastThings;
 	const GTPStreetThings::FStore NoThings;
 	const bool bLife = Crowd->HasLife();
+	const bool bEase = Crowd->HasEase();
 	std::vector<GTPStreetThings::FThing> Scratch;
 	int32 RoundThing = 0, NoWayPast = 0;
 	Crowd->StartPutting();
@@ -1600,7 +1606,17 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				D = GTPWalk::Facing(Graph, W.Walker);
 			}
 			const float Target = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
-			W.Yaw = FMath::RInterpTo(FRotator(0.f, W.Yaw, 0.f), FRotator(0.f, Target, 0.f), Dt, bAtErrand && Moved.Speed <= 0.f ? 4.f : 8.f).Yaw;
+			if (bEase)
+			{
+				// On the spot, along a corner, and running from something.
+				const bool bStill = W.Speed <= 0.f;
+				const bool bHurries = W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f;
+				W.Yaw = FMath::UnwindDegrees(GTPGait::TurnTo(W.Yaw, Target, Dt, bStill && !bHurries ? 4.f : 8.f, bHurries ? 720.f : bStill ? 170.f : 330.f));
+			}
+			else
+			{
+				W.Yaw = FMath::RInterpTo(FRotator(0.f, W.Yaw, 0.f), FRotator(0.f, Target, 0.f), Dt, bAtErrand && Moved.Speed <= 0.f ? 4.f : 8.f).Yaw;
+			}
 			W.Location = FVector(P.X, P.Y, 0.f);
 			// Too far from the player: put back around him, or, without room there, left to walk on where he is.
 			if (FVector::Dist2D(W.Location, Player) > Recycle && Crowd->PutBack(W, Rng))
@@ -3082,6 +3098,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	if (!Legs.bPlaced)
 	{
 		Legs.Speed = W.Speed;
+		Legs.Yaw = W.Yaw;
 		Legs.bPlaced = true;
 	}
 	else if (DeltaTime > UE_KINDA_SMALL_NUMBER)
@@ -3092,6 +3109,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 			ReadShoulders(*Actor, Drawn - Legs.Place);
 		}
 		Legs.Speed += (Went - Legs.Speed) * (1.f - FMath::Exp(-DeltaTime / 0.12f));
+		Legs.Turns += (FMath::FindDeltaAngleDegrees(Legs.Yaw, W.Yaw) / DeltaTime - Legs.Turns) * (1.f - FMath::Exp(-DeltaTime / 0.1f));
+		Legs.Yaw = W.Yaw;
 	}
 	Legs.Place = Drawn;
 	Legs.bWalks = Legs.Speed > (Legs.bWalks ? 12.f : 25.f);
@@ -3102,8 +3121,17 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	{
 		// Who stops to look at an accident looks at it: he is not the one who cowers.
 		UAnimSequenceBase* Still = bHandsUp ? HandsUp.Get() : StillOf(W);
-		Actor->PlayLoop(Still, 1.f);
-		SayWhatIsPlayed(Actor, Still, bHandsUp ? TEXT("hands up") : TEXT("idle"));
+		const GTPGait::FStride Steps = bEase && !bHandsUp && Still != Cower ? GTPGait::TurningSteps(Legs.Turns) : GTPGait::FStride{1.f, 0.f};
+		if (Steps.Share > 0.04f)
+		{
+			// He turns on his feet, not on a plate.
+			Actor->PlayLoop(Walk, Steps.Rate, Still, Steps.Share);
+		}
+		else
+		{
+			Actor->PlayLoop(Still, 1.f);
+			SayWhatIsPlayed(Actor, Still, bHandsUp ? TEXT("hands up") : TEXT("idle"));
+		}
 		Legs.bFeet = false;
 		Legs.Planted[0].Forget();
 		Legs.Planted[1].Forget();
