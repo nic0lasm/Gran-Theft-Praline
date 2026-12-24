@@ -265,6 +265,18 @@ protected:
 	UPROPERTY(Config)
 	float FullSpeedCmS = 500.f;
 
+	/**
+	 * How each weapon sits in the hand, in GTPArsenal::EKind order, on top of AttachOffset and in the gun's own axes: a turn
+	 * (pitch: muzzle up, yaw: muzzle to the right, roll) and a shift in cm (X along the barrel, Y to the right, Z up). The
+	 * carbine needs its quarter turn: our skeleton's weapon_r rests with the barrel across the fingers (measured on
+	 * SKM_UEFN_Mannequin: 90 degrees), the pistol clips move that bone and the rifle ones leave it at rest. While the player aims the barrel is on the view whatever the turn (-GunStraight=0: only these and the clip, as before).
+	 * -PistolTurn=P,Y,R -CarbineTurn=P,Y,R -PistolShift=X,Y,Z -CarbineShift=X,Y,Z try others.
+	 */
+	UPROPERTY(Config)
+	TArray<FRotator> GunTurns = {FRotator(0.0, 0.0, 0.0), FRotator(0.0, 90.0, 0.0)};
+	UPROPERTY(Config)
+	TArray<FVector> GunShifts = {FVector(0.0, 0.0, 0.0), FVector(0.0, 0.0, 0.0)};
+
 	/** Hand socket the gun mesh sits in (falls back to HandFallbackSocket). */
 	UPROPERTY(Config)
 	FName HandSocket = TEXT("weapon_r");
@@ -303,6 +315,18 @@ private:
 	void UpdateMesh();
 	/** Puts the gun in the hand that shows: the player visual's body (hand_r) when the pawn's own mesh is hidden. */
 	void PlaceGun();
+	/** The turn and the shift asked for on the command line in place of the config's. */
+	void ReadGunSwitches();
+	/**
+	 * The gun as it must be turned in the world, InHand being where the clip's weapon_r turns it. A long weapon is held
+	 * by the rest of weapon_r in the hand, whatever the clip (its config turn is counted from there). Then on the view, as
+	 * far as the player aims.
+	 */
+	FQuat HoldGun(const USkeletalMeshComponent& Own, const FQuat& InHand, FVector& OutShift) const;
+	/** Along the barrel, for the pistol and the carbine alike (read in both meshes: grip at the origin, muzzle on +Y, up +Z). */
+	FVector GetBarrel() const;
+	/** Before the gun is placed again: how far from the view the barrel was drawn, said by ProbeHands. */
+	void WatchBarrel(float DeltaTime);
 	USkeletalMeshComponent* FindVisibleBody() const;
 	APlayerController* GetPlayerController() const;
 	FRotator GetAimRotation() const;
@@ -349,6 +373,10 @@ private:
 	FName LoggedClipSlot;
 	/** The person under the player's reticle last time it was looked at (logged when it changes). */
 	mutable TWeakObjectPtr<AActor> ReticlePerson;
+	/** How far the gun is on the view instead of as the hand holds it (0 to 1). */
+	float StraightShare = 0.f;
+	float BarrelOffDeg = 0.f;
+	float BarrelWorstDeg = 0.f;
 	float AimProbeLeft = 0.f;
 	float AimRestartLeft = 0.f;
 };

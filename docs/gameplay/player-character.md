@@ -472,8 +472,13 @@ and no gap between neck and collar.
 24/12: with the arm held out for a punch, a triangle of skin still came through the right shoulder. The strip that
 `NeckOffset` pulls in is the lowest tenth of the head's texture, under the clothes; it turns with the arm. It now goes from
 4 to 8 cm deep (`PlayerNeckTuckArmsUpCm`) as an upper arm rises from 35 to 65 degrees off the vertical
-(`GTPTuckNeckForArms`). `-PlayerNeckTuckArmsUp=4` goes back. Not seen in the game when written: look at the shoulder in a
+(`GTPTuckNeckForPose`). `-PlayerNeckTuckArmsUp=4` goes back. Not seen in the game when written: look at the shoulder in a
 punch, and at the collar for a gap.
+
+The same day, crouched: the top of the back came through at the collar as long as he stayed down. The same strip now also
+goes to `PlayerNeckTuckBentCm` (8) as the back, from the hips to the foot of the neck, leans from 12 to 28 degrees; the
+deeper of the two wins. `-PlayerNeckTuckBent=N` tries another depth, 4 goes back. Log: "player neck: back bent by N degrees,
+N cm under the clothes". Not seen in the game when written: look at the nape and at the collar, crouched, from behind.
 
 ## 11. Foot Placement assertion (2026-11-14)
 
