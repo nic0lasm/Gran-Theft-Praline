@@ -110,6 +110,26 @@ public:
 	/** A body's vertical axis: a character's capsule, else from the root (a pedestrian's feet) up BodyHeightCm. */
 	void GetBodyAxis(const AActor* Body, FVector& OutBottom, FVector& OutTop) const;
 
+	/**
+	 * The first person on his feet that a bullet's line goes through between MinCm and MaxCm (GTPBulletBody.h), by his
+	 * shape: people have no collision for traces. The player's bullets meet anybody; the others' only the player
+	 * (-PoliceBullets=0: not even him). -BulletsHitPeople=0: nobody, as before 24 December. nullptr when none; OutHit
+	 * is filled as a trace fills it, OutHit.Distance from From.
+	 */
+	AActor* FindBulletBody(const FVector& From, const FVector& Direction, double MinCm, double MaxCm, const AActor* Shooter, bool bFromPlayer, FHitResult& OutHit) const;
+
+	/** A bullet of somebody else stopped by Car: when it is the player's and the line goes on through him, he is hurt, less. */
+	void HitThroughPlayerCar(const FHitResult& Hit, const FVector& Direction, const GTPDamage::FWeaponDamage& Damage, AActor* Shooter);
+
+	/** A shot by somebody else than the player, for the line said every 10 s ("police: N shots at the player ..."). */
+	void CountShotAtPlayer() { ++ShotsAtPlayer; }
+
+	/** The body goes back to the pool of passers-by: healed, its hits and its blood forgotten. */
+	void ForgetBody(AActor* Body);
+
+	/** HUD: seconds since the player was last hurt by somebody, and where from (world). Negative: never. */
+	float GetSecondsSincePlayerHurt(FVector& OutFrom) const;
+
 	/** The -CombatBench firefight runs: listeners that call the police skip it (same scene every pass). */
 	bool IsBenchRunning() const { return BenchTimer.IsValid(); }
 
@@ -140,7 +160,7 @@ protected:
 
 	/** NPC weapons: share of the damage the player takes. */
 	UPROPERTY(Config)
-	float PlayerDamageTaken = 0.45f;
+	float PlayerDamageTaken = 0.3f;
 
 	/** Blood pool decal under a dead body ("GTA-like" blood, chosen by Nico on 2026-11-11), made by tools/combat/unreal/make_blood_material.py. Missing = none. */
 	UPROPERTY(Config)
@@ -235,6 +255,16 @@ private:
 	TObjectPtr<UMaterialInterface> LoadedBulletHole;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> LoadedGlassHole;
+
+	void TellShotsAtPlayer();
+
+	double LastPlayerHurtTime = -1.0;
+	FVector LastPlayerHurtFrom = FVector::ZeroVector;
+	int32 ShotsAtPlayer = 0;
+	int32 BulletsOnPlayer = 0;
+	int32 BulletsThroughCar = 0;
+	float BulletDamageToPlayer = 0.f;
+	double NextShotsTold = 0.0;
 
 	TWeakObjectPtr<APawn> EquippedPawn;
 	TWeakObjectPtr<APawn> DeadPawn;

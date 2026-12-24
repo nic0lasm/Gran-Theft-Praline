@@ -310,6 +310,10 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/combat_logic_test.cpp -o /tmp/combat_logic_test
           /tmp/combat_logic_test
+      - name: Bullets and standing people, how long the player lasts under fire
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/bullet_body_test.cpp -o /tmp/bullet_body_test
+          /tmp/bullet_body_test
       - name: Weapon wheel, tap or hold, the slot pointed at, its drawings
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/weapon_wheel_test.cpp -o /tmp/weapon_wheel_test

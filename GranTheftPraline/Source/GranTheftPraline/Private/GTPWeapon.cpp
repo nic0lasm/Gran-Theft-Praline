@@ -694,15 +694,31 @@ bool UGTPWeaponComponent::Fire(const FVector& ViewOrigin, const FVector& ViewDir
 	{
 		Target = ViewHit.ImpactPoint;
 	}
+	UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
+	const bool bFromPlayer = Combat && Combat->IsPlayerActor(GetShooter());
 	// 2. From the muzzle to that point: walls between the gun and the target stop the bullet.
 	const FVector Muzzle = GetMuzzle();
+	// Somebody in front of it: traces go through people, the bullet does not (nor to anybody behind the gun).
+	FHitResult BodyHit;
+	if (Combat && Combat->FindBulletBody(ViewOrigin, Dir, FMath::Max(0.0, FVector::DotProduct(Muzzle - ViewOrigin, Dir)), FVector::Dist(ViewOrigin, Target), GetOwner(), bFromPlayer, BodyHit))
+	{
+		Target = BodyHit.ImpactPoint;
+	}
 	const FVector BulletDir = (Target - Muzzle).GetSafeNormal();
 	FHitResult Hit;
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Muzzle, Muzzle + BulletDir * RangeCm, ECC_Visibility, Params);
+	bool bHit = World->LineTraceSingleByChannel(Hit, Muzzle, Muzzle + BulletDir * RangeCm, ECC_Visibility, Params);
+	if (Combat && Combat->FindBulletBody(Muzzle, BulletDir, 0.0, bHit ? Hit.Distance : RangeCm, GetOwner(), bFromPlayer, BodyHit))
+	{
+		Hit = BodyHit; // nearer than the wall or the car behind him; behind cover, the cover is hit
+		bHit = true;
+	}
 
-	UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
 	if (Combat)
 	{
+		if (!bFromPlayer)
+		{
+			Combat->CountShotAtPlayer();
+		}
 		Combat->NotifyShot(GetShooter(), Muzzle, BulletDir, GetWeaponKey(), Hit, bHit);
 	}
 	SpawnFlash();
@@ -742,6 +758,10 @@ bool UGTPWeaponComponent::Fire(const FVector& ViewOrigin, const FVector& ViewDir
 		else
 		{
 			Combat->SpawnImpact(Hit, BulletDir);
+			if (!bFromPlayer)
+			{
+				Combat->HitThroughPlayerCar(Hit, BulletDir, Loadout.Spec().Damage, GetShooter());
+			}
 		}
 	}
 	return true;

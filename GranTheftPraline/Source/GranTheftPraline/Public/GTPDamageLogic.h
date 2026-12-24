@@ -75,7 +75,7 @@ struct FWeaponDamage
 struct FDifficulty
 {
 	/** Share of the damage the player takes from NPC weapons. */
-	float PlayerTakes = 0.45f;
+	float PlayerTakes = 0.3f;
 	/** Head shots on the player count this much at most (no one-shot deaths at full health). */
 	float PlayerMaxHeadFactor = 1.5f;
 };

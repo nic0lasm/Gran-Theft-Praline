@@ -7,6 +7,7 @@
 #include "GTPLocalization.h"
 #include "GTPMinimap.h"
 #include "GTPPlayerController.h"
+#include "GTPVehicle.h"
 #include "GTPWeapon.h"
 #include "CanvasItem.h"
 #include "RenderUtils.h"
@@ -127,8 +128,24 @@ bool GTPHudCombat::Draw(UCanvas* Canvas, const APlayerController* Controller, fl
 		}
 	}
 
+	// Hurt: a red arc on the side the bullet or the blow came from, up = ahead.
+	if (const UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(Pawn))
+	{
+		FVector From;
+		const float Since = Combat->GetSecondsSincePlayerHurt(From);
+		if (Since >= 0.f && Since < 1.4f)
+		{
+			const float Bearing = FMath::FindDeltaAngleDegrees(static_cast<float>(Controller->GetControlRotation().Yaw), static_cast<float>((From - Pawn->GetActorLocation()).Rotation().Yaw));
+			const float Alpha = FMath::Clamp((1.4f - Since) / 0.7f, 0.f, 1.f);
+			Arc(Canvas, Centre, 170.f * Scale, Bearing - 90.f - 24.f, Bearing - 90.f + 24.f, FLinearColor(0.85f, 0.06f, 0.05f, 0.85f * Alpha), FMath::Max(4.f, 9.f * Scale));
+		}
+	}
+
 	// Health and armour: two arcs over the top of the mini-map, filled left to right.
-	if (const UGTPHealthComponent* Health = Pawn->FindComponentByClass<UGTPHealthComponent>())
+	// At the wheel, the driver's.
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(Pawn);
+	const AActor* Man = Car && Car->GetDriver() ? static_cast<const AActor*>(Car->GetDriver()) : Pawn;
+	if (const UGTPHealthComponent* Health = Man->FindComponentByClass<UGTPHealthComponent>())
 	{
 		FVector2D DiscCentre;
 		float DiscRadius = 0.f;

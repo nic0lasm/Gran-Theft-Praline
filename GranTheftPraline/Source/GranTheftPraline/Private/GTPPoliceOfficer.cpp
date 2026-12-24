@@ -64,6 +64,7 @@ void AGTPPoliceOfficer::BeginPlay()
 			Legs && Legs->bEnablePhysicsInteraction ? TEXT("PUSH") : TEXT("do not push"));
 	}
 	SetActorTickEnabled(true);
+	FireCooldown = 0.8f; // out of the car and the gun up first
 	SpawnTime = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
 	// In uniform the body is another skeleton than the mannequin's: its own run loop, or none.
 	const bool bUniform = WearUniform();
@@ -379,7 +380,8 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
 	if (Weapon && bSees && GTPPoliceTactics::MayFire(Tactics, Stars, Wanted->IsPlayerAggressive(), Distance, true, FireCooldown))
 	{
-		const bool bFired = Weapon->FireAt(Player + FVector(0.f, 0.f, 40.f), GTPPoliceTactics::SpreadFactor(Tactics, Stars));
+		const bool bFired = Weapon->FireAt(Player + FVector(0.f, 0.f, 40.f), GTPPoliceTactics::SpreadFactor(Tactics, Stars)
+			* GTPPoliceTactics::TargetSpread(Distance, static_cast<float>(Pawn->GetVelocity().Size2D())));
 		GTP_TRACE(LogTemp, TEXT("police: officer %s at %.0f m stars=%d"), bFired ? TEXT("fires") : TEXT("dry"), Distance * 0.01f, Stars);
 		FireCooldown = GTPPoliceTactics::FireInterval(Tactics, Stars);
 	}
