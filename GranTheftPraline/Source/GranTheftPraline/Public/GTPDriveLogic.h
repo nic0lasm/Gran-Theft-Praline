@@ -581,6 +581,23 @@ public:
 		return Found == Holds.end() ? 0 : static_cast<int>(Found->second.Cars.size());
 	}
 
+	/** One of the cars that hold Junction, not Car itself; 0 when there is none (a car's number is never 0). */
+	int HolderOtherThan(int Junction, int Car) const
+	{
+		const auto Found = Holds.find(Junction);
+		if (Found != Holds.end())
+		{
+			for (const int Holder : Found->second.Cars)
+			{
+				if (Holder != Car)
+				{
+					return Holder;
+				}
+			}
+		}
+		return 0;
+	}
+
 	/** Cars that crossed a junction behind another car of their lane, since the start. */
 	int NumFollowed() const { return Followed; }
 

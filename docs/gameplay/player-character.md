@@ -480,6 +480,15 @@ goes to `PlayerNeckTuckBentCm` (8) as the back, from the hips to the foot of the
 deeper of the two wins. `-PlayerNeckTuckBent=N` tries another depth, 4 goes back. Log: "player neck: back bent by N degrees,
 N cm under the clothes". Not seen in the game when written: look at the nape and at the collar, crouched, from behind.
 
+Seen in the game: pieces of skin stayed on both sides of the collar and on the nape, at any depth. The cause is not the
+depth. The head follows the pose of the body, and at levels 2 and 3 `m_tal_nrw_body` drops small bones of the shoulders
+(`clavicle_out`, `clavicle_scap`, `clavicle_pec`, `spine_04_latissimus`, `upperarm_out`...) that the head keeps down to its
+level 3. A bone the body does not pose stays where it was when last posed, standing, and the skin with it. The engine
+can place it from its parent instead: `a.UseSafeMeshPoseIndices=1` in `DefaultEngine.ini`, which holds for passers-by too.
+`-FreshShoulders=0` goes back. The skin at the shoulder during a punch most likely had the same cause, so the 8 cm depths
+may no longer be needed. Log: "shoulders: ...", and "player neck: ... N of 8 small shoulder bones left behind" (on the
+body, which does not change with the setting: only what is drawn does). Not seen in the game when written.
+
 ## 11. Foot Placement assertion (2026-11-14)
 
 Candidate 35, `-GTARun` in the editor: 6/6, then 20 s later, the player aiming at a standstill with three officers

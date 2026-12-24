@@ -716,6 +716,7 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 			GTPThinPlayerGrooms(V, HiddenGrooms, GroomLOD, Scalp.Get(), FCString::Strcmp(When, TEXT("spawn")) == 0);
 		}
 	};
+	GTPPlaceFollowerBones();
 	Enforce(TEXT("spawn"));
 	float NeckTuck = PlayerNeckTuckCm;
 	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuck="), NeckTuck);

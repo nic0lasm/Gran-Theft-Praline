@@ -516,6 +516,15 @@ Le même jour, accroupi : le haut du dos traversait au col tant qu'il restait ba
 l'emporte. `-PlayerNeckTuckBent=N` essaie une autre profondeur, 4 revient en arrière. Journal : « player neck: back bent by N
 degrees, N cm under the clothes ». Pas vu en jeu à l'écriture : regarder la nuque et le col, accroupi, de dos.
 
+Vu en jeu : des morceaux de peau restaient des deux côtés du col et sur la nuque, à toute profondeur. La cause n'est pas la
+profondeur. La tête suit la pose du corps, et aux niveaux 2 et 3 `m_tal_nrw_body` abandonne de petits os des épaules
+(`clavicle_out`, `clavicle_scap`, `clavicle_pec`, `spine_04_latissimus`, `upperarm_out`...) que la tête garde jusqu'à son
+niveau 3. Un os que le corps ne pose plus reste où il était la dernière fois, debout, et la peau avec lui. Le moteur sait
+le placer d'après son parent : `a.UseSafeMeshPoseIndices=1` dans `DefaultEngine.ini`, valable aussi pour les passants.
+`-FreshShoulders=0` revient en arrière. La peau à l'épaule pendant un coup avait très probablement la même cause : les
+profondeurs de 8 cm ne sont peut-être plus utiles. Journal : « shoulders: ... », et « player neck: ... N of 8 small shoulder
+bones left behind » (sur le corps, que le réglage ne change pas : seul le dessin change). Pas vu en jeu à l'écriture.
+
 ## 11. Assertion du Foot Placement (14/11/2026)
 
 Candidat 35, `-GTARun` dans l'éditeur : 6/6, puis 20 s plus tard, le joueur en visée à l'arrêt avec trois policiers

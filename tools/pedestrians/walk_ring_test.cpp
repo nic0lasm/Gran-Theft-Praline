@@ -277,6 +277,34 @@ int main(int Argc, char** Argv)
 		Check(Drive.MostTries <= 12 * 12 && Drive.bKept, "at 100 km/h across it, draws in a frame", Drive.MostTries);
 		Check(Drive.Around == 300, "and everybody follows", Drive.Around);
 	}
+	{
+		// Nobody appears before the player's eyes: he looks east, no wall anywhere.
+		const FPoint Player{50000.f, 50000.f};
+		const FSight Sight{Player, {1.f, 0.f}, 0.5f, 11000.f};
+		FWalkRing Ring;
+		Ring.Measure(G);
+		Ring.Cut(G, Player, Min, 13500.f);
+		const std::vector<int> Nobody(Ring.NumParts(), 0);
+		const FSettings S;
+		FRng Rng(9);
+		int Put = 0, Seen = 0, Tries = 0, FarAhead = 0;
+		for (int i = 0; i < 4000; ++i)
+		{
+			FWalker W;
+			if (Ring.Put(G, Player, Nobody, 0.f, 12, Rng, S, W, Tries, [&Sight](const FPoint& Where) { return !IsLookedAt(Sight, Where); }))
+			{
+				FPoint P, D;
+				Locate(G, W, P, D);
+				const float Ahead = (P.X - Player.X) / Distance(P, Player);
+				++Put;
+				Seen += Ahead > 0.51f && Distance(P, Player) < 10990.f ? 1 : 0;
+				FarAhead += Ahead > 0.51f ? 1 : 0;
+			}
+		}
+		Check(Seen == 0, "put back before his eyes nearer than 110 m", Seen);
+		Check(Put > 3950, "and yet there is room for them, of 4000", Put);
+		Check(FarAhead > 100, "some of them far ahead of him", FarAhead);
+	}
 	std::printf("%s\n", Failures == 0 ? "walk_ring_test: ok" : "walk_ring_test: FAILED");
 	return Failures == 0 ? 0 : 1;
 }

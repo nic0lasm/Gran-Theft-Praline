@@ -133,7 +133,7 @@ Aucun effet de caméra corporelle (décision du 2026-11-09).
 | Replacement | après 1,5 s sans toucher la vue, au-dessus de 10 km/h | revient derrière la voiture, inclinée à -10° |
 | Champ de vision | 75° à l'arrêt → 88° à 130 km/h | sensation de vitesse |
 | Regard arrière | tant que la touche est tenue | vue vers l'arrière, puis retour |
-| Vue intérieure | V, FOV 85°, à hauteur des yeux du conducteur | la même touche qu'à pied ; le choix est gardé en sortant |
+| Vue intérieure | V, FOV 85°, aux yeux du conducteur, dans un habitacle (8.13) | la même touche qu'à pied ; le choix est gardé en sortant |
 
 La caméra évite les murs (bras à ressort avec test de collision).
 
@@ -849,6 +849,39 @@ bleu de 128 à 158 s).
   Si les voitures restent bleues : `-TrafficPaint=2` déplace « Paint Var Lookup » sur chaque voiture à
   la place (un nombre de 0 à 1) et laisse la couleur ; `-TrafficPaint=0` ne peint rien, comme jusqu'au
   108.
+
+### 8.12 Le trafic autour d'un joueur qui y roule (24/12)
+
+Rouler huit minutes parmi les voitures finissait dans un bouchon qui ne se défaisait plus : 74 % des voitures en mouvement à 3 minutes, 12 % à 9, puis 0 à 3 sur 28. `tools/vehicles/traffic_sim/jam_sim.cpp` joue les mêmes règles sur les vraies voies avec des voitures qui ont un corps, et se bloque de la même façon. Ce qui les retient : des voitures qui s'attendent en rond (chacune voit la suivante devant elle, ou un carrefour gardé par une voiture qui ne peut pas l'atteindre), des voitures au bout des impasses de la carte dont la file remonte jusqu'aux carrefours, et rien de retiré tant que le joueur regarde. Les règles ajoutées (`GTPTrafficJam.h`, `AGTPTrafficNetwork::UndoRings`) :
+
+- Une voiture arrêtée depuis 3 s derrière une autre regarde le chemin que prendrait sa propre carrosserie. Une voiture à côté de ce chemin est dépassée à 11 km/h.
+- Une fois par seconde, on cherche les ronds, voiture du joueur comprise quand une autre est arrêtée juste devant elle. Après 6 s, une voiture dont le chemin est libre passe d'abord ; sinon une rend le carrefour qu'elle garde ; sinon celle qui a de la place derrière recule de 4 m au plus et attend 9 s.
+- Le trafic ne prend pas une sortie qui mène à une impasse quand il en a une autre. Une voiture au bout d'une impasse à plus de 80 m est retirée, regardée ou non.
+- Une voiture coincée est de nouveau libre 12 m plus loin, et non plus dès qu'elle roule à 10 km/h.
+
+Sur les vraies voies, 32 parcours de 15 minutes : le joueur retenu trois minutes ou plus dans 3 parcours contre 32, 50 % des voitures en mouvement contre 30, des bouchons d'une minute ou plus dans 2 parcours contre 9. Le modèle n'a ni murs, ni voitures garées, ni passants. Pas vu en jeu à l'écriture. `-TrafficUnjam=0` revient en arrière. Journal : « traffic jam: N cars wait for each other... », et la fin de la ligne « traffic cars ».
+
+### 8.13 L'intérieur de la voiture (24/12)
+
+Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
+plancher, la caméra dans son buste ; et nos trois voitures sont des coques, sans tableau de bord ni volant.
+
+- **Habitacle** (`GTPCabin.h`) : les habitacles et volants de City Sample, déjà dans le projet, sont posés dans la voiture
+  du joueur tant que la vue est à l'intérieur. La Clio, la 208 et le Kangoo prennent celui de la citadine (vehicle02), à
+  une taille et une place données dans DefaultGame.ini (`Cabins`) ; les voitures City Sample gardent le leur, là où il a
+  été modelé. Le volant tourne avec les mains. Tant que l'habitacle est montré, la coque ne retient plus la lumière : ses
+  vitres sont peintes, elle ferait une boîte fermée.
+- **Yeux** : 44 cm derrière et 28 cm au-dessus du milieu du volant. La vue repose 6 degrés vers le bas et ne descend pas
+  au-delà de 38.
+- **Conducteur** (`GTPSeatPose.h`, vérifié par `tools/vehicles/seat_pose_test`) : le projet n'a aucune animation de
+  conduite. Il est assis à partir de la pose de repos de son corps, les yeux à la caméra, les deux mains sur la jante
+  jusqu'à 35 degrés de rotation, puis la jante glisse. Sa tête et ses cheveux ne sont pas dessinés à l'intérieur ; son
+  buste est hors d'une vue qui regarde devant. Arme sortie, le bras droit pointe là où il regarde.
+- **Regarder derrière** (C) depuis l'intérieur montre la vue extérieure : le conducteur a son appui-tête derrière lui.
+
+Ni compilé ni vu en jeu à l'écriture. `-CabinView=0` revient en arrière, `-CabinMesh=0` se passe de l'habitacle,
+`-DriverPose=0` le laisse debout, `-CabinEyes=X,Y,Z` déplace la caméra. Journal : « cabin: ... », à la construction, puis une
+seconde après le premier regard à l'intérieur. Aucun rétroviseur ne reflète, et le siège n'est pas ajusté à lui.
 
 ## 9. Préparer une voiture conduisible
 

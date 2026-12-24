@@ -37,3 +37,10 @@ void GTPTuckPlayerNeck(AActor* Visual, float Cm);
  * with the bones of the arms and the back. Shown: the depth on the materials now, kept by the caller (negative: not set yet).
  */
 void GTPTuckNeckForPose(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float BentCm, float& Shown);
+
+/**
+ * The bones that a body no longer poses at its level of detail and that its head still hangs from are placed from their
+ * parents, for everybody (a.UseSafeMeshPoseIndices, DefaultEngine.ini); -FreshShoulders=0: left where they were, as until
+ * 24 December. Says in the log which it is.
+ */
+void GTPPlaceFollowerBones();

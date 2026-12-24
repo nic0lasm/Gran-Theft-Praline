@@ -1,0 +1,132 @@
+// A passer-by goes from standing to walking without a jump, his steps are as long as his speed asks, and the speed of
+// a loop is read on its feet (GTPGait.h).
+// g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gait_test.cpp
+
+#include "GTPGait.h"
+
+#include <cstdio>
+
+static int Failures = 0;
+
+static void Check(bool bOk, const char* What, double Value)
+{
+	std::printf("%s %s (%.3f)\n", bOk ? "ok  " : "FAIL", What, Value);
+	Failures += bOk ? 0 : 1;
+}
+
+static float WeightOf(const GTPGait::FLoops& Loops, int Clip)
+{
+	for (const GTPGait::FLoop& L : Loops.Get())
+	{
+		if (L.Clip == Clip)
+		{
+			return L.Weight;
+		}
+	}
+	return 0.f;
+}
+
+static float Sum(const GTPGait::FLoops& Loops)
+{
+	float Out = 0.f;
+	for (const GTPGait::FLoop& L : Loops.Get())
+	{
+		Out += L.Weight;
+	}
+	return Out;
+}
+
+int main()
+{
+	using namespace GTPGait;
+	constexpr int Stand = 0, Walk = 1, Run = 2, Hands = 3, Fear = 4;
+	constexpr float Dt = 1.f / 60.f;
+	FLoops Loops;
+	const FAsk Standing{Stand, 5.f, 1.f, 1.f, 0.3f};
+	Loops.Ask(&Standing, 1, 0.25f);
+	Check(WeightOf(Loops, Stand) == 1.f, "the first loop is shown at once", WeightOf(Loops, Stand));
+
+	const FAsk Walking[] = {{Walk, 1.1f, 0.9f, 0.85f, 0.f}, {Stand, 5.f, 1.f, 0.15f, 0.f}};
+	float Most = 0.f, Least = 2.f, Greatest = 0.f, Before = 0.f;
+	int Frames = 0;
+	while (Frames < 60 && !(Frames > 0 && Loops.IsSettled()))
+	{
+		Loops.Ask(Walking, 2, 0.25f);
+		Loops.Advance(Dt);
+		Most = std::max(Most, std::fabs(WeightOf(Loops, Walk) - Before));
+		Before = WeightOf(Loops, Walk);
+		Least = std::min(Least, Sum(Loops));
+		Greatest = std::max(Greatest, Sum(Loops));
+		++Frames;
+	}
+	Check(Most < 0.08f, "no jump from standing to walking: the most a loop gains in a frame", Most);
+	Check(Least > 0.98f && Greatest < 1.02f, "the loops add up to one all along", Greatest - Least);
+	Check(Frames > 8 && Frames < 20, "it takes a quarter of a second (frames)", Frames);
+
+	// Everything in a row, faster than the changes: never more loops than there are places, never nothing shown.
+	bool bShown = true;
+	for (int i = 0; i < 2000; ++i)
+	{
+		const int Clip = (i / 3 * 7) % 5;
+		const FAsk One{Clip, 1.f, 1.f, 1.f, 0.5f};
+		Loops.Ask(&One, 1, 0.25f);
+		Loops.Advance(Dt);
+		bShown &= Loops.IsShowing() && WeightOf(Loops, Clip) > 0.f;
+		for (const FLoop& L : Loops.Get())
+		{
+			bShown &= L.Time >= 0.f && L.Time <= L.Length;
+		}
+	}
+	Check(bShown, "asked for something else every three frames, the last asked is always coming", 1.0);
+	(void)Run;
+	(void)Hands;
+	(void)Fear;
+
+	// The feet stay where they land: speed = loop x rate x share, from a stroll to a brisk walk.
+	float Off = 0.f, Slowest = 9.f, Quickest = 0.f;
+	for (float Speed = 30.f; Speed <= 260.f; Speed += 5.f)
+	{
+		const FStride S = StrideFor(Speed, 200.f);
+		Off = std::max(Off, std::fabs(200.f * S.Rate * S.Share - Speed));
+		Slowest = std::min(Slowest, S.Rate);
+		Quickest = std::max(Quickest, S.Rate);
+	}
+	Check(Off < 0.5f, "feet slide at most (cm/s)", Off);
+	Check(Slowest >= 0.74f && Quickest <= 1.6f, "nobody walks in slow motion nor in a hurry (slowest, of the loop)", Slowest);
+
+	// The speed of a loop read on its feet: 187 cm/s, a foot down three fifths of the time, the reading a little rough.
+	FFootSpeed Read;
+	constexpr float Natural = 187.f, Cycle = 1.1f;
+	unsigned Seed = 7;
+	int Needed = 0;
+	for (int i = 0; i < 20000 && !Read.IsKnown(); ++i, ++Needed)
+	{
+		const float Rate = 0.8f, Share = 0.85f;
+		const auto Foot = [&](float T, float& Ahead, float& Height)
+		{
+			const float P = std::fmod(T * Rate, Cycle) / Cycle;
+			const float Step = Natural * Cycle * 0.6f;
+			Seed = Seed * 1664525u + 1013904223u;
+			const float Rough = static_cast<float>(Seed >> 24) / 256.f * 0.2f;
+			if (P < 0.6f)
+			{
+				Ahead = Share * (Step * 0.5f - Step * P / 0.6f) + Rough;
+				Height = 9.f + Rough;
+			}
+			else
+			{
+				Ahead = Share * (-Step * 0.5f + Step * (P - 0.6f) / 0.4f) + Rough;
+				Height = 9.f + 14.f * std::sin((P - 0.6f) / 0.4f * 3.14159f);
+			}
+		};
+		float A = 0.f, H = 0.f, B = 0.f, I = 0.f;
+		Foot(static_cast<float>(i) * Dt, A, H);
+		Foot(static_cast<float>(i + 1) * Dt, B, I);
+		Read.Add(A, H, B, I, Dt, Rate, Share);
+	}
+	Check(std::fabs(Read.Get(0.f) - Natural) < 8.f, "speed of a loop read on its feet (187 cm/s)", Read.Get(0.f));
+	Check(Needed < 900, "frames it takes with one person", Needed);
+
+	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
+	return Failures ? 1 : 0;
+}

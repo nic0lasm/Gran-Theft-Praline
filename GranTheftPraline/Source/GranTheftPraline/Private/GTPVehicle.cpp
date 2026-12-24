@@ -3,6 +3,7 @@
 
 #include "Kismet/GameplayStatics.h"
 
+#include "GTPCabin.h"
 #include "GTPCameraModeComponent.h"
 #include "GTPCarjackVictim.h"
 #include "GTPDriverLook.h"
@@ -1915,15 +1916,20 @@ void AGTPVehicle::OnLookBehindStarted()
 	bLookingBehind = true;
 	ChaseArm->bUsePawnControlRotation = false;
 	ChaseArm->SetRelativeRotation(FRotator(ChasePitch, 180.f, 0.f));
-	InteriorCamera->bUsePawnControlRotation = false;
-	InteriorCamera->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
+	// From inside, the driver's own headrest is behind him: the road behind is seen from outside, in the two views.
+	if (bInteriorView)
+	{
+		InteriorCamera->SetActive(false);
+		ChaseCamera->SetActive(true);
+	}
+	UGTPCabinComponent::Refresh(this, false);
 }
 
 void AGTPVehicle::OnLookBehindCompleted()
 {
 	bLookingBehind = false;
 	ChaseArm->bUsePawnControlRotation = true;
-	InteriorCamera->bUsePawnControlRotation = true;
+	SetInteriorView(bInteriorView);
 }
 
 void AGTPVehicle::OnHornPressed()
@@ -2017,8 +2023,15 @@ void AGTPVehicle::UnPossessed()
 void AGTPVehicle::SetInteriorView(bool bEnable)
 {
 	bInteriorView = bEnable;
-	ChaseCamera->SetActive(!bEnable);
-	InteriorCamera->SetActive(bEnable);
+	const bool bFromInside = bEnable && !bLookingBehind;
+	ChaseCamera->SetActive(!bFromInside);
+	InteriorCamera->SetActive(bFromInside);
+	UGTPCabinComponent::Refresh(this, true);
+}
+
+void AGTPVehicle::SetInteriorEyes(const FVector& Eyes)
+{
+	InteriorCamera->SetRelativeLocation(Eyes);
 }
 
 void AGTPVehicle::Tick(float DeltaSeconds)
@@ -2422,6 +2435,7 @@ void AGTPVehicle::UpdateChaseCamera(float DeltaSeconds)
 		// The driver's head turns with the car; the mouse looks around from there.
 		FRotator Inside = PC->GetControlRotation();
 		Inside.Yaw += Turned;
+		Inside.Pitch = FMath::Max(static_cast<float>(FRotator::NormalizeAxis(Inside.Pitch)), InteriorLowestPitch);
 		PC->SetControlRotation(Inside);
 	}
 	if (bLookingBehind)
@@ -2458,7 +2472,7 @@ void AGTPVehicle::UpdateChaseCamera(float DeltaSeconds)
 		}
 		// Up and down the slopes with the street.
 		const float Slope = FMath::Clamp(static_cast<float>(GetActorRotation().Pitch), -20.f, 20.f) * (bReverseView ? -ChaseSlopeShare : ChaseSlopeShare);
-		const float TargetPitch = bInteriorView ? static_cast<float>(GetActorRotation().Pitch) : ChasePitch + Slope;
+		const float TargetPitch = bInteriorView ? static_cast<float>(GetActorRotation().Pitch) + InteriorPitch : ChasePitch + Slope;
 		const float Share = 1.f - FMath::Exp(-RecenterSpeed * DeltaSeconds);
 		const float MostDeg = RecenterMaxDegPerSecond * DeltaSeconds;
 		FRotator Next = Current;
@@ -2810,6 +2824,10 @@ FName AGTPVehicle::SeatDormantTag()
 void AGTPVehicle::ReleaseCharacter(ACharacter* Character, const FVector& Location, const FRotator& Rotation)
 {
 	SetDriverLite(Character, false);
+	if (UGTPCabinComponent* Cabin = FindComponentByClass<UGTPCabinComponent>())
+	{
+		Cabin->Leave(Character);
+	}
 	USkeletalMeshComponent* DriverMesh = Character->GetMesh();
 	if (DriverMesh && DriverMesh->ComponentHasTag(SeatDormantTag()))
 	{

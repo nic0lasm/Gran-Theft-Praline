@@ -1,6 +1,7 @@
 #include "GTPPedestrians.h"
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
+#include "GTPPersonAnim.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/AnimInstance.h"
@@ -405,11 +406,57 @@ void AGTPPedestrian::SetAnimInterval(float Seconds)
 	}
 }
 
-void AGTPPedestrian::PlayLoop(UAnimSequenceBase* Animation, float PlayRate)
+bool AGTPPedestrian::BlendsLoops()
+{
+	static const bool bBlends = []()
+	{
+		int32 Asked = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CrowdGait="), Asked);
+		return Asked != 0;
+	}();
+	return bBlends;
+}
+
+UAnimSequenceBase* AGTPPedestrian::GetLoop() const
+{
+	const UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+	return Person ? Person->GetLoop() : CurrentAnimation.Get();
+}
+
+bool AGTPPedestrian::IsLoopSettled() const
+{
+	const UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+	return !Person || Person->IsSettled();
+}
+
+void AGTPPedestrian::ForgetLoop()
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->Forget();
+	}
+}
+
+void AGTPPedestrian::PlayLoop(UAnimSequenceBase* Animation, float PlayRate, UAnimSequenceBase* Under, float Share)
 {
 	if (!Animation || bRagdoll)
 	{
 		return;
+	}
+	if (BlendsLoops())
+	{
+		UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+		if (!Person && Body->GetSkeletalMeshAsset())
+		{
+			Body->SetAnimInstanceClass(UGTPPersonAnim::StaticClass());
+			Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+		}
+		if (Person)
+		{
+			CurrentAnimation = Animation;
+			Person->Show(Animation, PlayRate, Under, Share, LoopFadeSeconds);
+			return;
+		}
 	}
 	if (CurrentAnimation != Animation)
 	{

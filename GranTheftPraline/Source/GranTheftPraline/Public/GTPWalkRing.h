@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace GTPWalk
@@ -51,6 +52,25 @@ inline bool WithinCircle(const FPoint& A, const FPoint& B, const FPoint& Center,
 	OutFrom = static_cast<float>(From);
 	OutTo = static_cast<float>(To);
 	return To > From;
+}
+
+/** What the player sees, from above: from where, which way (unit vector) and how wide (half of it, as a cosine). */
+struct FSight
+{
+	FPoint Eye;
+	FPoint Look{1.f, 0.f};
+	float CosHalf = 0.5f;
+	/** Somebody further than this is a few pixels high: he may appear there (cm). */
+	float Far = 11000.f;
+};
+
+/** Is a place within what the player sees, walls apart? */
+inline bool IsLookedAt(const FSight& Sight, const FPoint& Where)
+{
+	const float DX = Where.X - Sight.Eye.X;
+	const float DY = Where.Y - Sight.Eye.Y;
+	const float Away = std::sqrt(DX * DX + DY * DY);
+	return Away < Sight.Far && (Away < 1.f || (DX * Sight.Look.X + DY * Sight.Look.Y) / Away > Sight.CosHalf);
 }
 
 class FWalkRing
@@ -136,10 +156,11 @@ public:
 	/**
 	 * Puts a walker on one of them, as Place does in the whole graph (each walkway as likely as another, however long),
 	 * but never where there are people enough already: People counts them by part (PartOf), one every Spacing at most (0: no
-	 * limit). Draws at most Tries times; false when none was good, and the walker is left as he was.
+	 * limit). bMayStand: asked last, about a place that is good otherwise (nobody appears where the player looks).
+	 * Draws at most Tries times; false when none was good, and the walker is left as he was.
 	 */
 	bool Put(const FGraph& Graph, const FPoint& Player, const std::vector<int>& People, float Spacing, int Tries, FRng& Rng, const FSettings& Settings,
-		FWalker& Walker, int& OutTries) const
+		FWalker& Walker, int& OutTries, const std::function<bool(const FPoint&)>& bMayStand = nullptr) const
 	{
 		if (Stretches.empty())
 		{
@@ -169,11 +190,15 @@ public:
 			New.SpeedScale = 1.f + Rng.Range(-Settings.WalkSpeedSpread, Settings.WalkSpeedSpread);
 			PickLateral(Graph, New, Rng);
 			New.Lateral = New.LateralTarget;
+			if (Settings.bPurpose)
+			{
+				PickLane(Graph, New, Rng, Settings);
+			}
 			// Where he stands, his side of the walkway and the player's steps since the cut included.
 			FPoint Where, Heading;
 			Locate(Graph, New, Where, Heading);
 			const float Away = Distance(Where, Player);
-			if (Away < Min || Away > Max)
+			if (Away < Min || Away > Max || (bMayStand && !bMayStand(Where)))
 			{
 				continue;
 			}

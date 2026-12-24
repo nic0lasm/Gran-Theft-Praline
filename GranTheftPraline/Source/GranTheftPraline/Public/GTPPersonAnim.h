@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "GTPGait.h"
+#include "GTPPersonAnim.generated.h"
+
+class UAnimSequenceBase;
+
+/**
+ * The body of a passer-by: a few loops shown together, each for a share, going from one to another in a fraction of a
+ * second (GTPGait.h says which and how much). No animation blueprint: the loops are the ones the crowd found for this
+ * skeleton, and the pose is made of them here. A single-node instance, as before, changes loop in one frame.
+ */
+UCLASS(Transient, NotBlueprintable)
+class GRANTHEFTPRALINE_API UGTPPersonAnim : public UAnimInstance
+{
+	GENERATED_BODY()
+
+public:
+	/** Shows Loop at Rate, and Under for the rest when Share is less than one, coming to it over FadeSeconds. */
+	void Show(UAnimSequenceBase* Loop, float Rate, UAnimSequenceBase* Under, float Share, float FadeSeconds);
+
+	/** Shows nothing: what is asked for next is there at once (the body is given to somebody else). */
+	void Forget();
+
+	/** The loop asked for last. */
+	UAnimSequenceBase* GetLoop() const { return Asked; }
+
+	/** What is asked for is what is shown: no change going on. */
+	bool IsSettled() const { return Loops.IsSettled(); }
+
+protected:
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+
+private:
+	friend struct FGTPPersonAnimProxy;
+
+	int32 NumberOf(UAnimSequenceBase* Loop);
+
+	/** The loops met so far, by the number GTPGait knows them by. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> Known;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> Asked;
+
+	GTPGait::FLoops Loops;
+};
