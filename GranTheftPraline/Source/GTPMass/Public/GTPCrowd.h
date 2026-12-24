@@ -51,6 +51,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	float Scale = 1.f;
 	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
 	uint8 FarBody = 0;
+	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
+	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
 	bool bFarPlaying = false;
 	GTPFarPeople::FPlayback FarPlayback;
@@ -489,6 +491,15 @@ private:
 	void LookAtCars();
 	void FindHair();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
+	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
+	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman);
+	bool bColours = true;
+	int32 GarmentsDyed = 0;
+	int32 BodiesColoured = 0;
+	int32 SameBodyAgain = 0;
+	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
+	TArray<int32> NearLast;
+	TArray<double> NearFreeSince;
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);

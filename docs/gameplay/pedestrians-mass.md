@@ -383,6 +383,14 @@ bodies of the pack face +Y as the mannequin does, and were put on as if they fac
 otherwise). And who walks is turned where he really goes, not along his walkway (`GTPWalk::WayGone`, with
 `-CrowdPurpose`): 8.0 then 0.6 % of the walk more than 30 degrees off, offline.
 
+**The same person from afar and near** (`GTPPersonColours.h`, `-CrowdColours=0` for the colours of the body): the far material
+takes skin, hair, top and bottom from one number the engine draws for each instance. Whoever came near got one of 34 dressed
+bodies with colours of its own: hair and clothes changed in one frame, and the same outfits came back. The seed is now ours, so
+the number of each person is known, and his near body takes the same colours: the tone of the skin (3 tiles of the atlas), the
+hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
+in the pack, go up to 0.28 for men and 0.34 for women. Whoever comes back finds his own body again when nobody took it. The cut
+of the clothes and of the hair may still change. Log: "crowd: colours".
+
 **Letting each other pass** (`GTPWalkFlow.h`, `-CrowdFlow=0` for each on his own): nobody knew of anybody on the walkways, and
 where several met five or six people walked in one another. Ten times a second each looks two seconds ahead: whoever will be
 second where two ways cross slows down, whoever catches up somebody slower walks past him when the walkway is wide enough and

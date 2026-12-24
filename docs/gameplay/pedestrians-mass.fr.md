@@ -413,6 +413,14 @@ de tour, en crabe. Les corps du pack regardent vers +Y comme le mannequin, et é
 +X (`-CrowdBodyYaw=0` pour revenir ; -90 sinon). Et qui marche est tourné vers où il va vraiment, pas le long de son
 trottoir (`GTPWalk::WayGone`, avec `-CrowdPurpose`) : 8,0 puis 0,6 % de la marche à plus de 30 degrés, hors du jeu.
 
+**La même personne de loin et de près** (`GTPPersonColours.h`, `-CrowdColours=0` pour les couleurs du corps) : la matière des gens
+au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pour chaque instance. Qui s'approchait recevait un
+des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La
+graine est maintenant la nôtre : le nombre de chacun est connu, et son corps de près prend les mêmes couleurs, soit le ton de la
+peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColor_main` ; jeans et chaussures restent comme ils
+sont). Les habits au loin, presque noirs dans le pack, montent à 0,28 pour les hommes et 0,34 pour les femmes. Qui revient
+retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Journal : « crowd: colours ».
+
 **Se laisser passer** (`GTPWalkFlow.h`, `-CrowdFlow=0` pour chacun de son côté) : personne ne connaissait personne sur les
 trottoirs, et là où plusieurs se rejoignent cinq ou six personnes marchaient l'une dans l'autre. Dix fois par seconde, chacun
 regarde deux secondes devant lui : qui arrivera second là où deux chemins se croisent ralentit, qui rattrape quelqu'un de plus
