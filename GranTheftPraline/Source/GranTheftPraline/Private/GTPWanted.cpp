@@ -2,8 +2,11 @@
 
 #include "GTPSirenComponent.h"
 #include "GTPCombat.h"
+#include "GTPCombatMelee.h"
 #include "GTPPoliceSenses.h"
 #include "GTPPoliceQueries.h"
+#include "GTPPoliceTactics.h"
+#include "GTPRagdoll.h"
 #include "GTPHornComponent.h"
 #include "GTPInteraction.h"
 #include "GTPLocalization.h"
@@ -357,6 +360,10 @@ void UGTPWantedComponent::BeginPlay()
 		ScriptedTime = static_cast<float>(GetWorld()->GetTimeSeconds()) + Delay;
 	}
 	bHoldLevel = FParse::Param(FCommandLine::Get(), TEXT("WantedHold"));
+	int32 ArrestStill = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("ArrestStill="), ArrestStill);
+	State.SetMustGiveUp(ArrestStill != 0);
+	GTP_TRACE(LogGTPWanted, TEXT("wanted: on foot the police arrest %s"), ArrestStill != 0 ? TEXT("a player who stands still without a fight, or lies there") : TEXT("a player within 7 m whatever he does"));
 	BindCombat();
 }
 
@@ -559,15 +566,16 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		TickPendingReports(Now);
 	}
 	const APlayerController* PC = Cast<APlayerController>(GetOwner());
-	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	if (UGTPPoliceSenses* Eyes = Senses.Get())
 	{
-		Eyes->SetTarget(PC ? PC->GetPawn() : nullptr);
+		Eyes->SetTarget(Pawn);
 	}
 	if (!Pawn || State.GetStars() == 0 || bDeadNow)
 	{
 		bSeenNow = false;
 		bArrestWarned = false;
+		bGivesUp = false;
 		LastPlayerPawn = Pawn;
 		NotifyIfChanged();
 		return;
@@ -642,27 +650,32 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 			static_cast<int32>(State.GetPhase()), Police.Num(), Officers.Num(), Nearest, bSeen ? 1 : 0, State.GetArrestProgress(), bPerceived ? 1 : 0);
 	}
 
-	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(Pawn);
-	const float SpeedKmh = Vehicle ? FMath::Abs(Vehicle->GetSpeedKmh()) : 0.f;
+	const FGTPArrestLook Look = LookAtArrest(Pawn, bArrestEnabled ? Nearest : -1.f, Now);
+	bGivesUp = State.GivesUp(Look);
 	const int32 StarsBefore = State.GetStars();
 	TrackCarChange(Pawn, bSeen);
 	// Hiding: out of sight, still, and nobody close makes the search run faster.
 	const bool bHiding = !bHold && Pawn->GetVelocity().Size() < HiddenSpeedCmS && (Nearest < 0.f || Nearest * 100.f > HiddenMinDistance);
 	State.Tick(DeltaTime, bHold, bHiding ? HiddenSearchRate : 1.f);
-	const bool bBusted = State.UpdateArrest(DeltaTime, bArrestEnabled ? Nearest : -1.f, SpeedKmh, Vehicle == nullptr);
-	if (State.GetArrestProgress() > 0.f && !bArrestWarned)
+	const bool bBusted = State.UpdateArrest(DeltaTime, Look);
+	// On foot he is told to stop as soon as they are on him, though he runs: standing still is then his to choose.
+	const bool bOnTopOfHim = State.GetArrestProgress() > 0.f || (Look.bOnFoot && State.IsPoliceClose(Look));
+	if (bOnTopOfHim && !bArrestWarned && Now >= NextWarningTime)
 	{
 		// The warning: police are on top of a player who cannot get away.
 		bArrestWarned = true;
+		NextWarningTime = Now + 6.f;
 		WarningLeft = 2.5f;
 		OnArrestWarning.Broadcast();
 	}
-	else if (State.GetArrestProgress() <= 0.f)
+	else if (!bOnTopOfHim)
 	{
 		bArrestWarned = false;
 	}
 	if (bBusted)
 	{
+		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away, last aim, shot or blow %.0f s before, %d star(s)"),
+			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
 		OnBusted();
 	}
 	else if (StarsBefore > 0 && State.GetStars() == 0)
@@ -670,6 +683,31 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		GTP_TRACE(LogGTPWanted, TEXT("wanted: level lost"));
 	}
 	NotifyIfChanged();
+}
+
+FGTPArrestLook UGTPWantedComponent::LookAtArrest(APawn* Pawn, float NearestMetres, float Now)
+{
+	FGTPArrestLook Look;
+	Look.NearestPoliceMetres = NearestMetres;
+	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(Pawn);
+	Look.bOnFoot = Vehicle == nullptr;
+	Look.PlayerSpeedKmh = Vehicle ? FMath::Abs(Vehicle->GetSpeedKmh()) : static_cast<float>(Pawn->GetVelocity().Size2D()) * 0.036f;
+	if (Look.bOnFoot)
+	{
+		if (const UGTPWeaponComponent* Weapon = Pawn->FindComponentByClass<UGTPWeaponComponent>())
+		{
+			const float SinceShot = Weapon->GetSecondsSinceShot();
+			LastFightTime = Weapon->IsAiming() ? Now : SinceShot >= 0.f ? FMath::Max(LastFightTime, Now - SinceShot) : LastFightTime;
+		}
+		// A blow of his, not one he takes.
+		const UGTPCombatMeleeComponent* Fists = Pawn->FindComponentByClass<UGTPCombatMeleeComponent>();
+		LastFightTime = Fists && Fists->IsBusy() && !Fists->IsStunned() ? Now : LastFightTime;
+		const UGTPRagdollComponent* Fall = Pawn->FindComponentByClass<UGTPRagdollComponent>();
+		Look.bDown = Fall && Fall->IsRagdoll();
+	}
+	Look.SinceFight = Now - LastFightTime;
+	Look.bUnderFire = GTPPoliceTactics::ShootsOnSight(GTPPoliceTactics::FSettings(), State.GetStars(), IsPlayerAggressive());
+	return Look;
 }
 
 void UGTPWantedComponent::OnBusted()

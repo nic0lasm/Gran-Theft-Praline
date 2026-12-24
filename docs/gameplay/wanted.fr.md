@@ -37,7 +37,17 @@ Voir ADR-0004 : niveau 1 une voiture à 70 km/h ; 2 trois voitures à 90, une ar
 
 ## Arrestation
 
-Une unité à moins de 7 m d'un joueur à pied ou sous 12 km/h, trois secondes de suite. À la première seconde les policiers crient la sommation (`OnArrestWarning`, pour le son et le sous-titre). Ensuite : bandeau, arme rangée et munitions confisquées, étoiles effacées, puis après `BustedSeconds` le joueur réapparaît sur un TargetPoint étiqueté `GTPPoliceStation`, sinon à `ArrestReturnLocation`, sinon au point de départ.
+Une unité à moins de 7 m, pendant trois secondes, d'un joueur qui se rend : au volant sous 12 km/h ; à pied sous 5 km/h sans avoir visé, tiré ni frappé depuis 2 s, ou à terre. Dès qu'ils sont sur lui, les policiers crient la sommation (`OnArrestWarning`, pour le son et le sous-titre). Ensuite : bandeau, arme rangée et munitions confisquées, étoiles effacées, puis après `BustedSeconds` le joueur réapparaît sur un TargetPoint étiqueté `GTPPoliceStation`, sinon à `ArrestReturnLocation`, sinon au point de départ.
+
+**Un joueur qui court ou se bat n'est pas arrêté** (`-ArrestStill=0` : quiconque à pied à moins de 7 m l'est, comme
+avant). Mesuré en jeu le 24/12 : à trois étoiles et plus, un joueur qui courait en rond était arrêté 3,7 à 6,2 s après la
+sortie du premier agent, avec 61 à 100 % de santé : aucun combat à pied n'avait lieu. Ce qui s'était rempli redescend,
+deux fois plus vite, quand il repart. Tant que la police ne tire pas sur lui (une étoile, deux s'il n'a rien fait de
+violent), un agent qui reste à moins de 2,6 m d'un joueur qui court l'arrête quand même. Un agent qui tire s'arrête
+maintenant à 5,5 m au lieu de 2, suit dès que le joueur est à 8,5 m, et vient à lui quand il se rend. Calculé
+(`bullet_body_test`), un combat sur vingt est plus court : à quatre étoiles 22 s pour un joueur qui court, 11 s pour un
+joueur debout qui tire ; à cinq 13 et 6 s. Les dégâts ne changent pas. Journal : `wanted: arrest: on foot at N km/h,
+police N m away, last aim, shot or blow N s before`. **Ni compilé ni joué à l'écriture.**
 
 **Les agents à pied ne poussent aucune voiture.** Prise longue de la porte 99, de 97 à 107 s : la voiture volée est
 vide sur la place Bellecour (le joueur s'est rendu), deux agents courent vers elle et la longent, et elle part de côté

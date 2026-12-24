@@ -158,6 +158,9 @@ public:
 	/** True for a while after the player fired, threatened or hit someone: two stars then shoot back. */
 	bool IsPlayerAggressive() const;
 
+	/** On foot he stands still without a fight, or he lies there: the officers come up to him (-ArrestStill=0: always). */
+	bool DoesPlayerGiveUp() const { return bGivesUp; }
+
 	/** The police are told where the player is for DispatchSeconds (a scripted jump, a radio call). */
 	void CallPolice() { DispatchLeft = DispatchSeconds; }
 
@@ -289,6 +292,11 @@ private:
 	TWeakObjectPtr<UGTPPoliceSenses> Senses;
 	float LastSeenTime = -1000.f;
 	bool bArrestWarned = false;
+	/** What the arrest looks at now, and what the player last did with his gun or his fists. */
+	FGTPArrestLook LookAtArrest(APawn* Pawn, float NearestMetres, float Now);
+	float LastFightTime = -1000.f;
+	float NextWarningTime = 0.f;
+	bool bGivesUp = false;
 	float WarningLeft = 0.f;
 	bool bDeadNow = false;
 };

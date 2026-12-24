@@ -37,7 +37,17 @@ See ADR-0004: level 1 one car at 70 km/h; 2 three cars at 90, one comes from in 
 
 ## Arrested
 
-A unit within 7 m of a player on foot or under 12 km/h, three seconds in a row. At the first second the police shout (`OnArrestWarning`, for sound and subtitle). Then: banner, the weapon is holstered and the ammunition taken, the stars are cleared, and after `BustedSeconds` the player reappears at a TargetPoint tagged `GTPPoliceStation`, else at `ArrestReturnLocation`, else at the player start.
+A unit within 7 m, for three seconds, of a player who gives up: at the wheel under 12 km/h; on foot under 5 km/h with no aim, shot or blow of his for 2 s, or lying on the ground. As soon as they are on him the police shout (`OnArrestWarning`, for sound and subtitle). Then: banner, the weapon is holstered and the ammunition taken, the stars are cleared, and after `BustedSeconds` the player reappears at a TargetPoint tagged `GTPPoliceStation`, else at `ArrestReturnLocation`, else at the player start.
+
+**A player who runs or fights is not arrested** (`-ArrestStill=0`: anybody on foot within 7 m is, as before). Measured in
+the game on 24/12: a player who ran in circles at three stars and more was arrested 3.7 to 6.2 s after the first officer
+got out, with 61 to 100 % of his health: no fight on foot could take place. What had filled goes down again, twice as
+fast, when he runs off. While the police do not shoot at him (one star, two when he has done no violence) an officer who
+keeps within 2.6 m of a runner arrests him all the same. An officer who shoots now stops 5.5 m away instead of 2, follows
+once the player is 8.5 m away, and comes up to him when he gives up. Computed (`bullet_body_test`), one fight in twenty
+is shorter: at four stars 22 s for a player who runs, 11 s for one who stands and shoots; at five 13 and 6 s. The damage is
+unchanged. Log: `wanted: arrest: on foot at N km/h, police N m away, last aim, shot or blow N s before`. **Not compiled
+nor played when written.**
 
 **Officers on foot shove no car.** Gate 99's long take, 97 to 107 s: the stolen car stands empty on place Bellecour
 (the player gave himself up), two officers run to it and along it, and it goes sideways at 35 km/h, onto its roof and

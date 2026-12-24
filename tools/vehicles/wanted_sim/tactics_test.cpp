@@ -35,6 +35,10 @@ int main()
 	CHECK(!MayFire(S, 3, false, 2000.f, false, 0.f));
 	CHECK(!MayFire(S, 3, false, 4000.f, true, 0.f));
 	CHECK(!MayFire(S, 3, false, 2000.f, true, 0.4f));
+	// Where an officer stops: he shoots from a few metres, within the arrest's 7 m, and comes up to a man who gives up.
+	CHECK(HoldRange(S, true, false, false) > 400.f && HoldRange(S, true, false, false) < 700.f);
+	CHECK(HoldRange(S, true, false, true) > HoldRange(S, true, false, false));
+	CHECK(HoldRange(S, true, true, true) == S.ArrestHold && HoldRange(S, false, false, true) == S.ArrestHold);
 	CHECK(!MayFire(S, 1, true, 2000.f, true, 0.f));
 	// Aim gets better and fire faster with the level.
 	CHECK(SpreadFactor(S, 3) == S.SpreadAtThree && SpreadFactor(S, 5) < SpreadFactor(S, 3) && SpreadFactor(S, 5) >= 1.f);
