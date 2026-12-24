@@ -75,6 +75,34 @@ struct FSettings
 	float TakedownBehindHalfAngleDeg = 60.f;
 };
 
+/** How the clip of a punch is played for the fist to arrive when the blow lands. */
+struct FPunchFit
+{
+	/** Where in the clip it starts and where it lets go (s of the clip). */
+	float From = 0.f;
+	float To = 0.f;
+	float Rate = 1.f;
+};
+
+/**
+ * Length: of the clip; HitAt: where in it the fist is furthest (0 or less: not known, a third of the clip is taken);
+ * LandsIn: seconds from the click to the blow; After: seconds shown past the blow; Rate: wanted speed. A clip whose
+ * fist arrives sooner than that is slowed down, not started late.
+ */
+inline FPunchFit FitPunch(float Length, float HitAt, float LandsIn, float After, float Rate)
+{
+	FPunchFit Fit;
+	const float Hit = std::clamp(HitAt > 0.f ? HitAt : Length * 0.33f, 0.02f, std::max(0.02f, Length));
+	Fit.Rate = std::clamp(Rate, 0.1f, 3.f);
+	if (LandsIn > 0.01f && Hit < LandsIn * Fit.Rate)
+	{
+		Fit.Rate = std::max(0.1f, Hit / LandsIn);
+	}
+	Fit.From = std::max(0.f, Hit - LandsIn * Fit.Rate);
+	Fit.To = std::min(Length, Hit + After * Fit.Rate);
+	return Fit;
+}
+
 /** What a step produced. */
 struct FStep
 {

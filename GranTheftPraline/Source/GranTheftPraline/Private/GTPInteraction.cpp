@@ -1,5 +1,6 @@
 #include "GTPInteraction.h"
 
+#include "GTPCombatMelee.h"
 #include "GTPControls.h"
 #include "GTPLocalization.h"
 #include "GTPPlayerController.h"
@@ -182,7 +183,7 @@ void UGTPInteractionComponent::AddFirstHints(bool bDriving, bool bGamepad, bool 
 		// Next to a car, its own line already says the key.
 		if (!Prompts.ContainsByPredicate([&Keys](const FGTPInteractionPrompt& Line) { return Line.Key.EqualTo(Keys); }))
 		{
-			Prompts.Emplace(Keys, GTPLoc(Action));
+			Prompts.Emplace(Keys, GTPLoc(UGTPCombatMeleeComponent::HelpKey(Action)));
 		}
 	}
 }
