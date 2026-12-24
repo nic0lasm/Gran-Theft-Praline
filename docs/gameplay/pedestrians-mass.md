@@ -383,6 +383,13 @@ bodies of the pack face +Y as the mannequin does, and were put on as if they fac
 otherwise). And who walks is turned where he really goes, not along his walkway (`GTPWalk::WayGone`, with
 `-CrowdPurpose`): 8.0 then 0.6 % of the walk more than 30 degrees off, offline.
 
+**Letting each other pass** (`GTPWalkFlow.h`, `-CrowdFlow=0` for each on his own): nobody knew of anybody on the walkways, and
+where several met five or six people walked in one another. Ten times a second each looks two seconds ahead: whoever will be
+second where two ways cross slows down, whoever catches up somebody slower walks past him when the walkway is wide enough and
+behind him otherwise, three seconds at most. Offline, 300 people round rue de la République: somebody within 45 cm of somebody
+else 3.95 then 1.33 % of the time, three others within 1.5 m 1.01 then 0.68 %, pace kept 99 %. What is left is mostly people who
+start over a crossing together. Test: `tools/pedestrians/walk_flow_test.cpp`; log: "crowd: letting others pass".
+
 Offline, on the walkways of the city (`tools/pedestrians/walk_purpose_test.cpp <Map>.walkways.csv`), a person and a
 minute: turned round 1.00 then 0.24 times, stepped onto a crossing 2.27 then 0.35 times, 47 then 65 m from where he was a
 minute before. The other tests: `gait_test.cpp`, `person_ahead_test.cpp`.

@@ -22,6 +22,7 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
 #include "GTPLog.h"
 #include "GTPImpactLogic.h"
@@ -132,6 +133,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
 		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
+	int32 Flow = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
+	bFlow = Flow != 0;
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -610,6 +614,12 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	}
 	LookThroughCamera();
 	UpdateNear(DeltaTime);
+	SinceFlow += DeltaTime;
+	if (bFlow && SinceFlow >= 0.1f)
+	{
+		LetPass(FMath::Min(SinceFlow, 0.5f));
+		SinceFlow = 0.f;
+	}
 	NextCarLook -= DeltaTime;
 	if ((bCrossingWait || bAvoidCars || bDodgeCars) && NextCarLook <= 0.f)
 	{
@@ -627,6 +637,44 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		if (Far && bFarRedraw)
 		{
 			Far->MarkRenderStateDirty();
+		}
+	}
+}
+
+void UGTPCrowdSubsystem::LetPass(float Seconds)
+{
+	const GTPWalkFlow::FSettings Flow;
+	FlowPeople.assign(static_cast<std::size_t>(Entities.Num()), GTPWalkFlow::FPerson());
+	TArray<GTPWalk::FWalker*, TInlineAllocator<512>> Who;
+	Who.SetNumZeroed(Entities.Num());
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+		if (!W || W->Walker.Edge < 0)
+		{
+			continue;
+		}
+		Who[Index] = &W->Walker;
+		GTPWalkFlow::FPerson& P = FlowPeople[static_cast<std::size_t>(Index)];
+		const float Heading = FMath::DegreesToRadians(W->Yaw);
+		P.At = GTPWalk::FPoint{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
+		P.Way = GTPWalk::FPoint{FMath::Cos(Heading), FMath::Sin(Heading)};
+		P.Pace = Settings.WalkSpeed * W->Walker.SpeedScale;
+		P.bWalks = W->Speed > 20.f && W->Walker.FleeTimeLeft <= 0.f && W->Walker.DodgeTimeLeft <= 0.f && W->Walker.Pause <= 0.f
+			&& W->Walker.Down <= 0.f && W->Walker.WaitSlot < 0;
+		P.Part = W->Walker.Yield;
+		P.Given = W->Walker.Given;
+	}
+	GTPWalkFlow::Look(FlowPeople, Seconds, Flow);
+	GivingWay = 0;
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		if (Who[Index])
+		{
+			const GTPWalkFlow::FPerson& P = FlowPeople[static_cast<std::size_t>(Index)];
+			GivingWay += P.Part < 0.7f ? 1 : 0;
+			HeldLong += P.Given < 0.f && Who[Index]->Given >= 0.f ? 1 : 0;
+			GTPWalkFlow::Follow(Graph, *Who[Index], P);
 		}
 	}
 }
@@ -2083,6 +2131,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlideSum = 0.0;
 				SlideCount = 0;
 			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: letting others pass: %s; %d slowed down for somebody now, %d times since the start somebody had enough of it"),
+				bFlow ? TEXT("on") : TEXT("off (-CrowdFlow=0)"), GivingWay, HeldLong);
 			if (LookCount > 0)
 			{
 				GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies look %.0f degrees off the way they go on average, by their shoulders (%d looked at, %.1f %% over 45)"),

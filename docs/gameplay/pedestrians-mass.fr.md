@@ -413,6 +413,14 @@ de tour, en crabe. Les corps du pack regardent vers +Y comme le mannequin, et é
 +X (`-CrowdBodyYaw=0` pour revenir ; -90 sinon). Et qui marche est tourné vers où il va vraiment, pas le long de son
 trottoir (`GTPWalk::WayGone`, avec `-CrowdPurpose`) : 8,0 puis 0,6 % de la marche à plus de 30 degrés, hors du jeu.
 
+**Se laisser passer** (`GTPWalkFlow.h`, `-CrowdFlow=0` pour chacun de son côté) : personne ne connaissait personne sur les
+trottoirs, et là où plusieurs se rejoignent cinq ou six personnes marchaient l'une dans l'autre. Dix fois par seconde, chacun
+regarde deux secondes devant lui : qui arrivera second là où deux chemins se croisent ralentit, qui rattrape quelqu'un de plus
+lent le double quand le trottoir est assez large et reste derrière sinon, trois secondes au plus. Hors du jeu, 300 personnes
+autour de la rue de la République : quelqu'un à moins de 45 cm d'un autre 3,95 puis 1,33 % du temps, trois autres à moins de
+1,5 m 1,01 puis 0,68 %, allure gardée à 99 %. Ce qui reste : surtout des gens qui traversent ensemble. Test :
+`tools/pedestrians/walk_flow_test.cpp` ; journal : « crowd: letting others pass ».
+
 Hors du jeu, sur les trottoirs de la ville (`tools/pedestrians/walk_purpose_test.cpp <Carte>.walkways.csv`), par personne
 et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,35, et 47 puis 65 m de l'endroit où il était
 une minute avant. Les autres essais : `gait_test.cpp`, `person_ahead_test.cpp`.

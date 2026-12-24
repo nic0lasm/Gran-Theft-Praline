@@ -153,6 +153,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_purpose_test.cpp -o /tmp/walk_purpose_test
           /tmp/walk_purpose_test
+      - name: Passers-by let each other pass
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_flow_test.cpp -o /tmp/walk_flow_test
+          /tmp/walk_flow_test
+          printf '#include "GTPWalkFlow.h"\nint main() { return 0; }\n' > /tmp/hdr_walk_flow.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk_flow.cpp
       - name: Passers-by go from standing to walking without a jump, at the pace of their speed
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gait_test.cpp -o /tmp/gait_test

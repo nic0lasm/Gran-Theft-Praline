@@ -7,6 +7,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
@@ -550,6 +551,14 @@ private:
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
 	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+
+	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
+	void LetPass(float Seconds);
+	bool bFlow = true;
+	float SinceFlow = 0.f;
+	std::vector<GTPWalkFlow::FPerson> FlowPeople;
+	int32 GivingWay = 0;
+	int32 HeldLong = 0;
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;
