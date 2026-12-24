@@ -31,8 +31,9 @@ void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* Gro
 void GTPTuckPlayerNeck(AActor* Visual, float Cm);
 
 /**
- * The same, by how high the arms are: RestCm while they hang, ArmsUpCm once one of them is held out (a punch, the guard,
- * the gun), for the shoulder of the head mesh then turns with the arm and its skin came through the sweater. Pose: a mesh
- * with the arms' bones. Shown: the depth on the materials now, kept by the caller (negative: not set yet).
+ * The same, by his pose: RestCm upright with the arms hanging, ArmsUpCm once one of them is held out (a punch, the guard,
+ * the gun), for the shoulder of the head mesh then turns with the arm and its skin came through the sweater, and BentCm
+ * once the back is bent (crouched), when the top of the back came through at the collar. The deepest wins. Pose: a mesh
+ * with the bones of the arms and the back. Shown: the depth on the materials now, kept by the caller (negative: not set yet).
  */
-void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float& Shown);
+void GTPTuckNeckForPose(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float BentCm, float& Shown);

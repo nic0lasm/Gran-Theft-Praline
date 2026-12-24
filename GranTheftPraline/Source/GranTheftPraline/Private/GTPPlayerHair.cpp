@@ -6,6 +6,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
 #include "GameFramework/Actor.h"
+#include "GTPLog.h"
 #include "LODSyncInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -270,9 +271,9 @@ void GTPTuckPlayerNeck(AActor* Visual, float Cm)
 	UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: %d head materials, shoulders of the head mesh %.1f cm under the clothes (were %.1f)"), Tucked, Cm, -WasOffset);
 }
 
-void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float& Shown)
+void GTPTuckNeckForPose(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float BentCm, float& Shown)
 {
-	if (!Visual || !Pose || RestCm <= 0.f || ArmsUpCm <= RestCm)
+	if (!Visual || !Pose || RestCm <= 0.f || (ArmsUpCm <= RestCm && BentCm <= RestCm))
 	{
 		return;
 	}
@@ -287,13 +288,25 @@ void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose
 		const FVector Along = (Pose->GetSocketLocation(Arm[1]) - Pose->GetSocketLocation(Arm[0])).GetSafeNormal();
 		Highest = FMath::Max(Highest, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(-Along.Z), -1.f, 1.f))));
 	}
+	// The back from the hips to the foot of the neck, against the vertical. Upright and walking: under 10 degrees.
+	static const FName Hips(TEXT("pelvis"));
+	static const FName Nape(TEXT("neck_01"));
+	float Bent = 0.f;
+	if (Pose->GetBoneIndex(Hips) != INDEX_NONE && Pose->GetBoneIndex(Nape) != INDEX_NONE)
+	{
+		const FVector Back = (Pose->GetSocketLocation(Nape) - Pose->GetSocketLocation(Hips)).GetSafeNormal();
+		Bent = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(Back.Z), -1.f, 1.f)));
+	}
 	// Walking and running swing the upper arm by 30 degrees or so: nothing moves then.
-	const float Cm = FMath::Lerp(RestCm, ArmsUpCm, FMath::SmoothStep(35.f, 65.f, Highest));
+	const float ForArms = FMath::Lerp(RestCm, FMath::Max(RestCm, ArmsUpCm), FMath::SmoothStep(35.f, 65.f, Highest));
+	const float ForBack = FMath::Lerp(RestCm, FMath::Max(RestCm, BentCm), FMath::SmoothStep(12.f, 28.f, Bent));
+	const float Cm = FMath::Max(ForArms, ForBack);
 	if (FMath::Abs(Cm - Shown) < 0.1f)
 	{
 		return;
 	}
 	const bool bFirst = Shown < 0.f;
+	const bool bBentNow = BentCm > RestCm && ForBack >= BentCm - 0.1f && Shown < BentCm - 0.1f;
 	Shown = Cm;
 	int32 Moved = 0;
 	TArray<USkeletalMeshComponent*> Skins;
@@ -313,6 +326,10 @@ void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose
 	}
 	if (bFirst)
 	{
-		UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: follows the arms, %.1f cm under the clothes when they hang, %.1f cm held out (%d head materials)"), RestCm, ArmsUpCm, Moved);
+		UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: follows the pose, %.1f cm under the clothes upright, %.1f cm with an arm out, %.1f cm bent (%d head materials)"), RestCm, ArmsUpCm, BentCm, Moved);
+	}
+	if (bBentNow)
+	{
+		GTP_TRACE(LogGTPPlayerHair, TEXT("player neck: back bent by %.0f degrees, %.1f cm under the clothes"), Bent, Cm);
 	}
 }

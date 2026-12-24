@@ -508,8 +508,13 @@ sous le col en marche, en course, en visée et en tournant, et aucun vide entre 
 24/12 : le bras tendu pour un coup de poing, un triangle de peau traversait encore l'épaule droite. La bande que
 `NeckOffset` rentre est le dixième le plus bas de la texture de la tête, sous les vêtements ; elle tourne avec le bras. Elle
 passe maintenant de 4 à 8 cm de profondeur (`PlayerNeckTuckArmsUpCm`) quand un bras monte de 35 à 65 degrés de la verticale
-(`GTPTuckNeckForArms`). `-PlayerNeckTuckArmsUp=4` revient en arrière. Pas vu en jeu à l'écriture : regarder l'épaule pendant
+(`GTPTuckNeckForPose`). `-PlayerNeckTuckArmsUp=4` revient en arrière. Pas vu en jeu à l'écriture : regarder l'épaule pendant
 un coup, et le col pour un éventuel jour.
+
+Le même jour, accroupi : le haut du dos traversait au col tant qu'il restait baissé. La même bande passe maintenant aussi à
+`PlayerNeckTuckBentCm` (8) quand le dos, des hanches au pied du cou, penche de 12 à 28 degrés ; la plus profonde des deux
+l'emporte. `-PlayerNeckTuckBent=N` essaie une autre profondeur, 4 revient en arrière. Journal : « player neck: back bent by N
+degrees, N cm under the clothes ». Pas vu en jeu à l'écriture : regarder la nuque et le col, accroupi, de dos.
 
 ## 11. Assertion du Foot Placement (14/11/2026)
 

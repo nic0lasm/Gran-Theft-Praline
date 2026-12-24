@@ -722,11 +722,13 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 	GTPTuckPlayerNeck(Visual, NeckTuck);
 	float NeckArmsUp = PlayerNeckTuckArmsUpCm;
 	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuckArmsUp="), NeckArmsUp);
+	float NeckBent = PlayerNeckTuckBentCm;
+	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuckBent="), NeckBent);
 	TSharedRef<float> NeckShown = MakeShared<float>(-1.f);
-	GetWorldTimerManager().SetTimer(PlayerNeckTimer, FTimerDelegate::CreateLambda([WeakVisual, WeakPawn, NeckTuck, NeckArmsUp, NeckShown]()
+	GetWorldTimerManager().SetTimer(PlayerNeckTimer, FTimerDelegate::CreateLambda([WeakVisual, WeakPawn, NeckTuck, NeckArmsUp, NeckBent, NeckShown]()
 	{
 		const ACharacter* Hero = Cast<ACharacter>(WeakPawn.Get());
-		GTPTuckNeckForArms(WeakVisual.Get(), Hero ? Hero->GetMesh() : nullptr, NeckTuck, NeckArmsUp, *NeckShown);
+		GTPTuckNeckForPose(WeakVisual.Get(), Hero ? Hero->GetMesh() : nullptr, NeckTuck, NeckArmsUp, NeckBent, *NeckShown);
 	}), 0.033f, true, 0.5f);
 	FTimerHandle Later;
 	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateLambda([Enforce]() { Enforce(TEXT("after 1.5 s")); }), 1.5f, false);

@@ -115,6 +115,9 @@ protected:
 	/** The same with an arm held out (a punch, the guard, the gun); not more than the line above = never deeper. -PlayerNeckTuckArmsUp=N. */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
 	float PlayerNeckTuckArmsUpCm = 8.f;
+	/** The same with the back bent, from 12 to 28 degrees off the vertical (crouched). -PlayerNeckTuckBent=N. */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
+	float PlayerNeckTuckBentCm = 8.f;
 
 	/** Car parked in front of the player by -TestVehicle (a Blueprint child of AGTPVehicle). */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes", meta = (MetaClass = "/Script/GranTheftPraline.GTPVehicle"))
