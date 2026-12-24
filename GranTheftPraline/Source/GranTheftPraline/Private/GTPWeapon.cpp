@@ -51,6 +51,34 @@ namespace
 		return Object;
 	}
 
+	/** From the gun's own axes (X along the barrel, Z up) to those of its mesh. */
+	const FQuat BarrelInMesh(FVector(0.0, 0.0, 1.0), UE_DOUBLE_HALF_PI);
+
+	/** -GunStraight=0: the gun as the clips turn it, never brought onto the view. */
+	bool IsGunHeldStraight()
+	{
+		static const bool bOn = []
+		{
+			int32 Switch = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("GunStraight="), Switch);
+			return Switch != 0;
+		}();
+		return bOn;
+	}
+
+	/** Three numbers after a switch, "0,90,0"; false when it is not there or not that. */
+	bool ReadThree(const TCHAR* Switch, FVector& Out)
+	{
+		FString Text;
+		TArray<FString> Parts;
+		if (!FParse::Value(FCommandLine::Get(), Switch, Text, false) || Text.ParseIntoArray(Parts, TEXT(",")) != 3)
+		{
+			return false;
+		}
+		Out = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]));
+		return true;
+	}
+
 	FGTPWeaponLook MakeWeaponLook(const TCHAR* Prefix, const TCHAR* Flash)
 	{
 		FGTPWeaponLook Look;
@@ -103,6 +131,7 @@ void UGTPWeaponComponent::BuildLoadout()
 void UGTPWeaponComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	ReadGunSwitches();
 	BuildLoadout();
 	// Loaded here, not at the first shot: no hitch when the fight starts.
 	LoadLooks();
@@ -524,6 +553,85 @@ USkeletalMeshComponent* UGTPWeaponComponent::FindVisibleBody() const
 	return nullptr;
 }
 
+void UGTPWeaponComponent::ReadGunSwitches()
+{
+	const TCHAR* const Turns[] = {TEXT("PistolTurn="), TEXT("CarbineTurn=")};
+	const TCHAR* const Shifts[] = {TEXT("PistolShift="), TEXT("CarbineShift=")};
+	const int32 Count = static_cast<int32>(GTPArsenal::EKind::Count);
+	GunTurns.SetNumZeroed(Count);
+	GunShifts.SetNumZeroed(Count);
+	for (int32 K = 0; K < Count && K < static_cast<int32>(UE_ARRAY_COUNT(Turns)); ++K)
+	{
+		FVector Read = FVector::ZeroVector;
+		if (ReadThree(Turns[K], Read))
+		{
+			GunTurns[K] = FRotator(Read.X, Read.Y, Read.Z);
+		}
+		if (ReadThree(Shifts[K], Read))
+		{
+			GunShifts[K] = Read;
+		}
+		if (bPlayerControlled)
+		{
+			GTP_TRACE(LogGTPCombat, TEXT("weapon: gun %d in the hand: turn %s, shift %s, %s"), K, *GunTurns[K].ToCompactString(), *GunShifts[K].ToCompactString(),
+				IsGunHeldStraight() ? TEXT("on the view while aiming") : TEXT("as the clips turn it"));
+		}
+	}
+}
+
+FQuat UGTPWeaponComponent::HoldGun(const USkeletalMeshComponent& Own, const FQuat& InHand, FVector& OutShift) const
+{
+	const int32 K = static_cast<int32>(Loadout.CurrentKind());
+	FQuat Held = InHand;
+	const USkeletalMesh* Asset = Own.GetSkeletalMeshAsset();
+	if (IsGunHeldStraight() && !Loadout.Spec().bOneHanded && Asset)
+	{
+		static const FName HandBone(TEXT("hand_r"));
+		const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
+		const int32 Wrist = Skeleton.FindBoneIndex(HandBone);
+		int32 Bone = Skeleton.FindBoneIndex(HandSocket);
+		const bool bHasGrip = Bone != INDEX_NONE;
+		FQuat Rest = FQuat::Identity;
+		while (Bone != INDEX_NONE && Bone != Wrist)
+		{
+			Rest = Skeleton.GetRefBonePose()[Bone].GetRotation() * Rest;
+			Bone = Skeleton.GetParentIndex(Bone);
+		}
+		if (bHasGrip && Wrist != INDEX_NONE && Bone == Wrist)
+		{
+			Held = Own.GetSocketTransform(HandBone).GetRotation() * Rest;
+		}
+	}
+	FQuat Gun = Held * BarrelInMesh * (GunTurns.IsValidIndex(K) ? GunTurns[K].Quaternion() : FQuat::Identity);
+	if (StraightShare > 0.f)
+	{
+		const FRotator View = GetAimRotation();
+		Gun = FQuat::Slerp(Gun, FRotator(View.Pitch, View.Yaw, 0.0).Quaternion(), StraightShare);
+	}
+	OutShift = Gun.RotateVector(GunShifts.IsValidIndex(K) ? GunShifts[K] : FVector::ZeroVector);
+	return (Gun * BarrelInMesh.Inverse()).GetNormalized();
+}
+
+FVector UGTPWeaponComponent::GetBarrel() const
+{
+	return GunMesh ? (GunMesh->GetComponentQuat() * BarrelInMesh).RotateVector(FVector::ForwardVector) : FVector::ForwardVector;
+}
+
+void UGTPWeaponComponent::WatchBarrel(float DeltaTime)
+{
+	if (bPlayerControlled && IsAiming() && GunMesh && GunMesh->IsVisible())
+	{
+		const double Along = FVector::DotProduct(GetBarrel(), GetAimRotation().Vector());
+		BarrelOffDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Along, -1.0, 1.0))));
+		BarrelWorstDeg = StraightShare > 0.98f ? FMath::Max(BarrelWorstDeg, BarrelOffDeg) : BarrelWorstDeg;
+	}
+	// On the view while he aims and nothing else moves the gun; a long weapon fired from the hip points ahead as well.
+	const float SinceShot = GetSecondsSinceShot();
+	const bool bFromHip = !Loadout.Spec().bOneHanded && SinceShot >= 0.f && SinceShot < 0.5f;
+	const bool bOnView = bPlayerControlled && IsGunHeldStraight() && !IsDriveBy() && !IsReloading() && !Loadout.IsSwitching() && bDrawn && (bAiming || bFromHip);
+	StraightShare = FMath::FInterpConstantTo(StraightShare, bOnView ? 1.f : 0.f, DeltaTime, 6.f);
+}
+
 void UGTPWeaponComponent::PlaceGun()
 {
 	const ACharacter* Character = Cast<ACharacter>(GetOwner());
@@ -544,6 +652,9 @@ void UGTPWeaponComponent::PlaceGun()
 			GunMesh->AttachToComponent(Own, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
 		}
 		GunMesh->SetRelativeTransform(Offset);
+		FVector Shift = FVector::ZeroVector;
+		const FQuat Turn = HoldGun(*Own, GunMesh->GetComponentQuat(), Shift);
+		GunMesh->SetWorldLocationAndRotation(GunMesh->GetComponentLocation() + Shift, Turn);
 		return;
 	}
 	// In the visible body's hand: the grip of the pawn's weapon_r (right for its hand whatever the body's bone
@@ -551,6 +662,9 @@ void UGTPWeaponComponent::PlaceGun()
 	FTransform World = Offset * Own->GetSocketTransform(Socket);
 	World.AddToTranslation(Visible->GetSocketLocation(Hand) - Own->GetSocketLocation(Hand));
 	World.SetScale3D(FVector::OneVector);
+	FVector Moved = FVector::ZeroVector;
+	World.SetRotation(HoldGun(*Own, World.GetRotation(), Moved));
+	World.AddToTranslation(Moved);
 	if (GunMesh->GetAttachParent() != Visible || GunMesh->GetAttachSocketName() != Hand)
 	{
 		GunMesh->AttachToComponent(Visible, FAttachmentTransformRules::KeepWorldTransform, Hand);
@@ -790,6 +904,7 @@ void UGTPWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	{
 		UpdateMesh(); // the new gun appears in the hand
 	}
+	WatchBarrel(DeltaTime);
 	if (bDrawn && GunMesh && GunMesh->IsVisible())
 	{
 		PlaceGun(); // follows the visible body's hand (the gap between the two hands moves with the pose)
@@ -1230,6 +1345,19 @@ void UGTPWeaponComponent::ProbeHands(float DeltaTime)
 		};
 		GTP_TRACE(LogGTPCombat, TEXT("weapon: aim lean: view %.0f degrees up, leans %.0f, arms at %.0f on the pawn and %.0f on the body"),
 			FRotator::NormalizeAxis(GetAimRotation().Pitch), LeanDeg, ArmPitch(Own), ArmPitch(FindVisibleBody()));
+
+		// The barrel as it was drawn, and the other hand: how far from the middle line of the gun, over its fore-end.
+		const USkeletalMeshComponent* Holder = FindVisibleBody() ? FindVisibleBody() : Own;
+		double OffHandCm = -1.0;
+		if (GunMesh && GunMesh->IsVisible() && Holder->GetBoneIndex(HandL) != INDEX_NONE)
+		{
+			const FVector ToHand = Holder->GetSocketLocation(HandL) - GunMesh->GetComponentLocation();
+			const FVector Barrel = GetBarrel();
+			OffHandCm = (ToHand - Barrel * FMath::Clamp(FVector::DotProduct(ToHand, Barrel), 0.0, 45.0)).Size();
+		}
+		GTP_TRACE(LogGTPCombat, TEXT("weapon: barrel %.0f degrees off the view (%s, at most %.0f since the last line, %.0f %% on the view), left wrist %.0f cm from its line"),
+			BarrelOffDeg, *GetWeaponKey().ToString(), BarrelWorstDeg, StraightShare * 100.f, OffHandCm);
+		BarrelWorstDeg = 0.f;
 	}
 
 	// The framing: where the heads and the camera are from the capsule's centre (a head under the frame means a
