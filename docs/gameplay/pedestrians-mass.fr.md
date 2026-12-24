@@ -419,6 +419,24 @@ conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin n
 voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
 (`tools/pedestrians/car_and_people_test.cpp`).
 
+**La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
+(`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
+personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers
+les façades : les modules du kit qui ne sont pas des boutiques, ou fermées, sont écartés), certains au bord du trottoir avec
+leur téléphone, certains à deux ou trois pour parler, chacun à son tour. Celui qui s'arrête quitte sa ligne, marche jusqu'à sa
+place, y reste 6 à 90 s et revient ; les autres le contournent comme un banc. Un tir, une voiture ou un accident passe avant.
+
+Ce que font les mains est calculé par-dessus les boucles (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), sans animation :
+téléphone lu ou à l'oreille, une main ou les deux dans les poches, mains qui accompagnent la parole, sac de courses dans la
+main gauche, téléphone levé par quatre badauds sur dix. Le bras plie autour de l'axe propre du coude, lu sur la boucle, et
+l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Attendu sur un
+film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
+font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
+
+**D'autres façons de marcher et d'attendre** (`-CrowdMoves=0` : aucune) : une deuxième marche, une marche et une course
+droites et huit façons d'attendre, prises quand `tools/pedestrians/make_crowd_animations.py` les a fabriquées (`CS_*`) ; la
+ligne « crowd: moves » dit lesquelles.
+
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
 long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place

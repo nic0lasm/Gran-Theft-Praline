@@ -7,6 +7,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPErrand.h"
 #include "GTPGaze.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
@@ -39,6 +40,12 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPWalk::FWalker Walker;
 	/** Beside his place on the graph, for what stands on the pavement (GTPStreetThings.h); in Location already. */
 	GTPStreetThings::FAside Aside;
+	/** What he is at besides walking (GTPErrand.h): a window, his phone, a talk. */
+	GTPErrand::FErrand Errand;
+	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
+	float Own = 0.f;
+	/** Just put in the street: he may be at something at once. */
+	bool bNewHere = true;
 	FVector Location = FVector::ZeroVector;
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
@@ -199,6 +206,11 @@ public:
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
 	/** What stands on the pavements, or nothing when people are to walk through it. */
 	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
+	/** People stop at windows, read their phones, talk (-CrowdLife=0: they only walk). */
+	bool HasLife() const { return bLife; }
+	const GTPErrand::FSettings& GetErrands() const { return Errands; }
+	/** Those who stand at something, for the others to walk round. */
+	const std::vector<GTPStreetThings::FThing>& GetStandingPeople() const { return StandingPeople; }
 	void ReportThings(int32 Round, int32 NoWay)
 	{
 		GoingRoundThing = Round;
@@ -566,7 +578,7 @@ private:
 	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
 	bool bNotice = true;
 	int32 LookedAtPlayer = 0;
-	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime);
+	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, bool bReads, float DeltaTime);
 	TArray<FLegs> NearLegs;
 	/** Of each slot, a woman's body. */
 	TArray<bool> NearWoman;
@@ -575,7 +587,7 @@ private:
 	bool bLastWoman = false;
 	/** Of each slot, what its walk needs for its own feet to stay where they land; it stays with the body. */
 	TArray<GTPGait::FTrim> NearTrim;
-	GTPGait::FFootSpeed WalkFeet;
+	GTPGait::FFootSpeed WalkFeet[2];
 	GTPGait::FFootSpeed RunFeet;
 	double SlideSum = 0.0;
 	/** The same with its sign: feet too quick for the ground (+) or too slow (-). */
@@ -613,6 +625,24 @@ private:
 	int32 MostDrawnInThing = 0;
 	int32 GivingWay = 0;
 	int32 HeldLong = 0;
+
+	/** Five times a second: who begins something, which talks are over (GTPErrand::Decide). */
+	void GiveErrands(float Seconds);
+	/** A shop window beside a place of the walkway: where to stand and what to look at. */
+	bool FindWindow(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces) const;
+	/** What somebody does with his hands now, and whether he has the word. */
+	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
+	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
+	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
+	void TellErrands();
+	bool bLife = true;
+	float SinceErrands = 0.f;
+	GTPErrand::FSettings Errands;
+	GTPErrand::FTally ErrandTally;
+	std::vector<GTPErrand::FGroup> Groups;
+	std::vector<GTPStreetThings::FThing> StandingPeople;
+	GTPWalk::FRng ErrandRng{4242u};
+	double SlowestErrands = 0.0;
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;
@@ -668,6 +698,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Walk;
+	/** Another way of walking for one body in two, and other ways of standing (-CrowdMoves=0, or not in the project: none). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> OtherWalk;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> Stills;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Idle;
 	UPROPERTY(Transient)

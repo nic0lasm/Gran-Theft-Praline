@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
+#include "GTPArms.h"
 #include "GTPGait.h"
 #include "GTPPersonAnim.generated.h"
 
@@ -27,6 +28,13 @@ public:
 	/** Turns the head and the neck on top of the loops, to the right when positive (degrees). */
 	void TurnHead(float Degrees) { HeadYaw = Degrees; }
 
+	/**
+	 * What he does with his arms and his head on top of the loops (GTPArms.h). Own: a number between 0 and 1 that is the
+	 * person's. bBag: a bag hangs from his left hand.
+	 */
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag) { Gestures.Ask(Gesture, bSpeaks, bBag, Own); }
+	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
+
 	/** The loop asked for last. */
 	UAnimSequenceBase* GetLoop() const { return Asked; }
 
@@ -49,6 +57,8 @@ private:
 	TObjectPtr<UAnimSequenceBase> Asked;
 
 	GTPGait::FLoops Loops;
+
+	GTPArms::FGestures Gestures;
 
 	float HeadYaw = 0.f;
 };

@@ -1,0 +1,288 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+/**
+ * What a passer-by does with his arms and his head on top of the loop he plays (docs/gameplay/pedestrians-mass.md): he
+ * reads his phone, calls, keeps a hand in a pocket, talks with his hands, carries a bag. No animation of these exists
+ * in the project, and none is needed: a gesture is a place for the wrist and a way for the hand and the elbow to point,
+ * and the arm is bent to reach it. It works standing and walking alike. Engine-free, tested by
+ * tools/pedestrians/arms_test.cpp. Centimetres, seconds, degrees.
+ */
+namespace GTPArms
+{
+/** In the body's own directions: Ahead of the chest, to his Right, Up. */
+struct FVec
+{
+	float A = 0.f;
+	float R = 0.f;
+	float U = 0.f;
+};
+
+inline FVec operator+(const FVec& X, const FVec& Y) { return {X.A + Y.A, X.R + Y.R, X.U + Y.U}; }
+inline FVec operator-(const FVec& X, const FVec& Y) { return {X.A - Y.A, X.R - Y.R, X.U - Y.U}; }
+inline FVec operator*(const FVec& X, float K) { return {X.A * K, X.R * K, X.U * K}; }
+inline float Dot(const FVec& X, const FVec& Y) { return X.A * Y.A + X.R * Y.R + X.U * Y.U; }
+inline float Length(const FVec& X) { return std::sqrt(Dot(X, X)); }
+inline FVec Unit(const FVec& X, const FVec& Otherwise = {0.f, 0.f, -1.f})
+{
+	const float Long = Length(X);
+	return Long > 1.e-4f ? X * (1.f / Long) : Otherwise;
+}
+
+enum class EGesture : int
+{
+	None = 0,
+	ReadPhone = 1,
+	Call = 2,
+	Pocket = 3,
+	Pockets = 4,
+	Talk = 5,
+	Film = 6 // holds his phone up before him
+};
+
+/** Where a wrist is counted from. */
+enum class EFrom : int
+{
+	Shoulder = 0, // of the same arm
+	Head = 1,
+	Hips = 2
+};
+
+struct FArm
+{
+	/** Not used: the arm goes on with the loop. */
+	bool bUsed = false;
+	EFrom From = EFrom::Shoulder;
+	FVec Wrist;
+	/** Which way the elbow points, the fingers point and the palm looks. */
+	FVec Elbow{-0.4f, 0.3f, -1.f};
+	FVec Fingers{0.f, 0.f, -1.f};
+	FVec Palm{0.f, -1.f, 0.f};
+};
+
+struct FPose
+{
+	/** 0 the left arm, 1 the right one. */
+	FArm Arms[2];
+	/** The head bent forward and to his right on top of the loop. */
+	float HeadDown = 0.f;
+	float HeadAside = 0.f;
+};
+
+/** The same for the other arm: right and left change places. */
+inline FArm Mirror(FArm Arm)
+{
+	Arm.Wrist.R = -Arm.Wrist.R;
+	Arm.Elbow.R = -Arm.Elbow.R;
+	Arm.Fingers.R = -Arm.Fingers.R;
+	Arm.Palm.R = -Arm.Palm.R;
+	return Arm;
+}
+
+/**
+ * A bag hangs from the left hand, whatever the right one does.
+ */
+inline FArm BagArm()
+{
+	FArm Arm;
+	Arm.bUsed = true;
+	Arm.Wrist = {1.f, -7.f, -50.f};
+	Arm.Elbow = {-1.f, -0.2f, 0.f};
+	Arm.Fingers = {0.05f, 0.05f, -1.f};
+	Arm.Palm = {0.f, 1.f, 0.f};
+	return Arm;
+}
+
+/**
+ * A gesture at a time. Own: a number between 0 and 1 that is the person's, so that no two do it in step or quite alike.
+ * bSpeaks: of those who talk, the one who has the word; the others listen and nod.
+ */
+inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = false)
+{
+	FPose Pose;
+	const float T = Time + 37.f * Own;
+	FArm Right;
+	switch (Gesture)
+	{
+	case EGesture::ReadPhone:
+		Right.bUsed = true;
+		Right.Wrist = {25.f + 4.f * Own, -9.f, -17.f + 5.f * Own + 0.5f * std::sin(1.1f * T)};
+		Right.Elbow = {-0.25f, 0.35f, -1.f};
+		Right.Fingers = {0.72f, -0.38f, 0.58f};
+		Right.Palm = {-0.62f, -0.05f, 0.78f};
+		Pose.HeadDown = 24.f + 6.f * Own + 2.f * std::sin(0.23f * T);
+		break;
+	case EGesture::Call:
+		Right.bUsed = true;
+		Right.From = EFrom::Head;
+		Right.Wrist = {5.f, 13.f, -5.f + 0.6f * std::sin(0.9f * T)};
+		Right.Elbow = {0.25f, 0.55f, -1.f};
+		Right.Fingers = {-0.12f, -0.3f, 0.95f};
+		Right.Palm = {-0.1f, -1.f, -0.3f};
+		Pose.HeadAside = 6.f;
+		Pose.HeadDown = 4.f + 4.f * std::sin(0.37f * T);
+		break;
+	case EGesture::Pocket:
+	case EGesture::Pockets:
+		Right.bUsed = true;
+		Right.From = EFrom::Hips;
+		Right.Wrist = {4.f, 20.f, 3.f};
+		Right.Elbow = {-0.8f, 0.8f, -0.5f};
+		Right.Fingers = {0.3f, -0.12f, -0.95f};
+		Right.Palm = {0.f, -1.f, 0.f};
+		break;
+	case EGesture::Film:
+		Right.bUsed = true;
+		Right.Wrist = {33.f + 2.f * Own, -9.f, 9.f + 4.f * Own + 0.8f * std::sin(0.8f * T)};
+		Right.Elbow = {-0.1f, 0.45f, -1.f};
+		Right.Fingers = {0.5f, -0.1f, 0.85f};
+		Right.Palm = {-0.85f, -0.1f, 0.5f};
+		break;
+	case EGesture::Talk:
+	{
+		// A phrase, then the hands come down for a moment: they do not wave all the time.
+		const float Phrase = std::sin(0.9f * T) + 0.6f * std::sin(2.3f * T + 1.f);
+		const float Lift = bSpeaks ? std::min(1.f, std::max(0.f, 0.55f + 0.6f * Phrase)) : 0.f;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const float Off = Side == 0 ? 1.7f : 0.f;
+			FArm Arm;
+			// One hand does more than the other, and which one is his own.
+			const float Part = (Side == (Own < 0.35f ? 0 : 1)) ? 1.f : 0.45f;
+			const float Up = Lift * Part;
+			Arm.bUsed = true;
+			Arm.Wrist = {17.f + 10.f * Up + 3.f * std::sin(3.1f * T + Off), -5.f + 5.f * std::sin(2.2f * T + 2.f * Off), -40.f + 17.f * Up + 3.f * std::sin(4.3f * T + Off)};
+			Arm.Elbow = {-0.35f, 0.4f, -1.f};
+			Arm.Fingers = {0.9f, -0.35f, 0.05f + 0.35f * Up};
+			Arm.Palm = {0.05f, -0.75f, 0.65f};
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		Pose.HeadDown = bSpeaks ? 3.f * std::sin(2.6f * T) : 5.f * std::max(0.f, std::sin(0.7f * T)) * std::sin(7.f * T);
+		if (!bSpeaks)
+		{
+			// Who listens has a hand in his pocket, or lets his arms be.
+			FPose Listens = Own > 0.4f ? PoseOf(EGesture::Pocket, Time, Own) : FPose();
+			Listens.HeadDown = Pose.HeadDown;
+			return Listens;
+		}
+		return Pose;
+	}
+	default:
+		return Pose;
+	}
+	Pose.Arms[1] = Right;
+	if (Gesture == EGesture::Pockets)
+	{
+		Pose.Arms[0] = Mirror(Right);
+	}
+	return Pose;
+}
+
+/** The elbow and the wrist of an arm that reaches for a place. */
+struct FBent
+{
+	FVec Elbow;
+	FVec Wrist;
+};
+
+/**
+ * Bends an arm: from Shoulder with an upper arm and a forearm this long, the wrist goes to To, or as near as the arm
+ * goes, and the elbow points towards Hint. The lengths are kept.
+ */
+inline FBent Reach(const FVec& Shoulder, const FVec& To, float Upper, float Fore, const FVec& Hint)
+{
+	const FVec Line = To - Shoulder;
+	const FVec Way = Unit(Line);
+	// Never quite straight: an elbow that locks snaps from one side to the other.
+	const float Most = (Upper + Fore) * 0.985f;
+	const float Least = std::fabs(Upper - Fore) + 2.f;
+	const float Far = std::min(std::max(Length(Line), Least), Most);
+	const float Along = (Upper * Upper + Far * Far - Fore * Fore) / (2.f * Far);
+	const float Off = std::sqrt(std::max(0.f, Upper * Upper - Along * Along));
+	FVec Side = Hint - Way * Dot(Hint, Way);
+	if (Length(Side) < 1.e-3f)
+	{
+		const FVec Any = std::fabs(Way.A) < 0.9f ? FVec{1.f, 0.f, 0.f} : FVec{0.f, 1.f, 0.f};
+		Side = Any - Way * Dot(Any, Way);
+	}
+	return {Shoulder + Way * Along + Unit(Side) * Off, Shoulder + Way * Far};
+}
+
+/** How much a gesture counts, coming and going over Seconds. */
+inline float Fade(float Now, bool bWanted, float Dt, float Seconds = 0.45f)
+{
+	const float Most = Dt / Seconds;
+	return bWanted ? std::min(1.f, Now + Most) : std::max(0.f, Now - Most);
+}
+
+/** The same without a corner at either end. */
+inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
+
+/** What is shown of the gestures asked for: one goes before the next comes, and nothing jumps. */
+class FGestures
+{
+public:
+	void Ask(EGesture Gesture, bool bSpeaks, bool bBag, float Own)
+	{
+		Asked = Gesture;
+		bAskedSpeaks = bSpeaks && Gesture == EGesture::Talk;
+		bAskedBag = bBag;
+		Person = Own;
+		if (bFresh)
+		{
+			// The body has just been given to somebody who does this already.
+			Now = Asked;
+			bNowSpeaks = bAskedSpeaks;
+			Part = Now != EGesture::None ? 1.f : 0.f;
+			BagPart = bBag ? 1.f : 0.f;
+			bFresh = false;
+		}
+	}
+
+	void Advance(float Dt)
+	{
+		const bool bSame = Now == Asked && bNowSpeaks == bAskedSpeaks;
+		Part = Fade(Part, bSame && Now != EGesture::None, Dt);
+		if (!bSame && Part <= 0.f)
+		{
+			Now = Asked;
+			bNowSpeaks = bAskedSpeaks;
+		}
+		BagPart = Fade(BagPart, bAskedBag, Dt);
+		Time += Dt;
+	}
+
+	/** The pose, and how much each arm and the head have of it. */
+	FPose Get(float (&OutArms)[2], float& OutHead) const
+	{
+		FPose Pose = PoseOf(Now, Time, Person, bNowSpeaks);
+		OutHead = Smooth(Part);
+		OutArms[0] = Pose.Arms[0].bUsed ? OutHead : 0.f;
+		OutArms[1] = Pose.Arms[1].bUsed ? OutHead : 0.f;
+		if (BagPart > 0.f)
+		{
+			Pose.Arms[0] = BagArm();
+			OutArms[0] = Smooth(BagPart);
+		}
+		return Pose;
+	}
+
+	bool HoldsPhone() const { return (Now == EGesture::ReadPhone || Now == EGesture::Call || Now == EGesture::Film) && Part > 0.4f; }
+	bool IsAnything() const { return Part > 0.f || BagPart > 0.f; }
+	void Forget() { *this = FGestures(); }
+
+private:
+	EGesture Asked = EGesture::None;
+	EGesture Now = EGesture::None;
+	bool bAskedSpeaks = false;
+	bool bNowSpeaks = false;
+	bool bAskedBag = false;
+	bool bFresh = true;
+	float Part = 0.f;
+	float BagPart = 0.f;
+	float Person = 0.f;
+	float Time = 0.f;
+};
+} // namespace GTPArms

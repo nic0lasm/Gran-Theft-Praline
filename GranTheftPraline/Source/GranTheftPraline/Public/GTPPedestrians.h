@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GTPArms.h"
 #include "GTPWalkLogic.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPPedestrians.generated.h"
@@ -52,6 +53,12 @@ public:
 
 	/** Turns the head on top of the loop, to the right when positive (degrees). No effect without BlendsLoops. */
 	void TurnHead(float Degrees);
+
+	/**
+	 * What he does with his hands on top of the loop (GTPArms.h), with what he holds for it: a phone in the right hand,
+	 * a shopping bag in the left one. Own: a number between 0 and 1 that is the person's. No effect without BlendsLoops.
+	 */
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag);
 
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();
@@ -160,6 +167,14 @@ private:
 	TObjectPtr<UMeshComponent> GroomComponent;
 
 	bool bHairNear = false;
+
+	/** The phone, then the bag and its two handles; made the first time they are needed. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Held;
+	UStaticMeshComponent* Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour);
+	bool bHeldLooked = false;
+	bool bPhoneShown = false;
+	bool bBagShown = false;
 
 	bool bRagdoll = false;
 	/**

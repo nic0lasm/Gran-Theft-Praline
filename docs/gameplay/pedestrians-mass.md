@@ -388,6 +388,23 @@ seconds, turned back, was still against it, and stood again; the driver waited f
 his way does not take him nearer to the car. Offline, 186 cars stopped at a light with people crossing at their nose: 64 were
 still there 25 s after it turned green, then none (`tools/pedestrians/car_and_people_test.cpp`).
 
+**The street has a life** (`-CrowdLife=0` as before): out of ten people about three are at something, the others walk
+(`GTPErrand.h`; model `tools/pedestrians/errand_test.cpp`, five minutes of a street of 70 people: 30 to 33 % at something,
+nobody jumps, nobody stands in another). Some stop before a shop window (looked for with three traces towards the fronts: the
+kit's modules that are no shop, or closed, are left out), some by the side of the pavement with their phone, some in twos and
+threes to talk, each having the word in turn. Who does leaves his line, walks to his spot, stays 6 to 90 s and comes back;
+the others walk round him as round a bench. A shot, a car or an accident comes before it.
+
+What the hands do is computed on top of the loops (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), no animation is needed: a
+phone read or at the ear, a hand or both in the pockets, hands that move with the talk, a shopping bag in the left hand, a
+phone held up by four onlookers out of ten. An arm bends about its elbow's own axis, read on the loop, and the forearm
+shares the turn of the wrist. The phone and the bag are boxes hung from the hand. Expected on a film: within 30 m a third of
+the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
+body. The line "crowd: life" gives the counts.
+
+**Other ways of walking and standing** (`-CrowdMoves=0`: none): a second walk, straight walk and run loops and eight ways of
+standing, taken when `tools/pedestrians/make_crowd_animations.py` has made them (`CS_*`); the line "crowd: moves" says which.
+
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
 ground) are looked for around him, a square of 15 m at a time (`GTPStreetScan`); a passer-by keeps his place on the graph and is

@@ -6,6 +6,7 @@
 #include "Animation/AnimationPoseData.h"
 #include "AnimationRuntime.h"
 #include "BoneContainer.h"
+#include "Math/RotationMatrix.h"
 #include "ReferenceSkeleton.h"
 
 /** Makes the pose on the animation threads from what the instance copied to it before the update. */
@@ -29,10 +30,17 @@ protected:
 		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 		Shown.Reset();
 		HeadYaw = 0.f;
+		bGestures = false;
 		if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Instance))
 		{
 			Person->Loops.Advance(DeltaSeconds);
 			HeadYaw = Person->HeadYaw;
+			Person->Gestures.Advance(DeltaSeconds);
+			bGestures = Person->Gestures.IsAnything();
+			if (bGestures)
+			{
+				Gesture = Person->Gestures.Get(ArmPart, HeadPart);
+			}
 			for (const GTPGait::FLoop& Loop : Person->Loops.Get())
 			{
 				if (Loop.Weight > 0.005f && Person->Known.IsValidIndex(Loop.Clip) && Person->Known[Loop.Clip])
@@ -68,39 +76,223 @@ protected:
 		{
 			Output.ResetToRefPose();
 		}
-		else if (FMath::Abs(HeadYaw) > 0.5f)
+		else
 		{
 			// The neck does a third of the way, the head the rest.
 			static const FName Neck(TEXT("neck_01"));
 			static const FName Head(TEXT("head"));
-			Turn(Output, Neck, HeadYaw * 0.35f);
-			Turn(Output, Head, HeadYaw * 0.65f);
+			if (FMath::Abs(HeadYaw) > 0.5f)
+			{
+				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(HeadYaw * 0.35f)));
+				Turn(Output, Head, FQuat(FVector::UpVector, FMath::DegreesToRadians(HeadYaw * 0.65f)));
+			}
+			FBody Body;
+			if (bGestures && Body.Read(Output))
+			{
+				const FQuat Nod(Body.Right, FMath::DegreesToRadians(Gesture.HeadDown * HeadPart * 0.5f));
+				const FQuat Tilt(Body.Ahead, FMath::DegreesToRadians(-Gesture.HeadAside * HeadPart * 0.5f));
+				Turn(Output, Neck, Tilt * Nod);
+				Turn(Output, Head, Tilt * Nod);
+				for (int32 Side = 0; Side < 2; ++Side)
+				{
+					if (Gesture.Arms[Side].bUsed && ArmPart[Side] > 0.01f)
+					{
+						Reach(Output, Body, Side, Gesture.Arms[Side], ArmPart[Side]);
+					}
+				}
+			}
 		}
 		return true;
 	}
 
 private:
-	/** Turns a bone, and all it carries, about the vertical of the body. */
-	static void Turn(FPoseContext& Output, const FName& Bone, float Degrees)
+	static FCompactPoseBoneIndex Find(const FPoseContext& Output, const FName& Bone)
 	{
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
 		const int32 Found = Bones.GetReferenceSkeleton().FindBoneIndex(Bone);
-		const FCompactPoseBoneIndex Index = Found != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Found)) : FCompactPoseBoneIndex(INDEX_NONE);
+		return Found != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Found)) : FCompactPoseBoneIndex(INDEX_NONE);
+	}
+
+	/** Where a bone of the pose is in the body's space. */
+	static FTransform PlaceOf(const FPoseContext& Output, FCompactPoseBoneIndex Index)
+	{
+		FTransform Place = Output.Pose[Index];
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		for (FCompactPoseBoneIndex Parent = Bones.GetParentBoneIndex(Index); Parent.IsValid(); Parent = Bones.GetParentBoneIndex(Parent))
+		{
+			Place = Place * Output.Pose[Parent];
+		}
+		return Place;
+	}
+
+	/** The body's own directions, read on the shoulders, and what the places of a gesture are counted from. */
+	struct FBody
+	{
+		FVector Ahead = FVector::ForwardVector;
+		FVector Right = FVector::RightVector;
+
+		bool Read(const FPoseContext& Output)
+		{
+			static const FName Shoulders[2] = {FName(TEXT("upperarm_l")), FName(TEXT("upperarm_r"))};
+			const FCompactPoseBoneIndex Left = Find(Output, Shoulders[0]);
+			const FCompactPoseBoneIndex Other = Find(Output, Shoulders[1]);
+			if (!Left.IsValid() || !Other.IsValid())
+			{
+				return false;
+			}
+			Right = (PlaceOf(Output, Other).GetLocation() - PlaceOf(Output, Left).GetLocation()).GetSafeNormal2D();
+			Ahead = FVector::CrossProduct(Right, FVector::UpVector);
+			return !Right.IsNearlyZero();
+		}
+
+		FVector Of(const GTPArms::FVec& V) const { return Ahead * V.A + Right * V.R + FVector::UpVector * V.U; }
+		GTPArms::FVec From(const FVector& V) const
+		{
+			return {static_cast<float>(FVector::DotProduct(V, Ahead)), static_cast<float>(FVector::DotProduct(V, Right)), static_cast<float>(V.Z)};
+		}
+	};
+
+	/** The turn that takes one pair of directions to another; the first of each is kept exactly. */
+	static FQuat Between(const FVector& FromMain, const FVector& FromOther, const FVector& ToMain, const FVector& ToOther)
+	{
+		return FRotationMatrix::MakeFromXZ(ToMain, ToOther).ToQuat() * FRotationMatrix::MakeFromXZ(FromMain, FromOther).ToQuat().Inverse();
+	}
+
+	static void Mix(FPoseContext& Output, FCompactPoseBoneIndex Index, const FQuat& Above, const FQuat& Wanted, float Part)
+	{
+		FTransform& Own = Output.Pose[Index];
+		Own.SetRotation(FQuat::Slerp(Own.GetRotation(), Above.Inverse() * Wanted, Part).GetNormalized());
+	}
+
+	/** Bends an arm to where the gesture has its hand (GTPArms::Reach), for Part of the way from what the loop does with it. */
+	void Reach(FPoseContext& Output, const FBody& Body, int32 Side, const GTPArms::FArm& Arm, float Part)
+	{
+		static const FName Names[2][8] = {
+			{FName(TEXT("upperarm_l")), FName(TEXT("lowerarm_l")), FName(TEXT("hand_l")), FName(TEXT("middle_01_l")), FName(TEXT("index_01_l")), FName(TEXT("pinky_01_l")),
+				FName(TEXT("lowerarm_twist_01_l")), FName(TEXT("lowerarm_twist_02_l"))},
+			{FName(TEXT("upperarm_r")), FName(TEXT("lowerarm_r")), FName(TEXT("hand_r")), FName(TEXT("middle_01_r")), FName(TEXT("index_01_r")), FName(TEXT("pinky_01_r")),
+				FName(TEXT("lowerarm_twist_01_r")), FName(TEXT("lowerarm_twist_02_r"))}};
+		static const FName From[2] = {FName(TEXT("head")), FName(TEXT("pelvis"))};
+		const FCompactPoseBoneIndex UpperBone = Find(Output, Names[Side][0]);
+		const FCompactPoseBoneIndex LowerBone = Find(Output, Names[Side][1]);
+		const FCompactPoseBoneIndex HandBone = Find(Output, Names[Side][2]);
+		if (!UpperBone.IsValid() || !LowerBone.IsValid() || !HandBone.IsValid())
+		{
+			return;
+		}
+		const FTransform Upper = PlaceOf(Output, UpperBone);
+		const FTransform Lower = PlaceOf(Output, LowerBone);
+		const FTransform Hand = PlaceOf(Output, HandBone);
+		const FVector Shoulder = Upper.GetLocation();
+		const FVector UpperWas = Lower.GetLocation() - Shoulder;
+		const FVector LowerWas = Hand.GetLocation() - Lower.GetLocation();
+		const float UpperLong = static_cast<float>(UpperWas.Size());
+		const float LowerLong = static_cast<float>(LowerWas.Size());
+		if (UpperLong < 1.f || LowerLong < 1.f)
+		{
+			return;
+		}
+		// The axis an elbow bends about is the forearm's own, whatever the pose: read where the loop bends it enough.
+		const FVector Across = FVector::CrossProduct(UpperWas / UpperLong, LowerWas / LowerLong);
+		if (Hinge[Side].IsNearlyZero() && Across.Size() > 0.12)
+		{
+			const FVector Own = Lower.GetRotation().UnrotateVector(Across.GetSafeNormal());
+			const FVector Size = Own.GetAbs();
+			const int32 Axis = Size.X > Size.Y && Size.X > Size.Z ? 0 : (Size.Y > Size.Z ? 1 : 2);
+			Hinge[Side] = Own;
+			if (Size[Axis] > 0.85)
+			{
+				Hinge[Side] = FVector::ZeroVector;
+				Hinge[Side][Axis] = Own[Axis] > 0.0 ? 1.0 : -1.0;
+			}
+		}
+		if (Hinge[Side].IsNearlyZero())
+		{
+			return;
+		}
+		const FVector HingeWas = Lower.GetRotation().RotateVector(Hinge[Side]);
+		// The gestures are written for an arm of 52 cm.
+		const float Size = (UpperLong + LowerLong) / 52.f;
+		FVector Start = Shoulder;
+		if (Arm.From != GTPArms::EFrom::Shoulder)
+		{
+			const FCompactPoseBoneIndex Bone = Find(Output, From[Arm.From == GTPArms::EFrom::Head ? 0 : 1]);
+			if (!Bone.IsValid())
+			{
+				return;
+			}
+			Start = PlaceOf(Output, Bone).GetLocation();
+		}
+		const GTPArms::FBent Bent = GTPArms::Reach({}, Body.From(Start - Shoulder) + Arm.Wrist * Size, UpperLong, LowerLong, Arm.Elbow);
+		const FVector UpperTo = Body.Of(Bent.Elbow);
+		const FVector LowerTo = Body.Of(Bent.Wrist - Bent.Elbow);
+		const FVector HingeTo = FVector::CrossProduct(UpperTo, LowerTo).GetSafeNormal();
+		if (HingeTo.IsNearlyZero())
+		{
+			return;
+		}
+		const FQuat UpperNow = Between(UpperWas, HingeWas, UpperTo, HingeTo) * Upper.GetRotation();
+		const FQuat LowerNow = Between(LowerWas, HingeWas, LowerTo, HingeTo) * Lower.GetRotation();
+		// The hand: which way its fingers point and its palm looks, read on the knuckles.
+		FQuat HandNow = LowerNow * Lower.GetRotation().Inverse() * Hand.GetRotation();
+		const FCompactPoseBoneIndex Middle = Find(Output, Names[Side][3]);
+		const FCompactPoseBoneIndex Index = Find(Output, Names[Side][4]);
+		const FCompactPoseBoneIndex Little = Find(Output, Names[Side][5]);
+		if (Middle.IsValid() && Index.IsValid() && Little.IsValid())
+		{
+			const FVector Fingers = PlaceOf(Output, Middle).GetLocation() - Hand.GetLocation();
+			const FVector Knuckles = PlaceOf(Output, Little).GetLocation() - PlaceOf(Output, Index).GetLocation();
+			const FVector Palm = FVector::CrossProduct(Fingers, Knuckles) * (Side == 1 ? -1.0 : 1.0);
+			if (!Palm.IsNearlyZero())
+			{
+				HandNow = Between(Fingers, Palm, Body.Of(Arm.Fingers), Body.Of(Arm.Palm)) * Hand.GetRotation();
+			}
+		}
+		// The forearm shares the turn of the wrist, more of it nearer the hand.
+		const FQuat Turned = (LowerNow.Inverse() * HandNow) * (Lower.GetRotation().Inverse() * Hand.GetRotation()).Inverse();
+		const FVector Along = Lower.GetRotation().UnrotateVector(LowerWas / LowerLong);
+		const double Twist = FMath::UnwindRadians(Turned.GetTwistAngle(Along));
+		for (int32 Each = 6; Each < 8; ++Each)
+		{
+			const FCompactPoseBoneIndex Bone = Find(Output, Names[Side][Each]);
+			if (Bone.IsValid() && Output.Pose.GetBoneContainer().GetParentBoneIndex(Bone) == LowerBone)
+			{
+				FTransform& Own = Output.Pose[Bone];
+				const double Share = FMath::Clamp(FVector::DotProduct(Own.GetLocation(), Along) / LowerLong, 0.0, 1.0);
+				Own.SetRotation((FQuat(Along, Twist * Share * Part) * Own.GetRotation()).GetNormalized());
+			}
+		}
+		const FCompactPoseBoneIndex Above = Output.Pose.GetBoneContainer().GetParentBoneIndex(UpperBone);
+		Mix(Output, UpperBone, Above.IsValid() ? PlaceOf(Output, Above).GetRotation() : FQuat::Identity, UpperNow, Part);
+		Mix(Output, LowerBone, UpperNow, LowerNow, Part);
+		Mix(Output, HandBone, LowerNow, HandNow, Part);
+	}
+
+	/** Turns a bone, and all it carries, in the directions of the body. */
+	static void Turn(FPoseContext& Output, const FName& Bone, const FQuat& Round)
+	{
+		const FCompactPoseBoneIndex Index = Find(Output, Bone);
 		if (!Index.IsValid())
 		{
 			return;
 		}
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
 		FQuat Above = FQuat::Identity;
 		for (FCompactPoseBoneIndex Parent = Bones.GetParentBoneIndex(Index); Parent.IsValid(); Parent = Bones.GetParentBoneIndex(Parent))
 		{
 			Above = Output.Pose[Parent].GetRotation() * Above;
 		}
-		const FQuat Round(FVector::UpVector, FMath::DegreesToRadians(Degrees));
 		FTransform& Own = Output.Pose[Index];
 		Own.SetRotation((Above.Inverse() * Round * Above * Own.GetRotation()).GetNormalized());
 	}
 
 	float HeadYaw = 0.f;
+	bool bGestures = false;
+	GTPArms::FPose Gesture;
+	float ArmPart[2] = {0.f, 0.f};
+	float HeadPart = 0.f;
+	/** The axis each elbow bends about, in the forearm's own space; zero until a loop showed it. */
+	FVector Hinge[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	TArray<FShown, TInlineAllocator<GTPGait::FLoops::Most>> Shown;
 };
 
@@ -133,6 +325,7 @@ void UGTPPersonAnim::Show(UAnimSequenceBase* Loop, float Rate, UAnimSequenceBase
 void UGTPPersonAnim::Forget()
 {
 	Loops.Clear();
+	Gestures.Forget();
 	HeadYaw = 0.f;
 	Asked = nullptr;
 }

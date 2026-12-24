@@ -1,0 +1,129 @@
+// The gestures of a passer-by (GTPArms.h): the arm keeps its lengths, the hand goes where the gesture has it, nothing
+// jumps from one frame to the next, and no hand goes through the body.
+// g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/arms_test.cpp
+
+#include "GTPArms.h"
+
+#include <cstdio>
+#include <initializer_list>
+
+using namespace GTPArms;
+
+static int Failures = 0;
+
+static void Check(bool bOk, const char* What, double Value)
+{
+	std::printf("%s %s (%.3f)\n", bOk ? "ok  " : "FAIL", What, Value);
+	Failures += bOk ? 0 : 1;
+}
+
+int main()
+{
+	constexpr float Upper = 27.f, Fore = 25.f;
+	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
+	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
+	int Same = 0;
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::None})
+	{
+		for (const bool bSpeaks : {false, true})
+		{
+			for (float Own = 0.f; Own < 1.f; Own += 0.13f)
+			{
+				FVec Was[2];
+				for (int Frame = 0; Frame < 1200; ++Frame)
+				{
+					FPose Pose = PoseOf(Gesture, static_cast<float>(Frame) / 60.f, Own, bSpeaks);
+					if (Gesture == EGesture::None)
+					{
+						Pose.Arms[0] = BagArm();
+					}
+					for (int Side = 0; Side < 2; ++Side)
+					{
+						const FArm& Arm = Pose.Arms[Side];
+						if (!Arm.bUsed)
+						{
+							continue;
+						}
+						const FVec Shoulder{0.f, Side == 0 ? -17.f : 17.f, 142.f};
+						const FVec From = Arm.From == EFrom::Head ? Head : Arm.From == EFrom::Hips ? Hips : Shoulder;
+						const FBent Bent = Reach(Shoulder, From + Arm.Wrist, Upper, Fore, Arm.Elbow);
+						LengthOff = std::max(LengthOff, std::fabs(Length(Bent.Elbow - Shoulder) - Upper));
+						LengthOff = std::max(LengthOff, std::fabs(Length(Bent.Wrist - Bent.Elbow) - Fore));
+						Missed = std::max(Missed, Length(Bent.Wrist - (From + Arm.Wrist)));
+						Jump = Frame > 0 ? std::max(Jump, Length(Bent.Wrist - Was[Side])) : Jump;
+						const float Straight = Dot(Unit(Bent.Wrist - Bent.Elbow), Unit(Arm.Fingers));
+						Bend = std::max(Bend, std::acos(std::min(1.f, std::max(-1.f, Straight))) * 57.3f);
+						// The chest: 11 cm to the front, 15 to each side, from the hips to the shoulders.
+						const bool bChest = Bent.Wrist.A < 11.f && std::fabs(Bent.Wrist.R) < 15.f && Bent.Wrist.U > 100.f && Bent.Wrist.U < 145.f;
+						InBody += bChest ? 1.f : 0.f;
+						// An elbow bent the wrong way is before the line from the shoulder to the wrist, above it.
+						Backwards += Gesture != EGesture::Call && Bent.Elbow.U > Shoulder.U ? 1.f : 0.f;
+						Was[Side] = Bent.Wrist;
+					}
+				}
+			}
+		}
+	}
+	Check(LengthOff < 0.01f, "the arm keeps its lengths (cm off)", LengthOff);
+	Check(Missed < 4.f, "the hand is where the gesture has it (cm off at most)", Missed);
+	Check(Jump < 2.5f, "no hand jumps: the most in a frame (cm)", Jump);
+	Check(Bend < 65.f, "no wrist bent further than one goes (degrees)", Bend);
+	Check(InBody == 0.f, "no wrist in the chest (frames)", InBody);
+	Check(Backwards == 0.f, "no elbow over its shoulder (frames)", Backwards);
+
+	for (float T = 0.f; T < 10.f; T += 0.1f)
+	{
+		Same += Length(PoseOf(EGesture::Talk, T, 0.2f, true).Arms[1].Wrist - PoseOf(EGesture::Talk, T, 0.7f, true).Arms[1].Wrist) < 0.5f ? 1 : 0;
+	}
+	Check(Same < 10, "two who talk do not wave in step (of 100)", Same);
+
+	// Reaching for somewhere no arm goes, for the shoulder itself, and with the elbow asked along the arm.
+	const FBent Far = Reach({}, {300.f, 0.f, 0.f}, Upper, Fore, {0.f, 0.f, -1.f});
+	Check(std::fabs(Length(Far.Wrist) - 0.985f * (Upper + Fore)) < 0.01f, "too far: as far as the arm goes", Length(Far.Wrist));
+	const FBent None = Reach({}, {}, Upper, Fore, {0.f, 0.f, -1.f});
+	Check(std::fabs(Length(None.Elbow) - Upper) < 0.01f, "nowhere: still an arm", Length(None.Elbow));
+	const FBent Straight = Reach({}, {0.f, 0.f, -40.f}, Upper, Fore, {0.f, 0.f, -1.f});
+	Check(std::fabs(Length(Straight.Elbow) - Upper) < 0.01f, "elbow asked along the arm: still an arm", Length(Straight.Elbow));
+
+	float Part = 0.f, Most = 0.f;
+	for (int Frame = 0; Frame < 60; ++Frame)
+	{
+		const float Before = Smooth(Part);
+		Part = Fade(Part, true, 1.f / 60.f);
+		Most = std::max(Most, Smooth(Part) - Before);
+	}
+	Check(Part == 1.f && Most < 0.06f, "a gesture comes in under half a second, without a jump", Most);
+
+	// One gesture after another, as the crowd asks for them.
+	FGestures Shown;
+	const EGesture Asks[7] = {EGesture::ReadPhone, EGesture::None, EGesture::Talk, EGesture::Talk, EGesture::Call, EGesture::Pocket, EGesture::ReadPhone};
+	Shown.Ask(Asks[0], false, false, 0.3f);
+	Check(Shown.HoldsPhone(), "a body given to somebody on his phone has it at once", 1.0);
+	float Was[2] = {1.f, 1.f}, Step = 0.f;
+	int Phones = 0;
+	EGesture Last = EGesture::ReadPhone;
+	for (int Frame = 0; Frame < 7 * 120; ++Frame)
+	{
+		Last = Asks[Frame / 120];
+		Shown.Ask(Last, Frame / 120 == 3, false, 0.3f);
+		Shown.Advance(1.f / 60.f);
+		float Arms[2], HeadPart = 0.f;
+		Shown.Get(Arms, HeadPart);
+		Step = std::max(Step, std::fabs(Arms[1] - Was[1]));
+		Was[0] = Arms[0];
+		Was[1] = Arms[1];
+		Phones += Shown.HoldsPhone() ? 1 : 0;
+	}
+	Check(Step < 0.08f, "from one gesture to the next: the most in a frame", Step);
+	Check(Phones > 250 && Phones < 360 && Shown.HoldsPhone(), "the phone is there with its gestures only (frames)", Phones);
+	Shown.Ask(EGesture::Pockets, false, true, 0.3f);
+	for (int Frame = 0; Frame < 120; ++Frame)
+	{
+		Shown.Advance(1.f / 60.f);
+	}
+	float Arms[2], HeadPart = 0.f;
+	const FPose WithBag = Shown.Get(Arms, HeadPart);
+	Check(WithBag.Arms[0].Wrist.U < -45.f && Arms[0] == 1.f && Arms[1] == 1.f, "a bag in the left hand, the right one in the pocket", WithBag.Arms[0].Wrist.U);
+	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
+	return Failures ? 1 : 0;
+}

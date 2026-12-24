@@ -13,6 +13,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Math/RotationMatrix.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
@@ -434,6 +436,118 @@ void AGTPPedestrian::TurnHead(float Degrees)
 	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
 	{
 		Person->TurnHead(Degrees);
+	}
+}
+
+UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour)
+{
+	// A hand's own axes are not the same in every rig: they are read on its knuckles in the reference pose.
+	const FName Hand(bRightHand ? TEXT("hand_r") : TEXT("hand_l"));
+	const FName Knuckles[3] = {FName(bRightHand ? TEXT("middle_01_r") : TEXT("middle_01_l")), FName(bRightHand ? TEXT("index_01_r") : TEXT("index_01_l")),
+		FName(bRightHand ? TEXT("pinky_01_r") : TEXT("pinky_01_l"))};
+	const USkeletalMesh* Mesh = Body->GetSkeletalMeshAsset();
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!Mesh || !Cube || Body->GetBoneIndex(Hand) == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+	const int32 HandBone = Skeleton.FindBoneIndex(Hand);
+	FVector At[3];
+	for (int32 Each = 0; Each < 3; ++Each)
+	{
+		FTransform Place = FTransform::Identity;
+		int32 Bone = Skeleton.FindBoneIndex(Knuckles[Each]);
+		for (; Bone != INDEX_NONE && Bone != HandBone; Bone = Skeleton.GetParentIndex(Bone))
+		{
+			Place = Place * Skeleton.GetRefBonePose()[Bone];
+		}
+		if (Bone == INDEX_NONE)
+		{
+			return nullptr;
+		}
+		At[Each] = Place.GetLocation();
+	}
+	const FVector Fingers = At[0].GetSafeNormal();
+	const FVector Palm = (FVector::CrossProduct(Fingers, At[2] - At[1]) * (bRightHand ? -1.0 : 1.0)).GetSafeNormal();
+	if (Fingers.IsNearlyZero() || Palm.IsNearlyZero())
+	{
+		return nullptr;
+	}
+	// X along the fingers, Z out of the palm.
+	const FQuat Turn = FRotationMatrix::MakeFromXZ(Fingers, Palm).ToQuat();
+	UStaticMeshComponent* Thing = NewObject<UStaticMeshComponent>(this, Name);
+	Thing->SetStaticMesh(Cube);
+	Thing->SetMobility(EComponentMobility::Movable);
+	Thing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Thing->SetGenerateOverlapEvents(false);
+	Thing->SetCanEverAffectNavigation(false);
+	Thing->SetCastShadow(false);
+	Thing->bReceivesDecals = false;
+	Thing->bAffectDistanceFieldLighting = false;
+	Thing->PrimaryComponentTick.bCanEverTick = false;
+	Thing->SetCullDistance(3500.f);
+	Thing->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, Hand);
+	// The engine's cube is 100 cm.
+	Thing->SetRelativeTransform(FTransform(Turn, Turn.RotateVector(Along), Size / 100.0));
+	Thing->SetVisibility(false, false);
+	Thing->RegisterComponent();
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	{
+		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
+		Paint->SetVectorParameterValue(TEXT("Color"), Colour);
+		Thing->SetMaterial(0, Paint);
+	}
+	return Thing;
+}
+
+void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag)
+{
+	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+	if (!Person)
+	{
+		return;
+	}
+	Person->SetGesture(Gesture, Own, bSpeaks, bBag);
+	const bool bPhone = Person->HoldsPhone();
+	if (!bHeldLooked && (bPhone || bBag))
+	{
+		bHeldLooked = true;
+		// Paper bags of the shops, no name on them; the colour stays with the body.
+		static const FLinearColor Papers[5] = {FLinearColor(0.42f, 0.28f, 0.15f), FLinearColor(0.75f, 0.74f, 0.7f), FLinearColor(0.03f, 0.03f, 0.035f),
+			FLinearColor(0.05f, 0.12f, 0.09f), FLinearColor(0.3f, 0.03f, 0.04f)};
+		const FLinearColor Paper = Papers[FMath::Clamp(static_cast<int32>(FMath::Frac(Own * 17.f) * 5.f), 0, 4)];
+		Held.Add(Hold(TEXT("Phone"), true, FVector(9.5, 0.0, 2.4), FVector(14.8, 7.2, 0.8), FLinearColor(0.012f, 0.012f, 0.014f)));
+		Held.Add(Hold(TEXT("Bag"), false, FVector(38.0, 0.0, 1.5), FVector(33.0, 27.0, 11.0), Paper));
+		Held.Add(Hold(TEXT("BagHandleA"), false, FVector(15.5, 5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
+		Held.Add(Hold(TEXT("BagHandleB"), false, FVector(15.5, -5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
+		if (!Held[0] || !Held[1])
+		{
+			GTP_TRACE(LogGTPPedestrians, TEXT("pedestrian %s: nothing to hold in the hands (no hand, no knuckles in the rig, or no cube)"), *GetName());
+		}
+	}
+	if (Held.Num() < 4)
+	{
+		return;
+	}
+	if (bPhone != bPhoneShown)
+	{
+		bPhoneShown = bPhone;
+		if (Held[0])
+		{
+			Held[0]->SetVisibility(bPhone, false);
+		}
+	}
+	if (bBag != bBagShown)
+	{
+		bBagShown = bBag;
+		for (int32 Each = 1; Each < 4; ++Each)
+		{
+			if (Held[Each])
+			{
+				Held[Each]->SetVisibility(bBag, false);
+			}
+		}
 	}
 }
 
