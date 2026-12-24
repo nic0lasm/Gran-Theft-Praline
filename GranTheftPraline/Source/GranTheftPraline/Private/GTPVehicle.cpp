@@ -5,6 +5,7 @@
 
 #include "GTPCameraModeComponent.h"
 #include "GTPCarjackVictim.h"
+#include "GTPDriverLook.h"
 #include "GTPLog.h"
 #include "GTPSteeringCurve.h"
 #include "GTPPlayerReaction.h"
@@ -2624,6 +2625,7 @@ void AGTPVehicle::AttachToSeat(ACharacter* Character)
 		Character->SetActorRelativeTransform(FTransform(FRotator::ZeroRotator, DriverSeatOffset));
 	}
 	Character->SetActorHiddenInGame(!bShowDriverInside);
+	UGTPDriverLookComponent::Seated(Character);
 	// A driver hidden in the seat is never posed, not even once (no update, no evaluation): the sample's
 	// locomotion blueprint asserts on a NaN pelvis in its Foot Placement node when its graph is evaluated without
 	// an update since the last evaluation (speed = distance / a zero delta time). Woken again in ReleaseCharacter.
@@ -2690,6 +2692,8 @@ void AGTPVehicle::ReleaseCharacter(ACharacter* Character, const FVector& Locatio
 	}
 	Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Character->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	// Dressed before he is seen: a driver is a white mannequin underneath (GTPDriverLook.h).
+	UGTPDriverLookComponent::Wear(Character, this);
 	Character->SetActorHiddenInGame(false);
 	Character->SetActorEnableCollision(true);
 	Character->MoveIgnoreActorRemove(this);

@@ -217,7 +217,10 @@ void UGTPWantedComponent::ReportCrime(EGTPCrimeKind Kind, const FVector& Locatio
 	}
 	for (TActorIterator<AGTPPedestrian> It(GetWorld()); It; ++It)
 	{
-		AddWitness(*It, false);
+		if (!It->GetAttachParentActor()) // the clothes of a driver on foot (GTPDriverLook.h)
+		{
+			AddWitness(*It, false);
+		}
 	}
 	const bool bLoud = Kind == EGTPCrimeKind::ShotsFired || Kind == EGTPCrimeKind::Killing || Kind == EGTPCrimeKind::KillPolice;
 	const FGTPWitnessResult Result = GTPWitness::Evaluate(static_cast<float>(Location.X) * WantedCmToM, static_cast<float>(Location.Y) * WantedCmToM,

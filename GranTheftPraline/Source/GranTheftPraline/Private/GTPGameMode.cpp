@@ -1,4 +1,5 @@
 #include "GTPGameMode.h"
+#include "GTPBodyRetarget.h"
 #include "GTPOnFoot.h"
 
 #include "GTPHUD.h"
@@ -516,6 +517,16 @@ static void ConfigureBodyRetarget(USkeletalMeshComponent* Body, USkeletalMeshCom
 	}
 	UE_LOG(LogGTPGameMode, Log, TEXT("  body anim %s: retargeter %s, %d setting(s) changed, %d undone by the blueprint's initialisation and set again"),
 		Anim ? *Anim->GetClass()->GetName() : TEXT("none yet"), Retargeter ? *Retargeter->GetName() : TEXT("not loaded"), Changed, Undone);
+}
+
+int32 GTPBodyRetarget::Point(UAnimInstance* Anim, USkeletalMeshComponent* Source, UObject* Retargeter)
+{
+	return PointBodyRetarget(Anim, Source, Retargeter, nullptr);
+}
+
+int32 GTPBodyRetarget::FillControllers(UAnimInstance* Anim, AActor* Visual, APawn* Pawn)
+{
+	return FillRetargetControllers(Anim, Visual, Pawn);
 }
 
 void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)

@@ -1241,7 +1241,7 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckAim(FString& Detail, bool bClose)
 	{
 		const FVector Where = It->GetActorLocation();
 		const double Distance = FVector::Dist(Where, Character->GetActorLocation());
-		if (Where.Z <= -50000.0 || Distance >= Best || (bClose && *It == AimedBefore.Get()))
+		if (Where.Z <= -50000.0 || It->GetAttachParentActor() || Distance >= Best || (bClose && *It == AimedBefore.Get()))
 		{
 			continue;
 		}
@@ -1720,7 +1720,7 @@ UGTPGtaRun::EResult UGTPGtaRun::CheckShoot(FString& Detail)
 	{
 		const FVector Where = It->GetActorLocation();
 		const double Distance = FVector::Dist(Where, Character->GetActorLocation());
-		if (Where.Z > -50000.0 && Distance < Best)
+		if (Where.Z > -50000.0 && !It->GetAttachParentActor() && Distance < Best)
 		{
 			Best = Distance;
 			Target = Where + FVector(0.f, 0.f, 40.f);

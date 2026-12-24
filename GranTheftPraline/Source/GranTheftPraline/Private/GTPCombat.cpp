@@ -206,7 +206,11 @@ AActor* UGTPCombatSubsystem::FindAimTarget(const FVector& Origin, const FVector&
 	}
 	for (TActorIterator<AGTPPedestrian> It(World); It; ++It)
 	{
-		Consider(*It);
+		// Attached: the clothes of a driver on foot, already considered as a character (GTPDriverLook.h).
+		if (!It->GetAttachParentActor())
+		{
+			Consider(*It);
+		}
 	}
 	const int Best = GTPAimAssist::PickSnapTarget(Targets, Settings);
 	return Best >= 0 ? Actors[Best] : nullptr;
@@ -254,7 +258,11 @@ AActor* UGTPCombatSubsystem::FindReticleTarget(const FVector& View, const FVecto
 	}
 	for (TActorIterator<AGTPPedestrian> It(World); It; ++It)
 	{
-		Consider(*It);
+		// Attached: the clothes of a driver on foot, already considered as a character (GTPDriverLook.h).
+		if (!It->GetAttachParentActor())
+		{
+			Consider(*It);
+		}
 	}
 	return Best;
 }

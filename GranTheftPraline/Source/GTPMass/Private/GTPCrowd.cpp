@@ -23,6 +23,7 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPDriverLook.h"
 #include "GTPLog.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
@@ -161,6 +162,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			CrossingWalkSeconds, CrossingCycleSeconds, CrossingWaitMaxSeconds)
 		: TEXT("nobody waits for a car (-CrowdCrossingWait=0)"));
 	Spawn(InWorld);
+	// The drivers pulled out of their cars are dressed as these people are (GTPDriverLook.h).
+	if (bAssembled)
+	{
+		UGTPDriverLookComponent::Dresser().BindUObject(this, &UGTPCrowdSubsystem::DressFromCitySample);
+	}
 	// Hear the shots even when no near character could be dressed (no mesh yet): the far crowd still runs.
 	if (UGTPAudioWorld* Audio = InWorld.GetSubsystem<UGTPAudioWorld>())
 	{
@@ -171,6 +177,10 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UGTPCrowdSubsystem::Deinitialize()
 {
 	bRunning = false;
+	if (UGTPDriverLookComponent::Dresser().IsBoundToObject(this))
+	{
+		UGTPDriverLookComponent::Dresser().Unbind();
+	}
 	if (UGTPAudioWorld* Audio = GetWorld() ? GetWorld()->GetSubsystem<UGTPAudioWorld>() : nullptr)
 	{
 		Audio->OnLoudSound.Remove(LoudHandle);
