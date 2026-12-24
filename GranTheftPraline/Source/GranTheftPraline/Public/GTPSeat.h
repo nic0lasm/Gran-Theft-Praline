@@ -1,0 +1,284 @@
+#pragma once
+
+// Sitting on the benches of the street, written without engine types so it can be tested outside Unreal
+// (tools/pedestrians/seat_test.cpp). Units: centimetres, seconds, degrees; x and y of the ground.
+//
+// Nothing in the project says where a bench has its front: its heights are read across it, from the ground, and say
+// where the seat is, how high, and on which side its back stands. Who sits down stands before it first, his back to it;
+// then his hips go back and down onto the seat while his feet stay where they are, and the legs are bent to join them.
+// No animation is needed for it, and none has to fit the height of the bench.
+
+#include "GTPStreetThings.h"
+#include "GTPWalkLogic.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <vector>
+
+namespace GTPSeat
+{
+/** Heights are read at this many places from one long side of a bench to the other. */
+constexpr int Across = 13;
+/** What can be sat on, above the ground; what is higher than TooHigh beside it is the back. */
+constexpr float Lowest = 32.f;
+constexpr float Highest = 58.f;
+constexpr float TooHigh = 62.f;
+constexpr float LeastDeep = 28.f;
+/** The room one person takes on a bench. */
+constexpr float Room = 62.f;
+/** From the side of the bench to the ankles of who sits on it. */
+constexpr float Before = 30.f;
+/** His hips are this far behind the edge of the seat, and this far before its back. */
+constexpr float Behind = 22.f;
+constexpr float FromBack = 14.f;
+/** Never further back than legs go. */
+constexpr float MostBack = 55.f;
+/** From the seat to the middle of the hips. */
+constexpr float Flesh = 10.f;
+constexpr float DownSeconds = 1.5f;
+constexpr float UpSeconds = 1.3f;
+constexpr float HurrySeconds = 0.45f;
+
+/** A bench read across: from its middle towards one side (+) or the other (-). */
+struct FShape
+{
+	bool bSeat = false;
+	float Height = 45.f;
+	/** The two edges of the seat, the lower one first. */
+	float Edge[2] = {0.f, 0.f};
+	/** Can one sit with his legs on that side? Not where the back is. */
+	bool bOpen[2] = {false, false};
+};
+
+/** Heights: above the ground, from -Half to +Half across the bench; below zero where nothing was met. */
+inline FShape Read(const std::array<float, Across>& Heights, float Half)
+{
+	FShape Out;
+	const float Step = 2.f * Half / static_cast<float>(Across - 1);
+	int First = 0, Count = 0;
+	for (int I = 0; I < Across;)
+	{
+		int J = I;
+		while (J < Across && Heights[static_cast<std::size_t>(J)] >= Lowest && Heights[static_cast<std::size_t>(J)] <= Highest)
+		{
+			++J;
+		}
+		if (J - I > Count)
+		{
+			First = I;
+			Count = J - I;
+		}
+		I = std::max(J, I + 1);
+	}
+	if (Count < 2 || static_cast<float>(Count) * Step < LeastDeep)
+	{
+		return Out;
+	}
+	std::vector<float> Seat(Heights.begin() + First, Heights.begin() + First + Count);
+	std::sort(Seat.begin(), Seat.end());
+	// The lower third: the edges are rounded and a hull slopes, and hips a little in the wood show less than air under them.
+	Out.Height = Seat[Seat.size() / 3];
+	Out.Edge[0] = -Half + Step * static_cast<float>(First);
+	Out.Edge[1] = -Half + Step * static_cast<float>(First + Count - 1);
+	Out.bOpen[0] = std::none_of(Heights.begin(), Heights.begin() + First, [](float H) { return H > TooHigh; });
+	Out.bOpen[1] = std::none_of(Heights.begin() + First + Count, Heights.end(), [](float H) { return H > TooHigh; });
+	Out.bSeat = Out.bOpen[0] || Out.bOpen[1];
+	return Out;
+}
+
+struct FBench
+{
+	GTPStreetThings::FThing Thing;
+	FShape Shape;
+	/** The walkway it stands by, -1 when there is none near enough. */
+	int Edge = -1;
+
+	bool IsLongways() const { return Thing.HalfLength >= Thing.HalfWidth; }
+	float HalfLong() const { return std::max(Thing.HalfLength, Thing.HalfWidth); }
+	float HalfDeep() const { return std::min(Thing.HalfLength, Thing.HalfWidth); }
+	/** Along the bench, and across it. */
+	GTPWalk::FPoint Long() const { return IsLongways() ? GTPWalk::FPoint{Thing.FX, Thing.FY} : GTPWalk::FPoint{-Thing.FY, Thing.FX}; }
+	GTPWalk::FPoint Deep() const { return IsLongways() ? GTPWalk::FPoint{-Thing.FY, Thing.FX} : GTPWalk::FPoint{Thing.FX, Thing.FY}; }
+	int Places() const { return std::min(4, std::max(1, static_cast<int>((2.f * HalfLong() - 10.f) / Room))); }
+};
+
+/** A place to sit: where he stands before it, what he turns to, how far back his hips go and how high the seat is. */
+struct FPlace
+{
+	GTPWalk::FPoint Spot;
+	GTPWalk::FPoint Faces;
+	float Back = 50.f;
+	float Height = 45.f;
+	int Edge = -1;
+};
+
+inline FPlace PlaceOn(const FBench& B, int Side, int Index)
+{
+	const float Hand = Side == 0 ? -1.f : 1.f;
+	const GTPWalk::FPoint Long = B.Long();
+	const GTPWalk::FPoint Deep = B.Deep();
+	const float Along = (static_cast<float>(Index) - 0.5f * static_cast<float>(B.Places() - 1)) * Room;
+	const float Feet = B.HalfDeep() + Before;
+	// Counted from the middle of the bench towards his side.
+	const float Front = Hand * B.Shape.Edge[Side];
+	const float Rear = Hand * B.Shape.Edge[1 - Side];
+	const float Hips = std::max(std::max(Front - Behind, std::min(Rear + FromBack, Front - 10.f)), Feet - MostBack);
+	FPlace P;
+	P.Spot = {B.Thing.X + Long.X * Along + Deep.X * Hand * Feet, B.Thing.Y + Long.Y * Along + Deep.Y * Hand * Feet};
+	P.Faces = {P.Spot.X + Deep.X * Hand * 300.f, P.Spot.Y + Deep.Y * Hand * 300.f};
+	P.Back = Feet - Hips;
+	P.Height = B.Shape.Height;
+	P.Edge = B.Edge;
+	return P;
+}
+
+/** The walkway that passes nearest there, no crossing, no further than Off from its side; -1: none. */
+inline int WalkwayBy(const GTPWalk::FGraph& G, const GTPWalk::FPoint& Where, float Off)
+{
+	int Best = -1;
+	float Least = Off;
+	for (std::size_t Index = 0; Index < G.Edges.size(); ++Index)
+	{
+		const GTPWalk::FEdge& E = G.Edges[Index];
+		if (E.Kind == GTPWalk::EKind::Crossing || E.Points.size() < 2)
+		{
+			continue;
+		}
+		// Nowhere near: told by one end and the length.
+		if (GTPWalk::Distance(E.Points.front(), Where) > E.Length + Off + E.Width)
+		{
+			continue;
+		}
+		for (std::size_t I = 1; I < E.Points.size(); ++I)
+		{
+			const GTPWalk::FPoint& A = E.Points[I - 1];
+			const float VX = E.Points[I].X - A.X;
+			const float VY = E.Points[I].Y - A.Y;
+			const float T = std::min(1.f, std::max(0.f, ((Where.X - A.X) * VX + (Where.Y - A.Y) * VY) / std::max(VX * VX + VY * VY, 1.f)));
+			const float Far = std::hypot(A.X + VX * T - Where.X, A.Y + VY * T - Where.Y) - E.Width * 0.5f;
+			if (Far < Least)
+			{
+				Least = Far;
+				Best = static_cast<int>(Index);
+			}
+		}
+	}
+	return Best;
+}
+
+/** May somebody take this place? (Free, room for his feet, a way to it that does not go through the bench...) */
+using FMayTake = std::function<bool(const FPlace&)>;
+
+/**
+ * A free place on one of the benches within Reach of At. Way: he walks, and takes the nearest that is not behind him,
+ * by his own walkway (Edge); without it he is put there, on any.
+ */
+inline bool Find(const std::vector<FBench>& Benches, const GTPWalk::FPoint& At, const GTPWalk::FPoint* Way, int Edge, float Reach, GTPWalk::FRng& Rng, const FMayTake& MayTake,
+	const FMayTake& IsFree, FPlace& Out)
+{
+	bool bFound = false;
+	float Best = 0.f;
+	for (const FBench& B : Benches)
+	{
+		if (!B.Shape.bSeat || B.Edge < 0 || (Way && B.Edge != Edge) || std::hypot(B.Thing.X - At.X, B.Thing.Y - At.Y) > Reach + B.HalfLong())
+		{
+			continue;
+		}
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			if (!B.Shape.bOpen[Side])
+			{
+				continue;
+			}
+			for (int Index = 0; Index < B.Places(); ++Index)
+			{
+				const FPlace P = PlaceOn(B, Side, Index);
+				const float DX = P.Spot.X - At.X;
+				const float DY = P.Spot.Y - At.Y;
+				const float Far = std::hypot(DX, DY);
+				if (Far > Reach || (Way && DX * Way->X + DY * Way->Y < 0.2f * Far))
+				{
+					continue;
+				}
+				const float Cost = Way ? Far : Rng.Next();
+				if ((bFound && Cost >= Best) || !MayTake(P))
+				{
+					continue;
+				}
+				// Nobody sits back to back on a seat made for one side at a time.
+				if (B.Shape.bOpen[1 - Side] && !IsFree(PlaceOn(B, 1 - Side, Index)))
+				{
+					continue;
+				}
+				bFound = true;
+				Best = Cost;
+				Out = P;
+			}
+		}
+	}
+	return bFound;
+}
+
+inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
+
+/** How far he is on his way to the seat: his hips back and down, a part of the way each, and how far he leans forward. */
+struct FHips
+{
+	float Back = 0.f;
+	float Down = 0.f;
+	float Lean = 0.f;
+};
+
+inline FHips HipsAt(float Part)
+{
+	// Down a little before back, his weight forward over his feet; then he straightens up and leans back a little.
+	FHips H;
+	H.Down = Smooth(Part);
+	H.Back = Smooth(std::pow(Part, 1.15f));
+	H.Lean = 32.f * std::sin(3.14159265f * std::pow(Part, 0.9f)) - 6.f * Smooth(Part);
+	return H;
+}
+
+/** Somebody who sits down and gets up. */
+class FSitting
+{
+public:
+	void Ask(bool bSits, float Back, float Height, bool bHurry)
+	{
+		bWanted = bSits;
+		bQuick = bHurry;
+		if (bSits)
+		{
+			HowFar = Back;
+			HowHigh = Height;
+		}
+		if (bFresh)
+		{
+			// The body has just been given to somebody who sits there already.
+			Part = bSits ? 1.f : 0.f;
+			bFresh = false;
+		}
+	}
+	void Advance(float Dt)
+	{
+		Part = bWanted ? std::min(1.f, Part + Dt / DownSeconds) : std::max(0.f, Part - Dt / (bQuick ? HurrySeconds : UpSeconds));
+	}
+	bool IsAnything() const { return Part > 0.f; }
+	bool IsWanted() const { return bWanted; }
+	float GetPart() const { return Part; }
+	float GetBack() const { return HowFar; }
+	float GetHeight() const { return HowHigh; }
+	void Forget() { *this = FSitting(); }
+
+private:
+	bool bWanted = false;
+	bool bQuick = false;
+	bool bFresh = true;
+	float Part = 0.f;
+	float HowFar = 50.f;
+	float HowHigh = 45.f;
+};
+} // namespace GTPSeat

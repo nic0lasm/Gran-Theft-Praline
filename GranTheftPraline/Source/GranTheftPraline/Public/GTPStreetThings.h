@@ -218,6 +218,12 @@ inline bool WayPast(const std::vector<FThing>& Things, const GTPWalk::FPoint& At
 		OutLeft = 0.f;
 		return true;
 	}
+	// On his way back from further aside (a shop window) he stays level with it until he is past.
+	if (std::fabs(Now) > S.Try && IsFree(Now) && !CanGoTo(0.f))
+	{
+		OutLeft = Now;
+		return true;
+	}
 	bool bFound = false;
 	float Best = 0.f;
 	const int Steps = static_cast<int>(S.Most / S.Try);
@@ -249,17 +255,24 @@ inline bool WayPast(const std::vector<FThing>& Things, const GTPWalk::FPoint& At
 
 /**
  * One frame of somebody whose place on the graph is At: Aside is moved towards the way past, looked for now and then.
+ * People: those who stand there, walked round as things are.
  * Side: how far to the left of the middle of his walkway his place is, Half: half the width of the walkway.
  */
 inline void Step(const FStore& Store, FAside& Aside, const GTPWalk::FPoint& At, const GTPWalk::FPoint& Way, float Speed, float Side, float Half, float Dt, const FSettings& S,
-	std::vector<FThing>& Scratch)
+	std::vector<FThing>& Scratch, const std::vector<FThing>* People = nullptr)
 {
 	Aside.NextLook -= Dt;
 	if (Aside.NextLook <= 0.f)
 	{
 		Aside.NextLook = S.Every;
 		Scratch.clear();
-		Store.Near(At.X, At.Y, std::max(S.Look, Speed * S.LookSeconds), Scratch);
+		const float Reach = std::max(S.Look, Speed * S.LookSeconds);
+		Store.Near(At.X, At.Y, Reach, Scratch);
+		if (People)
+		{
+			std::copy_if(People->begin(), People->end(), std::back_inserter(Scratch),
+				[&](const FThing& T) { return std::fabs(T.X - At.X) < Reach + T.HalfLength && std::fabs(T.Y - At.Y) < Reach + T.HalfLength; });
+		}
 		float Left = 0.f;
 		const float Now = Aside.X * Way.Y - Aside.Y * Way.X;
 		Aside.bNoWay = !Scratch.empty() && !WayPast(Scratch, At, Way, Speed, Now, Half - Side, Half + Side, S, Left);

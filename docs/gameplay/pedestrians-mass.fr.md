@@ -428,6 +428,67 @@ conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin n
 voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
 (`tools/pedestrians/car_and_people_test.cpp`).
 
+**La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
+(`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
+personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers
+les façades : les modules du kit qui ne sont pas des boutiques, ou fermées, sont écartés), certains au bord du trottoir avec
+leur téléphone, certains à deux ou trois pour parler, chacun à son tour. Celui qui s'arrête quitte sa ligne, marche jusqu'à sa
+place, y reste 6 à 90 s et revient ; les autres le contournent comme un banc. Un tir, une voiture ou un accident passe avant.
+
+Une façade photographiée (`/PhotoFronts/`) est un seul modèle, dont le nom ne distingue pas une vitrine d'un porche : on s'y
+arrêtait n'importe où. `tools/pedestrians/shop_windows.py` lit les vitrages dans les fichiers `<îlot>.glb` importés et écrit
+`Content/City/Pedestrians/<carte>.windows.csv` (111 vitrines pour les sept îlots autour de Bellecour) ; les gens se tiennent
+alors à 85 cm de l'une d'elles, ou passent (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test.cpp`). Sans le fichier, ou
+avec `-CrowdWindows=0`, ils s'arrêtent n'importe où devant ces façades. La ligne « crowd: windows of the photographed fronts »
+donne le nombre.
+
+Ce que font les mains est calculé par-dessus les boucles (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), sans animation :
+téléphone lu ou à l'oreille, une main ou les deux dans les poches, mains qui accompagnent la parole, sac de courses dans la
+main gauche, téléphone levé par quatre badauds sur dix. Le bras plie autour de l'axe propre du coude, lu sur la boucle, et
+l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Attendu sur un
+film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
+font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
+
+**Certains s'assoient sur les bancs** (`-CrowdBenches=0` : personne). Un modèle dont le nom contient « Bench » est tâté en
+travers, en 13 points, avec une boule descendue sur ses triangles : on en tire la hauteur de l'assise, et l'avant et l'arrière
+(`GTPSeat.h`, `tools/pedestrians/seat_test.cpp`). Quelqu'un sans sac marche jusqu'à une place libre, lui tourne le dos et
+s'assoit 25 à 100 s : le bassin recule et descend sur l'assise en 1,5 s, les pieds ne bougent pas et les jambes se plient pour
+les rejoindre, si bien qu'aucune animation n'a à tomber juste sur le banc. Il lit son téléphone, appelle, ou a les mains sur les
+genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc.
+Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
+benches » compte les bancs, leurs places et les gens assis.
+
+**Ils s'arrêtent sur un pas et tournent sur leurs pieds** (`-CrowdEase=0` : en une image, comme avant) : celui qui doit
+s'arrêter finit le pas commencé (0,45 s, 30 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
+ralentit sur les 70 derniers centimètres avant sa place à un passage, et tourne à 170 degrés par seconde au plus sur place, 330
+dans un coin de rue, 720 quand il fuit. Quand il tourne sur place, ses pieds se lèvent : une part de la marche est mélangée,
+d'autant plus qu'il tourne vite (`GTPGait::TurnTo`, `TurningSteps`).
+
+**D'autres façons de marcher et d'attendre** (`-CrowdMoves=0` : aucune) : une deuxième marche, une marche et une course
+droites et huit façons d'attendre, prises quand `tools/pedestrians/make_crowd_animations.py` les a fabriquées (`CS_*`) ; la
+ligne « crowd: moves » dit lesquelles.
+
+**Chacun a son caractère** (`-CrowdNature=0` comme avant : tout le monde fuit un bruit, ou s'arrête et regarde, à la même
+image) : sur cent personnes, 34 sont craintives, 26 discrètes, 10 se figent, 13 sont hardies et 17 curieuses, les mêmes toute la
+journée, de près comme de loin (`GTPNature.h`, `tools/pedestrians/nature_test.cpp`). Il dit ce que chacun fait, avec 0,1 à 1 s
+pour s'y mettre :
+
+| | Craintif | Discret | Se fige | Hardi | Curieux |
+|---|---|---|---|---|---|
+| Coup de feu, mort | fuit | fuit, ou regarde d'abord à plus de 12 m | s'accroupit, puis fuit | fuit, ou regarde d'abord | fuit, ou regarde d'abord |
+| Accident | s'écarte de quelques pas | regarde, ou passe | regarde, ou passe | regarde, ou passe | filme |
+| Quelqu'un de renversé | fuit à moins de 12 m | appelle les secours ou regarde | regarde | proteste à moins de 15 m | filme |
+| Conducteur sorti de sa voiture | fuit à moins de 8 m | appelle les secours ou regarde | regarde | proteste à moins de 13 m | filme |
+| Bagarre | fuit | fuit à moins de 4 m, sinon regarde | regarde | proteste | filme |
+| Le joueur le percute | s'écarte | proteste, regarde, s'écarte la deuxième fois | regarde | proteste, tourné vers lui | proteste |
+| Arme pointée sur lui | fuit ou lève les mains | lève les mains | lève les mains | fait face, mains devant lui, puis les lève | lève les mains |
+
+Celui qui fuit un coup de feu court 9 à 16 s (4 avant) ; il entraîne les craintifs et la plupart des discrets, les autres se
+tournent pour voir. Personne ne s'arrête sur la chaussée pour cela. La foule crie maintenant, comme les anciens passants. Les
+délits du joueur arrivent à la foule par `UGTPWantedComponent::OnCrime`. Attendu sur un film : un coup de feu dans une rue animée
+ne la vide pas en une image, on voit au moins trois comportements différents, et personne ne garde les mains en l'air ou le
+téléphone levé indéfiniment. La ligne « crowd: natures » donne les nombres.
+
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
 long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place

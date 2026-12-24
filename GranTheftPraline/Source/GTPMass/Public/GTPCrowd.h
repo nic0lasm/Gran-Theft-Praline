@@ -7,19 +7,24 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPErrand.h"
 #include "GTPGaze.h"
+#include "GTPNature.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
+#include "GTPShopWindows.h"
 #include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
+#include "GTPWantedLogic.h"
 #include "MassEntityHandle.h"
 #include "GTPCrowd.generated.h"
 
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class AGTPPedestrian;
+class UGTPWantedComponent;
 class UAnimSequenceBase;
 class USkeletalMesh;
 
@@ -39,6 +44,14 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPWalk::FWalker Walker;
 	/** Beside his place on the graph, for what stands on the pavement (GTPStreetThings.h); in Location already. */
 	GTPStreetThings::FAside Aside;
+	/** What he is at besides walking (GTPErrand.h): a window, his phone, a talk. */
+	GTPErrand::FErrand Errand;
+	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
+	float Own = 0.f;
+	/** Just put in the street: he may be at something at once. */
+	bool bNewHere = true;
+	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
+	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
@@ -199,6 +212,13 @@ public:
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
 	/** What stands on the pavements, or nothing when people are to walk through it. */
 	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
+	/** People stop at windows, read their phones, talk (-CrowdLife=0: they only walk). */
+	bool HasLife() const { return bLife; }
+	/** People stop over a step and turn on their feet (-CrowdEase=0: at once). */
+	bool HasEase() const { return bEase; }
+	const GTPErrand::FSettings& GetErrands() const { return Errands; }
+	/** Those who stand at something, for the others to walk round. */
+	const std::vector<GTPStreetThings::FThing>& GetStandingPeople() const { return StandingPeople; }
 	void ReportThings(int32 Round, int32 NoWay)
 	{
 		GoingRoundThing = Round;
@@ -524,6 +544,25 @@ private:
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
 	void HitByPlayerVehicle(int32 Slot);
 
+	/** Each his own way with a shot, a crash, a bump, a theft (GTPNature.h, -CrowdNature=0: everybody runs, or stops and looks). */
+	bool bNature = true;
+	/** Event happens at Where: everybody within Radius but one is told. Returns how many will do something. */
+	int32 TellAround(GTPNature::EEvent Event, const FVector& Where, float Radius, int32 But = INDEX_NONE);
+	bool TellOne(FGTPCrowdWalkerFragment& W, GTPNature::EEvent Event, const GTPWalk::FPoint& Where, float Away);
+	/** One frame of what everybody does about it. */
+	void StepNatures(float DeltaTime);
+	/** Does the player walk into the person drawn there, and since when? */
+	void LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn);
+	void OnCrime(EGTPCrimeKind Kind, const FVector& Where, bool bVictimInvolved, const AActor* Scene);
+	void TellNatures() const;
+	TWeakObjectPtr<UGTPWantedComponent> CrimesOf;
+	float NextCrimeLook = 0.f;
+	int32 Happened[GTPNature::Events] = {};
+	int32 DoneAboutIt[GTPNature::Doings] = {};
+	int32 WentOn = 0;
+	/** Each noise, thief and fall has its own draws: the others keep theirs. */
+	GTPWalk::FRng NatureRng{90210u};
+
 	/** The player's car this frame, when he drives one fast enough to knock somebody over (above 18 km/h). */
 	struct FPlayerCar
 	{
@@ -562,15 +601,20 @@ private:
 		float Height[2] = {0.f, 0.f};
 		float Rate = 1.f;
 		float Share = 1.f;
+		/** Which way he is turned, and how fast he turns (degrees a second, evened out). */
+		float Yaw = 0.f;
+		float Turns = 0.f;
 		/** Each foot from landing to leaving. */
 		GTPGait::FPlanted Planted[2];
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
+		/** The player stands against him since the last frame. */
+		bool bTouched = false;
 	};
 	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
 	bool bNotice = true;
 	int32 LookedAtPlayer = 0;
-	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float DeltaTime);
+	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, bool bReads, float DeltaTime);
 	TArray<FLegs> NearLegs;
 	/** Of each slot, a woman's body. */
 	TArray<bool> NearWoman;
@@ -579,7 +623,7 @@ private:
 	bool bLastWoman = false;
 	/** Of each slot, what its walk needs for its own feet to stay where they land; it stays with the body. */
 	TArray<GTPGait::FTrim> NearTrim;
-	GTPGait::FFootSpeed WalkFeet;
+	GTPGait::FFootSpeed WalkFeet[2];
 	GTPGait::FFootSpeed RunFeet;
 	double SlideSum = 0.0;
 	/** The same with its sign: feet too quick for the ground (+) or too slow (-). */
@@ -617,6 +661,31 @@ private:
 	int32 MostDrawnInThing = 0;
 	int32 GivingWay = 0;
 	int32 HeldLong = 0;
+
+	/** Five times a second: who begins something, which talks are over (GTPErrand::Decide). */
+	void GiveErrands(float Seconds);
+	/** A shop window beside a place of the walkway: where to stand and what to look at. */
+	bool FindWindow(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces) const;
+	/** The windows of the photographed fronts (shop_windows.py; without the file, or with -CrowdWindows=0: anywhere before them). */
+	void LoadShopWindows(const FString& File);
+	std::vector<GTPShopWindows::FWindow> ShopWindows;
+	/** What somebody does with his hands now, and whether he has the word. */
+	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
+	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
+	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
+	void TellErrands();
+	bool bLife = true;
+	/** They stop over a step and turn on their feet (GTPWalk::FSettings::bBrake, GTPGait::TurnTo, -CrowdEase=0: at once). */
+	bool bEase = true;
+	/** They sit on the benches too (GTPSeat.h, -CrowdBenches=0). */
+	bool bBenches = true;
+	float SinceErrands = 0.f;
+	GTPErrand::FSettings Errands;
+	GTPErrand::FTally ErrandTally;
+	std::vector<GTPErrand::FGroup> Groups;
+	std::vector<GTPStreetThings::FThing> StandingPeople;
+	GTPWalk::FRng ErrandRng{4242u};
+	double SlowestErrands = 0.0;
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;
@@ -672,6 +741,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Walk;
+	/** Another way of walking for one body in two, and other ways of standing (-CrowdMoves=0, or not in the project: none). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> OtherWalk;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> Stills;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> Idle;
 	UPROPERTY(Transient)

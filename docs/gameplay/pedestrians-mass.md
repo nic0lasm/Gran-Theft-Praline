@@ -397,6 +397,62 @@ seconds, turned back, was still against it, and stood again; the driver waited f
 his way does not take him nearer to the car. Offline, 186 cars stopped at a light with people crossing at their nose: 64 were
 still there 25 s after it turned green, then none (`tools/pedestrians/car_and_people_test.cpp`).
 
+**The street has a life** (`-CrowdLife=0` as before): out of ten people about three are at something, the others walk
+(`GTPErrand.h`; model `tools/pedestrians/errand_test.cpp`, five minutes of a street of 70 people: 30 to 33 % at something,
+nobody jumps, nobody stands in another). Some stop before a shop window (looked for with three traces towards the fronts: the
+kit's modules that are no shop, or closed, are left out), some by the side of the pavement with their phone, some in twos and
+threes to talk, each having the word in turn. Who does leaves his line, walks to his spot, stays 6 to 90 s and comes back;
+the others walk round him as round a bench. A shot, a car or an accident comes before it.
+
+A photographed front (`/PhotoFronts/`) is one mesh, whose name does not tell a window from a porch: people stopped anywhere
+before it. `tools/pedestrians/shop_windows.py` reads the panes of glass in the `<block>.glb` files that were imported and writes
+`Content/City/Pedestrians/<map>.windows.csv` (111 windows for the seven blocks around Bellecour); people then stand 85 cm from
+one of these, or go on (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test.cpp`). Without the file, or with
+`-CrowdWindows=0`, they stop anywhere before such a front. The line "crowd: windows of the photographed fronts" gives the count.
+
+What the hands do is computed on top of the loops (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), no animation is needed: a
+phone read or at the ear, a hand or both in the pockets, hands that move with the talk, a shopping bag in the left hand, a
+phone held up by four onlookers out of ten. An arm bends about its elbow's own axis, read on the loop, and the forearm
+shares the turn of the wrist. The phone and the bag are boxes hung from the hand. Expected on a film: within 30 m a third of
+the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
+body. The line "crowd: life" gives the counts.
+
+**Some sit on the benches** (`-CrowdBenches=0`: nobody). A mesh whose name has "Bench" in it is felt across, in 13 places, with
+a ball let down on its triangles: that tells the height of the seat, and its front from its back (`GTPSeat.h`,
+`tools/pedestrians/seat_test.cpp`). Somebody without a bag walks to a free place, turns his back to it and sits for 25 to 100 s:
+his hips go back and down onto the seat in 1.5 s while his feet stay where they are, and the legs are bent to join them, so no
+animation has to fit the bench. He reads his phone, calls, or has his hands on his knees. He is up in 0.45 s when something
+happens. From afar (stand-ins) he stands before the bench. Expected on a film: feet still, hips on the wood, nobody in the back
+of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
+
+**They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the
+step he was at (0.45 s, about 30 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
+a crossing, and turns at 170 degrees a second at most where he stands, 330 along a corner, 720 when he runs away. While he turns
+on the spot his feet lift: a part of the walk is mixed in, the more the faster he turns (`GTPGait::TurnTo`, `TurningSteps`).
+
+**Other ways of walking and standing** (`-CrowdMoves=0`: none): a second walk, straight walk and run loops and eight ways of
+standing, taken when `tools/pedestrians/make_crowd_animations.py` has made them (`CS_*`); the line "crowd: moves" says which.
+
+**Each has a nature** (`-CrowdNature=0` as before: everybody runs from a noise, or stops and looks, in the same frame): out of
+a hundred people 34 are timid, 26 quiet, 10 freeze, 13 are bold and 17 curious, the same all day, near or far (`GTPNature.h`,
+`tools/pedestrians/nature_test.cpp`). It says what each does, and he takes 0.1 to 1 s to begin:
+
+| | Timid | Quiet | Freezes | Bold | Curious |
+|---|---|---|---|---|---|
+| Shot, killing | runs | runs, or looks first when over 12 m away | crouches, then runs | runs, or looks first | runs, or looks first |
+| Crash | a few steps away | looks, or walks on | looks, or walks on | looks, or walks on | films |
+| Somebody run over | runs within 12 m | calls for help or looks | looks | protests within 15 m | films |
+| Driver pulled out of his car | runs within 8 m | calls for help or looks | looks | protests within 13 m | films |
+| Fight | runs | runs within 4 m, else looks | looks | protests | films |
+| The player runs into him | gets away | protests, looks, gets away the second time | looks | protests, turned to him | protests |
+| Gun held on him | runs or puts his hands up | hands up | hands up | faces it, hands before him, then hands up | hands up |
+
+Who runs from a shot runs 9 to 16 s (4 before); a runner takes the timid and most of the quiet with him, the others turn to
+see. Nobody stands in the road for it. The crowd now screams and cries out, as the older pedestrians did. The player's crimes
+reach the crowd by `UGTPWantedComponent::OnCrime`. Expected on a film: a shot in a busy street does not empty it in one frame,
+at least three different things are seen, and nobody keeps his hands up or his phone out for ever. The line "crowd: natures"
+gives the counts.
+
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
 ground) are looked for around him, a square of 15 m at a time (`GTPStreetScan`); a passer-by keeps his place on the graph and is

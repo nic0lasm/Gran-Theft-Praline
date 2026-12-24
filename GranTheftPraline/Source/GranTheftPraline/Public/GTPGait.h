@@ -171,6 +171,30 @@ inline FStride StrideFor(float Speed, float Natural, float Full = 0.85f, float S
 }
 
 /**
+ * One frame of turning towards a direction (degrees, any of its turns): quick at first and slower as he gets there, never
+ * faster than Most (degrees a second). A body that turned round in a tenth of a second looked like a weathercock.
+ */
+inline float TurnTo(float From, float To, float Dt, float Gain, float Most)
+{
+	float Left = std::fmod(To - From, 360.f);
+	Left += Left > 180.f ? -360.f : Left < -180.f ? 360.f : 0.f;
+	const float Eased = Left * std::min(1.f, Gain * Dt);
+	return From + std::min(std::max(Eased, -Most * Dt), Most * Dt);
+}
+
+/**
+ * Who turns where he stands lifts his feet: a little of the walk, on the spot, the more the faster he turns (degrees a
+ * second). Share 0: he does not turn enough for it.
+ */
+inline FStride TurningSteps(float Rate)
+{
+	FStride Out;
+	Out.Rate = 1.1f;
+	Out.Share = std::min(0.45f, std::max(0.f, (std::fabs(Rate) - 25.f) / 220.f));
+	return Out;
+}
+
+/**
  * How fast a loop walks when it is played as it is, read on the feet of those who play it: the foot that is on the
  * ground goes back under the body at that speed. One for each loop; the middle of what was read is kept.
  */

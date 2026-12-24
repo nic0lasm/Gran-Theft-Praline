@@ -358,6 +358,10 @@ struct FSettings
 	float GoalMax = 60000.f;
 	float KeepRightShare = 0.8f;    // part of the people who keep to the right of a walkway
 	float PaceUpSeconds = 0.6f;     // from standing to walking
+	// And he stops over a step, he is not stopped: slower as he comes to his place at a kerb, and one more step when
+	// something makes him stand. false: from his pace to nothing in one frame.
+	bool bBrake = false;
+	float BrakeSeconds = 0.45f;     // from walking to standing
 	float CrossingWaitMax = 7.f;    // after that they cross anyway: cars give way to people
 	// People cross a road with cars on it in groups, as at a pedestrian light: they step onto a crossing during the
 	// first CrossingWalkSeconds of every CrossingCycleSeconds, and wait at the kerb for the rest (each crossing has
@@ -1856,6 +1860,19 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 	else if (W.Pause > 0.f)
 	{
 		W.Pause -= Dt;
+		if (S.bBrake && S.bPurpose && PaceBefore > 0.f && W.PauseKind != EPause::HandsUp && W.Down <= 0.f)
+		{
+			// The step he was at. Not over a kerb, nor onto the next walkway.
+			const FEdge& On = G.Edges[W.Edge];
+			W.Pace = std::max(0.f, PaceBefore - Dt / std::max(S.BrakeSeconds, 0.05f));
+			const float Speed = S.WalkSpeed * W.SpeedScale * W.Pace;
+			const float Last = On.Length - (On.Kind == EKind::Crossing ? 0.f : G.KerbBefore(W.Edge, W.bForward)) - 5.f;
+			const float Goes = std::min(Speed * Dt, std::max(0.f, Last - W.S));
+			W.S += Goes;
+			Result.bMoving = Goes > 0.01f;
+			Result.Speed = Result.bMoving ? Speed : 0.f;
+			W.Pace = Result.bMoving ? W.Pace : 0.f;
+		}
 		if (W.Pause <= 0.f)
 		{
 			W.PauseKind = EPause::None;
@@ -1930,7 +1947,14 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		}
 	}
 	W.Pace = S.bPurpose ? std::min(1.f, PaceBefore + Dt / (bFleeing ? S.PaceUpSeconds * 0.5f : S.PaceUpSeconds)) : 1.f;
-	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : W.Yield) * W.Pace;
+	float Slows = 1.f;
+	if (S.bBrake && !bFleeing && W.WaitSlot >= 0 && Current.Kind != EKind::Crossing)
+	{
+		// The last step to his place at the kerb.
+		const float Left = Current.Length - W.S - G.KerbBefore(W.Edge, W.bForward) - WaitRowBack(W.WaitSlot, WaitColumns(Current, S), S);
+		Slows = std::min(1.f, 0.3f + std::max(0.f, Left) / 70.f);
+	}
+	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : W.Yield) * W.Pace * Slows;
 	// Slanting back to the line he goes no faster than straight on.
 	const bool bSlants = W.WaitSlot < 0 && W.WaitHold > 0.f && WaitLineBack * ToEnd < std::fabs(W.Lateral);
 	const float Along = Speed * Dt * (bSlants ? 1.f / std::sqrt(1.f + WaitLineBack * WaitLineBack) : 1.f) / (S.bPurpose ? W.Stretch : 1.f);

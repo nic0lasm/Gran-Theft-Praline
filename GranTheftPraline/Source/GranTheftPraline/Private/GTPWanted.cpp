@@ -160,6 +160,7 @@ void UGTPWantedComponent::ReportCrime(EGTPCrimeKind Kind, const FVector& Locatio
 	{
 		GTP_TRACE(LogGTPWanted, TEXT("wanted: %d report(s) left out since the last one looked at, each less than %.1f s after one of its kind"), LeftOut, ReportGate.Gap);
 	}
+	OnCrime.Broadcast(Kind, Location, bVictimInvolved, Scene);
 	if (Kind != EGTPCrimeKind::ArmedThreat)
 	{
 		// Every crime makes noise the police units nearby can hear (a shot, a crash, a scream).

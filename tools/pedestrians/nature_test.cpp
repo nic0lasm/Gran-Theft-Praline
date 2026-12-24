@@ -1,0 +1,193 @@
+// People do not all do the same thing at the same moment (GTPNature.h).
+//   g++ -std=c++17 -O2 -Wall -Wextra -IGranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/nature_test.cpp -o /tmp/nature_test
+
+#include "GTPNature.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <vector>
+
+namespace
+{
+int Failures = 0;
+
+void Check(bool bGood, const char* What, double Value)
+{
+	std::printf("%s %s (%.3f)\n", bGood ? "ok  " : "FAIL", What, Value);
+	Failures += bGood ? 0 : 1;
+}
+
+struct FPerson
+{
+	GTPWalk::FWalker Walker;
+	GTPNature::FAct Act;
+	GTPNature::ENature Nature = GTPNature::ENature::Quiet;
+	GTPNature::EDo Did = GTPNature::EDo::None;
+	float Moved = -1.f;
+	GTPWalk::FPoint Start;
+};
+} // namespace
+
+int main()
+{
+	using namespace GTPNature;
+	// One long walkway, people every 60 cm, all walking the same way.
+	GTPWalk::FGraph Street;
+	GTPWalk::FEdge Edge;
+	Edge.NodeA = 0;
+	Edge.NodeB = 1;
+	Edge.Width = 400.f;
+	Edge.Points = {{0.f, 0.f}, {60000.f, 0.f}};
+	Street.Edges.push_back(Edge);
+	Street.Finalize();
+	GTPWalk::FSettings Settings;
+	Settings.PauseChancePerSecond = 0.f; // as in the crowd
+
+	int Shares[Natures] = {0, 0, 0, 0, 0};
+	for (int Index = 0; Index < 1000; ++Index)
+	{
+		// As the crowd gives them out.
+		const float Own = 0.31f + 0.6180340f * static_cast<float>(Index);
+		++Shares[static_cast<int>(NatureOf(Own - std::floor(Own)))];
+	}
+	const float Wanted[Natures] = {0.34f, 0.26f, 0.10f, 0.13f, 0.17f};
+	double Off = 0.0;
+	for (int Index = 0; Index < Natures; ++Index)
+	{
+		Off = std::max(Off, std::fabs(Shares[Index] / 1000.0 - Wanted[Index]));
+	}
+	Check(Off < 0.03, "the natures are given out as they should be (share off at most)", Off);
+
+	GTPWalk::FRng Rng(9u);
+	const auto Happens = [&](EEvent Event, float Within, float Seconds, bool bTwice = false)
+	{
+		std::vector<FPerson> People(100);
+		const GTPWalk::FPoint Where{30000.f, 0.f};
+		for (std::size_t Index = 0; Index < People.size(); ++Index)
+		{
+			FPerson& P = People[Index];
+			const float Own = 0.31f + 0.6180340f * static_cast<float>(Index);
+			P.Nature = NatureOf(Own - std::floor(Own));
+			P.Walker.Edge = 0;
+			P.Walker.S = Where.X - Within + 2.f * Within * (static_cast<float>(Index) + 0.5f) / 100.f;
+			GTPWalk::FPoint Way;
+			GTPWalk::Locate(Street, P.Walker, P.Start, Way);
+		}
+		const float Dt = 1.f / 60.f;
+		for (int Frame = 0; Frame < static_cast<int>(Seconds * 60.f); ++Frame)
+		{
+			for (FPerson& P : People)
+			{
+				GTPWalk::FPoint At, Way;
+				GTPWalk::Locate(Street, P.Walker, At, Way);
+				if (Frame == 0 || (bTwice && Frame == 40))
+				{
+					Tell(P.Act, P.Walker, Event, P.Nature, Where, GTPWalk::Distance(At, Where), false, Rng.Next(), Rng.Next());
+				}
+				const EDo Was = P.Act.Do;
+				const EWent Went = Go(Street, P.Act, P.Walker, At, Where, Dt, Settings);
+				if (P.Moved < 0.f && (Went == EWent::Began || Went == EWent::RanOff))
+				{
+					P.Moved = static_cast<float>(Frame) * Dt;
+					P.Did = Was;
+				}
+				GTPWalk::Step(Street, P.Walker, Dt, Rng, Settings, false, false, nullptr);
+			}
+		}
+		return People;
+	};
+	const auto Count = [](const std::vector<FPerson>& People, EDo Do)
+	{
+		return static_cast<int>(std::count_if(People.begin(), People.end(), [Do](const FPerson& P) { return P.Did == Do; }));
+	};
+	const auto Kinds = [](const std::vector<FPerson>& People)
+	{
+		std::set<int> Seen;
+		for (const FPerson& P : People)
+		{
+			Seen.insert(static_cast<int>(P.Did));
+		}
+		return static_cast<int>(Seen.size());
+	};
+	const auto Spread = [](const std::vector<FPerson>& People)
+	{
+		// The most who begin within the same tenth of a second.
+		int Most = 0;
+		for (const FPerson& P : People)
+		{
+			Most = std::max(Most, P.Moved < 0.f ? 0 : static_cast<int>(std::count_if(People.begin(), People.end(),
+				[&P](const FPerson& O) { return O.Moved >= P.Moved && O.Moved < P.Moved + 0.1f; })));
+		}
+		return Most;
+	};
+
+	// A shot: everybody but the frozen is gone in the end, and not all in one frame.
+	{
+		const std::vector<FPerson> People = Happens(EEvent::Shot, 3000.f, 6.f);
+		int Near = 0, Stayed = 0, Frozen = 0;
+		for (const FPerson& P : People)
+		{
+			GTPWalk::FPoint At, Way;
+			GTPWalk::Locate(Street, P.Walker, At, Way);
+			Frozen += P.Nature == ENature::Frozen ? 1 : 0;
+			const bool bAway = std::fabs(At.X - 30000.f) > std::fabs(P.Start.X - 30000.f) + 300.f;
+			Stayed += P.Nature != ENature::Frozen && !bAway ? 1 : 0;
+			Near += std::fabs(At.X - 30000.f) < 600.f && P.Nature != ENature::Frozen ? 1 : 0;
+		}
+		Check(Stayed == 0, "a shot: six seconds later all but the frozen have run further off (who has not)", Stayed);
+		Check(Near == 0, "...and nobody but them is within 6 m of it", Near);
+		Check(Count(People, EDo::Cower) == Frozen && Frozen > 5, "...they crouch", Frozen);
+		Check(Count(People, EDo::Look) >= 10, "...some looked first", Count(People, EDo::Look));
+		Check(Spread(People) <= 40, "...the most who start within the same tenth of a second, of 100", Spread(People));
+	}
+	// Two shots: nobody goes on looking.
+	{
+		const std::vector<FPerson> People = Happens(EEvent::Shot, 3000.f, 2.2f, true);
+		int Looks = 0;
+		for (const FPerson& P : People)
+		{
+			Looks += P.Walker.FleeTimeLeft <= 0.f && P.Nature != ENature::Frozen ? 1 : 0;
+		}
+		Check(Looks == 0, "two shots: nobody goes on looking (who does)", Looks);
+	}
+	struct FCase
+	{
+		EEvent Event;
+		float Within;
+		const char* What;
+	};
+	for (const FCase& Case : {FCase{EEvent::Crash, 2000.f, "a crash"}, FCase{EEvent::RunOver, 2500.f, "somebody run over"}, FCase{EEvent::Theft, 2000.f, "a car taken from its driver"},
+			 FCase{EEvent::Fight, 1800.f, "a fight"}, FCase{EEvent::HardBump, 60.f, "the player runs into him"}})
+	{
+		const std::vector<FPerson> People = Happens(Case.Event, Case.Within, 20.f);
+		std::printf("     %s: run %d, hurry %d, look %d, film %d, call %d, protest %d, crouch %d, walk on %d\n", Case.What, Count(People, EDo::Run), Count(People, EDo::Hurry),
+			Count(People, EDo::Look), Count(People, EDo::Film), Count(People, EDo::Call), Count(People, EDo::Protest), Count(People, EDo::Cower), Count(People, EDo::None));
+		Check(Kinds(People) >= 3, "...at least three things are seen", Kinds(People));
+		int Stuck = 0;
+		for (const FPerson& P : People)
+		{
+			Stuck += P.Act.IsOn() || P.Walker.Pause > 0.f ? 1 : 0;
+		}
+		Check(Stuck == 0 || Case.Event == EEvent::RunOver, "...and twenty seconds later all have gone on (who has not)", Stuck);
+	}
+	// What comes first.
+	{
+		FPerson P;
+		P.Walker.Edge = 0;
+		P.Walker.S = 30000.f;
+		Check(Tell(P.Act, P.Walker, EEvent::Bump, ENature::Bold, {30050.f, 0.f}, 50.f, false, 0.5f, 0.5f), "bumped into, the bold complains", 0.0);
+		Check(P.Act.Do == EDo::Protest && P.Act.bAtPlayer, "...to the player", 0.0);
+		Check(!Tell(P.Act, P.Walker, EEvent::Panic, ENature::Bold, {0.f, 0.f}, 500.f, false, 0.5f, 0.5f), "...and somebody who runs past does not stop him", 0.0);
+		Check(Tell(P.Act, P.Walker, EEvent::Shot, ENature::Bold, {30500.f, 0.f}, 500.f, false, 0.5f, 0.5f) && P.Act.Do == EDo::Run, "...a shot does", 0.0);
+		P.Act = FAct();
+		P.Walker.Pause = 60.f;
+		P.Walker.PauseKind = GTPWalk::EPause::HandsUp;
+		Check(!Tell(P.Act, P.Walker, EEvent::Shot, ENature::Timid, {30500.f, 0.f}, 500.f, false, 0.5f, 0.5f), "held up, he does not move for a shot of somebody else", 0.0);
+		P.Walker.Pause = 0.f;
+		P.Walker.PauseKind = GTPWalk::EPause::None;
+		Check(!Tell(P.Act, P.Walker, EEvent::RunOver, ENature::Curious, {30500.f, 0.f}, 500.f, true, 0.5f, 0.5f), "nobody stops to film in the middle of the road", 0.0);
+	}
+	std::printf(Failures == 0 ? "nature_test: all good\n" : "nature_test: %d FAILED\n", Failures);
+	return Failures == 0 ? 0 : 1;
+}
