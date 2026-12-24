@@ -39,7 +39,9 @@ enum class EGesture : int
 	Pocket = 3,
 	Pockets = 4,
 	Talk = 5,
-	Film = 6 // holds his phone up before him
+	Film = 6,    // holds his phone up before him
+	Protest = 7, // both hands out: what are you doing?
+	Easy = 8     // both hands before him, palms out: calm down
 };
 
 /** Where a wrist is counted from. */
@@ -140,6 +142,38 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		Right.Fingers = {0.5f, -0.1f, 0.85f};
 		Right.Palm = {-0.85f, -0.1f, 0.5f};
 		break;
+	case EGesture::Protest:
+	{
+		// Three beats and a stop, one hand further than the other.
+		const float Beat = std::max(0.f, std::sin(1.3f * T)) * std::sin(8.5f * T);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const float Part = (Side == (Own < 0.35f ? 0 : 1)) ? 1.f : 0.6f;
+			FArm Arm;
+			Arm.bUsed = true;
+			Arm.Wrist = {29.f + 5.f * Part * Beat, 13.f + 4.f * Part, -25.f + 6.f * Part + 5.f * Part * Beat};
+			Arm.Elbow = {-0.35f, 0.4f, -1.f};
+			Arm.Fingers = {0.85f, 0.4f, 0.3f};
+			Arm.Palm = {-0.25f, -0.15f, 0.95f};
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		Pose.HeadDown = -3.f + 3.f * Beat;
+		Pose.HeadAside = 4.f * std::sin(1.9f * T);
+		return Pose;
+	}
+	case EGesture::Easy:
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			FArm Arm;
+			Arm.bUsed = true;
+			Arm.Wrist = {31.f + 1.5f * std::sin(2.1f * T + static_cast<float>(Side)), 4.f, -17.f + 3.f * std::sin(3.3f * T)};
+			Arm.Elbow = {-0.3f, 0.6f, -1.f};
+			Arm.Fingers = {0.45f, 0.05f, 0.9f};
+			Arm.Palm = {0.9f, -0.05f, -0.45f};
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		Pose.HeadDown = 3.f;
+		return Pose;
 	case EGesture::Talk:
 	{
 		// A phrase, then the hands come down for a moment: they do not wave all the time.

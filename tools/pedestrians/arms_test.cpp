@@ -23,7 +23,7 @@ int main()
 	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
 	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
 	int Same = 0;
-	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::None})
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::None})
 	{
 		for (const bool bSpeaks : {false, true})
 		{

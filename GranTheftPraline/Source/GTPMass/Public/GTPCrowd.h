@@ -9,6 +9,7 @@
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
 #include "GTPGaze.h"
+#include "GTPNature.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPShopWindows.h"
@@ -16,12 +17,14 @@
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
+#include "GTPWantedLogic.h"
 #include "MassEntityHandle.h"
 #include "GTPCrowd.generated.h"
 
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class AGTPPedestrian;
+class UGTPWantedComponent;
 class UAnimSequenceBase;
 class USkeletalMesh;
 
@@ -47,6 +50,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	float Own = 0.f;
 	/** Just put in the street: he may be at something at once. */
 	bool bNewHere = true;
+	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
+	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
@@ -533,6 +538,25 @@ private:
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
 	void HitByPlayerVehicle(int32 Slot);
 
+	/** Each his own way with a shot, a crash, a bump, a theft (GTPNature.h, -CrowdNature=0: everybody runs, or stops and looks). */
+	bool bNature = true;
+	/** Event happens at Where: everybody within Radius but one is told. Returns how many will do something. */
+	int32 TellAround(GTPNature::EEvent Event, const FVector& Where, float Radius, int32 But = INDEX_NONE);
+	bool TellOne(FGTPCrowdWalkerFragment& W, GTPNature::EEvent Event, const GTPWalk::FPoint& Where, float Away);
+	/** One frame of what everybody does about it. */
+	void StepNatures(float DeltaTime);
+	/** Does the player walk into the person drawn there, and since when? */
+	void LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn);
+	void OnCrime(EGTPCrimeKind Kind, const FVector& Where, bool bVictimInvolved, const AActor* Scene);
+	void TellNatures() const;
+	TWeakObjectPtr<UGTPWantedComponent> CrimesOf;
+	float NextCrimeLook = 0.f;
+	int32 Happened[GTPNature::Events] = {};
+	int32 DoneAboutIt[GTPNature::Doings] = {};
+	int32 WentOn = 0;
+	/** Each noise, thief and fall has its own draws: the others keep theirs. */
+	GTPWalk::FRng NatureRng{90210u};
+
 	/** The player's car this frame, when he drives one fast enough to knock somebody over (above 18 km/h). */
 	struct FPlayerCar
 	{
@@ -575,6 +599,8 @@ private:
 		GTPGait::FPlanted Planted[2];
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
+		/** The player stands against him since the last frame. */
+		bool bTouched = false;
 	};
 	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
 	bool bNotice = true;

@@ -411,6 +411,26 @@ body. The line "crowd: life" gives the counts.
 **Other ways of walking and standing** (`-CrowdMoves=0`: none): a second walk, straight walk and run loops and eight ways of
 standing, taken when `tools/pedestrians/make_crowd_animations.py` has made them (`CS_*`); the line "crowd: moves" says which.
 
+**Each has a nature** (`-CrowdNature=0` as before: everybody runs from a noise, or stops and looks, in the same frame): out of
+a hundred people 34 are timid, 26 quiet, 10 freeze, 13 are bold and 17 curious, the same all day, near or far (`GTPNature.h`,
+`tools/pedestrians/nature_test.cpp`). It says what each does, and he takes 0.1 to 1 s to begin:
+
+| | Timid | Quiet | Freezes | Bold | Curious |
+|---|---|---|---|---|---|
+| Shot, killing | runs | runs, or looks first when over 12 m away | crouches, then runs | runs, or looks first | runs, or looks first |
+| Crash | a few steps away | looks, or walks on | looks, or walks on | looks, or walks on | films |
+| Somebody run over | runs within 12 m | calls for help or looks | looks | protests within 15 m | films |
+| Driver pulled out of his car | runs within 8 m | calls for help or looks | looks | protests within 13 m | films |
+| Fight | runs | runs within 4 m, else looks | looks | protests | films |
+| The player runs into him | gets away | protests, looks, gets away the second time | looks | protests, turned to him | protests |
+| Gun held on him | runs or puts his hands up | hands up | hands up | faces it, hands before him, then hands up | hands up |
+
+Who runs from a shot runs 9 to 16 s (4 before); a runner takes the timid and most of the quiet with him, the others turn to
+see. Nobody stands in the road for it. The crowd now screams and cries out, as the older pedestrians did. The player's crimes
+reach the crowd by `UGTPWantedComponent::OnCrime`. Expected on a film: a shot in a busy street does not empty it in one frame,
+at least three different things are seen, and nobody keeps his hands up or his phone out for ever. The line "crowd: natures"
+gives the counts.
+
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
 ground) are looked for around him, a square of 15 m at a time (`GTPStreetScan`); a passer-by keeps his place on the graph and is

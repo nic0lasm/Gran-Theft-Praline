@@ -45,6 +45,9 @@ namespace GTPPolice
 	extern const FName PoliceTag;
 }
 
+/** A crime of the player's, known to the police or not: what, where, whether somebody was there for it, in or on what (may be null). */
+DECLARE_MULTICAST_DELEGATE_FourParams(FGTPCrimeEvent, EGTPCrimeKind /*Kind*/, const FVector& /*Location*/, bool /*bVictimInvolved*/, const AActor* /*Scene*/);
+
 /**
  * Wanted level of the player (docs/gameplay/wanted.md, ADR-0004). Lives on
  * the player controller. Crimes come in through ReportCrime (car theft and
@@ -85,6 +88,9 @@ public:
 	 * (gate of candidate 50). The scene and the player's own pawn never cut that line.
 	 */
 	void ReportCrime(EGTPCrimeKind Kind, const FVector& Location, bool bVictimInvolved = false, const AActor* Scene = nullptr);
+
+	/** For the people around (the crowd): at most one of a kind every half second. */
+	FGTPCrimeEvent OnCrime;
 
 	/**
 	 * Crimes count only when somebody saw or heard them (GTPWitnessLogic.h): police in sight

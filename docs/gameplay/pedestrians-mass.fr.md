@@ -444,6 +444,27 @@ font la même chose en cadence, pas de main dans un corps. La ligne « crowd: li
 droites et huit façons d'attendre, prises quand `tools/pedestrians/make_crowd_animations.py` les a fabriquées (`CS_*`) ; la
 ligne « crowd: moves » dit lesquelles.
 
+**Chacun a son caractère** (`-CrowdNature=0` comme avant : tout le monde fuit un bruit, ou s'arrête et regarde, à la même
+image) : sur cent personnes, 34 sont craintives, 26 discrètes, 10 se figent, 13 sont hardies et 17 curieuses, les mêmes toute la
+journée, de près comme de loin (`GTPNature.h`, `tools/pedestrians/nature_test.cpp`). Il dit ce que chacun fait, avec 0,1 à 1 s
+pour s'y mettre :
+
+| | Craintif | Discret | Se fige | Hardi | Curieux |
+|---|---|---|---|---|---|
+| Coup de feu, mort | fuit | fuit, ou regarde d'abord à plus de 12 m | s'accroupit, puis fuit | fuit, ou regarde d'abord | fuit, ou regarde d'abord |
+| Accident | s'écarte de quelques pas | regarde, ou passe | regarde, ou passe | regarde, ou passe | filme |
+| Quelqu'un de renversé | fuit à moins de 12 m | appelle les secours ou regarde | regarde | proteste à moins de 15 m | filme |
+| Conducteur sorti de sa voiture | fuit à moins de 8 m | appelle les secours ou regarde | regarde | proteste à moins de 13 m | filme |
+| Bagarre | fuit | fuit à moins de 4 m, sinon regarde | regarde | proteste | filme |
+| Le joueur le percute | s'écarte | proteste, regarde, s'écarte la deuxième fois | regarde | proteste, tourné vers lui | proteste |
+| Arme pointée sur lui | fuit ou lève les mains | lève les mains | lève les mains | fait face, mains devant lui, puis les lève | lève les mains |
+
+Celui qui fuit un coup de feu court 9 à 16 s (4 avant) ; il entraîne les craintifs et la plupart des discrets, les autres se
+tournent pour voir. Personne ne s'arrête sur la chaussée pour cela. La foule crie maintenant, comme les anciens passants. Les
+délits du joueur arrivent à la foule par `UGTPWantedComponent::OnCrime`. Attendu sur un film : un coup de feu dans une rue animée
+ne la vide pas en une image, on voit au moins trois comportements différents, et personne ne garde les mains en l'air ou le
+téléphone levé indéfiniment. La ligne « crowd: natures » donne les nombres.
+
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
 long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place
