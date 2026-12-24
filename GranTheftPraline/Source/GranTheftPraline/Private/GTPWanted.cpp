@@ -674,8 +674,8 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	if (bBusted)
 	{
-		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away, last aim, shot or blow %.0f s before, %d star(s)"),
-			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
+		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away (with no round left: %.1f m, -1 = none), last aim, shot or blow %.0f s before, %d star(s)"),
+			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, Look.NearestEmptyHandedMetres, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
 		OnBusted();
 	}
 	else if (StarsBefore > 0 && State.GetStars() == 0)
@@ -706,6 +706,15 @@ FGTPArrestLook UGTPWantedComponent::LookAtArrest(APawn* Pawn, float NearestMetre
 		Look.bDown = Fall && Fall->IsRagdoll();
 	}
 	Look.SinceFight = Now - LastFightTime;
+	for (const TWeakObjectPtr<AActor>& Each : Officers)
+	{
+		const AGTPPoliceOfficer* Officer = Cast<AGTPPoliceOfficer>(Each.Get());
+		if (NearestMetres >= 0.f && Officer && Officer->IsEmptyHanded() && !Officer->IsOutOfAction())
+		{
+			const float Metres = static_cast<float>(FVector::Dist(Officer->GetActorLocation(), Pawn->GetActorLocation())) * WantedCmToM;
+			Look.NearestEmptyHandedMetres = Look.NearestEmptyHandedMetres < 0.f ? Metres : FMath::Min(Look.NearestEmptyHandedMetres, Metres);
+		}
+	}
 	Look.bUnderFire = GTPPoliceTactics::ShootsOnSight(GTPPoliceTactics::FSettings(), State.GetStars(), IsPlayerAggressive());
 	return Look;
 }

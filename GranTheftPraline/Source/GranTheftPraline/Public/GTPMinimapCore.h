@@ -57,6 +57,9 @@ struct FMapData
 	/** One label per street name, at the middle of its longest polyline. */
 	std::vector<FMapLabel> BuildStreetLabels() const;
 
+	/** The name of the street nearest to a point, within MaxCm of its middle line; empty when none. */
+	std::string NearestStreet(FVec2 Point, float MaxCm) const;
+
 	/** Parses the file written by tools/ui/minimap.py; returns the number of polylines kept. */
 	int ParseCsv(std::string_view Text);
 };
@@ -210,6 +213,34 @@ inline std::vector<FMapLabel> FMapData::BuildStreetLabels() const
 		Out.push_back({Name, Best[Name].Middle});
 	}
 	return Out;
+}
+
+inline std::string FMapData::NearestStreet(FVec2 Point, float MaxCm) const
+{
+	std::string Name;
+	float Best = MaxCm;
+	for (const FMapLine& Line : Lines)
+	{
+		if (Line.Name.empty() || (Line.Kind != EMapKind::RoadMajor && Line.Kind != EMapKind::RoadMinor))
+		{
+			continue;
+		}
+		for (std::size_t i = 1; i < Line.Points.size(); ++i)
+		{
+			const FVec2 A = Line.Points[i - 1];
+			const float Dx = Line.Points[i].X - A.X;
+			const float Dy = Line.Points[i].Y - A.Y;
+			const float Square = Dx * Dx + Dy * Dy;
+			const float T = Square > 0.f ? std::min(1.f, std::max(0.f, ((Point.X - A.X) * Dx + (Point.Y - A.Y) * Dy) / Square)) : 0.f;
+			const float Away = std::hypot(Point.X - A.X - Dx * T, Point.Y - A.Y - Dy * T);
+			if (Away <= Best)
+			{
+				Best = Away;
+				Name = Line.Name;
+			}
+		}
+	}
+	return Name;
 }
 
 /** Round view of the map: where the player is, where they look, how much street the disc shows. */

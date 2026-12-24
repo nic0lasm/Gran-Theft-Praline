@@ -469,6 +469,12 @@ later (`CrowdNeckTuckCm`): skin at their shoulders on most pictures; an open col
 depth, for comparison. To be judged on pictures: no skin below the collar while walking, running, aiming and turning,
 and no gap between neck and collar.
 
+24/12: with the arm held out for a punch, a triangle of skin still came through the right shoulder. The strip that
+`NeckOffset` pulls in is the lowest tenth of the head's texture, under the clothes; it turns with the arm. It now goes from
+4 to 8 cm deep (`PlayerNeckTuckArmsUpCm`) as an upper arm rises from 35 to 65 degrees off the vertical
+(`GTPTuckNeckForArms`). `-PlayerNeckTuckArmsUp=4` goes back. Not seen in the game when written: look at the shoulder in a
+punch, and at the collar for a gap.
+
 ## 11. Foot Placement assertion (2026-11-14)
 
 Candidate 35, `-GTARun` in the editor: 6/6, then 20 s later, the player aiming at a standstill with three officers

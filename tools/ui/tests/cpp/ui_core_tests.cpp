@@ -211,6 +211,9 @@ static void TestMinimap()
 	// One label per name, at the middle of the longest polyline (the 1000 cm one).
 	const std::vector<FMapLabel> Labels = Data.BuildStreetLabels();
 	CHECK(Labels.size() == 1 && Labels[0].Text == "Rue Test" && Near(Labels[0].Position.X, 500.f) && Near(Labels[0].Position.Y, 0.f));
+	// The street of a place: the nearest named one, not further than asked.
+	CHECK(Data.NearestStreet({500.f, 900.f}, 2000.f) == "Rue Test");
+	CHECK(Data.NearestStreet({500.f, 90000.f}, 2000.f).empty());
 
 	FMapView Near2;
 	Near2.Center = {500.f, 0.f};

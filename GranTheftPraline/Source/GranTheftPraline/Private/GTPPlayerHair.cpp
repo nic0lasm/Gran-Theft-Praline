@@ -269,3 +269,50 @@ void GTPTuckPlayerNeck(AActor* Visual, float Cm)
 	}
 	UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: %d head materials, shoulders of the head mesh %.1f cm under the clothes (were %.1f)"), Tucked, Cm, -WasOffset);
 }
+
+void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float& Shown)
+{
+	if (!Visual || !Pose || RestCm <= 0.f || ArmsUpCm <= RestCm)
+	{
+		return;
+	}
+	const TCHAR* const Arms[2][2] = {{TEXT("upperarm_l"), TEXT("lowerarm_l")}, {TEXT("upperarm_r"), TEXT("lowerarm_r")}};
+	float Highest = 0.f;
+	for (const auto& Arm : Arms)
+	{
+		if (Pose->GetBoneIndex(Arm[0]) == INDEX_NONE || Pose->GetBoneIndex(Arm[1]) == INDEX_NONE)
+		{
+			return;
+		}
+		const FVector Along = (Pose->GetSocketLocation(Arm[1]) - Pose->GetSocketLocation(Arm[0])).GetSafeNormal();
+		Highest = FMath::Max(Highest, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(-Along.Z), -1.f, 1.f))));
+	}
+	// Walking and running swing the upper arm by 30 degrees or so: nothing moves then.
+	const float Cm = FMath::Lerp(RestCm, ArmsUpCm, FMath::SmoothStep(35.f, 65.f, Highest));
+	if (FMath::Abs(Cm - Shown) < 0.1f)
+	{
+		return;
+	}
+	const bool bFirst = Shown < 0.f;
+	Shown = Cm;
+	int32 Moved = 0;
+	TArray<USkeletalMeshComponent*> Skins;
+	Visual->GetComponents(Skins);
+	for (const USkeletalMeshComponent* Skin : Skins)
+	{
+		for (int32 Slot = 0; Skin && Slot < Skin->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInstanceDynamic* Head = Cast<UMaterialInstanceDynamic>(Skin->GetMaterial(Slot));
+			float Offset = 0.f;
+			if (Head && Head->GetScalarParameterValue(FHashedMaterialParameterInfo(NeckOffsetName), Offset))
+			{
+				Head->SetScalarParameterValue(NeckOffsetName, -Cm);
+				++Moved;
+			}
+		}
+	}
+	if (bFirst)
+	{
+		UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: follows the arms, %.1f cm under the clothes when they hang, %.1f cm held out (%d head materials)"), RestCm, ArmsUpCm, Moved);
+	}
+}

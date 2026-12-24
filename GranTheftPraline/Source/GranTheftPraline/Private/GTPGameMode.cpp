@@ -720,6 +720,14 @@ void AGTPGameMode::ApplyPlayerVisual(APawn* Pawn)
 	float NeckTuck = PlayerNeckTuckCm;
 	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuck="), NeckTuck);
 	GTPTuckPlayerNeck(Visual, NeckTuck);
+	float NeckArmsUp = PlayerNeckTuckArmsUpCm;
+	FParse::Value(FCommandLine::Get(), TEXT("PlayerNeckTuckArmsUp="), NeckArmsUp);
+	TSharedRef<float> NeckShown = MakeShared<float>(-1.f);
+	GetWorldTimerManager().SetTimer(PlayerNeckTimer, FTimerDelegate::CreateLambda([WeakVisual, WeakPawn, NeckTuck, NeckArmsUp, NeckShown]()
+	{
+		const ACharacter* Hero = Cast<ACharacter>(WeakPawn.Get());
+		GTPTuckNeckForArms(WeakVisual.Get(), Hero ? Hero->GetMesh() : nullptr, NeckTuck, NeckArmsUp, *NeckShown);
+	}), 0.033f, true, 0.5f);
 	FTimerHandle Later;
 	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateLambda([Enforce]() { Enforce(TEXT("after 1.5 s")); }), 1.5f, false);
 	FTimerHandle Latest;

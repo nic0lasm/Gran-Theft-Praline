@@ -46,8 +46,15 @@ fast, when he runs off. While the police do not shoot at him (one star, two when
 keeps within 2.6 m of a runner arrests him all the same. An officer who shoots now stops 5.5 m away instead of 2, follows
 once the player is 8.5 m away, and comes up to him when he gives up. Computed (`bullet_body_test`), one fight in twenty
 is shorter: at four stars 22 s for a player who runs, 11 s for one who stands and shoots; at five 13 and 6 s. The damage is
-unchanged. Log: `wanted: arrest: on foot at N km/h, police N m away, last aim, shot or blow N s before`. **Not compiled
-nor played when written.**
+unchanged. Log: `wanted: arrest: on foot at N km/h, police N m away, last aim, shot or blow N s before`. Played on
+24/12: arrested when still, never while running, from one to five stars; running he lasts over 61 s at three stars, 39 s
+at four, 30 s at five.
+
+**An officer with no round left seizes him.** In the same runs officers who had shot all their rounds (48) stayed 1 or
+2 m from a running player for 23 s, neither shooting nor arresting him. They now carry 108 (`NpcPistolReserve`), and one
+who has none left, or whose gun was knocked out of his hand, puts it away, comes to 0.9 m and arrests a player who has
+not fought for 2 s, though he runs, after three seconds within 2.6 m. Log: `police: officer has nothing left to shoot
+with`. Not played when written.
 
 **Officers on foot shove no car.** Gate 99's long take, 97 to 107 s: the stolen car stands empty on place Bellecour
 (the player gave himself up), two officers run to it and along it, and it goes sideways at 35 km/h, onto its roof and

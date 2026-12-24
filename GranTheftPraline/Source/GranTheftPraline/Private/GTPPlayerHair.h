@@ -4,6 +4,7 @@
 
 class AActor;
 class UPrimitiveComponent;
+class USkeletalMeshComponent;
 class UTexture;
 
 /**
@@ -28,3 +29,10 @@ void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* Gro
  * does not move.
  */
 void GTPTuckPlayerNeck(AActor* Visual, float Cm);
+
+/**
+ * The same, by how high the arms are: RestCm while they hang, ArmsUpCm once one of them is held out (a punch, the guard,
+ * the gun), for the shoulder of the head mesh then turns with the arm and its skin came through the sweater. Pose: a mesh
+ * with the arms' bones. Shown: the depth on the materials now, kept by the caller (negative: not set yet).
+ */
+void GTPTuckNeckForArms(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float& Shown);

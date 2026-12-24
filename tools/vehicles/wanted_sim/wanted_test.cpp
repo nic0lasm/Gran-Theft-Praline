@@ -56,6 +56,15 @@ int main()
 		CHECK(ArrestedAfter(1, OnFoot(5.f, 15.f)) < 0.f);
 		CHECK(ArrestedAfter(1, OnFoot(2.2f, 15.f)) > 0.f);
 		CHECK(ArrestedAfter(1, OnFoot(2.2f, 15.f, 0.5f)) < 0.f);
+		// An officer with no round left seizes a runner though the others shoot; not one who fights, nor from further.
+		FGTPArrestLook Seized = OnFoot(1.5f, 18.f);
+		Seized.NearestEmptyHandedMetres = 1.5f;
+		CHECK(ArrestedAfter(4, Seized) > 2.8f && ArrestedAfter(4, Seized) < 3.2f);
+		Seized.SinceFight = 0.5f;
+		CHECK(ArrestedAfter(4, Seized) < 0.f);
+		Seized = OnFoot(1.5f, 18.f);
+		Seized.NearestEmptyHandedMetres = 4.f;
+		CHECK(ArrestedAfter(4, Seized) < 0.f);
 		// The switch: as before.
 		CHECK(ArrestedAfter(4, OnFoot(5.f, 18.f, 0.f), false) > 0.f);
 		// He stops for two seconds and runs again: what had filled goes down, not to nothing at once.

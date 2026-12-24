@@ -34,7 +34,7 @@ float Survive(const FFight& F, unsigned Seed, int& Shots, int& OnHim)
 {
 	const GTPPoliceTactics::FSettings Tactics;
 	const GTPWeapon::FSpec Pistol;
-	std::vector<GTPWeapon::FState> Guns(static_cast<std::size_t>(F.Officers), GTPWeapon::MakeState(Pistol, 36));
+	std::vector<GTPWeapon::FState> Guns(static_cast<std::size_t>(F.Officers), GTPWeapon::MakeState(Pistol, 96));
 	std::vector<float> Wait;
 	for (int I = 0; I < F.Officers; ++I)
 	{

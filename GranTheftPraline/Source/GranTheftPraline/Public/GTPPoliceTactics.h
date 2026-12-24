@@ -34,6 +34,8 @@ namespace GTPPoliceTactics
 		float FireHold = 550.f;
 		/** Once there he does not follow before the man is this much further. */
 		float HoldSlack = 300.f;
+		/** How near he comes to a man he can only seize with his hands (no round left, or his gun is gone). */
+		float SeizeHold = 90.f;
 	};
 
 	/** What the police do at each level (1 to 5): the escalation the player feels. */
@@ -321,8 +323,12 @@ namespace GTPPoliceTactics
 	}
 
 	/** Where he stops: he shoots from FireHold, within the arrest's 7 m, and comes up to a man who gives up. */
-	inline float HoldRange(const FSettings& S, bool bShoots, bool bGivesUp, bool bHolding)
+	inline float HoldRange(const FSettings& S, bool bShoots, bool bGivesUp, bool bHolding, bool bSeizes = false)
 	{
+		if (bSeizes && !bGivesUp)
+		{
+			return S.SeizeHold;
+		}
 		const float Range = bShoots && !bGivesUp ? S.FireHold : S.ArrestHold;
 		return Range > S.ArrestHold && bHolding ? Range + S.HoldSlack : Range;
 	}

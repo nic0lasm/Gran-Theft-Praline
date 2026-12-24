@@ -5,6 +5,7 @@
 #include "GTPCombatMelee.h"
 #include "GTPHitReaction.h"
 #include "GTPLog.h"
+#include "GTPMinimap.h"
 #include "GTPPedestrians.h"
 #include "GTPPoliceOfficer.h"
 #include "GTPRagdoll.h"
@@ -774,6 +775,7 @@ void UGTPCombatSubsystem::OnHealthDied(UGTPHealthComponent* Health, EGTPDamageCa
 	}
 	DeadPawn = Pawn;
 	DeathLocation = Pawn->GetActorLocation();
+	DiedAt = GetWorld()->GetTimeSeconds();
 	if (UGTPWeaponComponent* Weapon = Pawn->FindComponentByClass<UGTPWeaponComponent>())
 	{
 		Weapon->SetDrawn(false);
@@ -900,7 +902,22 @@ void UGTPCombatSubsystem::RespawnPlayer()
 	// "None" was read as a failure at gates 64 to 67: it only meant no hospital point in the map.
 	GTP_TRACE(LogGTPCombat, TEXT("combat: player respawned at %s"), HospitalName.IsNone()
 		? TEXT("the player start (no hospital point in the map)") : *HospitalName.ToString());
+	// The place he really came back at: the player start may stand in for a refused spot.
+	const UGTPMinimapSubsystem* Map = World->GetSubsystem<UGTPMinimapSubsystem>();
+	RespawnStreet = Map ? Map->GetStreetAt(PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : Where.GetLocation()) : FString();
+	RespawnedAt = World->GetTimeSeconds();
 	OnPlayerRespawned.Broadcast(Where.GetLocation(), HospitalName);
+}
+
+float UGTPCombatSubsystem::GetSecondsDead() const
+{
+	return DeadPawn.IsValid() && GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - DiedAt) : -1.f;
+}
+
+float UGTPCombatSubsystem::GetSecondsSinceRespawn(FString& OutStreet) const
+{
+	OutStreet = RespawnStreet;
+	return RespawnedAt >= 0.0 && GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - RespawnedAt) : -1.f;
 }
 
 float UGTPCombatSubsystem::GetSecondsSincePlayerHit(bool& bKilled) const
