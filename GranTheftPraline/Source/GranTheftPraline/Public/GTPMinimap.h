@@ -88,6 +88,9 @@ public:
 
 	bool HasData() const { return Data.Lines.size() > 0; }
 
+	/** The name of the street at a place of the world (its middle line within MaxCm); empty when none. */
+	FString GetStreetAt(const FVector& Where, float MaxCm = 6000.f) const;
+
 private:
 	void LoadData();
 	/** Keeps the route current: arrival, leaving the route, first computation. */

@@ -369,6 +369,10 @@ Lyra n'est repris : Lyra repose sur GAS et ShooterCore, que l'ADR-0011 écarte. 
 
 Images de l'essai des activités : « Vous êtes mort », et le héros debout à côté de sa voiture, la vie à zéro. Le corps était jeté à terre par ce qui le frappe (une balle, une voiture, une chute dure) ; une mort par la santé seule (le coup de poing d'un conducteur ou d'un passant, une petite chute, le coup mortel des essais) le laissait debout pendant les 6 s avant le retour. `UGTPCombatSubsystem::DropDeadPlayer` le fait maintenant tomber à l'image suivante quand rien d'autre ne l'a fait, quel que soit le nombre de corps déjà en train de tomber. Et un personnage mort dont la physique s'arrête garde sa pose : l'animation le reprenait, et il se relevait. Dans le journal : `combat: the dead player falls where he stood` (ou `falls with what killed him`). `-MissionTest` le mesure : `death FAILED: dead on his feet` si son bassin est à plus de 75 cm de la rue deux secondes après.
 
+L'écran le dit depuis le 24/12 : « Vous êtes mort » de 1,8 s après la chute jusqu'au retour, puis pendant 5 s « Vous
+repartez de : <rue> » (la rue nommée la plus proche sur la carte, à moins de 60 m ; le point de départ sinon). Une
+activité perdue par cette mort garde sa propre carte, seule. Pas joué à l'écriture.
+
 ## Les coups de poing se voient (24/12/2026)
 
 Trois séquences sur le squelette du joueur, jouées dans la couche du haut du corps, dans l'ordre de l'enchaînement. Leurs chemins, l'instant où le poing arrive (`HitSeconds`), leur vitesse et le temps entre le clic et le coup sont dans `[/Script/GranTheftPraline.GTPCombatMeleeComponent]` de `DefaultGame.ini` ; le clip démarre de sorte que le poing arrive quand le coup porte. Un conducteur qui se défend fait le même geste. Un clip absent n'empêche jamais le coup. L'aide ne parle de frapper que si un clip est là, et ne parle plus de se protéger, faute de pose de garde. Journal : « melee: 3 of 3 punches loaded », « melee: punch N played », « melee: punch N seen » (l'écart entre le poing et le coup).

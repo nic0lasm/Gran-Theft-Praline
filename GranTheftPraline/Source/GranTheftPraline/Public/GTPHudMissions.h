@@ -26,6 +26,9 @@ namespace GTPHudMissions
 
 	void Draw(UCanvas* Canvas, const APlayerController* Controller, float Scale);
 
+	/** An activity was lost by the player's death: its result card says so itself. */
+	bool TellsDeath(const UWorld* World);
+
 	/** Key pressed: true when the missions took it (start, retry, give up, continue). */
 	bool HandleKey(APlayerController* Controller, const FKey& Key);
 }

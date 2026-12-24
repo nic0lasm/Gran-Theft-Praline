@@ -139,6 +139,11 @@ public:
 	/** HUD hit marker: seconds since the player last hit someone, and whether that hit killed. */
 	float GetSecondsSincePlayerHit(bool& bKilled) const;
 
+	/** HUD: seconds since the player died, while he waits to be back; negative when he is alive. */
+	float GetSecondsDead() const;
+	/** HUD: seconds since he came back after a death, and the street he came back in (may be empty). Negative: never died. */
+	float GetSecondsSinceRespawn(FString& OutStreet) const;
+
 	FGTPShotFired OnShotFired;
 	FGTPDamageDealt OnDamageDealt;
 	FGTPPawnKilled OnPawnKilled;
@@ -269,6 +274,9 @@ private:
 	TWeakObjectPtr<APawn> EquippedPawn;
 	TWeakObjectPtr<APawn> DeadPawn;
 	FVector DeathLocation = FVector::ZeroVector;
+	double DiedAt = -1.0;
+	double RespawnedAt = -1.0;
+	FString RespawnStreet;
 	TArray<double> LiveImpactEnds;
 	TArray<TWeakObjectPtr<class UDecalComponent>> BloodPools;
 	TArray<TWeakObjectPtr<class UDecalComponent>> BulletHoles;

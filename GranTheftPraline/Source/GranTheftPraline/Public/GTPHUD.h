@@ -58,6 +58,8 @@ private:
 	void DrawReticle(float Scale, float Opacity);
 	/** Wanted stars top right, search and arrest bars, "arrested" banner (docs/gameplay/wanted.md). */
 	void DrawWanted(float Scale);
+	/** "You died", then the street he starts again from; left to the activity's own card when one was lost by it. */
+	void DrawDeath(float Scale);
 	void DrawPrompts(float Scale, float DeltaTime, float BottomOffset);
 	void DrawMessage(float Scale);
 	float TextScaleFor(const UFont* Font, float Scale) const;

@@ -160,6 +160,11 @@ void UGTPMinimapSubsystem::LoadData()
 	GTP_TRACE(LogGTPMinimap, TEXT("minimap: on (%d polylines from %s)"), Kept, *Path);
 }
 
+FString UGTPMinimapSubsystem::GetStreetAt(const FVector& Where, float MaxCm) const
+{
+	return UTF8_TO_TCHAR(Data.NearestStreet({static_cast<float>(Where.X), static_cast<float>(Where.Y)}, MaxCm).c_str());
+}
+
 void UGTPMinimapSubsystem::GetLayout(const UCanvas* Canvas, float Scale, FVector2D& OutCentre, float& OutRadius)
 {
 	OutRadius = RadiusAt1080 * Scale;

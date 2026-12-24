@@ -347,9 +347,13 @@ is taken: Lyra stands on GAS and ShooterCore, which ADR-0011 leaves out. We take
 
 Pictures of the activity test: "You died", and the hero standing next to his car, his health at zero. The body was dropped by what hits it (a bullet, a car, a hard landing); a death by the health alone (a punch from a driver or a passer-by, a light landing, the lethal blow of the tests) left him on his feet for the 6 s before the respawn. `UGTPCombatSubsystem::DropDeadPlayer` now drops him on the next frame when nothing else did, whatever the number of bodies already falling. And a dead character whose physics stops keeps its pose: the animation took it back, and it stood up again. In the log: `combat: the dead player falls where he stood` (or `falls with what killed him`). `-MissionTest` measures it: `death FAILED: dead on his feet` when his pelvis is over 75 cm from the street two seconds after.
 
+The screen says it since 24/12: "You died" from 1.8 s after the fall until he is back, then for 5 s "You start again
+from: <street>" (the nearest named street of the map, within 60 m; the starting point when none). An activity lost by the
+death keeps its own card, alone. Not played when written.
+
 ## Punches can be seen (2026-12-24)
 
-Three sequences on the player's skeleton, played in the upper-body layer in the order of the combo. They, the moment the fist arrives (`HitSeconds`), their speed and the time from the click to the blow are in `[/Script/GranTheftPraline.GTPCombatMeleeComponent]` of `DefaultGame.ini`; the clip starts so that the fist arrives when the blow lands. A driver who fights back makes the same gesture. A missing clip never stops the blow. The help names the punch only when a clip is there, and no longer names the guard, which has no pose yet. Log: "melee: 3 of 3 punches loaded", "melee: punch N played", "melee: punch N seen" (the gap between the fist and the blow).
+Three sequences on the player's skeleton, played in the upper-body layer in the order of the combo. Their paths, the moment the fist arrives (`HitSeconds`), their speed and the time from the click to the blow are in `[/Script/GranTheftPraline.GTPCombatMeleeComponent]` of `DefaultGame.ini`; the clip starts so that the fist arrives when the blow lands. A driver who fights back makes the same gesture. A missing clip never stops the blow. The help names the punch only when a clip is there, and no longer names the guard, which has no pose yet. Log: "melee: 3 of 3 punches loaded", "melee: punch N played", "melee: punch N seen" (the gap between the fist and the blow).
 
 ## Bullets hit people (2026-12-24)
 

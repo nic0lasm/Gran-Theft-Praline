@@ -1,10 +1,12 @@
 #include "GTPHUD.h"
 
 #include "GTPCameraModeComponent.h"
+#include "GTPCombat.h"
 #include "GTPHudCombat.h"
 #include "GTPHudMissions.h"
 #include "GTPHudMoney.h"
 #include "GTPInteraction.h"
+#include "GTPLocalization.h"
 #include "GTPMinimap.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicle.h"
@@ -94,6 +96,7 @@ void AGTPHUD::DrawHUD()
 	const float DrivingHeight = DrawDriving(Scale);
 	DrawPrompts(Scale, DeltaTime, DrivingHeight);
 	DrawWanted(Scale);
+	DrawDeath(Scale);
 	GTPHudMissions::Draw(Canvas, PC, Scale);
 	GTPHudMoney::Draw(Canvas, PC, Scale);
 	DrawMessage(Scale);
@@ -244,6 +247,36 @@ void AGTPHUD::DrawMessage(float Scale)
 	const float Pad = 10.f * Scale;
 	GTPDrawRect(Canvas, Position - FVector2D(Pad * 1.5f, Pad), Size + FVector2D(Pad * 3.f, Pad * 2.f), PanelColor);
 	GTPDrawText(Canvas, Font, Message, Position, TextScale, TextColor, true);
+}
+
+void AGTPHUD::DrawDeath(float Scale)
+{
+	const UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
+	const UFont* Font = GEngine ? GEngine->GetLargeFont() : nullptr;
+	if (!Combat || !Font || GTPHudMissions::TellsDeath(GetWorld()))
+	{
+		return;
+	}
+	// He is seen to fall first; then, back on his feet, where he is, long enough to be read.
+	constexpr float FallSeconds = 1.8f;
+	constexpr float BackSeconds = 5.f;
+	const float Dead = Combat->GetSecondsDead();
+	FString Street;
+	const float Back = Combat->GetSecondsSinceRespawn(Street);
+	const bool bDead = Dead >= FallSeconds;
+	if (!bDead && (Dead >= 0.f || Back < 0.f || Back > BackSeconds))
+	{
+		return;
+	}
+	const FText Line = bDead ? GTPLoc("hud.died")
+		: Street.IsEmpty() ? GTPLoc("hud.back_start") : FText::Format(GTPLoc("hud.back_street"), FText::FromString(Street));
+	const float FontHeight = FMath::Max(1.f, static_cast<float>(MeasureText(Font, FText::FromString(TEXT("Ag")), 1.f).Y));
+	const float TextScale = (bDead ? 60.f : 32.f) * Scale / FontHeight;
+	const FVector2D Size = MeasureText(Font, Line, TextScale);
+	const FVector2D Pad(18.f * Scale, 8.f * Scale);
+	const FVector2D At((Canvas->ClipX - Size.X) * 0.5f, Canvas->ClipY * 0.22f);
+	GTPDrawRect(Canvas, At - Pad, Size + Pad * 2.f, PanelColor);
+	GTPDrawText(Canvas, Font, Line, At, TextScale, bDead ? FLinearColor(0.95f, 0.25f, 0.2f) : TextColor, true);
 }
 
 void AGTPHUD::DrawWanted(float Scale)

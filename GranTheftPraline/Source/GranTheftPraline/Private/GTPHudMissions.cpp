@@ -444,10 +444,17 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 	return false;
 }
 
+bool GTPHudMissions::TellsDeath(const UWorld* World)
+{
+	const UGTPMissionSubsystem* Missions = World ? UGTPMissionSubsystem::Get(World) : nullptr;
+	return Missions && Missions->HasResult() && Missions->GetResultReason() == FName(TEXT("player.died"));
+}
+
 #else // no mission subsystem in this build
 
 void GTPHudMissions::Update(const UWorld*, const APlayerController*) {}
 void GTPHudMissions::Draw(UCanvas*, const APlayerController*, float) {}
 bool GTPHudMissions::HandleKey(APlayerController*, const FKey&) { return false; }
+bool GTPHudMissions::TellsDeath(const UWorld*) { return false; }
 
 #endif
