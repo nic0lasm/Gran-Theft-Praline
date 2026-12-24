@@ -75,6 +75,8 @@ public:
 
 	/** The walkways he goes by to where he does not see the player (GTPPoliceFoot.h); none: straight, round what he meets. */
 	void SetWalkways(const TSharedPtr<GTPWalk::FGraph>& InWalkways) { Walkways = InWalkways; }
+	/** Nothing left to shoot with (no round, or the gun was knocked out of his hand): he goes for the player to seize him. */
+	bool IsEmptyHanded() const;
 	/** Dead or on the ground: he is not on his way to anybody. */
 	bool IsOutOfAction() const;
 	/** Seconds spent far from the player (AGTPPoliceDirector::DropLeftOfficers). */
@@ -163,6 +165,8 @@ private:
 	/** Standing on a car (it drove into him, or he got out onto it): he jumps off, to the side. */
 	void GetOffCars();
 	float NextJumpOffTime = 0.f;
+	/** Told once in the log that he has nothing left to shoot with. */
+	bool bEmptyTold = false;
 	int32 JumpsOff = 0;
 	/** Puts the uniform on; false when there is none to put on (the body the lite driver chose stays). */
 	bool WearUniform();

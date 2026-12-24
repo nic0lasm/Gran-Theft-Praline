@@ -81,6 +81,8 @@ struct FGTPArrestLook
 	float SinceFight = 1000.f;
 	/** The police shoot at him at this level (GTPPoliceTactics::ShootsOnSight). */
 	bool bUnderFire = false;
+	/** The nearest officer with no round left (m), who can only seize him; negative: none. */
+	float NearestEmptyHandedMetres = -1.f;
 };
 
 enum class EGTPWantedPhase
@@ -197,7 +199,10 @@ public:
 	/** Returns true when the player is arrested this step. What had filled goes down again while he runs or fights. */
 	bool UpdateArrest(float DeltaSeconds, const FGTPArrestLook& Look)
 	{
-		const bool bHeld = Look.bOnFoot && !Look.bUnderFire && Look.SinceFight >= Settings.QuietSeconds && Look.NearestPoliceMetres <= Settings.TouchRange;
+		// Seized though he runs: by anybody while the police do not shoot, by an officer with no round left at any level.
+		const bool bSeized = Look.NearestEmptyHandedMetres >= 0.f && Look.NearestEmptyHandedMetres <= Settings.TouchRange;
+		const bool bHeld = Look.bOnFoot && Look.SinceFight >= Settings.QuietSeconds
+			&& (bSeized || (!Look.bUnderFire && Look.NearestPoliceMetres <= Settings.TouchRange));
 		if (GetStars() > 0 && IsPoliceClose(Look) && (GivesUp(Look) || bHeld))
 		{
 			ArrestTime += DeltaSeconds;

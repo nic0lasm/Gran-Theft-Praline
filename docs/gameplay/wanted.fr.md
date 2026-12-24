@@ -47,7 +47,14 @@ violent), un agent qui reste à moins de 2,6 m d'un joueur qui court l'arrête q
 maintenant à 5,5 m au lieu de 2, suit dès que le joueur est à 8,5 m, et vient à lui quand il se rend. Calculé
 (`bullet_body_test`), un combat sur vingt est plus court : à quatre étoiles 22 s pour un joueur qui court, 11 s pour un
 joueur debout qui tire ; à cinq 13 et 6 s. Les dégâts ne changent pas. Journal : `wanted: arrest: on foot at N km/h,
-police N m away, last aim, shot or blow N s before`. **Ni compilé ni joué à l'écriture.**
+police N m away, last aim, shot or blow N s before`. Joué le 24/12 : arrêté quand il est immobile, jamais quand il court,
+d'une à cinq étoiles ; en courant il tient plus de 61 s à trois étoiles, 39 s à quatre, 30 s à cinq.
+
+**Un agent à court de balles le ceinture.** Dans les mêmes parties, des agents qui avaient tiré toutes leurs balles (48)
+restaient à 1 ou 2 m d'un joueur qui courait pendant 23 s, sans tirer ni l'arrêter. Ils en portent maintenant 108
+(`NpcPistolReserve`), et celui qui n'en a plus, ou dont l'arme est tombée sous un coup, la range, vient à 0,9 m et arrête
+un joueur qui ne s'est pas battu depuis 2 s, même s'il court, après trois secondes à moins de 2,6 m. Journal :
+`police: officer has nothing left to shoot with`. Pas joué à l'écriture.
 
 **Les agents à pied ne poussent aucune voiture.** Prise longue de la porte 99, de 97 à 107 s : la voiture volée est
 vide sur la place Bellecour (le joueur s'est rendu), deux agents courent vers elle et la longent, et elle part de côté

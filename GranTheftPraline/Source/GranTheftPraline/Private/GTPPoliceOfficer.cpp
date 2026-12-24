@@ -168,6 +168,11 @@ void AGTPPoliceOfficer::WatchFeet()
 	}
 }
 
+bool AGTPPoliceOfficer::IsEmptyHanded() const
+{
+	return !Weapon || !Weapon->HasAmmo();
+}
+
 void AGTPPoliceOfficer::StandDown()
 {
 	if (bStoodDown)
@@ -517,8 +522,19 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 
 	// Close in until about two metres, then hold (the arrest is the wanted component's, by proximity). A man he shoots
 	// at he shoots from further, and comes up to him once he gives up.
-	const bool bShoots = bSees && GTPPoliceTactics::ShootsOnSight(Tactics, Stars, Wanted->IsPlayerAggressive());
-	const bool bFar = FVector::Dist2D(Here, Goal) > GTPPoliceTactics::HoldRange(Tactics, bShoots, Wanted->DoesPlayerGiveUp(), bHoldsFire);
+	const bool bEmpty = IsEmptyHanded();
+	if (bEmpty && !bEmptyTold)
+	{
+		// He stayed a metre or two from a running player, neither shooting nor arresting him: now he seizes him.
+		bEmptyTold = true;
+		if (Weapon)
+		{
+			Weapon->SetDrawn(false);
+		}
+		GTP_TRACE(LogTemp, TEXT("police: officer has nothing left to shoot with, %.0f m away: goes to seize him (slot %d/%d)"), Distance * 0.01f, SlotIndex, SlotCount);
+	}
+	const bool bShoots = bSees && !bEmpty && GTPPoliceTactics::ShootsOnSight(Tactics, Stars, Wanted->IsPlayerAggressive());
+	const bool bFar = FVector::Dist2D(Here, Goal) > GTPPoliceTactics::HoldRange(Tactics, bShoots, Wanted->DoesPlayerGiveUp(), bHoldsFire, bSees && bEmpty);
 	bHoldsFire = bShoots && !bFar;
 	if (bFar)
 	{
@@ -559,7 +575,7 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 	}
 
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
-	if (Weapon && bSees && GTPPoliceTactics::MayFire(Tactics, Stars, Wanted->IsPlayerAggressive(), Distance, true, FireCooldown))
+	if (Weapon && !bEmpty && bSees && GTPPoliceTactics::MayFire(Tactics, Stars, Wanted->IsPlayerAggressive(), Distance, true, FireCooldown))
 	{
 		const bool bFired = Weapon->FireAt(Player + FVector(0.f, 0.f, 40.f), GTPPoliceTactics::SpreadFactor(Tactics, Stars)
 			* GTPPoliceTactics::TargetSpread(Distance, static_cast<float>(Pawn->GetVelocity().Size2D())));

@@ -256,7 +256,7 @@ protected:
 	UPROPERTY(Config)
 	int32 PlayerCarbineReserve = 90;
 	UPROPERTY(Config)
-	int32 NpcPistolReserve = 36;
+	int32 NpcPistolReserve = 96;
 
 	UPROPERTY(Config)
 	float SwitchSeconds = 0.45f;
