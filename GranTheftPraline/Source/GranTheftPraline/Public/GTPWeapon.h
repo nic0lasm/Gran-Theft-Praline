@@ -283,6 +283,13 @@ private:
 	void SetAimLoop(bool bOn);
 	/** While aiming: starts the aim pose again after a clip ended it. */
 	void KeepAimLoop(float DeltaTime);
+	/**
+	 * The player's back, arms and head follow the view up and down while he aims: the aim pose is one clip, level. Done
+	 * on the pose the pawn's mesh has just taken, before the visible body copies it (-AimLean=0: arms level, as before).
+	 */
+	void LeanIntoAim();
+	/** Asks the pawn's mesh to call LeanIntoAim after each pose; once. */
+	void WatchPose();
 	/** Player with a gun out, every 2 s: where the hands are on the pawn's mesh and on the visible body. */
 	void ProbeHands(float DeltaTime);
 	/** The slot a clip set for Wanted plays in: UpperBodySlot for AnimSlot when the blueprint has that layer. */
@@ -330,6 +337,14 @@ private:
 	bool bLooksLoaded = false;
 	/** Slot the aim loop plays in while it plays (NAME_None = not playing). */
 	FName AimLoopSlot;
+	/** LeanIntoAim: how far he leans now (degrees, up positive), and when that was last brought closer to the view. */
+	float LeanDeg = 0.f;
+	double LeanTime = 0.0;
+	FDelegateHandle LeanHandle;
+	/** The last two poses leant, before and after (the mesh writes two buffers in turn): a bone it did not pose again is put straight first. */
+	TArray<FTransform> StraightPose[2];
+	TArray<FTransform> LeantPose[2];
+	int32 LeanTurn = 0;
 	/** Last slot reported for the full-pose clips (logged when it changes). */
 	FName LoggedClipSlot;
 	/** The person under the player's reticle last time it was looked at (logged when it changes). */

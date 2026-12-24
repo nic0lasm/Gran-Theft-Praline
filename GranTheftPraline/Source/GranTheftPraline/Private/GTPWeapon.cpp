@@ -24,6 +24,9 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
 #include "GTPLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "ReferenceSkeleton.h"
 
 namespace
 {
@@ -107,6 +110,15 @@ void UGTPWeaponComponent::BeginPlay()
 
 void UGTPWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (LeanHandle.IsValid())
+	{
+		const ACharacter* Character = Cast<ACharacter>(GetOwner());
+		if (USkeletalMeshComponent* Own = Character ? Character->GetMesh() : nullptr)
+		{
+			Own->UnregisterOnBoneTransformsFinalizedDelegate(LeanHandle);
+		}
+		LeanHandle.Reset();
+	}
 	if (GunMesh)
 	{
 		GunMesh->DestroyComponent();
@@ -275,6 +287,10 @@ void UGTPWeaponComponent::SetAiming(bool bAim)
 	bAiming = bAim;
 	if (bWas != IsAiming())
 	{
+		if (IsAiming())
+		{
+			WatchPose();
+		}
 		SetAimLoop(IsAiming());
 	}
 	if (bWas && !IsAiming())
@@ -1031,6 +1047,133 @@ void UGTPWeaponComponent::KeepAimLoop(float DeltaTime)
 	}
 }
 
+void UGTPWeaponComponent::WatchPose()
+{
+	static const bool bOn = []
+	{
+		int32 Switch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("AimLean="), Switch);
+		return Switch != 0;
+	}();
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Own = Character ? Character->GetMesh() : nullptr;
+	if (bOn && bPlayerControlled && Own && !LeanHandle.IsValid())
+	{
+		LeanHandle = Own->RegisterOnBoneTransformsFinalizedDelegate(FSimpleDelegate::CreateUObject(this, &UGTPWeaponComponent::LeanIntoAim));
+	}
+}
+
+void UGTPWeaponComponent::LeanIntoAim()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Own = Character ? Character->GetMesh() : nullptr;
+	const USkeletalMesh* Asset = Own ? Own->GetSkeletalMeshAsset() : nullptr;
+	if (!Asset || !GetWorld())
+	{
+		return;
+	}
+	const bool bLeans = IsAiming() && !IsDriveBy() && !Own->IsSimulatingPhysics();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Elapsed = static_cast<float>(FMath::Clamp(Now - LeanTime, 0.0, 0.1));
+	LeanTime = Now;
+	const float View = bLeans ? FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(GetAimRotation().Pitch)), -65.f, 60.f) : 0.f;
+	LeanDeg = FMath::FInterpTo(LeanDeg, View, Elapsed, 14.f);
+	const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
+	// The pose just taken: read next by the visible body and by whatever hangs from a bone.
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(Own->GetComponentSpaceTransforms());
+	const int32 Bones = FMath::Min(Pose.Num(), Skeleton.GetNum());
+	const int32 ArmL = Skeleton.FindBoneIndex(TEXT("upperarm_l"));
+	const int32 ArmR = Skeleton.FindBoneIndex(TEXT("upperarm_r"));
+	const int32 Neck = Skeleton.FindBoneIndex(TEXT("neck_01"));
+	const int32 Back[] = {Skeleton.FindBoneIndex(TEXT("spine_02")), Skeleton.FindBoneIndex(TEXT("spine_03")), Skeleton.FindBoneIndex(TEXT("spine_04"))};
+	if (ArmL == INDEX_NONE || ArmR == INDEX_NONE || ArmL >= Bones || ArmR >= Bones)
+	{
+		return;
+	}
+	// A bone the mesh did not pose this time (not needed at its level of detail, or the same pose given twice) still holds
+	// what was written here: without this it would lean a little more at every frame.
+	int32 Turn = 1 - LeanTurn;
+	for (int32 Before = 0; Before < 2; ++Before)
+	{
+		if (LeantPose[Before].Num() != Bones)
+		{
+			continue;
+		}
+		Turn = Pose[ArmR].Equals(LeantPose[Before][ArmR], 0.0) ? Before : Turn;
+		for (int32 Bone = 0; Bone < Bones; ++Bone)
+		{
+			if (Pose[Bone].Equals(LeantPose[Before][Bone], 0.0))
+			{
+				Pose[Bone] = StraightPose[Before][Bone];
+			}
+		}
+	}
+	if (FMath::Abs(LeanDeg) < 0.5f)
+	{
+		return;
+	}
+	LeanTurn = Turn;
+	StraightPose[Turn] = Pose;
+	StraightPose[Turn].SetNum(Bones);
+	// Of the whole angle, the back takes 0.45 (0.15 at each of three vertebrae) and the arms the rest, the two of them
+	// round the middle of the shoulders so that the hands stay together on the gun. The head takes 0.35 more than the back.
+	const FVector Side = Own->GetComponentTransform().InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
+	const FVector Shoulders = (Pose[ArmL].GetLocation() + Pose[ArmR].GetLocation()) * 0.5;
+	auto TurnRound = [this, &Side](const FVector& Pivot, float Share)
+	{
+		const FQuat Lean(Side, -FMath::DegreesToRadians(static_cast<double>(LeanDeg * Share)));
+		return FTransform(Lean, Pivot - Lean.RotateVector(Pivot));
+	};
+	int32 Vertebrae = 0;
+	for (const int32 Bone : Back)
+	{
+		Vertebrae += Bone != INDEX_NONE ? 1 : 0;
+	}
+	const float BackShare = Vertebrae > 0 ? 0.45f / static_cast<float>(Vertebrae) : 0.f;
+	// Parents come before their children: each bone moves as its parent did, and the ones above turn some more.
+	TArray<FTransform, TInlineAllocator<256>> Moved;
+	Moved.SetNum(Bones);
+	TArray<bool, TInlineAllocator<256>> bMoves;
+	bMoves.SetNumZeroed(Bones);
+	for (int32 Bone = 0; Bone < Bones; ++Bone)
+	{
+		const int32 Parent = Skeleton.GetParentIndex(Bone);
+		const bool bWithParent = Parent != INDEX_NONE && bMoves[Parent];
+		Moved[Bone] = bWithParent ? Moved[Parent] : FTransform::Identity;
+		bMoves[Bone] = bWithParent;
+		float Share = 0.f;
+		FVector Pivot = Pose[Bone].GetLocation();
+		if (Bone == ArmL || Bone == ArmR)
+		{
+			Share = 1.f - BackShare * static_cast<float>(Vertebrae);
+			Pivot = Shoulders;
+		}
+		else if (Bone == Neck)
+		{
+			Share = 0.35f;
+		}
+		else if (Bone == Back[0] || Bone == Back[1] || Bone == Back[2])
+		{
+			Share = BackShare;
+		}
+		if (Share > 0.f)
+		{
+			Moved[Bone] = Moved[Bone] * TurnRound(Moved[Bone].TransformPosition(Pivot), Share);
+			bMoves[Bone] = true;
+		}
+	}
+	for (int32 Bone = 0; Bone < Bones; ++Bone)
+	{
+		if (bMoves[Bone])
+		{
+			Pose[Bone] = Pose[Bone] * Moved[Bone];
+			Pose[Bone].NormalizeRotation();
+		}
+	}
+	LeantPose[Turn] = Pose;
+	LeantPose[Turn].SetNum(Bones);
+}
+
 void UGTPWeaponComponent::ProbeHands(float DeltaTime)
 {
 	// Every 2 s with a gun out (player on foot): does the visible body hold the pose the pawn's mesh has?
@@ -1070,6 +1213,24 @@ void UGTPWeaponComponent::ProbeHands(float DeltaTime)
 		IsAiming() ? TEXT("aim") : TEXT("hip"), *Slot.ToString(), Anim->IsSlotActive(Slot) ? 1 : 0,
 		Anim->GetSlotMontageGlobalWeight(Slot), *UpperBodySlot.ToString(), Anim->GetSlotNodeGlobalWeight(UpperBodySlot),
 		*Describe(Own), *Describe(FindVisibleBody()));
+
+	// Do the arms point where he looks? From the middle of the shoulders to the right hand, against the view.
+	if (IsAiming())
+	{
+		auto ArmPitch = [&Forward](const USkeletalMeshComponent* Mesh) -> double
+		{
+			static const FName ArmL(TEXT("upperarm_l"));
+			static const FName ArmR(TEXT("upperarm_r"));
+			if (!Mesh || Mesh->GetBoneIndex(ArmL) == INDEX_NONE || Mesh->GetBoneIndex(ArmR) == INDEX_NONE || Mesh->GetBoneIndex(HandR) == INDEX_NONE)
+			{
+				return 0.0;
+			}
+			const FVector Reach = Mesh->GetSocketLocation(HandR) - (Mesh->GetSocketLocation(ArmL) + Mesh->GetSocketLocation(ArmR)) * 0.5;
+			return FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, FVector::DotProduct(Reach, Forward)));
+		};
+		GTP_TRACE(LogGTPCombat, TEXT("weapon: aim lean: view %.0f degrees up, leans %.0f, arms at %.0f on the pawn and %.0f on the body"),
+			FRotator::NormalizeAxis(GetAimRotation().Pitch), LeanDeg, ArmPitch(Own), ArmPitch(FindVisibleBody()));
+	}
 
 	// The framing: where the heads and the camera are from the capsule's centre (a head under the frame means a
 	// camera too high or pitched up, or a body sunk under the capsule).

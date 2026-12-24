@@ -125,6 +125,11 @@ legs back when he comes back.
   told it. `UGTPFootResponseComponent::TurnFeet` does; `-AimTurn=0`: feet left alone, as before. The log says after each
   aim: `on foot: aimed 6.0 s on the spot, hips 58 degrees off the view at most, 0.0 s beyond 70`. And the arms come down
   with the gun put away (`UGTPWeaponComponent::SetDrawn`): they stayed up during an arrest and after it.
+- **His arms follow the view up and down.** The aim pose is one clip, level: aiming at a roof, the bullet went there and
+  the gun stayed level. The pose of the pawn's mesh is now bent before the visible body copies it: the back takes 45 % of
+  the angle, the arms the rest round the middle of the shoulders, so that both hands stay on the gun
+  (`UGTPWeaponComponent::LeanIntoAim`). The log compares the angle of the view and that of the arms every 2 s:
+  `weapon: aim lean: ...`. `-AimLean=0`: level, as before. Neither compiled nor seen when written.
 - **The car hardly slides**: 2 degrees at most in a corner. If the player finds it glued to the road, the grip of the rear
   tyres is the first setting to go back to.
 - The first runs, in a street, had shown a spin at the handbrake turn (143 to 148 degrees, rolling backwards): the helps
