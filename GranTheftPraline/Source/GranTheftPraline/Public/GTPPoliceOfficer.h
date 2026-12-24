@@ -161,6 +161,12 @@ private:
 	bool bStandsStill = false;
 	bool bRunLoopOn = true;
 	bool bStoodDown = false;
+	/** Says once how far his feet are from the ground, measured on his bones. */
+	void WatchFeet();
+	bool bFeetTold = false;
+	bool bDeadTold = false;
+	int32 FeetLooks = 0;
+	float LowestFootCm = 0.f;
 
 	/** The garments, the face and the rigid pieces. */
 	UPROPERTY(Transient)
