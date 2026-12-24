@@ -426,6 +426,13 @@ les façades : les modules du kit qui ne sont pas des boutiques, ou fermées, so
 leur téléphone, certains à deux ou trois pour parler, chacun à son tour. Celui qui s'arrête quitte sa ligne, marche jusqu'à sa
 place, y reste 6 à 90 s et revient ; les autres le contournent comme un banc. Un tir, une voiture ou un accident passe avant.
 
+Une façade photographiée (`/PhotoFronts/`) est un seul modèle, dont le nom ne distingue pas une vitrine d'un porche : on s'y
+arrêtait n'importe où. `tools/pedestrians/shop_windows.py` lit les vitrages dans les fichiers `<îlot>.glb` importés et écrit
+`Content/City/Pedestrians/<carte>.windows.csv` (111 vitrines pour les sept îlots autour de Bellecour) ; les gens se tiennent
+alors à 85 cm de l'une d'elles, ou passent (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test.cpp`). Sans le fichier, ou
+avec `-CrowdWindows=0`, ils s'arrêtent n'importe où devant ces façades. La ligne « crowd: windows of the photographed fronts »
+donne le nombre.
+
 Ce que font les mains est calculé par-dessus les boucles (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), sans animation :
 téléphone lu ou à l'oreille, une main ou les deux dans les poches, mains qui accompagnent la parole, sac de courses dans la
 main gauche, téléphone levé par quatre badauds sur dix. Le bras plie autour de l'axe propre du coude, lu sur la boucle, et

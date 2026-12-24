@@ -30,6 +30,7 @@
 #include "GTPLog.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
+#include "GTPShopWindows.h"
 #include "GTPSkinMatch.h"
 #include "GTPStreetPeople.h"
 #include "GTPThreat.h"
@@ -44,6 +45,7 @@
 #include "MassEntitySubsystem.h"
 #include "MassExecutionContext.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -151,6 +153,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		// The windows and the phones are errands now.
 		Settings.PauseChancePerSecond = 0.f;
+		LoadShopWindows(File.Replace(TEXT(".walkways.csv"), TEXT(".windows.csv")));
 	}
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
@@ -742,6 +745,33 @@ void UGTPCrowdSubsystem::LetPass(float Seconds)
 	}
 }
 
+void UGTPCrowdSubsystem::LoadShopWindows(const FString& File)
+{
+	int32 Windows = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdWindows="), Windows);
+	TArray<FString> Rows;
+	if (Windows != 0 && FPaths::FileExists(File))
+	{
+		FFileHelper::LoadFileToStringArray(Rows, *File);
+	}
+	for (int32 Row = 1; Row < Rows.Num(); ++Row)
+	{
+		// block,x_ue_cm,y_ue_cm,out_x,out_y,width_cm
+		TArray<FString> Cells;
+		Rows[Row].ParseIntoArray(Cells, TEXT(","), false);
+		if (Cells.Num() < 6)
+		{
+			continue;
+		}
+		GTPShopWindows::FWindow& Window = ShopWindows.emplace_back();
+		Window.At = GTPWalk::FPoint{FCString::Atof(*Cells[1]), FCString::Atof(*Cells[2])};
+		Window.Out = GTPWalk::FPoint{FCString::Atof(*Cells[3]), FCString::Atof(*Cells[4])};
+		Window.Width = FCString::Atof(*Cells[5]);
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: windows of the photographed fronts: %d (%s)"), static_cast<int32>(ShopWindows.size()),
+		Windows == 0 ? TEXT("off, -CrowdWindows=0: anywhere before them") : (Rows.Num() > 1 ? *File : *(File + TEXT(" not found: anywhere before them"))));
+}
+
 bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces) const
 {
 	const UWorld* World = GetWorld();
@@ -759,6 +789,7 @@ bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::
 	// Two looks side by side at the height of the chest and one above a shelter: the flat front of a building.
 	const FVector Starts[3] = {Middle - Along * 45.0 + FVector(0.0, 0.0, Ground + 120.0), Middle + Along * 45.0 + FVector(0.0, 0.0, Ground + 120.0), Middle + FVector(0.0, 0.0, Ground + 260.0)};
 	double Depth[3] = {0.0, 0.0, 0.0};
+	bool bPhoto = false;
 	for (int32 Look = 0; Look < 3; ++Look)
 	{
 		FHitResult Hit;
@@ -768,13 +799,15 @@ bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::
 			return false;
 		}
 		Depth[Look] = Hit.Distance;
-		// The kit of facades says which of its modules are shops; the fronts made of photos do not.
+		// The kit of facades says which of its modules are shops; the fronts made of photos are one mesh each, and their
+		// windows are in a file.
 		const UStaticMeshComponent* Front = Look < 2 ? Cast<UStaticMeshComponent>(Hit.GetComponent()) : nullptr;
 		const FString Name = Front && Front->GetStaticMesh() ? Front->GetStaticMesh()->GetName() : FString();
 		if (Name.Contains(TEXT("Closed")) || (Name.StartsWith(TEXT("SM_Facade_")) && !Name.Contains(TEXT("Shop"))))
 		{
 			return false;
 		}
+		bPhoto |= !ShopWindows.empty() && Front && Front->GetStaticMesh() && Front->GetStaticMesh()->GetPathName().Contains(TEXT("/PhotoFronts/"));
 	}
 	const double Near = FMath::Min(Depth[0], Depth[1]);
 	if (FMath::Abs(Depth[0] - Depth[1]) > 40.0 || FMath::Abs(Depth[2] - Near) > 120.0 || Near < Errands.WindowGap)
@@ -782,6 +815,11 @@ bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::
 		return false;
 	}
 	const FVector Glass = Middle + Out * Near;
+	if (bPhoto)
+	{
+		return GTPShopWindows::Find(ShopWindows, GTPWalk::FPoint{static_cast<float>(Glass.X), static_cast<float>(Glass.Y)},
+			GTPWalk::FPoint{static_cast<float>(-Out.X), static_cast<float>(-Out.Y)}, Errands.WindowGap, OutSpot, OutFaces);
+	}
 	const FVector Spot = Glass - Out * static_cast<double>(Errands.WindowGap);
 	OutSpot = GTPWalk::FPoint{static_cast<float>(Spot.X), static_cast<float>(Spot.Y)};
 	OutFaces = GTPWalk::FPoint{static_cast<float>(Glass.X), static_cast<float>(Glass.Y)};

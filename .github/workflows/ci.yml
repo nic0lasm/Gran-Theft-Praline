@@ -177,6 +177,9 @@ jobs:
           /tmp/arms_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/errand_test.cpp -o /tmp/errand_test
           /tmp/errand_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/shop_windows_test.cpp -o /tmp/shop_windows_test
+          /tmp/shop_windows_test
+          python3 tools/pedestrians/shop_windows_check.py
           python3 tools/pedestrians/make_crowd_animations.py
           printf '#include "GTPPersonAhead.h"\nint main() { return 0; }\n' > /tmp/hdr_person_ahead_test.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_person_ahead_test.cpp

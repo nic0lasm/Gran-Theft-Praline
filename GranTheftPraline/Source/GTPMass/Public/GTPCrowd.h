@@ -11,6 +11,7 @@
 #include "GTPGaze.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
+#include "GTPShopWindows.h"
 #include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
@@ -630,6 +631,9 @@ private:
 	void GiveErrands(float Seconds);
 	/** A shop window beside a place of the walkway: where to stand and what to look at. */
 	bool FindWindow(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces) const;
+	/** The windows of the photographed fronts (shop_windows.py; without the file, or with -CrowdWindows=0: anywhere before them). */
+	void LoadShopWindows(const FString& File);
+	std::vector<GTPShopWindows::FWindow> ShopWindows;
 	/** What somebody does with his hands now, and whether he has the word. */
 	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
 	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */

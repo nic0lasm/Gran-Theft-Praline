@@ -395,6 +395,12 @@ kit's modules that are no shop, or closed, are left out), some by the side of th
 threes to talk, each having the word in turn. Who does leaves his line, walks to his spot, stays 6 to 90 s and comes back;
 the others walk round him as round a bench. A shot, a car or an accident comes before it.
 
+A photographed front (`/PhotoFronts/`) is one mesh, whose name does not tell a window from a porch: people stopped anywhere
+before it. `tools/pedestrians/shop_windows.py` reads the panes of glass in the `<block>.glb` files that were imported and writes
+`Content/City/Pedestrians/<map>.windows.csv` (111 windows for the seven blocks around Bellecour); people then stand 85 cm from
+one of these, or go on (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test.cpp`). Without the file, or with
+`-CrowdWindows=0`, they stop anywhere before such a front. The line "crowd: windows of the photographed fronts" gives the count.
+
 What the hands do is computed on top of the loops (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), no animation is needed: a
 phone read or at the ear, a hand or both in the pockets, hands that move with the talk, a shopping bag in the left hand, a
 phone held up by four onlookers out of ten. An arm bends about its elbow's own axis, read on the loop, and the forearm
