@@ -1595,6 +1595,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearActors.Add(Actor);
 		NearEntity.Add(INDEX_NONE);
 		NearWoman.Add(bLastWoman);
+		NearTrim.AddDefaulted();
 		NearLast.Add(INDEX_NONE);
 		NearFreeSince.Add(0.0);
 		NearLegs.AddDefaulted();
@@ -1996,6 +1997,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (NearWoman.IsValidIndex(Slot))
 			{
 				NearWoman.RemoveAt(Slot);
+				NearTrim.RemoveAt(Slot);
 				NearLast.RemoveAt(Slot);
 				NearFreeSince.RemoveAt(Slot);
 				NearLegs.RemoveAt(Slot);
@@ -2183,9 +2185,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				BodiesReleased, HandsUpReset, FearReset, DeadReset, FrozenFar, HeldPutBack, Fallen, LyingStill);
 			if (SlideCount > 0)
 			{
-				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: a foot on the ground slides at %.0f cm/s on average (%d looked at); the walk is made for %.0f cm/s, the run for %.0f"),
-					SlideSum / SlideCount, SlideCount, WalkFeet.Get(WalkAnimationSpeed), RunFeet.Get(RunAnimationSpeed));
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: a foot on the ground slides at %.0f cm/s on average, %+.0f with its sign (%d looked at); the walk is made for %.0f cm/s, the run for %.0f"),
+					SlideSum / SlideCount, SlideAhead / SlideCount, SlideCount, WalkFeet.Get(WalkAnimationSpeed), RunFeet.Get(RunAnimationSpeed));
 				SlideSum = 0.0;
+				SlideAhead = 0.0;
 				SlideCount = 0;
 			}
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
@@ -2327,7 +2330,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	MostGroomsShown = FMath::Max(MostGroomsShown, ShownGrooms);
 }
 
-void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)
+void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)
 {
 	static const FName Bones[2] = {FName(TEXT("foot_l")), FName(TEXT("foot_r"))};
 	const USkeletalMeshComponent* Body = Actor.GetBody();
@@ -2348,8 +2351,14 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPG
 		{
 			if (Feet.IsDown(Legs.Height[Side]) && Feet.IsDown(Height))
 			{
-				SlideSum += FMath::Abs((Legs.Ahead[Side] - Ahead) * Tall / DeltaTime - Legs.Speed);
+				const float Back = (Legs.Ahead[Side] - Ahead) * Tall / DeltaTime;
+				SlideSum += FMath::Abs(Back - Legs.Speed);
+				SlideAhead += Back - Legs.Speed;
 				++SlideCount;
+				if (Trim && Feet.IsKnown())
+				{
+					Trim->Add(Back, Legs.Speed);
+				}
 			}
 			if (Feet.Add(Legs.Ahead[Side], Legs.Height[Side], Ahead, Height, DeltaTime, Legs.Rate, Legs.Share))
 			{
@@ -2436,7 +2445,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	}
 	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : Walk.Get();
 	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : WalkFeet;
-	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall;
+	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall / (bRuns ? 1.f : NearTrim[Slot].Get());
 	const GTPGait::FStride Stride = bRuns ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f, 0.6f, 1.8f) : GTPGait::StrideFor(Legs.Speed, Natural);
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
 	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
@@ -2447,7 +2456,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	// Read where the pose is made anew every frame, and once he is at his pace.
 	if (bSame && PlayerDistance < 1400.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
 	{
-		ReadFeet(Legs, *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
+		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
 	}
 	else
 	{
@@ -2666,6 +2675,13 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	}
 	const bool bBald = Usable.IsEmpty() || (!bFemale && ReactionRng.Next() < CrowdBaldShare);
 	const FHairStyle* Style = bBald ? nullptr : Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
+	// Two of the men's five styles leave the skull bare or look so (hair loss, and the buzz cut, a paint without hair in
+	// relief): two men out of five were bald (film of 24/12). Drawn again most of the time.
+	const auto IsScant = [](const FHairStyle* Of) { return Of && (Of->Style == TEXT("HairLoss") || Of->Style == TEXT("BuzzCut")); };
+	for (int32 Try = 0; bColours && Try < 6 && IsScant(Style) && ReactionRng.Next() > CrowdScantHairShare; ++Try)
+	{
+		Style = Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
+	}
 	// What the head is painted with: the style's own, or, for a style that has none, the short hair that covers most of
 	// the skull. A groom drawn rigid keeps the shape of the head it was made on, and another head comes through it: half
 	// a bare skull at ten metres (2026-12-23), now the hair's colour.
@@ -2678,7 +2694,8 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		});
 	}
 	UTexture* Baked = nullptr;
-	if (!bFemale && Style && Under != Style && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
+	const bool bOwnPaint = Under != Style || (bColours && Style && Style->Style == TEXT("BuzzCut"));
+	if (!bFemale && Style && bOwnPaint && CrowdScalpHair.IsValid() && FPackageName::DoesPackageExist(CrowdScalpHair.GetLongPackageName()))
 	{
 		Baked = Cast<UTexture>(CrowdScalpHair.TryLoad());
 	}

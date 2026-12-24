@@ -353,6 +353,10 @@ protected:
 	UPROPERTY(Config)
 	float CrowdBaldShare = 0.03f;
 
+	/** Of the men who draw hair loss or a buzz cut, those who keep it; the others draw again (all keep it with -CrowdColours=0). */
+	UPROPERTY(Config)
+	float CrowdScantHairShare = 0.2f;
+
 	/**
 	 * How far the shoulders of the head mesh are pulled in under the clothes (cm; 2 as the material was made): the skin
 	 * came through the pullovers of those who run or hold their hands up. 0 = left as made. -CrowdNeckTuck=N.
@@ -561,9 +565,13 @@ private:
 	/** 0 a man, 1 a woman, for the next body dressed; INDEX_NONE: drawn. */
 	int32 NextSex = INDEX_NONE;
 	bool bLastWoman = false;
+	/** Of each slot, what its walk needs for its own feet to stay where they land; it stays with the body. */
+	TArray<GTPGait::FTrim> NearTrim;
 	GTPGait::FFootSpeed WalkFeet;
 	GTPGait::FFootSpeed RunFeet;
 	double SlideSum = 0.0;
+	/** The same with its sign: feet too quick for the ground (+) or too slow (-). */
+	double SlideAhead = 0.0;
 	int32 SlideCount = 0;
 	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
 	double LookSum = 0.0;
@@ -572,7 +580,7 @@ private:
 	void ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way);
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
-	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
 
 	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
 	void LetPass(float Seconds);

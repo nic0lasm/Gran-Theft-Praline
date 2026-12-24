@@ -226,4 +226,44 @@ private:
 	float Lowest = 1.e6f;
 	float Known = 0.f;
 };
+
+/**
+ * What a body needs on top of that. The speed read is the middle of all who play the loop, and they are not made alike:
+ * legs of a man and of a woman, trousers put on other bones, the part of the standing loop in the mix. Each body then
+ * walks on ground that goes a little faster or slower than its feet. Here the feet that are down are compared with the
+ * ground, and the pace is brought to it, half of what is missing at a time.
+ */
+class FTrim
+{
+public:
+	/** Foot frames looked at before each correction: about three steps. */
+	static constexpr int Enough = 90;
+
+	float Get() const { return Value; }
+
+	/** A foot on the ground went Back under the body in this frame (cm/s) while the body went at Speed. */
+	void Add(float Back, float Speed)
+	{
+		Feet += Back;
+		Ground += Speed;
+		if (++Count < Enough)
+		{
+			return;
+		}
+		// Feet that hardly go back are not those of somebody who walks: nothing learnt.
+		if (Feet > 0.4f * Ground && Ground > 0.f)
+		{
+			Value = std::min(std::max(Value * (1.f + 0.5f * (Ground / Feet - 1.f)), 0.75f), 1.35f);
+		}
+		Feet = 0.f;
+		Ground = 0.f;
+		Count = 0;
+	}
+
+private:
+	float Value = 1.f;
+	float Feet = 0.f;
+	float Ground = 0.f;
+	int Count = 0;
+};
 }
