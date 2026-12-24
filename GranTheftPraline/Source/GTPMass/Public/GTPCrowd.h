@@ -529,6 +529,8 @@ private:
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
 	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman);
 	bool bColours = true;
+	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
+	bool bLightClothes = true;
 	int32 GarmentsDyed = 0;
 	int32 BodiesColoured = 0;
 	int32 SameBodyAgain = 0;

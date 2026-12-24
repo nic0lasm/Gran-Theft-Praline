@@ -492,7 +492,9 @@ au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pou
 des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La
 graine est maintenant la nôtre : le nombre de chacun est connu, et son corps de près prend les mêmes couleurs, soit le ton de la
 peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColor_main` ; jeans et chaussures restent comme ils
-sont). Les habits au loin, presque noirs dans le pack, montent à 0,28 pour les hommes et 0,34 pour les femmes. Qui revient
+sont). Les habits au loin, presque noirs dans le pack, montent à 0,42 pour les hommes et 0,46 pour les femmes,
+du noir au beige sur bleu marine en passant par le gris bleu et la brique (`-CrowdLightClothes=0` : 0,28 et 0,34, plus sombre,
+et du vert sur du mauve pour les hommes). Qui revient
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».

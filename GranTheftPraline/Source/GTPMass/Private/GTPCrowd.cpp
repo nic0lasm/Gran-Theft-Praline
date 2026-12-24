@@ -175,6 +175,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Colours = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdColours="), Colours);
 	bColours = Colours != 0;
+	int32 LightClothes = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLightClothes="), LightClothes);
+	bLightClothes = LightClothes != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -544,7 +547,7 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
 			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
 			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
-			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()));
+			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes);
 			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
 			{
 				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
@@ -3544,7 +3547,7 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
-	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman);
+	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes);
 	const float Melanin = GTPPersonColours::Melanin(Look);
 	const float Redness = GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));
