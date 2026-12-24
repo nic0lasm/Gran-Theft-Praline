@@ -112,6 +112,10 @@ protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
 	float PlayerNeckTuckCm = 4.f;
 
+	/** The same with an arm held out (a punch, the guard, the gun); not more than the line above = never deeper. -PlayerNeckTuckArmsUp=N. */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes")
+	float PlayerNeckTuckArmsUpCm = 8.f;
+
 	/** Car parked in front of the player by -TestVehicle (a Blueprint child of AGTPVehicle). */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes", meta = (MetaClass = "/Script/GranTheftPraline.GTPVehicle"))
 	FSoftClassPath TestVehicleClass;
@@ -126,4 +130,5 @@ private:
 	bool bTestVehicleSpawned = false;
 	/** Keeps the player body's retarget pointed at ours (one timer, replaced at each spawn of the player). */
 	FTimerHandle PlayerBodyKeepTimer;
+	FTimerHandle PlayerNeckTimer;
 };
