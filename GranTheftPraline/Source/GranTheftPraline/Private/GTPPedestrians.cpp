@@ -1,5 +1,6 @@
 #include "GTPPedestrians.h"
 #include "GTPCityMap.h"
+#include "GTPCombat.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/AnimInstance.h"
@@ -631,6 +632,10 @@ void AGTPPedestrian::SettleRagdoll()
 
 void AGTPPedestrian::ResetBody()
 {
+	if (UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this))
+	{
+		Combat->ForgetBody(this);
+	}
 	GetWorldTimerManager().ClearTimer(SettleTimer);
 	SetActorTickEnabled(false);
 	if (bRagdoll)

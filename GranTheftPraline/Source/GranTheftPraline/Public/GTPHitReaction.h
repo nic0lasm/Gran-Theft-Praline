@@ -73,6 +73,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Reaction")
 	bool IsDead() const { return State.bDead; }
 
+	/** The body is given to somebody else: no hit, no death behind him. */
+	void Forget() { State = GTPHit::FState(); }
+
 	/** Combat, police and pedestrians listen here (a body flinched, fell or died). */
 	FGTPHitReactionEvent OnReaction;
 

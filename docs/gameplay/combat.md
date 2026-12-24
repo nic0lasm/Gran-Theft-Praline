@@ -18,7 +18,7 @@ thread's hit reactions and threat response to reach `next`.
 | Pistol damage | 20 at the torso up to 15 m, down to 10 at 45 m; head × 2.5, arm × 0.6, leg × 0.7 |
 | Spread (half-angle) | hip 3°, aimed 0.5°, +0.7° per shot up to +4°, recovers 6°/s, +2° running, blind fire × 4 |
 | Recoil | 1.4° up per shot (± 0.35° sideways), comes back at 10°/s |
-| Player as target | takes 45 % of NPC damage, head never more than × 1.5 |
+| Player as target | takes 30 % of NPC damage, head never more than × 1.5 |
 | Fists | 8, 10, then 18 (heavy, knocks down); 8 stamina per blow; combo of 3 |
 | Dodge | 0.45 s, invulnerable from 0.05 to 0.30 s, 18 stamina |
 | Guard | stops 80 % of a frontal blow (± 70°) for 14 stamina; heavy blow or no stamina = guard broken, stunned 1.2 s |
@@ -26,8 +26,8 @@ thread's hit reactions and threat response to reach `next`.
 | Aim assist (gamepad) | snap within 9° and 40 m on aim start (hostiles preferred), friction × 0.45 within 3.5° |
 | Cover | taken within 1.2 m of a wall facing the player (± 50°); low (car, low wall) or high; jump to a cover up to 12 m in a 40° cone |
 
-Balance checked by the test: an officer falls to 5 torso or 2 head shots at 10 m; the player survives 12
-torso hits without armour, 23 with full armour; a full fist combo (36) never kills a fresh body.
+Balance checked by the test: an officer falls to 5 torso or 2 head shots at 10 m; the player survives 17
+torso hits without armour, 34 with full armour; a full fist combo (36) never kills a fresh body.
 
 ## Contract for the other threads
 
@@ -346,3 +346,13 @@ is taken: Lyra stands on GAS and ShooterCore, which ADR-0011 leaves out. We take
 ## The dead player falls (2026-12-24)
 
 Pictures of the activity test: "You died", and the hero standing next to his car, his health at zero. The body was dropped by what hits it (a bullet, a car, a hard landing); a death by the health alone (a punch from a driver or a passer-by, a light landing, the lethal blow of the tests) left him on his feet for the 6 s before the respawn. `UGTPCombatSubsystem::DropDeadPlayer` now drops him on the next frame when nothing else did, whatever the number of bodies already falling. And a dead character whose physics stops keeps its pose: the animation took it back, and it stood up again. In the log: `combat: the dead player falls where he stood` (or `falls with what killed him`). `-MissionTest` measures it: `death FAILED: dead on his feet` when his pelvis is over 75 cm from the street two seconds after.
+
+## Bullets hit people (2026-12-24)
+
+No bullet had ever hit anybody on his feet: 1,907 shots by officers in the logs kept, 1,190 of them from under 5 m, and not one hit on the player; the player's gun did no better. The trace of a bullet uses the channel of the camera and of sight, a character's capsule ignores it, and a passer-by has no collision at all. That channel stays as it is, for the camera, the reticle and the officers' sight. The bullet now looks for people itself, by their shape (`GTPBulletBody.h`: legs, trunk, head on the body's axis; `UGTPCombatSubsystem::FindBulletBody`), between the muzzle and the first thing the trace meets: cover stops it.
+
+- The player's bullets hit officers, staff and passers-by, on the leg, the trunk or the head. A passer-by shot down falls as he does under a car (`AGTPPedestrian::StartRagdoll`: the crowd knows that fall), and his body goes back to the pool healed and clean (`ForgetBody`). The far silhouettes of the crowd have no body: nothing hits them.
+- The officers' bullets hit the player only. In his car the metal stops them; one that goes on through his body leaves him a third of its damage, and never takes his last 10 points.
+- **Dosage**: the player takes 30 % of a bullet (45 before); officers shoot wider at somebody who runs (twice) and close by (`GTPPoliceTactics::TargetSpread`), 0.7 s apart at least, 0.8 s after getting out at the earliest. No shot at one star. Worked out by `tools/combat/bullet_body_test.cpp`, not played: standing in the open at 15 m from two officers, 36 s in the worst fight of twenty; if they run up to 2 m, 16 s; four stars and three officers, 8 s; five stars, 5 s. Running, about twice as long.
+- **Seen**: blood, a red arc in the middle of the screen on the side the shot came from, the ring of health, at the wheel too.
+- **Log**, every 10 s of fire: `police: 14 shots at the player, 5 on him (0 through his car), 29 damage, health 71 %`. `-PoliceBullets=0`: the officers' bullets go through him, as before. `-BulletsHitPeople=0`: everybody's.

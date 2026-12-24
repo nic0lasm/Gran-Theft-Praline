@@ -23,7 +23,7 @@ namespace GTPPoliceTactics
 		float SpreadPerExtraStar = 0.35f;
 		/** Seconds between two shots of one officer, by level. */
 		float FireIntervalAtThree = 1.1f;
-		float FireIntervalMin = 0.5f;
+		float FireIntervalMin = 0.7f;
 		/** Search: first ring radius and growth per second spent searching (cm). */
 		float SearchRadius = 1500.f;
 		float SearchGrowthCmS = 60.f;
@@ -319,6 +319,17 @@ namespace GTPPoliceTactics
 	{
 		const float Extra = static_cast<float>(std::max(0, Stars - 3));
 		return std::max(1.0f, S.SpreadAtThree - S.SpreadPerExtraStar * Extra);
+	}
+
+	/**
+	 * How much wider still, by what the man shot at does: running or driving (twice as wide at a run), and close by,
+	 * where an officer who runs up to him would never miss (three times as wide under 3.5 m).
+	 */
+	inline float TargetSpread(float DistanceCm, float TargetCmS)
+	{
+		const float Moves = 1.f + std::min(1.f, std::max(0.f, TargetCmS) / 450.f);
+		const float Close = std::min(3.f, std::max(1.f, 1000.f / std::max(1.f, DistanceCm)));
+		return Moves * Close;
 	}
 
 	inline float FireInterval(const FSettings& S, int Stars)

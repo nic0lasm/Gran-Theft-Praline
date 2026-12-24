@@ -1,5 +1,6 @@
 #include "GTPCombat.h"
 
+#include "GTPBulletBody.h"
 #include "GTPCombatInput.h"
 #include "GTPCombatMelee.h"
 #include "GTPHitReaction.h"
@@ -258,6 +259,164 @@ AActor* UGTPCombatSubsystem::FindReticleTarget(const FVector& View, const FVecto
 	return Best;
 }
 
+AActor* UGTPCombatSubsystem::FindBulletBody(const FVector& From, const FVector& Direction, double MinCm, double MaxCm, const AActor* Shooter, bool bFromPlayer, FHitResult& OutHit) const
+{
+	static const bool bHitPeople = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("BulletsHitPeople="), Value);
+		return Value != 0;
+	}();
+	static const bool bPoliceBullets = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("PoliceBullets="), Value);
+		return Value != 0;
+	}();
+	UWorld* World = GetWorld();
+	const FVector Dir = Direction.GetSafeNormal();
+	if (!World || Dir.IsNearlyZero() || !bHitPeople || (!bFromPlayer && !bPoliceBullets))
+	{
+		return nullptr;
+	}
+	AActor* Best = nullptr;
+	GTPBulletBody::FHit BestHit;
+	const GTPBulletBody::FVec Start{From.X, From.Y, From.Z};
+	const GTPBulletBody::FVec Way{Dir.X, Dir.Y, Dir.Z};
+	auto Consider = [&](AActor* Body)
+	{
+		// In a car the car is hit (HitThroughPlayerCar); a body on the ground is under the line of the gun.
+		if (!Body || Body == Shooter || Body->IsHidden() || IsPlayer(Body) == bFromPlayer || Body->GetAttachParentActor())
+		{
+			return;
+		}
+		const AGTPPedestrian* Passer = Cast<AGTPPedestrian>(Body);
+		const UGTPRagdollComponent* Fall = Body->FindComponentByClass<UGTPRagdollComponent>();
+		const UGTPHealthComponent* Health = Body->FindComponentByClass<UGTPHealthComponent>();
+		if ((Passer && Passer->IsRagdoll()) || (Fall && Fall->IsRagdoll()) || (Health && Health->IsDead()))
+		{
+			return;
+		}
+		FVector Bottom;
+		FVector Top;
+		GetBodyAxis(Body, Bottom, Top);
+		const GTPBulletBody::FHit Found = GTPBulletBody::Find(Start, Way, {Bottom.X, Bottom.Y, Bottom.Z}, Top.Z, MinCm, Best ? BestHit.Along : MaxCm);
+		if (Found.Part != GTPBulletBody::EPart::None)
+		{
+			Best = Body;
+			BestHit = Found;
+		}
+	};
+	if (bFromPlayer)
+	{
+		for (TActorIterator<ACharacter> It(World); It; ++It)
+		{
+			Consider(*It);
+		}
+		for (TActorIterator<AGTPPedestrian> It(World); It; ++It)
+		{
+			Consider(*It);
+		}
+	}
+	else
+	{
+		Consider(Cast<ACharacter>(GetPlayerPawn())); // at the wheel the pawn is the car
+	}
+	if (!Best)
+	{
+		return nullptr;
+	}
+	OutHit = FHitResult(Best, Best->FindComponentByClass<USkeletalMeshComponent>(), FVector(BestHit.Point.X, BestHit.Point.Y, BestHit.Point.Z), -Dir);
+	OutHit.bBlockingHit = true;
+	OutHit.Distance = static_cast<float>(BestHit.Along);
+	OutHit.TraceStart = From;
+	OutHit.TraceEnd = From + Dir * MaxCm;
+	OutHit.BoneName = FName(UTF8_TO_TCHAR(GTPBulletBody::BoneOf(BestHit.Part)));
+	return Best;
+}
+
+void UGTPCombatSubsystem::HitThroughPlayerCar(const FHitResult& Hit, const FVector& Direction, const GTPDamage::FWeaponDamage& Damage, AActor* Shooter)
+{
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(Hit.GetActor());
+	ACharacter* Driver = Car && Car == GetPlayerPawn() ? Car->GetDriver() : nullptr;
+	const USkeletalMeshComponent* Body = Driver ? Driver->GetMesh() : nullptr;
+	static const FName PelvisBone(TEXT("pelvis"));
+	static const FName HeadBone(TEXT("head"));
+	UGTPHealthComponent* Health = Driver ? UGTPHealthComponent::Find(Driver, true) : nullptr;
+	if (!Health || Health->IsDead() || !Body || !Body->DoesSocketExist(PelvisBone) || !Body->DoesSocketExist(HeadBone))
+	{
+		return;
+	}
+	// The line goes on through the door, the glass or the boot, 3 m at most.
+	FVector OnLine;
+	FVector OnBody;
+	FMath::SegmentDistToSegmentSafe(Hit.ImpactPoint, Hit.ImpactPoint + Direction * 300.0, Body->GetSocketLocation(PelvisBone), Body->GetSocketLocation(HeadBone), OnLine, OnBody);
+	if (FVector::Dist(OnLine, OnBody) > 25.0)
+	{
+		return;
+	}
+	GTPDamage::FDifficulty Difficulty;
+	Difficulty.PlayerTakes = PlayerDamageTaken;
+	FGTPCombatHit Through;
+	Through.Instigator = Shooter;
+	Through.Victim = Driver;
+	Through.Location = OnBody;
+	Through.Direction = Direction;
+	Through.Damage = Damage;
+	Through.FixedDamage = GTPBulletBody::DamageAtTheWheel(GTPDamage::ComputeDamage(Damage, GTPDamage::EZone::Torso, 0.f, true, Difficulty),
+		Health->GetHealth01() * Health->GetSettings().MaxHealth);
+	if (Through.FixedDamage > 0.f)
+	{
+		++BulletsThroughCar;
+		ApplyHit(Through);
+	}
+}
+
+void UGTPCombatSubsystem::ForgetBody(AActor* Body)
+{
+	if (!Body)
+	{
+		return;
+	}
+	if (UGTPHealthComponent* Health = Body->FindComponentByClass<UGTPHealthComponent>())
+	{
+		Health->Revive(0.f);
+	}
+	if (UGTPHitReactionComponent* Reaction = Body->FindComponentByClass<UGTPHitReactionComponent>())
+	{
+		Reaction->Forget();
+	}
+	if (BloodStains.Remove(Body) > 0)
+	{
+		if (USkeletalMeshComponent* Mesh = Body->FindComponentByClass<USkeletalMeshComponent>())
+		{
+			Mesh->SetScalarParameterValueOnMaterials(TEXT("GTPBlood"), 0.f);
+		}
+	}
+}
+
+float UGTPCombatSubsystem::GetSecondsSincePlayerHurt(FVector& OutFrom) const
+{
+	OutFrom = LastPlayerHurtFrom;
+	return LastPlayerHurtTime >= 0.0 && GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - LastPlayerHurtTime) : -1.f;
+}
+
+void UGTPCombatSubsystem::TellShotsAtPlayer()
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (ShotsAtPlayer <= 0 || Now < NextShotsTold)
+	{
+		return;
+	}
+	NextShotsTold = Now + 10.0;
+	const APawn* Pawn = GetPlayerPawn();
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(Pawn);
+	const AActor* Man = Car ? static_cast<const AActor*>(Car->GetDriver()) : Pawn;
+	const UGTPHealthComponent* Health = Man ? Man->FindComponentByClass<UGTPHealthComponent>() : nullptr;
+	GTP_TRACE(LogGTPCombat, TEXT("police: %d shots at the player, %d on him (%d through his car), %.0f damage, health %.0f %%"), ShotsAtPlayer, BulletsOnPlayer, BulletsThroughCar,
+		BulletDamageToPlayer, Health ? Health->GetHealth01() * 100.f : -1.f);
+	ShotsAtPlayer = BulletsOnPlayer = BulletsThroughCar = 0;
+	BulletDamageToPlayer = 0.f;
+}
+
 void UGTPCombatSubsystem::GetBodyAxis(const AActor* Body, FVector& OutBottom, FVector& OutTop) const
 {
 	const FVector At = Body ? Body->GetActorLocation() : FVector::ZeroVector;
@@ -320,6 +479,7 @@ void UGTPCombatSubsystem::StepHealth()
 		}
 		Health->Step(CombatHealthStepSeconds);
 	}
+	TellShotsAtPlayer();
 }
 
 void UGTPCombatSubsystem::EquipPlayer()
@@ -404,6 +564,17 @@ FGTPDamageOutcome UGTPCombatSubsystem::ApplyHit(const FGTPCombatHit& Hit)
 	if (Outcome.bIgnored)
 	{
 		return Outcome;
+	}
+
+	if (bVictimIsPlayer && !bFromPlayer && Instigator)
+	{
+		LastPlayerHurtTime = GetWorld()->GetTimeSeconds();
+		LastPlayerHurtFrom = Instigator->GetActorLocation();
+		if (!Hit.bMelee)
+		{
+			++BulletsOnPlayer;
+			BulletDamageToPlayer += Outcome.HealthLost + Outcome.ArmorLost;
+		}
 	}
 
 	// Reaction (ragdoll thread): flinch, stagger, knockdown or death.

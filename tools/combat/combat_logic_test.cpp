@@ -102,9 +102,9 @@ static void TestDamage()
 	CHECK(Near(ComputeDamage(W, EZone::Torso, 10.f, false), 20.f));
 	CHECK(Near(ComputeDamage(W, EZone::Head, 10.f, false), 50.f));
 	CHECK(Near(ComputeDamage(W, EZone::Leg, 10.f, false), 14.f));
-	// The player takes 45 %, and a head shot counts at most 1.5 times.
-	CHECK(Near(ComputeDamage(W, EZone::Torso, 10.f, true), 9.f));
-	CHECK(Near(ComputeDamage(W, EZone::Head, 10.f, true), 13.5f));
+	// The player takes 30 %, and a head shot counts at most 1.5 times.
+	CHECK(Near(ComputeDamage(W, EZone::Torso, 10.f, true), 6.f));
+	CHECK(Near(ComputeDamage(W, EZone::Head, 10.f, true), 9.f));
 
 	// Surface ids match the footstep map.
 	CHECK(SurfaceId::Metal == GTPSurfaceId::Metal && SurfaceId::Wood == GTPSurfaceId::Wood);
@@ -479,18 +479,18 @@ static void TestBalance()
 		while (!Cop2.bDead && Shots < 20) { GTPHealth::ApplyDamage(Cop2, HS, GTPDamage::ComputeDamage(Pistol.Damage, GTPDamage::EZone::Head, 10.f, false)); ++Shots; }
 		CHECK(Shots == 2);
 	}
-	// The player at full health with no armour survives 11 torso hits from the same pistol;
+	// The player at full health with no armour survives 16 torso hits from the same pistol;
 	// with full armour, many more. Never a one-shot.
 	{
 		GTPHealth::FState P = GTPHealth::MakeState(HS);
 		int Hits = 0;
 		while (!P.bDead && Hits < 100) { GTPHealth::ApplyDamage(P, HS, GTPDamage::ComputeDamage(Pistol.Damage, GTPDamage::EZone::Torso, 10.f, true)); ++Hits; }
-		CHECK(Hits == 12);
+		CHECK(Hits == 17);
 		GTPHealth::FState A = GTPHealth::MakeState(HS, 100.f);
 		Hits = 0;
 		while (!A.bDead && Hits < 100) { GTPHealth::ApplyDamage(A, HS, GTPDamage::ComputeDamage(Pistol.Damage, GTPDamage::EZone::Torso, 10.f, true)); ++Hits; }
 		CHECK(Hits >= 20);
-		std::printf("balance: officer 5 torso / 2 head shots; player %d hits with full armour, 12 without\n", Hits);
+		std::printf("balance: officer 5 torso / 2 head shots; player %d hits with full armour, 17 without\n", Hits);
 	}
 	// Fists: a full three-blow combo does not kill a fresh body (36 points).
 	{

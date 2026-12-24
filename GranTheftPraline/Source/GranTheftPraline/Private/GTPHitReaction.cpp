@@ -6,7 +6,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GTPCombat.h"
 #include "GTPLog.h"
+#include "GTPPedestrians.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -81,6 +83,20 @@ EGTPHitReaction UGTPHitReactionComponent::ReactToHit(const FGTPHitInfo& Hit)
 	case GTPHit::EReaction::Death:
 	{
 		const bool bDeath = R.Kind == GTPHit::EReaction::Death;
+		if (AGTPPedestrian* Passer = Cast<AGTPPedestrian>(GetOwner()))
+		{
+			// A passer-by falls the way he does under a car: his body belongs to the crowd, which knows that fall (it leaves
+			// him lying there, then takes the body back) and would walk on with a body thrown any other way.
+			if (!Passer->StartRagdoll(FVector(R.LaunchX, R.LaunchY, R.LaunchZ)))
+			{
+				// Too many bodies falling already: he walks on, and the next bullet finds somebody alive.
+				if (UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this))
+				{
+					Combat->ForgetBody(Passer);
+				}
+			}
+			break;
+		}
 		// A death keeps the ragdoll down for good (health 0); a knockdown gets up.
 		GetRagdoll()->BeginRagdoll(FVector(R.LaunchX, R.LaunchY, R.LaunchZ), bDeath ? EGTPImpactSeverity::Launch : EGTPImpactSeverity::Knock,
 			bDeath ? 0.f : FMath::Max(1.f, Hit.HealthAfter), R.SpinRadS);

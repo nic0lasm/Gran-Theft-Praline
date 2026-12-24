@@ -18,7 +18,7 @@ réactions aux coups et la réponse à la menace du fil Ragdoll arrivent sur `ne
 | Dégâts du pistolet | 20 au torse jusqu'à 15 m, jusqu'à 10 à 45 m ; tête × 2,5, bras × 0,6, jambe × 0,7 |
 | Dispersion (demi-angle) | hanche 3°, visée 0,5°, +0,7° par tir jusqu'à +4°, revient à 6°/s, +2° en courant, tir à l'aveugle × 4 |
 | Recul | 1,4° vers le haut par tir (± 0,35° de côté), revient à 10°/s |
-| Joueur pris pour cible | prend 45 % des dégâts des PNJ, jamais plus de × 1,5 à la tête |
+| Joueur pris pour cible | prend 30 % des dégâts des PNJ, jamais plus de × 1,5 à la tête |
 | Poings | 8, 10 puis 18 (lourd, fait tomber) ; 8 d'endurance par coup ; enchaînement de 3 |
 | Esquive | 0,45 s, invulnérable de 0,05 à 0,30 s, 18 d'endurance |
 | Garde | arrête 80 % d'un coup de face (± 70°) pour 14 d'endurance ; coup lourd ou plus d'endurance = garde brisée, étourdi 1,2 s |
@@ -27,7 +27,7 @@ réactions aux coups et la réponse à la menace du fil Ragdoll arrivent sur `ne
 | Couverture | prise à moins de 1,2 m d'un mur face au joueur (± 50°) ; basse (voiture, muret) ou haute ; saut vers un abri jusqu'à 12 m dans un cône de 40° |
 
 Équilibre vérifié par le test : un policier tombe en 5 balles au torse ou 2 à la tête à 10 m ; le joueur
-encaisse 12 balles au torse sans armure, 23 avec une armure pleine ; un enchaînement complet de poings (36)
+encaisse 17 balles au torse sans armure, 34 avec une armure pleine ; un enchaînement complet de poings (36)
 ne tue jamais un corps en pleine santé.
 
 ## Contrat avec les autres fils
@@ -368,3 +368,13 @@ Lyra n'est repris : Lyra repose sur GAS et ShooterCore, que l'ADR-0011 écarte. 
 ## Le joueur mort tombe (24/12/2026)
 
 Images de l'essai des activités : « Vous êtes mort », et le héros debout à côté de sa voiture, la vie à zéro. Le corps était jeté à terre par ce qui le frappe (une balle, une voiture, une chute dure) ; une mort par la santé seule (le coup de poing d'un conducteur ou d'un passant, une petite chute, le coup mortel des essais) le laissait debout pendant les 6 s avant le retour. `UGTPCombatSubsystem::DropDeadPlayer` le fait maintenant tomber à l'image suivante quand rien d'autre ne l'a fait, quel que soit le nombre de corps déjà en train de tomber. Et un personnage mort dont la physique s'arrête garde sa pose : l'animation le reprenait, et il se relevait. Dans le journal : `combat: the dead player falls where he stood` (ou `falls with what killed him`). `-MissionTest` le mesure : `death FAILED: dead on his feet` si son bassin est à plus de 75 cm de la rue deux secondes après.
+
+## Les balles touchent les gens (24/12/2026)
+
+Aucune balle n'avait jamais touché quelqu'un debout : 1 907 tirs d'agents dans les journaux gardés, dont 1 190 à moins de 5 m, et pas une seule touche sur le joueur ; l'arme du joueur ne faisait pas mieux. La trace d'une balle emprunte le canal de la caméra et de la vue, la capsule d'un personnage l'ignore, et un passant n'a aucune collision. Ce canal reste tel quel, pour la caméra, le réticule et la vue des agents. La balle cherche maintenant les gens elle-même, d'après leur forme (`GTPBulletBody.h` : jambes, tronc, tête sur l'axe du corps ; `UGTPCombatSubsystem::FindBulletBody`), entre le canon et la première chose que la trace rencontre : un couvert l'arrête.
+
+- Les balles du joueur touchent les agents, le personnel et les passants, à la jambe, au tronc ou à la tête. Un passant abattu tombe comme sous une voiture (`AGTPPedestrian::StartRagdoll` : la foule connaît cette chute), et son corps revient à la réserve soigné et propre (`ForgetBody`). Les silhouettes lointaines de la foule n'ont pas de corps : rien ne les touche.
+- Les balles des agents ne touchent que le joueur. Dans sa voiture, la tôle les arrête ; celle qui continue à travers son corps lui laisse un tiers de ses dégâts, et ne prend jamais ses 10 derniers points.
+- **Dosage** : le joueur prend 30 % d'une balle (45 avant) ; les agents tirent moins juste sur quelqu'un qui court (deux fois) et de près (`GTPPoliceTactics::TargetSpread`), à 0,7 s d'intervalle au moins, 0,8 s au plus tôt après leur sortie. Aucun tir à une étoile. Calculé par `tools/combat/bullet_body_test.cpp`, pas joué : immobile à découvert à 15 m de deux agents, 36 s dans le pire combat sur vingt ; s'ils accourent à 2 m, 16 s ; quatre étoiles et trois agents, 8 s ; cinq étoiles, 5 s. En courant, environ deux fois plus.
+- **À l'écran** : du sang, un arc rouge au milieu de l'image du côté d'où vient le tir, l'anneau de vie, au volant aussi.
+- **Journal**, toutes les 10 s de tir : `police: 14 shots at the player, 5 on him (0 through his car), 29 damage, health 71 %`. `-PoliceBullets=0` : les balles des agents le traversent, comme avant. `-BulletsHitPeople=0` : celles de tout le monde.
