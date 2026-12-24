@@ -1,0 +1,306 @@
+#pragma once
+
+// The street the player looks at is not left empty (docs/gameplay/pedestrians-mass.md). The people around him are spread
+// over all the walkways within 135 m, most of them behind walls: a side street showed nobody half of the time. When too few
+// are seen near him, somebody nobody sees is put, out of sight still, on a way that leads by the place he looks at, and
+// given somewhere to go beyond it. There are never more people than before. No Unreal types: tools/pedestrians/pass_by_test.cpp.
+// Units: centimetres, seconds.
+
+#include "GTPWalkLogic.h"
+#include "GTPWalkRing.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <limits>
+#include <queue>
+#include <utility>
+#include <vector>
+
+namespace GTPPassBy
+{
+struct FSettings
+{
+	/** So many people seen within Within of the player, or on their way there, are enough. */
+	int Wanted = 14;
+	float Within = 5000.f;
+	/** Who is sent for walks this far at most before he is there; within so many seconds he counts as on his way. */
+	float Longest = 5000.f;
+	float OnHisWay = 30.f;
+	/** One at a time, and not in a row: the street fills, it is not switched on. */
+	float Every = 0.4f;
+	/** Draws for one of them; each one that is good otherwise asks for two lines of sight at most. */
+	int Tries = 8;
+	/** Taken from there: not seen for so long, and no nearer to the player than this. */
+	float Unseen = 4.f;
+	float TakenFrom = 4000.f;
+	/** The place looked at is so far before him, further when he moves: where he will be then. */
+	float Ahead = 3500.f;
+	float AheadSeconds = 10.f;
+	/** Faster than this he drives: the street changes sooner than anybody walks into it. */
+	float TooFast = 700.f;
+};
+
+/** Where to look for a walkway: before the player, further when he moves. */
+inline GTPWalk::FPoint PlaceLookedAt(const GTPWalk::FPoint& Player, const GTPWalk::FPoint& Look, float Speed, const FSettings& S)
+{
+	const float Far = S.Ahead + S.AheadSeconds * Speed;
+	return {Player.X + Look.X * Far, Player.Y + Look.Y * Far};
+}
+
+/** The ways to one place of a walkway, from all around it. */
+class FWays
+{
+public:
+	/** Finds the walkway nearest to Place, 40 m off at most, and the way to there from everywhere within Longest. */
+	void Look(const GTPWalk::FGraph& G, const GTPWalk::FPoint& Place, float Longest)
+	{
+		Asked = Place;
+		Edge = -1;
+		Edges.clear();
+		Weights.clear();
+		Left.assign(G.NodeEdges.size(), GTPWalk::NoWay);
+		float Near = 4000.f;
+		for (std::size_t E = 0; E < G.Edges.size(); ++E)
+		{
+			const GTPWalk::FEdge& Each = G.Edges[E];
+			if (!IsWalkway(G, static_cast<int>(E)) || GTPWalk::Distance(Each.Points.front(), Place) > Each.Length + Near)
+			{
+				continue;
+			}
+			for (std::size_t P = 1; P < Each.Points.size(); ++P)
+			{
+				const GTPWalk::FPoint& A = Each.Points[P - 1];
+				const float DX = Each.Points[P].X - A.X;
+				const float DY = Each.Points[P].Y - A.Y;
+				const float T = std::min(1.f, std::max(0.f, ((Place.X - A.X) * DX + (Place.Y - A.Y) * DY) / std::max(1.f, DX * DX + DY * DY)));
+				const float Off = GTPWalk::Distance({A.X + DX * T, A.Y + DY * T}, Place);
+				if (Off < Near)
+				{
+					Near = Off;
+					Edge = static_cast<int>(E);
+					Along = Each.Cumulative[P - 1] + T * (Each.Cumulative[P] - Each.Cumulative[P - 1]);
+				}
+			}
+		}
+		if (Edge < 0)
+		{
+			return;
+		}
+		using FReached = std::pair<float, int>;
+		std::priority_queue<FReached, std::vector<FReached>, std::greater<FReached>> Open;
+		const auto Reach = [this, &Open, Longest](int Node, float Way)
+		{
+			if (Way < Longest && Way < Left[static_cast<std::size_t>(Node)])
+			{
+				Left[static_cast<std::size_t>(Node)] = Way;
+				Open.push({Way, Node});
+			}
+		};
+		const GTPWalk::FEdge& On = G.Edges[static_cast<std::size_t>(Edge)];
+		Reach(On.NodeA, Along);
+		Reach(On.NodeB, On.Length - Along);
+		std::vector<int> Nodes;
+		while (!Open.empty())
+		{
+			const FReached At = Open.top();
+			Open.pop();
+			if (At.first > Left[static_cast<std::size_t>(At.second)])
+			{
+				continue;
+			}
+			Nodes.push_back(At.second);
+			for (const int Id : G.NodeEdges[static_cast<std::size_t>(At.second)])
+			{
+				if (G.IsValidEdge(Id))
+				{
+					const GTPWalk::FEdge& Each = G.Edges[static_cast<std::size_t>(Id)];
+					Reach(Each.NodeA == At.second ? Each.NodeB : Each.NodeA, At.first + GTPWalk::WayCost(Each));
+				}
+			}
+		}
+		// Each walkway once, for as much as it is long: people are spread along the ways.
+		float Total = 0.f;
+		for (const int Node : Nodes)
+		{
+			for (const int Id : G.NodeEdges[static_cast<std::size_t>(Node)])
+			{
+				const GTPWalk::FEdge& Each = G.Edges[static_cast<std::size_t>(Id)];
+				const int Other = Each.NodeA == Node ? Each.NodeB : Each.NodeA;
+				const float There = Left[static_cast<std::size_t>(Other)];
+				const float Here = Left[static_cast<std::size_t>(Node)];
+				if (Id == Edge || !IsWalkway(G, Id) || There < Here || (There == Here && Other < Node))
+				{
+					continue;
+				}
+				Total += Each.Length;
+				Edges.push_back(Id);
+				Weights.push_back(Total);
+			}
+		}
+	}
+
+	bool Serves(const GTPWalk::FPoint& Place, float Slack) const { return !Left.empty() && GTPWalk::Distance(Place, Asked) <= Slack; }
+	bool IsEmpty() const { return Edges.empty(); }
+
+	/** The way from somebody to the place looked at, the way he walks now; NoWay further than was looked for. */
+	float WayFrom(const GTPWalk::FGraph& G, const GTPWalk::FWalker& W) const
+	{
+		if (!G.IsValidEdge(W.Edge) || Left.empty())
+		{
+			return GTPWalk::NoWay;
+		}
+		return G.Edges[static_cast<std::size_t>(W.Edge)].Length - W.S + Left[static_cast<std::size_t>(GTPWalk::NodeAhead(G, W))];
+	}
+
+	/**
+	 * Puts a walker, at least Least from the player and where bMayStand says (asked last), on his way to the place, and on
+	 * from there to one of the places people go to. False when no draw was good: he is left as he was.
+	 */
+	bool Put(const GTPWalk::FGraph& G, const GTPWalk::FPoint& Player, float Least, const FSettings& S, GTPWalk::FRng& Rng, const GTPWalk::FSettings& Walk,
+		const std::function<bool(const GTPWalk::FPoint&)>& bMayStand, GTPWalk::FWalker& Walker) const
+	{
+		if (Edges.empty())
+		{
+			return false;
+		}
+		for (int Try = 0; Try < S.Tries; ++Try)
+		{
+			const float Drawn = Rng.Next() * Weights.back();
+			const std::size_t At = std::min(static_cast<std::size_t>(std::upper_bound(Weights.begin(), Weights.end(), Drawn) - Weights.begin()), Edges.size() - 1);
+			const GTPWalk::FEdge& E = G.Edges[static_cast<std::size_t>(Edges[At])];
+			const float From = Rng.Range(0.f, E.Length);
+			const float ByA = From + Left[static_cast<std::size_t>(E.NodeA)];
+			const float ByB = E.Length - From + Left[static_cast<std::size_t>(E.NodeB)];
+			if (std::min(ByA, ByB) > S.Longest)
+			{
+				continue;
+			}
+			GTPWalk::FWalker New;
+			New.Edge = Edges[At];
+			New.bForward = ByB < ByA;
+			New.S = New.bForward ? From : E.Length - From;
+			New.SpeedScale = 1.f + Rng.Range(-Walk.WalkSpeedSpread, Walk.WalkSpeedSpread);
+			GTPWalk::PickLateral(G, New, Rng);
+			New.Lateral = New.LateralTarget;
+			if (Walk.bPurpose)
+			{
+				GTPWalk::PickLane(G, New, Rng, Walk);
+			}
+			GTPWalk::FPoint Where, Way;
+			GTPWalk::Locate(G, New, Where, Way);
+			if (GTPWalk::Distance(Where, Player) < Least || !GoOn(G, New, Rng, Walk) || (bMayStand && !bMayStand(Where)))
+			{
+				continue;
+			}
+			Walker = New;
+			return true;
+		}
+		return false;
+	}
+
+private:
+	static bool IsWalkway(const GTPWalk::FGraph& G, int Id)
+	{
+		const GTPWalk::EKind Kind = G.Edges[static_cast<std::size_t>(Id)].Kind;
+		return G.IsValidEdge(Id) && (Kind == GTPWalk::EKind::Sidewalk || Kind == GTPWalk::EKind::Pedestrian);
+	}
+
+	/** Gives him somewhere to go whose shortest way leads by the place looked at. */
+	bool GoOn(const GTPWalk::FGraph& G, GTPWalk::FWalker& W, GTPWalk::FRng& Rng, const GTPWalk::FSettings& Walk) const
+	{
+		if (!Walk.bPurpose || G.Goals.empty())
+		{
+			return true; // he draws his ways: only the first one is told
+		}
+		const int Node = GTPWalk::NodeAhead(G, W);
+		const GTPWalk::FEdge& On = G.Edges[static_cast<std::size_t>(Edge)];
+		const int Goals = static_cast<int>(G.Goals.size());
+		const int First = std::min(Goals - 1, static_cast<int>(Rng.Next() * static_cast<float>(Goals)));
+		for (int Each = 0; Each < Goals; ++Each)
+		{
+			const int Goal = (First + Each) % Goals;
+			const float Beyond = std::min(G.WayLeft(Goal, On.NodeA) + Along, G.WayLeft(Goal, On.NodeB) + On.Length - Along);
+			const float Whole = G.WayLeft(Goal, Node);
+			if (Beyond >= 3000.f && Whole <= Walk.GoalMax && G.Goals[static_cast<std::size_t>(Goal)] != Node && Left[static_cast<std::size_t>(Node)] + Beyond < Whole + 100.f)
+			{
+				W.Goal = Goal;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	GTPWalk::FPoint Asked;
+	int Edge = -1;
+	float Along = 0.f;
+	/** By node: the way left to the place, NoWay further than was asked for. */
+	std::vector<float> Left;
+	/** The walkways that lead there, and the running total of their lengths. */
+	std::vector<int> Edges;
+	std::vector<float> Weights;
+};
+
+/** Whether each of the crowd is seen, a few looked at in turn, and who is on his way. */
+class FWatch
+{
+public:
+	void Resize(std::size_t Count) { People.resize(Count); }
+	std::size_t Num() const { return People.size(); }
+	/** The next one to look at. */
+	std::size_t Next()
+	{
+		Turn = Turn + 1 < People.size() ? Turn + 1 : 0;
+		return Turn;
+	}
+	void Saw(std::size_t Who, bool bSeen, bool bNear, double Now)
+	{
+		FOne& One = People[Who];
+		One.bNear = bSeen && bNear;
+		if (bSeen)
+		{
+			One.SeenAt = Now;
+			One.SentAt = -1000.0;
+		}
+	}
+	void Sent(std::size_t Who, double Now)
+	{
+		People[Who].SentAt = Now;
+		People[Who].bNear = false;
+	}
+	/** The player looks elsewhere now: he is on his way to nowhere that counts. */
+	void GiveUp(std::size_t Who) { People[Who].SentAt = -1000.0; }
+	/** Put somewhere else by others: what was known of him is not. */
+	void Forget(std::size_t Who) { People[Who] = FOne(); }
+
+	bool IsOnHisWay(std::size_t Who, double Now, const FSettings& S) const { return Now - People[Who].SentAt < static_cast<double>(S.OnHisWay); }
+	bool MayTake(std::size_t Who, double Now, const FSettings& S) const
+	{
+		return !IsOnHisWay(Who, Now, S) && !People[Who].bNear && Now - People[Who].SeenAt > static_cast<double>(S.Unseen);
+	}
+	int CountNear() const
+	{
+		return static_cast<int>(std::count_if(People.begin(), People.end(), [](const FOne& One) { return One.bNear; }));
+	}
+	int CountOnTheirWay(double Now, const FSettings& S) const
+	{
+		int Count = 0;
+		for (std::size_t Who = 0; Who < People.size(); ++Who)
+		{
+			Count += IsOnHisWay(Who, Now, S) ? 1 : 0;
+		}
+		return Count;
+	}
+
+private:
+	struct FOne
+	{
+		double SeenAt = -1000.0;
+		double SentAt = -1000.0;
+		bool bNear = false;
+	};
+	std::vector<FOne> People;
+	std::size_t Turn = 0;
+};
+} // namespace GTPPassBy

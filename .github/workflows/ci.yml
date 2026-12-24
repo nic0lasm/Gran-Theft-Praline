@@ -199,6 +199,12 @@ jobs:
           /tmp/walk_ring_test
           printf '#include "GTPWalkRing.h"\nint main() { return 0; }\n' > /tmp/hdr_ring.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_ring.cpp
+      - name: The street the player looks at is not left empty, and nobody appears in it
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/pass_by_test.cpp -o /tmp/pass_by_test
+          /tmp/pass_by_test
+          printf '#include "GTPPassBy.h"\nint main() { return 0; }\n' > /tmp/hdr_pass_by.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_pass_by.cpp
       - name: Passers-by stand in nobody, nor in the player, nor in a wall
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test

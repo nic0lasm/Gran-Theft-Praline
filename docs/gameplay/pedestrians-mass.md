@@ -363,6 +363,25 @@ the west half of it no place fits, and the search took 136 ms of a frame of 141 
 - **The log line, every 10 s:** `crowd: put back: on the walkways around the player; N people in N frames, N tries a frame (most N),
   N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Expected: under 2 ms at any place.
 
+## The street the player looks at (`-CrowdPassBy=0` to leave it as it is)
+
+The people around the player are spread over all the walkways within 135 m, most of them behind walls: on the films of 24
+December, rue des Archers showed nobody half of the time with thirteen people within 30 m. When fewer than 14 are seen in the
+picture within 50 m or on their way there, one of those nobody has seen for 4 s, 40 m away or more, at nothing and without a full
+body, is taken every 0.4 s and put on a way of 50 m at most that leads by the place 35 m before the player, further when he moves,
+and given somewhere to go beyond it (`GTPPassBy.h`). He is put where the player does not see him (`IsSeen`), 25 m off or more, so
+nobody appears nor vanishes in the picture, and there are as many people as before: the streets nobody looks at have fewer. Not at
+the wheel (faster than 7 m/s).
+
+- **Model** (`tools/pedestrians/pass_by_test.cpp`, with the walkways of the map as argument; houses guessed from the walkways; six
+  times 150 s): standing in rue des Archers, 5 people seen then 13, two or fewer 33 % of the time then never; before the shops of the
+  start, 10 m from the wall, 1 then 4. Walking and running along busy streets it changes little.
+- **Cost:** eight people looked at a frame and eight places tried at most now and then, two rays each when they are in the picture.
+  More full bodies are in the picture: the frame rate is to be read again.
+- **The log line, every 10 s:** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their way; N sent
+  through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. "appeared before the player's eyes" (above)
+  stays 0.
+
 ## People who go somewhere, seen as such (four switches)
 
 Played on 24 December, version `etape-1d`: passers-by "do anything". Read in the log and the film of that session: people

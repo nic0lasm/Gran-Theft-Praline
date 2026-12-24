@@ -10,6 +10,7 @@
 #include "GTPErrand.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
+#include "GTPPassBy.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPShopWindows.h"
@@ -593,8 +594,30 @@ private:
 	float EyeZ = 0.f;
 	double PutAnywhereUntil = 0.0;
 	bool bUnseen = true;
+	/** Cosine of half of what the picture shows, without what Sight adds for a turn of the head. */
+	float PictureCosHalf = 0.75f;
 	int32 PutInSight = 0;
 	float NearestPutInSight = 0.f;
+
+	/** The street he looks at is not left empty: people nobody sees are sent through it (GTPPassBy.h, -CrowdPassBy=0). */
+	void SendThrough(float DeltaTime);
+	/** Somebody whose walker was just put somewhere else: he stands there, at nothing. */
+	GTPWalk::FPoint Settle(FGTPCrowdWalkerFragment& Person);
+	bool bPassBy = true;
+	GTPPassBy::FSettings PassBy;
+	GTPPassBy::FWatch Watch;
+	GTPPassBy::FWays WaysThere;
+	GTPWalk::FRng PassByRng{77011u};
+	double NextSending = 0.0;
+	double LastSendingLog = 0.0;
+	int32 SentThrough = 0;
+	int32 NobodyToSend = 0;
+	int32 NoPlaceToSend = 0;
+	int32 SeenSum = 0;
+	int32 SeenLeast = 0;
+	int32 SeenFrames = 0;
+	double SendingSeconds = 0.0;
+	double SlowestSending = 0.0;
 
 	/** The legs of a near character, slot for slot: where he was drawn, at what speed, and his feet at the last frame. */
 	struct FLegs

@@ -392,6 +392,25 @@ le joueur est dans sa moitié ouest, aucune place ne convient, et la recherche p
 - **La ligne du journal, toutes les 10 s :** `crowd: put back: on the walkways around the player; N people in N frames, N tries a
   frame (most N), N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Attendu : moins de 2 ms partout.
 
+## La rue que le joueur regarde (`-CrowdPassBy=0` pour la laisser telle quelle)
+
+Les gens autour du joueur sont répartis sur tous les trottoirs à moins de 135 m, la plupart derrière des murs : sur les films du
+24 décembre, la rue des Archers ne montrait personne la moitié du temps, avec treize personnes à moins de 30 m. Quand moins de 14
+sont vues à l'image à moins de 50 m ou en route vers là, une de celles que personne n'a vues depuis 4 s, à 40 m ou plus, sans
+occupation et sans corps complet, est prise toutes les 0,4 s et mise sur un chemin de 50 m au plus qui passe par l'endroit situé
+35 m devant le joueur, plus loin quand il avance, avec un but au-delà (`GTPPassBy.h`). Elle est mise là où le joueur ne la voit
+pas (`IsSeen`), à 25 m ou plus : personne n'apparaît ni ne disparaît à l'image, et il y a autant de monde qu'avant, les rues que
+personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
+
+- **Modèle** (`tools/pedestrians/pass_by_test.cpp`, avec les trottoirs de la carte en argument ; maisons devinées d'après les
+  trottoirs ; six fois 150 s) : à l'arrêt rue des Archers, 5 personnes vues puis 13, deux ou moins 33 % du temps puis jamais ; devant
+  les boutiques du départ, à 10 m du mur, 1 puis 4. En marchant ou en courant dans des rues animées, cela change peu.
+- **Coût :** huit personnes regardées par image et, de temps en temps, huit places essayées au plus, deux rayons chacune quand elles
+  sont dans l'image. Plus de corps complets sont à l'image : la fluidité est à mesurer de nouveau.
+- **Ligne de journal, toutes les 10 s :** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their
+  way; N sent through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. « appeared before the
+  player's eyes » (plus haut) reste à 0.
+
 ## Des passants qui vont quelque part, et cela se voit (quatre interrupteurs)
 
 Essai du 24 décembre, version `etape-1d` : les passants « font n'importe quoi ». Lu dans le journal et le film de cette
