@@ -765,6 +765,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMesh>> LoadedWheels;
 	bool bWheelsTold = false;
+	/** Where the wheels of the first few cars really are, looked at once each has driven for two seconds ("police wheels: 4 of 4 in place"). */
+	void CheckWheels(AGTPVehicle& Car, float AliveSeconds);
+	TArray<TWeakObjectPtr<AGTPVehicle>> WheelsChecked;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> LoadedLiveryBand;
 	UPROPERTY(Transient)

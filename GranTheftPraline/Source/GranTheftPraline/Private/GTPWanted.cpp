@@ -1763,8 +1763,22 @@ void AGTPPoliceDirector::AddWheels(AGTPVehicle& Car)
 				Missing += FString::Printf(TEXT(" %s"), *PoliceWheelMeshes[Index].ToString());
 			}
 		}
-		GTP_TRACE(LogGTPWanted, TEXT("police wheels: %d of 4 on %s%s%s"), Fitted, *Car.GetName(), Missing.IsEmpty() ? TEXT("") : TEXT("; do not load:"), *Missing);
+		GTP_TRACE(LogGTPWanted, TEXT("police wheels: %d of 4 loaded for %s%s%s"), Fitted, *Car.GetName(), Missing.IsEmpty() ? TEXT("") : TEXT("; do not load:"), *Missing);
 	}
+}
+
+void AGTPPoliceDirector::CheckWheels(AGTPVehicle& Car, float AliveSeconds)
+{
+	const USkeletalMeshComponent* Body = Car.GetMesh();
+	if (AliveSeconds < 2.f || WheelsChecked.Num() >= 4 || Car.GetFittedWheels().Num() == 0 || !Body || !Body->IsVisible()
+		|| WheelsChecked.Contains(TWeakObjectPtr<AGTPVehicle>(&Car)))
+	{
+		return;
+	}
+	WheelsChecked.Add(&Car);
+	FString Places;
+	const int32 InPlace = Car.CheckWheels(Places);
+	GTP_TRACE(LogGTPWanted, TEXT("police wheels: %d of 4 in place on %s at %.0f km/h:%s"), InPlace, *Car.GetName(), Car.GetVelocity().Size() * 0.036, *Places);
 }
 
 void AGTPPoliceDirector::AddLivery(AGTPVehicle& Car)
@@ -2884,6 +2898,7 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		Unit.Brain = GTPPoliceBrain::Decide(BrainIn, Unit.Brain);
 		UpdateSiren(Unit, Stars, GTPPoliceBrain::WantsYelp(Unit.Brain));
 
+		CheckWheels(*Car, Unit.AliveSeconds);
 		const FVector View = Viewer && Viewer->PlayerCameraManager ? Viewer->PlayerCameraManager->GetCameraLocation() : Player->GetActorLocation();
 		if (bPoliceLite)
 		{
