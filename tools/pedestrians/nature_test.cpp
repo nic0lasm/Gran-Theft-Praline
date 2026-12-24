@@ -158,7 +158,8 @@ int main()
 		const char* What;
 	};
 	for (const FCase& Case : {FCase{EEvent::Crash, 2000.f, "a crash"}, FCase{EEvent::RunOver, 2500.f, "somebody run over"}, FCase{EEvent::Theft, 2000.f, "a car taken from its driver"},
-			 FCase{EEvent::Fight, 1800.f, "a fight"}, FCase{EEvent::HardBump, 60.f, "the player runs into him"}})
+			 FCase{EEvent::Fight, 1800.f, "a fight"}, FCase{EEvent::HardBump, 60.f, "the player runs into him"},
+			 FCase{EEvent::Struck, 60.f, "the player hits him"}})
 	{
 		const std::vector<FPerson> People = Happens(Case.Event, Case.Within, 20.f);
 		std::printf("     %s: run %d, hurry %d, look %d, film %d, call %d, protest %d, crouch %d, walk on %d\n", Case.What, Count(People, EDo::Run), Count(People, EDo::Hurry),
@@ -187,6 +188,74 @@ int main()
 		P.Walker.Pause = 0.f;
 		P.Walker.PauseKind = GTPWalk::EPause::None;
 		Check(!Tell(P.Act, P.Walker, EEvent::RunOver, ENature::Curious, {30500.f, 0.f}, 500.f, true, 0.5f, 0.5f), "nobody stops to film in the middle of the road", 0.0);
+	}
+	// The bold hits back. The player stays, steps back three metres, or runs off; 4 m of pavement, fists for 20 s.
+	for (int Case = 0; Case < 3; ++Case)
+	{
+		FPerson P;
+		P.Walker.Edge = 0;
+		P.Walker.S = 30000.f;
+		P.Walker.bForward = Case != 1;
+		GTPWalk::FPoint Way, At, Was;
+		GTPWalk::Locate(Street, P.Walker, Was, Way);
+		GTPWalk::FPoint Player{30080.f, 40.f};
+		Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 90.f, false, 0.5f, 0.5f);
+		int Hits = 0, Reached = 0, Lefts = 0, HitsAfter = 0;
+		float Fastest = 0.f, Widest = 0.f, FistStep = 0.f, Fist = 0.f, Nearest = 1000.f;
+		const float Dt = 1.f / 60.f;
+		for (int Frame = 0; Frame < 1200; ++Frame)
+		{
+			if (Frame == 240 && Case > 0)
+			{
+				Player = Case == 1 ? GTPWalk::FPoint{30380.f, 130.f} : GTPWalk::FPoint{31500.f, 0.f};
+			}
+			const EWent Went = Go(Street, P.Act, P.Walker, Was, Player, Dt, Settings);
+			GTPWalk::Step(Street, P.Walker, Dt, Rng, Settings, false, false, nullptr);
+			GTPWalk::Locate(Street, P.Walker, At, Way);
+			if (Went == EWent::Hits)
+			{
+				++Hits;
+				HitsAfter += Frame >= 240 ? 1 : 0;
+				Lefts += P.Act.bLeft ? 1 : 0;
+				Reached += GTPWalk::Distance(At, Player) <= FBlows().Reach ? 1 : 0;
+			}
+			if (P.Act.Do == EDo::Fight)
+			{
+				Fastest = std::max(Fastest, GTPWalk::Distance(At, Was) / Dt);
+				Nearest = std::min(Nearest, GTPWalk::Distance(At, Player));
+				Widest = std::max(Widest, std::fabs(At.Y));
+				FistStep = std::max(FistStep, std::fabs(P.Act.FistOut() - Fist));
+			}
+			Fist = P.Act.FistOut();
+			Was = At;
+		}
+		std::printf("     the player %s: %d blows, %d of them on him, %d with the left\n", Case == 0 ? "stays" : Case == 1 ? "steps back" : "runs off", Hits, Reached, Lefts);
+		Check(Hits >= (Case == 2 ? 1 : 5) && Reached == Hits && Lefts > 0 && Lefts < Hits, "the bold hits back, with both hands, when he is near enough", Hits);
+		Check(Case == 0 || (Case == 1) == (HitsAfter > 0), "...he comes after who steps back, not after who runs", HitsAfter);
+		Check(Fastest < 260.f && Widest <= 200.f && Nearest > 60.f, "...at a walk, on his pavement, not into him (cm/s)", Fastest);
+		Check(FistStep < 0.14f, "...his fist does not jump", FistStep);
+		Check(!P.Act.IsOn() && P.Walker.Pause <= 0.f, "...and he goes on in the end", 0.0);
+	}
+	{
+		FPerson P;
+		P.Walker.Edge = 0;
+		P.Walker.S = 30000.f;
+		const GTPWalk::FPoint Player{30080.f, 0.f};
+		int Blows = 0;
+		float FistStep = 0.f, Fist = 0.f;
+		for (int Frame = 0; Frame < 600 && P.Walker.FleeTimeLeft <= 0.f; ++Frame)
+		{
+			Blows += Frame % 67 == 0 && Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 80.f, false, 0.5f, 0.5f) ? 1 : 0;
+			Go(Street, P.Act, P.Walker, {30000.f, 0.f}, Player, 1.f / 60.f, Settings);
+			FistStep = std::max(FistStep, P.Act.Do == EDo::Fight ? std::fabs(P.Act.FistOut() - Fist) : 0.f);
+			Fist = P.Act.FistOut();
+		}
+		Check(Blows == FBlows().Enough + 1 && P.Walker.FleeTimeLeft > 0.f, "hit five times, he has had enough and runs", Blows);
+		Check(FistStep < 0.14f, "...a blow taken while his own goes out does not make it jump", FistStep);
+		P = FPerson();
+		P.Walker.Edge = 0;
+		P.Walker.S = 30000.f;
+		Check(Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 80.f, true, 0.5f, 0.5f) && P.Act.Do == EDo::Run, "hit on a crossing, even the bold runs", 0.0);
 	}
 	std::printf(Failures == 0 ? "nature_test: all good\n" : "nature_test: %d FAILED\n", Failures);
 	return Failures == 0 ? 0 : 1;

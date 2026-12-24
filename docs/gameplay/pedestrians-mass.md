@@ -436,6 +436,7 @@ a hundred people 34 are timid, 26 quiet, 10 freeze, 13 are bold and 17 curious, 
 | Driver pulled out of his car | runs within 8 m | calls for help or looks | looks | protests within 13 m | films |
 | Fight | runs | runs within 4 m, else looks | looks | protests | films |
 | The player runs into him | gets away | protests, looks, gets away the second time | looks | protests, turned to him | protests |
+| The player hits him with his fists | runs | runs, or shows his hands, then runs | crouches, then runs | hits back | protests, then runs |
 | Gun held on him | runs or puts his hands up | hands up | hands up | faces it, hands before him, then hands up | hands up |
 
 Who runs from a shot runs 9 to 16 s (4 before); a runner takes the timid and most of the quiet with him, the others turn to
@@ -443,6 +444,12 @@ see. Nobody stands in the road for it. The crowd now screams and cries out, as t
 reach the crowd by `UGTPWantedComponent::OnCrime`. Expected on a film: a shot in a busy street does not empty it in one frame,
 at least three different things are seen, and nobody keeps his hands up or his phone out for ever. The line "crowd: natures"
 gives the counts.
+
+**The bold hits back** (`-CrowdHitBack=0`: who is hit walks on, as before): fists up, he turns to the player, comes to 1 m of him
+without leaving his walkway, and hits with one hand then the other, every 1 to 2 s, for 6 points of health; the player's guard and
+dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when the player is 6 m away, in a car or down, and runs
+after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
+the player", "hits back from".
 
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the

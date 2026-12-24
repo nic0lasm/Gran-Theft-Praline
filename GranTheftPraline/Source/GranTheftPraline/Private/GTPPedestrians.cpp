@@ -511,14 +511,14 @@ void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry)
 	}
 }
 
-void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits)
+void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow)
 {
 	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
 	if (!Person)
 	{
 		return;
 	}
-	Person->SetGesture(Gesture, Own, bSpeaks, bBag, bSits);
+	Person->SetGesture(Gesture, Own, bSpeaks, bBag, bSits, Blow);
 	const bool bPhone = Person->HoldsPhone();
 	if (!bHeldLooked && (bPhone || bBag))
 	{

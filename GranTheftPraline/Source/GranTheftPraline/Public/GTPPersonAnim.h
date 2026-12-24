@@ -32,8 +32,9 @@ public:
 	/**
 	 * What he does with his arms and his head on top of the loops (GTPArms.h). Own: a number between 0 and 1 that is the
 	 * person's. bBag: a bag hangs from his left hand. bSits: a hand that does nothing is on his knee.
+	 * Blow: how far a fist is out (GTPArms::PoseOf).
 	 */
-	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits) { Gestures.Ask(Gesture, bSpeaks, bBag, Own, bSits); }
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow = 0.f) { Gestures.Ask(Gesture, bSpeaks, bBag, Own, bSits, Blow); }
 
 	/** Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body. */
 	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead)

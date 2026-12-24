@@ -472,6 +472,7 @@ pour s'y mettre :
 | Conducteur sorti de sa voiture | fuit à moins de 8 m | appelle les secours ou regarde | regarde | proteste à moins de 13 m | filme |
 | Bagarre | fuit | fuit à moins de 4 m, sinon regarde | regarde | proteste | filme |
 | Le joueur le percute | s'écarte | proteste, regarde, s'écarte la deuxième fois | regarde | proteste, tourné vers lui | proteste |
+| Le joueur le frappe à mains nues | fuit | fuit, ou montre ses mains, puis fuit | s'accroupit, puis fuit | rend les coups | proteste, puis fuit |
 | Arme pointée sur lui | fuit ou lève les mains | lève les mains | lève les mains | fait face, mains devant lui, puis les lève | lève les mains |
 
 Celui qui fuit un coup de feu court 9 à 16 s (4 avant) ; il entraîne les craintifs et la plupart des discrets, les autres se
@@ -479,6 +480,12 @@ tournent pour voir. Personne ne s'arrête sur la chaussée pour cela. La foule c
 délits du joueur arrivent à la foule par `UGTPWantedComponent::OnCrime`. Attendu sur un film : un coup de feu dans une rue animée
 ne la vide pas en une image, on voit au moins trois comportements différents, et personne ne garde les mains en l'air ou le
 téléphone levé indéfiniment. La ligne « crowd: natures » donne les nombres.
+
+**Le hardi rend les coups** (`-CrowdHitBack=0` : la personne frappée continue son chemin, comme avant) : les poings levés, il se
+tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe d'une main puis de l'autre, toutes les 1 à 2 s, pour
+6 points de vie ; la garde et l'esquive du joueur comptent (`UGTPCombatMeleeComponent::Strike`). Il s'arrête au bout de 8 à 14 s, ou
+quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
+un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
 
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de

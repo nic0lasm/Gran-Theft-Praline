@@ -24,6 +24,7 @@
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class AGTPPedestrian;
+class UGTPCombatSubsystem;
 class UGTPWantedComponent;
 class UAnimSequenceBase;
 class USkeletalMesh;
@@ -553,6 +554,14 @@ private:
 	void LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn);
 	void OnCrime(EGTPCrimeKind Kind, const FVector& Where, bool bVictimInvolved, const AActor* Scene);
 	void TellNatures() const;
+	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */
+	bool bHitBack = true;
+	void OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter);
+	/** The fist of this one is out: does it meet the player? */
+	void HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W);
+	TWeakObjectPtr<UGTPCombatSubsystem> BlowsOf;
+	int32 BlowsBack = 0;
+	int32 BlowsBackHit = 0;
 	TWeakObjectPtr<UGTPWantedComponent> CrimesOf;
 	float NextCrimeLook = 0.f;
 	int32 Happened[GTPNature::Events] = {};

@@ -23,7 +23,7 @@ int main()
 	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
 	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
 	int Same = 0;
-	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::None})
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::None})
 	{
 		for (const bool bSpeaks : {false, true})
 		{
@@ -70,6 +70,35 @@ int main()
 	Check(Bend < 65.f, "no wrist bent further than one goes (degrees)", Bend);
 	Check(InBody == 0.f, "no wrist in the chest (frames)", InBody);
 	Check(Backwards == 0.f, "no elbow over its shoulder (frames)", Backwards);
+
+	// A fist that goes out: further than the other, near the middle, level with the shoulders, and it does not jump.
+	{
+		float Least = 100.f, Off = 0.f, Turned = 0.f, Most = 0.f;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const FVec Shoulder{0.f, Side == 0 ? -17.f : 17.f, 142.f};
+			FVec Before;
+			for (int Frame = 0; Frame <= 12; ++Frame)
+			{
+				const float Part = static_cast<float>(Frame) / 12.f;
+				const float Out = Smooth(Part);
+				const FPose Pose = PoseOf(EGesture::Fists, 1.f + static_cast<float>(Frame) / 60.f, 0.4f, false, Side == 0 ? -Out : Out);
+				const FBent Bent = Reach(Shoulder, Shoulder + Pose.Arms[Side].Wrist, Upper, Fore, Pose.Arms[Side].Elbow);
+				Turned = std::max(Turned, std::acos(std::min(1.f, Dot(Unit(Bent.Wrist - Bent.Elbow), Unit(Pose.Arms[Side].Fingers)))) * 57.3f);
+				Most = Frame > 0 ? std::max(Most, Length(Bent.Wrist - Before)) : Most;
+				Before = Bent.Wrist;
+				if (Frame == 12)
+				{
+					Least = std::min(Least, Bent.Wrist.A - PoseOf(EGesture::Fists, 1.2f, 0.4f).Arms[1 - Side].Wrist.A);
+					Off = std::max(Off, std::fabs(Bent.Wrist.R));
+				}
+			}
+		}
+		Check(Least > 15.f, "a fist out is before the other (cm)", Least);
+		Check(Off < 10.f, "...before his chest (cm off the middle)", Off);
+		Check(Turned < 65.f, "...its wrist no further bent than one goes (degrees)", Turned);
+		Check(Most < 5.f, "...quick, without a jump (cm in a frame)", Most);
+	}
 
 	for (float T = 0.f; T < 10.f; T += 0.1f)
 	{

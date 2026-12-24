@@ -56,9 +56,10 @@ public:
 
 	/**
 	 * What he does with his hands on top of the loop (GTPArms.h), with what he holds for it: a phone in the right hand,
-	 * a shopping bag in the left one. Own: a number between 0 and 1 that is the person's. No effect without BlendsLoops.
+	 * a shopping bag in the left one. Own: a number between 0 and 1 that is the person's. Blow: how far a
+	 * fist is out (GTPArms::PoseOf). No effect without BlendsLoops.
 	 */
-	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits = false);
+	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits = false, float Blow = 0.f);
 
 	/**
 	 * Sits down behind where he stands, or gets up (GTPSeat.h): his hips go Back (cm) onto a seat Height above the ground,

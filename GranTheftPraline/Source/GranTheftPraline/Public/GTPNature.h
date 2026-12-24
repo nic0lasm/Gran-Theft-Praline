@@ -36,9 +36,10 @@ enum class EEvent : int
 	Bump = 6,     // the player walks into him
 	HardBump = 7, // or runs into him
 	Panic = 8,    // somebody runs past in fear
-	Threat = 9    // his own body's fear is up (GTPThreatLogic.h)
+	Threat = 9,   // his own body's fear is up (GTPThreatLogic.h)
+	Struck = 10   // the player hits him with his fists, and he is still up
 };
-constexpr int Events = 10;
+constexpr int Events = 11;
 
 enum class EDo : int
 {
@@ -50,9 +51,10 @@ enum class EDo : int
 	Call = 5,    // calls for help
 	Protest = 6, // turns to who did it and tells him so
 	Easy = 7,    // hands before him: calm down
-	Cower = 8
+	Cower = 8,
+	Fight = 9 // hits back
 };
-constexpr int Doings = 9;
+constexpr int Doings = 10;
 
 /** Own: the number between 0 and 1 that is the person's. The same person has the same nature all day. */
 inline ENature NatureOf(float Own)
@@ -252,6 +254,28 @@ inline FReaction ReactionTo(EEvent Event, ENature Nature, float Away, float Draw
 	case EEvent::Threat:
 		Does(EDo::Look, 2.f, 3.f);
 		break;
+	case EEvent::Struck:
+		R.After *= 0.6f;
+		if (Nature == ENature::Bold)
+		{
+			Does(EDo::Fight, 8.f, 14.f);
+		}
+		else if (Nature == ENature::Frozen && !bAgain)
+		{
+			Does(EDo::Cower, 3.f, 6.f);
+			R.bThenRuns = true;
+		}
+		else if (!bAgain && (Nature == ENature::Curious || (Nature == ENature::Quiet && Other < 0.4f)))
+		{
+			// What is the matter with you? And he does not wait for the answer.
+			Does(Nature == ENature::Curious ? EDo::Protest : EDo::Easy, 1.2f, 2.2f);
+			R.bThenRuns = true;
+		}
+		else
+		{
+			Does(EDo::Run, 7.f, 12.f);
+		}
+		break;
 	}
 	return R;
 }
@@ -274,6 +298,7 @@ inline int WeightOf(EEvent Event)
 	switch (Event)
 	{
 	case EEvent::Shot:
+	case EEvent::Struck:
 	case EEvent::Killing: return 3;
 	case EEvent::RunOver:
 	case EEvent::Fight:
@@ -281,6 +306,27 @@ inline int WeightOf(EEvent Event)
 	default: return 1;
 	}
 }
+
+/** The blows of somebody who hits back. Seconds and centimetres. */
+struct FBlows
+{
+	/** His fist goes out over Out and comes back over Back; then he waits this long at least, and this much more at most. */
+	float Out = 0.2f;
+	float Back = 0.35f;
+	float RestLeast = 0.5f;
+	float RestMore = 0.9f;
+	/** He turns round and puts his fists up first. */
+	float First = 0.8f;
+	/** He begins a blow from this near, and it hits from this near. */
+	float From = 120.f;
+	float Reach = 145.f;
+	/** He comes as near as this, once the other is further than From, along his walkway and across it only. */
+	float Near = 95.f;
+	float Speed = 190.f;
+	float Damage = 6.f;
+	/** So many blows taken, and he has had enough. */
+	int Enough = 4;
+};
 
 /** What he does about it now, on his walker. */
 struct FAct
@@ -295,6 +341,25 @@ struct FAct
 	GTPWalk::FPoint At;
 	bool bAtPlayer = false;
 	float RestLeft = 0.f;
+	/** He hits back: since when his fist is on its way (negative: it is not), when the next one goes, which one. */
+	float Blow = -1.f;
+	float NextBlow = 0.f;
+	bool bLeft = false;
+	int Taken = 0;
+	/** He goes after the other, at this speed over the ground (cm/s). */
+	bool bComes = false;
+	float Comes = 0.f;
+
+	/** 0..1: how far his fist is out. */
+	float FistOut(const FBlows& B = FBlows()) const
+	{
+		if (Do != EDo::Fight || Blow < 0.f)
+		{
+			return 0.f;
+		}
+		const float Part = std::max(0.f, Blow < B.Out ? Blow / B.Out : 1.f - (Blow - B.Out) / B.Back);
+		return Part * Part * (3.f - 2.f * Part);
+	}
 
 	bool IsOn() const { return Do != EDo::None; }
 	bool IsWaiting() const { return IsOn() && After >= 0.f; }
@@ -313,6 +378,10 @@ inline bool Heeds(const FAct& Act, const GTPWalk::FWalker& W, EEvent Event)
 	if (W.FleeTimeLeft > 0.f || W.DodgeTimeLeft > 0.f)
 	{
 		return false;
+	}
+	if (Event == EEvent::Struck && Act.IsOn() && Act.About == EEvent::Struck)
+	{
+		return !Act.IsWaiting(); // hit once more
 	}
 	if (Act.IsOn())
 	{
@@ -337,7 +406,27 @@ inline bool Tell(FAct& Act, GTPWalk::FWalker& W, EEvent Event, ENature Nature, c
 	{
 		return false;
 	}
-	FReaction R = ReactionTo(Event, Nature, Away, Draw, Other, Act.IsOn());
+	if (Event == EEvent::Struck && Act.Do == EDo::Fight)
+	{
+		// His own blow is lost, and the fight goes on; or he has had enough.
+		const FBlows B;
+		Act.Blow = Act.Blow >= 0.f && Act.Blow < B.Out ? B.Out + (1.f - Act.Blow / B.Out) * B.Back : Act.Blow;
+		Act.NextBlow = std::max(Act.NextBlow, 0.4f);
+		Act.For = std::max(Act.For, 6.f);
+		if (++Act.Taken >= B.Enough)
+		{
+			Act.Do = EDo::Run;
+			Act.After = 0.1f;
+			Act.For = 7.f + 5.f * Draw;
+		}
+		return true;
+	}
+	FReaction R = ReactionTo(Event, Nature, Away, Draw, Other, Act.IsOn() && Act.About == Event);
+	if (Event == EEvent::Struck && bOnRoad)
+	{
+		R.Do = EDo::Run;
+		R.For = std::max(R.For, 5.f);
+	}
 	// Nobody stands and looks in the middle of the road.
 	if (R.Do == EDo::None || (bOnRoad && R.Do != EDo::Run && R.Do != EDo::Hurry))
 	{
@@ -351,7 +440,8 @@ inline bool Tell(FAct& Act, GTPWalk::FWalker& W, EEvent Event, ENature Nature, c
 	Act.For = R.For;
 	Act.bThenRuns = R.bThenRuns;
 	Act.At = At;
-	Act.bAtPlayer = Event == EEvent::Bump || Event == EEvent::HardBump;
+	Act.bAtPlayer = Event == EEvent::Bump || Event == EEvent::HardBump || Event == EEvent::Struck;
+	Act.NextBlow = FBlows().First;
 	Act.RestLeft = Kept;
 	return true;
 }
@@ -362,8 +452,67 @@ enum class EWent : int
 	Nothing = 0,
 	Began = 1,
 	RanOff = 2,
-	Over = 3
+	Over = 3,
+	Hits = 4 // his fist is where the other stands, or was
 };
+
+/** Who hits back comes at the other, no further than his walkway goes: he does not leave it, nor cross its kerb. */
+inline void ComeAt(const GTPWalk::FGraph& G, FAct& Act, GTPWalk::FWalker& W, const GTPWalk::FPoint& Where, float Dt, const FBlows& B)
+{
+	Act.Comes = 0.f;
+	const float Away = GTPWalk::Distance(Where, Act.At);
+	Act.bComes = Away > (Act.bComes ? B.Near : B.From) && Act.Blow < 0.f;
+	if (!Act.bComes || Dt <= 0.f)
+	{
+		return;
+	}
+	const GTPWalk::FEdge& E = G.Edges[W.Edge];
+	GTPWalk::FPoint Before, Way, Now, Same;
+	GTPWalk::Locate(G, W, Before, Way);
+	const GTPWalk::FPoint Left = GTPWalk::LeftOf(E, W.bForward ? W.S : E.Length - W.S);
+	const float Side = W.bForward ? 1.f : -1.f;
+	const float X = (Act.At.X - Where.X) / Away;
+	const float Y = (Act.At.Y - Where.Y) / Away;
+	const float Step = std::min(B.Speed * Dt, Away - 0.9f * B.Near);
+	const float Last = E.Length - G.KerbBefore(W.Edge, W.bForward) - 20.f;
+	const float First = G.KerbBefore(W.Edge, !W.bForward) + 20.f;
+	const float To = W.S + (X * Way.X + Y * Way.Y) * Step;
+	// Where he stands beyond them already he may come back, not go further.
+	W.S = std::max(std::min(W.S, First), std::min(std::max(W.S, Last), To));
+	if (GTPWalk::EdgeFade(E, W.S) > 0.3f)
+	{
+		const float Half = std::max(E.Width * 0.5f, std::fabs(W.Lateral));
+		W.Lateral = std::max(-Half, std::min(Half, W.Lateral + (X * Left.X + Y * Left.Y) * Side * Step));
+		W.LateralTarget = W.Lateral;
+	}
+	GTPWalk::Locate(G, W, Now, Same);
+	Act.Comes = GTPWalk::Distance(Before, Now) / Dt;
+}
+
+/** One frame of his blows. true: this one arrives now. */
+inline bool StepBlows(FAct& Act, float Away, float Dt, const FBlows& B)
+{
+	if (Act.Blow >= 0.f)
+	{
+		const float Was = Act.Blow;
+		Act.Blow += Dt;
+		if (Act.Blow >= B.Out + B.Back)
+		{
+			Act.Blow = -1.f;
+			// Never the same wait twice, without a draw: the place he fights at has no pattern.
+			const float Mixed = 0.6180340f * static_cast<float>(Act.bLeft ? 1 : 2) + 0.013f * Away + 0.37f * Act.For;
+			Act.NextBlow = B.RestLeast + B.RestMore * (Mixed - std::floor(Mixed));
+		}
+		return Was < B.Out && Act.Blow >= B.Out;
+	}
+	Act.NextBlow = std::max(0.f, Act.NextBlow - Dt);
+	if (Act.NextBlow <= 0.f && Away <= B.From)
+	{
+		Act.Blow = 0.f;
+		Act.bLeft = !Act.bLeft;
+	}
+	return false;
+}
 
 /** One frame of it on his walker. Player: where the player stands. */
 inline EWent Go(const GTPWalk::FGraph& G, FAct& Act, GTPWalk::FWalker& W, const GTPWalk::FPoint& Where, const GTPWalk::FPoint& Player, float Dt, const GTPWalk::FSettings& S)
@@ -440,6 +589,12 @@ inline EWent Go(const GTPWalk::FGraph& G, FAct& Act, GTPWalk::FWalker& W, const 
 	W.Pause = std::max(Act.For, 0.05f);
 	W.PauseKind = GTPWalk::EPause::Gawk;
 	W.Threat = Act.At;
+	if (Act.Do == EDo::Fight)
+	{
+		const FBlows B;
+		ComeAt(G, Act, W, Where, Dt, B);
+		return StepBlows(Act, GTPWalk::Distance(Where, Act.At), Dt, B) ? EWent::Hits : EWent::Nothing;
+	}
 	return EWent::Nothing;
 }
 } // namespace GTPNature

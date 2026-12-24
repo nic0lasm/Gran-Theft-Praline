@@ -22,8 +22,11 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPCombat.h"
+#include "GTPCombatMelee.h"
 #include "GTPErrand.h"
 #include "GTPGaze.h"
+#include "GTPHealth.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -169,6 +172,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
 	bNature = Nature != 0;
+	int32 HitBack = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
+	bHitBack = bNature && bLife && HitBack != 0;
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
 	bNotice = Notice != 0;
@@ -940,6 +946,7 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureOf(const FGTPCrowdWalkerFragment& W
 		case GTPNature::EDo::Call: return GTPArms::EGesture::Call;
 		case GTPNature::EDo::Protest: return GTPArms::EGesture::Protest;
 		case GTPNature::EDo::Easy: return GTPArms::EGesture::Easy;
+		case GTPNature::EDo::Fight: return GTPArms::EGesture::Fists;
 		default: return GTPArms::EGesture::None;
 		}
 	}
@@ -1580,7 +1587,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				RoundThing += W.Aside.IsAside() ? 1 : 0;
 				NoWayPast += W.Aside.bNoWay ? 1 : 0;
 			}
-			W.Speed = R.Speed;
+			// Who hits back comes at the player, turned to him, while his walk waits (GTPNature::ComeAt).
+			W.Speed = W.Act.Do == GTPNature::EDo::Fight && !R.bMoving ? W.Act.Comes : R.Speed;
 			const FVector Previous = W.Location;
 			if (R.bStandsAside)
 			{
@@ -2064,6 +2072,21 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			Crimes->OnCrime.AddUObject(this, &UGTPCrowdSubsystem::OnCrime);
 		}
 	}
+	if (bHitBack && !BlowsOf.IsValid())
+	{
+		BlowsOf = UGTPCombatSubsystem::Get(this);
+		if (UGTPCombatSubsystem* Combat = BlowsOf.Get())
+		{
+			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float, GTPDamage::EZone, bool bMelee, float HealthAfter)
+			{
+				OnBlow(Instigator, Victim, bMelee, HealthAfter);
+			});
+		}
+	}
+	// Nobody to hit once he is down, or in a car.
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	const UGTPHealthComponent* Health = Pawn ? Pawn->FindComponentByClass<UGTPHealthComponent>() : nullptr;
+	const bool bThere = Pawn && Pawn->IsA<ACharacter>() && !(Health && Health->IsDead());
 	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
 	UGTPPedestrianSubsystem* Voices = GetWorld() ? GetWorld()->GetSubsystem<UGTPPedestrianSubsystem>() : nullptr;
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
@@ -2074,7 +2097,16 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			continue;
 		}
 		const GTPWalk::FPoint At{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
-		if (GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings) != GTPNature::EWent::RanOff)
+		if (!bThere && W->Act.Do == GTPNature::EDo::Fight)
+		{
+			W->Act.For = FMath::Min(W->Act.For, 0.8f);
+		}
+		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings);
+		if (Went == GTPNature::EWent::Hits)
+		{
+			HitPlayer(Index, *W);
+		}
+		if (Went != GTPNature::EWent::RanOff)
 		{
 			continue;
 		}
@@ -2089,6 +2121,43 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			Voices->OnPedestrianScared.Broadcast(FVector(W->Location.X, W->Location.Y, W->GroundZ), nullptr);
 		}
 	}
+}
+
+void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter)
+{
+	// Who falls is his body's business (UpdateNear), and a shot is heard by everybody (OnLoud).
+	const int32 Slot = Victim ? NearActors.IndexOfByKey(Victim) : INDEX_NONE;
+	FGTPCrowdWalkerFragment* W = Slot != INDEX_NONE && NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+	if (!W || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
+	{
+		return;
+	}
+	++Happened[static_cast<int32>(GTPNature::EEvent::Struck)];
+	const FVector From = Instigator->GetActorLocation();
+	const bool bDoes = TellOne(*W, GTPNature::EEvent::Struck, GTPWalk::FPoint{static_cast<float>(From.X), static_cast<float>(From.Y)}, static_cast<float>(FVector::Dist2D(W->Location, From)));
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s is hit by the player: nature %d, does %d%s"), *Victim->GetName(), static_cast<int32>(GTPNature::NatureOf(W->Own)), static_cast<int32>(W->Act.Do),
+		bDoes ? TEXT("") : TEXT(" (nothing new)"));
+}
+
+void UGTPCrowdSubsystem::HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W)
+{
+	const int32 Slot = NearEntity.IndexOfByKey(Index);
+	AGTPPedestrian* Actor = NearActors.IsValidIndex(Slot) ? NearActors[Slot].Get() : nullptr;
+	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0));
+	if (!Actor || !Player || Actor->IsRagdoll())
+	{
+		return;
+	}
+	++BlowsBack;
+	// From where he is seen, before him: a step back in time or behind him, and the fist meets nobody.
+	const FVector To = Player->GetActorLocation() - Actor->GetActorLocation();
+	const float Away = static_cast<float>(To.Size2D());
+	const float Heading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)));
+	const GTPNature::FBlows Rules;
+	const bool bMeets = Away <= Rules.Reach && FMath::Abs(To.Z) < 200.0 && FMath::Abs(FMath::FindDeltaAngleDegrees(W.Yaw, Heading)) < 50.f;
+	const bool bHit = bMeets && UGTPCombatMeleeComponent::Strike(*Actor, *Player, Rules.Damage, false);
+	BlowsBackHit += bHit ? 1 : 0;
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s hits back from %.0f cm: %s"), *Actor->GetName(), Away, bHit ? TEXT("on the player") : TEXT("missed"));
 }
 
 void UGTPCrowdSubsystem::LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn)
@@ -2171,9 +2240,9 @@ void UGTPCrowdSubsystem::TellNatures() const
 			++Now[W->Act.Stands() ? static_cast<int32>(W->Act.Do) : 0];
 		}
 	}
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch"),
-		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7],
-		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8]);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
+		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10],
+		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)
@@ -2962,7 +3031,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				const bool bSits = bBenches && GTPErrand::Sits(At) && FMath::Abs(FMath::FindDeltaAngleDegrees(W->Yaw, Turned)) < 10.f
 					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
 				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn());
-				Actor->SetGesture(Gesture, W->Own, bSpeaks, GTPErrand::WaysOf(W->Own).bBag, bSits);
+				// The hand with the bag does not hit.
+				const bool bBag = GTPErrand::WaysOf(W->Own).bBag;
+				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));
 			}
 			continue;
 		}
