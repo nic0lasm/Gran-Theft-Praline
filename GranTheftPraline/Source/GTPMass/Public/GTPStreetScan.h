@@ -1,0 +1,47 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GTPStreetThings.h"
+
+class UPrimitiveComponent;
+class UStaticMesh;
+class UWorld;
+
+/**
+ * Finds what stands on the pavements around the player (GTPStreetThings.h): the static objects that stop the player
+ * too, as high as a knee at least and no bigger than a shelter. One square of the town a frame at most, and a few
+ * things a frame, so that no frame pays for a street.
+ */
+class GTPMASS_API FGTPStreetScan
+{
+public:
+	/** One frame's worth of looking. */
+	void Update(const UWorld& World, const FVector& Player, float GroundZ);
+
+	const GTPStreetThings::FStore& GetStore() const { return Store; }
+	/** The slowest frame of it so far (ms). */
+	double GetSlowest() const { return Slowest; }
+
+private:
+	struct FPending
+	{
+		GTPStreetThings::FThing Thing;
+		float Bottom = 0.f;
+		float Top = 0.f;
+		TWeakObjectPtr<const UPrimitiveComponent> Component;
+	};
+	/** A mesh as the player bumps into it, in its own space; not valid: nothing to walk round. */
+	FBox ShapeOf(const UStaticMesh& Mesh);
+	void Look(const UWorld& World, int32 I, int32 J, float GroundZ);
+	/** It stands on the ground people walk on, and stands out of it. */
+	static bool StandsOnGround(const UWorld& World, const FPending& Each);
+
+	GTPStreetThings::FStore Store;
+	TMap<TWeakObjectPtr<const UStaticMesh>, FBox> Shapes;
+	TArray<FPending> Pending;
+	std::vector<GTPStreetThings::FThing> Found;
+	int32 LookingI = 0;
+	int32 LookingJ = 0;
+	bool bLooking = false;
+	double Slowest = 0.0;
+};

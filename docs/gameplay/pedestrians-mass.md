@@ -388,6 +388,13 @@ seconds, turned back, was still against it, and stood again; the driver waited f
 his way does not take him nearer to the car. Offline, 186 cars stopped at a light with people crossing at their nose: 64 were
 still there 25 s after it turned green, then none (`tools/pedestrians/car_and_people_test.cpp`).
 
+**Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
+people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
+ground) are looked for around him, a square of 15 m at a time (`GTPStreetScan`); a passer-by keeps his place on the graph and is
+seen beside it, early enough to walk past (`GTPStreetThings.h`, `tools/pedestrians/street_things_test.cpp`). What has no
+collision is still walked through, as it is by the player. Where a thing fills the walkway he goes on as he is. Log line
+"crowd: street things"; expected: 0 drawn within one.
+
 **The same person from afar and near** (`GTPPersonColours.h`, `-CrowdColours=0` for the colours of the body): the far material
 takes skin, hair, top and bottom from one number the engine draws for each instance. Whoever came near got one of 34 dressed
 bodies with colours of its own: hair and clothes changed in one frame, and the same outfits came back. The seed is now ours, so

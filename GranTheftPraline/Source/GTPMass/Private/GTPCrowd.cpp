@@ -140,6 +140,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 LeaveCar = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
 	Settings.bLeaveCar = LeaveCar != 0;
+	int32 Things = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdThings="), Things);
+	bThings = Things != 0;
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
 	bNotice = Notice != 0;
@@ -415,6 +418,7 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 	{
 		GTPWalk::FPoint Where, Heading;
 		GTPWalk::Locate(Graph, Person.Walker, Where, Heading);
+		Person.Aside = GTPStreetThings::FAside();
 		Person.Location = FVector(Where.X, Where.Y, 0.f);
 		Person.GroundZ = GroundAt(Person.Location);
 		Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
@@ -645,6 +649,10 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		PlayerGroundZ = PlayerLocation.Z - 90.f;
 	}
 	LookThroughCamera();
+	if (bThings && GetWorld())
+	{
+		StreetScan.Update(*GetWorld(), PlayerLocation, PlayerGroundZ);
+	}
 	UpdateNear(DeltaTime);
 	SinceFlow += DeltaTime;
 	if (bFlow && SinceFlow >= 0.1f)
@@ -1072,10 +1080,15 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	std::vector<GTPPersonAhead::FPerson> OnRoad;
 	const bool bTellDrivers = Crowd->TellsDrivers();
 	const double Started = FPlatformTime::Seconds();
+	const GTPStreetThings::FStore* const Things = Crowd->GetStreetThings();
+	const GTPStreetThings::FSettings PastThings;
+	std::vector<GTPStreetThings::FThing> Scratch;
+	int32 RoundThing = 0, NoWayPast = 0;
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
-		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers](FMassExecutionContext& Chunk)
+		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers,
+		Things, &PastThings, &Scratch, &RoundThing, &NoWayPast](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
 		const TArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetMutableFragmentView<FGTPCrowdWalkerFragment>();
@@ -1240,6 +1253,19 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			}
 			GTPWalk::FPoint P, D;
 			GTPWalk::Locate(Graph, W.Walker, P, D);
+			if (Things)
+			{
+				// Beside his place where a bench, a bin or a post stands on it.
+				const GTPWalk::FEdge& Edge = Graph.Edges[W.Walker.Edge];
+				GTPWalk::FPoint Middle, Along;
+				GTPWalk::SampleEdge(Edge, W.Walker.bForward ? W.Walker.S : Edge.Length - W.Walker.S, Middle, Along);
+				const float Side = (P.X - Middle.X) * D.Y - (P.Y - Middle.Y) * D.X;
+				GTPStreetThings::Step(*Things, W.Aside, P, D, R.Speed, Side, Edge.Width * 0.5f, Dt, PastThings, Scratch);
+				P.X += W.Aside.X;
+				P.Y += W.Aside.Y;
+				RoundThing += W.Aside.IsAside() ? 1 : 0;
+				NoWayPast += W.Aside.bNoWay ? 1 : 0;
+			}
 			W.Speed = R.Speed;
 			const FVector Previous = W.Location;
 			if (R.bStandsAside)
@@ -1312,6 +1338,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
 	Crowd->ReportHeldOut(HeldOut);
+	Crowd->ReportThings(RoundThing, NoWayPast);
 	Crowd->ReportGround(High, Highest, UnderSomething);
 	Crowd->ReportDodges(InWay, Leapt, Ran, HeldAtKerb);
 }
@@ -1945,7 +1972,32 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 			}
 		}
 	}
-	GTPBodySpace::Step(Standing, Player, DeltaTime, Room, Cars);
+	// And nobody is pushed into what stands on the pavement.
+	std::vector<GTPBodySpace::FCar> Solid = Cars;
+	std::vector<GTPBodySpace::FCar> OnPavement;
+	if (bThings)
+	{
+		if (Now >= NextThingsNear)
+		{
+			NextThingsNear = Now + 0.5;
+			ThingsNear.clear();
+			StreetScan.GetStore().Near(static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y), 3000.f, ThingsNear);
+		}
+		for (const GTPStreetThings::FThing& Thing : ThingsNear)
+		{
+			GTPBodySpace::FCar& Box = OnPavement.emplace_back();
+			Box.X = Thing.X;
+			Box.Y = Thing.Y;
+			Box.FX = Thing.FX;
+			Box.FY = Thing.FY;
+			Box.HalfLength = Thing.HalfLength;
+			Box.HalfWidth = Thing.HalfWidth;
+		}
+		Solid.insert(Solid.end(), OnPavement.begin(), OnPavement.end());
+	}
+	GTPBodySpace::Step(Standing, Player, DeltaTime, Room, Solid);
+	DrawnInThing = GTPBodySpace::WithinCars(Standing, OnPavement);
+	MostDrawnInThing = FMath::Max(MostDrawnInThing, DrawnInThing);
 	DrawnInCar = GTPBodySpace::WithinCars(Standing, Cars);
 	MostDrawnInCar = FMath::Max(MostDrawnInCar, DrawnInCar);
 	PairsWithoutSpace = GTPBodySpace::PairsNearer(Standing, 40.f, true);
@@ -2197,6 +2249,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again"),
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
+				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
+				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: letting others pass: %s; %d slowed down for somebody now, %d times since the start somebody had enough of it"),
 				bFlow ? TEXT("on") : TEXT("off (-CrowdFlow=0)"), GivingWay, HeldLong);
 			if (LookCount > 0)

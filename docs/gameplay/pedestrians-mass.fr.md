@@ -419,6 +419,13 @@ conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin n
 voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
 (`tools/pedestrians/car_and_people_test.cpp`).
 
+**On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
+qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
+long au plus, posés au sol) sont cherchés autour de lui, un carré de 15 m à la fois (`GTPStreetScan`) ; un passant garde sa place
+sur le graphe et on le voit à côté, assez tôt pour passer (`GTPStreetThings.h`, `tools/pedestrians/street_things_test.cpp`). Ce
+qui n'a pas de collision se traverse encore, comme pour le joueur. Là où un objet remplit le passage, il continue tel quel. Ligne
+de journal « crowd: street things » ; attendu : 0 dessiné dans un objet.
+
 **La même personne de loin et de près** (`GTPPersonColours.h`, `-CrowdColours=0` pour les couleurs du corps) : la matière des gens
 au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pour chaque instance. Qui s'approchait recevait un
 des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La

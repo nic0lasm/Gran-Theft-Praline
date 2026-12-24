@@ -10,6 +10,7 @@
 #include "GTPGaze.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
+#include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
@@ -36,6 +37,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GENERATED_BODY()
 
 	GTPWalk::FWalker Walker;
+	/** Beside his place on the graph, for what stands on the pavement (GTPStreetThings.h); in Location already. */
+	GTPStreetThings::FAside Aside;
 	FVector Location = FVector::ZeroVector;
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
@@ -194,6 +197,13 @@ public:
 	 * (GTPWalk::AvoidBox). Empty with -CrowdAvoidCars=0.
 	 */
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
+	/** What stands on the pavements, or nothing when people are to walk through it. */
+	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
+	void ReportThings(int32 Round, int32 NoWay)
+	{
+		GoingRoundThing = Round;
+		NoWayPastThing = NoWay;
+	}
 
 	/** Walkers are held out of the standing cars whatever moves them (GTPWalk::HoldOutOfCar). */
 	bool KeepsOutOfCars() const { return bCarBody; }
@@ -583,6 +593,15 @@ private:
 	bool bFlow = true;
 	float SinceFlow = 0.f;
 	std::vector<GTPWalkFlow::FPerson> FlowPeople;
+	/** Benches, bins and posts are walked round (GTPStreetThings.h, -CrowdThings=0). */
+	bool bThings = true;
+	FGTPStreetScan StreetScan;
+	std::vector<GTPStreetThings::FThing> ThingsNear;
+	double NextThingsNear = 0.0;
+	int32 GoingRoundThing = 0;
+	int32 NoWayPastThing = 0;
+	int32 DrawnInThing = 0;
+	int32 MostDrawnInThing = 0;
 	int32 GivingWay = 0;
 	int32 HeldLong = 0;
 
