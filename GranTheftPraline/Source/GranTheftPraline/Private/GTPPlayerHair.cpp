@@ -7,9 +7,12 @@
 #include "Engine/Texture.h"
 #include "GameFramework/Actor.h"
 #include "GTPLog.h"
+#include "HAL/IConsoleManager.h"
 #include "LODSyncInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/Package.h"
@@ -182,6 +185,18 @@ namespace
 	}
 }
 
+void GTPPlaceFollowerBones()
+{
+	IConsoleVariable* Placed = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UseSafeMeshPoseIndices"));
+	int32 Asked = -1;
+	if (Placed && FParse::Value(FCommandLine::Get(), TEXT("FreshShoulders="), Asked))
+	{
+		Placed->Set(Asked != 0 ? TEXT("1") : TEXT("0"), ECVF_SetByCommandline);
+	}
+	GTP_TRACE(LogGTPPlayerHair, TEXT("shoulders: bones that a body does not pose: %s"),
+		!Placed ? TEXT("no such setting in this engine") : (Placed->GetBool() ? TEXT("placed from their parents") : TEXT("left where they were")));
+}
+
 void GTPDressPlayerHair(AActor* Visual, UPrimitiveComponent* Groom, UObject* GroomAsset, int32 ForcedLOD, UTexture* Scalp)
 {
 	UMeshComponent* Hair = Cast<UMeshComponent>(Groom);
@@ -271,6 +286,45 @@ void GTPTuckPlayerNeck(AActor* Visual, float Cm)
 	UE_LOG(LogGTPPlayerHair, Log, TEXT("player neck: %d head materials, shoulders of the head mesh %.1f cm under the clothes (were %.1f)"), Tucked, Cm, -WasOffset);
 }
 
+namespace
+{
+	/** How far the small bones of the shoulders are, on the body, from where their parents hold them (cm): what the head's skin hung from. */
+	float ShouldersLeftBehind(const AActor* Visual, int32& OutBones, int32& OutLevel)
+	{
+		static const FName Small[] = {TEXT("clavicle_out_l"), TEXT("clavicle_out_r"), TEXT("clavicle_scap_l"), TEXT("clavicle_scap_r"),
+			TEXT("clavicle_pec_l"), TEXT("clavicle_pec_r"), TEXT("spine_04_latissimus_l"), TEXT("spine_04_latissimus_r")};
+		OutBones = 0;
+		OutLevel = INDEX_NONE;
+		float Worst = 0.f;
+		TArray<USkeletalMeshComponent*> Skins;
+		Visual->GetComponents(Skins);
+		for (const USkeletalMeshComponent* Body : Skins)
+		{
+			const USkeletalMesh* Mesh = Body && !Body->LeaderPoseComponent.IsValid() ? Body->GetSkeletalMeshAsset() : nullptr;
+			if (!Mesh)
+			{
+				continue;
+			}
+			const FReferenceSkeleton& Bones = Mesh->GetRefSkeleton();
+			for (const FName& Name : Small)
+			{
+				const int32 Bone = Bones.FindBoneIndex(Name);
+				const int32 Parent = Bone != INDEX_NONE ? Bones.GetParentIndex(Bone) : INDEX_NONE;
+				if (Parent == INDEX_NONE)
+				{
+					continue;
+				}
+				const FVector Held = (Bones.GetRefBonePose()[Bone] * Body->GetSocketTransform(Bones.GetBoneName(Parent), RTS_Component)).GetLocation();
+				const float Away = static_cast<float>(FVector::Dist(Held, Body->GetSocketTransform(Name, RTS_Component).GetLocation()));
+				OutBones += Away > 2.f ? 1 : 0;
+				Worst = FMath::Max(Worst, Away);
+				OutLevel = Body->GetPredictedLODLevel();
+			}
+		}
+		return Worst;
+	}
+}
+
 void GTPTuckNeckForPose(const AActor* Visual, const USkeletalMeshComponent* Pose, float RestCm, float ArmsUpCm, float BentCm, float& Shown)
 {
 	if (!Visual || !Pose || RestCm <= 0.f || (ArmsUpCm <= RestCm && BentCm <= RestCm))
@@ -330,6 +384,10 @@ void GTPTuckNeckForPose(const AActor* Visual, const USkeletalMeshComponent* Pose
 	}
 	if (bBentNow)
 	{
-		GTP_TRACE(LogGTPPlayerHair, TEXT("player neck: back bent by %.0f degrees, %.1f cm under the clothes"), Bent, Cm);
+		int32 Behind = 0;
+		int32 Level = INDEX_NONE;
+		const float Away = ShouldersLeftBehind(Visual, Behind, Level);
+		GTP_TRACE(LogGTPPlayerHair, TEXT("player neck: back bent by %.0f degrees, %.1f cm under the clothes; body level %d, %d of 8 small shoulder bones left behind, %.0f cm at most"),
+			Bent, Cm, Level, Behind, Away);
 	}
 }
