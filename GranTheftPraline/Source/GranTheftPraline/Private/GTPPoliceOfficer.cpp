@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPHealth.h"
 #include "GTPLog.h"
 #include "GTPSkinMatch.h"
 #include "GTPVehicle.h"
@@ -392,6 +393,29 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	UGTPWantedComponent* Wanted = PC ? PC->FindComponentByClass<UGTPWantedComponent>() : nullptr;
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const UGTPHealthComponent* Health = UGTPHealthComponent::Find(this);
+	if (Health && Health->IsDead())
+	{
+		// Lying there, he went on seeing the player, arresting him and shooting at him.
+		if (!bDeadTold)
+		{
+			bDeadTold = true;
+			if (Weapon)
+			{
+				Weapon->SetDrawn(false);
+			}
+			if (Wanted)
+			{
+				Wanted->UnregisterOfficer(this);
+			}
+			GTP_TRACE(LogTemp, TEXT("police: officer dead (slot %d/%d): sees and shoots no more"), SlotIndex, SlotCount);
+		}
+		return;
+	}
+	if (GetCharacterMovement() && GetCharacterMovement()->MovementMode == MOVE_None)
+	{
+		return; // Knocked down (GTPRagdoll.h gives his legs back when he is up).
+	}
 	if (Wanted && Wanted->GetStars() <= 0 && bStandsStill)
 	{
 		StandDown();
