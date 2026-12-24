@@ -2239,11 +2239,18 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				BodiesReleased, HandsUpReset, FearReset, DeadReset, FrozenFar, HeldPutBack, Fallen, LyingStill);
 			if (SlideCount > 0)
 			{
-				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: a foot on the ground slides at %.0f cm/s on average, %+.0f with its sign (%d looked at); the walk is made for %.0f cm/s, the run for %.0f"),
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: an ankle over a foot on the ground is %.0f cm/s off the ground's speed on average, %+.0f with its sign (%d looked at); the walk is made for %.0f cm/s, the run for %.0f"),
 					SlideSum / SlideCount, SlideAhead / SlideCount, SlideCount, WalkFeet.Get(WalkAnimationSpeed), RunFeet.Get(RunAnimationSpeed));
 				SlideSum = 0.0;
 				SlideAhead = 0.0;
 				SlideCount = 0;
+			}
+			if (StepCount > 0)
+			{
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: steps: the ball of a foot slips %.1f cm in the street from landing to leaving on average (%+.1f along, %.1f across), %.0f %% of the steps over 10 cm (%d looked at, %.2f s each)"),
+					SlipSum / StepCount, SlipAlong / StepCount, SlipAcross / StepCount, 100.0 * StepsSlipped / StepCount, StepCount, StepSeconds / StepCount);
+				SlipSum = SlipAlong = SlipAcross = StepSeconds = 0.0;
+				StepCount = StepsSlipped = 0;
 			}
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
@@ -2399,8 +2406,32 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 	const FVector Forward = Actor.GetActorForwardVector();
 	const FVector Root = Body->GetComponentLocation();
 	const float Tall = FMath::Max(static_cast<float>(Actor.GetActorScale3D().Z), 0.5f);
+	static const FName Balls[2] = {FName(TEXT("ball_l")), FName(TEXT("ball_r"))};
+	const bool bBalls = Body->GetBoneIndex(Balls[0]) != INDEX_NONE && Body->GetBoneIndex(Balls[1]) != INDEX_NONE;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
+		if (bBalls)
+		{
+			// As it is seen: the body is where it is drawn in this frame, and so is the pose.
+			const FVector Ball = Body->GetSocketLocation(Balls[Side]);
+			GTPGait::FPlanted::FStep Step;
+			if (Legs.Planted[Side].Look(static_cast<float>(Ball.X), static_cast<float>(Ball.Y), static_cast<float>(Ball.Z - Root.Z) / Tall,
+				static_cast<float>(Forward.X), static_cast<float>(Forward.Y), Legs.Speed, DeltaTime, Step))
+			{
+				const double Slip = FMath::Sqrt(FMath::Square(Step.Along) + FMath::Square(Step.Across));
+				SlipSum += Slip;
+				SlipAlong += Step.Along;
+				SlipAcross += Step.Across;
+				StepSeconds += Step.Seconds;
+				StepsSlipped += Slip > 10.0 ? 1 : 0;
+				++StepCount;
+				if (Trim && Feet.IsKnown())
+				{
+					// What his feet went back under him during the step, against what he went over the ground.
+					Trim->Step(Legs.Speed * Step.Seconds - Step.Along, Legs.Speed * Step.Seconds);
+				}
+			}
+		}
 		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root;
 		const float Ahead = static_cast<float>(FVector::DotProduct(Foot, Forward)) / Tall;
 		const float Height = static_cast<float>(Foot.Z) / Tall;
@@ -2412,7 +2443,7 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 				SlideSum += FMath::Abs(Back - Legs.Speed);
 				SlideAhead += Back - Legs.Speed;
 				++SlideCount;
-				if (Trim && Feet.IsKnown())
+				if (Trim && !bBalls && Feet.IsKnown())
 				{
 					Trim->Add(Back, Legs.Speed);
 				}
@@ -2498,6 +2529,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 		Actor->PlayLoop(Still, 1.f);
 		SayWhatIsPlayed(Actor, Still, bHandsUp ? TEXT("hands up") : TEXT("idle"));
 		Legs.bFeet = false;
+		Legs.Planted[0].Forget();
+		Legs.Planted[1].Forget();
 		return;
 	}
 	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : Walk.Get();
@@ -2518,6 +2551,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	else
 	{
 		Legs.bFeet = false;
+		Legs.Planted[0].Forget();
+		Legs.Planted[1].Forget();
 	}
 	Legs.Rate = Stride.Rate;
 	Legs.Share = Stride.Share;

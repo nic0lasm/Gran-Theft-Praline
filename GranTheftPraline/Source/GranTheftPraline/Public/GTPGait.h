@@ -246,7 +246,25 @@ public:
 	{
 		Feet += Back;
 		Ground += Speed;
-		if (++Count < Enough)
+		++Count;
+		Correct(Enough);
+	}
+
+	/** The same for a whole step: how far the foot went back under the body while it was down, and the body over the ground. */
+	void Step(float Back, float Went)
+	{
+		Feet += Back;
+		Ground += Went;
+		++Count;
+		Correct(EnoughSteps);
+	}
+
+private:
+	static constexpr int EnoughSteps = 4;
+
+	void Correct(int Needed)
+	{
+		if (Count < Needed)
 		{
 			return;
 		}
@@ -260,10 +278,80 @@ public:
 		Count = 0;
 	}
 
-private:
 	float Value = 1.f;
 	float Feet = 0.f;
 	float Ground = 0.f;
 	int Count = 0;
+};
+
+/**
+ * A foot from when it lands to when it leaves, as it is seen in the street: how far the ball of the foot slips on the
+ * ground meanwhile. The ankle is no measure of it: it rolls over a foot that does not move, at tens of cm/s.
+ */
+class FPlanted
+{
+public:
+	/** The ball of the foot this near the lowest it was on this body is on the ground (cm). */
+	static constexpr float OnGround = 1.5f;
+	/** Shorter than this it was not a step (s). */
+	static constexpr float Shortest = 0.15f;
+
+	struct FStep
+	{
+		/** From where it landed to where it left (cm): along the way he goes (+ = forward, with him) and across it. */
+		float Along = 0.f;
+		float Across = 0.f;
+		float Seconds = 0.f;
+	};
+
+	/** Lost from sight, or he does something else: the step under way does not count. */
+	void Forget() { bDown = bSeen = false; }
+
+	bool IsDown() const { return bDown; }
+
+	/**
+	 * One frame: where the ball of the foot is in the street, how high over the body's ground, the way he goes (length
+	 * 1) and his speed. True when a step has just ended: Out is what it was.
+	 */
+	bool Look(float X, float Y, float Height, float WayX, float WayY, float Speed, float Dt, FStep& Out)
+	{
+		Lowest = std::min(Lowest, Height);
+		// In the air it passes near the ground too, but it goes forward faster than he does; on it, it hardly moves.
+		const float Forward = bSeen && Dt > 0.f ? ((X - LastX) * WayX + (Y - LastY) * WayY) / Dt : 1.e6f;
+		const bool bWas = bDown;
+		bDown = Height <= Lowest + OnGround && std::fabs(Forward) < 0.7f * Speed;
+		bool bEnded = false;
+		if (bDown && !bWas)
+		{
+			FromX = LastX;
+			FromY = LastY;
+			Lasted = Dt;
+		}
+		else if (bDown)
+		{
+			Lasted += Dt;
+		}
+		else if (bWas && Lasted >= Shortest)
+		{
+			Out.Along = (LastX - FromX) * WayX + (LastY - FromY) * WayY;
+			Out.Across = std::fabs(-(LastX - FromX) * WayY + (LastY - FromY) * WayX);
+			Out.Seconds = Lasted;
+			bEnded = true;
+		}
+		LastX = X;
+		LastY = Y;
+		bSeen = true;
+		return bEnded;
+	}
+
+private:
+	float Lowest = 1.e6f;
+	float LastX = 0.f;
+	float LastY = 0.f;
+	float FromX = 0.f;
+	float FromY = 0.f;
+	float Lasted = 0.f;
+	bool bDown = false;
+	bool bSeen = false;
 };
 }

@@ -456,7 +456,7 @@ et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,3
 une minute avant. Les autres essais : `gait_test.cpp`, `person_ahead_test.cpp`.
 
 Dans le journal toutes les dix secondes : « crowd: appeared before the player's eyes within 110 m » (0 attendu), « crowd:
-bodies: ... not drawn » (0 attendu), « crowd: feet: a foot on the ground slides at ... cm/s » (moins de 25 attendu ; chaque corps règle son allure sur ses propres pieds, `GTPGait::FTrim`), « crowd: bodies look ...
+bodies: ... not drawn » (0 attendu), « crowd: steps: the ball of a foot slips ... cm » (de là où le pied se pose à là où il part, dans la rue ; moins de 5 attendu ; la ligne plus ancienne « crowd: feet » lit la cheville, qui roule au-dessus d'un pied immobile, et ne le mesure pas ; chaque corps règle son allure sur ses propres pieds, `GTPGait::FTrim`), « crowd: bodies look ...
 degrees off the way they go » (moins de 15 attendu), « crowd: crossings: ... waiting at the kerb » et, pour les voitures, « a person » parmi ce qui les retient.
 
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)

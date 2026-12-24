@@ -558,6 +558,8 @@ private:
 		float Height[2] = {0.f, 0.f};
 		float Rate = 1.f;
 		float Share = 1.f;
+		/** Each foot from landing to leaving. */
+		GTPGait::FPlanted Planted[2];
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
 	};
@@ -579,6 +581,13 @@ private:
 	/** The same with its sign: feet too quick for the ground (+) or too slow (-). */
 	double SlideAhead = 0.0;
 	int32 SlideCount = 0;
+	/** How far the ball of a foot slips in the street while it is down, a step (GTPGait::FPlanted). */
+	double SlipSum = 0.0;
+	double SlipAlong = 0.0;
+	double SlipAcross = 0.0;
+	double StepSeconds = 0.0;
+	int32 StepCount = 0;
+	int32 StepsSlipped = 0;
 	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
 	double LookSum = 0.0;
 	int32 LookCount = 0;
