@@ -600,11 +600,17 @@ public:
 
 	/**
 	 * The wheels of a City Sample car: four static meshes of their own, that no look mesh holds. In the order of the
-	 * wheel setups (front left, front right, rear left, rear right), each centred on its axle, put at its wheel bone and
-	 * turned, steered and lifted by the figures of the physics every frame (TurnWheels). Returns how many were put on.
+	 * wheel setups (front left, front right, rear left, rear right), the middle of each put at its wheel bone,
+	 * turned, steered and lifted by the figures of the physics every frame (TurnWheels). The middle, not the mesh's own
+	 * origin: Epic's wheels are modelled at their place in the car, 1.5 m from it. Returns how many were put on.
 	 */
 	int32 FitWheels(const TArray<TObjectPtr<UStaticMesh>>& Meshes);
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetFittedWheels() const { return FittedWheels; }
+	/**
+	 * Where they really are, measured on the components: each one's middle against its bone, its tread against the
+	 * ground. Returns how many are in place (within 5 cm of the bone, seen from above, and 15 cm of the ground).
+	 */
+	int32 CheckWheels(FString& OutPlaces) const;
 	/** Their shadow, with the body's (the traffic's and the police's detail levers). */
 	void SetWheelShadows(bool bShadow);
 
@@ -860,10 +866,11 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> LookComponents;
 
-	/** What FitWheels put on, by wheel index (null: none), and where each stands at rest, in the body's space. */
+	/** What FitWheels put on, by wheel index (null: none), where each stands at rest, in the body's space, and the middle of its mesh in the mesh's own. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> FittedWheels;
 	TArray<FVector> FittedWheelRest;
+	TArray<FVector> FittedWheelMiddle;
 	void TurnWheels();
 	/** The last SetPaint (PaintMode 0: never painted). */
 	FLinearColor PaintColour = FLinearColor::Black;
