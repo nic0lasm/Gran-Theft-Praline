@@ -79,12 +79,69 @@ void AGTPPoliceOfficer::BeginPlay()
 		{
 			GetMesh()->SetAnimation(Anim);
 			GetMesh()->Play(true);
+			RunLoop = Anim;
 		}
 		else if (bUniform)
 		{
 			GTP_TRACE(LogTemp, TEXT("police: officer in uniform without a run loop: %s does not load (it slides in its reference pose)"), *Path.ToString());
 		}
 	}
+	int32 StandSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceStand="), StandSwitch);
+	bStandsStill = StandSwitch != 0;
+	if (bStandsStill && bUniform && UniformIdleAnimation.IsValid())
+	{
+		StandLoop = Cast<UAnimSequenceBase>(UniformIdleAnimation.TryLoad());
+		if (!StandLoop)
+		{
+			GTP_TRACE(LogTemp, TEXT("police: officer without a standing loop: %s does not load (his run is held still)"), *UniformIdleAnimation.ToString());
+		}
+	}
+}
+
+void AGTPPoliceOfficer::PlayStride()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!bStandsStill || !Body || !RunLoop)
+	{
+		return;
+	}
+	// Two thresholds: one step along a wall must not swap the loops at each frame.
+	const double SpeedCmS = GetVelocity().Size2D();
+	const bool bRun = SpeedCmS > (bRunLoopOn ? 40.0 : 90.0);
+	if (bRun == bRunLoopOn)
+	{
+		return;
+	}
+	bRunLoopOn = bRun;
+	if (StandLoop)
+	{
+		Body->SetAnimation(bRun ? RunLoop.Get() : StandLoop.Get());
+		Body->Play(true);
+	}
+	else
+	{
+		Body->SetPlayRate(bRun ? 1.f : 0.f);
+	}
+}
+
+void AGTPPoliceOfficer::StandDown()
+{
+	if (bStoodDown)
+	{
+		return;
+	}
+	bStoodDown = true;
+	if (UCharacterMovementComponent* Legs = GetCharacterMovement())
+	{
+		Legs->StopMovementImmediately();
+	}
+	const bool bArmed = Weapon && Weapon->IsDrawn();
+	if (bArmed)
+	{
+		Weapon->SetDrawn(false);
+	}
+	GTP_TRACE(LogTemp, TEXT("police: officer stands down (slot %d/%d), weapon %s"), SlotIndex, SlotCount, bArmed ? TEXT("put away") : TEXT("was not out"));
 }
 
 bool AGTPPoliceOfficer::WearUniform()
@@ -289,13 +346,20 @@ bool AGTPPoliceOfficer::IsWayBlocked(const FVector& Direction, const AActor* Ign
 void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	PlayStride();
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	UGTPWantedComponent* Wanted = PC ? PC->FindComponentByClass<UGTPWantedComponent>() : nullptr;
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (Wanted && Wanted->GetStars() <= 0 && bStandsStill)
+	{
+		StandDown();
+	}
 	if (!Wanted || !Pawn || Wanted->GetStars() <= 0)
 	{
 		return;
 	}
+	// Back after him: the weapon comes out again with the first shot (FireAt).
+	bStoodDown = false;
 	const int32 Stars = Wanted->GetStars();
 	const FVector Here = GetActorLocation();
 	const FVector Player = Pawn->GetActorLocation();
