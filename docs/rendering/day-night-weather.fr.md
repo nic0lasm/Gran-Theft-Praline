@@ -96,7 +96,9 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
   phares sont doux (`GTPHeadlightLogic.h`) : 30 lux par phare, à peu près constants
   près de la voiture, éteints à 35 m, au lieu de 12 000 cd en carré inverse, qui
   donnaient 2 700 lux à 3 m et brûlaient le sol et les jambes. `-SoftHeadlights=0`
-  les rend, `-HeadlightLux=N` essaie une autre force ; la nuit, seules les `MaxLitCars` voitures les plus
+  les rend, `-HeadlightLux=N` essaie une autre force. Le feu arrière
+  aussi : 3 lux, 15 au frein, au lieu de 40 et 200 cd, qui peignaient en rouge vif un dos à un mètre
+  (`-SoftTailLights=0`, `-TailLightLux=N`) ; la nuit, seules les `MaxLitCars` voitures les plus
   proches sont allumées (m1 : 4, fidelity : 6, ultra : 10).
 - **Nuages** : qualité par profil (`bVolumetricClouds`, `CloudSampleScale`,
   `bCloudShadows`, `bDriveCloudCoverage`). Les nuages volumétriques coûtent

@@ -517,6 +517,17 @@ private:
 	UPROPERTY(Config)
 	float TailLightRadius = 350.f;
 
+	/** The same for the tail light: TailLightLux at the lamp (times BrakeLightBoost when braking), out at TailLightRadius.
+	 *  False or -SoftTailLights=0: TailLightCandela and the inverse square. -TailLightLux=N tries another strength. */
+	UPROPERTY(Config)
+	bool bSoftTailLights = true;
+
+	UPROPERTY(Config)
+	float TailLightLux = 3.f;
+
+	UPROPERTY(Config)
+	float TailLightFalloff = 1.5f;
+
 	/** Car signals on the lit cars (GTPCarSignalLogic.h): brake lights (tail light times
 	 *  BrakeLightBoost), reverse light and turn indicators on one extra small light per car.
 	 *  -CarSignals=0 switches them off. */

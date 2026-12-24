@@ -763,6 +763,20 @@ void UGTPEnvironmentSubsystem::ApplyBudgetForProfile(UWorld& World)
 		? FString::Printf(TEXT("soft, %.0f lux a lamp, falloff %.1f over %.0f m"), HeadlightLux, HeadlightFalloff, 0.01f * HeadlightRadius)
 		: FString::Printf(TEXT("%.0f cd a lamp, inverse square"), HeadlightCandela);
 	GTP_TRACE(LogGTPEnvironment, TEXT("headlights: %s"), *Headlights);
+	IntFlag = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SoftTailLights="), IntFlag) && IntFlag >= 0)
+	{
+		bSoftTailLights = IntFlag != 0;
+	}
+	LuxFlag = -1.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("TailLightLux="), LuxFlag) && LuxFlag >= 0.f)
+	{
+		TailLightLux = LuxFlag;
+	}
+	const FString TailLights = bSoftTailLights
+		? FString::Printf(TEXT("soft, %.0f lux, %.0f when braking, falloff %.1f over %.1f m"), TailLightLux, TailLightLux * BrakeLightBoost, TailLightFalloff, 0.01f * TailLightRadius)
+		: FString::Printf(TEXT("%.0f cd, inverse square"), TailLightCandela);
+	GTP_TRACE(LogGTPEnvironment, TEXT("tail lights: %s"), *TailLights);
 	int32 CloudShadowsFlag = -1;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CloudShadows="), CloudShadowsFlag) && CloudShadowsFlag >= 0)
 	{
@@ -1504,8 +1518,17 @@ void UGTPEnvironmentSubsystem::FindNewCars()
 		}
 		UPointLightComponent* Tail = NewObject<UPointLightComponent>(Car);
 		Tail->SetMobility(EComponentMobility::Movable);
-		Tail->IntensityUnits = ELightUnits::Candelas;
-		Tail->Intensity = TailLightCandela;
+		if (bSoftTailLights)
+		{
+			Tail->bUseInverseSquaredFalloff = false;
+			Tail->LightFalloffExponent = TailLightFalloff;
+			Tail->Intensity = TailLightLux;
+		}
+		else
+		{
+			Tail->IntensityUnits = ELightUnits::Candelas;
+			Tail->Intensity = TailLightCandela;
+		}
 		Tail->AttenuationRadius = TailLightRadius;
 		Tail->SetLightColor(FLinearColor(1.f, 0.05f, 0.03f));
 		Tail->CastShadows = false;
@@ -1615,7 +1638,7 @@ void UGTPEnvironmentSubsystem::UpdateCarSignals()
 		if (Out.bBrake != Entry.bBrakeShown)
 		{
 			Entry.bBrakeShown = Out.bBrake;
-			Tail->SetIntensity(TailLightCandela * (Out.bBrake ? BrakeLightBoost : 1.f));
+			Tail->SetIntensity((bSoftTailLights ? TailLightLux : TailLightCandela) * (Out.bBrake ? BrakeLightBoost : 1.f));
 		}
 		const int32 Shown = Out.bReverse ? 1 : (Out.bIndicatorLit ? 2 : 0);
 		if (Shown == 2 && Out.IndicatorSide != Entry.SignalSide)
