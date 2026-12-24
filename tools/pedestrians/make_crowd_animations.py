@@ -29,6 +29,8 @@ except ImportError:  # the self-test runs without the editor
 SOURCE = "/Game/Characters/UEFN_Mannequin/Animations/"
 TARGET = "/Game/MetaHumans/GTP/AnimsCrowd"
 PREFIX = "CS_"
+# A track is written again, corrected by what was read of it, this many times at most.
+FITS = 4
 RETARGETER = "/Game/MetaHumans/GTP/RTG_UEFNped_to_Metahuman_Fixed"
 SOURCE_MESH = "/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin"
 TARGET_MESH = "/Game/Crowd/Character/Male/NormalWeight/Meshes/m_tal_nrw_body"
@@ -116,6 +118,21 @@ def travel_of(path, kind, rate=30.0):
     return out
 
 
+def corrected(written, read, want, root):
+    """The next positions to write for a bone whose track is not read as it was written.
+
+    The engine fits a track to the skeleton as it reads it (an offset, or a scale, and nobody says which): what is read is
+    what is played, so what is missing there is added to what was written. Exact at once for an offset, a tenth of it left
+    for a scale of 1.1. root: the turn of the root as it is read, which the track of its child is given in.
+    """
+    back = (-root[0], -root[1], -root[2], root[3])
+    out = []
+    for w, got, ask in zip(written, read, want):
+        off = rotate(back, tuple(ask[k] - got[k] for k in range(3)))
+        out.append(tuple(w[k] + off[k] for k in range(3)))
+    return out
+
+
 def degrees_between(a, b):
     """From a to b seen from above, -180 to 180."""
     turn = math.degrees(math.atan2(b[1], b[0]) - math.atan2(a[1], a[0]))
@@ -149,6 +166,14 @@ def selftest():
     half = (0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4))
     turned = compose((half, (10.0, 0.0, 0.0)), ((0.0, 0.0, 0.0, 1.0), (5.0, 0.0, 90.0)))[1]
     assert math.dist(turned, (10.0, 5.0, 90.0)) < 1e-6
+    want = [(1.0 * i, -2.0, 78.0 + 0.1 * i) for i in range(20)]
+    for fitted in (lambda p: (p[0], p[1], p[2] + 8.8), lambda p: tuple(1.11 * c for c in p)):
+        written = list(want)
+        for _ in range(FITS):
+            read = [rotate(half, fitted(p)) for p in written]
+            written = corrected(written, read, [rotate(half, p) for p in want], half)
+        off = max(math.dist(fitted(a), b) for a, b in zip(written, want))
+        assert off < 0.1, "what is read is what was asked, whatever the engine adds: %.3f" % off
     kinds = [kind_of(clip) for clip in CLIPS]
     assert (kinds.count("loop"), kinds.count("way")) == (3, 4) and kind_of("Interactions/Bench/M_interaction_bench_idle_loop") == "still"
     assert not any(clip.rsplit("/", 1)[-1] in KEPT for clip in CLIPS)
@@ -238,17 +263,26 @@ def look(anim, clip, change):
         log("LOOK %s: %s" % (clip, facts))
         return True
     still = ((0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
-    anim.controller.open_bracket("Travel")
-    wrote = write_track(anim, "pelvis", [(q, (p[0] - gone[i][0], p[1] - gone[i][1], p[2])) for i, (q, p) in enumerate(body)])
-    wrote = write_track(anim, root, [still] * (frames + 1)) and wrote
-    anim.controller.close_bracket()
-    # The proof, read back: at the last frame of a loop the pelvis is where it was at the first.
-    back = [in_body(anim, chain, i)[1] for i in (0, frames // 2, frames)]
-    want = [tuple(body[i][1][k] - (gone[i][k] if k < 2 else 0.0) for k in range(3)) for i in (0, frames // 2, frames)]
-    off = max(math.dist(a, b) for a, b in zip(back, want))
+    want = [(p[0] - gone[i][0], p[1] - gone[i][1], p[2]) for i, (_, p) in enumerate(body)]
+    # Every frame is read again the first time, a few of them are not enough to correct the others.
+    written = list(want)
+    wrote, off, turned_off, history = True, 0.0, 0.0, []
+    for _ in range(FITS):
+        anim.controller.open_bracket("Travel")
+        wrote = write_track(anim, "pelvis", [(q, at) for (q, _), at in zip(body, written)]) and wrote
+        wrote = write_track(anim, root, [still] * (frames + 1)) and wrote
+        anim.controller.close_bracket()
+        # What is read back is what is played: at the last frame of a loop the pelvis is where it was at the first.
+        read = [in_body(anim, chain, i) for i in range(frames + 1)]
+        off = max(math.dist(at, ask) for (_, at), ask in zip(read, want))
+        turned_off = max(2.0 * math.degrees(math.acos(min(1.0, abs(sum(a * b for a, b in zip(now[0], was[0])))))) for now, was in zip(read, body))
+        history.append("%.2f" % off)
+        if not wrote or off < 0.1:
+            break
+        written = corrected(written, [at for _, at in read], want, pose_at(anim, root, 0)[0])
     set_property(anim, "force_root_lock", True)
-    ok = wrote and off < 1.0
-    log("RESULT %s: %s (%s; read back %.1f cm off)" % (clip, "OK" if ok else "BAD", facts, off))
+    ok = wrote and off < 1.0 and turned_off < 2.0
+    log("RESULT %s: %s (%s; read back %s cm off, turned by %.1f degrees)" % (clip, "OK" if ok else "BAD", facts, " then ".join(history), turned_off))
     return ok
 
 
@@ -290,8 +324,13 @@ def main():
         if not anim:
             log("RESULT %s: BAD (not made: %s)" % (clip, path))
             continue
-        good += 1 if look(anim, clip, True) else 0
-        unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
+        if look(anim, clip, True):
+            good += 1
+            unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
+        else:
+            # The game takes any clip it finds: none is better than one that lifts people off the ground.
+            anim = None
+            log("%s: taken away (%s)" % (clip, "done" if unreal.EditorAssetLibrary.delete_asset(path) else "NOT DONE, delete it by hand: " + path))
     log("done: %d of %d good" % (good, len(clips)))
 
 
