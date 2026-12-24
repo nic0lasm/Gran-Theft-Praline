@@ -41,7 +41,41 @@ namespace
 		return GTPLocString(Utf8.Get());
 	}
 
-	void PutText(UCanvas* Canvas, const FString& Value, const FVector2D& At, float Scale, const FLinearColor& Color, bool bCentre)
+	/** Heights of the lines (pixels at 1080p): readable in a browser window too, 1.7 times what they were or more. */
+	constexpr float TitlePx = 30.f;
+	constexpr float BodyPx = 25.f;
+	constexpr float KeysPx = 22.f;
+	constexpr float ResultPx = 40.f;
+	constexpr float ClockPx = 38.f;
+	constexpr float PlacePx = 22.f;
+	/** Under 810 lines the texts stop shrinking with the picture. */
+	constexpr float LeastTextScale = 0.75f;
+
+	/** Size of a line at scale 1: measured through the canvas, the engine fonts have no metrics of their own. */
+	FVector2D SizeOf(const APlayerController* Controller, const FString& Value)
+	{
+		const AHUD* Hud = Controller ? Controller->GetHUD() : nullptr;
+		float Width = 0.f;
+		float Height = 0.f;
+		if (Hud && GEngine)
+		{
+			Hud->GetTextSize(Value, Width, Height, GEngine->GetMediumFont(), 1.f);
+		}
+		return FVector2D(Width, Height);
+	}
+
+	/** The font scale that gives lines this high (pixels). */
+	float FontScaleFor(const APlayerController* Controller, float HeightPx)
+	{
+		return HeightPx / FMath::Max(1.f, static_cast<float>(SizeOf(Controller, TEXT("Ag")).Y));
+	}
+
+	float WidthOf(const APlayerController* Controller, const FString& Value, float HeightPx)
+	{
+		return static_cast<float>(SizeOf(Controller, Value).X) * FontScaleFor(Controller, HeightPx);
+	}
+
+	void PutText(UCanvas* Canvas, const APlayerController* Controller, const FString& Value, const FVector2D& At, float HeightPx, const FLinearColor& Color, bool bCentre)
 	{
 		const UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 		if (!Font)
@@ -49,28 +83,88 @@ namespace
 			return;
 		}
 		FCanvasTextItem Item(At, FText::FromString(Value), Font, Color);
-		Item.Scale = FVector2D(Scale);
+		Item.Scale = FVector2D(FontScaleFor(Controller, HeightPx));
 		Item.bCentreX = bCentre;
 		Item.BlendMode = SE_BLEND_Translucent;
-		Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.9f), FVector2D(1.f, 1.f));
+		Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.95f), FVector2D(FMath::Max(1.f, HeightPx / 14.f)));
 		Canvas->DrawItem(Item);
 	}
 
-	/** Width of a line at this scale (pixels): the panels fit their text, whatever the language. */
-	float WidthOf(const APlayerController* Controller, const FString& Value, float Scale)
+	void DrawPanel(UCanvas* Canvas, const FVector2D& Min, const FVector2D& Size)
 	{
-		const AHUD* Hud = Controller ? Controller->GetHUD() : nullptr;
-		float Width = 0.f;
-		float Height = 0.f;
-		if (Hud && GEngine)
+		// Dark enough for white letters over a sunlit pavement.
+		FCanvasTileItem Tile(Min, Size, FLinearColor(0.f, 0.f, 0.f, 0.72f));
+		Tile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Tile);
+	}
+
+	struct FLine
+	{
+		FString Text;
+		float HeightPx = BodyPx;
+		FLinearColor Color = FLinearColor::White;
+	};
+
+	/** A line cut between words where it would be wider than that. */
+	void AddWrapped(TArray<FLine>& Lines, const APlayerController* Controller, const FString& Text, float HeightPx, const FLinearColor& Color, float MostWidth)
+	{
+		if (Text.IsEmpty())
 		{
-			Hud->GetTextSize(Value, Width, Height, GEngine->GetMediumFont(), Scale);
+			return;
 		}
-		return Width;
+		TArray<FString> Words;
+		Text.ParseIntoArray(Words, TEXT(" "));
+		FString Current;
+		for (const FString& Word : Words)
+		{
+			const FString Longer = Current.IsEmpty() ? Word : Current + TEXT(" ") + Word;
+			if (!Current.IsEmpty() && WidthOf(Controller, Longer, HeightPx) > MostWidth)
+			{
+				Lines.Add({Current, HeightPx, Color});
+				Current = Word;
+			}
+			else
+			{
+				Current = Longer;
+			}
+		}
+		Lines.Add({Current, HeightPx, Color});
+	}
+
+	/** The widest a panel of the middle of the screen may be: clear of the stars and of the money, on the right. */
+	float MostPanelWidth(const UCanvas* Canvas, float Scale, float TextScale)
+	{
+		return FMath::Max(300.f * TextScale, FMath::Min(940.f * TextScale, Canvas->ClipX - 660.f * Scale));
+	}
+
+	constexpr float PanelPad = 20.f;
+	constexpr float LineStep = 1.3f;
+
+	FVector2D PanelSize(const APlayerController* Controller, const TArray<FLine>& Lines, float RightRoom, float TextScale)
+	{
+		FVector2D Size(0.0, 0.0);
+		for (const FLine& Line : Lines)
+		{
+			Size.X = FMath::Max(Size.X, static_cast<double>(WidthOf(Controller, Line.Text, Line.HeightPx)));
+			Size.Y += Line.HeightPx * LineStep;
+		}
+		return FVector2D(Size.X + RightRoom + 2.0 * PanelPad * TextScale, Size.Y + 1.2 * PanelPad * TextScale);
+	}
+
+	/** The panel and its lines, one under the other: none can cover another, whatever their number. */
+	void DrawLines(UCanvas* Canvas, const APlayerController* Controller, const TArray<FLine>& Lines, const FVector2D& Min, const FVector2D& Size, float RightRoom, float TextScale)
+	{
+		DrawPanel(Canvas, Min, Size);
+		double Top = Min.Y + 0.6 * PanelPad * TextScale;
+		for (const FLine& Line : Lines)
+		{
+			PutText(Canvas, Controller, Line.Text, FVector2D(Min.X + (Size.X - RightRoom) * 0.5, Top + Line.HeightPx * (LineStep - 1.f) * 0.5), Line.HeightPx, Line.Color, true);
+			Top += Line.HeightPx * LineStep;
+		}
 	}
 
 	/** A place shown in the street itself: a diamond over it, its name when given, and the metres left. */
-	void DrawPlace(UCanvas* Canvas, const FVector& Player, const FVector& Place, const FString& Name, const FLinearColor& Color, float Scale)
+	void DrawPlace(UCanvas* Canvas, const APlayerController* Controller, const FVector& Player, const FVector& Place, const FString& Name, const FLinearColor& Color, float Scale)
 	{
 		// The tables give no height: the ground under the player's feet is right within a metre or two on this side of the city.
 		const FVector At(Place.X, Place.Y, Player.Z + 110.0);
@@ -91,15 +185,13 @@ namespace
 			Canvas->DrawItem(Triangle);
 		}
 		const FString Metres = FString::Printf(TEXT("%d m"), FMath::RoundToInt(static_cast<float>(FVector::Dist2D(Player, Place)) * 0.01f));
-		PutText(Canvas, Name.IsEmpty() ? Metres : Name + TEXT("  ") + Metres, FVector2D(Middle.X, Middle.Y + 12.f * Scale), 0.75f * Scale, FLinearColor::White, true);
+		const FString Text = Name.IsEmpty() ? Metres : Name + TEXT("  ") + Metres;
+		const float Px = PlacePx * FMath::Max(Scale, LeastTextScale);
+		const float Width = WidthOf(Controller, Text, Px);
+		DrawPanel(Canvas, FVector2D(Middle.X - Width * 0.5f - Px * 0.4f, Middle.Y + 12.f * Scale), FVector2D(Width + Px * 0.8f, Px * 1.2f));
+		PutText(Canvas, Controller, Text, FVector2D(Middle.X, Middle.Y + 12.f * Scale + Px * 0.1f), Px, FLinearColor::White, true);
 	}
 
-	void DrawPanel(UCanvas* Canvas, const FVector2D& Min, const FVector2D& Size)
-	{
-		FCanvasTileItem Tile(Min, Size, FLinearColor(0.f, 0.f, 0.f, 0.55f));
-		Tile.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(Tile);
-	}
 }
 
 void GTPHudMissions::Update(const UWorld* World, const APlayerController* Controller)
@@ -176,6 +268,10 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		return;
 	}
 	const float CentreX = Canvas->ClipX * 0.5f;
+	const float TextScale = FMath::Max(Scale, LeastTextScale);
+	const float MostWidth = MostPanelWidth(Canvas, Scale, TextScale) - 2.f * PanelPad * TextScale;
+	const FLinearColor KeysColor(0.92f, 0.92f, 0.88f);
+	TArray<FLine> Lines;
 
 	if (Missions->HasResult())
 	{
@@ -194,18 +290,11 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		}
 		// Under the top edge, not over the player: he may be driving, and the card goes by itself.
 		const FString Keys = GTPLocString(bSuccess ? "mission.keys.close" : "mission.keys.retry");
-		const float Widest = FMath::Max3(WidthOf(Controller, Title, 1.5f * Scale), WidthOf(Controller, Detail, Scale), WidthOf(Controller, Keys, 0.8f * Scale));
-		const FVector2D Size(FMath::Max(480.f * Scale, Widest + 60.f * Scale), (Detail.IsEmpty() ? 104.f : 140.f) * Scale);
-		const FVector2D Min(CentreX - Size.X * 0.5f, 90.f * Scale);
-		DrawPanel(Canvas, Min, Size);
-		PutText(Canvas, Title, FVector2D(CentreX, Min.Y + 16.f * Scale), 1.5f * Scale,
-			bSuccess ? FLinearColor(0.45f, 0.9f, 0.45f) : FLinearColor(0.95f, 0.35f, 0.3f), true);
-		if (!Detail.IsEmpty())
-		{
-			PutText(Canvas, Detail, FVector2D(CentreX, Min.Y + 60.f * Scale), 1.f * Scale, FLinearColor::White, true);
-		}
-		PutText(Canvas, Keys,
-			FVector2D(CentreX, Min.Y + Size.Y - 34.f * Scale), 0.8f * Scale, FLinearColor(0.85f, 0.85f, 0.8f), true);
+		AddWrapped(Lines, Controller, Title, ResultPx * TextScale, bSuccess ? FLinearColor(0.45f, 0.95f, 0.45f) : FLinearColor(1.f, 0.42f, 0.36f), MostWidth);
+		AddWrapped(Lines, Controller, Detail, TitlePx * TextScale, FLinearColor::White, MostWidth);
+		AddWrapped(Lines, Controller, Keys, KeysPx * TextScale, KeysColor, MostWidth);
+		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
+		DrawLines(Canvas, Controller, Lines, FVector2D(CentreX - Size.X * 0.5f, 90.f * Scale), Size, 0.f, TextScale);
 		return;
 	}
 
@@ -221,25 +310,23 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 			const bool bAsked = FPlatformTime::Seconds() - AbandonAskedAt < AbandonSeconds;
 			const FString Keys = GTPLocString(bAsked ? "mission.keys.abandon_again" : "mission.keys.abandon");
 			const FString Clock = Left < 0.f ? FString() : FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60);
-			const float Widest = FMath::Max(WidthOf(Controller, Text, Scale), WidthOf(Controller, Keys, 0.7f * Scale));
-			const float ClockWidth = Clock.IsEmpty() ? 0.f : 90.f * Scale;
-			const FVector2D Size(FMath::Max(360.f * Scale, Widest + 40.f * Scale) + ClockWidth, 62.f * Scale);
+			const float ClockRoom = Clock.IsEmpty() ? 0.f : WidthOf(Controller, TEXT("00:00"), ClockPx * TextScale) + PanelPad * TextScale;
+			AddWrapped(Lines, Controller, Text, TitlePx * TextScale, FLinearColor(1.f, 0.92f, 0.5f), MostWidth - ClockRoom);
+			AddWrapped(Lines, Controller, Keys, KeysPx * TextScale, bAsked ? FLinearColor(1.f, 0.65f, 0.45f) : KeysColor, MostWidth - ClockRoom);
+			const FVector2D Size = PanelSize(Controller, Lines, ClockRoom, TextScale);
 			const FVector2D Min(CentreX - Size.X * 0.5f, 20.f * Scale);
-			DrawPanel(Canvas, Min, Size);
-			const float TextX = CentreX - ClockWidth * 0.5f;
-			PutText(Canvas, Text, FVector2D(TextX, Min.Y + 7.f * Scale), 1.f * Scale, FLinearColor(1.f, 0.92f, 0.5f), true);
-			PutText(Canvas, Keys, FVector2D(TextX, Min.Y + 36.f * Scale), 0.7f * Scale, bAsked ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 0.8f), true);
+			DrawLines(Canvas, Controller, Lines, Min, Size, ClockRoom, TextScale);
 			if (!Clock.IsEmpty())
 			{
-				PutText(Canvas, Clock, FVector2D(Min.X + Size.X - 52.f * Scale, Min.Y + 14.f * Scale), 1.3f * Scale,
-					Left < 15.f ? FLinearColor(1.f, 0.4f, 0.3f) : FLinearColor::White, true);
+				PutText(Canvas, Controller, Clock, FVector2D(Min.X + Size.X - ClockRoom * 0.5f - PanelPad * TextScale * 0.5f, Min.Y + (Size.Y - ClockPx * TextScale) * 0.5f), ClockPx * TextScale,
+					Left < 15.f ? FLinearColor(1.f, 0.45f, 0.35f) : FLinearColor::White, true);
 			}
 		}
 		FVector Place;
 		float Radius = 0.f;
 		if (const APawn* Pawn = Controller->GetPawn(); Pawn && Missions->GetWaypoint(Place, Radius) && FVector::Dist2D(Pawn->GetActorLocation(), Place) > Radius * 0.5f)
 		{
-			DrawPlace(Canvas, Pawn->GetActorLocation(), Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f), Scale);
+			DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f), Scale);
 		}
 		return;
 	}
@@ -250,7 +337,7 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		{
 			if (M.bAvailable && FVector::Dist2D(Pawn->GetActorLocation(), M.LocationCm) < StartSeenCm)
 			{
-				DrawPlace(Canvas, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), FLinearColor(1.f, 0.85f, 0.1f, 0.9f), Scale);
+				DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), FLinearColor(1.f, 0.85f, 0.1f, 0.9f), Scale);
 			}
 		}
 	}
@@ -269,14 +356,12 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		}
 		const FString Line = GTPLocFormat("mission.start.prompt", {FText::FromString(Title)}).ToString();
 		const FString Keys = GTPLocString("mission.keys.start");
-		const float Widest = FMath::Max3(WidthOf(Controller, Line, Scale), WidthOf(Controller, Brief, 0.75f * Scale), WidthOf(Controller, Keys, 0.75f * Scale));
-		const FVector2D Size(FMath::Max(420.f * Scale, Widest + 40.f * Scale), 92.f * Scale);
+		AddWrapped(Lines, Controller, Line, TitlePx * TextScale, FLinearColor::White, MostWidth);
+		AddWrapped(Lines, Controller, Brief, BodyPx * TextScale, FLinearColor(0.95f, 0.95f, 0.9f), MostWidth);
+		AddWrapped(Lines, Controller, Keys, KeysPx * TextScale, FLinearColor(1.f, 0.92f, 0.5f), MostWidth);
+		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
 		// Above the line of the game's messages (AGTPHUD::DrawMessage, 150 px from the bottom).
-		const FVector2D Min(CentreX - Size.X * 0.5f, Canvas->ClipY - 270.f * Scale);
-		DrawPanel(Canvas, Min, Size);
-		PutText(Canvas, Line, FVector2D(CentreX, Min.Y + 8.f * Scale), 1.f * Scale, FLinearColor::White, true);
-		PutText(Canvas, Brief, FVector2D(CentreX, Min.Y + 37.f * Scale), 0.75f * Scale, FLinearColor(0.95f, 0.95f, 0.9f), true);
-		PutText(Canvas, Keys, FVector2D(CentreX, Min.Y + 63.f * Scale), 0.75f * Scale, FLinearColor(1.f, 0.92f, 0.5f), true);
+		DrawLines(Canvas, Controller, Lines, FVector2D(CentreX - Size.X * 0.5f, Canvas->ClipY - 178.f * Scale - Size.Y), Size, 0.f, TextScale);
 	}
 }
 

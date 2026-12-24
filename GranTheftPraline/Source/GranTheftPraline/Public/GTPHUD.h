@@ -46,7 +46,7 @@ protected:
 
 	/** Text height in pixels at 1080 lines. */
 	UPROPERTY(Config, EditAnywhere, Category = "Prompts")
-	float PromptTextHeight = 22.f;
+	float PromptTextHeight = 26.f;
 
 	/** Height of the speed digits in pixels at 1080 lines. */
 	UPROPERTY(Config, EditAnywhere, Category = "Driving")
