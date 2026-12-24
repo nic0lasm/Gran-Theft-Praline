@@ -7,6 +7,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
+#include "GTPGait.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
@@ -141,6 +142,8 @@ public:
 	 * few people a frame at most, and after a failure nobody is looked at for PlacePauseSeconds.
 	 */
 	bool PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng);
+	/** Would the player see somebody who stood there: before him, nearer than AppearDistance, and no wall between? */
+	bool IsSeen(const GTPWalk::FPoint& Where) const;
 	/** From the move processor: before the first person of a frame, for each of them, and after the last (seconds it took). */
 	void StartPutting();
 	void CountPerson(const GTPWalk::FWalker& Walker);
@@ -158,7 +161,8 @@ public:
 
 	float GetPlayerGroundZ() const { return PlayerGroundZ; }
 	float GetGroundStepUp() const { return GroundStepUp; }
-	float GetStandInMinDistance() const { return StandInMinDistance; }
+	/** Nearer than this a person without a full body is not drawn; 0 when the far mesh is a dressed person who walks. */
+	float GetStandInMinDistance() const { return bUnseen && bFarPeople ? 0.f : StandInMinDistance; }
 
 	/** From the move processor, once a frame: people standing well above the player's ground near him, and surfaces left aside. */
 	void ReportGround(int32 High, float Highest, int32 Under);
@@ -174,6 +178,9 @@ public:
 
 	/** The places to wait at for a crossing; null with -CrowdWaitRoom=0. */
 	GTPWalk::FWaitRoom* GetWaitRoom() { return bWaitRoom ? &WaitRoom : nullptr; }
+
+	/** The drivers of the traffic are to be told who is on the road (GTPStreetPeople.h). */
+	bool TellsDrivers() const { return bSeeTraffic; }
 
 	/** From the move processor, once a frame: who waits at the kerb of a crossing, who is on one, who stopped waiting. */
 	void ReportCrossings(int32 Waiting, int32 Crossing, float LongestWait, int32 GaveUp);
@@ -259,6 +266,20 @@ protected:
 	UPROPERTY(Config)
 	float MaxSpawnDistance = 12000.f;
 
+	/**
+	 * Nobody is put back where the player would see him appear: before him, within this distance and with no wall between
+	 * (cm). Further than MaxSpawnDistance and RecycleDistance have to be for that: UnseenSpawnDistance and
+	 * UnseenRecycleDistance take their place. -CrowdUnseen=0: anywhere from MinSpawnDistance on, as before.
+	 */
+	UPROPERTY(Config)
+	float AppearDistance = 11000.f;
+
+	UPROPERTY(Config)
+	float UnseenSpawnDistance = 13500.f;
+
+	UPROPERTY(Config)
+	float UnseenRecycleDistance = 16000.f;
+
 	/** Past this distance from the player a person is moved back around the player (cm). */
 	UPROPERTY(Config)
 	float RecycleDistance = 15000.f;
@@ -270,6 +291,10 @@ protected:
 	/** People put back around the player in one frame, at most: the ground is looked for under each of them. */
 	UPROPERTY(Config)
 	int32 PlaceMostPerFrame = 12;
+
+	/** How long people who know where they go stop on their way, at most (s). */
+	UPROPERTY(Config)
+	float PurposePauseMax = 12.f;
 
 	/** After somebody found no room, nobody looks for any during this time. */
 	UPROPERTY(Config)
@@ -357,6 +382,17 @@ protected:
 	/** Near people drawn as full characters (the pedestrian actors of the legacy system) and their animations. */
 	UPROPERTY(Config)
 	int32 NearCount = 36;
+
+	/**
+	 * Bodies kept ready on top of NearCount, dressed and hidden: a man who comes near gets a man's body and a woman a
+	 * woman's, whatever the others are, so that nobody changes sex on the way.
+	 */
+	UPROPERTY(Config)
+	int32 NearSpare = 10;
+
+	/** Somebody who has a body keeps it until another without one is this much nearer than him (cm). */
+	UPROPERTY(Config)
+	float NearKeepDistance = 400.f;
 
 	UPROPERTY(Config)
 	float NearRadius = 4000.f;
@@ -473,6 +509,45 @@ private:
 	/** Does the leading end of the player's car, or a flank, reach a person standing there (GTPImpact::CarReaches)? */
 	bool PlayerCarReaches(const FVector& Person) const;
 	int32 CarHits = 0;
+
+	/** What the player sees this frame, and until when people may be put anywhere (he was moved elsewhere at once). */
+	void LookThroughCamera();
+	GTPWalk::FSight Sight;
+	float EyeZ = 0.f;
+	double PutAnywhereUntil = 0.0;
+	bool bUnseen = true;
+	int32 PutInSight = 0;
+	float NearestPutInSight = 0.f;
+
+	/** The legs of a near character, slot for slot: where he was drawn, at what speed, and his feet at the last frame. */
+	struct FLegs
+	{
+		FVector Place = FVector::ZeroVector;
+		float Speed = 0.f;
+		bool bPlaced = false;
+		bool bWalks = false;
+		bool bFeet = false;
+		float Ahead[2] = {0.f, 0.f};
+		float Height[2] = {0.f, 0.f};
+		float Rate = 1.f;
+		float Share = 1.f;
+	};
+	TArray<FLegs> NearLegs;
+	/** Of each slot, a woman's body. */
+	TArray<bool> NearWoman;
+	/** 0 a man, 1 a woman, for the next body dressed; INDEX_NONE: drawn. */
+	int32 NextSex = INDEX_NONE;
+	bool bLastWoman = false;
+	GTPGait::FFootSpeed WalkFeet;
+	GTPGait::FFootSpeed RunFeet;
+	double SlideSum = 0.0;
+	int32 SlideCount = 0;
+	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
+	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
+	void ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+
+	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
+	bool bSeeTraffic = true;
 	FGTPCrowdWalkerFragment* WalkerOf(int32 EntityIndex);
 	FGTPCrowdLookFragment* LookOf(int32 EntityIndex);
 

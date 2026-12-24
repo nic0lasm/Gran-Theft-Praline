@@ -36,8 +36,19 @@ public:
 	/** Height scale and clothing colour of this person (variety from one mesh). */
 	void ApplyLook(float HeightScale, const FLinearColor& Clothes, const TArray<FName>& TintParameters, float WidthScale = 1.f);
 
-	/** Plays Animation looping at PlayRate (no change when it is already playing). */
-	void PlayLoop(UAnimSequenceBase* Animation, float PlayRate);
+	/**
+	 * Plays Animation looping at PlayRate (no change when it is already playing), coming to it from the one before over
+	 * LoopFadeSeconds. Under it, for what Share leaves, another loop: a walk mixed with the standing loop makes shorter
+	 * steps (GTPGait::StrideFor). -CrowdGait=0: from one loop to the next in one frame, one at a time.
+	 */
+	void PlayLoop(UAnimSequenceBase* Animation, float PlayRate, UAnimSequenceBase* Under = nullptr, float Share = 1.f);
+	static bool BlendsLoops();
+	static constexpr float LoopFadeSeconds = 0.3f;
+	/** The loop asked for last, and whether the body is done coming to it. */
+	UAnimSequenceBase* GetLoop() const;
+	bool IsLoopSettled() const;
+	/** The next loop is there at once: the body is given to somebody else. */
+	void ForgetLoop();
 
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();

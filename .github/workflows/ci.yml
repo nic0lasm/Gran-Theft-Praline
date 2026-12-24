@@ -149,6 +149,22 @@ jobs:
           /tmp/dodge_test
           printf '#include "GTPWalkLogic.h"\nint main() { return 0; }\n' > /tmp/hdr_walk.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk.cpp
+      - name: Passers-by go somewhere and do not turn round in the street
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_purpose_test.cpp -o /tmp/walk_purpose_test
+          /tmp/walk_purpose_test
+      - name: Passers-by go from standing to walking without a jump, at the pace of their speed
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gait_test.cpp -o /tmp/gait_test
+          /tmp/gait_test
+          printf '#include "GTPGait.h"\nint main() { return 0; }\n' > /tmp/hdr_gait_test.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_gait_test.cpp
+      - name: A car stops for somebody who crosses in front of it
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_ahead_test.cpp -o /tmp/person_ahead_test
+          /tmp/person_ahead_test
+          printf '#include "GTPPersonAhead.h"\nint main() { return 0; }\n' > /tmp/hdr_person_ahead_test.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_person_ahead_test.cpp
       - name: Distant passers-by walk without sliding nor jumping
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/far_people_test.cpp -o /tmp/far_people_test

@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <queue>
+#include <utility>
 #include <vector>
 
 namespace GTPWalk
@@ -72,6 +75,11 @@ struct FGraph
 	std::vector<std::vector<int>> NodeEdges;
 	/** By edge and end (2 * edge, + 1 for the B end), once FindKerbs has run: how far before that end the kerb is (cm). */
 	std::vector<float> KerbBack;
+	/** Places people walk to (nodes), once FindGoals has run, and for each of them the way left from every node (cm). */
+	std::vector<int> Goals;
+	std::vector<float> ToGoal;
+
+	float WayLeft(int Goal, int Node) const { return ToGoal[static_cast<size_t>(Goal) * NodeEdges.size() + static_cast<size_t>(Node)]; }
 
 	/** How far before the end he walks to the road begins; 0 when that end is a kerb, or not looked for. */
 	float KerbBefore(int Edge, bool bForward) const
@@ -187,6 +195,134 @@ inline void FindKerbs(FGraph& G, float Reach = 1200.f)
 	}
 }
 
+/** Where a node is. Only for a node some edge ends at. */
+inline FPoint NodePlace(const FGraph& G, int Node)
+{
+	for (const int Id : G.NodeEdges[Node])
+	{
+		const FEdge& E = G.Edges[Id];
+		if (!E.Points.empty())
+		{
+			return E.NodeA == Node ? E.Points.front() : E.Points.back();
+		}
+	}
+	return FPoint();
+}
+
+/** What an edge counts for on somebody's way (cm): a road is crossed when the way asks for it, not for a change. */
+inline float WayCost(const FEdge& E)
+{
+	return E.Kind == EKind::Crossing ? E.Length * 2.f + 1500.f : E.Length;
+}
+
+/** No way from there. */
+constexpr float NoWay = 1e9f;
+
+/**
+ * Picks up to Count places of the walkways, far from one another, and works out the way to each of them from
+ * everywhere: people walk to one of these, then to another, instead of drawing a direction at every corner (they
+ * crossed the street and came back, 27 turns back an hour each). Call once, after Finalize.
+ */
+inline void FindGoals(FGraph& G, int Count = 48)
+{
+	G.Goals.clear();
+	G.ToGoal.clear();
+	const size_t Nodes = G.NodeEdges.size();
+	std::vector<FPoint> Places(Nodes);
+	std::vector<float> Nearest(Nodes, -1.f);
+	int Next = -1;
+	// Never the end of a way that leads nowhere else: who goes there has to turn round. Those ends are taken off one
+	// after the other until each corner left has two ways at least.
+	std::vector<int> Ways(Nodes, 0);
+	std::vector<int> Ends;
+	for (size_t Node = 0; Node < Nodes; ++Node)
+	{
+		for (const int Id : G.NodeEdges[Node])
+		{
+			Ways[Node] += G.IsValidEdge(Id) && G.Edges[Id].NodeA != G.Edges[Id].NodeB ? 1 : 0;
+		}
+		if (Ways[Node] == 1)
+		{
+			Ends.push_back(static_cast<int>(Node));
+		}
+	}
+	while (!Ends.empty())
+	{
+		const int End = Ends.back();
+		Ends.pop_back();
+		Ways[End] = 0;
+		for (const int Id : G.NodeEdges[End])
+		{
+			const int Other = G.Edges[Id].NodeA == End ? G.Edges[Id].NodeB : G.Edges[Id].NodeA;
+			if (G.IsValidEdge(Id) && Ways[Other] > 0 && --Ways[Other] == 1)
+			{
+				Ends.push_back(Other);
+			}
+		}
+	}
+	for (size_t Node = 0; Node < Nodes; ++Node)
+	{
+		for (const int Id : G.NodeEdges[Node])
+		{
+			const EKind Kind = G.Edges[Id].Kind;
+			if (Ways[Node] > 1 && G.IsValidEdge(Id) && (Kind == EKind::Sidewalk || Kind == EKind::Pedestrian))
+			{
+				Places[Node] = NodePlace(G, static_cast<int>(Node));
+				Nearest[Node] = NoWay;
+				Next = Next < 0 ? static_cast<int>(Node) : Next;
+				break;
+			}
+		}
+	}
+	using FReached = std::pair<float, int>;
+	while (Next >= 0 && static_cast<int>(G.Goals.size()) < Count)
+	{
+		const int Goal = Next;
+		const size_t Row = G.Goals.size() * Nodes;
+		G.Goals.push_back(Goal);
+		G.ToGoal.resize(Row + Nodes, NoWay);
+		G.ToGoal[Row + static_cast<size_t>(Goal)] = 0.f;
+		std::priority_queue<FReached, std::vector<FReached>, std::greater<FReached>> Open;
+		Open.push({0.f, Goal});
+		while (!Open.empty())
+		{
+			const FReached At = Open.top();
+			Open.pop();
+			if (At.first > G.ToGoal[Row + static_cast<size_t>(At.second)])
+			{
+				continue;
+			}
+			for (const int Id : G.NodeEdges[At.second])
+			{
+				const FEdge& E = G.Edges[Id];
+				const int Other = E.NodeA == At.second ? E.NodeB : E.NodeA;
+				const float Way = At.first + WayCost(E);
+				if (G.IsValidEdge(Id) && Way < G.ToGoal[Row + static_cast<size_t>(Other)])
+				{
+					G.ToGoal[Row + static_cast<size_t>(Other)] = Way;
+					Open.push({Way, Other});
+				}
+			}
+		}
+		// The next one: the place furthest from those picked so far.
+		Next = -1;
+		float Furthest = 1500.f;
+		for (size_t Node = 0; Node < Nodes; ++Node)
+		{
+			if (Nearest[Node] < 0.f)
+			{
+				continue;
+			}
+			Nearest[Node] = std::min(Nearest[Node], Distance(Places[Node], Places[static_cast<size_t>(Goal)]));
+			if (Nearest[Node] > Furthest)
+			{
+				Furthest = Nearest[Node];
+				Next = static_cast<int>(Node);
+			}
+		}
+	}
+}
+
 /** Position and heading at distance S along an edge from its A end. */
 inline void SampleEdge(const FEdge& E, float S, FPoint& OutPos, FPoint& OutDir)
 {
@@ -214,6 +350,14 @@ struct FSettings
 	float PauseMin = 2.f;
 	float PauseMax = 6.f;
 	float PhoneShare = 0.3f;        // part of the pauses spent on the phone, the rest looking at a window
+	// People who know where they go (FGraph::Goals, by FindGoals): they walk there and on to another place, keep to
+	// their side of the walkway from one street to the next, walk up to a window before they stop at it, and start and
+	// speed up over a step or two. false: a direction drawn at every corner, a new side each time, as before.
+	bool bPurpose = false;
+	float GoalMin = 8000.f;         // a new place to go to is this far at least by the way, and this far at most (cm)
+	float GoalMax = 60000.f;
+	float KeepRightShare = 0.8f;    // part of the people who keep to the right of a walkway
+	float PaceUpSeconds = 0.6f;     // from standing to walking
 	float CrossingWaitMax = 7.f;    // after that they cross anyway: cars give way to people
 	// People cross a road with cars on it in groups, as at a pedestrian light: they step onto a crossing during the
 	// first CrossingWalkSeconds of every CrossingCycleSeconds, and wait at the kerb for the rest (each crossing has
@@ -321,6 +465,25 @@ struct FWalker
 	float Unfade = 0.f;
 	/** Lying on the ground, run over: seconds left (the caller keeps it up while the body lies). No leap. */
 	float Down = 0.f;
+	/** With FSettings::bPurpose. Where he goes (FGraph::Goals), -1: not chosen yet. */
+	int Goal = -1;
+	/** His line on every walkway, -1 (its right edge) to 1 (its left edge). */
+	float Lane = 0.f;
+	/** 0..1 of his speed: he starts from standing over FSettings::PaceUpSeconds. */
+	float Pace = 1.f;
+	/** On his way to the side of the walkway to stop there: how he will stand, and how long. */
+	EPause PauseAhead = EPause::None;
+	float PauseAheadSeconds = 0.f;
+	/**
+	 * Round a corner he keeps his line: at the end he came from and at the end he walks to, the way his sideways offset
+	 * points there (the middle between the lefts of the two walkways) and how much of it he keeps (0: he is on the node).
+	 */
+	FPoint InSide;
+	FPoint OutSide;
+	float InKeep = 0.f;
+	float OutKeep = 0.f;
+	/** On the outside of a bend his own way is this much longer than the walkway's line: he goes along it slower by as much. */
+	float Stretch = 1.f;
 };
 
 /**
@@ -343,6 +506,26 @@ inline void PickLateral(const FGraph& G, FWalker& W, FRng& Rng)
 {
 	const float Half = G.Edges[W.Edge].Width * 0.5f;
 	W.LateralTarget = Rng.Range(-Half, Half);
+}
+
+/** Draws the line he keeps on every walkway, and puts him on it. */
+inline void PickLane(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
+{
+	W.Lane = Rng.Next() < S.KeepRightShare ? -Rng.Range(0.1f, 0.9f) : Rng.Range(-0.1f, 0.8f);
+	W.Lateral = W.LateralTarget = W.Lane * G.Edges[W.Edge].Width * 0.5f;
+}
+
+/** Turns him round where he stands: left and right swap with the direction, so that he keeps the same spot. */
+inline void Reverse(const FGraph& G, FWalker& W)
+{
+	W.S = G.Edges[W.Edge].Length - W.S;
+	W.bForward = !W.bForward;
+	W.Lateral = -W.Lateral;
+	W.LateralTarget = -W.LateralTarget;
+	std::swap(W.InKeep, W.OutKeep);
+	std::swap(W.InSide, W.OutSide);
+	W.InSide = {-W.InSide.X, -W.InSide.Y};
+	W.OutSide = {-W.OutSide.X, -W.OutSide.Y};
 }
 
 /** Edge to take at Node after arriving by FromEdge (turning back only at a dead end). */
@@ -403,6 +586,340 @@ inline int ChooseNext(const FGraph& G, int Node, int FromEdge, FRng& Rng, const 
 	return -1;
 }
 
+/** The way an edge leaves Node (unit), over its first metres. */
+inline FPoint LeavingWay(const FEdge& E, int Node, float Over = 150.f)
+{
+	const bool bForward = E.NodeA == Node;
+	FPoint From, To, Unused;
+	SampleEdge(E, bForward ? 0.f : E.Length, From, Unused);
+	SampleEdge(E, bForward ? std::min(Over, E.Length) : std::max(0.f, E.Length - Over), To, Unused);
+	const float Long = std::max(1e-3f, Distance(From, To));
+	return {(To.X - From.X) / Long, (To.Y - From.Y) / Long};
+}
+
+/**
+ * Makes one corner of the ends of walkways that lie within Reach (cm) of each other: the file has several for one
+ * corner, some a hand apart with a tiny walkway between them and some not joined at all. The ends move to that corner
+ * and the tiny walkways are left out (they keep their number, with no length). Call right after Finalize, before
+ * JoinNear. Returns how many corners were taken into another.
+ */
+inline int MergeNear(FGraph& G, float Reach = 100.f)
+{
+	const size_t Nodes = G.NodeEdges.size();
+	std::vector<int> Into(Nodes, -1);
+	std::vector<FPoint> Places(Nodes);
+	std::vector<int> Order;
+	for (size_t Node = 0; Node < Nodes; ++Node)
+	{
+		if (!G.NodeEdges[Node].empty())
+		{
+			Places[Node] = NodePlace(G, static_cast<int>(Node));
+			Order.push_back(static_cast<int>(Node));
+		}
+	}
+	std::sort(Order.begin(), Order.end(), [&Places](int A, int B) { return Places[static_cast<size_t>(A)].X < Places[static_cast<size_t>(B)].X; });
+	int Merged = 0;
+	for (size_t i = 0; i < Order.size(); ++i)
+	{
+		const size_t Node = static_cast<size_t>(Order[i]);
+		if (Into[Node] >= 0)
+		{
+			continue;
+		}
+		Into[Node] = Order[i];
+		for (size_t j = i + 1; j < Order.size() && Places[static_cast<size_t>(Order[j])].X - Places[Node].X < Reach; ++j)
+		{
+			const size_t Other = static_cast<size_t>(Order[j]);
+			if (Into[Other] < 0 && Distance(Places[Node], Places[Other]) < Reach)
+			{
+				Into[Other] = Order[i];
+				++Merged;
+			}
+		}
+	}
+	for (FEdge& E : G.Edges)
+	{
+		if (E.Points.size() < 2)
+		{
+			continue;
+		}
+		const float Before = E.Length;
+		E.NodeA = Into[static_cast<size_t>(E.NodeA)];
+		E.NodeB = Into[static_cast<size_t>(E.NodeB)];
+		E.Points.front() = Places[static_cast<size_t>(E.NodeA)];
+		E.Points.back() = Places[static_cast<size_t>(E.NodeB)];
+		if (E.NodeA == E.NodeB && Before < 4.f * Reach)
+		{
+			E.Points = {E.Points.front(), E.Points.back()};
+		}
+	}
+	G.Finalize();
+	// Many crossings are there twice, one on the other: who took the first over the street took the second back.
+	for (const std::vector<int>& Around : G.NodeEdges)
+	{
+		for (size_t i = 0; i < Around.size(); ++i)
+		{
+			for (size_t j = i + 1; j < Around.size(); ++j)
+			{
+				const FEdge& Kept = G.Edges[static_cast<size_t>(Around[i])];
+				FEdge& Twin = G.Edges[static_cast<size_t>(Around[j])];
+				const bool bSameEnds = (Kept.NodeA == Twin.NodeA && Kept.NodeB == Twin.NodeB) || (Kept.NodeA == Twin.NodeB && Kept.NodeB == Twin.NodeA);
+				if (Around[i] != Around[j] && bSameEnds && Kept.Kind == Twin.Kind && Kept.Length > 1.f && std::fabs(Kept.Length - Twin.Length) < Reach)
+				{
+					Twin.Points = {Twin.Points.front(), Twin.Points.front()};
+					Twin.Length = 0.f;
+				}
+			}
+		}
+	}
+	G.Finalize();
+	return Merged;
+}
+
+/**
+ * Makes a corner of the place where a walkway goes past the end of another within Reach (cm) without being joined to
+ * it: people went on to the end of the street and came back to turn there. Call after MergeNear, before JoinNear.
+ * Returns how many such corners were made.
+ */
+inline int SplitNear(FGraph& G, float Reach = 100.f)
+{
+	int Made = 0;
+	const int Nodes = static_cast<int>(G.NodeEdges.size());
+	for (int Node = 0; Node < Nodes; ++Node)
+	{
+		if (std::none_of(G.NodeEdges[static_cast<size_t>(Node)].begin(), G.NodeEdges[static_cast<size_t>(Node)].end(), [&G](int Id) { return G.IsValidEdge(Id); }))
+		{
+			continue;
+		}
+		const FPoint At = NodePlace(G, Node);
+		// The pieces added on the way are looked at too, each for the nodes that come after.
+		for (size_t Id = 0; Id < G.Edges.size(); ++Id)
+		{
+			const FEdge& E = G.Edges[Id];
+			if (E.Length < 4.f * Reach || (E.Kind != EKind::Sidewalk && E.Kind != EKind::Pedestrian) || E.NodeA == Node || E.NodeB == Node)
+			{
+				continue;
+			}
+			float Along = 0.f, Nearest = Reach;
+			size_t After = 0;
+			for (size_t P = 1; P < E.Points.size(); ++P)
+			{
+				const FPoint& A = E.Points[P - 1];
+				const FPoint& B = E.Points[P];
+				if (std::min(A.X, B.X) > At.X + Reach || std::max(A.X, B.X) < At.X - Reach || std::min(A.Y, B.Y) > At.Y + Reach || std::max(A.Y, B.Y) < At.Y - Reach)
+				{
+					continue;
+				}
+				const float Long = Distance(A, B);
+				if (Long < 1.f)
+				{
+					continue;
+				}
+				const float T = std::min(std::max(((At.X - A.X) * (B.X - A.X) + (At.Y - A.Y) * (B.Y - A.Y)) / (Long * Long), 0.f), 1.f);
+				const float Away = Distance(At, FPoint{A.X + (B.X - A.X) * T, A.Y + (B.Y - A.Y) * T});
+				if (Away < Nearest)
+				{
+					Nearest = Away;
+					Along = E.Cumulative[P - 1] + Long * T;
+					After = P;
+				}
+			}
+			if (After == 0 || Along < 1.5f * Reach || Along > E.Length - 1.5f * Reach)
+			{
+				continue;
+			}
+			FEdge First = E, Second = E;
+			First.NodeB = Node;
+			First.Points.assign(E.Points.begin(), E.Points.begin() + static_cast<std::ptrdiff_t>(After));
+			Second.NodeA = Node;
+			Second.Points.assign(E.Points.begin() + static_cast<std::ptrdiff_t>(After), E.Points.end());
+			// The line leads to the corner over a few steps: a point just before it would make an elbow of the last one.
+			while (First.Points.size() > 1 && Distance(First.Points.back(), At) < 4.f * Reach)
+			{
+				First.Points.pop_back();
+			}
+			while (Second.Points.size() > 1 && Distance(Second.Points.front(), At) < 4.f * Reach)
+			{
+				Second.Points.erase(Second.Points.begin());
+			}
+			First.Points.push_back(At);
+			Second.Points.insert(Second.Points.begin(), At);
+			for (FEdge* Piece : {&First, &Second})
+			{
+				Piece->Cumulative.assign(Piece->Points.size(), 0.f);
+				for (size_t P = 1; P < Piece->Points.size(); ++P)
+				{
+					Piece->Cumulative[P] = Piece->Cumulative[P - 1] + Distance(Piece->Points[P - 1], Piece->Points[P]);
+				}
+				Piece->Length = Piece->Cumulative.back();
+			}
+			G.Edges[Id] = First;
+			G.Edges.push_back(Second);
+			++Made;
+		}
+	}
+	G.Finalize();
+	return Made;
+}
+
+/**
+ * Joins the walkways that end a step or two from each other without meeting (Gap, cm) where the way round is longer
+ * than Round: left apart, people cross the street and come straight back to go on on the same pavement. Call before
+ * FindKerbs and FindGoals. Returns how many were joined.
+ */
+inline int JoinNear(FGraph& G, float Gap = 300.f, float Round = 1000.f)
+{
+	const int Nodes = static_cast<int>(G.NodeEdges.size());
+	std::vector<FPoint> Places(static_cast<size_t>(Nodes));
+	std::vector<int> Order;
+	for (int Node = 0; Node < Nodes; ++Node)
+	{
+		if (!G.NodeEdges[static_cast<size_t>(Node)].empty())
+		{
+			Places[static_cast<size_t>(Node)] = NodePlace(G, Node);
+			Order.push_back(Node);
+		}
+	}
+	std::sort(Order.begin(), Order.end(), [&Places](int A, int B) { return Places[static_cast<size_t>(A)].X < Places[static_cast<size_t>(B)].X; });
+	// Is B within Round of A along the walkways?
+	auto IsNear = [&G, Round](int A, int B)
+	{
+		std::vector<std::pair<int, float>> Reached{{A, 0.f}};
+		for (size_t i = 0; i < Reached.size() && Reached.size() < 400; ++i)
+		{
+			const std::pair<int, float> At = Reached[i];
+			for (const int Id : G.NodeEdges[static_cast<size_t>(At.first)])
+			{
+				const FEdge& E = G.Edges[static_cast<size_t>(Id)];
+				const int Other = E.NodeA == At.first ? E.NodeB : E.NodeA;
+				const float Way = At.second + E.Length;
+				const auto Seen = std::find_if(Reached.begin(), Reached.end(), [&](const std::pair<int, float>& R) { return R.first == Other && R.second <= Way; });
+				if (Way < Round && Seen == Reached.end())
+				{
+					if (Other == B)
+					{
+						return true;
+					}
+					Reached.push_back({Other, Way});
+				}
+			}
+		}
+		return false;
+	};
+	int Joined = 0;
+	for (size_t i = 0; i < Order.size(); ++i)
+	{
+		for (size_t j = i + 1; j < Order.size() && Places[static_cast<size_t>(Order[j])].X - Places[static_cast<size_t>(Order[i])].X < Gap; ++j)
+		{
+			const int A = Order[i];
+			const int B = Order[j];
+			const float Apart = Distance(Places[static_cast<size_t>(A)], Places[static_cast<size_t>(B)]);
+			if (Apart <= 1.5f || Apart >= Gap || IsNear(A, B))
+			{
+				continue;
+			}
+			FEdge E;
+			E.Kind = EKind::Join;
+			E.NodeA = A;
+			E.NodeB = B;
+			E.Width = 200.f;
+			E.Points = {Places[static_cast<size_t>(A)], Places[static_cast<size_t>(B)]};
+			E.Cumulative = {0.f, Apart};
+			E.Length = Apart;
+			const int Id = static_cast<int>(G.Edges.size());
+			G.Edges.push_back(E);
+			G.NodeEdges[static_cast<size_t>(A)].push_back(Id);
+			G.NodeEdges[static_cast<size_t>(B)].push_back(Id);
+			++Joined;
+		}
+	}
+	return Joined;
+}
+
+/** The next edge of the shortest way from Node to a goal, never back by From (-1: any); -1 without one. */
+inline int NextOnWay(const FGraph& G, int Goal, int Node, int From, float& OutLeft)
+{
+	int Best = -1;
+	OutLeft = NoWay;
+	for (const int Id : G.NodeEdges[Node])
+	{
+		const FEdge& E = G.Edges[Id];
+		const int Other = E.NodeA == Node ? E.NodeB : E.NodeA;
+		if (Id != From && Other != Node && G.IsValidEdge(Id) && WayCost(E) + G.WayLeft(Goal, Other) < OutLeft)
+		{
+			OutLeft = WayCost(E) + G.WayLeft(Goal, Other);
+			Best = Id;
+		}
+	}
+	return Best;
+}
+
+/** Does the way to a goal, by First from Node, come back within its first 25 m where he comes from (Back, unit)? */
+inline bool ComesBack(const FGraph& G, int Goal, int Node, int First, const FPoint& Back)
+{
+	const FPoint Here = NodePlace(G, Node);
+	FPoint At = Here;
+	float Walked = 0.f;
+	int Edge = First;
+	int From = Node;
+	for (int Step = 0; Step < 12 && Edge >= 0 && Walked < 2500.f; ++Step)
+	{
+		const FEdge& E = G.Edges[Edge];
+		const bool bForward = E.NodeA == From;
+		const float Most = std::min(E.Length, 2500.f - Walked);
+		FPoint Unused;
+		SampleEdge(E, bForward ? Most : E.Length - Most, At, Unused);
+		Walked += Most;
+		From = bForward ? E.NodeB : E.NodeA;
+		float Left = 0.f;
+		Edge = From == G.Goals[static_cast<size_t>(Goal)] ? -1 : NextOnWay(G, Goal, From, Edge, Left);
+	}
+	return (At.X - Here.X) * Back.X + (At.Y - Here.Y) * Back.Y > 0.35f * Distance(Here, At);
+}
+
+/**
+ * The edge to take at Node after arriving by W.Edge for somebody who knows where he goes: the shortest way to his goal.
+ * Once there, or when the shortest way would turn him round, he goes somewhere else, ahead of him if he can.
+ * -1 when there is no such place (the caller draws a direction).
+ */
+inline int ChooseWay(const FGraph& G, FWalker& W, int Node, FRng& Rng, const FSettings& S)
+{
+	if (G.Goals.empty())
+	{
+		return -1;
+	}
+	const FPoint Back = LeavingWay(G.Edges[W.Edge], Node, 400.f);
+	const FPoint Here = NodePlace(G, Node);
+	for (int Try = 0; Try < 24; ++Try)
+	{
+		const bool bNew = W.Goal < 0;
+		if (bNew)
+		{
+			W.Goal = std::min(static_cast<int>(G.Goals.size()) - 1, static_cast<int>(Rng.Next() * static_cast<float>(G.Goals.size())));
+		}
+		const float Left = G.WayLeft(W.Goal, Node);
+		bool bGood = G.Goals[static_cast<size_t>(W.Goal)] != Node && Left < NoWay && (!bNew || (Left >= S.GoalMin && Left <= S.GoalMax));
+		if (bGood && bNew && Try < 16)
+		{
+			const FPoint There = NodePlace(G, G.Goals[static_cast<size_t>(W.Goal)]);
+			bGood = (There.X - Here.X) * Back.X + (There.Y - Here.Y) * Back.Y < 0.2f * Distance(Here, There);
+		}
+		float Shortest = NoWay;
+		const int Best = bGood ? NextOnWay(G, W.Goal, Node, W.Edge, Shortest) : -1;
+		if (Best >= 0)
+		{
+			const FEdge& From = G.Edges[W.Edge];
+			const bool bRoundabout = Shortest > WayCost(From) + G.WayLeft(W.Goal, From.NodeA == Node ? From.NodeB : From.NodeA) + 1.f;
+			if (!bRoundabout && (Try >= 20 || !ComesBack(G, W.Goal, Node, Best, Back)))
+			{
+				return Best;
+			}
+		}
+		W.Goal = -1;
+	}
+	return -1;
+}
+
 /** Puts a walker at a random place on a walkway (not a crossing). False if the graph has none. */
 inline bool Place(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
 {
@@ -426,7 +943,47 @@ inline bool Place(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
 	W.SpeedScale = 1.f + Rng.Range(-S.WalkSpeedSpread, S.WalkSpeedSpread);
 	PickLateral(G, W, Rng);
 	W.Lateral = W.LateralTarget;
+	if (S.bPurpose)
+	{
+		PickLane(G, W, Rng, S);
+	}
 	return true;
+}
+
+/**
+ * The left of an edge (walked from its A end) at distance S: that of the stretch he is on, turned towards the next one's
+ * over the last steps before a bend and the first ones after it. Taken stretch by stretch it swung at every bend of a
+ * walkway, and somebody 3 m off its line was somewhere else from one frame to the next (1.3 m away at worst).
+ */
+inline FPoint LeftOf(const FEdge& E, float S)
+{
+	auto Left = [&E](size_t Stretch) -> FPoint
+	{
+		const FPoint& A = E.Points[Stretch - 1];
+		const FPoint& B = E.Points[Stretch];
+		const float Long = std::max(1e-3f, Distance(A, B));
+		return {(B.Y - A.Y) / Long, -(B.X - A.X) / Long};
+	};
+	size_t i = 1;
+	while (i + 1 < E.Points.size() && E.Cumulative[i] < S)
+	{
+		++i;
+	}
+	const FPoint Own = Left(i);
+	const float Reach = std::min(200.f, (E.Cumulative[i] - E.Cumulative[i - 1]) * 0.5f);
+	const float ToNext = E.Cumulative[i] - S;
+	const float FromLast = S - E.Cumulative[i - 1];
+	const bool bNext = i + 1 < E.Points.size() && ToNext < Reach;
+	if (!bNext && !(i > 1 && FromLast < Reach))
+	{
+		return Own;
+	}
+	const FPoint Other = Left(bNext ? i + 1 : i - 1);
+	const float Part = std::max(0.f, std::min(1.f, 1.f - (bNext ? ToNext : FromLast) / std::max(Reach, 1.f)));
+	const FPoint Sum = {Own.X + Other.X, Own.Y + Other.Y};
+	const float Long = std::sqrt(Sum.X * Sum.X + Sum.Y * Sum.Y);
+	const FPoint Bend = Long > 0.2f ? FPoint{Sum.X / Long, Sum.Y / Long} : FPoint();
+	return {Own.X + (Bend.X - Own.X) * Part, Own.Y + (Bend.Y - Own.Y) * Part};
 }
 
 /** Position of a walker in the world, sideways drift included; Dir is the walking direction. */
@@ -440,9 +997,18 @@ inline void Locate(const FGraph& G, const FWalker& W, FPoint& OutPos, FPoint& Ou
 		D = {-D.X, -D.Y};
 	}
 	// Somebody who leapt out of a car's way keeps his offset wherever he is on the edge (Unfade).
-	const float Side = W.Lateral * std::max(EdgeFade(E, W.S), std::max(W.Unfade, W.WaitHold));
+	const float Held = std::max(EdgeFade(E, W.S), std::max(W.Unfade, W.WaitHold));
+	const float Side = W.Lateral * Held;
 	// Unreal: x forward (east), y right (south). The left of (dx, dy) is (dy, -dx).
-	OutPos = {P.X + D.Y * Side, P.Y - D.X * Side};
+	const FPoint Left = LeftOf(E, W.bForward ? W.S : E.Length - W.S);
+	const float Way = W.bForward ? Side : -Side;
+	OutPos = {P.X + Left.X * Way, P.Y + Left.Y * Way};
+	// At an end where he keeps his line round the corner, what fades on this walkway's left goes to the corner's.
+	const float Along = std::max(0.f, std::min(1.f, W.S / std::max(E.Length, 1.f)));
+	const float In = W.Lateral * (1.f - Held) * W.InKeep * (1.f - Along);
+	const float Out = W.Lateral * (1.f - Held) * W.OutKeep * Along;
+	OutPos.X += W.InSide.X * In + W.OutSide.X * Out;
+	OutPos.Y += W.InSide.Y * In + W.OutSide.Y * Out;
 	OutDir = D;
 }
 
@@ -477,15 +1043,12 @@ inline void Flee(const FGraph& G, FWalker& W, const FPoint& Threat, const FSetti
 	const float Away = (Pos.X - Threat.X) * Dir.X + (Pos.Y - Threat.Y) * Dir.Y;
 	if (Away < 0.f)
 	{
-		W.bForward = !W.bForward;
-		W.S = G.Edges[W.Edge].Length - W.S;
-		// Left and right swap with the direction: keep the same spot on the pavement.
-		W.Lateral = -W.Lateral;
-		W.LateralTarget = -W.LateralTarget;
+		Reverse(G, W);
 	}
 	W.FleeTimeLeft = S.FleeSeconds;
 	W.Threat = Threat;
 	W.Pause = 0.f;
+	W.PauseAhead = EPause::None;
 	W.Generation = 0;
 }
 
@@ -619,10 +1182,10 @@ inline void TurnBack(const FGraph& G, FWalker& W)
 	{
 		return;
 	}
-	W.S = G.Edges[W.Edge].Length - W.S;
-	W.bForward = !W.bForward;
-	W.Lateral = -W.Lateral;
-	W.LateralTarget = -W.LateralTarget;
+	Reverse(G, W);
+	// The way he was going is closed: he goes somewhere else.
+	W.Goal = -1;
+	W.PauseAhead = EPause::None;
 }
 
 enum class EAround : int
@@ -907,10 +1470,7 @@ inline FDodgeResult Dodge(const FGraph& G, FWalker& W, const FFastCar& Car, floa
 		// Along his walkway, the way that leaves the car's: on if that takes him further to the side he is on.
 		if (Out * AlongGain < 0.f)
 		{
-			W.S = E.Length - W.S;
-			W.bForward = !W.bForward;
-			W.Lateral = -W.Lateral;
-			W.LateralTarget = -W.LateralTarget;
+			Reverse(G, W);
 		}
 		W.FleeTimeLeft = std::max(W.FleeTimeLeft, AlongTime + 1.f);
 		W.Threat = Car.Location;
@@ -945,6 +1505,42 @@ struct FStepResult
 	/** Walking speed after this step (cm/s). */
 	float Speed = 0.f;
 };
+
+/** Round the corner to the walkway he has chosen, he keeps his line instead of coming to the node (FWalker::OutKeep). */
+inline void KeepLineRound(const FGraph& G, FWalker& W, float Dt, const FSettings& S)
+{
+	const FEdge& E = G.Edges[W.Edge];
+	const int Node = NodeAhead(G, W);
+	FPoint Side;
+	float Keep = 0.f;
+	if (W.FleeTimeLeft <= 0.f && W.AheadNode == Node && W.Ahead != W.Edge && G.IsValidEdge(W.Ahead) && !G.Edges[W.Edge].Points.empty())
+	{
+		FPoint Unused, Way;
+		SampleEdge(E, W.bForward ? E.Length : 0.f, Unused, Way);
+		Way = W.bForward ? Way : FPoint{-Way.X, -Way.Y};
+		const FPoint On = LeavingWay(G.Edges[W.Ahead], Node, 50.f);
+		// The left of the one plus the left of the other.
+		Side = {Way.Y + On.Y, -Way.X - On.X};
+		const float Long = std::sqrt(Side.X * Side.X + Side.Y * Side.Y);
+		if (Long > 0.5f)
+		{
+			Side = {Side.X / Long, Side.Y / Long};
+			const float Turn = Way.X * On.X + Way.Y * On.Y;
+			const float Room = G.Edges[W.Ahead].Width * 0.5f / std::max(1.f, std::fabs(W.Lateral));
+			Keep = std::max(0.f, std::min(1.f, (Turn + 0.3f) / 0.3f)) * std::min(1.f, Room);
+		}
+	}
+	if (Keep > 0.f && W.OutKeep <= 0.01f)
+	{
+		W.OutSide = Side;
+	}
+	else if (Side.X * W.OutSide.X + Side.Y * W.OutSide.Y < 0.99f)
+	{
+		Keep = 0.f; // another corner than the one he was rounding: back to the line first
+	}
+	const float Most = 0.6f * S.WalkSpeed * Dt / std::max(50.f, std::fabs(W.Lateral));
+	W.OutKeep += std::max(-Most, std::min(Most, Keep - W.OutKeep));
+}
 
 /** Coming back to the line from his place at the kerb: this far sideways for each cm on (GTPWalk::Step). */
 constexpr float WaitLineBack = 1.5f;
@@ -1071,12 +1667,13 @@ inline bool CanWaitAt(const FGraph& G, int Edge)
  */
 inline int LookAhead(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
 {
-	if (!G.IsValidEdge(W.Edge) || G.Edges[W.Edge].Kind == EKind::Crossing || W.FleeTimeLeft > 0.f)
+	const bool bOnCrossing = G.IsValidEdge(W.Edge) && G.Edges[W.Edge].Kind == EKind::Crossing;
+	if (!G.IsValidEdge(W.Edge) || (bOnCrossing && !S.bPurpose) || W.FleeTimeLeft > 0.f)
 	{
 		W.Ahead = -1;
 		return -1;
 	}
-	const float Left = G.Edges[W.Edge].Length - W.S - G.KerbBefore(W.Edge, W.bForward);
+	const float Left = G.Edges[W.Edge].Length - W.S - (bOnCrossing ? 0.f : G.KerbBefore(W.Edge, W.bForward));
 	const int Node = NodeAhead(G, W);
 	if (W.Ahead < 0 || W.AheadNode != Node)
 	{
@@ -1085,10 +1682,11 @@ inline int LookAhead(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
 		{
 			return -1;
 		}
-		W.Ahead = ChooseNext(G, Node, W.Edge, Rng, S);
+		W.Ahead = S.bPurpose ? ChooseWay(G, W, Node, Rng, S) : -1;
+		W.Ahead = W.Ahead >= 0 ? W.Ahead : ChooseNext(G, Node, W.Edge, Rng, S);
 		W.AheadNode = Node;
 	}
-	return CanWaitAt(G, W.Ahead) ? W.Ahead : -1;
+	return !bOnCrossing && CanWaitAt(G, W.Ahead) ? W.Ahead : -1;
 }
 
 /**
@@ -1133,6 +1731,7 @@ inline bool WaitOnPavement(const FGraph& G, FWalker& W, float Dt, FRng& Rng, con
 		if (W.WaitSlot < 0)
 		{
 			++Room.SentAway;
+			W.Goal = -1;
 			std::vector<int> Others;
 			for (const int Other : G.NodeEdges[W.AheadNode])
 			{
@@ -1198,6 +1797,13 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 	W.DodgeTimeLeft = std::max(0.f, W.DodgeTimeLeft - Dt);
 	const bool bDodging = W.DodgeTimeLeft > 0.f;
 	const float SideSpeed = bDodging ? S.DodgeSideSpeed : S.LateralSpeed;
+	if (S.bPurpose)
+	{
+		KeepLineRound(G, W, Dt, S);
+	}
+	// Whatever makes him stand below, he sets off again from standing.
+	const float PaceBefore = W.Pace;
+	W.Pace = S.bPurpose ? 0.f : 1.f;
 	W.Lateral += std::max(-SideSpeed * Dt, std::min(SideSpeed * Dt, W.LateralTarget - W.Lateral));
 	// The offset kept at the end of an edge comes and goes no faster than a leap, and than a walk back to the line.
 	const float UnfadeRate = (bDodging ? S.DodgeSideSpeed : S.WalkSpeed) / std::max(std::fabs(W.Lateral), 50.f);
@@ -1220,6 +1826,7 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		if (W.Pause <= 0.f)
 		{
 			W.PauseKind = EPause::None;
+			W.LateralTarget = S.bPurpose ? W.Lane * G.Edges[W.Edge].Width * 0.5f : W.LateralTarget;
 		}
 		return Result;
 	}
@@ -1249,6 +1856,20 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 	{
 		W.Pause = Rng.Range(S.PauseMin, S.PauseMax);
 		const bool bWindow = Current.FacadeSide != 0 && Rng.Next() >= S.PhoneShare;
+		if (S.bPurpose)
+		{
+			// He walks on towards the side he will stand at, and stops there: standing first, he slid to it upright.
+			if (W.PauseAhead == EPause::None && W.Ahead < 0)
+			{
+				W.PauseAhead = bWindow ? EPause::Window : EPause::Phone;
+				W.PauseAheadSeconds = W.Pause;
+				const float Facade = static_cast<float>(Current.FacadeSide) * (W.bForward ? 1.f : -1.f);
+				W.LateralTarget = (bWindow ? Facade : (W.Lateral < 0.f ? -1.f : 1.f)) * Current.Width * 0.45f;
+			}
+			W.Pause = 0.f;
+			W.Pace = PaceBefore;
+			return Result;
+		}
 		W.PauseKind = bWindow ? EPause::Window : EPause::Phone;
 		if (bWindow)
 		{
@@ -1259,10 +1880,33 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		return Result;
 	}
 
-	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : 1.f);
+	if (W.PauseAhead != EPause::None)
+	{
+		if (bFleeing || W.Ahead >= 0)
+		{
+			// Too near the end of the walkway, or something else to do: not this time.
+			W.PauseAhead = EPause::None;
+			W.LateralTarget = W.Lane * Current.Width * 0.5f;
+		}
+		else if (std::fabs(W.LateralTarget - W.Lateral) < 3.f)
+		{
+			W.Pause = W.PauseAheadSeconds;
+			W.PauseKind = W.PauseAhead;
+			W.PauseAhead = EPause::None;
+			return Result;
+		}
+	}
+	W.Pace = S.bPurpose ? std::min(1.f, PaceBefore + Dt / (bFleeing ? S.PaceUpSeconds * 0.5f : S.PaceUpSeconds)) : 1.f;
+	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : 1.f) * W.Pace;
 	// Slanting back to the line he goes no faster than straight on.
 	const bool bSlants = W.WaitSlot < 0 && W.WaitHold > 0.f && WaitLineBack * ToEnd < std::fabs(W.Lateral);
-	W.S += Speed * Dt * (bSlants ? 1.f / std::sqrt(1.f + WaitLineBack * WaitLineBack) : 1.f);
+	const float Along = Speed * Dt * (bSlants ? 1.f / std::sqrt(1.f + WaitLineBack * WaitLineBack) : 1.f) / (S.bPurpose ? W.Stretch : 1.f);
+	FPoint Before, Way;
+	if (S.bPurpose)
+	{
+		Locate(G, W, Before, Way);
+	}
+	W.S += Along;
 	Result.bMoving = true;
 	Result.Speed = Speed;
 	while (W.Edge >= 0 && W.S >= G.Edges[W.Edge].Length)
@@ -1281,8 +1925,13 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 				bOnRoad |= G.Edges[Other].Kind != EKind::Crossing && G.KerbBefore(Other, G.Edges[Other].NodeB == Node) > 0.f;
 			}
 		}
-		int Next = bChosen ? W.Ahead : ChooseNext(G, Node, W.Edge, Rng, S, bFleeing, W.Threat);
-		if (Room && !bFleeing && bFromCrossing && !bOnRoad && CanWaitAt(G, Next))
+		int Next = bChosen ? W.Ahead : -1;
+		if (Next < 0 && S.bPurpose && !bFleeing)
+		{
+			Next = ChooseWay(G, W, Node, Rng, S);
+		}
+		Next = Next >= 0 ? Next : ChooseNext(G, Node, W.Edge, Rng, S, bFleeing, W.Threat);
+		if (Room && !bFleeing && (!S.bPurpose || W.Goal < 0) && bFromCrossing && !bOnRoad && CanWaitAt(G, Next))
 		{
 			// On the pavement at last: he walks along it, he does not turn round on the kerb for another crossing.
 			for (const int Other : G.NodeEdges[Node])
@@ -1300,6 +1949,11 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 			break;
 		}
 		const bool bTurningBack = Next == W.Edge;
+		// Beside the node by what he keeps of his line, whichever way he takes from there.
+		W.InSide = W.OutSide;
+		W.InKeep = W.OutKeep;
+		// Over a link of a few steps he has no time to come to its line and leave it: he goes along beside it.
+		W.OutKeep = G.Edges[Next].Length < 600.f ? W.OutKeep : 0.f;
 		W.bForward = bTurningBack ? !W.bForward : (G.Edges[Next].NodeA == Node);
 		W.Edge = Next;
 		W.S = std::min(Over, G.Edges[Next].Length);
@@ -1308,11 +1962,32 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		W.WaitSlot = -1;
 		W.WaitHold = 0.f;
 		W.bOnRoad = bOnRoad || (bChosen && !bFromCrossing);
-		PickLateral(G, W, Rng);
-		if (G.Edges[Next].Kind == EKind::Crossing)
+		if (S.bPurpose)
+		{
+			// The same side as on the last one; turned round at a dead end, he is on the line and his right has changed.
+			W.LateralTarget = W.Lane * G.Edges[Next].Width * 0.5f;
+			if (bTurningBack)
+			{
+				W.Lateral = -W.Lateral;
+				W.InSide = {-W.InSide.X, -W.InSide.Y};
+				W.OutSide = W.InSide;
+			}
+			W.PauseAhead = EPause::None;
+		}
+		else
+		{
+			PickLateral(G, W, Rng);
+		}
+		if (!S.bPurpose && G.Edges[Next].Kind == EKind::Crossing)
 		{
 			W.LateralTarget = 0.f;
 		}
+	}
+	if (S.bPurpose && Along > 0.01f)
+	{
+		FPoint After;
+		Locate(G, W, After, Way);
+		W.Stretch = std::min(std::max(Distance(Before, After) / Along, 1.f), 3.f);
 	}
 	return Result;
 }

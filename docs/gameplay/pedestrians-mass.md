@@ -363,6 +363,29 @@ the west half of it no place fits, and the search took 136 ms of a frame of 141 
 - **The log line, every 10 s:** `crowd: put back: on the walkways around the player; N people in N frames, N tries a frame (most N),
   N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Expected: under 2 ms at any place.
 
+## People who go somewhere, seen as such (four switches)
+
+Played on 24 December, version `etape-1d`: passers-by "do anything". Read in the log and the film of that session: people
+put back from 25 m on, before the player's eyes (148 in ten seconds of running); up to five people within 25 m not drawn
+at all and up to 24 without a body; a way drawn at every corner, so that people turned round or crossed a street and came
+straight back; nobody waiting for a car, since only those above 40 km/h were seen, and no car braking for a passer-by,
+who has no collision; from one loop to another in one frame, with the same long strides at every speed.
+
+| Switch (0 = as before) | What it does |
+| --- | --- |
+| `-CrowdPurpose=` | Each person walks to one of 48 places of the map (`GTPWalk::FindGoals`, shortest way, a crossing costs a detour), keeps to his side of the pavement round the corners, walks to the side before he stops there, and starts over 0.6 s. The file has several ends of walkways for one corner, crossings written twice and ways that end beside another without being joined: `MergeNear`, `SplitNear` and `JoinNear` put that right when the map starts. |
+| `-CrowdUnseen=` | Nobody is put back in the picture nearer than 110 m unless a wall hides him (`IsSeen`: two rays, only for places in the picture). Who has no full body is drawn by the far mesh at any distance. Who has one keeps it until another is 4 m nearer, and gets one of his own sex: ten bodies more are kept ready, hidden. |
+| `-CrowdGait=` | Loops are mixed over 0.3 s (`UGTPPersonAnim`, no animation blueprint). The walk is mixed with the standing loop to shorten its strides and played at the pace of the speed he is drawn at, pushes included (`GTPGait::StrideFor`). The speed a loop is made for is read on the feet of those who play it. Who looks at an accident stands and looks: he no longer cowers. |
+| `-CrowdTraffic=` | Crossings see the traffic at any speed, but for a car held by a red light. The drivers are told who is on a crossing (`GTPStreetPeople.h`) and stop for whoever is on their way or will be before they have passed (`GTPPersonAhead.h`). |
+
+Offline, on the walkways of the city (`tools/pedestrians/walk_purpose_test.cpp <Map>.walkways.csv`), a person and a
+minute: turned round 1.00 then 0.24 times, stepped onto a crossing 2.27 then 0.35 times, 47 then 65 m from where he was a
+minute before. The other tests: `gait_test.cpp`, `person_ahead_test.cpp`.
+
+In the log every ten seconds: "crowd: appeared before the player's eyes within 110 m" (0 expected), "crowd: bodies: ...
+not drawn" (0 expected), "crowd: feet: a foot on the ground slides at ... cm/s", "crowd: crossings: ... waiting at the
+kerb" and, for the cars, "a person" among what holds them.
+
 ## City Sample characters (default; `-CrowdCitySample=0` for the mannequins)
 
 The 24 near characters are assembled from the City Sample Crowds subset under `/Game/Crowd` (outside Git): body, three

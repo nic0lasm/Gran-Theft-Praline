@@ -392,6 +392,30 @@ le joueur est dans sa moitié ouest, aucune place ne convient, et la recherche p
 - **La ligne du journal, toutes les 10 s :** `crowd: put back: on the walkways around the player; N people in N frames, N tries a
   frame (most N), N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Attendu : moins de 2 ms partout.
 
+## Des passants qui vont quelque part, et cela se voit (quatre interrupteurs)
+
+Essai du 24 décembre, version `etape-1d` : les passants « font n'importe quoi ». Lu dans le journal et le film de cette
+partie : des gens replacés dès 25 m, sous les yeux du joueur (148 en dix secondes de course) ; jusqu'à cinq personnes à
+moins de 25 m pas dessinées du tout et jusqu'à 24 sans corps ; une direction tirée au sort à chaque coin, donc des
+demi-tours et des rues traversées pour en revenir aussitôt ; personne n'attendait une voiture, car seules celles à plus de
+40 km/h étaient vues, et aucune voiture ne freinait pour un passant, qui n'a pas de collision ; d'une boucle à l'autre en
+une image, avec les mêmes grandes enjambées à toutes les vitesses.
+
+| Interrupteur (0 = comme avant) | Ce qu'il fait |
+| --- | --- |
+| `-CrowdPurpose=` | Chacun marche vers un des 48 lieux de la carte (`GTPWalk::FindGoals`, plus court chemin, une traversée coûte un détour), garde son côté du trottoir dans les coins, va au bord avant de s'y arrêter et repart en 0,6 s. Le fichier a plusieurs bouts de trottoir pour un même coin, des traversées écrites deux fois et des voies qui finissent à côté d'une autre sans la rejoindre : `MergeNear`, `SplitNear` et `JoinNear` y remédient au démarrage de la carte. |
+| `-CrowdUnseen=` | Personne n'est replacé dans l'image à moins de 110 m, sauf caché par un mur (`IsSeen` : deux rayons, seulement pour les places dans l'image). Qui n'a pas de corps complet est dessiné par le maillage lointain à toute distance. Qui en a un le garde tant qu'un autre n'est pas 4 m plus près, et en reçoit un de son sexe : dix corps de plus sont gardés prêts, cachés. |
+| `-CrowdGait=` | Les boucles sont mélangées en 0,3 s (`UGTPPersonAnim`, sans blueprint d'animation). La marche est mêlée à l'attente pour raccourcir les pas, et jouée au rythme de la vitesse à laquelle on le voit avancer, poussées comprises (`GTPGait::StrideFor`). La vitesse pour laquelle une boucle est faite est lue sur les pieds de ceux qui la jouent. Qui regarde un accident reste debout et regarde : il ne se recroqueville plus. |
+| `-CrowdTraffic=` | Les traversées voient le trafic à toute vitesse, sauf une voiture retenue par un feu rouge. Les conducteurs savent qui est sur une traversée (`GTPStreetPeople.h`) et s'arrêtent pour qui est sur leur chemin ou y sera avant qu'ils soient passés (`GTPPersonAhead.h`). |
+
+Hors du jeu, sur les trottoirs de la ville (`tools/pedestrians/walk_purpose_test.cpp <Carte>.walkways.csv`), par personne
+et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,35, et 47 puis 65 m de l'endroit où il était
+une minute avant. Les autres essais : `gait_test.cpp`, `person_ahead_test.cpp`.
+
+Dans le journal toutes les dix secondes : « crowd: appeared before the player's eyes within 110 m » (0 attendu), « crowd:
+bodies: ... not drawn » (0 attendu), « crowd: feet: a foot on the ground slides at ... cm/s », « crowd: crossings: ...
+waiting at the kerb » et, pour les voitures, « a person » parmi ce qui les retient.
+
 ## Personnages City Sample (par défaut ; `-CrowdCitySample=0` pour les mannequins)
 
 Les 24 personnages proches sont assemblés à partir du sous-ensemble City Sample Crowds sous `/Game/Crowd` (hors Git) :

@@ -13,7 +13,6 @@
 #include "GameFramework/Character.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
-#include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
 #include "Camera/PlayerCameraManager.h"
@@ -28,7 +27,9 @@
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
 #include "GTPSkinMatch.h"
+#include "GTPStreetPeople.h"
 #include "GTPThreat.h"
+#include "GTPTraffic.h"
 #include "GTPVehicle.h"
 #include "GTPWalkRing.h"
 #include "HAL/PlatformTime.h"
@@ -47,7 +48,6 @@
 #include "Engine/HitResult.h"
 #include "UObject/UnrealType.h"
 #if WITH_GTP_MASSTRAFFIC
-#include "GTPTraffic.h"
 #include "MassMovementFragments.h"
 #include "MassTrafficFragments.h"
 #endif
@@ -101,6 +101,37 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		CrowdCount = FMath::Max(0, Override);
 	}
+	// People go somewhere (-CrowdPurpose=0: a way drawn at every corner, as before). The file has several ends of
+	// walkways for one corner, some not joined: made one first, or the way somewhere goes over the street and back.
+	int32 Purpose = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdPurpose="), Purpose);
+	Settings.bPurpose = Purpose != 0;
+	if (Settings.bPurpose)
+	{
+		const double Began = FPlatformTime::Seconds();
+		const int32 Merged = GTPWalk::MergeNear(Graph);
+		const int32 Split = GTPWalk::SplitNear(Graph);
+		const int32 Joined = GTPWalk::JoinNear(Graph);
+		GTPWalk::FindGoals(Graph);
+		Settings.PauseMax = PurposePauseMax;
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: people go somewhere: %d places to go to, %d ends of walkways made one with another, %d ways opened onto the one they end beside, %d joined, in %.1f ms"),
+			static_cast<int32>(Graph.Goals.size()), Merged, Split, Joined, (FPlatformTime::Seconds() - Began) * 1000.0);
+	}
+	int32 Unseen = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdUnseen="), Unseen);
+	bUnseen = Unseen != 0;
+	if (bUnseen)
+	{
+		MaxSpawnDistance = FMath::Max(MaxSpawnDistance, UnseenSpawnDistance);
+		RecycleDistance = FMath::Max(RecycleDistance, UnseenRecycleDistance);
+	}
+	int32 SeeTraffic = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdTraffic="), SeeTraffic);
+	bSeeTraffic = SeeTraffic != 0;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: people appear %s; legs %s; traffic and people %s"),
+		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
+		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
+		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -191,6 +222,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UGTPCrowdSubsystem::Deinitialize()
 {
 	bRunning = false;
+	GTPStreetPeople::Tell(GetWorld(), {});
 	if (UGTPDriverLookComponent::Dresser().IsBoundToObject(this))
 	{
 		UGTPDriverLookComponent::Dresser().Unbind();
@@ -272,6 +304,48 @@ float UGTPCrowdSubsystem::GroundUnder(const FVector& Where, float Reference, flo
 	return Heights[Pick];
 }
 
+void UGTPCrowdSubsystem::LookThroughCamera()
+{
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
+	if (!Camera)
+	{
+		return;
+	}
+	const FVector Eye = Camera->GetCameraLocation();
+	const FVector Look = Camera->GetCameraRotation().Vector().GetSafeNormal2D();
+	// Moved elsewhere at once (a mission, a hospital): the street there is empty and is filled before he sees it.
+	if (FVector2D::Distance(FVector2D(Eye), FVector2D(Sight.Eye.X, Sight.Eye.Y)) > 6000.0)
+	{
+		PutAnywhereUntil = GetWorld()->GetTimeSeconds() + 1.0;
+	}
+	Sight.Eye = GTPWalk::FPoint{static_cast<float>(Eye.X), static_cast<float>(Eye.Y)};
+	EyeZ = static_cast<float>(Eye.Z);
+	if (!Look.IsNearlyZero())
+	{
+		Sight.Look = GTPWalk::FPoint{static_cast<float>(Look.X), static_cast<float>(Look.Y)};
+	}
+	// A little wider than the picture: he turns his head.
+	Sight.CosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Camera->GetFOVAngle() * 0.5f + 12.f, 30.f, 85.f)));
+	Sight.Far = AppearDistance;
+}
+
+bool UGTPCrowdSubsystem::IsSeen(const GTPWalk::FPoint& Where) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !GTPWalk::IsLookedAt(Sight, Where))
+	{
+		return false;
+	}
+	// Hidden when the head is, seen from either shoulder: the corner of a wall hides half a person only.
+	const FVector Eye(Sight.Eye.X, Sight.Eye.Y, EyeZ);
+	const FVector Head(Where.X, Where.Y, PlayerGroundZ + 165.f);
+	const FVector Aside = FVector(-(Head.Y - Eye.Y), Head.X - Eye.X, 0.0).GetSafeNormal() * 50.0;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdSight), true);
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	FHitResult Hit;
+	return !World->LineTraceSingleByObjectType(Hit, Eye, Head + Aside, Town, Params) || !World->LineTraceSingleByObjectType(Hit, Eye, Head - Aside, Town, Params);
+}
+
 bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng)
 {
 	if (bRing)
@@ -282,7 +356,12 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 			Ring.Cut(Graph, Player, MinSpawnDistance, MaxSpawnDistance);
 		}
 		int Tries = 0;
-		const bool bPut = Ring.Put(Graph, Player, PeopleThere, PlaceSpacing, 12, Rng, Settings, Walker, Tries);
+		std::function<bool(const GTPWalk::FPoint&)> bMayStand;
+		if (bUnseen && bRunning && GetWorld() && GetWorld()->GetTimeSeconds() > PutAnywhereUntil)
+		{
+			bMayStand = [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); };
+		}
+		const bool bPut = Ring.Put(Graph, Player, PeopleThere, PlaceSpacing, 12, Rng, Settings, Walker, Tries, bMayStand);
 		TriesNow += Tries;
 		return bPut;
 	}
@@ -324,6 +403,12 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 		Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
 		++PeopleThere[Ring.PartOf(Graph, Person.Walker)];
 		++PutNow;
+		if (bRunning && WorldNow > PutAnywhereUntil && IsSeen(Where))
+		{
+			const float Away = GTPWalk::Distance(Where, Sight.Eye);
+			NearestPutInSight = PutInSight > 0 ? FMath::Min(NearestPutInSight, Away) : Away;
+			++PutInSight;
+		}
 	}
 	else
 	{
@@ -373,6 +458,9 @@ void UGTPCrowdSubsystem::EndPutting(double Seconds)
 		static_cast<double>(TriesSince) / FramesSince, MostTriesInFrame, PuttingSince / FramesSince * 1000.0, MostPuttingInFrame * 1000.0,
 		MovingSince / FramesSince * 1000.0, MostMovingInFrame * 1000.0, Ring.GetLength() / 100.f, static_cast<int32>(Ring.Num()),
 		MinSpawnDistance / 100.f, MaxSpawnDistance / 100.f, PlayerLocation.X, PlayerLocation.Y, WithoutRoomNow, RecycleDistance / 100.f);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: appeared before the player's eyes within %.0f m: %d, the nearest at %.0f m"), AppearDistance / 100.f, PutInSight, NearestPutInSight / 100.f);
+	PutInSight = 0;
+	NearestPutInSight = 0.f;
 	PutSince = 0;
 	FramesSince = 0;
 	TriesSince = 0;
@@ -520,6 +608,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		PlayerLocation = Pawn->GetActorLocation();
 		PlayerGroundZ = PlayerLocation.Z - 90.f;
 	}
+	LookThroughCamera();
 	UpdateNear(DeltaTime);
 	NextCarLook -= DeltaTime;
 	if ((bCrossingWait || bAvoidCars || bDodgeCars) && NextCarLook <= 0.f)
@@ -638,6 +727,31 @@ void UGTPCrowdSubsystem::LookAtCars()
 			Seen.RadiusCm = 250.f;
 		}
 	}
+	// The rest of the traffic, at any speed: nobody steps onto a crossing a car is about to go over. Only the fast ones
+	// were seen here, and in the middle of town none is: nobody ever waited. A car held by a red light lets people go.
+	if (bSeeTraffic)
+	{
+		const double Within = FMath::Square(static_cast<double>(RecycleDistance + FastCarReach));
+		for (TActorIterator<AGTPVehicle> It(World); It; ++It)
+		{
+			if (!It->HasAIDriver() || It->IsWrecked() || FVector::DistSquared2D(It->GetActorLocation(), PlayerLocation) > Within)
+			{
+				continue;
+			}
+			const UGTPAIDriverComponent* Driver = It->FindComponentByClass<UGTPAIDriverComponent>();
+			const float Speed = Driver && Driver->IsGhost() ? Driver->GetGhostSpeed() * 100.f : static_cast<float>(It->GetVelocity().Size2D());
+			const bool bSeenAlready = bDodgeCars && It->GetVelocity().Size2D() >= Settings.DodgeTrafficSpeed;
+			if (bSeenAlready || (Speed < 30.f && Driver && Driver->GetLimit() == GTPTrafficStop::ELimit::RedLight))
+			{
+				continue;
+			}
+			FGTPMassTrafficCar& Seen = CarsSeen.AddDefaulted_GetRef();
+			Seen.Location = It->GetActorLocation();
+			Seen.Forward = It->GetActorForwardVector().GetSafeNormal2D();
+			Seen.SpeedCmS = Speed;
+			Seen.RadiusCm = 230.f;
+		}
+	}
 	// The cars people walk round: every vehicle of the game standing or rolling slowly near the player (his own, the
 	// traffic's, the police's), as the box of its body seen from above, and the slow MassTraffic cars that have no
 	// such actor. A fast car is not walked round: people run from it or are knocked down.
@@ -705,7 +819,7 @@ void UGTPCrowdSubsystem::LookAtCars()
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: ground: %d people standing more than 1.5 m above the player's ground within 60 m of him now (highest %.1f m); since the start: most at once %d, highest %.1f m, a surface above the ground left aside %d times"),
 			HighNow, HighestNow / 100.f, MostHigh, HighestEver / 100.f, UnderSomething);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d)"),
-			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, StandInMinDistance / 100.f, NotDrawnNow, MostNotDrawn);
+			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn);
 	}
 	if (bLogNow && bFarPeople)
 	{
@@ -875,11 +989,13 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	}
 	const double DodgeWithin = FMath::Square(static_cast<double>(Settings.DodgeReach) + 800.0);
 	int32 InWay = 0, Leapt = 0, Ran = 0, HeldAtKerb = 0;
+	std::vector<GTPPersonAhead::FPerson> OnRoad;
+	const bool bTellDrivers = Crowd->TellsDrivers();
 	const double Started = FPlatformTime::Seconds();
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
-		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb](FMassExecutionContext& Chunk)
+		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
 		const TArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetMutableFragmentView<FGTPCrowdWalkerFragment>();
@@ -1091,6 +1207,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				}
 			}
 			Crowd->CountPerson(W.Walker);
+			if (bTellDrivers && !R.bWaitingToCross && W.Walker.Down <= 0.f && Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing)
+			{
+				const FVector Way = FVector(D.X, D.Y, 0.f).GetSafeNormal2D() * W.Speed * 0.01;
+				OnRoad.push_back({static_cast<float>(W.Location.X * 0.01), static_cast<float>(W.Location.Y * 0.01), static_cast<float>(Way.X), static_cast<float>(Way.Y)});
+			}
 			// For the log: somebody standing well above the player's ground near him walks in the air or on something.
 			if (W.GroundZ > PlayerGround + 150.f && FVector::DistSquared2D(W.Location, Player) < FMath::Square(6000.0))
 			{
@@ -1102,6 +1223,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 #endif
 		}
 	});
+	GTPStreetPeople::Tell(Context.GetWorld(), MoveTemp(OnRoad));
 	Crowd->EndPutting(FPlatformTime::Seconds() - Started);
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
@@ -1350,7 +1472,9 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	// -CrowdNear=N: the number of full characters, to measure what they cost without a new build (24 until candidate 65).
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNear="), NearCount);
 	NearCount = FMath::Clamp(NearCount, 0, 96);
-	for (int32 Slot = 0; Slot < NearCount; ++Slot)
+	const bool bSexes = bUnseen && bAssembled && bFarPeople;
+	const int32 Bodies = NearCount > 0 && bSexes ? NearCount + FMath::Clamp(NearSpare, 0, 32) : NearCount;
+	for (int32 Slot = 0; Slot < Bodies; ++Slot)
 	{
 		AGTPPedestrian* Actor = InWorld.SpawnActor<AGTPPedestrian>(FVector(0.f, 0.f, -100000.f), FRotator::ZeroRotator, Params);
 		if (!Actor)
@@ -1358,9 +1482,12 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 			continue;
 		}
 		Actor->GetBody()->SetSkeletalMesh(Mesh);
+		bLastWoman = false;
 		if (bAssembled)
 		{
+			NextSex = bSexes ? Slot % 2 : INDEX_NONE;
 			DressFromCitySample(Actor);
+			NextSex = INDEX_NONE;
 		}
 		// The mannequin faces +Y, the MetaHuman bodies of the pack face +X.
 		Actor->GetBody()->SetRelativeRotation(FRotator(0.f, bAssembled ? 0.f : MeshYawOffset, 0.f));
@@ -1381,6 +1508,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		}
 		NearActors.Add(Actor);
 		NearEntity.Add(INDEX_NONE);
+		NearWoman.Add(bLastWoman);
+		NearLegs.AddDefaulted();
 	}
 	// An animation plays right only on its own skeleton: the mannequin's hands-up on a City Sample body is the case to see.
 	const USkeleton* BodySkeleton = NearActors.Num() > 0 && NearActors[0]->GetBody() && NearActors[0]->GetBody()->GetSkeletalMeshAsset()
@@ -1405,9 +1534,7 @@ void UGTPCrowdSubsystem::SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAni
 		return;
 	}
 	SaidPlayed.Add(FString(What));
-	const USkeletalMeshComponent* Body = Actor->GetBody();
-	const UAnimSingleNodeInstance* Single = Body ? Body->GetSingleNodeInstance() : nullptr;
-	const UAnimationAsset* Played = Single ? Single->GetAnimationAsset() : nullptr;
+	const UAnimSequenceBase* Played = Actor->GetLoop();
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s asked %s, the body plays %s (%s)"), What, *Asked->GetName(), Played ? *Played->GetName() : TEXT("nothing"),
 		Played == Asked ? TEXT("taken") : TEXT("REFUSED"));
 	// The pose itself is read 2 s later (PoseToSay): the animation needs a few frames on screen before its bones say anything.
@@ -1773,9 +1900,14 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			{
 				NearEntity.RemoveAt(Slot);
 			}
+			if (NearWoman.IsValidIndex(Slot))
+			{
+				NearWoman.RemoveAt(Slot);
+				NearLegs.RemoveAt(Slot);
+			}
 		}
 	}
-	if (NearActors.Num() == 0 || NearEntity.Num() != NearActors.Num())
+	if (NearActors.Num() == 0 || NearEntity.Num() != NearActors.Num() || NearLegs.Num() != NearActors.Num() || NearWoman.Num() != NearActors.Num())
 	{
 		return;
 	}
@@ -1790,23 +1922,25 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			const float D = FVector2D::Distance(FVector2D(W->Location.X, W->Location.Y), Player2D);
 			if (D <= NearRadius)
 			{
-				Candidates.Emplace(D, Index);
+				// Who has a body keeps it for another as far as him: two people side by side took it from each other in turn.
+				Candidates.Emplace(bUnseen && NearEntity.Contains(Index) ? D - NearKeepDistance : D, Index);
 			}
 		}
 	}
 	Candidates.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
 	TSet<int32> Wanted;
-	for (int32 I = 0; I < FMath::Min(Candidates.Num(), NearActors.Num()); ++I)
+	const int32 WithBody = FMath::Min(NearActors.Num(), NearCount);
+	for (int32 I = 0; I < FMath::Min(Candidates.Num(), WithBody); ++I)
 	{
 		Wanted.Add(Candidates[I].Value);
 	}
 	// More people near the player than full characters: those left without one, and those of them too near to be
 	// shown as a stand-in (UGTPCrowdRepresentationProcessor does not draw them).
-	WithoutBodyNow = FMath::Max(0, Candidates.Num() - NearActors.Num());
+	WithoutBodyNow = FMath::Max(0, Candidates.Num() - WithBody);
 	NotDrawnNow = 0;
-	for (int32 I = NearActors.Num(); I < Candidates.Num(); ++I)
+	for (int32 I = WithBody; I < Candidates.Num(); ++I)
 	{
-		NotDrawnNow += Candidates[I].Key < StandInMinDistance ? 1 : 0;
+		NotDrawnNow += Candidates[I].Key < GetStandInMinDistance() ? 1 : 0;
 	}
 	MostWithoutBody = FMath::Max(MostWithoutBody, WithoutBodyNow);
 	MostNotDrawn = FMath::Max(MostNotDrawn, NotDrawnNow);
@@ -1845,6 +1979,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				Fear->Forget();
 			}
 			NearActors[Slot]->ResetBody();
+			NearActors[Slot]->ForgetLoop();
+			NearLegs[Slot] = FLegs();
 			NearActors[Slot]->SetDetail(false, false, -1);
 			NearActors[Slot]->SetActorLocation(FVector(0.f, 0.f, -100000.f), false, nullptr, ETeleportType::TeleportPhysics);
 			NearEntity[Slot] = INDEX_NONE;
@@ -1856,10 +1992,22 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			continue;
 		}
-		const int32 Free = NearEntity.IndexOfByKey(INDEX_NONE);
+		int32 Free = NearEntity.IndexOfByKey(INDEX_NONE);
 		if (Free == INDEX_NONE)
 		{
 			break;
+		}
+		// A body of the sex he has from afar, when one is free.
+		if (const FGTPCrowdLookFragment* Far = bUnseen && bFarPeople ? LookOf(EntityIndex) : nullptr)
+		{
+			for (int32 Slot = Free; Slot < NearEntity.Num(); ++Slot)
+			{
+				if (NearEntity[Slot] == INDEX_NONE && NearWoman[Slot] == (Far->FarBody == 1))
+				{
+					Free = Slot;
+					break;
+				}
+			}
 		}
 		NearEntity[Free] = EntityIndex;
 		if (static_cast<std::size_t>(Free) < NearSpace.size())
@@ -1886,8 +2034,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			{
 				const FVector Root = Body->GetComponentLocation();
 				const FVector Head = Body->GetSocketLocation(TEXT("head"));
-				const UAnimSingleNodeInstance* Single = Body->GetSingleNodeInstance();
-				const UAnimationAsset* Played = Single ? Single->GetAnimationAsset() : nullptr;
+				const UAnimSequenceBase* Played = Actor->GetLoop();
 				UE_LOG(LogGTPCrowd, Log, TEXT("crowd: pose of %s 2 s after \"%s\": head %.0f above its root and %.0f beside it (%s), pelvis %.0f, hands %.0f %.0f from the head, now plays %s, rendered %.1f s ago, %.0f cm from the player"),
 					*Actor->GetName(), *Ask.What, Head.Z - Root.Z, FVector::Dist2D(Head, Root), Head.Z - Root.Z > 100.f ? TEXT("upright") : TEXT("NOT UPRIGHT"),
 					Body->GetSocketLocation(TEXT("pelvis")).Z - Root.Z, Body->GetSocketLocation(TEXT("hand_l")).Z - Head.Z, Body->GetSocketLocation(TEXT("hand_r")).Z - Head.Z,
@@ -1921,6 +2068,13 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies released %d (hands up reset %d, fear reset %d, dead reset %d), frozen far from the player %d, held up put back standing %d, fallen %d, lying without physics %d"),
 				BodiesReleased, HandsUpReset, FearReset, DeadReset, FrozenFar, HeldPutBack, Fallen, LyingStill);
+			if (SlideCount > 0)
+			{
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: a foot on the ground slides at %.0f cm/s on average (%d looked at); the walk is made for %.0f cm/s, the run for %.0f"),
+					SlideSum / SlideCount, SlideCount, WalkFeet.Get(WalkAnimationSpeed), RunFeet.Get(RunAnimationSpeed));
+				SlideSum = 0.0;
+				SlideCount = 0;
+			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
 				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
 			// And of the bodies thrown by the player's car: none higher than a car's roof, none left lying on a car.
@@ -2014,6 +2168,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			Actor->SetAnimInterval(PlayerDistance < 1500.f ? 0.f : (PlayerDistance < 2500.f ? 0.05f : 0.083f));
 		}
+		if (AGTPPedestrian::BlendsLoops())
+		{
+			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			continue;
+		}
 		const bool bMoving = W->Speed > 1.f;
 		if (!bMoving)
 		{
@@ -2035,6 +2194,92 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	}
 	GroomsShown = ShownGrooms;
 	MostGroomsShown = FMath::Max(MostGroomsShown, ShownGrooms);
+}
+
+void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)
+{
+	static const FName Bones[2] = {FName(TEXT("foot_l")), FName(TEXT("foot_r"))};
+	const USkeletalMeshComponent* Body = Actor.GetBody();
+	if (!Body || Body->GetBoneIndex(Bones[0]) == INDEX_NONE || Body->GetBoneIndex(Bones[1]) == INDEX_NONE)
+	{
+		return;
+	}
+	// From the body to the foot, along the way he faces: how he moves in the world is not in it.
+	const FVector Forward = Actor.GetActorForwardVector();
+	const FVector Root = Body->GetComponentLocation();
+	const float Tall = FMath::Max(static_cast<float>(Actor.GetActorScale3D().Z), 0.5f);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root;
+		const float Ahead = static_cast<float>(FVector::DotProduct(Foot, Forward)) / Tall;
+		const float Height = static_cast<float>(Foot.Z) / Tall;
+		if (Legs.bFeet && DeltaTime > 0.f)
+		{
+			if (Feet.IsDown(Legs.Height[Side]) && Feet.IsDown(Height))
+			{
+				SlideSum += FMath::Abs((Legs.Ahead[Side] - Ahead) * Tall / DeltaTime - Legs.Speed);
+				++SlideCount;
+			}
+			if (Feet.Add(Legs.Ahead[Side], Legs.Height[Side], Ahead, Height, DeltaTime, Legs.Rate, Legs.Share))
+			{
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet: the %s loop is made for %.0f cm/s, read on the feet of those who play it"), What, Feet.Get(0.f));
+			}
+		}
+		Legs.Ahead[Side] = Ahead;
+		Legs.Height[Side] = Height;
+	}
+	Legs.bFeet = true;
+}
+
+void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime)
+{
+	FLegs& Legs = NearLegs[Slot];
+	// The speed he is seen going at: who is pushed aside by a neighbour or by the player takes steps, he does not slide.
+	if (!Legs.bPlaced)
+	{
+		Legs.Speed = W.Speed;
+		Legs.bPlaced = true;
+	}
+	else if (DeltaTime > UE_KINDA_SMALL_NUMBER)
+	{
+		const float Went = FMath::Min(static_cast<float>(FVector::Dist2D(Drawn, Legs.Place)) / DeltaTime, 700.f);
+		Legs.Speed += (Went - Legs.Speed) * (1.f - FMath::Exp(-DeltaTime / 0.12f));
+	}
+	Legs.Place = Drawn;
+	Legs.bWalks = Legs.Speed > (Legs.bWalks ? 12.f : 25.f);
+	const float Tall = FMath::Max(static_cast<float>(Actor->GetActorScale3D().Z), 0.5f);
+	const bool bHandsUp = W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.Pause > 0.f && HandsUp;
+	const bool bRuns = (W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f) && Run && Legs.Speed > 170.f;
+	if (bHandsUp || !Legs.bWalks)
+	{
+		// Who stops to look at an accident looks at it: he is not the one who cowers.
+		UAnimSequenceBase* Still = bHandsUp ? HandsUp.Get() : Idle.Get();
+		Actor->PlayLoop(Still, 1.f);
+		SayWhatIsPlayed(Actor, Still, bHandsUp ? TEXT("hands up") : TEXT("idle"));
+		Legs.bFeet = false;
+		return;
+	}
+	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : Walk.Get();
+	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : WalkFeet;
+	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall;
+	const GTPGait::FStride Stride = bRuns ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f, 0.6f, 1.8f) : GTPGait::StrideFor(Legs.Speed, Natural);
+	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
+	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
+	if (!bRuns)
+	{
+		SayWhatIsPlayed(Actor, Loop, TEXT("walk"));
+	}
+	// Read where the pose is made anew every frame, and once he is at his pace.
+	if (bSame && PlayerDistance < 1400.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
+	{
+		ReadFeet(Legs, *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
+	}
+	else
+	{
+		Legs.bFeet = false;
+	}
+	Legs.Rate = Stride.Rate;
+	Legs.Share = Stride.Share;
 }
 
 void UGTPCrowdSubsystem::SpreadPanic()
@@ -2401,7 +2646,8 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	FString ForcedSex;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSex="), ForcedSex);
 	const bool bFemaleRoll = ReactionRng.Next() < 0.5f;
-	const bool bFemale = ForcedSex.StartsWith(TEXT("f")) ? true : (ForcedSex.StartsWith(TEXT("m")) ? false : bFemaleRoll);
+	const bool bFemale = ForcedSex.StartsWith(TEXT("f")) ? true : (ForcedSex.StartsWith(TEXT("m")) ? false : (NextSex != INDEX_NONE ? NextSex == 1 : bFemaleRoll));
+	bLastWoman = bFemale;
 	// Only the normal-weight body is in the migrated subset (the clothes of the other weights do not fit it anyway).
 	const TCHAR* WeightDir = TEXT("NormalWeight");
 	const TCHAR* WeightTag = TEXT("nrw");

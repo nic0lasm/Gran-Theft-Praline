@@ -8,6 +8,7 @@
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
 #include "GTPStreetHeight.h"
+#include "GTPStreetPeople.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "GTPCarPaint.h"
@@ -1339,6 +1340,13 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		Limit = Cast<AGTPVehicle>(ProbeHit) ? GTPTrafficStop::ELimit::CarAhead
 			: (Cast<APawn>(ProbeHit) ? GTPTrafficStop::ELimit::PersonAhead : GTPTrafficStop::ELimit::OtherAhead);
+	}
+	// Somebody of the crowd who crosses: he has no collision, the sweep went through him (GTPStreetPeople.h).
+	const float Person = bGhost ? -1.f : GTPPersonAhead::Find(X, Y, Yaw, Speed, GTPStreetPeople::OnRoad(GetWorld()));
+	if (Person >= 0.f && !Reaction.bIgnoreSignals && (Obstacle < 0.f || Person < Obstacle))
+	{
+		Obstacle = Person;
+		Limit = GTPTrafficStop::ELimit::PersonAhead;
 	}
 	const AActor* QueueCar = nullptr;
 	const float Queue = Reaction.bIgnoreBlocker ? -1.f : Network->GapAlongLanes(this, 40.f, &QueueCar);
