@@ -31,8 +31,15 @@ Depuis le candidat 58 :
   Avec une voiture dangereuse ils attendent quelle que soit l'horloge. Sans voiture en vue ils traversent aussitôt, comme avant.
 - **Personne ne reste bloqué, d'aucun côté.** Qui attend au bord n'est pas un obstacle pour les voitures (pas de
   `FMassTrafficObstacleTag` avant de s'engager) : une voiture n'attend jamais quelqu'un qui l'attend. Personne n'attend plus de
-  `CrossingWaitMaxSeconds` (45) : ensuite il traverse et les voitures freinent. Ceux qui attendent se tiennent côte à côte le long
-  du bord.
+  `CrossingWaitMaxSeconds` (45) : ensuite il traverse et les voitures freinent. Ceux qui attendent se tiennent à part, voir
+  ci-dessous.
+- **Chacun sa place sur le trottoir** (24/12/2026, `-CrowdWaitRoom=0` pour couper). Au carrefour des rues Édouard-Herriot et des
+  Archers, une dizaine de passants se touchaient au milieu de la chaussée : une rue piétonne s'arrête dans les données sur l'axe de la
+  rue suivante, et tous attendaient sur ce seul point (l'écart de côté est nul au bout d'un trottoir). Le bord est maintenant là où le
+  trottoir de la rue suivante est croisé (`GTPWalk::FindKerbs`), le passage est choisi avant d'y arriver (`LookAhead`), et chacun prend
+  une place (`FWaitRoom`) : trois rangs, d'une à quatre personnes de front selon la largeur. Quand tout est pris, on prend un autre
+  chemin. Sur les trottoirs réels, voitures toujours proches : 72 % de ceux qui attendent en avaient un autre à moins de 45 cm, 5 %
+  maintenant. Journal : `crowd: waiting at crossings: N now, N at once at most, N sent another way for want of a place`.
 - **La ligne de journal, toutes les 10 s :** `crowd: crossings: N waiting at the kerb (longest wait now N s), N on a crossing; since
   the start: most waiting at once N, longest wait N s, N stepped off after the longest wait allowed (45 s); cars: N seen, N of the N
   crossings around have one near (N dangerous)`. Une bonne passe montre des gens en attente dès qu'un passage a une voiture proche,

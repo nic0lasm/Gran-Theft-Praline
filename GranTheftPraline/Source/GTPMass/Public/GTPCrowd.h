@@ -163,6 +163,9 @@ public:
 	static constexpr uint8 CrossingHasCarDangerous = 2;
 	uint8 GetCrossingCars(int32 Edge) const { return CrossingCars.IsValidIndex(Edge) ? CrossingCars[Edge] : 0; }
 
+	/** The places to wait at for a crossing; null with -CrowdWaitRoom=0. */
+	GTPWalk::FWaitRoom* GetWaitRoom() { return bWaitRoom ? &WaitRoom : nullptr; }
+
 	/** From the move processor, once a frame: who waits at the kerb of a crossing, who is on one, who stopped waiting. */
 	void ReportCrossings(int32 Waiting, int32 Crossing, float LongestWait, int32 GaveUp);
 
@@ -505,6 +508,9 @@ private:
 	TArray<uint8> CrossingCars;
 	TArray<FGTPMassTrafficCar> CarsSeen;
 	bool bCrossingWait = true;
+	/** Where those who wait for a crossing stand (GTPWalk::FWaitRoom). */
+	GTPWalk::FWaitRoom WaitRoom;
+	bool bWaitRoom = false;
 	bool bCarsToSee = false;
 	float NextCarLook = 0.f;
 	/** Now (from the move processor) and since the start, logged every 10 s. */

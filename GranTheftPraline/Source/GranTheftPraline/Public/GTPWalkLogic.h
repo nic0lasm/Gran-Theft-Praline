@@ -70,6 +70,15 @@ struct FGraph
 {
 	std::vector<FEdge> Edges;
 	std::vector<std::vector<int>> NodeEdges;
+	/** By edge and end (2 * edge, + 1 for the B end), once FindKerbs has run: how far before that end the kerb is (cm). */
+	std::vector<float> KerbBack;
+
+	/** How far before the end he walks to the road begins; 0 when that end is a kerb, or not looked for. */
+	float KerbBefore(int Edge, bool bForward) const
+	{
+		const size_t End = static_cast<size_t>(Edge) * 2 + (bForward ? 1 : 0);
+		return End < KerbBack.size() ? KerbBack[End] : 0.f;
+	}
 
 	/** Computes lengths and the edges of each node; call once after filling Edges. */
 	void Finalize()
@@ -98,6 +107,85 @@ struct FGraph
 
 	bool IsValidEdge(int Edge) const { return Edge >= 0 && Edge < static_cast<int>(Edges.size()) && Edges[Edge].Length > 1.f; }
 };
+
+/** Do AB and CD cross? OutT: where along AB, 0 to 1. */
+inline bool SegmentsCross(const FPoint& A, const FPoint& B, const FPoint& C, const FPoint& D, float& OutT)
+{
+	const float Rx = B.X - A.X, Ry = B.Y - A.Y, Sx = D.X - C.X, Sy = D.Y - C.Y;
+	const float Den = Rx * Sy - Ry * Sx;
+	if (std::fabs(Den) < 1e-3f)
+	{
+		return false;
+	}
+	const float T = ((C.X - A.X) * Sy - (C.Y - A.Y) * Sx) / Den;
+	const float U = ((C.X - A.X) * Ry - (C.Y - A.Y) * Rx) / Den;
+	OutT = T;
+	return T >= 0.f && T <= 1.f && U >= 0.f && U <= 1.f;
+}
+
+/**
+ * Many walkways do not end at the kerb of the street they meet but in the middle of its roadway (a pedestrian street
+ * ends on the axis of the next one). The kerb is then where they cross the pavement of that street, within Reach of
+ * their end: written in KerbBack for each end that a crossing leaves from. Call once, after Finalize.
+ */
+inline void FindKerbs(FGraph& G, float Reach = 1200.f)
+{
+	G.KerbBack.assign(G.Edges.size() * 2, 0.f);
+	for (size_t Id = 0; Id < G.Edges.size(); ++Id)
+	{
+		const FEdge& E = G.Edges[Id];
+		if (E.Kind == EKind::Crossing || E.Points.size() < 2 || E.Length <= 1.f)
+		{
+			continue;
+		}
+		for (int End = 0; End < 2; ++End)
+		{
+			const int Node = End ? E.NodeB : E.NodeA;
+			bool bCrossing = false;
+			for (const int Other : G.NodeEdges[Node])
+			{
+				bCrossing |= G.Edges[Other].Kind == EKind::Crossing;
+			}
+			if (!bCrossing)
+			{
+				continue;
+			}
+			const FPoint& Tip = End ? E.Points.back() : E.Points.front();
+			float Back = 0.f;
+			for (const FEdge& Pavement : G.Edges)
+			{
+				if (&Pavement == &E || Pavement.Kind != EKind::Sidewalk || Pavement.Points.size() < 2)
+				{
+					continue;
+				}
+				for (size_t j = 1; j < Pavement.Points.size(); ++j)
+				{
+					const FPoint& C = Pavement.Points[j - 1];
+					const FPoint& D = Pavement.Points[j];
+					const float Far = Reach + Distance(C, D);
+					if (std::fabs(C.X - Tip.X) > Far || std::fabs(C.Y - Tip.Y) > Far)
+					{
+						continue;
+					}
+					for (size_t i = 1; i < E.Points.size(); ++i)
+					{
+						float T = 0.f;
+						if (SegmentsCross(E.Points[i - 1], E.Points[i], C, D, T))
+						{
+							const float At = E.Cumulative[i - 1] + T * (E.Cumulative[i] - E.Cumulative[i - 1]);
+							const float FromTip = End ? E.Length - At : At;
+							if (FromTip <= std::min(Reach, E.Length * 0.5f))
+							{
+								Back = std::max(Back, FromTip);
+							}
+						}
+					}
+				}
+			}
+			G.KerbBack[Id * 2 + End] = Back;
+		}
+	}
+}
 
 /** Position and heading at distance S along an edge from its A end. */
 inline void SampleEdge(const FEdge& E, float S, FPoint& OutPos, FPoint& OutDir)
@@ -132,6 +220,13 @@ struct FSettings
 	// its own clock). 0 = no such phases. One by one, a steady flow of people never lets a waiting car go.
 	float CrossingCycleSeconds = 0.f;
 	float CrossingWalkSeconds = 8.f;
+	// Those who wait stand apart on the pavement they come by (FWaitRoom): WaitRows rows, the first WaitFirstRow before
+	// the kerb, the others WaitRowGap behind one another, as many side by side as fit WaitSideGap apart. When these
+	// places are taken people go another way. The caller gives Step the room, or they all stand on the end of it.
+	int WaitRows = 3;
+	float WaitFirstRow = 80.f;
+	float WaitRowGap = 85.f;
+	float WaitSideGap = 80.f;
 	// What a car is to a crossing (LookAtCar): one whose way goes over it and whose front is within CrossingCarNear
 	// of it is "near", stopped or not; one that will be on it within CrossingCarSeconds at its speed, or that rolls
 	// over it, is "dangerous". Slower than CrossingCarFastSpeed it is seen as one that can still stop.
@@ -199,6 +294,16 @@ struct FWalker
 	float Pause = 0.f;
 	EPause PauseKind = EPause::None;
 	float CrossingWait = 0.f;
+	/** The way he has chosen beyond the node AheadNode, before he is there (LookAhead); -1: not yet. */
+	int Ahead = -1;
+	int AheadNode = -1;
+	/** His place among those who wait for a crossing (FWaitRoom) and the end of the walkway it is at; -1: none. */
+	int WaitSlot = -1;
+	int WaitEnd = -1;
+	/** 0..1: how much of his sideways offset he keeps by the kerb he waits at, as Unfade. */
+	float WaitHold = 0.f;
+	/** He left the kerb already: the crossing he comes to is not one to wait at. */
+	bool bOnRoad = false;
 	float FleeTimeLeft = 0.f;
 	FPoint Threat;
 	/** 0 = frightened by the event itself, n = caught the panic from somebody of generation n - 1. */
@@ -332,7 +437,7 @@ inline void Locate(const FGraph& G, const FWalker& W, FPoint& OutPos, FPoint& Ou
 		D = {-D.X, -D.Y};
 	}
 	// Somebody who leapt out of a car's way keeps his offset wherever he is on the edge (Unfade).
-	const float Side = W.Lateral * std::max(EdgeFade(E, W.S), W.Unfade);
+	const float Side = W.Lateral * std::max(EdgeFade(E, W.S), std::max(W.Unfade, W.WaitHold));
 	// Unreal: x forward (east), y right (south). The left of (dx, dy) is (dy, -dx).
 	OutPos = {P.X + D.Y * Side, P.Y - D.X * Side};
 	OutDir = D;
@@ -792,6 +897,9 @@ struct FStepResult
 	float Speed = 0.f;
 };
 
+/** Coming back to the line from his place at the kerb: this far sideways for each cm on (GTPWalk::Step). */
+constexpr float WaitLineBack = 1.5f;
+
 /** Is this crossing in its "walk" phase at Time (s)? Always when there are no phases. */
 inline bool CrossingWalkPhase(int Edge, double Time, const FSettings& S)
 {
@@ -870,17 +978,173 @@ inline void LookAtCar(const FEdge& Crossing, const FPoint& CarLocation, const FP
 }
 
 /**
+ * The places people wait at for a crossing, one set at each end of each walkway: a bit is a place, taken as of the
+ * last step and of this one. NewStep once a step for everybody. The caller keeps it.
+ */
+struct FWaitRoom
+{
+	std::vector<uint16_t> Last;
+	std::vector<uint16_t> Now;
+	/** Sent another way because the places were taken, since the start. */
+	int SentAway = 0;
+
+	void NewStep(const FGraph& G)
+	{
+		Last.swap(Now);
+		Now.assign(G.Edges.size() * 2, 0);
+		Last.resize(G.Edges.size() * 2, 0);
+	}
+};
+
+inline int WaitColumns(const FEdge& E, const FSettings& S)
+{
+	return std::max(1, std::min(4, 1 + static_cast<int>(std::max(0.f, E.Width - 60.f) / S.WaitSideGap)));
+}
+
+inline float WaitRowBack(int Slot, int Columns, const FSettings& S)
+{
+	return S.WaitFirstRow + S.WaitRowGap * static_cast<float>(Slot / Columns);
+}
+
+inline float WaitSide(int Column, int Columns, const FSettings& S)
+{
+	return (static_cast<float>(Column) - 0.5f * static_cast<float>(Columns - 1)) * S.WaitSideGap;
+}
+
+inline bool CanWaitAt(const FGraph& G, int Edge)
+{
+	return Edge >= 0 && G.Edges[Edge].Kind == EKind::Crossing && G.Edges[Edge].Length > 50.f;
+}
+
+/**
+ * The crossing a walker is coming to on his walkway, chosen before he is at the kerb so that he can wait on the
+ * pavement; -1 when he comes to none. The caller looks at the cars for that crossing, then calls Step with the room.
+ */
+inline int LookAhead(const FGraph& G, FWalker& W, FRng& Rng, const FSettings& S)
+{
+	if (!G.IsValidEdge(W.Edge) || G.Edges[W.Edge].Kind == EKind::Crossing || W.FleeTimeLeft > 0.f)
+	{
+		W.Ahead = -1;
+		return -1;
+	}
+	const float Left = G.Edges[W.Edge].Length - W.S - G.KerbBefore(W.Edge, W.bForward);
+	const int Node = NodeAhead(G, W);
+	if (W.Ahead < 0 || W.AheadNode != Node)
+	{
+		W.Ahead = -1;
+		if (Left > S.WaitFirstRow + S.WaitRowGap * static_cast<float>(S.WaitRows) + 50.f)
+		{
+			return -1;
+		}
+		W.Ahead = ChooseNext(G, Node, W.Edge, Rng, S);
+		W.AheadNode = Node;
+	}
+	return CanWaitAt(G, W.Ahead) ? W.Ahead : -1;
+}
+
+/**
+ * Waiting for the crossing ahead, on the pavement. True: he stands. He takes the free place nearest to the kerb that is
+ * still in front of him, walks up to it and stands; with none free he goes another way, or back.
+ */
+inline bool WaitOnPavement(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const FSettings& S, FWaitRoom& Room, bool bUnsafe, bool bDangerous)
+{
+	const FEdge& E = G.Edges[W.Edge];
+	const float Left = E.Length - W.S - G.KerbBefore(W.Edge, W.bForward);
+	const int End = W.Edge * 2 + (W.bForward ? 1 : 0);
+	if (!CanWaitAt(G, W.Ahead) || Left < 0.f || W.CrossingWait >= S.CrossingWaitMax || !(bUnsafe || bDangerous) || End >= static_cast<int>(Room.Now.size()))
+	{
+		W.WaitSlot = -1;
+		return false;
+	}
+	const int Columns = WaitColumns(E, S);
+	if (W.WaitSlot < 0)
+	{
+		if (Left < S.WaitFirstRow)
+		{
+			// One step from the kerb: on he goes, unless a car is about to pass.
+			W.CrossingWait += bDangerous ? Dt : 0.f;
+			return bDangerous;
+		}
+		const unsigned Taken = static_cast<unsigned>(Room.Last[End]) | static_cast<unsigned>(Room.Now[End]);
+		// The first row with a free place, and in it the place nearest to the line he walks on.
+		for (int Row = 0; Row < S.WaitRows && W.WaitSlot < 0; ++Row)
+		{
+			float Nearest = 1e9f;
+			for (int Column = 0; Column < Columns; ++Column)
+			{
+				const int Slot = Row * Columns + Column;
+				const float Aside = std::fabs(WaitSide(Column, Columns, S) - W.Lateral);
+				if (!(Taken & (1u << Slot)) && WaitRowBack(Slot, Columns, S) <= Left && Aside < Nearest)
+				{
+					Nearest = Aside;
+					W.WaitSlot = Slot;
+				}
+			}
+		}
+		if (W.WaitSlot < 0)
+		{
+			++Room.SentAway;
+			std::vector<int> Others;
+			for (const int Other : G.NodeEdges[W.AheadNode])
+			{
+				if (Other != W.Edge && G.IsValidEdge(Other) && G.Edges[Other].Kind != EKind::Crossing)
+				{
+					Others.push_back(Other);
+				}
+			}
+			if (Others.empty())
+			{
+				TurnBack(G, W);
+				W.Ahead = -1;
+			}
+			else
+			{
+				W.Ahead = Others[std::min(Others.size() - 1, static_cast<size_t>(Rng.Next() * static_cast<float>(Others.size())))];
+			}
+			return false;
+		}
+		W.WaitEnd = End;
+		W.LateralTarget = WaitSide(W.WaitSlot % Columns, Columns, S);
+	}
+	Room.Now[End] = static_cast<uint16_t>(Room.Now[End] | (1u << W.WaitSlot));
+	if (Left > WaitRowBack(W.WaitSlot, Columns, S))
+	{
+		return false;
+	}
+	W.CrossingWait += Dt;
+	return true;
+}
+
+/**
  * One decision. bCrossingUnsafe: a car is coming at the crossing the walker is
  * about to use (the caller looks, the graph does not know about cars). bCrossingDangerous: that car comes fast and
  * is about to pass; then even somebody who runs from something stays at the kerb (he used to run under it).
  */
-inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const FSettings& S, bool bCrossingUnsafe, bool bCrossingDangerous = false)
+inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const FSettings& S, bool bCrossingUnsafe, bool bCrossingDangerous = false, FWaitRoom* Room = nullptr)
 {
 	FStepResult Result;
 	if (!G.IsValidEdge(W.Edge))
 	{
 		return Result;
 	}
+	if (W.WaitSlot >= 0)
+	{
+		if (!Room || W.WaitEnd != W.Edge * 2 + (W.bForward ? 1 : 0) || W.WaitEnd >= static_cast<int>(Room->Now.size()))
+		{
+			W.WaitSlot = -1; // turned round, or put elsewhere
+		}
+		else
+		{
+			Room->Now[W.WaitEnd] = static_cast<uint16_t>(Room->Now[W.WaitEnd] | (1u << W.WaitSlot));
+		}
+	}
+	// By the kerb he keeps his place in the row, and comes back to the line on his way to the end of the walkway.
+	const float ToEnd = G.Edges[W.Edge].Length - W.S;
+	const float Off = std::max(std::fabs(W.Lateral), 1.f);
+	const bool bHolds = Room && G.Edges[W.Edge].Kind != EKind::Crossing && (W.WaitSlot >= 0 || W.WaitHold > 0.f) && ToEnd < 300.f;
+	const float HoldTo = bHolds ? std::min(1.f, WaitLineBack * ToEnd / Off) : 0.f;
+	const float HoldStep = 2.f * S.WalkSpeed * Dt / std::max(Off, 50.f);
+	W.WaitHold = HoldTo >= W.WaitHold ? std::min(HoldTo, std::max(W.WaitHold, bHolds ? EdgeFade(G.Edges[W.Edge], W.S) : 0.f) + HoldStep) : std::max(HoldTo, W.WaitHold - HoldStep);
 	W.Down = std::max(0.f, W.Down - Dt);
 	W.DodgeTimeLeft = std::max(0.f, W.DodgeTimeLeft - Dt);
 	const bool bDodging = W.DodgeTimeLeft > 0.f;
@@ -913,7 +1177,12 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 
 	const FEdge& Current = G.Edges[W.Edge];
 	const bool bFleeing = W.FleeTimeLeft > 0.f;
-	if (Current.Kind == EKind::Crossing && W.S < 30.f && (!bFleeing || bCrossingDangerous))
+	if (Room && !bFleeing && W.Ahead >= 0 && Current.Kind != EKind::Crossing && WaitOnPavement(G, W, Dt, Rng, S, *Room, bCrossingUnsafe, bCrossingDangerous))
+	{
+		Result.bWaitingToCross = true;
+		return Result;
+	}
+	if (Current.Kind == EKind::Crossing && W.S < 30.f && !W.bOnRoad && (!bFleeing || bCrossingDangerous))
 	{
 		if ((bCrossingUnsafe || bCrossingDangerous) && W.CrossingWait < S.CrossingWaitMax)
 		{
@@ -927,7 +1196,7 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 			return Result;
 		}
 	}
-	else if (!bFleeing && Current.Kind != EKind::Crossing && Rng.Next() < S.PauseChancePerSecond * Dt)
+	else if (!bFleeing && Current.Kind != EKind::Crossing && W.WaitHold <= 0.f && Rng.Next() < S.PauseChancePerSecond * Dt)
 	{
 		W.Pause = Rng.Range(S.PauseMin, S.PauseMax);
 		const bool bWindow = Current.FacadeSide != 0 && Rng.Next() >= S.PhoneShare;
@@ -942,14 +1211,40 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 	}
 
 	const float Speed = S.WalkSpeed * W.SpeedScale * (bFleeing ? S.FleeSpeedScale : 1.f);
-	W.S += Speed * Dt;
+	// Slanting back to the line he goes no faster than straight on.
+	const bool bSlants = W.WaitSlot < 0 && W.WaitHold > 0.f && WaitLineBack * ToEnd < std::fabs(W.Lateral);
+	W.S += Speed * Dt * (bSlants ? 1.f / std::sqrt(1.f + WaitLineBack * WaitLineBack) : 1.f);
 	Result.bMoving = true;
 	Result.Speed = Speed;
 	while (W.Edge >= 0 && W.S >= G.Edges[W.Edge].Length)
 	{
 		const float Over = W.S - G.Edges[W.Edge].Length;
 		const int Node = NodeAhead(G, W);
-		const int Next = ChooseNext(G, Node, W.Edge, Rng, S, bFleeing, W.Threat);
+		const bool bChosen = Room && !bFleeing && W.Ahead >= 0 && W.AheadNode == Node && G.IsValidEdge(W.Ahead);
+		// Somebody on the road goes on over it: he does not stop in the middle for the next crossing. The end of a
+		// walkway that has its kerb further back is on the road too.
+		const bool bFromCrossing = G.Edges[W.Edge].Kind == EKind::Crossing;
+		bool bOnRoad = false;
+		if (Room)
+		{
+			for (const int Other : G.NodeEdges[Node])
+			{
+				bOnRoad |= G.Edges[Other].Kind != EKind::Crossing && G.KerbBefore(Other, G.Edges[Other].NodeB == Node) > 0.f;
+			}
+		}
+		int Next = bChosen ? W.Ahead : ChooseNext(G, Node, W.Edge, Rng, S, bFleeing, W.Threat);
+		if (Room && !bFleeing && bFromCrossing && !bOnRoad && CanWaitAt(G, Next))
+		{
+			// On the pavement at last: he walks along it, he does not turn round on the kerb for another crossing.
+			for (const int Other : G.NodeEdges[Node])
+			{
+				if (Other != W.Edge && G.IsValidEdge(Other) && G.Edges[Other].Kind != EKind::Crossing)
+				{
+					Next = Other;
+					break;
+				}
+			}
+		}
 		if (Next < 0)
 		{
 			W.S = G.Edges[W.Edge].Length;
@@ -960,6 +1255,10 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		W.Edge = Next;
 		W.S = std::min(Over, G.Edges[Next].Length);
 		W.CrossingWait = 0.f;
+		W.Ahead = -1;
+		W.WaitSlot = -1;
+		W.WaitHold = 0.f;
+		W.bOnRoad = bOnRoad || (bChosen && !bFromCrossing);
 		PickLateral(G, W, Rng);
 		if (G.Edges[Next].Kind == EKind::Crossing)
 		{

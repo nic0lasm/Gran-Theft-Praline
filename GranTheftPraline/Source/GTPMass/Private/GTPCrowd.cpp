@@ -23,6 +23,7 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPLog.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
 #include "GTPSkinMatch.h"
@@ -114,6 +115,21 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Settings.CrossingCycleSeconds = CrossingCycleSeconds;
 		Settings.CrossingWalkSeconds = CrossingWalkSeconds;
 		Settings.CrossingWaitMax = CrossingWaitMaxSeconds;
+		// They wait apart on the pavement, a few at each kerb (-CrowdWaitRoom=0: all on the end of the walkway, often in
+		// the middle of the road, as before 24 December).
+		int32 WaitApart = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CrowdWaitRoom="), WaitApart);
+		bWaitRoom = WaitApart != 0;
+		if (bWaitRoom)
+		{
+			GTPWalk::FindKerbs(Graph);
+		}
+		int32 InRoad = 0;
+		for (const float Back : Graph.KerbBack)
+		{
+			InRoad += Back > 0.f ? 1 : 0;
+		}
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: waiting at crossings: %s, %d walkway ends in the road"), bWaitRoom ? TEXT("apart, on the pavement") : TEXT("on the end of the walkway"), InRoad);
 	}
 	// Cars standing on a walkway are walked round (-CrowdAvoidCars=0: walked through, as before candidate 64).
 	int32 AvoidCars = 1;
@@ -618,6 +634,7 @@ void UGTPCrowdSubsystem::LookAtCars()
 	if (Now - LastCrossingLog >= 10.0)
 	{
 		LastCrossingLog = Now;
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: waiting at crossings: %d now, %d at once at most, %d sent another way for want of a place"), WaitingAtKerb, MostWaitingAtKerb, WaitRoom.SentAway);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: crossings: %d waiting at the kerb (longest wait now %.0f s), %d on a crossing; since the start: most waiting at once %d, longest wait %.0f s, %d stepped off after the longest wait allowed (%.0f s); cars: %d seen%s, %d of the %d crossings around have one near (%d dangerous)"),
 			WaitingAtKerb, LongestWaitNow, OnCrossing, MostWaitingAtKerb, LongestWaitEver, GaveUpWaiting, Settings.CrossingWaitMax,
 			CarsSeen.Num(), bCarsToSee ? TEXT("") : TEXT(" (no MassTraffic cars to ask for)"), CrossingsWithCarNear, CrossingsLookedAt, CrossingsWithCarDangerous);
@@ -720,11 +737,16 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 		Placed.Location.Y += Placed.Forward.Y * Placed.Speed * CarsAge;
 	}
 	const bool bDodge = Crowd->DodgesCars();
+	GTPWalk::FWaitRoom* const WaitRoom = Crowd->GetWaitRoom();
+	if (WaitRoom)
+	{
+		WaitRoom->NewStep(Graph);
+	}
 	const double DodgeWithin = FMath::Square(static_cast<double>(Settings.DodgeReach) + 800.0);
 	int32 InWay = 0, Leapt = 0, Ran = 0, HeldAtKerb = 0;
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &High, &UnderSomething, &Highest, PlayerGround,
-		&FastCars, bDodge, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb](FMassExecutionContext& Chunk)
+		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
 		const TArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetMutableFragmentView<FGTPCrowdWalkerFragment>();
@@ -781,10 +803,15 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// And a car that comes fast keeps at the kerb even somebody who runs from something (GTPWalk::Step).
 			bool bCrossingUnsafe = false;
 			bool bCrossingDangerous = false;
-			if (Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing && W.Walker.S < 30.f)
+			int32 StepsOnto = Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing && W.Walker.S < 30.f ? W.Walker.Edge : INDEX_NONE;
+			if (WaitRoom && StepsOnto == INDEX_NONE)
 			{
-				const uint8 Cars = Crowd->GetCrossingCars(W.Walker.Edge);
-				bCrossingUnsafe = Cars != 0 && GTPWalk::CrossingUnsafe(W.Walker.Edge, Now,
+				StepsOnto = GTPWalk::LookAhead(Graph, W.Walker, Rng, Settings);
+			}
+			if (StepsOnto != INDEX_NONE)
+			{
+				const uint8 Cars = Crowd->GetCrossingCars(StepsOnto);
+				bCrossingUnsafe = Cars != 0 && GTPWalk::CrossingUnsafe(StepsOnto, Now,
 					(Cars & UGTPCrowdSubsystem::CrossingHasCarNear) != 0, (Cars & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0, Settings);
 				bCrossingDangerous = bDodge && (Cars & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0;
 			}
@@ -822,7 +849,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// A car standing in the way: round it on the walkway, never through it; right in front of it he stands
 			// (GTPWalk::AvoidBox). Not for somebody who stands for another reason (hands up, a window, a crash).
 			GTPWalk::EAround Around = GTPWalk::EAround::Clear;
-			if (W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f)
+			// Nor for who has his place at a kerb: the cars before him are on the road he waits to cross.
+			if (W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
 			{
 				for (const GTPWalk::FCarBox& Car : CarBoxes)
 				{
@@ -846,7 +874,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			AtCar += Around == GTPWalk::EAround::Wait ? 1 : 0;
 			InCar += Around == GTPWalk::EAround::Inside ? 1 : 0;
 			const float WaitedBefore = W.Walker.CrossingWait;
-			const GTPWalk::FStepResult R = Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous);
+			const GTPWalk::FStepResult R = Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
 			if (R.bWaitingToCross)
 			{
 				++Waiting;
