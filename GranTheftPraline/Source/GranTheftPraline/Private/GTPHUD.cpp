@@ -256,6 +256,9 @@ void AGTPHUD::DrawWanted(float Scale)
 		return;
 	}
 
+	// Under the line of the activity, over the player's head and the names of the places seen in the street.
+	const float BannerTop = Canvas->ClipY * 0.22f;
+
 	// "Arrested" banner, centred.
 	if (Wanted->GetBustedBannerTime() > 0.f)
 	{
@@ -263,7 +266,7 @@ void AGTPHUD::DrawWanted(float Scale)
 		const float FontHeight = FMath::Max(1.f, static_cast<float>(MeasureText(Font, FText::FromString(TEXT("Ag")), 1.f).Y));
 		const float TextScale = 72.f * Scale / FontHeight;
 		const FVector2D Size = MeasureText(Font, Banner, TextScale);
-		GTPDrawText(Canvas, Font, Banner, FVector2D((Canvas->ClipX - Size.X) * 0.5f, Canvas->ClipY * 0.4f), TextScale, FLinearColor(0.95f, 0.25f, 0.2f), true);
+		GTPDrawText(Canvas, Font, Banner, FVector2D((Canvas->ClipX - Size.X) * 0.5f, BannerTop), TextScale, FLinearColor(0.95f, 0.25f, 0.2f), true);
 	}
 
 	// The police warning while they close in: "Police! Don't move!" (no voice asset yet: a subtitle and a horn).
@@ -273,7 +276,9 @@ void AGTPHUD::DrawWanted(float Scale)
 		const float FontHeight = FMath::Max(1.f, static_cast<float>(MeasureText(Font, FText::FromString(TEXT("Ag")), 1.f).Y));
 		const float TextScale = 36.f * Scale / FontHeight;
 		const FVector2D Size = MeasureText(Font, Warning, TextScale);
-		GTPDrawText(Canvas, Font, Warning, FVector2D((Canvas->ClipX - Size.X) * 0.5f, Canvas->ClipY * 0.4f), TextScale, FLinearColor(0.35f, 0.55f, 1.f), true);
+		const FVector2D Pad(16.f * Scale, 6.f * Scale);
+		GTPDrawRect(Canvas, FVector2D((Canvas->ClipX - Size.X) * 0.5f, BannerTop) - Pad, Size + Pad * 2.f, PanelColor);
+		GTPDrawText(Canvas, Font, Warning, FVector2D((Canvas->ClipX - Size.X) * 0.5f, BannerTop), TextScale, FLinearColor(0.35f, 0.55f, 1.f), true);
 	}
 
 	const int32 Stars = Wanted->GetStars();
