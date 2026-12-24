@@ -62,7 +62,10 @@ bool UGTPRagdollComponent::BeginRagdoll(FVector LaunchVelocity, EGTPImpactSeveri
 	{
 		return false;
 	}
-	if (const UWorld* World = GetWorld())
+	// The player always falls: past the cap, Enforce freezes the farthest body, not his.
+	const APawn* Falling = Cast<APawn>(GetOwner());
+	const bool bPlayer = Falling && Falling->IsPlayerControlled();
+	if (const UWorld* World = GetWorld(); World && !bPlayer)
 	{
 		const UGTPRagdollSubsystem* Subsystem = World->GetSubsystem<UGTPRagdollSubsystem>();
 		if (Subsystem && !Subsystem->HasRoom())
@@ -88,6 +91,11 @@ bool UGTPRagdollComponent::BeginRagdoll(FVector LaunchVelocity, EGTPImpactSeveri
 	State = GTPImpact::StartRagdollState(ToLogic(Severity), HealthAfterHit);
 	Timings = UGTPRagdollSubsystem::IsLite() ? GTPImpact::LiteTimings() : GTPImpact::FRagdollTimings();
 	bActive = true;
+	if (bPoseHeld)
+	{
+		bPoseHeld = false;
+		Mesh->bNoSkeletonUpdate = false;
+	}
 
 	MeshParent = Mesh->GetAttachParent();
 	MeshParentSocket = Mesh->GetAttachSocketName();
@@ -234,7 +242,14 @@ void UGTPRagdollComponent::Finish(bool bGotUp)
 	SetComponentTickEnabled(false);
 	if (!bGotUp && Mesh)
 	{
-		// Keep the pose; no more simulation cost.
+		// Keep the pose; no more simulation cost. Without physics the animation takes the bones back on the next frame,
+		// and the dead stood up again: the skeleton is left as it lies. Characters only: the people of the street come
+		// back from a pool with the same body.
+		if (State.Health <= 0.f && Cast<ACharacter>(GetOwner()))
+		{
+			bPoseHeld = true;
+			Mesh->bNoSkeletonUpdate = true;
+		}
 		Mesh->SetSimulatePhysics(false);
 		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 		if (UGTPRagdollSubsystem::IsLite() && HideFrozenAfter > 0.f && !(OwnerPawn && OwnerPawn->IsPlayerControlled()) && GetWorld())

@@ -342,3 +342,7 @@ is taken: Lyra stands on GAS and ShooterCore, which ADR-0011 leaves out. We take
   when that person changes. `FindAimTarget` (armed threat for the police, aim assist) measures its cone to the
   point of the body's axis nearest to the aim line instead of the chest: up close the chest is far in degrees from
   a gun held on the person. The Pedestrians side widened its cone up close the same night; both hold together.
+
+## The dead player falls (2026-12-24)
+
+Pictures of the activity test: "You died", and the hero standing next to his car, his health at zero. The body was dropped by what hits it (a bullet, a car, a hard landing); a death by the health alone (a punch from a driver or a passer-by, a light landing, the lethal blow of the tests) left him on his feet for the 6 s before the respawn. `UGTPCombatSubsystem::DropDeadPlayer` now drops him on the next frame when nothing else did, whatever the number of bodies already falling. And a dead character whose physics stops keeps its pose: the animation took it back, and it stood up again. In the log: `combat: the dead player falls where he stood` (or `falls with what killed him`). `-MissionTest` measures it: `death FAILED: dead on his feet` when his pelvis is over 75 cm from the street two seconds after.

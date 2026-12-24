@@ -364,3 +364,7 @@ Lyra n'est repris : Lyra repose sur GAS et ShooterCore, que l'ADR-0011 écarte. 
   police, aide à la visée) mesure son cône jusqu'au point de l'axe du corps le plus proche de la ligne de visée, et
   non plus jusqu'à la poitrine : de près, la poitrine est loin en degrés d'une arme tenue sur la personne. Le côté
   Piétons a élargi son cône de près la même nuit ; les deux tiennent ensemble.
+
+## Le joueur mort tombe (24/12/2026)
+
+Images de l'essai des activités : « Vous êtes mort », et le héros debout à côté de sa voiture, la vie à zéro. Le corps était jeté à terre par ce qui le frappe (une balle, une voiture, une chute dure) ; une mort par la santé seule (le coup de poing d'un conducteur ou d'un passant, une petite chute, le coup mortel des essais) le laissait debout pendant les 6 s avant le retour. `UGTPCombatSubsystem::DropDeadPlayer` le fait maintenant tomber à l'image suivante quand rien d'autre ne l'a fait, quel que soit le nombre de corps déjà en train de tomber. Et un personnage mort dont la physique s'arrête garde sa pose : l'animation le reprenait, et il se relevait. Dans le journal : `combat: the dead player falls where he stood` (ou `falls with what killed him`). `-MissionTest` le mesure : `death FAILED: dead on his feet` si son bassin est à plus de 75 cm de la rue deux secondes après.

@@ -208,6 +208,8 @@ private:
 	void StepHealth();
 	void EquipPlayer();
 	void OnHealthDied(UGTPHealthComponent* Health, EGTPDamageCause Cause, AActor* Killer);
+	/** The frame after his death: the player falls, unless what killed him throws him already. */
+	void DropDeadPlayer();
 	void RespawnPlayer();
 	void WarmUpEffects();
 	void BenchShot();

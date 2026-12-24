@@ -65,7 +65,7 @@ namespace
 		Item.Scale = FVector2D(Scale);
 		Item.BlendMode = SE_BLEND_Translucent;
 		Item.bCentreX = bCentred;
-		Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.85f), FVector2D(1.f, 1.f));
+		Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.95f), FVector2D(FMath::Max(1.f, 1.4f * Scale)));
 		Canvas->DrawItem(Item);
 	}
 }
@@ -105,9 +105,9 @@ bool GTPHudCombat::Draw(UCanvas* Canvas, const APlayerController* Controller, fl
 		FString Line2 = Weapon->IsReloading()
 			? GTPLocString("hud.reloading")
 			: FString::Printf(TEXT("%d / %d"), Weapon->GetMagazine(), Weapon->GetReserve());
-		const FVector2D At(DiscCentre.X + DiscRadius + 28.f * Scale, DiscCentre.Y + DiscRadius - 56.f * Scale);
-		Text(Canvas, FText::FromString(Line1), At, 0.8f * Scale, FLinearColor(0.85f, 0.85f, 0.82f));
-		Text(Canvas, FText::FromString(Line2), At + FVector2D(0.f, 24.f * Scale), 1.1f * Scale,
+		const FVector2D At(DiscCentre.X + DiscRadius + 28.f * Scale, DiscCentre.Y + DiscRadius - 66.f * Scale);
+		Text(Canvas, FText::FromString(Line1), At, 1.25f * Scale, FLinearColor(0.85f, 0.85f, 0.82f));
+		Text(Canvas, FText::FromString(Line2), At + FVector2D(0.f, 32.f * Scale), 1.7f * Scale,
 			(!Weapon->IsReloading() && Weapon->GetMagazine() == 0) ? FLinearColor(0.95f, 0.3f, 0.25f) : FLinearColor::White);
 	}
 
@@ -201,18 +201,18 @@ void GTPHudCombat::DrawWheel(UCanvas* Canvas, const AGTPPlayerController* Contro
 		if (!Controller->IsUsingGamepad() && Slot < 3)
 		{
 			// The key that takes it without the wheel.
-			Text(Canvas, FText::AsNumber(Slot + 1), At + FVector2D(0.f, 40.f * Scale), 0.7f * Scale, Front, true);
+			Text(Canvas, FText::AsNumber(Slot + 1), At + FVector2D(0.f, 40.f * Scale), 1.1f * Scale, Front, true);
 		}
 	}
 
 	const int32 Chosen = Wheel.GetSlot() - 1;
 	const bool bGun = Kinds.IsValidIndex(Chosen);
 	const FString Key = bGun ? Weapon->GetKeyOf(Kinds[Chosen]).ToString() : FString(TEXT("Weapon.Fist"));
-	Text(Canvas, FText::FromString(GTPLocString(TCHAR_TO_UTF8(*Key))), Centre - FVector2D(0.f, 24.f * Scale), 0.9f * Scale, FLinearColor::White, true);
+	Text(Canvas, FText::FromString(GTPLocString(TCHAR_TO_UTF8(*Key))), Centre - FVector2D(0.f, 30.f * Scale), 1.4f * Scale, FLinearColor::White, true);
 	if (bGun)
 	{
 		const GTPWeapon::FState& State = Weapon->GetStateOf(Kinds[Chosen]);
-		Text(Canvas, FText::FromString(FString::Printf(TEXT("%d / %d"), State.Magazine, State.Reserve)), Centre + FVector2D(0.f, 4.f * Scale), 0.9f * Scale,
+		Text(Canvas, FText::FromString(FString::Printf(TEXT("%d / %d"), State.Magazine, State.Reserve)), Centre + FVector2D(0.f, 4.f * Scale), 1.4f * Scale,
 			State.Magazine + State.Reserve > 0 ? FLinearColor(0.85f, 0.85f, 0.82f) : FLinearColor(0.95f, 0.3f, 0.25f), true);
 	}
 }
