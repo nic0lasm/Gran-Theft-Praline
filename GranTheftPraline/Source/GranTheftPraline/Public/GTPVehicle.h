@@ -599,6 +599,16 @@ public:
 	const TArray<TObjectPtr<USkeletalMeshComponent>>& GetLookComponents() const { return LookComponents; }
 
 	/**
+	 * The wheels of a City Sample car: four static meshes of their own, that no look mesh holds. In the order of the
+	 * wheel setups (front left, front right, rear left, rear right), each centred on its axle, put at its wheel bone and
+	 * turned, steered and lifted by the figures of the physics every frame (TurnWheels). Returns how many were put on.
+	 */
+	int32 FitWheels(const TArray<TObjectPtr<UStaticMesh>>& Meshes);
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetFittedWheels() const { return FittedWheels; }
+	/** Their shadow, with the body's (the traffic's and the police's detail levers). */
+	void SetWheelShadows(bool bShadow);
+
+	/**
 	 * Paints a City Sample car (GTPCarPaint.h): on the body and on each look component, the material of the slot
 	 * "veh_carPaint" becomes an instance of the car's own. Mode 1: its vector BaseColor is Colour with an alpha of 1
 	 * (taken as "this colour, not the looked-up one": the one car Epic gave a colour of its own is set that way).
@@ -849,6 +859,12 @@ private:
 	/** Components built from LookMeshes (rebuilt on each construction). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> LookComponents;
+
+	/** What FitWheels put on, by wheel index (null: none), and where each stands at rest, in the body's space. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> FittedWheels;
+	TArray<FVector> FittedWheelRest;
+	void TurnWheels();
 	/** The last SetPaint (PaintMode 0: never painted). */
 	FLinearColor PaintColour = FLinearColor::Black;
 	int32 PaintMode = 0;

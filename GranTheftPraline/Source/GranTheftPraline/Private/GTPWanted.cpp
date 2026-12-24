@@ -29,6 +29,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -814,6 +815,16 @@ void AGTPPoliceDirector::BeginPlay()
 		// City Sample's saloon drew nothing at gates 51 to 68 (its rig only): a traffic car that is drawn stands in.
 		GTP_TRACE(LogGTPWanted, TEXT("police: car class %s NOT DRAWN, a traffic car stands in: %s"), *GetNameSafe(LoadedPoliceClass.Get()), *PoliceLook);
 		LoadedPoliceClass = nullptr;
+	}
+	int32 WheelsSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceWheels="), WheelsSwitch);
+	if (WheelsSwitch != 0 && LoadedPoliceClass.Get())
+	{
+		// Now, with the car, not when the first unit comes.
+		for (const FSoftObjectPath& WheelPath : PoliceWheelMeshes)
+		{
+			LoadedWheels.Add(Cast<UStaticMesh>(WheelPath.TryLoad()));
+		}
 	}
 	LoadedDriverClass = PoliceDriverClass.TryLoadClass<ACharacter>();
 	int32 LiteClassSwitch = 0;
@@ -1720,6 +1731,7 @@ void AGTPPoliceDirector::UpdateUnitDetail(AGTPVehicle* Car, float DistanceToView
 	{
 		Body->SetCastShadow(bNear);
 	}
+	Car->SetWheelShadows(bNear);
 	const int32 Forced = bNear ? 0 : FMath::Clamp(Network->FarLOD + 1, 0, Body->GetNumLODs());
 	if (Body->GetForcedLOD() != Forced)
 	{
@@ -1729,6 +1741,29 @@ void AGTPPoliceDirector::UpdateUnitDetail(AGTPVehicle* Car, float DistanceToView
 	if (Body->IsVisible() != bDrawn)
 	{
 		Body->SetVisibility(bDrawn, true);
+	}
+}
+
+void AGTPPoliceDirector::AddWheels(AGTPVehicle& Car)
+{
+	// A car drawn by its own body (a traffic car standing in) has its wheels in it.
+	if (LoadedWheels.Num() == 0 || Car.GetLookComponents().Num() == 0)
+	{
+		return;
+	}
+	const int32 Fitted = Car.FitWheels(LoadedWheels);
+	if (!bWheelsTold)
+	{
+		bWheelsTold = true;
+		FString Missing;
+		for (int32 Index = 0; Index < LoadedWheels.Num(); ++Index)
+		{
+			if (!LoadedWheels[Index])
+			{
+				Missing += FString::Printf(TEXT(" %s"), *PoliceWheelMeshes[Index].ToString());
+			}
+		}
+		GTP_TRACE(LogGTPWanted, TEXT("police wheels: %d of 4 on %s%s%s"), Fitted, *Car.GetName(), Missing.IsEmpty() ? TEXT("") : TEXT("; do not load:"), *Missing);
 	}
 }
 
@@ -2800,6 +2835,7 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 		{
 			AddLightBar(Unit);
 			AddLivery(*Car);
+			AddWheels(*Car);
 			Wanted->RegisterPolice(Car);
 			if (!bWarningBound)
 			{
