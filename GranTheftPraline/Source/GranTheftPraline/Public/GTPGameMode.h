@@ -38,6 +38,9 @@ public:
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void StartPlay() override;
 
+	/** The retargeter that poses a dressed body from the mannequin (the hero's, and the drivers': GTPDriverLook.h). */
+	const FString& GetPlayerVisualRetargeter() const { return PlayerVisualRetargeter; }
+
 protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "Classes", meta = (MetaClass = "/Script/Engine.Pawn"))
 	FSoftClassPath PlayerPawnClass;

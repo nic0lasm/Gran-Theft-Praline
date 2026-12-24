@@ -148,6 +148,10 @@ void UGTPAudioWorld::Equip(AActor* Actor)
 	}
 	bool bAdded = false;
 	const bool bPedestrian = UGTPAudioMix::IsPedestrian(Actor);
+	if (bPedestrian && Actor->GetAttachParentActor())
+	{
+		return; // the clothes of a driver on foot, who makes the steps himself (GTPDriverLook.h)
+	}
 	if (bPedestrian)
 	{
 		Pedestrians.AddUnique(Actor);

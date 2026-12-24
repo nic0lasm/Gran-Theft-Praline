@@ -290,6 +290,12 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   coups sur la portière une fois le voleur à bord, abandonne après trois coups, 8 s, ou quand
   la voiture part) ou se recroqueville puis fuit (15 %). `UGTPCarjackVictimComponent` ;
   `-CarjackMood=flee|resist|cower` force une humeur.
+- L'allure d'un conducteur hors de sa voiture (`UGTPDriverLookComponent`, `GTPDriverLook.h`) : le conducteur est le
+  mannequin d'Epic, qui garde tous ses gestes mais n'est plus dessiné ; une personne habillée par la foule (homme ou
+  femme ; l'uniforme pour une voiture de police) suit sa pose, par le retarget du héros. Elle se montre une fois sa
+  pose bonne, deux ou trois images après la sortie. Journal : `driver: dressed as ...`, ou `driver: NO BODY ...` avec
+  la raison (la foule doit tourner : avec `-PedMass=0` personne n'habille les civils). `-DriverLook=0` : le mannequin,
+  comme avant.
 - **Voler une voiture qui roule** : F près d'une voiture du trafic à moins de 45 km/h (6,5 m) :
   son conducteur s'arrête (`AGTPVehicle::RequestAIStop`), le joueur l'éjecte dès qu'elle est
   assez lente. Les voitures de police ne s'arrêtent pas.

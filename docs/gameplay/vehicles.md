@@ -277,6 +277,11 @@ Written in one batch, compiled and tried later (`GTPCarjackLogic.h`, checked off
   bangs on the driver door once the thief is inside, gives up after three strikes, 8 s,
   or when the car drives off) or cowers then flees (15 %). `UGTPCarjackVictimComponent`;
   `-CarjackMood=flee|resist|cower` forces one.
+- What a driver looks like out of the car (`UGTPDriverLookComponent`, `GTPDriverLook.h`): the driver is Epic's
+  mannequin, which keeps every movement but is not drawn any more; a person dressed by the crowd (man or woman; the
+  uniform for a police car) follows its pose, by the hero's runtime retarget. It shows once its pose is right, two or
+  three frames after the exit. Log: `driver: dressed as ...`, or `driver: NO BODY ...` with the reason (the crowd must
+  run: with `-PedMass=0` nobody dresses the civilians). `-DriverLook=0`: the mannequin, as before.
 - **Taking a car that rolls**: F near a traffic car under 45 km/h (6.5 m): its driver
   stops (`AGTPVehicle::RequestAIStop`), the player pulls them out as soon as it is slow
   enough. Police cars do not stop.
