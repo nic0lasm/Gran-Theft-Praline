@@ -29,6 +29,11 @@ namespace GTPPoliceTactics
 		float SearchGrowthCmS = 60.f;
 		float SearchMaxRadius = 6000.f;
 		float ArriveRadius = 150.f;
+		/** How near an officer comes (cm): to a man who gives up or whom he may not shoot, and to one he shoots at. */
+		float ArrestHold = 200.f;
+		float FireHold = 550.f;
+		/** Once there he does not follow before the man is this much further. */
+		float HoldSlack = 300.f;
 	};
 
 	/** What the police do at each level (1 to 5): the escalation the player feels. */
@@ -313,6 +318,13 @@ namespace GTPPoliceTactics
 	inline bool MayFire(const FSettings& S, int Stars, bool bPlayerAggressive, float DistanceCm, bool bLineOfSight, float CooldownLeft)
 	{
 		return CooldownLeft <= 0.f && bLineOfSight && DistanceCm <= S.FireRange && ShootsOnSight(S, Stars, bPlayerAggressive);
+	}
+
+	/** Where he stops: he shoots from FireHold, within the arrest's 7 m, and comes up to a man who gives up. */
+	inline float HoldRange(const FSettings& S, bool bShoots, bool bGivesUp, bool bHolding)
+	{
+		const float Range = bShoots && !bGivesUp ? S.FireHold : S.ArrestHold;
+		return Range > S.ArrestHold && bHolding ? Range + S.HoldSlack : Range;
 	}
 
 	inline float SpreadFactor(const FSettings& S, int Stars)

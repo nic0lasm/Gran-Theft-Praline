@@ -22,9 +22,11 @@ struct FFight
 	int Stars = 3;
 	int Officers = 2;
 	float DistanceM = 15.f;
-	/** The officers run up to 2 m, as in the game; false: they stay where they are. */
+	/** The officers run up to HoldM; false: they stay where they are. */
 	bool bComeCloser = false;
 	float TargetCmS = 0.f;
+	/** 2 m: he lets them come. In the game they shoot from GTPPoliceTactics::HoldRange. */
+	float HoldM = 2.f;
 };
 
 /** Seconds the player lasts from full health without armour, 120 at most. */
@@ -45,8 +47,8 @@ float Survive(const FFight& F, unsigned Seed, int& Shots, int& OnHim)
 	while (Health > 0.f && Time < 120.f)
 	{
 		Time += Step;
-		const bool bRuns = F.bComeCloser && Metres > 2.f;
-		Metres = bRuns ? std::max(2.f, Metres - Tactics.FootSpeedCmS * 0.01f * Step) : Metres;
+		const bool bRuns = F.bComeCloser && Metres > F.HoldM;
+		Metres = bRuns ? std::max(F.HoldM, Metres - Tactics.FootSpeedCmS * 0.01f * Step) : Metres;
 		for (std::size_t I = 0; I < Guns.size(); ++I)
 		{
 			GTPWeapon::Tick(Guns[I], Pistol, Step);
@@ -138,6 +140,14 @@ int main()
 	const FLasts Four = Lasts("4 stars, 3 officers who run up to 2 m, standing", {4, 3, 15.f, true, 0.f});
 	const FLasts FourRuns = Lasts("the same, running", {4, 3, 15.f, true, 500.f});
 	const FLasts Five = Lasts("5 stars, 4 officers who run up to 2 m, standing", {5, 4, 15.f, true, 0.f});
+	// Where they really shoot from at a man who runs or fights: he is no longer arrested then, he must last.
+	const float Hold = 0.01f * GTPPoliceTactics::HoldRange(Tactics, true, false, false);
+	const FLasts HoldThree = Lasts("3 stars, 2 officers who hold at 5.5 m, fighting", {3, 2, 15.f, true, 0.f, Hold});
+	const FLasts HoldFour = Lasts("4 stars, 3 officers who hold at 5.5 m, fighting", {4, 3, 15.f, true, 0.f, Hold});
+	const FLasts HoldFourRuns = Lasts("the same, running", {4, 3, 15.f, true, 500.f, Hold});
+	const FLasts HoldFive = Lasts("5 stars, 4 officers who hold at 5.5 m, fighting", {5, 4, 15.f, true, 0.f, Hold});
+	const FLasts HoldFiveRuns = Lasts("the same, running", {5, 4, 15.f, true, 500.f, Hold});
+	CHECK(HoldThree.Worst >= 15.f && HoldFourRuns.Worst >= 15.f && HoldFour.Worst >= 8.f && HoldFive.Worst >= 5.f && HoldFiveRuns.Worst >= 8.f);
 	CHECK(Still.Worst >= 10.f);
 	CHECK(Runs.Median >= 1.5f * Still.Median);
 	CHECK(Close.Worst >= 10.f);

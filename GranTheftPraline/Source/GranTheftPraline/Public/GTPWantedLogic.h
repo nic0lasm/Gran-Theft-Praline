@@ -6,8 +6,10 @@
 // - Crimes add "heat". Stars are a step function of the heat (1 to 5).
 // - Police who see the player keep the level; once nobody has seen the
 //   player for the search time (longer at higher levels) the level is lost.
-// - Arrest: a police unit within ArrestRange of a player who is on foot or
-//   nearly stopped, for ArrestSeconds in a row.
+// - Arrest: a police unit within ArrestRange, for ArrestSeconds, of a player
+//   who gives up: his car nearly stopped, or on foot standing still with no
+//   fight for a moment, or lying down. Where the police do not shoot, an
+//   officer who keeps right behind a runner arrests him too.
 
 #include <algorithm>
 
@@ -54,9 +56,31 @@ struct FGTPWantedSettings
 	float ArrestRange = 7.f;
 	float ArrestSeconds = 3.f;
 	float ArrestMaxSpeedKmh = 12.f;
+	/** On foot he gives up under this speed, when he has not aimed, fired nor struck for QuietSeconds. */
+	float StillKmh = 5.f;
+	float QuietSeconds = 2.f;
+	/** An officer this near (m) holds even a man who runs, unless he fights, while the police do not shoot at him. */
+	float TouchRange = 2.6f;
+	/** False: on foot he is arrested by anybody within ArrestRange, whatever he does (as until 24 December). */
+	bool bMustGiveUp = true;
 
 	/** Stars are never higher than this (M1 budget: fewer police cars on screen). */
 	int MaxStars = 5;
+};
+
+/** What the arrest looks at, each step. */
+struct FGTPArrestLook
+{
+	/** The nearest unit or officer (m); negative: nobody, or no arrest allowed. */
+	float NearestPoliceMetres = -1.f;
+	float PlayerSpeedKmh = 0.f;
+	bool bOnFoot = false;
+	/** Thrown to the ground. */
+	bool bDown = false;
+	/** Seconds since he last aimed, fired or struck. */
+	float SinceFight = 1000.f;
+	/** The police shoot at him at this level (GTPPoliceTactics::ShootsOnSight). */
+	bool bUnderFire = false;
 };
 
 enum class EGTPWantedPhase
@@ -155,12 +179,26 @@ public:
 		return true;
 	}
 
-	/** Returns true when the player is arrested this step. */
-	bool UpdateArrest(float DeltaSeconds, float NearestPoliceMetres, float PlayerSpeedKmh, bool bOnFoot)
+	bool IsPoliceClose(const FGTPArrestLook& Look) const
 	{
-		const bool bClose = NearestPoliceMetres >= 0.f && NearestPoliceMetres <= Settings.ArrestRange;
-		const bool bHelpless = bOnFoot || PlayerSpeedKmh <= Settings.ArrestMaxSpeedKmh;
-		if (GetStars() > 0 && bClose && bHelpless)
+		return Look.NearestPoliceMetres >= 0.f && Look.NearestPoliceMetres <= Settings.ArrestRange;
+	}
+
+	/** Does he let himself be arrested? At the wheel: nearly stopped. On foot: down, or still and not fighting. */
+	bool GivesUp(const FGTPArrestLook& Look) const
+	{
+		if (!Look.bOnFoot)
+		{
+			return Look.PlayerSpeedKmh <= Settings.ArrestMaxSpeedKmh;
+		}
+		return !Settings.bMustGiveUp || Look.bDown || (Look.PlayerSpeedKmh < Settings.StillKmh && Look.SinceFight >= Settings.QuietSeconds);
+	}
+
+	/** Returns true when the player is arrested this step. What had filled goes down again while he runs or fights. */
+	bool UpdateArrest(float DeltaSeconds, const FGTPArrestLook& Look)
+	{
+		const bool bHeld = Look.bOnFoot && !Look.bUnderFire && Look.SinceFight >= Settings.QuietSeconds && Look.NearestPoliceMetres <= Settings.TouchRange;
+		if (GetStars() > 0 && IsPoliceClose(Look) && (GivesUp(Look) || bHeld))
 		{
 			ArrestTime += DeltaSeconds;
 		}
@@ -191,6 +229,7 @@ public:
 	}
 
 	const FGTPWantedSettings& GetSettings() const { return Settings; }
+	void SetMustGiveUp(bool bMust) { Settings.bMustGiveUp = bMust; }
 
 private:
 	void RestartSearch()

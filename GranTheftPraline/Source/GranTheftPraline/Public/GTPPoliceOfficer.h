@@ -178,6 +178,8 @@ private:
 	bool bStandsStill = false;
 	bool bRunLoopOn = true;
 	bool bStoodDown = false;
+	/** Stands where he shoots from (GTPPoliceTactics::HoldRange). */
+	bool bHoldsFire = false;
 	/** Says once how far his feet are from the ground, measured on his bones. */
 	void WatchFeet();
 	bool bFeetTold = false;

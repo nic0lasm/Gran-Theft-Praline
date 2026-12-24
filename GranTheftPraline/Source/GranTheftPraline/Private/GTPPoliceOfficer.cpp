@@ -515,8 +515,12 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 		Goal = FVector(To.X, To.Y, Goal.Z);
 	}
 
-	// Close in until about two metres, then hold (the arrest is the wanted component's, by proximity).
-	if (FVector::Dist2D(Here, Goal) > 200.f)
+	// Close in until about two metres, then hold (the arrest is the wanted component's, by proximity). A man he shoots
+	// at he shoots from further, and comes up to him once he gives up.
+	const bool bShoots = bSees && GTPPoliceTactics::ShootsOnSight(Tactics, Stars, Wanted->IsPlayerAggressive());
+	const bool bFar = FVector::Dist2D(Here, Goal) > GTPPoliceTactics::HoldRange(Tactics, bShoots, Wanted->DoesPlayerGiveUp(), bHoldsFire);
+	bHoldsFire = bShoots && !bFar;
+	if (bFar)
 	{
 		FVector Direction = (Goal - Here).GetSafeNormal2D();
 		// Something in the way (a wall, a car, his own, the street's furniture): along it, the same hand on it,

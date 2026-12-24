@@ -7,8 +7,67 @@
 static int Failures = 0;
 #define CHECK(Cond) do { if (!(Cond)) { std::printf("FAIL line %d: %s\n", __LINE__, #Cond); ++Failures; } } while (0)
 
+static FGTPArrestLook AtTheWheel(float Metres, float Kmh)
+{
+	FGTPArrestLook Look;
+	Look.NearestPoliceMetres = Metres;
+	Look.PlayerSpeedKmh = Kmh;
+	return Look;
+}
+
+static FGTPArrestLook OnFoot(float Metres, float Kmh, float SinceFight = 1000.f)
+{
+	FGTPArrestLook Look = AtTheWheel(Metres, Kmh);
+	Look.bOnFoot = true;
+	Look.SinceFight = SinceFight;
+	return Look;
+}
+
+/** Seconds before the arrest at this level, the same look all along; -1 when 60 s are not enough. */
+static float ArrestedAfter(int Stars, FGTPArrestLook Look, bool bMustGiveUp = true)
+{
+	FGTPWantedState S;
+	S.SetMustGiveUp(bMustGiveUp);
+	S.ForceStars(Stars);
+	Look.bUnderFire = Stars >= 3;
+	for (float T = 0.f; T < 60.f; T += 0.05f)
+	{
+		if (S.UpdateArrest(0.05f, Look))
+		{
+			return T;
+		}
+	}
+	return -1.f;
+}
+
 int main()
 {
+	{
+		// On foot he is arrested when he gives up, not while he runs or fights (24 December).
+		CHECK(ArrestedAfter(4, OnFoot(5.f, 0.f)) > 2.8f && ArrestedAfter(4, OnFoot(5.f, 0.f)) < 3.2f);
+		CHECK(ArrestedAfter(4, OnFoot(5.f, 18.f)) < 0.f);        // runs
+		CHECK(ArrestedAfter(4, OnFoot(2.f, 18.f)) < 0.f);        // runs, one right behind him, under their fire
+		CHECK(ArrestedAfter(4, OnFoot(5.f, 0.f, 0.5f)) < 0.f);   // stands and shoots
+		CHECK(ArrestedAfter(4, OnFoot(8.f, 0.f)) < 0.f);         // nobody near enough
+		FGTPArrestLook Down = OnFoot(5.f, 30.f, 0.f);
+		Down.bDown = true;
+		CHECK(ArrestedAfter(4, Down) > 0.f);                     // thrown to the ground, sliding
+		// One star, nobody shoots: he may run, not with an officer at his heels.
+		CHECK(ArrestedAfter(1, OnFoot(5.f, 15.f)) < 0.f);
+		CHECK(ArrestedAfter(1, OnFoot(2.2f, 15.f)) > 0.f);
+		CHECK(ArrestedAfter(1, OnFoot(2.2f, 15.f, 0.5f)) < 0.f);
+		// The switch: as before.
+		CHECK(ArrestedAfter(4, OnFoot(5.f, 18.f, 0.f), false) > 0.f);
+		// He stops for two seconds and runs again: what had filled goes down, not to nothing at once.
+		FGTPWantedState S;
+		S.ForceStars(3);
+		for (int I = 0; I < 20; ++I) CHECK(!S.UpdateArrest(0.1f, OnFoot(5.f, 0.f)));
+		const float Filled = S.GetArrestProgress();
+		S.UpdateArrest(0.1f, OnFoot(5.f, 18.f));
+		CHECK(Filled > 0.6f && S.GetArrestProgress() < Filled && S.GetArrestProgress() > 0.4f);
+		for (int I = 0; I < 15; ++I) S.UpdateArrest(0.1f, OnFoot(5.f, 18.f));
+		CHECK(S.GetArrestProgress() == 0.f);
+	}
 	{
 		FGTPWantedState S;
 		CHECK(S.GetStars() == 0 && S.GetPhase() == EGTPWantedPhase::Clear);
@@ -53,12 +112,12 @@ int main()
 		FGTPWantedState S;
 		S.AddCrime(EGTPCrimeKind::HitPolice, 0.f);
 		bool Busted = false;
-		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, 5.f, 60.f, false);
+		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 60.f));
 		CHECK(!Busted); // fast car: no arrest
-		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, 5.f, 3.f, false);
+		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 3.f));
 		CHECK(Busted);
 		FGTPWantedState Free;
-		for (int I = 0; I < 100; ++I) CHECK(!Free.UpdateArrest(0.1f, 2.f, 0.f, true)); // no stars: never
+		for (int I = 0; I < 100; ++I) CHECK(!Free.UpdateArrest(0.1f, OnFoot(2.f, 0.f))); // no stars: never
 	}
 	{
 		CHECK(GTPWanted::UnitsForStars(0, 3) == 0);
@@ -128,7 +187,7 @@ int main()
 		FGTPWantedState S;
 		S.ForceStars(2);
 		bool Busted = false;
-		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, 3.f, 0.f, true);
+		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, OnFoot(3.f, 0.f));
 		CHECK(Busted);
 		S.Clear();
 		CHECK(S.GetStars() == 0 && S.GetArrestProgress() == 0.f);
