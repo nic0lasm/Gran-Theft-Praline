@@ -1861,12 +1861,19 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	if (UAnimSequenceBase* Straight = LoadMove(TEXT("M_Neutral_Walk_Loop_F")))
 	{
 		Walk = Straight;
+		// The way each goes on the skeleton of the pack, as make_crowd_animations.py says when it makes them (cm/s).
+		WalkFeet[0].Set(206.f);
 	}
 	if (UAnimSequenceBase* Straight = LoadMove(TEXT("M_Neutral_Run_Loop_F")))
 	{
 		Run = Straight;
+		RunFeet.Set(515.f);
 	}
 	OtherWalk = LoadMove(TEXT("M_Relaxed_Walk_Loop_F"));
+	if (OtherWalk)
+	{
+		WalkFeet[1].Set(170.f);
+	}
 	Stills.Reset();
 	for (int32 Each = 1; Each <= 8; ++Each)
 	{
@@ -1904,6 +1911,10 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		if (!FearRun)
 		{
 			FearRun = Find({TEXT("Run")});
+		}
+		if (FearRun)
+		{
+			RunFeet = GTPGait::FFootSpeed(); // another loop: its feet are to be read
 		}
 		Cower = Find({TEXT("Cower")});
 		if (!Cower)
@@ -3216,7 +3227,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : (bOther ? OtherWalk.Get() : Walk.Get());
 	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : WalkFeet[bOther ? 1 : 0];
 	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall / (bRuns ? 1.f : NearTrim[Slot].Get());
-	const GTPGait::FStride Stride = bRuns ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f, 0.6f, 1.8f) : GTPGait::StrideFor(Legs.Speed, Natural);
+	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : GTPGait::StrideFor(Legs.Speed, Natural);
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
 	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
 	if (!bRuns)

@@ -127,6 +127,21 @@ int main()
 	Check(std::fabs(Read.Get(0.f) - Natural) < 8.f, "speed of a loop read on its feet (187 cm/s)", Read.Get(0.f));
 	Check(Needed < 900, "frames it takes with one person", Needed);
 
+	Read.Set(206.f);
+	Check(Read.IsKnown() && Read.Get(140.f) == 206.f, "a loop whose speed is known beforehand", Read.Get(140.f));
+	{
+		// Who runs from a shot goes 320 cm/s, with a loop made for 515: neither in slow motion nor on ice.
+		float Off = 0.f, Slow = 10.f, Fast = 0.f;
+		for (float Speed = 260.f; Speed <= 520.f; Speed += 10.f)
+		{
+			const FStride R = RunFor(Speed, 515.f);
+			Off = std::max(Off, std::fabs(R.Rate * R.Share * 515.f - Speed));
+			Slow = std::min(Slow, R.Rate);
+			Fast = std::max(Fast, R.Rate);
+		}
+		Check(Off < 1.f && Slow > 0.8f && Fast < 1.1f, "a run at any speed of those who run (slowest it is played)", Slow);
+	}
+
 	// Bodies whose own loop walks 15 % slower or faster than the middle of all: their pace comes to the ground, and stays.
 	for (const float Own : {150.f, 178.f, 205.f})
 	{
