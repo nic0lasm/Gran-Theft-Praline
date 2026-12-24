@@ -86,6 +86,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Ragdoll")
 	TSoftObjectPtr<UAnimMontage> GetUpFaceDown;
 
+	/** A pelvis this far under the street has gone through it: the body is put back on it (cm). */
+	UPROPERTY(Config, EditAnywhere, Category = "Ragdoll")
+	float ThroughStreetCm = 40.f;
+
+	/** A part that starts inside something (the ground, a car) leaves it no faster than this (cm/s). */
+	UPROPERTY(Config, EditAnywhere, Category = "Ragdoll")
+	float MaxPushOutCmS = 300.f;
+
 	/** Lite mode: physics solver iterations per body (default engine value is higher). */
 	UPROPERTY(Config, EditAnywhere, Category = "Ragdoll|Lite")
 	int32 LiteSolverIterations = 3;
@@ -113,6 +121,11 @@ private:
 	USkeletalMeshComponent* FindMesh() const;
 	void Finish(bool bGotUp);
 	void RestoreCharacter();
+	/** The street (what does not move) at the pelvis, looked for from just above the last one found. False: none. */
+	bool FindStreet(const FVector& Pelvis);
+	/** Puts back on the street a body that went through it; true when it did. */
+	bool KeepOverStreet(const FVector& Pelvis);
+	void TellFall(bool bGotUp) const;
 
 	GTPImpact::FRagdollState State;
 	GTPImpact::FRagdollTimings Timings;
@@ -130,6 +143,18 @@ private:
 	ECollisionEnabled::Type MeshCollision = ECollisionEnabled::NoCollision;
 	FName MeshProfile;
 	float CapsuleHalfHeight = 0.f;
+
+	/** Apart from its capsule while it falls (BeginRagdoll); -RagdollApart=0: attached to it, as before 24 December. */
+	bool bApart = true;
+	/** The street under the body (cm), and the pelvis over it since the fall began. */
+	double StreetZ = 0.0;
+	/** Where the last step left the capsule: found elsewhere, somebody moved the character. */
+	FVector CapsulePut = FVector::ZeroVector;
+	bool bStreetKnown = false;
+	float PelvisOver = 0.f;
+	float LowestPelvis = 0.f;
+	float HighestPelvis = 0.f;
+	int32 PutBack = 0;
 };
 
 /**

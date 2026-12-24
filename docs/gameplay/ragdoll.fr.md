@@ -46,6 +46,17 @@ La voiture du joueur vérifie donc aussi à chaque image que son conducteur est 
 (`AGTPVehicle::KeepDriverSeated`) : trouvé à plus de 15 cm, elle dit où il était et ce que faisait son corps
 (`the driver ... is N cm off the seat`), et le rassoit. `-DriverSeatFree` : pas de vérification.
 
+## Le corps et sa capsule
+
+Un corps qui simule reste attaché à la capsule du personnage, et la capsule suit le bassin : chacun tirait l'autre
+vers le bas. Le 24 décembre, deux agents sur deux, frappés de près, étaient 50 m sous la rue en 1,7 s. Le corps est
+maintenant séparé de la capsule pendant la chute, et rattaché quand il se relève. Le même code sert au joueur, aux
+agents et aux conducteurs éjectés ; les passants tombent autrement.
+Un corps trouvé à plus de 40 cm sous la rue est reposé dessus, à l'arrêt. Un personnage déplacé par autre chose
+pendant qu'il est à terre (une arrestation, la sortie d'un mur) emmène son corps.
+Le journal dit comment finit chaque chute : `ragdoll: ... gets up after 2.1 s: pelvis 12 cm over the street (lowest 9,
+highest 98), put back on it 0 time(s)`. `-RagdollApart=0` : attaché, comme avant.
+
 ## Coût
 
 Au plus 3 ragdolls simulés en m1 (6 fidelity, 10 ultra) ; au-delà, le plus loin est

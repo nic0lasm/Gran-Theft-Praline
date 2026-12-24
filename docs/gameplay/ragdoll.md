@@ -42,6 +42,17 @@ it is not proved: the log of that take was not read. So the player's car also ch
 is on the seat (`AGTPVehicle::KeepDriverSeated`): found more than 15 cm off, it says where he was and what his
 body was doing (`the driver ... is N cm off the seat`), and seats him again. `-DriverSeatFree`: no check.
 
+## The body and its capsule
+
+A skeletal mesh that simulates stays attached to the character's capsule, and the capsule follows the pelvis: each
+pulled the other down. On 24 December two officers out of two, knocked down close up, were 50 m under the street in
+1.7 s. The mesh is now apart from the capsule while the body falls, and attached again when it gets up. The same code
+serves the player, the officers and the drivers thrown out of their car; the people of the street fall another way.
+A body found more than 40 cm under the street is put back on it, stopped. A character moved by something else while he
+lies there (an arrest, the way out of a wall) takes his body along.
+The log says how each fall ended: `ragdoll: ... gets up after 2.1 s: pelvis 12 cm over the street (lowest 9, highest
+98), put back on it 0 time(s)`. `-RagdollApart=0`: attached, as before.
+
 ## Cost
 
 At most 3 ragdolls simulate on m1 (6 fidelity, 10 ultra); beyond that the farthest
