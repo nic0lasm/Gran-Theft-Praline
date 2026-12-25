@@ -213,6 +213,12 @@ jobs:
           /tmp/pass_by_test
           printf '#include "GTPPassBy.h"\nint main() { return 0; }\n' > /tmp/hdr_pass_by.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_pass_by.cpp
+      - name: The poses of the passers-by do not grow with the crowd
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/pose_share_test.cpp -o /tmp/pose_share_test
+          /tmp/pose_share_test
+          printf '#include "GTPPoseShare.h"\nint main() { return 0; }\n' > /tmp/hdr_pose_share.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_pose_share.cpp
       - name: Passers-by stand in nobody, nor in the player, nor in a wall
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test

@@ -155,6 +155,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	PassBy.bRunAhead = RunAhead != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCloseMost="), PassBy.Full);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCare="), NearWholeCare);
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdPoses="), PoseRules.Whole);
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=1: more people, sent sooner)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: close to the player: nobody more is sent from %d people seen within %.0f m on, or %d within %.0f m, and some of those unseen go elsewhere (-CrowdCloseMost=0: no limit); with more than %d around, hair in strands and full poses go less far (-CrowdCare=0: they do not)"),
@@ -1533,6 +1534,15 @@ void UGTPCrowdSubsystem::LookAtCars()
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d); hair in strands to %.0f m and full poses to %.0f m now (shortest %.0f and %.0f)"),
 			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn,
 			CrowdGroomDistance * Care / 100.f, 15.f * Care, CrowdGroomDistance * LeastCare / 100.f, 15.f * LeastCare);
+	}
+	if (bLogNow && PosesFrames > 0)
+	{
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: poses: %s; %.1f bodies posed a frame on average (most %.1f) of %d; %.0f %% of the frames counted ran under 58 a second"),
+			PoseRules.Whole > 0 ? *FString::Printf(TEXT("the %d nearest in the picture at every image, %d at every second one, the others less"), PoseRules.Whole, PoseRules.Half) : TEXT("by distance alone (-CrowdPoses=0)"),
+			PosesSum / PosesFrames, MostPoses, NearActors.Num(), 100.0 * SlowFrames / PosesFrames);
+		PosesSum = 0.0;
+		PosesFrames = SlowFrames = 0;
+		MostPoses = 0.f;
 	}
 	if (bLogNow && bFarPeople)
 	{
@@ -3339,6 +3349,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	// The player's car, once for everybody: its box and its speed, to know whom it reaches this frame.
 	ReadPlayerCar();
 	KeepApart(DeltaTime);
+	SharePoses(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
 	LetGoNow = 0;
@@ -3437,7 +3448,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care) ? 1 : 0;
 		if (bNearReduceAnimRate)
 		{
-			Actor->SetAnimInterval(PlayerDistance < 1500.f * Care ? 0.f : (PlayerDistance < 2500.f * Care ? 0.05f : 0.083f));
+			Actor->SetAnimInterval(NearPoses[static_cast<std::size_t>(Slot)].Every);
 		}
 		if (AGTPPedestrian::BlendsLoops())
 		{
@@ -3591,6 +3602,35 @@ void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTP
 	Actor->TurnHead(Legs.Gaze.Yaw);
 }
 
+void UGTPCrowdSubsystem::SharePoses(float DeltaTime)
+{
+	NearPoses.resize(static_cast<std::size_t>(NearActors.Num()));
+	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
+	{
+		GTPPoseShare::FPerson& Pose = NearPoses[static_cast<std::size_t>(Slot)];
+		const AGTPPedestrian* Actor = NearActors[Slot];
+		const FGTPCrowdWalkerFragment* W = NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+		if (!Actor || !W || Actor->IsRagdoll())
+		{
+			// Nobody, or a body that falls: it has its own pace, and takes nobody's place.
+			Pose.Distance = NearRadius * 2.f;
+			Pose.bInPicture = false;
+			continue;
+		}
+		Pose.Distance = static_cast<float>(FVector::Dist2D(W->Location, PlayerLocation));
+		Pose.Every = Actor->GetAnimInterval();
+		// Sight is a little wider than the picture; who touches the camera is in it whatever the side he stands on.
+		const GTPWalk::FPoint At{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
+		Pose.bInPicture = GTPWalk::IsLookedAt(Sight, At) || GTPWalk::Distance(At, Sight.Eye) < 200.f;
+	}
+	PoseShare.Give(PoseRules, NearPoses, Care);
+	const float Poses = GTPPoseShare::PosesAnImage(NearPoses, DeltaTime);
+	PosesSum += Poses;
+	MostPoses = FMath::Max(MostPoses, Poses);
+	SlowFrames += DeltaTime > 1.f / 58.f ? 1 : 0;
+	++PosesFrames;
+}
+
 void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime)
 {
 	FLegs& Legs = NearLegs[Slot];
@@ -3650,7 +3690,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 		SayWhatIsPlayed(Actor, Loop, TEXT("walk"));
 	}
 	// Read where the pose is made anew every frame, and once he is at his pace.
-	if (bSame && PlayerDistance < 1400.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
+	if (bSame && PlayerDistance < 1400.f && Actor->GetAnimInterval() <= 0.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
 	{
 		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
 	}

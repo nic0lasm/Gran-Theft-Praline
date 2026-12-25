@@ -428,6 +428,17 @@ habituelles).** Jusqu'à la quatorzième personne environ, jamais moins des troi
 chaque image de 15 m à 11, 20 par seconde de 25 m à 19. Cela bouge d'un dixième par seconde au plus (`GTPPassBy::CareShare`). Ombres et
 niveaux de détail restent tels quels. Journal : la fin de « crowd: bodies ». Ni compilé ni vu en jeu à l'écriture.
 
+**Seuls les plus proches dans l'image reçoivent une pose à chaque image (`-CrowdPoses=0` : selon la distance seule ; `-CrowdPoses=<combien>`).** Compté
+par le moteur pendant que des gens couraient autour du joueur (etape-2r, 45 personnes à moins de 30 m) : le fil de jeu passait de 12 à
+18 ms et l'image à 52 par seconde. Les décisions de la foule n'avaient pas bougé (1,2 ms, puis 1,0) : 17 poses par image étaient devenues
+46, à environ 0,2 ms chacune avec leurs attentes, un tiers étant celles des voitures. Tous les gens autour recevaient une pose comme
+s'ils étaient vus, ceux derrière la caméra aussi, car le moteur compte comme vu celui qui projette une ombre. Maintenant les 8 plus
+proches dans l'image ont une pose à chaque image, les 8 suivants une image sur deux, les autres 12 à 20 fois par seconde, et ceux derrière
+lui 12 fois (20 à moins de 5 m, leur ombre peut se voir) ; selon la distance comme avant quand cela fait moins (`GTPPoseShare.h`,
+`tools/pedestrians/pose_share_test.cpp`). Dans le modèle : 21 poses par image, puis 11, quand 45 personnes courent autour de lui ; 45, puis 17,
+dans une foule à moins de 15 m. Les mesures des pieds ne lisent que les corps qui ont une pose à chaque image. Journal : « crowd: poses:
+N bodies posed a frame », avec la part des images sous 58 par seconde. Ni compilé ni vu en jeu à l'écriture.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

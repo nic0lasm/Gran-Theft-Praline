@@ -11,6 +11,7 @@
 #include "GTPGaze.h"
 #include "GTPNature.h"
 #include "GTPPassBy.h"
+#include "GTPPoseShare.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPShopWindows.h"
@@ -454,7 +455,10 @@ protected:
 	UPROPERTY(Config)
 	int32 NearFarLOD = 2;
 
-	/** The pose of a near character is refreshed 20 times a second beyond 15 m and 12 times beyond 25 m. */
+	/**
+	 * The pose of a near character is refreshed 20 times a second beyond 15 m and 12 times beyond 25 m; and at every image
+	 * for the nearest in the picture only (GTPPoseShare.h). -CrowdPoses=<how many>, 0: by distance alone.
+	 */
 	UPROPERTY(Config)
 	bool bNearReduceAnimRate = true;
 
@@ -944,6 +948,15 @@ private:
 	/** The share of their usual distances grooms and full poses have now (NearWholeCare), and the least of it. */
 	float Care = 1.f;
 	float LeastCare = 1.f;
+	/** How often each near body is posed this frame, in the order of NearActors; and the count, for the log. */
+	void SharePoses(float DeltaTime);
+	GTPPoseShare::FSettings PoseRules;
+	GTPPoseShare::FShare PoseShare;
+	std::vector<GTPPoseShare::FPerson> NearPoses;
+	double PosesSum = 0.0;
+	int32 PosesFrames = 0;
+	int32 SlowFrames = 0;
+	float MostPoses = 0.f;
 	int32 GroomsNotMade = 0;
 	int32 BrowsPainted = 0;
 	int32 WithoutShoesWomen = 0;

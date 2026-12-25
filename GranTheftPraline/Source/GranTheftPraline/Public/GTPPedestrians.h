@@ -85,6 +85,7 @@ public:
 
 	/** Seconds between animation updates of the body (0 = every frame). */
 	void SetAnimInterval(float Seconds);
+	float GetAnimInterval() const { return AnimInterval; }
 
 	/** Shadow, level of detail and drawing, set by distance from the viewer. */
 	void SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD);
