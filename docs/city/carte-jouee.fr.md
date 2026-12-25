@@ -97,6 +97,15 @@ et de la place pour plus de 290 passants entre 25 et 120 m du joueur où qu'il s
 --ground <sol-bellecour-2>` mesure chaque chemin contre les arbres, bancs, lampadaires, haies, bassins, monuments, murs et voies :
 `bad` doit rester vide. Les hauteurs ne sont pas dans ce fichier : le jeu cherche le sol sous chaque passant.
 
+Si le fichier des passants vient de `pedestrians.py --join 140` (les rues coupées continuent jusqu'à la suivante), on garde ses
+sept premières colonnes, on lance les deux premières corrections **sans `--within`**, donc sur toute la carte, puis
+`walkways_on_square.py`, qui ouvre au bon endroit un trottoir devenu continu, puis une dernière passe :
+`python tools/city/walkways_trim.py --map L_City_RueDeLaRepublique`. Elle enlève les trottoirs qui restent dans un immeuble sur
+plus de 2 m, les passages qui coupent un angle de mur quand un autre chemin joint leurs deux bouts, puis ce qui ne mène plus à
+rien : liaisons, bouts de moins de 15 m, morceaux isolés de moins de 100 m. Elle garde le fichier trouvé (`.before-trim.csv`),
+`--undo` le rend, et il faut le rendre avant de relancer une des trois autres. Attendu : 81 trottoirs et 82 passages enlevés,
+3 090 lignes gardées, `still_in_a_building` à 0 et sept réseaux, autant qu'avant.
+
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à

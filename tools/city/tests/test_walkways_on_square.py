@@ -49,6 +49,20 @@ class Square(unittest.TestCase):
         for x, y in ((-24000, 65000), (-20000, 58000), (-18000, 49500), (-9000, 60000), (-13000, 66000), (0, 58000), (1000, 70000)):
             self.assertGreater(w.room(new, x, y), 200, (x, y))
 
+    def test_a_walkway_that_goes_on_past_the_place_is_opened_there(self):
+        rows = city(self.spec)[1:]
+        x, y = next(iter(self.spec["join"].values()))
+        rows.append(dict(edge_id="99", road_id="R", kind="0", node_a="98", node_b="99", width_m="2.00",
+                         points_ue_cm="%d %d;%d %d" % (x - 7000, y + 100, x + 7000, y + 100)))
+        before = w.length(rows)
+        new, lost = w.add(rows, self.spec)
+        self.assertEqual(lost, [])
+        self.assertEqual(w.connected(rows + new), 1)
+        self.assertAlmostEqual(w.length(rows), before, delta=0.1)
+        self.assertEqual(len({r["edge_id"] for r in rows + new}), len(rows) + len(new))
+        half = [r for r in rows if r["edge_id"] == "99"][0]
+        self.assertEqual(wol.points(half)[-1], (x, y + 100))
+
     def test_an_end_that_is_not_there_is_named(self):
         rows = city(self.spec)[1:]
         new, lost = w.add(rows, self.spec)
