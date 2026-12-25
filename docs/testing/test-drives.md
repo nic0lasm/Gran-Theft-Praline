@@ -58,3 +58,17 @@ rue-de-la-republique); if the lanes change, `--list` says which drive no longer 
 
 Limits: rail mode shows the car without wheel spin or engine load (the HUD shows the path
 speed in the log, not on screen); physics mode depends on the traffic and is not bit-identical.
+
+## The drive of -DemoRoute that gets nowhere
+
+`-DemoRoute` drives at random on the lanes with real pedals. On 25 December it stood for 7 to 9 minutes of
+three drives of 10: against something that does not move with the whole throttle, and behind a car with the
+brake pressed, which put it in reverse and back in first for good. Now (`GTPDemoHeld.h`, test
+`tools/vehicles/demo_held_test`):
+
+- its brake brakes, and it reverses only when it means to;
+- it nears its lane from the side at 18 km/h, not 38;
+- pushing for 2 s without moving, it backs off, the wheels turned one way then the other;
+- after three times in the same place, or 45 s without making 6 m, it goes on from another lane 80 to 150 m away.
+
+Each time the log says "Demo route: held at ... ahead: ...", with what stands there. `-DemoUnstick=0`: none of it.

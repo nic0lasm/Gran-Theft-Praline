@@ -37,9 +37,11 @@ int main()
 		Table.ReleaseAll(3);
 		Check(Table.TryClaim(7, 8, 10), "then goes");
 	}
+	for (const bool bInTurn : {false, true})
 	{
 		// Nobody comes to take its turn: the lane is not kept waiting.
 		FGTPJunctionTable Table;
+		Table.bInTurn = bInTurn;
 		Table.TryClaim(7, 1, 10);
 		Table.TryClaim(7, 3, 20);
 		Table.Release(7, 1);
@@ -48,7 +50,44 @@ int main()
 		{
 			++Asks;
 		}
-		Check(Asks == Table.YieldAsks, "the car that waited has gone: the lane takes the junction again after a moment");
+		Check(Asks == (bInTurn ? Table.InTurnAsks : Table.YieldAsks), "the car that waited has gone: the lane takes the junction again after a moment");
+	}
+	{
+		// Three streets that never empty; the third one's cars are far from the player and decide four times a second.
+		// 25 December: a car stood 73 s before a junction "in use".
+		auto LongestWait = [](bool bInTurn)
+		{
+			FGTPJunctionTable Table;
+			Table.bInTurn = bInTurn;
+			int Car[3] = {1, 2, 3}, Wait[3] = {0, 0, 0}, Cross[3] = {0, 0, 0}, Longest = 0, Next = 4;
+			for (int Tick = 0; Tick < 60 * 600; ++Tick)
+			{
+				for (int Lane = 0; Lane < 3; ++Lane)
+				{
+					if (Cross[Lane] > 0)
+					{
+						// Three seconds to cross, then the next car is at the line.
+						if (--Cross[Lane] == 0)
+						{
+							Table.Release(7, Car[Lane]);
+							Car[Lane] = Next++;
+							Wait[Lane] = 0;
+						}
+						continue;
+					}
+					++Wait[Lane];
+					Longest = Wait[Lane] > Longest ? Wait[Lane] : Longest;
+					if ((Lane < 2 || Tick % 15 == 0) && Table.TryClaim(7, Car[Lane], Lane + 10))
+					{
+						Cross[Lane] = 180;
+					}
+				}
+			}
+			return Longest / 60;
+		};
+		const int Before = LongestWait(false), After = LongestWait(true);
+		std::printf("     three busy streets: longest wait %d s, in turn %d s\n", Before, After);
+		Check(Before > 60 && After <= 15, "the street that has waited longest goes first");
 	}
 	{
 		FGTPJunctionTable Table;

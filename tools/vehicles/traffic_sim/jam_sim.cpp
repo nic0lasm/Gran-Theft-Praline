@@ -197,7 +197,7 @@ namespace
 	struct FOptions
 	{
 		float Duration = 900.f;
-		bool bLook = true, bRing = true, bCount = true, bEnds = true, bBlind = false, bStands = false, bLines = false;
+		bool bLook = true, bRing = true, bCount = true, bEnds = true, bInTurn = true, bBlind = false, bStands = false, bLines = false;
 		unsigned Seed = 1;
 	};
 
@@ -272,6 +272,7 @@ namespace
 		}
 		Lights.Build(FGTPLightTimings());
 		FGTPJunctionTable Table;
+		Table.bInTurn = Options.bInTurn;
 		FGTPHeldLanes HeldLanes;
 		HeldLanes.Reset(static_cast<int>(Lanes.size()));
 		double Now = 0.0;
@@ -915,7 +916,7 @@ int main(int Argc, char** Argv)
 {
 	if (Argc < 2)
 	{
-		std::fprintf(stderr, "usage: jam_sim lanes.csv|grid|check [seconds] [runs] [before] [no-look] [no-ring] [no-count] [no-ends] [blind] [stands] [lines]\n");
+		std::fprintf(stderr, "usage: jam_sim lanes.csv|grid|check [seconds] [runs] [before] [no-look] [no-ring] [no-count] [no-ends] [no-turn] [blind] [stands] [lines]\n");
 		return 2;
 	}
 	const bool bCheck = std::strcmp(Argv[1], "check") == 0;
@@ -939,6 +940,7 @@ int main(int Argc, char** Argv)
 		Options.bRing = Options.bRing && !bBefore && std::strcmp(Argv[Index], "no-ring") != 0;
 		Options.bCount = Options.bCount && !bBefore && std::strcmp(Argv[Index], "no-count") != 0;
 		Options.bEnds = Options.bEnds && !bBefore && std::strcmp(Argv[Index], "no-ends") != 0;
+		Options.bInTurn = Options.bInTurn && !bBefore && std::strcmp(Argv[Index], "no-turn") != 0;
 		Options.bBlind = Options.bBlind || std::strcmp(Argv[Index], "blind") == 0;
 		Options.bStands = Options.bStands || std::strcmp(Argv[Index], "stands") == 0;
 		Options.bLines = Options.bLines || std::strcmp(Argv[Index], "lines") == 0;
@@ -950,7 +952,7 @@ int main(int Argc, char** Argv)
 		Options = FOptions();
 		Options.Duration = 600.f;
 		const FSummary Now = RunAll(Lanes, Options, 10, "the rules of now", false);
-		Options.bLook = Options.bRing = Options.bCount = Options.bEnds = false;
+		Options.bLook = Options.bRing = Options.bCount = Options.bEnds = Options.bInTurn = false;
 		const FSummary Before = RunAll(Lanes, Options, 10, "without them", false);
 		const bool bBetter = Now.Moving >= 1.15f * Before.Moving && Before.HeldUp >= 4 && Now.HeldUp * 4 <= Before.HeldUp;
 		std::printf(bBetter ? "PASS\n" : "FAIL\n");

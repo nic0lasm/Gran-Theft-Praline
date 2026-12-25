@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "GTPDemoHeld.h"
 #include "GTPTraffic.h"
 #include "GTPDemoRoute.generated.h"
 
@@ -114,7 +115,12 @@ private:
 	/** bReverse: the brake pedal backs the car (chase script backing off); otherwise it only brakes. */
 	void DriveInputs(AGTPVehicle* Car, float Throttle, float Brake, float Steering, bool bHandbrake, bool bReverse = false) const;
 	APlayerController* GetController() const;
-	/** Chase demo: the car goes on from a lane 80 to 150 m away (end of the lanes, or held up for good); false when none fits. */
+	/**
+	 * Without a chase, the car that gets nowhere (GTPDemoHeld.h): backs off, or goes on from another lane; true when that
+	 * is all it does this step. -DemoUnstick=0: neither that nor the driver's pedals, as until 25 December.
+	 */
+	bool UnstickDrive(AGTPVehicle* Driven, APlayerController* PC, double Now);
+	/** The car goes on from a lane 80 to 150 m away (end of the lanes, or held up for good); false when none fits. */
 	bool RelocateChase(AGTPVehicle* Driven, APlayerController* PC, const TCHAR* Why);
 
 	FTSTicker::FDelegateHandle TickHandle;
@@ -138,6 +144,10 @@ private:
 	double StuckSince = 0.0;
 	double UnstickUntil = 0.0;
 	float UnstickSteer = 0.f;
+	bool bUnstick = true;
+	GTPDemoHeld::FState Held;
+	/** Metres to the lane it heads for, negative when it follows one or knows of none. */
+	float JoinM = -1.f;
 	double DriveTime = 45.0;
 	bool bCarjack = false;
 	bool bChase = false;

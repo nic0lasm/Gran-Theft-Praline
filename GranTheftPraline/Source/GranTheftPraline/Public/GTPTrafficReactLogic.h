@@ -86,6 +86,8 @@ struct FSettings
 	 *  at them stopped, and instead of stopping in shock when rammed. */
 	bool bFloorItWhenAimed = false;
 	bool bFloorItWhenHit = false;
+	/** The way round is planned and driven elsewhere (GTPGoRound.h): Bypass starts with bSideClear and lasts until bRoundOver, with no shift from here. */
+	bool bPlanned = false;
 };
 
 /** Drivers are not all the same: most are calm, some in a hurry, some timid. */
@@ -162,6 +164,8 @@ struct FInput
 	bool bShotNear = false;
 	/** The player's car hit this car since the last step. */
 	bool bHitByPlayer = false;
+	/** With bPlanned: the way round is at its end, or given up. */
+	bool bRoundOver = false;
 };
 
 /** What the driving code does with it. */
@@ -273,7 +277,7 @@ inline FOutput Step(FBrain& Brain, const FInput& In, const FSettings& S)
 			Brain.BlockedTime = 0.f;
 			break;
 		}
-		if (Brain.BlockedTime >= S.BypassAfter && In.bSideClear)
+		if ((S.bPlanned || Brain.BlockedTime >= S.BypassAfter) && In.bSideClear)
 		{
 			Enter(Brain, EState::Bypass);
 			break;
@@ -293,7 +297,7 @@ inline FOutput Step(FBrain& Brain, const FInput& In, const FSettings& S)
 		break;
 	case EState::Bypass:
 		Brain.ClearTime = In.ObstacleM < 0.f ? Brain.ClearTime + In.Dt : 0.f;
-		if (Brain.StateTime >= S.BypassMaxSeconds || Brain.ClearTime >= S.BypassClearSeconds)
+		if (S.bPlanned ? In.bRoundOver : (Brain.StateTime >= S.BypassMaxSeconds || Brain.ClearTime >= S.BypassClearSeconds))
 		{
 			Enter(Brain, EState::Cruise);
 			Brain.BlockedTime = 0.f;
@@ -316,7 +320,7 @@ inline FOutput Step(FBrain& Brain, const FInput& In, const FSettings& S)
 	}
 
 	// Outputs of the state the step ends in.
-	const float OffsetGoal = Brain.State == EState::Bypass ? S.BypassOffset : 0.f;
+	const float OffsetGoal = Brain.State == EState::Bypass && !S.bPlanned ? S.BypassOffset : 0.f;
 	Brain.Offset = MoveTowards(Brain.Offset, OffsetGoal, S.BypassSlideSpeed * In.Dt);
 	Out.LateralOffset = Brain.Offset;
 	switch (Brain.State)
