@@ -149,13 +149,14 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Through = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdPassBy="), Through);
 	bPassBy = bUnseen && Through != 0;
-	int32 RunAhead = 1;
+	// Off until two runs along one way have been compared twice in the game: the first two films disagreed.
+	int32 RunAhead = 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdRunAhead="), RunAhead);
 	PassBy.bRunAhead = RunAhead != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCloseMost="), PassBy.Full);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCare="), NearWholeCare);
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=0)"));
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=1: more people, sent sooner)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: close to the player: nobody more is sent from %d people seen within %.0f m on, or %d within %.0f m, and some of those unseen go elsewhere (-CrowdCloseMost=0: no limit); with more than %d around, hair in strands and full poses go less far (-CrowdCare=0: they do not)"),
 		PassBy.Full, PassBy.Close / 100.f, PassBy.FullNear, PassBy.Within / 100.f, NearWholeCare);
 	int32 LeaveCar = 1;

@@ -376,7 +376,7 @@ the wheel (faster than 7 m/s).
 When he has just come (the start, a mission, a hospital: a jump of more than 60 m), the street itself is filled within the first
 second, before he sees it, from 8 m on; people then come and go as above.
 
-**Before a player who runs (`-CrowdRunAhead=0` to go back).** He goes through those 50 m in ten seconds, and past the people sent
+**Before a player who runs (`-CrowdRunAhead=1`, off by default since the first films).** The films disagree: one pair gives 11.5 people seen with it and 15.8 without; in the other the player with it stood against a wall for the second half, and over the 30 s before that the two went the same way, 14.0 people with it and 10.4 without. To compare again, twice each, on a way that meets no wall ("crowd: put back" writes where he is: two lines at one place and he has stopped). He goes through those 50 m in ten seconds, and past the people sent
 before they are there. Up to 4.5 m/s, in proportion: 1.5 more people wanted for each m/s, one sent every 0.25 s instead of 0.4, on a
 way of 50 m at most instead of 70 (`GTPPassBy::AtSpeed`). In the model, on the run measured in the game along rue de la République
 (5.2 m/s, where it gives 10.2 people seen as the game's log did): 14.0, and 15.4 instead of 11.6 the other way; walking, 15.2 instead

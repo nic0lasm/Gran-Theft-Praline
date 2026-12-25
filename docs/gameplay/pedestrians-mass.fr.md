@@ -406,7 +406,7 @@ personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
 Quand il vient d'arriver (le départ, une mission, un hôpital : un saut de plus de 60 m), la rue elle-même est remplie dans la
 première seconde, avant qu'il ne la voie, à partir de 8 m ; ensuite les gens vont et viennent comme ci-dessus.
 
-**Devant un joueur qui court (`-CrowdRunAhead=0` pour revenir).** Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
+**Devant un joueur qui court (`-CrowdRunAhead=1`, éteint par défaut depuis les premiers films).** Les films se contredisent : une paire donne 11,5 personnes vues avec et 15,8 sans ; dans l'autre, le joueur « avec » est resté contre un mur toute la seconde moitié, et sur les 30 s d'avant, où les deux suivent le même chemin, 14,0 avec et 10,4 sans. À comparer de nouveau, deux fois chacun, sur un trajet sans mur (« crowd: put back » écrit où il est : deux lignes au même endroit, il est arrêté). Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
 avant qu'ils y soient. Jusqu'à 4,5 m/s, en proportion : 1,5 personne de plus voulue par m/s, un envoi toutes les 0,25 s au lieu de 0,4,
 sur un chemin de 50 m au plus au lieu de 70 (`GTPPassBy::AtSpeed`). Dans le modèle, sur la course mesurée en jeu rue de la République
 (5,2 m/s, où il donne 10,2 personnes vues comme le journal du jeu) : 14,0, et 15,4 au lieu de 11,6 dans l'autre sens ; en marchant, 15,2
