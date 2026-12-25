@@ -121,6 +121,24 @@ public:
 	 */
 	bool SetHairNear(bool bNear);
 
+	/** What this person has the graphics card do at the levels drawn now: vertices posed, triangles, sections (a draw each). */
+	struct FDrawnCost
+	{
+		int32 Vertices = 0;
+		int32 Triangles = 0;
+		int32 Draws = 0;
+		/** Drawn again in the shadow maps. */
+		int32 ShadowTriangles = 0;
+		int32 ShadowDraws = 0;
+		int32 BodyLevel = 0;
+		int32 FaceLevel = 0;
+		bool bGroom = false;
+	};
+	/** False when nothing of the person has been drawn for a moment. */
+	bool GetDrawnCost(FDrawnCost& Out) const;
+	/** The levels of a mesh for the log: vertices, triangles, sections and the size on screen each one starts from. */
+	static FString SayLevels(const USkeletalMesh& Mesh);
+
 	bool IsRagdoll() const { return bRagdoll; }
 
 	/**

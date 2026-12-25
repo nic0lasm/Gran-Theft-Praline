@@ -20,6 +20,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RenderCore.h"
+#include "RHI.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPFleeTest, Log, All);
 
@@ -272,12 +273,18 @@ void UGTPFleeTestSubsystem::EndFlight()
 		Images.clear();
 		Ran.Reset();
 		FlightStarts.Reset();
+		CardVertices = CardDraws = CardShadowTriangles = CardShadowDraws = CardGrooms = 0.0;
+		for (double& Level : CardLevels)
+		{
+			Level = 0.0;
+		}
+		CardReadings = 0;
 	}
 	else
 	{
 		const GTPFleeScene::FCount C = GTPFleeScene::Count(Images, static_cast<std::size_t>(FlightStarts.Last()));
-		GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: flight %d of %d: %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second; %.1f people ran within 30 m of him, he ran %.1f m"),
-			Flights, Wanted, C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Runners, Ran.Last() / 100.f);
+		GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: flight %d of %d: %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second; graphics card median %.2f ms; %.1f people ran within 30 m of him, he ran %.1f m"),
+			Flights, Wanted, C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.CardMedian, C.Runners, Ran.Last() / 100.f);
 	}
 	++Flights;
 }
@@ -304,10 +311,14 @@ void UGTPFleeTestSubsystem::Tell(const UGTPCrowdSubsystem& Crowd)
 	{
 		Why = TEXT("he did not run as far each time");
 	}
-	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: %s: %s: %d flights, %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second (%d); game thread median %.2f ms, 99th centile %.2f ms; %.1f people of %d ran within 30 m of him, he ran %.1f to %.1f m"),
+	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: %s: %s: %d flights, %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second (%d); game thread median %.2f ms, 99th centile %.2f ms; graphics card median %.2f ms, 99th centile %.2f ms; %.1f people of %d ran within 30 m of him, he ran %.1f to %.1f m"),
 		Why.IsEmpty() ? TEXT("done") : *FString::Printf(TEXT("VOID (%s)"), *Why),
 		Crowd.PoseRules.Whole > 0 ? *FString::Printf(TEXT("-CrowdPoses=%d"), Crowd.PoseRules.Whole) : TEXT("-CrowdPoses=0"),
-		Ran.Num(), C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Slow, C.GameMedian, C.Game99, C.Runners, Actors, Least / 100.f, Most / 100.f);
+		Ran.Num(), C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Slow, C.GameMedian, C.Game99, C.CardMedian, C.Card99, C.Runners, Actors, Least / 100.f, Most / 100.f);
+	const double Of = FMath::Max(1, CardReadings);
+	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the people on the card: %.0f thousand vertices posed, %.0f draws; in the shadows %.0f thousand triangles, %.0f draws; %.1f grooms; bodies at level 0 %.1f, 1 %.1f, 2 %.1f, coarser %.1f"),
+		CardVertices / Of / 1000.0, CardDraws / Of, CardShadowTriangles / Of / 1000.0, CardShadowDraws / Of, CardGrooms / Of,
+		CardLevels[0] / Of, CardLevels[1] / Of, CardLevels[2] / Of, CardLevels[3] / Of);
 }
 
 void UGTPFleeTestSubsystem::Finish(APlayerController* PC, UGTPCrowdSubsystem* Crowd)
@@ -431,8 +442,23 @@ void UGTPFleeTestSubsystem::Tick(float DeltaTime)
 	GTPFleeScene::FImage& Image = Images.emplace_back();
 	Image.Ms = Took;
 	Image.GameMs = FPlatformTime::ToMilliseconds(GGameThreadTime);
+	Image.CardMs = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
 	Image.Poses = Crowd->PosesNow;
 	Image.Runners = CountRunners(*Crowd, Hero->GetActorLocation());
+	if (Images.size() % 20 == 0)
+	{
+		const UGTPCrowdSubsystem::FCardCost Card = Crowd->CountCard();
+		CardVertices += Card.Vertices;
+		CardDraws += Card.Draws;
+		CardShadowTriangles += Card.ShadowTriangles;
+		CardShadowDraws += Card.ShadowDraws;
+		CardGrooms += Card.Grooms;
+		for (int32 Level = 0; Level < 4; ++Level)
+		{
+			CardLevels[Level] += Card.ByLevel[Level];
+		}
+		++CardReadings;
+	}
 	if (Since < GTPFleeTestLocal::FleesFor)
 	{
 		RunOn(*PC, *Hero);

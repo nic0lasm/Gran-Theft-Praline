@@ -1544,6 +1544,13 @@ void UGTPCrowdSubsystem::LookAtCars()
 		PosesFrames = SlowFrames = 0;
 		MostPoses = 0.f;
 	}
+	if (bLogNow)
+	{
+		const FCardCost Card = CountCard();
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: on the card: %d full characters drawn, %d at level 0, %d at 1, %d at 2, %d coarser: %d thousand vertices posed, %d thousand triangles in %d draws; in the shadows %d thousand triangles in %d draws; %d grooms"),
+			Card.People, Card.ByLevel[0], Card.ByLevel[1], Card.ByLevel[2], Card.ByLevel[3], Card.Vertices / 1000, Card.Triangles / 1000, Card.Draws,
+			Card.ShadowTriangles / 1000, Card.ShadowDraws, Card.Grooms);
+	}
 	if (bLogNow && bFarPeople)
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: %d walking, %d standing; since the start: %d changes of loop or of pace"), FarWalkingNow, FarStandingNow, FarChanges);
@@ -3610,6 +3617,29 @@ void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTP
 	Actor->TurnHead(Legs.Gaze.Yaw);
 }
 
+UGTPCrowdSubsystem::FCardCost UGTPCrowdSubsystem::CountCard() const
+{
+	FCardCost Sum;
+	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
+	{
+		AGTPPedestrian::FDrawnCost One;
+		const AGTPPedestrian* Actor = NearActors[Slot];
+		if (!Actor || !NearEntity.IsValidIndex(Slot) || NearEntity[Slot] == INDEX_NONE || !Actor->GetDrawnCost(One))
+		{
+			continue;
+		}
+		++Sum.People;
+		Sum.Vertices += One.Vertices;
+		Sum.Triangles += One.Triangles;
+		Sum.Draws += One.Draws;
+		Sum.ShadowTriangles += One.ShadowTriangles;
+		Sum.ShadowDraws += One.ShadowDraws;
+		Sum.Grooms += One.bGroom ? 1 : 0;
+		++Sum.ByLevel[FMath::Clamp(One.BodyLevel, 0, 3)];
+	}
+	return Sum;
+}
+
 void UGTPCrowdSubsystem::SharePoses(float DeltaTime)
 {
 	NearPoses.resize(static_cast<std::size_t>(NearActors.Num()));
@@ -4260,6 +4290,20 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	}
 	Actor->Dress(Body, Clothes, Face, FaceAnim);
 	++Dressed;
+	{
+		// Each mesh once: what its levels are made of (the cost of a person is the sum of those he wears).
+		static TSet<FName> MeshesSaid;
+		TArray<const USkeletalMesh*> Meshes{Actor->GetBody()->GetSkeletalMeshAsset(), Face};
+		Meshes.Append(Clothes);
+		for (const USkeletalMesh* Mesh : Meshes)
+		{
+			if (Mesh && !MeshesSaid.Contains(Mesh->GetFName()))
+			{
+				MeshesSaid.Add(Mesh->GetFName());
+				GTP_TRACE(LogGTPCrowd, TEXT("crowd: mesh %s: %s"), *Mesh->GetName(), *AGTPPedestrian::SayLevels(*Mesh));
+			}
+		}
+	}
 	// The hands in the colour of the face. -CrowdSkinMatch=0: the body's own tone, as until 2026-12-23.
 	int32 SkinMatch = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSkinMatch="), SkinMatch);

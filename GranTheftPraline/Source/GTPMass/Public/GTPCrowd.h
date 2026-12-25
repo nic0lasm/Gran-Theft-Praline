@@ -957,6 +957,20 @@ private:
 	GTPPoseShare::FSettings PoseRules;
 	GTPPoseShare::FShare PoseShare;
 	std::vector<GTPPoseShare::FPerson> NearPoses;
+	/** What the full characters drawn now have the graphics card do (AGTPPedestrian::GetDrawnCost), all together. */
+	struct FCardCost
+	{
+		int32 People = 0;
+		int32 Vertices = 0;
+		int32 Triangles = 0;
+		int32 Draws = 0;
+		int32 ShadowTriangles = 0;
+		int32 ShadowDraws = 0;
+		int32 Grooms = 0;
+		/** People by the level of their body, 3 and coarser together. */
+		int32 ByLevel[4] = {0, 0, 0, 0};
+	};
+	FCardCost CountCard() const;
 	/** Bodies posed anew in the last image. */
 	float PosesNow = 0.f;
 	double PosesSum = 0.0;

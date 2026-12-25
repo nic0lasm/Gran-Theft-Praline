@@ -263,6 +263,8 @@ struct FImage
 	float Ms = 0.f;
 	/** Work of the game thread, waits left out (ms). */
 	float GameMs = 0.f;
+	/** Work of the graphics card (ms), a few images late; 0 when it did not tell. */
+	float CardMs = 0.f;
 	/** Bodies posed anew. */
 	float Poses = 0.f;
 	/** People who run, within 30 m of him. */
@@ -282,6 +284,8 @@ struct FCount
 	float SlowShare = 0.f;
 	float GameMedian = 0.f;
 	float Game99 = 0.f;
+	float CardMedian = 0.f;
+	float Card99 = 0.f;
 	float Runners = 0.f;
 };
 
@@ -302,13 +306,18 @@ inline float Centile(std::vector<float> Values, double Share)
 inline FCount Count(const std::vector<FImage>& Images, std::size_t First = 0, std::size_t Many = static_cast<std::size_t>(-1))
 {
 	FCount Out;
-	std::vector<float> Took, Game;
+	std::vector<float> Took, Game, Card;
 	double Sum = 0.0, Poses = 0.0, Runners = 0.0;
 	for (std::size_t Index = First; Index < Images.size() && Index - First < Many; ++Index)
 	{
 		const FImage& I = Images[Index];
 		Took.push_back(I.Ms);
 		Game.push_back(I.GameMs);
+		// Its clock tells nothing now and then, or something absurd.
+		if (I.CardMs > 0.f && I.CardMs < 1000.f)
+		{
+			Card.push_back(I.CardMs);
+		}
 		Sum += static_cast<double>(I.Ms);
 		Poses += static_cast<double>(I.Poses);
 		Runners += static_cast<double>(I.Runners);
@@ -329,6 +338,8 @@ inline FCount Count(const std::vector<FImage>& Images, std::size_t First = 0, st
 	Out.Worst99 = Centile(Took, 0.99);
 	Out.GameMedian = Centile(Game, 0.5);
 	Out.Game99 = Centile(Game, 0.99);
+	Out.CardMedian = Centile(Card, 0.5);
+	Out.Card99 = Centile(Card, 0.99);
 	return Out;
 }
 } // namespace GTPFleeScene

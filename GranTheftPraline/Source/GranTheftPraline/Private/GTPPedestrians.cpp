@@ -19,6 +19,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -648,6 +650,70 @@ void AGTPPedestrian::PlayLoop(UAnimSequenceBase* Animation, float PlayRate, UAni
 	{
 		Body->SetPlayRate(PlayRate);
 	}
+}
+
+namespace
+{
+	/** What one level of a mesh is made of, told by its sections: they are there even when the level is not loaded. */
+	void GTPAddLevel(const USkeletalMesh* Mesh, int32 Level, int32& Vertices, int32& Triangles, int32& Sections)
+	{
+		const FSkeletalMeshRenderData* Drawn = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+		if (!Drawn || Drawn->LODRenderData.Num() == 0)
+		{
+			return;
+		}
+		for (const FSkelMeshRenderSection& Section : Drawn->LODRenderData[FMath::Clamp(Level, 0, Drawn->LODRenderData.Num() - 1)].RenderSections)
+		{
+			Vertices += static_cast<int32>(Section.NumVertices);
+			Triangles += static_cast<int32>(Section.NumTriangles);
+			++Sections;
+		}
+	}
+}
+
+bool AGTPPedestrian::GetDrawnCost(FDrawnCost& Out) const
+{
+	Out = FDrawnCost();
+	if (!bShown || !Body->WasRecentlyRendered(0.2f))
+	{
+		return false;
+	}
+	const auto Add = [&Out](const USkeletalMeshComponent* Part)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(Part->GetSkeletalMeshAsset(), Part->GetPredictedLODLevel(), Vertices, Triangles, Sections);
+		Out.Vertices += Vertices;
+		Out.Triangles += Triangles;
+		Out.Draws += Sections;
+		Out.ShadowTriangles += Part->CastShadow ? Triangles : 0;
+		Out.ShadowDraws += Part->CastShadow ? Sections : 0;
+	};
+	Add(Body);
+	for (const USkeletalMeshComponent* Part : Parts)
+	{
+		if (Part && Part->IsVisible())
+		{
+			Add(Part);
+		}
+	}
+	Out.BodyLevel = Body->GetPredictedLODLevel();
+	Out.FaceLevel = FaceComponent ? FaceComponent->GetPredictedLODLevel() : 0;
+	Out.bGroom = bHairNear;
+	return true;
+}
+
+FString AGTPPedestrian::SayLevels(const USkeletalMesh& Mesh)
+{
+	FString Said;
+	for (int32 Level = 0; Level < Mesh.GetLODNum(); ++Level)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(&Mesh, Level, Vertices, Triangles, Sections);
+		const FSkeletalMeshLODInfo* Info = Mesh.GetLODInfo(Level);
+		Said += FString::Printf(TEXT("%slevel %d from %.2f of the screen: %d vertices, %d triangles, %d sections"), Level > 0 ? TEXT("; ") : TEXT(""), Level,
+			Info ? Info->ScreenSize.Default : 0.f, Vertices, Triangles, Sections);
+	}
+	return Said;
 }
 
 void AGTPPedestrian::SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD)
