@@ -406,6 +406,13 @@ personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
 Quand il vient d'arriver (le départ, une mission, un hôpital : un saut de plus de 60 m), la rue elle-même est remplie dans la
 première seconde, avant qu'il ne la voie, à partir de 8 m ; ensuite les gens vont et viennent comme ci-dessus.
 
+**Devant un joueur qui court (`-CrowdRunAhead=0` pour revenir).** Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
+avant qu'ils y soient. Jusqu'à 4,5 m/s, en proportion : 1,5 personne de plus voulue par m/s, un envoi toutes les 0,25 s au lieu de 0,4,
+sur un chemin de 50 m au plus au lieu de 70 (`GTPPassBy::AtSpeed`). Dans le modèle, sur la course mesurée en jeu rue de la République
+(5,2 m/s, où il donne 10,2 personnes vues comme le journal du jeu) : 14,0, et 15,4 au lieu de 11,6 dans l'autre sens ; en marchant, 15,2
+au lieu de 13,4 ; quatre ou moins 6 % du temps au lieu de 9. Le creux juste après le départ (environ 7 personnes) reste. Les moments les
+plus chargés ont plus de corps près de lui : les images par seconde sont à relire. Ni compilé ni vu en jeu à l'écriture.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

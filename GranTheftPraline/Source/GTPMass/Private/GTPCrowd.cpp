@@ -149,7 +149,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Through = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdPassBy="), Through);
 	bPassBy = bUnseen && Through != 0;
+	int32 RunAhead = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdRunAhead="), RunAhead);
+	PassBy.bRunAhead = RunAhead != 0;
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=0)"));
 	int32 LeaveCar = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
 	Settings.bLeaveCar = LeaveCar != 0;
@@ -822,16 +826,17 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 	++SeenFrames;
 	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	const float PlayerSpeed = Pawn ? static_cast<float>(Pawn->GetVelocity().Size2D()) : 0.f;
+	const GTPPassBy::FSettings Rules = GTPPassBy::AtSpeed(PassBy, bJustCome ? 0.f : PlayerSpeed);
 	// He has just come: once the crowd is put back around him, the street is filled before he sees it, one a frame.
 	if ((bJustCome ? Now >= PutAnywhereUntil - 0.6 : Now >= NextSending) && PlayerSpeed < PassBy.TooFast)
 	{
-		NextSending = Now + static_cast<double>(PassBy.Every);
-		const GTPWalk::FPoint Place = GTPPassBy::PlaceLookedAt(Player, Sight.Look, PlayerSpeed, PassBy);
+		NextSending = Now + static_cast<double>(Rules.Every);
+		const GTPWalk::FPoint Place = GTPPassBy::PlaceLookedAt(Player, Sight.Look, PlayerSpeed, Rules);
 		const GTPWalk::FSight Picture{Sight.Eye, Sight.Look, PictureCosHalf, FMath::Max(PassBy.Within, GTPWalk::Distance(Place, Player))};
 		if (GTPWalk::Distance(Place, PlaceAsked) > 400.f)
 		{
 			PlaceAsked = Place;
-			WaysThere.Look(Graph, GTPPassBy::PlaceSeen(Graph, Picture, Place, 1000.f, PassBy.Looks, [this](const GTPWalk::FPoint& Where) { return IsSeen(Where); }), PassBy.Longest);
+			WaysThere.Look(Graph, GTPPassBy::PlaceSeen(Graph, Picture, Place, 1000.f, PassBy.Looks, [this](const GTPWalk::FPoint& Where) { return IsSeen(Where); }), Rules.Longest);
 		}
 		// The furthest of those nobody has seen for a while, who are at nothing and do not run from anything.
 		int32 Taken = INDEX_NONE;
@@ -844,12 +849,12 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 			{
 				continue;
 			}
-			if (Watch.IsOnHisWay(Who, Now, PassBy) && WaysThere.WayFrom(Graph, W->Walker) > PassBy.Longest)
+			if (Watch.IsOnHisWay(Who, Now, Rules) && WaysThere.WayFrom(Graph, W->Walker) > Rules.Longest)
 			{
 				Watch.GiveUp(Who);
 			}
 			const float Away = GTPWalk::Distance(PlaceOf(*W), Player);
-			if (Away <= Furthest || !Watch.MayTake(Who, Now, PassBy, bJustCome) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
+			if (Away <= Furthest || !Watch.MayTake(Who, Now, Rules, bJustCome) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
 				|| W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
 			{
 				continue;
@@ -861,7 +866,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 				Taken = Index;
 			}
 		}
-		if (!WaysThere.IsEmpty() && Watch.IsShort(Now, PassBy))
+		if (!WaysThere.IsEmpty() && Watch.IsShort(Now, Rules))
 		{
 			FGTPCrowdWalkerFragment* W = Taken != INDEX_NONE ? WalkerOf(Taken) : nullptr;
 			const auto MayStand = [this, &PlaceOf, &Player, &Picture, bJustCome](const GTPWalk::FPoint& Where)
@@ -880,7 +885,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 			{
 				++NobodyToSend;
 			}
-			else if (WaysThere.Put(Graph, Player, bJustCome ? PassBy.AtOnceFrom : MinSpawnDistance, PassBy, PassByRng, Settings, MayStand, W->Walker))
+			else if (WaysThere.Put(Graph, Player, bJustCome ? PassBy.AtOnceFrom : MinSpawnDistance, Rules, PassByRng, Settings, MayStand, W->Walker))
 			{
 				Settle(*W);
 				if (bJustCome)
@@ -910,7 +915,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 	}
 	LastSendingLog = Now;
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; %d put there as he came, %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
-		static_cast<double>(SeenSum) / FMath::Max(1, SeenFrames), PassBy.Within / 100.f, SeenLeast, PassBy.Wanted, Watch.CountOnTheirWay(Now, PassBy),
+		static_cast<double>(SeenSum) / FMath::Max(1, SeenFrames), PassBy.Within / 100.f, SeenLeast, Rules.Wanted, Watch.CountOnTheirWay(Now, Rules),
 		PutAtOnce, SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
 	SeenSum = 0;
 	SeenFrames = 0;

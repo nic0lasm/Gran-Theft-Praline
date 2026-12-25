@@ -45,7 +45,31 @@ struct FSettings
 	float AheadSeconds = 10.f;
 	/** Faster than this he drives: the street changes sooner than anybody walks into it. */
 	float TooFast = 700.f;
+	/**
+	 * Who runs goes through those Within metres in ten seconds, and past people faster than they were sent: at this speed so
+	 * many more are wanted for each metre a second, sent more often and put nearer to the place. False: whatever his speed,
+	 * as when he stands.
+	 */
+	bool bRunAhead = true;
+	float Runs = 450.f;
+	float MoreEach = 1.5f;
+	float EveryRunning = 0.25f;
+	float LongestRunning = 5000.f;
 };
+
+/** The same at this speed (cm/s): little changes for who walks, all of it for who runs. */
+inline FSettings AtSpeed(const FSettings& S, float Speed)
+{
+	FSettings Out = S;
+	if (S.bRunAhead)
+	{
+		const float Part = std::min(1.f, std::max(0.f, Speed) / S.Runs);
+		Out.Wanted = S.Wanted + static_cast<int>(S.MoreEach * std::min(std::max(0.f, Speed), S.TooFast) / 100.f);
+		Out.Every = S.Every + (S.EveryRunning - S.Every) * Part;
+		Out.Longest = S.Longest + (S.LongestRunning - S.Longest) * Part;
+	}
+	return Out;
+}
 
 /** Where to look for a walkway: before the player, further when he moves. */
 inline GTPWalk::FPoint PlaceLookedAt(const GTPWalk::FPoint& Player, const GTPWalk::FPoint& Look, float Speed, const FSettings& S)

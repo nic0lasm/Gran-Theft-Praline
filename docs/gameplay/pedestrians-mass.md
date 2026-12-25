@@ -376,6 +376,13 @@ the wheel (faster than 7 m/s).
 When he has just come (the start, a mission, a hospital: a jump of more than 60 m), the street itself is filled within the first
 second, before he sees it, from 8 m on; people then come and go as above.
 
+**Before a player who runs (`-CrowdRunAhead=0` to go back).** He goes through those 50 m in ten seconds, and past the people sent
+before they are there. Up to 4.5 m/s, in proportion: 1.5 more people wanted for each m/s, one sent every 0.25 s instead of 0.4, on a
+way of 50 m at most instead of 70 (`GTPPassBy::AtSpeed`). In the model, on the run measured in the game along rue de la République
+(5.2 m/s, where it gives 10.2 people seen as the game's log did): 14.0, and 15.4 instead of 11.6 the other way; walking, 15.2 instead
+of 13.4; four or fewer 6 % of the time instead of 9. The dip just after he sets off (about 7 people) stays. The busiest moments have more
+bodies near him: the frame rate is to be read again. Neither compiled nor seen in the game when written.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue
