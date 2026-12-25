@@ -917,6 +917,22 @@ l'habitacle a un toit. Rien ne change au dehors. `-CabinShell=0` : la coque de l
 « cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ... » ou « NOT LOADED ». Ni compilé ni
 vu en jeu à l'écriture.
 
+**Revu le 25/12** (cinq voitures) : les montants et les portières sont justes. Restaient trois défauts :
+
+- Le tableau de bord de la Clio et du Kangoo était presque noir. Sur le film, l'habitacle est bien éclairé pendant 0,9 s,
+  jusqu'à ce que la carrosserie empruntée apparaisse : c'est son ombre, et les taches claires au bas de la portière sont le soleil
+  sur la moquette, pas des trous. Cette carrosserie et ses portières laissent maintenant entrer la lumière, comme la coque de la
+  voiture le faisait déjà quand la vue est à l'intérieur. `-CabinLight=0` : comme avant.
+- Les montants manquaient un instant au premier regard, avec une baisse d'images par seconde : le moteur dessine une pièce une fois
+  compilé ce que ses matières demandent, et ne s'y met qu'à la création de la pièce. L'habitacle est maintenant lu et monté,
+  caché, quand le jeu propose de prendre la voiture ou quand le héros ouvre la portière. `-CabinAhead=0` : au premier regard.
+  Journal : « cabin: ..., before anybody drives it ».
+- Sorti de la voiture, le héros restait en première personne. La vue du siège reste maintenant avec les voitures : à pied il
+  retrouve la vue qu'il y avait, et la voiture suivante s'ouvre sur la dernière vue choisie en voiture. `-ExitView=0` : comme
+  avant. Journal : « camera: out of the car, ... ».
+
+Ni compilé ni vu en jeu à l'écriture.
+
 ## 9. Préparer une voiture conduisible
 
 ### 9.1 Première voiture d'essai (sans Tripo)

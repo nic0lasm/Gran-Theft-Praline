@@ -850,6 +850,19 @@ shadow, so the cabin has a roof over it. Outside nothing changes. `-CabinShell=0
 "cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ..." or "NOT LOADED". Not compiled nor
 seen in the game when written.
 
+**Seen again on 25/12** (five cars): pillars and doors are right. Three faults left:
+
+- The dashboard of the Clio and of the Kangoo was nearly black. On the film the cabin is well lit for 0.9 s, until the borrowed
+  body appears: its shadow did it, and the bright patches by the sill are the sun on the carpet, not holes. That body and its
+  doors now let the light in, as the car's own shell already did while the view is inside. `-CabinLight=0`: as before.
+- The pillars were missing for a moment at the first look, with a drop in frame rate: the engine draws a part once what its
+  materials need is compiled, and only begins when the part is made. The cabin is now read and built, hidden, when the game
+  offers to take the car or when he opens the door. `-CabinAhead=0`: at the first look. Log: "cabin: ..., before anybody drives it".
+- Out of the car the hero stayed in first person. The view from the seat now stays with the cars: on foot he finds the view he
+  had there, and the next car opens on the view last chosen in a car. `-ExitView=0`: as before. Log: "camera: out of the car, ...".
+
+Not compiled nor seen in the game when written.
+
 ## 9. Making a drivable car
 
 ### 9.1 First test car (no Tripo)

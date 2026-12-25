@@ -2560,6 +2560,10 @@ bool AGTPVehicle::BeginEnter(ACharacter* Character, AController* DriverControlle
 		return false;
 	}
 	SetParkedAsleep(false);
+	if (DriverController->IsPlayerController())
+	{
+		UGTPCabinComponent::Prepare(this);
+	}
 	PendingEntry = GetEntryKind();
 	EnteringCharacter = Character;
 	EnteringController = DriverController;

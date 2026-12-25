@@ -71,6 +71,8 @@ struct FGTPCabinSpec
  * Round it, the body and the doors of the car the cabin was made for: from inside, a shell modelled to be seen from outside
  * is not there (its faces look the other way) but for torn edges. It has pillars, a roof, door cards and real mirrors.
  * -CabinShell=0: as before.
+ * That body lets the light in, as the car's own shell does (-CabinLight=0: it does not): with its shadow the whole cabin was
+ * black at noon but for a few patches of sun on the carpet and the sill, taken for gaps in the floor.
  * The panes of our cars are not drawn from inside (-CabinGlass=0: as before): copies of the painted windows pushed 4 mm
  * out, made to be seen from outside; where the push folded the finest triangles over, those face the driver.
  * -CabinView=0: as before. -CabinMesh=0: no cabin. -DriverPose=0: he stands. -CabinEyes=X,Y,Z: other eyes (cm).
@@ -85,6 +87,13 @@ public:
 
 	/** The player's car changed hands or view: what shows is set again at once. */
 	static void Refresh(AGTPVehicle* Car, bool bMake);
+
+	/**
+	 * He stands by a car he may take: its cabin is read from disk and built, not shown, so that the first look inside finds it
+	 * there. Made at that look, the body and the doors came 0.9 s after the dashboard: the engine draws a part once what its
+	 * materials need is compiled, and only starts on it when the part is made. -CabinAhead=0: at the first look.
+	 */
+	static void Prepare(AGTPVehicle* Car);
 
 	/** The driver leaves the seat: his own pose and his head come back. */
 	void Leave(const ACharacter* Character);
@@ -165,6 +174,10 @@ private:
 	TArray<FShell> Shell;
 	/** What is drawn from outside only, hidden while the view is inside; it was drawn before. */
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> HiddenOutside;
+
+	/** Of the meshes asked for ahead, those not read yet; and built before anybody was in the car. */
+	int32 StillToRead = 0;
+	bool bAhead = false;
 
 	int32 Chosen = INDEX_NONE;
 	bool bChosen = false;

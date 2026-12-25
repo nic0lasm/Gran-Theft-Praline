@@ -1,5 +1,6 @@
 #include "GTPInteraction.h"
 
+#include "GTPCabin.h"
 #include "GTPCombatMelee.h"
 #include "GTPControls.h"
 #include "GTPLocalization.h"
@@ -150,8 +151,9 @@ void UGTPInteractionComponent::RefreshPrompts(const APawn* Pawn)
 		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.interact", bGamepad, bQwerty, GTPGetLanguage()))), Target->Prompt);
 	}
 	const UGTPVehicleInteractionComponent* Vehicles = PC ? PC->GetVehicleInteraction() : nullptr;
-	if (Vehicles && Vehicles->FindBestVehicle())
+	if (AGTPVehicle* Offered = Vehicles ? Vehicles->FindBestVehicle() : nullptr)
 	{
+		UGTPCabinComponent::Prepare(Offered);
 		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.enter_exit", bGamepad, bQwerty, GTPGetLanguage()))), GTPLoc("prompt.enter_vehicle"));
 	}
 	AddFirstHints(false, bGamepad, bQwerty);

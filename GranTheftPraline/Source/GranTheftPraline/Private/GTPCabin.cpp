@@ -96,6 +96,11 @@ void UGTPCabinComponent::Refresh(AGTPVehicle* Car, bool bMake)
 		return;
 	}
 	UGTPCabinComponent* Cabin = Car->FindComponentByClass<UGTPCabinComponent>();
+	if (Cabin && !Cabin->IsComponentTickEnabled())
+	{
+		// Made ahead (Prepare), it slept until now.
+		Cabin->SetComponentTickEnabled(true);
+	}
 	if (!Cabin && bMake && Cast<APlayerController>(Car->GetController()))
 	{
 		Cabin = NewObject<UGTPCabinComponent>(Car, TEXT("GTPCabin"));
@@ -106,6 +111,19 @@ void UGTPCabinComponent::Refresh(AGTPVehicle* Car, bool bMake)
 	{
 		Cabin->Update();
 	}
+}
+
+void UGTPCabinComponent::Prepare(AGTPVehicle* Car)
+{
+	static const bool bOn = CabinSwitch(TEXT("CabinView=")) && CabinSwitch(TEXT("CabinAhead="));
+	if (!bOn || !Car || Car->FindComponentByClass<UGTPCabinComponent>())
+	{
+		return;
+	}
+	UGTPCabinComponent* Cabin = NewObject<UGTPCabinComponent>(Car, TEXT("GTPCabin"));
+	Cabin->bAhead = true;
+	Cabin->RegisterComponent();
+	Cabin->Choose();
 }
 
 void UGTPCabinComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -157,9 +175,15 @@ void UGTPCabinComponent::Update()
 		DropDriver();
 	}
 	const bool bInside = bDriven && Car->IsInteriorView() && !Car->IsLookingBehind();
-	if (bInside && !bBuilt)
+	if (!bBuilt && (bInside || (bAhead && StillToRead == 0)))
 	{
 		Build();
+	}
+	if (bAhead && bBuilt && !bDriven && !Seated.IsValid() && !PoseHandle.IsValid())
+	{
+		// Ready, and nobody in it: nothing to do until somebody drives (Refresh).
+		SetComponentTickEnabled(false);
+		return;
 	}
 	if (bInside != bInsideShown)
 	{
@@ -207,9 +231,11 @@ void UGTPCabinComponent::Choose()
 	{
 		if (Path.IsValid() && !Path.ResolveObject())
 		{
+			++StillToRead;
 			LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateWeakLambda(this,
 				[this, Path](const FName&, UPackage*, EAsyncLoadingResult::Type)
 				{
+					--StillToRead;
 					if (UObject* Read = bBuilt ? nullptr : Path.ResolveObject())
 					{
 						Kept.Add(Read);
@@ -282,6 +308,16 @@ void UGTPCabinComponent::Build()
 				ShellParts.Add(Add(BodyMesh, TEXT("GTPCabinBody")));
 				ShellParts.Add(Add(LeftMesh, TEXT("GTPCabinDoorLeft")));
 				ShellParts.Add(Add(RightMesh, TEXT("GTPCabinDoorRight")));
+				static const bool bLight = CabinSwitch(TEXT("CabinLight="));
+				for (UStaticMeshComponent* Part : ShellParts)
+				{
+					// Like the car's own shell while the cabin shows (ShowInside).
+					Part->SetCastShadow(!bLight);
+					Part->bAffectDynamicIndirectLighting = !bLight;
+					Part->bAffectDistanceFieldLighting = !bLight;
+					Part->bVisibleInRayTracing = !bLight;
+					Part->MarkRenderStateDirty();
+				}
 				const int32 Painted = PaintShell(Spec.Paint);
 				const FBox Outside = BodyMesh->GetBoundingBox();
 				Round = FString::Printf(TEXT("%s and its doors, top %.0f cm over the eyes, front at %.0f, %d slot(s) painted"), *BodyMesh->GetName(),
@@ -308,8 +344,8 @@ void UGTPCabinComponent::Build()
 	}
 	Kept.Reset(); // the parts hold them now
 	Car->SetInteriorEyes(Eyes);
-	GTP_TRACE(LogGTPCabin, TEXT("cabin: %s: %s; eyes at (%.0f, %.0f, %.0f), wheel at (%.0f, %.0f, %.0f), radius %.1f cm, leaning %.0f degrees"),
-		*Car->GetClass()->GetName(), *Told, Eyes.X, Eyes.Y, Eyes.Z, WheelMiddle.X, WheelMiddle.Y, WheelMiddle.Z, WheelRadius, WheelTiltDeg);
+	GTP_TRACE(LogGTPCabin, TEXT("cabin: %s%s: %s; eyes at (%.0f, %.0f, %.0f), wheel at (%.0f, %.0f, %.0f), radius %.1f cm, leaning %.0f degrees"),
+		*Car->GetClass()->GetName(), Car->GetController() ? TEXT("") : TEXT(", before anybody drives it"), *Told, Eyes.X, Eyes.Y, Eyes.Z, WheelMiddle.X, WheelMiddle.Y, WheelMiddle.Z, WheelRadius, WheelTiltDeg);
 }
 
 void UGTPCabinComponent::ShowInside(bool bInside)
