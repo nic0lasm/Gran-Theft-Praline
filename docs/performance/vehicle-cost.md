@@ -307,3 +307,31 @@ Fix: `MakeCheap` now switches the blueprint's lights off on traffic cars, puppet
 A car has 1,000 health and loses 0.12 per cm/s of impact above 300 cm/s: wrecking in a single hit takes a speed change of about 310 km/h. Only an infinite-mass body produces that: a ghost car (kinematic, teleported along its lane) brushing a driven car. Hence 0 to 5 wrecks in 90 s with a fixed camera.
 
 Rule: a hit between two AI cars, or from a moving kinematic body, no longer deals damage unless the player's car is one of the two. Walls still damage. `-TrafficCrashDamage=1` restores the old rule. The log names every ignored hit and who caused each wreck.
+
+## 13. Heavy cars leave their finest level sooner (25/12/2026, to measure)
+
+At the slowest place of the drive, one Clio of the traffic was drawn at level 0, 637,728 vertices. Read in the assets:
+
+| Car | Level 0 | Level 1 | Level 2 | Level 3 |
+| --- | --- | --- | --- | --- |
+| Clio (1.49 M triangles; 208 and Kangoo have the same shares and sizes) | up to 11.6 m on foot, 12 m driving | 8 %, about 119,000 | 2.7 %, about 40,000, forced past 20 m | 0.8 %, about 12,000 |
+| City Sample car, two parts (not in the traffic today) | 144,000 vertices | parts from 6.5 and 17 m | from 10 and 35 m | none |
+| City Sample police car, two parts | 172,000 vertices | same kind of sizes | same | none |
+| Parked, static | about 6,500 triangles | half | quarter | eighth |
+
+The distances of City Sample's cars are reckoned for the same radius and are not read in the game.
+
+A mesh of more than 150,000 vertices now leaves its finest level at 6 m from its middle, on foot (`GTPCarLevels.h`, checked by
+`car_levels_test`; 8 m when he aims, since the engine goes by the size on the screen). Only that size is changed, in memory,
+when the first car of the kind starts: no asset changes. The player's car keeps its finest level. In the picture, the
+velocities and the shadows alike: the engine files read here have no level of their own for the shadows of a skinned mesh.
+A second, lighter body for the shadow alone was left out: its shadow would fall on the finer body in stains. In the model, nine
+cars queueing round his go from 3.7 to 2.4 million triangles; what is left is mostly the one car beside the camera.
+
+Our three cars are one surface with one material: they have no inside, engine or underbody to leave out. City Sample's have,
+but their underbody shows in the wheel arches: they are left whole, and the log gives the triangles of each piece.
+
+Switches: `-CarLevels=0` as before, `-CarFine=M` for the distance. Log: "car levels: ..." once per mesh (levels, distances,
+vertices, pieces), then every 5 s the cars drawn by level, the shadows, and which are at their finest. If that is not enough,
+the next step is in the editor: a level of about 25 % between 0 and 1, in the `LODS_` asset of each car, which rebuilds its
+`SKM_` (300 MB each, not in Git: a copy first). Not compiled nor seen in the game when written.

@@ -276,6 +276,8 @@ public:
 	 */
 	void SetMayRest(bool bInMayRest);
 	bool IsPoseHeld() const { return bPoseHeld; }
+	/** A player is at its wheel: it keeps its finest level of detail (GTPCarLevels.h). */
+	bool IsPlayersCar() const { return bPlayerAssist; }
 	bool IsOnHandbrakeAlone() const { return Standing.Held != GTPCarRest::EHeld::Foot; }
 	/** Why it went back on the foot brake since the last call. */
 	GTPCarRest::FNotes TakeRestNotes();
@@ -814,6 +816,8 @@ private:
 
 	/** GTPCarRest.h: the brakes of a standing car, and the pose of its body kept as it is while that sleeps. */
 	void HoldPose(bool bHold);
+	/** GTPCarLevels.h: the finest level for the player's car, else the engine's choice. */
+	void ShowFinestLevel(bool bFinest);
 	bool IsBodyAwake() const;
 	GTPCarRest::FRest Standing;
 	double LastRestStep = -1.0;

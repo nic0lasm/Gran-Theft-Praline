@@ -347,3 +347,34 @@ Correctif : `MakeCheap` éteint désormais les lumières du blueprint sur les vo
 Une voiture a 1 000 points de vie et perd 0,12 point par cm/s de choc au-delà de 300 cm/s : pour s'épaver d'un seul choc, il faut un écart de vitesse d'environ 310 km/h. Seul un corps de masse infinie le produit : une voiture fantôme (cinématique, téléportée le long de sa voie) qui frôle une voiture conduite. D'où 0 à 5 épaves en 90 s, caméra fixe.
 
 Règle : un choc entre deux voitures IA, ou avec un corps cinématique en mouvement, ne fait plus de dégâts, sauf si la voiture du joueur est l'une des deux. Les murs abîment toujours. `-TrafficCrashDamage=1` rend l'ancienne règle. Le journal nomme chaque choc ignoré et l'auteur de chaque épave.
+
+## 13. Les voitures lourdes quittent plus tôt leur niveau le plus fin (25/12/2026, à mesurer)
+
+À l'endroit le plus lent du trajet, une Clio du trafic était dessinée au niveau 0, 637 728 sommets. Lu dans les fichiers :
+
+| Voiture | Niveau 0 | Niveau 1 | Niveau 2 | Niveau 3 |
+| --- | --- | --- | --- | --- |
+| Clio (1,49 M de triangles ; la 208 et le Kangoo ont les mêmes parts et les mêmes tailles) | jusqu'à 11,6 m à pied, 12 m au volant | 8 %, environ 119 000 | 2,7 %, environ 40 000, imposé après 20 m | 0,8 %, environ 12 000 |
+| Voiture de City Sample, deux morceaux (pas dans le trafic aujourd'hui) | 144 000 sommets | dès 6,5 et 17 m | dès 10 et 35 m | aucun |
+| Voiture de police de City Sample, deux morceaux | 172 000 sommets | tailles du même ordre | de même | aucun |
+| Stationnée, statique | environ 6 500 triangles | la moitié | le quart | le huitième |
+
+Les distances des voitures de City Sample sont calculées pour le même rayon, et non lues en jeu.
+
+Une voiture de plus de 150 000 sommets quitte maintenant son niveau le plus fin à 6 m de son milieu, à pied (`GTPCarLevels.h`,
+vérifié par `car_levels_test` ; 8 m quand il vise, car le moteur se règle sur la taille à l'écran). Seule cette taille change, en
+mémoire, quand la première voiture du modèle démarre : aucun fichier ne change. La voiture du joueur garde son niveau le plus fin.
+Cela vaut pour l'image, les vitesses et les ombres : les fichiers du moteur lus ici n'ont pas de niveau propre aux ombres pour un
+corps animé. Un second corps plus léger pour l'ombre seule a été écarté : son ombre ferait des taches sur le corps plus fin. Dans
+le modèle, neuf voitures en file autour de la sienne passent de 3,7 à 2,4 millions de triangles ; ce qui reste est surtout la
+voiture à côté de la caméra.
+
+Nos trois voitures sont une seule surface avec une seule matière : ni intérieur, ni moteur, ni dessous à retirer. Celles de City
+Sample en ont, mais leur dessous se voit dans les passages de roue : elles restent entières, et le journal donne les triangles de
+chaque morceau.
+
+Interrupteurs : `-CarLevels=0` comme avant, `-CarFine=M` pour la distance. Journal : « car levels: ... » une fois par modèle
+(niveaux, distances, sommets, morceaux), puis toutes les 5 s les voitures dessinées par niveau, les ombres, et celles qui sont au
+plus fin. Si cela ne suffit pas, la suite se fait dans l'éditeur : un niveau d'environ 25 % entre le 0 et le 1, dans le fichier
+`LODS_` de chaque voiture, ce qui refait son `SKM_` (300 Mo chacun, hors Git : une copie d'abord). Ni compilé ni vu en jeu à
+l'écriture.

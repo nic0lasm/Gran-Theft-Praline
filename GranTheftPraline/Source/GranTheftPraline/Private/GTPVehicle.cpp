@@ -6,6 +6,7 @@
 #include "GTPCabin.h"
 #include "GTPCameraModeComponent.h"
 #include "GTPCarCrash.h"
+#include "GTPCarDetail.h"
 #include "GTPCarjackVictim.h"
 #include "GTPDriverLook.h"
 #include "GTPLog.h"
@@ -872,6 +873,11 @@ void AGTPVehicle::BeginPlay()
 		Body->OnComponentHit.AddDynamic(this, &AGTPVehicle::OnBodyHit);
 	}
 	KeepChassisBodyOnly();
+	GTPCarDetail::Prepare(GetMesh());
+	for (USkeletalMeshComponent* LookPart : LookComponents)
+	{
+		GTPCarDetail::Prepare(LookPart);
+	}
 	if (USkeletalMeshComponent* Body = GetMesh())
 	{
 		// Only the wheels are animated, and Chaos does not read them back: no pose off screen,
@@ -2065,12 +2071,30 @@ void AGTPVehicle::PossessedBy(AController* NewController)
 	}
 	// The player's car gets the arcade torque (GTA pick-up); AI cars keep the real one.
 	bPlayerAssist = Cast<APlayerController>(NewController) != nullptr;
+	ShowFinestLevel(bPlayerAssist);
 	AppliedPower = -1.f;
 	bChasePivotKnown = false;
 	ChaseAccel = 0.f;
 	ReverseSeconds = 0.f;
 	LastCarYaw = static_cast<float>(GetActorRotation().Yaw);
 	ChaseArm->SetComponentTickEnabled(bPlayerAssist);
+}
+
+void AGTPVehicle::ShowFinestLevel(bool bFinest)
+{
+	TArray<USkeletalMeshComponent*, TInlineAllocator<4>> Parts;
+	Parts.Add(GetMesh());
+	for (USkeletalMeshComponent* LookPart : LookComponents)
+	{
+		Parts.Add(LookPart);
+	}
+	for (USkeletalMeshComponent* Part : Parts)
+	{
+		if (Part)
+		{
+			Part->SetForcedLOD(bFinest ? GTPCarDetail::LevelForPlayer(Part) : 0);
+		}
+	}
 }
 
 void AGTPVehicle::UnPossessed()
@@ -2081,6 +2105,7 @@ void AGTPVehicle::UnPossessed()
 	if (bPlayerAssist)
 	{
 		bPlayerAssist = false;
+		ShowFinestLevel(false);
 		SetRearGrip(RearGripBase);
 		SetFrontGrip(FrontGripBase);
 		SetForHands(false);
