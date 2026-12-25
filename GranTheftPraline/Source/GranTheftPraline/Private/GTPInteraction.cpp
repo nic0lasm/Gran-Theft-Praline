@@ -151,9 +151,9 @@ void UGTPInteractionComponent::RefreshPrompts(const APawn* Pawn)
 		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.interact", bGamepad, bQwerty, GTPGetLanguage()))), Target->Prompt);
 	}
 	const UGTPVehicleInteractionComponent* Vehicles = PC ? PC->GetVehicleInteraction() : nullptr;
-	if (AGTPVehicle* Offered = Vehicles ? Vehicles->FindBestVehicle() : nullptr)
+	if (AGTPVehicle* BestCar = Vehicles ? Vehicles->FindBestVehicle() : nullptr)
 	{
-		UGTPCabinComponent::Prepare(Offered);
+		UGTPCabinComponent::Prepare(BestCar);
 		Prompts.Emplace(FText::FromString(UTF8_TO_TCHAR(GTPUI::KeysFor("controls.enter_exit", bGamepad, bQwerty, GTPGetLanguage()))), GTPLoc("prompt.enter_vehicle"));
 	}
 	AddFirstHints(false, bGamepad, bQwerty);
