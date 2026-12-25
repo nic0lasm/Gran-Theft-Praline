@@ -607,6 +607,7 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 
 void AGTPPedestrian::ForgetLoop()
 {
+	bPhoneGone = false;
 	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
 	{
 		Person->Forget();
