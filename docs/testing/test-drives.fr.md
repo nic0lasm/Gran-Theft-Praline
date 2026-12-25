@@ -58,3 +58,18 @@ coïncider à quelques centimètres près (à confirmer au premier passage sur l
 
 Limites : en mode rail, la voiture roule sans rotation des roues ni charge moteur ; le mode
 physique dépend du trafic et n'est pas identique au bit près.
+
+## Le trajet de -DemoRoute qui n'avance plus
+
+`-DemoRoute` roule au hasard sur les voies avec de vraies pédales. Le 25 décembre, il est resté arrêté 7 à
+9 minutes de trois trajets de 10 : contre quelque chose de fixe, l'accélérateur à fond, et derrière une voiture,
+le frein appuyé, ce qui passait la marche arrière puis la première sans fin. Désormais (`GTPDemoHeld.h`, essai
+`tools/vehicles/demo_held_test`) :
+
+- son frein freine, et il ne recule que quand il le veut ;
+- il rejoint sa voie de côté à 18 km/h au lieu de 38 ;
+- s'il pousse 2 s sans avancer, il recule, roues tournées d'un côté puis de l'autre ;
+- après trois fois au même endroit, ou 45 s sans faire 6 m, il repart d'une autre voie, à 80 à 150 m.
+
+À chaque fois, le journal écrit « Demo route: held at ... ahead: ... », avec ce qui se trouve là.
+`-DemoUnstick=0` : rien de tout cela.

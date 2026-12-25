@@ -296,9 +296,11 @@ jobs:
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Build and run the traffic reactions test (horn, going round, panic, fleeing)
         run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/demo_held_test/demo_held_test.cpp -o /tmp/demo_held_test
+          /tmp/demo_held_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/react_test/react_test.cpp -o /tmp/react_test
           /tmp/react_test
-          for h in GTPTrafficReactLogic GTPHornSynth; do
+          for h in GTPTrafficReactLogic GTPHornSynth GTPDemoHeld; do
             printf '#include "%s.h"\nint main() { return 0; }\n' "$h" > /tmp/hdr.cpp
             clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
           done
