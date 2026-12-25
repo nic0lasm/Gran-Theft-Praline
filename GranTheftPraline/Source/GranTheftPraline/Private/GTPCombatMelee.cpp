@@ -9,14 +9,36 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "CollisionQueryParams.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GTPLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 #include <cstring>
+
+namespace GTPMeleeLocal
+{
+/** Where a body stands: a character's location is its middle, a passer-by's is between his feet. */
+static FVector FeetOf(const AActor& Body)
+{
+	const ACharacter* Character = Cast<ACharacter>(&Body);
+	const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	return Body.GetActorLocation() - FVector(0.0, 0.0, Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0);
+}
+
+/** How far At is off the way Body faces, seen from above (degrees). */
+static float SideOf(const AActor& Body, const FVector& At)
+{
+	const FVector To = At - Body.GetActorLocation();
+	return static_cast<float>(FMath::FindDeltaAngleDegrees(static_cast<double>(Body.GetActorRotation().Yaw), FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+}
+} // namespace GTPMeleeLocal
 
 UGTPCombatMeleeComponent::UGTPCombatMeleeComponent()
 {
@@ -203,9 +225,13 @@ void UGTPCombatMeleeComponent::Attack()
 	{
 		return;
 	}
-	if (!Fighter.IsBusy() && TryTakedown())
+	if (!Fighter.IsBusy())
 	{
-		return;
+		ToTakeDown.Reset();
+		if (TryTakedown())
+		{
+			return;
+		}
 	}
 	float Spent = 0.f;
 	const GTPMelee::EPhase Before = Fighter.GetPhase();
@@ -290,38 +316,79 @@ AActor* UGTPCombatMeleeComponent::FindStrikeTarget(float RangeCm) const
 	{
 		return nullptr;
 	}
-	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMeleeSweep), false, Owner);
-	World->OverlapMultiByChannel(Overlaps, Owner->GetActorLocation(), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(RangeCm), Params);
-	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal2D();
+	static const bool bPeople = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("FistsHitPeople="), Value);
+		return Value != 0;
+	}();
+	const FVector Feet = GTPMeleeLocal::FeetOf(*Owner);
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
 	AActor* Best = nullptr;
-	double BestDist = 0.0;
+	float BestAway = 0.f;
+	auto Consider = [&](AActor* Other)
+	{
+		// Attached: the clothes of a driver on foot, already there as a character (GTPDriverLook.h).
+		if (!Other || Other == Owner || Other == Best || Other->IsHidden() || Other->GetAttachParentActor())
+		{
+			return;
+		}
+		const FVector At = GTPMeleeLocal::FeetOf(*Other);
+		const float Away = static_cast<float>(FVector::Dist2D(At, Feet));
+		if ((Best && Away >= BestAway) || !GTPMelee::Reaches(Away, GTPMeleeLocal::SideOf(*Owner, At), static_cast<float>(At.Z - Feet.Z), RangeCm, StrikeHalfAngleDeg))
+		{
+			return;
+		}
+		const AGTPPedestrian* Passer = Cast<AGTPPedestrian>(Other);
+		const UGTPHealthComponent* Health = Other->FindComponentByClass<UGTPHealthComponent>();
+		if ((Passer && Passer->IsRagdoll()) || (Health && Health->IsDead()))
+		{
+			return;
+		}
+		// Not through a wall.
+		FHitResult Block;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMeleeWall), false, Owner);
+		Params.AddIgnoredActor(Other);
+		const FVector Chest(0.0, 0.0, 130.0);
+		if (World->LineTraceSingleByObjectType(Block, Feet + Chest, At + Chest, Town, Params))
+		{
+			return;
+		}
+		Best = Other;
+		BestAway = Away;
+	};
+	TArray<FOverlapResult> Overlaps;
+	const FCollisionQueryParams Around(SCENE_QUERY_STAT(GTPMeleeSweep), false, Owner);
+	World->OverlapMultiByChannel(Overlaps, Owner->GetActorLocation(), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(RangeCm), Around);
 	for (const FOverlapResult& O : Overlaps)
 	{
-		AActor* Other = O.GetActor();
-		if (!Other || Other == Owner || !(Cast<ACharacter>(Other) || Cast<AGTPPedestrian>(Other)))
+		Consider(Cast<ACharacter>(O.GetActor()));
+	}
+	if (bPeople)
+	{
+		for (TActorIterator<AGTPPedestrian> It(World); It; ++It)
 		{
-			continue;
-		}
-		const UGTPHealthComponent* Health = Other->FindComponentByClass<UGTPHealthComponent>();
-		if (Health && Health->IsDead())
-		{
-			continue;
-		}
-		const FVector To = (Other->GetActorLocation() - Owner->GetActorLocation());
-		const double Dist = To.Size2D();
-		const double Cos = FVector::DotProduct(To.GetSafeNormal2D(), Forward);
-		if (Cos < FMath::Cos(FMath::DegreesToRadians(StrikeHalfAngleDeg)))
-		{
-			continue;
-		}
-		if (!Best || Dist < BestDist)
-		{
-			Best = Other;
-			BestDist = Dist;
+			Consider(*It);
 		}
 	}
 	return Best;
+}
+
+void UGTPCombatMeleeComponent::TellMissed() const
+{
+	const AActor* Owner = GetOwner();
+	const AGTPPedestrian* Nearest = nullptr;
+	float Away = 0.f;
+	for (TActorIterator<AGTPPedestrian> It(GetWorld()); It; ++It)
+	{
+		const float This = static_cast<float>(FVector::Dist2D(It->GetActorLocation(), Owner->GetActorLocation()));
+		if (!It->IsHidden() && !It->GetAttachParentActor() && FMath::Abs(It->GetActorLocation().Z - Owner->GetActorLocation().Z) < 300.0 && (!Nearest || This < Away))
+		{
+			Nearest = *It;
+			Away = This;
+		}
+	}
+	GTP_TRACE(LogGTPCombat, TEXT("melee: blow of %s meets nobody; nearest passer-by %s"), *Owner->GetName(),
+		Nearest ? *FString::Printf(TEXT("%.0f cm away, %.0f degrees off%s"), Away, GTPMeleeLocal::SideOf(*Owner, Nearest->GetActorLocation()), Nearest->IsRagdoll() ? TEXT(", on the ground") : TEXT("")) : TEXT("none"));
 }
 
 bool UGTPCombatMeleeComponent::TryTakedown()
@@ -345,34 +412,55 @@ bool UGTPCombatMeleeComponent::TryTakedown()
 	{
 		return false;
 	}
-	UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
-	const UGTPHealthComponent* TargetHealth = UGTPHealthComponent::Find(Target, true);
-	if (!Combat || !TargetHealth)
+	const TSoftObjectPtr<UAnimMontage>* Clip = Clips.Find(TEXT("AM_Takedown"));
+	if ((!Clip || Clip->IsNull()) && LoadedPunches.Num() > 0)
 	{
+		// He would fall before anybody moved: the blow that follows takes him down when it lands (LandBlow).
+		ToTakeDown = Target;
 		return false;
 	}
 	PlayClip(TEXT("AM_Takedown"));
+	TakeDown(*Target);
+	return true;
+}
+
+void UGTPCombatMeleeComponent::TakeDown(AActor& Target)
+{
+	AActor* Owner = GetOwner();
+	UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this);
+	const UGTPHealthComponent* TargetHealth = UGTPHealthComponent::Find(&Target, true);
+	if (!Owner || !Combat || !TargetHealth)
+	{
+		return;
+	}
 	FGTPCombatHit Hit;
 	Hit.Instigator = Owner;
-	Hit.Victim = Target;
-	Hit.Location = Target->GetActorLocation();
-	Hit.Direction = (Target->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal();
+	Hit.Victim = &Target;
+	Hit.Location = Target.GetActorLocation();
+	Hit.Direction = (Target.GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
 	Hit.bMelee = true;
 	Hit.bHeavy = true;
 	// Knocked out, not killed: the body falls and lies still with almost no health.
 	Hit.FixedDamage = FMath::Max(0.f, TargetHealth->GetHealth() - TakedownHealthLeft);
 	Combat->ApplyHit(Hit);
-	GTP_TRACE(LogGTPCombat, TEXT("combat: takedown of %s"), *Target->GetName());
-	return true;
+	GTP_TRACE(LogGTPCombat, TEXT("combat: takedown of %s"), *Target.GetName());
 }
 
 void UGTPCombatMeleeComponent::LandBlow(const GTPMelee::FStep& Step)
 {
 	AActor* Owner = GetOwner();
 	AActor* Target = FindStrikeTarget(Fighter.GetSettings().RangeCm);
+	const bool bTakesDown = Target && ToTakeDown.Get() == Target;
+	ToTakeDown.Reset();
 	if (!Target)
 	{
 		UGTPCombatAudio::PlayMelee(this, Owner->GetActorLocation(), EGTPMeleeSound::Swish);
+		TellMissed();
+		return;
+	}
+	if (bTakesDown)
+	{
+		TakeDown(*Target);
 		return;
 	}
 	Strike(*Owner, *Target, Step.BlowDamage, Step.bHeavy);
@@ -400,11 +488,15 @@ bool UGTPCombatMeleeComponent::Strike(AActor& Striker, AActor& Target, float Dam
 	Hit.Instigator = &Striker;
 	Hit.Victim = &Target;
 	Hit.Location = Target.GetActorLocation();
-	Hit.Direction = (Target.GetActorLocation() - Striker.GetActorLocation()).GetSafeNormal();
+	// Level: the middle of a character is a metre over the feet of a passer-by, whom it would push into the ground.
+	Hit.Direction = (Target.GetActorLocation() - Striker.GetActorLocation()).GetSafeNormal2D();
 	Hit.bMelee = true;
 	Hit.bHeavy = bHeavy;
 	Hit.FixedDamage = Damage;
-	Combat->ApplyHit(Hit);
+	const FGTPDamageOutcome Outcome = Combat->ApplyHit(Hit);
+	GTP_TRACE(LogGTPCombat, TEXT("melee: %s hits %s from %.0f cm, %.0f degrees off: %s blow, %.0f damage%s, health left %.0f"), *Striker.GetName(), *Target.GetName(),
+		FVector::Dist2D(Target.GetActorLocation(), Striker.GetActorLocation()), GTPMeleeLocal::SideOf(Striker, Target.GetActorLocation()), bHeavy ? TEXT("heavy") : TEXT("light"),
+		Outcome.HealthLost + Outcome.ArmorLost, Outcome.bIgnored ? TEXT(" (ignored)") : TEXT(""), Outcome.HealthAfter);
 	return true;
 }
 

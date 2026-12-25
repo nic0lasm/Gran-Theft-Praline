@@ -390,3 +390,12 @@ Aucune balle n'avait jamais touché quelqu'un debout : 1 907 tirs d'agents dans 
 - **Dosage** : le joueur prend 30 % d'une balle (45 avant) ; les agents tirent moins juste sur quelqu'un qui court (deux fois) et de près (`GTPPoliceTactics::TargetSpread`), à 0,7 s d'intervalle au moins, 0,8 s au plus tôt après leur sortie. Aucun tir à une étoile. Calculé par `tools/combat/bullet_body_test.cpp`, pas joué : immobile à découvert à 15 m de deux agents, 36 s dans le pire combat sur vingt ; s'ils accourent à 2 m, 16 s ; quatre étoiles et trois agents, 8 s ; cinq étoiles, 5 s. En courant, environ deux fois plus.
 - **À l'écran** : du sang, un arc rouge au milieu de l'image du côté d'où vient le tir, l'anneau de vie, au volant aussi.
 - **Journal**, toutes les 10 s de tir : `police: 14 shots at the player, 5 on him (0 through his car), 29 damage, health 71 %`. `-PoliceBullets=0` : les balles des agents le traversent, comme avant. `-BulletsHitPeople=0` : celles de tout le monde.
+
+## Les poings touchent les gens (25/12/2026)
+
+Aucun coup de poing n'avait jamais touché un passant : 292 coups dans les journaux d'une soirée d'essais, tous dans le vide. La recherche demandait les corps à la collision, et un passant n'en a pas (il n'en avait pas non plus pour les balles, plus haut). `FindStrikeTarget` regarde maintenant aussi les passants d'après leur place : 140 cm de milieu à milieu, 55 degrés de chaque côté de la direction du héros, des pieds à moins de 90 cm des siens en hauteur, rien de solide de la ville entre les deux poitrines ; le plus proche prend le coup. Ceux qui sont cachés, tombés ou morts sont laissés de côté. La foule savait déjà quoi faire d'un coup (`OnBlow`) : personne ne le lui avait jamais dit.
+
+- Une mise à terre par derrière n'a pas de clip à elle : la personne tombait avant que quiconque ait bougé. Le coup lourd est joué et la chute vient quand le poing arrive.
+- La poussée d'un coup est horizontale ; elle visait le sol pour un passant.
+- **Journal**, une ligne par coup : « melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92 », ou « melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off ».
+- `-FistsHitPeople=0` : les personnages seulement, comme avant. Ni compilé ni joué à l'écriture.

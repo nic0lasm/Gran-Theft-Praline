@@ -132,8 +132,16 @@ protected:
 	float TakedownHealthLeft = 1.f;
 
 private:
+	/**
+	 * The nearest body the fist can reach: a character, or a passer-by, whose body answers no collision query (its
+	 * components have none) and is looked for by its place, as for bullets. -FistsHitPeople=0: characters only, as before.
+	 */
 	AActor* FindStrikeTarget(float RangeCm) const;
+	/** For the log: the passer-by nearest to a blow that met nobody. */
+	void TellMissed() const;
 	bool TryTakedown();
+	/** Target falls unconscious. */
+	void TakeDown(AActor& Target);
 	void LandBlow(const GTPMelee::FStep& Step);
 	UGTPHealthComponent* GetHealth() const;
 	float GetStamina() const;
@@ -150,6 +158,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> LoadedGuard;
+
+	/** Without a clip of its own a takedown is seen as the heavy punch: he falls when the fist lands. */
+	TWeakObjectPtr<AActor> ToTakeDown;
 
 	/** The guard as it plays now; null when it is not held. */
 	TWeakObjectPtr<UAnimMontage> HeldGuard;
