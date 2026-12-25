@@ -2,6 +2,7 @@
 // (GTPTrafficHeld.h): g++ -std=c++17 -I <Public> junction_test.cpp
 #include "GTPDriveLogic.h"
 #include "GTPTrafficHeld.h"
+#include "GTPTrafficRoom.h"
 
 #include <cstdio>
 #include <vector>
@@ -175,6 +176,64 @@ int main()
 		Check(!FGTPHeldLanes::ShouldTurnAway(1, 2, ExitOf0, Shut), "and no car plans again for nothing");
 		Check(FGTPHeldLanes::Pick(0, ExitOf0, Shut, [](int) { return 0; }) == -1, "no exit: none");
 		Check(Held.NumHeld(1.0) == 2 && Held.NumHeld(30.0) == 0, "held lanes are counted, and forgotten");
+	}
+
+	// --- The lanes of one street cross a junction together (GTPTrafficRoom.h) ---
+	{
+		// 0 and 1 go east side by side and on into 2 and 3; 4 comes from the south and goes north by 5 or joins 2.
+		const std::vector<std::vector<FGTPDrivePoint>> Streets = {
+			{{0.f, 0.f}, {50.f, 0.f}}, {{0.f, 3.f}, {50.f, 3.f}}, {{60.f, 0.f}, {110.f, 0.f}}, {{60.f, 3.f}, {110.f, 3.f}}, {{55.f, 50.f}, {55.f, 8.f}}, {{55.f, -8.f}, {55.f, -50.f}}};
+		const std::vector<std::vector<int>> Next = {{2, 3}, {3}, {}, {}, {5, 2}, {}};
+		std::vector<GTPTrafficRoom::FEnds> Ends;
+		for (const std::vector<FGTPDrivePoint>& Street : Streets)
+		{
+			Ends.push_back(GTPTrafficRoom::EndsOf(Street));
+		}
+		const auto VisitExits = [&Next](int Lane, const auto& Visit)
+		{
+			for (const int Exit : Next[static_cast<size_t>(Lane)])
+			{
+				Visit(Exit);
+			}
+		};
+		const auto JunctionOf = [](int Lane) { return Lane == 0 || Lane == 1 || Lane == 4 ? 7 : -1; };
+		const GTPTrafficRoom::FSettings Rules;
+		const std::vector<std::array<int, 4>> Together = GTPTrafficRoom::FindTogether(Ends, JunctionOf, VisitExits, Rules);
+		Check(Together.size() == 2 && Together[0] == std::array<int, 4>{0, 2, 1, 3} && Together[1] == std::array<int, 4>{1, 3, 0, 2},
+			"two lanes side by side keep side by side, and nothing else goes together");
+
+		FGTPJunctionTable Table;
+		Table.Together = Together;
+		Check(Table.TryClaim(7, 101, 0, 2) && Table.TryClaim(7, 102, 1, 3) && Table.NumCrossing(7) == 2 && Table.NumSideBySide() == 1, "a car of each lane crosses at the same time");
+		Check(!Table.TryClaim(7, 103, 4, 5), "not one of the street that crosses");
+		Check(Table.TryClaim(7, 104, 0, 2) && Table.TryClaim(7, 105, 1, 3) && Table.TryClaim(7, 106, 1, 3) && !Table.TryClaim(7, 107, 0, 2) && !Table.TryClaim(7, 108, 1, 3),
+			"three more of the two lanes once another street waits, then no more");
+		for (int Car = 101; Car <= 106; ++Car)
+		{
+			Table.Release(7, Car);
+		}
+		Check(!Table.TryClaim(7, 107, 0, 2) && !Table.TryClaim(7, 108, 1, 3) && Table.TryClaim(7, 103, 4, 5) && !Table.TryClaim(7, 107, 0, 2), "the street that waited has its turn");
+		Table.Release(7, 103);
+		Check(Table.TryClaim(7, 109, 0, 3) && !Table.TryClaim(7, 108, 1, 3), "a car that goes over to the other lane shuts it");
+		Table.Release(7, 109);
+		Check(Table.TryClaim(7, 108, 1, 3) && Table.TryClaim(7, 107, 0, 2) && Table.Release(7, 108) && Table.TryClaim(7, 110, 0, 2) && Table.TryClaim(7, 111, 1, 3),
+			"whichever lane was first, both go on");
+		FGTPJunctionTable Alone;
+		Check(Alone.TryClaim(7, 101, 0, 2) && !Alone.TryClaim(7, 102, 1, 3), "without the pairs, one lane at a time");
+	}
+
+	// --- A way that is full ---
+	{
+		const std::vector<int> CarsOn = {2, 3, 1, 9};
+		const auto Count = [&CarsOn](int Lane) { return CarsOn[static_cast<size_t>(Lane)]; };
+		const auto Length = [](int) { return 60.f; };
+		const auto Onward = [](int Lane) { return Lane < 3 ? Lane + 1 : -1; };
+		GTPTrafficRoom::FSettings Rules;
+		Check(GTPTrafficRoom::CarsAhead(0, Count, Length, Onward, Rules) == 6 && GTPTrafficRoom::CarsAhead(3, Count, Length, Onward, Rules) == 9, "the cars on the way ahead, 130 m at least or to its end");
+		Check(!GTPTrafficRoom::IsFull(6, Rules) && GTPTrafficRoom::IsFull(7, Rules), "seven cars over 130 m: full");
+		const auto Round = [](int) { return 0; };
+		const auto Short = [](int) { return 1.f; };
+		Check(GTPTrafficRoom::CarsAhead(0, Count, Short, Round, Rules) == 24, "a short lane that leads to itself ends the count");
 	}
 
 	std::printf(Failures == 0 ? "PASS\n" : "FAIL (%d)\n", Failures);

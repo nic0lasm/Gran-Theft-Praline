@@ -161,6 +161,17 @@ int32 AGTPFarTraffic::CountDrawnWithin(float RadiusCm) const
 	return Count;
 }
 
+void AGTPFarTraffic::AddCarsOnLanes(TArray<int32>& Out) const
+{
+	for (const FFarCar& Car : Cars)
+	{
+		if (Out.IsValidIndex(Car.Lane))
+		{
+			++Out[Car.Lane];
+		}
+	}
+}
+
 const GTPFar::FLanePath& AGTPFarTraffic::LanePath(int32 Lane)
 {
 	if (const GTPFar::FLanePath* Found = Paths.Find(Lane))
@@ -231,6 +242,11 @@ bool AGTPFarTraffic::Place(FFarCar& Car, bool bOutOfSight)
 			return false;
 		}
 	}
+	TArray<int32> CarsOnLanes;
+	if (Network->bKeepRoom)
+	{
+		Network->CountCarsOnLanes(CarsOnLanes);
+	}
 	for (int32 Try = 0; Try < 30; ++Try)
 	{
 		const int32 Lane = Player ? Candidates[Random.RandRange(0, Candidates.Num() - 1)] : Random.RandRange(0, Lanes.Num() - 1);
@@ -242,7 +258,7 @@ bool AGTPFarTraffic::Place(FFarCar& Car, bool bOutOfSight)
 		const int32 Point = Random.RandRange(1, Points.Num() - 3);
 		const FVector& Location = Points[Point];
 		const double Distance = FVector::Dist2D(Location, PlayerLocation);
-		if (Player && (Distance < SpawnMinDistance || Distance > MaxDistance))
+		if ((Player && (Distance < SpawnMinDistance || Distance > MaxDistance)) || Network->IsLaneFull(Lane, CarsOnLanes))
 		{
 			continue;
 		}
@@ -522,6 +538,8 @@ void AGTPFarTraffic::Tick(float DeltaSeconds)
 		}
 	}
 
+	// The cars on each lane, counted when a far car comes near the player.
+	TArray<int32> CarsOnLanes;
 	for (FFarCar& Car : Cars)
 	{
 		if (Car.Lane == INDEX_NONE)
@@ -566,6 +584,25 @@ void AGTPFarTraffic::Tick(float DeltaSeconds)
 		float Unused = 0.f;
 		const FVector Location = Where(Car, Unused);
 		Car.ToPlayer = static_cast<float>(FVector::Dist2D(Location, PlayerLocation));
+		// It comes to him, and the street it is on is full: elsewhere, unless he sees it. It used to take the part of the
+		// car that had just got out at the other end of the queue (GTPTrafficRoom.h).
+		if (Car.ToPlayer < HandoverDistance && Network->bKeepRoom)
+		{
+			if (CarsOnLanes.Num() == 0)
+			{
+				Network->CountCarsOnLanes(CarsOnLanes);
+			}
+			if (Network->IsLaneFull(Car.Lane, CarsOnLanes) && !Network->IsSeenByPlayer(Location))
+			{
+				if (Place(Car, true))
+				{
+					Car.ToPlayer = static_cast<float>(FVector::Dist2D(Where(Car, Unused), PlayerLocation));
+				}
+				Network->NoteSentElsewhere();
+				Show(Car);
+				continue;
+			}
+		}
 		const bool bWantsRelocate = Car.ToPlayer < HideDistance || Car.ToPlayer > MaxDistance || bDeadEnd;
 		// Line of sight only when the answer matters: one trace per far car would cost.
 		const bool bSeen = bWantsRelocate && Network->IsSeenByPlayer(Location);

@@ -53,6 +53,9 @@ public:
 	/** Far cars on a lane within RadiusCm of the player (2D, as of their last move) and near enough to be drawn (CullEnd). */
 	int32 CountDrawnWithin(float RadiusCm) const;
 
+	/** Adds the far cars to the number of cars on each lane (AGTPTrafficNetwork::CountCarsOnLanes). */
+	void AddCarsOnLanes(TArray<int32>& Out) const;
+
 	/** Time spent in Tick (seconds) since the last read, for the CPU budget line of the network. */
 	double TakeTickSeconds();
 

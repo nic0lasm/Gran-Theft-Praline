@@ -861,6 +861,25 @@ Rouler huit minutes parmi les voitures finissait dans un bouchon qui ne se défa
 
 Sur les vraies voies, 32 parcours de 15 minutes : le joueur retenu trois minutes ou plus dans 3 parcours contre 32, 50 % des voitures en mouvement contre 30, des bouchons d'une minute ou plus dans 2 parcours contre 9. Le modèle n'a ni murs, ni voitures garées, ni passants. Pas vu en jeu à l'écriture. `-TrafficUnjam=0` revient en arrière. Journal : « traffic jam: N cars wait for each other... », et la fin de la ligne « traffic cars ».
 
+**Le joueur à pied (25/12).** Dix minutes à pied au milieu de la place Bellecour : 15 à 25 % des voitures en mouvement,
+jusqu'à 28 arrêtées sur 28, aucun arrêt en tête de file de plus de 35 s. Deux causes, lues dans le journal et retrouvées dans le
+modèle (24 % en mouvement, la même voie 192 pleine) :
+
+- Tous les chemins autour de la place passent par les quatre mêmes carrefours à la suite, et un carrefour appartenait à une
+  voie à la fois. Les deux voies de la rue de la Barre, côte à côte dans le même sens, passaient chacune leur tour comme si
+  elles se croisaient. Les voies qui continuent côte à côte passent maintenant ensemble (`GTPTrafficRoom.h`).
+  `-TrafficTogether=0` : une voie à la fois.
+- Une voiture sortie au bout de la file devenait une voiture lointaine, et une voiture lointaine arrivée derrière la file
+  prenait son rôle : 197 fois en dix minutes. Il en entrait autant qu'il en sortait. Un chemin qui a une voiture tous les 20 m
+  sur 130 m est plein : aucune voiture n'y est posée, et une voiture lointaine qui y arrive part ailleurs quand le joueur ne la
+  voit pas. `-TrafficRoom=0` : comme avant.
+
+Dans le modèle, 12 essais de 10 minutes : 57 % en mouvement au lieu de 24, 11,8 voitures en mouvement à moins de 100 m de lui au
+lieu de 6, jamais toutes arrêtées, toujours 28 sur la route. Joueur au volant, 16 essais de 15 minutes : 50 % au lieu de 45. Le
+modèle n'a ni murs, ni voitures garées, ni passants. Essayé et écarté : un conducteur qui prend la moins chargée de deux voies au
+carrefour. Ni compilé ni vu en jeu à l'écriture. La fin de la ligne « traffic cars » compte les trois : places laissées vides
+sur les chemins pleins, voitures lointaines envoyées ailleurs, voitures passées côte à côte.
+
 ### 8.13 L'intérieur de la voiture (24/12)
 
 Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
