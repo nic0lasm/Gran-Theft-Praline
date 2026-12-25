@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
 #include "WheeledVehiclePawn.h"
+#include "GTPCarRest.h"
 #include "GTPCarjackLogic.h"
 #include "GTPDriveFeel.h"
 #include "GTPCameraProbe.h"
@@ -268,6 +269,13 @@ public:
 	/** A parked car far from the player: physics and the Chaos vehicle off; back on when the player comes near. */
 	void SetParkedAsleep(bool bAsleep);
 	bool IsParkedAsleep() const { return bParkedAsleep; }
+
+	/**
+	 * A car of the traffic (GTPCarRest.h): standing, it keeps the handbrake alone and its body goes to sleep; while it
+	 * does, its pose is not worked out again. It looks the same, brake lights included. The network's -TrafficRest=0.
+	 */
+	void SetMayRest(bool bInMayRest);
+	bool IsPoseHeld() const { return bPoseHeld; }
 
 	/**
 	 * This actor is a MassTraffic car shown near the player (GTPMass, -MassTrafficBodies): Mass moves it along its lane
@@ -800,6 +808,19 @@ private:
 	float ExitWaitTime = 0.f;
 
 	float ThrottleAmount = 0.f;
+
+	/** GTPCarRest.h: the brakes of a standing car, and the pose of its body kept as it is while that sleeps. */
+	void HoldPose(bool bHold);
+	bool IsBodyAwake() const;
+	GTPCarRest::FRest Standing;
+	double LastRestStep = -1.0;
+	bool bMayRest = false;
+	bool bPoseHeld = false;
+	int32 HeldLod = 0;
+	/** Let go, it is worked out for a few frames at least before it is held again. */
+	uint64 HoldFromFrame = 0;
+	/** What the physics weighed in each bone before. */
+	TArray<float> HeldWeights;
 
 	/**
 	 * Drive probe (docs/gameplay/vehicles.md 8.7), on unless -NoDriveProbe: for the player's car every

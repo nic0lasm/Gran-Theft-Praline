@@ -629,6 +629,10 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 		DriverSettings.HonkAfter = DriverSettings.PlayerHonkAfter = Network->RoundRules.HonkSeconds * Patience;
 		DriverSettings.bPlanned = true;
 	}
+	if (AGTPVehicle* Vehicle = Cast<AGTPVehicle>(GetOwner()))
+	{
+		Vehicle->SetMayRest(Network->bCarsRest);
+	}
 	PlanRoute();
 	SetComponentTickEnabled(true);
 }
@@ -2904,6 +2908,12 @@ void AGTPTrafficNetwork::BeginPlay()
 			RoundRules.HonkSeconds, RoundRules.LookSeconds, RoundRules.GiveUpSeconds) : TEXT("what stands in a lane is gone round only when the side is clear for 30 m (-TrafficGoRound=0)"));
 	}
 	{
+		int32 RestSwitch = bCarsRest ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficRest="), RestSwitch);
+		bCarsRest = RestSwitch != 0;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bCarsRest ? TEXT("the body of a standing car sleeps, on the handbrake") : TEXT("a standing car keeps its foot on the brake, its body awake (-TrafficRest=0)"));
+	}
+	{
 		int32 RoomSwitch = bKeepRoom ? 1 : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("TrafficRoom="), RoomSwitch);
 		bKeepRoom = RoomSwitch != 0;
@@ -4032,15 +4042,17 @@ void AGTPTrafficNetwork::LogBudget()
 	}
 	const uint64 Frames = FMath::Max<uint64>(GFrameCounter - BudgetFrame, 1);
 	int32 Ghosts = 0;
+	int32 Resting = 0;
 	for (const AGTPVehicle* Car : Cars)
 	{
 		const UGTPAIDriverComponent* Driver = IsValid(Car) ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
 		Ghosts += Driver && Driver->IsGhost() ? 1 : 0;
+		Resting += IsValid(Car) && Car->IsPoseHeld() ? 1 : 0;
 	}
 	const double FarSeconds = FarTraffic ? FarTraffic->TakeTickSeconds() : 0.0;
 	const double PerFrame = 1000.0 / static_cast<double>(Frames);
-	GTP_TRACE(LogGTPTraffic, TEXT("traffic budget: %d driven (%d ghosts), %d pooled, %d far | drivers %.3f ms/frame (%.1f us per driver tick), network %.3f ms/frame, far %.3f ms/frame"),
-		Cars.Num(), Ghosts, Pool.Num(), FarTraffic ? FarTraffic->Num() : 0,
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic budget: %d driven (%d ghosts, %d standing asleep), %d pooled, %d far | drivers %.3f ms/frame (%.1f us per driver tick), network %.3f ms/frame, far %.3f ms/frame"),
+		Cars.Num(), Ghosts, Resting, Pool.Num(), FarTraffic ? FarTraffic->Num() : 0,
 		UGTPAIDriverComponent::TickSeconds * PerFrame,
 		UGTPAIDriverComponent::TickCount > 0 ? UGTPAIDriverComponent::TickSeconds * 1e6 / UGTPAIDriverComponent::TickCount : 0.0,
 		NetworkTickSeconds * PerFrame, FarSeconds * PerFrame);

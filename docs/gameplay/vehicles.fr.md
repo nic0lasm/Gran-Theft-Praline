@@ -894,6 +894,15 @@ murs, ni passants dans ces scènes. Ni compilé ni vu en jeu à l'écriture. Jou
 another way », et pour un abandon, ce qui la retenait ; la ligne « traffic cars » les compte. Le cinquième, à côté de sa voiture
 arrêtée, n'est pas expliqué : le journal ne disait pas ce qui était devant.
 
+**Les voitures arrêtées dorment (25/12).** Là où tout le monde fuit, le trafic fait la file autour du joueur : les voitures
+glissent sans physique au-delà de 90 m de lui et la retrouvent à moins de 70, si bien que celles qui ont leur physique passaient
+de 4 à 26 alors que 20 d'entre elles étaient arrêtées. Chaos endort tout seul une voiture arrêtée, mais pas avec une pédale
+enfoncée, et le conducteur d'une voiture arrêtée gardait le pied sur le frein. Une voiture du trafic arrêtée depuis 0,6 s ne
+garde plus que le frein à main (`GTPCarRest.h`, vérifié par `car_rest_test`) : son corps dort, sa pose reste telle quelle, ses
+feux stop restent allumés. Tout ce qui la touche la réveille et elle est poussée comme avant. Là où le frein à main ne la tient
+pas, le pied revient sur le frein pour 10 s. Les voitures de police restent comme elles étaient. `-TrafficRest=0` : comme avant.
+Journal : la ligne « traffic budget » compte celles qui dorment. Ni compilé ni vu en jeu à l'écriture.
+
 ### 8.13 L'intérieur de la voiture (24/12)
 
 Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le

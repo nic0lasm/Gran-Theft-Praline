@@ -1025,6 +1025,25 @@ void AGTPVehicle::SetAIDriveInput(float Throttle, float Brake, float Steering, b
 	// the brake at a light or in a queue otherwise backed away (front-wheel drive, the
 	// handbrake holds only the rear wheels). The player's pedals keep reverse-as-brake.
 	Move->bReverseAsBrake = bReverse;
+	if (bMayRest)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const float Since = LastRestStep < 0.0 ? 0.f : FMath::Clamp(static_cast<float>(Now - LastRestStep), 0.f, 0.5f);
+		LastRestStep = Now;
+		const bool bStands = bHandbrake && !bReverse && Throttle < 0.01f && Brake > 0.5f;
+		const GTPCarRest::EHeld Held = Standing.Step(Since, bStands, GetSpeedKmh() / 3.6f, IsBodyAwake());
+		HoldPose(Held == GTPCarRest::EHeld::Asleep);
+		if (Held != GTPCarRest::EHeld::Foot)
+		{
+			// The wheels stay turned as they are: a move of the steering wakes the body too.
+			ThrottleAmount = 0.f;
+			Move->SetThrottleInput(0.f);
+			Move->SetBrakeInput(0.f);
+			Move->SetHandbrakeInput(true);
+			TraceDriveDiag(0.f, true);
+			return;
+		}
+	}
 	// Out of reverse when the AI no longer asks for it: the automatic gearbox keeps gear -1
 	// after backing out, and the throttle then drove the car backwards (-45 km/h measured).
 	if (!bReverse && Move->GetCurrentGear() < 0)
@@ -1071,6 +1090,55 @@ bool AGTPVehicle::IsDriveDiagWanted()
 		return Switch != 0;
 	}();
 	return bWanted;
+}
+
+void AGTPVehicle::SetMayRest(bool bInMayRest)
+{
+	bMayRest = bInMayRest;
+	Standing = GTPCarRest::FRest();
+	LastRestStep = -1.0;
+	HoldPose(false);
+}
+
+bool AGTPVehicle::IsBodyAwake() const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	const FBodyInstance* Chassis = Body ? Body->GetBodyInstance() : nullptr;
+	return !Chassis || !Body->IsSimulatingPhysics() || Chassis->IsInstanceAwake();
+}
+
+void AGTPVehicle::HoldPose(bool bHold)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || bHold == bPoseHeld || (bHold && GFrameCounter < HoldFromFrame))
+	{
+		return;
+	}
+	bPoseHeld = bHold;
+	HoldFromFrame = GFrameCounter + 4;
+	Body->bNoSkeletonUpdate = bHold;
+	if (bHold)
+	{
+		HeldLod = Body->GetPredictedLODLevel();
+		// While physics weighs in the pose, the engine blends the two at the end of physics, body asleep or not.
+		HeldWeights.Reset();
+		for (const FBodyInstance* Part : Body->Bodies)
+		{
+			HeldWeights.Add(Part ? Part->PhysicsBlendWeight : 0.f);
+		}
+		Body->SetAllBodiesPhysicsBlendWeight(0.f);
+	}
+	else if (Body->IsSimulatingPhysics())
+	{
+		for (int32 Index = 0; Index < Body->Bodies.Num() && Index < HeldWeights.Num(); ++Index)
+		{
+			if (FBodyInstance* Part = Body->Bodies[Index])
+			{
+				Part->PhysicsBlendWeight = HeldWeights[Index];
+			}
+		}
+		Body->SetEnablePhysicsBlending(true);
+	}
 }
 
 void AGTPVehicle::TraceDriveDiag(float Brake, bool bHandbrake)
@@ -2047,9 +2115,21 @@ void AGTPVehicle::Tick(float DeltaSeconds)
 		CentreMassOverOrigin();
 		TellIfLeftCarMoves();
 	}
+	if (bPoseHeld)
+	{
+		// Touched, taken, wrecked, or drawn with another level of detail (more bones): its pose is worked out again.
+		const USkeletalMeshComponent* Body = GetMesh();
+		if (IsBodyAwake() || !HasAIDriver() || bWrecked || (Body && Body->GetPredictedLODLevel() != HeldLod))
+		{
+			HoldPose(false);
+		}
+	}
 	RunLaunchTest();
 	ProbeDrive();
-	TurnWheels();
+	if (!bPoseHeld)
+	{
+		TurnWheels();
+	}
 	if ((State == EGTPVehicleState::Driven && IsLocallyControlled() && bPlayerAssist) || HasAIDriver())
 	{
 		PutBackOnWheels(DeltaSeconds);
@@ -2560,6 +2640,7 @@ bool AGTPVehicle::BeginEnter(ACharacter* Character, AController* DriverControlle
 		return false;
 	}
 	SetParkedAsleep(false);
+	HoldPose(false);
 	if (DriverController->IsPlayerController())
 	{
 		UGTPCabinComponent::Prepare(this);
@@ -2936,6 +3017,7 @@ void AGTPVehicle::SetParkedAsleep(bool bAsleep)
 		return;
 	}
 	bParkedAsleep = bAsleep;
+	HoldPose(false);
 	USkeletalMeshComponent* Body = GetMesh();
 	if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
 	{
@@ -3473,6 +3555,7 @@ void AGTPVehicle::ApplyZoneDamage(EGTPDamageZone Zone, float Amount)
 	if (const FName* Morph = DentMorphTargets.Find(Zone))
 	{
 		const float Dent = FullDentDamage > 0.f ? FMath::Clamp(ZoneDamage[Index] / FullDentDamage, 0.f, 1.f) : 1.f;
+		HoldPose(false);
 		GetMesh()->SetMorphTarget(*Morph, Dent);
 	}
 	if (!bGlassBroken[Index] && ZoneDamage[Index] >= GlassBreakDamage)

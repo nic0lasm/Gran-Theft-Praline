@@ -750,6 +750,8 @@ public:
 	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
 	bool bGoRound = true;
 	GTPGoRound::FSettings RoundRules;
+	/** A standing car lets go of the foot brake and its body sleeps (GTPCarRest.h); -TrafficRest=0: awake, as until 25 December. */
+	bool bCarsRest = true;
 	/** No car is put, nor a far one let in unseen, on a lane whose way ahead is full (GTPTrafficRoom.h); -TrafficRoom=0: as until 25 December. */
 	bool bKeepRoom = true;
 	GTPTrafficRoom::FSettings RoomRules;

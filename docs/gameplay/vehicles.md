@@ -830,6 +830,14 @@ compiled nor seen in the game when written. Log: "traffic round: ... lets ... go
 up, what held it; the "traffic cars" line counts them. The fifth one, beside his standing car, is not explained: the log did not
 say what was in the way.
 
+**Standing cars sleep (25/12).** Where everybody runs away, the traffic queues round the player: cars slide without physics
+beyond 90 m of him and get it back within 70, so those with physics went from 4 to 26 while 20 of them stood still. Chaos
+puts a standing car to sleep by itself, but not with a pedal down, and the driver of a stopped car kept his foot on the brake. A
+car of the traffic that has stood for 0.6 s now keeps the handbrake alone (`GTPCarRest.h`, checked by `car_rest_test`): its body
+sleeps, its pose is kept as it is, brake lights stay lit. Anything that touches it wakes it and it is pushed as before. Where
+the handbrake does not hold it, the foot goes back on the brake for 10 s. Police cars are left as they were.
+`-TrafficRest=0`: as before. Log: the "traffic budget" line counts those asleep. Not compiled nor seen in the game when written.
+
 ### 8.13 Inside the car (24/12)
 
 Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the
