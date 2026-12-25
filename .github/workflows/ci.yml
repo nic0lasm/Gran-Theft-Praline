@@ -219,6 +219,12 @@ jobs:
           /tmp/pose_share_test
           printf '#include "GTPPoseShare.h"\nint main() { return 0; }\n' > /tmp/hdr_pose_share.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_pose_share.cpp
+      - name: The camera keeps its distance when the player runs along a front
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/character/camera_shoulder_test.cpp -o /tmp/camera_shoulder_test
+          /tmp/camera_shoulder_test
+          printf '#include "GTPCameraShoulder.h"\nint main() { return 0; }\n' > /tmp/hdr_camera_shoulder.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_camera_shoulder.cpp
       - name: Passers-by stand in nobody, nor in the player, nor in a wall
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_space_test.cpp -o /tmp/body_space_test

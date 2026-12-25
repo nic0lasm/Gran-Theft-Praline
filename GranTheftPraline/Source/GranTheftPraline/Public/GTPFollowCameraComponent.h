@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GTPCameraProbe.h"
+#include "GTPCameraShoulder.h"
 #include "GTPFollowCameraComponent.generated.h"
 
 class ACameraActor;
@@ -231,17 +232,24 @@ private:
 	void UpdateCamera(APlayerController* PC, const ACharacter* Character, float DeltaTime, bool bInstant);
 
 	void SetBodyHidden(const ACharacter* Character, bool bHidden);
+	/** Shows the hair two frames after the head it follows: with it, it was drawn where the head had been. */
+	void ShowLateParts(bool bNow);
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACameraActor> Camera;
 
 	/** Body and visual parts hidden because the camera is pressed into the head. */
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> HiddenBodyParts;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> LateParts;
+	int32 LateFrames = 0;
+	GTPCameraShoulder::FInHead InHead;
+	/** Which side the camera looks from when a wall is on its own (GTPCameraShoulder.h). -CamShoulder=0: always its own. */
+	GTPCameraShoulder::FShoulder Shoulders;
 	FGTPCameraOccluders Occluders;
 	int32 LastOccluderCount = 0;
 	float CurrentLift = 0.f;
 	bool bSqueezed = false;
-	float StatSeconds = 0.f, StatSqueezed = 0.f, StatBodyHidden = 0.f, StatMaxLift = 0.f, StatMinDistance = 1e6f;
+	float StatSeconds = 0.f, StatAside = 0.f, StatSqueezed = 0.f, StatBodyHidden = 0.f, StatMaxLift = 0.f, StatMinDistance = 1e6f;
 	int32 StatMaxOccluders = 0;
 
 	bool bDriving = false;
