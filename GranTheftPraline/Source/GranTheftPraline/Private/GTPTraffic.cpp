@@ -1,4 +1,5 @@
 #include "GTPTraffic.h"
+#include "GTPCarDetail.h"
 #include "GTPCityMap.h"
 
 #include "GTPDeterminism.h"
@@ -2511,7 +2512,8 @@ void AGTPTrafficNetwork::UpdateDetail(AGTPVehicle* Car, float DistanceToView) co
 		{
 			Part->SetCastShadow(bShadow);
 		}
-		const int32 Forced = bNear ? (NearLOD > 0 ? FMath::Clamp(NearLOD + 1, 0, Part->GetNumLODs()) : 0)
+		const int32 ForNear = Car->IsPlayersCar() ? GTPCarDetail::LevelForPlayer(Part) : 0;
+		const int32 Forced = bNear ? (NearLOD > 0 ? FMath::Clamp(NearLOD + 1, 0, Part->GetNumLODs()) : ForNear)
 			: FMath::Clamp(FarLOD + 1, 0, Part->GetNumLODs());
 		if (Part->GetForcedLOD() != Forced)
 		{
@@ -4075,6 +4077,7 @@ void AGTPTrafficNetwork::LogBudget()
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic rest: %d standing with their physics, %d on the handbrake alone, %d asleep | foot back on the brake: touched %d, rolled %d, body still awake after a while %d"),
 			StandingCars, OnHandbrake, Resting, Woken.Touched, Woken.Rolled, Woken.KeptAwake);
 	}
+	GTPCarDetail::Tell(*GetWorld());
 	UGTPAIDriverComponent::TickSeconds = 0.0;
 	UGTPAIDriverComponent::TickCount = 0;
 	NetworkTickSeconds = 0.0;
