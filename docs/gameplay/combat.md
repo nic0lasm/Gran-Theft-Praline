@@ -384,10 +384,10 @@ Filmed: at a run one blow took 99 of 100 points and laid the person down, two ti
 
 ## The fists tried by themselves (2026-12-25)
 
-`-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case takes the nearest person who walks alone on a sidewalk with standing room beside him, puts the hero at 90 cm from him, and makes that person stand and look one way until the blows are given:
+`-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case makes its own scene: the nearest place of a walkway, up to 55 m away, with room for two and for the camera on level ground; somebody near is brought there, whatever he was at, the hero is put at 90 cm from him, the others within 3.5 m are put elsewhere out of sight. That person stands and looks one way until the blows are given (the first version waited for somebody alone on a sidewalk and found nobody in 90 s: rue de la République is a pedestrian street, which it left out):
 
 1. face to face, a combo of three blows: he falls at the third, not before;
 2. from behind, one blow: he falls;
 3. somebody given a bold nature (`GTPNature::OwnWith`), one light blow: his fist meets the hero within 14 s.
 
-The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.
+The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The keys and the mouse do nothing, the arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.

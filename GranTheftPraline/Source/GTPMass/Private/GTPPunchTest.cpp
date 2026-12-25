@@ -30,7 +30,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogGTPPunchTest, Log, All);
 namespace GTPPunchTestLocal
 {
 constexpr float Away = 90.f;
-constexpr double LooksFor = 90.0;
+/** Places are looked for this far from him, so many a frame. */
+constexpr float PlacesWithin = 5500.f;
+constexpr int32 PlacesAFrame = 8;
+/** Nobody else this near to the two of them: the fist takes the nearest. */
+constexpr double Alone = 350.0;
+constexpr double LooksFor = 40.0;
 constexpr double SettlesFor = 6.0;
 /** A combo of three lasts 1.6 s at most; who hits back turns, puts his fists up and does it every second or two. */
 constexpr double HitsFor[] = {4.0, 3.0, 14.0};
@@ -83,83 +88,141 @@ void UGTPPunchTestSubsystem::OnDamage(AActor* Instigator, AActor* Victim, float 
 	}
 }
 
-bool UGTPPunchTestSubsystem::Choose(UGTPCrowdSubsystem& Crowd, ACharacter& Hero)
+void UGTPPunchTestSubsystem::ListPlaces(const UGTPCrowdSubsystem& Crowd, const FVector& Around)
+{
+	Places.Reset();
+	NextPlace = 0;
+	const GTPWalk::FGraph& Graph = Crowd.GetGraph();
+	const GTPWalk::FPoint From{static_cast<float>(Around.X), static_cast<float>(Around.Y)};
+	for (int32 Edge = 0; Edge < static_cast<int32>(Graph.Edges.size()); ++Edge)
+	{
+		const GTPWalk::FEdge& E = Graph.Edges[static_cast<std::size_t>(Edge)];
+		if ((E.Kind != GTPWalk::EKind::Sidewalk && E.Kind != GTPWalk::EKind::Pedestrian) || E.Length < 600.f)
+		{
+			continue;
+		}
+		for (float S = 250.f; S <= E.Length - 250.f; S += 150.f)
+		{
+			GTPWalk::FPoint At, Way;
+			GTPWalk::SampleEdge(E, S, At, Way);
+			const float Far = GTPWalk::Distance(At, From);
+			// Within the bodies' reach, and not so far that the crowd takes him for somebody who has just come.
+			const bool bNew = !UsedPlaces.ContainsByPredicate([&At](const FVector& Used) { return FVector::Dist2D(Used, FVector(At.X, At.Y, Used.Z)) < 700.0; });
+			if (Far > 500.f && Far < GTPPunchTestLocal::PlacesWithin && bNew)
+			{
+				Places.Add(FPlace{Edge, S, Far});
+			}
+		}
+	}
+	Places.Sort([](const FPlace& A, const FPlace& B) { return A.Far < B.Far; });
+}
+
+bool UGTPPunchTestSubsystem::IsClear(const UGTPCrowdSubsystem& Crowd, const ACharacter& Hero, const FPlace& Place, FVector& OutAt, FVector& OutAlong) const
 {
 	const UWorld* World = GetWorld();
 	const float Half = Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const float Radius = Hero.GetCapsuleComponent()->GetScaledCapsuleRadius();
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius * 0.8f, FMath::Max(Radius, Half - 10.f));
-	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPPunchTestRoom), false, &Hero);
-	double Nearest = 0.0;
-	int32 Best = INDEX_NONE;
-	for (int32 Slot = 0; Slot < Crowd.NearActors.Num(); ++Slot)
-	{
-		AGTPPedestrian* Body = Crowd.NearActors[Slot];
-		const int32 Index = Crowd.NearEntity.IsValidIndex(Slot) ? Crowd.NearEntity[Slot] : INDEX_NONE;
-		const FGTPCrowdWalkerFragment* W = Body && Index != INDEX_NONE ? Crowd.WalkerOf(Index) : nullptr;
-		if (!W || Struck.Contains(Index) || Body->IsRagdoll() || Body->IsHidden() || !Crowd.Graph.IsValidEdge(W->Walker.Edge))
-		{
-			continue;
-		}
-		const GTPWalk::FWalker& Walks = W->Walker;
-		if (Crowd.Graph.Edges[Walks.Edge].Kind != GTPWalk::EKind::Sidewalk || Walks.WaitSlot >= 0 || Walks.FleeTimeLeft > 0.f || Walks.DodgeTimeLeft > 0.f
-			|| Walks.Down > 0.f || Walks.Pause > 0.f || W->Act.IsOn() || W->Errand.IsOn())
-		{
-			continue;
-		}
-		const FVector At = Body->GetActorLocation();
-		const double Far = FVector::Dist2D(At, Hero.GetActorLocation());
-		if (Best != INDEX_NONE && Far >= Nearest)
-		{
-			continue;
-		}
-		// The fist takes the nearest: nobody else about.
-		bool bAlone = true;
-		for (int32 Other = 0; Other < Crowd.NearActors.Num() && bAlone; ++Other)
-		{
-			bAlone = Other == Slot || !Crowd.NearActors[Other] || FVector::Dist2D(Crowd.NearActors[Other]->GetActorLocation(), At) > 280.0;
-		}
-		if (!bAlone)
-		{
-			continue;
-		}
-		GTPWalk::FPoint Place, Way;
-		GTPWalk::Locate(Crowd.Graph, Walks, Place, Way);
-		for (const double Side : {1.0, -1.0})
-		{
-			const FVector Along(Way.X * Side, Way.Y * Side, 0.0);
-			const FVector Stands = At + Along * GTPPunchTestLocal::Away + FVector(0.0, 0.0, Half + 5.0);
-			if (World->OverlapBlockingTestByChannel(Stands, FQuat::Identity, ECC_Pawn, Shape, Params))
-			{
-				continue;
-			}
-			// Somebody who is hit from behind looks the other way.
-			const FVector Looks = At + Along * (Case == ECase::FromBehind ? -1000.0 : 1000.0);
-			Best = Index;
-			Nearest = Far;
-			Person = Body;
-			PersonIndex = Index;
-			Kept = Walks;
-			LooksAt = GTPWalk::FPoint{static_cast<float>(Looks.X), static_cast<float>(Looks.Y)};
-			HeroPlace = Stands;
-			HeroYaw = static_cast<float>((-Along).Rotation().Yaw);
-			break;
-		}
-	}
-	if (Best == INDEX_NONE)
+	GTPWalk::FPoint At, Way;
+	GTPWalk::SampleEdge(Crowd.GetGraph().Edges[static_cast<std::size_t>(Place.Edge)], Place.S, At, Way);
+	OutAlong = FVector(Way.X, Way.Y, 0.0);
+	OutAt = FVector(At.X, At.Y, 0.0);
+	OutAt.Z = Crowd.GroundAt(OutAt);
+	const FVector Stands = OutAt + OutAlong * GTPPunchTestLocal::Away;
+	if (FMath::Abs(Crowd.GroundAt(Stands) - OutAt.Z) > 12.0)
 	{
 		return false;
 	}
-	if (Case == ECase::HitsBack)
+	// Room for both of them and a step around, as high as they are.
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius * 1.5f, FMath::Max(Radius * 1.5f, Half - 15.f));
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPPunchTestRoom), false, &Hero);
+	const FVector Up(0.0, 0.0, Half + 15.0);
+	if (World->OverlapBlockingTestByChannel(OutAt + Up, FQuat::Identity, ECC_Pawn, Shape, Params) || World->OverlapBlockingTestByChannel(Stands + Up, FQuat::Identity, ECC_Pawn, Shape, Params))
 	{
-		FGTPCrowdWalkerFragment* W = Crowd.WalkerOf(Best);
-		W->Own = GTPNature::OwnWith(GTPNature::ENature::Bold, W->Own);
-		if (UGTPThreatResponseComponent* Fear = Person->FindComponentByClass<UGTPThreatResponseComponent>())
+		return false;
+	}
+	// And for the camera on one side.
+	const FVector Middle = (OutAt + Stands) * 0.5 + FVector(0.0, 0.0, 110.0);
+	const FVector Aside = FVector::CrossProduct(FVector::UpVector, OutAlong) * 340.0 + FVector(0.0, 0.0, 25.0);
+	FHitResult Wall;
+	return !World->LineTraceSingleByChannel(Wall, Middle, Middle + Aside, ECC_Visibility, Params)
+		|| !World->LineTraceSingleByChannel(Wall, Middle, Middle + Aside * FVector(-1.0, -1.0, 1.0), ECC_Visibility, Params);
+}
+
+bool UGTPPunchTestSubsystem::Choose(UGTPCrowdSubsystem& Crowd, ACharacter& Hero)
+{
+	FVector At, Along;
+	int32 Found = INDEX_NONE;
+	for (int32 Each = 0; Each < GTPPunchTestLocal::PlacesAFrame && NextPlace < Places.Num() && Found == INDEX_NONE; ++Each, ++NextPlace)
+	{
+		Found = IsClear(Crowd, Hero, Places[NextPlace], At, Along) ? NextPlace : INDEX_NONE;
+	}
+	if (Found == INDEX_NONE)
+	{
+		return false;
+	}
+	// Anybody who has a body: the nearest to that place, whatever he is at.
+	int32 Index = INDEX_NONE;
+	double Nearest = 0.0;
+	for (int32 Slot = 0; Slot < Crowd.NearActors.Num(); ++Slot)
+	{
+		AGTPPedestrian* Body = Crowd.NearActors[Slot];
+		const int32 Who = Crowd.NearEntity.IsValidIndex(Slot) ? Crowd.NearEntity[Slot] : INDEX_NONE;
+		if (!Body || Who == INDEX_NONE || Struck.Contains(Who) || Body->IsRagdoll() || !Crowd.WalkerOf(Who))
 		{
-			Fear->SetTemperament(static_cast<EGTPTemperament>(static_cast<int32>(GTPNature::TemperamentOf(GTPNature::NatureOf(W->Own)))));
+			continue;
+		}
+		const double Far = FVector::Dist2D(Body->GetActorLocation(), At);
+		if (Index == INDEX_NONE || Far < Nearest)
+		{
+			Index = Who;
+			Nearest = Far;
+			Person = Body;
 		}
 	}
+	if (Index == INDEX_NONE)
+	{
+		--NextPlace; // the same place again, once somebody is near
+		return false;
+	}
+	FGTPCrowdWalkerFragment& W = *Crowd.WalkerOf(Index);
+	PersonIndex = Index;
+	W.Walker = GTPWalk::FWalker();
+	W.Walker.Edge = Places[Found].Edge;
+	// Somebody who is hit from behind looks the other way.
+	W.Walker.bForward = Case != ECase::FromBehind;
+	W.Walker.S = W.Walker.bForward ? Places[Found].S : Crowd.GetGraph().Edges[static_cast<std::size_t>(Places[Found].Edge)].Length - Places[Found].S;
+	if (Case == ECase::HitsBack)
+	{
+		W.Own = GTPNature::OwnWith(GTPNature::ENature::Bold, W.Own);
+		if (UGTPThreatResponseComponent* Fear = Person->FindComponentByClass<UGTPThreatResponseComponent>())
+		{
+			Fear->SetTemperament(static_cast<EGTPTemperament>(static_cast<int32>(GTPNature::TemperamentOf(GTPNature::NatureOf(W.Own)))));
+		}
+	}
+	Crowd.Settle(W);
+	W.bNewHere = false;
+	Kept = W.Walker;
+	PersonPlace = At;
+	UsedPlaces.Add(At);
+	const FVector Looks = At + Along * (Case == ECase::FromBehind ? -1000.0 : 1000.0);
+	LooksAt = GTPWalk::FPoint{static_cast<float>(Looks.X), static_cast<float>(Looks.Y)};
+	HeroPlace = At + Along * GTPPunchTestLocal::Away + FVector(0.0, 0.0, Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.0);
+	HeroYaw = static_cast<float>((-Along).Rotation().Yaw);
+	GTP_TRACE(LogGTPPunchTest, TEXT("PunchTest: %s brought %.0f cm, to (%.0f %.0f), place %d of %d tried"), *Person->GetName(), Nearest, At.X, At.Y, Found + 1, Places.Num());
 	return true;
+}
+
+void UGTPPunchTestSubsystem::KeepOthersOff(UGTPCrowdSubsystem& Crowd) const
+{
+	for (int32 Index = 0; Index < Crowd.Entities.Num(); ++Index)
+	{
+		FGTPCrowdWalkerFragment* W = Index != PersonIndex && !Struck.Contains(Index) ? Crowd.WalkerOf(Index) : nullptr;
+		if (W && W->Walker.Edge >= 0 && FVector::Dist2D(W->Location, PersonPlace) < GTPPunchTestLocal::Alone)
+		{
+			// Somewhere else around, where nobody looks.
+			Crowd.PutBack(*W, Crowd.PassByRng);
+		}
+	}
 }
 
 void UGTPPunchTestSubsystem::Hold(FGTPCrowdWalkerFragment& W) const
@@ -168,7 +231,7 @@ void UGTPPunchTestSubsystem::Hold(FGTPCrowdWalkerFragment& W) const
 	GTPWalk::Freeze(W.Walker, LooksAt, 5.f, GTPWalk::EPause::Gawk);
 	W.Act = GTPNature::FAct();
 	W.Errand = GTPErrand::FErrand();
-	UGTPThreatResponseComponent* Fear = Person->FindComponentByClass<UGTPThreatResponseComponent>();
+	UGTPThreatResponseComponent* Fear = Person.IsValid() ? Person->FindComponentByClass<UGTPThreatResponseComponent>() : nullptr;
 	if (Fear && !Fear->IsDead() && Fear->GetState() != EGTPThreatState::Calm)
 	{
 		Fear->Forget();
@@ -200,7 +263,7 @@ void UGTPPunchTestSubsystem::PlaceHero(APlayerController& PC, ACharacter& Hero) 
 void UGTPPunchTestSubsystem::PlaceCamera(APlayerController& PC, const ACharacter& Hero)
 {
 	UWorld* World = GetWorld();
-	const FVector At = Person->GetActorLocation();
+	const FVector At = PersonPlace;
 	const FVector Ahead = FRotator(0.f, HeroYaw, 0.f).Vector();
 	const FVector Middle = At - Ahead * (0.5 * GTPPunchTestLocal::Away) + FVector(0.0, 0.0, 110.0);
 	const FVector Aside = FVector::CrossProduct(FVector::UpVector, Ahead);
@@ -257,6 +320,14 @@ void UGTPPunchTestSubsystem::GiveBack(APlayerController& PC)
 		Follow->SetDriving(true);
 	}
 	bPausedCamera = false;
+	if (Listens.IsValid())
+	{
+		PC.SetIgnoreMoveInput(false);
+		PC.SetIgnoreLookInput(false);
+		PC.EnableInput(&PC);
+		Listens->EnableInput(&PC);
+		Listens.Reset();
+	}
 	if (UGTPWantedComponent* Wanted = UGTPWantedComponent::Find(this))
 	{
 		Wanted->SetArrestEnabled(true);
@@ -318,7 +389,13 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 					OnDamage(Instigator, Victim, Damage, bMelee);
 				});
 			}
-			GTP_TRACE(LogGTPPunchTest, TEXT("PunchTest: on (%d cases)"), static_cast<int32>(ECase::Count));
+			// Nothing else moves him, nor hits for him, whatever is pressed meanwhile.
+			PC->SetIgnoreMoveInput(true);
+			PC->SetIgnoreLookInput(true);
+			PC->DisableInput(PC);
+			Hero->DisableInput(PC);
+			Listens = Hero;
+			GTP_TRACE(LogGTPPunchTest, TEXT("PunchTest: on (%d cases), the hero listens to the test only"), static_cast<int32>(ECase::Count));
 			Go(EStage::Looks);
 		}
 		else if (Now >= After + 60.0)
@@ -340,6 +417,10 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 	}
 	if (Stage == EStage::Looks)
 	{
+		if (Places.IsEmpty())
+		{
+			ListPlaces(*Crowd, Hero->GetActorLocation());
+		}
 		if (Choose(*Crowd, *Hero))
 		{
 			Struck.Add(PersonIndex);
@@ -347,13 +428,15 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 			BlowsBack = 0;
 			DamageBack = 0.f;
 			bHeld = true;
+			Places.Reset();
 			PlaceHero(*PC, *Hero);
 			PlaceCamera(*PC, *Hero);
 			Go(EStage::Settles);
 		}
 		else if (Since > GTPPunchTestLocal::LooksFor)
 		{
-			Close(false, TEXT("nobody alone on a sidewalk with room beside him"));
+			Close(false, FString::Printf(TEXT("%s, %d places looked at"), NextPlace < Places.Num() ? TEXT("nobody near has a body") : TEXT("no clear place around"), NextPlace));
+			Places.Reset();
 		}
 		return;
 	}
@@ -378,13 +461,23 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	// Settles, Hits: he is there, and still himself.
-	AGTPPedestrian* Body = Person.Get();
-	const int32 Slot = Body ? Crowd->NearActors.IndexOfByKey(Body) : INDEX_NONE;
-	FGTPCrowdWalkerFragment* W = Slot != INDEX_NONE && Crowd->NearEntity[Slot] == PersonIndex ? Crowd->WalkerOf(PersonIndex) : nullptr;
-	if (!W)
+	const int32 Slot = Crowd->NearEntity.IndexOfByKey(PersonIndex);
+	AGTPPedestrian* Body = Crowd->NearActors.IsValidIndex(Slot) ? Crowd->NearActors[Slot].Get() : nullptr;
+	FGTPCrowdWalkerFragment* W = Crowd->WalkerOf(PersonIndex);
+	if (W && !Body && Stage == EStage::Settles && Since < 1.0)
+	{
+		Hold(*W); // brought from further than the bodies go: he is given one
+		return;
+	}
+	if (!W || !Body || (Stage == EStage::Hits && Body != Person.Get()))
 	{
 		Close(false, TEXT("his body was given to somebody else"));
 		return;
+	}
+	Person = Body;
+	if (Stage == EStage::Settles || Case != ECase::HitsBack || Blows.Num() == 0)
+	{
+		KeepOthersOff(*Crowd);
 	}
 	const bool bFell = Body->IsRagdoll();
 	// Who is to hit back is let go by the first blow, the others are kept in place until they fall.
