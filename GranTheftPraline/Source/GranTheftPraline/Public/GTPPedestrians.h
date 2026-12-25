@@ -6,6 +6,9 @@
 #include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
 #include "Subsystems/WorldSubsystem.h"
+
+#include <vector>
+
 #include "GTPPedestrians.generated.h"
 
 class AGTPVehicle;
@@ -121,6 +124,19 @@ public:
 	 */
 	bool SetHairNear(bool bNear);
 
+	/**
+	 * The levels he is drawn at, no finer than these (GTPPersonCost.h): Least for the body and what he wears, Face for his
+	 * face, which has no level of its own. SetDetail may ask for a coarser one.
+	 */
+	void SetLevels(int32 Least, int32 Face);
+	int32 GetLeastLevel() const { return LeastLevel; }
+	int32 GetFaceLevel() const { return FaceLevel; }
+	/** The face near the camera: seen from 3 m or more it is the same as the finest one. */
+	static constexpr int32 FaceNearLevel = 3;
+	/** Triangles of what he wears (of his body when he wears nothing) and of his face, level after level; empty before Dress. */
+	const std::vector<int>& GetWornTriangles() const { return WornTriangles; }
+	const std::vector<int>& GetFaceTriangles() const { return FaceTriangles; }
+
 	/** What this person has the graphics card do at the levels drawn now: vertices posed, triangles, sections (a draw each). */
 	struct FDrawnCost
 	{
@@ -206,6 +222,11 @@ private:
 	TObjectPtr<UMeshComponent> GroomComponent;
 
 	bool bHairNear = false;
+
+	int32 LeastLevel = 0;
+	int32 FaceLevel = FaceNearLevel;
+	std::vector<int> WornTriangles;
+	std::vector<int> FaceTriangles;
 
 	/** The phone, then the bag and its two handles; made the first time they are needed. */
 	UPROPERTY(Transient)

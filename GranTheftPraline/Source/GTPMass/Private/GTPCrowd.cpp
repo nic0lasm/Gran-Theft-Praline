@@ -11,6 +11,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationAsset.h"
@@ -156,6 +157,10 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCloseMost="), PassBy.Full);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCare="), NearWholeCare);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdPoses="), PoseRules.Whole);
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLevels="), CostRules.Pixels);
+	bLevels = CostRules.Pixels > 0.f;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: levels of detail: %s"), bLevels
+		? *FString::Printf(TEXT("from %.0f m on, the lightest whose outline is off by less than %.2f pixel"), CostRules.From / 100.f, CostRules.Pixels) : TEXT("by the engine's own sizes (-CrowdLevels=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=1: more people, sent sooner)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: close to the player: nobody more is sent from %d people seen within %.0f m on, or %d within %.0f m, and some of those unseen go elsewhere (-CrowdCloseMost=0: no limit); with more than %d around, hair in strands and full poses go less far (-CrowdCare=0: they do not)"),
@@ -418,6 +423,13 @@ void UGTPCrowdSubsystem::LookThroughCamera()
 	// A little wider than the picture: he turns his head.
 	Sight.CosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Camera->GetFOVAngle() * 0.5f + 12.f, 30.f, 85.f)));
 	Sight.Far = AppearDistance;
+	const APlayerController* Viewer = Camera->GetOwningPlayerController();
+	int32 Width = 0, Height = 0;
+	if (Viewer)
+	{
+		Viewer->GetViewportSize(Width, Height);
+	}
+	PixelsAtMetre = GTPPersonCost::PixelsAtOneMetre(Width > 0 ? static_cast<float>(Width) : 1920.f, Camera->GetFOVAngle());
 	PictureCosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Camera->GetFOVAngle() * 0.5f, 20.f, 75.f)));
 }
 
@@ -3459,6 +3471,13 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		const int32 FarLevel = FMath::Clamp(NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
 		const bool bAtCamera = NearAtCamera[static_cast<std::size_t>(Slot)];
 		Actor->SetDetail(!bAtCamera, bDetail, bDetail ? -1 : FarLevel);
+		// From the camera, not from the player: that is where he is looked at from.
+		const float SeenFrom = GTPWalk::Distance(GTPWalk::FPoint{static_cast<float>(Drawn.X), static_cast<float>(Drawn.Y)}, Sight.Eye);
+		if (bLevels)
+		{
+			Actor->SetLevels(GTPPersonCost::LevelAt(CostRules, Actor->GetWornTriangles(), SeenFrom, PixelsAtMetre, Actor->GetLeastLevel(), 0, CostRules.Coarsest, CostRules.Skin, CostRules.Round),
+				GTPPersonCost::LevelAt(CostRules, Actor->GetFaceTriangles(), SeenFrom, PixelsAtMetre, Actor->GetFaceLevel(), AGTPPedestrian::FaceNearLevel, CostRules.FaceCoarsest, CostRules.FaceSkin, CostRules.FaceRound));
+		}
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
 		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care) ? 1 : 0;
 		if (bNearReduceAnimRate)

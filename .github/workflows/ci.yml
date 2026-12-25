@@ -225,6 +225,12 @@ jobs:
           /tmp/flee_scene_test
           printf '#include "GTPFleeScene.h"\nint main() { return 0; }\n' > /tmp/hdr_flee_scene.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_flee_scene.cpp
+      - name: A passer-by further off is lighter, by less than a pixel
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_cost_test.cpp -o /tmp/person_cost_test
+          /tmp/person_cost_test
+          printf '#include "GTPPersonCost.h"\nint main() { return 0; }\n' > /tmp/hdr_person_cost.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_person_cost.cpp
       - name: The camera keeps its distance when the player runs along a front
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/character/camera_shoulder_test.cpp -o /tmp/camera_shoulder_test

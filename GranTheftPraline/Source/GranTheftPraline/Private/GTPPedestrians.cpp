@@ -105,6 +105,25 @@ void AGTPPedestrian::ApplyLook(float HeightScale, const FLinearColor& Clothes, c
 	}
 }
 
+namespace
+{
+	/** What one level of a mesh is made of, told by its sections: they are there even when the level is not loaded. */
+	void GTPAddLevel(const USkeletalMesh* Mesh, int32 Level, int32& Vertices, int32& Triangles, int32& Sections)
+	{
+		const FSkeletalMeshRenderData* Drawn = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+		if (!Drawn || Drawn->LODRenderData.Num() == 0)
+		{
+			return;
+		}
+		for (const FSkelMeshRenderSection& Section : Drawn->LODRenderData[FMath::Clamp(Level, 0, Drawn->LODRenderData.Num() - 1)].RenderSections)
+		{
+			Vertices += static_cast<int32>(Section.NumVertices);
+			Triangles += static_cast<int32>(Section.NumTriangles);
+			++Sections;
+		}
+	}
+}
+
 void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>& Clothes, USkeletalMesh* Face, TSubclassOf<UAnimInstance> FaceAnim)
 {
 	if (BodyMesh)
@@ -171,7 +190,7 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim))
 	{
 		// The face has 15 material slots on its finest level: seen from 3 m or more, a coarse level is the same face.
-		FacePart->SetForcedLOD(4);
+		FacePart->SetForcedLOD(FaceNearLevel + 1);
 		if (FaceAnim)
 		{
 			FacePart->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -185,6 +204,48 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 			FacePart->SetComponentTickEnabled(false);
 		}
 		FaceComponent = FacePart;
+	}
+	SetLevels(0, FaceNearLevel);
+	const auto Count = [](const USkeletalMesh* Mesh, int32 Level)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(Mesh, Level, Vertices, Triangles, Sections);
+		return Triangles;
+	};
+	const USkeletalMesh* Under = Body->GetSkeletalMeshAsset();
+	WornTriangles.assign(static_cast<std::size_t>(Under ? Under->GetLODNum() : 0), 0);
+	for (std::size_t Level = 0; Level < WornTriangles.size(); ++Level)
+	{
+		for (const USkeletalMesh* Garment : Clothes)
+		{
+			WornTriangles[Level] += Garment ? Count(Garment, static_cast<int32>(Level)) : 0;
+		}
+		// The clothes are what is seen; without any, the body.
+		WornTriangles[Level] = WornTriangles[Level] > 0 ? WornTriangles[Level] : Count(Under, static_cast<int32>(Level));
+	}
+	FaceTriangles.assign(static_cast<std::size_t>(Face ? Face->GetLODNum() : 0), 0);
+	for (std::size_t Level = 0; Level < FaceTriangles.size(); ++Level)
+	{
+		FaceTriangles[Level] = Count(Face, static_cast<int32>(Level));
+	}
+}
+
+void AGTPPedestrian::SetLevels(int32 Least, int32 Face)
+{
+	if (Least != LeastLevel)
+	{
+		LeastLevel = Least;
+		// The engine still picks by the size on screen, from this one on; the garments follow the body.
+		Body->OverrideMinLOD(Least);
+	}
+	if (Face != FaceLevel)
+	{
+		FaceLevel = Face;
+		if (FaceComponent)
+		{
+			// 1-based, 0 = automatic. The body, whose pose it follows, passes the change on at its next one.
+			FaceComponent->SetForcedLOD(Face + 1);
+		}
 	}
 }
 
@@ -649,25 +710,6 @@ void AGTPPedestrian::PlayLoop(UAnimSequenceBase* Animation, float PlayRate, UAni
 	else
 	{
 		Body->SetPlayRate(PlayRate);
-	}
-}
-
-namespace
-{
-	/** What one level of a mesh is made of, told by its sections: they are there even when the level is not loaded. */
-	void GTPAddLevel(const USkeletalMesh* Mesh, int32 Level, int32& Vertices, int32& Triangles, int32& Sections)
-	{
-		const FSkeletalMeshRenderData* Drawn = Mesh ? Mesh->GetResourceForRendering() : nullptr;
-		if (!Drawn || Drawn->LODRenderData.Num() == 0)
-		{
-			return;
-		}
-		for (const FSkelMeshRenderSection& Section : Drawn->LODRenderData[FMath::Clamp(Level, 0, Drawn->LODRenderData.Num() - 1)].RenderSections)
-		{
-			Vertices += static_cast<int32>(Section.NumVertices);
-			Triangles += static_cast<int32>(Section.NumTriangles);
-			++Sections;
-		}
 	}
 }
 
