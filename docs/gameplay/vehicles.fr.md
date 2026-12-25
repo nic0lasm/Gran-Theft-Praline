@@ -901,7 +901,14 @@ enfoncée, et le conducteur d'une voiture arrêtée gardait le pied sur le frein
 garde plus que le frein à main (`GTPCarRest.h`, vérifié par `car_rest_test`) : son corps dort, sa pose reste telle quelle, ses
 feux stop restent allumés. Tout ce qui la touche la réveille et elle est poussée comme avant. Là où le frein à main ne la tient
 pas, le pied revient sur le frein pour 10 s. Les voitures de police restent comme elles étaient. `-TrafficRest=0` : comme avant.
-Journal : la ligne « traffic budget » compte celles qui dorment. Ni compilé ni vu en jeu à l'écriture.
+Journal : la ligne « traffic budget » compte celles qui dorment.
+
+À son premier essai en jeu, aucune ne dormait, dans 688 relevés sur 713. La pédale de frein d'une voiture du trafic n'est pas
+celle qui la fait reculer (`bReverseAsBrake` éteint), et Chaos met alors tout seul le frein au pied dans une voiture arrêtée sans
+pédale enfoncée : ce frein réveillait le corps à chaque image. Sur le frein à main seul, l'option est maintenant allumée ; sans
+pédale enfoncée, elle ne change rien d'autre. Une nouvelle ligne du journal, « traffic rest: ... », compte les voitures arrêtées,
+celles qui sont sur le frein à main, celles qui dorment, et pourquoi le pied est revenu sur le frein (touchée, a roulé, corps
+toujours éveillé). Ni compilé ni vu en jeu à l'écriture.
 
 ### 8.13 L'intérieur de la voiture (24/12)
 

@@ -1035,6 +1035,8 @@ void AGTPVehicle::SetAIDriveInput(float Throttle, float Brake, float Steering, b
 		HoldPose(Held == GTPCarRest::EHeld::Asleep);
 		if (Held != GTPCarRest::EHeld::Foot)
 		{
+			// Else Chaos holds a car that stands with no pedal down on the foot brake, and the body never sleeps.
+			Move->bReverseAsBrake = GTPCarRest::BrakeBacksCar(Held, bReverse);
 			// The wheels stay turned as they are: a move of the steering wakes the body too.
 			ThrottleAmount = 0.f;
 			Move->SetThrottleInput(0.f);
@@ -1098,6 +1100,13 @@ void AGTPVehicle::SetMayRest(bool bInMayRest)
 	Standing = GTPCarRest::FRest();
 	LastRestStep = -1.0;
 	HoldPose(false);
+}
+
+GTPCarRest::FNotes AGTPVehicle::TakeRestNotes()
+{
+	const GTPCarRest::FNotes Taken = Standing.Notes;
+	Standing.Notes = GTPCarRest::FNotes();
+	return Taken;
 }
 
 bool AGTPVehicle::IsBodyAwake() const

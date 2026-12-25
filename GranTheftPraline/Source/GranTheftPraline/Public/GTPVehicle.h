@@ -276,6 +276,9 @@ public:
 	 */
 	void SetMayRest(bool bInMayRest);
 	bool IsPoseHeld() const { return bPoseHeld; }
+	bool IsOnHandbrakeAlone() const { return Standing.Held != GTPCarRest::EHeld::Foot; }
+	/** Why it went back on the foot brake since the last call. */
+	GTPCarRest::FNotes TakeRestNotes();
 
 	/**
 	 * This actor is a MassTraffic car shown near the player (GTPMass, -MassTrafficBodies): Mass moves it along its lane

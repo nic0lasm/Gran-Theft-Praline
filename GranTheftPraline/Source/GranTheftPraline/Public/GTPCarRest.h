@@ -8,6 +8,10 @@
 // by itself once it has stood still, but not while a pedal is down: the foot brake counts as one, the handbrake does not, and
 // it was held down for as long as the car stood.
 //
+// Letting go of it was not enough (0 cars asleep in 688 readings of 713, the evening of the same day): when the brake pedal
+// is not the one that backs the car, Chaos puts the foot brake on by itself in a car that stands with no pedal down
+// (CalcThrottleBrakeInput), and that brake woke the body at each frame. With the pedal that backs the car too, it does not.
+//
 // Asleep, a car is where it was and as it was; anything that touches it wakes it, and it is pushed like any other.
 //
 // Units: metres a second, seconds.
@@ -38,8 +42,23 @@ enum class EHeld : unsigned char
 	Asleep
 };
 
+/** Whether the brake pedal is the one that backs the car too, for Chaos: as asked, and always on the handbrake alone. */
+inline bool BrakeBacksCar(EHeld Held, bool bAsked)
+{
+	return bAsked || Held != EHeld::Foot;
+}
+
+/** Why the foot went back on the brake, counted for the log. */
+struct FNotes
+{
+	int Touched = 0;
+	int Rolled = 0;
+	int KeptAwake = 0;
+};
+
 struct FRest
 {
+	FNotes Notes;
 	EHeld Held = EHeld::Foot;
 	float Stood = 0.f;
 	float OnHand = 0.f;
@@ -68,6 +87,7 @@ struct FRest
 		if (Held == EHeld::Asleep)
 		{
 			// Touched by something: on the foot brake until it stands again.
+			Notes.Touched += bAwake ? 1 : 0;
 			return bAwake ? Foot() : Held;
 		}
 		OnHand += Dt;
@@ -77,6 +97,7 @@ struct FRest
 		}
 		else if (Moves > S.RollsMps || OnHand > S.AsleepWithin)
 		{
+			++(Moves > S.RollsMps ? Notes.Rolled : Notes.KeptAwake);
 			NotBefore = S.NotBeforeSeconds;
 			return Foot();
 		}
