@@ -385,7 +385,7 @@ the wheel (faster than 7 m/s).
 When he has just come (the start, a mission, a hospital: a jump of more than 60 m), the street itself is filled within the first
 second, before he sees it, from 8 m on; people then come and go as above.
 
-**Before a player who runs (`-CrowdRunAhead=0` to go back).** He goes through those 50 m in ten seconds, and past the people sent
+**Before a player who runs (`-CrowdRunAhead=1`, off by default since the first films).** The films disagree: one pair gives 11.5 people seen with it and 15.8 without; in the other the player with it stood against a wall for the second half, and over the 30 s before that the two went the same way, 14.0 people with it and 10.4 without. To compare again, twice each, on a way that meets no wall ("crowd: put back" writes where he is: two lines at one place and he has stopped). He goes through those 50 m in ten seconds, and past the people sent
 before they are there. Up to 4.5 m/s, in proportion: 1.5 more people wanted for each m/s, one sent every 0.25 s instead of 0.4, on a
 way of 50 m at most instead of 70 (`GTPPassBy::AtSpeed`). In the model, on the run measured in the game along rue de la République
 (5.2 m/s, where it gives 10.2 people seen as the game's log did): 14.0, and 15.4 instead of 11.6 the other way; walking, 15.2 instead
@@ -404,6 +404,16 @@ window or in talk. Log: the end of "crowd: street", `within 30 m N at most, N pu
 fourteenth person, never under three quarters: hair in strands from 20 m to 15, a pose every frame from 15 m to 11, 20 a second from
 25 m to 19. It moves by a tenth a second at most (`GTPPassBy::CareShare`). Shadows and levels of detail stay as they are. Log: the end
 of "crowd: bodies". Neither compiled nor seen in the game when written.
+
+**The nearest in the picture are posed at every image, nobody else (`-CrowdPoses=0`: by distance alone; `-CrowdPoses=<how many>`).** Counted
+by the engine while people ran past the player (etape-2r, 45 people within 30 m): the game thread went from 12 to 18 ms and the picture to
+52 images a second. The crowd's own decisions had not moved (1.2 ms, then 1.0): 17 poses an image had become 46, at about 0.2 ms each
+with their waits, a third of them those of cars. All the people around were posed as if they were seen, those behind the camera too, for
+the engine takes who casts a shadow for somebody seen. Now the 8 nearest in the picture are posed at every image, the next 8 at every
+second one, the others 12 to 20 times a second, and those behind him 12 (20 within 5 m, their shadow may show); by distance as before when
+that is less (`GTPPoseShare.h`, `tools/pedestrians/pose_share_test.cpp`). In the model: 21 poses an image, then 11, when 45 people run past;
+45, then 17, in a crowd within 15 m. The foot measures only read bodies posed at every image. Log: "crowd: poses: N bodies posed a frame",
+with the share of frames under 58 a second. Neither compiled nor seen in the game when written.
 
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was

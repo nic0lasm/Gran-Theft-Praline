@@ -150,7 +150,7 @@ bool UGTPPunchTestSubsystem::IsClear(const UGTPCrowdSubsystem& Crowd, const ACha
 
 bool UGTPPunchTestSubsystem::Choose(UGTPCrowdSubsystem& Crowd, ACharacter& Hero)
 {
-	FVector At, Along;
+	FVector At = FVector::ZeroVector, Along = FVector::ForwardVector;
 	int32 Found = INDEX_NONE;
 	for (int32 Each = 0; Each < GTPPunchTestLocal::PlacesAFrame && NextPlace < Places.Num() && Found == INDEX_NONE; ++Each, ++NextPlace)
 	{

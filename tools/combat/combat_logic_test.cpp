@@ -456,6 +456,93 @@ static void TestMelee()
 	CHECK(!Reaches(100.f, 0.f, 300.f, S.RangeCm, 55.f) && !Reaches(100.f, 0.f, -300.f, S.RangeCm, 55.f)); // another floor
 }
 
+/** A blow at somebody who walks, the fighter going at Speed: does it land? As the game steps it (60 images a second). */
+static bool BlowLands(bool bAided, float Speed, float X, float Y, float WalkX, float WalkY, float LandsIn, float* MostSpeed = nullptr, float* MostAccel = nullptr)
+{
+	using namespace GTPMelee;
+	const FAid Aid;
+	const float Deg = 57.29578f, Dt = 1.f / 60.f;
+	float Yaw = 0.f, HeroX = 0.f, HeroY = 0.f, Vx = Speed, Vy = 0.f;
+	auto Off = [&]() { return std::remainder(std::atan2(Y - HeroY, X - HeroX) * Deg - Yaw, 360.f); };
+	auto Away = [&]() { return std::hypot(X - HeroX, Y - HeroY); };
+	const bool bChosen = bAided && AidReaches(Aid, Away(), Off(), Speed, LandsIn, false);
+	for (float Left = LandsIn; Left > 0.f; Left -= Dt)
+	{
+		if (bChosen)
+		{
+			const float Turn = Aid.TurnDegPerSecond * Dt;
+			Yaw += std::clamp(static_cast<float>(Off()), -Turn, Turn);
+			const float Wanted = AidSpeed(Aid, Away(), Speed, Left), Share = 1.f - std::exp(-Dt / Aid.Ease), A = Away();
+			const float Dx = A > 1.f ? (X - HeroX) / A * Wanted - Vx : -Vx, Dy = A > 1.f ? (Y - HeroY) / A * Wanted - Vy : -Vy;
+			Vx += Dx * Share;
+			Vy += Dy * Share;
+			if (MostAccel)
+			{
+				*MostAccel = std::max(*MostAccel, std::hypot(Dx, Dy) * Share);
+			}
+		}
+		if (MostSpeed)
+		{
+			*MostSpeed = std::max(*MostSpeed, std::hypot(Vx, Vy));
+		}
+		HeroX += Vx * Dt;
+		HeroY += Vy * Dt;
+		X += WalkX * Dt;
+		Y += WalkY * Dt;
+	}
+	return Reaches(Away(), Off(), 0.f, FSettings().RangeCm, 55.f);
+}
+
+static void TestAid()
+{
+	using namespace GTPMelee;
+	const FAid Aid;
+	FFighter F;
+	float Spent = 0.f;
+	CHECK(F.GetWindupLeft() == 0.f);
+	F.Input(EInput::Attack, 100.f, Spent);
+	CHECK(std::fabs(F.GetWindupLeft() - FSettings().WindupSeconds) < 1e-4f);
+	F.Tick(0.05f, 100.f, Spent);
+	CHECK(std::fabs(F.GetWindupLeft() - FSettings().WindupSeconds + 0.05f) < 1e-4f);
+
+	// Nobody far, nobody behind, except the one he was hitting; a runner reaches further.
+	CHECK(AidReaches(Aid, 200.f, 60.f, 0.f, 0.2f, false) && !AidReaches(Aid, 215.f, 60.f, 0.f, 0.2f, false) && AidReaches(Aid, 240.f, 60.f, 500.f, 0.2f, false));
+	CHECK(!AidReaches(Aid, 100.f, 130.f, 0.f, 0.2f, false) && AidReaches(Aid, 100.f, -130.f, 0.f, 0.2f, true) && !AidReaches(Aid, 100.f, 170.f, 0.f, 0.2f, true));
+	CHECK(AidScore(150.f, 5.f) < AidScore(100.f, -80.f));                       // ahead rather than beside
+	CHECK(AidSpeed(Aid, 70.f, 500.f, 0.2f) == 0.f);                             // close enough: he stops
+	CHECK(AidSpeed(Aid, 900.f, 0.f, 0.2f) == Aid.StepSpeed && AidSpeed(Aid, 900.f, 500.f, 0.f) == 500.f * Aid.RunFactor);
+
+	// People all around the fighter, walking any way: share of the blows that land, standing, walking and at a run.
+	for (const float Speed : {0.f, 200.f, 500.f})
+	{
+		int With = 0, Without = 0, Reachable = 0, Lost = 0;
+		float Fastest = 0.f, Jerk = 0.f;
+		for (int Side = -90; Side <= 90; Side += 15)
+		{
+			for (float Away = 60.f; Away <= 240.f; Away += 20.f)
+			{
+				if (!AidReaches(Aid, Away, static_cast<float>(Side), Speed, 0.2f, false))
+				{
+					continue;
+				}
+				for (int Way = 0; Way < 360; Way += 30)
+				{
+					const float A = Side / 57.29578f, W = Way / 57.29578f;
+					const float X = Away * std::cos(A), Y = Away * std::sin(A), Wx = 140.f * std::cos(W), Wy = 140.f * std::sin(W);
+					const bool bOne = BlowLands(true, Speed, X, Y, Wx, Wy, 0.2f, &Fastest, &Jerk), bOther = BlowLands(false, Speed, X, Y, Wx, Wy, 0.2f);
+					++Reachable;
+					With += bOne ? 1 : 0;
+					Without += bOther ? 1 : 0;
+					Lost += bOther && !bOne ? 1 : 0;
+				}
+			}
+		}
+		std::printf("aid at %.0f cm/s: %d of %d blows land, %d without; %d lost by it; fastest %.0f cm/s, most change in one image %.0f\n", Speed, With, Reachable, Without, Lost, Fastest, Jerk);
+		CHECK(With > Reachable * 8 / 10 && With > Without && Lost * 50 <= Reachable);
+		CHECK(Fastest <= AidMostSpeed(Aid, Speed) + 1.f);
+	}
+}
+
 static void TestCover()
 {
 	using namespace GTPCover;
@@ -556,6 +643,7 @@ int main()
 	TestArsenal();
 	TestMelee();
 	TestPunchFit();
+	TestAid();
 	TestCover();
 	TestBalance();
 	if (Failures)

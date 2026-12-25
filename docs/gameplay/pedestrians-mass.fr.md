@@ -415,7 +415,7 @@ personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
 Quand il vient d'arriver (le départ, une mission, un hôpital : un saut de plus de 60 m), la rue elle-même est remplie dans la
 première seconde, avant qu'il ne la voie, à partir de 8 m ; ensuite les gens vont et viennent comme ci-dessus.
 
-**Devant un joueur qui court (`-CrowdRunAhead=0` pour revenir).** Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
+**Devant un joueur qui court (`-CrowdRunAhead=1`, éteint par défaut depuis les premiers films).** Les films se contredisent : une paire donne 11,5 personnes vues avec et 15,8 sans ; dans l'autre, le joueur « avec » est resté contre un mur toute la seconde moitié, et sur les 30 s d'avant, où les deux suivent le même chemin, 14,0 avec et 10,4 sans. À comparer de nouveau, deux fois chacun, sur un trajet sans mur (« crowd: put back » écrit où il est : deux lignes au même endroit, il est arrêté). Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
 avant qu'ils y soient. Jusqu'à 4,5 m/s, en proportion : 1,5 personne de plus voulue par m/s, un envoi toutes les 0,25 s au lieu de 0,4,
 sur un chemin de 50 m au plus au lieu de 70 (`GTPPassBy::AtSpeed`). Dans le modèle, sur la course mesurée en jeu rue de la République
 (5,2 m/s, où il donne 10,2 personnes vues comme le journal du jeu) : 14,0, et 15,4 au lieu de 11,6 dans l'autre sens ; en marchant, 15,2
@@ -436,6 +436,17 @@ conversation. Journal : la fin de « crowd: street », `within 30 m N at most, N
 habituelles).** Jusqu'à la quatorzième personne environ, jamais moins des trois quarts : cheveux en mèches de 20 m à 15, une pose à
 chaque image de 15 m à 11, 20 par seconde de 25 m à 19. Cela bouge d'un dixième par seconde au plus (`GTPPassBy::CareShare`). Ombres et
 niveaux de détail restent tels quels. Journal : la fin de « crowd: bodies ». Ni compilé ni vu en jeu à l'écriture.
+
+**Seuls les plus proches dans l'image reçoivent une pose à chaque image (`-CrowdPoses=0` : selon la distance seule ; `-CrowdPoses=<combien>`).** Compté
+par le moteur pendant que des gens couraient autour du joueur (etape-2r, 45 personnes à moins de 30 m) : le fil de jeu passait de 12 à
+18 ms et l'image à 52 par seconde. Les décisions de la foule n'avaient pas bougé (1,2 ms, puis 1,0) : 17 poses par image étaient devenues
+46, à environ 0,2 ms chacune avec leurs attentes, un tiers étant celles des voitures. Tous les gens autour recevaient une pose comme
+s'ils étaient vus, ceux derrière la caméra aussi, car le moteur compte comme vu celui qui projette une ombre. Maintenant les 8 plus
+proches dans l'image ont une pose à chaque image, les 8 suivants une image sur deux, les autres 12 à 20 fois par seconde, et ceux derrière
+lui 12 fois (20 à moins de 5 m, leur ombre peut se voir) ; selon la distance comme avant quand cela fait moins (`GTPPoseShare.h`,
+`tools/pedestrians/pose_share_test.cpp`). Dans le modèle : 21 poses par image, puis 11, quand 45 personnes courent autour de lui ; 45, puis 17,
+dans une foule à moins de 15 m. Les mesures des pieds ne lisent que les corps qui ont une pose à chaque image. Journal : « crowd: poses:
+N bodies posed a frame », avec la part des images sous 58 par seconde. Ni compilé ni vu en jeu à l'écriture.
 
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui

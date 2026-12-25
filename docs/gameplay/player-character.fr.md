@@ -574,6 +574,10 @@ l'assertion.
   `-PlayerVisualNoControllers` les laisse vides. Ligne : `body anim ...: <variable> (<classe>) given ...` ou
   `left empty ...`. Non prouvé : si le blueprint les recherche à chaque image, les avertissements restent, et la ligne
   donne leur classe pour la suite.
+  Lu dans neuf journaux du 25/12/2026 : elles viennent toujours, 4 par image. « In not an UClass » dit, à notre lecture, que ces deux
+  noms sont des variables locales de la fonction `UpdateRetargetProfile`, que rien ne peut remplir du dehors.
+  `DefaultEngine.ini` limite maintenant le journal des scripts aux erreurs (`[Core.Log]`, `LogScript=Error`) ;
+  `-LogCmds="LogScript Warning"` ramène les avertissements.
 - **`combat: player respawned at None`** n'était pas un échec : aucun point d'hôpital dans la carte, donc le départ du
   joueur. La ligne dit maintenant `respawned at the player start (no hospital point in the map)`. Une par passe est
   attendue (une étape `wasted`).

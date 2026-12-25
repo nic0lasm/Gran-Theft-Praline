@@ -117,6 +117,49 @@ inline bool Reaches(float Away, float Side, float FeetUp, float RangeCm, float H
 	return Away <= RangeCm && std::fabs(Side) <= HalfAngleDeg && std::fabs(FeetUp) <= MostUpCm;
 }
 
+/**
+ * The help a player's blow gets: from the click to the blow he turns to the nearest person his step can reach, and takes
+ * that step. The blow itself is judged as before (Reaches): whoever moves out of the way is missed.
+ */
+struct FAid
+{
+	/** How close the blow wants to be when it lands, and where the step stops (cm, middle to middle). */
+	float ReachCm = 125.f;
+	float StopShortCm = 80.f;
+	/** The step of somebody who stands; who runs keeps his speed, and a little more (cm/s). */
+	float StepSpeed = 400.f;
+	float RunFactor = 1.2f;
+	/** How far off the way he faces somebody may be; and the one he has just been hitting (degrees). */
+	float HalfAngleDeg = 100.f;
+	float AgainHalfAngleDeg = 150.f;
+	float TurnDegPerSecond = 900.f;
+	/** Time constant of the change of speed (s). */
+	float Ease = 0.05f;
+};
+
+inline float AidMostSpeed(const FAid& A, float SpeedCmS)
+{
+	return std::max(A.StepSpeed, SpeedCmS * A.RunFactor);
+}
+
+/** May the blow go to him? Away, Side: as for Reaches; SpeedCmS: of the fighter; LandsIn: seconds to the blow. */
+inline bool AidReaches(const FAid& A, float Away, float Side, float SpeedCmS, float LandsIn, bool bAgain)
+{
+	return std::fabs(Side) <= (bAgain ? A.AgainHalfAngleDeg : A.HalfAngleDeg) && Away <= A.ReachCm + AidMostSpeed(A, SpeedCmS) * std::max(0.f, LandsIn);
+}
+
+/** The lowest is chosen: near, and ahead rather than beside (a centimetre a degree). */
+inline float AidScore(float Away, float Side)
+{
+	return Away + std::fabs(Side);
+}
+
+/** The speed towards him that brings the fighter where the blow wants him, no more than he can (cm/s). */
+inline float AidSpeed(const FAid& A, float Away, float SpeedAtClick, float WindupLeft)
+{
+	return std::clamp((Away - A.StopShortCm) / std::max(WindupLeft, 0.03f), 0.f, AidMostSpeed(A, SpeedAtClick));
+}
+
 /** What a step produced. */
 struct FStep
 {
@@ -161,6 +204,8 @@ public:
 	}
 	bool IsBusy() const { return Phase != EPhase::Idle && Phase != EPhase::Guard; }
 	const FSettings& GetSettings() const { return S; }
+	/** Seconds before the blow lands; 0 when none is on its way. */
+	float GetWindupLeft() const { return Phase == EPhase::Windup ? std::max(0.f, WindupLength() - PhaseTime) : 0.f; }
 
 	/**
 	 * Feeds one input. Stamina is what the fighter has now; StaminaSpent returns what
