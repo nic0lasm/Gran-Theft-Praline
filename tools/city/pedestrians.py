@@ -25,11 +25,14 @@ Rules:
   linked by straight edges: kind "crossing" where three roads or more meet (the
   walker looks out for cars there), kind "join" where a street just continues.
 
+With --join 100 a street cut at the edge of that area is followed up to 100 m from
+the buildings when it leads to another street there, so that fewer end on nothing.
+
 Edges are undirected: a walker enters one by either end. kind: 0 sidewalk,
 1 pedestrian street, 2 crossing, 3 join.
 
   python3 tools/city/pedestrians.py [--zone presqu-ile] [--focus rue-de-la-republique] \
-      [--map L_City_RueDeLaRepublique]
+      [--join 100] [--map L_City_RueDeLaRepublique]
 """
 
 import argparse
@@ -133,6 +136,42 @@ def build_walkways(features, extent_m=None):
     return link_junctions(edges)
 
 
+def _lines(geometry):
+    return [g for g in getattr(geometry, "geoms", [geometry]) if g.geom_type == "LineString" and g.length >= MIN_WALK_M]
+
+
+def join_streets(features, area, wider):
+    """Road features cut to area, and followed past it, as far as wider, wherever that leads to another street.
+
+    Cut at area alone, most side streets stop in the middle of nothing: whoever walks there turns
+    round at the end, before the player's eyes, and nobody can come in by it. A street followed past
+    area which still ends on nothing is cut at area as before: no longer dead ends instead of short ones."""
+    parts = []
+    for feat in features:
+        if not walkable(feat["properties"]):
+            continue
+        for coords in feat["geometry"]["coordinates"]:
+            if len(coords) >= 2:
+                line = LineString([c[:2] for c in coords])
+                parts += [[feat["properties"], g, True] for g in _lines(line.intersection(wider))]
+    again = True
+    while again:
+        again = False
+        meet = {}
+        for _, line, _ in parts:
+            for end in (line.coords[0], line.coords[-1]):
+                meet[node_key(end)] = meet.get(node_key(end), 0) + 1
+        kept = []
+        for props, line, is_long in parts:
+            if is_long and min(meet[node_key(line.coords[0])], meet[node_key(line.coords[-1])]) < 2:
+                again = True
+                kept += [[props, g, False] for g in _lines(line.intersection(area))]
+            else:
+                kept.append([props, line, is_long])
+        parts = kept
+    return [{"properties": props, "geometry": {"type": "MultiLineString", "coordinates": [list(line.coords)]}} for props, line, _ in parts]
+
+
 def link_junctions(edges):
     """Straight link edges between the walkway ends meeting at one junction."""
     ends = {}
@@ -226,10 +265,10 @@ def preview(edges, path, size=2048):
     img.save(path)
 
 
-def focus_area_m(gen):
+def focus_area_m(gen, buffer_m=AREA_BUFFER_M):
     with open(os.path.join(gen, "buildings_gen.csv"), encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    return unary_union([Point(float(r["cx"]), float(r["cy"])).buffer(AREA_BUFFER_M, 8) for r in rows])
+    return unary_union([Point(float(r["cx"]), float(r["cy"])).buffer(buffer_m, 8) for r in rows])
 
 
 def focus_extent_cm(gen):
@@ -246,12 +285,18 @@ def main():
     ap.add_argument("--focus", default="rue-de-la-republique")
     ap.add_argument("--roads", help="roads.geojson to read instead of the zone's")
     ap.add_argument("--map", help="map name: copy the walkways into the game for this map")
+    ap.add_argument("--join", type=float, default=0.0, metavar="METRES",
+                    help="follow the streets cut at %.0f m from the buildings up to so many metres where that joins another one" % AREA_BUFFER_M)
     args = ap.parse_args()
     base = os.path.join(REPO, "assets", "geo", "processed", args.zone)
     gen = os.path.join(base, "gen", args.focus)
     with open(args.roads or os.path.join(base, "roads.geojson"), encoding="utf-8") as f:
         roads = json.load(f)["features"]
-    edges = build_walkways(roads, focus_area_m(gen))
+    area = focus_area_m(gen)
+    if args.join > AREA_BUFFER_M:
+        edges = build_walkways(join_streets(roads, area, focus_area_m(gen, args.join)))
+    else:
+        edges = build_walkways(roads, area)
     out = os.path.join(gen, "pedestrians")
     meta = write(edges, out, focus_extent_cm(gen))
     preview(edges, os.path.join(out, "walkways.png"))

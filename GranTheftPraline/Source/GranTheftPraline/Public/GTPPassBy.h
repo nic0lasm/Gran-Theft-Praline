@@ -26,12 +26,17 @@ struct FSettings
 	int Wanted = 14;
 	float Within = 5000.f;
 	/** Who is sent for walks this far at most before he is there; within so many seconds he counts as on his way. */
-	float Longest = 5000.f;
-	float OnHisWay = 30.f;
+	float Longest = 7000.f;
+	float OnHisWay = 50.f;
 	/** One at a time, and not in a row: the street fills, it is not switched on. */
 	float Every = 0.4f;
-	/** Draws for one of them; each one that is good otherwise asks for two lines of sight at most. */
-	int Tries = 8;
+	/** Draws for one of them, the nearest way first; no more than Asked are looked at, two lines of sight each at most. */
+	int Tries = 16;
+	int Asked = 8;
+	/** Places looked at to find one he sees, each time he looks elsewhere. */
+	int Looks = 8;
+	/** When he has just come (a mission, a hospital, the start), they are put in the street itself, no nearer than this. */
+	float AtOnceFrom = 800.f;
 	/** Taken from there: not seen for so long, and no nearer to the player than this. */
 	float Unseen = 4.f;
 	float TakenFrom = 4000.f;
@@ -49,6 +54,59 @@ inline GTPWalk::FPoint PlaceLookedAt(const GTPWalk::FPoint& Player, const GTPWal
 	return {Player.X + Look.X * Far, Player.Y + Look.Y * Far};
 }
 
+inline bool IsWalkway(const GTPWalk::FGraph& G, int Id)
+{
+	const GTPWalk::EKind Kind = G.Edges[static_cast<std::size_t>(Id)].Kind;
+	return G.IsValidEdge(Id) && (Kind == GTPWalk::EKind::Sidewalk || Kind == GTPWalk::EKind::Pedestrian);
+}
+
+/**
+ * The place of a walkway the player sees which is nearest to Place: straight before him there may be a house, and people
+ * sent behind it are lost. Sight: the picture, as far as it counts. Looks at Asked places at most (bIsSeen), 4 m from one
+ * another at least; when he sees none of them, Place itself.
+ */
+inline GTPWalk::FPoint PlaceSeen(const GTPWalk::FGraph& G, const GTPWalk::FSight& Sight, const GTPWalk::FPoint& Place, float Least, int Asked,
+	const std::function<bool(const GTPWalk::FPoint&)>& bIsSeen)
+{
+	std::vector<std::pair<float, GTPWalk::FPoint>> Places;
+	for (std::size_t E = 0; E < G.Edges.size(); ++E)
+	{
+		const GTPWalk::FEdge& Each = G.Edges[E];
+		if (!IsWalkway(G, static_cast<int>(E)) || GTPWalk::Distance(Each.Points.front(), Sight.Eye) > Each.Length + Sight.Far)
+		{
+			continue;
+		}
+		for (float S = std::min(200.f, Each.Length * 0.5f); S < Each.Length; S += 400.f)
+		{
+			GTPWalk::FPoint At, Way;
+			GTPWalk::SampleEdge(Each, S, At, Way);
+			if (GTPWalk::IsLookedAt(Sight, At) && GTPWalk::Distance(At, Sight.Eye) >= Least)
+			{
+				Places.emplace_back(GTPWalk::Distance(At, Place), At);
+			}
+		}
+	}
+	std::sort(Places.begin(), Places.end(), [](const auto& A, const auto& B) { return A.first < B.first; });
+	std::vector<GTPWalk::FPoint> Hidden;
+	for (const auto& Each : Places)
+	{
+		if (static_cast<int>(Hidden.size()) >= Asked)
+		{
+			break;
+		}
+		if (std::any_of(Hidden.begin(), Hidden.end(), [&Each](const GTPWalk::FPoint& P) { return GTPWalk::Distance(P, Each.second) < 400.f; }))
+		{
+			continue;
+		}
+		if (bIsSeen(Each.second))
+		{
+			return Each.second;
+		}
+		Hidden.push_back(Each.second);
+	}
+	return Place;
+}
+
 /** The ways to one place of a walkway, from all around it. */
 class FWays
 {
@@ -56,7 +114,7 @@ public:
 	/** Finds the walkway nearest to Place, 40 m off at most, and the way to there from everywhere within Longest. */
 	void Look(const GTPWalk::FGraph& G, const GTPWalk::FPoint& Place, float Longest)
 	{
-		Asked = Place;
+		Where = Place;
 		Edge = -1;
 		Edges.clear();
 		Weights.clear();
@@ -141,7 +199,7 @@ public:
 		}
 	}
 
-	bool Serves(const GTPWalk::FPoint& Place, float Slack) const { return !Left.empty() && GTPWalk::Distance(Place, Asked) <= Slack; }
+	bool Serves(const GTPWalk::FPoint& Place, float Slack) const { return !Left.empty() && GTPWalk::Distance(Place, Where) <= Slack; }
 	bool IsEmpty() const { return Edges.empty(); }
 
 	/** The way from somebody to the place looked at, the way he walks now; NoWay further than was looked for. */
@@ -165,10 +223,11 @@ public:
 		{
 			return false;
 		}
+		std::vector<std::pair<float, GTPWalk::FWalker>> Drawn;
 		for (int Try = 0; Try < S.Tries; ++Try)
 		{
-			const float Drawn = Rng.Next() * Weights.back();
-			const std::size_t At = std::min(static_cast<std::size_t>(std::upper_bound(Weights.begin(), Weights.end(), Drawn) - Weights.begin()), Edges.size() - 1);
+			const float Share = Rng.Next() * Weights.back();
+			const std::size_t At = std::min(static_cast<std::size_t>(std::upper_bound(Weights.begin(), Weights.end(), Share) - Weights.begin()), Edges.size() - 1);
 			const GTPWalk::FEdge& E = G.Edges[static_cast<std::size_t>(Edges[At])];
 			const float From = Rng.Range(0.f, E.Length);
 			const float ByA = From + Left[static_cast<std::size_t>(E.NodeA)];
@@ -181,6 +240,13 @@ public:
 			New.Edge = Edges[At];
 			New.bForward = ByB < ByA;
 			New.S = New.bForward ? From : E.Length - From;
+			Drawn.emplace_back(std::min(ByA, ByB), New);
+		}
+		std::sort(Drawn.begin(), Drawn.end(), [](const auto& A, const auto& B) { return A.first < B.first; });
+		int Asked = 0;
+		for (auto& Each : Drawn)
+		{
+			GTPWalk::FWalker& New = Each.second;
 			New.SpeedScale = 1.f + Rng.Range(-Walk.WalkSpeedSpread, Walk.WalkSpeedSpread);
 			GTPWalk::PickLateral(G, New, Rng);
 			New.Lateral = New.LateralTarget;
@@ -188,9 +254,13 @@ public:
 			{
 				GTPWalk::PickLane(G, New, Rng, Walk);
 			}
-			GTPWalk::FPoint Where, Way;
-			GTPWalk::Locate(G, New, Where, Way);
-			if (GTPWalk::Distance(Where, Player) < Least || !GoOn(G, New, Rng, Walk) || (bMayStand && !bMayStand(Where)))
+			GTPWalk::FPoint Stands, Way;
+			GTPWalk::Locate(G, New, Stands, Way);
+			if (GTPWalk::Distance(Stands, Player) < Least || !GoOn(G, New, Rng, Walk))
+			{
+				continue;
+			}
+			if (bMayStand && (Asked++ >= S.Asked || !bMayStand(Stands)))
 			{
 				continue;
 			}
@@ -201,12 +271,6 @@ public:
 	}
 
 private:
-	static bool IsWalkway(const GTPWalk::FGraph& G, int Id)
-	{
-		const GTPWalk::EKind Kind = G.Edges[static_cast<std::size_t>(Id)].Kind;
-		return G.IsValidEdge(Id) && (Kind == GTPWalk::EKind::Sidewalk || Kind == GTPWalk::EKind::Pedestrian);
-	}
-
 	/** Gives him somewhere to go whose shortest way leads by the place looked at. */
 	bool GoOn(const GTPWalk::FGraph& G, GTPWalk::FWalker& W, GTPWalk::FRng& Rng, const GTPWalk::FSettings& Walk) const
 	{
@@ -232,7 +296,7 @@ private:
 		return false;
 	}
 
-	GTPWalk::FPoint Asked;
+	GTPWalk::FPoint Where;
 	int Edge = -1;
 	float Along = 0.f;
 	/** By node: the way left to the place, NoWay further than was asked for. */
@@ -269,20 +333,29 @@ public:
 		People[Who].SentAt = Now;
 		People[Who].bNear = false;
 	}
+	/** Put before him at once. */
+	void PutNear(std::size_t Who, double Now)
+	{
+		People[Who].SeenAt = Now;
+		People[Who].bNear = true;
+	}
 	/** The player looks elsewhere now: he is on his way to nowhere that counts. */
 	void GiveUp(std::size_t Who) { People[Who].SentAt = -1000.0; }
 	/** Put somewhere else by others: what was known of him is not. */
 	void Forget(std::size_t Who) { People[Who] = FOne(); }
 
 	bool IsOnHisWay(std::size_t Who, double Now, const FSettings& S) const { return Now - People[Who].SentAt < static_cast<double>(S.OnHisWay); }
-	bool MayTake(std::size_t Who, double Now, const FSettings& S) const
+	/** bAnybody: he has just come, nothing he saw counts but the street before him. */
+	bool MayTake(std::size_t Who, double Now, const FSettings& S, bool bAnybody = false) const
 	{
-		return !IsOnHisWay(Who, Now, S) && !People[Who].bNear && Now - People[Who].SeenAt > static_cast<double>(S.Unseen);
+		return bAnybody ? !People[Who].bNear : !IsOnHisWay(Who, Now, S) && !People[Who].bNear && Now - People[Who].SeenAt > static_cast<double>(S.Unseen);
 	}
 	int CountNear() const
 	{
 		return static_cast<int>(std::count_if(People.begin(), People.end(), [](const FOne& One) { return One.bNear; }));
 	}
+	/** Is there room for one more in the street he looks at? */
+	bool IsShort(double Now, const FSettings& S) const { return CountNear() + CountOnTheirWay(Now, S) < S.Wanted; }
 	int CountOnTheirWay(double Now, const FSettings& S) const
 	{
 		int Count = 0;

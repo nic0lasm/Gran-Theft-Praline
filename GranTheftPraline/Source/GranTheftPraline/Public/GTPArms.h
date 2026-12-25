@@ -146,9 +146,10 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	case EGesture::Pockets:
 		Right.bUsed = true;
 		Right.From = EFrom::Hips;
-		Right.Wrist = {4.f, 20.f, 3.f};
-		Right.Elbow = {-0.8f, 0.8f, -0.5f};
-		Right.Fingers = {0.3f, -0.12f, -0.95f};
+		// The elbow goes back, hardly out: further out he looked as if he had his hands on his hips.
+		Right.Wrist = {3.f, 19.f, 0.f};
+		Right.Elbow = {-1.f, 0.3f, -0.3f};
+		Right.Fingers = {0.35f, -0.1f, -0.93f};
 		Right.Palm = {0.f, -1.f, 0.f};
 		break;
 	case EGesture::Film:
