@@ -299,7 +299,7 @@ FText UGTPCreditsMenuWidget::GetHeading() const
 
 FText UGTPCreditsMenuWidget::GetSubtitle() const
 {
-	static const char* Lines[] = {"credits.project", "credits.engine", "credits.data_ign", "credits.data_osm",
+	static const char* Lines[] = {"credits.project", "credits.engine", "credits.data_ign", "credits.data_osm", "credits.photos",
 		"credits.content_epic", "credits.content_cc0", "credits.tools", "credits.thanks"};
 	FString Out;
 	for (const char* Key : Lines)

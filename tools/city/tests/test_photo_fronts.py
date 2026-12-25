@@ -1,7 +1,9 @@
 """Panels of the photographed fronts (tools/city/photo_fronts): relief, atlas and file format."""
 
+import csv
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -326,6 +328,28 @@ class PhotoFronts(unittest.TestCase):
             for s in b.get("fronts", [dict(b, front=0, windows=[])]):       # a ground floor alone has no fronts
                 for u0, y0, u1, y1 in s["windows"] + s["shop"] + s.get("blind", []):
                     self.assertTrue(u0 < u1 and y0 < y1, (name, s["front"]))
+
+    def test_every_street_picture_has_its_author_and_licence(self):
+        with open(os.path.join(HERE, "credits.csv"), encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual({r["licence"] for r in rows}, {"Licence Ouverte 2.0", "CC BY-SA 4.0"})
+        self.assertTrue(all(r["author"] and r["date"] for r in rows))
+        folder = os.path.join(HERE, "blocks")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                used = set(re.findall(r'"([0-9a-f]{8})(?:-[0-9a-f-]{27})?"', f.read()))
+            known = {r["picture"][:8] for r in rows if name[:-5] in r["blocks"].split()}
+            self.assertEqual(used - known, set(), name)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_a_face_on_a_poster_is_blurred_and_nothing_around_it(self):
+        img = np.random.default_rng(2).integers(0, 255, (80, 60, 3)).astype(np.uint8)
+        before = img.copy()
+        build.veil(img[20:60, 15:45])
+        inside = np.ones((80, 60), bool)
+        inside[20:60, 15:45] = False
+        self.assertTrue((img == before)[inside].all())
+        self.assertLess(img[32:48, 24:36].std(), before[32:48, 24:36].std() / 3)
 
 
 if __name__ == "__main__":

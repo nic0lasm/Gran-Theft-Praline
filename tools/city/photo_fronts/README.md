@@ -48,6 +48,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      from another front of the block, `tile` repeats a piece of plain wall this wide;
    - `letters`: a name that no picture shows sharp, written again: `box`, `text`, `ink`, `type` of
      letters, and `plain`, the stretch of the same fascia that covers the old ones;
+   - `blur`: `[u0, y0, u1, y1]` around each face on a poster. The passers-by and the number plates are blurred at the
+     source, the adverts are not: look at the finished ground floors before a delivery;
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
@@ -101,6 +103,8 @@ Tests: `python3 tools/city/tests/test_photo_fronts.py`.
 ## Sources and licences
 
 The pictures stay out of Git, like the other generated city data; only these scripts and the
-measurements are committed. Credits to keep with any build that shows them: Métropole de Lyon and
-IGN (Licence Ouverte), ecartip, and nuxper_np, olimago, benoitdd (Panoramax, CC BY-SA 4.0).
+measurements are committed. `credits.csv` gives the author, the date and the licence of each street picture:
+add a line there for every new one. Credits to keep with any build that shows them: Métropole de Lyon,
+IGN and ecartip (Licence Ouverte 2.0), nuxper_np (Panoramax, CC BY-SA 4.0). A texture with a picture of
+nuxper_np in it is itself under CC BY-SA 4.0. The same credits are in `THIRD_PARTY_NOTICES` and on the credits screen.
 The shop signs are part of the photographs of the street.

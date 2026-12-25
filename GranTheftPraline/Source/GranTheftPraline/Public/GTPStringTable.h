@@ -112,6 +112,7 @@ inline constexpr FStringEntry Entries[] = {
 	{"credits.engine", "Moteur : Unreal Engine 5, Epic Games.", "Engine: Unreal Engine 5, Epic Games."},
 	{"credits.data_ign", "Plan de la ville : IGN BD TOPO et LiDAR HD, Métropole de Lyon (Licence Ouverte Etalab 2.0).", "City layout: IGN BD TOPO and LiDAR HD, Metropole de Lyon (Licence Ouverte Etalab 2.0)."},
 	{"credits.data_osm", "Données OpenStreetMap : les contributeurs d'OpenStreetMap (ODbL 1.0).", "OpenStreetMap data: OpenStreetMap contributors (ODbL 1.0)."},
+	{"credits.photos", "Façades, photos Panoramax : Métropole de Lyon, IGN, ecartip (Licence Ouverte 2.0) ; nuxper_np (CC BY-SA 4.0), recadrées et assemblées.", "House fronts, Panoramax photos: Metropole de Lyon, IGN, ecartip (Licence Ouverte 2.0); nuxper_np (CC BY-SA 4.0), cropped and joined."},
 	{"credits.content_epic", "Animations et contenus : Game Animation Sample, Megascans et Fab (Epic Games).", "Animation and content: Game Animation Sample, Megascans and Fab (Epic Games)."},
 	{"credits.content_cc0", "Objets et textures libres : Poly Haven (CC0).", "Free objects and textures: Poly Haven (CC0)."},
 	{"credits.tools", "Outils : Tripo, Blender, GPT Image.", "Tools: Tripo, Blender, GPT Image."},
