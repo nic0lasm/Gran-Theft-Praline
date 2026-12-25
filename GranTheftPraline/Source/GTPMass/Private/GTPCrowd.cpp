@@ -1942,8 +1942,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			}
 			else if (bLife && !bAtErrand && W.Walker.Pause > 0.f)
 			{
-				// Who stops for an accident or a gun looks at it.
-				D = GTPWalk::Facing(Graph, W.Walker);
+				// Who stops for an accident or a gun looks at it, from where he is seen.
+				D = GTPWalk::Facing(Graph, W.Walker, GTPWalk::FPoint{W.Aside.X + W.Beside.X, W.Aside.Y + W.Beside.Y});
 			}
 			const float Target = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
 			if (bEase)
@@ -2468,7 +2468,8 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 				++RunawaysAtPlayer;
 			}
 		}
-		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings);
+		const GTPWalk::FPoint Seen{At.X + W->Beside.X, At.Y + W->Beside.Y};
+		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, Seen, Player, DeltaTime, Settings);
 		if (Went == GTPNature::EWent::Hits)
 		{
 			HitPlayer(Index, *W);
@@ -2522,14 +2523,15 @@ void UGTPCrowdSubsystem::HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W
 	}
 	++BlowsBack;
 	// From where he is seen, before him: a step back in time or behind him, and the fist meets nobody.
-	const FVector To = Player->GetActorLocation() - Actor->GetActorLocation();
-	const float Away = static_cast<float>(To.Size2D());
-	const float Heading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)));
+	const FVector From = Actor->GetActorLocation();
+	const FVector Where = Player->GetActorLocation();
 	const GTPNature::FBlows Rules;
-	const bool bMeets = Away <= Rules.Reach && FMath::Abs(To.Z) < 200.0 && FMath::Abs(FMath::FindDeltaAngleDegrees(W.Yaw, Heading)) < 50.f;
+	float Away = 0.f, Side = 0.f;
+	const bool bMeets = GTPNature::Meets(GTPWalk::FPoint{static_cast<float>(From.X), static_cast<float>(From.Y)}, W.Yaw,
+		GTPWalk::FPoint{static_cast<float>(Where.X), static_cast<float>(Where.Y)}, Rules, &Away, &Side) && FMath::Abs(Where.Z - From.Z) < 200.0;
 	const bool bHit = bMeets && UGTPCombatMeleeComponent::Strike(*Actor, *Player, Rules.Damage, false);
 	BlowsBackHit += bHit ? 1 : 0;
-	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s hits back from %.0f cm: %s"), *Actor->GetName(), Away, bHit ? TEXT("on the player") : TEXT("missed"));
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s hits back from %.0f cm, %.0f degrees off: %s"), *Actor->GetName(), Away, Side, bHit ? TEXT("on the player") : TEXT("missed"));
 }
 
 void UGTPCrowdSubsystem::LookForGun(float DeltaTime)
@@ -2953,6 +2955,7 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		const float Heading = FMath::DegreesToRadians(W->Yaw);
 		Body.VX = W->Speed * FMath::Cos(Heading);
 		Body.VY = W->Speed * FMath::Sin(Heading);
+		Body.PlayerGap = W->Act.Do == GTPNature::EDo::Fight && !W->Act.IsWaiting() ? GTPNature::FBlows().Room : 0.f;
 		if (Body.bFresh || Now >= NearWallLook[At])
 		{
 			// Four times a second each, not all in the same frame.
@@ -3191,6 +3194,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			NearActors[Slot]->SetDetail(false, false, -1);
 			NearActors[Slot]->SetActorLocation(FVector(0.f, 0.f, -100000.f), false, nullptr, ETeleportType::TeleportPhysics);
 			NearLast[Slot] = NearEntity[Slot];
+			if (FGTPCrowdWalkerFragment* Left = WalkerOf(NearEntity[Slot]))
+			{
+				Left->Beside = GTPWalk::FPoint();
+			}
 			NearFreeSince[Slot] = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 			NearEntity[Slot] = INDEX_NONE;
 		}
@@ -3380,6 +3387,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 		const GTPBodySpace::FBody& Room = NearSpace[static_cast<std::size_t>(Slot)];
 		const FVector Drawn(W->Location.X + Room.PushX, W->Location.Y + Room.PushY, W->GroundZ);
+		W->Beside = GTPWalk::FPoint{Room.PushX, Room.PushY};
 		if (PlayerCarReaches(Drawn))
 		{
 			HitByPlayerVehicle(Slot);

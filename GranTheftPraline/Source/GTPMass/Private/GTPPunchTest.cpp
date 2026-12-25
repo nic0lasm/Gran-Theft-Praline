@@ -202,6 +202,8 @@ bool UGTPPunchTestSubsystem::Choose(UGTPCrowdSubsystem& Crowd, ACharacter& Hero)
 	Crowd.Settle(W);
 	W.bNewHere = false;
 	Kept = W.Walker;
+	// He stands there: let go, he does not finish a step.
+	Kept.Pace = 0.f;
 	PersonPlace = At;
 	UsedPlaces.Add(At);
 	const FVector Looks = At + Along * (Case == ECase::FromBehind ? -1000.0 : 1000.0);
@@ -426,6 +428,7 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 			Struck.Add(PersonIndex);
 			Blows.Reset();
 			BlowsBack = 0;
+			ThrownBefore = Crowd->BlowsBack;
 			DamageBack = 0.f;
 			bHeld = true;
 			Places.Reset();
@@ -540,7 +543,7 @@ void UGTPPunchTestSubsystem::Tick(float DeltaTime)
 	if (Stage == EStage::Hits && Since > GTPPunchTestLocal::HitsFor[static_cast<int32>(Case)])
 	{
 		const UGTPThreatResponseComponent* Fear = Body->FindComponentByClass<UGTPThreatResponseComponent>();
-		Close(false, FString::Printf(TEXT("%s; he stands, %.0f cm away, does %d, runs %.1f s, fear state %d, %d blow(s) back"), *Told, Away, static_cast<int32>(W->Act.Do), W->Walker.FleeTimeLeft,
-			Fear ? static_cast<int32>(Fear->GetState()) : -1, BlowsBack));
+		Close(false, FString::Printf(TEXT("%s; he stands, %.0f cm away, does %d, runs %.1f s, fear state %d, %d blow(s) thrown back, %d on the hero"), *Told, Away, static_cast<int32>(W->Act.Do), W->Walker.FleeTimeLeft,
+			Fear ? static_cast<int32>(Fear->GetState()) : -1, Crowd->BlowsBack - ThrownBefore, BlowsBack));
 	}
 }

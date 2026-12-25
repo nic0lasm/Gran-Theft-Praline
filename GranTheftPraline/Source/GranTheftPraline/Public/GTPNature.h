@@ -373,13 +373,33 @@ struct FBlows
 	/** He begins a blow from this near, and it hits from this near. */
 	float From = 120.f;
 	float Reach = 145.f;
+	/** And no further to the side of where he faces (degrees). */
+	float Side = 50.f;
 	/** He comes as near as this, once the other is further than From, along his walkway and across it only. */
 	float Near = 95.f;
+	/** Who comes nearer than this to him makes him step back: a fist needs its room. */
+	float Room = 80.f;
 	float Speed = 190.f;
 	float Damage = 6.f;
 	/** So many blows taken, and he has had enough. */
 	int Enough = 4;
 };
+
+/** Does the fist of somebody seen at From and turned to Yaw (degrees) meet whoever stands at Other? */
+inline bool Meets(const GTPWalk::FPoint& From, float Yaw, const GTPWalk::FPoint& Other, const FBlows& B, float* OutAway = nullptr, float* OutSide = nullptr)
+{
+	const float Away = GTPWalk::Distance(From, Other);
+	const float Side = std::remainder(std::atan2(Other.Y - From.Y, Other.X - From.X) * 57.29578f - Yaw, 360.f);
+	if (OutAway)
+	{
+		*OutAway = Away;
+	}
+	if (OutSide)
+	{
+		*OutSide = Side;
+	}
+	return Away <= B.Reach && std::fabs(Side) < B.Side;
+}
 
 /** What he does about it now, on his walker. */
 struct FAct
@@ -458,6 +478,11 @@ inline bool Tell(FAct& Act, GTPWalk::FWalker& W, EEvent Event, ENature Nature, c
 	if (!Heeds(Act, W, Event))
 	{
 		return false;
+	}
+	if (Event == EEvent::Struck)
+	{
+		// The blow stops him short: the step he was at would take him through whoever hits him.
+		W.Pace = 0.f;
 	}
 	if (Event == EEvent::Struck && Act.Do == EDo::Fight)
 	{

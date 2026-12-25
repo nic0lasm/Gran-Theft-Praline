@@ -565,6 +565,11 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 6 points de vie ; la garde et l'esquive du joueur comptent (`UGTPCombatMeleeComponent::Strike`). Il s'arrête au bout de 8 à 14 s, ou
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
+Le 25 décembre sur le PC, une passante a rendu neuf coups sans toucher personne. Frappée au milieu d'un pas, elle le finissait, dans
+le joueur ; elle était dessinée repoussée à côté de lui, et se tournait vers lui depuis sa place sur le graphe, jusqu'à un quart de
+tour à côté. Un coup coupe maintenant le pas, qui regarde quelque chose se tourne depuis l'endroit où on le voit, et qui se bat garde
+80 cm avec le joueur au lieu de 62. La ligne de journal dit de combien de degrés le coup était à côté. `nature_test.cpp` joue la
+scène des deux façons.
 
 **Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
 d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans

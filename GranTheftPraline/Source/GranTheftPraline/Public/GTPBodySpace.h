@@ -74,6 +74,8 @@ struct FBody
 	float WallY = 0.f;
 	float OutX = 0.f;
 	float OutY = 0.f;
+	/** The room he keeps from the player when it is not FSettings::PlayerGap: he fights him. 0: as everybody. */
+	float PlayerGap = 0.f;
 	/** Just given to this person: put out of the wall at once, nobody saw him there. */
 	bool bFresh = true;
 };
@@ -232,15 +234,16 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 		{
 			float PX = 0.f;
 			float PY = 0.f;
+			const float Gap = B.PlayerGap > 0.f ? B.PlayerGap : S.PlayerGap;
 			const float D = std::hypot(Player.X - B.X - B.PushX, Player.Y - B.Y - B.PushY);
-			if (Aside(B, Player.X, Player.Y, 0.f, 0.f, S.PlayerGap, 1.f, static_cast<int>(I), S, PX, PY))
+			if (Aside(B, Player.X, Player.Y, 0.f, 0.f, Gap, 1.f, static_cast<int>(I), S, PX, PY))
 			{
 				MX += PX;
 				MY += PY;
-				Most = D < S.PlayerGap ? S.PlayerPushSpeed * Time : Most;
+				Most = D < Gap ? S.PlayerPushSpeed * Time : Most;
 				bHeld = true;
 			}
-			bHeld |= D < S.PlayerGap + S.Slack;
+			bHeld |= D < Gap + S.Slack;
 			float RX = 0.f;
 			float RY = 0.f;
 			const float Off = FromRunner(B, Player, S, RX, RY);

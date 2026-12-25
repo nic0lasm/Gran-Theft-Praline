@@ -59,6 +59,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
 	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
+	/** His body is drawn this far from Location, for the room people keep (GTPBodySpace.h); zero without a body. */
+	GTPWalk::FPoint Beside;
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
 	float Speed = 0.f;

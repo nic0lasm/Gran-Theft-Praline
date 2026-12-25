@@ -522,6 +522,10 @@ without leaving his walkway, and hits with one hand then the other, every 1 to 2
 dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when the player is 6 m away, in a car or down, and runs
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
+On the PC on 25 December one of them hit back nine times and met nobody. She had been hit in the middle of a step and finished it,
+into the player; she was drawn pushed aside of him, and turned to him from where the graph had her, up to a quarter turn off. A blow
+now stops the step short, whoever looks at something is turned to it from where he is seen, and a fighter keeps 80 cm from the player
+instead of 62. The log line gives how many degrees off the blow was. `nature_test.cpp` plays the scene both ways.
 
 **A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
 these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of
