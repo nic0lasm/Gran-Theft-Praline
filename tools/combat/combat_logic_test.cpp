@@ -425,6 +425,12 @@ static void TestMelee()
 	CHECK(CanTakedown(S, 100.f, 150.f, true, true, false));    // stunned: any side
 	CHECK(!CanTakedown(S, 300.f, 0.f, true, false, false));    // too far
 	CHECK(!CanTakedown(S, 100.f, 0.f, false, false, true));    // armed and aiming
+
+	// Who a blow reaches, as the game asks it (140 cm, 55 degrees on either side).
+	CHECK(Reaches(100.f, 0.f, 0.f, S.RangeCm, 55.f) && Reaches(62.f, -54.f, -15.f, S.RangeCm, 55.f));
+	CHECK(!Reaches(S.RangeCm + 1.f, 0.f, 0.f, S.RangeCm, 55.f));                                    // too far
+	CHECK(!Reaches(100.f, 56.f, 0.f, S.RangeCm, 55.f) && !Reaches(100.f, -170.f, 0.f, S.RangeCm, 55.f)); // beside, behind
+	CHECK(!Reaches(100.f, 0.f, 300.f, S.RangeCm, 55.f) && !Reaches(100.f, 0.f, -300.f, S.RangeCm, 55.f)); // another floor
 }
 
 static void TestCover()

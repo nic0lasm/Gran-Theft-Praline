@@ -368,3 +368,12 @@ No bullet had ever hit anybody on his feet: 1,907 shots by officers in the logs 
 - **Dosage**: the player takes 30 % of a bullet (45 before); officers shoot wider at somebody who runs (twice) and close by (`GTPPoliceTactics::TargetSpread`), 0.7 s apart at least, 0.8 s after getting out at the earliest. No shot at one star. Worked out by `tools/combat/bullet_body_test.cpp`, not played: standing in the open at 15 m from two officers, 36 s in the worst fight of twenty; if they run up to 2 m, 16 s; four stars and three officers, 8 s; five stars, 5 s. Running, about twice as long.
 - **Seen**: blood, a red arc in the middle of the screen on the side the shot came from, the ring of health, at the wheel too.
 - **Log**, every 10 s of fire: `police: 14 shots at the player, 5 on him (0 through his car), 29 damage, health 71 %`. `-PoliceBullets=0`: the officers' bullets go through him, as before. `-BulletsHitPeople=0`: everybody's.
+
+## Fists meet people (2026-12-25)
+
+No fist had ever met a passer-by: 292 blows in the logs of one evening's tests, all in the air. The search asked the collision for bodies, and a passer-by has none (nor had he for the bullets, above). `FindStrikeTarget` now also looks at the passers-by by their place: 140 cm from middle to middle, 55 degrees on either side of the way the hero faces, feet within 90 cm of his in height, nothing solid of the town between the two chests; the nearest one takes it. The hidden, the fallen and the dead are left out. The crowd already knew what to do with a blow (`OnBlow`): it had never been told of one.
+
+- A takedown from behind has no clip of its own: the person fell before anybody had moved. The heavy blow is played and the fall comes when the fist lands.
+- The push of a blow is level; it pointed at the ground for a passer-by.
+- **Log**, a line a blow: "melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92", or "melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off".
+- `-FistsHitPeople=0`: characters only, as before. Not compiled nor played when written.

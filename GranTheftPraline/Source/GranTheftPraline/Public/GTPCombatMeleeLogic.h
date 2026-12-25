@@ -103,6 +103,15 @@ inline FPunchFit FitPunch(float Length, float HitAt, float LandsIn, float After,
 	return Fit;
 }
 
+/**
+ * Does a blow reach somebody? Away: from the middle of one to the middle of the other, on the ground (cm); Side: how far
+ * off the way the fighter faces (degrees); FeetUp: how much higher his feet are (somebody on a balcony is not hit).
+ */
+inline bool Reaches(float Away, float Side, float FeetUp, float RangeCm, float HalfAngleDeg, float MostUpCm = 90.f)
+{
+	return Away <= RangeCm && std::fabs(Side) <= HalfAngleDeg && std::fabs(FeetUp) <= MostUpCm;
+}
+
 /** What a step produced. */
 struct FStep
 {
