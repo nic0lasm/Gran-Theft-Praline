@@ -400,6 +400,10 @@ Aucun coup de poing n'avait jamais touché un passant : 292 coups dans les journ
 - **Journal**, une ligne par coup : « melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92 », ou « melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off ».
 - `-FistsHitPeople=0` : les personnages seulement, comme avant. Ni compilé ni joué à l'écriture.
 
+## Un coup donné en courant (25/12/2026)
+
+Filmé : en courant, un seul coup enlevait 99 points sur 100 et couchait la personne, deux fois sur trois. C'était la mise à terre par derrière : un passant marche, le dos à celui qui arrive en courant, et n'a rien remarqué. Maintenant, qui arrive à plus de 300 cm/s ne surprend personne (`GTPMelee::CanTakedown`) : s'approcher par derrière en marchant assomme toujours, arriver en courant donne un coup avec son poids derrière, jusqu'à 9 points de plus à 450 cm/s (`DamageAtSpeed`) : 17 au lieu de 8, assez pour faire chanceler et plier comme un coup lourd, pas pour coucher. Le troisième d'une suite couche comme avant. Aucune voiture n'était en cause : le journal écrivait « car at 17 km/h » pour la poussée du coup lui-même ; il dit maintenant « no car, pushed at ». `-RunningBlows=0` : comme avant. Ni compilé ni vu en jeu à l'écriture.
+
 ## Les poings essayés tout seuls (25/12/2026)
 
 `-Pedestrians=mass -PunchTest` essaie les poings du héros sur les passants sans personne au clavier (`GTPPunchTest.h`), 12 s après le début (`-PunchTestAfter=<secondes>`), vus de profil. Chaque cas prend la personne la plus proche qui marche seule sur un trottoir avec la place de se tenir à côté d'elle, met le héros à 90 cm, et la fait rester debout, tournée d'un côté, jusqu'à ce que les coups soient donnés :
