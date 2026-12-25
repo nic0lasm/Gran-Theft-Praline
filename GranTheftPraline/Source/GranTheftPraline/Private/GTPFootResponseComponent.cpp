@@ -1,6 +1,7 @@
 #include "GTPFootResponseComponent.h"
 
 #include "GTPBreakableLogic.h"
+#include "GTPBreakables.h"
 #include "GTPCameraModeComponent.h"
 #include "GTPCombatMelee.h"
 #include "GTPLog.h"
@@ -40,22 +41,15 @@ namespace
 		{
 			return true;
 		}
-		const bool bTips = Body->ComponentHasTag(TEXT("GTP_Breakable_R"));
-		const bool bBreaks = Body->ComponentHasTag(TEXT("GTP_Breakable_C"));
-		if (!bTips && !bBreaks)
+		const UWorld* World = Body->GetWorld();
+		const UGTPBreakableSubsystem* Furniture = World ? World->GetSubsystem<UGTPBreakableSubsystem>() : nullptr;
+		GTPBreak::EKind Kind = GTPBreak::EKind::Fixed;
+		float MassKg = 0.f;
+		if (!Furniture || !Furniture->FindRule(*Body, Kind, MassKg))
 		{
 			return false;
 		}
-		float MassKg = bBreaks ? 100.f : 20.f;
-		for (const FName& Tag : Body->ComponentTags)
-		{
-			const FString Text = Tag.ToString();
-			if (Text.StartsWith(TEXT("GTP_MassKg=")))
-			{
-				MassKg = FMath::Max(1.f, FCString::Atof(*Text.RightChop(11)));
-			}
-		}
-		const GTPBreak::FResult Result = GTPBreak::Resolve(bBreaks ? GTPBreak::EKind::Breakable : GTPBreak::EKind::Tippable, MassKg, FootBlockHeroKg, FMath::Max(Speed, 200.f));
+		const GTPBreak::FResult Result = GTPBreak::Resolve(Kind, MassKg, FootBlockHeroKg, FMath::Max(Speed, 200.f));
 		return Result.Outcome == GTPBreak::EOutcome::Topple || Result.Outcome == GTPBreak::EOutcome::Break;
 	}
 
