@@ -346,6 +346,41 @@ def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1, anchor=None,
                                                    for a, b in zip(cuts, cuts[1:])]
 
 
+def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
+    """Along a narrow street, each bay from the picture that stands before it: `spec["strips"]`, [[to, picture],
+    ...] from left to right, and `spec["high_strips"]` for the storeys. The joints are where the block file
+    puts them, between two windows, because a balcony hides something else on each picture. The pictures must
+    have been placed together. Each one gets the light of its neighbour at their joint, or the third
+    value of its strip."""
+    strips = spec["strips"] if y0 == Y0 else spec["high_strips"]
+    cols = int(round(w["L"] * px))
+    out, left, gain = np.zeros((int(round((y1 - y0) * px)), cols, 3), np.float32), 0.0, 1.0
+    names, before = [], None
+    half = 0.06                        # m, half the width of the fade
+    u = (np.arange(cols) + 0.5) / px
+    for to, name, *own in strips:
+        i = next(i for i in poses if i.startswith(name))
+        pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px).astype(np.float32)
+        if before is not None:
+            near = np.s_[:, max(0, int((left - 0.8) * px)):int((left + 0.8) * px)]
+            level = lambda p: np.percentile(p[near].max(2), (30, 50, 70)).mean() + 1
+            gain = own[0] if own else np.clip(gain * level(before) / level(pic), 0.67, 1.5)
+        ramp = lambda at: np.clip((u - at) / (2 * half) + 0.5, 0, 1)
+        part = (ramp(left) if before is not None else 1.0) * (1 - ramp(to) if to < w["L"] else 1.0)
+        out += np.clip(pic * gain, 0, 255) * (np.ones(cols) * part)[None, :, None]
+        names.append([round(left, 2), round(min(to, w["L"]), 2), i[:8]])
+        before, left = pic, to
+    if y0 == Y0:
+        out = np.clip(out * np.array(spec.get("light", 1.0), np.float32), 0, 255)
+        for a, b, c, d, name in spec.get("patches", []):
+            i = next(i for i in poses if i.startswith(name))
+            pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px)
+            out = walk.patched(out, pic, [int(round(v)) for v in (a * px, (y1 - d) * px, c * px, (y1 - b) * px)], px).astype(np.float32)
+    elif "stone" in spec:
+        out = walk.even(np.clip(out, 0, 255).astype(np.uint8), y1, px, spec["stone"])
+    return np.clip(out, 0, 255).astype(np.uint8), names
+
+
 def paint_clear(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     """The same from pictures taken on foot, `spec["pictures"]`, the preferred one first (see walk.py).
     `spec["high_pictures"]`: others for the storeys, when the ground floor was taken from close by."""
@@ -419,9 +454,10 @@ if __name__ == "__main__":
                     continue
                 w = extend(w, *spec.get(k, {}).get("extend", (0, 0)))
                 s = spec.get(k, {}).get("street", {})
-                if "clear" in s:
+                if "clear" in s or "strips" in s:
+                    how = paint_strips if "strips" in s else paint_clear
                     for name, at in (("street", (G, Y0, Y1)), ("storeys", (PX, STOREYS, w["y_top"]))):
-                        img, used = paint_clear(w, images, known, s, *at)
+                        img, used = how(w, images, known, s, *at)
                         print(b, k, name, used, flush=True)
                         cv2.imwrite(os.path.join(a.src, "%s-%s-%d.png" % (b, name, k)), img)
                     continue

@@ -172,6 +172,22 @@ class PhotoFronts(unittest.TestCase):
         self.assertLess(np.abs(out.astype(int) - 160).max(), 14)
 
     @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_each_bay_comes_from_the_picture_before_it(self):
+        street = build.street
+        shown = {"aa": (90, 60, 30), "bb": (60, 40, 20), "cc": (120, 90, 60)}       # the second one is darker
+        real, street.view = street.view, lambda img, w, q, u0, u1, y0, y1, px: np.full(
+            (round((y1 - y0) * px), round((u1 - u0) * px), 3), shown[img], np.uint8)
+        try:
+            out, names = street.paint_strips(dict(L=9.0), lambda i: i, {k: None for k in shown},
+                                             {"strips": [[3.0, "aa"], [6.0, "bb"], [9.0, "cc", 0.5]]}, px=20)
+        finally:
+            street.view = real
+        self.assertEqual(names, [[0.0, 3.0, "aa"], [3.0, 6.0, "bb"], [6.0, 9.0, "cc"]])
+        self.assertTrue(np.abs(out[5, 20].astype(int) - (90, 60, 30)).max() <= 1)
+        self.assertTrue(np.abs(out[5, 90].astype(int) - (90, 60, 30)).max() <= 3)       # in the light of the first
+        self.assertTrue(np.abs(out[5, 150].astype(int) - (60, 45, 30)).max() <= 1)      # in its own
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_pictures_of_the_atlas_do_not_overlap(self):
         sizes = {0: (800, 2500), 1: (780, 1400), 2: (500, 1500), 3: (480, 2400), 4: (300, 900)}
         place, height = build.shelves(sizes)
