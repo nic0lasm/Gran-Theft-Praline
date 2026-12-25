@@ -208,6 +208,12 @@ public:
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** The box of the chassis' collision in the car's own space (cm); false: none yet. */
+	bool GetChassisBox(FBox& OutBox) const;
+
+	/** Street furniture went down under the car, which lost LossCmS (cm/s): the player's view shakes (UGTPBreakableSubsystem). */
+	void FeelFurniture(float LossCmS);
+
 	/** Signed forward speed, in km/h. */
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	float GetSpeedKmh() const;
@@ -824,6 +830,7 @@ private:
 	float NextDriveProbeTime = 0.f;
 	int32 PoliceProbeLines = 0;
 	int32 GroundHitsSinceProbe = 0;
+	int32 FixedHitsTold = 0;
 	float LaunchTime = -1.f;
 	bool bLaunch50Logged = false;
 	float TopSpeedKmh = 0.f;

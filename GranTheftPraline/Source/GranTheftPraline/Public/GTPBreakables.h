@@ -6,8 +6,16 @@
 #include "GTPBreakables.generated.h"
 
 class AActor;
+class AGTPVehicle;
 class AStaticMeshActor;
 class UHierarchicalInstancedStaticMeshComponent;
+class UPrimitiveComponent;
+
+namespace GTPCarFurniture
+{
+struct FOutline;
+struct FShove;
+}
 
 GRANTHEFTPRALINE_API DECLARE_LOG_CATEGORY_EXTERN(LogGTPBreakables, Log, All);
 
@@ -28,6 +36,11 @@ GRANTHEFTPRALINE_API DECLARE_LOG_CATEGORY_EXTERN(LogGTPBreakables, Log, All);
  *   GTP_BrokenTopMesh=<asset path> optional: the part that falls, thrown as a physics body
  *   (with BrokenMesh alone, e.g. a bent sign, the instance is only replaced, no body)
  * Nothing runs when no component carries a tag. -Breakables=0 turns it off.
+ *
+ * Cars (GTPCarFurniture.h, 25 December): the outline of the thing is met, not the middle of its foot; once down it
+ * touches no car, neither body nor wheels, and is shoved ahead and aside by rule; and a component without a tag whose
+ * mesh is tagged elsewhere follows the same rule (the benches added to place Bellecour had none and stopped a car dead).
+ * -CarFurniture=0 goes back.
  */
 UCLASS(Config = Game)
 class GRANTHEFTPRALINE_API UGTPBreakableSubsystem : public UWorldSubsystem
@@ -41,6 +54,9 @@ public:
 
 	int32 GetThrownCount() const { return Thrown.Num(); }
 	int32 GetTotalBroken() const { return TotalHit; }
+
+	/** The kind and the mass of what Body holds, when it is furniture that gives way. */
+	bool FindRule(const UPrimitiveComponent& Body, GTPBreak::EKind& OutKind, float& OutMassKg) const;
 
 protected:
 	/** Physics bodies alive at once; the oldest is removed beyond this. */
@@ -87,7 +103,15 @@ private:
 	void RefreshImpactors();
 	void Check();
 	void SpawnFixed(UHierarchicalInstancedStaticMeshComponent* Source, UStaticMesh* Mesh, const FTransform& Transform);
-	void Hit(FGroup& Group, int32 InstanceIndex, const FVector& Direction, float ClosingCmS, float ImpactorMassKg, AActor* Impactor);
+	/** Blow: how it leaves under a car (GTPCarFurniture.h), null for the older rule. True: it gave way. */
+	bool Hit(FGroup& Group, int32 InstanceIndex, const FVector& Direction, float ClosingCmS, float ImpactorMassKg, AActor* Impactor, const GTPCarFurniture::FShove* Blow = nullptr);
+	void CheckCar(AGTPVehicle& Car, const FVector& Velocity, float MassKg);
+	/** What is down and in the car's way is shoved again: nothing else keeps them apart. */
+	void ShoveFallen(AGTPVehicle& Car, const GTPCarFurniture::FOutline& Outline, const FVector& Velocity, float MassKg, float LeadTime, double Low, double High);
+	/** The car gives up LossCmS, shakes and is heard. */
+	void TellCar(AGTPVehicle& Car, const FVector& Direction, float LossCmS, const FVector& Where, bool bFirst) const;
+	/** Neither the bodies nor the wheels of the cars meet it. */
+	static void LetCarsThrough(UPrimitiveComponent& Body);
 	int32 MaxLive() const;
 
 	TArray<FGroup> Groups;
@@ -95,5 +119,6 @@ private:
 	TArray<TWeakObjectPtr<AStaticMeshActor>> Thrown;
 	FTimerHandle CheckTimer;
 	float NextRefresh = 0.f;
+	bool bCarFurniture = true;
 	int32 TotalHit = 0;
 };

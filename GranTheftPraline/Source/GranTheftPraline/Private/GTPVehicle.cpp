@@ -1136,6 +1136,22 @@ FBox AGTPVehicle::CollisionBoxInComponent(USkeletalMeshComponent& Body, const FB
 	return Setup->AggGeom.CalcAABB(BoneInComponent);
 }
 
+bool AGTPVehicle::GetChassisBox(FBox& OutBox) const
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FBodyInstance* Chassis = Body ? Body->GetBodyInstance() : nullptr;
+	OutBox = Chassis ? CollisionBoxInComponent(*Body, *Chassis) : FBox(ForceInit);
+	return OutBox.IsValid ? true : false;
+}
+
+void AGTPVehicle::FeelFurniture(float LossCmS)
+{
+	if (bPlayerAssist)
+	{
+		ImpactShake = FMath::Max(ImpactShake, FMath::Clamp(LossCmS / 400.f, 0.08f, 0.5f));
+	}
+}
+
 float AGTPVehicle::WheelContactZ(const UChaosWheeledVehicleMovementComponent& Move, USkeletalMeshComponent& Body, float& OutMaxRaise) const
 {
 	OutMaxRaise = 0.f;
@@ -3363,6 +3379,15 @@ void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 		return;
 	}
 	LastImpactTime = Now;
+	// What does not give way under the player's car is named: a bench without a tag stopped it dead and no line said so.
+	if (FixedHitsTold < 20 && Cast<APlayerController>(GetController()) && OtherComp && !OtherCar)
+	{
+		++FixedHitsTold;
+		const UStaticMeshComponent* Fixed = Cast<UStaticMeshComponent>(OtherComp);
+		GTP_TRACE(LogGTPVehicle, TEXT("%s: hit %s of %s at %s, %.0f km/h lost, %.0f km/h now, normal %.2f %.2f %.2f, simulating %d"), *GetName(),
+			*GetNameSafe(Fixed ? Fixed->GetStaticMesh() : nullptr), *GetNameSafe(OtherActor), *Hit.ImpactPoint.ToCompactString(), DeltaV * 0.036f, GetSpeedKmh(),
+			Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z, OtherComp->IsSimulatingPhysics() ? 1 : 0);
+	}
 	const float HealthBefore = Health;
 	ApplyZoneDamage(ZoneFromWorldLocation(Hit.ImpactPoint), (DeltaV - MinImpactSpeed) * DamagePerImpactSpeed);
 	if (bWrecked && HealthBefore > 0.f)
