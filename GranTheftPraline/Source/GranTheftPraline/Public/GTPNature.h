@@ -65,6 +65,23 @@ inline ENature NatureOf(float Own)
 	return Part < 0.34f ? ENature::Timid : (Part < 0.60f ? ENature::Quiet : (Part < 0.70f ? ENature::Frozen : (Part < 0.83f ? ENature::Bold : ENature::Curious)));
 }
 
+/** The number nearest to Own, a hundredth away at most, of somebody with this nature: for a test, he stays who he looks. */
+inline float OwnWith(ENature Nature, float Own)
+{
+	for (int Step = 0; Step <= 110; ++Step)
+	{
+		for (const float Side : {1.f, -1.f})
+		{
+			const float Try = Own + Side * 0.0001f * static_cast<float>(Step);
+			if (Try >= 0.f && Try < 1.f && NatureOf(Try) == Nature)
+			{
+				return Try;
+			}
+		}
+	}
+	return Own;
+}
+
 /** And how he takes a gun held on him (GTPThreatLogic.h). */
 inline GTPThreat::ETemperament TemperamentOf(ENature Nature)
 {

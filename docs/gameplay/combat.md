@@ -377,3 +377,13 @@ No fist had ever met a passer-by: 292 blows in the logs of one evening's tests, 
 - The push of a blow is level; it pointed at the ground for a passer-by.
 - **Log**, a line a blow: "melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92", or "melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off".
 - `-FistsHitPeople=0`: characters only, as before. Not compiled nor played when written.
+
+## The fists tried by themselves (2026-12-25)
+
+`-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case takes the nearest person who walks alone on a sidewalk with standing room beside him, puts the hero at 90 cm from him, and makes that person stand and look one way until the blows are given:
+
+1. face to face, a combo of three blows: he falls at the third, not before;
+2. from behind, one blow: he falls;
+3. somebody given a bold nature (`GTPNature::OwnWith`), one light blow: his fist meets the hero within 14 s.
+
+The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.

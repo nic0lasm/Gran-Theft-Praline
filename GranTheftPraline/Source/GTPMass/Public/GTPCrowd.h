@@ -500,6 +500,9 @@ protected:
 	float RunAnimationSpeed = 340.f;
 
 private:
+	/** -PunchTest makes somebody stand in front of the hero (GTPPunchTest.h). */
+	friend class UGTPPunchTestSubsystem;
+
 	void Spawn(UWorld& InWorld);
 	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng);
 	/** -CrowdRing=0: a place is drawn in the whole city, sixty times a person and a frame, as before. */

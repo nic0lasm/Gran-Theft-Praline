@@ -276,6 +276,21 @@ int main()
 		P.Walker.S = 30000.f;
 		Check(Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 80.f, true, 0.5f, 0.5f) && P.Act.Do == EDo::Run, "hit on a crossing, even the bold runs", 0.0);
 	}
+	{
+		int Wrong = 0;
+		float Furthest = 0.f;
+		for (int Index = 0; Index < 1000; ++Index)
+		{
+			const float Own = static_cast<float>(Index) / 1000.f;
+			for (const ENature Nature : {ENature::Timid, ENature::Quiet, ENature::Frozen, ENature::Bold, ENature::Curious})
+			{
+				const float Other = OwnWith(Nature, Own);
+				Wrong += NatureOf(Other) != Nature ? 1 : 0;
+				Furthest = std::max(Furthest, std::fabs(Other - Own));
+			}
+		}
+		Check(Wrong == 0 && Furthest < 0.0111f, "anybody can be given any nature, and stays nearly who he is", Furthest);
+	}
 	std::printf(Failures == 0 ? "nature_test: all good\n" : "nature_test: %d FAILED\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }
