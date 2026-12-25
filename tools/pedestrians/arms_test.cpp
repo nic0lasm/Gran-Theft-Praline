@@ -100,6 +100,15 @@ int main()
 		Check(Most < 5.f, "...quick, without a jump (cm in a frame)", Most);
 	}
 
+	// Hands in the pockets, not on the hips: seen from before, the elbows stay near the line from the shoulder to the hand.
+	{
+		const FArm Arm = PoseOf(EGesture::Pocket, 0.f, 0.5f).Arms[1];
+		const FVec Shoulder{0.f, 17.f, 142.f};
+		const FBent Bent = Reach(Shoulder, Hips + Arm.Wrist, Upper, Fore, Arm.Elbow);
+		const float Out = Bent.Elbow.R - std::max(Shoulder.R, Bent.Wrist.R);
+		Check(Out < 5.f, "hands in the pockets: the elbow stands out by (cm)", Out);
+	}
+
 	// The phone at the ear, from the bone of the head: its top by the ear, its foot towards the mouth, beside the head and not
 	// in it, and seen before the fingers.
 	{
