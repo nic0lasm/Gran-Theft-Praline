@@ -741,8 +741,8 @@ bool AGTPPedestrian::StartRagdoll(const FVector& Launch, const AActor* By)
 	SetActorTickEnabled(true);
 	++GTPRagdollTally.Started;
 	GetWorldTimerManager().SetTimer(SettleTimer, this, &AGTPPedestrian::SettleRagdoll, 3.f, false);
-	GTP_TRACE(LogGTPPedestrians, TEXT("pedestrian %s: falls, leaves at %.0f cm/s along the ground and %.0f up (asked %.0f and %.0f), car at %.0f km/h"), *GetName(),
-		GTPImpact::Length2D(Leaves), Leaves.Z, Launch.Size2D(), Launch.Z, RagdollCarSpeed * 0.036f);
+	GTP_TRACE(LogGTPPedestrians, TEXT("pedestrian %s: falls, leaves at %.0f cm/s along the ground and %.0f up (asked %.0f and %.0f), %s at %.0f km/h"), *GetName(),
+		GTPImpact::Length2D(Leaves), Leaves.Z, Launch.Size2D(), Launch.Z, By ? TEXT("car") : TEXT("no car, pushed"), RagdollCarSpeed * 0.036f);
 	return true;
 }
 

@@ -55,6 +55,16 @@ struct FSettings
 	float MoreEach = 1.5f;
 	float EveryRunning = 0.25f;
 	float LongestRunning = 5000.f;
+	/**
+	 * Whole bodies close by cost the picture its pace. From so many seen within Close of him on (or FullNear within Within),
+	 * nobody more is sent, and of those nobody sees, nearer than ComingFrom, one at a time goes elsewhere, FurtherOff from him
+	 * at least. Nobody in view is touched. Full 0: no such limit.
+	 */
+	int Full = 14;
+	int FullNear = 22;
+	float Close = 3000.f;
+	float ComingFrom = 6000.f;
+	float FurtherOff = 7000.f;
 };
 
 /** The same at this speed (cm/s): little changes for who walks, all of it for who runs. */
@@ -330,6 +340,18 @@ private:
 	std::vector<float> Weights;
 };
 
+/**
+ * How far the whole care goes (hair in strands, a pose every frame), as a share of the usual distances: with more than Whole
+ * people around, only as far as that one of them (Reach: his distance over the usual one), never under Least, and it moves
+ * slowly, or hair would come and go as people pass each other. Reach over 1: nobody that far, the usual distances.
+ */
+inline float CareShare(float Share, float Reach, float DeltaTime, float Least = 0.75f, float PerSecond = 0.1f)
+{
+	const float Goal = std::min(1.f, std::max(Least, Reach));
+	const float Step = PerSecond * std::max(0.f, DeltaTime);
+	return Goal > Share ? std::min(Goal, Share + Step) : std::max(Goal, Share - Step);
+}
+
 /** Whether each of the crowd is seen, a few looked at in turn, and who is on his way. */
 class FWatch
 {
@@ -342,10 +364,11 @@ public:
 		Turn = Turn + 1 < People.size() ? Turn + 1 : 0;
 		return Turn;
 	}
-	void Saw(std::size_t Who, bool bSeen, bool bNear, double Now)
+	void Saw(std::size_t Who, bool bSeen, bool bNear, bool bClose, double Now)
 	{
 		FOne& One = People[Who];
 		One.bNear = bSeen && bNear;
+		One.bClose = One.bNear && bClose;
 		if (bSeen)
 		{
 			One.SeenAt = Now;
@@ -356,6 +379,7 @@ public:
 	{
 		People[Who].SentAt = Now;
 		People[Who].bNear = false;
+		People[Who].bClose = false;
 	}
 	/** Put before him at once. */
 	void PutNear(std::size_t Who, double Now)
@@ -378,8 +402,19 @@ public:
 	{
 		return static_cast<int>(std::count_if(People.begin(), People.end(), [](const FOne& One) { return One.bNear; }));
 	}
+	int CountClose() const
+	{
+		return static_cast<int>(std::count_if(People.begin(), People.end(), [](const FOne& One) { return One.bClose; }));
+	}
+	/** As many whole bodies before him as the picture can draw at its pace. */
+	bool IsFull(const FSettings& S) const { return S.Full > 0 && (CountClose() >= S.Full || CountNear() >= S.FullNear); }
 	/** Is there room for one more in the street he looks at? */
-	bool IsShort(double Now, const FSettings& S) const { return CountNear() + CountOnTheirWay(Now, S) < S.Wanted; }
+	bool IsShort(double Now, const FSettings& S) const { return CountNear() + CountOnTheirWay(Now, S) < S.Wanted && !IsFull(S); }
+	/** May he be put elsewhere to leave room: nobody has seen him for a while, sent there or not. */
+	bool MayGoElsewhere(std::size_t Who, double Now, const FSettings& S) const
+	{
+		return !People[Who].bNear && Now - People[Who].SeenAt > static_cast<double>(S.Unseen);
+	}
 	int CountOnTheirWay(double Now, const FSettings& S) const
 	{
 		int Count = 0;
@@ -396,6 +431,7 @@ private:
 		double SeenAt = -1000.0;
 		double SentAt = -1000.0;
 		bool bNear = false;
+		bool bClose = false;
 	};
 	std::vector<FOne> People;
 	std::size_t Turn = 0;

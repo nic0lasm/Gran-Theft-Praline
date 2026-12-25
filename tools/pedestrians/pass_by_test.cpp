@@ -219,6 +219,9 @@ struct FRun
 	double Mean = 0.0;
 	double Empty = 0.0; // part of the time with two people or fewer
 	double Crowded = 0.0; // part of the time with more than twice as many as wanted
+	double Close = 0.0; // people seen within 30 m
+	double TooMany = 0.0; // part of the time with more than 22 of them
+	int SentOff = 0;
 	double AtFirst = 0.0; // people seen after a second and a half
 	int Least = 1000;
 	int Most = 0;
@@ -231,11 +234,9 @@ struct FRun
 	double Away = 0.0; // people within 135 m of him but not near
 };
 
-/** Three hundred people around a player who stands and looks, or walks on at Speed for a while; bSend: as in the game. */
-FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, float Speed, bool bSend, bool bRunAhead, float Seconds, unsigned Seed)
+/** People (three hundred in the game) around a player who stands and looks, or walks on at Speed for a while; bSend: as in the game. */
+FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, float Speed, bool bSend, const GTPPassBy::FSettings& Base, std::size_t People, float Seconds, unsigned Seed)
 {
-	GTPPassBy::FSettings Base;
-	Base.bRunAhead = bRunAhead;
 	GTPPassBy::FSettings S = Base;
 	FSettings Walk;
 	Walk.bPurpose = true;
@@ -245,7 +246,7 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 	FWalkRing Ring;
 	Ring.Measure(G);
 	const std::vector<int> Nobody(Ring.NumParts(), 0);
-	std::vector<FWalker> Crowd(300);
+	std::vector<FWalker> Crowd(People);
 	Ring.Cut(G, Player, 2500.f, 13500.f);
 	int Tries = 0;
 	for (FWalker& W : Crowd)
@@ -333,7 +334,7 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 				const std::size_t Who = Watch.Next();
 				FPoint At, Way;
 				Locate(G, Crowd[Who], At, Way);
-				Watch.Saw(Who, IsSeen(At), Distance(At, Player) < S.Within && IsLookedAt(Picture, At), Now);
+				Watch.Saw(Who, IsSeen(At), Distance(At, Player) < S.Within && IsLookedAt(Picture, At), Distance(At, Player) < S.Close, Now);
 			}
 			const bool bDue = Now >= 0.4 && (bJustCome || Now >= NextSend);
 			if (bDue)
@@ -352,6 +353,33 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 					{
 						Watch.GiveUp(I);
 					}
+				}
+			}
+			if (bDue && !bJustCome && Watch.IsFull(S))
+			{
+				std::size_t Off = Crowd.size();
+				float Nearest = S.ComingFrom;
+				FPoint OffAt;
+				for (std::size_t I = 0; I < Crowd.size(); ++I)
+				{
+					FPoint At, Way;
+					Locate(G, Crowd[I], At, Way);
+					if (Watch.MayGoElsewhere(I, Now, S) && Distance(At, Player) >= 2500.f && Distance(At, Player) < Nearest)
+					{
+						Nearest = Distance(At, Player);
+						Off = I;
+						OffAt = At;
+					}
+				}
+				const auto MayStand = [&](const FPoint& Where) { return Distance(Where, Player) >= S.FurtherOff && !IsSeen(Where); };
+				if (Off < Crowd.size() && !IsSeen(OffAt) && Ring.Put(G, Player, Nobody, 0.f, 12, Rng, Walk, Crowd[Off], Tries, MayStand))
+				{
+					Watch.Forget(Off);
+					++Out.SentOff;
+					FPoint At, Way;
+					Locate(G, Crowd[Off], At, Way);
+					Out.Appeared += IsLookedAt(Sight, At) && !Houses.Hides(Player, At) ? 1 : 0;
+					Out.TakenInSight += IsLookedAt(Sight, OffAt) && !Houses.Hides(Player, OffAt) ? 1 : 0;
 				}
 			}
 			if (bDue && Watch.IsShort(Now, S))
@@ -391,12 +419,14 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 		Out.SlowestMs = std::max(Out.SlowestMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Began).count());
 		if (Frame % 15 == 0)
 		{
-			int Seen = 0, Around = 0;
+			int Seen = 0, Around = 0, Close = 0;
 			for (const FWalker& W : Crowd)
 			{
 				FPoint At, Way;
 				Locate(G, W, At, Way);
-				Seen += Distance(At, Player) < S.Within && IsLookedAt(Picture, At) && !Houses.Hides(Player, At) ? 1 : 0;
+				const bool bSeen = Distance(At, Player) < S.Within && IsLookedAt(Picture, At) && !Houses.Hides(Player, At);
+				Seen += bSeen ? 1 : 0;
+				Close += bSeen && Distance(At, Player) < S.Close ? 1 : 0;
 				Around += Distance(At, Player) < 13500.f ? 1 : 0;
 			}
 			if (Frame == 45)
@@ -413,6 +443,8 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 				Out.Mean += Seen;
 				Out.Empty += Seen <= 2 ? 1.0 : 0.0;
 				Out.Crowded += Seen > 2 * S.Wanted ? 1.0 : 0.0;
+				Out.Close += Close;
+				Out.TooMany += Close > 22 ? 1.0 : 0.0;
 				Out.Least = std::min(Out.Least, Seen);
 				Out.Most = std::max(Out.Most, Seen);
 				Out.Away += Around - Seen;
@@ -422,20 +454,25 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 	Out.Mean /= std::max(1, Looks);
 	Out.Empty /= std::max(1, Looks);
 	Out.Crowded /= std::max(1, Looks);
+	Out.Close /= std::max(1, Looks);
+	Out.TooMany /= std::max(1, Looks);
 	Out.Away /= std::max(1, Looks);
 	return Out;
 }
 
 /** The mean of six of them, the same walk each time with and without. */
-FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const FPoint& Look, float Speed, bool bSend, bool bRunAhead = true)
+FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const FPoint& Look, float Speed, bool bSend, const GTPPassBy::FSettings& Base = GTPPassBy::FSettings(), std::size_t People = 300)
 {
 	FRun All;
 	for (unsigned Seed = 1; Seed <= 6; ++Seed)
 	{
-		const FRun One = Play(G, Houses, Player, Look, Speed, bSend, bRunAhead, 150.f, Seed);
+		const FRun One = Play(G, Houses, Player, Look, Speed, bSend, Base, People, 150.f, Seed);
 		All.Mean += One.Mean / 6.0;
 		All.Empty += One.Empty / 6.0;
 		All.Crowded += One.Crowded / 6.0;
+		All.Close += One.Close / 6.0;
+		All.TooMany += One.TooMany / 6.0;
+		All.SentOff += One.SentOff;
 		All.AtFirst += One.AtFirst / 6.0;
 		All.Away += One.Away / 6.0;
 		All.Least = std::min(All.Least, One.Least);
@@ -452,8 +489,8 @@ FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const
 
 void Tell(const char* What, const FRun& R)
 {
-	std::printf("     %s: %.1f people seen within 50 m (%d to %d), two or fewer %.0f %% of the time, %.1f at first, eight after %.0f s at most; %.0f others around; %d sent in six times, %d appeared in sight, %d taken in sight; %d lines of sight and %.2f ms in a frame at most\n",
-		What, R.Mean, R.Least, R.Most, 100.0 * R.Empty, R.AtFirst, R.FillSeconds, R.Away, R.Sent, R.Appeared, R.TakenInSight, R.MostLines, R.SlowestMs);
+	std::printf("     %s: %.1f people seen within 50 m (%d to %d), two or fewer %.0f %% of the time, %.1f at first, eight after %.0f s at most; %.0f others around; %.1f within 30 m, over 22 %.1f %% of the time; %d sent in six times, %d put elsewhere, %d appeared in sight, %d taken in sight; %d lines of sight and %.2f ms in a frame at most\n",
+		What, R.Mean, R.Least, R.Most, 100.0 * R.Empty, R.AtFirst, R.FillSeconds, R.Away, R.Close, 100.0 * R.TooMany, R.Sent, R.SentOff, R.Appeared, R.TakenInSight, R.MostLines, R.SlowestMs);
 }
 } // namespace
 
@@ -496,6 +533,18 @@ int main(int Argc, char** Argv)
 		const GTPPassBy::FSettings Stands = GTPPassBy::AtSpeed(S, 0.f);
 		const GTPPassBy::FSettings Runs = GTPPassBy::AtSpeed(S, 520.f);
 		Check(Stands.Wanted == S.Wanted && Stands.Every == S.Every && Stands.Longest == S.Longest, "who stands: as it was", Stands.Wanted);
+		float Share = 1.f;
+		for (int Frame = 0; Frame < 60; ++Frame)
+		{
+			Share = GTPPassBy::CareShare(Share, 0.5f, 1.f / 60.f);
+		}
+		Check(std::abs(Share - 0.9f) < 0.001f, "the whole care goes less far with many around, slowly", Share);
+		for (int Frame = 0; Frame < 600; ++Frame)
+		{
+			Share = GTPPassBy::CareShare(Share, 0.5f, 1.f / 60.f);
+		}
+		Check(std::abs(Share - 0.75f) < 0.001f, "...never under three quarters", Share);
+		Check(GTPPassBy::CareShare(Share, 0.8f, 10.f) == 0.8f && GTPPassBy::CareShare(Share, 3.f, 10.f) == 1.f, "...and back, no further than usual", Share);
 		Check(Runs.Wanted == 21 && Runs.Every == S.EveryRunning && Runs.Longest == S.LongestRunning, "who runs: more people, sent sooner", Runs.Wanted);
 	}
 	const FPoint Player{51000.f, 48000.f};
@@ -509,7 +558,9 @@ int main(int Argc, char** Argv)
 		Check(After.Mean > 1.2 * Before.Mean && After.Empty <= Before.Empty, "more people in the street he looks at", After.Mean);
 		if (Speed > 200.f)
 		{
-			const FRun Same = Several(G, Houses, Player, {1.f, 0.f}, Speed, true, false);
+			GTPPassBy::FSettings AsHeStands;
+			AsHeStands.bRunAhead = false;
+			const FRun Same = Several(G, Houses, Player, {1.f, 0.f}, Speed, true, AsHeStands);
 			Tell("after, -CrowdRunAhead=0", Same);
 			Check(After.Mean > 1.15 * Same.Mean && After.Empty < Same.Empty + 0.03, "...and more yet before who runs, for his speed", After.Mean / Same.Mean);
 		}
@@ -518,6 +569,18 @@ int main(int Argc, char** Argv)
 		Check(After.Crowded < 0.01, "...not a crowd: more than 28 of them, part of the time", After.Crowded);
 		Check(After.Appeared == 0 && After.TakenInSight == 0, "...nobody appears nor vanishes before his eyes", After.Appeared);
 		Check(After.MostLines <= 2 * (40 + 1 + GTPPassBy::FSettings().Asked + GTPPassBy::FSettings().Looks), "...lines of sight in a frame", After.MostLines);
+	}
+	{
+		// Twice the people of the game: what a square or a busy crossing gives.
+		GTPPassBy::FSettings NoLimit;
+		NoLimit.Full = 0;
+		const FRun Before = Several(G, Houses, Player, {1.f, 0.f}, 0.f, true, NoLimit, 700);
+		const FRun After = Several(G, Houses, Player, {1.f, 0.f}, 0.f, true, GTPPassBy::FSettings(), 700);
+		Tell("a busy place, -CrowdCloseMost=0", Before);
+		Tell("a busy place, after            ", After);
+		Check(After.TooMany < 0.5 * Before.TooMany && After.TooMany < 0.05, "a busy place: more than 22 within 30 m, part of the time", After.TooMany);
+		Check(After.Mean >= 14.0, "...and still as many as wanted", After.Mean);
+		Check(After.Appeared == 0 && After.TakenInSight == 0, "...nobody appears nor vanishes before his eyes", After.Appeared);
 	}
 	std::printf("%s\n", Failures == 0 ? "pass_by_test: all good" : "pass_by_test: FAILED");
 	return Failures == 0 ? 0 : 1;

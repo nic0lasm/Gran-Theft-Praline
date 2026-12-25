@@ -73,6 +73,11 @@ struct FSettings
 	float TakedownRangeCm = 150.f;
 	/** "From behind" means within this half-angle of the target's back (degrees). */
 	float TakedownBehindHalfAngleDeg = 60.f;
+	/** He who comes faster than this is no surprise: his blow is a blow, with his weight behind it (cm/s). */
+	float TakedownMostSpeed = 300.f;
+	/** What a full run (RunSpeed) adds to a blow, none at TakedownMostSpeed: a light one makes stagger, it does not knock down. */
+	float RunSpeed = 450.f;
+	float RunDamage = 9.f;
 };
 
 /** How the clip of a punch is played for the fist to arrive when the blow lands. */
@@ -348,13 +353,19 @@ private:
 	bool bGuardHeld = false;
 };
 
+/** The damage of a blow given at this speed over the ground. */
+inline float DamageAtSpeed(const FSettings& S, float Damage, float SpeedCmS)
+{
+	return Damage + S.RunDamage * std::clamp((SpeedCmS - S.TakedownMostSpeed) / (S.RunSpeed - S.TakedownMostSpeed), 0.f, 1.f);
+}
+
 /**
  * Can the attacker neutralise the target in one move? Distance in cm; AngleFromBackDeg:
  * angle between the target's back direction and the direction toward the attacker
  * (0 = right behind). bAware: the target knows about the attacker (threat state Alarmed
- * or worse, or fighting).
+ * or worse, or fighting). SpeedCmS: how fast the attacker comes; at a run he takes nobody by surprise.
  */
-inline bool CanTakedown(const FSettings& S, float DistanceCm, float AngleFromBackDeg, bool bTargetStunned, bool bAware, bool bTargetArmedAndAiming)
+inline bool CanTakedown(const FSettings& S, float DistanceCm, float AngleFromBackDeg, bool bTargetStunned, bool bAware, bool bTargetArmedAndAiming, float SpeedCmS = 0.f)
 {
 	if (DistanceCm > S.TakedownRangeCm)
 	{
@@ -365,6 +376,6 @@ inline bool CanTakedown(const FSettings& S, float DistanceCm, float AngleFromBac
 		return true;
 	}
 	const bool bBehind = std::fabs(AngleFromBackDeg) <= S.TakedownBehindHalfAngleDeg;
-	return bBehind && !bAware && !bTargetArmedAndAiming;
+	return bBehind && SpeedCmS <= S.TakedownMostSpeed && !bAware && !bTargetArmedAndAiming;
 }
 } // namespace GTPMelee

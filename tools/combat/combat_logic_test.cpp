@@ -7,6 +7,7 @@
 #include "GTPCoverLogic.h"
 #include "GTPDamageLogic.h"
 #include "GTPHealthLogic.h"
+#include "GTPHitLogic.h"
 #include "GTPSurfaceLogic.h"
 #include "GTPWeaponLogic.h"
 
@@ -425,6 +426,28 @@ static void TestMelee()
 	CHECK(CanTakedown(S, 100.f, 150.f, true, true, false));    // stunned: any side
 	CHECK(!CanTakedown(S, 300.f, 0.f, true, false, false));    // too far
 	CHECK(!CanTakedown(S, 100.f, 0.f, false, false, true));    // armed and aiming
+
+	CHECK(CanTakedown(S, 100.f, 10.f, false, false, false, 200.f));  // walking up to him
+	CHECK(!CanTakedown(S, 100.f, 10.f, false, false, false, 500.f)); // running up to him: a blow like another
+	CHECK(CanTakedown(S, 100.f, 10.f, true, false, false, 500.f));   // stunned: whatever the speed
+
+	// A blow given at a run: no more at a walk, enough for a stagger, the light ones not for a fall.
+	CHECK(DamageAtSpeed(S, 8.f, 0.f) == 8.f && DamageAtSpeed(S, 8.f, 200.f) == 8.f);
+	for (const float Speed : {450.f, 500.f, 700.f})
+	{
+		for (int Blow = 0; Blow < 2; ++Blow)
+		{
+			GTPHit::FHitInfo Hit;
+			GTPHit::FState Body;
+			Hit.Damage = DamageAtSpeed(S, S.Damage[Blow], Speed);
+			Hit.HealthAfter = 100.f - Hit.Damage;
+			Hit.bMelee = true;
+			CHECK(GTPHit::Evaluate(Hit, Body, 10.0).Kind == GTPHit::EReaction::Stagger);
+			Hit.Damage = S.Damage[Blow];
+			Body = GTPHit::FState();
+			CHECK(GTPHit::Evaluate(Hit, Body, 10.0).Kind == GTPHit::EReaction::Flinch);
+		}
+	}
 
 	// Who a blow reaches, as the game asks it (140 cm, 55 degrees on either side).
 	CHECK(Reaches(100.f, 0.f, 0.f, S.RangeCm, 55.f) && Reaches(62.f, -54.f, -15.f, S.RangeCm, 55.f));

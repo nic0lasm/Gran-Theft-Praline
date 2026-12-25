@@ -378,15 +378,19 @@ No fist had ever met a passer-by: 292 blows in the logs of one evening's tests, 
 - **Log**, a line a blow: "melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92", or "melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off".
 - `-FistsHitPeople=0`: characters only, as before. Not compiled nor played when written.
 
+## A blow given at a run (2026-12-25)
+
+Filmed: at a run one blow took 99 of 100 points and laid the person down, two times out of three. It was the takedown from behind: a passer-by walks on, his back to who runs up to him, and has noticed nothing. Now who comes faster than 300 cm/s takes nobody by surprise (`GTPMelee::CanTakedown`): walking up to somebody from behind still knocks him out, running up to him gives a blow with his weight behind it, up to 9 points more at 450 cm/s (`DamageAtSpeed`): 17 instead of 8, enough to stagger and to bend him as a heavy blow does, not to lay him down. The third of a combo lays him down as before. The body never took a car for the cause: its log wrote "car at 17 km/h" for the push of the blow itself; it says "no car, pushed at" now. `-RunningBlows=0`: as before. Neither compiled nor seen in the game when written.
+
 ## The fists tried by themselves (2026-12-25)
 
-`-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case takes the nearest person who walks alone on a sidewalk with standing room beside him, puts the hero at 90 cm from him, and makes that person stand and look one way until the blows are given:
+`-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case makes its own scene: the nearest place of a walkway, up to 55 m away, with room for two and for the camera on level ground; somebody near is brought there, whatever he was at, the hero is put at 90 cm from him, the others within 3.5 m are put elsewhere out of sight. That person stands and looks one way until the blows are given (the first version waited for somebody alone on a sidewalk and found nobody in 90 s: rue de la République is a pedestrian street, which it left out):
 
 1. face to face, a combo of three blows: he falls at the third, not before;
 2. from behind, one blow: he falls;
 3. somebody given a bold nature (`GTPNature::OwnWith`), one light blow: his fist meets the hero within 14 s.
 
-The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.
+The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The keys and the mouse do nothing, the arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.
 
 ## Punching on the run (2026-12-25)
 

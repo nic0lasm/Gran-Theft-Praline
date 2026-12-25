@@ -57,6 +57,17 @@ static GTPPunchPose::EPart PartOf(const FString& Bone)
 	const bool bTrunk = Bone == TEXT("head") || (Bone.StartsWith(TEXT("spine_0")) && Bone.Len() == 8) || (Bone.StartsWith(TEXT("neck_0")) && Bone.Len() == 7);
 	return bTrunk ? GTPPunchPose::EPart::Trunk : GTPPunchPose::EPart::Follows;
 }
+
+/** How fast he comes, over the ground. -RunningBlows=0: as if he stood, whatever his speed (a blow in the back knocks out). */
+static float SpeedOf(const AActor& Striker)
+{
+	static const bool bCounts = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("RunningBlows="), Value);
+		return Value != 0;
+	}();
+	return bCounts ? static_cast<float>(Striker.GetVelocity().Size2D()) : 0.f;
+}
 } // namespace GTPMeleeLocal
 
 UGTPCombatMeleeComponent::UGTPCombatMeleeComponent()
@@ -572,7 +583,7 @@ bool UGTPCombatMeleeComponent::TryTakedown()
 	const UGTPThreatResponseComponent* Threat = Target->FindComponentByClass<UGTPThreatResponseComponent>();
 	const bool bAware = (Threat && Threat->GetState() != EGTPThreatState::Calm) || (TargetMelee && TargetMelee->IsBusy());
 	const float Distance = static_cast<float>(FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation()));
-	if (!GTPMelee::CanTakedown(S, Distance, AngleFromBack, bStunned, bAware, false))
+	if (!GTPMelee::CanTakedown(S, Distance, AngleFromBack, bStunned, bAware, false, GTPMeleeLocal::SpeedOf(*Owner)))
 	{
 		return false;
 	}
@@ -627,7 +638,7 @@ void UGTPCombatMeleeComponent::LandBlow(const GTPMelee::FStep& Step)
 		TakeDown(*Target);
 		return;
 	}
-	Strike(*Owner, *Target, Step.BlowDamage, Step.bHeavy);
+	Strike(*Owner, *Target, GTPMelee::DamageAtSpeed(Fighter.GetSettings(), Step.BlowDamage, GTPMeleeLocal::SpeedOf(*Owner)), Step.bHeavy);
 }
 
 bool UGTPCombatMeleeComponent::Strike(AActor& Striker, AActor& Target, float Damage, bool bHeavy)

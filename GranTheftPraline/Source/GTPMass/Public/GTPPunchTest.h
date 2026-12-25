@@ -20,9 +20,10 @@ struct FGTPCrowdWalkerFragment;
  *   1. face to face at 90 cm, a combo of three blows: he falls at the third;
  *   2. from behind, one blow: he falls;
  *   3. a bold one, one light blow: he hits back, and his fist meets the hero.
- * The person is made to stand and look one way until the blows are given; from then on he does what he does in the
- * game. The third is given a bold nature. A line a case, then "PunchTest: PASS" or "FAIL"; -PunchTestQuit leaves the
- * game after it, -PunchTestAfter=<seconds> (12) says when it starts. The arrest is off meanwhile.
+ * The scene is made: a clear place of a walkway around the hero, somebody near brought there, the others put elsewhere.
+ * He stands and looks one way until the blows are given; from then on he does what he does in the game. The third is given
+ * a bold nature. A line a case, then "PunchTest: PASS" or "FAIL"; -PunchTestQuit leaves the game after it,
+ * -PunchTestAfter=<seconds> (12) says when it starts. The keys do nothing and the arrest is off meanwhile.
  */
 UCLASS()
 class GTPMASS_API UGTPPunchTestSubsystem : public UTickableWorldSubsystem
@@ -47,17 +48,30 @@ private:
 	enum class EStage : uint8
 	{
 		Waits,
-		Looks,   // for somebody to hit
+		Looks,   // for a clear place and somebody to bring there
 		Settles, // he stands and turns the way he should
 		Hits,
 		Leaves, // the picture goes on for a moment
 		Done
 	};
 
-	/** Somebody near with a body, standing room for the hero beside him and nobody else within reach. */
+	/** A place of a walkway where the two of them may stand. */
+	struct FPlace
+	{
+		int32 Edge = 0;
+		float S = 0.f;
+		float Far = 0.f;
+	};
+	/** All those around, the nearest first, away from where somebody fell. */
+	void ListPlaces(const UGTPCrowdSubsystem& Crowd, const FVector& Around);
+	/** Room there for two and for the camera beside them, on level ground. */
+	bool IsClear(const UGTPCrowdSubsystem& Crowd, const ACharacter& Hero, const FPlace& Place, FVector& OutAt, FVector& OutAlong) const;
+	/** The scene is made, not waited for: somebody near is brought to the first clear place. False: not yet. */
 	bool Choose(UGTPCrowdSubsystem& Crowd, ACharacter& Hero);
 	/** He stands and looks where he is told, whatever he hears of. */
 	void Hold(FGTPCrowdWalkerFragment& W) const;
+	/** The others are put elsewhere, out of sight. */
+	void KeepOthersOff(UGTPCrowdSubsystem& Crowd) const;
 	void PlaceHero(APlayerController& PC, ACharacter& Hero) const;
 	void PlaceCamera(APlayerController& PC, const ACharacter& Hero);
 	void OnDamage(AActor* Instigator, AActor* Victim, float Damage, bool bMelee);
@@ -77,6 +91,12 @@ private:
 	TWeakObjectPtr<AGTPPedestrian> Person;
 	int32 PersonIndex = INDEX_NONE;
 	TArray<int32> Struck;
+	TArray<FPlace> Places;
+	int32 NextPlace = 0;
+	TArray<FVector> UsedPlaces;
+	FVector PersonPlace = FVector::ZeroVector;
+	/** The hero, while he does not listen to the keys. */
+	TWeakObjectPtr<ACharacter> Listens;
 	bool bHeld = false;
 	/** His walk as it was when he was chosen: put back each frame, so that nothing carries him off. */
 	GTPWalk::FWalker Kept;
