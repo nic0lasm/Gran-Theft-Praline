@@ -52,6 +52,9 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	float Own = 0.f;
 	/** Just put in the street: he may be at something at once. */
 	bool bNewHere = true;
+	/** He let go of it (GTPLetGo.h): he has none until he is somebody new. */
+	bool bBagGone = false;
+	bool bPhoneGone = false;
 	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
 	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
@@ -570,6 +573,13 @@ private:
 	/** Bodies give way to a blow, a bullet or a bump (GTPFlinch.h, -CrowdFlinch=0: nothing to see). */
 	bool bFlinch = true;
 	int32 Flinches = 0;
+	/** Hands up, fists, a fall, a run: the bag and the phone fall (GTPLetGo.h, -CrowdLetGo=0: the bag stays in his hand). */
+	void LetGo(AGTPPedestrian* Actor, FGTPCrowdWalkerFragment& W, GTPArms::EGesture Gesture);
+	static bool HasBag(const FGTPCrowdWalkerFragment& W);
+	bool bLetGo = true;
+	int32 LetGoNow = 0;
+	int32 BagsLetGo = 0;
+	int32 PhonesLetGo = 0;
 	void OnBlow(AActor* Instigator, AActor* Victim, float Damage, bool bMelee, float HealthAfter);
 	/** The fist of this one is out: does it meet the player? */
 	void HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W);
@@ -721,6 +731,8 @@ private:
 	std::vector<GTPShopWindows::FWindow> ShopWindows;
 	/** What somebody does with his hands now, and whether he has the word. */
 	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
+	/** The same before one asks whether he still has his phone. */
+	GTPArms::EGesture GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
 	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
 	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
 	void TellErrands();

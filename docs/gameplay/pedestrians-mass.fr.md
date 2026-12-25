@@ -540,6 +540,13 @@ demi-seconde, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger l
 19, une balle de 13 ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
 `flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
 
+**Il lâche ce qu'il tient** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0` : le sac reste dans sa main) : quelqu'un tenu en joue
+levait une seule main, l'autre gardait son sac de courses. Les mains en l'air, les mains devant lui, les poings levés ou jeté à terre, il
+lâche le sac et le téléphone qu'il tient ; parmi ceux qui courent, six sur dix environ lâchent le sac et la moitié le téléphone. Le sac
+tombe droit puis bascule, le téléphone arrive à plat ; pas de collision. Ils restent là 45 s au moins et partent quand personne ne
+regarde, 16 au plus dans la rue. Il n'a plus ni l'un ni l'autre jusqu'à ce qu'il devienne quelqu'un d'autre. Test : `let_go_test.cpp` ;
+journal : « crowd: what they hold falls ». Pas vu en jeu à l'écriture.
+
 **Qui fuit s'éloigne** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` comme avant) : sur le film, certains couraient vers le héros et passaient
 juste à côté de lui. Le sens était choisi une seule fois, sur le premier pas du trottoir, et qui attrapait la panique fuyait la personne
 qui l'avait, donc vers le héros quand il était derrière elle. Ils regardent maintenant 18 m plus loin le long des rues, des deux côtés,

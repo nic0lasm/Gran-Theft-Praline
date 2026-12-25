@@ -1,6 +1,7 @@
 #include "GTPPedestrians.h"
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
+#include "GTPDroppedThing.h"
 #include "GTPPersonAnim.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -521,6 +522,29 @@ void AGTPPedestrian::Flinch(const FVector& Towards, const GTPFlinch::FPush& How)
 	}
 }
 
+void AGTPPedestrian::LetGo(bool bPhone, bool bBag, float GroundZ, const FVector& Drift)
+{
+	if (bPhone && bPhoneShown && Held.IsValidIndex(0) && Held[0])
+	{
+		AGTPDroppedThing::Drop(GetWorld(), {Held[0].Get()}, GTPLetGo::FThing{7.4f, 0.4f, false}, GroundZ, Drift, GetActorForwardVector());
+		Held[0]->SetVisibility(false, false);
+		bPhoneShown = false;
+		bPhoneGone = true;
+	}
+	if (bBag && bBagShown && Held.Num() >= 4 && Held[1])
+	{
+		AGTPDroppedThing::Drop(GetWorld(), {Held[1].Get(), Held[2].Get(), Held[3].Get()}, GTPLetGo::FThing(), GroundZ, Drift, Held[1]->GetComponentLocation() - GetActorLocation());
+		for (int32 Each = 1; Each < 4; ++Each)
+		{
+			if (Held[Each])
+			{
+				Held[Each]->SetVisibility(false, false);
+			}
+		}
+		bBagShown = false;
+	}
+}
+
 void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow)
 {
 	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
@@ -529,7 +553,8 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 		return;
 	}
 	Person->SetGesture(Gesture, Own, bSpeaks, bBag, bSits, Blow);
-	const bool bPhone = Person->HoldsPhone();
+	bPhoneGone = bPhoneGone && Person->HoldsPhone();
+	const bool bPhone = Person->HoldsPhone() && !bPhoneGone;
 	if (!bHeldLooked && (bPhone || bBag))
 	{
 		bHeldLooked = true;

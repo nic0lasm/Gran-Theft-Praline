@@ -500,6 +500,12 @@ second, on top of whatever he does (sitting, on the phone). A light blow bends h
 19, a bullet 13; a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
 "crowd: bodies that give way". Not seen in the game when written.
 
+**He lets go of what he holds** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0`: the bag stays in his hand): somebody held at gunpoint
+raised one hand, the other still had its shopping bag. Hands up, hands before him, fists up or knocked down, he drops the bag and the
+phone he holds; of those who run about six in ten drop the bag and half the phone. The bag comes down upright and topples over, the phone
+lands flat; no collision. They lie there 45 s at least and go away when nobody looks, 16 at most in the street. He has neither any more
+until he is somebody else. Test: `let_go_test.cpp`; log: "crowd: what they hold falls". Not seen in the game when written.
+
 **Who runs away runs away** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` as before): on the film some ran up to the hero and right past him.
 The way was chosen once, by the first step of the walkway, and whoever caught the panic ran from the person who had it, towards the
 hero when he stood beyond. They now look 18 m ahead along the streets, both ways, take the way that keeps them furthest from him, look

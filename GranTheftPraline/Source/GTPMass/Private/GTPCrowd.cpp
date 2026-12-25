@@ -27,6 +27,7 @@
 #include "GTPErrand.h"
 #include "GTPGaze.h"
 #include "GTPHealth.h"
+#include "GTPLetGo.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -186,6 +187,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Flinching = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlinch="), Flinching);
 	bFlinch = Flinching != 0 && AGTPPedestrian::BlendsLoops();
+	int32 LettingGo = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLetGo="), LettingGo);
+	bLetGo = LettingGo != 0;
 	int32 HitBack = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
 	bHitBack = bNature && bLife && HitBack != 0;
@@ -466,6 +470,7 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 	Person.Aside = GTPStreetThings::FAside();
 	Person.Errand = GTPErrand::FErrand();
 	Person.bNewHere = true;
+	Person.bBagGone = Person.bPhoneGone = false;
 	Person.Act = GTPNature::FAct();
 	if (bLife)
 	{
@@ -1088,7 +1093,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		Somebody.bNew = W->bNewHere && New < NewAtOnce;
 		New += Somebody.bNew ? 1 : 0;
 		NewLeft += W->bNewHere && !Somebody.bNew ? 1 : 0;
-		Somebody.bLoaded = GTPErrand::WaysOf(W->Own).bBag;
+		Somebody.bLoaded = HasBag(*W);
 		W->bNewHere = W->bNewHere && !Somebody.bNew;
 		Who.push_back(W);
 		if (W->Errand.IsOn())
@@ -1122,7 +1127,42 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 	SlowestErrands = FMath::Max(SlowestErrands, (FPlatformTime::Seconds() - Started) * 1000.0);
 }
 
+bool UGTPCrowdSubsystem::HasBag(const FGTPCrowdWalkerFragment& W)
+{
+	return GTPErrand::WaysOf(W.Own).bBag && !W.bBagGone;
+}
+
+void UGTPCrowdSubsystem::LetGo(AGTPPedestrian* Actor, FGTPCrowdWalkerFragment& W, GTPArms::EGesture Gesture)
+{
+	if (!bLetGo || (!Actor->ShowsBag() && !Actor->ShowsPhone()))
+	{
+		return;
+	}
+	const bool bUp = (W.Walker.Pause > 0.f && W.Walker.PauseKind == GTPWalk::EPause::HandsUp) || Gesture == GTPArms::EGesture::Easy || Gesture == GTPArms::EGesture::Fists;
+	const GTPLetGo::FHands Opens = GTPLetGo::LetsGo(bUp || Actor->IsRagdoll(), W.Walker.FleeTimeLeft > 0.f, W.Own);
+	const bool bPhone = Opens.bPhone && Actor->ShowsPhone();
+	const bool bBag = Opens.bBag && Actor->ShowsBag();
+	// A shot in a crowd: a few each frame.
+	if ((!bPhone && !bBag) || LetGoNow >= 2)
+	{
+		return;
+	}
+	++LetGoNow;
+	Actor->LetGo(bPhone, bBag, static_cast<float>(Actor->IsRagdoll() ? W.Location.Z : Actor->GetActorLocation().Z), Actor->IsRagdoll() ? FVector::ZeroVector : Actor->GetActorForwardVector() * W.Speed * 0.6);
+	W.bPhoneGone |= bPhone;
+	W.bBagGone |= bBag;
+	PhonesLetGo += bPhone ? 1 : 0;
+	BagsLetGo += bBag ? 1 : 0;
+}
+
 GTPArms::EGesture UGTPCrowdSubsystem::GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const
+{
+	const GTPArms::EGesture Gesture = GestureWanted(W, bOutSpeaks);
+	const bool bNeedsPhone = Gesture == GTPArms::EGesture::ReadPhone || Gesture == GTPArms::EGesture::Call || Gesture == GTPArms::EGesture::Film;
+	return bNeedsPhone && W.bPhoneGone ? GTPArms::EGesture::None : Gesture;
+}
+
+GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const
 {
 	bOutSpeaks = false;
 	const bool bStops = W.Walker.Pause > 0.f;
@@ -1200,7 +1240,7 @@ void UGTPCrowdSubsystem::TellErrands()
 			bool bSpeaks = false;
 			++Near;
 			NearBusy += bThere ? 1 : 0;
-			NearHands += !bThere && (GestureOf(*W, bSpeaks) != GTPArms::EGesture::None || GTPErrand::WaysOf(W->Own).bBag) ? 1 : 0;
+			NearHands += !bThere && (GestureOf(*W, bSpeaks) != GTPArms::EGesture::None || HasBag(*W)) ? 1 : 0;
 		}
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: life: %s; %d at a window, %d with their phone, %d talking, %d on their way to it, the others walk; within 30 m of the player %d people, %d at something, %d walking with a bag, a phone or a hand in a pocket; begun since the start: %d windows, %d phones, %d talks (%d people), %d found no place; %.2f ms at most; %d other ways to stand, %d to walk"),
@@ -2529,6 +2569,7 @@ void UGTPCrowdSubsystem::TellNatures() const
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: running away: %s; %d ran up to within 2.5 m of the player since the start"),
 		Settings.bFleeWise ? TEXT("they look where the street leads") : TEXT("as before (-CrowdFleeWise=0)"), RunawaysAtPlayer);
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies that give way to a blow or a bump: %s, %d times since the start"), bFlinch ? TEXT("on") : TEXT("off (-CrowdFlinch=0)"), Flinches);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: what they hold falls when they are afraid: %s; %d bags and %d phones since the start"), bLetGo ? TEXT("on") : TEXT("off (-CrowdLetGo=0)"), BagsLetGo, PhonesLetGo);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)
@@ -3204,6 +3245,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	KeepApart(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
+	LetGoNow = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
 	{
 		AGTPPedestrian* Actor = NearActors[Slot];
@@ -3222,6 +3264,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			W->Walker.Down = 1.f;
 			W->Walker.DodgeTimeLeft = 0.f;
 			W->Speed = 0.f;
+			LetGo(Actor, *W, GTPArms::EGesture::None);
 			if (UGTPThreatResponseComponent* Fear = Actor->FindComponentByClass<UGTPThreatResponseComponent>())
 			{
 				Fear->StayDown();
@@ -3318,7 +3361,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
 				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn(), bSitLife ? W->Own : -1.f);
 				// The hand with the bag does not hit.
-				const bool bBag = GTPErrand::WaysOf(W->Own).bBag;
+				LetGo(Actor, *W, Gesture);
+				const bool bBag = HasBag(*W);
 				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));
 			}
 			continue;

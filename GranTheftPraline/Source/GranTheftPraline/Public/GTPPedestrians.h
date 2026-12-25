@@ -71,6 +71,15 @@ public:
 	/** His body gives way to a blow that pushes him Towards (in the world) and comes back (GTPFlinch.h). No effect without BlendsLoops. */
 	void Flinch(const FVector& Towards, const GTPFlinch::FPush& How);
 
+	/** Has he his phone, or his bag, in his hand to be seen? */
+	bool ShowsPhone() const { return bPhoneShown; }
+	bool ShowsBag() const { return bBagShown; }
+	/**
+	 * He opens his hands: what he shows in them falls to the ground at GroundZ (AGTPDroppedThing) and is his no more.
+	 * Drift: the speed he goes at. The caller stops asking for it (SetGesture).
+	 */
+	void LetGo(bool bPhone, bool bBag, float GroundZ, const FVector& Drift);
+
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();
 
@@ -185,6 +194,8 @@ private:
 	UStaticMeshComponent* Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour);
 	bool bHeldLooked = false;
 	bool bPhoneShown = false;
+	/** Dropped while his hand still comes down from it: not shown again before the next time he takes one out. */
+	bool bPhoneGone = false;
 	bool bPhoneAtEar = false;
 	bool bBagShown = false;
 
